@@ -80,6 +80,10 @@ typedef enum
 void wb_render_begin_frame(wb_render_t *render);
 // A solid: color is 0xRRGGBB (sRGB)
 void wb_render_add(wb_render_t *render, wb_mesh_t mesh, const float position[3], const float rotation[4], const float scale[3], uint32_t color);
+// The same, the prism tapering: taper its radius at +x over its radius at
+// -x (scale's y and z are the radius at -x)
+void wb_render_add_tapered(wb_render_t *render, wb_mesh_t mesh, const float position[3], const float rotation[4], const float scale[3], float taper,
+	uint32_t color);
 // A ball of fire or smoke: color linear (fire's may be over 1: its
 // light), alpha how strongly it shows. Effects cast no shadows
 void wb_render_add_effect(wb_render_t *render, wb_effect_t effect, const float position[3], float radius, const float color[3], float alpha);

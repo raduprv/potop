@@ -217,22 +217,31 @@ static void make_box(mesh_t *mesh, const float half[3], float texture_meters)
 }
 
 // A log: a prism of LOG_SIDES sides along X, round its middle, smooth on
-// its sides (the texture along it and round it), flat at its ends
-static void make_log(mesh_t *mesh, float radius, float half_length, float texture_meters)
+// its sides (the texture along it and round it), flat at its ends; its
+// radius radius_start at -x, tapering evenly to radius_end at +x
+static void make_log(mesh_t *mesh, float radius_start, float radius_end, float half_length, float texture_meters)
 {
 	float along[3] = { 1.0f, 0.0f, 0.0f };
 	int first = mesh->vertex_count;
+	// (a tapering side leans towards its thin end)
+	float slope = (radius_start - radius_end) / (2.0f * half_length);
 
 	// The sides: a ring of vertices at each end
 	for (int s = 0; s <= LOG_SIDES; s++)
 	{
 		float angle = 2.0f * SDL_PI_F * (float)s / (float)LOG_SIDES;
-		float normal[3] = { 0.0f, SDL_cosf(angle), SDL_sinf(angle) };
-		float v = angle * radius / texture_meters;
+		float normal[3] = { slope, SDL_cosf(angle), SDL_sinf(angle) };
+		float normal_length = SDL_sqrtf(1.0f + slope * slope);
+		float v = angle * 0.5f * (radius_start + radius_end) / texture_meters;
 
+		for (int k = 0; k < 3; k++)
+		{
+			normal[k] /= normal_length;
+		}
 		for (int end = 0; end < 2; end++)
 		{
-			float position[3] = { end == 0 ? -half_length : half_length, normal[1] * radius, normal[2] * radius };
+			float radius = end == 0 ? radius_start : radius_end;
+			float position[3] = { end == 0 ? -half_length : half_length, SDL_cosf(angle) * radius, SDL_sinf(angle) * radius };
 
 			add_vertex(mesh, position, normal, position[0] / texture_meters, v, along);
 		}
@@ -258,6 +267,7 @@ static void make_log(mesh_t *mesh, float radius, float half_length, float textur
 		float tangent[3] = { 0.0f, 0.0f, 1.0f };
 		int middle = mesh->vertex_count;
 		float center[3] = { sign * half_length, 0.0f, 0.0f };
+		float radius = end == 0 ? radius_start : radius_end;
 
 		add_vertex(mesh, center, normal, 0.5f, 0.5f, tangent);
 		for (int s = 0; s < LOG_SIDES; s++)
@@ -368,8 +378,8 @@ static int piece_type(wrecks_t *wrecks, objects_t *objects, const wreck_piece_t 
 	}
 	if (piece->shape == WRECK_PIECE_LOG)
 	{
-		SDL_snprintf(key, sizeof(key), "wreck:log:%s:%.3f:%.3f", MATERIAL_NAMES[piece->material], (double)piece->radius,
-			(double)log_half_length);
+		SDL_snprintf(key, sizeof(key), "wreck:log:%s:%.3f:%.3f:%.3f", MATERIAL_NAMES[piece->material], (double)piece->radius_start,
+			(double)piece->radius_end, (double)log_half_length);
 	}
 	else
 	{
@@ -394,7 +404,7 @@ static int piece_type(wrecks_t *wrecks, objects_t *objects, const wreck_piece_t 
 	}
 	if (piece->shape == WRECK_PIECE_LOG)
 	{
-		make_log(&mesh, piece->radius, log_half_length, look->texture_meters);
+		make_log(&mesh, piece->radius_start, piece->radius_end, log_half_length, look->texture_meters);
 	}
 	else
 	{
@@ -508,9 +518,12 @@ static bool read_wreck_key(void *user, const char *section, const char *key, con
 		float local_rotation[4];
 		float rotation[4];
 		b3Quat quaternion;
+		// (a log: one radius, or where it starts and ends, tapering)
 		int wanted = box ? 10 : 9;
+		int count = read_numbers(rest, numbers, 10);
+		bool tapered = !box && count == 10;
 
-		if (material < 0 || read_numbers(rest, numbers, wanted) != wanted)
+		if (material < 0 || (count != wanted && !tapered))
 		{
 			SDL_LogWarn(SDL_LOG_CATEGORY_APPLICATION, "Wrecks: %s: a %s I cannot read: '%s'", reading->name, key, value);
 			reading->failed = true;
@@ -531,6 +544,11 @@ static bool read_wreck_key(void *user, const char *section, const char *key, con
 		if (box)
 		{
 			wreck_model_add_box(reading->model, placed_point(reading, numbers), quaternion, (b3Vec3){ numbers[7], numbers[8], numbers[9] },
+				(wreck_material_t)material, 0xffffffffu);
+		}
+		else if (tapered)
+		{
+			wreck_model_add_tapered_log(reading->model, placed_point(reading, numbers), quaternion, numbers[7], numbers[8], numbers[9],
 				(wreck_material_t)material, 0xffffffffu);
 		}
 		else
@@ -826,7 +844,7 @@ void wrecks_update_objects(wrecks_t *wrecks, objects_t *objects, const terrain_t
 					}
 					if (piece->shape == WRECK_PIECE_LOG)
 					{
-						same = SDL_fabsf(other->radius - piece->radius) < 0.001f;
+						same = SDL_fabsf(other->radius_start - piece->radius_start) < 0.001f || SDL_fabsf(other->radius_end - piece->radius_end) < 0.001f;
 					}
 					else
 					{
@@ -860,8 +878,9 @@ void wrecks_update_objects(wrecks_t *wrecks, objects_t *objects, const terrain_t
 			transform = wreck_model_piece_transform(model, p);
 			index = building->piece_objects[p] != 0 ? objects_find_id(objects, building->piece_objects[p]) : -1;
 			{
-				float size[3] = { piece->shape == WRECK_PIECE_LOG ? piece->radius : piece->half_extents.x,
-					piece->shape == WRECK_PIECE_LOG ? piece->half_length : piece->half_extents.y, piece->shape == WRECK_PIECE_LOG ? 0.0f : piece->half_extents.z };
+				float size[3] = { piece->shape == WRECK_PIECE_LOG ? piece->radius_start : piece->half_extents.x,
+					piece->shape == WRECK_PIECE_LOG ? piece->half_length : piece->half_extents.y,
+					piece->shape == WRECK_PIECE_LOG ? piece->radius_end : piece->half_extents.z };
 				bool resized = SDL_memcmp(size, building->piece_sizes[p], sizeof(size)) != 0;
 
 				SDL_memcpy(building->piece_sizes[p], size, sizeof(size));

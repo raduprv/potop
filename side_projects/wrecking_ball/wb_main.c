@@ -349,6 +349,7 @@ static void draw_burnt_piece(wb_render_t *render, const wreck_model_t *model, in
 		b3Vec3 place = wreck_model_fire_slice_place(model, piece_index, slice);
 		const float position[3] = { place.x, place.y, place.z };
 		float scale[3];
+		float taper = 1.0f;
 		// (wood blackens as soon as it burns, well before it is thinner:
 		// half way at once, all of it by a quarter burnt away)
 		float charring = SDL_clamp(burnt * 4.0f + (piece->heat[slice] >= 1.0f ? 0.5f : 0.0f), 0.0f, 1.0f);
@@ -365,9 +366,15 @@ static void draw_burnt_piece(wb_render_t *render, const wreck_model_t *model, in
 		}
 		if (is_log)
 		{
+			// (a tapered log's slice: its radius where it starts, tapering
+			// to where it ends)
+			float start_radius = piece->radius_start + (piece->radius_end - piece->radius_start) * (float)slice / (float)count;
+			float end_radius = piece->radius_start + (piece->radius_end - piece->radius_start) * (float)(slice + 1) / (float)count;
+
 			scale[0] = piece->half_length;
-			scale[1] = piece->radius * left;
-			scale[2] = piece->radius * left;
+			scale[1] = start_radius * left;
+			scale[2] = start_radius * left;
+			taper = end_radius / SDL_max(start_radius, 0.0001f);
 		}
 		else
 		{
@@ -381,7 +388,7 @@ static void draw_burnt_piece(wb_render_t *render, const wreck_model_t *model, in
 
 			scale[long_axis] = whole / (float)count;
 		}
-		wb_render_add(render, is_log ? WB_MESH_PRISM : WB_MESH_BOX, position, rotation, scale, slice_color);
+		wb_render_add_tapered(render, is_log ? WB_MESH_PRISM : WB_MESH_BOX, position, rotation, scale, taper, slice_color);
 	}
 }
 
@@ -431,9 +438,9 @@ static void draw_world(wb_render_t *render, const wb_world_t *world, const float
 			else if (piece->shape == WRECK_PIECE_LOG)
 			{
 				scale[0] = piece->half_length;
-				scale[1] = piece->radius;
-				scale[2] = piece->radius;
-				wb_render_add(render, WB_MESH_PRISM, position, rotation, scale, color);
+				scale[1] = piece->radius_start;
+				scale[2] = piece->radius_start;
+				wb_render_add_tapered(render, WB_MESH_PRISM, position, rotation, scale, piece->radius_end / SDL_max(piece->radius_start, 0.0001f), color);
 			}
 			else
 			{

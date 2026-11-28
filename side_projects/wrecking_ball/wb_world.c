@@ -323,6 +323,8 @@ static bool read_wreck_key(void *user, const char *section, const char *key, con
 		bool box = SDL_strcmp(key, "box") == 0;
 		int wanted = box ? 10 : 9;
 		float numbers[10];
+		int count;
+		bool tapered;
 		b3Vec3 position;
 		b3Quat rotation;
 
@@ -333,7 +335,10 @@ static bool read_wreck_key(void *user, const char *section, const char *key, con
 				material = m;
 			}
 		}
-		if (material < 0 || read_numbers(rest, numbers, wanted) != wanted)
+		// (a log: one radius, or where it starts and ends, tapering)
+		count = read_numbers(rest, numbers, 10);
+		tapered = !box && count == 10;
+		if (material < 0 || (count != wanted && !tapered))
 		{
 			SDL_Log("World: %s: a %s I cannot read: '%s'", reading->path, key, value);
 			reading->failed = true;
@@ -347,6 +352,11 @@ static bool read_wreck_key(void *user, const char *section, const char *key, con
 		if (box)
 		{
 			wreck_model_add_box(reading->model, position, rotation, (b3Vec3){ numbers[7], numbers[8], numbers[9] }, (wreck_material_t)material,
+				0xffffffffu);
+		}
+		else if (tapered)
+		{
+			wreck_model_add_tapered_log(reading->model, position, rotation, numbers[7], numbers[8], numbers[9], (wreck_material_t)material,
 				0xffffffffu);
 		}
 		else

@@ -16,6 +16,7 @@
 //   [pieces]
 //   box = MATERIAL, X Y Z, QX QY QZ QW, HALF_X HALF_Y HALF_Z
 //   log = MATERIAL, X Y Z, QX QY QZ QW, RADIUS HALF_LENGTH
+//   log = MATERIAL, X Y Z, QX QY QZ QW, RADIUS_AT_-X RADIUS_AT_+X HALF_LENGTH   (tapering)
 //   [links]
 //   link = PIECE_A, PIECE_B, TYPE, X Y Z
 //

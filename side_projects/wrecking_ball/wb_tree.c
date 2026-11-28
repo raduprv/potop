@@ -43,13 +43,15 @@ static b3Quat turn_along(b3Vec3 direction)
 	return b3NormalizeQuat((b3Quat){ axis, 1.0f + facing });
 }
 
-// A log from one point to another; its number
-static int add_segment(wreck_model_t *model, b3Vec3 from, b3Vec3 to, float radius)
+// A log from one point to another, tapering from one radius to the
+// other; its number
+static int add_segment(wreck_model_t *model, b3Vec3 from, b3Vec3 to, float from_radius, float to_radius)
 {
 	b3Vec3 along = b3Sub(to, from);
 	b3Vec3 middle = b3MulAdd(from, 0.5f, along);
 
-	return wreck_model_add_log(model, middle, turn_along(along), radius, 0.5f * b3Length(along), WRECK_MATERIAL_WOOD, 0xffffffffu);
+	return wreck_model_add_tapered_log(model, middle, turn_along(along), from_radius, to_radius, 0.5f * b3Length(along), WRECK_MATERIAL_WOOD,
+		0xffffffffu);
 }
 
 // A direction turned a little towards another, kept of unit length
@@ -72,7 +74,8 @@ static void grow_limb(wreck_model_t *model, tree_random_t *random, int parent, b
 	{
 		b3Vec3 end = b3MulAdd(at, segment_meters, direction);
 		float segment_radius = radius * (1.0f - 0.45f * (float)s / (float)segments);
-		int piece = add_segment(model, at, end, SDL_max(segment_radius, 0.015f));
+		float next_radius = radius * (1.0f - 0.45f * (float)(s + 1) / (float)segments);
+		int piece = add_segment(model, at, end, SDL_max(segment_radius, 0.015f), SDL_max(next_radius, 0.012f));
 
 		if (piece < 0)
 		{
@@ -106,10 +109,11 @@ void wb_tree_build(wreck_model_t *model, float x, float foot_height, float z, ui
 
 	for (int s = 0; s < TRUNK_SEGMENTS; s++)
 	{
-		float along = (float)s / (float)(TRUNK_SEGMENTS - 1);
+		float along = (float)s / (float)TRUNK_SEGMENTS;
 		float radius = TRUNK_RADIUS + (TRUNK_TOP_RADIUS - TRUNK_RADIUS) * along;
+		float top_radius = TRUNK_RADIUS + (TRUNK_TOP_RADIUS - TRUNK_RADIUS) * (float)(s + 1) / (float)TRUNK_SEGMENTS;
 		b3Vec3 end = b3MulAdd(at, TRUNK_SEGMENT_METERS, direction);
-		int piece = add_segment(model, at, end, radius);
+		int piece = add_segment(model, at, end, radius, top_radius);
 
 		if (piece < 0)
 		{

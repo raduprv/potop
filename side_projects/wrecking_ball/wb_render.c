@@ -1544,6 +1544,18 @@ void wb_render_add(wb_render_t *render, wb_mesh_t mesh, const float position[3],
 	instance->color[3] = mesh == WB_MESH_TERRAIN ? 0.0f : 1.0f;
 }
 
+void wb_render_add_tapered(wb_render_t *render, wb_mesh_t mesh, const float position[3], const float rotation[4], const float scale[3], float taper,
+	uint32_t color)
+{
+	mesh_slot_t *slot = &render->meshes[mesh];
+
+	wb_render_add(render, mesh, position, rotation, scale, color);
+	if (slot->instance_count > 0)
+	{
+		slot->instances[slot->instance_count - 1].scale[3] = taper;
+	}
+}
+
 // The instances of all meshes into the instance buffer, one mesh after
 // another; each mesh's first instance's number
 static int upload_instances(wb_render_t *render, SDL_GPUCommandBuffer *command_buffer, uint32_t first_instances[LIST_COUNT])
