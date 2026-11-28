@@ -15,6 +15,9 @@
 #define SHOCK_WAVES_MAX 4
 #define UI_VERTICES_MAX 4096
 #define PARTICLES_MAX 16384               // of each kind
+#define OVERLAY_VERTICES_MAX 65536
+#define OVERLAY_INDICES_MAX 196608
+#define OVERLAY_COMMANDS_MAX 1024
 // The instance lists: one a mesh, then the effects (drawn with the sphere)
 #define LIST_FIRE WB_MESH_COUNT
 #define LIST_SMOKE (WB_MESH_COUNT + 1)
@@ -139,6 +142,17 @@ struct wb_render_s
 	SDL_GPUTransferBuffer *ui_transfer;
 	wb_ui_vertex_t *ui_vertices;       // this frame's
 	int ui_vertex_count;
+	// The overlay (Nuklear's windows): its font, this frame's triangles
+	SDL_GPUTexture *overlay_font;
+	SDL_GPUBuffer *overlay_vertex_buffer;
+	SDL_GPUBuffer *overlay_index_buffer;
+	SDL_GPUTransferBuffer *overlay_transfer;
+	wb_ui_vertex_t *overlay_vertices;
+	uint32_t *overlay_indices;
+	wb_overlay_command_t *overlay_commands;
+	int overlay_vertex_count;
+	int overlay_index_count;
+	int overlay_command_count;
 	// The picture bent by shock waves goes here (the scene is read from
 	// color_texture)
 	SDL_GPUTexture *post_texture;
@@ -1040,6 +1054,17 @@ wb_render_t *wb_render_create(SDL_Window *window, int width, int height, const c
 	transfer_info.size = sizeof(particle_t) * PARTICLES_MAX * 2;
 	render->particle_transfer = SDL_CreateGPUTransferBuffer(render->device, &transfer_info);
 	render->glow_particles = SDL_malloc(sizeof(particle_t) * PARTICLES_MAX);
+	buffer_info.size = sizeof(wb_ui_vertex_t) * OVERLAY_VERTICES_MAX;
+	render->overlay_vertex_buffer = SDL_CreateGPUBuffer(render->device, &buffer_info);
+	buffer_info.usage = SDL_GPU_BUFFERUSAGE_INDEX;
+	buffer_info.size = sizeof(uint32_t) * OVERLAY_INDICES_MAX;
+	render->overlay_index_buffer = SDL_CreateGPUBuffer(render->device, &buffer_info);
+	buffer_info.usage = SDL_GPU_BUFFERUSAGE_VERTEX;
+	transfer_info.size = sizeof(wb_ui_vertex_t) * OVERLAY_VERTICES_MAX + sizeof(uint32_t) * OVERLAY_INDICES_MAX;
+	render->overlay_transfer = SDL_CreateGPUTransferBuffer(render->device, &transfer_info);
+	render->overlay_vertices = SDL_malloc(sizeof(wb_ui_vertex_t) * OVERLAY_VERTICES_MAX);
+	render->overlay_indices = SDL_malloc(sizeof(uint32_t) * OVERLAY_INDICES_MAX);
+	render->overlay_commands = SDL_malloc(sizeof(wb_overlay_command_t) * OVERLAY_COMMANDS_MAX);
 	render->smoke_particles = SDL_malloc(sizeof(particle_t) * PARTICLES_MAX);
 	for (int m = 0; m < LIST_COUNT; m++)
 	{
@@ -1049,6 +1074,8 @@ wb_render_t *wb_render_create(SDL_Window *window, int width, int height, const c
 	if (render->shadow_texture == NULL || render->shadow_sampler == NULL || render->instance_buffer == NULL || render->instance_transfer == NULL
 		|| render->ui_vertex_buffer == NULL || render->ui_transfer == NULL || render->ui_vertices == NULL || render->particle_buffer == NULL
 		|| render->particle_transfer == NULL || render->glow_particles == NULL || render->smoke_particles == NULL
+		|| render->overlay_vertex_buffer == NULL || render->overlay_index_buffer == NULL || render->overlay_transfer == NULL
+		|| render->overlay_vertices == NULL || render->overlay_indices == NULL || render->overlay_commands == NULL
 		|| render->all_instances == NULL || !make_targets(render, width, height) || !make_pipelines(render, shader_directory)
 		|| !make_box_mesh(render) || !make_prism_mesh(render) || !make_sphere_mesh(render))
 	{
@@ -1148,6 +1175,22 @@ void wb_render_destroy(wb_render_t *render)
 		{
 			SDL_ReleaseGPUBuffer(render->device, render->particle_buffer);
 		}
+		if (render->overlay_font != NULL)
+		{
+			SDL_ReleaseGPUTexture(render->device, render->overlay_font);
+		}
+		if (render->overlay_vertex_buffer != NULL)
+		{
+			SDL_ReleaseGPUBuffer(render->device, render->overlay_vertex_buffer);
+		}
+		if (render->overlay_index_buffer != NULL)
+		{
+			SDL_ReleaseGPUBuffer(render->device, render->overlay_index_buffer);
+		}
+		if (render->overlay_transfer != NULL)
+		{
+			SDL_ReleaseGPUTransferBuffer(render->device, render->overlay_transfer);
+		}
 		if (render->particle_transfer != NULL)
 		{
 			SDL_ReleaseGPUTransferBuffer(render->device, render->particle_transfer);
@@ -1190,6 +1233,9 @@ void wb_render_destroy(wb_render_t *render)
 	SDL_free(render->water_vertices);
 	SDL_free(render->ui_vertices);
 	SDL_free(render->glow_particles);
+	SDL_free(render->overlay_vertices);
+	SDL_free(render->overlay_indices);
+	SDL_free(render->overlay_commands);
 	SDL_free(render->smoke_particles);
 	SDL_free(render->water_surface);
 	SDL_free(render);
@@ -1350,6 +1396,7 @@ void wb_render_begin_frame(wb_render_t *render)
 	render->shock_wave_count = 0;
 	render->flash = false;
 	render->ui_vertex_count = 0;
+	render->overlay_command_count = 0;
 	render->glow_particle_count = 0;
 	render->smoke_particle_count = 0;
 }
@@ -1430,8 +1477,48 @@ void wb_render_add_shock_wave(wb_render_t *render, const float position[3], floa
 	wave->strength = strength;
 }
 
+// A texture made with these RGBA pixels in it (waits for the upload)
+static SDL_GPUTexture *make_rgba_texture(wb_render_t *render, const void *pixels, int width, int height);
+
 bool wb_render_set_ui_atlas(wb_render_t *render, const uint8_t *pixels, int width, int height)
 {
+	if (render->ui_texture != NULL)
+	{
+		SDL_ReleaseGPUTexture(render->device, render->ui_texture);
+	}
+	render->ui_texture = make_rgba_texture(render, pixels, width, height);
+	return render->ui_texture != NULL;
+}
+
+bool wb_render_set_overlay_font(wb_render_t *render, const void *pixels, int width, int height)
+{
+	if (render->overlay_font != NULL)
+	{
+		SDL_ReleaseGPUTexture(render->device, render->overlay_font);
+	}
+	render->overlay_font = make_rgba_texture(render, pixels, width, height);
+	return render->overlay_font != NULL;
+}
+
+void wb_render_set_overlay(wb_render_t *render, const wb_ui_vertex_t *vertices, int vertex_count, const uint32_t *indices, int index_count,
+	const wb_overlay_command_t *commands, int command_count)
+{
+	if (vertex_count > OVERLAY_VERTICES_MAX || index_count > OVERLAY_INDICES_MAX)
+	{
+		render->overlay_command_count = 0;
+		return;
+	}
+	render->overlay_vertex_count = vertex_count;
+	render->overlay_index_count = index_count;
+	render->overlay_command_count = SDL_min(command_count, OVERLAY_COMMANDS_MAX);
+	SDL_memcpy(render->overlay_vertices, vertices, sizeof(wb_ui_vertex_t) * (size_t)vertex_count);
+	SDL_memcpy(render->overlay_indices, indices, sizeof(uint32_t) * (size_t)index_count);
+	SDL_memcpy(render->overlay_commands, commands, sizeof(wb_overlay_command_t) * (size_t)render->overlay_command_count);
+}
+
+static SDL_GPUTexture *make_rgba_texture(wb_render_t *render, const void *pixels, int width, int height)
+{
+	SDL_GPUTexture *texture;
 	SDL_GPUTransferBufferCreateInfo transfer_info;
 	SDL_GPUTransferBuffer *transfer;
 	SDL_GPUCommandBuffer *command_buffer;
@@ -1440,14 +1527,10 @@ bool wb_render_set_ui_atlas(wb_render_t *render, const uint8_t *pixels, int widt
 	SDL_GPUTextureRegion destination;
 	void *mapped;
 
-	if (render->ui_texture != NULL)
+	texture = make_texture(render->device, SDL_GPU_TEXTUREFORMAT_R8G8B8A8_UNORM, SDL_GPU_TEXTUREUSAGE_SAMPLER, width, height);
+	if (texture == NULL)
 	{
-		SDL_ReleaseGPUTexture(render->device, render->ui_texture);
-	}
-	render->ui_texture = make_texture(render->device, SDL_GPU_TEXTUREFORMAT_R8G8B8A8_UNORM, SDL_GPU_TEXTUREUSAGE_SAMPLER, width, height);
-	if (render->ui_texture == NULL)
-	{
-		return false;
+		return NULL;
 	}
 	SDL_zero(transfer_info);
 	transfer_info.usage = SDL_GPU_TRANSFERBUFFERUSAGE_UPLOAD;
@@ -1455,7 +1538,8 @@ bool wb_render_set_ui_atlas(wb_render_t *render, const uint8_t *pixels, int widt
 	transfer = SDL_CreateGPUTransferBuffer(render->device, &transfer_info);
 	if (transfer == NULL)
 	{
-		return false;
+		SDL_ReleaseGPUTexture(render->device, texture);
+		return NULL;
 	}
 	mapped = SDL_MapGPUTransferBuffer(render->device, transfer, false);
 	SDL_memcpy(mapped, pixels, transfer_info.size);
@@ -1467,7 +1551,7 @@ bool wb_render_set_ui_atlas(wb_render_t *render, const uint8_t *pixels, int widt
 	source.pixels_per_row = (uint32_t)width;
 	source.rows_per_layer = (uint32_t)height;
 	SDL_zero(destination);
-	destination.texture = render->ui_texture;
+	destination.texture = texture;
 	destination.w = (uint32_t)width;
 	destination.h = (uint32_t)height;
 	destination.d = 1;
@@ -1475,7 +1559,7 @@ bool wb_render_set_ui_atlas(wb_render_t *render, const uint8_t *pixels, int widt
 	SDL_EndGPUCopyPass(copy_pass);
 	SDL_SubmitGPUCommandBuffer(command_buffer);
 	SDL_ReleaseGPUTransferBuffer(render->device, transfer);
-	return true;
+	return texture;
 }
 
 void wb_render_set_ui(wb_render_t *render, const wb_ui_vertex_t *vertices, int count)
@@ -1681,6 +1765,31 @@ bool wb_render_end_frame(wb_render_t *render, const wb_camera_t *camera, const c
 	SDL_memcpy(smoke_sort_eye, camera->eye, sizeof(smoke_sort_eye));
 	SDL_qsort(render->meshes[LIST_SMOKE].instances, (size_t)render->meshes[LIST_SMOKE].instance_count, sizeof(instance_t), compare_smoke_distance);
 	upload_instances(render, command_buffer, first_instances);
+	if (render->overlay_command_count > 0)
+	{
+		uint8_t *mapped = SDL_MapGPUTransferBuffer(render->device, render->overlay_transfer, true);
+		uint32_t vertex_bytes = (uint32_t)(sizeof(wb_ui_vertex_t) * (size_t)render->overlay_vertex_count);
+		uint32_t index_bytes = (uint32_t)(sizeof(uint32_t) * (size_t)render->overlay_index_count);
+		SDL_GPUCopyPass *copy_pass;
+		SDL_GPUTransferBufferLocation source;
+		SDL_GPUBufferRegion destination;
+
+		SDL_memcpy(mapped, render->overlay_vertices, vertex_bytes);
+		SDL_memcpy(mapped + vertex_bytes, render->overlay_indices, index_bytes);
+		SDL_UnmapGPUTransferBuffer(render->device, render->overlay_transfer);
+		copy_pass = SDL_BeginGPUCopyPass(command_buffer);
+		SDL_zero(source);
+		source.transfer_buffer = render->overlay_transfer;
+		SDL_zero(destination);
+		destination.buffer = render->overlay_vertex_buffer;
+		destination.size = vertex_bytes;
+		SDL_UploadToGPUBuffer(copy_pass, &source, &destination, true);
+		source.offset = vertex_bytes;
+		destination.buffer = render->overlay_index_buffer;
+		destination.size = index_bytes;
+		SDL_UploadToGPUBuffer(copy_pass, &source, &destination, true);
+		SDL_EndGPUCopyPass(copy_pass);
+	}
 	SDL_qsort(render->smoke_particles, (size_t)render->smoke_particle_count, sizeof(particle_t), compare_particle_distance);
 	if (render->glow_particle_count + render->smoke_particle_count > 0)
 	{
@@ -1908,8 +2017,8 @@ bool wb_render_end_frame(wb_render_t *render, const wb_camera_t *camera, const c
 		}
 	}
 
-	// The interface, over all of it
-	if (render->ui_vertex_count > 0 && render->ui_pipeline != NULL && render->ui_texture != NULL)
+	// The interface, over all of it, and the overlay over that
+	if ((render->ui_vertex_count > 0 || render->overlay_command_count > 0) && render->ui_pipeline != NULL && render->ui_texture != NULL)
 	{
 		const float pixel_to_clip[4] = { 2.0f / (float)render->width, 2.0f / (float)render->height, 0.0f, 0.0f };
 		SDL_GPUBufferBinding vertex_binding = { render->ui_vertex_buffer, 0 };
@@ -1923,8 +2032,41 @@ bool wb_render_end_frame(wb_render_t *render, const wb_camera_t *camera, const c
 		SDL_BindGPUGraphicsPipeline(pass, render->ui_pipeline);
 		SDL_PushGPUVertexUniformData(command_buffer, 0, pixel_to_clip, sizeof(pixel_to_clip));
 		SDL_BindGPUFragmentSamplers(pass, 0, &atlas_binding, 1);
-		SDL_BindGPUVertexBuffers(pass, 0, &vertex_binding, 1);
-		SDL_DrawGPUPrimitives(pass, (uint32_t)render->ui_vertex_count, 1, 0, 0);
+		if (render->ui_vertex_count > 0)
+		{
+			SDL_BindGPUVertexBuffers(pass, 0, &vertex_binding, 1);
+			SDL_DrawGPUPrimitives(pass, (uint32_t)render->ui_vertex_count, 1, 0, 0);
+		}
+		if (render->overlay_command_count > 0 && render->overlay_font != NULL)
+		{
+			SDL_GPUBufferBinding overlay_vertices = { render->overlay_vertex_buffer, 0 };
+			SDL_GPUBufferBinding overlay_indices = { render->overlay_index_buffer, 0 };
+			SDL_GPUTextureSamplerBinding font_binding = { render->overlay_font, render->post_sampler };
+
+			SDL_BindGPUFragmentSamplers(pass, 0, &font_binding, 1);
+			SDL_BindGPUVertexBuffers(pass, 0, &overlay_vertices, 1);
+			SDL_BindGPUIndexBuffer(pass, &overlay_indices, SDL_GPU_INDEXELEMENTSIZE_32BIT);
+			for (int c = 0; c < render->overlay_command_count; c++)
+			{
+				const wb_overlay_command_t *command = &render->overlay_commands[c];
+				int left = SDL_max((int)SDL_floorf(command->clip[0]), 0);
+				int top = SDL_max((int)SDL_floorf(command->clip[1]), 0);
+				int right = SDL_min((int)SDL_ceilf(command->clip[0] + command->clip[2]), render->width);
+				int bottom = SDL_min((int)SDL_ceilf(command->clip[1] + command->clip[3]), render->height);
+				SDL_Rect clip;
+
+				if (right <= left || bottom <= top)
+				{
+					continue;
+				}
+				clip.x = left;
+				clip.y = top;
+				clip.w = right - left;
+				clip.h = bottom - top;
+				SDL_SetGPUScissor(pass, &clip);
+				SDL_DrawGPUIndexedPrimitives(pass, command->index_count, 1, command->first_index, 0, 0);
+			}
+		}
 		SDL_EndGPURenderPass(pass);
 	}
 

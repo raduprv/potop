@@ -97,6 +97,21 @@ void wb_render_add_shock_wave(wb_render_t *render, const float position[3], floa
 // meters each way from its middle. glow: added on (color its light,
 // linear, may be over 1); else smoke, laid over. alpha: how strongly it shows
 void wb_render_add_particle(wb_render_t *render, bool glow, const float position[3], float size, const float color[3], float alpha);
+// A run of the overlay's triangles (Nuklear's windows) drawn within a
+// rectangle of the picture: x, y, width, height in pixels
+typedef struct
+{
+	uint32_t first_index;
+	uint32_t index_count;
+	float clip[4];
+} wb_overlay_command_t;
+
+// The overlay's font (RGBA), once
+bool wb_render_set_overlay_font(wb_render_t *render, const void *pixels, int width, int height);
+// This frame's overlay, over the interface: vertices (their color as it
+// shows), 32 bit indices, and the runs to draw them in
+void wb_render_set_overlay(wb_render_t *render, const wb_ui_vertex_t *vertices, int vertex_count, const uint32_t *indices, int index_count,
+	const wb_overlay_command_t *commands, int command_count);
 // The interface's texture (RGBA, straight alpha), once
 bool wb_render_set_ui_atlas(wb_render_t *render, const uint8_t *pixels, int width, int height);
 // This frame's interface, drawn over everything (a list of triangles)

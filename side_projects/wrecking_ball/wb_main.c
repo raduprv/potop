@@ -24,6 +24,7 @@
 //   --ignite-at N       set the building's first piece of wood alight at frame N
 //   --water-blast-at N  a blast 50 cm up, 8 m off the building's side, at frame N
 //   --bomb-at N         throw a bomb ball from the camera at the building at frame N
+//   --settings-window   with --shot: the settings window shown in the picture
 //   --trace             with --shot: the fastest loose piece every half second
 //   --pour-at N         water poured as with the mouse, for 2 seconds from frame N, 6 m off the building's side
 //
@@ -32,7 +33,8 @@
 //   of the scene over nothing); middle button (or shift and right) held:
 //   slide along the ground; wheel: closer or further, towards the cursor;
 //   W A S D: move along the ground, Q E: down and up (shift: faster);
-//   Home: the whole scene in view
+//   Home: the whole scene in view; Tab: the world's numbers (a window to
+//   change them while playing; R puts the buildings up with them)
 //   1: the wrecking ball, 2: the bomb, 3: water, 4: the bomb ball, 5: fire; left
 //   click: the weapon at the cursor (the balls thrown towards it, the bomb
 //   ball going off where it first knocks into anything; the bomb set off
@@ -54,6 +56,8 @@
 
 #include "wb_effects.h"
 #include "wb_math.h"
+#include "wb_nuklear.h"
+#include "wb_settings.h"
 #include "wb_particles.h"
 #include "wb_render.h"
 #include "wb_ui.h"
@@ -85,6 +89,7 @@ typedef struct
 	int flood_frame;
 	int pour_frame;
 	int bomb_frame;
+	bool show_settings;                // the settings window in the picture
 	int water_blast_frame;
 	int ignite_frame;
 	float blast_kilograms;             // of the scripted blasts and bomb balls
@@ -793,6 +798,10 @@ static bool read_options(int argument_count, char **arguments, options_t *option
 		{
 			options->bomb_frame = atoi(arguments[++i]);
 		}
+		else if (strcmp(argument, "--settings-window") == 0)
+		{
+			options->show_settings = true;
+		}
 		else if (strcmp(argument, "--trace") == 0)
 		{
 			options->trace = true;
@@ -1013,6 +1022,29 @@ static int run_shot(const options_t *options)
 		}
 		wb_ui_destroy(&ui);
 	}
+	if (options->show_settings)
+	{
+		static wb_nuklear_t nuklear;
+		static wb_settings_t settings;
+
+		if (wb_nuklear_create(&nuklear, render, 15.0f * SDL_clamp((float)options->height / 720.0f, 1.0f, 2.5f))
+			&& wb_settings_load(&settings, options->settings_path))
+		{
+			settings.open = true;
+			// (two frames: Nuklear lays a tree out open only once it has seen it)
+			for (int pass = 0; pass < 2; pass++)
+			{
+				wb_nuklear_begin_input(&nuklear, 1.0f);
+				wb_nuklear_end_input(&nuklear);
+				wb_settings_window(&settings, &nuklear.context, &world->settings, (float)options->height);
+				if (pass == 0)
+				{
+					nk_clear(&nuklear.context);
+				}
+			}
+			wb_nuklear_draw(&nuklear, render);
+		}
+	}
 	camera_to_render(&camera, &render_camera);
 	saved = wb_render_end_frame(render, &render_camera, options->shot_path);
 	if (saved)
@@ -1112,6 +1144,9 @@ static int run_window(const options_t *options)
 	float pixels_per_point = 1.0f;
 	static wb_ui_t ui;
 	static wb_ui_vertex_t ui_vertices[1024];
+	static wb_nuklear_t nuklear;
+	static wb_settings_t settings;
+	bool interface_ready;
 	bool pouring = false;
 	float flood_level = 0.0f;
 	bool panning = false;
@@ -1144,6 +1179,18 @@ static int run_window(const options_t *options)
 	{
 		SDL_Log("No interface");
 	}
+	{
+		int picture_width;
+		int picture_height;
+
+		wb_render_size(render, &picture_width, &picture_height);
+		interface_ready = wb_nuklear_create(&nuklear, render, 15.0f * SDL_clamp((float)picture_height / 720.0f, 1.0f, 2.5f));
+	}
+	if (!wb_settings_load(&settings, options->settings_path))
+	{
+		SDL_Log("No %s to change the numbers of", options->settings_path);
+	}
+	SDL_StartTextInput(window);
 	SDL_zero(camera);
 	if (options->camera_given)
 	{
@@ -1198,8 +1245,17 @@ static int run_window(const options_t *options)
 		{
 			camera_ray_through(&camera, window, mouse_x, mouse_y, aim_direction);
 		}
+		if (interface_ready)
+		{
+			wb_nuklear_begin_input(&nuklear, pixels_per_point);
+		}
 		while (SDL_PollEvent(&event))
 		{
+			// (what the interface's windows take is not the world's)
+			if (interface_ready && wb_nuklear_event(&nuklear, &event))
+			{
+				continue;
+			}
 			if (event.type == SDL_EVENT_QUIT)
 			{
 				running = false;
@@ -1315,6 +1371,10 @@ static int run_window(const options_t *options)
 				{
 					running = false;
 				}
+				else if (key == SDLK_TAB)
+				{
+					settings.open = !settings.open;
+				}
 				else if (key == SDLK_HOME)
 				{
 					camera_frame_building(&camera, world);
@@ -1329,6 +1389,7 @@ static int run_window(const options_t *options)
 				}
 				else if (key == SDLK_R)
 				{
+					settings.changed = false;
 					wb_world_reset_buildings(world);
 					wb_effects_clear(effects);
 					wb_particles_clear(particles);
@@ -1411,6 +1472,20 @@ static int run_window(const options_t *options)
 						camera_frame_building(&camera, world);
 					}
 				}
+			}
+		}
+		if (interface_ready)
+		{
+			int picture_width;
+			int picture_height;
+
+			wb_nuklear_end_input(&nuklear);
+			wb_render_size(render, &picture_width, &picture_height);
+			if (wb_settings_window(&settings, &nuklear.context, &world->settings, (float)picture_height))
+			{
+				wb_world_reset_buildings(world);
+				wb_effects_clear(effects);
+				wb_particles_clear(particles);
 			}
 		}
 		// Moving: level (along the ground, whichever way the camera looks
@@ -1496,6 +1571,10 @@ static int run_window(const options_t *options)
 		}
 		wb_render_set_ui(render, ui_vertices,
 			wb_ui_build(&ui, (int)weapon, mouse_x * pixels_per_point, mouse_y * pixels_per_point, ui_vertices, 1024));
+		if (interface_ready)
+		{
+			wb_nuklear_draw(&nuklear, render);
+		}
 		wb_effects_draw(effects, render);
 		wb_particles_draw(particles, render);
 		if (!paused || pouring)
@@ -1520,6 +1599,8 @@ static int run_window(const options_t *options)
 			frames_counted = 0;
 		}
 	}
+	SDL_StopTextInput(window);
+	wb_nuklear_destroy(&nuklear);
 	wb_ui_destroy(&ui);
 	wb_render_destroy(render);
 	wb_world_destroy(world);

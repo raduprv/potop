@@ -19,9 +19,9 @@ SDL_LIBS := $(shell $(PKG_CONFIG) --libs sdl3 2>/dev/null)
 SDL_LIBRARY_DIRECTORY := $(shell $(PKG_CONFIG) --variable=libdir sdl3 2>/dev/null)
 CFLAGS += -std=c11 -Wall -Wextra -O2 -g -I$(THIRD_PARTY) -I$(THIRD_PARTY)/box3d/include -I$(ENGINE) -I$(COMMON) $(SDL_CFLAGS)
 
-SOURCES = wb_main.c wb_world.c wb_render.c wb_math.c wb_ini.c wb_effects.c wb_ui.c wb_particles.c wb_tree.c
+SOURCES = wb_main.c wb_world.c wb_render.c wb_math.c wb_ini.c wb_effects.c wb_ui.c wb_particles.c wb_tree.c wb_nuklear.c wb_settings.c
 COMMON = ../common
-OBJECTS = $(SOURCES:%.c=build/%.o) build/shallow_water.o build/wb_stb.o build/wreck.o
+OBJECTS = $(SOURCES:%.c=build/%.o) build/shallow_water.o build/wb_stb.o build/wreck.o build/nuklear.o
 HEADERS = $(wildcard *.h) $(wildcard $(COMMON)/*.h) $(ENGINE)/wreck.h
 BOX3D_SOURCES = $(wildcard $(THIRD_PARTY)/box3d/src/*.c)
 BOX3D_OBJECTS = $(BOX3D_SOURCES:$(THIRD_PARTY)/box3d/src/%.c=build/box3d/%.o)
@@ -44,6 +44,12 @@ build/wb_stb.o: wb_stb.c
 build/shallow_water.o: $(COMMON)/shallow_water.c $(COMMON)/shallow_water.h
 	@mkdir -p build
 	$(CC) $(CFLAGS) -c -o $@ $<
+
+# Nuklear's implementation (with the engine's settings, ui_nuklear.h); its
+# warnings are not ours to fix
+build/nuklear.o: $(ENGINE)/nuklear_implementation.c $(ENGINE)/ui_nuklear.h
+	@mkdir -p build
+	$(CC) $(CFLAGS) -w -c -o $@ $<
 
 build/wreck.o: $(ENGINE)/wreck.c $(ENGINE)/wreck.h
 	@mkdir -p build
