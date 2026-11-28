@@ -8,7 +8,7 @@
 //
 //   wrecking_ball [BUILDING.wreck] [options]
 //
-//   --settings FILE     the model's numbers (default ../../data/wreck.ini)
+//   --settings FILE     the model's numbers (default wrecking_ball.ini, here)
 //   --shaders DIR       the compiled shaders (default build/shaders)
 //   --shot FILE.png     no window: step --frames frames, save the last one
 //   --frames N          (default 1)
@@ -592,7 +592,7 @@ static bool read_options(int argument_count, char **arguments, options_t *option
 {
 	SDL_zerop(options);
 	options->building_path = "../../data/wrecks/house.wreck";
-	options->settings_path = "../../data/wreck.ini";
+	options->settings_path = "wrecking_ball.ini";
 	options->shader_directory = "build/shaders";
 	options->frames = 1;
 	options->width = 1280;
