@@ -144,6 +144,8 @@ typedef struct
 	// meters of its thickness a second (0: it does not burn)
 	float burn_speed[WRECK_MATERIAL_COUNT];
 	float fire_slice_length;           // a long piece burns in slices about this long, meters
+	float fire_speed;                  // the fire's own time against the world's: 0.5, all of it at half speed
+	float fire_blowout;                // a blast that reaches a slice with this much (newton seconds a square meter) blows it out
 	// How far a burning slice heats others: to the sides, upwards and
 	// downwards, meters (flames go up)
 	float fire_reach_side;

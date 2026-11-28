@@ -175,6 +175,8 @@ void wreck_settings_default(wreck_settings_t *settings)
 	settings->burn_speed[WRECK_MATERIAL_BRICK] = 0.0f;
 	settings->burn_speed[WRECK_MATERIAL_GLASS] = 0.0f;
 	settings->fire_slice_length = 0.25f;
+	settings->fire_speed = 0.5f;
+	settings->fire_blowout = 150.0f;
 	settings->fire_reach_side = 0.5f;
 	settings->fire_reach_up = 1.5f;
 	settings->fire_reach_down = 0.2f;
@@ -311,6 +313,14 @@ bool wreck_settings_set(void *user, const char *section, const char *key, const 
 		if (strcmp(key, "hit_speed") == 0)
 		{
 			return read_float(value, &settings->hit_speed);
+		}
+		if (strcmp(key, "fire_speed") == 0)
+		{
+			return read_float(value, &settings->fire_speed);
+		}
+		if (strcmp(key, "fire_blowout") == 0)
+		{
+			return read_float(value, &settings->fire_blowout);
 		}
 		if (strcmp(key, "fire_slice_length") == 0)
 		{
@@ -3155,7 +3165,8 @@ static void spread_fire(wreck_model_t *model, int frame_index, float step_second
 	{
 		return;
 	}
-	round_seconds = model->fire_seconds;
+	// (The fire's own time: all of it faster or slower by fire_speed)
+	round_seconds = model->fire_seconds * settings->fire_speed;
 	model->fire_seconds = 0.0f;
 
 	// Where every slice is; what is under water goes out; what burns
@@ -3895,6 +3906,33 @@ void wreck_model_blast(wreck_model_t *model, b3Vec3 position, float strength, in
 {
 	int piece_count_before = model->piece_count;
 	int i;
+
+	// The blast blows out the flames it reaches hard enough (walls in
+	// between are not looked at): those slices are cold again. What goes
+	// on burning beside them will light them again; a board by itself
+	// stays out.
+	if (model->any_fire)
+	{
+		for (i = 0; i < piece_count_before; i++)
+		{
+			wreck_piece_t *piece = &model->pieces[i];
+			int slice;
+
+			if (piece->group == WRECK_GONE)
+			{
+				continue;
+			}
+			for (slice = 0; slice < piece->fire_slice_count; slice++)
+			{
+				b3Vec3 direction;
+
+				if (piece->heat[slice] > 0.0f && strength * blast_reach(model, strength, position, wreck_model_fire_slice_place(model, i, slice), &direction) >= model->settings.fire_blowout)
+				{
+					piece->heat[slice] = 0.0f;
+				}
+			}
+		}
+	}
 
 	for (i = 0; i < piece_count_before; i++)
 	{

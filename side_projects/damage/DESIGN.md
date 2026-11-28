@@ -644,9 +644,15 @@ a renderer needs for flames and charring. In the test bench: event
 thinner and blacker as it burns, glowing, with a flickering box for a
 flame.
 
-On the house (fire_show.txt): the fire climbs the wall in about 10 s,
-the roof boards are gone by a minute, the frame stands burning and
-comes down bit by bit by two minutes.
+On the house (fire_show.txt), at fire_speed 1: the fire climbs the wall
+in about 10 s, the roof boards are gone by a minute, the frame stands
+burning and comes down bit by bit by two minutes. Radu found that too
+fast: `fire_speed` (the fire's own time against the world's) is 0.5.
+
+A blast blows out the slices it reaches with at least `fire_blowout`
+(Radu: the near ones at least, or boards by themselves): they are cold
+again. Nothing more is needed for the rest of what he asked: what still
+burns beside them lights them again, a board by itself stays out.
 
 Known:
 - pieces are never used again once gone, and the bending rule cuts
@@ -658,7 +664,7 @@ Known:
 - hits and blasts do not yet take a link's burning into account (only
   the support pass does); a piece does not get lighter as it burns;
 - fire does not pass from one model to another; a blast does not start
-  one.
+  one, and blows out through walls.
 
 ## The model
 
