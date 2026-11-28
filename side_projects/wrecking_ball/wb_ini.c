@@ -81,3 +81,17 @@ bool wb_ini_parse_file(const char *path, wb_ini_callback_t callback, void *user)
 	SDL_free(contents);
 	return true;
 }
+
+void wb_ini_local_path(const char *path, char *local_path, size_t local_path_size)
+{
+	size_t length = SDL_strlen(path);
+
+	if (length > 4 && SDL_strcasecmp(path + length - 4, ".ini") == 0)
+	{
+		SDL_snprintf(local_path, local_path_size, "%.*s.local.ini", (int)(length - 4), path);
+	}
+	else
+	{
+		SDL_snprintf(local_path, local_path_size, "%s.local", path);
+	}
+}

@@ -154,6 +154,17 @@ bool wb_world_create(wb_world_t *world, const char *settings_path)
 	{
 		SDL_Log("World: no %s, the model's own numbers", settings_path);
 	}
+	// (and one's own changes over them, if any: wb_ini_local_path)
+	if (settings_path != NULL)
+	{
+		char local_path[300];
+
+		wb_ini_local_path(settings_path, local_path, sizeof(local_path));
+		if (wb_ini_parse_file(local_path, read_settings_key, &world->settings))
+		{
+			SDL_Log("World: %s over it", local_path);
+		}
+	}
 	definition.gravity = (b3Vec3){ 0.0f, -9.81f, 0.0f };
 	definition.hitEventThreshold = world->settings.hit_speed;
 	world->world = b3CreateWorld(&definition);

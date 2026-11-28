@@ -8,7 +8,8 @@
 //
 //   wrecking_ball [BUILDING.wreck] [options]
 //
-//   --settings FILE     the model's numbers (default wrecking_ball.ini, here)
+//   --settings FILE     the model's numbers (default wrecking_ball.ini, here;
+//                       one's own changes over them from wrecking_ball.local.ini)
 //   --shaders DIR       the compiled shaders (default build/shaders)
 //   --shot FILE.png     no window: step --frames frames, save the last one
 //   --frames N          (default 1)
