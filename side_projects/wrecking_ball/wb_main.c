@@ -20,6 +20,7 @@
 //   --throw-at N        throw a ball from the camera at the building at frame N
 //   --blast-at N        a blast in the building's middle at frame N
 //   --flood-at N        water 60 cm deep everywhere at frame N
+//   --kilograms K       of explosive in the scripted blasts and bomb balls (default 3)
 //   --ignite-at N       set the building's first piece of wood alight at frame N
 //   --water-blast-at N  a blast 50 cm up, 8 m off the building's side, at frame N
 //   --bomb-at N         throw a bomb ball from the camera at the building at frame N
@@ -85,6 +86,7 @@ typedef struct
 	int bomb_frame;
 	int water_blast_frame;
 	int ignite_frame;
+	float blast_kilograms;             // of the scripted blasts and bomb balls
 	bool trace;
 	// More of the same building: x, z, yaw in degrees each
 	float extra_buildings[WB_BUILDINGS_MAX][3];
@@ -604,6 +606,7 @@ static bool read_options(int argument_count, char **arguments, options_t *option
 	options->bomb_frame = -1;
 	options->water_blast_frame = -1;
 	options->ignite_frame = -1;
+	options->blast_kilograms = BLAST_KILOGRAMS;
 	for (int i = 1; i < argument_count; i++)
 	{
 		const char *argument = arguments[i];
@@ -686,6 +689,10 @@ static bool read_options(int argument_count, char **arguments, options_t *option
 		else if (strcmp(argument, "--blast-at") == 0 && has_value)
 		{
 			options->blast_frame = atoi(arguments[++i]);
+		}
+		else if (strcmp(argument, "--kilograms") == 0 && has_value)
+		{
+			options->blast_kilograms = (float)atof(arguments[++i]);
 		}
 		else if (strcmp(argument, "--ignite-at") == 0 && has_value)
 		{
@@ -795,11 +802,11 @@ static void scripted_events(wb_world_t *world, const options_t *options, const f
 
 		wb_vector_subtract(center, camera->position, direction);
 		wb_vector_normalize(direction);
-		wb_world_throw_bomb(world, camera->position, direction, BALL_SPEED, BLAST_KILOGRAMS);
+		wb_world_throw_bomb(world, camera->position, direction, BALL_SPEED, options->blast_kilograms);
 	}
 	if (world->frame_index == options->blast_frame)
 	{
-		wb_world_blast(world, center, BLAST_KILOGRAMS);
+		wb_world_blast(world, center, options->blast_kilograms);
 	}
 	if (options->pour_frame >= 0 && world->frame_index >= options->pour_frame && world->frame_index < options->pour_frame + 2 * WB_WORLD_STEPS_PER_SECOND)
 	{
@@ -827,7 +834,7 @@ static void scripted_events(wb_world_t *world, const options_t *options, const f
 	{
 		const float position[3] = { center[0] + radius + 8.0f, 0.5f, center[2] };
 
-		wb_world_blast(world, position, BLAST_KILOGRAMS);
+		wb_world_blast(world, position, options->blast_kilograms);
 	}
 	if (world->frame_index == options->flood_frame)
 	{

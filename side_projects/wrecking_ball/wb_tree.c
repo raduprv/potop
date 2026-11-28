@@ -59,7 +59,8 @@ static b3Vec3 lean_towards(b3Vec3 direction, b3Vec3 towards, float amount)
 }
 
 // A limb of segments from a point of its parent: each thinner, bending
-// upwards a little; its joints' points and segments, for twigs off it
+// upwards a little; grown from its parent at a knot, its own segments one
+// wood (fiber), twigs off it now and then
 static void grow_limb(wreck_model_t *model, tree_random_t *random, int parent, b3Vec3 start, b3Vec3 direction, float radius, float segment_meters,
 	int segments, int depth)
 {
@@ -77,8 +78,8 @@ static void grow_limb(wreck_model_t *model, tree_random_t *random, int parent, b
 		{
 			return;
 		}
-		// Nailed to what it grows from, where they meet
-		wreck_model_add_link(model, piece, previous, at, WRECK_LINK_NAILS);
+		// Grown from what it leaves (a knot), or on in the same line (fiber)
+		wreck_model_add_link(model, piece, previous, at, s == 0 ? WRECK_LINK_KNOT : WRECK_LINK_FIBER);
 		// A twig off it, now and then
 		if (depth > 0 && s < segments - 1 && random_unit(random) < 0.7f)
 		{
@@ -114,8 +115,9 @@ void wb_tree_build(wreck_model_t *model, float x, float foot_height, float z, ui
 		{
 			return;
 		}
-		// The foot in the ground, the rest nailed to the segment under it
-		wreck_model_add_link(model, piece, previous, at, previous == WRECK_GROUND ? WRECK_LINK_FOUNDATION : WRECK_LINK_NAILS);
+		// Rooted in the ground (fiber to the ground), the rest one wood with
+		// the segment under it
+		wreck_model_add_link(model, piece, previous, at, WRECK_LINK_FIBER);
 		// Boughs from the upper part, round the trunk (each about a golden
 		// angle on from the last, as many trees grow them)
 		if (s >= 2 && s < TRUNK_SEGMENTS - 1)

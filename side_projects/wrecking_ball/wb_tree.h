@@ -1,7 +1,8 @@
 // A tree made up at random, for seeing how wood that grew together takes a
 // knock: a trunk and boughs of short logs, each a little thinner than the
-// one under it, nailed end to end where they meet, the trunk's foot set
-// in the ground. Only logs and nails: what the model already knows.
+// one under it, one wood along each (fiber links), the boughs grown from
+// the trunk and the twigs from the boughs at knots, the trunk rooted in
+// the ground (fiber to it).
 
 #ifndef WB_TREE_H
 #define WB_TREE_H
