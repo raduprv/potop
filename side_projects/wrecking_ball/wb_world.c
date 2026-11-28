@@ -478,6 +478,47 @@ static void finish_building(wb_world_t *world, wb_building_t *building)
 	}
 }
 
+wreck_model_t *wb_world_begin_building(wb_world_t *world, const char *path, int *number)
+{
+	wb_building_t *building = start_building(world, number);
+
+	if (building == NULL)
+	{
+		return NULL;
+	}
+	SDL_strlcpy(building->path, path, sizeof(building->path));
+	return building->model;
+}
+
+void wb_world_end_building(wb_world_t *world, int number)
+{
+	wb_building_t *building = &world->buildings[number];
+
+	if (building->model->piece_count == 0)
+	{
+		free_building(building);
+		return;
+	}
+	finish_building(world, building);
+}
+
+void wb_world_remove_building(wb_world_t *world, int number)
+{
+	if (number < 0 || number >= WB_BUILDINGS_MAX || !world->buildings[number].used)
+	{
+		return;
+	}
+	// (the balls forget it first: their bodies are known to it)
+	for (int i = 0; i < WB_BALLS_MAX; i++)
+	{
+		if (world->balls[i].used)
+		{
+			wreck_model_remove_projectile(world->buildings[number].model, world->balls[i].body);
+		}
+	}
+	free_building(&world->buildings[number]);
+}
+
 int wb_world_add_tree(wb_world_t *world, float x, float z, uint32_t seed)
 {
 	int number = -1;
@@ -548,9 +589,10 @@ void wb_world_reset_buildings(wb_world_t *world)
 
 	SDL_memcpy(placed, world->buildings, sizeof(placed));
 	wb_world_clear(world);
+	// (what was built in code, the builder's, is the caller's to put up again)
 	for (int b = 0; b < WB_BUILDINGS_MAX; b++)
 	{
-		if (placed[b].used)
+		if (placed[b].used && SDL_strncmp(placed[b].path, "built:", 6) != 0)
 		{
 			wb_world_add_building(world, placed[b].path, placed[b].x, placed[b].z, placed[b].yaw_radians);
 		}
@@ -918,6 +960,25 @@ int wb_world_take_blasts(wb_world_t *world, float blasts[WB_BLASTS_KEPT][4])
 bool wb_world_piece_fallen(const wreck_model_t *model, int piece_index)
 {
 	return model->pieces[piece_index].group == WRECK_GONE;
+}
+
+bool wb_world_cast_ray_normal(const wb_world_t *world, const float origin[3], const float direction[3], float distance, float hit_point[3],
+	float normal[3])
+{
+	b3RayResult result = b3World_CastRayClosest(world->world, (b3Vec3){ origin[0], origin[1], origin[2] },
+		(b3Vec3){ direction[0] * distance, direction[1] * distance, direction[2] * distance }, b3DefaultQueryFilter());
+
+	if (!result.hit)
+	{
+		return false;
+	}
+	hit_point[0] = result.point.x;
+	hit_point[1] = result.point.y;
+	hit_point[2] = result.point.z;
+	normal[0] = result.normal.x;
+	normal[1] = result.normal.y;
+	normal[2] = result.normal.z;
+	return true;
 }
 
 bool wb_world_cast_ray(const wb_world_t *world, const float origin[3], const float direction[3], float distance, float hit_point[3])

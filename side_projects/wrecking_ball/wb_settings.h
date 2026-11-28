@@ -48,7 +48,8 @@ typedef struct
 bool wb_settings_load(wb_settings_t *settings, const char *path);
 // The window, laid out this frame (if open); changes go into model_settings.
 // true when its "put the buildings up again" button was pressed
-bool wb_settings_window(wb_settings_t *settings, struct nk_context *context, wreck_settings_t *model_settings, float picture_height);
+bool wb_settings_window(wb_settings_t *settings, struct nk_context *context, wreck_settings_t *model_settings, float picture_width,
+	float picture_height);
 // One's own changes (what differs from the defaults) into the local file
 bool wb_settings_save(wb_settings_t *settings);
 

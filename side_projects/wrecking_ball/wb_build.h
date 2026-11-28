@@ -1,0 +1,112 @@
+// The builder: a draft of pieces put together by hand, drawn only (no
+// physics) while it is built, then put up as a building of the world on
+// Play, its links made where pieces touch (by their materials), and taken
+// down again for more building.
+//
+// Pieces come from presets (wrecking_ball_pieces.ini) or are made up in
+// its window (any box or log of any size and material). The piece to put
+// down follows the cursor as a ghost: on the ground it keeps to a grid; on
+// a piece of the draft it lies on the face the cursor is on, turned as
+// that piece is, its edges caught by that piece's edges or middle when
+// they are near, else kept to the grid along the face.
+
+#ifndef WB_BUILD_H
+#define WB_BUILD_H
+
+#include <stdbool.h>
+
+#include "wb_nuklear.h"
+#include "wb_render.h"
+#include "wb_world.h"
+
+#define WB_DRAFT_PIECES_MAX 1024
+#define WB_PRESETS_MAX 64
+#define WB_UNDO_STEPS 64
+#define WB_BUILD_GRID_METERS 0.05f
+
+typedef enum
+{
+	WB_SHAPE_BOX,
+	WB_SHAPE_LOG                       // along its own x; tapering if its two diameters differ
+} wb_shape_t;
+
+// What a piece is: its shape, material and size. A box: its full size
+// along its own x, y, z. A log: x its length, y its diameter at -x, z at +x
+typedef struct
+{
+	wb_shape_t shape;
+	wreck_material_t material;
+	float size[3];
+} wb_piece_kind_t;
+
+typedef struct
+{
+	char name[48];
+	wb_piece_kind_t kind;
+} wb_preset_t;
+
+typedef struct
+{
+	wb_piece_kind_t kind;
+	float position[3];
+	float rotation[4];                 // a quaternion: x, y, z, w
+} wb_draft_piece_t;
+
+typedef struct
+{
+	wb_draft_piece_t pieces[WB_DRAFT_PIECES_MAX];
+	int count;
+} wb_draft_t;
+
+typedef struct
+{
+	char presets_path[256];
+	wb_preset_t presets[WB_PRESETS_MAX];
+	int preset_count;
+	int selected_preset;               // -1: the made up piece
+	wb_piece_kind_t made_up;           // the window's own piece
+	char new_preset_name[48];
+	int new_preset_name_length;
+
+	wb_draft_t draft;
+	wb_draft_t *undo_steps;            // WB_UNDO_STEPS drafts, a ring
+	int undo_first;                    // the oldest kept
+	int undo_count;                    // how many can be gone back to
+	int redo_count;                    // how many undone can be done again
+
+	float turn[4];                     // the user's turn of the piece to put down
+	bool ghost_shown;
+	wb_draft_piece_t ghost;
+	int hovered;                       // the draft piece under the cursor, -1 if none
+	char message[96];
+} wb_build_t;
+
+bool wb_build_create(wb_build_t *build, const char *presets_path);
+void wb_build_destroy(wb_build_t *build);
+
+// Where the piece to put down goes, from the cursor's ray (eye, direction
+// of unit length): the ghost, and the draft piece under the cursor
+void wb_build_aim(wb_build_t *build, const wb_world_t *world, const float eye[3], const float direction[3]);
+// The ghost put down as a piece of the draft
+void wb_build_place(wb_build_t *build);
+// The piece under the cursor taken away
+void wb_build_remove_hovered(wb_build_t *build);
+// The piece under the cursor's kind and turn taken for the next ones
+void wb_build_pick_hovered(wb_build_t *build);
+// The piece to put down turned a quarter: round the vertical (axis 1),
+// round its own length (0), round its own width (2)
+void wb_build_turn(wb_build_t *build, int axis);
+void wb_build_undo(wb_build_t *build);
+void wb_build_redo(wb_build_t *build);
+void wb_build_clear(wb_build_t *build);
+
+// The draft and the ghost, between wb_render_begin_frame and wb_render_end_frame
+void wb_build_draw(const wb_build_t *build, wb_render_t *render);
+// The pieces window, laid out this frame
+void wb_build_window(wb_build_t *build, struct nk_context *context, float picture_height);
+
+// The draft put up as a building of the world, its links made where pieces
+// touch: its number, -1 if empty or there is no room
+int wb_build_put_up(const wb_build_t *build, wb_world_t *world);
+
+#endif

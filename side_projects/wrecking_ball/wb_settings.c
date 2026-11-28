@@ -190,7 +190,8 @@ static void format_value(const wb_setting_t *entry, char *text, size_t text_size
 	}
 }
 
-bool wb_settings_window(wb_settings_t *settings, struct nk_context *context, wreck_settings_t *model_settings, float picture_height)
+bool wb_settings_window(wb_settings_t *settings, struct nk_context *context, wreck_settings_t *model_settings, float picture_width,
+	float picture_height)
 {
 	bool rebuild = false;
 	char last_section[32] = "";
@@ -206,7 +207,7 @@ bool wb_settings_window(wb_settings_t *settings, struct nk_context *context, wre
 	{
 		return false;
 	}
-	if (nk_begin(context, "World settings", nk_rect(10.0f * scale, 85.0f * scale, 400.0f * scale, SDL_max(picture_height - 100.0f * scale, 200.0f)),
+	if (nk_begin(context, "World settings", nk_rect(SDL_max(picture_width - 410.0f * scale, 10.0f), 85.0f * scale, 400.0f * scale, SDL_max(picture_height - 100.0f * scale, 200.0f)),
 		NK_WINDOW_BORDER | NK_WINDOW_MOVABLE | NK_WINDOW_SCALABLE | NK_WINDOW_TITLE | NK_WINDOW_CLOSABLE | NK_WINDOW_MINIMIZABLE))
 	{
 		nk_layout_row_dynamic(context, row + 4.0f, 4);

@@ -221,6 +221,31 @@ static paint_t paint_ground_tool(float x, float y, bool raise)
 	return paint;
 }
 
+// A hammer: a wooden handle slanting up to the right, a steel head across its top
+static paint_t paint_build(float x, float y)
+{
+	paint_t paint = { 0.0f, 0.0f, 0.0f, 0.0f };
+	// (the head's own frame: along the handle and across it)
+	float along_x = 0.62f;
+	float along_y = -0.78f;
+	float head_x = 0.66f;
+	float head_y = 0.30f;
+	float across = (x - head_x) * -along_y + (y - head_y) * along_x;
+	float along = (x - head_x) * along_x + (y - head_y) * along_y;
+
+	if (distance_to_segment(x, y, 0.24f, 0.86f, 0.62f, 0.36f) < 0.055f)
+	{
+		lay_over(&paint, 0.72f, 0.48f, 0.26f, 1.0f);
+	}
+	if (SDL_fabsf(across) < 0.24f && SDL_fabsf(along) < 0.09f)
+	{
+		float shade = 0.8f + 0.25f * (along < 0.0f ? 1.0f : 0.0f);
+
+		lay_over(&paint, 0.62f * shade, 0.64f * shade, 0.68f * shade, 1.0f);
+	}
+	return paint;
+}
+
 // A cog: a ring with eight teeth round a hole
 static paint_t paint_settings(float x, float y)
 {
@@ -261,6 +286,8 @@ static paint_t paint_slot(int slot, float x, float y)
 		return paint_ground_tool(x, y, true);
 	case SLOT_FIRST_ICON + WB_ICON_LOWER:
 		return paint_ground_tool(x, y, false);
+	case SLOT_FIRST_ICON + WB_ICON_BUILD:
+		return paint_build(x, y);
 	case SLOT_FIRST_ICON + WB_ICON_SETTINGS:
 		return paint_settings(x, y);
 	default:

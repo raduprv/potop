@@ -25,6 +25,8 @@
 //   --ignite-at N       set the building's first piece of wood alight at frame N
 //   --water-blast-at N  a blast 50 cm up, 8 m off the building's side, at frame N
 //   --bomb-at N         throw a bomb ball from the camera at the building at frame N
+//   --build-test N      the builder tried: a little thing built by aiming from
+//                       above (1: shown as a draft, with its ghost; 2: put up)
 //   --settings-window   with --shot: the settings window shown in the picture
 //   --trace             with --shot: the fastest loose piece every half second
 //   --pour-at N         water poured as with the mouse, for 2 seconds from frame N, 6 m off the building's side
@@ -34,6 +36,10 @@
 //   of the scene over nothing); middle button (or shift and right) held:
 //   slide along the ground; wheel: closer or further, towards the cursor;
 //   W A S D: move along the ground, Q E: down and up (shift: faster);
+//   the hammer button: building (the world stands still: pieces put down
+//   with a click, R / shift R / alt R turn the next one, Delete takes away
+//   the one under the cursor, alt click picks it up, ctrl Z / ctrl Y);
+//   again: put up (its links made where pieces touch) and played with
 //   Home: the whole scene in view; Tab: the world's numbers (a window to
 //   change them while playing; R puts the buildings up with them)
 //   1: the wrecking ball, 2: the bomb, 3: water, 4: the bomb ball, 5: fire; left
@@ -55,6 +61,7 @@
 #include <string.h>
 #include <SDL3/SDL.h>
 
+#include "wb_build.h"
 #include "wb_effects.h"
 #include "wb_math.h"
 #include "wb_nuklear.h"
@@ -91,6 +98,7 @@ typedef struct
 	int pour_frame;
 	int bomb_frame;
 	bool show_settings;                // the settings window in the picture
+	int build_test;                    // a little thing built by aiming from above: 1 drawn as a draft, 2 put up
 	int water_blast_frame;
 	int ignite_frame;
 	float blast_kilograms;             // of the scripted blasts and bomb balls
@@ -122,13 +130,14 @@ typedef enum
 static const char *const WEAPON_NAMES[WEAPON_COUNT] = { "wrecking ball", "bomb", "water", "bomb ball", "raise ground", "lower ground", "fire" };
 
 // The interface's buttons, left to right
-// (the last is not a weapon: it opens and closes the world's numbers)
-#define TOOLBAR_BUTTONS 7
+// (the last two are not weapons: building on and off, the world's numbers)
+#define TOOLBAR_BUTTONS 8
 #define TOOLBAR_SETTINGS 100
+#define TOOLBAR_BUILD 101
 static const int TOOLBAR_WEAPONS[TOOLBAR_BUTTONS] = { WEAPON_BALL, WEAPON_BOMB_BALL, WEAPON_FIRE, WEAPON_WATER, WEAPON_RAISE, WEAPON_LOWER,
-	TOOLBAR_SETTINGS };
+	TOOLBAR_BUILD, TOOLBAR_SETTINGS };
 static const wb_icon_t TOOLBAR_ICONS[TOOLBAR_BUTTONS] = { WB_ICON_BALL, WB_ICON_BOMB_BALL, WB_ICON_FIRE, WB_ICON_WATER, WB_ICON_RAISE,
-	WB_ICON_LOWER, WB_ICON_SETTINGS };
+	WB_ICON_LOWER, WB_ICON_BUILD, WB_ICON_SETTINGS };
 
 #define IGNITE_RADIUS 0.6f
 // What a burning slice gives off, a second (fewer as the particles fill up)
@@ -802,6 +811,10 @@ static bool read_options(int argument_count, char **arguments, options_t *option
 		{
 			options->bomb_frame = atoi(arguments[++i]);
 		}
+		else if (strcmp(argument, "--build-test") == 0 && has_value)
+		{
+			options->build_test = atoi(arguments[++i]);
+		}
 		else if (strcmp(argument, "--settings-window") == 0)
 		{
 			options->show_settings = true;
@@ -984,6 +997,69 @@ static int run_shot(const options_t *options)
 	{
 		wb_world_add_tree(world, options->trees[i][0], options->trees[i][1], (uint32_t)options->trees[i][2]);
 	}
+	static wb_build_t build;
+	if (options->build_test > 0 && wb_build_create(&build, "wrecking_ball_pieces.ini"))
+	{
+		// Four posts in a square, a beam across each pair, planks on top:
+		// each aimed at from above, straight down
+		const float down[3] = { 0.0f, -1.0f, 0.0f };
+		const float posts[4][2] = { { -1.4f, -0.9f }, { 1.4f, -0.9f }, { -1.4f, 0.9f }, { 1.4f, 0.9f } };
+
+		for (int p = 0; p < build.preset_count; p++)
+		{
+			if (SDL_strstr(build.presets[p].name, "post") != NULL)
+			{
+				build.selected_preset = p;
+			}
+		}
+		for (int i = 0; i < 4; i++)
+		{
+			const float eye[3] = { posts[i][0], 10.0f, posts[i][1] };
+
+			wb_build_aim(&build, world, eye, down);
+			wb_build_place(&build);
+		}
+		for (int p = 0; p < build.preset_count; p++)
+		{
+			if (SDL_strstr(build.presets[p].name, "beam") != NULL)
+			{
+				build.selected_preset = p;
+			}
+		}
+		for (int i = 0; i < 2; i++)
+		{
+			const float eye[3] = { 0.02f, 10.0f, i == 0 ? -0.9f : 0.9f };
+
+			wb_build_aim(&build, world, eye, down);
+			wb_build_place(&build);
+		}
+		for (int p = 0; p < build.preset_count; p++)
+		{
+			if (SDL_strcmp(build.presets[p].name, "plank 2 m") == 0)
+			{
+				build.selected_preset = p;
+			}
+		}
+		wb_build_turn(&build, 1);
+		for (int i = 0; i < 9; i++)
+		{
+			const float eye[3] = { -1.2f + 0.3f * (float)i, 10.0f, 0.03f };
+
+			wb_build_aim(&build, world, eye, down);
+			wb_build_place(&build);
+		}
+		// (the next one, shown as the ghost)
+		{
+			const float eye[3] = { 1.6f, 10.0f, 0.3f };
+
+			wb_build_aim(&build, world, eye, down);
+		}
+		printf("build test: %d pieces drafted\n", build.draft.count);
+		if (options->build_test >= 2)
+		{
+			wb_build_put_up(&build, world);
+		}
+	}
 	render = wb_render_create(NULL, options->width, options->height, options->shader_directory);
 	if (render == NULL)
 	{
@@ -1017,6 +1093,10 @@ static int run_shot(const options_t *options)
 		}
 	}
 	draw_world(render, world, NULL);
+	if (options->build_test == 1)
+	{
+		wb_build_draw(&build, render);
+	}
 	wb_effects_draw(effects, render);
 	wb_particles_draw(particles, render);
 	update_water(render, world);
@@ -1046,7 +1126,7 @@ static int run_shot(const options_t *options)
 			{
 				wb_nuklear_begin_input(&nuklear, 1.0f);
 				wb_nuklear_end_input(&nuklear);
-				wb_settings_window(&settings, &nuklear.context, &world->settings, (float)options->height);
+				wb_settings_window(&settings, &nuklear.context, &world->settings, (float)options->width, (float)options->height);
 				if (pass == 0)
 				{
 					nk_clear(&nuklear.context);
@@ -1156,6 +1236,9 @@ static int run_window(const options_t *options)
 	static wb_ui_vertex_t ui_vertices[1024];
 	static wb_nuklear_t nuklear;
 	static wb_settings_t settings;
+	static wb_build_t build;
+	bool building = false;             // building (the world stands still), or playing
+	int draft_building = -1;           // the draft put up in the world while playing
 	bool interface_ready;
 	bool pouring = false;
 	float flood_level = 0.0f;
@@ -1201,6 +1284,10 @@ static int run_window(const options_t *options)
 		SDL_Log("No %s to change the numbers of", options->settings_path);
 	}
 	SDL_StartTextInput(window);
+	if (!wb_build_create(&build, "wrecking_ball_pieces.ini"))
+	{
+		SDL_Log("No builder");
+	}
 	SDL_zero(camera);
 	if (options->camera_given)
 	{
@@ -1323,6 +1410,23 @@ static int run_window(const options_t *options)
 					settings.open = !settings.open;
 					continue;
 				}
+				if (picked == TOOLBAR_BUILD)
+				{
+					// Building: the draft taken down (the world stands still);
+					// playing: put up, its links made where its pieces touch
+					building = !building;
+					if (building)
+					{
+						wb_world_remove_building(world, draft_building);
+						draft_building = -1;
+					}
+					else
+					{
+						draft_building = wb_build_put_up(&build, world);
+						update_shadow_bounds(render, world);
+					}
+					continue;
+				}
 				if (picked >= 0)
 				{
 					weapon = (weapon_t)picked;
@@ -1333,9 +1437,23 @@ static int run_window(const options_t *options)
 					continue;
 				}
 				// The left button is the tool's alone: fired at once, or
-				// water and the ground tools while it is held
+				// water and the ground tools while it is held; while
+				// building, a piece put down (with alt: the one under the
+				// cursor picked up)
 				camera_ray_through(&camera, window, event.button.x, event.button.y, aim_direction);
-				if (weapon == WEAPON_WATER)
+				if (building)
+				{
+					wb_build_aim(&build, world, camera.position, aim_direction);
+					if ((SDL_GetModState() & SDL_KMOD_ALT) != 0)
+					{
+						wb_build_pick_hovered(&build);
+					}
+					else
+					{
+						wb_build_place(&build);
+					}
+				}
+				else if (weapon == WEAPON_WATER)
 				{
 					pouring = true;
 				}
@@ -1402,12 +1520,44 @@ static int run_window(const options_t *options)
 				{
 					slow = !slow;
 				}
+				else if (building && key == SDLK_R)
+				{
+					// Quarter turns: round the vertical; with shift round
+					// its length; with alt round its width
+					SDL_Keymod mods = SDL_GetModState();
+
+					wb_build_turn(&build, (mods & SDL_KMOD_SHIFT) != 0 ? 0 : ((mods & SDL_KMOD_ALT) != 0 ? 2 : 1));
+				}
+				else if (building && (key == SDLK_DELETE || key == SDLK_BACKSPACE))
+				{
+					wb_build_remove_hovered(&build);
+				}
+				else if (building && key == SDLK_Z && (SDL_GetModState() & SDL_KMOD_CTRL) != 0)
+				{
+					if ((SDL_GetModState() & SDL_KMOD_SHIFT) != 0)
+					{
+						wb_build_redo(&build);
+					}
+					else
+					{
+						wb_build_undo(&build);
+					}
+				}
+				else if (building && key == SDLK_Y && (SDL_GetModState() & SDL_KMOD_CTRL) != 0)
+				{
+					wb_build_redo(&build);
+				}
 				else if (key == SDLK_R)
 				{
 					settings.changed = false;
 					wb_world_reset_buildings(world);
 					wb_effects_clear(effects);
 					wb_particles_clear(particles);
+					// (the draft, put up again as it was drafted)
+					if (draft_building >= 0)
+					{
+						draft_building = wb_build_put_up(&build, world);
+					}
 				}
 				else if (key == SDLK_H)
 				{
@@ -1437,6 +1587,7 @@ static int run_window(const options_t *options)
 				else if (key == SDLK_DELETE || key == SDLK_C)
 				{
 					wb_world_clear(world);
+					draft_building = -1;
 				}
 				else if (key == SDLK_1)
 				{
@@ -1481,6 +1632,7 @@ static int run_window(const options_t *options)
 					// That kind of building, alone in the middle (H then adds more of it)
 					numbered_building_path(options->building_path, (int)(key - SDLK_F1), building_path, sizeof(building_path));
 					wb_world_clear(world);
+					draft_building = -1;
 					if (wb_world_add_building(world, building_path, 0.0f, 0.0f, 0.0f) >= 0)
 					{
 						update_shadow_bounds(render, world);
@@ -1496,11 +1648,19 @@ static int run_window(const options_t *options)
 
 			wb_nuklear_end_input(&nuklear);
 			wb_render_size(render, &picture_width, &picture_height);
-			if (wb_settings_window(&settings, &nuklear.context, &world->settings, (float)picture_height))
+			if (wb_settings_window(&settings, &nuklear.context, &world->settings, (float)picture_width, (float)picture_height))
 			{
 				wb_world_reset_buildings(world);
 				wb_effects_clear(effects);
 				wb_particles_clear(particles);
+				if (draft_building >= 0)
+				{
+					draft_building = wb_build_put_up(&build, world);
+				}
+			}
+			if (building)
+			{
+				wb_build_window(&build, &nuklear.context, (float)picture_height);
 			}
 		}
 		// Moving: level (along the ground, whichever way the camera looks
@@ -1558,7 +1718,8 @@ static int run_window(const options_t *options)
 					WATER_POUR_CUBIC_METERS_A_SECOND * (float)seconds * (slow ? 0.25f : 1.0f));
 			}
 		}
-		if (!paused)
+		// (the world stands still while building)
+		if (!paused && !building)
 		{
 			int steps = 0;
 
@@ -1579,14 +1740,29 @@ static int run_window(const options_t *options)
 			wb_particles_update(particles, (float)seconds * (slow ? 0.25f : 1.0f));
 		}
 		aiming = wb_world_cast_ray(world, camera.position, aim_direction, 200.0f, aim_point);
-		draw_world(render, world, aiming ? aim_point : NULL);
-		if (aiming && (weapon == WEAPON_RAISE || weapon == WEAPON_LOWER))
+		draw_world(render, world, building ? NULL : (aiming ? aim_point : NULL));
+		if (building)
+		{
+			// (the cursor over a window: no ghost)
+			if (!orbiting && !panning && !nk_window_is_any_hovered(&nuklear.context)
+				&& !wb_ui_covers(&ui, mouse_x * pixels_per_point, mouse_y * pixels_per_point))
+			{
+				wb_build_aim(&build, world, camera.position, aim_direction);
+			}
+			else
+			{
+				build.ghost_shown = false;
+				build.hovered = -1;
+			}
+			wb_build_draw(&build, render);
+		}
+		else if (aiming && (weapon == WEAPON_RAISE || weapon == WEAPON_LOWER))
 		{
 			draw_brush(render, world, aim_point, brush_radius);
 		}
 		wb_render_set_ui(render, ui_vertices,
-			wb_ui_build(&ui, (int)weapon, settings.open ? TOOLBAR_SETTINGS : -1, mouse_x * pixels_per_point, mouse_y * pixels_per_point, ui_vertices,
-				1024));
+			wb_ui_build(&ui, building ? TOOLBAR_BUILD : (int)weapon, settings.open ? TOOLBAR_SETTINGS : -1, mouse_x * pixels_per_point,
+				mouse_y * pixels_per_point, ui_vertices, 1024));
 		if (interface_ready)
 		{
 			wb_nuklear_draw(&nuklear, render);
@@ -1616,6 +1792,7 @@ static int run_window(const options_t *options)
 		}
 	}
 	SDL_StopTextInput(window);
+	wb_build_destroy(&build);
 	wb_nuklear_destroy(&nuklear);
 	wb_ui_destroy(&ui);
 	wb_render_destroy(render);

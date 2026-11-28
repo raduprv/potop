@@ -93,6 +93,14 @@ int wb_world_add_building(wb_world_t *world, const char *path, float x, float z,
 // ground; its number, -1 if there are WB_BUILDINGS_MAX already. (Its path
 // is "tree:SEED", which wb_world_add_building takes too.)
 int wb_world_add_tree(wb_world_t *world, float x, float z, uint32_t seed);
+// A building made in code: an empty model to add pieces and links to (in
+// the world's frame), then wb_world_end_building with its number. Paths
+// starting "built:" are the caller's: wb_world_reset_buildings leaves them
+// out (the caller puts them up again). NULL if there are WB_BUILDINGS_MAX
+wreck_model_t *wb_world_begin_building(wb_world_t *world, const char *path, int *number);
+// (none at all if nothing was added to it)
+void wb_world_end_building(wb_world_t *world, int number);
+void wb_world_remove_building(wb_world_t *world, int number);
 // Every building and ball taken away
 void wb_world_clear(wb_world_t *world);
 // Every building again as it was placed (the balls cleared)
@@ -124,6 +132,9 @@ int wb_world_take_blasts(wb_world_t *world, float blasts[WB_BLASTS_KEPT][4]);
 // Whether a piece is gone (crushed, or taken away when it fell off the
 // world): not to be drawn
 bool wb_world_piece_fallen(const wreck_model_t *model, int piece_index);
+// The same as wb_world_cast_ray, and the normal of what it hit
+bool wb_world_cast_ray_normal(const wb_world_t *world, const float origin[3], const float direction[3], float distance, float hit_point[3],
+	float normal[3]);
 // The first thing along a ray (direction of unit length) within a
 // distance; false if nothing
 bool wb_world_cast_ray(const wb_world_t *world, const float origin[3], const float direction[3], float distance, float hit_point[3]);
