@@ -349,15 +349,19 @@ static void draw_burnt_piece(wb_render_t *render, const wreck_model_t *model, in
 		b3Vec3 place = wreck_model_fire_slice_place(model, piece_index, slice);
 		const float position[3] = { place.x, place.y, place.z };
 		float scale[3];
-		uint32_t slice_color = blend_colors(color, CHARRED_COLOR, burnt * 1.5f);
+		// (wood blackens as soon as it burns, well before it is thinner:
+		// half way at once, all of it by a quarter burnt away)
+		float charring = SDL_clamp(burnt * 4.0f + (piece->heat[slice] >= 1.0f ? 0.5f : 0.0f), 0.0f, 1.0f);
+		uint32_t slice_color = blend_colors(color, CHARRED_COLOR, charring);
 
 		if (burnt >= 1.0f)
 		{
 			continue;
 		}
+		// A dull red glow while it burns (the flames are the bright part)
 		if (burning)
 		{
-			slice_color = blend_colors(slice_color, 0xe0701c, 0.35f);
+			slice_color = blend_colors(slice_color, 0x8a2408, 0.2f);
 		}
 		if (is_log)
 		{
