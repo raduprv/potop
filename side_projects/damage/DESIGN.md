@@ -713,6 +713,14 @@ one to sticks and bounces off the grown one; at 50 m/s it knocks two
 branches off it at their knots, each falling whole. A blast of 2500 at
 its foot tears off all three branches whole and leaves the trunk.
 
+Radu, the same day: a blast at the foot of a grown tree did not cut it.
+All the tree's length and mass were taking part in a push that is over
+in no time. While a blast is worked out, only `blast_wood_reach`
+(0.5 m) of the wood on each side of a grown link takes part
+(`grown_side_length`, `grown_side_mass`); hits and falls still go by
+all of it. A blast of 728 at the foot now takes out the lowest segment
+and the tree comes down whole and lies in one long piece.
+
 Not done: a log thinner at one end (a wish, for trunks that taper).
 
 ## The model

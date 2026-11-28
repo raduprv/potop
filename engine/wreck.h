@@ -183,6 +183,10 @@ typedef struct
 	float water_density;               // the same: it bears up what is in it, and drags on it as many times harder than the air as it is denser
 	float air_drag;                    // newtons the air pushes back with for each square meter that faces the way a piece goes, at 1 m/s (and by the speed squared)
 	int blast_slices;                  // a blast's push comes on what stands in this many parts, links breaking between them
+	// A blast's push is over too soon for grown wood to take it along all
+	// its length: only this much of the wood on each side of a fiber or
+	// knot link (meters) takes part
+	float blast_wood_reach;
 	// The gas left by a blast that is shut in: how hard it presses, as a
 	// part of the blast's strength, when it has no way out at all; the
 	// power of the shut-in part of the rays that it falls off by as ways
@@ -351,6 +355,9 @@ typedef struct
 	// for the next round of it
 	bool any_fire;
 	bool any_grown;                    // has it links of grown wood (fiber, knot)
+	// While a blast is worked out: how much of the wood on each side of
+	// a grown link takes part (meters); 0 otherwise: all of it
+	float grown_reach;
 	int burning_count;
 	float fire_seconds;
 

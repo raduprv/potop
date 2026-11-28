@@ -216,6 +216,7 @@ void wreck_settings_default(wreck_settings_t *settings)
 	settings->blast_shielding = 0.8f;
 	settings->blast_inertia = 0.005f;
 	settings->blast_slices = 8;
+	settings->blast_wood_reach = 0.5f;
 	settings->blast_gas = 0.5f;
 	settings->blast_gas_venting = 3.0f;
 	settings->blast_gas_rush = 1.0f;
@@ -383,6 +384,10 @@ bool wreck_settings_set(void *user, const char *section, const char *key, const 
 		if (strcmp(key, "blast_gas_rush") == 0)
 		{
 			return read_float(value, &settings->blast_gas_rush);
+		}
+		if (strcmp(key, "blast_wood_reach") == 0)
+		{
+			return read_float(value, &settings->blast_wood_reach);
 		}
 		if (strcmp(key, "blast_slices") == 0)
 		{
@@ -1247,6 +1252,40 @@ static void break_link(wreck_model_t *model, int link_index, int frame_index)
 	model->support_dirty = true;
 }
 
+// The wood on one side of a grown link (0: piece_a's, 1: piece_b's) that
+// takes part in what goes through the link now: all of it (see
+// measure_grown_sides), or, while a blast is worked out, no more than
+// grown_reach of it, as long as the joint is thick: a push that is over
+// in no time does not reach the wood further off.
+static float grown_side_length(const wreck_model_t *model, const wreck_link_t *link, int side)
+{
+	return model->grown_reach > 0.0f && model->grown_reach < link->grown_lengths[side] ? model->grown_reach : link->grown_lengths[side];
+}
+
+static float grown_side_mass(const wreck_model_t *model, const wreck_link_t *link, int side)
+{
+	const wreck_piece_t *piece = &model->pieces[side == 0 || link->piece_b == WRECK_GROUND ? link->piece_a : link->piece_b];
+	float area;
+	float section;
+	float half_length;
+	float near_mass;
+
+	if (model->grown_reach <= 0.0f)
+	{
+		return link->grown_masses[side];
+	}
+	grown_section(piece, &area, &section, &half_length);
+	if (link->piece_b != WRECK_GROUND)
+	{
+		float other_area;
+
+		grown_section(&model->pieces[side == 0 ? link->piece_b : link->piece_a], &other_area, &section, &half_length);
+		area = other_area < area ? other_area : area;
+	}
+	near_mass = model->settings.densities[piece->material] * area * model->grown_reach;
+	return near_mass < link->grown_masses[side] ? near_mass : link->grown_masses[side];
+}
+
 // What a link bears and how far it gives, as it is now.
 //
 // Nails, mortar and the like: their own numbers from the settings.
@@ -1293,7 +1332,7 @@ static void link_limits(const wreck_model_t *model, const wreck_link_t *link, wr
 			bend = model->settings.bend[piece_b->material] < bend ? model->settings.bend[piece_b->material] : bend;
 			stretch = model->settings.stretch[piece_b->material] < stretch ? model->settings.stretch[piece_b->material] : stretch;
 		}
-		lengths = link->grown_lengths[0] + link->grown_lengths[1];
+		lengths = grown_side_length(model, link, 0) + grown_side_length(model, link, 1);
 		limits->pull = share * 6.0f * bend * area;
 		limits->compression = share * 6.0f * bend * area;
 		limits->slide = share * 3.0f * bend * area;
@@ -1339,11 +1378,14 @@ static float link_harm(const wreck_model_t *model, const wreck_link_t *link, dou
 	grip = (double)limits->grip * (double)link->static_compression;
 	if (link->type == WRECK_LINK_FIBER || link->type == WRECK_LINK_KNOT)
 	{
-		// (Grown wood: what comes apart is all the wood on each side)
-		mass = (double)link->grown_masses[0];
+		// (Grown wood: what comes apart is all the wood on each side,
+		// or as much of it as takes part)
+		mass = (double)grown_side_mass(model, link, 0);
 		if (link->piece_b != WRECK_GROUND)
 		{
-			mass = mass * (double)link->grown_masses[1] / (mass + (double)link->grown_masses[1]);
+			double other_mass = (double)grown_side_mass(model, link, 1);
+
+			mass = mass * other_mass / (mass + other_mass);
 		}
 	}
 	else if (link->piece_b != WRECK_GROUND)
@@ -4110,6 +4152,7 @@ void wreck_model_blast(wreck_model_t *model, b3Vec3 position, float strength, in
 	int piece_count_before = model->piece_count;
 	int i;
 
+	model->grown_reach = model->settings.blast_wood_reach;
 	// The blast blows out the flames it reaches hard enough (walls in
 	// between are not looked at): those slices are cold again. What goes
 	// on burning beside them will light them again; a board by itself
@@ -4205,6 +4248,7 @@ void wreck_model_blast(wreck_model_t *model, b3Vec3 position, float strength, in
 			b3Body_ApplyLinearImpulseToCenter(projectile->body, b3MulSV(strength * reach * PI * projectile->radius * projectile->radius, direction), true);
 		}
 	}
+	model->grown_reach = 0.0f;
 }
 
 float wreck_blast_strength(const wreck_settings_t *settings, float kilograms)
