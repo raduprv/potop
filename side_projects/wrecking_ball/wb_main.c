@@ -863,7 +863,12 @@ static void print_fastest_piece(const wb_world_t *world)
 			const wreck_piece_t *piece = &model->pieces[p];
 			const wreck_group_t *group;
 
-			if (piece->group == WRECK_GONE || piece->crushed)
+			if (piece->group == WRECK_GONE)
+			{
+				fallen++;
+				continue;
+			}
+			if (piece->crushed)
 			{
 				continue;
 			}
@@ -872,18 +877,13 @@ static void print_fastest_piece(const wb_world_t *world)
 			{
 				continue;
 			}
-			if (!b3Body_IsEnabled(group->body))
-			{
-				fallen++;
-				continue;
-			}
 			loose++;
 			fastest = SDL_max(fastest, b3Length(b3Body_GetLinearVelocity(group->body)));
 			fastest_turning = SDL_max(fastest_turning, b3Length(b3Body_GetAngularVelocity(group->body)));
 			highest = SDL_max(highest, wreck_model_piece_transform(model, p).p.y);
 		}
 	}
-	printf("frame %4d: %3d loose (%d fell off the world), fastest %5.1f m/s, turning %5.1f rad/s, highest %5.1f m\n", world->frame_index, loose,
+	printf("frame %4d: %3d loose (%d gone: crushed or off the world), fastest %5.1f m/s, turning %5.1f rad/s, highest %5.1f m\n", world->frame_index, loose,
 		fallen, (double)fastest, (double)fastest_turning, (double)highest);
 }
 

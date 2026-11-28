@@ -771,9 +771,9 @@ void wb_world_step(wb_world_t *world)
 			wb_world_blast(world, position, kilograms);
 		}
 	}
-	// What fell off the world is put away: its body taken out of the
-	// physics (the model has no way to take a piece away yet; a disabled
-	// body stays its own, it only no longer moves), and not drawn
+	// What fell off the world is taken out of its model for good: every
+	// piece of a loose group that fell below WB_FALLEN_HEIGHT (all of the
+	// group at once, so nothing of it is left to fall on)
 	for (int b = 0; b < WB_BUILDINGS_MAX; b++)
 	{
 		wreck_model_t *model = world->buildings[b].model;
@@ -782,14 +782,25 @@ void wb_world_step(wb_world_t *world)
 		{
 			continue;
 		}
-		for (int g = 0; g < WRECK_PIECES_MAX; g++)
+		for (int p = 0; p < model->piece_count; p++)
 		{
-			const wreck_group_t *group = &model->groups[g];
+			int g = model->pieces[p].group;
+			const wreck_group_t *group;
 
-			if (group->used && !group->anchored && b3Body_IsValid(group->body) && b3Body_IsEnabled(group->body)
-				&& b3Body_GetPosition(group->body).y < WB_FALLEN_HEIGHT)
+			if (g == WRECK_GONE)
 			{
-				b3Body_Disable(group->body);
+				continue;
+			}
+			group = &model->groups[g];
+			if (!group->anchored && b3Body_IsValid(group->body) && b3Body_GetPosition(group->body).y < WB_FALLEN_HEIGHT)
+			{
+				for (int q = p; q < model->piece_count; q++)
+				{
+					if (model->pieces[q].group == g)
+					{
+						wreck_model_drop_piece(model, q);
+					}
+				}
 			}
 		}
 	}
@@ -906,15 +917,7 @@ int wb_world_take_blasts(wb_world_t *world, float blasts[WB_BLASTS_KEPT][4])
 
 bool wb_world_piece_fallen(const wreck_model_t *model, int piece_index)
 {
-	const wreck_piece_t *piece = &model->pieces[piece_index];
-	const wreck_group_t *group;
-
-	if (piece->group == WRECK_GONE)
-	{
-		return true;
-	}
-	group = &model->groups[piece->group];
-	return b3Body_IsValid(group->body) && !b3Body_IsEnabled(group->body);
+	return model->pieces[piece_index].group == WRECK_GONE;
 }
 
 bool wb_world_cast_ray(const wb_world_t *world, const float origin[3], const float direction[3], float distance, float hit_point[3])
