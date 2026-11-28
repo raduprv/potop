@@ -15,6 +15,7 @@
 
 #include "box3d/box3d.h"
 #include "shallow_water.h"
+#include "wb_tree.h"
 #include "wreck.h"
 
 #define WB_WORLD_STEPS_PER_SECOND 60
@@ -54,6 +55,8 @@ typedef struct
 	float minimum[3];                  // the box it stood in when placed
 	float maximum[3];
 	bool knows_water;                  // its model was given the water (wreck_model_set_water)
+	wb_leaf_t *leaves;                 // a tree's (on the heap), NULL for the rest
+	int leaf_count;
 } wb_building_t;
 
 typedef struct

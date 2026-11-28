@@ -451,6 +451,44 @@ static void draw_world(wb_render_t *render, const wb_world_t *world, const float
 			}
 		}
 	}
+	// The trees' leaves, riding on their pieces (gone with them, or when
+	// the fire reaches them)
+	for (int b = 0; b < WB_BUILDINGS_MAX; b++)
+	{
+		const wb_building_t *building = &world->buildings[b];
+
+		if (!building->used)
+		{
+			continue;
+		}
+		for (int i = 0; i < building->leaf_count; i++)
+		{
+			const wb_leaf_t *leaf = &building->leaves[i];
+			const wreck_piece_t *piece = &building->model->pieces[leaf->piece];
+			b3Transform transform;
+			b3Vec3 place;
+			b3Quat turn;
+			float position[3];
+			float rotation[4];
+			const float scale[3] = { leaf->size, leaf->size, leaf->size };
+
+			if (piece->group == WRECK_GONE || piece->crushed || piece_touched_by_fire(piece))
+			{
+				continue;
+			}
+			transform = wreck_model_piece_transform(building->model, leaf->piece);
+			place = b3TransformPoint(transform, (b3Vec3){ leaf->offset[0], leaf->offset[1], leaf->offset[2] });
+			turn = b3MulQuat(transform.q, (b3Quat){ { leaf->rotation[0], leaf->rotation[1], leaf->rotation[2] }, leaf->rotation[3] });
+			position[0] = place.x;
+			position[1] = place.y;
+			position[2] = place.z;
+			rotation[0] = turn.v.x;
+			rotation[1] = turn.v.y;
+			rotation[2] = turn.v.z;
+			rotation[3] = turn.s;
+			wb_render_add(render, WB_MESH_BOX, position, rotation, scale, leaf->color);
+		}
+	}
 	for (int i = 0; i < WB_BALLS_MAX; i++)
 	{
 		const wb_ball_t *ball = &world->balls[i];

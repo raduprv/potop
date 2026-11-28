@@ -190,6 +190,9 @@ static void clear_balls(wb_world_t *world)
 
 static void free_building(wb_building_t *building)
 {
+	SDL_free(building->leaves);
+	building->leaves = NULL;
+	building->leaf_count = 0;
 	if (building->model != NULL)
 	{
 		wreck_model_destroy(building->model);
@@ -476,7 +479,13 @@ int wb_world_add_tree(wb_world_t *world, float x, float z, uint32_t seed)
 	SDL_snprintf(building->path, sizeof(building->path), "tree:%u", (unsigned int)seed);
 	building->x = x;
 	building->z = z;
-	wb_tree_build(building->model, x, wb_world_terrain_height(world, x, z), z, seed);
+	building->leaves = SDL_malloc(sizeof(wb_leaf_t) * WB_TREE_LEAVES_MAX);
+	if (building->leaves == NULL)
+	{
+		free_building(building);
+		return -1;
+	}
+	wb_tree_build(building->model, x, wb_world_terrain_height(world, x, z), z, seed, building->leaves, &building->leaf_count);
 	finish_building(world, building);
 	SDL_Log("World: a tree (%u) at (%.1f, %.1f): %d pieces, %d links", (unsigned int)seed, (double)x, (double)z, building->model->piece_count,
 		building->model->link_count);

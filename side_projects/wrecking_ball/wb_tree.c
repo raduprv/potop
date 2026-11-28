@@ -14,6 +14,8 @@
 typedef struct
 {
 	uint32_t state;
+	wb_leaf_t *leaves;                 // where the leaves go, and how many so far
+	int leaf_count;
 } tree_random_t;
 
 static float random_unit(tree_random_t *random)
@@ -60,6 +62,37 @@ static b3Vec3 lean_towards(b3Vec3 direction, b3Vec3 towards, float amount)
 	return b3Normalize(b3MulAdd(direction, amount, towards));
 }
 
+// A tuft of leaves round a point, held by a piece placed at middle, turned
+// by turn (so they ride along with it)
+static void add_leaves(tree_random_t *random, int piece, b3Vec3 middle, b3Quat turn, b3Vec3 around, float spread, int count)
+{
+	b3Quat back = b3Conjugate(turn);
+
+	for (int i = 0; i < count && random->leaf_count < WB_TREE_LEAVES_MAX; i++)
+	{
+		wb_leaf_t *leaf = &random->leaves[random->leaf_count++];
+		b3Vec3 place = { around.x + spread * (random_unit(random) * 2.0f - 1.0f), around.y + spread * (random_unit(random) * 1.4f - 0.4f),
+			around.z + spread * (random_unit(random) * 2.0f - 1.0f) };
+		b3Vec3 local = b3RotateVector(back, b3Sub(place, middle));
+		b3Quat spin = b3NormalizeQuat((b3Quat){ { random_unit(random) - 0.5f, random_unit(random) - 0.5f, random_unit(random) - 0.5f }, 1.0f });
+		float green = 0.75f + 0.5f * random_unit(random);
+		uint32_t red = (uint32_t)SDL_min(255.0f, 0x46 * green);
+		uint32_t middle_green = (uint32_t)SDL_min(255.0f, 0x8a * green);
+		uint32_t blue = (uint32_t)SDL_min(255.0f, 0x30 * green);
+
+		leaf->piece = piece;
+		leaf->offset[0] = local.x;
+		leaf->offset[1] = local.y;
+		leaf->offset[2] = local.z;
+		leaf->rotation[0] = spin.v.x;
+		leaf->rotation[1] = spin.v.y;
+		leaf->rotation[2] = spin.v.z;
+		leaf->rotation[3] = spin.s;
+		leaf->size = 0.06f + 0.06f * random_unit(random);
+		leaf->color = (red << 16) | (middle_green << 8) | blue;
+	}
+}
+
 // A limb of segments from a point of its parent: each thinner, bending
 // upwards a little; grown from its parent at a knot, its own segments one
 // wood (fiber), twigs off it now and then
@@ -76,10 +109,21 @@ static void grow_limb(wreck_model_t *model, tree_random_t *random, int parent, b
 		float segment_radius = radius * (1.0f - 0.45f * (float)s / (float)segments);
 		float next_radius = radius * (1.0f - 0.45f * (float)(s + 1) / (float)segments);
 		int piece = add_segment(model, at, end, SDL_max(segment_radius, 0.015f), SDL_max(next_radius, 0.012f));
+		b3Vec3 middle = b3MulAdd(at, 0.5f, b3Sub(end, at));
+		b3Quat turn = turn_along(b3Sub(end, at));
 
 		if (piece < 0)
 		{
 			return;
+		}
+		// Leaves along the outer segments, a big tuft at the very end
+		if (s > 0 || depth == 0)
+		{
+			add_leaves(random, piece, middle, turn, middle, segment_meters * 0.35f, 4);
+		}
+		if (s == segments - 1)
+		{
+			add_leaves(random, piece, middle, turn, end, segment_meters * 0.45f, 9);
 		}
 		// Grown from what it leaves (a knot), or on in the same line (fiber)
 		wreck_model_add_link(model, piece, previous, at, s == 0 ? WRECK_LINK_KNOT : WRECK_LINK_FIBER);
@@ -99,9 +143,9 @@ static void grow_limb(wreck_model_t *model, tree_random_t *random, int parent, b
 	}
 }
 
-void wb_tree_build(wreck_model_t *model, float x, float foot_height, float z, uint32_t seed)
+void wb_tree_build(wreck_model_t *model, float x, float foot_height, float z, uint32_t seed, wb_leaf_t *leaves, int *leaf_count)
 {
-	tree_random_t random = { seed * 2654435761u + 0x9e3779b9u };
+	tree_random_t random = { seed * 2654435761u + 0x9e3779b9u, leaves, 0 };
 	b3Vec3 at = { x, foot_height, z };
 	b3Vec3 direction = { 0.0f, 1.0f, 0.0f };
 	int previous = WRECK_GROUND;
@@ -138,10 +182,15 @@ void wb_tree_build(wreck_model_t *model, float x, float foot_height, float z, ui
 				grow_limb(model, &random, piece, end, bough_direction, radius * 0.6f, bough_meters, BOUGH_SEGMENTS, 1);
 			}
 		}
+		if (s == TRUNK_SEGMENTS - 1)
+		{
+			add_leaves(&random, piece, b3MulAdd(at, 0.5f, b3Sub(end, at)), turn_along(b3Sub(end, at)), end, 0.5f, 14);
+		}
 		previous = piece;
 		at = end;
 		// (a trunk is not quite straight)
 		direction = b3Normalize((b3Vec3){ direction.x + 0.08f * (random_unit(&random) - 0.5f), direction.y,
 			direction.z + 0.08f * (random_unit(&random) - 0.5f) });
 	}
+	*leaf_count = random.leaf_count;
 }
