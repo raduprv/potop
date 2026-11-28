@@ -15,6 +15,7 @@
 #define GROUND_METERS 0.03f
 
 static const char *const MATERIAL_NAMES[WRECK_MATERIAL_COUNT] = { "wood", "brick", "glass" };
+static const char *const LINK_NAMES[WRECK_LINK_TYPE_COUNT] = { "nails", "mortar", "foundation", "glazing", "notch", "fiber", "knot" };
 static const uint32_t MATERIAL_COLORS[WRECK_MATERIAL_COUNT] = { 0x8a5a36, 0xa04a35, 0xa8c8d8 };
 
 // ---------------------------------------------------------------------------
@@ -995,7 +996,9 @@ void wb_build_draw(const wb_build_t *build, wb_render_t *render)
 // ---------------------------------------------------------------------------
 // The window
 
-void wb_build_window(wb_build_t *build, struct nk_context *context, float picture_height)
+static void constructions_section(wb_build_t *build, struct nk_context *context, float row, const wb_world_t *world, const float look_point[3]);
+
+void wb_build_window(wb_build_t *build, struct nk_context *context, float picture_height, const wb_world_t *world, const float look_point[3])
 {
 	float font_height = context->style.font->height;
 	float row = font_height + 8.0f;
@@ -1077,6 +1080,7 @@ void wb_build_window(wb_build_t *build, struct nk_context *context, float pictur
 			}
 			nk_tree_pop(context);
 		}
+		constructions_section(build, context, row, world, look_point);
 		// The selection: turned round the world's axes, its foot kept
 		if (nk_tree_push(context, NK_TREE_TAB, "Selection", NK_MAXIMIZED))
 		{
@@ -1203,40 +1207,12 @@ static wreck_link_type_t link_between(const wb_draft_piece_t *first, const wb_dr
 	return WRECK_LINK_NAILS;
 }
 
-int wb_build_put_up(const wb_build_t *build, wb_world_t *world)
+// The links Play makes, each found told: where pieces touch, in the middle
+// of where they meet; a piece set in the ground where its foot is on it
+typedef void (*link_found_t)(void *user, int piece_a, int piece_b, const float point[3], wreck_link_type_t type);
+
+static void find_links(const wb_draft_t *draft, const wb_world_t *world, link_found_t found, void *user)
 {
-	const wb_draft_t *draft = &build->draft;
-	int number = -1;
-	wreck_model_t *model;
-	int links = 0;
-
-	if (draft->count == 0)
-	{
-		return -1;
-	}
-	model = wb_world_begin_building(world, "built:draft", &number);
-	if (model == NULL)
-	{
-		return -1;
-	}
-	for (int p = 0; p < draft->count; p++)
-	{
-		const wb_draft_piece_t *piece = &draft->pieces[p];
-		b3Vec3 position = { piece->position[0], piece->position[1], piece->position[2] };
-		b3Quat rotation = { { piece->rotation[0], piece->rotation[1], piece->rotation[2] }, piece->rotation[3] };
-
-		if (piece->kind.shape == WB_SHAPE_LOG)
-		{
-			wreck_model_add_tapered_log(model, position, rotation, 0.5f * piece->kind.size[1], 0.5f * piece->kind.size[2], 0.5f * piece->kind.size[0],
-				piece->kind.material, 0xffffffffu);
-		}
-		else
-		{
-			wreck_model_add_box(model, position, rotation,
-				(b3Vec3){ 0.5f * piece->kind.size[0], 0.5f * piece->kind.size[1], 0.5f * piece->kind.size[2] }, piece->kind.material, 0xffffffffu);
-		}
-	}
-	// Links where pieces touch, in the middle of where they meet
 	for (int a = 0; a < draft->count; a++)
 	{
 		const wb_draft_piece_t *first = &draft->pieces[a];
@@ -1266,27 +1242,432 @@ int wb_build_put_up(const wb_build_t *build, wb_world_t *world)
 			{
 				on_first[k] = 0.5f * (on_first[k] + on_second[k]);
 			}
-			if (wreck_model_add_link(model, a, b, (b3Vec3){ on_first[0], on_first[1], on_first[2] }, link_between(first, second)) >= 0)
-			{
-				links++;
-			}
+			found(user, a, b, on_first, link_between(first, second));
 		}
-		// Set in the ground where its foot is on it
 		{
-			float axes[3][3];
-			const float up[3] = { 0.0f, 1.0f, 0.0f };
-			float foot;
+			float foot = piece_foot(first);
 
-			piece_axes(first->rotation, axes);
-			foot = first->position[1] - reach_along(axes, half_a, up);
-			if (foot <= wb_world_terrain_height(world, first->position[0], first->position[2]) + GROUND_METERS
-				&& wreck_model_add_link(model, a, WRECK_GROUND, (b3Vec3){ first->position[0], foot, first->position[2] }, WRECK_LINK_FOUNDATION) >= 0)
+			if (foot <= wb_world_terrain_height(world, first->position[0], first->position[2]) + GROUND_METERS)
 			{
-				links++;
+				const float point[3] = { first->position[0], foot, first->position[2] };
+
+				found(user, a, WRECK_GROUND, point, WRECK_LINK_FOUNDATION);
 			}
 		}
 	}
+}
+
+typedef struct
+{
+	wreck_model_t *model;
+	int links;
+} putting_up_t;
+
+static void link_put_up(void *user, int piece_a, int piece_b, const float point[3], wreck_link_type_t type)
+{
+	putting_up_t *putting_up = user;
+
+	if (wreck_model_add_link(putting_up->model, piece_a, piece_b, (b3Vec3){ point[0], point[1], point[2] }, type) >= 0)
+	{
+		putting_up->links++;
+	}
+}
+
+int wb_build_put_up(const wb_build_t *build, wb_world_t *world)
+{
+	const wb_draft_t *draft = &build->draft;
+	int number = -1;
+	wreck_model_t *model;
+	putting_up_t putting_up;
+
+	if (draft->count == 0)
+	{
+		return -1;
+	}
+	model = wb_world_begin_building(world, "built:draft", &number);
+	if (model == NULL)
+	{
+		return -1;
+	}
+	for (int p = 0; p < draft->count; p++)
+	{
+		const wb_draft_piece_t *piece = &draft->pieces[p];
+		b3Vec3 position = { piece->position[0], piece->position[1], piece->position[2] };
+		b3Quat rotation = { { piece->rotation[0], piece->rotation[1], piece->rotation[2] }, piece->rotation[3] };
+
+		if (piece->kind.shape == WB_SHAPE_LOG)
+		{
+			wreck_model_add_tapered_log(model, position, rotation, 0.5f * piece->kind.size[1], 0.5f * piece->kind.size[2], 0.5f * piece->kind.size[0],
+				piece->kind.material, 0xffffffffu);
+		}
+		else
+		{
+			wreck_model_add_box(model, position, rotation,
+				(b3Vec3){ 0.5f * piece->kind.size[0], 0.5f * piece->kind.size[1], 0.5f * piece->kind.size[2] }, piece->kind.material, 0xffffffffu);
+		}
+	}
+	putting_up.model = model;
+	putting_up.links = 0;
+	find_links(draft, world, link_put_up, &putting_up);
 	wb_world_end_building(world, number);
-	SDL_Log("Builder: put up %d pieces, %d links", draft->count, links);
+	SDL_Log("Builder: put up %d pieces, %d links", draft->count, putting_up.links);
 	return number;
+}
+
+// ---------------------------------------------------------------------------
+// Constructions: the draft as a .wreck, and back
+
+// The middle of the draft's foot, in the world
+static void draft_origin(const wb_draft_t *draft, float origin[3])
+{
+	float minimum[2] = { 1e30f, 1e30f };
+	float maximum[2] = { -1e30f, -1e30f };
+
+	origin[1] = 1e30f;
+	for (int p = 0; p < draft->count; p++)
+	{
+		const wb_draft_piece_t *piece = &draft->pieces[p];
+
+		minimum[0] = SDL_min(minimum[0], piece->position[0]);
+		maximum[0] = SDL_max(maximum[0], piece->position[0]);
+		minimum[1] = SDL_min(minimum[1], piece->position[2]);
+		maximum[1] = SDL_max(maximum[1], piece->position[2]);
+		origin[1] = SDL_min(origin[1], piece_foot(piece));
+	}
+	origin[0] = 0.5f * (minimum[0] + maximum[0]);
+	origin[2] = 0.5f * (minimum[1] + maximum[1]);
+}
+
+typedef struct
+{
+	SDL_IOStream *file;
+	float origin[3];
+	int links;
+} saving_t;
+
+static void link_saved(void *user, int piece_a, int piece_b, const float point[3], wreck_link_type_t type)
+{
+	saving_t *saving = user;
+
+	SDL_IOprintf(saving->file, "link = %d, %d, %s, %.4f %.4f %.4f\n", piece_a, piece_b, LINK_NAMES[type], (double)(point[0] - saving->origin[0]),
+		(double)(point[1] - saving->origin[1]), (double)(point[2] - saving->origin[2]));
+	saving->links++;
+}
+
+// A name kept to what a file may be called (letters, digits, - _ and spaces)
+static bool clean_name(const char *name, char *clean, size_t clean_size)
+{
+	size_t length = 0;
+
+	for (const char *c = name; *c != '\0' && length + 1 < clean_size; c++)
+	{
+		if (SDL_isalnum((unsigned char)*c) || *c == '-' || *c == '_' || (*c == ' ' && length > 0))
+		{
+			clean[length++] = *c;
+		}
+	}
+	while (length > 0 && clean[length - 1] == ' ')
+	{
+		length--;
+	}
+	clean[length] = '\0';
+	return length > 0;
+}
+
+bool wb_build_save(wb_build_t *build, const wb_world_t *world, const char *name)
+{
+	char clean[64];
+	char path[160];
+	saving_t saving;
+
+	if (build->draft.count == 0)
+	{
+		SDL_strlcpy(build->message, "Nothing to save", sizeof(build->message));
+		return false;
+	}
+	if (!clean_name(name, clean, sizeof(clean)))
+	{
+		SDL_strlcpy(build->message, "Give it a name first", sizeof(build->message));
+		return false;
+	}
+	SDL_CreateDirectory(WB_CONSTRUCTIONS_FOLDER);
+	SDL_snprintf(path, sizeof(path), "%s/%s.wreck", WB_CONSTRUCTIONS_FOLDER, clean);
+	saving.file = SDL_IOFromFile(path, "w");
+	if (saving.file == NULL)
+	{
+		SDL_snprintf(build->message, sizeof(build->message), "Cannot write %s", path);
+		return false;
+	}
+	draft_origin(&build->draft, saving.origin);
+	saving.links = 0;
+	SDL_IOprintf(saving.file, "; %s, built in WreckingBall's builder: %d pieces. See engine/wrecks.h for the form.\n\n[pieces]\n", clean,
+		build->draft.count);
+	for (int p = 0; p < build->draft.count; p++)
+	{
+		const wb_draft_piece_t *piece = &build->draft.pieces[p];
+		const float *size = piece->kind.size;
+
+		SDL_IOprintf(saving.file, "%s = %s, %.4f %.4f %.4f, %.6f %.6f %.6f %.6f, ", piece->kind.shape == WB_SHAPE_LOG ? "log" : "box",
+			MATERIAL_NAMES[piece->kind.material], (double)(piece->position[0] - saving.origin[0]), (double)(piece->position[1] - saving.origin[1]),
+			(double)(piece->position[2] - saving.origin[2]), (double)piece->rotation[0], (double)piece->rotation[1], (double)piece->rotation[2],
+			(double)piece->rotation[3]);
+		// (a box: its half sizes; a log: its two radii and its half length)
+		if (piece->kind.shape == WB_SHAPE_LOG)
+		{
+			SDL_IOprintf(saving.file, "%.4f %.4f %.4f\n", (double)(0.5f * size[1]), (double)(0.5f * size[2]), (double)(0.5f * size[0]));
+		}
+		else
+		{
+			SDL_IOprintf(saving.file, "%.4f %.4f %.4f\n", (double)(0.5f * size[0]), (double)(0.5f * size[1]), (double)(0.5f * size[2]));
+		}
+	}
+	SDL_IOprintf(saving.file, "\n[links]\n");
+	find_links(&build->draft, world, link_saved, &saving);
+	if (!SDL_CloseIO(saving.file))
+	{
+		SDL_snprintf(build->message, sizeof(build->message), "Cannot write %s", path);
+		return false;
+	}
+	SDL_snprintf(build->message, sizeof(build->message), "Saved %s: %d pieces, %d links", clean, build->draft.count, saving.links);
+	build->constructions_looked_at = 0;
+	return true;
+}
+
+typedef struct
+{
+	wb_draft_t *draft;
+	int skipped;
+} loading_t;
+
+// The numbers of a value, as many as there are (up to most)
+static int read_numbers(const char *text, float *numbers, int most)
+{
+	int count = 0;
+
+	while (count < most)
+	{
+		char *end;
+		float number;
+
+		while (*text == ' ' || *text == '\t' || *text == ',')
+		{
+			text++;
+		}
+		number = SDL_strtod(text, &end);
+		if (end == text)
+		{
+			break;
+		}
+		numbers[count++] = number;
+		text = end;
+	}
+	return count;
+}
+
+static bool read_construction_key(void *user, const char *section, const char *key, const char *value)
+{
+	loading_t *loading = user;
+	bool box = SDL_strcmp(key, "box") == 0;
+	wb_draft_piece_t piece;
+	int material = -1;
+	const char *comma = SDL_strchr(value, ',');
+	float numbers[10];
+	int count;
+
+	if (SDL_strcmp(section, "pieces") != 0 || (!box && SDL_strcmp(key, "log") != 0))
+	{
+		return true;
+	}
+	for (int m = 0; m < WRECK_MATERIAL_COUNT && comma != NULL; m++)
+	{
+		size_t length = SDL_strlen(MATERIAL_NAMES[m]);
+		const char *word = value;
+
+		while (*word == ' ')
+		{
+			word++;
+		}
+		if ((size_t)(comma - word) >= length && SDL_strncasecmp(word, MATERIAL_NAMES[m], length) == 0)
+		{
+			material = m;
+		}
+	}
+	count = comma != NULL ? read_numbers(comma + 1, numbers, 10) : 0;
+	if (material < 0 || loading->draft->count >= WB_DRAFT_PIECES_MAX || (box && count != 10) || (!box && count != 9 && count != 10))
+	{
+		loading->skipped++;
+		return true;
+	}
+	SDL_zero(piece);
+	piece.kind.material = (wreck_material_t)material;
+	for (int k = 0; k < 3; k++)
+	{
+		piece.position[k] = numbers[k];
+	}
+	for (int k = 0; k < 4; k++)
+	{
+		piece.rotation[k] = numbers[3 + k];
+	}
+	quaternion_normalize(piece.rotation);
+	if (box)
+	{
+		piece.kind.shape = WB_SHAPE_BOX;
+		piece.kind.size[0] = 2.0f * numbers[7];
+		piece.kind.size[1] = 2.0f * numbers[8];
+		piece.kind.size[2] = 2.0f * numbers[9];
+	}
+	else
+	{
+		// (one radius, or where it starts and ends; then the half length)
+		bool tapered = count == 10;
+
+		piece.kind.shape = WB_SHAPE_LOG;
+		piece.kind.size[0] = 2.0f * numbers[tapered ? 9 : 8];
+		piece.kind.size[1] = 2.0f * numbers[7];
+		piece.kind.size[2] = 2.0f * numbers[tapered ? 8 : 7];
+	}
+	loading->draft->pieces[loading->draft->count++] = piece;
+	return true;
+}
+
+bool wb_build_load(wb_build_t *build, const wb_world_t *world, const char *path, bool inserting, const float point[3])
+{
+	static wb_draft_t read;
+	loading_t loading;
+	float ground;
+	int first;
+
+	read.count = 0;
+	loading.draft = &read;
+	loading.skipped = 0;
+	if (!wb_ini_parse_file(path, read_construction_key, &loading) || read.count == 0)
+	{
+		SDL_snprintf(build->message, sizeof(build->message), "Cannot read %s", path);
+		return false;
+	}
+	if (inserting && build->draft.count + read.count > WB_DRAFT_PIECES_MAX)
+	{
+		SDL_strlcpy(build->message, "No room for that many pieces", sizeof(build->message));
+		return false;
+	}
+	keep_for_undo(build);
+	if (!inserting)
+	{
+		build->draft.count = 0;
+	}
+	// (its foot's middle on the ground at the point)
+	ground = wb_world_terrain_height(world, point[0], point[2]);
+	first = build->draft.count;
+	for (int p = 0; p < read.count; p++)
+	{
+		wb_draft_piece_t *piece = &build->draft.pieces[build->draft.count++];
+
+		*piece = read.pieces[p];
+		piece->position[0] += point[0];
+		piece->position[1] += ground;
+		piece->position[2] += point[2];
+	}
+	// (inserted: selected, to be moved and turned into place, the hand emptied)
+	wb_build_select_none(build);
+	if (inserting)
+	{
+		for (int p = first; p < build->draft.count; p++)
+		{
+			build->selected[p] = true;
+		}
+		build->selected_count = build->draft.count - first;
+		build->holding = false;
+		build->pinned = false;
+		build->ghost_shown = false;
+	}
+	build->hovered = -1;
+	if (loading.skipped > 0)
+	{
+		SDL_snprintf(build->message, sizeof(build->message), "%d pieces, %d I could not read", read.count, loading.skipped);
+	}
+	else
+	{
+		SDL_snprintf(build->message, sizeof(build->message), "%s %d pieces", inserting ? "Inserted" : "Loaded", read.count);
+	}
+	return true;
+}
+
+// What is in constructions/, looked at again every two seconds
+static void look_at_constructions(wb_build_t *build)
+{
+	char **matches;
+	int match_count = 0;
+
+	if (build->constructions_looked_at != 0 && SDL_GetTicks() - build->constructions_looked_at < 2000)
+	{
+		return;
+	}
+	build->constructions_looked_at = SDL_GetTicks();
+	build->construction_count = 0;
+	matches = SDL_GlobDirectory(WB_CONSTRUCTIONS_FOLDER, "*.wreck", 0, &match_count);
+	if (matches == NULL)
+	{
+		return;
+	}
+	for (int i = 0; i < match_count && build->construction_count < WB_CONSTRUCTIONS_LISTED; i++)
+	{
+		char *name = build->constructions[build->construction_count++];
+		char *dot;
+
+		SDL_strlcpy(name, matches[i], sizeof(build->constructions[0]));
+		dot = SDL_strrchr(name, '.');
+		if (dot != NULL)
+		{
+			*dot = '\0';
+		}
+	}
+	SDL_free(matches);
+	// (in order, by name)
+	SDL_qsort(build->constructions, (size_t)build->construction_count, sizeof(build->constructions[0]),
+		(int (*)(const void *, const void *))SDL_strcmp);
+}
+
+// The window's section for constructions
+static void constructions_section(wb_build_t *build, struct nk_context *context, float row, const wb_world_t *world, const float look_point[3])
+{
+	char name[64];
+	char path[160];
+
+	if (!nk_tree_push(context, NK_TREE_TAB, "Constructions", NK_MAXIMIZED))
+	{
+		return;
+	}
+	look_at_constructions(build);
+	nk_layout_row_dynamic(context, row, 1);
+	nk_edit_string(context, NK_EDIT_FIELD, build->construction_name, &build->construction_name_length, (int)sizeof(build->construction_name) - 1,
+		nk_filter_default);
+	SDL_memcpy(name, build->construction_name, (size_t)build->construction_name_length);
+	name[build->construction_name_length] = '\0';
+	SDL_snprintf(path, sizeof(path), "%s/%s.wreck", WB_CONSTRUCTIONS_FOLDER, name);
+	nk_layout_row_dynamic(context, row + 4.0f, 3);
+	if (nk_button_label(context, "Save"))
+	{
+		wb_build_save(build, world, name);
+	}
+	if (nk_button_label(context, "Load"))
+	{
+		wb_build_load(build, world, path, false, look_point);
+	}
+	if (nk_button_label(context, "Insert"))
+	{
+		wb_build_load(build, world, path, true, look_point);
+	}
+	// (one picked: its name in the field)
+	nk_layout_row_dynamic(context, row, 1);
+	for (int i = 0; i < build->construction_count; i++)
+	{
+		nk_bool picked = SDL_strcmp(build->constructions[i], name) == 0;
+
+		if (nk_selectable_label(context, build->constructions[i], NK_TEXT_LEFT, &picked))
+		{
+			SDL_strlcpy(build->construction_name, build->constructions[i], sizeof(build->construction_name));
+			build->construction_name_length = (int)SDL_strlen(build->construction_name);
+		}
+	}
+	nk_tree_pop(context);
 }

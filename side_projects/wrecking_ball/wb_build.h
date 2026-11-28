@@ -14,6 +14,7 @@
 #define WB_BUILD_H
 
 #include <stdbool.h>
+#include <stdint.h>
 
 #include "wb_nuklear.h"
 #include "wb_render.h"
@@ -23,6 +24,8 @@
 #define WB_PRESETS_MAX 64
 #define WB_UNDO_STEPS 64
 #define WB_BUILD_GRID_METERS 0.05f
+#define WB_CONSTRUCTIONS_LISTED 64
+#define WB_CONSTRUCTIONS_FOLDER "constructions"
 
 typedef enum
 {
@@ -83,6 +86,12 @@ typedef struct
 	int hovered;                       // the draft piece under the cursor, -1 if none
 	bool selected[WB_DRAFT_PIECES_MAX]; // the draft's pieces picked out (to turn, move, take away together)
 	int selected_count;
+
+	char construction_name[64];        // the window's: the file in constructions/, without .wreck
+	int construction_name_length;
+	char constructions[WB_CONSTRUCTIONS_LISTED][64]; // what is in constructions/, looked at now and then
+	int construction_count;
+	uint64_t constructions_looked_at;  // when (milliseconds)
 	char message[96];
 } wb_build_t;
 
@@ -126,8 +135,16 @@ void wb_build_clear(wb_build_t *build);
 
 // The draft and the ghost, between wb_render_begin_frame and wb_render_end_frame
 void wb_build_draw(const wb_build_t *build, wb_render_t *render);
-// The pieces window, laid out this frame
-void wb_build_window(wb_build_t *build, struct nk_context *context, float picture_height);
+// The pieces window, laid out this frame. look_point: where a construction
+// loaded or inserted from it goes (its foot's middle)
+void wb_build_window(wb_build_t *build, struct nk_context *context, float picture_height, const wb_world_t *world, const float look_point[3]);
+
+// The draft written as a .wreck (constructions/NAME.wreck): its pieces and
+// the links Play would make, its foot's middle at the origin
+bool wb_build_save(wb_build_t *build, const wb_world_t *world, const char *name);
+// A .wreck read as the draft (inserting: added to it, selected), its foot's
+// middle at a point of the ground; its links are not read: Play makes them
+bool wb_build_load(wb_build_t *build, const wb_world_t *world, const char *path, bool inserting, const float point[3]);
 
 // The draft put up as a building of the world, its links made where pieces
 // touch: its number, -1 if empty or there is no room

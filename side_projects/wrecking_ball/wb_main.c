@@ -28,7 +28,8 @@
 //   --build-test N      the builder tried: a little thing built by aiming from
 //                       above (1: shown as a draft, with its ghost; 2: put up;
 //                       3: all of it selected, laid on its side, then put up;
-//                       4: the first post's module selected)
+//                       4: the first post's module selected; 5: saved to
+//                       constructions/, inserted again beside, put up)
 //   --settings-window   with --shot: the settings window shown in the picture
 //   --trace             with --shot: the fastest loose piece every half second
 //   --pour-at N         water poured as with the mouse, for 2 seconds from frame N, 6 m off the building's side
@@ -1062,7 +1063,16 @@ static int run_shot(const options_t *options)
 			wb_build_aim(&build, world, eye, down);
 		}
 		printf("build test: %d pieces drafted\n", build.draft.count);
-		// (3: all of it turned onto its side, then a quarter round the vertical)
+		// (5: saved as constructions/build_test.wreck, then inserted again 4 m off)
+		if (options->build_test == 5)
+		{
+			const float beside[3] = { 4.0f, 0.0f, 0.0f };
+
+			wb_build_save(&build, world, "build_test");
+			printf("build test: %s\n", build.message);
+			wb_build_load(&build, world, WB_CONSTRUCTIONS_FOLDER "/build_test.wreck", true, beside);
+			printf("build test: %s, %d selected\n", build.message, build.selected_count);
+		}
 		// (4: the module of the first post selected)
 		if (options->build_test == 4)
 		{
@@ -1070,6 +1080,7 @@ static int run_shot(const options_t *options)
 			wb_build_select_connected(&build, false);
 			printf("build test: the first post's module, %d pieces\n", build.selected_count);
 		}
+		// (3: all of it turned onto its side, then an eighth round the vertical)
 		if (options->build_test == 3)
 		{
 			wb_build_select_all(&build);
@@ -1784,7 +1795,14 @@ static int run_window(const options_t *options)
 			}
 			if (building)
 			{
-				wb_build_window(&build, &nuklear.context, (float)picture_height);
+				// (a construction loaded or inserted where the camera
+				// looks, else in the middle)
+				float look_direction[3];
+				float look_point[3] = { 0.0f, 0.0f, 0.0f };
+
+				camera_forward(&camera, look_direction);
+				wb_world_cast_ray(world, camera.position, look_direction, 200.0f, look_point);
+				wb_build_window(&build, &nuklear.context, (float)picture_height, world, look_point);
 			}
 		}
 		// Moving: level (along the ground, whichever way the camera looks
