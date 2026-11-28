@@ -107,6 +107,9 @@ void wb_world_throw_ball(wb_world_t *world, const float origin[3], const float d
 void wb_world_throw_bomb(wb_world_t *world, const float origin[3], const float direction[3], float speed, float kilograms);
 // A blast of kilograms of explosive at a point
 void wb_world_blast(wb_world_t *world, const float position[3], float kilograms);
+// Sets alight what can burn within radius of a point, in every building
+// (the fire spreads by itself from there, wreck.h): how many slices caught
+int wb_world_ignite(wb_world_t *world, const float position[3], float radius);
 // The blasts since the last call (x, y, z, kilograms each): how many,
 // copied into blasts; then forgotten
 int wb_world_take_blasts(wb_world_t *world, float blasts[WB_BLASTS_KEPT][4]);

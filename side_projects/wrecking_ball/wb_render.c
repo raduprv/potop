@@ -14,6 +14,7 @@
 #define INSTANCES_MAX 16384
 #define SHOCK_WAVES_MAX 4
 #define UI_VERTICES_MAX 4096
+#define PARTICLES_MAX 16384               // of each kind
 // The instance lists: one a mesh, then the effects (drawn with the sphere)
 #define LIST_FIRE WB_MESH_COUNT
 #define LIST_SMOKE (WB_MESH_COUNT + 1)
@@ -88,6 +89,23 @@ typedef struct
 	float strength;
 } shock_wave_t;
 
+// particle.vert's inputs
+typedef struct
+{
+	float position_size[4];
+	float color[4];
+} particle_t;
+
+// Where the eye is, for sorting smoke from the furthest in
+static float smoke_sort_eye[3];
+
+typedef struct
+{
+	float view_projection[16];
+	float camera_right[4];
+	float camera_up[4];
+} particle_frame_t;
+
 struct wb_render_s
 {
 	SDL_GPUDevice *device;
@@ -108,6 +126,14 @@ struct wb_render_s
 	SDL_GPUGraphicsPipeline *smoke_pipeline;
 	SDL_GPUGraphicsPipeline *post_pipeline;
 	SDL_GPUGraphicsPipeline *ui_pipeline;
+	SDL_GPUGraphicsPipeline *glow_particle_pipeline;
+	SDL_GPUGraphicsPipeline *smoke_particle_pipeline;
+	SDL_GPUBuffer *particle_buffer;    // the glowing ones, then the smoke
+	SDL_GPUTransferBuffer *particle_transfer;
+	particle_t *glow_particles;        // this frame's
+	particle_t *smoke_particles;
+	int glow_particle_count;
+	int smoke_particle_count;
 	SDL_GPUTexture *ui_texture;
 	SDL_GPUBuffer *ui_vertex_buffer;
 	SDL_GPUTransferBuffer *ui_transfer;
@@ -776,6 +802,87 @@ static bool make_pipelines(wb_render_t *render, const char *shader_directory)
 			goto done;
 		}
 	}
+	// The particles: squares facing the camera, from one instance each
+	for (int glow = 0; glow < 2; glow++)
+	{
+		SDL_GPUShader *particle_vertex = load_shader(render->device, shader_directory, "particle.vert", SDL_GPU_SHADERSTAGE_VERTEX, 0, 1);
+		SDL_GPUShader *particle_fragment = load_shader(render->device, shader_directory, glow ? "particle_glow.frag" : "particle_smoke.frag",
+			SDL_GPU_SHADERSTAGE_FRAGMENT, 0, glow ? 0 : 1);
+		SDL_GPUVertexBufferDescription particle_buffer;
+		SDL_GPUVertexAttribute particle_attributes[2];
+		SDL_GPUGraphicsPipeline *pipeline;
+
+		if (particle_vertex == NULL || particle_fragment == NULL)
+		{
+			if (particle_vertex != NULL)
+			{
+				SDL_ReleaseGPUShader(render->device, particle_vertex);
+			}
+			if (particle_fragment != NULL)
+			{
+				SDL_ReleaseGPUShader(render->device, particle_fragment);
+			}
+			goto done;
+		}
+		SDL_zero(info);
+		SDL_zero(particle_buffer);
+		particle_buffer.slot = 0;
+		particle_buffer.pitch = sizeof(particle_t);
+		particle_buffer.input_rate = SDL_GPU_VERTEXINPUTRATE_INSTANCE;
+		particle_attributes[0] = (SDL_GPUVertexAttribute){ 0, 0, SDL_GPU_VERTEXELEMENTFORMAT_FLOAT4, 0 };
+		particle_attributes[1] = (SDL_GPUVertexAttribute){ 1, 0, SDL_GPU_VERTEXELEMENTFORMAT_FLOAT4, sizeof(float) * 4 };
+		info.vertex_input_state.vertex_buffer_descriptions = &particle_buffer;
+		info.vertex_input_state.num_vertex_buffers = 1;
+		info.vertex_input_state.vertex_attributes = particle_attributes;
+		info.vertex_input_state.num_vertex_attributes = 2;
+		info.vertex_shader = particle_vertex;
+		info.fragment_shader = particle_fragment;
+		info.primitive_type = SDL_GPU_PRIMITIVETYPE_TRIANGLELIST;
+		info.rasterizer_state.fill_mode = SDL_GPU_FILLMODE_FILL;
+		info.rasterizer_state.cull_mode = SDL_GPU_CULLMODE_NONE;
+		info.depth_stencil_state.enable_depth_test = true;
+		info.depth_stencil_state.enable_depth_write = false;
+		info.depth_stencil_state.compare_op = SDL_GPU_COMPAREOP_LESS;
+		SDL_zero(color_target);
+		color_target.format = render->color_format;
+		color_target.blend_state.enable_blend = true;
+		color_target.blend_state.color_blend_op = SDL_GPU_BLENDOP_ADD;
+		color_target.blend_state.alpha_blend_op = SDL_GPU_BLENDOP_ADD;
+		if (glow)
+		{
+			color_target.blend_state.src_color_blendfactor = SDL_GPU_BLENDFACTOR_ONE;
+			color_target.blend_state.dst_color_blendfactor = SDL_GPU_BLENDFACTOR_ONE;
+			color_target.blend_state.src_alpha_blendfactor = SDL_GPU_BLENDFACTOR_ZERO;
+			color_target.blend_state.dst_alpha_blendfactor = SDL_GPU_BLENDFACTOR_ONE;
+		}
+		else
+		{
+			color_target.blend_state.src_color_blendfactor = SDL_GPU_BLENDFACTOR_SRC_ALPHA;
+			color_target.blend_state.dst_color_blendfactor = SDL_GPU_BLENDFACTOR_ONE_MINUS_SRC_ALPHA;
+			color_target.blend_state.src_alpha_blendfactor = SDL_GPU_BLENDFACTOR_ONE;
+			color_target.blend_state.dst_alpha_blendfactor = SDL_GPU_BLENDFACTOR_ONE_MINUS_SRC_ALPHA;
+		}
+		info.target_info.color_target_descriptions = &color_target;
+		info.target_info.num_color_targets = 1;
+		info.target_info.has_depth_stencil_target = true;
+		info.target_info.depth_stencil_format = render->depth_format;
+		pipeline = SDL_CreateGPUGraphicsPipeline(render->device, &info);
+		SDL_ReleaseGPUShader(render->device, particle_vertex);
+		SDL_ReleaseGPUShader(render->device, particle_fragment);
+		if (pipeline == NULL)
+		{
+			SDL_Log("Render: a particles' pipeline: %s", SDL_GetError());
+			goto done;
+		}
+		if (glow)
+		{
+			render->glow_particle_pipeline = pipeline;
+		}
+		else
+		{
+			render->smoke_particle_pipeline = pipeline;
+		}
+	}
 	// The interface: see through quads over the finished picture
 	{
 		SDL_GPUShader *ui_vertex = load_shader(render->device, shader_directory, "ui.vert", SDL_GPU_SHADERSTAGE_VERTEX, 0, 1);
@@ -928,13 +1035,20 @@ wb_render_t *wb_render_create(SDL_Window *window, int width, int height, const c
 	transfer_info.size = sizeof(wb_ui_vertex_t) * UI_VERTICES_MAX;
 	render->ui_transfer = SDL_CreateGPUTransferBuffer(render->device, &transfer_info);
 	render->ui_vertices = SDL_malloc(sizeof(wb_ui_vertex_t) * UI_VERTICES_MAX);
+	buffer_info.size = sizeof(particle_t) * PARTICLES_MAX * 2;
+	render->particle_buffer = SDL_CreateGPUBuffer(render->device, &buffer_info);
+	transfer_info.size = sizeof(particle_t) * PARTICLES_MAX * 2;
+	render->particle_transfer = SDL_CreateGPUTransferBuffer(render->device, &transfer_info);
+	render->glow_particles = SDL_malloc(sizeof(particle_t) * PARTICLES_MAX);
+	render->smoke_particles = SDL_malloc(sizeof(particle_t) * PARTICLES_MAX);
 	for (int m = 0; m < LIST_COUNT; m++)
 	{
 		render->meshes[m].instances = SDL_malloc(sizeof(instance_t) * INSTANCES_MAX);
 	}
 	render->shadow_radius = 30.0f;
 	if (render->shadow_texture == NULL || render->shadow_sampler == NULL || render->instance_buffer == NULL || render->instance_transfer == NULL
-		|| render->ui_vertex_buffer == NULL || render->ui_transfer == NULL || render->ui_vertices == NULL
+		|| render->ui_vertex_buffer == NULL || render->ui_transfer == NULL || render->ui_vertices == NULL || render->particle_buffer == NULL
+		|| render->particle_transfer == NULL || render->glow_particles == NULL || render->smoke_particles == NULL
 		|| render->all_instances == NULL || !make_targets(render, width, height) || !make_pipelines(render, shader_directory)
 		|| !make_box_mesh(render) || !make_prism_mesh(render) || !make_sphere_mesh(render))
 	{
@@ -1022,6 +1136,22 @@ void wb_render_destroy(wb_render_t *render)
 		{
 			SDL_ReleaseGPUGraphicsPipeline(render->device, render->ui_pipeline);
 		}
+		if (render->glow_particle_pipeline != NULL)
+		{
+			SDL_ReleaseGPUGraphicsPipeline(render->device, render->glow_particle_pipeline);
+		}
+		if (render->smoke_particle_pipeline != NULL)
+		{
+			SDL_ReleaseGPUGraphicsPipeline(render->device, render->smoke_particle_pipeline);
+		}
+		if (render->particle_buffer != NULL)
+		{
+			SDL_ReleaseGPUBuffer(render->device, render->particle_buffer);
+		}
+		if (render->particle_transfer != NULL)
+		{
+			SDL_ReleaseGPUTransferBuffer(render->device, render->particle_transfer);
+		}
 		if (render->ui_texture != NULL)
 		{
 			SDL_ReleaseGPUTexture(render->device, render->ui_texture);
@@ -1059,6 +1189,8 @@ void wb_render_destroy(wb_render_t *render)
 	SDL_free(render->all_instances);
 	SDL_free(render->water_vertices);
 	SDL_free(render->ui_vertices);
+	SDL_free(render->glow_particles);
+	SDL_free(render->smoke_particles);
 	SDL_free(render->water_surface);
 	SDL_free(render);
 }
@@ -1218,6 +1350,39 @@ void wb_render_begin_frame(wb_render_t *render)
 	render->shock_wave_count = 0;
 	render->flash = false;
 	render->ui_vertex_count = 0;
+	render->glow_particle_count = 0;
+	render->smoke_particle_count = 0;
+}
+
+void wb_render_add_particle(wb_render_t *render, bool glow, const float position[3], float size, const float color[3], float alpha)
+{
+	particle_t *particle;
+
+	if (glow ? render->glow_particle_count >= PARTICLES_MAX : render->smoke_particle_count >= PARTICLES_MAX)
+	{
+		return;
+	}
+	particle = glow ? &render->glow_particles[render->glow_particle_count++] : &render->smoke_particles[render->smoke_particle_count++];
+	SDL_memcpy(particle->position_size, position, sizeof(float) * 3);
+	particle->position_size[3] = size;
+	SDL_memcpy(particle->color, color, sizeof(float) * 3);
+	particle->color[3] = alpha;
+}
+
+// The smoke particles drawn from the furthest in
+static int compare_particle_distance(const void *first, const void *second)
+{
+	const particle_t *a = first;
+	const particle_t *b = second;
+	float distance_a = 0.0f;
+	float distance_b = 0.0f;
+
+	for (int k = 0; k < 3; k++)
+	{
+		distance_a += (a->position_size[k] - smoke_sort_eye[k]) * (a->position_size[k] - smoke_sort_eye[k]);
+		distance_b += (b->position_size[k] - smoke_sort_eye[k]) * (b->position_size[k] - smoke_sort_eye[k]);
+	}
+	return distance_a < distance_b ? 1 : (distance_a > distance_b ? -1 : 0);
 }
 
 void wb_render_add_effect(wb_render_t *render, wb_effect_t effect, const float position[3], float radius, const float color[3], float alpha)
@@ -1320,7 +1485,6 @@ void wb_render_set_ui(wb_render_t *render, const wb_ui_vertex_t *vertices, int c
 }
 
 // The smoke drawn from the furthest in (each laid over what is behind it)
-static float smoke_sort_eye[3];
 
 static int compare_smoke_distance(const void *first, const void *second)
 {
@@ -1505,6 +1669,26 @@ bool wb_render_end_frame(wb_render_t *render, const wb_camera_t *camera, const c
 	SDL_memcpy(smoke_sort_eye, camera->eye, sizeof(smoke_sort_eye));
 	SDL_qsort(render->meshes[LIST_SMOKE].instances, (size_t)render->meshes[LIST_SMOKE].instance_count, sizeof(instance_t), compare_smoke_distance);
 	upload_instances(render, command_buffer, first_instances);
+	SDL_qsort(render->smoke_particles, (size_t)render->smoke_particle_count, sizeof(particle_t), compare_particle_distance);
+	if (render->glow_particle_count + render->smoke_particle_count > 0)
+	{
+		particle_t *mapped = SDL_MapGPUTransferBuffer(render->device, render->particle_transfer, true);
+		SDL_GPUCopyPass *copy_pass;
+		SDL_GPUTransferBufferLocation source;
+		SDL_GPUBufferRegion destination;
+
+		SDL_memcpy(mapped, render->glow_particles, sizeof(particle_t) * (size_t)render->glow_particle_count);
+		SDL_memcpy(mapped + render->glow_particle_count, render->smoke_particles, sizeof(particle_t) * (size_t)render->smoke_particle_count);
+		SDL_UnmapGPUTransferBuffer(render->device, render->particle_transfer);
+		copy_pass = SDL_BeginGPUCopyPass(command_buffer);
+		SDL_zero(source);
+		source.transfer_buffer = render->particle_transfer;
+		SDL_zero(destination);
+		destination.buffer = render->particle_buffer;
+		destination.size = (uint32_t)(sizeof(particle_t) * (size_t)(render->glow_particle_count + render->smoke_particle_count));
+		SDL_UploadToGPUBuffer(copy_pass, &source, &destination, true);
+		SDL_EndGPUCopyPass(copy_pass);
+	}
 	if (render->ui_vertex_count > 0)
 	{
 		void *mapped = SDL_MapGPUTransferBuffer(render->device, render->ui_transfer, true);
@@ -1627,6 +1811,37 @@ bool wb_render_end_frame(wb_render_t *render, const wb_camera_t *camera, const c
 	}
 	draw_effect(render, pass, command_buffer, LIST_SMOKE, render->smoke_pipeline, first_instances, &frame, sizeof(frame), &light, sizeof(light));
 	draw_effect(render, pass, command_buffer, LIST_FIRE, render->fire_pipeline, first_instances, &frame, sizeof(frame), &light, sizeof(light));
+	if (render->glow_particle_count + render->smoke_particle_count > 0)
+	{
+		particle_frame_t particle_frame;
+		SDL_GPUBufferBinding particle_binding = { render->particle_buffer, 0 };
+
+		// (the camera's right and up: the view matrix' first two rows)
+		SDL_memcpy(particle_frame.view_projection, frame.view_projection, sizeof(particle_frame.view_projection));
+		particle_frame.camera_right[0] = view[0];
+		particle_frame.camera_right[1] = view[4];
+		particle_frame.camera_right[2] = view[8];
+		particle_frame.camera_right[3] = 0.0f;
+		particle_frame.camera_up[0] = view[1];
+		particle_frame.camera_up[1] = view[5];
+		particle_frame.camera_up[2] = view[9];
+		particle_frame.camera_up[3] = 0.0f;
+		if (render->smoke_particle_count > 0 && render->smoke_particle_pipeline != NULL)
+		{
+			SDL_BindGPUGraphicsPipeline(pass, render->smoke_particle_pipeline);
+			SDL_PushGPUVertexUniformData(command_buffer, 0, &particle_frame, sizeof(particle_frame));
+			SDL_PushGPUFragmentUniformData(command_buffer, 0, &light, sizeof(light));
+			SDL_BindGPUVertexBuffers(pass, 0, &particle_binding, 1);
+			SDL_DrawGPUPrimitives(pass, 6, (uint32_t)render->smoke_particle_count, 0, (uint32_t)render->glow_particle_count);
+		}
+		if (render->glow_particle_count > 0 && render->glow_particle_pipeline != NULL)
+		{
+			SDL_BindGPUGraphicsPipeline(pass, render->glow_particle_pipeline);
+			SDL_PushGPUVertexUniformData(command_buffer, 0, &particle_frame, sizeof(particle_frame));
+			SDL_BindGPUVertexBuffers(pass, 0, &particle_binding, 1);
+			SDL_DrawGPUPrimitives(pass, 6, (uint32_t)render->glow_particle_count, 0, 0);
+		}
+	}
 	SDL_EndGPURenderPass(pass);
 
 	// The shock waves: the picture read again, bent round each

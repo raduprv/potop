@@ -786,6 +786,20 @@ void wb_world_blast(wb_world_t *world, const float position[3], float kilograms)
 	}
 }
 
+int wb_world_ignite(wb_world_t *world, const float position[3], float radius)
+{
+	int caught = 0;
+
+	for (int b = 0; b < WB_BUILDINGS_MAX; b++)
+	{
+		if (world->buildings[b].used)
+		{
+			caught += wreck_model_ignite(world->buildings[b].model, (b3Vec3){ position[0], position[1], position[2] }, radius);
+		}
+	}
+	return caught;
+}
+
 int wb_world_take_blasts(wb_world_t *world, float blasts[WB_BLASTS_KEPT][4])
 {
 	int count = world->blast_count;

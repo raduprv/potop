@@ -138,6 +138,41 @@ static paint_t paint_bomb_ball(float x, float y)
 	return paint;
 }
 
+// How wide a flame is at a height of its square: a tongue, round at the
+// bottom and pointed on top, leaning a little
+static float flame_half_width(float x_lean, float y, float top, float bottom, float widest)
+{
+	float along = (bottom - y) / (bottom - top);
+
+	(void)x_lean;
+	if (along <= 0.0f || along >= 1.0f)
+	{
+		return -1.0f;
+	}
+	// (round below, a long point above)
+	return widest * powf(SDL_sinf(SDL_PI_F * powf(along, 0.6f)), 0.9f);
+}
+
+static paint_t paint_fire(float x, float y)
+{
+	paint_t paint = { 0.0f, 0.0f, 0.0f, 0.0f };
+	float lean = 0.06f * (0.88f - y);
+	float outer = flame_half_width(lean, y, 0.08f, 0.90f, 0.30f);
+	float inner = flame_half_width(lean, y, 0.40f, 0.90f, 0.15f);
+
+	if (outer > 0.0f && SDL_fabsf(x - 0.5f - lean) < outer)
+	{
+		float height = SDL_clamp((0.9f - y) / 0.8f, 0.0f, 1.0f);
+
+		lay_over(&paint, 0.95f, 0.55f - 0.35f * height, 0.12f, 1.0f);
+	}
+	if (inner > 0.0f && SDL_fabsf(x - 0.5f - lean * 0.5f) < inner)
+	{
+		lay_over(&paint, 1.0f, 0.92f, 0.45f, 1.0f);
+	}
+	return paint;
+}
+
 static paint_t paint_water(float x, float y)
 {
 	paint_t paint = { 0.0f, 0.0f, 0.0f, 0.0f };
@@ -198,6 +233,8 @@ static paint_t paint_slot(int slot, float x, float y)
 		return paint_ball(x, y);
 	case SLOT_FIRST_ICON + WB_ICON_BOMB_BALL:
 		return paint_bomb_ball(x, y);
+	case SLOT_FIRST_ICON + WB_ICON_FIRE:
+		return paint_fire(x, y);
 	case SLOT_FIRST_ICON + WB_ICON_WATER:
 		return paint_water(x, y);
 	case SLOT_FIRST_ICON + WB_ICON_RAISE:

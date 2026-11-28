@@ -89,6 +89,10 @@ void wb_render_set_flash(wb_render_t *render, const float position[3], const flo
 // A shock wave this frame: a ring of bent air round a point, radius
 // meters, strength 0 to 1 (at most 4 a frame)
 void wb_render_add_shock_wave(wb_render_t *render, const float position[3], float radius, float strength);
+// A particle this frame: a soft round spot facing the camera, size
+// meters each way from its middle. glow: added on (color its light,
+// linear, may be over 1); else smoke, laid over. alpha: how strongly it shows
+void wb_render_add_particle(wb_render_t *render, bool glow, const float position[3], float size, const float color[3], float alpha);
 // The interface's texture (RGBA, straight alpha), once
 bool wb_render_set_ui_atlas(wb_render_t *render, const uint8_t *pixels, int width, int height);
 // This frame's interface, drawn over everything (a list of triangles)

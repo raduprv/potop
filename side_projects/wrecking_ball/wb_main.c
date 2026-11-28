@@ -19,6 +19,7 @@
 //   --throw-at N        throw a ball from the camera at the building at frame N
 //   --blast-at N        a blast in the building's middle at frame N
 //   --flood-at N        water 60 cm deep everywhere at frame N
+//   --ignite-at N       set the building's first piece of wood alight at frame N
 //   --water-blast-at N  a blast 50 cm up, 8 m off the building's side, at frame N
 //   --bomb-at N         throw a bomb ball from the camera at the building at frame N
 //   --trace             with --shot: the fastest loose piece every half second
@@ -27,7 +28,7 @@
 // In the window:
 //   left button dragged: turn round the middle of the buildings
 //   right mouse button held: look round; W A S D, Q E: move (shift: faster)
-//   1: the wrecking ball, 2: the bomb, 3: water, 4: the bomb ball; left
+//   1: the wrecking ball, 2: the bomb, 3: water, 4: the bomb ball, 5: fire; left
 //   click (let go without dragging): the weapon at the cursor (the balls thrown towards it, the bomb
 //   ball going off where it first knocks into anything; the bomb set off
 //   where it points; water poured there while held, 1000 cubic meters a
@@ -50,6 +51,7 @@
 
 #include "wb_effects.h"
 #include "wb_math.h"
+#include "wb_particles.h"
 #include "wb_render.h"
 #include "wb_ui.h"
 #include "wb_world.h"
@@ -81,6 +83,7 @@ typedef struct
 	int pour_frame;
 	int bomb_frame;
 	int water_blast_frame;
+	int ignite_frame;
 	bool trace;
 	// More of the same building: x, z, yaw in degrees each
 	float extra_buildings[WB_BUILDINGS_MAX][3];
@@ -100,14 +103,26 @@ typedef enum
 	WEAPON_BOMB_BALL,
 	WEAPON_RAISE,                      // the ground raised under the cursor while held
 	WEAPON_LOWER,
+	WEAPON_FIRE,                       // what can burn set alight where it points
 	WEAPON_COUNT
 } weapon_t;
 
-static const char *const WEAPON_NAMES[WEAPON_COUNT] = { "wrecking ball", "bomb", "water", "bomb ball", "raise ground", "lower ground" };
+static const char *const WEAPON_NAMES[WEAPON_COUNT] = { "wrecking ball", "bomb", "water", "bomb ball", "raise ground", "lower ground", "fire" };
 
 // The interface's buttons, left to right
-static const int TOOLBAR_WEAPONS[5] = { WEAPON_BALL, WEAPON_BOMB_BALL, WEAPON_WATER, WEAPON_RAISE, WEAPON_LOWER };
-static const wb_icon_t TOOLBAR_ICONS[5] = { WB_ICON_BALL, WB_ICON_BOMB_BALL, WB_ICON_WATER, WB_ICON_RAISE, WB_ICON_LOWER };
+#define TOOLBAR_BUTTONS 6
+static const int TOOLBAR_WEAPONS[TOOLBAR_BUTTONS] = { WEAPON_BALL, WEAPON_BOMB_BALL, WEAPON_FIRE, WEAPON_WATER, WEAPON_RAISE, WEAPON_LOWER };
+static const wb_icon_t TOOLBAR_ICONS[TOOLBAR_BUTTONS] = { WB_ICON_BALL, WB_ICON_BOMB_BALL, WB_ICON_FIRE, WB_ICON_WATER, WB_ICON_RAISE,
+	WB_ICON_LOWER };
+
+#define IGNITE_RADIUS 0.6f
+// What a burning slice gives off, a second (fewer as the particles fill up)
+#define FLAMES_A_SECOND 12.0f
+#define EMBERS_A_SECOND 1.2f
+#define SMOKE_A_SECOND 2.5f
+// What has burnt: this color, and thinner by this much of itself when burnt away
+#define CHARRED_COLOR 0x1d1714
+#define BURNT_THINNING 0.6f
 
 #define SCULPT_METERS_A_SECOND 2.5f           // at the brush's middle
 #define SCULPT_PHYSICS_SECONDS 0.1f           // how often the physics learns of the ground while it is shaped
@@ -282,6 +297,85 @@ static uint32_t scale_color(uint32_t color, float factor)
 	return (red << 16) | (green << 8) | blue;
 }
 
+static uint32_t blend_colors(uint32_t from, uint32_t to, float amount)
+{
+	uint32_t result = 0;
+
+	amount = SDL_clamp(amount, 0.0f, 1.0f);
+	for (int shift = 0; shift <= 16; shift += 8)
+	{
+		float first = (float)((from >> shift) & 0xff);
+		float second = (float)((to >> shift) & 0xff);
+
+		result |= (uint32_t)(first + (second - first) * amount + 0.5f) << shift;
+	}
+	return result;
+}
+
+// Whether the fire has touched a piece at all
+static bool piece_touched_by_fire(const wreck_piece_t *piece)
+{
+	for (int slice = 0; slice < piece->fire_slice_count; slice++)
+	{
+		if (piece->heat[slice] >= 1.0f || piece->burnt[slice] > 0.0f)
+		{
+			return true;
+		}
+	}
+	return false;
+}
+
+// A piece the fire has touched, slice by slice along its length: each
+// thinner and blacker by what has burnt away of it, none of it drawn when
+// all has; what burns tinted with the glow
+static void draw_burnt_piece(wb_render_t *render, const wreck_model_t *model, int piece_index, b3Transform transform, uint32_t color)
+{
+	const wreck_piece_t *piece = &model->pieces[piece_index];
+	const float rotation[4] = { transform.q.v.x, transform.q.v.y, transform.q.v.z, transform.q.s };
+	bool is_log = piece->shape == WRECK_PIECE_LOG;
+	int long_axis = is_log ? 0 : piece->long_axis;
+	int count = SDL_max(piece->fire_slice_count, 1);
+
+	for (int slice = 0; slice < count; slice++)
+	{
+		float burnt = piece->burnt[slice];
+		bool burning = piece->heat[slice] >= 1.0f && burnt < 1.0f;
+		float left = 1.0f - BURNT_THINNING * burnt;
+		b3Vec3 place = wreck_model_fire_slice_place(model, piece_index, slice);
+		const float position[3] = { place.x, place.y, place.z };
+		float scale[3];
+		uint32_t slice_color = blend_colors(color, CHARRED_COLOR, burnt * 1.5f);
+
+		if (burnt >= 1.0f)
+		{
+			continue;
+		}
+		if (burning)
+		{
+			slice_color = blend_colors(slice_color, 0xe0701c, 0.35f);
+		}
+		if (is_log)
+		{
+			scale[0] = piece->half_length;
+			scale[1] = piece->radius * left;
+			scale[2] = piece->radius * left;
+		}
+		else
+		{
+			scale[0] = piece->half_extents.x * left;
+			scale[1] = piece->half_extents.y * left;
+			scale[2] = piece->half_extents.z * left;
+		}
+		if (long_axis >= 0)
+		{
+			float whole = is_log ? piece->half_length : (&piece->half_extents.x)[long_axis];
+
+			scale[long_axis] = whole / (float)count;
+		}
+		wb_render_add(render, is_log ? WB_MESH_PRISM : WB_MESH_BOX, position, rotation, scale, slice_color);
+	}
+}
+
 static void draw_world(wb_render_t *render, const wb_world_t *world, const float *aim_point)
 {
 	static const uint32_t material_colors[WRECK_MATERIAL_COUNT] = { 0x8a5a36, 0xa04a35, 0xa8c8d8 };
@@ -321,7 +415,11 @@ static void draw_world(wb_render_t *render, const wb_world_t *world, const float
 			rotation[2] = transform.q.v.z;
 			rotation[3] = transform.q.s;
 			color = scale_color(material_colors[piece->material], 0.88f + 0.24f * hash_unit((uint32_t)(b * WRECK_PIECES_MAX + p) * 2654435761u));
-			if (piece->shape == WRECK_PIECE_LOG)
+			if (piece_touched_by_fire(piece))
+			{
+				draw_burnt_piece(render, model, p, transform, color);
+			}
+			else if (piece->shape == WRECK_PIECE_LOG)
 			{
 				scale[0] = piece->half_length;
 				scale[1] = piece->radius;
@@ -379,6 +477,77 @@ static void draw_brush(wb_render_t *render, const wb_world_t *world, const float
 	}
 }
 
+// What burns gives off flames, embers and smoke: from each burning slice,
+// somewhere along it
+static void emit_fire_particles(const wb_world_t *world, wb_particles_t *particles, float seconds)
+{
+	// (fewer as they fill up, so a house on fire does not starve the rest)
+	float holding_back = 1.0f - wb_particles_fullness(particles);
+
+	holding_back *= holding_back;
+	for (int b = 0; b < WB_BUILDINGS_MAX; b++)
+	{
+		const wreck_model_t *model = world->buildings[b].model;
+
+		if (!world->buildings[b].used || !model->any_fire)
+		{
+			continue;
+		}
+		for (int p = 0; p < model->piece_count; p++)
+		{
+			const wreck_piece_t *piece = &model->pieces[p];
+			bool is_log = piece->shape == WRECK_PIECE_LOG;
+			int long_axis = is_log ? 0 : piece->long_axis;
+			b3Transform transform;
+			b3Vec3 along = { 0.0f, 0.0f, 0.0f };
+			float slice_half_length = 0.0f;
+			float thickness;
+
+			if (piece->group == WRECK_GONE || piece->crushed)
+			{
+				continue;
+			}
+			transform = wreck_model_piece_transform(model, p);
+			if (long_axis >= 0)
+			{
+				b3Vec3 axis = { long_axis == 0 ? 1.0f : 0.0f, long_axis == 1 ? 1.0f : 0.0f, long_axis == 2 ? 1.0f : 0.0f };
+
+				along = b3RotateVector(transform.q, axis);
+				slice_half_length = (is_log ? piece->half_length : (&piece->half_extents.x)[long_axis]) / (float)SDL_max(piece->fire_slice_count, 1);
+			}
+			thickness = is_log ? piece->radius : SDL_min(piece->half_extents.x, SDL_min(piece->half_extents.y, piece->half_extents.z));
+			for (int slice = 0; slice < piece->fire_slice_count; slice++)
+			{
+				const wb_particle_kind_t kinds[3] = { WB_PARTICLE_FLAME, WB_PARTICLE_EMBER, WB_PARTICLE_SMOKE };
+				const float rates[3] = { FLAMES_A_SECOND, EMBERS_A_SECOND, SMOKE_A_SECOND };
+				float strength;
+				b3Vec3 place;
+
+				if (piece->heat[slice] < 1.0f || piece->burnt[slice] >= 1.0f)
+				{
+					continue;
+				}
+				// (dying down as it burns away)
+				strength = 1.0f - 0.6f * piece->burnt[slice];
+				place = wreck_model_fire_slice_place(model, p, slice);
+				for (int k = 0; k < 3; k++)
+				{
+					float expected = rates[k] * strength * holding_back * seconds;
+					int count = (int)(expected + wb_particles_random(particles));
+
+					for (int i = 0; i < count; i++)
+					{
+						float offset = (wb_particles_random(particles) * 2.0f - 1.0f) * slice_half_length;
+						float position[3] = { place.x + along.x * offset, place.y + along.y * offset + thickness, place.z + along.z * offset };
+
+						wb_particles_emit(particles, kinds[k], position, 0.8f + 1.5f * SDL_min(slice_half_length, 0.4f));
+					}
+				}
+			}
+		}
+	}
+}
+
 // The world's new blasts to their looks
 static void start_blast_effects(wb_world_t *world, wb_effects_t *effects)
 {
@@ -413,7 +582,7 @@ static void update_shadow_bounds(wb_render_t *render, const wb_world_t *world)
 static void usage(void)
 {
 	fprintf(stderr, "wrecking_ball [BUILDING.wreck] [--settings FILE] [--shaders DIR] [--shot FILE.png --frames N --size WxH]\n"
-		"              [--camera EX EY EZ TX TY TZ] [--add X Z YAW]... [--throw-at N] [--blast-at N] [--flood-at N] [--pour-at N] [--bomb-at N] [--water-blast-at N] [--trace]\n");
+		"              [--camera EX EY EZ TX TY TZ] [--add X Z YAW]... [--throw-at N] [--blast-at N] [--flood-at N] [--pour-at N] [--bomb-at N] [--water-blast-at N] [--ignite-at N] [--trace]\n");
 }
 
 static bool read_options(int argument_count, char **arguments, options_t *options)
@@ -431,6 +600,7 @@ static bool read_options(int argument_count, char **arguments, options_t *option
 	options->pour_frame = -1;
 	options->bomb_frame = -1;
 	options->water_blast_frame = -1;
+	options->ignite_frame = -1;
 	for (int i = 1; i < argument_count; i++)
 	{
 		const char *argument = arguments[i];
@@ -501,6 +671,10 @@ static bool read_options(int argument_count, char **arguments, options_t *option
 		else if (strcmp(argument, "--blast-at") == 0 && has_value)
 		{
 			options->blast_frame = atoi(arguments[++i]);
+		}
+		else if (strcmp(argument, "--ignite-at") == 0 && has_value)
+		{
+			options->ignite_frame = atoi(arguments[++i]);
 		}
 		else if (strcmp(argument, "--water-blast-at") == 0 && has_value)
 		{
@@ -617,6 +791,23 @@ static void scripted_events(wb_world_t *world, const options_t *options, const f
 		shallow_water_pour(&world->water, center[0] + radius + 6.0f, center[2], WATER_POUR_RADIUS,
 			WATER_POUR_CUBIC_METERS_A_SECOND / (float)WB_WORLD_STEPS_PER_SECOND);
 	}
+	if (world->frame_index == options->ignite_frame)
+	{
+		// (at the first piece of wood: its middle)
+		const wreck_model_t *model = world->buildings[0].used ? world->buildings[0].model : NULL;
+
+		for (int p = 0; model != NULL && p < model->piece_count; p++)
+		{
+			if (model->pieces[p].material == WRECK_MATERIAL_WOOD)
+			{
+				b3Vec3 at = wreck_model_piece_transform(model, p).p;
+				const float position[3] = { at.x, at.y, at.z };
+
+				printf("ignite: %d slices caught\n", wb_world_ignite(world, position, IGNITE_RADIUS));
+				break;
+			}
+		}
+	}
 	if (world->frame_index == options->water_blast_frame)
 	{
 		const float position[3] = { center[0] + radius + 8.0f, 0.5f, center[2] };
@@ -637,6 +828,8 @@ static int run_shot(const options_t *options)
 	wb_world_t *world = SDL_calloc(1, sizeof(*world));
 	static wb_effects_t effects_storage;
 	wb_effects_t *effects = &effects_storage;
+	static wb_particles_t particles_storage;
+	wb_particles_t *particles = &particles_storage;
 	wb_render_t *render;
 	fly_camera_t camera;
 	wb_camera_t render_camera;
@@ -681,6 +874,8 @@ static int run_shot(const options_t *options)
 		wb_world_step(world);
 		start_blast_effects(world, effects);
 		wb_effects_update(effects, 1.0f / (float)WB_WORLD_STEPS_PER_SECOND);
+		emit_fire_particles(world, particles, 1.0f / (float)WB_WORLD_STEPS_PER_SECOND);
+		wb_particles_update(particles, 1.0f / (float)WB_WORLD_STEPS_PER_SECOND);
 		if (options->trace && world->frame_index % (WB_WORLD_STEPS_PER_SECOND / 2) == 0)
 		{
 			print_fastest_piece(world);
@@ -688,6 +883,7 @@ static int run_shot(const options_t *options)
 	}
 	draw_world(render, world, NULL);
 	wb_effects_draw(effects, render);
+	wb_particles_draw(particles, render);
 	update_water(render, world);
 	// (the interface too, as it would show)
 	{
@@ -696,7 +892,7 @@ static int run_shot(const options_t *options)
 
 		if (wb_ui_create(&ui) && wb_render_set_ui_atlas(render, ui.atlas, ui.atlas_width, ui.atlas_height))
 		{
-			wb_ui_layout(&ui, options->width, options->height, TOOLBAR_WEAPONS, TOOLBAR_ICONS, 5);
+			wb_ui_layout(&ui, options->width, options->height, TOOLBAR_WEAPONS, TOOLBAR_ICONS, TOOLBAR_BUTTONS);
 			wb_render_set_ui(render, ui_vertices, wb_ui_build(&ui, WEAPON_BALL, -1.0f, -1.0f, ui_vertices, 1024));
 		}
 		wb_ui_destroy(&ui);
@@ -730,6 +926,16 @@ static void numbered_building_path(const char *first_path, int number, char *pat
 // points
 static void fire_weapon(wb_world_t *world, const fly_camera_t *camera, const float aim_direction[3], weapon_t weapon)
 {
+	if (weapon == WEAPON_FIRE)
+	{
+		float hit[3];
+
+		if (wb_world_cast_ray(world, camera->position, aim_direction, 200.0f, hit))
+		{
+			wb_world_ignite(world, hit, IGNITE_RADIUS);
+		}
+		return;
+	}
 	if (weapon == WEAPON_BALL || weapon == WEAPON_BOMB_BALL)
 	{
 		float hit[3];
@@ -775,6 +981,8 @@ static int run_window(const options_t *options)
 	wb_world_t *world = SDL_calloc(1, sizeof(*world));
 	static wb_effects_t effects_storage;
 	wb_effects_t *effects = &effects_storage;
+	static wb_particles_t particles_storage;
+	wb_particles_t *particles = &particles_storage;
 	fly_camera_t camera;
 	bool running = true;
 	bool looking = false;
@@ -868,7 +1076,7 @@ static int run_window(const options_t *options)
 			SDL_GetWindowSize(window, &window_width, &window_height);
 			wb_render_size(render, &picture_width, &picture_height);
 			pixels_per_point = (float)picture_width / (float)SDL_max(window_width, 1);
-			wb_ui_layout(&ui, picture_width, picture_height, TOOLBAR_WEAPONS, TOOLBAR_ICONS, 5);
+			wb_ui_layout(&ui, picture_width, picture_height, TOOLBAR_WEAPONS, TOOLBAR_ICONS, TOOLBAR_BUTTONS);
 		}
 		if (looking || orbiting)
 		{
@@ -1038,6 +1246,7 @@ static int run_window(const options_t *options)
 				{
 					wb_world_reset_buildings(world);
 					wb_effects_clear(effects);
+					wb_particles_clear(particles);
 				}
 				else if (key == SDLK_H)
 				{
@@ -1073,6 +1282,10 @@ static int run_window(const options_t *options)
 				else if (key == SDLK_4)
 				{
 					weapon = WEAPON_BOMB_BALL;
+				}
+				else if (key == SDLK_5)
+				{
+					weapon = WEAPON_FIRE;
 				}
 				else if (key == SDLK_LEFTBRACKET)
 				{
@@ -1174,6 +1387,8 @@ static int run_window(const options_t *options)
 			}
 			start_blast_effects(world, effects);
 			wb_effects_update(effects, (float)seconds * (slow ? 0.25f : 1.0f));
+			emit_fire_particles(world, particles, (float)seconds * (slow ? 0.25f : 1.0f));
+			wb_particles_update(particles, (float)seconds * (slow ? 0.25f : 1.0f));
 		}
 		aiming = wb_world_cast_ray(world, camera.position, aim_direction, 200.0f, aim_point);
 		draw_world(render, world, aiming ? aim_point : NULL);
@@ -1184,6 +1399,7 @@ static int run_window(const options_t *options)
 		wb_render_set_ui(render, ui_vertices,
 			wb_ui_build(&ui, (int)weapon, mouse_x * pixels_per_point, mouse_y * pixels_per_point, ui_vertices, 1024));
 		wb_effects_draw(effects, render);
+		wb_particles_draw(particles, render);
 		if (!paused || pouring)
 		{
 			update_water(render, world);
