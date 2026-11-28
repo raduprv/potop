@@ -26,7 +26,8 @@
 //   --water-blast-at N  a blast 50 cm up, 8 m off the building's side, at frame N
 //   --bomb-at N         throw a bomb ball from the camera at the building at frame N
 //   --build-test N      the builder tried: a little thing built by aiming from
-//                       above (1: shown as a draft, with its ghost; 2: put up)
+//                       above (1: shown as a draft, with its ghost; 2: put up;
+//                       3: all of it selected, laid on its side, then put up)
 //   --settings-window   with --shot: the settings window shown in the picture
 //   --trace             with --shot: the fastest loose piece every half second
 //   --pour-at N         water poured as with the mouse, for 2 seconds from frame N, 6 m off the building's side
@@ -1060,6 +1061,13 @@ static int run_shot(const options_t *options)
 			wb_build_aim(&build, world, eye, down);
 		}
 		printf("build test: %d pieces drafted\n", build.draft.count);
+		// (3: all of it turned onto its side, then a quarter round the vertical)
+		if (options->build_test == 3)
+		{
+			wb_build_select_all(&build);
+			wb_build_turn_selection(&build, 0, 1.0f);
+			wb_build_turn_selection(&build, 1, 0.5f);
+		}
 		if (options->build_test >= 2)
 		{
 			wb_build_put_up(&build, world);
@@ -1403,7 +1411,14 @@ static int run_window(const options_t *options)
 				// piece in hand let go)
 				if (building && orbiting && event.button.button == SDL_BUTTON_RIGHT && right_drag < 4.0f)
 				{
-					wb_build_let_go(&build);
+					if (build.selected_count > 0)
+					{
+						wb_build_select_none(&build);
+					}
+					else
+					{
+						wb_build_let_go(&build);
+					}
 				}
 				orbiting = false;
 				panning = false;
@@ -1467,6 +1482,12 @@ static int run_window(const options_t *options)
 					if ((SDL_GetModState() & SDL_KMOD_ALT) != 0)
 					{
 						wb_build_pick_hovered(&build);
+					}
+					else if (!build.holding)
+					{
+						// (the hand empty: the piece under it selected; with
+						// ctrl added to the selection or taken out)
+						wb_build_select_hovered(&build, (SDL_GetModState() & SDL_KMOD_CTRL) != 0);
 					}
 					else
 					{
@@ -1551,7 +1572,14 @@ static int run_window(const options_t *options)
 						delta[across] = key == SDLK_RIGHT ? right_sign * step : -right_sign * step;
 					}
 				}
-				wb_build_nudge(&build, delta);
+				if (build.selected_count > 0)
+				{
+					wb_build_move_selection(&build, delta);
+				}
+				else
+				{
+					wb_build_nudge(&build, delta);
+				}
 			}
 			else if (event.type == SDL_EVENT_KEY_DOWN && !event.key.repeat)
 			{
@@ -1583,7 +1611,21 @@ static int run_window(const options_t *options)
 					// its length; with alt round its width
 					SDL_Keymod mods = SDL_GetModState();
 
-					wb_build_turn(&build, (mods & SDL_KMOD_SHIFT) != 0 ? 0 : ((mods & SDL_KMOD_ALT) != 0 ? 2 : 1), 1.0f);
+					int axis = (mods & SDL_KMOD_SHIFT) != 0 ? 0 : ((mods & SDL_KMOD_ALT) != 0 ? 2 : 1);
+
+					// (the selection, if any, round the world's axes)
+					if (build.selected_count > 0)
+					{
+						wb_build_turn_selection(&build, axis, 1.0f);
+					}
+					else
+					{
+						wb_build_turn(&build, axis, 1.0f);
+					}
+				}
+				else if (building && key == SDLK_A && (SDL_GetModState() & SDL_KMOD_CTRL) != 0)
+				{
+					wb_build_select_all(&build);
 				}
 				else if (building && (key == SDLK_RETURN || key == SDLK_KP_ENTER))
 				{
@@ -1591,7 +1633,14 @@ static int run_window(const options_t *options)
 				}
 				else if (building && (key == SDLK_DELETE || key == SDLK_BACKSPACE))
 				{
-					wb_build_remove_hovered(&build);
+					if (build.selected_count > 0)
+					{
+						wb_build_remove_selection(&build);
+					}
+					else
+					{
+						wb_build_remove_hovered(&build);
+					}
 				}
 				else if (building && key == SDLK_Z && (SDL_GetModState() & SDL_KMOD_CTRL) != 0)
 				{
@@ -1732,6 +1781,11 @@ static int run_window(const options_t *options)
 		wb_vector_cross(forward, up, right);
 		wb_vector_normalize(right);
 		speed = (keys[SDL_SCANCODE_LSHIFT] || keys[SDL_SCANCODE_RSHIFT] ? 18.0f : 6.0f) * (float)seconds;
+		// (not while ctrl is held for a shortcut, nor while typing in a window)
+		if ((SDL_GetModState() & SDL_KMOD_CTRL) != 0 || (interface_ready && nuklear.context.text_edit.active))
+		{
+			speed = 0.0f;
+		}
 		for (int k = 0; k < 3; k++)
 		{
 			float move = 0.0f;

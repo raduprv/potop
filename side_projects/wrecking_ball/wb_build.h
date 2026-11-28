@@ -81,6 +81,8 @@ typedef struct
 	bool ghost_shown;
 	wb_draft_piece_t ghost;
 	int hovered;                       // the draft piece under the cursor, -1 if none
+	bool selected[WB_DRAFT_PIECES_MAX]; // the draft's pieces picked out (to turn, move, take away together)
+	int selected_count;
 	char message[96];
 } wb_build_t;
 
@@ -104,6 +106,17 @@ void wb_build_nudge(wb_build_t *build, const float delta[3]);
 // The right button: a pinned ghost let follow the cursor again, else the
 // piece in hand put away
 void wb_build_let_go(wb_build_t *build);
+// The selection: all of the draft, none, or the piece under the cursor
+// (alone, or added or taken out of it)
+void wb_build_select_all(wb_build_t *build);
+void wb_build_select_none(wb_build_t *build);
+void wb_build_select_hovered(wb_build_t *build, bool adding);
+// The selected pieces turned together by turn_degrees round a world axis
+// (0: x, 1: the vertical, 2: z) through their middle, their foot kept at
+// the height it was; moved together by a distance; taken away
+void wb_build_turn_selection(wb_build_t *build, int axis, float sign);
+void wb_build_move_selection(wb_build_t *build, const float delta[3]);
+void wb_build_remove_selection(wb_build_t *build);
 void wb_build_undo(wb_build_t *build);
 void wb_build_redo(wb_build_t *build);
 void wb_build_clear(wb_build_t *build);

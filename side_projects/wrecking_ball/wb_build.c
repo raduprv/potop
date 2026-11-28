@@ -422,6 +422,7 @@ void wb_build_undo(wb_build_t *build)
 	slot = (build->undo_first + build->undo_count) % WB_UNDO_STEPS;
 	build->draft = build->undo_steps[slot];
 	build->hovered = -1;
+	wb_build_select_none(build);
 }
 
 void wb_build_redo(wb_build_t *build)
@@ -445,6 +446,7 @@ void wb_build_redo(wb_build_t *build)
 	}
 	build->draft = build->undo_steps[WB_UNDO_STEPS + --build->redo_count];
 	build->hovered = -1;
+	wb_build_select_none(build);
 }
 
 void wb_build_clear(wb_build_t *build)
@@ -456,6 +458,7 @@ void wb_build_clear(wb_build_t *build)
 	keep_for_undo(build);
 	build->draft.count = 0;
 	build->hovered = -1;
+	wb_build_select_none(build);
 }
 
 void wb_build_place(wb_build_t *build)
@@ -479,6 +482,165 @@ void wb_build_remove_hovered(wb_build_t *build)
 	keep_for_undo(build);
 	build->draft.pieces[build->hovered] = build->draft.pieces[--build->draft.count];
 	build->hovered = -1;
+	wb_build_select_none(build);
+}
+
+// ---------------------------------------------------------------------------
+// The selection
+
+void wb_build_select_all(wb_build_t *build)
+{
+	for (int p = 0; p < build->draft.count; p++)
+	{
+		build->selected[p] = true;
+	}
+	build->selected_count = build->draft.count;
+	// (the hand emptied: the keys and the clicks are the selection's)
+	build->holding = false;
+	build->pinned = false;
+	build->ghost_shown = false;
+}
+
+void wb_build_select_none(wb_build_t *build)
+{
+	SDL_memset(build->selected, 0, sizeof(build->selected));
+	build->selected_count = 0;
+}
+
+void wb_build_select_hovered(wb_build_t *build, bool adding)
+{
+	if (!adding)
+	{
+		wb_build_select_none(build);
+	}
+	if (build->hovered < 0 || build->hovered >= build->draft.count)
+	{
+		return;
+	}
+	build->selected[build->hovered] = !build->selected[build->hovered];
+	build->selected_count += build->selected[build->hovered] ? 1 : -1;
+}
+
+// The lowest a piece reaches
+static float piece_foot(const wb_draft_piece_t *piece)
+{
+	const float up[3] = { 0.0f, 1.0f, 0.0f };
+	float half[3];
+	float axes[3][3];
+
+	kind_half_size(&piece->kind, half);
+	piece_axes(piece->rotation, axes);
+	return piece->position[1] - reach_along(axes, half, up);
+}
+
+// The box round the selected pieces' middles, and the lowest they reach
+static void selection_bounds(const wb_build_t *build, float middle[3], float *foot)
+{
+	float minimum[3] = { 1e30f, 1e30f, 1e30f };
+	float maximum[3] = { -1e30f, -1e30f, -1e30f };
+
+	*foot = 1e30f;
+	for (int p = 0; p < build->draft.count; p++)
+	{
+		if (!build->selected[p])
+		{
+			continue;
+		}
+		for (int k = 0; k < 3; k++)
+		{
+			minimum[k] = SDL_min(minimum[k], build->draft.pieces[p].position[k]);
+			maximum[k] = SDL_max(maximum[k], build->draft.pieces[p].position[k]);
+		}
+		*foot = SDL_min(*foot, piece_foot(&build->draft.pieces[p]));
+	}
+	for (int k = 0; k < 3; k++)
+	{
+		middle[k] = 0.5f * (minimum[k] + maximum[k]);
+	}
+}
+
+void wb_build_turn_selection(wb_build_t *build, int axis, float sign)
+{
+	float step[4];
+	float middle[3];
+	float foot_before;
+	float foot_after;
+
+	if (build->selected_count == 0)
+	{
+		return;
+	}
+	keep_for_undo(build);
+	selection_bounds(build, middle, &foot_before);
+	axis_turn(axis, sign * build->turn_degrees, step);
+	for (int p = 0; p < build->draft.count; p++)
+	{
+		wb_draft_piece_t *piece = &build->draft.pieces[p];
+		float offset[3];
+		float turned[3];
+
+		if (!build->selected[p])
+		{
+			continue;
+		}
+		wb_vector_subtract(piece->position, middle, offset);
+		wb_quaternion_rotate(step, offset, turned);
+		for (int k = 0; k < 3; k++)
+		{
+			piece->position[k] = middle[k] + turned[k];
+		}
+		quaternion_multiply(step, piece->rotation, piece->rotation);
+		quaternion_normalize(piece->rotation);
+	}
+	// (standing where it stood: not sunk into the ground, nor lifted off it)
+	selection_bounds(build, middle, &foot_after);
+	for (int p = 0; p < build->draft.count; p++)
+	{
+		if (build->selected[p])
+		{
+			build->draft.pieces[p].position[1] += foot_before - foot_after;
+		}
+	}
+}
+
+void wb_build_move_selection(wb_build_t *build, const float delta[3])
+{
+	if (build->selected_count == 0)
+	{
+		return;
+	}
+	keep_for_undo(build);
+	for (int p = 0; p < build->draft.count; p++)
+	{
+		if (build->selected[p])
+		{
+			for (int k = 0; k < 3; k++)
+			{
+				build->draft.pieces[p].position[k] += delta[k];
+			}
+		}
+	}
+}
+
+void wb_build_remove_selection(wb_build_t *build)
+{
+	int kept = 0;
+
+	if (build->selected_count == 0)
+	{
+		return;
+	}
+	keep_for_undo(build);
+	for (int p = 0; p < build->draft.count; p++)
+	{
+		if (!build->selected[p])
+		{
+			build->draft.pieces[kept++] = build->draft.pieces[p];
+		}
+	}
+	build->draft.count = kept;
+	build->hovered = -1;
+	wb_build_select_none(build);
 }
 
 void wb_build_pick_hovered(wb_build_t *build)
@@ -492,6 +654,7 @@ void wb_build_pick_hovered(wb_build_t *build)
 	SDL_memcpy(build->turn, build->draft.pieces[build->hovered].rotation, sizeof(build->turn));
 	build->holding = true;
 	build->pinned = false;
+	wb_build_select_none(build);
 }
 
 // A rotation turned round the vertical in the world, or round its own
@@ -769,7 +932,12 @@ void wb_build_draw(const wb_build_t *build, wb_render_t *render)
 		const wb_draft_piece_t *piece = &build->draft.pieces[p];
 		uint32_t color = MATERIAL_COLORS[piece->kind.material];
 
-		// (the one under the cursor lit up: Delete takes it away)
+		// (the selected ones blue; the one under the cursor lit up: Delete
+		// takes it away)
+		if (build->selected[p])
+		{
+			color = mix_colors(color, 0x70b0ff, 0.45f);
+		}
 		if (p == build->hovered)
 		{
 			color = mix_colors(color, 0xffe8a0, 0.45f);
@@ -831,7 +999,7 @@ void wb_build_window(wb_build_t *build, struct nk_context *context, float pictur
 			nk_layout_row_dynamic(context, row, 1);
 			if (!build->holding)
 			{
-				nk_label(context, "Empty: pick a piece below", NK_TEXT_LEFT);
+				nk_label(context, "Empty: click selects, a preset takes one", NK_TEXT_LEFT);
 			}
 			else if (build->ghost_shown)
 			{
@@ -868,6 +1036,40 @@ void wb_build_window(wb_build_t *build, struct nk_context *context, float pictur
 			}
 			nk_tree_pop(context);
 		}
+		// The selection: turned round the world's axes, its foot kept
+		if (nk_tree_push(context, NK_TREE_TAB, "Selection", NK_MAXIMIZED))
+		{
+			static const char *const world_axis_labels[3] = { "x", "vertical", "z" };
+
+			nk_layout_row_dynamic(context, row, 1);
+			SDL_snprintf(line, sizeof(line), "%d selected (click, ctrl click, ctrl A)", build->selected_count);
+			nk_label(context, line, NK_TEXT_LEFT);
+			nk_layout_row_dynamic(context, row + 4.0f, 2);
+			if (nk_button_label(context, "All"))
+			{
+				wb_build_select_all(build);
+			}
+			if (nk_button_label(context, "None"))
+			{
+				wb_build_select_none(build);
+			}
+			nk_layout_row_dynamic(context, row + 4.0f, 3);
+			for (int axis = 0; axis < 3; axis++)
+			{
+				int turned = axis == 0 ? 1 : (axis == 1 ? 0 : 2);
+
+				nk_label(context, world_axis_labels[turned], NK_TEXT_LEFT);
+				if (nk_button_label(context, "-"))
+				{
+					wb_build_turn_selection(build, turned, -1.0f);
+				}
+				if (nk_button_label(context, "+"))
+				{
+					wb_build_turn_selection(build, turned, 1.0f);
+				}
+			}
+			nk_tree_pop(context);
+		}
 		// The presets
 		if (nk_tree_push(context, NK_TREE_TAB, "Presets", NK_MAXIMIZED))
 		{
@@ -881,6 +1083,7 @@ void wb_build_window(wb_build_t *build, struct nk_context *context, float pictur
 					// (clicked: taken in hand, even when it was the one)
 					build->selected_preset = i;
 					build->holding = true;
+					wb_build_select_none(build);
 				}
 			}
 			nk_tree_pop(context);
@@ -900,6 +1103,7 @@ void wb_build_window(wb_build_t *build, struct nk_context *context, float pictur
 			{
 				build->selected_preset = -1;
 				build->holding = true;
+				wb_build_select_none(build);
 			}
 			nk_layout_row_dynamic(context, row, 2);
 			shape = nk_combo(context, shape_names, 2, shape, (int)row, nk_vec2(150.0f * scale, 3.0f * row));
