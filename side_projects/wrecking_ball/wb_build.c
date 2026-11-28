@@ -49,15 +49,16 @@ static void quaternion_normalize(float rotation[4])
 	}
 }
 
-// A quarter turn round one axis (0: x, 1: y, 2: z)
-static void quarter_turn(int axis, float out[4])
+// A turn round one axis (0: x, 1: y, 2: z), in degrees
+static void axis_turn(int axis, float degrees, float out[4])
 {
-	float half = SDL_sqrtf(0.5f);
+	float half_angle = 0.5f * degrees * SDL_PI_F / 180.0f;
+	float sine = SDL_sinf(half_angle);
 
-	out[0] = axis == 0 ? half : 0.0f;
-	out[1] = axis == 1 ? half : 0.0f;
-	out[2] = axis == 2 ? half : 0.0f;
-	out[3] = half;
+	out[0] = axis == 0 ? sine : 0.0f;
+	out[1] = axis == 1 ? sine : 0.0f;
+	out[2] = axis == 2 ? sine : 0.0f;
+	out[3] = SDL_cosf(half_angle);
 }
 
 // Half a piece's size each way, as a box (a log: its widest end round)
@@ -369,6 +370,8 @@ bool wb_build_create(wb_build_t *build, const char *presets_path)
 		return false;
 	}
 	build->turn[3] = 1.0f;
+	build->turn_degrees = 90.0f;
+	build->holding = true;
 	build->hovered = -1;
 	build->made_up.shape = WB_SHAPE_BOX;
 	build->made_up.material = WRECK_MATERIAL_WOOD;
@@ -463,6 +466,8 @@ void wb_build_place(wb_build_t *build)
 	}
 	keep_for_undo(build);
 	build->draft.pieces[build->draft.count++] = build->ghost;
+	// (the next one follows the cursor again)
+	build->pinned = false;
 }
 
 void wb_build_remove_hovered(wb_build_t *build)
@@ -485,23 +490,63 @@ void wb_build_pick_hovered(wb_build_t *build)
 	build->made_up = build->draft.pieces[build->hovered].kind;
 	build->selected_preset = -1;
 	SDL_memcpy(build->turn, build->draft.pieces[build->hovered].rotation, sizeof(build->turn));
+	build->holding = true;
+	build->pinned = false;
 }
 
-void wb_build_turn(wb_build_t *build, int axis)
+// A rotation turned round the vertical in the world, or round its own
+// length or width
+static void turn_rotation(float rotation[4], int axis, float degrees)
 {
-	float quarter[4];
+	float step[4];
 
-	quarter_turn(axis, quarter);
-	// (round the vertical in the world; round its own length or width in its own)
+	axis_turn(axis, degrees, step);
 	if (axis == 1)
 	{
-		quaternion_multiply(quarter, build->turn, build->turn);
+		quaternion_multiply(step, rotation, rotation);
 	}
 	else
 	{
-		quaternion_multiply(build->turn, quarter, build->turn);
+		quaternion_multiply(rotation, step, rotation);
 	}
-	quaternion_normalize(build->turn);
+	quaternion_normalize(rotation);
+}
+
+void wb_build_turn(wb_build_t *build, int axis, float sign)
+{
+	turn_rotation(build->turn, axis, sign * build->turn_degrees);
+	// (a pinned ghost turned where it is)
+	if (build->pinned)
+	{
+		turn_rotation(build->ghost.rotation, axis, sign * build->turn_degrees);
+	}
+}
+
+void wb_build_nudge(wb_build_t *build, const float delta[3])
+{
+	if (!build->holding || (!build->pinned && !build->ghost_shown))
+	{
+		return;
+	}
+	build->pinned = true;
+	build->ghost_shown = true;
+	for (int k = 0; k < 3; k++)
+	{
+		build->ghost.position[k] += delta[k];
+	}
+}
+
+void wb_build_let_go(wb_build_t *build)
+{
+	if (build->pinned)
+	{
+		build->pinned = false;
+	}
+	else
+	{
+		build->holding = false;
+		build->ghost_shown = false;
+	}
 }
 
 // ---------------------------------------------------------------------------
@@ -541,7 +586,12 @@ void wb_build_aim(wb_build_t *build, const wb_world_t *world, const float eye[3]
 	float axes[3][3];
 	float reach;
 
-	build->ghost_shown = false;
+	// (pinned: it stays where it was moved, only its kind may change)
+	build->ghost_shown = build->holding && build->pinned;
+	if (build->ghost_shown)
+	{
+		ghost->kind = *current_kind(build);
+	}
 	build->hovered = -1;
 	// The nearest of the draft's pieces under the cursor, and the world's
 	for (int p = 0; p < build->draft.count; p++)
@@ -573,6 +623,10 @@ void wb_build_aim(wb_build_t *build, const wb_world_t *world, const float eye[3]
 		return;
 	}
 	build->hovered = target;
+	if (!build->holding || build->pinned)
+	{
+		return;
+	}
 	for (int k = 0; k < 3; k++)
 	{
 		hit[k] = eye[k] + direction[k] * nearest;
@@ -724,7 +778,8 @@ void wb_build_draw(const wb_build_t *build, wb_render_t *render)
 	}
 	if (build->ghost_shown)
 	{
-		draw_piece(render, &build->ghost, mix_colors(MATERIAL_COLORS[build->ghost.kind.material], 0x9cff9c, 0.55f));
+		// (green following the cursor, blue pinned)
+		draw_piece(render, &build->ghost, mix_colors(MATERIAL_COLORS[build->ghost.kind.material], build->pinned ? 0x70b0ff : 0x9cff9c, 0.55f));
 	}
 }
 
@@ -747,6 +802,8 @@ void wb_build_window(wb_build_t *build, struct nk_context *context, float pictur
 		SDL_snprintf(line, sizeof(line), "%d pieces - R, shift R, alt R turn", build->draft.count);
 		nk_label(context, line, NK_TEXT_LEFT);
 		nk_label(context, "Del: take away, alt click: pick up", NK_TEXT_LEFT);
+		nk_label(context, "Arrows, PgUp/PgDn: move (shift x10)", NK_TEXT_LEFT);
+		nk_label(context, "Enter: put down, right click: let go", NK_TEXT_LEFT);
 		if (build->message[0] != '\0')
 		{
 			nk_label(context, build->message, NK_TEXT_LEFT);
@@ -764,6 +821,53 @@ void wb_build_window(wb_build_t *build, struct nk_context *context, float pictur
 		{
 			wb_build_clear(build);
 		}
+		// The piece in hand: where (in centimeters, moved here it is pinned)
+		// and its turns
+		if (nk_tree_push(context, NK_TREE_TAB, "In hand", NK_MAXIMIZED))
+		{
+			static const char *const position_labels[3] = { "#x", "#y", "#z" };
+			static const char *const axis_labels[3] = { "length", "vertical", "width" };
+
+			nk_layout_row_dynamic(context, row, 1);
+			if (!build->holding)
+			{
+				nk_label(context, "Empty: pick a piece below", NK_TEXT_LEFT);
+			}
+			else if (build->ghost_shown)
+			{
+				nk_label(context, build->pinned ? "Pinned (right click: follow the cursor)" : "Following the cursor", NK_TEXT_LEFT);
+				for (int k = 0; k < 3; k++)
+				{
+					float centimeters = build->ghost.position[k] * 100.0f;
+					float before = centimeters;
+
+					nk_property_float(context, position_labels[k], -100000.0f, &centimeters, 100000.0f, 1.0f, 0.5f);
+					if (centimeters != before)
+					{
+						build->ghost.position[k] = centimeters / 100.0f;
+						build->pinned = true;
+					}
+				}
+			}
+			nk_property_float(context, "#turn by (degrees)", 0.1f, &build->turn_degrees, 180.0f, 5.0f, 0.5f);
+			nk_layout_row_dynamic(context, row + 4.0f, 3);
+			for (int axis = 0; axis < 3; axis++)
+			{
+				// (the vertical first, as the keys go)
+				int turned = axis == 0 ? 1 : (axis == 1 ? 0 : 2);
+
+				nk_label(context, axis_labels[turned], NK_TEXT_LEFT);
+				if (nk_button_label(context, "-"))
+				{
+					wb_build_turn(build, turned, -1.0f);
+				}
+				if (nk_button_label(context, "+"))
+				{
+					wb_build_turn(build, turned, 1.0f);
+				}
+			}
+			nk_tree_pop(context);
+		}
 		// The presets
 		if (nk_tree_push(context, NK_TREE_TAB, "Presets", NK_MAXIMIZED))
 		{
@@ -772,9 +876,11 @@ void wb_build_window(wb_build_t *build, struct nk_context *context, float pictur
 			{
 				nk_bool selected = build->selected_preset == i;
 
-				if (nk_selectable_label(context, build->presets[i].name, NK_TEXT_LEFT, &selected) && selected)
+				if (nk_selectable_label(context, build->presets[i].name, NK_TEXT_LEFT, &selected))
 				{
+					// (clicked: taken in hand, even when it was the one)
 					build->selected_preset = i;
+					build->holding = true;
 				}
 			}
 			nk_tree_pop(context);
@@ -790,9 +896,10 @@ void wb_build_window(wb_build_t *build, struct nk_context *context, float pictur
 			const char *labels[2][3] = { { "#length x", "#height y", "#width z" }, { "#length", "#diameter", "#other end" } };
 
 			nk_layout_row_dynamic(context, row, 1);
-			if (nk_selectable_label(context, "Use this piece", NK_TEXT_LEFT, &selected) && selected)
+			if (nk_selectable_label(context, "Use this piece", NK_TEXT_LEFT, &selected))
 			{
 				build->selected_preset = -1;
+				build->holding = true;
 			}
 			nk_layout_row_dynamic(context, row, 2);
 			shape = nk_combo(context, shape_names, 2, shape, (int)row, nk_vec2(150.0f * scale, 3.0f * row));

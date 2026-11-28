@@ -75,6 +75,9 @@ typedef struct
 	int redo_count;                    // how many undone can be done again
 
 	float turn[4];                     // the user's turn of the piece to put down
+	float turn_degrees;                // how far a turn goes (R, the window's buttons)
+	bool holding;                      // a piece in hand (else the cursor only points)
+	bool pinned;                       // the ghost moved by hand: it stays, the cursor no longer moves it
 	bool ghost_shown;
 	wb_draft_piece_t ghost;
 	int hovered;                       // the draft piece under the cursor, -1 if none
@@ -93,9 +96,14 @@ void wb_build_place(wb_build_t *build);
 void wb_build_remove_hovered(wb_build_t *build);
 // The piece under the cursor's kind and turn taken for the next ones
 void wb_build_pick_hovered(wb_build_t *build);
-// The piece to put down turned a quarter: round the vertical (axis 1),
-// round its own length (0), round its own width (2)
-void wb_build_turn(wb_build_t *build, int axis);
+// The piece to put down turned by turn_degrees (negative: back): round
+// the vertical (axis 1), round its own length (0), round its own width (2)
+void wb_build_turn(wb_build_t *build, int axis, float sign);
+// The ghost moved by hand, by a distance in the world (pinned from then on)
+void wb_build_nudge(wb_build_t *build, const float delta[3]);
+// The right button: a pinned ghost let follow the cursor again, else the
+// piece in hand put away
+void wb_build_let_go(wb_build_t *build);
 void wb_build_undo(wb_build_t *build);
 void wb_build_redo(wb_build_t *build);
 void wb_build_clear(wb_build_t *build);

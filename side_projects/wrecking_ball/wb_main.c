@@ -1040,7 +1040,7 @@ static int run_shot(const options_t *options)
 				build.selected_preset = p;
 			}
 		}
-		wb_build_turn(&build, 1);
+		wb_build_turn(&build, 1, 1.0f);
 		for (int i = 0; i < 9; i++)
 		{
 			const float eye[3] = { -1.2f + 0.3f * (float)i, 10.0f, 0.03f };
@@ -1051,7 +1051,12 @@ static int run_shot(const options_t *options)
 		// (the next one, shown as the ghost)
 		{
 			const float eye[3] = { 1.6f, 10.0f, 0.3f };
+			// (moved by hand: pinned half a meter up, turned upright)
+			const float lift[3] = { 0.0f, 0.5f, 0.0f };
 
+			wb_build_aim(&build, world, eye, down);
+			wb_build_nudge(&build, lift);
+			wb_build_turn(&build, 2, 1.0f);
 			wb_build_aim(&build, world, eye, down);
 		}
 		printf("build test: %d pieces drafted\n", build.draft.count);
@@ -1159,6 +1164,12 @@ static void numbered_building_path(const char *first_path, int number, char *pat
 	SDL_snprintf(path, path_size, "%.*s%s.wreck", directory_length, first_path, BUILDING_NAMES[number]);
 }
 
+// The keys that move the piece in hand while building
+static bool is_nudge_key(SDL_Keycode key)
+{
+	return key == SDLK_UP || key == SDLK_DOWN || key == SDLK_LEFT || key == SDLK_RIGHT || key == SDLK_PAGEUP || key == SDLK_PAGEDOWN;
+}
+
 // The weapon fired along a direction from the camera: a ball thrown (lifted
 // for gravity, so it lands where it points), or the bomb set off where it
 // points
@@ -1244,6 +1255,7 @@ static int run_window(const options_t *options)
 	float flood_level = 0.0f;
 	bool panning = false;
 	float grab_point[3] = { 0.0f, 0.0f, 0.0f };     // what the camera turns round or slides by
+	float right_drag = 0.0f;                        // how far the mouse went with the right button held (a click if hardly)
 	char building_path[512];
 	uint64_t last_ticks;
 	double step_time_left = 0.0;
@@ -1374,6 +1386,7 @@ static int run_window(const options_t *options)
 
 					building_center(world, grab_point, &radius);
 				}
+				right_drag = 0.0f;
 				if (event.button.button == SDL_BUTTON_MIDDLE || shift)
 				{
 					panning = true;
@@ -1386,12 +1399,19 @@ static int run_window(const options_t *options)
 			}
 			else if (event.type == SDL_EVENT_MOUSE_BUTTON_UP && (event.button.button == SDL_BUTTON_RIGHT || event.button.button == SDL_BUTTON_MIDDLE))
 			{
+				// (a right click, not a turn round, while building: the
+				// piece in hand let go)
+				if (building && orbiting && event.button.button == SDL_BUTTON_RIGHT && right_drag < 4.0f)
+				{
+					wb_build_let_go(&build);
+				}
 				orbiting = false;
 				panning = false;
 				SDL_SetWindowRelativeMouseMode(window, false);
 			}
 			else if (event.type == SDL_EVENT_MOUSE_MOTION && orbiting)
 			{
+				right_drag += SDL_fabsf(event.motion.xrel) + SDL_fabsf(event.motion.yrel);
 				camera_orbit(&camera, grab_point, -event.motion.xrel * 0.005f, -event.motion.yrel * 0.005f);
 			}
 			else if (event.type == SDL_EVENT_MOUSE_MOTION && panning)
@@ -1496,6 +1516,43 @@ static int run_window(const options_t *options)
 					camera.position[k] += aim_direction[k] * event.wheel.y * SDL_max(distance * 0.15f, 0.2f);
 				}
 			}
+			else if (event.type == SDL_EVENT_KEY_DOWN && building && is_nudge_key(event.key.key))
+			{
+				// The piece in hand moved by hand (repeating while held):
+				// the arrows along the ground, on the world's axis nearest
+				// to where the camera looks and to its right; page up and
+				// down vertically; a centimeter, with shift ten
+				float step = (event.key.mod & SDL_KMOD_SHIFT) != 0 ? 0.1f : 0.01f;
+				float delta[3] = { 0.0f, 0.0f, 0.0f };
+				SDL_Keycode key = event.key.key;
+
+				if (key == SDLK_PAGEUP || key == SDLK_PAGEDOWN)
+				{
+					delta[1] = key == SDLK_PAGEUP ? step : -step;
+				}
+				else
+				{
+					int along = SDL_fabsf(forward[0]) > SDL_fabsf(forward[2]) ? 0 : 2;
+					float sign = forward[along] >= 0.0f ? 1.0f : -1.0f;
+
+					if (key == SDLK_UP || key == SDLK_DOWN)
+					{
+						delta[along] = key == SDLK_UP ? sign * step : -sign * step;
+					}
+					else
+					{
+						int across = along == 0 ? 2 : 0;
+						float camera_right[3];
+						float right_sign;
+
+						wb_vector_cross(forward, up, camera_right);
+						right_sign = camera_right[across] >= 0.0f ? 1.0f : -1.0f;
+
+						delta[across] = key == SDLK_RIGHT ? right_sign * step : -right_sign * step;
+					}
+				}
+				wb_build_nudge(&build, delta);
+			}
 			else if (event.type == SDL_EVENT_KEY_DOWN && !event.key.repeat)
 			{
 				SDL_Keycode key = event.key.key;
@@ -1526,7 +1583,11 @@ static int run_window(const options_t *options)
 					// its length; with alt round its width
 					SDL_Keymod mods = SDL_GetModState();
 
-					wb_build_turn(&build, (mods & SDL_KMOD_SHIFT) != 0 ? 0 : ((mods & SDL_KMOD_ALT) != 0 ? 2 : 1));
+					wb_build_turn(&build, (mods & SDL_KMOD_SHIFT) != 0 ? 0 : ((mods & SDL_KMOD_ALT) != 0 ? 2 : 1), 1.0f);
+				}
+				else if (building && (key == SDLK_RETURN || key == SDLK_KP_ENTER))
+				{
+					wb_build_place(&build);
 				}
 				else if (building && (key == SDLK_DELETE || key == SDLK_BACKSPACE))
 				{
