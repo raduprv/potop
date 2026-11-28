@@ -1,0 +1,26 @@
+// wb_module.h - constructions made by code, into the builder's draft
+//
+// Each is built piece by piece as if put down by hand, at the origin on the
+// ground; the builder then saves it (constructions/NAME.wreck) and Play
+// links it as it links anything built: by what touches what.
+//
+//   inn: a two storey inn. A stone ground floor (staggered courses,
+//        wooden lintels over a door and glazed windows), an upper floor
+//        of notched logs on joists, a balcony with a railing and a
+//        glass door, stone steps up to it, a tiled gable roof on rafters
+//        and boards, board gables, a stone chimney up the side, a
+//        woodpile and a flagpole.
+
+#ifndef WB_MODULE_H
+#define WB_MODULE_H
+
+#include <stdbool.h>
+
+#include "wb_build.h"
+#include "wb_world.h"
+
+// The construction of that name made as the draft (what was there is
+// kept for undo); false if there is none of that name
+bool wb_module_make(wb_build_t *build, const wb_world_t *world, const char *name);
+
+#endif

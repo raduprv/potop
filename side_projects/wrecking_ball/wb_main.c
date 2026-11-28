@@ -30,6 +30,8 @@
 //                       3: all of it selected, laid on its side, then put up;
 //                       4: the first post's module selected; 5: saved to
 //                       constructions/, inserted again beside, put up)
+//   --make-module NAME  a construction made by code (wb_module.h: inn) saved
+//                       to constructions/NAME.wreck and put up
 //   --settings-window   with --shot: the settings window shown in the picture
 //   --trace             with --shot: the fastest loose piece every half second
 //   --pour-at N         water poured as with the mouse, for 2 seconds from frame N, 6 m off the building's side
@@ -65,6 +67,7 @@
 #include <SDL3/SDL.h>
 
 #include "wb_build.h"
+#include "wb_module.h"
 #include "wb_effects.h"
 #include "wb_math.h"
 #include "wb_nuklear.h"
@@ -102,6 +105,7 @@ typedef struct
 	int bomb_frame;
 	bool show_settings;                // the settings window in the picture
 	int build_test;                    // a little thing built by aiming from above: 1 drawn as a draft, 2 put up
+	const char *module_name;           // a construction made by code (wb_module.h), saved and put up
 	int water_blast_frame;
 	int ignite_frame;
 	float blast_kilograms;             // of the scripted blasts and bomb balls
@@ -814,6 +818,10 @@ static bool read_options(int argument_count, char **arguments, options_t *option
 		{
 			options->bomb_frame = atoi(arguments[++i]);
 		}
+		else if (strcmp(argument, "--make-module") == 0 && has_value)
+		{
+			options->module_name = arguments[++i];
+		}
 		else if (strcmp(argument, "--build-test") == 0 && has_value)
 		{
 			options->build_test = atoi(arguments[++i]);
@@ -1001,6 +1009,16 @@ static int run_shot(const options_t *options)
 		wb_world_add_tree(world, options->trees[i][0], options->trees[i][1], (uint32_t)options->trees[i][2]);
 	}
 	static wb_build_t build;
+	// A construction made by code: saved to constructions/, put up
+	if (options->module_name != NULL && wb_build_create(&build, "wrecking_ball_pieces.ini"))
+	{
+		if (wb_module_make(&build, world, options->module_name))
+		{
+			wb_build_save(&build, world, options->module_name);
+			wb_build_put_up(&build, world);
+		}
+		printf("%s\n", build.message);
+	}
 	if (options->build_test > 0 && wb_build_create(&build, "wrecking_ball_pieces.ini"))
 	{
 		// Four posts in a square, a beam across each pair, planks on top:
