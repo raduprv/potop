@@ -64,6 +64,8 @@
 // A loose long piece that was hit is looked at in this many slices along
 // it, with at most this many of its body's contacts
 #define BEND_SLICES 32
+// The frame the links of a dropped piece are marked as broken at
+#define DROPPED_LINK_FRAME -1000000
 // The fire is worked out this often (seconds), not every step
 #define FIRE_ROUND_SECONDS 0.1f
 // Who bears what is worked out anew when a standing slice has burnt
@@ -3666,6 +3668,27 @@ void wreck_model_after_step(wreck_model_t *model, int frame_index, float step_se
 	rebuild_dirty_groups(model);
 	remove_crushed(model);
 	push_by_fluids(model, step_seconds);
+}
+
+void wreck_model_drop_piece(wreck_model_t *model, int piece_index)
+{
+	wreck_piece_t *piece;
+	int k;
+
+	if (piece_index < 0 || piece_index >= model->piece_count || model->pieces[piece_index].group == WRECK_GONE)
+	{
+		return;
+	}
+	piece = &model->pieces[piece_index];
+	// (Its links are broken as of long ago: nothing shows them breaking)
+	for (k = model->piece_link_start[piece_index]; k < model->piece_link_start[piece_index + 1]; k++)
+	{
+		break_link(model, model->piece_links[k], DROPPED_LINK_FRAME);
+	}
+	piece->crushed = true;
+	// (By itself: gone now. Held with others: remove_crushed takes it
+	// once the groups have been made anew)
+	remove_crushed(model);
 }
 
 bool wreck_model_is_busy(const wreck_model_t *model)

@@ -466,6 +466,13 @@ void wreck_model_finish(wreck_model_t *model);
 // body; it is known by its id. Take it out before the body is destroyed.
 void wreck_model_add_projectile(wreck_model_t *model, b3BodyId body, float radius);
 void wreck_model_remove_projectile(wreck_model_t *model, b3BodyId body);
+// A piece taken out of the model for good (it fell off the world, say):
+// gone as a crushed one is (its group WRECK_GONE), its links broken. If
+// it was by itself its body is destroyed at once; if it was held with
+// others, at the next wreck_model_after_step, when what it was part of
+// is made into bodies anew without it (the model is busy until then).
+// To be called between steps, not from inside one.
+void wreck_model_drop_piece(wreck_model_t *model, int piece_index);
 
 // Round a step of the world, for each model:
 //   wreck_model_before_step     before it, always (it only notes speeds)
