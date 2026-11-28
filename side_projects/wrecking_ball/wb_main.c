@@ -28,10 +28,13 @@
 //   --pour-at N         water poured as with the mouse, for 2 seconds from frame N, 6 m off the building's side
 //
 // In the window:
-//   left button dragged: turn round the middle of the buildings
-//   right mouse button held: look round; W A S D, Q E: move (shift: faster)
+//   right button held: turn round what is under the cursor (the middle
+//   of the scene over nothing); middle button (or shift and right) held:
+//   slide along the ground; wheel: closer or further, towards the cursor;
+//   W A S D: move along the ground, Q E: down and up (shift: faster);
+//   Home: the whole scene in view
 //   1: the wrecking ball, 2: the bomb, 3: water, 4: the bomb ball, 5: fire; left
-//   click (let go without dragging): the weapon at the cursor (the balls thrown towards it, the bomb
+//   click: the weapon at the cursor (the balls thrown towards it, the bomb
 //   ball going off where it first knocks into anything; the bomb set off
 //   where it points; water poured there while held, 1000 cubic meters a
 //   second)
@@ -39,8 +42,6 @@
 //   (held on the ground: shaped under the cursor; [ and ]: the brush smaller
 //   or bigger)
 //   F: a flood (the water 30 cm higher everywhere); G: the water gone
-//   middle button held: turn round what is under the cursor; wheel: closer
-//   or further, towards the cursor
 //   F1 to F4: house, cabin, support, bend, alone in the middle; H: one
 //   more of it where the cursor points; R: all again as placed; C or
 //   Delete: all taken away; Y: a tree made up at random where the cursor points
@@ -277,6 +278,43 @@ static void camera_orbit(fly_camera_t *camera, const float pivot[3], float yaw_c
 	}
 	camera->yaw += yaw_change;
 	camera->pitch = new_pitch;
+}
+
+// Slid along the ground by a drag of the mouse (window points), so the
+// grabbed point stays under the cursor: sideways along the camera's right,
+// up and down the screen along the ground ahead of it
+static void camera_slide(fly_camera_t *camera, SDL_Window *window, const float grab_point[3], float drag_x, float drag_y)
+{
+	float forward[3];
+	float right[3];
+	float ahead[3];
+	float offset[3];
+	const float up[3] = { 0.0f, 1.0f, 0.0f };
+	int width;
+	int height;
+	float meters_per_point;
+
+	SDL_GetWindowSize(window, &width, &height);
+	camera_forward(camera, forward);
+	wb_vector_cross(forward, up, right);
+	wb_vector_normalize(right);
+	// (ahead along the ground; looking straight down, the screen's up is
+	// the way ahead)
+	ahead[0] = forward[0];
+	ahead[1] = 0.0f;
+	ahead[2] = forward[2];
+	if (wb_vector_length(ahead) < 0.1f)
+	{
+		wb_vector_cross(up, right, ahead);
+	}
+	wb_vector_normalize(ahead);
+	wb_vector_subtract(grab_point, camera->position, offset);
+	// (how many meters a point of the window spans at the grabbed point's distance)
+	meters_per_point = 2.0f * SDL_tanf(0.5f * 60.0f * SDL_PI_F / 180.0f) * wb_vector_length(offset) / (float)SDL_max(height, 1);
+	for (int k = 0; k < 3; k++)
+	{
+		camera->position[k] += (-right[k] * drag_x + ahead[k] * drag_y) * meters_per_point;
+	}
 }
 
 // ---------------------------------------------------------------------------
@@ -1063,13 +1101,10 @@ static int run_window(const options_t *options)
 	wb_particles_t *particles = &particles_storage;
 	fly_camera_t camera;
 	bool running = true;
-	bool looking = false;
 	bool paused = false;
 	bool slow = false;
 	weapon_t weapon = WEAPON_BALL;
 	bool orbiting = false;
-	bool left_held = false;
-	bool left_dragging = false;
 	bool sculpting = false;
 	bool terrain_dirty = false;
 	float physics_terrain_wait = 0.0f;
@@ -1077,11 +1112,10 @@ static int run_window(const options_t *options)
 	float pixels_per_point = 1.0f;
 	static wb_ui_t ui;
 	static wb_ui_vertex_t ui_vertices[1024];
-	float left_moved = 0.0f;
-	float scene_pivot[3] = { 0.0f, 0.0f, 0.0f };
 	bool pouring = false;
 	float flood_level = 0.0f;
-	float orbit_pivot[3] = { 0.0f, 0.0f, 0.0f };
+	bool panning = false;
+	float grab_point[3] = { 0.0f, 0.0f, 0.0f };     // what the camera turns round or slides by
 	char building_path[512];
 	uint64_t last_ticks;
 	double step_time_left = 0.0;
@@ -1156,7 +1190,7 @@ static int run_window(const options_t *options)
 			pixels_per_point = (float)picture_width / (float)SDL_max(window_width, 1);
 			wb_ui_layout(&ui, picture_width, picture_height, TOOLBAR_WEAPONS, TOOLBAR_ICONS, TOOLBAR_BUTTONS);
 		}
-		if (looking || orbiting)
+		if (orbiting || panning)
 		{
 			SDL_memcpy(aim_direction, forward, sizeof(aim_direction));
 		}
@@ -1170,15 +1204,46 @@ static int run_window(const options_t *options)
 			{
 				running = false;
 			}
-			else if (event.type == SDL_EVENT_MOUSE_BUTTON_DOWN && event.button.button == SDL_BUTTON_RIGHT)
+			else if ((event.type == SDL_EVENT_MOUSE_BUTTON_DOWN && (event.button.button == SDL_BUTTON_RIGHT || event.button.button == SDL_BUTTON_MIDDLE))
+				&& !orbiting && !panning)
 			{
-				looking = true;
+				// Held: the right button turns round what is under the cursor,
+				// the middle one (or the right with shift) slides along the
+				// ground; the point under the cursor is caught now (or the
+				// middle of the scene, over nothing)
+				float direction[3];
+				bool shift = (SDL_GetModState() & SDL_KMOD_SHIFT) != 0;
+
+				camera_ray_through(&camera, window, event.button.x, event.button.y, direction);
+				if (!wb_world_cast_ray(world, camera.position, direction, 500.0f, grab_point))
+				{
+					float radius;
+
+					building_center(world, grab_point, &radius);
+				}
+				if (event.button.button == SDL_BUTTON_MIDDLE || shift)
+				{
+					panning = true;
+				}
+				else
+				{
+					orbiting = true;
+				}
 				SDL_SetWindowRelativeMouseMode(window, true);
 			}
-			else if (event.type == SDL_EVENT_MOUSE_BUTTON_UP && event.button.button == SDL_BUTTON_RIGHT)
+			else if (event.type == SDL_EVENT_MOUSE_BUTTON_UP && (event.button.button == SDL_BUTTON_RIGHT || event.button.button == SDL_BUTTON_MIDDLE))
 			{
-				looking = false;
+				orbiting = false;
+				panning = false;
 				SDL_SetWindowRelativeMouseMode(window, false);
+			}
+			else if (event.type == SDL_EVENT_MOUSE_MOTION && orbiting)
+			{
+				camera_orbit(&camera, grab_point, -event.motion.xrel * 0.005f, -event.motion.yrel * 0.005f);
+			}
+			else if (event.type == SDL_EVENT_MOUSE_MOTION && panning)
+			{
+				camera_slide(&camera, window, grab_point, event.motion.xrel, event.motion.yrel);
 			}
 			else if (event.type == SDL_EVENT_MOUSE_BUTTON_DOWN && event.button.button == SDL_BUTTON_LEFT)
 			{
@@ -1196,54 +1261,24 @@ static int run_window(const options_t *options)
 				{
 					continue;
 				}
-				// A click fires (when let go); held and dragged, it turns
-				// round the middle of the buildings instead (the ground tools
-				// shape it while held)
-				left_held = true;
-				left_dragging = false;
-				left_moved = 0.0f;
+				// The left button is the tool's alone: fired at once, or
+				// water and the ground tools while it is held
+				camera_ray_through(&camera, window, event.button.x, event.button.y, aim_direction);
 				if (weapon == WEAPON_WATER)
 				{
 					pouring = true;
 				}
-				if (weapon == WEAPON_RAISE || weapon == WEAPON_LOWER)
+				else if (weapon == WEAPON_RAISE || weapon == WEAPON_LOWER)
 				{
 					sculpting = true;
 				}
-			}
-			else if (event.type == SDL_EVENT_MOUSE_MOTION && left_held)
-			{
-				left_moved += SDL_fabsf(event.motion.xrel) + SDL_fabsf(event.motion.yrel);
-				if (!left_dragging && !sculpting && left_moved > 5.0f)
+				else
 				{
-					float radius;
-
-					left_dragging = true;
-					pouring = false;
-					building_center(world, scene_pivot, &radius);
-					SDL_SetWindowRelativeMouseMode(window, true);
-				}
-				if (left_dragging)
-				{
-					camera_orbit(&camera, scene_pivot, -event.motion.xrel * 0.005f, -event.motion.yrel * 0.005f);
+					fire_weapon(world, &camera, aim_direction, weapon);
 				}
 			}
 			else if (event.type == SDL_EVENT_MOUSE_BUTTON_UP && event.button.button == SDL_BUTTON_LEFT)
 			{
-				if (left_dragging)
-				{
-					SDL_SetWindowRelativeMouseMode(window, false);
-				}
-				else if (weapon != WEAPON_WATER && !sculpting && left_held)
-				{
-					if (!looking)
-					{
-						camera_ray_through(&camera, window, event.button.x, event.button.y, aim_direction);
-					}
-					fire_weapon(world, &camera, aim_direction, weapon);
-				}
-				left_held = false;
-				left_dragging = false;
 				pouring = false;
 				if (sculpting)
 				{
@@ -1253,33 +1288,7 @@ static int run_window(const options_t *options)
 					physics_terrain_wait = 0.0f;
 				}
 			}
-			else if (event.type == SDL_EVENT_MOUSE_BUTTON_DOWN && event.button.button == SDL_BUTTON_MIDDLE)
-			{
-				// Turning round what is under the cursor (or a point 10 m
-				// along it, over nothing)
-				float direction[3];
-
-				camera_ray_through(&camera, window, event.button.x, event.button.y, direction);
-				if (!wb_world_cast_ray(world, camera.position, direction, 200.0f, orbit_pivot))
-				{
-					for (int k = 0; k < 3; k++)
-					{
-						orbit_pivot[k] = camera.position[k] + direction[k] * 10.0f;
-					}
-				}
-				orbiting = true;
-				SDL_SetWindowRelativeMouseMode(window, true);
-			}
-			else if (event.type == SDL_EVENT_MOUSE_BUTTON_UP && event.button.button == SDL_BUTTON_MIDDLE)
-			{
-				orbiting = false;
-				SDL_SetWindowRelativeMouseMode(window, false);
-			}
-			else if (event.type == SDL_EVENT_MOUSE_MOTION && orbiting)
-			{
-				camera_orbit(&camera, orbit_pivot, -event.motion.xrel * 0.005f, -event.motion.yrel * 0.005f);
-			}
-			else if (event.type == SDL_EVENT_MOUSE_WHEEL && !orbiting)
+			else if (event.type == SDL_EVENT_MOUSE_WHEEL && !orbiting && !panning)
 			{
 				// Towards the cursor, a part of the way to what it points
 				// at (closer, slower), or a meter
@@ -1298,12 +1307,6 @@ static int run_window(const options_t *options)
 					camera.position[k] += aim_direction[k] * event.wheel.y * SDL_max(distance * 0.15f, 0.2f);
 				}
 			}
-			else if (event.type == SDL_EVENT_MOUSE_MOTION && looking)
-			{
-				camera.yaw -= event.motion.xrel * 0.003f;
-				camera.pitch -= event.motion.yrel * 0.003f;
-				camera.pitch = SDL_clamp(camera.pitch, -1.5f, 1.5f);
-			}
 			else if (event.type == SDL_EVENT_KEY_DOWN && !event.key.repeat)
 			{
 				SDL_Keycode key = event.key.key;
@@ -1311,6 +1314,10 @@ static int run_window(const options_t *options)
 				if (key == SDLK_ESCAPE)
 				{
 					running = false;
+				}
+				else if (key == SDLK_HOME)
+				{
+					camera_frame_building(&camera, world);
 				}
 				else if (key == SDLK_SPACE)
 				{
@@ -1406,8 +1413,11 @@ static int run_window(const options_t *options)
 				}
 			}
 		}
-		// Moving
+		// Moving: level (along the ground, whichever way the camera looks
+		// down), Q and E down and up
 		camera_forward(&camera, forward);
+		forward[1] = 0.0f;
+		wb_vector_normalize(forward);
 		wb_vector_cross(forward, up, right);
 		wb_vector_normalize(right);
 		speed = (keys[SDL_SCANCODE_LSHIFT] || keys[SDL_SCANCODE_RSHIFT] ? 18.0f : 6.0f) * (float)seconds;
