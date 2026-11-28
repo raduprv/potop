@@ -45,6 +45,21 @@ bool shallow_water_create(shallow_water_t *water, const float *corner_heights, i
 	return true;
 }
 
+void shallow_water_set_floor(shallow_water_t *water, const float *corner_heights)
+{
+	int cells = water->cells;
+	int corners = cells + 1;
+
+	for (int row = 0; row < cells; row++)
+	{
+		for (int column = 0; column < cells; column++)
+		{
+			water->floor[row * cells + column] = 0.25f * (corner_heights[row * corners + column] + corner_heights[row * corners + column + 1]
+				+ corner_heights[(row + 1) * corners + column] + corner_heights[(row + 1) * corners + column + 1]);
+		}
+	}
+}
+
 void shallow_water_destroy(shallow_water_t *water)
 {
 	free(water->floor);

@@ -33,6 +33,9 @@ typedef struct
 // corner_heights: (cells + 1) a side, row by row along z
 bool shallow_water_create(shallow_water_t *water, const float *corner_heights, int cells, float cell_meters, float origin_x, float origin_z);
 void shallow_water_destroy(shallow_water_t *water);
+// The ground under the water changed (the same corner heights as for
+// shallow_water_create): the water stays as deep as it was on it
+void shallow_water_set_floor(shallow_water_t *water, const float *corner_heights);
 
 void shallow_water_step(shallow_water_t *water, float seconds);
 

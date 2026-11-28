@@ -13,6 +13,7 @@
 #define SPHERE_SLICES 16
 #define INSTANCES_MAX 16384
 #define SHOCK_WAVES_MAX 4
+#define UI_VERTICES_MAX 4096
 // The instance lists: one a mesh, then the effects (drawn with the sphere)
 #define LIST_FIRE WB_MESH_COUNT
 #define LIST_SMOKE (WB_MESH_COUNT + 1)
@@ -106,6 +107,12 @@ struct wb_render_s
 	SDL_GPUGraphicsPipeline *fire_pipeline;
 	SDL_GPUGraphicsPipeline *smoke_pipeline;
 	SDL_GPUGraphicsPipeline *post_pipeline;
+	SDL_GPUGraphicsPipeline *ui_pipeline;
+	SDL_GPUTexture *ui_texture;
+	SDL_GPUBuffer *ui_vertex_buffer;
+	SDL_GPUTransferBuffer *ui_transfer;
+	wb_ui_vertex_t *ui_vertices;       // this frame's
+	int ui_vertex_count;
 	// The picture bent by shock waves goes here (the scene is read from
 	// color_texture)
 	SDL_GPUTexture *post_texture;
@@ -769,6 +776,62 @@ static bool make_pipelines(wb_render_t *render, const char *shader_directory)
 			goto done;
 		}
 	}
+	// The interface: see through quads over the finished picture
+	{
+		SDL_GPUShader *ui_vertex = load_shader(render->device, shader_directory, "ui.vert", SDL_GPU_SHADERSTAGE_VERTEX, 0, 1);
+		SDL_GPUShader *ui_fragment = load_shader(render->device, shader_directory, "ui.frag", SDL_GPU_SHADERSTAGE_FRAGMENT, 1, 0);
+		SDL_GPUVertexBufferDescription ui_buffer;
+		SDL_GPUVertexAttribute ui_attributes[3];
+
+		if (ui_vertex == NULL || ui_fragment == NULL)
+		{
+			if (ui_vertex != NULL)
+			{
+				SDL_ReleaseGPUShader(render->device, ui_vertex);
+			}
+			if (ui_fragment != NULL)
+			{
+				SDL_ReleaseGPUShader(render->device, ui_fragment);
+			}
+			goto done;
+		}
+		SDL_zero(info);
+		SDL_zero(ui_buffer);
+		ui_buffer.slot = 0;
+		ui_buffer.pitch = sizeof(wb_ui_vertex_t);
+		ui_buffer.input_rate = SDL_GPU_VERTEXINPUTRATE_VERTEX;
+		ui_attributes[0] = (SDL_GPUVertexAttribute){ 0, 0, SDL_GPU_VERTEXELEMENTFORMAT_FLOAT2, 0 };
+		ui_attributes[1] = (SDL_GPUVertexAttribute){ 1, 0, SDL_GPU_VERTEXELEMENTFORMAT_FLOAT2, sizeof(float) * 2 };
+		ui_attributes[2] = (SDL_GPUVertexAttribute){ 2, 0, SDL_GPU_VERTEXELEMENTFORMAT_FLOAT4, sizeof(float) * 4 };
+		info.vertex_input_state.vertex_buffer_descriptions = &ui_buffer;
+		info.vertex_input_state.num_vertex_buffers = 1;
+		info.vertex_input_state.vertex_attributes = ui_attributes;
+		info.vertex_input_state.num_vertex_attributes = 3;
+		info.vertex_shader = ui_vertex;
+		info.fragment_shader = ui_fragment;
+		info.primitive_type = SDL_GPU_PRIMITIVETYPE_TRIANGLELIST;
+		info.rasterizer_state.fill_mode = SDL_GPU_FILLMODE_FILL;
+		info.rasterizer_state.cull_mode = SDL_GPU_CULLMODE_NONE;
+		SDL_zero(color_target);
+		color_target.format = render->color_format;
+		color_target.blend_state.enable_blend = true;
+		color_target.blend_state.src_color_blendfactor = SDL_GPU_BLENDFACTOR_SRC_ALPHA;
+		color_target.blend_state.dst_color_blendfactor = SDL_GPU_BLENDFACTOR_ONE_MINUS_SRC_ALPHA;
+		color_target.blend_state.color_blend_op = SDL_GPU_BLENDOP_ADD;
+		color_target.blend_state.src_alpha_blendfactor = SDL_GPU_BLENDFACTOR_ONE;
+		color_target.blend_state.dst_alpha_blendfactor = SDL_GPU_BLENDFACTOR_ONE_MINUS_SRC_ALPHA;
+		color_target.blend_state.alpha_blend_op = SDL_GPU_BLENDOP_ADD;
+		info.target_info.color_target_descriptions = &color_target;
+		info.target_info.num_color_targets = 1;
+		render->ui_pipeline = SDL_CreateGPUGraphicsPipeline(render->device, &info);
+		SDL_ReleaseGPUShader(render->device, ui_vertex);
+		SDL_ReleaseGPUShader(render->device, ui_fragment);
+		if (render->ui_pipeline == NULL)
+		{
+			SDL_Log("Render: the interface's pipeline: %s", SDL_GetError());
+			goto done;
+		}
+	}
 	made = true;
 done:
 	if (solid_vertex != NULL)
@@ -860,12 +923,18 @@ wb_render_t *wb_render_create(SDL_Window *window, int width, int height, const c
 	transfer_info.size = sizeof(instance_t) * INSTANCES_MAX;
 	render->instance_transfer = SDL_CreateGPUTransferBuffer(render->device, &transfer_info);
 	render->all_instances = SDL_malloc(sizeof(instance_t) * INSTANCES_MAX);
+	buffer_info.size = sizeof(wb_ui_vertex_t) * UI_VERTICES_MAX;
+	render->ui_vertex_buffer = SDL_CreateGPUBuffer(render->device, &buffer_info);
+	transfer_info.size = sizeof(wb_ui_vertex_t) * UI_VERTICES_MAX;
+	render->ui_transfer = SDL_CreateGPUTransferBuffer(render->device, &transfer_info);
+	render->ui_vertices = SDL_malloc(sizeof(wb_ui_vertex_t) * UI_VERTICES_MAX);
 	for (int m = 0; m < LIST_COUNT; m++)
 	{
 		render->meshes[m].instances = SDL_malloc(sizeof(instance_t) * INSTANCES_MAX);
 	}
 	render->shadow_radius = 30.0f;
 	if (render->shadow_texture == NULL || render->shadow_sampler == NULL || render->instance_buffer == NULL || render->instance_transfer == NULL
+		|| render->ui_vertex_buffer == NULL || render->ui_transfer == NULL || render->ui_vertices == NULL
 		|| render->all_instances == NULL || !make_targets(render, width, height) || !make_pipelines(render, shader_directory)
 		|| !make_box_mesh(render) || !make_prism_mesh(render) || !make_sphere_mesh(render))
 	{
@@ -949,6 +1018,22 @@ void wb_render_destroy(wb_render_t *render)
 		{
 			SDL_ReleaseGPUSampler(render->device, render->post_sampler);
 		}
+		if (render->ui_pipeline != NULL)
+		{
+			SDL_ReleaseGPUGraphicsPipeline(render->device, render->ui_pipeline);
+		}
+		if (render->ui_texture != NULL)
+		{
+			SDL_ReleaseGPUTexture(render->device, render->ui_texture);
+		}
+		if (render->ui_vertex_buffer != NULL)
+		{
+			SDL_ReleaseGPUBuffer(render->device, render->ui_vertex_buffer);
+		}
+		if (render->ui_transfer != NULL)
+		{
+			SDL_ReleaseGPUTransferBuffer(render->device, render->ui_transfer);
+		}
 		if (render->water_vertex_buffer != NULL)
 		{
 			SDL_ReleaseGPUBuffer(render->device, render->water_vertex_buffer);
@@ -973,6 +1058,7 @@ void wb_render_destroy(wb_render_t *render)
 	}
 	SDL_free(render->all_instances);
 	SDL_free(render->water_vertices);
+	SDL_free(render->ui_vertices);
 	SDL_free(render->water_surface);
 	SDL_free(render);
 }
@@ -1131,6 +1217,7 @@ void wb_render_begin_frame(wb_render_t *render)
 	}
 	render->shock_wave_count = 0;
 	render->flash = false;
+	render->ui_vertex_count = 0;
 }
 
 void wb_render_add_effect(wb_render_t *render, wb_effect_t effect, const float position[3], float radius, const float color[3], float alpha)
@@ -1176,6 +1263,60 @@ void wb_render_add_shock_wave(wb_render_t *render, const float position[3], floa
 	SDL_memcpy(wave->position, position, sizeof(wave->position));
 	wave->radius = radius;
 	wave->strength = strength;
+}
+
+bool wb_render_set_ui_atlas(wb_render_t *render, const uint8_t *pixels, int width, int height)
+{
+	SDL_GPUTransferBufferCreateInfo transfer_info;
+	SDL_GPUTransferBuffer *transfer;
+	SDL_GPUCommandBuffer *command_buffer;
+	SDL_GPUCopyPass *copy_pass;
+	SDL_GPUTextureTransferInfo source;
+	SDL_GPUTextureRegion destination;
+	void *mapped;
+
+	if (render->ui_texture != NULL)
+	{
+		SDL_ReleaseGPUTexture(render->device, render->ui_texture);
+	}
+	render->ui_texture = make_texture(render->device, SDL_GPU_TEXTUREFORMAT_R8G8B8A8_UNORM, SDL_GPU_TEXTUREUSAGE_SAMPLER, width, height);
+	if (render->ui_texture == NULL)
+	{
+		return false;
+	}
+	SDL_zero(transfer_info);
+	transfer_info.usage = SDL_GPU_TRANSFERBUFFERUSAGE_UPLOAD;
+	transfer_info.size = (uint32_t)(width * height * 4);
+	transfer = SDL_CreateGPUTransferBuffer(render->device, &transfer_info);
+	if (transfer == NULL)
+	{
+		return false;
+	}
+	mapped = SDL_MapGPUTransferBuffer(render->device, transfer, false);
+	SDL_memcpy(mapped, pixels, transfer_info.size);
+	SDL_UnmapGPUTransferBuffer(render->device, transfer);
+	command_buffer = SDL_AcquireGPUCommandBuffer(render->device);
+	copy_pass = SDL_BeginGPUCopyPass(command_buffer);
+	SDL_zero(source);
+	source.transfer_buffer = transfer;
+	source.pixels_per_row = (uint32_t)width;
+	source.rows_per_layer = (uint32_t)height;
+	SDL_zero(destination);
+	destination.texture = render->ui_texture;
+	destination.w = (uint32_t)width;
+	destination.h = (uint32_t)height;
+	destination.d = 1;
+	SDL_UploadToGPUTexture(copy_pass, &source, &destination, false);
+	SDL_EndGPUCopyPass(copy_pass);
+	SDL_SubmitGPUCommandBuffer(command_buffer);
+	SDL_ReleaseGPUTransferBuffer(render->device, transfer);
+	return true;
+}
+
+void wb_render_set_ui(wb_render_t *render, const wb_ui_vertex_t *vertices, int count)
+{
+	render->ui_vertex_count = SDL_min(count, UI_VERTICES_MAX);
+	SDL_memcpy(render->ui_vertices, vertices, sizeof(wb_ui_vertex_t) * (size_t)render->ui_vertex_count);
 }
 
 // The smoke drawn from the furthest in (each laid over what is behind it)
@@ -1364,6 +1505,24 @@ bool wb_render_end_frame(wb_render_t *render, const wb_camera_t *camera, const c
 	SDL_memcpy(smoke_sort_eye, camera->eye, sizeof(smoke_sort_eye));
 	SDL_qsort(render->meshes[LIST_SMOKE].instances, (size_t)render->meshes[LIST_SMOKE].instance_count, sizeof(instance_t), compare_smoke_distance);
 	upload_instances(render, command_buffer, first_instances);
+	if (render->ui_vertex_count > 0)
+	{
+		void *mapped = SDL_MapGPUTransferBuffer(render->device, render->ui_transfer, true);
+		SDL_GPUCopyPass *copy_pass;
+		SDL_GPUTransferBufferLocation source;
+		SDL_GPUBufferRegion destination;
+
+		SDL_memcpy(mapped, render->ui_vertices, sizeof(wb_ui_vertex_t) * (size_t)render->ui_vertex_count);
+		SDL_UnmapGPUTransferBuffer(render->device, render->ui_transfer);
+		copy_pass = SDL_BeginGPUCopyPass(command_buffer);
+		SDL_zero(source);
+		source.transfer_buffer = render->ui_transfer;
+		SDL_zero(destination);
+		destination.buffer = render->ui_vertex_buffer;
+		destination.size = (uint32_t)(sizeof(wb_ui_vertex_t) * (size_t)render->ui_vertex_count);
+		SDL_UploadToGPUBuffer(copy_pass, &source, &destination, true);
+		SDL_EndGPUCopyPass(copy_pass);
+	}
 	if (render->water_dirty && render->water_any)
 	{
 		uint32_t size = (uint32_t)(sizeof(water_vertex_t) * (size_t)(render->water_cells + 1) * (size_t)(render->water_cells + 1));
@@ -1520,6 +1679,26 @@ bool wb_render_end_frame(wb_render_t *render, const wb_camera_t *camera, const c
 			SDL_EndGPURenderPass(pass);
 			final_texture = render->post_texture;
 		}
+	}
+
+	// The interface, over all of it
+	if (render->ui_vertex_count > 0 && render->ui_pipeline != NULL && render->ui_texture != NULL)
+	{
+		const float pixel_to_clip[4] = { 2.0f / (float)render->width, 2.0f / (float)render->height, 0.0f, 0.0f };
+		SDL_GPUBufferBinding vertex_binding = { render->ui_vertex_buffer, 0 };
+		SDL_GPUTextureSamplerBinding atlas_binding = { render->ui_texture, render->post_sampler };
+
+		SDL_zero(color_target);
+		color_target.texture = final_texture;
+		color_target.load_op = SDL_GPU_LOADOP_LOAD;
+		color_target.store_op = SDL_GPU_STOREOP_STORE;
+		pass = SDL_BeginGPURenderPass(command_buffer, &color_target, 1, NULL);
+		SDL_BindGPUGraphicsPipeline(pass, render->ui_pipeline);
+		SDL_PushGPUVertexUniformData(command_buffer, 0, pixel_to_clip, sizeof(pixel_to_clip));
+		SDL_BindGPUFragmentSamplers(pass, 0, &atlas_binding, 1);
+		SDL_BindGPUVertexBuffers(pass, 0, &vertex_binding, 1);
+		SDL_DrawGPUPrimitives(pass, (uint32_t)render->ui_vertex_count, 1, 0, 0);
+		SDL_EndGPURenderPass(pass);
 	}
 
 	// To the window

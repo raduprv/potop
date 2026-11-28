@@ -20,6 +20,8 @@
 #define WB_WORLD_STEPS_PER_SECOND 60
 #define WB_TERRAIN_CELLS 128                 // a side, in cells
 #define WB_TERRAIN_CELL_METERS 0.5f
+#define WB_TERRAIN_HEIGHT_MAX 20.0f          // how high and how deep the ground can be shaped
+#define WB_TERRAIN_DEPTH_MAX 10.0f
 #define WB_BALLS_MAX 8
 #define WB_BUILDINGS_MAX 16
 #define WB_BLASTS_KEPT 16
@@ -113,6 +115,11 @@ int wb_world_take_blasts(wb_world_t *world, float blasts[WB_BLASTS_KEPT][4]);
 bool wb_world_cast_ray(const wb_world_t *world, const float origin[3], const float direction[3], float distance, float hit_point[3]);
 
 float wb_world_terrain_height(const wb_world_t *world, float x, float z);
+// The ground raised (meters over 0) or lowered (under) round a point, most
+// in the middle, none past radius; the physics and the water know of it
+// only after wb_world_terrain_changed (heavier: call it now and then)
+void wb_world_sculpt(wb_world_t *world, float x, float z, float radius, float meters);
+void wb_world_terrain_changed(wb_world_t *world);
 // Half the ground's side, in meters
 float wb_world_terrain_half_size(void);
 

@@ -42,6 +42,17 @@ typedef struct
 
 typedef struct wb_render_s wb_render_t;
 
+// A corner of the interface's quads: the picture's pixels (from its top
+// left), the atlas' coordinates, a tint (as it shows, not lit)
+typedef struct
+{
+	float x;
+	float y;
+	float u;
+	float v;
+	float color[4];
+} wb_ui_vertex_t;
+
 // shader_directory: where the .spv files are. window NULL: no window, the
 // pictures only saved
 wb_render_t *wb_render_create(SDL_Window *window, int width, int height, const char *shader_directory);
@@ -78,6 +89,10 @@ void wb_render_set_flash(wb_render_t *render, const float position[3], const flo
 // A shock wave this frame: a ring of bent air round a point, radius
 // meters, strength 0 to 1 (at most 4 a frame)
 void wb_render_add_shock_wave(wb_render_t *render, const float position[3], float radius, float strength);
+// The interface's texture (RGBA, straight alpha), once
+bool wb_render_set_ui_atlas(wb_render_t *render, const uint8_t *pixels, int width, int height);
+// This frame's interface, drawn over everything (a list of triangles)
+void wb_render_set_ui(wb_render_t *render, const wb_ui_vertex_t *vertices, int count);
 // png_path NULL: none saved. False when the frame could not be drawn
 bool wb_render_end_frame(wb_render_t *render, const wb_camera_t *camera, const char *png_path);
 

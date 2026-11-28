@@ -36,20 +36,27 @@ float wb_world_terrain_height(const wb_world_t *world, float x, float z)
 		+ (heights[(row + 1) * stride + column] * (1.0f - u) + heights[(row + 1) * stride + column + 1] * u) * v;
 }
 
-static void make_terrain(wb_world_t *world)
+// The ground's body in the physics, made anew from its heights (a height
+// field cannot be changed in place)
+static void build_terrain_physics(wb_world_t *world)
 {
 	int count = WB_TERRAIN_CELLS + 1;
 	float half = wb_world_terrain_half_size();
-	float lowest = 0.0f;
-	float highest = 0.0f;
+	float lowest = world->terrain_heights[0];
+	float highest = world->terrain_heights[0];
 	b3HeightFieldDef definition;
 	b3BodyDef body_definition = b3DefaultBodyDef();
 	b3ShapeDef shape_definition = b3DefaultShapeDef();
 
-	// Flat for now (the heights are there for water and hills later)
-	for (int i = 0; i < count * count; i++)
+	if (B3_IS_NON_NULL(world->terrain_body))
 	{
-		world->terrain_heights[i] = 0.0f;
+		b3DestroyBody(world->terrain_body);
+		world->terrain_body = b3_nullBodyId;
+	}
+	if (world->terrain_field != NULL)
+	{
+		b3DestroyHeightField(world->terrain_field);
+		world->terrain_field = NULL;
 	}
 	for (int i = 0; i < count * count; i++)
 	{
@@ -74,6 +81,55 @@ static void make_terrain(wb_world_t *world)
 	world->terrain_body = b3CreateBody(world->world, &body_definition);
 	shape_definition.baseMaterial.friction = 0.8f;
 	b3CreateHeightFieldShape(world->terrain_body, &shape_definition, world->terrain_field);
+}
+
+static void make_terrain(wb_world_t *world)
+{
+	int count = WB_TERRAIN_CELLS + 1;
+
+	// Flat to begin with (shaped with wb_world_sculpt)
+	for (int i = 0; i < count * count; i++)
+	{
+		world->terrain_heights[i] = 0.0f;
+	}
+	world->terrain_body = b3_nullBodyId;
+	build_terrain_physics(world);
+}
+
+void wb_world_sculpt(wb_world_t *world, float x, float z, float radius, float meters)
+{
+	int count = WB_TERRAIN_CELLS + 1;
+	float half = wb_world_terrain_half_size();
+	int first_column = (int)SDL_floorf((x - radius + half) / WB_TERRAIN_CELL_METERS);
+	int last_column = (int)SDL_ceilf((x + radius + half) / WB_TERRAIN_CELL_METERS);
+	int first_row = (int)SDL_floorf((z - radius + half) / WB_TERRAIN_CELL_METERS);
+	int last_row = (int)SDL_ceilf((z + radius + half) / WB_TERRAIN_CELL_METERS);
+
+	for (int row = SDL_max(first_row, 0); row <= SDL_min(last_row, count - 1); row++)
+	{
+		for (int column = SDL_max(first_column, 0); column <= SDL_min(last_column, count - 1); column++)
+		{
+			float offset_x = (float)column * WB_TERRAIN_CELL_METERS - half - x;
+			float offset_z = (float)row * WB_TERRAIN_CELL_METERS - half - z;
+			float distance = SDL_sqrtf(offset_x * offset_x + offset_z * offset_z) / radius;
+			float weight;
+			float *height = &world->terrain_heights[row * count + column];
+
+			if (distance >= 1.0f)
+			{
+				continue;
+			}
+			// (most in the middle, none at the edge: a cosine bump)
+			weight = 0.5f + 0.5f * SDL_cosf(distance * SDL_PI_F);
+			*height = SDL_clamp(*height + meters * weight, -WB_TERRAIN_DEPTH_MAX, WB_TERRAIN_HEIGHT_MAX);
+		}
+	}
+}
+
+void wb_world_terrain_changed(wb_world_t *world)
+{
+	build_terrain_physics(world);
+	shallow_water_set_floor(&world->water, world->terrain_heights);
 }
 
 // The model's numbers; the engine's own sections of the same file (how

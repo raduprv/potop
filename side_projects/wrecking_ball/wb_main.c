@@ -14,6 +14,7 @@
 //   --frames N          (default 1)
 //   --size WxH          the picture's size without a window (default 1280x720)
 //   --camera EX EY EZ TX TY TZ    where the camera is and looks at
+//   --sculpt X Z R M    the ground raised (or lowered, M below 0) M meters round (x, z) before it starts
 //   --add X Z YAW       one more of the building at (x, z), turned yaw degrees
 //   --throw-at N        throw a ball from the camera at the building at frame N
 //   --blast-at N        a blast in the building's middle at frame N
@@ -31,6 +32,9 @@
 //   ball going off where it first knocks into anything; the bomb set off
 //   where it points; water poured there while held, 1000 cubic meters a
 //   second)
+//   the buttons at the top left: the same tools, and raise / lower ground
+//   (held on the ground: shaped under the cursor; [ and ]: the brush smaller
+//   or bigger)
 //   F: a flood (the water 30 cm higher everywhere); G: the water gone
 //   middle button held: turn round what is under the cursor; wheel: closer
 //   or further, towards the cursor
@@ -47,6 +51,7 @@
 #include "wb_effects.h"
 #include "wb_math.h"
 #include "wb_render.h"
+#include "wb_ui.h"
 #include "wb_world.h"
 
 #define BALL_SPEED 30.0f
@@ -80,6 +85,9 @@ typedef struct
 	// More of the same building: x, z, yaw in degrees each
 	float extra_buildings[WB_BUILDINGS_MAX][3];
 	int extra_building_count;
+	// The ground shaped before the first step: x, z, radius, meters each
+	float sculpts[8][4];
+	int sculpt_count;
 } options_t;
 
 static const char *const BUILDING_NAMES[4] = { "house", "cabin", "support", "bend" };
@@ -90,10 +98,20 @@ typedef enum
 	WEAPON_BOMB,
 	WEAPON_WATER,
 	WEAPON_BOMB_BALL,
+	WEAPON_RAISE,                      // the ground raised under the cursor while held
+	WEAPON_LOWER,
 	WEAPON_COUNT
 } weapon_t;
 
-static const char *const WEAPON_NAMES[WEAPON_COUNT] = { "wrecking ball", "bomb", "water", "bomb ball" };
+static const char *const WEAPON_NAMES[WEAPON_COUNT] = { "wrecking ball", "bomb", "water", "bomb ball", "raise ground", "lower ground" };
+
+// The interface's buttons, left to right
+static const int TOOLBAR_WEAPONS[5] = { WEAPON_BALL, WEAPON_BOMB_BALL, WEAPON_WATER, WEAPON_RAISE, WEAPON_LOWER };
+static const wb_icon_t TOOLBAR_ICONS[5] = { WB_ICON_BALL, WB_ICON_BOMB_BALL, WB_ICON_WATER, WB_ICON_RAISE, WB_ICON_LOWER };
+
+#define SCULPT_METERS_A_SECOND 2.5f           // at the brush's middle
+#define SCULPT_PHYSICS_SECONDS 0.1f           // how often the physics learns of the ground while it is shaped
+#define BRUSH_RADIUS_DEFAULT 3.0f
 
 #define WATER_POUR_CUBIC_METERS_A_SECOND 1000.0f
 #define WATER_POUR_RADIUS 3.0f
@@ -343,6 +361,24 @@ static void draw_world(wb_render_t *render, const wb_world_t *world, const float
 	}
 }
 
+// The ground brush's ring, as small balls on the ground round a point
+static void draw_brush(wb_render_t *render, const wb_world_t *world, const float center[3], float radius)
+{
+	const float no_turn[4] = { 0.0f, 0.0f, 0.0f, 1.0f };
+	const float scale[3] = { 0.06f, 0.06f, 0.06f };
+
+	for (int i = 0; i < 40; i++)
+	{
+		float angle = 2.0f * SDL_PI_F * (float)i / 40.0f;
+		float position[3];
+
+		position[0] = center[0] + SDL_cosf(angle) * radius;
+		position[2] = center[2] + SDL_sinf(angle) * radius;
+		position[1] = wb_world_terrain_height(world, position[0], position[2]) + 0.05f;
+		wb_render_add(render, WB_MESH_SPHERE, position, no_turn, scale, 0xf0f2e0);
+	}
+}
+
 // The world's new blasts to their looks
 static void start_blast_effects(wb_world_t *world, wb_effects_t *effects)
 {
@@ -433,6 +469,18 @@ static bool read_options(int argument_count, char **arguments, options_t *option
 				options->camera[k] = (float)atof(arguments[++i]);
 			}
 			options->camera_given = true;
+		}
+		else if (strcmp(argument, "--sculpt") == 0 && i + 4 < argument_count)
+		{
+			if (options->sculpt_count < 8)
+			{
+				for (int k = 0; k < 4; k++)
+				{
+					options->sculpts[options->sculpt_count][k] = (float)atof(arguments[i + 1 + k]);
+				}
+				options->sculpt_count++;
+			}
+			i += 4;
 		}
 		else if (strcmp(argument, "--add") == 0 && i + 3 < argument_count)
 		{
@@ -598,6 +646,14 @@ static int run_shot(const options_t *options)
 	{
 		return 1;
 	}
+	for (int i = 0; i < options->sculpt_count; i++)
+	{
+		wb_world_sculpt(world, options->sculpts[i][0], options->sculpts[i][1], options->sculpts[i][2], options->sculpts[i][3]);
+	}
+	if (options->sculpt_count > 0)
+	{
+		wb_world_terrain_changed(world);
+	}
 	wb_world_add_building(world, options->building_path, 0.0f, 0.0f, 0.0f);
 	add_extra_buildings(world, options, options->building_path);
 	render = wb_render_create(NULL, options->width, options->height, options->shader_directory);
@@ -633,6 +689,18 @@ static int run_shot(const options_t *options)
 	draw_world(render, world, NULL);
 	wb_effects_draw(effects, render);
 	update_water(render, world);
+	// (the interface too, as it would show)
+	{
+		static wb_ui_t ui;
+		static wb_ui_vertex_t ui_vertices[1024];
+
+		if (wb_ui_create(&ui) && wb_render_set_ui_atlas(render, ui.atlas, ui.atlas_width, ui.atlas_height))
+		{
+			wb_ui_layout(&ui, options->width, options->height, TOOLBAR_WEAPONS, TOOLBAR_ICONS, 5);
+			wb_render_set_ui(render, ui_vertices, wb_ui_build(&ui, WEAPON_BALL, -1.0f, -1.0f, ui_vertices, 1024));
+		}
+		wb_ui_destroy(&ui);
+	}
 	camera_to_render(&camera, &render_camera);
 	saved = wb_render_end_frame(render, &render_camera, options->shot_path);
 	if (saved)
@@ -716,6 +784,13 @@ static int run_window(const options_t *options)
 	bool orbiting = false;
 	bool left_held = false;
 	bool left_dragging = false;
+	bool sculpting = false;
+	bool terrain_dirty = false;
+	float physics_terrain_wait = 0.0f;
+	float brush_radius = BRUSH_RADIUS_DEFAULT;
+	float pixels_per_point = 1.0f;
+	static wb_ui_t ui;
+	static wb_ui_vertex_t ui_vertices[1024];
 	float left_moved = 0.0f;
 	float scene_pivot[3] = { 0.0f, 0.0f, 0.0f };
 	bool pouring = false;
@@ -745,6 +820,10 @@ static int run_window(const options_t *options)
 	wb_render_set_terrain(render, world->terrain_heights, WB_TERRAIN_CELLS, WB_TERRAIN_CELL_METERS, -wb_world_terrain_half_size(),
 		-wb_world_terrain_half_size());
 	update_shadow_bounds(render, world);
+	if (!wb_ui_create(&ui) || !wb_render_set_ui_atlas(render, ui.atlas, ui.atlas_width, ui.atlas_height))
+	{
+		SDL_Log("No interface");
+	}
 	SDL_zero(camera);
 	if (options->camera_given)
 	{
@@ -778,6 +857,19 @@ static int run_window(const options_t *options)
 		// Aimed at the cursor (at the middle while looking round: the
 		// cursor is hidden then)
 		SDL_GetMouseState(&mouse_x, &mouse_y);
+		// (the interface is laid out in the picture's pixels; the mouse
+		// comes in the window's points)
+		{
+			int window_width;
+			int window_height;
+			int picture_width;
+			int picture_height;
+
+			SDL_GetWindowSize(window, &window_width, &window_height);
+			wb_render_size(render, &picture_width, &picture_height);
+			pixels_per_point = (float)picture_width / (float)SDL_max(window_width, 1);
+			wb_ui_layout(&ui, picture_width, picture_height, TOOLBAR_WEAPONS, TOOLBAR_ICONS, 5);
+		}
 		if (looking || orbiting)
 		{
 			SDL_memcpy(aim_direction, forward, sizeof(aim_direction));
@@ -804,8 +896,23 @@ static int run_window(const options_t *options)
 			}
 			else if (event.type == SDL_EVENT_MOUSE_BUTTON_DOWN && event.button.button == SDL_BUTTON_LEFT)
 			{
+				// On the interface: a button picked, nothing else
+				float pixel_x = event.button.x * pixels_per_point;
+				float pixel_y = event.button.y * pixels_per_point;
+				int picked = wb_ui_button_at(&ui, pixel_x, pixel_y);
+
+				if (picked >= 0)
+				{
+					weapon = (weapon_t)picked;
+					continue;
+				}
+				if (wb_ui_covers(&ui, pixel_x, pixel_y))
+				{
+					continue;
+				}
 				// A click fires (when let go); held and dragged, it turns
-				// round the middle of the buildings instead
+				// round the middle of the buildings instead (the ground tools
+				// shape it while held)
 				left_held = true;
 				left_dragging = false;
 				left_moved = 0.0f;
@@ -813,11 +920,15 @@ static int run_window(const options_t *options)
 				{
 					pouring = true;
 				}
+				if (weapon == WEAPON_RAISE || weapon == WEAPON_LOWER)
+				{
+					sculpting = true;
+				}
 			}
 			else if (event.type == SDL_EVENT_MOUSE_MOTION && left_held)
 			{
 				left_moved += SDL_fabsf(event.motion.xrel) + SDL_fabsf(event.motion.yrel);
-				if (!left_dragging && left_moved > 5.0f)
+				if (!left_dragging && !sculpting && left_moved > 5.0f)
 				{
 					float radius;
 
@@ -837,7 +948,7 @@ static int run_window(const options_t *options)
 				{
 					SDL_SetWindowRelativeMouseMode(window, false);
 				}
-				else if (weapon != WEAPON_WATER && left_held)
+				else if (weapon != WEAPON_WATER && !sculpting && left_held)
 				{
 					if (!looking)
 					{
@@ -848,6 +959,13 @@ static int run_window(const options_t *options)
 				left_held = false;
 				left_dragging = false;
 				pouring = false;
+				if (sculpting)
+				{
+					sculpting = false;
+					// (the physics and the water told at once when let go)
+					wb_world_terrain_changed(world);
+					physics_terrain_wait = 0.0f;
+				}
 			}
 			else if (event.type == SDL_EVENT_MOUSE_BUTTON_DOWN && event.button.button == SDL_BUTTON_MIDDLE)
 			{
@@ -956,6 +1074,14 @@ static int run_window(const options_t *options)
 				{
 					weapon = WEAPON_BOMB_BALL;
 				}
+				else if (key == SDLK_LEFTBRACKET)
+				{
+					brush_radius = SDL_max(brush_radius / 1.25f, 0.75f);
+				}
+				else if (key == SDLK_RIGHTBRACKET)
+				{
+					brush_radius = SDL_min(brush_radius * 1.25f, 15.0f);
+				}
 				else if (key == SDLK_F)
 				{
 					flood_level += FLOOD_STEP_METERS;
@@ -997,6 +1123,30 @@ static int run_window(const options_t *options)
 			camera.position[k] += move * speed;
 		}
 		// Stepping, at a fixed rate
+		// Shaping the ground: drawn at once, told to the physics now and then
+		if (sculpting)
+		{
+			float hit[3];
+
+			if (wb_world_cast_ray(world, camera.position, aim_direction, 200.0f, hit))
+			{
+				wb_world_sculpt(world, hit[0], hit[2], brush_radius,
+					(weapon == WEAPON_RAISE ? 1.0f : -1.0f) * SCULPT_METERS_A_SECOND * (float)seconds);
+				terrain_dirty = true;
+			}
+			physics_terrain_wait += (float)seconds;
+			if (physics_terrain_wait >= SCULPT_PHYSICS_SECONDS)
+			{
+				wb_world_terrain_changed(world);
+				physics_terrain_wait = 0.0f;
+			}
+		}
+		if (terrain_dirty)
+		{
+			wb_render_set_terrain(render, world->terrain_heights, WB_TERRAIN_CELLS, WB_TERRAIN_CELL_METERS, -wb_world_terrain_half_size(),
+				-wb_world_terrain_half_size());
+			terrain_dirty = false;
+		}
 		if (pouring && weapon == WEAPON_WATER && !paused)
 		{
 			float hit[3];
@@ -1027,6 +1177,12 @@ static int run_window(const options_t *options)
 		}
 		aiming = wb_world_cast_ray(world, camera.position, aim_direction, 200.0f, aim_point);
 		draw_world(render, world, aiming ? aim_point : NULL);
+		if (aiming && (weapon == WEAPON_RAISE || weapon == WEAPON_LOWER))
+		{
+			draw_brush(render, world, aim_point, brush_radius);
+		}
+		wb_render_set_ui(render, ui_vertices,
+			wb_ui_build(&ui, (int)weapon, mouse_x * pixels_per_point, mouse_y * pixels_per_point, ui_vertices, 1024));
 		wb_effects_draw(effects, render);
 		if (!paused || pouring)
 		{
@@ -1050,6 +1206,7 @@ static int run_window(const options_t *options)
 			frames_counted = 0;
 		}
 	}
+	wb_ui_destroy(&ui);
 	wb_render_destroy(render);
 	wb_world_destroy(world);
 	SDL_free(world);
