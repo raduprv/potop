@@ -61,6 +61,8 @@
 // F pours so much water over a disc of so much; with Shift, more. G
 // floods all the ground so deep.
 #define POUR_RADIUS_METERS 1.0f
+// T sets alight what can burn this near where the cross points
+#define FIRE_RADIUS_METERS 0.3f
 #define POUR_CUBIC_METERS 3.0f
 #define POUR_MUCH_RADIUS_METERS 2.5f
 #define POUR_MUCH_CUBIC_METERS 40.0f
@@ -211,6 +213,33 @@ static void pour_water(const damage_scene_t *scene, const soft_render_camera_t *
 	damage_events_add(&event);
 }
 
+// What the cross points at is set alight
+static void set_fire(const damage_scene_t *scene, const soft_render_camera_t *camera, int frame_index)
+{
+	damage_event_t event;
+	float forward[3];
+	float hit_point[3];
+	int i;
+
+	for (i = 0; i < 3; i++)
+	{
+		forward[i] = camera->target[i] - camera->eye[i];
+	}
+	if (scene->cast_ray == NULL || !scene->cast_ray(camera->eye, forward, BLAST_REACH_METERS, hit_point))
+	{
+		return;
+	}
+	memset(&event, 0, sizeof(event));
+	event.frame_index = frame_index;
+	event.kind = DAMAGE_EVENT_FIRE;
+	for (i = 0; i < 3; i++)
+	{
+		event.position[i] = hit_point[i];
+	}
+	event.radius = FIRE_RADIUS_METERS;
+	damage_events_add(&event);
+}
+
 // A flood over all the ground, or all the water gone
 static void flood_or_dry(int frame_index, bool dry)
 {
@@ -315,6 +344,7 @@ static void draw_hud(const damage_scene_t *scene, soft_render_t *renderer, int f
 			"MOUSE: LOOK ROUND (I: UP AND DOWN THE OTHER WAY)   TAB: LET THE MOUSE GO\n"
 			"LEFT MOUSE: THROW A BALL   X: A BLAST (SHIFT: STRONGER)   RIGHT MOUSE: LOOK INTO A PIECE\n"
 			"F: POUR WATER WHERE YOU LOOK (SHIFT: A LOT)   G: A FLOOD HALF A METER DEEP (SHIFT: DRY IT ALL)\n"
+			"T: SET ALIGHT WHAT YOU LOOK AT\n"
 			"BACKSPACE: TAKE THE LAST ONE BACK   DELETE: ALL\n"
 			"SPACE: PAUSE   RIGHT LEFT: A FRAME ON, BACK (SHIFT: TEN)\n"
 			"[ ]: SLOWER, FASTER   R: FRAME 0   1 TO 7: SCENE\n"
@@ -552,6 +582,10 @@ int main(int argument_count, char **arguments)
 					case SDLK_F:
 						view_camera_to_render_camera(&view_camera, &camera);
 						pour_water(scene, &camera, frame_index, (event.key.mod & SDL_KMOD_SHIFT) != 0);
+						break;
+					case SDLK_T:
+						view_camera_to_render_camera(&view_camera, &camera);
+						set_fire(scene, &camera, frame_index);
 						break;
 					case SDLK_G:
 						flood_or_dry(frame_index, (event.key.mod & SDL_KMOD_SHIFT) != 0);

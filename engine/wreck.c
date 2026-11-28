@@ -64,6 +64,17 @@
 // A loose long piece that was hit is looked at in this many slices along
 // it, with at most this many of its body's contacts
 #define BEND_SLICES 32
+// The fire is worked out this often (seconds), not every step
+#define FIRE_ROUND_SECONDS 0.1f
+// Who bears what is worked out anew when a standing slice has burnt
+// through another one of this many parts
+#define FIRE_WEAKENING_STEPS 8.0f
+// What is left of a burnt link or section is never taken as less than
+// this, to divide by
+#define FIRE_LEFT_MIN 0.001f
+// A slice burnt away cuts its piece only if the slices on both sides of
+// it are burnt less than this
+#define FIRE_CUT_BURNT_MAX 0.5f
 #define BEND_CONTACTS_MAX 32
 #define SUPPORT_ROUNDS_MAX 4000
 // A long piece's bending is looked at where its links are and at this
@@ -160,6 +171,15 @@ void wreck_settings_default(wreck_settings_t *settings)
 	settings->bend[WRECK_MATERIAL_WOOD] = 3000000.0f;
 	settings->snap[WRECK_MATERIAL_WOOD] = 150000.0f;
 	settings->stretch[WRECK_MATERIAL_WOOD] = 0.01f;
+	settings->burn_speed[WRECK_MATERIAL_WOOD] = 0.002f;
+	settings->burn_speed[WRECK_MATERIAL_BRICK] = 0.0f;
+	settings->burn_speed[WRECK_MATERIAL_GLASS] = 0.0f;
+	settings->fire_slice_length = 0.25f;
+	settings->fire_reach_side = 0.5f;
+	settings->fire_reach_up = 1.5f;
+	settings->fire_reach_down = 0.2f;
+	settings->fire_catch_seconds = 5.0f;
+	settings->fire_cool_seconds = 10.0f;
 	settings->stretch[WRECK_MATERIAL_BRICK] = 0.0003f;
 	settings->stretch[WRECK_MATERIAL_GLASS] = 0.001f;
 	settings->piece_threshold[WRECK_MATERIAL_BRICK] = 5000.0f;
@@ -271,6 +291,10 @@ static bool read_material_key(wreck_settings_t *settings, wreck_material_t mater
 	{
 		return read_float(value, &settings->stretch[material]);
 	}
+	if (strcmp(key, "burn_speed") == 0)
+	{
+		return read_float(value, &settings->burn_speed[material]);
+	}
 	return false;
 }
 
@@ -287,6 +311,30 @@ bool wreck_settings_set(void *user, const char *section, const char *key, const 
 		if (strcmp(key, "hit_speed") == 0)
 		{
 			return read_float(value, &settings->hit_speed);
+		}
+		if (strcmp(key, "fire_slice_length") == 0)
+		{
+			return read_float(value, &settings->fire_slice_length);
+		}
+		if (strcmp(key, "fire_reach_side") == 0)
+		{
+			return read_float(value, &settings->fire_reach_side);
+		}
+		if (strcmp(key, "fire_reach_up") == 0)
+		{
+			return read_float(value, &settings->fire_reach_up);
+		}
+		if (strcmp(key, "fire_reach_down") == 0)
+		{
+			return read_float(value, &settings->fire_reach_down);
+		}
+		if (strcmp(key, "fire_catch_seconds") == 0)
+		{
+			return read_float(value, &settings->fire_catch_seconds);
+		}
+		if (strcmp(key, "fire_cool_seconds") == 0)
+		{
+			return read_float(value, &settings->fire_cool_seconds);
 		}
 		if (strcmp(key, "rubble_pieces") == 0)
 		{
@@ -516,6 +564,16 @@ static void measure_piece(const wreck_model_t *model, wreck_piece_t *piece)
 		}
 	}
 	piece->long_axis = half_sizes[longest] >= model->settings.long_ratio * widest_across ? longest : -1;
+	// (Its slices for the fire, all cold and whole: a piece made by a cut
+	// gets the state of what it was cut from afterwards, in cut_piece)
+	piece->fire_slice_count = 1;
+	if (piece->long_axis >= 0 && model->settings.fire_slice_length > 0.0f)
+	{
+		piece->fire_slice_count = (int)ceilf(2.0f * half_sizes[longest] / model->settings.fire_slice_length);
+		piece->fire_slice_count = piece->fire_slice_count < 1 ? 1 : (piece->fire_slice_count > WRECK_FIRE_SLICES_MAX ? WRECK_FIRE_SLICES_MAX : piece->fire_slice_count);
+	}
+	memset(piece->heat, 0, sizeof(piece->heat));
+	memset(piece->burnt, 0, sizeof(piece->burnt));
 }
 
 // The bending moment a long piece bears, for each newton meter (or
@@ -573,6 +631,46 @@ static b3Vec3 piece_axis(const wreck_piece_t *piece)
 	b3Vec3 own = make_vector(piece->long_axis == 0 ? 1.0f : 0.0f, piece->long_axis == 1 ? 1.0f : 0.0f, piece->long_axis == 2 ? 1.0f : 0.0f);
 
 	return b3RotateVector(piece->local.q, own);
+}
+
+// Which of a piece's slices for the fire holds the place this far along
+// it from its middle (meters)
+static int fire_slice_along(const wreck_piece_t *piece, float position)
+{
+	float half_sizes[3];
+	float half_length;
+	int slice;
+
+	if (piece->fire_slice_count <= 1 || piece->long_axis < 0)
+	{
+		return 0;
+	}
+	piece_half_sizes(piece, half_sizes);
+	half_length = half_sizes[piece->long_axis];
+	slice = (int)floorf((position + half_length) / (2.0f * half_length) * (float)piece->fire_slice_count);
+	return slice < 0 ? 0 : (slice >= piece->fire_slice_count ? piece->fire_slice_count - 1 : slice);
+}
+
+// How much of a piece is left unburnt (1 whole, 0 burnt away) where a
+// point in the building's frame is along it
+static float fire_left_at(const wreck_piece_t *piece, b3Vec3 local_point)
+{
+	float position = piece->long_axis >= 0 ? b3Dot(b3Sub(local_point, piece->local.p), piece_axis(piece)) : 0.0f;
+
+	return 1.0f - piece->burnt[fire_slice_along(piece, position)];
+}
+
+// How far along a piece, from its middle, the middle of a slice is
+static float fire_slice_position(const wreck_piece_t *piece, int slice)
+{
+	float half_sizes[3];
+
+	if (piece->fire_slice_count <= 1 || piece->long_axis < 0)
+	{
+		return 0.0f;
+	}
+	piece_half_sizes(piece, half_sizes);
+	return half_sizes[piece->long_axis] * ((2.0f * (float)slice + 1.0f) / (float)piece->fire_slice_count - 1.0f);
 }
 
 static int add_piece(wreck_model_t *model, wreck_piece_shape_t shape, b3Vec3 position, b3Quat rotation, wreck_material_t material, uint32_t color)
@@ -1202,6 +1300,7 @@ static void cut_piece(wreck_model_t *model, int piece_index, float position)
 {
 	wreck_piece_t *piece = &model->pieces[piece_index];
 	wreck_piece_t *other_part = &model->pieces[model->piece_count];
+	wreck_piece_t whole;
 	b3Vec3 axis = piece_axis(piece);
 	b3Vec3 old_center = piece->local.p;
 	float half_sizes[3];
@@ -1216,6 +1315,7 @@ static void cut_piece(wreck_model_t *model, int piece_index, float position)
 	first_half = (position + half_length) * 0.5f;
 	second_half = (half_length - position) * 0.5f;
 
+	whole = *piece;
 	*other_part = *piece;
 	piece->local.p = b3Add(old_center, b3MulSV(-half_length + first_half, axis));
 	other_part->local.p = b3Add(old_center, b3MulSV(position + second_half, axis));
@@ -1234,6 +1334,21 @@ static void cut_piece(wreck_model_t *model, int piece_index, float position)
 	}
 	measure_piece(model, piece);
 	measure_piece(model, other_part);
+	// (How hot and how burnt each part is: as the whole was there)
+	for (i = 0; i < 2; i++)
+	{
+		wreck_piece_t *part = i == 0 ? piece : other_part;
+		float part_offset = b3Dot(b3Sub(part->local.p, old_center), axis);
+		int slice;
+
+		for (slice = 0; slice < part->fire_slice_count; slice++)
+		{
+			int whole_slice = fire_slice_along(&whole, part_offset + fire_slice_position(part, slice));
+
+			part->heat[slice] = whole.heat[whole_slice];
+			part->burnt[slice] = whole.burnt[whole_slice];
+		}
+	}
 	piece->bent = 0.0f;
 	other_part->bent = 0.0f;
 	memcpy(&model->support_solution[model->piece_count * 6], &model->support_solution[piece_index * 6], 6 * sizeof(double));
@@ -1560,6 +1675,7 @@ static double piece_bending(const wreck_model_t *model, int piece_index, const d
 	double half_length;
 	double worst_bent = 0.0;
 	double worst_position = 0.0;
+	bool is_burning_away = true;
 	int load_count = 0;
 	int sample;
 	int k;
@@ -1573,6 +1689,13 @@ static double piece_bending(const wreck_model_t *model, int piece_index, const d
 	}
 	piece_half_sizes(piece, half_sizes);
 	half_length = (double)half_sizes[piece->long_axis];
+	// (A piece on fire all along is not held weaker against bending: it
+	// would be cut again and again into bits about to burn away anyway.
+	// Its links do weaken, and it burns away whole)
+	for (k = 0; k < piece->fire_slice_count; k++)
+	{
+		is_burning_away = is_burning_away && piece->burnt[k] >= FIRE_CUT_BURNT_MAX;
+	}
 
 	for (k = model->piece_link_start[piece_index]; k < model->piece_link_start[piece_index + 1] && load_count < BEND_LOADS_MAX; k++)
 	{
@@ -1665,7 +1788,10 @@ static double piece_bending(const wreck_model_t *model, int piece_index, const d
 				(float)((axis[1] * turning[2] - axis[2] * turning[1]) / bending),
 				(float)((axis[2] * turning[0] - axis[0] * turning[2]) / bending),
 				(float)((axis[0] * turning[1] - axis[1] * turning[0]) / bending) };
-			double bent = bending / (strength * (double)piece_section(piece, push));
+			// (Where it has burnt it is thinner: by what is left of it,
+			// squared)
+			double left = is_burning_away ? 1.0 : 1.0 - (double)piece->burnt[fire_slice_along(piece, (float)position)];
+			double bent = bending / (strength * (double)piece_section(piece, push) * (left * left > (double)FIRE_LEFT_MIN ? left * left : (double)FIRE_LEFT_MIN));
 
 			if (bent > worst_bent)
 			{
@@ -1960,6 +2086,17 @@ static void work_out_support(wreck_model_t *model, int frame_index)
 		if (moment / (limits->cantilever + limits->grip * compression * model->settings.joint_arm) > overload)
 		{
 			overload = moment / (limits->cantilever + limits->grip * compression * model->settings.joint_arm);
+		}
+		// (A link holds by what is left unburnt, where it is, of the
+		// pieces it joins)
+		{
+			float left = fire_left_at(&model->pieces[link->piece_a], link->local_point);
+
+			if (link->piece_b != WRECK_GROUND && fire_left_at(&model->pieces[link->piece_b], link->local_point) < left)
+			{
+				left = fire_left_at(&model->pieces[link->piece_b], link->local_point);
+			}
+			overload /= left > FIRE_LEFT_MIN ? left : FIRE_LEFT_MIN;
 		}
 		link->overload = overload;
 		link->static_compression = compression;
@@ -2922,6 +3059,250 @@ void wreck_model_take_hit(wreck_model_t *model, const b3ContactHitEvent *event, 
 	}
 }
 
+// Fire.
+//
+// A piece burns slice by slice along its length. A slice that burns
+// heats the slices near it, of any piece, linked or not: those within an
+// egg-shaped reach around it that goes far upwards, less to the sides
+// and little downwards (flames go up), the nearer the more. A slice
+// heated for long enough catches; left alone it cools. A burning slice
+// burns away at its material's speed through its thickness: thin pieces
+// go first. Under water nothing burns.
+//
+// What it does to the building is the support pass's business: a link
+// holds by what is left of the slices it is in, a long piece bears
+// bending by what is left squared (piece_bending), so what burns gives
+// way where it burns. A slice burnt away with unburnt ones on both sides
+// cuts its piece there; a piece burnt away altogether is gone.
+b3Vec3 wreck_model_fire_slice_place(const wreck_model_t *model, int piece_index, int slice)
+{
+	const wreck_piece_t *piece = &model->pieces[piece_index];
+	b3Transform frame = b3Body_GetTransform(model->groups[piece->group].body);
+	b3Vec3 local_place = piece->local.p;
+
+	if (piece->long_axis >= 0)
+	{
+		local_place = b3Add(local_place, b3MulSV(fire_slice_position(piece, slice), piece_axis(piece)));
+	}
+	return b3Add(frame.p, b3RotateVector(frame.q, local_place));
+}
+
+// How thick a piece is, for the fire: its smallest size, meters
+static float fire_thickness(const wreck_piece_t *piece)
+{
+	float half_sizes[3];
+	float thinnest;
+
+	piece_half_sizes(piece, half_sizes);
+	thinnest = half_sizes[0] < half_sizes[1] ? half_sizes[0] : half_sizes[1];
+	return 2.0f * (thinnest < half_sizes[2] ? thinnest : half_sizes[2]);
+}
+
+int wreck_model_ignite(wreck_model_t *model, b3Vec3 position, float radius)
+{
+	int caught_count = 0;
+	int i;
+	int slice;
+
+	for (i = 0; i < model->piece_count; i++)
+	{
+		wreck_piece_t *piece = &model->pieces[i];
+		float reach;
+
+		if (piece->group == WRECK_GONE || model->settings.burn_speed[piece->material] <= 0.0f)
+		{
+			continue;
+		}
+		reach = radius + 0.5f * fire_thickness(piece);
+		for (slice = 0; slice < piece->fire_slice_count; slice++)
+		{
+			b3Vec3 away = b3Sub(wreck_model_fire_slice_place(model, i, slice), position);
+
+			if (piece->burnt[slice] < 1.0f && piece->heat[slice] < 1.0f && b3Dot(away, away) <= reach * reach)
+			{
+				piece->heat[slice] = 1.0f;
+				caught_count++;
+			}
+		}
+	}
+	if (caught_count > 0)
+	{
+		model->any_fire = true;
+	}
+	return caught_count;
+}
+
+static void spread_fire(wreck_model_t *model, int frame_index, float step_seconds)
+{
+	static b3Vec3 places[WRECK_PIECES_MAX * WRECK_FIRE_SLICES_MAX];
+	static float gains[WRECK_PIECES_MAX * WRECK_FIRE_SLICES_MAX];
+	static int burning[WRECK_PIECES_MAX * WRECK_FIRE_SLICES_MAX];
+	const wreck_settings_t *settings = &model->settings;
+	float round_seconds;
+	bool any_hot = false;
+	int burning_now = 0;
+	int burning_left = 0;
+	int i;
+	int k;
+	int slice;
+
+	if (!model->any_fire)
+	{
+		return;
+	}
+	model->fire_seconds += step_seconds;
+	if (model->fire_seconds < FIRE_ROUND_SECONDS)
+	{
+		return;
+	}
+	round_seconds = model->fire_seconds;
+	model->fire_seconds = 0.0f;
+
+	// Where every slice is; what is under water goes out; what burns
+	for (i = 0; i < model->piece_count; i++)
+	{
+		wreck_piece_t *piece = &model->pieces[i];
+		float half_thickness;
+
+		if (piece->group == WRECK_GONE || settings->burn_speed[piece->material] <= 0.0f)
+		{
+			continue;
+		}
+		half_thickness = 0.5f * fire_thickness(piece);
+		for (slice = 0; slice < piece->fire_slice_count; slice++)
+		{
+			int index = i * WRECK_FIRE_SLICES_MAX + slice;
+			b3Vec3 flow;
+
+			places[index] = wreck_model_fire_slice_place(model, i, slice);
+			// (Wet: marked with a gain it cannot get otherwise)
+			gains[index] = 0.0f;
+			if (model->water_function != NULL && share_under_water(model, places[index], half_thickness, &flow) >= 0.5f)
+			{
+				piece->heat[slice] = 0.0f;
+				gains[index] = -1.0f;
+			}
+			if (piece->heat[slice] >= 1.0f && piece->burnt[slice] < 1.0f)
+			{
+				burning[burning_now++] = index;
+			}
+		}
+	}
+
+	// What each burning slice gives to the others within its reach
+	for (k = 0; k < burning_now; k++)
+	{
+		b3Vec3 from = places[burning[k]];
+
+		for (i = 0; i < model->piece_count; i++)
+		{
+			const wreck_piece_t *piece = &model->pieces[i];
+
+			if (piece->group == WRECK_GONE || settings->burn_speed[piece->material] <= 0.0f)
+			{
+				continue;
+			}
+			for (slice = 0; slice < piece->fire_slice_count; slice++)
+			{
+				int index = i * WRECK_FIRE_SLICES_MAX + slice;
+				b3Vec3 away;
+				float reach_up_or_down;
+				float away_squared;
+
+				if (piece->heat[slice] >= 1.0f || piece->burnt[slice] >= 1.0f || gains[index] < 0.0f)
+				{
+					continue;
+				}
+				away = b3Sub(places[index], from);
+				reach_up_or_down = away.y >= 0.0f ? settings->fire_reach_up : settings->fire_reach_down;
+				away_squared = (away.x * away.x + away.z * away.z) / (settings->fire_reach_side * settings->fire_reach_side) + away.y * away.y / (reach_up_or_down * reach_up_or_down);
+				if (away_squared < 1.0f)
+				{
+					gains[index] += 1.0f - sqrtf(away_squared);
+				}
+			}
+		}
+	}
+
+	// Burning away; catching and cooling
+	for (i = 0; i < model->piece_count; i++)
+	{
+		wreck_piece_t *piece = &model->pieces[i];
+		float thickness;
+		bool is_standing;
+		bool any_left = false;
+
+		if (piece->group == WRECK_GONE || settings->burn_speed[piece->material] <= 0.0f)
+		{
+			continue;
+		}
+		thickness = fire_thickness(piece);
+		is_standing = model->groups[piece->group].anchored;
+		for (slice = 0; slice < piece->fire_slice_count; slice++)
+		{
+			int index = i * WRECK_FIRE_SLICES_MAX + slice;
+
+			if (piece->heat[slice] >= 1.0f && piece->burnt[slice] < 1.0f)
+			{
+				float before = piece->burnt[slice];
+
+				piece->burnt[slice] += round_seconds * settings->burn_speed[piece->material] / thickness;
+				if (is_standing && floorf(before * FIRE_WEAKENING_STEPS) != floorf(piece->burnt[slice] * FIRE_WEAKENING_STEPS))
+				{
+					model->support_dirty = true;
+				}
+				if (piece->burnt[slice] >= 1.0f)
+				{
+					piece->burnt[slice] = 1.0f;
+					// (Burnt through between two parts that are far from
+					// it: they come apart there. Not where the fire is
+					// going along the piece and the next slice is about
+					// to go too)
+					if (slice > 0 && slice < piece->fire_slice_count - 1 && piece->burnt[slice - 1] < FIRE_CUT_BURNT_MAX && piece->burnt[slice + 1] < FIRE_CUT_BURNT_MAX)
+					{
+						request_cut(model, i, fire_slice_position(piece, slice));
+					}
+				}
+				else
+				{
+					burning_left++;
+				}
+			}
+			else if (piece->burnt[slice] < 1.0f)
+			{
+				if (gains[index] > 0.0f)
+				{
+					piece->heat[slice] += round_seconds * gains[index] / settings->fire_catch_seconds;
+					piece->heat[slice] = piece->heat[slice] > 1.0f ? 1.0f : piece->heat[slice];
+				}
+				else
+				{
+					piece->heat[slice] -= round_seconds / settings->fire_cool_seconds;
+					piece->heat[slice] = piece->heat[slice] < 0.0f ? 0.0f : piece->heat[slice];
+				}
+				if (piece->heat[slice] >= 1.0f)
+				{
+					burning_left++;
+				}
+				any_hot = any_hot || piece->heat[slice] > 0.0f;
+			}
+			any_left = any_left || piece->burnt[slice] < 1.0f;
+		}
+		if (!any_left && !piece->crushed)
+		{
+			// Nothing left of it: it lets go of everything and is gone
+			// (as a crushed piece is, in remove_crushed)
+			piece->crushed = true;
+			for (k = model->piece_link_start[i]; k < model->piece_link_start[i + 1]; k++)
+			{
+				break_link(model, model->piece_links[k], frame_index);
+			}
+		}
+	}
+	model->burning_count = burning_left;
+	model->any_fire = burning_left > 0 || any_hot;
+}
+
 void wreck_model_after_step(wreck_model_t *model, int frame_index, float step_seconds)
 {
 	int i;
@@ -2970,6 +3351,7 @@ void wreck_model_after_step(wreck_model_t *model, int frame_index, float step_se
 	// is overloaded gives way a little more. A link that breaks here
 	// makes the pass due again, at the next step: a collapse goes on
 	// frame by frame.
+	spread_fire(model, frame_index, step_seconds);
 	watch_water_on_standing(model);
 	if (model->support_dirty)
 	{
@@ -2986,7 +3368,7 @@ bool wreck_model_is_busy(const wreck_model_t *model)
 {
 	int i;
 
-	if (model->restored_count > 0 || model->any_shock || model->any_bend || model->support_dirty || model->any_group_dirty
+	if (model->restored_count > 0 || model->any_shock || model->any_bend || model->any_fire || model->support_dirty || model->any_group_dirty
 		|| model->overloaded_count > 0 || model->pending_cut_count > 0)
 	{
 		return true;

@@ -91,6 +91,10 @@ bool damage_events_load(const char *path)
 		{
 			event.kind = DAMAGE_EVENT_DRY;
 		}
+		else if (sscanf(line + first, "fire %d %f %f %f %f", &event.frame_index, &event.position[0], &event.position[1], &event.position[2], &event.radius) == 5)
+		{
+			event.kind = DAMAGE_EVENT_FIRE;
+		}
 		else
 		{
 			fclose(file);
@@ -141,6 +145,11 @@ bool damage_events_save(const char *path, const char *scene_name)
 		else if (event->kind == DAMAGE_EVENT_FLOOD)
 		{
 			fprintf(file, "flood %d %.9g\n", event->frame_index, (double)event->height);
+		}
+		else if (event->kind == DAMAGE_EVENT_FIRE)
+		{
+			fprintf(file, "fire %d %.9g %.9g %.9g %.9g\n", event->frame_index,
+				(double)event->position[0], (double)event->position[1], (double)event->position[2], (double)event->radius);
 		}
 		else
 		{

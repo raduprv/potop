@@ -1,0 +1,4 @@
+# The house set alight at the foot of its front wall; after a minute a
+# flood a meter deep puts out what it reaches.
+fire 30 0.8 0.3 1.5 0.3
+flood 3600 1.0

@@ -22,7 +22,8 @@ typedef enum
 	DAMAGE_EVENT_BLAST,
 	DAMAGE_EVENT_POUR,                 // water poured on a disc of ground
 	DAMAGE_EVENT_FLOOD,                // water everywhere up to a height
-	DAMAGE_EVENT_DRY                   // all the water gone
+	DAMAGE_EVENT_DRY,                  // all the water gone
+	DAMAGE_EVENT_FIRE                  // what can burn within a radius of a place is set alight
 } damage_event_kind_t;
 
 typedef struct
@@ -33,7 +34,8 @@ typedef struct
 	float velocity[3];                 // the ball's, meters a second
 	float strength;                    // the blast's impulse on a square meter facing it, newton seconds
 	// The water: where it is poured (position, its height unused), over
-	// what radius and how many cubic meters; or the height of a flood
+	// what radius and how many cubic meters; or the height of a flood.
+	// A fire uses position and radius.
 	float radius;
 	float cubic_meters;
 	float height;

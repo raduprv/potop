@@ -20,6 +20,18 @@
 #define LINK_BROKEN_COLOR 0xFF3020
 #define LINK_OVERLOADED_COLOR 0xFF8000
 #define CRUSHED_COLOR 0x303030
+// Fire: what has burnt is this color and thinner by this much of itself
+// when burnt away; what burns glows this color and has a flame above it,
+// a box of these sizes and colors that changes every so many frames
+#define CHARRED_COLOR 0x1C1814
+#define BURNT_THINNING 0.6f
+#define EMBER_COLOR 0xFF6A10
+#define FLAME_COLOR_LOW 0xFF8A1A
+#define FLAME_COLOR_HIGH 0xFFD84A
+#define FLAME_HALF_WIDTH 0.05f
+#define FLAME_HALF_HEIGHT_MIN 0.10f
+#define FLAME_HALF_HEIGHT_MORE 0.22f
+#define FLICKER_FRAMES 4
 #define HIT_COLOR 0xFF2020
 #define LABEL_COLOR 0xFFFFFF
 
@@ -51,6 +63,97 @@ static uint32_t asleep_color(uint32_t color)
 	return (red << 16) | (green << 8) | blue;
 }
 
+static uint32_t blend_colors(uint32_t from, uint32_t to, float share)
+{
+	uint32_t result = 0;
+	int shift;
+
+	share = share < 0.0f ? 0.0f : (share > 1.0f ? 1.0f : share);
+	for (shift = 0; shift <= 16; shift += 8)
+	{
+		float mixed = (float)((from >> shift) & 0xFF) * (1.0f - share) + (float)((to >> shift) & 0xFF) * share;
+
+		result |= ((uint32_t)mixed & 0xFF) << shift;
+	}
+	return result;
+}
+
+// A number from 0 to 1 that looks random, the same for the same three
+// numbers: for the flames to flicker
+static float flicker(int first, int second, int third)
+{
+	uint32_t mixed = (uint32_t)first * 73856093u ^ (uint32_t)second * 19349663u ^ (uint32_t)third * 83492791u;
+
+	mixed ^= mixed >> 13;
+	mixed *= 0x5BD1E995u;
+	mixed ^= mixed >> 15;
+	return (float)(mixed & 0xFFFF) / 65535.0f;
+}
+
+// A piece the fire has touched, slice by slice: each slice thinner and
+// blacker by what has burnt away of it (none of it drawn when all has),
+// glowing and with a flame above it while it burns
+static void draw_burnt_piece(const wreck_model_t *model, soft_render_t *renderer, int piece_index, b3Transform transform, uint32_t color)
+{
+	static int draw_count = 0;
+	const wreck_piece_t *piece = &model->pieces[piece_index];
+	int slice;
+
+	draw_count++;
+	for (slice = 0; slice < piece->fire_slice_count; slice++)
+	{
+		bool is_burning = piece->heat[slice] >= 1.0f && piece->burnt[slice] < 1.0f;
+		float left = 1.0f - BURNT_THINNING * piece->burnt[slice];
+		b3Vec3 place = wreck_model_fire_slice_place(model, piece_index, slice);
+		uint32_t slice_color = blend_colors(color, CHARRED_COLOR, piece->burnt[slice] * 1.5f);
+		float thickness;
+
+		if (piece->burnt[slice] >= 1.0f)
+		{
+			continue;
+		}
+		if (is_burning)
+		{
+			slice_color = blend_colors(slice_color, EMBER_COLOR, 0.5f + 0.5f * flicker(piece_index, slice, draw_count / FLICKER_FRAMES));
+		}
+		if (piece->shape == WRECK_PIECE_BOX)
+		{
+			b3Vec3 half_extents = piece->half_extents;
+			float *sizes = &half_extents.x;
+			int k;
+
+			for (k = 0; k < 3; k++)
+			{
+				sizes[k] *= k == piece->long_axis ? 1.0f / (float)piece->fire_slice_count : left;
+			}
+			thickness = 2.0f * (sizes[0] < sizes[1] ? sizes[0] : sizes[1]);
+			soft_render_box(renderer, vector_floats(&place), rotation_floats(&transform.q), vector_floats(&half_extents), slice_color);
+		}
+		else
+		{
+			float slice_half_length = piece->long_axis >= 0 ? piece->half_length / (float)piece->fire_slice_count : piece->half_length;
+			b3Vec3 half_axis = b3RotateVector(transform.q, make_vector(slice_half_length, 0.0f, 0.0f));
+			b3Vec3 end_a = b3Sub(place, half_axis);
+			b3Vec3 end_b = b3Add(place, half_axis);
+			b3Vec3 first_corner = b3RotateVector(transform.q, make_vector(0.0f, cosf(LOG_FIRST_CORNER_RADIANS), sinf(LOG_FIRST_CORNER_RADIANS)));
+
+			thickness = 2.0f * piece->radius * left;
+			soft_render_prism(renderer, vector_floats(&end_a), vector_floats(&end_b), vector_floats(&first_corner), piece->radius * left, LOG_SIDE_COUNT, slice_color);
+		}
+		if (is_burning)
+		{
+			// (The flame: taller while there is more left to burn)
+			float flame_half_height = (FLAME_HALF_HEIGHT_MIN + FLAME_HALF_HEIGHT_MORE * flicker(piece_index, slice + 100, draw_count / FLICKER_FRAMES)) * (1.0f - 0.5f * piece->burnt[slice]);
+			b3Vec3 flame_place = b3Add(place, make_vector(0.0f, 0.5f * thickness + flame_half_height, 0.0f));
+			b3Vec3 flame_half_extents = make_vector(FLAME_HALF_WIDTH, flame_half_height, FLAME_HALF_WIDTH);
+			b3Quat upright = b3Quat_identity;
+
+			soft_render_box(renderer, vector_floats(&flame_place), rotation_floats(&upright), vector_floats(&flame_half_extents),
+				blend_colors(FLAME_COLOR_LOW, FLAME_COLOR_HIGH, flicker(piece_index, slice + 200, draw_count / FLICKER_FRAMES)));
+		}
+	}
+}
+
 void damage_draw_solids(const wreck_model_t *model, soft_render_t *renderer, uint32_t first_object_id)
 {
 	int i;
@@ -78,6 +181,20 @@ void damage_draw_solids(const wreck_model_t *model, soft_render_t *renderer, uin
 		}
 
 		soft_render_set_object(renderer, first_object_id + (uint32_t)i);
+		{
+			bool is_touched = false;
+			int slice;
+
+			for (slice = 0; slice < piece->fire_slice_count; slice++)
+			{
+				is_touched = is_touched || piece->heat[slice] >= 1.0f || piece->burnt[slice] > 0.0f;
+			}
+			if (is_touched)
+			{
+				draw_burnt_piece(model, renderer, i, transform, color);
+				continue;
+			}
+		}
 		if (piece->shape == WRECK_PIECE_BOX)
 		{
 			soft_render_box(renderer, vector_floats(&transform.p), rotation_floats(&transform.q), vector_floats(&piece->half_extents), color);

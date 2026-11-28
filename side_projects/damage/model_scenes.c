@@ -869,6 +869,10 @@ static void set_off_events(void)
 				shallow_water_fill_to(&water, event->height);
 			}
 		}
+		else if (event->kind == DAMAGE_EVENT_FIRE)
+		{
+			wreck_model_ignite(&model, make_vector(event->position[0], event->position[1], event->position[2]), event->radius);
+		}
 		else if (event->kind == DAMAGE_EVENT_DRY)
 		{
 			if (water_is_made)
@@ -1146,6 +1150,12 @@ static void cabin_scene_draw(soft_render_t *renderer, const soft_render_camera_t
 static void cabin_scene_describe(char *text, int text_size)
 {
 	wreck_model_describe(&model, text, text_size);
+	if (model.burning_count > 0)
+	{
+		int length = (int)strlen(text);
+
+		snprintf(text + length, (size_t)(text_size - length), "  %d SLICES BURNING", model.burning_count);
+	}
 	if (water_is_made && water.total_volume > 0.0)
 	{
 		int length = (int)strlen(text);

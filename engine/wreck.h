@@ -64,6 +64,8 @@
 
 
 #define WRECK_PIECES_MAX 1024
+// A piece burns slice by slice along its length: at most this many
+#define WRECK_FIRE_SLICES_MAX 16
 #define WRECK_LINKS_MAX 4096
 #define WRECK_PROJECTILES_MAX 256
 #define WRECK_RESTORED_BODIES_MAX 256
@@ -138,6 +140,17 @@ typedef struct
 	// stores bent to breaking, which a piece loose by itself is held
 	// against when it is hit (bend_loose_piece in wreck.c)
 	float stretch[WRECK_MATERIAL_COUNT];
+	// Fire (spread_fire in wreck.c). How fast the material burns away:
+	// meters of its thickness a second (0: it does not burn)
+	float burn_speed[WRECK_MATERIAL_COUNT];
+	float fire_slice_length;           // a long piece burns in slices about this long, meters
+	// How far a burning slice heats others: to the sides, upwards and
+	// downwards, meters (flames go up)
+	float fire_reach_side;
+	float fire_reach_up;
+	float fire_reach_down;
+	float fire_catch_seconds;          // how long a slice right at a burning one takes to catch fire
+	float fire_cool_seconds;           // how long a slice that almost caught takes to cool off again
 	wreck_link_settings_t links[WRECK_LINK_TYPE_COUNT];
 	float hop_falloff;                 // what a link passes on to the piece at its other end, of what it got
 	float hit_speed;                   // meters a second: slower contacts are not hits
@@ -200,6 +213,12 @@ typedef struct
 	float gas_push_left;               // of the same blast's gas, what is still to push the piece, as a part of the blast's strength
 	float blast_push_left;             // of the blast being worked out, the part of its push that came on after the piece came loose
 	float wet;                         // how much of it was under water (0 none, 1 all) when its body was last awake
+	// Fire, slice by slice along its length (one slice if it is not
+	// long). heat: 0 cold, 1 it has caught; burnt: 0 whole, 1 burnt away.
+	// A slice burns while its heat is 1 and it is not burnt away.
+	int fire_slice_count;
+	float heat[WRECK_FIRE_SLICES_MAX];
+	float burnt[WRECK_FIRE_SLICES_MAX];
 } wreck_piece_t;
 
 typedef struct
@@ -308,6 +327,11 @@ typedef struct
 	// each, the energy the hits had to give (joules; 0 not hit)
 	float bend_energies[WRECK_PIECES_MAX];
 	bool any_bend;
+	// Fire: is anything hot, how many slices burn, and the time waiting
+	// for the next round of it
+	bool any_fire;
+	int burning_count;
+	float fire_seconds;
 
 	// The water, if there is any (wreck_model_set_water)
 	wreck_water_function_t *water_function;
@@ -368,6 +392,15 @@ void wreck_model_destroy(wreck_model_t *model);
 // the water may reach has to be stepped even when it is not busy.
 // NULL: no water. (wreck_model_create sets none.)
 void wreck_model_set_water(wreck_model_t *model, wreck_water_function_t *water_function, void *user);
+// Fire. Sets alight what can burn within radius of position (meters, in
+// the world): how many slices caught. From there it spreads by itself in
+// wreck_model_after_step: upwards mostly, to whatever is near, linked or
+// not; what burns grows weak where it burns and gives way; water puts it
+// out. A slice's state is in its piece (heat, burnt);
+// wreck_model_fire_slice_place says where a slice is in the world.
+int wreck_model_ignite(wreck_model_t *model, b3Vec3 position, float radius);
+b3Vec3 wreck_model_fire_slice_place(const wreck_model_t *model, int piece_index, int slice);
+
 // The same air and water on a ball (any round body that is not a
 // piece: the model does not do it by itself, since a ball may be known
 // to many models and must be pushed once). To be called once a step for

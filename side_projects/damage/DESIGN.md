@@ -606,6 +606,60 @@ On the house demo (three balls and a blast): 116 cuts where there were
 Still on the old rules: a hit on a standing long piece (`snap_piece`),
 a piece's own hit points.
 
+## Fire
+
+Meant to look believable, not to be combustion (Radu: "nu facem
+SolidWorks"). What was settled talking it over, each point his:
+- one value a piece is not enough: a long board cannot be alight all
+  along or not at all. So a piece burns in **slices** along its length
+  (about 0.25 m each, at most 16; a piece that is not long is one);
+- fire does not follow the links: on a wall of boards it jumps to the
+  board above before it takes the post they are nailed to. So it
+  spreads **through space**, to whatever is near, linked or not.
+
+In the core (`spread_fire`, every 0.1 s): a slice has heat (0 cold, 1
+caught) and burnt (0 whole, 1 gone). A burning slice heats the slices
+within an egg-shaped reach (1.5 m up, 0.5 m to the sides, 0.2 m down),
+the nearer the more, the gains of several adding up; heated long enough
+a slice catches (5 s right at one burning slice); left alone it cools.
+A burning slice burns away at its material's burn_speed through the
+piece's thickness, so thin pieces go first: the boards, then the frame.
+A slice half under water does not burn. All pairs are looked at (a few
+thousand slices at most); no ray between them, so a brick wall does not
+stop it yet.
+
+What it does to the building is left to what was there: in the support
+pass a link holds by what is left of the slices it is in, and a long
+piece bears bending by what is left squared where it is bent
+(`piece_bending`); so what burns gives way where it burns, is cut
+there, falls, and goes on burning where it lands (and sets alight what
+it lands by). A piece all burnt lets go of its links and is removed as
+a crushed one is. A slice burnt away between two that are not cuts the
+piece there.
+
+`wreck_model_ignite(model, position, radius)` starts it;
+`wreck_model_fire_slice_place` and the pieces' heat and burnt are what
+a renderer needs for flames and charring. In the test bench: event
+`fire F x y z radius`, key T; a touched piece is drawn slice by slice,
+thinner and blacker as it burns, glowing, with a flickering box for a
+flame.
+
+On the house (fire_show.txt): the fire climbs the wall in about 10 s,
+the roof boards are gone by a minute, the frame stands burning and
+comes down bit by bit by two minutes.
+
+Known:
+- pieces are never used again once gone, and the bending rule cuts
+  burning pieces often: the house of 120 pieces ends at about 520 of
+  the 1024 there is room for. A larger building may run out, after
+  which nothing more is cut (nothing breaks down, but it will show);
+- the burnt end of a piece is not drawn but is still there to bump
+  into until the whole piece has burnt;
+- hits and blasts do not yet take a link's burning into account (only
+  the support pass does); a piece does not get lighter as it burns;
+- fire does not pass from one model to another; a blast does not start
+  one.
+
 ## The model
 
 Not a CAD grade simulation: if it shows in the game it is in, if it only
