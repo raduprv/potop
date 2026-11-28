@@ -1345,6 +1345,17 @@ static int run_window(const options_t *options)
 	{
 		SDL_Log("No builder");
 	}
+	// A construction made by code: saved to constructions/, put up as the
+	// draft (the hammer takes it back to be built on)
+	else if (options->module_name != NULL)
+	{
+		if (wb_module_make(&build, world, options->module_name))
+		{
+			wb_build_save(&build, world, options->module_name);
+			draft_building = wb_build_put_up(&build, world);
+		}
+		SDL_Log("%s", build.message);
+	}
 	SDL_zero(camera);
 	if (options->camera_given)
 	{
