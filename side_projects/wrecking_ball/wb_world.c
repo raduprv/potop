@@ -771,10 +771,32 @@ void wb_world_step(wb_world_t *world)
 			wb_world_blast(world, position, kilograms);
 		}
 	}
+	// What fell off the world is put away: its body taken out of the
+	// physics (the model has no way to take a piece away yet; a disabled
+	// body stays its own, it only no longer moves), and not drawn
+	for (int b = 0; b < WB_BUILDINGS_MAX; b++)
+	{
+		wreck_model_t *model = world->buildings[b].model;
+
+		if (!world->buildings[b].used)
+		{
+			continue;
+		}
+		for (int g = 0; g < WRECK_PIECES_MAX; g++)
+		{
+			const wreck_group_t *group = &model->groups[g];
+
+			if (group->used && !group->anchored && b3Body_IsValid(group->body) && b3Body_IsEnabled(group->body)
+				&& b3Body_GetPosition(group->body).y < WB_FALLEN_HEIGHT)
+			{
+				b3Body_Disable(group->body);
+			}
+		}
+	}
 	// Balls fallen off the world go
 	for (int i = 0; i < WB_BALLS_MAX; i++)
 	{
-		if (world->balls[i].used && b3Body_GetPosition(world->balls[i].body).y < -50.0f)
+		if (world->balls[i].used && b3Body_GetPosition(world->balls[i].body).y < WB_FALLEN_HEIGHT)
 		{
 			remove_ball(world, &world->balls[i]);
 		}
@@ -880,6 +902,19 @@ int wb_world_take_blasts(wb_world_t *world, float blasts[WB_BLASTS_KEPT][4])
 	SDL_memcpy(blasts, world->blasts, sizeof(float) * 4 * (size_t)count);
 	world->blast_count = 0;
 	return count;
+}
+
+bool wb_world_piece_fallen(const wreck_model_t *model, int piece_index)
+{
+	const wreck_piece_t *piece = &model->pieces[piece_index];
+	const wreck_group_t *group;
+
+	if (piece->group == WRECK_GONE)
+	{
+		return true;
+	}
+	group = &model->groups[piece->group];
+	return b3Body_IsValid(group->body) && !b3Body_IsEnabled(group->body);
 }
 
 bool wb_world_cast_ray(const wb_world_t *world, const float origin[3], const float direction[3], float distance, float hit_point[3])

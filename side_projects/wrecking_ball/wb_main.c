@@ -465,7 +465,7 @@ static void draw_world(wb_render_t *render, const wb_world_t *world, const float
 			float scale[3];
 			uint32_t color;
 
-			if (piece->group == WRECK_GONE || piece->crushed)
+			if (piece->crushed || wb_world_piece_fallen(model, p))
 			{
 				continue;
 			}
@@ -519,7 +519,7 @@ static void draw_world(wb_render_t *render, const wb_world_t *world, const float
 			float rotation[4];
 			const float scale[3] = { leaf->size, leaf->size, leaf->size };
 
-			if (piece->group == WRECK_GONE || piece->crushed || piece_touched_by_fire(piece))
+			if (piece->crushed || wb_world_piece_fallen(building->model, leaf->piece) || piece_touched_by_fire(piece))
 			{
 				continue;
 			}
@@ -848,6 +848,7 @@ static void print_fastest_piece(const wb_world_t *world)
 	float fastest_turning = 0.0f;
 	float highest = 0.0f;
 	int loose = 0;
+	int fallen = 0;
 
 	for (int b = 0; b < WB_BUILDINGS_MAX; b++)
 	{
@@ -871,14 +872,19 @@ static void print_fastest_piece(const wb_world_t *world)
 			{
 				continue;
 			}
+			if (!b3Body_IsEnabled(group->body))
+			{
+				fallen++;
+				continue;
+			}
 			loose++;
 			fastest = SDL_max(fastest, b3Length(b3Body_GetLinearVelocity(group->body)));
 			fastest_turning = SDL_max(fastest_turning, b3Length(b3Body_GetAngularVelocity(group->body)));
 			highest = SDL_max(highest, wreck_model_piece_transform(model, p).p.y);
 		}
 	}
-	printf("frame %4d: %3d loose, fastest %5.1f m/s, turning %5.1f rad/s, highest %5.1f m\n", world->frame_index, loose, (double)fastest,
-		(double)fastest_turning, (double)highest);
+	printf("frame %4d: %3d loose (%d fell off the world), fastest %5.1f m/s, turning %5.1f rad/s, highest %5.1f m\n", world->frame_index, loose,
+		fallen, (double)fastest, (double)fastest_turning, (double)highest);
 }
 
 // The building's middle, for the scripted ball and blast

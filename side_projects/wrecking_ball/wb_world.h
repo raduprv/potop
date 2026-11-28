@@ -26,6 +26,7 @@
 #define WB_BALLS_MAX 8
 #define WB_BUILDINGS_MAX 16
 #define WB_BLASTS_KEPT 16
+#define WB_FALLEN_HEIGHT -30.0f             // what falls below this went off the world's edge: put away
 #define WB_BOMB_RADIUS 0.2f
 #define WB_BOMB_DENSITY 1500.0f              // kilograms a cubic meter: 50 kg
 #define WB_BOMB_ARM_SECONDS 0.05f            // (not set off by the hand that throws it)
@@ -120,6 +121,8 @@ int wb_world_ignite(wb_world_t *world, const float position[3], float radius);
 // The blasts since the last call (x, y, z, kilograms each): how many,
 // copied into blasts; then forgotten
 int wb_world_take_blasts(wb_world_t *world, float blasts[WB_BLASTS_KEPT][4]);
+// Whether a piece is gone or fell off the world (not to be drawn)
+bool wb_world_piece_fallen(const wreck_model_t *model, int piece_index);
 // The first thing along a ray (direction of unit length) within a
 // distance; false if nothing
 bool wb_world_cast_ray(const wb_world_t *world, const float origin[3], const float direction[3], float distance, float hit_point[3]);
