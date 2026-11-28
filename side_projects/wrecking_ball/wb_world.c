@@ -5,6 +5,7 @@
 #include <SDL3/SDL.h>
 
 #include "wb_ini.h"
+#include "wb_tree.h"
 
 static const char *const MATERIAL_NAMES[WRECK_MATERIAL_COUNT] = { "wood", "brick", "glass" };
 static const char *const LINK_NAMES[WRECK_LINK_TYPE_COUNT] = { "nails", "mortar", "foundation", "glazing", "notch" };
@@ -408,34 +409,85 @@ static void measure_building(wb_building_t *building)
 	}
 }
 
-int wb_world_add_building(wb_world_t *world, const char *path, float x, float z, float yaw_radians)
+// A free building slot with an empty model in it; NULL when all are used
+static wb_building_t *start_building(wb_world_t *world, int *number)
 {
 	wb_building_t *building = NULL;
-	int number = -1;
-	reading_t reading;
 
 	for (int b = 0; b < WB_BUILDINGS_MAX; b++)
 	{
 		if (!world->buildings[b].used)
 		{
 			building = &world->buildings[b];
-			number = b;
+			*number = b;
 			break;
 		}
 	}
 	if (building == NULL)
 	{
 		SDL_Log("World: there are %d buildings already", WB_BUILDINGS_MAX);
-		return -1;
+		return NULL;
 	}
 	SDL_zerop(building);
 	building->model = SDL_calloc(1, sizeof(*building->model));
 	if (building->model == NULL)
 	{
-		return -1;
+		return NULL;
 	}
 	wreck_model_create(building->model, world->world, &world->settings);
 	building->used = true;
+	return building;
+}
+
+// A building's model done: its bodies made, its box measured, the balls
+// in the air known to it
+static void finish_building(wb_world_t *world, wb_building_t *building)
+{
+	wreck_model_finish(building->model);
+	measure_building(building);
+	for (int i = 0; i < WB_BALLS_MAX; i++)
+	{
+		if (world->balls[i].used)
+		{
+			wreck_model_add_projectile(building->model, world->balls[i].body, world->balls[i].radius);
+		}
+	}
+}
+
+int wb_world_add_tree(wb_world_t *world, float x, float z, uint32_t seed)
+{
+	int number = -1;
+	wb_building_t *building = start_building(world, &number);
+
+	if (building == NULL)
+	{
+		return -1;
+	}
+	SDL_snprintf(building->path, sizeof(building->path), "tree:%u", (unsigned int)seed);
+	building->x = x;
+	building->z = z;
+	wb_tree_build(building->model, x, wb_world_terrain_height(world, x, z), z, seed);
+	finish_building(world, building);
+	SDL_Log("World: a tree (%u) at (%.1f, %.1f): %d pieces, %d links", (unsigned int)seed, (double)x, (double)z, building->model->piece_count,
+		building->model->link_count);
+	return number;
+}
+
+int wb_world_add_building(wb_world_t *world, const char *path, float x, float z, float yaw_radians)
+{
+	int number = -1;
+	wb_building_t *building;
+	reading_t reading;
+
+	if (SDL_strncmp(path, "tree:", 5) == 0)
+	{
+		return wb_world_add_tree(world, x, z, (uint32_t)SDL_strtoul(path + 5, NULL, 10));
+	}
+	building = start_building(world, &number);
+	if (building == NULL)
+	{
+		return -1;
+	}
 	SDL_strlcpy(building->path, path, sizeof(building->path));
 	building->x = x;
 	building->z = z;
@@ -454,16 +506,7 @@ int wb_world_add_building(wb_world_t *world, const char *path, float x, float z,
 		free_building(building);
 		return -1;
 	}
-	wreck_model_finish(building->model);
-	measure_building(building);
-	// (the balls in the air know the new building too)
-	for (int i = 0; i < WB_BALLS_MAX; i++)
-	{
-		if (world->balls[i].used)
-		{
-			wreck_model_add_projectile(building->model, world->balls[i].body, world->balls[i].radius);
-		}
-	}
+	finish_building(world, building);
 	SDL_Log("World: %s at (%.1f, %.1f): %d pieces, %d links%s", path, (double)x, (double)z, building->model->piece_count,
 		building->model->link_count, reading.failed ? " (some lines could not be read, see above)" : "");
 	return number;

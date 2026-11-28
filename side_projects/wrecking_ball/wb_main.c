@@ -15,6 +15,7 @@
 //   --size WxH          the picture's size without a window (default 1280x720)
 //   --camera EX EY EZ TX TY TZ    where the camera is and looks at
 //   --sculpt X Z R M    the ground raised (or lowered, M below 0) M meters round (x, z) before it starts
+//   --tree X Z SEED     a tree made up from SEED at (x, z)
 //   --add X Z YAW       one more of the building at (x, z), turned yaw degrees
 //   --throw-at N        throw a ball from the camera at the building at frame N
 //   --blast-at N        a blast in the building's middle at frame N
@@ -41,7 +42,7 @@
 //   or further, towards the cursor
 //   F1 to F4: house, cabin, support, bend, alone in the middle; H: one
 //   more of it where the cursor points; R: all again as placed; C or
-//   Delete: all taken away
+//   Delete: all taken away; Y: a tree made up at random where the cursor points
 //   space: pause; T: slow motion; Esc: quit
 
 #include <stdio.h>
@@ -91,6 +92,8 @@ typedef struct
 	// The ground shaped before the first step: x, z, radius, meters each
 	float sculpts[8][4];
 	int sculpt_count;
+	float trees[8][3];                 // x, z, seed
+	int tree_count;
 } options_t;
 
 static const char *const BUILDING_NAMES[4] = { "house", "cabin", "support", "bend" };
@@ -640,6 +643,18 @@ static bool read_options(int argument_count, char **arguments, options_t *option
 			}
 			options->camera_given = true;
 		}
+		else if (strcmp(argument, "--tree") == 0 && i + 3 < argument_count)
+		{
+			if (options->tree_count < 8)
+			{
+				for (int k = 0; k < 3; k++)
+				{
+					options->trees[options->tree_count][k] = (float)atof(arguments[i + 1 + k]);
+				}
+				options->tree_count++;
+			}
+			i += 3;
+		}
 		else if (strcmp(argument, "--sculpt") == 0 && i + 4 < argument_count)
 		{
 			if (options->sculpt_count < 8)
@@ -847,8 +862,15 @@ static int run_shot(const options_t *options)
 	{
 		wb_world_terrain_changed(world);
 	}
-	wb_world_add_building(world, options->building_path, 0.0f, 0.0f, 0.0f);
-	add_extra_buildings(world, options, options->building_path);
+	if (strcmp(options->building_path, "none") != 0)
+	{
+		wb_world_add_building(world, options->building_path, 0.0f, 0.0f, 0.0f);
+		add_extra_buildings(world, options, options->building_path);
+	}
+	for (int i = 0; i < options->tree_count; i++)
+	{
+		wb_world_add_tree(world, options->trees[i][0], options->trees[i][1], (uint32_t)options->trees[i][2]);
+	}
 	render = wb_render_create(NULL, options->width, options->height, options->shader_directory);
 	if (render == NULL)
 	{
@@ -1261,6 +1283,16 @@ static int run_window(const options_t *options)
 						{
 							update_shadow_bounds(render, world);
 						}
+					}
+				}
+				else if (key == SDLK_Y)
+				{
+					// A tree where the cursor points (a new one each time)
+					float hit[3];
+
+					if (wb_world_cast_ray(world, camera.position, aim_direction, 200.0f, hit) && wb_world_add_tree(world, hit[0], hit[2], SDL_rand_bits()) >= 0)
+					{
+						update_shadow_bounds(render, world);
 					}
 				}
 				else if (key == SDLK_DELETE || key == SDLK_C)

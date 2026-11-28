@@ -85,6 +85,10 @@ void wb_world_destroy(wb_world_t *world);
 // yaw_radians round the vertical; its number, -1 when it cannot be read
 // or there are WB_BUILDINGS_MAX already
 int wb_world_add_building(wb_world_t *world, const char *path, float x, float z, float yaw_radians);
+// A tree made up from a seed (wb_tree.h) standing at (x, z) on the
+// ground; its number, -1 if there are WB_BUILDINGS_MAX already. (Its path
+// is "tree:SEED", which wb_world_add_building takes too.)
+int wb_world_add_tree(wb_world_t *world, float x, float z, uint32_t seed);
 // Every building and ball taken away
 void wb_world_clear(wb_world_t *world);
 // Every building again as it was placed (the balls cleared)
