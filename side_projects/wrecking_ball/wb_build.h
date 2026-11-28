@@ -111,6 +111,9 @@ void wb_build_let_go(wb_build_t *build);
 void wb_build_select_all(wb_build_t *build);
 void wb_build_select_none(wb_build_t *build);
 void wb_build_select_hovered(wb_build_t *build, bool adding);
+// The piece under the cursor and all that hangs together with it (what
+// it touches, what those touch...: what would be linked on Play)
+void wb_build_select_connected(wb_build_t *build, bool adding);
 // The selected pieces turned together by turn_degrees round a world axis
 // (0: x, 1: the vertical, 2: z) through their middle, their foot kept at
 // the height it was; moved together by a distance; taken away

@@ -27,7 +27,8 @@
 //   --bomb-at N         throw a bomb ball from the camera at the building at frame N
 //   --build-test N      the builder tried: a little thing built by aiming from
 //                       above (1: shown as a draft, with its ghost; 2: put up;
-//                       3: all of it selected, laid on its side, then put up)
+//                       3: all of it selected, laid on its side, then put up;
+//                       4: the first post's module selected)
 //   --settings-window   with --shot: the settings window shown in the picture
 //   --trace             with --shot: the fastest loose piece every half second
 //   --pour-at N         water poured as with the mouse, for 2 seconds from frame N, 6 m off the building's side
@@ -1062,6 +1063,13 @@ static int run_shot(const options_t *options)
 		}
 		printf("build test: %d pieces drafted\n", build.draft.count);
 		// (3: all of it turned onto its side, then a quarter round the vertical)
+		// (4: the module of the first post selected)
+		if (options->build_test == 4)
+		{
+			build.hovered = 0;
+			wb_build_select_connected(&build, false);
+			printf("build test: the first post's module, %d pieces\n", build.selected_count);
+		}
 		if (options->build_test == 3)
 		{
 			wb_build_select_all(&build);
@@ -1482,6 +1490,12 @@ static int run_window(const options_t *options)
 					if ((SDL_GetModState() & SDL_KMOD_ALT) != 0)
 					{
 						wb_build_pick_hovered(&build);
+					}
+					else if (!build.holding && (SDL_GetModState() & SDL_KMOD_SHIFT) != 0)
+					{
+						// (with shift: all that hangs together with it; with
+						// ctrl as well, added to the selection)
+						wb_build_select_connected(&build, (SDL_GetModState() & SDL_KMOD_CTRL) != 0);
 					}
 					else if (!build.holding)
 					{

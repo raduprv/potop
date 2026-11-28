@@ -521,6 +521,47 @@ void wb_build_select_hovered(wb_build_t *build, bool adding)
 	build->selected_count += build->selected[build->hovered] ? 1 : -1;
 }
 
+void wb_build_select_connected(wb_build_t *build, bool adding)
+{
+	static int queue[WB_DRAFT_PIECES_MAX];
+	static bool reached[WB_DRAFT_PIECES_MAX];
+	int queue_length = 0;
+
+	if (!adding)
+	{
+		wb_build_select_none(build);
+	}
+	if (build->hovered < 0 || build->hovered >= build->draft.count)
+	{
+		return;
+	}
+	SDL_memset(reached, 0, sizeof(reached));
+	reached[build->hovered] = true;
+	queue[queue_length++] = build->hovered;
+	// (spread from piece to touching piece, each reached once)
+	for (int next = 0; next < queue_length; next++)
+	{
+		const wb_draft_piece_t *piece = &build->draft.pieces[queue[next]];
+
+		for (int p = 0; p < build->draft.count; p++)
+		{
+			if (!reached[p] && boxes_touch(piece, &build->draft.pieces[p], TOUCH_METERS))
+			{
+				reached[p] = true;
+				queue[queue_length++] = p;
+			}
+		}
+	}
+	for (int i = 0; i < queue_length; i++)
+	{
+		if (!build->selected[queue[i]])
+		{
+			build->selected[queue[i]] = true;
+			build->selected_count++;
+		}
+	}
+}
+
 // The lowest a piece reaches
 static float piece_foot(const wb_draft_piece_t *piece)
 {
@@ -1042,7 +1083,7 @@ void wb_build_window(wb_build_t *build, struct nk_context *context, float pictur
 			static const char *const world_axis_labels[3] = { "x", "vertical", "z" };
 
 			nk_layout_row_dynamic(context, row, 1);
-			SDL_snprintf(line, sizeof(line), "%d selected (click, ctrl click, ctrl A)", build->selected_count);
+			SDL_snprintf(line, sizeof(line), "%d selected (click, shift click: module)", build->selected_count);
 			nk_label(context, line, NK_TEXT_LEFT);
 			nk_layout_row_dynamic(context, row + 4.0f, 2);
 			if (nk_button_label(context, "All"))
