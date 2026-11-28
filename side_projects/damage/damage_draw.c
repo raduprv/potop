@@ -292,7 +292,7 @@ void damage_draw_marks(const wreck_model_t *model, soft_render_t *renderer, int 
 void damage_draw_inspection(const wreck_model_t *model, soft_render_t *renderer, int piece_index, int text_x, int text_y, int text_scale)
 {
 	static const char *const material_names[WRECK_MATERIAL_COUNT] = {"WOOD", "BRICK", "GLASS"};
-	static const char *const link_names[WRECK_LINK_TYPE_COUNT] = {"NAILS", "MORTAR", "FOUNDATION", "GLAZING", "NOTCH"};
+	static const char *const link_names[WRECK_LINK_TYPE_COUNT] = {"NAILS", "MORTAR", "FOUNDATION", "GLAZING", "NOTCH", "FIBER", "KNOT"};
 	const wreck_piece_t *piece;
 	const wreck_group_t *group;
 	b3Transform frame;

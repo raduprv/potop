@@ -93,6 +93,13 @@ typedef enum
 	WRECK_LINK_FOUNDATION,            // anything to the ground
 	WRECK_LINK_GLAZING,               // a pane to what frames it
 	WRECK_LINK_NOTCH,                 // wood lying in wood with no nails: held by what presses on it
+	// Wood grown together: it bears what the wood bears on the smaller
+	// of the two pieces' sections, by the material's own numbers, not by
+	// a link's (link_limits in wreck.c). Fiber: on in the same line, as
+	// along a trunk or a branch. Knot: where a branch leaves a trunk,
+	// weaker by knot_share.
+	WRECK_LINK_FIBER,
+	WRECK_LINK_KNOT,
 	WRECK_LINK_TYPE_COUNT
 } wreck_link_type_t;
 
@@ -154,6 +161,10 @@ typedef struct
 	float fire_catch_seconds;          // how long a slice right at a burning one takes to catch fire
 	float fire_cool_seconds;           // how long a slice that almost caught takes to cool off again
 	wreck_link_settings_t links[WRECK_LINK_TYPE_COUNT];
+	// Of what the wood itself would bear there, what a fiber link and a
+	// knot bear (1: all of it). In the ini: [fiber] share, [knot] share.
+	float fiber_share;
+	float knot_share;
 	float hop_falloff;                 // what a link passes on to the piece at its other end, of what it got
 	float hit_speed;                   // meters a second: slower contacts are not hits
 	int rubble_pieces;                 // a loose group of fewer pieces than this is rubble
@@ -245,6 +256,13 @@ typedef struct
 	// Which of its two pieces it holds up (pushes or pulls upwards), from
 	// the last support pass; -1 when neither stood then
 	int held_piece;
+	// A link of grown wood (fiber, knot): the wood it holds together on
+	// the side of piece_a and of piece_b, everything joined there by
+	// whole links of grown wood. Its mass (kilograms), and its length as
+	// it counts for stretching by what this link bears (meters: each
+	// piece's length, less where the piece is thicker than the joint)
+	float grown_masses[2];
+	float grown_lengths[2];
 } wreck_link_t;
 
 typedef struct
@@ -332,6 +350,7 @@ typedef struct
 	// Fire: is anything hot, how many slices burn, and the time waiting
 	// for the next round of it
 	bool any_fire;
+	bool any_grown;                    // has it links of grown wood (fiber, knot)
 	int burning_count;
 	float fire_seconds;
 

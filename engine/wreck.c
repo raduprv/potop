@@ -203,6 +203,8 @@ void wreck_settings_default(wreck_settings_t *settings)
 	set_link_defaults(&settings->links[WRECK_LINK_NOTCH], 200000.0f, 300.0f, 300.0f, 0.05f);
 	settings->links[WRECK_LINK_NOTCH].slide = 2500.0f;
 	settings->links[WRECK_LINK_NOTCH].grip = 0.6f;
+	settings->fiber_share = 1.0f;
+	settings->knot_share = 0.5f;
 	settings->link_elastic = 0.1f;
 	settings->hop_falloff = 0.5f;
 	settings->hit_speed = 1.0f;
@@ -487,6 +489,14 @@ bool wreck_settings_set(void *user, const char *section, const char *key, const 
 	if (strcmp(section, "notch") == 0)
 	{
 		return read_link_key(&settings->links[WRECK_LINK_NOTCH], key, value);
+	}
+	if (strcmp(section, "fiber") == 0 && strcmp(key, "share") == 0)
+	{
+		return read_float(value, &settings->fiber_share);
+	}
+	if (strcmp(section, "knot") == 0 && strcmp(key, "share") == 0)
+	{
+		return read_float(value, &settings->knot_share);
 	}
 	return false;
 }
@@ -777,6 +787,7 @@ int wreck_model_add_link(wreck_model_t *model, int piece_a, int piece_b, b3Vec3 
 	link->local_normal = link_normal(model, piece_a, piece_b, point);
 	link->held_piece = -1;
 	link->hit_points_left = 1.0f;
+	model->any_grown = model->any_grown || type == WRECK_LINK_FIBER || type == WRECK_LINK_KNOT;
 	return model->link_count++;
 }
 
@@ -949,6 +960,8 @@ static void list_piece_links(wreck_model_t *model)
 	}
 }
 
+static void measure_grown_sides(wreck_model_t *model);
+
 void wreck_model_finish(wreck_model_t *model)
 {
 	int i;
@@ -961,6 +974,7 @@ void wreck_model_finish(wreck_model_t *model)
 	model->support_dirty = true;
 
 	list_piece_links(model);
+	measure_grown_sides(model);
 
 	for (i = 0; i < model->piece_count; i++)
 	{
@@ -1069,6 +1083,126 @@ static void rebuild_group(wreck_model_t *model, int old_group_index)
 	}
 }
 
+// A piece's section across its length, for a link of grown wood: its
+// area (square meters), what stands for it against bending the way it is
+// weaker (depth squared times width, as in piece_section), and half its
+// length
+static void grown_section(const wreck_piece_t *piece, float *area, float *section, float *half_length)
+{
+	float half_sizes[3];
+	int longest = 0;
+	float thin;
+	float wide;
+	int k;
+
+	piece_half_sizes(piece, half_sizes);
+	for (k = 1; k < 3; k++)
+	{
+		if (half_sizes[k] > half_sizes[longest])
+		{
+			longest = k;
+		}
+	}
+	if (piece->long_axis >= 0)
+	{
+		longest = piece->long_axis;
+	}
+	thin = half_sizes[(longest + 1) % 3];
+	wide = half_sizes[(longest + 2) % 3];
+	if (thin > wide)
+	{
+		float swap = thin;
+
+		thin = wide;
+		wide = swap;
+	}
+	*area = piece->shape == WRECK_PIECE_LOG ? PI * thin * wide : 4.0f * thin * wide;
+	*section = 8.0f * thin * thin * wide;
+	*half_length = half_sizes[longest];
+}
+
+// For every link of grown wood, the wood it holds together on each of
+// its sides (see the link's grown_masses): walked out from each of its
+// two pieces through whole links of grown wood, not through itself.
+// Wood grown together takes a sudden push as one body, along all its
+// length, not segment by segment: this is what link_harm and link_limits
+// go by. Worked out anew whenever links have broken or pieces were cut.
+static void measure_grown_sides(wreck_model_t *model)
+{
+	static int queue[WRECK_PIECES_MAX];
+	static int seen_stamps[WRECK_PIECES_MAX];
+	static int stamp = 0;
+	int i;
+	int k;
+	int side;
+
+	if (!model->any_grown)
+	{
+		return;
+	}
+	for (i = 0; i < model->link_count; i++)
+	{
+		wreck_link_t *link = &model->links[i];
+		float joint_area;
+		float joint_section;
+		float half_length;
+
+		if (link->broken || (link->type != WRECK_LINK_FIBER && link->type != WRECK_LINK_KNOT))
+		{
+			continue;
+		}
+		grown_section(&model->pieces[link->piece_a], &joint_area, &joint_section, &half_length);
+		if (link->piece_b != WRECK_GROUND)
+		{
+			float other_area;
+
+			grown_section(&model->pieces[link->piece_b], &other_area, &joint_section, &half_length);
+			joint_area = other_area < joint_area ? other_area : joint_area;
+		}
+		for (side = 0; side < 2; side++)
+		{
+			int first = side == 0 ? link->piece_a : link->piece_b;
+			int queue_start = 0;
+			int queue_end = 0;
+
+			link->grown_masses[side] = 0.0f;
+			link->grown_lengths[side] = 0.0f;
+			if (first == WRECK_GROUND)
+			{
+				continue;
+			}
+			stamp++;
+			// (Not back through the link itself: its other piece is
+			// taken as seen)
+			seen_stamps[side == 0 ? (link->piece_b == WRECK_GROUND ? first : link->piece_b) : link->piece_a] = stamp;
+			seen_stamps[first] = stamp;
+			queue[queue_end++] = first;
+			while (queue_start < queue_end)
+			{
+				int current = queue[queue_start++];
+				float area;
+				float section;
+
+				grown_section(&model->pieces[current], &area, &section, &half_length);
+				link->grown_masses[side] += model->pieces[current].mass;
+				link->grown_lengths[side] += 2.0f * half_length * (area > joint_area ? joint_area / area : 1.0f);
+				for (k = model->piece_link_start[current]; k < model->piece_link_start[current + 1]; k++)
+				{
+					const wreck_link_t *next = &model->links[model->piece_links[k]];
+					int other = next->piece_a == current ? next->piece_b : next->piece_a;
+
+					if (next->broken || other == WRECK_GROUND || (next->type != WRECK_LINK_FIBER && next->type != WRECK_LINK_KNOT) || seen_stamps[other] == stamp)
+					{
+						continue;
+					}
+					seen_stamps[other] = stamp;
+					queue[queue_end++] = other;
+				}
+			}
+		}
+	}
+}
+
 static void rebuild_dirty_groups(wreck_model_t *model)
 {
 	int i;
@@ -1078,6 +1212,7 @@ static void rebuild_dirty_groups(wreck_model_t *model)
 		return;
 	}
 	model->any_group_dirty = false;
+	measure_grown_sides(model);
 	// (A group made while this runs takes a free number: it is never dirty)
 	for (i = 0; i < WRECK_PIECES_MAX; i++)
 	{
@@ -1112,6 +1247,71 @@ static void break_link(wreck_model_t *model, int link_index, int frame_index)
 	model->support_dirty = true;
 }
 
+// What a link bears and how far it gives, as it is now.
+//
+// Nails, mortar and the like: their own numbers from the settings.
+//
+// Grown wood (fiber, knot): what the wood bears on the smaller of the
+// two pieces' sections, from the material's numbers. Its bending
+// strength is bend * depth^2 * width; that is a stress of 6 * bend at
+// the face, which is taken as what the wood bears pulled or pressed
+// along the grain, on the section's area, and half of it as what it
+// bears sheared across. It gives by what the wood on both its sides
+// stretches before it breaks (the work to break it is then that of
+// stretching all that wood to breaking: measure_grown_sides). A knot
+// bears knot_share of that.
+//
+// All of them: by what is left unburnt, where the link is, of the pieces
+// it joins.
+static void link_limits(const wreck_model_t *model, const wreck_link_t *link, wreck_link_settings_t *limits)
+{
+	const wreck_piece_t *piece_a = &model->pieces[link->piece_a];
+	float left = fire_left_at(piece_a, link->local_point);
+
+	*limits = model->settings.links[link->type];
+	if (link->type == WRECK_LINK_FIBER || link->type == WRECK_LINK_KNOT)
+	{
+		float share = link->type == WRECK_LINK_KNOT ? model->settings.knot_share : model->settings.fiber_share;
+		float bend = model->settings.bend[piece_a->material];
+		float stretch = model->settings.stretch[piece_a->material];
+		float area;
+		float section;
+		float half_length;
+		float lengths;
+
+		grown_section(piece_a, &area, &section, &half_length);
+		if (link->piece_b != WRECK_GROUND)
+		{
+			const wreck_piece_t *piece_b = &model->pieces[link->piece_b];
+			float other_area;
+			float other_section;
+
+			grown_section(piece_b, &other_area, &other_section, &half_length);
+			area = other_area < area ? other_area : area;
+			section = other_section < section ? other_section : section;
+			// (Two materials grown together: the weaker)
+			bend = model->settings.bend[piece_b->material] < bend ? model->settings.bend[piece_b->material] : bend;
+			stretch = model->settings.stretch[piece_b->material] < stretch ? model->settings.stretch[piece_b->material] : stretch;
+		}
+		lengths = link->grown_lengths[0] + link->grown_lengths[1];
+		limits->pull = share * 6.0f * bend * area;
+		limits->compression = share * 6.0f * bend * area;
+		limits->slide = share * 3.0f * bend * area;
+		limits->cantilever = share * bend * section;
+		limits->give = 0.5f * stretch * lengths;
+		limits->grip = 0.0f;
+	}
+	if (link->piece_b != WRECK_GROUND && fire_left_at(&model->pieces[link->piece_b], link->local_point) < left)
+	{
+		left = fire_left_at(&model->pieces[link->piece_b], link->local_point);
+	}
+	left = left > FIRE_LEFT_MIN ? left : FIRE_LEFT_MIN;
+	limits->pull *= left;
+	limits->compression *= left;
+	limits->slide *= left;
+	limits->cantilever *= left;
+}
+
 // How much of a link a sudden push uses up (1: all of it), the push
 // given as its parts through the link, newton seconds: pulling it apart,
 // pressing it together, sliding it, and turning it (newton meter
@@ -1128,13 +1328,25 @@ static void break_link(wreck_model_t *model, int link_index, int frame_index)
 // (link_elastic) springs back and costs it nothing.
 static float link_harm(const wreck_model_t *model, const wreck_link_t *link, double pulled, double pressed, double slid, double turned)
 {
-	const wreck_link_settings_t *limits = &model->settings.links[link->type];
+	wreck_link_settings_t link_limits_now;
+	const wreck_link_settings_t *limits = &link_limits_now;
 	double mass = (double)model->pieces[link->piece_a].mass;
-	double grip = (double)limits->grip * (double)link->static_compression;
+	double grip;
 	double turn_push = turned / (double)model->settings.joint_arm;
 	double used;
 
-	if (link->piece_b != WRECK_GROUND)
+	link_limits(model, link, &link_limits_now);
+	grip = (double)limits->grip * (double)link->static_compression;
+	if (link->type == WRECK_LINK_FIBER || link->type == WRECK_LINK_KNOT)
+	{
+		// (Grown wood: what comes apart is all the wood on each side)
+		mass = (double)link->grown_masses[0];
+		if (link->piece_b != WRECK_GROUND)
+		{
+			mass = mass * (double)link->grown_masses[1] / (mass + (double)link->grown_masses[1]);
+		}
+	}
+	else if (link->piece_b != WRECK_GROUND)
 	{
 		double other_mass = (double)model->pieces[link->piece_b].mass;
 
@@ -2054,7 +2266,8 @@ static void work_out_support(wreck_model_t *model, int frame_index)
 	for (i = 0; i < model->link_count; i++)
 	{
 		wreck_link_t *link = &model->links[i];
-		const wreck_link_settings_t *limits = &model->settings.links[link->type];
+		wreck_link_settings_t link_limits_now;
+		const wreck_link_settings_t *limits = &link_limits_now;
 		double apart[3];
 		double turned[3];
 		double along;
@@ -2084,6 +2297,7 @@ static void work_out_support(wreck_model_t *model, int frame_index)
 
 		// (Pressed, it bears more from the side by its grip; so with
 		// turning, as much as that grip would hold at joint_arm)
+		link_limits(model, link, &link_limits_now);
 		overload = compression / limits->compression;
 		if (pull / limits->pull > overload)
 		{
@@ -2096,17 +2310,6 @@ static void work_out_support(wreck_model_t *model, int frame_index)
 		if (moment / (limits->cantilever + limits->grip * compression * model->settings.joint_arm) > overload)
 		{
 			overload = moment / (limits->cantilever + limits->grip * compression * model->settings.joint_arm);
-		}
-		// (A link holds by what is left unburnt, where it is, of the
-		// pieces it joins)
-		{
-			float left = fire_left_at(&model->pieces[link->piece_a], link->local_point);
-
-			if (link->piece_b != WRECK_GROUND && fire_left_at(&model->pieces[link->piece_b], link->local_point) < left)
-			{
-				left = fire_left_at(&model->pieces[link->piece_b], link->local_point);
-			}
-			overload /= left > FIRE_LEFT_MIN ? left : FIRE_LEFT_MIN;
 		}
 		link->overload = overload;
 		link->static_compression = compression;

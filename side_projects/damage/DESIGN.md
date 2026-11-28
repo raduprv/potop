@@ -666,6 +666,55 @@ Known:
 - fire does not pass from one model to another; a blast does not start
   one, and blows out through walls.
 
+## Grown wood (fiber and knot links)
+
+Asked for by Opus through Radu, for WreckingBall's trees: made of short
+logs nailed end to end they came apart at every nail, a fallen top into
+sticks of 0.9 m.
+
+Two link types, `WRECK_LINK_FIBER` (on in the same line; to the ground:
+rooted) and `WRECK_LINK_KNOT` (a branch leaving a trunk; `[knot] share`,
+0.5, of the same). They have no numbers of their own: `link_limits`
+works out what a link bears, for these from the wood, on the smaller of
+the two pieces' sections across their lengths:
+- turning (the limit a cantilever goes by): bend x depth^2 x width, the
+  piece's own bending strength;
+- pulled and pressed: that strength is a stress of 6 x bend at the
+  face; taken as what the wood bears along the grain, on the section's
+  area. (crush could not be used: it is newtons on a whole piece, not a
+  stress. snap is not used either: it is the old ball-tuned number);
+- sheared: half of that;
+- give: 0.5 x stretch x the length of wood on both sides, so that the
+  work to break it is that of stretching that wood to breaking.
+
+Links carried turning already (a spring against turning, limit
+`cantilever`), so nothing was needed in the support pass but the
+limits.
+
+What made a chain break at every joint was not the limits but the
+energy rule taking each joint by itself: a push through it was held
+against the reduced mass of the two segments it joins and the stretch
+of those two. Wood grown together takes a push as one body. So each
+grown link knows the wood on each of its sides (`measure_grown_sides`:
+everything joined there by whole grown links; its mass, and its length
+less where it is thicker than the joint), worked out anew when links
+break or pieces are cut; `link_harm` uses those masses and
+`link_limits` those lengths. This is how a chain is taken as one long
+piece for hits, blasts and falls; `bend_loose_piece` is still for a
+piece loose by itself only.
+
+`link_limits` also holds every kind of link by what is left unburnt
+where it is, which the support pass did by itself before: so hits and
+blasts now go by it too.
+
+Test bench: scene `tree` (last in the list): the same tree nailed
+(left) and grown (right). A ball of 34 kg at 25 m/s takes the nailed
+one to sticks and bounces off the grown one; at 50 m/s it knocks two
+branches off it at their knots, each falling whole. A blast of 2500 at
+its foot tears off all three branches whole and leaves the trunk.
+
+Not done: a log thinner at one end (a wish, for trunks that taper).
+
 ## The model
 
 Not a CAD grade simulation: if it shows in the game it is in, if it only

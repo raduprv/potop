@@ -743,6 +743,73 @@ static void build_house(float center_x, float center_z)
 	}
 }
 
+// A tree of short logs: a trunk of segments one on another and three
+// branches of two segments each. Joined by nails (as trees were made
+// before there was grown wood), or by fiber along the trunk and the
+// branches and a knot where a branch leaves the trunk.
+#define TREE_TRUNK_SEGMENTS 6
+#define TREE_BRANCH_COUNT 3
+#define TREE_BRANCH_SEGMENTS 2
+#define TREE_SEGMENT_HALF_LENGTH 0.45f
+#define TREE_TRUNK_RADIUS 0.12f
+#define TREE_BRANCH_RADIUS 0.05f
+#define TREE_TRUNK_COLOR 0x6B4A2E
+#define TREE_BRANCH_COLOR 0x7A5A38
+
+static void build_tree(float center_x, float center_z, bool is_grown)
+{
+	b3Quat upright = b3MakeQuatFromAxisAngle(make_vector(0.0f, 0.0f, 1.0f), PI * 0.5f);
+	wreck_link_type_t along_type = is_grown ? WRECK_LINK_FIBER : WRECK_LINK_NAILS;
+	wreck_link_type_t branch_type = is_grown ? WRECK_LINK_KNOT : WRECK_LINK_NAILS;
+	int trunk[TREE_TRUNK_SEGMENTS];
+	int segment;
+	int branch;
+
+	for (segment = 0; segment < TREE_TRUNK_SEGMENTS; segment++)
+	{
+		float y = TREE_SEGMENT_HALF_LENGTH * (2.0f * (float)segment + 1.0f);
+
+		trunk[segment] = wreck_model_add_log(&model, make_vector(center_x, y, center_z), upright, TREE_TRUNK_RADIUS, TREE_SEGMENT_HALF_LENGTH, WRECK_MATERIAL_WOOD, TREE_TRUNK_COLOR);
+		if (segment == 0)
+		{
+			// (The grown one is rooted: grown into the ground)
+			wreck_model_add_link(&model, trunk[segment], WRECK_GROUND, make_vector(center_x, 0.0f, center_z), is_grown ? WRECK_LINK_FIBER : WRECK_LINK_FOUNDATION);
+		}
+		else
+		{
+			wreck_model_add_link(&model, trunk[segment], trunk[segment - 1], make_vector(center_x, y - TREE_SEGMENT_HALF_LENGTH, center_z), along_type);
+		}
+	}
+	for (branch = 0; branch < TREE_BRANCH_COUNT; branch++)
+	{
+		// (From the third, fourth and fifth segments of the trunk, a
+		// third of a turn apart)
+		float angle = 2.0f * PI * (float)branch / (float)TREE_BRANCH_COUNT + 0.4f;
+		float out_x = cosf(angle);
+		float out_z = sinf(angle);
+		float y = TREE_SEGMENT_HALF_LENGTH * (2.0f * (float)(branch + 2) + 1.0f);
+		b3Quat rotation = b3MakeQuatFromAxisAngle(make_vector(0.0f, 1.0f, 0.0f), -angle);
+		int before = trunk[branch + 2];
+
+		for (segment = 0; segment < TREE_BRANCH_SEGMENTS; segment++)
+		{
+			float near_end = TREE_TRUNK_RADIUS + 2.0f * TREE_SEGMENT_HALF_LENGTH * (float)segment;
+			float middle = near_end + TREE_SEGMENT_HALF_LENGTH;
+			int piece = wreck_model_add_log(&model, make_vector(center_x + out_x * middle, y, center_z + out_z * middle), rotation, TREE_BRANCH_RADIUS, TREE_SEGMENT_HALF_LENGTH, WRECK_MATERIAL_WOOD, TREE_BRANCH_COLOR);
+
+			wreck_model_add_link(&model, piece, before, make_vector(center_x + out_x * near_end, y, center_z + out_z * near_end), segment == 0 ? branch_type : along_type);
+			before = piece;
+		}
+	}
+}
+
+static void build_tree_structures(void)
+{
+	// The nailed one, then the grown one: throw the same at both
+	build_tree(-3.0f, 0.0f, false);
+	build_tree(3.0f, 0.0f, true);
+}
+
 static void build_house_structures(void)
 {
 	build_house(0.0f, 0.0f);
@@ -967,6 +1034,29 @@ static bool bend_scene_open(void)
 	build_structures = build_bend_structures;
 	build_world();
 	return true;
+}
+
+static bool tree_scene_open(void)
+{
+	if (build_structures != build_tree_structures)
+	{
+		inspected_piece = -1;
+	}
+	build_structures = build_tree_structures;
+	build_world();
+	return true;
+}
+
+static void tree_scene_default_camera(soft_render_camera_t *camera)
+{
+	camera->eye[0] = 0.0f;
+	camera->eye[1] = 3.2f;
+	camera->eye[2] = 12.0f;
+	camera->target[0] = 0.0f;
+	camera->target[1] = 2.6f;
+	camera->target[2] = 0.0f;
+	camera->vertical_field_of_view_degrees = 60.0f;
+	camera->near_distance = 0.05f;
 }
 
 static void bend_scene_default_camera(soft_render_camera_t *camera)
@@ -1229,6 +1319,21 @@ const damage_scene_t bend_scene =
 	.open = bend_scene_open,
 	.close = cabin_scene_close,
 	.default_camera = bend_scene_default_camera,
+	.seek = cabin_scene_seek,
+	.draw = cabin_scene_draw,
+	.describe = cabin_scene_describe,
+	.checksum = cabin_scene_checksum,
+	.cast_ray = cabin_scene_cast_ray,
+	.inspect = cabin_scene_inspect,
+};
+
+const damage_scene_t tree_scene =
+{
+	.name = "tree",
+	.about = "two trees of short logs: the left one nailed together, the right one grown (fiber links, knots at the branches)",
+	.open = tree_scene_open,
+	.close = cabin_scene_close,
+	.default_camera = tree_scene_default_camera,
 	.seek = cabin_scene_seek,
 	.draw = cabin_scene_draw,
 	.describe = cabin_scene_describe,
