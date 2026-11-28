@@ -121,10 +121,13 @@ typedef enum
 static const char *const WEAPON_NAMES[WEAPON_COUNT] = { "wrecking ball", "bomb", "water", "bomb ball", "raise ground", "lower ground", "fire" };
 
 // The interface's buttons, left to right
-#define TOOLBAR_BUTTONS 6
-static const int TOOLBAR_WEAPONS[TOOLBAR_BUTTONS] = { WEAPON_BALL, WEAPON_BOMB_BALL, WEAPON_FIRE, WEAPON_WATER, WEAPON_RAISE, WEAPON_LOWER };
+// (the last is not a weapon: it opens and closes the world's numbers)
+#define TOOLBAR_BUTTONS 7
+#define TOOLBAR_SETTINGS 100
+static const int TOOLBAR_WEAPONS[TOOLBAR_BUTTONS] = { WEAPON_BALL, WEAPON_BOMB_BALL, WEAPON_FIRE, WEAPON_WATER, WEAPON_RAISE, WEAPON_LOWER,
+	TOOLBAR_SETTINGS };
 static const wb_icon_t TOOLBAR_ICONS[TOOLBAR_BUTTONS] = { WB_ICON_BALL, WB_ICON_BOMB_BALL, WB_ICON_FIRE, WB_ICON_WATER, WB_ICON_RAISE,
-	WB_ICON_LOWER };
+	WB_ICON_LOWER, WB_ICON_SETTINGS };
 
 #define IGNITE_RADIUS 0.6f
 // What a burning slice gives off, a second (fewer as the particles fill up)
@@ -1018,7 +1021,7 @@ static int run_shot(const options_t *options)
 		if (wb_ui_create(&ui) && wb_render_set_ui_atlas(render, ui.atlas, ui.atlas_width, ui.atlas_height))
 		{
 			wb_ui_layout(&ui, options->width, options->height, TOOLBAR_WEAPONS, TOOLBAR_ICONS, TOOLBAR_BUTTONS);
-			wb_render_set_ui(render, ui_vertices, wb_ui_build(&ui, WEAPON_BALL, -1.0f, -1.0f, ui_vertices, 1024));
+			wb_render_set_ui(render, ui_vertices, wb_ui_build(&ui, WEAPON_BALL, options->show_settings ? TOOLBAR_SETTINGS : -1, -1.0f, -1.0f, ui_vertices, 1024));
 		}
 		wb_ui_destroy(&ui);
 	}
@@ -1308,6 +1311,11 @@ static int run_window(const options_t *options)
 				float pixel_y = event.button.y * pixels_per_point;
 				int picked = wb_ui_button_at(&ui, pixel_x, pixel_y);
 
+				if (picked == TOOLBAR_SETTINGS)
+				{
+					settings.open = !settings.open;
+					continue;
+				}
 				if (picked >= 0)
 				{
 					weapon = (weapon_t)picked;
@@ -1570,7 +1578,8 @@ static int run_window(const options_t *options)
 			draw_brush(render, world, aim_point, brush_radius);
 		}
 		wb_render_set_ui(render, ui_vertices,
-			wb_ui_build(&ui, (int)weapon, mouse_x * pixels_per_point, mouse_y * pixels_per_point, ui_vertices, 1024));
+			wb_ui_build(&ui, (int)weapon, settings.open ? TOOLBAR_SETTINGS : -1, mouse_x * pixels_per_point, mouse_y * pixels_per_point, ui_vertices,
+				1024));
 		if (interface_ready)
 		{
 			wb_nuklear_draw(&nuklear, render);

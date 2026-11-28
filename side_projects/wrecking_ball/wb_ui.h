@@ -23,6 +23,7 @@ typedef enum
 	WB_ICON_WATER,
 	WB_ICON_RAISE,
 	WB_ICON_LOWER,
+	WB_ICON_SETTINGS,
 	WB_ICON_COUNT
 } wb_icon_t;
 
@@ -55,8 +56,9 @@ void wb_ui_layout(wb_ui_t *ui, int width, int height, const int *ids, const wb_i
 int wb_ui_button_at(const wb_ui_t *ui, float x, float y);
 // Whether a point is on the interface at all (a click there is not the world's)
 bool wb_ui_covers(const wb_ui_t *ui, float x, float y);
-// The quads to draw: the button with selected_id marked, the one under
-// (pointer_x, pointer_y) lit; how many vertices were written
-int wb_ui_build(const wb_ui_t *ui, int selected_id, float pointer_x, float pointer_y, wb_ui_vertex_t *vertices, int most);
+// The quads to draw: the buttons with selected_id and also_selected_id
+// marked (-1: none), the one under (pointer_x, pointer_y) lit; how many
+// vertices were written
+int wb_ui_build(const wb_ui_t *ui, int selected_id, int also_selected_id, float pointer_x, float pointer_y, wb_ui_vertex_t *vertices, int most);
 
 #endif

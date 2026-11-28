@@ -221,6 +221,26 @@ static paint_t paint_ground_tool(float x, float y, bool raise)
 	return paint;
 }
 
+// A cog: a ring with eight teeth round a hole
+static paint_t paint_settings(float x, float y)
+{
+	paint_t paint = { 0.0f, 0.0f, 0.0f, 0.0f };
+	float distance = hypotf(x - 0.5f, y - 0.5f);
+	float angle = atan2f(y - 0.5f, x - 0.5f);
+	// (the teeth: the edge out further where the cosine of 8 times the
+	// angle is high, squared off)
+	float tooth = SDL_clamp(SDL_cosf(8.0f * angle) * 3.0f, -1.0f, 1.0f);
+	float outer = 0.33f + 0.06f * tooth;
+
+	if (distance <= outer && distance >= 0.12f)
+	{
+		float shade = 0.85f + 0.15f * (0.5f - y);
+
+		lay_over(&paint, 0.78f * shade, 0.80f * shade, 0.84f * shade, 1.0f);
+	}
+	return paint;
+}
+
 static paint_t paint_slot(int slot, float x, float y)
 {
 	paint_t white = { 1.0f, 1.0f, 1.0f, 1.0f };
@@ -241,6 +261,8 @@ static paint_t paint_slot(int slot, float x, float y)
 		return paint_ground_tool(x, y, true);
 	case SLOT_FIRST_ICON + WB_ICON_LOWER:
 		return paint_ground_tool(x, y, false);
+	case SLOT_FIRST_ICON + WB_ICON_SETTINGS:
+		return paint_settings(x, y);
 	default:
 		return white;
 	}
@@ -386,7 +408,7 @@ static int put_quad(wb_ui_vertex_t *vertices, int count, int most, float x, floa
 	return count + 6;
 }
 
-int wb_ui_build(const wb_ui_t *ui, int selected_id, float pointer_x, float pointer_y, wb_ui_vertex_t *vertices, int most)
+int wb_ui_build(const wb_ui_t *ui, int selected_id, int also_selected_id, float pointer_x, float pointer_y, wb_ui_vertex_t *vertices, int most)
 {
 	int count = 0;
 	int hovered = wb_ui_button_at(ui, pointer_x, pointer_y);
@@ -402,7 +424,7 @@ int wb_ui_build(const wb_ui_t *ui, int selected_id, float pointer_x, float point
 		float shade = button->id == hovered ? 0.30f : 0.17f;
 		float inset = button->size * 0.1f;
 
-		if (button->id == selected_id)
+		if (button->id == selected_id || (also_selected_id >= 0 && button->id == also_selected_id))
 		{
 			float frame = button->size * 0.06f;
 
