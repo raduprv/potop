@@ -85,6 +85,8 @@ void soft_render_cylinder(soft_render_t *renderer, const float end_a[3], const f
 // `across` (any direction not along the axis): for a prism whose flat
 // sides must be where a collision shape's are
 void soft_render_prism(soft_render_t *renderer, const float end_a[3], const float end_b[3], const float across[3], float radius, int side_count, uint32_t color);
+// The same, tapering evenly from radius_a at end a to radius_b at end b
+void soft_render_tapered_prism(soft_render_t *renderer, const float end_a[3], const float end_b[3], const float across[3], float radius_a, float radius_b, int side_count, uint32_t color);
 void soft_render_sphere(soft_render_t *renderer, const float center[3], float radius, uint32_t color);
 // A flat checkered square at a height, to stand things on
 void soft_render_ground(soft_render_t *renderer, float center_x, float center_z, float height_y, float half_size, float tile_size, uint32_t color_a, uint32_t color_b);

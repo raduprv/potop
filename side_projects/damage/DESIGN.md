@@ -721,7 +721,16 @@ in no time. While a blast is worked out, only `blast_wood_reach`
 all of it. A blast of 728 at the foot now takes out the lowest segment
 and the tree comes down whole and lies in one long piece.
 
-Not done: a log thinner at one end (a wish, for trunks that taper).
+A log that tapers (`wreck_model_add_tapered_log`: radius_start at its
+-x end, radius_end at +x; `radius` stays, as the radius half way). By
+its radius where it happens: the collision hull, the mass, a cut (each
+part from its own end to the radius at the cut), bending along it (the
+radius there, cubed), the section of a grown link (the radius at the
+joint, so the thin end of a branch is the weak one). By its radius half
+way: water, air, fire, blast areas, and the support pass, which takes
+its weight at its middle though the thick end is heavier. The test
+bench's trees taper now (soft_render_tapered_prism).
+
 
 ## The model
 

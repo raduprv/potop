@@ -137,8 +137,13 @@ static void draw_burnt_piece(const wreck_model_t *model, soft_render_t *renderer
 			b3Vec3 end_b = b3Add(place, half_axis);
 			b3Vec3 first_corner = b3RotateVector(transform.q, make_vector(0.0f, cosf(LOG_FIRST_CORNER_RADIANS), sinf(LOG_FIRST_CORNER_RADIANS)));
 
-			thickness = 2.0f * piece->radius * left;
-			soft_render_prism(renderer, vector_floats(&end_a), vector_floats(&end_b), vector_floats(&first_corner), piece->radius * left, LOG_SIDE_COUNT, slice_color);
+			// (A log that tapers: the slice from its radius at one end of
+			// the slice to its radius at the other)
+			float radius_step = piece->long_axis >= 0 ? (piece->radius_end - piece->radius_start) / (float)piece->fire_slice_count : piece->radius_end - piece->radius_start;
+			float radius_a = piece->radius_start + radius_step * (piece->long_axis >= 0 ? (float)slice : 0.0f);
+
+			thickness = 2.0f * (radius_a + 0.5f * radius_step) * left;
+			soft_render_tapered_prism(renderer, vector_floats(&end_a), vector_floats(&end_b), vector_floats(&first_corner), radius_a * left, (radius_a + radius_step) * left, LOG_SIDE_COUNT, slice_color);
 		}
 		if (is_burning)
 		{
@@ -207,7 +212,7 @@ void damage_draw_solids(const wreck_model_t *model, soft_render_t *renderer, uin
 			b3Vec3 end_b = b3Add(transform.p, half_axis);
 			b3Vec3 first_corner = b3RotateVector(transform.q, make_vector(0.0f, cosf(LOG_FIRST_CORNER_RADIANS), sinf(LOG_FIRST_CORNER_RADIANS)));
 
-			soft_render_prism(renderer, vector_floats(&end_a), vector_floats(&end_b), vector_floats(&first_corner), piece->radius, LOG_SIDE_COUNT, color);
+			soft_render_tapered_prism(renderer, vector_floats(&end_a), vector_floats(&end_b), vector_floats(&first_corner), piece->radius_start, piece->radius_end, LOG_SIDE_COUNT, color);
 		}
 	}
 	for (i = 0; i < model->projectile_count; i++)

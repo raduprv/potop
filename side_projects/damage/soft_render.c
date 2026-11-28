@@ -754,6 +754,11 @@ void soft_render_box(soft_render_t *renderer, const float center[3], const float
 
 void soft_render_prism(soft_render_t *renderer, const float end_a[3], const float end_b[3], const float across[3], float radius, int side_count, uint32_t color)
 {
+	soft_render_tapered_prism(renderer, end_a, end_b, across, radius, radius, side_count, color);
+}
+
+void soft_render_tapered_prism(soft_render_t *renderer, const float end_a[3], const float end_b[3], const float across[3], float radius_a, float radius_b, int side_count, uint32_t color)
+{
 	float axis[3];
 	float first[3];
 	float second[3];
@@ -793,15 +798,15 @@ void soft_render_prism(soft_render_t *renderer, const float end_a[3], const floa
 	for (i = 0; i < side_count; i++)
 	{
 		float angle = 2.0f * PI * (float)i / (float)side_count;
-		float cosine = cosf(angle) * radius;
-		float sine = sinf(angle) * radius;
+		float cosine = cosf(angle);
+		float sine = sinf(angle);
 
 		for (k = 0; k < 3; k++)
 		{
 			float offset = first[k] * cosine + second[k] * sine;
 
-			ring_a[i][k] = end_a[k] + offset;
-			ring_b[i][k] = end_b[k] + offset;
+			ring_a[i][k] = end_a[k] + offset * radius_a;
+			ring_b[i][k] = end_b[k] + offset * radius_b;
 		}
 	}
 	for (i = 0; i < side_count; i++)

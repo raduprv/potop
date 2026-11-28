@@ -573,6 +573,13 @@ static void measure_piece(const wreck_model_t *model, wreck_piece_t *piece)
 		// (The prism's cross section: 12 triangles of two sides a radius,
 		// 30 degrees between them, 3 radius squared in all)
 		piece->mass = 3.0f * piece->radius * piece->radius * 2.0f * piece->half_length * model->settings.densities[piece->material];
+		if (piece->radius_start != piece->radius_end)
+		{
+			// (Tapering: the same with the square of the radius taken
+			// all along it)
+			piece->mass = (piece->radius_start * piece->radius_start + piece->radius_start * piece->radius_end + piece->radius_end * piece->radius_end)
+				* 2.0f * piece->half_length * model->settings.densities[piece->material];
+		}
 	}
 	for (k = 1; k < 3; k++)
 	{
@@ -685,6 +692,16 @@ static float fire_left_at(const wreck_piece_t *piece, b3Vec3 local_point)
 	return 1.0f - piece->burnt[fire_slice_along(piece, position)];
 }
 
+// A log's radius this far along it from its middle (meters, towards +x
+// of its own)
+static float log_radius_along(const wreck_piece_t *piece, float position)
+{
+	float share = piece->half_length > 0.0f ? 0.5f + 0.5f * position / piece->half_length : 0.5f;
+
+	share = share < 0.0f ? 0.0f : (share > 1.0f ? 1.0f : share);
+	return piece->radius_start + (piece->radius_end - piece->radius_start) * share;
+}
+
 // How far along a piece, from its middle, the middle of a slice is
 static float fire_slice_position(const wreck_piece_t *piece, int slice)
 {
@@ -733,11 +750,18 @@ int wreck_model_add_box(wreck_model_t *model, b3Vec3 position, b3Quat rotation, 
 
 int wreck_model_add_log(wreck_model_t *model, b3Vec3 position, b3Quat rotation, float radius, float half_length, wreck_material_t material, uint32_t color)
 {
+	return wreck_model_add_tapered_log(model, position, rotation, radius, radius, half_length, material, color);
+}
+
+int wreck_model_add_tapered_log(wreck_model_t *model, b3Vec3 position, b3Quat rotation, float radius_start, float radius_end, float half_length, wreck_material_t material, uint32_t color)
+{
 	int piece_index = add_piece(model, WRECK_PIECE_LOG, position, rotation, material, color);
 
 	if (piece_index >= 0)
 	{
-		model->pieces[piece_index].radius = radius;
+		model->pieces[piece_index].radius = 0.5f * (radius_start + radius_end);
+		model->pieces[piece_index].radius_start = radius_start;
+		model->pieces[piece_index].radius_end = radius_end;
 		model->pieces[piece_index].half_length = half_length;
 		measure_piece(model, &model->pieces[piece_index]);
 	}
@@ -798,7 +822,7 @@ int wreck_model_add_link(wreck_model_t *model, int piece_a, int piece_b, b3Vec3 
 
 // A log's collision shape: a prism along x (the world keeps its own copy
 // of a hull given to a shape, so the caller destroys this one)
-static b3HullData *create_log_hull(float radius, float half_length)
+static b3HullData *create_log_hull(float radius_start, float radius_end, float half_length)
 {
 	b3Vec3 points[LOG_SIDE_COUNT * 2];
 	int i;
@@ -806,11 +830,11 @@ static b3HullData *create_log_hull(float radius, float half_length)
 	for (i = 0; i < LOG_SIDE_COUNT; i++)
 	{
 		float angle = LOG_FIRST_CORNER_RADIANS + 2.0f * PI * (float)i / (float)LOG_SIDE_COUNT;
-		float y = radius * cosf(angle);
-		float z = radius * sinf(angle);
+		float y = cosf(angle);
+		float z = sinf(angle);
 
-		points[i * 2] = make_vector(-half_length, y, z);
-		points[i * 2 + 1] = make_vector(half_length, y, z);
+		points[i * 2] = make_vector(-half_length, radius_start * y, radius_start * z);
+		points[i * 2 + 1] = make_vector(half_length, radius_end * y, radius_end * z);
 	}
 	return b3CreateHull(points, LOG_SIDE_COUNT * 2, LOG_SIDE_COUNT * 2);
 }
@@ -840,7 +864,7 @@ static void add_piece_shape(const wreck_model_t *model, b3BodyId body, int piece
 	}
 	else
 	{
-		b3HullData *hull = create_log_hull(piece->radius - gap, piece->half_length - gap);
+		b3HullData *hull = create_log_hull(piece->radius_start - gap, piece->radius_end - gap, piece->half_length - gap);
 
 		if (hull != NULL)
 		{
@@ -1088,11 +1112,12 @@ static void rebuild_group(wreck_model_t *model, int old_group_index)
 	}
 }
 
-// A piece's section across its length, for a link of grown wood: its
+// A piece's section across its length, for a link of grown wood at
+// joint_point (in the building's frame; NULL: the piece as a whole): its
 // area (square meters), what stands for it against bending the way it is
 // weaker (depth squared times width, as in piece_section), and half its
 // length
-static void grown_section(const wreck_piece_t *piece, float *area, float *section, float *half_length)
+static void grown_section(const wreck_piece_t *piece, const b3Vec3 *joint_point, float *area, float *section, float *half_length)
 {
 	float half_sizes[3];
 	int longest = 0;
@@ -1114,6 +1139,12 @@ static void grown_section(const wreck_piece_t *piece, float *area, float *sectio
 	}
 	thin = half_sizes[(longest + 1) % 3];
 	wide = half_sizes[(longest + 2) % 3];
+	if (joint_point != NULL && piece->shape == WRECK_PIECE_LOG && piece->radius_start != piece->radius_end)
+	{
+		// (A log that tapers: as thick as it is at the joint)
+		thin = log_radius_along(piece, b3Dot(b3Sub(*joint_point, piece->local.p), piece_axis(piece)));
+		wide = thin;
+	}
 	if (thin > wide)
 	{
 		float swap = thin;
@@ -1156,12 +1187,12 @@ static void measure_grown_sides(wreck_model_t *model)
 		{
 			continue;
 		}
-		grown_section(&model->pieces[link->piece_a], &joint_area, &joint_section, &half_length);
+		grown_section(&model->pieces[link->piece_a], &link->local_point, &joint_area, &joint_section, &half_length);
 		if (link->piece_b != WRECK_GROUND)
 		{
 			float other_area;
 
-			grown_section(&model->pieces[link->piece_b], &other_area, &joint_section, &half_length);
+			grown_section(&model->pieces[link->piece_b], &link->local_point, &other_area, &joint_section, &half_length);
 			joint_area = other_area < joint_area ? other_area : joint_area;
 		}
 		for (side = 0; side < 2; side++)
@@ -1188,7 +1219,7 @@ static void measure_grown_sides(wreck_model_t *model)
 				float area;
 				float section;
 
-				grown_section(&model->pieces[current], &area, &section, &half_length);
+				grown_section(&model->pieces[current], NULL, &area, &section, &half_length);
 				link->grown_masses[side] += model->pieces[current].mass;
 				link->grown_lengths[side] += 2.0f * half_length * (area > joint_area ? joint_area / area : 1.0f);
 				for (k = model->piece_link_start[current]; k < model->piece_link_start[current + 1]; k++)
@@ -1274,12 +1305,12 @@ static float grown_side_mass(const wreck_model_t *model, const wreck_link_t *lin
 	{
 		return link->grown_masses[side];
 	}
-	grown_section(piece, &area, &section, &half_length);
+	grown_section(piece, &link->local_point, &area, &section, &half_length);
 	if (link->piece_b != WRECK_GROUND)
 	{
 		float other_area;
 
-		grown_section(&model->pieces[side == 0 ? link->piece_b : link->piece_a], &other_area, &section, &half_length);
+		grown_section(&model->pieces[side == 0 ? link->piece_b : link->piece_a], &link->local_point, &other_area, &section, &half_length);
 		area = other_area < area ? other_area : area;
 	}
 	near_mass = model->settings.densities[piece->material] * area * model->grown_reach;
@@ -1318,14 +1349,14 @@ static void link_limits(const wreck_model_t *model, const wreck_link_t *link, wr
 		float half_length;
 		float lengths;
 
-		grown_section(piece_a, &area, &section, &half_length);
+		grown_section(piece_a, &link->local_point, &area, &section, &half_length);
 		if (link->piece_b != WRECK_GROUND)
 		{
 			const wreck_piece_t *piece_b = &model->pieces[link->piece_b];
 			float other_area;
 			float other_section;
 
-			grown_section(piece_b, &other_area, &other_section, &half_length);
+			grown_section(piece_b, &link->local_point, &other_area, &other_section, &half_length);
 			area = other_area < area ? other_area : area;
 			section = other_section < section ? other_section : section;
 			// (Two materials grown together: the weaker)
@@ -1593,8 +1624,16 @@ static void cut_piece(wreck_model_t *model, int piece_index, float position)
 	}
 	else
 	{
+		// (A log that tapers: each part from its own end to the radius at
+		// the cut)
+		float radius_at_cut = log_radius_along(&whole, position);
+
 		piece->half_length = first_half;
+		piece->radius_end = radius_at_cut;
+		piece->radius = 0.5f * (piece->radius_start + piece->radius_end);
 		other_part->half_length = second_half;
+		other_part->radius_start = radius_at_cut;
+		other_part->radius = 0.5f * (other_part->radius_start + other_part->radius_end);
 	}
 	measure_piece(model, piece);
 	measure_piece(model, other_part);
@@ -2056,6 +2095,15 @@ static double piece_bending(const wreck_model_t *model, int piece_index, const d
 			// squared)
 			double left = is_burning_away ? 1.0 : 1.0 - (double)piece->burnt[fire_slice_along(piece, (float)position)];
 			double bent = bending / (strength * (double)piece_section(piece, push) * (left * left > (double)FIRE_LEFT_MIN ? left * left : (double)FIRE_LEFT_MIN));
+
+			if (piece->shape == WRECK_PIECE_LOG && piece->radius_start != piece->radius_end)
+			{
+				// (A log that tapers bears by its radius there, cubed,
+				// against the radius half way that its section is of)
+				double thinner = (double)log_radius_along(piece, (float)position) / (double)piece->radius;
+
+				bent /= thinner * thinner * thinner;
+			}
 
 			if (bent > worst_bent)
 			{

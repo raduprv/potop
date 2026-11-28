@@ -751,8 +751,11 @@ static void build_house(float center_x, float center_z)
 #define TREE_BRANCH_COUNT 3
 #define TREE_BRANCH_SEGMENTS 2
 #define TREE_SEGMENT_HALF_LENGTH 0.45f
-#define TREE_TRUNK_RADIUS 0.12f
-#define TREE_BRANCH_RADIUS 0.05f
+// (The trunk and each branch taper evenly from foot to tip)
+#define TREE_TRUNK_RADIUS_FOOT 0.16f
+#define TREE_TRUNK_RADIUS_TIP 0.07f
+#define TREE_BRANCH_RADIUS_FOOT 0.06f
+#define TREE_BRANCH_RADIUS_TIP 0.025f
 #define TREE_TRUNK_COLOR 0x6B4A2E
 #define TREE_BRANCH_COLOR 0x7A5A38
 
@@ -769,7 +772,10 @@ static void build_tree(float center_x, float center_z, bool is_grown)
 	{
 		float y = TREE_SEGMENT_HALF_LENGTH * (2.0f * (float)segment + 1.0f);
 
-		trunk[segment] = wreck_model_add_log(&model, make_vector(center_x, y, center_z), upright, TREE_TRUNK_RADIUS, TREE_SEGMENT_HALF_LENGTH, WRECK_MATERIAL_WOOD, TREE_TRUNK_COLOR);
+		float radius_step = (TREE_TRUNK_RADIUS_TIP - TREE_TRUNK_RADIUS_FOOT) / (float)TREE_TRUNK_SEGMENTS;
+		float radius_below = TREE_TRUNK_RADIUS_FOOT + radius_step * (float)segment;
+
+		trunk[segment] = wreck_model_add_tapered_log(&model, make_vector(center_x, y, center_z), upright, radius_below, radius_below + radius_step, TREE_SEGMENT_HALF_LENGTH, WRECK_MATERIAL_WOOD, TREE_TRUNK_COLOR);
 		if (segment == 0)
 		{
 			// (The grown one is rooted: grown into the ground)
@@ -790,12 +796,17 @@ static void build_tree(float center_x, float center_z, bool is_grown)
 		float y = TREE_SEGMENT_HALF_LENGTH * (2.0f * (float)(branch + 2) + 1.0f);
 		b3Quat rotation = b3MakeQuatFromAxisAngle(make_vector(0.0f, 1.0f, 0.0f), -angle);
 		int before = trunk[branch + 2];
+		// (The branch leaves the trunk's side, as thick as the trunk is
+		// half way up that segment)
+		float trunk_radius = TREE_TRUNK_RADIUS_FOOT + (TREE_TRUNK_RADIUS_TIP - TREE_TRUNK_RADIUS_FOOT) * ((float)branch + 2.5f) / (float)TREE_TRUNK_SEGMENTS;
+		float radius_step = (TREE_BRANCH_RADIUS_TIP - TREE_BRANCH_RADIUS_FOOT) / (float)TREE_BRANCH_SEGMENTS;
 
 		for (segment = 0; segment < TREE_BRANCH_SEGMENTS; segment++)
 		{
-			float near_end = TREE_TRUNK_RADIUS + 2.0f * TREE_SEGMENT_HALF_LENGTH * (float)segment;
+			float near_end = trunk_radius + 2.0f * TREE_SEGMENT_HALF_LENGTH * (float)segment;
+			float radius_near = TREE_BRANCH_RADIUS_FOOT + radius_step * (float)segment;
 			float middle = near_end + TREE_SEGMENT_HALF_LENGTH;
-			int piece = wreck_model_add_log(&model, make_vector(center_x + out_x * middle, y, center_z + out_z * middle), rotation, TREE_BRANCH_RADIUS, TREE_SEGMENT_HALF_LENGTH, WRECK_MATERIAL_WOOD, TREE_BRANCH_COLOR);
+			int piece = wreck_model_add_tapered_log(&model, make_vector(center_x + out_x * middle, y, center_z + out_z * middle), rotation, radius_near, radius_near + radius_step, TREE_SEGMENT_HALF_LENGTH, WRECK_MATERIAL_WOOD, TREE_BRANCH_COLOR);
 
 			wreck_model_add_link(&model, piece, before, make_vector(center_x + out_x * near_end, y, center_z + out_z * near_end), segment == 0 ? branch_type : along_type);
 			before = piece;

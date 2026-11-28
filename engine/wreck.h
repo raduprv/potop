@@ -216,7 +216,11 @@ typedef struct
 	wreck_piece_shape_t shape;
 	wreck_material_t material;
 	b3Vec3 half_extents;               // a box's
-	float radius;                      // a log's
+	float radius;                      // a log's: of one that tapers, half way along it
+	// A log's at its two ends (the end at -x of its own, and at +x): the
+	// same, or one that tapers evenly from one to the other
+	float radius_start;
+	float radius_end;
 	float half_length;                 // a log's
 	b3Transform local;                 // its place in the building's frame, which is its place in any body
 	int group;
@@ -448,6 +452,11 @@ void wreck_push_ball_by_fluids(const wreck_settings_t *settings, wreck_water_fun
 // other's side, not the one running past).
 int wreck_model_add_box(wreck_model_t *model, b3Vec3 position, b3Quat rotation, b3Vec3 half_extents, wreck_material_t material, uint32_t color);
 int wreck_model_add_log(wreck_model_t *model, b3Vec3 position, b3Quat rotation, float radius, float half_length, wreck_material_t material, uint32_t color);
+// A log that tapers evenly (the trunk of a cone): radius_start at the end
+// at -x of its own, radius_end at +x. It collides, weighs, is cut, bends
+// and is joined by grown wood by its radius where that happens; water,
+// air and fire take it by its radius half way along.
+int wreck_model_add_tapered_log(wreck_model_t *model, b3Vec3 position, b3Quat rotation, float radius_start, float radius_end, float half_length, wreck_material_t material, uint32_t color);
 int wreck_model_add_link(wreck_model_t *model, int piece_a, int piece_b, b3Vec3 point, wreck_link_type_t type);
 void wreck_model_finish(wreck_model_t *model);
 
