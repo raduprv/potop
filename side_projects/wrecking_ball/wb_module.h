@@ -39,6 +39,8 @@
 //   logcabin: a small log cabin, a board roof running out far front and
 //        back (a porch on two posts; the woodpile behind), a stone chimney,
 //        a chopping block with an axe.
+//   stilthouse: a board-clad hut on a deck on nine braced stilts, a
+//        railing, a ladder up, a little boat beside.
 
 #ifndef WB_MODULE_H
 #define WB_MODULE_H

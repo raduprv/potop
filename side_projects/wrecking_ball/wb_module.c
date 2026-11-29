@@ -2435,6 +2435,158 @@ static void make_log_cabin(making_t *making)
 }
 
 // ---------------------------------------------------------------------------
+// The stilt house
+
+// A ladder leaning from the ground up to a height, its foot out along z
+static void add_ladder(making_t *making, float x, float foot_z, float top_z, float top_y)
+{
+	const float side_way[3] = { 1.0f, 0.0f, 0.0f };
+	int rungs = (int)SDL_ceilf(top_y / 0.3f);
+
+	for (int stringer = -1; stringer <= 1; stringer += 2)
+	{
+		const float from[3] = { x + stringer * 0.3f, 0.0f, foot_z };
+		const float to[3] = { x + stringer * 0.3f, top_y, top_z };
+
+		add_beam(making, WRECK_MATERIAL_WOOD, from, to, 0.08f, 0.05f, side_way);
+	}
+	for (int rung = 1; rung < rungs; rung++)
+	{
+		float share = (float)rung / rungs;
+
+		add_box(making, WRECK_MATERIAL_WOOD, 0.55f, 0.04f, 0.04f, x, share * top_y + 0.06f, foot_z + share * (top_z - foot_z) + (foot_z > top_z ? -0.065f : 0.065f));
+	}
+}
+
+// A hut on a deck on nine stilts (braced crosswise in its outer faces), a
+// railing round the deck, a ladder up, a little boat beside
+static void make_stilt_house(making_t *making)
+{
+	const float stilt_radius = 0.14f;
+	const float stilt_top = 2.4f;
+	const float stilts_x[3] = { -2.2f, 0.0f, 2.2f };
+	const float stilts_z[3] = { -2.0f, 0.0f, 2.0f };
+	const float beam = 0.2f;
+	float deck_top = stilt_top + beam + 0.03f;
+	const float deck_half_x = 2.6f;
+	const float deck_half_z = 2.3f;
+	const float hut_x = 1.6f;          // the hut's frame's lines
+	const float hut_z = 1.4f;
+	float sill_top = deck_top + FRAME_TIMBER;
+	float plate_bottom = sill_top + 2.2f;
+	float walls_top = plate_bottom + FRAME_TIMBER;
+	const opening_t front[2] = { { -0.4f, 0.4f, sill_top, sill_top + 1.9f }, { 0.75f, 1.25f, sill_top + 1.0f, sill_top + 1.6f } };
+	const opening_t back[1] = { { 0.4f, 0.9f, sill_top + 1.0f, sill_top + 1.6f } };
+	const opening_t side[1] = { { 0.35f, 0.85f, sill_top + 1.0f, sill_top + 1.6f } };
+	gable_roof_t roof;
+
+	// Stilts, beams across their tops, braces, the deck
+	for (int i = 0; i < 9; i++)
+	{
+		add_upright_log(making, stilts_x[i % 3], stilts_z[i / 3], 0.0f, stilt_top, stilt_radius);
+	}
+	for (int row = 0; row < 3; row++)
+	{
+		add_wall_box(making, WRECK_MATERIAL_WOOD, straight_wall(0, stilts_z[row]), -deck_half_x + 0.1f, deck_half_x - 0.1f, stilt_top, beam, beam);
+	}
+	for (int face = 0; face < 4; face++)
+	{
+		bool along_x = face < 2;
+		float sign = (face % 2) == 0 ? 1.0f : -1.0f;
+		const float *positions = along_x ? stilts_x : stilts_z;
+		float line = along_x ? sign * stilts_z[2] : sign * stilts_x[2];
+		const float out[3] = { along_x ? 0.0f : sign, 0.0f, along_x ? sign : 0.0f };
+
+		for (int bay = 0; bay < 2; bay++)
+		{
+			for (int brace = 0; brace < 2; brace++)
+			{
+				float offset = line + sign * (stilt_radius + 0.03f + brace * 0.06f);
+				float start = brace == 0 ? positions[bay] : positions[bay + 1];
+				float finish = brace == 0 ? positions[bay + 1] : positions[bay];
+				const float from[3] = { along_x ? start : offset, 0.2f, along_x ? offset : start };
+				const float to[3] = { along_x ? finish : offset, stilt_top - 0.15f, along_x ? offset : finish };
+
+				add_beam(making, WRECK_MATERIAL_WOOD, from, to, 0.1f, 0.05f, out);
+			}
+		}
+	}
+	for (int board = 0; board < 21; board++)
+	{
+		float width = 2.0f * deck_half_x / 21.0f;
+
+		add_wall_box(making, WRECK_MATERIAL_WOOD, straight_wall(2, -deck_half_x + (board + 0.5f) * width), -deck_half_z, deck_half_z,
+			stilt_top + beam, 0.03f, width);
+	}
+	// The railing: posts at the corners and the sides' middles, rails on
+	// them (the front's middle open for the ladder)
+	{
+		const float post_size = 0.08f;
+		const float post_height = 0.9f;
+		float rail_x = deck_half_x - 0.05f;
+		float rail_z = deck_half_z - 0.05f;
+		float rail_bottom = deck_top + post_height;
+		const float posts[8][2] = {
+			{ -rail_x, -rail_z }, { 0.0f, -rail_z }, { rail_x, -rail_z }, { -rail_x, 0.0f },
+			{ rail_x, 0.0f }, { -rail_x, rail_z }, { -0.45f, rail_z }, { rail_x, rail_z },
+		};
+
+		for (int post = 0; post < 8; post++)
+		{
+			add_box(making, WRECK_MATERIAL_WOOD, post_size, post_height, post_size, posts[post][0], deck_top + 0.5f * post_height, posts[post][1]);
+		}
+		add_box(making, WRECK_MATERIAL_WOOD, 2.0f * rail_x + 0.08f, 0.06f, 0.08f, 0.0f, rail_bottom + 0.03f, -rail_z);
+		add_box(making, WRECK_MATERIAL_WOOD, 0.08f, 0.06f, 2.0f * rail_z, -rail_x, rail_bottom + 0.03f, 0.0f);
+		add_box(making, WRECK_MATERIAL_WOOD, 0.08f, 0.06f, 2.0f * rail_z, rail_x, rail_bottom + 0.03f, 0.0f);
+		add_box(making, WRECK_MATERIAL_WOOD, rail_x - 0.45f + 0.04f, 0.06f, 0.08f, -0.5f * (rail_x + 0.45f), rail_bottom + 0.03f, rail_z);
+		// (on the right, a post where the opening ends)
+		add_box(making, WRECK_MATERIAL_WOOD, post_size, post_height, post_size, 0.45f, deck_top + 0.5f * post_height, rail_z);
+		add_box(making, WRECK_MATERIAL_WOOD, rail_x - 0.45f + 0.04f, 0.06f, 0.08f, 0.5f * (rail_x + 0.45f), rail_bottom + 0.03f, rail_z);
+	}
+	// The hut: a board-clad frame on the deck, a door, little windows
+	frame_rings(making, hut_x, hut_z, deck_top, plate_bottom);
+	board_clad_wall(making, straight_wall(0, hut_z), 0.0f, 1.0f, -hut_x, hut_x, sill_top, plate_bottom, deck_top, walls_top - 0.03f, 2, true, front, 2);
+	board_clad_wall(making, straight_wall(0, -hut_z), 0.0f, -1.0f, -hut_x, hut_x, sill_top, plate_bottom, deck_top, walls_top - 0.03f, 2, true, back, 1);
+	board_clad_wall(making, straight_wall(2, -hut_x), -1.0f, 0.0f, -hut_z, hut_z, sill_top, plate_bottom, deck_top, walls_top - 0.03f, 2, false, side, 1);
+	board_clad_wall(making, straight_wall(2, hut_x), 1.0f, 0.0f, -hut_z, hut_z, sill_top, plate_bottom, deck_top, walls_top - 0.03f, 2, false, side, 1);
+	board_leaf(making, straight_wall(0, hut_z), 0.0f, -1.0f, front[0].from + 0.02f, front[0].to - 0.02f, sill_top, front[0].top - 0.02f);
+	{
+		// (the panes in the boards' holes, on the board under each)
+		float out = 0.5f * FRAME_TIMBER + 0.5f * CLAD_THICKNESS;
+
+		add_pane(making, moved_out(straight_wall(0, hut_z), 0.0f, 1.0f, out), &front[1]);
+		add_pane(making, moved_out(straight_wall(0, -hut_z), 0.0f, -1.0f, out), &back[0]);
+		add_pane(making, moved_out(straight_wall(2, -hut_x), -1.0f, 0.0f, out), &side[0]);
+		add_pane(making, moved_out(straight_wall(2, hut_x), 1.0f, 0.0f, out), &side[0]);
+	}
+	roof.ridge_axis = 0;
+	roof.edge = hut_z + 0.5f * FRAME_TIMBER;
+	roof.walls_top = walls_top;
+	roof.from = -hut_x - 0.4f;
+	roof.to = hut_x + 0.4f;
+	roof.rafter_count = 5;
+	roof.rafter_from = -hut_x;
+	roof.rafter_to = hut_x;
+	roof.gable_at = hut_x;
+	roof.board_rows = 7;
+	roof.tiled = false;
+	roof.board_material = WRECK_MATERIAL_WOOD;
+	roof.board_thickness = 0.025f;
+	roof.board_pieces = 1;
+	roof.overhang = 0.35f;
+	roof.pitch_degrees = 40.0f;
+	gable_roof(making, &roof);
+	// The ladder up to the deck's front, through the railing's opening
+	add_ladder(making, 0.0f, deck_half_z + 1.4f, deck_half_z + 0.05f, deck_top);
+	// A little boat on the ground beside: a bottom, sides, ends
+	add_box(making, WRECK_MATERIAL_WOOD, 0.8f, 0.04f, 3.0f, 4.2f, 0.02f, 0.0f);
+	add_box(making, WRECK_MATERIAL_WOOD, 0.04f, 0.35f, 3.0f, 4.2f - 0.42f, 0.04f + 0.175f, 0.0f);
+	add_box(making, WRECK_MATERIAL_WOOD, 0.04f, 0.35f, 3.0f, 4.2f + 0.42f, 0.04f + 0.175f, 0.0f);
+	add_box(making, WRECK_MATERIAL_WOOD, 0.8f, 0.35f, 0.04f, 4.2f, 0.04f + 0.175f, 1.52f);
+	add_box(making, WRECK_MATERIAL_WOOD, 0.8f, 0.35f, 0.04f, 4.2f, 0.04f + 0.175f, -1.52f);
+}
+
+// ---------------------------------------------------------------------------
 
 bool wb_module_make(wb_build_t *build, const wb_world_t *world, const char *name)
 {
@@ -2457,6 +2609,7 @@ bool wb_module_make(wb_build_t *build, const wb_world_t *world, const char *name
 		{ "townhouse", make_townhouse },
 		{ "barn", make_barn },
 		{ "logcabin", make_log_cabin },
+		{ "stilthouse", make_stilt_house },
 	};
 	int found = -1;
 
@@ -2470,7 +2623,7 @@ bool wb_module_make(wb_build_t *build, const wb_world_t *world, const char *name
 	if (found < 0)
 	{
 		SDL_snprintf(build->message, sizeof(build->message),
-			"No module '%s' (inn, mill, watchtower, greenhouse, keep, church, palisade, cottage, farmhouse, townhouse, barn, logcabin)", name);
+			"No module '%s' (inn, mill, watchtower, greenhouse, keep, church, palisade, cottage, farmhouse, townhouse, barn, logcabin, stilthouse)", name);
 		return false;
 	}
 	wb_build_clear(build);
