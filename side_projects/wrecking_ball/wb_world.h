@@ -45,6 +45,23 @@ typedef struct
 	b3Vec3 last_velocity;
 } wb_ball_t;
 
+// A cutting charge stuck on a piece: when set off, the piece it is on is
+// shattered (taken out of its model, as a crushed one is) and a small
+// blast goes off round it. What a shaped charge does to a column: cut
+// through it where it is, without pushing it (a loaded column cannot be
+// pushed)
+#define WB_CHARGES_MAX 16
+#define WB_CHARGE_KILOGRAMS 1.5f             // the blast round it, for the rest (and how it looks)
+
+typedef struct
+{
+	bool used;
+	int building;
+	int piece;
+	float local_point[3];              // on the piece, in its own frame
+	float local_normal[3];             // out of its face there
+} wb_charge_t;
+
 typedef struct
 {
 	bool used;
@@ -78,7 +95,21 @@ typedef struct
 	// kilograms
 	float blasts[WB_BLASTS_KEPT][4];
 	int blast_count;
+	wb_charge_t charges[WB_CHARGES_MAX];
 } wb_world_t;
+
+// A cutting charge stuck on the first piece a ray from origin along
+// direction meets (through glass); false if it meets none, or there are
+// WB_CHARGES_MAX
+bool wb_world_place_charge(wb_world_t *world, const float origin[3], const float direction[3]);
+// How many charges are stuck on pieces
+int wb_world_charge_count(const wb_world_t *world);
+// Where a charge is now and how it is turned (its piece's turn), and its
+// own outward way; false if there is none there
+bool wb_world_charge_place(const wb_world_t *world, int index, float position[3], float rotation[4], float local_normal[3]);
+// Every charge set off: their pieces shattered, a small blast round each;
+// how many went off (the charges whose pieces are gone go with them)
+int wb_world_detonate_charges(wb_world_t *world);
 
 // The world with its ground; settings_path: an ini of the model's numbers
 // (data/wreck.ini, say; NULL or missing: the model's own)

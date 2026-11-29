@@ -215,6 +215,7 @@ static void free_building(wb_building_t *building)
 void wb_world_clear(wb_world_t *world)
 {
 	clear_balls(world);
+	SDL_memset(world->charges, 0, sizeof(world->charges));
 	for (int b = 0; b < WB_BUILDINGS_MAX; b++)
 	{
 		free_building(&world->buildings[b]);
@@ -343,6 +344,14 @@ void wb_world_remove_building(wb_world_t *world, int number)
 		if (world->balls[i].used)
 		{
 			wreck_model_remove_projectile(world->buildings[number].model, world->balls[i].body);
+		}
+	}
+	// (and the charges on it)
+	for (int i = 0; i < WB_CHARGES_MAX; i++)
+	{
+		if (world->charges[i].used && world->charges[i].building == number)
+		{
+			world->charges[i].used = false;
 		}
 	}
 	free_building(&world->buildings[number]);
@@ -765,6 +774,147 @@ void wb_world_blast(wb_world_t *world, const float position[3], float kilograms)
 				world->frame_index);
 		}
 	}
+}
+
+// ---------------------------------------------------------------------------
+// Cutting charges
+
+bool wb_world_place_charge(wb_world_t *world, const float origin[3], const float direction[3])
+{
+	const float reach = 200.0f;
+	b3Vec3 from = { origin[0], origin[1], origin[2] };
+	b3RayResult result;
+	wreck_model_t *model;
+	int slot = -1;
+
+	// The first piece the ray meets that is not glass (through a window,
+	// onto what holds the building up)
+	for (int tries = 0;; tries++)
+	{
+		int piece;
+
+		result = b3World_CastRayClosest(world->world, from, (b3Vec3){ direction[0] * reach, direction[1] * reach, direction[2] * reach },
+			b3DefaultQueryFilter());
+		if (!result.hit)
+		{
+			return false;
+		}
+		model = wreck_shape_model(result.shapeId);
+		piece = model != NULL ? wreck_model_shape_piece(model, result.shapeId) : -1;
+		if (piece < 0 || model->pieces[piece].material != WRECK_MATERIAL_GLASS || tries >= 8)
+		{
+			break;
+		}
+		from = (b3Vec3){ result.point.x + direction[0] * 0.05f, result.point.y + direction[1] * 0.05f, result.point.z + direction[2] * 0.05f };
+	}
+	for (int i = 0; i < WB_CHARGES_MAX && slot < 0; i++)
+	{
+		slot = world->charges[i].used ? -1 : i;
+	}
+	if (model == NULL || slot < 0)
+	{
+		return false;
+	}
+	for (int b = 0; b < WB_BUILDINGS_MAX; b++)
+	{
+		if (world->buildings[b].used && world->buildings[b].model == model)
+		{
+			int piece = wreck_model_shape_piece(model, result.shapeId);
+			b3Transform transform;
+			b3Vec3 local_point;
+			b3Vec3 local_normal;
+			wb_charge_t *charge = &world->charges[slot];
+
+			if (piece < 0)
+			{
+				return false;
+			}
+			transform = wreck_model_piece_transform(model, piece);
+			local_point = b3InvTransformPoint(transform, result.point);
+			local_normal = b3InvRotateVector(transform.q, result.normal);
+			charge->used = true;
+			charge->building = b;
+			charge->piece = piece;
+			charge->local_point[0] = local_point.x;
+			charge->local_point[1] = local_point.y;
+			charge->local_point[2] = local_point.z;
+			charge->local_normal[0] = local_normal.x;
+			charge->local_normal[1] = local_normal.y;
+			charge->local_normal[2] = local_normal.z;
+			return true;
+		}
+	}
+	return false;
+}
+
+int wb_world_charge_count(const wb_world_t *world)
+{
+	int count = 0;
+
+	for (int i = 0; i < WB_CHARGES_MAX; i++)
+	{
+		count += world->charges[i].used ? 1 : 0;
+	}
+	return count;
+}
+
+// A charge's piece still there (not crushed, not fallen off the world)
+static bool charge_piece_there(const wb_world_t *world, const wb_charge_t *charge)
+{
+	const wb_building_t *building = &world->buildings[charge->building];
+
+	return charge->used && building->used && charge->piece < building->model->piece_count
+		&& building->model->pieces[charge->piece].group != WRECK_GONE && !building->model->pieces[charge->piece].crushed;
+}
+
+bool wb_world_charge_place(const wb_world_t *world, int index, float position[3], float rotation[4], float local_normal[3])
+{
+	const wb_charge_t *charge = &world->charges[index];
+	b3Transform transform;
+	b3Vec3 point;
+
+	if (index < 0 || index >= WB_CHARGES_MAX || !charge_piece_there(world, charge))
+	{
+		return false;
+	}
+	transform = wreck_model_piece_transform(world->buildings[charge->building].model, charge->piece);
+	point = b3TransformPoint(transform, (b3Vec3){ charge->local_point[0], charge->local_point[1], charge->local_point[2] });
+	position[0] = point.x;
+	position[1] = point.y;
+	position[2] = point.z;
+	rotation[0] = transform.q.v.x;
+	rotation[1] = transform.q.v.y;
+	rotation[2] = transform.q.v.z;
+	rotation[3] = transform.q.s;
+	SDL_memcpy(local_normal, charge->local_normal, sizeof(charge->local_normal));
+	return true;
+}
+
+int wb_world_detonate_charges(wb_world_t *world)
+{
+	float points[WB_CHARGES_MAX][3];
+	int count = 0;
+
+	// Their pieces shattered first (all at once, as the charges go off
+	// together), then the blasts round them
+	for (int i = 0; i < WB_CHARGES_MAX; i++)
+	{
+		wb_charge_t *charge = &world->charges[i];
+		float rotation[4];
+		float normal[3];
+
+		if (wb_world_charge_place(world, i, points[count], rotation, normal))
+		{
+			wreck_model_drop_piece(world->buildings[charge->building].model, charge->piece);
+			count++;
+		}
+		charge->used = false;
+	}
+	for (int i = 0; i < count; i++)
+	{
+		wb_world_blast(world, points[i], WB_CHARGE_KILOGRAMS);
+	}
+	return count;
 }
 
 int wb_world_ignite(wb_world_t *world, const float position[3], float radius)

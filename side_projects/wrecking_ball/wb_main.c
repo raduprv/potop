@@ -25,6 +25,10 @@
 //   --ignite-at N       set the building's first piece of wood alight at frame N
 //   --water-blast-at N  a blast 50 cm up, 8 m off the building's side, at frame N
 //   --bomb-at N         throw a bomb ball from the camera at the building at frame N
+//   --charge-ray EX EY EZ DX DY DZ
+//                       a cutting charge stuck at the start on the piece the ray
+//                       from E along D meets (through glass); up to 16
+//   --detonate-at N     the charges set off at frame N
 //   --build-test N      the builder tried: a little thing built by aiming from
 //                       above (1: shown as a draft, with its ghost; 2: put up;
 //                       3: all of it selected, laid on its side, then put up;
@@ -103,6 +107,9 @@ typedef struct
 	int flood_frame;
 	int pour_frame;
 	int bomb_frame;
+	int charge_count;                  // cutting charges stuck by rays at the start (--charge-ray), set off at detonate_frame
+	float charge_rays[WB_CHARGES_MAX][6];
+	int detonate_frame;
 	bool show_settings;                // the settings window in the picture
 	int build_test;                    // a little thing built by aiming from above: 1 drawn as a draft, 2 put up
 	const char *module_name;           // a construction made by code (wb_module.h), saved and put up
@@ -131,20 +138,23 @@ typedef enum
 	WEAPON_RAISE,                      // the ground raised under the cursor while held
 	WEAPON_LOWER,
 	WEAPON_FIRE,                       // what can burn set alight where it points
+	WEAPON_CHARGE,                     // cutting charges stuck on pieces, set off together (the detonator)
 	WEAPON_COUNT
 } weapon_t;
 
-static const char *const WEAPON_NAMES[WEAPON_COUNT] = { "wrecking ball", "bomb", "water", "bomb ball", "raise ground", "lower ground", "fire" };
+static const char *const WEAPON_NAMES[WEAPON_COUNT] = { "wrecking ball", "bomb", "water", "bomb ball", "raise ground", "lower ground", "fire",
+	"cutting charge" };
 
 // The interface's buttons, left to right
-// (the last two are not weapons: building on and off, the world's numbers)
-#define TOOLBAR_BUTTONS 8
+// (not weapons: the detonator, building on and off, the world's numbers)
+#define TOOLBAR_BUTTONS 10
 #define TOOLBAR_SETTINGS 100
 #define TOOLBAR_BUILD 101
-static const int TOOLBAR_WEAPONS[TOOLBAR_BUTTONS] = { WEAPON_BALL, WEAPON_BOMB_BALL, WEAPON_FIRE, WEAPON_WATER, WEAPON_RAISE, WEAPON_LOWER,
-	TOOLBAR_BUILD, TOOLBAR_SETTINGS };
-static const wb_icon_t TOOLBAR_ICONS[TOOLBAR_BUTTONS] = { WB_ICON_BALL, WB_ICON_BOMB_BALL, WB_ICON_FIRE, WB_ICON_WATER, WB_ICON_RAISE,
-	WB_ICON_LOWER, WB_ICON_BUILD, WB_ICON_SETTINGS };
+#define TOOLBAR_DETONATE 102
+static const int TOOLBAR_WEAPONS[TOOLBAR_BUTTONS] = { WEAPON_BALL, WEAPON_BOMB_BALL, WEAPON_CHARGE, TOOLBAR_DETONATE, WEAPON_FIRE, WEAPON_WATER,
+	WEAPON_RAISE, WEAPON_LOWER, TOOLBAR_BUILD, TOOLBAR_SETTINGS };
+static const wb_icon_t TOOLBAR_ICONS[TOOLBAR_BUTTONS] = { WB_ICON_BALL, WB_ICON_BOMB_BALL, WB_ICON_CHARGE, WB_ICON_DETONATE, WB_ICON_FIRE,
+	WB_ICON_WATER, WB_ICON_RAISE, WB_ICON_LOWER, WB_ICON_BUILD, WB_ICON_SETTINGS };
 
 #define IGNITE_RADIUS 0.6f
 // What a burning slice gives off, a second (fewer as the particles fill up)
@@ -567,6 +577,27 @@ static void draw_world(wb_render_t *render, const wb_world_t *world, const float
 			wb_render_add(render, WB_MESH_SPHERE, position, rotation, scale, ball->explosive ? 0x9a2418 : 0x45474a);
 		}
 	}
+	// The cutting charges, on their pieces: a little block flat on the
+	// face (thin along the piece's axis nearest the face's way out)
+	for (int i = 0; i < WB_CHARGES_MAX; i++)
+	{
+		float position[3];
+		float rotation[4];
+		float normal[3];
+
+		if (wb_world_charge_place(world, i, position, rotation, normal))
+		{
+			float scale[3] = { 0.09f, 0.09f, 0.09f };
+			int thin = 0;
+
+			for (int k = 1; k < 3; k++)
+			{
+				thin = SDL_fabsf(normal[k]) > SDL_fabsf(normal[thin]) ? k : thin;
+			}
+			scale[thin] = 0.035f;
+			wb_render_add(render, WB_MESH_BOX, position, rotation, scale, 0xd8c890);
+		}
+	}
 	// Where a blast would go (the cross, until there is an interface)
 	if (aim_point != NULL)
 	{
@@ -716,6 +747,7 @@ static bool read_options(int argument_count, char **arguments, options_t *option
 	options->flood_frame = -1;
 	options->pour_frame = -1;
 	options->bomb_frame = -1;
+	options->detonate_frame = -1;
 	options->water_blast_frame = -1;
 	options->ignite_frame = -1;
 	options->blast_kilograms = BLAST_KILOGRAMS;
@@ -813,6 +845,18 @@ static bool read_options(int argument_count, char **arguments, options_t *option
 		else if (strcmp(argument, "--water-blast-at") == 0 && has_value)
 		{
 			options->water_blast_frame = atoi(arguments[++i]);
+		}
+		else if (strcmp(argument, "--charge-ray") == 0 && i + 6 < argument_count && options->charge_count < WB_CHARGES_MAX)
+		{
+			for (int k = 0; k < 6; k++)
+			{
+				options->charge_rays[options->charge_count][k] = (float)atof(arguments[++i]);
+			}
+			options->charge_count++;
+		}
+		else if (strcmp(argument, "--detonate-at") == 0 && has_value)
+		{
+			options->detonate_frame = atoi(arguments[++i]);
 		}
 		else if (strcmp(argument, "--bomb-at") == 0 && has_value)
 		{
@@ -925,6 +969,23 @@ static void scripted_events(wb_world_t *world, const options_t *options, const f
 		wb_vector_subtract(center, camera->position, direction);
 		wb_vector_normalize(direction);
 		wb_world_throw_ball(world, camera->position, direction, BALL_SPEED);
+	}
+	if (world->frame_index == 0)
+	{
+		for (int c = 0; c < options->charge_count; c++)
+		{
+			float direction[3] = { options->charge_rays[c][3], options->charge_rays[c][4], options->charge_rays[c][5] };
+
+			wb_vector_normalize(direction);
+			if (!wb_world_place_charge(world, options->charge_rays[c], direction))
+			{
+				printf("charge %d: the ray meets no piece\n", c);
+			}
+		}
+	}
+	if (world->frame_index == options->detonate_frame)
+	{
+		printf("detonated %d charges\n", wb_world_detonate_charges(world));
 	}
 	if (world->frame_index == options->bomb_frame)
 	{
@@ -1488,6 +1549,11 @@ static int run_window(const options_t *options)
 				float pixel_y = event.button.y * pixels_per_point;
 				int picked = wb_ui_button_at(&ui, pixel_x, pixel_y);
 
+				if (picked == TOOLBAR_DETONATE)
+				{
+					wb_world_detonate_charges(world);
+					continue;
+				}
 				if (picked == TOOLBAR_SETTINGS)
 				{
 					settings.open = !settings.open;
@@ -1547,6 +1613,10 @@ static int run_window(const options_t *options)
 					{
 						wb_build_place(&build);
 					}
+				}
+				else if (weapon == WEAPON_CHARGE)
+				{
+					wb_world_place_charge(world, camera.position, aim_direction);
 				}
 				else if (weapon == WEAPON_WATER)
 				{
@@ -1773,6 +1843,14 @@ static int run_window(const options_t *options)
 				{
 					weapon = WEAPON_FIRE;
 				}
+				else if (key == SDLK_6)
+				{
+					weapon = WEAPON_CHARGE;
+				}
+				else if (!building && (key == SDLK_RETURN || key == SDLK_KP_ENTER))
+				{
+					wb_world_detonate_charges(world);
+				}
 				else if (key == SDLK_LEFTBRACKET)
 				{
 					brush_radius = SDL_max(brush_radius / 1.25f, 0.75f);
@@ -1959,9 +2037,9 @@ static int run_window(const options_t *options)
 			const char *name = strrchr(building_path, '/');
 			double fps = (double)frames_counted * 1e9 / (double)(now_ticks - title_ticks);
 
-			SDL_snprintf(title, sizeof(title), "WreckingBall - %s - %s x%d: %d pieces, %d links broken - water %.0f m3 - %.0f fps%s%s", WEAPON_NAMES[weapon],
-				name != NULL ? name + 1 : building_path, wb_world_building_count(world), wb_world_piece_count(world), wb_world_broken_link_count(world), world->water.total_volume, fps,
-				paused ? " - paused" : "", slow ? " - slow" : "");
+			SDL_snprintf(title, sizeof(title), "WreckingBall - %s (%d charges set) - %s x%d: %d pieces, %d links broken - water %.0f m3 - %.0f fps%s%s",
+				WEAPON_NAMES[weapon], wb_world_charge_count(world), name != NULL ? name + 1 : building_path, wb_world_building_count(world),
+				wb_world_piece_count(world), wb_world_broken_link_count(world), world->water.total_volume, fps, paused ? " - paused" : "", slow ? " - slow" : "");
 			SDL_SetWindowTitle(window, title);
 			title_ticks = now_ticks;
 			frames_counted = 0;

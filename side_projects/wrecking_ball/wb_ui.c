@@ -266,6 +266,70 @@ static paint_t paint_settings(float x, float y)
 	return paint;
 }
 
+// A cutting charge: a block of explosive, taped round, a little red light
+// on it
+static paint_t paint_charge(float x, float y)
+{
+	paint_t paint = { 0.0f, 0.0f, 0.0f, 0.0f };
+
+	if (x > 0.22f && x < 0.78f && y > 0.34f && y < 0.72f)
+	{
+		float shade = 0.85f + 0.3f * (0.53f - y);
+		bool tape = SDL_fabsf(x - 0.36f) < 0.035f || SDL_fabsf(x - 0.64f) < 0.035f;
+
+		if (tape)
+		{
+			lay_over(&paint, 0.22f * shade, 0.22f * shade, 0.24f * shade, 1.0f);
+		}
+		else
+		{
+			lay_over(&paint, 0.86f * shade, 0.78f * shade, 0.52f * shade, 1.0f);
+		}
+	}
+	// (the light, glowing)
+	{
+		float light = hypotf(x - 0.5f, y - 0.27f);
+
+		if (light < 0.11f)
+		{
+			float glow = 1.0f - light / 0.11f;
+
+			lay_over(&paint, 1.0f, 0.2f, 0.12f, glow * glow);
+		}
+		if (light < 0.045f)
+		{
+			lay_over(&paint, 1.0f, 0.55f, 0.45f, 1.0f);
+		}
+	}
+	return paint;
+}
+
+// The detonator: a box with a plunger's T handle on top
+static paint_t paint_detonate(float x, float y)
+{
+	paint_t paint = { 0.0f, 0.0f, 0.0f, 0.0f };
+
+	if (SDL_fabsf(x - 0.5f) < 0.035f && y > 0.24f && y < 0.5f)
+	{
+		lay_over(&paint, 0.70f, 0.72f, 0.75f, 1.0f);
+	}
+	if (SDL_fabsf(x - 0.5f) < 0.2f && SDL_fabsf(y - 0.24f) < 0.04f)
+	{
+		lay_over(&paint, 0.20f, 0.20f, 0.22f, 1.0f);
+	}
+	if (x > 0.24f && x < 0.76f && y > 0.5f && y < 0.8f)
+	{
+		float shade = 0.85f + 0.3f * (0.65f - y);
+
+		lay_over(&paint, 0.62f * shade, 0.46f * shade, 0.24f * shade, 1.0f);
+	}
+	if (SDL_fabsf(x - 0.5f) < 0.18f && SDL_fabsf(y - 0.62f) < 0.025f)
+	{
+		lay_over(&paint, 0.95f, 0.85f, 0.2f, 1.0f);
+	}
+	return paint;
+}
+
 static paint_t paint_slot(int slot, float x, float y)
 {
 	paint_t white = { 1.0f, 1.0f, 1.0f, 1.0f };
@@ -290,6 +354,10 @@ static paint_t paint_slot(int slot, float x, float y)
 		return paint_build(x, y);
 	case SLOT_FIRST_ICON + WB_ICON_SETTINGS:
 		return paint_settings(x, y);
+	case SLOT_FIRST_ICON + WB_ICON_CHARGE:
+		return paint_charge(x, y);
+	case SLOT_FIRST_ICON + WB_ICON_DETONATE:
+		return paint_detonate(x, y);
 	default:
 		return white;
 	}
