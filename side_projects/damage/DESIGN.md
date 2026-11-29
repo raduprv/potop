@@ -826,6 +826,20 @@ nails (tried: 10 and 30 times) changes nothing in it.
 
 `damage_shot` now prints the scene's status line after the picture's.
 
+Opus's `test_quarters` (the four-quarter floor, on main): the middle
+column fine at the first pass, crushed at the second with no link
+broken between. What happened between was 64 cuts: the first pass cut
+every column but the middle ones near its top. A column is a long
+piece; the floor's links turn it a little, and brick bears next to no
+bending, so `piece_bending` cut it; the cut stacks no longer carried
+anything and the middle one got the building. A piece pressed along its
+length now bears more bending, as a pressed link bears more tipping:
+what presses on the section times how far it is to its edge the way it
+is bent. test_quarters stands with nothing cut or broken; the old
+skyscraper no longer cuts its columns (its tiles still break the nails
+between them, and stay where they are); every scene of the bench at
+rest is exactly as before.
+
 The test bench can now put up a .wreck file (`--wreck PATH`, scene
 `file`), with the reader Opus moved to side_projects/common.
 

@@ -2219,7 +2219,11 @@ static double piece_bending(const wreck_model_t *model, int piece_index, const d
 			// (Where it has burnt it is thinner: by what is left of it,
 			// squared)
 			double left = is_burning_away ? 1.0 : 1.0 - (double)piece->burnt[fire_slice_along(piece, (float)position)];
-			double bent = bending / (strength * (double)piece_section(piece, push) * (left * left > (double)FIRE_LEFT_MIN ? left * left : (double)FIRE_LEFT_MIN));
+			double bears = strength * (double)piece_section(piece, push) * (left * left > (double)FIRE_LEFT_MIN ? left * left : (double)FIRE_LEFT_MIN);
+			// (How hard the piece is pressed along its length at this
+			// place: what acts on the part before it, towards the rest)
+			double pressed = force[0] * axis[0] + force[1] * axis[1] + force[2] * axis[2];
+			double bent;
 
 			if (piece->shape == WRECK_PIECE_LOG && piece->radius_start != piece->radius_end)
 			{
@@ -2227,9 +2231,19 @@ static double piece_bending(const wreck_model_t *model, int piece_index, const d
 				// against the radius half way that its section is of)
 				double thinner = (double)log_radius_along(piece, (float)position) / (double)piece->radius;
 
-				bent /= thinner * thinner * thinner;
+				bears *= thinner * thinner * thinner;
 			}
-
+			if (pressed > 0.0)
+			{
+				// Pressed along its length it bears more bending, as a
+				// link pressed bears more tipping: the load can move from
+				// the section's middle as far as its edge, the way it is
+				// bent, before the section opens. This is what holds a
+				// column of masonry, which bears next to no bending by
+				// itself, under the building it carries.
+				bears += pressed * (double)piece_reach(piece, push);
+			}
+			bent = bending / bears;
 			if (bent > worst_bent)
 			{
 				worst_bent = bent;
