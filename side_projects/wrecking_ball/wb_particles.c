@@ -62,6 +62,12 @@ void wb_particles_emit(wb_particles_t *particles, wb_particle_kind_t kind, const
 		particle->size = 0.025f + 0.02f * wb_particles_random(particles);
 		particle->velocity[1] = 1.5f + 1.5f * wb_particles_random(particles);
 		break;
+	case WB_PARTICLE_DUST:
+		spread = 0.9f;
+		particle->life_seconds = 1.2f + 1.0f * wb_particles_random(particles);
+		particle->size = scale * (0.3f + 0.2f * wb_particles_random(particles));
+		particle->velocity[1] = 0.2f + 0.4f * wb_particles_random(particles);
+		break;
 	default:
 		spread = 0.3f;
 		particle->life_seconds = 3.0f + 2.5f * wb_particles_random(particles);
@@ -98,6 +104,13 @@ void wb_particles_update(wb_particles_t *particles, float seconds)
 			// (tossed about: a wander that turns with its age)
 			particle->velocity[0] += SDL_sinf(particle->age_seconds * 7.0f + particle->seed * 40.0f) * 3.0f * seconds;
 			particle->velocity[2] += SDL_cosf(particle->age_seconds * 6.0f + particle->seed * 30.0f) * 3.0f * seconds;
+			break;
+		case WB_PARTICLE_DUST:
+			// (slowed by the air till it hangs)
+			for (int k = 0; k < 3; k++)
+			{
+				particle->velocity[k] *= 1.0f - SDL_min(2.0f * seconds, 1.0f);
+			}
 			break;
 		default:
 			// (slowed by the air, carried off by the breeze)
@@ -152,6 +165,18 @@ void wb_particles_draw(const wb_particles_t *particles, wb_render_t *render)
 			alpha = (1.0f - life) * (0.6f + 0.4f * SDL_sinf(particle->age_seconds * 25.0f + particle->seed * 60.0f));
 			wb_render_add_particle(render, true, particle->position, particle->size, color, alpha);
 			break;
+		case WB_PARTICLE_DUST:
+		{
+			float paleness = 0.32f + 0.1f * particle->seed;
+
+			color[0] = paleness * 1.05f;
+			color[1] = paleness * 0.95f;
+			color[2] = paleness * 0.82f;
+			size = particle->size * (1.0f + 2.5f * SDL_sqrtf(life));
+			alpha = 0.35f * (1.0f - life) * SDL_clamp(life * 8.0f, 0.0f, 1.0f);
+			wb_render_add_particle(render, false, particle->position, size, color, alpha);
+			break;
+		}
 		default:
 		{
 			float darkness = 0.09f + 0.06f * particle->seed;

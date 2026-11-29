@@ -19,7 +19,7 @@ SDL_LIBS := $(shell $(PKG_CONFIG) --libs sdl3 2>/dev/null)
 SDL_LIBRARY_DIRECTORY := $(shell $(PKG_CONFIG) --variable=libdir sdl3 2>/dev/null)
 CFLAGS += -std=c11 -Wall -Wextra -O2 -g -I$(THIRD_PARTY) -I$(THIRD_PARTY)/box3d/include -I$(ENGINE) -I$(COMMON) $(SDL_CFLAGS)
 
-SOURCES = wb_main.c wb_world.c wb_render.c wb_math.c wb_ini.c wb_effects.c wb_ui.c wb_particles.c wb_tree.c wb_nuklear.c wb_settings.c wb_build.c wb_module.c
+SOURCES = wb_main.c wb_world.c wb_render.c wb_math.c wb_ini.c wb_effects.c wb_ui.c wb_particles.c wb_tree.c wb_nuklear.c wb_settings.c wb_build.c wb_module.c wb_debris.c
 COMMON = ../common
 OBJECTS = $(SOURCES:%.c=build/%.o) build/shallow_water.o build/wreck_file.o build/wb_stb.o build/wreck.o build/nuklear.o
 HEADERS = $(wildcard *.h) $(wildcard $(COMMON)/*.h) $(ENGINE)/wreck.h

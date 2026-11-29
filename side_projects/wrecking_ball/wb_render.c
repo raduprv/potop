@@ -11,7 +11,7 @@
 #define PRISM_SIDES 12
 #define SPHERE_STACKS 12
 #define SPHERE_SLICES 16
-#define INSTANCES_MAX 16384
+#define INSTANCES_MAX 65536            // (the pieces and the debris)
 #define SHOCK_WAVES_MAX 4
 #define UI_VERTICES_MAX 4096
 #define PARTICLES_MAX 16384               // of each kind

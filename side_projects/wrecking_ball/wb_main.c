@@ -72,6 +72,7 @@
 
 #include "wb_build.h"
 #include "wb_module.h"
+#include "wb_debris.h"
 #include "wb_effects.h"
 #include "wb_ini.h"
 #include "wb_math.h"
@@ -748,8 +749,9 @@ static void emit_fire_particles(const wb_world_t *world, wb_particles_t *particl
 	}
 }
 
-// The world's new blasts to their looks
-static void start_blast_effects(wb_world_t *world, wb_effects_t *effects)
+// The world's new blasts to their looks, and the pieces shattered since to
+// debris (thrown off by the blasts)
+static void start_blast_effects(wb_world_t *world, wb_effects_t *effects, wb_debris_t *debris, wb_particles_t *particles)
 {
 	float blasts[WB_BLASTS_KEPT][4];
 	int count = wb_world_take_blasts(world, blasts);
@@ -758,6 +760,7 @@ static void start_blast_effects(wb_world_t *world, wb_effects_t *effects)
 	{
 		wb_effects_start(effects, blasts[i], blasts[i][3]);
 	}
+	wb_debris_watch(debris, world, (const float (*)[4])blasts, count, particles);
 }
 
 static void update_water(wb_render_t *render, const wb_world_t *world)
@@ -1097,6 +1100,8 @@ static int run_shot(const options_t *options)
 	wb_effects_t *effects = &effects_storage;
 	static wb_particles_t particles_storage;
 	wb_particles_t *particles = &particles_storage;
+	static wb_debris_t debris_storage;
+	wb_debris_t *debris = &debris_storage;
 	wb_render_t *render;
 	fly_camera_t camera;
 	wb_camera_t render_camera;
@@ -1248,10 +1253,11 @@ static int run_shot(const options_t *options)
 	{
 		scripted_events(world, options, &camera);
 		wb_world_step(world);
-		start_blast_effects(world, effects);
+		start_blast_effects(world, effects, debris, particles);
 		wb_effects_update(effects, 1.0f / (float)WB_WORLD_STEPS_PER_SECOND);
 		emit_fire_particles(world, particles, 1.0f / (float)WB_WORLD_STEPS_PER_SECOND);
 		wb_particles_update(particles, 1.0f / (float)WB_WORLD_STEPS_PER_SECOND);
+		wb_debris_update(debris, world, 1.0f / (float)WB_WORLD_STEPS_PER_SECOND);
 		if (options->trace && world->frame_index % (WB_WORLD_STEPS_PER_SECOND / 2) == 0)
 		{
 			print_fastest_piece(world);
@@ -1264,6 +1270,7 @@ static int run_shot(const options_t *options)
 	}
 	wb_effects_draw(effects, render);
 	wb_particles_draw(particles, render);
+	wb_debris_draw(debris, render);
 	update_water(render, world);
 	// (the interface too, as it would show)
 	{
@@ -1423,6 +1430,8 @@ static int run_window(const options_t *options)
 	wb_effects_t *effects = &effects_storage;
 	static wb_particles_t particles_storage;
 	wb_particles_t *particles = &particles_storage;
+	static wb_debris_t debris_storage;
+	wb_debris_t *debris = &debris_storage;
 	fly_camera_t camera;
 	bool running = true;
 	bool paused = false;
@@ -1897,6 +1906,7 @@ static int run_window(const options_t *options)
 					wb_world_reset_buildings(world);
 					wb_effects_clear(effects);
 					wb_particles_clear(particles);
+					wb_debris_clear(debris);
 					// (the draft, put up again as it was drafted)
 					if (draft_building >= 0)
 					{
@@ -2011,6 +2021,7 @@ static int run_window(const options_t *options)
 					wb_world_clear(world);
 					wb_effects_clear(effects);
 					wb_particles_clear(particles);
+					wb_debris_clear(debris);
 					draft_building = -1;
 				}
 				if (picked >= 0)
@@ -2039,6 +2050,7 @@ static int run_window(const options_t *options)
 				wb_world_reset_buildings(world);
 				wb_effects_clear(effects);
 				wb_particles_clear(particles);
+				wb_debris_clear(debris);
 				if (draft_building >= 0)
 				{
 					draft_building = wb_build_put_up(&build, world);
@@ -2132,10 +2144,11 @@ static int run_window(const options_t *options)
 			{
 				step_time_left = 0.0;
 			}
-			start_blast_effects(world, effects);
+			start_blast_effects(world, effects, debris, particles);
 			wb_effects_update(effects, (float)seconds * (slow ? 0.25f : 1.0f));
 			emit_fire_particles(world, particles, (float)seconds * (slow ? 0.25f : 1.0f));
 			wb_particles_update(particles, (float)seconds * (slow ? 0.25f : 1.0f));
+			wb_debris_update(debris, world, (float)seconds * (slow ? 0.25f : 1.0f));
 		}
 		aiming = wb_world_cast_ray(world, camera.position, aim_direction, 200.0f, aim_point);
 		draw_world(render, world, building ? NULL : (aiming ? aim_point : NULL));
@@ -2168,6 +2181,7 @@ static int run_window(const options_t *options)
 		}
 		wb_effects_draw(effects, render);
 		wb_particles_draw(particles, render);
+		wb_debris_draw(debris, render);
 		if (!paused || pouring)
 		{
 			update_water(render, world);

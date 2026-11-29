@@ -15,7 +15,8 @@ typedef enum
 {
 	WB_PARTICLE_FLAME,                 // a tongue of fire: rises fast, yellow to red, gone in under a second
 	WB_PARTICLE_EMBER,                 // a spark: small, bright, rises and wanders
-	WB_PARTICLE_SMOKE                  // a puff: rises slowly, grows, thins over seconds
+	WB_PARTICLE_SMOKE,                 // a puff: rises slowly, grows, thins over seconds
+	WB_PARTICLE_DUST                   // what a shattered piece leaves in the air: pale, spreads, settles in a second or two
 } wb_particle_kind_t;
 
 typedef struct
