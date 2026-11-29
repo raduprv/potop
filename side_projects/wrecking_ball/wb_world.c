@@ -425,6 +425,78 @@ int wb_world_add_building(wb_world_t *world, const char *path, float x, float z,
 	return number;
 }
 
+#define APART_METERS 1.0f             // kept between buildings, and from the ground's edge
+
+// Whether a box (on the ground, x and z) would stand in a building other than
+// one, or off the ground
+static bool box_taken(const wb_world_t *world, int skipped, float minimum_x, float maximum_x, float minimum_z, float maximum_z)
+{
+	float half = wb_world_terrain_half_size() - APART_METERS;
+
+	if (minimum_x < -half || maximum_x > half || minimum_z < -half || maximum_z > half)
+	{
+		return true;
+	}
+	for (int b = 0; b < WB_BUILDINGS_MAX; b++)
+	{
+		const wb_building_t *other = &world->buildings[b];
+
+		if (b == skipped || !other->used)
+		{
+			continue;
+		}
+		if (minimum_x < other->maximum[0] + APART_METERS && maximum_x > other->minimum[0] - APART_METERS
+			&& minimum_z < other->maximum[2] + APART_METERS && maximum_z > other->minimum[2] - APART_METERS)
+		{
+			return true;
+		}
+	}
+	return false;
+}
+
+int wb_world_add_building_apart(wb_world_t *world, const char *path, float x, float z, float yaw_radians)
+{
+	int number = wb_world_add_building(world, path, x, z, yaw_radians);
+	const wb_building_t *building;
+	float reach;
+
+	if (number < 0)
+	{
+		return number;
+	}
+	building = &world->buildings[number];
+	if (!box_taken(world, number, building->minimum[0], building->maximum[0], building->minimum[2], building->maximum[2]))
+	{
+		return number;
+	}
+	// Rings round the point, a meter apart, until a free place (the box moved
+	// there; taken up again there, on the ground's height)
+	reach = 2.0f * wb_world_terrain_half_size();
+	for (float distance = 1.0f; distance < reach; distance += 1.0f)
+	{
+		int directions = SDL_max(8, (int)(2.0f * SDL_PI_F * distance));
+
+		for (int d = 0; d < directions; d++)
+		{
+			float angle = 2.0f * SDL_PI_F * (float)d / (float)directions;
+			float offset_x = distance * SDL_cosf(angle);
+			float offset_z = distance * SDL_sinf(angle);
+
+			if (!box_taken(world, number, building->minimum[0] + offset_x, building->maximum[0] + offset_x,
+				building->minimum[2] + offset_z, building->maximum[2] + offset_z))
+			{
+				char kept_path[sizeof(building->path)];
+
+				SDL_strlcpy(kept_path, path, sizeof(kept_path));
+				wb_world_remove_building(world, number);
+				return wb_world_add_building(world, kept_path, x + offset_x, z + offset_z, yaw_radians);
+			}
+		}
+	}
+	SDL_Log("World: no free place for %s; it stands in another", path);
+	return number;
+}
+
 void wb_world_reset_buildings(wb_world_t *world)
 {
 	wb_building_t placed[WB_BUILDINGS_MAX];

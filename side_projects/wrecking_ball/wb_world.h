@@ -19,12 +19,12 @@
 #include "wreck.h"
 
 #define WB_WORLD_STEPS_PER_SECOND 60
-#define WB_TERRAIN_CELLS 128                 // a side, in cells
+#define WB_TERRAIN_CELLS 254                 // a side, in cells (127 m; the most 16 bit indices can draw)
 #define WB_TERRAIN_CELL_METERS 0.5f
 #define WB_TERRAIN_HEIGHT_MAX 20.0f          // how high and how deep the ground can be shaped
 #define WB_TERRAIN_DEPTH_MAX 10.0f
 #define WB_BALLS_MAX 8
-#define WB_BUILDINGS_MAX 16
+#define WB_BUILDINGS_MAX 32
 #define WB_BLASTS_KEPT 16
 #define WB_FALLEN_HEIGHT -30.0f             // what falls below this went off the world's edge: taken away
 #define WB_BOMB_RADIUS 0.2f
@@ -135,6 +135,10 @@ void wb_world_remove_building(wb_world_t *world, int number);
 // Every building and ball taken away
 void wb_world_clear(wb_world_t *world);
 // Every building again as it was placed (the balls cleared)
+// As wb_world_add_building, but moved out (the nearest free place round the
+// point) if it would stand in another building
+int wb_world_add_building_apart(wb_world_t *world, const char *path, float x, float z, float yaw_radians);
+
 void wb_world_reset_buildings(wb_world_t *world);
 
 int wb_world_building_count(const wb_world_t *world);

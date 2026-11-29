@@ -957,7 +957,7 @@ static void add_extra_buildings(wb_world_t *world, const options_t *options, con
 {
 	for (int i = 0; i < options->extra_building_count; i++)
 	{
-		wb_world_add_building(world, path, options->extra_buildings[i][0], options->extra_buildings[i][1],
+		wb_world_add_building_apart(world, path, options->extra_buildings[i][0], options->extra_buildings[i][1],
 			options->extra_buildings[i][2] * SDL_PI_F / 180.0f);
 	}
 }
@@ -1353,7 +1353,7 @@ static bool place_module(wb_world_t *world, const char *name, const float point[
 		return false;
 	}
 	SDL_snprintf(path, sizeof(path), "%s/%s.wreck", WB_CONSTRUCTIONS_FOLDER, name);
-	if (wb_world_add_building(world, path, point[0], point[2], 0.0f) < 0)
+	if (wb_world_add_building_apart(world, path, point[0], point[2], 0.0f) < 0)
 	{
 		return false;
 	}
@@ -1898,7 +1898,7 @@ static int run_window(const options_t *options)
 					{
 						float yaw = (float)SDL_rand(3600) * SDL_PI_F / 1800.0f;
 
-						if (wb_world_add_building(world, building_path, hit[0], hit[2], yaw) >= 0)
+						if (wb_world_add_building_apart(world, building_path, hit[0], hit[2], yaw) >= 0)
 						{
 							update_shadow_bounds(render, world);
 						}
