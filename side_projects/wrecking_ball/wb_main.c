@@ -1459,7 +1459,7 @@ static int run_window(const options_t *options)
 	uint64_t title_ticks = 0;
 	int frames_counted = 0;
 
-	window = SDL_CreateWindow("WreckingBall", 1280, 720, SDL_WINDOW_RESIZABLE | SDL_WINDOW_HIGH_PIXEL_DENSITY);
+	window = SDL_CreateWindow("WreckingBall", 1280, 720, SDL_WINDOW_RESIZABLE | SDL_WINDOW_HIGH_PIXEL_DENSITY | SDL_WINDOW_MAXIMIZED);
 	if (window == NULL || world == NULL)
 	{
 		SDL_Log("No window: %s", SDL_GetError());
