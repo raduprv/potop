@@ -23,6 +23,9 @@
 //        plinth, a steep board roof, a cross; in front a tall timber bell
 //        tower, the bell on a beam, a spire with four pinnacles; graves
 //        with wooden crosses, a fence round it all.
+//   palisade: a square of sharpened stakes, rails inside, a gate of two
+//        leaves between thick posts under a log, the watchtower in a
+//        corner.
 
 #ifndef WB_MODULE_H
 #define WB_MODULE_H

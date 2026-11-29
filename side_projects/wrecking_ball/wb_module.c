@@ -1531,6 +1531,125 @@ static void make_church(making_t *making)
 }
 
 // ---------------------------------------------------------------------------
+// The palisade
+
+#define PALISADE_HALF 7.0f             // its stakes' line, each way from the middle
+#define PALISADE_RADIUS 0.2f           // the stakes' (side by side, touching)
+#define PALISADE_HEIGHT 3.5f
+
+// What was made from the first piece on, moved along the ground
+static void move_pieces(making_t *making, int first, float x, float z)
+{
+	for (int p = first; p < making->draft->count; p++)
+	{
+		making->draft->pieces[p].position[0] += x;
+		making->draft->pieces[p].position[2] += z;
+	}
+}
+
+// A stake: a log, a little uneven in height, sharpened (a cone on it)
+static void palisade_stake(making_t *making, float x, float z, int number)
+{
+	// (the unevenness from its number: the same every time)
+	unsigned int hash = (unsigned int)number * 2654435761u;
+	float height = PALISADE_HEIGHT + 0.3f * ((float)((hash >> 16) & 0xff) / 255.0f - 0.5f);
+	const float upright[4] = { 0.0f, 0.0f, SDL_sqrtf(0.5f), SDL_sqrtf(0.5f) };
+	const float point[3] = { 0.45f, 2.0f * PALISADE_RADIUS, 0.05f };
+
+	add_upright_log(making, x, z, 0.0f, height, PALISADE_RADIUS);
+	add_piece(making, WB_SHAPE_LOG, WRECK_MATERIAL_WOOD, point, x, height + 0.5f * point[0], z, upright);
+}
+
+// Rails along the stakes' inner side at two heights, in lengths of about
+// three and a half meters, from one end to the other
+static void palisade_rails(making_t *making, int axis, float across, float from, float to)
+{
+	const float radius = 0.1f;
+	const float heights[2] = { 0.8f, 2.6f };
+	int lengths = (int)SDL_ceilf((to - from) / 3.5f);
+	float length = (to - from) / lengths;
+
+	for (int row = 0; row < 2; row++)
+	{
+		for (int piece = 0; piece < lengths; piece++)
+		{
+			add_log(making, axis, from + piece * length, from + (piece + 1) * length, radius, across, heights[row]);
+		}
+	}
+}
+
+static void make_palisade(making_t *making)
+{
+	const float spacing = 2.0f * PALISADE_RADIUS;
+	const float gate_post_radius = 0.25f;
+	const float gate_post_height = 4.2f;
+	float gate_post_x = 1.6f - gate_post_radius;
+	float gate_inside = gate_post_x - gate_post_radius;
+	float inner = PALISADE_HALF - PALISADE_RADIUS;
+	float rail_line = inner - 0.1f;
+	int front_count = (int)SDL_lroundf(2.0f * PALISADE_HALF / spacing) + 1;
+	int side_count = front_count - 2;
+	int number = 0;
+	int first;
+
+	// Stakes: the front and back ones from corner to corner, the sides'
+	// between them; none in the gate's way
+	for (int i = 0; i < front_count; i++)
+	{
+		float x = -PALISADE_HALF + i * spacing;
+
+		palisade_stake(making, x, -PALISADE_HALF, number++);
+		if (SDL_fabsf(x) > gate_post_x + gate_post_radius)
+		{
+			palisade_stake(making, x, PALISADE_HALF, number++);
+		}
+	}
+	for (int i = 0; i < side_count; i++)
+	{
+		float z = -PALISADE_HALF + (i + 1) * spacing;
+
+		palisade_stake(making, -PALISADE_HALF, z, number++);
+		palisade_stake(making, PALISADE_HALF, z, number++);
+	}
+	// Rails inside (the front's either side of the gate)
+	palisade_rails(making, 0, -rail_line, -rail_line + 0.1f, rail_line - 0.1f);
+	palisade_rails(making, 2, -rail_line, -rail_line + 0.1f, rail_line - 0.1f);
+	palisade_rails(making, 2, rail_line, -rail_line + 0.1f, rail_line - 0.1f);
+	palisade_rails(making, 0, rail_line, -rail_line + 0.1f, -gate_post_x - gate_post_radius);
+	palisade_rails(making, 0, rail_line, gate_post_x + gate_post_radius, rail_line - 0.1f);
+	// The gate: two thick posts, a log across their tops, two leaves of
+	// upright boards with bars across inside (standing on the ground:
+	// hung on the posts, they tilted them out of their neighbors' notches)
+	add_upright_log(making, -gate_post_x, PALISADE_HALF, 0.0f, gate_post_height, gate_post_radius);
+	add_upright_log(making, gate_post_x, PALISADE_HALF, 0.0f, gate_post_height, gate_post_radius);
+	add_log(making, 0, -gate_post_x - 0.4f, gate_post_x + 0.4f, 0.2f, PALISADE_HALF, gate_post_height + 0.2f);
+	for (int leaf = -1; leaf <= 1; leaf += 2)
+	{
+		const int boards = 4;
+		float width = gate_inside / boards;
+		const float leaf_bottom = 0.0f;
+		const float leaf_height = 3.0f;
+
+		for (int board = 0; board < boards; board++)
+		{
+			float x = leaf * (board + 0.5f) * width;
+
+			add_box(making, WRECK_MATERIAL_WOOD, width, leaf_height, 0.08f, x, leaf_bottom + 0.5f * leaf_height, PALISADE_HALF);
+		}
+		for (int bar = 0; bar < 2; bar++)
+		{
+			add_box(making, WRECK_MATERIAL_WOOD, gate_inside - 0.05f, 0.15f, 0.06f, leaf * 0.5f * gate_inside, bar == 0 ? 0.6f : 2.4f,
+				PALISADE_HALF - 0.04f - 0.03f);
+		}
+	}
+	// The watchtower in the back left corner, inside, its ladder towards
+	// the yard
+	first = making->draft->count;
+	make_watchtower(making);
+	move_pieces(making, first, -PALISADE_HALF + 1.8f, -PALISADE_HALF + 1.8f);
+}
+
+// ---------------------------------------------------------------------------
 
 bool wb_module_make(wb_build_t *build, const wb_world_t *world, const char *name)
 {
@@ -1547,6 +1666,7 @@ bool wb_module_make(wb_build_t *build, const wb_world_t *world, const char *name
 		{ "greenhouse", make_greenhouse },
 		{ "keep", make_keep },
 		{ "church", make_church },
+		{ "palisade", make_palisade },
 	};
 	int found = -1;
 
@@ -1559,7 +1679,7 @@ bool wb_module_make(wb_build_t *build, const wb_world_t *world, const char *name
 	}
 	if (found < 0)
 	{
-		SDL_snprintf(build->message, sizeof(build->message), "No module '%s' (inn, mill, watchtower, greenhouse, keep, church)", name);
+		SDL_snprintf(build->message, sizeof(build->message), "No module '%s' (inn, mill, watchtower, greenhouse, keep, church, palisade)", name);
 		return false;
 	}
 	wb_build_clear(build);
