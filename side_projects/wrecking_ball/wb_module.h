@@ -33,6 +33,9 @@
 //        the front (posts, a parapet, steps), a high board roof over both.
 //   townhouse: two storeys of brick, the upper floor on joists, windows,
 //        a door, a tiled roof, a chimney, a shop's sign.
+//   barn: a timber frame on a stone plinth clad in upright boards, big
+//        doors of two leaves, a loft over the back half, hay bales, a
+//        steep board roof, a cart in front.
 
 #ifndef WB_MODULE_H
 #define WB_MODULE_H

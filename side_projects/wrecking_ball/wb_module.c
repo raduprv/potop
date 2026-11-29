@@ -2091,6 +2091,249 @@ static void make_townhouse(making_t *making)
 }
 
 // ---------------------------------------------------------------------------
+// Board-clad timber walls
+
+#define FRAME_TIMBER 0.2f              // posts, sills, plates
+#define CLAD_THICKNESS 0.025f
+#define CLAD_WIDTH 0.25f
+
+// A wall's line moved out of it by a distance
+static wall_line_t moved_out(wall_line_t line, float outward_x, float outward_z, float distance)
+{
+	line.x += outward_x * distance;
+	line.z += outward_z * distance;
+	return line;
+}
+
+// A timber wall along its line, clad with upright boards outside: posts
+// at the bays' ends (the end ones if it has them; none inside a door down
+// to the sill), a girt halfway up between each two (a header over a door
+// or a window it would cross instead), the boards from clad_bottom to
+// clad_top, cut round the openings. The ends are the corner posts'
+// middles; a wall with them clads past the other walls' boards
+static void board_clad_wall(making_t *making, wall_line_t line, float outward_x, float outward_z, float from, float to, float sill_top,
+	float plate_bottom, float clad_bottom, float clad_top, int bays, bool end_posts, const opening_t *openings, int opening_count)
+{
+	const float girt_height = 0.15f;
+	float girt_bottom = sill_top + 0.5f * (plate_bottom - sill_top) - 0.5f * girt_height;
+	float spacing = (to - from) / bays;
+	float posts[32];
+	int post_count = 0;
+
+	// Posts (and where the girts run between, the corners' too)
+	for (int bay = 0; bay <= bays && post_count < 32; bay++)
+	{
+		float at = from + bay * spacing;
+		bool in_door = false;
+		bool is_end = bay == 0 || bay == bays;
+
+		for (int o = 0; o < opening_count; o++)
+		{
+			if (openings[o].bottom <= sill_top + 0.01f && at > openings[o].from + 0.05f && at < openings[o].to - 0.05f)
+			{
+				in_door = true;
+			}
+		}
+		if (in_door)
+		{
+			continue;
+		}
+		posts[post_count++] = at;
+		if (!is_end || end_posts)
+		{
+			add_wall_box(making, WRECK_MATERIAL_WOOD, line, at - 0.5f * FRAME_TIMBER, at + 0.5f * FRAME_TIMBER, sill_top, plate_bottom - sill_top,
+				FRAME_TIMBER);
+		}
+	}
+	for (int post = 0; post + 1 < post_count; post++)
+	{
+		float left = posts[post] + 0.5f * FRAME_TIMBER;
+		float right = posts[post + 1] - 0.5f * FRAME_TIMBER;
+		bool crossed = false;
+
+		for (int o = 0; o < opening_count; o++)
+		{
+			const opening_t *opening = &openings[o];
+
+			if (opening->from < right && opening->to > left && opening->bottom < girt_bottom + girt_height && opening->top > girt_bottom)
+			{
+				crossed = true;
+				if (opening->top + girt_height <= plate_bottom)
+				{
+					add_wall_box(making, WRECK_MATERIAL_WOOD, line, left, right, opening->top, girt_height, 0.15f);
+				}
+			}
+		}
+		if (!crossed)
+		{
+			add_wall_box(making, WRECK_MATERIAL_WOOD, line, left, right, girt_bottom, girt_height, 0.15f);
+		}
+	}
+	// The boards
+	{
+		wall_line_t outside = moved_out(line, outward_x, outward_z, 0.5f * FRAME_TIMBER + 0.5f * CLAD_THICKNESS);
+		float reach = 0.5f * FRAME_TIMBER + (end_posts ? CLAD_THICKNESS : 0.0f);
+		float clad_from = from - reach;
+		float clad_to = to + reach;
+		int columns = (int)SDL_ceilf((clad_to - clad_from) / CLAD_WIDTH);
+		float width = (clad_to - clad_from) / columns;
+
+		for (int column = 0; column < columns; column++)
+		{
+			float left = clad_from + column * width;
+			float right = left + width;
+			spans_t heights = { { clad_bottom }, { clad_top }, 1 };
+
+			for (int o = 0; o < opening_count; o++)
+			{
+				if (openings[o].from < right - 0.02f && openings[o].to > left + 0.02f)
+				{
+					take_out(&heights, openings[o].bottom, openings[o].top);
+				}
+			}
+			for (int i = 0; i < heights.count; i++)
+			{
+				if (heights.to[i] - heights.from[i] > 0.08f)
+				{
+					add_wall_box(making, WRECK_MATERIAL_WOOD, outside, left, right, heights.from[i], heights.to[i] - heights.from[i], CLAD_THICKNESS);
+				}
+			}
+		}
+	}
+}
+
+// Sills on the plinth and plates on the posts' tops round a frame (the
+// front's and back's to the corners, the sides' between them)
+static void frame_rings(making_t *making, float line_x, float line_z, float sill_bottom, float plate_bottom)
+{
+	for (int level = 0; level < 2; level++)
+	{
+		float bottom = level == 0 ? sill_bottom : plate_bottom;
+
+		for (int side = -1; side <= 1; side += 2)
+		{
+			add_wall_box(making, WRECK_MATERIAL_WOOD, straight_wall(0, side * line_z), -line_x - 0.5f * FRAME_TIMBER, line_x + 0.5f * FRAME_TIMBER,
+				bottom, FRAME_TIMBER, FRAME_TIMBER);
+			add_wall_box(making, WRECK_MATERIAL_WOOD, straight_wall(2, side * line_x), -line_z + 0.5f * FRAME_TIMBER, line_z - 0.5f * FRAME_TIMBER,
+				bottom, FRAME_TIMBER, FRAME_TIMBER);
+		}
+	}
+}
+
+// A board door's leaf in a frame wall: upright boards side by side, two
+// battens across inside
+static void board_leaf(making_t *making, wall_line_t line, float inward_x, float inward_z, float from, float to, float bottom, float top)
+{
+	const int boards = 6;
+	float width = (to - from) / boards;
+	wall_line_t inside = moved_out(line, inward_x, inward_z, 0.02f + 0.03f);
+
+	for (int board = 0; board < boards; board++)
+	{
+		add_wall_box(making, WRECK_MATERIAL_WOOD, line, from + board * width, from + (board + 1) * width, bottom, top - bottom, 0.04f);
+	}
+	for (int batten = 0; batten < 2; batten++)
+	{
+		float height = batten == 0 ? bottom + 0.4f : top - 0.6f;
+
+		add_wall_box(making, WRECK_MATERIAL_WOOD, inside, from + 0.05f, to - 0.05f, height, 0.15f, 0.06f);
+	}
+}
+
+// ---------------------------------------------------------------------------
+// The barn
+
+static void make_barn(making_t *making)
+{
+	const float line_x = 3.0f;
+	const float line_z = 4.5f;
+	const float plinth = 0.3f;
+	float sill_top = plinth + FRAME_TIMBER;
+	float plate_bottom = sill_top + 3.2f;
+	float walls_top = plate_bottom + FRAME_TIMBER;
+	float clad_top = walls_top - 0.03f;
+	const opening_t front[1] = { { -1.5f, 1.5f, sill_top, 3.0f } };
+	const opening_t back[1] = { { 0.3f, 1.2f, 2.4f, 3.3f } };
+	const opening_t side[2] = { { -2.7f, -1.8f, 2.3f, 2.9f }, { 1.8f, 2.7f, 2.3f, 2.9f } };
+	float ledger_x = line_x - 0.5f * FRAME_TIMBER - 0.075f;
+	const float loft = 2.4f;
+	gable_roof_t roof;
+
+	stone_plinth(making, line_x, line_z, 0.3f, plinth, 1);
+	frame_rings(making, line_x, line_z, plinth, plate_bottom);
+	board_clad_wall(making, straight_wall(0, line_z), 0.0f, 1.0f, -line_x, line_x, sill_top, plate_bottom, plinth, clad_top, 4, true, front, 1);
+	board_clad_wall(making, straight_wall(0, -line_z), 0.0f, -1.0f, -line_x, line_x, sill_top, plate_bottom, plinth, clad_top, 4, true, back, 1);
+	board_clad_wall(making, straight_wall(2, -line_x), -1.0f, 0.0f, -line_z, line_z, sill_top, plate_bottom, plinth, clad_top, 6, false, side, 2);
+	board_clad_wall(making, straight_wall(2, line_x), 1.0f, 0.0f, -line_z, line_z, sill_top, plate_bottom, plinth, clad_top, 6, false, side, 2);
+	// The big doors, two leaves on the sill
+	board_leaf(making, straight_wall(0, line_z), 0.0f, -1.0f, front[0].from + 0.1f, 0.0f, sill_top, front[0].top - 0.02f);
+	board_leaf(making, straight_wall(0, line_z), 0.0f, -1.0f, 0.0f, front[0].to - 0.1f, sill_top, front[0].top - 0.02f);
+	// The loft over the back half: ledgers on the side posts, joists
+	// across, boards along; hay on it and below
+	for (int side = -1; side <= 1; side += 2)
+	{
+		add_wall_box(making, WRECK_MATERIAL_WOOD, straight_wall(2, side * ledger_x), -line_z + 0.1f, line_z - 0.1f, loft - 0.15f, 0.15f, 0.15f);
+	}
+	for (int joist = 0; joist < 7; joist++)
+	{
+		add_wall_box(making, WRECK_MATERIAL_WOOD, straight_wall(0, -4.2f + joist * 0.65f), -ledger_x - 0.075f, ledger_x + 0.075f, loft, 0.2f, 0.12f);
+	}
+	for (int board = 0; board < 22; board++)
+	{
+		float width = 2.0f * (ledger_x + 0.075f) / 22.0f;
+
+		add_wall_box(making, WRECK_MATERIAL_WOOD, straight_wall(2, -ledger_x - 0.075f + (board + 0.5f) * width), -line_z + 0.1f, -0.2f, loft + 0.2f,
+			0.03f, width);
+	}
+	for (int bale = 0; bale < 10; bale++)
+	{
+		bool up = bale < 4;
+		float x = up ? -1.5f + bale * 1.0f : -2.2f + ((bale - 4) % 3) * 1.0f;
+		float y = up ? loft + 0.23f + 0.2f : 0.2f + ((bale - 4) / 3) * 0.4f;
+		float z = up ? -3.0f : 2.5f;
+
+		add_box(making, WRECK_MATERIAL_WOOD, 0.9f, 0.4f, 0.5f, x, y, z);
+	}
+	// The roof: of boards, steep, its ridge front to back
+	roof.ridge_axis = 2;
+	roof.edge = line_x + 0.5f * FRAME_TIMBER;
+	roof.walls_top = walls_top;
+	roof.from = -line_z - 0.4f;
+	roof.to = line_z + 0.4f;
+	roof.rafter_count = 7;
+	roof.rafter_from = -line_z;
+	roof.rafter_to = line_z;
+	roof.gable_at = line_z;
+	roof.board_rows = 12;
+	roof.tiled = false;
+	roof.board_material = WRECK_MATERIAL_WOOD;
+	roof.board_thickness = 0.025f;
+	roof.board_pieces = 1;
+	roof.overhang = 0.4f;
+	roof.pitch_degrees = 45.0f;
+	gable_roof(making, &roof);
+	// A cart in front: four wheels, a bed on them, sides, a shaft
+	{
+		const float cart_x = 3.2f;
+		const float cart_z = line_z + 2.5f;
+		const float wheel_radius = 0.4f;
+		float bed_bottom = 2.0f * wheel_radius;
+
+		for (int wheel = 0; wheel < 4; wheel++)
+		{
+			float x = cart_x + ((wheel % 2) != 0 ? 0.7f : -0.7f);
+			float z = cart_z + (wheel >= 2 ? 0.6f : -0.6f);
+
+			add_log(making, 0, x - 0.05f, x + 0.05f, wheel_radius, z, wheel_radius);
+		}
+		add_box(making, WRECK_MATERIAL_WOOD, 1.25f, 0.08f, 2.0f, cart_x, bed_bottom + 0.04f, cart_z);
+		add_box(making, WRECK_MATERIAL_WOOD, 0.05f, 0.3f, 2.0f, cart_x - 0.6f, bed_bottom + 0.08f + 0.15f, cart_z);
+		add_box(making, WRECK_MATERIAL_WOOD, 0.05f, 0.3f, 2.0f, cart_x + 0.6f, bed_bottom + 0.08f + 0.15f, cart_z);
+		add_box(making, WRECK_MATERIAL_WOOD, 0.08f, 0.08f, 1.5f, cart_x, bed_bottom + 0.04f, cart_z + 1.0f + 0.75f);
+	}
+}
+
+// ---------------------------------------------------------------------------
 
 bool wb_module_make(wb_build_t *build, const wb_world_t *world, const char *name)
 {
@@ -2111,6 +2354,7 @@ bool wb_module_make(wb_build_t *build, const wb_world_t *world, const char *name
 		{ "cottage", make_cottage },
 		{ "farmhouse", make_farmhouse },
 		{ "townhouse", make_townhouse },
+		{ "barn", make_barn },
 	};
 	int found = -1;
 
@@ -2124,7 +2368,7 @@ bool wb_module_make(wb_build_t *build, const wb_world_t *world, const char *name
 	if (found < 0)
 	{
 		SDL_snprintf(build->message, sizeof(build->message),
-			"No module '%s' (inn, mill, watchtower, greenhouse, keep, church, palisade, cottage, farmhouse, townhouse)", name);
+			"No module '%s' (inn, mill, watchtower, greenhouse, keep, church, palisade, cottage, farmhouse, townhouse, barn)", name);
 		return false;
 	}
 	wb_build_clear(build);
