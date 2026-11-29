@@ -2334,6 +2334,107 @@ static void make_barn(making_t *making)
 }
 
 // ---------------------------------------------------------------------------
+// The log cabin
+
+// A small log cabin: a door and little windows, a board roof running out
+// far front and back (posts under its front eave: a porch; the woodpile
+// under its back one), a stone chimney up its side, a chopping block with
+// an axe on it
+static void make_log_cabin(making_t *making)
+{
+	const float radius = 0.15f;
+	const float step = 0.29f;
+	const int layers = 9;
+	const float half_x = 2.0f;
+	const float half_z = 1.75f;
+	const float plinth = 0.25f;
+	const log_opening_t front[2] = { { -0.45f, 0.45f, 0, 6 }, { 1.0f, 1.5f, 3, 5 } };
+	const log_opening_t back[1] = { { -0.3f, 0.3f, 3, 5 } };
+	const log_opening_t left[1] = { { -0.3f, 0.3f, 3, 5 } };
+	const log_opening_t *const openings[4] = { front, back, left, NULL };
+	const int opening_counts[4] = { 2, 1, 1, 0 };
+	const float overhang = 1.2f;
+	const float pitch_degrees = 40.0f;
+	float tangent = SDL_tanf(pitch_degrees * SDL_PI_F / 180.0f);
+	float edge = half_z + radius;
+	float walls_top;
+	float ridge;
+	gable_roof_t roof;
+
+	stone_plinth(making, half_x, half_z, 0.3f, plinth, 1);
+	walls_top = log_box(making, -half_x, half_x, -half_z, half_z, plinth, layers, radius, step, openings, opening_counts);
+	roof.ridge_axis = 0;
+	roof.edge = edge;
+	roof.walls_top = walls_top;
+	roof.from = -half_x - 0.4f;
+	roof.to = half_x + 0.12f;          // short of the chimney
+	roof.rafter_count = 5;
+	roof.rafter_from = -half_x;
+	roof.rafter_to = half_x;
+	roof.gable_at = half_x;
+	roof.board_rows = 10;
+	roof.tiled = false;
+	roof.board_material = WRECK_MATERIAL_WOOD;
+	roof.board_thickness = 0.025f;
+	roof.board_pieces = 1;
+	roof.overhang = overhang;
+	roof.pitch_degrees = pitch_degrees;
+	ridge = gable_roof(making, &roof);
+	// The porch's posts under the end rafters, up to under them
+	{
+		const float post_size = 0.14f;
+		float post_z = edge + overhang - 0.25f;
+		float top = walls_top - (post_z + 0.5f * post_size - edge) * tangent;
+
+		add_box(making, WRECK_MATERIAL_WOOD, post_size, top, post_size, -half_x, 0.5f * top, post_z);
+		add_box(making, WRECK_MATERIAL_WOOD, post_size, top, post_size, half_x, 0.5f * top, post_z);
+		// (a bench on the porch)
+		add_box(making, WRECK_MATERIAL_WOOD, 0.08f, 0.42f, 0.3f, -1.5f, 0.21f, half_z + 0.55f);
+		add_box(making, WRECK_MATERIAL_WOOD, 0.08f, 0.42f, 0.3f, -0.8f, 0.21f, half_z + 0.55f);
+		add_box(making, WRECK_MATERIAL_WOOD, 1.0f, 0.05f, 0.35f, -1.15f, 0.445f, half_z + 0.55f);
+	}
+	// The chimney up the right side, on its own
+	{
+		const float course_height = 0.3f;
+		float inner_x = half_x + radius + 0.02f;
+		int courses = (int)SDL_ceilf((ridge + 0.6f) / course_height);
+
+		for (int course = 0; course < courses; course++)
+		{
+			float y = (course + 0.5f) * course_height;
+
+			if ((course % 2) == 0)
+			{
+				add_box(making, WRECK_MATERIAL_BRICK, 0.6f, course_height, 0.35f, inner_x + 0.3f, y, -0.175f);
+				add_box(making, WRECK_MATERIAL_BRICK, 0.6f, course_height, 0.35f, inner_x + 0.3f, y, 0.175f);
+			}
+			else
+			{
+				add_box(making, WRECK_MATERIAL_BRICK, 0.3f, course_height, 0.7f, inner_x + 0.15f, y, 0.0f);
+				add_box(making, WRECK_MATERIAL_BRICK, 0.3f, course_height, 0.7f, inner_x + 0.45f, y, 0.0f);
+			}
+		}
+	}
+	// The woodpile under the back eave: logs along the wall, each layer in
+	// the grooves of the one under it
+	for (int layer = 0; layer < 3; layer++)
+	{
+		for (int log = 0; log < 5 - layer; log++)
+		{
+			const float log_radius = 0.1f;
+			float z = -half_z - radius - 0.15f - log_radius - (log + 0.5f * layer) * 2.0f * log_radius;
+			float y = log_radius + layer * log_radius * SDL_sqrtf(3.0f);
+
+			add_log(making, 0, -1.6f, -0.4f, log_radius, z, y);
+		}
+	}
+	// A chopping block, an axe lying on it
+	add_upright_log(making, -2.9f, 2.4f, 0.0f, 0.5f, 0.25f);
+	add_box(making, WRECK_MATERIAL_WOOD, 0.7f, 0.04f, 0.04f, -2.75f, 0.52f, 2.4f);
+	add_box(making, WRECK_MATERIAL_WOOD, 0.04f, 0.04f, 0.16f, -3.08f, 0.56f, 2.4f);
+}
+
+// ---------------------------------------------------------------------------
 
 bool wb_module_make(wb_build_t *build, const wb_world_t *world, const char *name)
 {
@@ -2355,6 +2456,7 @@ bool wb_module_make(wb_build_t *build, const wb_world_t *world, const char *name
 		{ "farmhouse", make_farmhouse },
 		{ "townhouse", make_townhouse },
 		{ "barn", make_barn },
+		{ "logcabin", make_log_cabin },
 	};
 	int found = -1;
 
@@ -2368,7 +2470,7 @@ bool wb_module_make(wb_build_t *build, const wb_world_t *world, const char *name
 	if (found < 0)
 	{
 		SDL_snprintf(build->message, sizeof(build->message),
-			"No module '%s' (inn, mill, watchtower, greenhouse, keep, church, palisade, cottage, farmhouse, townhouse, barn)", name);
+			"No module '%s' (inn, mill, watchtower, greenhouse, keep, church, palisade, cottage, farmhouse, townhouse, barn, logcabin)", name);
 		return false;
 	}
 	wb_build_clear(build);

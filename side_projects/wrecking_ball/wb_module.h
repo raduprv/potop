@@ -36,6 +36,9 @@
 //   barn: a timber frame on a stone plinth clad in upright boards, big
 //        doors of two leaves, a loft over the back half, hay bales, a
 //        steep board roof, a cart in front.
+//   logcabin: a small log cabin, a board roof running out far front and
+//        back (a porch on two posts; the woodpile behind), a stone chimney,
+//        a chopping block with an axe.
 
 #ifndef WB_MODULE_H
 #define WB_MODULE_H
