@@ -52,9 +52,9 @@
 //   bridge: a covered timber bridge: stone abutments and a pier, a long
 //        beam each side, trusses on them holding a board roof, a plank
 //        deck, stone steps up at both ends.
-//   skyscraper: ten storeys: stone columns on a grid, a wooden floor tile
-//        centered on each, a curtain wall of thin glass panes standing on
-//        each other from the ground up, a mast.
+//   skyscraper: twelve storeys: stone columns on a grid, concrete slabs in
+//        panels meeting over them, a glass curtain wall on the slabs'
+//        edges; a parapet, a lift's motor room and a mast on the roof.
 //   test_quarters: not a building: a test for the core's support pass
 //        (the skyscraper's first shape; see the comment over it).
 

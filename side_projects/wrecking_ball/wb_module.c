@@ -3070,66 +3070,77 @@ static void make_bridge(making_t *making)
 // ---------------------------------------------------------------------------
 // The glass skyscraper
 
-// Ten storeys: concrete columns (of stone: there is no concrete) on a
-// grid, each storey's floor in square wooden tiles (light, as a steel
-// floor would be), each centered on its column and clear of the others;
-// round them, clear of the floors, a curtain wall of thin glass panes
-// standing on each other from the ground up; a mast on the roof. Every
-// column with its tiles and every column of panes stands on its own,
-// fixed to the ground, and bears only straight down: a slab in quarters
-// carried several columns' loads and was crushed; touching tiles drew
-// the load to the middle column, which was crushed; glass on the floors'
-// edge bent each stack storey on storey till a link at its foot gave way
-// (a joint bears little turning)
+// Twelve storeys built as such towers are: concrete columns (of stone:
+// there is no concrete) on a 4 x 4 grid three meters apart, each
+// storey's slab of concrete in nine panels meeting over the columns and
+// joined to each other, a glass curtain wall on the slabs' edges; on the
+// roof a parapet, a lift's motor room and a mast
 static void make_skyscraper(making_t *making)
 {
-	const int storeys = 10;
+	const int storeys = 12;
 	const float storey = 3.0f;
-	const float slab = 0.08f;
+	const float slab = 0.2f;
 	const float column = 0.4f;
-	const float tile = 2.6f;           // a column's square, the grid's spacing
-	const float tile_gap = 0.02f;
-	float floors_half = 1.5f * tile;   // the floors' edge
-	float glass_line = floors_half + 0.03f + 0.003f;
-	const float glass = 0.006f;
-	const int panes = 6;               // a side
-	float pane_width = 2.0f * floors_half / panes;
+	const float grid[4] = { -4.5f, -1.5f, 1.5f, 4.5f };
+	const float half = 4.8f;           // the slabs' edge, a little past the outer columns
+	// (the panels' edges, each way: over the inner columns, and the slab's)
+	const float edges[4] = { -half, -1.5f, 1.5f, half };
 	float top = storeys * storey;
 
+	making->pane_thickness = 0.012f;
 	for (int level = 0; level < storeys; level++)
 	{
 		float floor = level * storey;
 		float slab_bottom = floor + storey - slab;
 
-		for (int c = 0; c < 9; c++)
+		for (int c = 0; c < 16; c++)
 		{
-			float x = ((c % 3) - 1) * tile;
-			float z = ((c / 3) - 1) * tile;
-
-			add_box(making, WRECK_MATERIAL_BRICK, column, slab_bottom - floor, column, x, 0.5f * (floor + slab_bottom), z);
-			add_box(making, WRECK_MATERIAL_WOOD, tile - tile_gap, slab, tile - tile_gap, x, slab_bottom + 0.5f * slab, z);
+			add_box(making, WRECK_MATERIAL_BRICK, column, slab_bottom - floor, column, grid[c % 4], 0.5f * (floor + slab_bottom), grid[c / 4]);
 		}
-		// The curtain wall's panes this storey, each on the one under it
-		// (the sides' short of the corners, the front's and back's past
-		// them over the sides' glass)
+		for (int panel = 0; panel < 9; panel++)
+		{
+			int i = panel % 3;
+			int j = panel / 3;
+
+			add_box(making, WRECK_MATERIAL_BRICK, edges[i + 1] - edges[i], slab, edges[j + 1] - edges[j], 0.5f * (edges[i] + edges[i + 1]),
+				slab_bottom + 0.5f * slab, 0.5f * (edges[j] + edges[j + 1]));
+		}
+		// The curtain wall: a pane a bay on the slab under it (the ground
+		// for the first storey), on its edge; the sides' short of the
+		// corners
 		for (int side = 0; side < 4; side++)
 		{
 			bool along_x = side < 2;
 			float sign = (side % 2) == 0 ? 1.0f : -1.0f;
-			wall_line_t line = straight_wall(along_x ? 0 : 2, sign * glass_line);
-			float reach = along_x ? glass_line + 0.5f * glass : floors_half;
+			wall_line_t line = straight_wall(along_x ? 0 : 2, sign * (half - 0.01f));
+			float bottom = level == 0 ? 0.0f : floor;
+			float inset = along_x ? 0.0f : 0.03f;
 
-			for (int pane = 0; pane < panes; pane++)
+			for (int pane = 0; pane < 3; pane++)
 			{
-				float from = pane == 0 ? -reach : -floors_half + pane * pane_width + PANE_GAP;
-				float to = pane == panes - 1 ? reach : -floors_half + (pane + 1) * pane_width - PANE_GAP;
+				const opening_t opening = { edges[pane] + (pane == 0 ? inset : 0.0f), edges[pane + 1] - (pane == 2 ? inset : 0.0f), bottom, slab_bottom };
 
-				add_wall_box(making, WRECK_MATERIAL_GLASS, line, from, to, floor, storey, glass);
+				add_pane(making, line, &opening);
 			}
 		}
 	}
-	// A mast on the roof, on the middle tile
-	add_upright_log(making, 0.0f, 0.0f, top, top + 8.0f, 0.1f);
+	// The roof: a low parapet round the edge, the lift's motor room over
+	// the middle (four walls and a lid), a mast on it
+	{
+		const float parapet = 0.9f;
+		const float wall = 0.25f;
+
+		for (int side = -1; side <= 1; side += 2)
+		{
+			add_wall_box(making, WRECK_MATERIAL_BRICK, straight_wall(0, side * (half - 0.5f * wall)), -half, half, top, parapet, wall);
+			add_wall_box(making, WRECK_MATERIAL_BRICK, straight_wall(2, side * (half - 0.5f * wall)), -half + wall, half - wall, top, parapet, wall);
+			add_wall_box(making, WRECK_MATERIAL_BRICK, straight_wall(0, side * 1.25f), -1.5f, 1.5f, top, 2.5f, wall);
+			add_wall_box(making, WRECK_MATERIAL_BRICK, straight_wall(2, side * 1.25f), -1.0f, 1.0f, top, 2.5f, wall);
+		}
+		add_box(making, WRECK_MATERIAL_BRICK, 3.2f, 0.15f, 3.2f, 0.0f, top + 2.5f + 0.075f, 0.0f);
+		add_upright_log(making, 0.0f, 0.0f, top + 2.65f, top + 10.65f, 0.1f);
+	}
+	making->pane_thickness = 0.02f;
 }
 
 // ---------------------------------------------------------------------------
