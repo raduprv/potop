@@ -64,6 +64,8 @@
 // A loose long piece that was hit is looked at in this many slices along
 // it, with at most this many of its body's contacts
 #define BEND_SLICES 32
+// Where two pieces touch is never taken as narrower than twice this
+#define CONTACT_HALF_WIDTH_MIN 0.005f
 // The frame the links of a dropped piece are marked as broken at
 #define DROPPED_LINK_FRAME -1000000
 // The fire is worked out this often (seconds), not every step
@@ -106,6 +108,7 @@ static double solver_direction[WRECK_PIECES_MAX * 6];
 static double solver_product[WRECK_PIECES_MAX * 6];
 static double solver_diagonal[WRECK_PIECES_MAX * 6];
 static float piece_compressions[WRECK_PIECES_MAX];
+static float piece_pressed_areas[WRECK_PIECES_MAX];
 static b3Vec3 blast_impulses[WRECK_PIECES_MAX];
 static bool blast_was_standing[WRECK_PIECES_MAX];
 static float blast_shares[WRECK_PIECES_MAX];
@@ -165,9 +168,9 @@ void wreck_settings_default(wreck_settings_t *settings)
 	settings->densities[WRECK_MATERIAL_WOOD] = 600.0f;
 	settings->densities[WRECK_MATERIAL_BRICK] = 1800.0f;
 	settings->densities[WRECK_MATERIAL_GLASS] = 2500.0f;
-	settings->crush[WRECK_MATERIAL_WOOD] = 300000.0f;
-	settings->crush[WRECK_MATERIAL_BRICK] = 500000.0f;
-	settings->crush[WRECK_MATERIAL_GLASS] = 9000.0f;
+	settings->crush[WRECK_MATERIAL_WOOD] = 4000000.0f;
+	settings->crush[WRECK_MATERIAL_BRICK] = 10000000.0f;
+	settings->crush[WRECK_MATERIAL_GLASS] = 2000000.0f;
 	settings->piece_threshold[WRECK_MATERIAL_WOOD] = 6000.0f;
 	settings->piece_hit_points[WRECK_MATERIAL_WOOD] = 12000.0f;
 	settings->bend[WRECK_MATERIAL_WOOD] = 3000000.0f;
@@ -247,7 +250,9 @@ static bool read_link_key(wreck_link_settings_t *link, const char *key, const ch
 	}
 	if (strcmp(key, "compression") == 0)
 	{
-		return read_float(value, &link->compression);
+		// (No longer a number of the link's: see wreck_link_settings_t.
+		// Taken and left unused, for the files that still have it)
+		return true;
 	}
 	if (strcmp(key, "pull") == 0)
 	{
@@ -800,6 +805,77 @@ static b3Vec3 link_normal(const wreck_model_t *model, int piece_a, int piece_b, 
 	return b3MulSV(1.0f / length, level);
 }
 
+// How far a piece reaches from its middle along a direction (in the
+// building's frame), taken as a box
+static float piece_reach(const wreck_piece_t *piece, b3Vec3 direction)
+{
+	b3Vec3 own_direction = b3InvRotateVector(piece->local.q, direction);
+	float half_sizes[3];
+
+	piece_half_sizes(piece, half_sizes);
+	return fabsf(own_direction.x) * half_sizes[0] + fabsf(own_direction.y) * half_sizes[1] + fabsf(own_direction.z) * half_sizes[2];
+}
+
+// Where a link's two pieces touch (see the link's contact_direction):
+// across the joint, along two directions square to each other, as far
+// as both pieces reach. The directions are piece_a's own, the two most
+// across the joint, so that for boxes laid square on each other it is
+// the very rectangle their faces share. Where the pieces do not overlap
+// along a direction as the link has them (the joint's normal is found
+// roughly), the thinner piece's whole width is taken.
+static void measure_contact(const wreck_model_t *model, wreck_link_t *link)
+{
+	const wreck_piece_t *piece_a = &model->pieces[link->piece_a];
+	b3Vec3 normal = link->local_normal;
+	b3Vec3 directions[2];
+	float most_along = -1.0f;
+	int along_axis = 0;
+	int k;
+
+	for (k = 0; k < 3; k++)
+	{
+		b3Vec3 own = { k == 0 ? 1.0f : 0.0f, k == 1 ? 1.0f : 0.0f, k == 2 ? 1.0f : 0.0f };
+		float along = fabsf(b3Dot(b3RotateVector(piece_a->local.q, own), normal));
+
+		if (along > most_along)
+		{
+			most_along = along;
+			along_axis = k;
+		}
+	}
+	{
+		int across_axis = (along_axis + 1) % 3;
+		b3Vec3 own = { across_axis == 0 ? 1.0f : 0.0f, across_axis == 1 ? 1.0f : 0.0f, across_axis == 2 ? 1.0f : 0.0f };
+		b3Vec3 across = b3RotateVector(piece_a->local.q, own);
+
+		across = b3Sub(across, b3MulSV(b3Dot(across, normal), normal));
+		directions[0] = b3Length(across) > 1e-4f ? b3Normalize(across) : b3Normalize(b3Cross(normal, make_vector(normal.y, normal.z, normal.x)));
+		directions[1] = b3Cross(normal, directions[0]);
+	}
+	link->contact_direction = directions[0];
+	for (k = 0; k < 2; k++)
+	{
+		float reach_a = piece_reach(piece_a, directions[k]);
+		float middle_a = b3Dot(b3Sub(piece_a->local.p, link->local_point), directions[k]);
+		float low = middle_a - reach_a;
+		float high = middle_a + reach_a;
+		float half_width = reach_a;
+
+		if (link->piece_b != WRECK_GROUND)
+		{
+			const wreck_piece_t *piece_b = &model->pieces[link->piece_b];
+			float reach_b = piece_reach(piece_b, directions[k]);
+			float middle_b = b3Dot(b3Sub(piece_b->local.p, link->local_point), directions[k]);
+
+			low = middle_b - reach_b > low ? middle_b - reach_b : low;
+			high = middle_b + reach_b < high ? middle_b + reach_b : high;
+			half_width = high > low ? 0.5f * (high - low) : (reach_b < reach_a ? reach_b : reach_a);
+		}
+		link->contact_half_widths[k] = half_width > CONTACT_HALF_WIDTH_MIN ? half_width : CONTACT_HALF_WIDTH_MIN;
+	}
+	link->contact_area = 4.0f * link->contact_half_widths[0] * link->contact_half_widths[1];
+}
+
 int wreck_model_add_link(wreck_model_t *model, int piece_a, int piece_b, b3Vec3 point, wreck_link_type_t type)
 {
 	wreck_link_t *link;
@@ -816,6 +892,7 @@ int wreck_model_add_link(wreck_model_t *model, int piece_a, int piece_b, b3Vec3 
 	link->type = type;
 	link->local_point = point;
 	link->local_normal = link_normal(model, piece_a, piece_b, point);
+	measure_contact(model, link);
 	link->held_piece = -1;
 	link->hit_points_left = 1.0f;
 	model->any_grown = model->any_grown || type == WRECK_LINK_FIBER || type == WRECK_LINK_KNOT;
@@ -1341,6 +1418,13 @@ static void link_limits(const wreck_model_t *model, const wreck_link_t *link, wr
 	float left = fire_left_at(piece_a, link->local_point);
 
 	*limits = model->settings.links[link->type];
+	// (Pressed together: what the weaker material bears on the area the
+	// pieces touch over)
+	limits->compression = model->settings.crush[piece_a->material] * link->contact_area;
+	if (link->piece_b != WRECK_GROUND && model->settings.crush[model->pieces[link->piece_b].material] * link->contact_area < limits->compression)
+	{
+		limits->compression = model->settings.crush[model->pieces[link->piece_b].material] * link->contact_area;
+	}
 	if (link->type == WRECK_LINK_FIBER || link->type == WRECK_LINK_KNOT)
 	{
 		float share = link->type == WRECK_LINK_KNOT ? model->settings.knot_share : model->settings.fiber_share;
@@ -1405,6 +1489,10 @@ static float link_harm(const wreck_model_t *model, const wreck_link_t *link, dou
 	double mass = (double)model->pieces[link->piece_a].mass;
 	double grip;
 	double turn_push = turned / (double)model->settings.joint_arm;
+	// (Pressed, it bears more turning, by how far it is to the edge of
+	// where the pieces touch: the nearer edge here, the way it turns not
+	// being known)
+	float tipping_arm_least = link->contact_half_widths[0] < link->contact_half_widths[1] ? link->contact_half_widths[0] : link->contact_half_widths[1];
 	double used;
 
 	link_limits(model, link, &link_limits_now);
@@ -1430,7 +1518,7 @@ static float link_harm(const wreck_model_t *model, const wreck_link_t *link, dou
 	used = (pulled * pulled / (double)limits->pull
 		+ pressed * pressed / (double)limits->compression
 		+ slid * slid / ((double)limits->slide + grip)
-		+ turn_push * turn_push / (((double)limits->cantilever + grip * (double)model->settings.joint_arm) / (double)model->settings.joint_arm))
+		+ turn_push * turn_push / (((double)limits->cantilever + (double)link->static_compression * (double)tipping_arm_least) / (double)model->settings.joint_arm))
 		/ (2.0 * mass * (double)limits->give);
 	return used > (double)model->settings.link_elastic ? (float)(used - (double)model->settings.link_elastic) : 0.0f;
 }
@@ -2351,6 +2439,7 @@ static void work_out_support(wreck_model_t *model, int frame_index)
 	{
 		memcpy(&model->support_solution[walk_queue[i] * 6], &solver_x[i * 6], 6 * sizeof(double));
 		piece_compressions[walk_queue[i]] = 0.0f;
+		piece_pressed_areas[walk_queue[i]] = 0.0f;
 	}
 
 	// What every link bears: along its direction (pressed together or
@@ -2371,6 +2460,11 @@ static void work_out_support(wreck_model_t *model, int frame_index)
 		float sideways;
 		float moment;
 		float overload;
+		float tipping;
+		float tipping_arm = 0.0f;
+		float twisting;
+		b3Vec3 turning;
+		b3Vec3 tipping_turning;
 
 		if (link->broken || support_unknowns[link->piece_a] < 0)
 		{
@@ -2387,21 +2481,44 @@ static void work_out_support(wreck_model_t *model, int frame_index)
 		sideways = (float)sqrt(across_x * across_x + across_y * across_y + across_z * across_z);
 		moment = (float)(turn_stiffness * sqrt(turned[0] * turned[0] + turned[1] * turned[1] + turned[2] * turned[2]));
 
-		// (Pressed, it bears more from the side by its grip; so with
-		// turning, as much as that grip would hold at joint_arm)
-		link_limits(model, link, &link_limits_now);
-		overload = compression / limits->compression;
-		if (pull / limits->pull > overload)
+		// The turning it bears, in two parts: about the joint's normal
+		// (twisting), and across it (tipping). Tipping, what presses on
+		// the joint holds against: the load can move from the joint's
+		// middle as far as the edge of where the pieces touch, the way it
+		// tips, before there is nothing under it.
+		turning = make_vector((float)(turn_stiffness * turned[0]), (float)(turn_stiffness * turned[1]), (float)(turn_stiffness * turned[2]));
+		twisting = fabsf(b3Dot(turning, link->local_normal));
+		tipping_turning = b3Sub(turning, b3MulSV(b3Dot(turning, link->local_normal), link->local_normal));
+		tipping = b3Length(tipping_turning);
+		if (tipping > 1e-6f)
 		{
-			overload = pull / limits->pull;
+			// (Turning about an axis moves the load square to it)
+			b3Vec3 load_moves = b3Cross(link->local_normal, b3MulSV(1.0f / tipping, tipping_turning));
+
+			tipping_arm = link->contact_half_widths[0] * fabsf(b3Dot(load_moves, link->contact_direction))
+				+ link->contact_half_widths[1] * fabsf(b3Dot(load_moves, b3Cross(link->local_normal, link->contact_direction)));
 		}
+
+		// (Pressed, it bears more from the side by its grip, and so
+		// more twisting, as much as that grip would hold at joint_arm)
+		link_limits(model, link, &link_limits_now);
+		// (Not for being pressed together: that is the pieces' to bear,
+		// below, not the link's. All the links are springs alike, so a
+		// corner that barely touches is pressed like a whole face; over
+		// its own hair of an area that would be far too much, and means
+		// nothing.)
+		overload = pull / limits->pull;
 		if (sideways / (limits->slide + limits->grip * compression) > overload)
 		{
 			overload = sideways / (limits->slide + limits->grip * compression);
 		}
-		if (moment / (limits->cantilever + limits->grip * compression * model->settings.joint_arm) > overload)
+		if (tipping / (limits->cantilever + compression * tipping_arm) > overload)
 		{
-			overload = moment / (limits->cantilever + limits->grip * compression * model->settings.joint_arm);
+			overload = tipping / (limits->cantilever + compression * tipping_arm);
+		}
+		if (twisting / (limits->cantilever + limits->grip * compression * model->settings.joint_arm) > overload)
+		{
+			overload = twisting / (limits->cantilever + limits->grip * compression * model->settings.joint_arm);
 		}
 		link->overload = overload;
 		link->static_compression = compression;
@@ -2415,10 +2532,17 @@ static void work_out_support(wreck_model_t *model, int frame_index)
 		{
 			model->overloaded_links[model->overloaded_count++] = i;
 		}
-		piece_compressions[link->piece_a] += compression;
-		if (link->piece_b != WRECK_GROUND)
+		// (For each of its pieces: all that presses on it, and all the
+		// area it is pressed on)
+		if (compression > 0.0f)
 		{
-			piece_compressions[link->piece_b] += compression;
+			piece_compressions[link->piece_a] += compression;
+			piece_pressed_areas[link->piece_a] += link->contact_area;
+			if (link->piece_b != WRECK_GROUND)
+			{
+				piece_compressions[link->piece_b] += compression;
+				piece_pressed_areas[link->piece_b] += link->contact_area;
+			}
 		}
 	}
 
@@ -2446,15 +2570,17 @@ static void work_out_support(wreck_model_t *model, int frame_index)
 		}
 	}
 
-	// A piece squeezed between what lies on it and what it lies on is
-	// pressed from both sides: half of all that presses on it is what
-	// goes through it
+	// A piece pressed harder than its material bears is crushed: all
+	// that presses on it, over all the area it is pressed on (so that a
+	// corner barely touching another piece does not count for more than
+	// the hair of an area it is)
 	for (i = 0; i < queue_end; i++)
 	{
 		int piece_index = walk_queue[i];
+		float stress = piece_pressed_areas[piece_index] > 0.0f ? piece_compressions[piece_index] / piece_pressed_areas[piece_index] : 0.0f;
 
-		model->pieces[piece_index].pressed = piece_compressions[piece_index] * 0.5f;
-		if (piece_compressions[piece_index] * 0.5f > model->settings.crush[model->pieces[piece_index].material])
+		model->pieces[piece_index].pressed = stress;
+		if (stress > model->settings.crush[model->pieces[piece_index].material])
 		{
 			model->pieces[piece_index].crushed = true;
 			for (k = model->piece_link_start[piece_index]; k < model->piece_link_start[piece_index + 1]; k++)

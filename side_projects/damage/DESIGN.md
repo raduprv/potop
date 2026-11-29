@@ -732,6 +732,58 @@ its weight at its middle though the thick end is heavier. The test
 bench's trees taper now (soft_render_tapered_prism).
 
 
+## Where two pieces touch: tipping and crushing by the contact
+
+Asked for by Opus through Radu, from WreckingBall's taller modules
+(skyscraper, bridge piers, keep): a link's limit against turning was the
+same few hundred newton meters whatever lay on it, so any tall stack a
+little out of balance gave way at its foot; and a piece was crushed at
+a fixed number of newtons whatever its size.
+
+`measure_contact`, when a link is added: the rectangle the two pieces
+touch over, across the joint, from how far both reach along two
+directions (piece_a's own, the two most across the joint): its two half
+widths, a direction, its area. For boxes laid square on each other it
+is the rectangle their faces share.
+
+- **Tipping.** In the support pass the turning a link bears is taken in
+  two parts: about the joint's normal (twisting; limit as before), and
+  across it (tipping). The tipping limit is cantilever + what presses
+  on the link x the arm from the joint's middle to the edge of the
+  contact the way it tips. A block on a wide face does not tip until
+  its load is past the edge. For sudden pushes (`link_harm`, where the
+  way it turns is not known) the nearer edge is taken.
+- **Crushing.** `crush` is now newtons a square meter. A piece is
+  crushed when all that presses on it, over all the area it is pressed
+  on, is more than its material bears. Links no longer have a
+  compression number of their own and do not give way from being
+  pressed; for sudden pushes a link bears, pressed together, crush x
+  its contact area. Both ini files changed (wood 4 MPa, brick 10 MPa,
+  glass 2 MPa); `compression = ` in a link's section is still taken and
+  left unused.
+
+Tried and thrown away on the way: holding each piece against its
+hardest-pressed contact (the keep crushed itself at once: where blocks
+barely touch at a corner the contact is a hair wide, and every link
+being a spring like the others it is pressed like a whole face); and
+making each link as stiff as its contact is wide (the hair contacts
+went quiet, but the bridge cut its own beams at rest: the bending of a
+long piece is worked out from what its links bear, and unequal springs
+load it unevenly).
+
+Checked: every scene at rest is exactly as before. A brick column 8 m
+tall, 40 cm square, with a slab of 720 kg 19 cm off its middle on top:
+before, the slab tipped off and the column came loose; now it stands. A
+block of 65 tonnes on a cube of a meter: before, both crushed; now it
+stands. WreckingBall's keep, bridge and skyscraper stand at rest, as
+they did before in this bench.
+
+Not done: mortar's pull and slide are still newtons a link whatever the
+size of the face (the keep breaks 2 of its 1764 links at rest for it).
+
+The test bench can now put up a .wreck file (`--wreck PATH`, scene
+`file`), with the reader Opus moved to side_projects/common.
+
 ## The model
 
 Not a CAD grade simulation: if it shows in the game it is in, if it only

@@ -35,6 +35,10 @@
 
 extern const damage_scene_t bend_scene;
 extern const damage_scene_t tree_scene;
+extern const damage_scene_t file_scene;
+
+// The .wreck file the scene "file" puts up (side_projects/common/wreck_file.h)
+void model_scenes_set_wreck_file(const char *path);
 extern const damage_scene_t house_scene;
 extern const damage_scene_t cabin_scene;
 extern const damage_scene_t support_scene;

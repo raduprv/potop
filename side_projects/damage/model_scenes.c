@@ -11,6 +11,7 @@
 #include "damage_events.h"
 #include "damage_draw.h"
 #include "damage_ini.h"
+#include "wreck_file.h"
 #include "shallow_water.h"
 #include "wreck.h"
 
@@ -821,6 +822,45 @@ static void build_tree_structures(void)
 	build_tree(3.0f, 0.0f, true);
 }
 
+// A construction from a .wreck file (as WreckingBall saves them), its
+// origin at the middle of the ground
+static char wreck_file_path[512] = "";
+static float wreck_file_top = 3.0f;
+static float wreck_file_reach = 3.0f;
+
+void model_scenes_set_wreck_file(const char *path)
+{
+	snprintf(wreck_file_path, sizeof(wreck_file_path), "%s", path);
+}
+
+static void build_file_structures(void)
+{
+	const float origin[3] = { 0.0f, 0.0f, 0.0f };
+	const float no_turn[4] = { 0.0f, 0.0f, 0.0f, 1.0f };
+	int unread_lines = 0;
+	int i;
+
+	if (!wreck_file_read(wreck_file_path, &model, origin, no_turn, &unread_lines))
+	{
+		fprintf(stderr, "scene file: cannot read '%s'\n", wreck_file_path);
+	}
+	else if (unread_lines > 0)
+	{
+		fprintf(stderr, "scene file: %d lines of '%s' not understood\n", unread_lines, wreck_file_path);
+	}
+	// (How high and how far out it goes, for the camera)
+	wreck_file_top = 1.0f;
+	wreck_file_reach = 1.0f;
+	for (i = 0; i < model.piece_count; i++)
+	{
+		b3Vec3 place = model.pieces[i].local.p;
+		float out = sqrtf(place.x * place.x + place.z * place.z);
+
+		wreck_file_top = place.y > wreck_file_top ? place.y : wreck_file_top;
+		wreck_file_reach = out > wreck_file_reach ? out : wreck_file_reach;
+	}
+}
+
 static void build_house_structures(void)
 {
 	build_house(0.0f, 0.0f);
@@ -1045,6 +1085,31 @@ static bool bend_scene_open(void)
 	build_structures = build_bend_structures;
 	build_world();
 	return true;
+}
+
+static bool file_scene_open(void)
+{
+	if (build_structures != build_file_structures)
+	{
+		inspected_piece = -1;
+	}
+	build_structures = build_file_structures;
+	build_world();
+	return true;
+}
+
+static void file_scene_default_camera(soft_render_camera_t *camera)
+{
+	float away = 1.6f * (wreck_file_reach > wreck_file_top ? wreck_file_reach : wreck_file_top) + 4.0f;
+
+	camera->eye[0] = 0.6f * away;
+	camera->eye[1] = 0.6f * wreck_file_top + 2.0f;
+	camera->eye[2] = away;
+	camera->target[0] = 0.0f;
+	camera->target[1] = 0.5f * wreck_file_top;
+	camera->target[2] = 0.0f;
+	camera->vertical_field_of_view_degrees = 60.0f;
+	camera->near_distance = 0.05f;
 }
 
 static bool tree_scene_open(void)
@@ -1330,6 +1395,21 @@ const damage_scene_t bend_scene =
 	.open = bend_scene_open,
 	.close = cabin_scene_close,
 	.default_camera = bend_scene_default_camera,
+	.seek = cabin_scene_seek,
+	.draw = cabin_scene_draw,
+	.describe = cabin_scene_describe,
+	.checksum = cabin_scene_checksum,
+	.cast_ray = cabin_scene_cast_ray,
+	.inspect = cabin_scene_inspect,
+};
+
+const damage_scene_t file_scene =
+{
+	.name = "file",
+	.about = "a construction from a .wreck file (--wreck PATH)",
+	.open = file_scene_open,
+	.close = cabin_scene_close,
+	.default_camera = file_scene_default_camera,
 	.seek = cabin_scene_seek,
 	.draw = cabin_scene_draw,
 	.describe = cabin_scene_describe,

@@ -26,8 +26,8 @@ SDL_LIBRARY_DIRECTORY := $(shell $(PKG_CONFIG) --variable=libdir sdl3 2>/dev/nul
 
 COMMON_SOURCES = soft_render.c soft_render_png.c command_line.c damage_draw.c damage_events.c damage_ini.c \
 	damage_scene.c model_scenes.c pile_scene.c test_scene.c
-COMMON_OBJECTS = $(COMMON_SOURCES:%.c=build/%.o) build/wreck.o build/shallow_water.o
-HEADERS = $(wildcard *.h) $(ENGINE)/wreck.h $(COMMON)/shallow_water.h
+COMMON_OBJECTS = $(COMMON_SOURCES:%.c=build/%.o) build/wreck.o build/shallow_water.o build/wreck_file.o
+HEADERS = $(wildcard *.h) $(ENGINE)/wreck.h $(COMMON)/shallow_water.h $(COMMON)/wreck_file.h
 BOX3D_SOURCES = $(wildcard $(THIRD_PARTY)/box3d/src/*.c)
 BOX3D_OBJECTS = $(BOX3D_SOURCES:$(THIRD_PARTY)/box3d/src/%.c=build/box3d/%.o)
 
@@ -56,6 +56,9 @@ build/%.o: %.c $(HEADERS)
 build/wreck.o: $(ENGINE)/wreck.c $(ENGINE)/wreck.h
 	@mkdir -p build
 	$(CC) $(CFLAGS) -c -o $@ $<
+
+build/wreck_file.o: $(COMMON)/wreck_file.c $(HEADERS)
+	$(CC) $(CFLAGS) -c $< -o $@
 
 build/shallow_water.o: $(COMMON)/shallow_water.c $(COMMON)/shallow_water.h
 	@mkdir -p build

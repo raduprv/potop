@@ -362,7 +362,7 @@ void damage_draw_inspection(const wreck_model_t *model, soft_render_t *renderer,
 		group->anchored ? "STANDS" : (group->rubble ? "RUBBLE" : "LOOSE"), group->piece_count);
 	soft_render_text(renderer, text_x, text_y, text_scale, LABEL_COLOR, text);
 	text_y += line_height;
-	snprintf(text, sizeof(text), "PRESSED %.0f N OF %.0f (%.0f%%)   LINKS: %d WHOLE, %d BROKEN", (double)piece->pressed, (double)model->settings.crush[piece->material],
+	snprintf(text, sizeof(text), "PRESSED %.3f MPA OF %.1f (%.0f%%)   LINKS: %d WHOLE, %d BROKEN", (double)piece->pressed * 1e-6, (double)model->settings.crush[piece->material] * 1e-6,
 		(double)(100.0f * piece->pressed / model->settings.crush[piece->material]), whole_count, broken_count);
 	soft_render_text(renderer, text_x, text_y, text_scale, LABEL_COLOR, text);
 	text_y += line_height;

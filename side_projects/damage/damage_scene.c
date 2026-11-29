@@ -8,7 +8,7 @@
 #include "pile_scene.h"
 #include "test_scene.h"
 
-#define SCENE_COUNT 8
+#define SCENE_COUNT 9
 
 static const damage_scene_t *const scenes[SCENE_COUNT] =
 {
@@ -20,6 +20,7 @@ static const damage_scene_t *const scenes[SCENE_COUNT] =
 	&sandbox_scene,
 	&test_scene,
 	&tree_scene,
+	&file_scene,
 };
 
 int damage_scene_count(void)

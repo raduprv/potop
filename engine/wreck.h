@@ -114,7 +114,10 @@ typedef struct
 	// What it bears standing still, in newtons (a kilogram weighs about
 	// ten) and, as a cantilever, newton meters (a weight times how far to
 	// the side it is held)
-	float compression;                 // pressed together
+	// (Pressed together: not a number of the link's. It is what the
+	// weaker of the two materials bears, its crush, on the area the
+	// pieces touch over; link_limits fills it in)
+	float compression;
 	float pull;                        // pulled apart
 	float slide;                       // held from the side
 	float cantilever;
@@ -124,6 +127,10 @@ typedef struct
 	// What being pressed adds, for each newton it is pressed with (from
 	// the last support pass): newtons it bears from the side (and that,
 	// at joint_arm, turning)
+	// (Pressed, it also bears more turning: the newtons it is pressed
+	// with times how far it is from the joint's middle to the edge of
+	// where the pieces touch, the way it would tip. A block on a wide
+	// face does not turn over until its load is past the edge.)
 	float grip;
 } wreck_link_settings_t;
 
@@ -131,7 +138,7 @@ typedef struct
 typedef struct
 {
 	float densities[WRECK_MATERIAL_COUNT];                  // kilograms a cubic meter
-	float crush[WRECK_MATERIAL_COUNT];                      // newtons a piece bears before it is crushed
+	float crush[WRECK_MATERIAL_COUNT];                      // newtons a square meter it bears pressed, on the area two pieces touch over before it is crushed
 	// A piece against hits, as a link is: what it shrugs off and what it
 	// takes over that, in all, before it is no more (newton seconds)
 	float piece_threshold[WRECK_MATERIAL_COUNT];
@@ -227,7 +234,7 @@ typedef struct
 	uint32_t color;
 	float mass;                        // kilograms
 	bool crushed;                      // crushed by what lay on it or broken by hits: its links broke and it is gone
-	float pressed;                     // newtons through it, from the last support pass (against its material's crush)
+	float pressed;                     // how hard it is pressed, newtons a square meter: all that presses on it over all the area it is pressed on, from the last support pass (against its material's crush)
 	float hit_points_left;
 	int long_axis;                     // which of its own axes (0 x, 1 y, 2 z) it is long along; -1: it is not long
 	float bent;                        // how many times what it bears it is bent, from the last support pass
@@ -249,6 +256,14 @@ typedef struct
 	wreck_link_type_t type;
 	b3Vec3 local_point;                // where it is, in the building's frame
 	b3Vec3 local_normal;               // across the joint, from piece_b towards piece_a (up for the ground)
+	// Where the two pieces touch, as a rectangle across the joint,
+	// worked out when the link is added from how far the pieces overlap:
+	// its half widths (meters) along contact_direction and along the
+	// direction square to it and to the normal (normal x direction), and
+	// its area (square meters)
+	b3Vec3 contact_direction;
+	float contact_half_widths[2];
+	float contact_area;
 	float hit_points_left;             // what is left of it: 1 whole, 0 broken (sudden pushes and overloads use it up)
 	bool broken;
 	int broken_frame;

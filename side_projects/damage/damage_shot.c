@@ -25,6 +25,7 @@
 #include "command_line.h"
 #include "damage_events.h"
 #include "damage_scene.h"
+#include "model_scenes.h"
 #include "soft_render.h"
 #include "soft_render_png.h"
 
@@ -122,6 +123,12 @@ int main(int argument_count, char **arguments)
 		else if (strcmp(argument, "--scene") == 0 && damage_scene_find(value) != NULL)
 		{
 			scene = damage_scene_find(value);
+		}
+		else if (strcmp(argument, "--wreck") == 0)
+		{
+			// (A .wreck file, put up as the scene "file")
+			model_scenes_set_wreck_file(value);
+			scene = damage_scene_find("file");
 		}
 		else if (strcmp(argument, "--frame") == 0 && sscanf(value, "%d", &frame_index) == 1 && frame_index >= 0)
 		{
