@@ -730,7 +730,9 @@ static void update_shadow_bounds(wb_render_t *render, const wb_world_t *world)
 static void usage(void)
 {
 	fprintf(stderr, "wrecking_ball [BUILDING.wreck] [--settings FILE] [--shaders DIR] [--shot FILE.png --frames N --size WxH]\n"
-		"              [--camera EX EY EZ TX TY TZ] [--add X Z YAW]... [--throw-at N] [--blast-at N] [--flood-at N] [--pour-at N] [--bomb-at N] [--water-blast-at N] [--ignite-at N] [--trace]\n");
+		"              [--camera EX EY EZ TX TY TZ] [--add X Z YAW]... [--throw-at N] [--blast-at N] [--flood-at N] [--pour-at N]\n"
+		"              [--bomb-at N] [--water-blast-at N] [--ignite-at N] [--charge-ray EX EY EZ DX DY DZ]... [--detonate-at N]\n"
+		"              [--make-module NAME] [--build-test N] [--trace]\n");
 }
 
 static bool read_options(int argument_count, char **arguments, options_t *options)
