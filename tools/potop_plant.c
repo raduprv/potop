@@ -240,7 +240,7 @@ static int grow_one(plant_recipe_t *recipe, const char *data_directory, const ch
 		return 1;
 	}
 	printf("Wrote %s\n", recipe->output);
-	if (wreck_path != NULL && !plant_write_wreck(wreck_path, &mesh, wreck_thinnest, wreck_segment))
+	if (wreck_path != NULL && !plant_write_wreck(wreck_path, &mesh, recipe, atlas, wreck_thinnest, wreck_segment))
 	{
 		plant_mesh_free(&mesh);
 		plant_atlas_free(atlas);
