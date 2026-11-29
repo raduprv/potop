@@ -778,8 +778,53 @@ block of 65 tonnes on a cube of a meter: before, both crushed; now it
 stands. WreckingBall's keep, bridge and skyscraper stand at rest, as
 they did before in this bench.
 
-Not done: mortar's pull and slide are still newtons a link whatever the
-size of the face (the keep breaks 2 of its 1764 links at rest for it).
+### Mortar by the face, and friction (the day after)
+
+Opus tried the above on his two constructions that fell (the ones in
+git were his ways round them): a skyscraper whose floor was four
+quarters meeting over the middle column, which took nearly all the
+building and was crushed; and a bridge on abutments 3 m high of small
+blocks, where the solver gave forces from the side of 4.6 kN between
+blocks and 6.9 kN on the foundation at rest, links stood at 1.05 to 1.5
+of their limit and gave way. His guess: every link the same spring.
+
+Reproduced here: the bridge with `abutment_height = 3.0f` and
+`stone_pier(..., 6)` came down by itself in two seconds. Three things,
+all in the link's settings:
+
+- `area` (mortar: 0.09 m2): the contact the link's numbers are for. A
+  link over another area bears pulled and from the side by as much more
+  or less, as a cantilever by that to the power 1.5, and is as much
+  stiffer or softer a spring (`link_stiffness`, used in `link_strain`
+  and the solver's diagonal): four links on four quarters of a column's
+  head are together the spring one link on the whole head is. Kinds
+  without it (nails) are springs of 1 with their own numbers, so wooden
+  buildings are worked out exactly as before. (Making every kind as
+  stiff as its contact was what cut the bridge's beams the day before:
+  it is right for bonds over a face, not for nails.)
+- `grip` on mortar and foundation (0.6): masonry's friction. What the
+  solver finds from the side between blocks at the foot of a pier is
+  real (a load spreads on its way down); what bears it is friction
+  under the weight, which the links did not have.
+- 0.09 m2 is the contact of the bricks in this bench's own scenes: they
+  are worked out as before.
+
+Now: the tall bridge stands with no link broken; the keep with none
+(2 before); every scene of the bench at rest is exactly as before. With
+the same quarter floors on a tower of six storeys made up here, the
+middle column bears 0.94 MPa where with equal springs it bore 1.13 and
+a corner one 0.63 where it bore 0.54: the right way, though this tower
+was never near crushing either way.
+
+Not mended, and not the solver's doing: the skyscraper of commit 9f7df49
+(nine floor tiles, each on one column, nailed edge to edge, the glass
+on their edges). Tiles 8 cm thick and up to 3.6 m wide stand each on
+one column of 40 cm and carry the glass on their rims; the nails along
+their edges get 9 to 11 kN from the side (they bear 4) and the columns
+are bent to 1.8 to 3.8 times what brick bears. Stiffer mortar against
+nails (tried: 10 and 30 times) changes nothing in it.
+
+`damage_shot` now prints the scene's status line after the picture's.
 
 The test bench can now put up a .wreck file (`--wreck PATH`, scene
 `file`), with the reader Opus moved to side_projects/common.

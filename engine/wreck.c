@@ -208,6 +208,9 @@ void wreck_settings_default(wreck_settings_t *settings)
 	set_link_defaults(&settings->links[WRECK_LINK_NOTCH], 200000.0f, 300.0f, 300.0f, 0.05f);
 	settings->links[WRECK_LINK_NOTCH].slide = 2500.0f;
 	settings->links[WRECK_LINK_NOTCH].grip = 0.6f;
+	settings->links[WRECK_LINK_MORTAR].area = 0.09f;
+	settings->links[WRECK_LINK_MORTAR].grip = 0.6f;
+	settings->links[WRECK_LINK_FOUNDATION].grip = 0.6f;
 	settings->fiber_share = 1.0f;
 	settings->knot_share = 0.5f;
 	settings->link_elastic = 0.1f;
@@ -265,6 +268,10 @@ static bool read_link_key(wreck_link_settings_t *link, const char *key, const ch
 	if (strcmp(key, "cantilever") == 0)
 	{
 		return read_float(value, &link->cantilever);
+	}
+	if (strcmp(key, "area") == 0)
+	{
+		return read_float(value, &link->area);
 	}
 	if (strcmp(key, "grip") == 0)
 	{
@@ -1425,6 +1432,15 @@ static void link_limits(const wreck_model_t *model, const wreck_link_t *link, wr
 	{
 		limits->compression = model->settings.crush[model->pieces[link->piece_b].material] * link->contact_area;
 	}
+	if (limits->area > 0.0f)
+	{
+		// (A bond over a whole face: by the area it is over)
+		float times = link->contact_area / limits->area;
+
+		limits->pull *= times;
+		limits->slide *= times;
+		limits->cantilever *= times * sqrtf(times);
+	}
 	if (link->type == WRECK_LINK_FIBER || link->type == WRECK_LINK_KNOT)
 	{
 		float share = link->type == WRECK_LINK_KNOT ? model->settings.knot_share : model->settings.fiber_share;
@@ -1954,6 +1970,15 @@ static bool share_hit(wreck_model_t *model, int piece_index, float impulse, int 
 // have come at the link, and how far they have turned apart. With the
 // spring's stiffness taken as 1 these are also the force through the
 // link and, times the square of joint_arm, its moment.
+// How stiff a spring a link is against the others: 1, or for a bond over
+// a whole face (its settings' area) by the area it is over
+static float link_stiffness(const wreck_model_t *model, const wreck_link_t *link)
+{
+	float area = model->settings.links[link->type].area;
+
+	return area > 0.0f ? link->contact_area / area : 1.0f;
+}
+
 static void link_strain(const wreck_model_t *model, const wreck_link_t *link, const double *unknowns, double apart[3], double turned[3])
 {
 	int a = support_unknowns[link->piece_a] * 6;
@@ -1961,6 +1986,8 @@ static void link_strain(const wreck_model_t *model, const wreck_link_t *link, co
 	double arm_x = (double)link->local_point.x - (double)center_a->x;
 	double arm_y = (double)link->local_point.y - (double)center_a->y;
 	double arm_z = (double)link->local_point.z - (double)center_a->z;
+	double stiffness;
+	int k;
 
 	// The link's point on a piece moves by the piece's move plus its turn
 	// crossed with the arm from the piece's middle
@@ -1984,6 +2011,14 @@ static void link_strain(const wreck_model_t *model, const wreck_link_t *link, co
 		turned[0] -= unknowns[b + 3];
 		turned[1] -= unknowns[b + 4];
 		turned[2] -= unknowns[b + 5];
+	}
+	// (By how stiff a spring the link is: what comes out is what it
+	// bears)
+	stiffness = (double)link_stiffness(model, link);
+	for (k = 0; k < 3; k++)
+	{
+		apart[k] *= stiffness;
+		turned[k] *= stiffness;
 	}
 }
 
@@ -2284,6 +2319,7 @@ static int solve_springs(const wreck_model_t *model, int standing_count, double 
 		for (side = 0; side < 2; side++)
 		{
 			int piece_index = side == 0 ? link->piece_a : link->piece_b;
+			double stiffness = (double)link_stiffness(model, link);
 			const b3Vec3 *center;
 			double arm_x;
 			double arm_y;
@@ -2299,12 +2335,12 @@ static int solve_springs(const wreck_model_t *model, int standing_count, double 
 			arm_y = (double)link->local_point.y - (double)center->y;
 			arm_z = (double)link->local_point.z - (double)center->z;
 			first = support_unknowns[piece_index] * 6;
-			solver_diagonal[first + 0] += 1.0;
-			solver_diagonal[first + 1] += 1.0;
-			solver_diagonal[first + 2] += 1.0;
-			solver_diagonal[first + 3] += turn_stiffness + arm_y * arm_y + arm_z * arm_z;
-			solver_diagonal[first + 4] += turn_stiffness + arm_x * arm_x + arm_z * arm_z;
-			solver_diagonal[first + 5] += turn_stiffness + arm_x * arm_x + arm_y * arm_y;
+			solver_diagonal[first + 0] += stiffness;
+			solver_diagonal[first + 1] += stiffness;
+			solver_diagonal[first + 2] += stiffness;
+			solver_diagonal[first + 3] += stiffness * (turn_stiffness + arm_y * arm_y + arm_z * arm_z);
+			solver_diagonal[first + 4] += stiffness * (turn_stiffness + arm_x * arm_x + arm_z * arm_z);
+			solver_diagonal[first + 5] += stiffness * (turn_stiffness + arm_x * arm_x + arm_y * arm_y);
 		}
 	}
 

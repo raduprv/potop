@@ -132,6 +132,16 @@ typedef struct
 	// where the pieces touch, the way it would tip. A block on a wide
 	// face does not turn over until its load is past the edge.)
 	float grip;
+	// For a bond over a whole face (mortar): the area the pieces touch
+	// over, square meters, that the numbers above are for. Over another
+	// area the link bears pulled and from the side by as much more or
+	// less, as a cantilever by that to the power 1.5 (the area and how
+	// far across it is), and is as much stiffer or softer a spring than
+	// the others, so that of what a piece rests on the wide faces bear
+	// it and a corner that barely touches bears next to nothing.
+	// 0: the numbers are the link's whatever the pieces touch over
+	// (nails), and it is a spring of stiffness 1.
+	float area;
 } wreck_link_settings_t;
 
 // The settings (wreck_settings_set gives them key by key)

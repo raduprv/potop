@@ -246,6 +246,14 @@ int main(int argument_count, char **arguments)
 	}
 	printf(", checksum %08X at frame %d, %.0f ms\n", (unsigned int)scene->checksum(), last_frame,
 		(double)(clock() - start_clock) * 1000.0 / (double)CLOCKS_PER_SEC);
+	// (What the scene says of itself at the last frame, for reading
+	// without the picture)
+	{
+		char about_scene[512];
+
+		scene->describe(about_scene, (int)sizeof(about_scene));
+		printf("%s\n", about_scene);
+	}
 
 	scene->close();
 	soft_render_destroy(&renderer);
