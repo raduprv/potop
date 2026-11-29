@@ -10,6 +10,10 @@
 //        glass door, stone steps up to it, a tiled gable roof on rafters
 //        and boards, board gables, a stone chimney up the side, a
 //        woodpile and a flagpole.
+//   mill: a windmill. An eight sided stone tower (a door, windows), a
+//        cap on it (a floor, posts, a board roof), the windshaft out
+//        through its front, four sails on its hub; sacks by the door, a
+//        wooden fence round it all, its gate open.
 
 #ifndef WB_MODULE_H
 #define WB_MODULE_H
