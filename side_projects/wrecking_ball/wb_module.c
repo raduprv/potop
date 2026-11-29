@@ -856,6 +856,35 @@ static void mill_tower(making_t *making)
 	}
 }
 
+// A hub on a windshaft's end (at a height, its front at front_z), four
+// sails crosswise in front of it, each a spar with a sail board along its
+// trailing side
+static void add_sails(making_t *making, float shaft_y, float front_z, float hub_size, float hub_depth, float spar_length, float spar_size,
+	float sail_length, float sail_width)
+{
+	float sails_z = front_z + hub_depth + 0.5f * spar_size;
+	const float forward[3] = { 0.0f, 0.0f, 1.0f };
+
+	add_box(making, WRECK_MATERIAL_WOOD, hub_size, hub_size, hub_depth, 0.0f, shaft_y, front_z + 0.5f * hub_depth);
+	for (int sail = 0; sail < 4; sail++)
+	{
+		float angle = (0.25f + 0.5f * sail) * SDL_PI_F;
+		const float out[3] = { SDL_cosf(angle), SDL_sinf(angle), 0.0f };
+		const float trailing[3] = { -SDL_sinf(angle), SDL_cosf(angle), 0.0f };
+		const float spar[3] = { spar_length, spar_size, spar_size };
+		const float board[3] = { sail_length, 0.01f, sail_width };
+		float spar_middle = 0.1f + 0.5f * spar_length;
+		float sail_middle = 0.1f + spar_length - 0.5f * sail_length;
+		float sail_aside = 0.5f * spar_size + 0.5f * sail_width;
+		float rotation[4];
+
+		rotation_from_axes(out, forward, rotation);
+		add_piece(making, WB_SHAPE_BOX, WRECK_MATERIAL_WOOD, spar, out[0] * spar_middle, shaft_y + out[1] * spar_middle, sails_z, rotation);
+		add_piece(making, WB_SHAPE_BOX, WRECK_MATERIAL_WOOD, board, out[0] * sail_middle + trailing[0] * sail_aside,
+			shaft_y + out[1] * sail_middle + trailing[1] * sail_aside, sails_z, rotation);
+	}
+}
+
 // The cap on the tower's top: a floor of joists and boards, four posts,
 // the windshaft on two beams between them, a board roof (its ridge along
 // the shaft), the sails on the shaft's hub. Returns the floor's top
@@ -922,36 +951,7 @@ static float mill_cap(making_t *making)
 	roof.overhang = 0.25f;
 	roof.pitch_degrees = 35.0f;
 	gable_roof(making, &roof);
-	// The hub on the shaft's end; four sails crosswise in front of it, each
-	// a spar with a sail board along its trailing side
-	{
-		const float hub_depth = 0.3f;
-		float sails_z = shaft_front + hub_depth + 0.04f;
-		const float spar_length = 4.5f;
-		const float spar_size = 0.08f;
-		const float sail_width = 0.7f;
-		const float sail_length = 3.0f;
-		const float forward[3] = { 0.0f, 0.0f, 1.0f };
-
-		add_box(making, WRECK_MATERIAL_WOOD, 0.5f, 0.5f, hub_depth, 0.0f, shaft_y, shaft_front + 0.5f * hub_depth);
-		for (int sail = 0; sail < 4; sail++)
-		{
-			float angle = (0.25f + 0.5f * sail) * SDL_PI_F;
-			const float out[3] = { SDL_cosf(angle), SDL_sinf(angle), 0.0f };
-			const float trailing[3] = { -SDL_sinf(angle), SDL_cosf(angle), 0.0f };
-			const float spar[3] = { spar_length, spar_size, spar_size };
-			const float board[3] = { sail_length, 0.01f, sail_width };
-			float spar_middle = 0.1f + 0.5f * spar_length;
-			float sail_middle = 0.1f + spar_length - 0.5f * sail_length;
-			float sail_aside = 0.5f * spar_size + 0.5f * sail_width;
-			float rotation[4];
-
-			rotation_from_axes(out, forward, rotation);
-			add_piece(making, WB_SHAPE_BOX, WRECK_MATERIAL_WOOD, spar, out[0] * spar_middle, shaft_y + out[1] * spar_middle, sails_z, rotation);
-			add_piece(making, WB_SHAPE_BOX, WRECK_MATERIAL_WOOD, board, out[0] * sail_middle + trailing[0] * sail_aside,
-				shaft_y + out[1] * sail_middle + trailing[1] * sail_aside, sails_z, rotation);
-		}
-	}
+	add_sails(making, shaft_y, shaft_front, 0.5f, 0.3f, 4.5f, 0.08f, 3.0f, 0.7f);
 	return floor_top;
 }
 
@@ -2719,6 +2719,113 @@ static void make_woodshed(making_t *making)
 }
 
 // ---------------------------------------------------------------------------
+// The post mill
+
+// A wooden windmill whose whole body stands on one post: a trestle (two
+// cross-trees on the ground, quarter bars up to the post), a crown tree on
+// the post's top, the body's floor on it, its board-clad walls (a door at
+// the back, the ladder up to it), a board roof (its gables open: the
+// windshaft lies on the front and back plates), four sails
+static void make_post_mill(making_t *making)
+{
+	const float cross_half = 2.2f;
+	const float cross_size = 0.25f;
+	const float post_radius = 0.25f;
+	const float post_top = 4.5f;
+	const float crown = 0.25f;
+	float joists_bottom = post_top + crown;
+	float floor_top = joists_bottom + 0.2f + 0.03f;
+	const float line_x = 1.2f;         // the body's frame
+	const float line_z = 1.5f;
+	float sill_top = floor_top + FRAME_TIMBER;
+	float plate_bottom = sill_top + 2.2f;
+	float walls_top = plate_bottom + FRAME_TIMBER;
+	const opening_t back[1] = { { -0.4f, 0.4f, sill_top, sill_top + 1.9f } };
+	const opening_t side[1] = { { -0.9f, -0.4f, sill_top + 1.2f, sill_top + 1.7f } };
+	const float shaft_radius = 0.15f;
+	float shaft_y = walls_top + shaft_radius;
+	const float shaft_front = 2.4f;
+	int body_first;
+	gable_roof_t roof;
+
+	// The trestle
+	add_wall_box(making, WRECK_MATERIAL_WOOD, straight_wall(0, 0.0f), -cross_half, cross_half, 0.0f, cross_size, cross_size);
+	add_wall_box(making, WRECK_MATERIAL_WOOD, straight_wall(2, 0.0f), -cross_half, -0.5f * cross_size, 0.0f, cross_size, cross_size);
+	add_wall_box(making, WRECK_MATERIAL_WOOD, straight_wall(2, 0.0f), 0.5f * cross_size, cross_half, 0.0f, cross_size, cross_size);
+	add_upright_log(making, 0.0f, 0.0f, cross_size, post_top, post_radius);
+	for (int bar = 0; bar < 4; bar++)
+	{
+		float way_x = bar == 0 ? 1.0f : (bar == 1 ? -1.0f : 0.0f);
+		float way_z = bar == 2 ? 1.0f : (bar == 3 ? -1.0f : 0.0f);
+		const float side_way[3] = { way_z, 0.0f, -way_x };
+		const float from[3] = { way_x * (cross_half - 0.3f), cross_size, way_z * (cross_half - 0.3f) };
+		const float to[3] = { way_x * (post_radius + 0.08f), 2.4f, way_z * (post_radius + 0.08f) };
+
+		add_beam(making, WRECK_MATERIAL_WOOD, from, to, 0.16f, 0.16f, side_way);
+	}
+	// The crown tree on the post (wide), cheeks round the post's top under
+	// it, a little clear of it (linked to it they took the body's weight
+	// sideways and broke; clear, they stop the body tipping off), the
+	// body's floor on it
+	add_wall_box(making, WRECK_MATERIAL_WOOD, straight_wall(0, 0.0f), -line_x - 0.2f, line_x + 0.2f, post_top, crown, 0.9f);
+	for (int cheek = 0; cheek < 4; cheek++)
+	{
+		float away = post_radius + 0.02f + 0.075f;
+		float x = cheek == 0 ? away : (cheek == 1 ? -away : 0.0f);
+		float z = cheek == 2 ? away : (cheek == 3 ? -away : 0.0f);
+
+		add_box(making, WRECK_MATERIAL_WOOD, 0.15f, 0.6f, 0.15f, x, post_top - 0.3f, z);
+	}
+	body_first = making->draft->count;
+	for (int joist = 0; joist < 3; joist++)
+	{
+		add_wall_box(making, WRECK_MATERIAL_WOOD, straight_wall(2, -line_x + joist * line_x), -line_z - 0.1f, line_z + 0.1f, joists_bottom, 0.2f, 0.15f);
+	}
+	for (int board = 0; board < 14; board++)
+	{
+		float width = 2.0f * (line_z + 0.1f) / 14.0f;
+
+		add_wall_box(making, WRECK_MATERIAL_WOOD, straight_wall(0, -line_z - 0.1f + (board + 0.5f) * width), -line_x - 0.1f, line_x + 0.1f,
+			joists_bottom + 0.2f, 0.03f, width);
+	}
+	// The body
+	frame_rings(making, line_x, line_z, floor_top, plate_bottom);
+	board_clad_wall(making, straight_wall(0, line_z), 0.0f, 1.0f, -line_x, line_x, sill_top, plate_bottom, floor_top, walls_top - 0.03f, 2, true, NULL,
+		0);
+	board_clad_wall(making, straight_wall(0, -line_z), 0.0f, -1.0f, -line_x, line_x, sill_top, plate_bottom, floor_top, walls_top - 0.03f, 2, true, back, 1);
+	board_clad_wall(making, straight_wall(2, -line_x), -1.0f, 0.0f, -line_z, line_z, sill_top, plate_bottom, floor_top, walls_top - 0.03f, 2, false, side,
+		1);
+	board_clad_wall(making, straight_wall(2, line_x), 1.0f, 0.0f, -line_z, line_z, sill_top, plate_bottom, floor_top, walls_top - 0.03f, 2, false, side, 1);
+	board_leaf(making, straight_wall(0, -line_z), 0.0f, 1.0f, back[0].from + 0.02f, back[0].to - 0.02f, sill_top, back[0].top - 0.02f);
+	// The windshaft on the front and back plates, out through the front;
+	// the roof over it
+	add_log(making, 2, -line_z - 0.3f, shaft_front, shaft_radius, 0.0f, shaft_y);
+	roof.ridge_axis = 2;
+	roof.edge = line_x + 0.5f * FRAME_TIMBER;
+	roof.walls_top = walls_top;
+	roof.from = -line_z - 0.3f;
+	roof.to = line_z + 0.3f;
+	roof.rafter_count = 3;
+	roof.rafter_from = -line_z;
+	roof.rafter_to = line_z;
+	roof.gable_at = 0.0f;
+	roof.board_rows = 6;
+	roof.tiled = false;
+	roof.board_material = WRECK_MATERIAL_WOOD;
+	roof.board_thickness = 0.025f;
+	roof.board_pieces = 1;
+	roof.overhang = 0.25f;
+	roof.pitch_degrees = 40.0f;
+	gable_roof(making, &roof);
+	add_sails(making, shaft_y, shaft_front, 0.4f, 0.3f, 3.8f, 0.06f, 2.6f, 0.6f);
+	// The ladder from the ground up to the door at the back
+	add_ladder(making, 0.0f, -line_z - 0.5f * FRAME_TIMBER - 3.0f, -line_z - 0.5f * FRAME_TIMBER - 0.06f, floor_top);
+	// (the body a little back on the crown tree: its weight over the post
+	// with the sails')
+	move_pieces(making, body_first, 0.0f, -0.25f);
+}
+
+// ---------------------------------------------------------------------------
 
 bool wb_module_make(wb_build_t *build, const wb_world_t *world, const char *name)
 {
@@ -2743,6 +2850,7 @@ bool wb_module_make(wb_build_t *build, const wb_world_t *world, const char *name
 		{ "logcabin", make_log_cabin },
 		{ "stilthouse", make_stilt_house },
 		{ "woodshed", make_woodshed },
+		{ "postmill", make_post_mill },
 	};
 	int found = -1;
 
@@ -2755,8 +2863,12 @@ bool wb_module_make(wb_build_t *build, const wb_world_t *world, const char *name
 	}
 	if (found < 0)
 	{
-		SDL_snprintf(build->message, sizeof(build->message),
-			"No module '%s' (inn, mill, watchtower, greenhouse, keep, church, palisade, cottage, farmhouse, townhouse, barn, logcabin, stilthouse, woodshed)", name);
+		// (the names in the log: too many for the message)
+		SDL_snprintf(build->message, sizeof(build->message), "No module '%s'", name);
+		for (int i = 0; i < (int)SDL_arraysize(modules); i++)
+		{
+			SDL_Log("Module: %s", modules[i].name);
+		}
 		return false;
 	}
 	wb_build_clear(build);

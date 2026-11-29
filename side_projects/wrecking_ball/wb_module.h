@@ -43,6 +43,9 @@
 //        railing, a ladder up, a little boat beside.
 //   woodshed: an open shed on posts, a lean-to board roof, its back
 //        boarded, a stack of logs inside, a sawhorse and a chopping block.
+//   postmill: a wooden windmill whose whole body stands on one post: a
+//        trestle, a crown tree, the board-clad body, a ladder up to its
+//        back door, the windshaft and four sails.
 
 #ifndef WB_MODULE_H
 #define WB_MODULE_H
