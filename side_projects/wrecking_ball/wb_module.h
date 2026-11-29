@@ -49,6 +49,11 @@
 //   longhouse: a Viking longhouse: a long board-clad frame, low walls, two
 //        doors, a steep board roof coming down low, crossed boards over
 //        the ridge's ends, a stone hearth and benches inside.
+//   bridge: a covered timber bridge: stone abutments and a pier, a long
+//        beam each side, trusses on them holding a board roof, a plank
+//        deck, stone steps up at both ends.
+//   skyscraper: ten storeys: stone columns on a grid, wooden floor tiles
+//        one on each column, glass curtain walls, a mast.
 
 #ifndef WB_MODULE_H
 #define WB_MODULE_H

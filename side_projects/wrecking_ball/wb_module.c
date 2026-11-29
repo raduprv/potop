@@ -2919,6 +2919,214 @@ static void make_longhouse(making_t *making)
 }
 
 // ---------------------------------------------------------------------------
+// The covered bridge
+
+// A stone pier: small blocks, two along x and four across in each course,
+// odd courses' joints across half a block on (big blocks bore more than a
+// stone is let bear, counting what is on them and what holds them up, and
+// were crushed)
+static void stone_pier(making_t *making, float middle_x, float length_x, float width_z, float height, int courses)
+{
+	float course_height = height / courses;
+	float block = width_z / 4.0f;
+
+	for (int course = 0; course < courses; course++)
+	{
+		float bottom = course * course_height;
+		bool odd = (course % 2) != 0;
+
+		for (int along = 0; along < 2; along++)
+		{
+			float x = middle_x + (along - 0.5f) * 0.5f * length_x;
+			float start = -0.5f * width_z;
+
+			while (start < 0.5f * width_z - 0.01f)
+			{
+				float length = odd && start == -0.5f * width_z ? 0.5f * block : block;
+				float to = SDL_min(start + length, 0.5f * width_z);
+
+				add_box(making, WRECK_MATERIAL_BRICK, 0.5f * length_x, course_height, to - start, x, bottom + 0.5f * course_height, 0.5f * (start + to));
+				start = to;
+			}
+		}
+	}
+}
+
+// A covered timber bridge: stone abutments and a pier in the middle, a
+// long beam each side across them all, a truss on each beam (posts, top
+// chords, diagonals on the outer side) holding the roof up, the deck's
+// planks across between the beams, ties across the top chords, a board
+// roof on them; stone steps up at both ends. (A truss alone cannot bear
+// the bridge here: links hold little pulled, and a truss's bottom chord is
+// pulled hard; the beams bear it bending.)
+static void make_bridge(making_t *making)
+{
+	const float half_span = 8.0f;      // the end posts, over the abutments
+	const float abutment_height = 1.5f;  // (twice as high, the bottom courses of small blocks gave way)
+	const float abutment_length = 2.0f;
+	const float truss_z = 1.75f;       // the trusses' planes
+	const float chord = 0.25f;
+	const float beam_depth = 0.45f;
+	const float post_size = 0.2f;
+	const float truss_height = 2.6f;   // between the beam and the top chord
+	float deck_bottom = abutment_height + beam_depth;
+	float top_chord_bottom = deck_bottom + truss_height;
+	float walls_top = top_chord_bottom + chord;
+	const int panels = 8;
+	float panel = 2.0f * half_span / panels;
+	gable_roof_t roof;
+
+	// The abutments and the pier
+	for (int end = -1; end <= 1; end += 2)
+	{
+		stone_pier(making, end * (half_span - 0.5f * abutment_length + 0.3f), abutment_length, 2.0f * truss_z + 0.6f, abutment_height, 3);
+	}
+	stone_pier(making, 0.0f, 1.0f, 2.0f * truss_z + 0.6f, abutment_height, 3);
+	// The trusses
+	for (int side = -1; side <= 1; side += 2)
+	{
+		wall_line_t line = straight_wall(0, side * truss_z);
+		const float out[3] = { 0.0f, 0.0f, (float)side };
+		float out_z = side * (truss_z + 0.5f * chord + 0.03f);
+
+		// The beam, whole; the top chord in four lengths joined over posts
+		add_wall_box(making, WRECK_MATERIAL_WOOD, line, -half_span - 0.3f, half_span + 0.3f, abutment_height, beam_depth, chord);
+		for (int length = 0; length < 4; length++)
+		{
+			float from = length == 0 ? -half_span - 0.3f : -half_span + length * 4.0f;
+			float to = length == 3 ? half_span + 0.3f : -half_span + (length + 1) * 4.0f;
+
+			add_wall_box(making, WRECK_MATERIAL_WOOD, line, from, to, top_chord_bottom, chord, chord);
+		}
+		for (int post = 0; post <= panels; post++)
+		{
+			float x = -half_span + post * panel;
+
+			add_wall_box(making, WRECK_MATERIAL_WOOD, line, x - 0.5f * post_size, x + 0.5f * post_size, deck_bottom, truss_height, post_size);
+			// (a diagonal in each panel, on the outer side, sloping down
+			// towards the middle)
+			if (post < panels)
+			{
+				float next = x + panel;
+				bool left_half = post < panels / 2;
+				const float from[3] = { left_half ? x : next, top_chord_bottom - 0.05f, out_z };
+				const float to[3] = { left_half ? next : x, deck_bottom + 0.05f, out_z };
+
+				add_beam(making, WRECK_MATERIAL_WOOD, from, to, 0.18f, 0.06f, out);
+			}
+		}
+	}
+	// The deck: planks across, resting on the bottom chords' inner edges
+	for (int plank = 0; plank < 64; plank++)
+	{
+		float width = 2.0f * half_span / 64.0f;
+
+		add_wall_box(making, WRECK_MATERIAL_WOOD, straight_wall(2, -half_span + (plank + 0.5f) * width), -truss_z + 0.5f * chord - 0.02f,
+			truss_z - 0.5f * chord + 0.02f, deck_bottom, 0.04f, width);
+	}
+	// Ties across the top chords, the roof on the chords' outer edges
+	for (int tie = 0; tie <= panels; tie++)
+	{
+		float x = -half_span + tie * panel + (tie == panels ? -0.15f : 0.15f);
+
+		add_wall_box(making, WRECK_MATERIAL_WOOD, straight_wall(2, x), -truss_z - 0.5f * chord, truss_z + 0.5f * chord, walls_top, 0.15f, 0.12f);
+	}
+	roof.ridge_axis = 0;
+	roof.edge = truss_z + 0.5f * chord;
+	roof.walls_top = walls_top + 0.15f;
+	roof.from = -half_span - 0.4f;
+	roof.to = half_span + 0.4f;
+	roof.rafter_count = 9;
+	roof.rafter_from = -half_span + 0.15f;
+	roof.rafter_to = half_span - 0.15f;
+	roof.gable_at = 0.0f;
+	roof.board_rows = 7;
+	roof.tiled = false;
+	roof.board_material = WRECK_MATERIAL_WOOD;
+	roof.board_thickness = 0.025f;
+	roof.board_pieces = 2;
+	roof.overhang = 0.35f;
+	roof.pitch_degrees = 30.0f;
+	gable_roof(making, &roof);
+	// Stone steps up to each end: blocks from the ground
+	for (int end = -1; end <= 1; end += 2)
+	{
+		const int steps = 13;
+		const float tread = 0.3f;
+		float deck_top = deck_bottom + 0.04f;
+		float rise = deck_top / (steps + 1);
+		float start = half_span + 0.5f * abutment_length + 0.3f;
+
+		for (int step = 0; step < steps; step++)
+		{
+			float top = deck_top - (step + 1) * rise;
+
+			add_box(making, WRECK_MATERIAL_BRICK, tread, top, 2.0f * truss_z - 0.4f, end * (start + (step + 0.5f) * tread), 0.5f * top, 0.0f);
+		}
+	}
+}
+
+// ---------------------------------------------------------------------------
+// The glass skyscraper
+
+// Ten storeys: concrete columns (of stone: there is no concrete) on a
+// grid, each storey's floor in tiles, one on each column (a slab in
+// quarters carried several columns' loads, more than a piece is let bear,
+// and was crushed: this way each piece on the way down carries one
+// column's), of wood (light, as a steel floor would be), a glass curtain
+// wall round each storey (each pane on one tile's edge, clear of the
+// rest), a mast on the roof
+static void make_skyscraper(making_t *making)
+{
+	const int storeys = 10;
+	const float storey = 3.0f;
+	const float slab = 0.08f;
+	const float half = 4.0f;           // the floors' edge
+	const float column = 0.4f;
+	const float grid[3] = { -3.6f, 0.0f, 3.6f };
+	// (the tiles' edges, each way: between the columns, and the floor's)
+	const float edges[4] = { -half, -1.8f, 1.8f, half };
+	// (the panes' along a side: each on one tile; the middle tile's two)
+	const float pane_edges[5] = { -half, -1.8f, 0.0f, 1.8f, half };
+
+	for (int level = 0; level < storeys; level++)
+	{
+		float floor = level * storey;
+		float slab_bottom = floor + storey - slab;
+
+		for (int c = 0; c < 9; c++)
+		{
+			int i = c % 3;
+			int j = c / 3;
+
+			add_box(making, WRECK_MATERIAL_BRICK, column, slab_bottom - floor, column, grid[i], 0.5f * (floor + slab_bottom), grid[j]);
+			add_box(making, WRECK_MATERIAL_WOOD, edges[i + 1] - edges[i], slab, edges[j + 1] - edges[j], 0.5f * (edges[i] + edges[i + 1]),
+				slab_bottom + 0.5f * slab, 0.5f * (edges[j] + edges[j + 1]));
+		}
+		// The curtain wall: panes on the floor under them (the ground for
+		// the first storey), on its edge; the sides' short of the corners
+		for (int side = 0; side < 4; side++)
+		{
+			bool along_x = side < 2;
+			float sign = (side % 2) == 0 ? 1.0f : -1.0f;
+			wall_line_t line = straight_wall(along_x ? 0 : 2, sign * (half - 0.01f));
+			float bottom = level == 0 ? 0.0f : floor;
+			float inset = along_x ? 0.0f : 0.03f;
+
+			for (int pane = 0; pane < 4; pane++)
+			{
+				const opening_t opening = { pane_edges[pane] + (pane == 0 ? inset : 0.0f), pane_edges[pane + 1] - (pane == 3 ? inset : 0.0f), bottom,
+					slab_bottom };
+
+				add_pane(making, line, &opening);
+			}
+		}
+	}
+	// A mast on the roof
+	add_upright_log(making, 0.0f, 0.0f, storeys * storey, storeys * storey + 8.0f, 0.1f);
+}
+
+// ---------------------------------------------------------------------------
 
 bool wb_module_make(wb_build_t *build, const wb_world_t *world, const char *name)
 {
@@ -2945,6 +3153,8 @@ bool wb_module_make(wb_build_t *build, const wb_world_t *world, const char *name
 		{ "woodshed", make_woodshed },
 		{ "postmill", make_post_mill },
 		{ "longhouse", make_longhouse },
+		{ "bridge", make_bridge },
+		{ "skyscraper", make_skyscraper },
 	};
 	int found = -1;
 
