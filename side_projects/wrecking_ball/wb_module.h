@@ -14,6 +14,11 @@
 //        cap on it (a floor, posts, a board roof), the windshaft out
 //        through its front, four sails on its hub; sacks by the door, a
 //        wooden fence round it all, its gate open.
+//   watchtower: four tall logs, crossed braces, a floor high up with a
+//        railing, a ladder, a board roof, a barrel.
+//   greenhouse: glass walls between wooden posts on a stone plinth, a
+//        glass roof on rafters, a door, benches inside.
+//   keep: a square stone tower, a door, arrow slits, battlements, a flag.
 
 #ifndef WB_MODULE_H
 #define WB_MODULE_H
