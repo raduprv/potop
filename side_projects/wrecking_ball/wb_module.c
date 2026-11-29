@@ -1265,6 +1265,272 @@ static void make_keep(making_t *making)
 }
 
 // ---------------------------------------------------------------------------
+// The wooden church (as in Maramures)
+
+#define CHURCH_LOG_RADIUS 0.14f
+#define CHURCH_LOG_STEP 0.27f          // logs sit a little into each other
+#define CHURCH_LOG_LAYERS 12
+#define CHURCH_LINE_X 2.36f            // the side walls' logs' middles
+#define CHURCH_LINE_Z 4.0f             // the front and back walls'
+
+// An opening in a log wall: along it, and which layers it takes
+typedef struct
+{
+	float from, to;
+	int first_layer, last_layer;
+} log_opening_t;
+
+// One wall's log at a layer (x along x through z, or along z through x),
+// the openings left; a glass pane or a door in each opening, once
+static void church_wall(making_t *making, int axis, float across, float from, float to, float floor, int layer, const log_opening_t *openings,
+	int opening_count)
+{
+	float y = floor + CHURCH_LOG_RADIUS + layer * CHURCH_LOG_STEP;
+	spans_t spans = { { from }, { to }, 1 };
+
+	for (int o = 0; o < opening_count; o++)
+	{
+		const log_opening_t *opening = &openings[o];
+
+		if (layer >= opening->first_layer && layer <= opening->last_layer)
+		{
+			take_out(&spans, opening->from, opening->to);
+		}
+		// (filled once, at its first layer: from the log under it, or the
+		// floor, to clear of the one over it)
+		if (layer == opening->first_layer)
+		{
+			float bottom = floor + opening->first_layer * CHURCH_LOG_STEP;
+			float top = floor + (opening->last_layer + 1) * CHURCH_LOG_STEP;
+			const opening_t filled = { opening->from, opening->to, bottom, top };
+
+			if (opening->first_layer == 0)
+			{
+				add_door(making, straight_wall(axis, across), &filled);
+			}
+			else
+			{
+				add_pane(making, straight_wall(axis, across), &filled);
+			}
+		}
+	}
+	for (int i = 0; i < spans.count; i++)
+	{
+		add_log(making, axis, spans.from[i], spans.to[i], CHURCH_LOG_RADIUS, across, y);
+	}
+}
+
+// The nave: a stone plinth, notched log walls on it (a door in the front,
+// little windows in the sides and the back), a steep board roof with its
+// ridge along it, board gables, a cross over the back. Returns the
+// floor's height
+static float church_nave(making_t *making)
+{
+	const float plinth_wall = 0.3f;
+	const float plinth_course = 0.3f;
+	float floor = 2.0f * plinth_course;
+	const float long_reach = 0.4f;     // past the corner
+	const float short_gap = 0.005f;    // short of the crossing log
+	const log_opening_t door[1] = { { -0.5f, 0.5f, 0, 7 } };
+	const log_opening_t side_windows[2] = { { -2.25f, -1.75f, 5, 7 }, { 1.75f, 2.25f, 5, 7 } };
+	const log_opening_t back_window[1] = { { -0.3f, 0.3f, 6, 8 } };
+	float walls_top = floor + 2.0f * CHURCH_LOG_RADIUS + (CHURCH_LOG_LAYERS - 1) * CHURCH_LOG_STEP;
+	gable_roof_t roof;
+	float ridge;
+
+	// The plinth, straight under the logs
+	for (int course = 0; course < 2; course++)
+	{
+		bool even = (course % 2) == 0;
+		float front_half = even ? CHURCH_LINE_X + 0.5f * plinth_wall : CHURCH_LINE_X - 0.5f * plinth_wall;
+		float side_half = even ? CHURCH_LINE_Z - 0.5f * plinth_wall : CHURCH_LINE_Z + 0.5f * plinth_wall;
+		float bottom = course * plinth_course;
+
+		stone_course(making, straight_wall(0, CHURCH_LINE_Z), -front_half, front_half, bottom, plinth_course, plinth_wall, course, NULL, 0);
+		stone_course(making, straight_wall(0, -CHURCH_LINE_Z), -front_half, front_half, bottom, plinth_course, plinth_wall, course, NULL, 0);
+		stone_course(making, straight_wall(2, -CHURCH_LINE_X), -side_half, side_half, bottom, plinth_course, plinth_wall, course, NULL, 0);
+		stone_course(making, straight_wall(2, CHURCH_LINE_X), -side_half, side_half, bottom, plinth_course, plinth_wall, course, NULL, 0);
+	}
+	// A stone step up to the door
+	add_box(making, WRECK_MATERIAL_BRICK, 1.2f, floor, 0.4f, 0.0f, 0.5f * floor, CHURCH_LINE_Z + 0.5f * plinth_wall + 0.2f);
+	// The logs: the front and back ones past the corners in even layers,
+	// the sides' in odd ones
+	for (int layer = 0; layer < CHURCH_LOG_LAYERS; layer++)
+	{
+		bool even = (layer % 2) == 0;
+		float front_half = even ? CHURCH_LINE_X + long_reach : CHURCH_LINE_X - CHURCH_LOG_RADIUS - short_gap;
+		float side_half = even ? CHURCH_LINE_Z - CHURCH_LOG_RADIUS - short_gap : CHURCH_LINE_Z + long_reach;
+
+		church_wall(making, 0, CHURCH_LINE_Z, -front_half, front_half, floor, layer, door, 1);
+		church_wall(making, 0, -CHURCH_LINE_Z, -front_half, front_half, floor, layer, back_window, 1);
+		church_wall(making, 2, -CHURCH_LINE_X, -side_half, side_half, floor, layer, side_windows, 2);
+		church_wall(making, 2, CHURCH_LINE_X, -side_half, side_half, floor, layer, side_windows, 2);
+	}
+	// The roof: steep, its ridge along the nave
+	roof.ridge_axis = 2;
+	roof.edge = CHURCH_LINE_X + CHURCH_LOG_RADIUS;
+	roof.walls_top = walls_top;
+	roof.from = -CHURCH_LINE_Z - 0.5f;
+	roof.to = CHURCH_LINE_Z + 0.5f;
+	roof.rafter_count = 9;
+	roof.rafter_from = -CHURCH_LINE_Z;
+	roof.rafter_to = CHURCH_LINE_Z;
+	roof.gable_at = CHURCH_LINE_Z;
+	roof.board_rows = 12;
+	roof.tiled = false;
+	roof.board_material = WRECK_MATERIAL_WOOD;
+	roof.board_thickness = 0.025f;
+	roof.board_pieces = 1;
+	roof.overhang = 0.5f;
+	roof.pitch_degrees = 55.0f;
+	ridge = gable_roof(making, &roof);
+	// A cross over the back, between the last two rafters' tops (where
+	// their end faces part, its foot just wide enough to rest on both)
+	{
+		float foot = ridge + 0.05f / SDL_tanf(55.0f * SDL_PI_F / 180.0f);
+
+		add_box(making, WRECK_MATERIAL_WOOD, 0.1f, 1.2f, 0.08f, 0.0f, foot + 0.6f, -CHURCH_LINE_Z);
+		add_box(making, WRECK_MATERIAL_WOOD, 0.6f, 0.08f, 0.08f, 0.0f, foot + 0.85f, -CHURCH_LINE_Z - 0.08f);
+	}
+	return floor;
+}
+
+// The bell tower in front of the door: four tall timbers, braces in its
+// sides, knee braces in its front and back (a way through under them),
+// girts, the belfry's floor, the bell on a beam, a cap of boards on the
+// timbers' tops with a tall spire on it and a pinnacle on each corner, a
+// cross on the spire
+static void church_tower(making_t *making)
+{
+	const float half_x = 1.2f;
+	const float near_z = CHURCH_LINE_Z + 0.8f;
+	const float far_z = near_z + 2.4f;
+	float middle_z = 0.5f * (near_z + far_z);
+	const float post_size = 0.2f;
+	const float height = 8.0f;
+	float inside_x = half_x - 0.5f * post_size;
+	float inside_z = 0.5f * (far_z - near_z) - 0.5f * post_size;
+	const float girts[3] = { 3.5f, 6.0f, 7.2f };
+	const float cap_beam = 0.2f;
+	float cap_top = height + 0.12f + cap_beam + 0.03f;
+
+	for (int corner = 0; corner < 4; corner++)
+	{
+		add_box(making, WRECK_MATERIAL_WOOD, post_size, height, post_size, (corner % 2) != 0 ? half_x : -half_x, 0.5f * height,
+			corner >= 2 ? far_z : near_z);
+	}
+	// Braces: an X in each side, outside the timbers
+	for (int side = -1; side <= 1; side += 2)
+	{
+		const float out[3] = { (float)side, 0.0f, 0.0f };
+
+		for (int brace = 0; brace < 2; brace++)
+		{
+			float x = side * (half_x + 0.5f * post_size + 0.03f + brace * 0.06f);
+			const float from[3] = { x, 0.3f, brace == 0 ? near_z : far_z };
+			const float to[3] = { x, girts[0], brace == 0 ? far_z : near_z };
+
+			add_beam(making, WRECK_MATERIAL_WOOD, from, to, 0.12f, 0.06f, out);
+		}
+	}
+	// Girts all round between the timbers; knee braces under the front's
+	// and the back's lowest one
+	for (int girt = 0; girt < 3; girt++)
+	{
+		for (int side = -1; side <= 1; side += 2)
+		{
+			add_wall_box(making, WRECK_MATERIAL_WOOD, straight_wall(0, side < 0 ? near_z : far_z), -inside_x, inside_x, girts[girt], 0.15f, 0.12f);
+			add_wall_box(making, WRECK_MATERIAL_WOOD, straight_wall(2, side * half_x), middle_z - inside_z, middle_z + inside_z, girts[girt], 0.15f,
+				0.12f);
+		}
+	}
+	for (int end = 0; end < 2; end++)
+	{
+		float z = end == 0 ? near_z - 0.5f * post_size - 0.03f : far_z + 0.5f * post_size + 0.03f;
+		const float out[3] = { 0.0f, 0.0f, end == 0 ? -1.0f : 1.0f };
+
+		for (int side = -1; side <= 1; side += 2)
+		{
+			const float from[3] = { side * half_x, girts[0] - 0.9f, z };
+			const float to[3] = { side * (half_x - 0.9f), girts[0] + 0.07f, z };
+
+			add_beam(making, WRECK_MATERIAL_WOOD, from, to, 0.1f, 0.06f, out);
+		}
+	}
+	// The belfry's floor on the middle girts of the sides
+	for (int board = 0; board < 11; board++)
+	{
+		float width = 2.0f * inside_x / 11.0f;
+
+		add_wall_box(making, WRECK_MATERIAL_WOOD, straight_wall(2, -inside_x + (board + 0.5f) * width), middle_z - inside_z - 0.06f,
+			middle_z + inside_z + 0.06f, girts[1] + 0.15f, 0.03f, width);
+	}
+	// The bell's beam across the sides' top girts, the bell under it
+	add_wall_box(making, WRECK_MATERIAL_WOOD, straight_wall(0, middle_z), -half_x - 0.06f, half_x + 0.06f, girts[2] + 0.15f, 0.15f, 0.15f);
+	{
+		// (upright, wide at its mouth)
+		const float upright[4] = { 0.0f, 0.0f, SDL_sqrtf(0.5f), SDL_sqrtf(0.5f) };
+		const float bell[3] = { 0.55f, 0.6f, 0.24f };
+
+		add_piece(making, WB_SHAPE_LOG, WRECK_MATERIAL_WOOD, bell, 0.0f, girts[2] + 0.15f - 0.275f, middle_z, upright);
+	}
+	// Plates on the timbers' tops, two beams across them under the spire,
+	// the cap's boards on the beams (on the boards alone the spire broke
+	// through)
+	for (int side = -1; side <= 1; side += 2)
+	{
+		add_wall_box(making, WRECK_MATERIAL_WOOD, straight_wall(2, side * half_x), near_z - 0.5f * post_size, far_z + 0.5f * post_size, height, 0.12f,
+			post_size);
+		add_wall_box(making, WRECK_MATERIAL_WOOD, straight_wall(0, middle_z + side * 0.3f), -half_x - 0.1f, half_x + 0.1f, height + 0.12f, cap_beam,
+			0.15f);
+	}
+	for (int board = 0; board < 13; board++)
+	{
+		float width = (2.0f * half_x + post_size + 0.2f) / 13.0f;
+		float x = -half_x - 0.5f * post_size - 0.1f + (board + 0.5f) * width;
+
+		add_wall_box(making, WRECK_MATERIAL_WOOD, straight_wall(2, x), near_z - 0.2f, far_z + 0.2f, height + 0.12f + cap_beam, 0.03f, width);
+	}
+	// The spire (a cone: a log tapering to almost nothing), the pinnacles,
+	// the cross
+	{
+		const float upright[4] = { 0.0f, 0.0f, SDL_sqrtf(0.5f), SDL_sqrtf(0.5f) };
+		const float spire[3] = { 6.0f, 0.7f, 0.06f };
+		const float pinnacle[3] = { 1.2f, 0.3f, 0.04f };
+
+		add_piece(making, WB_SHAPE_LOG, WRECK_MATERIAL_WOOD, spire, 0.0f, cap_top + 3.0f, middle_z, upright);
+		for (int corner = 0; corner < 4; corner++)
+		{
+			add_piece(making, WB_SHAPE_LOG, WRECK_MATERIAL_WOOD, pinnacle, (corner % 2) != 0 ? half_x : -half_x, cap_top + 0.6f,
+				corner >= 2 ? far_z : near_z, upright);
+		}
+		add_box(making, WRECK_MATERIAL_WOOD, 0.06f, 0.9f, 0.06f, 0.0f, cap_top + 6.0f + 0.45f, middle_z);
+		add_box(making, WRECK_MATERIAL_WOOD, 0.5f, 0.06f, 0.06f, 0.0f, cap_top + 6.0f + 0.62f, middle_z + 0.06f);
+	}
+}
+
+// Wooden crosses over graves beside the church
+static void church_graves(making_t *making)
+{
+	for (int grave = 0; grave < 6; grave++)
+	{
+		float x = grave < 3 ? -5.0f : 5.0f;
+		float z = -3.0f + (grave % 3) * 2.5f;
+
+		add_box(making, WRECK_MATERIAL_WOOD, 0.08f, 1.3f, 0.08f, x, 0.65f, z);
+		add_box(making, WRECK_MATERIAL_WOOD, 0.08f, 0.08f, 0.6f, x + 0.08f, 0.95f, z);
+	}
+}
+
+static void make_church(making_t *making)
+{
+	church_nave(making);
+	church_tower(making);
+	church_graves(making);
+	fence_round(making, 9.0f, 1.0f);
+}
+
+// ---------------------------------------------------------------------------
 
 bool wb_module_make(wb_build_t *build, const wb_world_t *world, const char *name)
 {
@@ -1280,6 +1546,7 @@ bool wb_module_make(wb_build_t *build, const wb_world_t *world, const char *name
 		{ "watchtower", make_watchtower },
 		{ "greenhouse", make_greenhouse },
 		{ "keep", make_keep },
+		{ "church", make_church },
 	};
 	int found = -1;
 
@@ -1292,7 +1559,7 @@ bool wb_module_make(wb_build_t *build, const wb_world_t *world, const char *name
 	}
 	if (found < 0)
 	{
-		SDL_snprintf(build->message, sizeof(build->message), "No module '%s' (inn, mill, watchtower, greenhouse, keep)", name);
+		SDL_snprintf(build->message, sizeof(build->message), "No module '%s' (inn, mill, watchtower, greenhouse, keep, church)", name);
 		return false;
 	}
 	wb_build_clear(build);

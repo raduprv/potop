@@ -19,6 +19,10 @@
 //   greenhouse: glass walls between wooden posts on a stone plinth, a
 //        glass roof on rafters, a door, benches inside.
 //   keep: a square stone tower, a door, arrow slits, battlements, a flag.
+//   church: a wooden church as in Maramures. Notched log walls on a stone
+//        plinth, a steep board roof, a cross; in front a tall timber bell
+//        tower, the bell on a beam, a spire with four pinnacles; graves
+//        with wooden crosses, a fence round it all.
 
 #ifndef WB_MODULE_H
 #define WB_MODULE_H
