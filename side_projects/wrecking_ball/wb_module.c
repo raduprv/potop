@@ -3133,6 +3133,62 @@ static void make_skyscraper(making_t *making)
 }
 
 // ---------------------------------------------------------------------------
+// A test for the core's support pass (not a building to keep)
+
+// The skyscraper's first shape, kept to show the support pass going
+// wrong: ten storeys of stone columns on a 3 x 3 grid (at -3.6, 0, 3.6),
+// each storey's slab in four quarters of 4 x 4 x 0.12 m meeting over the
+// middle column, glass panes on the slabs' edges. The first support pass
+// is right (the middle column at about 1.5 MPa, 59 kN a link); the next,
+// a frame later with nothing broken between, puts about 540 kN on each
+// of the middle column's links (most of the building) and next to
+// nothing on the corners', and the middle column is crushed
+static void make_test_quarters(making_t *making)
+{
+	const int storeys = 10;
+	const float storey = 3.0f;
+	const float slab = 0.12f;
+	const float half = 4.0f;
+	const float column = 0.4f;
+	const float grid[3] = { -3.6f, 0.0f, 3.6f };
+	float pane_width = 2.0f * (half - 0.02f) / 4.0f;
+
+	for (int level = 0; level < storeys; level++)
+	{
+		float floor = level * storey;
+		float slab_bottom = floor + storey - slab;
+
+		for (int c = 0; c < 9; c++)
+		{
+			add_box(making, WRECK_MATERIAL_BRICK, column, slab_bottom - floor, column, grid[c % 3], 0.5f * (floor + slab_bottom), grid[c / 3]);
+		}
+		for (int quarter = 0; quarter < 4; quarter++)
+		{
+			float x = (quarter % 2) != 0 ? 0.5f * half : -0.5f * half;
+			float z = quarter >= 2 ? 0.5f * half : -0.5f * half;
+
+			add_box(making, WRECK_MATERIAL_BRICK, half, slab, half, x, slab_bottom + 0.5f * slab, z);
+		}
+		for (int side = 0; side < 4; side++)
+		{
+			bool along_x = side < 2;
+			float sign = (side % 2) == 0 ? 1.0f : -1.0f;
+			wall_line_t line = straight_wall(along_x ? 0 : 2, sign * (half - 0.01f));
+			float bottom = level == 0 ? 0.0f : floor;
+			float inset = along_x ? 0.0f : 0.03f;
+
+			for (int pane = 0; pane < 4; pane++)
+			{
+				float from = -(half - 0.02f) + pane * pane_width;
+				const opening_t opening = { from + (pane == 0 ? inset : 0.0f), from + pane_width - (pane == 3 ? inset : 0.0f), bottom, slab_bottom };
+
+				add_pane(making, line, &opening);
+			}
+		}
+	}
+}
+
+// ---------------------------------------------------------------------------
 
 bool wb_module_make(wb_build_t *build, const wb_world_t *world, const char *name)
 {
@@ -3161,6 +3217,7 @@ bool wb_module_make(wb_build_t *build, const wb_world_t *world, const char *name
 		{ "longhouse", make_longhouse },
 		{ "bridge", make_bridge },
 		{ "skyscraper", make_skyscraper },
+		{ "test_quarters", make_test_quarters },
 	};
 	int found = -1;
 

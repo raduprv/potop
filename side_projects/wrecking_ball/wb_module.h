@@ -55,6 +55,8 @@
 //   skyscraper: ten storeys: stone columns on a grid, a wooden floor tile
 //        centered on each, a curtain wall of thin glass panes standing on
 //        each other from the ground up, a mast.
+//   test_quarters: not a building: a test for the core's support pass
+//        (the skyscraper's first shape; see the comment over it).
 
 #ifndef WB_MODULE_H
 #define WB_MODULE_H
