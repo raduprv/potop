@@ -1459,7 +1459,16 @@ static int run_window(const options_t *options)
 	uint64_t title_ticks = 0;
 	int frames_counted = 0;
 
-	window = SDL_CreateWindow("WreckingBall", 1280, 720, SDL_WINDOW_RESIZABLE | SDL_WINDOW_HIGH_PIXEL_DENSITY | SDL_WINDOW_MAXIMIZED);
+	// Made as big as the desktop leaves room for (not only maximized after:
+	// screen recorders take the size a window was made with)
+	SDL_Rect usable = { 0, 0, 1280, 720 };
+
+	if (!SDL_GetDisplayUsableBounds(SDL_GetPrimaryDisplay(), &usable))
+	{
+		usable.w = 1280;
+		usable.h = 720;
+	}
+	window = SDL_CreateWindow("WreckingBall", usable.w, usable.h, SDL_WINDOW_RESIZABLE | SDL_WINDOW_HIGH_PIXEL_DENSITY | SDL_WINDOW_MAXIMIZED);
 	if (window == NULL || world == NULL)
 	{
 		SDL_Log("No window: %s", SDL_GetError());
