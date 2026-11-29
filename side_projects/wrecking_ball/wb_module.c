@@ -375,6 +375,7 @@ typedef struct
 	bool tiled;
 	wreck_material_t board_material;   // (and the gables')
 	float board_thickness;
+	int board_pieces;                  // each row of boards in this many along the ridge (glass: a pane a bay, from rafter to rafter)
 	float overhang;                    // past the edge
 	float pitch_degrees;
 } gable_roof_t;
@@ -446,13 +447,18 @@ static float gable_roof(making_t *making, const gable_roof_t *roof)
 			float along = foot_reach + (row + 0.5f) * row_width;
 			float board_lift = rafter_height + 0.5f * board_thickness;
 			float tile_lift = rafter_height + board_thickness + 0.5f * tile_thickness;
-			const float board_size[3] = { row_width, board_thickness, length };
-			const float board_middle[3] = { 0.5f * (roof->from + roof->to), roof->walls_top + up_slope[1] * along + out[1] * board_lift,
-				side * roof->edge + up_slope[2] * along + out[2] * board_lift };
+			int pieces = SDL_max(roof->board_pieces, 1);
+			const float board_size[3] = { row_width, board_thickness, length / pieces };
 			float tile_length = length / 4.0f;
 			float start = roof->from;
 
-			add_roof_box(making, roof, roof->board_material, board_size, board_middle, up_slope, out);
+			for (int piece = 0; piece < pieces; piece++)
+			{
+				const float board_middle[3] = { roof->from + (piece + 0.5f) * board_size[2], roof->walls_top + up_slope[1] * along + out[1] * board_lift,
+					side * roof->edge + up_slope[2] * along + out[2] * board_lift };
+
+				add_roof_box(making, roof, roof->board_material, board_size, board_middle, up_slope, out);
+			}
 			while (roof->tiled && start < roof->to - 0.01f)
 			{
 				float this_length = (row % 2) != 0 && start == roof->from ? 0.5f * tile_length : tile_length;
@@ -692,6 +698,7 @@ static float inn_roof(making_t *making, float walls_top)
 	roof.tiled = true;
 	roof.board_material = WRECK_MATERIAL_WOOD;
 	roof.board_thickness = 0.025f;
+	roof.board_pieces = 1;
 	roof.overhang = 0.4f;
 	roof.pitch_degrees = INN_PITCH_DEGREES;
 	return gable_roof(making, &roof);
@@ -899,6 +906,7 @@ static float mill_cap(making_t *making)
 	roof.tiled = false;
 	roof.board_material = WRECK_MATERIAL_WOOD;
 	roof.board_thickness = 0.025f;
+	roof.board_pieces = 1;
 	roof.overhang = 0.25f;
 	roof.pitch_degrees = 35.0f;
 	gable_roof(making, &roof);
@@ -1059,6 +1067,7 @@ static void make_watchtower(making_t *making)
 	roof.tiled = false;
 	roof.board_material = WRECK_MATERIAL_WOOD;
 	roof.board_thickness = 0.025f;
+	roof.board_pieces = 1;
 	roof.overhang = 0.3f;
 	roof.pitch_degrees = 35.0f;
 	gable_roof(making, &roof);
@@ -1131,11 +1140,26 @@ static void make_greenhouse(making_t *making)
 		// between)
 		float inner = line_x - 0.5f * post_size;
 
+		// (a beam across the end's top, between the long sides' plates: the
+		// gable stands on it)
+		add_wall_box(making, WRECK_MATERIAL_WOOD, line, -inner, inner, posts_top, post_size, post_size);
 		if (end < 0)
 		{
-			const opening_t pane = { -inner, inner, plinth_top, posts_top };
+			// (in three, posts between: one pane that wide broke off its sill)
+			float third = 2.0f * inner / 3.0f;
 
-			add_pane(making, line, &pane);
+			for (int pane_index = 0; pane_index < 3; pane_index++)
+			{
+				float from = -inner + pane_index * third + (pane_index > 0 ? 0.5f * post_size : 0.0f);
+				float to = -inner + (pane_index + 1) * third - (pane_index < 2 ? 0.5f * post_size : 0.0f);
+				const opening_t pane = { from, to, plinth_top, posts_top };
+
+				add_pane(making, line, &pane);
+				if (pane_index < 2)
+				{
+					add_wall_box(making, WRECK_MATERIAL_WOOD, line, to, to + post_size, plinth_top, post_height, post_size);
+				}
+			}
 		}
 		else
 		{
@@ -1145,7 +1169,6 @@ static void make_greenhouse(making_t *making)
 
 			add_wall_box(making, WRECK_MATERIAL_WOOD, line, door_gap.from - post_size, door_gap.from, 0.0f, posts_top, post_size);
 			add_wall_box(making, WRECK_MATERIAL_WOOD, line, door_gap.to, door_gap.to + post_size, 0.0f, posts_top, post_size);
-			add_wall_box(making, WRECK_MATERIAL_WOOD, line, door_gap.from - post_size, door_gap.to + post_size, posts_top, post_size, post_size);
 			add_pane(making, line, &left);
 			add_pane(making, line, &right);
 			add_door(making, line, &door);
@@ -1155,16 +1178,18 @@ static void make_greenhouse(making_t *making)
 	roof.ridge_axis = 2;
 	roof.edge = line_x + 0.5f * post_size;
 	roof.walls_top = posts_top + post_size;
-	roof.from = -line_z - 0.1f;
-	roof.to = line_z + 0.1f;
+	roof.from = -line_z;
+	roof.to = line_z;
 	roof.rafter_count = 7;
 	roof.rafter_from = -line_z;
 	roof.rafter_to = line_z;
-	roof.gable_at = line_z + 0.02f;
+	roof.gable_at = line_z;
 	roof.board_rows = 4;
 	roof.tiled = false;
 	roof.board_material = WRECK_MATERIAL_GLASS;
-	roof.board_thickness = 0.008f;
+	// (a pane a bay, thick enough: long thin ones cracked bending)
+	roof.board_thickness = 0.012f;
+	roof.board_pieces = 6;
 	roof.overhang = 0.1f;
 	roof.pitch_degrees = 30.0f;
 	gable_roof(making, &roof);
