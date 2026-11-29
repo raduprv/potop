@@ -2336,6 +2336,14 @@ static void make_barn(making_t *making)
 // ---------------------------------------------------------------------------
 // The log cabin
 
+// A chopping block, an axe lying on it
+static void add_chopping_block(making_t *making, float x, float z)
+{
+	add_upright_log(making, x, z, 0.0f, 0.5f, 0.25f);
+	add_box(making, WRECK_MATERIAL_WOOD, 0.7f, 0.04f, 0.04f, x + 0.15f, 0.52f, z);
+	add_box(making, WRECK_MATERIAL_WOOD, 0.04f, 0.04f, 0.16f, x - 0.18f, 0.56f, z);
+}
+
 // A small log cabin: a door and little windows, a board roof running out
 // far front and back (posts under its front eave: a porch; the woodpile
 // under its back one), a stone chimney up its side, a chopping block with
@@ -2428,10 +2436,7 @@ static void make_log_cabin(making_t *making)
 			add_log(making, 0, -1.6f, -0.4f, log_radius, z, y);
 		}
 	}
-	// A chopping block, an axe lying on it
-	add_upright_log(making, -2.9f, 2.4f, 0.0f, 0.5f, 0.25f);
-	add_box(making, WRECK_MATERIAL_WOOD, 0.7f, 0.04f, 0.04f, -2.75f, 0.52f, 2.4f);
-	add_box(making, WRECK_MATERIAL_WOOD, 0.04f, 0.04f, 0.16f, -3.08f, 0.56f, 2.4f);
+	add_chopping_block(making, -2.9f, 2.4f);
 }
 
 // ---------------------------------------------------------------------------
@@ -2587,6 +2592,133 @@ static void make_stilt_house(making_t *making)
 }
 
 // ---------------------------------------------------------------------------
+// The woodshed
+
+// An open shed: posts, a lean-to roof of boards on rafters from the low
+// front to the high back, its back boarded; a stack of logs inside, a
+// sawhorse with a log on it and a chopping block outside
+static void make_woodshed(making_t *making)
+{
+	const float post_size = 0.15f;
+	const float half_x = 2.0f;
+	const float half_z = 1.2f;
+	const float front_height = 2.0f;
+	const float back_height = 2.6f;
+	const float plate = 0.15f;
+	float front_top = front_height + plate;
+	float back_top = back_height + plate;
+	float slope = (back_top - front_top) / (2.0f * half_z);   // rise for each meter back
+	float length = SDL_sqrtf(1.0f + slope * slope);
+	// Down the slope towards the front, and out of it (up)
+	const float down_slope[3] = { 0.0f, -slope / length, 1.0f / length };
+	const float out[3] = { 0.0f, 1.0f / length, slope / length };
+	const float across[3] = { 1.0f, 0.0f, 0.0f };
+	const float rafter_height = 0.14f;
+	const float board_thickness = 0.025f;
+	const float front_reach = 0.4f;    // past the front plate's middle
+	const float back_reach = 0.3f;
+
+	for (int post = 0; post < 6; post++)
+	{
+		float x = -half_x + (post % 3) * half_x;
+		bool front = post < 3;
+		float height = front ? front_height : back_height;
+
+		add_box(making, WRECK_MATERIAL_WOOD, post_size, height, post_size, x, 0.5f * height, front ? half_z : -half_z);
+	}
+	add_wall_box(making, WRECK_MATERIAL_WOOD, straight_wall(0, half_z), -half_x - 0.08f, half_x + 0.08f, front_height, plate, post_size);
+	add_wall_box(making, WRECK_MATERIAL_WOOD, straight_wall(0, -half_z), -half_x - 0.08f, half_x + 0.08f, back_height, plate, post_size);
+	// Rafters on the plates (their feet over the plates' middles), boards
+	// across them
+	for (int rafter = 0; rafter < 5; rafter++)
+	{
+		float x = -half_x + rafter * half_x * 0.5f;
+		float from[3];
+		float to[3];
+
+		// (the foot line: through the front plate's top at its middle)
+		for (int k = 0; k < 3; k++)
+		{
+			float base[3] = { x, front_top, half_z };
+			float lift = 0.5f * rafter_height;
+
+			from[k] = base[k] + down_slope[k] * front_reach * length + out[k] * lift;
+			to[k] = base[k] - down_slope[k] * (2.0f * half_z + back_reach) * length + out[k] * lift;
+		}
+		add_beam(making, WRECK_MATERIAL_WOOD, from, to, rafter_height, 0.08f, across);
+	}
+	{
+		float total = (front_reach + 2.0f * half_z + back_reach) * length;
+		int rows = 10;
+		float row_width = total / rows;
+
+		for (int row = 0; row < rows; row++)
+		{
+			float along = -front_reach * length + (row + 0.5f) * row_width;
+			float lift = rafter_height + 0.5f * board_thickness;
+			float middle[3];
+
+			for (int k = 0; k < 3; k++)
+			{
+				float base[3] = { 0.0f, front_top, half_z };
+
+				middle[k] = base[k] - down_slope[k] * along + out[k] * lift;
+			}
+			{
+				const float from[3] = { -half_x - 0.3f, middle[1], middle[2] };
+				const float to[3] = { half_x + 0.3f, middle[1], middle[2] };
+
+				add_beam(making, WRECK_MATERIAL_WOOD, from, to, board_thickness, row_width, down_slope);
+			}
+		}
+	}
+	// The back boarded: a rail between the posts, upright boards outside
+	add_wall_box(making, WRECK_MATERIAL_WOOD, straight_wall(0, -half_z), -half_x + 0.08f, -0.08f, 1.2f, 0.12f, 0.1f);
+	add_wall_box(making, WRECK_MATERIAL_WOOD, straight_wall(0, -half_z), 0.08f, half_x - 0.08f, 1.2f, 0.12f, 0.1f);
+	for (int board = 0; board < 17; board++)
+	{
+		float width = (2.0f * half_x + post_size) / 17.0f;
+		float x = -half_x - 0.5f * post_size + (board + 0.5f) * width;
+
+		add_wall_box(making, WRECK_MATERIAL_WOOD, straight_wall(0, -half_z - 0.5f * post_size - 0.0125f), x - 0.5f * width, x + 0.5f * width, 0.0f,
+			back_height, 0.025f);
+	}
+	// A stack of logs inside, each layer in the grooves of the one under it
+	for (int layer = 0; layer < 4; layer++)
+	{
+		for (int log = 0; log < 8 - layer; log++)
+		{
+			const float radius = 0.1f;
+			float x = -1.7f + (log + 0.5f * layer) * 2.0f * radius;
+			float y = radius + layer * radius * SDL_sqrtf(3.0f);
+
+			add_log(making, 2, -0.9f, 0.3f, radius, x, y);
+		}
+	}
+	// A sawhorse outside, a log on it
+	{
+		const float x0 = 2.9f;
+		const float x1 = 3.9f;
+		const float z = 2.2f;
+		const float top = 0.75f;
+
+		add_box(making, WRECK_MATERIAL_WOOD, x1 - x0 + 0.2f, 0.1f, 0.1f, 0.5f * (x0 + x1), top - 0.05f, z);
+		for (int leg = 0; leg < 4; leg++)
+		{
+			float x = (leg % 2) != 0 ? x1 : x0;
+			float side = leg >= 2 ? 1.0f : -1.0f;
+			const float from[3] = { x, top - 0.1f, z + side * 0.05f };
+			const float to[3] = { x, 0.0f, z + side * 0.35f };
+			const float leg_side[3] = { 1.0f, 0.0f, 0.0f };
+
+			add_beam(making, WRECK_MATERIAL_WOOD, from, to, 0.06f, 0.06f, leg_side);
+		}
+		add_log(making, 0, x0 - 0.3f, x1 + 0.3f, 0.12f, z, top + 0.12f);
+	}
+	add_chopping_block(making, 2.6f, 0.6f);
+}
+
+// ---------------------------------------------------------------------------
 
 bool wb_module_make(wb_build_t *build, const wb_world_t *world, const char *name)
 {
@@ -2610,6 +2742,7 @@ bool wb_module_make(wb_build_t *build, const wb_world_t *world, const char *name
 		{ "barn", make_barn },
 		{ "logcabin", make_log_cabin },
 		{ "stilthouse", make_stilt_house },
+		{ "woodshed", make_woodshed },
 	};
 	int found = -1;
 
@@ -2623,7 +2756,7 @@ bool wb_module_make(wb_build_t *build, const wb_world_t *world, const char *name
 	if (found < 0)
 	{
 		SDL_snprintf(build->message, sizeof(build->message),
-			"No module '%s' (inn, mill, watchtower, greenhouse, keep, church, palisade, cottage, farmhouse, townhouse, barn, logcabin, stilthouse)", name);
+			"No module '%s' (inn, mill, watchtower, greenhouse, keep, church, palisade, cottage, farmhouse, townhouse, barn, logcabin, stilthouse, woodshed)", name);
 		return false;
 	}
 	wb_build_clear(build);

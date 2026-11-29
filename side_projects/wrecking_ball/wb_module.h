@@ -41,6 +41,8 @@
 //        a chopping block with an axe.
 //   stilthouse: a board-clad hut on a deck on nine braced stilts, a
 //        railing, a ladder up, a little boat beside.
+//   woodshed: an open shed on posts, a lean-to board roof, its back
+//        boarded, a stack of logs inside, a sawhorse and a chopping block.
 
 #ifndef WB_MODULE_H
 #define WB_MODULE_H
