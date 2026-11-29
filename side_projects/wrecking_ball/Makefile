@@ -21,7 +21,7 @@ CFLAGS += -std=c11 -Wall -Wextra -O2 -g -I$(THIRD_PARTY) -I$(THIRD_PARTY)/box3d/
 
 SOURCES = wb_main.c wb_world.c wb_render.c wb_math.c wb_ini.c wb_effects.c wb_ui.c wb_particles.c wb_tree.c wb_nuklear.c wb_settings.c wb_build.c wb_module.c
 COMMON = ../common
-OBJECTS = $(SOURCES:%.c=build/%.o) build/shallow_water.o build/wb_stb.o build/wreck.o build/nuklear.o
+OBJECTS = $(SOURCES:%.c=build/%.o) build/shallow_water.o build/wreck_file.o build/wb_stb.o build/wreck.o build/nuklear.o
 HEADERS = $(wildcard *.h) $(wildcard $(COMMON)/*.h) $(ENGINE)/wreck.h
 BOX3D_SOURCES = $(wildcard $(THIRD_PARTY)/box3d/src/*.c)
 BOX3D_OBJECTS = $(BOX3D_SOURCES:$(THIRD_PARTY)/box3d/src/%.c=build/box3d/%.o)
@@ -42,6 +42,10 @@ build/wb_stb.o: wb_stb.c
 	$(CC) $(CFLAGS) -w -c -o $@ $<
 
 build/shallow_water.o: $(COMMON)/shallow_water.c $(COMMON)/shallow_water.h
+	@mkdir -p build
+	$(CC) $(CFLAGS) -c -o $@ $<
+
+build/wreck_file.o: $(COMMON)/wreck_file.c $(COMMON)/wreck_file.h $(ENGINE)/wreck.h
 	@mkdir -p build
 	$(CC) $(CFLAGS) -c -o $@ $<
 

@@ -6,9 +6,8 @@
 
 #include "wb_ini.h"
 #include "wb_tree.h"
+#include "wreck_file.h"
 
-static const char *const MATERIAL_NAMES[WRECK_MATERIAL_COUNT] = { "wood", "brick", "glass" };
-static const char *const LINK_NAMES[WRECK_LINK_TYPE_COUNT] = { "nails", "mortar", "foundation", "glazing", "notch", "fiber", "knot" };
 
 float wb_world_terrain_half_size(void)
 {
@@ -240,176 +239,6 @@ void wb_world_destroy(wb_world_t *world)
 // ---------------------------------------------------------------------------
 // Reading a building
 
-typedef struct
-{
-	wreck_model_t *model;
-	const char *path;
-	float origin[3];                   // the building's foot: its place on the ground
-	float turn[4];                     // its turn round the vertical, a quaternion
-	bool failed;
-} reading_t;
-
-static void cross_3(const float a[3], const float b[3], float out[3])
-{
-	out[0] = a[1] * b[2] - a[2] * b[1];
-	out[1] = a[2] * b[0] - a[0] * b[2];
-	out[2] = a[0] * b[1] - a[1] * b[0];
-}
-
-// A point of the building's frame in the world
-static b3Vec3 placed_point(const reading_t *reading, float x, float y, float z)
-{
-	const float local[3] = { x, y, z };
-	float twice_cross[3];
-	float second[3];
-	float turned[3];
-
-	cross_3(reading->turn, local, twice_cross);
-	for (int k = 0; k < 3; k++)
-	{
-		twice_cross[k] *= 2.0f;
-	}
-	cross_3(reading->turn, twice_cross, second);
-	for (int k = 0; k < 3; k++)
-	{
-		turned[k] = local[k] + reading->turn[3] * twice_cross[k] + second[k];
-	}
-	return (b3Vec3){ reading->origin[0] + turned[0], reading->origin[1] + turned[1], reading->origin[2] + turned[2] };
-}
-
-// "a, b, c" into the numbers; how many were read
-static int read_numbers(const char *text, float *numbers, int most)
-{
-	int count = 0;
-	const char *at = text;
-
-	while (count < most && *at != '\0')
-	{
-		char *end;
-		float value = (float)SDL_strtod(at, &end);
-
-		if (end == at)
-		{
-			break;
-		}
-		numbers[count++] = value;
-		at = end;
-		while (*at == ' ' || *at == '\t' || *at == ',')
-		{
-			at++;
-		}
-	}
-	return count;
-}
-
-// The first word of a value, up to its comma or space, and where the rest begins
-static const char *first_word(const char *value, char *word, size_t word_size)
-{
-	size_t length = 0;
-
-	while (*value == ' ' || *value == '\t')
-	{
-		value++;
-	}
-	while (value[length] != '\0' && value[length] != ',' && value[length] != ' ' && length + 1 < word_size)
-	{
-		word[length] = value[length];
-		length++;
-	}
-	word[length] = '\0';
-	value += length;
-	while (*value == ' ' || *value == '\t' || *value == ',')
-	{
-		value++;
-	}
-	return value;
-}
-
-static bool read_wreck_key(void *user, const char *section, const char *key, const char *value)
-{
-	reading_t *reading = user;
-	char word[32];
-	const char *rest = first_word(value, word, sizeof(word));
-
-	if (SDL_strcmp(section, "pieces") == 0 && (SDL_strcmp(key, "box") == 0 || SDL_strcmp(key, "log") == 0))
-	{
-		int material = -1;
-		bool box = SDL_strcmp(key, "box") == 0;
-		int wanted = box ? 10 : 9;
-		float numbers[10];
-		int count;
-		bool tapered;
-		b3Vec3 position;
-		b3Quat rotation;
-
-		for (int m = 0; m < WRECK_MATERIAL_COUNT; m++)
-		{
-			if (SDL_strcasecmp(word, MATERIAL_NAMES[m]) == 0)
-			{
-				material = m;
-			}
-		}
-		// (a log: one radius, or where it starts and ends, tapering)
-		count = read_numbers(rest, numbers, 10);
-		tapered = !box && count == 10;
-		if (material < 0 || (count != wanted && !tapered))
-		{
-			SDL_Log("World: %s: a %s I cannot read: '%s'", reading->path, key, value);
-			reading->failed = true;
-			return true;
-		}
-		position = placed_point(reading, numbers[0], numbers[1], numbers[2]);
-		// (its own turn, then the building's)
-		rotation = b3MulQuat((b3Quat){ { reading->turn[0], reading->turn[1], reading->turn[2] }, reading->turn[3] },
-			b3NormalizeQuat((b3Quat){ { numbers[3], numbers[4], numbers[5] }, numbers[6] }));
-		rotation = b3NormalizeQuat(rotation);
-		if (box)
-		{
-			wreck_model_add_box(reading->model, position, rotation, (b3Vec3){ numbers[7], numbers[8], numbers[9] }, (wreck_material_t)material,
-				0xffffffffu);
-		}
-		else if (tapered)
-		{
-			wreck_model_add_tapered_log(reading->model, position, rotation, numbers[7], numbers[8], numbers[9], (wreck_material_t)material,
-				0xffffffffu);
-		}
-		else
-		{
-			wreck_model_add_log(reading->model, position, rotation, numbers[7], numbers[8], (wreck_material_t)material, 0xffffffffu);
-		}
-		return true;
-	}
-	if (SDL_strcmp(section, "links") == 0 && SDL_strcmp(key, "link") == 0)
-	{
-		int piece_a = SDL_atoi(word);
-		int piece_b;
-		int type = -1;
-		char type_name[32];
-		float numbers[3];
-
-		rest = first_word(rest, word, sizeof(word));
-		piece_b = SDL_atoi(word);
-		rest = first_word(rest, type_name, sizeof(type_name));
-		for (int t = 0; t < WRECK_LINK_TYPE_COUNT; t++)
-		{
-			if (SDL_strcasecmp(type_name, LINK_NAMES[t]) == 0)
-			{
-				type = t;
-			}
-		}
-		if (type < 0 || read_numbers(rest, numbers, 3) != 3 || piece_a < 0 || piece_a >= reading->model->piece_count
-			|| piece_b < WRECK_GROUND || piece_b >= reading->model->piece_count)
-		{
-			SDL_Log("World: %s: a link I cannot read: '%s'", reading->path, value);
-			reading->failed = true;
-			return true;
-		}
-		wreck_model_add_link(reading->model, piece_a, piece_b, placed_point(reading, numbers[0], numbers[1], numbers[2]), (wreck_link_type_t)type);
-		return true;
-	}
-	return false;
-}
-
 static void measure_building(wb_building_t *building)
 {
 	const wreck_model_t *model = building->model;
@@ -548,7 +377,9 @@ int wb_world_add_building(wb_world_t *world, const char *path, float x, float z,
 {
 	int number = -1;
 	wb_building_t *building;
-	reading_t reading;
+	float origin[3];
+	float turn[4] = { 0.0f, 0.0f, 0.0f, 1.0f };
+	int unread_lines = 0;
 
 	if (SDL_strncmp(path, "tree:", 5) == 0)
 	{
@@ -563,23 +394,25 @@ int wb_world_add_building(wb_world_t *world, const char *path, float x, float z,
 	building->x = x;
 	building->z = z;
 	building->yaw_radians = yaw_radians;
-	SDL_zero(reading);
-	reading.model = building->model;
-	reading.path = path;
-	reading.origin[0] = x;
-	reading.origin[1] = wb_world_terrain_height(world, x, z);
-	reading.origin[2] = z;
-	reading.turn[1] = SDL_sinf(0.5f * yaw_radians);
-	reading.turn[3] = SDL_cosf(0.5f * yaw_radians);
-	if (!wb_ini_parse_file(path, read_wreck_key, &reading) || building->model->piece_count == 0)
+	// (its foot's middle on the ground there, turned round the vertical)
+	origin[0] = x;
+	origin[1] = wb_world_terrain_height(world, x, z);
+	origin[2] = z;
+	turn[1] = SDL_sinf(0.5f * yaw_radians);
+	turn[3] = SDL_cosf(0.5f * yaw_radians);
+	if (!wreck_file_read(path, building->model, origin, turn, &unread_lines) || building->model->piece_count == 0)
 	{
 		SDL_Log("World: no %s, or nothing in it", path);
 		free_building(building);
 		return -1;
 	}
 	finish_building(world, building);
-	SDL_Log("World: %s at (%.1f, %.1f): %d pieces, %d links%s", path, (double)x, (double)z, building->model->piece_count,
-		building->model->link_count, reading.failed ? " (some lines could not be read, see above)" : "");
+	SDL_Log("World: %s at (%.1f, %.1f): %d pieces, %d links", path, (double)x, (double)z, building->model->piece_count,
+		building->model->link_count);
+	if (unread_lines > 0)
+	{
+		SDL_Log("World: %s: %d lines I could not read", path, unread_lines);
+	}
 	return number;
 }
 

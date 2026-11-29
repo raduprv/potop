@@ -6,6 +6,7 @@
 
 #include "wb_ini.h"
 #include "wb_math.h"
+#include "wreck_file.h"
 
 // How near an edge has to come to be caught by another (meters)
 #define EDGE_CATCH_METERS 0.08f
@@ -14,8 +15,6 @@
 // How near the ground a piece's foot has to be to be set in it (meters)
 #define GROUND_METERS 0.03f
 
-static const char *const MATERIAL_NAMES[WRECK_MATERIAL_COUNT] = { "wood", "brick", "glass" };
-static const char *const LINK_NAMES[WRECK_LINK_TYPE_COUNT] = { "nails", "mortar", "foundation", "glazing", "notch", "fiber", "knot" };
 static const uint32_t MATERIAL_COLORS[WRECK_MATERIAL_COUNT] = { 0x8a5a36, 0xa04a35, 0xa8c8d8 };
 
 // ---------------------------------------------------------------------------
@@ -287,7 +286,7 @@ static bool read_preset_key(void *user, const char *section, const char *key, co
 	{
 		for (int m = 0; m < WRECK_MATERIAL_COUNT; m++)
 		{
-			if (SDL_strcasecmp(value, MATERIAL_NAMES[m]) == 0)
+			if (SDL_strcasecmp(value, wreck_file_material_names[m]) == 0)
 			{
 				reading->current->kind.material = (wreck_material_t)m;
 				return true;
@@ -342,7 +341,7 @@ static void save_preset(wb_build_t *build, const char *name)
 		return;
 	}
 	SDL_IOprintf(out, "\n[%s]\nshape = %s\nmaterial = %s\nsize = %g %g %g\n", name, kind->shape == WB_SHAPE_LOG ? "log" : "box",
-		MATERIAL_NAMES[kind->material], (double)kind->size[0], (double)kind->size[1], (double)kind->size[2]);
+		wreck_file_material_names[kind->material], (double)kind->size[0], (double)kind->size[1], (double)kind->size[2]);
 	SDL_CloseIO(out);
 	load_presets(build);
 	SDL_snprintf(build->message, sizeof(build->message), "Saved \"%s\"", name);
@@ -1152,7 +1151,7 @@ void wb_build_window(wb_build_t *build, struct nk_context *context, float pictur
 			}
 			nk_layout_row_dynamic(context, row, 2);
 			shape = nk_combo(context, shape_names, 2, shape, (int)row, nk_vec2(150.0f * scale, 3.0f * row));
-			material = nk_combo(context, MATERIAL_NAMES, WRECK_MATERIAL_COUNT, material, (int)row, nk_vec2(150.0f * scale, 4.0f * row));
+			material = nk_combo(context, wreck_file_material_names, WRECK_MATERIAL_COUNT, material, (int)row, nk_vec2(150.0f * scale, 4.0f * row));
 			kind->shape = (wb_shape_t)shape;
 			kind->material = (wreck_material_t)material;
 			nk_layout_row_dynamic(context, row, 1);
@@ -1349,7 +1348,7 @@ static void link_saved(void *user, int piece_a, int piece_b, const float point[3
 {
 	saving_t *saving = user;
 
-	SDL_IOprintf(saving->file, "link = %d, %d, %s, %.4f %.4f %.4f\n", piece_a, piece_b, LINK_NAMES[type], (double)(point[0] - saving->origin[0]),
+	SDL_IOprintf(saving->file, "link = %d, %d, %s, %.4f %.4f %.4f\n", piece_a, piece_b, wreck_file_link_names[type], (double)(point[0] - saving->origin[0]),
 		(double)(point[1] - saving->origin[1]), (double)(point[2] - saving->origin[2]));
 	saving->links++;
 }
@@ -1408,7 +1407,7 @@ bool wb_build_save(wb_build_t *build, const wb_world_t *world, const char *name)
 		const float *size = piece->kind.size;
 
 		SDL_IOprintf(saving.file, "%s = %s, %.4f %.4f %.4f, %.6f %.6f %.6f %.6f, ", piece->kind.shape == WB_SHAPE_LOG ? "log" : "box",
-			MATERIAL_NAMES[piece->kind.material], (double)(piece->position[0] - saving.origin[0]), (double)(piece->position[1] - saving.origin[1]),
+			wreck_file_material_names[piece->kind.material], (double)(piece->position[0] - saving.origin[0]), (double)(piece->position[1] - saving.origin[1]),
 			(double)(piece->position[2] - saving.origin[2]), (double)piece->rotation[0], (double)piece->rotation[1], (double)piece->rotation[2],
 			(double)piece->rotation[3]);
 		// (a box: its half sizes; a log: its two radii and its half length)
@@ -1480,14 +1479,14 @@ static bool read_construction_key(void *user, const char *section, const char *k
 	}
 	for (int m = 0; m < WRECK_MATERIAL_COUNT && comma != NULL; m++)
 	{
-		size_t length = SDL_strlen(MATERIAL_NAMES[m]);
+		size_t length = SDL_strlen(wreck_file_material_names[m]);
 		const char *word = value;
 
 		while (*word == ' ')
 		{
 			word++;
 		}
-		if ((size_t)(comma - word) >= length && SDL_strncasecmp(word, MATERIAL_NAMES[m], length) == 0)
+		if ((size_t)(comma - word) >= length && SDL_strncasecmp(word, wreck_file_material_names[m], length) == 0)
 		{
 			material = m;
 		}
