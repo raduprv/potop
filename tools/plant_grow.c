@@ -8954,6 +8954,7 @@ static void turn_x_to(vec3 direction, float turn[4])
 //   piece holding it, numbered as in the .wreck)
 //   then the indices, u32: the wood's triangles, then the foliage's
 #define WMESH_PICTURE_NAME 128
+#define CAP_SIDES 10
 
 typedef struct
 {
@@ -9206,6 +9207,82 @@ static bool write_wmesh(const char *wreck_path, const plant_mesh_t *mesh, const 
 			}
 		}
 	}
+	// A cap on each end of each log (a disc as wide as the log there, of
+	// the bark's middle), so a log that comes away is not hollow: hidden
+	// inside the wood while the logs are together. Added to the wood's
+	// triangles: the foliage's indices move along
+	{
+		size_t cap_vertices = (size_t)log_count * 2 * (CAP_SIDES + 1);
+		size_t cap_indices = (size_t)log_count * 2 * CAP_SIDES * 3;
+		wmesh_vertex_t *grown = realloc(vertices, (vertex_capacity + cap_vertices) * sizeof(wmesh_vertex_t));
+		uint32_t *grown_indices = realloc(indices, (index_total + cap_indices) * sizeof(uint32_t));
+
+		if (grown == NULL || grown_indices == NULL)
+		{
+			vertices = grown != NULL ? grown : vertices;
+			indices = grown_indices != NULL ? grown_indices : indices;
+			written = false;
+			goto done;
+		}
+		vertices = grown;
+		indices = grown_indices;
+		memmove(indices + index_counts[0] + cap_indices, indices + index_counts[0], sizeof(uint32_t) * index_counts[1]);
+		written_indices = index_counts[0];
+		for (int l = 0; l < log_count; l++)
+		{
+			const wreck_log_t *log = &logs[l];
+			vec3 axis = normalized(sub(log->end, log->start));
+			vec3 side = perpendicular(axis);
+			vec3 other = cross(axis, side);
+
+			for (int end = 0; end < 2; end++)
+			{
+				vec3 middle = end == 0 ? log->start : log->end;
+				float radius = end == 0 ? log->radius_start : log->radius_end;
+				vec3 out = end == 0 ? scale(axis, -1.0f) : axis;
+				uint32_t first = (uint32_t)vertex_count;
+
+				for (int k = 0; k <= CAP_SIDES; k++)
+				{
+					wmesh_vertex_t *vertex = &vertices[vertex_count++];
+					vec3 place = middle;
+					float u = 0.5f;
+					float v = 0.5f;
+
+					if (k > 0)
+					{
+						float angle = 2.0f * PI_F * (float)(k - 1) / (float)CAP_SIDES;
+
+						place = add(middle, add(scale(side, radius * cosf(angle)), scale(other, radius * sinf(angle))));
+						u += 0.08f * cosf(angle);
+						v += 0.08f * sinf(angle);
+					}
+					vertex->position[0] = place.x;
+					vertex->position[1] = place.y;
+					vertex->position[2] = place.z;
+					vertex->normal[0] = out.x;
+					vertex->normal[1] = out.y;
+					vertex->normal[2] = out.z;
+					vertex->uv[0] = u;
+					vertex->uv[1] = v;
+					vertex->piece = (uint32_t)l;
+				}
+				for (int k = 0; k < CAP_SIDES; k++)
+				{
+					uint32_t a = first + 1 + (uint32_t)k;
+					uint32_t b = first + 1 + (uint32_t)((k + 1) % CAP_SIDES);
+
+					// (counterclockwise seen from outside: round the axis
+					// one way at the end, the other at the start)
+					indices[written_indices++] = first;
+					indices[written_indices++] = end == 1 ? a : b;
+					indices[written_indices++] = end == 1 ? b : a;
+				}
+			}
+		}
+		index_counts[0] += (uint32_t)cap_indices;
+		written_indices += index_counts[1];
+	}
 	// The pictures: the bark as it is, the atlas at half its size
 	{
 		size_t size = 0;
@@ -9308,7 +9385,7 @@ bool plant_write_wreck(const char *path, const plant_mesh_t *mesh, const plant_r
 		}
 		for (int i = 1; i < bone->count; i++)
 		{
-			float target = fminf(segment_meters, fmaxf(0.25f, 15.0f * bone->radii[start]));
+			float target = fminf(segment_meters, fmaxf(0.4f, 30.0f * bone->radii[start]));
 			bool thin_after = i + 1 >= bone->count || bone->radii[i] < thinnest_radius;
 			vec3 step = sub(bone_point(bone, i), bone_point(bone, i - 1));
 
@@ -9355,6 +9432,26 @@ bool plant_write_wreck(const char *path, const plant_mesh_t *mesh, const plant_r
 	{
 		fprintf(stderr, "More than %d logs: the thinner branches left out (a bigger --wreck-thinnest or --wreck-segment)\n",
 			WRECK_PIECES_MAX_WRITTEN);
+	}
+	// Each log a little shorter at an end it shares with the next of its
+	// branch (a quarter of its radius, at most a tenth of its length): where
+	// the branch bends, two logs' ends would be in one place, and pushed
+	// apart hard once the link between them breaks. (The mesh is the same:
+	// only the wood under it)
+	for (int l = 0; l + 1 < log_count; l++)
+	{
+		if (logs[l + 1].bone == logs[l].bone)
+		{
+			vec3 axis = sub(logs[l].end, logs[l].start);
+			vec3 next_axis = sub(logs[l + 1].end, logs[l + 1].start);
+			float length = sqrtf(dot(axis, axis));
+			float next_length = sqrtf(dot(next_axis, next_axis));
+			float cut = fminf(0.25f * logs[l].radius_end, 0.1f * length);
+			float next_cut = fminf(0.25f * logs[l + 1].radius_start, 0.1f * next_length);
+
+			logs[l].end = sub(logs[l].end, scale(axis, cut / length));
+			logs[l + 1].start = add(logs[l + 1].start, scale(next_axis, next_cut / next_length));
+		}
 	}
 	// A branch's first log starts where it comes out of the one it grows
 	// from, not inside it at the axis: two pieces in one place push each
@@ -9420,7 +9517,9 @@ bool plant_write_wreck(const char *path, const plant_mesh_t *mesh, const plant_r
 		if (l > 0 && logs[l - 1].bone == log->bone)
 		{
 			// One wood along the branch
-			fprintf(file, "link = %d, %d, fiber, %.4f %.4f %.4f\n", l - 1, l, (double)log->start.x, (double)log->start.y, (double)log->start.z);
+			vec3 joint = scale(add(log->start, logs[l - 1].end), 0.5f);
+
+			fprintf(file, "link = %d, %d, fiber, %.4f %.4f %.4f\n", l - 1, l, (double)joint.x, (double)joint.y, (double)joint.z);
 			link_count++;
 			continue;
 		}

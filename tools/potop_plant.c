@@ -64,8 +64,8 @@
 //   --data DIR                       the game's data directory (data)
 //   --wreck FILE                     trees: its wood also as a destructible wreck (side_projects/wrecking_ball reads
 //                                    it): the trunk and branches in tapering logs, the foliage as leaves on them
-//   --wreck-thinnest M               the thinnest branch (radius, meters) that goes into the wreck (0.03)
-//   --wreck-segment M                a log's length in it, about (1; shorter where the branch is thin)
+//   --wreck-thinnest M               the thinnest branch (radius, meters) that goes into the wreck (0.06)
+//   --wreck-segment M                a log's length in it, about (2.5; shorter where the branch is thin)
 // Paths are as seen from where the tool runs.
 
 // (opendir: POSIX)
@@ -205,8 +205,8 @@ static int split_numbers(const char *text, float *out, int most)
 
 // The wreck to write besides the object (--wreck), if any
 static const char *wreck_path;
-static float wreck_thinnest = 0.03f;
-static float wreck_segment = 1.0f;
+static float wreck_thinnest = 0.06f;
+static float wreck_segment = 2.5f;
 
 // One recipe's plant, grown and written (the recipe saved first where asked)
 static int grow_one(plant_recipe_t *recipe, const char *data_directory, const char *save_recipe)
