@@ -1875,6 +1875,10 @@ typedef struct
 	bool lods[MATERIAL_COUNT];
 	bool shuffled[MATERIAL_COUNT];
 	uint32_t lod_index_count[MATERIAL_COUNT][3];
+	// The wood, branch by branch (plant_bone_t)
+	plant_bone_t *bones;
+	size_t bone_count;
+	size_t bone_capacity;
 } mesh_t;
 
 #define BARK_LEVEL_STALK 255
@@ -2359,6 +2363,34 @@ static void add_tube(plant_t *plant, const branch_t *branch, int sides, float ba
 			add_triangle(&plant->mesh, material, a, b, c);
 			add_triangle(&plant->mesh, material, b, d, c);
 		}
+	}
+	// The branch kept as it is, for its wood (plant_write_wreck)
+	if (plant->mesh.bone_count == plant->mesh.bone_capacity)
+	{
+		size_t capacity = plant->mesh.bone_capacity > 0 ? plant->mesh.bone_capacity * 2 : 64;
+		plant_bone_t *bones = realloc(plant->mesh.bones, capacity * sizeof(plant_bone_t));
+
+		if (bones == NULL)
+		{
+			return;
+		}
+		plant->mesh.bones = bones;
+		plant->mesh.bone_capacity = capacity;
+	}
+	{
+		plant_bone_t *bone = &plant->mesh.bones[plant->mesh.bone_count++];
+
+		bone->count = branch->count < PLANT_BONE_POINTS ? branch->count : PLANT_BONE_POINTS;
+		for (int i = 0; i < bone->count; i++)
+		{
+			bone->points[i][0] = branch->points[i].x;
+			bone->points[i][1] = branch->points[i].y;
+			bone->points[i][2] = branch->points[i].z;
+			bone->radii[i] = branch->radii[i];
+		}
+		bone->trunk = material == MATERIAL_TRUNK;
+		bone->first_vertex = first;
+		bone->vertex_end = (uint32_t)plant->mesh.vertex_count;
 	}
 }
 
@@ -8674,6 +8706,8 @@ bool plant_grow(const plant_recipe_t *recipe, const plant_atlas_t *atlas, plant_
 	memcpy(mesh_out->maximum, &plant.mesh.maximum, sizeof(float) * 3);
 	mesh_out->height = plant.height;
 	mesh_out->fruit_count = plant.fruits_grown;
+	mesh_out->bones = plant.mesh.bones;
+	mesh_out->bone_count = plant.mesh.bone_count;
 	mesh_out->tree = kind.shape == SHAPE_TREE;
 	mesh_out->still = kind.shape == SHAPE_MUSHROOM;
 	for (int m = 0; m < MATERIAL_COUNT; m++)
@@ -8687,6 +8721,7 @@ bool plant_grow(const plant_recipe_t *recipe, const plant_atlas_t *atlas, plant_
 
 void plant_mesh_free(plant_mesh_t *mesh)
 {
+	free(mesh->bones);
 	free(mesh->vertices);
 	free(mesh->plant_vertices);
 	free(mesh->snow_vertices);
@@ -8818,4 +8853,309 @@ bool plant_write(const char *path, const plant_mesh_t *mesh, const plant_recipe_
 	return write_pobj(path, &inner, &references, material_textures,
 		recipe->stalk_color[0] >= 0.0f ? recipe->stalk_color : (mesh->tree ? plain_bark : plain_stalk), mesh->plant_materials,
 		mesh->month_cells, mesh->month_cell_count, mesh->still);
+}
+
+// ---------------------------------------------------------------------------
+// The wood as a wreck (plant_write_wreck)
+
+#define WRECK_PIECES_MAX_WRITTEN 1024  // a wreck model's most (engine/wreck.h, WRECK_PIECES_MAX)
+#define WRECK_LEAVES_MAX_WRITTEN 1500
+
+typedef struct
+{
+	vec3 start;
+	vec3 end;
+	float radius_start;
+	float radius_end;
+	int bone;
+} wreck_log_t;
+
+static vec3 bone_point(const plant_bone_t *bone, int i)
+{
+	return v3(bone->points[i][0], bone->points[i][1], bone->points[i][2]);
+}
+
+// How far a point is from a log's axis (and the log's radius there)
+static float distance_to_log(const wreck_log_t *log, vec3 point, float *radius_out)
+{
+	vec3 axis = sub(log->end, log->start);
+	float length_squared = dot(axis, axis);
+	float t = length_squared > 1e-12f ? fminf(fmaxf(dot(sub(point, log->start), axis) / length_squared, 0.0f), 1.0f) : 0.0f;
+	vec3 apart = sub(point, add(log->start, scale(axis, t)));
+
+	if (radius_out != NULL)
+	{
+		*radius_out = log->radius_start * (1.0f - t) + log->radius_end * t;
+	}
+	return sqrtf(dot(apart, apart));
+}
+
+// The log a branch grows out of: the nearest of another branch about as
+// thick or thicker (else the nearest of another); -1 if there is none
+static int parent_log(const wreck_log_t *logs, int log_count, int child)
+{
+	int parent = -1;
+	float nearest = 1e30f;
+
+	for (int pass = 0; pass < 2 && parent < 0; pass++)
+	{
+		for (int other = 0; other < log_count; other++)
+		{
+			float apart;
+
+			if (logs[other].bone == logs[child].bone
+				|| (pass == 0 && fmaxf(logs[other].radius_start, logs[other].radius_end) < 0.7f * logs[child].radius_start))
+			{
+				continue;
+			}
+			apart = distance_to_log(&logs[other], logs[child].start, NULL);
+			if (apart < nearest)
+			{
+				nearest = apart;
+				parent = other;
+			}
+		}
+	}
+	return parent;
+}
+
+// The turn that lays a log's own x along a direction (x y z w)
+static void turn_x_to(vec3 direction, float turn[4])
+{
+	float w = 1.0f + direction.x;
+
+	if (w < 1e-5f)
+	{
+		turn[0] = 0.0f;
+		turn[1] = 1.0f;
+		turn[2] = 0.0f;
+		turn[3] = 0.0f;
+		return;
+	}
+	turn[0] = 0.0f;
+	turn[1] = -direction.z;
+	turn[2] = direction.y;
+	turn[3] = w;
+	{
+		float length = sqrtf(turn[1] * turn[1] + turn[2] * turn[2] + turn[3] * turn[3]);
+
+		turn[1] /= length;
+		turn[2] /= length;
+		turn[3] /= length;
+	}
+}
+
+bool plant_write_wreck(const char *path, const plant_mesh_t *mesh, float thinnest_radius, float segment_meters)
+{
+	static wreck_log_t logs[WRECK_PIECES_MAX_WRITTEN];
+	static int log_parents[WRECK_PIECES_MAX_WRITTEN];
+	static int bone_first_log[1 << 16];
+	int log_count = 0;
+	int link_count = 0;
+	int leaf_count = 0;
+	bool full = false;
+	size_t bones = mesh->bone_count < (size_t)(1 << 16) ? mesh->bone_count : (size_t)(1 << 16);
+	FILE *file;
+
+	// The logs: each branch thick enough cut along its points, about
+	// segment_meters a log (shorter where it is thin), up to where it gets
+	// thinner than thinnest_radius
+	for (size_t b = 0; b < bones && !full; b++)
+	{
+		const plant_bone_t *bone = &mesh->bones[b];
+		int start = 0;
+		float length = 0.0f;
+
+		bone_first_log[b] = -1;
+		if (bone->count < 2 || bone->radii[0] < thinnest_radius)
+		{
+			continue;
+		}
+		for (int i = 1; i < bone->count; i++)
+		{
+			float target = fminf(segment_meters, fmaxf(0.25f, 15.0f * bone->radii[start]));
+			bool thin_after = i + 1 >= bone->count || bone->radii[i] < thinnest_radius;
+			vec3 step = sub(bone_point(bone, i), bone_point(bone, i - 1));
+
+			length += sqrtf(dot(step, step));
+			if (length < target && !thin_after)
+			{
+				continue;
+			}
+			if (length >= 0.05f)
+			{
+				wreck_log_t *log;
+
+				if (log_count == WRECK_PIECES_MAX_WRITTEN)
+				{
+					full = true;
+					break;
+				}
+				log = &logs[log_count];
+				log->start = bone_point(bone, start);
+				log->end = bone_point(bone, i);
+				log->radius_start = bone->radii[start];
+				log->radius_end = fmaxf(bone->radii[i], 0.002f);
+				log->bone = (int)b;
+				if (bone_first_log[b] < 0)
+				{
+					bone_first_log[b] = log_count;
+				}
+				log_count++;
+			}
+			start = i;
+			length = 0.0f;
+			if (bone->radii[i] < thinnest_radius)
+			{
+				break;
+			}
+		}
+	}
+	if (log_count == 0)
+	{
+		plant_error("No wood as thick as %.3f m to write\n", (double)thinnest_radius);
+		return false;
+	}
+	if (full)
+	{
+		fprintf(stderr, "More than %d logs: the thinner branches left out (a bigger --wreck-thinnest or --wreck-segment)\n",
+			WRECK_PIECES_MAX_WRITTEN);
+	}
+	// A branch's first log starts where it comes out of the one it grows
+	// from, not inside it at the axis: two pieces in one place push each
+	// other apart hard once a link between them breaks
+	for (int l = 0; l < log_count; l++)
+	{
+		wreck_log_t *log = &logs[l];
+		int parent;
+
+		if ((l > 0 && logs[l - 1].bone == log->bone) || (log->start.y < 0.25f && mesh->bones[log->bone].trunk))
+		{
+			log_parents[l] = -1;
+			continue;
+		}
+		parent = parent_log(logs, log_count, l);
+		log_parents[l] = parent;
+		if (parent < 0)
+		{
+			continue;
+		}
+		for (float t = 0.0f; t <= 0.8f; t += 0.02f)
+		{
+			vec3 point = add(scale(log->start, 1.0f - t), scale(log->end, t));
+			float parent_radius;
+			float apart = distance_to_log(&logs[parent], point, &parent_radius);
+
+			if (apart >= parent_radius * 1.02f || t > 0.79f)
+			{
+				log->radius_start = log->radius_start * (1.0f - t) + log->radius_end * t;
+				log->start = point;
+				break;
+			}
+		}
+	}
+	file = fopen(path, "w");
+	if (file == NULL)
+	{
+		plant_error("Cannot write '%s'\n", path);
+		return false;
+	}
+	fprintf(file, "; A plant's wood as a wreck (tools/potop_plant --wreck): its branches thicker than %.3f m\n"
+		"; in tapering logs, one wood along each (fiber), each grown from a thicker one (knot), rooted in\n"
+		"; the ground (fiber); its foliage as leaves held by the logs. The origin: the plant's foot\n\n[pieces]\n",
+		(double)thinnest_radius);
+	for (int l = 0; l < log_count; l++)
+	{
+		const wreck_log_t *log = &logs[l];
+		vec3 axis = sub(log->end, log->start);
+		float length = sqrtf(dot(axis, axis));
+		vec3 middle = scale(add(log->start, log->end), 0.5f);
+		float turn[4];
+
+		turn_x_to(scale(axis, 1.0f / length), turn);
+		fprintf(file, "log = wood, %.4f %.4f %.4f, %.5f %.5f %.5f %.5f, %.4f %.4f %.4f\n", (double)middle.x, (double)middle.y, (double)middle.z,
+			(double)turn[0], (double)turn[1], (double)turn[2], (double)turn[3], (double)log->radius_start, (double)log->radius_end,
+			(double)(0.5f * length));
+	}
+	fprintf(file, "\n[links]\n");
+	for (int l = 0; l < log_count; l++)
+	{
+		const wreck_log_t *log = &logs[l];
+
+		if (l > 0 && logs[l - 1].bone == log->bone)
+		{
+			// One wood along the branch
+			fprintf(file, "link = %d, %d, fiber, %.4f %.4f %.4f\n", l - 1, l, (double)log->start.x, (double)log->start.y, (double)log->start.z);
+			link_count++;
+			continue;
+		}
+		// A branch's foot: on the ground, rooted; else grown out of the
+		// nearest log of another branch about as thick or thicker
+		{
+			int parent = log_parents[l];
+
+			if (parent >= 0)
+			{
+				fprintf(file, "link = %d, %d, knot, %.4f %.4f %.4f\n", parent, l, (double)log->start.x, (double)log->start.y, (double)log->start.z);
+			}
+			else
+			{
+				fprintf(file, "link = %d, -1, fiber, %.4f %.4f %.4f\n", l, (double)log->start.x, (double)log->start.y, (double)log->start.z);
+			}
+			link_count++;
+		}
+	}
+	// The foliage: a leaf for every so many of its triangles, at its middle,
+	// as big as about a quarter of its longest side, held by the nearest log
+	{
+		size_t triangles = mesh->index_count[MATERIAL_FOLIAGE] / 3;
+		size_t stride = triangles / WRECK_LEAVES_MAX_WRITTEN + 1;
+
+		if (triangles > 0)
+		{
+			fprintf(file, "\n[leaves]\n");
+		}
+		for (size_t t = 0; t < triangles; t += stride)
+		{
+			const uint32_t *corner = &mesh->indices[MATERIAL_FOLIAGE][t * 3];
+			vec3 points[3];
+			vec3 middle = v3(0.0f, 0.0f, 0.0f);
+			float longest = 0.0f;
+			float nearest = 1e30f;
+			int holder = 0;
+			uint32_t hash = (uint32_t)t * 2654435761u;
+			float shade = 0.8f + 0.4f * (float)(hash >> 24) / 255.0f;
+
+			for (int k = 0; k < 3; k++)
+			{
+				const float *position = mesh->vertices[corner[k]].position;
+
+				points[k] = v3(position[0], position[1], position[2]);
+				middle = add(middle, scale(points[k], 1.0f / 3.0f));
+			}
+			for (int k = 0; k < 3; k++)
+			{
+				vec3 side = sub(points[(k + 1) % 3], points[k]);
+
+				longest = fmaxf(longest, sqrtf(dot(side, side)));
+			}
+			for (int l = 0; l < log_count; l++)
+			{
+				float apart = distance_to_log(&logs[l], middle, NULL);
+
+				if (apart < nearest)
+				{
+					nearest = apart;
+					holder = l;
+				}
+			}
+			fprintf(file, "leaf = %d, %.4f %.4f %.4f, %.3f, %02x%02x%02x\n", holder, (double)middle.x, (double)middle.y, (double)middle.z,
+				(double)fminf(fmaxf(0.25f * longest, 0.04f), 0.25f), (unsigned int)fminf(0x5a * shade, 255.0f),
+				(unsigned int)fminf(0x84 * shade, 255.0f), (unsigned int)fminf(0x38 * shade, 255.0f));
+			leaf_count++;
+		}
+	}
+	fclose(file);
+	printf("Wrote %s: %d logs, %d links, %d leaves\n", path, log_count, link_count, leaf_count);
+	return true;
 }

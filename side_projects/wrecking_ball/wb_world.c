@@ -382,6 +382,53 @@ int wb_world_add_tree(wb_world_t *world, float x, float z, uint32_t seed)
 	return number;
 }
 
+#define FILE_LEAVES_MAX 4096
+
+// A file's leaves (a tree's), each held in the frame of its piece (read
+// before the model is finished: the pieces' frames are still the world's)
+static void read_leaves(wb_building_t *building, const char *path, const float origin[3], const float turn[4])
+{
+	wreck_file_leaf_t *read = SDL_malloc(sizeof(wreck_file_leaf_t) * FILE_LEAVES_MAX);
+	int count = read != NULL ? wreck_file_read_leaves(path, origin, turn, read, FILE_LEAVES_MAX) : 0;
+
+	if (count > 0)
+	{
+		building->leaves = SDL_malloc(sizeof(wb_leaf_t) * (size_t)count);
+	}
+	for (int i = 0; i < count && building->leaves != NULL; i++)
+	{
+		const wreck_file_leaf_t *from = &read[i];
+		wb_leaf_t *leaf = &building->leaves[building->leaf_count];
+		const wreck_piece_t *piece;
+		b3Quat back;
+		b3Vec3 local;
+		uint32_t hash = (uint32_t)i * 2654435761u;
+		b3Quat spin;
+
+		if (from->piece < 0 || from->piece >= building->model->piece_count)
+		{
+			continue;
+		}
+		piece = &building->model->pieces[from->piece];
+		back = b3Conjugate(piece->local.q);
+		local = b3RotateVector(back, b3Sub((b3Vec3){ from->position[0], from->position[1], from->position[2] }, piece->local.p));
+		spin = b3NormalizeQuat((b3Quat){ { (float)(hash & 0xff) / 255.0f - 0.5f, (float)((hash >> 8) & 0xff) / 255.0f - 0.5f,
+			(float)((hash >> 16) & 0xff) / 255.0f - 0.5f }, 1.0f });
+		leaf->piece = from->piece;
+		leaf->offset[0] = local.x;
+		leaf->offset[1] = local.y;
+		leaf->offset[2] = local.z;
+		leaf->rotation[0] = spin.v.x;
+		leaf->rotation[1] = spin.v.y;
+		leaf->rotation[2] = spin.v.z;
+		leaf->rotation[3] = spin.s;
+		leaf->size = from->size;
+		leaf->color = from->color;
+		building->leaf_count++;
+	}
+	SDL_free(read);
+}
+
 int wb_world_add_building(wb_world_t *world, const char *path, float x, float z, float yaw_radians)
 {
 	int number = -1;
@@ -415,6 +462,7 @@ int wb_world_add_building(wb_world_t *world, const char *path, float x, float z,
 		free_building(building);
 		return -1;
 	}
+	read_leaves(building, path, origin, turn);
 	finish_building(world, building);
 	SDL_Log("World: %s at (%.1f, %.1f): %d pieces, %d links", path, (double)x, (double)z, building->model->piece_count,
 		building->model->link_count);

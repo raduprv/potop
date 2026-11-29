@@ -198,32 +198,16 @@ static char *trimmed(char *text)
 	return text;
 }
 
-bool wreck_file_read(const char *path, wreck_model_t *model, const float origin[3], const float turn[4], int *unread_lines)
+// The next "key = value" of a file, in its section (comments and blank
+// lines skipped; a line without '=' counted in unread); false at its end
+static bool next_entry(FILE *file, char *line, size_t line_size, char *section, size_t section_size, char **key, char **value,
+	int *unread)
 {
-	FILE *file = fopen(path, "r");
-	char line[512];
-	char section[32] = "";
-	reading_t reading;
-
-	if (unread_lines != NULL)
-	{
-		*unread_lines = 0;
-	}
-	if (file == NULL)
-	{
-		return false;
-	}
-	reading.model = model;
-	memcpy(reading.origin, origin, sizeof(reading.origin));
-	memcpy(reading.turn, turn, sizeof(reading.turn));
-	reading.unread_lines = 0;
-	while (fgets(line, sizeof(line), file) != NULL)
+	while (fgets(line, (int)line_size, file) != NULL)
 	{
 		char *comment = strpbrk(line, ";#");
 		char *text;
 		char *equals;
-		char *key;
-		char *value;
 
 		if (comment != NULL)
 		{
@@ -241,19 +225,47 @@ bool wreck_file_read(const char *path, wreck_model_t *model, const float origin[
 			if (close != NULL)
 			{
 				*close = '\0';
-				snprintf(section, sizeof(section), "%s", trimmed(text + 1));
+				snprintf(section, section_size, "%s", trimmed(text + 1));
 			}
 			continue;
 		}
 		equals = strchr(text, '=');
 		if (equals == NULL)
 		{
-			reading.unread_lines++;
+			(*unread)++;
 			continue;
 		}
 		*equals = '\0';
-		key = trimmed(text);
-		value = trimmed(equals + 1);
+		*key = trimmed(text);
+		*value = trimmed(equals + 1);
+		return true;
+	}
+	return false;
+}
+
+bool wreck_file_read(const char *path, wreck_model_t *model, const float origin[3], const float turn[4], int *unread_lines)
+{
+	FILE *file = fopen(path, "r");
+	char line[512];
+	char section[32] = "";
+	char *key;
+	char *value;
+	reading_t reading;
+
+	if (unread_lines != NULL)
+	{
+		*unread_lines = 0;
+	}
+	if (file == NULL)
+	{
+		return false;
+	}
+	reading.model = model;
+	memcpy(reading.origin, origin, sizeof(reading.origin));
+	memcpy(reading.turn, turn, sizeof(reading.turn));
+	reading.unread_lines = 0;
+	while (next_entry(file, line, sizeof(line), section, sizeof(section), &key, &value, &reading.unread_lines))
+	{
 		if (strcmp(section, "pieces") == 0 && (strcmp(key, "box") == 0 || strcmp(key, "log") == 0))
 		{
 			read_piece(&reading, key, value);
@@ -262,8 +274,9 @@ bool wreck_file_read(const char *path, wreck_model_t *model, const float origin[
 		{
 			read_link(&reading, value);
 		}
-		else
+		else if (strcmp(section, "leaves") != 0)
 		{
+			// (the leaves are wreck_file_read_leaves')
 			reading.unread_lines++;
 		}
 	}
@@ -273,4 +286,55 @@ bool wreck_file_read(const char *path, wreck_model_t *model, const float origin[
 		*unread_lines = reading.unread_lines;
 	}
 	return true;
+}
+
+int wreck_file_read_leaves(const char *path, const float origin[3], const float turn[4], wreck_file_leaf_t *leaves, int most)
+{
+	FILE *file = fopen(path, "r");
+	char line[512];
+	char section[32] = "";
+	char *key;
+	char *value;
+	reading_t reading;
+	int count = 0;
+
+	if (file == NULL)
+	{
+		return 0;
+	}
+	reading.model = NULL;
+	memcpy(reading.origin, origin, sizeof(reading.origin));
+	memcpy(reading.turn, turn, sizeof(reading.turn));
+	reading.unread_lines = 0;
+	while (count < most && next_entry(file, line, sizeof(line), section, sizeof(section), &key, &value, &reading.unread_lines))
+	{
+		char word[32];
+		const char *rest;
+		float numbers[4];
+
+		if (strcmp(section, "leaves") != 0 || strcmp(key, "leaf") != 0)
+		{
+			continue;
+		}
+		rest = first_word(value, word, sizeof(word));
+		if (read_numbers(rest, numbers, 4) != 4)
+		{
+			continue;
+		}
+		// (the color: the last word, RRGGBB)
+		{
+			const char *comma = strrchr(rest, ',');
+			wreck_file_leaf_t *leaf = &leaves[count++];
+			b3Vec3 place = placed_point(&reading, numbers[0], numbers[1], numbers[2]);
+
+			leaf->piece = atoi(word);
+			leaf->position[0] = place.x;
+			leaf->position[1] = place.y;
+			leaf->position[2] = place.z;
+			leaf->size = numbers[3];
+			leaf->color = comma != NULL ? (uint32_t)strtoul(comma + 1, NULL, 16) : 0x5a8438u;
+		}
+	}
+	fclose(file);
+	return count;
 }

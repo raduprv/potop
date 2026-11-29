@@ -8,11 +8,14 @@
 //   log = MATERIAL, x y z, qx qy qz qw, radius_start radius_end half_length
 //   [links]
 //   link = PIECE_A, PIECE_B (-1: the ground), TYPE, x y z
+//   [leaves]
+//   leaf = PIECE, x y z, half_size, RRGGBB
 //
 // MATERIAL: wood, brick, glass; TYPE: nails, mortar, foundation, glazing,
 // notch, fiber, knot. A log lies along its own x; a tapering one has
 // radius_start at its -x end. Pieces are numbered from 0 in the order
-// they come.
+// they come. Leaves (a tree's, tools/potop_plant --wreck) are only looks:
+// a small cube held by a piece, going with it.
 //
 // Plain C11 and the C library (the damage bench's headless damage_shot
 // builds without SDL), on engine/wreck.h.
@@ -21,6 +24,7 @@
 #define WRECK_FILE_H
 
 #include <stdbool.h>
+#include <stdint.h>
 
 #include "wreck.h"
 
@@ -34,5 +38,18 @@ extern const char *const wreck_file_link_names[WRECK_LINK_TYPE_COUNT];
 // False if the file cannot be opened; lines that cannot be read are
 // counted in unread_lines (may be NULL) and skipped
 bool wreck_file_read(const char *path, wreck_model_t *model, const float origin[3], const float turn[4], int *unread_lines);
+
+// A leaf of the file, placed as its pieces are
+typedef struct
+{
+	int piece;                         // the piece holding it (numbered as in the file)
+	float position[3];
+	float size;                        // half its side
+	uint32_t color;                    // 0xRRGGBB
+} wreck_file_leaf_t;
+
+// The file's leaves (at most most), turned and moved as wreck_file_read
+// places its pieces; how many (0 if none or it cannot be opened)
+int wreck_file_read_leaves(const char *path, const float origin[3], const float turn[4], wreck_file_leaf_t *leaves, int most);
 
 #endif

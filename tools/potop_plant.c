@@ -62,6 +62,10 @@
 //   --fruit-zone Z                   top (the crown's top), outer (its outside), all (conifers top, the rest outer)
 //   --atlas NAME                     another atlas than the kind's (data/textures/NAME.ini)
 //   --data DIR                       the game's data directory (data)
+//   --wreck FILE                     trees: its wood also as a destructible wreck (side_projects/wrecking_ball reads
+//                                    it): the trunk and branches in tapering logs, the foliage as leaves on them
+//   --wreck-thinnest M               the thinnest branch (radius, meters) that goes into the wreck (0.03)
+//   --wreck-segment M                a log's length in it, about (1; shorter where the branch is thin)
 // Paths are as seen from where the tool runs.
 
 // (opendir: POSIX)
@@ -142,6 +146,7 @@ static void usage(void)
 		"  --fruit-zone Z          top, outer, all (the kind's)\n"
 		"  --atlas NAME            another atlas than the kind's (data/textures/NAME.ini)\n"
 		"  --data DIR              the game's data directory (data)\n"
+		"  --wreck FILE [--wreck-thinnest M] [--wreck-segment M]   trees: the wood also as a wreck (WreckingBall)\n"
 		"Leaves, twigs, heads and fruit: pictures on alpha; they go in the atlas by themselves.\n"
 		"Paths are as seen from where the tool runs.\n");
 }
@@ -198,6 +203,11 @@ static int split_numbers(const char *text, float *out, int most)
 	return count;
 }
 
+// The wreck to write besides the object (--wreck), if any
+static const char *wreck_path;
+static float wreck_thinnest = 0.03f;
+static float wreck_segment = 1.0f;
+
 // One recipe's plant, grown and written (the recipe saved first where asked)
 static int grow_one(plant_recipe_t *recipe, const char *data_directory, const char *save_recipe)
 {
@@ -230,6 +240,12 @@ static int grow_one(plant_recipe_t *recipe, const char *data_directory, const ch
 		return 1;
 	}
 	printf("Wrote %s\n", recipe->output);
+	if (wreck_path != NULL && !plant_write_wreck(wreck_path, &mesh, wreck_thinnest, wreck_segment))
+	{
+		plant_mesh_free(&mesh);
+		plant_atlas_free(atlas);
+		return 1;
+	}
 	plant_mesh_free(&mesh);
 	plant_atlas_free(atlas);
 	return 0;
@@ -458,6 +474,9 @@ int main(int argument_count, char **arguments)
 		else if (strcmp(argument, "--bark-meters") == 0) { recipe.bark_meters = fmaxf(strtof(value, NULL), 0.05f); }
 		else if (strcmp(argument, "--atlas") == 0) { snprintf(recipe.atlas, sizeof(recipe.atlas), "%s", value); }
 		else if (strcmp(argument, "--data") == 0) { data_directory = value; }
+		else if (strcmp(argument, "--wreck") == 0) { wreck_path = value; }
+		else if (strcmp(argument, "--wreck-thinnest") == 0) { wreck_thinnest = fmaxf(strtof(value, NULL), 0.002f); }
+		else if (strcmp(argument, "--wreck-segment") == 0) { wreck_segment = fmaxf(strtof(value, NULL), 0.1f); }
 		else if (strcmp(argument, "--bark") == 0) { snprintf(recipe.bark[0], PLANT_PATH_LENGTH, "%s", value); }
 		else if (strcmp(argument, "--bark-normal") == 0) { snprintf(recipe.bark[1], PLANT_PATH_LENGTH, "%s", value); }
 		else if (strcmp(argument, "--bark-arm") == 0) { snprintf(recipe.bark[2], PLANT_PATH_LENGTH, "%s", value); }

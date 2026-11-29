@@ -353,6 +353,21 @@ typedef struct
 // shape (plant_herb_t) into the recipe; false if there is none of that name
 bool plant_herb_preset(plant_recipe_t *recipe, const char *name);
 
+// A branch of the plant's wood as it was grown (each tube of bark: the
+// trunk, a branch, a knee, a stub): its points along it and its radius at
+// each, and the vertices of its bark. What tools/potop_plant --wreck makes
+// the plant's destructible wood of (plant_write_wreck)
+#define PLANT_BONE_POINTS 64
+typedef struct
+{
+	float points[PLANT_BONE_POINTS][3];
+	float radii[PLANT_BONE_POINTS];
+	int count;
+	bool trunk;                        // the trunk's material (the trunk, its knees, a bush's stems)
+	uint32_t first_vertex;             // its bark's
+	uint32_t vertex_end;
+} plant_bone_t;
+
 // The plant as grown: its vertices, and the triangles of each material
 typedef struct
 {
@@ -380,6 +395,9 @@ typedef struct
 	// Its pictures that show others in some months (object_format.h)
 	object_file_month_cell_t month_cells[PLANT_MAX_MONTH_CELLS];
 	int month_cell_count;
+	// Its wood, branch by branch, in the order grown (on the heap)
+	plant_bone_t *bones;
+	size_t bone_count;
 } plant_mesh_t;
 
 typedef struct plant_atlas plant_atlas_t;
@@ -475,5 +493,15 @@ void plant_mesh_free(plant_mesh_t *mesh);
 // Writes the object (a .pobj naming the atlas and the bark)
 bool plant_write(const char *path, const plant_mesh_t *mesh, const plant_recipe_t *recipe, const plant_atlas_t *atlas,
 	const char *data_directory);
+
+// Writes a tree's wood as a destructible wreck (side_projects/common/
+// wreck_file.h: WreckingBall reads it): the trunk and the branches as
+// thick as thinnest_radius (meters) at least, in tapering logs about
+// segment_meters long (shorter where thin), one wood along each branch
+// (fiber links), each branch grown from the thickest near its foot (a
+// knot), what stands on the ground rooted in it (fiber); the foliage as
+// leaves held by the nearest log ([leaves]). The file's origin is the
+// plant's foot. False if it cannot be written, or nothing is that thick
+bool plant_write_wreck(const char *path, const plant_mesh_t *mesh, float thinnest_radius, float segment_meters);
 
 #endif
