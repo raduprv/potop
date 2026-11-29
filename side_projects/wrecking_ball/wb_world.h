@@ -15,6 +15,7 @@
 
 #include "box3d/box3d.h"
 #include "shallow_water.h"
+#include "wb_render.h"
 #include "wb_tree.h"
 #include "wreck.h"
 
@@ -81,6 +82,19 @@ typedef struct
 	bool knows_water;                  // its model was given the water (wreck_model_set_water)
 	wb_leaf_t *leaves;                 // a tree's (on the heap), NULL for the rest
 	int leaf_count;
+	// Its own mesh, if its file has one beside it (NAME.wmesh: a tree's
+	// from tools/potop_plant --wreck), drawn instead of its pieces: the
+	// vertices in its frame as put up (on the heap), the triangles (the
+	// wood's, then the foliage's) and their two pictures (RGBA8; the caller
+	// frees them once drawn: wb_world_release_skin_pictures)
+	wb_skin_vertex_t *skin_vertices;
+	int skin_vertex_count;
+	uint32_t *skin_indices;
+	uint32_t skin_index_counts[2];
+	uint8_t *skin_pictures[2];
+	int skin_picture_sizes[2][2];
+	float (*skin_anchors)[3];          // where each vertex goes by when bound again: its own place (wood), its card's middle (foliage)
+	int skin_pieces_bound;             // its pieces when the vertices were last bound to them (more: some were cut)
 } wb_building_t;
 
 typedef struct
@@ -144,6 +158,13 @@ void wb_world_clear(wb_world_t *world);
 // As wb_world_add_building, but moved out (the nearest free place round the
 // point) if it would stand in another building
 int wb_world_add_building_apart(wb_world_t *world, const char *path, float x, float z, float yaw_radians);
+
+// A building's skin pictures freed (they are on the GPU now)
+void wb_world_release_skin_pictures(wb_world_t *world, int building);
+// The vertices of a building's own mesh held again by the right pieces,
+// if pieces were cut since (a vertex goes to a new piece nearer to it than
+// the one holding it); whether any changed
+bool wb_world_rebind_skin(wb_world_t *world, int building);
 
 void wb_world_reset_buildings(wb_world_t *world);
 

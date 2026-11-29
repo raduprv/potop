@@ -501,7 +501,14 @@ bool plant_write(const char *path, const plant_mesh_t *mesh, const plant_recipe_
 // (fiber links), each branch grown from the thickest near its foot (a
 // knot), what stands on the ground rooted in it (fiber); the foliage as
 // leaves held by the nearest log ([leaves]). The file's origin is the
-// plant's foot. False if it cannot be written, or nothing is that thick
-bool plant_write_wreck(const char *path, const plant_mesh_t *mesh, float thinnest_radius, float segment_meters);
+// plant's foot. False if it cannot be written, or nothing is that thick.
+//
+// Beside it (NAME.wreck): the plant's own mesh, each vertex held by a log,
+// for WreckingBall to draw the wood and the foliage as they look and move
+// them with the logs (NAME.wmesh: see plant_write_wreck), and its pictures
+// (NAME_bark.png, the recipe's bark; NAME_foliage.png, the atlas at half
+// its size)
+bool plant_write_wreck(const char *path, const plant_mesh_t *mesh, const plant_recipe_t *recipe, const plant_atlas_t *atlas,
+	float thinnest_radius, float segment_meters);
 
 #endif

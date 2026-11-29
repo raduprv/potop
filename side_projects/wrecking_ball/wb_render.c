@@ -99,6 +99,23 @@ typedef struct
 	float color[4];
 } particle_t;
 
+// A skinned mesh: its vertices and triangles (the wood's, then the
+// foliage's), its two pictures, and where its pieces are this frame
+typedef struct
+{
+	bool used;
+	SDL_GPUBuffer *vertex_buffer;
+	SDL_GPUBuffer *index_buffer;
+	SDL_GPUBuffer *piece_buffer;
+	SDL_GPUTransferBuffer *piece_transfer;
+	uint32_t vertex_count;
+	uint32_t index_counts[2];
+	SDL_GPUTexture *pictures[2];
+	float pieces[WB_SKIN_PIECES_MAX][8];
+	int piece_count;
+	bool pieces_dirty;
+} skin_slot_t;
+
 // Where the eye is, for sorting smoke from the furthest in
 static float smoke_sort_eye[3];
 
@@ -181,6 +198,11 @@ struct wb_render_s
 	float shadow_center[3];
 	float shadow_radius;
 	instance_t *all_instances;
+	// Skinned meshes (wb_render_add_skin)
+	SDL_GPUGraphicsPipeline *skin_pipeline;
+	SDL_GPUGraphicsPipeline *skin_shadow_pipeline;
+	SDL_GPUSampler *picture_sampler;
+	skin_slot_t skins[WB_SKINS_MAX];
 };
 
 // ---------------------------------------------------------------------------
@@ -199,8 +221,17 @@ static void color_to_linear(uint32_t color, float out[4])
 	out[3] = 1.0f;
 }
 
+static SDL_GPUShader *load_shader_with_storage(SDL_GPUDevice *device, const char *directory, const char *name, SDL_GPUShaderStage stage,
+	uint32_t sampler_count, uint32_t uniform_buffer_count, uint32_t storage_buffer_count);
+
 static SDL_GPUShader *load_shader(SDL_GPUDevice *device, const char *directory, const char *name, SDL_GPUShaderStage stage,
 	uint32_t sampler_count, uint32_t uniform_buffer_count)
+{
+	return load_shader_with_storage(device, directory, name, stage, sampler_count, uniform_buffer_count, 0);
+}
+
+static SDL_GPUShader *load_shader_with_storage(SDL_GPUDevice *device, const char *directory, const char *name, SDL_GPUShaderStage stage,
+	uint32_t sampler_count, uint32_t uniform_buffer_count, uint32_t storage_buffer_count)
 {
 	char path[512];
 	size_t size = 0;
@@ -223,6 +254,7 @@ static SDL_GPUShader *load_shader(SDL_GPUDevice *device, const char *directory, 
 	info.stage = stage;
 	info.num_samplers = sampler_count;
 	info.num_uniform_buffers = uniform_buffer_count;
+	info.num_storage_buffers = storage_buffer_count;
 	shader = SDL_CreateGPUShader(device, &info);
 	SDL_free(code);
 	if (shader == NULL)
@@ -593,6 +625,85 @@ static void describe_vertex_input(SDL_GPUVertexBufferDescription buffers[2], SDL
 	state->num_vertex_attributes = 6;
 }
 
+// The skinned meshes' pipelines: lit and into the shadow map, both
+// from both sides (the foliage's cards), cut out where the picture is clear
+static bool make_skin_pipelines(wb_render_t *render, const char *shader_directory)
+{
+	SDL_GPUShader *vertex = load_shader_with_storage(render->device, shader_directory, "skin.vert", SDL_GPU_SHADERSTAGE_VERTEX, 0, 1, 1);
+	SDL_GPUShader *fragment = load_shader(render->device, shader_directory, "skin.frag", SDL_GPU_SHADERSTAGE_FRAGMENT, 2, 1);
+	SDL_GPUShader *shadow_vertex = load_shader_with_storage(render->device, shader_directory, "skin_shadow.vert", SDL_GPU_SHADERSTAGE_VERTEX, 0, 1, 1);
+	SDL_GPUShader *shadow_fragment = load_shader(render->device, shader_directory, "skin_shadow.frag", SDL_GPU_SHADERSTAGE_FRAGMENT, 1, 0);
+	SDL_GPUVertexBufferDescription buffer;
+	SDL_GPUVertexAttribute attributes[4];
+	SDL_GPUGraphicsPipelineCreateInfo info;
+	SDL_GPUColorTargetDescription color_target;
+	bool made = false;
+
+	if (vertex != NULL && fragment != NULL && shadow_vertex != NULL && shadow_fragment != NULL)
+	{
+		SDL_zero(buffer);
+		buffer.slot = 0;
+		buffer.pitch = sizeof(wb_skin_vertex_t);
+		buffer.input_rate = SDL_GPU_VERTEXINPUTRATE_VERTEX;
+		attributes[0] = (SDL_GPUVertexAttribute){ 0, 0, SDL_GPU_VERTEXELEMENTFORMAT_FLOAT3, 0 };
+		attributes[1] = (SDL_GPUVertexAttribute){ 1, 0, SDL_GPU_VERTEXELEMENTFORMAT_FLOAT3, sizeof(float) * 3 };
+		attributes[2] = (SDL_GPUVertexAttribute){ 2, 0, SDL_GPU_VERTEXELEMENTFORMAT_FLOAT2, sizeof(float) * 6 };
+		attributes[3] = (SDL_GPUVertexAttribute){ 3, 0, SDL_GPU_VERTEXELEMENTFORMAT_UINT, sizeof(float) * 8 };
+		SDL_zero(info);
+		info.vertex_input_state.vertex_buffer_descriptions = &buffer;
+		info.vertex_input_state.num_vertex_buffers = 1;
+		info.vertex_input_state.vertex_attributes = attributes;
+		info.vertex_input_state.num_vertex_attributes = 4;
+		info.vertex_shader = vertex;
+		info.fragment_shader = fragment;
+		info.primitive_type = SDL_GPU_PRIMITIVETYPE_TRIANGLELIST;
+		info.rasterizer_state.fill_mode = SDL_GPU_FILLMODE_FILL;
+		info.rasterizer_state.cull_mode = SDL_GPU_CULLMODE_NONE;
+		info.rasterizer_state.front_face = SDL_GPU_FRONTFACE_COUNTER_CLOCKWISE;
+		info.depth_stencil_state.enable_depth_test = true;
+		info.depth_stencil_state.enable_depth_write = true;
+		info.depth_stencil_state.compare_op = SDL_GPU_COMPAREOP_LESS;
+		SDL_zero(color_target);
+		color_target.format = render->color_format;
+		info.target_info.color_target_descriptions = &color_target;
+		info.target_info.num_color_targets = 1;
+		info.target_info.has_depth_stencil_target = true;
+		info.target_info.depth_stencil_format = render->depth_format;
+		render->skin_pipeline = SDL_CreateGPUGraphicsPipeline(render->device, &info);
+		info.vertex_shader = shadow_vertex;
+		info.fragment_shader = shadow_fragment;
+		info.rasterizer_state.enable_depth_bias = true;
+		info.rasterizer_state.depth_bias_constant_factor = 2.0f;
+		info.rasterizer_state.depth_bias_slope_factor = 2.5f;
+		info.target_info.color_target_descriptions = NULL;
+		info.target_info.num_color_targets = 0;
+		info.target_info.depth_stencil_format = render->shadow_format;
+		render->skin_shadow_pipeline = SDL_CreateGPUGraphicsPipeline(render->device, &info);
+		made = render->skin_pipeline != NULL && render->skin_shadow_pipeline != NULL;
+		if (!made)
+		{
+			SDL_Log("Render: the skinned meshes' pipelines: %s", SDL_GetError());
+		}
+	}
+	if (vertex != NULL)
+	{
+		SDL_ReleaseGPUShader(render->device, vertex);
+	}
+	if (fragment != NULL)
+	{
+		SDL_ReleaseGPUShader(render->device, fragment);
+	}
+	if (shadow_vertex != NULL)
+	{
+		SDL_ReleaseGPUShader(render->device, shadow_vertex);
+	}
+	if (shadow_fragment != NULL)
+	{
+		SDL_ReleaseGPUShader(render->device, shadow_fragment);
+	}
+	return made;
+}
+
 static bool make_pipelines(wb_render_t *render, const char *shader_directory)
 {
 	SDL_GPUShader *solid_vertex = load_shader(render->device, shader_directory, "solid.vert", SDL_GPU_SHADERSTAGE_VERTEX, 0, 1);
@@ -953,6 +1064,10 @@ static bool make_pipelines(wb_render_t *render, const char *shader_directory)
 			goto done;
 		}
 	}
+	if (!make_skin_pipelines(render, shader_directory))
+	{
+		goto done;
+	}
 	made = true;
 done:
 	if (solid_vertex != NULL)
@@ -1035,6 +1150,20 @@ wb_render_t *wb_render_create(SDL_Window *window, int width, int height, const c
 	render->shadow_sampler = SDL_CreateGPUSampler(render->device, &sampler_info);
 	sampler_info.enable_compare = false;
 	render->post_sampler = SDL_CreateGPUSampler(render->device, &sampler_info);
+	// (the skinned meshes' pictures: repeating, mipmapped)
+	{
+		SDL_GPUSamplerCreateInfo picture_info;
+
+		SDL_zero(picture_info);
+		picture_info.min_filter = SDL_GPU_FILTER_LINEAR;
+		picture_info.mag_filter = SDL_GPU_FILTER_LINEAR;
+		picture_info.mipmap_mode = SDL_GPU_SAMPLERMIPMAPMODE_LINEAR;
+		picture_info.address_mode_u = SDL_GPU_SAMPLERADDRESSMODE_REPEAT;
+		picture_info.address_mode_v = SDL_GPU_SAMPLERADDRESSMODE_REPEAT;
+		picture_info.address_mode_w = SDL_GPU_SAMPLERADDRESSMODE_REPEAT;
+		picture_info.max_lod = 16.0f;
+		render->picture_sampler = SDL_CreateGPUSampler(render->device, &picture_info);
+	}
 	SDL_zero(buffer_info);
 	buffer_info.usage = SDL_GPU_BUFFERUSAGE_VERTEX;
 	buffer_info.size = sizeof(instance_t) * INSTANCES_MAX;
@@ -1103,6 +1232,22 @@ void wb_render_destroy(wb_render_t *render)
 	if (render->device != NULL)
 	{
 		SDL_WaitForGPUIdle(render->device);
+		for (int k = 0; k < WB_SKINS_MAX; k++)
+		{
+			wb_render_remove_skin(render, k);
+		}
+		if (render->skin_pipeline != NULL)
+		{
+			SDL_ReleaseGPUGraphicsPipeline(render->device, render->skin_pipeline);
+		}
+		if (render->skin_shadow_pipeline != NULL)
+		{
+			SDL_ReleaseGPUGraphicsPipeline(render->device, render->skin_shadow_pipeline);
+		}
+		if (render->picture_sampler != NULL)
+		{
+			SDL_ReleaseGPUSampler(render->device, render->picture_sampler);
+		}
 		release_targets(render);
 		for (int m = 0; m < WB_MESH_COUNT; m++)
 		{
@@ -1562,6 +1707,276 @@ static SDL_GPUTexture *make_rgba_texture(wb_render_t *render, const void *pixels
 	return texture;
 }
 
+// A picture with all its mipmaps, made from RGBA8 (waits for it)
+static SDL_GPUTexture *make_mipmapped_texture(wb_render_t *render, const uint8_t *pixels, int width, int height)
+{
+	SDL_GPUTextureCreateInfo info;
+	SDL_GPUTexture *texture;
+	SDL_GPUTransferBufferCreateInfo transfer_info;
+	SDL_GPUTransferBuffer *transfer;
+	SDL_GPUCommandBuffer *command_buffer;
+	SDL_GPUCopyPass *copy_pass;
+	SDL_GPUTextureTransferInfo source;
+	SDL_GPUTextureRegion destination;
+	uint32_t levels = 1;
+	void *mapped;
+
+	while ((width >> levels) > 0 || (height >> levels) > 0)
+	{
+		levels++;
+	}
+	SDL_zero(info);
+	info.type = SDL_GPU_TEXTURETYPE_2D;
+	info.format = SDL_GPU_TEXTUREFORMAT_R8G8B8A8_UNORM;
+	info.usage = SDL_GPU_TEXTUREUSAGE_SAMPLER | SDL_GPU_TEXTUREUSAGE_COLOR_TARGET;
+	info.width = (uint32_t)width;
+	info.height = (uint32_t)height;
+	info.layer_count_or_depth = 1;
+	info.num_levels = levels;
+	texture = SDL_CreateGPUTexture(render->device, &info);
+	if (texture == NULL)
+	{
+		SDL_Log("Render: a picture: %s", SDL_GetError());
+		return NULL;
+	}
+	SDL_zero(transfer_info);
+	transfer_info.usage = SDL_GPU_TRANSFERBUFFERUSAGE_UPLOAD;
+	transfer_info.size = (uint32_t)(width * height * 4);
+	transfer = SDL_CreateGPUTransferBuffer(render->device, &transfer_info);
+	if (transfer == NULL)
+	{
+		SDL_ReleaseGPUTexture(render->device, texture);
+		return NULL;
+	}
+	mapped = SDL_MapGPUTransferBuffer(render->device, transfer, false);
+	SDL_memcpy(mapped, pixels, transfer_info.size);
+	SDL_UnmapGPUTransferBuffer(render->device, transfer);
+	command_buffer = SDL_AcquireGPUCommandBuffer(render->device);
+	copy_pass = SDL_BeginGPUCopyPass(command_buffer);
+	SDL_zero(source);
+	source.transfer_buffer = transfer;
+	source.pixels_per_row = (uint32_t)width;
+	source.rows_per_layer = (uint32_t)height;
+	SDL_zero(destination);
+	destination.texture = texture;
+	destination.w = (uint32_t)width;
+	destination.h = (uint32_t)height;
+	destination.d = 1;
+	SDL_UploadToGPUTexture(copy_pass, &source, &destination, false);
+	SDL_EndGPUCopyPass(copy_pass);
+	SDL_GenerateMipmapsForGPUTexture(command_buffer, texture);
+	SDL_SubmitGPUCommandBuffer(command_buffer);
+	SDL_WaitForGPUIdle(render->device);
+	SDL_ReleaseGPUTransferBuffer(render->device, transfer);
+	return texture;
+}
+
+int wb_render_add_skin(wb_render_t *render, const wb_skin_vertex_t *vertices, int vertex_count, const uint32_t *indices,
+	const uint32_t index_counts[2], const uint8_t *const pictures[2], const int picture_sizes[2][2])
+{
+	skin_slot_t *skin = NULL;
+	int handle = -1;
+	SDL_GPUTransferBufferCreateInfo transfer_info;
+	SDL_GPUBufferCreateInfo buffer_info;
+
+	for (int k = 0; k < WB_SKINS_MAX; k++)
+	{
+		if (!render->skins[k].used)
+		{
+			skin = &render->skins[k];
+			handle = k;
+			break;
+		}
+	}
+	if (skin == NULL || render->skin_pipeline == NULL || vertex_count <= 0)
+	{
+		return -1;
+	}
+	SDL_zerop(skin);
+	skin->used = true;
+	skin->vertex_count = (uint32_t)vertex_count;
+	skin->index_counts[0] = index_counts[0];
+	skin->index_counts[1] = index_counts[1];
+	skin->vertex_buffer = make_buffer(render->device, SDL_GPU_BUFFERUSAGE_VERTEX, vertices, (uint32_t)(sizeof(wb_skin_vertex_t) * (size_t)vertex_count));
+	skin->index_buffer = make_buffer(render->device, SDL_GPU_BUFFERUSAGE_INDEX, indices,
+		(uint32_t)(sizeof(uint32_t) * (size_t)(index_counts[0] + index_counts[1])));
+	SDL_zero(buffer_info);
+	buffer_info.usage = SDL_GPU_BUFFERUSAGE_GRAPHICS_STORAGE_READ;
+	buffer_info.size = sizeof(skin->pieces);
+	skin->piece_buffer = SDL_CreateGPUBuffer(render->device, &buffer_info);
+	SDL_zero(transfer_info);
+	transfer_info.usage = SDL_GPU_TRANSFERBUFFERUSAGE_UPLOAD;
+	transfer_info.size = sizeof(skin->pieces);
+	skin->piece_transfer = SDL_CreateGPUTransferBuffer(render->device, &transfer_info);
+	for (int m = 0; m < 2; m++)
+	{
+		skin->pictures[m] = make_mipmapped_texture(render, pictures[m], picture_sizes[m][0], picture_sizes[m][1]);
+	}
+	if (skin->vertex_buffer == NULL || skin->index_buffer == NULL || skin->piece_buffer == NULL || skin->piece_transfer == NULL
+		|| skin->pictures[0] == NULL || skin->pictures[1] == NULL)
+	{
+		wb_render_remove_skin(render, handle);
+		return -1;
+	}
+	return handle;
+}
+
+void wb_render_remove_skin(wb_render_t *render, int handle)
+{
+	skin_slot_t *skin;
+
+	if (handle < 0 || handle >= WB_SKINS_MAX || !render->skins[handle].used)
+	{
+		return;
+	}
+	skin = &render->skins[handle];
+	SDL_WaitForGPUIdle(render->device);
+	if (skin->vertex_buffer != NULL)
+	{
+		SDL_ReleaseGPUBuffer(render->device, skin->vertex_buffer);
+	}
+	if (skin->index_buffer != NULL)
+	{
+		SDL_ReleaseGPUBuffer(render->device, skin->index_buffer);
+	}
+	if (skin->piece_buffer != NULL)
+	{
+		SDL_ReleaseGPUBuffer(render->device, skin->piece_buffer);
+	}
+	if (skin->piece_transfer != NULL)
+	{
+		SDL_ReleaseGPUTransferBuffer(render->device, skin->piece_transfer);
+	}
+	for (int m = 0; m < 2; m++)
+	{
+		if (skin->pictures[m] != NULL)
+		{
+			SDL_ReleaseGPUTexture(render->device, skin->pictures[m]);
+		}
+	}
+	SDL_zerop(skin);
+}
+
+void wb_render_set_skin_mesh(wb_render_t *render, int handle, const wb_skin_vertex_t *vertices, int vertex_count, const uint32_t *indices)
+{
+	skin_slot_t *skin;
+
+	if (handle < 0 || handle >= WB_SKINS_MAX || !render->skins[handle].used || (uint32_t)vertex_count != render->skins[handle].vertex_count)
+	{
+		return;
+	}
+	skin = &render->skins[handle];
+	SDL_WaitForGPUIdle(render->device);
+	SDL_ReleaseGPUBuffer(render->device, skin->vertex_buffer);
+	SDL_ReleaseGPUBuffer(render->device, skin->index_buffer);
+	skin->vertex_buffer = make_buffer(render->device, SDL_GPU_BUFFERUSAGE_VERTEX, vertices, (uint32_t)(sizeof(wb_skin_vertex_t) * (size_t)vertex_count));
+	skin->index_buffer = make_buffer(render->device, SDL_GPU_BUFFERUSAGE_INDEX, indices,
+		(uint32_t)(sizeof(uint32_t) * (size_t)(skin->index_counts[0] + skin->index_counts[1])));
+}
+
+void wb_render_set_skin_pieces(wb_render_t *render, int handle, const float (*pieces)[8], int piece_count)
+{
+	skin_slot_t *skin;
+
+	if (handle < 0 || handle >= WB_SKINS_MAX || !render->skins[handle].used)
+	{
+		return;
+	}
+	skin = &render->skins[handle];
+	skin->piece_count = SDL_min(piece_count, WB_SKIN_PIECES_MAX);
+	SDL_memcpy(skin->pieces, pieces, sizeof(float) * 8 * (size_t)skin->piece_count);
+	skin->pieces_dirty = true;
+}
+
+// The skinned meshes' pieces up, those that moved
+static void upload_skins(wb_render_t *render, SDL_GPUCommandBuffer *command_buffer)
+{
+	for (int k = 0; k < WB_SKINS_MAX; k++)
+	{
+		skin_slot_t *skin = &render->skins[k];
+		void *mapped;
+		SDL_GPUCopyPass *copy_pass;
+		SDL_GPUTransferBufferLocation source;
+		SDL_GPUBufferRegion destination;
+		uint32_t size;
+
+		if (!skin->used || !skin->pieces_dirty || skin->piece_count == 0)
+		{
+			continue;
+		}
+		size = (uint32_t)(sizeof(float) * 8 * (size_t)skin->piece_count);
+		mapped = SDL_MapGPUTransferBuffer(render->device, skin->piece_transfer, true);
+		SDL_memcpy(mapped, skin->pieces, size);
+		SDL_UnmapGPUTransferBuffer(render->device, skin->piece_transfer);
+		copy_pass = SDL_BeginGPUCopyPass(command_buffer);
+		SDL_zero(source);
+		source.transfer_buffer = skin->piece_transfer;
+		SDL_zero(destination);
+		destination.buffer = skin->piece_buffer;
+		destination.size = size;
+		SDL_UploadToGPUBuffer(copy_pass, &source, &destination, true);
+		SDL_EndGPUCopyPass(copy_pass);
+		skin->pieces_dirty = false;
+	}
+}
+
+// The skinned meshes, lit (with the shadow map) or into the shadow map
+static void draw_skins(wb_render_t *render, SDL_GPURenderPass *pass, SDL_GPUCommandBuffer *command_buffer, const frame_uniforms_t *frame,
+	const light_uniforms_t *light)
+{
+	bool any = false;
+
+	for (int k = 0; k < WB_SKINS_MAX; k++)
+	{
+		const skin_slot_t *skin = &render->skins[k];
+		SDL_GPUBufferBinding vertex_binding;
+		SDL_GPUBufferBinding index_binding;
+		uint32_t first_index = 0;
+
+		if (!skin->used || skin->piece_count == 0)
+		{
+			continue;
+		}
+		if (!any)
+		{
+			SDL_BindGPUGraphicsPipeline(pass, light != NULL ? render->skin_pipeline : render->skin_shadow_pipeline);
+			SDL_PushGPUVertexUniformData(command_buffer, 0, frame, sizeof(*frame));
+			if (light != NULL)
+			{
+				SDL_PushGPUFragmentUniformData(command_buffer, 0, light, sizeof(*light));
+			}
+			any = true;
+		}
+		vertex_binding = (SDL_GPUBufferBinding){ skin->vertex_buffer, 0 };
+		index_binding = (SDL_GPUBufferBinding){ skin->index_buffer, 0 };
+		SDL_BindGPUVertexBuffers(pass, 0, &vertex_binding, 1);
+		SDL_BindGPUIndexBuffer(pass, &index_binding, SDL_GPU_INDEXELEMENTSIZE_32BIT);
+		SDL_BindGPUVertexStorageBuffers(pass, 0, &skin->piece_buffer, 1);
+		for (int m = 0; m < 2; m++)
+		{
+			if (skin->index_counts[m] == 0)
+			{
+				continue;
+			}
+			if (light != NULL)
+			{
+				SDL_GPUTextureSamplerBinding bindings[2] = { { render->shadow_texture, render->shadow_sampler },
+					{ skin->pictures[m], render->picture_sampler } };
+
+				SDL_BindGPUFragmentSamplers(pass, 0, bindings, 2);
+			}
+			else
+			{
+				SDL_GPUTextureSamplerBinding binding = { skin->pictures[m], render->picture_sampler };
+
+				SDL_BindGPUFragmentSamplers(pass, 0, &binding, 1);
+			}
+			SDL_DrawGPUIndexedPrimitives(pass, skin->index_counts[m], 1, first_index, 0, 0);
+			first_index += skin->index_counts[m];
+		}
+	}
+}
+
 void wb_render_set_ui(wb_render_t *render, const wb_ui_vertex_t *vertices, int count)
 {
 	render->ui_vertex_count = SDL_min(count, UI_VERTICES_MAX);
@@ -1765,6 +2180,7 @@ bool wb_render_end_frame(wb_render_t *render, const wb_camera_t *camera, const c
 	SDL_memcpy(smoke_sort_eye, camera->eye, sizeof(smoke_sort_eye));
 	SDL_qsort(render->meshes[LIST_SMOKE].instances, (size_t)render->meshes[LIST_SMOKE].instance_count, sizeof(instance_t), compare_smoke_distance);
 	upload_instances(render, command_buffer, first_instances);
+	upload_skins(render, command_buffer);
 	if (render->overlay_command_count > 0)
 	{
 		uint8_t *mapped = SDL_MapGPUTransferBuffer(render->device, render->overlay_transfer, true);
@@ -1875,6 +2291,7 @@ bool wb_render_end_frame(wb_render_t *render, const wb_camera_t *camera, const c
 	SDL_BindGPUGraphicsPipeline(pass, render->shadow_pipeline);
 	SDL_PushGPUVertexUniformData(command_buffer, 0, &frame, sizeof(frame));
 	draw_meshes(render, pass, first_instances);
+	draw_skins(render, pass, command_buffer, &frame, NULL);
 	SDL_EndGPURenderPass(pass);
 
 	// The scene
@@ -1917,6 +2334,7 @@ bool wb_render_end_frame(wb_render_t *render, const wb_camera_t *camera, const c
 	shadow_binding.sampler = render->shadow_sampler;
 	SDL_BindGPUFragmentSamplers(pass, 0, &shadow_binding, 1);
 	draw_meshes(render, pass, first_instances);
+	draw_skins(render, pass, command_buffer, &frame, &light);
 	if (render->water_any && render->water_pipeline != NULL)
 	{
 		SDL_GPUBufferBinding vertex_binding = { render->water_vertex_buffer, 0 };

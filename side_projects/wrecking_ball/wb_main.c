@@ -518,6 +518,82 @@ static void draw_burnt_piece(wb_render_t *render, const wreck_model_t *model, in
 	}
 }
 
+// The buildings' own meshes on the GPU (wb_render_add_skin): each
+// building's handle (-1: none), and the model it was made for
+static int building_skins[WB_BUILDINGS_MAX] = { [0 ... WB_BUILDINGS_MAX - 1] = -1 };
+static const wreck_model_t *building_skin_models[WB_BUILDINGS_MAX];
+
+// The buildings' own meshes made, let go or moved with their pieces, for
+// this frame
+static void update_skins(wb_render_t *render, wb_world_t *world)
+{
+	static float pieces[WRECK_PIECES_MAX][8];
+
+	for (int b = 0; b < WB_BUILDINGS_MAX; b++)
+	{
+		wb_building_t *building = &world->buildings[b];
+		const wreck_model_t *model = building->model;
+		bool wanted = building->used && building->skin_vertex_count > 0;
+
+		// (a building gone, or another in its place: a fresh one still has
+		// its pictures)
+		if (building_skins[b] >= 0 && (!wanted || building_skin_models[b] != model || building->skin_pictures[0] != NULL))
+		{
+			wb_render_remove_skin(render, building_skins[b]);
+			building_skins[b] = -1;
+		}
+		if (!wanted)
+		{
+			continue;
+		}
+		if (building_skins[b] < 0)
+		{
+			const uint8_t *const pictures[2] = { building->skin_pictures[0], building->skin_pictures[1] };
+
+			if (pictures[0] == NULL || pictures[1] == NULL)
+			{
+				continue;
+			}
+			building_skins[b] = wb_render_add_skin(render, building->skin_vertices, building->skin_vertex_count, building->skin_indices,
+				building->skin_index_counts, pictures, (const int (*)[2])building->skin_picture_sizes);
+			building_skin_models[b] = model;
+			wb_world_release_skin_pictures(world, b);
+			if (building_skins[b] < 0)
+			{
+				SDL_Log("Render: %s's mesh could not be made; its pieces are drawn", building->path);
+				building->skin_vertex_count = 0;
+				continue;
+			}
+		}
+		if (wb_world_rebind_skin(world, b))
+		{
+			wb_render_set_skin_mesh(render, building_skins[b], building->skin_vertices, building->skin_vertex_count, building->skin_indices);
+		}
+		// Each piece's body (its group's), or not there
+		for (int p = 0; p < model->piece_count; p++)
+		{
+			const wreck_piece_t *piece = &model->pieces[p];
+			b3Transform frame;
+
+			if (piece->crushed || wb_world_piece_fallen(model, p))
+			{
+				pieces[p][3] = 0.0f;
+				continue;
+			}
+			frame = b3Body_GetTransform(model->groups[piece->group].body);
+			pieces[p][0] = frame.p.x;
+			pieces[p][1] = frame.p.y;
+			pieces[p][2] = frame.p.z;
+			pieces[p][3] = 1.0f;
+			pieces[p][4] = frame.q.v.x;
+			pieces[p][5] = frame.q.v.y;
+			pieces[p][6] = frame.q.v.z;
+			pieces[p][7] = frame.q.s;
+		}
+		wb_render_set_skin_pieces(render, building_skins[b], (const float (*)[8])pieces, model->piece_count);
+	}
+}
+
 static void draw_world(wb_render_t *render, const wb_world_t *world, const float *aim_point)
 {
 	static const uint32_t material_colors[WRECK_MATERIAL_COUNT] = { 0x8a5a36, 0xa04a35, 0xa8c8d8 };
@@ -531,7 +607,8 @@ static void draw_world(wb_render_t *render, const wb_world_t *world, const float
 	{
 		const wreck_model_t *model = world->buildings[b].model;
 
-		if (!world->buildings[b].used)
+		// (one drawn with its own mesh: not its pieces, nor its leaves)
+		if (!world->buildings[b].used || building_skins[b] >= 0)
 		{
 			continue;
 		}
@@ -583,7 +660,7 @@ static void draw_world(wb_render_t *render, const wb_world_t *world, const float
 	{
 		const wb_building_t *building = &world->buildings[b];
 
-		if (!building->used)
+		if (!building->used || building_skins[b] >= 0)
 		{
 			continue;
 		}
@@ -1263,6 +1340,7 @@ static int run_shot(const options_t *options)
 			print_fastest_piece(world);
 		}
 	}
+	update_skins(render, world);
 	draw_world(render, world, NULL);
 	if (options->build_test == 1)
 	{
@@ -2151,6 +2229,7 @@ static int run_window(const options_t *options)
 			wb_debris_update(debris, world, (float)seconds * (slow ? 0.25f : 1.0f));
 		}
 		aiming = wb_world_cast_ray(world, camera.position, aim_direction, 200.0f, aim_point);
+		update_skins(render, world);
 		draw_world(render, world, building ? NULL : (aiming ? aim_point : NULL));
 		if (building)
 		{

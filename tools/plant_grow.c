@@ -8945,7 +8945,342 @@ static void turn_x_to(vec3 direction, float turn[4])
 	}
 }
 
-bool plant_write_wreck(const char *path, const plant_mesh_t *mesh, float thinnest_radius, float segment_meters)
+// The .wmesh beside a .wreck (WreckingBall's wb_world.c reads it), all
+// little endian:
+//   "WMSH", u32 version (1), u32 vertex count, u32 index counts (the
+//   wood's, then the foliage's), char[128] the wood's picture, char[128]
+//   the foliage's (file names beside it)
+//   then the vertices: f32 position[3], normal[3], uv[2], u32 log (the
+//   piece holding it, numbered as in the .wreck)
+//   then the indices, u32: the wood's triangles, then the foliage's
+#define WMESH_PICTURE_NAME 128
+
+typedef struct
+{
+	float position[3];
+	float normal[3];
+	float uv[2];
+	uint32_t piece;
+} wmesh_vertex_t;
+
+// The atlas at half its size, each texel the four's colour weighted by
+// how much of each is there (no dark fringes round the leaves)
+static uint8_t *half_atlas(const uint8_t *pixels, int size)
+{
+	int half = size / 2;
+	uint8_t *out = malloc((size_t)half * (size_t)half * 4);
+
+	if (out == NULL)
+	{
+		return NULL;
+	}
+	for (int y = 0; y < half; y++)
+	{
+		for (int x = 0; x < half; x++)
+		{
+			float color[3] = { 0.0f, 0.0f, 0.0f };
+			float alpha = 0.0f;
+			uint8_t *texel = &out[((size_t)y * (size_t)half + (size_t)x) * 4];
+
+			for (int k = 0; k < 4; k++)
+			{
+				const uint8_t *from = &pixels[(((size_t)(2 * y + k / 2)) * (size_t)size + (size_t)(2 * x + k % 2)) * 4];
+				float weight = (float)from[3] / 255.0f;
+
+				for (int c = 0; c < 3; c++)
+				{
+					color[c] += (float)from[c] * weight;
+				}
+				alpha += weight;
+			}
+			for (int c = 0; c < 3; c++)
+			{
+				texel[c] = (uint8_t)(alpha > 0.0f ? color[c] / alpha : 0.0f);
+			}
+			texel[3] = (uint8_t)(alpha / 4.0f * 255.0f + 0.5f);
+		}
+	}
+	return out;
+}
+
+// path with its extension (from the last dot) made another
+static void beside(const char *path, const char *ending, char *out, size_t out_size)
+{
+	const char *dot = strrchr(path, '.');
+	const char *slash = strrchr(path, '/');
+	int stem = (dot != NULL && (slash == NULL || dot > slash)) ? (int)(dot - path) : (int)strlen(path);
+
+	snprintf(out, out_size, "%.*s%s", stem, path, ending);
+}
+
+static const char *file_name(const char *path)
+{
+	const char *slash = strrchr(path, '/');
+
+	return slash != NULL ? slash + 1 : path;
+}
+
+// The nearest log to a point, of one branch if it has any (bone; -1: of
+// all)
+static int nearest_log(const wreck_log_t *logs, int log_count, int bone, vec3 point)
+{
+	float nearest = 1e30f;
+	int holder = 0;
+
+	for (int pass = bone >= 0 ? 0 : 1; pass < 2 && nearest >= 1e30f; pass++)
+	{
+		for (int l = 0; l < log_count; l++)
+		{
+			float apart;
+
+			if (pass == 0 && logs[l].bone != bone)
+			{
+				continue;
+			}
+			apart = distance_to_log(&logs[l], point, NULL);
+			if (apart < nearest)
+			{
+				nearest = apart;
+				holder = l;
+			}
+		}
+	}
+	return holder;
+}
+
+static uint32_t card_root(uint32_t *parents, uint32_t v)
+{
+	while (parents[v] != v)
+	{
+		parents[v] = parents[parents[v]];
+		v = parents[v];
+	}
+	return v;
+}
+
+// The plant's mesh beside its wreck, each triangle held by a log: the
+// bark's by the nearest log of its own branch to its middle (or the
+// nearest of all, where its branch is too thin to have any), a card of
+// foliage (its triangles that share corners) whole by the nearest log to
+// its middle. A corner of triangles held by different logs is one vertex
+// for each, so they part cleanly when the logs do
+static bool write_wmesh(const char *wreck_path, const plant_mesh_t *mesh, const plant_recipe_t *recipe, const plant_atlas_t *atlas,
+	const wreck_log_t *logs, int log_count)
+{
+	const uint32_t *lists[2][2] = { { mesh->indices[MATERIAL_TRUNK], mesh->indices[MATERIAL_BARK] },
+		{ mesh->indices[MATERIAL_FOLIAGE], mesh->indices[MATERIAL_FRUIT] } };
+	const size_t list_counts[2][2] = { { mesh->index_count[MATERIAL_TRUNK], mesh->index_count[MATERIAL_BARK] },
+		{ mesh->index_count[MATERIAL_FOLIAGE], mesh->index_count[MATERIAL_FRUIT] } };
+	char mesh_path[PATH_LENGTH * 2];
+	char bark_path[PATH_LENGTH * 2];
+	char foliage_path[PATH_LENGTH * 2];
+	char names[2][WMESH_PICTURE_NAME];
+	uint32_t index_counts[2];
+	uint32_t header[2];
+	size_t index_total = list_counts[0][0] + list_counts[0][1] + list_counts[1][0] + list_counts[1][1];
+	size_t vertex_capacity = mesh->vertex_count + index_total;
+	wmesh_vertex_t *vertices = calloc(vertex_capacity, sizeof(wmesh_vertex_t));
+	uint32_t *indices = malloc(index_total * sizeof(uint32_t));
+	int *vertex_bone = malloc(mesh->vertex_count * sizeof(int));
+	uint32_t *parents = malloc(mesh->vertex_count * sizeof(uint32_t));
+	int *card_piece = malloc(mesh->vertex_count * sizeof(int));
+	float *card_sums = calloc(mesh->vertex_count * 4, sizeof(float));
+	int *first_copy = malloc(mesh->vertex_count * sizeof(int));
+	int *next_copy = malloc(vertex_capacity * sizeof(int));
+	size_t vertex_count = 0;
+	size_t written_indices = 0;
+	FILE *file;
+	bool written = vertices != NULL && indices != NULL && vertex_bone != NULL && parents != NULL && card_piece != NULL && card_sums != NULL
+		&& first_copy != NULL && next_copy != NULL;
+
+	if (!written)
+	{
+		goto done;
+	}
+	beside(wreck_path, ".wmesh", mesh_path, sizeof(mesh_path));
+	beside(wreck_path, "_bark.png", bark_path, sizeof(bark_path));
+	beside(wreck_path, "_foliage.png", foliage_path, sizeof(foliage_path));
+	// Which branch each vertex of bark is on; the foliage's cards (the
+	// corners that triangles share, joined) and their middles
+	for (size_t v = 0; v < mesh->vertex_count; v++)
+	{
+		vertex_bone[v] = -1;
+		parents[v] = (uint32_t)v;
+		card_piece[v] = -1;
+		first_copy[v] = -1;
+	}
+	for (size_t b = 0; b < mesh->bone_count; b++)
+	{
+		for (uint32_t v = mesh->bones[b].first_vertex; v < mesh->bones[b].vertex_end && v < mesh->vertex_count; v++)
+		{
+			vertex_bone[v] = (int)b;
+		}
+	}
+	for (int k = 0; k < 2; k++)
+	{
+		for (size_t i = 0; i + 2 < list_counts[1][k]; i += 3)
+		{
+			uint32_t a = card_root(parents, lists[1][k][i]);
+
+			for (int c = 1; c < 3; c++)
+			{
+				uint32_t other = card_root(parents, lists[1][k][i + (size_t)c]);
+
+				if (other != a)
+				{
+					parents[other] = a;
+				}
+			}
+		}
+	}
+	for (int k = 0; k < 2; k++)
+	{
+		for (size_t i = 0; i < list_counts[1][k]; i++)
+		{
+			uint32_t v = lists[1][k][i];
+			float *sum = &card_sums[card_root(parents, v) * 4];
+
+			sum[0] += mesh->vertices[v].position[0];
+			sum[1] += mesh->vertices[v].position[1];
+			sum[2] += mesh->vertices[v].position[2];
+			sum[3] += 1.0f;
+		}
+	}
+	// Each triangle's log, and its corners as the vertices of that log
+	for (int sort = 0; sort < 2; sort++)
+	{
+		index_counts[sort] = 0;
+		for (int k = 0; k < 2; k++)
+		{
+			for (size_t i = 0; i + 2 < list_counts[sort][k]; i += 3)
+			{
+				const uint32_t *corner = &lists[sort][k][i];
+				int piece;
+
+				if (sort == 0)
+				{
+					vec3 middle = v3(0.0f, 0.0f, 0.0f);
+
+					for (int c = 0; c < 3; c++)
+					{
+						const float *position = mesh->vertices[corner[c]].position;
+
+						middle = add(middle, scale(v3(position[0], position[1], position[2]), 1.0f / 3.0f));
+					}
+					piece = nearest_log(logs, log_count, vertex_bone[corner[0]], middle);
+				}
+				else
+				{
+					uint32_t root = card_root(parents, corner[0]);
+
+					if (card_piece[root] < 0)
+					{
+						const float *sum = &card_sums[root * 4];
+
+						card_piece[root] = nearest_log(logs, log_count, -1, v3(sum[0] / sum[3], sum[1] / sum[3], sum[2] / sum[3]));
+					}
+					piece = card_piece[root];
+				}
+				for (int c = 0; c < 3; c++)
+				{
+					uint32_t v = corner[c];
+					int copy = first_copy[v];
+
+					while (copy >= 0 && vertices[copy].piece != (uint32_t)piece)
+					{
+						copy = next_copy[copy];
+					}
+					if (copy < 0)
+					{
+						copy = (int)vertex_count++;
+						memcpy(vertices[copy].position, mesh->vertices[v].position, sizeof(float) * 3);
+						memcpy(vertices[copy].normal, mesh->vertices[v].normal, sizeof(float) * 3);
+						memcpy(vertices[copy].uv, mesh->vertices[v].uv, sizeof(float) * 2);
+						vertices[copy].piece = (uint32_t)piece;
+						next_copy[copy] = first_copy[v];
+						first_copy[v] = copy;
+					}
+					indices[written_indices++] = (uint32_t)copy;
+				}
+				index_counts[sort] += 3;
+			}
+		}
+	}
+	// The pictures: the bark as it is, the atlas at half its size
+	{
+		size_t size = 0;
+		uint8_t *bytes = read_file(recipe->bark[0], &size);
+		FILE *bark_file = bytes != NULL ? fopen(bark_path, "wb") : NULL;
+
+		if (bark_file == NULL || fwrite(bytes, 1, size, bark_file) != size)
+		{
+			plant_error("Cannot copy the bark '%s' to '%s'\n", recipe->bark[0], bark_path);
+			written = false;
+		}
+		if (bark_file != NULL)
+		{
+			fclose(bark_file);
+		}
+		free(bytes);
+	}
+	if (written && atlas != NULL)
+	{
+		uint8_t *half = half_atlas(plant_atlas_pixels(atlas), plant_atlas_size(atlas));
+		FILE *picture = half != NULL ? fopen(foliage_path, "wb") : NULL;
+		bool picture_written = picture != NULL && stbi_write_png_to_func(write_to_file, picture, plant_atlas_size(atlas) / 2,
+			plant_atlas_size(atlas) / 2, 4, half, plant_atlas_size(atlas) / 2 * 4) != 0;
+
+		if (picture != NULL)
+		{
+			fclose(picture);
+		}
+		if (!picture_written)
+		{
+			plant_error("Cannot write '%s'\n", foliage_path);
+			written = false;
+		}
+		free(half);
+	}
+	file = written ? fopen(mesh_path, "wb") : NULL;
+	if (file == NULL)
+	{
+		if (written)
+		{
+			plant_error("Cannot write '%s'\n", mesh_path);
+		}
+		written = false;
+		goto done;
+	}
+	memset(names, 0, sizeof(names));
+	snprintf(names[0], WMESH_PICTURE_NAME, "%s", file_name(bark_path));
+	snprintf(names[1], WMESH_PICTURE_NAME, "%s", file_name(foliage_path));
+	header[0] = 1;
+	header[1] = (uint32_t)vertex_count;
+	written = fwrite("WMSH", 1, 4, file) == 4 && fwrite(header, sizeof(uint32_t), 2, file) == 2 && fwrite(index_counts, sizeof(uint32_t), 2, file) == 2
+		&& fwrite(names, 1, sizeof(names), file) == sizeof(names) && fwrite(vertices, sizeof(wmesh_vertex_t), vertex_count, file) == vertex_count
+		&& fwrite(indices, sizeof(uint32_t), written_indices, file) == written_indices;
+	fclose(file);
+	if (!written)
+	{
+		plant_error("Cannot write '%s'\n", mesh_path);
+		goto done;
+	}
+	printf("Wrote %s: %zu vertices, %u wood and %u foliage triangles (and its pictures)\n", mesh_path, vertex_count, index_counts[0] / 3,
+		index_counts[1] / 3);
+done:
+	free(vertices);
+	free(indices);
+	free(vertex_bone);
+	free(parents);
+	free(card_piece);
+	free(card_sums);
+	free(first_copy);
+	free(next_copy);
+	return written;
+}
+
+bool plant_write_wreck(const char *path, const plant_mesh_t *mesh, const plant_recipe_t *recipe, const plant_atlas_t *atlas,
+	float thinnest_radius, float segment_meters)
 {
 	static wreck_log_t logs[WRECK_PIECES_MAX_WRITTEN];
 	static int log_parents[WRECK_PIECES_MAX_WRITTEN];
@@ -9157,5 +9492,5 @@ bool plant_write_wreck(const char *path, const plant_mesh_t *mesh, float thinnes
 	}
 	fclose(file);
 	printf("Wrote %s: %d logs, %d links, %d leaves\n", path, log_count, link_count, leaf_count);
-	return true;
+	return write_wmesh(path, mesh, recipe, atlas, logs, log_count);
 }

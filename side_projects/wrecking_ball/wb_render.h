@@ -58,6 +58,33 @@ typedef struct
 wb_render_t *wb_render_create(SDL_Window *window, int width, int height, const char *shader_directory);
 void wb_render_destroy(wb_render_t *render);
 
+// Skinned meshes: a model's own mesh drawn over its pieces, each vertex
+// riding the piece that holds it (a tree's wood and foliage as they look).
+// The vertices are in the building's frame as it was put up, which its
+// pieces' bodies carry; each frame the caller gives each piece's body's
+// place. Two pictures (RGBA8, sRGB): the first for the first index_counts[0]
+// indices (the wood), the second for the rest (the foliage, cut out where
+// clear). A handle, -1 if it cannot be made
+#define WB_SKINS_MAX 16
+#define WB_SKIN_PIECES_MAX 1024
+typedef struct
+{
+	float position[3];
+	float normal[3];
+	float uv[2];
+	uint32_t piece;
+} wb_skin_vertex_t;
+
+int wb_render_add_skin(wb_render_t *render, const wb_skin_vertex_t *vertices, int vertex_count, const uint32_t *indices,
+	const uint32_t index_counts[2], const uint8_t *const pictures[2], const int picture_sizes[2][2]);
+void wb_render_remove_skin(wb_render_t *render, int skin);
+// Its vertices and triangles again (the same counts: which piece holds
+// each vertex changed, and triangles torn across pieces left out)
+void wb_render_set_skin_mesh(wb_render_t *render, int skin, const wb_skin_vertex_t *vertices, int vertex_count, const uint32_t *indices);
+// Where each piece's body is: x y z, then 1 if the piece is there (0: not
+// drawn), then its turn x y z w
+void wb_render_set_skin_pieces(wb_render_t *render, int skin, const float (*pieces)[8], int piece_count);
+
 // The ground's mesh from its heights: (cells + 1) a side, row by row along
 // z, the first corner at (origin_x, origin_z)
 bool wb_render_set_terrain(wb_render_t *render, const float *heights, int cells, float cell_meters, float origin_x, float origin_z);

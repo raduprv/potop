@@ -3,7 +3,9 @@
 #include "wb_world.h"
 
 #include <SDL3/SDL.h>
+#include <stdio.h>
 
+#include "stb_image.h"
 #include "wb_ini.h"
 #include "wb_tree.h"
 #include "wreck_file.h"
@@ -200,6 +202,18 @@ static void clear_balls(wb_world_t *world)
 
 static void free_building(wb_building_t *building)
 {
+	SDL_free(building->skin_vertices);
+	SDL_free(building->skin_indices);
+	SDL_free(building->skin_anchors);
+	building->skin_anchors = NULL;
+	for (int m = 0; m < 2; m++)
+	{
+		stbi_image_free(building->skin_pictures[m]);
+	}
+	building->skin_vertices = NULL;
+	building->skin_indices = NULL;
+	building->skin_vertex_count = 0;
+	SDL_memset(building->skin_pictures, 0, sizeof(building->skin_pictures));
 	SDL_free(building->leaves);
 	building->leaves = NULL;
 	building->leaf_count = 0;
@@ -429,6 +443,231 @@ static void read_leaves(wb_building_t *building, const char *path, const float o
 	SDL_free(read);
 }
 
+// How far a point is from a piece's long axis (its middle if it is not
+// long), in the building's frame
+static float distance_to_piece(const wreck_piece_t *piece, const float point[3])
+{
+	b3Vec3 local = b3InvTransformPoint(piece->local, (b3Vec3){ point[0], point[1], point[2] });
+	float reach = piece->shape == WRECK_PIECE_LOG ? piece->half_length : 0.0f;
+	float along = SDL_clamp(local.x, -reach, reach);
+
+	return b3Length((b3Vec3){ local.x - along, local.y, local.z });
+}
+
+// The mesh beside a building's file (NAME.wmesh: tools/plant_grow.c's
+// write_wmesh), placed as its pieces are, and its pictures
+static void read_skin(wb_building_t *building, const char *path, const float origin[3], const float turn[4])
+{
+	char mesh_path[300];
+	char picture_path[400];
+	char names[2][128];
+	char magic[4];
+	uint32_t header[2];
+	uint32_t index_counts[2];
+	const char *dot = SDL_strrchr(path, '.');
+	const char *slash = SDL_strrchr(path, '/');
+	int folder_length = slash != NULL ? (int)(slash - path) + 1 : 0;
+	b3Quat rotation = { { turn[0], turn[1], turn[2] }, turn[3] };
+	FILE *file;
+	bool read = false;
+
+	SDL_snprintf(mesh_path, sizeof(mesh_path), "%.*s.wmesh", dot != NULL ? (int)(dot - path) : (int)SDL_strlen(path), path);
+	file = fopen(mesh_path, "rb");
+	if (file == NULL)
+	{
+		return;
+	}
+	if (fread(magic, 1, 4, file) == 4 && SDL_memcmp(magic, "WMSH", 4) == 0 && fread(header, sizeof(uint32_t), 2, file) == 2 && header[0] == 1
+		&& fread(index_counts, sizeof(uint32_t), 2, file) == 2 && fread(names, 1, sizeof(names), file) == sizeof(names))
+	{
+		size_t index_total = (size_t)index_counts[0] + (size_t)index_counts[1];
+
+		names[0][127] = '\0';
+		names[1][127] = '\0';
+		building->skin_vertices = SDL_malloc(sizeof(wb_skin_vertex_t) * header[1]);
+		building->skin_indices = SDL_malloc(sizeof(uint32_t) * index_total);
+		read = building->skin_vertices != NULL && building->skin_indices != NULL
+			&& fread(building->skin_vertices, sizeof(wb_skin_vertex_t), header[1], file) == header[1]
+			&& fread(building->skin_indices, sizeof(uint32_t), index_total, file) == index_total;
+	}
+	fclose(file);
+	for (int m = 0; m < 2 && read; m++)
+	{
+		int channels = 0;
+
+		SDL_snprintf(picture_path, sizeof(picture_path), "%.*s%s", folder_length, path, names[m]);
+		building->skin_pictures[m] = stbi_load(picture_path, &building->skin_picture_sizes[m][0], &building->skin_picture_sizes[m][1], &channels, 4);
+		if (building->skin_pictures[m] == NULL)
+		{
+			SDL_Log("World: no picture %s for %s", picture_path, mesh_path);
+			read = false;
+		}
+	}
+	if (!read)
+	{
+		SDL_Log("World: %s could not be read", mesh_path);
+		SDL_free(building->skin_vertices);
+		SDL_free(building->skin_indices);
+		for (int m = 0; m < 2; m++)
+		{
+			stbi_image_free(building->skin_pictures[m]);
+			building->skin_pictures[m] = NULL;
+		}
+		building->skin_vertices = NULL;
+		building->skin_indices = NULL;
+		return;
+	}
+	building->skin_vertex_count = (int)header[1];
+	building->skin_index_counts[0] = index_counts[0];
+	building->skin_index_counts[1] = index_counts[1];
+	// (into the building's frame as put up: turned, moved; a vertex of a
+	// piece the file does not have to the first)
+	for (int v = 0; v < building->skin_vertex_count; v++)
+	{
+		wb_skin_vertex_t *vertex = &building->skin_vertices[v];
+		b3Vec3 place = b3RotateVector(rotation, (b3Vec3){ vertex->position[0], vertex->position[1], vertex->position[2] });
+		b3Vec3 normal = b3RotateVector(rotation, (b3Vec3){ vertex->normal[0], vertex->normal[1], vertex->normal[2] });
+
+		vertex->position[0] = place.x + origin[0];
+		vertex->position[1] = place.y + origin[1];
+		vertex->position[2] = place.z + origin[2];
+		vertex->normal[0] = normal.x;
+		vertex->normal[1] = normal.y;
+		vertex->normal[2] = normal.z;
+		if (vertex->piece >= (uint32_t)building->model->piece_count)
+		{
+			vertex->piece = 0;
+		}
+	}
+	// Where each vertex is bound again by (pieces cut): the foliage's by
+	// its card's middle (the corners its triangles share, joined), so a
+	// card goes whole with one piece
+	building->skin_anchors = SDL_malloc(sizeof(float) * 3 * (size_t)building->skin_vertex_count);
+	{
+		int *parents = SDL_malloc(sizeof(int) * (size_t)building->skin_vertex_count);
+		float (*sums)[4] = SDL_calloc((size_t)building->skin_vertex_count, sizeof(float) * 4);
+		const uint32_t *foliage = building->skin_indices + index_counts[0];
+
+		for (int v = 0; v < building->skin_vertex_count && building->skin_anchors != NULL; v++)
+		{
+			SDL_memcpy(building->skin_anchors[v], building->skin_vertices[v].position, sizeof(float) * 3);
+		}
+		if (parents != NULL && sums != NULL && building->skin_anchors != NULL)
+		{
+			for (int v = 0; v < building->skin_vertex_count; v++)
+			{
+				parents[v] = v;
+			}
+			for (uint32_t i = 0; i + 2 < index_counts[1]; i += 3)
+			{
+				int roots[3];
+
+				for (int c = 0; c < 3; c++)
+				{
+					int v = (int)foliage[i + (uint32_t)c];
+
+					while (parents[v] != v)
+					{
+						v = parents[v] = parents[parents[v]];
+					}
+					roots[c] = v;
+				}
+				parents[roots[1]] = roots[0];
+				parents[roots[2]] = roots[0];
+			}
+			for (int pass = 0; pass < 2; pass++)
+			{
+				for (uint32_t i = 0; i < index_counts[1]; i++)
+				{
+					int v = (int)foliage[i];
+					int root = v;
+
+					while (parents[root] != root)
+					{
+						root = parents[root];
+					}
+					for (int k = 0; k < 3 && pass == 0; k++)
+					{
+						sums[root][k] += building->skin_vertices[v].position[k];
+					}
+					if (pass == 0)
+					{
+						sums[root][3] += 1.0f;
+					}
+					for (int k = 0; k < 3 && pass == 1; k++)
+					{
+						building->skin_anchors[v][k] = sums[root][k] / sums[root][3];
+					}
+				}
+			}
+		}
+		SDL_free(parents);
+		SDL_free(sums);
+	}
+	building->skin_pieces_bound = building->model->piece_count;
+	SDL_Log("World: %s: %d vertices, %u wood and %u foliage triangles", mesh_path, building->skin_vertex_count, index_counts[0] / 3,
+		index_counts[1] / 3);
+}
+
+void wb_world_release_skin_pictures(wb_world_t *world, int number)
+{
+	wb_building_t *building = &world->buildings[number];
+
+	for (int m = 0; m < 2; m++)
+	{
+		stbi_image_free(building->skin_pictures[m]);
+		building->skin_pictures[m] = NULL;
+	}
+}
+
+bool wb_world_rebind_skin(wb_world_t *world, int number)
+{
+	wb_building_t *building = &world->buildings[number];
+	const wreck_model_t *model = building->model;
+	bool changed = false;
+
+	if (!building->used || building->skin_vertex_count == 0 || model->piece_count <= building->skin_pieces_bound)
+	{
+		return false;
+	}
+	if (building->skin_anchors == NULL)
+	{
+		return false;
+	}
+	for (int v = 0; v < building->skin_vertex_count; v++)
+	{
+		wb_skin_vertex_t *vertex = &building->skin_vertices[v];
+		float nearest = distance_to_piece(&model->pieces[vertex->piece], building->skin_anchors[v]);
+
+		for (int p = building->skin_pieces_bound; p < model->piece_count; p++)
+		{
+			float apart = distance_to_piece(&model->pieces[p], building->skin_anchors[v]);
+
+			if (apart < nearest)
+			{
+				nearest = apart;
+				vertex->piece = (uint32_t)p;
+				changed = true;
+			}
+		}
+	}
+	// (a triangle of wood now across the cut, its corners on both sides:
+	// left out, the cut opens)
+	for (uint32_t i = 0; changed && i + 2 < building->skin_index_counts[0]; i += 3)
+	{
+		uint32_t *corner = &building->skin_indices[i];
+
+		if (building->skin_vertices[corner[0]].piece != building->skin_vertices[corner[1]].piece
+			|| building->skin_vertices[corner[0]].piece != building->skin_vertices[corner[2]].piece)
+		{
+			corner[1] = corner[0];
+			corner[2] = corner[0];
+		}
+	}
+	building->skin_pieces_bound = model->piece_count;
+	return changed;
+}
+
 int wb_world_add_building(wb_world_t *world, const char *path, float x, float z, float yaw_radians)
 {
 	int number = -1;
@@ -463,6 +702,7 @@ int wb_world_add_building(wb_world_t *world, const char *path, float x, float z,
 		return -1;
 	}
 	read_leaves(building, path, origin, turn);
+	read_skin(building, path, origin, turn);
 	finish_building(world, building);
 	SDL_Log("World: %s at (%.1f, %.1f): %d pieces, %d links", path, (double)x, (double)z, building->model->piece_count,
 		building->model->link_count);

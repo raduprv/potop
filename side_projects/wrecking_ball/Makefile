@@ -25,7 +25,7 @@ OBJECTS = $(SOURCES:%.c=build/%.o) build/shallow_water.o build/wreck_file.o buil
 HEADERS = $(wildcard *.h) $(wildcard $(COMMON)/*.h) $(ENGINE)/wreck.h
 BOX3D_SOURCES = $(wildcard $(THIRD_PARTY)/box3d/src/*.c)
 BOX3D_OBJECTS = $(BOX3D_SOURCES:$(THIRD_PARTY)/box3d/src/%.c=build/box3d/%.o)
-SHADERS = solid.vert solid.frag shadow.vert shadow.frag water.vert water.frag fire.frag smoke.frag post.vert post.frag ui.vert ui.frag particle.vert particle_glow.frag particle_smoke.frag
+SHADERS = solid.vert solid.frag shadow.vert shadow.frag skin.vert skin.frag skin_shadow.vert skin_shadow.frag water.vert water.frag fire.frag smoke.frag post.vert post.frag ui.vert ui.frag particle.vert particle_glow.frag particle_smoke.frag
 SHADER_BINARIES = $(SHADERS:%=build/shaders/%.spv)
 
 all: wrecking_ball $(SHADER_BINARIES)
