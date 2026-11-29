@@ -838,12 +838,32 @@ void wb_world_blast(wb_world_t *world, const float position[3], float kilograms)
 		kept[2] = position[2];
 		kept[3] = kilograms;
 	}
+	// (the buildings too far to feel it left alone; the push falls off with
+	// the distance as the model has it)
+	float strength = wreck_blast_strength(&world->settings, kilograms);
+	float reach = SDL_powf(strength / WB_BLAST_FELT_IMPULSE, 1.0f / SDL_max(world->settings.blast_falloff_power, 0.1f));
+
 	for (int b = 0; b < WB_BUILDINGS_MAX; b++)
 	{
-		if (world->buildings[b].used)
+		const wb_building_t *building = &world->buildings[b];
+		float distance_squared = 0.0f;
+
+		if (!building->used)
 		{
-			wreck_model_blast_kilograms(world->buildings[b].model, (b3Vec3){ position[0], position[1], position[2] }, kilograms,
-				world->frame_index);
+			continue;
+		}
+		for (int k = 0; k < 3; k++)
+		{
+			float outside = SDL_max(building->minimum[k] - position[k], position[k] - building->maximum[k]);
+
+			if (outside > 0.0f)
+			{
+				distance_squared += outside * outside;
+			}
+		}
+		if (distance_squared < reach * reach)
+		{
+			wreck_model_blast(building->model, (b3Vec3){ position[0], position[1], position[2] }, strength, world->frame_index);
 		}
 	}
 }

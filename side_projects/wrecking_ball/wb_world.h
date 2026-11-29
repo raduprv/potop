@@ -26,6 +26,12 @@
 #define WB_BALLS_MAX 8
 #define WB_BUILDINGS_MAX 32
 #define WB_BLASTS_KEPT 16
+// A blast does not look at a building where its push (newton seconds a
+// square meter, at the building's nearest corner of its box) is less than
+// this: tried, nothing breaks under some 20-30 (a 3 kg blast some 30 m
+// away), and working out the push on every piece of every building is what
+// makes a blast slow
+#define WB_BLAST_FELT_IMPULSE 15.0f
 #define WB_FALLEN_HEIGHT -30.0f             // what falls below this went off the world's edge: taken away
 #define WB_BOMB_RADIUS 0.2f
 #define WB_BOMB_DENSITY 1500.0f              // kilograms a cubic meter: 50 kg
