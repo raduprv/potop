@@ -26,6 +26,13 @@
 //   palisade: a square of sharpened stakes, rails inside, a gate of two
 //        leaves between thick posts under a log, the watchtower in a
 //        corner.
+//   cottage: half-timbered: a timber frame on a stone plinth (sills,
+//        posts, rails, head beams, braces), daub panels, glazed windows, a
+//        door, a tiled roof, a chimney, a bench by the door.
+//   farmhouse: a Romanian one: log walls on a stone plinth, a porch along
+//        the front (posts, a parapet, steps), a high board roof over both.
+//   townhouse: two storeys of brick, the upper floor on joists, windows,
+//        a door, a tiled roof, a chimney, a shop's sign.
 
 #ifndef WB_MODULE_H
 #define WB_MODULE_H
