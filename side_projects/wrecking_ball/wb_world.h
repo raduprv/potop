@@ -19,7 +19,7 @@
 #include "wreck.h"
 
 #define WB_WORLD_STEPS_PER_SECOND 60
-#define WB_TERRAIN_CELLS 254                 // a side, in cells (127 m; the most 16 bit indices can draw)
+#define WB_TERRAIN_CELLS 128                 // a side, in cells
 #define WB_TERRAIN_CELL_METERS 0.5f
 #define WB_TERRAIN_HEIGHT_MAX 20.0f          // how high and how deep the ground can be shaped
 #define WB_TERRAIN_DEPTH_MAX 10.0f
