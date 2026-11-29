@@ -175,7 +175,7 @@ static void shatter(wb_debris_t *debris, const wreck_model_t *model, int piece_i
 	else if (piece->material == WRECK_MATERIAL_GLASS)
 	{
 		kind = SHARD_GLASS;
-		count = (int)SDL_clamp(volume / SDL_max(thinnest, 0.004f) / 0.02f, 4.0f, (float)SHARDS_PER_PIECE_MAX);
+		count = (int)SDL_clamp(volume / SDL_max(thinnest, 0.004f) / 0.04f, 4.0f, (float)SHARDS_PER_PIECE_MAX);
 	}
 	else if (piece->material == WRECK_MATERIAL_BRICK)
 	{
@@ -216,7 +216,7 @@ static void shatter(wb_debris_t *debris, const wreck_model_t *model, int piece_i
 		case SHARD_GLASS:
 		{
 			float area = volume / SDL_max(thinnest, 0.004f);
-			float side = SDL_clamp(SDL_sqrtf(area / (float)count) * 0.6f, 0.03f, 0.2f);
+			float side = SDL_clamp(SDL_sqrtf(area / (float)count), 0.06f, 0.35f);
 
 			shard->half_extents[0] = 0.5f * side * random_between(debris, 0.5f, 1.2f);
 			shard->half_extents[1] = 0.5f * SDL_max(thinnest, 0.004f);
@@ -225,16 +225,16 @@ static void shatter(wb_debris_t *debris, const wreck_model_t *model, int piece_i
 		}
 		case SHARD_WOOD:
 		{
-			float width = SDL_clamp(thinnest * 0.35f, 0.015f, 0.08f) * random_between(debris, 0.6f, 1.2f);
+			float width = SDL_clamp(thinnest * 0.5f, 0.025f, 0.12f) * random_between(debris, 0.6f, 1.2f);
 
-			shard->half_extents[0] = 0.5f * SDL_clamp(longest * 0.25f, 0.08f, 0.5f) * random_between(debris, 0.6f, 1.2f);
+			shard->half_extents[0] = 0.5f * SDL_clamp(longest * 0.3f, 0.15f, 0.7f) * random_between(debris, 0.6f, 1.2f);
 			shard->half_extents[1] = 0.25f * width;
 			shard->half_extents[2] = 0.5f * width;
 			break;
 		}
 		case SHARD_BRICK:
 		{
-			float side = SDL_clamp(SDL_powf(volume / (float)count, 1.0f / 3.0f) * 0.8f, 0.03f, 0.15f);
+			float side = SDL_clamp(SDL_powf(volume / (float)count, 1.0f / 3.0f), 0.05f, 0.22f);
 
 			shard->half_extents[0] = 0.5f * side * random_between(debris, 0.7f, 1.2f);
 			shard->half_extents[2] = 0.5f * side * random_between(debris, 0.7f, 1.2f);
