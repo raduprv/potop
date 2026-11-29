@@ -2826,6 +2826,99 @@ static void make_post_mill(making_t *making)
 }
 
 // ---------------------------------------------------------------------------
+// The longhouse
+
+// A Viking longhouse: a long board-clad frame on a stone plinth, low
+// walls, a door in the front and one in an end, a steep board roof coming
+// down low, crossed boards over the ridge's ends, a stone hearth and
+// benches along the walls inside
+static void make_longhouse(making_t *making)
+{
+	const float line_x = 7.0f;
+	const float line_z = 2.8f;
+	const float plinth = 0.3f;
+	float sill_top = plinth + FRAME_TIMBER;
+	float plate_bottom = sill_top + 1.8f;
+	float walls_top = plate_bottom + FRAME_TIMBER;
+	float clad_top = walls_top - 0.03f;
+	const float pitch_degrees = 50.0f;
+	float tangent = SDL_tanf(pitch_degrees * SDL_PI_F / 180.0f);
+	float edge = line_z + 0.5f * FRAME_TIMBER;
+	float ridge;
+	const opening_t front[1] = { { -1.0f, 1.0f, sill_top, sill_top + 1.75f } };
+	const opening_t end_door[1] = { { -0.93f, 0.93f, sill_top, sill_top + 1.75f } };
+	gable_roof_t roof;
+
+	stone_plinth(making, line_x, line_z, 0.3f, plinth, 1);
+	frame_rings(making, line_x, line_z, plinth, plate_bottom);
+	board_clad_wall(making, straight_wall(0, line_z), 0.0f, 1.0f, -line_x, line_x, sill_top, plate_bottom, plinth, clad_top, 7, true, front, 1);
+	board_clad_wall(making, straight_wall(0, -line_z), 0.0f, -1.0f, -line_x, line_x, sill_top, plate_bottom, plinth, clad_top, 7, true, NULL, 0);
+	board_clad_wall(making, straight_wall(2, -line_x), -1.0f, 0.0f, -line_z, line_z, sill_top, plate_bottom, plinth, clad_top, 3, false, NULL, 0);
+	board_clad_wall(making, straight_wall(2, line_x), 1.0f, 0.0f, -line_z, line_z, sill_top, plate_bottom, plinth, clad_top, 3, false, end_door, 1);
+	board_leaf(making, straight_wall(0, line_z), 0.0f, -1.0f, front[0].from + 0.1f, front[0].to - 0.1f, sill_top, front[0].top - 0.02f);
+	board_leaf(making, straight_wall(2, line_x), -1.0f, 0.0f, end_door[0].from + 0.1f, end_door[0].to - 0.1f, sill_top, end_door[0].top - 0.02f);
+	roof.ridge_axis = 0;
+	roof.edge = edge;
+	roof.walls_top = walls_top;
+	// (boards in two, meeting over the middle rafter: fifteen-meter ones
+	// cracked bending)
+	roof.from = -line_x;
+	roof.to = line_x;
+	roof.rafter_count = 15;
+	roof.rafter_from = -line_x;
+	roof.rafter_to = line_x;
+	roof.gable_at = line_x;
+	roof.board_rows = 16;
+	roof.tiled = false;
+	roof.board_material = WRECK_MATERIAL_WOOD;
+	roof.board_thickness = 0.025f;
+	roof.board_pieces = 2;
+	roof.overhang = 0.6f;
+	roof.pitch_degrees = pitch_degrees;
+	ridge = gable_roof(making, &roof);
+	// Crossed boards over each end of the ridge, against the end rafters
+	for (int end = -1; end <= 1; end += 2)
+	{
+		float x = end * (line_x + 0.04f + 0.025f);
+		const float out[3] = { (float)end, 0.0f, 0.0f };
+
+		for (int board = -1; board <= 1; board += 2)
+		{
+			// (from low on one slope up past the ridge over the other)
+			const float from[3] = { x, ridge - 0.5f * tangent, board * 0.5f };
+			const float to[3] = { x, ridge + 0.7f, -board * 0.55f };
+
+			add_beam(making, WRECK_MATERIAL_WOOD, from, to, 0.18f, 0.05f, out);
+		}
+	}
+	// The hearth: a ring of stones in the middle
+	for (int stone = 0; stone < 8; stone++)
+	{
+		float angle = stone * 2.0f * SDL_PI_F / 8.0f;
+		wall_line_t line;
+
+		line.yaw = angle;
+		line.x = 0.6f * SDL_sinf(angle);
+		line.z = 0.6f * SDL_cosf(angle);
+		add_wall_box(making, WRECK_MATERIAL_BRICK, line, -0.2f, 0.2f, 0.0f, 0.25f, 0.2f);
+	}
+	// Benches along the long walls inside: a board on two blocks, four a side
+	for (int side = -1; side <= 1; side += 2)
+	{
+		float z = side * (line_z - 0.5f * FRAME_TIMBER - 0.4f);
+
+		for (int bench = 0; bench < 4; bench++)
+		{
+			float x = -5.1f + bench * 3.4f;
+
+			add_box(making, WRECK_MATERIAL_WOOD, 0.15f, 0.4f, 0.4f, x - 1.2f, 0.2f, z);
+			add_box(making, WRECK_MATERIAL_WOOD, 0.15f, 0.4f, 0.4f, x + 1.2f, 0.2f, z);
+			add_box(making, WRECK_MATERIAL_WOOD, 3.0f, 0.06f, 0.45f, x, 0.43f, z);
+		}
+	}
+}
+
+// ---------------------------------------------------------------------------
 
 bool wb_module_make(wb_build_t *build, const wb_world_t *world, const char *name)
 {
@@ -2851,6 +2944,7 @@ bool wb_module_make(wb_build_t *build, const wb_world_t *world, const char *name
 		{ "stilthouse", make_stilt_house },
 		{ "woodshed", make_woodshed },
 		{ "postmill", make_post_mill },
+		{ "longhouse", make_longhouse },
 	};
 	int found = -1;
 

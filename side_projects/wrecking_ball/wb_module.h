@@ -46,6 +46,9 @@
 //   postmill: a wooden windmill whose whole body stands on one post: a
 //        trestle, a crown tree, the board-clad body, a ladder up to its
 //        back door, the windshaft and four sails.
+//   longhouse: a Viking longhouse: a long board-clad frame, low walls, two
+//        doors, a steep board roof coming down low, crossed boards over
+//        the ridge's ends, a stone hearth and benches inside.
 
 #ifndef WB_MODULE_H
 #define WB_MODULE_H
