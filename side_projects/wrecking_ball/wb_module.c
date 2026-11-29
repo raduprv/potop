@@ -3201,40 +3201,89 @@ static void make_test_quarters(making_t *making)
 
 // ---------------------------------------------------------------------------
 
+// The modules by name ("test_" ones are not buildings: left out of the
+// window's list)
+static const struct
+{
+	const char *name;
+	void (*make)(making_t *making);
+} MODULES[] = {
+	{ "inn", make_inn },
+	{ "mill", make_mill },
+	{ "watchtower", make_watchtower },
+	{ "greenhouse", make_greenhouse },
+	{ "keep", make_keep },
+	{ "church", make_church },
+	{ "palisade", make_palisade },
+	{ "cottage", make_cottage },
+	{ "farmhouse", make_farmhouse },
+	{ "townhouse", make_townhouse },
+	{ "barn", make_barn },
+	{ "logcabin", make_log_cabin },
+	{ "stilthouse", make_stilt_house },
+	{ "woodshed", make_woodshed },
+	{ "postmill", make_post_mill },
+	{ "longhouse", make_longhouse },
+	{ "bridge", make_bridge },
+	{ "skyscraper", make_skyscraper },
+	{ "test_quarters", make_test_quarters },
+};
+
+int wb_module_count(void)
+{
+	return (int)SDL_arraysize(MODULES);
+}
+
+const char *wb_module_name(int index)
+{
+	return index >= 0 && index < wb_module_count() ? MODULES[index].name : "";
+}
+
+int wb_module_window(struct nk_context *context, float picture_height, bool *replace)
+{
+	float font_height = context->style.font->height;
+	float row = font_height + 8.0f;
+	float scale = font_height / 15.0f;
+	int picked = -1;
+
+	if (nk_begin(context, "Buildings", nk_rect(10.0f * scale, 85.0f * scale, 240.0f * scale, SDL_max(picture_height - 100.0f * scale, 200.0f)),
+		NK_WINDOW_BORDER | NK_WINDOW_MOVABLE | NK_WINDOW_SCALABLE | NK_WINDOW_TITLE | NK_WINDOW_MINIMIZABLE))
+	{
+		nk_bool replacing = *replace;
+
+		nk_layout_row_dynamic(context, row, 1);
+		nk_checkbox_label(context, "Replace what is there", &replacing);
+		*replace = replacing;
+		nk_label(context, *replace ? "In the middle, alone" : "Where the camera looks", NK_TEXT_LEFT);
+		nk_layout_row_dynamic(context, row + 6.0f, 1);
+		for (int i = 0; i < wb_module_count(); i++)
+		{
+			if (SDL_strncmp(MODULES[i].name, "test_", 5) != 0 && nk_button_label(context, MODULES[i].name))
+			{
+				picked = i;
+			}
+		}
+		nk_layout_row_dynamic(context, row, 1);
+		nk_spacing(context, 1);
+		nk_layout_row_dynamic(context, row + 6.0f, 1);
+		if (nk_button_label(context, "Clear the world"))
+		{
+			picked = WB_MODULE_WINDOW_CLEAR;
+		}
+	}
+	nk_end(context);
+	return picked;
+}
+
 bool wb_module_make(wb_build_t *build, const wb_world_t *world, const char *name)
 {
 	making_t making;
 
-	static const struct
-	{
-		const char *name;
-		void (*make)(making_t *making);
-	} modules[] = {
-		{ "inn", make_inn },
-		{ "mill", make_mill },
-		{ "watchtower", make_watchtower },
-		{ "greenhouse", make_greenhouse },
-		{ "keep", make_keep },
-		{ "church", make_church },
-		{ "palisade", make_palisade },
-		{ "cottage", make_cottage },
-		{ "farmhouse", make_farmhouse },
-		{ "townhouse", make_townhouse },
-		{ "barn", make_barn },
-		{ "logcabin", make_log_cabin },
-		{ "stilthouse", make_stilt_house },
-		{ "woodshed", make_woodshed },
-		{ "postmill", make_post_mill },
-		{ "longhouse", make_longhouse },
-		{ "bridge", make_bridge },
-		{ "skyscraper", make_skyscraper },
-		{ "test_quarters", make_test_quarters },
-	};
 	int found = -1;
 
-	for (int i = 0; i < (int)SDL_arraysize(modules); i++)
+	for (int i = 0; i < (int)SDL_arraysize(MODULES); i++)
 	{
-		if (SDL_strcmp(name, modules[i].name) == 0)
+		if (SDL_strcmp(name, MODULES[i].name) == 0)
 		{
 			found = i;
 		}
@@ -3243,9 +3292,9 @@ bool wb_module_make(wb_build_t *build, const wb_world_t *world, const char *name
 	{
 		// (the names in the log: too many for the message)
 		SDL_snprintf(build->message, sizeof(build->message), "No module '%s'", name);
-		for (int i = 0; i < (int)SDL_arraysize(modules); i++)
+		for (int i = 0; i < (int)SDL_arraysize(MODULES); i++)
 		{
-			SDL_Log("Module: %s", modules[i].name);
+			SDL_Log("Module: %s", MODULES[i].name);
 		}
 		return false;
 	}
@@ -3255,7 +3304,7 @@ bool wb_module_make(wb_build_t *build, const wb_world_t *world, const char *name
 	making.ground = wb_world_terrain_height(world, 0.0f, 0.0f);
 	making.block_length = 0.5f;
 	making.pane_thickness = 0.02f;
-	modules[found].make(&making);
+	MODULES[found].make(&making);
 	SDL_snprintf(build->message, sizeof(build->message), "Made %s: %d pieces", name, build->draft.count);
 	return true;
 }

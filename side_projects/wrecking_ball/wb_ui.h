@@ -27,6 +27,7 @@ typedef enum
 	WB_ICON_SETTINGS,
 	WB_ICON_CHARGE,
 	WB_ICON_DETONATE,
+	WB_ICON_MODULES,
 	WB_ICON_COUNT
 } wb_icon_t;
 

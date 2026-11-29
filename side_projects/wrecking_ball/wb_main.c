@@ -73,6 +73,7 @@
 #include "wb_build.h"
 #include "wb_module.h"
 #include "wb_effects.h"
+#include "wb_ini.h"
 #include "wb_math.h"
 #include "wb_nuklear.h"
 #include "wb_settings.h"
@@ -146,15 +147,66 @@ static const char *const WEAPON_NAMES[WEAPON_COUNT] = { "wrecking ball", "bomb",
 	"cutting charge" };
 
 // The interface's buttons, left to right
-// (not weapons: the detonator, building on and off, the world's numbers)
-#define TOOLBAR_BUTTONS 10
+// (not weapons: the detonator, the buildings window, building on and off,
+// the world's numbers; building can be left out, [interface] build = 0)
+#define TOOLBAR_BUTTONS 11
 #define TOOLBAR_SETTINGS 100
 #define TOOLBAR_BUILD 101
 #define TOOLBAR_DETONATE 102
+#define TOOLBAR_MODULES 103
 static const int TOOLBAR_WEAPONS[TOOLBAR_BUTTONS] = { WEAPON_BALL, WEAPON_BOMB_BALL, WEAPON_CHARGE, TOOLBAR_DETONATE, WEAPON_FIRE, WEAPON_WATER,
-	WEAPON_RAISE, WEAPON_LOWER, TOOLBAR_BUILD, TOOLBAR_SETTINGS };
+	WEAPON_RAISE, WEAPON_LOWER, TOOLBAR_MODULES, TOOLBAR_BUILD, TOOLBAR_SETTINGS };
 static const wb_icon_t TOOLBAR_ICONS[TOOLBAR_BUTTONS] = { WB_ICON_BALL, WB_ICON_BOMB_BALL, WB_ICON_CHARGE, WB_ICON_DETONATE, WB_ICON_FIRE,
-	WB_ICON_WATER, WB_ICON_RAISE, WB_ICON_LOWER, WB_ICON_BUILD, WB_ICON_SETTINGS };
+	WB_ICON_WATER, WB_ICON_RAISE, WB_ICON_LOWER, WB_ICON_MODULES, WB_ICON_BUILD, WB_ICON_SETTINGS };
+
+// The buttons shown (building left out if it is not to be), into ids and
+// icons; how many
+static int toolbar_buttons(bool show_build, int ids[TOOLBAR_BUTTONS], wb_icon_t icons[TOOLBAR_BUTTONS])
+{
+	int count = 0;
+
+	for (int i = 0; i < TOOLBAR_BUTTONS; i++)
+	{
+		if (TOOLBAR_WEAPONS[i] != TOOLBAR_BUILD || show_build)
+		{
+			ids[count] = TOOLBAR_WEAPONS[i];
+			icons[count] = TOOLBAR_ICONS[i];
+			count++;
+		}
+	}
+	return count;
+}
+
+// [interface] in the settings file: what WreckingBall shows (the model
+// reads the rest)
+typedef struct
+{
+	bool show_build;                   // the builder's button
+} interface_settings_t;
+
+static bool read_interface_key(void *user, const char *section, const char *key, const char *value)
+{
+	interface_settings_t *interface = user;
+
+	if (strcmp(section, "interface") == 0 && strcmp(key, "build") == 0)
+	{
+		interface->show_build = atoi(value) != 0;
+	}
+	// (the rest is the model's: known, just not here)
+	return true;
+}
+
+// The settings file's [interface], with one's own changes over it
+static interface_settings_t read_interface(const char *settings_path)
+{
+	interface_settings_t interface = { true };
+	char local_path[300];
+
+	wb_ini_parse_file(settings_path, read_interface_key, &interface);
+	wb_ini_local_path(settings_path, local_path, sizeof(local_path));
+	wb_ini_parse_file(local_path, read_interface_key, &interface);
+	return interface;
+}
 
 #define IGNITE_RADIUS 0.6f
 // What a burning slice gives off, a second (fewer as the particles fill up)
@@ -1220,7 +1272,11 @@ static int run_shot(const options_t *options)
 
 		if (wb_ui_create(&ui) && wb_render_set_ui_atlas(render, ui.atlas, ui.atlas_width, ui.atlas_height))
 		{
-			wb_ui_layout(&ui, options->width, options->height, TOOLBAR_WEAPONS, TOOLBAR_ICONS, TOOLBAR_BUTTONS);
+			int ids[TOOLBAR_BUTTONS];
+			wb_icon_t icons[TOOLBAR_BUTTONS];
+			int count = toolbar_buttons(read_interface(options->settings_path).show_build, ids, icons);
+
+			wb_ui_layout(&ui, options->width, options->height, ids, icons, count);
 			wb_render_set_ui(render, ui_vertices, wb_ui_build(&ui, WEAPON_BALL, options->show_settings ? TOOLBAR_SETTINGS : -1, -1.0f, -1.0f, ui_vertices, 1024));
 		}
 		wb_ui_destroy(&ui);
@@ -1276,6 +1332,33 @@ static void numbered_building_path(const char *first_path, int number, char *pat
 static bool is_nudge_key(SDL_Keycode key)
 {
 	return key == SDLK_UP || key == SDLK_DOWN || key == SDLK_LEFT || key == SDLK_RIGHT || key == SDLK_PAGEUP || key == SDLK_PAGEDOWN;
+}
+
+// A module made, saved (constructions/NAME.wreck) and placed as a building
+// with its foot's middle at a point of the ground (so that resetting the
+// world reads it again); it becomes the building more are added of
+static bool place_module(wb_world_t *world, const char *name, const float point[3], char *building_path, size_t building_path_size)
+{
+	static wb_build_t module_build;
+	static bool made;
+	char path[160];
+
+	if (!made)
+	{
+		made = wb_build_create(&module_build, "wrecking_ball_pieces.ini");
+	}
+	if (!made || !wb_module_make(&module_build, world, name) || !wb_build_save(&module_build, world, name))
+	{
+		SDL_Log("Modules: %s", module_build.message);
+		return false;
+	}
+	SDL_snprintf(path, sizeof(path), "%s/%s.wreck", WB_CONSTRUCTIONS_FOLDER, name);
+	if (wb_world_add_building(world, path, point[0], point[2], 0.0f) < 0)
+	{
+		return false;
+	}
+	SDL_strlcpy(building_path, path, building_path_size);
+	return true;
 }
 
 // The weapon fired along a direction from the camera: a ball thrown (lifted
@@ -1358,6 +1441,12 @@ static int run_window(const options_t *options)
 	static wb_build_t build;
 	bool building = false;             // building (the world stands still), or playing
 	int draft_building = -1;           // the draft put up in the world while playing
+	interface_settings_t interface = read_interface(options->settings_path);
+	int toolbar_ids[TOOLBAR_BUTTONS];
+	wb_icon_t toolbar_icons[TOOLBAR_BUTTONS];
+	int toolbar_count = toolbar_buttons(interface.show_build, toolbar_ids, toolbar_icons);
+	bool modules_open = false;         // the buildings window
+	bool modules_replace = true;       // a module picked there replaces what is there
 	bool interface_ready;
 	bool pouring = false;
 	float flood_level = 0.0f;
@@ -1463,7 +1552,7 @@ static int run_window(const options_t *options)
 			SDL_GetWindowSize(window, &window_width, &window_height);
 			wb_render_size(render, &picture_width, &picture_height);
 			pixels_per_point = (float)picture_width / (float)SDL_max(window_width, 1);
-			wb_ui_layout(&ui, picture_width, picture_height, TOOLBAR_WEAPONS, TOOLBAR_ICONS, TOOLBAR_BUTTONS);
+			wb_ui_layout(&ui, picture_width, picture_height, toolbar_ids, toolbar_icons, toolbar_count);
 		}
 		if (orbiting || panning)
 		{
@@ -1554,6 +1643,11 @@ static int run_window(const options_t *options)
 				if (picked == TOOLBAR_DETONATE)
 				{
 					wb_world_detonate_charges(world);
+					continue;
+				}
+				if (picked == TOOLBAR_MODULES)
+				{
+					modules_open = !modules_open;
 					continue;
 				}
 				if (picked == TOOLBAR_SETTINGS)
@@ -1892,6 +1986,40 @@ static int run_window(const options_t *options)
 
 			wb_nuklear_end_input(&nuklear);
 			wb_render_size(render, &picture_width, &picture_height);
+			// The buildings window: a module made, saved and placed (alone
+			// in the middle, or where the camera looks), or the world cleared
+			if (modules_open && !building)
+			{
+				int picked = wb_module_window(&nuklear.context, (float)picture_height, &modules_replace);
+
+				if (picked == WB_MODULE_WINDOW_CLEAR || (picked >= 0 && modules_replace))
+				{
+					wb_world_clear(world);
+					wb_effects_clear(effects);
+					wb_particles_clear(particles);
+					draft_building = -1;
+				}
+				if (picked >= 0)
+				{
+					float place[3] = { 0.0f, 0.0f, 0.0f };
+
+					if (!modules_replace)
+					{
+						float look_direction[3];
+
+						camera_forward(&camera, look_direction);
+						wb_world_cast_ray(world, camera.position, look_direction, 200.0f, place);
+					}
+					if (place_module(world, wb_module_name(picked), place, building_path, sizeof(building_path)))
+					{
+						update_shadow_bounds(render, world);
+						if (modules_replace)
+						{
+							camera_frame_building(&camera, world);
+						}
+					}
+				}
+			}
 			if (wb_settings_window(&settings, &nuklear.context, &world->settings, (float)picture_width, (float)picture_height))
 			{
 				wb_world_reset_buildings(world);
@@ -2017,7 +2145,8 @@ static int run_window(const options_t *options)
 			draw_brush(render, world, aim_point, brush_radius);
 		}
 		wb_render_set_ui(render, ui_vertices,
-			wb_ui_build(&ui, building ? TOOLBAR_BUILD : (int)weapon, settings.open ? TOOLBAR_SETTINGS : -1, mouse_x * pixels_per_point,
+			wb_ui_build(&ui, building ? TOOLBAR_BUILD : (int)weapon, modules_open ? TOOLBAR_MODULES : (settings.open ? TOOLBAR_SETTINGS : -1),
+				mouse_x * pixels_per_point,
 				mouse_y * pixels_per_point, ui_vertices, 1024));
 		if (interface_ready)
 		{

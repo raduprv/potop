@@ -70,4 +70,14 @@
 // kept for undo); false if there is none of that name
 bool wb_module_make(wb_build_t *build, const wb_world_t *world, const char *name);
 
+// The modules, by number
+int wb_module_count(void);
+const char *wb_module_name(int index);
+
+// The buildings window, laid out this frame: a button a module, whether it
+// replaces what is there, a button that clears the world. The module
+// picked, WB_MODULE_WINDOW_CLEAR, or -1
+#define WB_MODULE_WINDOW_CLEAR -2
+int wb_module_window(struct nk_context *context, float picture_height, bool *replace);
+
 #endif

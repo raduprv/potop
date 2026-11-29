@@ -330,6 +330,31 @@ static paint_t paint_detonate(float x, float y)
 	return paint;
 }
 
+// The buildings: a little house, a gable roof on a wall with a door
+static paint_t paint_modules(float x, float y)
+{
+	paint_t paint = { 0.0f, 0.0f, 0.0f, 0.0f };
+
+	if (x > 0.27f && x < 0.73f && y > 0.48f && y < 0.8f)
+	{
+		bool door = x > 0.44f && x < 0.56f && y > 0.6f;
+
+		if (door)
+		{
+			lay_over(&paint, 0.40f, 0.26f, 0.14f, 1.0f);
+		}
+		else
+		{
+			lay_over(&paint, 0.86f, 0.80f, 0.68f, 1.0f);
+		}
+	}
+	if (in_triangle(x, y, 0.2f, 0.5f, 0.8f, 0.5f, 0.5f, 0.2f))
+	{
+		lay_over(&paint, 0.74f, 0.26f, 0.18f, 1.0f);
+	}
+	return paint;
+}
+
 static paint_t paint_slot(int slot, float x, float y)
 {
 	paint_t white = { 1.0f, 1.0f, 1.0f, 1.0f };
@@ -358,6 +383,8 @@ static paint_t paint_slot(int slot, float x, float y)
 		return paint_charge(x, y);
 	case SLOT_FIRST_ICON + WB_ICON_DETONATE:
 		return paint_detonate(x, y);
+	case SLOT_FIRST_ICON + WB_ICON_MODULES:
+		return paint_modules(x, y);
 	default:
 		return white;
 	}

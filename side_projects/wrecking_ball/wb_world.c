@@ -136,7 +136,7 @@ void wb_world_terrain_changed(wb_world_t *world)
 // Potop draws the pieces) are not ours
 static bool read_settings_key(void *user, const char *section, const char *key, const char *value)
 {
-	if (SDL_strcmp(section, "looks") == 0 || SDL_strcmp(section, "cuts") == 0)
+	if (SDL_strcmp(section, "looks") == 0 || SDL_strcmp(section, "cuts") == 0 || SDL_strcmp(section, "interface") == 0)
 	{
 		return true;
 	}
