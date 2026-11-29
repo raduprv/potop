@@ -49,7 +49,7 @@
 //   with a click, R / shift R / alt R turn the next one, Delete takes away
 //   the one under the cursor, alt click picks it up, ctrl Z / ctrl Y);
 //   again: put up (its links made where pieces touch) and played with
-//   Home: the whole scene in view; Tab: the world's numbers (a window to
+//   Home: the whole scene in view; F11: fullscreen; Tab: the world's numbers (a window to
 //   change them while playing; R puts the buildings up with them)
 //   1: the wrecking ball, 2: the bomb, 3: water, 4: the bomb ball, 5: fire; left
 //   click: the weapon at the cursor (the balls thrown towards it, the bomb
@@ -1812,6 +1812,11 @@ static int run_window(const options_t *options)
 				else if (key == SDLK_TAB)
 				{
 					settings.open = !settings.open;
+				}
+				else if (key == SDLK_F11)
+				{
+					// Fullscreen on the desktop's own mode, and back
+					SDL_SetWindowFullscreen(window, (SDL_GetWindowFlags(window) & SDL_WINDOW_FULLSCREEN) == 0);
 				}
 				else if (key == SDLK_HOME)
 				{
