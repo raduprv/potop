@@ -2123,7 +2123,8 @@ bool wb_module_make(wb_build_t *build, const wb_world_t *world, const char *name
 	}
 	if (found < 0)
 	{
-		SDL_snprintf(build->message, sizeof(build->message), "No module '%s' (inn, mill, watchtower, greenhouse, keep, church, palisade, cottage, farmhouse, townhouse)", name);
+		SDL_snprintf(build->message, sizeof(build->message),
+			"No module '%s' (inn, mill, watchtower, greenhouse, keep, church, palisade, cottage, farmhouse, townhouse)", name);
 		return false;
 	}
 	wb_build_clear(build);
