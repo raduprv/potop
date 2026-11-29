@@ -52,8 +52,9 @@
 //   bridge: a covered timber bridge: stone abutments and a pier, a long
 //        beam each side, trusses on them holding a board roof, a plank
 //        deck, stone steps up at both ends.
-//   skyscraper: ten storeys: stone columns on a grid, wooden floor tiles
-//        one on each column, glass curtain walls, a mast.
+//   skyscraper: ten storeys: stone columns on a grid, a wooden floor tile
+//        centered on each, a curtain wall of thin glass panes standing on
+//        each other from the ground up, a mast.
 
 #ifndef WB_MODULE_H
 #define WB_MODULE_H

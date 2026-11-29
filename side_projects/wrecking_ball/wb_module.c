@@ -12,6 +12,7 @@ typedef struct
 	wb_draft_t *draft;
 	float ground;
 	float block_length;                // stone walls' blocks (short: links are as strong whatever a face's size, so more joints bear more)
+	float pane_thickness;
 } making_t;
 
 static const float NO_TURN[4] = { 0.0f, 0.0f, 0.0f, 1.0f };
@@ -298,7 +299,7 @@ static void stone_course(making_t *making, wall_line_t line, float from, float t
 static void add_pane(making_t *making, wall_line_t line, const opening_t *opening)
 {
 	add_wall_box(making, WRECK_MATERIAL_GLASS, line, opening->from + PANE_GAP, opening->to - PANE_GAP, opening->bottom,
-		opening->top - opening->bottom - PANE_GAP, 0.02f);
+		opening->top - opening->bottom - PANE_GAP, making->pane_thickness);
 }
 
 // A window in an opening of a stone wall: a wooden sill across its bottom,
@@ -3070,24 +3071,30 @@ static void make_bridge(making_t *making)
 // The glass skyscraper
 
 // Ten storeys: concrete columns (of stone: there is no concrete) on a
-// grid, each storey's floor in tiles, one on each column (a slab in
-// quarters carried several columns' loads, more than a piece is let bear,
-// and was crushed: this way each piece on the way down carries one
-// column's), of wood (light, as a steel floor would be), a glass curtain
-// wall round each storey (each pane on one tile's edge, clear of the
-// rest), a mast on the roof
+// grid, each storey's floor in square wooden tiles (light, as a steel
+// floor would be), each centered on its column and clear of the others;
+// round them, clear of the floors, a curtain wall of thin glass panes
+// standing on each other from the ground up; a mast on the roof. Every
+// column with its tiles and every column of panes stands on its own,
+// fixed to the ground, and bears only straight down: a slab in quarters
+// carried several columns' loads and was crushed; touching tiles drew
+// the load to the middle column, which was crushed; glass on the floors'
+// edge bent each stack storey on storey till a link at its foot gave way
+// (a joint bears little turning)
 static void make_skyscraper(making_t *making)
 {
 	const int storeys = 10;
 	const float storey = 3.0f;
 	const float slab = 0.08f;
-	const float half = 4.0f;           // the floors' edge
 	const float column = 0.4f;
-	const float grid[3] = { -3.6f, 0.0f, 3.6f };
-	// (the tiles' edges, each way: between the columns, and the floor's)
-	const float edges[4] = { -half, -1.8f, 1.8f, half };
-	// (the panes' along a side: each on one tile; the middle tile's two)
-	const float pane_edges[5] = { -half, -1.8f, 0.0f, 1.8f, half };
+	const float tile = 2.6f;           // a column's square, the grid's spacing
+	const float tile_gap = 0.02f;
+	float floors_half = 1.5f * tile;   // the floors' edge
+	float glass_line = floors_half + 0.03f + 0.003f;
+	const float glass = 0.006f;
+	const int panes = 6;               // a side
+	float pane_width = 2.0f * floors_half / panes;
+	float top = storeys * storey;
 
 	for (int level = 0; level < storeys; level++)
 	{
@@ -3096,34 +3103,33 @@ static void make_skyscraper(making_t *making)
 
 		for (int c = 0; c < 9; c++)
 		{
-			int i = c % 3;
-			int j = c / 3;
+			float x = ((c % 3) - 1) * tile;
+			float z = ((c / 3) - 1) * tile;
 
-			add_box(making, WRECK_MATERIAL_BRICK, column, slab_bottom - floor, column, grid[i], 0.5f * (floor + slab_bottom), grid[j]);
-			add_box(making, WRECK_MATERIAL_WOOD, edges[i + 1] - edges[i], slab, edges[j + 1] - edges[j], 0.5f * (edges[i] + edges[i + 1]),
-				slab_bottom + 0.5f * slab, 0.5f * (edges[j] + edges[j + 1]));
+			add_box(making, WRECK_MATERIAL_BRICK, column, slab_bottom - floor, column, x, 0.5f * (floor + slab_bottom), z);
+			add_box(making, WRECK_MATERIAL_WOOD, tile - tile_gap, slab, tile - tile_gap, x, slab_bottom + 0.5f * slab, z);
 		}
-		// The curtain wall: panes on the floor under them (the ground for
-		// the first storey), on its edge; the sides' short of the corners
+		// The curtain wall's panes this storey, each on the one under it
+		// (the sides' short of the corners, the front's and back's past
+		// them over the sides' glass)
 		for (int side = 0; side < 4; side++)
 		{
 			bool along_x = side < 2;
 			float sign = (side % 2) == 0 ? 1.0f : -1.0f;
-			wall_line_t line = straight_wall(along_x ? 0 : 2, sign * (half - 0.01f));
-			float bottom = level == 0 ? 0.0f : floor;
-			float inset = along_x ? 0.0f : 0.03f;
+			wall_line_t line = straight_wall(along_x ? 0 : 2, sign * glass_line);
+			float reach = along_x ? glass_line + 0.5f * glass : floors_half;
 
-			for (int pane = 0; pane < 4; pane++)
+			for (int pane = 0; pane < panes; pane++)
 			{
-				const opening_t opening = { pane_edges[pane] + (pane == 0 ? inset : 0.0f), pane_edges[pane + 1] - (pane == 3 ? inset : 0.0f), bottom,
-					slab_bottom };
+				float from = pane == 0 ? -reach : -floors_half + pane * pane_width + PANE_GAP;
+				float to = pane == panes - 1 ? reach : -floors_half + (pane + 1) * pane_width - PANE_GAP;
 
-				add_pane(making, line, &opening);
+				add_wall_box(making, WRECK_MATERIAL_GLASS, line, from, to, floor, storey, glass);
 			}
 		}
 	}
-	// A mast on the roof
-	add_upright_log(making, 0.0f, 0.0f, storeys * storey, storeys * storey + 8.0f, 0.1f);
+	// A mast on the roof, on the middle tile
+	add_upright_log(making, 0.0f, 0.0f, top, top + 8.0f, 0.1f);
 }
 
 // ---------------------------------------------------------------------------
@@ -3180,6 +3186,7 @@ bool wb_module_make(wb_build_t *build, const wb_world_t *world, const char *name
 	making.draft = &build->draft;
 	making.ground = wb_world_terrain_height(world, 0.0f, 0.0f);
 	making.block_length = 0.5f;
+	making.pane_thickness = 0.02f;
 	modules[found].make(&making);
 	SDL_snprintf(build->message, sizeof(build->message), "Made %s: %d pieces", name, build->draft.count);
 	return true;
