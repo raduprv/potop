@@ -1002,6 +1002,17 @@ change of speed and spin they give the group as a whole, and loads each
 piece with its mass against that. The loads balance, nothing is held.
 Softness is taken contact by contact, by what each one touches.
 
+### Fire along long pieces
+
+A burning slice heated the others by the way from its middle to theirs.
+A piece has at most 16 slices, so on a 7 m roof board they are 0.44 m
+apart: the next one got an eighth of the heat, needed 40 seconds to
+catch and the board (2.5 cm) had burnt through in 12. The fire climbed a
+strip of the roof to the ridge and died. It now goes by the way to the
+nearest place of the other slice, which is as long as it is: the next
+slice of the same piece is half a slice away whatever the slices' length,
+and fire also comes down a rafter, slowly.
+
 ## Steps
 
 1. The soft renderer and its test scene. **Done.**

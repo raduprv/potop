@@ -3961,6 +3961,10 @@ static void spread_fire(wreck_model_t *model, int frame_index, float step_second
 	static b3Vec3 places[WRECK_PIECES_MAX * WRECK_FIRE_SLICES_MAX];
 	static float gains[WRECK_PIECES_MAX * WRECK_FIRE_SLICES_MAX];
 	static int burning[WRECK_PIECES_MAX * WRECK_FIRE_SLICES_MAX];
+	// (Which way each piece's slices lie in the world, and half a slice's
+	// length: 0 for a piece of one slice)
+	static b3Vec3 axes[WRECK_PIECES_MAX];
+	static float half_slices[WRECK_PIECES_MAX];
 	const wreck_settings_t *settings = &model->settings;
 	float round_seconds;
 	bool any_hot = false;
@@ -3994,6 +3998,16 @@ static void spread_fire(wreck_model_t *model, int frame_index, float step_second
 			continue;
 		}
 		half_thickness = 0.5f * fire_thickness(piece);
+		axes[i] = b3Vec3_zero;
+		half_slices[i] = 0.0f;
+		if (piece->long_axis >= 0 && piece->fire_slice_count > 1)
+		{
+			float half_sizes[3];
+
+			piece_half_sizes(piece, half_sizes);
+			axes[i] = b3RotateVector(b3Body_GetRotation(model->groups[piece->group].body), piece_axis(piece));
+			half_slices[i] = half_sizes[piece->long_axis] / (float)piece->fire_slice_count;
+		}
 		for (slice = 0; slice < piece->fire_slice_count; slice++)
 		{
 			int index = i * WRECK_FIRE_SLICES_MAX + slice;
@@ -4038,7 +4052,17 @@ static void spread_fire(wreck_model_t *model, int frame_index, float step_second
 				{
 					continue;
 				}
+				// (To the nearest place of the slice, which is as long
+				// as it is: the next slice of a burning one starts right
+				// at it, however long the slices are)
 				away = b3Sub(places[index], from);
+				if (half_slices[i] > 0.0f)
+				{
+					float along = -b3Dot(away, axes[i]);
+
+					along = along < -half_slices[i] ? -half_slices[i] : (along > half_slices[i] ? half_slices[i] : along);
+					away = b3Add(away, b3MulSV(along, axes[i]));
+				}
 				reach_up_or_down = away.y >= 0.0f ? settings->fire_reach_up : settings->fire_reach_down;
 				away_squared = (away.x * away.x + away.z * away.z) / (settings->fire_reach_side * settings->fire_reach_side) + away.y * away.y / (reach_up_or_down * reach_up_or_down);
 				if (away_squared < 1.0f)
