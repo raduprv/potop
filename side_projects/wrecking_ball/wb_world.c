@@ -140,12 +140,20 @@ static bool read_settings_key(void *user, const char *section, const char *key, 
 {
 	wb_world_t *world = user;
 
-	// (ours: how soft the ground is under trees alone)
-	if (SDL_strcmp(section, "trees") == 0 && SDL_strcmp(key, "landing_softness") == 0)
+	// (ours: how soft what trees alone fall on is)
+	if (SDL_strcmp(section, "trees") == 0 && (SDL_strcmp(key, "landing_softness") == 0 || SDL_strcmp(key, "self_softness") == 0))
 	{
 		float softness = (float)SDL_atof(value);
 
-		world->tree_landing_softness = softness < 0.0f ? 0.0f : (softness > 1.0f ? 1.0f : softness);
+		softness = softness < 0.0f ? 0.0f : (softness > 1.0f ? 1.0f : softness);
+		if (SDL_strcmp(key, "landing_softness") == 0)
+		{
+			world->tree_landing_softness = softness;
+		}
+		else
+		{
+			world->tree_self_softness = softness;
+		}
 		return true;
 	}
 	if (SDL_strcmp(section, "looks") == 0 || SDL_strcmp(section, "cuts") == 0 || SDL_strcmp(section, "interface") == 0)
@@ -166,6 +174,7 @@ bool wb_world_create(wb_world_t *world, const char *settings_path)
 	SDL_zerop(world);
 	wreck_settings_default(&world->settings);
 	world->tree_landing_softness = -1.0f;
+	world->tree_self_softness = -1.0f;
 	if (settings_path != NULL && !wb_ini_parse_file(settings_path, read_settings_key, world))
 	{
 		SDL_Log("World: no %s, the model's own numbers", settings_path);
@@ -328,10 +337,15 @@ static wb_building_t *start_building(wb_world_t *world, int *number)
 static void finish_building(wb_world_t *world, wb_building_t *building)
 {
 	// (a tree, grown or from a file with leaves, falls on softer ground
-	// than a house's stones: its crown and the soil take the landing)
+	// than a house's stones: its crown and the soil take the landing; and
+	// its branches, springy, give under the trunk that falls on them)
 	if (building->leaves != NULL && world->tree_landing_softness >= 0.0f)
 	{
 		building->model->settings.landing_softness = world->tree_landing_softness;
+	}
+	if (building->leaves != NULL && world->tree_self_softness >= 0.0f)
+	{
+		building->model->settings.self_softness = world->tree_self_softness;
 	}
 	wreck_model_finish(building->model);
 	measure_building(building);
