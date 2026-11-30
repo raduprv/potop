@@ -988,6 +988,11 @@ through a loose group. Hits by balls and by other pieces are as before.
 It is a setting of the model, so each object can have its own. How the
 body itself comes to a stop is Box3D's contact, not this.
 
+`self_softness` is the same for a hit against a loose piece of the same
+model (a tree that comes down on its own branches). Where a loose piece
+or group had several hits in a step, the share left is the mean of the
+hits', each weighed by its push.
+
 ## Steps
 
 1. The soft renderer and its test scene. **Done.**

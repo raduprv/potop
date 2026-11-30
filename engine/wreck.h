@@ -215,6 +215,10 @@ typedef struct
 	// and is no building's piece; balls and other pieces hit as hard as
 	// ever
 	float landing_softness;
+	// The same for a hit against a loose piece of this same model: what
+	// falls on its own fallen wood, which gives and is crushed (a tree
+	// on its branches)
+	float self_softness;
 	// A blast's push is over too soon for grown wood to take it along all
 	// its length: only this much of the wood on each side of a fiber or
 	// knot link (meters) takes part
@@ -395,10 +399,13 @@ typedef struct
 	// each, the energy the hits had to give (joules; 0 not hit)
 	float bend_energies[WRECK_PIECES_MAX];
 	// The share of the step's hits' energy that was left for a piece
-	// loose by itself, and for a loose group, after the ground's share
-	// (the hardest of its hits counts)
-	float bend_kept[WRECK_PIECES_MAX];
-	float shock_kept[WRECK_PIECES_MAX];
+	// loose by itself, and for a loose group, after the share of the soft
+	// things it hit: each hit's share times its push, summed, and the
+	// pushes summed, so that the mean goes by how hard each hit was
+	float bend_kept_sums[WRECK_PIECES_MAX];
+	float bend_push_sums[WRECK_PIECES_MAX];
+	float shock_kept_sums[WRECK_PIECES_MAX];
+	float shock_push_sums[WRECK_PIECES_MAX];
 	bool any_bend;
 	// Fire: is anything hot, how many slices burn, and the time waiting
 	// for the next round of it
