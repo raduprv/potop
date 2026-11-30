@@ -549,7 +549,9 @@ bool house_write_wreck(const char *path, const house_mesh_t *mesh, const char *d
 	fclose(file);
 	printf("Wrote %s: %d pieces, %d links\n", path, piece_count, link_count);
 
-	// Each vertex's piece: its smallest part's, if that part is a piece
+	// Each vertex's piece: that of the smallest part that made it and is a
+	// piece (a little part inside a log's, its ring of iron, goes with the
+	// log)
 	for (size_t v = 0; v < mesh->vertex_count; v++)
 	{
 		vertex_pieces[v] = PIECE_NONE;
@@ -563,12 +565,16 @@ bool house_write_wreck(const char *path, const house_mesh_t *mesh, const char *d
 		const house_part_t *part = &mesh->parts[p];
 		uint32_t size = part->vertex_end - part->first_vertex;
 
+		if (part_pieces[p] < 0)
+		{
+			continue;
+		}
 		for (uint32_t v = part->first_vertex; v < part->vertex_end && v < mesh->vertex_count; v++)
 		{
 			if (size < vertex_part_sizes[v])
 			{
 				vertex_part_sizes[v] = size;
-				vertex_pieces[v] = part_pieces[p] >= 0 ? (uint32_t)part_pieces[p] : PIECE_NONE;
+				vertex_pieces[v] = (uint32_t)part_pieces[p];
 			}
 		}
 	}

@@ -103,6 +103,7 @@ typedef struct
 	// frees them once drawn: wb_world_release_skin_pictures)
 	wb_skin_vertex_t *skin_vertices;
 	int skin_vertex_count;
+	int skin_vertex_capacity;
 	uint32_t *skin_indices;
 	int skin_material_count;
 	uint32_t skin_index_counts[WB_SKIN_MATERIALS_MAX];

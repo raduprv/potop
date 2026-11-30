@@ -83,9 +83,10 @@ typedef struct
 int wb_render_add_skin(wb_render_t *render, const wb_skin_vertex_t *vertices, int vertex_count, const uint32_t *indices, int material_count,
 	const uint32_t *index_counts, const uint8_t *const *pictures, const int (*picture_sizes)[2]);
 void wb_render_remove_skin(wb_render_t *render, int skin);
-// Its vertices and triangles again (the same counts: which piece holds
-// each vertex changed, and triangles torn across pieces left out)
-void wb_render_set_skin_mesh(wb_render_t *render, int skin, const wb_skin_vertex_t *vertices, int vertex_count, const uint32_t *indices);
+// Its vertices and triangles again (which piece holds each vertex changed,
+// triangles cut where pieces were cut: more of both)
+void wb_render_set_skin_mesh(wb_render_t *render, int skin, const wb_skin_vertex_t *vertices, int vertex_count, const uint32_t *indices,
+	const uint32_t *index_counts);
 // Where each piece's body is: x y z, then 1 if the piece is there (0: not
 // drawn), then its turn x y z w
 void wb_render_set_skin_pieces(wb_render_t *render, int skin, const float (*pieces)[8], int piece_count);

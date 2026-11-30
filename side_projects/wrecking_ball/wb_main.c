@@ -572,7 +572,8 @@ static void update_skins(wb_render_t *render, wb_world_t *world)
 		}
 		if (wb_world_rebind_skin(world, b))
 		{
-			wb_render_set_skin_mesh(render, building_skins[b], building->skin_vertices, building->skin_vertex_count, building->skin_indices);
+			wb_render_set_skin_mesh(render, building_skins[b], building->skin_vertices, building->skin_vertex_count, building->skin_indices,
+				building->skin_index_counts);
 		}
 		// Each piece's body (its group's), or not there
 		for (int p = 0; p < model->piece_count; p++)

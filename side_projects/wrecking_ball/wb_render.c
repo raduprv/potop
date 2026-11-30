@@ -1873,15 +1873,23 @@ void wb_render_remove_skin(wb_render_t *render, int handle)
 	SDL_zerop(skin);
 }
 
-void wb_render_set_skin_mesh(wb_render_t *render, int handle, const wb_skin_vertex_t *vertices, int vertex_count, const uint32_t *indices)
+void wb_render_set_skin_mesh(wb_render_t *render, int handle, const wb_skin_vertex_t *vertices, int vertex_count, const uint32_t *indices,
+	const uint32_t *index_counts)
 {
 	skin_slot_t *skin;
 
-	if (handle < 0 || handle >= WB_SKINS_MAX || !render->skins[handle].used || (uint32_t)vertex_count != render->skins[handle].vertex_count)
+	if (handle < 0 || handle >= WB_SKINS_MAX || !render->skins[handle].used)
 	{
 		return;
 	}
 	skin = &render->skins[handle];
+	skin->vertex_count = (uint32_t)vertex_count;
+	skin->index_total = 0;
+	for (int m = 0; m < skin->material_count; m++)
+	{
+		skin->index_counts[m] = index_counts[m];
+		skin->index_total += index_counts[m];
+	}
 	SDL_WaitForGPUIdle(render->device);
 	SDL_ReleaseGPUBuffer(render->device, skin->vertex_buffer);
 	SDL_ReleaseGPUBuffer(render->device, skin->index_buffer);

@@ -546,6 +546,7 @@ static void read_skin(wb_building_t *building, const char *path, const float ori
 		return;
 	}
 	building->skin_vertex_count = (int)header[1];
+	building->skin_vertex_capacity = (int)header[1];
 	building->skin_material_count = (int)material_count;
 	for (uint32_t m = 0; m < material_count; m++)
 	{
@@ -680,6 +681,205 @@ static bool cut_from(const wreck_piece_t *whole, const wreck_piece_t *cut)
 		&& b3Length(off_line) < SDL_max(0.5f * radius, 0.02f);
 }
 
+// A vertex more for a building's mesh (its anchor its own place); its
+// index, -1 out of memory
+static int add_skin_vertex(wb_building_t *building, const wb_skin_vertex_t *vertex)
+{
+	if (building->skin_vertex_count == building->skin_vertex_capacity)
+	{
+		int capacity = SDL_max(1024, building->skin_vertex_capacity * 2);
+		wb_skin_vertex_t *vertices = SDL_realloc(building->skin_vertices, sizeof(wb_skin_vertex_t) * (size_t)capacity);
+		float (*anchors)[3] = vertices != NULL ? SDL_realloc(building->skin_anchors, sizeof(float) * 3 * (size_t)capacity) : NULL;
+
+		if (vertices != NULL)
+		{
+			building->skin_vertices = vertices;
+		}
+		if (anchors == NULL)
+		{
+			return -1;
+		}
+		building->skin_anchors = anchors;
+		building->skin_vertex_capacity = capacity;
+	}
+	building->skin_vertices[building->skin_vertex_count] = *vertex;
+	SDL_memcpy(building->skin_anchors[building->skin_vertex_count], vertex->position, sizeof(float) * 3);
+	return building->skin_vertex_count++;
+}
+
+// A vertex as held by a piece: itself if it is, else a copy that is
+static int vertex_held_by(wb_building_t *building, int vertex, uint32_t piece)
+{
+	wb_skin_vertex_t copy;
+
+	if (building->skin_vertices[vertex].piece == piece)
+	{
+		return vertex;
+	}
+	copy = building->skin_vertices[vertex];
+	copy.piece = piece;
+	return add_skin_vertex(building, &copy);
+}
+
+// Where a cut between two parts of one piece is: along the line both lie
+// on (axis, in the building's frame), the middle between their facing ends;
+// whether first lies on the lower side of it
+static void cut_between(const wreck_piece_t *first, const wreck_piece_t *second, b3Vec3 *axis, float *place, bool *first_lower)
+{
+	float first_middle;
+	float second_middle;
+	float first_half = first->shape == WRECK_PIECE_LOG ? first->half_length : first->half_extents.x;
+	float second_half = second->shape == WRECK_PIECE_LOG ? second->half_length : second->half_extents.x;
+
+	*axis = b3RotateVector(first->local.q, (b3Vec3){ 1.0f, 0.0f, 0.0f });
+	first_middle = b3Dot(first->local.p, *axis);
+	second_middle = b3Dot(second->local.p, *axis);
+	*first_lower = first_middle < second_middle;
+	*place = *first_lower ? 0.5f * ((first_middle + first_half) + (second_middle - second_half))
+		: 0.5f * ((first_middle - first_half) + (second_middle + second_half));
+}
+
+// The mesh's triangles whose corners went to two parts of a cut piece, cut
+// in two along the cut (each side's corners, and new ones on the cut, with
+// their part); a triangle across anything else is left out
+static void clip_skin_at_cuts(wb_building_t *building)
+{
+	const wreck_model_t *model = building->model;
+	uint32_t total = index_total_of(building);
+	uint32_t *indices = SDL_malloc(sizeof(uint32_t) * (size_t)(total * 3 + 3));
+	uint32_t capacity = total * 3 + 3;
+	uint32_t count = 0;
+	uint32_t first = 0;
+
+	if (indices == NULL)
+	{
+		return;
+	}
+	for (int m = 0; m < building->skin_material_count; m++)
+	{
+		uint32_t material_start = count;
+
+		for (uint32_t i = first; i + 2 < first + building->skin_index_counts[m]; i += 3)
+		{
+			int corner[3] = { (int)building->skin_indices[i], (int)building->skin_indices[i + 1], (int)building->skin_indices[i + 2] };
+			uint32_t piece_a = building->skin_vertices[corner[0]].piece;
+			uint32_t piece_b = piece_a;
+			int polygons[2][5];
+			int sizes[2] = { 0, 0 };
+			float sides[3];
+			b3Vec3 axis;
+			float place;
+			bool a_lower;
+			bool across = true;
+
+			for (int k = 1; k < 3; k++)
+			{
+				uint32_t piece = building->skin_vertices[corner[k]].piece;
+
+				if (piece != piece_a && piece_b == piece_a)
+				{
+					piece_b = piece;
+				}
+				else if (piece != piece_a && piece != piece_b)
+				{
+					across = false;
+				}
+			}
+			if (count + 12 > capacity)
+			{
+				uint32_t *grown = SDL_realloc(indices, sizeof(uint32_t) * (size_t)(capacity * 2));
+
+				if (grown == NULL)
+				{
+					SDL_free(indices);
+					return;
+				}
+				indices = grown;
+				capacity *= 2;
+			}
+			if (piece_a == piece_b)
+			{
+				indices[count++] = (uint32_t)corner[0];
+				indices[count++] = (uint32_t)corner[1];
+				indices[count++] = (uint32_t)corner[2];
+				continue;
+			}
+			if (!across || piece_a == WB_SKIN_STILL || piece_b == WB_SKIN_STILL || !cut_from(&model->pieces[piece_a], &model->pieces[piece_b]))
+			{
+				// (not two parts of one piece: left out)
+				continue;
+			}
+			cut_between(&model->pieces[piece_a], &model->pieces[piece_b], &axis, &place, &a_lower);
+			for (int k = 0; k < 3; k++)
+			{
+				const float *at = building->skin_vertices[corner[k]].position;
+
+				sides[k] = (at[0] * axis.x + at[1] * axis.y + at[2] * axis.z - place) * (a_lower ? 1.0f : -1.0f);
+			}
+			// (round its corners: each into the polygon of its side, the A
+			// side's part a's, the other b's; where an edge crosses, the
+			// point there into both)
+			for (int k = 0; k < 3; k++)
+			{
+				int next = (k + 1) % 3;
+				int side = sides[k] <= 0.0f ? 0 : 1;
+				int held = vertex_held_by(building, corner[k], side == 0 ? piece_a : piece_b);
+
+				if (held < 0)
+				{
+					SDL_free(indices);
+					return;
+				}
+				polygons[side][sizes[side]++] = held;
+				if ((sides[k] <= 0.0f) != (sides[next] <= 0.0f))
+				{
+					float t = sides[k] / (sides[k] - sides[next]);
+					const wb_skin_vertex_t *from = &building->skin_vertices[corner[k]];
+					const wb_skin_vertex_t *to = &building->skin_vertices[corner[next]];
+					wb_skin_vertex_t middle = *from;
+					float length;
+
+					for (int c = 0; c < 3; c++)
+					{
+						middle.position[c] = from->position[c] + (to->position[c] - from->position[c]) * t;
+						middle.normal[c] = from->normal[c] + (to->normal[c] - from->normal[c]) * t;
+					}
+					length = SDL_sqrtf(middle.normal[0] * middle.normal[0] + middle.normal[1] * middle.normal[1] + middle.normal[2] * middle.normal[2]);
+					for (int c = 0; c < 3 && length > 1e-6f; c++)
+					{
+						middle.normal[c] /= length;
+					}
+					middle.uv[0] = from->uv[0] + (to->uv[0] - from->uv[0]) * t;
+					middle.uv[1] = from->uv[1] + (to->uv[1] - from->uv[1]) * t;
+					middle.piece = piece_a;
+					polygons[0][sizes[0]++] = add_skin_vertex(building, &middle);
+					middle.piece = piece_b;
+					polygons[1][sizes[1]++] = add_skin_vertex(building, &middle);
+					if (polygons[0][sizes[0] - 1] < 0 || polygons[1][sizes[1] - 1] < 0)
+					{
+						SDL_free(indices);
+						return;
+					}
+				}
+			}
+			// (each side's polygon as a fan: the same way round)
+			for (int side = 0; side < 2; side++)
+			{
+				for (int k = 1; k + 1 < sizes[side]; k++)
+				{
+					indices[count++] = (uint32_t)polygons[side][0];
+					indices[count++] = (uint32_t)polygons[side][k];
+					indices[count++] = (uint32_t)polygons[side][k + 1];
+				}
+			}
+		}
+		first += building->skin_index_counts[m];
+		building->skin_index_counts[m] = count - material_start;
+	}
+	SDL_free(building->skin_indices);
+	building->skin_indices = indices;
+}
+
 bool wb_world_rebind_skin(wb_world_t *world, int number)
 {
 	wb_building_t *building = &world->buildings[number];
@@ -728,18 +928,11 @@ bool wb_world_rebind_skin(wb_world_t *world, int number)
 			}
 		}
 	}
-	// (a triangle of wood now across the cut, its corners on both sides:
-	// left out, the cut opens)
-	for (uint32_t i = 0; changed && i + 2 < (building->skin_material_count > 2 ? index_total_of(building) : building->skin_index_counts[0]); i += 3)
+	// (a triangle now across the cut, its corners on both sides: cut in two
+	// at the cut, each side with its piece)
+	if (changed)
 	{
-		uint32_t *corner = &building->skin_indices[i];
-
-		if (building->skin_vertices[corner[0]].piece != building->skin_vertices[corner[1]].piece
-			|| building->skin_vertices[corner[0]].piece != building->skin_vertices[corner[2]].piece)
-		{
-			corner[1] = corner[0];
-			corner[2] = corner[0];
-		}
+		clip_skin_at_cuts(building);
 	}
 	building->skin_pieces_bound = model->piece_count;
 	return changed;
