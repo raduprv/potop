@@ -209,6 +209,12 @@ typedef struct
 	// Who bears what is worked out in no more than this many rounds of
 	// the solver in one step; what is left is taken up at the next step
 	int support_rounds_a_step;
+	// How soft the ground this lands on is, 0 to 1: the share of a
+	// landing's energy that goes into the ground giving under it, and
+	// not into what lands. 0 is rock. Only for hits on what stands still
+	// and is no building's piece; balls and other pieces hit as hard as
+	// ever
+	float landing_softness;
 	// A blast's push is over too soon for grown wood to take it along all
 	// its length: only this much of the wood on each side of a fiber or
 	// knot link (meters) takes part
@@ -388,6 +394,11 @@ typedef struct
 	// Long pieces loose by themselves that were hit in this step: for
 	// each, the energy the hits had to give (joules; 0 not hit)
 	float bend_energies[WRECK_PIECES_MAX];
+	// The share of the step's hits' energy that was left for a piece
+	// loose by itself, and for a loose group, after the ground's share
+	// (the hardest of its hits counts)
+	float bend_kept[WRECK_PIECES_MAX];
+	float shock_kept[WRECK_PIECES_MAX];
 	bool any_bend;
 	// Fire: is anything hot, how many slices burn, and the time waiting
 	// for the next round of it

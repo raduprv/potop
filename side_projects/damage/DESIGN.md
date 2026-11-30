@@ -976,6 +976,18 @@ again until quiet.
 - Links are made procedurally by rules, neither from mere touching nor
   all by hand. How exactly: not decided.
 
+### Soft ground
+
+`landing_softness` (0 to 1, 0 by default) is the share of a landing's
+energy that the ground takes by giving way under what lands. A hit
+against something that stands still and is no piece of any model has its
+push scaled by the root of what is left (energy goes by the push
+squared), on all three ways a landing does harm: the piece's hit points
+and links, the bending of a long piece loose by itself, the shock
+through a loose group. Hits by balls and by other pieces are as before.
+It is a setting of the model, so each object can have its own. How the
+body itself comes to a stop is Box3D's contact, not this.
+
 ## Steps
 
 1. The soft renderer and its test scene. **Done.**

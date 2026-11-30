@@ -228,6 +228,7 @@ void wreck_settings_default(wreck_settings_t *settings)
 	settings->blast_inertia = 0.005f;
 	settings->blast_slices = 8;
 	settings->support_rounds_a_step = 250;
+	settings->landing_softness = 0.0f;
 	settings->blast_wood_reach = 0.5f;
 	settings->blast_gas = 0.5f;
 	settings->blast_gas_venting = 3.0f;
@@ -410,6 +411,10 @@ bool wreck_settings_set(void *user, const char *section, const char *key, const 
 		if (strcmp(key, "blast_wood_reach") == 0)
 		{
 			return read_float(value, &settings->blast_wood_reach);
+		}
+		if (strcmp(key, "landing_softness") == 0)
+		{
+			return read_float(value, &settings->landing_softness);
 		}
 		if (strcmp(key, "support_rounds_a_step") == 0)
 		{
@@ -3290,7 +3295,7 @@ static void shock_through_group(wreck_model_t *model, int group_index, int frame
 		b3Vec3 push;
 
 		speed_lost.y -= GRAVITY * step_seconds;
-		push = b3InvRotateVector(rotation, b3MulSV(piece->mass, speed_lost));
+		push = b3InvRotateVector(rotation, b3MulSV(piece->mass * sqrtf(model->shock_kept[group_index]), speed_lost));
 		for (k = 0; k < 6; k++)
 		{
 			solver_load[i * 6 + k] = 0.0;
@@ -3539,7 +3544,7 @@ static void bend_loose_piece(wreck_model_t *model, int piece_index, float energy
 	mass_after = piece->mass * after / length;
 	lopsided = 1.0f / (mass_after * after) - 1.0f / (mass_before * before);
 	hinge_ease = 12.0f / (mass_before * before * before) + 12.0f / (mass_after * after * after) - 9.0f * lopsided * lopsided / (1.0f / mass_before + 1.0f / mass_after);
-	energy = 0.5f * worst_squared * hinge_ease;
+	energy = 0.5f * worst_squared * hinge_ease * model->bend_kept[piece_index];
 	if (energy > energy_given)
 	{
 		energy = energy_given;
@@ -3559,7 +3564,7 @@ void wreck_model_take_hit(wreck_model_t *model, const b3ContactHitEvent *event, 
 {
 	int piece_a;
 	int piece_b;
-	float impulse = 0.0f;
+	float impulse_whole = 0.0f;
 	bool broke = false;
 	b3ContactData contact;
 	wreck_hit_t *hit;
@@ -3586,7 +3591,7 @@ void wreck_model_take_hit(wreck_model_t *model, const b3ContactHitEvent *event, 
 
 		for (point_index = 0; point_index < manifold->pointCount; point_index++)
 		{
-			impulse += manifold->points[point_index].totalNormalImpulse;
+			impulse_whole += manifold->points[point_index].totalNormalImpulse;
 		}
 	}
 
@@ -3596,11 +3601,23 @@ void wreck_model_take_hit(wreck_model_t *model, const b3ContactHitEvent *event, 
 	for (side = 0; side < 2; side++)
 	{
 		int piece_index = side == 0 ? piece_a : piece_b;
+		b3ShapeId other_shape = side == 0 ? event->shapeIdB : event->shapeIdA;
 		const wreck_group_t *group;
+		float kept = 1.0f;
+		float impulse = impulse_whole;
 
 		if (piece_index < 0 || model->pieces[piece_index].group == WRECK_GONE)
 		{
 			continue;
+		}
+		// (Soft ground gives under what lands on it and takes its share
+		// of the landing's energy; the push that does harm goes down by
+		// the root of what is left, as energy goes by the push squared)
+		if (model->settings.landing_softness > 0.0f && wreck_shape_model(other_shape) == NULL
+			&& b3Body_GetType(b3Shape_GetBody(other_shape)) == b3_staticBody)
+		{
+			kept = model->settings.landing_softness < 1.0f ? 1.0f - model->settings.landing_softness : 0.0f;
+			impulse *= sqrtf(kept);
 		}
 		if (hurt_piece(model, piece_index, impulse, frame_index))
 		{
@@ -3613,7 +3630,11 @@ void wreck_model_take_hit(wreck_model_t *model, const b3ContactHitEvent *event, 
 			// with everything that touches it, in bend_loose_piece. What
 			// this hit had to give: half its push by the speed it came
 			// at, which is what a hit that does not bounce loses)
-			model->bend_energies[piece_index] += 0.5f * impulse * event->approachSpeed;
+			model->bend_energies[piece_index] += 0.5f * impulse * event->approachSpeed * sqrtf(kept);
+			if (kept > model->bend_kept[piece_index])
+			{
+				model->bend_kept[piece_index] = kept;
+			}
 			model->any_bend = true;
 		}
 		else if (snap_piece(model, piece_index, event->point, event->normal, impulse))
@@ -3624,6 +3645,10 @@ void wreck_model_take_hit(wreck_model_t *model, const b3ContactHitEvent *event, 
 		{
 			model->shock_groups[model->pieces[piece_index].group] = true;
 			model->shock_pieces[piece_index] = true;
+			if (kept > model->shock_kept[model->pieces[piece_index].group])
+			{
+				model->shock_kept[model->pieces[piece_index].group] = kept;
+			}
 			model->any_shock = true;
 		}
 		else if (share_hit(model, piece_index, impulse, frame_index))
@@ -3640,12 +3665,12 @@ void wreck_model_take_hit(wreck_model_t *model, const b3ContactHitEvent *event, 
 	hit = &model->recent_hits[model->hit_count % WRECK_RECENT_HITS_MAX];
 	hit->frame_index = frame_index;
 	hit->point = event->point;
-	hit->impulse = impulse;
+	hit->impulse = impulse_whole;
 	hit->broke_links = broke;
 	model->hit_count++;
-	if (impulse > model->largest_hit_impulse)
+	if (impulse_whole > model->largest_hit_impulse)
 	{
-		model->largest_hit_impulse = impulse;
+		model->largest_hit_impulse = impulse_whole;
 	}
 }
 
@@ -3911,6 +3936,7 @@ void wreck_model_after_step(wreck_model_t *model, int frame_index, float step_se
 				bend_loose_piece(model, i, model->bend_energies[i]);
 				model->bend_energies[i] = 0.0f;
 			}
+			model->bend_kept[i] = 0.0f;
 		}
 		model->any_bend = false;
 	}
@@ -3922,6 +3948,7 @@ void wreck_model_after_step(wreck_model_t *model, int frame_index, float step_se
 			{
 				shock_through_group(model, i, frame_index, step_seconds);
 				model->shock_groups[i] = false;
+				model->shock_kept[i] = 0.0f;
 			}
 		}
 		memset(model->shock_pieces, 0, sizeof(model->shock_pieces));
