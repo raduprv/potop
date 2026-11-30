@@ -13,6 +13,7 @@ typedef struct
 	float ground;
 	float block_length;                // stone walls' blocks (short: links are as strong whatever a face's size, so more joints bear more)
 	float pane_thickness;
+	bool plastered;                    // plaster over its walls (the modules that have it: plastered_longhouse)
 } making_t;
 
 static const float NO_TURN[4] = { 0.0f, 0.0f, 0.0f, 1.0f };
@@ -2106,6 +2107,90 @@ static wall_line_t moved_out(wall_line_t line, float outward_x, float outward_z,
 	return line;
 }
 
+// A plaster panel into the draft: its middle (above the ground), its turn
+// (its own x across, y up, z out of its face), its half sizes and thickness
+static void add_plaster(making_t *making, float x, float y, float z, const float rotation[4], float half_width, float half_height,
+	float thickness)
+{
+	wreck_file_plaster_t *panel;
+
+	if (making->draft->plaster_count >= WB_DRAFT_PLASTER_MAX)
+	{
+		return;
+	}
+	panel = &making->draft->plaster[making->draft->plaster_count++];
+	panel->position[0] = x;
+	panel->position[1] = making->ground + y;
+	panel->position[2] = z;
+	SDL_memcpy(panel->rotation, rotation, sizeof(panel->rotation));
+	panel->half_size[0] = half_width;
+	panel->half_size[1] = half_height;
+	panel->thickness = thickness;
+}
+
+// Plaster over a wall along its line, offset from it towards outward (or
+// inward: give outward the way the plaster faces) by distance, from one
+// point of it to another and from bottom to top, round the openings in it:
+// a panel for each piece of wall left between them
+static void plaster_wall(making_t *making, wall_line_t line, float outward_x, float outward_z, float distance, float from, float to, float bottom,
+	float top, const opening_t *openings, int opening_count)
+{
+	const float board = 0.0125f;
+	wall_line_t face = moved_out(line, outward_x, outward_z, distance + 0.5f * board);
+	// (the wall's own z out of it: (sin yaw, cos yaw); turned half round
+	// if the plaster faces the other way)
+	float yaw = line.yaw + (SDL_sinf(line.yaw) * outward_x + SDL_cosf(line.yaw) * outward_z < 0.0f ? SDL_PI_F : 0.0f);
+	const float rotation[4] = { 0.0f, SDL_sinf(0.5f * yaw), 0.0f, SDL_cosf(0.5f * yaw) };
+	float edges[2 + 2 * 8];
+	int edge_count = 0;
+
+	// Bands along the wall between the openings' sides
+	edges[edge_count++] = from;
+	for (int o = 0; o < opening_count && o < 8; o++)
+	{
+		edges[edge_count++] = SDL_clamp(openings[o].from, from, to);
+		edges[edge_count++] = SDL_clamp(openings[o].to, from, to);
+	}
+	edges[edge_count++] = to;
+	for (int i = 1; i < edge_count; i++)
+	{
+		for (int j = i; j > 0 && edges[j] < edges[j - 1]; j--)
+		{
+			float swap = edges[j];
+
+			edges[j] = edges[j - 1];
+			edges[j - 1] = swap;
+		}
+	}
+	for (int band = 0; band + 1 < edge_count; band++)
+	{
+		float left = edges[band];
+		float right = edges[band + 1];
+		float middle = 0.5f * (left + right);
+		spans_t heights = { { bottom }, { top }, 1 };
+
+		if (right - left < 0.05f)
+		{
+			continue;
+		}
+		for (int o = 0; o < opening_count; o++)
+		{
+			if (openings[o].from < right - 0.01f && openings[o].to > left + 0.01f)
+			{
+				take_out(&heights, openings[o].bottom, openings[o].top);
+			}
+		}
+		for (int i = 0; i < heights.count; i++)
+		{
+			if (heights.to[i] - heights.from[i] > 0.05f)
+			{
+				add_plaster(making, face.x + middle * SDL_cosf(line.yaw), 0.5f * (heights.from[i] + heights.to[i]), face.z - middle * SDL_sinf(line.yaw),
+					rotation, 0.5f * (right - left), 0.5f * (heights.to[i] - heights.from[i]), board);
+			}
+		}
+	}
+}
+
 // A timber wall along its line, clad with upright boards outside: posts
 // at the bays' ends (the end ones if it has them; none inside a door down
 // to the sill), a girt halfway up between each two (a header over a door
@@ -2833,6 +2918,15 @@ static void make_post_mill(making_t *making)
 // walls, a door in the front and one in an end, a steep board roof coming
 // down low, crossed boards over the ridge's ends, a stone hearth and
 // benches along the walls inside
+static void make_longhouse(making_t *making);
+
+// The longhouse plastered over, outside and in
+static void make_plastered_longhouse(making_t *making)
+{
+	making->plastered = true;
+	make_longhouse(making);
+}
+
 static void make_longhouse(making_t *making)
 {
 	const float line_x = 7.0f;
@@ -2858,6 +2952,24 @@ static void make_longhouse(making_t *making)
 	board_clad_wall(making, straight_wall(2, line_x), 1.0f, 0.0f, -line_z, line_z, sill_top, plate_bottom, plinth, clad_top, 3, false, end_door, 1);
 	board_leaf(making, straight_wall(0, line_z), 0.0f, -1.0f, front[0].from + 0.1f, front[0].to - 0.1f, sill_top, front[0].top - 0.02f);
 	board_leaf(making, straight_wall(2, line_x), -1.0f, 0.0f, end_door[0].from + 0.1f, end_door[0].to - 0.1f, sill_top, end_door[0].top - 0.02f);
+	if (making->plastered)
+	{
+		// Plaster: outside over the boards (the long walls' past the
+		// corners, over the ends'), inside over the frame
+		float outside = 0.5f * FRAME_TIMBER + CLAD_THICKNESS;
+		float inside = 0.5f * FRAME_TIMBER;
+		float long_reach = line_x + outside + 0.0125f;
+		float end_reach = line_z + outside;
+
+		plaster_wall(making, straight_wall(0, line_z), 0.0f, 1.0f, outside, -long_reach, long_reach, plinth, clad_top, front, 1);
+		plaster_wall(making, straight_wall(0, -line_z), 0.0f, -1.0f, outside, -long_reach, long_reach, plinth, clad_top, NULL, 0);
+		plaster_wall(making, straight_wall(2, -line_x), -1.0f, 0.0f, outside, -end_reach, end_reach, plinth, clad_top, NULL, 0);
+		plaster_wall(making, straight_wall(2, line_x), 1.0f, 0.0f, outside, -end_reach, end_reach, plinth, clad_top, end_door, 1);
+		plaster_wall(making, straight_wall(0, line_z), 0.0f, -1.0f, inside, -line_x + inside, line_x - inside, plinth, walls_top, front, 1);
+		plaster_wall(making, straight_wall(0, -line_z), 0.0f, 1.0f, inside, -line_x + inside, line_x - inside, plinth, walls_top, NULL, 0);
+		plaster_wall(making, straight_wall(2, -line_x), 1.0f, 0.0f, inside, -line_z + inside, line_z - inside, plinth, walls_top, NULL, 0);
+		plaster_wall(making, straight_wall(2, line_x), -1.0f, 0.0f, inside, -line_z + inside, line_z - inside, plinth, walls_top, end_door, 1);
+	}
 	roof.ridge_axis = 0;
 	roof.edge = edge;
 	roof.walls_top = walls_top;
@@ -3202,27 +3314,6 @@ static void make_test_quarters(making_t *making)
 // ---------------------------------------------------------------------------
 // The plaster test: a cube of beams, plastered
 
-// A plaster panel into the draft: its middle (above the ground), its turn
-// (its own x across, y up, z out of its face), its half sizes and thickness
-static void add_plaster(making_t *making, float x, float y, float z, const float rotation[4], float half_width, float half_height,
-	float thickness)
-{
-	wreck_file_plaster_t *panel;
-
-	if (making->draft->plaster_count >= WB_DRAFT_PLASTER_MAX)
-	{
-		return;
-	}
-	panel = &making->draft->plaster[making->draft->plaster_count++];
-	panel->position[0] = x;
-	panel->position[1] = making->ground + y;
-	panel->position[2] = z;
-	SDL_memcpy(panel->rotation, rotation, sizeof(panel->rotation));
-	panel->half_size[0] = half_width;
-	panel->half_size[1] = half_height;
-	panel->thickness = thickness;
-}
-
 // A three meter cube: a sill round its foot, a post at each corner and one
 // in the middle of each side, a head beam round its top, joists across the
 // top; plaster boards over each side, outside and in, and under the joists
@@ -3312,6 +3403,7 @@ static const struct
 	{ "woodshed", make_woodshed },
 	{ "postmill", make_post_mill },
 	{ "longhouse", make_longhouse },
+	{ "plastered_longhouse", make_plastered_longhouse },
 	{ "bridge", make_bridge },
 	{ "skyscraper", make_skyscraper },
 	{ "plaster_cube", make_plaster_cube },
@@ -3393,6 +3485,7 @@ bool wb_module_make(wb_build_t *build, const wb_world_t *world, const char *name
 	making.ground = wb_world_terrain_height(world, 0.0f, 0.0f);
 	making.block_length = 0.5f;
 	making.pane_thickness = 0.02f;
+	making.plastered = false;
 	MODULES[found].make(&making);
 	SDL_snprintf(build->message, sizeof(build->message), "Made %s: %d pieces", name, build->draft.count);
 	return true;
