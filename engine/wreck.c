@@ -20,7 +20,7 @@
 #define LEVEL_METERS 0.01f
 // The support pass: it stops when what is left unbalanced is this small a
 // part of the weight, or after this many rounds
-#define SUPPORT_TOLERANCE 1e-5
+#define SUPPORT_TOLERANCE 1e-4
 // A hit's share smaller than this is not passed on from piece to piece
 // (newton seconds)
 #define HIT_SHARE_MIN 1.0f
@@ -2030,6 +2030,60 @@ static void link_strain(const wreck_model_t *model, const wreck_link_t *link, co
 // The force and the turning force every standing piece gets from all its
 // links when the pieces are where the unknowns say: what the solver has
 // to make equal to the pieces' weights
+// The links the solver goes over, laid out for it once a solve
+// (list_solver_links): only those in the solve, one after another, each
+// with what the solver needs of it and nothing else. Going to the links
+// and the pieces themselves every round, which are large and lie all
+// over memory, was most of what a round cost.
+typedef struct
+{
+	int first_a;                       // where piece a's six unknowns start
+	int first_b;                       // piece b's, or -1 for the ground
+	double arm_a[3];                   // from each piece's middle to the link
+	double arm_b[3];
+	double stiffness;
+} solver_link_t;
+
+static solver_link_t solver_links[WRECK_LINKS_MAX];
+static int solver_link_count;
+
+static void list_solver_links(const wreck_model_t *model)
+{
+	int i;
+
+	solver_link_count = 0;
+	for (i = 0; i < model->link_count; i++)
+	{
+		const wreck_link_t *link = &model->links[i];
+		solver_link_t *solver_link;
+		const b3Vec3 *center;
+
+		if (link->broken || support_unknowns[link->piece_a] < 0)
+		{
+			continue;
+		}
+		solver_link = &solver_links[solver_link_count++];
+		center = &model->pieces[link->piece_a].local.p;
+		solver_link->first_a = support_unknowns[link->piece_a] * 6;
+		solver_link->arm_a[0] = (double)link->local_point.x - (double)center->x;
+		solver_link->arm_a[1] = (double)link->local_point.y - (double)center->y;
+		solver_link->arm_a[2] = (double)link->local_point.z - (double)center->z;
+		solver_link->first_b = -1;
+		if (link->piece_b != WRECK_GROUND)
+		{
+			center = &model->pieces[link->piece_b].local.p;
+			solver_link->first_b = support_unknowns[link->piece_b] * 6;
+			solver_link->arm_b[0] = (double)link->local_point.x - (double)center->x;
+			solver_link->arm_b[1] = (double)link->local_point.y - (double)center->y;
+			solver_link->arm_b[2] = (double)link->local_point.z - (double)center->z;
+		}
+		solver_link->stiffness = (double)link_stiffness(model, link);
+	}
+}
+
+// What the springs make of a move of everything: for each link what it
+// bears (as link_strain has it, by the same sums in the same order), put
+// on its two pieces
 static void springs_product(const wreck_model_t *model, const double *unknowns, double *product, int unknown_count)
 {
 	double turn_stiffness = (double)model->settings.joint_arm * (double)model->settings.joint_arm;
@@ -2040,47 +2094,59 @@ static void springs_product(const wreck_model_t *model, const double *unknowns, 
 	{
 		product[i] = 0.0;
 	}
-	for (i = 0; i < model->link_count; i++)
+	for (i = 0; i < solver_link_count; i++)
 	{
-		const wreck_link_t *link = &model->links[i];
+		const solver_link_t *link = &solver_links[i];
+		const double *moved = &unknowns[link->first_a];
+		const double *arm = link->arm_a;
+		double *onto = &product[link->first_a];
 		double apart[3];
 		double turned[3];
-		int side;
 
-		if (link->broken || support_unknowns[link->piece_a] < 0)
+		apart[0] = moved[0] + moved[4] * arm[2] - moved[5] * arm[1];
+		apart[1] = moved[1] + moved[5] * arm[0] - moved[3] * arm[2];
+		apart[2] = moved[2] + moved[3] * arm[1] - moved[4] * arm[0];
+		turned[0] = moved[3];
+		turned[1] = moved[4];
+		turned[2] = moved[5];
+		if (link->first_b >= 0)
 		{
-			continue;
+			moved = &unknowns[link->first_b];
+			arm = link->arm_b;
+			apart[0] -= moved[0] + moved[4] * arm[2] - moved[5] * arm[1];
+			apart[1] -= moved[1] + moved[5] * arm[0] - moved[3] * arm[2];
+			apart[2] -= moved[2] + moved[3] * arm[1] - moved[4] * arm[0];
+			turned[0] -= moved[3];
+			turned[1] -= moved[4];
+			turned[2] -= moved[5];
 		}
-		link_strain(model, link, unknowns, apart, turned);
+		for (k = 0; k < 3; k++)
+		{
+			apart[k] *= link->stiffness;
+			turned[k] *= link->stiffness;
+		}
 		// On piece a the spring's force, and its turning force about the
 		// piece's middle (the arm crossed with the force, and the spring's
 		// own resistance to turning); on piece b the opposite
-		for (side = 0; side < 2; side++)
+		arm = link->arm_a;
+		for (k = 0; k < 3; k++)
 		{
-			int piece_index = side == 0 ? link->piece_a : link->piece_b;
-			double sign = side == 0 ? 1.0 : -1.0;
-			const b3Vec3 *center;
-			double arm_x;
-			double arm_y;
-			double arm_z;
-			int first;
-
-			if (piece_index == WRECK_GROUND)
-			{
-				continue;
-			}
-			center = &model->pieces[piece_index].local.p;
-			arm_x = (double)link->local_point.x - (double)center->x;
-			arm_y = (double)link->local_point.y - (double)center->y;
-			arm_z = (double)link->local_point.z - (double)center->z;
-			first = support_unknowns[piece_index] * 6;
+			onto[k] += 1.0 * apart[k];
+		}
+		onto[3] += 1.0 * (arm[1] * apart[2] - arm[2] * apart[1] + turn_stiffness * turned[0]);
+		onto[4] += 1.0 * (arm[2] * apart[0] - arm[0] * apart[2] + turn_stiffness * turned[1]);
+		onto[5] += 1.0 * (arm[0] * apart[1] - arm[1] * apart[0] + turn_stiffness * turned[2]);
+		if (link->first_b >= 0)
+		{
+			arm = link->arm_b;
+			onto = &product[link->first_b];
 			for (k = 0; k < 3; k++)
 			{
-				product[first + k] += sign * apart[k];
+				onto[k] += -1.0 * apart[k];
 			}
-			product[first + 3] += sign * (arm_y * apart[2] - arm_z * apart[1] + turn_stiffness * turned[0]);
-			product[first + 4] += sign * (arm_z * apart[0] - arm_x * apart[2] + turn_stiffness * turned[1]);
-			product[first + 5] += sign * (arm_x * apart[1] - arm_y * apart[0] + turn_stiffness * turned[2]);
+			onto[3] += -1.0 * (arm[1] * apart[2] - arm[2] * apart[1] + turn_stiffness * turned[0]);
+			onto[4] += -1.0 * (arm[2] * apart[0] - arm[0] * apart[2] + turn_stiffness * turned[1]);
+			onto[5] += -1.0 * (arm[0] * apart[1] - arm[1] * apart[0] + turn_stiffness * turned[2]);
 		}
 	}
 	for (i = 0; i < unknown_count; i++)
@@ -2362,6 +2428,8 @@ static int solve_springs(const wreck_model_t *model, int standing_count, double 
 			solver_diagonal[first + 5] += stiffness * (turn_stiffness + arm_x * arm_x + arm_y * arm_y);
 		}
 	}
+
+	list_solver_links(model);
 
 	// Conjugate gradients: what is still unbalanced, a direction to move
 	// everything in that the earlier ones do not undo, as far along it

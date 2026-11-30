@@ -864,10 +864,16 @@ link or two, which conjugate gradients is slow on.
   the push has): a slice in which nothing broke takes no rounds at all,
   one after breaks about 60 where it took 125.
 
-Now: 3.3 s in all, the slowest step 110 ms, 4 steps over 33 ms (the
-four with a blast in them, 40 to 60 ms of it the blast), 15 over
-16.7 ms. Every scene at rest is exactly as before; the demos end as
-they did.
+- **The links laid out for the solver once a solve**
+  (`list_solver_links`): only those in the solve, one after another,
+  with their arms and stiffness. A round went to the links and pieces
+  themselves, which are large and scattered. Same sums in the same
+  order: the same results to the last bit, a quarter less time.
+- **The solver stops at 1e-4 of the load** left unbalanced, not 1e-5.
+
+Now: 2.1 s in all, the slowest step 49 ms, 4 steps over 16.7 ms: the
+four with a blast in them, 39 to 49 ms. Every scene at rest is exactly
+as before; the demos end as they did but for a link or two.
 
 Tried and thrown away: scaling the solver by a block of 6 x 6 a piece
 instead of a number an unknown. A quarter fewer rounds, each costing
