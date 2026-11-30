@@ -208,7 +208,21 @@ from an older version get their terrain difference baked in once).
   before any code (changing terrain and water, coarse navigation grid,
   currents pushing swimmers, events back to the game).
 
-## Objects
+## Destructible trees in the game (Nov 2026: tried in WreckingBall)
+
+A copacator tree as a wreck (tools/potop_plant --wreck: logs, links and its
+own mesh riding them, .wmesh). For the map, besides what WreckingBall does:
+- A tree damaged past some share (found by trying: broken links, or the
+  mass no longer where it grew) stops being drawn as an impostor at a
+  distance: its own mesh, moved by its pieces, at every distance.
+- Fallen bits (branches and twigs off a tree) have a time to live and go
+  after it (faded or sunk into the ground), so a map does not keep tens of
+  thousands of them. Once lying still they leave the physics (no bodies)
+  and are not drawn into the global shadow map (only the near one, if
+  any).
+- Only near trees (near the player, or hit) get a wreck model at all; the
+  rest stay plain objects until something reaches them.
+
 
 - LOD for objects with many triangles (not terrain): levels generated at
   load with meshoptimizer (meshopt_simplify; C++ with a C header), hand made
