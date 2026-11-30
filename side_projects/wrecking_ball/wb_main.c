@@ -819,6 +819,11 @@ static void emit_fire_particles(const wb_world_t *world, wb_particles_t *particl
 				// (dying down as it burns away)
 				strength = 1.0f - 0.6f * piece->burnt[slice];
 				place = wreck_model_fire_slice_place(model, p, slice);
+				if (is_log)
+				{
+					// (a tapered log: as thick as it is at this slice)
+					thickness = piece->radius_start + (piece->radius_end - piece->radius_start) * ((float)slice + 0.5f) / (float)SDL_max(piece->fire_slice_count, 1);
+				}
 				for (int k = 0; k < 3; k++)
 				{
 					float expected = rates[k] * strength * holding_back * seconds;
@@ -827,7 +832,20 @@ static void emit_fire_particles(const wb_world_t *world, wb_particles_t *particl
 					for (int i = 0; i < count; i++)
 					{
 						float offset = (wb_particles_random(particles) * 2.0f - 1.0f) * slice_half_length;
-						float position[3] = { place.x + along.x * offset, place.y + along.y * offset + thickness, place.z + along.z * offset };
+						// (on its outside, not in its middle: a way round
+						// it, across its length, up the more the more it
+						// lies; a standing trunk burns all round)
+						b3Vec3 out = { wb_particles_random(particles) * 2.0f - 1.0f, wb_particles_random(particles) * 2.0f - 1.0f + 1.2f,
+							wb_particles_random(particles) * 2.0f - 1.0f };
+						float out_length;
+						float position[3];
+
+						out = b3Sub(out, b3MulSV(b3Dot(out, along), along));
+						out_length = b3Length(out);
+						out = out_length > 1e-4f ? b3MulSV(1.0f / out_length, out) : (b3Vec3){ 0.0f, 1.0f, 0.0f };
+						position[0] = place.x + along.x * offset + out.x * thickness * 1.15f;
+						position[1] = place.y + along.y * offset + out.y * thickness * 1.15f;
+						position[2] = place.z + along.z * offset + out.z * thickness * 1.15f;
 
 						wb_particles_emit(particles, kinds[k], position, 0.8f + 1.5f * SDL_min(slice_half_length, 0.4f));
 					}
