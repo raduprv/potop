@@ -478,18 +478,25 @@ static void read_skin(wb_building_t *building, const char *path, const float ori
 	{
 		return;
 	}
-	if (fread(magic, 1, 4, file) == 4 && SDL_memcmp(magic, "WMSH", 4) == 0 && fread(header, sizeof(uint32_t), 2, file) == 2 && header[0] == 1
-		&& fread(index_counts, sizeof(uint32_t), 2, file) == 2 && fread(names, 1, sizeof(names), file) == sizeof(names))
+	if (fread(magic, 1, 4, file) == 4 && SDL_memcmp(magic, "WMSH", 4) == 0 && fread(header, sizeof(uint32_t), 2, file) == 2
+		&& (header[0] == 1 || header[0] == 2) && fread(index_counts, sizeof(uint32_t), 2, file) == 2
+		&& fread(names, 1, sizeof(names), file) == sizeof(names))
 	{
 		size_t index_total = (size_t)index_counts[0] + (size_t)index_counts[1];
+		// (version 1's vertices had no partner)
+		size_t vertex_size = header[0] == 1 ? sizeof(wb_skin_vertex_t) - sizeof(uint32_t) : sizeof(wb_skin_vertex_t);
 
 		names[0][127] = '\0';
 		names[1][127] = '\0';
 		building->skin_vertices = SDL_malloc(sizeof(wb_skin_vertex_t) * header[1]);
 		building->skin_indices = SDL_malloc(sizeof(uint32_t) * index_total);
-		read = building->skin_vertices != NULL && building->skin_indices != NULL
-			&& fread(building->skin_vertices, sizeof(wb_skin_vertex_t), header[1], file) == header[1]
-			&& fread(building->skin_indices, sizeof(uint32_t), index_total, file) == index_total;
+		read = building->skin_vertices != NULL && building->skin_indices != NULL;
+		for (uint32_t v = 0; v < header[1] && read; v++)
+		{
+			building->skin_vertices[v].partner = WB_SKIN_NONE;
+			read = fread(&building->skin_vertices[v], vertex_size, 1, file) == 1;
+		}
+		read = read && fread(building->skin_indices, sizeof(uint32_t), index_total, file) == index_total;
 	}
 	fclose(file);
 	for (int m = 0; m < 2 && read; m++)
@@ -538,6 +545,10 @@ static void read_skin(wb_building_t *building, const char *path, const float ori
 		if (vertex->piece >= (uint32_t)building->model->piece_count)
 		{
 			vertex->piece = 0;
+		}
+		if (vertex->partner != WB_SKIN_NONE && vertex->partner >= (uint32_t)building->model->piece_count)
+		{
+			vertex->partner = WB_SKIN_NONE;
 		}
 	}
 	// Where each vertex is bound again by (pieces cut): the foliage's by

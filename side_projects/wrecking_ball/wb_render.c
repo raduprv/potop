@@ -634,7 +634,7 @@ static bool make_skin_pipelines(wb_render_t *render, const char *shader_director
 	SDL_GPUShader *shadow_vertex = load_shader_with_storage(render->device, shader_directory, "skin_shadow.vert", SDL_GPU_SHADERSTAGE_VERTEX, 0, 1, 1);
 	SDL_GPUShader *shadow_fragment = load_shader(render->device, shader_directory, "skin_shadow.frag", SDL_GPU_SHADERSTAGE_FRAGMENT, 1, 0);
 	SDL_GPUVertexBufferDescription buffer;
-	SDL_GPUVertexAttribute attributes[4];
+	SDL_GPUVertexAttribute attributes[5];
 	SDL_GPUGraphicsPipelineCreateInfo info;
 	SDL_GPUColorTargetDescription color_target;
 	bool made = false;
@@ -649,11 +649,12 @@ static bool make_skin_pipelines(wb_render_t *render, const char *shader_director
 		attributes[1] = (SDL_GPUVertexAttribute){ 1, 0, SDL_GPU_VERTEXELEMENTFORMAT_FLOAT3, sizeof(float) * 3 };
 		attributes[2] = (SDL_GPUVertexAttribute){ 2, 0, SDL_GPU_VERTEXELEMENTFORMAT_FLOAT2, sizeof(float) * 6 };
 		attributes[3] = (SDL_GPUVertexAttribute){ 3, 0, SDL_GPU_VERTEXELEMENTFORMAT_UINT, sizeof(float) * 8 };
+		attributes[4] = (SDL_GPUVertexAttribute){ 4, 0, SDL_GPU_VERTEXELEMENTFORMAT_UINT, sizeof(float) * 9 };
 		SDL_zero(info);
 		info.vertex_input_state.vertex_buffer_descriptions = &buffer;
 		info.vertex_input_state.num_vertex_buffers = 1;
 		info.vertex_input_state.vertex_attributes = attributes;
-		info.vertex_input_state.num_vertex_attributes = 4;
+		info.vertex_input_state.num_vertex_attributes = 5;
 		info.vertex_shader = vertex;
 		info.fragment_shader = fragment;
 		info.primitive_type = SDL_GPU_PRIMITIVETYPE_TRIANGLELIST;

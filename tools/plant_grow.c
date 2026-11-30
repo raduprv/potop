@@ -8951,7 +8951,9 @@ static void turn_x_to(vec3 direction, float turn[4])
 //   wood's, then the foliage's), char[128] the wood's picture, char[128]
 //   the foliage's (file names beside it)
 //   then the vertices: f32 position[3], normal[3], uv[2], u32 log (the
-//   piece holding it, numbered as in the .wreck)
+//   piece holding it, numbered as in the .wreck), u32 partner (a cap's: the
+//   log on the other side of it, the cap drawn only once the two are
+//   apart; 0xffffffff for the rest). Version 1 had no partner
 //   then the indices, u32: the wood's triangles, then the foliage's
 #define WMESH_PICTURE_NAME 128
 #define CAP_SIDES 10
@@ -8962,7 +8964,10 @@ typedef struct
 	float normal[3];
 	float uv[2];
 	uint32_t piece;
+	uint32_t partner;                  // a cap's: the log on the other side of it (shown only once they part); else WMESH_NONE
 } wmesh_vertex_t;
+
+#define WMESH_NONE 0xffffffffu
 
 // The atlas at half its size, each texel the four's colour weighted by
 // how much of each is there (no dark fringes round the leaves)
@@ -9137,7 +9142,7 @@ static uint32_t card_root(uint32_t *parents, uint32_t v)
 // its middle. A corner of triangles held by different logs is one vertex
 // for each, so they part cleanly when the logs do
 static bool write_wmesh(const char *wreck_path, const plant_mesh_t *mesh, const plant_recipe_t *recipe, const plant_atlas_t *atlas,
-	const wreck_log_t *logs, int log_count)
+	const wreck_log_t *logs, const int *log_parents, int log_count)
 {
 	const uint32_t *lists[2][2] = { { mesh->indices[MATERIAL_TRUNK], mesh->indices[MATERIAL_BARK] },
 		{ mesh->indices[MATERIAL_FOLIAGE], mesh->indices[MATERIAL_FRUIT] } };
@@ -9329,6 +9334,7 @@ static bool write_wmesh(const char *wreck_path, const plant_mesh_t *mesh, const 
 						memcpy(vertices[copy].normal, mesh->vertices[v].normal, sizeof(float) * 3);
 						memcpy(vertices[copy].uv, mesh->vertices[v].uv, sizeof(float) * 2);
 						vertices[copy].piece = (uint32_t)piece;
+						vertices[copy].partner = WMESH_NONE;
 						next_copy[copy] = first_copy[v];
 						first_copy[v] = copy;
 					}
@@ -9338,10 +9344,10 @@ static bool write_wmesh(const char *wreck_path, const plant_mesh_t *mesh, const 
 			}
 		}
 	}
-	// A cap on each end of each log (a disc a little narrower than the log
-	// there, so it does not show through the bark where the branch bends, of
-	// the bark's middle), so a log that comes away is not hollow: hidden
-	// inside the wood while the logs are together. Added to the wood's
+	// A cap on each end of each log where it can part from another (a disc
+	// a little narrower than the log there, of the bark's middle), so a log
+	// that comes away is not hollow: drawn only once the two logs are apart
+	// (it would show through the bark where a branch bends). Added to the wood's
 	// triangles: the foliage's indices move along
 	{
 		size_t cap_vertices = (size_t)log_count * 2 * (CAP_SIDES + 1);
@@ -9369,6 +9375,11 @@ static bool write_wmesh(const char *wreck_path, const plant_mesh_t *mesh, const 
 
 			for (int end = 0; end < 2; end++)
 			{
+				// (the log on the other side of this end: the one before it
+				// on its branch, or what the branch grows out of; the one
+				// after it. None: no cap, nothing parts there)
+				int partner = end == 0 ? (l > 0 && logs[l - 1].bone == log->bone ? l - 1 : log_parents[l])
+					: (l + 1 < log_count && logs[l + 1].bone == log->bone ? l + 1 : -1);
 				vec3 middle = end == 0 ? log->start : log->end;
 				float radius = 0.8f * (end == 0 ? log->radius_start : log->radius_end);
 				vec3 out = end == 0 ? scale(axis, -1.0f) : axis;
@@ -9398,6 +9409,12 @@ static bool write_wmesh(const char *wreck_path, const plant_mesh_t *mesh, const 
 					vertex->uv[0] = u;
 					vertex->uv[1] = v;
 					vertex->piece = (uint32_t)l;
+					vertex->partner = partner >= 0 ? (uint32_t)partner : WMESH_NONE;
+				}
+				if (partner < 0)
+				{
+					// (the vertices stay unused)
+					continue;
 				}
 				for (int k = 0; k < CAP_SIDES; k++)
 				{
@@ -9412,7 +9429,9 @@ static bool write_wmesh(const char *wreck_path, const plant_mesh_t *mesh, const 
 				}
 			}
 		}
-		index_counts[0] += (uint32_t)cap_indices;
+		// (the foliage's indices where the caps actually written end)
+		memmove(indices + written_indices, indices + index_counts[0] + cap_indices, sizeof(uint32_t) * index_counts[1]);
+		index_counts[0] = (uint32_t)written_indices;
 		written_indices += index_counts[1];
 	}
 	// The pictures: the bark as it is, the atlas at half its size
@@ -9463,7 +9482,7 @@ static bool write_wmesh(const char *wreck_path, const plant_mesh_t *mesh, const 
 	memset(names, 0, sizeof(names));
 	snprintf(names[0], WMESH_PICTURE_NAME, "%s", file_name(bark_path));
 	snprintf(names[1], WMESH_PICTURE_NAME, "%s", file_name(foliage_path));
-	header[0] = 1;
+	header[0] = 2;
 	header[1] = (uint32_t)vertex_count;
 	written = fwrite("WMSH", 1, 4, file) == 4 && fwrite(header, sizeof(uint32_t), 2, file) == 2 && fwrite(index_counts, sizeof(uint32_t), 2, file) == 2
 		&& fwrite(names, 1, sizeof(names), file) == sizeof(names) && fwrite(vertices, sizeof(wmesh_vertex_t), vertex_count, file) == vertex_count
@@ -9724,5 +9743,5 @@ bool plant_write_wreck(const char *path, const plant_mesh_t *mesh, const plant_r
 	}
 	fclose(file);
 	printf("Wrote %s: %d logs, %d links, %d leaves\n", path, log_count, link_count, leaf_count);
-	return write_wmesh(path, mesh, recipe, atlas, logs, log_count);
+	return write_wmesh(path, mesh, recipe, atlas, logs, log_parents, log_count);
 }

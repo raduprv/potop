@@ -73,7 +73,10 @@ typedef struct
 	float normal[3];
 	float uv[2];
 	uint32_t piece;
+	uint32_t partner;                  // a cap's: the piece on its other side; drawn only while the two are apart (WB_SKIN_NONE: always)
 } wb_skin_vertex_t;
+
+#define WB_SKIN_NONE 0xffffffffu
 
 int wb_render_add_skin(wb_render_t *render, const wb_skin_vertex_t *vertices, int vertex_count, const uint32_t *indices,
 	const uint32_t index_counts[2], const uint8_t *const pictures[2], const int picture_sizes[2][2]);

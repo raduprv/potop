@@ -7,6 +7,7 @@ layout(location = 0) in vec3 in_position;
 layout(location = 1) in vec3 in_normal;
 layout(location = 2) in vec2 in_uv;
 layout(location = 3) in uint in_piece;
+layout(location = 4) in uint in_partner;     // a cap's other piece (0xffffffff: none)
 
 layout(std430, set = 0, binding = 0) readonly buffer pieces_block
 {
@@ -25,9 +26,20 @@ vec3 skin_rotate(vec4 rotation, vec3 vector)
 	return vector + rotation.w * twice_cross + cross(rotation.xyz, twice_cross);
 }
 
+// Its piece is there; and a cap only once its piece and the one on its
+// other side have parted (on different bodies, or the other gone)
 bool skin_there()
 {
-	return pieces[in_piece * 2u].w > 0.5;
+	if (pieces[in_piece * 2u].w < 0.5)
+	{
+		return false;
+	}
+	if (in_partner != 0xffffffffu && pieces[in_partner * 2u].w > 0.5 && pieces[in_partner * 2u] == pieces[in_piece * 2u]
+		&& pieces[in_partner * 2u + 1u] == pieces[in_piece * 2u + 1u])
+	{
+		return false;
+	}
+	return true;
 }
 
 vec3 skin_world_position()
