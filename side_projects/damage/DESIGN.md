@@ -873,7 +873,8 @@ link or two, which conjugate gradients is slow on.
 
 Now: 2.1 s in all, the slowest step 49 ms, 4 steps over 16.7 ms: the
 four with a blast in them, 39 to 49 ms. Every scene at rest is exactly
-as before; the demos end as they did but for a link or two.
+as before; the three demos checked (house, cabin, support) end with the
+same counts of pieces, cuts and broken links as before.
 
 Tried and thrown away: scaling the solver by a block of 6 x 6 a piece
 instead of a number an unknown. A quarter fewer rounds, each costing
