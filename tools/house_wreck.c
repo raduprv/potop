@@ -39,7 +39,7 @@
 #include "house_grow.h"
 #include "stb_image_write.h"
 
-#define WRECK_PIECES_MAX_WRITTEN 1024
+#define WRECK_PIECES_MAX_WRITTEN 2048
 #define TOUCH_METERS 0.015f
 #define GROUND_METERS 0.03f
 #define PICTURE_NAME 128

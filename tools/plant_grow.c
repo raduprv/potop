@@ -8858,7 +8858,7 @@ bool plant_write(const char *path, const plant_mesh_t *mesh, const plant_recipe_
 // ---------------------------------------------------------------------------
 // The wood as a wreck (plant_write_wreck)
 
-#define WRECK_PIECES_MAX_WRITTEN 1024  // a wreck model's most (engine/wreck.h, WRECK_PIECES_MAX)
+#define WRECK_PIECES_MAX_WRITTEN 2048  // a wreck model's most (engine/wreck.h, WRECK_PIECES_MAX)
 #define WRECK_LEAVES_MAX_WRITTEN 1500
 #define FELLING_METERS 2.5f            // the trunk is in short logs up to this high
 
