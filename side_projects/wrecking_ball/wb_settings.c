@@ -190,7 +190,7 @@ static void format_value(const wb_setting_t *entry, char *text, size_t text_size
 	}
 }
 
-bool wb_settings_window(wb_settings_t *settings, struct nk_context *context, wreck_settings_t *model_settings, float picture_width,
+bool wb_settings_window(wb_settings_t *settings, struct nk_context *context, wb_settings_set_t set_number, void *user, float picture_width,
 	float picture_height)
 {
 	bool rebuild = false;
@@ -233,7 +233,7 @@ bool wb_settings_window(wb_settings_t *settings, struct nk_context *context, wre
 					entry->value = entry->default_value;
 					show_value(entry);
 					format_value(entry, text, sizeof(text));
-					wreck_settings_set(model_settings, entry->section, entry->key, text);
+					set_number(user, entry->section, entry->key, text);
 					settings->changed = true;
 				}
 			}
@@ -252,7 +252,7 @@ bool wb_settings_window(wb_settings_t *settings, struct nk_context *context, wre
 					entry->value = entry->first_value;
 					show_value(entry);
 					format_value(entry, text, sizeof(text));
-					wreck_settings_set(model_settings, entry->section, entry->key, text);
+					set_number(user, entry->section, entry->key, text);
 					settings->changed = true;
 				}
 			}
@@ -317,7 +317,7 @@ bool wb_settings_window(wb_settings_t *settings, struct nk_context *context, wre
 				char text[32];
 
 				format_value(entry, text, sizeof(text));
-				wreck_settings_set(model_settings, entry->section, entry->key, text);
+				set_number(user, entry->section, entry->key, text);
 				settings->changed = true;
 			}
 		}

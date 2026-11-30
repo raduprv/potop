@@ -156,6 +156,9 @@ int wb_world_detonate_charges(wb_world_t *world);
 // The world with its ground; settings_path: an ini of the model's numbers
 // (data/wreck.ini, say; NULL or missing: the model's own)
 bool wb_world_create(wb_world_t *world, const char *settings_path);
+// One number of the settings file (section, key, its text) into the world:
+// the model's, or our own ([trees]); false when it is not known
+bool wb_world_set_setting(void *world, const char *section, const char *key, const char *value);
 void wb_world_destroy(wb_world_t *world);
 
 // A building of a .wreck file placed at (x, z) on the ground, turned

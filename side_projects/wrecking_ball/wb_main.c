@@ -1391,7 +1391,7 @@ static int run_shot(const options_t *options)
 			{
 				wb_nuklear_begin_input(&nuklear, 1.0f);
 				wb_nuklear_end_input(&nuklear);
-				wb_settings_window(&settings, &nuklear.context, &world->settings, (float)options->width, (float)options->height);
+				wb_settings_window(&settings, &nuklear.context, wb_world_set_setting, world, (float)options->width, (float)options->height);
 				if (pass == 0)
 				{
 					nk_clear(&nuklear.context);
@@ -2148,7 +2148,7 @@ static int run_window(const options_t *options)
 					}
 				}
 			}
-			if (wb_settings_window(&settings, &nuklear.context, &world->settings, (float)picture_width, (float)picture_height))
+			if (wb_settings_window(&settings, &nuklear.context, wb_world_set_setting, world, (float)picture_width, (float)picture_height))
 			{
 				wb_world_reset_buildings(world);
 				wb_effects_clear(effects);

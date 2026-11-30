@@ -46,9 +46,13 @@ typedef struct
 // The numbers of a settings file, one's own changes over them; false when
 // it cannot be read
 bool wb_settings_load(wb_settings_t *settings, const char *path);
-// The window, laid out this frame (if open); changes go into model_settings.
+// Where a changed number goes: section, key and its text (the world's
+// settings_set); false when it is not known there
+typedef bool (*wb_settings_set_t)(void *user, const char *section, const char *key, const char *value);
+
+// The window, laid out this frame (if open); changes go to set_number(user, ...).
 // true when its "put the buildings up again" button was pressed
-bool wb_settings_window(wb_settings_t *settings, struct nk_context *context, wreck_settings_t *model_settings, float picture_width,
+bool wb_settings_window(wb_settings_t *settings, struct nk_context *context, wb_settings_set_t set_number, void *user, float picture_width,
 	float picture_height);
 // One's own changes (what differs from the defaults) into the local file
 bool wb_settings_save(wb_settings_t *settings);

@@ -136,7 +136,7 @@ void wb_world_terrain_changed(wb_world_t *world)
 
 // The model's numbers; the engine's own sections of the same file (how
 // Potop draws the pieces) are not ours
-static bool read_settings_key(void *user, const char *section, const char *key, const char *value)
+bool wb_world_set_setting(void *user, const char *section, const char *key, const char *value)
 {
 	wb_world_t *world = user;
 
@@ -175,7 +175,7 @@ bool wb_world_create(wb_world_t *world, const char *settings_path)
 	wreck_settings_default(&world->settings);
 	world->tree_landing_softness = -1.0f;
 	world->tree_self_softness = -1.0f;
-	if (settings_path != NULL && !wb_ini_parse_file(settings_path, read_settings_key, world))
+	if (settings_path != NULL && !wb_ini_parse_file(settings_path, wb_world_set_setting, world))
 	{
 		SDL_Log("World: no %s, the model's own numbers", settings_path);
 	}
@@ -185,7 +185,7 @@ bool wb_world_create(wb_world_t *world, const char *settings_path)
 		char local_path[300];
 
 		wb_ini_local_path(settings_path, local_path, sizeof(local_path));
-		if (wb_ini_parse_file(local_path, read_settings_key, world))
+		if (wb_ini_parse_file(local_path, wb_world_set_setting, world))
 		{
 			SDL_Log("World: %s over it", local_path);
 		}
