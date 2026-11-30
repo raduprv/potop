@@ -60,6 +60,8 @@
 //   plaster_cube: a three meter cube, walls of square beams laid one on
 //        another, joists on top; plaster over its walls outside and in and
 //        under its joists: a test of plaster (wb_plaster.h).
+//   tile_test: four posts, a gable roof of boards on rafters, beaver tail
+//        tiles over the boards: a test of roof tiles (wb_tiles.h).
 //   test_quarters: not a building: a test for the core's support pass
 //        (the skyscraper's first shape; see the comment over it).
 

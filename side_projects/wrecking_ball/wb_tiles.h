@@ -1,0 +1,47 @@
+// wb_tiles.h - roof tiles over a building's roof, in the physics only when
+// knocked loose
+//
+// A tiled slope (a construction file's [tiles]: wreck_file.h; its own x
+// along the eaves, y up the slope, z out of it, its middle on the boards)
+// is laid with beaver tail tiles in rows, each row half a tile on from the
+// one under it, each tile resting on the two under it. On the roof a tile
+// is only looks, held by the piece straight behind it and going with it.
+// Knocked loose it is a body of its own in the physics (not a piece of the
+// wreck): it slides down the roof and falls, and breaks into shards where
+// it hits hard; one that comes to rest, or the oldest when too many are
+// loose, is left lying as debris. A tile comes loose when:
+//
+//   - a ball goes through it (tiles round where it went, tiles_hole_scale
+//     times the ball's radius);
+//   - a blast is near (tiles_blast_reach a cube root of a kilogram);
+//   - what holds it is gone or crushed, or moved off where it was put up
+//     (tiles_moved_meters); cut, the part behind it holds it, if one is;
+//   - a slice burns behind it;
+//   - a loose tile sliding down knocks it off.
+
+#ifndef WB_TILES_H
+#define WB_TILES_H
+
+#include "wb_debris.h"
+#include "wb_particles.h"
+#include "wb_render.h"
+#include "wb_world.h"
+#include "wreck_file.h"
+
+#define WB_TILE_PANELS_MAX 64          // read from a file at most
+
+typedef struct wb_tiles_s wb_tiles_t;
+
+// Tiled slopes (in the world) over a model put up (finished): each tile
+// given to what is behind it. NULL out of memory
+wb_tiles_t *wb_tiles_create(const wb_world_t *world, const wreck_model_t *model, const wreck_file_plaster_t *panels, int count);
+// (its loose tiles' bodies out of the physics too)
+void wb_tiles_free(wb_tiles_t *tiles);
+
+// Every building's tiles after a step of seconds
+void wb_tiles_update(wb_world_t *world, wb_debris_t *debris, wb_particles_t *particles, float seconds);
+// Blasts (x, y, z, kilograms) knocking tiles loose
+void wb_tiles_blasts(wb_world_t *world, const float blasts[][4], int blast_count);
+void wb_tiles_draw(const wb_world_t *world, wb_render_t *render);
+
+#endif

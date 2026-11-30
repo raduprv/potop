@@ -21,8 +21,9 @@
 // The instance lists: one a mesh, then the effects (drawn with the sphere)
 #define LIST_FIRE WB_MESH_COUNT
 #define LIST_SMOKE (WB_MESH_COUNT + 1)
-#define LIST_PLASTER (WB_MESH_COUNT + 2)    // plaster's bits: the three flakes, then the box (wb_render_add_plaster)
-#define LIST_COUNT (WB_MESH_COUNT + 6)
+#define LIST_TEXTURED (WB_MESH_COUNT + 2)   // the textured shapes' (wb_render_add_textured): plaster's flakes and box, a roof tile
+#define TEXTURED_SHAPES 5
+#define LIST_COUNT (WB_MESH_COUNT + 2 + TEXTURED_SHAPES)
 
 typedef struct
 {
@@ -194,11 +195,11 @@ struct wb_render_s
 	uint32_t water_index_count;
 	bool water_dirty;                  // written since the last frame: to upload
 	bool water_any;                    // anything wet to draw
-	mesh_slot_t meshes[LIST_COUNT];    // the meshes', then the effects' (LIST_FIRE, LIST_SMOKE), then plaster's (LIST_PLASTER on)
-	// Plaster (wb_render_add_plaster): its pipeline and pictures (a plain
-	// stand-in till wb_render_set_plaster gives them)
+	mesh_slot_t meshes[LIST_COUNT];    // the meshes', then the effects' (LIST_FIRE, LIST_SMOKE), then the textured shapes' (LIST_TEXTURED on)
+	// The textured shapes (wb_render_add_textured): their pipeline and each
+	// set's pictures (none till wb_render_set_pictures gives them)
 	SDL_GPUGraphicsPipeline *plaster_pipeline;
-	SDL_GPUTexture *plaster_pictures[3]; // color, normal, ARM
+	SDL_GPUTexture *pictures[WB_PICTURE_SETS][3]; // color, normal, ARM
 	SDL_GPUBuffer *instance_buffer;
 	SDL_GPUTransferBuffer *instance_transfer;
 	SDL_GPUTransferBuffer *download_transfer;
@@ -447,28 +448,90 @@ static bool make_prism_mesh(wb_render_t *render)
 	return set_mesh(render, WB_MESH_PRISM, vertices, vertex_count, indices, index_count);
 }
 
-#define SHARD_CORNERS_MAX 8
+#define SLAB_CORNERS_MAX 16
 
-// The shard slabs: uneven polygons in x and z, flat faces up and down
-// (y -1..1), each side its own flat face; and the flakes, their faces only. Their corners: how far out, at
-// how far round (a turn is 1), the same every run
+// A flat slab: a polygon in x and z (its corners going round from +x
+// towards +z, none hidden from its middle), faces up and down (y -1..1),
+// each side its own flat face; and, if faces_only is a mesh, its faces
+// alone as that one too
+static bool make_slab_mesh(wb_render_t *render, const float points[][2], int count, wb_mesh_t whole, int faces_only)
+{
+	vertex_t vertices[SLAB_CORNERS_MAX * 2 + 2 + SLAB_CORNERS_MAX * 4];
+	uint16_t indices[SLAB_CORNERS_MAX * 6 + SLAB_CORNERS_MAX * 6];
+	int vertex_count = 0;
+	int index_count = 0;
+
+	// The faces up and down: a fan each (counter clockwise seen from
+	// outside: going round from +x towards +z is clockwise seen from above)
+	for (int face = 0; face < 2; face++)
+	{
+		float y = face == 0 ? 1.0f : -1.0f;
+		int middle = vertex_count;
+
+		put_vertex(&vertices[vertex_count++], 0.0f, y, 0.0f, 0.0f, y, 0.0f);
+		for (int c = 0; c < count; c++)
+		{
+			put_vertex(&vertices[vertex_count++], points[c][0], y, points[c][1], 0.0f, y, 0.0f);
+		}
+		for (int c = 0; c < count; c++)
+		{
+			int a = middle + 1 + c;
+			int b = middle + 1 + (c + 1) % count;
+
+			indices[index_count++] = (uint16_t)middle;
+			indices[index_count++] = (uint16_t)(face == 0 ? b : a);
+			indices[index_count++] = (uint16_t)(face == 0 ? a : b);
+		}
+	}
+	if (faces_only >= 0 && !set_mesh(render, (wb_mesh_t)faces_only, vertices, vertex_count, indices, index_count))
+	{
+		return false;
+	}
+	// The sides: a flat quad each, facing out
+	for (int c = 0; c < count; c++)
+	{
+		const float *a = points[c];
+		const float *b = points[(c + 1) % count];
+		float normal_x = b[1] - a[1];
+		float normal_z = -(b[0] - a[0]);
+		float length = sqrtf(normal_x * normal_x + normal_z * normal_z);
+		int base = vertex_count;
+
+		normal_x /= length;
+		normal_z /= length;
+		put_vertex(&vertices[vertex_count++], a[0], -1.0f, a[1], normal_x, 0.0f, normal_z);
+		put_vertex(&vertices[vertex_count++], b[0], -1.0f, b[1], normal_x, 0.0f, normal_z);
+		put_vertex(&vertices[vertex_count++], b[0], 1.0f, b[1], normal_x, 0.0f, normal_z);
+		put_vertex(&vertices[vertex_count++], a[0], 1.0f, a[1], normal_x, 0.0f, normal_z);
+		indices[index_count++] = (uint16_t)base;
+		indices[index_count++] = (uint16_t)(base + 2);
+		indices[index_count++] = (uint16_t)(base + 1);
+		indices[index_count++] = (uint16_t)base;
+		indices[index_count++] = (uint16_t)(base + 3);
+		indices[index_count++] = (uint16_t)(base + 2);
+	}
+	return set_mesh(render, whole, vertices, vertex_count, indices, index_count);
+}
+
+// The shard slabs (uneven polygons) and their faces alone, the flakes; and
+// the beaver tail tile. The shards' corners: how far out, at how far
+// round (a turn is 1), the same every run
 static bool make_shard_meshes(wb_render_t *render)
 {
 	static const int corner_counts[3] = { 5, 7, 6 };
-	static const float corners[3][SHARD_CORNERS_MAX][2] = {
+	static const float corners[3][8][2] = {
 		{ { 0.95f, 0.00f }, { 0.80f, 0.23f }, { 1.00f, 0.41f }, { 0.78f, 0.62f }, { 0.90f, 0.81f } },
 		{ { 1.00f, 0.03f }, { 0.76f, 0.15f }, { 0.92f, 0.30f }, { 0.84f, 0.45f }, { 0.98f, 0.60f }, { 0.75f, 0.74f }, { 0.88f, 0.88f } },
 		{ { 0.86f, 0.05f }, { 1.00f, 0.19f }, { 0.77f, 0.37f }, { 0.94f, 0.52f }, { 0.80f, 0.70f }, { 0.97f, 0.85f } },
 	};
+	float tail[SLAB_CORNERS_MAX][2];
+	int tail_count = 0;
 
 	for (int variant = 0; variant < 3; variant++)
 	{
-		vertex_t vertices[SHARD_CORNERS_MAX * 2 + 2 + SHARD_CORNERS_MAX * 4];
-		uint16_t indices[SHARD_CORNERS_MAX * 6 + SHARD_CORNERS_MAX * 6];
-		float points[SHARD_CORNERS_MAX][2];
+		float points[SLAB_CORNERS_MAX][2];
 		int count = corner_counts[variant];
-		int vertex_count = 0;
-		int index_count = 0;
+		float nearest = 1e9f;
 
 		for (int c = 0; c < count; c++)
 		{
@@ -480,81 +543,42 @@ static bool make_shard_meshes(wb_render_t *render)
 		// (made just big enough that no side comes nearer the middle than
 		// WB_SHARD_INNER, a hair over it: what is drawn to cover a square
 		// counts on it)
-		{
-			float nearest = 1e9f;
-
-			for (int c = 0; c < count; c++)
-			{
-				const float *a = points[c];
-				const float *b = points[(c + 1) % count];
-				float edge = sqrtf((b[0] - a[0]) * (b[0] - a[0]) + (b[1] - a[1]) * (b[1] - a[1]));
-				float distance = fabsf(a[0] * b[1] - a[1] * b[0]) / edge;
-
-				nearest = distance < nearest ? distance : nearest;
-			}
-			for (int c = 0; c < count; c++)
-			{
-				points[c][0] *= 1.02f * WB_SHARD_INNER / nearest;
-				points[c][1] *= 1.02f * WB_SHARD_INNER / nearest;
-			}
-		}
-		// The faces up and down: a fan each (counter clockwise seen from
-		// outside: going round from +x towards +z is clockwise seen from
-		// above)
-		for (int face = 0; face < 2; face++)
-		{
-			float y = face == 0 ? 1.0f : -1.0f;
-			int middle = vertex_count;
-
-			put_vertex(&vertices[vertex_count++], 0.0f, y, 0.0f, 0.0f, y, 0.0f);
-			for (int c = 0; c < count; c++)
-			{
-				put_vertex(&vertices[vertex_count++], points[c][0], y, points[c][1], 0.0f, y, 0.0f);
-			}
-			for (int c = 0; c < count; c++)
-			{
-				int a = middle + 1 + c;
-				int b = middle + 1 + (c + 1) % count;
-
-				indices[index_count++] = (uint16_t)middle;
-				indices[index_count++] = (uint16_t)(face == 0 ? b : a);
-				indices[index_count++] = (uint16_t)(face == 0 ? a : b);
-			}
-		}
-		// (the faces alone: the flake)
-		if (!set_mesh(render, (wb_mesh_t)(WB_MESH_FLAKE_0 + variant), vertices, vertex_count, indices, index_count))
-		{
-			return false;
-		}
-		// The sides: a flat quad each, facing out
 		for (int c = 0; c < count; c++)
 		{
 			const float *a = points[c];
 			const float *b = points[(c + 1) % count];
-			float normal_x = b[1] - a[1];
-			float normal_z = -(b[0] - a[0]);
-			float length = sqrtf(normal_x * normal_x + normal_z * normal_z);
-			int base = vertex_count;
+			float edge = sqrtf((b[0] - a[0]) * (b[0] - a[0]) + (b[1] - a[1]) * (b[1] - a[1]));
+			float distance = fabsf(a[0] * b[1] - a[1] * b[0]) / edge;
 
-			normal_x /= length;
-			normal_z /= length;
-			put_vertex(&vertices[vertex_count++], a[0], -1.0f, a[1], normal_x, 0.0f, normal_z);
-			put_vertex(&vertices[vertex_count++], b[0], -1.0f, b[1], normal_x, 0.0f, normal_z);
-			put_vertex(&vertices[vertex_count++], b[0], 1.0f, b[1], normal_x, 0.0f, normal_z);
-			put_vertex(&vertices[vertex_count++], a[0], 1.0f, a[1], normal_x, 0.0f, normal_z);
-			indices[index_count++] = (uint16_t)base;
-			indices[index_count++] = (uint16_t)(base + 2);
-			indices[index_count++] = (uint16_t)(base + 1);
-			indices[index_count++] = (uint16_t)base;
-			indices[index_count++] = (uint16_t)(base + 3);
-			indices[index_count++] = (uint16_t)(base + 2);
+			nearest = distance < nearest ? distance : nearest;
 		}
-		if (!set_mesh(render, (wb_mesh_t)(WB_MESH_SHARD_0 + variant), vertices, vertex_count, indices, index_count))
+		for (int c = 0; c < count; c++)
+		{
+			points[c][0] *= 1.02f * WB_SHARD_INNER / nearest;
+			points[c][1] *= 1.02f * WB_SHARD_INNER / nearest;
+		}
+		if (!make_slab_mesh(render, (const float (*)[2])points, count, (wb_mesh_t)(WB_MESH_SHARD_0 + variant), WB_MESH_FLAKE_0 + variant))
 		{
 			return false;
 		}
 	}
-	return true;
+	// The tile: its foot (+z) round from where its sides end, square at its
+	// top (-z)
+	for (int i = 0; i <= 8; i++)
+	{
+		float angle = SDL_PI_F * (float)i / 8.0f;
+
+		tail[tail_count][0] = cosf(angle);
+		tail[tail_count][1] = 0.4f + 0.6f * sinf(angle);
+		tail_count++;
+	}
+	tail[tail_count][0] = -1.0f;
+	tail[tail_count][1] = -1.0f;
+	tail_count++;
+	tail[tail_count][0] = 1.0f;
+	tail[tail_count][1] = -1.0f;
+	tail_count++;
+	return make_slab_mesh(render, (const float (*)[2])tail, tail_count, WB_MESH_TILE, -1);
 }
 
 static bool make_sphere_mesh(wb_render_t *render)
@@ -1383,11 +1407,14 @@ void wb_render_destroy(wb_render_t *render)
 		{
 			SDL_ReleaseGPUGraphicsPipeline(render->device, render->plaster_pipeline);
 		}
-		for (int k = 0; k < 3; k++)
+		for (int set = 0; set < WB_PICTURE_SETS; set++)
 		{
-			if (render->plaster_pictures[k] != NULL)
+			for (int k = 0; k < 3; k++)
 			{
-				SDL_ReleaseGPUTexture(render->device, render->plaster_pictures[k]);
+				if (render->pictures[set][k] != NULL)
+				{
+					SDL_ReleaseGPUTexture(render->device, render->pictures[set][k]);
+				}
 			}
 		}
 		if (render->skin_pipeline != NULL)
@@ -2290,20 +2317,24 @@ static void draw_meshes(wb_render_t *render, SDL_GPURenderPass *pass, const uint
 	}
 }
 
-// Plaster's bits, with the mesh each list draws (its buffers are that
-// mesh's), in a pass whose pipeline is bound
-static void draw_plaster(wb_render_t *render, SDL_GPURenderPass *pass, const uint32_t first_instances[LIST_COUNT])
-{
-	static const wb_mesh_t shapes[4] = { WB_MESH_FLAKE_0, WB_MESH_FLAKE_1, WB_MESH_FLAKE_2, WB_MESH_BOX };
+// The textured shapes: the mesh each draws (its buffers are that mesh's),
+// and the set of pictures it is drawn with
+static const wb_mesh_t textured_meshes[TEXTURED_SHAPES] = { WB_MESH_FLAKE_0, WB_MESH_FLAKE_1, WB_MESH_FLAKE_2, WB_MESH_BOX, WB_MESH_TILE };
+static const int textured_sets[TEXTURED_SHAPES] = { WB_PICTURES_PLASTER, WB_PICTURES_PLASTER, WB_PICTURES_PLASTER, WB_PICTURES_PLASTER,
+	WB_PICTURES_TILES };
 
-	for (int k = 0; k < 4; k++)
+// The textured shapes of a set (-1: all of them), in a pass whose pipeline
+// (and pictures) are bound
+static void draw_textured(wb_render_t *render, SDL_GPURenderPass *pass, const uint32_t first_instances[LIST_COUNT], int set)
+{
+	for (int k = 0; k < TEXTURED_SHAPES; k++)
 	{
-		const mesh_slot_t *list = &render->meshes[LIST_PLASTER + k];
-		const mesh_slot_t *mesh = &render->meshes[shapes[k]];
+		const mesh_slot_t *list = &render->meshes[LIST_TEXTURED + k];
+		const mesh_slot_t *mesh = &render->meshes[textured_meshes[k]];
 		SDL_GPUBufferBinding vertex_bindings[2];
 		SDL_GPUBufferBinding index_binding;
 
-		if (list->instance_count == 0 || mesh->vertex_buffer == NULL)
+		if (list->instance_count == 0 || mesh->vertex_buffer == NULL || (set >= 0 && textured_sets[k] != set))
 		{
 			continue;
 		}
@@ -2312,21 +2343,21 @@ static void draw_plaster(wb_render_t *render, SDL_GPURenderPass *pass, const uin
 		index_binding = (SDL_GPUBufferBinding){ mesh->index_buffer, 0 };
 		SDL_BindGPUVertexBuffers(pass, 0, vertex_bindings, 2);
 		SDL_BindGPUIndexBuffer(pass, &index_binding, SDL_GPU_INDEXELEMENTSIZE_16BIT);
-		SDL_DrawGPUIndexedPrimitives(pass, mesh->index_count, (uint32_t)list->instance_count, 0, 0, first_instances[LIST_PLASTER + k]);
+		SDL_DrawGPUIndexedPrimitives(pass, mesh->index_count, (uint32_t)list->instance_count, 0, 0, first_instances[LIST_TEXTURED + k]);
 	}
 }
 
-void wb_render_add_plaster(wb_render_t *render, int shape, const float position[3], const float rotation[4], const float scale[3],
+void wb_render_add_textured(wb_render_t *render, wb_textured_t shape, const float position[3], const float rotation[4], const float scale[3],
 	const float placing[4])
 {
 	mesh_slot_t *slot;
 	instance_t *instance;
 
-	if (shape < 0 || shape > 3)
+	if ((int)shape < 0 || (int)shape >= TEXTURED_SHAPES)
 	{
 		return;
 	}
-	slot = &render->meshes[LIST_PLASTER + shape];
+	slot = &render->meshes[LIST_TEXTURED + (int)shape];
 	if (slot->instance_count >= INSTANCES_MAX)
 	{
 		return;
@@ -2340,10 +2371,14 @@ void wb_render_add_plaster(wb_render_t *render, int shape, const float position[
 	SDL_memcpy(instance->color, placing, sizeof(float) * 4);
 }
 
-bool wb_render_set_plaster(wb_render_t *render, const uint8_t *const pictures[3], const int sizes[3][2])
+bool wb_render_set_pictures(wb_render_t *render, int set, const uint8_t *const pictures[3], const int sizes[3][2])
 {
 	bool all = true;
 
+	if (set < 0 || set >= WB_PICTURE_SETS)
+	{
+		return false;
+	}
 	SDL_WaitForGPUIdle(render->device);
 	for (int k = 0; k < 3; k++)
 	{
@@ -2354,11 +2389,11 @@ bool wb_render_set_plaster(wb_render_t *render, const uint8_t *const pictures[3]
 			all = false;
 			continue;
 		}
-		if (render->plaster_pictures[k] != NULL)
+		if (render->pictures[set][k] != NULL)
 		{
-			SDL_ReleaseGPUTexture(render->device, render->plaster_pictures[k]);
+			SDL_ReleaseGPUTexture(render->device, render->pictures[set][k]);
 		}
-		render->plaster_pictures[k] = texture;
+		render->pictures[set][k] = texture;
 	}
 	return all;
 }
@@ -2539,7 +2574,7 @@ bool wb_render_end_frame(wb_render_t *render, const wb_camera_t *camera, const c
 	SDL_BindGPUGraphicsPipeline(pass, render->shadow_pipeline);
 	SDL_PushGPUVertexUniformData(command_buffer, 0, &frame, sizeof(frame));
 	draw_meshes(render, pass, first_instances);
-	draw_plaster(render, pass, first_instances);
+	draw_textured(render, pass, first_instances, -1);
 	draw_skins(render, pass, command_buffer, &frame, NULL);
 	SDL_EndGPURenderPass(pass);
 
@@ -2583,21 +2618,24 @@ bool wb_render_end_frame(wb_render_t *render, const wb_camera_t *camera, const c
 	shadow_binding.sampler = render->shadow_sampler;
 	SDL_BindGPUFragmentSamplers(pass, 0, &shadow_binding, 1);
 	draw_meshes(render, pass, first_instances);
-	if (render->plaster_pipeline != NULL && render->plaster_pictures[0] != NULL && render->plaster_pictures[1] != NULL
-		&& render->plaster_pictures[2] != NULL)
+	for (int set = 0; set < WB_PICTURE_SETS && render->plaster_pipeline != NULL; set++)
 	{
-		SDL_GPUTextureSamplerBinding plaster_bindings[4] = {
+		SDL_GPUTextureSamplerBinding picture_bindings[4] = {
 			{ render->shadow_texture, render->shadow_sampler },
-			{ render->plaster_pictures[0], render->picture_sampler },
-			{ render->plaster_pictures[1], render->picture_sampler },
-			{ render->plaster_pictures[2], render->picture_sampler },
+			{ render->pictures[set][0], render->picture_sampler },
+			{ render->pictures[set][1], render->picture_sampler },
+			{ render->pictures[set][2], render->picture_sampler },
 		};
 
+		if (render->pictures[set][0] == NULL || render->pictures[set][1] == NULL || render->pictures[set][2] == NULL)
+		{
+			continue;
+		}
 		SDL_BindGPUGraphicsPipeline(pass, render->plaster_pipeline);
 		SDL_PushGPUVertexUniformData(command_buffer, 0, &frame, sizeof(frame));
 		SDL_PushGPUFragmentUniformData(command_buffer, 0, &light, sizeof(light));
-		SDL_BindGPUFragmentSamplers(pass, 0, plaster_bindings, 4);
-		draw_plaster(render, pass, first_instances);
+		SDL_BindGPUFragmentSamplers(pass, 0, picture_bindings, 4);
+		draw_textured(render, pass, first_instances, set);
 	}
 	draw_skins(render, pass, command_buffer, &frame, &light);
 	if (render->water_any && render->water_pipeline != NULL)

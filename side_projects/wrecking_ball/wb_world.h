@@ -114,6 +114,7 @@ typedef struct
 	float (*skin_anchors)[3];          // where each vertex goes by when bound again: its own place (wood), its card's middle (foliage)
 	int skin_pieces_bound;             // its pieces when the vertices were last bound to them (more: some were cut)
 	struct wb_plaster_s *plaster;      // its plaster (only looks: wb_plaster.h), NULL if none
+	struct wb_tiles_s *tiles;          // its roof tiles (wb_tiles.h), NULL if none
 } wb_building_t;
 
 typedef struct
@@ -131,6 +132,15 @@ typedef struct
 	float plaster_texture_meters;      // meters its pictures cover, a repeat
 	bool plaster_textured;             // its pictures are on the GPU (wb_render_set_plaster): drawn with them, not flat
 	uint32_t plaster_shard_color;      // what falls off: one color, the pictures' mean
+	// Roof tiles' numbers ([tiles]: wb_tiles.h)
+	float tiles_texture_meters;        // meters their pictures cover, a repeat (each tile its own piece of them)
+	float tiles_blast_reach;           // meters a cube root of a kilogram of explosive: what a blast knocks loose
+	float tiles_hole_scale;            // a ball through the roof knocks loose tiles this many times its radius round where it went
+	float tiles_shatter_speed;         // a loose tile stopped short by this much (meters a second) in a step breaks
+	float tiles_moved_meters;          // a tile moved this far off where it was put up, with what holds it, comes loose
+	int tiles_loose_most;              // loose at once at most (the oldest left lying)
+	bool tiles_textured;               // their pictures are on the GPU
+	uint32_t tiles_shard_color;        // lying and broken: one color, the pictures' mean
 	// The ground: heights at the cells' corners, (WB_TERRAIN_CELLS + 1)
 	// a side, row by row along z; its corner at (-half, -half)
 	float terrain_heights[(WB_TERRAIN_CELLS + 1) * (WB_TERRAIN_CELLS + 1)];
@@ -190,6 +200,9 @@ void wb_world_end_building(wb_world_t *world, int number);
 // Plaster panels (in the world) over a building put up, held by what stands
 // behind them (wb_plaster.h); what it had before goes
 void wb_world_plaster_building(wb_world_t *world, int number, const wreck_file_plaster_t *panels, int count);
+// Tiled slopes (in the world) over a building put up (wb_tiles.h); what it
+// had before goes
+void wb_world_tile_building(wb_world_t *world, int number, const wreck_file_plaster_t *panels, int count);
 void wb_world_remove_building(wb_world_t *world, int number);
 // Every building and ball taken away
 void wb_world_clear(wb_world_t *world);

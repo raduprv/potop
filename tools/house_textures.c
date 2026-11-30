@@ -851,6 +851,49 @@ static void rubble_texel(float x, float y, float color[3], float *height_out, fl
 	*roughness_out = 0.85f + (1.0f - in_stone) * 0.1f;
 }
 
+// Fired clay, a roof tile's own (each tile cut its own piece from it):
+// the red of the kiln, broad patches burnt darker or fired pale, the grain
+// of the sand in it, pinholes, a white bloom of lime here and there and
+// soot and lichen faint in the low places
+static void terracotta_texel(float x, float y, float color[3], float *height_out, float *roughness_out)
+{
+	float firing = tiling_fractal(x, y, 3, 3, 3, 81u);
+	float patches = tiling_fractal(x, y, 7, 7, 3, 82u);
+	float grain = tiling_fractal(x, y, 192, 192, 2, 83u);
+	float sand = tiling_fractal(x, y, 64, 64, 3, 84u);
+	float pinholes = tiling_fractal(x, y, 220, 220, 1, 85u);
+	float bloom = smooth_step(0.8f, 0.9f, tiling_fractal(x, y, 9, 9, 3, 86u));
+	float soot = smooth_step(0.55f, 0.85f, tiling_fractal(x, y, 4, 4, 3, 87u));
+	float hole = smooth_step(0.9f, 0.96f, pinholes);
+	float kiln[3];
+	float burnt[3];
+	float pale[3];
+	float lime[3];
+	float black[3];
+	float height;
+
+	set_color(kiln, 0.66f, 0.31f, 0.18f);
+	set_color(burnt, 0.42f, 0.19f, 0.12f);
+	set_color(pale, 0.78f, 0.47f, 0.31f);
+	set_color(lime, 0.82f, 0.78f, 0.7f);
+	set_color(black, 0.16f, 0.13f, 0.12f);
+	mix_color(color, kiln, burnt, smooth_step(0.45f, 0.85f, firing) * 0.8f);
+	mix_color(color, color, pale, smooth_step(0.5f, 0.9f, 1.0f - firing) * 0.55f + (patches - 0.5f) * 0.3f);
+	for (int k = 0; k < 3; k++)
+	{
+		color[k] *= 0.9f + grain * 0.14f + (sand - 0.5f) * 0.1f;
+	}
+	mix_color(color, color, lime, bloom * 0.2f);
+	mix_color(color, color, black, soot * 0.25f);
+	height = 0.6f + (sand - 0.5f) * 0.2f + (grain - 0.5f) * 0.12f - hole * 0.25f;
+	for (int k = 0; k < 3; k++)
+	{
+		color[k] *= 1.0f - hole * 0.35f;
+	}
+	*height_out = clamp_float(height, 0.0f, 1.0f);
+	*roughness_out = 0.82f + bloom * 0.08f;
+}
+
 static const stand_in_t stand_ins[] =
 {
 	{ "daub", daub_texel, 0.7f },
@@ -862,6 +905,7 @@ static const stand_in_t stand_ins[] =
 	{ "roof_tile", roof_tile_texel, 1.2f },
 	{ "base_stone", base_stone_texel, 1.4f },
 	{ "wall_stone", wall_stone_texel, 1.3f },
+	{ "terracotta", terracotta_texel, 0.9f },
 };
 
 // ---------------------------------------------------------------------------

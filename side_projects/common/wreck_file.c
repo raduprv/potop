@@ -274,7 +274,7 @@ bool wreck_file_read(const char *path, wreck_model_t *model, const float origin[
 		{
 			read_link(&reading, value);
 		}
-		else if (strcmp(section, "leaves") != 0 && strcmp(section, "plaster") != 0)
+		else if (strcmp(section, "leaves") != 0 && strcmp(section, "plaster") != 0 && strcmp(section, "tiles") != 0)
 		{
 			// (the leaves are wreck_file_read_leaves', the plaster
 			// wreck_file_read_plaster's)
@@ -340,7 +340,7 @@ int wreck_file_read_leaves(const char *path, const float origin[3], const float 
 	return count;
 }
 
-int wreck_file_read_plaster(const char *path, const float origin[3], const float turn[4], wreck_file_plaster_t *panels, int most)
+static int read_panels(const char *path, const char *wanted, const float origin[3], const float turn[4], wreck_file_plaster_t *panels, int most)
 {
 	FILE *file = fopen(path, "r");
 	char line[512];
@@ -365,7 +365,7 @@ int wreck_file_read_plaster(const char *path, const float origin[3], const float
 		b3Vec3 place;
 		b3Quat rotation;
 
-		if (strcmp(section, "plaster") != 0 || strcmp(key, "panel") != 0 || read_numbers(value, numbers, 10) != 10)
+		if (strcmp(section, wanted) != 0 || strcmp(key, "panel") != 0 || read_numbers(value, numbers, 10) != 10)
 		{
 			continue;
 		}
@@ -387,4 +387,14 @@ int wreck_file_read_plaster(const char *path, const float origin[3], const float
 	}
 	fclose(file);
 	return count;
+}
+
+int wreck_file_read_plaster(const char *path, const float origin[3], const float turn[4], wreck_file_plaster_t *panels, int most)
+{
+	return read_panels(path, "plaster", origin, turn, panels, most);
+}
+
+int wreck_file_read_tiles(const char *path, const float origin[3], const float turn[4], wreck_file_plaster_t *panels, int most)
+{
+	return read_panels(path, "tiles", origin, turn, panels, most);
 }

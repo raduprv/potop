@@ -496,7 +496,7 @@ int main(int argument_count, char **arguments)
 	if (textures)
 	{
 		static const char *const names[] = { "plaster", "timber", "roof_tile", "base_stone", "wall_stone", "thatch", "daub", "rubble",
-			"board_wall" };
+			"board_wall", "terracotta" };
 		int count = (int)(sizeof(names) / sizeof(names[0]));
 
 		// Every one, and the plaster in each of its tints

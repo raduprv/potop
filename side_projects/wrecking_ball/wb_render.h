@@ -35,6 +35,7 @@ typedef enum
 	WB_MESH_FLAKE_0,                   // the shards' faces up and down only, no sides
 	WB_MESH_FLAKE_1,
 	WB_MESH_FLAKE_2,
+	WB_MESH_TILE,                      // a beaver tail roof tile: flat, square at its top (-z), round at its foot (+z), in x and z -1..1, y -1..1
 	WB_MESH_TERRAIN,                   // the ground, in world space (wb_render_set_terrain)
 	WB_MESH_COUNT
 } wb_mesh_t;
@@ -98,15 +99,30 @@ void wb_render_set_skin_mesh(wb_render_t *render, int skin, const wb_skin_vertex
 // Where each piece's body is: x y z, then 1 if the piece is there (0: not
 // drawn), then its turn x y z w
 void wb_render_set_skin_pieces(wb_render_t *render, int skin, const float (*pieces)[8], int piece_count);
-// A bit of plaster (wb_plaster.h) this frame: shape 0..2 the uneven flakes,
-// 3 a box; placing: where its middle is on its panel (meters across and
-// up), one over the meters its pictures cover, and how the flake is turned
-// about the face's out (radians; < 0 for the box, turned as the panel)
-void wb_render_add_plaster(wb_render_t *render, int shape, const float position[3], const float rotation[4], const float scale[3],
+// The textured shapes (drawn with a set of pictures: wb_render_set_pictures)
+typedef enum
+{
+	WB_TEXTURED_FLAKE_0,               // plaster's uneven flakes (WB_MESH_FLAKE_)
+	WB_TEXTURED_FLAKE_1,
+	WB_TEXTURED_FLAKE_2,
+	WB_TEXTURED_BOX,                   // plaster's square bits
+	WB_TEXTURED_TILE,                  // a roof tile (WB_MESH_TILE)
+} wb_textured_t;
+
+#define WB_PICTURES_PLASTER 0           // the sets of pictures: the plaster's, the tiles'
+#define WB_PICTURES_TILES 1
+#define WB_PICTURE_SETS 2
+
+// A textured shape this frame; placing: where its middle is on its panel
+// (meters across and up), one over the meters its pictures cover, and how
+// a flake is turned about the face's out (radians; < 0 for the rest:
+// their own z is the face's out). Its pictures: laid along its panel's x
+// and y (a flake: undone back to it)
+void wb_render_add_textured(wb_render_t *render, wb_textured_t shape, const float position[3], const float rotation[4], const float scale[3],
 	const float placing[4]);
-// Plaster's pictures: color, normal (OpenGL's, green up), ARM, RGBA; none
-// given, no plaster is drawn (but its shadows). false if one could not be made
-bool wb_render_set_plaster(wb_render_t *render, const uint8_t *const pictures[3], const int sizes[3][2]);
+// A set's pictures: color, normal (OpenGL's, green up), ARM, RGBA. A set
+// without them is not drawn (but its shadows). false if one could not be made
+bool wb_render_set_pictures(wb_render_t *render, int set, const uint8_t *const pictures[3], const int sizes[3][2]);
 // The buildings' own meshes left out of the picture (and its shadows), or
 // drawn again
 void wb_render_hide_skins(wb_render_t *render, bool hidden);

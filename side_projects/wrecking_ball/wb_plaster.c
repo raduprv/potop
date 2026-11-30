@@ -692,7 +692,7 @@ void wb_plaster_draw(const wb_world_t *world, wb_render_t *render)
 				placing[3] = -1.0f;
 				if (world->plaster_textured)
 				{
-					wb_render_add_plaster(render, 3, cell->position, cell->rotation, scale, placing);
+					wb_render_add_textured(render, WB_TEXTURED_BOX, cell->position, cell->rotation, scale, placing);
 				}
 				else
 				{
@@ -718,7 +718,7 @@ void wb_plaster_draw(const wb_world_t *world, wb_render_t *render)
 			placing[3] = cell->edge_turn;
 			if (world->plaster_textured)
 			{
-				wb_render_add_plaster(render, cell->slab, cell->position, rotation, scale, placing);
+				wb_render_add_textured(render, (wb_textured_t)(WB_TEXTURED_FLAKE_0 + cell->slab), cell->position, rotation, scale, placing);
 			}
 			else
 			{

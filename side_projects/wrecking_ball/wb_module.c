@@ -392,6 +392,7 @@ typedef struct
 	int board_pieces;                  // each row of boards in this many along the ridge (glass: a pane a bay, from rafter to rafter)
 	float overhang;                    // past the edge
 	float pitch_degrees;
+	bool tile_slopes;                  // beaver tail tiles over the boards (wb_tiles.h): looks till knocked loose
 } gable_roof_t;
 
 // A point or a way given along the ridge (u), up (y) and across it (v), in the world
@@ -484,6 +485,33 @@ static float gable_roof(making_t *making, const gable_roof_t *roof)
 				start += tile_size[2];
 			}
 		}
+	}
+	// Tiles over the boards: a tiled slope each side, over the boards' top,
+	// its own x along the ridge, y up the slope, z out of it
+	for (int side = -1; side <= 1 && roof->tile_slopes && making->draft->tile_count < WB_DRAFT_TILES_MAX; side += 2)
+	{
+		const float up_slope[3] = { 0.0f, sine, -side * cosine };
+		const float out[3] = { 0.0f, cosine, side * sine };
+		float along = 0.5f * (foot_reach + ridge_reach);
+		float lift = rafter_height + board_thickness;
+		float middle[3];
+		float y_axis[3];
+		float z_axis[3];
+		float x_axis[3];
+		wreck_file_plaster_t *slope = &making->draft->tiles[making->draft->tile_count++];
+
+		roof_to_world(roof, 0.5f * (roof->from + roof->to), roof->walls_top + up_slope[1] * along + out[1] * lift,
+			side * roof->edge + up_slope[2] * along + out[2] * lift, middle);
+		roof_to_world(roof, up_slope[0], up_slope[1], up_slope[2], y_axis);
+		roof_to_world(roof, out[0], out[1], out[2], z_axis);
+		wb_vector_cross(y_axis, z_axis, x_axis);
+		rotation_from_axes(x_axis, y_axis, slope->rotation);
+		slope->position[0] = middle[0];
+		slope->position[1] = making->ground + middle[1];
+		slope->position[2] = middle[2];
+		slope->half_size[0] = 0.5f * length;
+		slope->half_size[1] = 0.5f * (ridge_reach - foot_reach);
+		slope->thickness = 0.014f;
 	}
 	// The ridge's cap: flat, on the two top rows' upper edges
 	if (roof->tiled)
@@ -696,7 +724,7 @@ static float inn_upper_walls(making_t *making, float floor_top)
 // The inn's roof: tiled, its ridge along x; returns the ridge's height
 static float inn_roof(making_t *making, float walls_top)
 {
-	gable_roof_t roof;
+	gable_roof_t roof = { 0 };
 
 	roof.ridge_axis = 0;
 	// (resting over the walls' logs' outer edge)
@@ -903,7 +931,7 @@ static float mill_cap(making_t *making)
 	float shaft_y = floor_top + 1.0f;
 	const float shaft_back = -1.5f;
 	const float shaft_front = 2.5f;
-	gable_roof_t roof;
+	gable_roof_t roof = { 0 };
 
 	// Joists across, boards on them
 	for (int joist = 0; joist < 7; joist++)
@@ -987,7 +1015,7 @@ static void make_watchtower(making_t *making)
 	const float floor_beams = 6.0f;    // their top
 	float inside = half - radius;
 	float floor_top = floor_beams + 0.03f;
-	gable_roof_t roof;
+	gable_roof_t roof = { 0 };
 
 	for (int corner = 0; corner < 4; corner++)
 	{
@@ -1109,7 +1137,7 @@ static void make_greenhouse(making_t *making)
 	float line_x = half_x - 0.5f * plinth_wall;
 	float line_z = half_z - 0.5f * plinth_wall;
 	const opening_t door_gap = { -0.45f, 0.45f, 0.0f, 10.0f };
-	gable_roof_t roof;
+	gable_roof_t roof = { 0 };
 
 	// The plinth (the front one left open for the door)
 	for (int course = 0; course < plinth_courses; course++)
@@ -1380,7 +1408,7 @@ static float church_nave(making_t *making)
 	const log_opening_t side_windows[2] = { { -2.25f, -1.75f, 5, 7 }, { 1.75f, 2.25f, 5, 7 } };
 	const log_opening_t back_window[1] = { { -0.3f, 0.3f, 6, 8 } };
 	float walls_top = floor + 2.0f * CHURCH_LOG_RADIUS + (CHURCH_LOG_LAYERS - 1) * CHURCH_LOG_STEP;
-	gable_roof_t roof;
+	gable_roof_t roof = { 0 };
 	float ridge;
 
 	// The plinth, straight under the logs
@@ -1803,7 +1831,7 @@ static void make_cottage(making_t *making)
 	const bay_t front[6] = { BAY_WINDOW, BAY_PANELS, BAY_DOOR, BAY_PANELS, BAY_WINDOW, BAY_WINDOW };
 	const bay_t back[6] = { BAY_PANELS, BAY_WINDOW, BAY_PANELS, BAY_PANELS, BAY_WINDOW, BAY_PANELS };
 	const bay_t side[4] = { BAY_PANELS, BAY_WINDOW, BAY_PANELS, BAY_PANELS };
-	gable_roof_t roof;
+	gable_roof_t roof = { 0 };
 
 	stone_plinth(making, line_x, line_z, 0.3f, plinth_height, 1);
 	// Sills and head beams: the front's and back's to the corners, the
@@ -1894,7 +1922,7 @@ static void make_farmhouse(making_t *making)
 	const int opening_counts[4] = { 3, 2, 1, 1 };
 	float walls_top;
 	float post_top;
-	gable_roof_t roof;
+	gable_roof_t roof = { 0 };
 
 	// The plinth: under the logs (wider under the front, the porch's
 	// boards rest on it), and under the porch's front and sides
@@ -1989,7 +2017,7 @@ static void make_townhouse(making_t *making)
 	const opening_t upper_front[3] = { { -0.4f, 0.4f, 3.0f, 4.0f }, { -2.4f, -1.6f, 3.0f, 4.0f }, { 1.6f, 2.4f, 3.0f, 4.0f } };
 	const opening_t upper_back[2] = { { -1.9f, -1.1f, 3.0f, 4.0f }, { 1.1f, 1.9f, 3.0f, 4.0f } };
 	const opening_t upper_side[1] = { { -0.4f, 0.4f, 3.0f, 4.0f } };
-	gable_roof_t roof;
+	gable_roof_t roof = { 0 };
 	float ridge;
 
 	for (int level = 0; level < 2; level++)
@@ -2343,7 +2371,7 @@ static void make_barn(making_t *making)
 	const opening_t side[2] = { { -2.7f, -1.8f, 2.3f, 2.9f }, { 1.8f, 2.7f, 2.3f, 2.9f } };
 	float ledger_x = line_x - 0.5f * FRAME_TIMBER - 0.075f;
 	const float loft = 2.4f;
-	gable_roof_t roof;
+	gable_roof_t roof = { 0 };
 
 	stone_plinth(making, line_x, line_z, 0.3f, plinth, 1);
 	frame_rings(making, line_x, line_z, plinth, plate_bottom);
@@ -2453,7 +2481,7 @@ static void make_log_cabin(making_t *making)
 	float edge = half_z + radius;
 	float walls_top;
 	float ridge;
-	gable_roof_t roof;
+	gable_roof_t roof = { 0 };
 
 	stone_plinth(making, half_x, half_z, 0.3f, plinth, 1);
 	walls_top = log_box(making, -half_x, half_x, -half_z, half_z, plinth, layers, radius, step, openings, opening_counts);
@@ -2569,7 +2597,7 @@ static void make_stilt_house(making_t *making)
 	const opening_t front[2] = { { -0.4f, 0.4f, sill_top, sill_top + 1.9f }, { 0.75f, 1.25f, sill_top + 1.0f, sill_top + 1.6f } };
 	const opening_t back[1] = { { 0.4f, 0.9f, sill_top + 1.0f, sill_top + 1.6f } };
 	const opening_t side[1] = { { 0.35f, 0.85f, sill_top + 1.0f, sill_top + 1.6f } };
-	gable_roof_t roof;
+	gable_roof_t roof = { 0 };
 
 	// Stilts, beams across their tops, braces, the deck
 	for (int i = 0; i < 9; i++)
@@ -2832,7 +2860,7 @@ static void make_post_mill(making_t *making)
 	float shaft_y = walls_top + shaft_radius;
 	const float shaft_front = 2.4f;
 	int body_first;
-	gable_roof_t roof;
+	gable_roof_t roof = { 0 };
 
 	// The trestle
 	add_wall_box(making, WRECK_MATERIAL_WOOD, straight_wall(0, 0.0f), -cross_half, cross_half, 0.0f, cross_size, cross_size);
@@ -2942,7 +2970,7 @@ static void make_longhouse(making_t *making)
 	float ridge;
 	const opening_t front[1] = { { -1.0f, 1.0f, sill_top, sill_top + 1.75f } };
 	const opening_t end_door[1] = { { -0.93f, 0.93f, sill_top, sill_top + 1.75f } };
-	gable_roof_t roof;
+	gable_roof_t roof = { 0 };
 
 	stone_plinth(making, line_x, line_z, 0.3f, plinth, 1);
 	frame_rings(making, line_x, line_z, plinth, plate_bottom);
@@ -3087,7 +3115,7 @@ static void make_bridge(making_t *making)
 	float walls_top = top_chord_bottom + chord;
 	const int panels = 8;
 	float panel = 2.0f * half_span / panels;
-	gable_roof_t roof;
+	gable_roof_t roof = { 0 };
 
 	// The abutments and the pier
 	for (int end = -1; end <= 1; end += 2)
@@ -3368,6 +3396,52 @@ static void make_plaster_cube(making_t *making)
 	add_plaster(making, 0.0f, height - 0.5f * board, 0.0f, down, half - beam, half - beam, board);
 }
 
+// A roof to try tiles on: four posts, plates and tie beams on them, a
+// gable roof of boards on rafters, beaver tail tiles over the boards
+static void make_tile_test(making_t *making)
+{
+	const float half_x = 2.5f;
+	const float half_z = 2.0f;
+	const float post = 0.2f;
+	const float height = 2.4f;
+	gable_roof_t roof = { 0 };
+
+	for (int i = -1; i <= 1; i += 2)
+	{
+		for (int j = -1; j <= 1; j += 2)
+		{
+			add_box(making, WRECK_MATERIAL_WOOD, post, height, post, (float)i * (half_x - 0.5f * post), 0.5f * height, (float)j * (half_z - 0.5f * post));
+		}
+	}
+	for (int j = -1; j <= 1; j += 2)
+	{
+		add_box(making, WRECK_MATERIAL_WOOD, 2.0f * half_x, post, post, 0.0f, height + 0.5f * post, (float)j * (half_z - 0.5f * post));
+	}
+	for (int i = -1; i <= 1; i += 2)
+	{
+		add_box(making, WRECK_MATERIAL_WOOD, post, post, 2.0f * half_z - 2.0f * post, (float)i * (half_x - 0.5f * post), height + 0.5f * post, 0.0f);
+	}
+	SDL_zero(roof);
+	roof.ridge_axis = 0;
+	roof.edge = half_z - 0.5f * post;
+	roof.walls_top = height + post;
+	roof.from = -half_x - 0.3f;
+	roof.to = half_x + 0.3f;
+	roof.rafter_count = 9;
+	roof.rafter_from = -half_x + 0.5f * post;
+	roof.rafter_to = half_x - 0.5f * post;
+	roof.gable_at = 0.0f;
+	roof.board_rows = 8;
+	roof.tiled = false;
+	roof.board_material = WRECK_MATERIAL_WOOD;
+	roof.board_thickness = 0.025f;
+	roof.board_pieces = 1;
+	roof.overhang = 0.4f;
+	roof.pitch_degrees = 45.0f;
+	roof.tile_slopes = true;
+	gable_roof(making, &roof);
+}
+
 // ---------------------------------------------------------------------------
 
 // The modules by name ("test_" ones are not buildings: left out of the
@@ -3397,6 +3471,7 @@ static const struct
 	{ "bridge", make_bridge },
 	{ "skyscraper", make_skyscraper },
 	{ "plaster_cube", make_plaster_cube },
+	{ "tile_test", make_tile_test },
 	{ "test_quarters", make_test_quarters },
 };
 

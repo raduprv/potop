@@ -12,6 +12,8 @@
 //   leaf = PIECE, x y z, half_size, RRGGBB
 //   [plaster]
 //   panel = x y z, qx qy qz qw, half_width half_height, thickness
+//   [tiles]
+//   panel = x y z, qx qy qz qw, half_width half_height, thickness
 //
 // MATERIAL: wood, brick, glass; TYPE: nails, mortar, foundation, glazing,
 // notch, fiber, knot. A log lies along its own x; a tapering one has
@@ -19,7 +21,8 @@
 // they come. Leaves (a tree's, tools/potop_plant --wreck) are only looks:
 // a small cube held by a piece, going with it. Plaster panels are only
 // looks too: a flat panel (its own x across, y up, z out of its face) over
-// what stands behind it, which holds it and breaks it.
+// what stands behind it, which holds it and breaks it. Tile panels the
+// same: a roof's slope (its own y up it), laid with roof tiles.
 //
 // Plain C11 and the C library (the damage bench's headless damage_shot
 // builds without SDL), on engine/wreck.h.
@@ -69,5 +72,7 @@ typedef struct
 // wreck_file_read places its pieces; how many (0 if none or it cannot be
 // opened)
 int wreck_file_read_plaster(const char *path, const float origin[3], const float turn[4], wreck_file_plaster_t *panels, int most);
+// The same for the file's tile panels ([tiles])
+int wreck_file_read_tiles(const char *path, const float origin[3], const float turn[4], wreck_file_plaster_t *panels, int most);
 
 #endif
