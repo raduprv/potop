@@ -8860,6 +8860,7 @@ bool plant_write(const char *path, const plant_mesh_t *mesh, const plant_recipe_
 
 #define WRECK_PIECES_MAX_WRITTEN 1024  // a wreck model's most (engine/wreck.h, WRECK_PIECES_MAX)
 #define WRECK_LEAVES_MAX_WRITTEN 1500
+#define FELLING_METERS 2.5f            // the trunk is in short logs up to this high
 
 typedef struct
 {
@@ -9538,6 +9539,13 @@ bool plant_write_wreck(const char *path, const plant_mesh_t *mesh, const plant_r
 		for (int i = 1; i < bone->count; i++)
 		{
 			float target = fminf(segment_meters, fmaxf(0.4f, 30.0f * bone->radii[start]));
+			// (the trunk's foot, up to where it would be felled, in short
+			// logs: a cut there takes out a short one, and the tree tips
+			// over instead of dropping metres onto the ground first)
+			if (bone->trunk && bone->points[start][1] < FELLING_METERS)
+			{
+				target = fminf(target, 0.6f);
+			}
 			bool thin_after = i + 1 >= bone->count || bone->radii[i] < thinnest_radius;
 			vec3 step = sub(bone_point(bone, i), bone_point(bone, i - 1));
 
