@@ -880,6 +880,113 @@ bool house_write_wreck(const char *path, const house_mesh_t *mesh, const char *d
 		}
 	}
 
+	// Each block of stone drawn whole too (its six sides, a little inside the
+	// stone's own faces, of the footing's picture), each side only once the
+	// block has parted from the one on that side (if any): a brick that
+	// falls out is a brick, not a shell of the wall's face
+	{
+		int stone_material = -1;
+
+		for (int k = 0; k < material_count; k++)
+		{
+			if (material_list[k] == HOUSE_MATERIAL_FOOTING || (stone_material < 0 && still_material(material_list[k])))
+			{
+				stone_material = k;
+			}
+		}
+		if (stone_material >= 0 && first_brick < piece_count)
+		{
+			size_t extra_vertices = (size_t)(piece_count - first_brick) * 24;
+			size_t extra_indices = (size_t)(piece_count - first_brick) * 36;
+			wmesh_vertex_t *grown = realloc(vertices, (vertex_count + extra_vertices) * sizeof(wmesh_vertex_t));
+			uint32_t *grown_indices = realloc(indices, (written_indices + extra_indices) * sizeof(uint32_t));
+			size_t insert_at = 0;
+			size_t added = 0;
+
+			if (grown != NULL)
+			{
+				vertices = grown;
+			}
+			if (grown_indices != NULL)
+			{
+				indices = grown_indices;
+			}
+			if (grown == NULL || grown_indices == NULL)
+			{
+				written = false;
+				goto done;
+			}
+			for (int k = 0; k <= stone_material; k++)
+			{
+				insert_at += material_index_counts[k];
+			}
+			memmove(indices + insert_at + extra_indices, indices + insert_at, sizeof(uint32_t) * (written_indices - insert_at));
+			for (int b = first_brick; b < piece_count; b++)
+			{
+				const piece_t *brick = &pieces[b];
+
+				for (int axis = 0; axis < 3; axis++)
+				{
+					for (int sign = -1; sign <= 1; sign += 2)
+					{
+						// (the neighbour on this side: a block touching it,
+						// its middle that way)
+						uint32_t partner = PIECE_NONE;
+						int u_axis = (axis + 1) % 3;
+						int v_axis = (axis + 2) % 3;
+						uint32_t first = (uint32_t)vertex_count;
+
+						for (int o = first_brick; o < piece_count && partner == PIECE_NONE; o++)
+						{
+							float apart[3] = { pieces[o].center[0] - brick->center[0], pieces[o].center[1] - brick->center[1],
+								pieces[o].center[2] - brick->center[2] };
+
+							if (o != b && dot3(apart, brick->axes[axis]) * (float)sign > brick->half[axis] * 0.5f
+								&& boxes_touch(brick, &pieces[o], TOUCH_METERS))
+							{
+								partner = (uint32_t)o;
+							}
+						}
+						for (int corner = 0; corner < 4; corner++)
+						{
+							wmesh_vertex_t *vertex = &vertices[vertex_count++];
+							float u = (corner == 1 || corner == 2) ? 1.0f : -1.0f;
+							float v = corner >= 2 ? 1.0f : -1.0f;
+							float inset[3];
+
+							// (u, v the right way round to face outwards)
+							if (sign < 0)
+							{
+								u = -u;
+							}
+							for (int a = 0; a < 3; a++)
+							{
+								inset[a] = fmaxf(brick->half[a] - 0.03f, 0.01f);
+							}
+							for (int c = 0; c < 3; c++)
+							{
+								vertex->position[c] = brick->center[c] + brick->axes[axis][c] * inset[axis] * (float)sign
+									+ brick->axes[u_axis][c] * inset[u_axis] * u + brick->axes[v_axis][c] * inset[v_axis] * v;
+								vertex->normal[c] = brick->axes[axis][c] * (float)sign;
+							}
+							vertex->uv[0] = dot3(vertex->position, brick->axes[u_axis]);
+							vertex->uv[1] = dot3(vertex->position, brick->axes[v_axis]);
+							vertex->piece = (uint32_t)b;
+							vertex->partner = partner;
+						}
+						indices[insert_at + added++] = first;
+						indices[insert_at + added++] = first + 1;
+						indices[insert_at + added++] = first + 2;
+						indices[insert_at + added++] = first;
+						indices[insert_at + added++] = first + 2;
+						indices[insert_at + added++] = first + 3;
+					}
+				}
+			}
+			material_index_counts[stone_material] += (uint32_t)extra_indices;
+			written_indices += extra_indices;
+		}
+	}
 	// The .wmesh
 	beside(path, ".wmesh", mesh_path, sizeof(mesh_path));
 	file = fopen(mesh_path, "wb");
