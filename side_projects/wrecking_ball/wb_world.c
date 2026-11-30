@@ -181,6 +181,10 @@ bool wb_world_set_setting(void *user, const char *section, const char *key, cons
 		{
 			world->plaster_fire_reach = number;
 		}
+		else if (SDL_strcmp(key, "texture_meters") == 0)
+		{
+			world->plaster_texture_meters = number > 0.05f ? number : 0.05f;
+		}
 		else
 		{
 			return false;
@@ -211,6 +215,8 @@ bool wb_world_create(wb_world_t *world, const char *settings_path)
 	world->plaster_blast_reach = 2.5f;
 	world->plaster_hole_scale = 1.3f;
 	world->plaster_fire_reach = 0.5f;
+	world->plaster_texture_meters = 2.6f;
+	world->plaster_shard_color = 0xe6e0d4u;
 	if (settings_path != NULL && !wb_ini_parse_file(settings_path, wb_world_set_setting, world))
 	{
 		SDL_Log("World: no %s, the model's own numbers", settings_path);

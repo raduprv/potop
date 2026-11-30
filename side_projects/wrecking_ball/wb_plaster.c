@@ -11,6 +11,7 @@
 #define PLASTER_MOVED_CRACKS 3.0f       // a bit moved this many plaster_crack_meters from where it was put up: it comes off
 #define PLASTER_DUST_SHARE 0.15f        // of the bits that fall, a puff of dust each
 #define PLASTER_SHARDS_MOST 3           // a bit falls as one to this many uneven shards
+#define PLASTER_SETTLE_UPDATES 30       // a building settles this many updates after it is put up: then where its bits are counts as put up
 
 typedef struct
 {
@@ -19,6 +20,7 @@ typedef struct
 	float local_rotation[4];
 	float holder_sizes[3];             // the holder's half sizes as put up (a log: its half length): cut, it falls
 	float half_extents[3];             // across, up, half the board's thickness
+	float panel_place[2];              // its middle on its panel: meters across and up from its corner (where its pictures go)
 	float rest_position[3];            // where it was put up
 	float position[3];                 // where it is now
 	float rotation[4];
@@ -36,7 +38,9 @@ struct wb_plaster_s
 	plaster_cell_t *cells;
 	int count;
 	int left;                          // not fallen yet
+	int updates;                       // since it was put up (till PLASTER_SETTLE_UPDATES)
 	uint32_t random_state;
+	uint32_t shard_color;              // what falls off (the world's plaster_shard_color, as of the last update)
 	float ball_places[WB_BALLS_MAX][3]; // where each ball was at the last update
 	bool ball_known[WB_BALLS_MAX];
 };
@@ -192,6 +196,7 @@ wb_plaster_t *wb_plaster_create(const wb_world_t *world, const wreck_model_t *mo
 		return NULL;
 	}
 	plaster->random_state = 0x9e3779b9u;
+	plaster->shard_color = world->plaster_shard_color;
 	for (int i = 0; i < count; i++)
 	{
 		const wreck_file_plaster_t *panel = &panels[i];
@@ -215,6 +220,8 @@ wb_plaster_t *wb_plaster_create(const wb_world_t *world, const wreck_model_t *mo
 				float offset_up = -panel->half_size[1] + (2.0f * (float)v + 1.0f) * cell_half_up;
 				b3Vec3 place = b3Add(middle, b3Add(b3MulSV(offset_across, across_axis), b3MulSV(offset_up, up_axis)));
 
+				cell->panel_place[0] = offset_across + panel->half_size[0];
+				cell->panel_place[1] = offset_up + panel->half_size[1];
 				cell->half_extents[0] = cell_half_across;
 				cell->half_extents[1] = cell_half_up;
 				cell->half_extents[2] = 0.5f * panel->thickness;
@@ -272,6 +279,7 @@ static void fall(wb_plaster_t *plaster, plaster_cell_t *cell, const float veloci
 	b3Quat turn = { { cell->rotation[0], cell->rotation[1], cell->rotation[2] }, cell->rotation[3] };
 	b3Vec3 across = b3RotateVector(turn, (b3Vec3){ 1.0f, 0.0f, 0.0f });
 	b3Vec3 up = b3RotateVector(turn, (b3Vec3){ 0.0f, 1.0f, 0.0f });
+	uint32_t shard_color = plaster->shard_color;
 	int count;
 
 	if (cell->fallen)
@@ -302,7 +310,7 @@ static void fall(wb_plaster_t *plaster, plaster_cell_t *cell, const float veloci
 			thrown[k] = velocity[k] + random_between(plaster, -0.4f, 0.4f);
 		}
 		wb_debris_throw(debris, position, thrown, rotation, half_extents,
-			charred ? PLASTER_CHARRED_COLOR : scale_color(cell->color, random_between(plaster, 0.92f, 1.04f)),
+			charred ? PLASTER_CHARRED_COLOR : scale_color(shard_color, random_between(plaster, 0.92f, 1.04f)),
 			(wb_mesh_t)(WB_MESH_SHARD_0 + (int)(random_unit(plaster) * 2.999f)));
 	}
 	if (particles != NULL && random_unit(plaster) < PLASTER_DUST_SHARE)
@@ -332,6 +340,36 @@ static bool burning_behind(const wreck_model_t *model, const plaster_cell_t *cel
 	return false;
 }
 
+// A bit given again to what is straight behind it as it is now (its
+// holder was cut); false if nothing is
+static bool hold_again(plaster_cell_t *cell, const wreck_model_t *model)
+{
+	b3Quat turn = { { cell->rotation[0], cell->rotation[1], cell->rotation[2] }, cell->rotation[3] };
+	b3Vec3 place = { cell->position[0], cell->position[1], cell->position[2] };
+	b3Vec3 out = b3RotateVector(turn, (b3Vec3){ 0.0f, 0.0f, 1.0f });
+	b3Transform holder;
+	b3Vec3 local;
+	b3Quat local_turn;
+
+	cell->holder = find_holder(model, place, out, 2.0f * cell->half_extents[2]);
+	if (cell->holder < 0)
+	{
+		return false;
+	}
+	holder = wreck_model_piece_transform(model, cell->holder);
+	local = b3InvTransformPoint(holder, place);
+	local_turn = b3MulQuat(b3Conjugate(holder.q), turn);
+	cell->local_position[0] = local.x;
+	cell->local_position[1] = local.y;
+	cell->local_position[2] = local.z;
+	cell->local_rotation[0] = local_turn.v.x;
+	cell->local_rotation[1] = local_turn.v.y;
+	cell->local_rotation[2] = local_turn.v.z;
+	cell->local_rotation[3] = local_turn.s;
+	piece_sizes(&model->pieces[cell->holder], cell->holder_sizes);
+	return true;
+}
+
 // A building's bits moved with what holds them; those whose holder went,
 // was cut or burns fall
 static void follow_holders(wb_plaster_t *plaster, const wb_world_t *world, const wreck_model_t *model, wb_debris_t *debris,
@@ -359,11 +397,20 @@ static void follow_holders(wb_plaster_t *plaster, const wb_world_t *world, const
 		}
 		piece = &model->pieces[cell->holder];
 		piece_sizes(piece, sizes);
-		if (piece->group == WRECK_GONE || piece->crushed || wb_world_piece_fallen(model, cell->holder) || sizes[0] != cell->holder_sizes[0]
-			|| sizes[1] != cell->holder_sizes[1] || sizes[2] != cell->holder_sizes[2])
+		if (piece->group == WRECK_GONE || piece->crushed || wb_world_piece_fallen(model, cell->holder))
 		{
 			fall(plaster, cell, still, false, debris, particles);
 			continue;
+		}
+		// (its holder cut: held by whichever part is behind it now, if one
+		// is; it falls below if that part moved off)
+		if (sizes[0] != cell->holder_sizes[0] || sizes[1] != cell->holder_sizes[1] || sizes[2] != cell->holder_sizes[2])
+		{
+			if (!hold_again(cell, model))
+			{
+				fall(plaster, cell, still, false, debris, particles);
+				continue;
+			}
 		}
 		holder = wreck_model_piece_transform(model, cell->holder);
 		place = b3TransformPoint(holder, (b3Vec3){ cell->local_position[0], cell->local_position[1], cell->local_position[2] });
@@ -376,7 +423,8 @@ static void follow_holders(wb_plaster_t *plaster, const wb_world_t *world, const
 		cell->rotation[2] = turn.v.z;
 		cell->rotation[3] = turn.s;
 		// (moved off where it was put up, with what holds it: knocked
-		// loose, it does not ride along)
+		// loose, it does not ride along; not while the building settles)
+		if (plaster->updates >= PLASTER_SETTLE_UPDATES)
 		{
 			float moved[3] = { cell->position[0] - cell->rest_position[0], cell->position[1] - cell->rest_position[1],
 				cell->position[2] - cell->rest_position[2] };
@@ -506,6 +554,34 @@ static void balls_through(wb_plaster_t *plaster, const wb_world_t *world, wb_deb
 	}
 }
 
+// The building settled: where each bit is now, and how far from the next,
+// counts as where it was put up
+static void settled(wb_plaster_t *plaster)
+{
+	for (int i = 0; i < plaster->count; i++)
+	{
+		plaster_cell_t *cell = &plaster->cells[i];
+
+		SDL_memcpy(cell->rest_position, cell->position, sizeof(cell->rest_position));
+		for (int side = 0; side < 2; side++)
+		{
+			const plaster_cell_t *other;
+			float apart[3];
+
+			if (cell->beside[side] < 0)
+			{
+				continue;
+			}
+			other = &plaster->cells[cell->beside[side]];
+			for (int k = 0; k < 3; k++)
+			{
+				apart[k] = other->position[k] - cell->position[k];
+			}
+			cell->beside_rest[side] = SDL_sqrtf(apart[0] * apart[0] + apart[1] * apart[1] + apart[2] * apart[2]);
+		}
+	}
+}
+
 void wb_plaster_update(wb_world_t *world, wb_debris_t *debris, wb_particles_t *particles)
 {
 	for (int b = 0; b < WB_BUILDINGS_MAX; b++)
@@ -517,8 +593,21 @@ void wb_plaster_update(wb_world_t *world, wb_debris_t *debris, wb_particles_t *p
 		{
 			continue;
 		}
+		plaster->shard_color = world->plaster_shard_color;
 		follow_holders(plaster, world, building->model, debris, particles);
-		crack(plaster, world, debris, particles);
+		if (plaster->updates < PLASTER_SETTLE_UPDATES)
+		{
+			// (settling on what holds it: where the bits are now, and how far
+			// apart, is how they were put up)
+			if (++plaster->updates == PLASTER_SETTLE_UPDATES)
+			{
+				settled(plaster);
+			}
+		}
+		else
+		{
+			crack(plaster, world, debris, particles);
+		}
 		balls_through(plaster, world, debris, particles);
 	}
 }
@@ -534,6 +623,7 @@ void wb_plaster_blasts(wb_world_t *world, const float blasts[][4], int blast_cou
 		{
 			continue;
 		}
+		plaster->shard_color = world->plaster_shard_color;
 		for (int k = 0; k < blast_count; k++)
 		{
 			float size = SDL_powf(SDL_max(blasts[k][3], 0.0f), 1.0f / 3.0f);
@@ -583,11 +673,15 @@ void wb_plaster_draw(const wb_world_t *world, wb_render_t *render)
 			b3Quat slab_turn;
 			float rotation[4];
 			float scale[3];
+			float placing[4];
 
 			if (cell->fallen)
 			{
 				continue;
 			}
+			placing[0] = cell->panel_place[0];
+			placing[1] = cell->panel_place[1];
+			placing[2] = 1.0f / world->plaster_texture_meters;
 			if (cell->on_edge)
 			{
 				// (a hair bigger than its square, overlapping the next: two
@@ -595,7 +689,15 @@ void wb_plaster_draw(const wb_world_t *world, wb_render_t *render)
 				scale[0] = cell->half_extents[0] * 1.03f;
 				scale[1] = cell->half_extents[1] * 1.03f;
 				scale[2] = cell->half_extents[2];
-				wb_render_add(render, WB_MESH_BOX, cell->position, cell->rotation, scale, cell->color);
+				placing[3] = -1.0f;
+				if (world->plaster_textured)
+				{
+					wb_render_add_plaster(render, 3, cell->position, cell->rotation, scale, placing);
+				}
+				else
+				{
+					wb_render_add(render, WB_MESH_BOX, cell->position, cell->rotation, scale, cell->color);
+				}
 				continue;
 			}
 			// An uneven flake over it (faces only: sides flush with the
@@ -613,7 +715,15 @@ void wb_plaster_draw(const wb_world_t *world, wb_render_t *render)
 			scale[0] = SDL_sqrtf(cell->half_extents[0] * cell->half_extents[0] + cell->half_extents[1] * cell->half_extents[1]) / WB_SHARD_INNER;
 			scale[1] = cell->half_extents[2];
 			scale[2] = scale[0];
-			wb_render_add(render, (wb_mesh_t)(WB_MESH_FLAKE_0 + cell->slab), cell->position, rotation, scale, cell->color);
+			placing[3] = cell->edge_turn;
+			if (world->plaster_textured)
+			{
+				wb_render_add_plaster(render, cell->slab, cell->position, rotation, scale, placing);
+			}
+			else
+			{
+				wb_render_add(render, (wb_mesh_t)(WB_MESH_FLAKE_0 + cell->slab), cell->position, rotation, scale, cell->color);
+			}
 		}
 	}
 }

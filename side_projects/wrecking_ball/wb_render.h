@@ -98,6 +98,15 @@ void wb_render_set_skin_mesh(wb_render_t *render, int skin, const wb_skin_vertex
 // Where each piece's body is: x y z, then 1 if the piece is there (0: not
 // drawn), then its turn x y z w
 void wb_render_set_skin_pieces(wb_render_t *render, int skin, const float (*pieces)[8], int piece_count);
+// A bit of plaster (wb_plaster.h) this frame: shape 0..2 the uneven flakes,
+// 3 a box; placing: where its middle is on its panel (meters across and
+// up), one over the meters its pictures cover, and how the flake is turned
+// about the face's out (radians; < 0 for the box, turned as the panel)
+void wb_render_add_plaster(wb_render_t *render, int shape, const float position[3], const float rotation[4], const float scale[3],
+	const float placing[4]);
+// Plaster's pictures: color, normal (OpenGL's, green up), ARM, RGBA; none
+// given, no plaster is drawn (but its shadows). false if one could not be made
+bool wb_render_set_plaster(wb_render_t *render, const uint8_t *const pictures[3], const int sizes[3][2]);
 // The buildings' own meshes left out of the picture (and its shadows), or
 // drawn again
 void wb_render_hide_skins(wb_render_t *render, bool hidden);

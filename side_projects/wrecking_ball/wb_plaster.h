@@ -10,8 +10,9 @@
 //     times the ball's radius);
 //   - a blast is near (plaster_blast_reach a cube root of a kilogram: the
 //     nearer, the surer);
-//   - what holds it is gone, cut or crushed, or moved off where it was put
-//     up (more than a few plaster_crack_meters);
+//   - what holds it is gone or crushed, or moved off where it was put up
+//     (more than a few plaster_crack_meters); cut, the part behind it holds
+//     it, if one is;
 //   - the frame under it is bent: two bits beside each other held by
 //     different pieces, pulled apart or pushed together by more than
 //     plaster_crack_meters;

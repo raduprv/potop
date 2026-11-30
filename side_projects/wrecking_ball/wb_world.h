@@ -128,6 +128,9 @@ typedef struct
 	float plaster_blast_reach;         // meters a cube root of a kilogram of explosive: what a blast shakes off
 	float plaster_hole_scale;          // a ball through it takes out bits this many times its radius round where it went
 	float plaster_fire_reach;          // meters from a burning slice behind it: it falls
+	float plaster_texture_meters;      // meters its pictures cover, a repeat
+	bool plaster_textured;             // its pictures are on the GPU (wb_render_set_plaster): drawn with them, not flat
+	uint32_t plaster_shard_color;      // what falls off: one color, the pictures' mean
 	// The ground: heights at the cells' corners, (WB_TERRAIN_CELLS + 1)
 	// a side, row by row along z; its corner at (-half, -half)
 	float terrain_heights[(WB_TERRAIN_CELLS + 1) * (WB_TERRAIN_CELLS + 1)];

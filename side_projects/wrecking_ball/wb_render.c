@@ -21,7 +21,8 @@
 // The instance lists: one a mesh, then the effects (drawn with the sphere)
 #define LIST_FIRE WB_MESH_COUNT
 #define LIST_SMOKE (WB_MESH_COUNT + 1)
-#define LIST_COUNT (WB_MESH_COUNT + 2)
+#define LIST_PLASTER (WB_MESH_COUNT + 2)    // plaster's bits: the three flakes, then the box (wb_render_add_plaster)
+#define LIST_COUNT (WB_MESH_COUNT + 6)
 
 typedef struct
 {
@@ -193,7 +194,11 @@ struct wb_render_s
 	uint32_t water_index_count;
 	bool water_dirty;                  // written since the last frame: to upload
 	bool water_any;                    // anything wet to draw
-	mesh_slot_t meshes[LIST_COUNT];    // the meshes', then the effects' (LIST_FIRE, LIST_SMOKE)
+	mesh_slot_t meshes[LIST_COUNT];    // the meshes', then the effects' (LIST_FIRE, LIST_SMOKE), then plaster's (LIST_PLASTER on)
+	// Plaster (wb_render_add_plaster): its pipeline and pictures (a plain
+	// stand-in till wb_render_set_plaster gives them)
+	SDL_GPUGraphicsPipeline *plaster_pipeline;
+	SDL_GPUTexture *plaster_pictures[3]; // color, normal, ARM
 	SDL_GPUBuffer *instance_buffer;
 	SDL_GPUTransferBuffer *instance_transfer;
 	SDL_GPUTransferBuffer *download_transfer;
@@ -858,6 +863,30 @@ static bool make_pipelines(wb_render_t *render, const char *shader_directory)
 		SDL_Log("Render: the scene's pipeline: %s", SDL_GetError());
 		goto done;
 	}
+	// Plaster: as the scene, its own shaders (three pictures more)
+	{
+		SDL_GPUShader *plaster_vertex = load_shader(render->device, shader_directory, "plaster.vert", SDL_GPU_SHADERSTAGE_VERTEX, 0, 1);
+		SDL_GPUShader *plaster_fragment = load_shader(render->device, shader_directory, "plaster.frag", SDL_GPU_SHADERSTAGE_FRAGMENT, 4, 1);
+
+		if (plaster_vertex != NULL && plaster_fragment != NULL)
+		{
+			info.vertex_shader = plaster_vertex;
+			info.fragment_shader = plaster_fragment;
+			render->plaster_pipeline = SDL_CreateGPUGraphicsPipeline(render->device, &info);
+			if (render->plaster_pipeline == NULL)
+			{
+				SDL_Log("Render: plaster's pipeline: %s", SDL_GetError());
+			}
+		}
+		if (plaster_vertex != NULL)
+		{
+			SDL_ReleaseGPUShader(render->device, plaster_vertex);
+		}
+		if (plaster_fragment != NULL)
+		{
+			SDL_ReleaseGPUShader(render->device, plaster_fragment);
+		}
+	}
 	// The sun's shadow map: depth only, pushed back a little against acne
 	SDL_zero(info);
 	describe_vertex_input(buffers, attributes, &info.vertex_input_state);
@@ -1349,6 +1378,17 @@ void wb_render_destroy(wb_render_t *render)
 		for (int k = 0; k < WB_SKINS_MAX; k++)
 		{
 			wb_render_remove_skin(render, k);
+		}
+		if (render->plaster_pipeline != NULL)
+		{
+			SDL_ReleaseGPUGraphicsPipeline(render->device, render->plaster_pipeline);
+		}
+		for (int k = 0; k < 3; k++)
+		{
+			if (render->plaster_pictures[k] != NULL)
+			{
+				SDL_ReleaseGPUTexture(render->device, render->plaster_pictures[k]);
+			}
 		}
 		if (render->skin_pipeline != NULL)
 		{
@@ -2250,6 +2290,79 @@ static void draw_meshes(wb_render_t *render, SDL_GPURenderPass *pass, const uint
 	}
 }
 
+// Plaster's bits, with the mesh each list draws (its buffers are that
+// mesh's), in a pass whose pipeline is bound
+static void draw_plaster(wb_render_t *render, SDL_GPURenderPass *pass, const uint32_t first_instances[LIST_COUNT])
+{
+	static const wb_mesh_t shapes[4] = { WB_MESH_FLAKE_0, WB_MESH_FLAKE_1, WB_MESH_FLAKE_2, WB_MESH_BOX };
+
+	for (int k = 0; k < 4; k++)
+	{
+		const mesh_slot_t *list = &render->meshes[LIST_PLASTER + k];
+		const mesh_slot_t *mesh = &render->meshes[shapes[k]];
+		SDL_GPUBufferBinding vertex_bindings[2];
+		SDL_GPUBufferBinding index_binding;
+
+		if (list->instance_count == 0 || mesh->vertex_buffer == NULL)
+		{
+			continue;
+		}
+		vertex_bindings[0] = (SDL_GPUBufferBinding){ mesh->vertex_buffer, 0 };
+		vertex_bindings[1] = (SDL_GPUBufferBinding){ render->instance_buffer, 0 };
+		index_binding = (SDL_GPUBufferBinding){ mesh->index_buffer, 0 };
+		SDL_BindGPUVertexBuffers(pass, 0, vertex_bindings, 2);
+		SDL_BindGPUIndexBuffer(pass, &index_binding, SDL_GPU_INDEXELEMENTSIZE_16BIT);
+		SDL_DrawGPUIndexedPrimitives(pass, mesh->index_count, (uint32_t)list->instance_count, 0, 0, first_instances[LIST_PLASTER + k]);
+	}
+}
+
+void wb_render_add_plaster(wb_render_t *render, int shape, const float position[3], const float rotation[4], const float scale[3],
+	const float placing[4])
+{
+	mesh_slot_t *slot;
+	instance_t *instance;
+
+	if (shape < 0 || shape > 3)
+	{
+		return;
+	}
+	slot = &render->meshes[LIST_PLASTER + shape];
+	if (slot->instance_count >= INSTANCES_MAX)
+	{
+		return;
+	}
+	instance = &slot->instances[slot->instance_count++];
+	SDL_memcpy(instance->position, position, sizeof(float) * 3);
+	instance->position[3] = 1.0f;
+	SDL_memcpy(instance->rotation, rotation, sizeof(float) * 4);
+	SDL_memcpy(instance->scale, scale, sizeof(float) * 3);
+	instance->scale[3] = 1.0f;
+	SDL_memcpy(instance->color, placing, sizeof(float) * 4);
+}
+
+bool wb_render_set_plaster(wb_render_t *render, const uint8_t *const pictures[3], const int sizes[3][2])
+{
+	bool all = true;
+
+	SDL_WaitForGPUIdle(render->device);
+	for (int k = 0; k < 3; k++)
+	{
+		SDL_GPUTexture *texture = make_mipmapped_texture(render, pictures[k], sizes[k][0], sizes[k][1]);
+
+		if (texture == NULL)
+		{
+			all = false;
+			continue;
+		}
+		if (render->plaster_pictures[k] != NULL)
+		{
+			SDL_ReleaseGPUTexture(render->device, render->plaster_pictures[k]);
+		}
+		render->plaster_pictures[k] = texture;
+	}
+	return all;
+}
+
 static bool save_picture(wb_render_t *render, const char *png_path)
 {
 	uint8_t *pixels = SDL_MapGPUTransferBuffer(render->device, render->download_transfer, false);
@@ -2426,6 +2539,7 @@ bool wb_render_end_frame(wb_render_t *render, const wb_camera_t *camera, const c
 	SDL_BindGPUGraphicsPipeline(pass, render->shadow_pipeline);
 	SDL_PushGPUVertexUniformData(command_buffer, 0, &frame, sizeof(frame));
 	draw_meshes(render, pass, first_instances);
+	draw_plaster(render, pass, first_instances);
 	draw_skins(render, pass, command_buffer, &frame, NULL);
 	SDL_EndGPURenderPass(pass);
 
@@ -2469,6 +2583,22 @@ bool wb_render_end_frame(wb_render_t *render, const wb_camera_t *camera, const c
 	shadow_binding.sampler = render->shadow_sampler;
 	SDL_BindGPUFragmentSamplers(pass, 0, &shadow_binding, 1);
 	draw_meshes(render, pass, first_instances);
+	if (render->plaster_pipeline != NULL && render->plaster_pictures[0] != NULL && render->plaster_pictures[1] != NULL
+		&& render->plaster_pictures[2] != NULL)
+	{
+		SDL_GPUTextureSamplerBinding plaster_bindings[4] = {
+			{ render->shadow_texture, render->shadow_sampler },
+			{ render->plaster_pictures[0], render->picture_sampler },
+			{ render->plaster_pictures[1], render->picture_sampler },
+			{ render->plaster_pictures[2], render->picture_sampler },
+		};
+
+		SDL_BindGPUGraphicsPipeline(pass, render->plaster_pipeline);
+		SDL_PushGPUVertexUniformData(command_buffer, 0, &frame, sizeof(frame));
+		SDL_PushGPUFragmentUniformData(command_buffer, 0, &light, sizeof(light));
+		SDL_BindGPUFragmentSamplers(pass, 0, plaster_bindings, 4);
+		draw_plaster(render, pass, first_instances);
+	}
 	draw_skins(render, pass, command_buffer, &frame, &light);
 	if (render->water_any && render->water_pipeline != NULL)
 	{

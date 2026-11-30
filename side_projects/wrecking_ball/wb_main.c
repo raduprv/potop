@@ -75,6 +75,7 @@
 #include "wb_module.h"
 #include "wb_debris.h"
 #include "wb_plaster.h"
+#include "stb_image.h"
 #include "wb_effects.h"
 #include "wb_ini.h"
 #include "wb_math.h"
@@ -606,6 +607,57 @@ static void update_skins(wb_render_t *render, wb_world_t *world)
 			pieces[p][7] = frame.q.s;
 		}
 		wb_render_set_skin_pieces(render, building_skins[b], (const float (*)[8])pieces, model->piece_count);
+	}
+}
+
+// Plaster's pictures (the casator's stand-in plaster, sage), from the
+// repository's data if they are there: on the GPU, and their mean color
+// for what falls off. None: plaster drawn flat
+#define PLASTER_PICTURES "house_plaster_sage"
+
+static void load_plaster_pictures(wb_render_t *render, wb_world_t *world)
+{
+	static const char *const folders[2] = { "../../data/props/textures/", "data/props/textures/" };
+	static const char *const kinds[3] = { "color", "normal", "arm" };
+	uint8_t *pictures[3] = { NULL, NULL, NULL };
+	int sizes[3][2];
+	bool all = true;
+
+	for (int k = 0; k < 3; k++)
+	{
+		for (int f = 0; f < 2 && pictures[k] == NULL; f++)
+		{
+			char path[512];
+			int channels;
+
+			SDL_snprintf(path, sizeof(path), "%s%s_%s.png", folders[f], PLASTER_PICTURES, kinds[k]);
+			pictures[k] = stbi_load(path, &sizes[k][0], &sizes[k][1], &channels, 4);
+		}
+		all = all && pictures[k] != NULL;
+	}
+	if (all && wb_render_set_plaster(render, (const uint8_t *const *)pictures, (const int (*)[2])sizes))
+	{
+		double sums[3] = { 0.0, 0.0, 0.0 };
+		size_t texels = (size_t)sizes[0][0] * (size_t)sizes[0][1];
+
+		for (size_t i = 0; i < texels; i++)
+		{
+			for (int c = 0; c < 3; c++)
+			{
+				sums[c] += pictures[0][i * 4 + (size_t)c];
+			}
+		}
+		world->plaster_shard_color = ((uint32_t)(sums[0] / (double)texels) << 16) | ((uint32_t)(sums[1] / (double)texels) << 8)
+			| (uint32_t)(sums[2] / (double)texels);
+		world->plaster_textured = true;
+	}
+	else
+	{
+		SDL_Log("Plaster: no pictures (%s_color/normal/arm.png in data/props/textures): drawn flat", PLASTER_PICTURES);
+	}
+	for (int k = 0; k < 3; k++)
+	{
+		stbi_image_free(pictures[k]);
 	}
 }
 
@@ -1353,6 +1405,7 @@ static int run_shot(const options_t *options)
 		SDL_free(world);
 		return 1;
 	}
+	load_plaster_pictures(render, world);
 	wb_render_set_terrain(render, world->terrain_heights, WB_TERRAIN_CELLS, WB_TERRAIN_CELL_METERS, -wb_world_terrain_half_size(),
 		-wb_world_terrain_half_size());
 	update_shadow_bounds(render, world);
@@ -1608,6 +1661,7 @@ static int run_window(const options_t *options)
 		SDL_DestroyWindow(window);
 		return 1;
 	}
+	load_plaster_pictures(render, world);
 	SDL_strlcpy(building_path, options->building_path, sizeof(building_path));
 	wb_world_add_building(world, building_path, 0.0f, 0.0f, 0.0f);
 	add_extra_buildings(world, options, building_path);
