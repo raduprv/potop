@@ -224,6 +224,7 @@ void wreck_settings_default(wreck_settings_t *settings)
 	settings->blast_shielding = 0.8f;
 	settings->blast_inertia = 0.005f;
 	settings->blast_slices = 8;
+	settings->support_rounds_a_step = 250;
 	settings->blast_wood_reach = 0.5f;
 	settings->blast_gas = 0.5f;
 	settings->blast_gas_venting = 3.0f;
@@ -402,6 +403,10 @@ bool wreck_settings_set(void *user, const char *section, const char *key, const 
 		if (strcmp(key, "blast_wood_reach") == 0)
 		{
 			return read_float(value, &settings->blast_wood_reach);
+		}
+		if (strcmp(key, "support_rounds_a_step") == 0)
+		{
+			return sscanf(value, "%d", &settings->support_rounds_a_step) == 1;
 		}
 		if (strcmp(key, "blast_slices") == 0)
 		{
@@ -2307,7 +2312,7 @@ static int find_standing(const wreck_model_t *model)
 // Where the standing pieces settle with every link a spring, under the
 // loads in solver_load, starting from solver_x and leaving the answer
 // there: conjugate gradients. How many rounds it took.
-static int solve_springs(const wreck_model_t *model, int standing_count, double load_squared)
+static int solve_springs(const wreck_model_t *model, int standing_count, double load_squared, int round_limit, bool *is_settled)
 {
 	double turn_stiffness = (double)model->settings.joint_arm * (double)model->settings.joint_arm;
 	int unknown_count = standing_count * 6;
@@ -2369,7 +2374,8 @@ static int solve_springs(const wreck_model_t *model, int standing_count, double 
 		solver_direction[i] = solver_scaled[i];
 		residual_scaled += solver_residual[i] * solver_scaled[i];
 	}
-	for (round = 0; round < SUPPORT_ROUNDS_MAX; round++)
+	*is_settled = false;
+	for (round = 0; round <= round_limit; round++)
 	{
 		double residual_squared = 0.0;
 		double direction_product = 0.0;
@@ -2381,6 +2387,11 @@ static int solve_springs(const wreck_model_t *model, int standing_count, double 
 			residual_squared += solver_residual[i] * solver_residual[i];
 		}
 		if (residual_squared <= SUPPORT_TOLERANCE * SUPPORT_TOLERANCE * load_squared)
+		{
+			*is_settled = true;
+			break;
+		}
+		if (round == round_limit)
 		{
 			break;
 		}
@@ -2420,6 +2431,7 @@ static void water_on_standing(const wreck_model_t *model, int piece_index, doubl
 static void work_out_support(wreck_model_t *model, int frame_index)
 {
 	double turn_stiffness = (double)model->settings.joint_arm * (double)model->settings.joint_arm;
+	bool is_settled;
 	int queue_end = 0;
 	int unknown_count;
 	double load_squared = 0.0;
@@ -2484,13 +2496,28 @@ static void work_out_support(wreck_model_t *model, int frame_index)
 	{
 		solver_inertia[i] = 0.0;
 	}
-	model->support_iterations = solve_springs(model, queue_end, load_squared);
+	// No more than so many rounds in one step: a building half fallen
+	// can take thousands, which is a step that takes a tenth of a second.
+	// What has not settled is taken up again at the next step from where
+	// it got to, and nothing is made of it until it has (no link is held
+	// against its limit, nothing is cut or crushed, by loads half worked
+	// out): the building answers a few steps later instead of the game
+	// standing still. After SUPPORT_ROUNDS_MAX rounds in all it is taken
+	// as it is.
+	model->support_iterations = solve_springs(model, queue_end, load_squared, model->settings.support_rounds_a_step, &is_settled);
 	for (i = 0; i < queue_end; i++)
 	{
 		memcpy(&model->support_solution[walk_queue[i] * 6], &solver_x[i * 6], 6 * sizeof(double));
 		piece_compressions[walk_queue[i]] = 0.0f;
 		piece_pressed_areas[walk_queue[i]] = 0.0f;
 	}
+	model->support_rounds_unsettled += model->support_iterations;
+	if (!is_settled && model->support_rounds_unsettled < SUPPORT_ROUNDS_MAX)
+	{
+		model->support_dirty = true;
+		return;
+	}
+	model->support_rounds_unsettled = 0;
 
 	// What every link bears: along its direction (pressed together or
 	// pulled apart), across it, and turning; each against its limit
@@ -3154,6 +3181,7 @@ static void shock_through_group(wreck_model_t *model, int group_index, int frame
 {
 	const wreck_group_t *group = &model->groups[group_index];
 	double turn_stiffness = (double)model->settings.joint_arm * (double)model->settings.joint_arm;
+	bool is_settled;
 	b3Quat rotation = b3Body_GetRotation(group->body);
 	b3Vec3 center = b3Body_GetWorldPoint(group->body, b3Body_GetLocalCenter(group->body));
 	int piece_count_before = model->piece_count;
@@ -3198,7 +3226,7 @@ static void shock_through_group(wreck_model_t *model, int group_index, int frame
 	{
 		return;
 	}
-	solve_springs(model, count, load_squared);
+	solve_springs(model, count, load_squared, SUPPORT_ROUNDS_MAX, &is_settled);
 
 	for (i = 0; i < model->link_count; i++)
 	{
@@ -4049,7 +4077,10 @@ static b3Vec3 blast_on_piece(const wreck_model_t *model, b3Vec3 position, float 
 // with; of no use for what still stands).
 static void push_through_links(wreck_model_t *model, const b3Vec3 *pushes, const b3Vec3 *turnings, int piece_count_before, int frame_index)
 {
+	static double slice_solution[WRECK_PIECES_MAX * 6];
 	int slice_count = model->settings.blast_slices > 1 ? model->settings.blast_slices : 1;
+	int slice_piece_count = 0;
+	bool is_settled;
 	int slice;
 	int i;
 
@@ -4115,7 +4146,10 @@ static void push_through_links(wreck_model_t *model, const b3Vec3 *pushes, const
 			for (k = 0; k < 6; k++)
 			{
 				solver_load[i * 6 + k] = 0.0;
-				solver_x[i * 6 + k] = 0.0;
+				// (From where the slice before settled, grown as the push
+				// has: if nothing broke in between that is the answer
+				// already, and the solver has little left to do)
+				solver_x[i * 6 + k] = slice > 1 && piece_index < slice_piece_count ? slice_solution[piece_index * 6 + k] * (double)slice / (double)(slice - 1) : 0.0;
 				solver_inertia[i * 6 + k] = k < 3 ? held : held * reach_squared;
 			}
 			// (The push turned into the frame of the piece's body, which
@@ -4138,7 +4172,12 @@ static void push_through_links(wreck_model_t *model, const b3Vec3 *pushes, const
 		{
 			break;
 		}
-		solve_springs(model, standing_count, load_squared);
+		solve_springs(model, standing_count, load_squared, SUPPORT_ROUNDS_MAX, &is_settled);
+		for (i = 0; i < standing_count; i++)
+		{
+			memcpy(&slice_solution[walk_queue[i] * 6], &solver_x[i * 6], 6 * sizeof(double));
+		}
+		slice_piece_count = model->piece_count;
 
 		for (i = 0; i < model->link_count; i++)
 		{

@@ -843,6 +843,39 @@ rest is exactly as before.
 The test bench can now put up a .wreck file (`--wreck PATH`, scene
 `file`), with the reader Opus moved to side_projects/common.
 
+## The game standing still (Radu's longhouse)
+
+Radu: past some 350 pieces the solver takes seconds, mostly with a few
+blasts in a row on one side. His longhouse (493 pieces, 2102 links),
+four blasts 15 frames apart along one wall, 300 steps, here: 4.6 s in
+all, the slowest step 306 ms, 35 steps over 33 ms.
+
+Measured before anything was changed (gprof): 82 % in the solver. Not
+the blasts' own solves (64 of them, 125 rounds each) but the support
+passes while the building comes down: 130 passes of 714 rounds on
+average, up to 3651; a building half fallen is long pieces hanging on a
+link or two, which conjugate gradients is slow on.
+
+- **A budget of rounds a step** (`support_rounds_a_step`, 250). A pass
+  that has not settled is taken up at the next step from where it got
+  to, and nothing is made of it until it settles (or 4000 rounds in all
+  have gone into it): the building answers a few steps later.
+- **A blast's slices start from the slice before** (its answer grown as
+  the push has): a slice in which nothing broke takes no rounds at all,
+  one after breaks about 60 where it took 125.
+
+Now: 3.3 s in all, the slowest step 110 ms, 4 steps over 33 ms (the
+four with a blast in them, 40 to 60 ms of it the blast), 15 over
+16.7 ms. Every scene at rest is exactly as before; the demos end as
+they did.
+
+Tried and thrown away: scaling the solver by a block of 6 x 6 a piece
+instead of a number an unknown. A quarter fewer rounds, each costing
+much more: slower in all.
+
+Seen on the way, not touched: the longhouse cuts 32 pieces at rest, and
+with the blasts runs into the 1024 pieces there is room for (531 cuts).
+
 ## The model
 
 Not a CAD grade simulation: if it shows in the game it is in, if it only
