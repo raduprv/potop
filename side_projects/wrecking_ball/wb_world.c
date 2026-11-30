@@ -620,6 +620,20 @@ void wb_world_release_skin_pictures(wb_world_t *world, int number)
 	}
 }
 
+// Whether piece cut is a part cut off piece whole: lying along the same
+// line (a piece is cut across its length)
+static bool cut_from(const wreck_piece_t *whole, const wreck_piece_t *cut)
+{
+	b3Vec3 whole_axis = b3RotateVector(whole->local.q, (b3Vec3){ 1.0f, 0.0f, 0.0f });
+	b3Vec3 cut_axis = b3RotateVector(cut->local.q, (b3Vec3){ 1.0f, 0.0f, 0.0f });
+	b3Vec3 apart = b3Sub(cut->local.p, whole->local.p);
+	b3Vec3 off_line = b3Sub(apart, b3MulSV(b3Dot(apart, whole_axis), whole_axis));
+	float radius = whole->shape == WRECK_PIECE_LOG ? whole->radius : SDL_min(whole->half_extents.y, whole->half_extents.z);
+
+	return whole->shape == cut->shape && whole->material == cut->material && SDL_fabsf(b3Dot(whole_axis, cut_axis)) > 0.98f
+		&& b3Length(off_line) < SDL_max(0.5f * radius, 0.02f);
+}
+
 bool wb_world_rebind_skin(wb_world_t *world, int number)
 {
 	wb_building_t *building = &world->buildings[number];
@@ -637,11 +651,21 @@ bool wb_world_rebind_skin(wb_world_t *world, int number)
 	for (int v = 0; v < building->skin_vertex_count; v++)
 	{
 		wb_skin_vertex_t *vertex = &building->skin_vertices[v];
-		float nearest = distance_to_piece(&model->pieces[vertex->piece], building->skin_anchors[v]);
+		const wreck_piece_t *holder = &model->pieces[vertex->piece];
+		float nearest = distance_to_piece(holder, building->skin_anchors[v]);
 
 		for (int p = building->skin_pieces_bound; p < model->piece_count; p++)
 		{
-			float apart = distance_to_piece(&model->pieces[p], building->skin_anchors[v]);
+			float apart;
+
+			// (only to a part cut off the piece holding it: a thin piece
+			// cut nearby is not nearer to the bark of a thick one than its
+			// own)
+			if (!cut_from(holder, &model->pieces[p]))
+			{
+				continue;
+			}
+			apart = distance_to_piece(&model->pieces[p], building->skin_anchors[v]);
 
 			if (apart < nearest)
 			{

@@ -49,7 +49,7 @@
 //   with a click, R / shift R / alt R turn the next one, Delete takes away
 //   the one under the cursor, alt click picks it up, ctrl Z / ctrl Y);
 //   again: put up (its links made where pieces touch) and played with
-//   Home: the whole scene in view; F11: fullscreen; Tab: the world's numbers (a window to
+//   Home: the whole scene in view; F11: fullscreen; F12: a screenshot; Tab: the world's numbers (a window to
 //   change them while playing; R puts the buildings up with them)
 //   1: the wrecking ball, 2: the bomb, 3: water, 4: the bomb ball, 5: fire; left
 //   click: the weapon at the cursor (the balls thrown towards it, the bomb
@@ -1533,6 +1533,7 @@ static int run_window(const options_t *options)
 	wb_icon_t toolbar_icons[TOOLBAR_BUTTONS];
 	int toolbar_count = toolbar_buttons(interface.show_build, toolbar_ids, toolbar_icons);
 	bool modules_open = false;         // the buildings window
+	char screenshot_path[128] = "";    // F12: the next frame saved there
 	bool modules_replace = true;       // a module picked there replaces what is there
 	bool interface_ready;
 	bool pouring = false;
@@ -1909,6 +1910,19 @@ static int run_window(const options_t *options)
 				{
 					settings.open = !settings.open;
 				}
+				else if (key == SDLK_F12)
+				{
+					// A screenshot of the next frame, named by the time
+					// (screenshots/, beside the program)
+					SDL_Time now = 0;
+					SDL_DateTime local;
+
+					SDL_GetCurrentTime(&now);
+					SDL_TimeToDateTime(now, &local, true);
+					SDL_CreateDirectory("screenshots");
+					SDL_snprintf(screenshot_path, sizeof(screenshot_path), "screenshots/wrecking_ball_%04d%02d%02d_%02d%02d%02d.png", local.year,
+						local.month, local.day, local.hour, local.minute, local.second);
+				}
 				else if (key == SDLK_F11)
 				{
 					// Fullscreen on the desktop's own mode, and back
@@ -2266,7 +2280,11 @@ static int run_window(const options_t *options)
 			update_water(render, world);
 		}
 		camera_to_render(&camera, &render_camera);
-		wb_render_end_frame(render, &render_camera, NULL);
+		if (wb_render_end_frame(render, &render_camera, screenshot_path[0] != '\0' ? screenshot_path : NULL) && screenshot_path[0] != '\0')
+		{
+			SDL_Log("Screenshot: %s", screenshot_path);
+		}
+		screenshot_path[0] = '\0';
 		// The title says how it goes (until there is an interface)
 		frames_counted++;
 		if (now_ticks - title_ticks >= 500000000ull)

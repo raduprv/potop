@@ -9049,6 +9049,77 @@ static int nearest_log(const wreck_log_t *logs, int log_count, int bone, vec3 po
 	return holder;
 }
 
+// What holds each branch of the plant: where a branch thick enough to be
+// in logs is, its own logs; a thinner one (and its bark and leaves) goes
+// with the log of what it grows out of, where it grows out of it, up to
+// a branch that has logs (else the nearest log to it)
+typedef struct
+{
+	int parent;                        // the branch it grows out of (-1: none, from the ground)
+	int parent_point;                  // where on it (its point)
+	bool has_logs;
+	float minimum[3];                  // its box, widened by its radius
+	float maximum[3];
+	int holder;                        // a thin one's log (-1: not worked out yet)
+} bone_link_t;
+
+static bool box_near(const bone_link_t *link, vec3 point, float reach)
+{
+	return point.x >= link->minimum[0] - reach && point.x <= link->maximum[0] + reach && point.y >= link->minimum[1] - reach
+		&& point.y <= link->maximum[1] + reach && point.z >= link->minimum[2] - reach && point.z <= link->maximum[2] + reach;
+}
+
+// The nearest point of the branches to a point (of those at least so
+// thick there, and not one): which branch, which of its points; how far
+static float nearest_bone_point(const plant_mesh_t *mesh, const bone_link_t *links, vec3 point, int skipped, float thickest_below,
+	float reach, int *bone_out, int *point_out)
+{
+	float nearest = 1e30f;
+
+	*bone_out = -1;
+	*point_out = 0;
+	for (size_t o = 0; o < mesh->bone_count; o++)
+	{
+		const plant_bone_t *other = &mesh->bones[o];
+
+		if ((int)o == skipped || !box_near(&links[o], point, reach))
+		{
+			continue;
+		}
+		for (int i = 0; i < other->count; i++)
+		{
+			vec3 apart = sub(point, bone_point(other, i));
+			float distance = sqrtf(dot(apart, apart));
+
+			if (other->radii[i] >= thickest_below && distance < nearest)
+			{
+				nearest = distance;
+				*bone_out = (int)o;
+				*point_out = i;
+			}
+		}
+	}
+	return nearest;
+}
+
+static int bone_holder(const plant_mesh_t *mesh, bone_link_t *links, const int *bone_first_log, const wreck_log_t *logs, int log_count,
+	int bone, int point, int depth)
+{
+	bone_link_t *link = &links[bone];
+
+	if (link->has_logs)
+	{
+		return nearest_log(logs, log_count, bone, bone_point(&mesh->bones[bone], point));
+	}
+	if (link->holder < 0)
+	{
+		link->holder = link->parent >= 0 && depth < 64
+			? bone_holder(mesh, links, bone_first_log, logs, log_count, link->parent, link->parent_point, depth + 1)
+			: nearest_log(logs, log_count, -1, bone_point(&mesh->bones[bone], 0));
+	}
+	return link->holder;
+}
+
 static uint32_t card_root(uint32_t *parents, uint32_t v)
 {
 	while (parents[v] != v)
@@ -9090,6 +9161,7 @@ static bool write_wmesh(const char *wreck_path, const plant_mesh_t *mesh, const 
 	int *next_copy = malloc(vertex_capacity * sizeof(int));
 	size_t vertex_count = 0;
 	size_t written_indices = 0;
+	bone_link_t *links = NULL;
 	FILE *file;
 	bool written = vertices != NULL && indices != NULL && vertex_bone != NULL && parents != NULL && card_piece != NULL && card_sums != NULL
 		&& first_copy != NULL && next_copy != NULL;
@@ -9115,6 +9187,53 @@ static bool write_wmesh(const char *wreck_path, const plant_mesh_t *mesh, const 
 		for (uint32_t v = mesh->bones[b].first_vertex; v < mesh->bones[b].vertex_end && v < mesh->vertex_count; v++)
 		{
 			vertex_bone[v] = (int)b;
+		}
+	}
+	// Each branch's box, whether it has logs, and what it grows out of
+	links = calloc(mesh->bone_count > 0 ? mesh->bone_count : 1, sizeof(bone_link_t));
+	if (links == NULL)
+	{
+		written = false;
+		goto done;
+	}
+	for (size_t b = 0; b < mesh->bone_count; b++)
+	{
+		const plant_bone_t *bone = &mesh->bones[b];
+
+		links[b].holder = -1;
+		for (int k = 0; k < 3; k++)
+		{
+			links[b].minimum[k] = 1e30f;
+			links[b].maximum[k] = -1e30f;
+		}
+		for (int i = 0; i < bone->count; i++)
+		{
+			for (int k = 0; k < 3; k++)
+			{
+				links[b].minimum[k] = fminf(links[b].minimum[k], bone->points[i][k] - bone->radii[i]);
+				links[b].maximum[k] = fmaxf(links[b].maximum[k], bone->points[i][k] + bone->radii[i]);
+			}
+		}
+	}
+	for (int l = 0; l < log_count; l++)
+	{
+		links[logs[l].bone].has_logs = true;
+	}
+	for (size_t b = 0; b < mesh->bone_count; b++)
+	{
+		const plant_bone_t *bone = &mesh->bones[b];
+		float apart;
+
+		links[b].parent = -1;
+		if (bone->count == 0 || (bone->trunk && bone->points[0][1] < 0.25f))
+		{
+			continue;
+		}
+		apart = nearest_bone_point(mesh, links, bone_point(bone, 0), (int)b, bone->radii[0] * 0.9f, 0.3f, &links[b].parent,
+			&links[b].parent_point);
+		if (apart > 0.3f + bone->radii[0])
+		{
+			links[b].parent = -1;
 		}
 	}
 	for (int k = 0; k < 2; k++)
@@ -9168,7 +9287,10 @@ static bool write_wmesh(const char *wreck_path, const plant_mesh_t *mesh, const 
 
 						middle = add(middle, scale(v3(position[0], position[1], position[2]), 1.0f / 3.0f));
 					}
-					piece = nearest_log(logs, log_count, vertex_bone[corner[0]], middle);
+					int bone = vertex_bone[corner[0]];
+
+					piece = bone >= 0 && !links[bone].has_logs ? bone_holder(mesh, links, NULL, logs, log_count, bone, 0, 0)
+						: nearest_log(logs, log_count, bone, middle);
 				}
 				else
 				{
@@ -9178,7 +9300,16 @@ static bool write_wmesh(const char *wreck_path, const plant_mesh_t *mesh, const 
 					{
 						const float *sum = &card_sums[root * 4];
 
-						card_piece[root] = nearest_log(logs, log_count, -1, v3(sum[0] / sum[3], sum[1] / sum[3], sum[2] / sum[3]));
+						vec3 middle = v3(sum[0] / sum[3], sum[1] / sum[3], sum[2] / sum[3]);
+						int bone;
+						int point;
+
+						// (with the branch nearest to it: a twig's card goes
+						// with its twig's branch, not with whatever log is
+						// nearest)
+						nearest_bone_point(mesh, links, middle, -1, 0.0f, 1.0f, &bone, &point);
+						card_piece[root] = bone >= 0 ? bone_holder(mesh, links, NULL, logs, log_count, bone, point, 0)
+							: nearest_log(logs, log_count, -1, middle);
 					}
 					piece = card_piece[root];
 				}
@@ -9207,7 +9338,8 @@ static bool write_wmesh(const char *wreck_path, const plant_mesh_t *mesh, const 
 			}
 		}
 	}
-	// A cap on each end of each log (a disc as wide as the log there, of
+	// A cap on each end of each log (a disc a little narrower than the log
+	// there, so it does not show through the bark where the branch bends, of
 	// the bark's middle), so a log that comes away is not hollow: hidden
 	// inside the wood while the logs are together. Added to the wood's
 	// triangles: the foliage's indices move along
@@ -9238,7 +9370,7 @@ static bool write_wmesh(const char *wreck_path, const plant_mesh_t *mesh, const 
 			for (int end = 0; end < 2; end++)
 			{
 				vec3 middle = end == 0 ? log->start : log->end;
-				float radius = end == 0 ? log->radius_start : log->radius_end;
+				float radius = 0.8f * (end == 0 ? log->radius_start : log->radius_end);
 				vec3 out = end == 0 ? scale(axis, -1.0f) : axis;
 				uint32_t first = (uint32_t)vertex_count;
 
@@ -9345,6 +9477,7 @@ static bool write_wmesh(const char *wreck_path, const plant_mesh_t *mesh, const 
 	printf("Wrote %s: %zu vertices, %u wood and %u foliage triangles (and its pictures)\n", mesh_path, vertex_count, index_counts[0] / 3,
 		index_counts[1] / 3);
 done:
+	free(links);
 	free(vertices);
 	free(indices);
 	free(vertex_bone);
