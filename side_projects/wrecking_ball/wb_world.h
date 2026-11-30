@@ -18,6 +18,7 @@
 #include "wb_render.h"
 #include "wb_tree.h"
 #include "wreck.h"
+#include "wreck_file.h"
 
 #define WB_WORLD_STEPS_PER_SECOND 60
 #define WB_TERRAIN_CELLS 128                 // a side, in cells
@@ -112,6 +113,7 @@ typedef struct
 	int skin_picture_sizes[WB_SKIN_MATERIALS_MAX][2];
 	float (*skin_anchors)[3];          // where each vertex goes by when bound again: its own place (wood), its card's middle (foliage)
 	int skin_pieces_bound;             // its pieces when the vertices were last bound to them (more: some were cut)
+	struct wb_plaster_s *plaster;      // its plaster (only looks: wb_plaster.h), NULL if none
 } wb_building_t;
 
 typedef struct
@@ -120,6 +122,12 @@ typedef struct
 	wreck_settings_t settings;
 	float tree_landing_softness;       // the ground's softness under trees ([trees] landing_softness), < 0: as for the rest
 	float tree_self_softness;          // a tree's fall on its own loose pieces ([trees] self_softness), < 0: as for the rest
+	// Plaster's numbers ([plaster]: wb_plaster.h)
+	float plaster_cell_size;           // meters: a panel's bits, each falling by itself
+	float plaster_crack_meters;        // two bits held by different pieces pulled this much apart: both fall
+	float plaster_blast_reach;         // meters a cube root of a kilogram of explosive: what a blast shakes off
+	float plaster_hole_scale;          // a ball through it takes out bits this many times its radius round where it went
+	float plaster_fire_reach;          // meters from a burning slice behind it: it falls
 	// The ground: heights at the cells' corners, (WB_TERRAIN_CELLS + 1)
 	// a side, row by row along z; its corner at (-half, -half)
 	float terrain_heights[(WB_TERRAIN_CELLS + 1) * (WB_TERRAIN_CELLS + 1)];
@@ -176,6 +184,9 @@ int wb_world_add_tree(wb_world_t *world, float x, float z, uint32_t seed);
 wreck_model_t *wb_world_begin_building(wb_world_t *world, const char *path, int *number);
 // (none at all if nothing was added to it)
 void wb_world_end_building(wb_world_t *world, int number);
+// Plaster panels (in the world) over a building put up, held by what stands
+// behind them (wb_plaster.h); what it had before goes
+void wb_world_plaster_building(wb_world_t *world, int number, const wreck_file_plaster_t *panels, int count);
 void wb_world_remove_building(wb_world_t *world, int number);
 // Every building and ball taken away
 void wb_world_clear(wb_world_t *world);

@@ -451,12 +451,13 @@ void wb_build_redo(wb_build_t *build)
 
 void wb_build_clear(wb_build_t *build)
 {
-	if (build->draft.count == 0)
+	if (build->draft.count == 0 && build->draft.plaster_count == 0)
 	{
 		return;
 	}
 	keep_for_undo(build);
 	build->draft.count = 0;
+	build->draft.plaster_count = 0;
 	build->hovered = -1;
 	wb_build_select_none(build);
 }
@@ -1309,6 +1310,7 @@ int wb_build_put_up(const wb_build_t *build, wb_world_t *world)
 	putting_up.links = 0;
 	find_links(draft, world, link_put_up, &putting_up);
 	wb_world_end_building(world, number);
+	wb_world_plaster_building(world, number, draft->plaster, draft->plaster_count);
 	SDL_Log("Builder: put up %d pieces, %d links", draft->count, putting_up.links);
 	return number;
 }
@@ -1422,6 +1424,19 @@ bool wb_build_save(wb_build_t *build, const wb_world_t *world, const char *name)
 	}
 	SDL_IOprintf(saving.file, "\n[links]\n");
 	find_links(&build->draft, world, link_saved, &saving);
+	if (build->draft.plaster_count > 0)
+	{
+		SDL_IOprintf(saving.file, "\n[plaster]\n");
+	}
+	for (int p = 0; p < build->draft.plaster_count; p++)
+	{
+		const wreck_file_plaster_t *panel = &build->draft.plaster[p];
+
+		SDL_IOprintf(saving.file, "panel = %.4f %.4f %.4f, %.6f %.6f %.6f %.6f, %.4f %.4f, %.4f\n", (double)(panel->position[0] - saving.origin[0]),
+			(double)(panel->position[1] - saving.origin[1]), (double)(panel->position[2] - saving.origin[2]), (double)panel->rotation[0],
+			(double)panel->rotation[1], (double)panel->rotation[2], (double)panel->rotation[3], (double)panel->half_size[0], (double)panel->half_size[1],
+			(double)panel->thickness);
+	}
 	if (!SDL_CloseIO(saving.file))
 	{
 		SDL_snprintf(build->message, sizeof(build->message), "Cannot write %s", path);
@@ -1473,6 +1488,24 @@ static bool read_construction_key(void *user, const char *section, const char *k
 	float numbers[10];
 	int count;
 
+	if (SDL_strcmp(section, "plaster") == 0 && SDL_strcmp(key, "panel") == 0)
+	{
+		wreck_file_plaster_t *panel;
+
+		if (loading->draft->plaster_count >= WB_DRAFT_PLASTER_MAX || read_numbers(value, numbers, 10) != 10)
+		{
+			loading->skipped++;
+			return true;
+		}
+		panel = &loading->draft->plaster[loading->draft->plaster_count++];
+		SDL_memcpy(panel->position, numbers, sizeof(panel->position));
+		SDL_memcpy(panel->rotation, numbers + 3, sizeof(panel->rotation));
+		quaternion_normalize(panel->rotation);
+		panel->half_size[0] = numbers[7];
+		panel->half_size[1] = numbers[8];
+		panel->thickness = numbers[9];
+		return true;
+	}
 	if (SDL_strcmp(section, "pieces") != 0 || (!box && SDL_strcmp(key, "log") != 0))
 	{
 		return true;
@@ -1537,6 +1570,7 @@ bool wb_build_load(wb_build_t *build, const wb_world_t *world, const char *path,
 	int first;
 
 	read.count = 0;
+	read.plaster_count = 0;
 	loading.draft = &read;
 	loading.skipped = 0;
 	if (!wb_ini_parse_file(path, read_construction_key, &loading) || read.count == 0)
@@ -1553,9 +1587,19 @@ bool wb_build_load(wb_build_t *build, const wb_world_t *world, const char *path,
 	if (!inserting)
 	{
 		build->draft.count = 0;
+		build->draft.plaster_count = 0;
 	}
 	// (its foot's middle on the ground at the point)
 	ground = wb_world_terrain_height(world, point[0], point[2]);
+	for (int p = 0; p < read.plaster_count && build->draft.plaster_count < WB_DRAFT_PLASTER_MAX; p++)
+	{
+		wreck_file_plaster_t *panel = &build->draft.plaster[build->draft.plaster_count++];
+
+		*panel = read.plaster[p];
+		panel->position[0] += point[0];
+		panel->position[1] += ground;
+		panel->position[2] += point[2];
+	}
 	first = build->draft.count;
 	for (int p = 0; p < read.count; p++)
 	{

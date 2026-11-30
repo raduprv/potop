@@ -74,6 +74,7 @@
 #include "wb_build.h"
 #include "wb_module.h"
 #include "wb_debris.h"
+#include "wb_plaster.h"
 #include "wb_effects.h"
 #include "wb_ini.h"
 #include "wb_math.h"
@@ -706,6 +707,11 @@ static void draw_world(wb_render_t *render, const wb_world_t *world, const float
 			wb_render_add(render, WB_MESH_BOX, position, rotation, scale, leaf->color);
 		}
 	}
+	// Plaster over the frames (only looks, as the meshes: not with F9)
+	if (!show_pieces_only)
+	{
+		wb_plaster_draw(world, render);
+	}
 	for (int i = 0; i < WB_BALLS_MAX; i++)
 	{
 		const wb_ball_t *ball = &world->balls[i];
@@ -869,6 +875,7 @@ static void start_blast_effects(wb_world_t *world, wb_effects_t *effects, wb_deb
 	{
 		wb_effects_start(effects, blasts[i], blasts[i][3]);
 	}
+	wb_plaster_blasts(world, (const float (*)[4])blasts, count, debris);
 	wb_debris_watch(debris, world, (const float (*)[4])blasts, count, particles);
 }
 
@@ -1367,6 +1374,7 @@ static int run_shot(const options_t *options)
 		emit_fire_particles(world, particles, 1.0f / (float)WB_WORLD_STEPS_PER_SECOND);
 		wb_particles_update(particles, 1.0f / (float)WB_WORLD_STEPS_PER_SECOND);
 		wb_debris_update(debris, world, 1.0f / (float)WB_WORLD_STEPS_PER_SECOND);
+		wb_plaster_update(world, debris, particles);
 		if (options->trace && world->frame_index % (WB_WORLD_STEPS_PER_SECOND / 2) == 0)
 		{
 			print_fastest_piece(world);
@@ -2278,6 +2286,7 @@ static int run_window(const options_t *options)
 			emit_fire_particles(world, particles, (float)seconds * (slow ? 0.25f : 1.0f));
 			wb_particles_update(particles, (float)seconds * (slow ? 0.25f : 1.0f));
 			wb_debris_update(debris, world, (float)seconds * (slow ? 0.25f : 1.0f));
+			wb_plaster_update(world, debris, particles);
 		}
 		aiming = wb_world_cast_ray(world, camera.position, aim_direction, 200.0f, aim_point);
 		update_skins(render, world);

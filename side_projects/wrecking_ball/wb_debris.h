@@ -54,6 +54,9 @@ void wb_debris_clear(wb_debris_t *debris);
 // into particles, if given); blasts (x, y, z, kilograms, as
 // wb_world_take_blasts gives them) throw them off
 void wb_debris_watch(wb_debris_t *debris, const wb_world_t *world, const float blasts[][4], int blast_count, wb_particles_t *particles);
+// One shard more, thrown from a place (half its sizes: y its thinnest)
+void wb_debris_throw(wb_debris_t *debris, const float position[3], const float velocity[3], const float rotation[4], const float half_extents[3],
+	uint32_t color);
 void wb_debris_update(wb_debris_t *debris, const wb_world_t *world, float seconds);
 void wb_debris_draw(const wb_debris_t *debris, wb_render_t *render);
 

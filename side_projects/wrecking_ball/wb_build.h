@@ -19,8 +19,10 @@
 #include "wb_nuklear.h"
 #include "wb_render.h"
 #include "wb_world.h"
+#include "wreck_file.h"
 
 #define WB_DRAFT_PIECES_MAX 1024
+#define WB_DRAFT_PLASTER_MAX 128         // plaster panels a draft (only looks: wb_plaster.h)
 #define WB_PRESETS_MAX 64
 #define WB_UNDO_STEPS 64
 #define WB_BUILD_GRID_METERS 0.05f
@@ -59,6 +61,8 @@ typedef struct
 {
 	wb_draft_piece_t pieces[WB_DRAFT_PIECES_MAX];
 	int count;
+	wreck_file_plaster_t plaster[WB_DRAFT_PLASTER_MAX]; // in the world, as the pieces
+	int plaster_count;
 } wb_draft_t;
 
 typedef struct

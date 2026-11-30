@@ -1,0 +1,520 @@
+// wb_plaster.c - plaster boards over a building's frame, only looks (see
+// wb_plaster.h)
+
+#include "wb_plaster.h"
+
+#include <SDL3/SDL.h>
+
+#define PLASTER_COLOR 0xe6e0d4u
+#define PLASTER_CHARRED_COLOR 0x3a3430u
+#define PLASTER_HOLD_METERS 1.2f        // what stands farther than this behind a bit does not hold it
+#define PLASTER_DUST_SHARE 0.15f        // of the bits that fall, a puff of dust each
+
+typedef struct
+{
+	int holder;                        // the piece holding it, -1: none (it falls at once)
+	float local_position[3];           // its middle in the holder's frame, as put up
+	float local_rotation[4];
+	float holder_sizes[3];             // the holder's half sizes as put up (a log: its half length): cut, it falls
+	float half_extents[3];             // across, up, half the board's thickness
+	float position[3];                 // where it is now
+	float rotation[4];
+	int beside[2];                     // the next bit across and up on its panel, -1: none
+	float beside_rest[2];              // how far they were apart as put up
+	uint32_t color;
+	bool fallen;
+} plaster_cell_t;
+
+struct wb_plaster_s
+{
+	plaster_cell_t *cells;
+	int count;
+	int left;                          // not fallen yet
+	uint32_t random_state;
+	float ball_places[WB_BALLS_MAX][3]; // where each ball was at the last update
+	bool ball_known[WB_BALLS_MAX];
+};
+
+static float random_unit(wb_plaster_t *plaster)
+{
+	plaster->random_state = plaster->random_state * 1664525u + 1013904223u;
+	return (float)(plaster->random_state >> 8) / 16777216.0f;
+}
+
+static float random_between(wb_plaster_t *plaster, float low, float high)
+{
+	return low + (high - low) * random_unit(plaster);
+}
+
+static uint32_t scale_color(uint32_t color, float factor)
+{
+	uint32_t result = 0;
+
+	for (int shift = 0; shift <= 16; shift += 8)
+	{
+		float channel = (float)((color >> shift) & 0xff) * factor;
+
+		result |= (uint32_t)SDL_clamp(channel, 0.0f, 255.0f) << shift;
+	}
+	return result;
+}
+
+// How far a point is from a piece (0 inside it)
+static float distance_to_piece(const wreck_model_t *model, int piece_index, b3Vec3 point)
+{
+	const wreck_piece_t *piece = &model->pieces[piece_index];
+	b3Transform transform = wreck_model_piece_transform(model, piece_index);
+	b3Vec3 local = b3InvTransformPoint(transform, point);
+
+	if (piece->shape == WRECK_PIECE_LOG)
+	{
+		float along = SDL_clamp(local.x, -piece->half_length, piece->half_length);
+		float across = SDL_sqrtf(local.y * local.y + local.z * local.z) - piece->radius;
+
+		return SDL_sqrtf((local.x - along) * (local.x - along) + SDL_max(across, 0.0f) * SDL_max(across, 0.0f));
+	}
+	else
+	{
+		b3Vec3 nearest;
+
+		nearest.x = SDL_clamp(local.x, -piece->half_extents.x, piece->half_extents.x);
+		nearest.y = SDL_clamp(local.y, -piece->half_extents.y, piece->half_extents.y);
+		nearest.z = SDL_clamp(local.z, -piece->half_extents.z, piece->half_extents.z);
+		return b3Length(b3Sub(local, nearest));
+	}
+}
+
+static void piece_sizes(const wreck_piece_t *piece, float sizes[3])
+{
+	if (piece->shape == WRECK_PIECE_LOG)
+	{
+		sizes[0] = piece->half_length;
+		sizes[1] = piece->radius;
+		sizes[2] = 0.0f;
+	}
+	else
+	{
+		sizes[0] = piece->half_extents.x;
+		sizes[1] = piece->half_extents.y;
+		sizes[2] = piece->half_extents.z;
+	}
+}
+
+// The piece that holds a bit: the nearest behind it (from a little behind
+// its back face), -1 if nothing is near
+static int find_holder(const wreck_model_t *model, b3Vec3 middle, b3Vec3 out, float thickness)
+{
+	b3Vec3 probe = b3Sub(middle, b3MulSV(0.5f * thickness + 0.02f, out));
+	float nearest = PLASTER_HOLD_METERS;
+	int found = -1;
+
+	for (int p = 0; p < model->piece_count; p++)
+	{
+		const wreck_piece_t *piece = &model->pieces[p];
+		b3Vec3 away;
+		float distance;
+
+		if (piece->group == WRECK_GONE || piece->crushed)
+		{
+			continue;
+		}
+		// (only what is behind it, not what stands in front)
+		away = b3Sub(wreck_model_piece_transform(model, p).p, middle);
+		if (b3Dot(away, out) > 0.0f)
+		{
+			continue;
+		}
+		distance = distance_to_piece(model, p, probe);
+		if (distance < nearest)
+		{
+			nearest = distance;
+			found = p;
+		}
+	}
+	return found;
+}
+
+wb_plaster_t *wb_plaster_create(const wb_world_t *world, const wreck_model_t *model, const wreck_file_plaster_t *panels, int count)
+{
+	wb_plaster_t *plaster = SDL_calloc(1, sizeof(*plaster));
+	float cell_size = world->plaster_cell_size;
+	int total = 0;
+
+	if (plaster == NULL)
+	{
+		return NULL;
+	}
+	for (int i = 0; i < count; i++)
+	{
+		int across = (int)SDL_ceilf(2.0f * panels[i].half_size[0] / cell_size);
+		int up = (int)SDL_ceilf(2.0f * panels[i].half_size[1] / cell_size);
+
+		total += SDL_max(across, 1) * SDL_max(up, 1);
+	}
+	plaster->cells = SDL_calloc((size_t)SDL_max(total, 1), sizeof(plaster_cell_t));
+	if (plaster->cells == NULL)
+	{
+		SDL_free(plaster);
+		return NULL;
+	}
+	plaster->random_state = 0x9e3779b9u;
+	for (int i = 0; i < count; i++)
+	{
+		const wreck_file_plaster_t *panel = &panels[i];
+		b3Quat turn = { { panel->rotation[0], panel->rotation[1], panel->rotation[2] }, panel->rotation[3] };
+		b3Vec3 middle = { panel->position[0], panel->position[1], panel->position[2] };
+		b3Vec3 across_axis = b3RotateVector(turn, (b3Vec3){ 1.0f, 0.0f, 0.0f });
+		b3Vec3 up_axis = b3RotateVector(turn, (b3Vec3){ 0.0f, 1.0f, 0.0f });
+		b3Vec3 out = b3RotateVector(turn, (b3Vec3){ 0.0f, 0.0f, 1.0f });
+		int across = SDL_max((int)SDL_ceilf(2.0f * panel->half_size[0] / cell_size), 1);
+		int up = SDL_max((int)SDL_ceilf(2.0f * panel->half_size[1] / cell_size), 1);
+		float cell_half_across = panel->half_size[0] / (float)across;
+		float cell_half_up = panel->half_size[1] / (float)up;
+		int first = plaster->count;
+
+		for (int v = 0; v < up; v++)
+		{
+			for (int u = 0; u < across; u++)
+			{
+				plaster_cell_t *cell = &plaster->cells[plaster->count++];
+				float offset_across = -panel->half_size[0] + (2.0f * (float)u + 1.0f) * cell_half_across;
+				float offset_up = -panel->half_size[1] + (2.0f * (float)v + 1.0f) * cell_half_up;
+				b3Vec3 place = b3Add(middle, b3Add(b3MulSV(offset_across, across_axis), b3MulSV(offset_up, up_axis)));
+
+				cell->half_extents[0] = cell_half_across;
+				cell->half_extents[1] = cell_half_up;
+				cell->half_extents[2] = 0.5f * panel->thickness;
+				cell->position[0] = place.x;
+				cell->position[1] = place.y;
+				cell->position[2] = place.z;
+				SDL_memcpy(cell->rotation, panel->rotation, sizeof(cell->rotation));
+				cell->beside[0] = u + 1 < across ? first + v * across + u + 1 : -1;
+				cell->beside[1] = v + 1 < up ? first + (v + 1) * across + u : -1;
+				cell->beside_rest[0] = 2.0f * cell_half_across;
+				cell->beside_rest[1] = 2.0f * cell_half_up;
+				cell->color = scale_color(PLASTER_COLOR, random_between(plaster, 0.97f, 1.03f));
+				cell->holder = find_holder(model, place, out, panel->thickness);
+				if (cell->holder >= 0)
+				{
+					b3Transform holder = wreck_model_piece_transform(model, cell->holder);
+					b3Vec3 local = b3InvTransformPoint(holder, place);
+					b3Quat local_turn = b3MulQuat(b3Conjugate(holder.q), turn);
+
+					cell->local_position[0] = local.x;
+					cell->local_position[1] = local.y;
+					cell->local_position[2] = local.z;
+					cell->local_rotation[0] = local_turn.v.x;
+					cell->local_rotation[1] = local_turn.v.y;
+					cell->local_rotation[2] = local_turn.v.z;
+					cell->local_rotation[3] = local_turn.s;
+					piece_sizes(&model->pieces[cell->holder], cell->holder_sizes);
+				}
+			}
+		}
+	}
+	plaster->left = plaster->count;
+	return plaster;
+}
+
+void wb_plaster_free(wb_plaster_t *plaster)
+{
+	if (plaster != NULL)
+	{
+		SDL_free(plaster->cells);
+		SDL_free(plaster);
+	}
+}
+
+// A bit off the wall, to debris, thrown at a speed (a puff of dust now
+// and then)
+static void fall(wb_plaster_t *plaster, plaster_cell_t *cell, const float velocity[3], bool charred, wb_debris_t *debris, wb_particles_t *particles)
+{
+	// (the shard's thinnest side, its y, out of the wall: the bit's own z)
+	const float to_shard[4] = { 0.70710678f, 0.0f, 0.0f, 0.70710678f };
+	b3Quat turn = b3MulQuat((b3Quat){ { cell->rotation[0], cell->rotation[1], cell->rotation[2] }, cell->rotation[3] },
+		(b3Quat){ { to_shard[0], to_shard[1], to_shard[2] }, to_shard[3] });
+	const float rotation[4] = { turn.v.x, turn.v.y, turn.v.z, turn.s };
+	const float half_extents[3] = { cell->half_extents[0] * random_between(plaster, 0.7f, 1.0f), cell->half_extents[2],
+		cell->half_extents[1] * random_between(plaster, 0.7f, 1.0f) };
+	float thrown[3];
+
+	if (cell->fallen)
+	{
+		return;
+	}
+	cell->fallen = true;
+	plaster->left--;
+	for (int k = 0; k < 3; k++)
+	{
+		thrown[k] = velocity[k] + random_between(plaster, -0.4f, 0.4f);
+	}
+	if (debris != NULL)
+	{
+		wb_debris_throw(debris, cell->position, thrown, rotation, half_extents, charred ? PLASTER_CHARRED_COLOR : cell->color);
+	}
+	if (particles != NULL && random_unit(plaster) < PLASTER_DUST_SHARE)
+	{
+		wb_particles_emit(particles, WB_PARTICLE_DUST, cell->position, 0.4f);
+	}
+}
+
+// Whether a slice of the piece holding a bit burns near it
+static bool burning_behind(const wreck_model_t *model, const plaster_cell_t *cell, float reach)
+{
+	const wreck_piece_t *piece = &model->pieces[cell->holder];
+	b3Vec3 place = { cell->position[0], cell->position[1], cell->position[2] };
+
+	for (int slice = 0; slice < piece->fire_slice_count; slice++)
+	{
+		if (piece->heat[slice] >= 1.0f || piece->burnt[slice] > 0.0f)
+		{
+			b3Vec3 burning = wreck_model_fire_slice_place(model, cell->holder, slice);
+
+			if (b3Length(b3Sub(burning, place)) < reach + SDL_max(cell->half_extents[0], cell->half_extents[1]))
+			{
+				return true;
+			}
+		}
+	}
+	return false;
+}
+
+// A building's bits moved with what holds them; those whose holder went,
+// was cut or burns fall
+static void follow_holders(wb_plaster_t *plaster, const wb_world_t *world, const wreck_model_t *model, wb_debris_t *debris,
+	wb_particles_t *particles)
+{
+	const float still[3] = { 0.0f, 0.0f, 0.0f };
+
+	for (int i = 0; i < plaster->count; i++)
+	{
+		plaster_cell_t *cell = &plaster->cells[i];
+		const wreck_piece_t *piece;
+		float sizes[3];
+		b3Transform holder;
+		b3Vec3 place;
+		b3Quat turn;
+
+		if (cell->fallen)
+		{
+			continue;
+		}
+		if (cell->holder < 0 || cell->holder >= model->piece_count)
+		{
+			fall(plaster, cell, still, false, debris, particles);
+			continue;
+		}
+		piece = &model->pieces[cell->holder];
+		piece_sizes(piece, sizes);
+		if (piece->group == WRECK_GONE || piece->crushed || wb_world_piece_fallen(model, cell->holder) || sizes[0] != cell->holder_sizes[0]
+			|| sizes[1] != cell->holder_sizes[1] || sizes[2] != cell->holder_sizes[2])
+		{
+			fall(plaster, cell, still, false, debris, particles);
+			continue;
+		}
+		holder = wreck_model_piece_transform(model, cell->holder);
+		place = b3TransformPoint(holder, (b3Vec3){ cell->local_position[0], cell->local_position[1], cell->local_position[2] });
+		turn = b3MulQuat(holder.q, (b3Quat){ { cell->local_rotation[0], cell->local_rotation[1], cell->local_rotation[2] }, cell->local_rotation[3] });
+		cell->position[0] = place.x;
+		cell->position[1] = place.y;
+		cell->position[2] = place.z;
+		cell->rotation[0] = turn.v.x;
+		cell->rotation[1] = turn.v.y;
+		cell->rotation[2] = turn.v.z;
+		cell->rotation[3] = turn.s;
+		if (model->any_fire && burning_behind(model, cell, world->plaster_fire_reach))
+		{
+			fall(plaster, cell, still, true, debris, particles);
+		}
+	}
+}
+
+// Bits beside each other held by different pieces that moved apart (or
+// into each other): the plaster cracks there, both fall
+static void crack(wb_plaster_t *plaster, const wb_world_t *world, wb_debris_t *debris, wb_particles_t *particles)
+{
+	const float still[3] = { 0.0f, 0.0f, 0.0f };
+
+	for (int i = 0; i < plaster->count; i++)
+	{
+		plaster_cell_t *cell = &plaster->cells[i];
+
+		for (int side = 0; side < 2; side++)
+		{
+			plaster_cell_t *other;
+			float apart[3];
+			float distance;
+
+			if (cell->fallen || cell->beside[side] < 0)
+			{
+				continue;
+			}
+			other = &plaster->cells[cell->beside[side]];
+			if (other->fallen || other->holder == cell->holder)
+			{
+				continue;
+			}
+			for (int k = 0; k < 3; k++)
+			{
+				apart[k] = other->position[k] - cell->position[k];
+			}
+			distance = SDL_sqrtf(apart[0] * apart[0] + apart[1] * apart[1] + apart[2] * apart[2]);
+			if (SDL_fabsf(distance - cell->beside_rest[side]) > world->plaster_crack_meters)
+			{
+				fall(plaster, cell, still, false, debris, particles);
+				fall(plaster, other, still, false, debris, particles);
+			}
+		}
+	}
+}
+
+// The balls that went through bits since the last update: those bits, and
+// the ones round where it went, knocked off with it
+static void balls_through(wb_plaster_t *plaster, const wb_world_t *world, wb_debris_t *debris, wb_particles_t *particles)
+{
+	for (int b = 0; b < WB_BALLS_MAX; b++)
+	{
+		const wb_ball_t *ball = &world->balls[b];
+		b3Vec3 now;
+		b3Vec3 velocity;
+		float before[3];
+		float reach;
+
+		if (!ball->used || !b3Body_IsValid(ball->body))
+		{
+			plaster->ball_known[b] = false;
+			continue;
+		}
+		now = b3Body_GetPosition(ball->body);
+		velocity = b3Body_GetLinearVelocity(ball->body);
+		if (!plaster->ball_known[b])
+		{
+			plaster->ball_known[b] = true;
+			plaster->ball_places[b][0] = now.x;
+			plaster->ball_places[b][1] = now.y;
+			plaster->ball_places[b][2] = now.z;
+			continue;
+		}
+		SDL_memcpy(before, plaster->ball_places[b], sizeof(before));
+		plaster->ball_places[b][0] = now.x;
+		plaster->ball_places[b][1] = now.y;
+		plaster->ball_places[b][2] = now.z;
+		reach = ball->radius * world->plaster_hole_scale;
+		for (int i = 0; i < plaster->count; i++)
+		{
+			plaster_cell_t *cell = &plaster->cells[i];
+			b3Quat turn;
+			b3Vec3 out;
+			b3Vec3 middle;
+			float from_side;
+			float to_side;
+			float t;
+			b3Vec3 through;
+			b3Vec3 local;
+			const float thrown[3] = { 0.4f * velocity.x, 0.4f * velocity.y, 0.4f * velocity.z };
+
+			if (cell->fallen)
+			{
+				continue;
+			}
+			turn = (b3Quat){ { cell->rotation[0], cell->rotation[1], cell->rotation[2] }, cell->rotation[3] };
+			out = b3RotateVector(turn, (b3Vec3){ 0.0f, 0.0f, 1.0f });
+			middle = (b3Vec3){ cell->position[0], cell->position[1], cell->position[2] };
+			from_side = b3Dot(b3Sub((b3Vec3){ before[0], before[1], before[2] }, middle), out);
+			to_side = b3Dot(b3Sub(now, middle), out);
+			// (went through its plane, or is touching it)
+			if ((from_side > ball->radius && to_side > ball->radius) || (from_side < -ball->radius && to_side < -ball->radius))
+			{
+				continue;
+			}
+			t = SDL_fabsf(from_side - to_side) > 1e-6f ? SDL_clamp(from_side / (from_side - to_side), 0.0f, 1.0f) : 1.0f;
+			through = b3Add((b3Vec3){ before[0], before[1], before[2] }, b3MulSV(t, b3Sub(now, (b3Vec3){ before[0], before[1], before[2] })));
+			local = b3InvRotateVector(turn, b3Sub(through, middle));
+			if (SDL_fabsf(local.x) < cell->half_extents[0] + reach && SDL_fabsf(local.y) < cell->half_extents[1] + reach)
+			{
+				fall(plaster, cell, thrown, false, debris, particles);
+			}
+		}
+	}
+}
+
+void wb_plaster_update(wb_world_t *world, wb_debris_t *debris, wb_particles_t *particles)
+{
+	for (int b = 0; b < WB_BUILDINGS_MAX; b++)
+	{
+		wb_building_t *building = &world->buildings[b];
+		wb_plaster_t *plaster = building->plaster;
+
+		if (!building->used || plaster == NULL || plaster->left == 0)
+		{
+			continue;
+		}
+		follow_holders(plaster, world, building->model, debris, particles);
+		crack(plaster, world, debris, particles);
+		balls_through(plaster, world, debris, particles);
+	}
+}
+
+void wb_plaster_blasts(wb_world_t *world, const float blasts[][4], int blast_count, wb_debris_t *debris)
+{
+	for (int b = 0; b < WB_BUILDINGS_MAX; b++)
+	{
+		wb_building_t *building = &world->buildings[b];
+		wb_plaster_t *plaster = building->plaster;
+
+		if (!building->used || plaster == NULL || plaster->left == 0)
+		{
+			continue;
+		}
+		for (int k = 0; k < blast_count; k++)
+		{
+			float size = SDL_powf(SDL_max(blasts[k][3], 0.0f), 1.0f / 3.0f);
+			float reach = world->plaster_blast_reach * size;
+
+			for (int i = 0; i < plaster->count; i++)
+			{
+				plaster_cell_t *cell = &plaster->cells[i];
+				float away[3] = { cell->position[0] - blasts[k][0], cell->position[1] - blasts[k][1], cell->position[2] - blasts[k][2] };
+				float distance = SDL_sqrtf(away[0] * away[0] + away[1] * away[1] + away[2] * away[2]);
+				float speed;
+				float thrown[3];
+
+				// (all of it in the near half of the reach, then fewer and
+				// fewer out to its end)
+				if (cell->fallen || distance > reach || random_unit(plaster) > 2.0f * (1.0f - distance / SDL_max(reach, 1e-4f)))
+				{
+					continue;
+				}
+				speed = SDL_min(14.0f, 8.0f * size / SDL_max(distance, 0.7f));
+				for (int c = 0; c < 3; c++)
+				{
+					thrown[c] = away[c] / SDL_max(distance, 1e-4f) * speed;
+				}
+				fall(plaster, cell, thrown, false, debris, NULL);
+			}
+		}
+	}
+}
+
+void wb_plaster_draw(const wb_world_t *world, wb_render_t *render)
+{
+	for (int b = 0; b < WB_BUILDINGS_MAX; b++)
+	{
+		const wb_building_t *building = &world->buildings[b];
+		const wb_plaster_t *plaster = building->plaster;
+
+		if (!building->used || plaster == NULL)
+		{
+			continue;
+		}
+		for (int i = 0; i < plaster->count; i++)
+		{
+			const plaster_cell_t *cell = &plaster->cells[i];
+
+			if (!cell->fallen)
+			{
+				wb_render_add(render, WB_MESH_BOX, cell->position, cell->rotation, cell->half_extents, cell->color);
+			}
+		}
+	}
+}

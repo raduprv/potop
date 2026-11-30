@@ -3200,6 +3200,94 @@ static void make_test_quarters(making_t *making)
 }
 
 // ---------------------------------------------------------------------------
+// The plaster test: a cube of beams, plastered
+
+// A plaster panel into the draft: its middle (above the ground), its turn
+// (its own x across, y up, z out of its face), its half sizes and thickness
+static void add_plaster(making_t *making, float x, float y, float z, const float rotation[4], float half_width, float half_height,
+	float thickness)
+{
+	wreck_file_plaster_t *panel;
+
+	if (making->draft->plaster_count >= WB_DRAFT_PLASTER_MAX)
+	{
+		return;
+	}
+	panel = &making->draft->plaster[making->draft->plaster_count++];
+	panel->position[0] = x;
+	panel->position[1] = making->ground + y;
+	panel->position[2] = z;
+	SDL_memcpy(panel->rotation, rotation, sizeof(panel->rotation));
+	panel->half_size[0] = half_width;
+	panel->half_size[1] = half_height;
+	panel->thickness = thickness;
+}
+
+// A three meter cube: a sill round its foot, a post at each corner and one
+// in the middle of each side, a head beam round its top, joists across the
+// top; plaster boards over each side, outside and in, and under the joists
+static void make_plaster_cube(making_t *making)
+{
+	const float side = 3.0f;
+	const float beam = 0.15f;
+	const float height = 3.0f;
+	const float board = 0.0125f;
+	const float half = 0.5f * side;
+	const float post_height = height - 2.0f * beam;
+	// (each side's face, turned so that its own z looks out: +z, +x, -z, -x)
+	const float faces[4][4] = {
+		{ 0.0f, 0.0f, 0.0f, 1.0f },
+		{ 0.0f, 0.70710678f, 0.0f, 0.70710678f },
+		{ 0.0f, 1.0f, 0.0f, 0.0f },
+		{ 0.0f, -0.70710678f, 0.0f, 0.70710678f },
+	};
+	const float outward[4][2] = { { 0.0f, 1.0f }, { 1.0f, 0.0f }, { 0.0f, -1.0f }, { -1.0f, 0.0f } };
+	const float down[4] = { 0.70710678f, 0.0f, 0.0f, 0.70710678f };
+
+	// Sills and head beams: two sides the whole length, two between them
+	for (int level = 0; level < 2; level++)
+	{
+		float y = level == 0 ? 0.5f * beam : height - 0.5f * beam;
+
+		add_box(making, WRECK_MATERIAL_WOOD, side, beam, beam, 0.0f, y, half - 0.5f * beam);
+		add_box(making, WRECK_MATERIAL_WOOD, side, beam, beam, 0.0f, y, -half + 0.5f * beam);
+		add_box(making, WRECK_MATERIAL_WOOD, beam, beam, side - 2.0f * beam, half - 0.5f * beam, y, 0.0f);
+		add_box(making, WRECK_MATERIAL_WOOD, beam, beam, side - 2.0f * beam, -half + 0.5f * beam, y, 0.0f);
+	}
+	// Posts: at the corners and in the middle of each side
+	for (int i = -1; i <= 1; i++)
+	{
+		for (int j = -1; j <= 1; j++)
+		{
+			if (i == 0 && j == 0)
+			{
+				continue;
+			}
+			add_box(making, WRECK_MATERIAL_WOOD, beam, post_height, beam, (float)i * (half - 0.5f * beam), beam + 0.5f * post_height,
+				(float)j * (half - 0.5f * beam));
+		}
+	}
+	// Joists across the top, between the head beams
+	for (int i = 1; i < 5; i++)
+	{
+		float x = -half + side * (float)i / 5.0f;
+
+		add_box(making, WRECK_MATERIAL_WOOD, 0.1f, beam, side - 2.0f * beam, x, height - 0.5f * beam, 0.0f);
+	}
+	// Plaster over each side: outside the whole side, inside between the
+	// corner posts, sill and head beam; and a ceiling under the joists
+	for (int f = 0; f < 4; f++)
+	{
+		float outside = half + 0.5f * board;
+		float inside = half - beam - 0.5f * board;
+
+		add_plaster(making, outward[f][0] * outside, 0.5f * height, outward[f][1] * outside, faces[f], half, 0.5f * height, board);
+		add_plaster(making, outward[f][0] * inside, 0.5f * height, outward[f][1] * inside, faces[(f + 2) % 4], half - beam, 0.5f * height - beam, board);
+	}
+	add_plaster(making, 0.0f, height - beam - 0.5f * board, 0.0f, down, half - beam, half - beam, board);
+}
+
+// ---------------------------------------------------------------------------
 
 // The modules by name ("test_" ones are not buildings: left out of the
 // window's list)
@@ -3226,6 +3314,7 @@ static const struct
 	{ "longhouse", make_longhouse },
 	{ "bridge", make_bridge },
 	{ "skyscraper", make_skyscraper },
+	{ "plaster_cube", make_plaster_cube },
 	{ "test_quarters", make_test_quarters },
 };
 

@@ -8,6 +8,7 @@
 #include "stb_image.h"
 #include "wb_ini.h"
 #include "wb_tree.h"
+#include "wb_plaster.h"
 #include "wreck_file.h"
 
 
@@ -156,6 +157,36 @@ bool wb_world_set_setting(void *user, const char *section, const char *key, cons
 		}
 		return true;
 	}
+	if (SDL_strcmp(section, "plaster") == 0)
+	{
+		float number = (float)SDL_atof(value);
+
+		if (SDL_strcmp(key, "cell_size") == 0)
+		{
+			world->plaster_cell_size = number > 0.02f ? number : 0.02f;
+		}
+		else if (SDL_strcmp(key, "crack_meters") == 0)
+		{
+			world->plaster_crack_meters = number;
+		}
+		else if (SDL_strcmp(key, "blast_reach") == 0)
+		{
+			world->plaster_blast_reach = number;
+		}
+		else if (SDL_strcmp(key, "hole_scale") == 0)
+		{
+			world->plaster_hole_scale = number;
+		}
+		else if (SDL_strcmp(key, "fire_reach") == 0)
+		{
+			world->plaster_fire_reach = number;
+		}
+		else
+		{
+			return false;
+		}
+		return true;
+	}
 	if (SDL_strcmp(section, "looks") == 0 || SDL_strcmp(section, "cuts") == 0 || SDL_strcmp(section, "interface") == 0)
 	{
 		return true;
@@ -175,6 +206,11 @@ bool wb_world_create(wb_world_t *world, const char *settings_path)
 	wreck_settings_default(&world->settings);
 	world->tree_landing_softness = -1.0f;
 	world->tree_self_softness = -1.0f;
+	world->plaster_cell_size = 0.2f;
+	world->plaster_crack_meters = 0.01f;
+	world->plaster_blast_reach = 2.5f;
+	world->plaster_hole_scale = 1.3f;
+	world->plaster_fire_reach = 0.5f;
 	if (settings_path != NULL && !wb_ini_parse_file(settings_path, wb_world_set_setting, world))
 	{
 		SDL_Log("World: no %s, the model's own numbers", settings_path);
@@ -226,6 +262,8 @@ static void clear_balls(wb_world_t *world)
 
 static void free_building(wb_building_t *building)
 {
+	wb_plaster_free(building->plaster);
+	building->plaster = NULL;
 	SDL_free(building->skin_vertices);
 	SDL_free(building->skin_indices);
 	SDL_free(building->skin_anchors);
@@ -380,6 +418,19 @@ void wb_world_end_building(wb_world_t *world, int number)
 		return;
 	}
 	finish_building(world, building);
+}
+
+void wb_world_plaster_building(wb_world_t *world, int number, const wreck_file_plaster_t *panels, int count)
+{
+	wb_building_t *building;
+
+	if (number < 0 || number >= WB_BUILDINGS_MAX || !world->buildings[number].used)
+	{
+		return;
+	}
+	building = &world->buildings[number];
+	wb_plaster_free(building->plaster);
+	building->plaster = count > 0 ? wb_plaster_create(world, building->model, panels, count) : NULL;
 }
 
 void wb_world_remove_building(wb_world_t *world, int number)
@@ -1021,6 +1072,15 @@ int wb_world_add_building(wb_world_t *world, const char *path, float x, float z,
 	read_leaves(building, path, origin, turn);
 	read_skin(building, path, origin, turn);
 	finish_building(world, building);
+	{
+		static wreck_file_plaster_t panels[WB_PLASTER_PANELS_MAX];
+		int panel_count = wreck_file_read_plaster(path, origin, turn, panels, WB_PLASTER_PANELS_MAX);
+
+		if (panel_count > 0)
+		{
+			building->plaster = wb_plaster_create(world, building->model, panels, panel_count);
+		}
+	}
 	SDL_Log("World: %s at (%.1f, %.1f): %d pieces, %d links", path, (double)x, (double)z, building->model->piece_count,
 		building->model->link_count);
 	if (unread_lines > 0)

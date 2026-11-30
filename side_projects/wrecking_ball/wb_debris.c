@@ -288,6 +288,23 @@ static void shatter(wb_debris_t *debris, const wreck_model_t *model, int piece_i
 	}
 }
 
+void wb_debris_throw(wb_debris_t *debris, const float position[3], const float velocity[3], const float rotation[4], const float half_extents[3],
+	uint32_t color)
+{
+	wb_shard_t *shard = new_shard(debris);
+
+	SDL_memcpy(shard->position, position, sizeof(shard->position));
+	SDL_memcpy(shard->velocity, velocity, sizeof(shard->velocity));
+	SDL_memcpy(shard->rotation, rotation, sizeof(shard->rotation));
+	SDL_memcpy(shard->half_extents, half_extents, sizeof(shard->half_extents));
+	for (int k = 0; k < 3; k++)
+	{
+		shard->spin[k] = random_between(debris, -4.0f, 4.0f);
+	}
+	shard->yaw = random_between(debris, 0.0f, 2.0f * SDL_PI_F);
+	shard->color = color;
+}
+
 void wb_debris_watch(wb_debris_t *debris, const wb_world_t *world, const float blasts[][4], int blast_count, wb_particles_t *particles)
 {
 	for (int b = 0; b < WB_BUILDINGS_MAX; b++)
