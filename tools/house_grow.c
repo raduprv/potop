@@ -9857,7 +9857,31 @@ static uint32_t hash_u32_house(uint32_t value)
 // knobbly; then the joints worn into its edges as soft valleys, their
 // bottoms closed in (darker); its top a ledge back to the wall. Its two
 // ends on by reach. Its normals smooth across it all
+static void church_footing_surface_made(house_t *house, vec_t from, vec_t to, vec_t outward, float bottom, float top, float out, float reach_start,
+	float reach_end, uint32_t seed, float back, float u_offset);
+
+// (recorded as a part of stone: the wall of stone behind the face, as deep
+// as its ledge goes back)
 static void church_footing_surface(house_t *house, vec_t from, vec_t to, vec_t outward, float bottom, float top, float out, float reach_start,
+	float reach_end, uint32_t seed, float back, float u_offset)
+{
+	uint32_t first_vertex = (uint32_t)house->builder->mesh->vertex_count;
+	vec_t along = sub(to, from);
+	float depth = maximum_of(back, 0.1f);
+	frame_t frame;
+
+	frame.axis[0] = normalized(along);
+	frame.axis[1] = vec(0.0f, 1.0f, 0.0f);
+	frame.axis[2] = cross(frame.axis[0], frame.axis[1]);
+	frame.half[0] = 0.5f * length_of(along);
+	frame.half[1] = 0.5f * (top - bottom);
+	frame.half[2] = 0.5f * depth;
+	frame.center = add(scale(add(from, to), 0.5f), add(vec(0.0f, 0.5f * (top + bottom), 0.0f), scale(outward, -0.5f * depth + out)));
+	church_footing_surface_made(house, from, to, outward, bottom, top, out, reach_start, reach_end, seed, back, u_offset);
+	record_part(house->builder, HOUSE_PART_BOX, HOUSE_MATERIAL_FOOTING, &frame, first_vertex);
+}
+
+static void church_footing_surface_made(house_t *house, vec_t from, vec_t to, vec_t outward, float bottom, float top, float out, float reach_start,
 	float reach_end, uint32_t seed, float back, float u_offset)
 {
 	builder_t *builder = house->builder;

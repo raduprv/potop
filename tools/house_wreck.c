@@ -5,10 +5,12 @@
 // Pieces: a wall's logs (logs), the boxes of wood that are big enough to
 // bear anything (beams, boards, frames) and the roof's slopes (slabs of
 // wood), only those the house is drawn with (not its levels of detail's
-// stand-ins). The stone of the footing, the base and the chimney does not
-// move (its vertices are held by nothing: drawn where they are); under the
-// lowest logs of each way the walls run, blocks of stone a meter long, set
-// in the ground, carry them as the footing does.
+// stand-ins). The walls of stone (the footing's, the chimney's: their parts)
+// in bricks about 50 x 30 cm, as deep as the wall; none where wood goes
+// into the stone, none not standing on the ground brick on brick (a stack
+// above the roof: its stone stays where it is, held by nothing). Under the
+// lowest logs that do not lie on the footing's stone, blocks of stone up to
+// them. The chimney is linked to nothing but itself and the ground.
 //
 // Links, as WreckingBall's builder finds them (wb_build.c): two pieces whose
 // boxes come within a centimeter and a half of each other, at the middle
@@ -52,6 +54,7 @@ typedef struct
 	float center[3];
 	float axes[3][3];
 	float half[3];                     // a log: half its length, its radius, its radius
+	int structure;                     // stone: which thing of stone it is in (the footing 0, a chimney 1): no links between two
 } piece_t;
 
 typedef struct
@@ -236,6 +239,7 @@ static int make_pieces(const house_mesh_t *mesh, const bool *drawn, piece_t *pie
 			continue;
 		}
 		piece = &pieces[count];
+		piece->structure = 0;
 		piece->log = part->shape == HOUSE_PART_LOG;
 		piece->material = 0;
 		memcpy(piece->center, part->center, sizeof(piece->center));
@@ -246,15 +250,17 @@ static int make_pieces(const house_mesh_t *mesh, const bool *drawn, piece_t *pie
 	return count;
 }
 
-// Under each of the lowest logs (those not on the ground), a block of
-// stone from the ground up to it, as long as it and as wide: what the
-// footing does, for the physics
-static int add_footing(piece_t *pieces, int count)
+// Under each of the lowest logs of each way the walls run (a log cabin's
+// walls along X start half a log lower than those along Z), blocks of
+// stone a meter long or less, up from the footing's stone under them (or
+// the ground) to the log, where the log does not lie on stone already: what
+// the footing does, for the physics. The pieces before logs are the wood,
+// those from logs on the footing's bricks
+static int add_footing(piece_t *pieces, int count, int logs)
 {
-	// (the lowest course of each way the walls run: a log cabin's walls
-	// along X start half a log lower than those along Z)
 	float lowest[2] = { 1e30f, 1e30f };
-	int logs = count;
+	const float up[3] = { 0.0f, 1.0f, 0.0f };
+	int bricks = count;
 
 	for (int p = 0; p < logs; p++)
 	{
@@ -268,45 +274,175 @@ static int add_footing(piece_t *pieces, int count)
 	for (int p = 0; p < logs && count < WRECK_PIECES_MAX_WRITTEN; p++)
 	{
 		const piece_t *log = &pieces[p];
-		piece_t *block;
 		float level_axis[3] = { log->axes[0][0], 0.0f, log->axes[0][2] };
 		float length = sqrtf(dot3(level_axis, level_axis));
 		int way = fabsf(log->axes[0][0]) >= fabsf(log->axes[0][2]) ? 0 : 1;
 		float bottom = log->center[1] - log->half[1];
+		int blocks;
+		float block_half;
 
 		if (!log->log || bottom > lowest[way] + 0.05f || bottom < GROUND_METERS || length < 0.5f)
 		{
 			continue;
 		}
-		// (in blocks of a meter or less: one long block on the ground bends
-		// over its one link to it)
+		// (a meter or less each: one long block on the ground bends over its
+		// one link to it)
+		blocks = (int)ceilf(2.0f * log->half[0] * length / 1.0f);
+		block_half = log->half[0] * length / (float)blocks;
+		for (int k = 0; k < blocks && count < WRECK_PIECES_MAX_WRITTEN; k++)
 		{
-			int blocks = (int)ceilf(2.0f * log->half[0] * length / 1.0f);
-			float block_half = log->half[0] * length / (float)blocks;
+			float offset = -log->half[0] * length + block_half * (float)(2 * k + 1);
+			piece_t probe;
+			float floor_height = 0.0f;
 
-			for (int k = 0; k < blocks && count < WRECK_PIECES_MAX_WRITTEN; k++)
+			probe.log = false;
+			probe.material = 1;
+			probe.structure = 0;
+			for (int c = 0; c < 3; c++)
 			{
-				float offset = -log->half[0] * length + block_half * (float)(2 * k + 1);
+				probe.axes[0][c] = level_axis[c] / length;
+			}
+			probe.axes[1][0] = 0.0f;
+			probe.axes[1][1] = 1.0f;
+			probe.axes[1][2] = 0.0f;
+			cross3(probe.axes[0], probe.axes[1], probe.axes[2]);
+			probe.half[0] = block_half - 0.002f;
+			probe.half[2] = log->half[1];
+			probe.center[0] = log->center[0] + probe.axes[0][0] * offset;
+			probe.center[2] = log->center[2] + probe.axes[0][2] * offset;
+			// (the top of the footing's stone under it: what reaches up to
+			// no higher than the log's bottom)
+			probe.half[1] = 0.5f * (bottom + 0.06f + 1.0f);
+			probe.center[1] = bottom + 0.06f - probe.half[1];
+			for (int b = logs; b < bricks; b++)
+			{
+				float top = pieces[b].center[1] + reach_along(&pieces[b], up);
 
-				block = &pieces[count++];
-				block->log = false;
-				block->material = 1;
-				for (int c = 0; c < 3; c++)
+				if (pieces[b].structure == 0 && top <= bottom + 0.06f && boxes_touch(&probe, &pieces[b], 0.0f))
 				{
-					block->axes[0][c] = level_axis[c] / length;
+					floor_height = fmaxf(floor_height, top);
 				}
-				block->axes[1][0] = 0.0f;
-				block->axes[1][1] = 1.0f;
-				block->axes[1][2] = 0.0f;
-				cross3(block->axes[0], block->axes[1], block->axes[2]);
-				block->half[0] = block_half - 0.002f;
-				block->half[1] = 0.5f * bottom;
-				block->half[2] = log->half[1];
-				block->center[0] = log->center[0] + block->axes[0][0] * offset;
-				block->center[1] = block->half[1] - 0.002f;
-				block->center[2] = log->center[2] + block->axes[0][2] * offset;
+			}
+			if (floor_height >= bottom - 0.03f)
+			{
+				continue;
+			}
+			probe.half[1] = 0.5f * (bottom - floor_height);
+			probe.center[1] = floor_height + probe.half[1] - 0.002f;
+			pieces[count++] = probe;
+		}
+	}
+	return count;
+}
+
+// The stone parts (the footing's walls, the chimney's) in blocks as bricks
+// are: about BRICK_LENGTH along, BRICK_HEIGHT high, as deep as the wall
+// (two if it is deep); how many pieces there are now
+#define BRICK_LENGTH 0.5f
+#define BRICK_HEIGHT 0.3f
+
+static int add_bricks(const house_mesh_t *mesh, const bool *drawn, piece_t *pieces, int count)
+{
+	int wooden = count;
+
+	for (size_t p = 0; p < mesh->part_count; p++)
+	{
+		const house_part_t *part = &mesh->parts[p];
+		int counts[3];
+		bool seen = false;
+
+		for (uint32_t v = part->first_vertex; v < part->vertex_end && v < mesh->vertex_count && !seen; v++)
+		{
+			seen = drawn[v];
+		}
+		if (!still_material(part->material) || !seen || part->shape != HOUSE_PART_BOX)
+		{
+			continue;
+		}
+
+		counts[0] = (int)fmaxf(1.0f, roundf(2.0f * part->half[0] / BRICK_LENGTH));
+		counts[1] = (int)fmaxf(1.0f, roundf(2.0f * part->half[1] / BRICK_HEIGHT));
+		counts[2] = part->half[2] > BRICK_LENGTH * 0.75f ? 2 : 1;
+		for (int i = 0; i < counts[0]; i++)
+		{
+			for (int j = 0; j < counts[1]; j++)
+			{
+				for (int k = 0; k < counts[2] && count < WRECK_PIECES_MAX_WRITTEN; k++)
+				{
+					piece_t *brick = &pieces[count++];
+					const int index[3] = { i, j, k };
+					bool in_wood = false;
+
+					brick->log = false;
+					brick->material = 1;
+					// (a part reaching higher than a footing does is a chimney's)
+					brick->structure = part->center[1] + part->half[1] > 1.0f ? 1 : 0;
+					memcpy(brick->axes, part->axes, sizeof(brick->axes));
+					memcpy(brick->center, part->center, sizeof(brick->center));
+					for (int a = 0; a < 3; a++)
+					{
+						float size = part->half[a] / (float)counts[a];
+						float offset = -part->half[a] + size * (float)(2 * index[a] + 1);
+
+						// (a hair apart, so neighbours touch without
+						// overlapping)
+						brick->half[a] = size - 0.003f;
+						for (int c = 0; c < 3; c++)
+						{
+							brick->center[c] += part->axes[a][c] * offset;
+						}
+					}
+					// (a brick in the wood, a chimney's where a log or the roof
+					// goes into it, is left out: two pieces in one place push
+					// each other apart hard once they are not held together)
+					for (int w = 0; w < wooden && !in_wood; w++)
+					{
+						in_wood = boxes_touch(brick, &pieces[w], -0.01f);
+					}
+					if (in_wood)
+					{
+						count--;
+					}
+				}
 			}
 		}
+	}
+	// (only the bricks that stand on the ground, brick on brick: a stack
+	// above the roof, cut off by the bricks left out in it, would fall on
+	// it; its stone stays where it is instead)
+	{
+		static bool standing[WRECK_PIECES_MAX_WRITTEN];
+		const float up[3] = { 0.0f, 1.0f, 0.0f };
+		bool grew = true;
+		int kept = wooden;
+
+		for (int p = wooden; p < count; p++)
+		{
+			standing[p] = pieces[p].center[1] - reach_along(&pieces[p], up) <= GROUND_METERS;
+		}
+		while (grew)
+		{
+			grew = false;
+			for (int p = wooden; p < count; p++)
+			{
+				for (int q = wooden; q < count && !standing[p]; q++)
+				{
+					if (standing[q] && boxes_touch(&pieces[p], &pieces[q], TOUCH_METERS))
+					{
+						standing[p] = true;
+						grew = true;
+					}
+				}
+			}
+		}
+		for (int p = wooden; p < count; p++)
+		{
+			if (standing[p])
+			{
+				pieces[kept++] = pieces[p];
+			}
+		}
+		count = kept;
 	}
 	return count;
 }
@@ -413,6 +549,7 @@ bool house_write_wreck(const char *path, const house_mesh_t *mesh, const char *d
 	int *first_copy = malloc(mesh->vertex_count * sizeof(int));
 	wmesh_vertex_t *vertices = NULL;
 	bool *drawn = NULL;
+	int first_brick = 0;
 	int *next_copy = NULL;
 	uint32_t *indices = NULL;
 	size_t index_total = 0;
@@ -455,7 +592,13 @@ bool house_write_wreck(const char *path, const house_mesh_t *mesh, const char *d
 		written = false;
 		goto done;
 	}
-	piece_count = add_footing(pieces, piece_count);
+	{
+		int wooden = piece_count;
+
+		piece_count = add_bricks(mesh, drawn, pieces, piece_count);
+		first_brick = wooden;
+		piece_count = add_footing(pieces, piece_count, wooden);
+	}
 
 	// The .wreck: the pieces, the links between those that touch
 	file = fopen(path, "w");
@@ -503,6 +646,22 @@ bool house_write_wreck(const char *path, const house_mesh_t *mesh, const char *d
 			if (!boxes_touch(first, second, TOUCH_METERS))
 			{
 				continue;
+			}
+			if (first->material == 1 && second->material == 1 && first->structure != second->structure)
+			{
+				continue;
+			}
+			// (stone and wood only where the wood lies on the stone of the
+			// footing: it carries the logs; the chimney stands on its own)
+			if (first->material != second->material)
+			{
+				const piece_t *stone = first->material == 1 ? first : second;
+				const piece_t *wood = first->material == 1 ? second : first;
+
+				if (stone->structure != 0 || wood->center[1] - reach_along(wood, up) < stone->center[1] + reach_along(stone, up) - 0.06f)
+				{
+					continue;
+				}
 			}
 			type = first->material == 1 || second->material == 1 ? "mortar" : (first->log && second->log ? "notch" : "nails");
 			// Two long pieces lying along each other (a log on the log under
@@ -649,6 +808,27 @@ bool house_write_wreck(const char *path, const house_mesh_t *mesh, const char *d
 		vertex_pieces[v] = root_pieces[root];
 	}
 
+	// The stone's vertices with the brick they are in (nearest, within a
+	// little); those far from any stay
+	for (size_t v = 0; v < mesh->vertex_count && first_brick < piece_count; v++)
+	{
+		float nearest = 0.25f;
+
+		if (vertex_pieces[v] != PIECE_STILL)
+		{
+			continue;
+		}
+		for (int p = first_brick; p < piece_count; p++)
+		{
+			float apart = distance_to_piece(&pieces[p], mesh->vertices[v].position);
+
+			if (apart < nearest)
+			{
+				nearest = apart;
+				vertex_pieces[v] = (uint32_t)p;
+			}
+		}
+	}
 	// The triangles, each with corners of its own piece
 	vertices = calloc(mesh->vertex_count + index_total, sizeof(wmesh_vertex_t));
 	next_copy = malloc((mesh->vertex_count + index_total) * sizeof(int));
