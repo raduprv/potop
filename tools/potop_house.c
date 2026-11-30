@@ -6,6 +6,7 @@
 //   tools/potop_house --all DIR            every recipe in DIR (house_plans/), variants and all
 //   tools/potop_house --list               the presets and every setting
 //   tools/potop_house --textures           the stand-in textures made again
+//   tools/potop_house --texture NAME       one of them made again (terracotta, plaster_sage...)
 //
 // With no output named, the house goes to data/objects/<preset>.pobj (or
 // the recipe's output). --sections prints the objects.ini and layouts.ini
@@ -212,6 +213,7 @@ static void usage(void)
 	printf("  --data DIR           the data directory (data)\n");
 	printf("  --all DIR            every recipe in DIR, with its variants\n");
 	printf("  --textures           the stand-in textures made again\n");
+	printf("  --texture NAME       one of them made again (terracotta, plaster_sage...)\n");
 	printf("  --list               the presets and the settings\n");
 	printf("  --wreck FILE         also a destructible wreck of it for WreckingBall (FILE.wreck, its .wmesh and pictures beside)\n");
 }
@@ -356,6 +358,7 @@ int main(int argument_count, char **arguments)
 	const char *all_directory = NULL;
 	bool list = false;
 	bool textures = false;
+	const char *one_texture = NULL;
 	const char *atlas_directory = NULL;
 	char chosen_output[HOUSE_PATH_LENGTH];
 
@@ -441,6 +444,10 @@ int main(int argument_count, char **arguments)
 		{
 			textures = true;
 		}
+		else if (strcmp(argument, "--texture") == 0 && has_next)
+		{
+			one_texture = arguments[++i];
+		}
 		else if (strcmp(argument, "--list") == 0)
 		{
 			list = true;
@@ -491,6 +498,18 @@ int main(int argument_count, char **arguments)
 			return 1;
 		}
 		printf("%s\n%s\n%s, %s, %s, %s\n", png, guide, made[0], made[1], made[2], made[3]);
+		return 0;
+	}
+	if (one_texture != NULL)
+	{
+		char made[4][HOUSE_PATH_LENGTH];
+
+		if (!house_stand_in_textures(one_texture, data_directory, true, made))
+		{
+			fprintf(stderr, "potop_house: no stand-in texture called %s\n", one_texture);
+			return 1;
+		}
+		printf("%s: %s, %s, %s\n", one_texture, made[0], made[1], made[2]);
 		return 0;
 	}
 	if (textures)
