@@ -989,9 +989,18 @@ It is a setting of the model, so each object can have its own. How the
 body itself comes to a stop is Box3D's contact, not this.
 
 `self_softness` is the same for a hit against a loose piece of the same
-model (a tree that comes down on its own branches). Where a loose piece
-or group had several hits in a step, the share left is the mean of the
+model (a tree that comes down on its own branches). Where a piece loose
+by itself had several hits in a step, the share left is the mean of the
 hits', each weighed by its push.
+
+The shock through a loose group no longer holds the pieces that had a
+hit and loads the rest by the speed they lost: that made a trunk lying
+along the ground a beam clamped at the one or two pieces that ticked,
+with all the step's braking hung on them. It now takes the pushes of all
+the step's contacts at their places (resting ones too), works out the
+change of speed and spin they give the group as a whole, and loads each
+piece with its mass against that. The loads balance, nothing is held.
+Softness is taken contact by contact, by what each one touches.
 
 ## Steps
 

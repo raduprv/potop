@@ -85,6 +85,12 @@
 // many places evenly along it; and a piece's links looked at, at most
 #define BEND_SAMPLES 16
 #define BEND_LOADS_MAX 48
+#define SHOCK_CONTACTS_MAX 256
+#define SHOCK_POINTS_MAX 1024
+// How stiffly each piece of a group in shock is held in place, against a
+// link's 1: the loads balance by themselves, this only gives the solver
+// one answer
+#define SHOCK_HOLD 1e-6
 
 
 // Scratch for walking the graph (one walk at a time: nothing here is
@@ -2185,7 +2191,8 @@ static void springs_product(const wreck_model_t *model, const double *unknowns, 
 // it, turn about that place: the part of that turning across the piece
 // is the bending there. strength: its material's, against this kind of
 // load (bend or snap).
-static double piece_bending(const wreck_model_t *model, int piece_index, const double *unknowns, const double own_load[3], double strength, double *worst_position_result)
+static double piece_bending(const wreck_model_t *model, int piece_index, const double *unknowns, const double own_load[3], int point_count, const int *point_pieces,
+	const double (*point_places)[3], const double (*point_pushes)[3], double strength, double *worst_position_result)
 {
 	const wreck_piece_t *piece = &model->pieces[piece_index];
 	double turn_stiffness = (double)model->settings.joint_arm * (double)model->settings.joint_arm;
@@ -2246,6 +2253,28 @@ static double piece_bending(const wreck_model_t *model, int piece_index, const d
 		load_moments[load_count][0] = arm[1] * load_forces[load_count][2] - arm[2] * load_forces[load_count][1] + sign * turn_stiffness * turned[0];
 		load_moments[load_count][1] = arm[2] * load_forces[load_count][0] - arm[0] * load_forces[load_count][2] + sign * turn_stiffness * turned[1];
 		load_moments[load_count][2] = arm[0] * load_forces[load_count][1] - arm[1] * load_forces[load_count][0] + sign * turn_stiffness * turned[2];
+		load_count++;
+	}
+	// What pushes on it at a point from outside (a contact), as a link
+	// does
+	for (k = 0; k < point_count && load_count < BEND_LOADS_MAX; k++)
+	{
+		double arm[3];
+
+		if (point_pieces[k] != piece_index)
+		{
+			continue;
+		}
+		arm[0] = point_places[k][0] - (double)piece->local.p.x;
+		arm[1] = point_places[k][1] - (double)piece->local.p.y;
+		arm[2] = point_places[k][2] - (double)piece->local.p.z;
+		load_positions[load_count] = arm[0] * axis[0] + arm[1] * axis[1] + arm[2] * axis[2];
+		load_forces[load_count][0] = point_pushes[k][0];
+		load_forces[load_count][1] = point_pushes[k][1];
+		load_forces[load_count][2] = point_pushes[k][2];
+		load_moments[load_count][0] = arm[1] * point_pushes[k][2] - arm[2] * point_pushes[k][1];
+		load_moments[load_count][1] = arm[2] * point_pushes[k][0] - arm[0] * point_pushes[k][2];
+		load_moments[load_count][2] = arm[0] * point_pushes[k][1] - arm[1] * point_pushes[k][0];
 		load_count++;
 	}
 
@@ -2730,7 +2759,7 @@ static void work_out_support(wreck_model_t *model, int frame_index)
 		{
 			continue;
 		}
-		worst_bent = piece_bending(model, piece_index, solver_x, own_weight, (double)model->settings.bend[piece->material], &worst_position);
+		worst_bent = piece_bending(model, piece_index, solver_x, own_weight, 0, NULL, NULL, NULL, (double)model->settings.bend[piece->material], &worst_position);
 		piece->bent = (float)worst_bent;
 		if (worst_bent > 1.0)
 		{
@@ -3258,27 +3287,80 @@ static void keep_going(wreck_model_t *model, b3BodyId body)
 	}
 }
 
-// A loose group has hit something and was stopped short: the shock of it
-// through the whole group. Each piece was slowed by so much in the step
-// (less what gravity did), and what slowed it came through its links
-// from the pieces that did the hitting: so each piece is pushed, in the
-// group's own frame, by its mass times the speed it lost, the pieces
-// that hit are held where they are, and the springs solved, as for a
-// blast (wreck_model_blast). What goes through a link hurts it, and a
-// long piece bent by more than it bears from a hit is cut. A roof that
-// lands on one corner breaks where its own weight bends it, not only at
-// the corner.
-static void shock_through_group(wreck_model_t *model, int group_index, int frame_index, float step_seconds)
+// How soft what a piece of this model touches is, 0 to 1: the share of
+// a hit's energy it takes by giving way. Still ground that is no
+// building's piece (landing_softness), a loose piece of this same model
+// (self_softness); anything else is hard. As energy goes by the push
+// squared, the push that does harm is less by the root of what is left.
+static float contact_softness(const wreck_model_t *model, b3ShapeId other_shape)
 {
+	int other_piece = wreck_model_shape_piece(model, other_shape);
+
+	if (other_piece >= 0)
+	{
+		return model->pieces[other_piece].group != WRECK_GONE && !model->groups[model->pieces[other_piece].group].anchored ? model->settings.self_softness : 0.0f;
+	}
+	if (wreck_shape_model(other_shape) == NULL && b3Body_GetType(b3Shape_GetBody(other_shape)) == b3_staticBody)
+	{
+		return model->settings.landing_softness;
+	}
+	return 0.0f;
+}
+
+// What it takes to spin a piece about its own middle, taken the same
+// any way: the mean of its three
+static float piece_spin_mass(const wreck_piece_t *piece)
+{
+	float half_sizes[3];
+
+	piece_half_sizes(piece, half_sizes);
+	return piece->mass * 2.0f * (half_sizes[0] * half_sizes[0] + half_sizes[1] * half_sizes[1] + half_sizes[2] * half_sizes[2]) / 9.0f;
+}
+
+// A loose group has hit something and was stopped short: the shock of it
+// through the whole group. What stopped it are the pushes of the step's
+// contacts, each at its place on the piece it touches (all of them, also
+// those that only rest: they are where the group is borne). Together
+// they change the group's speed and spin as a whole, and each piece's
+// mass does not want to follow: that is a push on it the other way, its
+// mass times the change of speed at its place. The two balance, and what
+// passes between them goes through the links: the springs are solved in
+// the group's own frame, as for a blast (wreck_model_blast). What goes
+// through a link hurts it, and a long piece bent by more than it bears
+// is cut. A roof that lands on one corner breaks where its own weight
+// bends it, not only at the corner; a trunk that lies along the ground
+// is borne all along and does not.
+//
+// A contact with something soft pushes less by the root of what the soft
+// thing left (contact_softness), each contact by what it touches.
+static void shock_through_group(wreck_model_t *model, int group_index, int frame_index)
+{
+	static b3ContactData contacts[SHOCK_CONTACTS_MAX];
+	static int point_pieces[SHOCK_POINTS_MAX];
+	static double point_places[SHOCK_POINTS_MAX][3];
+	static double point_pushes[SHOCK_POINTS_MAX][3];
 	const wreck_group_t *group = &model->groups[group_index];
 	double turn_stiffness = (double)model->settings.joint_arm * (double)model->settings.joint_arm;
 	bool is_settled;
 	b3Quat rotation = b3Body_GetRotation(group->body);
-	b3Vec3 center = b3Body_GetWorldPoint(group->body, b3Body_GetLocalCenter(group->body));
+	b3Vec3 body_center = b3Body_GetLocalCenter(group->body);
 	int piece_count_before = model->piece_count;
 	double load_squared = 0.0;
-	// (What the soft things it hit left of the shock's energy)
-	float kept = model->shock_push_sums[group_index] > 0.0f ? model->shock_kept_sums[group_index] / model->shock_push_sums[group_index] : 1.0f;
+	double mass_sum = 0.0;
+	double center[3] = {0.0, 0.0, 0.0};
+	double push_sum[3] = {0.0, 0.0, 0.0};
+	double turn_sum[3] = {0.0, 0.0, 0.0};
+	// (How hard the group is to turn about its middle, as a matrix: xx,
+	// yy, zz, xy, xz, yz)
+	double turning_mass[6] = {0.0, 0.0, 0.0, 0.0, 0.0, 0.0};
+	double move[3];
+	double turn[3];
+	double determinant;
+	int point_count = 0;
+	int contact_count;
+	int contact_index;
+	int manifold_index;
+	int point_index;
 	int count = 0;
 	int i;
 	int k;
@@ -3290,30 +3372,156 @@ static void shock_through_group(wreck_model_t *model, int group_index, int frame
 		{
 			support_unknowns[i] = count;
 			walk_queue[count++] = i;
+			mass_sum += (double)model->pieces[i].mass;
+			center[0] += (double)model->pieces[i].mass * (double)model->pieces[i].local.p.x;
+			center[1] += (double)model->pieces[i].mass * (double)model->pieces[i].local.p.y;
+			center[2] += (double)model->pieces[i].mass * (double)model->pieces[i].local.p.z;
 		}
 	}
+	if (count == 0 || mass_sum <= 0.0)
+	{
+		return;
+	}
+	for (k = 0; k < 3; k++)
+	{
+		center[k] /= mass_sum;
+	}
+
+	// The pushes of the step's contacts, each at its place on its piece,
+	// less what the soft thing it touches took
+	contact_count = b3Body_GetContactData(group->body, contacts, SHOCK_CONTACTS_MAX);
+	for (contact_index = 0; contact_index < contact_count; contact_index++)
+	{
+		const b3ContactData *contact = &contacts[contact_index];
+		bool is_first = B3_ID_EQUALS(b3Shape_GetBody(contact->shapeIdA), group->body);
+		int piece_index = wreck_model_shape_piece(model, is_first ? contact->shapeIdA : contact->shapeIdB);
+		float softness;
+		float kept;
+
+		if (piece_index < 0 || support_unknowns[piece_index] < 0)
+		{
+			continue;
+		}
+		softness = contact_softness(model, is_first ? contact->shapeIdB : contact->shapeIdA);
+		kept = softness < 1.0f ? sqrtf(1.0f - softness) : 0.0f;
+		for (manifold_index = 0; manifold_index < contact->manifoldCount; manifold_index++)
+		{
+			const b3Manifold *manifold = &contact->manifolds[manifold_index];
+
+			for (point_index = 0; point_index < manifold->pointCount && point_count < SHOCK_POINTS_MAX; point_index++)
+			{
+				const b3ManifoldPoint *point = &manifold->points[point_index];
+				// (The normal goes from the first shape to the second; the
+				// anchor is from the body's center of mass, as the world
+				// is turned)
+				b3Vec3 push = b3InvRotateVector(rotation, b3MulSV((is_first ? -point->totalNormalImpulse : point->totalNormalImpulse) * kept, manifold->normal));
+				b3Vec3 place = b3Add(body_center, b3InvRotateVector(rotation, is_first ? point->anchorA : point->anchorB));
+				double arm[3];
+
+				if (point->totalNormalImpulse <= 0.0f || kept <= 0.0f)
+				{
+					continue;
+				}
+				point_pieces[point_count] = piece_index;
+				point_places[point_count][0] = (double)place.x;
+				point_places[point_count][1] = (double)place.y;
+				point_places[point_count][2] = (double)place.z;
+				point_pushes[point_count][0] = (double)push.x;
+				point_pushes[point_count][1] = (double)push.y;
+				point_pushes[point_count][2] = (double)push.z;
+				for (k = 0; k < 3; k++)
+				{
+					arm[k] = point_places[point_count][k] - center[k];
+					push_sum[k] += point_pushes[point_count][k];
+				}
+				turn_sum[0] += arm[1] * (double)push.z - arm[2] * (double)push.y;
+				turn_sum[1] += arm[2] * (double)push.x - arm[0] * (double)push.z;
+				turn_sum[2] += arm[0] * (double)push.y - arm[1] * (double)push.x;
+				point_count++;
+			}
+		}
+	}
+	if (point_count == 0)
+	{
+		return;
+	}
+
+	// How the pushes change the group's speed and spin as a whole: each
+	// piece as its mass at its middle, with what it takes to spin the
+	// piece itself (as if it were as hard to spin any way)
 	for (i = 0; i < count; i++)
 	{
-		int piece_index = walk_queue[i];
-		const wreck_piece_t *piece = &model->pieces[piece_index];
-		b3Vec3 place = b3Body_GetWorldPoint(group->body, piece->local.p);
-		b3Vec3 speed_before = b3Add(group->linear_velocity_before_step, b3Cross(group->angular_velocity_before_step, b3Sub(place, center)));
-		b3Vec3 speed_lost = b3Sub(speed_before, b3Body_GetWorldPointVelocity(group->body, place));
-		b3Vec3 push;
+		const wreck_piece_t *piece = &model->pieces[walk_queue[i]];
+		double arm[3] = {(double)piece->local.p.x - center[0], (double)piece->local.p.y - center[1], (double)piece->local.p.z - center[2]};
+		double mass = (double)piece->mass;
+		double arm_squared = arm[0] * arm[0] + arm[1] * arm[1] + arm[2] * arm[2];
+		double own = (double)piece_spin_mass(piece);
 
-		speed_lost.y -= GRAVITY * step_seconds;
-		push = b3InvRotateVector(rotation, b3MulSV(piece->mass * sqrtf(kept), speed_lost));
-		for (k = 0; k < 6; k++)
+		turning_mass[0] += mass * (arm_squared - arm[0] * arm[0]) + own;
+		turning_mass[1] += mass * (arm_squared - arm[1] * arm[1]) + own;
+		turning_mass[2] += mass * (arm_squared - arm[2] * arm[2]) + own;
+		turning_mass[3] -= mass * arm[0] * arm[1];
+		turning_mass[4] -= mass * arm[0] * arm[2];
+		turning_mass[5] -= mass * arm[1] * arm[2];
+	}
+	{
+		double xx = turning_mass[0];
+		double yy = turning_mass[1];
+		double zz = turning_mass[2];
+		double xy = turning_mass[3];
+		double xz = turning_mass[4];
+		double yz = turning_mass[5];
+
+		determinant = xx * (yy * zz - yz * yz) - xy * (xy * zz - yz * xz) + xz * (xy * yz - yy * xz);
+		if (determinant <= 0.0)
 		{
-			solver_load[i * 6 + k] = 0.0;
-			solver_x[i * 6 + k] = 0.0;
-			// (A piece that hit is held as by one link at its middle)
-			solver_inertia[i * 6 + k] = !model->shock_pieces[piece_index] ? 0.0 : (k < 3 ? 1.0 : turn_stiffness);
+			return;
 		}
-		solver_load[i * 6 + 0] = (double)push.x;
-		solver_load[i * 6 + 1] = (double)push.y;
-		solver_load[i * 6 + 2] = (double)push.z;
-		load_squared += (double)push.x * (double)push.x + (double)push.y * (double)push.y + (double)push.z * (double)push.z;
+		turn[0] = ((yy * zz - yz * yz) * turn_sum[0] + (xz * yz - xy * zz) * turn_sum[1] + (xy * yz - xz * yy) * turn_sum[2]) / determinant;
+		turn[1] = ((xz * yz - xy * zz) * turn_sum[0] + (xx * zz - xz * xz) * turn_sum[1] + (xy * xz - xx * yz) * turn_sum[2]) / determinant;
+		turn[2] = ((xy * yz - xz * yy) * turn_sum[0] + (xy * xz - xx * yz) * turn_sum[1] + (xx * yy - xy * xy) * turn_sum[2]) / determinant;
+	}
+	for (k = 0; k < 3; k++)
+	{
+		move[k] = push_sum[k] / mass_sum;
+	}
+
+	// The loads: on each piece, against its change of speed (its mass
+	// does not want to follow) and the pushes of its contacts. They
+	// balance, so nothing has to hold the group; it is held just enough
+	// that the solver has one answer
+	for (i = 0; i < count; i++)
+	{
+		const wreck_piece_t *piece = &model->pieces[walk_queue[i]];
+		double arm[3] = {(double)piece->local.p.x - center[0], (double)piece->local.p.y - center[1], (double)piece->local.p.z - center[2]};
+		double mass = (double)piece->mass;
+		double own = (double)piece_spin_mass(piece);
+
+		solver_load[i * 6 + 0] = -mass * (move[0] + turn[1] * arm[2] - turn[2] * arm[1]);
+		solver_load[i * 6 + 1] = -mass * (move[1] + turn[2] * arm[0] - turn[0] * arm[2]);
+		solver_load[i * 6 + 2] = -mass * (move[2] + turn[0] * arm[1] - turn[1] * arm[0]);
+		for (k = 0; k < 3; k++)
+		{
+			solver_load[i * 6 + 3 + k] = -own * turn[k];
+			solver_x[i * 6 + k] = 0.0;
+			solver_x[i * 6 + 3 + k] = 0.0;
+			solver_inertia[i * 6 + k] = SHOCK_HOLD;
+			solver_inertia[i * 6 + 3 + k] = SHOCK_HOLD * turn_stiffness;
+		}
+	}
+	for (i = 0; i < point_count; i++)
+	{
+		const wreck_piece_t *piece = &model->pieces[point_pieces[i]];
+		int unknown = support_unknowns[point_pieces[i]] * 6;
+		double arm[3] = {point_places[i][0] - (double)piece->local.p.x, point_places[i][1] - (double)piece->local.p.y, point_places[i][2] - (double)piece->local.p.z};
+
+		solver_load[unknown + 0] += point_pushes[i][0];
+		solver_load[unknown + 1] += point_pushes[i][1];
+		solver_load[unknown + 2] += point_pushes[i][2];
+		solver_load[unknown + 3] += arm[1] * point_pushes[i][2] - arm[2] * point_pushes[i][1];
+		solver_load[unknown + 4] += arm[2] * point_pushes[i][0] - arm[0] * point_pushes[i][2];
+		solver_load[unknown + 5] += arm[0] * point_pushes[i][1] - arm[1] * point_pushes[i][0];
+		load_squared += point_pushes[i][0] * point_pushes[i][0] + point_pushes[i][1] * point_pushes[i][1] + point_pushes[i][2] * point_pushes[i][2];
 	}
 	if (load_squared <= 0.0)
 	{
@@ -3338,6 +3546,7 @@ static void shock_through_group(wreck_model_t *model, int group_index, int frame
 	{
 		int piece_index = walk_queue[i];
 		const wreck_piece_t *piece = &model->pieces[piece_index];
+		double arm[3] = {(double)piece->local.p.x - center[0], (double)piece->local.p.y - center[1], (double)piece->local.p.z - center[2]};
 		double own_push[3];
 		double worst_position = 0.0;
 
@@ -3345,11 +3554,12 @@ static void shock_through_group(wreck_model_t *model, int group_index, int frame
 		{
 			continue;
 		}
-		for (k = 0; k < 3; k++)
-		{
-			own_push[k] = solver_load[i * 6 + k] - solver_inertia[i * 6 + k] * solver_x[i * 6 + k];
-		}
-		if (piece_bending(model, piece_index, solver_x, own_push, (double)model->settings.snap[piece->material], &worst_position) > 1.0)
+		// (Spread along it: what its own mass takes. Its contacts push
+		// at their points)
+		own_push[0] = -(double)piece->mass * (move[0] + turn[1] * arm[2] - turn[2] * arm[1]);
+		own_push[1] = -(double)piece->mass * (move[1] + turn[2] * arm[0] - turn[0] * arm[2]);
+		own_push[2] = -(double)piece->mass * (move[2] + turn[0] * arm[1] - turn[1] * arm[0]);
+		if (piece_bending(model, piece_index, solver_x, own_push, point_count, point_pieces, point_places, point_pushes, (double)model->settings.snap[piece->material], &worst_position) > 1.0)
 		{
 			request_cut(model, piece_index, (float)worst_position);
 		}
@@ -3609,8 +3819,7 @@ void wreck_model_take_hit(wreck_model_t *model, const b3ContactHitEvent *event, 
 	{
 		int piece_index = side == 0 ? piece_a : piece_b;
 		b3ShapeId other_shape = side == 0 ? event->shapeIdB : event->shapeIdA;
-		int other_piece = side == 0 ? piece_b : piece_a;
-		float softness = 0.0f;
+		float softness;
 		const wreck_group_t *group;
 		float kept = 1.0f;
 		float impulse = impulse_whole;
@@ -3619,21 +3828,7 @@ void wreck_model_take_hit(wreck_model_t *model, const b3ContactHitEvent *event, 
 		{
 			continue;
 		}
-		// (Soft ground gives under what lands on it and takes its share
-		// of the landing's energy; the push that does harm goes down by
-		// the root of what is left, as energy goes by the push squared)
-		// The same for its own loose wood under it.
-		if (other_piece >= 0)
-		{
-			if (model->pieces[other_piece].group != WRECK_GONE && !model->groups[model->pieces[other_piece].group].anchored)
-			{
-				softness = model->settings.self_softness;
-			}
-		}
-		else if (wreck_shape_model(other_shape) == NULL && b3Body_GetType(b3Shape_GetBody(other_shape)) == b3_staticBody)
-		{
-			softness = model->settings.landing_softness;
-		}
+		softness = contact_softness(model, other_shape);
 		if (softness > 0.0f)
 		{
 			kept = softness < 1.0f ? 1.0f - softness : 0.0f;
@@ -3663,8 +3858,6 @@ void wreck_model_take_hit(wreck_model_t *model, const b3ContactHitEvent *event, 
 		{
 			model->shock_groups[model->pieces[piece_index].group] = true;
 			model->shock_pieces[piece_index] = true;
-			model->shock_kept_sums[model->pieces[piece_index].group] += kept * impulse_whole;
-			model->shock_push_sums[model->pieces[piece_index].group] += impulse_whole;
 			model->any_shock = true;
 		}
 		else if (share_hit(model, piece_index, impulse, frame_index))
@@ -3963,10 +4156,8 @@ void wreck_model_after_step(wreck_model_t *model, int frame_index, float step_se
 		{
 			if (model->shock_groups[i])
 			{
-				shock_through_group(model, i, frame_index, step_seconds);
+				shock_through_group(model, i, frame_index);
 				model->shock_groups[i] = false;
-				model->shock_kept_sums[i] = 0.0f;
-				model->shock_push_sums[i] = 0.0f;
 			}
 		}
 		memset(model->shock_pieces, 0, sizeof(model->shock_pieces));
@@ -4346,7 +4537,7 @@ static void push_through_links(wreck_model_t *model, const b3Vec3 *pushes, const
 			{
 				own_push[k] = solver_load[i * 6 + k] - solver_inertia[i * 6 + k] * solver_x[i * 6 + k];
 			}
-			if (piece_bending(model, piece_index, solver_x, own_push, (double)model->settings.snap[piece->material], &worst_position) > 1.0)
+			if (piece_bending(model, piece_index, solver_x, own_push, 0, NULL, NULL, NULL, (double)model->settings.snap[piece->material], &worst_position) > 1.0)
 			{
 				request_cut(model, piece_index, (float)worst_position);
 			}

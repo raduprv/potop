@@ -399,13 +399,10 @@ typedef struct
 	// each, the energy the hits had to give (joules; 0 not hit)
 	float bend_energies[WRECK_PIECES_MAX];
 	// The share of the step's hits' energy that was left for a piece
-	// loose by itself, and for a loose group, after the share of the soft
-	// things it hit: each hit's share times its push, summed, and the
+	// loose by itself after the share of the soft things it hit: each hit's share times its push, summed, and the
 	// pushes summed, so that the mean goes by how hard each hit was
 	float bend_kept_sums[WRECK_PIECES_MAX];
 	float bend_push_sums[WRECK_PIECES_MAX];
-	float shock_kept_sums[WRECK_PIECES_MAX];
-	float shock_push_sums[WRECK_PIECES_MAX];
 	bool any_bend;
 	// Fire: is anything hot, how many slices burn, and the time waiting
 	// for the next round of it
