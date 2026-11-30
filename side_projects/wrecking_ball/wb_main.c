@@ -214,6 +214,8 @@ static interface_settings_t read_interface(const char *settings_path)
 #define FLAMES_A_SECOND 12.0f
 #define EMBERS_A_SECOND 1.2f
 #define SMOKE_A_SECOND 2.5f
+// A slice burnt through: a core of charcoal this much of the piece's thickness
+#define BURNT_CORE 0.25f
 // What has burnt: this color, and thinner by this much of itself when burnt away
 #define CHARRED_COLOR 0x1d1714
 #define BURNT_THINNING 0.6f
@@ -457,8 +459,10 @@ static bool piece_touched_by_fire(const wreck_piece_t *piece)
 }
 
 // A piece the fire has touched, slice by slice along its length: each
-// thinner and blacker by what has burnt away of it, none of it drawn when
-// all has; what burns tinted with the glow
+// thinner and blacker by what has burnt away of it; a slice burnt through
+// a thin core of charcoal (the piece is still whole for the physics until
+// it comes apart there: an end held up by nothing drawn would hang in the
+// air); what burns tinted with the glow
 static void draw_burnt_piece(wb_render_t *render, const wreck_model_t *model, int piece_index, b3Transform transform, uint32_t color)
 {
 	const wreck_piece_t *piece = &model->pieces[piece_index];
@@ -483,7 +487,8 @@ static void draw_burnt_piece(wb_render_t *render, const wreck_model_t *model, in
 
 		if (burnt >= 1.0f)
 		{
-			continue;
+			left = BURNT_CORE;
+			slice_color = blend_colors(CHARRED_COLOR, 0x000000, 0.4f);
 		}
 		// A dull red glow while it burns (the flames are the bright part)
 		if (burning)
