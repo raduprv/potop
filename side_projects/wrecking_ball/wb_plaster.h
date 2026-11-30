@@ -2,14 +2,16 @@
 //
 // A panel of plaster (a construction file's [plaster]: wreck_file.h) is not
 // in the physics: it is cut into small bits (the world's plaster_cell_size)
-// and each bit is held by the piece standing nearest behind it, going with
-// it. A bit falls off, a shard of debris, when:
+// and each bit is held by the piece straight behind it (a wall's thickness
+// deep at most; nothing there: it falls at once), going with it. A bit
+// falls off, a shard of debris, when:
 //
 //   - a ball goes through it (bits round where it went, plaster_hole_scale
 //     times the ball's radius);
 //   - a blast is near (plaster_blast_reach a cube root of a kilogram: the
 //     nearer, the surer);
-//   - what holds it is gone, cut or crushed;
+//   - what holds it is gone, cut or crushed, or moved off where it was put
+//     up (more than a few plaster_crack_meters);
 //   - the frame under it is bent: two bits beside each other held by
 //     different pieces, pulled apart or pushed together by more than
 //     plaster_crack_meters;

@@ -57,9 +57,9 @@
 //   skyscraper: twelve storeys: stone columns on a grid, concrete slabs in
 //        panels meeting over them, a glass curtain wall on the slabs'
 //        edges; a parapet, a lift's motor room and a mast on the roof.
-//   plaster_cube: a three meter cube of beams (sills, posts, head beams,
-//        joists), plaster boards over its sides outside and in and under
-//        its joists: a test of plaster (wb_plaster.h).
+//   plaster_cube: a three meter cube, walls of square beams laid one on
+//        another, joists on top; plaster over its walls outside and in and
+//        under its joists: a test of plaster (wb_plaster.h).
 //   test_quarters: not a building: a test for the core's support pass
 //        (the skyscraper's first shape; see the comment over it).
 
