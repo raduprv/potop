@@ -49,7 +49,8 @@
 //   with a click, R / shift R / alt R turn the next one, Delete takes away
 //   the one under the cursor, alt click picks it up, ctrl Z / ctrl Y);
 //   again: put up (its links made where pieces touch) and played with
-//   Home: the whole scene in view; F11: fullscreen; F12: a screenshot; Tab: the world's numbers (a window to
+//   Home: the whole scene in view; F9: the physics' pieces only (not the buildings'
+//   own meshes, nor leaves); F11: fullscreen; F12: a screenshot; Tab: the world's numbers (a window to
 //   change them while playing; R puts the buildings up with them)
 //   1: the wrecking ball, 2: the bomb, 3: water, 4: the bomb ball, 5: fire; left
 //   click: the weapon at the cursor (the balls thrown towards it, the bomb
@@ -527,6 +528,8 @@ static void draw_burnt_piece(wb_render_t *render, const wreck_model_t *model, in
 // building's handle (-1: none), and the model it was made for
 static int building_skins[WB_BUILDINGS_MAX] = { [0 ... WB_BUILDINGS_MAX - 1] = -1 };
 static const wreck_model_t *building_skin_models[WB_BUILDINGS_MAX];
+// F9: the pieces as the physics has them, not the buildings' own meshes
+static bool show_pieces_only;
 
 // The buildings' own meshes made, let go or moved with their pieces, for
 // this frame
@@ -619,7 +622,7 @@ static void draw_world(wb_render_t *render, const wb_world_t *world, const float
 		const wreck_model_t *model = world->buildings[b].model;
 
 		// (one drawn with its own mesh: not its pieces, nor its leaves)
-		if (!world->buildings[b].used || building_skins[b] >= 0)
+		if (!world->buildings[b].used || (building_skins[b] >= 0 && !show_pieces_only))
 		{
 			continue;
 		}
@@ -671,7 +674,7 @@ static void draw_world(wb_render_t *render, const wb_world_t *world, const float
 	{
 		const wb_building_t *building = &world->buildings[b];
 
-		if (!building->used || building_skins[b] >= 0)
+		if (!building->used || building_skins[b] >= 0 || show_pieces_only)
 		{
 			continue;
 		}
@@ -1951,6 +1954,11 @@ static int run_window(const options_t *options)
 					SDL_CreateDirectory("screenshots");
 					SDL_snprintf(screenshot_path, sizeof(screenshot_path), "screenshots/wrecking_ball_%04d%02d%02d_%02d%02d%02d.png", local.year,
 						local.month, local.day, local.hour, local.minute, local.second);
+				}
+				else if (key == SDLK_F9)
+				{
+					show_pieces_only = !show_pieces_only;
+					wb_render_hide_skins(render, show_pieces_only);
 				}
 				else if (key == SDLK_F11)
 				{

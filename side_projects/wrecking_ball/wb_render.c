@@ -130,6 +130,7 @@ typedef struct
 
 struct wb_render_s
 {
+	bool skins_hidden;                 // the buildings' own meshes not drawn (their pieces are, by the caller)
 	SDL_GPUDevice *device;
 	SDL_Window *window;
 	int width;
@@ -1957,7 +1958,7 @@ static void draw_skins(wb_render_t *render, SDL_GPURenderPass *pass, SDL_GPUComm
 		SDL_GPUBufferBinding index_binding;
 		uint32_t first_index = 0;
 
-		if (!skin->used || skin->piece_count == 0)
+		if (!skin->used || skin->piece_count == 0 || render->skins_hidden)
 		{
 			continue;
 		}
@@ -2556,4 +2557,9 @@ bool wb_render_end_frame(wb_render_t *render, const wb_camera_t *camera, const c
 		return save_picture(render, png_path);
 	}
 	return SDL_SubmitGPUCommandBuffer(command_buffer);
+}
+
+void wb_render_hide_skins(wb_render_t *render, bool hidden)
+{
+	render->skins_hidden = hidden;
 }
