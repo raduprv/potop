@@ -213,7 +213,21 @@ static bool still_material(int material)
 
 // The pieces from the parts: logs, the roof's slopes, the wooden boxes big
 // enough to bear anything; part_pieces: each part's piece (-1: none)
-static int make_pieces(const house_mesh_t *mesh, const bool *drawn, piece_t *pieces, int *part_pieces)
+// A roof's slope (a slab of the roof's material, wide both ways) in
+// panels about ROOF_PANEL_METERS square, each a piece: thin (ROOF_PANEL_THICK,
+// as heavy as boards and shingles are, not a slab of solid wood) at the
+// slab's underside, where it lies on the rafters; its share of the slab's
+// mesh cut out along the panels' edges
+#define ROOF_PANEL_METERS 1.0f
+#define ROOF_PANEL_THICK 0.025f
+
+static bool tiled_roof(const house_part_t *part)
+{
+	return part->material == HOUSE_MATERIAL_ROOF && part->shape == HOUSE_PART_BOX && part->half[0] > 0.75f * ROOF_PANEL_METERS
+		&& part->half[1] > 0.75f * ROOF_PANEL_METERS;
+}
+
+static int make_pieces(const house_mesh_t *mesh, const bool *drawn, piece_t *pieces, int *part_pieces, int (*part_tiles)[2])
 {
 	int count = 0;
 
@@ -228,6 +242,8 @@ static int make_pieces(const house_mesh_t *mesh, const bool *drawn, piece_t *pie
 		piece_t *piece;
 
 		part_pieces[p] = -1;
+		part_tiles[p][0] = 0;
+		part_tiles[p][1] = 0;
 		// (only what the house is drawn with: not the boxes its levels of
 		// detail stand in with)
 		for (uint32_t v = part->first_vertex; v < part->vertex_end && v < mesh->vertex_count && !seen; v++)
@@ -236,6 +252,42 @@ static int make_pieces(const house_mesh_t *mesh, const bool *drawn, piece_t *pie
 		}
 		if (!wood || !seen || smallest < 0.008f || volume < 0.0005f || count == WRECK_PIECES_MAX_WRITTEN)
 		{
+			continue;
+		}
+		if (tiled_roof(part))
+		{
+			int tiles_u = (int)fmaxf(1.0f, roundf(2.0f * part->half[0] / ROOF_PANEL_METERS));
+			int tiles_v = (int)fmaxf(1.0f, roundf(2.0f * part->half[1] / ROOF_PANEL_METERS));
+
+			if (count + tiles_u * tiles_v > WRECK_PIECES_MAX_WRITTEN)
+			{
+				continue;
+			}
+			part_pieces[p] = count;
+			part_tiles[p][0] = tiles_u;
+			part_tiles[p][1] = tiles_v;
+			for (int j = 0; j < tiles_v; j++)
+			{
+				for (int i = 0; i < tiles_u; i++)
+				{
+					float u = -part->half[0] + part->half[0] / (float)tiles_u * (float)(2 * i + 1);
+					float v = -part->half[1] + part->half[1] / (float)tiles_v * (float)(2 * j + 1);
+					float w = -part->half[2] + 0.5f * ROOF_PANEL_THICK;
+
+					piece = &pieces[count++];
+					piece->structure = 0;
+					piece->log = false;
+					piece->material = 0;
+					memcpy(piece->axes, part->axes, sizeof(piece->axes));
+					piece->half[0] = part->half[0] / (float)tiles_u - 0.003f;
+					piece->half[1] = part->half[1] / (float)tiles_v - 0.003f;
+					piece->half[2] = 0.5f * ROOF_PANEL_THICK;
+					for (int c = 0; c < 3; c++)
+					{
+						piece->center[c] = part->center[c] + part->axes[0][c] * u + part->axes[1][c] * v + part->axes[2][c] * w;
+					}
+				}
+			}
 			continue;
 		}
 		piece = &pieces[count];
@@ -537,6 +589,73 @@ static bool material_picture(const house_material_t *material, const char *data_
 	}
 }
 
+// A polygon of the mesh being cut (corners as vertices)
+#define POLYGON_MOST 24
+typedef struct
+{
+	wmesh_vertex_t corners[POLYGON_MOST];
+	int count;
+} polygon_t;
+
+static wmesh_vertex_t between(const wmesh_vertex_t *from, const wmesh_vertex_t *to, float t)
+{
+	wmesh_vertex_t made = *from;
+	float length;
+
+	for (int k = 0; k < 3; k++)
+	{
+		made.position[k] = from->position[k] + (to->position[k] - from->position[k]) * t;
+		made.normal[k] = from->normal[k] + (to->normal[k] - from->normal[k]) * t;
+	}
+	length = sqrtf(dot3(made.normal, made.normal));
+	for (int k = 0; k < 3 && length > 1e-6f; k++)
+	{
+		made.normal[k] /= length;
+	}
+	made.uv[0] = from->uv[0] + (to->uv[0] - from->uv[0]) * t;
+	made.uv[1] = from->uv[1] + (to->uv[1] - from->uv[1]) * t;
+	return made;
+}
+
+// A polygon cut by a plane (the points whose distance along axis from
+// origin is place) into the part below and the part above
+static void split_polygon(const polygon_t *polygon, const float origin[3], const float axis[3], float place, polygon_t *below, polygon_t *above)
+{
+	below->count = 0;
+	above->count = 0;
+	for (int k = 0; k < polygon->count; k++)
+	{
+		const wmesh_vertex_t *here = &polygon->corners[k];
+		const wmesh_vertex_t *next = &polygon->corners[(k + 1) % polygon->count];
+		float offset_here[3] = { here->position[0] - origin[0], here->position[1] - origin[1], here->position[2] - origin[2] };
+		float offset_next[3] = { next->position[0] - origin[0], next->position[1] - origin[1], next->position[2] - origin[2] };
+		float side_here = dot3(offset_here, axis) - place;
+		float side_next = dot3(offset_next, axis) - place;
+
+		if (side_here <= 0.0f && below->count < POLYGON_MOST)
+		{
+			below->corners[below->count++] = *here;
+		}
+		if (side_here >= 0.0f && above->count < POLYGON_MOST)
+		{
+			above->corners[above->count++] = *here;
+		}
+		if ((side_here < 0.0f && side_next > 0.0f) || (side_here > 0.0f && side_next < 0.0f))
+		{
+			wmesh_vertex_t cut = between(here, next, side_here / (side_here - side_next));
+
+			if (below->count < POLYGON_MOST)
+			{
+				below->corners[below->count++] = cut;
+			}
+			if (above->count < POLYGON_MOST)
+			{
+				above->corners[above->count++] = cut;
+			}
+		}
+	}
+}
+
 bool house_write_wreck(const char *path, const house_mesh_t *mesh, const char *data_directory)
 {
 	static piece_t pieces[WRECK_PIECES_MAX_WRITTEN];
@@ -549,6 +668,10 @@ bool house_write_wreck(const char *path, const house_mesh_t *mesh, const char *d
 	int *first_copy = malloc(mesh->vertex_count * sizeof(int));
 	wmesh_vertex_t *vertices = NULL;
 	bool *drawn = NULL;
+	int (*part_tiles)[2] = NULL;
+	int *vertex_tile_parts = NULL;
+	size_t vertex_capacity = 0;
+	size_t index_capacity = 0;
 	int first_brick = 0;
 	int *next_copy = NULL;
 	uint32_t *indices = NULL;
@@ -585,7 +708,14 @@ bool house_write_wreck(const char *path, const house_mesh_t *mesh, const char *d
 			drawn[mesh->indices[i]] = true;
 		}
 	}
-	piece_count = make_pieces(mesh, drawn, pieces, part_pieces);
+	part_tiles = calloc(mesh->part_count + 1, sizeof(int) * 2);
+	vertex_tile_parts = malloc(mesh->vertex_count * sizeof(int));
+	if (part_tiles == NULL || vertex_tile_parts == NULL)
+	{
+		written = false;
+		goto done;
+	}
+	piece_count = make_pieces(mesh, drawn, pieces, part_pieces, part_tiles);
 	if (piece_count == 0)
 	{
 		fprintf(stderr, "house_write_wreck: no parts to make pieces of\n");
@@ -718,6 +848,7 @@ bool house_write_wreck(const char *path, const house_mesh_t *mesh, const char *d
 		parents[v] = (uint32_t)v;
 		root_pieces[v] = PIECE_NONE;
 		first_copy[v] = -1;
+		vertex_tile_parts[v] = -1;
 	}
 	for (size_t p = 0; p < mesh->part_count; p++)
 	{
@@ -734,6 +865,7 @@ bool house_write_wreck(const char *path, const house_mesh_t *mesh, const char *d
 			{
 				vertex_part_sizes[v] = size;
 				vertex_pieces[v] = (uint32_t)part_pieces[p];
+				vertex_tile_parts[v] = part_tiles[p][0] > 0 ? (int)p : -1;
 			}
 		}
 	}
@@ -830,9 +962,11 @@ bool house_write_wreck(const char *path, const house_mesh_t *mesh, const char *d
 		}
 	}
 	// The triangles, each with corners of its own piece
-	vertices = calloc(mesh->vertex_count + index_total, sizeof(wmesh_vertex_t));
-	next_copy = malloc((mesh->vertex_count + index_total) * sizeof(int));
-	indices = malloc(index_total * sizeof(uint32_t));
+	vertex_capacity = mesh->vertex_count + index_total;
+	index_capacity = index_total;
+	vertices = calloc(vertex_capacity, sizeof(wmesh_vertex_t));
+	next_copy = malloc(vertex_capacity * sizeof(int));
+	indices = malloc(index_capacity * sizeof(uint32_t));
 	if (vertices == NULL || next_copy == NULL || indices == NULL)
 	{
 		written = false;
@@ -848,6 +982,125 @@ bool house_write_wreck(const char *path, const house_mesh_t *mesh, const char *d
 			const uint32_t *corner = &mesh->indices[i];
 			uint32_t piece = vertex_pieces[corner[0]];
 
+			// A roof's slope in panels: the triangle cut along their edges,
+			// each bit with the panel it is on
+			if (vertex_tile_parts[corner[0]] >= 0)
+			{
+				int tiled = vertex_tile_parts[corner[0]];
+				const house_part_t *part = &mesh->parts[tiled];
+				static polygon_t bits[512];
+				static polygon_t cut[512];
+				int bit_count = 1;
+
+				bits[0].count = 3;
+				for (int c = 0; c < 3; c++)
+				{
+					wmesh_vertex_t *corner_vertex = &bits[0].corners[c];
+
+					memcpy(corner_vertex->position, mesh->vertices[corner[c]].position, sizeof(float) * 3);
+					memcpy(corner_vertex->normal, mesh->vertices[corner[c]].normal, sizeof(float) * 3);
+					memcpy(corner_vertex->uv, mesh->vertices[corner[c]].uv, sizeof(float) * 2);
+					corner_vertex->partner = PIECE_NONE;
+				}
+				for (int a = 0; a < 2; a++)
+				{
+					for (int line = 1; line < part_tiles[tiled][a]; line++)
+					{
+						float place = -part->half[a] + 2.0f * part->half[a] * (float)line / (float)part_tiles[tiled][a];
+						int cut_count = 0;
+
+						for (int b = 0; b < bit_count && cut_count + 2 <= 512; b++)
+						{
+							polygon_t below;
+							polygon_t above;
+
+							split_polygon(&bits[b], part->center, part->axes[a], place, &below, &above);
+							if (below.count >= 3)
+							{
+								cut[cut_count++] = below;
+							}
+							if (above.count >= 3)
+							{
+								cut[cut_count++] = above;
+							}
+						}
+						memcpy(bits, cut, sizeof(polygon_t) * (size_t)cut_count);
+						bit_count = cut_count;
+					}
+				}
+				for (int b = 0; b < bit_count; b++)
+				{
+					float middle[3] = { 0.0f, 0.0f, 0.0f };
+					int tile[2];
+					uint32_t first = (uint32_t)vertex_count;
+
+					for (int c = 0; c < bits[b].count; c++)
+					{
+						for (int a = 0; a < 3; a++)
+						{
+							middle[a] += (bits[b].corners[c].position[a] - part->center[a]) / (float)bits[b].count;
+						}
+					}
+					for (int a = 0; a < 2; a++)
+					{
+						float along = (dot3(middle, part->axes[a]) + part->half[a]) / (2.0f * part->half[a]);
+
+						tile[a] = (int)fminf(fmaxf(along * (float)part_tiles[tiled][a], 0.0f), (float)(part_tiles[tiled][a] - 1));
+					}
+					if (vertex_count + (size_t)bits[b].count > vertex_capacity || written_indices + 3 * (size_t)bits[b].count > index_capacity)
+					{
+						size_t grown_vertices = vertex_capacity * 2 + 64;
+						size_t grown_indices = index_capacity * 2 + 64;
+						wmesh_vertex_t *more_vertices = realloc(vertices, grown_vertices * sizeof(wmesh_vertex_t));
+						int *more_copies = more_vertices != NULL ? realloc(next_copy, grown_vertices * sizeof(int)) : NULL;
+						uint32_t *more_indices = more_copies != NULL ? realloc(indices, grown_indices * sizeof(uint32_t)) : NULL;
+
+						vertices = more_vertices != NULL ? more_vertices : vertices;
+						next_copy = more_copies != NULL ? more_copies : next_copy;
+						indices = more_indices != NULL ? more_indices : indices;
+						if (more_indices == NULL)
+						{
+							written = false;
+							goto done;
+						}
+						vertex_capacity = grown_vertices;
+						index_capacity = grown_indices;
+					}
+					for (int c = 0; c < bits[b].count; c++)
+					{
+						vertices[vertex_count] = bits[b].corners[c];
+						vertices[vertex_count].piece = (uint32_t)(part_pieces[tiled] + tile[1] * part_tiles[tiled][0] + tile[0]);
+						vertex_count++;
+					}
+					for (int c = 1; c + 1 < bits[b].count; c++)
+					{
+						indices[written_indices++] = first;
+						indices[written_indices++] = first + (uint32_t)c;
+						indices[written_indices++] = first + (uint32_t)c + 1;
+						material_index_counts[k] += 3;
+					}
+				}
+				continue;
+			}
+			if (vertex_count + 3 > vertex_capacity || written_indices + 3 > index_capacity)
+			{
+				size_t grown_vertices = vertex_capacity * 2 + 64;
+				size_t grown_indices = index_capacity * 2 + 64;
+				wmesh_vertex_t *more_vertices = realloc(vertices, grown_vertices * sizeof(wmesh_vertex_t));
+				int *more_copies = more_vertices != NULL ? realloc(next_copy, grown_vertices * sizeof(int)) : NULL;
+				uint32_t *more_indices = more_copies != NULL ? realloc(indices, grown_indices * sizeof(uint32_t)) : NULL;
+
+				vertices = more_vertices != NULL ? more_vertices : vertices;
+				next_copy = more_copies != NULL ? more_copies : next_copy;
+				indices = more_indices != NULL ? more_indices : indices;
+				if (more_indices == NULL)
+				{
+					written = false;
+					goto done;
+				}
+				vertex_capacity = grown_vertices;
+				index_capacity = grown_indices;
+			}
 			for (int c = 0; c < 3; c++)
 			{
 				uint32_t v = corner[c];
@@ -987,6 +1240,126 @@ bool house_write_wreck(const char *path, const house_mesh_t *mesh, const char *d
 			written_indices += extra_indices;
 		}
 	}
+	// A roof's panels' edges (as thick as the slope, of the roof's boards'
+	// picture), each drawn only once the panel has parted from the one on
+	// that side: a panel torn off has a thickness. (The slope's own edges
+	// are the slab's.)
+	{
+		int edge_material = -1;
+		size_t edges = 0;
+
+		for (int k = 0; k < material_count; k++)
+		{
+			if (material_list[k] == HOUSE_MATERIAL_ROOF_TIMBER || (edge_material < 0 && material_list[k] == HOUSE_MATERIAL_ROOF))
+			{
+				edge_material = k;
+			}
+		}
+		for (size_t p = 0; p < mesh->part_count; p++)
+		{
+			edges += (size_t)(part_tiles[p][0] * part_tiles[p][1] * 4);
+		}
+		if (edge_material >= 0 && edges > 0)
+		{
+			wmesh_vertex_t *grown = realloc(vertices, (vertex_count + edges * 4) * sizeof(wmesh_vertex_t));
+			uint32_t *grown_indices = realloc(indices, (written_indices + edges * 6) * sizeof(uint32_t));
+			size_t insert_at = 0;
+			size_t added = 0;
+
+			if (grown != NULL)
+			{
+				vertices = grown;
+			}
+			if (grown_indices != NULL)
+			{
+				indices = grown_indices;
+			}
+			if (grown == NULL || grown_indices == NULL)
+			{
+				written = false;
+				goto done;
+			}
+			for (int k = 0; k <= edge_material; k++)
+			{
+				insert_at += material_index_counts[k];
+			}
+			memmove(indices + insert_at + edges * 6, indices + insert_at, sizeof(uint32_t) * (written_indices - insert_at));
+			for (size_t p = 0; p < mesh->part_count; p++)
+			{
+				const house_part_t *part = &mesh->parts[p];
+				int tiles[2] = { part_tiles[p][0], part_tiles[p][1] };
+
+				for (int j = 0; j < tiles[1]; j++)
+				{
+					for (int i = 0; i < tiles[0]; i++)
+					{
+						uint32_t panel = (uint32_t)(part_pieces[p] + j * tiles[0] + i);
+						float half[2] = { part->half[0] / (float)tiles[0], part->half[1] / (float)tiles[1] };
+						float middle[3];
+
+						for (int c = 0; c < 3; c++)
+						{
+							middle[c] = part->center[c] + part->axes[0][c] * (-part->half[0] + half[0] * (float)(2 * i + 1))
+								+ part->axes[1][c] * (-part->half[1] + half[1] * (float)(2 * j + 1));
+						}
+						for (int a = 0; a < 2; a++)
+						{
+							for (int sign = -1; sign <= 1; sign += 2)
+							{
+								int other = 1 - a;
+								int neighbour_i = i + (a == 0 ? sign : 0);
+								int neighbour_j = j + (a == 1 ? sign : 0);
+								uint32_t first = (uint32_t)vertex_count;
+								uint32_t partner;
+
+								// (no edge where the slope ends: the slab has its own)
+								if (neighbour_i < 0 || neighbour_i >= tiles[0] || neighbour_j < 0 || neighbour_j >= tiles[1])
+								{
+									for (int c = 0; c < 6; c++)
+									{
+										indices[insert_at + added++] = 0;
+									}
+									continue;
+								}
+								partner = (uint32_t)(part_pieces[p] + neighbour_j * tiles[0] + neighbour_i);
+								for (int corner = 0; corner < 4; corner++)
+								{
+									wmesh_vertex_t *vertex = &vertices[vertex_count++];
+									float along = (corner == 1 || corner == 2) ? 1.0f : -1.0f;
+									float up = corner >= 2 ? 1.0f : -1.0f;
+
+									// (round the edge's outward normal: the same
+									// way round both signs)
+									if ((sign < 0) != (a == 1))
+									{
+										along = -along;
+									}
+									for (int c = 0; c < 3; c++)
+									{
+										vertex->position[c] = middle[c] + part->axes[a][c] * half[a] * (float)sign + part->axes[other][c] * half[other] * along
+											+ part->axes[2][c] * part->half[2] * up;
+										vertex->normal[c] = part->axes[a][c] * (float)sign;
+									}
+									vertex->uv[0] = dot3(vertex->position, part->axes[other]);
+									vertex->uv[1] = dot3(vertex->position, part->axes[2]) * 4.0f;
+									vertex->piece = panel;
+									vertex->partner = partner;
+								}
+								indices[insert_at + added++] = first;
+								indices[insert_at + added++] = first + 1;
+								indices[insert_at + added++] = first + 2;
+								indices[insert_at + added++] = first;
+								indices[insert_at + added++] = first + 2;
+								indices[insert_at + added++] = first + 3;
+							}
+						}
+					}
+				}
+			}
+			material_index_counts[edge_material] += (uint32_t)(edges * 6);
+			written_indices += edges * 6;
+		}
+	}
 	// The .wmesh
 	beside(path, ".wmesh", mesh_path, sizeof(mesh_path));
 	file = fopen(mesh_path, "wb");
@@ -1013,6 +1386,8 @@ bool house_write_wreck(const char *path, const house_mesh_t *mesh, const char *d
 		printf("Wrote %s: %zu vertices, %zu triangles in %d materials (and their pictures)\n", mesh_path, vertex_count, written_indices / 3, material_count);
 	}
 done:
+	free(part_tiles);
+	free(vertex_tile_parts);
 	free(drawn);
 	free(part_pieces);
 	free(vertex_pieces);
