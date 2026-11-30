@@ -484,10 +484,22 @@ static void read_leaves(wb_building_t *building, const char *path, const float o
 static float distance_to_piece(const wreck_piece_t *piece, const float point[3])
 {
 	b3Vec3 local = b3InvTransformPoint(piece->local, (b3Vec3){ point[0], point[1], point[2] });
-	float reach = piece->shape == WRECK_PIECE_LOG ? piece->half_length : 0.0f;
-	float along = SDL_clamp(local.x, -reach, reach);
+	b3Vec3 nearest;
 
-	return b3Length((b3Vec3){ local.x - along, local.y, local.z });
+	// (a log: to its line, end to end; a box: to the box itself, so that a
+	// board cut off-middle, as a burnt slice cuts it, gives each part what
+	// lies in it, not what lies nearer its middle)
+	if (piece->shape == WRECK_PIECE_LOG)
+	{
+		nearest = (b3Vec3){ SDL_clamp(local.x, -piece->half_length, piece->half_length), 0.0f, 0.0f };
+	}
+	else
+	{
+		nearest.x = SDL_clamp(local.x, -piece->half_extents.x, piece->half_extents.x);
+		nearest.y = SDL_clamp(local.y, -piece->half_extents.y, piece->half_extents.y);
+		nearest.z = SDL_clamp(local.z, -piece->half_extents.z, piece->half_extents.z);
+	}
+	return b3Length(b3Sub(local, nearest));
 }
 
 // The mesh beside a building's file (NAME.wmesh: tools/plant_grow.c's
