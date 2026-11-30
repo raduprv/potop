@@ -227,6 +227,20 @@ static bool tiled_roof(const house_part_t *part)
 		&& part->half[1] > 0.75f * ROOF_PANEL_METERS;
 }
 
+// A long thin board (the ridge's, a roof's batten: a few cm thick, metres
+// long) in lengths of about BOARD_LENGTH, each a piece, its mesh cut at
+// their ends: one board of 10 m nailed all along bends under its own weight
+// between the nails and is cut by the physics before anything hits it
+#define BOARD_LENGTH 1.5f
+
+static bool long_board(const house_part_t *part)
+{
+	bool wood = part->material == HOUSE_MATERIAL_TIMBER || part->material == HOUSE_MATERIAL_ROOF_TIMBER || part->material == HOUSE_MATERIAL_FLOOR;
+
+	return wood && part->shape == HOUSE_PART_BOX && part->half[0] > BOARD_LENGTH && part->half[0] >= part->half[1] && part->half[0] >= part->half[2]
+		&& fminf(part->half[1], part->half[2]) < 0.025f;
+}
+
 static int make_pieces(const house_mesh_t *mesh, const bool *drawn, piece_t *pieces, int *part_pieces, int (*part_tiles)[2])
 {
 	int count = 0;
@@ -286,6 +300,36 @@ static int make_pieces(const house_mesh_t *mesh, const bool *drawn, piece_t *pie
 					{
 						piece->center[c] = part->center[c] + part->axes[0][c] * u + part->axes[1][c] * v + part->axes[2][c] * w;
 					}
+				}
+			}
+			continue;
+		}
+		if (long_board(part))
+		{
+			int lengths = (int)ceilf(2.0f * part->half[0] / BOARD_LENGTH);
+
+			if (count + lengths > WRECK_PIECES_MAX_WRITTEN)
+			{
+				continue;
+			}
+			part_pieces[p] = count;
+			part_tiles[p][0] = lengths;
+			part_tiles[p][1] = 1;
+			for (int i = 0; i < lengths; i++)
+			{
+				float u = -part->half[0] + part->half[0] / (float)lengths * (float)(2 * i + 1);
+
+				piece = &pieces[count++];
+				piece->structure = 0;
+				piece->log = false;
+				piece->material = 0;
+				memcpy(piece->axes, part->axes, sizeof(piece->axes));
+				piece->half[0] = part->half[0] / (float)lengths - 0.003f;
+				piece->half[1] = part->half[1];
+				piece->half[2] = part->half[2];
+				for (int c = 0; c < 3; c++)
+				{
+					piece->center[c] = part->center[c] + part->axes[0][c] * u;
 				}
 			}
 			continue;
