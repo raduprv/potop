@@ -442,6 +442,116 @@ static bool make_prism_mesh(wb_render_t *render)
 	return set_mesh(render, WB_MESH_PRISM, vertices, vertex_count, indices, index_count);
 }
 
+#define SHARD_CORNERS_MAX 8
+
+// The shard slabs: uneven polygons in x and z, flat faces up and down
+// (y -1..1), each side its own flat face; and the flakes, their faces only. Their corners: how far out, at
+// how far round (a turn is 1), the same every run
+static bool make_shard_meshes(wb_render_t *render)
+{
+	static const int corner_counts[3] = { 5, 7, 6 };
+	static const float corners[3][SHARD_CORNERS_MAX][2] = {
+		{ { 0.95f, 0.00f }, { 0.80f, 0.23f }, { 1.00f, 0.41f }, { 0.78f, 0.62f }, { 0.90f, 0.81f } },
+		{ { 1.00f, 0.03f }, { 0.76f, 0.15f }, { 0.92f, 0.30f }, { 0.84f, 0.45f }, { 0.98f, 0.60f }, { 0.75f, 0.74f }, { 0.88f, 0.88f } },
+		{ { 0.86f, 0.05f }, { 1.00f, 0.19f }, { 0.77f, 0.37f }, { 0.94f, 0.52f }, { 0.80f, 0.70f }, { 0.97f, 0.85f } },
+	};
+
+	for (int variant = 0; variant < 3; variant++)
+	{
+		vertex_t vertices[SHARD_CORNERS_MAX * 2 + 2 + SHARD_CORNERS_MAX * 4];
+		uint16_t indices[SHARD_CORNERS_MAX * 6 + SHARD_CORNERS_MAX * 6];
+		float points[SHARD_CORNERS_MAX][2];
+		int count = corner_counts[variant];
+		int vertex_count = 0;
+		int index_count = 0;
+
+		for (int c = 0; c < count; c++)
+		{
+			float angle = 2.0f * SDL_PI_F * corners[variant][c][1];
+
+			points[c][0] = corners[variant][c][0] * cosf(angle);
+			points[c][1] = corners[variant][c][0] * sinf(angle);
+		}
+		// (made just big enough that no side comes nearer the middle than
+		// WB_SHARD_INNER, a hair over it: what is drawn to cover a square
+		// counts on it)
+		{
+			float nearest = 1e9f;
+
+			for (int c = 0; c < count; c++)
+			{
+				const float *a = points[c];
+				const float *b = points[(c + 1) % count];
+				float edge = sqrtf((b[0] - a[0]) * (b[0] - a[0]) + (b[1] - a[1]) * (b[1] - a[1]));
+				float distance = fabsf(a[0] * b[1] - a[1] * b[0]) / edge;
+
+				nearest = distance < nearest ? distance : nearest;
+			}
+			for (int c = 0; c < count; c++)
+			{
+				points[c][0] *= 1.02f * WB_SHARD_INNER / nearest;
+				points[c][1] *= 1.02f * WB_SHARD_INNER / nearest;
+			}
+		}
+		// The faces up and down: a fan each (counter clockwise seen from
+		// outside: going round from +x towards +z is clockwise seen from
+		// above)
+		for (int face = 0; face < 2; face++)
+		{
+			float y = face == 0 ? 1.0f : -1.0f;
+			int middle = vertex_count;
+
+			put_vertex(&vertices[vertex_count++], 0.0f, y, 0.0f, 0.0f, y, 0.0f);
+			for (int c = 0; c < count; c++)
+			{
+				put_vertex(&vertices[vertex_count++], points[c][0], y, points[c][1], 0.0f, y, 0.0f);
+			}
+			for (int c = 0; c < count; c++)
+			{
+				int a = middle + 1 + c;
+				int b = middle + 1 + (c + 1) % count;
+
+				indices[index_count++] = (uint16_t)middle;
+				indices[index_count++] = (uint16_t)(face == 0 ? b : a);
+				indices[index_count++] = (uint16_t)(face == 0 ? a : b);
+			}
+		}
+		// (the faces alone: the flake)
+		if (!set_mesh(render, (wb_mesh_t)(WB_MESH_FLAKE_0 + variant), vertices, vertex_count, indices, index_count))
+		{
+			return false;
+		}
+		// The sides: a flat quad each, facing out
+		for (int c = 0; c < count; c++)
+		{
+			const float *a = points[c];
+			const float *b = points[(c + 1) % count];
+			float normal_x = b[1] - a[1];
+			float normal_z = -(b[0] - a[0]);
+			float length = sqrtf(normal_x * normal_x + normal_z * normal_z);
+			int base = vertex_count;
+
+			normal_x /= length;
+			normal_z /= length;
+			put_vertex(&vertices[vertex_count++], a[0], -1.0f, a[1], normal_x, 0.0f, normal_z);
+			put_vertex(&vertices[vertex_count++], b[0], -1.0f, b[1], normal_x, 0.0f, normal_z);
+			put_vertex(&vertices[vertex_count++], b[0], 1.0f, b[1], normal_x, 0.0f, normal_z);
+			put_vertex(&vertices[vertex_count++], a[0], 1.0f, a[1], normal_x, 0.0f, normal_z);
+			indices[index_count++] = (uint16_t)base;
+			indices[index_count++] = (uint16_t)(base + 2);
+			indices[index_count++] = (uint16_t)(base + 1);
+			indices[index_count++] = (uint16_t)base;
+			indices[index_count++] = (uint16_t)(base + 3);
+			indices[index_count++] = (uint16_t)(base + 2);
+		}
+		if (!set_mesh(render, (wb_mesh_t)(WB_MESH_SHARD_0 + variant), vertices, vertex_count, indices, index_count))
+		{
+			return false;
+		}
+	}
+	return true;
+}
+
 static bool make_sphere_mesh(wb_render_t *render)
 {
 	vertex_t vertices[(SPHERE_STACKS + 1) * (SPHERE_SLICES + 1)];
@@ -1210,7 +1320,7 @@ wb_render_t *wb_render_create(SDL_Window *window, int width, int height, const c
 		|| render->overlay_vertex_buffer == NULL || render->overlay_index_buffer == NULL || render->overlay_transfer == NULL
 		|| render->overlay_vertices == NULL || render->overlay_indices == NULL || render->overlay_commands == NULL
 		|| render->all_instances == NULL || !make_targets(render, width, height) || !make_pipelines(render, shader_directory)
-		|| !make_box_mesh(render) || !make_prism_mesh(render) || !make_sphere_mesh(render))
+		|| !make_box_mesh(render) || !make_prism_mesh(render) || !make_sphere_mesh(render) || !make_shard_meshes(render))
 	{
 		SDL_Log("Render: could not be made");
 		wb_render_destroy(render);

@@ -9,6 +9,7 @@
 #define PLASTER_CHARRED_COLOR 0x3a3430u
 #define PLASTER_HOLD_METERS 1.2f        // what stands farther than this behind a bit does not hold it
 #define PLASTER_DUST_SHARE 0.15f        // of the bits that fall, a puff of dust each
+#define PLASTER_SHARDS_MOST 3           // a bit falls as one to this many uneven shards
 
 typedef struct
 {
@@ -22,6 +23,9 @@ typedef struct
 	int beside[2];                     // the next bit across and up on its panel, -1: none
 	float beside_rest[2];              // how far they were apart as put up
 	uint32_t color;
+	float edge_turn;                   // its uneven slab turned this much about the face's out (radians)
+	uint8_t slab;                      // which of the uneven slabs (WB_MESH_SHARD_0 on)
+	bool on_edge;                      // at its panel's edge: drawn square, not to stick out past it
 	bool fallen;
 } plaster_cell_t;
 
@@ -192,7 +196,12 @@ wb_plaster_t *wb_plaster_create(const wb_world_t *world, const wreck_model_t *mo
 				cell->beside[1] = v + 1 < up ? first + (v + 1) * across + u : -1;
 				cell->beside_rest[0] = 2.0f * cell_half_across;
 				cell->beside_rest[1] = 2.0f * cell_half_up;
-				cell->color = scale_color(PLASTER_COLOR, random_between(plaster, 0.97f, 1.03f));
+				// (all one color on the wall: the uneven slabs overlap
+				// their neighbours, flush, and must not show where)
+				cell->color = PLASTER_COLOR;
+				cell->edge_turn = random_between(plaster, 0.0f, 2.0f * SDL_PI_F);
+				cell->slab = (uint8_t)(random_unit(plaster) * 2.999f);
+				cell->on_edge = u == 0 || v == 0 || u == across - 1 || v == up - 1;
 				cell->holder = find_holder(model, place, out, panel->thickness);
 				if (cell->holder >= 0)
 				{
@@ -225,18 +234,14 @@ void wb_plaster_free(wb_plaster_t *plaster)
 	}
 }
 
-// A bit off the wall, to debris, thrown at a speed (a puff of dust now
-// and then)
+// A bit off the wall, to debris: broken into a few uneven shards thrown
+// at a speed (a puff of dust now and then)
 static void fall(wb_plaster_t *plaster, plaster_cell_t *cell, const float velocity[3], bool charred, wb_debris_t *debris, wb_particles_t *particles)
 {
-	// (the shard's thinnest side, its y, out of the wall: the bit's own z)
-	const float to_shard[4] = { 0.70710678f, 0.0f, 0.0f, 0.70710678f };
-	b3Quat turn = b3MulQuat((b3Quat){ { cell->rotation[0], cell->rotation[1], cell->rotation[2] }, cell->rotation[3] },
-		(b3Quat){ { to_shard[0], to_shard[1], to_shard[2] }, to_shard[3] });
-	const float rotation[4] = { turn.v.x, turn.v.y, turn.v.z, turn.s };
-	const float half_extents[3] = { cell->half_extents[0] * random_between(plaster, 0.7f, 1.0f), cell->half_extents[2],
-		cell->half_extents[1] * random_between(plaster, 0.7f, 1.0f) };
-	float thrown[3];
+	b3Quat turn = { { cell->rotation[0], cell->rotation[1], cell->rotation[2] }, cell->rotation[3] };
+	b3Vec3 across = b3RotateVector(turn, (b3Vec3){ 1.0f, 0.0f, 0.0f });
+	b3Vec3 up = b3RotateVector(turn, (b3Vec3){ 0.0f, 1.0f, 0.0f });
+	int count;
 
 	if (cell->fallen)
 	{
@@ -244,13 +249,30 @@ static void fall(wb_plaster_t *plaster, plaster_cell_t *cell, const float veloci
 	}
 	cell->fallen = true;
 	plaster->left--;
-	for (int k = 0; k < 3; k++)
+	count = 1 + (int)(random_unit(plaster) * ((float)PLASTER_SHARDS_MOST - 0.001f));
+	for (int i = 0; debris != NULL && i < count; i++)
 	{
-		thrown[k] = velocity[k] + random_between(plaster, -0.4f, 0.4f);
-	}
-	if (debris != NULL)
-	{
-		wb_debris_throw(debris, cell->position, thrown, rotation, half_extents, charred ? PLASTER_CHARRED_COLOR : cell->color);
+		// (the shard's thinnest side, its y, out of the wall, turned about it
+		// any way)
+		float spin = random_between(plaster, 0.0f, 2.0f * SDL_PI_F);
+		b3Quat shard_turn = b3MulQuat(turn, b3MulQuat((b3Quat){ { 0.70710678f, 0.0f, 0.0f }, 0.70710678f },
+			(b3Quat){ { 0.0f, SDL_sinf(0.5f * spin), 0.0f }, SDL_cosf(0.5f * spin) }));
+		const float rotation[4] = { shard_turn.v.x, shard_turn.v.y, shard_turn.v.z, shard_turn.s };
+		float size = SDL_min(cell->half_extents[0], cell->half_extents[1]) * random_between(plaster, 0.45f, 0.9f) / SDL_sqrtf((float)count);
+		const float half_extents[3] = { size * random_between(plaster, 0.8f, 1.25f), cell->half_extents[2], size * random_between(plaster, 0.8f, 1.25f) };
+		b3Vec3 place = b3Add((b3Vec3){ cell->position[0], cell->position[1], cell->position[2] },
+			b3Add(b3MulSV(random_between(plaster, -0.5f, 0.5f) * cell->half_extents[0], across),
+				b3MulSV(random_between(plaster, -0.5f, 0.5f) * cell->half_extents[1], up)));
+		const float position[3] = { place.x, place.y, place.z };
+		float thrown[3];
+
+		for (int k = 0; k < 3; k++)
+		{
+			thrown[k] = velocity[k] + random_between(plaster, -0.4f, 0.4f);
+		}
+		wb_debris_throw(debris, position, thrown, rotation, half_extents,
+			charred ? PLASTER_CHARRED_COLOR : scale_color(cell->color, random_between(plaster, 0.92f, 1.04f)),
+			(wb_mesh_t)(WB_MESH_SHARD_0 + (int)(random_unit(plaster) * 2.999f)));
 	}
 	if (particles != NULL && random_unit(plaster) < PLASTER_DUST_SHARE)
 	{
@@ -511,10 +533,41 @@ void wb_plaster_draw(const wb_world_t *world, wb_render_t *render)
 		{
 			const plaster_cell_t *cell = &plaster->cells[i];
 
-			if (!cell->fallen)
+			b3Quat turn;
+			b3Quat slab_turn;
+			float rotation[4];
+			float scale[3];
+
+			if (cell->fallen)
 			{
-				wb_render_add(render, WB_MESH_BOX, cell->position, cell->rotation, cell->half_extents, cell->color);
+				continue;
 			}
+			if (cell->on_edge)
+			{
+				// (a hair bigger than its square, overlapping the next: two
+				// boxes edge to edge leave pinholes along it)
+				scale[0] = cell->half_extents[0] * 1.03f;
+				scale[1] = cell->half_extents[1] * 1.03f;
+				scale[2] = cell->half_extents[2];
+				wb_render_add(render, WB_MESH_BOX, cell->position, cell->rotation, scale, cell->color);
+				continue;
+			}
+			// An uneven flake over it (faces only: sides flush with the
+			// faces of the flakes overlapping them would flicker through),
+			// big enough to cover it all wherever it is turned: past its
+			// square into its neighbours', where they overlap flush, and
+			// into the hole where they fell (an uneven edge)
+			turn = (b3Quat){ { cell->rotation[0], cell->rotation[1], cell->rotation[2] }, cell->rotation[3] };
+			slab_turn = b3MulQuat(turn, b3MulQuat((b3Quat){ { 0.70710678f, 0.0f, 0.0f }, 0.70710678f },
+				(b3Quat){ { 0.0f, SDL_sinf(0.5f * cell->edge_turn), 0.0f }, SDL_cosf(0.5f * cell->edge_turn) }));
+			rotation[0] = slab_turn.v.x;
+			rotation[1] = slab_turn.v.y;
+			rotation[2] = slab_turn.v.z;
+			rotation[3] = slab_turn.s;
+			scale[0] = SDL_sqrtf(cell->half_extents[0] * cell->half_extents[0] + cell->half_extents[1] * cell->half_extents[1]) / WB_SHARD_INNER;
+			scale[1] = cell->half_extents[2];
+			scale[2] = scale[0];
+			wb_render_add(render, (wb_mesh_t)(WB_MESH_FLAKE_0 + cell->slab), cell->position, rotation, scale, cell->color);
 		}
 	}
 }

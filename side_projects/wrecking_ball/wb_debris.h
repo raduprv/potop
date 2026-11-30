@@ -30,6 +30,7 @@ typedef struct
 	float yaw;                         // how it lies, once down
 	float floor_height;                // where it comes down (the top of what is under it)
 	uint32_t color;
+	wb_mesh_t mesh;                    // a box (zeroed: WB_MESH_BOX), or one of the uneven shard slabs
 	bool floor_known;                  // floor_height looked up yet
 	bool lying;
 } wb_shard_t;
@@ -54,9 +55,10 @@ void wb_debris_clear(wb_debris_t *debris);
 // into particles, if given); blasts (x, y, z, kilograms, as
 // wb_world_take_blasts gives them) throw them off
 void wb_debris_watch(wb_debris_t *debris, const wb_world_t *world, const float blasts[][4], int blast_count, wb_particles_t *particles);
-// One shard more, thrown from a place (half its sizes: y its thinnest)
+// One shard more, thrown from a place (half its sizes: y its thinnest),
+// drawn with a mesh (WB_MESH_BOX, or a WB_MESH_SHARD_)
 void wb_debris_throw(wb_debris_t *debris, const float position[3], const float velocity[3], const float rotation[4], const float half_extents[3],
-	uint32_t color);
+	uint32_t color, wb_mesh_t mesh);
 void wb_debris_update(wb_debris_t *debris, const wb_world_t *world, float seconds);
 void wb_debris_draw(const wb_debris_t *debris, wb_render_t *render);
 

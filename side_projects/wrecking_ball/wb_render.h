@@ -29,9 +29,17 @@ typedef enum
 	WB_MESH_BOX,                       // -1..1 on each axis: scale it by the half sizes
 	WB_MESH_PRISM,                     // along X, -1..1, radius 1, 12 sides: scale by (half length, radius, radius)
 	WB_MESH_SPHERE,                    // radius 1
+	WB_MESH_SHARD_0,                   // a flat slab, an uneven polygon in x and z (no nearer its middle than WB_SHARD_INNER), y -1..1:
+	WB_MESH_SHARD_1,                   // scale by (half across, half thickness, half across); three of them, each its own
+	WB_MESH_SHARD_2,
+	WB_MESH_FLAKE_0,                   // the shards' faces up and down only, no sides
+	WB_MESH_FLAKE_1,
+	WB_MESH_FLAKE_2,
 	WB_MESH_TERRAIN,                   // the ground, in world space (wb_render_set_terrain)
 	WB_MESH_COUNT
 } wb_mesh_t;
+
+#define WB_SHARD_INNER 0.68f           // a shard mesh's edge is nowhere nearer its middle than this
 
 typedef struct
 {
