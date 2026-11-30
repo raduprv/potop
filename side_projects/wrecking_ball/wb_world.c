@@ -149,6 +149,10 @@ bool wb_world_create(wb_world_t *world, const char *settings_path)
 {
 	b3WorldDef definition = b3DefaultWorldDef();
 
+	// (pieces put up a little in one another, as a casator cabin's logs are,
+	// each sunk into the one under it and crossing at the corners, part
+	// slowly once their links are gone, not springing apart at Box3D's 3 m/s)
+	definition.contactSpeed = WB_CONTACT_SPEED;
 	SDL_zerop(world);
 	wreck_settings_default(&world->settings);
 	if (settings_path != NULL && !wb_ini_parse_file(settings_path, read_settings_key, &world->settings))

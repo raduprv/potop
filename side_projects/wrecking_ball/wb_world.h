@@ -26,6 +26,7 @@
 #define WB_TERRAIN_DEPTH_MAX 10.0f
 #define WB_BALLS_MAX 8
 #define WB_BUILDINGS_MAX 32
+#define WB_CONTACT_SPEED 0.5f            // meters a second two pieces in one another are pushed apart at, at most
 #define WB_BLASTS_KEPT 16
 // A blast does not look at a building where its push (newton seconds a
 // square meter, at the building's nearest corner of its box) is less than
