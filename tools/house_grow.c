@@ -899,7 +899,58 @@ static void box_face(builder_t *builder, int material, uint32_t levels, const ve
 	}
 }
 
+// A part of the house, made from first_vertex to now (house_part_t)
+static void record_part(builder_t *builder, house_part_shape_t shape, int material, const frame_t *frame, uint32_t first_vertex)
+{
+	house_mesh_t *mesh = builder->mesh;
+	house_part_t *part;
+
+	if (builder->out_of_memory || (uint32_t)mesh->vertex_count == first_vertex)
+	{
+		return;
+	}
+	if (mesh->part_count == mesh->part_capacity)
+	{
+		size_t capacity = mesh->part_capacity > 0 ? mesh->part_capacity * 2 : 256;
+		house_part_t *parts = realloc(mesh->parts, capacity * sizeof(house_part_t));
+
+		if (parts == NULL)
+		{
+			return;
+		}
+		mesh->parts = parts;
+		mesh->part_capacity = capacity;
+	}
+	part = &mesh->parts[mesh->part_count++];
+	part->shape = shape;
+	part->material = material;
+	part->center[0] = frame->center.x;
+	part->center[1] = frame->center.y;
+	part->center[2] = frame->center.z;
+	for (int k = 0; k < 3; k++)
+	{
+		part->axes[k][0] = frame->axis[k].x;
+		part->axes[k][1] = frame->axis[k].y;
+		part->axes[k][2] = frame->axis[k].z;
+		part->half[k] = frame->half[k];
+	}
+	part->first_vertex = first_vertex;
+	part->vertex_end = (uint32_t)mesh->vertex_count;
+}
+
+static void box_made(builder_t *builder, int material, uint32_t levels, const frame_t *given, float bevel, int grain_axis,
+	float meters_per_repeat, float u0, float v0);
+
 static void box(builder_t *builder, int material, uint32_t levels, const frame_t *given, float bevel, int grain_axis,
+	float meters_per_repeat, float u0, float v0)
+{
+	uint32_t first_vertex = (uint32_t)builder->mesh->vertex_count;
+
+	box_made(builder, material, levels, given, bevel, grain_axis, meters_per_repeat, u0, v0);
+	record_part(builder, HOUSE_PART_BOX, material, given, first_vertex);
+}
+
+static void box_made(builder_t *builder, int material, uint32_t levels, const frame_t *given, float bevel, int grain_axis,
 	float meters_per_repeat, float u0, float v0)
 {
 	frame_t righted = *given;
@@ -3298,7 +3349,19 @@ static void wattle_face(house_t *house, const face_t *face, float door_along)
 // texture; 1 one of three half height bands, top, bottom or middle; 2 the
 // whole texture once round, from a random height); its ends the end grain
 // from the details atlas
+static void log_piece_made(house_t *house, const face_t *face, uint32_t levels, float along0, float along1, float up, float diameter);
+
 static void log_piece(house_t *house, const face_t *face, uint32_t levels, float along0, float along1, float up, float diameter)
+{
+	uint32_t first_vertex = (uint32_t)house->builder->mesh->vertex_count;
+	frame_t frame = frame_between(face_point(face, along0, up, -diameter * 0.5f), face_point(face, along1, up, -diameter * 0.5f), diameter * 0.5f,
+		diameter * 0.5f);
+
+	log_piece_made(house, face, levels, along0, along1, up, diameter);
+	record_part(house->builder, HOUSE_PART_LOG, HOUSE_MATERIAL_LOG, &frame, first_vertex);
+}
+
+static void log_piece_made(house_t *house, const face_t *face, uint32_t levels, float along0, float along1, float up, float diameter)
 {
 	builder_t *builder = house->builder;
 	vec_t from = face_point(face, along0, up, -diameter * 0.5f);
@@ -13105,7 +13168,18 @@ static void watermill_footprint_of(house_t *house)
 
 // A log lying from one end to the other: bark round it (the log material:
 // U along it, V round it), its ends end grain from the details atlas
+static void yard_log_made(house_t *house, uint32_t levels, vec_t from, vec_t to, float radius, int sides);
+
 static void yard_log(house_t *house, uint32_t levels, vec_t from, vec_t to, float radius, int sides)
+{
+	uint32_t first_vertex = (uint32_t)house->builder->mesh->vertex_count;
+	frame_t frame = frame_between(from, to, radius, radius);
+
+	yard_log_made(house, levels, from, to, radius, sides);
+	record_part(house->builder, HOUSE_PART_LOG, HOUSE_MATERIAL_LOG, &frame, first_vertex);
+}
+
+static void yard_log_made(house_t *house, uint32_t levels, vec_t from, vec_t to, float radius, int sides)
 {
 	builder_t *builder = house->builder;
 	vec_t along = sub(to, from);
@@ -17780,8 +17854,22 @@ static void cabin_opening_frame(house_t *house, const cabin_t *cabin, vec_t orig
 // gaps under the roof between the courses' ends), its ends at a hole cut
 // square; from lo to hi along the wall (slant_lo, slant_hi: those ends
 // under the roof, its ridge at middle, its underside eave_y at half_span)
+static void cabin_gable_log_made(house_t *house, vec_t origin, vec_t along, float y, float radius, float lo, float hi, bool slant_lo, bool slant_hi,
+	float middle, float half_span, float eave_y, float slope);
+
 static void cabin_gable_log(house_t *house, vec_t origin, vec_t along, float y, float radius, float lo, float hi, bool slant_lo, bool slant_hi, float middle,
 	float half_span, float eave_y, float slope)
+{
+	uint32_t first_vertex = (uint32_t)house->builder->mesh->vertex_count;
+	vec_t level = vec(0.0f, y, 0.0f);
+	frame_t frame = frame_between(add(add(origin, scale(along, lo)), level), add(add(origin, scale(along, hi)), level), radius, radius);
+
+	cabin_gable_log_made(house, origin, along, y, radius, lo, hi, slant_lo, slant_hi, middle, half_span, eave_y, slope);
+	record_part(house->builder, HOUSE_PART_LOG, HOUSE_MATERIAL_LOG, &frame, first_vertex);
+}
+
+static void cabin_gable_log_made(house_t *house, vec_t origin, vec_t along, float y, float radius, float lo, float hi, bool slant_lo, bool slant_hi,
+	float middle, float half_span, float eave_y, float slope)
 {
 	builder_t *builder = house->builder;
 	vec_t up = vec(0.0f, 1.0f, 0.0f);
@@ -17956,7 +18044,32 @@ static void cabin_wall(house_t *house, const cabin_t *cabin, bool along_x, float
 // One slope of a roof, as hut_slope, its pictures laid by the slope's own
 // axes (along its top edge, down it): a slope cut slanted (the wing's into
 // the valley) has them square
+static void cabin_slope_made(house_t *house, vec_t top0, vec_t top1, vec_t eave0, vec_t eave1, float thick);
+
 static void cabin_slope(house_t *house, vec_t top0, vec_t top1, vec_t eave0, vec_t eave1, float thick)
+{
+	uint32_t first_vertex = (uint32_t)house->builder->mesh->vertex_count;
+	vec_t along = sub(top1, top0);
+	vec_t down = sub(scale(add(eave0, eave1), 0.5f), scale(add(top0, top1), 0.5f));
+	vec_t normal = normalized(cross(along, down));
+	frame_t frame;
+
+	if (normal.y < 0.0f)
+	{
+		normal = scale(normal, -1.0f);
+	}
+	frame.axis[0] = normalized(along);
+	frame.axis[2] = normal;
+	frame.axis[1] = cross(frame.axis[2], frame.axis[0]);
+	frame.half[0] = 0.5f * length_of(along);
+	frame.half[1] = 0.5f * length_of(down);
+	frame.half[2] = 0.5f * thick;
+	frame.center = sub(scale(add(add(top0, top1), add(eave0, eave1)), 0.25f), scale(normal, 0.5f * thick));
+	cabin_slope_made(house, top0, top1, eave0, eave1, thick);
+	record_part(house->builder, HOUSE_PART_BOX, HOUSE_MATERIAL_ROOF, &frame, first_vertex);
+}
+
+static void cabin_slope_made(house_t *house, vec_t top0, vec_t top1, vec_t eave0, vec_t eave1, float thick)
 {
 	builder_t *builder = house->builder;
 	float repeat = house->roof_repeat;
@@ -22793,6 +22906,9 @@ bool house_grow_quick(const house_recipe_t *recipe, const char *data_directory, 
 
 void house_mesh_free(house_mesh_t *mesh)
 {
+	free(mesh->parts);
+	mesh->parts = NULL;
+	mesh->part_count = 0;
 	free(mesh->module);
 	free(mesh->weathering);
 	free(mesh->vertices);

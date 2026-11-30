@@ -189,9 +189,9 @@ tools/potop_prop: tools/potop_prop.c tools/prop_grow.c tools/prop_grow.h engine/
 # The house maker (timber framed and stone houses): straight into .pobj
 HOUSE_SOURCES = tools/house_grow.c tools/house_textures.c tools/house_atlas.c tools/house_grow.h engine/object_format.h engine/module_file.c \
 	engine/module_file.h engine/module_format.h
-tools/potop_house: tools/potop_house.c $(HOUSE_SOURCES) build/stb_implementation.o
+tools/potop_house: tools/potop_house.c tools/house_wreck.c $(HOUSE_SOURCES) build/stb_implementation.o
 	$(CC) $(filter-out -fopenmp -MMD -MP,$(CFLAGS)) -O2 -Wno-format-truncation -Itools -o $@ tools/potop_house.c tools/house_grow.c \
-		tools/house_textures.c tools/house_atlas.c engine/module_file.c build/stb_implementation.o -lm
+		tools/house_wreck.c tools/house_textures.c tools/house_atlas.c engine/module_file.c build/stb_implementation.o -lm
 
 # What is in a module (.pmod)
 tools/potop_module: tools/potop_module.c engine/module_file.c engine/module_file.h engine/module_format.h

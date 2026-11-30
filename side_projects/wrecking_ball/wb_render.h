@@ -62,11 +62,13 @@ void wb_render_destroy(wb_render_t *render);
 // riding the piece that holds it (a tree's wood and foliage as they look).
 // The vertices are in the building's frame as it was put up, which its
 // pieces' bodies carry; each frame the caller gives each piece's body's
-// place. Two pictures (RGBA8, sRGB): the first for the first index_counts[0]
-// indices (the wood), the second for the rest (the foliage, cut out where
-// clear). A handle, -1 if it cannot be made
+// place. Its materials, each a picture (RGBA8, sRGB, cut out where clear)
+// and the next index_counts[m] of the indices. A handle, -1 if it cannot be
+// made
 #define WB_SKINS_MAX 16
 #define WB_SKIN_PIECES_MAX 1024
+#define WB_SKIN_MATERIALS_MAX 16
+#define WB_SKIN_STILL 0xfffffffeu      // a vertex's piece: none, it never moves (a house's stone footing)
 typedef struct
 {
 	float position[3];
@@ -78,8 +80,8 @@ typedef struct
 
 #define WB_SKIN_NONE 0xffffffffu
 
-int wb_render_add_skin(wb_render_t *render, const wb_skin_vertex_t *vertices, int vertex_count, const uint32_t *indices,
-	const uint32_t index_counts[2], const uint8_t *const pictures[2], const int picture_sizes[2][2]);
+int wb_render_add_skin(wb_render_t *render, const wb_skin_vertex_t *vertices, int vertex_count, const uint32_t *indices, int material_count,
+	const uint32_t *index_counts, const uint8_t *const *pictures, const int (*picture_sizes)[2]);
 void wb_render_remove_skin(wb_render_t *render, int skin);
 // Its vertices and triangles again (the same counts: which piece holds
 // each vertex changed, and triangles torn across pieces left out)

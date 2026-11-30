@@ -109,8 +109,10 @@ typedef struct
 	SDL_GPUBuffer *piece_buffer;
 	SDL_GPUTransferBuffer *piece_transfer;
 	uint32_t vertex_count;
-	uint32_t index_counts[2];
-	SDL_GPUTexture *pictures[2];
+	int material_count;
+	uint32_t index_counts[WB_SKIN_MATERIALS_MAX];
+	uint32_t index_total;
+	SDL_GPUTexture *pictures[WB_SKIN_MATERIALS_MAX];
 	float pieces[WB_SKIN_PIECES_MAX][8];
 	int piece_count;
 	bool pieces_dirty;
@@ -1773,7 +1775,7 @@ static SDL_GPUTexture *make_mipmapped_texture(wb_render_t *render, const uint8_t
 }
 
 int wb_render_add_skin(wb_render_t *render, const wb_skin_vertex_t *vertices, int vertex_count, const uint32_t *indices,
-	const uint32_t index_counts[2], const uint8_t *const pictures[2], const int picture_sizes[2][2])
+	int material_count, const uint32_t *index_counts, const uint8_t *const *pictures, const int (*picture_sizes)[2])
 {
 	skin_slot_t *skin = NULL;
 	int handle = -1;
@@ -1796,11 +1798,15 @@ int wb_render_add_skin(wb_render_t *render, const wb_skin_vertex_t *vertices, in
 	SDL_zerop(skin);
 	skin->used = true;
 	skin->vertex_count = (uint32_t)vertex_count;
-	skin->index_counts[0] = index_counts[0];
-	skin->index_counts[1] = index_counts[1];
+	skin->material_count = SDL_min(material_count, WB_SKIN_MATERIALS_MAX);
+	for (int m = 0; m < skin->material_count; m++)
+	{
+		skin->index_counts[m] = index_counts[m];
+		skin->index_total += index_counts[m];
+	}
 	skin->vertex_buffer = make_buffer(render->device, SDL_GPU_BUFFERUSAGE_VERTEX, vertices, (uint32_t)(sizeof(wb_skin_vertex_t) * (size_t)vertex_count));
 	skin->index_buffer = make_buffer(render->device, SDL_GPU_BUFFERUSAGE_INDEX, indices,
-		(uint32_t)(sizeof(uint32_t) * (size_t)(index_counts[0] + index_counts[1])));
+		(uint32_t)(sizeof(uint32_t) * (size_t)skin->index_total));
 	SDL_zero(buffer_info);
 	buffer_info.usage = SDL_GPU_BUFFERUSAGE_GRAPHICS_STORAGE_READ;
 	buffer_info.size = sizeof(skin->pieces);
@@ -1809,12 +1815,21 @@ int wb_render_add_skin(wb_render_t *render, const wb_skin_vertex_t *vertices, in
 	transfer_info.usage = SDL_GPU_TRANSFERBUFFERUSAGE_UPLOAD;
 	transfer_info.size = sizeof(skin->pieces);
 	skin->piece_transfer = SDL_CreateGPUTransferBuffer(render->device, &transfer_info);
-	for (int m = 0; m < 2; m++)
 	{
-		skin->pictures[m] = make_mipmapped_texture(render, pictures[m], picture_sizes[m][0], picture_sizes[m][1]);
+		bool pictures_made = true;
+
+		for (int m = 0; m < skin->material_count; m++)
+		{
+			skin->pictures[m] = make_mipmapped_texture(render, pictures[m], picture_sizes[m][0], picture_sizes[m][1]);
+			pictures_made = pictures_made && skin->pictures[m] != NULL;
+		}
+		if (!pictures_made)
+		{
+			wb_render_remove_skin(render, handle);
+			return -1;
+		}
 	}
-	if (skin->vertex_buffer == NULL || skin->index_buffer == NULL || skin->piece_buffer == NULL || skin->piece_transfer == NULL
-		|| skin->pictures[0] == NULL || skin->pictures[1] == NULL)
+	if (skin->vertex_buffer == NULL || skin->index_buffer == NULL || skin->piece_buffer == NULL || skin->piece_transfer == NULL)
 	{
 		wb_render_remove_skin(render, handle);
 		return -1;
@@ -1848,7 +1863,7 @@ void wb_render_remove_skin(wb_render_t *render, int handle)
 	{
 		SDL_ReleaseGPUTransferBuffer(render->device, skin->piece_transfer);
 	}
-	for (int m = 0; m < 2; m++)
+	for (int m = 0; m < WB_SKIN_MATERIALS_MAX; m++)
 	{
 		if (skin->pictures[m] != NULL)
 		{
@@ -1872,7 +1887,7 @@ void wb_render_set_skin_mesh(wb_render_t *render, int handle, const wb_skin_vert
 	SDL_ReleaseGPUBuffer(render->device, skin->index_buffer);
 	skin->vertex_buffer = make_buffer(render->device, SDL_GPU_BUFFERUSAGE_VERTEX, vertices, (uint32_t)(sizeof(wb_skin_vertex_t) * (size_t)vertex_count));
 	skin->index_buffer = make_buffer(render->device, SDL_GPU_BUFFERUSAGE_INDEX, indices,
-		(uint32_t)(sizeof(uint32_t) * (size_t)(skin->index_counts[0] + skin->index_counts[1])));
+		(uint32_t)(sizeof(uint32_t) * (size_t)skin->index_total));
 }
 
 void wb_render_set_skin_pieces(wb_render_t *render, int handle, const float (*pieces)[8], int piece_count)
@@ -1953,7 +1968,7 @@ static void draw_skins(wb_render_t *render, SDL_GPURenderPass *pass, SDL_GPUComm
 		SDL_BindGPUVertexBuffers(pass, 0, &vertex_binding, 1);
 		SDL_BindGPUIndexBuffer(pass, &index_binding, SDL_GPU_INDEXELEMENTSIZE_32BIT);
 		SDL_BindGPUVertexStorageBuffers(pass, 0, &skin->piece_buffer, 1);
-		for (int m = 0; m < 2; m++)
+		for (int m = 0; m < skin->material_count; m++)
 		{
 			if (skin->index_counts[m] == 0)
 			{

@@ -206,7 +206,7 @@ static void free_building(wb_building_t *building)
 	SDL_free(building->skin_indices);
 	SDL_free(building->skin_anchors);
 	building->skin_anchors = NULL;
-	for (int m = 0; m < 2; m++)
+	for (int m = 0; m < WB_SKIN_MATERIALS_MAX; m++)
 	{
 		stbi_image_free(building->skin_pictures[m]);
 	}
@@ -461,10 +461,11 @@ static void read_skin(wb_building_t *building, const char *path, const float ori
 {
 	char mesh_path[300];
 	char picture_path[400];
-	char names[2][128];
+	char names[WB_SKIN_MATERIALS_MAX][128];
 	char magic[4];
 	uint32_t header[2];
-	uint32_t index_counts[2];
+	uint32_t index_counts[WB_SKIN_MATERIALS_MAX];
+	uint32_t material_count = 2;
 	const char *dot = SDL_strrchr(path, '.');
 	const char *slash = SDL_strrchr(path, '/');
 	int folder_length = slash != NULL ? (int)(slash - path) + 1 : 0;
@@ -478,16 +479,35 @@ static void read_skin(wb_building_t *building, const char *path, const float ori
 	{
 		return;
 	}
-	if (fread(magic, 1, 4, file) == 4 && SDL_memcmp(magic, "WMSH", 4) == 0 && fread(header, sizeof(uint32_t), 2, file) == 2
-		&& (header[0] == 1 || header[0] == 2) && fread(index_counts, sizeof(uint32_t), 2, file) == 2
-		&& fread(names, 1, sizeof(names), file) == sizeof(names))
+	// (versions 1 and 2: two materials, their counts then their pictures;
+	// 3: how many, then each one's count and picture)
+	if (fread(magic, 1, 4, file) == 4 && SDL_memcmp(magic, "WMSH", 4) == 0 && fread(header, sizeof(uint32_t), 2, file) == 2 && header[0] >= 1
+		&& header[0] <= 3)
 	{
-		size_t index_total = (size_t)index_counts[0] + (size_t)index_counts[1];
+		if (header[0] < 3)
+		{
+			read = fread(index_counts, sizeof(uint32_t), 2, file) == 2 && fread(names, 128, 2, file) == 2;
+		}
+		else
+		{
+			read = fread(&material_count, sizeof(uint32_t), 1, file) == 1 && material_count >= 1 && material_count <= WB_SKIN_MATERIALS_MAX;
+			for (uint32_t m = 0; m < material_count && read; m++)
+			{
+				read = fread(&index_counts[m], sizeof(uint32_t), 1, file) == 1 && fread(names[m], 1, 128, file) == 128;
+			}
+		}
+	}
+	if (read)
+	{
+		size_t index_total = 0;
 		// (version 1's vertices had no partner)
 		size_t vertex_size = header[0] == 1 ? sizeof(wb_skin_vertex_t) - sizeof(uint32_t) : sizeof(wb_skin_vertex_t);
 
-		names[0][127] = '\0';
-		names[1][127] = '\0';
+		for (uint32_t m = 0; m < material_count; m++)
+		{
+			names[m][127] = '\0';
+			index_total += index_counts[m];
+		}
 		building->skin_vertices = SDL_malloc(sizeof(wb_skin_vertex_t) * header[1]);
 		building->skin_indices = SDL_malloc(sizeof(uint32_t) * index_total);
 		read = building->skin_vertices != NULL && building->skin_indices != NULL;
@@ -499,7 +519,7 @@ static void read_skin(wb_building_t *building, const char *path, const float ori
 		read = read && fread(building->skin_indices, sizeof(uint32_t), index_total, file) == index_total;
 	}
 	fclose(file);
-	for (int m = 0; m < 2 && read; m++)
+	for (uint32_t m = 0; m < material_count && read; m++)
 	{
 		int channels = 0;
 
@@ -516,7 +536,7 @@ static void read_skin(wb_building_t *building, const char *path, const float ori
 		SDL_Log("World: %s could not be read", mesh_path);
 		SDL_free(building->skin_vertices);
 		SDL_free(building->skin_indices);
-		for (int m = 0; m < 2; m++)
+		for (int m = 0; m < WB_SKIN_MATERIALS_MAX; m++)
 		{
 			stbi_image_free(building->skin_pictures[m]);
 			building->skin_pictures[m] = NULL;
@@ -526,8 +546,11 @@ static void read_skin(wb_building_t *building, const char *path, const float ori
 		return;
 	}
 	building->skin_vertex_count = (int)header[1];
-	building->skin_index_counts[0] = index_counts[0];
-	building->skin_index_counts[1] = index_counts[1];
+	building->skin_material_count = (int)material_count;
+	for (uint32_t m = 0; m < material_count; m++)
+	{
+		building->skin_index_counts[m] = index_counts[m];
+	}
 	// (into the building's frame as put up: turned, moved; a vertex of a
 	// piece the file does not have to the first)
 	for (int v = 0; v < building->skin_vertex_count; v++)
@@ -542,7 +565,7 @@ static void read_skin(wb_building_t *building, const char *path, const float ori
 		vertex->normal[0] = normal.x;
 		vertex->normal[1] = normal.y;
 		vertex->normal[2] = normal.z;
-		if (vertex->piece >= (uint32_t)building->model->piece_count)
+		if (vertex->piece >= (uint32_t)building->model->piece_count && vertex->piece != WB_SKIN_STILL)
 		{
 			vertex->piece = 0;
 		}
@@ -559,6 +582,7 @@ static void read_skin(wb_building_t *building, const char *path, const float ori
 		int *parents = SDL_malloc(sizeof(int) * (size_t)building->skin_vertex_count);
 		float (*sums)[4] = SDL_calloc((size_t)building->skin_vertex_count, sizeof(float) * 4);
 		const uint32_t *foliage = building->skin_indices + index_counts[0];
+		uint32_t foliage_count = header[0] < 3 ? index_counts[1] : 0;
 
 		for (int v = 0; v < building->skin_vertex_count && building->skin_anchors != NULL; v++)
 		{
@@ -570,7 +594,7 @@ static void read_skin(wb_building_t *building, const char *path, const float ori
 			{
 				parents[v] = v;
 			}
-			for (uint32_t i = 0; i + 2 < index_counts[1]; i += 3)
+			for (uint32_t i = 0; i + 2 < foliage_count; i += 3)
 			{
 				int roots[3];
 
@@ -589,7 +613,7 @@ static void read_skin(wb_building_t *building, const char *path, const float ori
 			}
 			for (int pass = 0; pass < 2; pass++)
 			{
-				for (uint32_t i = 0; i < index_counts[1]; i++)
+				for (uint32_t i = 0; i < foliage_count; i++)
 				{
 					int v = (int)foliage[i];
 					int root = v;
@@ -617,19 +641,29 @@ static void read_skin(wb_building_t *building, const char *path, const float ori
 		SDL_free(sums);
 	}
 	building->skin_pieces_bound = building->model->piece_count;
-	SDL_Log("World: %s: %d vertices, %u wood and %u foliage triangles", mesh_path, building->skin_vertex_count, index_counts[0] / 3,
-		index_counts[1] / 3);
+	SDL_Log("World: %s: %d vertices, %d materials", mesh_path, building->skin_vertex_count, building->skin_material_count);
 }
 
 void wb_world_release_skin_pictures(wb_world_t *world, int number)
 {
 	wb_building_t *building = &world->buildings[number];
 
-	for (int m = 0; m < 2; m++)
+	for (int m = 0; m < WB_SKIN_MATERIALS_MAX; m++)
 	{
 		stbi_image_free(building->skin_pictures[m]);
 		building->skin_pictures[m] = NULL;
 	}
+}
+
+static uint32_t index_total_of(const wb_building_t *building)
+{
+	uint32_t total = 0;
+
+	for (int m = 0; m < building->skin_material_count; m++)
+	{
+		total += building->skin_index_counts[m];
+	}
+	return total;
 }
 
 // Whether piece cut is a part cut off piece whole: lying along the same
@@ -663,8 +697,15 @@ bool wb_world_rebind_skin(wb_world_t *world, int number)
 	for (int v = 0; v < building->skin_vertex_count; v++)
 	{
 		wb_skin_vertex_t *vertex = &building->skin_vertices[v];
-		const wreck_piece_t *holder = &model->pieces[vertex->piece];
-		float nearest = distance_to_piece(holder, building->skin_anchors[v]);
+		const wreck_piece_t *holder;
+		float nearest;
+
+		if (vertex->piece == WB_SKIN_STILL)
+		{
+			continue;
+		}
+		holder = &model->pieces[vertex->piece];
+		nearest = distance_to_piece(holder, building->skin_anchors[v]);
 
 		for (int p = building->skin_pieces_bound; p < model->piece_count; p++)
 		{
@@ -689,7 +730,7 @@ bool wb_world_rebind_skin(wb_world_t *world, int number)
 	}
 	// (a triangle of wood now across the cut, its corners on both sides:
 	// left out, the cut opens)
-	for (uint32_t i = 0; changed && i + 2 < building->skin_index_counts[0]; i += 3)
+	for (uint32_t i = 0; changed && i + 2 < (building->skin_material_count > 2 ? index_total_of(building) : building->skin_index_counts[0]); i += 3)
 	{
 		uint32_t *corner = &building->skin_indices[i];
 

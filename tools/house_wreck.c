@@ -1,0 +1,735 @@
+// A house as a destructible wreck for WreckingBall (house_grow.h:
+// house_write_wreck): its parts as made (house_part_t) become the pieces,
+// those that touch are linked, and its own mesh rides them (.wmesh).
+//
+// Pieces: a wall's logs (logs), the boxes of wood that are big enough to
+// bear anything (beams, boards, frames) and the roof's slopes (slabs of
+// wood), only those the house is drawn with (not its levels of detail's
+// stand-ins). The stone of the footing, the base and the chimney does not
+// move (its vertices are held by nothing: drawn where they are); under the
+// lowest logs of each way the walls run, blocks of stone a meter long, set
+// in the ground, carry them as the footing does.
+//
+// Links, as WreckingBall's builder finds them (wb_build.c): two pieces whose
+// boxes come within a centimeter and a half of each other, at the middle
+// of where they meet (two long ones lying along each other: every meter of
+// it); logs notched, wood nailed, stone in mortar; a piece whose foot is on
+// the ground set in it.
+//
+// The mesh: every vertex a part made goes with that part's piece (the
+// smallest part that made it, where parts were made inside others); the
+// rest go, a connected bit at a time, with the piece nearest to the bit's
+// middle; the stone stays. A triangle whose corners went with different
+// pieces gets corners of its own for each, so the pieces part cleanly.
+//
+// The .wmesh (version 3, all little endian; WreckingBall's wb_world.c):
+//   "WMSH", u32 3, u32 vertex count, u32 material count, then for each
+//   material u32 its index count and char[128] its picture (a file beside
+//   it); then the vertices (f32 position[3], normal[3], uv[2], u32 piece,
+//   u32 partner: here always none), then each material's indices
+// A piece 0xfffffffe: held by nothing (it never moves).
+
+#include <math.h>
+#include <stdio.h>
+#include <stdlib.h>
+#include <string.h>
+
+#include "house_grow.h"
+#include "stb_image_write.h"
+
+#define WRECK_PIECES_MAX_WRITTEN 1024
+#define TOUCH_METERS 0.015f
+#define GROUND_METERS 0.03f
+#define PICTURE_NAME 128
+#define PIECE_NONE 0xffffffffu
+#define PIECE_STILL 0xfffffffeu
+#define MATERIALS_MAX 16
+
+typedef struct
+{
+	bool log;
+	int material;                      // 0 wood, 1 brick (stone), 2 glass: the .wreck's
+	float center[3];
+	float axes[3][3];
+	float half[3];                     // a log: half its length, its radius, its radius
+} piece_t;
+
+typedef struct
+{
+	float position[3];
+	float normal[3];
+	float uv[2];
+	uint32_t piece;
+	uint32_t partner;
+} wmesh_vertex_t;
+
+static const char *const material_names[3] = { "wood", "brick", "glass" };
+
+static float dot3(const float a[3], const float b[3])
+{
+	return a[0] * b[0] + a[1] * b[1] + a[2] * b[2];
+}
+
+static void cross3(const float a[3], const float b[3], float out[3])
+{
+	out[0] = a[1] * b[2] - a[2] * b[1];
+	out[1] = a[2] * b[0] - a[0] * b[2];
+	out[2] = a[0] * b[1] - a[1] * b[0];
+}
+
+// How far a box reaches along a direction from its middle
+static float reach_along(const piece_t *piece, const float axis[3])
+{
+	return fabsf(dot3(piece->axes[0], axis)) * piece->half[0] + fabsf(dot3(piece->axes[1], axis)) * piece->half[1]
+		+ fabsf(dot3(piece->axes[2], axis)) * piece->half[2];
+}
+
+// Whether two boxes come within margin of each other (the separating axis
+// test over their 15 axes)
+static bool boxes_touch(const piece_t *first, const piece_t *second, float margin)
+{
+	float between[3] = { second->center[0] - first->center[0], second->center[1] - first->center[1], second->center[2] - first->center[2] };
+	float candidates[15][3];
+	int count = 0;
+
+	for (int k = 0; k < 3; k++)
+	{
+		memcpy(candidates[count++], first->axes[k], sizeof(float) * 3);
+		memcpy(candidates[count++], second->axes[k], sizeof(float) * 3);
+	}
+	for (int i = 0; i < 3; i++)
+	{
+		for (int j = 0; j < 3; j++)
+		{
+			cross3(first->axes[i], second->axes[j], candidates[count++]);
+		}
+	}
+	for (int c = 0; c < count; c++)
+	{
+		float *axis = candidates[c];
+		float length = sqrtf(dot3(axis, axis));
+
+		if (length < 1e-4f)
+		{
+			continue;
+		}
+		for (int k = 0; k < 3; k++)
+		{
+			axis[k] /= length;
+		}
+		if (fabsf(dot3(between, axis)) > reach_along(first, axis) + reach_along(second, axis) + margin)
+		{
+			return false;
+		}
+	}
+	return true;
+}
+
+// The point of a box nearest another point
+static void nearest_on_piece(const piece_t *piece, const float point[3], float out[3])
+{
+	float offset[3] = { point[0] - piece->center[0], point[1] - piece->center[1], point[2] - piece->center[2] };
+
+	memcpy(out, piece->center, sizeof(float) * 3);
+	for (int k = 0; k < 3; k++)
+	{
+		float along = dot3(offset, piece->axes[k]);
+
+		along = along < -piece->half[k] ? -piece->half[k] : (along > piece->half[k] ? piece->half[k] : along);
+		for (int c = 0; c < 3; c++)
+		{
+			out[c] += piece->axes[k][c] * along;
+		}
+	}
+}
+
+static float distance_to_piece(const piece_t *piece, const float point[3])
+{
+	float on[3];
+	float apart[3];
+
+	nearest_on_piece(piece, point, on);
+	apart[0] = point[0] - on[0];
+	apart[1] = point[1] - on[1];
+	apart[2] = point[2] - on[2];
+	return sqrtf(dot3(apart, apart));
+}
+
+// A turn (x y z w) from a box's axes
+static void turn_of(const float axes[3][3], float turn[4])
+{
+	// (the rotation matrix's columns are the axes)
+	float m00 = axes[0][0], m11 = axes[1][1], m22 = axes[2][2];
+	float trace = m00 + m11 + m22;
+
+	if (trace > 0.0f)
+	{
+		float s = sqrtf(trace + 1.0f) * 2.0f;
+
+		turn[3] = 0.25f * s;
+		turn[0] = (axes[1][2] - axes[2][1]) / s;
+		turn[1] = (axes[2][0] - axes[0][2]) / s;
+		turn[2] = (axes[0][1] - axes[1][0]) / s;
+	}
+	else if (m00 > m11 && m00 > m22)
+	{
+		float s = sqrtf(1.0f + m00 - m11 - m22) * 2.0f;
+
+		turn[3] = (axes[1][2] - axes[2][1]) / s;
+		turn[0] = 0.25f * s;
+		turn[1] = (axes[1][0] + axes[0][1]) / s;
+		turn[2] = (axes[2][0] + axes[0][2]) / s;
+	}
+	else if (m11 > m22)
+	{
+		float s = sqrtf(1.0f + m11 - m00 - m22) * 2.0f;
+
+		turn[3] = (axes[2][0] - axes[0][2]) / s;
+		turn[0] = (axes[1][0] + axes[0][1]) / s;
+		turn[1] = 0.25f * s;
+		turn[2] = (axes[2][1] + axes[1][2]) / s;
+	}
+	else
+	{
+		float s = sqrtf(1.0f + m22 - m00 - m11) * 2.0f;
+
+		turn[3] = (axes[0][1] - axes[1][0]) / s;
+		turn[0] = (axes[2][0] + axes[0][2]) / s;
+		turn[1] = (axes[2][1] + axes[1][2]) / s;
+		turn[2] = 0.25f * s;
+	}
+}
+
+// Whether a material is stone that stays where it is (the footing, the
+// base, the chimney)
+static bool still_material(int material)
+{
+	return material == HOUSE_MATERIAL_BASE || material == HOUSE_MATERIAL_CHIMNEY || material == HOUSE_MATERIAL_FOOTING
+		|| material == HOUSE_MATERIAL_STONE || material == HOUSE_MATERIAL_MILLSTONE;
+}
+
+// The pieces from the parts: logs, the roof's slopes, the wooden boxes big
+// enough to bear anything; part_pieces: each part's piece (-1: none)
+static int make_pieces(const house_mesh_t *mesh, const bool *drawn, piece_t *pieces, int *part_pieces)
+{
+	int count = 0;
+
+	for (size_t p = 0; p < mesh->part_count; p++)
+	{
+		const house_part_t *part = &mesh->parts[p];
+		bool wood = part->material == HOUSE_MATERIAL_LOG || part->material == HOUSE_MATERIAL_TIMBER || part->material == HOUSE_MATERIAL_ROOF_TIMBER
+			|| part->material == HOUSE_MATERIAL_ROOF || part->material == HOUSE_MATERIAL_FLOOR;
+		float smallest = fminf(part->half[0], fminf(part->half[1], part->half[2]));
+		float volume = 8.0f * part->half[0] * part->half[1] * part->half[2];
+		bool seen = false;
+		piece_t *piece;
+
+		part_pieces[p] = -1;
+		// (only what the house is drawn with: not the boxes its levels of
+		// detail stand in with)
+		for (uint32_t v = part->first_vertex; v < part->vertex_end && v < mesh->vertex_count && !seen; v++)
+		{
+			seen = drawn[v];
+		}
+		if (!wood || !seen || smallest < 0.008f || volume < 0.0005f || count == WRECK_PIECES_MAX_WRITTEN)
+		{
+			continue;
+		}
+		piece = &pieces[count];
+		piece->log = part->shape == HOUSE_PART_LOG;
+		piece->material = 0;
+		memcpy(piece->center, part->center, sizeof(piece->center));
+		memcpy(piece->axes, part->axes, sizeof(piece->axes));
+		memcpy(piece->half, part->half, sizeof(piece->half));
+		part_pieces[p] = count++;
+	}
+	return count;
+}
+
+// Under each of the lowest logs (those not on the ground), a block of
+// stone from the ground up to it, as long as it and as wide: what the
+// footing does, for the physics
+static int add_footing(piece_t *pieces, int count)
+{
+	// (the lowest course of each way the walls run: a log cabin's walls
+	// along X start half a log lower than those along Z)
+	float lowest[2] = { 1e30f, 1e30f };
+	int logs = count;
+
+	for (int p = 0; p < logs; p++)
+	{
+		if (pieces[p].log)
+		{
+			int way = fabsf(pieces[p].axes[0][0]) >= fabsf(pieces[p].axes[0][2]) ? 0 : 1;
+
+			lowest[way] = fminf(lowest[way], pieces[p].center[1] - pieces[p].half[1]);
+		}
+	}
+	for (int p = 0; p < logs && count < WRECK_PIECES_MAX_WRITTEN; p++)
+	{
+		const piece_t *log = &pieces[p];
+		piece_t *block;
+		float level_axis[3] = { log->axes[0][0], 0.0f, log->axes[0][2] };
+		float length = sqrtf(dot3(level_axis, level_axis));
+		int way = fabsf(log->axes[0][0]) >= fabsf(log->axes[0][2]) ? 0 : 1;
+		float bottom = log->center[1] - log->half[1];
+
+		if (!log->log || bottom > lowest[way] + 0.05f || bottom < GROUND_METERS || length < 0.5f)
+		{
+			continue;
+		}
+		// (in blocks of a meter or less: one long block on the ground bends
+		// over its one link to it)
+		{
+			int blocks = (int)ceilf(2.0f * log->half[0] * length / 1.0f);
+			float block_half = log->half[0] * length / (float)blocks;
+
+			for (int k = 0; k < blocks && count < WRECK_PIECES_MAX_WRITTEN; k++)
+			{
+				float offset = -log->half[0] * length + block_half * (float)(2 * k + 1);
+
+				block = &pieces[count++];
+				block->log = false;
+				block->material = 1;
+				for (int c = 0; c < 3; c++)
+				{
+					block->axes[0][c] = level_axis[c] / length;
+				}
+				block->axes[1][0] = 0.0f;
+				block->axes[1][1] = 1.0f;
+				block->axes[1][2] = 0.0f;
+				cross3(block->axes[0], block->axes[1], block->axes[2]);
+				block->half[0] = block_half - 0.002f;
+				block->half[1] = 0.5f * bottom;
+				block->half[2] = log->half[1];
+				block->center[0] = log->center[0] + block->axes[0][0] * offset;
+				block->center[1] = block->half[1] - 0.002f;
+				block->center[2] = log->center[2] + block->axes[0][2] * offset;
+			}
+		}
+	}
+	return count;
+}
+
+static uint32_t find_root(uint32_t *parents, uint32_t v)
+{
+	while (parents[v] != v)
+	{
+		parents[v] = parents[parents[v]];
+		v = parents[v];
+	}
+	return v;
+}
+
+// path with what comes after its last dot made another ending
+static void beside(const char *path, const char *ending, char *out, size_t out_size)
+{
+	const char *dot = strrchr(path, '.');
+	const char *slash = strrchr(path, '/');
+	int stem = (dot != NULL && (slash == NULL || dot > slash)) ? (int)(dot - path) : (int)strlen(path);
+
+	snprintf(out, out_size, "%.*s%s", stem, path, ending);
+}
+
+static bool copy_file(const char *from, const char *to)
+{
+	FILE *source = fopen(from, "rb");
+	FILE *target = source != NULL ? fopen(to, "wb") : NULL;
+	char buffer[65536];
+	size_t got;
+	bool copied = target != NULL;
+
+	while (copied && (got = fread(buffer, 1, sizeof(buffer), source)) > 0)
+	{
+		copied = fwrite(buffer, 1, got, target) == got;
+	}
+	if (source != NULL)
+	{
+		fclose(source);
+	}
+	if (target != NULL)
+	{
+		fclose(target);
+	}
+	return copied;
+}
+
+static void write_to_file(void *context, void *data, int size)
+{
+	fwrite(data, 1, (size_t)size, context);
+}
+
+// A material's picture beside the wreck: its color texture copied, or a
+// small picture of its color where it has none; its file name into name
+static bool material_picture(const house_material_t *material, const char *data_directory, const char *wreck_path, char name[PICTURE_NAME])
+{
+	char target[1024];
+	char source[1024];
+	char ending[64];
+	const char *slash;
+
+	snprintf(ending, sizeof(ending), "_%s.png", material->name);
+	beside(wreck_path, ending, target, sizeof(target));
+	slash = strrchr(target, '/');
+	snprintf(name, PICTURE_NAME, "%s", slash != NULL ? slash + 1 : target);
+	snprintf(source, sizeof(source), "%s/%s", data_directory, material->textures[0]);
+	if (material->textures[0][0] != '\0' && copy_file(source, target))
+	{
+		return true;
+	}
+	{
+		uint8_t pixels[4 * 4 * 4];
+		FILE *file = fopen(target, "wb");
+		bool written;
+
+		for (int i = 0; i < 16; i++)
+		{
+			for (int c = 0; c < 3; c++)
+			{
+				float linear = fminf(fmaxf(material->base_color[c], 0.0f), 1.0f);
+
+				pixels[i * 4 + c] = (uint8_t)(powf(linear, 1.0f / 2.2f) * 255.0f + 0.5f);
+			}
+			pixels[i * 4 + 3] = 255;
+		}
+		written = file != NULL && stbi_write_png_to_func(write_to_file, file, 4, 4, 4, pixels, 16) != 0;
+		if (file != NULL)
+		{
+			fclose(file);
+		}
+		return written;
+	}
+}
+
+bool house_write_wreck(const char *path, const house_mesh_t *mesh, const char *data_directory)
+{
+	static piece_t pieces[WRECK_PIECES_MAX_WRITTEN];
+	int *part_pieces = calloc(mesh->part_count + 1, sizeof(int));
+	uint32_t *vertex_pieces = malloc(mesh->vertex_count * sizeof(uint32_t));
+	uint32_t *vertex_part_sizes = malloc(mesh->vertex_count * sizeof(uint32_t));
+	uint32_t *parents = malloc(mesh->vertex_count * sizeof(uint32_t));
+	float (*sums)[4] = calloc(mesh->vertex_count, sizeof(float) * 4);
+	uint32_t *root_pieces = malloc(mesh->vertex_count * sizeof(uint32_t));
+	int *first_copy = malloc(mesh->vertex_count * sizeof(int));
+	wmesh_vertex_t *vertices = NULL;
+	bool *drawn = NULL;
+	int *next_copy = NULL;
+	uint32_t *indices = NULL;
+	size_t index_total = 0;
+	size_t vertex_count = 0;
+	size_t written_indices = 0;
+	int material_list[MATERIALS_MAX];
+	uint32_t material_index_counts[MATERIALS_MAX];
+	char material_pictures[MATERIALS_MAX][PICTURE_NAME] = { { 0 } };
+	int material_count = 0;
+	int piece_count;
+	int link_count = 0;
+	char mesh_path[1024];
+	FILE *file;
+	bool written = part_pieces != NULL && vertex_pieces != NULL && vertex_part_sizes != NULL && parents != NULL && sums != NULL
+		&& root_pieces != NULL && first_copy != NULL;
+
+	if (!written)
+	{
+		goto done;
+	}
+	drawn = calloc(mesh->vertex_count, sizeof(bool));
+	if (drawn == NULL)
+	{
+		written = false;
+		goto done;
+	}
+	for (int m = 0; m < mesh->material_count; m++)
+	{
+		const house_material_t *material = &mesh->materials[m];
+
+		for (size_t i = material->first_index; i < material->first_index + material->own_index_count && (material->flags & 512u) == 0; i++)
+		{
+			drawn[mesh->indices[i]] = true;
+		}
+	}
+	piece_count = make_pieces(mesh, drawn, pieces, part_pieces);
+	if (piece_count == 0)
+	{
+		fprintf(stderr, "house_write_wreck: no parts to make pieces of\n");
+		written = false;
+		goto done;
+	}
+	piece_count = add_footing(pieces, piece_count);
+
+	// The .wreck: the pieces, the links between those that touch
+	file = fopen(path, "w");
+	if (file == NULL)
+	{
+		fprintf(stderr, "house_write_wreck: cannot write %s\n", path);
+		written = false;
+		goto done;
+	}
+	fprintf(file, "; A house as a wreck (tools/potop_house --wreck): its logs, beams, boards and roof\n"
+		"; slopes, blocks of stone under its lowest logs; the links where they touch\n\n[pieces]\n");
+	for (int p = 0; p < piece_count; p++)
+	{
+		const piece_t *piece = &pieces[p];
+		float turn[4];
+
+		turn_of(piece->axes, turn);
+		if (piece->log)
+		{
+			fprintf(file, "log = %s, %.4f %.4f %.4f, %.5f %.5f %.5f %.5f, %.4f %.4f\n", material_names[piece->material], (double)piece->center[0],
+				(double)piece->center[1], (double)piece->center[2], (double)turn[0], (double)turn[1], (double)turn[2], (double)turn[3],
+				(double)piece->half[1], (double)piece->half[0]);
+		}
+		else
+		{
+			fprintf(file, "box = %s, %.4f %.4f %.4f, %.5f %.5f %.5f %.5f, %.4f %.4f %.4f\n", material_names[piece->material], (double)piece->center[0],
+				(double)piece->center[1], (double)piece->center[2], (double)turn[0], (double)turn[1], (double)turn[2], (double)turn[3],
+				(double)piece->half[0], (double)piece->half[1], (double)piece->half[2]);
+		}
+	}
+	fprintf(file, "\n[links]\n");
+	for (int a = 0; a < piece_count; a++)
+	{
+		const piece_t *first = &pieces[a];
+		const float up[3] = { 0.0f, 1.0f, 0.0f };
+		float foot = first->center[1] - reach_along(first, up);
+
+		for (int b = a + 1; b < piece_count; b++)
+		{
+			const piece_t *second = &pieces[b];
+			float on_first[3];
+			float on_second[3];
+			const char *type;
+
+			if (!boxes_touch(first, second, TOUCH_METERS))
+			{
+				continue;
+			}
+			type = first->material == 1 || second->material == 1 ? "mortar" : (first->log && second->log ? "notch" : "nails");
+			// Two long pieces lying along each other (a log on the log under
+			// it, a block under a log): a link every meter of where they
+			// meet, not one in the middle (one would leave the rest of
+			// their lengths to bend over it); else one where they meet
+			if (fabsf(dot3(first->axes[0], second->axes[0])) > 0.95f && fminf(first->half[0], second->half[0]) > 0.6f)
+			{
+				float offset[3] = { second->center[0] - first->center[0], second->center[1] - first->center[1], second->center[2] - first->center[2] };
+				float shift = dot3(offset, first->axes[0]);
+				float low = fmaxf(-first->half[0], shift - second->half[0]);
+				float high = fminf(first->half[0], shift + second->half[0]);
+				int points = (int)fmaxf(1.0f, ceilf((high - low) / 1.0f));
+
+				for (int k = 0; k < points; k++)
+				{
+					float along = low + (high - low) * ((float)k + 0.5f) / (float)points;
+					float point[3];
+
+					for (int c = 0; c < 3; c++)
+					{
+						point[c] = first->center[c] + first->axes[0][c] * along;
+					}
+					nearest_on_piece(second, point, on_second);
+					nearest_on_piece(first, on_second, on_first);
+					fprintf(file, "link = %d, %d, %s, %.4f %.4f %.4f\n", a, b, type, (double)(0.5f * (on_first[0] + on_second[0])),
+						(double)(0.5f * (on_first[1] + on_second[1])), (double)(0.5f * (on_first[2] + on_second[2])));
+					link_count++;
+				}
+				continue;
+			}
+			nearest_on_piece(first, second->center, on_first);
+			nearest_on_piece(second, on_first, on_second);
+			fprintf(file, "link = %d, %d, %s, %.4f %.4f %.4f\n", a, b, type, (double)(0.5f * (on_first[0] + on_second[0])),
+				(double)(0.5f * (on_first[1] + on_second[1])), (double)(0.5f * (on_first[2] + on_second[2])));
+			link_count++;
+		}
+		if (foot <= GROUND_METERS)
+		{
+			fprintf(file, "link = %d, -1, foundation, %.4f %.4f %.4f\n", a, (double)first->center[0], (double)foot, (double)first->center[2]);
+			link_count++;
+		}
+	}
+	fclose(file);
+	printf("Wrote %s: %d pieces, %d links\n", path, piece_count, link_count);
+
+	// Each vertex's piece: its smallest part's, if that part is a piece
+	for (size_t v = 0; v < mesh->vertex_count; v++)
+	{
+		vertex_pieces[v] = PIECE_NONE;
+		vertex_part_sizes[v] = 0xffffffffu;
+		parents[v] = (uint32_t)v;
+		root_pieces[v] = PIECE_NONE;
+		first_copy[v] = -1;
+	}
+	for (size_t p = 0; p < mesh->part_count; p++)
+	{
+		const house_part_t *part = &mesh->parts[p];
+		uint32_t size = part->vertex_end - part->first_vertex;
+
+		for (uint32_t v = part->first_vertex; v < part->vertex_end && v < mesh->vertex_count; v++)
+		{
+			if (size < vertex_part_sizes[v])
+			{
+				vertex_part_sizes[v] = size;
+				vertex_pieces[v] = part_pieces[p] >= 0 ? (uint32_t)part_pieces[p] : PIECE_NONE;
+			}
+		}
+	}
+	// The materials drawn (not the collision shell), their own triangles;
+	// the stone's vertices stay; the rest by their connected bits
+	for (int m = 0; m < mesh->material_count && material_count < MATERIALS_MAX; m++)
+	{
+		const house_material_t *material = &mesh->materials[m];
+
+		if (material->own_index_count == 0 || (material->flags & 512u) != 0)
+		{
+			continue;
+		}
+		material_list[material_count++] = m;
+		index_total += material->own_index_count;
+		for (size_t i = material->first_index; i + 2 < material->first_index + material->own_index_count; i += 3)
+		{
+			uint32_t a = find_root(parents, mesh->indices[i]);
+
+			for (int c = 1; c < 3; c++)
+			{
+				uint32_t other = find_root(parents, mesh->indices[i + (size_t)c]);
+
+				if (other != a)
+				{
+					parents[other] = a;
+				}
+			}
+			if (still_material(m))
+			{
+				for (int c = 0; c < 3; c++)
+				{
+					vertex_pieces[mesh->indices[i + (size_t)c]] = PIECE_STILL;
+				}
+			}
+		}
+	}
+	for (size_t v = 0; v < mesh->vertex_count; v++)
+	{
+		float *sum = sums[find_root(parents, (uint32_t)v)];
+
+		sum[0] += mesh->vertices[v].position[0];
+		sum[1] += mesh->vertices[v].position[1];
+		sum[2] += mesh->vertices[v].position[2];
+		sum[3] += 1.0f;
+	}
+	for (size_t v = 0; v < mesh->vertex_count; v++)
+	{
+		uint32_t root;
+
+		if (vertex_pieces[v] != PIECE_NONE)
+		{
+			continue;
+		}
+		root = find_root(parents, (uint32_t)v);
+		if (root_pieces[root] == PIECE_NONE)
+		{
+			float middle[3] = { sums[root][0] / sums[root][3], sums[root][1] / sums[root][3], sums[root][2] / sums[root][3] };
+			float nearest = 1e30f;
+
+			for (int p = 0; p < piece_count; p++)
+			{
+				float apart = distance_to_piece(&pieces[p], middle);
+
+				if (apart < nearest)
+				{
+					nearest = apart;
+					root_pieces[root] = (uint32_t)p;
+				}
+			}
+		}
+		vertex_pieces[v] = root_pieces[root];
+	}
+
+	// The triangles, each with corners of its own piece
+	vertices = calloc(mesh->vertex_count + index_total, sizeof(wmesh_vertex_t));
+	next_copy = malloc((mesh->vertex_count + index_total) * sizeof(int));
+	indices = malloc(index_total * sizeof(uint32_t));
+	if (vertices == NULL || next_copy == NULL || indices == NULL)
+	{
+		written = false;
+		goto done;
+	}
+	for (int k = 0; k < material_count; k++)
+	{
+		const house_material_t *material = &mesh->materials[material_list[k]];
+
+		material_index_counts[k] = 0;
+		for (size_t i = material->first_index; i + 2 < material->first_index + material->own_index_count; i += 3)
+		{
+			const uint32_t *corner = &mesh->indices[i];
+			uint32_t piece = vertex_pieces[corner[0]];
+
+			for (int c = 0; c < 3; c++)
+			{
+				uint32_t v = corner[c];
+				int copy = first_copy[v];
+
+				while (copy >= 0 && vertices[copy].piece != piece)
+				{
+					copy = next_copy[copy];
+				}
+				if (copy < 0)
+				{
+					copy = (int)vertex_count++;
+					memcpy(vertices[copy].position, mesh->vertices[v].position, sizeof(float) * 3);
+					memcpy(vertices[copy].normal, mesh->vertices[v].normal, sizeof(float) * 3);
+					memcpy(vertices[copy].uv, mesh->vertices[v].uv, sizeof(float) * 2);
+					vertices[copy].piece = piece;
+					vertices[copy].partner = PIECE_NONE;
+					next_copy[copy] = first_copy[v];
+					first_copy[v] = copy;
+				}
+				indices[written_indices++] = (uint32_t)copy;
+			}
+			material_index_counts[k] += 3;
+		}
+		if (!material_picture(material, data_directory, path, material_pictures[k]))
+		{
+			fprintf(stderr, "house_write_wreck: no picture for %s\n", material->name);
+			written = false;
+			goto done;
+		}
+	}
+
+	// The .wmesh
+	beside(path, ".wmesh", mesh_path, sizeof(mesh_path));
+	file = fopen(mesh_path, "wb");
+	if (file == NULL)
+	{
+		fprintf(stderr, "house_write_wreck: cannot write %s\n", mesh_path);
+		written = false;
+		goto done;
+	}
+	{
+		uint32_t header[3] = { 3, (uint32_t)vertex_count, (uint32_t)material_count };
+
+		written = fwrite("WMSH", 1, 4, file) == 4 && fwrite(header, sizeof(uint32_t), 3, file) == 3;
+		for (int k = 0; k < material_count && written; k++)
+		{
+			written = fwrite(&material_index_counts[k], sizeof(uint32_t), 1, file) == 1 && fwrite(material_pictures[k], 1, PICTURE_NAME, file) == PICTURE_NAME;
+		}
+		written = written && fwrite(vertices, sizeof(wmesh_vertex_t), vertex_count, file) == vertex_count
+			&& fwrite(indices, sizeof(uint32_t), written_indices, file) == written_indices;
+	}
+	fclose(file);
+	if (written)
+	{
+		printf("Wrote %s: %zu vertices, %zu triangles in %d materials (and their pictures)\n", mesh_path, vertex_count, written_indices / 3, material_count);
+	}
+done:
+	free(drawn);
+	free(part_pieces);
+	free(vertex_pieces);
+	free(vertex_part_sizes);
+	free(parents);
+	free(sums);
+	free(root_pieces);
+	free(first_copy);
+	free(vertices);
+	free(next_copy);
+	free(indices);
+	return written;
+}

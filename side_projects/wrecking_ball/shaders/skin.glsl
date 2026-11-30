@@ -30,6 +30,11 @@ vec3 skin_rotate(vec4 rotation, vec3 vector)
 // other side have parted (on different bodies, or the other gone)
 bool skin_there()
 {
+	// (a vertex held by nothing: it never moves)
+	if (in_piece == 0xfffffffeu)
+	{
+		return true;
+	}
 	if (pieces[in_piece * 2u].w < 0.5)
 	{
 		return false;
@@ -44,10 +49,18 @@ bool skin_there()
 
 vec3 skin_world_position()
 {
+	if (in_piece == 0xfffffffeu)
+	{
+		return in_position;
+	}
 	return pieces[in_piece * 2u].xyz + skin_rotate(pieces[in_piece * 2u + 1u], in_position);
 }
 
 vec3 skin_world_normal()
 {
+	if (in_piece == 0xfffffffeu)
+	{
+		return normalize(in_normal);
+	}
 	return normalize(skin_rotate(pieces[in_piece * 2u + 1u], in_normal));
 }

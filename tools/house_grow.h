@@ -349,6 +349,28 @@ typedef struct
 	char part_recipes[MODULE_FILE_MAX_PARTS][HOUSE_PATH_LENGTH];
 } house_module_t;
 
+// A part of the house as it was made (a log of a wall, a box: a beam, a
+// board, a block; a roof's slope): its shape as a box (center, axes, half
+// sizes; a log along its first axis, its radius the second's), what it is
+// made of, and the vertices it made. What tools/potop_house --wreck builds
+// a destructible house of (house_write_wreck)
+typedef enum
+{
+	HOUSE_PART_LOG,
+	HOUSE_PART_BOX
+} house_part_shape_t;
+
+typedef struct
+{
+	house_part_shape_t shape;
+	int material;                          // house_material_kind_t
+	float center[3];
+	float axes[3][3];
+	float half[3];
+	uint32_t first_vertex;
+	uint32_t vertex_end;
+} house_part_t;
+
 // The house's mesh, in memory
 typedef struct
 {
@@ -389,6 +411,10 @@ typedef struct
 	object_file_spot_t spots[OBJECT_FILE_MAX_SPOTS];
 	int spot_count;
 	float footprint_meters;                // the radius nothing solid grows in (objects.ini)
+	// Its parts as made (on the heap)
+	house_part_t *parts;
+	size_t part_count;
+	size_t part_capacity;
 } house_mesh_t;
 
 // Its triangles at a level of detail (0: its own), all its drawn materials'
@@ -435,6 +461,12 @@ bool house_grow(const house_recipe_t *recipe, const char *data_directory, house_
 bool house_grow_quick(const house_recipe_t *recipe, const char *data_directory, house_mesh_t *mesh_out);
 void house_mesh_free(house_mesh_t *mesh);
 bool house_write(const char *path, const house_mesh_t *mesh);
+// Writes the house as a destructible wreck for WreckingBall (tools/
+// house_wreck.c): its logs, beams, boards and roof slopes as pieces, the
+// links between those that touch, its stone footing and chimney as they
+// are (not moving), and its own mesh beside it (path with .wmesh, each
+// vertex held by its part's piece) with its materials' pictures
+bool house_write_wreck(const char *path, const house_mesh_t *mesh, const char *data_directory);
 // A section for layouts.ini and one for objects.ini, for this house and
 // what stands by it (its anchors), printed to the file
 bool house_write_sections(FILE *file, const char *object_name, const house_mesh_t *mesh);

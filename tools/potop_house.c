@@ -213,7 +213,11 @@ static void usage(void)
 	printf("  --all DIR            every recipe in DIR, with its variants\n");
 	printf("  --textures           the stand-in textures made again\n");
 	printf("  --list               the presets and the settings\n");
+	printf("  --wreck FILE         also a destructible wreck of it for WreckingBall (FILE.wreck, its .wmesh and pictures beside)\n");
 }
+
+// The wreck to write besides the object (--wreck FILE), if any
+static const char *wreck_path;
 
 static bool grow_and_write(const house_recipe_t *recipe, const char *data_directory, const char *output, const char *sections_path)
 {
@@ -251,6 +255,11 @@ static bool grow_and_write(const house_recipe_t *recipe, const char *data_direct
 			printf("  %-10s %6zu triangles (levels: %zu, %zu, %zu)\n", material->name, material->own_index_count / 3, material->lod_index_count[0] / 3,
 				material->lod_index_count[1] / 3, material->lod_index_count[2] / 3);
 		}
+	}
+	if (wreck_path != NULL && !house_write_wreck(wreck_path, &mesh, data_directory))
+	{
+		house_mesh_free(&mesh);
+		return false;
 	}
 	if (mesh.module != NULL && !write_module(recipe, data_directory, output, &mesh))
 	{
@@ -376,6 +385,10 @@ int main(int argument_count, char **arguments)
 		else if (strcmp(argument, "--seed") == 0 && has_next)
 		{
 			recipe.seed = (uint32_t)strtoul(arguments[++i], NULL, 10);
+		}
+		else if (strcmp(argument, "--wreck") == 0 && has_next)
+		{
+			wreck_path = arguments[++i];
 		}
 		else if (strcmp(argument, "--set") == 0 && has_next)
 		{

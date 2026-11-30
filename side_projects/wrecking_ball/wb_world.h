@@ -97,15 +97,17 @@ typedef struct
 	int leaf_count;
 	// Its own mesh, if its file has one beside it (NAME.wmesh: a tree's
 	// from tools/potop_plant --wreck), drawn instead of its pieces: the
-	// vertices in its frame as put up (on the heap), the triangles (the
-	// wood's, then the foliage's) and their two pictures (RGBA8; the caller
+	// vertices in its frame as put up (on the heap), the triangles (each
+	// material's in turn: a tree's wood, then its foliage) and the materials'
+	// pictures (RGBA8; the caller
 	// frees them once drawn: wb_world_release_skin_pictures)
 	wb_skin_vertex_t *skin_vertices;
 	int skin_vertex_count;
 	uint32_t *skin_indices;
-	uint32_t skin_index_counts[2];
-	uint8_t *skin_pictures[2];
-	int skin_picture_sizes[2][2];
+	int skin_material_count;
+	uint32_t skin_index_counts[WB_SKIN_MATERIALS_MAX];
+	uint8_t *skin_pictures[WB_SKIN_MATERIALS_MAX];
+	int skin_picture_sizes[WB_SKIN_MATERIALS_MAX][2];
 	float (*skin_anchors)[3];          // where each vertex goes by when bound again: its own place (wood), its card's middle (foliage)
 	int skin_pieces_bound;             // its pieces when the vertices were last bound to them (more: some were cut)
 } wb_building_t;

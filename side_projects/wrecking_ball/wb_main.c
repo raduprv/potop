@@ -548,14 +548,19 @@ static void update_skins(wb_render_t *render, wb_world_t *world)
 		}
 		if (building_skins[b] < 0)
 		{
-			const uint8_t *const pictures[2] = { building->skin_pictures[0], building->skin_pictures[1] };
+			bool pictures_there = true;
 
-			if (pictures[0] == NULL || pictures[1] == NULL)
+			for (int m = 0; m < building->skin_material_count; m++)
+			{
+				pictures_there = pictures_there && building->skin_pictures[m] != NULL;
+			}
+			if (!pictures_there)
 			{
 				continue;
 			}
 			building_skins[b] = wb_render_add_skin(render, building->skin_vertices, building->skin_vertex_count, building->skin_indices,
-				building->skin_index_counts, pictures, (const int (*)[2])building->skin_picture_sizes);
+				building->skin_material_count, building->skin_index_counts, (const uint8_t *const *)building->skin_pictures,
+				(const int (*)[2])building->skin_picture_sizes);
 			building_skin_models[b] = model;
 			wb_world_release_skin_pictures(world, b);
 			if (building_skins[b] < 0)
