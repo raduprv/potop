@@ -222,6 +222,15 @@ own mesh riding them, .wmesh). For the map, besides what WreckingBall does:
   any).
 - Only near trees (near the player, or hit) get a wreck model at all; the
   rest stay plain objects until something reaches them.
+- A hit tree is swapped for its wreck seamlessly: the .wmesh is the same
+  mesh as the .pobj (same recipe and seed), so hide the object (and its trunk
+  capsule), put the wreck where it stood (the .wreck reader needs the
+  instance's scale), draw the skinned mesh; back to the plain object once it
+  settles with nothing broken. Wind sway: the skinned shader learns it, or
+  it fades out at the swap.
+- Seasons out of the global clock: a season per object (and maybe per
+  region of the map), so a map can have several at once; the wreck copy of
+  a tree takes its object's.
 
 
 - LOD for objects with many triangles (not terrain): levels generated at
