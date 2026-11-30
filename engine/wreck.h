@@ -63,10 +63,10 @@
 #include "box3d/box3d.h"
 
 
-#define WRECK_PIECES_MAX 1024
+#define WRECK_PIECES_MAX 2048
 // A piece burns slice by slice along its length: at most this many
 #define WRECK_FIRE_SLICES_MAX 16
-#define WRECK_LINKS_MAX 4096
+#define WRECK_LINKS_MAX 8192
 #define WRECK_PROJECTILES_MAX 256
 #define WRECK_RESTORED_BODIES_MAX 256
 #define WRECK_RECENT_HITS_MAX 32

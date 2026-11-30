@@ -66,7 +66,7 @@ void wb_render_destroy(wb_render_t *render);
 // and the next index_counts[m] of the indices. A handle, -1 if it cannot be
 // made
 #define WB_SKINS_MAX 16
-#define WB_SKIN_PIECES_MAX 1024
+#define WB_SKIN_PIECES_MAX 2048
 #define WB_SKIN_MATERIALS_MAX 16
 #define WB_SKIN_STILL 0xfffffffeu      // a vertex's piece: none, it never moves (a house's stone footing)
 typedef struct
