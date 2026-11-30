@@ -118,6 +118,7 @@ typedef struct
 {
 	b3WorldId world;
 	wreck_settings_t settings;
+	float tree_landing_softness;       // the ground's softness under trees ([trees] landing_softness), < 0: as for the rest
 	// The ground: heights at the cells' corners, (WB_TERRAIN_CELLS + 1)
 	// a side, row by row along z; its corner at (-half, -half)
 	float terrain_heights[(WB_TERRAIN_CELLS + 1) * (WB_TERRAIN_CELLS + 1)];

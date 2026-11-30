@@ -138,11 +138,21 @@ void wb_world_terrain_changed(wb_world_t *world)
 // Potop draws the pieces) are not ours
 static bool read_settings_key(void *user, const char *section, const char *key, const char *value)
 {
+	wb_world_t *world = user;
+
+	// (ours: how soft the ground is under trees alone)
+	if (SDL_strcmp(section, "trees") == 0 && SDL_strcmp(key, "landing_softness") == 0)
+	{
+		float softness = (float)SDL_atof(value);
+
+		world->tree_landing_softness = softness < 0.0f ? 0.0f : (softness > 1.0f ? 1.0f : softness);
+		return true;
+	}
 	if (SDL_strcmp(section, "looks") == 0 || SDL_strcmp(section, "cuts") == 0 || SDL_strcmp(section, "interface") == 0)
 	{
 		return true;
 	}
-	return wreck_settings_set(user, section, key, value);
+	return wreck_settings_set(&world->settings, section, key, value);
 }
 
 bool wb_world_create(wb_world_t *world, const char *settings_path)
@@ -155,7 +165,8 @@ bool wb_world_create(wb_world_t *world, const char *settings_path)
 	definition.contactSpeed = WB_CONTACT_SPEED;
 	SDL_zerop(world);
 	wreck_settings_default(&world->settings);
-	if (settings_path != NULL && !wb_ini_parse_file(settings_path, read_settings_key, &world->settings))
+	world->tree_landing_softness = -1.0f;
+	if (settings_path != NULL && !wb_ini_parse_file(settings_path, read_settings_key, world))
 	{
 		SDL_Log("World: no %s, the model's own numbers", settings_path);
 	}
@@ -165,7 +176,7 @@ bool wb_world_create(wb_world_t *world, const char *settings_path)
 		char local_path[300];
 
 		wb_ini_local_path(settings_path, local_path, sizeof(local_path));
-		if (wb_ini_parse_file(local_path, read_settings_key, &world->settings))
+		if (wb_ini_parse_file(local_path, read_settings_key, world))
 		{
 			SDL_Log("World: %s over it", local_path);
 		}
@@ -316,6 +327,12 @@ static wb_building_t *start_building(wb_world_t *world, int *number)
 // in the air known to it
 static void finish_building(wb_world_t *world, wb_building_t *building)
 {
+	// (a tree, grown or from a file with leaves, falls on softer ground
+	// than a house's stones: its crown and the soil take the landing)
+	if (building->leaves != NULL && world->tree_landing_softness >= 0.0f)
+	{
+		building->model->settings.landing_softness = world->tree_landing_softness;
+	}
 	wreck_model_finish(building->model);
 	measure_building(building);
 	for (int i = 0; i < WB_BALLS_MAX; i++)
