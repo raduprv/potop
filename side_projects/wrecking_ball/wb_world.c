@@ -230,6 +230,7 @@ void wb_world_clear(wb_world_t *world)
 {
 	clear_balls(world);
 	SDL_memset(world->charges, 0, sizeof(world->charges));
+	SDL_memset(world->fellings, 0, sizeof(world->fellings));
 	for (int b = 0; b < WB_BUILDINGS_MAX; b++)
 	{
 		free_building(&world->buildings[b]);
@@ -1003,6 +1004,54 @@ void wb_world_step(wb_world_t *world)
 			wreck_model_after_step(world->buildings[b].model, world->frame_index, step_seconds);
 		}
 	}
+	// Trees cut by a charge: what stood on the cut, once loose, set turning
+	// about the cut away from the charge
+	for (int i = 0; i < WB_CHARGES_MAX; i++)
+	{
+		wb_felling_t *felling = &world->fellings[i];
+		const wreck_model_t *model;
+		bool tipped = false;
+
+		if (felling->frames_left <= 0)
+		{
+			continue;
+		}
+		felling->frames_left--;
+		if (!world->buildings[felling->building].used)
+		{
+			felling->frames_left = 0;
+			continue;
+		}
+		model = world->buildings[felling->building].model;
+		for (int g = 0; g < WRECK_PIECES_MAX; g++)
+		{
+			const wreck_group_t *group = &model->groups[g];
+			b3Vec3 center;
+			b3Vec3 axis;
+			b3Vec3 spin;
+
+			if (!group->used || group->anchored)
+			{
+				continue;
+			}
+			center = b3Body_GetWorldCenter(group->body);
+			if (center.y < felling->cut[1] + 1.0f)
+			{
+				continue;
+			}
+			// (turning about the cut: the top goes away from the charge)
+			axis = b3Cross((b3Vec3){ 0.0f, 1.0f, 0.0f }, (b3Vec3){ felling->away[0], felling->away[1], felling->away[2] });
+			spin = b3MulSV(WB_FELLING_SPIN, axis);
+			b3Body_SetAngularVelocity(group->body, b3Add(b3Body_GetAngularVelocity(group->body), spin));
+			b3Body_SetLinearVelocity(group->body, b3Add(b3Body_GetLinearVelocity(group->body),
+				b3Cross(spin, b3Sub(center, (b3Vec3){ felling->cut[0], felling->cut[1], felling->cut[2] }))));
+			tipped = true;
+		}
+		if (tipped)
+		{
+			felling->frames_left = 0;
+		}
+	}
 	// The air and the water on the balls (the models do their own pieces)
 	for (int i = 0; i < WB_BALLS_MAX; i++)
 	{
@@ -1309,7 +1358,22 @@ int wb_world_detonate_charges(wb_world_t *world)
 
 		if (wb_world_charge_place(world, i, points[count], rotation, normal))
 		{
-			wreck_model_drop_piece(world->buildings[charge->building].model, charge->piece);
+			const wb_building_t *building = &world->buildings[charge->building];
+			float level = SDL_sqrtf(normal[0] * normal[0] + normal[2] * normal[2]);
+
+			wreck_model_drop_piece(building->model, charge->piece);
+			// (a tree: grown wood, its leaves or its own mesh)
+			if ((building->leaf_count > 0 || building->skin_vertex_count > 0) && level > 0.1f)
+			{
+				wb_felling_t *felling = &world->fellings[i];
+
+				felling->building = charge->building;
+				SDL_memcpy(felling->cut, points[count], sizeof(felling->cut));
+				felling->away[0] = -normal[0] / level;
+				felling->away[1] = 0.0f;
+				felling->away[2] = -normal[2] / level;
+				felling->frames_left = WB_FELLING_FRAMES;
+			}
 			count++;
 		}
 		charge->used = false;

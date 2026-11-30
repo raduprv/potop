@@ -69,6 +69,19 @@ typedef struct
 	float local_normal[3];             // out of its face there
 } wb_charge_t;
 
+// A tree cut by a charge: what stood on the cut is set turning away from
+// the charge (as a felling notch makes a tree fall), and gravity takes it
+// over (else it drops straight down onto its stump and crumples into it)
+#define WB_FELLING_SPIN 0.2f            // radians a second it starts turning at
+#define WB_FELLING_FRAMES 10            // how long it waits for the cut part to come loose
+typedef struct
+{
+	int building;                      // -1: none
+	float cut[3];
+	float away[3];                     // level, away from the charge
+	int frames_left;
+} wb_felling_t;
+
 typedef struct
 {
 	bool used;
@@ -116,6 +129,9 @@ typedef struct
 	float blasts[WB_BLASTS_KEPT][4];
 	int blast_count;
 	wb_charge_t charges[WB_CHARGES_MAX];
+	// Trees a charge cut through, to tip over once what stood on the cut
+	// comes loose (wb_world_detonate_charges): the cut and which way
+	wb_felling_t fellings[WB_CHARGES_MAX];
 } wb_world_t;
 
 // A cutting charge stuck on the first piece a ray from origin along
