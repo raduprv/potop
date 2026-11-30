@@ -368,12 +368,11 @@ void damage_draw_inspection(const wreck_model_t *model, soft_render_t *renderer,
 	text_y += line_height;
 	if (piece->long_axis >= 0)
 	{
-		snprintf(text, sizeof(text), "HIT POINTS %.0f/%.0f   LONG: BENT %.0f%% OF WHAT IT BEARS", (double)piece->hit_points_left,
-			(double)model->settings.piece_hit_points[piece->material], (double)(100.0f * piece->bent));
+		snprintf(text, sizeof(text), "HIT POINTS %.0f%%   LONG: BENT %.0f%% OF WHAT IT BEARS", (double)(100.0f * piece->hit_points_left), (double)(100.0f * piece->bent));
 	}
 	else
 	{
-		snprintf(text, sizeof(text), "HIT POINTS %.0f/%.0f", (double)piece->hit_points_left, (double)model->settings.piece_hit_points[piece->material]);
+		snprintf(text, sizeof(text), "HIT POINTS %.0f%%", (double)(100.0f * piece->hit_points_left));
 	}
 	soft_render_text(renderer, text_x, text_y, text_scale, LABEL_COLOR, text);
 	text_y += line_height;

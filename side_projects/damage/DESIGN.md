@@ -883,6 +883,27 @@ much more: slower in all.
 Seen on the way, not touched: the longhouse cuts 32 pieces at rest, and
 with the blasts runs into the 1024 pieces there is room for (531 cuts).
 
+## A piece's hit points by its volume
+
+Radu: a shaped charge takes out one segment of a tree's trunk, the tree
+drops, the segment it lands on is done for by the landing and is gone,
+the tree drops again, and so on down the trunk: every piece had the
+same hit points, a great trunk a twig's. Worse than the same: a hit is
+a push, the push of a landing goes by the weight that lands, so the
+heavier the tree the surer its own trunk was gone.
+
+`hit_volume` (wood 0.02 m3, brick 0.054, glass 0.01): the volume of a
+piece its material's threshold and hit_points are for. A larger piece
+shrugs off and takes as much more as it is larger. A smaller one takes
+the same as one of that volume, not less: with less, boards would be
+gone at a ball's touch instead of flying off. `hit_points_left` of a
+piece is now a share, 1 to 0, as a link's is.
+
+A trunk segment of half a cubic meter now shrugs off 150 000 newton
+seconds where it shrugged off 6000. The bench's scenes at rest and the
+three demos checked come out as before (their pieces are at or under
+those volumes, but for the cabin's logs, which no demo's hits reach).
+
 ## The model
 
 Not a CAD grade simulation: if it shows in the game it is in, if it only

@@ -173,6 +173,7 @@ void wreck_settings_default(wreck_settings_t *settings)
 	settings->crush[WRECK_MATERIAL_GLASS] = 2000000.0f;
 	settings->piece_threshold[WRECK_MATERIAL_WOOD] = 6000.0f;
 	settings->piece_hit_points[WRECK_MATERIAL_WOOD] = 12000.0f;
+	settings->piece_hit_volume[WRECK_MATERIAL_WOOD] = 0.02f;
 	settings->bend[WRECK_MATERIAL_WOOD] = 3000000.0f;
 	settings->snap[WRECK_MATERIAL_WOOD] = 150000.0f;
 	settings->stretch[WRECK_MATERIAL_WOOD] = 0.01f;
@@ -191,10 +192,12 @@ void wreck_settings_default(wreck_settings_t *settings)
 	settings->stretch[WRECK_MATERIAL_GLASS] = 0.001f;
 	settings->piece_threshold[WRECK_MATERIAL_BRICK] = 5000.0f;
 	settings->piece_hit_points[WRECK_MATERIAL_BRICK] = 6000.0f;
+	settings->piece_hit_volume[WRECK_MATERIAL_BRICK] = 0.054f;
 	settings->bend[WRECK_MATERIAL_BRICK] = 200000.0f;
 	settings->snap[WRECK_MATERIAL_BRICK] = 60000.0f;
 	settings->piece_threshold[WRECK_MATERIAL_GLASS] = 100.0f;
 	settings->piece_hit_points[WRECK_MATERIAL_GLASS] = 300.0f;
+	settings->piece_hit_volume[WRECK_MATERIAL_GLASS] = 0.01f;
 	settings->bend[WRECK_MATERIAL_GLASS] = 20000.0f;
 	settings->snap[WRECK_MATERIAL_GLASS] = 3000.0f;
 	settings->long_ratio = 4.0f;
@@ -298,6 +301,10 @@ static bool read_material_key(wreck_settings_t *settings, wreck_material_t mater
 	if (strcmp(key, "hit_points") == 0)
 	{
 		return read_float(value, &settings->piece_hit_points[material]);
+	}
+	if (strcmp(key, "hit_volume") == 0)
+	{
+		return read_float(value, &settings->piece_hit_volume[material]);
 	}
 	if (strcmp(key, "bend") == 0)
 	{
@@ -750,7 +757,7 @@ static int add_piece(wreck_model_t *model, wreck_piece_shape_t shape, b3Vec3 pos
 	piece->local.q = rotation;
 	piece->group = GROUP_UNLABELED;
 	piece->color = color;
-	piece->hit_points_left = model->settings.piece_hit_points[material];
+	piece->hit_points_left = 1.0f;
 	piece->long_axis = -1;
 	return model->piece_count++;
 }
@@ -1584,14 +1591,20 @@ static bool hurt_link(wreck_model_t *model, int link_index, float harm, int fram
 static bool hurt_piece(wreck_model_t *model, int piece_index, float impulse, int frame_index)
 {
 	wreck_piece_t *piece = &model->pieces[piece_index];
-	float threshold = model->settings.piece_threshold[piece->material];
+	// (By how much larger it is than the piece its material's numbers
+	// are for: a hit is a push, and what a push does to a piece goes by
+	// how heavy the piece is)
+	float volume = piece->mass / model->settings.densities[piece->material];
+	float times = model->settings.piece_hit_volume[piece->material] > 0.0f && volume > model->settings.piece_hit_volume[piece->material]
+		? volume / model->settings.piece_hit_volume[piece->material] : 1.0f;
+	float threshold = model->settings.piece_threshold[piece->material] * times;
 	int k;
 
 	if (piece->group == WRECK_GONE || piece->crushed || impulse <= threshold)
 	{
 		return false;
 	}
-	piece->hit_points_left -= impulse - threshold;
+	piece->hit_points_left -= (impulse - threshold) / (model->settings.piece_hit_points[piece->material] * times);
 	if (piece->hit_points_left > 0.0f)
 	{
 		return false;

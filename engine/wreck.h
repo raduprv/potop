@@ -153,6 +153,12 @@ typedef struct
 	// takes over that, in all, before it is no more (newton seconds)
 	float piece_threshold[WRECK_MATERIAL_COUNT];
 	float piece_hit_points[WRECK_MATERIAL_COUNT];
+	// The volume of a piece (cubic meters) those two are for. A larger
+	// piece shrugs off and takes as much more as it is larger: a thick
+	// trunk is not done for by what does for a twig. A smaller one takes
+	// the same as one of this volume, not less (or boards would be gone
+	// at a touch instead of flying off).
+	float piece_hit_volume[WRECK_MATERIAL_COUNT];
 	// A long piece against bending: times its thickness squared times
 	// its width (meters) this is the bending moment it bears standing
 	// still (bend, giving newton meters) and from a hit (snap, giving
@@ -248,7 +254,7 @@ typedef struct
 	float mass;                        // kilograms
 	bool crushed;                      // crushed by what lay on it or broken by hits: its links broke and it is gone
 	float pressed;                     // how hard it is pressed, newtons a square meter: all that presses on it over all the area it is pressed on, from the last support pass (against its material's crush)
-	float hit_points_left;
+	float hit_points_left;             // what is left of it against hits: 1 whole, 0 no more
 	int long_axis;                     // which of its own axes (0 x, 1 y, 2 z) it is long along; -1: it is not long
 	float bent;                        // how many times what it bears it is bent, from the last support pass
 	float gas_push_left;               // of the same blast's gas, what is still to push the piece, as a part of the blast's strength
