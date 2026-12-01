@@ -48,6 +48,7 @@
 #define WRECKS_MAX 16
 #define WRECKS_NAME_LENGTH 64
 #define WRECKS_SETTLE_STEPS 60
+#define WRECKS_FALLEN_METERS 10.0f   // a loose piece this far under the ground fell through it: taken out
 
 typedef struct
 {

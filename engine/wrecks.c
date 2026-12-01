@@ -738,8 +738,63 @@ static void update_looks(wrecks_t *wrecks, float step_seconds)
 	}
 }
 
+// Loose pieces fallen through the ground (or off the map's edge) out of
+// the model: one falling for ever kept the whole rubble awake (Box3D splits
+// an island, and puts it to sleep, only when all of it is still)
+static void drop_fallen(wrecks_t *wrecks)
+{
+	if (wrecks->terrain == NULL)
+	{
+		return;
+	}
+	for (int b = 0; b < WRECKS_MAX; b++)
+	{
+		wreck_model_t *model = wrecks->buildings[b].model;
+		int dropped = 0;
+
+		if (!wrecks->buildings[b].used)
+		{
+			continue;
+		}
+		for (int p = 0; p < model->piece_count; p++)
+		{
+			int g = model->pieces[p].group;
+			const wreck_group_t *group;
+			b3Vec3 place;
+
+			if (g == WRECK_GONE)
+			{
+				continue;
+			}
+			group = &model->groups[g];
+			if (group->anchored || !b3Body_IsValid(group->body) || !b3Body_IsAwake(group->body))
+			{
+				continue;
+			}
+			place = b3Body_GetPosition(group->body);
+			if (place.y > terrain_sample_height_meters(wrecks->terrain, place.x, place.z) - WRECKS_FALLEN_METERS)
+			{
+				continue;
+			}
+			for (int q = p; q < model->piece_count; q++)
+			{
+				if (model->pieces[q].group == g)
+				{
+					wreck_model_drop_piece(model, q);
+					dropped++;
+				}
+			}
+		}
+		if (dropped > 0)
+		{
+			SDL_Log("Wrecks: %s: %d pieces fell through the ground, taken out", wrecks->buildings[b].name, dropped);
+		}
+	}
+}
+
 void wrecks_after_step(wrecks_t *wrecks, float step_seconds)
 {
+	drop_fallen(wrecks);
 	for (int b = 0; b < WRECKS_MAX; b++)
 	{
 		if (wrecks->buildings[b].used && wreck_model_is_busy(wrecks->buildings[b].model))
