@@ -545,7 +545,7 @@ void wrecks_place(wrecks_t *wrecks, b3WorldId world, objects_t *objects, const t
 	origin[2] = z;
 	SDL_snprintf(relative_path, sizeof(relative_path), "wrecks/%s.wreck", name);
 	text = file_io_load_data_file(relative_path, NULL);
-	read = text != NULL && wreck_file_read_text(text, building->model, origin, turn, &unread_lines);
+	read = text != NULL && wreck_file_read_text(text, building->model, origin, turn, 1.0f, &unread_lines);
 	if (!read || building->model->piece_count == 0)
 	{
 		SDL_LogWarn(SDL_LOG_CATEGORY_APPLICATION, "Wrecks: no data/%s, or nothing in it", relative_path);
@@ -560,13 +560,13 @@ void wrecks_place(wrecks_t *wrecks, b3WorldId world, objects_t *objects, const t
 	// were put up
 	{
 		wreck_file_plaster_t *panels = SDL_malloc(sizeof(wreck_file_plaster_t) * PLASTER_PANELS_MAX);
-		int panel_count = panels != NULL ? wreck_file_read_plaster_text(text, origin, turn, panels, PLASTER_PANELS_MAX) : 0;
+		int panel_count = panels != NULL ? wreck_file_read_plaster_text(text, origin, turn, 1.0f, panels, PLASTER_PANELS_MAX) : 0;
 
 		if (panel_count > 0)
 		{
 			building->plaster = plaster_create(&wrecks->plaster, building->model, panels, panel_count);
 		}
-		panel_count = panels != NULL ? wreck_file_read_tiles_text(text, origin, turn, panels, ROOF_TILES_PANELS_MAX) : 0;
+		panel_count = panels != NULL ? wreck_file_read_tiles_text(text, origin, turn, 1.0f, panels, ROOF_TILES_PANELS_MAX) : 0;
 		if (panel_count > 0)
 		{
 			building->tiles = roof_tiles_create(&wrecks->tiles, world, building->model, panels, panel_count);

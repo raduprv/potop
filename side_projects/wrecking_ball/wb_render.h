@@ -24,6 +24,8 @@
 #include <stdint.h>
 #include <SDL3/SDL.h>
 
+#include "wreck_skin.h"
+
 typedef enum
 {
 	WB_MESH_BOX,                       // -1..1 on each axis: scale it by the half sizes
@@ -77,17 +79,11 @@ void wb_render_destroy(wb_render_t *render);
 #define WB_SKINS_MAX 16
 #define WB_SKIN_PIECES_MAX 2048
 #define WB_SKIN_MATERIALS_MAX 16
-#define WB_SKIN_STILL 0xfffffffeu      // a vertex's piece: none, it never moves (a house's stone footing)
-typedef struct
-{
-	float position[3];
-	float normal[3];
-	float uv[2];
-	uint32_t piece;
-	uint32_t partner;                  // a cap's: the piece on its other side; drawn only while the two are apart (WB_SKIN_NONE: always)
-} wb_skin_vertex_t;
+#define WB_SKIN_STILL WRECK_SKIN_STILL   // a vertex's piece: none, it never moves (a house's stone footing)
+// (side_projects/common's: wreck_skin.h)
+typedef wreck_skin_vertex_t wb_skin_vertex_t;
 
-#define WB_SKIN_NONE 0xffffffffu
+#define WB_SKIN_NONE WRECK_SKIN_NONE
 
 int wb_render_add_skin(wb_render_t *render, const wb_skin_vertex_t *vertices, int vertex_count, const uint32_t *indices, int material_count,
 	const uint32_t *index_counts, const uint8_t *const *pictures, const int (*picture_sizes)[2]);

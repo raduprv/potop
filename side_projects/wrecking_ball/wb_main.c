@@ -544,7 +544,7 @@ static void update_skins(wb_render_t *render, wb_world_t *world)
 	{
 		wb_building_t *building = &world->buildings[b];
 		const wreck_model_t *model = building->model;
-		bool wanted = building->used && building->skin_vertex_count > 0;
+		bool wanted = building->used && building->skin.vertex_count > 0;
 
 		// (a building gone, or another in its place: a fresh one still has
 		// its pictures)
@@ -561,7 +561,7 @@ static void update_skins(wb_render_t *render, wb_world_t *world)
 		{
 			bool pictures_there = true;
 
-			for (int m = 0; m < building->skin_material_count; m++)
+			for (int m = 0; m < building->skin.material_count; m++)
 			{
 				pictures_there = pictures_there && building->skin_pictures[m] != NULL;
 			}
@@ -569,44 +569,25 @@ static void update_skins(wb_render_t *render, wb_world_t *world)
 			{
 				continue;
 			}
-			building_skins[b] = wb_render_add_skin(render, building->skin_vertices, building->skin_vertex_count, building->skin_indices,
-				building->skin_material_count, building->skin_index_counts, (const uint8_t *const *)building->skin_pictures,
+			building_skins[b] = wb_render_add_skin(render, building->skin.vertices, building->skin.vertex_count, building->skin.indices,
+				building->skin.material_count, building->skin.index_counts, (const uint8_t *const *)building->skin_pictures,
 				(const int (*)[2])building->skin_picture_sizes);
 			building_skin_models[b] = model;
 			wb_world_release_skin_pictures(world, b);
 			if (building_skins[b] < 0)
 			{
 				SDL_Log("Render: %s's mesh could not be made; its pieces are drawn", building->path);
-				building->skin_vertex_count = 0;
+				wreck_skin_free(&building->skin);
 				continue;
 			}
 		}
 		if (wb_world_rebind_skin(world, b))
 		{
-			wb_render_set_skin_mesh(render, building_skins[b], building->skin_vertices, building->skin_vertex_count, building->skin_indices,
-				building->skin_index_counts);
+			wb_render_set_skin_mesh(render, building_skins[b], building->skin.vertices, building->skin.vertex_count, building->skin.indices,
+				building->skin.index_counts);
 		}
 		// Each piece's body (its group's), or not there
-		for (int p = 0; p < model->piece_count; p++)
-		{
-			const wreck_piece_t *piece = &model->pieces[p];
-			b3Transform frame;
-
-			if (piece->crushed || wb_world_piece_fallen(model, p))
-			{
-				pieces[p][3] = 0.0f;
-				continue;
-			}
-			frame = b3Body_GetTransform(model->groups[piece->group].body);
-			pieces[p][0] = frame.p.x;
-			pieces[p][1] = frame.p.y;
-			pieces[p][2] = frame.p.z;
-			pieces[p][3] = 1.0f;
-			pieces[p][4] = frame.q.v.x;
-			pieces[p][5] = frame.q.v.y;
-			pieces[p][6] = frame.q.v.z;
-			pieces[p][7] = frame.q.s;
-		}
+		wreck_skin_poses(model, pieces);
 		wb_render_set_skin_pieces(render, building_skins[b], (const float (*)[8])pieces, model->piece_count);
 	}
 }

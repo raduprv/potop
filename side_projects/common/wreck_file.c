@@ -26,6 +26,7 @@ typedef struct
 	wreck_model_t *model;
 	float origin[3];
 	float turn[4];
+	float scale;                       // the file's meters to the world's (1: as it is)
 	int unread_lines;
 } reading_t;
 
@@ -39,7 +40,7 @@ static void cross_3(const float a[3], const float b[3], float out[3])
 // A point of the file's frame in the world
 static b3Vec3 placed_point(const reading_t *reading, float x, float y, float z)
 {
-	const float local[3] = { x, y, z };
+	const float local[3] = { x * reading->scale, y * reading->scale, z * reading->scale };
 	float twice_cross[3];
 	float second[3];
 	float turned[3];
@@ -138,6 +139,10 @@ static void read_piece(reading_t *reading, const char *key, const char *value)
 	rotation = b3MulQuat((b3Quat){ { reading->turn[0], reading->turn[1], reading->turn[2] }, reading->turn[3] },
 		b3NormalizeQuat((b3Quat){ { numbers[3], numbers[4], numbers[5] }, numbers[6] }));
 	rotation = b3NormalizeQuat(rotation);
+	for (int k = 7; k < count; k++)
+	{
+		numbers[k] *= reading->scale;
+	}
 	if (box)
 	{
 		wreck_model_add_box(reading->model, position, rotation, (b3Vec3){ numbers[7], numbers[8], numbers[9] }, (wreck_material_t)material, 0xffffffffu);
@@ -307,12 +312,12 @@ bool wreck_file_read(const char *path, wreck_model_t *model, const float origin[
 	{
 		return false;
 	}
-	read = wreck_file_read_text(text, model, origin, turn, unread_lines);
+	read = wreck_file_read_text(text, model, origin, turn, 1.0f, unread_lines);
 	free(text);
 	return read;
 }
 
-bool wreck_file_read_text(const char *text, wreck_model_t *model, const float origin[3], const float turn[4], int *unread_lines)
+bool wreck_file_read_text(const char *text, wreck_model_t *model, const float origin[3], const float turn[4], float scale, int *unread_lines)
 {
 	const char *cursor = text;
 	char line[512];
@@ -328,6 +333,7 @@ bool wreck_file_read_text(const char *text, wreck_model_t *model, const float or
 	reading.model = model;
 	memcpy(reading.origin, origin, sizeof(reading.origin));
 	memcpy(reading.turn, turn, sizeof(reading.turn));
+	reading.scale = scale;
 	reading.unread_lines = 0;
 	while (next_entry(&cursor, line, sizeof(line), section, sizeof(section), &key, &value, &reading.unread_lines))
 	{
@@ -362,12 +368,12 @@ int wreck_file_read_leaves(const char *path, const float origin[3], const float 
 	{
 		return 0;
 	}
-	count = wreck_file_read_leaves_text(text, origin, turn, leaves, most);
+	count = wreck_file_read_leaves_text(text, origin, turn, 1.0f, leaves, most);
 	free(text);
 	return count;
 }
 
-int wreck_file_read_leaves_text(const char *text, const float origin[3], const float turn[4], wreck_file_leaf_t *leaves, int most)
+int wreck_file_read_leaves_text(const char *text, const float origin[3], const float turn[4], float scale, wreck_file_leaf_t *leaves, int most)
 {
 	const char *cursor = text;
 	char line[512];
@@ -380,6 +386,7 @@ int wreck_file_read_leaves_text(const char *text, const float origin[3], const f
 	reading.model = NULL;
 	memcpy(reading.origin, origin, sizeof(reading.origin));
 	memcpy(reading.turn, turn, sizeof(reading.turn));
+	reading.scale = scale;
 	reading.unread_lines = 0;
 	while (count < most && next_entry(&cursor, line, sizeof(line), section, sizeof(section), &key, &value, &reading.unread_lines))
 	{
@@ -406,14 +413,15 @@ int wreck_file_read_leaves_text(const char *text, const float origin[3], const f
 			leaf->position[0] = place.x;
 			leaf->position[1] = place.y;
 			leaf->position[2] = place.z;
-			leaf->size = numbers[3];
+			leaf->size = numbers[3] * scale;
 			leaf->color = comma != NULL ? (uint32_t)strtoul(comma + 1, NULL, 16) : 0x5a8438u;
 		}
 	}
 	return count;
 }
 
-static int read_panels(const char *text, const char *wanted, const float origin[3], const float turn[4], wreck_file_plaster_t *panels, int most)
+static int read_panels(const char *text, const char *wanted, const float origin[3], const float turn[4], float scale, wreck_file_plaster_t *panels,
+	int most)
 {
 	const char *cursor = text;
 	char line[512];
@@ -426,6 +434,7 @@ static int read_panels(const char *text, const char *wanted, const float origin[
 	reading.model = NULL;
 	memcpy(reading.origin, origin, sizeof(reading.origin));
 	memcpy(reading.turn, turn, sizeof(reading.turn));
+	reading.scale = scale;
 	reading.unread_lines = 0;
 	while (count < most && next_entry(&cursor, line, sizeof(line), section, sizeof(section), &key, &value, &reading.unread_lines))
 	{
@@ -450,9 +459,9 @@ static int read_panels(const char *text, const char *wanted, const float origin[
 		panel->rotation[1] = rotation.v.y;
 		panel->rotation[2] = rotation.v.z;
 		panel->rotation[3] = rotation.s;
-		panel->half_size[0] = numbers[7];
-		panel->half_size[1] = numbers[8];
-		panel->thickness = numbers[9];
+		panel->half_size[0] = numbers[7] * scale;
+		panel->half_size[1] = numbers[8] * scale;
+		panel->thickness = numbers[9] * scale;
 	}
 	return count;
 }
@@ -467,7 +476,7 @@ static int read_panels_from_file(const char *path, const char *wanted, const flo
 	{
 		return 0;
 	}
-	count = read_panels(text, wanted, origin, turn, panels, most);
+	count = read_panels(text, wanted, origin, turn, 1.0f, panels, most);
 	free(text);
 	return count;
 }
@@ -482,12 +491,12 @@ int wreck_file_read_tiles(const char *path, const float origin[3], const float t
 	return read_panels_from_file(path, "tiles", origin, turn, panels, most);
 }
 
-int wreck_file_read_plaster_text(const char *text, const float origin[3], const float turn[4], wreck_file_plaster_t *panels, int most)
+int wreck_file_read_plaster_text(const char *text, const float origin[3], const float turn[4], float scale, wreck_file_plaster_t *panels, int most)
 {
-	return read_panels(text, "plaster", origin, turn, panels, most);
+	return read_panels(text, "plaster", origin, turn, scale, panels, most);
 }
 
-int wreck_file_read_tiles_text(const char *text, const float origin[3], const float turn[4], wreck_file_plaster_t *panels, int most)
+int wreck_file_read_tiles_text(const char *text, const float origin[3], const float turn[4], float scale, wreck_file_plaster_t *panels, int most)
 {
-	return read_panels(text, "tiles", origin, turn, panels, most);
+	return read_panels(text, "tiles", origin, turn, scale, panels, most);
 }

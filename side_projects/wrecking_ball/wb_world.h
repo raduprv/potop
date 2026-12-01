@@ -21,6 +21,7 @@
 #include "wb_tree.h"
 #include "wreck.h"
 #include "wreck_file.h"
+#include "wreck_skin.h"
 
 #define WB_WORLD_STEPS_PER_SECOND 60
 #define WB_TERRAIN_CELLS 128                 // a side, in cells
@@ -105,16 +106,9 @@ typedef struct
 	// material's in turn: a tree's wood, then its foliage) and the materials'
 	// pictures (RGBA8; the caller
 	// frees them once drawn: wb_world_release_skin_pictures)
-	wb_skin_vertex_t *skin_vertices;
-	int skin_vertex_count;
-	int skin_vertex_capacity;
-	uint32_t *skin_indices;
-	int skin_material_count;
-	uint32_t skin_index_counts[WB_SKIN_MATERIALS_MAX];
+	wreck_skin_t skin;                 // (wreck_skin.h: its vertices in its frame as put up, bound again when pieces are cut)
 	uint8_t *skin_pictures[WB_SKIN_MATERIALS_MAX];
 	int skin_picture_sizes[WB_SKIN_MATERIALS_MAX][2];
-	float (*skin_anchors)[3];          // where each vertex goes by when bound again: its own place (wood), its card's middle (foliage)
-	int skin_pieces_bound;             // its pieces when the vertices were last bound to them (more: some were cut)
 	plaster_t *plaster;                // its plaster (only looks: plaster.h), NULL if none
 	roof_tiles_t *tiles;               // its roof tiles (roof_tiles.h), NULL if none
 	float *lying_seconds;              // a tree's: each piece, how long the loose bit it is in has lain still (NULL: not a tree)
