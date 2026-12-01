@@ -3630,6 +3630,8 @@ void physics_step(physics_t *physics, objects_t *objects, terrain_t *terrain, wa
 	{
 		b3BodyEvents events = b3World_GetBodyEvents(physics->world);
 
+		int own_moves = 0;
+
 		frame_profile_count(FRAME_BODY_MOVES, events.moveCount);
 		for (int e = 0; e < events.moveCount; e++)
 		{
@@ -3649,6 +3651,7 @@ void physics_step(physics_t *physics, objects_t *objects, terrain_t *terrain, wa
 				continue;
 			}
 			instance = &objects->instances[body->instance];
+			own_moves++;
 			body->awake = !move->fellAsleep;
 			if (move->fellAsleep)
 			{
@@ -3723,8 +3726,10 @@ void physics_step(physics_t *physics, objects_t *objects, terrain_t *terrain, wa
 			}
 		}
 		// Bodies moving: only the near map's moving layer follows (in the
-		// far one a log is a pixel of an already soft shadow)
-		if (events.moveCount > 0)
+		// far one a log is a pixel of an already soft shadow); the
+		// breakable buildings' bodies and loose tiles are not ours (their
+		// shadows at their own pace: objects_t's wreck_shadows)
+		if (own_moves > 0)
 		{
 			objects->moving_shadows = true;
 		}

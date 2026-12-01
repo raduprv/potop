@@ -1461,7 +1461,7 @@ static void mark_shadows_dirty(objects_t *objects, int type)
 	// a breakable building cut or gone)
 	if (objects->types.types[type].procedural)
 	{
-		objects->moving_shadows = true;
+		objects->wreck_shadows = true;
 		return;
 	}
 

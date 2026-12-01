@@ -444,6 +444,9 @@ typedef struct
 	// Loose objects moved (falling, carried by the water): only the near
 	// map's moving layer follows them (shadow_map_t.layer_texture)
 	bool moving_shadows;
+	// The same for the breakable buildings' pieces (wrecks.c): the moving
+	// layer drawn whole for them only every render.wreck_shadow_update_seconds
+	bool wreck_shadows;
 	// Objects moved without the physics (objects_note_moved): the moving
 	// layer follows them too, but only round them (their boxes, world: two
 	// each, the least and the most corner), not the whole layer copied again

@@ -224,6 +224,7 @@ typedef struct
 	float water_quiet_seconds;     // since the player last touched terrain or water
 	double last_shadow_render_seconds;
 	double last_moving_shadow_render_seconds; // the near map's moving layer
+	double last_wreck_shadow_render_seconds;  // ... drawn whole for the breakable buildings' pieces
 	// The far shadow map follows the light (the sun, at night the moon):
 	// drawn again once it has turned more than render.far_shadow_turn_degrees from
 	// this, the way it was last drawn. Objects and the ground changing leave

@@ -587,9 +587,12 @@ static void render_frame(world_t *world, camera_t *camera, const world_render_op
 		// their own pace (0: every frame)
 		bool actors_moved = !options->paused && world->elapsed_seconds - world->last_moving_shadow_render_seconds
 			>= world->lit_render.actor_shadow_update_seconds && actors_any_near(&world->actors, target.x, target.z, extent * 0.75f);
+		// Breakable buildings' pieces moving (a collapse): at their own pace
+		bool wrecks_moved = world->objects.wreck_shadows
+			&& world->elapsed_seconds - world->last_wreck_shadow_render_seconds >= world->lit_render.wreck_shadow_update_seconds;
 		bool still_again = moved || changed;
 		bool moving_again = still_again || world->objects.moving_shadows || world->objects.marked_shadows || world->actors.shadow_dirty
-			|| actors_moved;
+			|| actors_moved || wrecks_moved;
 
 		if (still_again || moving_again)
 		{
@@ -620,10 +623,16 @@ static void render_frame(world_t *world, camera_t *camera, const world_render_op
 			// actors, the objects moved without the physics (marked);
 			// anything else that moved (a loose object falling, floating) is
 			// not marked: the whole of it then, as when it was drawn again
-			bool whole = still_again || world->objects.moving_shadows;
+			bool whole = still_again || world->objects.moving_shadows || wrecks_moved;
 
 			world->last_moving_shadow_render_seconds = SDL_max(world->elapsed_seconds, 1e-6);
 			world->objects.moving_shadows = false;
+			// (drawn whole: the pieces where they are now, whatever asked)
+			if (whole)
+			{
+				world->last_wreck_shadow_render_seconds = SDL_max(world->elapsed_seconds, 1e-6);
+				world->objects.wreck_shadows = false;
+			}
 			world->actors.shadow_dirty = false;
 			frame_profile_count(FRAME_MOVING_SHADOW_REDRAWS, 1);
 			objects_prepare_shadow_layer(&world->objects, &world->near_shadow, camera, OBJECTS_SHADOW_LOOSE);

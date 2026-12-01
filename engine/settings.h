@@ -246,6 +246,10 @@ typedef struct
 	// moving layer (them and loose objects, over a copy of what stands
 	// still) is drawn this often so their shadows follow (0: every frame)
 	float actor_shadow_update_seconds;
+	// While breakable buildings' pieces move (a collapse: hundreds at
+	// once), the near shadow map's moving layer is drawn this often for
+	// them (0: every frame); once they stop it is drawn again at once
+	float wreck_shadow_update_seconds;
 	// Erosion changes the ground a little at a time; the near shadow map is
 	// redrawn once it has changed by this much in its square (the far map
 	// ignores erosion)
