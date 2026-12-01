@@ -1013,6 +1013,17 @@ nearest place of the other slice, which is as long as it is: the next
 slice of the same piece is half a slice away whatever the slices' length,
 and fire also comes down a rafter, slowly.
 
+### The model's origin
+
+Every body was made at the world's origin and the pieces kept in world
+coordinates, so a building 2 km out had its bodies turning about a point
+2 km from their shapes: single precision gives a quarter of a millimeter
+there, at every step, and rubble never slept. `wreck_model_set_origin`
+puts the building's frame at or near the building: bodies are made
+there, `piece->local` and `link->local_point` are kept from there. All
+that goes into the model and comes out of it stays in world coordinates.
+Only a place, not a turn: the support pass takes down as the frame's -y.
+
 ## Steps
 
 1. The soft renderer and its test scene. **Done.**

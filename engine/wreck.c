@@ -564,6 +564,23 @@ void wreck_model_set_water(wreck_model_t *model, wreck_water_function_t *water_f
 	model->water_user = user;
 }
 
+void wreck_model_set_origin(wreck_model_t *model, b3Vec3 origin)
+{
+	b3Vec3 moved = b3Sub(origin, model->origin);
+	int i;
+
+	// (What was added before, by the old origin)
+	for (i = 0; i < model->piece_count; i++)
+	{
+		model->pieces[i].local.p = b3Sub(model->pieces[i].local.p, moved);
+	}
+	for (i = 0; i < model->link_count; i++)
+	{
+		model->links[i].local_point = b3Sub(model->links[i].local_point, moved);
+	}
+	model->origin = origin;
+}
+
 void wreck_model_destroy(wreck_model_t *model)
 {
 	int i;
@@ -769,7 +786,7 @@ static int add_piece(wreck_model_t *model, wreck_piece_shape_t shape, b3Vec3 pos
 	memset(piece, 0, sizeof(*piece));
 	piece->shape = shape;
 	piece->material = material;
-	piece->local.p = position;
+	piece->local.p = b3Sub(position, model->origin);
 	piece->local.q = rotation;
 	piece->group = GROUP_UNLABELED;
 	piece->color = color;
@@ -925,8 +942,8 @@ int wreck_model_add_link(wreck_model_t *model, int piece_a, int piece_b, b3Vec3 
 	link->piece_a = piece_a;
 	link->piece_b = piece_b;
 	link->type = type;
-	link->local_point = point;
-	link->local_normal = link_normal(model, piece_a, piece_b, point);
+	link->local_point = b3Sub(point, model->origin);
+	link->local_normal = link_normal(model, piece_a, piece_b, link->local_point);
 	measure_contact(model, link);
 	link->held_piece = -1;
 	link->hit_points_left = 1.0f;
@@ -1126,7 +1143,10 @@ void wreck_model_finish(wreck_model_t *model)
 			int group_index = allocate_group(model);
 
 			label_island(model, i, group_index);
-			create_group_body(model, group_index, b3Transform_identity);
+			b3Transform frame = b3Transform_identity;
+
+			frame.p = model->origin;
+			create_group_body(model, group_index, frame);
 		}
 	}
 }

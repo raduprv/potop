@@ -258,7 +258,7 @@ typedef struct
 	float radius_start;
 	float radius_end;
 	float half_length;                 // a log's
-	b3Transform local;                 // its place in the building's frame, which is its place in any body
+	b3Transform local;                 // its place in the building's frame (from the model's origin), which is its place in any body
 	int group;
 	uint32_t color;
 	float mass;                        // kilograms
@@ -283,7 +283,7 @@ typedef struct
 	int piece_a;
 	int piece_b;                       // WRECK_GROUND: holds piece_a to the ground
 	wreck_link_type_t type;
-	b3Vec3 local_point;                // where it is, in the building's frame
+	b3Vec3 local_point;                // where it is, in the building's frame (from the model's origin)
 	b3Vec3 local_normal;               // across the joint, from piece_b towards piece_a (up for the ground)
 	// Where the two pieces touch, as a rectangle across the joint,
 	// worked out when the link is added from how far the pieces overlap:
@@ -407,6 +407,8 @@ typedef struct
 	// Fire: is anything hot, how many slices burn, and the time waiting
 	// for the next round of it
 	bool any_fire;
+	// Where the building's frame is in the world (wreck_model_set_origin)
+	b3Vec3 origin;
 	bool any_grown;                    // has it links of grown wood (fiber, knot)
 	int support_rounds_unsettled;      // rounds spent so far on a support pass that has not settled yet
 	// While a blast is worked out: how much of the wood on each side of
@@ -500,6 +502,15 @@ void wreck_push_ball_by_fluids(const wreck_settings_t *settings, wreck_water_fun
 // link towards piece_a's middle. So for a joint at the side, piece_a is
 // the piece that meets it squarely (the log that stops against the
 // other's side, not the one running past).
+// Where the building's frame is in the world: a place at or near the
+// building. Its bodies are made there and its pieces and links kept from
+// there (piece->local, link->local_point), so that far from the world's
+// origin a body is not turned about a point kilometers away, which
+// single precision cannot do: rubble out there never came to rest.
+// Before the building is built; best before anything is added. All that
+// is given to the model and asked of it stays in the world's
+// coordinates, as without it. Never called, the origin is the world's.
+void wreck_model_set_origin(wreck_model_t *model, b3Vec3 origin);
 int wreck_model_add_box(wreck_model_t *model, b3Vec3 position, b3Quat rotation, b3Vec3 half_extents, wreck_material_t material, uint32_t color);
 int wreck_model_add_log(wreck_model_t *model, b3Vec3 position, b3Quat rotation, float radius, float half_length, wreck_material_t material, uint32_t color);
 // A log that tapers evenly (the trunk of a cone): radius_start at the end
