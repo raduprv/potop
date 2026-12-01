@@ -6,7 +6,7 @@
 //   tools/potop_house --all DIR            every recipe in DIR (house_plans/), variants and all
 //   tools/potop_house --list               the presets and every setting
 //   tools/potop_house --textures           the stand-in textures made again
-//   tools/potop_house --texture NAME       one of them made again (terracotta, plaster_sage...)
+//   tools/potop_house --texture NAME       one of them made again (plaster_sage, timber...)
 //
 // With no output named, the house goes to data/objects/<preset>.pobj (or
 // the recipe's output). --sections prints the objects.ini and layouts.ini
@@ -213,7 +213,7 @@ static void usage(void)
 	printf("  --data DIR           the data directory (data)\n");
 	printf("  --all DIR            every recipe in DIR, with its variants\n");
 	printf("  --textures           the stand-in textures made again\n");
-	printf("  --texture NAME       one of them made again (terracotta, plaster_sage...)\n");
+	printf("  --texture NAME       one of them made again (plaster_sage, timber...)\n");
 	printf("  --list               the presets and the settings\n");
 	printf("  --wreck FILE         also a destructible wreck of it for WreckingBall (FILE.wreck, its .wmesh and pictures beside)\n");
 }
@@ -515,7 +515,7 @@ int main(int argument_count, char **arguments)
 	if (textures)
 	{
 		static const char *const names[] = { "plaster", "timber", "roof_tile", "base_stone", "wall_stone", "thatch", "daub", "rubble",
-			"board_wall", "terracotta" };
+			"board_wall" };
 		int count = (int)(sizeof(names) / sizeof(names[0]));
 
 		// Every one, and the plaster in each of its tints

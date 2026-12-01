@@ -611,12 +611,12 @@ static void update_skins(wb_render_t *render, wb_world_t *world)
 	}
 }
 
-// A set of pictures (data's props/textures NAME_color, _normal, _arm) on
-// the GPU, if they are there; their mean color out. false: none
-static bool load_pictures(wb_render_t *render, int set, const char *name, uint32_t *mean_color)
+// A set of pictures on the GPU, if they are there: data's color, normal and
+// ARM pictures (paths under data/, from the repository or from here);
+// their mean color out. false: none
+static bool load_pictures(wb_render_t *render, int set, const char *const paths[3], uint32_t *mean_color)
 {
-	static const char *const folders[2] = { "../../data/props/textures/", "data/props/textures/" };
-	static const char *const kinds[3] = { "color", "normal", "arm" };
+	static const char *const folders[2] = { "../../data/", "data/" };
 	uint8_t *pictures[3] = { NULL, NULL, NULL };
 	int sizes[3][2];
 	bool all = true;
@@ -629,7 +629,7 @@ static bool load_pictures(wb_render_t *render, int set, const char *name, uint32
 			char path[512];
 			int channels;
 
-			SDL_snprintf(path, sizeof(path), "%s%s_%s.png", folders[f], name, kinds[k]);
+			SDL_snprintf(path, sizeof(path), "%s%s", folders[f], paths[k]);
 			pictures[k] = stbi_load(path, &sizes[k][0], &sizes[k][1], &channels, 4);
 		}
 		all = all && pictures[k] != NULL;
@@ -651,7 +651,7 @@ static bool load_pictures(wb_render_t *render, int set, const char *name, uint32
 	}
 	else
 	{
-		SDL_Log("Pictures: no %s_color/normal/arm.png in data/props/textures: drawn flat", name);
+		SDL_Log("Pictures: no data/%s (and its normal and ARM pictures): drawn flat", paths[0]);
 	}
 	for (int k = 0; k < 3; k++)
 	{
@@ -661,11 +661,15 @@ static bool load_pictures(wb_render_t *render, int set, const char *name, uint32
 }
 
 // Plaster's pictures (the casator's stand-in plaster, sage) and the roof
-// tiles' (fired clay)
+// tiles' (fired clay: tools/potop_texture terracotta terracotta)
 static void load_plaster_pictures(wb_render_t *render, wb_world_t *world)
 {
-	world->plaster_textured = load_pictures(render, WB_PICTURES_PLASTER, "house_plaster_sage", &world->plaster_shard_color);
-	world->tiles_textured = load_pictures(render, WB_PICTURES_TILES, "house_terracotta", &world->tiles_shard_color);
+	static const char *const plaster[3] = { "props/textures/house_plaster_sage_color.png", "props/textures/house_plaster_sage_normal.png",
+		"props/textures/house_plaster_sage_arm.png" };
+	static const char *const tiles[3] = { "textures/terracotta.png", "textures/terracotta_normal.png", "textures/terracotta_arm.png" };
+
+	world->plaster_textured = load_pictures(render, WB_PICTURES_PLASTER, plaster, &world->plaster_shard_color);
+	world->tiles_textured = load_pictures(render, WB_PICTURES_TILES, tiles, &world->tiles_shard_color);
 }
 
 static void draw_world(wb_render_t *render, const wb_world_t *world, const float *aim_point)

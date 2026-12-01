@@ -64,6 +64,10 @@
 //           the grooves and where a strand has peeled, loose strips lying
 //           over the rest with their shadows, lichen crusts (--moss) (and
 //           NAME_height.png, NAME_arm.png)
+//   terracotta  fired clay, a roof tile's own (each tile cuts its piece
+//           out of it): the kiln's red, patches burnt darker or fired pale,
+//           the sand's grain, pinholes, a faint white bloom of lime and soot
+//           in the low places (and NAME_height.png, NAME_arm.png)
 //   bark_pine  a pine's bark, wrapping round a trunk: long plates up it
 //           parted by a net of khaki furrows, their faces of thin flakes,
 //           weathered mauve gray, flaked off in long patches to the rusty
@@ -6492,6 +6496,60 @@ static bool make_batten(const texture_settings_t *settings, field_t *field)
 }
 
 // ---------------------------------------------------------------------------
+// Terracotta: fired clay, as a roof tile's face
+
+static bool make_terracotta(const texture_settings_t *settings, field_t *field)
+{
+	int size = field->size;
+	float pixel_meters = field->meters / (float)size;
+
+#pragma omp parallel for schedule(dynamic, 8)
+	for (int y = 0; y < size; y++)
+	{
+		for (int x = 0; x < size; x++)
+		{
+			int index = y * size + x;
+			float u = ((float)x + 0.5f) / (float)size;
+			float v = ((float)y + 0.5f) / (float)size;
+			float firing = 0.5f + 0.5f * tiling_fractal(u, v, 3, 3, 0.5f, 81u);
+			float patches = 0.5f + 0.5f * tiling_fractal(u, v, 7, 3, 0.5f, 82u);
+			float grain = 0.5f + 0.5f * tiling_fractal(u, v, 192, 2, 0.5f, 83u);
+			float sand = 0.5f + 0.5f * tiling_fractal(u, v, 64, 3, 0.5f, 84u);
+			float pinholes = 0.5f + 0.5f * tiling_noise(u, v, 220, 0, 85u);
+			float bloom = smooth_step(0.8f, 0.9f, 0.5f + 0.5f * tiling_fractal(u, v, 9, 3, 0.5f, 86u));
+			float soot = smooth_step(0.55f, 0.85f, 0.5f + 0.5f * tiling_fractal(u, v, 4, 3, 0.5f, 87u));
+			float hole = smooth_step(0.9f, 0.96f, pinholes);
+			const float kiln[3] = { 0.66f, 0.31f, 0.18f };
+			const float burnt[3] = { 0.42f, 0.19f, 0.12f };
+			const float pale[3] = { 0.78f, 0.47f, 0.31f };
+			const float lime[3] = { 0.82f, 0.78f, 0.7f };
+			const float black[3] = { 0.16f, 0.13f, 0.12f };
+			float darker = smooth_step(0.45f, 0.85f, firing) * 0.8f;
+			float paler = clamp_unit(smooth_step(0.5f, 0.9f, 1.0f - firing) * 0.55f + (patches - 0.5f) * 0.3f);
+
+			for (int k = 0; k < 3; k++)
+			{
+				float color = mix_float(kiln[k], burnt[k], darker);
+
+				color = mix_float(color, pale[k], paler);
+				color *= 0.9f + grain * 0.14f + (sand - 0.5f) * 0.1f;
+				color = mix_float(color, lime[k], bloom * 0.2f);
+				color = mix_float(color, black[k], soot * 0.25f);
+				field->color[index * 3 + k] = color * (1.0f - hole * 0.35f);
+			}
+			// (heights in meters: the sand's grain a fraction of a millimeter,
+			// a pinhole half of one)
+			field->height[index] = (sand - 0.5f) * 0.0006f + (grain - 0.5f) * 0.0003f - hole * 0.0005f;
+			field->roughness[index] = 0.82f + bloom * 0.08f;
+		}
+	}
+	match_average(field, settings->color);
+	shade_hollows(field, (int)fminf(fmaxf(0.001f / pixel_meters, 2.0f), 6.0f), 0.0004f, 0.3f);
+	bake_light(field, settings->baked_light);
+	return true;
+}
+
+// ---------------------------------------------------------------------------
 // Smithy masonry: a forge's chimney and wall: old thin bricks in rough
 // courses, field stones built in among them wherever one came to hand,
 // lime mortar (worn back in the joints, smeared over the faces in places),
@@ -7043,6 +7101,7 @@ int main(int argument_count, char **arguments)
 			{ "old_timber", 2.4f, { 0.518f, 0.45f, 0.391f } },
 			{ "batten", 1.2f, { 0.366f, 0.297f, 0.241f } },
 			{ "smithy", 1.6f, { 0.369f, 0.304f, 0.232f } },
+			{ "terracotta", 0.6f, { 0.6f, 0.3f, 0.19f } },
 			{ "bark_cypress", 1.0f, { 0.47f, 0.39f, 0.37f } },
 			{ "bark_pine", 1.0f, { 0.45f, 0.37f, 0.36f } },
 			{ "bark_thuja", 0.6f, { 0.54f, 0.43f, 0.35f } },
@@ -7185,6 +7244,10 @@ int main(int argument_count, char **arguments)
 	{
 		ok = make_smithy(&settings, &field);
 	}
+	else if (strcmp(kind, "terracotta") == 0)
+	{
+		ok = make_terracotta(&settings, &field);
+	}
 	else if (strcmp(kind, "bark_cypress") == 0)
 	{
 		ok = make_bark_cypress(&settings, &field);
@@ -7205,7 +7268,7 @@ int main(int argument_count, char **arguments)
 		bool drystone = strcmp(kind, "drystone") == 0 || strcmp(kind, "coursed") == 0 || strcmp(kind, "weatherboard") == 0
 			|| strcmp(kind, "timber") == 0 || strcmp(kind, "planks") == 0
 			|| strcmp(kind, "old_timber") == 0 || strcmp(kind, "batten") == 0
-			|| strcmp(kind, "smithy") == 0 || strncmp(kind, "bark_", 5) == 0;
+			|| strcmp(kind, "smithy") == 0 || strcmp(kind, "terracotta") == 0 || strncmp(kind, "bark_", 5) == 0;
 
 		ok = ok && write_field(&field, data_directory, name, settings.write_height || drystone || strcmp(kind, "relief") == 0,
 			strcmp(kind, "relief") != 0 && !drystone, drystone);
