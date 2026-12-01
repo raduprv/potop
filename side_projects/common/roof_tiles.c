@@ -367,6 +367,8 @@ void roof_tiles_settings_default(roof_tiles_settings_t *settings)
 	settings->texture_meters = 0.6f;
 	settings->blast_reach = 3.0f;
 	settings->hole_scale = 1.4f;
+	settings->shatter_reach = 0.0f;
+	settings->loose_reach = 0.0f;
 	settings->shatter_speed = 3.0f;
 	settings->moved_meters = 0.03f;
 	settings->loose_most = 0;
@@ -390,6 +392,14 @@ bool roof_tiles_settings_set(roof_tiles_settings_t *settings, const char *key, c
 	else if (strcmp(key, "hole_scale") == 0)
 	{
 		settings->hole_scale = number;
+	}
+	else if (strcmp(key, "shatter_reach") == 0)
+	{
+		settings->shatter_reach = maxf(number, 0.0f);
+	}
+	else if (strcmp(key, "loose_reach") == 0)
+	{
+		settings->loose_reach = maxf(number, 0.0f);
 	}
 	else if (strcmp(key, "shatter_speed") == 0)
 	{
@@ -642,9 +652,13 @@ static void finish_loose(roof_tiles_t *tiles, int index, bool broken, fragments_
 	}
 }
 
+static void shatter_on_roof(roof_tiles_t *tiles, int index, b3Vec3 velocity, fragments_t *fragments);
+
 // The tiles of a slope round a point on it (in its plane: across, up from
-// its middle) within a reach
-static void knock_round(roof_tiles_t *tiles, const slope_t *slope, float x, float y, float reach, b3Vec3 velocity)
+// its middle) within a reach knocked loose; those within shatter_reach of
+// it broken where they are instead
+static void knock_round(roof_tiles_t *tiles, const slope_t *slope, float x, float y, float reach, float shatter_reach, b3Vec3 velocity,
+	fragments_t *fragments)
 {
 	int row_from = (int)floorf((y - reach + slope->half_height - TILE_HALF_LENGTH) / TILE_GAUGE) - 1;
 	int row_to = (int)ceilf((y + reach + slope->half_height + TILE_HALF_LENGTH) / TILE_GAUGE) + 1;
@@ -666,10 +680,17 @@ static void knock_round(roof_tiles_t *tiles, const slope_t *slope, float x, floa
 		{
 			float tile_x = -slope->half_width + ((float)column + shift) * TILE_SPACING;
 
-			if (fabsf(tile_x - x) <= reach + TILE_HALF_WIDTH)
+			if (fabsf(tile_x - x) > reach + TILE_HALF_WIDTH)
 			{
-				come_loose(tiles, slope->first + row * slope->columns + column, velocity);
+				continue;
 			}
+			// (round where it went: broken there, not a body)
+			if (shatter_reach > 0.0f && (tile_x - x) * (tile_x - x) + (tile_y - y) * (tile_y - y) <= shatter_reach * shatter_reach)
+			{
+				shatter_on_roof(tiles, slope->first + row * slope->columns + column, velocity, fragments);
+				continue;
+			}
+			come_loose(tiles, slope->first + row * slope->columns + column, velocity);
 		}
 	}
 }
@@ -817,7 +838,7 @@ static void follow_holders(roof_tiles_t *tiles, const wreck_model_t *model, frag
 
 // Thrown things through the slopes since the last update: the tiles round
 // where each went through, knocked off with it
-static void thrown_through(roof_tiles_t *tiles, const fragments_projectile_t *projectiles, int projectile_count)
+static void thrown_through(roof_tiles_t *tiles, const fragments_projectile_t *projectiles, int projectile_count, fragments_t *fragments)
 {
 	fragments_segment_t segments[FRAGMENTS_TRACKED_MAX];
 	int segment_count = fragments_track(&tiles->tracks, projectiles, projectile_count, segments);
@@ -829,13 +850,16 @@ static void thrown_through(roof_tiles_t *tiles, const fragments_projectile_t *pr
 		b3Vec3 now = { segment->now[0], segment->now[1], segment->now[2] };
 		b3Vec3 velocity = { segment->velocity[0], segment->velocity[1], segment->velocity[2] };
 		float radius = segment->radius;
+		// (in meters, if given: broken round it, loose a little farther)
+		bool in_meters = tiles->settings->shatter_reach > 0.0f || tiles->settings->loose_reach > 0.0f;
+		float shatter_reach = in_meters ? tiles->settings->shatter_reach : 0.0f;
 
 		for (int s = 0; s < tiles->slope_count; s++)
 		{
 			const slope_t *slope = &tiles->slopes[s];
 			b3Vec3 from = b3InvRotateVector(slope->turn, b3Sub(before, slope->middle));
 			b3Vec3 to = b3InvRotateVector(slope->turn, b3Sub(now, slope->middle));
-			float reach = radius * tiles->settings->hole_scale;
+			float reach = in_meters ? tiles->settings->shatter_reach + tiles->settings->loose_reach : radius * tiles->settings->hole_scale;
 			float t;
 			b3Vec3 through;
 
@@ -850,7 +874,7 @@ static void thrown_through(roof_tiles_t *tiles, const fragments_projectile_t *pr
 			{
 				continue;
 			}
-			knock_round(tiles, slope, through.x, through.y, reach, b3MulSV(0.4f, velocity));
+			knock_round(tiles, slope, through.x, through.y, reach, shatter_reach, b3MulSV(0.4f, velocity), fragments);
 		}
 	}
 }
@@ -945,7 +969,7 @@ static void follow_loose(roof_tiles_t *tiles, fragments_t *fragments, float seco
 				if (fabsf(local.z) < 0.06f && fabsf(local.x) < slope->half_width && fabsf(local.y) < slope->half_height
 					&& random_unit(tiles) < TILE_KNOCK_CHANCE)
 				{
-					knock_round(tiles, slope, local.x, local.y, 0.0f, b3MulSV(0.5f, velocity));
+					knock_round(tiles, slope, local.x, local.y, 0.0f, 0.0f, b3MulSV(0.5f, velocity), fragments);
 				}
 			}
 		}
@@ -1041,7 +1065,7 @@ void roof_tiles_update(roof_tiles_t *tiles, const roof_tiles_settings_t *setting
 	if (tiles->on_roof > 0)
 	{
 		follow_holders(tiles, model, fragments);
-		thrown_through(tiles, projectiles, projectile_count);
+		thrown_through(tiles, projectiles, projectile_count, fragments);
 	}
 	if (tiles->updates < TILE_SETTLE_UPDATES)
 	{

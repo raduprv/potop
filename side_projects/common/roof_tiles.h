@@ -49,6 +49,11 @@ typedef struct
 	float texture_meters;              // meters their pictures cover, a repeat (each tile its own piece of them)
 	float blast_reach;                 // meters a cube root of a kilogram of explosive: what a blast knocks loose
 	float hole_scale;                  // a thrown thing through the roof knocks loose tiles this many times its radius round where it went
+	// A thrown thing through the roof, in meters round where it went
+	// instead (either over 0): the tiles within shatter_reach broken where
+	// they are, those within loose_reach more knocked loose
+	float shatter_reach;
+	float loose_reach;
 	float shatter_speed;               // a loose tile stopped short by this much (meters a second) in a step breaks
 	float moved_meters;                // a tile moved this far off where it was put up, with what holds it, comes loose
 	int loose_most;                    // loose at once at most (the oldest of those down and still goes; 0: no limit)
@@ -59,7 +64,7 @@ typedef struct
 
 // WreckingBall's numbers
 void roof_tiles_settings_default(roof_tiles_settings_t *settings);
-// One of an ini's [tiles] keys (texture_meters, blast_reach, hole_scale,
+// One of an ini's [tiles] keys (texture_meters, blast_reach, hole_scale, shatter_reach, loose_reach,
 // shatter_speed, moved_meters, loose_most, linger_seconds); false if it is
 // not one
 bool roof_tiles_settings_set(roof_tiles_settings_t *settings, const char *key, const char *value);
