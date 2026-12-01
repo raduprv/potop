@@ -198,12 +198,37 @@ static char *trimmed(char *text)
 	return text;
 }
 
-// The next "key = value" of a file, in its section (comments and blank
+// The next line of a text (copied into line, cut short if longer, its end
+// of line dropped); false at the text's end
+static bool next_line(const char **cursor, char *line, size_t line_size)
+{
+	const char *at = *cursor;
+	size_t length = 0;
+
+	if (*at == '\0')
+	{
+		return false;
+	}
+	while (at[length] != '\0' && at[length] != '\n')
+	{
+		length++;
+	}
+	*cursor = at + length + (at[length] == '\n' ? 1 : 0);
+	if (length >= line_size)
+	{
+		length = line_size - 1;
+	}
+	memcpy(line, at, length);
+	line[length] = '\0';
+	return true;
+}
+
+// The next "key = value" of a text, in its section (comments and blank
 // lines skipped; a line without '=' counted in unread); false at its end
-static bool next_entry(FILE *file, char *line, size_t line_size, char *section, size_t section_size, char **key, char **value,
+static bool next_entry(const char **cursor, char *line, size_t line_size, char *section, size_t section_size, char **key, char **value,
 	int *unread)
 {
-	while (fgets(line, (int)line_size, file) != NULL)
+	while (next_line(cursor, line, line_size))
 	{
 		char *comment = strpbrk(line, ";#");
 		char *text;
@@ -243,9 +268,53 @@ static bool next_entry(FILE *file, char *line, size_t line_size, char *section, 
 	return false;
 }
 
+// A whole file into memory, zero terminated (free it); NULL if it cannot
+// be read
+static char *load_text(const char *path)
+{
+	FILE *file = fopen(path, "rb");
+	char *text = NULL;
+	long size;
+
+	if (file == NULL)
+	{
+		return NULL;
+	}
+	if (fseek(file, 0, SEEK_END) == 0 && (size = ftell(file)) >= 0 && fseek(file, 0, SEEK_SET) == 0)
+	{
+		text = malloc((size_t)size + 1);
+		if (text != NULL)
+		{
+			size_t got = fread(text, 1, (size_t)size, file);
+
+			text[got] = '\0';
+		}
+	}
+	fclose(file);
+	return text;
+}
+
 bool wreck_file_read(const char *path, wreck_model_t *model, const float origin[3], const float turn[4], int *unread_lines)
 {
-	FILE *file = fopen(path, "r");
+	char *text = load_text(path);
+	bool read;
+
+	if (unread_lines != NULL)
+	{
+		*unread_lines = 0;
+	}
+	if (text == NULL)
+	{
+		return false;
+	}
+	read = wreck_file_read_text(text, model, origin, turn, unread_lines);
+	free(text);
+	return read;
+}
+
+bool wreck_file_read_text(const char *text, wreck_model_t *model, const float origin[3], const float turn[4], int *unread_lines)
+{
+	const char *cursor = text;
 	char line[512];
 	char section[32] = "";
 	char *key;
@@ -256,15 +325,11 @@ bool wreck_file_read(const char *path, wreck_model_t *model, const float origin[
 	{
 		*unread_lines = 0;
 	}
-	if (file == NULL)
-	{
-		return false;
-	}
 	reading.model = model;
 	memcpy(reading.origin, origin, sizeof(reading.origin));
 	memcpy(reading.turn, turn, sizeof(reading.turn));
 	reading.unread_lines = 0;
-	while (next_entry(file, line, sizeof(line), section, sizeof(section), &key, &value, &reading.unread_lines))
+	while (next_entry(&cursor, line, sizeof(line), section, sizeof(section), &key, &value, &reading.unread_lines))
 	{
 		if (strcmp(section, "pieces") == 0 && (strcmp(key, "box") == 0 || strcmp(key, "log") == 0))
 		{
@@ -281,7 +346,6 @@ bool wreck_file_read(const char *path, wreck_model_t *model, const float origin[
 			reading.unread_lines++;
 		}
 	}
-	fclose(file);
 	if (unread_lines != NULL)
 	{
 		*unread_lines = reading.unread_lines;
@@ -291,7 +355,21 @@ bool wreck_file_read(const char *path, wreck_model_t *model, const float origin[
 
 int wreck_file_read_leaves(const char *path, const float origin[3], const float turn[4], wreck_file_leaf_t *leaves, int most)
 {
-	FILE *file = fopen(path, "r");
+	char *text = load_text(path);
+	int count;
+
+	if (text == NULL)
+	{
+		return 0;
+	}
+	count = wreck_file_read_leaves_text(text, origin, turn, leaves, most);
+	free(text);
+	return count;
+}
+
+int wreck_file_read_leaves_text(const char *text, const float origin[3], const float turn[4], wreck_file_leaf_t *leaves, int most)
+{
+	const char *cursor = text;
 	char line[512];
 	char section[32] = "";
 	char *key;
@@ -299,15 +377,11 @@ int wreck_file_read_leaves(const char *path, const float origin[3], const float 
 	reading_t reading;
 	int count = 0;
 
-	if (file == NULL)
-	{
-		return 0;
-	}
 	reading.model = NULL;
 	memcpy(reading.origin, origin, sizeof(reading.origin));
 	memcpy(reading.turn, turn, sizeof(reading.turn));
 	reading.unread_lines = 0;
-	while (count < most && next_entry(file, line, sizeof(line), section, sizeof(section), &key, &value, &reading.unread_lines))
+	while (count < most && next_entry(&cursor, line, sizeof(line), section, sizeof(section), &key, &value, &reading.unread_lines))
 	{
 		char word[32];
 		const char *rest;
@@ -336,13 +410,12 @@ int wreck_file_read_leaves(const char *path, const float origin[3], const float 
 			leaf->color = comma != NULL ? (uint32_t)strtoul(comma + 1, NULL, 16) : 0x5a8438u;
 		}
 	}
-	fclose(file);
 	return count;
 }
 
-static int read_panels(const char *path, const char *wanted, const float origin[3], const float turn[4], wreck_file_plaster_t *panels, int most)
+static int read_panels(const char *text, const char *wanted, const float origin[3], const float turn[4], wreck_file_plaster_t *panels, int most)
 {
-	FILE *file = fopen(path, "r");
+	const char *cursor = text;
 	char line[512];
 	char section[32] = "";
 	char *key;
@@ -350,15 +423,11 @@ static int read_panels(const char *path, const char *wanted, const float origin[
 	reading_t reading;
 	int count = 0;
 
-	if (file == NULL)
-	{
-		return 0;
-	}
 	reading.model = NULL;
 	memcpy(reading.origin, origin, sizeof(reading.origin));
 	memcpy(reading.turn, turn, sizeof(reading.turn));
 	reading.unread_lines = 0;
-	while (count < most && next_entry(file, line, sizeof(line), section, sizeof(section), &key, &value, &reading.unread_lines))
+	while (count < most && next_entry(&cursor, line, sizeof(line), section, sizeof(section), &key, &value, &reading.unread_lines))
 	{
 		float numbers[10];
 		wreck_file_plaster_t *panel;
@@ -385,16 +454,40 @@ static int read_panels(const char *path, const char *wanted, const float origin[
 		panel->half_size[1] = numbers[8];
 		panel->thickness = numbers[9];
 	}
-	fclose(file);
+	return count;
+}
+
+static int read_panels_from_file(const char *path, const char *wanted, const float origin[3], const float turn[4], wreck_file_plaster_t *panels,
+	int most)
+{
+	char *text = load_text(path);
+	int count;
+
+	if (text == NULL)
+	{
+		return 0;
+	}
+	count = read_panels(text, wanted, origin, turn, panels, most);
+	free(text);
 	return count;
 }
 
 int wreck_file_read_plaster(const char *path, const float origin[3], const float turn[4], wreck_file_plaster_t *panels, int most)
 {
-	return read_panels(path, "plaster", origin, turn, panels, most);
+	return read_panels_from_file(path, "plaster", origin, turn, panels, most);
 }
 
 int wreck_file_read_tiles(const char *path, const float origin[3], const float turn[4], wreck_file_plaster_t *panels, int most)
 {
-	return read_panels(path, "tiles", origin, turn, panels, most);
+	return read_panels_from_file(path, "tiles", origin, turn, panels, most);
+}
+
+int wreck_file_read_plaster_text(const char *text, const float origin[3], const float turn[4], wreck_file_plaster_t *panels, int most)
+{
+	return read_panels(text, "plaster", origin, turn, panels, most);
+}
+
+int wreck_file_read_tiles_text(const char *text, const float origin[3], const float turn[4], wreck_file_plaster_t *panels, int most)
+{
+	return read_panels(text, "tiles", origin, turn, panels, most);
 }

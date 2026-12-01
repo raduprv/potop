@@ -41,7 +41,11 @@ EDITOR_SOURCES = $(wildcard editor/*.c)
 GAME_SOURCES = $(wildcard game/*.c)
 # Box3D (physics), third party C17, built with its own flags below
 BOX3D_SOURCES = $(wildcard third_party/box3d/src/*.c)
-ENGINE_OBJECTS = $(ENGINE_SOURCES:engine/%.c=build/%.o) $(BOX3D_SOURCES:third_party/box3d/src/%.c=build/box3d/%.o) build/bc7enc.o
+# The side projects' shared code the engine uses too (side_projects/common:
+# reading .wreck files, a building's plaster and tiles)
+COMMON_SOURCES = side_projects/common/wreck_file.c
+ENGINE_OBJECTS = $(ENGINE_SOURCES:engine/%.c=build/%.o) $(BOX3D_SOURCES:third_party/box3d/src/%.c=build/box3d/%.o) build/bc7enc.o \
+	$(COMMON_SOURCES:side_projects/common/%.c=build/common/%.o)
 EDITOR_OBJECTS = $(EDITOR_SOURCES:editor/%.c=build/editor/%.o)
 GAME_OBJECTS = $(GAME_SOURCES:game/%.c=build/game/%.o)
 DEPENDENCIES = $(ENGINE_OBJECTS:.o=.d) $(EDITOR_OBJECTS:.o=.d) $(GAME_OBJECTS:.o=.d)
@@ -63,7 +67,7 @@ endif
 endif
 
 CFLAGS += -std=c11 -Wall -Wextra -Wno-unused-parameter -g -MMD -MP
-CFLAGS += -Iengine -Ithird_party -Ithird_party/box3d/include $(SDL_CFLAGS)
+CFLAGS += -Iengine -Iside_projects/common -Ithird_party -Ithird_party/box3d/include $(SDL_CFLAGS)
 LDLIBS += $(SDL_LIBS) -lm -lpthread
 LDFLAGS += -Wl,-rpath,$(SDL_LIBRARY_DIRECTORY)
 
@@ -152,6 +156,10 @@ build/editor/%.o: editor/%.c | build
 
 build/game/%.o: game/%.c | build
 	@mkdir -p build/game
+	$(CC) $(CFLAGS) -c -o $@ $<
+
+build/common/%.o: side_projects/common/%.c | build
+	@mkdir -p build/common
 	$(CC) $(CFLAGS) -c -o $@ $<
 
 # Box3D wants C17; its warnings are not ours to fix

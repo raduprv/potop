@@ -45,6 +45,9 @@ extern const char *const wreck_file_link_names[WRECK_LINK_TYPE_COUNT];
 // False if the file cannot be opened; lines that cannot be read are
 // counted in unread_lines (may be NULL) and skipped
 bool wreck_file_read(const char *path, wreck_model_t *model, const float origin[3], const float turn[4], int *unread_lines);
+// The same from a file's text already in memory (zero terminated: the
+// game reads its files through its own layer, engine/file_io.h)
+bool wreck_file_read_text(const char *text, wreck_model_t *model, const float origin[3], const float turn[4], int *unread_lines);
 
 // A leaf of the file, placed as its pieces are
 typedef struct
@@ -58,6 +61,7 @@ typedef struct
 // The file's leaves (at most most), turned and moved as wreck_file_read
 // places its pieces; how many (0 if none or it cannot be opened)
 int wreck_file_read_leaves(const char *path, const float origin[3], const float turn[4], wreck_file_leaf_t *leaves, int most);
+int wreck_file_read_leaves_text(const char *text, const float origin[3], const float turn[4], wreck_file_leaf_t *leaves, int most);
 
 // A plaster panel of the file, placed as its pieces are
 typedef struct
@@ -74,5 +78,8 @@ typedef struct
 int wreck_file_read_plaster(const char *path, const float origin[3], const float turn[4], wreck_file_plaster_t *panels, int most);
 // The same for the file's tile panels ([tiles])
 int wreck_file_read_tiles(const char *path, const float origin[3], const float turn[4], wreck_file_plaster_t *panels, int most);
+// The same two from a file's text already in memory
+int wreck_file_read_plaster_text(const char *text, const float origin[3], const float turn[4], wreck_file_plaster_t *panels, int most);
+int wreck_file_read_tiles_text(const char *text, const float origin[3], const float turn[4], wreck_file_plaster_t *panels, int most);
 
 #endif
