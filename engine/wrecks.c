@@ -1219,7 +1219,9 @@ int wrecks_replace_plant(wrecks_t *wrecks, b3WorldId world, objects_t *objects, 
 		return -1;
 	}
 	object = &objects->instances[instance];
-	if (object->type < 0 || object->type >= objects->types.type_count)
+	// (a plant already replaced is only marked dead until the list is
+	// compacted: hit again, it is not replaced again)
+	if ((object->state & OBJECT_STATE_DEAD) != 0 || object->type < 0 || object->type >= objects->types.type_count)
 	{
 		return -1;
 	}
@@ -1277,7 +1279,8 @@ void wrecks_blast_plants(wrecks_t *wrecks, b3WorldId world, objects_t *objects, 
 		float dz;
 		float distance;
 
-		if (object->type < 0 || object->type >= objects->types.type_count || objects->types.types[object->type].wreck[0] == '\0')
+		if ((object->state & OBJECT_STATE_DEAD) != 0 || object->type < 0 || object->type >= objects->types.type_count
+			|| objects->types.types[object->type].wreck[0] == '\0')
 		{
 			continue;
 		}
