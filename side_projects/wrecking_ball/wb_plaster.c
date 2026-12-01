@@ -41,6 +41,7 @@ struct wb_plaster_s
 	int updates;                       // since it was put up (till PLASTER_SETTLE_UPDATES)
 	uint32_t random_state;
 	uint32_t shard_color;              // what falls off (the world's plaster_shard_color, as of the last update)
+	float shard_picture_meters;        // and the meters its pictures cover (0: plain)
 	float ball_places[WB_BALLS_MAX][3]; // where each ball was at the last update
 	bool ball_known[WB_BALLS_MAX];
 };
@@ -311,7 +312,7 @@ static void fall(wb_plaster_t *plaster, plaster_cell_t *cell, const float veloci
 		}
 		wb_debris_throw(debris, position, thrown, rotation, half_extents,
 			charred ? PLASTER_CHARRED_COLOR : scale_color(shard_color, random_between(plaster, 0.92f, 1.04f)),
-			(wb_mesh_t)(WB_MESH_SHARD_0 + (int)(random_unit(plaster) * 2.999f)));
+			(wb_mesh_t)(WB_MESH_SHARD_0 + (int)(random_unit(plaster) * 2.999f)), WB_PICTURES_PLASTER, charred ? 0.0f : plaster->shard_picture_meters);
 	}
 	if (particles != NULL && random_unit(plaster) < PLASTER_DUST_SHARE)
 	{
@@ -594,6 +595,7 @@ void wb_plaster_update(wb_world_t *world, wb_debris_t *debris, wb_particles_t *p
 			continue;
 		}
 		plaster->shard_color = world->plaster_shard_color;
+		plaster->shard_picture_meters = world->plaster_textured ? world->plaster_texture_meters : 0.0f;
 		follow_holders(plaster, world, building->model, debris, particles);
 		if (plaster->updates < PLASTER_SETTLE_UPDATES)
 		{
@@ -624,6 +626,7 @@ void wb_plaster_blasts(wb_world_t *world, const float blasts[][4], int blast_cou
 			continue;
 		}
 		plaster->shard_color = world->plaster_shard_color;
+		plaster->shard_picture_meters = world->plaster_textured ? world->plaster_texture_meters : 0.0f;
 		for (int k = 0; k < blast_count; k++)
 		{
 			float size = SDL_powf(SDL_max(blasts[k][3], 0.0f), 1.0f / 3.0f);

@@ -129,6 +129,7 @@ static wb_shard_t *new_shard(wb_debris_t *debris)
 		debris->oldest = (debris->oldest + 1) % WB_DEBRIS_MAX;
 	}
 	SDL_zerop(shard);
+	shard->pictures = -1;
 	return shard;
 }
 
@@ -290,8 +291,17 @@ static void shatter(wb_debris_t *debris, const wreck_model_t *model, int piece_i
 	}
 }
 
+// Which pictures a shard is drawn with, and where on them
+static void set_pictures(wb_debris_t *debris, wb_shard_t *shard, int pictures, float picture_meters)
+{
+	shard->pictures = picture_meters > 0.0f ? pictures : -1;
+	shard->picture_place[0] = random_between(debris, 0.0f, picture_meters);
+	shard->picture_place[1] = random_between(debris, 0.0f, picture_meters);
+	shard->picture_place[2] = picture_meters > 0.0f ? 1.0f / picture_meters : 0.0f;
+}
+
 void wb_debris_throw(wb_debris_t *debris, const float position[3], const float velocity[3], const float rotation[4], const float half_extents[3],
-	uint32_t color, wb_mesh_t mesh)
+	uint32_t color, wb_mesh_t mesh, int pictures, float picture_meters)
 {
 	wb_shard_t *shard = new_shard(debris);
 
@@ -306,6 +316,7 @@ void wb_debris_throw(wb_debris_t *debris, const float position[3], const float v
 	shard->yaw = random_between(debris, 0.0f, 2.0f * SDL_PI_F);
 	shard->color = color;
 	shard->mesh = mesh;
+	set_pictures(debris, shard, pictures, picture_meters);
 }
 
 void wb_debris_watch(wb_debris_t *debris, const wb_world_t *world, const float blasts[][4], int blast_count, wb_particles_t *particles)
@@ -389,7 +400,7 @@ static void lay_down(wb_shard_t *shard)
 }
 
 void wb_debris_place(wb_debris_t *debris, const wb_world_t *world, const float position[3], const float rotation[4], const float half_extents[3],
-	uint32_t color, wb_mesh_t mesh)
+	uint32_t color, wb_mesh_t mesh, int pictures, float picture_meters)
 {
 	wb_shard_t *shard = new_shard(debris);
 	float above[3] = { position[0], position[1] + 0.05f, position[2] };
@@ -402,6 +413,7 @@ void wb_debris_place(wb_debris_t *debris, const wb_world_t *world, const float p
 	shard->yaw = 0.0f;
 	shard->color = color;
 	shard->mesh = mesh;
+	set_pictures(debris, shard, pictures, picture_meters);
 	// (what it rests on, as the lying ones are looked at again)
 	shard->floor_height = floor_under(world, above, shard->floor_normal);
 	shard->floor_known = true;
@@ -537,7 +549,13 @@ void wb_debris_draw(const wb_debris_t *debris, wb_render_t *render)
 	for (int i = 0; i < debris->count; i++)
 	{
 		const wb_shard_t *shard = &debris->shards[i];
+		// (its pictures over its own face, its y: as a flake turned no way)
+		const float placing[4] = { shard->picture_place[0], shard->picture_place[1], shard->picture_place[2], 0.0f };
 
-		wb_render_add(render, shard->mesh, shard->position, shard->rotation, shard->half_extents, shard->color);
+		if (shard->pictures < 0
+			|| !wb_render_add_pictured(render, shard->mesh, shard->pictures, shard->position, shard->rotation, shard->half_extents, placing))
+		{
+			wb_render_add(render, shard->mesh, shard->position, shard->rotation, shard->half_extents, shard->color);
+		}
 	}
 }

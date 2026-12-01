@@ -16,7 +16,7 @@
 #define TILE_FRICTION 0.6f
 #define TILE_REST_SPEED 0.2f            // a loose tile slower than this, a while loose: left lying
 #define TILE_REST_AFTER_SECONDS 1.5f
-#define TILE_LOOSE_SECONDS_MOST 12.0f
+#define TILE_ON_GROUND_METERS 0.35f     // a loose tile's middle this near the ground: down (only then out of the physics)
 #define TILE_KNOCK_SPEED 3.0f           // a loose tile at least this fast may knock off a tile it slides over
 #define TILE_KNOCK_CHANCE 0.05f         // a step's chance it does (hung on their battens, most stay)
 
@@ -358,6 +358,7 @@ static void finish_loose(wb_tiles_t *tiles, const wb_world_t *world, int index, 
 	// (the debris' thinnest side, its y, the tile's face's out: its own z)
 	b3Quat lying = b3MulQuat(turn, (b3Quat){ { 0.70710678f, 0.0f, 0.0f }, 0.70710678f });
 	b3Vec3 velocity = b3Body_IsValid(tile->body) ? b3Body_GetLinearVelocity(tile->body) : (b3Vec3){ 0.0f, 0.0f, 0.0f };
+	float picture_meters = world->tiles_textured ? world->tiles_texture_meters : 0.0f;
 
 	if (b3Body_IsValid(tile->body))
 	{
@@ -386,13 +387,15 @@ static void finish_loose(wb_tiles_t *tiles, const wb_world_t *world, int index, 
 		// thrown on as debris)
 		if (b3Length(velocity) < 2.0f * TILE_REST_SPEED)
 		{
-			wb_debris_place(debris, world, tile->position, rotation, half_extents, world->tiles_shard_color, WB_MESH_TILE);
+			wb_debris_place(debris, world, tile->position, rotation, half_extents, world->tiles_shard_color, WB_MESH_TILE, WB_PICTURES_TILES,
+				picture_meters);
 		}
 		else
 		{
 			const float thrown[3] = { velocity.x, velocity.y, velocity.z };
 
-			wb_debris_throw(debris, tile->position, thrown, rotation, half_extents, world->tiles_shard_color, WB_MESH_TILE);
+			wb_debris_throw(debris, tile->position, thrown, rotation, half_extents, world->tiles_shard_color, WB_MESH_TILE, WB_PICTURES_TILES,
+				picture_meters);
 		}
 		return;
 	}
@@ -412,7 +415,7 @@ static void finish_loose(wb_tiles_t *tiles, const wb_world_t *world, int index, 
 				0.3f * velocity.z + random_between(tiles, -1.0f, 1.0f) };
 
 			wb_debris_throw(debris, position, thrown, rotation, half_extents, scale_color(world->tiles_shard_color, random_between(tiles, 0.85f, 1.1f)),
-				(wb_mesh_t)(WB_MESH_SHARD_0 + (int)(random_unit(tiles) * 2.999f)));
+				(wb_mesh_t)(WB_MESH_SHARD_0 + (int)(random_unit(tiles) * 2.999f)), WB_PICTURES_TILES, picture_meters);
 		}
 		if (particles != NULL)
 		{
@@ -590,16 +593,27 @@ static void balls_through(wb_tiles_t *tiles, wb_world_t *world)
 	}
 }
 
-// The loose tiles: moved by the physics; broken where they hit hard,
-// knocking off what they slide over, left lying when they rest (or when
-// too many are loose, the oldest)
+// Whether a loose tile is down on the ground (out of the physics only then:
+// on a roof or a beam it stays a body, to slide or fall off with them)
+static bool on_ground(const wb_world_t *world, const tile_t *tile)
+{
+	return tile->position[1] - wb_world_terrain_height(world, tile->position[0], tile->position[2]) < TILE_ON_GROUND_METERS;
+}
+
+// The loose tiles: moved by the physics; on the ground, broken where they
+// hit it hard, left lying when they rest; knocking off what they slide
+// over; too many loose, the oldest of those down left lying
 static void follow_loose(wb_tiles_t *tiles, wb_world_t *world, wb_debris_t *debris, wb_particles_t *particles, float seconds)
 {
 	int most = SDL_max(world->tiles_loose_most, 1);
 
-	while (tiles->loose_count > most)
+	for (int i = 0; i < tiles->loose_count && tiles->loose_count > most; i++)
 	{
-		finish_loose(tiles, world, tiles->loose[0], false, debris, particles);
+		if (on_ground(world, &tiles->tiles[tiles->loose[i]]))
+		{
+			finish_loose(tiles, world, tiles->loose[i], false, debris, particles);
+			i--;
+		}
 	}
 	for (int i = 0; i < tiles->loose_count; i++)
 	{
@@ -608,6 +622,7 @@ static void follow_loose(wb_tiles_t *tiles, wb_world_t *world, wb_debris_t *debr
 		b3Transform transform;
 		b3Vec3 velocity;
 		float speed;
+		bool down;
 
 		if (!b3Body_IsValid(tile->body))
 		{
@@ -624,21 +639,22 @@ static void follow_loose(wb_tiles_t *tiles, wb_world_t *world, wb_debris_t *debr
 		tile->rotation[2] = transform.q.v.z;
 		tile->rotation[3] = transform.q.s;
 		tile->loose_seconds += seconds;
-		// (stopped short: it hit something hard)
-		if (tile->last_speed - speed > world->tiles_shatter_speed)
+		down = on_ground(world, tile);
+		// (stopped short on the ground: it hit it hard)
+		if (down && tile->last_speed - speed > world->tiles_shatter_speed)
 		{
 			finish_loose(tiles, world, index, true, debris, particles);
 			i--;
 			continue;
 		}
 		tile->last_speed = speed;
-		if ((tile->loose_seconds > TILE_REST_AFTER_SECONDS && speed < TILE_REST_SPEED) || tile->loose_seconds > TILE_LOOSE_SECONDS_MOST)
+		if (down && tile->loose_seconds > TILE_REST_AFTER_SECONDS && speed < TILE_REST_SPEED)
 		{
 			finish_loose(tiles, world, index, false, debris, particles);
 			i--;
 			continue;
 		}
-		// Sliding over the roof: knocks off the tiles it goes over
+		// Sliding over the roof: knocks off the tiles it goes over now and then
 		if (speed > TILE_KNOCK_SPEED)
 		{
 			for (int s = 0; s < tiles->slope_count; s++)

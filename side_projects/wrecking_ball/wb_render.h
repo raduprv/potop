@@ -120,6 +120,11 @@ typedef enum
 // and y (a flake: undone back to it)
 void wb_render_add_textured(wb_render_t *render, wb_textured_t shape, const float position[3], const float rotation[4], const float scale[3],
 	const float placing[4]);
+// A mesh drawn with a set's pictures, as wb_render_add_textured (the
+// shards', the tile's, plaster's); false if that set has no pictures or the
+// mesh is not among those drawn with it (draw it plain then)
+bool wb_render_add_pictured(wb_render_t *render, wb_mesh_t mesh, int set, const float position[3], const float rotation[4], const float scale[3],
+	const float placing[4]);
 // A set's pictures: color, normal (OpenGL's, green up), ARM, RGBA. A set
 // without them is not drawn (but its shadows). false if one could not be made
 bool wb_render_set_pictures(wb_render_t *render, int set, const uint8_t *const pictures[3], const int sizes[3][2]);

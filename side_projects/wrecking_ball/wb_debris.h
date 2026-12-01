@@ -31,6 +31,8 @@ typedef struct
 	float floor_height;                // where it comes down (the top of what is under it)
 	uint32_t color;
 	wb_mesh_t mesh;                    // a box (zeroed: WB_MESH_BOX), or one of the uneven shard slabs
+	int pictures;                      // drawn with this set of pictures (wb_render.h), -1: plain (its color)
+	float picture_place[3];            // where on them (meters), and one over the meters they cover
 	float floor_normal[3];             // which way what is under it faces (steep: it slides off, does not lie there)
 	bool floor_known;                  // floor_height looked up yet
 	bool lying;
@@ -57,14 +59,16 @@ void wb_debris_clear(wb_debris_t *debris);
 // wb_world_take_blasts gives them) throw them off
 void wb_debris_watch(wb_debris_t *debris, const wb_world_t *world, const float blasts[][4], int blast_count, wb_particles_t *particles);
 // One shard more, thrown from a place (half its sizes: y its thinnest),
-// drawn with a mesh (WB_MESH_BOX, or a WB_MESH_SHARD_)
+// drawn with a mesh (WB_MESH_BOX, a WB_MESH_SHARD_, the tile), plain or
+// with a set of pictures (-1: plain; a piece of them anywhere, they cover
+// picture_meters)
 void wb_debris_throw(wb_debris_t *debris, const float position[3], const float velocity[3], const float rotation[4], const float half_extents[3],
-	uint32_t color, wb_mesh_t mesh);
+	uint32_t color, wb_mesh_t mesh, int pictures, float picture_meters);
 // One shard more, lying where it is as it is (a loose thing come to rest
 // in the physics, left as debris: its place and turn kept); it falls if
 // what is under it goes
 void wb_debris_place(wb_debris_t *debris, const wb_world_t *world, const float position[3], const float rotation[4], const float half_extents[3],
-	uint32_t color, wb_mesh_t mesh);
+	uint32_t color, wb_mesh_t mesh, int pictures, float picture_meters);
 void wb_debris_update(wb_debris_t *debris, const wb_world_t *world, float seconds);
 void wb_debris_draw(const wb_debris_t *debris, wb_render_t *render);
 

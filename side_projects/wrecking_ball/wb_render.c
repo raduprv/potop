@@ -22,7 +22,7 @@
 #define LIST_FIRE WB_MESH_COUNT
 #define LIST_SMOKE (WB_MESH_COUNT + 1)
 #define LIST_TEXTURED (WB_MESH_COUNT + 2)   // the textured shapes' (wb_render_add_textured): plaster's flakes and box, a roof tile
-#define TEXTURED_SHAPES 5
+#define TEXTURED_SHAPES 11
 #define LIST_COUNT (WB_MESH_COUNT + 2 + TEXTURED_SHAPES)
 
 typedef struct
@@ -2319,9 +2319,10 @@ static void draw_meshes(wb_render_t *render, SDL_GPURenderPass *pass, const uint
 
 // The textured shapes: the mesh each draws (its buffers are that mesh's),
 // and the set of pictures it is drawn with
-static const wb_mesh_t textured_meshes[TEXTURED_SHAPES] = { WB_MESH_FLAKE_0, WB_MESH_FLAKE_1, WB_MESH_FLAKE_2, WB_MESH_BOX, WB_MESH_TILE };
+static const wb_mesh_t textured_meshes[TEXTURED_SHAPES] = { WB_MESH_FLAKE_0, WB_MESH_FLAKE_1, WB_MESH_FLAKE_2, WB_MESH_BOX, WB_MESH_TILE,
+	WB_MESH_SHARD_0, WB_MESH_SHARD_1, WB_MESH_SHARD_2, WB_MESH_SHARD_0, WB_MESH_SHARD_1, WB_MESH_SHARD_2 };
 static const int textured_sets[TEXTURED_SHAPES] = { WB_PICTURES_PLASTER, WB_PICTURES_PLASTER, WB_PICTURES_PLASTER, WB_PICTURES_PLASTER,
-	WB_PICTURES_TILES };
+	WB_PICTURES_TILES, WB_PICTURES_PLASTER, WB_PICTURES_PLASTER, WB_PICTURES_PLASTER, WB_PICTURES_TILES, WB_PICTURES_TILES, WB_PICTURES_TILES };
 
 // The textured shapes of a set (-1: all of them), in a pass whose pipeline
 // (and pictures) are bound
@@ -2369,6 +2370,24 @@ void wb_render_add_textured(wb_render_t *render, wb_textured_t shape, const floa
 	SDL_memcpy(instance->scale, scale, sizeof(float) * 3);
 	instance->scale[3] = 1.0f;
 	SDL_memcpy(instance->color, placing, sizeof(float) * 4);
+}
+
+bool wb_render_add_pictured(wb_render_t *render, wb_mesh_t mesh, int set, const float position[3], const float rotation[4], const float scale[3],
+	const float placing[4])
+{
+	if (set < 0 || set >= WB_PICTURE_SETS || render->pictures[set][0] == NULL)
+	{
+		return false;
+	}
+	for (int k = 0; k < TEXTURED_SHAPES; k++)
+	{
+		if (textured_meshes[k] == mesh && textured_sets[k] == set)
+		{
+			wb_render_add_textured(render, (wb_textured_t)k, position, rotation, scale, placing);
+			return true;
+		}
+	}
+	return false;
 }
 
 bool wb_render_set_pictures(wb_render_t *render, int set, const uint8_t *const pictures[3], const int sizes[3][2])
