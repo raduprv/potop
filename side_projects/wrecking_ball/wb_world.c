@@ -220,6 +220,10 @@ bool wb_world_set_setting(void *user, const char *section, const char *key, cons
 		{
 			world->tiles_loose_most = (int)number;
 		}
+		else if (SDL_strcmp(key, "linger_seconds") == 0)
+		{
+			world->tiles_linger_seconds = number;
+		}
 		else
 		{
 			return false;
@@ -258,6 +262,7 @@ bool wb_world_create(wb_world_t *world, const char *settings_path)
 	world->tiles_shatter_speed = 4.0f;
 	world->tiles_moved_meters = 0.03f;
 	world->tiles_loose_most = 300;
+	world->tiles_linger_seconds = 10.0f;
 	world->tiles_shard_color = 0xa8502eu;
 	if (settings_path != NULL && !wb_ini_parse_file(settings_path, wb_world_set_setting, world))
 	{

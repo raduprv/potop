@@ -8,9 +8,10 @@
 // is only looks, held by the piece straight behind it and going with it.
 // Knocked loose it is a body of its own in the physics (not a piece of the
 // wreck): it slides down the roof and falls, and breaks into shards where
-// it hits the ground hard; one that comes to rest on the ground, or the
-// oldest of those down when too many are loose, is left lying as debris
-// (on a roof or a beam it stays in the physics). Drawn with data/textures/terracotta*
+// it hits the ground hard; one down on the ground and still lies there a
+// while (tiles_linger_seconds) and then goes, out of the physics and the
+// world (too many loose: the oldest of those at once); on a roof or a beam
+// it stays in the physics. Drawn with data/textures/terracotta*
 // (tools/potop_texture terracotta terracotta). A tile comes loose when:
 //
 //   - a ball goes through it (tiles round where it went, tiles_hole_scale
