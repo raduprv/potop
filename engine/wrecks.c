@@ -780,6 +780,16 @@ static void drop_fallen(wrecks_t *wrecks)
 			{
 				continue;
 			}
+			// (what the physics has for the ground there: missing, or where)
+			if (dropped < 3 && b3World_IsValid(wrecks->physics))
+			{
+				float ground = terrain_sample_height_meters(wrecks->terrain, place.x, place.z);
+				b3RayResult result = b3World_CastRayClosest(wrecks->physics, (b3Vec3){ place.x, ground + 5.0f, place.z }, (b3Vec3){ 0.0f, -20.0f, 0.0f },
+					b3DefaultQueryFilter());
+
+				SDL_Log("Wrecks: a piece fell through at (%.2f, %.2f): the ground at %.2f, the physics' ground %s %.2f", (double)place.x, (double)place.z,
+					(double)ground, result.hit ? "at" : "not found down to", result.hit ? (double)result.point.y : (double)(ground - 15.0f));
+			}
 			for (int q = p; q < model->piece_count; q++)
 			{
 				if (model->pieces[q].group == g)
@@ -1289,6 +1299,48 @@ void wrecks_blast_plants(wrecks_t *wrecks, b3WorldId world, objects_t *objects, 
 	}
 }
 
+// What a body touches, for wreck stats: the ground (static, not a
+// building's), a building's standing pieces, its loose ones, anything else
+// (tiles, objects); and how deep in the deepest point is (meters)
+static void describe_touching(const wreck_model_t *model, b3BodyId body, int touching[4], float *deepest)
+{
+	b3ContactData contacts[24];
+	int contact_count = b3Body_GetContactData(body, contacts, 24);
+
+	*deepest = 0.0f;
+	for (int c = 0; c < contact_count; c++)
+	{
+		b3ShapeId other = B3_ID_EQUALS(b3Shape_GetBody(contacts[c].shapeIdA), body) ? contacts[c].shapeIdB : contacts[c].shapeIdA;
+		wreck_model_t *other_model = wreck_shape_model(other);
+		int kind = 3;
+		bool touching_now = false;
+
+		for (int m = 0; m < contacts[c].manifoldCount; m++)
+		{
+			for (int k = 0; k < contacts[c].manifolds[m].pointCount; k++)
+			{
+				*deepest = SDL_min(*deepest, contacts[c].manifolds[m].points[k].separation);
+				touching_now = touching_now || contacts[c].manifolds[m].points[k].separation < 0.005f;
+			}
+		}
+		if (!touching_now)
+		{
+			continue;
+		}
+		if (other_model == model)
+		{
+			const wreck_piece_t *other_piece = &model->pieces[wreck_model_shape_piece(model, other)];
+
+			kind = other_piece->group != WRECK_GONE && model->groups[other_piece->group].anchored ? 1 : 2;
+		}
+		else if (other_model == NULL && b3Body_GetType(b3Shape_GetBody(other)) == b3_staticBody)
+		{
+			kind = 0;
+		}
+		touching[kind]++;
+	}
+}
+
 void wrecks_log_stats(const wrecks_t *wrecks)
 {
 	for (int b = 0; b < WRECKS_MAX; b++)
@@ -1334,6 +1386,61 @@ void wrecks_log_stats(const wrecks_t *wrecks)
 					sleepless += b3Body_IsSleepEnabled(group->body) ? 0 : 1;
 					threshold = b3Body_GetSleepThreshold(group->body);
 				}
+			}
+		}
+		// The ones moving (over the sleep threshold): what they touch
+		for (int g = 0, shown = 0; g < WRECK_PIECES_MAX && shown < 8; g++)
+		{
+			const wreck_group_t *group = &model->groups[g];
+			int touching[4] = { 0, 0, 0, 0 };   // the ground, its own standing pieces, its own loose ones, anything else
+			float deepest = 0.0f;
+			b3Vec3 velocity;
+			b3Vec3 turning;
+			b3Vec3 center;
+			int first_piece = -1;
+
+			if (!group->used || group->anchored || !b3Body_IsValid(group->body) || !b3Body_IsAwake(group->body))
+			{
+				continue;
+			}
+			velocity = b3Body_GetLinearVelocity(group->body);
+			turning = b3Body_GetAngularVelocity(group->body);
+			if (b3Length(velocity) < 0.05f && b3Length(turning) < 0.05f)
+			{
+				continue;
+			}
+			shown++;
+			center = b3ToVec3(b3Body_GetWorldCenter(group->body));
+			for (int p = 0; p < model->piece_count && first_piece < 0; p++)
+			{
+				first_piece = model->pieces[p].group == g ? p : -1;
+			}
+			describe_touching(model, group->body, touching, &deepest);
+			SDL_Log("Wrecks:   moving group %d: %d pieces (piece %d: %s %.2f x %.2f x %.2f), %.0f kg, at %.2f m over the ground, %.3f m/s, %.3f rad/s; "
+				"touches the ground %d, standing pieces %d, loose pieces %d, other %d; deepest in %.1f mm", g, group->piece_count, first_piece,
+				first_piece >= 0 && model->pieces[first_piece].shape == WRECK_PIECE_LOG ? "log" : "box",
+				first_piece >= 0 ? (double)(2.0f * model->pieces[first_piece].half_extents.x) : 0.0,
+				first_piece >= 0 ? (double)(2.0f * model->pieces[first_piece].half_extents.y) : 0.0,
+				first_piece >= 0 ? (double)(2.0f * model->pieces[first_piece].half_extents.z) : 0.0, (double)b3Body_GetMass(group->body),
+				wrecks->terrain != NULL ? (double)(center.y - terrain_sample_height_meters(wrecks->terrain, center.x, center.z)) : 0.0,
+				(double)b3Length(velocity), (double)b3Length(turning), touching[0], touching[1], touching[2], touching[3], (double)(-1000.0f * deepest));
+		}
+		{
+			b3BodyId tile_bodies[6];
+			int tile_count = roof_tiles_awake_bodies(building->tiles, tile_bodies, 6);
+
+			for (int t = 0; t < tile_count; t++)
+			{
+				int touching[4] = { 0, 0, 0, 0 };
+				float deepest = 0.0f;
+				b3Vec3 place = b3ToVec3(b3Body_GetWorldCenter(tile_bodies[t]));
+
+				describe_touching(model, tile_bodies[t], touching, &deepest);
+				SDL_Log("Wrecks:   awake tile: at %.2f m over the ground, %.3f m/s, %.3f rad/s; touches the ground %d, standing pieces %d, "
+					"loose pieces %d, other (tiles...) %d; deepest in %.1f mm", wrecks->terrain != NULL
+						? (double)(place.y - terrain_sample_height_meters(wrecks->terrain, place.x, place.z)) : 0.0,
+					(double)b3Length(b3Body_GetLinearVelocity(tile_bodies[t])), (double)b3Length(b3Body_GetAngularVelocity(tile_bodies[t])),
+					touching[0], touching[1], touching[2], touching[3], (double)(-1000.0f * deepest));
 			}
 		}
 		if (awake > 0)

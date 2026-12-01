@@ -79,6 +79,8 @@ int roof_tiles_on_roof(const roof_tiles_t *tiles);
 int roof_tiles_loose(const roof_tiles_t *tiles);
 // Loose tiles awake in the physics
 int roof_tiles_awake(const roof_tiles_t *tiles);
+// The bodies of the loose tiles awake (at most most of them); how many
+int roof_tiles_awake_bodies(const roof_tiles_t *tiles, b3BodyId *bodies, int most);
 // Whether any loose tile still needs its updates: awake in the physics,
 // waiting its turn to become a body, or down on the ground (lingering);
 // those asleep on a roof or a beam need none

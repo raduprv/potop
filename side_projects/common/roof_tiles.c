@@ -8,6 +8,7 @@
 #include <string.h>
 
 #define PI_F 3.14159265358979f
+#define TILE_FALLEN_METERS 5.0f        // a loose tile this far under the ground fell through it
 #define TILE_HALF_WIDTH ROOF_TILE_HALF_WIDTH
 #define TILE_HALF_LENGTH ROOF_TILE_HALF_LENGTH
 #define TILE_HALF_THICKNESS ROOF_TILE_HALF_THICKNESS
@@ -908,6 +909,14 @@ static void follow_loose(roof_tiles_t *tiles, fragments_t *fragments, float seco
 		tile->rotation[2] = transform.q.v.z;
 		tile->rotation[3] = transform.q.s;
 		tile->loose_seconds += seconds;
+		// (fallen through the ground: gone, nothing left of it; falling for
+		// ever it would keep itself, and all it ever touched, awake)
+		if (tile->position[1] < tiles->host->ground_height(tiles->host->user, tile->position[0], tile->position[2]) - TILE_FALLEN_METERS)
+		{
+			finish_loose(tiles, index, false, NULL);
+			i--;
+			continue;
+		}
 		down = on_ground(tiles, tile);
 		// (stopped short: it hit something hard)
 		if (tile->last_speed - speed > tiles->settings->shatter_speed)
@@ -964,6 +973,22 @@ int roof_tiles_awake(const roof_tiles_t *tiles)
 		awake += b3Body_IsValid(tile->body) && b3Body_IsAwake(tile->body) ? 1 : 0;
 	}
 	return awake;
+}
+
+int roof_tiles_awake_bodies(const roof_tiles_t *tiles, b3BodyId *bodies, int most)
+{
+	int count = 0;
+
+	for (int i = 0; tiles != NULL && i < tiles->loose_count && count < most; i++)
+	{
+		const tile_t *tile = &tiles->tiles[tiles->loose[i]];
+
+		if (b3Body_IsValid(tile->body) && b3Body_IsAwake(tile->body))
+		{
+			bodies[count++] = tile->body;
+		}
+	}
+	return count;
 }
 
 bool roof_tiles_moving(const roof_tiles_t *tiles, const fragments_host_t *host)

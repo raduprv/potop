@@ -506,6 +506,9 @@ static float tile_height(const physics_t *physics, const terrain_t *terrain, int
 // a millisecond)
 #define PHYSICS_RESYNC_TILES_PER_STEP 2
 
+// The ground made in the physics this far round a breakable building
+#define WRECK_GROUND_METERS 40.0f
+
 static void build_tile(physics_t *physics, const terrain_t *terrain, int tile_x, int tile_y)
 {
 	physics_tile_t *tile = &physics->tiles[tile_y * physics->tiles_per_side + tile_x];
@@ -552,6 +555,40 @@ static void build_tile(physics_t *physics, const terrain_t *terrain, int tile_x,
 	tile->shape = b3CreateHeightFieldShape(body, &shape_definition, tile->field);
 	tile->exists = true;
 	physics->tile_count_made++;
+}
+
+static void ensure_tiles_around(physics_t *physics, const terrain_t *terrain, float x, float z, float radius);
+
+// The ground's tiles under the breakable buildings and round them, and
+// under every loose piece of theirs that moves (the tiles are made only
+// round the objects' bodies otherwise: a building far from any object had
+// no ground in the physics, and all that fell off it fell through)
+static void ensure_wreck_ground(physics_t *physics, const terrain_t *terrain)
+{
+	const wrecks_t *wrecks = physics->wrecks;
+
+	for (int b = 0; b < WRECKS_MAX; b++)
+	{
+		const wrecks_building_t *building = &wrecks->buildings[b];
+		const wreck_model_t *model = building->model;
+
+		if (!building->used)
+		{
+			continue;
+		}
+		ensure_tiles_around(physics, terrain, building->origin[0], building->origin[2], WRECK_GROUND_METERS);
+		for (int g = 0; g < WRECK_PIECES_MAX; g++)
+		{
+			const wreck_group_t *group = &model->groups[g];
+
+			if (group->used && !group->anchored && b3Body_IsValid(group->body) && b3Body_IsAwake(group->body))
+			{
+				b3Vec3 center = b3ToVec3(b3Body_GetWorldCenter(group->body));
+
+				ensure_tiles_around(physics, terrain, center.x, center.z, 2.0f);
+			}
+		}
+	}
 }
 
 // Makes the ground tiles around a point (and a radius) if they are missing
@@ -3570,6 +3607,7 @@ void physics_step(physics_t *physics, objects_t *objects, terrain_t *terrain, wa
 
 		if (physics->wrecks != NULL)
 		{
+			ensure_wreck_ground(physics, terrain);
 			wrecks_before_step(physics->wrecks);
 		}
 		b3World_Step(physics->world, step_seconds, SDL_clamp(settings->substeps, 1, 16));
