@@ -26,7 +26,6 @@
 #define TILE_BLAST_BREAKS 0.85f         // in this share of a blast's reach a tile breaks where it is (a body beyond)
 #define TILE_AFTERMATH_SECONDS 1.5f     // this long after a blast a tile knocked off as its roof comes apart...
 #define TILE_AFTERMATH_BREAKS 0.75f     // ...breaks where it is this often (a body the rest)
-#define TILE_SETTLED_LOOSE_SECONDS 1.0f // loose this long and slow: lying on something, not just come off
 #define TILE_LOOSE_A_STEP 150          // tiles made bodies in one step at most (the rest wait their turn, a step or two)
 #define TILE_KNOCK_SPEED 3.0f           // a loose tile at least this fast may knock off a tile it slides over
 #define TILE_KNOCK_CHANCE 0.05f         // a step's chance it does (hung on their battens, most stay)
@@ -573,22 +572,7 @@ static void come_loose(roof_tiles_t *tiles, int index, b3Vec3 velocity)
 static void finish_loose(roof_tiles_t *tiles, int index, bool broken, fragments_t *fragments)
 {
 	tile_t *tile = &tiles->tiles[index];
-	b3Quat turn;
-
-	// (where the physics has it now, not where the last update saw it)
-	if (b3Body_IsValid(tile->body))
-	{
-		b3Transform transform = b3Body_GetTransform(tile->body);
-
-		tile->position[0] = transform.p.x;
-		tile->position[1] = transform.p.y;
-		tile->position[2] = transform.p.z;
-		tile->rotation[0] = transform.q.v.x;
-		tile->rotation[1] = transform.q.v.y;
-		tile->rotation[2] = transform.q.v.z;
-		tile->rotation[3] = transform.q.s;
-	}
-	turn = (b3Quat){ { tile->rotation[0], tile->rotation[1], tile->rotation[2] }, tile->rotation[3] };
+	b3Quat turn = { { tile->rotation[0], tile->rotation[1], tile->rotation[2] }, tile->rotation[3] };
 	// (the debris' thinnest side, its y, the tile's face's out: its own z)
 	b3Quat lying = b3MulQuat(turn, (b3Quat){ { 0.70710678f, 0.0f, 0.0f }, 0.70710678f });
 	b3Vec3 velocity = b3Body_IsValid(tile->body) ? b3Body_GetLinearVelocity(tile->body) : (b3Vec3){ 0.0f, 0.0f, 0.0f };
@@ -617,10 +601,9 @@ static void finish_loose(roof_tiles_t *tiles, int index, bool broken, fragments_
 	{
 		const float rotation[4] = { lying.v.x, lying.v.y, lying.v.z, lying.s };
 		const float half_extents[3] = { TILE_HALF_WIDTH, TILE_HALF_THICKNESS, TILE_HALF_LENGTH };
-		// (at rest on something: left lying as it lies; still moving, or
-		// only just come off the roof and not yet falling fast (too many
-		// loose): thrown on as debris, to fall to the ground)
-		if (b3Length(velocity) < 2.0f * TILE_REST_SPEED && (tile->resting_seconds > 0.0f || tile->loose_seconds > TILE_SETTLED_LOOSE_SECONDS))
+		// (at rest: left lying as it lies; still moving (too many loose):
+		// thrown on as debris)
+		if (b3Length(velocity) < 2.0f * TILE_REST_SPEED)
 		{
 			fragments_place(fragments, tiles->host, tile->position, rotation, half_extents, tiles->settings->shard_color, FRAGMENT_SHAPE_TILE, FRAGMENT_PICTURES_TILES,
 				picture_meters);
@@ -887,11 +870,8 @@ static bool at_rest(const tile_t *tile)
 }
 
 // The loose tiles: moved by the physics; on the ground, broken where they
-// hit it hard; knocking off what they slide over; down and still for
-// tiles_linger_seconds, gone. Too many loose (a whole roof is thousands:
-// the physics would crawl), the oldest go out of the physics into the
-// debris: first those down and still, left lying, then those still
-// moving, thrown on along their way
+// hit it hard; knocking off what they slide over; down and still for tiles_linger_seconds, gone (too many loose, the
+// oldest of those down and still goes at once; none such: the limit waits)
 static void follow_loose(roof_tiles_t *tiles, fragments_t *fragments, float seconds)
 {
 	// (0 or less: no limit)
@@ -901,13 +881,9 @@ static void follow_loose(roof_tiles_t *tiles, fragments_t *fragments, float seco
 	{
 		if (on_ground(tiles, &tiles->tiles[tiles->loose[i]]) && at_rest(&tiles->tiles[tiles->loose[i]]))
 		{
-			finish_loose(tiles, tiles->loose[i], false, fragments);
+			finish_loose(tiles, tiles->loose[i], false, NULL);
 			i--;
 		}
-	}
-	while (tiles->loose_count > most)
-	{
-		finish_loose(tiles, tiles->loose[0], false, fragments);
 	}
 	for (int i = 0; i < tiles->loose_count; i++)
 	{
