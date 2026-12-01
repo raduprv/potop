@@ -16,10 +16,12 @@
 #define TILE_SETTLE_UPDATES 30          // a building settles this many updates after it is put up
 #define TILE_KILOGRAMS_A_CUBIC_METER 1900.0f
 #define TILE_FRICTION 0.6f
-#define TILE_CATEGORY 0x00010000ull   // loose tiles' collision category (the rest keep Box3D's default, the first)
 #define TILE_REST_SPEED 0.2f            // a loose tile slower than this (meters a second) is still
 #define TILE_REST_TURNING 0.5f          // and turning slower than this (radians a second)
 #define TILE_ON_GROUND_METERS 1.0f      // a loose tile's middle this near the ground (on it, or on the heap of what fell): down
+#define TILE_BLAST_BREAKS 0.85f         // in this share of a blast's reach a tile breaks where it is (a body beyond)
+#define TILE_AFTERMATH_SECONDS 1.5f     // this long after a blast a tile knocked off as its roof comes apart...
+#define TILE_AFTERMATH_BREAKS 0.75f     // ...breaks where it is this often (a body the rest)
 #define TILE_LOOSE_A_STEP 150          // tiles made bodies in one step at most (the rest wait their turn, a step or two)
 #define TILE_KNOCK_SPEED 3.0f           // a loose tile at least this fast may knock off a tile it slides over
 #define TILE_KNOCK_CHANCE 0.05f         // a step's chance it does (hung on their battens, most stay)
@@ -77,6 +79,7 @@ struct wb_tiles_s
 	int *waiting;                      // knocked loose, waiting to be made bodies
 	int waiting_count;
 	int made_this_step;
+	float since_blast;                 // seconds since the last blast it felt (large: none lately)
 	uint32_t random_state;
 	float ball_places[WB_BALLS_MAX][3];
 	bool ball_known[WB_BALLS_MAX];
@@ -357,6 +360,7 @@ wb_tiles_t *wb_tiles_create(const wb_world_t *world, const wreck_model_t *model,
 		return NULL;
 	}
 	tiles->random_state = 0x2545f491u;
+	tiles->since_blast = 1e9f;
 	for (int i = 0; i < count; i++)
 	{
 		const wreck_file_plaster_t *panel = &panels[i];
@@ -466,10 +470,6 @@ static void come_loose(wb_tiles_t *tiles, wb_world_t *world, int index, b3Vec3 v
 	body_definition.linearVelocity = velocity;
 	body_definition.angularVelocity = (b3Vec3){ random_between(tiles, -2.0f, 2.0f), random_between(tiles, -2.0f, 2.0f), random_between(tiles, -2.0f, 2.0f) };
 	tile->body = b3CreateBody(world->world, &body_definition);
-	// (loose tiles do not touch each other: a heap of thousands of them,
-	// each on the ones under it, took the physics most of its time)
-	shape_definition.filter.categoryBits = TILE_CATEGORY;
-	shape_definition.filter.maskBits = ~TILE_CATEGORY;
 	shape_definition.density = TILE_KILOGRAMS_A_CUBIC_METER;
 	shape_definition.baseMaterial.friction = TILE_FRICTION;
 	hull = b3MakeBoxHull(TILE_HALF_WIDTH, TILE_HALF_LENGTH, TILE_HALF_THICKNESS);
@@ -608,9 +608,53 @@ static bool burning_behind(const wreck_model_t *model, const tile_t *tile)
 	return false;
 }
 
+// A tile on the roof broken where it is (a blast right by it): its shards
+// thrown at a speed, never a body
+static void shatter_on_roof(wb_tiles_t *tiles, wb_world_t *world, int index, b3Vec3 velocity, wb_debris_t *debris)
+{
+	tile_t *tile = &tiles->tiles[index];
+	b3Quat turn = { { tile->rotation[0], tile->rotation[1], tile->rotation[2] }, tile->rotation[3] };
+	b3Quat lying = b3MulQuat(turn, (b3Quat){ { 0.70710678f, 0.0f, 0.0f }, 0.70710678f });
+	float picture_meters = world->tiles_textured ? world->tiles_texture_meters : 0.0f;
+	int count = 2 + (int)(random_unit(tiles) * 1.999f);
+
+	if (tile->state != TILE_ON_ROOF)
+	{
+		return;
+	}
+	tile->state = TILE_GONE;
+	tiles->on_roof--;
+	for (int i = 0; debris != NULL && i < count; i++)
+	{
+		float spin = random_between(tiles, 0.0f, 2.0f * SDL_PI_F);
+		b3Quat shard_turn = b3MulQuat(lying, (b3Quat){ { 0.0f, SDL_sinf(0.5f * spin), 0.0f }, SDL_cosf(0.5f * spin) });
+		const float rotation[4] = { shard_turn.v.x, shard_turn.v.y, shard_turn.v.z, shard_turn.s };
+		float size = random_between(tiles, 0.05f, 0.09f);
+		const float half_extents[3] = { size, TILE_HALF_THICKNESS, size * random_between(tiles, 0.7f, 1.3f) };
+		const float thrown[3] = { velocity.x * random_between(tiles, 0.7f, 1.2f) + random_between(tiles, -1.0f, 1.0f),
+			velocity.y * random_between(tiles, 0.7f, 1.2f) + random_between(tiles, 0.0f, 1.5f),
+			velocity.z * random_between(tiles, 0.7f, 1.2f) + random_between(tiles, -1.0f, 1.0f) };
+
+		wb_debris_throw(debris, tile->position, thrown, rotation, half_extents, scale_color(world->tiles_shard_color, random_between(tiles, 0.85f, 1.1f)),
+			(wb_mesh_t)(WB_MESH_SHARD_0 + (int)(random_unit(tiles) * 2.999f)), WB_PICTURES_TILES, picture_meters);
+	}
+}
+
+// A tile knocked off the roof by what holds it: loose; soon after a blast
+// (its roof coming apart round it), mostly broken where it is instead
+static void knocked_off(wb_tiles_t *tiles, wb_world_t *world, int index, b3Vec3 velocity, wb_debris_t *debris)
+{
+	if (tiles->since_blast < TILE_AFTERMATH_SECONDS && random_unit(tiles) < TILE_AFTERMATH_BREAKS)
+	{
+		shatter_on_roof(tiles, world, index, velocity, debris);
+		return;
+	}
+	come_loose(tiles, world, index, velocity);
+}
+
 // The tiles on the roof moved with what holds them; those whose holder
 // went, moved off or burns come loose
-static void follow_holders(wb_tiles_t *tiles, wb_world_t *world, const wreck_model_t *model)
+static void follow_holders(wb_tiles_t *tiles, wb_world_t *world, const wreck_model_t *model, wb_debris_t *debris)
 {
 	const b3Vec3 still = { 0.0f, 0.0f, 0.0f };
 	float moved_most = world->tiles_moved_meters;
@@ -630,13 +674,13 @@ static void follow_holders(wb_tiles_t *tiles, wb_world_t *world, const wreck_mod
 		}
 		if (tile->holder < 0 || tile->holder >= model->piece_count)
 		{
-			come_loose(tiles, world, i, still);
+			knocked_off(tiles, world, i, still, debris);
 			continue;
 		}
 		piece = &model->pieces[tile->holder];
 		if (piece->group == WRECK_GONE || piece->crushed || wb_world_piece_fallen(model, tile->holder))
 		{
-			come_loose(tiles, world, i, still);
+			knocked_off(tiles, world, i, still, debris);
 			continue;
 		}
 		piece_sizes(piece, sizes);
@@ -645,7 +689,7 @@ static void follow_holders(wb_tiles_t *tiles, wb_world_t *world, const wreck_mod
 		if ((sizes[0] != tile->holder_sizes[0] || sizes[1] != tile->holder_sizes[1] || sizes[2] != tile->holder_sizes[2])
 			&& (tiles->updates >= TILE_SETTLE_UPDATES || !hold(tile, model)))
 		{
-			come_loose(tiles, world, i, still);
+			knocked_off(tiles, world, i, still, debris);
 			continue;
 		}
 		holder = wreck_model_piece_transform(model, tile->holder);
@@ -664,7 +708,7 @@ static void follow_holders(wb_tiles_t *tiles, wb_world_t *world, const wreck_mod
 
 			if (b3Dot(moved, moved) > moved_most * moved_most)
 			{
-				come_loose(tiles, world, i, b3Body_GetLinearVelocity(model->groups[piece->group].body));
+				knocked_off(tiles, world, i, b3Body_GetLinearVelocity(model->groups[piece->group].body), debris);
 				continue;
 			}
 		}
@@ -676,12 +720,12 @@ static void follow_holders(wb_tiles_t *tiles, wb_world_t *world, const wreck_mod
 		// (what it lies on slid from under it, or went)
 		if (supports_moved(tile, model, moved_most, tiles->updates < TILE_SETTLE_UPDATES))
 		{
-			come_loose(tiles, world, i, still);
+			knocked_off(tiles, world, i, still, debris);
 			continue;
 		}
 		if (model->any_fire && burning_behind(model, tile))
 		{
-			come_loose(tiles, world, i, still);
+			knocked_off(tiles, world, i, still, debris);
 		}
 	}
 }
@@ -791,8 +835,8 @@ static void follow_loose(wb_tiles_t *tiles, wb_world_t *world, wb_debris_t *debr
 		tile->rotation[3] = transform.q.s;
 		tile->loose_seconds += seconds;
 		down = on_ground(world, tile);
-		// (stopped short on the ground: it hit it hard)
-		if (down && tile->last_speed - speed > world->tiles_shatter_speed)
+		// (stopped short: it hit something hard)
+		if (tile->last_speed - speed > world->tiles_shatter_speed)
 		{
 			finish_loose(tiles, world, index, true, debris, particles);
 			i--;
@@ -852,48 +896,18 @@ void wb_tiles_update(wb_world_t *world, wb_debris_t *debris, wb_particles_t *par
 		}
 		if (tiles->on_roof > 0)
 		{
-			follow_holders(tiles, world, building->model);
+			follow_holders(tiles, world, building->model, debris);
 			balls_through(tiles, world);
 		}
 		if (tiles->updates < TILE_SETTLE_UPDATES)
 		{
 			tiles->updates++;
 		}
+		tiles->since_blast += seconds;
 		follow_loose(tiles, world, debris, particles, seconds);
 	}
 }
 
-// A tile on the roof broken where it is (a blast right by it): its shards
-// thrown at a speed, never a body
-static void shatter_on_roof(wb_tiles_t *tiles, wb_world_t *world, int index, b3Vec3 velocity, wb_debris_t *debris)
-{
-	tile_t *tile = &tiles->tiles[index];
-	b3Quat turn = { { tile->rotation[0], tile->rotation[1], tile->rotation[2] }, tile->rotation[3] };
-	b3Quat lying = b3MulQuat(turn, (b3Quat){ { 0.70710678f, 0.0f, 0.0f }, 0.70710678f });
-	float picture_meters = world->tiles_textured ? world->tiles_texture_meters : 0.0f;
-	int count = 2 + (int)(random_unit(tiles) * 1.999f);
-
-	if (tile->state != TILE_ON_ROOF)
-	{
-		return;
-	}
-	tile->state = TILE_GONE;
-	tiles->on_roof--;
-	for (int i = 0; debris != NULL && i < count; i++)
-	{
-		float spin = random_between(tiles, 0.0f, 2.0f * SDL_PI_F);
-		b3Quat shard_turn = b3MulQuat(lying, (b3Quat){ { 0.0f, SDL_sinf(0.5f * spin), 0.0f }, SDL_cosf(0.5f * spin) });
-		const float rotation[4] = { shard_turn.v.x, shard_turn.v.y, shard_turn.v.z, shard_turn.s };
-		float size = random_between(tiles, 0.05f, 0.09f);
-		const float half_extents[3] = { size, TILE_HALF_THICKNESS, size * random_between(tiles, 0.7f, 1.3f) };
-		const float thrown[3] = { velocity.x * random_between(tiles, 0.7f, 1.2f) + random_between(tiles, -1.0f, 1.0f),
-			velocity.y * random_between(tiles, 0.7f, 1.2f) + random_between(tiles, 0.0f, 1.5f),
-			velocity.z * random_between(tiles, 0.7f, 1.2f) + random_between(tiles, -1.0f, 1.0f) };
-
-		wb_debris_throw(debris, tile->position, thrown, rotation, half_extents, scale_color(world->tiles_shard_color, random_between(tiles, 0.85f, 1.1f)),
-			(wb_mesh_t)(WB_MESH_SHARD_0 + (int)(random_unit(tiles) * 2.999f)), WB_PICTURES_TILES, picture_meters);
-	}
-}
 
 void wb_tiles_blasts(wb_world_t *world, const float blasts[][4], int blast_count, wb_debris_t *debris)
 {
@@ -905,6 +919,10 @@ void wb_tiles_blasts(wb_world_t *world, const float blasts[][4], int blast_count
 		if (!building->used || tiles == NULL || tiles->on_roof == 0)
 		{
 			continue;
+		}
+		if (blast_count > 0)
+		{
+			tiles->since_blast = 0.0f;
 		}
 		for (int k = 0; k < blast_count; k++)
 		{
@@ -925,9 +943,9 @@ void wb_tiles_blasts(wb_world_t *world, const float blasts[][4], int blast_count
 					continue;
 				}
 				speed = SDL_min(16.0f, 9.0f * size / SDL_max(distance, 0.7f));
-				// (near it, broken where they are, the shards thrown off; farther
-				// out, knocked loose whole)
-				if (distance < 0.5f * reach)
+				// (all but the farthest broken where they are, the shards thrown
+				// off; the farthest knocked loose whole)
+				if (distance < TILE_BLAST_BREAKS * reach)
 				{
 					shatter_on_roof(tiles, world, i, b3MulSV(speed / SDL_max(distance, 1e-4f), away), debris);
 				}

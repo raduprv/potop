@@ -259,7 +259,7 @@ bool wb_world_create(wb_world_t *world, const char *settings_path)
 	world->tiles_texture_meters = 0.6f;
 	world->tiles_blast_reach = 3.0f;
 	world->tiles_hole_scale = 1.4f;
-	world->tiles_shatter_speed = 4.0f;
+	world->tiles_shatter_speed = 3.0f;
 	world->tiles_moved_meters = 0.03f;
 	world->tiles_loose_most = 0;
 	world->tiles_linger_seconds = 3.0f;

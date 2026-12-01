@@ -8,7 +8,8 @@
 // is only looks, held by the piece straight behind it and going with it.
 // Knocked loose it is a body of its own in the physics (not a piece of the
 // wreck): it slides down the roof and falls, and breaks into shards where
-// it hits the ground hard; one down on the ground and still lies there a
+// it hits something hard (and soon after a blast most of those its roof
+// throws off break where they are); one down on the ground and still lies there a
 // while (tiles_linger_seconds) and then goes, out of the physics and the
 // world (too many loose: the oldest of those at once); on a roof or a beam
 // it stays in the physics. Drawn with data/textures/terracotta*
@@ -16,8 +17,8 @@
 //
 //   - a ball goes through it (tiles round where it went, tiles_hole_scale
 //     times the ball's radius);
-//   - a blast is near (tiles_blast_reach a cube root of a kilogram; in the
-//     near half of that, broken where it is, its shards thrown off);
+//   - a blast is near (tiles_blast_reach a cube root of a kilogram; in
+//     most of that, broken where it is, its shards thrown off);
 //   - what holds it is gone or crushed, or moved off where it was put up
 //     (tiles_moved_meters); cut while the building settles, the part behind
 //     it holds it, if one is (cut later: it comes loose);
