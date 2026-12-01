@@ -5,7 +5,7 @@
 //                     [--save-recipe FILE] [--variants N] [--format V] [--sections FILE] [--data DIR] [OUTPUT.pobj]
 //   tools/potop_house --all DIR            every recipe in DIR (house_plans/), variants and all
 //   tools/potop_house --list               the presets and every setting
-//   tools/potop_house --textures           the stand-in textures made again
+//   tools/potop_house --textures           the stand-in textures that are missing made
 //   tools/potop_house --texture NAME       one of them made again (plaster_sage, timber...)
 //
 // With no output named, the house goes to data/objects/<preset>.pobj (or
@@ -212,7 +212,7 @@ static void usage(void)
 	printf("  --sections FILE      write objects.ini and layouts.ini sections for it (- : stdout)\n");
 	printf("  --data DIR           the data directory (data)\n");
 	printf("  --all DIR            every recipe in DIR, with its variants\n");
-	printf("  --textures           the stand-in textures made again\n");
+	printf("  --textures           the stand-in textures that are missing made\n");
 	printf("  --texture NAME       one of them made again (plaster_sage, timber...)\n");
 	printf("  --list               the presets and the settings\n");
 	printf("  --wreck FILE         also a destructible wreck of it for WreckingBall (FILE.wreck, its .wmesh and pictures beside)\n");
@@ -532,7 +532,9 @@ int main(int argument_count, char **arguments)
 			{
 				snprintf(name, sizeof(name), "plaster_%s", house_tint_name(i - count));
 			}
-			if (!house_stand_in_textures(name, data_directory, true, made))
+			// (only the missing ones: some in data/ are painted, not made here,
+			// and stay; --texture NAME makes one again over what is there)
+			if (!house_stand_in_textures(name, data_directory, false, made))
 			{
 				fprintf(stderr, "potop_house: cannot make the %s textures\n", name);
 				return 1;
