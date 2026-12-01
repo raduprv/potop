@@ -1,0 +1,92 @@
+// roof_tiles.h - roof tiles over a building's roof, in the physics only
+// while knocked loose
+//
+// A tiled slope (a .wreck file's [tiles]: wreck_file.h; its own x along the
+// eaves, y up the slope, z out of it, its middle on the boards) is laid
+// with beaver tail tiles in rows, each row half a tile on from the one under
+// it, each tile resting on the two under it. On the roof a tile is only
+// looks, held by the piece straight behind it and going with it. Knocked
+// loose it is a body of its own in the physics (not a piece of the wreck):
+// it slides down the roof and falls, and breaks into shards where it hits
+// something hard (and soon after a blast most of those its roof throws off
+// break where they are); one down on the ground and still lies there a
+// while (linger_seconds) and then goes, out of the physics and the world
+// (too many loose: the oldest of those at once); on a roof or a beam it
+// stays in the physics. A tile comes loose when:
+//
+//   - a thrown thing goes through it (tiles round where it went, hole_scale
+//     times its radius);
+//   - a blast is near (blast_reach a cube root of a kilogram; in most of
+//     that, broken where it is, its shards thrown off);
+//   - what holds it is gone or crushed, or moved off where it was put up
+//     (moved_meters); cut while the building settles, the part behind it
+//     holds it, if one is (cut later: it comes loose);
+//   - what it lies on near its top or its foot moves off as much, or goes
+//     (a board sliding out from under it);
+//   - a slice burns behind it;
+//   - a loose tile sliding down knocks it off.
+//
+// Plain C11 and the C library, on Box3D and engine/wreck.h.
+
+#ifndef ROOF_TILES_H
+#define ROOF_TILES_H
+
+#include <stdbool.h>
+#include <stdint.h>
+
+#include "box3d/box3d.h"
+#include "fragments.h"
+#include "wreck.h"
+#include "wreck_file.h"
+
+#define ROOF_TILES_PANELS_MAX 64       // read from a file at most
+#define ROOF_TILE_HALF_WIDTH 0.09f     // a beaver tail tile: 18 by 38 cm, 1.4 thick
+#define ROOF_TILE_HALF_LENGTH 0.19f
+#define ROOF_TILE_HALF_THICKNESS 0.007f
+
+typedef struct
+{
+	float texture_meters;              // meters their pictures cover, a repeat (each tile its own piece of them)
+	float blast_reach;                 // meters a cube root of a kilogram of explosive: what a blast knocks loose
+	float hole_scale;                  // a thrown thing through the roof knocks loose tiles this many times its radius round where it went
+	float shatter_speed;               // a loose tile stopped short by this much (meters a second) in a step breaks
+	float moved_meters;                // a tile moved this far off where it was put up, with what holds it, comes loose
+	int loose_most;                    // loose at once at most (the oldest of those down and still goes; 0: no limit)
+	float linger_seconds;              // a loose tile down on the ground and still lies there this long, then goes
+	bool textured;                     // their pictures can be drawn (fragments of them too)
+	uint32_t shard_color;              // lying and broken, plain: the pictures' mean
+} roof_tiles_settings_t;
+
+// WreckingBall's numbers
+void roof_tiles_settings_default(roof_tiles_settings_t *settings);
+// One of an ini's [tiles] keys (texture_meters, blast_reach, hole_scale,
+// shatter_speed, moved_meters, loose_most, linger_seconds); false if it is
+// not one
+bool roof_tiles_settings_set(roof_tiles_settings_t *settings, const char *key, const char *value);
+
+typedef struct roof_tiles_s roof_tiles_t;
+
+// Tiled slopes (in the world) over a model put up (finished): each tile
+// given to what is behind it; loose ones go into physics. NULL out of
+// memory
+roof_tiles_t *roof_tiles_create(const roof_tiles_settings_t *settings, b3WorldId physics, const wreck_model_t *model,
+	const wreck_file_plaster_t *panels, int count);
+// (its loose tiles' bodies out of the physics too)
+void roof_tiles_free(roof_tiles_t *tiles);
+
+// Tiles still on the roof, and loose (bodies in the physics)
+int roof_tiles_on_roof(const roof_tiles_t *tiles);
+int roof_tiles_loose(const roof_tiles_t *tiles);
+
+// After a step of seconds of the model's physics; projectiles: what is
+// thrown about now
+void roof_tiles_update(roof_tiles_t *tiles, const roof_tiles_settings_t *settings, const wreck_model_t *model,
+	const fragments_projectile_t *projectiles, int projectile_count, fragments_t *fragments, const fragments_host_t *host, float seconds);
+// Blasts (x, y, z, kilograms) knocking tiles loose (those right by one
+// broken where they are, to fragments)
+void roof_tiles_blasts(roof_tiles_t *tiles, const roof_tiles_settings_t *settings, const float blasts[][4], int blast_count, fragments_t *fragments);
+// Each tile on the roof or loose (FRAGMENT_SHAPE_TILE, its pictures
+// FRAGMENT_PICTURES_TILES)
+void roof_tiles_draw(const roof_tiles_t *tiles, const roof_tiles_settings_t *settings, fragment_draw_t draw, void *user);
+
+#endif

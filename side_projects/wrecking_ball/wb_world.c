@@ -170,75 +170,11 @@ bool wb_world_set_setting(void *user, const char *section, const char *key, cons
 	}
 	if (SDL_strcmp(section, "plaster") == 0)
 	{
-		float number = (float)SDL_atof(value);
-
-		if (SDL_strcmp(key, "cell_size") == 0)
-		{
-			world->plaster_cell_size = number > 0.02f ? number : 0.02f;
-		}
-		else if (SDL_strcmp(key, "crack_meters") == 0)
-		{
-			world->plaster_crack_meters = number;
-		}
-		else if (SDL_strcmp(key, "blast_reach") == 0)
-		{
-			world->plaster_blast_reach = number;
-		}
-		else if (SDL_strcmp(key, "hole_scale") == 0)
-		{
-			world->plaster_hole_scale = number;
-		}
-		else if (SDL_strcmp(key, "fire_reach") == 0)
-		{
-			world->plaster_fire_reach = number;
-		}
-		else if (SDL_strcmp(key, "texture_meters") == 0)
-		{
-			world->plaster_texture_meters = number > 0.05f ? number : 0.05f;
-		}
-		else
-		{
-			return false;
-		}
-		return true;
+		return plaster_settings_set(&world->plaster, key, value);
 	}
 	if (SDL_strcmp(section, "tiles") == 0)
 	{
-		float number = (float)SDL_atof(value);
-
-		if (SDL_strcmp(key, "texture_meters") == 0)
-		{
-			world->tiles_texture_meters = number > 0.05f ? number : 0.05f;
-		}
-		else if (SDL_strcmp(key, "blast_reach") == 0)
-		{
-			world->tiles_blast_reach = number;
-		}
-		else if (SDL_strcmp(key, "hole_scale") == 0)
-		{
-			world->tiles_hole_scale = number;
-		}
-		else if (SDL_strcmp(key, "shatter_speed") == 0)
-		{
-			world->tiles_shatter_speed = number;
-		}
-		else if (SDL_strcmp(key, "moved_meters") == 0)
-		{
-			world->tiles_moved_meters = number;
-		}
-		else if (SDL_strcmp(key, "loose_most") == 0)
-		{
-			world->tiles_loose_most = (int)number;
-		}
-		else if (SDL_strcmp(key, "linger_seconds") == 0)
-		{
-			world->tiles_linger_seconds = number;
-		}
-		else
-		{
-			return false;
-		}
-		return true;
+		return roof_tiles_settings_set(&world->tiles, key, value);
 	}
 	if (SDL_strcmp(section, "looks") == 0 && SDL_strcmp(key, "wood_texture_meters") == 0)
 	{
@@ -275,21 +211,8 @@ bool wb_world_create(wb_world_t *world, const char *settings_path)
 	world->wood_texture_meters = 1.0f;
 	world->tree_fallen_seconds = 20.0f;
 	world->tree_fallen_volume = 0.3f;
-	world->plaster_cell_size = 0.2f;
-	world->plaster_crack_meters = 0.01f;
-	world->plaster_blast_reach = 2.5f;
-	world->plaster_hole_scale = 1.3f;
-	world->plaster_fire_reach = 0.5f;
-	world->plaster_texture_meters = 2.6f;
-	world->plaster_shard_color = 0xe6e0d4u;
-	world->tiles_texture_meters = 0.6f;
-	world->tiles_blast_reach = 3.0f;
-	world->tiles_hole_scale = 1.4f;
-	world->tiles_shatter_speed = 3.0f;
-	world->tiles_moved_meters = 0.03f;
-	world->tiles_loose_most = 0;
-	world->tiles_linger_seconds = 3.0f;
-	world->tiles_shard_color = 0xa8502eu;
+	plaster_settings_default(&world->plaster);
+	roof_tiles_settings_default(&world->tiles);
 	if (settings_path != NULL && !wb_ini_parse_file(settings_path, wb_world_set_setting, world))
 	{
 		SDL_Log("World: no %s, the model's own numbers", settings_path);
@@ -341,9 +264,9 @@ static void clear_balls(wb_world_t *world)
 
 static void free_building(wb_building_t *building)
 {
-	wb_plaster_free(building->plaster);
+	plaster_free(building->plaster);
 	building->plaster = NULL;
-	wb_tiles_free(building->tiles);
+	roof_tiles_free(building->tiles);
 	building->tiles = NULL;
 	SDL_free(building->lying_seconds);
 	building->lying_seconds = NULL;
@@ -512,8 +435,8 @@ void wb_world_plaster_building(wb_world_t *world, int number, const wreck_file_p
 		return;
 	}
 	building = &world->buildings[number];
-	wb_plaster_free(building->plaster);
-	building->plaster = count > 0 ? wb_plaster_create(world, building->model, panels, count) : NULL;
+	plaster_free(building->plaster);
+	building->plaster = count > 0 ? plaster_create(&world->plaster, building->model, panels, count) : NULL;
 }
 
 void wb_world_tile_building(wb_world_t *world, int number, const wreck_file_plaster_t *panels, int count)
@@ -525,8 +448,12 @@ void wb_world_tile_building(wb_world_t *world, int number, const wreck_file_plas
 		return;
 	}
 	building = &world->buildings[number];
-	wb_tiles_free(building->tiles);
-	building->tiles = count > 0 ? wb_tiles_create(world, building->model, panels, count) : NULL;
+	roof_tiles_free(building->tiles);
+	building->tiles = count > 0 ? roof_tiles_create(&world->tiles, world->world, building->model, panels, count) : NULL;
+	if (building->tiles != NULL)
+	{
+		SDL_Log("Tiles: %d on the roof", roof_tiles_on_roof(building->tiles));
+	}
 }
 
 void wb_world_remove_building(wb_world_t *world, int number)
@@ -1169,17 +1096,18 @@ int wb_world_add_building(wb_world_t *world, const char *path, float x, float z,
 	read_skin(building, path, origin, turn);
 	finish_building(world, building);
 	{
-		static wreck_file_plaster_t panels[WB_PLASTER_PANELS_MAX];
-		int panel_count = wreck_file_read_plaster(path, origin, turn, panels, WB_PLASTER_PANELS_MAX);
+		static wreck_file_plaster_t panels[PLASTER_PANELS_MAX];
+		int panel_count = wreck_file_read_plaster(path, origin, turn, panels, PLASTER_PANELS_MAX);
 
 		if (panel_count > 0)
 		{
-			building->plaster = wb_plaster_create(world, building->model, panels, panel_count);
+			building->plaster = plaster_create(&world->plaster, building->model, panels, panel_count);
 		}
-		panel_count = wreck_file_read_tiles(path, origin, turn, panels, WB_TILE_PANELS_MAX);
+		panel_count = wreck_file_read_tiles(path, origin, turn, panels, ROOF_TILES_PANELS_MAX);
 		if (panel_count > 0)
 		{
-			building->tiles = wb_tiles_create(world, building->model, panels, panel_count);
+			building->tiles = roof_tiles_create(&world->tiles, world->world, building->model, panels, panel_count);
+			SDL_Log("Tiles: %d on the roof", roof_tiles_on_roof(building->tiles));
 		}
 	}
 	SDL_Log("World: %s at (%.1f, %.1f): %d pieces, %d links", path, (double)x, (double)z, building->model->piece_count,

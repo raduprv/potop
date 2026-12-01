@@ -14,6 +14,8 @@
 #include <stdint.h>
 
 #include "box3d/box3d.h"
+#include "plaster.h"
+#include "roof_tiles.h"
 #include "shallow_water.h"
 #include "wb_render.h"
 #include "wb_tree.h"
@@ -25,7 +27,7 @@
 #define WB_TERRAIN_CELL_METERS 0.5f
 #define WB_TERRAIN_HEIGHT_MAX 20.0f          // how high and how deep the ground can be shaped
 #define WB_TERRAIN_DEPTH_MAX 10.0f
-#define WB_BALLS_MAX 8
+#define WB_BALLS_MAX 8                       // (no more than fragments.h's FRAGMENTS_TRACKED_MAX)
 #define WB_BUILDINGS_MAX 32
 #define WB_CONTACT_SPEED 0.5f            // meters a second two pieces in one another are pushed apart at, at most
 #define WB_BLASTS_KEPT 16
@@ -113,8 +115,8 @@ typedef struct
 	int skin_picture_sizes[WB_SKIN_MATERIALS_MAX][2];
 	float (*skin_anchors)[3];          // where each vertex goes by when bound again: its own place (wood), its card's middle (foliage)
 	int skin_pieces_bound;             // its pieces when the vertices were last bound to them (more: some were cut)
-	struct wb_plaster_s *plaster;      // its plaster (only looks: wb_plaster.h), NULL if none
-	struct wb_tiles_s *tiles;          // its roof tiles (wb_tiles.h), NULL if none
+	plaster_t *plaster;                // its plaster (only looks: plaster.h), NULL if none
+	roof_tiles_t *tiles;               // its roof tiles (roof_tiles.h), NULL if none
 	float *lying_seconds;              // a tree's: each piece, how long the loose bit it is in has lain still (NULL: not a tree)
 } wb_building_t;
 
@@ -130,25 +132,8 @@ typedef struct
 	bool wood_textured;                // the wood's pictures are on the GPU: boards drawn with them
 	bool timber_textured;              // the timber's: beams and logs drawn with them
 	float debris_seconds;              // a shard lies about this long (each 0.3 to 1.7 times it), then sinks out of sight and goes ([looks] debris_seconds; 0: for good)
-	// Plaster's numbers ([plaster]: wb_plaster.h)
-	float plaster_cell_size;           // meters: a panel's bits, each falling by itself
-	float plaster_crack_meters;        // two bits held by different pieces pulled this much apart: both fall
-	float plaster_blast_reach;         // meters a cube root of a kilogram of explosive: what a blast shakes off
-	float plaster_hole_scale;          // a ball through it takes out bits this many times its radius round where it went
-	float plaster_fire_reach;          // meters from a burning slice behind it: it falls
-	float plaster_texture_meters;      // meters its pictures cover, a repeat
-	bool plaster_textured;             // its pictures are on the GPU (wb_render_set_plaster): drawn with them, not flat
-	uint32_t plaster_shard_color;      // what falls off: one color, the pictures' mean
-	// Roof tiles' numbers ([tiles]: wb_tiles.h)
-	float tiles_texture_meters;        // meters their pictures cover, a repeat (each tile its own piece of them)
-	float tiles_blast_reach;           // meters a cube root of a kilogram of explosive: what a blast knocks loose
-	float tiles_hole_scale;            // a ball through the roof knocks loose tiles this many times its radius round where it went
-	float tiles_shatter_speed;         // a loose tile stopped short by this much (meters a second) in a step breaks
-	float tiles_moved_meters;          // a tile moved this far off where it was put up, with what holds it, comes loose
-	int tiles_loose_most;              // loose at once at most (the oldest of those down and still goes; 0: no limit)
-	float tiles_linger_seconds;        // a loose tile down on the ground and still lies there this long, then goes
-	bool tiles_textured;               // their pictures are on the GPU
-	uint32_t tiles_shard_color;        // lying and broken: one color, the pictures' mean
+	plaster_settings_t plaster;        // plaster's numbers ([plaster]: plaster.h; textured once its pictures are on the GPU)
+	roof_tiles_settings_t tiles;       // roof tiles' numbers ([tiles]: roof_tiles.h)
 	// The ground: heights at the cells' corners, (WB_TERRAIN_CELLS + 1)
 	// a side, row by row along z; its corner at (-half, -half)
 	float terrain_heights[(WB_TERRAIN_CELLS + 1) * (WB_TERRAIN_CELLS + 1)];

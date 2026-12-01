@@ -668,8 +668,8 @@ static void load_plaster_pictures(wb_render_t *render, wb_world_t *world)
 		"props/textures/house_plaster_sage_arm.png" };
 	static const char *const tiles[3] = { "textures/terracotta.png", "textures/terracotta_normal.png", "textures/terracotta_arm.png" };
 
-	world->plaster_textured = load_pictures(render, WB_PICTURES_PLASTER, plaster, &world->plaster_shard_color);
-	world->tiles_textured = load_pictures(render, WB_PICTURES_TILES, tiles, &world->tiles_shard_color);
+	world->plaster.textured = load_pictures(render, WB_PICTURES_PLASTER, plaster, &world->plaster.shard_color);
+	world->tiles.textured = load_pictures(render, WB_PICTURES_TILES, tiles, &world->tiles.shard_color);
 	{
 		static const char *const wood[3] = { "props/textures/carved_oak_color.png", "props/textures/carved_oak_normal.png",
 			"props/textures/carved_oak_arm.png" };

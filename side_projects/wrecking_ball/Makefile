@@ -1,7 +1,8 @@
 # WreckingBall: build things out of pieces and knock them down, on the
 # engine's destruction model (engine/wreck.c) with a renderer of its own
 # on SDL_GPU. Built on its own: only engine/wreck.c and Box3D come from
-# the rest of the repository, and side_projects/common (the water).
+# the rest of the repository, and side_projects/common (the water, the
+# .wreck reader, plaster, roof tiles and the fragments they leave).
 #
 #   make             the program and its shaders
 #   ./wrecking_ball  (see wb_main.c for its options)
@@ -21,7 +22,8 @@ CFLAGS += -std=c11 -Wall -Wextra -O2 -g -I$(THIRD_PARTY) -I$(THIRD_PARTY)/box3d/
 
 SOURCES = wb_main.c wb_world.c wb_render.c wb_math.c wb_ini.c wb_effects.c wb_ui.c wb_particles.c wb_tree.c wb_nuklear.c wb_settings.c wb_build.c wb_module.c wb_debris.c wb_plaster.c wb_tiles.c
 COMMON = ../common
-OBJECTS = $(SOURCES:%.c=build/%.o) build/shallow_water.o build/wreck_file.o build/wb_stb.o build/wreck.o build/nuklear.o
+COMMON_SOURCES = shallow_water.c wreck_file.c fragments.c plaster.c roof_tiles.c
+OBJECTS = $(SOURCES:%.c=build/%.o) $(COMMON_SOURCES:%.c=build/common/%.o) build/wb_stb.o build/wreck.o build/nuklear.o
 HEADERS = $(wildcard *.h) $(wildcard $(COMMON)/*.h) $(ENGINE)/wreck.h
 BOX3D_SOURCES = $(wildcard $(THIRD_PARTY)/box3d/src/*.c)
 BOX3D_OBJECTS = $(BOX3D_SOURCES:$(THIRD_PARTY)/box3d/src/%.c=build/box3d/%.o)
@@ -41,12 +43,8 @@ build/wb_stb.o: wb_stb.c
 	@mkdir -p build
 	$(CC) $(CFLAGS) -w -c -o $@ $<
 
-build/shallow_water.o: $(COMMON)/shallow_water.c $(COMMON)/shallow_water.h
-	@mkdir -p build
-	$(CC) $(CFLAGS) -c -o $@ $<
-
-build/wreck_file.o: $(COMMON)/wreck_file.c $(COMMON)/wreck_file.h $(ENGINE)/wreck.h
-	@mkdir -p build
+build/common/%.o: $(COMMON)/%.c $(HEADERS)
+	@mkdir -p build/common
 	$(CC) $(CFLAGS) -c -o $@ $<
 
 # Nuklear's implementation (with the engine's settings, ui_nuklear.h); its
