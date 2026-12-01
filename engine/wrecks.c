@@ -552,6 +552,9 @@ int wrecks_place_at(wrecks_t *wrecks, b3WorldId world, objects_t *objects, const
 	building->yaw_radians = yaw_radians;
 	SDL_strlcpy(building->name, name, sizeof(building->name));
 	wreck_model_create(building->model, world, &wrecks->settings);
+	// (its bodies made at its foot, not at the world's origin kilometres off,
+	// where single precision shakes the rubble and it never sleeps)
+	wreck_model_set_origin(building->model, (b3Vec3){ foot[0], foot[1], foot[2] });
 	SDL_snprintf(relative_path, sizeof(relative_path), "wrecks/%s.wreck", name);
 	text = file_io_load_data_file(relative_path, NULL);
 	read = text != NULL && wreck_file_read_text(text, building->model, origin, turn, scale, &unread_lines);
@@ -1519,8 +1522,9 @@ void wrecks_level_ground(wrecks_t *wrecks, int number, objects_t *objects, terra
 		const wreck_piece_t *piece = &model->pieces[p];
 		float reach = piece->shape == WRECK_PIECE_LOG ? piece->half_length + SDL_max(piece->radius_start, piece->radius_end)
 			: b3Length(piece->half_extents);
-		float dx = piece->local.p.x - building->origin[0];
-		float dz = piece->local.p.z - building->origin[2];
+		// (a piece's place is kept from the model's origin)
+		float dx = piece->local.p.x + model->origin.x - building->origin[0];
+		float dz = piece->local.p.z + model->origin.z - building->origin[2];
 		float local_x = cosine * dx - sine * dz;
 		float local_z = sine * dx + cosine * dz;
 

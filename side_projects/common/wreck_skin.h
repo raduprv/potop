@@ -9,7 +9,8 @@
 // normal[3], uv[2], u32 piece, u32 partner: version 1 has no partner),
 // then the indices (u32), each material's in turn.
 //
-// The vertices are kept in the building's frame as put up, which its
+// The vertices are kept in the building's frame as put up, from the
+// model's origin (wreck_model_set_origin) as its pieces are, which its
 // pieces' bodies carry (a piece's body's place and turn put a vertex in
 // the world: wreck_skin_poses). When pieces are cut, the vertices of the
 // piece cut go to whichever part they lie in, and the triangles across the

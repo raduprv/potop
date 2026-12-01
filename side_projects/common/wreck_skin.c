@@ -157,17 +157,18 @@ bool wreck_skin_read(wreck_skin_t *skin, const void *data, size_t size, const wr
 	skin->vertex_count = (int)header[1];
 	skin->vertex_capacity = (int)header[1];
 	skin->material_count = (int)material_count;
-	// (into the building's frame as put up: scaled, turned, moved; a vertex
-	// of a piece the model does not have to the first)
+	// (into the building's frame as put up: scaled, turned, moved, and kept
+	// from the model's origin as its pieces are; a vertex of a piece the
+	// model does not have to the first)
 	for (int v = 0; v < skin->vertex_count; v++)
 	{
 		wreck_skin_vertex_t *vertex = &skin->vertices[v];
 		b3Vec3 place = b3RotateVector(rotation, (b3Vec3){ vertex->position[0] * scale, vertex->position[1] * scale, vertex->position[2] * scale });
 		b3Vec3 normal = b3RotateVector(rotation, (b3Vec3){ vertex->normal[0], vertex->normal[1], vertex->normal[2] });
 
-		vertex->position[0] = place.x + origin[0];
-		vertex->position[1] = place.y + origin[1];
-		vertex->position[2] = place.z + origin[2];
+		vertex->position[0] = place.x + (origin[0] - model->origin.x);
+		vertex->position[1] = place.y + (origin[1] - model->origin.y);
+		vertex->position[2] = place.z + (origin[2] - model->origin.z);
 		vertex->normal[0] = normal.x;
 		vertex->normal[1] = normal.y;
 		vertex->normal[2] = normal.z;
