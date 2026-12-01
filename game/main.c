@@ -1,11 +1,13 @@
 // The game's application: the engine started, then a frame at a time the
 // player's input, the game's rules, the engine's frame (potop.h)
 //
-//     potop [--map NAME] [--seed N] [--width W --height H] [--houses [CATEGORY]]
+//     potop [--map NAME | --new] [--seed N] [--width W --height H] [--houses [CATEGORY]]
 //           [--put TYPE X,Z[;X,Z...]]... [--take X,Z@SECONDS[;...]] [--push X,Z,IX,IZ@SECONDS] [--set SECTION.KEY=VALUE]... [--hour H]
 //           [--sim SECONDS [--sim-step S]] [--trace FILE]
 //           [--walk_test TYPE X,Z[;X,Z...] [--walk_from X,Z] [--walk_run] [--walk_effort stroll|errand] [--walk_chase SPEED[,PAUSE]]]
 //
+// No --map: the map saved last (the console's save NAME), if there is one
+// and nothing else is asked (--new, --seed, --houses, --sim: a new one)
 // --houses: no map, small flat ground with every house (objects.ini's
 // category "buildings", or "fable", or the one named) in rows
 // --put: with --houses, objects of the type put down at the points too (a
@@ -64,6 +66,11 @@ static void read_command_line(potop_options_t *options, int argument_count, char
 				options->houses = value;
 				i++;
 			}
+			continue;
+		}
+		if (SDL_strcmp(argument, "--new") == 0)
+		{
+			options->new_map = true;
 			continue;
 		}
 		if (value == NULL)

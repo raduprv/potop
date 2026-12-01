@@ -400,12 +400,16 @@ bool potop_start(potop_t *potop, const potop_options_t *options)
 	potop_options_t defaults;
 	uint32_t seed;
 	float gallery_start_z = 0.0f;
+	const char *map;
+	char last_map[MAP_FILE_NAME_LENGTH + 16];
+	bool last_saved = false;
 
 	if (options == NULL)
 	{
 		SDL_zero(defaults);
 		options = &defaults;
 	}
+	map = options->map;
 	SDL_SetLogPriorities(SDL_LOG_PRIORITY_INFO);
 	// (the console keeps the log from the start)
 	console_create(&potop->console);
@@ -479,7 +483,16 @@ bool potop_start(potop_t *potop, const potop_options_t *options)
 	{
 		seed = (uint32_t)SDL_GetPerformanceCounter() | 1u;
 	}
-	if (options->map == NULL && options->houses == NULL && !world_generate(&potop->world, seed))
+	// No map asked for (nor a new one, a seed, the houses, a test): the last
+	// one saved, its sky's occlusion and all, instead of making one anew
+	if (map == NULL && options->houses == NULL && !options->new_map && options->seed == 0 && options->sim_seconds <= 0.0f
+		&& potop_map_last_saved(last_map, (int)sizeof(last_map)))
+	{
+		SDL_Log("Starting with the map saved last: %s (--new for a new one)", last_map);
+		map = last_map;
+		last_saved = true;
+	}
+	if (map == NULL && options->houses == NULL && !world_generate(&potop->world, seed))
 	{
 		return false;
 	}
@@ -498,12 +511,16 @@ bool potop_start(potop_t *potop, const potop_options_t *options)
 		put_objects(potop, options);
 		world_populate(&potop->world, false);
 	}
-	else if (options->map != NULL)
+	else if (map != NULL)
 	{
-		if (potop_map_load(potop, options->map) == POTOP_LOAD_FAILED)
+		if (potop_map_load(potop, map) == POTOP_LOAD_FAILED)
 		{
-			SDL_LogError(SDL_LOG_CATEGORY_APPLICATION, "Could not load the map \"%s\"", options->map);
-			return false;
+			SDL_LogError(SDL_LOG_CATEGORY_APPLICATION, "Could not load the map \"%s\"", map);
+			// (the one saved last gone bad: a new one, as if none was saved)
+			if (!last_saved || !potop_map_new(potop, seed))
+			{
+				return false;
+			}
 		}
 	}
 	else

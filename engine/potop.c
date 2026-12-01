@@ -2,6 +2,7 @@
 // part that does it
 
 #include "potop_engine.h"
+#include "file_io.h"
 
 #include <SDL3/SDL.h>
 
@@ -95,13 +96,49 @@ bool potop_map_save_file(potop_t *potop, const char *path, const char *shown_nam
 	return true;
 }
 
+#define LAST_MAP_FILE "last_map.txt"
+
 bool potop_map_save(potop_t *potop, const char *name, bool baked)
 {
 	char path[1024];
 	char file_name[MAP_FILE_NAME_LENGTH + 16];
+	char last_path[1024];
 
 	map_file_kind_name(name, baked, file_name, sizeof(file_name));
-	return map_file_path(file_name, path, sizeof(path)) && potop_map_save_file(potop, path, file_name, baked);
+	if (!map_file_path(file_name, path, sizeof(path)) || !potop_map_save_file(potop, path, file_name, baked))
+	{
+		return false;
+	}
+	// (the game starts with it the next time)
+	if (file_io_preference_path(LAST_MAP_FILE, last_path, sizeof(last_path)))
+	{
+		file_io_save_file(last_path, file_name, SDL_strlen(file_name));
+	}
+	return true;
+}
+
+bool potop_map_last_saved(char *name_out, int name_out_size)
+{
+	char path[1024];
+	char *text;
+	size_t length;
+
+	if (!file_io_preference_path(LAST_MAP_FILE, path, sizeof(path)) || (text = file_io_load_file(path, NULL)) == NULL)
+	{
+		return false;
+	}
+	length = SDL_strlen(text);
+	while (length > 0 && (text[length - 1] == '\n' || text[length - 1] == '\r' || text[length - 1] == ' '))
+	{
+		text[--length] = '\0';
+	}
+	SDL_strlcpy(name_out, text, (size_t)name_out_size);
+	SDL_free(text);
+	{
+		char found[MAP_FILE_NAME_LENGTH + 16];
+
+		return name_out[0] != '\0' && potop_map_find(name_out, found, (int)sizeof(found));
+	}
 }
 
 potop_load_result_t potop_map_load(potop_t *potop, const char *name)

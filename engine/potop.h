@@ -61,7 +61,8 @@ typedef struct
 	const char *title;             // the window's (NULL: "Potop")
 	int width;                     // the window's (0: 1280 x 720)
 	int height;
-	const char *map;               // a map to load (NULL: a new one from the settings)
+	const char *map;               // a map to load (NULL: the last one saved, if any and nothing else asked; else a new one)
+	bool new_map;                  // a new map from the settings even if one was saved (the last saved not loaded)
 	uint32_t seed;                 // a new map's (0: the settings', or a random one)
 	const char *houses;            // not NULL: instead of a map, small flat ground with every object type of
 	                               //   this category on it in rows ("": buildings, else fable)
@@ -187,7 +188,9 @@ typedef enum
 // there is none
 bool potop_map_find(const char *name, char *file_name_out, int file_name_size);
 // Saves the world (and the player's pack) under the name, baked or not
-// (a baked map saves baked only); false if it could not
+// (a baked map saves baked only); false if it could not. The name is kept
+// (last_map.txt in the preference directory): the game starts with it the
+// next time (potop_options_t's map)
 bool potop_map_save(potop_t *potop, const char *name, bool baked);
 // Loads a map (by its name or file name) at its size and kind; the camera
 // as the map's (on foot it stays on foot)
@@ -196,6 +199,8 @@ potop_load_result_t potop_map_load(potop_t *potop, const char *name);
 // shown_name (potop_map_name)
 bool potop_map_save_file(potop_t *potop, const char *path, const char *shown_name, bool baked);
 potop_load_result_t potop_map_load_file(potop_t *potop, const char *path, const char *shown_name);
+// The map last saved (potop_map_save), into name_out; false if none was
+bool potop_map_last_saved(char *name_out, int name_out_size);
 // The file name the map was last loaded or saved as (empty: none)
 const char *potop_map_name(const potop_t *potop);
 // A new map as the settings make it (their size; seed 0: a random one),
