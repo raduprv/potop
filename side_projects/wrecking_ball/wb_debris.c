@@ -131,6 +131,7 @@ static wb_shard_t *new_shard(wb_debris_t *debris)
 	}
 	SDL_zerop(shard);
 	shard->pictures = -1;
+	shard->life_share = random_between(debris, 0.3f, 1.7f);
 	return shard;
 }
 
@@ -439,11 +440,13 @@ void wb_debris_update(wb_debris_t *debris, const wb_world_t *world, float second
 		// Lying: for a while, then sinking out of sight, then gone
 		if (shard->lying)
 		{
+			float life = world->debris_seconds * shard->life_share;
+
 			shard->lying_seconds += seconds;
-			if (world->debris_seconds > 0.0f && shard->lying_seconds > world->debris_seconds - SINK_SECONDS)
+			if (world->debris_seconds > 0.0f && shard->lying_seconds > life - SINK_SECONDS)
 			{
 				shard->position[1] -= (2.0f * shard->half_extents[1] + 0.02f) / SINK_SECONDS * seconds;
-				any_gone = any_gone || shard->lying_seconds > world->debris_seconds;
+				any_gone = any_gone || shard->lying_seconds > life;
 			}
 			continue;
 		}
@@ -560,7 +563,7 @@ void wb_debris_update(wb_debris_t *debris, const wb_world_t *world, float second
 		{
 			const wb_shard_t *shard = &debris->shards[(debris->count == WB_DEBRIS_MAX ? debris->oldest + i : i) % WB_DEBRIS_MAX];
 
-			if (!(shard->lying && world->debris_seconds > 0.0f && shard->lying_seconds > world->debris_seconds))
+			if (!(shard->lying && world->debris_seconds > 0.0f && shard->lying_seconds > world->debris_seconds * shard->life_share))
 			{
 				debris->compacted[kept++] = *shard;
 			}

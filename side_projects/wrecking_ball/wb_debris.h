@@ -36,7 +36,8 @@ typedef struct
 	float floor_normal[3];             // which way what is under it faces (steep: it slides off, does not lie there)
 	bool floor_known;                  // floor_height looked up yet
 	bool lying;
-	float lying_seconds;               // how long it has lain (the world's debris_seconds: it sinks into the ground and goes)
+	float lying_seconds;               // how long it has lain (its share of the world's debris_seconds: it sinks into the ground and goes)
+	float life_share;                  // its own share of debris_seconds (each its own: they do not all go at once)
 } wb_shard_t;
 
 typedef struct
