@@ -35,10 +35,31 @@ typedef struct
 	SDL_GPUTexture *orm;
 } wreck_looks_material_t;
 
+// A building's own mesh on the GPU (wrecks.h: its skin), and its pieces'
+// places, a frame's
+typedef struct
+{
+	const wreck_model_t *model;        // the building it is (another in its place: made anew)
+	int version;                       // its skin's version uploaded
+	SDL_GPUBuffer *vertices;
+	SDL_GPUBuffer *indices;
+	uint32_t vertex_capacity;
+	uint32_t index_capacity;
+	SDL_GPUBuffer *poses;              // 8 floats a piece (wreck_skin_poses)
+	int material_count;
+	uint32_t index_counts[WRECK_SKIN_MATERIALS_MAX];
+	SDL_GPUTexture *pictures[WRECK_SKIN_MATERIALS_MAX];
+	bool cut_out[WRECK_SKIN_MATERIALS_MAX];   // foliage: cut out by its alpha, both sides lit
+} wreck_looks_skin_t;
+
 typedef struct
 {
 	bool created;
+	objects_t *objects;                // (its texture cache: the skins' pictures)
 	SDL_GPUGraphicsPipeline *pipeline;
+	SDL_GPUGraphicsPipeline *skin_pipeline;
+	SDL_GPUGraphicsPipeline *skin_shadow_pipeline;
+	wreck_looks_skin_t skins[WRECKS_MAX];
 	SDL_GPUBuffer *vertex_buffers[FRAGMENT_SHAPE_COUNT];
 	SDL_GPUBuffer *index_buffers[FRAGMENT_SHAPE_COUNT];
 	uint32_t index_counts[FRAGMENT_SHAPE_COUNT];
@@ -68,8 +89,13 @@ bool wreck_looks_create(wreck_looks_t *looks, objects_t *objects, wrecks_t *wrec
 void wreck_looks_destroy(wreck_looks_t *looks);
 
 // Before the frame's uploads go: this frame's instances gathered and
-// uploaded
+// uploaded, the buildings' own meshes made or made anew, their pieces'
+// places
 void wreck_looks_prepare(wreck_looks_t *looks, const wrecks_t *wrecks);
+// The buildings' own meshes into the near shadow map's moving layer (the
+// rest cast no shadow: the pieces under them do); whether any moved since
+// it was last drawn is told to the objects (their moving_shadows) by wrecks.c
+void wreck_looks_render_shadow(const wreck_looks_t *looks, SDL_GPURenderPass *pass);
 // In the scene's pass (after the objects)
 void wreck_looks_draw(wreck_looks_t *looks, SDL_GPURenderPass *pass, const render_settings_t *settings, const shadow_map_t *shadow,
 	const shadow_map_t *near_shadow, SDL_GPUTexture *variation_texture);

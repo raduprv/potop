@@ -35,7 +35,8 @@ static void default_looks(wrecks_t *wrecks)
 
 // [looks]: wood_albedo, wood_normal, wood_orm, wood_meters (and brick_,
 // glass_), fragment_seconds; [cuts]: steps, vanish_meters; [plaster] and
-// [tiles] (plaster.h, roof_tiles.h); every other section is the model's
+// [tiles] (plaster.h, roof_tiles.h); [plants] impulse; every other section
+// is the model's
 static bool read_settings_key(void *user, const char *section, const char *key, const char *value)
 {
 	wrecks_t *wrecks = user;
@@ -60,6 +61,10 @@ static bool read_settings_key(void *user, const char *section, const char *key, 
 	if (SDL_strcmp(section, "tiles") == 0)
 	{
 		return roof_tiles_settings_set(&wrecks->tiles, key, value);
+	}
+	if (SDL_strcmp(section, "plants") == 0 && SDL_strcmp(key, "impulse") == 0)
+	{
+		return ini_value_to_float(value, &wrecks->plant_impulse);
 	}
 	if (SDL_strcmp(section, "looks") == 0 && SDL_strcmp(key, "fragment_seconds") == 0)
 	{
@@ -112,6 +117,7 @@ void wrecks_initialize(wrecks_t *wrecks)
 	wrecks->vanish_meters = 0.12f;
 	plaster_settings_default(&wrecks->plaster);
 	roof_tiles_settings_default(&wrecks->tiles);
+	wrecks->plant_impulse = 60.0f;
 	wrecks->physics = b3_nullWorldId;
 	wrecks->fragments = SDL_calloc(1, sizeof(fragments_t));
 	if (wrecks->fragments != NULL)
@@ -500,6 +506,7 @@ static void free_building(wrecks_building_t *building, objects_t *objects)
 	}
 	plaster_free(building->plaster);
 	roof_tiles_free(building->tiles);
+	wreck_skin_free(&building->skin);
 	if (building->model != NULL)
 	{
 		wreck_model_destroy(building->model);
@@ -508,11 +515,12 @@ static void free_building(wrecks_building_t *building, objects_t *objects)
 	SDL_zerop(building);
 }
 
-void wrecks_place(wrecks_t *wrecks, b3WorldId world, objects_t *objects, const terrain_t *terrain, const char *name, float x, float z,
-	float yaw_radians)
+int wrecks_place_at(wrecks_t *wrecks, b3WorldId world, objects_t *objects, const terrain_t *terrain, const char *name, const float foot[3],
+	float yaw_radians, float scale)
 {
 	wrecks_building_t *building = NULL;
-	float origin[3];
+	int number = -1;
+	float origin[3] = { foot[0], foot[1], foot[2] };
 	float turn[4] = { 0.0f, SDL_sinf(0.5f * yaw_radians), 0.0f, SDL_cosf(0.5f * yaw_radians) };
 	int unread_lines = 0;
 	char relative_path[160];
@@ -524,34 +532,33 @@ void wrecks_place(wrecks_t *wrecks, b3WorldId world, objects_t *objects, const t
 		if (!wrecks->buildings[b].used)
 		{
 			building = &wrecks->buildings[b];
+			number = b;
 			break;
 		}
 	}
 	if (building == NULL)
 	{
 		SDL_LogWarn(SDL_LOG_CATEGORY_APPLICATION, "Wrecks: %d buildings already, no room for %s", WRECKS_MAX, name);
-		return;
+		return -1;
 	}
 	SDL_zerop(building);
 	building->model = SDL_calloc(1, sizeof(wreck_model_t));
 	if (building->model == NULL)
 	{
-		return;
+		return -1;
 	}
+	building->scale = scale;
 	SDL_strlcpy(building->name, name, sizeof(building->name));
 	wreck_model_create(building->model, world, &wrecks->settings);
-	origin[0] = x;
-	origin[1] = terrain_sample_height_meters(terrain, x, z);
-	origin[2] = z;
 	SDL_snprintf(relative_path, sizeof(relative_path), "wrecks/%s.wreck", name);
 	text = file_io_load_data_file(relative_path, NULL);
-	read = text != NULL && wreck_file_read_text(text, building->model, origin, turn, 1.0f, &unread_lines);
+	read = text != NULL && wreck_file_read_text(text, building->model, origin, turn, scale, &unread_lines);
 	if (!read || building->model->piece_count == 0)
 	{
 		SDL_LogWarn(SDL_LOG_CATEGORY_APPLICATION, "Wrecks: no data/%s, or nothing in it", relative_path);
 		SDL_free(text);
 		free_building(building, NULL);
-		return;
+		return -1;
 	}
 	wreck_model_finish(building->model);
 	wrecks->physics = world;
@@ -560,13 +567,13 @@ void wrecks_place(wrecks_t *wrecks, b3WorldId world, objects_t *objects, const t
 	// were put up
 	{
 		wreck_file_plaster_t *panels = SDL_malloc(sizeof(wreck_file_plaster_t) * PLASTER_PANELS_MAX);
-		int panel_count = panels != NULL ? wreck_file_read_plaster_text(text, origin, turn, 1.0f, panels, PLASTER_PANELS_MAX) : 0;
+		int panel_count = panels != NULL ? wreck_file_read_plaster_text(text, origin, turn, scale, panels, PLASTER_PANELS_MAX) : 0;
 
 		if (panel_count > 0)
 		{
 			building->plaster = plaster_create(&wrecks->plaster, building->model, panels, panel_count);
 		}
-		panel_count = panels != NULL ? wreck_file_read_tiles_text(text, origin, turn, 1.0f, panels, ROOF_TILES_PANELS_MAX) : 0;
+		panel_count = panels != NULL ? wreck_file_read_tiles_text(text, origin, turn, scale, panels, ROOF_TILES_PANELS_MAX) : 0;
 		if (panel_count > 0)
 		{
 			building->tiles = roof_tiles_create(&wrecks->tiles, world, building->model, panels, panel_count);
@@ -574,16 +581,39 @@ void wrecks_place(wrecks_t *wrecks, b3WorldId world, objects_t *objects, const t
 		SDL_free(panels);
 	}
 	SDL_free(text);
+	// Its own mesh, if it has one beside it: drawn instead of its pieces
+	{
+		size_t size = 0;
+		void *mesh;
+
+		SDL_snprintf(relative_path, sizeof(relative_path), "wrecks/%s.wmesh", name);
+		mesh = file_io_data_file_exists(relative_path) ? file_io_load_data_file(relative_path, &size) : NULL;
+		if (mesh != NULL && !wreck_skin_read(&building->skin, mesh, size, building->model, origin, turn, scale))
+		{
+			SDL_LogWarn(SDL_LOG_CATEGORY_APPLICATION, "Wrecks: data/%s could not be read: its pieces are drawn", relative_path);
+		}
+		SDL_free(mesh);
+	}
 	building->used = true;
 	building->placed_piece_count = building->model->piece_count;
 	for (int p = 0; p < building->placed_piece_count; p++)
 	{
 		building->piece_whole[p] = piece_half_length(&building->model->pieces[p]);
 	}
-	SDL_Log("Wrecks: %s placed at (%.1f, %.1f, %.1f): %d pieces, %d links, %d plaster bits, %d roof tiles%s", name, (double)x, (double)origin[1],
-		(double)z, building->model->piece_count, building->model->link_count, plaster_left(building->plaster), roof_tiles_on_roof(building->tiles),
+	SDL_Log("Wrecks: %s placed at (%.1f, %.1f, %.1f), scale %.2f: %d pieces, %d links, %d plaster bits, %d roof tiles, %d vertices of its own%s", name,
+		(double)origin[0], (double)origin[1], (double)origin[2], (double)scale, building->model->piece_count, building->model->link_count,
+		plaster_left(building->plaster), roof_tiles_on_roof(building->tiles), building->skin.vertex_count,
 		unread_lines > 0 ? " (some lines could not be read)" : "");
 	wrecks_update_objects(wrecks, objects, terrain);
+	return number;
+}
+
+void wrecks_place(wrecks_t *wrecks, b3WorldId world, objects_t *objects, const terrain_t *terrain, const char *name, float x, float z,
+	float yaw_radians)
+{
+	const float foot[3] = { x, terrain_sample_height_meters(terrain, x, z), z };
+
+	wrecks_place_at(wrecks, world, objects, terrain, name, foot, yaw_radians, 1.0f);
 }
 
 void wrecks_clear(wrecks_t *wrecks, objects_t *objects)
@@ -750,6 +780,22 @@ void wrecks_update_objects(wrecks_t *wrecks, objects_t *objects, const terrain_t
 
 		if (!building->used)
 		{
+			continue;
+		}
+		// (its own mesh drawn: no objects for its pieces; bound again to the
+		// parts of what was cut)
+		if (building->skin.vertex_count > 0)
+		{
+			if (wreck_skin_rebind(&building->skin, model))
+			{
+				building->skin_version++;
+			}
+			// (its shadow, in the near map's moving layer: drawn again while
+			// it moves, and once when it is new)
+			if (wreck_model_is_busy(model) || building->looks_steps < 2)
+			{
+				objects->moving_shadows = true;
+			}
 			continue;
 		}
 		// The pieces cut shorter this step (a piece cut off one of them is
@@ -1075,5 +1121,103 @@ void wrecks_draw_looks(const wrecks_t *wrecks, fragment_draw_t draw, void *user)
 	if (wrecks->fragments != NULL)
 	{
 		fragments_draw(wrecks->fragments, draw, user);
+	}
+}
+
+int wrecks_replace_plant(wrecks_t *wrecks, b3WorldId world, objects_t *objects, const terrain_t *terrain, int instance)
+{
+	const object_instance_t *object;
+	const object_type_t *type;
+	float foot[3];
+	char name[OBJECT_TYPE_NAME_LENGTH];
+	float yaw;
+	float scale;
+	int number;
+
+	if (instance < 0 || instance >= objects->instance_count)
+	{
+		return -1;
+	}
+	object = &objects->instances[instance];
+	if (object->type < 0 || object->type >= objects->types.type_count)
+	{
+		return -1;
+	}
+	type = &objects->types.types[object->type];
+	if (type->wreck[0] == '\0')
+	{
+		return -1;
+	}
+	SDL_strlcpy(name, type->wreck, sizeof(name));
+	foot[0] = object->x;
+	foot[1] = object->ground_height + object->lift_meters;
+	foot[2] = object->z;
+	yaw = object->yaw_radians;
+	scale = object->scale > 0.0f ? object->scale : 1.0f;
+	number = wrecks_place_at(wrecks, world, objects, terrain, name, foot, yaw, scale);
+	if (number >= 0)
+	{
+		SDL_Log("Wrecks: a %s replaced by its wreck (%s)", type->name, name);
+		objects_kill(objects, instance);
+	}
+	return number;
+}
+
+void wrecks_hit_plant(wrecks_t *wrecks, b3WorldId world, objects_t *objects, const terrain_t *terrain, int instance, float impulse)
+{
+	if (impulse >= wrecks->plant_impulse && instance >= 0 && instance < objects->instance_count)
+	{
+		wrecks_replace_plant(wrecks, world, objects, terrain, instance);
+	}
+}
+
+void wrecks_blast_plants(wrecks_t *wrecks, b3WorldId world, objects_t *objects, const terrain_t *terrain, const float position[3],
+	float kilograms)
+{
+	// A blast's push through a square meter at a distance (wreck.h's
+	// blast_impulse_per_kilogram, Sadovsky's: kilograms to the 2/3, falling
+	// off with the distance to blast_falloff_power): as far as it is
+	// enough
+	float near_impulse = wrecks->settings.blast_impulse_per_kilogram * SDL_powf(SDL_max(kilograms, 0.0f), 2.0f / 3.0f);
+	float falloff = SDL_max(wrecks->settings.blast_falloff_power, 0.1f);
+	float reach;
+	int replaced[WRECKS_MAX];
+	int replaced_count = 0;
+
+	if (kilograms <= 0.0f || wrecks->plant_impulse <= 0.0f)
+	{
+		return;
+	}
+	reach = SDL_powf(near_impulse / wrecks->plant_impulse, 1.0f / falloff);
+	for (int i = 0; i < objects->instance_count && replaced_count < WRECKS_MAX; i++)
+	{
+		const object_instance_t *object = &objects->instances[i];
+		float dx;
+		float dy;
+		float dz;
+		float distance;
+
+		if (object->type < 0 || object->type >= objects->types.type_count || objects->types.types[object->type].wreck[0] == '\0')
+		{
+			continue;
+		}
+		dx = object->x - position[0];
+		dz = object->z - position[2];
+		if (dx * dx + dz * dz > reach * reach)
+		{
+			continue;
+		}
+		// (to its trunk, a meter up)
+		dy = object->ground_height + object->lift_meters + 1.0f - position[1];
+		distance = SDL_max(SDL_sqrtf(dx * dx + dy * dy + dz * dz), 0.5f);
+		if (near_impulse / SDL_powf(distance, falloff) >= wrecks->plant_impulse)
+		{
+			replaced[replaced_count++] = i;
+		}
+	}
+	// (from the last: a killed object does not move the ones before it)
+	for (int n = replaced_count - 1; n >= 0; n--)
+	{
+		wrecks_replace_plant(wrecks, world, objects, terrain, replaced[n]);
 	}
 }

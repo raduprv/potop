@@ -208,26 +208,35 @@ from an older version get their terrain difference baked in once).
   before any code (changing terrain and water, coarse navigation grid,
   currents pushing swimmers, events back to the game).
 
-## Destructible trees in the game (Nov 2026: tried in WreckingBall)
+## Destructible trees and houses in the game (Dec 2026: in, first pass)
 
-A copacator tree as a wreck (tools/potop_plant --wreck: logs, links and its
-own mesh riding them, .wmesh). For the map, besides what WreckingBall does:
-- A tree damaged past some share (found by trying: broken links, or the
-  mass no longer where it grew) stops being drawn as an impostor at a
-  distance: its own mesh, moved by its pieces, at every distance.
-- Fallen bits (branches and twigs off a tree) have a time to live and go
-  after it (faded or sunk into the ground), so a map does not keep tens of
-  thousands of them. Once lying still they leave the physics (no bodies)
-  and are not drawn into the global shadow map (only the near one, if
-  any).
-- Only near trees (near the player, or hit) get a wreck model at all; the
-  rest stay plain objects until something reaches them.
-- A hit tree is swapped for its wreck seamlessly: the .wmesh is the same
-  mesh as the .pobj (same recipe and seed), so hide the object (and its trunk
-  capsule), put the wreck where it stood (the .wreck reader needs the
-  instance's scale), draw the skinned mesh; back to the plain object once it
-  settles with nothing broken. Wind sway: the skinned shader learns it, or
-  it fades out at the swap.
+Done (Dec 1): wrecks read through side_projects/common (wreck_file,
+wreck_skin, plaster, roof_tiles, fragments); a building wears its plaster
+and tiles in the game, what breaks off lies in a pool of its own (never
+objects) and goes after fragment_seconds; engine/wreck_looks.c draws them
+and the skins (a tree's own mesh, its pieces get no objects), skins cast
+into the near shadow's moving layer. A plant type with `wreck = NAME`
+(objects.ini) is replaced by data/wrecks/NAME.wreck, as big and turned as
+it was, when a blast's push through a square meter where it stands, or a
+bullet's mass times speed, reaches data/wreck.ini's [plants] impulse
+(newton seconds, found by trying). Agreed: no swapping back; houses stay
+wrecks all along.
+
+Still to do, in the order agreed:
+- A LOD for a wreck tree far away (now the whole skin at every distance).
+- Fire on the wrecks in the game, last (WreckingBall's particles).
+- Fallen twigs and branches of a wreck tree: a time to live, out of the
+  physics once still (WreckingBall's [trees] fallen_seconds/volume and its
+  landing/self softness: not in the game's wreck.ini yet).
+- The skins drawn at the physics' steps: their pieces are not
+  interpolated as the objects' are (a falling tree may judder at high frame
+  rates); plaster and tiles follow at the steps too.
+- A bullet's hit on a wreck (casts, not bodies: the wreck feels none).
+- Dust puffs (the fragments' host has no particles yet).
+- The game's wood: old_wood on every piece; WreckingBall's carved oak
+  boards and house_timber beams, grain along the piece.
+- Wind sway on a wreck tree, and the seasons (its pictures are the
+  .wmesh's own, summer).
 - Seasons out of the global clock: a season per object (and maybe per
   region of the map), so a map can have several at once; the wreck copy of
   a tree takes its object's.

@@ -314,6 +314,7 @@ void explosives_explode(explosives_t *explosives, session_t *session, world_t *w
 	{
 		float at[3] = { position[0], SDL_max(position[1], ground + 0.1f), position[2] };
 
+		wrecks_blast_plants(&world->wrecks, world->physics.world, &world->objects, &world->terrain, at, type->kilograms);
 		wrecks_blast(&world->wrecks, at, type->kilograms);
 	}
 	// The flash, the fire and the smoke

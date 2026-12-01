@@ -524,6 +524,11 @@ static bool apply_key(object_types_t *types, object_type_t *type, bool in_defaul
 	{
 		return parse_float(value, &type->harvest_regrow_hours);
 	}
+	if (SDL_strcmp(key, "wreck") == 0)
+	{
+		SDL_strlcpy(type->wreck, value, sizeof(type->wreck));
+		return true;
+	}
 	if (SDL_strcmp(key, "harvest_change_object") == 0)
 	{
 		SDL_strlcpy(type->harvest_change_object, value, sizeof(type->harvest_change_object));

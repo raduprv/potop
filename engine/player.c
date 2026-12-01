@@ -310,7 +310,19 @@ void player_update_weapons(player_t *player, session_t *session, world_t *world,
 		projectiles_world.now = world->elapsed_seconds;
 		projectiles_world.wind[0] = SDL_cosf(wind) * wind_speed;
 		projectiles_world.wind[1] = SDL_sinf(wind) * wind_speed;
+		int hits_before = session->projectiles.hit_count;
+
 		projectiles_update(&session->projectiles, seconds, &projectiles_world);
+		// (a plant with a wreck hit hard enough: replaced by it)
+		for (int h = hits_before; h < session->projectiles.hit_count; h++)
+		{
+			const projectile_hit_t *hit = &session->projectiles.hits[h];
+
+			if (hit->kind == PROJECTILE_HIT_OBJECT)
+			{
+				wrecks_hit_plant(&world->wrecks, world->physics.world, &world->objects, &world->terrain, hit->instance, hit->impulse);
+			}
+		}
 	}
 }
 

@@ -173,6 +173,11 @@ typedef struct
 	float flood_recover_seconds;   // 0: flattened for good
 	// Damage: intact -> damaged -> destroyed
 	float damage_newtons;          // 0: unbreakable
+	// A breakable stand-in (data/wrecks/NAME.wreck, wrecks.h; empty: none):
+	// hit hard enough (data/wreck.ini's [plants]), the object goes and the
+	// wreck takes its place, as big and turned as it was (a tree from
+	// tools/potop_plant --wreck, its own mesh beside it)
+	char wreck[OBJECT_TYPE_NAME_LENGTH];
 	char damaged_model_path[OBJECT_TYPE_PATH_LENGTH];   // empty: none
 	char destroyed_model_path[OBJECT_TYPE_PATH_LENGTH];
 	int damaged_model;             // index into objects_t.models, -1 if none

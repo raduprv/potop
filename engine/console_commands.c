@@ -1013,6 +1013,7 @@ void console_run_command(console_t *console, potop_t *potop, const char *line, c
 				// (a little back from what it hit, towards the eye)
 				float at[3] = { cast.point[0] - direction.x * 0.2f, cast.point[1] - direction.y * 0.2f, cast.point[2] - direction.z * 0.2f };
 
+				wrecks_blast_plants(&potop->world.wrecks, potop->world.physics.world, &potop->world.objects, &potop->world.terrain, at, kilograms);
 				wrecks_blast(&potop->world.wrecks, at, kilograms);
 			}
 			return;

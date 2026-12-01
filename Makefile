@@ -43,7 +43,7 @@ GAME_SOURCES = $(wildcard game/*.c)
 BOX3D_SOURCES = $(wildcard third_party/box3d/src/*.c)
 # The side projects' shared code the engine uses too (side_projects/common:
 # reading .wreck files, a building's plaster and tiles)
-COMMON_SOURCES = side_projects/common/wreck_file.c side_projects/common/fragments.c side_projects/common/plaster.c side_projects/common/roof_tiles.c
+COMMON_SOURCES = side_projects/common/wreck_file.c side_projects/common/wreck_skin.c side_projects/common/fragments.c side_projects/common/plaster.c side_projects/common/roof_tiles.c
 ENGINE_OBJECTS = $(ENGINE_SOURCES:engine/%.c=build/%.o) $(BOX3D_SOURCES:third_party/box3d/src/%.c=build/box3d/%.o) build/bc7enc.o \
 	$(COMMON_SOURCES:side_projects/common/%.c=build/common/%.o)
 EDITOR_OBJECTS = $(EDITOR_SOURCES:editor/%.c=build/editor/%.o)

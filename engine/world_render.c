@@ -633,6 +633,7 @@ static void render_frame(world_t *world, camera_t *camera, const world_render_op
 			if (pass != NULL)
 			{
 				objects_render_shadow(&world->objects, pass);
+				wreck_looks_render_shadow(&world->wreck_looks, pass);
 				if (!world->actors_hidden)
 				{
 					actors_render_shadow(&world->actors, pass, &world->near_shadow);

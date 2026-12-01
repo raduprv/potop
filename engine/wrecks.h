@@ -43,6 +43,7 @@
 #include "roof_tiles.h"
 #include "terrain.h"
 #include "wreck.h"
+#include "wreck_skin.h"
 
 #define WRECKS_MAX 16
 #define WRECKS_NAME_LENGTH 64
@@ -68,6 +69,12 @@ typedef struct
 	bool piece_moving[WRECK_PIECES_MAX];
 	int looks_steps;                            // steps since it was placed (its plaster and tiles settle the first WRECKS_SETTLE_STEPS)
 	plaster_t *plaster;                         // its plaster, NULL if none
+	// Its own mesh (data/wrecks/NAME.wmesh beside it: a tree's), drawn
+	// instead of its pieces (which then get no objects at all); its
+	// version goes up each time it is bound again (pieces cut)
+	wreck_skin_t skin;
+	int skin_version;
+	float scale;                                // as placed (1: the file's meters)
 	roof_tiles_t *tiles;                        // its roof tiles, NULL if none
 } wrecks_building_t;
 
@@ -105,6 +112,11 @@ typedef struct wrecks_s
 	int projectile_count;
 	float blasts[FRAGMENTS_TRACKED_MAX][4];
 	int blast_count;
+	// [plants] impulse: a plant object with a wreck (object_types.h) hit
+	// with this many newton seconds (a bullet's mass times its speed; a
+	// blast's push through a square meter where it stands) is replaced by
+	// it; less leaves it as it is (it stays a plant: wind, impostor)
+	float plant_impulse;
 } wrecks_t;
 
 // Reads data/wreck.ini (the model's numbers, as side_projects/damage's
@@ -119,6 +131,23 @@ void wrecks_draw_looks(const wrecks_t *wrecks, fragment_draw_t draw, void *user)
 // turned yaw (radians) round the vertical; its number, -1 if it cannot be
 void wrecks_place(wrecks_t *wrecks, b3WorldId world, objects_t *objects, const terrain_t *terrain, const char *name, float x, float z,
 	float yaw_radians);
+// The same at a height (its foot's) and a scale (a tree standing for a
+// plant object as big as it was: wrecks_replace_plant)
+int wrecks_place_at(wrecks_t *wrecks, b3WorldId world, objects_t *objects, const terrain_t *terrain, const char *name, const float foot[3],
+	float yaw_radians, float scale);
+
+// A plant object (its index in objects) with a wreck replaced by it: the
+// object goes, the wreck stands where it stood, as big and turned; the
+// wreck's number, -1 if it has none or there is no room
+int wrecks_replace_plant(wrecks_t *wrecks, b3WorldId world, objects_t *objects, const terrain_t *terrain, int instance);
+// A hit of so many newton seconds on an object: a plant with a wreck,
+// replaced by it if it is enough ([plants] impulse)
+void wrecks_hit_plant(wrecks_t *wrecks, b3WorldId world, objects_t *objects, const terrain_t *terrain, int instance, float impulse);
+// A blast's push on the plants with a wreck round it: those it pushes hard
+// enough replaced by theirs (call it before wrecks_blast, which then
+// breaks them)
+void wrecks_blast_plants(wrecks_t *wrecks, b3WorldId world, objects_t *objects, const terrain_t *terrain, const float position[3],
+	float kilograms);
 
 // Every building taken away (its bodies and its objects)
 void wrecks_clear(wrecks_t *wrecks, objects_t *objects);

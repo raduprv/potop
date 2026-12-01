@@ -356,6 +356,7 @@ static void keep_hit(projectiles_t *projectiles, const projectile_t *projectile,
 	hit->zone = ACTOR_ZONE_BODY;
 	hit->bone = -1;
 	hit->damage = projectile->damage * speed_squared / (projectile->muzzle_speed * projectile->muzzle_speed);
+	hit->impulse = projectile->mass_kilograms * SDL_sqrtf(speed_squared);
 	hit->damage_type = projectile->damage_type;
 	hit->ammo = projectile->ammo;
 	hit->owner = projectile->owner;

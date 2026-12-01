@@ -52,6 +52,7 @@ typedef struct
 	actor_zone_t zone;             // where on it (the game: a head shot)
 	int bone;
 	float damage;                  // its damage at the muzzle, as the energy left goes
+	float impulse;                 // newton seconds: its mass times its speed when it hit (0: a blast's)
 	damage_type_t damage_type;     // what kind (damage.h)
 	int ammo;                      // weapons.ini's ammo it was (-1: none: a blast's)
 	int owner;                     // who fired it (the caller's number: -1 the player)

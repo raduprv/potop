@@ -129,7 +129,7 @@ bool wreck_skin_read(wreck_skin_t *skin, const void *data, size_t size, const wr
 		// (version 1's vertices had no partner)
 		size_t vertex_size = header[0] == 1 ? sizeof(wreck_skin_vertex_t) - sizeof(uint32_t) : sizeof(wreck_skin_vertex_t);
 
-		for (uint32_t m = 0; m < material_count; m++)
+		for (uint32_t m = 0; m < material_count && m < WRECK_SKIN_MATERIALS_MAX; m++)
 		{
 			skin->pictures[m][WRECK_SKIN_PICTURE_NAME - 1] = '\0';
 			index_total += skin->index_counts[m];
