@@ -300,6 +300,7 @@ wb_tiles_t *wb_tiles_create(const wb_world_t *world, const wreck_model_t *model,
 			}
 		}
 	}
+	SDL_Log("Tiles: %d on the roof", tiles->on_roof);
 	return tiles;
 }
 
@@ -614,7 +615,8 @@ static bool at_rest(const tile_t *tile)
 // oldest of those down and still goes at once; none such: the limit waits)
 static void follow_loose(wb_tiles_t *tiles, wb_world_t *world, wb_debris_t *debris, wb_particles_t *particles, float seconds)
 {
-	int most = SDL_max(world->tiles_loose_most, 1);
+	// (0 or less: no limit)
+	int most = world->tiles_loose_most > 0 ? world->tiles_loose_most : tiles->count + 1;
 
 	for (int i = 0; i < tiles->loose_count && tiles->loose_count > most; i++)
 	{

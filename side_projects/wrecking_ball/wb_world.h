@@ -138,7 +138,7 @@ typedef struct
 	float tiles_hole_scale;            // a ball through the roof knocks loose tiles this many times its radius round where it went
 	float tiles_shatter_speed;         // a loose tile stopped short by this much (meters a second) in a step breaks
 	float tiles_moved_meters;          // a tile moved this far off where it was put up, with what holds it, comes loose
-	int tiles_loose_most;              // loose at once at most (the oldest of those down and still goes)
+	int tiles_loose_most;              // loose at once at most (the oldest of those down and still goes; 0: no limit)
 	float tiles_linger_seconds;        // a loose tile down on the ground and still lies there this long, then goes
 	bool tiles_textured;               // their pictures are on the GPU
 	uint32_t tiles_shard_color;        // lying and broken: one color, the pictures' mean
