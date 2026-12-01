@@ -36,11 +36,13 @@ typedef struct
 	float floor_normal[3];             // which way what is under it faces (steep: it slides off, does not lie there)
 	bool floor_known;                  // floor_height looked up yet
 	bool lying;
+	float lying_seconds;               // how long it has lain (the world's debris_seconds: it sinks into the ground and goes)
 } wb_shard_t;
 
 typedef struct
 {
 	wb_shard_t shards[WB_DEBRIS_MAX];
+	wb_shard_t compacted[WB_DEBRIS_MAX]; // (where those still lying are gathered, when some go)
 	int count;
 	int oldest;                        // once full: the next one written over
 	int next_checked;                  // the lying ones are looked at again from here

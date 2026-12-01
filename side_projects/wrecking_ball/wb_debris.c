@@ -11,6 +11,7 @@
 #define RECHECKS_PER_FRAME 256         // lying shards looked at again a frame
 #define STEEPEST_LYING 0.82f            // what is under a shard steeper than this (its normal's up, about 35 degrees) it slides off
 #define SLIDE_SPEED 1.5f                // sliding off a slope at least this fast (meters a second)
+#define SINK_SECONDS 1.5f               // the last of a shard's time lying: sinking out of sight
 #define BOUNCE_SPEED 1.5f              // coming down faster than this (meters a second) it bounces
 #define SHARDS_PER_PIECE_MAX 24
 
@@ -423,6 +424,7 @@ void wb_debris_place(wb_debris_t *debris, const wb_world_t *world, const float p
 void wb_debris_update(wb_debris_t *debris, const wb_world_t *world, float seconds)
 {
 	int rays = 0;
+	bool any_gone = false;
 
 	if (seconds <= 0.0f)
 	{
@@ -434,8 +436,15 @@ void wb_debris_update(wb_debris_t *debris, const wb_world_t *world, float second
 		float turn[4];
 		float bottom;
 
+		// Lying: for a while, then sinking out of sight, then gone
 		if (shard->lying)
 		{
+			shard->lying_seconds += seconds;
+			if (world->debris_seconds > 0.0f && shard->lying_seconds > world->debris_seconds - SINK_SECONDS)
+			{
+				shard->position[1] -= (2.0f * shard->half_extents[1] + 0.02f) / SINK_SECONDS * seconds;
+				any_gone = any_gone || shard->lying_seconds > world->debris_seconds;
+			}
 			continue;
 		}
 		if (!shard->floor_known)
@@ -541,6 +550,25 @@ void wb_debris_update(wb_debris_t *debris, const wb_world_t *world, float second
 				}
 			}
 		}
+	}
+	// Those lain their time out of the list (in order, the oldest first)
+	if (any_gone)
+	{
+		int kept = 0;
+
+		for (int i = 0; i < debris->count; i++)
+		{
+			const wb_shard_t *shard = &debris->shards[(debris->count == WB_DEBRIS_MAX ? debris->oldest + i : i) % WB_DEBRIS_MAX];
+
+			if (!(shard->lying && world->debris_seconds > 0.0f && shard->lying_seconds > world->debris_seconds))
+			{
+				debris->compacted[kept++] = *shard;
+			}
+		}
+		SDL_memcpy(debris->shards, debris->compacted, sizeof(wb_shard_t) * (size_t)kept);
+		debris->count = kept;
+		debris->oldest = 0;
+		debris->next_checked = 0;
 	}
 }
 

@@ -123,6 +123,7 @@ typedef struct
 	wreck_settings_t settings;
 	float tree_landing_softness;       // the ground's softness under trees ([trees] landing_softness), < 0: as for the rest
 	float tree_self_softness;          // a tree's fall on its own loose pieces ([trees] self_softness), < 0: as for the rest
+	float debris_seconds;              // a shard lies this long, then sinks out of sight and goes ([looks] debris_seconds; 0: for good)
 	// Plaster's numbers ([plaster]: wb_plaster.h)
 	float plaster_cell_size;           // meters: a panel's bits, each falling by itself
 	float plaster_crack_meters;        // two bits held by different pieces pulled this much apart: both fall

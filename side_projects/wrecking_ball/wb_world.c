@@ -230,6 +230,11 @@ bool wb_world_set_setting(void *user, const char *section, const char *key, cons
 		}
 		return true;
 	}
+	if (SDL_strcmp(section, "looks") == 0 && SDL_strcmp(key, "debris_seconds") == 0)
+	{
+		world->debris_seconds = (float)SDL_atof(value);
+		return true;
+	}
 	if (SDL_strcmp(section, "looks") == 0 || SDL_strcmp(section, "cuts") == 0 || SDL_strcmp(section, "interface") == 0)
 	{
 		return true;
@@ -249,6 +254,7 @@ bool wb_world_create(wb_world_t *world, const char *settings_path)
 	wreck_settings_default(&world->settings);
 	world->tree_landing_softness = -1.0f;
 	world->tree_self_softness = -1.0f;
+	world->debris_seconds = 20.0f;
 	world->plaster_cell_size = 0.2f;
 	world->plaster_crack_meters = 0.01f;
 	world->plaster_blast_reach = 2.5f;
