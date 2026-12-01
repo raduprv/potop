@@ -69,6 +69,13 @@ typedef struct
 	float pose_from[WRECK_PIECES_MAX][7];
 	float pose_to[WRECK_PIECES_MAX][7];
 	bool piece_moving[WRECK_PIECES_MAX];
+	// Each group's rest (wrecks_t's rest_*): how long it has been barely
+	// moving, the body that was (a group's number is used again), and its
+	// own sleep threshold before it was let sleep through its jitter (0:
+	// not raised)
+	float group_still_seconds[WRECK_PIECES_MAX];
+	b3BodyId group_still_body[WRECK_PIECES_MAX];
+	float group_sleep_threshold[WRECK_PIECES_MAX];
 	int looks_steps;                            // steps since it was placed (its plaster and tiles settle the first WRECKS_SETTLE_STEPS)
 	plaster_t *plaster;                         // its plaster, NULL if none
 	// Its own mesh (data/wrecks/NAME.wmesh beside it: a tree's), drawn
@@ -121,6 +128,19 @@ typedef struct wrecks_s
 	// blast's push through a square meter where it stands) is replaced by
 	// it; less leaves it as it is (it stays a plant: wind, impostor)
 	float plant_impulse;
+	// [plants] landing_softness, self_softness: a wreck with leaves (a
+	// plant's) lands this softly instead of as [model] says (-1: as it says)
+	float plant_landing_softness;
+	float plant_self_softness;
+	// [rest]: a loose group barely moving (under speed m/s and spin rad/s)
+	// for seconds is let sleep anyway (its sleep threshold raised to
+	// threshold m/s), so that a board jittering where it lies keeps no
+	// heap awake; moving again (twice as fast), it gets its own back.
+	// seconds 0: never
+	float rest_speed;
+	float rest_spin;
+	float rest_seconds;
+	float rest_threshold;
 	// Goes up whenever what the plaster, the tiles and the fragments look
 	// like changed (wreck_looks.c gathers them again only then)
 	int looks_generation;

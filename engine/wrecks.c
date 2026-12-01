@@ -66,6 +66,28 @@ static bool read_settings_key(void *user, const char *section, const char *key, 
 	{
 		return ini_value_to_float(value, &wrecks->plant_impulse);
 	}
+	if (SDL_strcmp(section, "plants") == 0 && SDL_strcmp(key, "landing_softness") == 0)
+	{
+		return ini_value_to_float(value, &wrecks->plant_landing_softness);
+	}
+	if (SDL_strcmp(section, "plants") == 0 && SDL_strcmp(key, "self_softness") == 0)
+	{
+		return ini_value_to_float(value, &wrecks->plant_self_softness);
+	}
+	if (SDL_strcmp(section, "rest") == 0)
+	{
+		float *values[4] = { &wrecks->rest_speed, &wrecks->rest_spin, &wrecks->rest_seconds, &wrecks->rest_threshold };
+		const char *keys[4] = { "speed", "spin", "seconds", "threshold" };
+
+		for (int k = 0; k < 4; k++)
+		{
+			if (SDL_strcmp(key, keys[k]) == 0)
+			{
+				return ini_value_to_float(value, values[k]);
+			}
+		}
+		return false;
+	}
 	if (SDL_strcmp(section, "looks") == 0 && SDL_strcmp(key, "fragment_seconds") == 0)
 	{
 		return wrecks->fragments != NULL && ini_value_to_float(value, &wrecks->fragments->seconds);
@@ -118,6 +140,12 @@ void wrecks_initialize(wrecks_t *wrecks)
 	plaster_settings_default(&wrecks->plaster);
 	roof_tiles_settings_default(&wrecks->tiles);
 	wrecks->plant_impulse = 60.0f;
+	wrecks->plant_landing_softness = -1.0f;
+	wrecks->plant_self_softness = -1.0f;
+	wrecks->rest_speed = 0.05f;
+	wrecks->rest_spin = 0.5f;
+	wrecks->rest_seconds = 2.0f;
+	wrecks->rest_threshold = 2.0f;
 	wrecks->physics = b3_nullWorldId;
 	wrecks->fragments = SDL_calloc(1, sizeof(fragments_t));
 	if (wrecks->fragments != NULL)
@@ -565,6 +593,23 @@ int wrecks_place_at(wrecks_t *wrecks, b3WorldId world, objects_t *objects, const
 		free_building(building, NULL);
 		return -1;
 	}
+	// (a plant's: what it falls on as soft as [plants] says, the ground and
+	// its own fallen wood, as WreckingBall's trees)
+	{
+		wreck_file_leaf_t leaf;
+
+		if (wreck_file_read_leaves_text(text, origin, turn, scale, &leaf, 1) > 0)
+		{
+			if (wrecks->plant_landing_softness >= 0.0f)
+			{
+				building->model->settings.landing_softness = SDL_min(wrecks->plant_landing_softness, 1.0f);
+			}
+			if (wrecks->plant_self_softness >= 0.0f)
+			{
+				building->model->settings.self_softness = SDL_min(wrecks->plant_self_softness, 1.0f);
+			}
+		}
+	}
 	wreck_model_finish(building->model);
 	wrecks->physics = world;
 	wrecks->terrain = terrain;
@@ -809,9 +854,73 @@ static void drop_fallen(wrecks_t *wrecks)
 	}
 }
 
+// The loose groups that barely move, jittering where they lie (contacts
+// that never quite settle), let sleep anyway: Box3D puts a heap to sleep
+// only when all of it is still, so one such board keeps hundreds awake
+static void let_rest(wrecks_t *wrecks, float step_seconds)
+{
+	if (wrecks->rest_seconds <= 0.0f)
+	{
+		return;
+	}
+	for (int b = 0; b < WRECKS_MAX; b++)
+	{
+		wrecks_building_t *building = &wrecks->buildings[b];
+		wreck_model_t *model = building->model;
+
+		if (!building->used)
+		{
+			continue;
+		}
+		for (int g = 0; g < WRECK_PIECES_MAX; g++)
+		{
+			const wreck_group_t *group = &model->groups[g];
+			float speed;
+			float spin;
+
+			if (!group->used || group->anchored || !b3Body_IsValid(group->body))
+			{
+				continue;
+			}
+			// (a group made anew under this number: a body of its own)
+			if (!B3_ID_EQUALS(group->body, building->group_still_body[g]))
+			{
+				building->group_still_body[g] = group->body;
+				building->group_still_seconds[g] = 0.0f;
+				building->group_sleep_threshold[g] = 0.0f;
+			}
+			if (!b3Body_IsAwake(group->body))
+			{
+				continue;
+			}
+			speed = b3Length(b3Body_GetLinearVelocity(group->body));
+			spin = b3Length(b3Body_GetAngularVelocity(group->body));
+			if (speed < wrecks->rest_speed && spin < wrecks->rest_spin)
+			{
+				building->group_still_seconds[g] += step_seconds;
+				if (building->group_still_seconds[g] >= wrecks->rest_seconds && building->group_sleep_threshold[g] <= 0.0f)
+				{
+					building->group_sleep_threshold[g] = b3Body_GetSleepThreshold(group->body);
+					b3Body_SetSleepThreshold(group->body, wrecks->rest_threshold);
+				}
+				continue;
+			}
+			building->group_still_seconds[g] = 0.0f;
+			// (moving again for real: its own threshold back, so that it
+			// does not fall asleep halfway down)
+			if (building->group_sleep_threshold[g] > 0.0f && (speed > 2.0f * wrecks->rest_speed || spin > 2.0f * wrecks->rest_spin))
+			{
+				b3Body_SetSleepThreshold(group->body, building->group_sleep_threshold[g]);
+				building->group_sleep_threshold[g] = 0.0f;
+			}
+		}
+	}
+}
+
 void wrecks_after_step(wrecks_t *wrecks, float step_seconds)
 {
 	drop_fallen(wrecks);
+	let_rest(wrecks, step_seconds);
 	for (int b = 0; b < WRECKS_MAX; b++)
 	{
 		if (wrecks->buildings[b].used && wreck_model_is_busy(wrecks->buildings[b].model))
