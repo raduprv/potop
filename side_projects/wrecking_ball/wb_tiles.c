@@ -14,7 +14,8 @@
 #define TILE_SETTLE_UPDATES 30          // a building settles this many updates after it is put up
 #define TILE_KILOGRAMS_A_CUBIC_METER 1900.0f
 #define TILE_FRICTION 0.6f
-#define TILE_REST_SPEED 0.2f            // a loose tile slower than this, a while loose: left lying
+#define TILE_REST_SPEED 0.2f            // a loose tile slower than this (meters a second), a while loose: left lying
+#define TILE_REST_TURNING 0.5f          // and turning slower than this (radians a second)
 #define TILE_REST_AFTER_SECONDS 1.5f
 #define TILE_ON_GROUND_METERS 0.35f     // a loose tile's middle this near the ground: down (only then out of the physics)
 #define TILE_KNOCK_SPEED 3.0f           // a loose tile at least this fast may knock off a tile it slides over
@@ -600,16 +601,24 @@ static bool on_ground(const wb_world_t *world, const tile_t *tile)
 	return tile->position[1] - wb_world_terrain_height(world, tile->position[0], tile->position[2]) < TILE_ON_GROUND_METERS;
 }
 
+// Whether a loose tile is still, or near enough: not moving, not turning
+static bool at_rest(const tile_t *tile)
+{
+	return b3Body_IsValid(tile->body) && b3Length(b3Body_GetLinearVelocity(tile->body)) < TILE_REST_SPEED
+		&& b3Length(b3Body_GetAngularVelocity(tile->body)) < TILE_REST_TURNING;
+}
+
 // The loose tiles: moved by the physics; on the ground, broken where they
 // hit it hard, left lying when they rest; knocking off what they slide
-// over; too many loose, the oldest of those down left lying
+// over; too many loose, the oldest of those down and still left lying (none
+// moving: the limit waits)
 static void follow_loose(wb_tiles_t *tiles, wb_world_t *world, wb_debris_t *debris, wb_particles_t *particles, float seconds)
 {
 	int most = SDL_max(world->tiles_loose_most, 1);
 
 	for (int i = 0; i < tiles->loose_count && tiles->loose_count > most; i++)
 	{
-		if (on_ground(world, &tiles->tiles[tiles->loose[i]]))
+		if (on_ground(world, &tiles->tiles[tiles->loose[i]]) && at_rest(&tiles->tiles[tiles->loose[i]]))
 		{
 			finish_loose(tiles, world, tiles->loose[i], false, debris, particles);
 			i--;
@@ -648,7 +657,7 @@ static void follow_loose(wb_tiles_t *tiles, wb_world_t *world, wb_debris_t *debr
 			continue;
 		}
 		tile->last_speed = speed;
-		if (down && tile->loose_seconds > TILE_REST_AFTER_SECONDS && speed < TILE_REST_SPEED)
+		if (down && tile->loose_seconds > TILE_REST_AFTER_SECONDS && at_rest(tile))
 		{
 			finish_loose(tiles, world, index, false, debris, particles);
 			i--;
