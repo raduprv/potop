@@ -2709,23 +2709,36 @@ typedef struct
 	int count;
 } walker_planes_t;
 
+// Whether a body is a breakable building's piece (or group of pieces) the
+// walker meets as a wall or stands on: standing ones, and loose ones too
+// heavy to kick away (wreck.h: they carry no slot)
+static bool walker_meets_wreck(b3BodyId body)
+{
+	return wreck_body_model(body) != NULL && (b3Body_GetType(body) != b3_dynamicBody || b3Body_GetMass(body) >= WALKER_LIGHT_KILOGRAMS);
+}
+
 static bool walker_collect_plane(b3ShapeId shape, const b3PlaneResult *planes, int plane_count, void *context)
 {
 	walker_planes_t *collected = context;
-	int slot = slot_of_body(b3Shape_GetBody(shape));
+	b3BodyId body_id = b3Shape_GetBody(shape);
+	int slot = slot_of_body(body_id);
 	const physics_body_t *body;
 
 	// The ground is the caller's; light loose things get kicked away, not
 	// leaned on. Heavier ones stop it and are pushed meanwhile: it follows
-	// as fast as they give way (a big log, broadside, hardly at all)
-	if (slot < 0 || slot >= collected->physics->body_capacity || !collected->physics->bodies[slot].used)
+	// as fast as they give way (a big log, broadside, hardly at all). A
+	// breakable building's pieces stop it as walls do
+	if (!walker_meets_wreck(body_id))
 	{
-		return true;
-	}
-	body = &collected->physics->bodies[slot];
-	if (body->kind == PHYSICS_BODY_DYNAMIC && body->mass < WALKER_LIGHT_KILOGRAMS)
-	{
-		return true;
+		if (slot < 0 || slot >= collected->physics->body_capacity || !collected->physics->bodies[slot].used)
+		{
+			return true;
+		}
+		body = &collected->physics->bodies[slot];
+		if (body->kind == PHYSICS_BODY_DYNAMIC && body->mass < WALKER_LIGHT_KILOGRAMS)
+		{
+			return true;
+		}
 	}
 	for (int p = 0; p < plane_count && collected->count < WALKER_PLANES_MAX; p++)
 	{
@@ -3746,9 +3759,10 @@ bool physics_walker_ground(physics_t *physics, float x, float z, float feet_heig
 		{
 			continue;
 		}
-		// (the ground's own tiles are the terrain: the caller has that)
+		// (the ground's own tiles are the terrain: the caller has that; a
+		// breakable building's floor is stood on as any other)
 		slot = slot_of_body(b3Shape_GetBody(result.shapeId));
-		if (slot < 0 || slot >= physics->body_capacity || !physics->bodies[slot].used)
+		if ((slot < 0 || slot >= physics->body_capacity || !physics->bodies[slot].used) && !walker_meets_wreck(b3Shape_GetBody(result.shapeId)))
 		{
 			continue;
 		}

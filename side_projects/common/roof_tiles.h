@@ -77,6 +77,10 @@ void roof_tiles_free(roof_tiles_t *tiles);
 // Tiles still on the roof, and loose (bodies in the physics)
 int roof_tiles_on_roof(const roof_tiles_t *tiles);
 int roof_tiles_loose(const roof_tiles_t *tiles);
+// Whether any loose tile still needs its updates: awake in the physics,
+// waiting its turn to become a body, or down on the ground (lingering);
+// those asleep on a roof or a beam need none
+bool roof_tiles_moving(const roof_tiles_t *tiles, const fragments_host_t *host);
 
 // After a step of seconds of the model's physics; projectiles: what is
 // thrown about now

@@ -117,6 +117,9 @@ typedef struct wrecks_s
 	// blast's push through a square meter where it stands) is replaced by
 	// it; less leaves it as it is (it stays a plant: wind, impostor)
 	float plant_impulse;
+	// Goes up whenever what the plaster, the tiles and the fragments look
+	// like changed (wreck_looks.c gathers them again only then)
+	int looks_generation;
 } wrecks_t;
 
 // Reads data/wreck.ini (the model's numbers, as side_projects/damage's

@@ -604,6 +604,7 @@ int wrecks_place_at(wrecks_t *wrecks, b3WorldId world, objects_t *objects, const
 		(double)origin[0], (double)origin[1], (double)origin[2], (double)scale, building->model->piece_count, building->model->link_count,
 		plaster_left(building->plaster), roof_tiles_on_roof(building->tiles), building->skin.vertex_count,
 		unread_lines > 0 ? " (some lines could not be read)" : "");
+	wrecks->looks_generation++;
 	wrecks_update_objects(wrecks, objects, terrain);
 	return number;
 }
@@ -630,6 +631,7 @@ void wrecks_clear(wrecks_t *wrecks, objects_t *objects)
 		fragments_clear(wrecks->fragments);
 	}
 	wrecks->blast_count = 0;
+	wrecks->looks_generation++;
 }
 
 void wrecks_shutdown(wrecks_t *wrecks, objects_t *objects)
@@ -715,19 +717,25 @@ static void update_looks(wrecks_t *wrecks, float step_seconds)
 		plaster_blasts(building->plaster, &wrecks->plaster, blasts, wrecks->blast_count, wrecks->fragments);
 		roof_tiles_blasts(building->tiles, &wrecks->tiles, blasts, wrecks->blast_count, wrecks->fragments);
 		fragments_watch(wrecks->fragments, b, building->model, blasts, wrecks->blast_count, &host);
+		// (only while something moves, is thrown or blows up, or the
+		// building still settles; loose tiles asleep on a roof need nothing)
 		lively = wreck_model_is_busy(building->model) || building->looks_steps < WRECKS_SETTLE_STEPS || wrecks->projectile_count > 0
-			|| roof_tiles_loose(building->tiles) > 0 || wrecks->blast_count > 0;
+			|| wrecks->blast_count > 0 || roof_tiles_moving(building->tiles, &host);
 		building->looks_steps++;
-		if (lively)
+		if (lively && (building->plaster != NULL || building->tiles != NULL))
 		{
 			plaster_update(building->plaster, &wrecks->plaster, building->model, wrecks->projectiles, wrecks->projectile_count, wrecks->fragments,
 				&host);
 			roof_tiles_update(building->tiles, &wrecks->tiles, building->model, wrecks->projectiles, wrecks->projectile_count, wrecks->fragments,
 				&host, step_seconds);
+			wrecks->looks_generation++;
 		}
 	}
 	wrecks->blast_count = 0;
-	fragments_update(wrecks->fragments, &host, step_seconds);
+	if (fragments_update(wrecks->fragments, &host, step_seconds))
+	{
+		wrecks->looks_generation++;
+	}
 }
 
 void wrecks_after_step(wrecks_t *wrecks, float step_seconds)

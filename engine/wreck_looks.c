@@ -298,6 +298,7 @@ bool wreck_looks_create(wreck_looks_t *looks, objects_t *objects, wrecks_t *wrec
 	}
 	wrecks->plaster.textured = load_pictures(objects, &looks->materials[FRAGMENT_PICTURES_PLASTER], plaster);
 	wrecks->tiles.textured = load_pictures(objects, &looks->materials[FRAGMENT_PICTURES_TILES], tiles);
+	looks->gathered_generation = -1;
 	looks->created = true;
 	return true;
 }
@@ -460,17 +461,23 @@ void wreck_looks_prepare(wreck_looks_t *looks, const wrecks_t *wrecks)
 	uint32_t counts[WRECK_LOOKS_MATERIALS * FRAGMENT_SHAPE_COUNT];
 	uint32_t total = 0;
 
-	looks->instance_count = 0;
 	if (!looks->created)
 	{
 		return;
 	}
 	prepare_skins(looks, wrecks);
+	// (nothing changed since: the instances up there already, as they were)
+	if (wrecks->looks_generation == looks->gathered_generation)
+	{
+		return;
+	}
+	looks->instance_count = 0;
 	SDL_zeroa(looks->draw_count);
 	looks->gathered_count = 0;
 	wrecks_draw_looks(wrecks, gather, looks);
 	if (looks->gathered_count == 0)
 	{
+		looks->gathered_generation = wrecks->looks_generation;
 		return;
 	}
 	// By material, then shape: one draw each
@@ -513,6 +520,7 @@ void wreck_looks_prepare(wreck_looks_t *looks, const wrecks_t *wrecks)
 	}
 	gpu_upload_buffer(looks->instance_buffer, 0, looks->sorted, sizeof(float) * INSTANCE_FLOATS * (size_t)looks->gathered_count);
 	looks->instance_count = looks->gathered_count;
+	looks->gathered_generation = wrecks->looks_generation;
 }
 
 void wreck_looks_render_shadow(const wreck_looks_t *looks, SDL_GPURenderPass *pass)
@@ -605,7 +613,7 @@ void wreck_looks_draw(wreck_looks_t *looks, SDL_GPURenderPass *pass, const rende
 			SDL_GPUBufferBinding buffers[2];
 			SDL_GPUBufferBinding index_binding;
 
-			if (looks->draw_count[m][s] == 0)
+			if (looks->draw_count[m][s] == 0 || looks->instance_count == 0 || looks->instance_buffer == NULL)
 			{
 				continue;
 			}

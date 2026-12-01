@@ -725,14 +725,15 @@ void fragments_place(fragments_t *fragments, const fragments_host_t *host, const
 	fragment->lying = true;
 }
 
-void fragments_update(fragments_t *fragments, const fragments_host_t *host, float seconds)
+bool fragments_update(fragments_t *fragments, const fragments_host_t *host, float seconds)
 {
 	int rays = 0;
 	bool any_gone = false;
+	bool moved = false;
 
-	if (seconds <= 0.0f)
+	if (seconds <= 0.0f || fragments->count == 0)
 	{
-		return;
+		return false;
 	}
 	for (int i = 0; i < fragments->count; i++)
 	{
@@ -748,11 +749,13 @@ void fragments_update(fragments_t *fragments, const fragments_host_t *host, floa
 			fragment->lying_seconds += seconds;
 			if (fragments->seconds > 0.0f && fragment->lying_seconds > life - SINK_SECONDS)
 			{
+				moved = true;
 				fragment->position[1] -= (2.0f * fragment->half_extents[1] + 0.02f) / SINK_SECONDS * seconds;
 				any_gone = any_gone || fragment->lying_seconds > life;
 			}
 			continue;
 		}
+		moved = true;
 		if (!fragment->floor_known)
 		{
 			if (rays < RAYS_PER_UPDATE)
@@ -847,6 +850,7 @@ void fragments_update(fragments_t *fragments, const fragments_host_t *host, floa
 
 			if (floor_height < fragment->floor_height - 0.03f)
 			{
+				moved = true;
 				fragment->floor_height = floor_height;
 				fragment->lying = false;
 				random_rotation(fragments, fragment->rotation);
@@ -875,7 +879,9 @@ void fragments_update(fragments_t *fragments, const fragments_host_t *host, floa
 		fragments->count = kept;
 		fragments->oldest = 0;
 		fragments->next_checked = 0;
+		moved = true;
 	}
+	return moved;
 }
 
 void fragments_draw(const fragments_t *fragments, fragment_draw_t draw, void *user)

@@ -79,6 +79,8 @@ typedef struct
 	uint32_t draw_first[WRECK_LOOKS_MATERIALS][FRAGMENT_SHAPE_COUNT];
 	uint32_t draw_count[WRECK_LOOKS_MATERIALS][FRAGMENT_SHAPE_COUNT];
 	int instance_count;                // drawn this frame
+	int gathered_generation;           // the wrecks' looks_generation they were gathered at (-1: never)
+	int colors_before;                 // (plain colors made by then)
 } wreck_looks_t;
 
 // The pipeline, the shapes' meshes and the pictures (from the objects'

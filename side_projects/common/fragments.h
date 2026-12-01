@@ -185,7 +185,8 @@ void fragments_throw(fragments_t *fragments, const float position[3], const floa
 void fragments_place(fragments_t *fragments, const fragments_host_t *host, const float position[3], const float rotation[4],
 	const float half_extents[3], uint32_t color, fragment_shape_t shape, int pictures, float picture_meters);
 
-void fragments_update(fragments_t *fragments, const fragments_host_t *host, float seconds);
+// Whether any moved, sank or went (what is drawn changed)
+bool fragments_update(fragments_t *fragments, const fragments_host_t *host, float seconds);
 void fragments_draw(const fragments_t *fragments, fragment_draw_t draw, void *user);
 
 #endif

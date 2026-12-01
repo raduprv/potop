@@ -953,6 +953,30 @@ int roof_tiles_loose(const roof_tiles_t *tiles)
 	return tiles != NULL ? tiles->loose_count : 0;
 }
 
+bool roof_tiles_moving(const roof_tiles_t *tiles, const fragments_host_t *host)
+{
+	if (tiles == NULL)
+	{
+		return false;
+	}
+	if (tiles->waiting_count > 0)
+	{
+		return true;
+	}
+	for (int i = 0; i < tiles->loose_count; i++)
+	{
+		const tile_t *tile = &tiles->tiles[tiles->loose[i]];
+
+		// (awake in the physics, or down on the ground: its linger counting)
+		if ((b3Body_IsValid(tile->body) && b3Body_IsAwake(tile->body))
+			|| tile->position[1] - host->ground_height(host->user, tile->position[0], tile->position[2]) < TILE_ON_GROUND_METERS)
+		{
+			return true;
+		}
+	}
+	return false;
+}
+
 void roof_tiles_update(roof_tiles_t *tiles, const roof_tiles_settings_t *settings, const wreck_model_t *model,
 	const fragments_projectile_t *projectiles, int projectile_count, fragments_t *fragments, const fragments_host_t *host, float seconds)
 {
