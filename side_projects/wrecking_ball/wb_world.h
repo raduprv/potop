@@ -115,6 +115,7 @@ typedef struct
 	int skin_pieces_bound;             // its pieces when the vertices were last bound to them (more: some were cut)
 	struct wb_plaster_s *plaster;      // its plaster (only looks: wb_plaster.h), NULL if none
 	struct wb_tiles_s *tiles;          // its roof tiles (wb_tiles.h), NULL if none
+	float *lying_seconds;              // a tree's: each piece, how long the loose bit it is in has lain still (NULL: not a tree)
 } wb_building_t;
 
 typedef struct
@@ -123,6 +124,8 @@ typedef struct
 	wreck_settings_t settings;
 	float tree_landing_softness;       // the ground's softness under trees ([trees] landing_softness), < 0: as for the rest
 	float tree_self_softness;          // a tree's fall on its own loose pieces ([trees] self_softness), < 0: as for the rest
+	float tree_fallen_seconds;         // a bit fallen off a tree, lying still this long, goes ([trees] fallen_seconds; 0: never)
+	float tree_fallen_volume;          // only those this small (cubic meters: twigs and branches, not a trunk) ([trees] fallen_volume)
 	float debris_seconds;              // a shard lies this long, then sinks out of sight and goes ([looks] debris_seconds; 0: for good)
 	// Plaster's numbers ([plaster]: wb_plaster.h)
 	float plaster_cell_size;           // meters: a panel's bits, each falling by itself

@@ -143,6 +143,16 @@ bool wb_world_set_setting(void *user, const char *section, const char *key, cons
 	wb_world_t *world = user;
 
 	// (ours: how soft what trees alone fall on is)
+	if (SDL_strcmp(section, "trees") == 0 && SDL_strcmp(key, "fallen_seconds") == 0)
+	{
+		world->tree_fallen_seconds = (float)SDL_atof(value);
+		return true;
+	}
+	if (SDL_strcmp(section, "trees") == 0 && SDL_strcmp(key, "fallen_volume") == 0)
+	{
+		world->tree_fallen_volume = (float)SDL_atof(value);
+		return true;
+	}
 	if (SDL_strcmp(section, "trees") == 0 && (SDL_strcmp(key, "landing_softness") == 0 || SDL_strcmp(key, "self_softness") == 0))
 	{
 		float softness = (float)SDL_atof(value);
@@ -255,6 +265,8 @@ bool wb_world_create(wb_world_t *world, const char *settings_path)
 	world->tree_landing_softness = -1.0f;
 	world->tree_self_softness = -1.0f;
 	world->debris_seconds = 20.0f;
+	world->tree_fallen_seconds = 20.0f;
+	world->tree_fallen_volume = 0.3f;
 	world->plaster_cell_size = 0.2f;
 	world->plaster_crack_meters = 0.01f;
 	world->plaster_blast_reach = 2.5f;
@@ -325,6 +337,8 @@ static void free_building(wb_building_t *building)
 	building->plaster = NULL;
 	wb_tiles_free(building->tiles);
 	building->tiles = NULL;
+	SDL_free(building->lying_seconds);
+	building->lying_seconds = NULL;
 	SDL_free(building->skin_vertices);
 	SDL_free(building->skin_indices);
 	SDL_free(building->skin_anchors);
@@ -1390,6 +1404,81 @@ static void tell_models_of_water(wb_world_t *world)
 	}
 }
 
+// A piece's volume (cubic meters)
+static float piece_volume(const wreck_piece_t *piece)
+{
+	if (piece->shape == WRECK_PIECE_LOG)
+	{
+		float radius = 0.5f * (piece->radius_start + piece->radius_end);
+
+		return SDL_PI_F * radius * radius * 2.0f * piece->half_length;
+	}
+	return 8.0f * piece->half_extents.x * piece->half_extents.y * piece->half_extents.z;
+}
+
+// A tree's loose bits: each lying still counts its time (its pieces do);
+// a small one lain fallen_seconds out of the model for good
+static void put_away_fallen(wb_world_t *world, wb_building_t *building, float step_seconds)
+{
+	static float volumes[WRECK_PIECES_MAX];
+	static bool still[WRECK_PIECES_MAX];
+	wreck_model_t *model = building->model;
+
+	if (building->lying_seconds == NULL)
+	{
+		building->lying_seconds = SDL_calloc(WRECK_PIECES_MAX, sizeof(float));
+		if (building->lying_seconds == NULL)
+		{
+			return;
+		}
+	}
+	for (int g = 0; g < model->piece_count; g++)
+	{
+		volumes[g] = 0.0f;
+	}
+	for (int p = 0; p < model->piece_count; p++)
+	{
+		int g = model->pieces[p].group;
+
+		if (g != WRECK_GONE && g >= 0 && g < model->piece_count)
+		{
+			volumes[g] += piece_volume(&model->pieces[p]);
+		}
+	}
+	for (int g = 0; g < model->piece_count; g++)
+	{
+		const wreck_group_t *group = &model->groups[g];
+
+		still[g] = volumes[g] > 0.0f && !group->anchored && b3Body_IsValid(group->body)
+			&& (!b3Body_IsAwake(group->body)
+				|| (b3Length(b3Body_GetLinearVelocity(group->body)) < 0.1f && b3Length(b3Body_GetAngularVelocity(group->body)) < 0.3f));
+	}
+	for (int p = 0; p < model->piece_count; p++)
+	{
+		int g = model->pieces[p].group;
+
+		if (g == WRECK_GONE || g < 0 || g >= model->piece_count || !still[g])
+		{
+			building->lying_seconds[p] = 0.0f;
+			continue;
+		}
+		building->lying_seconds[p] += step_seconds;
+		if (building->lying_seconds[p] > world->tree_fallen_seconds && volumes[g] < world->tree_fallen_volume)
+		{
+			// (the whole bit, every piece of it)
+			for (int q = p; q < model->piece_count; q++)
+			{
+				if (model->pieces[q].group == g)
+				{
+					wreck_model_drop_piece(model, q);
+					building->lying_seconds[q] = 0.0f;
+				}
+			}
+			still[g] = false;
+		}
+	}
+}
+
 void wb_world_step(wb_world_t *world)
 {
 	const float step_seconds = 1.0f / (float)WB_WORLD_STEPS_PER_SECOND;
@@ -1550,6 +1639,16 @@ void wb_world_step(wb_world_t *world)
 					}
 				}
 			}
+		}
+	}
+	// Trees' fallen bits (small ones), lying still a while, go
+	for (int b = 0; b < WB_BUILDINGS_MAX && world->tree_fallen_seconds > 0.0f; b++)
+	{
+		wb_building_t *building = &world->buildings[b];
+
+		if (building->used && building->leaves != NULL)
+		{
+			put_away_fallen(world, building, step_seconds);
 		}
 	}
 	// Balls fallen off the world go
