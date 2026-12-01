@@ -856,6 +856,7 @@ static void render_frame(world_t *world, camera_t *camera, const world_render_op
 		trace_mark("grass");
 		terrain_renderer_prepare_draw(&world->renderer, &world->terrain, camera, &world->lit_render);
 		water_renderer_prepare(&world->water_renderer, &world->water, &world->terrain, camera, &world->lit_render);
+		wreck_looks_prepare(&world->wreck_looks, &world->wrecks);
 		gpu_flush_uploads();
 		trace_mark("uploads flushed");
 		world->scene_target.world_scene = true;
@@ -875,6 +876,8 @@ static void render_frame(world_t *world, camera_t *camera, const world_render_op
 		gpu_timer_begin(&world->gpu_timer, GPU_PASS_OBJECTS);
 		objects_draw(&world->objects, pass, &world->lit_render, &world->shadow, &world->near_shadow,
 			world->renderer.materials.variation_texture, (float)world->elapsed_seconds);
+		wreck_looks_draw(&world->wreck_looks, pass, &world->lit_render, &world->shadow, &world->near_shadow,
+			world->renderer.materials.variation_texture);
 		{
 			char objects_drawn[64];
 

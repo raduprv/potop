@@ -34,7 +34,8 @@ static void default_looks(wrecks_t *wrecks)
 }
 
 // [looks]: wood_albedo, wood_normal, wood_orm, wood_meters (and brick_,
-// glass_); [cuts]: steps, vanish_meters; every other section is the model's
+// glass_), fragment_seconds; [cuts]: steps, vanish_meters; [plaster] and
+// [tiles] (plaster.h, roof_tiles.h); every other section is the model's
 static bool read_settings_key(void *user, const char *section, const char *key, const char *value)
 {
 	wrecks_t *wrecks = user;
@@ -51,6 +52,18 @@ static bool read_settings_key(void *user, const char *section, const char *key, 
 			return ini_value_to_float(value, &wrecks->vanish_meters);
 		}
 		return false;
+	}
+	if (SDL_strcmp(section, "plaster") == 0)
+	{
+		return plaster_settings_set(&wrecks->plaster, key, value);
+	}
+	if (SDL_strcmp(section, "tiles") == 0)
+	{
+		return roof_tiles_settings_set(&wrecks->tiles, key, value);
+	}
+	if (SDL_strcmp(section, "looks") == 0 && SDL_strcmp(key, "fragment_seconds") == 0)
+	{
+		return wrecks->fragments != NULL && ini_value_to_float(value, &wrecks->fragments->seconds);
 	}
 	if (SDL_strcmp(section, "looks") == 0)
 	{
@@ -97,6 +110,15 @@ void wrecks_initialize(wrecks_t *wrecks)
 	default_looks(wrecks);
 	wrecks->cut_steps = 6;
 	wrecks->vanish_meters = 0.12f;
+	plaster_settings_default(&wrecks->plaster);
+	roof_tiles_settings_default(&wrecks->tiles);
+	wrecks->physics = b3_nullWorldId;
+	wrecks->fragments = SDL_calloc(1, sizeof(fragments_t));
+	if (wrecks->fragments != NULL)
+	{
+		fragments_clear(wrecks->fragments);
+		wrecks->fragments->seconds = 20.0f;
+	}
 	if (!ini_parse_data_file("wreck.ini", read_settings_key, wrecks))
 	{
 		SDL_Log("Wrecks: no data/wreck.ini, the model's own numbers");
@@ -409,6 +431,48 @@ static int piece_type(wrecks_t *wrecks, objects_t *objects, const wreck_piece_t 
 }
 
 // ---------------------------------------------------------------------------
+// What the fragments ask of the world (fragments.h)
+
+static float host_ground_height(void *user, float x, float z)
+{
+	const wrecks_t *wrecks = user;
+
+	return wrecks->terrain != NULL ? terrain_sample_height_meters(wrecks->terrain, x, z) : 0.0f;
+}
+
+static bool host_cast_down(void *user, const float origin[3], float length, float hit[3], float normal[3])
+{
+	const wrecks_t *wrecks = user;
+	b3RayResult result;
+
+	if (!b3World_IsValid(wrecks->physics))
+	{
+		return false;
+	}
+	result = b3World_CastRayClosest(wrecks->physics, (b3Vec3){ origin[0], origin[1], origin[2] }, (b3Vec3){ 0.0f, -length, 0.0f },
+		b3DefaultQueryFilter());
+	if (!result.hit)
+	{
+		return false;
+	}
+	hit[0] = result.point.x;
+	hit[1] = result.point.y;
+	hit[2] = result.point.z;
+	normal[0] = result.normal.x;
+	normal[1] = result.normal.y;
+	normal[2] = result.normal.z;
+	return true;
+}
+
+static void make_host(const wrecks_t *wrecks, fragments_host_t *host)
+{
+	host->user = (void *)wrecks;
+	host->ground_height = host_ground_height;
+	host->cast_down = host_cast_down;
+	host->dust = NULL;
+}
+
+// ---------------------------------------------------------------------------
 // The buildings
 
 static void take_objects(wrecks_building_t *building, objects_t *objects)
@@ -434,6 +498,8 @@ static void free_building(wrecks_building_t *building, objects_t *objects)
 	{
 		take_objects(building, objects);
 	}
+	plaster_free(building->plaster);
+	roof_tiles_free(building->tiles);
 	if (building->model != NULL)
 	{
 		wreck_model_destroy(building->model);
@@ -480,22 +546,43 @@ void wrecks_place(wrecks_t *wrecks, b3WorldId world, objects_t *objects, const t
 	SDL_snprintf(relative_path, sizeof(relative_path), "wrecks/%s.wreck", name);
 	text = file_io_load_data_file(relative_path, NULL);
 	read = text != NULL && wreck_file_read_text(text, building->model, origin, turn, &unread_lines);
-	SDL_free(text);
 	if (!read || building->model->piece_count == 0)
 	{
 		SDL_LogWarn(SDL_LOG_CATEGORY_APPLICATION, "Wrecks: no data/%s, or nothing in it", relative_path);
+		SDL_free(text);
 		free_building(building, NULL);
 		return;
 	}
 	wreck_model_finish(building->model);
+	wrecks->physics = world;
+	wrecks->terrain = terrain;
+	// What it wears: its plaster and roof tiles, given to the pieces as they
+	// were put up
+	{
+		wreck_file_plaster_t *panels = SDL_malloc(sizeof(wreck_file_plaster_t) * PLASTER_PANELS_MAX);
+		int panel_count = panels != NULL ? wreck_file_read_plaster_text(text, origin, turn, panels, PLASTER_PANELS_MAX) : 0;
+
+		if (panel_count > 0)
+		{
+			building->plaster = plaster_create(&wrecks->plaster, building->model, panels, panel_count);
+		}
+		panel_count = panels != NULL ? wreck_file_read_tiles_text(text, origin, turn, panels, ROOF_TILES_PANELS_MAX) : 0;
+		if (panel_count > 0)
+		{
+			building->tiles = roof_tiles_create(&wrecks->tiles, world, building->model, panels, panel_count);
+		}
+		SDL_free(panels);
+	}
+	SDL_free(text);
 	building->used = true;
 	building->placed_piece_count = building->model->piece_count;
 	for (int p = 0; p < building->placed_piece_count; p++)
 	{
 		building->piece_whole[p] = piece_half_length(&building->model->pieces[p]);
 	}
-	SDL_Log("Wrecks: %s placed at (%.1f, %.1f, %.1f): %d pieces, %d links%s", name, (double)x, (double)origin[1], (double)z,
-		building->model->piece_count, building->model->link_count, unread_lines > 0 ? " (some lines could not be read)" : "");
+	SDL_Log("Wrecks: %s placed at (%.1f, %.1f, %.1f): %d pieces, %d links, %d plaster bits, %d roof tiles%s", name, (double)x, (double)origin[1],
+		(double)z, building->model->piece_count, building->model->link_count, plaster_left(building->plaster), roof_tiles_on_roof(building->tiles),
+		unread_lines > 0 ? " (some lines could not be read)" : "");
 	wrecks_update_objects(wrecks, objects, terrain);
 }
 
@@ -508,6 +595,18 @@ void wrecks_clear(wrecks_t *wrecks, objects_t *objects)
 			free_building(&wrecks->buildings[b], objects);
 		}
 	}
+	if (wrecks->fragments != NULL)
+	{
+		fragments_clear(wrecks->fragments);
+	}
+	wrecks->blast_count = 0;
+}
+
+void wrecks_shutdown(wrecks_t *wrecks, objects_t *objects)
+{
+	wrecks_clear(wrecks, objects);
+	SDL_free(wrecks->fragments);
+	wrecks->fragments = NULL;
 }
 
 int wrecks_count(const wrecks_t *wrecks)
@@ -558,6 +657,49 @@ void wrecks_take_hits(wrecks_t *wrecks, b3WorldId world)
 	}
 }
 
+// What the buildings wear and shed, after a step: the blasts since the last
+// one shaking plaster and tiles off, the pieces shattered to fragments,
+// plaster and tiles following what holds them (only where something
+// moves, or is thrown, or the building still settles: thousands of bits
+// on a building left alone cost nothing), the fragments falling and lying
+static void update_looks(wrecks_t *wrecks, float step_seconds)
+{
+	fragments_host_t host;
+	const float (*blasts)[4] = (const float (*)[4])wrecks->blasts;
+
+	if (wrecks->fragments == NULL)
+	{
+		return;
+	}
+	make_host(wrecks, &host);
+	for (int b = 0; b < WRECKS_MAX; b++)
+	{
+		wrecks_building_t *building = &wrecks->buildings[b];
+		bool lively;
+
+		if (!building->used)
+		{
+			fragments_watch(wrecks->fragments, b, NULL, blasts, 0, &host);
+			continue;
+		}
+		plaster_blasts(building->plaster, &wrecks->plaster, blasts, wrecks->blast_count, wrecks->fragments);
+		roof_tiles_blasts(building->tiles, &wrecks->tiles, blasts, wrecks->blast_count, wrecks->fragments);
+		fragments_watch(wrecks->fragments, b, building->model, blasts, wrecks->blast_count, &host);
+		lively = wreck_model_is_busy(building->model) || building->looks_steps < WRECKS_SETTLE_STEPS || wrecks->projectile_count > 0
+			|| roof_tiles_loose(building->tiles) > 0 || wrecks->blast_count > 0;
+		building->looks_steps++;
+		if (lively)
+		{
+			plaster_update(building->plaster, &wrecks->plaster, building->model, wrecks->projectiles, wrecks->projectile_count, wrecks->fragments,
+				&host);
+			roof_tiles_update(building->tiles, &wrecks->tiles, building->model, wrecks->projectiles, wrecks->projectile_count, wrecks->fragments,
+				&host, step_seconds);
+		}
+	}
+	wrecks->blast_count = 0;
+	fragments_update(wrecks->fragments, &host, step_seconds);
+}
+
 void wrecks_after_step(wrecks_t *wrecks, float step_seconds)
 {
 	for (int b = 0; b < WRECKS_MAX; b++)
@@ -578,6 +720,7 @@ void wrecks_after_step(wrecks_t *wrecks, float step_seconds)
 		}
 	}
 	wrecks->frame_index++;
+	update_looks(wrecks, step_seconds);
 }
 
 // A place that is a number (a piece thrown by a solve gone wrong would
@@ -855,6 +998,16 @@ void wrecks_blast(wrecks_t *wrecks, const float position[3], float kilograms)
 	{
 		return;
 	}
+	// (for the plaster, the tiles and the fragments, after the next step)
+	if (wrecks->blast_count < FRAGMENTS_TRACKED_MAX)
+	{
+		float *blast = wrecks->blasts[wrecks->blast_count++];
+
+		blast[0] = position[0];
+		blast[1] = position[1];
+		blast[2] = position[2];
+		blast[3] = kilograms;
+	}
 	for (int b = 0; b < WRECKS_MAX; b++)
 	{
 		if (wrecks->buildings[b].used)
@@ -873,6 +1026,12 @@ void wrecks_blast(wrecks_t *wrecks, const float position[3], float kilograms)
 
 void wrecks_add_projectile(wrecks_t *wrecks, b3BodyId body, float radius)
 {
+	if (wrecks->projectile_count < FRAGMENTS_TRACKED_MAX)
+	{
+		wrecks->projectiles[wrecks->projectile_count].body = body;
+		wrecks->projectiles[wrecks->projectile_count].radius = radius;
+		wrecks->projectile_count++;
+	}
 	for (int b = 0; b < WRECKS_MAX; b++)
 	{
 		if (wrecks->buildings[b].used)
@@ -884,11 +1043,37 @@ void wrecks_add_projectile(wrecks_t *wrecks, b3BodyId body, float radius)
 
 void wrecks_remove_projectile(wrecks_t *wrecks, b3BodyId body)
 {
+	for (int i = 0; i < wrecks->projectile_count; i++)
+	{
+		if (B3_ID_EQUALS(wrecks->projectiles[i].body, body))
+		{
+			wrecks->projectiles[i] = wrecks->projectiles[--wrecks->projectile_count];
+			break;
+		}
+	}
 	for (int b = 0; b < WRECKS_MAX; b++)
 	{
 		if (wrecks->buildings[b].used)
 		{
 			wreck_model_remove_projectile(wrecks->buildings[b].model, body);
 		}
+	}
+}
+
+void wrecks_draw_looks(const wrecks_t *wrecks, fragment_draw_t draw, void *user)
+{
+	for (int b = 0; b < WRECKS_MAX; b++)
+	{
+		const wrecks_building_t *building = &wrecks->buildings[b];
+
+		if (building->used)
+		{
+			plaster_draw(building->plaster, &wrecks->plaster, draw, user);
+			roof_tiles_draw(building->tiles, &wrecks->tiles, draw, user);
+		}
+	}
+	if (wrecks->fragments != NULL)
+	{
+		fragments_draw(wrecks->fragments, draw, user);
 	}
 }

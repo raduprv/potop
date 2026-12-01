@@ -155,6 +155,7 @@ bool world_create(world_t *world)
 	}
 	wrecks_initialize(&world->wrecks);
 	world->physics.wrecks = &world->wrecks;
+	wreck_looks_create(&world->wreck_looks, &world->objects, &world->wrecks);
 	layouts_load(&world->layouts, &world->objects.types);
 	world->navigation_overlay_seconds = -1e9;
 	return true;
@@ -187,6 +188,8 @@ void world_destroy(world_t *world)
 	if (world->renderers_created)
 	{
 		physics_destroy(&world->physics);
+		wrecks_shutdown(&world->wrecks, NULL);
+		wreck_looks_destroy(&world->wreck_looks);
 		actors_destroy(&world->actors);
 		navigation_destroy(&world->navigation);
 		SDL_free(world->navigation_overlay);

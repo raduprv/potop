@@ -22,7 +22,14 @@
 //
 // Pieces are numbered in the order they come, from 0; PIECE_B -1 is the
 // ground. MATERIAL: wood, brick, glass. TYPE: nails, mortar, foundation,
-// glazing, notch. A log lies along its own X.
+// glazing, notch. A log lies along its own X. (The whole form, [plaster]
+// and [tiles] too: side_projects/common/wreck_file.h, which reads it.)
+//
+// What a building wears is only looks, side_projects/common's: its plaster
+// (plaster.h) and its roof tiles (roof_tiles.h, bodies in the physics only
+// while knocked loose); what breaks off it lies about as fragments
+// (fragments.h), a pool of their own, never objects. wreck_looks.h draws
+// them all.
 
 #ifndef WRECKS_H
 #define WRECKS_H
@@ -30,12 +37,16 @@
 #include <stdbool.h>
 #include <stdint.h>
 
+#include "fragments.h"
 #include "objects.h"
+#include "plaster.h"
+#include "roof_tiles.h"
 #include "terrain.h"
 #include "wreck.h"
 
 #define WRECKS_MAX 16
 #define WRECKS_NAME_LENGTH 64
+#define WRECKS_SETTLE_STEPS 60
 
 typedef struct
 {
@@ -55,6 +66,9 @@ typedef struct
 	float pose_from[WRECK_PIECES_MAX][7];
 	float pose_to[WRECK_PIECES_MAX][7];
 	bool piece_moving[WRECK_PIECES_MAX];
+	int looks_steps;                            // steps since it was placed (its plaster and tiles settle the first WRECKS_SETTLE_STEPS)
+	plaster_t *plaster;                         // its plaster, NULL if none
+	roof_tiles_t *tiles;                        // its roof tiles, NULL if none
 } wrecks_building_t;
 
 typedef struct
@@ -76,11 +90,30 @@ typedef struct wrecks_s
 	float vanish_meters;
 	wrecks_building_t buildings[WRECKS_MAX];
 	int frame_index;                   // the physics' steps
+	// What the buildings wear and shed: [plaster], [tiles], and [looks]
+	// fragment_seconds (how long a fragment lies about; 0: for good)
+	plaster_settings_t plaster;
+	roof_tiles_settings_t tiles;
+	fragments_t *fragments;            // on the heap (big)
+	// Where they are: the physics' world and the ground (given when the
+	// first building is placed)
+	b3WorldId physics;
+	const terrain_t *terrain;
+	// The things thrown at the buildings (wrecks_add_projectile), and the
+	// blasts since the last step
+	fragments_projectile_t projectiles[FRAGMENTS_TRACKED_MAX];
+	int projectile_count;
+	float blasts[FRAGMENTS_TRACKED_MAX][4];
+	int blast_count;
 } wrecks_t;
 
 // Reads data/wreck.ini (the model's numbers, as side_projects/damage's
-// damage.ini, [looks] and [cuts])
+// damage.ini, [looks], [cuts], [plaster] and [tiles])
 void wrecks_initialize(wrecks_t *wrecks);
+void wrecks_shutdown(wrecks_t *wrecks, objects_t *objects);
+
+// Each plaster bit, roof tile and fragment as it is drawn (wreck_looks.h)
+void wrecks_draw_looks(const wrecks_t *wrecks, fragment_draw_t draw, void *user);
 
 // A building of data/wrecks/NAME.wreck placed on the ground at (x, z),
 // turned yaw (radians) round the vertical; its number, -1 if it cannot be

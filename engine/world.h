@@ -17,6 +17,7 @@
 #include "actors.h"
 #include "aurora.h"
 #include "burning.h"
+#include "wreck_looks.h"
 #include "wrecks.h"
 #include "clouds.h"
 #include "cloud_paint.h"
@@ -124,6 +125,7 @@ typedef struct
 	object_effects_t object_effects; // the fires and smoke the buildings carry (object_effects.h)
 	burning_t burning;             // the objects on fire (burning.h)
 	wrecks_t wrecks;               // the breakable buildings (wrecks.h)
+	wreck_looks_t wreck_looks;     // what they wear and shed, drawn (wreck_looks.h)
 	ground_footprints_t ground_footprints; // the ground under the buildings: no grass, no terrain drawn (ground_footprints.h)
 	aurora_t aurora;               // the northern lights (aurora.h): the game's (and the World window's) say
 	rain_t rain;                   // the rain as it is seen, and the rainbow (rain.h)
