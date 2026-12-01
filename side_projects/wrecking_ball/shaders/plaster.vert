@@ -31,7 +31,8 @@ void main()
 	vec3 from_middle;
 
 	// (w below -1.5: a solid's own pictures, laid on each face along its two
-	// axes there, the longer one across: a board's or a log's grain along it)
+	// axes there, the longer one down them: a board's or a log's grain along
+	// it)
 	if (in_instance_color.w < -1.5)
 	{
 		vec3 local = rotate_by_quaternion(vec4(-in_instance_rotation.xyz, in_instance_rotation.w), world_position - in_instance_position.xyz);
@@ -46,10 +47,12 @@ void main()
 
 		along_axis[along] = 1.0;
 		other_axis[other] = 1.0;
-		out_across = rotate_by_quaternion(in_instance_rotation, along_axis);
-		out_up = rotate_by_quaternion(in_instance_rotation, other_axis);
+		// (the wood's pictures have their grain down them: the longer axis
+		// along v, the other across)
+		out_across = rotate_by_quaternion(in_instance_rotation, other_axis);
+		out_up = rotate_by_quaternion(in_instance_rotation, along_axis);
 		out_face = world_normal;
-		out_uv = vec2(in_instance_color.x + local[along], -(in_instance_color.y + local[other])) * in_instance_color.z;
+		out_uv = vec2(in_instance_color.x + local[other], -(in_instance_color.y + local[along])) * in_instance_color.z;
 		out_world_position = world_position;
 		out_world_normal = world_normal;
 		out_light_position = light_view_projection * vec4(world_position + world_normal * 0.03, 1.0);
