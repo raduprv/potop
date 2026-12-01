@@ -75,6 +75,13 @@ typedef struct
 	// (wrecks_t's rest_seconds)
 	double impact_seconds;
 	double rested_seconds;
+	// Each group's settling (wrecks_t's settle_*): how long it has been
+	// barely moving, the body that was (a group's number is used again),
+	// and its own sleep threshold before it was let sleep through its
+	// jitter (0: not raised)
+	float group_still_seconds[WRECK_PIECES_MAX];
+	b3BodyId group_still_body[WRECK_PIECES_MAX];
+	float group_sleep_threshold[WRECK_PIECES_MAX];
 	int looks_steps;                            // steps since it was placed (its plaster and tiles settle the first WRECKS_SETTLE_STEPS)
 	plaster_t *plaster;                         // its plaster, NULL if none
 	// Its own mesh (data/wrecks/NAME.wmesh beside it: a tree's), drawn
@@ -137,6 +144,15 @@ typedef struct wrecks_s
 	// of rubble would stay awake); hit again, it wakes. 0: never (a chain
 	// of things knocking each other over that takes longer)
 	float rest_seconds;
+	// [rest] speed, spin, still_seconds, threshold: a loose group barely
+	// moving (under speed m/s and spin rad/s) for still_seconds is let
+	// sleep sooner (its sleep threshold raised to threshold m/s), so that
+	// small things (a barrel, a board) settle quickly; moving again (twice
+	// as fast), it gets its own back. still_seconds 0: never
+	float settle_speed;
+	float settle_spin;
+	float settle_seconds;
+	float settle_threshold;
 	double seconds;                             // the simulation's time, its steps summed
 	// Goes up whenever what the plaster, the tiles and the fragments look
 	// like changed (wreck_looks.c gathers them again only then)
