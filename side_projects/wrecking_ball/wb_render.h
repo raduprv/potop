@@ -115,14 +115,18 @@ typedef enum
 	WB_TEXTURED_SHARDS_RESERVED_5,
 	WB_TEXTURED_WOOD_BOX,              // a wooden box piece, with the wood's pictures (placing's w: WB_PLACING_SOLID)
 	WB_TEXTURED_WOOD_LOG,              // a wooden log (WB_MESH_PRISM, tapered)
+	WB_TEXTURED_TIMBER_BOX,            // a beam, with the timber's pictures (placing's w: WB_PLACING_SOLID_ACROSS)
+	WB_TEXTURED_TIMBER_LOG,
 } wb_textured_t;
 
-#define WB_PLACING_SOLID -2.0f         // placing's w for a solid's own pictures, on each face
+#define WB_PLACING_SOLID -2.0f         // placing's w for a solid's own pictures on each face, their grain down them (v)
+#define WB_PLACING_SOLID_ACROSS -3.0f  // the same, their grain across them (u)
 
 #define WB_PICTURES_PLASTER 0           // the sets of pictures: the plaster's, the tiles'
 #define WB_PICTURES_TILES 1
 #define WB_PICTURES_WOOD 2
-#define WB_PICTURE_SETS 3
+#define WB_PICTURES_TIMBER 3
+#define WB_PICTURE_SETS 4
 
 // A textured shape this frame; placing: where its middle is on its panel
 // (meters across and up), one over the meters its pictures cover, and how

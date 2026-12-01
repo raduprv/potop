@@ -675,9 +675,15 @@ static void load_plaster_pictures(wb_render_t *render, wb_world_t *world)
 			"props/textures/carved_oak_arm.png" };
 		uint32_t mean;
 
+		static const char *const timber[3] = { "props/textures/house_timber_color.png", "props/textures/house_timber_normal.png",
+			"props/textures/house_timber_arm.png" };
+
 		world->wood_textured = load_pictures(render, WB_PICTURES_WOOD, wood, &mean);
+		world->timber_textured = load_pictures(render, WB_PICTURES_TIMBER, timber, &mean);
 	}
 }
+
+#define BEAM_HALF_THICKNESS 0.035f     // a wooden box at least 7 cm thick every way is a beam (the timber's pictures), thinner a board
 
 static void draw_world(wb_render_t *render, const wb_world_t *world, const float *aim_point)
 {
@@ -707,6 +713,7 @@ static void draw_world(wb_render_t *render, const wb_world_t *world, const float
 			float placing[4];
 			uint32_t color;
 			bool wooden;
+			bool beam;
 
 			if (piece->crushed || wb_world_piece_fallen(model, p))
 			{
@@ -721,12 +728,15 @@ static void draw_world(wb_render_t *render, const wb_world_t *world, const float
 			rotation[2] = transform.q.v.z;
 			rotation[3] = transform.q.s;
 			color = scale_color(material_colors[piece->material], 0.88f + 0.24f * hash_unit((uint32_t)(b * WRECK_PIECES_MAX + p) * 2654435761u));
-			// (wood with its pictures, each piece its own place on them)
-			wooden = world->wood_textured && piece->material == WRECK_MATERIAL_WOOD;
+			// (wood with its pictures, each piece its own place on them: a
+			// beam or a log the timber's, a board the wood's)
+			beam = piece->shape == WRECK_PIECE_LOG
+				|| SDL_min(piece->half_extents.x, SDL_min(piece->half_extents.y, piece->half_extents.z)) >= BEAM_HALF_THICKNESS;
+			wooden = piece->material == WRECK_MATERIAL_WOOD && (beam ? world->timber_textured : world->wood_textured);
 			placing[0] = world->wood_texture_meters * hash_unit((uint32_t)(b * WRECK_PIECES_MAX + p) * 2246822519u);
 			placing[1] = world->wood_texture_meters * hash_unit((uint32_t)(b * WRECK_PIECES_MAX + p) * 3266489917u);
 			placing[2] = 1.0f / world->wood_texture_meters;
-			placing[3] = WB_PLACING_SOLID;
+			placing[3] = beam ? WB_PLACING_SOLID_ACROSS : WB_PLACING_SOLID;
 			if (piece_touched_by_fire(piece))
 			{
 				draw_burnt_piece(render, model, p, transform, color);
@@ -738,7 +748,7 @@ static void draw_world(wb_render_t *render, const wb_world_t *world, const float
 				scale[2] = piece->radius_start;
 				if (wooden)
 				{
-					wb_render_add_textured_tapered(render, WB_TEXTURED_WOOD_LOG, position, rotation, scale,
+					wb_render_add_textured_tapered(render, beam ? WB_TEXTURED_TIMBER_LOG : WB_TEXTURED_WOOD_LOG, position, rotation, scale,
 						piece->radius_end / SDL_max(piece->radius_start, 0.0001f), placing);
 				}
 				else
@@ -753,7 +763,7 @@ static void draw_world(wb_render_t *render, const wb_world_t *world, const float
 				scale[2] = piece->half_extents.z;
 				if (wooden)
 				{
-					wb_render_add_textured(render, WB_TEXTURED_WOOD_BOX, position, rotation, scale, placing);
+					wb_render_add_textured(render, beam ? WB_TEXTURED_TIMBER_BOX : WB_TEXTURED_WOOD_BOX, position, rotation, scale, placing);
 				}
 				else
 				{

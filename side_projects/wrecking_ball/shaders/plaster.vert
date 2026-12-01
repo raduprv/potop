@@ -47,12 +47,21 @@ void main()
 
 		along_axis[along] = 1.0;
 		other_axis[other] = 1.0;
-		// (the wood's pictures have their grain down them: the longer axis
-		// along v, the other across)
-		out_across = rotate_by_quaternion(in_instance_rotation, other_axis);
-		out_up = rotate_by_quaternion(in_instance_rotation, along_axis);
+		// (w -2: pictures with their grain down them, the longer axis along
+		// v; w -3: their grain across them, along u)
+		if (in_instance_color.w > -2.5)
+		{
+			out_across = rotate_by_quaternion(in_instance_rotation, other_axis);
+			out_up = rotate_by_quaternion(in_instance_rotation, along_axis);
+			out_uv = vec2(in_instance_color.x + local[other], -(in_instance_color.y + local[along])) * in_instance_color.z;
+		}
+		else
+		{
+			out_across = rotate_by_quaternion(in_instance_rotation, along_axis);
+			out_up = rotate_by_quaternion(in_instance_rotation, other_axis);
+			out_uv = vec2(in_instance_color.x + local[along], -(in_instance_color.y + local[other])) * in_instance_color.z;
+		}
 		out_face = world_normal;
-		out_uv = vec2(in_instance_color.x + local[other], -(in_instance_color.y + local[along])) * in_instance_color.z;
 		out_world_position = world_position;
 		out_world_normal = world_normal;
 		out_light_position = light_view_projection * vec4(world_position + world_normal * 0.03, 1.0);
