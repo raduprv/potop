@@ -9,6 +9,8 @@
 #define GRAVITY 9.81f
 #define RAYS_PER_FRAME 3000            // floors of new shards looked up a frame at most (the rest the next)
 #define RECHECKS_PER_FRAME 256         // lying shards looked at again a frame
+#define STEEPEST_LYING 0.82f            // what is under a shard steeper than this (its normal's up, about 35 degrees) it slides off
+#define SLIDE_SPEED 1.5f                // sliding off a slope at least this fast (meters a second)
 #define BOUNCE_SPEED 1.5f              // coming down faster than this (meters a second) it bounces
 #define SHARDS_PER_PIECE_MAX 24
 
@@ -356,17 +358,24 @@ void wb_debris_watch(wb_debris_t *debris, const wb_world_t *world, const float b
 	}
 }
 
-// The top of what is under a point (the ground if nothing)
-static float floor_under(const wb_world_t *world, const float position[3])
+// The top of what is under a point (the ground if nothing), and which way
+// it faces
+static float floor_under(const wb_world_t *world, const float position[3], float normal[3])
 {
 	const float down[3] = { 0.0f, -1.0f, 0.0f };
 	float hit[3];
 	float ground = wb_world_terrain_height(world, position[0], position[2]);
 
-	if (wb_world_cast_ray(world, position, down, SDL_max(position[1] - ground, 0.0f) + 0.5f, hit))
+	normal[0] = 0.0f;
+	normal[1] = 1.0f;
+	normal[2] = 0.0f;
+	if (wb_world_cast_ray_normal(world, position, down, SDL_max(position[1] - ground, 0.0f) + 0.5f, hit, normal) && hit[1] > ground)
 	{
-		return SDL_max(hit[1], ground);
+		return hit[1];
 	}
+	normal[0] = 0.0f;
+	normal[1] = 1.0f;
+	normal[2] = 0.0f;
 	return ground;
 }
 
@@ -401,13 +410,16 @@ void wb_debris_update(wb_debris_t *debris, const wb_world_t *world, float second
 		{
 			if (rays < RAYS_PER_FRAME)
 			{
-				shard->floor_height = floor_under(world, shard->position);
+				shard->floor_height = floor_under(world, shard->position, shard->floor_normal);
 				shard->floor_known = true;
 				rays++;
 			}
 			else
 			{
 				shard->floor_height = wb_world_terrain_height(world, shard->position[0], shard->position[2]);
+				shard->floor_normal[0] = 0.0f;
+				shard->floor_normal[1] = 1.0f;
+				shard->floor_normal[2] = 0.0f;
 			}
 		}
 		shard->velocity[1] -= GRAVITY * seconds;
@@ -428,7 +440,28 @@ void wb_debris_update(wb_debris_t *debris, const wb_world_t *world, float second
 		}
 		quaternion_normalize(shard->rotation);
 		bottom = shard->position[1] - shard->half_extents[1];
-		if (bottom <= shard->floor_height)
+		if (bottom <= shard->floor_height && shard->floor_known && shard->floor_normal[1] < STEEPEST_LYING)
+		{
+			// (come down on a slope too steep to lie on, a roof's: off down
+			// it, sliding, to come down again a little lower)
+			float downhill[3] = { shard->floor_normal[0], 0.0f, shard->floor_normal[2] };
+			float length = SDL_sqrtf(downhill[0] * downhill[0] + downhill[2] * downhill[2]);
+			float speed = SDL_max(SDL_sqrtf(shard->velocity[0] * shard->velocity[0] + shard->velocity[2] * shard->velocity[2]), SLIDE_SPEED);
+
+			shard->position[1] = shard->floor_height + shard->half_extents[1];
+			if (length > 1e-4f)
+			{
+				shard->velocity[0] = downhill[0] / length * speed;
+				shard->velocity[2] = downhill[2] / length * speed;
+			}
+			shard->velocity[1] = -speed * length / SDL_max(shard->floor_normal[1], 0.1f) * 0.5f;
+			for (int k = 0; k < 3; k++)
+			{
+				shard->spin[k] *= 0.8f;
+			}
+			shard->floor_known = false;
+		}
+		else if (bottom <= shard->floor_height)
 		{
 			if (shard->velocity[1] < -BOUNCE_SPEED)
 			{
@@ -462,7 +495,8 @@ void wb_debris_update(wb_debris_t *debris, const wb_world_t *world, float second
 		if (shard->lying)
 		{
 			float above[3] = { shard->position[0], shard->position[1] + shard->half_extents[1] + 0.02f, shard->position[2] };
-			float floor_height = floor_under(world, above);
+			float floor_normal[3];
+			float floor_height = floor_under(world, above, floor_normal);
 
 			if (floor_height < shard->floor_height - 0.03f)
 			{

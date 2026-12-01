@@ -31,6 +31,7 @@ typedef struct
 	float floor_height;                // where it comes down (the top of what is under it)
 	uint32_t color;
 	wb_mesh_t mesh;                    // a box (zeroed: WB_MESH_BOX), or one of the uneven shard slabs
+	float floor_normal[3];             // which way what is under it faces (steep: it slides off, does not lie there)
 	bool floor_known;                  // floor_height looked up yet
 	bool lying;
 } wb_shard_t;
