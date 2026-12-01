@@ -107,11 +107,22 @@ typedef enum
 	WB_TEXTURED_FLAKE_2,
 	WB_TEXTURED_BOX,                   // plaster's square bits
 	WB_TEXTURED_TILE,                  // a roof tile (WB_MESH_TILE)
+	WB_TEXTURED_SHARDS_RESERVED_0,     // (the shards, for wb_render_add_pictured)
+	WB_TEXTURED_SHARDS_RESERVED_1,
+	WB_TEXTURED_SHARDS_RESERVED_2,
+	WB_TEXTURED_SHARDS_RESERVED_3,
+	WB_TEXTURED_SHARDS_RESERVED_4,
+	WB_TEXTURED_SHARDS_RESERVED_5,
+	WB_TEXTURED_WOOD_BOX,              // a wooden box piece, with the wood's pictures (placing's w: WB_PLACING_SOLID)
+	WB_TEXTURED_WOOD_LOG,              // a wooden log (WB_MESH_PRISM, tapered)
 } wb_textured_t;
+
+#define WB_PLACING_SOLID -2.0f         // placing's w for a solid's own pictures, on each face
 
 #define WB_PICTURES_PLASTER 0           // the sets of pictures: the plaster's, the tiles'
 #define WB_PICTURES_TILES 1
-#define WB_PICTURE_SETS 2
+#define WB_PICTURES_WOOD 2
+#define WB_PICTURE_SETS 3
 
 // A textured shape this frame; placing: where its middle is on its panel
 // (meters across and up), one over the meters its pictures cover, and how
@@ -125,6 +136,9 @@ void wb_render_add_textured(wb_render_t *render, wb_textured_t shape, const floa
 // mesh is not among those drawn with it (draw it plain then)
 bool wb_render_add_pictured(wb_render_t *render, wb_mesh_t mesh, int set, const float position[3], const float rotation[4], const float scale[3],
 	const float placing[4]);
+// The same, tapered (a log: its radius at +x over its radius at -x)
+void wb_render_add_textured_tapered(wb_render_t *render, wb_textured_t shape, const float position[3], const float rotation[4], const float scale[3],
+	float taper, const float placing[4]);
 // A set's pictures: color, normal (OpenGL's, green up), ARM, RGBA. A set
 // without them is not drawn (but its shadows). false if one could not be made
 bool wb_render_set_pictures(wb_render_t *render, int set, const uint8_t *const pictures[3], const int sizes[3][2]);

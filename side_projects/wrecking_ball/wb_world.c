@@ -240,6 +240,13 @@ bool wb_world_set_setting(void *user, const char *section, const char *key, cons
 		}
 		return true;
 	}
+	if (SDL_strcmp(section, "looks") == 0 && SDL_strcmp(key, "wood_texture_meters") == 0)
+	{
+		float meters = (float)SDL_atof(value);
+
+		world->wood_texture_meters = meters > 0.05f ? meters : 0.05f;
+		return true;
+	}
 	if (SDL_strcmp(section, "looks") == 0 && SDL_strcmp(key, "debris_seconds") == 0)
 	{
 		world->debris_seconds = (float)SDL_atof(value);
@@ -265,6 +272,7 @@ bool wb_world_create(wb_world_t *world, const char *settings_path)
 	world->tree_landing_softness = -1.0f;
 	world->tree_self_softness = -1.0f;
 	world->debris_seconds = 20.0f;
+	world->wood_texture_meters = 1.0f;
 	world->tree_fallen_seconds = 20.0f;
 	world->tree_fallen_volume = 0.3f;
 	world->plaster_cell_size = 0.2f;

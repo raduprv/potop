@@ -5,7 +5,8 @@
 // The instance's color is no color here: x, y where the bit's middle is on
 // its panel (meters across and up), z one over the meters a picture
 // covers, w how the flake is turned about the face's out (radians; < 0: a
-// square, turned as the panel)
+// square, turned as the panel; below -1.5: a solid, its pictures on each of
+// its faces, as its own)
 
 #include "instance.glsl"
 
@@ -29,6 +30,32 @@ void main()
 	vec4 panel = in_instance_rotation;
 	vec3 from_middle;
 
+	// (w below -1.5: a solid's own pictures, laid on each face along its two
+	// axes there, the longer one across: a board's or a log's grain along it)
+	if (in_instance_color.w < -1.5)
+	{
+		vec3 local = rotate_by_quaternion(vec4(-in_instance_rotation.xyz, in_instance_rotation.w), world_position - in_instance_position.xyz);
+		vec3 facing = abs(in_normal);
+		int face = facing.x > facing.y ? (facing.x > facing.z ? 0 : 2) : (facing.y > facing.z ? 1 : 2);
+		int first = face == 0 ? 1 : 0;
+		int second = face == 2 ? 1 : 2;
+		int along = in_instance_scale[first] >= in_instance_scale[second] ? first : second;
+		int other = along == first ? second : first;
+		vec3 along_axis = vec3(0.0);
+		vec3 other_axis = vec3(0.0);
+
+		along_axis[along] = 1.0;
+		other_axis[other] = 1.0;
+		out_across = rotate_by_quaternion(in_instance_rotation, along_axis);
+		out_up = rotate_by_quaternion(in_instance_rotation, other_axis);
+		out_face = world_normal;
+		out_uv = vec2(in_instance_color.x + local[along], -(in_instance_color.y + local[other])) * in_instance_color.z;
+		out_world_position = world_position;
+		out_world_normal = world_normal;
+		out_light_position = light_view_projection * vec4(world_position + world_normal * 0.03, 1.0);
+		gl_Position = view_projection * vec4(world_position, 1.0);
+		return;
+	}
 	// (a flake is the panel turned a quarter round x, then its own way
 	// round y: undone, back to the panel's)
 	if (in_instance_color.w >= 0.0)

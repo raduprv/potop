@@ -22,7 +22,7 @@
 #define LIST_FIRE WB_MESH_COUNT
 #define LIST_SMOKE (WB_MESH_COUNT + 1)
 #define LIST_TEXTURED (WB_MESH_COUNT + 2)   // the textured shapes' (wb_render_add_textured): plaster's flakes and box, a roof tile
-#define TEXTURED_SHAPES 11
+#define TEXTURED_SHAPES 13
 #define LIST_COUNT (WB_MESH_COUNT + 2 + TEXTURED_SHAPES)
 
 typedef struct
@@ -2320,9 +2320,10 @@ static void draw_meshes(wb_render_t *render, SDL_GPURenderPass *pass, const uint
 // The textured shapes: the mesh each draws (its buffers are that mesh's),
 // and the set of pictures it is drawn with
 static const wb_mesh_t textured_meshes[TEXTURED_SHAPES] = { WB_MESH_FLAKE_0, WB_MESH_FLAKE_1, WB_MESH_FLAKE_2, WB_MESH_BOX, WB_MESH_TILE,
-	WB_MESH_SHARD_0, WB_MESH_SHARD_1, WB_MESH_SHARD_2, WB_MESH_SHARD_0, WB_MESH_SHARD_1, WB_MESH_SHARD_2 };
+	WB_MESH_SHARD_0, WB_MESH_SHARD_1, WB_MESH_SHARD_2, WB_MESH_SHARD_0, WB_MESH_SHARD_1, WB_MESH_SHARD_2, WB_MESH_BOX, WB_MESH_PRISM };
 static const int textured_sets[TEXTURED_SHAPES] = { WB_PICTURES_PLASTER, WB_PICTURES_PLASTER, WB_PICTURES_PLASTER, WB_PICTURES_PLASTER,
-	WB_PICTURES_TILES, WB_PICTURES_PLASTER, WB_PICTURES_PLASTER, WB_PICTURES_PLASTER, WB_PICTURES_TILES, WB_PICTURES_TILES, WB_PICTURES_TILES };
+	WB_PICTURES_TILES, WB_PICTURES_PLASTER, WB_PICTURES_PLASTER, WB_PICTURES_PLASTER, WB_PICTURES_TILES, WB_PICTURES_TILES, WB_PICTURES_TILES,
+	WB_PICTURES_WOOD, WB_PICTURES_WOOD };
 
 // The textured shapes of a set (-1: all of them), in a pass whose pipeline
 // (and pictures) are bound
@@ -2370,6 +2371,22 @@ void wb_render_add_textured(wb_render_t *render, wb_textured_t shape, const floa
 	SDL_memcpy(instance->scale, scale, sizeof(float) * 3);
 	instance->scale[3] = 1.0f;
 	SDL_memcpy(instance->color, placing, sizeof(float) * 4);
+}
+
+void wb_render_add_textured_tapered(wb_render_t *render, wb_textured_t shape, const float position[3], const float rotation[4], const float scale[3],
+	float taper, const float placing[4])
+{
+	mesh_slot_t *slot;
+
+	wb_render_add_textured(render, shape, position, rotation, scale, placing);
+	if ((int)shape >= 0 && (int)shape < TEXTURED_SHAPES)
+	{
+		slot = &render->meshes[LIST_TEXTURED + (int)shape];
+		if (slot->instance_count > 0)
+		{
+			slot->instances[slot->instance_count - 1].scale[3] = taper;
+		}
+	}
 }
 
 bool wb_render_add_pictured(wb_render_t *render, wb_mesh_t mesh, int set, const float position[3], const float rotation[4], const float scale[3],

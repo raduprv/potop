@@ -126,6 +126,8 @@ typedef struct
 	float tree_self_softness;          // a tree's fall on its own loose pieces ([trees] self_softness), < 0: as for the rest
 	float tree_fallen_seconds;         // a bit fallen off a tree, lying still this long, goes ([trees] fallen_seconds; 0: never)
 	float tree_fallen_volume;          // only those this small (cubic meters: twigs and branches, not a trunk) ([trees] fallen_volume)
+	float wood_texture_meters;         // meters the wood's pictures cover, a repeat ([looks] wood_texture_meters)
+	bool wood_textured;                // the wood's pictures are on the GPU: wooden pieces drawn with them
 	float debris_seconds;              // a shard lies about this long (each 0.3 to 1.7 times it), then sinks out of sight and goes ([looks] debris_seconds; 0: for good)
 	// Plaster's numbers ([plaster]: wb_plaster.h)
 	float plaster_cell_size;           // meters: a panel's bits, each falling by itself

@@ -670,6 +670,13 @@ static void load_plaster_pictures(wb_render_t *render, wb_world_t *world)
 
 	world->plaster_textured = load_pictures(render, WB_PICTURES_PLASTER, plaster, &world->plaster_shard_color);
 	world->tiles_textured = load_pictures(render, WB_PICTURES_TILES, tiles, &world->tiles_shard_color);
+	{
+		static const char *const wood[3] = { "props/textures/carved_oak_color.png", "props/textures/carved_oak_normal.png",
+			"props/textures/carved_oak_arm.png" };
+		uint32_t mean;
+
+		world->wood_textured = load_pictures(render, WB_PICTURES_WOOD, wood, &mean);
+	}
 }
 
 static void draw_world(wb_render_t *render, const wb_world_t *world, const float *aim_point)
@@ -697,7 +704,9 @@ static void draw_world(wb_render_t *render, const wb_world_t *world, const float
 			float position[3];
 			float rotation[4];
 			float scale[3];
+			float placing[4];
 			uint32_t color;
+			bool wooden;
 
 			if (piece->crushed || wb_world_piece_fallen(model, p))
 			{
@@ -712,6 +721,12 @@ static void draw_world(wb_render_t *render, const wb_world_t *world, const float
 			rotation[2] = transform.q.v.z;
 			rotation[3] = transform.q.s;
 			color = scale_color(material_colors[piece->material], 0.88f + 0.24f * hash_unit((uint32_t)(b * WRECK_PIECES_MAX + p) * 2654435761u));
+			// (wood with its pictures, each piece its own place on them)
+			wooden = world->wood_textured && piece->material == WRECK_MATERIAL_WOOD;
+			placing[0] = world->wood_texture_meters * hash_unit((uint32_t)(b * WRECK_PIECES_MAX + p) * 2246822519u);
+			placing[1] = world->wood_texture_meters * hash_unit((uint32_t)(b * WRECK_PIECES_MAX + p) * 3266489917u);
+			placing[2] = 1.0f / world->wood_texture_meters;
+			placing[3] = WB_PLACING_SOLID;
 			if (piece_touched_by_fire(piece))
 			{
 				draw_burnt_piece(render, model, p, transform, color);
@@ -721,14 +736,29 @@ static void draw_world(wb_render_t *render, const wb_world_t *world, const float
 				scale[0] = piece->half_length;
 				scale[1] = piece->radius_start;
 				scale[2] = piece->radius_start;
-				wb_render_add_tapered(render, WB_MESH_PRISM, position, rotation, scale, piece->radius_end / SDL_max(piece->radius_start, 0.0001f), color);
+				if (wooden)
+				{
+					wb_render_add_textured_tapered(render, WB_TEXTURED_WOOD_LOG, position, rotation, scale,
+						piece->radius_end / SDL_max(piece->radius_start, 0.0001f), placing);
+				}
+				else
+				{
+					wb_render_add_tapered(render, WB_MESH_PRISM, position, rotation, scale, piece->radius_end / SDL_max(piece->radius_start, 0.0001f), color);
+				}
 			}
 			else
 			{
 				scale[0] = piece->half_extents.x;
 				scale[1] = piece->half_extents.y;
 				scale[2] = piece->half_extents.z;
-				wb_render_add(render, WB_MESH_BOX, position, rotation, scale, color);
+				if (wooden)
+				{
+					wb_render_add_textured(render, WB_TEXTURED_WOOD_BOX, position, rotation, scale, placing);
+				}
+				else
+				{
+					wb_render_add(render, WB_MESH_BOX, position, rotation, scale, color);
+				}
 			}
 		}
 	}
