@@ -49,6 +49,7 @@
 #define WRECKS_MAX 16
 #define WRECKS_NAME_LENGTH 64
 #define WRECKS_SETTLE_STEPS 60
+#define WRECKS_BLAST_WAKE_METERS 60.0f  // a blast this near a building's foot wakes it (wrecks_t's rest_seconds)
 #define WRECKS_FALLEN_METERS 10.0f   // a loose piece this far under the ground fell through it: taken out
 
 typedef struct
@@ -69,13 +70,11 @@ typedef struct
 	float pose_from[WRECK_PIECES_MAX][7];
 	float pose_to[WRECK_PIECES_MAX][7];
 	bool piece_moving[WRECK_PIECES_MAX];
-	// Each group's rest (wrecks_t's rest_*): how long it has been barely
-	// moving, the body that was (a group's number is used again), and its
-	// own sleep threshold before it was let sleep through its jitter (0:
-	// not raised)
-	float group_still_seconds[WRECK_PIECES_MAX];
-	b3BodyId group_still_body[WRECK_PIECES_MAX];
-	float group_sleep_threshold[WRECK_PIECES_MAX];
+	// When it was last hit from outside, blown at or put up (wrecks_t's
+	// seconds), and when its loose pieces were last put to sleep for good
+	// (wrecks_t's rest_seconds)
+	double impact_seconds;
+	double rested_seconds;
 	int looks_steps;                            // steps since it was placed (its plaster and tiles settle the first WRECKS_SETTLE_STEPS)
 	plaster_t *plaster;                         // its plaster, NULL if none
 	// Its own mesh (data/wrecks/NAME.wmesh beside it: a tree's), drawn
@@ -132,15 +131,13 @@ typedef struct wrecks_s
 	// plant's) lands this softly instead of as [model] says (-1: as it says)
 	float plant_landing_softness;
 	float plant_self_softness;
-	// [rest]: a loose group barely moving (under speed m/s and spin rad/s)
-	// for seconds is let sleep anyway (its sleep threshold raised to
-	// threshold m/s), so that a board jittering where it lies keeps no
-	// heap awake; moving again (twice as fast), it gets its own back.
-	// seconds 0: never
-	float rest_speed;
-	float rest_spin;
+	// [rest] seconds: this long after a building was last hit, blown at or
+	// put up, its loose pieces are put to sleep and its core rests, however
+	// they still shake (a board on a corner never settles, and a village
+	// of rubble would stay awake); hit again, it wakes. 0: never (a chain
+	// of things knocking each other over that takes longer)
 	float rest_seconds;
-	float rest_threshold;
+	double seconds;                             // the simulation's time, its steps summed
 	// Goes up whenever what the plaster, the tiles and the fragments look
 	// like changed (wreck_looks.c gathers them again only then)
 	int looks_generation;

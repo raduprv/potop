@@ -76,17 +76,7 @@ static bool read_settings_key(void *user, const char *section, const char *key, 
 	}
 	if (SDL_strcmp(section, "rest") == 0)
 	{
-		float *values[4] = { &wrecks->rest_speed, &wrecks->rest_spin, &wrecks->rest_seconds, &wrecks->rest_threshold };
-		const char *keys[4] = { "speed", "spin", "seconds", "threshold" };
-
-		for (int k = 0; k < 4; k++)
-		{
-			if (SDL_strcmp(key, keys[k]) == 0)
-			{
-				return ini_value_to_float(value, values[k]);
-			}
-		}
-		return false;
+		return SDL_strcmp(key, "seconds") == 0 && ini_value_to_float(value, &wrecks->rest_seconds);
 	}
 	if (SDL_strcmp(section, "looks") == 0 && SDL_strcmp(key, "fragment_seconds") == 0)
 	{
@@ -142,10 +132,7 @@ void wrecks_initialize(wrecks_t *wrecks)
 	wrecks->plant_impulse = 60.0f;
 	wrecks->plant_landing_softness = -1.0f;
 	wrecks->plant_self_softness = -1.0f;
-	wrecks->rest_speed = 0.05f;
-	wrecks->rest_spin = 0.5f;
-	wrecks->rest_seconds = 2.0f;
-	wrecks->rest_threshold = 2.0f;
+	wrecks->rest_seconds = 15.0f;
 	wrecks->physics = b3_nullWorldId;
 	wrecks->fragments = SDL_calloc(1, sizeof(fragments_t));
 	if (wrecks->fragments != NULL)
@@ -526,6 +513,49 @@ static void take_objects(wrecks_building_t *building, objects_t *objects)
 	}
 }
 
+// Whether a building is resting: long enough since it was last hit
+// ([rest] seconds), its core not run and its pieces put to sleep
+static bool resting(const wrecks_t *wrecks, const wrecks_building_t *building)
+{
+	return wrecks->rest_seconds > 0.0f && wrecks->seconds - building->impact_seconds >= (double)wrecks->rest_seconds;
+}
+
+// Its loose pieces put to sleep, however they still shake; again every
+// [rest] seconds while it rests (one nudged since, by a walker, sleeps
+// again then)
+static void put_to_rest(wrecks_t *wrecks, wrecks_building_t *building)
+{
+	wreck_model_t *model = building->model;
+	int slept = 0;
+
+	if (wrecks->seconds - building->rested_seconds < (double)wrecks->rest_seconds)
+	{
+		return;
+	}
+	building->rested_seconds = wrecks->seconds;
+	for (int g = 0; g < WRECK_PIECES_MAX; g++)
+	{
+		const wreck_group_t *group = &model->groups[g];
+
+		if (group->used && !group->anchored && b3Body_IsValid(group->body) && b3Body_IsAwake(group->body))
+		{
+			b3Body_SetAwake(group->body, false);
+			slept++;
+		}
+	}
+	if (slept > 0)
+	{
+		SDL_Log("Wrecks: %s: %d loose groups still awake %.0f s after its last hit, put to sleep", building->name, slept, (double)wrecks->rest_seconds);
+	}
+}
+
+// A building hit from outside, blown at or put up: awake again for a while
+static void wake_building(wrecks_t *wrecks, wrecks_building_t *building)
+{
+	building->impact_seconds = wrecks->seconds;
+	building->rested_seconds = wrecks->seconds;
+}
+
 static void free_building(wrecks_building_t *building, objects_t *objects)
 {
 	if (objects != NULL)
@@ -646,6 +676,7 @@ int wrecks_place_at(wrecks_t *wrecks, b3WorldId world, objects_t *objects, const
 	}
 	building->used = true;
 	building->placed_piece_count = building->model->piece_count;
+	wake_building(wrecks, building);
 	for (int p = 0; p < building->placed_piece_count; p++)
 	{
 		building->piece_whole[p] = piece_half_length(&building->model->pieces[p]);
@@ -736,6 +767,18 @@ void wrecks_take_hits(wrecks_t *wrecks, b3WorldId world)
 		{
 			wreck_model_take_hit(model_b, event, wrecks->frame_index);
 		}
+		// (hit from outside, the ground too: awake for a while again; its
+		// own pieces knocking each other are not a new hit)
+		if (model_a != model_b)
+		{
+			for (int b = 0; b < WRECKS_MAX; b++)
+			{
+				if (wrecks->buildings[b].used && (wrecks->buildings[b].model == model_a || wrecks->buildings[b].model == model_b))
+				{
+					wake_building(wrecks, &wrecks->buildings[b]);
+				}
+			}
+		}
 	}
 }
 
@@ -769,8 +812,8 @@ static void update_looks(wrecks_t *wrecks, float step_seconds)
 		fragments_watch(wrecks->fragments, b, building->model, blasts, wrecks->blast_count, &host);
 		// (only while something moves, is thrown or blows up, or the
 		// building still settles; loose tiles asleep on a roof need nothing)
-		lively = wreck_model_is_busy(building->model) || building->looks_steps < WRECKS_SETTLE_STEPS || wrecks->projectile_count > 0
-			|| wrecks->blast_count > 0 || roof_tiles_moving(building->tiles, &host);
+		lively = (wreck_model_is_busy(building->model) && !resting(wrecks, building)) || building->looks_steps < WRECKS_SETTLE_STEPS
+			|| wrecks->projectile_count > 0 || wrecks->blast_count > 0 || roof_tiles_moving(building->tiles, &host);
 		building->looks_steps++;
 		if (lively && (building->plaster != NULL || building->tiles != NULL))
 		{
@@ -854,75 +897,17 @@ static void drop_fallen(wrecks_t *wrecks)
 	}
 }
 
-// The loose groups that barely move, jittering where they lie (contacts
-// that never quite settle), let sleep anyway: Box3D puts a heap to sleep
-// only when all of it is still, so one such board keeps hundreds awake
-static void let_rest(wrecks_t *wrecks, float step_seconds)
-{
-	if (wrecks->rest_seconds <= 0.0f)
-	{
-		return;
-	}
-	for (int b = 0; b < WRECKS_MAX; b++)
-	{
-		wrecks_building_t *building = &wrecks->buildings[b];
-		wreck_model_t *model = building->model;
-
-		if (!building->used)
-		{
-			continue;
-		}
-		for (int g = 0; g < WRECK_PIECES_MAX; g++)
-		{
-			const wreck_group_t *group = &model->groups[g];
-			float speed;
-			float spin;
-
-			if (!group->used || group->anchored || !b3Body_IsValid(group->body))
-			{
-				continue;
-			}
-			// (a group made anew under this number: a body of its own)
-			if (!B3_ID_EQUALS(group->body, building->group_still_body[g]))
-			{
-				building->group_still_body[g] = group->body;
-				building->group_still_seconds[g] = 0.0f;
-				building->group_sleep_threshold[g] = 0.0f;
-			}
-			if (!b3Body_IsAwake(group->body))
-			{
-				continue;
-			}
-			speed = b3Length(b3Body_GetLinearVelocity(group->body));
-			spin = b3Length(b3Body_GetAngularVelocity(group->body));
-			if (speed < wrecks->rest_speed && spin < wrecks->rest_spin)
-			{
-				building->group_still_seconds[g] += step_seconds;
-				if (building->group_still_seconds[g] >= wrecks->rest_seconds && building->group_sleep_threshold[g] <= 0.0f)
-				{
-					building->group_sleep_threshold[g] = b3Body_GetSleepThreshold(group->body);
-					b3Body_SetSleepThreshold(group->body, wrecks->rest_threshold);
-				}
-				continue;
-			}
-			building->group_still_seconds[g] = 0.0f;
-			// (moving again for real: its own threshold back, so that it
-			// does not fall asleep halfway down)
-			if (building->group_sleep_threshold[g] > 0.0f && (speed > 2.0f * wrecks->rest_speed || spin > 2.0f * wrecks->rest_spin))
-			{
-				b3Body_SetSleepThreshold(group->body, building->group_sleep_threshold[g]);
-				building->group_sleep_threshold[g] = 0.0f;
-			}
-		}
-	}
-}
-
 void wrecks_after_step(wrecks_t *wrecks, float step_seconds)
 {
 	drop_fallen(wrecks);
-	let_rest(wrecks, step_seconds);
+	wrecks->seconds += (double)step_seconds;
 	for (int b = 0; b < WRECKS_MAX; b++)
 	{
+		if (wrecks->buildings[b].used && resting(wrecks, &wrecks->buildings[b]))
+		{
+			put_to_rest(wrecks, &wrecks->buildings[b]);
+			continue;
+		}
 		if (wrecks->buildings[b].used && wreck_model_is_busy(wrecks->buildings[b].model))
 		{
 			uint64_t start = SDL_GetPerformanceCounter();
@@ -981,7 +966,7 @@ void wrecks_update_objects(wrecks_t *wrecks, objects_t *objects, const terrain_t
 			}
 			// (its shadow, in the near map's moving layer: drawn again while
 			// it moves, and once when it is new)
-			if (wreck_model_is_busy(model) || building->looks_steps < 2)
+			if ((wreck_model_is_busy(model) && !resting(wrecks, building)) || building->looks_steps < 2)
 			{
 				objects->wreck_shadows = true;
 			}
@@ -1249,6 +1234,14 @@ void wrecks_blast(wrecks_t *wrecks, const float position[3], float kilograms)
 		{
 			uint64_t start = SDL_GetPerformanceCounter();
 			int broken = wrecks->buildings[b].model->broken_link_count;
+			float dx = wrecks->buildings[b].origin[0] - position[0];
+			float dz = wrecks->buildings[b].origin[2] - position[2];
+
+			// (near enough to shake it: awake for a while again)
+			if (dx * dx + dz * dz < WRECKS_BLAST_WAKE_METERS * WRECKS_BLAST_WAKE_METERS)
+			{
+				wake_building(wrecks, &wrecks->buildings[b]);
+			}
 
 			wreck_model_blast_kilograms(wrecks->buildings[b].model, (b3Vec3){ position[0], position[1], position[2] }, kilograms,
 				wrecks->frame_index);
