@@ -1240,6 +1240,11 @@ void wrecks_log_stats(const wrecks_t *wrecks)
 		int loose = 0;
 		int awake = 0;
 		int awake_pieces = 0;
+		int slow = 0;
+		float fastest = 0.0f;
+		float fastest_turning = 0.0f;
+		int sleepless = 0;
+		float threshold = 0.0f;
 
 		if (!building->used)
 		{
@@ -1259,10 +1264,24 @@ void wrecks_log_stats(const wrecks_t *wrecks)
 				loose++;
 				if (b3Body_IsValid(group->body) && b3Body_IsAwake(group->body))
 				{
+					float speed = b3Length(b3Body_GetLinearVelocity(group->body));
+					float turning = b3Length(b3Body_GetAngularVelocity(group->body));
+
 					awake++;
 					awake_pieces += group->piece_count;
+					fastest = SDL_max(fastest, speed);
+					fastest_turning = SDL_max(fastest_turning, turning);
+					slow += speed < 0.05f && turning < 0.05f ? 1 : 0;
+					sleepless += b3Body_IsSleepEnabled(group->body) ? 0 : 1;
+					threshold = b3Body_GetSleepThreshold(group->body);
 				}
 			}
+		}
+		if (awake > 0)
+		{
+			SDL_Log("Wrecks: %s: of the awake groups %d are still (under 5 cm/s and 0.05 rad/s), the fastest %.3f m/s and %.3f rad/s; "
+				"%d may not sleep at all; sleep threshold %.3f m/s", building->name, slow, (double)fastest, (double)fastest_turning, sleepless,
+				(double)threshold);
 		}
 		SDL_Log("Wrecks: %s: busy %s (shock %d, bend %d, fire %d, support dirty %d, groups dirty %d, overloaded %d, cuts waiting %d), %d groups, "
 			"%d loose, %d awake (%d pieces in them); plaster bits %d; tiles on the roof %d, loose %d (%d awake)",

@@ -69,7 +69,7 @@ bool physics_create(physics_t *physics, const objects_t *objects, const physics_
 		return false;
 	}
 	create_world(physics);
-	SDL_Log("Physics: Box3D with %d threads", physics->worker_count);
+	SDL_Log("Physics: Box3D with %d threads, contact speed %.2f m/s", physics->worker_count, (double)(physics->contact_speed > 0.0f ? physics->contact_speed : 3.0f));
 	return true;
 }
 
