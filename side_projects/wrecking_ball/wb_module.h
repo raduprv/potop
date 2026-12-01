@@ -50,7 +50,8 @@
 //        doors, a steep board roof coming down low, crossed boards over
 //        the ridge's ends, a stone hearth and benches inside.
 //   plastered_longhouse: the longhouse, its walls plastered outside over
-//        the boards and inside over the frame (wb_plaster.h).
+//        the boards and inside over the frame (wb_plaster.h), beaver tail
+//        tiles over its roof's boards (wb_tiles.h).
 //   bridge: a covered timber bridge: stone abutments and a pier, a long
 //        beam each side, trusses on them holding a board roof, a plank
 //        deck, stone steps up at both ends.

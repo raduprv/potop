@@ -2948,7 +2948,7 @@ static void make_post_mill(making_t *making)
 // benches along the walls inside
 static void make_longhouse(making_t *making);
 
-// The longhouse plastered over, outside and in
+// The longhouse plastered over, outside and in, its roof tiled
 static void make_plastered_longhouse(making_t *making)
 {
 	making->plastered = true;
@@ -3016,6 +3016,8 @@ static void make_longhouse(making_t *making)
 	roof.board_pieces = 2;
 	roof.overhang = 0.6f;
 	roof.pitch_degrees = pitch_degrees;
+	// (plastered: tiled too)
+	roof.tile_slopes = making->plastered;
 	ridge = gable_roof(making, &roof);
 	// Crossed boards over each end of the ridge, against the end rafters
 	for (int end = -1; end <= 1; end += 2)
