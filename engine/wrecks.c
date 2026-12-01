@@ -771,7 +771,9 @@ static void drop_fallen(wrecks_t *wrecks)
 			{
 				continue;
 			}
-			place = b3Body_GetPosition(group->body);
+			// (where the piece is: a group's body has its origin where the
+			// building's frame had it, not at the pieces)
+			place = wreck_model_piece_transform(model, p).p;
 			if (place.y > terrain_sample_height_meters(wrecks->terrain, place.x, place.z) - WRECKS_FALLEN_METERS)
 			{
 				continue;
