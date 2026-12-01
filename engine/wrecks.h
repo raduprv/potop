@@ -49,6 +49,13 @@
 #define WRECKS_MAX 16
 #define WRECKS_NAME_LENGTH 64
 #define WRECKS_SETTLE_STEPS 60
+#define WRECKS_CUT_KILOGRAMS 1.5f      // the blast round a cutting charge's cut (WreckingBall's)
+#define WRECKS_FELLINGS_MAX 8
+// A tree cut low: what stood on the cut set turning away from the cut, as a
+// felling notch makes a tree fall (else it drops straight onto its stump);
+// WreckingBall's
+#define WRECKS_FELLING_SPIN 0.2f       // radians a second it starts turning at
+#define WRECKS_FELLING_STEPS 10        // how long it waits for the cut part to come loose
 #define WRECKS_BLAST_WAKE_METERS 60.0f  // a blast this near a building's foot wakes it (wrecks_t's rest_seconds)
 #define WRECKS_FALLEN_METERS 10.0f   // a loose piece this far under the ground fell through it: taken out
 
@@ -158,6 +165,15 @@ typedef struct wrecks_s
 	float settle_seconds;
 	float settle_threshold;
 	double seconds;                             // the simulation's time, its steps summed
+	// Trees cut by a cutting charge, waiting to be set falling (building
+	// -1: none)
+	struct
+	{
+		int building;
+		float cut[3];
+		float away[3];                          // level, away from where the cut came from
+		int steps_left;
+	} fellings[WRECKS_FELLINGS_MAX];
 	// Goes up whenever what the plaster, the tiles and the fragments look
 	// like changed (wreck_looks.c gathers them again only then)
 	int looks_generation;
@@ -199,6 +215,12 @@ int wrecks_replace_plant(wrecks_t *wrecks, b3WorldId world, objects_t *objects, 
 // A hit of so many newton seconds on an object: a plant with a wreck,
 // replaced by it if it is enough ([plants] impulse)
 void wrecks_hit_plant(wrecks_t *wrecks, b3WorldId world, objects_t *objects, const terrain_t *terrain, int instance, float impulse);
+// A cutting charge along a ray (from origin, direction of length 1, as
+// far as reach): the first breakable piece it meets taken out whole, a
+// little blast round it, and a tree cut so set falling away; a plant with
+// a wreck in the way first replaced by it. Whether anything was cut
+bool wrecks_cut(wrecks_t *wrecks, b3WorldId world, objects_t *objects, const terrain_t *terrain, const float origin[3], const float direction[3],
+	float reach);
 // A blast's push on the plants with a wreck round it: those it pushes hard
 // enough replaced by theirs (call it before wrecks_blast, which then
 // breaks them)

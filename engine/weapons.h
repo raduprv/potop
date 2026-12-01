@@ -82,6 +82,9 @@ typedef struct
 	// launcher's grenade, a ball), at its throw speed, the physics flying
 	// it (empty: a bullet, the rest above)
 	char throws[WEAPONS_NAME_LENGTH];
+	// Not a bullet either: a cutting charge, the first breakable piece in
+	// line taken out whole (wrecks_cut; a test of how the trees fall)
+	bool cuts;
 } weapon_ammo_t;
 
 // What the game can change of a weapon (its skills, better parts):

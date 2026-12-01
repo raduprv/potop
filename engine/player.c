@@ -7,6 +7,9 @@
 #include "ground_items.h"
 #include "session.h"
 
+// How far a cutting charge reaches (weapons.ini's cutting_charge)
+#define PLAYER_CUT_REACH_METERS 300.0f
+
 void player_init(player_t *player)
 {
 	SDL_zerop(player);
@@ -269,6 +272,14 @@ void player_update_weapons(player_t *player, session_t *session, world_t *world,
 		{
 			const weapon_ammo_t *ammo = &session->weapons.ammo[shots[i].ammo];
 
+			// A cutting charge: the first breakable piece in line taken out
+			// (a plant with a wreck in the way replaced by it first)
+			if (ammo->cuts)
+			{
+				wrecks_cut(&world->wrecks, world->physics.world, &world->objects, &world->terrain, shots[i].origin, shots[i].direction,
+					PLAYER_CUT_REACH_METERS);
+				continue;
+			}
 			// A launcher's grenade, a ball: a thing of explosives.ini thrown
 			// out of the barrel (from a little ahead of the eye, clear of
 			// the one shooting), the physics flying it

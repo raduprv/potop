@@ -230,6 +230,10 @@ static bool ammo_key(weapon_ammo_t *ammo, const char *key, const char *value)
 		SDL_strlcpy(ammo->throws, value, sizeof(ammo->throws));
 		return true;
 	}
+	if (SDL_strcmp(key, "cuts") == 0)
+	{
+		return ini_value_to_bool(value, &ammo->cuts);
+	}
 	for (size_t i = 0; i < sizeof(floats) / sizeof(floats[0]); i++)
 	{
 		if (SDL_strcmp(key, floats[i].key) == 0)

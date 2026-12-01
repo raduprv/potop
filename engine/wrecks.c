@@ -734,6 +734,7 @@ void wrecks_clear(wrecks_t *wrecks, objects_t *objects)
 		fragments_clear(wrecks->fragments);
 	}
 	wrecks->blast_count = 0;
+	SDL_zeroa(wrecks->fellings);
 	wrecks->looks_generation++;
 }
 
@@ -974,9 +975,60 @@ static void let_settle(wrecks_t *wrecks, wrecks_building_t *building, float step
 	}
 }
 
+// The trees cut, once what stood on the cut came loose: set turning about
+// the cut, the top away (WreckingBall's)
+static void fell_trees(wrecks_t *wrecks)
+{
+	for (int f = 0; f < WRECKS_FELLINGS_MAX; f++)
+	{
+		const wreck_model_t *model;
+		bool tipped = false;
+		float *cut = wrecks->fellings[f].cut;
+		float *away = wrecks->fellings[f].away;
+
+		if (wrecks->fellings[f].steps_left <= 0)
+		{
+			continue;
+		}
+		wrecks->fellings[f].steps_left--;
+		if (!wrecks->buildings[wrecks->fellings[f].building].used)
+		{
+			wrecks->fellings[f].steps_left = 0;
+			continue;
+		}
+		model = wrecks->buildings[wrecks->fellings[f].building].model;
+		for (int g = 0; g < WRECK_PIECES_MAX; g++)
+		{
+			const wreck_group_t *group = &model->groups[g];
+			b3Vec3 center;
+			b3Vec3 spin;
+
+			if (!group->used || group->anchored || !b3Body_IsValid(group->body))
+			{
+				continue;
+			}
+			center = b3ToVec3(b3Body_GetWorldCenter(group->body));
+			if (center.y < cut[1] + 1.0f)
+			{
+				continue;
+			}
+			spin = b3MulSV(WRECKS_FELLING_SPIN, b3Cross((b3Vec3){ 0.0f, 1.0f, 0.0f }, (b3Vec3){ away[0], away[1], away[2] }));
+			b3Body_SetAngularVelocity(group->body, b3Add(b3Body_GetAngularVelocity(group->body), spin));
+			b3Body_SetLinearVelocity(group->body, b3Add(b3Body_GetLinearVelocity(group->body),
+				b3Cross(spin, b3Sub(center, (b3Vec3){ cut[0], cut[1], cut[2] }))));
+			tipped = true;
+		}
+		if (tipped)
+		{
+			wrecks->fellings[f].steps_left = 0;
+		}
+	}
+}
+
 void wrecks_after_step(wrecks_t *wrecks, float step_seconds)
 {
 	drop_fallen(wrecks);
+	fell_trees(wrecks);
 	wrecks->seconds += (double)step_seconds;
 	for (int b = 0; b < WRECKS_MAX; b++)
 	{
@@ -1439,6 +1491,128 @@ void wrecks_hit_plant(wrecks_t *wrecks, b3WorldId world, objects_t *objects, con
 	{
 		wrecks_replace_plant(wrecks, world, objects, terrain, instance);
 	}
+}
+
+// The nearest breakable piece along a ray (of one model, or any)
+typedef struct
+{
+	const wreck_model_t *only;
+	wreck_model_t *model;
+	b3ShapeId shape;
+	b3Vec3 point;
+	float fraction;
+} wreck_ray_t;
+
+static float wreck_ray_hit(b3ShapeId shape, b3Pos point, b3Vec3 normal, float fraction, uint64_t user_material, int triangle, int child,
+	void *context)
+{
+	wreck_ray_t *ray = context;
+	wreck_model_t *model = wreck_shape_model(shape);
+
+	(void)normal;
+	(void)user_material;
+	(void)triangle;
+	(void)child;
+	// (not a building's, or another's than wanted: not this one, on past it)
+	if (model == NULL || (ray->only != NULL && model != ray->only) || wreck_model_shape_piece(model, shape) < 0)
+	{
+		return -1.0f;
+	}
+	if (fraction < ray->fraction)
+	{
+		ray->model = model;
+		ray->shape = shape;
+		ray->point = b3ToVec3(point);
+		ray->fraction = fraction;
+	}
+	return fraction;
+}
+
+static bool cast_to_wreck(b3WorldId world, const wreck_model_t *only, const float origin[3], const float direction[3], float reach,
+	wreck_ray_t *ray)
+{
+	SDL_zerop(ray);
+	ray->only = only;
+	ray->fraction = 2.0f;
+	b3World_CastRay(world, b3ToPos((b3Vec3){ origin[0], origin[1], origin[2] }),
+		(b3Vec3){ direction[0] * reach, direction[1] * reach, direction[2] * reach }, b3DefaultQueryFilter(), wreck_ray_hit, ray);
+	return ray->model != NULL;
+}
+
+bool wrecks_cut(wrecks_t *wrecks, b3WorldId world, objects_t *objects, const terrain_t *terrain, const float origin[3], const float direction[3],
+	float reach)
+{
+	object_ray_hit_t object_hits[8];
+	int object_hit_count = objects_raycast(objects, vec3_make(origin[0], origin[1], origin[2]), vec3_make(direction[0], direction[1], direction[2]),
+		reach, OBJECTS_RAY_ALL, object_hits, 8);
+	int plant = -1;
+	float plant_distance = reach;
+	wreck_ray_t ray;
+	bool hit = cast_to_wreck(world, NULL, origin, direction, reach, &ray);
+	int number = -1;
+	int piece;
+	float level;
+
+	// A plant with a wreck nearer than any breakable piece: its wreck first
+	for (int k = 0; k < object_hit_count; k++)
+	{
+		const object_instance_t *object = &objects->instances[object_hits[k].instance];
+
+		if (object_hits[k].distance < plant_distance && (object->state & OBJECT_STATE_DEAD) == 0 && object->type >= 0
+			&& object->type < objects->types.type_count && objects->types.types[object->type].wreck[0] != '\0')
+		{
+			plant = object_hits[k].instance;
+			plant_distance = object_hits[k].distance;
+		}
+	}
+	if (plant >= 0 && (!hit || plant_distance < ray.fraction * reach))
+	{
+		number = wrecks_replace_plant(wrecks, world, objects, terrain, plant);
+		hit = number >= 0 && cast_to_wreck(world, wrecks->buildings[number].model, origin, direction, reach, &ray);
+	}
+	if (!hit)
+	{
+		return false;
+	}
+	for (int b = 0; b < WRECKS_MAX && number < 0; b++)
+	{
+		number = wrecks->buildings[b].used && wrecks->buildings[b].model == ray.model ? b : -1;
+	}
+	piece = wreck_model_shape_piece(ray.model, ray.shape);
+	if (number < 0 || piece < 0)
+	{
+		return false;
+	}
+	SDL_Log("Wrecks: %s cut at (%.1f, %.1f, %.1f), piece %d", wrecks->buildings[number].name, (double)ray.point.x, (double)ray.point.y,
+		(double)ray.point.z, piece);
+	wreck_model_drop_piece(ray.model, piece);
+	// (a tree: set falling away from where the cut came from, once what
+	// stood on the cut comes loose)
+	level = SDL_sqrtf(direction[0] * direction[0] + direction[2] * direction[2]);
+	if (wrecks->buildings[number].plant_type >= 0 && level > 0.1f)
+	{
+		for (int f = 0; f < WRECKS_FELLINGS_MAX; f++)
+		{
+			if (wrecks->fellings[f].steps_left <= 0)
+			{
+				wrecks->fellings[f].building = number;
+				wrecks->fellings[f].cut[0] = ray.point.x;
+				wrecks->fellings[f].cut[1] = ray.point.y;
+				wrecks->fellings[f].cut[2] = ray.point.z;
+				wrecks->fellings[f].away[0] = direction[0] / level;
+				wrecks->fellings[f].away[1] = 0.0f;
+				wrecks->fellings[f].away[2] = direction[2] / level;
+				wrecks->fellings[f].steps_left = WRECKS_FELLING_STEPS;
+				break;
+			}
+		}
+	}
+	{
+		const float point[3] = { ray.point.x, ray.point.y, ray.point.z };
+
+		wrecks_blast(wrecks, point, WRECKS_CUT_KILOGRAMS);
+	}
+	return true;
 }
 
 // A plant's trunk, as wide as this round its middle (a blast below its
