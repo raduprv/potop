@@ -11,6 +11,8 @@
 #define TILE_SPACING 0.185f             // side by side in a row
 #define TILE_GAUGE 0.15f                // a row over the one under it (each tile lies on two)
 #define TILE_HOLD_METERS 0.4f           // what is farther than this straight behind a tile does not hold it
+#define TILE_SUPPORTS 2                 // what it lies on, looked at near its top and near its foot
+#define TILE_SUPPORT_REACH 0.13f        // (that far up and down it from its middle)
 #define TILE_SETTLE_UPDATES 30          // a building settles this many updates after it is put up
 #define TILE_KILOGRAMS_A_CUBIC_METER 1900.0f
 #define TILE_FRICTION 0.6f
@@ -33,6 +35,9 @@ typedef struct
 	float local_position[3];           // its middle in the holder's frame, as put up
 	float local_rotation[4];
 	float holder_sizes[3];             // the holder's half sizes as put up: cut, held again
+	int supports[TILE_SUPPORTS];       // what it lies on near its top and its foot (-1: nothing), each moving off with it or under it knocks it loose
+	float support_points[TILE_SUPPORTS][3]; // where, in that piece's frame
+	float support_rest[TILE_SUPPORTS][3];   // and in the world, as put up (settled)
 	float rest_position[3];            // where it was put up (settled)
 	float position[3];                 // where it is now
 	float rotation[4];                 // its own x across, y up its length, z out of its face
@@ -176,7 +181,20 @@ static int find_holder(const wreck_model_t *model, b3Vec3 middle, b3Vec3 out)
 		const wreck_piece_t *piece = &model->pieces[p];
 		float distance;
 
+		float sizes[3];
+		float bound;
+		b3Vec3 away;
+
 		if (piece->group == WRECK_GONE || piece->crushed)
+		{
+			continue;
+		}
+		// (not near enough to be in the way at all: no ray)
+		piece_sizes(piece, sizes);
+		bound = SDL_sqrtf(sizes[0] * sizes[0] + sizes[1] * sizes[1] + sizes[2] * sizes[2]) + (piece->shape == WRECK_PIECE_LOG ? 1.5f * piece->radius : 0.0f)
+			+ TILE_HOLD_METERS;
+		away = b3Sub(wreck_model_piece_transform(model, p).p, back);
+		if (b3Dot(away, away) > bound * bound)
 		{
 			continue;
 		}
@@ -215,6 +233,91 @@ static bool hold(tile_t *tile, const wreck_model_t *model)
 	tile->local_rotation[3] = local_turn.s;
 	piece_sizes(&model->pieces[tile->holder], tile->holder_sizes);
 	return true;
+}
+
+// What a tile lies on near its top and its foot: the piece straight behind
+// each, and the point there in its frame (to see it move off)
+static void find_supports(tile_t *tile, const wreck_model_t *model)
+{
+	b3Quat turn = { { tile->rotation[0], tile->rotation[1], tile->rotation[2] }, tile->rotation[3] };
+	b3Vec3 middle = { tile->position[0], tile->position[1], tile->position[2] };
+	b3Vec3 up = b3RotateVector(turn, (b3Vec3){ 0.0f, 1.0f, 0.0f });
+	b3Vec3 out = b3RotateVector(turn, (b3Vec3){ 0.0f, 0.0f, 1.0f });
+
+	for (int k = 0; k < TILE_SUPPORTS; k++)
+	{
+		b3Vec3 probe = b3Add(middle, b3MulSV(k == 0 ? TILE_SUPPORT_REACH : -TILE_SUPPORT_REACH, up));
+		b3Vec3 back = b3Sub(probe, b3MulSV(TILE_HALF_THICKNESS, out));
+		int found = find_holder(model, probe, out);
+
+		tile->supports[k] = found;
+		if (found >= 0)
+		{
+			float distance = 0.0f;
+			b3Vec3 hit;
+			b3Vec3 local;
+
+			ray_into_piece(model, found, back, b3MulSV(-1.0f, out), TILE_HOLD_METERS, &distance);
+			hit = b3Sub(back, b3MulSV(distance, out));
+			local = b3InvTransformPoint(wreck_model_piece_transform(model, found), hit);
+			tile->support_points[k][0] = local.x;
+			tile->support_points[k][1] = local.y;
+			tile->support_points[k][2] = local.z;
+			tile->support_rest[k][0] = hit.x;
+			tile->support_rest[k][1] = hit.y;
+			tile->support_rest[k][2] = hit.z;
+		}
+	}
+}
+
+// Whether what a tile lies on moved off where it was (or went): it slid
+// out from under it, or carried it off
+static bool supports_moved(const tile_t *tile, const wreck_model_t *model, float most, bool settling)
+{
+	for (int k = 0; k < TILE_SUPPORTS; k++)
+	{
+		int piece_index = tile->supports[k];
+		const wreck_piece_t *piece;
+		b3Vec3 now;
+		b3Vec3 moved;
+
+		if (piece_index < 0 || piece_index >= model->piece_count)
+		{
+			continue;
+		}
+		piece = &model->pieces[piece_index];
+		if (piece->group == WRECK_GONE || piece->crushed)
+		{
+			return !settling;
+		}
+		now = b3TransformPoint(wreck_model_piece_transform(model, piece_index),
+			(b3Vec3){ tile->support_points[k][0], tile->support_points[k][1], tile->support_points[k][2] });
+		moved = b3Sub(now, (b3Vec3){ tile->support_rest[k][0], tile->support_rest[k][1], tile->support_rest[k][2] });
+		if (!settling && b3Dot(moved, moved) > most * most)
+		{
+			return true;
+		}
+	}
+	return false;
+}
+
+// (while it settles: where what it lies on is counts as where it was put up)
+static void supports_settled(tile_t *tile, const wreck_model_t *model)
+{
+	for (int k = 0; k < TILE_SUPPORTS; k++)
+	{
+		b3Vec3 now;
+
+		if (tile->supports[k] < 0 || tile->supports[k] >= model->piece_count || model->pieces[tile->supports[k]].group == WRECK_GONE)
+		{
+			continue;
+		}
+		now = b3TransformPoint(wreck_model_piece_transform(model, tile->supports[k]),
+			(b3Vec3){ tile->support_points[k][0], tile->support_points[k][1], tile->support_points[k][2] });
+		tile->support_rest[k][0] = now.x;
+		tile->support_rest[k][1] = now.y;
+		tile->support_rest[k][2] = now.z;
+	}
 }
 
 wb_tiles_t *wb_tiles_create(const wb_world_t *world, const wreck_model_t *model, const wreck_file_plaster_t *panels, int count)
@@ -296,6 +399,7 @@ wb_tiles_t *wb_tiles_create(const wb_world_t *world, const wreck_model_t *model,
 				{
 					tile->state = TILE_ON_ROOF;
 					tiles->on_roof++;
+					find_supports(tile, model);
 				}
 			}
 		}
@@ -538,6 +642,13 @@ static void follow_holders(wb_tiles_t *tiles, wb_world_t *world, const wreck_mod
 		else if (tiles->updates == TILE_SETTLE_UPDATES - 1)
 		{
 			SDL_memcpy(tile->rest_position, tile->position, sizeof(tile->rest_position));
+			supports_settled(tile, model);
+		}
+		// (what it lies on slid from under it, or went)
+		if (supports_moved(tile, model, moved_most, tiles->updates < TILE_SETTLE_UPDATES))
+		{
+			come_loose(tiles, world, i, still);
+			continue;
 		}
 		if (model->any_fire && burning_behind(model, tile))
 		{

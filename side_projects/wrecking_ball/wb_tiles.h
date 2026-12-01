@@ -19,6 +19,8 @@
 //   - a blast is near (tiles_blast_reach a cube root of a kilogram);
 //   - what holds it is gone or crushed, or moved off where it was put up
 //     (tiles_moved_meters); cut, the part behind it holds it, if one is;
+//   - what it lies on near its top or its foot moves off as much, or goes
+//     (a board sliding out from under it);
 //   - a slice burns behind it;
 //   - a loose tile sliding down knocks it off.
 
