@@ -388,6 +388,26 @@ static void lay_down(wb_shard_t *shard)
 	shard->position[1] = shard->floor_height + shard->half_extents[1];
 }
 
+void wb_debris_place(wb_debris_t *debris, const wb_world_t *world, const float position[3], const float rotation[4], const float half_extents[3],
+	uint32_t color, wb_mesh_t mesh)
+{
+	wb_shard_t *shard = new_shard(debris);
+	float above[3] = { position[0], position[1] + 0.05f, position[2] };
+
+	SDL_memcpy(shard->position, position, sizeof(shard->position));
+	SDL_zeroa(shard->velocity);
+	SDL_zeroa(shard->spin);
+	SDL_memcpy(shard->rotation, rotation, sizeof(shard->rotation));
+	SDL_memcpy(shard->half_extents, half_extents, sizeof(shard->half_extents));
+	shard->yaw = 0.0f;
+	shard->color = color;
+	shard->mesh = mesh;
+	// (what it rests on, as the lying ones are looked at again)
+	shard->floor_height = floor_under(world, above, shard->floor_normal);
+	shard->floor_known = true;
+	shard->lying = true;
+}
+
 void wb_debris_update(wb_debris_t *debris, const wb_world_t *world, float seconds)
 {
 	int rays = 0;

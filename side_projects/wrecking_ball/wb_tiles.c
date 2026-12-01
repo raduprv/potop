@@ -382,9 +382,18 @@ static void finish_loose(wb_tiles_t *tiles, const wb_world_t *world, int index, 
 	{
 		const float rotation[4] = { lying.v.x, lying.v.y, lying.v.z, lying.s };
 		const float half_extents[3] = { TILE_HALF_WIDTH, TILE_HALF_THICKNESS, TILE_HALF_LENGTH };
-		const float still[3] = { 0.0f, 0.0f, 0.0f };
+		// (at rest: left lying as it lies; still moving (too many loose):
+		// thrown on as debris)
+		if (b3Length(velocity) < 2.0f * TILE_REST_SPEED)
+		{
+			wb_debris_place(debris, world, tile->position, rotation, half_extents, world->tiles_shard_color, WB_MESH_TILE);
+		}
+		else
+		{
+			const float thrown[3] = { velocity.x, velocity.y, velocity.z };
 
-		wb_debris_throw(debris, tile->position, still, rotation, half_extents, world->tiles_shard_color, WB_MESH_TILE);
+			wb_debris_throw(debris, tile->position, thrown, rotation, half_extents, world->tiles_shard_color, WB_MESH_TILE);
+		}
 		return;
 	}
 	{

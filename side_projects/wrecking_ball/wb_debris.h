@@ -60,6 +60,11 @@ void wb_debris_watch(wb_debris_t *debris, const wb_world_t *world, const float b
 // drawn with a mesh (WB_MESH_BOX, or a WB_MESH_SHARD_)
 void wb_debris_throw(wb_debris_t *debris, const float position[3], const float velocity[3], const float rotation[4], const float half_extents[3],
 	uint32_t color, wb_mesh_t mesh);
+// One shard more, lying where it is as it is (a loose thing come to rest
+// in the physics, left as debris: its place and turn kept); it falls if
+// what is under it goes
+void wb_debris_place(wb_debris_t *debris, const wb_world_t *world, const float position[3], const float rotation[4], const float half_extents[3],
+	uint32_t color, wb_mesh_t mesh);
 void wb_debris_update(wb_debris_t *debris, const wb_world_t *world, float seconds);
 void wb_debris_draw(const wb_debris_t *debris, wb_render_t *render);
 
