@@ -74,6 +74,8 @@
 #include "wb_build.h"
 #include "wb_module.h"
 #include "wb_debris.h"
+#include "wb_diagnostics.h"
+#include "system_monitor.h"
 #include "wb_plaster.h"
 #include "wb_tiles.h"
 #include "stb_image.h"
@@ -862,6 +864,12 @@ static void draw_brush(wb_render_t *render, const wb_world_t *world, const float
 
 // What burns gives off flames, embers and smoke: from each burning slice,
 // somewhere along it
+// Milliseconds since a performance counter's reading
+static double milliseconds_since(uint64_t start)
+{
+	return 1000.0 * (double)(SDL_GetPerformanceCounter() - start) / (double)SDL_GetPerformanceFrequency();
+}
+
 static void emit_fire_particles(const wb_world_t *world, wb_particles_t *particles, float seconds)
 {
 	// (fewer as they fill up, so a house on fire does not starve the rest)
@@ -1654,6 +1662,8 @@ static int run_window(const options_t *options)
 	static wb_nuklear_t nuklear;
 	static wb_settings_t settings;
 	static wb_build_t build;
+	static wb_diagnostics_t diagnostics;
+	uint64_t draw_start = 0;
 	bool building = false;             // building (the world stands still), or playing
 	int draft_building = -1;           // the draft put up in the world while playing
 	interface_settings_t interface = read_interface(options->settings_path);
@@ -2052,6 +2062,10 @@ static int run_window(const options_t *options)
 					SDL_snprintf(screenshot_path, sizeof(screenshot_path), "screenshots/wrecking_ball_%04d%02d%02d_%02d%02d%02d.png", local.year,
 						local.month, local.day, local.hour, local.minute, local.second);
 				}
+				else if (key == SDLK_F3)
+				{
+					diagnostics.open = !diagnostics.open;
+				}
 				else if (key == SDLK_F9)
 				{
 					show_pieces_only = !show_pieces_only;
@@ -2215,10 +2229,13 @@ static int run_window(const options_t *options)
 					flood_level = 0.0f;
 					shallow_water_clear(&world->water);
 				}
-				else if (key >= SDLK_F1 && key <= SDLK_F4)
+				else if (key == SDLK_F1 || key == SDLK_F2 || key == SDLK_F4 || key == SDLK_F5)
 				{
-					// That kind of building, alone in the middle (H then adds more of it)
-					numbered_building_path(options->building_path, (int)(key - SDLK_F1), building_path, sizeof(building_path));
+					// That kind of building, alone in the middle (H then adds
+					// more of it; F3 is the diagnostics: the third is F5)
+					int kind = key == SDLK_F5 ? 2 : (int)(key - SDLK_F1);
+
+					numbered_building_path(options->building_path, kind, building_path, sizeof(building_path));
 					wb_world_clear(world);
 					draft_building = -1;
 					if (wb_world_add_building(world, building_path, 0.0f, 0.0f, 0.0f) >= 0)
@@ -2282,6 +2299,7 @@ static int run_window(const options_t *options)
 					draft_building = wb_build_put_up(&build, world);
 				}
 			}
+			wb_diagnostics_window(&diagnostics, &nuklear.context, world, debris, particles, (float)picture_width, (float)picture_height);
 			if (building)
 			{
 				// (a construction loaded or inserted where the camera
@@ -2359,6 +2377,8 @@ static int run_window(const options_t *options)
 		{
 			int steps = 0;
 
+			uint64_t timing_start = SDL_GetPerformanceCounter();
+
 			step_time_left += seconds * (slow ? 0.25 : 1.0);
 			while (step_time_left >= 1.0 / WB_WORLD_STEPS_PER_SECOND && steps < 4)
 			{
@@ -2370,6 +2390,8 @@ static int run_window(const options_t *options)
 			{
 				step_time_left = 0.0;
 			}
+			wb_diagnostics_time(&diagnostics, WB_TIMING_STEPS, milliseconds_since(timing_start));
+			timing_start = SDL_GetPerformanceCounter();
 			start_blast_effects(world, effects, debris, particles);
 			wb_effects_update(effects, (float)seconds * (slow ? 0.25f : 1.0f));
 			emit_fire_particles(world, particles, (float)seconds * (slow ? 0.25f : 1.0f));
@@ -2377,7 +2399,9 @@ static int run_window(const options_t *options)
 			wb_debris_update(debris, world, (float)seconds * (slow ? 0.25f : 1.0f));
 			wb_plaster_update(world, debris, particles);
 			wb_tiles_update(world, debris, particles, (float)seconds * (slow ? 0.25f : 1.0f));
+			wb_diagnostics_time(&diagnostics, WB_TIMING_LOOKS, milliseconds_since(timing_start));
 		}
+		draw_start = SDL_GetPerformanceCounter();
 		aiming = wb_world_cast_ray(world, camera.position, aim_direction, 200.0f, aim_point);
 		update_skins(render, world);
 		draw_world(render, world, building ? NULL : (aiming ? aim_point : NULL));
@@ -2421,6 +2445,9 @@ static int run_window(const options_t *options)
 			SDL_Log("Screenshot: %s", screenshot_path);
 		}
 		screenshot_path[0] = '\0';
+		wb_diagnostics_time(&diagnostics, WB_TIMING_DRAW, milliseconds_since(draw_start));
+		wb_diagnostics_time(&diagnostics, WB_TIMING_FRAME, seconds * 1000.0);
+		wb_diagnostics_frame(&diagnostics);
 		// The title says how it goes (until there is an interface)
 		frames_counted++;
 		if (now_ticks - title_ticks >= 500000000ull)
@@ -2437,6 +2464,7 @@ static int run_window(const options_t *options)
 			frames_counted = 0;
 		}
 	}
+	system_monitor_stop();
 	SDL_StopTextInput(window);
 	wb_build_destroy(&build);
 	wb_nuklear_destroy(&nuklear);
