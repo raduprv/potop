@@ -26,6 +26,7 @@
 #define TILE_BLAST_BREAKS 0.85f         // in this share of a blast's reach a tile breaks where it is (a body beyond)
 #define TILE_AFTERMATH_SECONDS 1.5f     // this long after a blast a tile knocked off as its roof comes apart...
 #define TILE_AFTERMATH_BREAKS 0.75f     // ...breaks where it is this often (a body the rest)
+#define TILE_SETTLED_LOOSE_SECONDS 1.0f // loose this long and slow: lying on something, not just come off
 #define TILE_LOOSE_A_STEP 150          // tiles made bodies in one step at most (the rest wait their turn, a step or two)
 #define TILE_KNOCK_SPEED 3.0f           // a loose tile at least this fast may knock off a tile it slides over
 #define TILE_KNOCK_CHANCE 0.05f         // a step's chance it does (hung on their battens, most stay)
@@ -616,9 +617,10 @@ static void finish_loose(roof_tiles_t *tiles, int index, bool broken, fragments_
 	{
 		const float rotation[4] = { lying.v.x, lying.v.y, lying.v.z, lying.s };
 		const float half_extents[3] = { TILE_HALF_WIDTH, TILE_HALF_THICKNESS, TILE_HALF_LENGTH };
-		// (at rest: left lying as it lies; still moving (too many loose):
-		// thrown on as debris)
-		if (b3Length(velocity) < 2.0f * TILE_REST_SPEED)
+		// (at rest on something: left lying as it lies; still moving, or
+		// only just come off the roof and not yet falling fast (too many
+		// loose): thrown on as debris, to fall to the ground)
+		if (b3Length(velocity) < 2.0f * TILE_REST_SPEED && (tile->resting_seconds > 0.0f || tile->loose_seconds > TILE_SETTLED_LOOSE_SECONDS))
 		{
 			fragments_place(fragments, tiles->host, tile->position, rotation, half_extents, tiles->settings->shard_color, FRAGMENT_SHAPE_TILE, FRAGMENT_PICTURES_TILES,
 				picture_meters);
