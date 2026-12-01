@@ -42,6 +42,11 @@ static void create_world(physics_t *physics)
 {
 	b3WorldDef definition = b3DefaultWorldDef();
 
+	// (as WreckingBall's: pieces put up in one another part slowly)
+	if (physics->contact_speed > 0.0f)
+	{
+		definition.contactSpeed = physics->contact_speed;
+	}
 	definition.gravity = vector(0.0f, -GRAVITY, 0.0f);
 	definition.workerCount = (uint32_t)SDL_max(physics->worker_count, 1);
 	definition.enableSleep = true;
@@ -55,6 +60,7 @@ bool physics_create(physics_t *physics, const objects_t *objects, const physics_
 {
 	SDL_zerop(physics);
 	physics->worker_count = SDL_clamp(settings->threads, 1, 16);
+	physics->contact_speed = settings->contact_speed;
 	physics->random_state = 0x9E3779B9u;
 	physics->type_count = objects->types.type_count;
 	physics->types = SDL_calloc((size_t)SDL_max(physics->type_count, 1), sizeof(physics_type_t));

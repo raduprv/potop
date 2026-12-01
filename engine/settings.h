@@ -622,6 +622,7 @@ typedef struct
 	// Threads of the physics engine (it has its own; the water uses the rest)
 	int32_t threads;
 	int32_t substeps;              // per simulation step; more is steadier
+	float contact_speed;           // m/s at most that bodies in one another are pushed apart (0: Box3D's own, 3)
 	// Water pushing on bodies: drag = 1/2 water density * this * area * speed^2
 	float drag_coefficient;
 	// A hit's impulse is spread over this long to give the force that tears

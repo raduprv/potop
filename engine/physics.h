@@ -220,6 +220,7 @@ typedef struct physics_s
 	int queue_capacity;
 	int queue_cursor;              // -1: the head cell not begun
 	int worker_count;
+	float contact_speed;           // (physics_settings_t's, given to the world)
 	uint32_t random_state;
 
 	// Water walls: rebuilt when the set of walls changes; the cells they
