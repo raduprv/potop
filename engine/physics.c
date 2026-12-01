@@ -506,6 +506,9 @@ static float tile_height(const physics_t *physics, const terrain_t *terrain, int
 // a millisecond)
 #define PHYSICS_RESYNC_TILES_PER_STEP 2
 
+// Plants with a wreck struck in one step, at most (wrecks_hit_plant)
+#define PLANT_HITS_MAX 16
+
 // The ground made in the physics this far round a breakable building
 #define WRECK_GROUND_METERS 40.0f
 
@@ -2909,6 +2912,11 @@ static void handle_hits(physics_t *physics, objects_t *objects, const terrain_t 
 	uint8_t *remove, bool *any_removed)
 {
 	b3ContactEvents events = b3World_GetContactEvents(physics->world);
+	// (the plants with a wreck struck by something moving: replaced after,
+	// not while the events are still read)
+	int plant_hits[PLANT_HITS_MAX];
+	float plant_impulses[PLANT_HITS_MAX];
+	int plant_hit_count = 0;
 
 	for (int e = 0; e < events.hitCount; e++)
 	{
@@ -2936,6 +2944,14 @@ static void handle_hits(physics_t *physics, objects_t *objects, const terrain_t 
 				continue;
 			}
 			body = &physics->bodies[slots[side]];
+			// (a plant with a wreck, standing, struck by something moving: its
+			// push, mass times speed, for the wrecks' threshold)
+			if (body->kind != PHYSICS_BODY_DYNAMIC && masses[1 - side] > 0.0f && body->instance < objects->instance_count
+				&& objects->types.types[objects->instances[body->instance].type].wreck[0] != '\0' && plant_hit_count < PLANT_HITS_MAX)
+			{
+				plant_hits[plant_hit_count] = body->instance;
+				plant_impulses[plant_hit_count++] = masses[1 - side] * hit->approachSpeed;
+			}
 			if (body->kind == PHYSICS_BODY_ANCHORED && force > body->anchor_newtons)
 			{
 				float direction = side == 0 ? -1.0f : 1.0f;
@@ -2949,6 +2965,10 @@ static void handle_hits(physics_t *physics, objects_t *objects, const terrain_t 
 				*any_removed = true;
 			}
 		}
+	}
+	for (int k = 0; k < plant_hit_count && physics->wrecks != NULL; k++)
+	{
+		wrecks_hit_plant(physics->wrecks, physics->world, objects, terrain, plant_hits[k], plant_impulses[k]);
 	}
 }
 

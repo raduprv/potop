@@ -1441,6 +1441,10 @@ void wrecks_hit_plant(wrecks_t *wrecks, b3WorldId world, objects_t *objects, con
 	}
 }
 
+// A plant's trunk, as wide as this round its middle (a blast below its
+// crown is measured to it)
+#define PLANT_TRUNK_METERS 0.5f
+
 void wrecks_blast_plants(wrecks_t *wrecks, b3WorldId world, objects_t *objects, const terrain_t *terrain, const float position[3],
 	float kilograms)
 {
@@ -1462,25 +1466,35 @@ void wrecks_blast_plants(wrecks_t *wrecks, b3WorldId world, objects_t *objects, 
 	for (int i = 0; i < objects->instance_count && replaced_count < WRECKS_MAX; i++)
 	{
 		const object_instance_t *object = &objects->instances[i];
-		float dx;
+		const object_model_t *model;
+		float scale;
+		float foot;
+		float top;
+		float radius;
+		float across;
 		float dy;
-		float dz;
 		float distance;
 
 		if ((object->state & OBJECT_STATE_DEAD) != 0 || object->type < 0 || object->type >= objects->types.type_count
-			|| objects->types.types[object->type].wreck[0] == '\0')
+			|| objects->types.types[object->type].wreck[0] == '\0' || objects->types.types[object->type].model < 0)
 		{
 			continue;
 		}
-		dx = object->x - position[0];
-		dz = object->z - position[2];
-		if (dx * dx + dz * dz > reach * reach)
+		// To the nearest of it, as a column from its foot to its top: its
+		// trunk below its crown (the lowest third), its crown's width above
+		model = &objects->models[objects->types.types[object->type].model];
+		scale = object->scale > 0.0f ? object->scale : 1.0f;
+		foot = object->ground_height + object->lift_meters;
+		top = foot + (model->bounds_maximum.y - model->bounds_minimum.y) * scale;
+		radius = position[1] < foot + (top - foot) / 3.0f ? PLANT_TRUNK_METERS : model->horizontal_radius * scale;
+		across = SDL_sqrtf((object->x - position[0]) * (object->x - position[0]) + (object->z - position[2]) * (object->z - position[2]));
+		if (across > reach + radius)
 		{
 			continue;
 		}
-		// (to its trunk, a meter up)
-		dy = object->ground_height + object->lift_meters + 1.0f - position[1];
-		distance = SDL_max(SDL_sqrtf(dx * dx + dy * dy + dz * dz), 0.5f);
+		across = SDL_max(across - radius, 0.0f);
+		dy = position[1] < foot ? foot - position[1] : SDL_max(position[1] - top, 0.0f);
+		distance = SDL_max(SDL_sqrtf(across * across + dy * dy), 0.5f);
 		if (near_impulse / SDL_powf(distance, falloff) >= wrecks->plant_impulse)
 		{
 			replaced[replaced_count++] = i;
