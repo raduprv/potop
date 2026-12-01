@@ -159,8 +159,20 @@ static int find_holder(const wreck_model_t *model, b3Vec3 middle, b3Vec3 out, fl
 	{
 		const wreck_piece_t *piece = &model->pieces[p];
 		float distance;
+		float sizes[3];
+		float bound;
+		b3Vec3 away;
 
 		if (piece->group == WRECK_GONE || piece->crushed)
+		{
+			continue;
+		}
+		// (not near enough to be in the way at all: no ray)
+		piece_sizes(piece, sizes);
+		bound = SDL_sqrtf(sizes[0] * sizes[0] + sizes[1] * sizes[1] + sizes[2] * sizes[2]) + (piece->shape == WRECK_PIECE_LOG ? 1.5f * piece->radius : 0.0f)
+			+ PLASTER_HOLD_METERS;
+		away = b3Sub(wreck_model_piece_transform(model, p).p, back);
+		if (b3Dot(away, away) > bound * bound)
 		{
 			continue;
 		}
@@ -407,7 +419,9 @@ static void follow_holders(wb_plaster_t *plaster, const wb_world_t *world, const
 		// is; it falls below if that part moved off)
 		if (sizes[0] != cell->holder_sizes[0] || sizes[1] != cell->holder_sizes[1] || sizes[2] != cell->holder_sizes[2])
 		{
-			if (!hold_again(cell, model))
+			// (after settling: it falls; looking again, for thousands of bits
+			// at once, took a blast's step a long while)
+			if (plaster->updates >= PLASTER_SETTLE_UPDATES || !hold_again(cell, model))
 			{
 				fall(plaster, cell, still, false, debris, particles);
 				continue;

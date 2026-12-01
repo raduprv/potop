@@ -16,9 +16,11 @@
 //
 //   - a ball goes through it (tiles round where it went, tiles_hole_scale
 //     times the ball's radius);
-//   - a blast is near (tiles_blast_reach a cube root of a kilogram);
+//   - a blast is near (tiles_blast_reach a cube root of a kilogram; in the
+//     near half of that, broken where it is, its shards thrown off);
 //   - what holds it is gone or crushed, or moved off where it was put up
-//     (tiles_moved_meters); cut, the part behind it holds it, if one is;
+//     (tiles_moved_meters); cut while the building settles, the part behind
+//     it holds it, if one is (cut later: it comes loose);
 //   - what it lies on near its top or its foot moves off as much, or goes
 //     (a board sliding out from under it);
 //   - a slice burns behind it;
@@ -45,8 +47,9 @@ void wb_tiles_free(wb_tiles_t *tiles);
 
 // Every building's tiles after a step of seconds
 void wb_tiles_update(wb_world_t *world, wb_debris_t *debris, wb_particles_t *particles, float seconds);
-// Blasts (x, y, z, kilograms) knocking tiles loose
-void wb_tiles_blasts(wb_world_t *world, const float blasts[][4], int blast_count);
+// Blasts (x, y, z, kilograms) knocking tiles loose (those right by one
+// broken where they are, into debris)
+void wb_tiles_blasts(wb_world_t *world, const float blasts[][4], int blast_count, wb_debris_t *debris);
 void wb_tiles_draw(const wb_world_t *world, wb_render_t *render);
 
 #endif

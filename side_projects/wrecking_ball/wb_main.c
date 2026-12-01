@@ -940,7 +940,7 @@ static void start_blast_effects(wb_world_t *world, wb_effects_t *effects, wb_deb
 		wb_effects_start(effects, blasts[i], blasts[i][3]);
 	}
 	wb_plaster_blasts(world, (const float (*)[4])blasts, count, debris);
-	wb_tiles_blasts(world, (const float (*)[4])blasts, count);
+	wb_tiles_blasts(world, (const float (*)[4])blasts, count, debris);
 	wb_debris_watch(debris, world, (const float (*)[4])blasts, count, particles);
 }
 
