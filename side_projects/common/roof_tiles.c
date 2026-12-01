@@ -953,6 +953,19 @@ int roof_tiles_loose(const roof_tiles_t *tiles)
 	return tiles != NULL ? tiles->loose_count : 0;
 }
 
+int roof_tiles_awake(const roof_tiles_t *tiles)
+{
+	int awake = 0;
+
+	for (int i = 0; tiles != NULL && i < tiles->loose_count; i++)
+	{
+		const tile_t *tile = &tiles->tiles[tiles->loose[i]];
+
+		awake += b3Body_IsValid(tile->body) && b3Body_IsAwake(tile->body) ? 1 : 0;
+	}
+	return awake;
+}
+
 bool roof_tiles_moving(const roof_tiles_t *tiles, const fragments_host_t *host)
 {
 	if (tiles == NULL)

@@ -1229,3 +1229,47 @@ void wrecks_blast_plants(wrecks_t *wrecks, b3WorldId world, objects_t *objects, 
 		wrecks_replace_plant(wrecks, world, objects, terrain, replaced[n]);
 	}
 }
+
+void wrecks_log_stats(const wrecks_t *wrecks)
+{
+	for (int b = 0; b < WRECKS_MAX; b++)
+	{
+		const wrecks_building_t *building = &wrecks->buildings[b];
+		const wreck_model_t *model = building->model;
+		int groups = 0;
+		int loose = 0;
+		int awake = 0;
+		int awake_pieces = 0;
+
+		if (!building->used)
+		{
+			continue;
+		}
+		for (int g = 0; g < WRECK_PIECES_MAX; g++)
+		{
+			const wreck_group_t *group = &model->groups[g];
+
+			if (!group->used)
+			{
+				continue;
+			}
+			groups++;
+			if (!group->anchored)
+			{
+				loose++;
+				if (b3Body_IsValid(group->body) && b3Body_IsAwake(group->body))
+				{
+					awake++;
+					awake_pieces += group->piece_count;
+				}
+			}
+		}
+		SDL_Log("Wrecks: %s: busy %s (shock %d, bend %d, fire %d, support dirty %d, groups dirty %d, overloaded %d, cuts waiting %d), %d groups, "
+			"%d loose, %d awake (%d pieces in them); plaster bits %d; tiles on the roof %d, loose %d (%d awake)",
+			building->name, wreck_model_is_busy(model) ? "yes" : "no", model->any_shock, model->any_bend, model->any_fire, model->support_dirty,
+			model->any_group_dirty, model->overloaded_count, model->pending_cut_count, groups, loose, awake, awake_pieces,
+			plaster_left(building->plaster), roof_tiles_on_roof(building->tiles), roof_tiles_loose(building->tiles),
+			roof_tiles_awake(building->tiles));
+	}
+	SDL_Log("Wrecks: %d fragments, looks generation %d", wrecks->fragments != NULL ? wrecks->fragments->count : 0, wrecks->looks_generation);
+}

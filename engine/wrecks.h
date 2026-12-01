@@ -152,6 +152,10 @@ void wrecks_hit_plant(wrecks_t *wrecks, b3WorldId world, objects_t *objects, con
 void wrecks_blast_plants(wrecks_t *wrecks, b3WorldId world, objects_t *objects, const terrain_t *terrain, const float position[3],
 	float kilograms);
 
+// What is awake in the physics, and why (each building's groups, loose
+// tiles; the fragments): to the log
+void wrecks_log_stats(const wrecks_t *wrecks);
+
 // Every building taken away (its bodies and its objects)
 void wrecks_clear(wrecks_t *wrecks, objects_t *objects);
 

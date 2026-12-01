@@ -964,7 +964,7 @@ void console_run_command(console_t *console, potop_t *potop, const char *line, c
 
 		if (!has_first)
 		{
-			SDL_Log("wreck <name> | clear  (data/wrecks/NAME.wreck, where the middle of the screen looks at the ground)");
+			SDL_Log("wreck <name> | clear | ball | blast [kg] | stats  (data/wrecks/NAME.wreck, where the middle of the screen looks at the ground)");
 			return;
 		}
 		if (SDL_strcmp(first, "clear") == 0)
@@ -976,6 +976,11 @@ void console_run_command(console_t *console, potop_t *potop, const char *line, c
 		camera_pixel_ray(&potop->camera, 0.5f, 0.5f, 1, 1, &origin, &direction);
 		// The ball gun's ball (explosives.ini's ball) thrown from the eye
 		// where the screen's middle looks, as the weapon throws it
+		if (SDL_strcmp(first, "stats") == 0)
+		{
+			wrecks_log_stats(&potop->world.wrecks);
+			return;
+		}
 		if (SDL_strcmp(first, "ball") == 0)
 		{
 			float from[3] = { origin.x + direction.x * 0.9f, origin.y + direction.y * 0.9f, origin.z + direction.z * 0.9f };
