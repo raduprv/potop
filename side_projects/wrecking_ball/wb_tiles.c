@@ -16,9 +16,10 @@
 #define TILE_SETTLE_UPDATES 30          // a building settles this many updates after it is put up
 #define TILE_KILOGRAMS_A_CUBIC_METER 1900.0f
 #define TILE_FRICTION 0.6f
+#define TILE_CATEGORY 0x00010000ull   // loose tiles' collision category (the rest keep Box3D's default, the first)
 #define TILE_REST_SPEED 0.2f            // a loose tile slower than this (meters a second) is still
 #define TILE_REST_TURNING 0.5f          // and turning slower than this (radians a second)
-#define TILE_ON_GROUND_METERS 0.35f     // a loose tile's middle this near the ground: down (only then out of the physics)
+#define TILE_ON_GROUND_METERS 1.0f      // a loose tile's middle this near the ground (on it, or on the heap of what fell): down
 #define TILE_LOOSE_A_STEP 150          // tiles made bodies in one step at most (the rest wait their turn, a step or two)
 #define TILE_KNOCK_SPEED 3.0f           // a loose tile at least this fast may knock off a tile it slides over
 #define TILE_KNOCK_CHANCE 0.05f         // a step's chance it does (hung on their battens, most stay)
@@ -465,6 +466,10 @@ static void come_loose(wb_tiles_t *tiles, wb_world_t *world, int index, b3Vec3 v
 	body_definition.linearVelocity = velocity;
 	body_definition.angularVelocity = (b3Vec3){ random_between(tiles, -2.0f, 2.0f), random_between(tiles, -2.0f, 2.0f), random_between(tiles, -2.0f, 2.0f) };
 	tile->body = b3CreateBody(world->world, &body_definition);
+	// (loose tiles do not touch each other: a heap of thousands of them,
+	// each on the ones under it, took the physics most of its time)
+	shape_definition.filter.categoryBits = TILE_CATEGORY;
+	shape_definition.filter.maskBits = ~TILE_CATEGORY;
 	shape_definition.density = TILE_KILOGRAMS_A_CUBIC_METER;
 	shape_definition.baseMaterial.friction = TILE_FRICTION;
 	hull = b3MakeBoxHull(TILE_HALF_WIDTH, TILE_HALF_LENGTH, TILE_HALF_THICKNESS);
