@@ -42,6 +42,7 @@
 #include "plaster.h"
 #include "roof_tiles.h"
 #include "terrain.h"
+#include "water.h"
 #include "wreck.h"
 #include "wreck_skin.h"
 
@@ -76,6 +77,8 @@ typedef struct
 	wreck_skin_t skin;
 	int skin_version;
 	float scale;                                // as placed (1: the file's meters)
+	float origin[3];                            // where its frame was put (its foot)
+	float yaw_radians;                          // and turned
 	roof_tiles_t *tiles;                        // its roof tiles, NULL if none
 } wrecks_building_t;
 
@@ -135,6 +138,18 @@ void wrecks_draw_looks(const wrecks_t *wrecks, fragment_draw_t draw, void *user)
 // turned yaw (radians) round the vertical; its number, -1 if it cannot be
 void wrecks_place(wrecks_t *wrecks, b3WorldId world, objects_t *objects, const terrain_t *terrain, const char *name, float x, float z,
 	float yaw_radians);
+// The ground under a building (its number, as wrecks_place_at gives it)
+// made level at its foot's height, a little past its pieces, sloping back
+// to the ground round it over a few meters; the objects standing where it
+// is (trees, stones; not its own pieces) taken away. Nothing of it under
+// the ground, nothing hanging in the air
+void wrecks_level_ground(wrecks_t *wrecks, int number, objects_t *objects, terrain_t *terrain, water_t *water);
+// A building taken away (its bodies and its objects)
+void wrecks_remove(wrecks_t *wrecks, int number, objects_t *objects);
+// wrecks_place on the ground made level under it first (wrecks_level_ground);
+// its number, -1 if it could not be placed
+int wrecks_place_level(wrecks_t *wrecks, b3WorldId world, objects_t *objects, terrain_t *terrain, water_t *water, const char *name, float x,
+	float z, float yaw_radians);
 // The same at a height (its foot's) and a scale (a tree standing for a
 // plant object as big as it was: wrecks_replace_plant)
 int wrecks_place_at(wrecks_t *wrecks, b3WorldId world, objects_t *objects, const terrain_t *terrain, const char *name, const float foot[3],

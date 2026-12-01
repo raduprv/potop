@@ -548,6 +548,8 @@ int wrecks_place_at(wrecks_t *wrecks, b3WorldId world, objects_t *objects, const
 		return -1;
 	}
 	building->scale = scale;
+	SDL_memcpy(building->origin, foot, sizeof(building->origin));
+	building->yaw_radians = yaw_radians;
 	SDL_strlcpy(building->name, name, sizeof(building->name));
 	wreck_model_create(building->model, world, &wrecks->settings);
 	SDL_snprintf(relative_path, sizeof(relative_path), "wrecks/%s.wreck", name);
@@ -1348,4 +1350,155 @@ void wrecks_log_stats(const wrecks_t *wrecks)
 			roof_tiles_awake(building->tiles));
 	}
 	SDL_Log("Wrecks: %d fragments, looks generation %d", wrecks->fragments != NULL ? wrecks->fragments->count : 0, wrecks->looks_generation);
+}
+
+#define LEVEL_MARGIN_METERS 0.6f        // the level ground goes this far past the pieces
+#define LEVEL_SLOPE_METERS 3.0f         // then back to the ground round it over this much
+
+void wrecks_remove(wrecks_t *wrecks, int number, objects_t *objects)
+{
+	if (number >= 0 && number < WRECKS_MAX && wrecks->buildings[number].used)
+	{
+		free_building(&wrecks->buildings[number], objects);
+		wrecks->looks_generation++;
+	}
+}
+
+int wrecks_place_level(wrecks_t *wrecks, b3WorldId world, objects_t *objects, terrain_t *terrain, water_t *water, const char *name, float x,
+	float z, float yaw_radians)
+{
+	const float foot[3] = { x, terrain_sample_height_meters(terrain, x, z), z };
+	int number = wrecks_place_at(wrecks, world, objects, terrain, name, foot, yaw_radians, 1.0f);
+
+	// (put up once to know where it reaches, the ground levelled there,
+	// then put up again on it: its pieces' objects made on the ground as
+	// it is now)
+	if (number >= 0)
+	{
+		wrecks_level_ground(wrecks, number, objects, terrain, water);
+		wrecks_remove(wrecks, number, objects);
+		number = wrecks_place_at(wrecks, world, objects, terrain, name, foot, yaw_radians, 1.0f);
+	}
+	return number;
+}
+
+void wrecks_level_ground(wrecks_t *wrecks, int number, objects_t *objects, terrain_t *terrain, water_t *water)
+{
+	const wrecks_building_t *building;
+	const wreck_model_t *model;
+	float cosine;
+	float sine;
+	float low[2] = { 1e9f, 1e9f };
+	float high[2] = { -1e9f, -1e9f };
+	float world_low[2] = { 1e9f, 1e9f };
+	float world_high[2] = { -1e9f, -1e9f };
+	float cell;
+	int32_t bounds[4];
+	int32_t level;
+	int taken = 0;
+
+	if (number < 0 || number >= WRECKS_MAX || !wrecks->buildings[number].used)
+	{
+		return;
+	}
+	building = &wrecks->buildings[number];
+	model = building->model;
+	cosine = SDL_cosf(building->yaw_radians);
+	sine = SDL_sinf(building->yaw_radians);
+	// Its pieces' reach in its own frame (turned back), each as far as it
+	// goes any way
+	for (int p = 0; p < model->piece_count; p++)
+	{
+		const wreck_piece_t *piece = &model->pieces[p];
+		float reach = piece->shape == WRECK_PIECE_LOG ? piece->half_length + SDL_max(piece->radius_start, piece->radius_end)
+			: b3Length(piece->half_extents);
+		float dx = piece->local.p.x - building->origin[0];
+		float dz = piece->local.p.z - building->origin[2];
+		float local_x = cosine * dx - sine * dz;
+		float local_z = sine * dx + cosine * dz;
+
+		low[0] = SDL_min(low[0], local_x - reach);
+		low[1] = SDL_min(low[1], local_z - reach);
+		high[0] = SDL_max(high[0], local_x + reach);
+		high[1] = SDL_max(high[1], local_z + reach);
+	}
+	if (model->piece_count == 0)
+	{
+		return;
+	}
+	for (int k = 0; k < 2; k++)
+	{
+		low[k] -= LEVEL_MARGIN_METERS;
+		high[k] += LEVEL_MARGIN_METERS;
+	}
+	// The world's square round it all, the slope too
+	for (int corner = 0; corner < 4; corner++)
+	{
+		float local_x = (corner & 1) ? high[0] + LEVEL_SLOPE_METERS : low[0] - LEVEL_SLOPE_METERS;
+		float local_z = (corner & 2) ? high[1] + LEVEL_SLOPE_METERS : low[1] - LEVEL_SLOPE_METERS;
+		float x = building->origin[0] + cosine * local_x + sine * local_z;
+		float z = building->origin[2] - sine * local_x + cosine * local_z;
+
+		world_low[0] = SDL_min(world_low[0], x);
+		world_low[1] = SDL_min(world_low[1], z);
+		world_high[0] = SDL_max(world_high[0], x);
+		world_high[1] = SDL_max(world_high[1], z);
+	}
+	cell = terrain->cell_size_meters;
+	bounds[0] = SDL_clamp((int32_t)SDL_floorf(world_low[0] / cell), 0, terrain->size - 1);
+	bounds[1] = SDL_clamp((int32_t)SDL_floorf(world_low[1] / cell), 0, terrain->size - 1);
+	bounds[2] = SDL_clamp((int32_t)SDL_ceilf(world_high[0] / cell), 0, terrain->size - 1);
+	bounds[3] = SDL_clamp((int32_t)SDL_ceilf(world_high[1] / cell), 0, terrain->size - 1);
+	level = (int32_t)SDL_lroundf(building->origin[1] * (float)TERRAIN_HEIGHT_UNITS_PER_METER);
+	for (int32_t y = bounds[1]; y <= bounds[3]; y++)
+	{
+		for (int32_t x = bounds[0]; x <= bounds[2]; x++)
+		{
+			float dx = (float)x * cell - building->origin[0];
+			float dz = (float)y * cell - building->origin[2];
+			float local_x = cosine * dx - sine * dz;
+			float local_z = sine * dx + cosine * dz;
+			float out_x = SDL_max(SDL_max(low[0] - local_x, local_x - high[0]), 0.0f);
+			float out_z = SDL_max(SDL_max(low[1] - local_z, local_z - high[1]), 0.0f);
+			float keep = SDL_min(SDL_sqrtf(out_x * out_x + out_z * out_z) / LEVEL_SLOPE_METERS, 1.0f);
+			int32_t index = terrain_index(terrain, x, y);
+
+			// (level under it, then smoothly back to the ground as it was)
+			keep = keep * keep * (3.0f - 2.0f * keep);
+			terrain->heights[index] = (int32_t)((float)level + (float)(terrain->heights[index] - level) * keep);
+		}
+	}
+	terrain_fix_layers(terrain, bounds[0], bounds[1], bounds[2], bounds[3]);
+	terrain_mark_cells_changed(terrain, bounds[0], bounds[1], bounds[2], bounds[3]);
+	terrain->shadow_dirty = true;
+	if (water != NULL && water->depth != NULL)
+	{
+		water_wake_cells(water, bounds[0], bounds[1], bounds[2], bounds[3]);
+	}
+	// What stood where it is goes (not its own pieces: types made while the
+	// game runs), from the last so the indices before stay
+	for (int i = objects->instance_count - 1; i >= 0; i--)
+	{
+		const object_instance_t *object = &objects->instances[i];
+		float dx;
+		float dz;
+		float local_x;
+		float local_z;
+
+		if (object->type < 0 || object->type >= objects->types.type_count || objects->types.types[object->type].procedural)
+		{
+			continue;
+		}
+		dx = object->x - building->origin[0];
+		dz = object->z - building->origin[2];
+		local_x = cosine * dx - sine * dz;
+		local_z = sine * dx + cosine * dz;
+		if (local_x > low[0] && local_x < high[0] && local_z > low[1] && local_z < high[1])
+		{
+			objects_kill(objects, i);
+			taken++;
+		}
+	}
+	SDL_Log("Wrecks: the ground under %s levelled at %.2f m (%d by %d cells), %d objects that stood there taken away", building->name,
+		(double)building->origin[1], bounds[2] - bounds[0] + 1, bounds[3] - bounds[1] + 1, taken);
 }

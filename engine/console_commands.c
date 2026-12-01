@@ -1028,9 +1028,10 @@ void console_run_command(console_t *console, potop_t *potop, const char *line, c
 			SDL_Log("Wrecks: look at the ground where it should stand (300 m at most)");
 			return;
 		}
-		// (its front, +Z, towards the one placing it)
-		wrecks_place(&potop->world.wrecks, potop->world.physics.world, &potop->world.objects, &potop->world.terrain, first, ground_hit.x,
-			ground_hit.z, SDL_atan2f(origin.x - ground_hit.x, origin.z - ground_hit.z));
+		// (its front, +Z, towards the one placing it; the ground under it
+		// made level first: nothing of it in the ground, nothing in the air)
+		wrecks_place_level(&potop->world.wrecks, potop->world.physics.world, &potop->world.objects, &potop->world.terrain, &potop->world.water, first,
+			ground_hit.x, ground_hit.z, SDL_atan2f(origin.x - ground_hit.x, origin.z - ground_hit.z));
 	}
 	else if (SDL_strcmp(command, "burn") == 0)
 	{
