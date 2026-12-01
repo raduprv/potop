@@ -2,6 +2,8 @@
 
 #include "wreck_looks.h"
 
+#include <stddef.h>
+
 #include "clouds.h"
 #include "file_io.h"
 #include "gpu.h"
@@ -52,6 +54,40 @@ static const SDL_GPUVertexAttribute skin_vertex_attributes[5] =
 	{ 2, 0, SDL_GPU_VERTEXELEMENTFORMAT_FLOAT2, sizeof(float) * 6 },
 	{ 3, 0, SDL_GPU_VERTEXELEMENTFORMAT_UINT, sizeof(float) * 8 },
 	{ 4, 0, SDL_GPU_VERTEXELEMENTFORMAT_UINT, sizeof(float) * 8 + sizeof(uint32_t) },
+};
+
+// What stands of a tree's own mesh, as the plant it was (plant.vert's
+// WRECK_SKIN: the plants' locations, and the piece holding each vertex);
+// the shadows' leave the normal and the tangent out
+static const SDL_GPUVertexBufferDescription plant_vertex_buffers[2] =
+{
+	{ 0, sizeof(wreck_skin_vertex_t), SDL_GPU_VERTEXINPUTRATE_VERTEX, 0 },
+	{ 1, sizeof(float) * INSTANCE_FLOATS, SDL_GPU_VERTEXINPUTRATE_INSTANCE, 0 },
+};
+static const SDL_GPUVertexAttribute plant_vertex_attributes[11] =
+{
+	{ 0, 0, SDL_GPU_VERTEXELEMENTFORMAT_FLOAT3, offsetof(wreck_skin_vertex_t, position) },
+	{ 1, 0, SDL_GPU_VERTEXELEMENTFORMAT_FLOAT3, offsetof(wreck_skin_vertex_t, normal) },
+	{ 2, 0, SDL_GPU_VERTEXELEMENTFORMAT_FLOAT2, offsetof(wreck_skin_vertex_t, uv) },
+	{ 3, 1, SDL_GPU_VERTEXELEMENTFORMAT_FLOAT4, 0 },
+	{ 4, 1, SDL_GPU_VERTEXELEMENTFORMAT_FLOAT4, sizeof(float) * 4 },
+	{ 5, 1, SDL_GPU_VERTEXELEMENTFORMAT_FLOAT, sizeof(float) * 8 },
+	{ 6, 0, SDL_GPU_VERTEXELEMENTFORMAT_FLOAT4, offsetof(wreck_skin_vertex_t, tangent) },
+	{ 7, 0, SDL_GPU_VERTEXELEMENTFORMAT_FLOAT4, offsetof(wreck_skin_vertex_t, plant) },
+	{ 8, 0, SDL_GPU_VERTEXELEMENTFORMAT_FLOAT4, offsetof(wreck_skin_vertex_t, snow) },
+	{ 9, 0, SDL_GPU_VERTEXELEMENTFORMAT_UINT, offsetof(wreck_skin_vertex_t, piece) },
+	{ 10, 0, SDL_GPU_VERTEXELEMENTFORMAT_UINT, offsetof(wreck_skin_vertex_t, partner) },
+};
+static const SDL_GPUVertexAttribute plant_shadow_vertex_attributes[8] =
+{
+	{ 0, 0, SDL_GPU_VERTEXELEMENTFORMAT_FLOAT3, offsetof(wreck_skin_vertex_t, position) },
+	{ 2, 0, SDL_GPU_VERTEXELEMENTFORMAT_FLOAT2, offsetof(wreck_skin_vertex_t, uv) },
+	{ 3, 1, SDL_GPU_VERTEXELEMENTFORMAT_FLOAT4, 0 },
+	{ 4, 1, SDL_GPU_VERTEXELEMENTFORMAT_FLOAT4, sizeof(float) * 4 },
+	{ 7, 0, SDL_GPU_VERTEXELEMENTFORMAT_FLOAT4, offsetof(wreck_skin_vertex_t, plant) },
+	{ 8, 0, SDL_GPU_VERTEXELEMENTFORMAT_FLOAT4, offsetof(wreck_skin_vertex_t, snow) },
+	{ 9, 0, SDL_GPU_VERTEXELEMENTFORMAT_UINT, offsetof(wreck_skin_vertex_t, piece) },
+	{ 10, 0, SDL_GPU_VERTEXELEMENTFORMAT_UINT, offsetof(wreck_skin_vertex_t, partner) },
 };
 
 static bool make_shapes(wreck_looks_t *looks)
@@ -119,6 +155,10 @@ static void release_skin(wreck_looks_skin_t *skin)
 		{
 			SDL_ReleaseGPUBuffer(gpu.device, skin->poses);
 		}
+		if (skin->instance != NULL)
+		{
+			SDL_ReleaseGPUBuffer(gpu.device, skin->instance);
+		}
 	}
 	SDL_zerop(skin);
 }
@@ -129,6 +169,7 @@ static void release_skin(wreck_looks_skin_t *skin)
 static bool upload_skin(wreck_looks_t *looks, wreck_looks_skin_t *gpu_skin, const wrecks_building_t *building)
 {
 	const wreck_skin_t *skin = &building->skin;
+	const uint32_t *indices = skin->split_once && skin->split_indices != NULL ? skin->split_indices : skin->indices;
 	uint32_t vertex_bytes = (uint32_t)(sizeof(wreck_skin_vertex_t) * (size_t)skin->vertex_count);
 	uint32_t index_total = wreck_skin_index_total(skin);
 	uint32_t index_bytes = (uint32_t)(sizeof(uint32_t) * (size_t)index_total);
@@ -140,6 +181,40 @@ static bool upload_skin(wreck_looks_t *looks, wreck_looks_skin_t *gpu_skin, cons
 		gpu_skin->version = -1;
 		gpu_skin->poses = gpu_create_buffer(SDL_GPU_BUFFERUSAGE_GRAPHICS_STORAGE_READ, (uint32_t)(sizeof(float) * 8 * WRECK_PIECES_MAX));
 		gpu_skin->material_count = skin->material_count;
+		// (the plant it was: its foot, turn and size, as an object's
+		// instance; plant.vert's)
+		gpu_skin->plant_type = building->plant_type;
+		// (a plant whose model is there, with what each vertex is on it)
+		if (gpu_skin->plant_type >= 0)
+		{
+			const objects_t *objects = looks->objects;
+			int model_index = gpu_skin->plant_type < objects->types.type_count ? objects->types.types[gpu_skin->plant_type].model : -1;
+
+			if (model_index < 0 || model_index >= objects->model_count || objects->models[model_index].plant_buffer == NULL)
+			{
+				gpu_skin->plant_type = -1;
+			}
+		}
+		if (gpu_skin->plant_type >= 0)
+		{
+			float instance[INSTANCE_FLOATS];
+
+			SDL_zeroa(instance);
+			SDL_memcpy(instance, building->origin, sizeof(float) * 3);
+			instance[3] = building->scale > 0.0f ? building->scale : 1.0f;
+			instance[5] = SDL_sinf(0.5f * building->yaw_radians);
+			instance[7] = SDL_cosf(0.5f * building->yaw_radians);
+			instance[8] = 1.0f;
+			gpu_skin->instance = gpu_create_buffer(SDL_GPU_BUFFERUSAGE_VERTEX, sizeof(instance));
+			if (gpu_skin->instance != NULL)
+			{
+				gpu_upload_buffer(gpu_skin->instance, 0, instance, sizeof(instance));
+			}
+			else
+			{
+				gpu_skin->plant_type = -1;
+			}
+		}
 		for (int m = 0; m < skin->material_count; m++)
 		{
 			char path[64 + WRECK_SKIN_PICTURE_NAME];
@@ -182,10 +257,39 @@ static bool upload_skin(wreck_looks_t *looks, wreck_looks_skin_t *gpu_skin, cons
 		return false;
 	}
 	gpu_upload_buffer(gpu_skin->vertices, 0, skin->vertices, vertex_bytes);
-	gpu_upload_buffer(gpu_skin->indices, 0, skin->indices, index_bytes);
-	SDL_memcpy(gpu_skin->index_counts, skin->index_counts, sizeof(gpu_skin->index_counts));
+	gpu_upload_buffer(gpu_skin->indices, 0, indices, index_bytes);
+	for (int m = 0; m < skin->material_count; m++)
+	{
+		gpu_skin->standing_counts[m] = skin->split_once ? skin->standing_counts[m] : 0;
+		gpu_skin->loose_counts[m] = skin->split_once ? skin->loose_counts[m] : skin->index_counts[m];
+	}
 	gpu_skin->version = building->skin_version;
 	return true;
+}
+
+// Where a skin's triangles of a material begin in its indices: those of
+// its pieces standing, or those of the loose ones (after all of those)
+static uint32_t skin_first(const wreck_looks_skin_t *gpu_skin, int material, bool standing)
+{
+	uint32_t first = 0;
+
+	for (int m = 0; m < gpu_skin->material_count && !standing; m++)
+	{
+		first += gpu_skin->standing_counts[m];
+	}
+	for (int m = 0; m < material; m++)
+	{
+		first += standing ? gpu_skin->standing_counts[m] : gpu_skin->loose_counts[m];
+	}
+	return first;
+}
+
+// Whether what stands of a skin is drawn as the plant it was (else with
+// the rest: wreck_skin.vert, object.frag); for a shadow map, or the camera
+static bool as_plant(const wreck_looks_t *looks, const wreck_looks_skin_t *gpu_skin, bool shadow)
+{
+	return gpu_skin->plant_type >= 0 && gpu_skin->instance != NULL
+		&& (shadow ? looks->plant_shadow_pipeline != NULL : looks->plant_pipeline != NULL && looks->plant_alpha_pipeline != NULL);
 }
 
 // The buildings' own meshes: made, made anew, their pieces' places; those
@@ -226,6 +330,9 @@ bool wreck_looks_create(wreck_looks_t *looks, objects_t *objects, wrecks_t *wrec
 	SDL_GPUShader *fragment = gpu_load_shader("object.frag", WRECK_LOOKS_SAMPLERS, LIGHTS_STORAGE_BUFFERS, 2);
 	SDL_GPUShader *shadow_vertex = gpu_load_shader("wreck_skin_shadow.vert", 0, 1, 1);
 	SDL_GPUShader *shadow_fragment = gpu_load_shader("object_shadow.frag", 1, 0, 2);
+	SDL_GPUShader *plant_vertex = gpu_load_shader("wreck_plant.vert", 4, 1, 2);
+	SDL_GPUShader *plant_fragment = gpu_load_shader("plant.frag", WRECK_LOOKS_SAMPLERS, LIGHTS_STORAGE_BUFFERS, 2);
+	SDL_GPUShader *plant_shadow_vertex = gpu_load_shader("wreck_plant_shadow.vert", 0, 1, 2);
 	gpu_pipeline_info_t info;
 
 	SDL_zerop(looks);
@@ -267,6 +374,50 @@ bool wreck_looks_create(wreck_looks_t *looks, objects_t *objects, wrecks_t *wrec
 				info.depth_bias_constant = 4.0f;
 				info.depth_bias_slope = 2.0f;
 				looks->skin_shadow_pipeline = gpu_make_pipeline(&info, "wreck skin shadows");
+			}
+		}
+	}
+	// (what stands of a tree, as the plant it was: objects.c's plant
+	// pipelines, on the skins' vertices)
+	if (plant_vertex != NULL && plant_fragment != NULL)
+	{
+		SDL_zero(info);
+		info.vertex_shader = plant_vertex;
+		info.fragment_shader = plant_fragment;
+		info.vertex_buffers = plant_vertex_buffers;
+		info.vertex_buffer_count = 2;
+		info.vertex_attributes = plant_vertex_attributes;
+		info.vertex_attribute_count = 11;
+		info.cull = SDL_GPU_CULLMODE_BACK;
+		info.depth_test = true;
+		info.depth_write = true;
+		info.multisampled = true;
+		info.alpha_to_coverage = true;
+		looks->plant_pipeline = gpu_make_pipeline(&info, "wreck plants");
+		info.cull = SDL_GPU_CULLMODE_NONE;
+		looks->plant_alpha_pipeline = gpu_make_pipeline(&info, "wreck plants (alpha tested)");
+		if (plant_shadow_vertex != NULL && shadow_fragment != NULL)
+		{
+			info.vertex_shader = plant_shadow_vertex;
+			info.fragment_shader = shadow_fragment;
+			info.vertex_attributes = plant_shadow_vertex_attributes;
+			info.vertex_attribute_count = 8;
+			info.depth_only = true;
+			info.multisampled = false;
+			info.alpha_to_coverage = false;
+			info.depth_bias_constant = 4.0f;
+			info.depth_bias_slope = 2.0f;
+			looks->plant_shadow_pipeline = gpu_make_pipeline(&info, "wreck plant shadows");
+		}
+	}
+	{
+		SDL_GPUShader *plant_shaders[3] = { plant_vertex, plant_fragment, plant_shadow_vertex };
+
+		for (int k = 0; k < 3; k++)
+		{
+			if (plant_shaders[k] != NULL)
+			{
+				SDL_ReleaseGPUShader(gpu.device, plant_shaders[k]);
 			}
 		}
 	}
@@ -318,6 +469,17 @@ void wreck_looks_destroy(wreck_looks_t *looks)
 		if (looks->skin_shadow_pipeline != NULL)
 		{
 			SDL_ReleaseGPUGraphicsPipeline(gpu.device, looks->skin_shadow_pipeline);
+		}
+		{
+			SDL_GPUGraphicsPipeline *plant_pipelines[3] = { looks->plant_pipeline, looks->plant_alpha_pipeline, looks->plant_shadow_pipeline };
+
+			for (int k = 0; k < 3; k++)
+			{
+				if (plant_pipelines[k] != NULL)
+				{
+					SDL_ReleaseGPUGraphicsPipeline(gpu.device, plant_pipelines[k]);
+				}
+			}
 		}
 		for (int b = 0; b < WRECKS_MAX; b++)
 		{
@@ -538,7 +700,6 @@ void wreck_looks_render_shadow(const wreck_looks_t *looks, SDL_GPURenderPass *pa
 		const wreck_looks_skin_t *gpu_skin = &looks->skins[b];
 		SDL_GPUBufferBinding vertex_binding;
 		SDL_GPUBufferBinding index_binding;
-		uint32_t first_index = 0;
 
 		if (gpu_skin->model == NULL || gpu_skin->version < 0)
 		{
@@ -556,16 +717,61 @@ void wreck_looks_render_shadow(const wreck_looks_t *looks, SDL_GPURenderPass *pa
 		SDL_BindGPUVertexStorageBuffers(pass, 0, &gpu_skin->poses, 1);
 		for (int m = 0; m < gpu_skin->material_count; m++)
 		{
-			if (gpu_skin->pictures[m] != NULL && gpu_skin->index_counts[m] > 0)
-			{
-				SDL_GPUTextureSamplerBinding color_binding = { gpu_skin->pictures[m], gpu.linear_repeat };
+			SDL_GPUTextureSamplerBinding color_binding = { gpu_skin->pictures[m], gpu.linear_repeat };
 
-				material_block.alpha_tested = gpu_skin->cut_out[m] ? 1 : 0;
-				SDL_PushGPUFragmentUniformData(gpu.command_buffer, 1, &material_block, sizeof(material_block));
-				SDL_BindGPUFragmentSamplers(pass, 0, &color_binding, 1);
-				SDL_DrawGPUIndexedPrimitives(pass, gpu_skin->index_counts[m], 1, first_index, 0, 0);
+			if (gpu_skin->pictures[m] == NULL)
+			{
+				continue;
 			}
-			first_index += gpu_skin->index_counts[m];
+			material_block.alpha_tested = gpu_skin->cut_out[m] ? 1 : 0;
+			SDL_PushGPUFragmentUniformData(gpu.command_buffer, 1, &material_block, sizeof(material_block));
+			SDL_BindGPUFragmentSamplers(pass, 0, &color_binding, 1);
+			if (gpu_skin->loose_counts[m] > 0)
+			{
+				SDL_DrawGPUIndexedPrimitives(pass, gpu_skin->loose_counts[m], 1, skin_first(gpu_skin, m, false), 0, 0);
+			}
+			if (gpu_skin->standing_counts[m] > 0 && !as_plant(looks, gpu_skin, true))
+			{
+				SDL_DrawGPUIndexedPrimitives(pass, gpu_skin->standing_counts[m], 1, skin_first(gpu_skin, m, true), 0, 0);
+			}
+		}
+	}
+	// What stands of the trees, as the plants they were (plant_shadow.vert's
+	// WRECK_SKIN)
+	bound = false;
+	for (int b = 0; b < WRECKS_MAX; b++)
+	{
+		const wreck_looks_skin_t *gpu_skin = &looks->skins[b];
+		SDL_GPUBufferBinding vertex_bindings[2];
+		SDL_GPUBufferBinding index_binding;
+
+		if (gpu_skin->model == NULL || gpu_skin->version < 0 || !as_plant(looks, gpu_skin, true))
+		{
+			continue;
+		}
+		if (!bound)
+		{
+			SDL_BindGPUGraphicsPipeline(pass, looks->plant_shadow_pipeline);
+			bound = true;
+		}
+		vertex_bindings[0] = (SDL_GPUBufferBinding){ gpu_skin->vertices, 0 };
+		vertex_bindings[1] = (SDL_GPUBufferBinding){ gpu_skin->instance, 0 };
+		index_binding = (SDL_GPUBufferBinding){ gpu_skin->indices, 0 };
+		SDL_BindGPUVertexBuffers(pass, 0, vertex_bindings, 2);
+		SDL_BindGPUIndexBuffer(pass, &index_binding, SDL_GPU_INDEXELEMENTSIZE_32BIT);
+		SDL_BindGPUVertexStorageBuffers(pass, 0, &gpu_skin->poses, 1);
+		for (int m = 0; m < gpu_skin->material_count; m++)
+		{
+			if (gpu_skin->standing_counts[m] == 0)
+			{
+				continue;
+			}
+			material_block.alpha_tested = gpu_skin->cut_out[m] ? 1 : 0;
+			SDL_PushGPUFragmentUniformData(gpu.command_buffer, 1, &material_block, sizeof(material_block));
+			if (objects_bind_plant_material(looks->objects, pass, gpu_skin->plant_type, gpu_skin->cut_out[m], false))
+			{
+				SDL_DrawGPUIndexedPrimitives(pass, gpu_skin->standing_counts[m], 1, skin_first(gpu_skin, m, true), 0, 0);
+			}
 		}
 	}
 }
@@ -649,7 +855,6 @@ void wreck_looks_draw(wreck_looks_t *looks, SDL_GPURenderPass *pass, const rende
 		const wreck_looks_skin_t *gpu_skin = &looks->skins[b];
 		SDL_GPUBufferBinding vertex_binding;
 		SDL_GPUBufferBinding index_binding;
-		uint32_t first_index = 0;
 
 		if (gpu_skin->model == NULL || gpu_skin->version < 0)
 		{
@@ -664,21 +869,75 @@ void wreck_looks_draw(wreck_looks_t *looks, SDL_GPURenderPass *pass, const rende
 		{
 			SDL_GPUTextureSamplerBinding color_binding;
 			SDL_GPUTextureSamplerBinding maps[3];
+			bool standing_here = gpu_skin->standing_counts[m] > 0 && !as_plant(looks, gpu_skin, false);
 
-			if (gpu_skin->pictures[m] != NULL && gpu_skin->index_counts[m] > 0)
+			if (gpu_skin->pictures[m] == NULL || (gpu_skin->loose_counts[m] == 0 && !standing_here))
 			{
-				color_binding = (SDL_GPUTextureSamplerBinding){ gpu_skin->pictures[m], gpu.linear_repeat };
-				maps[0] = (SDL_GPUTextureSamplerBinding){ object_default_texture(OBJECT_DEFAULT_NORMAL), gpu.linear_repeat };
-				maps[1] = (SDL_GPUTextureSamplerBinding){ object_default_texture(OBJECT_DEFAULT_ORM), gpu.linear_repeat };
-				maps[2] = (SDL_GPUTextureSamplerBinding){ object_default_texture(OBJECT_DEFAULT_EMISSIVE), gpu.linear_repeat };
-				material_block.alpha_tested = gpu_skin->cut_out[m] ? 1 : 0;
-				material_block.lighting_normals = 0;
-				SDL_PushGPUFragmentUniformData(gpu.command_buffer, 1, &material_block, sizeof(material_block));
-				SDL_BindGPUFragmentSamplers(pass, 3, &color_binding, 1);
-				SDL_BindGPUFragmentSamplers(pass, 5, maps, 3);
-				SDL_DrawGPUIndexedPrimitives(pass, gpu_skin->index_counts[m], 1, first_index, 0, 0);
+				continue;
 			}
-			first_index += gpu_skin->index_counts[m];
+			color_binding = (SDL_GPUTextureSamplerBinding){ gpu_skin->pictures[m], gpu.linear_repeat };
+			maps[0] = (SDL_GPUTextureSamplerBinding){ object_default_texture(OBJECT_DEFAULT_NORMAL), gpu.linear_repeat };
+			maps[1] = (SDL_GPUTextureSamplerBinding){ object_default_texture(OBJECT_DEFAULT_ORM), gpu.linear_repeat };
+			maps[2] = (SDL_GPUTextureSamplerBinding){ object_default_texture(OBJECT_DEFAULT_EMISSIVE), gpu.linear_repeat };
+			material_block.alpha_tested = gpu_skin->cut_out[m] ? 1 : 0;
+			material_block.lighting_normals = 0;
+			SDL_PushGPUFragmentUniformData(gpu.command_buffer, 1, &material_block, sizeof(material_block));
+			SDL_BindGPUFragmentSamplers(pass, 3, &color_binding, 1);
+			SDL_BindGPUFragmentSamplers(pass, 5, maps, 3);
+			if (gpu_skin->loose_counts[m] > 0)
+			{
+				SDL_DrawGPUIndexedPrimitives(pass, gpu_skin->loose_counts[m], 1, skin_first(gpu_skin, m, false), 0, 0);
+			}
+			if (standing_here)
+			{
+				SDL_DrawGPUIndexedPrimitives(pass, gpu_skin->standing_counts[m], 1, skin_first(gpu_skin, m, true), 0, 0);
+			}
+		}
+	}
+	// What stands of the trees, as the plants they were (plant.vert's
+	// WRECK_SKIN, plant.frag): the wood culled, then the foliage both sides
+	for (int kind = 0; kind < 2; kind++)
+	{
+		bool bound = false;
+
+		for (int b = 0; b < WRECKS_MAX; b++)
+		{
+			const wreck_looks_skin_t *gpu_skin = &looks->skins[b];
+			SDL_GPUBufferBinding vertex_bindings[2];
+			SDL_GPUBufferBinding index_binding;
+
+			if (gpu_skin->model == NULL || gpu_skin->version < 0 || !as_plant(looks, gpu_skin, false))
+			{
+				continue;
+			}
+			if (!bound)
+			{
+				SDL_BindGPUGraphicsPipeline(pass, kind == 0 ? looks->plant_pipeline : looks->plant_alpha_pipeline);
+				lights_bind(pass);
+				shadow_map_bind_for_shading(pass, shadow, near_shadow);
+				SDL_BindGPUFragmentSamplers(pass, 2, &variation_binding, 1);
+				SDL_BindGPUFragmentSamplers(pass, 4, &cloud_shadow_binding, 1);
+				scene_ground_bind(pass, 8);
+				scene_ground_bind_sky_vertex4(pass, 0, shadow != NULL ? shadow->depth_texture : NULL);
+				bound = true;
+			}
+			vertex_bindings[0] = (SDL_GPUBufferBinding){ gpu_skin->vertices, 0 };
+			vertex_bindings[1] = (SDL_GPUBufferBinding){ gpu_skin->instance, 0 };
+			index_binding = (SDL_GPUBufferBinding){ gpu_skin->indices, 0 };
+			SDL_BindGPUVertexBuffers(pass, 0, vertex_bindings, 2);
+			SDL_BindGPUIndexBuffer(pass, &index_binding, SDL_GPU_INDEXELEMENTSIZE_32BIT);
+			SDL_BindGPUVertexStorageBuffers(pass, 0, &gpu_skin->poses, 1);
+			for (int m = 0; m < gpu_skin->material_count; m++)
+			{
+				if (gpu_skin->standing_counts[m] == 0 || gpu_skin->cut_out[m] != (kind == 1))
+				{
+					continue;
+				}
+				if (objects_bind_plant_material(looks->objects, pass, gpu_skin->plant_type, gpu_skin->cut_out[m], true))
+				{
+					SDL_DrawGPUIndexedPrimitives(pass, gpu_skin->standing_counts[m], 1, skin_first(gpu_skin, m, true), 0, 0);
+				}
+			}
 		}
 	}
 }

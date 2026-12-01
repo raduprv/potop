@@ -8946,16 +8946,20 @@ static void turn_x_to(vec3 direction, float turn[4])
 	}
 }
 
-// The .wmesh beside a .wreck (WreckingBall's wb_world.c reads it), all
-// little endian:
-//   "WMSH", u32 version (1), u32 vertex count, u32 index counts (the
-//   wood's, then the foliage's), char[128] the wood's picture, char[128]
-//   the foliage's (file names beside it)
+// The .wmesh beside a .wreck (side_projects/common/wreck_skin.h reads it),
+// all little endian:
+//   "WMSH", u32 version (4), u32 vertex count, u32 how many materials (2),
+//   then each one's u32 index count and char[128] picture (a file name
+//   beside it): the wood's, then the foliage's
 //   then the vertices: f32 position[3], normal[3], uv[2], u32 log (the
 //   piece holding it, numbered as in the .wreck), u32 partner (a cap's: the
 //   log on the other side of it, the cap drawn only once the two are
-//   apart; 0xffffffff for the rest). Version 1 had no partner
+//   apart; 0xffffffff for the rest), f32 tangent[4], plant[4], snow[4]
+//   (the plant's own, as its .pobj has them: the game draws what stands of
+//   the tree as the plant it was)
 //   then the indices, u32: the wood's triangles, then the foliage's
+//   (Versions 1 and 2 had the two counts, then the two pictures; version 1
+//   no partner; versions 1 to 3 no tangent, plant or snow)
 #define WMESH_PICTURE_NAME 128
 #define CAP_SIDES 10
 
@@ -8966,6 +8970,9 @@ typedef struct
 	float uv[2];
 	uint32_t piece;
 	uint32_t partner;                  // a cap's: the log on the other side of it (shown only once they part); else WMESH_NONE
+	float tangent[4];                  // the plant's own (object_file_vertex_t)
+	float plant[4];                    // object_file_plant_vertex_t
+	float snow[4];                     // object_file_snow_vertex_t
 } wmesh_vertex_t;
 
 #define WMESH_NONE 0xffffffffu
@@ -9154,7 +9161,7 @@ static bool write_wmesh(const char *wreck_path, const plant_mesh_t *mesh, const 
 	char foliage_path[PATH_LENGTH * 2];
 	char names[2][WMESH_PICTURE_NAME];
 	uint32_t index_counts[2];
-	uint32_t header[2];
+	uint32_t header[3];
 	size_t index_total = list_counts[0][0] + list_counts[0][1] + list_counts[1][0] + list_counts[1][1];
 	size_t vertex_capacity = mesh->vertex_count + index_total;
 	wmesh_vertex_t *vertices = calloc(vertex_capacity, sizeof(wmesh_vertex_t));
@@ -9334,6 +9341,15 @@ static bool write_wmesh(const char *wreck_path, const plant_mesh_t *mesh, const 
 						memcpy(vertices[copy].position, mesh->vertices[v].position, sizeof(float) * 3);
 						memcpy(vertices[copy].normal, mesh->vertices[v].normal, sizeof(float) * 3);
 						memcpy(vertices[copy].uv, mesh->vertices[v].uv, sizeof(float) * 2);
+						memcpy(vertices[copy].tangent, mesh->vertices[v].tangent, sizeof(float) * 4);
+						if (mesh->plant_vertices != NULL)
+						{
+							memcpy(vertices[copy].plant, &mesh->plant_vertices[v], sizeof(float) * 4);
+						}
+						if (mesh->snow_vertices != NULL)
+						{
+							memcpy(vertices[copy].snow, &mesh->snow_vertices[v], sizeof(float) * 4);
+						}
 						vertices[copy].piece = (uint32_t)piece;
 						vertices[copy].partner = WMESH_NONE;
 						next_copy[copy] = first_copy[v];
@@ -9409,6 +9425,16 @@ static bool write_wmesh(const char *wreck_path, const plant_mesh_t *mesh, const 
 					vertex->normal[2] = out.z;
 					vertex->uv[0] = u;
 					vertex->uv[1] = v;
+					// (the bark's: across the log, at its height on the
+					// plant, as thick as the trunk's foot)
+					vertex->tangent[0] = side.x;
+					vertex->tangent[1] = side.y;
+					vertex->tangent[2] = side.z;
+					vertex->tangent[3] = 1.0f;
+					memset(vertex->plant, 0, sizeof(vertex->plant));
+					vertex->plant[1] = mesh->height > 0.0f ? fminf(fmaxf((place.y - mesh->minimum[1]) / mesh->height, 0.0f), 1.0f) : 0.0f;
+					vertex->plant[3] = 1.0f;
+					memset(vertex->snow, 0, sizeof(vertex->snow));
 					vertex->piece = (uint32_t)l;
 					vertex->partner = partner >= 0 ? (uint32_t)partner : WMESH_NONE;
 				}
@@ -9483,10 +9509,15 @@ static bool write_wmesh(const char *wreck_path, const plant_mesh_t *mesh, const 
 	memset(names, 0, sizeof(names));
 	snprintf(names[0], WMESH_PICTURE_NAME, "%s", file_name(bark_path));
 	snprintf(names[1], WMESH_PICTURE_NAME, "%s", file_name(foliage_path));
-	header[0] = 2;
+	header[0] = 4;
 	header[1] = (uint32_t)vertex_count;
-	written = fwrite("WMSH", 1, 4, file) == 4 && fwrite(header, sizeof(uint32_t), 2, file) == 2 && fwrite(index_counts, sizeof(uint32_t), 2, file) == 2
-		&& fwrite(names, 1, sizeof(names), file) == sizeof(names) && fwrite(vertices, sizeof(wmesh_vertex_t), vertex_count, file) == vertex_count
+	header[2] = 2;
+	written = fwrite("WMSH", 1, 4, file) == 4 && fwrite(header, sizeof(uint32_t), 3, file) == 3;
+	for (int m = 0; m < 2 && written; m++)
+	{
+		written = fwrite(&index_counts[m], sizeof(uint32_t), 1, file) == 1 && fwrite(names[m], 1, WMESH_PICTURE_NAME, file) == WMESH_PICTURE_NAME;
+	}
+	written = written && fwrite(vertices, sizeof(wmesh_vertex_t), vertex_count, file) == vertex_count
 		&& fwrite(indices, sizeof(uint32_t), written_indices, file) == written_indices;
 	fclose(file);
 	if (!written)

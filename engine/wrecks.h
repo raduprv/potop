@@ -89,6 +89,10 @@ typedef struct
 	// version goes up each time it is bound again (pieces cut)
 	wreck_skin_t skin;
 	int skin_version;
+	// The plant type it is the wreck of (object_types.h: the first whose
+	// wreck it is, or the plant it replaced), -1 none: what stands of its
+	// own mesh drawn as that plant (wreck_looks.c)
+	int plant_type;
 	float scale;                                // as placed (1: the file's meters)
 	float origin[3];                            // where its frame was put (its foot)
 	float yaw_radians;                          // and turned

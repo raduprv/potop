@@ -47,9 +47,18 @@ typedef struct
 	uint32_t index_capacity;
 	SDL_GPUBuffer *poses;              // 8 floats a piece (wreck_skin_poses)
 	int material_count;
-	uint32_t index_counts[WRECK_SKIN_MATERIALS_MAX];
+	// Its triangles as uploaded (wreck_skin_split): each material's of the
+	// pieces standing, then each material's of the loose ones (never split:
+	// all loose)
+	uint32_t standing_counts[WRECK_SKIN_MATERIALS_MAX];
+	uint32_t loose_counts[WRECK_SKIN_MATERIALS_MAX];
 	SDL_GPUTexture *pictures[WRECK_SKIN_MATERIALS_MAX];
 	bool cut_out[WRECK_SKIN_MATERIALS_MAX];   // foliage: cut out by its alpha, both sides lit
+	// The plant it is the wreck of (wrecks.h's plant_type, -1: none): what
+	// stands drawn as that plant (plant.vert's WRECK_SKIN, plant.frag), its
+	// one instance the tree's foot, turn and size
+	int plant_type;
+	SDL_GPUBuffer *instance;
 } wreck_looks_skin_t;
 
 typedef struct
@@ -59,6 +68,11 @@ typedef struct
 	SDL_GPUGraphicsPipeline *pipeline;
 	SDL_GPUGraphicsPipeline *skin_pipeline;
 	SDL_GPUGraphicsPipeline *skin_shadow_pipeline;
+	// What stands of a tree's own mesh, as the plant it was: its wood
+	// (culled), its foliage (both sides), its shadow
+	SDL_GPUGraphicsPipeline *plant_pipeline;
+	SDL_GPUGraphicsPipeline *plant_alpha_pipeline;
+	SDL_GPUGraphicsPipeline *plant_shadow_pipeline;
 	wreck_looks_skin_t skins[WRECKS_MAX];
 	SDL_GPUBuffer *vertex_buffers[FRAGMENT_SHAPE_COUNT];
 	SDL_GPUBuffer *index_buffers[FRAGMENT_SHAPE_COUNT];

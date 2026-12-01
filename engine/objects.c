@@ -5076,6 +5076,131 @@ static bool building_detail(draw_kind_t kind, const object_model_t *model)
 	return kind == DRAW_CUT_OUT_ONE_SIDED || (kind == DRAW_OTHERS && model->weathering_buffer != NULL);
 }
 
+// The wind's block (object.vert, plant.vert's first four): the model's
+// plant, for this material; detail: 1 a building's cut out details (they
+// shift with its walls for the temporal anti-aliasing: else the walls move
+// under them and they flicker where they lie close), 2 a plant's fruit
+// (each shaking as one, plant.vert), else 0
+static void wind_block(const objects_t *objects, int model_index, const object_material_t *material, float drop_levels, float detail,
+	float out[16])
+{
+	const object_model_t *model = &objects->models[model_index];
+
+	SDL_memcpy(out, objects->wind_uniform, sizeof(float) * 8);
+	out[8] = model_index < objects->model_wind_count ? objects->model_wind[3 * model_index] : 0.0f;
+	out[9] = model_index < objects->model_wind_count ? objects->model_wind[3 * model_index + 1] : 0.0f;
+	out[10] = model->bounds_minimum.y;
+	out[11] = model->bounds_maximum.y - model->bounds_minimum.y;
+	out[12] = material->alpha_tested ? 1.0f : 0.0f;
+	out[13] = drop_levels;
+	out[14] = model_index < objects->model_wind_count ? objects->model_wind[3 * model_index + 2] : 0.0f;
+	out[15] = detail;
+}
+
+// A plant's material's blocks pushed: for the camera plant.vert's (the
+// wind, the season, the snow, the month's pictures) and plant.frag's (the
+// material through the seasons); for a shadow map plant_shadow.vert's
+static void push_plant_uniforms(const objects_t *objects, int model_index, const object_material_t *material, bool camera,
+	float drop_levels)
+{
+	const object_model_t *model = &objects->models[model_index];
+	float plant_autumn = 0.0f;
+	float plant_snow = 0.0f;
+	float month_cells[PLANT_MONTH_CELLS * 4];
+	float month_offsets[PLANT_MONTH_CELLS * 4];
+
+	plant_month(objects, material, &plant_autumn, &plant_snow);
+	// The season (plant.glsl): the plants' vertex shaders, the shadows' too
+	float season[4] =
+	{
+		plant_autumn, PLANT_AUTUMN_SPREAD, material->alpha_tested ? material->autumn : 0.0f,
+		material->alpha_tested ? material->falls : 0.0f,
+	};
+	// The snow (plant.glsl): the branches sagging; z: how many of the
+	// pictures show others this month
+	float snow[4] =
+	{
+		plant_snow, material->sag, 0.0f, model->horizontal_radius,
+	};
+
+	if (material->alpha_tested)
+	{
+		snow[2] = (float)plant_month_cells(objects, model, season_month_index(objects->month), material->falls <= 0.0f, month_cells,
+			month_offsets);
+	}
+	if (!camera)
+	{
+		float shadow_uniforms[12 + PLANT_MONTH_CELLS * 8];
+
+		SDL_zeroa(shadow_uniforms);
+		SDL_memcpy(shadow_uniforms, season, sizeof(season));
+		SDL_memcpy(&shadow_uniforms[4], snow, sizeof(snow));
+		shadow_uniforms[8] = model->bounds_maximum.y - model->bounds_minimum.y;
+		shadow_uniforms[9] = material->alpha_tested ? 1.0f : 0.0f;
+		if (snow[2] != 0.0f)
+		{
+			SDL_memcpy(&shadow_uniforms[12], month_cells, sizeof(float) * 4 * (size_t)SDL_fabsf(snow[2]));
+			SDL_memcpy(&shadow_uniforms[12 + PLANT_MONTH_CELLS * 4], month_offsets, sizeof(float) * 4 * (size_t)SDL_fabsf(snow[2]));
+		}
+		SDL_PushGPUVertexUniformData(gpu.command_buffer, 1, shadow_uniforms, sizeof(shadow_uniforms));
+		return;
+	}
+	// plant.frag's block: the material through the seasons
+	{
+		float plant_uniforms[20];
+
+		SDL_memcpy(plant_uniforms, objects->highlight_uniform, sizeof(float) * 4);
+		SDL_memcpy(&plant_uniforms[4], material->autumn_colors[0], sizeof(float) * 3);
+		plant_uniforms[7] = material->autumn;
+		SDL_memcpy(&plant_uniforms[8], material->autumn_colors[1], sizeof(float) * 3);
+		plant_uniforms[11] = material->falls;
+		plant_uniforms[12] = material->moss;
+		plant_uniforms[13] = material->tips * season_new_growth(objects->month, objects->tips_first_month, objects->tips_last_month);
+		plant_uniforms[14] = material->alpha_tested ? 1.0f : 0.0f;
+		plant_uniforms[15] = material->lighting_normals ? 1.0f : 0.0f;
+		plant_uniforms[16] = material->normal_texture != NULL ? 1.0f : 0.0f;
+		plant_uniforms[17] = plant_snow;
+		plant_uniforms[18] = material->snow_cover ? 1.0f : 0.0f;
+		plant_uniforms[19] = 0.0f;
+		SDL_PushGPUFragmentUniformData(gpu.command_buffer, 1, plant_uniforms, sizeof(plant_uniforms));
+	}
+	// The wind (plant.vert): this model's plant, for this material
+	{
+		float wind_uniforms[16];
+		float plant_wind[24 + PLANT_MONTH_CELLS * 8];
+
+		wind_block(objects, model_index, material, drop_levels, material->fruit ? 2.0f : 0.0f, wind_uniforms);
+		// A conifer laden with snow (its foliage never falls: its snowy
+		// pictures, plant_month_cells) leans in the wind about half as far
+		// and hardly shakes: the snow is heavy and holds the needles
+		// together. The same for its bark and its foliage, or they would part
+		if (objects->snow_amount > 0.0f)
+		{
+			bool evergreen = false;
+
+			for (int k = 0; k < model->material_count; k++)
+			{
+				evergreen |= model->materials[k].alpha_tested && model->materials[k].falls <= 0.0f;
+			}
+			if (evergreen)
+			{
+				wind_uniforms[8] *= 1.0f - 0.5f * objects->snow_amount;
+				wind_uniforms[9] *= 1.0f - 0.85f * objects->snow_amount;
+			}
+		}
+		SDL_zeroa(plant_wind);
+		SDL_memcpy(plant_wind, wind_uniforms, sizeof(wind_uniforms));
+		SDL_memcpy(&plant_wind[16], season, sizeof(season));
+		SDL_memcpy(&plant_wind[20], snow, sizeof(snow));
+		if (snow[2] != 0.0f)
+		{
+			SDL_memcpy(&plant_wind[24], month_cells, sizeof(float) * 4 * (size_t)SDL_fabsf(snow[2]));
+			SDL_memcpy(&plant_wind[24 + PLANT_MONTH_CELLS * 4], month_offsets, sizeof(float) * 4 * (size_t)SDL_fabsf(snow[2]));
+		}
+		SDL_PushGPUVertexUniformData(gpu.command_buffer, 1, plant_wind, sizeof(plant_wind));
+	}
+}
+
 // Which kind of the camera's draws a material is in (not the plants')
 static draw_kind_t camera_draw_kind(const objects_t *objects, const object_model_t *model, const object_material_t *material)
 {
@@ -5515,9 +5640,6 @@ static int draw_models(const objects_t *objects, SDL_GPURenderPass *pass, bool a
 		{
 			continue;
 		}
-		float plant_autumn = 0.0f;
-		float plant_snow = 0.0f;
-
 		material = &model->materials[objects->draw_materials[d]];
 		if (material->alpha_tested != alpha_pass || material->texture == NULL || (model->plant_buffer != NULL) != plants)
 		{
@@ -5526,10 +5648,6 @@ static int draw_models(const objects_t *objects, SDL_GPURenderPass *pass, bool a
 		if (objects->prepared_pass == PASS_CAMERA && !plants && camera_draw_kind(objects, model, material) != kind)
 		{
 			continue;
-		}
-		if (plants)
-		{
-			plant_month(objects, material, &plant_autumn, &plant_snow);
 		}
 		if (bound_model != objects->draw_models[d])
 		{
@@ -5548,23 +5666,8 @@ static int draw_models(const objects_t *objects, SDL_GPURenderPass *pass, bool a
 		}
 		if (plants && objects->prepared_pass == PASS_CAMERA)
 		{
-			// plant.frag's block: the material through the seasons
-			float plant_uniforms[20];
-
-			SDL_memcpy(plant_uniforms, objects->highlight_uniform, sizeof(float) * 4);
-			SDL_memcpy(&plant_uniforms[4], material->autumn_colors[0], sizeof(float) * 3);
-			plant_uniforms[7] = material->autumn;
-			SDL_memcpy(&plant_uniforms[8], material->autumn_colors[1], sizeof(float) * 3);
-			plant_uniforms[11] = material->falls;
-			plant_uniforms[12] = material->moss;
-			plant_uniforms[13] = material->tips * season_new_growth(objects->month, objects->tips_first_month, objects->tips_last_month);
-			plant_uniforms[14] = material->alpha_tested ? 1.0f : 0.0f;
-			plant_uniforms[15] = material->lighting_normals ? 1.0f : 0.0f;
-			plant_uniforms[16] = material->normal_texture != NULL ? 1.0f : 0.0f;
-			plant_uniforms[17] = plant_snow;
-			plant_uniforms[18] = material->snow_cover ? 1.0f : 0.0f;
-			plant_uniforms[19] = 0.0f;
-			SDL_PushGPUFragmentUniformData(gpu.command_buffer, 1, plant_uniforms, sizeof(plant_uniforms));
+			// plant.vert's block and plant.frag's
+			push_plant_uniforms(objects, objects->draw_models[d], material, true, objects->lod_enabled ? objects->draw_drop_levels[d] : 0.0f);
 			// (the next object's draw pushes its own again)
 			material_uniforms.pbr = -1;
 		}
@@ -5602,100 +5705,19 @@ static int draw_models(const objects_t *objects, SDL_GPURenderPass *pass, bool a
 				SDL_PushGPUFragmentUniformData(gpu.command_buffer, 1, &material_uniforms, sizeof(material_uniforms));
 			}
 		}
-		// The season (plant.glsl): the plants' vertex shaders, the shadows' too
-		float season[4] =
-		{
-			plant_autumn, PLANT_AUTUMN_SPREAD, material->alpha_tested ? material->autumn : 0.0f,
-			material->alpha_tested ? material->falls : 0.0f,
-		};
-
-		// The snow (plant.glsl): the branches sagging; z: how many of the
-		// pictures show others this month
-		float snow[4] =
-		{
-			plant_snow, material->sag, 0.0f, model->horizontal_radius,
-		};
-		float month_cells[PLANT_MONTH_CELLS * 4];
-		float month_offsets[PLANT_MONTH_CELLS * 4];
-
-		if (plants && material->alpha_tested)
-		{
-			snow[2] = (float)plant_month_cells(objects, model, season_month_index(objects->month), material->falls <= 0.0f, month_cells,
-				month_offsets);
-		}
+		// (a shadow map's: plant_shadow.vert's block)
 		if (plants && objects->prepared_pass != PASS_CAMERA)
 		{
-			float shadow_uniforms[12 + PLANT_MONTH_CELLS * 8];
-
-			SDL_zeroa(shadow_uniforms);
-			SDL_memcpy(shadow_uniforms, season, sizeof(season));
-			SDL_memcpy(&shadow_uniforms[4], snow, sizeof(snow));
-			shadow_uniforms[8] = model->bounds_maximum.y - model->bounds_minimum.y;
-			shadow_uniforms[9] = material->alpha_tested ? 1.0f : 0.0f;
-			if (snow[2] != 0.0f)
-			{
-				SDL_memcpy(&shadow_uniforms[12], month_cells, sizeof(float) * 4 * (size_t)SDL_fabsf(snow[2]));
-				SDL_memcpy(&shadow_uniforms[12 + PLANT_MONTH_CELLS * 4], month_offsets, sizeof(float) * 4 * (size_t)SDL_fabsf(snow[2]));
-			}
-			SDL_PushGPUVertexUniformData(gpu.command_buffer, 1, shadow_uniforms, sizeof(shadow_uniforms));
+			push_plant_uniforms(objects, objects->draw_models[d], material, false, 0.0f);
 		}
-		if (objects->prepared_pass == PASS_CAMERA && !props)
+		if (objects->prepared_pass == PASS_CAMERA && !props && !plants)
 		{
-			// The wind (object.vert): this model's plant, for this material
+			// The wind (object.vert): this model's, for this material
 			float wind_uniforms[16];
-			int m = objects->draw_models[d];
 
-			SDL_memcpy(wind_uniforms, objects->wind_uniform, sizeof(float) * 8);
-			wind_uniforms[8] = m < objects->model_wind_count ? objects->model_wind[3 * m] : 0.0f;
-			wind_uniforms[9] = m < objects->model_wind_count ? objects->model_wind[3 * m + 1] : 0.0f;
-			wind_uniforms[10] = model->bounds_minimum.y;
-			wind_uniforms[11] = model->bounds_maximum.y - model->bounds_minimum.y;
-			wind_uniforms[12] = material->alpha_tested ? 1.0f : 0.0f;
-			wind_uniforms[13] = objects->lod_enabled ? objects->draw_drop_levels[d] : 0.0f;
-			wind_uniforms[14] = m < objects->model_wind_count ? objects->model_wind[3 * m + 2] : 0.0f;
-			// (a building's cut out details shift with its walls for the
-			// temporal anti-aliasing: else the walls move under them and they
-			// flicker where they lie close)
-			// (a plant's fruit: 2, each shaking as one, plant.vert)
-			wind_uniforms[15] = building_detail(kind, model) ? 1.0f : (material->fruit ? 2.0f : 0.0f);
-			// A conifer laden with snow (its foliage never falls: its
-			// snowy pictures, plant_month_cells) leans in the wind about half
-			// as far and hardly shakes: the snow is heavy and holds the
-			// needles together. The same for its bark and its foliage, or
-			// they would part
-			if (plants && objects->snow_amount > 0.0f)
-			{
-				bool evergreen = false;
-
-				for (int k = 0; k < model->material_count; k++)
-				{
-					evergreen |= model->materials[k].alpha_tested && model->materials[k].falls <= 0.0f;
-				}
-				if (evergreen)
-				{
-					wind_uniforms[8] *= 1.0f - 0.5f * objects->snow_amount;
-					wind_uniforms[9] *= 1.0f - 0.85f * objects->snow_amount;
-				}
-			}
-			if (plants)
-			{
-				float plant_wind[24 + PLANT_MONTH_CELLS * 8];
-
-				SDL_zeroa(plant_wind);
-				SDL_memcpy(plant_wind, wind_uniforms, sizeof(wind_uniforms));
-				SDL_memcpy(&plant_wind[16], season, sizeof(season));
-				SDL_memcpy(&plant_wind[20], snow, sizeof(snow));
-				if (snow[2] != 0.0f)
-				{
-					SDL_memcpy(&plant_wind[24], month_cells, sizeof(float) * 4 * (size_t)SDL_fabsf(snow[2]));
-					SDL_memcpy(&plant_wind[24 + PLANT_MONTH_CELLS * 4], month_offsets, sizeof(float) * 4 * (size_t)SDL_fabsf(snow[2]));
-				}
-				SDL_PushGPUVertexUniformData(gpu.command_buffer, 1, plant_wind, sizeof(plant_wind));
-			}
-			else
-			{
-				SDL_PushGPUVertexUniformData(gpu.command_buffer, 1, wind_uniforms, sizeof(wind_uniforms));
-			}
+			wind_block(objects, objects->draw_models[d], material, objects->lod_enabled ? objects->draw_drop_levels[d] : 0.0f,
+				building_detail(kind, model) ? 1.0f : (material->fruit ? 2.0f : 0.0f), wind_uniforms);
+			SDL_PushGPUVertexUniformData(gpu.command_buffer, 1, wind_uniforms, sizeof(wind_uniforms));
 		}
 		// (a building's, under the TAA: sharper, its averaging softens them)
 		SDL_GPUSampler *sampler = objects->prepared_pass == PASS_CAMERA && (buildings || building_detail(kind, model))
@@ -5877,6 +5899,66 @@ static int draw_moss_shells(const objects_t *objects, SDL_GPURenderPass *pass, c
 		}
 	}
 	return draw_calls;
+}
+
+bool objects_bind_plant_material(const objects_t *objects, SDL_GPURenderPass *pass, int type, bool cut_out, bool camera)
+{
+	const object_model_t *model;
+	const object_material_t *material = NULL;
+	int model_index;
+
+	if (type < 0 || type >= objects->types.type_count)
+	{
+		return false;
+	}
+	model_index = objects->types.types[type].model;
+	if (model_index < 0 || model_index >= objects->model_count || objects->models[model_index].plant_buffer == NULL)
+	{
+		return false;
+	}
+	model = &objects->models[model_index];
+	// (the foliage: the first cut out that is no fruit; the wood: the bark,
+	// which is not solid as the trunk is, else the first not cut out)
+	for (int k = 0; k < model->material_count && material == NULL; k++)
+	{
+		if (model->materials[k].alpha_tested == cut_out && model->materials[k].texture != NULL && !model->materials[k].fruit
+			&& !model->materials[k].snow_cover && (cut_out || !model->materials[k].solid))
+		{
+			material = &model->materials[k];
+		}
+	}
+	for (int k = 0; k < model->material_count && material == NULL; k++)
+	{
+		if (model->materials[k].alpha_tested == cut_out && model->materials[k].texture != NULL && !model->materials[k].snow_cover)
+		{
+			material = &model->materials[k];
+		}
+	}
+	if (material == NULL)
+	{
+		return false;
+	}
+	push_plant_uniforms(objects, model_index, material, camera, 0.0f);
+	if (camera)
+	{
+		SDL_GPUTextureSamplerBinding color_binding = { material->texture, gpu.linear_repeat };
+		SDL_GPUTextureSamplerBinding maps[3] =
+		{
+			{ material->normal_texture != NULL ? material->normal_texture : object_default_texture(OBJECT_DEFAULT_NORMAL), gpu.linear_repeat },
+			{ material->orm_texture != NULL ? material->orm_texture : object_default_texture(OBJECT_DEFAULT_ORM), gpu.linear_repeat },
+			{ material->emissive_texture != NULL ? material->emissive_texture : object_default_texture(OBJECT_DEFAULT_EMISSIVE), gpu.linear_repeat },
+		};
+
+		SDL_BindGPUFragmentSamplers(pass, 3, &color_binding, 1);
+		SDL_BindGPUFragmentSamplers(pass, 5, maps, 3);
+	}
+	else
+	{
+		SDL_GPUTextureSamplerBinding color_binding = { material->texture, gpu.linear_repeat };
+
+		SDL_BindGPUFragmentSamplers(pass, 0, &color_binding, 1);
+	}
+	return true;
 }
 
 void objects_draw(objects_t *objects, SDL_GPURenderPass *pass, const render_settings_t *settings, const shadow_map_t *shadow,

@@ -2,12 +2,14 @@
 // and foliage as they look), each vertex riding the piece that holds it
 //
 // A .wmesh beside a .wreck (tools/plant_grow.c's write_wmesh), all little
-// endian: "WMSH", u32 version (1 to 3), u32 vertex count; versions 1 and 2:
+// endian: "WMSH", u32 version (1 to 4), u32 vertex count; versions 1 and 2:
 // u32 index counts (the wood's, then the foliage's) and char[128] the two
-// pictures' file names (beside it); 3: u32 how many materials, then each
-// one's index count and picture; then the vertices (f32 position[3],
-// normal[3], uv[2], u32 piece, u32 partner: version 1 has no partner),
-// then the indices (u32), each material's in turn.
+// pictures' file names (beside it); 3 and 4: u32 how many materials, then
+// each one's index count and picture; then the vertices (f32 position[3],
+// normal[3], uv[2], u32 piece, u32 partner: version 1 has no partner;
+// version 4 then f32 tangent[4], plant[4], snow[4]: the plant's own, as
+// its .pobj has them, object_format.h), then the indices (u32), each
+// material's in turn.
 //
 // The vertices are kept in the building's frame as put up, from the
 // model's origin (wreck_model_set_origin) as its pieces are, which its
@@ -39,6 +41,13 @@ typedef struct
 	float uv[2];
 	uint32_t piece;
 	uint32_t partner;                  // a cap's: the piece on its other side; drawn only while the two are apart (WRECK_SKIN_NONE: always)
+	// A plant's, to be drawn as the plant it was while it stands (version
+	// 4; before: a tangent across the normal, the rest nothing):
+	// object_format.h's object_file_vertex_t tangent, object_file_plant_
+	// vertex_t and object_file_snow_vertex_t
+	float tangent[4];
+	float plant[4];
+	float snow[4];
 } wreck_skin_vertex_t;
 
 typedef struct
@@ -52,6 +61,14 @@ typedef struct
 	char pictures[WRECK_SKIN_MATERIALS_MAX][WRECK_SKIN_PICTURE_NAME]; // each material's picture, a file name beside the .wmesh
 	float (*anchors)[3];               // where each vertex goes by when bound again: its own place (wood), its card's middle (foliage)
 	int pieces_bound;                  // the model's pieces when the vertices were last bound to them (more: some were cut)
+	// Its triangles split (wreck_skin_split): each material's of the
+	// pieces still standing first, then each material's of the loose ones
+	// (as many as indices); and whether each piece stood when they were
+	uint32_t *split_indices;
+	uint32_t standing_counts[WRECK_SKIN_MATERIALS_MAX];
+	uint32_t loose_counts[WRECK_SKIN_MATERIALS_MAX];
+	uint8_t standing[WRECK_PIECES_MAX];
+	bool split_once;
 } wreck_skin_t;
 
 // A .wmesh's bytes into a skin for a model (put up: finished), turned
@@ -68,6 +85,12 @@ uint32_t wreck_skin_index_total(const wreck_skin_t *skin);
 // lie in, the triangles across a cut cut in two; whether it changed (its
 // vertices and indices to be drawn anew)
 bool wreck_skin_rebind(wreck_skin_t *skin, const wreck_model_t *model);
+
+// Its triangles split into those of the pieces still standing (their
+// group anchored, or held by nothing) and those of the loose ones (gone
+// too), again only when a piece came loose or the skin was bound again
+// (rebound: true); whether they were split anew
+bool wreck_skin_split(wreck_skin_t *skin, const wreck_model_t *model, bool rebound);
 
 // Each of the model's pieces' place for the skin's vertices: its body's
 // position (x y z), 1 if it is there (0: crushed or gone: its vertices not

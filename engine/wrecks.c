@@ -690,6 +690,14 @@ int wrecks_place_at(wrecks_t *wrecks, b3WorldId world, objects_t *objects, const
 	}
 	building->used = true;
 	building->placed_piece_count = building->model->piece_count;
+	building->plant_type = -1;
+	for (int t = 0; objects != NULL && t < objects->types.type_count && building->plant_type < 0; t++)
+	{
+		if (SDL_strcmp(objects->types.types[t].wreck, name) == 0 && objects->types.types[t].model >= 0)
+		{
+			building->plant_type = t;
+		}
+	}
 	wake_building(wrecks, building);
 	for (int p = 0; p < building->placed_piece_count; p++)
 	{
@@ -1033,7 +1041,11 @@ void wrecks_update_objects(wrecks_t *wrecks, objects_t *objects, const terrain_t
 		// parts of what was cut)
 		if (building->skin.vertex_count > 0)
 		{
-			if (wreck_skin_rebind(&building->skin, model))
+			bool rebound = wreck_skin_rebind(&building->skin, model);
+
+			// (and split anew into what stands, drawn as the plant it was,
+			// and what came loose, when a piece did)
+			if (wreck_skin_split(&building->skin, model, rebound) || rebound)
 			{
 				building->skin_version++;
 			}
@@ -1415,6 +1427,7 @@ int wrecks_replace_plant(wrecks_t *wrecks, b3WorldId world, objects_t *objects, 
 	if (number >= 0)
 	{
 		SDL_Log("Wrecks: a %s replaced by its wreck (%s)", type->name, name);
+		wrecks->buildings[number].plant_type = object->type;
 		objects_kill(objects, instance);
 	}
 	return number;

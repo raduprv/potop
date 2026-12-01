@@ -829,6 +829,13 @@ static inline float objects_instance_base_y(const object_instance_t *instance)
 // The model the object is drawn with (its damaged or destroyed look); -1:
 // not drawn (destroyed without a model for it)
 int objects_instance_model(const objects_t *objects, const object_instance_t *instance);
+// A plant type's material for a mesh drawn elsewhere with the plants'
+// shaders (a breakable tree's own mesh: wreck_looks.c, plant.vert's
+// WRECK_SKIN): its blocks pushed and its pictures bound as for the
+// camera's plants (camera) or a shadow map's; its foliage (cut_out) or its
+// wood (the bark, else the first not cut out); false if the type is no
+// plant or has no such material
+bool objects_bind_plant_material(const objects_t *objects, SDL_GPURenderPass *pass, int type, bool cut_out, bool camera);
 
 // Recomputes the drawn rotation of an object that is not free: its yaw,
 // tipped over by its flatten amount

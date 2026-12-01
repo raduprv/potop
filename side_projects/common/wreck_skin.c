@@ -109,7 +109,7 @@ bool wreck_skin_read(wreck_skin_t *skin, const void *data, size_t size, const wr
 	memset(skin, 0, sizeof(*skin));
 	// (versions 1 and 2: two materials, their counts then their pictures;
 	// 3: how many, then each one's count and picture)
-	if (take(&bytes, magic, 4) && memcmp(magic, "WMSH", 4) == 0 && take(&bytes, header, sizeof(header)) && header[0] >= 1 && header[0] <= 3)
+	if (take(&bytes, magic, 4) && memcmp(magic, "WMSH", 4) == 0 && take(&bytes, header, sizeof(header)) && header[0] >= 1 && header[0] <= 4)
 	{
 		if (header[0] < 3)
 		{
@@ -126,8 +126,11 @@ bool wreck_skin_read(wreck_skin_t *skin, const void *data, size_t size, const wr
 	}
 	if (read)
 	{
-		// (version 1's vertices had no partner)
-		size_t vertex_size = header[0] == 1 ? sizeof(wreck_skin_vertex_t) - sizeof(uint32_t) : sizeof(wreck_skin_vertex_t);
+		// (version 1's vertices had no partner; versions 1 to 3 nothing of
+		// the plant)
+		size_t plant_size = sizeof(float) * 12;
+		size_t vertex_size = header[0] == 1 ? sizeof(wreck_skin_vertex_t) - plant_size - sizeof(uint32_t)
+			: (header[0] < 4 ? sizeof(wreck_skin_vertex_t) - plant_size : sizeof(wreck_skin_vertex_t));
 
 		for (uint32_t m = 0; m < material_count && m < WRECK_SKIN_MATERIALS_MAX; m++)
 		{
@@ -140,8 +143,22 @@ bool wreck_skin_read(wreck_skin_t *skin, const void *data, size_t size, const wr
 		read = skin->vertices != NULL && skin->indices != NULL && skin->anchors != NULL;
 		for (uint32_t v = 0; v < header[1] && read; v++)
 		{
+			memset(&skin->vertices[v], 0, sizeof(wreck_skin_vertex_t));
 			skin->vertices[v].partner = WRECK_SKIN_NONE;
 			read = take(&bytes, &skin->vertices[v], vertex_size);
+			if (read && header[0] < 4)
+			{
+				// (a tangent across the normal)
+				const float *normal = skin->vertices[v].normal;
+				b3Vec3 across = fabsf(normal[1]) < 0.9f ? b3Cross((b3Vec3){ normal[0], normal[1], normal[2] }, (b3Vec3){ 0.0f, 1.0f, 0.0f })
+					: b3Cross((b3Vec3){ normal[0], normal[1], normal[2] }, (b3Vec3){ 1.0f, 0.0f, 0.0f });
+
+				across = b3Normalize(across);
+				skin->vertices[v].tangent[0] = across.x;
+				skin->vertices[v].tangent[1] = across.y;
+				skin->vertices[v].tangent[2] = across.z;
+				skin->vertices[v].tangent[3] = 1.0f;
+			}
 		}
 		read = read && take(&bytes, skin->indices, sizeof(uint32_t) * index_total);
 		for (size_t i = 0; i < index_total && read; i++)
@@ -158,20 +175,26 @@ bool wreck_skin_read(wreck_skin_t *skin, const void *data, size_t size, const wr
 	skin->vertex_capacity = (int)header[1];
 	skin->material_count = (int)material_count;
 	// (into the building's frame as put up: scaled, turned, moved, and kept
-	// from the model's origin as its pieces are; a vertex of a piece the
-	// model does not have to the first)
+	// from the model's origin as its pieces are, but for one held by
+	// nothing, which never moves: in the world's own; a vertex of a piece
+	// the model does not have to the first)
 	for (int v = 0; v < skin->vertex_count; v++)
 	{
 		wreck_skin_vertex_t *vertex = &skin->vertices[v];
 		b3Vec3 place = b3RotateVector(rotation, (b3Vec3){ vertex->position[0] * scale, vertex->position[1] * scale, vertex->position[2] * scale });
 		b3Vec3 normal = b3RotateVector(rotation, (b3Vec3){ vertex->normal[0], vertex->normal[1], vertex->normal[2] });
+		b3Vec3 tangent = b3RotateVector(rotation, (b3Vec3){ vertex->tangent[0], vertex->tangent[1], vertex->tangent[2] });
+		b3Vec3 from = vertex->piece == WRECK_SKIN_STILL ? (b3Vec3){ 0.0f, 0.0f, 0.0f } : model->origin;
 
-		vertex->position[0] = place.x + (origin[0] - model->origin.x);
-		vertex->position[1] = place.y + (origin[1] - model->origin.y);
-		vertex->position[2] = place.z + (origin[2] - model->origin.z);
+		vertex->position[0] = place.x + (origin[0] - from.x);
+		vertex->position[1] = place.y + (origin[1] - from.y);
+		vertex->position[2] = place.z + (origin[2] - from.z);
 		vertex->normal[0] = normal.x;
 		vertex->normal[1] = normal.y;
 		vertex->normal[2] = normal.z;
+		vertex->tangent[0] = tangent.x;
+		vertex->tangent[1] = tangent.y;
+		vertex->tangent[2] = tangent.z;
 		if (vertex->piece >= (uint32_t)model->piece_count && vertex->piece != WRECK_SKIN_STILL)
 		{
 			vertex->piece = 0;
@@ -191,6 +214,7 @@ void wreck_skin_free(wreck_skin_t *skin)
 	free(skin->vertices);
 	free(skin->indices);
 	free(skin->anchors);
+	free(skin->split_indices);
 	memset(skin, 0, sizeof(*skin));
 }
 
@@ -488,6 +512,90 @@ bool wreck_skin_rebind(wreck_skin_t *skin, const wreck_model_t *model)
 	}
 	skin->pieces_bound = model->piece_count;
 	return changed;
+}
+
+// Whether a piece stands: its group anchored (or held by nothing)
+static bool piece_standing(const wreck_model_t *model, uint32_t piece)
+{
+	int group;
+
+	if (piece == WRECK_SKIN_STILL)
+	{
+		return true;
+	}
+	if (piece >= (uint32_t)model->piece_count || model->pieces[piece].crushed)
+	{
+		return false;
+	}
+	group = model->pieces[piece].group;
+	return group != WRECK_GONE && model->groups[group].anchored;
+}
+
+bool wreck_skin_split(wreck_skin_t *skin, const wreck_model_t *model, bool rebound)
+{
+	uint32_t total = wreck_skin_index_total(skin);
+	uint32_t first = 0;
+	uint32_t standing_at = 0;
+	uint32_t loose_at = 0;
+	bool changed = rebound || !skin->split_once;
+
+	for (int p = 0; p < model->piece_count && p < WRECK_PIECES_MAX; p++)
+	{
+		uint8_t now = piece_standing(model, (uint32_t)p) ? 1 : 0;
+
+		changed = changed || skin->standing[p] != now;
+		skin->standing[p] = now;
+	}
+	if (!changed)
+	{
+		return false;
+	}
+	free(skin->split_indices);
+	skin->split_indices = malloc(sizeof(uint32_t) * (total > 0 ? total : 1));
+	if (skin->split_indices == NULL)
+	{
+		return false;
+	}
+	// (how many of each first: the standing ones' place, then the loose
+	// ones' after all of those)
+	for (int m = 0; m < skin->material_count; m++)
+	{
+		skin->standing_counts[m] = 0;
+		skin->loose_counts[m] = 0;
+		for (uint32_t i = first; i + 2 < first + skin->index_counts[m]; i += 3)
+		{
+			if (piece_standing(model, skin->vertices[skin->indices[i]].piece))
+			{
+				skin->standing_counts[m] += 3;
+			}
+			else
+			{
+				skin->loose_counts[m] += 3;
+			}
+		}
+		first += skin->index_counts[m];
+		loose_at += skin->standing_counts[m];
+	}
+	first = 0;
+	for (int m = 0; m < skin->material_count; m++)
+	{
+		for (uint32_t i = first; i + 2 < first + skin->index_counts[m]; i += 3)
+		{
+			if (piece_standing(model, skin->vertices[skin->indices[i]].piece))
+			{
+				memcpy(&skin->split_indices[standing_at], &skin->indices[i], sizeof(uint32_t) * 3);
+				standing_at += 3;
+			}
+			else
+			{
+				memcpy(&skin->split_indices[loose_at], &skin->indices[i], sizeof(uint32_t) * 3);
+				loose_at += 3;
+			}
+		}
+		first += skin->index_counts[m];
+	}
+	skin->split_once = true;
+	return true;
 }
 
 void wreck_skin_poses(const wreck_model_t *model, float (*poses)[8])
