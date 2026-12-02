@@ -3641,6 +3641,7 @@ void physics_step(physics_t *physics, objects_t *objects, terrain_t *terrain, wa
 	if (physics->wrecks != NULL)
 	{
 		wrecks_take_hits(physics->wrecks, physics->world);
+		physics->wrecks->water = water;
 		wrecks_after_step(physics->wrecks, step_seconds);
 	}
 	frame_profile_end(FRAME_PHYSICS_HITS, section_start);

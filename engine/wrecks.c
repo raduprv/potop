@@ -101,6 +101,31 @@ static bool read_settings_key(void *user, const char *section, const char *key, 
 		}
 		return false;
 	}
+	if (SDL_strcmp(section, "water") == 0)
+	{
+		float *values[3] = { &wrecks->water_minimum_depth, &wrecks->water_wake_speed, &wrecks->water_wake_rise };
+		const char *keys[3] = { "minimum_depth", "wake_speed", "wake_rise" };
+
+		for (int k = 0; k < 3; k++)
+		{
+			if (SDL_strcmp(key, keys[k]) == 0)
+			{
+				return ini_value_to_float(value, values[k]);
+			}
+		}
+		if (SDL_strcmp(key, "look_steps") == 0)
+		{
+			float steps;
+
+			if (!ini_value_to_float(value, &steps))
+			{
+				return false;
+			}
+			wrecks->water_look_steps = SDL_max((int)steps, 1);
+			return true;
+		}
+		return false;
+	}
 	if (SDL_strcmp(section, "rest") == 0)
 	{
 		float *values[5] = { &wrecks->rest_seconds, &wrecks->settle_speed, &wrecks->settle_spin, &wrecks->settle_seconds, &wrecks->settle_threshold };
@@ -174,6 +199,10 @@ void wrecks_initialize(wrecks_t *wrecks)
 	wrecks->plant_landing_softness = -1.0f;
 	wrecks->plant_self_softness = -1.0f;
 	wrecks->rest_seconds = 15.0f;
+	wrecks->water_minimum_depth = 0.02f;
+	wrecks->water_wake_speed = 0.3f;
+	wrecks->water_wake_rise = 0.05f;
+	wrecks->water_look_steps = 8;
 	wrecks->board_gap = 0.008f;
 	wrecks->small_meters = 0.6f;
 	wrecks->cleanup_settle_seconds = 1.0f;
@@ -875,6 +904,142 @@ static void wake_building(wrecks_t *wrecks, wrecks_building_t *building)
 	building->settle_until = 0.0;
 }
 
+#define WRECKS_WATER_FLOW_MAX 10.0f     // the water's flow felt at most this fast (meters a second; as the physics' bodies feel it)
+
+// The water at a point, for the model (wreck_water_function_t): its surface
+// the ground's height and the depth between the four nearest cells (a
+// piece drifting from cell to cell does not bob on their steps), the
+// nearest cell's flow; none where shallower than [water] minimum_depth
+static bool water_at(void *user, b3Vec3 point, float *surface_height, b3Vec3 *flow)
+{
+	const wrecks_t *wrecks = user;
+	const water_t *water = wrecks->water;
+	float nearest_depth;
+	float flow_x;
+	float flow_z;
+	float grid_x;
+	float grid_z;
+	int32_t x0;
+	int32_t z0;
+	int32_t x1;
+	int32_t z1;
+	int32_t last;
+	float u;
+	float v;
+	float depth;
+	float speed;
+
+	if (water == NULL || water->depth == NULL || wrecks->terrain == NULL
+		|| !water_sample(water, point.x, point.z, &nearest_depth, &flow_x, &flow_z) || nearest_depth < wrecks->water_minimum_depth)
+	{
+		return false;
+	}
+	grid_x = point.x / water->cell_size_meters;
+	grid_z = point.z / water->cell_size_meters;
+	x0 = (int32_t)SDL_floorf(grid_x);
+	z0 = (int32_t)SDL_floorf(grid_z);
+	u = grid_x - (float)x0;
+	v = grid_z - (float)z0;
+	last = water->size - 1;
+	x1 = SDL_clamp(x0 + 1, 0, last);
+	z1 = SDL_clamp(z0 + 1, 0, last);
+	x0 = SDL_clamp(x0, 0, last);
+	z0 = SDL_clamp(z0, 0, last);
+	depth = ((1.0f - u) * (1.0f - v) * (float)water->depth[z0 * water->size + x0] + u * (1.0f - v) * (float)water->depth[z0 * water->size + x1]
+		+ (1.0f - u) * v * (float)water->depth[z1 * water->size + x0] + u * v * (float)water->depth[z1 * water->size + x1])
+		* TERRAIN_METERS_PER_HEIGHT_UNIT;
+	if (depth < wrecks->water_minimum_depth)
+	{
+		return false;
+	}
+	speed = SDL_sqrtf(flow_x * flow_x + flow_z * flow_z);
+	if (speed > WRECKS_WATER_FLOW_MAX)
+	{
+		flow_x *= WRECKS_WATER_FLOW_MAX / speed;
+		flow_z *= WRECKS_WATER_FLOW_MAX / speed;
+	}
+	*surface_height = terrain_sample_height_meters(wrecks->terrain, point.x, point.z) + depth;
+	*flow = (b3Vec3){ flow_x, 0.0f, flow_z };
+	return true;
+}
+
+// How far a building reaches from its foot, level (its pieces' middles,
+// and a meter more for their sizes and what falls off them)
+static float building_reach(const wrecks_building_t *building)
+{
+	const wreck_model_t *model = building->model;
+	float farthest = 0.0f;
+
+	for (int p = 0; p < model->piece_count; p++)
+	{
+		float dx = model->pieces[p].local.p.x + model->origin.x - building->origin[0];
+		float dz = model->pieces[p].local.p.z + model->origin.z - building->origin[2];
+
+		farthest = SDL_max(farthest, dx * dx + dz * dz);
+	}
+	return SDL_sqrtf(farthest) + 1.0f;
+}
+
+static void wake_building(wrecks_t *wrecks, wrecks_building_t *building);
+
+// The water round a building, looked at now and then: whether there is any
+// (the model is told of the water the first time, and the building is
+// stepped while it is there), and whether it flows past or rose or fell
+// enough to wake it
+static void look_at_water(wrecks_t *wrecks, wrecks_building_t *building)
+{
+	const water_t *water = wrecks->water;
+	float cell = water->cell_size_meters;
+	float deepest = 0.0f;
+	float fastest = 0.0f;
+	int32_t first_x;
+	int32_t first_z;
+	int32_t last_x;
+	int32_t last_z;
+	int32_t minimum_units;
+
+	if (building->water_reach <= 0.0f)
+	{
+		building->water_reach = building_reach(building);
+	}
+	first_x = SDL_clamp((int32_t)SDL_floorf((building->origin[0] - building->water_reach) / cell), 0, water->size - 1);
+	first_z = SDL_clamp((int32_t)SDL_floorf((building->origin[2] - building->water_reach) / cell), 0, water->size - 1);
+	last_x = SDL_clamp((int32_t)SDL_ceilf((building->origin[0] + building->water_reach) / cell), 0, water->size - 1);
+	last_z = SDL_clamp((int32_t)SDL_ceilf((building->origin[2] + building->water_reach) / cell), 0, water->size - 1);
+	minimum_units = (int32_t)SDL_ceilf(wrecks->water_minimum_depth / TERRAIN_METERS_PER_HEIGHT_UNIT);
+	for (int32_t z = first_z; z <= last_z; z++)
+	{
+		for (int32_t x = first_x; x <= last_x; x++)
+		{
+			float depth;
+			float flow_x;
+			float flow_z;
+
+			if (water->depth[z * water->size + x] < minimum_units)
+			{
+				continue;
+			}
+			water_sample(water, (float)x * cell, (float)z * cell, &depth, &flow_x, &flow_z);
+			deepest = SDL_max(deepest, depth);
+			fastest = SDL_max(fastest, flow_x * flow_x + flow_z * flow_z);
+		}
+	}
+	fastest = SDL_sqrtf(fastest);
+	building->wet = deepest >= wrecks->water_minimum_depth;
+	if (building->wet && building->model->water_function == NULL)
+	{
+		// (and kept from then on: what floats off is still borne up, far
+		// from where the building stood)
+		wreck_model_set_water(building->model, water_at, wrecks);
+	}
+	if ((building->wet && (fastest >= wrecks->water_wake_speed || SDL_fabsf(deepest - building->water_depth_seen) >= wrecks->water_wake_rise))
+		|| (!building->wet && building->water_depth_seen > 0.0f))
+	{
+		wake_building(wrecks, building);
+		building->water_depth_seen = deepest;
+	}
+}
+
 static void free_building(wrecks_building_t *building, objects_t *objects)
 {
 	if (objects != NULL)
@@ -1357,6 +1522,12 @@ void wrecks_after_step(wrecks_t *wrecks, float step_seconds)
 	wrecks->seconds += (double)step_seconds;
 	for (int b = 0; b < WRECKS_MAX; b++)
 	{
+		// (the water round it, now and then: each building on its own step)
+		if (wrecks->buildings[b].used && wrecks->water != NULL && wrecks->water->depth != NULL && wrecks->terrain != NULL
+			&& (wrecks->frame_index + b) % wrecks->water_look_steps == 0)
+		{
+			look_at_water(wrecks, &wrecks->buildings[b]);
+		}
 		if (wrecks->buildings[b].used && resting(wrecks, &wrecks->buildings[b]))
 		{
 			if (!wrecks->buildings[b].cleared)
@@ -1373,7 +1544,9 @@ void wrecks_after_step(wrecks_t *wrecks, float step_seconds)
 		{
 			let_settle(wrecks, &wrecks->buildings[b], step_seconds);
 		}
-		if (wrecks->buildings[b].used && wreck_model_is_busy(wrecks->buildings[b].model))
+		// (in the water, stepped even when not busy: the model does not know
+		// the water is there, wreck.h)
+		if (wrecks->buildings[b].used && (wreck_model_is_busy(wrecks->buildings[b].model) || wrecks->buildings[b].wet))
 		{
 			uint64_t start = SDL_GetPerformanceCounter();
 			double milliseconds;
