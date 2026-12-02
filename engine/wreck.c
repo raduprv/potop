@@ -127,6 +127,9 @@ static double solver_scaled[WRECK_PIECES_MAX * 6];
 static double solver_direction[WRECK_PIECES_MAX * 6];
 static double solver_product[WRECK_PIECES_MAX * 6];
 static double solver_diagonal[WRECK_PIECES_MAX * 6];
+// For each piece, how its own links hold its six unknowns together (6 by
+// 6, rows one after another), and then the inverse of that
+static double solver_blocks[WRECK_PIECES_MAX][36];
 static float piece_compressions[WRECK_PIECES_MAX];
 static float piece_pressed_areas[WRECK_PIECES_MAX];
 static b3Vec3 blast_impulses[WRECK_PIECES_MAX];
@@ -2566,6 +2569,119 @@ static int find_standing(const wreck_model_t *model)
 	return queue_end;
 }
 
+// A piece's block (its upper half filled, its diagonal given apart) made
+// whole and turned into its inverse. It is what springs make, so it has
+// a root (Cholesky); if rounding says otherwise the diagonal alone is
+// used, as the solver did before.
+static void invert_block(double block[36], const double diagonal[6])
+{
+	double root[36];
+	double inverse_root[36];
+	bool has_root = true;
+	int row;
+	int column;
+	int k;
+
+	for (row = 0; row < 6; row++)
+	{
+		block[row * 6 + row] = diagonal[row];
+		for (column = 0; column < row; column++)
+		{
+			block[row * 6 + column] = block[column * 6 + row];
+		}
+	}
+	memset(root, 0, sizeof(root));
+	for (row = 0; row < 6 && has_root; row++)
+	{
+		for (column = 0; column <= row; column++)
+		{
+			double sum = block[row * 6 + column];
+
+			for (k = 0; k < column; k++)
+			{
+				sum -= root[row * 6 + k] * root[column * 6 + k];
+			}
+			if (row == column)
+			{
+				if (sum <= 1e-12 * diagonal[row])
+				{
+					has_root = false;
+					break;
+				}
+				root[row * 6 + row] = sqrt(sum);
+			}
+			else
+			{
+				root[row * 6 + column] = sum / root[column * 6 + column];
+			}
+		}
+	}
+	memset(block, 0, 36 * sizeof(double));
+	if (!has_root)
+	{
+		for (row = 0; row < 6; row++)
+		{
+			block[row * 6 + row] = 1.0 / diagonal[row];
+		}
+		return;
+	}
+	// (The inverse of the root, which is lower; the block's is that,
+	// turned over, times itself)
+	memset(inverse_root, 0, sizeof(inverse_root));
+	for (column = 0; column < 6; column++)
+	{
+		inverse_root[column * 6 + column] = 1.0 / root[column * 6 + column];
+		for (row = column + 1; row < 6; row++)
+		{
+			double sum = 0.0;
+
+			for (k = column; k < row; k++)
+			{
+				sum -= root[row * 6 + k] * inverse_root[k * 6 + column];
+			}
+			inverse_root[row * 6 + column] = sum / root[row * 6 + row];
+		}
+	}
+	for (row = 0; row < 6; row++)
+	{
+		for (column = 0; column < 6; column++)
+		{
+			double sum = 0.0;
+
+			for (k = (row > column ? row : column); k < 6; k++)
+			{
+				sum += inverse_root[k * 6 + row] * inverse_root[k * 6 + column];
+			}
+			block[row * 6 + column] = sum;
+		}
+	}
+}
+
+// What is unbalanced on each piece, divided by how its links hold it
+static void scale_by_blocks(int standing_count)
+{
+	int i;
+	int row;
+	int column;
+
+	for (i = 0; i < standing_count; i++)
+	{
+		const double *block = solver_blocks[i];
+		const double *residual = &solver_residual[i * 6];
+
+		for (row = 0; row < 6; row++)
+		{
+			double sum = 0.0;
+
+			for (column = 0; column < 6; column++)
+			{
+				sum += block[row * 6 + column] * residual[column];
+			}
+			solver_scaled[i * 6 + row] = sum;
+		}
+	}
+}
+
 // Where the standing pieces settle with every link a spring, under the
 // loads in solver_load, starting from solver_x and leaving the answer
 // there: conjugate gradients. How many rounds it took.
@@ -2584,6 +2700,10 @@ static int solve_springs(const wreck_model_t *model, int standing_count, double 
 	for (i = 0; i < unknown_count; i++)
 	{
 		solver_diagonal[i] = solver_inertia[i];
+	}
+	for (i = 0; i < standing_count; i++)
+	{
+		memset(solver_blocks[i], 0, sizeof(solver_blocks[i]));
 	}
 	for (i = 0; i < model->link_count; i++)
 	{
@@ -2619,7 +2739,33 @@ static int solve_springs(const wreck_model_t *model, int standing_count, double 
 			solver_diagonal[first + 3] += stiffness * (turn_stiffness + arm_y * arm_y + arm_z * arm_z);
 			solver_diagonal[first + 4] += stiffness * (turn_stiffness + arm_x * arm_x + arm_z * arm_z);
 			solver_diagonal[first + 5] += stiffness * (turn_stiffness + arm_x * arm_x + arm_y * arm_y);
+			{
+				// (A move with a turn: the link's point goes by the move
+				// plus the turn crossed with the arm, so a move pulls on
+				// a turn and a turn on a move)
+				double *block = solver_blocks[first / 6];
+
+				block[0 * 6 + 4] += stiffness * arm_z;
+				block[0 * 6 + 5] -= stiffness * arm_y;
+				block[1 * 6 + 3] -= stiffness * arm_z;
+				block[1 * 6 + 5] += stiffness * arm_x;
+				block[2 * 6 + 3] += stiffness * arm_y;
+				block[2 * 6 + 4] -= stiffness * arm_x;
+				block[3 * 6 + 4] -= stiffness * arm_x * arm_y;
+				block[3 * 6 + 5] -= stiffness * arm_x * arm_z;
+				block[4 * 6 + 5] -= stiffness * arm_y * arm_z;
+			}
 		}
+	}
+
+	// Each piece's block turned into its inverse. The solver divides what
+	// is unbalanced by how stiffly each piece is held; by each unknown
+	// alone, a long piece left on one nail (it swings about the nail
+	// almost freely, though its middle moves and turns a lot to do so)
+	// takes thousands of rounds. By its six unknowns together it does not.
+	for (i = 0; i < standing_count; i++)
+	{
+		invert_block(solver_blocks[i], &solver_diagonal[i * 6]);
 	}
 
 	list_solver_links(model);
@@ -2631,7 +2777,10 @@ static int solve_springs(const wreck_model_t *model, int standing_count, double 
 	for (i = 0; i < unknown_count; i++)
 	{
 		solver_residual[i] = solver_load[i] - solver_product[i];
-		solver_scaled[i] = solver_residual[i] / solver_diagonal[i];
+	}
+	scale_by_blocks(standing_count);
+	for (i = 0; i < unknown_count; i++)
+	{
 		solver_direction[i] = solver_scaled[i];
 		residual_scaled += solver_residual[i] * solver_scaled[i];
 	}
@@ -2704,7 +2853,10 @@ static int solve_springs(const wreck_model_t *model, int standing_count, double 
 		{
 			solver_x[i] += step * solver_direction[i];
 			solver_residual[i] -= step * solver_product[i];
-			solver_scaled[i] = solver_residual[i] / solver_diagonal[i];
+		}
+		scale_by_blocks(standing_count);
+		for (i = 0; i < unknown_count; i++)
+		{
 			next_residual_scaled += solver_residual[i] * solver_scaled[i];
 		}
 		for (i = 0; i < unknown_count; i++)

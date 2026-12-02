@@ -1053,6 +1053,13 @@ What was left unbalanced was 0.03 to 1.5 % of the load, in those pieces.
   the shapes of the pieces that left are taken off it and those of cut
   pieces made anew. Regrouping in that collapse: 116 ms in all before,
   20 ms after.
+- The solver divided what is unbalanced by how stiffly each unknown is
+  held alone; it now divides by each piece's six unknowns together (a 6
+  by 6 block a piece, inverted once a solving), which is what a long
+  piece swinging on one nail needs. Every pass of that collapse solved
+  both ways from the same start: 41000 rounds by the diagonal, 29600 by
+  the blocks (the worst pass 1198 and 856). Less than hoped: the pieces
+  that swing hang from pieces that swing.
 
 ## Steps
 
