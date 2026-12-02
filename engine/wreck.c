@@ -5051,7 +5051,9 @@ bool wreck_model_is_busy(const wreck_model_t *model)
 {
 	int i;
 
-	if (model->restored_count > 0 || model->any_shock || model->any_bend || model->any_fire || model->support_dirty || model->any_group_dirty
+	// (A support pass with the solver's thread: its answer is still to
+	// be judged)
+	if (model->restored_count > 0 || model->any_shock || model->any_bend || model->any_fire || model->support_dirty || model->support_job != NULL || model->any_group_dirty
 		|| model->overloaded_count > 0 || model->pending_cut_count > 0)
 	{
 		return true;
