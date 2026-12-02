@@ -9325,7 +9325,6 @@ static bool write_wmesh(const char *wreck_path, const plant_mesh_t *mesh, const 
 	int *first_copy = malloc(mesh->vertex_count * sizeof(int));
 	int *next_copy = malloc(vertex_capacity * sizeof(int));
 	size_t vertex_count = 0;
-	size_t vertex_capacity_now = vertex_capacity;
 	size_t written_indices = 0;
 	bone_link_t *links = NULL;
 	FILE *file;
@@ -9515,172 +9514,6 @@ static bool write_wmesh(const char *wreck_path, const plant_mesh_t *mesh, const 
 			}
 		}
 	}
-	// The wood cut clean where one log of a branch meets the next: a
-	// triangle across that plane cut in two there, each side with its log
-	// (else the bark goes on past the cap, ragged, by whatever triangles
-	// were nearer the other log; the cap would lie inside it)
-	{
-		size_t wood_capacity = (size_t)index_counts[0] * 2 + 3;
-		uint32_t *wood = malloc(wood_capacity * sizeof(uint32_t));
-		size_t wood_count = 0;
-
-		if (wood == NULL)
-		{
-			written = false;
-			goto done;
-		}
-		for (uint32_t i = 0; i + 2 < index_counts[0]; i += 3)
-		{
-			uint32_t corner[3] = { indices[i], indices[i + 1], indices[i + 2] };
-			int piece = (int)vertices[corner[0]].piece;
-			const wreck_log_t *log = &logs[piece];
-			vec3 axis = normalized(sub(log->end, log->start));
-			int neighbor = -1;
-			float sides[3];
-			bool any_out = false;
-			bool any_in = false;
-
-			// (which of its ends it goes past, if either: past its end into
-			// the next log of its branch, or back past its start into the
-			// one before)
-			for (int end = 1; end >= 0 && neighbor < 0; end--)
-			{
-				int other = end == 1 ? piece + 1 : piece - 1;
-				vec3 point = end == 1 ? log->end : log->start;
-				vec3 out = end == 1 ? axis : scale(axis, -1.0f);
-
-				if (other < 0 || other >= log_count || logs[other].bone != log->bone)
-				{
-					continue;
-				}
-				any_out = false;
-				any_in = false;
-				for (int c = 0; c < 3; c++)
-				{
-					const float *p = vertices[corner[c]].position;
-
-					sides[c] = dot(sub(v3(p[0], p[1], p[2]), point), out);
-					any_out = any_out || sides[c] > 0.0f;
-					any_in = any_in || sides[c] <= 0.0f;
-				}
-				if (any_out)
-				{
-					neighbor = other;
-				}
-			}
-			if (vertex_count + 12 > vertex_capacity_now || wood_count + 9 > wood_capacity)
-			{
-				size_t grown_vertices = vertex_capacity_now * 2;
-				wmesh_vertex_t *grown = realloc(vertices, grown_vertices * sizeof(wmesh_vertex_t));
-				uint32_t *grown_wood = realloc(wood, wood_capacity * 2 * sizeof(uint32_t));
-
-				if (grown == NULL || grown_wood == NULL)
-				{
-					vertices = grown != NULL ? grown : vertices;
-					free(grown_wood != NULL ? grown_wood : wood);
-					written = false;
-					goto done;
-				}
-				vertices = grown;
-				vertex_capacity_now = grown_vertices;
-				wood = grown_wood;
-				wood_capacity *= 2;
-			}
-			if (neighbor < 0)
-			{
-				wood[wood_count++] = corner[0];
-				wood[wood_count++] = corner[1];
-				wood[wood_count++] = corner[2];
-				continue;
-			}
-			// (all past it: the neighbor's, its corners copied for it; else
-			// cut in two, each side's corners and the points where its
-			// edges cross, a fan each)
-			{
-				uint32_t polygons[2][5];
-				int sizes[2] = { 0, 0 };
-
-				for (int c = 0; c < 3; c++)
-				{
-					int next = (c + 1) % 3;
-					int side = sides[c] > 0.0f ? 1 : 0;
-					wmesh_vertex_t copy = vertices[corner[c]];
-
-					copy.piece = (uint32_t)(side == 1 ? neighbor : piece);
-					if (side == 0)
-					{
-						polygons[0][sizes[0]++] = corner[c];
-					}
-					else
-					{
-						vertices[vertex_count] = copy;
-						polygons[1][sizes[1]++] = (uint32_t)vertex_count++;
-					}
-					if ((sides[c] > 0.0f) != (sides[next] > 0.0f))
-					{
-						float t = sides[c] / (sides[c] - sides[next]);
-						const wmesh_vertex_t *from = &vertices[corner[c]];
-						const wmesh_vertex_t *to = &vertices[corner[next]];
-						wmesh_vertex_t middle = *from;
-						float length;
-
-						for (int k = 0; k < 3; k++)
-						{
-							middle.position[k] = from->position[k] + (to->position[k] - from->position[k]) * t;
-							middle.normal[k] = from->normal[k] + (to->normal[k] - from->normal[k]) * t;
-						}
-						for (int k = 0; k < 4; k++)
-						{
-							middle.tangent[k] = from->tangent[k] + (to->tangent[k] - from->tangent[k]) * t;
-							middle.plant[k] = from->plant[k] + (to->plant[k] - from->plant[k]) * t;
-							middle.snow[k] = from->snow[k] + (to->snow[k] - from->snow[k]) * t;
-						}
-						middle.uv[0] = from->uv[0] + (to->uv[0] - from->uv[0]) * t;
-						middle.uv[1] = from->uv[1] + (to->uv[1] - from->uv[1]) * t;
-						length = sqrtf(middle.normal[0] * middle.normal[0] + middle.normal[1] * middle.normal[1] + middle.normal[2] * middle.normal[2]);
-						for (int k = 0; k < 3 && length > 1e-6f; k++)
-						{
-							middle.normal[k] /= length;
-						}
-						middle.piece = (uint32_t)piece;
-						middle.partner = WMESH_NONE;
-						vertices[vertex_count] = middle;
-						polygons[0][sizes[0]++] = (uint32_t)vertex_count++;
-						middle.piece = (uint32_t)neighbor;
-						vertices[vertex_count] = middle;
-						polygons[1][sizes[1]++] = (uint32_t)vertex_count++;
-					}
-				}
-				for (int side = 0; side < 2; side++)
-				{
-					for (int k = 1; k + 1 < sizes[side]; k++)
-					{
-						wood[wood_count++] = polygons[side][0];
-						wood[wood_count++] = polygons[side][k];
-						wood[wood_count++] = polygons[side][k + 1];
-					}
-				}
-			}
-		}
-		// (the foliage's after the wood's again)
-		{
-			uint32_t *joined = malloc((wood_count + index_counts[1] + 1) * sizeof(uint32_t));
-
-			if (joined == NULL)
-			{
-				free(wood);
-				written = false;
-				goto done;
-			}
-			memcpy(joined, wood, wood_count * sizeof(uint32_t));
-			memcpy(joined + wood_count, indices + index_counts[0], index_counts[1] * sizeof(uint32_t));
-			free(wood);
-			free(indices);
-			indices = joined;
-			index_counts[0] = (uint32_t)wood_count;
-			written_indices = wood_count + index_counts[1];
-		}
-	}
 	// A cap on each end of each log where it can part from another, so a
 	// log that comes away is not hollow: drawn only once the two logs are
 	// apart (it would show through the bark where a branch bends). Cut
@@ -9690,7 +9523,7 @@ static bool write_wmesh(const char *wreck_path, const plant_mesh_t *mesh, const 
 	// its own
 	{
 		size_t cap_vertices = (size_t)log_count * 2 * (CAP_SIDES + 1);
-		wmesh_vertex_t *grown = realloc(vertices, (vertex_count + cap_vertices) * sizeof(wmesh_vertex_t));
+		wmesh_vertex_t *grown = realloc(vertices, (vertex_capacity + cap_vertices) * sizeof(wmesh_vertex_t));
 
 		cap_indices = malloc(((size_t)log_count * 2 * CAP_SIDES * 3 + 1) * sizeof(uint32_t));
 		if (grown == NULL || cap_indices == NULL)
