@@ -674,6 +674,8 @@ static void shatter(fragments_t *fragments, const wreck_model_t *model, int piec
 			break;
 		}
 		shard->color = scale_color(kind_colors[kind], random_between(fragments, 0.8f, 1.15f));
+		// (glass breaks to uneven shards; the rest to chunks and splinters)
+		shard->shape = kind == SHARD_GLASS ? (fragment_shape_t)(FRAGMENT_SHAPE_SHARD_0 + (int)random_between(fragments, 0.0f, 2.999f)) : FRAGMENT_SHAPE_BOX;
 		for (int k = 0; k < 3; k++)
 		{
 			shard->velocity[k] = carried[k] + spread * random_between(fragments, -1.0f, 1.0f);

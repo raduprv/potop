@@ -326,6 +326,7 @@ static void stone_course(making_t *making, wall_line_t line, float from, float t
 // openings: resting on the sill only, they bear none of the wall (glazing
 // is weak, and would give way under it)
 #define PANE_GAP 0.02f
+#define DOOR_POST_REACH 0.45f         // a wall's own post this near a door's (between their faces) is left out: the door's stands for it
 
 // A glass pane in an opening of a wall, in the wall's middle
 static void add_pane(making_t *making, wall_line_t line, const opening_t *opening)
@@ -2265,7 +2266,9 @@ static void board_clad_wall(making_t *making, wall_line_t line, float outward_x,
 	float posts[32];
 	int post_count = 0;
 
-	// Posts (and where the girts run between, the corners' too)
+	// Posts (and where the girts run between, the corners' too): a bay's,
+	// unless a door is there or a door's own posts close by; a door's either
+	// side of it (its frame its own size, the girt over it its lintel)
 	for (int bay = 0; bay <= bays && post_count < 32; bay++)
 	{
 		float at = from + bay * spacing;
@@ -2274,7 +2277,10 @@ static void board_clad_wall(making_t *making, wall_line_t line, float outward_x,
 
 		for (int o = 0; o < opening_count; o++)
 		{
-			if (openings[o].bottom <= sill_top + 0.01f && at > openings[o].from + 0.05f && at < openings[o].to - 0.05f)
+			bool door = openings[o].bottom <= sill_top + 0.01f;
+
+			if (door && at > openings[o].from - 0.5f * FRAME_TIMBER - DOOR_POST_REACH && at < openings[o].to + 0.5f * FRAME_TIMBER + DOOR_POST_REACH
+				&& (!is_end || (at > openings[o].from + 0.05f && at < openings[o].to - 0.05f)))
 			{
 				in_door = true;
 			}
@@ -2286,6 +2292,29 @@ static void board_clad_wall(making_t *making, wall_line_t line, float outward_x,
 		posts[post_count++] = at;
 		if (!is_end || end_posts)
 		{
+			add_wall_box(making, WRECK_MATERIAL_WOOD, line, at - 0.5f * FRAME_TIMBER, at + 0.5f * FRAME_TIMBER, sill_top, plate_bottom - sill_top,
+				FRAME_TIMBER);
+		}
+	}
+	for (int o = 0; o < opening_count; o++)
+	{
+		if (openings[o].bottom > sill_top + 0.01f)
+		{
+			continue;
+		}
+		for (int k = 0; k < 2 && post_count < 32; k++)
+		{
+			float at = k == 0 ? openings[o].from - 0.5f * FRAME_TIMBER : openings[o].to + 0.5f * FRAME_TIMBER;
+			int place = post_count;
+
+			// (in order along the wall: the girts run between neighbors)
+			while (place > 0 && posts[place - 1] > at)
+			{
+				posts[place] = posts[place - 1];
+				place--;
+			}
+			posts[place] = at;
+			post_count++;
 			add_wall_box(making, WRECK_MATERIAL_WOOD, line, at - 0.5f * FRAME_TIMBER, at + 0.5f * FRAME_TIMBER, sill_top, plate_bottom - sill_top,
 				FRAME_TIMBER);
 		}
@@ -2325,10 +2354,10 @@ static void board_clad_wall(making_t *making, wall_line_t line, float outward_x,
 		// (the boards' edges, and the openings' sides: a board there is cut
 		// along the opening, so the plaster over it is held right up to it;
 		// a whole board left out, the plaster beside fell off ragged)
-		float edges[64 + 2 * 8];
+		float edges[128 + 2 * 8];
 		int edge_count = 0;
 
-		for (int column = 0; column <= columns && edge_count < 64; column++)
+		for (int column = 0; column <= columns && edge_count < 128; column++)
 		{
 			edges[edge_count++] = clad_from + column * width;
 		}
@@ -3030,18 +3059,18 @@ static void make_longhouse(making_t *making)
 	float edge = line_z + 0.5f * FRAME_TIMBER;
 	float ridge;
 	// The openings: a door in the front and one in the east end (a leaf of
-	// the atlas' 1 by 2 m), windows a light of it each (0.6 by 1.2 m, their
-	// sills 0.9 m up), in the bays between the posts: two in the front,
-	// four in the back, two in the west end
+	// the atlas' 1 by 2: 1.04 by 2.08 m, not stretched), windows a light of
+	// it each (0.6 by 1.2 m, their sills 0.9 m up), in the bays between the
+	// posts: two in the front, four in the back, two in the west end
 	float door_top = sill_top + 2.1f;
 	float window_bottom = sill_top + 0.9f;
 	float window_top = window_bottom + 1.2f;
-	const opening_t front[3] = { { -0.6f, 0.6f, sill_top, door_top }, { -4.3f, -3.7f, window_bottom, window_top },
+	const opening_t front[3] = { { -0.54f, 0.54f, sill_top, door_top }, { -4.3f, -3.7f, window_bottom, window_top },
 		{ 3.7f, 4.3f, window_bottom, window_top } };
 	const opening_t back[4] = { { -6.3f, -5.7f, window_bottom, window_top }, { -2.3f, -1.7f, window_bottom, window_top },
 		{ 1.7f, 2.3f, window_bottom, window_top }, { 5.7f, 6.3f, window_bottom, window_top } };
 	const opening_t west[2] = { { -2.17f, -1.57f, window_bottom, window_top }, { 1.57f, 2.17f, window_bottom, window_top } };
-	const opening_t end_door[1] = { { -0.6f, 0.6f, sill_top, door_top } };
+	const opening_t end_door[1] = { { -0.54f, 0.54f, sill_top, door_top } };
 	gable_roof_t roof = { 0 };
 
 	stone_plinth(making, line_x, line_z, 0.3f, plinth, 1);
