@@ -77,13 +77,27 @@ ifneq ($(findstring x86_64,$(shell $(CC) -dumpmachine)),)
 	CFLAGS += -mf16c
 endif
 
+# What CPU the game is built for. On x86-64: one with AVX2 and FMA (level
+# 3 of the x86-64 levels: Intel since 2013, AMD since 2017, not the cheap
+# Pentiums, Celerons and Atoms without AVX), so that the compiler may use
+# them in the loops it makes vector code of; without, it has SSE2 alone.
+# For older ones: make ARCH_FLAGS= (or -march=x86-64-v2). Other targets
+# (arm64 has NEON and FMA from the start) need nothing.
+ifneq ($(findstring x86_64,$(shell $(CC) -dumpmachine)),)
+	ARCH_FLAGS ?= -march=x86-64-v3
+endif
+CFLAGS += $(ARCH_FLAGS)
+
 ifeq ($(DEBUG),1)
 	CFLAGS += -O0 -fsanitize=address,undefined
 	LDFLAGS += -fsanitize=address,undefined
 else
 	# -fno-trapping-math changes no result: it only lets the compiler compute
 	# both sides of a choice, which the water's vector loops need
-	CFLAGS += -O3 -fno-trapping-math
+	# -ffp-contract=fast: a multiply and an add may be made one operation
+	# (FMA, on x86-64 and arm64 alike), which -std=c11 otherwise forbids.
+	# Results differ in their last digits.
+	CFLAGS += -O3 -fno-trapping-math -ffp-contract=fast
 endif
 
 # For perf: every function keeps its frame pointer (the call chain is read

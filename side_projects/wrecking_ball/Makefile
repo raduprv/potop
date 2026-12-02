@@ -18,6 +18,12 @@ ENGINE = ../../engine
 SDL_CFLAGS := $(shell $(PKG_CONFIG) --cflags sdl3 2>/dev/null)
 SDL_LIBS := $(shell $(PKG_CONFIG) --libs sdl3 2>/dev/null)
 SDL_LIBRARY_DIRECTORY := $(shell $(PKG_CONFIG) --variable=libdir sdl3 2>/dev/null)
+# The CPU it is built for and FMA allowed, as in the game's Makefile (see
+# there); for older x86-64 CPUs: make ARCH_FLAGS=
+ifneq ($(findstring x86_64,$(shell $(CC) -dumpmachine)),)
+	ARCH_FLAGS ?= -march=x86-64-v3
+endif
+CFLAGS += $(ARCH_FLAGS) -ffp-contract=fast
 CFLAGS += -std=c11 -Wall -Wextra -O2 -g -I$(THIRD_PARTY) -I$(THIRD_PARTY)/box3d/include -I$(ENGINE) -I$(COMMON) $(SDL_CFLAGS)
 
 SOURCES = wb_main.c wb_world.c wb_render.c wb_math.c wb_ini.c wb_effects.c wb_ui.c wb_particles.c wb_tree.c wb_nuklear.c wb_settings.c wb_build.c wb_module.c wb_debris.c wb_plaster.c wb_tiles.c wb_diagnostics.c
