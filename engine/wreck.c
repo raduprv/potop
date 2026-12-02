@@ -2296,12 +2296,36 @@ static void list_solver_links(const wreck_model_t *model)
 	}
 }
 
+// A set of pieces held by springs that the solver works on: the links,
+// laid out as above, and the arrays it works in. The support pass, a
+// blast and a shock use the one made of the arrays above
+// (solve_springs); a support pass worked out on the solver's own thread
+// has one of its own, which is why the solver takes it and does not go
+// to those arrays itself.
+typedef struct
+{
+	const solver_link_t *links;
+	int link_count;
+	int standing_count;
+	double turn_stiffness;
+	const double *inertia;             // how each unknown is held by itself, over the links (may be NULL: not at all)
+	const double *load;
+	double *x;
+	double *residual;
+	double *scaled;
+	double *direction;
+	double *product;
+	double *diagonal;
+	double (*blocks)[36];
+} solver_system_t;
+
 // What the springs make of a move of everything: for each link what it
 // bears (as link_strain has it, by the same sums in the same order), put
 // on its two pieces
-static void springs_product(const wreck_model_t *model, const double *unknowns, double *product, int unknown_count)
+static void system_product(const solver_system_t *system, const double *unknowns, double *product)
 {
-	double turn_stiffness = (double)model->settings.joint_arm * (double)model->settings.joint_arm;
+	double turn_stiffness = system->turn_stiffness;
+	int unknown_count = system->standing_count * 6;
 	int i;
 	int k;
 
@@ -2309,9 +2333,9 @@ static void springs_product(const wreck_model_t *model, const double *unknowns, 
 	{
 		product[i] = 0.0;
 	}
-	for (i = 0; i < solver_link_count; i++)
+	for (i = 0; i < system->link_count; i++)
 	{
-		const solver_link_t *link = &solver_links[i];
+		const solver_link_t *link = &system->links[i];
 		const double *moved = &unknowns[link->first_a];
 		const double *arm = link->arm_a;
 		double *onto = &product[link->first_a];
@@ -2364,9 +2388,12 @@ static void springs_product(const wreck_model_t *model, const double *unknowns, 
 			onto[5] += -1.0 * (arm[0] * apart[1] - arm[1] * apart[0] + turn_stiffness * turned[2]);
 		}
 	}
-	for (i = 0; i < unknown_count; i++)
+	if (system->inertia != NULL)
 	{
-		product[i] += solver_inertia[i] * unknowns[i];
+		for (i = 0; i < unknown_count; i++)
+		{
+			product[i] += system->inertia[i] * unknowns[i];
+		}
 	}
 }
 
@@ -2702,16 +2729,16 @@ static void invert_block(double block[36], const double diagonal[6])
 }
 
 // What is unbalanced on each piece, divided by how its links hold it
-static void scale_by_blocks(int standing_count)
+static void system_scale(const solver_system_t *system)
 {
 	int i;
 	int row;
 	int column;
 
-	for (i = 0; i < standing_count; i++)
+	for (i = 0; i < system->standing_count; i++)
 	{
-		const double *block = solver_blocks[i];
-		const double *residual = &solver_residual[i * 6];
+		const double *block = system->blocks[i];
+		const double *residual = &system->residual[i * 6];
 
 		for (row = 0; row < 6; row++)
 		{
@@ -2721,87 +2748,79 @@ static void scale_by_blocks(int standing_count)
 			{
 				sum += block[row * 6 + column] * residual[column];
 			}
-			solver_scaled[i * 6 + row] = sum;
+			system->scaled[i * 6 + row] = sum;
 		}
 	}
 }
 
-// Where the standing pieces settle with every link a spring, under the
-// loads in solver_load, starting from solver_x and leaving the answer
-// there: conjugate gradients. How many rounds it took.
-static int solve_springs(const wreck_model_t *model, int standing_count, double load_squared, int round_limit, bool is_resumed, bool *is_settled)
+// Where the pieces of a system settle under its loads, starting from its
+// x and leaving the answer there: conjugate gradients. How many rounds
+// it took; settled when what is left unbalanced is within tolerance of
+// the load. kept_residual and kept_direction (or NULL): what a solving
+// of the same system left at its last round, to go on from if what is
+// unbalanced now is still that.
+static int solve_system(const solver_system_t *system, double load_squared, double tolerance, int round_limit, const double *kept_residual, const double *kept_direction, bool *is_settled)
 {
-	double turn_stiffness = (double)model->settings.joint_arm * (double)model->settings.joint_arm;
+	double turn_stiffness = system->turn_stiffness;
+	int standing_count = system->standing_count;
 	int unknown_count = standing_count * 6;
 	double residual_scaled = 0.0;
-	double tolerance = (double)model->settings.support_tolerance;
-	solver_pause_t *pause = NULL;
 	int round;
 	int i;
 
-	// How stiffly each unknown is held by its own links alone, which the
-	// solver divides by to be at home with turns and moves alike
+	// How stiffly each unknown is held by its own links alone, and each
+	// piece's six together
 	for (i = 0; i < unknown_count; i++)
 	{
-		solver_diagonal[i] = solver_inertia[i];
+		system->diagonal[i] = system->inertia != NULL ? system->inertia[i] : 0.0;
 	}
 	for (i = 0; i < standing_count; i++)
 	{
-		memset(solver_blocks[i], 0, sizeof(solver_blocks[i]));
+		memset(system->blocks[i], 0, sizeof(system->blocks[i]));
 	}
-	for (i = 0; i < model->link_count; i++)
+	for (i = 0; i < system->link_count; i++)
 	{
-		const wreck_link_t *link = &model->links[i];
+		const solver_link_t *link = &system->links[i];
+		double stiffness = link->stiffness;
 		int side;
 
-		if (link->broken || support_unknowns[link->piece_a] < 0)
-		{
-			continue;
-		}
 		for (side = 0; side < 2; side++)
 		{
-			int piece_index = side == 0 ? link->piece_a : link->piece_b;
-			double stiffness = (double)link_stiffness(model, link);
-			const b3Vec3 *center;
+			int first = side == 0 ? link->first_a : link->first_b;
+			const double *arm = side == 0 ? link->arm_a : link->arm_b;
 			double arm_x;
 			double arm_y;
 			double arm_z;
-			int first;
+			double *block;
 
-			if (piece_index == WRECK_GROUND)
+			if (first < 0)
 			{
 				continue;
 			}
-			center = &model->pieces[piece_index].local.p;
-			arm_x = (double)link->local_point.x - (double)center->x;
-			arm_y = (double)link->local_point.y - (double)center->y;
-			arm_z = (double)link->local_point.z - (double)center->z;
-			first = support_unknowns[piece_index] * 6;
-			solver_diagonal[first + 0] += stiffness;
-			solver_diagonal[first + 1] += stiffness;
-			solver_diagonal[first + 2] += stiffness;
-			solver_diagonal[first + 3] += stiffness * (turn_stiffness + arm_y * arm_y + arm_z * arm_z);
-			solver_diagonal[first + 4] += stiffness * (turn_stiffness + arm_x * arm_x + arm_z * arm_z);
-			solver_diagonal[first + 5] += stiffness * (turn_stiffness + arm_x * arm_x + arm_y * arm_y);
-			{
-				// (A move with a turn: the link's point goes by the move
-				// plus the turn crossed with the arm, so a move pulls on
-				// a turn and a turn on a move)
-				double *block = solver_blocks[first / 6];
-
-				block[0 * 6 + 4] += stiffness * arm_z;
-				block[0 * 6 + 5] -= stiffness * arm_y;
-				block[1 * 6 + 3] -= stiffness * arm_z;
-				block[1 * 6 + 5] += stiffness * arm_x;
-				block[2 * 6 + 3] += stiffness * arm_y;
-				block[2 * 6 + 4] -= stiffness * arm_x;
-				block[3 * 6 + 4] -= stiffness * arm_x * arm_y;
-				block[3 * 6 + 5] -= stiffness * arm_x * arm_z;
-				block[4 * 6 + 5] -= stiffness * arm_y * arm_z;
-			}
+			arm_x = arm[0];
+			arm_y = arm[1];
+			arm_z = arm[2];
+			system->diagonal[first + 0] += stiffness;
+			system->diagonal[first + 1] += stiffness;
+			system->diagonal[first + 2] += stiffness;
+			system->diagonal[first + 3] += stiffness * (turn_stiffness + arm_y * arm_y + arm_z * arm_z);
+			system->diagonal[first + 4] += stiffness * (turn_stiffness + arm_x * arm_x + arm_z * arm_z);
+			system->diagonal[first + 5] += stiffness * (turn_stiffness + arm_x * arm_x + arm_y * arm_y);
+			// (A move with a turn: the link's point goes by the move plus
+			// the turn crossed with the arm, so a move pulls on a turn
+			// and a turn on a move)
+			block = system->blocks[first / 6];
+			block[0 * 6 + 4] += stiffness * arm_z;
+			block[0 * 6 + 5] -= stiffness * arm_y;
+			block[1 * 6 + 3] -= stiffness * arm_z;
+			block[1 * 6 + 5] += stiffness * arm_x;
+			block[2 * 6 + 3] += stiffness * arm_y;
+			block[2 * 6 + 4] -= stiffness * arm_x;
+			block[3 * 6 + 4] -= stiffness * arm_x * arm_y;
+			block[3 * 6 + 5] -= stiffness * arm_x * arm_z;
+			block[4 * 6 + 5] -= stiffness * arm_y * arm_z;
 		}
 	}
-
 	// Each piece's block turned into its inverse. The solver divides what
 	// is unbalanced by how stiffly each piece is held; by each unknown
 	// alone, a long piece left on one nail (it swings about the nail
@@ -2809,24 +2828,22 @@ static int solve_springs(const wreck_model_t *model, int standing_count, double 
 	// takes thousands of rounds. By its six unknowns together it does not.
 	for (i = 0; i < standing_count; i++)
 	{
-		invert_block(solver_blocks[i], &solver_diagonal[i * 6]);
+		invert_block(system->blocks[i], &system->diagonal[i * 6]);
 	}
-
-	list_solver_links(model);
 
 	// Conjugate gradients: what is still unbalanced, a direction to move
 	// everything in that the earlier ones do not undo, as far along it
 	// as balances best; until almost nothing is left
-	springs_product(model, solver_x, solver_product, unknown_count);
+	system_product(system, system->x, system->product);
 	for (i = 0; i < unknown_count; i++)
 	{
-		solver_residual[i] = solver_load[i] - solver_product[i];
+		system->residual[i] = system->load[i] - system->product[i];
 	}
-	scale_by_blocks(standing_count);
+	system_scale(system);
 	for (i = 0; i < unknown_count; i++)
 	{
-		solver_direction[i] = solver_scaled[i];
-		residual_scaled += solver_residual[i] * solver_scaled[i];
+		system->direction[i] = system->scaled[i];
+		residual_scaled += system->residual[i] * system->scaled[i];
 	}
 	// Taken up where the step before left it: with the directions it
 	// had got to, which is what makes the rounds of many steps one
@@ -2834,32 +2851,21 @@ static int solve_springs(const wreck_model_t *model, int standing_count, double 
 	// building with pieces that hang almost free never gets there). Only
 	// if it is the same thing still being solved: what is unbalanced now
 	// is what was unbalanced when it was left.
-	if (is_resumed)
+	if (kept_residual != NULL)
 	{
-		for (i = 0; i < SOLVER_PAUSES_MAX; i++)
+		double changed_squared = 0.0;
+		double residual_squared = 0.0;
+
+		for (i = 0; i < unknown_count; i++)
 		{
-			if (solver_pauses[i].model == model && solver_pauses[i].unknown_count == unknown_count)
-			{
-				pause = &solver_pauses[i];
-			}
+			double changed = system->residual[i] - kept_residual[i];
+
+			changed_squared += changed * changed;
+			residual_squared += system->residual[i] * system->residual[i];
 		}
-		if (pause != NULL)
+		if (changed_squared <= SOLVER_PAUSE_CHANGE * SOLVER_PAUSE_CHANGE * residual_squared)
 		{
-			double changed_squared = 0.0;
-			double residual_squared = 0.0;
-
-			for (i = 0; i < unknown_count; i++)
-			{
-				double changed = solver_residual[i] - pause->residual[i];
-
-				changed_squared += changed * changed;
-				residual_squared += solver_residual[i] * solver_residual[i];
-			}
-			if (changed_squared <= SOLVER_PAUSE_CHANGE * SOLVER_PAUSE_CHANGE * residual_squared)
-			{
-				memcpy(solver_direction, pause->direction, (size_t)unknown_count * sizeof(double));
-			}
-			pause->model = NULL;
+			memcpy(system->direction, kept_direction, (size_t)unknown_count * sizeof(double));
 		}
 	}
 	*is_settled = false;
@@ -2872,7 +2878,7 @@ static int solve_springs(const wreck_model_t *model, int standing_count, double 
 
 		for (i = 0; i < unknown_count; i++)
 		{
-			residual_squared += solver_residual[i] * solver_residual[i];
+			residual_squared += system->residual[i] * system->residual[i];
 		}
 		if (residual_squared <= tolerance * tolerance * load_squared)
 		{
@@ -2883,10 +2889,10 @@ static int solve_springs(const wreck_model_t *model, int standing_count, double 
 		{
 			break;
 		}
-		springs_product(model, solver_direction, solver_product, unknown_count);
+		system_product(system, system->direction, system->product);
 		for (i = 0; i < unknown_count; i++)
 		{
-			direction_product += solver_direction[i] * solver_product[i];
+			direction_product += system->direction[i] * system->product[i];
 		}
 		if (direction_product <= 0.0)
 		{
@@ -2895,19 +2901,64 @@ static int solve_springs(const wreck_model_t *model, int standing_count, double 
 		step = residual_scaled / direction_product;
 		for (i = 0; i < unknown_count; i++)
 		{
-			solver_x[i] += step * solver_direction[i];
-			solver_residual[i] -= step * solver_product[i];
+			system->x[i] += step * system->direction[i];
+			system->residual[i] -= step * system->product[i];
 		}
-		scale_by_blocks(standing_count);
+		system_scale(system);
 		for (i = 0; i < unknown_count; i++)
 		{
-			next_residual_scaled += solver_residual[i] * solver_scaled[i];
+			next_residual_scaled += system->residual[i] * system->scaled[i];
 		}
 		for (i = 0; i < unknown_count; i++)
 		{
-			solver_direction[i] = solver_scaled[i] + (next_residual_scaled / residual_scaled) * solver_direction[i];
+			system->direction[i] = system->scaled[i] + (next_residual_scaled / residual_scaled) * system->direction[i];
 		}
 		residual_scaled = next_residual_scaled;
+	}
+	return round;
+}
+
+// Where the standing pieces settle with every link a spring, under the
+// loads in solver_load, starting from solver_x and leaving the answer
+// there (solve_system, of the arrays above). How many rounds it took.
+// is_resumed: a support pass, which goes on at the next step from what
+// this one leaves if it does not settle.
+static int solve_springs(const wreck_model_t *model, int standing_count, double load_squared, int round_limit, bool is_resumed, bool *is_settled)
+{
+	solver_system_t system;
+	solver_pause_t *pause = NULL;
+	int unknown_count = standing_count * 6;
+	int round;
+	int i;
+
+	list_solver_links(model);
+	system.links = solver_links;
+	system.link_count = solver_link_count;
+	system.standing_count = standing_count;
+	system.turn_stiffness = (double)model->settings.joint_arm * (double)model->settings.joint_arm;
+	system.inertia = solver_inertia;
+	system.load = solver_load;
+	system.x = solver_x;
+	system.residual = solver_residual;
+	system.scaled = solver_scaled;
+	system.direction = solver_direction;
+	system.product = solver_product;
+	system.diagonal = solver_diagonal;
+	system.blocks = solver_blocks;
+	if (is_resumed)
+	{
+		for (i = 0; i < SOLVER_PAUSES_MAX; i++)
+		{
+			if (solver_pauses[i].model == model && solver_pauses[i].unknown_count == unknown_count)
+			{
+				pause = &solver_pauses[i];
+			}
+		}
+	}
+	round = solve_system(&system, load_squared, (double)model->settings.support_tolerance, round_limit, pause != NULL ? pause->residual : NULL, pause != NULL ? pause->direction : NULL, is_settled);
+	if (pause != NULL)
+	{
+		pause->model = NULL;
 	}
 	if (is_resumed && !*is_settled)
 	{
