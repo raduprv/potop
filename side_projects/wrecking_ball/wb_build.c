@@ -15,7 +15,7 @@
 // How near the ground a piece's foot has to be to be set in it (meters)
 #define GROUND_METERS 0.03f
 
-static const uint32_t MATERIAL_COLORS[WRECK_MATERIAL_COUNT] = { 0x8a5a36, 0xa04a35, 0xa8c8d8 };
+static const uint32_t MATERIAL_COLORS[WRECK_MATERIAL_COUNT] = { 0x8a5a36, 0x7e7976, 0xa8c8d8 };
 
 // ---------------------------------------------------------------------------
 // Turns and boxes

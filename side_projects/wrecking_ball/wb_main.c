@@ -664,17 +664,22 @@ static void load_plaster_pictures(wb_render_t *render, wb_world_t *world)
 		static const char *const details[3] = { "props/textures/house_details_color.png", "props/textures/house_details_normal.png",
 			"props/textures/house_details_arm.png" };
 
+		static const char *const brick[3] = { "props/textures/granite_color.png", "props/textures/granite_normal.png",
+			"props/textures/granite_arm.png" };
+
 		world->wood_textured = load_pictures(render, WB_PICTURES_WOOD, wood, &mean);
 		world->timber_textured = load_pictures(render, WB_PICTURES_TIMBER, timber, &mean);
 		world->details_textured = load_pictures(render, WB_PICTURES_DETAILS, details, &mean);
+		world->brick_textured = load_pictures(render, WB_PICTURES_BRICK, brick, &mean);
 	}
 }
 
+#define BRICK_TEXTURE_METERS 1.0f      // the granite's pictures cover this many meters on a brick (the game's [looks] brick_meters)
 #define BEAM_HALF_THICKNESS 0.035f     // a wooden box at least 7 cm thick every way is a beam (the timber's pictures), thinner a board
 
 static void draw_world(wb_render_t *render, const wb_world_t *world, const float *aim_point)
 {
-	static const uint32_t material_colors[WRECK_MATERIAL_COUNT] = { 0x8a5a36, 0xa04a35, 0xa8c8d8 };
+	static const uint32_t material_colors[WRECK_MATERIAL_COUNT] = { 0x8a5a36, 0x7e7976, 0xa8c8d8 };
 	const float no_turn[4] = { 0.0f, 0.0f, 0.0f, 1.0f };
 	const float no_place[3] = { 0.0f, 0.0f, 0.0f };
 	const float unit_scale[3] = { 1.0f, 1.0f, 1.0f };
@@ -764,6 +769,15 @@ static void draw_world(wb_render_t *render, const wb_world_t *world, const float
 				if (wooden)
 				{
 					wb_render_add_textured(render, beam ? WB_TEXTURED_TIMBER_BOX : WB_TEXTURED_WOOD_BOX, position, rotation, scale, placing);
+				}
+				else if (piece->material == WRECK_MATERIAL_BRICK && world->brick_textured)
+				{
+					// (the plinth's stones: each its own place on the granite)
+					placing[0] = BRICK_TEXTURE_METERS * hash_unit((uint32_t)(b * WRECK_PIECES_MAX + p) * 2246822519u);
+					placing[1] = BRICK_TEXTURE_METERS * hash_unit((uint32_t)(b * WRECK_PIECES_MAX + p) * 3266489917u);
+					placing[2] = 1.0f / BRICK_TEXTURE_METERS;
+					placing[3] = WB_PLACING_SOLID;
+					wb_render_add_textured(render, WB_TEXTURED_BRICK_BOX, position, rotation, scale, placing);
 				}
 				else
 				{

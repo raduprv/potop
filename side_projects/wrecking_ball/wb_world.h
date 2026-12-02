@@ -129,6 +129,7 @@ typedef struct
 	float wood_texture_meters;         // meters the wood's pictures cover, a repeat ([looks] wood_texture_meters)
 	bool wood_textured;                // the wood's pictures are on the GPU: boards drawn with them
 	bool details_textured;             // the details atlas loaded (doors, windows: wb_building_t's cells)
+	bool brick_textured;               // the brick's pictures loaded (the plinth's granite)
 	bool timber_textured;              // the timber's: beams and logs drawn with them
 	float debris_seconds;              // a shard lies about this long (each 0.3 to 1.7 times it), then sinks out of sight and goes ([looks] debris_seconds; 0: for good)
 	plaster_settings_t plaster;        // plaster's numbers ([plaster]: plaster.h; textured once its pictures are on the GPU)

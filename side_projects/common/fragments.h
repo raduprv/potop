@@ -49,6 +49,7 @@ typedef enum
 #define FRAGMENT_PICTURES_TILES 1
 #define FRAGMENT_PICTURES_WOOD 2
 #define FRAGMENT_PICTURES_TIMBER 3
+#define FRAGMENT_PICTURES_DETAILS 4     // the houses' details atlas (props/textures/house_details_*): a window's glass, in shards
 
 // How the pictures go on (an instance's placing's w): planar, over the
 // face the instance's y faces out of
@@ -171,13 +172,17 @@ void fragments_clear(fragments_t *fragments);
 
 // The pieces of a building (watched as slot, 0 to FRAGMENTS_WATCHED_MAX - 1;
 // model NULL: the building is gone) shattered since the last look, to
-// shards of their material; blasts (x, y, z, kilograms) throw them off
+// shards of their material; blasts (x, y, z, kilograms) throw them off.
+// cells: each piece's cell of the details atlas (wreck_file.h: u0 v0 u1 v1,
+// u1 <= u0 none; a cell's height twice its width), the first cell_count
+// pieces (NULL: none): glass with one breaks to shards of its picture
+// (FRAGMENT_PICTURES_DETAILS), each the bit of it that was there
+void fragments_watch(fragments_t *fragments, int slot, const wreck_model_t *model, const float blasts[][4], int blast_count,
+	const float (*cells)[4], int cell_count, const fragments_host_t *host);
+
 // A piece about to be taken away on purpose (tidied up, not broken): no
 // shards for it when it goes
 void fragments_forget(fragments_t *fragments, int slot, int piece);
-
-void fragments_watch(fragments_t *fragments, int slot, const wreck_model_t *model, const float blasts[][4], int blast_count,
-	const fragments_host_t *host);
 
 // One more, thrown from a place (half its sizes: y its thinnest), plain or
 // with a set of pictures (a piece of them anywhere, they cover

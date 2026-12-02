@@ -87,7 +87,8 @@ void wb_debris_watch(wb_debris_t *debris, const wb_world_t *world, const float b
 	{
 		const wb_building_t *building = &world->buildings[b];
 
-		fragments_watch(debris, b, building->used ? building->model : NULL, blasts, blast_count, &host);
+		fragments_watch(debris, b, building->used ? building->model : NULL, blasts, blast_count, building->used ? (const float (*)[4])building->cells : NULL,
+			WRECK_PIECES_MAX, &host);
 	}
 }
 

@@ -31,10 +31,12 @@ static void default_looks(wrecks_t *wrecks)
 	SDL_strlcpy(wrecks->looks[WRECKS_LOOK_TIMBER].normal, "props/textures/house_timber_normal.png", sizeof(wrecks->looks[0].normal));
 	SDL_strlcpy(wrecks->looks[WRECKS_LOOK_TIMBER].orm, "props/textures/house_timber_arm.png", sizeof(wrecks->looks[0].orm));
 	wrecks->looks[WRECKS_LOOK_TIMBER].texture_meters = 1.0f;
-	SDL_strlcpy(wrecks->looks[WRECK_MATERIAL_BRICK].albedo, "textures/clay_01.png", sizeof(wrecks->looks[0].albedo));
-	SDL_strlcpy(wrecks->looks[WRECK_MATERIAL_BRICK].normal, "textures/clay_01_normal.png", sizeof(wrecks->looks[0].normal));
-	wrecks->looks[WRECK_MATERIAL_BRICK].orm[0] = '\0';
-	wrecks->looks[WRECK_MATERIAL_BRICK].texture_meters = 0.5f;
+	// (the plinth's stones: granite, even grained, no stones drawn in it, the
+	// pieces' own edges are the courses)
+	SDL_strlcpy(wrecks->looks[WRECK_MATERIAL_BRICK].albedo, "props/textures/granite_color.png", sizeof(wrecks->looks[0].albedo));
+	SDL_strlcpy(wrecks->looks[WRECK_MATERIAL_BRICK].normal, "props/textures/granite_normal.png", sizeof(wrecks->looks[0].normal));
+	SDL_strlcpy(wrecks->looks[WRECK_MATERIAL_BRICK].orm, "props/textures/granite_arm.png", sizeof(wrecks->looks[0].orm));
+	wrecks->looks[WRECK_MATERIAL_BRICK].texture_meters = 1.0f;
 	wrecks->looks[WRECK_MATERIAL_GLASS].albedo[0] = '\0';
 	wrecks->looks[WRECK_MATERIAL_GLASS].normal[0] = '\0';
 	wrecks->looks[WRECK_MATERIAL_GLASS].orm[0] = '\0';
@@ -1147,12 +1149,13 @@ static void update_looks(wrecks_t *wrecks, float step_seconds)
 
 		if (!building->used)
 		{
-			fragments_watch(wrecks->fragments, b, NULL, blasts, 0, &host);
+			fragments_watch(wrecks->fragments, b, NULL, blasts, 0, NULL, 0, &host);
 			continue;
 		}
 		plaster_blasts(building->plaster, &wrecks->plaster, blasts, wrecks->blast_count, wrecks->fragments);
 		roof_tiles_blasts(building->tiles, &wrecks->tiles, blasts, wrecks->blast_count, wrecks->fragments);
-		fragments_watch(wrecks->fragments, b, building->model, blasts, wrecks->blast_count, &host);
+		fragments_watch(wrecks->fragments, b, building->model, blasts, wrecks->blast_count, (const float (*)[4])building->cells,
+			building->placed_piece_count, &host);
 		// (only while something moves, is thrown or blows up, or the
 		// building still settles; loose tiles asleep on a roof need nothing)
 		lively = (wreck_model_is_busy(building->model) && !resting(wrecks, building)) || building->looks_steps < WRECKS_SETTLE_STEPS

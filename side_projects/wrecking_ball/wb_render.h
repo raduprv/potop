@@ -114,6 +114,10 @@ typedef enum
 	WB_TEXTURED_TIMBER_BOX,            // a beam, with the timber's pictures (placing's w: WB_PLACING_SOLID_ACROSS)
 	WB_TEXTURED_TIMBER_LOG,
 	WB_TEXTURED_DETAIL_BOX,            // a box with a cell of the details atlas on its broad faces (placing: WB_PLACING_DETAIL)
+	WB_TEXTURED_DETAIL_SHARDS_RESERVED_0, // (a window's glass shards, bits of its picture, for wb_render_add_pictured)
+	WB_TEXTURED_DETAIL_SHARDS_RESERVED_1,
+	WB_TEXTURED_DETAIL_SHARDS_RESERVED_2,
+	WB_TEXTURED_BRICK_BOX,             // a brick piece (the plinth's stones), with the brick's pictures (placing's w: WB_PLACING_SOLID)
 } wb_textured_t;
 
 #define WB_PLACING_SOLID -2.0f         // placing's w for a solid's own pictures on each face, their grain down them (v)
@@ -125,7 +129,8 @@ typedef enum
 #define WB_PICTURES_WOOD 2
 #define WB_PICTURES_TIMBER 3
 #define WB_PICTURES_DETAILS 4           // the houses' details atlas (props/textures/house_details_*): doors, windows
-#define WB_PICTURE_SETS 5
+#define WB_PICTURES_BRICK 5             // the brick's: the plinth's granite
+#define WB_PICTURE_SETS 6
 
 // A textured shape this frame; placing: where its middle is on its panel
 // (meters across and up), one over the meters its pictures cover, and how

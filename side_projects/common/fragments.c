@@ -444,10 +444,120 @@ static fragment_t *new_fragment(fragments_t *fragments)
 // A shattered piece's shards: how many and how big by what it was made of
 // and how big it was, scattered through where it was, flying with it and
 // away from the blasts near
-static void shatter(fragments_t *fragments, const wreck_model_t *model, int piece_index, const float last_place[7], const float blasts[][4],
-	int blast_count, const fragments_host_t *host)
+// A turn from its axes (columns: where its own x, y and z go)
+static void rotation_from_axes(const float x[3], const float y[3], const float z[3], float rotation[4])
 {
-	static const uint32_t kind_colors[4] = { 0xb8d8e6, 0xa87a4c, 0xa04a35, 0x2c2a28 };
+	float trace = x[0] + y[1] + z[2];
+
+	if (trace > 0.0f)
+	{
+		float s = 2.0f * sqrtf(trace + 1.0f);
+
+		rotation[3] = 0.25f * s;
+		rotation[0] = (y[2] - z[1]) / s;
+		rotation[1] = (z[0] - x[2]) / s;
+		rotation[2] = (x[1] - y[0]) / s;
+	}
+	else if (x[0] > y[1] && x[0] > z[2])
+	{
+		float s = 2.0f * sqrtf(1.0f + x[0] - y[1] - z[2]);
+
+		rotation[3] = (y[2] - z[1]) / s;
+		rotation[0] = 0.25f * s;
+		rotation[1] = (y[0] + x[1]) / s;
+		rotation[2] = (z[0] + x[2]) / s;
+	}
+	else if (y[1] > z[2])
+	{
+		float s = 2.0f * sqrtf(1.0f + y[1] - x[0] - z[2]);
+
+		rotation[3] = (z[0] - x[2]) / s;
+		rotation[0] = (y[0] + x[1]) / s;
+		rotation[1] = 0.25f * s;
+		rotation[2] = (z[1] + y[2]) / s;
+	}
+	else
+	{
+		float s = 2.0f * sqrtf(1.0f + z[2] - x[0] - y[1]);
+
+		rotation[3] = (x[1] - y[0]) / s;
+		rotation[0] = (z[0] + x[2]) / s;
+		rotation[1] = (z[1] + y[2]) / s;
+		rotation[2] = 0.25f * s;
+	}
+	quaternion_normalize(rotation);
+}
+
+// A glass shard of a window's picture (its piece a box with a cell of the
+// details atlas): put back where on the pane it was, so all of it is on
+// the cell (the picture's neighbors not peeking in), turned as the pane (its
+// x across the picture, y out of it, z down it), and the bit of the
+// picture there on it. The cell is laid as wreck_looks.vert and WB's
+// plaster.vert lay it on the box: over its broad faces, its top up the
+// box's y (or its longer side, if the box is thinnest along y)
+static void picture_shard(fragment_t *shard, const float half[3], const float cell[4], const float piece_rotation[4], const float piece_place[3],
+	float local[3])
+{
+	int thinnest = half[0] < half[1] ? (half[0] < half[2] ? 0 : 2) : (half[1] < half[2] ? 1 : 2);
+	int up = thinnest != 1 ? 1 : (half[0] >= half[2] ? 0 : 2);
+	int across = 3 - thinnest - up;
+	float across_axis[3] = { 0.0f, 0.0f, 0.0f };
+	float up_axis[3] = { 0.0f, 0.0f, 0.0f };
+	float out_axis[3] = { 0.0f, 0.0f, 0.0f };
+	float down_axis[3];
+	float check[3];
+	float turn[4];
+	float offset[3];
+	float cell_width = cell[2] - cell[0];
+	float cell_height = 2.0f * cell_width;
+	float side;
+	float down;
+	float side_margin;
+	float down_margin;
+	float per_meter;
+
+	across_axis[across] = 1.0f;
+	up_axis[up] = 1.0f;
+	out_axis[thinnest] = 1.0f;
+	cross_3(across_axis, up_axis, check);
+	if (check[0] * out_axis[0] + check[1] * out_axis[1] + check[2] * out_axis[2] < 0.0f)
+	{
+		across_axis[across] = -1.0f;
+	}
+	down_axis[0] = -up_axis[0];
+	down_axis[1] = -up_axis[1];
+	down_axis[2] = -up_axis[2];
+	// (meters to the picture: the cell over the pane, one scale both ways)
+	per_meter = sqrtf(cell_width / (2.0f * maxf(half[across], 1e-3f)) * cell_height / (2.0f * maxf(half[up], 1e-3f)));
+	// (its middle where it was on the pane, but all of it on the pane)
+	side = 0.5f + 0.5f * local[across] * across_axis[across] / maxf(half[across], 1e-3f);
+	down = 0.5f - 0.5f * local[up] / maxf(half[up], 1e-3f);
+	side_margin = minf(0.5f, shard->half_extents[0] / (2.0f * maxf(half[across], 1e-3f)));
+	down_margin = minf(0.5f, shard->half_extents[2] / (2.0f * maxf(half[up], 1e-3f)));
+	side = clampf(side, side_margin, 1.0f - side_margin);
+	down = clampf(down, down_margin, 1.0f - down_margin);
+	local[across] = (2.0f * side - 1.0f) * half[across] * across_axis[across];
+	local[up] = (1.0f - 2.0f * down) * half[up];
+	local[thinnest] = 0.0f;
+	rotate_vector(piece_rotation, local, offset);
+	shard->position[0] = piece_place[0] + offset[0];
+	shard->position[1] = piece_place[1] + offset[1];
+	shard->position[2] = piece_place[2] + offset[2];
+	rotation_from_axes(across_axis, out_axis, down_axis, turn);
+	quaternion_multiply(piece_rotation, turn, shard->rotation);
+	quaternion_normalize(shard->rotation);
+	// (fragments_draw lays it as a flake turned no way: u its x, v its z,
+	// from placing x and -y)
+	shard->pictures = FRAGMENT_PICTURES_DETAILS;
+	shard->picture_place[0] = (cell[0] + side * cell_width) / per_meter;
+	shard->picture_place[1] = -(cell[1] + down * cell_height) / per_meter;
+	shard->picture_place[2] = per_meter;
+}
+
+static void shatter(fragments_t *fragments, const wreck_model_t *model, int piece_index, const float last_place[7], const float blasts[][4],
+	int blast_count, const float *cell, const fragments_host_t *host)
+{
+	static const uint32_t kind_colors[4] = { 0xb8d8e6, 0xa87a4c, 0x7e7976, 0x2c2a28 }; // (brick: the plinth's granite)
 	const wreck_piece_t *piece = &model->pieces[piece_index];
 	const float *piece_rotation = &last_place[3];
 	float half[3];
@@ -497,6 +607,11 @@ static void shatter(fragments_t *fragments, const wreck_model_t *model, int piec
 	{
 		kind = SHARD_WOOD;
 		count = (int)clampf(volume / 0.0015f, 3.0f, 16.0f);
+	}
+	// (only a whole box has its picture)
+	if (kind != SHARD_GLASS || piece->shape != WRECK_PIECE_BOX)
+	{
+		cell = NULL;
 	}
 	// (what it moved with when it went)
 	if (piece->group != WRECK_GONE && model->groups[piece->group].used && b3Body_IsValid(model->groups[piece->group].body))
@@ -585,6 +700,10 @@ static void shatter(fragments_t *fragments, const wreck_model_t *model, int piec
 		}
 		random_rotation(fragments, shard->rotation);
 		shard->yaw = random_between(fragments, 0.0f, 2.0f * PI_F);
+		if (cell != NULL)
+		{
+			picture_shard(shard, half, cell, piece_rotation, last_place, local);
+		}
 	}
 	// A puff of dust where brick or wood broke up
 	if (host != NULL && host->dust != NULL && (kind == SHARD_BRICK || kind == SHARD_WOOD))
@@ -635,7 +754,7 @@ void fragments_forget(fragments_t *fragments, int slot, int piece)
 }
 
 void fragments_watch(fragments_t *fragments, int slot, const wreck_model_t *model, const float blasts[][4], int blast_count,
-	const fragments_host_t *host)
+	const float (*cells)[4], int cell_count, const fragments_host_t *host)
 {
 	int piece_count = model != NULL ? model->piece_count : 0;
 	int seen_count;
@@ -679,7 +798,9 @@ void fragments_watch(fragments_t *fragments, int slot, const wreck_model_t *mode
 		}
 		if (gone && !fragments->gone[slot][p] && piece->crushed)
 		{
-			shatter(fragments, model, p, last_place, blasts, blast_count, host);
+			const float *cell = cells != NULL && p < cell_count && cells[p][2] > cells[p][0] ? cells[p] : NULL;
+
+			shatter(fragments, model, p, last_place, blasts, blast_count, cell, host);
 		}
 		fragments->gone[slot][p] = gone;
 	}
