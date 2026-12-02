@@ -1418,9 +1418,6 @@ static void update_looks(wrecks_t *wrecks, float step_seconds)
 	}
 }
 
-// Loose pieces fallen through the ground (or off the map's edge) out of
-// the model: one falling for ever kept the whole rubble awake (Box3D splits
-// an island, and puts it to sleep, only when all of it is still)
 // Whether any loose group of a model is awake
 static bool any_loose_awake(const wreck_model_t *model)
 {
@@ -1441,6 +1438,9 @@ static bool any_loose_awake(const wreck_model_t *model)
 	return false;
 }
 
+// Loose pieces fallen through the ground (or off the map's edge) out of
+// the model: one falling for ever kept the whole rubble awake (Box3D splits
+// an island, and puts it to sleep, only when all of it is still)
 static void drop_fallen(wrecks_t *wrecks)
 {
 	if (wrecks->terrain == NULL)
