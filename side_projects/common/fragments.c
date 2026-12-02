@@ -626,6 +626,14 @@ void fragments_throw(fragments_t *fragments, const float position[3], const floa
 	set_pictures(fragments, fragment, pictures, picture_meters);
 }
 
+void fragments_forget(fragments_t *fragments, int slot, int piece)
+{
+	if (fragments != NULL && slot >= 0 && slot < FRAGMENTS_WATCHED_MAX && piece >= 0 && piece < WRECK_PIECES_MAX)
+	{
+		fragments->gone[slot][piece] = true;
+	}
+}
+
 void fragments_watch(fragments_t *fragments, int slot, const wreck_model_t *model, const float blasts[][4], int blast_count,
 	const fragments_host_t *host)
 {

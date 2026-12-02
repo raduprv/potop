@@ -172,6 +172,10 @@ void fragments_clear(fragments_t *fragments);
 // The pieces of a building (watched as slot, 0 to FRAGMENTS_WATCHED_MAX - 1;
 // model NULL: the building is gone) shattered since the last look, to
 // shards of their material; blasts (x, y, z, kilograms) throw them off
+// A piece about to be taken away on purpose (tidied up, not broken): no
+// shards for it when it goes
+void fragments_forget(fragments_t *fragments, int slot, int piece);
+
 void fragments_watch(fragments_t *fragments, int slot, const wreck_model_t *model, const float blasts[][4], int blast_count,
 	const fragments_host_t *host);
 

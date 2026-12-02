@@ -627,6 +627,8 @@ static void clear_small(wrecks_t *wrecks, wrecks_building_t *building)
 				}
 				particles_play_on(wrecks->particles, effect, position, rotation, extents);
 			}
+			// (tidied away, not broken: no shards)
+			fragments_forget(wrecks->fragments, (int)(building - wrecks->buildings), pieces[k]);
 			wreck_model_drop_piece(model, pieces[k]);
 			cleared++;
 		}
