@@ -219,15 +219,23 @@ static bool upload_skin(wreck_looks_t *looks, wreck_looks_skin_t *gpu_skin, cons
 		{
 			char path[64 + WRECK_SKIN_PICTURE_NAME];
 
+			// (the plants' meshes: the wood, then the foliage; else by name)
+			gpu_skin->cut_out[m] = (skin->material_count == 2 && m == 1) || SDL_strstr(skin->pictures[m], "foliage") != NULL
+				|| SDL_strstr(skin->pictures[m], "leaf") != NULL;
+			// (a plant's wood and foliage: its own pictures, the game's, the
+			// same way round; the copies beside the mesh are WreckingBall's)
+			gpu_skin->pictures[m] = gpu_skin->plant_type >= 0 && (m == 0 || gpu_skin->cut_out[m])
+				? objects_plant_material_texture(looks->objects, gpu_skin->plant_type, gpu_skin->cut_out[m]) : NULL;
+			if (gpu_skin->pictures[m] != NULL)
+			{
+				continue;
+			}
 			SDL_snprintf(path, sizeof(path), "wrecks/%s", skin->pictures[m]);
 			gpu_skin->pictures[m] = file_io_data_file_exists(path) ? object_texture_cache_get(&looks->objects->textures, path, false) : NULL;
 			if (gpu_skin->pictures[m] == NULL)
 			{
 				SDL_LogWarn(SDL_LOG_CATEGORY_RENDER, "Wreck looks: no data/%s for %s's own mesh", path, building->name);
 			}
-			// (the plants' meshes: the wood, then the foliage; else by name)
-			gpu_skin->cut_out[m] = (skin->material_count == 2 && m == 1) || SDL_strstr(skin->pictures[m], "foliage") != NULL
-				|| SDL_strstr(skin->pictures[m], "leaf") != NULL;
 		}
 	}
 	if (gpu_skin->version == building->skin_version)

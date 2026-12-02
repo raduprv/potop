@@ -5901,7 +5901,9 @@ static int draw_moss_shells(const objects_t *objects, SDL_GPURenderPass *pass, c
 	return draw_calls;
 }
 
-bool objects_bind_plant_material(const objects_t *objects, SDL_GPURenderPass *pass, int type, bool cut_out, bool camera)
+// A plant type's material: its foliage (cut_out) or its wood; NULL if it
+// is no plant or has no such material
+static const object_material_t *plant_material(const objects_t *objects, int type, bool cut_out, int *model_out)
 {
 	const object_model_t *model;
 	const object_material_t *material = NULL;
@@ -5909,12 +5911,12 @@ bool objects_bind_plant_material(const objects_t *objects, SDL_GPURenderPass *pa
 
 	if (type < 0 || type >= objects->types.type_count)
 	{
-		return false;
+		return NULL;
 	}
 	model_index = objects->types.types[type].model;
 	if (model_index < 0 || model_index >= objects->model_count || objects->models[model_index].plant_buffer == NULL)
 	{
-		return false;
+		return NULL;
 	}
 	model = &objects->models[model_index];
 	// (the foliage: the first cut out that is no fruit; the wood: the bark,
@@ -5934,6 +5936,23 @@ bool objects_bind_plant_material(const objects_t *objects, SDL_GPURenderPass *pa
 			material = &model->materials[k];
 		}
 	}
+	*model_out = model_index;
+	return material;
+}
+
+SDL_GPUTexture *objects_plant_material_texture(const objects_t *objects, int type, bool cut_out)
+{
+	int model_index;
+	const object_material_t *material = plant_material(objects, type, cut_out, &model_index);
+
+	return material != NULL ? material->texture : NULL;
+}
+
+bool objects_bind_plant_material(const objects_t *objects, SDL_GPURenderPass *pass, int type, bool cut_out, bool camera)
+{
+	int model_index = -1;
+	const object_material_t *material = plant_material(objects, type, cut_out, &model_index);
+
 	if (material == NULL)
 	{
 		return false;

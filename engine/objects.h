@@ -836,6 +836,8 @@ int objects_instance_model(const objects_t *objects, const object_instance_t *in
 // wood (the bark, else the first not cut out); false if the type is no
 // plant or has no such material
 bool objects_bind_plant_material(const objects_t *objects, SDL_GPURenderPass *pass, int type, bool cut_out, bool camera);
+// That material's picture (NULL: none)
+SDL_GPUTexture *objects_plant_material_texture(const objects_t *objects, int type, bool cut_out);
 
 // Recomputes the drawn rotation of an object that is not free: its yaw,
 // tipped over by its flatten amount
