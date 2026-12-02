@@ -9536,7 +9536,6 @@ static bool write_wmesh(const char *wreck_path, const plant_mesh_t *mesh, const 
 		for (int l = 0; l < log_count; l++)
 		{
 			const wreck_log_t *log = &logs[l];
-			const plant_bone_t *bone = &mesh->bones[log->bone];
 			vec3 axis = normalized(sub(log->end, log->start));
 			vec3 side = perpendicular(axis);
 			vec3 other = cross(axis, side);
@@ -9550,7 +9549,7 @@ static bool write_wmesh(const char *wreck_path, const plant_mesh_t *mesh, const 
 					: (l + 1 < log_count && logs[l + 1].bone == log->bone ? l + 1 : -1);
 				vec3 middle = end == 0 ? log->start : log->end;
 				float log_radius = end == 0 ? log->radius_start : log->radius_end;
-				float window = fmaxf(log_radius, 0.08f);
+				float reach = fmaxf(3.0f * fmaxf(log->radius_start, log->radius_end), 0.15f);
 				vec3 out = end == 0 ? scale(axis, -1.0f) : axis;
 				float rim[CAP_SIDES];
 				float widest = 0.0f;
@@ -9560,31 +9559,56 @@ static bool write_wmesh(const char *wreck_path, const plant_mesh_t *mesh, const 
 				{
 					continue;
 				}
-				// The rim: the bark round the end, each way round its
-				// farthest from the axis (a branch's bark is a tube round
-				// it; the trunk's foot flares)
+				// The rim: where the bark of the log's branch crosses the cut
+				// (its triangles' edges through the plane), each way round
+				// the farthest from the axis (a branch's bark is a tube
+				// round it; the trunk's foot flares)
 				for (int k = 0; k < CAP_SIDES; k++)
 				{
 					rim[k] = 0.0f;
 				}
-				for (uint32_t v = bone->first_vertex; v < bone->vertex_end && v < mesh->vertex_count; v++)
+				for (int list = 0; list < 2; list++)
 				{
-					const float *p = mesh->vertices[v].position;
-					vec3 apart = sub(v3(p[0], p[1], p[2]), middle);
-					float along = dot(apart, axis);
-					vec3 across;
-					float angle;
-					int k;
-
-					if (fabsf(along) > window)
+					for (size_t i = 0; i + 2 < list_counts[0][list]; i += 3)
 					{
-						continue;
+						const uint32_t *corner = &lists[0][list][i];
+
+						if (vertex_bone[corner[0]] != log->bone)
+						{
+							continue;
+						}
+						for (int e = 0; e < 3; e++)
+						{
+							const float *p = mesh->vertices[corner[e]].position;
+							const float *q = mesh->vertices[corner[(e + 1) % 3]].position;
+							vec3 from = sub(v3(p[0], p[1], p[2]), middle);
+							vec3 to = sub(v3(q[0], q[1], q[2]), middle);
+							float from_along = dot(from, axis);
+							float to_along = dot(to, axis);
+							vec3 across;
+							float distance;
+							float angle;
+							int k;
+
+							if ((from_along <= 0.0f) == (to_along <= 0.0f))
+							{
+								continue;
+							}
+							across = add(from, scale(sub(to, from), from_along / (from_along - to_along)));
+							across = sub(across, scale(axis, dot(across, axis)));
+							distance = sqrtf(dot(across, across));
+							// (the same branch crossing the plane again far off,
+							// bending back: not this end's)
+							if (distance > reach)
+							{
+								continue;
+							}
+							angle = atan2f(dot(across, other), dot(across, side));
+							k = (int)floorf((angle + PI_F) / (2.0f * PI_F) * (float)CAP_SIDES);
+							k = k < 0 ? 0 : (k >= CAP_SIDES ? CAP_SIDES - 1 : k);
+							rim[k] = fmaxf(rim[k], distance);
+						}
 					}
-					across = sub(apart, scale(axis, along));
-					angle = atan2f(dot(across, other), dot(across, side));
-					k = (int)floorf((angle + PI_F) / (2.0f * PI_F) * (float)CAP_SIDES);
-					k = k < 0 ? 0 : (k >= CAP_SIDES ? CAP_SIDES - 1 : k);
-					rim[k] = fmaxf(rim[k], sqrtf(dot(across, across)));
 				}
 				// (those no bark fell in: from the nearest either side; none
 				// at all: the log's own)
@@ -9607,7 +9631,10 @@ static bool write_wmesh(const char *wreck_path, const plant_mesh_t *mesh, const 
 						rim[k] = before > 0.0f && after > 0.0f ? 0.5f * (before + after) : fmaxf(before, after);
 					}
 				}
-				widest = fmaxf(widest, log_radius);
+				for (int k = 0; k < CAP_SIDES; k++)
+				{
+					widest = fmaxf(widest, rim[k]);
+				}
 				for (int k = 0; k <= CAP_SIDES; k++)
 				{
 					wmesh_vertex_t *vertex = &vertices[vertex_count++];
@@ -9617,15 +9644,15 @@ static bool write_wmesh(const char *wreck_path, const plant_mesh_t *mesh, const 
 
 					if (k > 0)
 					{
-						// (a bin's middle; a little past the bark, so no gap
+						// (a bin's middle; a hair past the bark, so no gap
 						// shows round it)
 						float angle = -PI_F + 2.0f * PI_F * ((float)(k - 1) + 0.5f) / (float)CAP_SIDES;
-						float radius = rim[k - 1] * 1.02f;
+						float radius = rim[k - 1] * 1.01f;
 
 						place = add(middle, add(scale(side, radius * cosf(angle)), scale(other, radius * sinf(angle))));
 						// (the picture's rim, its bark, on the cap's widest)
-						u += END_GRAIN_RIM * cosf(angle) * radius / (widest * 1.02f);
-						v += END_GRAIN_RIM * sinf(angle) * radius / (widest * 1.02f);
+						u += END_GRAIN_RIM * cosf(angle) * radius / (widest * 1.01f);
+						v += END_GRAIN_RIM * sinf(angle) * radius / (widest * 1.01f);
 					}
 					vertex->position[0] = place.x;
 					vertex->position[1] = place.y;
