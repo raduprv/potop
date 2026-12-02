@@ -269,6 +269,7 @@ void wreck_settings_default(wreck_settings_t *settings)
 	settings->blast_slices = 8;
 	settings->support_rounds_a_step = 250;
 	settings->support_tolerance = 1e-3f;
+	settings->support_seconds = 0.1f;
 	settings->landing_softness = 0.0f;
 	settings->self_softness = 0.0f;
 	settings->blast_wood_reach = 0.5f;
@@ -461,6 +462,10 @@ bool wreck_settings_set(void *user, const char *section, const char *key, const 
 		if (strcmp(key, "landing_softness") == 0)
 		{
 			return read_float(value, &settings->landing_softness);
+		}
+		if (strcmp(key, "support_seconds") == 0)
+		{
+			return read_float(value, &settings->support_seconds);
 		}
 		if (strcmp(key, "support_tolerance") == 0)
 		{
@@ -1184,6 +1189,8 @@ void wreck_model_finish(wreck_model_t *model)
 	}
 	model->finished = true;
 	model->support_dirty = true;
+	// (The first pass at once)
+	model->support_wait_seconds = model->settings.support_seconds;
 
 	list_piece_links(model);
 	measure_grown_sides(model);
@@ -4553,8 +4560,17 @@ void wreck_model_after_step(wreck_model_t *model, int frame_index, float step_se
 	spread_fire(model, frame_index, step_seconds);
 	watch_water_on_standing(model);
 	debug_was = debug_mark; debug_mark = debug_now(); wreck_debug_milliseconds[2] = debug_mark - debug_was;
-	if (model->support_dirty)
+	// (Not sooner than support_seconds after the pass before it began:
+	// links that break one after another, as under a rock rolling down a
+	// roof, are taken together, and the whole building is not worked out
+	// again for each. A pass not yet settled goes on at every step.)
+	model->support_wait_seconds += step_seconds;
+	if (model->support_dirty && (model->support_rounds_unsettled > 0 || model->support_wait_seconds >= model->settings.support_seconds))
 	{
+		if (model->support_rounds_unsettled == 0)
+		{
+			model->support_wait_seconds = 0.0f;
+		}
 		work_out_support(model, frame_index);
 	}
 	debug_was = debug_mark; debug_mark = debug_now(); wreck_debug_milliseconds[3] = debug_mark - debug_was - wreck_debug_milliseconds[8];

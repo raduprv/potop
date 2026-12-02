@@ -215,6 +215,9 @@ typedef struct
 	// rounds, mostly for pieces that hang almost free and are about to
 	// fall anyway
 	float support_tolerance;
+	// A support pass does not begin sooner than this many seconds after
+	// the one before it began: what broke meanwhile is taken together
+	float support_seconds;
 	// How soft the ground this lands on is, 0 to 1: the share of a
 	// landing's energy that goes into the ground giving under it, and
 	// not into what lands. 0 is rock. Only for hits on what stands still
@@ -418,6 +421,7 @@ typedef struct
 	b3Vec3 origin;
 	bool any_grown;                    // has it links of grown wood (fiber, knot)
 	int support_rounds_unsettled;      // rounds spent so far on a support pass that has not settled yet
+	float support_wait_seconds;        // since the last support pass began
 	// While a blast is worked out: how much of the wood on each side of
 	// a grown link takes part (meters); 0 otherwise: all of it
 	float grown_reach;

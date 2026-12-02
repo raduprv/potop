@@ -1060,6 +1060,11 @@ What was left unbalanced was 0.03 to 1.5 % of the load, in those pieces.
   both ways from the same start: 41000 rounds by the diagonal, 29600 by
   the blocks (the worst pass 1198 and 856). Less than hoped: the pieces
   that swing hang from pieces that swing.
+- What is left is how many passes there are: one for every link that
+  breaks, each of the whole building. `support_seconds` (0.1): a pass
+  does not begin sooner than that after the one before began, and takes
+  all that broke meanwhile. That collapse: 30300 rounds in 342 steps
+  with a pass, then 20600 in 185. (0.25: 10500 in 77.)
 
 ## Steps
 
