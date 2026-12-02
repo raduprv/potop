@@ -1032,6 +1032,22 @@ meter): where the blast would give less it gives nothing, fading from
 twice that, so nothing nearer changes. With the falloff at 1 a blast of
 strength S ends S / blast_least_push meters away.
 
+### A collapse's support passes (Radu's plastered longhouse)
+
+Under twenty heavy rocks the house's support pass gave up at 4000 rounds
+ten times in 179, 88000 rounds in all. What held it: rafters 5.4 m long
+left on one or two nails, which turn almost freely (their place in the
+solution a thousand times the others'), not mortar on hair contacts.
+What was left unbalanced was 0.03 to 1.5 % of the load, in those pieces.
+
+- The solver began again at every step, from where it had got to but
+  without its directions, which for such a system is most of the cost.
+  It now goes on: what was unbalanced and the direction are kept for the
+  model (four models at once) and taken up if what is unbalanced at the
+  next step is still the same. 32000 rounds, no pass given up.
+- `support_tolerance`, 0.001 instead of 0.0001: 19000 rounds, the house
+  comes down much the same. (0.01: 15000.)
+
 ## Steps
 
 1. The soft renderer and its test scene. **Done.**

@@ -210,6 +210,11 @@ typedef struct
 	// Who bears what is worked out in no more than this many rounds of
 	// the solver in one step; what is left is taken up at the next step
 	int support_rounds_a_step;
+	// How near to balanced the loads are worked out: what is left
+	// unbalanced, against all the load. Smaller is truer and takes more
+	// rounds, mostly for pieces that hang almost free and are about to
+	// fall anyway
+	float support_tolerance;
 	// How soft the ground this lands on is, 0 to 1: the share of a
 	// landing's energy that goes into the ground giving under it, and
 	// not into what lands. 0 is rock. Only for hits on what stands still

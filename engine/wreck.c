@@ -35,7 +35,6 @@ static double debug_now(void)
 #define LEVEL_METERS 0.01f
 // The support pass: it stops when what is left unbalanced is this small a
 // part of the weight, or after this many rounds
-#define SUPPORT_TOLERANCE 1e-4
 // A hit's share smaller than this is not passed on from piece to piece
 // (newton seconds)
 #define HIT_SHARE_MIN 1.0f
@@ -147,6 +146,22 @@ static int gas_ray_pieces[GAS_RAYS];
 // piece's own mass: nothing when weights are solved for (they have all
 // the time in the world), something when a blast is
 static double solver_inertia[WRECK_PIECES_MAX * 6];
+// A support pass left unsettled at the end of a step's rounds: what the
+// solver had got to, to go on from at the next step (solve_springs). For
+// a few models at once; one more and the one kept longest begins again.
+#define SOLVER_PAUSES_MAX 4
+// By how much of itself what is unbalanced may differ from what was kept
+// for the solving to count as the same one
+#define SOLVER_PAUSE_CHANGE 1e-3
+typedef struct
+{
+	const wreck_model_t *model;
+	int unknown_count;
+	double residual[WRECK_PIECES_MAX * 6];
+	double direction[WRECK_PIECES_MAX * 6];
+} solver_pause_t;
+static solver_pause_t solver_pauses[SOLVER_PAUSES_MAX];
+static int solver_pause_next;
 
 // The first projectile of the model that is this body, -1 if none is
 static int find_projectile(const wreck_model_t *model, b3BodyId body)
@@ -250,6 +265,7 @@ void wreck_settings_default(wreck_settings_t *settings)
 	settings->blast_inertia = 0.005f;
 	settings->blast_slices = 8;
 	settings->support_rounds_a_step = 250;
+	settings->support_tolerance = 1e-3f;
 	settings->landing_softness = 0.0f;
 	settings->self_softness = 0.0f;
 	settings->blast_wood_reach = 0.5f;
@@ -443,6 +459,10 @@ bool wreck_settings_set(void *user, const char *section, const char *key, const 
 		{
 			return read_float(value, &settings->landing_softness);
 		}
+		if (strcmp(key, "support_tolerance") == 0)
+		{
+			return read_float(value, &settings->support_tolerance);
+		}
 		if (strcmp(key, "support_rounds_a_step") == 0)
 		{
 			return sscanf(value, "%d", &settings->support_rounds_a_step) == 1;
@@ -603,6 +623,15 @@ void wreck_model_set_origin(wreck_model_t *model, b3Vec3 origin)
 
 void wreck_model_destroy(wreck_model_t *model)
 {
+	int pause_index;
+
+	for (pause_index = 0; pause_index < SOLVER_PAUSES_MAX; pause_index++)
+	{
+		if (solver_pauses[pause_index].model == model)
+		{
+			solver_pauses[pause_index].model = NULL;
+		}
+	}
 	int i;
 
 	for (i = 0; i < WRECK_PIECES_MAX; i++)
@@ -2470,11 +2499,13 @@ static int find_standing(const wreck_model_t *model)
 // Where the standing pieces settle with every link a spring, under the
 // loads in solver_load, starting from solver_x and leaving the answer
 // there: conjugate gradients. How many rounds it took.
-static int solve_springs(const wreck_model_t *model, int standing_count, double load_squared, int round_limit, bool *is_settled)
+static int solve_springs(const wreck_model_t *model, int standing_count, double load_squared, int round_limit, bool is_resumed, bool *is_settled)
 {
 	double turn_stiffness = (double)model->settings.joint_arm * (double)model->settings.joint_arm;
 	int unknown_count = standing_count * 6;
 	double residual_scaled = 0.0;
+	double tolerance = (double)model->settings.support_tolerance;
+	solver_pause_t *pause = NULL;
 	int round;
 	int i;
 
@@ -2534,6 +2565,40 @@ static int solve_springs(const wreck_model_t *model, int standing_count, double 
 		solver_direction[i] = solver_scaled[i];
 		residual_scaled += solver_residual[i] * solver_scaled[i];
 	}
+	// Taken up where the step before left it: with the directions it
+	// had got to, which is what makes the rounds of many steps one
+	// solving and not one begun again every step (begun again, a
+	// building with pieces that hang almost free never gets there). Only
+	// if it is the same thing still being solved: what is unbalanced now
+	// is what was unbalanced when it was left.
+	if (is_resumed)
+	{
+		for (i = 0; i < SOLVER_PAUSES_MAX; i++)
+		{
+			if (solver_pauses[i].model == model && solver_pauses[i].unknown_count == unknown_count)
+			{
+				pause = &solver_pauses[i];
+			}
+		}
+		if (pause != NULL)
+		{
+			double changed_squared = 0.0;
+			double residual_squared = 0.0;
+
+			for (i = 0; i < unknown_count; i++)
+			{
+				double changed = solver_residual[i] - pause->residual[i];
+
+				changed_squared += changed * changed;
+				residual_squared += solver_residual[i] * solver_residual[i];
+			}
+			if (changed_squared <= SOLVER_PAUSE_CHANGE * SOLVER_PAUSE_CHANGE * residual_squared)
+			{
+				memcpy(solver_direction, pause->direction, (size_t)unknown_count * sizeof(double));
+			}
+			pause->model = NULL;
+		}
+	}
 	*is_settled = false;
 	for (round = 0; round <= round_limit; round++)
 	{
@@ -2546,7 +2611,7 @@ static int solve_springs(const wreck_model_t *model, int standing_count, double 
 		{
 			residual_squared += solver_residual[i] * solver_residual[i];
 		}
-		if (residual_squared <= SUPPORT_TOLERANCE * SUPPORT_TOLERANCE * load_squared)
+		if (residual_squared <= tolerance * tolerance * load_squared)
 		{
 			*is_settled = true;
 			break;
@@ -2577,6 +2642,17 @@ static int solve_springs(const wreck_model_t *model, int standing_count, double 
 			solver_direction[i] = solver_scaled[i] + (next_residual_scaled / residual_scaled) * solver_direction[i];
 		}
 		residual_scaled = next_residual_scaled;
+	}
+	if (is_resumed && !*is_settled)
+	{
+		// Left for the next step: what is unbalanced and the direction
+		// got to, kept for this model (in place of the one kept longest)
+		pause = &solver_pauses[solver_pause_next];
+		solver_pause_next = (solver_pause_next + 1) % SOLVER_PAUSES_MAX;
+		pause->model = model;
+		pause->unknown_count = unknown_count;
+		memcpy(pause->residual, solver_residual, (size_t)unknown_count * sizeof(double));
+		memcpy(pause->direction, solver_direction, (size_t)unknown_count * sizeof(double));
 	}
 	return round;
 }
@@ -2667,7 +2743,7 @@ static void work_out_support(wreck_model_t *model, int frame_index)
 	{
 		double debug_start = debug_now();
 
-		model->support_iterations = solve_springs(model, queue_end, load_squared, model->settings.support_rounds_a_step, &is_settled);
+		model->support_iterations = solve_springs(model, queue_end, load_squared, model->settings.support_rounds_a_step, true, &is_settled);
 		wreck_debug_milliseconds[8] += debug_now() - debug_start;
 	}
 	for (i = 0; i < queue_end; i++)
@@ -3572,7 +3648,7 @@ static void shock_through_group(wreck_model_t *model, int group_index, int frame
 	{
 		return;
 	}
-	solve_springs(model, count, load_squared, SUPPORT_ROUNDS_MAX, &is_settled);
+	solve_springs(model, count, load_squared, SUPPORT_ROUNDS_MAX, false, &is_settled);
 
 	for (i = 0; i < model->link_count; i++)
 	{
@@ -4580,7 +4656,7 @@ static void push_through_links(wreck_model_t *model, const b3Vec3 *pushes, const
 		{
 			break;
 		}
-		solve_springs(model, standing_count, load_squared, SUPPORT_ROUNDS_MAX, &is_settled);
+		solve_springs(model, standing_count, load_squared, SUPPORT_ROUNDS_MAX, false, &is_settled);
 		for (i = 0; i < standing_count; i++)
 		{
 			memcpy(&slice_solution[walk_queue[i] * 6], &solver_x[i * 6], 6 * sizeof(double));
