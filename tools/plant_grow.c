@@ -8869,6 +8869,12 @@ typedef struct
 	float radius_start;
 	float radius_end;
 	int bone;
+	// Where it meets the next log of its branch and the one before (or, a
+	// branch's first, where it comes out of the one it grows from): the
+	// mesh parts there, its caps lie there. The wood under it stops a
+	// little short of where it meets the next (start, end)
+	vec3 joint_start;
+	vec3 joint_end;
 } wreck_log_t;
 
 static vec3 bone_point(const plant_bone_t *bone, int i)
@@ -9292,6 +9298,41 @@ static uint32_t card_root(uint32_t *parents, uint32_t v)
 	return v;
 }
 
+// Where a log parts at one of its ends (0 its start, 1 its end) from the
+// log on the other side: that log (-1: none, nothing parts there), the
+// plane's point (the joint, not the wood's end, which stops short) and its
+// normal, away from the log; between two logs of a branch the same plane
+// for both, square to both halfway
+static int log_joint(const wreck_log_t *logs, const int *log_parents, int log_count, int l, int end, vec3 *point, vec3 *out)
+{
+	const wreck_log_t *log = &logs[l];
+	vec3 axis = normalized(sub(log->end, log->start));
+
+	if (end == 1)
+	{
+		if (l + 1 >= log_count || logs[l + 1].bone != log->bone)
+		{
+			return -1;
+		}
+		*point = log->joint_end;
+		*out = normalized(add(axis, normalized(sub(logs[l + 1].end, logs[l + 1].start))));
+		return l + 1;
+	}
+	if (l > 0 && logs[l - 1].bone == log->bone)
+	{
+		*point = log->joint_start;
+		*out = scale(normalized(add(axis, normalized(sub(logs[l - 1].end, logs[l - 1].start)))), -1.0f);
+		return l - 1;
+	}
+	if (log_parents[l] >= 0)
+	{
+		*point = log->joint_start;
+		*out = scale(axis, -1.0f);
+		return log_parents[l];
+	}
+	return -1;
+}
+
 // The plant's mesh beside its wreck, each triangle held by a log: the
 // bark's by the nearest log of its own branch to its middle (or the
 // nearest of all, where its branch is too thin to have any), a card of
@@ -9325,6 +9366,7 @@ static bool write_wmesh(const char *wreck_path, const plant_mesh_t *mesh, const 
 	int *first_copy = malloc(mesh->vertex_count * sizeof(int));
 	int *next_copy = malloc(vertex_capacity * sizeof(int));
 	size_t vertex_count = 0;
+	size_t vertex_capacity_now = vertex_capacity;
 	size_t written_indices = 0;
 	bone_link_t *links = NULL;
 	FILE *file;
@@ -9514,6 +9556,166 @@ static bool write_wmesh(const char *wreck_path, const plant_mesh_t *mesh, const 
 			}
 		}
 	}
+	// The wood cut clean where one log meets the next (log_joint): a
+	// triangle across that plane cut in two there, each side with its log
+	// (else the bark goes on past the cap, ragged, by whatever triangles
+	// were nearer the other log; the cap would lie inside it)
+	{
+		size_t wood_capacity = (size_t)index_counts[0] * 2 + 3;
+		uint32_t *wood = malloc(wood_capacity * sizeof(uint32_t));
+		size_t wood_count = 0;
+
+		if (wood == NULL)
+		{
+			written = false;
+			goto done;
+		}
+		for (uint32_t i = 0; i + 2 < index_counts[0]; i += 3)
+		{
+			uint32_t corner[3] = { indices[i], indices[i + 1], indices[i + 2] };
+			int piece = (int)vertices[corner[0]].piece;
+			int neighbor = -1;
+			float sides[3];
+
+			// (which of its ends it goes past, if either: the plane where
+			// it meets the next log of its branch, or the one before, or
+			// what it grows out of)
+			for (int end = 1; end >= 0 && neighbor < 0; end--)
+			{
+				vec3 point;
+				vec3 out;
+				int other = log_joint(logs, log_parents, log_count, piece, end, &point, &out);
+				bool any_out = false;
+
+				if (other < 0)
+				{
+					continue;
+				}
+				for (int c = 0; c < 3; c++)
+				{
+					const float *p = vertices[corner[c]].position;
+
+					sides[c] = dot(sub(v3(p[0], p[1], p[2]), point), out);
+					any_out = any_out || sides[c] > 0.0f;
+				}
+				if (any_out)
+				{
+					neighbor = other;
+				}
+			}
+			if (vertex_count + 12 > vertex_capacity_now || wood_count + 9 > wood_capacity)
+			{
+				size_t grown_vertices = vertex_capacity_now * 2;
+				wmesh_vertex_t *grown = realloc(vertices, grown_vertices * sizeof(wmesh_vertex_t));
+				uint32_t *grown_wood = realloc(wood, wood_capacity * 2 * sizeof(uint32_t));
+
+				if (grown == NULL || grown_wood == NULL)
+				{
+					vertices = grown != NULL ? grown : vertices;
+					free(grown_wood != NULL ? grown_wood : wood);
+					written = false;
+					goto done;
+				}
+				vertices = grown;
+				vertex_capacity_now = grown_vertices;
+				wood = grown_wood;
+				wood_capacity *= 2;
+			}
+			if (neighbor < 0)
+			{
+				wood[wood_count++] = corner[0];
+				wood[wood_count++] = corner[1];
+				wood[wood_count++] = corner[2];
+				continue;
+			}
+			// (all past it: the neighbor's, its corners copied for it; else
+			// cut in two, each side's corners and the points where its
+			// edges cross, a fan each)
+			{
+				uint32_t polygons[2][5];
+				int sizes[2] = { 0, 0 };
+
+				for (int c = 0; c < 3; c++)
+				{
+					int next = (c + 1) % 3;
+					int side = sides[c] > 0.0f ? 1 : 0;
+					wmesh_vertex_t copy = vertices[corner[c]];
+
+					copy.piece = (uint32_t)(side == 1 ? neighbor : piece);
+					if (side == 0)
+					{
+						polygons[0][sizes[0]++] = corner[c];
+					}
+					else
+					{
+						vertices[vertex_count] = copy;
+						polygons[1][sizes[1]++] = (uint32_t)vertex_count++;
+					}
+					if ((sides[c] > 0.0f) != (sides[next] > 0.0f))
+					{
+						float t = sides[c] / (sides[c] - sides[next]);
+						const wmesh_vertex_t *from = &vertices[corner[c]];
+						const wmesh_vertex_t *to = &vertices[corner[next]];
+						wmesh_vertex_t middle = *from;
+						float length;
+
+						for (int k = 0; k < 3; k++)
+						{
+							middle.position[k] = from->position[k] + (to->position[k] - from->position[k]) * t;
+							middle.normal[k] = from->normal[k] + (to->normal[k] - from->normal[k]) * t;
+						}
+						for (int k = 0; k < 4; k++)
+						{
+							middle.tangent[k] = from->tangent[k] + (to->tangent[k] - from->tangent[k]) * t;
+							middle.plant[k] = from->plant[k] + (to->plant[k] - from->plant[k]) * t;
+							middle.snow[k] = from->snow[k] + (to->snow[k] - from->snow[k]) * t;
+						}
+						middle.uv[0] = from->uv[0] + (to->uv[0] - from->uv[0]) * t;
+						middle.uv[1] = from->uv[1] + (to->uv[1] - from->uv[1]) * t;
+						length = sqrtf(middle.normal[0] * middle.normal[0] + middle.normal[1] * middle.normal[1] + middle.normal[2] * middle.normal[2]);
+						for (int k = 0; k < 3 && length > 1e-6f; k++)
+						{
+							middle.normal[k] /= length;
+						}
+						middle.piece = (uint32_t)piece;
+						middle.partner = WMESH_NONE;
+						vertices[vertex_count] = middle;
+						polygons[0][sizes[0]++] = (uint32_t)vertex_count++;
+						middle.piece = (uint32_t)neighbor;
+						vertices[vertex_count] = middle;
+						polygons[1][sizes[1]++] = (uint32_t)vertex_count++;
+					}
+				}
+				for (int side = 0; side < 2; side++)
+				{
+					for (int k = 1; k + 1 < sizes[side]; k++)
+					{
+						wood[wood_count++] = polygons[side][0];
+						wood[wood_count++] = polygons[side][k];
+						wood[wood_count++] = polygons[side][k + 1];
+					}
+				}
+			}
+		}
+		// (the foliage's after the wood's again)
+		{
+			uint32_t *joined = malloc((wood_count + index_counts[1] + 1) * sizeof(uint32_t));
+
+			if (joined == NULL)
+			{
+				free(wood);
+				written = false;
+				goto done;
+			}
+			memcpy(joined, wood, wood_count * sizeof(uint32_t));
+			memcpy(joined + wood_count, indices + index_counts[0], index_counts[1] * sizeof(uint32_t));
+			free(wood);
+			free(indices);
+			indices = joined;
+			index_counts[0] = (uint32_t)wood_count;
+			written_indices = wood_count + index_counts[1];
+		}
+	}
 	// A cap on each end of each log where it can part from another, so a
 	// log that comes away is not hollow: drawn only once the two logs are
 	// apart (it would show through the bark where a branch bends). Cut
@@ -9523,7 +9725,7 @@ static bool write_wmesh(const char *wreck_path, const plant_mesh_t *mesh, const 
 	// its own
 	{
 		size_t cap_vertices = (size_t)log_count * 2 * (CAP_SIDES + 1);
-		wmesh_vertex_t *grown = realloc(vertices, (vertex_capacity + cap_vertices) * sizeof(wmesh_vertex_t));
+		wmesh_vertex_t *grown = realloc(vertices, (vertex_count + cap_vertices) * sizeof(wmesh_vertex_t));
 
 		cap_indices = malloc(((size_t)log_count * 2 * CAP_SIDES * 3 + 1) * sizeof(uint32_t));
 		if (grown == NULL || cap_indices == NULL)
@@ -9536,21 +9738,19 @@ static bool write_wmesh(const char *wreck_path, const plant_mesh_t *mesh, const 
 		for (int l = 0; l < log_count; l++)
 		{
 			const wreck_log_t *log = &logs[l];
-			vec3 axis = normalized(sub(log->end, log->start));
-			vec3 side = perpendicular(axis);
-			vec3 other = cross(axis, side);
 
 			for (int end = 0; end < 2; end++)
 			{
-				// (the log on the other side of this end: the one before it
-				// on its branch, or what the branch grows out of; the one
-				// after it. None: no cap, nothing parts there)
-				int partner = end == 0 ? (l > 0 && logs[l - 1].bone == log->bone ? l - 1 : log_parents[l])
-					: (l + 1 < log_count && logs[l + 1].bone == log->bone ? l + 1 : -1);
-				vec3 middle = end == 0 ? log->start : log->end;
+				// (the log on the other side of this end and the plane where
+				// they meet: log_joint; none: no cap, nothing parts there)
+				vec3 middle;
+				vec3 out;
+				int partner = log_joint(logs, log_parents, log_count, l, end, &middle, &out);
+				vec3 axis = out;
+				vec3 side = perpendicular(axis);
+				vec3 other = cross(axis, side);
 				float log_radius = end == 0 ? log->radius_start : log->radius_end;
 				float reach = fmaxf(3.0f * fmaxf(log->radius_start, log->radius_end), 0.15f);
-				vec3 out = end == 0 ? scale(axis, -1.0f) : axis;
 				float rim[CAP_SIDES];
 				float widest = 0.0f;
 				uint32_t first = (uint32_t)vertex_count;
@@ -9678,11 +9878,10 @@ static bool write_wmesh(const char *wreck_path, const plant_mesh_t *mesh, const 
 					uint32_t a = first + 1 + (uint32_t)k;
 					uint32_t b = first + 1 + (uint32_t)((k + 1) % CAP_SIDES);
 
-					// (counterclockwise seen from outside: round the axis one
-					// way at the end, the other at the start)
+					// (counterclockwise seen from outside: round its normal)
 					cap_indices[cap_count++] = first;
-					cap_indices[cap_count++] = end == 1 ? a : b;
-					cap_indices[cap_count++] = end == 1 ? b : a;
+					cap_indices[cap_count++] = a;
+					cap_indices[cap_count++] = b;
 				}
 			}
 		}
@@ -9860,6 +10059,11 @@ bool plant_write_wreck(const char *path, const plant_mesh_t *mesh, const plant_r
 		fprintf(stderr, "More than %d logs: the thinner branches left out (a bigger --wreck-thinnest or --wreck-segment)\n",
 			WRECK_PIECES_MAX_WRITTEN);
 	}
+	for (int l = 0; l < log_count; l++)
+	{
+		logs[l].joint_start = logs[l].start;
+		logs[l].joint_end = logs[l].end;
+	}
 	// Each log a little shorter at an end it shares with the next of its
 	// branch (a quarter of its radius, at most a tenth of its length): where
 	// the branch bends, two logs' ends would be in one place, and pushed
@@ -9909,6 +10113,7 @@ bool plant_write_wreck(const char *path, const plant_mesh_t *mesh, const plant_r
 			{
 				log->radius_start = log->radius_start * (1.0f - t) + log->radius_end * t;
 				log->start = point;
+				log->joint_start = point;
 				break;
 			}
 		}
