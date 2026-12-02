@@ -94,6 +94,7 @@ typedef struct
 	// Cleared of its small wood since it last came to rest; and till when
 	// it is left awake after, for what lay on that to settle
 	bool cleared;
+	bool watched_still;                         // its pieces' places were given to the fragments since it last moved or changed (update_looks)
 	double settle_until;
 	// Each group's settling (wrecks_t's settle_*): how long it has been
 	// barely moving, the body that was (a group's number is used again),

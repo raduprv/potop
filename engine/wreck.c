@@ -5058,6 +5058,13 @@ bool wreck_model_is_busy(const wreck_model_t *model)
 	{
 		return true;
 	}
+	// (Nothing awake in the whole world: none of this model's groups
+	// either, and they need not be asked one by one, which for a village
+	// of fallen houses is tens of thousands of asking every step)
+	if (model->water_function == NULL && b3World_GetAwakeBodyCount(model->world) == 0)
+	{
+		return false;
+	}
 	// (With water about, what is loose and asleep is looked at too: the
 	// water may have come to it)
 	for (i = 0; i < WRECK_PIECES_MAX; i++)

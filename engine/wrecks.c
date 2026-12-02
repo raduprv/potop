@@ -763,6 +763,9 @@ static void clear_small(wrecks_t *wrecks, wrecks_building_t *building)
 {
 	wreck_model_t *model = building->model;
 	int effect = wrecks->particles != NULL ? particles_find_effect(wrecks->particles, wrecks->cleanup_effect) : -1;
+	static int group_counts[WRECK_PIECES_MAX];
+	static bool group_has_other[WRECK_PIECES_MAX];
+	static bool group_is_small[WRECK_PIECES_MAX];
 	int cleared = 0;
 
 	building->cleared = true;
@@ -770,69 +773,69 @@ static void clear_small(wrecks_t *wrecks, wrecks_building_t *building)
 	{
 		return;
 	}
+	// (all its pieces wood, short, and few: each group's count and whether
+	// any piece of it is not such, in one go over the pieces; a go over
+	// them for every group was a million looks for a fallen house)
+	SDL_memset(group_counts, 0, sizeof(group_counts));
+	SDL_memset(group_has_other, 0, sizeof(group_has_other));
+	for (int p = 0; p < model->piece_count; p++)
+	{
+		const wreck_piece_t *piece = &model->pieces[p];
+		float longest;
+
+		if (piece->group == WRECK_GONE)
+		{
+			continue;
+		}
+		longest = piece->shape == WRECK_PIECE_LOG ? 2.0f * piece->half_length
+			: 2.0f * SDL_max(piece->half_extents.x, SDL_max(piece->half_extents.y, piece->half_extents.z));
+		group_counts[piece->group]++;
+		if (piece->material != WRECK_MATERIAL_WOOD || longest > wrecks->small_meters)
+		{
+			group_has_other[piece->group] = true;
+		}
+	}
 	for (int g = 0; g < WRECK_PIECES_MAX; g++)
 	{
 		const wreck_group_t *group = &model->groups[g];
-		int pieces[WRECKS_SMALL_GROUP_PIECES];
-		int count = 0;
-		bool small = true;
 
-		if (!group->used || group->anchored || !b3Body_IsValid(group->body))
+		group_is_small[g] = group->used && !group->anchored && b3Body_IsValid(group->body) && !group_has_other[g] && group_counts[g] > 0
+			&& group_counts[g] <= WRECKS_SMALL_GROUP_PIECES;
+	}
+	for (int p = 0; p < model->piece_count; p++)
+	{
+		const wreck_piece_t *piece = &model->pieces[p];
+		b3Transform place;
+
+		if (piece->group == WRECK_GONE || !group_is_small[piece->group])
 		{
 			continue;
 		}
-		// (all its pieces wood, short, and few)
-		for (int p = 0; p < model->piece_count && small; p++)
+		place = wreck_model_piece_transform(model, p);
+		if (effect >= 0)
 		{
-			const wreck_piece_t *piece = &model->pieces[p];
-			float longest;
+			float position[3] = { place.p.x, place.p.y, place.p.z };
+			float rotation[4] = { place.q.v.x, place.q.v.y, place.q.v.z, place.q.s };
+			float extents[3];
 
-			if (piece->group != g)
+			if (piece->shape == WRECK_PIECE_LOG)
 			{
-				continue;
+				extents[0] = piece->half_length;
+				extents[1] = SDL_max(piece->radius_start, piece->radius_end);
+				extents[2] = extents[1];
 			}
-			longest = piece->shape == WRECK_PIECE_LOG ? 2.0f * piece->half_length
-				: 2.0f * SDL_max(piece->half_extents.x, SDL_max(piece->half_extents.y, piece->half_extents.z));
-			small = piece->material == WRECK_MATERIAL_WOOD && longest <= wrecks->small_meters && count < WRECKS_SMALL_GROUP_PIECES;
-			if (small)
+			else
 			{
-				pieces[count++] = p;
+				extents[0] = piece->half_extents.x;
+				extents[1] = piece->half_extents.y;
+				extents[2] = piece->half_extents.z;
 			}
+			particles_play_on(wrecks->particles, effect, position, rotation, extents);
 		}
-		if (!small || count == 0)
-		{
-			continue;
-		}
-		for (int k = 0; k < count; k++)
-		{
-			b3Transform place = wreck_model_piece_transform(model, pieces[k]);
-			const wreck_piece_t *piece = &model->pieces[pieces[k]];
-
-			if (effect >= 0)
-			{
-				float position[3] = { place.p.x, place.p.y, place.p.z };
-				float rotation[4] = { place.q.v.x, place.q.v.y, place.q.v.z, place.q.s };
-				float extents[3];
-
-				if (piece->shape == WRECK_PIECE_LOG)
-				{
-					extents[0] = piece->half_length;
-					extents[1] = SDL_max(piece->radius_start, piece->radius_end);
-					extents[2] = extents[1];
-				}
-				else
-				{
-					extents[0] = piece->half_extents.x;
-					extents[1] = piece->half_extents.y;
-					extents[2] = piece->half_extents.z;
-				}
-				particles_play_on(wrecks->particles, effect, position, rotation, extents);
-			}
-			// (tidied away, not broken: no shards)
-			fragments_forget(wrecks->fragments, (int)(building - wrecks->buildings), pieces[k]);
-			wreck_model_drop_piece(model, pieces[k]);
-			cleared++;
-		}
+		// (tidied away, not broken: no shards)
+		fragments_forget(wrecks->fragments, (int)(building - wrecks->buildings), p);
+		wreck_model_drop_piece(model, p);
+		cleared++;
 	}
 	if (cleared == 0)
 	{
@@ -1375,6 +1378,7 @@ static void update_looks(wrecks_t *wrecks, float step_seconds)
 	{
 		wrecks_building_t *building = &wrecks->buildings[b];
 		bool lively;
+		bool busy;
 
 		if (!building->used)
 		{
@@ -1383,11 +1387,19 @@ static void update_looks(wrecks_t *wrecks, float step_seconds)
 		}
 		plaster_blasts(building->plaster, &wrecks->plaster, blasts, wrecks->blast_count, wrecks->fragments);
 		roof_tiles_blasts(building->tiles, &wrecks->tiles, blasts, wrecks->blast_count, wrecks->fragments);
-		fragments_watch(wrecks->fragments, b, building->model, blasts, wrecks->blast_count, (const float (*)[4])building->cells,
-			building->placed_piece_count, &host);
+		// (where every piece is, for the shards of one that goes: not asked
+		// again of a building where nothing has moved or changed since it
+		// was last asked, which is every fallen house at rest)
+		busy = wreck_model_is_busy(building->model);
+		if (busy || wrecks->blast_count > 0 || !building->watched_still)
+		{
+			fragments_watch(wrecks->fragments, b, building->model, blasts, wrecks->blast_count, (const float (*)[4])building->cells,
+				building->placed_piece_count, &host);
+		}
+		building->watched_still = !busy && wrecks->blast_count == 0;
 		// (only while something moves, is thrown or blows up, or the
 		// building still settles; loose tiles asleep on a roof need nothing)
-		lively = (wreck_model_is_busy(building->model) && !resting(wrecks, building)) || building->looks_steps < WRECKS_SETTLE_STEPS
+		lively = (busy && !resting(wrecks, building)) || building->looks_steps < WRECKS_SETTLE_STEPS
 			|| wrecks->projectile_count > 0 || wrecks->blast_count > 0 || roof_tiles_moving(building->tiles, &host);
 		building->looks_steps++;
 		if (lively && (building->plaster != NULL || building->tiles != NULL))
@@ -1409,6 +1421,26 @@ static void update_looks(wrecks_t *wrecks, float step_seconds)
 // Loose pieces fallen through the ground (or off the map's edge) out of
 // the model: one falling for ever kept the whole rubble awake (Box3D splits
 // an island, and puts it to sleep, only when all of it is still)
+// Whether any loose group of a model is awake
+static bool any_loose_awake(const wreck_model_t *model)
+{
+	// (nothing awake in the whole world: none of this model either)
+	if (b3World_GetAwakeBodyCount(model->world) == 0)
+	{
+		return false;
+	}
+	for (int g = 0; g < WRECK_PIECES_MAX; g++)
+	{
+		const wreck_group_t *group = &model->groups[g];
+
+		if (group->used && !group->anchored && b3Body_IsValid(group->body) && b3Body_IsAwake(group->body))
+		{
+			return true;
+		}
+	}
+	return false;
+}
+
 static void drop_fallen(wrecks_t *wrecks)
 {
 	if (wrecks->terrain == NULL)
@@ -1421,6 +1453,12 @@ static void drop_fallen(wrecks_t *wrecks)
 		int dropped = 0;
 
 		if (!wrecks->buildings[b].used)
+		{
+			continue;
+		}
+		// (only what is loose and awake can fall: a building all asleep, as
+		// most of a fallen village is, is not gone over piece by piece)
+		if (!any_loose_awake(model))
 		{
 			continue;
 		}
