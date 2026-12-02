@@ -26,11 +26,11 @@ static void default_looks(wrecks_t *wrecks)
 	SDL_strlcpy(wrecks->looks[WRECK_MATERIAL_WOOD].albedo, "props/textures/carved_oak_color.png", sizeof(wrecks->looks[0].albedo));
 	SDL_strlcpy(wrecks->looks[WRECK_MATERIAL_WOOD].normal, "props/textures/carved_oak_normal.png", sizeof(wrecks->looks[0].normal));
 	SDL_strlcpy(wrecks->looks[WRECK_MATERIAL_WOOD].orm, "props/textures/carved_oak_arm.png", sizeof(wrecks->looks[0].orm));
-	wrecks->looks[WRECK_MATERIAL_WOOD].texture_meters = 1.0f;
+	wrecks->looks[WRECK_MATERIAL_WOOD].texture_meters = 5.0f;
 	SDL_strlcpy(wrecks->looks[WRECKS_LOOK_TIMBER].albedo, "props/textures/house_timber_color.png", sizeof(wrecks->looks[0].albedo));
 	SDL_strlcpy(wrecks->looks[WRECKS_LOOK_TIMBER].normal, "props/textures/house_timber_normal.png", sizeof(wrecks->looks[0].normal));
 	SDL_strlcpy(wrecks->looks[WRECKS_LOOK_TIMBER].orm, "props/textures/house_timber_arm.png", sizeof(wrecks->looks[0].orm));
-	wrecks->looks[WRECKS_LOOK_TIMBER].texture_meters = 1.0f;
+	wrecks->looks[WRECKS_LOOK_TIMBER].texture_meters = 5.0f;
 	SDL_strlcpy(wrecks->looks[WRECK_MATERIAL_BRICK].albedo, "textures/clay_01.png", sizeof(wrecks->looks[0].albedo));
 	SDL_strlcpy(wrecks->looks[WRECK_MATERIAL_BRICK].normal, "textures/clay_01_normal.png", sizeof(wrecks->looks[0].normal));
 	wrecks->looks[WRECK_MATERIAL_BRICK].orm[0] = '\0';
