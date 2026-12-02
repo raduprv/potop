@@ -6,7 +6,9 @@
 #include "wreck.h"
 
 #include <math.h>
+#include <pthread.h>
 #include <stdio.h>
+#include <stdlib.h>
 #include <string.h>
 #include <time.h>
 
@@ -274,6 +276,7 @@ void wreck_settings_default(wreck_settings_t *settings)
 	settings->support_rounds_a_step = 250;
 	settings->support_tolerance = 1e-3f;
 	settings->support_seconds = 0.1f;
+	settings->support_threaded = false;
 	settings->landing_softness = 0.0f;
 	settings->self_softness = 0.0f;
 	settings->blast_wood_reach = 0.5f;
@@ -467,6 +470,17 @@ bool wreck_settings_set(void *user, const char *section, const char *key, const 
 		{
 			return read_float(value, &settings->landing_softness);
 		}
+		if (strcmp(key, "support_threaded") == 0)
+		{
+			int threaded;
+
+			if (sscanf(value, "%d", &threaded) != 1)
+			{
+				return false;
+			}
+			settings->support_threaded = threaded != 0;
+			return true;
+		}
 		if (strcmp(key, "support_seconds") == 0)
 		{
 			return read_float(value, &settings->support_seconds);
@@ -633,10 +647,13 @@ void wreck_model_set_origin(wreck_model_t *model, b3Vec3 origin)
 	model->origin = origin;
 }
 
+static void drop_support_job(wreck_model_t *model);
+
 void wreck_model_destroy(wreck_model_t *model)
 {
 	int pause_index;
 
+	drop_support_job(model);
 	for (pause_index = 0; pause_index < SOLVER_PAUSES_MAX; pause_index++)
 	{
 		if (solver_pauses[pause_index].model == model)
@@ -2001,6 +2018,7 @@ static void cut_piece(wreck_model_t *model, int piece_index, float position)
 	model->cut_count++;
 	model->groups[piece->group].reshaped = true;
 	model->pieces[piece_index].shape_stale = true;
+	model->pieces[piece_index].cut_stamp = model->cut_count;
 	model->group_dirty[piece->group] = true;
 	model->any_group_dirty = true;
 	model->support_dirty = true;
@@ -2981,17 +2999,35 @@ static int solve_springs(const wreck_model_t *model, int standing_count, double 
 // material bears are crushed: their links break.
 static void water_on_standing(const wreck_model_t *model, int piece_index, double load[6]);
 
-static void work_out_support(wreck_model_t *model, int frame_index)
+// A long piece's bending is worked out from all its links: are the
+// pieces at their other ends all among those solved for?
+static bool piece_links_are_solved(const wreck_model_t *model, int piece_index)
 {
-	double turn_stiffness = (double)model->settings.joint_arm * (double)model->settings.joint_arm;
-	bool is_settled;
-	int queue_end = 0;
-	int unknown_count;
-	double load_squared = 0.0;
-	int i;
 	int k;
 
-	model->support_dirty = false;
+	if (support_unknowns[piece_index] < 0)
+	{
+		return false;
+	}
+	for (k = model->piece_link_start[piece_index]; k < model->piece_link_start[piece_index + 1]; k++)
+	{
+		const wreck_link_t *link = &model->links[model->piece_links[k]];
+		int other = link->piece_a == piece_index ? link->piece_b : link->piece_a;
+
+		if (!link->broken && other != WRECK_GROUND && support_unknowns[other] < 0)
+		{
+			return false;
+		}
+	}
+	return true;
+}
+
+// What the last support pass found is forgotten: a new one is about to
+// be made of
+static void forget_support(wreck_model_t *model)
+{
+	int i;
+
 	model->overloaded_count = 0;
 	for (i = 0; i < model->link_count; i++)
 	{
@@ -3007,6 +3043,20 @@ static void work_out_support(wreck_model_t *model, int frame_index)
 		model->pieces[i].pressed = 0.0f;
 	}
 
+}
+
+// What a support pass solves, laid out in the file's arrays: the standing
+// pieces (find_standing), their loads in solver_load, and in solver_x
+// where they settled last time, to start from. How many pieces stand
+// (none: nothing to solve); load_squared: all their load, squared.
+static int prepare_support(wreck_model_t *model, double *load_squared)
+{
+	int queue_end;
+	int unknown_count;
+	int i;
+	int k;
+
+	*load_squared = 0.0;
 	queue_end = find_standing(model);
 	unknown_count = queue_end * 6;
 	for (i = 0; i < model->piece_count; i++)
@@ -3019,8 +3069,7 @@ static void work_out_support(wreck_model_t *model, int frame_index)
 	}
 	if (unknown_count == 0)
 	{
-		model->support_iterations = 0;
-		return;
+		return 0;
 	}
 
 	// The weights; where the pieces settled last time; and how stiffly
@@ -3043,39 +3092,29 @@ static void work_out_support(wreck_model_t *model, int frame_index)
 			model->water_loads[piece_index][k] = (float)solver_load[i * 6 + k];
 		}
 		solver_load[i * 6 + 1] -= (double)model->pieces[piece_index].mass * (double)GRAVITY;
-		load_squared += solver_load[i * 6 + 0] * solver_load[i * 6 + 0] + solver_load[i * 6 + 1] * solver_load[i * 6 + 1] + solver_load[i * 6 + 2] * solver_load[i * 6 + 2];
+		*load_squared += solver_load[i * 6 + 0] * solver_load[i * 6 + 0] + solver_load[i * 6 + 1] * solver_load[i * 6 + 1] + solver_load[i * 6 + 2] * solver_load[i * 6 + 2];
 	}
 	for (i = 0; i < unknown_count; i++)
 	{
 		solver_inertia[i] = 0.0;
 	}
-	// No more than so many rounds in one step: a building half fallen
-	// can take thousands, which is a step that takes a tenth of a second.
-	// What has not settled is taken up again at the next step from where
-	// it got to, and nothing is made of it until it has (no link is held
-	// against its limit, nothing is cut or crushed, by loads half worked
-	// out): the building answers a few steps later instead of the game
-	// standing still. After SUPPORT_ROUNDS_MAX rounds in all it is taken
-	// as it is.
-	{
-		double debug_start = debug_now();
+	return queue_end;
+}
 
-		model->support_iterations = solve_springs(model, queue_end, load_squared, model->settings.support_rounds_a_step, true, &is_settled);
-		wreck_debug_milliseconds[8] += debug_now() - debug_start;
-	}
+// What a support pass makes of its solution, in solver_x for the pieces
+// of walk_queue: what every link bears against its limit, the long
+// pieces bent too far, the pieces crushed
+static void judge_support(wreck_model_t *model, int frame_index, int queue_end)
+{
+	double turn_stiffness = (double)model->settings.joint_arm * (double)model->settings.joint_arm;
+	int i;
+	int k;
+
 	for (i = 0; i < queue_end; i++)
 	{
-		memcpy(&model->support_solution[walk_queue[i] * 6], &solver_x[i * 6], 6 * sizeof(double));
 		piece_compressions[walk_queue[i]] = 0.0f;
 		piece_pressed_areas[walk_queue[i]] = 0.0f;
 	}
-	model->support_rounds_unsettled += model->support_iterations;
-	if (!is_settled && model->support_rounds_unsettled < SUPPORT_ROUNDS_MAX)
-	{
-		model->support_dirty = true;
-		return;
-	}
-	model->support_rounds_unsettled = 0;
 
 	// What every link bears: along its direction (pressed together or
 	// pulled apart), across it, and turning; each against its limit
@@ -3101,7 +3140,10 @@ static void work_out_support(wreck_model_t *model, int frame_index)
 		b3Vec3 turning;
 		b3Vec3 tipping_turning;
 
-		if (link->broken || support_unknowns[link->piece_a] < 0)
+		// (Not what is not among the pieces solved for: a pass worked out
+		// on the solver's thread is of the building as it was when it
+		// began, and pieces may have been cut or have come loose since)
+		if (link->broken || support_unknowns[link->piece_a] < 0 || (link->piece_b != WRECK_GROUND && support_unknowns[link->piece_b] < 0))
 		{
 			continue;
 		}
@@ -3193,7 +3235,7 @@ static void work_out_support(wreck_model_t *model, int frame_index)
 		double worst_bent;
 
 		piece->bent = 0.0f;
-		if (piece->long_axis < 0)
+		if (piece->long_axis < 0 || !piece_links_are_solved(model, piece_index))
 		{
 			continue;
 		}
@@ -3214,6 +3256,10 @@ static void work_out_support(wreck_model_t *model, int frame_index)
 		int piece_index = walk_queue[i];
 		float stress = piece_pressed_areas[piece_index] > 0.0f ? piece_compressions[piece_index] / piece_pressed_areas[piece_index] : 0.0f;
 
+		if (support_unknowns[piece_index] < 0)
+		{
+			continue;
+		}
 		model->pieces[piece_index].pressed = stress;
 		if (stress > model->settings.crush[model->pieces[piece_index].material])
 		{
@@ -3224,6 +3270,50 @@ static void work_out_support(wreck_model_t *model, int frame_index)
 			}
 		}
 	}
+}
+
+static void work_out_support(wreck_model_t *model, int frame_index)
+{
+	bool is_settled;
+	int queue_end;
+	double load_squared;
+	int i;
+
+	model->support_dirty = false;
+	forget_support(model);
+	queue_end = prepare_support(model, &load_squared);
+	if (queue_end == 0)
+	{
+		model->support_iterations = 0;
+		return;
+	}
+	// No more than so many rounds in one step: a building half fallen
+	// can take thousands, which is a step that takes a tenth of a second.
+	// What has not settled is taken up again at the next step from where
+	// it got to, and nothing is made of it until it has (no link is held
+	// against its limit, nothing is cut or crushed, by loads half worked
+	// out): the building answers a few steps later instead of the game
+	// standing still. After SUPPORT_ROUNDS_MAX rounds in all it is taken
+	// as it is.
+	{
+		double debug_start = debug_now();
+
+		model->support_iterations = solve_springs(model, queue_end, load_squared, model->settings.support_rounds_a_step, true, &is_settled);
+		wreck_debug_milliseconds[8] += debug_now() - debug_start;
+	}
+	for (i = 0; i < queue_end; i++)
+	{
+		memcpy(&model->support_solution[walk_queue[i] * 6], &solver_x[i * 6], 6 * sizeof(double));
+	}
+	model->support_rounds_unsettled += model->support_iterations;
+	if (!is_settled && model->support_rounds_unsettled < SUPPORT_ROUNDS_MAX)
+	{
+		model->support_dirty = true;
+		return;
+	}
+	model->support_rounds_unsettled = 0;
+
+	judge_support(model, frame_index, queue_end);
 }
 
 // The crushed pieces, by now each alone in a group of its own (their
@@ -3244,6 +3334,262 @@ static void remove_crushed(wreck_model_t *model)
 			piece->group = WRECK_GONE;
 		}
 	}
+}
+
+// ---------------------------------------------------------------------
+// The support pass on a thread of its own (support_threaded)
+//
+// A support pass already answers some steps after what made it due; with
+// this it is solved off the thread the game runs on, which then pays for
+// none of its rounds. When one is due the building is laid out as for a
+// pass (prepare_support) and a copy of that, a job, given to the
+// solver's thread: the pieces that stand, the links as the solver has
+// them, the loads, where to start from. The job has nothing of the
+// model in it, so the model goes on being broken, cut and regrouped
+// while it is solved (and may be destroyed: the job is then left to the
+// thread to throw away). At a later step the job is found done and
+// judged (judge_support) as a pass is, of the building as it was when
+// the job was made: pieces cut since, or no longer standing, and their
+// links are left out, and if anything changed meanwhile the next pass
+// is due anyway.
+//
+// One thread for all the models, made at the first job; jobs are solved
+// in the order they were made.
+typedef struct wreck_support_job
+{
+	struct wreck_support_job *next;
+	// (Under support_mutex)
+	bool is_done;
+	bool is_orphan;                    // its model is gone: the thread frees it
+	// The building when the job was made
+	int cut_count;
+	int standing_count;
+	int link_count;
+	int *queue;                        // the piece at each standing place
+	solver_link_t *links;
+	double *load;
+	double *x;
+	double *work;                      // the solver's five other arrays, one after another
+	double (*blocks)[36];
+	double load_squared;
+	double turn_stiffness;
+	double tolerance;
+	// What came of it
+	int rounds;
+	bool is_settled;
+} wreck_support_job_t;
+
+static pthread_mutex_t support_mutex = PTHREAD_MUTEX_INITIALIZER;
+static pthread_cond_t support_wake = PTHREAD_COND_INITIALIZER;
+static wreck_support_job_t *support_first_job;
+static wreck_support_job_t *support_last_job;
+static bool support_thread_started;
+
+static void free_support_job(wreck_support_job_t *job)
+{
+	free(job->queue);
+	free(job->links);
+	free(job->load);
+	free(job->x);
+	free(job->work);
+	free(job->blocks);
+	free(job);
+}
+
+static void *support_thread_main(void *unused)
+{
+	(void)unused;
+	for (;;)
+	{
+		wreck_support_job_t *job;
+		solver_system_t system;
+		int unknown_count;
+
+		pthread_mutex_lock(&support_mutex);
+		while (support_first_job == NULL)
+		{
+			pthread_cond_wait(&support_wake, &support_mutex);
+		}
+		job = support_first_job;
+		support_first_job = job->next;
+		if (support_first_job == NULL)
+		{
+			support_last_job = NULL;
+		}
+		pthread_mutex_unlock(&support_mutex);
+
+		unknown_count = job->standing_count * 6;
+		system.links = job->links;
+		system.link_count = job->link_count;
+		system.standing_count = job->standing_count;
+		system.turn_stiffness = job->turn_stiffness;
+		system.inertia = NULL;
+		system.load = job->load;
+		system.x = job->x;
+		system.residual = job->work;
+		system.scaled = job->work + unknown_count;
+		system.direction = job->work + 2 * unknown_count;
+		system.product = job->work + 3 * unknown_count;
+		system.diagonal = job->work + 4 * unknown_count;
+		system.blocks = job->blocks;
+		job->rounds = solve_system(&system, job->load_squared, job->tolerance, SUPPORT_ROUNDS_MAX, NULL, NULL, &job->is_settled);
+
+		pthread_mutex_lock(&support_mutex);
+		if (job->is_orphan)
+		{
+			pthread_mutex_unlock(&support_mutex);
+			free_support_job(job);
+		}
+		else
+		{
+			job->is_done = true;
+			pthread_mutex_unlock(&support_mutex);
+		}
+	}
+	return NULL;
+}
+
+// A support pass is due: the building laid out and given to the solver's
+// thread. False if that could not be done (no memory, no thread): the
+// pass is then made here, as without the thread.
+static bool start_support_job(wreck_model_t *model)
+{
+	wreck_support_job_t *job;
+	double load_squared;
+	int queue_end = prepare_support(model, &load_squared);
+	int unknown_count = queue_end * 6;
+
+	model->support_dirty = false;
+	if (queue_end == 0)
+	{
+		forget_support(model);
+		model->support_iterations = 0;
+		return true;
+	}
+	list_solver_links(model);
+	job = calloc(1, sizeof(*job));
+	if (job != NULL)
+	{
+		job->queue = malloc((size_t)queue_end * sizeof(int));
+		job->links = malloc((size_t)(solver_link_count > 0 ? solver_link_count : 1) * sizeof(solver_link_t));
+		job->load = malloc((size_t)unknown_count * sizeof(double));
+		job->x = malloc((size_t)unknown_count * sizeof(double));
+		job->work = malloc((size_t)unknown_count * 5 * sizeof(double));
+		job->blocks = malloc((size_t)queue_end * sizeof(*job->blocks));
+	}
+	if (job == NULL || job->queue == NULL || job->links == NULL || job->load == NULL || job->x == NULL || job->work == NULL || job->blocks == NULL)
+	{
+		if (job != NULL)
+		{
+			free_support_job(job);
+		}
+		model->support_dirty = true;
+		return false;
+	}
+	job->cut_count = model->cut_count;
+	job->standing_count = queue_end;
+	job->link_count = solver_link_count;
+	memcpy(job->queue, walk_queue, (size_t)queue_end * sizeof(int));
+	memcpy(job->links, solver_links, (size_t)solver_link_count * sizeof(solver_link_t));
+	memcpy(job->load, solver_load, (size_t)unknown_count * sizeof(double));
+	memcpy(job->x, solver_x, (size_t)unknown_count * sizeof(double));
+	job->load_squared = load_squared;
+	job->turn_stiffness = (double)model->settings.joint_arm * (double)model->settings.joint_arm;
+	job->tolerance = (double)model->settings.support_tolerance;
+
+	pthread_mutex_lock(&support_mutex);
+	if (!support_thread_started)
+	{
+		pthread_t thread;
+
+		if (pthread_create(&thread, NULL, support_thread_main, NULL) != 0)
+		{
+			pthread_mutex_unlock(&support_mutex);
+			free_support_job(job);
+			model->support_dirty = true;
+			return false;
+		}
+		pthread_detach(thread);
+		support_thread_started = true;
+	}
+	if (support_last_job != NULL)
+	{
+		support_last_job->next = job;
+	}
+	else
+	{
+		support_first_job = job;
+	}
+	support_last_job = job;
+	pthread_cond_signal(&support_wake);
+	pthread_mutex_unlock(&support_mutex);
+	model->support_job = job;
+	return true;
+}
+
+// The model's job, if the thread is done with it: judged, as a pass
+// made here is, and thrown away. False while it is still being solved.
+static bool take_support_job(wreck_model_t *model, int frame_index)
+{
+	wreck_support_job_t *job = model->support_job;
+	bool is_done;
+	int i;
+
+	pthread_mutex_lock(&support_mutex);
+	is_done = job->is_done;
+	pthread_mutex_unlock(&support_mutex);
+	if (!is_done)
+	{
+		return false;
+	}
+	// The file's arrays as they were when the job was made, with its
+	// answer; less the pieces that are not what they were then (cut,
+	// crushed, come loose, gone), which count as not solved for
+	for (i = 0; i < model->piece_count; i++)
+	{
+		support_unknowns[i] = -1;
+	}
+	for (i = 0; i < job->standing_count; i++)
+	{
+		int piece_index = job->queue[i];
+		const wreck_piece_t *piece = &model->pieces[piece_index];
+
+		walk_queue[i] = piece_index;
+		memcpy(&solver_x[i * 6], &job->x[i * 6], 6 * sizeof(double));
+		memcpy(&solver_load[i * 6], &job->load[i * 6], 6 * sizeof(double));
+		if (piece->group != WRECK_GONE && model->groups[piece->group].anchored && !piece->crushed && piece->cut_stamp <= job->cut_count)
+		{
+			support_unknowns[piece_index] = i;
+			memcpy(&model->support_solution[piece_index * 6], &job->x[i * 6], 6 * sizeof(double));
+		}
+	}
+	model->support_iterations = job->rounds;
+	forget_support(model);
+	judge_support(model, frame_index, job->standing_count);
+	free_support_job(job);
+	model->support_job = NULL;
+	return true;
+}
+
+// The model is going: its job, if it has one, is no one's
+static void drop_support_job(wreck_model_t *model)
+{
+	wreck_support_job_t *job = model->support_job;
+	bool is_done;
+
+	if (job == NULL)
+	{
+		return;
+	}
+	pthread_mutex_lock(&support_mutex);
+	is_done = job->is_done;
+	job->is_orphan = true;
+	pthread_mutex_unlock(&support_mutex);
+	if (is_done)
+	{
+		free_support_job(job);
+	}
+	model->support_job = NULL;
 }
 
 // The overloaded links give way a little more: each loses hit points as
@@ -4653,7 +4999,14 @@ void wreck_model_after_step(wreck_model_t *model, int frame_index, float step_se
 	// roof, are taken together, and the whole building is not worked out
 	// again for each. A pass not yet settled goes on at every step.)
 	model->support_wait_seconds += step_seconds;
-	if (model->support_dirty && (model->support_rounds_unsettled > 0 || model->support_wait_seconds >= model->settings.support_seconds))
+	// (On the solver's thread: the one given to it judged once it is
+	// done, and then the next given, if one is due)
+	if (model->settings.support_threaded && (model->support_job == NULL || take_support_job(model, frame_index))
+		&& model->support_dirty && model->support_wait_seconds >= model->settings.support_seconds && start_support_job(model))
+	{
+		model->support_wait_seconds = 0.0f;
+	}
+	else if (model->support_job == NULL && model->support_dirty && (model->support_rounds_unsettled > 0 || model->support_wait_seconds >= model->settings.support_seconds))
 	{
 		if (model->support_rounds_unsettled == 0)
 		{

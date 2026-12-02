@@ -218,6 +218,10 @@ typedef struct
 	// A support pass does not begin sooner than this many seconds after
 	// the one before it began: what broke meanwhile is taken together
 	float support_seconds;
+	// The support passes are solved on a thread of their own, and the
+	// thread the model is stepped on pays for none of their rounds. What
+	// breaks when is then not the same from one run to the next
+	bool support_threaded;
 	// How soft the ground this lands on is, 0 to 1: the share of a
 	// landing's energy that goes into the ground giving under it, and
 	// not into what lands. 0 is rock. Only for hits on what stands still
@@ -273,6 +277,7 @@ typedef struct
 	float mass;                        // kilograms
 	bool crushed;                      // crushed by what lay on it or broken by hits: its links broke and it is gone
 	bool shape_stale;                  // it was cut: the shape it has in its body is of what it was before
+	int cut_stamp;                     // the model's count of cuts when it was last cut (0: never)
 	float pressed;                     // how hard it is pressed, newtons a square meter: all that presses on it over all the area it is pressed on, from the last support pass (against its material's crush)
 	float hit_points_left;             // what is left of it against hits: 1 whole, 0 no more
 	int long_axis;                     // which of its own axes (0 x, 1 y, 2 z) it is long along; -1: it is not long
@@ -422,6 +427,7 @@ typedef struct
 	bool any_grown;                    // has it links of grown wood (fiber, knot)
 	int support_rounds_unsettled;      // rounds spent so far on a support pass that has not settled yet
 	float support_wait_seconds;        // since the last support pass began
+	struct wreck_support_job *support_job; // the support pass being solved on the solver's thread, if one is
 	// While a blast is worked out: how much of the wood on each side of
 	// a grown link takes part (meters); 0 otherwise: all of it
 	float grown_reach;

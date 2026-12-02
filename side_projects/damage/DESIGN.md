@@ -1073,6 +1073,23 @@ What was left unbalanced was 0.03 to 1.5 % of the load, in those pieces.
   the body): past one shape in eight leaving, the body is destroyed and
   made anew after all. The slowest regrouping: 3.3 ms, then 1.9.
 
+### The support pass on a thread
+
+With `support_threaded` a support pass is not solved in the step. The
+building is laid out as for a pass (the standing pieces, the links as
+the solver has them, the loads, where to start from) and a copy of that
+given to one thread that all models share; the copy has nothing of the
+model in it, so the model goes on being broken and regrouped meanwhile,
+or is destroyed. At a later step the answer is found ready and judged as
+a pass is, of the building as it was when the solving began: pieces cut
+since, crushed or no longer standing count as not solved for, and their
+links are left out; if anything changed, the next pass is due anyway
+(`support_seconds` after this one began). For this the solver was made
+to work on a system handed to it (`solver_system_t`) and the pass split
+into laying out, solving and judging; with the setting off the bench's
+scenes come out the same to the pixel as before. With it on, what breaks
+when depends on when the thread is done: the bench keeps it off.
+
 ## Steps
 
 1. The soft renderer and its test scene. **Done.**
