@@ -172,7 +172,7 @@ void wrecks_initialize(wrecks_t *wrecks)
 	wrecks->plant_landing_softness = -1.0f;
 	wrecks->plant_self_softness = -1.0f;
 	wrecks->rest_seconds = 15.0f;
-	wrecks->board_gap = 0.004f;
+	wrecks->board_gap = 0.008f;
 	wrecks->small_meters = 0.6f;
 	wrecks->cleanup_settle_seconds = 1.0f;
 	SDL_strlcpy(wrecks->cleanup_effect, "wreck_cleanup", sizeof(wrecks->cleanup_effect));
