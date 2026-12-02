@@ -2316,6 +2316,123 @@ static void describe_touching(const wreck_model_t *model, b3BodyId body, int tou
 	}
 }
 
+void wrecks_log_values(const wrecks_t *wrecks, const char *part)
+{
+	const wreck_settings_t *settings = &wrecks->settings;
+	static const char *const material_names[WRECK_MATERIAL_COUNT] = { "wood", "brick", "glass" };
+	struct
+	{
+		const char *name;
+		const float *value;
+		const int *count;
+	} scalars[] = {
+		{ "support_rounds_a_step", NULL, &settings->support_rounds_a_step },
+		{ "support_tolerance", &settings->support_tolerance, NULL },
+		{ "support_seconds", &settings->support_seconds, NULL },
+		{ "collapse_seconds", &settings->collapse_seconds, NULL },
+		{ "joint_arm", &settings->joint_arm, NULL },
+		{ "shape_gap", &settings->shape_gap, NULL },
+		{ "long_ratio", &settings->long_ratio, NULL },
+		{ "hit_speed", &settings->hit_speed, NULL },
+		{ "hop_falloff", &settings->hop_falloff, NULL },
+		{ "rubble_pieces", NULL, &settings->rubble_pieces },
+		{ "breakthrough_speed_kept", &settings->breakthrough_speed_kept, NULL },
+		{ "landing_softness", &settings->landing_softness, NULL },
+		{ "self_softness", &settings->self_softness, NULL },
+		{ "link_elastic", &settings->link_elastic, NULL },
+		{ "fiber_share", &settings->fiber_share, NULL },
+		{ "knot_share", &settings->knot_share, NULL },
+		{ "blast_impulse_per_kilogram", &settings->blast_impulse_per_kilogram, NULL },
+		{ "blast_falloff_power", &settings->blast_falloff_power, NULL },
+		{ "blast_least_push", &settings->blast_least_push, NULL },
+		{ "blast_charge_density", &settings->blast_charge_density, NULL },
+		{ "blast_inertia", &settings->blast_inertia, NULL },
+		{ "blast_slices", NULL, &settings->blast_slices },
+		{ "blast_wood_reach", &settings->blast_wood_reach, NULL },
+		{ "blast_gas", &settings->blast_gas, NULL },
+		{ "blast_gas_venting", &settings->blast_gas_venting, NULL },
+		{ "blast_gas_rush", &settings->blast_gas_rush, NULL },
+		{ "blast_shielding", &settings->blast_shielding, NULL },
+		{ "air_density", &settings->air_density, NULL },
+		{ "water_density", &settings->water_density, NULL },
+		{ "air_drag", &settings->air_drag, NULL },
+		{ "cut_min_length", &settings->cut_min_length, NULL },
+		{ "cut_clearance", &settings->cut_clearance, NULL },
+		{ "fire_slice_length", &settings->fire_slice_length, NULL },
+		{ "fire_speed", &settings->fire_speed, NULL },
+		{ "fire_blowout", &settings->fire_blowout, NULL },
+		{ "fire_reach_side", &settings->fire_reach_side, NULL },
+		{ "fire_reach_up", &settings->fire_reach_up, NULL },
+		{ "fire_reach_down", &settings->fire_reach_down, NULL },
+		{ "fire_catch_seconds", &settings->fire_catch_seconds, NULL },
+		{ "fire_cool_seconds", &settings->fire_cool_seconds, NULL },
+	};
+	struct
+	{
+		const char *name;
+		const float *values;
+	} materials[] = {
+		{ "density", settings->densities },
+		{ "crush", settings->crush },
+		{ "piece_threshold", settings->piece_threshold },
+		{ "piece_hit_points", settings->piece_hit_points },
+		{ "piece_hit_volume", settings->piece_hit_volume },
+		{ "bend", settings->bend },
+		{ "snap", settings->snap },
+		{ "stretch", settings->stretch },
+		{ "burn_speed", settings->burn_speed },
+	};
+	bool any = false;
+
+	if (part != NULL && part[0] == '\0')
+	{
+		part = NULL;
+	}
+	for (size_t i = 0; i < SDL_arraysize(scalars); i++)
+	{
+		if (part != NULL && SDL_strstr(scalars[i].name, part) == NULL)
+		{
+			continue;
+		}
+		if (scalars[i].value != NULL)
+		{
+			SDL_Log("Wreck: %s = %g", scalars[i].name, (double)*scalars[i].value);
+		}
+		else
+		{
+			SDL_Log("Wreck: %s = %d", scalars[i].name, *scalars[i].count);
+		}
+		any = true;
+	}
+	for (size_t i = 0; i < SDL_arraysize(materials); i++)
+	{
+		if (part != NULL && SDL_strstr(materials[i].name, part) == NULL)
+		{
+			continue;
+		}
+		SDL_Log("Wreck: %s: %s %g, %s %g, %s %g", materials[i].name, material_names[0], (double)materials[i].values[0], material_names[1],
+			(double)materials[i].values[1], material_names[2], (double)materials[i].values[2]);
+		any = true;
+	}
+	if (!any)
+	{
+		SDL_Log("Wreck: no setting has \"%s\" in its name", part);
+	}
+	// (what each building placed goes by: its own copy)
+	for (int b = 0; b < WRECKS_MAX; b++)
+	{
+		const wrecks_building_t *building = &wrecks->buildings[b];
+
+		if (!building->used || building->model == NULL)
+		{
+			continue;
+		}
+		SDL_Log("Wreck: %s goes by support_tolerance %g, support_rounds_a_step %d, support_seconds %g; its last support pass %d rounds",
+			building->name, (double)building->model->settings.support_tolerance, building->model->settings.support_rounds_a_step,
+			(double)building->model->settings.support_seconds, building->model->support_iterations);
+	}
+}
+
 void wrecks_log_stats(const wrecks_t *wrecks)
 {
 	for (int b = 0; b < WRECKS_MAX; b++)

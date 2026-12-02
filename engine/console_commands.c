@@ -964,7 +964,7 @@ void console_run_command(console_t *console, potop_t *potop, const char *line, c
 
 		if (!has_first)
 		{
-			SDL_Log("wreck <name> | clear | ball | blast [kg] | stats  (data/wrecks/NAME.wreck, where the middle of the screen looks at the ground)");
+			SDL_Log("wreck <name> | clear | ball | blast [kg] | stats | values [part]  (data/wrecks/NAME.wreck, where the middle of the screen looks at the ground)");
 			return;
 		}
 		if (SDL_strcmp(first, "clear") == 0)
@@ -979,6 +979,11 @@ void console_run_command(console_t *console, potop_t *potop, const char *line, c
 		if (SDL_strcmp(first, "stats") == 0)
 		{
 			wrecks_log_stats(&potop->world.wrecks);
+			return;
+		}
+		if (SDL_strcmp(first, "values") == 0)
+		{
+			wrecks_log_values(&potop->world.wrecks, has_second ? second : NULL);
 			return;
 		}
 		if (SDL_strcmp(first, "ball") == 0)

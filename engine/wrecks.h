@@ -271,6 +271,11 @@ void wrecks_blast_plants(wrecks_t *wrecks, b3WorldId world, objects_t *objects, 
 // What is awake in the physics, and why (each building's groups, loose
 // tiles; the fragments): to the log
 void wrecks_log_stats(const wrecks_t *wrecks);
+// The model's settings the game goes by (data/wreck.ini's, read at the
+// start), those whose name has part (NULL or empty: all), and what each
+// building placed has of the support pass's (its own copy, made when it
+// was placed) with its last pass's rounds
+void wrecks_log_values(const wrecks_t *wrecks, const char *part);
 
 // Every building taken away (its bodies and its objects)
 void wrecks_clear(wrecks_t *wrecks, objects_t *objects);
