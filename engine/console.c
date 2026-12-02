@@ -136,6 +136,8 @@ static const char *terminal_color(SDL_LogPriority priority, const char *message)
 		{ "Project", "\033[32m" },
 		{ "Opened", "\033[32m" },
 		{ "Startup", "\033[32m" },
+		{ "Wreck", "\033[38;5;208m" },     // orange: the breakable buildings, the physics
+		{ "Physics", "\033[38;5;208m" },
 	};
 
 	if (priority >= SDL_LOG_PRIORITY_ERROR)
