@@ -56,7 +56,7 @@
 // WreckingBall's
 #define WRECKS_FELLING_SPIN 0.2f       // radians a second it starts turning at
 #define WRECKS_FELLING_STEPS 10        // how long it waits for the cut part to come loose
-#define WRECKS_BLAST_WAKE_METERS 60.0f  // a blast this near a building's foot wakes it (wrecks_t's rest_seconds)
+#define WRECKS_BLAST_WAKE_METERS 60.0f  // a blast this near a building's foot reaches it and wakes it (wrecks_t's rest_seconds); farther, nothing
 #define WRECKS_FALLEN_METERS 10.0f   // a loose piece this far under the ground fell through it: taken out
 
 typedef struct

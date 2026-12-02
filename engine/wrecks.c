@@ -1374,12 +1374,14 @@ void wrecks_blast(wrecks_t *wrecks, const float position[3], float kilograms)
 			float dx = wrecks->buildings[b].origin[0] - position[0];
 			float dz = wrecks->buildings[b].origin[2] - position[2];
 
-			// (near enough to shake it: awake for a while again)
-			if (dx * dx + dz * dz < WRECKS_BLAST_WAKE_METERS * WRECKS_BLAST_WAKE_METERS)
+			// (too far to shake it: left alone. The core's push never quite
+			// reaches nothing, and each, however small, wakes a piece: a
+			// grenade woke every heap of rubble on the map)
+			if (dx * dx + dz * dz >= WRECKS_BLAST_WAKE_METERS * WRECKS_BLAST_WAKE_METERS)
 			{
-				wake_building(wrecks, &wrecks->buildings[b]);
+				continue;
 			}
-
+			wake_building(wrecks, &wrecks->buildings[b]);
 			wreck_model_blast_kilograms(wrecks->buildings[b].model, (b3Vec3){ position[0], position[1], position[2] }, kilograms,
 				wrecks->frame_index);
 			SDL_Log("Wrecks: %.1f kg on %s: %d links broken, %.1f ms", (double)kilograms, wrecks->buildings[b].name,
