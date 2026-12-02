@@ -39,6 +39,7 @@
 
 #include "fragments.h"
 #include "objects.h"
+#include "particles.h"
 #include "plaster.h"
 #include "roof_tiles.h"
 #include "terrain.h"
@@ -56,6 +57,7 @@
 // WreckingBall's
 #define WRECKS_FELLING_SPIN 0.2f       // radians a second it starts turning at
 #define WRECKS_FELLING_STEPS 10        // how long it waits for the cut part to come loose
+#define WRECKS_SMALL_GROUP_PIECES 4      // [cleanup]'s small wood: a loose group of this many pieces at most
 #define WRECKS_BLAST_WAKE_METERS 60.0f  // a blast this near a building's foot wakes it (wrecks_t's rest_seconds); farther, only if it broke or woke something there
 #define WRECKS_FALLEN_METERS 10.0f   // a loose piece this far under the ground fell through it: taken out
 
@@ -82,6 +84,10 @@ typedef struct
 	// (wrecks_t's rest_seconds)
 	double impact_seconds;
 	double rested_seconds;
+	// Cleared of its small wood since it last came to rest; and till when
+	// it is left awake after, for what lay on that to settle
+	bool cleared;
+	double settle_until;
 	// Each group's settling (wrecks_t's settle_*): how long it has been
 	// barely moving, the body that was (a group's number is used again),
 	// and its own sleep threshold before it was let sleep through its
@@ -155,6 +161,16 @@ typedef struct wrecks_s
 	// of rubble would stay awake); hit again, it wakes. 0: never (a chain
 	// of things knocking each other over that takes longer)
 	float rest_seconds;
+	// [cleanup]: as a building comes to rest, its loose wood no longer than
+	// small_meters (twigs, ends of boards; a group of at most
+	// WRECKS_SMALL_GROUP_PIECES) taken away at once, a puff of dust where
+	// each was (particles.ini's cleanup_effect), then the building left
+	// awake settle_seconds (cleanup_settle_seconds) for what lay on it to settle before it sleeps.
+	// small_meters 0: never
+	float small_meters;
+	float cleanup_settle_seconds;
+	char cleanup_effect[32];
+	particles_t *particles;                     // the world's: for that dust (NULL: none)
 	// [rest] speed, spin, still_seconds, threshold: a loose group barely
 	// moving (under speed m/s and spin rad/s) for still_seconds is let
 	// sleep sooner (its sleep threshold raised to threshold m/s), so that

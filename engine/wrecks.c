@@ -74,6 +74,23 @@ static bool read_settings_key(void *user, const char *section, const char *key, 
 	{
 		return ini_value_to_float(value, &wrecks->plant_self_softness);
 	}
+	if (SDL_strcmp(section, "cleanup") == 0)
+	{
+		if (SDL_strcmp(key, "small_meters") == 0)
+		{
+			return ini_value_to_float(value, &wrecks->small_meters);
+		}
+		if (SDL_strcmp(key, "settle_seconds") == 0)
+		{
+			return ini_value_to_float(value, &wrecks->cleanup_settle_seconds);
+		}
+		if (SDL_strcmp(key, "effect") == 0)
+		{
+			SDL_strlcpy(wrecks->cleanup_effect, value, sizeof(wrecks->cleanup_effect));
+			return true;
+		}
+		return false;
+	}
 	if (SDL_strcmp(section, "rest") == 0)
 	{
 		float *values[5] = { &wrecks->rest_seconds, &wrecks->settle_speed, &wrecks->settle_spin, &wrecks->settle_seconds, &wrecks->settle_threshold };
@@ -143,6 +160,9 @@ void wrecks_initialize(wrecks_t *wrecks)
 	wrecks->plant_landing_softness = -1.0f;
 	wrecks->plant_self_softness = -1.0f;
 	wrecks->rest_seconds = 15.0f;
+	wrecks->small_meters = 0.6f;
+	wrecks->cleanup_settle_seconds = 1.0f;
+	SDL_strlcpy(wrecks->cleanup_effect, "wreck_cleanup", sizeof(wrecks->cleanup_effect));
 	wrecks->settle_speed = 0.05f;
 	wrecks->settle_spin = 0.5f;
 	wrecks->settle_seconds = 2.0f;
@@ -534,6 +554,107 @@ static bool resting(const wrecks_t *wrecks, const wrecks_building_t *building)
 	return wrecks->rest_seconds > 0.0f && wrecks->seconds - building->impact_seconds >= (double)wrecks->rest_seconds;
 }
 
+// As it comes to rest: its loose wood no longer than [cleanup]
+// small_meters taken away at once, a puff of dust where each was; then
+// it is left awake a little ([cleanup] settle_seconds), for what lay on
+// that to settle
+static void clear_small(wrecks_t *wrecks, wrecks_building_t *building)
+{
+	wreck_model_t *model = building->model;
+	int effect = wrecks->particles != NULL ? particles_find_effect(wrecks->particles, wrecks->cleanup_effect) : -1;
+	int cleared = 0;
+
+	building->cleared = true;
+	if (wrecks->small_meters <= 0.0f)
+	{
+		return;
+	}
+	for (int g = 0; g < WRECK_PIECES_MAX; g++)
+	{
+		const wreck_group_t *group = &model->groups[g];
+		int pieces[WRECKS_SMALL_GROUP_PIECES];
+		int count = 0;
+		bool small = true;
+
+		if (!group->used || group->anchored || !b3Body_IsValid(group->body))
+		{
+			continue;
+		}
+		// (all its pieces wood, short, and few)
+		for (int p = 0; p < model->piece_count && small; p++)
+		{
+			const wreck_piece_t *piece = &model->pieces[p];
+			float longest;
+
+			if (piece->group != g)
+			{
+				continue;
+			}
+			longest = piece->shape == WRECK_PIECE_LOG ? 2.0f * piece->half_length
+				: 2.0f * SDL_max(piece->half_extents.x, SDL_max(piece->half_extents.y, piece->half_extents.z));
+			small = piece->material == WRECK_MATERIAL_WOOD && longest <= wrecks->small_meters && count < WRECKS_SMALL_GROUP_PIECES;
+			if (small)
+			{
+				pieces[count++] = p;
+			}
+		}
+		if (!small || count == 0)
+		{
+			continue;
+		}
+		for (int k = 0; k < count; k++)
+		{
+			b3Transform place = wreck_model_piece_transform(model, pieces[k]);
+			const wreck_piece_t *piece = &model->pieces[pieces[k]];
+
+			if (effect >= 0)
+			{
+				float position[3] = { place.p.x, place.p.y, place.p.z };
+				float rotation[4] = { place.q.v.x, place.q.v.y, place.q.v.z, place.q.s };
+				float extents[3];
+
+				if (piece->shape == WRECK_PIECE_LOG)
+				{
+					extents[0] = piece->half_length;
+					extents[1] = SDL_max(piece->radius_start, piece->radius_end);
+					extents[2] = extents[1];
+				}
+				else
+				{
+					extents[0] = piece->half_extents.x;
+					extents[1] = piece->half_extents.y;
+					extents[2] = piece->half_extents.z;
+				}
+				particles_play_on(wrecks->particles, effect, position, rotation, extents);
+			}
+			wreck_model_drop_piece(model, pieces[k]);
+			cleared++;
+		}
+	}
+	if (cleared == 0)
+	{
+		return;
+	}
+	// (what is left awake, all of it, for a moment)
+	for (int g = 0; g < WRECK_PIECES_MAX; g++)
+	{
+		const wreck_group_t *group = &model->groups[g];
+
+		if (group->used && !group->anchored && b3Body_IsValid(group->body))
+		{
+			b3Body_SetAwake(group->body, true);
+		}
+	}
+	building->settle_until = wrecks->seconds + (double)wrecks->cleanup_settle_seconds;
+	// (put to sleep again as soon as that is over)
+	building->rested_seconds = building->settle_until - (double)wrecks->rest_seconds;
+	// (its looks following it meanwhile: plaster, tiles, its shadow)
+	building->looks_steps = 0;
+	wrecks->looks_generation++;
+	SDL_Log("Wrecks: %s at rest: %d small pieces of wood cleared away, %.1f s to settle", building->name, cleared,
+		(double)wrecks->cleanup_settle_seconds);
+}
+
 // Its loose pieces put to sleep, however they still shake; again every
 // [rest] seconds while it rests (one nudged since, by a walker, sleeps
 // again then)
@@ -568,6 +689,8 @@ static void wake_building(wrecks_t *wrecks, wrecks_building_t *building)
 {
 	building->impact_seconds = wrecks->seconds;
 	building->rested_seconds = wrecks->seconds;
+	building->cleared = false;
+	building->settle_until = 0.0;
 }
 
 static void free_building(wrecks_building_t *building, objects_t *objects)
@@ -1034,7 +1157,14 @@ void wrecks_after_step(wrecks_t *wrecks, float step_seconds)
 	{
 		if (wrecks->buildings[b].used && resting(wrecks, &wrecks->buildings[b]))
 		{
-			put_to_rest(wrecks, &wrecks->buildings[b]);
+			if (!wrecks->buildings[b].cleared)
+			{
+				clear_small(wrecks, &wrecks->buildings[b]);
+			}
+			if (wrecks->seconds >= wrecks->buildings[b].settle_until)
+			{
+				put_to_rest(wrecks, &wrecks->buildings[b]);
+			}
 			continue;
 		}
 		if (wrecks->buildings[b].used)
@@ -1103,7 +1233,7 @@ void wrecks_update_objects(wrecks_t *wrecks, objects_t *objects, const terrain_t
 			}
 			// (its shadow, in the near map's moving layer: drawn again while
 			// it moves, and once when it is new)
-			if ((wreck_model_is_busy(model) && !resting(wrecks, building)) || building->looks_steps < 2)
+			if ((wreck_model_is_busy(model) && !resting(wrecks, building)) || building->looks_steps < 2 || wrecks->seconds < building->settle_until)
 			{
 				objects->wreck_shadows = true;
 			}

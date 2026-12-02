@@ -154,6 +154,7 @@ bool world_create(world_t *world)
 		return false;
 	}
 	wrecks_initialize(&world->wrecks);
+	world->wrecks.particles = &world->particles;
 	world->physics.wrecks = &world->wrecks;
 	wreck_looks_create(&world->wreck_looks, &world->objects, &world->wrecks);
 	layouts_load(&world->layouts, &world->objects.types);
