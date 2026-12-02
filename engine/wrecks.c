@@ -1033,6 +1033,8 @@ static void drop_fallen(wrecks_t *wrecks)
 			{
 				if (model->pieces[q].group == g)
 				{
+					// (under the ground: no shards nobody would see)
+					fragments_forget(wrecks->fragments, b, q);
 					wreck_model_drop_piece(model, q);
 					dropped++;
 				}
