@@ -229,6 +229,7 @@ void wreck_settings_default(wreck_settings_t *settings)
 	settings->breakthrough_speed_kept = 0.85f;
 	settings->blast_impulse_per_kilogram = 350.0f;
 	settings->blast_falloff_power = 1.0f;
+	settings->blast_least_push = 20.0f;
 	settings->blast_charge_density = 1600.0f;
 	settings->blast_shielding = 0.8f;
 	settings->blast_inertia = 0.005f;
@@ -450,6 +451,10 @@ bool wreck_settings_set(void *user, const char *section, const char *key, const 
 		if (strcmp(key, "blast_shielding") == 0)
 		{
 			return read_float(value, &settings->blast_shielding);
+		}
+		if (strcmp(key, "blast_least_push") == 0)
+		{
+			return read_float(value, &settings->blast_least_push);
 		}
 		if (strcmp(key, "blast_falloff_power") == 0)
 		{
@@ -4316,8 +4321,9 @@ static float exposed_area(const wreck_piece_t *piece, b3Quat rotation, b3Vec3 di
 // How much of what a blast's wave gives at 1 m (its strength, newton
 // seconds a square meter) it gives at a point, and which way it pushes
 // there. It falls off with the distance to the power blast_falloff_power
-// (1: as measured blasts do, see DESIGN.md), with no end to it; nearer
-// than the bomb is big it grows no more. How big the bomb is comes from
+// (1: as measured blasts do, see DESIGN.md), down to where it would give
+// less than blast_least_push, which is where it ends; nearer than the
+// bomb is big it grows no more. How big the bomb is comes from
 // its strength: the kilograms of explosive that give that much at 1 m
 // (blast_impulse_per_kilogram), at blast_charge_density.
 static float blast_reach(const wreck_model_t *model, float strength, b3Vec3 blast_position, b3Vec3 point, b3Vec3 *direction)
@@ -4326,13 +4332,23 @@ static float blast_reach(const wreck_model_t *model, float strength, b3Vec3 blas
 	float distance = b3Length(offset);
 	float charge_kilograms = powf(strength / model->settings.blast_impulse_per_kilogram, 1.5f);
 	float charge_radius = cbrtf(3.0f * charge_kilograms / (4.0f * PI * model->settings.blast_charge_density));
+	float reach;
 
 	*direction = distance > 1e-4f ? b3MulSV(1.0f / distance, offset) : make_vector(0.0f, 1.0f, 0.0f);
 	if (distance < charge_radius)
 	{
 		distance = charge_radius;
 	}
-	return powf(distance, -model->settings.blast_falloff_power);
+	reach = powf(distance, -model->settings.blast_falloff_power);
+	// (Where it would give less than twice blast_least_push it fades,
+	// and at blast_least_push it is over)
+	if (model->settings.blast_least_push > 0.0f && strength * reach < 2.0f * model->settings.blast_least_push)
+	{
+		float left = strength * reach / model->settings.blast_least_push - 1.0f;
+
+		reach = left > 0.0f ? reach * left : 0.0f;
+	}
+	return reach;
 }
 
 // A ray through the world that takes no notice of what can move and is

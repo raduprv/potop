@@ -199,6 +199,7 @@ typedef struct
 	// is, nearer than which the wave grows no more)
 	float blast_impulse_per_kilogram;
 	float blast_falloff_power;
+	float blast_least_push;            // newton seconds a square meter: where a blast would give less than this it gives nothing (it fades from twice this); 0: no end to it
 	float blast_charge_density;
 	float link_elastic;                // of what a link can take of a sudden push, the part that springs back and costs it nothing
 	float blast_inertia;               // for each kilogram of a piece, how many links' worth of a blast's push its own mass takes up

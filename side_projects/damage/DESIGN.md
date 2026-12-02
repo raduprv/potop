@@ -1024,6 +1024,14 @@ there, `piece->local` and `link->local_point` are kept from there. All
 that goes into the model and comes out of it stays in world coordinates.
 Only a place, not a turn: the support pass takes down as the frame's -y.
 
+### Where a blast ends
+
+A blast's push fell off with the distance and never ended: every loose
+thing on the map got its nudge. `blast_least_push` (20 N s a square
+meter): where the blast would give less it gives nothing, fading from
+twice that, so nothing nearer changes. With the falloff at 1 a blast of
+strength S ends S / blast_least_push meters away.
+
 ## Steps
 
 1. The soft renderer and its test scene. **Done.**
