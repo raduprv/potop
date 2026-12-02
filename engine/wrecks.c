@@ -103,15 +103,9 @@ static bool read_settings_key(void *user, const char *section, const char *key, 
 	}
 	if (SDL_strcmp(section, "water") == 0)
 	{
-		float *values[3] = { &wrecks->water_minimum_depth, &wrecks->water_wake_speed, &wrecks->water_wake_rise };
-		const char *keys[3] = { "minimum_depth", "wake_speed", "wake_rise" };
-
-		for (int k = 0; k < 3; k++)
+		if (SDL_strcmp(key, "minimum_depth") == 0)
 		{
-			if (SDL_strcmp(key, keys[k]) == 0)
-			{
-				return ini_value_to_float(value, values[k]);
-			}
+			return ini_value_to_float(value, &wrecks->water_minimum_depth);
 		}
 		if (SDL_strcmp(key, "look_steps") == 0)
 		{
@@ -200,8 +194,6 @@ void wrecks_initialize(wrecks_t *wrecks)
 	wrecks->plant_self_softness = -1.0f;
 	wrecks->rest_seconds = 15.0f;
 	wrecks->water_minimum_depth = 0.02f;
-	wrecks->water_wake_speed = 0.3f;
-	wrecks->water_wake_rise = 0.05f;
 	wrecks->water_look_steps = 8;
 	wrecks->board_gap = 0.008f;
 	wrecks->small_meters = 0.6f;
@@ -982,16 +974,91 @@ static float building_reach(const wrecks_building_t *building)
 
 static void wake_building(wrecks_t *wrecks, wrecks_building_t *building);
 
-// The water round a building, looked at now and then: whether there is any
-// (the model is told of the water the first time, and the building is
-// stepped while it is there), and whether it flows past or rose or fell
-// enough to wake it
+#define WRECKS_WATER_WAKE_DRAG_SHARE 0.25f  // a piece the water drags on with this share of what holds it down wakes its building (as the physics' bodies: sliding takes about half its weight)
+#define WRECKS_WATER_AFLOAT_SHARE 1.1f      // or one it bears up more than its weight by this many times (it floats off)
+
+// Whether the water would move a piece, as it would one of the physics'
+// bodies: its flow dragging on what of it is under water with a share of
+// what holds it down (half what it weighs less what the water bears), or
+// the water bearing it up (it floats off). Only the water that touches
+// it counts, its depth there against how high the piece is
+static bool water_moves_piece(const wrecks_t *wrecks, const wreck_model_t *model, int piece_index, bool *touched)
+{
+	const wreck_piece_t *piece = &model->pieces[piece_index];
+	b3Transform place = wreck_model_piece_transform(model, piece_index);
+	b3Vec3 half;
+	float rows[3][3];
+	float half_height = 0.0f;
+	float half_level = 0.0f;
+	float surface;
+	b3Vec3 flow;
+	float under;
+	float volume;
+	float area;
+	float speed;
+	float weight;
+	float buoyancy;
+	float drag;
+
+	if (piece->shape == WRECK_PIECE_LOG)
+	{
+		float radius = SDL_max(piece->radius_start, piece->radius_end);
+
+		half = (b3Vec3){ piece->half_length, radius, radius };
+		volume = SDL_PI_F * radius * radius * 2.0f * piece->half_length;
+	}
+	else
+	{
+		half = piece->half_extents;
+		volume = 8.0f * half.x * half.y * half.z;
+	}
+	// (how far it reaches up and down, and level, turned as it is)
+	{
+		b3Vec3 axes[3] = { b3RotateVector(place.q, (b3Vec3){ 1.0f, 0.0f, 0.0f }), b3RotateVector(place.q, (b3Vec3){ 0.0f, 1.0f, 0.0f }),
+			b3RotateVector(place.q, (b3Vec3){ 0.0f, 0.0f, 1.0f }) };
+		float halves[3] = { half.x, half.y, half.z };
+
+		for (int k = 0; k < 3; k++)
+		{
+			rows[k][0] = axes[k].x;
+			rows[k][1] = axes[k].y;
+			rows[k][2] = axes[k].z;
+			half_height += SDL_fabsf(rows[k][1]) * halves[k];
+			half_level = SDL_max(half_level, halves[k] * SDL_sqrtf(rows[k][0] * rows[k][0] + rows[k][2] * rows[k][2]));
+		}
+	}
+	if (!water_at((void *)wrecks, place.p, &surface, &flow))
+	{
+		return false;
+	}
+	under = SDL_clamp((surface - (place.p.y - half_height)) / SDL_max(2.0f * half_height, 1e-3f), 0.0f, 1.0f);
+	if (under <= 0.0f)
+	{
+		return false;
+	}
+	*touched = true;
+	speed = SDL_sqrtf(flow.x * flow.x + flow.z * flow.z);
+	weight = piece->mass * 9.81f;
+	buoyancy = wrecks->settings.water_density * volume * under * 9.81f;
+	area = under * 2.0f * half_height * 2.0f * half_level;
+	drag = wrecks->settings.air_drag * wrecks->settings.water_density / SDL_max(wrecks->settings.air_density, 1e-3f) * area * speed * speed;
+	return drag > WRECKS_WATER_WAKE_DRAG_SHARE * 0.5f * SDL_max(weight - buoyancy, 0.0f) || buoyancy > WRECKS_WATER_AFLOAT_SHARE * weight;
+}
+
+// The water at a building, looked at now and then (only if there is any
+// round it at all: a few cells, before its pieces): the model is told of
+// the water the first time it touches it, and the building woken when the
+// water would move a piece of it as it would a thing of the physics' (it
+// is then stepped every step while it touches it, wreck.h); still water,
+// or slow, lets it rest
 static void look_at_water(wrecks_t *wrecks, wrecks_building_t *building)
 {
 	const water_t *water = wrecks->water;
+	wreck_model_t *model = building->model;
 	float cell = water->cell_size_meters;
-	float deepest = 0.0f;
-	float fastest = 0.0f;
+	bool any = false;
+	bool touched = false;
+	bool moves = false;
 	int32_t first_x;
 	int32_t first_z;
 	int32_t last_x;
@@ -1007,36 +1074,33 @@ static void look_at_water(wrecks_t *wrecks, wrecks_building_t *building)
 	last_x = SDL_clamp((int32_t)SDL_ceilf((building->origin[0] + building->water_reach) / cell), 0, water->size - 1);
 	last_z = SDL_clamp((int32_t)SDL_ceilf((building->origin[2] + building->water_reach) / cell), 0, water->size - 1);
 	minimum_units = (int32_t)SDL_ceilf(wrecks->water_minimum_depth / TERRAIN_METERS_PER_HEIGHT_UNIT);
-	for (int32_t z = first_z; z <= last_z; z++)
+	for (int32_t z = first_z; z <= last_z && !any; z++)
 	{
-		for (int32_t x = first_x; x <= last_x; x++)
+		for (int32_t x = first_x; x <= last_x && !any; x++)
 		{
-			float depth;
-			float flow_x;
-			float flow_z;
-
-			if (water->depth[z * water->size + x] < minimum_units)
-			{
-				continue;
-			}
-			water_sample(water, (float)x * cell, (float)z * cell, &depth, &flow_x, &flow_z);
-			deepest = SDL_max(deepest, depth);
-			fastest = SDL_max(fastest, flow_x * flow_x + flow_z * flow_z);
+			any = water->depth[z * water->size + x] >= minimum_units;
 		}
 	}
-	fastest = SDL_sqrtf(fastest);
-	building->wet = deepest >= wrecks->water_minimum_depth;
-	if (building->wet && building->model->water_function == NULL)
+	if (any)
+	{
+		for (int p = 0; p < model->piece_count && !moves; p++)
+		{
+			if (!model->pieces[p].crushed && model->pieces[p].group != WRECK_GONE)
+			{
+				moves = water_moves_piece(wrecks, model, p, &touched);
+			}
+		}
+	}
+	building->wet = touched;
+	if (touched && model->water_function == NULL)
 	{
 		// (and kept from then on: what floats off is still borne up, far
 		// from where the building stood)
-		wreck_model_set_water(building->model, water_at, wrecks);
+		wreck_model_set_water(model, water_at, wrecks);
 	}
-	if ((building->wet && (fastest >= wrecks->water_wake_speed || SDL_fabsf(deepest - building->water_depth_seen) >= wrecks->water_wake_rise))
-		|| (!building->wet && building->water_depth_seen > 0.0f))
+	if (moves)
 	{
 		wake_building(wrecks, building);
-		building->water_depth_seen = deepest;
 	}
 }
 

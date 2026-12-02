@@ -118,11 +118,10 @@ typedef struct
 	float yaw_radians;                          // and turned
 	roof_tiles_t *tiles;                        // its roof tiles, NULL if none
 	// The water: how far from its foot it reaches (meters, level; 0: not
-	// worked out yet), whether there is any there (it is then stepped every
-	// step, wreck.h), and the deepest there when it was last woken by it
+	// worked out yet), and whether the water touches it (it is then stepped
+	// every step while awake, wreck.h)
 	float water_reach;
 	bool wet;
-	float water_depth_seen;
 } wrecks_building_t;
 
 typedef struct
@@ -200,13 +199,12 @@ typedef struct wrecks_s
 	// The water (the physics' own, given each step; NULL: none): its pieces
 	// float, sink, are carried and pushed by it (wreck.h). [water]: depths
 	// under minimum_depth meters are none; a building is looked at every
-	// look_steps steps, and woken (its [rest] begun anew) while the water
-	// flows past it at wake_speed m/s or more, or has risen or fallen by
-	// wake_rise meters since it was last woken by it
+	// look_steps steps, and woken (its [rest] begun anew) when the water
+	// touching it would move a piece of it, as it would a body of the
+	// physics' (dragging it with a share of what holds it down, or bearing
+	// it up)
 	const water_t *water;
 	float water_minimum_depth;
-	float water_wake_speed;
-	float water_wake_rise;
 	int water_look_steps;
 	// Trees cut by a cutting charge, waiting to be set falling (building
 	// -1: none)
