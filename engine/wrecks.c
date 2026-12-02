@@ -113,6 +113,10 @@ static bool read_settings_key(void *user, const char *section, const char *key, 
 		}
 		return false;
 	}
+	if (SDL_strcmp(section, "looks") == 0 && SDL_strcmp(key, "board_gap") == 0)
+	{
+		return ini_value_to_float(value, &wrecks->board_gap);
+	}
 	if (SDL_strcmp(section, "looks") == 0 && SDL_strcmp(key, "fragment_seconds") == 0)
 	{
 		return wrecks->fragments != NULL && ini_value_to_float(value, &wrecks->fragments->seconds);
@@ -168,6 +172,7 @@ void wrecks_initialize(wrecks_t *wrecks)
 	wrecks->plant_landing_softness = -1.0f;
 	wrecks->plant_self_softness = -1.0f;
 	wrecks->rest_seconds = 15.0f;
+	wrecks->board_gap = 0.004f;
 	wrecks->small_meters = 0.6f;
 	wrecks->cleanup_settle_seconds = 1.0f;
 	SDL_strlcpy(wrecks->cleanup_effect, "wreck_cleanup", sizeof(wrecks->cleanup_effect));
@@ -501,7 +506,18 @@ static int piece_type(wrecks_t *wrecks, objects_t *objects, const wreck_piece_t 
 	}
 	else
 	{
-		make_box(&mesh, half, look->texture_meters, piece->material == WRECK_MATERIAL_WOOD && !timber);
+		float drawn[3] = { half[0], half[1], half[2] };
+
+		// (a board drawn a hair smaller than it is every way: a dark seam
+		// between it and the next, not one smooth sheet like fibreboard)
+		if (piece->material == WRECK_MATERIAL_WOOD && !timber)
+		{
+			for (int k = 0; k < 3; k++)
+			{
+				drawn[k] = SDL_max(half[k] - 0.5f * wrecks->board_gap, 0.5f * half[k]);
+			}
+		}
+		make_box(&mesh, drawn, look->texture_meters, piece->material == WRECK_MATERIAL_WOOD && !timber);
 	}
 	// (each shape its own place on the pictures, so like boards do not
 	// all show the same knots)

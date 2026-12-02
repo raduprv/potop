@@ -129,6 +129,7 @@ typedef struct wrecks_s
 	// [looks]: each material's (WRECK_MATERIAL_*), then the timber's
 	// (WRECKS_LOOK_TIMBER: wood thick every way, beams and logs)
 	wrecks_look_t looks[WRECKS_LOOKS];
+	float board_gap;                            // [looks]: meters between two boards side by side as drawn (each drawn half that smaller all round)
 	// [cuts]: a cut piece is drawn at the nearest of steps parts of its
 	// whole piece (6: a sixth, a third, a half...), and not at all under
 	// vanish_meters long (the physics keeps its exact size)
