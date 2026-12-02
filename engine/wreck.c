@@ -1,10 +1,25 @@
 // The wreck model: see wreck.h
 
+#ifndef _POSIX_C_SOURCE
+#define _POSIX_C_SOURCE 199309L // TEMPORARY (clock_gettime, for the measuring below)
+#endif
 #include "wreck.h"
 
 #include <math.h>
 #include <stdio.h>
 #include <string.h>
+#include <time.h>
+
+// TEMPORARY (Claude, measuring a collapse's step; to be taken out): the
+// milliseconds of each part of the last wreck_model_after_step
+double wreck_debug_milliseconds[9];
+static double debug_now(void)
+{
+	struct timespec now;
+
+	clock_gettime(CLOCK_MONOTONIC, &now);
+	return (double)now.tv_sec * 1000.0 + (double)now.tv_nsec / 1e6;
+}
 
 
 #define PI 3.14159265358979f
@@ -2649,7 +2664,12 @@ static void work_out_support(wreck_model_t *model, int frame_index)
 	// out): the building answers a few steps later instead of the game
 	// standing still. After SUPPORT_ROUNDS_MAX rounds in all it is taken
 	// as it is.
-	model->support_iterations = solve_springs(model, queue_end, load_squared, model->settings.support_rounds_a_step, &is_settled);
+	{
+		double debug_start = debug_now();
+
+		model->support_iterations = solve_springs(model, queue_end, load_squared, model->settings.support_rounds_a_step, &is_settled);
+		wreck_debug_milliseconds[8] += debug_now() - debug_start;
+	}
 	for (i = 0; i < queue_end; i++)
 	{
 		memcpy(&model->support_solution[walk_queue[i] * 6], &solver_x[i * 6], 6 * sizeof(double));
@@ -4180,7 +4200,10 @@ static void spread_fire(wreck_model_t *model, int frame_index, float step_second
 void wreck_model_after_step(wreck_model_t *model, int frame_index, float step_seconds)
 {
 	int i;
+	double debug_mark = debug_now();
+	double debug_was;
 
+	memset(wreck_debug_milliseconds, 0, sizeof(wreck_debug_milliseconds));
 	if (model->any_bend)
 	{
 		// (Up to the count as it is now: a piece made by a cut here was
@@ -4212,6 +4235,7 @@ void wreck_model_after_step(wreck_model_t *model, int frame_index, float step_se
 		memset(model->shock_pieces, 0, sizeof(model->shock_pieces));
 		model->any_shock = false;
 	}
+	debug_was = debug_mark; debug_mark = debug_now(); wreck_debug_milliseconds[0] = debug_mark - debug_was; wreck_debug_milliseconds[8] = 0.0; // (the shock's own rounds: in [0])
 
 	// (Only now: the events point at shapes the rebuilding destroys, and a
 	// cut changes whose links are whose)
@@ -4222,6 +4246,7 @@ void wreck_model_after_step(wreck_model_t *model, int frame_index, float step_se
 		keep_going(model, model->restored_bodies[i]);
 	}
 	model->restored_count = 0;
+	debug_was = debug_mark; debug_mark = debug_now(); wreck_debug_milliseconds[1] = debug_mark - debug_was;
 
 	// What still stands: who bears what, if the graph changed; then what
 	// is overloaded gives way a little more. A link that breaks here
@@ -4229,15 +4254,21 @@ void wreck_model_after_step(wreck_model_t *model, int frame_index, float step_se
 	// frame by frame.
 	spread_fire(model, frame_index, step_seconds);
 	watch_water_on_standing(model);
+	debug_was = debug_mark; debug_mark = debug_now(); wreck_debug_milliseconds[2] = debug_mark - debug_was;
 	if (model->support_dirty)
 	{
 		work_out_support(model, frame_index);
 	}
+	debug_was = debug_mark; debug_mark = debug_now(); wreck_debug_milliseconds[3] = debug_mark - debug_was - wreck_debug_milliseconds[8];
 	give_way(model, frame_index, step_seconds);
+	debug_was = debug_mark; debug_mark = debug_now(); wreck_debug_milliseconds[4] = debug_mark - debug_was;
 	make_pending_cuts(model);
 	rebuild_dirty_groups(model);
+	debug_was = debug_mark; debug_mark = debug_now(); wreck_debug_milliseconds[5] = debug_mark - debug_was;
 	remove_crushed(model);
+	debug_was = debug_mark; debug_mark = debug_now(); wreck_debug_milliseconds[6] = debug_mark - debug_was;
 	push_by_fluids(model, step_seconds);
+	debug_was = debug_mark; debug_mark = debug_now(); wreck_debug_milliseconds[7] = debug_mark - debug_was;
 }
 
 void wreck_model_drop_piece(wreck_model_t *model, int piece_index)

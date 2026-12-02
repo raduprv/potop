@@ -1620,8 +1620,14 @@ void wrecks_after_step(wrecks_t *wrecks, float step_seconds)
 			// (the slow steps, to see what a collapse costs)
 			if (milliseconds >= 4.0)
 			{
-				SDL_Log("Wrecks: %s's step: %.1f ms (support pass %d rounds)", wrecks->buildings[b].name, milliseconds,
-					wrecks->buildings[b].model->support_iterations);
+				// TEMPORARY (measuring a collapse's step; to be taken out)
+				extern double wreck_debug_milliseconds[9];
+				const double *part = wreck_debug_milliseconds;
+
+				SDL_Log("Wrecks: %s's step: %.1f ms (support pass %d rounds) | bend+shock %.2f, cuts+groups %.2f, fire+water watch %.2f,"
+					" support rounds %.2f, support rest %.2f, give way %.2f, cuts+groups again %.2f, crushed %.2f, fluids %.2f",
+					wrecks->buildings[b].name, milliseconds, wrecks->buildings[b].model->support_iterations, part[0], part[1], part[2], part[8],
+					part[3], part[4], part[5], part[6], part[7]);
 			}
 		}
 	}
