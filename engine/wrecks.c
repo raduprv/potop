@@ -1660,12 +1660,17 @@ void wrecks_after_step(wrecks_t *wrecks, float step_seconds)
 			{
 				// TEMPORARY (measuring a collapse's step; to be taken out)
 				extern double wreck_debug_milliseconds[9];
+				extern double wreck_debug_regroup[10];
 				const double *part = wreck_debug_milliseconds;
+				const double *regroup = wreck_debug_regroup;
 
 				SDL_Log("Wrecks: %s's step: %.1f ms (support pass %d rounds) | bend+shock %.2f, cuts+groups %.2f, fire+water watch %.2f,"
 					" support rounds %.2f, support rest %.2f, give way %.2f, cuts+groups again %.2f, crushed %.2f, fluids %.2f",
 					wrecks->buildings[b].name, milliseconds, wrecks->buildings[b].model->support_iterations, part[0], part[1], part[2], part[8],
 					part[3], part[4], part[5], part[6], part[7]);
+				SDL_Log("Wrecks:   its regrouping (cuts and groups, both times): cutting %.2f, %d regroupings: finding parts %.2f, %d shapes off kept bodies %.2f,"
+					" shapes onto them %.2f, %d bodies destroyed %.2f, new bodies of %d shapes %.2f",
+					regroup[0], (int)regroup[6], regroup[1], (int)regroup[7], regroup[2], regroup[3], (int)regroup[8], regroup[4], (int)regroup[9], regroup[5]);
 			}
 		}
 	}

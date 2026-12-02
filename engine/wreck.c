@@ -15,6 +15,12 @@
 // TEMPORARY (Claude, measuring a collapse's step; to be taken out): the
 // milliseconds of each part of the last wreck_model_after_step
 double wreck_debug_milliseconds[9];
+// TEMPORARY, with the above: what the regrouping of a step went on. [0]
+// cutting, [1] finding the parts, [2] taking shapes off kept bodies, [3]
+// putting shapes on them, [4] destroying whole bodies, [5] making new
+// ones; and counted: [6] regroupings, [7] shapes taken off, [8] bodies
+// destroyed, [9] shapes made in new bodies
+double wreck_debug_regroup[10];
 static double debug_now(void)
 {
 	struct timespec now;
@@ -1266,6 +1272,7 @@ void wreck_model_remove_projectile(wreck_model_t *model, b3BodyId body)
 // moving as that part of it did.
 static void rebuild_group(wreck_model_t *model, int old_group_index)
 {
+	double debug_start = debug_now();
 	wreck_group_t old_group = model->groups[old_group_index];
 	b3Transform frame = b3Body_GetTransform(old_group.body);
 	b3Vec3 old_center = b3Body_GetWorldCenter(old_group.body);
@@ -1312,6 +1319,7 @@ static void rebuild_group(wreck_model_t *model, int old_group_index)
 		return;
 	}
 
+	wreck_debug_regroup[1] += debug_now() - debug_start; debug_start = debug_now(); wreck_debug_regroup[6] += 1.0;
 	// The largest part keeps the body: the shapes of the pieces that left
 	// are taken off it, and those of pieces that were cut (shorter now,
 	// or new) made anew. If it stood and is loose now (what held it to
@@ -1367,12 +1375,14 @@ static void rebuild_group(wreck_model_t *model, int old_group_index)
 			if (piece_index < 0 || piece_index >= model->piece_count || model->pieces[piece_index].group != kept_group || model->pieces[piece_index].shape_stale)
 			{
 				b3DestroyShape(shapes[i], false);
+				wreck_debug_regroup[7] += 1.0;
 			}
 			else
 			{
 				has_shape[piece_index] = true;
 			}
 		}
+		wreck_debug_regroup[2] += debug_now() - debug_start; debug_start = debug_now();
 		for (i = 0; i < member_count; i++)
 		{
 			if (model->pieces[group_members[i]].group == kept_group && !has_shape[group_members[i]])
@@ -1384,6 +1394,7 @@ static void rebuild_group(wreck_model_t *model, int old_group_index)
 		model->groups[kept_group].linear_velocity_before_step = old_group.linear_velocity_before_step;
 		model->groups[kept_group].angular_velocity_before_step = old_group.angular_velocity_before_step;
 		model->groups[kept_group].rebuilt = true;
+		wreck_debug_regroup[3] += debug_now() - debug_start; debug_start = debug_now();
 		if (model->groups[kept_group].anchored != old_group.anchored)
 		{
 			b3Body_SetType(old_group.body, model->groups[kept_group].anchored ? b3_staticBody : b3_dynamicBody);
@@ -1401,7 +1412,9 @@ static void rebuild_group(wreck_model_t *model, int old_group_index)
 	}
 	else
 	{
+		debug_start = debug_now();
 		b3DestroyBody(old_group.body);
+		wreck_debug_regroup[4] += debug_now() - debug_start; wreck_debug_regroup[8] += 1.0;
 	}
 	for (i = 0; i < member_count; i++)
 	{
@@ -1415,7 +1428,9 @@ static void rebuild_group(wreck_model_t *model, int old_group_index)
 		{
 			continue;
 		}
+		debug_start = debug_now();
 		create_group_body(model, group_parts[i], frame);
+		wreck_debug_regroup[5] += debug_now() - debug_start; wreck_debug_regroup[9] += (double)group->piece_count;
 		group->rebuilt = true;
 		if (!group->anchored && !old_group.anchored)
 		{
@@ -4943,6 +4958,7 @@ void wreck_model_after_step(wreck_model_t *model, int frame_index, float step_se
 	double debug_was;
 
 	memset(wreck_debug_milliseconds, 0, sizeof(wreck_debug_milliseconds));
+	memset(wreck_debug_regroup, 0, sizeof(wreck_debug_regroup));
 	if (model->any_bend)
 	{
 		// (Up to the count as it is now: a piece made by a cut here was
@@ -5017,7 +5033,12 @@ void wreck_model_after_step(wreck_model_t *model, int frame_index, float step_se
 	debug_was = debug_mark; debug_mark = debug_now(); wreck_debug_milliseconds[3] = debug_mark - debug_was - wreck_debug_milliseconds[8];
 	give_way(model, frame_index, step_seconds);
 	debug_was = debug_mark; debug_mark = debug_now(); wreck_debug_milliseconds[4] = debug_mark - debug_was;
-	make_pending_cuts(model);
+	{
+		double cuts_start = debug_now();
+
+		make_pending_cuts(model);
+		wreck_debug_regroup[0] += debug_now() - cuts_start;
+	}
 	rebuild_dirty_groups(model);
 	debug_was = debug_mark; debug_mark = debug_now(); wreck_debug_milliseconds[5] = debug_mark - debug_was;
 	remove_crushed(model);
