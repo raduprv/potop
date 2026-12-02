@@ -1349,6 +1349,20 @@ void wrecks_interpolate(wrecks_t *wrecks, objects_t *objects, float blend)
 	}
 }
 
+// How many of a building's loose groups are awake
+static int awake_groups(const wreck_model_t *model)
+{
+	int awake = 0;
+
+	for (int g = 0; g < WRECK_PIECES_MAX; g++)
+	{
+		const wreck_group_t *group = &model->groups[g];
+
+		awake += group->used && !group->anchored && b3Body_IsValid(group->body) && b3Body_IsAwake(group->body) ? 1 : 0;
+	}
+	return awake;
+}
+
 void wrecks_blast(wrecks_t *wrecks, const float position[3], float kilograms)
 {
 	if (kilograms <= 0.0f)
@@ -1373,17 +1387,19 @@ void wrecks_blast(wrecks_t *wrecks, const float position[3], float kilograms)
 			int broken = wrecks->buildings[b].model->broken_link_count;
 			float dx = wrecks->buildings[b].origin[0] - position[0];
 			float dz = wrecks->buildings[b].origin[2] - position[2];
+			int awake = awake_groups(wrecks->buildings[b].model);
 
-			// (too far to shake it: left alone. The core's push never quite
-			// reaches nothing, and each, however small, wakes a piece: a
-			// grenade woke every heap of rubble on the map)
-			if (dx * dx + dz * dz >= WRECKS_BLAST_WAKE_METERS * WRECKS_BLAST_WAKE_METERS)
+			// (how far it reaches the core says: blast_least_push)
+			wreck_model_blast_kilograms(wrecks->buildings[b].model, (b3Vec3){ position[0], position[1], position[2] }, kilograms,
+				wrecks->frame_index);
+			// (near, or it broke or woke something there: awake for a while
+			// again, not put back to sleep in mid air)
+			if (dx * dx + dz * dz >= WRECKS_BLAST_WAKE_METERS * WRECKS_BLAST_WAKE_METERS
+				&& wrecks->buildings[b].model->broken_link_count == broken && awake_groups(wrecks->buildings[b].model) <= awake)
 			{
 				continue;
 			}
 			wake_building(wrecks, &wrecks->buildings[b]);
-			wreck_model_blast_kilograms(wrecks->buildings[b].model, (b3Vec3){ position[0], position[1], position[2] }, kilograms,
-				wrecks->frame_index);
 			SDL_Log("Wrecks: %.1f kg on %s: %d links broken, %.1f ms", (double)kilograms, wrecks->buildings[b].name,
 				wrecks->buildings[b].model->broken_link_count - broken,
 				1000.0 * (double)(SDL_GetPerformanceCounter() - start) / (double)SDL_GetPerformanceFrequency());
