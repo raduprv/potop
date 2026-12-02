@@ -99,6 +99,10 @@ static double debug_now(void)
 // many places evenly along it; and a piece's links looked at, at most
 #define BEND_SAMPLES 16
 #define BEND_LOADS_MAX 48
+// A group that splits keeps its body for its largest part unless more
+// than one in so many of that part's count of shapes have to be taken
+// off it (rebuild_group)
+#define KEPT_BODY_LEAVING_SHARE 8
 #define SHOCK_CONTACTS_MAX 256
 #define SHOCK_POINTS_MAX 1024
 // How stiffly each piece of a group in shock is held in place, against a
@@ -1252,6 +1256,9 @@ static void rebuild_group(wreck_model_t *model, int old_group_index)
 	b3Vec3 old_angular_velocity = b3Body_GetAngularVelocity(old_group.body);
 	int member_count = 0;
 	int part_count = 0;
+	static b3ShapeId shapes[WRECK_PIECES_MAX];
+	static bool has_shape[WRECK_PIECES_MAX];
+	int shape_count = 0;
 	int kept_part = -1;
 	int i;
 
@@ -1288,26 +1295,49 @@ static void rebuild_group(wreck_model_t *model, int old_group_index)
 		return;
 	}
 
-	// The largest part on the old footing keeps the body: the shapes of
-	// the pieces that left are taken off it, and those of pieces that
-	// were cut (shorter now, or new) made anew. Making a whole body anew
-	// with hundreds of shapes for every piece that comes off a building
-	// is what a collapse spent its time on.
+	// The largest part keeps the body: the shapes of the pieces that left
+	// are taken off it, and those of pieces that were cut (shorter now,
+	// or new) made anew. If it stood and is loose now (what held it to
+	// the ground broke) the body is made one that moves, with the shapes
+	// it has. Making a whole body anew with hundreds of shapes for every
+	// piece that comes off a building is what a collapse spent its time
+	// on.
 	for (i = 0; i < part_count; i++)
 	{
 		const wreck_group_t *group = &model->groups[group_parts[i]];
 
-		if (group->anchored == old_group.anchored && (kept_part < 0 || group->piece_count > model->groups[group_parts[kept_part]].piece_count))
+		if (kept_part < 0 || group->piece_count > model->groups[group_parts[kept_part]].piece_count)
 		{
 			kept_part = i;
 		}
 	}
+	// (Unless many of its shapes would have to go: Box3D takes a shape
+	// off a body far more slowly than it destroys a body with all its
+	// shapes at once and makes another, so past a share of them leaving
+	// that is what is done.)
 	if (kept_part >= 0)
 	{
-		static b3ShapeId shapes[WRECK_PIECES_MAX];
-		static bool has_shape[WRECK_PIECES_MAX];
 		int kept_group = group_parts[kept_part];
-		int shape_count = b3Body_GetShapes(old_group.body, shapes, WRECK_PIECES_MAX);
+		int leaving_count = 0;
+
+		shape_count = b3Body_GetShapes(old_group.body, shapes, WRECK_PIECES_MAX);
+		for (i = 0; i < shape_count; i++)
+		{
+			int piece_index = (int)(intptr_t)b3Shape_GetUserData(shapes[i]) - 1;
+
+			if (piece_index < 0 || piece_index >= model->piece_count || model->pieces[piece_index].group != kept_group || model->pieces[piece_index].shape_stale)
+			{
+				leaving_count++;
+			}
+		}
+		if (leaving_count * KEPT_BODY_LEAVING_SHARE > model->groups[kept_group].piece_count)
+		{
+			kept_part = -1;
+		}
+	}
+	if (kept_part >= 0)
+	{
+		int kept_group = group_parts[kept_part];
 
 		for (i = 0; i < member_count; i++)
 		{
@@ -1337,12 +1367,19 @@ static void rebuild_group(wreck_model_t *model, int old_group_index)
 		model->groups[kept_group].linear_velocity_before_step = old_group.linear_velocity_before_step;
 		model->groups[kept_group].angular_velocity_before_step = old_group.angular_velocity_before_step;
 		model->groups[kept_group].rebuilt = true;
-		if (!old_group.anchored)
+		if (model->groups[kept_group].anchored != old_group.anchored)
 		{
-			// (Its center is elsewhere now: it goes as that point of the
-			// body went)
+			b3Body_SetType(old_group.body, model->groups[kept_group].anchored ? b3_staticBody : b3_dynamicBody);
+		}
+		if (!model->groups[kept_group].anchored)
+		{
 			b3Body_ApplyMassFromShapes(old_group.body);
-			b3Body_SetLinearVelocity(old_group.body, b3Add(old_linear_velocity, b3Cross(old_angular_velocity, b3Sub(b3Body_GetWorldCenter(old_group.body), old_center))));
+			if (!old_group.anchored)
+			{
+				// (Its center is elsewhere now: it goes as that point of
+				// the body went)
+				b3Body_SetLinearVelocity(old_group.body, b3Add(old_linear_velocity, b3Cross(old_angular_velocity, b3Sub(b3Body_GetWorldCenter(old_group.body), old_center))));
+			}
 		}
 	}
 	else

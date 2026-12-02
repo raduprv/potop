@@ -1065,6 +1065,13 @@ What was left unbalanced was 0.03 to 1.5 % of the load, in those pieces.
   does not begin sooner than that after the one before began, and takes
   all that broke meanwhile. That collapse: 30300 rounds in 342 steps
   with a pass, then 20600 in 185. (0.25: 10500 in 77.)
+- The kept body again: a part that stood and is loose now (its last
+  hold on the ground broke) keeps the body too, made one that moves, in
+  place of all its shapes being made anew. And Box3D takes one shape
+  off a body some twenty times more slowly than it destroys them with
+  their body (14 microseconds a shape here, more with many contacts on
+  the body): past one shape in eight leaving, the body is destroyed and
+  made anew after all. The slowest regrouping: 3.3 ms, then 1.9.
 
 ## Steps
 
