@@ -13,16 +13,24 @@
 #define LOG_SIDES 12
 
 static const char *const MATERIAL_NAMES[WRECK_MATERIAL_COUNT] = { "wood", "brick", "glass" };
+// [looks]' prefixes: the materials', then the timber's
+static const char *const LOOK_NAMES[WRECKS_LOOKS] = { "wood", "brick", "glass", "timber" };
 
 // ---------------------------------------------------------------------------
 // The settings
 
 static void default_looks(wrecks_t *wrecks)
 {
-	SDL_strlcpy(wrecks->looks[WRECK_MATERIAL_WOOD].albedo, "textures/old_wood.png", sizeof(wrecks->looks[0].albedo));
-	SDL_strlcpy(wrecks->looks[WRECK_MATERIAL_WOOD].normal, "textures/old_wood_normal.png", sizeof(wrecks->looks[0].normal));
-	SDL_strlcpy(wrecks->looks[WRECK_MATERIAL_WOOD].orm, "textures/old_wood_arm.png", sizeof(wrecks->looks[0].orm));
+	// (WreckingBall's: the boards carved oak, the beams and logs the
+	// houses' timber)
+	SDL_strlcpy(wrecks->looks[WRECK_MATERIAL_WOOD].albedo, "props/textures/carved_oak_color.png", sizeof(wrecks->looks[0].albedo));
+	SDL_strlcpy(wrecks->looks[WRECK_MATERIAL_WOOD].normal, "props/textures/carved_oak_normal.png", sizeof(wrecks->looks[0].normal));
+	SDL_strlcpy(wrecks->looks[WRECK_MATERIAL_WOOD].orm, "props/textures/carved_oak_arm.png", sizeof(wrecks->looks[0].orm));
 	wrecks->looks[WRECK_MATERIAL_WOOD].texture_meters = 1.0f;
+	SDL_strlcpy(wrecks->looks[WRECKS_LOOK_TIMBER].albedo, "props/textures/house_timber_color.png", sizeof(wrecks->looks[0].albedo));
+	SDL_strlcpy(wrecks->looks[WRECKS_LOOK_TIMBER].normal, "props/textures/house_timber_normal.png", sizeof(wrecks->looks[0].normal));
+	SDL_strlcpy(wrecks->looks[WRECKS_LOOK_TIMBER].orm, "props/textures/house_timber_arm.png", sizeof(wrecks->looks[0].orm));
+	wrecks->looks[WRECKS_LOOK_TIMBER].texture_meters = 1.0f;
 	SDL_strlcpy(wrecks->looks[WRECK_MATERIAL_BRICK].albedo, "textures/clay_01.png", sizeof(wrecks->looks[0].albedo));
 	SDL_strlcpy(wrecks->looks[WRECK_MATERIAL_BRICK].normal, "textures/clay_01_normal.png", sizeof(wrecks->looks[0].normal));
 	wrecks->looks[WRECK_MATERIAL_BRICK].orm[0] = '\0';
@@ -111,13 +119,13 @@ static bool read_settings_key(void *user, const char *section, const char *key, 
 	}
 	if (SDL_strcmp(section, "looks") == 0)
 	{
-		for (int m = 0; m < WRECK_MATERIAL_COUNT; m++)
+		for (int m = 0; m < WRECKS_LOOKS; m++)
 		{
-			size_t length = SDL_strlen(MATERIAL_NAMES[m]);
+			size_t length = SDL_strlen(LOOK_NAMES[m]);
 			wrecks_look_t *look = &wrecks->looks[m];
 			const char *rest;
 
-			if (SDL_strncmp(key, MATERIAL_NAMES[m], length) != 0 || key[length] != '_')
+			if (SDL_strncmp(key, LOOK_NAMES[m], length) != 0 || key[length] != '_')
 			{
 				continue;
 			}
@@ -178,7 +186,7 @@ void wrecks_initialize(wrecks_t *wrecks)
 	{
 		SDL_Log("Wrecks: no data/wreck.ini, the model's own numbers");
 	}
-	for (int m = 0; m < WRECK_MATERIAL_COUNT; m++)
+	for (int m = 0; m < WRECKS_LOOKS; m++)
 	{
 		wrecks->looks[m].texture_meters = SDL_max(wrecks->looks[m].texture_meters, 0.05f);
 	}
@@ -230,15 +238,28 @@ static void add_vertex(mesh_t *mesh, const float position[3], const float normal
 	mesh->vertex_count++;
 }
 
-// A quad, its corners counter clockwise seen from where its normal points
+// A quad, its corners counter clockwise seen from where its normal points;
+// u along tangent, v along bitangent (or, grain_down, the other way round)
 static void add_quad(mesh_t *mesh, const float corners[4][3], const float normal[3], const float tangent[3], const float bitangent[3],
-	float texture_meters)
+	float texture_meters, bool grain_down)
 {
 	int first = mesh->vertex_count;
 
 	for (int c = 0; c < 4; c++)
 	{
-		add_vertex(mesh, corners[c], normal, dot_3(corners[c], tangent) / texture_meters, dot_3(corners[c], bitangent) / texture_meters, tangent);
+		float along = dot_3(corners[c], tangent) / texture_meters;
+		float across = dot_3(corners[c], bitangent) / texture_meters;
+
+		if (grain_down)
+		{
+			// (u along the bitangent, v back along the tangent: the normal,
+			// the bitangent and the way v runs keep their turn)
+			add_vertex(mesh, corners[c], normal, across, -along, bitangent);
+		}
+		else
+		{
+			add_vertex(mesh, corners[c], normal, along, across, tangent);
+		}
 	}
 	mesh->indices[mesh->index_count++] = (uint16_t)first;
 	mesh->indices[mesh->index_count++] = (uint16_t)(first + 1);
@@ -248,9 +269,11 @@ static void add_quad(mesh_t *mesh, const float corners[4][3], const float normal
 	mesh->indices[mesh->index_count++] = (uint16_t)(first + 3);
 }
 
-// A box of these half sizes round its middle: each face's texture runs
-// along its longer side (a board's grain along the board)
-static void make_box(mesh_t *mesh, const float half[3], float texture_meters)
+// A box of these half sizes round its middle: each face's texture laid
+// with its u along the face's longer side (a beam's grain, across its
+// pictures, along the beam), or its v (down: a board's pictures, their
+// grain down them)
+static void make_box(mesh_t *mesh, const float half[3], float texture_meters, bool grain_down)
 {
 	for (int axis = 0; axis < 3; axis++)
 	{
@@ -277,7 +300,7 @@ static void make_box(mesh_t *mesh, const float half[3], float texture_meters)
 					corners[c][k] = normal[k] * half[k] + tangent[k] * signs[c][0] * half[along] + bitangent[k] * signs[c][1] * half[across];
 				}
 			}
-			add_quad(mesh, corners, normal, tangent, bitangent, texture_meters);
+			add_quad(mesh, corners, normal, tangent, bitangent, texture_meters, grain_down);
 		}
 	}
 }
@@ -421,7 +444,11 @@ static float drawn_half_length(const wrecks_t *wrecks, float half_length, float 
 static int piece_type(wrecks_t *wrecks, objects_t *objects, const wreck_piece_t *piece, float half_whole)
 {
 	char key[OBJECT_MODEL_NAME_LENGTH];
-	const wrecks_look_t *look = &wrecks->looks[piece->material];
+	// (wood thick every way, a beam or a log: the timber's look, its grain
+	// across its pictures; a board: the wood's, its grain down them)
+	bool timber = piece->material == WRECK_MATERIAL_WOOD && (piece->shape == WRECK_PIECE_LOG
+		|| SDL_min(piece->half_extents.x, SDL_min(piece->half_extents.y, piece->half_extents.z)) >= WRECKS_BEAM_HALF_THICKNESS);
+	const wrecks_look_t *look = &wrecks->looks[timber ? WRECKS_LOOK_TIMBER : piece->material];
 	int type;
 	mesh_t mesh;
 	object_material_t material;
@@ -474,7 +501,25 @@ static int piece_type(wrecks_t *wrecks, objects_t *objects, const wreck_piece_t 
 	}
 	else
 	{
-		make_box(&mesh, half, look->texture_meters);
+		make_box(&mesh, half, look->texture_meters, piece->material == WRECK_MATERIAL_WOOD && !timber);
+	}
+	// (each shape its own place on the pictures, so like boards do not
+	// all show the same knots)
+	{
+		uint32_t hash = 2166136261u;
+		float offset[2];
+
+		for (const char *c = key; *c != '\0'; c++)
+		{
+			hash = (hash ^ (uint8_t)*c) * 16777619u;
+		}
+		offset[0] = (float)(hash & 0xffffu) / 65536.0f;
+		offset[1] = (float)(hash >> 16) / 65536.0f;
+		for (int v = 0; v < mesh.vertex_count; v++)
+		{
+			mesh.vertices[v * 8 + 6] += offset[0];
+			mesh.vertices[v * 8 + 7] += offset[1];
+		}
 	}
 	material = material_of(objects, look, piece->material);
 	type = objects_procedural_type(objects, key, mesh.vertices, mesh.tangents, (uint32_t)mesh.vertex_count, mesh.indices,

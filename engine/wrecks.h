@@ -57,6 +57,9 @@
 // WreckingBall's
 #define WRECKS_FELLING_SPIN 0.2f       // radians a second it starts turning at
 #define WRECKS_FELLING_STEPS 10        // how long it waits for the cut part to come loose
+#define WRECKS_LOOK_TIMBER WRECK_MATERIAL_COUNT // wrecks_t's looks: a beam's or a log's, after the materials'
+#define WRECKS_LOOKS (WRECK_MATERIAL_COUNT + 1)
+#define WRECKS_BEAM_HALF_THICKNESS 0.035f // a wooden box at least 7 cm thick every way is a beam (the timber's look), thinner a board (WreckingBall's)
 #define WRECKS_SMALL_GROUP_PIECES 4      // [cleanup]'s small wood: a loose group of this many pieces at most
 #define WRECKS_BLAST_WAKE_METERS 60.0f  // a blast this near a building's foot wakes it (wrecks_t's rest_seconds); farther, only if it broke or woke something there
 #define WRECKS_FALLEN_METERS 10.0f   // a loose piece this far under the ground fell through it: taken out
@@ -123,7 +126,9 @@ typedef struct
 typedef struct wrecks_s
 {
 	wreck_settings_t settings;
-	wrecks_look_t looks[WRECK_MATERIAL_COUNT];
+	// [looks]: each material's (WRECK_MATERIAL_*), then the timber's
+	// (WRECKS_LOOK_TIMBER: wood thick every way, beams and logs)
+	wrecks_look_t looks[WRECKS_LOOKS];
 	// [cuts]: a cut piece is drawn at the nearest of steps parts of its
 	// whole piece (6: a sixth, a third, a half...), and not at all under
 	// vanish_meters long (the physics keeps its exact size)
