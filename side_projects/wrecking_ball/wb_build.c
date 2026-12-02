@@ -1419,6 +1419,11 @@ bool wb_build_save(wb_build_t *build, const wb_world_t *world, const char *name)
 		{
 			SDL_IOprintf(saving.file, "%.4f %.4f %.4f\n", (double)(0.5f * size[1]), (double)(0.5f * size[2]), (double)(0.5f * size[0]));
 		}
+		else if (piece->detail[2] > piece->detail[0])
+		{
+			SDL_IOprintf(saving.file, "%.4f %.4f %.4f, detail %.5f %.5f %.5f %.5f\n", (double)(0.5f * size[0]), (double)(0.5f * size[1]),
+				(double)(0.5f * size[2]), (double)piece->detail[0], (double)piece->detail[1], (double)piece->detail[2], (double)piece->detail[3]);
+		}
 		else
 		{
 			SDL_IOprintf(saving.file, "%.4f %.4f %.4f\n", (double)(0.5f * size[0]), (double)(0.5f * size[1]), (double)(0.5f * size[2]));
@@ -1553,10 +1558,16 @@ static bool read_construction_key(void *user, const char *section, const char *k
 	quaternion_normalize(piece.rotation);
 	if (box)
 	{
+		const char *detail = SDL_strstr(comma, "detail");
+
 		piece.kind.shape = WB_SHAPE_BOX;
 		piece.kind.size[0] = 2.0f * numbers[7];
 		piece.kind.size[1] = 2.0f * numbers[8];
 		piece.kind.size[2] = 2.0f * numbers[9];
+		if (detail != NULL && read_numbers(detail + 6, piece.detail, 4) != 4)
+		{
+			SDL_zeroa(piece.detail);
+		}
 	}
 	else
 	{

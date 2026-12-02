@@ -56,6 +56,7 @@ typedef struct
 	wb_piece_kind_t kind;
 	float position[3];
 	float rotation[4];                 // a quaternion: x, y, z, w
+	float detail[4];                   // a box drawn with a cell of the details atlas: u0 v0 u1 v1 (wreck_file.h); all 0: none
 } wb_draft_piece_t;
 
 typedef struct

@@ -87,6 +87,10 @@ typedef struct
 	// (wrecks_t's rest_seconds)
 	double impact_seconds;
 	double rested_seconds;
+	// Each piece placed from its file, the cell of the details atlas it is
+	// drawn with (wreck_file.h: u0 v0 u1 v1; 0 0 0 0 none: a door's leaf, a
+	// window's glass), on the heap; NULL if none has one
+	float (*cells)[4];
 	// Cleared of its small wood since it last came to rest; and till when
 	// it is left awake after, for what lay on that to settle
 	bool cleared;

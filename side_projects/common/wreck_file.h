@@ -4,6 +4,7 @@
 //
 //   [pieces]
 //   box = MATERIAL, x y z, qx qy qz qw, half_x half_y half_z
+//   box = MATERIAL, x y z, qx qy qz qw, half_x half_y half_z, detail u0 v0 u1 v1
 //   log = MATERIAL, x y z, qx qy qz qw, radius half_length
 //   log = MATERIAL, x y z, qx qy qz qw, radius_start radius_end half_length
 //   [links]
@@ -22,7 +23,11 @@
 // a small cube held by a piece, going with it. Plaster panels are only
 // looks too: a flat panel (its own x across, y up, z out of its face) over
 // what stands behind it, which holds it and breaks it. Tile panels the
-// same: a roof's slope (its own y up it), laid with roof tiles.
+// same: a roof's slope (its own y up it), laid with roof tiles. A box with
+// a detail (a door's leaf, a window's glass) is drawn with a cell of the
+// houses' details atlas (props/textures/house_details_*: u0 v0 to u1 v1,
+// 0..1, v down) on its two broad faces, the picture's top up the box's
+// own y (or, a box thinnest along y, its longer side).
 //
 // Plain C11 and the C library (the damage bench's headless damage_shot
 // builds without SDL), on engine/wreck.h.
@@ -82,5 +87,17 @@ int wreck_file_read_tiles(const char *path, const float origin[3], const float t
 // The same two from a file's text already in memory, scaled
 int wreck_file_read_plaster_text(const char *text, const float origin[3], const float turn[4], float scale, wreck_file_plaster_t *panels, int most);
 int wreck_file_read_tiles_text(const char *text, const float origin[3], const float turn[4], float scale, wreck_file_plaster_t *panels, int most);
+
+// A piece of the file drawn with a cell of the details atlas
+typedef struct
+{
+	int piece;                         // numbered as in the file
+	float cell[4];                     // u0 v0 u1 v1
+} wreck_file_detail_t;
+
+// The file's pieces with a detail (at most most); how many (0 if none or
+// it cannot be opened)
+int wreck_file_read_details(const char *path, wreck_file_detail_t *details, int most);
+int wreck_file_read_details_text(const char *text, wreck_file_detail_t *details, int most);
 
 #endif

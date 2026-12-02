@@ -30,6 +30,51 @@ void main()
 	vec4 panel = in_instance_rotation;
 	vec3 from_middle;
 
+	// (w below -3.5: a box with a cell of the details atlas, x y its top
+	// left corner, z its width, its height twice that: the cell over each
+	// broad face (seen from outside, its top up the box's own y, or its
+	// longer side if it is thinnest along y), a sliver of the cell's edge
+	// on the narrow faces)
+	if (in_instance_color.w < -3.5)
+	{
+		vec3 local = rotate_by_quaternion(vec4(-in_instance_rotation.xyz, in_instance_rotation.w), world_position - in_instance_position.xyz);
+		vec3 half_size = max(in_instance_scale.xyz, vec3(1e-4));
+		vec3 facing = abs(in_normal);
+		int face = facing.x > facing.y ? (facing.x > facing.z ? 0 : 2) : (facing.y > facing.z ? 1 : 2);
+		int thinnest = half_size.x < half_size.y ? (half_size.x < half_size.z ? 0 : 2) : (half_size.y < half_size.z ? 1 : 2);
+		int up = thinnest != 1 ? 1 : (half_size.x >= half_size.z ? 0 : 2);
+		int across = 3 - thinnest - up;
+		vec3 across_axis = vec3(0.0);
+		vec3 up_axis = vec3(0.0);
+		vec3 out_axis = vec3(0.0);
+		vec2 cell_size = vec2(in_instance_color.z, 2.0 * in_instance_color.z);
+		float down = 0.5 - 0.5 * local[up] / half_size[up];
+		float side;
+
+		across_axis[across] = 1.0;
+		up_axis[up] = 1.0;
+		out_axis[thinnest] = in_normal[thinnest] < 0.0 ? -1.0 : 1.0;
+		// (seen from outside each broad face, across runs to the right)
+		if (dot(cross(across_axis, up_axis), out_axis) < 0.0)
+		{
+			across_axis = -across_axis;
+		}
+		side = 0.5 + 0.5 * dot(local, across_axis) / half_size[across];
+		if (face != thinnest)
+		{
+			side = 0.015;
+			down = face == up ? 0.5 + 0.5 * local[across] / half_size[across] : down;
+		}
+		out_across = rotate_by_quaternion(in_instance_rotation, across_axis);
+		out_up = rotate_by_quaternion(in_instance_rotation, up_axis);
+		out_uv = in_instance_color.xy + vec2(side, down) * cell_size;
+		out_face = world_normal;
+		out_world_position = world_position;
+		out_world_normal = world_normal;
+		out_light_position = light_view_projection * vec4(world_position + world_normal * 0.03, 1.0);
+		gl_Position = view_projection * vec4(world_position, 1.0);
+		return;
+	}
 	// (w below -1.5: a solid's own pictures, laid on each face along its two
 	// axes there, the longer one down them: a board's or a log's grain along
 	// it)

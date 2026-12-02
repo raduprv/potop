@@ -278,6 +278,8 @@ static void free_building(wb_building_t *building)
 	SDL_memset(building->skin_pictures, 0, sizeof(building->skin_pictures));
 	SDL_free(building->leaves);
 	building->leaves = NULL;
+	SDL_free(building->cells);
+	building->cells = NULL;
 	building->leaf_count = 0;
 	if (building->model != NULL)
 	{
@@ -648,6 +650,20 @@ int wb_world_add_building(wb_world_t *world, const char *path, float x, float z,
 	}
 	read_leaves(building, path, origin, turn);
 	read_skin(building, path, origin, turn);
+	// (its doors' and windows' cells of the details atlas)
+	{
+		static wreck_file_detail_t details[WRECK_PIECES_MAX];
+		int detail_count = wreck_file_read_details(path, details, WRECK_PIECES_MAX);
+
+		building->cells = detail_count > 0 ? SDL_calloc(WRECK_PIECES_MAX, sizeof(float[4])) : NULL;
+		for (int d = 0; d < detail_count && building->cells != NULL; d++)
+		{
+			if (details[d].piece >= 0 && details[d].piece < WRECK_PIECES_MAX)
+			{
+				SDL_memcpy(building->cells[details[d].piece], details[d].cell, sizeof(float[4]));
+			}
+		}
+	}
 	finish_building(world, building);
 	{
 		static wreck_file_plaster_t panels[PLASTER_PANELS_MAX];

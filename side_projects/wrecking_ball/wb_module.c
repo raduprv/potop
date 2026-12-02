@@ -41,6 +41,37 @@ static void add_piece(making_t *making, wb_shape_t shape, wreck_material_t mater
 	SDL_memcpy(piece->rotation, rotation, sizeof(piece->rotation));
 }
 
+// The cells of the houses' details atlas (props/textures/house_details_*,
+// tools/house_atlas.c's layout: 2048 a side, the windows' lights and the
+// doors' leaves in tall cells of 256 by 512)
+typedef enum
+{
+	DETAIL_WINDOW_LEADED_SQUARE,
+	DETAIL_WINDOW_FOUR_PANE,
+	DETAIL_DOOR_STRAPS,
+	DETAIL_DOOR_STUDDED,
+	DETAIL_COUNT
+} detail_t;
+
+static const int DETAIL_CELLS[DETAIL_COUNT][2] = { { 256, 0 }, { 512, 0 }, { 1024, 512 }, { 1280, 512 } };
+
+// The last piece added drawn with a cell of the details atlas on its broad
+// faces (wreck_file.h's detail)
+static void set_detail(making_t *making, detail_t detail)
+{
+	wb_draft_piece_t *piece;
+
+	if (making->draft->count == 0)
+	{
+		return;
+	}
+	piece = &making->draft->pieces[making->draft->count - 1];
+	piece->detail[0] = (float)DETAIL_CELLS[detail][0] / 2048.0f;
+	piece->detail[1] = (float)DETAIL_CELLS[detail][1] / 2048.0f;
+	piece->detail[2] = (float)(DETAIL_CELLS[detail][0] + 256) / 2048.0f;
+	piece->detail[3] = (float)(DETAIL_CELLS[detail][1] + 512) / 2048.0f;
+}
+
 // A box lying square to the world: sizes along x, y, z
 static void add_box(making_t *making, wreck_material_t material, float size_x, float size_y, float size_z, float x, float y, float z)
 {
@@ -2961,25 +2992,74 @@ static void make_longhouse(making_t *making)
 	const float line_z = 2.8f;
 	const float plinth = 0.3f;
 	float sill_top = plinth + FRAME_TIMBER;
-	float plate_bottom = sill_top + 1.8f;
+	float plate_bottom = sill_top + 2.8f;
 	float walls_top = plate_bottom + FRAME_TIMBER;
 	float clad_top = walls_top - 0.03f;
 	const float pitch_degrees = 50.0f;
 	float tangent = SDL_tanf(pitch_degrees * SDL_PI_F / 180.0f);
 	float edge = line_z + 0.5f * FRAME_TIMBER;
 	float ridge;
-	const opening_t front[1] = { { -1.0f, 1.0f, sill_top, sill_top + 1.75f } };
-	const opening_t end_door[1] = { { -0.93f, 0.93f, sill_top, sill_top + 1.75f } };
+	// The openings: a door in the front and one in the east end (a leaf of
+	// the atlas' 1 by 2 m), windows a light of it each (0.6 by 1.2 m, their
+	// sills 0.9 m up), in the bays between the posts: two in the front,
+	// four in the back, two in the west end
+	float door_top = sill_top + 2.1f;
+	float window_bottom = sill_top + 0.9f;
+	float window_top = window_bottom + 1.2f;
+	const opening_t front[3] = { { -0.6f, 0.6f, sill_top, door_top }, { -4.3f, -3.7f, window_bottom, window_top },
+		{ 3.7f, 4.3f, window_bottom, window_top } };
+	const opening_t back[4] = { { -6.3f, -5.7f, window_bottom, window_top }, { -2.3f, -1.7f, window_bottom, window_top },
+		{ 1.7f, 2.3f, window_bottom, window_top }, { 5.7f, 6.3f, window_bottom, window_top } };
+	const opening_t west[2] = { { -2.17f, -1.57f, window_bottom, window_top }, { 1.57f, 2.17f, window_bottom, window_top } };
+	const opening_t end_door[1] = { { -0.6f, 0.6f, sill_top, door_top } };
 	gable_roof_t roof = { 0 };
 
 	stone_plinth(making, line_x, line_z, 0.3f, plinth, 1);
 	frame_rings(making, line_x, line_z, plinth, plate_bottom);
-	board_clad_wall(making, straight_wall(0, line_z), 0.0f, 1.0f, -line_x, line_x, sill_top, plate_bottom, plinth, clad_top, 7, true, front, 1);
-	board_clad_wall(making, straight_wall(0, -line_z), 0.0f, -1.0f, -line_x, line_x, sill_top, plate_bottom, plinth, clad_top, 7, true, NULL, 0);
-	board_clad_wall(making, straight_wall(2, -line_x), -1.0f, 0.0f, -line_z, line_z, sill_top, plate_bottom, plinth, clad_top, 3, false, NULL, 0);
+	board_clad_wall(making, straight_wall(0, line_z), 0.0f, 1.0f, -line_x, line_x, sill_top, plate_bottom, plinth, clad_top, 7, true, front, 3);
+	board_clad_wall(making, straight_wall(0, -line_z), 0.0f, -1.0f, -line_x, line_x, sill_top, plate_bottom, plinth, clad_top, 7, true, back, 4);
+	board_clad_wall(making, straight_wall(2, -line_x), -1.0f, 0.0f, -line_z, line_z, sill_top, plate_bottom, plinth, clad_top, 3, false, west, 2);
 	board_clad_wall(making, straight_wall(2, line_x), 1.0f, 0.0f, -line_z, line_z, sill_top, plate_bottom, plinth, clad_top, 3, false, end_door, 1);
-	board_leaf(making, straight_wall(0, line_z), 0.0f, -1.0f, front[0].from + 0.1f, front[0].to - 0.1f, sill_top, front[0].top - 0.02f);
-	board_leaf(making, straight_wall(2, line_x), -1.0f, 0.0f, end_door[0].from + 0.1f, end_door[0].to - 0.1f, sill_top, end_door[0].top - 0.02f);
+	// The doors' leaves: one each, its picture the atlas' (clear of the
+	// opening as a pane is)
+	add_wall_box(making, WRECK_MATERIAL_WOOD, straight_wall(0, line_z), front[0].from + PANE_GAP, front[0].to - PANE_GAP, sill_top,
+		door_top - sill_top - PANE_GAP, 0.05f);
+	set_detail(making, DETAIL_DOOR_STRAPS);
+	add_wall_box(making, WRECK_MATERIAL_WOOD, straight_wall(2, line_x), end_door[0].from + PANE_GAP, end_door[0].to - PANE_GAP, sill_top,
+		door_top - sill_top - PANE_GAP, 0.05f);
+	set_detail(making, DETAIL_DOOR_STUDDED);
+	// The windows: a sill between the posts either side, the glass on it
+	// (the atlas' leaded light)
+	{
+		const struct
+		{
+			wall_line_t line;
+			const opening_t *openings;
+			int count;
+			float post_spacing;
+			float first_post;
+		} walls[3] = {
+			{ straight_wall(0, line_z), front + 1, 2, 2.0f, -line_x },
+			{ straight_wall(0, -line_z), back, 4, 2.0f, -line_x },
+			{ straight_wall(2, -line_x), west, 2, 2.0f * line_z / 3.0f, -line_z },
+		};
+
+		for (int w = 0; w < 3; w++)
+		{
+			for (int o = 0; o < walls[w].count; o++)
+			{
+				const opening_t *opening = &walls[w].openings[o];
+				float middle = 0.5f * (opening->from + opening->to);
+				float bay = SDL_floorf((middle - walls[w].first_post) / walls[w].post_spacing);
+				float left = walls[w].first_post + bay * walls[w].post_spacing + 0.5f * FRAME_TIMBER;
+				float right = left + walls[w].post_spacing - FRAME_TIMBER;
+
+				add_wall_box(making, WRECK_MATERIAL_WOOD, walls[w].line, left, right, opening->bottom - 0.15f, 0.15f, 0.15f);
+				add_pane(making, walls[w].line, opening);
+				set_detail(making, DETAIL_WINDOW_LEADED_SQUARE);
+			}
+		}
+	}
 	if (making->plastered)
 	{
 		// Plaster: outside over the boards (the long walls' past the
@@ -2989,13 +3069,13 @@ static void make_longhouse(making_t *making)
 		float long_reach = line_x + outside + 0.0125f;
 		float end_reach = line_z + outside;
 
-		plaster_wall(making, straight_wall(0, line_z), 0.0f, 1.0f, outside, -long_reach, long_reach, plinth, clad_top, front, 1);
-		plaster_wall(making, straight_wall(0, -line_z), 0.0f, -1.0f, outside, -long_reach, long_reach, plinth, clad_top, NULL, 0);
-		plaster_wall(making, straight_wall(2, -line_x), -1.0f, 0.0f, outside, -end_reach, end_reach, plinth, clad_top, NULL, 0);
+		plaster_wall(making, straight_wall(0, line_z), 0.0f, 1.0f, outside, -long_reach, long_reach, plinth, clad_top, front, 3);
+		plaster_wall(making, straight_wall(0, -line_z), 0.0f, -1.0f, outside, -long_reach, long_reach, plinth, clad_top, back, 4);
+		plaster_wall(making, straight_wall(2, -line_x), -1.0f, 0.0f, outside, -end_reach, end_reach, plinth, clad_top, west, 2);
 		plaster_wall(making, straight_wall(2, line_x), 1.0f, 0.0f, outside, -end_reach, end_reach, plinth, clad_top, end_door, 1);
-		plaster_wall(making, straight_wall(0, line_z), 0.0f, -1.0f, inside, -line_x + inside, line_x - inside, plinth, walls_top, front, 1);
-		plaster_wall(making, straight_wall(0, -line_z), 0.0f, 1.0f, inside, -line_x + inside, line_x - inside, plinth, walls_top, NULL, 0);
-		plaster_wall(making, straight_wall(2, -line_x), 1.0f, 0.0f, inside, -line_z + inside, line_z - inside, plinth, walls_top, NULL, 0);
+		plaster_wall(making, straight_wall(0, line_z), 0.0f, -1.0f, inside, -line_x + inside, line_x - inside, plinth, walls_top, front, 3);
+		plaster_wall(making, straight_wall(0, -line_z), 0.0f, 1.0f, inside, -line_x + inside, line_x - inside, plinth, walls_top, back, 4);
+		plaster_wall(making, straight_wall(2, -line_x), 1.0f, 0.0f, inside, -line_z + inside, line_z - inside, plinth, walls_top, west, 2);
 		plaster_wall(making, straight_wall(2, line_x), -1.0f, 0.0f, inside, -line_z + inside, line_z - inside, plinth, walls_top, end_door, 1);
 	}
 	roof.ridge_axis = 0;

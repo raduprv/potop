@@ -661,8 +661,12 @@ static void load_plaster_pictures(wb_render_t *render, wb_world_t *world)
 		static const char *const timber[3] = { "props/textures/house_timber_color.png", "props/textures/house_timber_normal.png",
 			"props/textures/house_timber_arm.png" };
 
+		static const char *const details[3] = { "props/textures/house_details_color.png", "props/textures/house_details_normal.png",
+			"props/textures/house_details_arm.png" };
+
 		world->wood_textured = load_pictures(render, WB_PICTURES_WOOD, wood, &mean);
 		world->timber_textured = load_pictures(render, WB_PICTURES_TIMBER, timber, &mean);
+		world->details_textured = load_pictures(render, WB_PICTURES_DETAILS, details, &mean);
 	}
 }
 
@@ -723,6 +727,19 @@ static void draw_world(wb_render_t *render, const wb_world_t *world, const float
 			if (piece_touched_by_fire(piece))
 			{
 				draw_burnt_piece(render, model, p, transform, color);
+			}
+			else if (world->details_textured && world->buildings[b].cells != NULL && piece->shape == WRECK_PIECE_BOX
+				&& world->buildings[b].cells[p][2] > world->buildings[b].cells[p][0])
+			{
+				// (a door's leaf, a window's glass: its cell of the details
+				// atlas)
+				const float *cell = world->buildings[b].cells[p];
+				const float detail_placing[4] = { cell[0], cell[1], cell[2] - cell[0], WB_PLACING_DETAIL };
+
+				scale[0] = piece->half_extents.x;
+				scale[1] = piece->half_extents.y;
+				scale[2] = piece->half_extents.z;
+				wb_render_add_textured(render, WB_TEXTURED_DETAIL_BOX, position, rotation, scale, detail_placing);
 			}
 			else if (piece->shape == WRECK_PIECE_LOG)
 			{

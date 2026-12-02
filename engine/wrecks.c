@@ -412,6 +412,113 @@ static object_material_t material_of(objects_t *objects, const wrecks_look_t *lo
 	return material;
 }
 
+// A door's leaf, a window's glass: a box with a cell of the details atlas
+// (u0 v0 u1 v1) over each broad face, seen from outside, its top up the
+// box's own y (or its longer side, a box thinnest along y), a sliver of
+// the cell's edge on the narrow faces (WreckingBall's plaster.vert)
+static void make_detail_box(mesh_t *mesh, const float half[3], const float cell[4])
+{
+	int thinnest = half[0] < half[1] ? (half[0] < half[2] ? 0 : 2) : (half[1] < half[2] ? 1 : 2);
+	int up = thinnest != 1 ? 1 : (half[0] >= half[2] ? 0 : 2);
+	int across = 3 - thinnest - up;
+	static const float signs[4][2] = { { -1.0f, -1.0f }, { 1.0f, -1.0f }, { 1.0f, 1.0f }, { -1.0f, 1.0f } };
+
+	for (int axis = 0; axis < 3; axis++)
+	{
+		for (int sign = -1; sign <= 1; sign += 2)
+		{
+			int first_other = (axis + 1) % 3;
+			int second_other = (axis + 2) % 3;
+			float normal[3] = { 0.0f, 0.0f, 0.0f };
+			float tangent[3] = { 0.0f, 0.0f, 0.0f };
+			float bitangent[3];
+			float across_axis[3] = { 0.0f, 0.0f, 0.0f };
+			float corners[4][3];
+			int first = mesh->vertex_count;
+
+			normal[axis] = (float)sign;
+			tangent[first_other] = 1.0f;
+			cross_3(normal, tangent, bitangent);
+			// (seen from outside a broad face, across runs to the right)
+			across_axis[across] = 1.0f;
+			if (axis == thinnest)
+			{
+				float up_axis[3] = { 0.0f, 0.0f, 0.0f };
+				float turn[3];
+
+				up_axis[up] = 1.0f;
+				cross_3(across_axis, up_axis, turn);
+				if (dot_3(turn, normal) < 0.0f)
+				{
+					across_axis[across] = -1.0f;
+				}
+			}
+			for (int c = 0; c < 4; c++)
+			{
+				float side;
+				float down;
+
+				for (int k = 0; k < 3; k++)
+				{
+					corners[c][k] = normal[k] * half[k] + tangent[k] * signs[c][0] * half[first_other]
+						+ bitangent[k] * signs[c][1] * half[second_other];
+				}
+				down = 0.5f - 0.5f * corners[c][up] / half[up];
+				side = 0.5f + 0.5f * dot_3(corners[c], across_axis) / half[across];
+				if (axis != thinnest)
+				{
+					side = 0.015f;
+					down = axis == up ? 0.5f + 0.5f * corners[c][across] / half[across] : down;
+				}
+				add_vertex(mesh, corners[c], normal, cell[0] + side * (cell[2] - cell[0]), cell[1] + down * (cell[3] - cell[1]),
+					axis == thinnest ? across_axis : tangent);
+			}
+			mesh->indices[mesh->index_count++] = (uint16_t)first;
+			mesh->indices[mesh->index_count++] = (uint16_t)(first + 1);
+			mesh->indices[mesh->index_count++] = (uint16_t)(first + 2);
+			mesh->indices[mesh->index_count++] = (uint16_t)first;
+			mesh->indices[mesh->index_count++] = (uint16_t)(first + 2);
+			mesh->indices[mesh->index_count++] = (uint16_t)(first + 3);
+		}
+	}
+}
+
+// The details atlas' material (props/textures/house_details_*: what glows
+// after dark too, the windows' glass)
+static object_material_t details_material(objects_t *objects)
+{
+	object_material_t material;
+
+	SDL_zero(material);
+	material.texture = object_texture_cache_get(&objects->textures, "props/textures/house_details_color.png", false);
+	if (material.texture == NULL)
+	{
+		static const uint8_t color[4] = { 120, 90, 60, 255 };
+
+		material.texture = object_texture_solid(color);
+	}
+	material.normal_texture = object_texture_cache_get(&objects->textures, "props/textures/house_details_normal.png", true);
+	material.orm_texture = object_texture_cache_get(&objects->textures, "props/textures/house_details_arm.png", true);
+	material.emissive_texture = object_texture_cache_get(&objects->textures, "props/textures/house_details_emissive.png", false);
+	material.normal_texture = material.normal_texture != NULL ? material.normal_texture : object_default_texture(OBJECT_DEFAULT_NORMAL);
+	material.orm_texture = material.orm_texture != NULL ? material.orm_texture : object_default_texture(OBJECT_DEFAULT_ORM);
+	material.emissive_texture = material.emissive_texture != NULL ? material.emissive_texture : object_default_texture(OBJECT_DEFAULT_EMISSIVE);
+	material.shaded = true;
+	material.solid = true;
+	return material;
+}
+
+// A piece's cell of the details atlas, if it has one (only as it was
+// placed: a part cut off it is plain)
+static const float *piece_cell(const wrecks_building_t *building, int piece)
+{
+	if (building->cells == NULL || piece < 0 || piece >= building->placed_piece_count || building->cells[piece][2] <= building->cells[piece][0])
+	{
+		return NULL;
+	}
+	return building->cells[piece];
+}
+
 // Half a piece's length along its long axis (a log's along its X); -1 if
 // it is not long (it is not cut)
 static float piece_half_length(const wreck_piece_t *piece)
@@ -446,7 +553,7 @@ static float drawn_half_length(const wrecks_t *wrecks, float half_length, float 
 // The procedural type a piece is drawn with (made now if it is the first
 // of its shape, size and material); -1 if it cannot be. half_whole: half
 // the length of the whole piece it was cut from (0: drawn as it is)
-static int piece_type(wrecks_t *wrecks, objects_t *objects, const wreck_piece_t *piece, float half_whole)
+static int piece_type(wrecks_t *wrecks, objects_t *objects, const wreck_piece_t *piece, float half_whole, const float *cell)
 {
 	char key[OBJECT_MODEL_NAME_LENGTH];
 	// (wood thick every way, a beam or a log: the timber's look, its grain
@@ -479,6 +586,11 @@ static int piece_type(wrecks_t *wrecks, objects_t *objects, const wreck_piece_t 
 		SDL_snprintf(key, sizeof(key), "wreck:log:%s:%.3f:%.3f:%.3f", MATERIAL_NAMES[piece->material], (double)piece->radius_start,
 			(double)piece->radius_end, (double)log_half_length);
 	}
+	else if (cell != NULL)
+	{
+		SDL_snprintf(key, sizeof(key), "wreck:detail:%.3f:%.3f:%.3f:%.4f:%.4f", (double)half[0], (double)half[1], (double)half[2], (double)cell[0],
+			(double)cell[1]);
+	}
 	else
 	{
 		SDL_snprintf(key, sizeof(key), "wreck:box:%s:%.3f:%.3f:%.3f", MATERIAL_NAMES[piece->material], (double)half[0],
@@ -504,6 +616,10 @@ static int piece_type(wrecks_t *wrecks, objects_t *objects, const wreck_piece_t 
 	{
 		make_log(&mesh, piece->radius_start, piece->radius_end, log_half_length, look->texture_meters);
 	}
+	else if (cell != NULL)
+	{
+		make_detail_box(&mesh, half, cell);
+	}
 	else
 	{
 		float drawn[3] = { half[0], half[1], half[2] };
@@ -521,6 +637,7 @@ static int piece_type(wrecks_t *wrecks, objects_t *objects, const wreck_piece_t 
 	}
 	// (each shape its own place on the pictures, so like boards do not
 	// all show the same knots)
+	if (cell == NULL)
 	{
 		uint32_t hash = 2166136261u;
 		float offset[2];
@@ -537,7 +654,7 @@ static int piece_type(wrecks_t *wrecks, objects_t *objects, const wreck_piece_t 
 			mesh.vertices[v * 8 + 7] += offset[1];
 		}
 	}
-	material = material_of(objects, look, piece->material);
+	material = cell != NULL ? details_material(objects) : material_of(objects, look, piece->material);
 	type = objects_procedural_type(objects, key, mesh.vertices, mesh.tangents, (uint32_t)mesh.vertex_count, mesh.indices,
 		(uint32_t)mesh.index_count, &material);
 	SDL_free(mesh.vertices);
@@ -765,6 +882,8 @@ static void free_building(wrecks_building_t *building, objects_t *objects)
 	plaster_free(building->plaster);
 	roof_tiles_free(building->tiles);
 	wreck_skin_free(&building->skin);
+	SDL_free(building->cells);
+	building->cells = NULL;
 	if (building->model != NULL)
 	{
 		wreck_model_destroy(building->model);
@@ -859,6 +978,21 @@ int wrecks_place_at(wrecks_t *wrecks, b3WorldId world, objects_t *objects, const
 			building->tiles = roof_tiles_create(&wrecks->tiles, world, building->model, panels, panel_count);
 		}
 		SDL_free(panels);
+	}
+	// Its doors' and windows' cells of the details atlas
+	{
+		wreck_file_detail_t *details = SDL_malloc(sizeof(wreck_file_detail_t) * WRECK_PIECES_MAX);
+		int detail_count = details != NULL ? wreck_file_read_details_text(text, details, WRECK_PIECES_MAX) : 0;
+
+		building->cells = detail_count > 0 ? SDL_calloc(WRECK_PIECES_MAX, sizeof(float[4])) : NULL;
+		for (int d = 0; d < detail_count && building->cells != NULL; d++)
+		{
+			if (details[d].piece >= 0 && details[d].piece < WRECK_PIECES_MAX)
+			{
+				SDL_memcpy(building->cells[details[d].piece], details[d].cell, sizeof(float[4]));
+			}
+		}
+		SDL_free(details);
 	}
 	SDL_free(text);
 	// Its own mesh, if it has one beside it: drawn instead of its pieces
@@ -1388,7 +1522,7 @@ void wrecks_update_objects(wrecks_t *wrecks, objects_t *objects, const terrain_t
 				}
 				if (resized && index >= 0)
 				{
-					int type = piece_type(wrecks, objects, piece, building->piece_whole[p]);
+					int type = piece_type(wrecks, objects, piece, building->piece_whole[p], piece_cell(building, p));
 
 					// (drawn at one of a few lengths: often still the same)
 					if (type >= 0 && type != objects->instances[index].type)
@@ -1403,7 +1537,7 @@ void wrecks_update_objects(wrecks_t *wrecks, objects_t *objects, const terrain_t
 			if (index < 0)
 			{
 				uint64_t start = SDL_GetPerformanceCounter();
-				int type = piece_type(wrecks, objects, piece, building->piece_whole[p]);
+				int type = piece_type(wrecks, objects, piece, building->piece_whole[p], piece_cell(building, p));
 				double milliseconds = 1000.0 * (double)(SDL_GetPerformanceCounter() - start) / (double)SDL_GetPerformanceFrequency();
 
 				if (milliseconds >= 2.0)

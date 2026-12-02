@@ -500,3 +500,64 @@ int wreck_file_read_tiles_text(const char *text, const float origin[3], const fl
 {
 	return read_panels(text, "tiles", origin, turn, scale, panels, most);
 }
+
+int wreck_file_read_details_text(const char *text, wreck_file_detail_t *details, int most)
+{
+	const char *cursor = text;
+	char line[512];
+	char section[32] = "";
+	char *key;
+	char *value;
+	int unread = 0;
+	int piece = 0;
+	int count = 0;
+
+	while (count < most && next_entry(&cursor, line, sizeof(line), section, sizeof(section), &key, &value, &unread))
+	{
+		char word[32];
+		const char *rest;
+		const char *detail;
+		bool box;
+		bool known = false;
+		float numbers[10];
+		int numbers_read;
+
+		if (strcmp(section, "pieces") != 0 || (strcmp(key, "box") != 0 && strcmp(key, "log") != 0))
+		{
+			continue;
+		}
+		// (numbered as wreck_file_read numbers them: the lines it reads)
+		box = strcmp(key, "box") == 0;
+		rest = first_word(value, word, sizeof(word));
+		for (int m = 0; m < WRECK_MATERIAL_COUNT; m++)
+		{
+			known = known || same_word(word, wreck_file_material_names[m]);
+		}
+		numbers_read = read_numbers(rest, numbers, 10);
+		if (!known || (box ? numbers_read != 10 : numbers_read != 9 && numbers_read != 10))
+		{
+			continue;
+		}
+		detail = strstr(rest, "detail");
+		if (detail != NULL && read_numbers(detail + 6, details[count].cell, 4) == 4)
+		{
+			details[count++].piece = piece;
+		}
+		piece++;
+	}
+	return count;
+}
+
+int wreck_file_read_details(const char *path, wreck_file_detail_t *details, int most)
+{
+	char *text = load_text(path);
+	int count;
+
+	if (text == NULL)
+	{
+		return 0;
+	}
+	count = wreck_file_read_details_text(text, details, most);
+	free(text);
+	return count;
+}

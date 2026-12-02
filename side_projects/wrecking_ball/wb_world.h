@@ -112,6 +112,10 @@ typedef struct
 	plaster_t *plaster;                // its plaster (only looks: plaster.h), NULL if none
 	roof_tiles_t *tiles;               // its roof tiles (roof_tiles.h), NULL if none
 	float *lying_seconds;              // a tree's: each piece, how long the loose bit it is in has lain still (NULL: not a tree)
+	// Each piece placed from its file, the cell of the details atlas it is
+	// drawn with (wreck_file.h: u0 v0 u1 v1; 0 0 0 0 none), on the heap;
+	// NULL if none has one
+	float (*cells)[4];
 } wb_building_t;
 
 typedef struct
@@ -124,6 +128,7 @@ typedef struct
 	float tree_fallen_volume;          // only those this small (cubic meters: twigs and branches, not a trunk) ([trees] fallen_volume)
 	float wood_texture_meters;         // meters the wood's pictures cover, a repeat ([looks] wood_texture_meters)
 	bool wood_textured;                // the wood's pictures are on the GPU: boards drawn with them
+	bool details_textured;             // the details atlas loaded (doors, windows: wb_building_t's cells)
 	bool timber_textured;              // the timber's: beams and logs drawn with them
 	float debris_seconds;              // a shard lies about this long (each 0.3 to 1.7 times it), then sinks out of sight and goes ([looks] debris_seconds; 0: for good)
 	plaster_settings_t plaster;        // plaster's numbers ([plaster]: plaster.h; textured once its pictures are on the GPU)
