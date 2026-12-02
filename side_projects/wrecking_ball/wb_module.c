@@ -2322,16 +2322,46 @@ static void board_clad_wall(making_t *making, wall_line_t line, float outward_x,
 		float clad_to = to + reach;
 		int columns = (int)SDL_ceilf((clad_to - clad_from) / CLAD_WIDTH);
 		float width = (clad_to - clad_from) / columns;
+		// (the boards' edges, and the openings' sides: a board there is cut
+		// along the opening, so the plaster over it is held right up to it;
+		// a whole board left out, the plaster beside fell off ragged)
+		float edges[64 + 2 * 8];
+		int edge_count = 0;
 
-		for (int column = 0; column < columns; column++)
+		for (int column = 0; column <= columns && edge_count < 64; column++)
 		{
-			float left = clad_from + column * width;
-			float right = left + width;
+			edges[edge_count++] = clad_from + column * width;
+		}
+		for (int o = 0; o < opening_count && o < 8; o++)
+		{
+			edges[edge_count++] = SDL_clamp(openings[o].from, clad_from, clad_to);
+			edges[edge_count++] = SDL_clamp(openings[o].to, clad_from, clad_to);
+		}
+		for (int i = 1; i < edge_count; i++)
+		{
+			for (int j = i; j > 0 && edges[j] < edges[j - 1]; j--)
+			{
+				float swap = edges[j];
+
+				edges[j] = edges[j - 1];
+				edges[j - 1] = swap;
+			}
+		}
+		for (int column = 0; column + 1 < edge_count; column++)
+		{
+			float left = edges[column];
+			float right = edges[column + 1];
 			spans_t heights = { { clad_bottom }, { clad_top }, 1 };
+
+			// (a sliver between a board's edge and an opening's side: none)
+			if (right - left < 0.03f)
+			{
+				continue;
+			}
 
 			for (int o = 0; o < opening_count; o++)
 			{
-				if (openings[o].from < right - 0.02f && openings[o].to > left + 0.02f)
+				if (openings[o].from < right - 0.005f && openings[o].to > left + 0.005f)
 				{
 					take_out(&heights, openings[o].bottom, openings[o].top);
 				}
