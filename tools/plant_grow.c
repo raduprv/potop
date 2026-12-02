@@ -8961,7 +8961,9 @@ static void turn_x_to(vec3 direction, float turn[4])
 //   (Versions 1 and 2 had the two counts, then the two pictures; version 1
 //   no partner; versions 1 to 3 no tangent, plant or snow)
 #define WMESH_PICTURE_NAME 128
-#define CAP_SIDES 10
+#define CAP_SIDES 24
+#define END_GRAIN_SIZE 512             // the end grain's picture (NAME_end.png), pixels a side
+#define END_GRAIN_RIM 0.47f            // where its bark is: this far from its middle (of its side)
 
 typedef struct
 {
@@ -9015,6 +9017,153 @@ static uint8_t *half_atlas(const uint8_t *pixels, int size)
 		}
 	}
 	return out;
+}
+
+// The end grain's picture (a cap's, NAME_end.png): a log's end sawn
+// across, END_GRAIN_SIZE a side; the bark round it at END_GRAIN_RIM of
+// the side from its middle, the year rings inside, wobbling a little, a
+// darker heart, a few cracks out from the pith. Made, not painted
+static float grain_hash(int x, int y, uint32_t seed)
+{
+	uint32_t h = (uint32_t)x * 374761393u + (uint32_t)y * 668265263u + seed * 2246822519u;
+
+	h = (h ^ (h >> 13)) * 1274126177u;
+	return (float)((h ^ (h >> 16)) & 0xffffffu) / 16777216.0f;
+}
+
+// Smooth noise, 0..1, a cell a unit
+static float grain_noise(float x, float y, uint32_t seed)
+{
+	int cell_x = (int)floorf(x);
+	int cell_y = (int)floorf(y);
+	float fx = x - (float)cell_x;
+	float fy = y - (float)cell_y;
+	float sx = fx * fx * (3.0f - 2.0f * fx);
+	float sy = fy * fy * (3.0f - 2.0f * fy);
+	float top = grain_hash(cell_x, cell_y, seed) + (grain_hash(cell_x + 1, cell_y, seed) - grain_hash(cell_x, cell_y, seed)) * sx;
+	float bottom = grain_hash(cell_x, cell_y + 1, seed) + (grain_hash(cell_x + 1, cell_y + 1, seed) - grain_hash(cell_x, cell_y + 1, seed)) * sx;
+
+	return top + (bottom - top) * sy;
+}
+
+static float grain_smoothstep(float low, float high, float value)
+{
+	float t = fminf(fmaxf((value - low) / (high - low), 0.0f), 1.0f);
+
+	return t * t * (3.0f - 2.0f * t);
+}
+
+static bool write_end_grain(const char *path, uint32_t seed)
+{
+	const int size = END_GRAIN_SIZE;
+	const float heart[3] = { 0.52f, 0.34f, 0.20f };
+	const float sapwood[3] = { 0.80f, 0.64f, 0.44f };
+	const float inner_bark[3] = { 0.42f, 0.27f, 0.16f };
+	const float bark[3] = { 0.22f, 0.15f, 0.10f };
+	uint8_t *pixels = malloc((size_t)size * (size_t)size * 4);
+	int ring_count = 16 + (int)(seed % 7u);
+	int crack_count = 3 + (int)(seed % 3u);
+	float crack_angles[6];
+	float crack_lengths[6];
+	FILE *file;
+	bool written;
+
+	if (pixels == NULL)
+	{
+		return false;
+	}
+	for (int c = 0; c < crack_count; c++)
+	{
+		crack_angles[c] = (grain_hash(c, 7, seed) * 2.0f - 1.0f) * PI_F;
+		crack_lengths[c] = 0.25f + 0.6f * grain_hash(c, 11, seed);
+	}
+	for (int y = 0; y < size; y++)
+	{
+		for (int x = 0; x < size; x++)
+		{
+			float dx = ((float)x + 0.5f) / (float)size - 0.5f;
+			float dy = ((float)y + 0.5f) / (float)size - 0.5f;
+			float r = sqrtf(dx * dx + dy * dy) / END_GRAIN_RIM;
+			float angle = atan2f(dy, dx);
+			// (round the rings, wobbling: smooth all the way round)
+			float wobble = grain_noise(cosf(angle) * 2.5f + 7.0f, sinf(angle) * 2.5f + 7.0f, seed) - 0.5f;
+			float fine = grain_noise((float)x * 0.08f, (float)y * 0.08f, seed + 1u) - 0.5f;
+			float speck = grain_hash(x, y, seed + 2u) - 0.5f;
+			float rings = r * (1.0f + 0.08f * wobble) + 0.01f * fine;
+			float color[3];
+			uint8_t *pixel = &pixels[((size_t)y * (size_t)size + (size_t)x) * 4];
+
+			if (r > 1.0f)
+			{
+				// The bark, rough
+				float rough = 0.75f + 0.5f * grain_noise((float)x * 0.15f, (float)y * 0.15f, seed + 3u);
+
+				for (int k = 0; k < 3; k++)
+				{
+					color[k] = bark[k] * rough;
+				}
+			}
+			else if (r > 0.95f)
+			{
+				for (int k = 0; k < 3; k++)
+				{
+					color[k] = inner_bark[k] * (0.9f + 0.2f * fine);
+				}
+			}
+			else
+			{
+				// The year rings: each a light early wood, then a darker
+				// late band; the heart darker than the sapwood round it
+				float phase = rings * (float)ring_count - floorf(rings * (float)ring_count);
+				float late = grain_smoothstep(0.72f, 0.92f, phase) * (1.0f - grain_smoothstep(0.96f, 1.0f, phase));
+				float outer = grain_smoothstep(0.55f, 0.75f, r + 0.05f * wobble);
+				float shade = (1.0f - 0.3f * late) * (1.0f + 0.08f * fine + 0.05f * speck);
+
+				for (int k = 0; k < 3; k++)
+				{
+					color[k] = (heart[k] + (sapwood[k] - heart[k]) * outer) * shade;
+				}
+				// (the pith, dark)
+				if (r < 0.03f)
+				{
+					for (int k = 0; k < 3; k++)
+					{
+						color[k] *= 0.6f;
+					}
+				}
+				// The cracks out from the pith, thin, closing as they go
+				for (int c = 0; c < crack_count; c++)
+				{
+					float apart = fabsf(remainderf(angle - crack_angles[c] - 0.04f * wobble, 2.0f * PI_F));
+					float width = 2.5f * (1.0f - r / crack_lengths[c]);
+					float across = apart * r * END_GRAIN_RIM * (float)size;
+
+					if (r > 0.04f && r < crack_lengths[c] && across < width)
+					{
+						for (int k = 0; k < 3; k++)
+						{
+							color[k] *= 0.4f;
+						}
+					}
+				}
+			}
+			for (int k = 0; k < 3; k++)
+			{
+				float value = fminf(fmaxf(color[k], 0.0f), 1.0f);
+
+				pixel[k] = (uint8_t)(value * 255.0f + 0.5f);
+			}
+			pixel[3] = 255;
+		}
+	}
+	file = fopen(path, "wb");
+	written = file != NULL && stbi_write_png_to_func(write_to_file, file, size, size, 4, pixels, size * 4) != 0;
+	if (file != NULL)
+	{
+		fclose(file);
+	}
+	free(pixels);
+	return written;
 }
 
 // path with its extension (from the last dot) made another
@@ -9159,9 +9308,12 @@ static bool write_wmesh(const char *wreck_path, const plant_mesh_t *mesh, const 
 	char mesh_path[PATH_LENGTH * 2];
 	char bark_path[PATH_LENGTH * 2];
 	char foliage_path[PATH_LENGTH * 2];
-	char names[2][WMESH_PICTURE_NAME];
-	uint32_t index_counts[2];
+	char end_path[PATH_LENGTH * 2];
+	char names[3][WMESH_PICTURE_NAME];
+	uint32_t index_counts[3];
 	uint32_t header[3];
+	uint32_t *cap_indices = NULL;
+	size_t cap_count = 0;
 	size_t index_total = list_counts[0][0] + list_counts[0][1] + list_counts[1][0] + list_counts[1][1];
 	size_t vertex_capacity = mesh->vertex_count + index_total;
 	wmesh_vertex_t *vertices = calloc(vertex_capacity, sizeof(wmesh_vertex_t));
@@ -9186,6 +9338,7 @@ static bool write_wmesh(const char *wreck_path, const plant_mesh_t *mesh, const 
 	beside(wreck_path, ".wmesh", mesh_path, sizeof(mesh_path));
 	beside(wreck_path, "_bark.png", bark_path, sizeof(bark_path));
 	beside(wreck_path, "_foliage.png", foliage_path, sizeof(foliage_path));
+	beside(wreck_path, "_end.png", end_path, sizeof(end_path));
 	// Which branch each vertex of bark is on; the foliage's cards (the
 	// corners that triangles share, joined) and their middles
 	for (size_t v = 0; v < mesh->vertex_count; v++)
@@ -9361,31 +9514,29 @@ static bool write_wmesh(const char *wreck_path, const plant_mesh_t *mesh, const 
 			}
 		}
 	}
-	// A cap on each end of each log where it can part from another (a disc
-	// a little narrower than the log there, of the bark's middle), so a log
-	// that comes away is not hollow: drawn only once the two logs are apart
-	// (it would show through the bark where a branch bends). Added to the wood's
-	// triangles: the foliage's indices move along
+	// A cap on each end of each log where it can part from another, so a
+	// log that comes away is not hollow: drawn only once the two logs are
+	// apart (it would show through the bark where a branch bends). Cut
+	// clean across, as a saw cuts: its rim the bark's own round that end
+	// (the farthest of the log's branch's bark from its axis there, each
+	// way round), its picture the end grain (NAME_end.png), a material of
+	// its own
 	{
 		size_t cap_vertices = (size_t)log_count * 2 * (CAP_SIDES + 1);
-		size_t cap_indices = (size_t)log_count * 2 * CAP_SIDES * 3;
 		wmesh_vertex_t *grown = realloc(vertices, (vertex_capacity + cap_vertices) * sizeof(wmesh_vertex_t));
-		uint32_t *grown_indices = realloc(indices, (index_total + cap_indices) * sizeof(uint32_t));
 
-		if (grown == NULL || grown_indices == NULL)
+		cap_indices = malloc(((size_t)log_count * 2 * CAP_SIDES * 3 + 1) * sizeof(uint32_t));
+		if (grown == NULL || cap_indices == NULL)
 		{
 			vertices = grown != NULL ? grown : vertices;
-			indices = grown_indices != NULL ? grown_indices : indices;
 			written = false;
 			goto done;
 		}
 		vertices = grown;
-		indices = grown_indices;
-		memmove(indices + index_counts[0] + cap_indices, indices + index_counts[0], sizeof(uint32_t) * index_counts[1]);
-		written_indices = index_counts[0];
 		for (int l = 0; l < log_count; l++)
 		{
 			const wreck_log_t *log = &logs[l];
+			const plant_bone_t *bone = &mesh->bones[log->bone];
 			vec3 axis = normalized(sub(log->end, log->start));
 			vec3 side = perpendicular(axis);
 			vec3 other = cross(axis, side);
@@ -9398,10 +9549,65 @@ static bool write_wmesh(const char *wreck_path, const plant_mesh_t *mesh, const 
 				int partner = end == 0 ? (l > 0 && logs[l - 1].bone == log->bone ? l - 1 : log_parents[l])
 					: (l + 1 < log_count && logs[l + 1].bone == log->bone ? l + 1 : -1);
 				vec3 middle = end == 0 ? log->start : log->end;
-				float radius = 0.8f * (end == 0 ? log->radius_start : log->radius_end);
+				float log_radius = end == 0 ? log->radius_start : log->radius_end;
+				float window = fmaxf(log_radius, 0.08f);
 				vec3 out = end == 0 ? scale(axis, -1.0f) : axis;
+				float rim[CAP_SIDES];
+				float widest = 0.0f;
 				uint32_t first = (uint32_t)vertex_count;
 
+				if (partner < 0)
+				{
+					continue;
+				}
+				// The rim: the bark round the end, each way round its
+				// farthest from the axis (a branch's bark is a tube round
+				// it; the trunk's foot flares)
+				for (int k = 0; k < CAP_SIDES; k++)
+				{
+					rim[k] = 0.0f;
+				}
+				for (uint32_t v = bone->first_vertex; v < bone->vertex_end && v < mesh->vertex_count; v++)
+				{
+					const float *p = mesh->vertices[v].position;
+					vec3 apart = sub(v3(p[0], p[1], p[2]), middle);
+					float along = dot(apart, axis);
+					vec3 across;
+					float angle;
+					int k;
+
+					if (fabsf(along) > window)
+					{
+						continue;
+					}
+					across = sub(apart, scale(axis, along));
+					angle = atan2f(dot(across, other), dot(across, side));
+					k = (int)floorf((angle + PI_F) / (2.0f * PI_F) * (float)CAP_SIDES);
+					k = k < 0 ? 0 : (k >= CAP_SIDES ? CAP_SIDES - 1 : k);
+					rim[k] = fmaxf(rim[k], sqrtf(dot(across, across)));
+				}
+				// (those no bark fell in: from the nearest either side; none
+				// at all: the log's own)
+				for (int k = 0; k < CAP_SIDES; k++)
+				{
+					widest = fmaxf(widest, rim[k]);
+				}
+				for (int k = 0; k < CAP_SIDES; k++)
+				{
+					if (widest <= 0.0f)
+					{
+						rim[k] = log_radius;
+						continue;
+					}
+					for (int step = 1; rim[k] <= 0.0f && step < CAP_SIDES; step++)
+					{
+						float before = rim[(k - step + CAP_SIDES) % CAP_SIDES];
+						float after = rim[(k + step) % CAP_SIDES];
+
+						rim[k] = before > 0.0f && after > 0.0f ? 0.5f * (before + after) : fmaxf(before, after);
+					}
+				}
+				widest = fmaxf(widest, log_radius);
 				for (int k = 0; k <= CAP_SIDES; k++)
 				{
 					wmesh_vertex_t *vertex = &vertices[vertex_count++];
@@ -9411,11 +9617,15 @@ static bool write_wmesh(const char *wreck_path, const plant_mesh_t *mesh, const 
 
 					if (k > 0)
 					{
-						float angle = 2.0f * PI_F * (float)(k - 1) / (float)CAP_SIDES;
+						// (a bin's middle; a little past the bark, so no gap
+						// shows round it)
+						float angle = -PI_F + 2.0f * PI_F * ((float)(k - 1) + 0.5f) / (float)CAP_SIDES;
+						float radius = rim[k - 1] * 1.02f;
 
 						place = add(middle, add(scale(side, radius * cosf(angle)), scale(other, radius * sinf(angle))));
-						u += 0.08f * cosf(angle);
-						v += 0.08f * sinf(angle);
+						// (the picture's rim, its bark, on the cap's widest)
+						u += END_GRAIN_RIM * cosf(angle) * radius / (widest * 1.02f);
+						v += END_GRAIN_RIM * sinf(angle) * radius / (widest * 1.02f);
 					}
 					vertex->position[0] = place.x;
 					vertex->position[1] = place.y;
@@ -9425,8 +9635,6 @@ static bool write_wmesh(const char *wreck_path, const plant_mesh_t *mesh, const 
 					vertex->normal[2] = out.z;
 					vertex->uv[0] = u;
 					vertex->uv[1] = v;
-					// (the bark's: across the log, at its height on the
-					// plant, as thick as the trunk's foot)
 					vertex->tangent[0] = side.x;
 					vertex->tangent[1] = side.y;
 					vertex->tangent[2] = side.z;
@@ -9436,30 +9644,27 @@ static bool write_wmesh(const char *wreck_path, const plant_mesh_t *mesh, const 
 					vertex->plant[3] = 1.0f;
 					memset(vertex->snow, 0, sizeof(vertex->snow));
 					vertex->piece = (uint32_t)l;
-					vertex->partner = partner >= 0 ? (uint32_t)partner : WMESH_NONE;
-				}
-				if (partner < 0)
-				{
-					// (the vertices stay unused)
-					continue;
+					vertex->partner = (uint32_t)partner;
 				}
 				for (int k = 0; k < CAP_SIDES; k++)
 				{
 					uint32_t a = first + 1 + (uint32_t)k;
 					uint32_t b = first + 1 + (uint32_t)((k + 1) % CAP_SIDES);
 
-					// (counterclockwise seen from outside: round the axis
-					// one way at the end, the other at the start)
-					indices[written_indices++] = first;
-					indices[written_indices++] = end == 1 ? a : b;
-					indices[written_indices++] = end == 1 ? b : a;
+					// (counterclockwise seen from outside: round the axis one
+					// way at the end, the other at the start)
+					cap_indices[cap_count++] = first;
+					cap_indices[cap_count++] = end == 1 ? a : b;
+					cap_indices[cap_count++] = end == 1 ? b : a;
 				}
 			}
 		}
-		// (the foliage's indices where the caps actually written end)
-		memmove(indices + written_indices, indices + index_counts[0] + cap_indices, sizeof(uint32_t) * index_counts[1]);
-		index_counts[0] = (uint32_t)written_indices;
-		written_indices += index_counts[1];
+	}
+	// The end grain's picture
+	if (written && !write_end_grain(end_path, recipe->seed))
+	{
+		plant_error("Cannot write '%s'\n", end_path);
+		written = false;
 	}
 	// The pictures: the bark as it is, the atlas at half its size
 	{
@@ -9509,25 +9714,29 @@ static bool write_wmesh(const char *wreck_path, const plant_mesh_t *mesh, const 
 	memset(names, 0, sizeof(names));
 	snprintf(names[0], WMESH_PICTURE_NAME, "%s", file_name(bark_path));
 	snprintf(names[1], WMESH_PICTURE_NAME, "%s", file_name(foliage_path));
+	snprintf(names[2], WMESH_PICTURE_NAME, "%s", file_name(end_path));
+	index_counts[2] = (uint32_t)cap_count;
 	header[0] = 4;
 	header[1] = (uint32_t)vertex_count;
-	header[2] = 2;
+	header[2] = 3;
 	written = fwrite("WMSH", 1, 4, file) == 4 && fwrite(header, sizeof(uint32_t), 3, file) == 3;
-	for (int m = 0; m < 2 && written; m++)
+	for (int m = 0; m < 3 && written; m++)
 	{
 		written = fwrite(&index_counts[m], sizeof(uint32_t), 1, file) == 1 && fwrite(names[m], 1, WMESH_PICTURE_NAME, file) == WMESH_PICTURE_NAME;
 	}
 	written = written && fwrite(vertices, sizeof(wmesh_vertex_t), vertex_count, file) == vertex_count
-		&& fwrite(indices, sizeof(uint32_t), written_indices, file) == written_indices;
+		&& fwrite(indices, sizeof(uint32_t), written_indices, file) == written_indices
+		&& fwrite(cap_indices, sizeof(uint32_t), cap_count, file) == cap_count;
 	fclose(file);
 	if (!written)
 	{
 		plant_error("Cannot write '%s'\n", mesh_path);
 		goto done;
 	}
-	printf("Wrote %s: %zu vertices, %u wood and %u foliage triangles (and its pictures)\n", mesh_path, vertex_count, index_counts[0] / 3,
-		index_counts[1] / 3);
+	printf("Wrote %s: %zu vertices, %u wood, %u foliage and %u end triangles (and its pictures)\n", mesh_path, vertex_count,
+		index_counts[0] / 3, index_counts[1] / 3, index_counts[2] / 3);
 done:
+	free(cap_indices);
 	free(links);
 	free(vertices);
 	free(indices);

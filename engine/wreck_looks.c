@@ -284,11 +284,13 @@ static uint32_t skin_first(const wreck_looks_skin_t *gpu_skin, int material, boo
 	return first;
 }
 
-// Whether what stands of a skin is drawn as the plant it was (else with
-// the rest: wreck_skin.vert, object.frag); for a shadow map, or the camera
-static bool as_plant(const wreck_looks_t *looks, const wreck_looks_skin_t *gpu_skin, bool shadow)
+// Whether what stands of a skin's material is drawn as the plant it was
+// (its wood, the first, and its foliage; else with the rest:
+// wreck_skin.vert, object.frag: the logs' end caps); for a shadow map, or
+// the camera
+static bool as_plant(const wreck_looks_t *looks, const wreck_looks_skin_t *gpu_skin, int material, bool shadow)
 {
-	return gpu_skin->plant_type >= 0 && gpu_skin->instance != NULL
+	return gpu_skin->plant_type >= 0 && gpu_skin->instance != NULL && (material == 0 || gpu_skin->cut_out[material])
 		&& (shadow ? looks->plant_shadow_pipeline != NULL : looks->plant_pipeline != NULL && looks->plant_alpha_pipeline != NULL);
 }
 
@@ -730,7 +732,7 @@ void wreck_looks_render_shadow(const wreck_looks_t *looks, SDL_GPURenderPass *pa
 			{
 				SDL_DrawGPUIndexedPrimitives(pass, gpu_skin->loose_counts[m], 1, skin_first(gpu_skin, m, false), 0, 0);
 			}
-			if (gpu_skin->standing_counts[m] > 0 && !as_plant(looks, gpu_skin, true))
+			if (gpu_skin->standing_counts[m] > 0 && !as_plant(looks, gpu_skin, m, true))
 			{
 				SDL_DrawGPUIndexedPrimitives(pass, gpu_skin->standing_counts[m], 1, skin_first(gpu_skin, m, true), 0, 0);
 			}
@@ -745,7 +747,7 @@ void wreck_looks_render_shadow(const wreck_looks_t *looks, SDL_GPURenderPass *pa
 		SDL_GPUBufferBinding vertex_bindings[2];
 		SDL_GPUBufferBinding index_binding;
 
-		if (gpu_skin->model == NULL || gpu_skin->version < 0 || !as_plant(looks, gpu_skin, true))
+		if (gpu_skin->model == NULL || gpu_skin->version < 0 || !as_plant(looks, gpu_skin, 0, true))
 		{
 			continue;
 		}
@@ -762,7 +764,7 @@ void wreck_looks_render_shadow(const wreck_looks_t *looks, SDL_GPURenderPass *pa
 		SDL_BindGPUVertexStorageBuffers(pass, 0, &gpu_skin->poses, 1);
 		for (int m = 0; m < gpu_skin->material_count; m++)
 		{
-			if (gpu_skin->standing_counts[m] == 0)
+			if (gpu_skin->standing_counts[m] == 0 || !as_plant(looks, gpu_skin, m, true))
 			{
 				continue;
 			}
@@ -869,7 +871,7 @@ void wreck_looks_draw(wreck_looks_t *looks, SDL_GPURenderPass *pass, const rende
 		{
 			SDL_GPUTextureSamplerBinding color_binding;
 			SDL_GPUTextureSamplerBinding maps[3];
-			bool standing_here = gpu_skin->standing_counts[m] > 0 && !as_plant(looks, gpu_skin, false);
+			bool standing_here = gpu_skin->standing_counts[m] > 0 && !as_plant(looks, gpu_skin, m, false);
 
 			if (gpu_skin->pictures[m] == NULL || (gpu_skin->loose_counts[m] == 0 && !standing_here))
 			{
@@ -906,7 +908,7 @@ void wreck_looks_draw(wreck_looks_t *looks, SDL_GPURenderPass *pass, const rende
 			SDL_GPUBufferBinding vertex_bindings[2];
 			SDL_GPUBufferBinding index_binding;
 
-			if (gpu_skin->model == NULL || gpu_skin->version < 0 || !as_plant(looks, gpu_skin, false))
+			if (gpu_skin->model == NULL || gpu_skin->version < 0 || !as_plant(looks, gpu_skin, 0, false))
 			{
 				continue;
 			}
@@ -929,7 +931,7 @@ void wreck_looks_draw(wreck_looks_t *looks, SDL_GPURenderPass *pass, const rende
 			SDL_BindGPUVertexStorageBuffers(pass, 0, &gpu_skin->poses, 1);
 			for (int m = 0; m < gpu_skin->material_count; m++)
 			{
-				if (gpu_skin->standing_counts[m] == 0 || gpu_skin->cut_out[m] != (kind == 1))
+				if (gpu_skin->standing_counts[m] == 0 || gpu_skin->cut_out[m] != (kind == 1) || !as_plant(looks, gpu_skin, m, false))
 				{
 					continue;
 				}
