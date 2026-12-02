@@ -1242,6 +1242,7 @@ static void rebuild_group(wreck_model_t *model, int old_group_index)
 	b3Vec3 old_angular_velocity = b3Body_GetAngularVelocity(old_group.body);
 	int member_count = 0;
 	int part_count = 0;
+	int kept_part = -1;
 	int i;
 
 	for (i = 0; i < model->piece_count; i++)
@@ -1277,11 +1278,79 @@ static void rebuild_group(wreck_model_t *model, int old_group_index)
 		return;
 	}
 
-	b3DestroyBody(old_group.body);
+	// The largest part on the old footing keeps the body: the shapes of
+	// the pieces that left are taken off it, and those of pieces that
+	// were cut (shorter now, or new) made anew. Making a whole body anew
+	// with hundreds of shapes for every piece that comes off a building
+	// is what a collapse spent its time on.
+	for (i = 0; i < part_count; i++)
+	{
+		const wreck_group_t *group = &model->groups[group_parts[i]];
+
+		if (group->anchored == old_group.anchored && (kept_part < 0 || group->piece_count > model->groups[group_parts[kept_part]].piece_count))
+		{
+			kept_part = i;
+		}
+	}
+	if (kept_part >= 0)
+	{
+		static b3ShapeId shapes[WRECK_PIECES_MAX];
+		static bool has_shape[WRECK_PIECES_MAX];
+		int kept_group = group_parts[kept_part];
+		int shape_count = b3Body_GetShapes(old_group.body, shapes, WRECK_PIECES_MAX);
+
+		for (i = 0; i < member_count; i++)
+		{
+			has_shape[group_members[i]] = false;
+		}
+		for (i = 0; i < shape_count; i++)
+		{
+			int piece_index = (int)(intptr_t)b3Shape_GetUserData(shapes[i]) - 1;
+
+			if (piece_index < 0 || piece_index >= model->piece_count || model->pieces[piece_index].group != kept_group || model->pieces[piece_index].shape_stale)
+			{
+				b3DestroyShape(shapes[i], false);
+			}
+			else
+			{
+				has_shape[piece_index] = true;
+			}
+		}
+		for (i = 0; i < member_count; i++)
+		{
+			if (model->pieces[group_members[i]].group == kept_group && !has_shape[group_members[i]])
+			{
+				add_piece_shape(model, old_group.body, group_members[i]);
+			}
+		}
+		model->groups[kept_group].body = old_group.body;
+		model->groups[kept_group].linear_velocity_before_step = old_group.linear_velocity_before_step;
+		model->groups[kept_group].angular_velocity_before_step = old_group.angular_velocity_before_step;
+		model->groups[kept_group].rebuilt = true;
+		if (!old_group.anchored)
+		{
+			// (Its center is elsewhere now: it goes as that point of the
+			// body went)
+			b3Body_ApplyMassFromShapes(old_group.body);
+			b3Body_SetLinearVelocity(old_group.body, b3Add(old_linear_velocity, b3Cross(old_angular_velocity, b3Sub(b3Body_GetWorldCenter(old_group.body), old_center))));
+		}
+	}
+	else
+	{
+		b3DestroyBody(old_group.body);
+	}
+	for (i = 0; i < member_count; i++)
+	{
+		model->pieces[group_members[i]].shape_stale = false;
+	}
 	for (i = 0; i < part_count; i++)
 	{
 		wreck_group_t *group = &model->groups[group_parts[i]];
 
+		if (i == kept_part)
+		{
+			continue;
+		}
 		create_group_body(model, group_parts[i], frame);
 		group->rebuilt = true;
 		if (!group->anchored && !old_group.anchored)
@@ -1884,6 +1953,7 @@ static void cut_piece(wreck_model_t *model, int piece_index, float position)
 	model->piece_count++;
 	model->cut_count++;
 	model->groups[piece->group].reshaped = true;
+	model->pieces[piece_index].shape_stale = true;
 	model->group_dirty[piece->group] = true;
 	model->any_group_dirty = true;
 	model->support_dirty = true;

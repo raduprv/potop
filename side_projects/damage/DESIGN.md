@@ -1047,6 +1047,12 @@ What was left unbalanced was 0.03 to 1.5 % of the load, in those pieces.
   next step is still the same. 32000 rounds, no pass given up.
 - `support_tolerance`, 0.001 instead of 0.0001: 19000 rounds, the house
   comes down much the same. (0.01: 15000.)
+- When a group split, its body was destroyed and one made for every
+  part, with all their shapes: for a wall that loses a board, the whole
+  wall again. The largest part on the same footing now keeps the body;
+  the shapes of the pieces that left are taken off it and those of cut
+  pieces made anew. Regrouping in that collapse: 116 ms in all before,
+  20 ms after.
 
 ## Steps
 

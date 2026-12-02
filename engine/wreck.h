@@ -269,6 +269,7 @@ typedef struct
 	uint32_t color;
 	float mass;                        // kilograms
 	bool crushed;                      // crushed by what lay on it or broken by hits: its links broke and it is gone
+	bool shape_stale;                  // it was cut: the shape it has in its body is of what it was before
 	float pressed;                     // how hard it is pressed, newtons a square meter: all that presses on it over all the area it is pressed on, from the last support pass (against its material's crush)
 	float hit_points_left;             // what is left of it against hits: 1 whole, 0 no more
 	int long_axis;                     // which of its own axes (0 x, 1 y, 2 z) it is long along; -1: it is not long
