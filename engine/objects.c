@@ -139,6 +139,7 @@ void objects_set_owner_touches(objects_t *objects, int instance_index, bool owne
 	if (instance_index >= 0 && instance_index < objects->instance_count)
 	{
 		objects->instances[instance_index].owner_touches = owner_touches ? 1 : 0;
+		objects->loose_serial++;
 		touch_slot(objects, objects->instances[instance_index].gpu_slot);
 	}
 }
@@ -755,6 +756,7 @@ static void release_tables_keeping(objects_t *objects, bool keep_pool)
 	objects->shadow_batch_count = 0;
 	objects->building_batch_count = 0;
 	objects->farthest_draw_type_count = -1;
+	objects->loose_valid = false;
 	objects->gpu_tables_ready = false;
 }
 
@@ -1306,6 +1308,8 @@ void objects_destroy(objects_t *objects)
 	SDL_free(objects->model_used);
 	SDL_free(objects->window_types);
 	SDL_free(objects->type_reaches);
+	SDL_free(objects->loose_models);
+	SDL_free(objects->loose_blanket);
 	SDL_free(objects->window_ids);
 	for (int p = 0; p < 3; p++)
 	{
@@ -2428,6 +2432,7 @@ bool objects_retype(objects_t *objects, int index, int type)
 
 		mark_shadows_dirty(objects, instance->type);
 		instance->type = type;
+		objects->loose_serial++;
 		// (its new type has windows and its old had none: among those
 		// with windows now)
 		if (!had_windows)
@@ -4217,6 +4222,68 @@ static void dispatch_cull(objects_t *objects, SDL_GPUCommandBuffer *command_buff
 
 // The slots of the objects that changed go up (in batches), and the
 // record buffers grow with the slots
+static void mark_type_models(const objects_t *objects, uint8_t *table, int type_index);
+
+// What is kept of the loose objects after the cells (objects.h), made
+// again if they, a type of theirs or the models changed. False: not kept
+// (no grid, no memory); they are then gone over one by one as before
+static bool refresh_loose(objects_t *objects)
+{
+	int cell_count = objects->grid_size * objects->grid_size;
+	int first;
+	int last;
+
+	if (objects->grid_first == NULL || objects->grid_dirty || objects->model_count <= 0)
+	{
+		return false;
+	}
+	if (objects->loose_valid && objects->loose_generation == objects->generation && objects->loose_serial_kept == objects->loose_serial
+		&& objects->loose_model_count == objects->model_count && objects->loose_type_count == objects->types.type_count)
+	{
+		return true;
+	}
+	first = objects->grid_first[cell_count];
+	last = objects->grid_first[cell_count + 1];
+	objects->loose_valid = false;
+	if (objects->loose_model_count != objects->model_count || objects->loose_models == NULL)
+	{
+		uint8_t *grown = SDL_realloc(objects->loose_models, (size_t)objects->model_count);
+
+		if (grown == NULL)
+		{
+			return false;
+		}
+		objects->loose_models = grown;
+	}
+	if (objects->loose_capacity < last - first || objects->loose_blanket == NULL)
+	{
+		int *grown = SDL_realloc(objects->loose_blanket, sizeof(int) * (size_t)SDL_max(last - first, 1));
+
+		if (grown == NULL)
+		{
+			return false;
+		}
+		objects->loose_blanket = grown;
+		objects->loose_capacity = SDL_max(last - first, 1);
+	}
+	SDL_memset(objects->loose_models, 0, (size_t)objects->model_count);
+	objects->loose_blanket_count = 0;
+	for (int k = first; k < last; k++)
+	{
+		mark_type_models(objects, objects->loose_models, objects->instances[k].type);
+		if (!objects->instances[k].owner_touches)
+		{
+			objects->loose_blanket[objects->loose_blanket_count++] = k;
+		}
+	}
+	objects->loose_generation = objects->generation;
+	objects->loose_serial_kept = objects->loose_serial;
+	objects->loose_model_count = objects->model_count;
+	objects->loose_type_count = objects->types.type_count;
+	objects->loose_valid = true;
+	return true;
+}
+
 static bool flush_slots(objects_t *objects)
 {
 	if (objects->slot_count == 0)
@@ -4229,11 +4296,23 @@ static bool flush_slots(objects_t *objects)
 	{
 		int cell_count = objects->grid_size * objects->grid_size;
 
-		for (int k = objects->grid_first[cell_count]; k < objects->grid_first[cell_count + 1]; k++)
+		// (those after the cells from what is kept of them: thousands of a
+		// broken building's pieces not gone over to find the few others)
+		if (refresh_loose(objects))
 		{
-			if (!objects->instances[k].owner_touches)
+			for (int n = 0; n < objects->loose_blanket_count; n++)
 			{
-				touch_slot(objects, objects->instances[k].gpu_slot);
+				touch_slot(objects, objects->instances[objects->loose_blanket[n]].gpu_slot);
+			}
+		}
+		else
+		{
+			for (int k = objects->grid_first[cell_count]; k < objects->grid_first[cell_count + 1]; k++)
+			{
+				if (!objects->instances[k].owner_touches)
+				{
+					touch_slot(objects, objects->instances[k].gpu_slot);
+				}
 			}
 		}
 		for (int n = 0; n < objects->stray_count; n++)
@@ -5001,9 +5080,20 @@ static uint32_t find_cells(objects_t *objects, pass_t pass, const frustum_t *fru
 	// The free objects (culled one by one on the GPU) all counted in view
 	if (in_view != NULL)
 	{
-		for (int k = objects->grid_first[cell_count]; k < objects->grid_first[cell_count + 1]; k++)
+		// (those after the cells from what is kept of them)
+		if (refresh_loose(objects))
 		{
-			mark_type_models(objects, in_view, objects->instances[k].type);
+			for (int m = 0; m < objects->model_count; m++)
+			{
+				in_view[m] |= objects->loose_models[m];
+			}
+		}
+		else
+		{
+			for (int k = objects->grid_first[cell_count]; k < objects->grid_first[cell_count + 1]; k++)
+			{
+				mark_type_models(objects, in_view, objects->instances[k].type);
+			}
 		}
 		for (int n = 0; n < objects->stray_count; n++)
 		{

@@ -449,6 +449,23 @@ typedef struct
 	int windows_minute;                // the minute it last did (-1: never)
 	int windows_cursor;                // the pass over the objects with windows: the next one (OBJECTS_WINDOWS_PER_FRAME a frame)
 	bool windows_pass;                 // under way
+	// The loose objects the last sort left after the cells (nearly all of
+	// them a broken building's pieces, lying still), gone over once and
+	// kept till they change, not before every pass's culling
+	// (refresh_loose): the models their types are drawn with, and the ones
+	// among them whose slot goes up every frame (no owner tells of their
+	// moves). As of generation, loose_serial (a type or an owner changed)
+	// and this many models and types
+	uint8_t *loose_models;
+	int *loose_blanket;
+	int loose_blanket_count;
+	int loose_capacity;
+	int loose_model_count;
+	int loose_type_count;
+	uint32_t loose_generation;
+	uint32_t loose_serial;
+	uint32_t loose_serial_kept;
+	bool loose_valid;
 	// By type: how far its model's box goes from its foot, for the rays'
 	// first test (-1: no model; -2: not worked out yet; type_reach)
 	float *type_reaches;
