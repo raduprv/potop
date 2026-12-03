@@ -835,6 +835,9 @@ void explosives_update(explosives_t *explosives, session_t *session, world_t *wo
 				grenade->wreck_body = world->physics.bodies[instance->body].id;
 				grenade->wreck_projectile = true;
 				wrecks_add_projectile(&world->wrecks, grenade->wreck_body, type->size_meters * 0.5f);
+				// (and what it will strike or blow up made ready now, the
+				// frames before it gets there)
+				wrecks_foresee(&world->wrecks, world->physics.world, &world->objects, &world->terrain, grenade->wreck_body, type->kilograms);
 			}
 			if (grenade->has_last_velocity)
 			{

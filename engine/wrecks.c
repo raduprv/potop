@@ -1400,6 +1400,8 @@ int wrecks_place_at(wrecks_t *wrecks, b3WorldId world, objects_t *objects, const
 			building->plant_type = t;
 		}
 	}
+	building->placed_plaster = plaster_left(building->plaster);
+	building->placed_tiles = roof_tiles_on_roof(building->tiles);
 	wake_building(wrecks, building);
 	for (int p = 0; p < building->placed_piece_count; p++)
 	{
@@ -1836,6 +1838,15 @@ void wrecks_after_step(wrecks_t *wrecks, float step_seconds)
 			}
 			if (wrecks->seconds >= building->settle_until)
 			{
+				// (put up for an object and nothing of it touched since: the
+				// object again, at the next wrecks_update_objects)
+				if (building->replaced_object && !building->wet && !building->model->any_fire && building->model->piece_changes == 0
+					&& building->model->broken_link_count == 0 && building->model->cut_count == 0
+					&& plaster_left(building->plaster) == building->placed_plaster && roof_tiles_on_roof(building->tiles) == building->placed_tiles)
+				{
+					building->reverting = true;
+					continue;
+				}
 				put_to_rest(wrecks, building);
 				// (and frozen where it lies, a few bodies a step; not in
 				// water, which may go from under what floats without
@@ -1921,6 +1932,30 @@ void wrecks_update_objects(wrecks_t *wrecks, objects_t *objects, const terrain_t
 
 		if (!building->used)
 		{
+			continue;
+		}
+		// (put up for an object, at rest with nothing of it touched: the
+		// object back in its place)
+		if (building->reverting)
+		{
+			int type = building->plant_type;
+			char name[sizeof(building->name)];
+			float x = building->origin[0];
+			float z = building->origin[2];
+			float yaw = building->yaw_radians;
+			float scale = building->scale;
+			int group = building->replaced_group;
+			float lift = building->replaced_lift;
+
+			SDL_strlcpy(name, building->name, sizeof(name));
+			free_building(building, objects);
+			wrecks->looks_generation++;
+			if (type >= 0 && type < objects->types.type_count)
+			{
+				objects_add_lifted(objects, terrain, type, x, z, yaw, scale, group, lift);
+			}
+			SDL_Log("Wrecks: %s untouched: the %s it replaced put back", name, type >= 0 && type < objects->types.type_count
+				? objects->types.types[type].name : "object");
 			continue;
 		}
 		// (frozen with too little of it standing: dead. Its pieces'
@@ -2420,9 +2455,87 @@ int wrecks_replace_plant(wrecks_t *wrecks, b3WorldId world, objects_t *objects, 
 	{
 		SDL_Log("Wrecks: a %s replaced by its wreck (%s)", type->name, name);
 		wrecks->buildings[number].plant_type = object->type;
+		wrecks->buildings[number].replaced_object = true;
+		wrecks->buildings[number].replaced_group = object->group;
+		wrecks->buildings[number].replaced_lift = object->lift_meters;
 		objects_kill(objects, instance);
 	}
 	return number;
+}
+
+void wrecks_foresee(wrecks_t *wrecks, b3WorldId world, objects_t *objects, const terrain_t *terrain, b3BodyId body, float kilograms)
+{
+	b3Vec3 position;
+	b3Vec3 velocity;
+	b3Vec3 gravity;
+	float mass;
+	float end[3];
+
+	if (!b3Body_IsValid(body))
+	{
+		return;
+	}
+	position = b3ToVec3(b3Body_GetPosition(body));
+	velocity = b3Body_GetLinearVelocity(body);
+	gravity = b3World_GetGravity(world);
+	mass = b3Body_GetMass(body);
+	for (float seconds = 0.0f; seconds < WRECKS_FORESEE_SECONDS; seconds += WRECKS_FORESEE_STEP_SECONDS)
+	{
+		b3Vec3 next = b3Add(position, b3Add(b3MulSV(WRECKS_FORESEE_STEP_SECONDS, velocity),
+			b3MulSV(0.5f * WRECKS_FORESEE_STEP_SECONDS * WRECKS_FORESEE_STEP_SECONDS, gravity)));
+		b3Vec3 along = b3Sub(next, position);
+		float length = b3Length(along);
+		object_ray_hit_t hits[8];
+		int hit_count;
+		int plant = -1;
+		float plant_distance = length;
+
+		if (length < 1e-4f)
+		{
+			break;
+		}
+		hit_count = objects_raycast(objects, vec3_make(position.x, position.y, position.z),
+			vec3_make(along.x / length, along.y / length, along.z / length), length, OBJECTS_RAY_ALL, hits, 8);
+		for (int k = 0; k < hit_count; k++)
+		{
+			const object_instance_t *object = &objects->instances[hits[k].instance];
+
+			if (hits[k].distance < plant_distance && (object->state & OBJECT_STATE_DEAD) == 0 && object->type >= 0
+				&& object->type < objects->types.type_count && objects->types.types[object->type].wreck[0] != '\0')
+			{
+				plant = hits[k].instance;
+				plant_distance = hits[k].distance;
+			}
+		}
+		// (struck as hard as would replace it then: replaced now)
+		if (plant >= 0)
+		{
+			if (mass * b3Length(velocity) >= wrecks->plant_impulse)
+			{
+				SDL_Log("Wrecks: a thrown thing will strike a %s in %.2f s: its wreck put up ahead",
+					objects->types.types[objects->instances[plant].type].name, (double)seconds);
+				wrecks_replace_plant(wrecks, world, objects, terrain, plant);
+			}
+			position = b3Add(position, b3MulSV(plant_distance / length, along));
+			break;
+		}
+		position = next;
+		velocity = b3Add(velocity, b3MulSV(WRECKS_FORESEE_STEP_SECONDS, gravity));
+		// (come down)
+		if (position.y <= terrain_sample_height_meters(terrain, position.x, position.z))
+		{
+			break;
+		}
+	}
+	// (a charge: what it would break where it comes down, as near as that
+	// is known; what it does break is seen to again as it goes off)
+	if (kilograms > 0.0f)
+	{
+		end[0] = position.x;
+		end[1] = position.y;
+		end[2] = position.z;
+		wrecks_blast_plants(wrecks, world, objects, terrain, end, kilograms);
+	}
 }
 
 void wrecks_hit_plant(wrecks_t *wrecks, b3WorldId world, objects_t *objects, const terrain_t *terrain, int instance, float impulse)

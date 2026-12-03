@@ -62,6 +62,8 @@
 #define WRECKS_LOOK_TIMBER WRECK_MATERIAL_COUNT // wrecks_t's looks: a beam's or a log's, after the materials'
 #define WRECKS_LOOKS (WRECK_MATERIAL_COUNT + 1)
 #define WRECKS_BEAM_HALF_THICKNESS 0.035f // a wooden box at least 7 cm thick every way is a beam (the timber's look), thinner a board (WreckingBall's)
+#define WRECKS_FORESEE_SECONDS 6.0f        // a thrown thing's way is followed this long ahead
+#define WRECKS_FORESEE_STEP_SECONDS 0.05f  // (in steps of this)
 #define WRECKS_FREEZE_BODIES_A_STEP 64     // [rest] freeze: this many loose bodies made static a step
 #define WRECKS_FOOTPRINT_MARGIN_METERS 1.0f // round where a building stood, for a hit to thaw it
 #define WRECKS_STANDING_NONE_SHARE 0.01f   // under this share of its mass standing, a building is all down
@@ -147,6 +149,17 @@ typedef struct
 	// wreck it is, or the plant it replaced), -1 none: what stands of its
 	// own mesh drawn as that plant (wreck_looks.c)
 	int plant_type;
+	// Put up in place of an object (wrecks_replace_plant): that object's
+	// layout group and lift, to put it back if nothing of the building is
+	// touched by the time it rests (reverting: at the next
+	// wrecks_update_objects); and how much plaster and how many tiles it
+	// was put up with
+	bool replaced_object;
+	bool reverting;
+	int replaced_group;
+	float replaced_lift;
+	int placed_plaster;
+	int placed_tiles;
 	float scale;                                // as placed (1: the file's meters)
 	float origin[3];                            // where its frame was put (its foot)
 	float yaw_radians;                          // and turned
@@ -351,6 +364,13 @@ void wrecks_hit_plant(wrecks_t *wrecks, b3WorldId world, objects_t *objects, con
 // a wreck in the way first replaced by it. Whether anything was cut
 bool wrecks_cut(wrecks_t *wrecks, b3WorldId world, objects_t *objects, const terrain_t *terrain, const float origin[3], const float direction[3],
 	float reach);
+// A thing just thrown (a ball, a grenade), told of as it leaves the hand:
+// the object with a wreck it will strike first, by its speed and gravity,
+// is replaced by its wreck now, the frames before it gets there, not in
+// the step it strikes; and so are those a charge of kilograms would break
+// where it comes down (0: it is no charge). A guess: what it misses rests
+// untouched and is put back as the object it was
+void wrecks_foresee(wrecks_t *wrecks, b3WorldId world, objects_t *objects, const terrain_t *terrain, b3BodyId body, float kilograms);
 // A blast's push on the plants with a wreck round it: those it pushes hard
 // enough replaced by theirs (call it before wrecks_blast, which then
 // breaks them)
