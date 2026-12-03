@@ -1034,7 +1034,8 @@ static bool write_file(const char *path, const shell_settings_t *settings, const
 	// (as the game's pieces: barely any; 0 would be the buildings' own)
 	header.moss = 0.0001f;
 	header.lichen = 0.0001f;
-	for (int k = 0; k < 3 && mesh->lod_index_counts[0] > 0; k++)
+	// (level 1 the tiles themselves: none off; the rows SHELL_ROWS_ERROR)
+	for (int k = 1; k < 3 && mesh->lod_index_counts[0] > 0; k++)
 	{
 		header.lod_errors[k] = SHELL_ROWS_ERROR;
 	}
@@ -1065,6 +1066,10 @@ static bool write_file(const char *path, const shell_settings_t *settings, const
 		{
 			material.flags = OBJECT_MATERIAL_PASSABLE;
 		}
+		else
+		{
+			material.flags = OBJECT_MATERIAL_PASSABLE | OBJECT_MATERIAL_AGED;
+		}
 		if (m == SHELL_TILES && mesh->lod_index_counts[0] > 0)
 		{
 			material.flags |= OBJECT_MATERIAL_LODS | OBJECT_MATERIAL_LOD_MESHES;
@@ -1072,10 +1077,6 @@ static bool write_file(const char *path, const shell_settings_t *settings, const
 			{
 				material.lod_index_count[k] = (uint32_t)mesh->lod_index_counts[k];
 			}
-		}
-		else
-		{
-			material.flags = OBJECT_MATERIAL_PASSABLE | OBJECT_MATERIAL_AGED;
 		}
 		// (a factor on white where there is no picture: the game's glass,
 		// as its pieces' plain color)
@@ -1608,7 +1609,7 @@ bool wb_shell_write(const char *wreck_path, const char *pobj_path, const char *g
 		}
 		mesh.vertices = SDL_malloc(sizeof(object_file_vertex_t) * (size_t)((kept + rows_kept) * 3 + shell->collision_count * 24 + 1));
 		mesh.weathering = SDL_malloc(sizeof(object_file_weathering_vertex_t) * (size_t)((kept + rows_kept) * 3 + shell->collision_count * 24 + 1));
-		mesh.indices = SDL_malloc(sizeof(uint32_t) * (size_t)((kept + 3 * rows_kept) * 3 + shell->collision_count * 36 + 1));
+		mesh.indices = SDL_malloc(sizeof(uint32_t) * (size_t)((2 * kept + 2 * rows_kept) * 3 + shell->collision_count * 36 + 1));
 		mesh.lookup_size = 1;
 		while (mesh.lookup_size < 2 * ((kept + rows_kept) * 3 + shell->collision_count * 24 + 1))
 		{
@@ -1644,13 +1645,22 @@ bool wb_shell_write(const char *wreck_path, const char *pobj_path, const char *g
 				}
 			}
 			mesh.index_counts[m] = mesh.index_count - mesh.first_index[m];
-			// (the tiles' levels of detail right after their own: the rows,
-			// the same at each of the game's three levels)
-			for (int level = 0; level < 3 && m == SHELL_TILES; level++)
+			// (the tiles' levels of detail right after their own: level 1
+			// their own again, levels 2 and 3 the rows. The near shadow map
+			// draws level 1 at least: the rows' straight feet, a hair over
+			// the tiles' round ones, shaded the tiles near by in squares)
+			for (int level = 0; level < 3 && m == SHELL_TILES && rows_kept > 0; level++)
 			{
 				int level_first = mesh.index_count;
 
-				for (int c = 0; c < shell->candidate_count; c++)
+				if (level == 0)
+				{
+					for (int i = mesh.first_index[m]; i < level_first; i++)
+					{
+						mesh.indices[mesh.index_count++] = mesh.indices[i];
+					}
+				}
+				for (int c = 0; c < shell->candidate_count && level > 0; c++)
 				{
 					if (shell->candidates[c].material != m || shell->candidates[c].level == 0)
 					{
