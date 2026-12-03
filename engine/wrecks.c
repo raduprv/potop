@@ -762,6 +762,12 @@ static int piece_type(wrecks_t *wrecks, objects_t *objects, const wreck_piece_t 
 	SDL_free(mesh.tangents);
 	SDL_free(mesh.indices);
 	cache_type(wrecks, key, type);
+	// TEMPORARY: which models are still made one at a time (a building's
+	// whole pieces as it comes, and whatever the lengths made ahead miss)
+	if (!wrecks->making_ahead)
+	{
+		SDL_Log("Wrecks: a model not made ahead: %s", key);
+	}
 	return type;
 }
 
@@ -848,10 +854,12 @@ static void make_cut_lengths(wrecks_t *wrecks, objects_t *objects, const wrecks_
 			wreck_piece_t cut = *piece;
 
 			(&cut.half_extents.x)[piece->long_axis] = step_half_length(wrecks, steps);
+			wrecks->making_ahead = true;
 			if (piece_type(wrecks, objects, &cut, 0.0f, NULL) >= 0)
 			{
 				made++;
 			}
+			wrecks->making_ahead = false;
 		}
 		wrecks->profiles[profile].steps_made = SDL_max(wrecks->profiles[profile].steps_made, longest);
 	}
