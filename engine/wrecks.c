@@ -553,11 +553,13 @@ static float piece_half_length(const wreck_piece_t *piece)
 	{
 		return piece->half_length;
 	}
-	if (piece->long_axis < 0)
+	// (along what the whole piece was long along: a part of it cut short,
+	// long no more by the model, is still drawn as a length of that piece)
+	if (piece->whole_axis < 0)
 	{
 		return -1.0f;
 	}
-	return (&piece->half_extents.x)[piece->long_axis];
+	return (&piece->half_extents.x)[piece->whole_axis];
 }
 
 // Half of steps cut steps' length (the one sum, made and looked for alike)
@@ -690,7 +692,7 @@ static int piece_type(wrecks_t *wrecks, objects_t *objects, const wreck_piece_t 
 		}
 		else
 		{
-			half[piece->long_axis] = drawn;
+			half[piece->whole_axis] = drawn;
 		}
 	}
 	piece_key(piece, half, log_half_length, cell, key, sizeof(key));
@@ -1927,11 +1929,6 @@ void wrecks_update_objects(wrecks_t *wrecks, objects_t *objects, const terrain_t
 		{
 			continue;
 		}
-		// The pieces cut shorter this step (a piece cut off one of them is
-		// part of the same whole piece)
-		int cut_pieces[WRECK_PIECES_MAX];
-		int cut_count = 0;
-
 		for (int p = 0; p < model->piece_count; p++)
 		{
 			const wreck_piece_t *piece = &model->pieces[p];
@@ -1946,39 +1943,11 @@ void wrecks_update_objects(wrecks_t *wrecks, objects_t *objects, const terrain_t
 			{
 				continue;
 			}
-			// Cut off another piece this step: the same whole piece as it
-			// (the one of its material and its width; cut off after it, so
-			// numbered after it)
+			// Cut off another piece this step: of the whole piece the model
+			// says it came from
 			if (p >= building->placed_piece_count && building->piece_whole[p] <= 0.0f && building->piece_objects[p] == 0)
 			{
-				building->piece_whole[p] = half_length;
-				for (int c = 0; c < cut_count; c++)
-				{
-					const wreck_piece_t *other = &model->pieces[cut_pieces[c]];
-					bool same;
-
-					if (other->shape != piece->shape || other->material != piece->material)
-					{
-						continue;
-					}
-					if (piece->shape == WRECK_PIECE_LOG)
-					{
-						same = SDL_fabsf(other->radius_start - piece->radius_start) < 0.001f || SDL_fabsf(other->radius_end - piece->radius_end) < 0.001f;
-					}
-					else
-					{
-						same = piece->long_axis >= 0 && other->long_axis == piece->long_axis;
-						for (int k = 0; same && k < 3; k++)
-						{
-							same = k == piece->long_axis || SDL_fabsf((&other->half_extents.x)[k] - (&piece->half_extents.x)[k]) < 0.001f;
-						}
-					}
-					if (same)
-					{
-						building->piece_whole[p] = building->piece_whole[cut_pieces[c]];
-						break;
-					}
-				}
+				building->piece_whole[p] = piece->whole_half_length > 0.0f ? piece->whole_half_length : half_length;
 			}
 			// Gone (crushed, broken by hits, or a cut piece too short to
 			// draw): its object with it
@@ -2005,10 +1974,6 @@ void wrecks_update_objects(wrecks_t *wrecks, objects_t *objects, const terrain_t
 				SDL_memcpy(building->piece_sizes[p], size, sizeof(size));
 				// Cut in two: the part that kept its number is shorter, and
 				// somewhere else in its body (its object of its new size)
-				if (resized && building->piece_whole[p] > 0.0f && cut_count < WRECK_PIECES_MAX)
-				{
-					cut_pieces[cut_count++] = p;
-				}
 				if (resized && index >= 0)
 				{
 					int type = piece_type(wrecks, objects, piece, building->piece_whole[p], piece_cell(building, p));

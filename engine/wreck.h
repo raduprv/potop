@@ -281,6 +281,11 @@ typedef struct
 	float pressed;                     // how hard it is pressed, newtons a square meter: all that presses on it over all the area it is pressed on, from the last support pass (against its material's crush)
 	float hit_points_left;             // what is left of it against hits: 1 whole, 0 no more
 	int long_axis;                     // which of its own axes (0 x, 1 y, 2 z) it is long along; -1: it is not long
+	// The whole piece it is, or was cut from (a part cut short may be long
+	// no more, long_axis -1: these stay): the axis that one was long along
+	// (-1: it was not), and half its length along it
+	int whole_axis;
+	float whole_half_length;
 	float bent;                        // how many times what it bears it is bent, from the last support pass
 	float gas_push_left;               // of the same blast's gas, what is still to push the piece, as a part of the blast's strength
 	float blast_push_left;             // of the blast being worked out, the part of its push that came on after the piece came loose

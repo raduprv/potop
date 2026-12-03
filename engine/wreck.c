@@ -739,6 +739,9 @@ static void measure_piece(const wreck_model_t *model, wreck_piece_t *piece)
 		}
 	}
 	piece->long_axis = half_sizes[longest] >= model->settings.long_ratio * widest_across ? longest : -1;
+	// (a whole piece's own; cut_piece puts back what its parts came from)
+	piece->whole_axis = piece->long_axis;
+	piece->whole_half_length = half_sizes[longest];
 	// (Its slices for the fire, all cold and whole: a piece made by a cut
 	// gets the state of what it was cut from afterwards, in cut_piece)
 	piece->fire_slice_count = 1;
@@ -876,6 +879,7 @@ static int add_piece(wreck_model_t *model, wreck_piece_shape_t shape, b3Vec3 pos
 	piece->color = color;
 	piece->hit_points_left = 1.0f;
 	piece->long_axis = -1;
+	piece->whole_axis = -1;
 	return model->piece_count++;
 }
 
@@ -1995,6 +1999,10 @@ static void cut_piece(wreck_model_t *model, int piece_index, float position)
 	}
 	measure_piece(model, piece);
 	measure_piece(model, other_part);
+	piece->whole_axis = whole.whole_axis;
+	piece->whole_half_length = whole.whole_half_length;
+	other_part->whole_axis = whole.whole_axis;
+	other_part->whole_half_length = whole.whole_half_length;
 	// (How hot and how burnt each part is: as the whole was there)
 	for (i = 0; i < 2; i++)
 	{
