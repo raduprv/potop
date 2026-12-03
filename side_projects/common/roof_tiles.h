@@ -40,8 +40,8 @@
 #include "wreck_file.h"
 
 #define ROOF_TILES_PANELS_MAX 64       // read from a file at most
-#define ROOF_TILE_HALF_WIDTH 0.09f     // a beaver tail tile: 18 by 38 cm, 1.4 thick
-#define ROOF_TILE_HALF_LENGTH 0.19f
+#define ROOF_TILE_HALF_WIDTH 0.099f    // a beaver tail tile: 19.8 by 34 cm, 1.4 thick (a tenth wider than the real 18 by 38, and shorter: fewer, touching fewer)
+#define ROOF_TILE_HALF_LENGTH 0.17f
 #define ROOF_TILE_HALF_THICKNESS 0.007f
 
 typedef struct

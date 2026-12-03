@@ -12,11 +12,11 @@
 #define TILE_HALF_WIDTH ROOF_TILE_HALF_WIDTH
 #define TILE_HALF_LENGTH ROOF_TILE_HALF_LENGTH
 #define TILE_HALF_THICKNESS ROOF_TILE_HALF_THICKNESS
-#define TILE_SPACING 0.185f             // side by side in a row
-#define TILE_GAUGE 0.15f                // a row over the one under it (each tile lies on two)
+#define TILE_SPACING 0.2035f            // side by side in a row
+#define TILE_GAUGE 0.165f               // a row over the one under it (each tile lies on two)
 #define TILE_HOLD_METERS 0.4f           // what is farther than this straight behind a tile does not hold it
 #define TILE_SUPPORTS 2                 // what it lies on, looked at near its top and near its foot
-#define TILE_SUPPORT_REACH 0.13f        // (that far up and down it from its middle)
+#define TILE_SUPPORT_REACH 0.115f       // (that far up and down it from its middle)
 #define TILE_SETTLE_UPDATES 30          // a building settles this many updates after it is put up
 #define TILE_KILOGRAMS_A_CUBIC_METER 1900.0f
 #define TILE_FRICTION 0.6f
