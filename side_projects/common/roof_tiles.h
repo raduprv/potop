@@ -57,6 +57,7 @@ typedef struct
 	float shatter_speed;               // a loose tile stopped short by this much (meters a second) in a step breaks
 	float moved_meters;                // a tile moved this far off where it was put up, with what holds it, comes loose
 	int loose_most;                    // loose at once at most (the oldest of those down and still goes; 0: no limit)
+	bool hit_each_other;               // loose tiles collide with one another too (false: only with everything else)
 	float linger_seconds;              // a loose tile down on the ground and still lies there this long, then goes
 	bool textured;                     // their pictures can be drawn (fragments of them too)
 	uint32_t shard_color;              // lying and broken, plain: the pictures' mean

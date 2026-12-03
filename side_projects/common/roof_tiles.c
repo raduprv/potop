@@ -29,6 +29,7 @@
 #define TILE_LOOSE_A_STEP 150          // tiles made bodies in one step at most (the rest wait their turn, a step or two)
 #define TILE_KNOCK_SPEED 3.0f           // a loose tile at least this fast may knock off a tile it slides over
 #define TILE_KNOCK_CHANCE 0.05f         // a step's chance it does (hung on their battens, most stay)
+#define TILE_COLLISION_GROUP -1        // the group of loose tiles that do not hit each other (hit_each_other 0)
 
 typedef enum
 {
@@ -377,6 +378,7 @@ void roof_tiles_settings_default(roof_tiles_settings_t *settings)
 	settings->shatter_speed = 3.0f;
 	settings->moved_meters = 0.03f;
 	settings->loose_most = 0;
+	settings->hit_each_other = true;
 	settings->linger_seconds = 3.0f;
 	settings->textured = false;
 	settings->shard_color = 0xa8502eu;
@@ -417,6 +419,10 @@ bool roof_tiles_settings_set(roof_tiles_settings_t *settings, const char *key, c
 	else if (strcmp(key, "loose_most") == 0)
 	{
 		settings->loose_most = (int)number;
+	}
+	else if (strcmp(key, "hit_each_other") == 0)
+	{
+		settings->hit_each_other = number != 0.0f;
 	}
 	else if (strcmp(key, "linger_seconds") == 0)
 	{
@@ -572,6 +578,12 @@ static void come_loose(roof_tiles_t *tiles, int index, b3Vec3 velocity)
 	tile->body = b3CreateBody(tiles->physics, &body_definition);
 	shape_definition.density = TILE_KILOGRAMS_A_CUBIC_METER;
 	shape_definition.baseMaterial.friction = TILE_FRICTION;
+	if (!tiles->settings->hit_each_other)
+	{
+		// (shapes of one negative group never collide with each other; with
+		// all else as ever)
+		shape_definition.filter.groupIndex = TILE_COLLISION_GROUP;
+	}
 	hull = b3MakeBoxHull(TILE_HALF_WIDTH, TILE_HALF_LENGTH, TILE_HALF_THICKNESS);
 	b3CreateHullShape(tile->body, &shape_definition, &hull.base);
 	tile->state = TILE_LOOSE;
