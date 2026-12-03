@@ -1727,6 +1727,16 @@ void wrecks_update_objects(wrecks_t *wrecks, objects_t *objects, const terrain_t
 			}
 			continue;
 		}
+		// Nothing moving, and no piece cut, crushed or gone since its
+		// objects were last all looked at and found in place: nothing to
+		// do (every fallen house at rest)
+		int piece_changes = model->piece_changes;
+		bool any_busy = wreck_model_is_busy(model);
+
+		if (building->objects_still && building->objects_changes == piece_changes && !any_busy)
+		{
+			continue;
+		}
 		// The pieces cut shorter this step (a piece cut off one of them is
 		// part of the same whole piece)
 		int cut_pieces[WRECK_PIECES_MAX];
@@ -1841,6 +1851,7 @@ void wrecks_update_objects(wrecks_t *wrecks, objects_t *objects, const terrain_t
 					continue;
 				}
 				index = objects->instance_count - 1;
+				any_busy = true;
 				building->piece_objects[p] = objects->instances[index].id;
 				objects_set_free(objects, index, true);
 				// (where it stands, at once)
@@ -1878,6 +1889,7 @@ void wrecks_update_objects(wrecks_t *wrecks, objects_t *objects, const terrain_t
 				// (come to rest: drawn where it lies, no longer between steps)
 				if (building->piece_moving[p])
 				{
+					any_busy = true;
 					building->piece_moving[p] = false;
 					instance->x = building->pose_to[p][0];
 					instance->y = building->pose_to[p][1];
@@ -1908,6 +1920,7 @@ void wrecks_update_objects(wrecks_t *wrecks, objects_t *objects, const terrain_t
 				}
 				SDL_memcpy(building->pose_to[p], pose, sizeof(pose));
 				building->piece_moving[p] = true;
+				any_busy = true;
 				continue;
 			}
 			objects_kill(objects, index);
@@ -1915,6 +1928,10 @@ void wrecks_update_objects(wrecks_t *wrecks, objects_t *objects, const terrain_t
 			building->piece_gone[p] = true;
 			building->piece_moving[p] = false;
 		}
+		// (a step with anything moved, made or settled is followed by one
+		// more look at them all)
+		building->objects_still = !any_busy;
+		building->objects_changes = piece_changes;
 	}
 }
 

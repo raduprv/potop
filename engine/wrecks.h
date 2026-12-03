@@ -94,6 +94,10 @@ typedef struct
 	// Cleared of its small wood since it last came to rest; and till when
 	// it is left awake after, for what lay on that to settle
 	bool cleared;
+	// Its pieces' objects are where and what they should be, as of this
+	// count of the model's piece_changes (wrecks_update_objects)
+	bool objects_still;
+	int objects_changes;
 	bool watched_still;                         // its pieces' places were given to the fragments since it last moved or changed (update_looks)
 	double settle_until;
 	// Each group's settling (wrecks_t's settle_*): how long it has been

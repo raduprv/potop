@@ -1844,6 +1844,7 @@ static bool hurt_piece(wreck_model_t *model, int piece_index, float impulse, int
 	}
 	piece->hit_points_left = 0.0f;
 	piece->crushed = true;
+	model->piece_changes++;
 	for (k = model->piece_link_start[piece_index]; k < model->piece_link_start[piece_index + 1]; k++)
 	{
 		break_link(model, model->piece_links[k], frame_index);
@@ -2031,6 +2032,7 @@ static void cut_piece(wreck_model_t *model, int piece_index, float position)
 	}
 	model->piece_count++;
 	model->cut_count++;
+	model->piece_changes++;
 	model->groups[piece->group].reshaped = true;
 	model->pieces[piece_index].shape_stale = true;
 	model->pieces[piece_index].cut_stamp = model->cut_count;
@@ -3279,6 +3281,7 @@ static void judge_support(wreck_model_t *model, int frame_index, int queue_end)
 		if (stress > model->settings.crush[model->pieces[piece_index].material])
 		{
 			model->pieces[piece_index].crushed = true;
+			model->piece_changes++;
 			for (k = model->piece_link_start[piece_index]; k < model->piece_link_start[piece_index + 1]; k++)
 			{
 				break_link(model, model->piece_links[k], frame_index);
@@ -3347,6 +3350,7 @@ static void remove_crushed(wreck_model_t *model)
 			b3DestroyBody(model->groups[piece->group].body);
 			model->groups[piece->group].used = false;
 			piece->group = WRECK_GONE;
+			model->piece_changes++;
 		}
 	}
 }
@@ -4941,6 +4945,7 @@ static void spread_fire(wreck_model_t *model, int frame_index, float step_second
 			// Nothing left of it: it lets go of everything and is gone
 			// (as a crushed piece is, in remove_crushed)
 			piece->crushed = true;
+			model->piece_changes++;
 			for (k = model->piece_link_start[i]; k < model->piece_link_start[i + 1]; k++)
 			{
 				break_link(model, model->piece_links[k], frame_index);
@@ -5063,6 +5068,7 @@ void wreck_model_drop_piece(wreck_model_t *model, int piece_index)
 		break_link(model, model->piece_links[k], DROPPED_LINK_FRAME);
 	}
 	piece->crushed = true;
+	model->piece_changes++;
 	// (By itself: gone now. Held with others: remove_crushed takes it
 	// once the groups have been made anew)
 	remove_crushed(model);

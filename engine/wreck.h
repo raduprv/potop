@@ -400,6 +400,10 @@ typedef struct
 	float pending_cut_positions[WRECK_PIECES_MAX];
 	int pending_cut_count;
 	int cut_count;
+	// Counts up each time a piece is cut, crushed or gone: one who keeps
+	// something for each piece (an object drawn for it) need not look at
+	// them all again while this is the same and nothing moves
+	int piece_changes;
 
 	// Between the hits of a step (wreck_model_take_hit) and the work after
 	// it (wreck_model_after_step): the bodies whose hit broke links, which

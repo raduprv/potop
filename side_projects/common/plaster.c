@@ -14,6 +14,7 @@
 #define PLASTER_DUST_SHARE 0.15f        // of the bits that fall, a puff of dust each
 #define PLASTER_SHARDS_MOST 3           // a bit falls as one to this many uneven shards
 #define PLASTER_SETTLE_UPDATES 30       // a building settles this many updates after it is put up: then where its bits are counts as put up
+#define BOUNDS_MARGIN_METERS 1.0f       // more than a bit's own size, round the box of where the bits have been
 
 typedef struct
 {
@@ -45,7 +46,28 @@ struct plaster_s
 	uint32_t shard_color;              // what falls off (the settings', as of the last update)
 	float shard_picture_meters;        // and the meters its pictures cover (0: plain)
 	fragments_tracks_t tracks;         // the thrown things, where they were at the last update
+	// A box round everywhere a bit has ever been (it only grows): a thrown
+	// thing passing outside it is not tried against every bit
+	float bounds_low[3];
+	float bounds_high[3];
+	bool bounds_known;
 };
+
+static void grow_bounds(plaster_t *plaster, const float position[3])
+{
+	for (int k = 0; k < 3; k++)
+	{
+		if (!plaster->bounds_known || position[k] < plaster->bounds_low[k])
+		{
+			plaster->bounds_low[k] = position[k];
+		}
+		if (!plaster->bounds_known || position[k] > plaster->bounds_high[k])
+		{
+			plaster->bounds_high[k] = position[k];
+		}
+	}
+	plaster->bounds_known = true;
+}
 
 static float clampf(float value, float low, float high)
 {
@@ -336,6 +358,7 @@ plaster_t *plaster_create(const plaster_settings_t *settings, const wreck_model_
 				cell->position[0] = place.x;
 				cell->position[1] = place.y;
 				cell->position[2] = place.z;
+				grow_bounds(plaster, cell->position);
 				memcpy(cell->rest_position, cell->position, sizeof(cell->rest_position));
 				memcpy(cell->rotation, panel->rotation, sizeof(cell->rotation));
 				cell->beside[0] = u + 1 < across ? first + v * across + u + 1 : -1;
@@ -500,6 +523,7 @@ static void follow_holders(plaster_t *plaster, const plaster_settings_t *setting
 		cell->position[0] = place.x;
 		cell->position[1] = place.y;
 		cell->position[2] = place.z;
+		grow_bounds(plaster, cell->position);
 		cell->rotation[0] = turn.v.x;
 		cell->rotation[1] = turn.v.y;
 		cell->rotation[2] = turn.v.z;
@@ -579,7 +603,20 @@ static void thrown_through(plaster_t *plaster, const plaster_settings_t *setting
 		float radius = segment->radius;
 		float reach = radius * settings->hole_scale;
 		const float thrown[3] = { 0.4f * segment->velocity[0], 0.4f * segment->velocity[1], 0.4f * segment->velocity[2] };
+		// (as far as it could touch a bit, or knock one off round where it
+		// went: its reach, and a bit's own size)
+		float margin = radius + reach + BOUNDS_MARGIN_METERS;
+		bool outside = !plaster->bounds_known || plaster->left <= 0;
 
+		for (int k = 0; k < 3 && !outside; k++)
+		{
+			outside = maxf(segment->before[k], segment->now[k]) < plaster->bounds_low[k] - margin
+				|| minf(segment->before[k], segment->now[k]) > plaster->bounds_high[k] + margin;
+		}
+		if (outside)
+		{
+			continue;
+		}
 		for (int i = 0; i < plaster->count; i++)
 		{
 			plaster_cell_t *cell = &plaster->cells[i];
