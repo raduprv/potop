@@ -901,6 +901,15 @@ bool potop_frame_begin(potop_t *potop, potop_input_t *input_out, float *seconds_
 			input_out->select = number;
 		}
 	}
+	// F1: the breakable buildings' pieces shown by state (a debug overlay)
+	if (input->toggle_wreck_overlay)
+	{
+		potop->world.wrecks.overlay = !potop->world.wrecks.overlay;
+		potop->world.wrecks.looks_generation++;
+		potop_notify(potop, potop->world.wrecks.overlay
+			? "Wreck overlay: green standing, blue frozen, orange loose and awake, grey loose and asleep" : "Wreck overlay off", 4.0f,
+			POTOP_NOTIFY_INFO);
+	}
 	if (!input->keyboard_captured)
 	{
 		input_out->inventory = input->toggle_inventory;
