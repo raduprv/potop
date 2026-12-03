@@ -2431,9 +2431,13 @@ static void handle_requests(testbed_t *game)
 	{
 		game->time_scale_index = clamp_int(game->time_scale_index + input->time_scale_steps, 0, TIME_SCALE_COUNT - 1);
 	}
-	if (input->toggle_wireframe)
+	if (input->toggle_wreck_overlay)
 	{
-		game->potop->world.renderer.wireframe = !game->potop->world.renderer.wireframe;
+		game->potop->world.wrecks.overlay = !game->potop->world.wrecks.overlay;
+		game->potop->world.wrecks.looks_generation++;
+		show_message(game, game->potop->world.wrecks.overlay
+			? "Wreck overlay: green standing, blue frozen, orange loose and awake, grey loose and asleep"
+			: "Wreck overlay off");
 	}
 	if (input->request_diagnostics)
 	{

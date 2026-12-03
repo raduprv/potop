@@ -46,7 +46,7 @@ void input_begin_frame(input_state_t *input)
 	input->toggle_water_model = false;
 	input->toggle_pause = false;
 	input->request_screenshot = false;
-	input->toggle_wireframe = false;
+	input->toggle_wreck_overlay = false;
 	input->toggle_debug_view = false;
 	input->toggle_tile_overlay = false;
 	input->toggle_thin_highlight = false;
@@ -213,7 +213,7 @@ static void handle_key_down(input_state_t *input, SDL_Keycode key, SDL_Keymod mo
 			input->time_scale_steps++;
 			break;
 		case SDLK_F1:
-			input->toggle_wireframe = true;
+			input->toggle_wreck_overlay = true;
 			break;
 		case SDLK_F2:
 			input->toggle_debug_view = true;

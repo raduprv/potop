@@ -1942,6 +1942,12 @@ static void fell_trees(wrecks_t *wrecks)
 
 void wrecks_after_step(wrecks_t *wrecks, float step_seconds)
 {
+	// (the debug overlay's boxes gathered again each step: the pieces'
+	// states and places change without the looks being told)
+	if (wrecks->overlay)
+	{
+		wrecks->looks_generation++;
+	}
 	drop_fallen(wrecks);
 	fell_trees(wrecks);
 	wrecks->seconds += (double)step_seconds;
@@ -2407,6 +2413,75 @@ void wrecks_remove_projectile(wrecks_t *wrecks, b3BodyId body)
 	}
 }
 
+#define WRECKS_OVERLAY_STANDING 0x30d040 // the debug overlay's colors: held to the ground through whole links
+#define WRECKS_OVERLAY_FROZEN 0x3070ff   // loose, its body made static (a building at rest, [rest] freeze)
+#define WRECKS_OVERLAY_AWAKE 0xff8a20    // loose, its body moving
+#define WRECKS_OVERLAY_ASLEEP 0x8a8a8a   // loose, its body asleep
+#define WRECKS_OVERLAY_GROW 0.01f        // the boxes this many meters bigger each way than their pieces (not in them)
+
+// The debug overlay: a box over each piece of a building (a log's round
+// its length), its state's color
+static void draw_overlay(const wrecks_building_t *building, fragment_draw_t draw, void *user)
+{
+	const wreck_model_t *model = building->model;
+
+	for (int p = 0; p < model->piece_count; p++)
+	{
+		const wreck_piece_t *piece = &model->pieces[p];
+		const wreck_group_t *group;
+		fragment_instance_t box;
+		b3Transform place;
+
+		if (piece->group == WRECK_GONE || piece->group < 0 || piece->group >= WRECK_PIECES_MAX)
+		{
+			continue;
+		}
+		group = &model->groups[piece->group];
+		SDL_zero(box);
+		if (group->anchored)
+		{
+			box.color = WRECKS_OVERLAY_STANDING;
+		}
+		else if (!b3Body_IsValid(group->body))
+		{
+			continue;
+		}
+		else if (b3Body_GetType(group->body) == b3_staticBody)
+		{
+			box.color = WRECKS_OVERLAY_FROZEN;
+		}
+		else
+		{
+			box.color = b3Body_IsAwake(group->body) ? WRECKS_OVERLAY_AWAKE : WRECKS_OVERLAY_ASLEEP;
+		}
+		place = wreck_model_piece_transform(model, p);
+		box.shape = FRAGMENT_SHAPE_BOX;
+		box.pictures = FRAGMENT_PICTURES_NONE;
+		box.position[0] = place.p.x;
+		box.position[1] = place.p.y;
+		box.position[2] = place.p.z;
+		box.rotation[0] = place.q.v.x;
+		box.rotation[1] = place.q.v.y;
+		box.rotation[2] = place.q.v.z;
+		box.rotation[3] = place.q.s;
+		if (piece->shape == WRECK_PIECE_LOG)
+		{
+			float radius = SDL_max(piece->radius_start, piece->radius_end);
+
+			box.scale[0] = piece->half_length + WRECKS_OVERLAY_GROW;
+			box.scale[1] = radius + WRECKS_OVERLAY_GROW;
+			box.scale[2] = radius + WRECKS_OVERLAY_GROW;
+		}
+		else
+		{
+			box.scale[0] = piece->half_extents.x + WRECKS_OVERLAY_GROW;
+			box.scale[1] = piece->half_extents.y + WRECKS_OVERLAY_GROW;
+			box.scale[2] = piece->half_extents.z + WRECKS_OVERLAY_GROW;
+		}
+		draw(user, &box);
+	}
+}
+
 void wrecks_draw_looks(const wrecks_t *wrecks, fragment_draw_t draw, void *user)
 {
 	for (int b = 0; b < WRECKS_MAX; b++)
@@ -2417,6 +2492,10 @@ void wrecks_draw_looks(const wrecks_t *wrecks, fragment_draw_t draw, void *user)
 		{
 			plaster_draw(building->plaster, &wrecks->plaster, draw, user);
 			roof_tiles_draw(building->tiles, &wrecks->tiles, draw, user);
+			if (wrecks->overlay && building->model != NULL)
+			{
+				draw_overlay(building, draw, user);
+			}
 		}
 	}
 	if (wrecks->fragments != NULL)

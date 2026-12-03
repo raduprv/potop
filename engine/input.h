@@ -45,7 +45,7 @@
 //                        dives or rises where the walker looks); tools work at the
 //                        middle of the screen; escape leaves it too)
 //   , .                  slower / faster simulation
-//   F1                   wireframe (desktop GL only)
+//   F1                   the breakable buildings' pieces by state (wreck overlay)
 //   F2                   debug view (soil types)
 //   F3                   overlay of the water tiles: active, active with mud, sleeping
 //   F4                   log the simulation diagnostics now
@@ -144,7 +144,7 @@ typedef struct
 	bool bake_sky_occlusion;       // U: the sky's occlusion worked out anew
 	bool toggle_water_model;
 	bool toggle_pause;
-	bool toggle_wireframe;
+	bool toggle_wreck_overlay;         // F1: the breakable buildings' pieces shown by state (wrecks_t's overlay)
 	bool toggle_debug_view;
 	bool toggle_tile_overlay;
 	bool toggle_thin_highlight;    // F6

@@ -257,6 +257,10 @@ typedef struct wrecks_s
 	// touching it would move a piece of it, as it would a body of the
 	// physics' (dragging it with a share of what holds it down, or bearing
 	// it up)
+	// The debug overlay (F1): each piece of each building drawn over by a
+	// box of its state's color (wrecks_draw_looks): standing, frozen, loose
+	// and awake, loose and asleep
+	bool overlay;
 	const water_t *water;
 	float water_minimum_depth;
 	int water_look_steps;
