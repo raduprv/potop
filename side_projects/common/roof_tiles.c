@@ -681,8 +681,12 @@ roof_tiles_t *roof_tiles_create(const roof_tiles_settings_t *settings, b3WorldId
 
 				tile->state = TILE_GONE;
 				tile->body = b3_nullBodyId;
-				// (none past the slope's sides)
-				if (x < -slope->half_width - 0.25f * TILE_SPACING || x > slope->half_width + 0.25f * TILE_SPACING)
+				// (none past the slope's sides: a row's end tile at most half
+				// over its edge, its middle on it, as every other row's.
+				// A quarter of a spacing past it let one more in, more than
+				// half over: held only where something stood behind its
+				// middle (two rows of a roof, sticking out))
+				if (x < -slope->half_width - 0.01f || x > slope->half_width + 0.01f)
 				{
 					continue;
 				}
