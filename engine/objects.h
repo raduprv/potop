@@ -436,6 +436,9 @@ typedef struct
 	int windows_minute;                // the minute it last did (-1: never)
 	int windows_cursor;                // the pass over the objects: the next one (OBJECTS_WINDOWS_PER_FRAME a frame)
 	bool windows_pass;                 // under way
+	uint8_t *window_types;                      // by type: whether a model of it has windows (type_has_windows)
+	int window_types_capacity;
+	int window_types_model_count;
 	bool age_overridden;               // every building as old as age_override, whatever its type's (console: objects age 0..1|off)
 	float age_override;                //   (0 new .. 1 the oldest)
 	bool occlusion_all_shown;          // those it let be drawn too (green)

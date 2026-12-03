@@ -332,6 +332,11 @@ static bool supports_moved(const tile_t *tile, const wreck_model_t *model, float
 		{
 			return !settling;
 		}
+		// (what stands has not moved)
+		if (!settling && model->groups[piece->group].anchored)
+		{
+			continue;
+		}
 		now = b3TransformPoint(wreck_model_piece_transform(model, piece_index),
 			(b3Vec3){ tile->support_points[k][0], tile->support_points[k][1], tile->support_points[k][2] });
 		moved = b3Sub(now, (b3Vec3){ tile->support_rest[k][0], tile->support_rest[k][1], tile->support_rest[k][2] });
@@ -796,6 +801,23 @@ static void follow_holders(roof_tiles_t *tiles, const wreck_model_t *model, frag
 			&& (tiles->updates >= TILE_SETTLE_UPDATES || !hold(tile, model)))
 		{
 			knocked_off(tiles, i, still, fragments);
+			continue;
+		}
+		// (settled, on a piece that stands: what stands does not move, so
+		// the tile is where it was at the last update. Asking where each
+		// of a roof's thousands of tiles and the two pieces under it are,
+		// at every step, was a good part of a collapse's step)
+		if (tiles->updates >= TILE_SETTLE_UPDATES && model->groups[piece->group].anchored)
+		{
+			if (supports_moved(tile, model, moved_most, false))
+			{
+				knocked_off(tiles, i, still, fragments);
+				continue;
+			}
+			if (model->any_fire && burning_behind(model, tile))
+			{
+				knocked_off(tiles, i, still, fragments);
+			}
 			continue;
 		}
 		holder = wreck_model_piece_transform(model, tile->holder);

@@ -1286,6 +1286,7 @@ void objects_destroy(objects_t *objects)
 	SDL_free(objects->cell_visible_staging);
 	SDL_free(objects->model_wind);
 	SDL_free(objects->model_used);
+	SDL_free(objects->window_types);
 	for (int p = 0; p < 3; p++)
 	{
 		SDL_free(objects->model_in_view[p]);
@@ -1786,6 +1787,62 @@ static float window_hash(uint32_t a, uint32_t b)
 	return (float)(h & 0xFFFFFFu) / 16777216.0f;
 }
 
+// Whether any of a type's models has a window to light (its emissive
+// groups named window...). Kept by type, worked out when first asked and
+// again when a type or a model has come since: the windows' pass asks it
+// of every object on the map, and nearly all of them are trees, stones
+// and grass
+static bool type_has_windows(objects_t *objects, int type_index)
+{
+	const object_type_t *type;
+	int models[3];
+	bool found = false;
+
+	if (objects->window_types_capacity != objects->types.type_count || objects->window_types_model_count != objects->model_count)
+	{
+		uint8_t *grown = SDL_realloc(objects->window_types, (size_t)SDL_max(objects->types.type_count, 1));
+
+		if (grown == NULL)
+		{
+			return true;
+		}
+		objects->window_types = grown;
+		objects->window_types_capacity = objects->types.type_count;
+		objects->window_types_model_count = objects->model_count;
+		SDL_memset(objects->window_types, 0, (size_t)SDL_max(objects->types.type_count, 1));
+	}
+	if (type_index < 0 || type_index >= objects->window_types_capacity)
+	{
+		return true;
+	}
+	// (0: not known yet, 1: none, 2: some)
+	if (objects->window_types[type_index] != 0)
+	{
+		return objects->window_types[type_index] == 2;
+	}
+	type = &objects->types.types[type_index];
+	models[0] = type->model;
+	models[1] = type->damaged_model;
+	models[2] = type->destroyed_model;
+	for (int m = 0; m < 3 && !found; m++)
+	{
+		if (models[m] < 0 || models[m] >= objects->model_count)
+		{
+			continue;
+		}
+		for (int g = 0; g < objects->models[models[m]].emissive_group_count; g++)
+		{
+			if (SDL_strncmp(objects->models[models[m]].emissive_groups[g].name, "window", 6) == 0)
+			{
+				found = true;
+				break;
+			}
+		}
+	}
+	objects->window_types[type_index] = found ? 2 : 1;
+	return found;
+}
+
 void objects_light_windows(objects_t *objects, double hour, float night_amount)
 {
 	int minute = (int)SDL_floor(hour * 60.0);
@@ -1811,8 +1868,16 @@ void objects_light_windows(objects_t *objects, double hour, float night_amount)
 	end = SDL_min(objects->windows_cursor + OBJECTS_WINDOWS_PER_FRAME, objects->instance_count);
 	for (int i = objects->windows_cursor; i < end; i++)
 	{
-		int count = objects_emissive_group_count(objects, i);
-		uint32_t id = objects->instances[i].id;
+		int count;
+		uint32_t id;
+
+		// (no window on any model of its type: nothing to look up)
+		if (!type_has_windows(objects, objects->instances[i].type))
+		{
+			continue;
+		}
+		count = objects_emissive_group_count(objects, i);
+		id = objects->instances[i].id;
 		// (a house nobody is in: dark all night)
 		bool empty = window_hash(id, 0u) < 0.12f;
 
@@ -5292,8 +5357,9 @@ static void building_material_uniforms(const objects_t *objects, const object_mo
 // blow needs no update
 static void refresh_models_used(objects_t *objects)
 {
-	if (objects->model_used_valid && objects->model_used_generation == objects->generation
-		&& objects->model_used_capacity >= objects->model_count)
+	bool known = objects->model_used_valid && objects->model_used_generation == objects->generation;
+
+	if (known && objects->model_used_capacity >= objects->model_count)
 	{
 		return;
 	}
@@ -5306,8 +5372,20 @@ static void refresh_models_used(objects_t *objects)
 			objects->model_used_valid = false;
 			return;
 		}
+		// (models that came since: used, as model_on_map already takes
+		// them while the table is short)
+		SDL_memset(grown + objects->model_used_capacity, 1, (size_t)(objects->model_count - objects->model_used_capacity));
 		objects->model_used = grown;
 		objects->model_used_capacity = objects->model_count;
+	}
+	// Only models came, and the objects are the ones gone over last time:
+	// not gone over again. Every piece a breaking building's beam is cut
+	// into is a model of its own, and going over all the map's objects for
+	// each (by their types, all over the memory) was the costliest single
+	// thing in a collapse, twelve milliseconds a time.
+	if (known)
+	{
+		return;
 	}
 	if (objects->model_count > 0)
 	{

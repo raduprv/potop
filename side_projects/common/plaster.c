@@ -483,6 +483,17 @@ static void follow_holders(plaster_t *plaster, const plaster_settings_t *setting
 				continue;
 			}
 		}
+		// (settled, on a piece that stands: what stands does not move, so
+		// the bit is where it was at the last update, and where each of a
+		// wall's thousands of bits is need not be asked again every step)
+		if (plaster->updates >= PLASTER_SETTLE_UPDATES && model->groups[piece->group].anchored)
+		{
+			if (model->any_fire && burning_behind(model, cell, settings->fire_reach))
+			{
+				fall(plaster, cell, still, true, fragments, host);
+			}
+			continue;
+		}
 		holder = wreck_model_piece_transform(model, cell->holder);
 		place = b3TransformPoint(holder, (b3Vec3){ cell->local_position[0], cell->local_position[1], cell->local_position[2] });
 		turn = b3MulQuat(holder.q, (b3Quat){ { cell->local_rotation[0], cell->local_rotation[1], cell->local_rotation[2] }, cell->local_rotation[3] });
