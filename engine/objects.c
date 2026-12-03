@@ -216,6 +216,8 @@ static void load_models(objects_t *objects)
 		return;
 	}
 	objects->model_capacity = (int)capacity;
+	// (the types' models all found anew: what was kept by type is stale)
+	objects->type_reaches_capacity = -1;
 	for (int t = 0; t < types->type_count; t++)
 	{
 		object_type_t *type = &types->types[t];
@@ -752,6 +754,7 @@ static void release_tables_keeping(objects_t *objects, bool keep_pool)
 	objects->draw_count = 0;
 	objects->shadow_batch_count = 0;
 	objects->building_batch_count = 0;
+	objects->farthest_draw_type_count = -1;
 	objects->gpu_tables_ready = false;
 }
 
@@ -1207,6 +1210,8 @@ bool objects_reload_changed(objects_t *objects)
 	}
 	if (models_changed)
 	{
+		// (their boxes may be others now)
+		objects->type_reaches_capacity = -1;
 		apply_type_ages(objects);
 		release_tables(objects);
 		objects->grid_dirty = true;
@@ -1300,6 +1305,7 @@ void objects_destroy(objects_t *objects)
 	SDL_free(objects->model_wind);
 	SDL_free(objects->model_used);
 	SDL_free(objects->window_types);
+	SDL_free(objects->type_reaches);
 	SDL_free(objects->window_ids);
 	for (int p = 0; p < 3; p++)
 	{
@@ -3800,10 +3806,13 @@ static bool upload_tables(objects_t *objects)
 	objects->shadow_batch_count = 0;
 	if (ok)
 	{
+		objects->farthest_draw_distance = 0.0f;
+		objects->farthest_draw_type_count = objects->types.type_count;
 		for (int t = 0; t < objects->types.type_count; t++)
 		{
 			const object_type_t *type = &objects->types.types[t];
 
+			objects->farthest_draw_distance = SDL_max(objects->farthest_draw_distance, type->draw_distance_meters);
 			types[4 * t] = type->draw_distance_meters;
 			types[4 * t + 1] = (type->shadow == OBJECT_SHADOW_ALL ? 2.0f : type->shadow == OBJECT_SHADOW_NEAR ? 1.0f : 0.0f)
 				+ (type_is_plant(objects, type) ? 8.0f : 0.0f);
@@ -4726,11 +4735,18 @@ static uint32_t find_cells(objects_t *objects, pass_t pass, const frustum_t *fru
 
 	if (pass != PASS_FAR_SHADOW)
 	{
-		float farthest = 0.0f;
+		float farthest = objects->farthest_draw_distance;
 
-		for (int t = 0; t < objects->types.type_count; t++)
+		// (kept from when the draw tables were made, which every change
+		// of the types has made again; asked of each type only if not: a
+		// type is over a kilobyte, thousands of them walked at every pass)
+		if (objects->farthest_draw_type_count != objects->types.type_count)
 		{
-			farthest = SDL_max(farthest, objects->types.types[t].draw_distance_meters);
+			farthest = 0.0f;
+			for (int t = 0; t < objects->types.type_count; t++)
+			{
+				farthest = SDL_max(farthest, objects->types.types[t].draw_distance_meters);
+			}
 		}
 		farthest = farthest * objects->draw_distance_scale + 12.0f;
 		first_i = clamp_int(floor_to_int((eye.x - farthest) / OBJECTS_GRID_CELL_METERS), 0, objects->grid_size - 1);
@@ -6737,6 +6753,60 @@ static int insert_hit(object_ray_hit_t *hits, int count, int maximum_hits, int i
 	return SDL_min(count + 1, maximum_hits);
 }
 
+// How far a type's model's box goes from its foot (-1: it has no model),
+// kept by type: asked for every loose object at every ray, each a piece of
+// a broken building of a type of its own, it was two tables looked up and
+// a root taken for each
+static float type_reach(objects_t *objects, int type_index)
+{
+	const object_type_t *type;
+	float reach = -1.0f;
+
+	if (type_index < 0 || type_index >= objects->types.type_count)
+	{
+		return -1.0f;
+	}
+	if (objects->type_reaches_capacity != objects->types.type_count || objects->type_reaches_model_count != objects->model_count)
+	{
+		int count = SDL_max(objects->types.type_count, 1);
+		float *grown = SDL_realloc(objects->type_reaches, sizeof(float) * (size_t)count);
+
+		if (grown != NULL)
+		{
+			objects->type_reaches = grown;
+			objects->type_reaches_capacity = objects->types.type_count;
+			objects->type_reaches_model_count = objects->model_count;
+			for (int t = 0; t < count; t++)
+			{
+				objects->type_reaches[t] = -2.0f;
+			}
+		}
+		else
+		{
+			objects->type_reaches_capacity = -1;
+		}
+	}
+	if (type_index >= 0 && type_index < objects->type_reaches_capacity && objects->type_reaches[type_index] > -2.0f)
+	{
+		return objects->type_reaches[type_index];
+	}
+	type = &objects->types.types[type_index];
+	if (type->model >= 0)
+	{
+		const object_model_t *model = &objects->models[type->model];
+		vec3_t farthest = vec3_make(SDL_max(SDL_fabsf(model->bounds_minimum.x), SDL_fabsf(model->bounds_maximum.x)),
+			SDL_max(SDL_fabsf(model->bounds_minimum.y), SDL_fabsf(model->bounds_maximum.y)),
+			SDL_max(SDL_fabsf(model->bounds_minimum.z), SDL_fabsf(model->bounds_maximum.z)));
+
+		reach = vec3_length(farthest);
+	}
+	if (type_index >= 0 && type_index < objects->type_reaches_capacity)
+	{
+		objects->type_reaches[type_index] = reach;
+	}
+	return reach;
+}
+
 static int ray_instances(objects_t *objects, int first, int last, vec3_t origin, vec3_t direction, float maximum_distance,
 	objects_ray_mode_t mode, object_ray_hit_t *hits, int count, int maximum_hits)
 {
@@ -6761,19 +6831,8 @@ static int ray_instances(objects_t *objects, int first, int last, vec3_t origin,
 		// the cells looked at is left here, a short ray being in few of them
 		if ((int)instance->type != reach_type)
 		{
-			const object_type_t *type = &objects->types.types[instance->type];
-
 			reach_type = (int)instance->type;
-			reach = -1.0f;
-			if (type->model >= 0)
-			{
-				const object_model_t *model = &objects->models[type->model];
-				vec3_t farthest = vec3_make(SDL_max(SDL_fabsf(model->bounds_minimum.x), SDL_fabsf(model->bounds_maximum.x)),
-					SDL_max(SDL_fabsf(model->bounds_minimum.y), SDL_fabsf(model->bounds_maximum.y)),
-					SDL_max(SDL_fabsf(model->bounds_minimum.z), SDL_fabsf(model->bounds_maximum.z)));
-
-				reach = vec3_length(farthest);
-			}
+			reach = type_reach(objects, reach_type);
 		}
 		if (reach < 0.0f)
 		{

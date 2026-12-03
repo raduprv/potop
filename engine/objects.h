@@ -134,6 +134,11 @@ typedef struct
 	float y;
 	uint8_t state;                 // OBJECT_STATE_ flags
 	uint8_t damage;                // OBJECT_DAMAGE_
+	// A free object whose owner calls objects_touch each time it moves it
+	// (objects_set_owner_touches): its GPU slot is not sent up again every
+	// frame on the chance that it moved. (Here, with what the walks over
+	// the free objects read: one line of memory each, not two)
+	uint8_t owner_touches;
 	// Laid down by a flood: 0 standing .. 1 flat, towards flatten_yaw
 	float flatten;
 	float flatten_yaw;
@@ -163,10 +168,6 @@ typedef struct
 	// On fire (burning.h): its fire's slot + 1 (0: not burning), the
 	// shader told through its GPU record
 	uint8_t burn_slot;
-	// A free object whose owner calls objects_touch each time it moves it
-	// (objects_set_owner_touches): its GPU slot is not sent up again every
-	// frame on the chance that it moved
-	uint8_t owner_touches;
 } object_instance_t;
 
 typedef struct
@@ -448,6 +449,11 @@ typedef struct
 	int windows_minute;                // the minute it last did (-1: never)
 	int windows_cursor;                // the pass over the objects with windows: the next one (OBJECTS_WINDOWS_PER_FRAME a frame)
 	bool windows_pass;                 // under way
+	// By type: how far its model's box goes from its foot, for the rays'
+	// first test (-1: no model; -2: not worked out yet; type_reach)
+	float *type_reaches;
+	int type_reaches_capacity;
+	int type_reaches_model_count;
 	uint8_t *window_types;                      // by type: whether a model of it has windows (type_has_windows)
 	int window_types_capacity;
 	int window_types_model_count;
@@ -501,6 +507,10 @@ typedef struct
 	int follow_cell_capacity;
 	int follow_cell_count;
 	float draw_distance_scale;     // from the settings, multiplies every type's draw distance
+	// The farthest any type is drawn, as of the draw tables (upload_tables;
+	// of this many types): not asked of every type at every pass
+	float farthest_draw_distance;
+	int farthest_draw_type_count;
 	// The camera's view distance (camera.h): none drawn for it past this,
 	// across the ground from the center (0: no limit); the shadows' passes
 	// as before (what stands beyond may shade what is seen)
