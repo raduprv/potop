@@ -177,9 +177,18 @@ build/common/%.o: side_projects/common/%.c | build
 	$(CC) $(CFLAGS) -c -o $@ $<
 
 # Box3D wants C17; its warnings are not ours to fix
+# Box3D checks itself as it goes (about a thousand assertions, one in every
+# call that takes a body) unless built with NDEBUG. make BOX3D_ASSERTS=0
+# (after a make clean): without them, faster; a mistake in what it is asked
+# then goes on unseen instead of stopping the game where it was made
+BOX3D_ASSERTS ?= 1
+ifeq ($(BOX3D_ASSERTS),0)
+	BOX3D_FLAGS = -DNDEBUG
+endif
+
 build/box3d/%.o: third_party/box3d/src/%.c | build
 	@mkdir -p build/box3d
-	$(CC) $(filter-out -std=c11 -fopenmp,$(CFLAGS)) -std=c17 -w -Ithird_party/box3d/src -c -o $@ $<
+	$(CC) $(filter-out -std=c11 -fopenmp,$(CFLAGS)) $(BOX3D_FLAGS) -std=c17 -w -Ithird_party/box3d/src -c -o $@ $<
 
 # Third party code is not ours to clean up warnings in
 build/stb_implementation.o: CFLAGS += -w
