@@ -102,5 +102,10 @@ void roof_tiles_blasts(roof_tiles_t *tiles, const roof_tiles_settings_t *setting
 // Each tile on the roof or loose (FRAGMENT_SHAPE_TILE, its pictures
 // FRAGMENT_PICTURES_TILES)
 void roof_tiles_draw(const roof_tiles_t *tiles, const roof_tiles_settings_t *settings, fragment_draw_t draw, void *user);
+// Each row's tiles on the roof, side by side with none missing between
+// them: its first tile and its last as roof_tiles_draw has them, and how
+// many (a simplified roof far off: one strip a run)
+typedef void (*roof_tiles_run_draw_t)(void *user, const fragment_instance_t *first, const fragment_instance_t *last, int count);
+void roof_tiles_draw_rows(const roof_tiles_t *tiles, const roof_tiles_settings_t *settings, roof_tiles_run_draw_t draw, void *user);
 
 #endif

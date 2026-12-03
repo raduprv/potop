@@ -1340,42 +1340,83 @@ void roof_tiles_blasts(roof_tiles_t *tiles, const roof_tiles_settings_t *setting
 	}
 }
 
+// A tile as drawn (the tile mesh's face, its y, the tile's own z; its
+// round foot, its +z, down the tile)
+static void tile_instance(const roof_tiles_settings_t *settings, const tile_t *tile, fragment_instance_t *instance)
+{
+	const b3Quat to_mesh = { { 0.70710678f, 0.0f, 0.0f }, 0.70710678f };
+	b3Quat turn = b3MulQuat((b3Quat){ { tile->rotation[0], tile->rotation[1], tile->rotation[2] }, tile->rotation[3] }, to_mesh);
+
+	instance->shape = FRAGMENT_SHAPE_TILE;
+	instance->pictures = FRAGMENT_PICTURES_TILES;
+	instance->scale[0] = TILE_HALF_WIDTH;
+	instance->scale[1] = TILE_HALF_THICKNESS;
+	instance->scale[2] = TILE_HALF_LENGTH;
+	instance->color = settings->shard_color;
+	instance->placing[2] = 1.0f / settings->texture_meters;
+	instance->placing[3] = 0.0f;
+	memcpy(instance->position, tile->position, sizeof(instance->position));
+	instance->rotation[0] = turn.v.x;
+	instance->rotation[1] = turn.v.y;
+	instance->rotation[2] = turn.v.z;
+	instance->rotation[3] = turn.s;
+	instance->placing[0] = tile->picture_place[0];
+	instance->placing[1] = tile->picture_place[1];
+}
+
 void roof_tiles_draw(const roof_tiles_t *tiles, const roof_tiles_settings_t *settings, fragment_draw_t draw, void *user)
 {
-	// (the tile mesh's face, its y, the tile's own z; its round foot, its
-	// +z, down the tile)
-	const b3Quat to_mesh = { { 0.70710678f, 0.0f, 0.0f }, 0.70710678f };
 	fragment_instance_t instance;
 
 	if (tiles == NULL)
 	{
 		return;
 	}
-	instance.shape = FRAGMENT_SHAPE_TILE;
-	instance.pictures = FRAGMENT_PICTURES_TILES;
-	instance.scale[0] = TILE_HALF_WIDTH;
-	instance.scale[1] = TILE_HALF_THICKNESS;
-	instance.scale[2] = TILE_HALF_LENGTH;
-	instance.color = settings->shard_color;
-	instance.placing[2] = 1.0f / settings->texture_meters;
-	instance.placing[3] = 0.0f;
 	for (int i = 0; i < tiles->count; i++)
 	{
-		const tile_t *tile = &tiles->tiles[i];
-		b3Quat turn;
-
-		if (tile->state == TILE_GONE)
+		if (tiles->tiles[i].state == TILE_GONE)
 		{
 			continue;
 		}
-		turn = b3MulQuat((b3Quat){ { tile->rotation[0], tile->rotation[1], tile->rotation[2] }, tile->rotation[3] }, to_mesh);
-		memcpy(instance.position, tile->position, sizeof(instance.position));
-		instance.rotation[0] = turn.v.x;
-		instance.rotation[1] = turn.v.y;
-		instance.rotation[2] = turn.v.z;
-		instance.rotation[3] = turn.s;
-		instance.placing[0] = tile->picture_place[0];
-		instance.placing[1] = tile->picture_place[1];
+		tile_instance(settings, &tiles->tiles[i], &instance);
 		draw(user, &instance);
+	}
+}
+
+void roof_tiles_draw_rows(const roof_tiles_t *tiles, const roof_tiles_settings_t *settings, roof_tiles_run_draw_t draw, void *user)
+{
+	if (tiles == NULL)
+	{
+		return;
+	}
+	for (int s = 0; s < tiles->slope_count; s++)
+	{
+		const slope_t *slope = &tiles->slopes[s];
+
+		for (int row = 0; row < slope->rows; row++)
+		{
+			int run_first = -1;
+
+			for (int column = 0; column <= slope->columns; column++)
+			{
+				int i = slope->first + row * slope->columns + column;
+				bool on_roof = column < slope->columns && i < tiles->count && tiles->tiles[i].state == TILE_ON_ROOF;
+
+				if (on_roof && run_first < 0)
+				{
+					run_first = i;
+				}
+				else if (!on_roof && run_first >= 0)
+				{
+					fragment_instance_t first;
+					fragment_instance_t last;
+
+					tile_instance(settings, &tiles->tiles[run_first], &first);
+					tile_instance(settings, &tiles->tiles[i - 1], &last);
+					draw(user, &first, &last, i - run_first);
+					run_first = -1;
+				}
+			}
+		}
 	}
 }
