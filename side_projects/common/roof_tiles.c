@@ -12,8 +12,8 @@
 #define TILE_HALF_WIDTH ROOF_TILE_HALF_WIDTH
 #define TILE_HALF_LENGTH ROOF_TILE_HALF_LENGTH
 #define TILE_HALF_THICKNESS ROOF_TILE_HALF_THICKNESS
-#define TILE_SPACING 0.2035f            // side by side in a row
-#define TILE_GAUGE 0.165f               // a row over the one under it (each tile lies on two)
+#define TILE_SPACING ROOF_TILE_SPACING
+#define TILE_GAUGE ROOF_TILE_GAUGE
 #define TILE_HOLD_METERS 0.4f           // what is farther than this straight behind a tile does not hold it
 #define TILE_SUPPORTS 2                 // what it lies on, looked at near its top and near its foot
 #define TILE_SUPPORT_REACH 0.115f       // (that far up and down it from its middle)
@@ -1417,7 +1417,7 @@ void roof_tiles_draw_rows(const roof_tiles_t *tiles, const roof_tiles_settings_t
 
 					tile_instance(settings, &tiles->tiles[run_first], &first);
 					tile_instance(settings, &tiles->tiles[i - 1], &last);
-					draw(user, &first, &last, i - run_first);
+					draw(user, &first, &last, i - run_first, row, run_first - slope->first - row * slope->columns);
 					run_first = -1;
 				}
 			}

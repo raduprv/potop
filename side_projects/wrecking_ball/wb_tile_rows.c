@@ -1,0 +1,442 @@
+// wb_tile_rows.c - a roof's tiles baked into pictures, for a shell's rows
+// (see wb_tile_rows.h)
+
+#include "wb_tile_rows.h"
+
+#include <SDL3/SDL.h>
+#include <math.h>
+
+#include "stb_image.h"
+#include "stb_image_write.h"
+
+#define BAKE_ARC_SEGMENTS 32           // a tile's round foot, baked (fragments.c's tile_corners: 8)
+#define BAKE_CORNERS (BAKE_ARC_SEGMENTS + 3)
+#define BAKE_BEVEL_PIXELS 2            // a step's edge softened over this many pixels (its normals)
+#define BAKE_SHADE_PIXELS 16           // what lies lower than what is this near is shaded (nearer more)
+#define BAKE_SHADE_MOST 0.55f          // by at most this much (ambient occlusion, a step's height down)
+#define BAKE_COLOR_SHADE 0.5f          // and its color darkened by this share of it
+
+typedef struct
+{
+	unsigned char *pixels;
+	int width;
+	int height;
+} source_t;
+
+typedef struct
+{
+	float height;                      // out of the slope (meters; lowest: nothing)
+	float u;                           // where on the terracotta pictures (repeats)
+	float v;
+} texel_t;
+
+static bool load_source(const char *data_directory, const char *name, source_t *source)
+{
+	char path[512];
+	int channels = 0;
+
+	SDL_snprintf(path, sizeof(path), "%s/%s", data_directory, name);
+	source->pixels = stbi_load(path, &source->width, &source->height, &channels, 4);
+	return source->pixels != NULL;
+}
+
+// Bilinear, repeating (u, v in repeats)
+static void sample(const source_t *source, float u, float v, float out[4])
+{
+	float x = (u - floorf(u)) * (float)source->width - 0.5f;
+	float y = (v - floorf(v)) * (float)source->height - 0.5f;
+	int x0 = (int)floorf(x);
+	int y0 = (int)floorf(y);
+	float fx = x - (float)x0;
+	float fy = y - (float)y0;
+
+	for (int c = 0; c < 4; c++)
+	{
+		out[c] = 0.0f;
+	}
+	for (int j = 0; j < 2; j++)
+	{
+		for (int i = 0; i < 2; i++)
+		{
+			int px = ((x0 + i) % source->width + source->width) % source->width;
+			int py = ((y0 + j) % source->height + source->height) % source->height;
+			float weight = (i == 0 ? 1.0f - fx : fx) * (j == 0 ? 1.0f - fy : fy);
+			const unsigned char *texel = &source->pixels[4 * ((size_t)py * (size_t)source->width + (size_t)px)];
+
+			for (int c = 0; c < 4; c++)
+			{
+				out[c] += weight * (float)texel[c] / 255.0f;
+			}
+		}
+	}
+}
+
+static int wrap(int value, int size)
+{
+	return (value % size + size) % size;
+}
+
+static unsigned char to_byte(float value)
+{
+	return (unsigned char)SDL_clamp((int)lroundf(value * 255.0f), 0, 255);
+}
+
+// One tile's face up drawn into the patch where it is nearer than what is
+// there: its corners (across, up the slope, out of it) and its own frame's
+// for its pictures (its middle across and up, the tilt, its pictures'
+// place)
+static void draw_tile(texel_t *texels, int size, float meters_across, float meters_up, const float corners[][3], int count, const float middle[2],
+	float tilt, const float place[2], float texture_meters)
+{
+	float low_x = 1e30f;
+	float low_y = 1e30f;
+	float high_x = -1e30f;
+	float high_y = -1e30f;
+	float plane[3];
+	float pixel_across = meters_across / (float)size;
+	float pixel_up = meters_up / (float)size;
+	float orientation = 0.0f;
+
+	// (its height a plane over across and up, through three of its corners)
+	{
+		const float *a = corners[0];
+		const float *b = corners[count / 3];
+		const float *c = corners[(2 * count) / 3];
+		float e1[3] = { b[0] - a[0], b[1] - a[1], b[2] - a[2] };
+		float e2[3] = { c[0] - a[0], c[1] - a[1], c[2] - a[2] };
+		float normal[3] = { e1[1] * e2[2] - e1[2] * e2[1], e1[2] * e2[0] - e1[0] * e2[2], e1[0] * e2[1] - e1[1] * e2[0] };
+
+		plane[0] = -normal[0] / normal[2];
+		plane[1] = -normal[1] / normal[2];
+		plane[2] = a[2] - plane[0] * a[0] - plane[1] * a[1];
+	}
+	for (int k = 0; k < count; k++)
+	{
+		const float *a = corners[k];
+		const float *b = corners[(k + 1) % count];
+
+		low_x = SDL_min(low_x, a[0]);
+		low_y = SDL_min(low_y, a[1]);
+		high_x = SDL_max(high_x, a[0]);
+		high_y = SDL_max(high_y, a[1]);
+		orientation += a[0] * b[1] - b[0] * a[1];
+	}
+	// (pixel rows go down the slope: v from up)
+	for (int py = (int)floorf(-high_y / pixel_up); py <= (int)ceilf(-low_y / pixel_up); py++)
+	{
+		float y = -((float)py + 0.5f) * pixel_up;
+
+		for (int px = (int)floorf(low_x / pixel_across); px <= (int)ceilf(high_x / pixel_across); px++)
+		{
+			float x = ((float)px + 0.5f) * pixel_across;
+			bool inside = true;
+			texel_t *texel;
+			float height;
+
+			for (int k = 0; k < count && inside; k++)
+			{
+				const float *a = corners[k];
+				const float *b = corners[(k + 1) % count];
+				float side = (b[0] - a[0]) * (y - a[1]) - (b[1] - a[1]) * (x - a[0]);
+
+				inside = side * orientation >= 0.0f;
+			}
+			if (!inside)
+			{
+				continue;
+			}
+			height = plane[0] * x + plane[1] * y + plane[2];
+			texel = &texels[(size_t)wrap(py, size) * (size_t)size + (size_t)wrap(px, size)];
+			if (height <= texel->height)
+			{
+				continue;
+			}
+			texel->height = height;
+			// (its pictures as the game lays them on a tile: from its middle
+			// along its own across and up, its own place on them; v down)
+			{
+				float along = (y - middle[1] - ROOF_TILE_HALF_THICKNESS * SDL_sinf(tilt)) / SDL_cosf(tilt);
+
+				texel->u = (place[0] + (x - middle[0])) / texture_meters;
+				texel->v = -(place[1] + along) / texture_meters;
+			}
+		}
+	}
+}
+
+// The largest of values within reach of each (a square, one way at a time)
+static void spread_most(const float *in, float *out, float *scratch, int size, int reach)
+{
+	for (int y = 0; y < size; y++)
+	{
+		for (int x = 0; x < size; x++)
+		{
+			float most = -1e30f;
+
+			for (int k = -reach; k <= reach; k++)
+			{
+				most = SDL_max(most, in[(size_t)y * (size_t)size + (size_t)wrap(x + k, size)]);
+			}
+			scratch[(size_t)y * (size_t)size + (size_t)x] = most;
+		}
+	}
+	for (int y = 0; y < size; y++)
+	{
+		for (int x = 0; x < size; x++)
+		{
+			float most = -1e30f;
+
+			for (int k = -reach; k <= reach; k++)
+			{
+				most = SDL_max(most, scratch[(size_t)wrap(y + k, size) * (size_t)size + (size_t)x]);
+			}
+			out[(size_t)y * (size_t)size + (size_t)x] = most;
+		}
+	}
+}
+
+// The mean of values within reach of each (a box, one way at a time)
+static void spread_mean(const float *in, float *out, float *scratch, int size, int reach)
+{
+	float share = 1.0f / (float)(2 * reach + 1);
+
+	for (int y = 0; y < size; y++)
+	{
+		for (int x = 0; x < size; x++)
+		{
+			float sum = 0.0f;
+
+			for (int k = -reach; k <= reach; k++)
+			{
+				sum += in[(size_t)y * (size_t)size + (size_t)wrap(x + k, size)];
+			}
+			scratch[(size_t)y * (size_t)size + (size_t)x] = sum * share;
+		}
+	}
+	for (int y = 0; y < size; y++)
+	{
+		for (int x = 0; x < size; x++)
+		{
+			float sum = 0.0f;
+
+			for (int k = -reach; k <= reach; k++)
+			{
+				sum += scratch[(size_t)wrap(y + k, size) * (size_t)size + (size_t)x];
+			}
+			out[(size_t)y * (size_t)size + (size_t)x] = sum * share;
+		}
+	}
+}
+
+static bool file_there(const char *data_directory, const char *name)
+{
+	char path[512];
+	SDL_PathInfo info;
+
+	SDL_snprintf(path, sizeof(path), "%s/%s", data_directory, name);
+	return SDL_GetPathInfo(path, &info);
+}
+
+bool wb_tile_rows_bake(const char *data_directory, const roof_tiles_settings_t *settings, bool always, char *message, size_t message_size)
+{
+	const int size = WB_TILE_ROWS_PIXELS;
+	const float meters_across = (float)WB_TILE_ROWS_COLUMNS * ROOF_TILE_SPACING;
+	const float meters_up = (float)WB_TILE_ROWS_ROWS * ROOF_TILE_GAUGE;
+	const float tilt = atan2f(2.0f * ROOF_TILE_HALF_THICKNESS, 2.0f * ROOF_TILE_HALF_LENGTH);
+	const size_t count = (size_t)size * (size_t)size;
+	source_t sources[3] = { { 0 } };
+	static const char *const source_names[3] = { "textures/terracotta.png", "textures/terracotta_normal.png", "textures/terracotta_arm.png" };
+	texel_t *texels = NULL;
+	float *heights = NULL;
+	float *smooth = NULL;
+	float *highest = NULL;
+	float *scratch = NULL;
+	float *lowness = NULL;
+	unsigned char *color = NULL;
+	unsigned char *normal = NULL;
+	unsigned char *arm = NULL;
+	uint32_t random_state = 12345u;
+	bool written = false;
+	char path[512];
+
+	if (!always && file_there(data_directory, WB_TILE_ROWS_COLOR) && file_there(data_directory, WB_TILE_ROWS_NORMAL)
+		&& file_there(data_directory, WB_TILE_ROWS_ARM))
+	{
+		SDL_snprintf(message, message_size, "Tile rows: baked already (%s)", WB_TILE_ROWS_COLOR);
+		return true;
+	}
+	for (int k = 0; k < 3; k++)
+	{
+		if (!load_source(data_directory, source_names[k], &sources[k]))
+		{
+			SDL_snprintf(message, message_size, "Tile rows: cannot read %s/%s", data_directory, source_names[k]);
+			for (int j = 0; j < k; j++)
+			{
+				stbi_image_free(sources[j].pixels);
+			}
+			return false;
+		}
+	}
+	texels = SDL_malloc(sizeof(texel_t) * count);
+	heights = SDL_malloc(sizeof(float) * count);
+	smooth = SDL_malloc(sizeof(float) * count);
+	highest = SDL_malloc(sizeof(float) * count);
+	scratch = SDL_malloc(sizeof(float) * count);
+	lowness = SDL_malloc(sizeof(float) * count);
+	color = SDL_malloc(4 * count);
+	normal = SDL_malloc(4 * count);
+	arm = SDL_malloc(4 * count);
+	if (texels == NULL || heights == NULL || smooth == NULL || highest == NULL || scratch == NULL || lowness == NULL || color == NULL || normal == NULL || arm == NULL)
+	{
+		SDL_snprintf(message, message_size, "Tile rows: out of memory");
+		goto done;
+	}
+	for (size_t i = 0; i < count; i++)
+	{
+		texels[i].height = -1e30f;
+		texels[i].u = 0.0f;
+		texels[i].v = 0.0f;
+	}
+	// The tiles, each its own place on the pictures (as roof_tiles_create
+	// gives them: random within a repeat)
+	for (int row = 0; row < WB_TILE_ROWS_ROWS; row++)
+	{
+		for (int column = 0; column < WB_TILE_ROWS_COLUMNS; column++)
+		{
+			float corners[BAKE_CORNERS][3];
+			float middle[2] = { ((float)column + ((row % 2) != 0 ? 0.0f : 0.5f)) * ROOF_TILE_SPACING, (float)row * ROOF_TILE_GAUGE };
+			float place[2];
+			int corner_count = 0;
+
+			for (int k = 0; k < 2; k++)
+			{
+				random_state = random_state * 1664525u + 1013904223u;
+				place[k] = (float)(random_state >> 8) / 16777216.0f * settings->texture_meters;
+			}
+			// (its face up: fragments.c's tile, x across, z down its length,
+			// its foot round; tilted, its foot out)
+			for (int k = 0; k < BAKE_CORNERS; k++)
+			{
+				float mesh_x;
+				float mesh_z;
+				float along;
+				float out = ROOF_TILE_HALF_THICKNESS;
+
+				if (k <= BAKE_ARC_SEGMENTS)
+				{
+					float angle = SDL_PI_F * (float)k / (float)BAKE_ARC_SEGMENTS;
+
+					mesh_x = SDL_cosf(angle);
+					mesh_z = 0.4f + 0.6f * SDL_sinf(angle);
+				}
+				else
+				{
+					mesh_x = k == BAKE_ARC_SEGMENTS + 1 ? -1.0f : 1.0f;
+					mesh_z = -1.0f;
+				}
+				along = -mesh_z * ROOF_TILE_HALF_LENGTH;
+				corners[corner_count][0] = middle[0] + mesh_x * ROOF_TILE_HALF_WIDTH;
+				corners[corner_count][1] = middle[1] + along * SDL_cosf(tilt) + out * SDL_sinf(tilt);
+				corners[corner_count][2] = -along * SDL_sinf(tilt) + out * SDL_cosf(tilt);
+				corner_count++;
+			}
+			draw_tile(texels, size, meters_across, meters_up, (const float (*)[3])corners, corner_count, middle, tilt, place, settings->texture_meters);
+		}
+	}
+	for (size_t i = 0; i < count; i++)
+	{
+		heights[i] = texels[i].height > -1e29f ? texels[i].height : 0.0f;
+	}
+	// Its steps: their edges' normals (the heights softened; less the
+	// tiles' own tilt, the strips' already), what lies lower than near by
+	// shaded
+	spread_mean(heights, smooth, scratch, size, BAKE_BEVEL_PIXELS);
+	// (lower than near by: nearer steps shade more, their mean over three
+	// reaches)
+	{
+		static const int reaches[3] = { BAKE_SHADE_PIXELS / 4, BAKE_SHADE_PIXELS / 2, BAKE_SHADE_PIXELS };
+
+		SDL_memset(lowness, 0, sizeof(float) * count);
+		for (int r = 0; r < 3; r++)
+		{
+			spread_most(heights, highest, scratch, size, reaches[r]);
+			for (size_t i = 0; i < count; i++)
+			{
+				lowness[i] += SDL_clamp((highest[i] - heights[i]) / (2.0f * ROOF_TILE_HALF_THICKNESS), 0.0f, 1.0f) / 3.0f;
+			}
+		}
+	}
+	for (int y = 0; y < size; y++)
+	{
+		for (int x = 0; x < size; x++)
+		{
+			size_t i = (size_t)y * (size_t)size + (size_t)x;
+			float albedo[4];
+			float detail[4];
+			float orm[4];
+			float slope_across;
+			float slope_up;
+			float detail_across;
+			float detail_up;
+			float n[3];
+			float length;
+			float shade = 1.0f - BAKE_SHADE_MOST * lowness[i];
+
+			sample(&sources[0], texels[i].u, texels[i].v, albedo);
+			sample(&sources[1], texels[i].u, texels[i].v, detail);
+			sample(&sources[2], texels[i].u, texels[i].v, orm);
+			// (rows go down the slope: up is the row before)
+			slope_across = (smooth[(size_t)y * (size_t)size + (size_t)wrap(x + 1, size)] - smooth[(size_t)y * (size_t)size + (size_t)wrap(x - 1, size)])
+				/ (2.0f * meters_across / (float)size);
+			slope_up = (smooth[(size_t)wrap(y - 1, size) * (size_t)size + (size_t)x] - smooth[(size_t)wrap(y + 1, size) * (size_t)size + (size_t)x])
+				/ (2.0f * meters_up / (float)size) + tanf(tilt);
+			detail[0] = detail[0] * 2.0f - 1.0f;
+			detail[1] = detail[1] * 2.0f - 1.0f;
+			detail[2] = SDL_max(detail[2] * 2.0f - 1.0f, 0.1f);
+			detail_across = detail[0] / detail[2];
+			detail_up = detail[1] / detail[2];
+			// (green up the slope: the bitangent, the normal crossed with
+			// the tangent across, prop_body.glsl)
+			n[0] = -slope_across + detail_across;
+			n[1] = -slope_up + detail_up;
+			n[2] = 1.0f;
+			length = sqrtf(n[0] * n[0] + n[1] * n[1] + n[2] * n[2]);
+			normal[4 * i] = to_byte(n[0] / length * 0.5f + 0.5f);
+			normal[4 * i + 1] = to_byte(n[1] / length * 0.5f + 0.5f);
+			normal[4 * i + 2] = to_byte(n[2] / length * 0.5f + 0.5f);
+			normal[4 * i + 3] = 255;
+			for (int c = 0; c < 3; c++)
+			{
+				color[4 * i + c] = to_byte(albedo[c] * (1.0f - BAKE_COLOR_SHADE * (1.0f - shade)));
+			}
+			color[4 * i + 3] = 255;
+			arm[4 * i] = to_byte(orm[0] * shade);
+			arm[4 * i + 1] = to_byte(orm[1]);
+			arm[4 * i + 2] = to_byte(orm[2]);
+			arm[4 * i + 3] = 255;
+		}
+	}
+	SDL_snprintf(path, sizeof(path), "%s/%s", data_directory, WB_TILE_ROWS_COLOR);
+	written = stbi_write_png(path, size, size, 4, color, size * 4) != 0;
+	SDL_snprintf(path, sizeof(path), "%s/%s", data_directory, WB_TILE_ROWS_NORMAL);
+	written = written && stbi_write_png(path, size, size, 4, normal, size * 4) != 0;
+	SDL_snprintf(path, sizeof(path), "%s/%s", data_directory, WB_TILE_ROWS_ARM);
+	written = written && stbi_write_png(path, size, size, 4, arm, size * 4) != 0;
+	SDL_snprintf(message, message_size, written ? "Tile rows: baked %s and its normals and ARM (%d tiles by %d rows)" : "Tile rows: cannot write %s",
+		written ? WB_TILE_ROWS_COLOR : path, WB_TILE_ROWS_COLUMNS, WB_TILE_ROWS_ROWS);
+done:
+	for (int k = 0; k < 3; k++)
+	{
+		stbi_image_free(sources[k].pixels);
+	}
+	SDL_free(texels);
+	SDL_free(heights);
+	SDL_free(smooth);
+	SDL_free(highest);
+	SDL_free(scratch);
+	SDL_free(lowness);
+	SDL_free(color);
+	SDL_free(normal);
+	SDL_free(arm);
+	return written;
+}

@@ -43,6 +43,13 @@
 #define ROOF_TILE_HALF_WIDTH 0.099f    // a beaver tail tile: 19.8 by 34 cm, 1.4 thick (a tenth wider than the real 18 by 38, and shorter: fewer, touching fewer)
 #define ROOF_TILE_HALF_LENGTH 0.17f
 #define ROOF_TILE_HALF_THICKNESS 0.007f
+#define ROOF_TILE_SPACING 0.2035f      // side by side in a row (middle to middle)
+#define ROOF_TILE_GAUGE 0.165f         // a row over the one under it (each tile lies on two)
+// How they are laid (roof_tiles_create): a slope's row r (0 at its foot)
+// has its tiles' middles ROOF_TILE_HALF_LENGTH + r * ROOF_TILE_GAUGE up
+// from its foot, column c at (c + 0.5) spacings from its side in the even
+// rows, c spacings in the odd ones; each tile tilted its foot out by
+// twice its half thickness over its length (lying on the row under it)
 
 typedef struct
 {
@@ -103,9 +110,12 @@ void roof_tiles_blasts(roof_tiles_t *tiles, const roof_tiles_settings_t *setting
 // FRAGMENT_PICTURES_TILES)
 void roof_tiles_draw(const roof_tiles_t *tiles, const roof_tiles_settings_t *settings, fragment_draw_t draw, void *user);
 // Each row's tiles on the roof, side by side with none missing between
-// them: its first tile and its last as roof_tiles_draw has them, and how
-// many (a simplified roof far off: one strip a run)
-typedef void (*roof_tiles_run_draw_t)(void *user, const fragment_instance_t *first, const fragment_instance_t *last, int count);
+// them: its first tile and its last as roof_tiles_draw has them, how many,
+// its row (0 at its slope's foot) and its first tile's column (from its
+// slope's side; see roof_tiles.h's laying) (a simplified roof: one strip a
+// run)
+typedef void (*roof_tiles_run_draw_t)(void *user, const fragment_instance_t *first, const fragment_instance_t *last, int count, int row,
+	int first_column);
 void roof_tiles_draw_rows(const roof_tiles_t *tiles, const roof_tiles_settings_t *settings, roof_tiles_run_draw_t draw, void *user);
 
 #endif

@@ -1,0 +1,35 @@
+// wb_tile_rows.h - a roof's tiles baked into pictures, for a shell's rows
+//
+// A shell draws its roof's tiles as one strip a row (wb_shell.c), the
+// tiles themselves only in its pictures: these, baked once from the real
+// tiles (roof_tiles.h's, as the game draws them: their round feet, each
+// its own piece of the terracotta pictures) seen straight at the slope.
+// A patch of WB_TILE_ROWS_COLUMNS tiles across and WB_TILE_ROWS_ROWS rows
+// up, repeating: u across the slope from its side, v down it from its foot
+// row's middle (as roof_tiles_create lays them, see roof_tiles.h).
+//
+// Plain C11, SDL3, stb_image.
+
+#ifndef WB_TILE_ROWS_H
+#define WB_TILE_ROWS_H
+
+#include <stdbool.h>
+#include <stddef.h>
+
+#include "roof_tiles.h"
+
+#define WB_TILE_ROWS_COLUMNS 8         // tiles across the patch
+#define WB_TILE_ROWS_ROWS 8            // rows up it (even: the rows' offsets repeat every two)
+#define WB_TILE_ROWS_PIXELS 2048       // the pictures' size (square: the patch's two sides each its own scale)
+
+// The pictures' names, relative to data/
+#define WB_TILE_ROWS_COLOR "textures/terracotta_rows_color.png"
+#define WB_TILE_ROWS_NORMAL "textures/terracotta_rows_normal.png"
+#define WB_TILE_ROWS_ARM "textures/terracotta_rows_arm.png"
+
+// The pictures baked into data_directory (the game's data/), from its
+// textures/terracotta*.png; only where they are not there yet unless
+// always. False (and why in message) if they cannot be
+bool wb_tile_rows_bake(const char *data_directory, const roof_tiles_settings_t *settings, bool always, char *message, size_t message_size);
+
+#endif

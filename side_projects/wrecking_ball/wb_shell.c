@@ -11,6 +11,7 @@
 #include "plaster.h"
 #include "roof_tiles.h"
 #include "wb_ini.h"
+#include "wb_tile_rows.h"
 #include "wreck.h"
 #include "wreck_file.h"
 #include "wreck_mesh.h"
@@ -41,7 +42,7 @@ static const char *const SHELL_MATERIAL_NAMES[SHELL_MATERIALS] = { "boards", "ti
 // its doors' and windows' cells (wrecks.c's details material)
 static const char *const PLASTER_TEXTURES[4] = { "props/textures/house_plaster_sage_color.png", "props/textures/house_plaster_sage_normal.png",
 	"props/textures/house_plaster_sage_arm.png", "" };
-static const char *const TILE_TEXTURES[4] = { "textures/terracotta.png", "textures/terracotta_normal.png", "textures/terracotta_arm.png", "" };
+static const char *const TILE_TEXTURES[4] = { WB_TILE_ROWS_COLOR, WB_TILE_ROWS_NORMAL, WB_TILE_ROWS_ARM, "" };
 static const char *const DETAIL_TEXTURES[4] = { "props/textures/house_details_color.png", "props/textures/house_details_normal.png",
 	"props/textures/house_details_arm.png", "props/textures/house_details_emissive.png" };
 
@@ -56,11 +57,6 @@ static const char *const DETAIL_TEXTURES[4] = { "props/textures/house_details_co
 #define SHELL_MIN_PIXELS 3               // a triangle with fewer pixels in all the views is not seen
 #define SHELL_MINOR_SHARE 0.5f           // a tile's side (candidate_t's minor) kept only if this much of it is seen in some view (not a sliver between two tiles)
 #define SHELL_TILE_PANELS_MAX 256
-#define SHELL_TILE_ARC_SEGMENTS 6        // a tile's round foot in this many sides (the game's: 8; 3 read as square in the game)
-// The tiles far off (a level of detail of their own: a strip a row, its
-// round feet a straight edge): how far that is from them (meters; the game
-// draws it once that is under objects.prop_lod_pixels on screen)
-#define SHELL_ROWS_ERROR 0.03f
 #define SHELL_PLASTER_PANELS_MAX 1024
 
 typedef struct
@@ -104,9 +100,6 @@ typedef struct
 	// tangent), merged with its like (merge_plaster)
 	bool sheet;
 	float up[3];
-	// 0: the shell's own; 1: the tiles' rows, its levels of detail
-	// (drawn far off only, not looked for in the views)
-	int level;
 } candidate_t;
 
 typedef struct
@@ -127,7 +120,6 @@ typedef struct
 	bool adding_minor;
 	bool adding_sheet;
 	float adding_up[3];
-	int adding_level;
 } shell_t;
 
 // ---------------------------------------------------------------------------
@@ -272,7 +264,6 @@ static bool add_candidate(shell_t *shell, const object_file_vertex_t corners[3])
 	shell->candidates[shell->candidate_count].minor = shell->adding_minor;
 	shell->candidates[shell->candidate_count].sheet = shell->adding_sheet;
 	SDL_memcpy(shell->candidates[shell->candidate_count].up, shell->adding_up, sizeof(float) * 3);
-	shell->candidates[shell->candidate_count].level = shell->adding_level;
 	shell->candidate_count++;
 	return true;
 }
@@ -377,85 +368,6 @@ static void add_piece(shell_t *shell, const wreck_model_t *model, int piece_inde
 	}
 }
 
-// A tile simplified: the game's (fragments.c's tile_corners: a slab, its
-// foot round) with its foot in SHELL_TILE_ARC_SEGMENTS sides, its faces
-// up and down fans from a corner (not from the middle): some 10 triangles
-// a tile seen, not 20
-static int tile_mesh(float positions[][3], float normals[][3], uint16_t *indices)
-{
-	float points[SHELL_TILE_ARC_SEGMENTS + 3][2];
-	int count = 0;
-	int vertex_count = 0;
-	int index_count = 0;
-
-	// (going round from +x towards +z, as make_slab's)
-	for (int i = 0; i <= SHELL_TILE_ARC_SEGMENTS; i++)
-	{
-		float angle = 3.14159265f * (float)i / (float)SHELL_TILE_ARC_SEGMENTS;
-
-		points[count][0] = SDL_cosf(angle);
-		points[count][1] = 0.4f + 0.6f * SDL_sinf(angle);
-		count++;
-	}
-	points[count][0] = -1.0f;
-	points[count][1] = -1.0f;
-	count++;
-	points[count][0] = 1.0f;
-	points[count][1] = -1.0f;
-	count++;
-	for (int face = 0; face < 2; face++)
-	{
-		float y = face == 0 ? 1.0f : -1.0f;
-		int first = vertex_count;
-
-		for (int c = 0; c < count; c++)
-		{
-			positions[vertex_count][0] = points[c][0];
-			positions[vertex_count][1] = y;
-			positions[vertex_count][2] = points[c][1];
-			normals[vertex_count][0] = 0.0f;
-			normals[vertex_count][1] = y;
-			normals[vertex_count][2] = 0.0f;
-			vertex_count++;
-		}
-		for (int c = 1; c + 1 < count; c++)
-		{
-			indices[index_count++] = (uint16_t)first;
-			indices[index_count++] = (uint16_t)(first + (face == 0 ? c + 1 : c));
-			indices[index_count++] = (uint16_t)(first + (face == 0 ? c : c + 1));
-		}
-	}
-	for (int c = 0; c < count; c++)
-	{
-		const float *a = points[c];
-		const float *b = points[(c + 1) % count];
-		float normal_x = b[1] - a[1];
-		float normal_z = -(b[0] - a[0]);
-		float length = SDL_sqrtf(normal_x * normal_x + normal_z * normal_z);
-		const float corners[4][2] = { { a[0], -1.0f }, { b[0], -1.0f }, { b[0], 1.0f }, { a[0], 1.0f } };
-		const float depths[4] = { a[1], b[1], b[1], a[1] };
-		int first = vertex_count;
-
-		for (int k = 0; k < 4; k++)
-		{
-			positions[vertex_count][0] = corners[k][0];
-			positions[vertex_count][1] = corners[k][1];
-			positions[vertex_count][2] = depths[k];
-			normals[vertex_count][0] = normal_x / length;
-			normals[vertex_count][1] = 0.0f;
-			normals[vertex_count][2] = normal_z / length;
-			vertex_count++;
-		}
-		indices[index_count++] = (uint16_t)first;
-		indices[index_count++] = (uint16_t)(first + 2);
-		indices[index_count++] = (uint16_t)(first + 1);
-		indices[index_count++] = (uint16_t)first;
-		indices[index_count++] = (uint16_t)(first + 3);
-		indices[index_count++] = (uint16_t)(first + 2);
-	}
-	return index_count;
-}
-
 // A unit mesh as the game draws a plaster bit or a tile (wreck_looks.vert:
 // scaled, turned and placed, its pictures laid flat over the face its
 // panel looks out of); without_back: not its -z side (a row's, under the
@@ -523,7 +435,8 @@ static void add_mesh(shell_t *shell, const fragment_instance_t *instance, const 
 	}
 }
 
-// A plaster bit (a box) or a tile (tile_mesh)
+// A plaster bit (a box); a tile only grows the building's box (the tiles
+// are drawn as their rows, add_row)
 static void add_instance(void *user, const fragment_instance_t *instance)
 {
 	shell_t *shell = user;
@@ -531,18 +444,23 @@ static void add_instance(void *user, const fragment_instance_t *instance)
 	static float normals[64][3];
 	static uint16_t indices[256];
 	int vertex_count = 0;
-	bool tile = instance->pictures == FRAGMENT_PICTURES_TILES;
-	int index_count = tile ? tile_mesh(positions, normals, indices) : fragment_shape_mesh(FRAGMENT_SHAPE_BOX, positions, normals, &vertex_count, indices);
+	int index_count;
 
-	shell->adding_material = tile ? SHELL_TILES : SHELL_PLASTER;
-	shell->adding_level = 0;
 	add_box(shell, instance->position, instance->rotation, instance->scale, false);
+	if (instance->pictures == FRAGMENT_PICTURES_TILES)
+	{
+		return;
+	}
+	index_count = fragment_shape_mesh(FRAGMENT_SHAPE_BOX, positions, normals, &vertex_count, indices);
+	shell->adding_material = SHELL_PLASTER;
 	add_mesh(shell, instance, (const float (*)[3])positions, (const float (*)[3])normals, indices, index_count, false);
 }
 
-// A run of a row's tiles far off: one box over them all (its back under
-// the row above left out), its pictures laid on as on its first tile
-static void add_row(void *user, const fragment_instance_t *first, const fragment_instance_t *last, int count)
+// A run of a row's tiles: one box over them all, its foot at their round
+// feet's tips (its back, under the row above, left out), the tiles
+// themselves in its pictures (wb_tile_rows.c: u across from the slope's
+// side, v down from its foot row's middle, the same on every face)
+static void add_row(void *user, const fragment_instance_t *first, const fragment_instance_t *last, int count, int row, int first_column)
 {
 	shell_t *shell = user;
 	static float positions[64][3];
@@ -550,46 +468,74 @@ static void add_row(void *user, const fragment_instance_t *first, const fragment
 	static uint16_t indices[256];
 	int vertex_count = 0;
 	int index_count = fragment_shape_mesh(FRAGMENT_SHAPE_BOX, positions, normals, &vertex_count, indices);
-	fragment_instance_t row = *first;
-	float across[3];
 	const float x_axis[3] = { 1.0f, 0.0f, 0.0f };
-	float span[3];
+	const float y_axis[3] = { 0.0f, 1.0f, 0.0f };
+	const float z_axis[3] = { 0.0f, 0.0f, 1.0f };
+	float across[3];
+	float out[3];
+	float down[3];
 	float middle[3];
+	float span[3];
+	float scale[3];
+	float first_u;
+	float first_v;
 
 	(void)count;
+	// (the tile mesh's x across, y out of the slope, z down the tile)
 	rotate_vector(first->rotation, x_axis, across);
+	rotate_vector(first->rotation, y_axis, out);
+	rotate_vector(first->rotation, z_axis, down);
 	for (int k = 0; k < 3; k++)
 	{
 		middle[k] = 0.5f * (first->position[k] + last->position[k]);
 		span[k] = last->position[k] - first->position[k];
 	}
-	row.scale[0] = first->scale[0] + 0.5f * SDL_fabsf(dot_3(span, across));
-	row.position[0] = middle[0];
-	row.position[1] = middle[1];
-	row.position[2] = middle[2];
-	// (the pictures as on the first tile: from the row's middle, that far
-	// along across)
-	{
-		float offset[3] = { middle[0] - first->position[0], middle[1] - first->position[1], middle[2] - first->position[2] };
-		float panel[4];
-		float panel_across[3];
-		float panel_up[3];
-		const float y_axis[3] = { 0.0f, 1.0f, 0.0f };
-		const float undo_quarter[4] = { -0.70710678f, 0.0f, 0.0f, 0.70710678f };
-		const float undo_spin[4] = { 0.0f, -SDL_sinf(0.5f * first->placing[3]), 0.0f, SDL_cosf(0.5f * first->placing[3]) };
-
-		SDL_memcpy(panel, first->rotation, sizeof(panel));
-		multiply_quaternions(panel, undo_spin, panel);
-		multiply_quaternions(panel, undo_quarter, panel);
-		rotate_vector(panel, x_axis, panel_across);
-		rotate_vector(panel, y_axis, panel_up);
-		row.placing[0] = first->placing[0] + dot_3(offset, panel_across);
-		row.placing[1] = first->placing[1] + dot_3(offset, panel_up);
-	}
+	scale[0] = first->scale[0] + 0.5f * SDL_fabsf(dot_3(span, across));
+	scale[1] = first->scale[1];
+	scale[2] = first->scale[2];
+	// (its first tile's middle in the pictures, as roof_tiles.h lays them)
+	first_u = ((float)first_column + ((row % 2) != 0 ? 0.0f : 0.5f)) * ROOF_TILE_SPACING / ((float)WB_TILE_ROWS_COLUMNS * ROOF_TILE_SPACING);
+	first_v = (float)row * ROOF_TILE_GAUGE / ((float)WB_TILE_ROWS_ROWS * ROOF_TILE_GAUGE);
+	first_v = -first_v;
 	shell->adding_material = SHELL_TILES;
-	shell->adding_level = 1;
-	add_mesh(shell, &row, (const float (*)[3])positions, (const float (*)[3])normals, indices, index_count, true);
-	shell->adding_level = 0;
+	shell->adding_minor = false;
+	shell->adding_sheet = false;
+	for (int i = 0; i + 2 < index_count; i += 3)
+	{
+		object_file_vertex_t corners[3];
+		const float *face = normals[indices[i]];
+
+		// (its back: under the row above)
+		if (face[2] < -0.5f)
+		{
+			continue;
+		}
+		for (int c = 0; c < 3; c++)
+		{
+			int v = indices[i + c];
+			float local[3] = { positions[v][0] * scale[0], positions[v][1] * scale[1], positions[v][2] * scale[2] };
+			float scaled_normal[3] = { normals[v][0] / scale[0], normals[v][1] / scale[1], normals[v][2] / scale[2] };
+			float from_middle[3];
+			float from_first[3];
+
+			rotate_vector(first->rotation, local, from_middle);
+			for (int k = 0; k < 3; k++)
+			{
+				corners[c].position[k] = middle[k] + from_middle[k];
+				from_first[k] = corners[c].position[k] - first->position[k];
+			}
+			rotate_vector(first->rotation, scaled_normal, corners[c].normal);
+			normalize_3(corners[c].normal);
+			corners[c].uv[0] = first_u + dot_3(from_first, across) / ((float)WB_TILE_ROWS_COLUMNS * ROOF_TILE_SPACING);
+			corners[c].uv[1] = first_v + dot_3(from_first, down) / ((float)WB_TILE_ROWS_ROWS * ROOF_TILE_GAUGE);
+			corners[c].tangent[0] = across[0];
+			corners[c].tangent[1] = across[1];
+			corners[c].tangent[2] = across[2];
+			corners[c].tangent[3] = 1.0f;
+		}
+		SDL_memcpy(shell->adding_up, out, sizeof(out));
+		add_candidate(shell, corners);
+	}
 }
 
 // ---------------------------------------------------------------------------
@@ -675,10 +621,6 @@ static void draw_view(const shell_t *shell, const view_t *view, float *depth, in
 		float corners[3][3];
 		float area;
 
-		if (candidate->level > 0)
-		{
-			continue;
-		}
 		int low_x;
 		int low_y;
 		int high_x;
@@ -850,7 +792,6 @@ typedef struct
 	int index_count;
 	int first_index[SHELL_MATERIALS];
 	int index_counts[SHELL_MATERIALS];
-	int lod_index_counts[3];           // the tiles' levels of detail (after their own)
 	int *lookup;                       // the vertices by their bytes' hash (open addressing; -1: free)
 	int lookup_size;                   // a power of two
 	int lookup_material;               // vertices are shared only within a material
@@ -1034,11 +975,6 @@ static bool write_file(const char *path, const shell_settings_t *settings, const
 	// (as the game's pieces: barely any; 0 would be the buildings' own)
 	header.moss = 0.0001f;
 	header.lichen = 0.0001f;
-	// (level 1 the tiles themselves: none off; the rows SHELL_ROWS_ERROR)
-	for (int k = 1; k < 3 && mesh->lod_index_counts[0] > 0; k++)
-	{
-		header.lod_errors[k] = SHELL_ROWS_ERROR;
-	}
 	fwrite(&header, sizeof(header), 1, file);
 	fwrite(mesh->vertices, sizeof(object_file_vertex_t), (size_t)mesh->vertex_count, file);
 	fwrite(mesh->weathering, sizeof(object_file_weathering_vertex_t), (size_t)mesh->vertex_count, file);
@@ -1069,14 +1005,6 @@ static bool write_file(const char *path, const shell_settings_t *settings, const
 		else
 		{
 			material.flags = OBJECT_MATERIAL_PASSABLE | OBJECT_MATERIAL_AGED;
-		}
-		if (m == SHELL_TILES && mesh->lod_index_counts[0] > 0)
-		{
-			material.flags |= OBJECT_MATERIAL_LODS | OBJECT_MATERIAL_LOD_MESHES;
-			for (int k = 0; k < 3; k++)
-			{
-				material.lod_index_count[k] = (uint32_t)mesh->lod_index_counts[k];
-			}
 		}
 		// (a factor on white where there is no picture: the game's glass,
 		// as its pieces' plain color)
@@ -1482,7 +1410,6 @@ bool wb_shell_write(const char *wreck_path, const char *pobj_path, const char *g
 	written_mesh_t mesh;
 	int unread_lines = 0;
 	int kept = 0;
-	int rows_kept = 0;
 	int detail_count;
 	int panel_count;
 	uint64_t start = SDL_GetPerformanceCounter();
@@ -1505,6 +1432,27 @@ bool wb_shell_write(const char *wreck_path, const char *pobj_path, const char *g
 	if (game_ini_path != NULL && !wb_ini_parse_file(game_ini_path, read_game_setting, &shell->settings))
 	{
 		SDL_Log("Shell: no %s, the game's own looks", game_ini_path);
+	}
+	// The tiles' pictures (baked once, into the game's data/, by its
+	// wreck.ini)
+	if (game_ini_path != NULL)
+	{
+		char data_directory[512];
+		char bake_message[256];
+		char *slash;
+
+		SDL_strlcpy(data_directory, game_ini_path, sizeof(data_directory));
+		slash = SDL_strrchr(data_directory, '/');
+		if (slash != NULL)
+		{
+			*slash = '\0';
+		}
+		else
+		{
+			SDL_strlcpy(data_directory, ".", sizeof(data_directory));
+		}
+		wb_tile_rows_bake(data_directory, &shell->settings.tiles, false, bake_message, sizeof(bake_message));
+		SDL_Log("%s", bake_message);
 	}
 	for (int k = 0; k < 3; k++)
 	{
@@ -1592,7 +1540,7 @@ bool wb_shell_write(const char *wreck_path, const char *pobj_path, const char *g
 		}
 		for (int c = 0; c < shell->candidate_count && seen != NULL; c++)
 		{
-			seen[c] = everything || shell->candidates[c].level > 0 || (pixels[c] >= SHELL_MIN_PIXELS && (!shell->candidates[c].minor || best_share[c] >= SHELL_MINOR_SHARE));
+			seen[c] = everything || (pixels[c] >= SHELL_MIN_PIXELS && (!shell->candidates[c].minor || best_share[c] >= SHELL_MINOR_SHARE));
 		}
 		SDL_free(pixels);
 		SDL_free(best_share);
@@ -1601,17 +1549,15 @@ bool wb_shell_write(const char *wreck_path, const char *pobj_path, const char *g
 			merge_plaster(shell, &seen);
 		}
 		kept = 0;
-		rows_kept = 0;
 		for (int c = 0; c < shell->candidate_count && seen != NULL; c++)
 		{
-			kept += seen[c] && shell->candidates[c].level == 0 ? 1 : 0;
-			rows_kept += shell->candidates[c].level > 0 ? 1 : 0;
+			kept += seen[c] ? 1 : 0;
 		}
-		mesh.vertices = SDL_malloc(sizeof(object_file_vertex_t) * (size_t)((kept + rows_kept) * 3 + shell->collision_count * 24 + 1));
-		mesh.weathering = SDL_malloc(sizeof(object_file_weathering_vertex_t) * (size_t)((kept + rows_kept) * 3 + shell->collision_count * 24 + 1));
-		mesh.indices = SDL_malloc(sizeof(uint32_t) * (size_t)((2 * kept + 2 * rows_kept) * 3 + shell->collision_count * 36 + 1));
+		mesh.vertices = SDL_malloc(sizeof(object_file_vertex_t) * (size_t)(kept * 3 + shell->collision_count * 24 + 1));
+		mesh.weathering = SDL_malloc(sizeof(object_file_weathering_vertex_t) * (size_t)(kept * 3 + shell->collision_count * 24 + 1));
+		mesh.indices = SDL_malloc(sizeof(uint32_t) * (size_t)(kept * 3 + shell->collision_count * 36 + 1));
 		mesh.lookup_size = 1;
-		while (mesh.lookup_size < 2 * ((kept + rows_kept) * 3 + shell->collision_count * 24 + 1))
+		while (mesh.lookup_size < 2 * (kept * 3 + shell->collision_count * 24 + 1))
 		{
 			mesh.lookup_size *= 2;
 		}
@@ -1635,7 +1581,7 @@ bool wb_shell_write(const char *wreck_path, const char *pobj_path, const char *g
 			}
 			for (int c = 0; c < shell->candidate_count; c++)
 			{
-				if (!seen[c] || shell->candidates[c].material != m || shell->candidates[c].level != 0)
+				if (!seen[c] || shell->candidates[c].material != m)
 				{
 					continue;
 				}
@@ -1645,34 +1591,6 @@ bool wb_shell_write(const char *wreck_path, const char *pobj_path, const char *g
 				}
 			}
 			mesh.index_counts[m] = mesh.index_count - mesh.first_index[m];
-			// (the tiles' levels of detail right after their own: level 1
-			// their own again, levels 2 and 3 the rows. The near shadow map
-			// draws level 1 at least: the rows' straight feet, a hair over
-			// the tiles' round ones, shaded the tiles near by in squares)
-			for (int level = 0; level < 3 && m == SHELL_TILES && rows_kept > 0; level++)
-			{
-				int level_first = mesh.index_count;
-
-				if (level == 0)
-				{
-					for (int i = mesh.first_index[m]; i < level_first; i++)
-					{
-						mesh.indices[mesh.index_count++] = mesh.indices[i];
-					}
-				}
-				for (int c = 0; c < shell->candidate_count && level > 0; c++)
-				{
-					if (shell->candidates[c].material != m || shell->candidates[c].level == 0)
-					{
-						continue;
-					}
-					for (int k = 0; k < 3; k++)
-					{
-						mesh.indices[mesh.index_count++] = (uint32_t)shared_vertex(&mesh, &shell->candidates[c].corners[k], m);
-					}
-				}
-				mesh.lod_index_counts[level] = mesh.index_count - level_first;
-			}
 		}
 		for (int v = 0; v < mesh.vertex_count; v++)
 		{
@@ -1685,8 +1603,8 @@ bool wb_shell_write(const char *wreck_path, const char *pobj_path, const char *g
 		written = seen != NULL && write_file(pobj_path, &shell->settings, &mesh, low, high, footprint_low, footprint_high);
 		if (written)
 		{
-			SDL_snprintf(message, message_size, "Shell: %s, %d of %d triangles seen from outside (tiles %d, far off their rows %d), %d collision boxes, in %.1f s",
-				pobj_path, kept, shell->candidate_count - rows_kept, mesh.index_counts[SHELL_TILES] / 3, rows_kept, shell->collision_count,
+			SDL_snprintf(message, message_size, "Shell: %s, %d of %d triangles seen from outside (the tiles' rows %d), %d collision boxes, in %.1f s",
+				pobj_path, kept, shell->candidate_count, mesh.index_counts[SHELL_TILES] / 3, shell->collision_count,
 				(double)(SDL_GetPerformanceCounter() - start) / (double)SDL_GetPerformanceFrequency());
 		}
 		else
