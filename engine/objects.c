@@ -2902,9 +2902,13 @@ void objects_sort(objects_t *objects)
 {
 	int cell_count = objects->grid_size * objects->grid_size;
 	int type_count = SDL_max(objects->types.type_count, 1);
-	// The cells, then the free objects
-	size_t bucket_count = (size_t)(cell_count + 1) * (size_t)type_count;
-	int *bucket_start;
+	int instance_count = objects->instance_count;
+	// (the cells, then the free objects: one more than the cells)
+	int count_slots = SDL_max(type_count, cell_count + 1) + 1;
+	int *memory;
+	int *order;
+	int *cells;
+	int *starts;
 	object_instance_t *swap;
 
 	// (sorted again when something was taken out, or when many were added
@@ -2915,40 +2919,60 @@ void objects_sort(objects_t *objects)
 	{
 		return;
 	}
-	// Counting sort by (cell, draw distance rank); stable, so objects of a
-	// type keep their order
-	bucket_start = SDL_calloc(bucket_count + 1, sizeof(int));
-	if (bucket_start == NULL)
+	// Sorted by (cell, draw distance rank) with two counting sorts, each
+	// stable: by rank first, then by cell, which leaves each cell's by rank
+	// and objects of a type in the order they were. (One sort with a count
+	// for each cell and type together took cells times types of memory,
+	// tens of megabytes cleared and summed at every sort)
+	memory = SDL_malloc(sizeof(int) * ((size_t)SDL_max(instance_count, 1) * 2 + (size_t)count_slots));
+	if (memory == NULL)
 	{
 		return;
 	}
+	order = memory;
+	cells = memory + SDL_max(instance_count, 1);
+	starts = cells + SDL_max(instance_count, 1);
 	// (all where they belong after it: no strays; by their indices before
 	// they move)
 	frame_profile_count(FRAME_OBJECT_SORTS, 1);
 	clear_strays(objects, true);
-	for (int i = 0; i < objects->instance_count; i++)
+	// By rank: the instances' indices in that order
+	SDL_memset(starts, 0, sizeof(int) * (size_t)count_slots);
+	for (int i = 0; i < instance_count; i++)
 	{
-		const object_instance_t *instance = &objects->instances[i];
-		size_t bucket = (size_t)sort_cell_of(objects, instance) * (size_t)type_count + (size_t)objects->type_rank[instance->type];
-
-		bucket_start[bucket + 1]++;
+		starts[objects->type_rank[objects->instances[i].type] + 1]++;
 	}
-	for (size_t b = 0; b < bucket_count; b++)
+	for (int r = 0; r < type_count; r++)
 	{
-		bucket_start[b + 1] += bucket_start[b];
+		starts[r + 1] += starts[r];
+	}
+	for (int i = 0; i < instance_count; i++)
+	{
+		order[starts[objects->type_rank[objects->instances[i].type]]++] = i;
+	}
+	// Then by cell (the free ones' after the last): where each cell's
+	// begin, and the instances themselves moved there, in that order
+	SDL_memset(starts, 0, sizeof(int) * (size_t)count_slots);
+	for (int i = 0; i < instance_count; i++)
+	{
+		cells[i] = sort_cell_of(objects, &objects->instances[i]);
+		starts[cells[i] + 1]++;
+	}
+	for (int c = 0; c <= cell_count; c++)
+	{
+		starts[c + 1] += starts[c];
 	}
 	for (int c = 0; c <= cell_count + 1; c++)
 	{
-		objects->grid_first[c] = bucket_start[(size_t)c * (size_t)type_count];
+		objects->grid_first[c] = starts[c];
 	}
-	for (int i = 0; i < objects->instance_count; i++)
+	for (int n = 0; n < instance_count; n++)
 	{
-		const object_instance_t *instance = &objects->instances[i];
-		size_t bucket = (size_t)sort_cell_of(objects, instance) * (size_t)type_count + (size_t)objects->type_rank[instance->type];
+		int i = order[n];
 
-		objects->sort_scratch[bucket_start[bucket]++] = *instance;
+		objects->sort_scratch[starts[cells[i]]++] = objects->instances[i];
 	}
-	SDL_free(bucket_start);
+	SDL_free(memory);
 	swap = objects->instances;
 	objects->instances = objects->sort_scratch;
 	objects->sort_scratch = swap;
