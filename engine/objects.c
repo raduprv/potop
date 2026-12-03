@@ -3543,6 +3543,33 @@ static bool upload_tables(objects_t *objects)
 			// (all of them there, until objects_update_seasons says)
 			types[4 * t + 3] = 1.0f;
 		}
+		// What each model's types say of it (whole at every distance, the
+		// largest lod_distance_scale), in one go over the types: a go over
+		// them for every model was models times types, millions of looks
+		// once the breakable buildings' procedural models (a type each)
+		// came, every time one came
+		bool *model_whole = SDL_calloc((size_t)model_count, sizeof(bool));
+		float *model_scale = SDL_calloc((size_t)model_count, sizeof(float));
+
+		if (model_whole != NULL && model_scale != NULL)
+		{
+			for (int t = 0; t < objects->types.type_count; t++)
+			{
+				const object_type_t *type = &objects->types.types[t];
+				int used[3] = { type->model, type->damaged_model, type->destroyed_model };
+
+				for (int k = 0; k < 3; k++)
+				{
+					// (the same model twice in a type: counted once)
+					if (used[k] < 0 || used[k] >= objects->model_count || (k > 0 && used[k] == used[0]) || (k > 1 && used[k] == used[1]))
+					{
+						continue;
+					}
+					model_whole[used[k]] = model_whole[used[k]] || type->no_lod;
+					model_scale[used[k]] = SDL_max(model_scale[used[k]], type->lod_distance_scale);
+				}
+			}
+		}
 		for (int m = 0; m < objects->model_count; m++)
 		{
 			const object_model_t *model = &objects->models[m];
@@ -3557,17 +3584,8 @@ static bool upload_tables(objects_t *objects)
 			}
 			// (a type of it with no_lod: whole at every distance, its levels
 			// not drawn; the largest say, as lod_distance_scale's)
-			bool whole = false;
+			bool whole = model_whole != NULL && model_whole[m];
 
-			for (int t = 0; t < objects->types.type_count; t++)
-			{
-				const object_type_t *type = &objects->types.types[t];
-
-				if (type->no_lod && (type->model == m || type->damaged_model == m || type->destroyed_model == m))
-				{
-					whole = true;
-				}
-			}
 			models[MODEL_FLOATS * m + 8] = model->lods && !whole ? 1.0f : 0.0f;
 			// Its levels (objects_cull.comp): a tree's by its height on
 			// screen (they leave out its finest branches); a prop's (meshes
@@ -3590,17 +3608,7 @@ static bool upload_tables(objects_t *objects)
 			// (its type's lod_distance_scale: the houses' finer farther off,
 			// the forests' as they were; the largest of the types using it)
 			{
-				float scale = 0.0f;
-
-				for (int t = 0; t < objects->types.type_count; t++)
-				{
-					const object_type_t *type = &objects->types.types[t];
-
-					if (type->model == m || type->damaged_model == m || type->destroyed_model == m)
-					{
-						scale = SDL_max(scale, type->lod_distance_scale);
-					}
-				}
+				float scale = model_scale != NULL ? model_scale[m] : 0.0f;
 				// (by height: the height on screen it is judged by; a
 				// generated house's or a prop's own levels: each one's error
 				// in meters, the same: farther before it is small enough)
@@ -3671,6 +3679,8 @@ static bool upload_tables(objects_t *objects)
 				}
 			}
 		}
+		SDL_free(model_whole);
+		SDL_free(model_scale);
 		// The camera's buildings' draws first (by material), the rest of the
 		// shadows' one call next, the others after them (as they came)
 		{
