@@ -111,6 +111,15 @@ typedef struct
 	float standing;
 	int standing_links;
 	int standing_changes;
+	// Its death ([death] in its file, else wreck.ini's): what is left of
+	// it then (WRECK_FILE_REMAINS_), and under what share of it standing
+	// it dies of itself once frozen (0: never; then only to make room for
+	// another). dying: to die at the next wrecks_update_objects. When it
+	// was frozen (the one frozen longest makes room first)
+	int death_remains;
+	float death_below;
+	bool dying;
+	double frozen_seconds;
 	// Cleared of its small wood since it last came to rest; and till when
 	// it is left awake after, for what lay on that to settle
 	bool cleared;
@@ -156,6 +165,22 @@ typedef struct
 	char orm[128];                     // empty: the neutral one
 	float texture_meters;              // one repeat of the textures
 } wrecks_look_t;
+
+// What is left of a building that died (its model destroyed, its place
+// among the live ones free): the objects of its pieces, by id, its bodies
+// if they stay solid, its plaster and roof tiles as they were, still
+// drawn. Nothing of it moves, breaks or burns again; kept to be taken
+// away with the rest (wrecks_clear)
+typedef struct
+{
+	char name[64];
+	int *objects;
+	int object_count;
+	b3BodyId *bodies;
+	int body_count;
+	plaster_t *plaster;
+	roof_tiles_t *tiles;
+} wrecks_remains_t;
 
 typedef struct wrecks_s
 {
@@ -249,6 +274,12 @@ typedef struct wrecks_s
 	// plant's (a felled tree lies outside where it stood)
 	float rest_freeze;
 	float thaw_push;
+	// [death], for the files that do not say: remains, below
+	int death_remains;
+	float death_below;
+	wrecks_remains_t *remains;
+	int remains_count;
+	int remains_capacity;
 	double seconds;                             // the simulation's time, its steps summed
 	// The water (the physics' own, given each step; NULL: none): its pieces
 	// float, sink, are carried and pushed by it (wreck.h). [water]: depths

@@ -83,6 +83,25 @@ static bool read_settings_key(void *user, const char *section, const char *key, 
 	{
 		return ini_value_to_float(value, &wrecks->plant_self_softness);
 	}
+	if (SDL_strcmp(section, "death") == 0)
+	{
+		if (SDL_strcmp(key, "below") == 0)
+		{
+			return ini_value_to_float(value, &wrecks->death_below);
+		}
+		if (SDL_strcmp(key, "remains") == 0)
+		{
+			for (int r = 0; r < WRECK_FILE_REMAINS_COUNT; r++)
+			{
+				if (SDL_strcasecmp(value, wreck_file_remains_names[r]) == 0)
+				{
+					wrecks->death_remains = r;
+					return true;
+				}
+			}
+			return false;
+		}
+	}
 	if (SDL_strcmp(section, "cleanup") == 0)
 	{
 		if (SDL_strcmp(key, "small_meters") == 0)
@@ -209,6 +228,8 @@ void wrecks_initialize(wrecks_t *wrecks)
 	wrecks->settle_seconds = 2.0f;
 	wrecks->settle_threshold = 2.0f;
 	wrecks->rest_freeze = 1.0f;
+	wrecks->death_remains = WRECK_FILE_REMAINS_SOLID;
+	wrecks->death_below = 0.3f;
 	wrecks->thaw_push = 20.0f;
 	wrecks->physics = b3_nullWorldId;
 	wrecks->fragments = SDL_calloc(1, sizeof(fragments_t));
@@ -1185,7 +1206,7 @@ static bool hit_reaches(wrecks_t *wrecks, wrecks_building_t *building, const b3C
 	}
 	push = b3Body_GetMass(b3Shape_GetBody(other_shape)) * event->approachSpeed;
 	if (push < wrecks->thaw_push || !on_footprint(building, event->point.x, event->point.z, WRECKS_FOOTPRINT_MARGIN_METERS)
-		|| standing_share(building) < WRECKS_STANDING_NONE_SHARE)
+		|| standing_share(building) < SDL_max(WRECKS_STANDING_NONE_SHARE, building->death_below))
 	{
 		return false;
 	}
@@ -1421,6 +1442,120 @@ static void free_building(wrecks_building_t *building, objects_t *objects)
 	SDL_zerop(building);
 }
 
+// What was left of the buildings that died taken away: their pieces'
+// objects, their bodies, their plaster and tiles
+static void free_remains(wrecks_t *wrecks, objects_t *objects)
+{
+	for (int r = 0; r < wrecks->remains_count; r++)
+	{
+		wrecks_remains_t *remains = &wrecks->remains[r];
+
+		for (int n = 0; n < remains->object_count && objects != NULL; n++)
+		{
+			int index = objects_find_id(objects, remains->objects[n]);
+
+			if (index >= 0)
+			{
+				objects_kill(objects, index);
+			}
+		}
+		for (int n = 0; n < remains->body_count; n++)
+		{
+			if (b3Body_IsValid(remains->bodies[n]))
+			{
+				b3DestroyBody(remains->bodies[n]);
+			}
+		}
+		plaster_free(remains->plaster);
+		roof_tiles_free(remains->tiles);
+		SDL_free(remains->objects);
+		SDL_free(remains->bodies);
+	}
+	SDL_free(wrecks->remains);
+	wrecks->remains = NULL;
+	wrecks->remains_count = 0;
+	wrecks->remains_capacity = 0;
+}
+
+// A building dead: its model destroyed and its place among the live ones
+// free. What is left of it as its file says ([death] remains): nothing;
+// or its pieces' objects where they lie, with its plaster and tiles as
+// they were, and (solid) its bodies, all static. It does not come back
+static void bury_building(wrecks_t *wrecks, wrecks_building_t *building, objects_t *objects, const char *why)
+{
+	wrecks_remains_t *remains = NULL;
+	float standing = standing_share(building);
+	char name[sizeof(building->name)];
+	int kind = building->death_remains;
+
+	SDL_strlcpy(name, building->name, sizeof(name));
+	if (kind != WRECK_FILE_REMAINS_GONE)
+	{
+		if (wrecks->remains_count >= wrecks->remains_capacity)
+		{
+			int capacity = SDL_max(2 * wrecks->remains_capacity, 16);
+			wrecks_remains_t *grown = SDL_realloc(wrecks->remains, sizeof(wrecks_remains_t) * (size_t)capacity);
+
+			if (grown != NULL)
+			{
+				wrecks->remains = grown;
+				wrecks->remains_capacity = capacity;
+			}
+		}
+		if (wrecks->remains_count < wrecks->remains_capacity)
+		{
+			remains = &wrecks->remains[wrecks->remains_count];
+			SDL_zerop(remains);
+			remains->objects = SDL_malloc(sizeof(int) * WRECK_PIECES_MAX);
+			remains->bodies = kind == WRECK_FILE_REMAINS_SOLID ? SDL_malloc(sizeof(b3BodyId) * WRECK_PIECES_MAX) : NULL;
+			if (remains->objects == NULL || (kind == WRECK_FILE_REMAINS_SOLID && remains->bodies == NULL))
+			{
+				SDL_free(remains->objects);
+				SDL_free(remains->bodies);
+				remains = NULL;
+			}
+		}
+	}
+	// (with no memory for what is left, nothing is)
+	if (remains != NULL)
+	{
+		int *objects_kept;
+		b3BodyId *bodies_kept;
+
+		wrecks->remains_count++;
+		SDL_strlcpy(remains->name, name, sizeof(remains->name));
+		for (int p = 0; p < WRECK_PIECES_MAX; p++)
+		{
+			if (building->piece_objects[p] != 0)
+			{
+				remains->objects[remains->object_count++] = building->piece_objects[p];
+				// (not taken with the building)
+				building->piece_objects[p] = 0;
+			}
+		}
+		if (remains->bodies != NULL)
+		{
+			remains->body_count = wreck_model_release_bodies(building->model, remains->bodies, WRECK_PIECES_MAX);
+		}
+		remains->plaster = building->plaster;
+		remains->tiles = building->tiles;
+		building->plaster = NULL;
+		building->tiles = NULL;
+		objects_kept = SDL_realloc(remains->objects, sizeof(int) * (size_t)SDL_max(remains->object_count, 1));
+		remains->objects = objects_kept != NULL ? objects_kept : remains->objects;
+		if (remains->bodies != NULL)
+		{
+			bodies_kept = SDL_realloc(remains->bodies, sizeof(b3BodyId) * (size_t)SDL_max(remains->body_count, 1));
+			remains->bodies = bodies_kept != NULL ? bodies_kept : remains->bodies;
+		}
+	}
+	SDL_Log("Wrecks: %s dead (%s), %.0f%% of it standing: %s; %d live buildings left", name, why, 100.0 * (double)standing,
+		remains == NULL ? "nothing left of it" : remains->bodies != NULL ? "its pieces left, solid" : "its pieces left, seen only",
+		wrecks_count(wrecks) - 1);
+	free_building(building, objects);
+	wrecks->looks_generation++;
+}
+
 int wrecks_place_at(wrecks_t *wrecks, b3WorldId world, objects_t *objects, const terrain_t *terrain, const char *name, const float foot[3],
 	float yaw_radians, float scale)
 {
@@ -1442,9 +1577,29 @@ int wrecks_place_at(wrecks_t *wrecks, b3WorldId world, objects_t *objects, const
 			break;
 		}
 	}
+	// No room: the building frozen longest dies to make some (not a plant:
+	// those are not frozen)
 	if (building == NULL)
 	{
-		SDL_LogWarn(SDL_LOG_CATEGORY_APPLICATION, "Wrecks: %d buildings already, no room for %s", WRECKS_MAX, name);
+		for (int b = 0; b < WRECKS_MAX; b++)
+		{
+			const wrecks_building_t *other = &wrecks->buildings[b];
+
+			if (other->model->frozen && other->model->freeze_next >= WRECK_PIECES_MAX
+				&& (number < 0 || other->frozen_seconds < wrecks->buildings[number].frozen_seconds))
+			{
+				number = b;
+			}
+		}
+		if (number >= 0)
+		{
+			building = &wrecks->buildings[number];
+			bury_building(wrecks, building, objects, "to make room");
+		}
+	}
+	if (building == NULL)
+	{
+		SDL_LogWarn(SDL_LOG_CATEGORY_APPLICATION, "Wrecks: %d buildings already, none of them frozen, no room for %s", WRECKS_MAX, name);
 		return -1;
 	}
 	SDL_zerop(building);
@@ -1487,6 +1642,14 @@ int wrecks_place_at(wrecks_t *wrecks, b3WorldId world, objects_t *objects, const
 				building->model->settings.self_softness = SDL_min(wrecks->plant_self_softness, 1.0f);
 			}
 		}
+	}
+	// (how it dies: as its file says, else as wreck.ini does)
+	{
+		wreck_file_death_t death;
+
+		wreck_file_read_death_text(text, &death);
+		building->death_remains = death.has_remains ? death.remains : wrecks->death_remains;
+		building->death_below = death.has_below ? death.below : wrecks->death_below;
 	}
 	wreck_model_finish(building->model);
 	wrecks->physics = world;
@@ -1599,6 +1762,7 @@ void wrecks_clear(wrecks_t *wrecks, objects_t *objects)
 			free_building(&wrecks->buildings[b], objects);
 		}
 	}
+	free_remains(wrecks, objects);
 	if (wrecks->fragments != NULL)
 	{
 		fragments_clear(wrecks->fragments);
@@ -1999,6 +2163,10 @@ void wrecks_after_step(wrecks_t *wrecks, float step_seconds)
 					// (told once, at the step its last body is made static)
 					if (wreck_model_freeze(building->model, WRECKS_FREEZE_BODIES_A_STEP))
 					{
+						building->frozen_seconds = wrecks->seconds;
+						// (too little of it standing: dead, at the next
+						// wrecks_update_objects, which has the objects)
+						building->dying = building->death_below > 0.0f && standing_share(building) < building->death_below;
 						SDL_Log("Wrecks: %s at rest: frozen, %.0f%% of it standing", building->name, 100.0 * (double)standing_share(building));
 					}
 				}
@@ -2069,6 +2237,21 @@ void wrecks_update_objects(wrecks_t *wrecks, objects_t *objects, const terrain_t
 		if (!building->used)
 		{
 			continue;
+		}
+		// (frozen with too little of it standing: dead. Its pieces'
+		// objects are where they lie already, their last move told)
+		if (building->dying)
+		{
+			building->dying = false;
+			// (its loose tiles first come to rest: they are followed
+			// only while it lives)
+			if (model->frozen && building->objects_still && roof_tiles_loose(building->tiles) == 0)
+			{
+				bury_building(wrecks, building, objects, "little of it stands");
+				continue;
+			}
+			// (not yet: its objects once more, then again)
+			building->dying = model->frozen;
 		}
 		// (its own mesh drawn: no objects for its pieces; bound again to the
 		// parts of what was cut)
@@ -2490,6 +2673,15 @@ void wrecks_draw_looks(const wrecks_t *wrecks, fragment_draw_t draw, void *user)
 	{
 		const wrecks_building_t *building = &wrecks->buildings[b];
 
+		if (b == 0)
+		{
+			// (the dead ones' plaster and tiles, as they were)
+			for (int r = 0; r < wrecks->remains_count; r++)
+			{
+				plaster_draw(wrecks->remains[r].plaster, &wrecks->plaster, draw, user);
+				roof_tiles_draw(wrecks->remains[r].tiles, &wrecks->tiles, draw, user);
+			}
+		}
 		if (building->used)
 		{
 			plaster_draw(building->plaster, &wrecks->plaster, draw, user);
@@ -3032,6 +3224,7 @@ void wrecks_log_stats(const wrecks_t *wrecks)
 				building->wet ? "in water" : "dry");
 		}
 	}
+	SDL_Log("Wrecks: %d live buildings of %d at most, the remains of %d dead ones", wrecks_count(wrecks), WRECKS_MAX, wrecks->remains_count);
 	SDL_Log("Wrecks: %d fragments, looks generation %d", wrecks->fragments != NULL ? wrecks->fragments->count : 0, wrecks->looks_generation);
 }
 

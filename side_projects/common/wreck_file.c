@@ -345,10 +345,10 @@ bool wreck_file_read_text(const char *text, wreck_model_t *model, const float or
 		{
 			read_link(&reading, value);
 		}
-		else if (strcmp(section, "leaves") != 0 && strcmp(section, "plaster") != 0 && strcmp(section, "tiles") != 0)
+		else if (strcmp(section, "leaves") != 0 && strcmp(section, "plaster") != 0 && strcmp(section, "tiles") != 0 && strcmp(section, "death") != 0)
 		{
 			// (the leaves are wreck_file_read_leaves', the plaster
-			// wreck_file_read_plaster's)
+			// wreck_file_read_plaster's, the death wreck_file_read_death's)
 			reading.unread_lines++;
 		}
 	}
@@ -499,6 +499,47 @@ int wreck_file_read_plaster_text(const char *text, const float origin[3], const 
 int wreck_file_read_tiles_text(const char *text, const float origin[3], const float turn[4], float scale, wreck_file_plaster_t *panels, int most)
 {
 	return read_panels(text, "tiles", origin, turn, scale, panels, most);
+}
+
+const char *const wreck_file_remains_names[WRECK_FILE_REMAINS_COUNT] = { "gone", "seen", "solid" };
+
+void wreck_file_read_death_text(const char *text, wreck_file_death_t *death)
+{
+	const char *cursor = text;
+	char line[512];
+	char section[32] = "";
+	char *key;
+	char *value;
+	int unread = 0;
+
+	memset(death, 0, sizeof(*death));
+	while (text != NULL && next_entry(&cursor, line, sizeof(line), section, sizeof(section), &key, &value, &unread))
+	{
+		char word[32];
+		float number;
+
+		if (strcmp(section, "death") != 0)
+		{
+			continue;
+		}
+		if (strcmp(key, "remains") == 0)
+		{
+			first_word(value, word, sizeof(word));
+			for (int r = 0; r < WRECK_FILE_REMAINS_COUNT; r++)
+			{
+				if (same_word(word, wreck_file_remains_names[r]))
+				{
+					death->has_remains = true;
+					death->remains = r;
+				}
+			}
+		}
+		else if (strcmp(key, "below") == 0 && read_numbers(value, &number, 1) == 1)
+		{
+			death->has_below = true;
+			death->below = number;
+		}
+	}
 }
 
 int wreck_file_read_details_text(const char *text, wreck_file_detail_t *details, int most)

@@ -5131,6 +5131,47 @@ void wreck_model_thaw(wreck_model_t *model)
 	}
 }
 
+int wreck_model_release_bodies(wreck_model_t *model, b3BodyId *bodies, int most)
+{
+	static b3ShapeId shapes[WRECK_PIECES_MAX];
+	int count = 0;
+	int g;
+
+	for (g = 0; g < WRECK_PIECES_MAX && count < most; g++)
+	{
+		wreck_group_t *group = &model->groups[g];
+		int shape_count;
+		int i;
+
+		if (!group->used || !b3Body_IsValid(group->body))
+		{
+			continue;
+		}
+		if (b3Body_GetType(group->body) != b3_staticBody)
+		{
+			b3Body_SetType(group->body, b3_staticBody);
+		}
+		shape_count = b3Body_GetShapes(group->body, shapes, WRECK_PIECES_MAX);
+		for (i = 0; i < shape_count; i++)
+		{
+			int piece_index = (int)(intptr_t)b3Shape_GetUserData(shapes[i]) - 1;
+
+			// (a shape left on the body by a piece since gone or moved
+			// to another group is not there to be met)
+			if (piece_index < 0 || piece_index >= model->piece_count || model->pieces[piece_index].group != g || model->pieces[piece_index].crushed)
+			{
+				b3DestroyShape(shapes[i], false);
+				continue;
+			}
+			b3Shape_SetUserData(shapes[i], NULL);
+		}
+		b3Body_SetUserData(group->body, NULL);
+		bodies[count++] = group->body;
+		group->body = b3_nullBodyId;
+	}
+	return count;
+}
+
 float wreck_model_standing_mass(const wreck_model_t *model)
 {
 	float mass = 0.0f;

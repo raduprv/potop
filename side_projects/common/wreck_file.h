@@ -95,6 +95,28 @@ typedef struct
 	float cell[4];                     // u0 v0 u1 v1
 } wreck_file_detail_t;
 
+// What is left of the thing once it is dead ([death] remains; who uses
+// the model says what dead is, and makes it so): nothing; its pieces seen
+// where they lie but met by nothing; or seen and solid, never to move
+#define WRECK_FILE_REMAINS_GONE 0
+#define WRECK_FILE_REMAINS_SEEN 1
+#define WRECK_FILE_REMAINS_SOLID 2
+#define WRECK_FILE_REMAINS_COUNT 3
+extern const char *const wreck_file_remains_names[WRECK_FILE_REMAINS_COUNT];
+
+// The file's [death], each as far as it says:
+//   remains = gone | seen | solid
+//   below = 0.3      (dead once less than this share of it still stands; 0: never of itself)
+typedef struct
+{
+	bool has_remains;
+	int remains;                       // WRECK_FILE_REMAINS_
+	bool has_below;
+	float below;
+} wreck_file_death_t;
+
+void wreck_file_read_death_text(const char *text, wreck_file_death_t *death);
+
 // The file's pieces with a detail (at most most); how many (0 if none or
 // it cannot be opened)
 int wreck_file_read_details(const char *path, wreck_file_detail_t *details, int most);

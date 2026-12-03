@@ -597,6 +597,13 @@ bool wreck_model_is_busy(const wreck_model_t *model);
 bool wreck_model_freeze(wreck_model_t *model, int most_bodies);
 // And thawed: those bodies dynamic again, and awake
 void wreck_model_thaw(wreck_model_t *model);
+// Its bodies given away before it is destroyed: each made static where
+// it is (the standing ones are already) and told apart from a model's no
+// more (no user data: to other models it is as the ground), then left
+// out of wreck_model_destroy. Into bodies, at most most of them (the rest
+// stay the model's and go with it); how many. They are the caller's to
+// destroy. The model is good only for destroying after
+int wreck_model_release_bodies(wreck_model_t *model, b3BodyId *bodies, int most);
 // How much of what is left of it still stands: the mass of its pieces
 // held to the ground through whole links (in anchored groups), in
 // kilograms. Against its mass as it was put up, how whole it is
