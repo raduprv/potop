@@ -1964,7 +1964,11 @@ bool object_model_make(object_model_t *model, const char *name, const float *ver
 	const uint16_t *indices, uint32_t index_count, const object_material_t *material)
 {
 	uint32_t vertex_bytes = (uint32_t)OBJECT_MODEL_VERTEX_BYTES * vertex_count;
-	uint32_t index_bytes = (uint32_t)sizeof(uint16_t) * index_count;
+	// (a building's part 32 bit, as the loaded models': in the shared
+	// buffers with them, its draws in their calls; else 16 bit, never in
+	// them, which are then kept as they are)
+	uint32_t index_bytes = (uint32_t)(material->aged ? sizeof(uint32_t) : sizeof(uint16_t)) * index_count;
+	uint32_t *wide_indices = NULL;
 
 	SDL_zerop(model);
 	if (vertex_count == 0 || index_count == 0)
@@ -1975,17 +1979,54 @@ bool object_model_make(object_model_t *model, const char *name, const float *ver
 	model->still = true;
 	model->vertex_total = vertex_count;
 	model->index_total = index_count;
-	// (16 bit: never in the shadows' shared buffers, which are made once)
-	model->index_size = SDL_GPU_INDEXELEMENTSIZE_16BIT;
+	model->index_size = material->aged ? SDL_GPU_INDEXELEMENTSIZE_32BIT : SDL_GPU_INDEXELEMENTSIZE_16BIT;
+	if (material->aged)
+	{
+		wide_indices = SDL_malloc(index_bytes);
+	}
 	model->vertex_buffer = gpu_create_buffer(SDL_GPU_BUFFERUSAGE_VERTEX, vertex_bytes);
 	model->index_buffer = gpu_create_buffer(SDL_GPU_BUFFERUSAGE_INDEX, index_bytes);
-	if (model->vertex_buffer == NULL || model->index_buffer == NULL || !upload_tangents(model, tangents, vertex_count))
+	if ((material->aged && wide_indices == NULL) || model->vertex_buffer == NULL || model->index_buffer == NULL
+		|| !upload_tangents(model, tangents, vertex_count))
 	{
+		SDL_free(wide_indices);
 		object_model_destroy(model);
 		return false;
 	}
+	for (uint32_t i = 0; wide_indices != NULL && i < index_count; i++)
+	{
+		wide_indices[i] = indices[i];
+	}
 	gpu_upload_buffer(model->vertex_buffer, 0, vertices, vertex_bytes);
-	gpu_upload_buffer(model->index_buffer, 0, indices, index_bytes);
+	gpu_upload_buffer(model->index_buffer, 0, wide_indices != NULL ? (const void *)wide_indices : (const void *)indices, index_bytes);
+	SDL_free(wide_indices);
+	// A building's part (its material aged): its weathering, open to the
+	// sky, no edge, no shelter, as a loaded building's where its file has
+	// none; barely any moss or lichen (0 would be the buildings' own)
+	if (material->aged)
+	{
+		uint32_t bytes = (uint32_t)(sizeof(object_file_weathering_vertex_t) * vertex_count);
+		object_file_weathering_vertex_t *weathering = SDL_malloc(bytes);
+
+		model->weathering_buffer = weathering != NULL ? gpu_create_buffer(SDL_GPU_BUFFERUSAGE_VERTEX, bytes) : NULL;
+		if (model->weathering_buffer == NULL)
+		{
+			SDL_free(weathering);
+			object_model_destroy(model);
+			return false;
+		}
+		for (uint32_t v = 0; v < vertex_count; v++)
+		{
+			weathering[v].sky_open = 1.0f;
+			weathering[v].edge = 0.0f;
+			weathering[v].shelter = 0.0f;
+			weathering[v].kind = OBJECT_WEATHERING_WOOD;
+		}
+		gpu_upload_buffer(model->weathering_buffer, 0, weathering, bytes);
+		SDL_free(weathering);
+		model->moss = 0.0001f;
+		model->lichen = 0.0001f;
+	}
 	model->material_count = 1;
 	model->materials[0] = *material;
 	model->materials[0].index_offset = 0;

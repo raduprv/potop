@@ -213,8 +213,12 @@ void object_model_destroy(object_model_t *model);
 // objects_procedural_type), from its vertices (OBJECT_MODEL_VERTEX_BYTES
 // each: position, normal, uv), their tangents (4 floats each: along the
 // texture's U, w the bitangent's sign) and 16 bit indices, drawn with one
-// material (its textures the cache's). No collision shape (what made it
-// moves it). False if the GPU refused.
+// material (its textures the cache's). A material aged: a building's
+// part, its indices kept as 32 bit so it goes in the shared buffers as the
+// loaded models do, weathered as one open to the sky (no edge, no shelter,
+// barely any moss or lichen: a fresh cut), drawn with the buildings in
+// their calls; else never in the shared buffers. No collision shape (what
+// made it moves it). False if the GPU refused.
 bool object_model_make(object_model_t *model, const char *name, const float *vertices, const float *tangents, uint32_t vertex_count,
 	const uint16_t *indices, uint32_t index_count, const object_material_t *material);
 

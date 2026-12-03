@@ -44,7 +44,7 @@ static void default_looks(wrecks_t *wrecks)
 }
 
 // [looks]: wood_albedo, wood_normal, wood_orm, wood_meters (and brick_,
-// glass_), fragment_seconds; [cuts]: steps, vanish_meters; [plaster] and
+// glass_), fragment_seconds; [cuts]: step_meters, vanish_meters; [plaster] and
 // [tiles] (plaster.h, roof_tiles.h); [plants] impulse; every other section
 // is the model's
 static bool read_settings_key(void *user, const char *section, const char *key, const char *value)
@@ -53,10 +53,9 @@ static bool read_settings_key(void *user, const char *section, const char *key, 
 
 	if (SDL_strcmp(section, "cuts") == 0)
 	{
-		if (SDL_strcmp(key, "steps") == 0)
+		if (SDL_strcmp(key, "step_meters") == 0)
 		{
-			wrecks->cut_steps = SDL_atoi(value);
-			return true;
+			return ini_value_to_float(value, &wrecks->cut_step_meters);
 		}
 		if (SDL_strcmp(key, "vanish_meters") == 0)
 		{
@@ -185,8 +184,8 @@ void wrecks_initialize(wrecks_t *wrecks)
 	SDL_zerop(wrecks);
 	wreck_settings_default(&wrecks->settings);
 	default_looks(wrecks);
-	wrecks->cut_steps = 6;
-	wrecks->vanish_meters = 0.12f;
+	wrecks->cut_step_meters = 0.1f;
+	wrecks->vanish_meters = 0.1f;
 	plaster_settings_default(&wrecks->plaster);
 	roof_tiles_settings_default(&wrecks->tiles);
 	wrecks->plant_impulse = 60.0f;
@@ -218,7 +217,7 @@ void wrecks_initialize(wrecks_t *wrecks)
 	{
 		wrecks->looks[m].texture_meters = SDL_max(wrecks->looks[m].texture_meters, 0.05f);
 	}
-	wrecks->cut_steps = SDL_clamp(wrecks->cut_steps, 1, 64);
+	wrecks->cut_step_meters = SDL_clamp(wrecks->cut_step_meters, 0.02f, 10.0f);
 	wrecks->vanish_meters = SDL_max(wrecks->vanish_meters, 0.0f);
 }
 
@@ -432,6 +431,9 @@ static object_material_t material_of(objects_t *objects, const wrecks_look_t *lo
 	material.emissive_texture = object_default_texture(OBJECT_DEFAULT_EMISSIVE);
 	material.shaded = true;
 	material.solid = true;
+	// (a building's part: drawn with the buildings, in their calls, from
+	// the shared buffers, objects_procedural_type)
+	material.aged = true;
 	return material;
 }
 
@@ -528,6 +530,7 @@ static object_material_t details_material(objects_t *objects)
 	material.emissive_texture = material.emissive_texture != NULL ? material.emissive_texture : object_default_texture(OBJECT_DEFAULT_EMISSIVE);
 	material.shaded = true;
 	material.solid = true;
+	material.aged = true;
 	return material;
 }
 
@@ -557,20 +560,106 @@ static float piece_half_length(const wreck_piece_t *piece)
 	return (&piece->half_extents.x)[piece->long_axis];
 }
 
-// Half the length a piece is drawn at: the nearest of cut_steps parts of
-// its whole piece (half_whole), at least the smallest part
+// Half of steps cut steps' length (the one sum, made and looked for alike)
+static float step_half_length(const wrecks_t *wrecks, int steps)
+{
+	return 0.5f * wrecks->cut_step_meters * (float)steps;
+}
+
+// Half the length a piece is drawn at: a whole one's own (half_whole 0,
+// or it is not shorter), a cut one's rounded down to [cuts] step_meters
+// (drawn never into what it touches); one shorter than a step as it is
 static float drawn_half_length(const wrecks_t *wrecks, float half_length, float half_whole)
 {
-	int steps = wrecks->cut_steps;
-	int step;
+	int steps;
 
-	if (half_whole <= 0.0f || half_length >= half_whole)
+	if (half_whole <= 0.0f || half_length >= half_whole - 0.0005f)
 	{
 		return half_length;
 	}
-	step = (int)SDL_lroundf(half_length / half_whole * (float)steps);
-	step = SDL_clamp(step, 1, steps);
-	return half_whole * (float)step / (float)steps;
+	steps = (int)SDL_floorf(2.0f * half_length / wrecks->cut_step_meters + 0.001f);
+	return steps >= 1 ? step_half_length(wrecks, steps) : half_length;
+}
+
+// The name of the model a piece is drawn with: its shape, material and
+// size as drawn (half, log_half_length), a door's or a window's cell
+static void piece_key(const wreck_piece_t *piece, const float half[3], float log_half_length, const float *cell, char *key, size_t key_size)
+{
+	if (piece->shape == WRECK_PIECE_LOG)
+	{
+		SDL_snprintf(key, key_size, "wreck:log:%s:%.3f:%.3f:%.3f", MATERIAL_NAMES[piece->material], (double)piece->radius_start,
+			(double)piece->radius_end, (double)log_half_length);
+	}
+	else if (cell != NULL)
+	{
+		SDL_snprintf(key, key_size, "wreck:detail:%.3f:%.3f:%.3f:%.4f:%.4f", (double)half[0], (double)half[1], (double)half[2], (double)cell[0],
+			(double)cell[1]);
+	}
+	else
+	{
+		SDL_snprintf(key, key_size, "wreck:box:%s:%.3f:%.3f:%.3f", MATERIAL_NAMES[piece->material], (double)half[0], (double)half[1],
+			(double)half[2]);
+	}
+}
+
+static uint32_t key_hash(const char *key)
+{
+	uint32_t hash = 2166136261u;
+
+	for (const char *c = key; *c != '\0'; c++)
+	{
+		hash = (hash ^ (uint8_t)*c) * 16777619u;
+	}
+	return hash != 0u ? hash : 1u;
+}
+
+// The procedural type made for a key, from wrecks_t's lookup (checked: the
+// type's model still is that key's); -1 if none
+static int cached_type(const wrecks_t *wrecks, const objects_t *objects, const char *key)
+{
+	uint32_t hash = key_hash(key);
+
+	for (uint32_t probe = 0; probe < WRECKS_TYPE_CACHE; probe++)
+	{
+		uint32_t place = (hash + probe) & (WRECKS_TYPE_CACHE - 1);
+		int type = wrecks->type_cache_types[place];
+
+		if (wrecks->type_cache_hashes[place] == 0u)
+		{
+			return -1;
+		}
+		if (wrecks->type_cache_hashes[place] == hash && type >= 0 && type < objects->types.type_count)
+		{
+			int model = objects->types.types[type].model;
+
+			if (model >= 0 && model < objects->model_count && SDL_strcmp(objects->models[model].name, key) == 0)
+			{
+				return type;
+			}
+		}
+	}
+	return -1;
+}
+
+static void cache_type(wrecks_t *wrecks, const char *key, int type)
+{
+	uint32_t hash = key_hash(key);
+
+	if (type < 0)
+	{
+		return;
+	}
+	for (uint32_t probe = 0; probe < WRECKS_TYPE_CACHE; probe++)
+	{
+		uint32_t place = (hash + probe) & (WRECKS_TYPE_CACHE - 1);
+
+		if (wrecks->type_cache_hashes[place] == 0u)
+		{
+			wrecks->type_cache_hashes[place] = hash;
+			wrecks->type_cache_types[place] = type;
+			return;
+		}
+	}
 }
 
 // The procedural type a piece is drawn with (made now if it is the first
@@ -604,22 +693,8 @@ static int piece_type(wrecks_t *wrecks, objects_t *objects, const wreck_piece_t 
 			half[piece->long_axis] = drawn;
 		}
 	}
-	if (piece->shape == WRECK_PIECE_LOG)
-	{
-		SDL_snprintf(key, sizeof(key), "wreck:log:%s:%.3f:%.3f:%.3f", MATERIAL_NAMES[piece->material], (double)piece->radius_start,
-			(double)piece->radius_end, (double)log_half_length);
-	}
-	else if (cell != NULL)
-	{
-		SDL_snprintf(key, sizeof(key), "wreck:detail:%.3f:%.3f:%.3f:%.4f:%.4f", (double)half[0], (double)half[1], (double)half[2], (double)cell[0],
-			(double)cell[1]);
-	}
-	else
-	{
-		SDL_snprintf(key, sizeof(key), "wreck:box:%s:%.3f:%.3f:%.3f", MATERIAL_NAMES[piece->material], (double)half[0],
-			(double)half[1], (double)half[2]);
-	}
-	type = objects_procedural_type(objects, key, NULL, NULL, 0, NULL, 0, NULL);
+	piece_key(piece, half, log_half_length, cell, key, sizeof(key));
+	type = cached_type(wrecks, objects, key);
 	if (type >= 0)
 	{
 		return type;
@@ -678,12 +753,113 @@ static int piece_type(wrecks_t *wrecks, objects_t *objects, const wreck_piece_t 
 		}
 	}
 	material = cell != NULL ? details_material(objects) : material_of(objects, look, piece->material);
+	// (a log, a felled tree's, cut anywhere: a model of its own each time,
+	// not in the shared buffers, which would be made again for each)
+	material.aged = piece->shape != WRECK_PIECE_LOG;
 	type = objects_procedural_type(objects, key, mesh.vertices, mesh.tangents, (uint32_t)mesh.vertex_count, mesh.indices,
 		(uint32_t)mesh.index_count, &material);
 	SDL_free(mesh.vertices);
 	SDL_free(mesh.tangents);
 	SDL_free(mesh.indices);
+	cache_type(wrecks, key, type);
 	return type;
+}
+
+// Whether a piece is cut while the game runs, its lengths made ahead: a
+// board or a beam (wood, a box long one way); not a log, a brick, glass
+static bool cut_ahead(const wreck_piece_t *piece)
+{
+	return piece->material == WRECK_MATERIAL_WOOD && piece->shape == WRECK_PIECE_BOX && piece->long_axis >= 0;
+}
+
+// Every length a building's boards and beams can be cut to, made now
+// (rounded down to [cuts] step_meters, from the shortest drawn up to the
+// longest whole one of each kind): the first building with a kind makes
+// its lengths, a later one only those longer than any before. A cut then
+// makes no model while the game runs
+static void make_cut_lengths(wrecks_t *wrecks, objects_t *objects, const wrecks_building_t *building)
+{
+	const wreck_model_t *model = building->model;
+	int made = 0;
+	uint64_t start = SDL_GetPerformanceCounter();
+
+	for (int p = 0; p < building->placed_piece_count; p++)
+	{
+		const wreck_piece_t *piece = &model->pieces[p];
+		char profile_key[96];
+		uint32_t hash = 2166136261u;
+		int profile = -1;
+		int longest;
+		int shortest;
+		float half[3];
+
+		if (!cut_ahead(piece))
+		{
+			continue;
+		}
+		half[0] = piece->half_extents.x;
+		half[1] = piece->half_extents.y;
+		half[2] = piece->half_extents.z;
+		half[piece->long_axis] = 0.0f;
+		SDL_snprintf(profile_key, sizeof(profile_key), "%d:%.3f:%.3f:%.3f", piece->material, (double)half[0], (double)half[1], (double)half[2]);
+		for (const char *c = profile_key; *c != '\0'; c++)
+		{
+			hash = (hash ^ (uint8_t)*c) * 16777619u;
+		}
+		hash = hash != 0u ? hash : 1u;
+		// (its longest length, in whole steps under the whole piece: the
+		// whole piece is drawn as it is)
+		longest = (int)SDL_floorf(2.0f * (&piece->half_extents.x)[piece->long_axis] / wrecks->cut_step_meters - 0.001f);
+		shortest = SDL_max((int)SDL_ceilf(wrecks->vanish_meters / wrecks->cut_step_meters - 0.001f), 1);
+		for (int i = 0; i < wrecks->profile_count; i++)
+		{
+			if (wrecks->profiles[i].hash == hash)
+			{
+				profile = i;
+				break;
+			}
+		}
+		// (its shortest still there? The objects' procedural models made
+		// again, a map loaded: all of them made anew)
+		if (profile >= 0 && wrecks->profiles[profile].steps_made >= shortest)
+		{
+			char key[OBJECT_MODEL_NAME_LENGTH];
+			float probe[3] = { piece->half_extents.x, piece->half_extents.y, piece->half_extents.z };
+
+			probe[piece->long_axis] = step_half_length(wrecks, shortest);
+			piece_key(piece, probe, piece->half_length, NULL, key, sizeof(key));
+			if (cached_type(wrecks, objects, key) < 0)
+			{
+				wrecks->profiles[profile].steps_made = shortest - 1;
+			}
+		}
+		if (profile < 0)
+		{
+			if (wrecks->profile_count >= WRECKS_PROFILES_MAX)
+			{
+				continue;
+			}
+			profile = wrecks->profile_count++;
+			wrecks->profiles[profile].hash = hash;
+			wrecks->profiles[profile].steps_made = shortest - 1;
+		}
+		for (int steps = SDL_max(wrecks->profiles[profile].steps_made + 1, shortest); steps <= longest; steps++)
+		{
+			wreck_piece_t cut = *piece;
+
+			(&cut.half_extents.x)[piece->long_axis] = step_half_length(wrecks, steps);
+			if (piece_type(wrecks, objects, &cut, 0.0f, NULL) >= 0)
+			{
+				made++;
+			}
+		}
+		wrecks->profiles[profile].steps_made = SDL_max(wrecks->profiles[profile].steps_made, longest);
+	}
+	if (made > 0)
+	{
+		SDL_Log("Wrecks: %s: %d cut lengths made ahead (%d kinds of board and beam so far) in %.1f ms", building->name, made, wrecks->profile_count,
+			1000.0 * (double)(SDL_GetPerformanceCounter() - start) / (double)SDL_GetPerformanceFrequency());
+	}
 }
 
 // ---------------------------------------------------------------------------
@@ -1256,6 +1432,12 @@ int wrecks_place_at(wrecks_t *wrecks, b3WorldId world, objects_t *objects, const
 	for (int p = 0; p < building->placed_piece_count; p++)
 	{
 		building->piece_whole[p] = piece_half_length(&building->model->pieces[p]);
+	}
+	// (its boards' and beams' cut lengths, those not made yet; a plant's
+	// pieces are its skin's)
+	if (objects != NULL && building->skin.vertex_count == 0)
+	{
+		make_cut_lengths(wrecks, objects, building);
 	}
 	SDL_Log("Wrecks: %s placed at (%.1f, %.1f, %.1f), scale %.2f: %d pieces, %d links, %d plaster bits, %d roof tiles, %d vertices of its own%s", name,
 		(double)origin[0], (double)origin[1], (double)origin[2], (double)scale, building->model->piece_count, building->model->link_count,

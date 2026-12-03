@@ -48,6 +48,8 @@
 #include "wreck_skin.h"
 
 #define WRECKS_MAX 16
+#define WRECKS_PROFILES_MAX 1024       // kinds of board and beam whose cut lengths are made (wrecks_t's profiles)
+#define WRECKS_TYPE_CACHE 8192          // places in wrecks_t's procedural types' lookup (a power of two)
 #define WRECKS_NAME_LENGTH 64
 #define WRECKS_SETTLE_STEPS 60
 #define WRECKS_CUT_KILOGRAMS 1.5f      // the blast round a cutting charge's cut (WreckingBall's)
@@ -73,8 +75,8 @@ typedef struct
 	bool piece_gone[WRECK_PIECES_MAX];          // its object taken away for good
 	float piece_sizes[WRECK_PIECES_MAX][3];     // its size when its object was made (a cut piece is shorter: its object made anew)
 	// Half the length of the whole piece a piece was cut from (its own,
-	// for a piece never cut): a cut piece is drawn at one of a few parts
-	// of it (wrecks_t's cut_steps), so its pieces share a few models
+	// for a piece never cut): a cut piece is drawn at its length rounded
+	// down to wrecks_t's cut_step_meters, a model made when the building came
 	float piece_whole[WRECK_PIECES_MAX];
 	int placed_piece_count;                     // the pieces the building came with (the rest were cut off them)
 	// The moving pieces drawn between the last two steps (the physics goes
@@ -144,11 +146,25 @@ typedef struct wrecks_s
 	// (WRECKS_LOOK_TIMBER: wood thick every way, beams and logs)
 	wrecks_look_t looks[WRECKS_LOOKS];
 	float board_gap;                            // [looks]: meters between two boards side by side as drawn (each drawn half that smaller all round)
-	// [cuts]: a cut piece is drawn at the nearest of steps parts of its
-	// whole piece (6: a sixth, a third, a half...), and not at all under
-	// vanish_meters long (the physics keeps its exact size)
-	int cut_steps;
+	// [cuts]: a cut piece of a board or a beam is drawn at its length
+	// rounded down to step_meters (shorter: never in what it touches), and
+	// not at all under vanish_meters long (the physics keeps its exact
+	// size). Every such length of every board and beam a building has is
+	// made when the first building with them comes (each kind of board
+	// once: profiles), so a cut makes no model while the game runs, and
+	// they go in the shared buffers with the rest
+	float cut_step_meters;
 	float vanish_meters;
+	struct
+	{
+		uint32_t hash;                          // its cross-section, material, look and long axis (0: none)
+		int steps_made;                         // its lengths made, step_meters each, up to this many steps
+	} profiles[WRECKS_PROFILES_MAX];
+	int profile_count;
+	// The procedural types made, by their key's hash (looked up without
+	// going over all the types; checked against the model's name)
+	uint32_t type_cache_hashes[WRECKS_TYPE_CACHE];
+	int type_cache_types[WRECKS_TYPE_CACHE];
 	wrecks_building_t buildings[WRECKS_MAX];
 	int frame_index;                   // the physics' steps
 	// What the buildings wear and shed: [plaster], [tiles], and [looks]

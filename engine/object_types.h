@@ -20,11 +20,11 @@
 
 #define OBJECT_TYPE_NAME_LENGTH 48
 #define OBJECT_TYPE_PATH_LENGTH 128
-#define OBJECT_TYPES_MAX 2048
+#define OBJECT_TYPES_MAX 4096
 // Types kept at the end for models made while the game runs (objects.h,
 // objects_procedural_type: a breakable building's pieces), named
 // procedural_NNN, with no model till one is made for them
-#define OBJECT_PROCEDURAL_TYPES 1024
+#define OBJECT_PROCEDURAL_TYPES 3072
 #define OBJECT_CATEGORY_NAME_LENGTH 32
 #define OBJECT_CATEGORIES_MAX 32
 #define OBJECT_MODULES_MAX 32
