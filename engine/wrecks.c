@@ -1988,11 +1988,10 @@ void wrecks_after_step(wrecks_t *wrecks, float step_seconds)
 				if (wrecks->rest_freeze > 0.0f && !building->wet && building->skin.vertex_count == 0 && !building->model->any_fire
 					&& (!building->model->frozen || building->model->freeze_next < WRECK_PIECES_MAX))
 				{
-					bool was_frozen = building->model->frozen;
-
 					building->frozen_changes = building->model->piece_changes;
 					building->frozen_links = building->model->broken_link_count;
-					if (wreck_model_freeze(building->model, WRECKS_FREEZE_BODIES_A_STEP) && !was_frozen)
+					// (told once, at the step its last body is made static)
+					if (wreck_model_freeze(building->model, WRECKS_FREEZE_BODIES_A_STEP))
 					{
 						SDL_Log("Wrecks: %s at rest: frozen, %.0f%% of it standing", building->name, 100.0 * (double)standing_share(building));
 					}
