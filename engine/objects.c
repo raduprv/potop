@@ -678,6 +678,7 @@ bool objects_resize_map(objects_t *objects, const terrain_t *terrain)
 	objects->grid_maximum_y = SDL_calloc((size_t)cell_count, sizeof(float));
 	objects->grid_draw_distance = SDL_calloc((size_t)cell_count, sizeof(float));
 	objects->instance_count = 0;
+	objects->window_id_count = 0;
 	objects->floating_count = 0;
 	release_all_slots(objects);
 	objects->generation++;
@@ -1287,6 +1288,7 @@ void objects_destroy(objects_t *objects)
 	SDL_free(objects->model_wind);
 	SDL_free(objects->model_used);
 	SDL_free(objects->window_types);
+	SDL_free(objects->window_ids);
 	for (int p = 0; p < 3; p++)
 	{
 		SDL_free(objects->model_in_view[p]);
@@ -1843,6 +1845,31 @@ static bool type_has_windows(objects_t *objects, int type_index)
 	return found;
 }
 
+// An object has come, or has a new id: if its type has windows it is
+// among those the windows' pass goes over, and the pass begins again so
+// that its windows are lit as the hour has them
+static void note_windows(objects_t *objects, int instance_index)
+{
+	if (!type_has_windows(objects, objects->instances[instance_index].type))
+	{
+		return;
+	}
+	if (objects->window_id_count >= objects->window_id_capacity)
+	{
+		int capacity = SDL_max(2 * objects->window_id_capacity, 256);
+		uint32_t *grown = SDL_realloc(objects->window_ids, (size_t)capacity * sizeof(uint32_t));
+
+		if (grown == NULL)
+		{
+			return;
+		}
+		objects->window_ids = grown;
+		objects->window_id_capacity = capacity;
+	}
+	objects->window_ids[objects->window_id_count++] = objects->instances[instance_index].id;
+	objects->windows_minute = -1;
+}
+
 void objects_light_windows(objects_t *objects, double hour, float night_amount)
 {
 	int minute = (int)SDL_floor(hour * 60.0);
@@ -1865,19 +1892,24 @@ void objects_light_windows(objects_t *objects, double hour, float night_amount)
 	{
 		return;
 	}
-	end = SDL_min(objects->windows_cursor + OBJECTS_WINDOWS_PER_FRAME, objects->instance_count);
-	for (int i = objects->windows_cursor; i < end; i++)
+	// Over the objects that have windows, kept as they come
+	// (note_windows): not over all the map's objects, nearly all of them
+	// trees, stones and grass. One that is gone since leaves the list here
+	end = SDL_min(objects->windows_cursor + OBJECTS_WINDOWS_PER_FRAME, objects->window_id_count);
+	for (int n = objects->windows_cursor; n < end; n++)
 	{
+		uint32_t id = objects->window_ids[n];
+		int i = objects_find_id(objects, id);
 		int count;
-		uint32_t id;
 
-		// (no window on any model of its type: nothing to look up)
-		if (!type_has_windows(objects, objects->instances[i].type))
+		if (i < 0)
 		{
+			objects->window_ids[n] = objects->window_ids[--objects->window_id_count];
+			end = SDL_min(end, objects->window_id_count);
+			n--;
 			continue;
 		}
 		count = objects_emissive_group_count(objects, i);
-		id = objects->instances[i].id;
 		// (a house nobody is in: dark all night)
 		bool empty = window_hash(id, 0u) < 0.12f;
 
@@ -1912,7 +1944,7 @@ void objects_light_windows(objects_t *objects, double hour, float night_amount)
 		}
 	}
 	objects->windows_cursor = end;
-	objects->windows_pass = end < objects->instance_count;
+	objects->windows_pass = end < objects->window_id_count;
 }
 
 bool objects_set_interactive(objects_t *objects, uint32_t id, bool interactive)
@@ -1962,6 +1994,8 @@ bool objects_set_id(objects_t *objects, int index, uint32_t id)
 	}
 	objects->instances[index].id = id;
 	add_id_slot(objects, index);
+	// (under its new id for the windows' pass; the old one is dropped there)
+	note_windows(objects, index);
 	return true;
 }
 
@@ -2139,7 +2173,8 @@ bool objects_add_lifted(objects_t *objects, const terrain_t *terrain, int type, 
 			}
 		}
 	}
-	objects->windows_minute = -1;
+	// (among those with windows, if it has any: lit as the hour has them)
+	note_windows(objects, objects->instance_count - 1);
 	instance->flatten = 0.0f;
 	instance->flatten_yaw = 0.0f;
 	instance->body = -1;
@@ -2369,8 +2404,18 @@ bool objects_retype(objects_t *objects, int index, int type)
 	{
 		return true;
 	}
-	mark_shadows_dirty(objects, instance->type);
-	instance->type = type;
+	{
+		bool had_windows = type_has_windows(objects, instance->type);
+
+		mark_shadows_dirty(objects, instance->type);
+		instance->type = type;
+		// (its new type has windows and its old had none: among those
+		// with windows now)
+		if (!had_windows)
+		{
+			note_windows(objects, index);
+		}
+	}
 	mark_shadows_dirty(objects, type);
 	touch_slot(objects, instance->gpu_slot);
 	// (out of its cell's order by draw distance now: a stray till the sort)
@@ -2499,6 +2544,7 @@ void objects_clear(objects_t *objects, bool only_spawned)
 	if (!only_spawned)
 	{
 		objects->instance_count = 0;
+		objects->window_id_count = 0;
 		objects->id_slots_stale = true;
 		release_all_slots(objects);
 		forget_strays(objects);
