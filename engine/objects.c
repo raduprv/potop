@@ -3720,8 +3720,14 @@ static bool upload_tables(objects_t *objects)
 						runs += d == 0 || compare_building_materials(&objects->models[objects->draw_models[d - 1]].materials[objects->draw_materials[d - 1]],
 							&objects->models[objects->draw_models[d]].materials[objects->draw_materials[d]]) != 0 ? 1 : 0;
 					}
-					SDL_Log("Objects: %d of %d draws go into the shadows in one call; the buildings' %d in %d calls (one a material) for the camera",
-						objects->shadow_batch_count, material_draws, objects->building_batch_count, runs);
+					// (once: made again for every procedural model that comes,
+					// ten times a second while a building breaks, it filled the log)
+					if (!objects->draws_told)
+					{
+						SDL_Log("Objects: %d of %d draws go into the shadows in one call; the buildings' %d in %d calls (one a material) for the camera",
+							objects->shadow_batch_count, material_draws, objects->building_batch_count, runs);
+						objects->draws_told = true;
+					}
 				}
 			}
 			else

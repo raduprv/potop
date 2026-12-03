@@ -359,6 +359,7 @@ typedef struct
 	SDL_GPUBuffer *pool_vertex_buffer;
 	SDL_GPUBuffer *pool_index_buffer;
 	int shadow_batch_count;
+	bool draws_told;                   // the draws' batching told in the log (once)
 	// The camera's: the buildings' models first in those, their tangents and
 	// weathering in two more buffers alike; their opaque materials' draws
 	// first in the table (building_batch_count of them), sorted by material,
