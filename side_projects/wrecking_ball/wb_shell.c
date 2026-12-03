@@ -56,7 +56,7 @@ static const char *const DETAIL_TEXTURES[4] = { "props/textures/house_details_co
 #define SHELL_MIN_PIXELS 3               // a triangle with fewer pixels in all the views is not seen
 #define SHELL_MINOR_SHARE 0.5f           // a tile's side (candidate_t's minor) kept only if this much of it is seen in some view (not a sliver between two tiles)
 #define SHELL_TILE_PANELS_MAX 256
-#define SHELL_TILE_ARC_SEGMENTS 3        // a tile's round foot in this many sides (the game's: 8)
+#define SHELL_TILE_ARC_SEGMENTS 6        // a tile's round foot in this many sides (the game's: 8; 3 read as square in the game)
 // The tiles far off (a level of detail of their own: a strip a row, its
 // round feet a straight edge): how far that is from them (meters; the game
 // draws it once that is under objects.prop_lod_pixels on screen)
