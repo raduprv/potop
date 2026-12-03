@@ -125,10 +125,11 @@ static bool read_settings_key(void *user, const char *section, const char *key, 
 	}
 	if (SDL_strcmp(section, "rest") == 0)
 	{
-		float *values[5] = { &wrecks->rest_seconds, &wrecks->settle_speed, &wrecks->settle_spin, &wrecks->settle_seconds, &wrecks->settle_threshold };
-		const char *keys[5] = { "seconds", "speed", "spin", "still_seconds", "threshold" };
+		float *values[7] = { &wrecks->rest_seconds, &wrecks->settle_speed, &wrecks->settle_spin, &wrecks->settle_seconds, &wrecks->settle_threshold,
+			&wrecks->rest_freeze, &wrecks->thaw_push };
+		const char *keys[7] = { "seconds", "speed", "spin", "still_seconds", "threshold", "freeze", "thaw_push" };
 
-		for (int k = 0; k < 5; k++)
+		for (int k = 0; k < 7; k++)
 		{
 			if (SDL_strcmp(key, keys[k]) == 0)
 			{
@@ -207,6 +208,8 @@ void wrecks_initialize(wrecks_t *wrecks)
 	wrecks->settle_spin = 0.5f;
 	wrecks->settle_seconds = 2.0f;
 	wrecks->settle_threshold = 2.0f;
+	wrecks->rest_freeze = 1.0f;
+	wrecks->thaw_push = 20.0f;
 	wrecks->physics = b3_nullWorldId;
 	wrecks->fragments = SDL_calloc(1, sizeof(fragments_t));
 	if (wrecks->fragments != NULL)
@@ -1102,6 +1105,94 @@ static void wake_building(wrecks_t *wrecks, wrecks_building_t *building)
 	building->settle_until = 0.0;
 }
 
+// How much of a building still stands, of its mass as it was put up (1 to
+// 0); asked of its pieces only when a link broke or a piece changed since
+static float standing_share(wrecks_building_t *building)
+{
+	const wreck_model_t *model = building->model;
+
+	if (building->placed_mass <= 0.0f)
+	{
+		return 0.0f;
+	}
+	if (building->standing < 0.0f || building->standing_links != model->broken_link_count || building->standing_changes != model->piece_changes)
+	{
+		building->standing = SDL_clamp(wreck_model_standing_mass(model) / building->placed_mass, 0.0f, 1.0f);
+		building->standing_links = model->broken_link_count;
+		building->standing_changes = model->piece_changes;
+	}
+	return building->standing;
+}
+
+float wrecks_standing_share(wrecks_t *wrecks, int building_index)
+{
+	if (building_index < 0 || building_index >= WRECKS_MAX || !wrecks->buildings[building_index].used)
+	{
+		return -1.0f;
+	}
+	return standing_share(&wrecks->buildings[building_index]);
+}
+
+// Whether a place is where the building stood, seen from above
+static bool on_footprint(const wrecks_building_t *building, float x, float z, float margin)
+{
+	return x >= building->footprint_low[0] - margin && x <= building->footprint_high[0] + margin
+		&& z >= building->footprint_low[1] - margin && z <= building->footprint_high[1] + margin;
+}
+
+// A frozen building's loose pieces let move again ([rest] freeze), and it
+// awake for a while
+static void thaw_building(wrecks_t *wrecks, wrecks_building_t *building, const char *why)
+{
+	if (!building->model->frozen)
+	{
+		return;
+	}
+	wreck_model_thaw(building->model);
+	wake_building(wrecks, building);
+	SDL_Log("Wrecks: %s thawed (%s), %.0f%% of it standing", building->name, why, 100.0 * (double)standing_share(building));
+}
+
+// Whether a hit is let through to a building's model. One on a frozen
+// building's loose piece, from outside, is not, unless it thaws it: where
+// the building stood, hard enough ([rest] thaw_push), and with something
+// of the building still standing to bring down. A boot on a board, a
+// pebble, or a boulder on a plank flung across the yard move nothing
+static bool hit_reaches(wrecks_t *wrecks, wrecks_building_t *building, const b3ContactHitEvent *event, bool is_first, bool from_outside)
+{
+	wreck_model_t *model = building->model;
+	b3ShapeId own_shape = is_first ? event->shapeIdA : event->shapeIdB;
+	b3ShapeId other_shape = is_first ? event->shapeIdB : event->shapeIdA;
+	int piece_index;
+	float push;
+
+	if (!model->frozen)
+	{
+		return true;
+	}
+	// (a piece of its own come down on it: the heap moves)
+	if (!from_outside)
+	{
+		thaw_building(wrecks, building, "a piece of it fell");
+		return true;
+	}
+	piece_index = wreck_model_shape_piece(model, own_shape);
+	// (on what still stands: taken as ever; if that brings a piece down,
+	// the heap is thawed then)
+	if (piece_index < 0 || model->pieces[piece_index].group == WRECK_GONE || model->groups[model->pieces[piece_index].group].anchored)
+	{
+		return true;
+	}
+	push = b3Body_GetMass(b3Shape_GetBody(other_shape)) * event->approachSpeed;
+	if (push < wrecks->thaw_push || !on_footprint(building, event->point.x, event->point.z, WRECKS_FOOTPRINT_MARGIN_METERS)
+		|| standing_share(building) < WRECKS_STANDING_NONE_SHARE)
+	{
+		return false;
+	}
+	thaw_building(wrecks, building, "hit");
+	return true;
+}
+
 #define WRECKS_WATER_FLOW_MAX 10.0f     // the water's flow felt at most this fast (meters a second; as the physics' bodies feel it)
 
 // The water at a point, for the model (wreck_water_function_t): its surface
@@ -1306,6 +1397,7 @@ static void look_at_water(wrecks_t *wrecks, wrecks_building_t *building)
 	}
 	if (moves)
 	{
+		thaw_building(wrecks, building, "water");
 		wake_building(wrecks, building);
 	}
 }
@@ -1447,6 +1539,12 @@ int wrecks_place_at(wrecks_t *wrecks, b3WorldId world, objects_t *objects, const
 	}
 	building->used = true;
 	building->placed_piece_count = building->model->piece_count;
+	building->placed_mass = 0.0f;
+	building->standing = -1.0f;
+	for (int p = 0; p < building->model->piece_count; p++)
+	{
+		building->placed_mass += building->model->pieces[p].mass;
+	}
 	for (int p = 0; p < building->model->piece_count; p++)
 	{
 		b3Transform place = wreck_model_piece_transform(building->model, p);
@@ -1551,27 +1649,34 @@ void wrecks_take_hits(wrecks_t *wrecks, b3WorldId world)
 	for (int e = 0; e < events.hitCount; e++)
 	{
 		const b3ContactHitEvent *event = &events.hitEvents[e];
-		wreck_model_t *model_a = wreck_shape_model(event->shapeIdA);
-		wreck_model_t *model_b = wreck_shape_model(event->shapeIdB);
+		wreck_model_t *models[2] = { wreck_shape_model(event->shapeIdA), wreck_shape_model(event->shapeIdB) };
 
-		if (model_a != NULL)
+		for (int side = 0; side < 2; side++)
 		{
-			wreck_model_take_hit(model_a, event, wrecks->frame_index);
-		}
-		if (model_b != NULL && model_b != model_a)
-		{
-			wreck_model_take_hit(model_b, event, wrecks->frame_index);
-		}
-		// (hit from outside, the ground too: awake for a while again; its
-		// own pieces knocking each other are not a new hit)
-		if (model_a != model_b)
-		{
-			for (int b = 0; b < WRECKS_MAX; b++)
+			wrecks_building_t *building = NULL;
+
+			if (models[side] == NULL || (side == 1 && models[1] == models[0]))
 			{
-				if (wrecks->buildings[b].used && (wrecks->buildings[b].model == model_a || wrecks->buildings[b].model == model_b))
+				continue;
+			}
+			for (int b = 0; b < WRECKS_MAX && building == NULL; b++)
+			{
+				if (wrecks->buildings[b].used && wrecks->buildings[b].model == models[side])
 				{
-					wake_building(wrecks, &wrecks->buildings[b]);
+					building = &wrecks->buildings[b];
 				}
+			}
+			// (a frozen building's heap takes only what thaws it)
+			if (building != NULL && !hit_reaches(wrecks, building, event, side == 0, models[0] != models[1]))
+			{
+				continue;
+			}
+			wreck_model_take_hit(models[side], event, wrecks->frame_index);
+			// (hit from outside, the ground too: awake for a while again;
+			// its own pieces knocking each other are not a new hit)
+			if (building != NULL && models[0] != models[1])
+			{
+				wake_building(wrecks, building);
 			}
 		}
 	}
@@ -1848,15 +1953,50 @@ void wrecks_after_step(wrecks_t *wrecks, float step_seconds)
 		{
 			look_at_water(wrecks, &wrecks->buildings[b]);
 		}
+		// (a frozen one thawed as soon as a piece of it comes down, burns
+		// or changes: its heap would not move under what falls on it)
+		if (wrecks->buildings[b].used && wrecks->buildings[b].model->frozen)
+		{
+			wrecks_building_t *building = &wrecks->buildings[b];
+
+			if (building->model->any_fire)
+			{
+				thaw_building(wrecks, building, "fire");
+			}
+			// (while it is still being frozen its heap is awake again for a
+			// moment: making a sleeping body static wakes those asleep with it)
+			else if (building->frozen_changes != building->model->piece_changes || building->frozen_links != building->model->broken_link_count
+				|| (building->model->freeze_next >= WRECK_PIECES_MAX && any_loose_awake(building->model)))
+			{
+				thaw_building(wrecks, building, "a piece of it came loose");
+			}
+		}
 		if (wrecks->buildings[b].used && resting(wrecks, &wrecks->buildings[b]))
 		{
-			if (!wrecks->buildings[b].cleared)
+			wrecks_building_t *building = &wrecks->buildings[b];
+
+			if (!building->cleared)
 			{
-				clear_small(wrecks, &wrecks->buildings[b]);
+				clear_small(wrecks, building);
 			}
-			if (wrecks->seconds >= wrecks->buildings[b].settle_until)
+			if (wrecks->seconds >= building->settle_until)
 			{
-				put_to_rest(wrecks, &wrecks->buildings[b]);
+				put_to_rest(wrecks, building);
+				// (and frozen where it lies, a few bodies a step; not in
+				// water, which may go from under what floats without
+				// moving it; not a plant, felled outside where it stood)
+				if (wrecks->rest_freeze > 0.0f && !building->wet && building->skin.vertex_count == 0 && !building->model->any_fire
+					&& (!building->model->frozen || building->model->freeze_next < WRECK_PIECES_MAX))
+				{
+					bool was_frozen = building->model->frozen;
+
+					building->frozen_changes = building->model->piece_changes;
+					building->frozen_links = building->model->broken_link_count;
+					if (wreck_model_freeze(building->model, WRECKS_FREEZE_BODIES_A_STEP) && !was_frozen)
+					{
+						SDL_Log("Wrecks: %s at rest: frozen, %.0f%% of it standing", building->name, 100.0 * (double)standing_share(building));
+					}
+				}
 			}
 			continue;
 		}
@@ -2208,6 +2348,12 @@ void wrecks_blast(wrecks_t *wrecks, const float position[3], float kilograms)
 			float dz = wrecks->buildings[b].origin[2] - position[2];
 			int awake = awake_groups(wrecks->buildings[b].model);
 
+			// (a frozen one's heap free to be thrown, if the blast is
+			// where it stood or near)
+			if (on_footprint(&wrecks->buildings[b], position[0], position[2], WRECKS_BLAST_WAKE_METERS))
+			{
+				thaw_building(wrecks, &wrecks->buildings[b], "blast");
+			}
 			// (how far it reaches the core says: blast_least_push)
 			wreck_model_blast_kilograms(wrecks->buildings[b].model, (b3Vec3){ position[0], position[1], position[2] }, kilograms,
 				wrecks->frame_index);

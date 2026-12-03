@@ -431,6 +431,10 @@ typedef struct
 	// Fire: is anything hot, how many slices burn, and the time waiting
 	// for the next round of it
 	bool any_fire;
+	// Its loose groups' bodies made static where they lie
+	// (wreck_model_freeze), all or the first freeze_next of them
+	bool frozen;
+	int freeze_next;
 	// Where the building's frame is in the world (wreck_model_set_origin)
 	b3Vec3 origin;
 	bool any_grown;                    // has it links of grown wood (fiber, knot)
@@ -583,6 +587,20 @@ void wreck_model_after_step(wreck_model_t *model, int frame_index, float step_se
 // overloaded, cuts or the support pass are waiting, groups are to be made
 // anew, or something loose is awake
 bool wreck_model_is_busy(const wreck_model_t *model);
+
+// A model at rest frozen: its loose groups' bodies made static where they
+// lie, so that nothing that touches them wakes them (a walker, a pebble)
+// and they cost the physics nothing. At most most_bodies a call (making a
+// body static is not free: a heap of hundreds is frozen over a few
+// steps); true once all are. The model is not to be stepped with work to
+// do while frozen: thaw it first.
+bool wreck_model_freeze(wreck_model_t *model, int most_bodies);
+// And thawed: those bodies dynamic again, and awake
+void wreck_model_thaw(wreck_model_t *model);
+// How much of what is left of it still stands: the mass of its pieces
+// held to the ground through whole links (in anchored groups), in
+// kilograms. Against its mass as it was put up, how whole it is
+float wreck_model_standing_mass(const wreck_model_t *model);
 
 // A blast: its wave on every piece, through the links, then the gas if
 // it is shut in, then a push on what is loose (the comment at the top).

@@ -62,6 +62,9 @@
 #define WRECKS_LOOK_TIMBER WRECK_MATERIAL_COUNT // wrecks_t's looks: a beam's or a log's, after the materials'
 #define WRECKS_LOOKS (WRECK_MATERIAL_COUNT + 1)
 #define WRECKS_BEAM_HALF_THICKNESS 0.035f // a wooden box at least 7 cm thick every way is a beam (the timber's look), thinner a board (WreckingBall's)
+#define WRECKS_FREEZE_BODIES_A_STEP 64     // [rest] freeze: this many loose bodies made static a step
+#define WRECKS_FOOTPRINT_MARGIN_METERS 1.0f // round where a building stood, for a hit to thaw it
+#define WRECKS_STANDING_NONE_SHARE 0.01f   // under this share of its mass standing, a building is all down
 #define WRECKS_SMALL_GROUP_PIECES 4      // [cleanup]'s small wood: a loose group of this many pieces at most
 #define WRECKS_BLAST_WAKE_METERS 60.0f  // a blast this near a building's foot wakes it (wrecks_t's rest_seconds); farther, only if it broke or woke something there
 #define WRECKS_FALLEN_METERS 10.0f   // a loose piece this far under the ground fell through it: taken out
@@ -97,6 +100,17 @@ typedef struct
 	// drawn with (wreck_file.h: u0 v0 u1 v1; 0 0 0 0 none: a door's leaf, a
 	// window's glass), on the heap; NULL if none has one
 	float (*cells)[4];
+	// Its mass as it was put up, and how much of that still stands (held to
+	// the ground through whole links), worked out again when a link of it
+	// breaks or a piece of it changes (standing_share)
+	// (and its model's counts of broken links and changed pieces as it
+	// was frozen: one more of either thaws it)
+	int frozen_changes;
+	int frozen_links;
+	float placed_mass;
+	float standing;
+	int standing_links;
+	int standing_changes;
 	// Cleared of its small wood since it last came to rest; and till when
 	// it is left awake after, for what lay on that to settle
 	bool cleared;
@@ -225,6 +239,16 @@ typedef struct wrecks_s
 	float settle_spin;
 	float settle_seconds;
 	float settle_threshold;
+	// [rest] freeze: a building at rest has its loose pieces made static
+	// where they lie (0: only put to sleep, and anything that touches them
+	// wakes them). Thawed, all of them, by something from outside hitting
+	// one of them where the building stood with at least thaw_push (its
+	// mass times its speed, kg m/s: a boulder, not a pebble or a boot)
+	// while any of the building stands; by a piece of it coming down; by a
+	// blast there, by fire in it, by water that moves a piece. Not a
+	// plant's (a felled tree lies outside where it stood)
+	float rest_freeze;
+	float thaw_push;
 	double seconds;                             // the simulation's time, its steps summed
 	// The water (the physics' own, given each step; NULL: none): its pieces
 	// float, sink, are carried and pushed by it (wreck.h). [water]: depths
@@ -311,6 +335,10 @@ void wrecks_log_values(const wrecks_t *wrecks, const char *part);
 void wrecks_clear(wrecks_t *wrecks, objects_t *objects);
 
 int wrecks_count(const wrecks_t *wrecks);
+// How whole a building is, 1 as it was put up to 0 with nothing of it left
+// standing: the share of its mass still held to the ground through whole
+// links. -1: no such building
+float wrecks_standing_share(wrecks_t *wrecks, int building_index);
 
 // Round a step of the physics' world (see above)
 void wrecks_before_step(wrecks_t *wrecks);

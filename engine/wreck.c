@@ -5082,6 +5082,72 @@ void wreck_model_drop_piece(wreck_model_t *model, int piece_index)
 	remove_crushed(model);
 }
 
+bool wreck_model_freeze(wreck_model_t *model, int most_bodies)
+{
+	int made = 0;
+
+	if (!model->frozen)
+	{
+		model->frozen = true;
+		model->freeze_next = 0;
+	}
+	for (; model->freeze_next < WRECK_PIECES_MAX; model->freeze_next++)
+	{
+		const wreck_group_t *group = &model->groups[model->freeze_next];
+
+		if (!group->used || group->anchored || !b3Body_IsValid(group->body) || b3Body_GetType(group->body) != b3_dynamicBody)
+		{
+			continue;
+		}
+		if (made >= most_bodies)
+		{
+			return false;
+		}
+		b3Body_SetType(group->body, b3_staticBody);
+		made++;
+	}
+	return true;
+}
+
+void wreck_model_thaw(wreck_model_t *model)
+{
+	int g;
+
+	if (!model->frozen)
+	{
+		return;
+	}
+	model->frozen = false;
+	model->freeze_next = 0;
+	for (g = 0; g < WRECK_PIECES_MAX; g++)
+	{
+		const wreck_group_t *group = &model->groups[g];
+
+		if (group->used && !group->anchored && b3Body_IsValid(group->body) && b3Body_GetType(group->body) == b3_staticBody)
+		{
+			b3Body_SetType(group->body, b3_dynamicBody);
+			b3Body_SetAwake(group->body, true);
+		}
+	}
+}
+
+float wreck_model_standing_mass(const wreck_model_t *model)
+{
+	float mass = 0.0f;
+	int p;
+
+	for (p = 0; p < model->piece_count; p++)
+	{
+		const wreck_piece_t *piece = &model->pieces[p];
+
+		if (piece->group != WRECK_GONE && !piece->crushed && model->groups[piece->group].anchored)
+		{
+			mass += piece->mass;
+		}
+	}
+	return mass;
+}
+
 bool wreck_model_is_busy(const wreck_model_t *model)
 {
 	int i;
