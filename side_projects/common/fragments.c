@@ -11,6 +11,7 @@
 #define RECHECKS_PER_UPDATE 256        // lying fragments looked at again an update
 #define STEEPEST_LYING 0.82f           // what is under one steeper than this (its normal's up, about 35 degrees) it slides off
 #define SLIDE_SPEED 1.5f               // sliding off a slope at least this fast (meters a second)
+#define LYING_LOOK_SECONDS 0.25f       // between two looks at the ones lying still (is any's time nearly up)
 #define SINK_SECONDS 1.5f              // the last of its time lying: sinking out of sight
 #define BOUNCE_SPEED 1.5f              // coming down faster than this (meters a second) it bounces
 #define SHARDS_PER_PIECE_MAX 24
@@ -417,14 +418,27 @@ void fragments_clear(fragments_t *fragments)
 	fragments->count = 0;
 	fragments->oldest = 0;
 	fragments->next_checked = 0;
+	fragments->busy_count = 0;
 	memset(fragments->gone, 0, sizeof(fragments->gone));
 	memset(fragments->piece_counts, 0, sizeof(fragments->piece_counts));
 }
 
-// A new one's place in the pool (the oldest written over once full)
+// Among the busy ones from now on (gone over every update)
+static void list_busy(fragments_t *fragments, fragment_t *fragment)
+{
+	if (!fragment->listed)
+	{
+		fragment->listed = true;
+		fragments->busy[fragments->busy_count++] = (int)(fragment - fragments->items);
+	}
+}
+
+// A new one's place in the pool (the oldest written over once full), among
+// the busy ones (one made lying is dropped from them at the next update)
 static fragment_t *new_fragment(fragments_t *fragments)
 {
 	fragment_t *fragment;
+	bool was_listed;
 
 	if (fragments->count < FRAGMENTS_MAX)
 	{
@@ -435,7 +449,10 @@ static fragment_t *new_fragment(fragments_t *fragments)
 		fragment = &fragments->items[fragments->oldest];
 		fragments->oldest = (fragments->oldest + 1) % FRAGMENTS_MAX;
 	}
+	was_listed = fragment->listed;
 	memset(fragment, 0, sizeof(*fragment));
+	fragment->listed = was_listed;
+	list_busy(fragments, fragment);
 	fragment->pictures = FRAGMENT_PICTURES_NONE;
 	fragment->life_share = random_between(fragments, 0.3f, 1.7f);
 	return fragment;
@@ -828,9 +845,10 @@ static float floor_under(const fragments_host_t *host, const float position[3], 
 	return ground;
 }
 
-static void lay_down(fragment_t *fragment)
+static void lay_down(const fragments_t *fragments, fragment_t *fragment)
 {
 	fragment->lying = true;
+	fragment->lying_since = fragments->clock;
 	memset(fragment->velocity, 0, sizeof(fragment->velocity));
 	memset(fragment->spin, 0, sizeof(fragment->spin));
 	yaw_rotation(fragment->yaw, fragment->rotation);
@@ -854,35 +872,111 @@ void fragments_place(fragments_t *fragments, const fragments_host_t *host, const
 	fragment->floor_height = floor_under(host, above, fragment->floor_normal);
 	fragment->floor_known = true;
 	fragment->lying = true;
+	fragment->lying_since = fragments->clock;
 }
 
-bool fragments_update(fragments_t *fragments, const fragments_host_t *host, float seconds)
+// The ones lying still, looked at a few times a second: those whose time is
+// up out of the pool (in order, the oldest first), those whose time is
+// nearly up among the busy ones, to sink. Whether any went
+static bool look_at_lying(fragments_t *fragments, float seconds)
 {
-	int rays = 0;
-	bool any_gone = false;
-	bool moved = false;
+	const float sink_per_second = 1.0f / SINK_SECONDS;
+	int gone_count = 0;
+	int kept = 0;
 
-	if (seconds <= 0.0f || fragments->count == 0)
+	if (fragments->seconds <= 0.0f)
 	{
 		return false;
 	}
 	for (int i = 0; i < fragments->count; i++)
 	{
 		fragment_t *fragment = &fragments->items[i];
+		float life = fragments->seconds * fragment->life_share;
+		float lain = (float)(fragments->clock - fragment->lying_since);
+
+		if (!fragment->lying)
+		{
+			continue;
+		}
+		if (lain > life)
+		{
+			gone_count++;
+		}
+		else if (lain > life - SINK_SECONDS && !fragment->listed)
+		{
+			// (as far down as it would be, had it been seen the moment its
+			// sinking began; this update's own share comes with the busy)
+			fragment->position[1] -= (2.0f * fragment->half_extents[1] + 0.02f) * sink_per_second * maxf(lain - (life - SINK_SECONDS) - seconds, 0.0f);
+			list_busy(fragments, fragment);
+		}
+	}
+	if (gone_count == 0)
+	{
+		return false;
+	}
+	for (int i = 0; i < fragments->count; i++)
+	{
+		const fragment_t *fragment = &fragments->items[(fragments->count == FRAGMENTS_MAX ? fragments->oldest + i : i) % FRAGMENTS_MAX];
+
+		if (!(fragment->lying && (float)(fragments->clock - fragment->lying_since) > fragments->seconds * fragment->life_share))
+		{
+			fragments->compacted[kept++] = *fragment;
+		}
+	}
+	memcpy(fragments->items, fragments->compacted, sizeof(fragment_t) * (size_t)kept);
+	fragments->count = kept;
+	fragments->oldest = 0;
+	fragments->next_checked = 0;
+	// (they moved in the pool: the busy ones listed again)
+	fragments->busy_count = 0;
+	for (int i = 0; i < kept; i++)
+	{
+		if (fragments->items[i].listed)
+		{
+			fragments->busy[fragments->busy_count++] = i;
+		}
+	}
+	return true;
+}
+
+bool fragments_update(fragments_t *fragments, const fragments_host_t *host, float seconds)
+{
+	int rays = 0;
+	bool moved = false;
+
+	if (seconds <= 0.0f || fragments->count == 0)
+	{
+		return false;
+	}
+	fragments->clock += (double)seconds;
+	if (fragments->clock >= fragments->next_lying_look)
+	{
+		fragments->next_lying_look = fragments->clock + (double)LYING_LOOK_SECONDS;
+		moved = look_at_lying(fragments, seconds);
+	}
+	for (int n = 0; n < fragments->busy_count; n++)
+	{
+		fragment_t *fragment = &fragments->items[fragments->busy[n]];
 		float turn[4];
 		float bottom;
 
-		// Lying: for a while, then sinking out of sight, then gone
+		// Lying: for a while (not among the busy then), then sinking out of
+		// sight, then gone (at the next look at the lying ones)
 		if (fragment->lying)
 		{
 			float life = fragments->seconds * fragment->life_share;
+			float lain = (float)(fragments->clock - fragment->lying_since);
 
-			fragment->lying_seconds += seconds;
-			if (fragments->seconds > 0.0f && fragment->lying_seconds > life - SINK_SECONDS)
+			if (fragments->seconds > 0.0f && lain > life - SINK_SECONDS && lain <= life)
 			{
 				moved = true;
 				fragment->position[1] -= (2.0f * fragment->half_extents[1] + 0.02f) / SINK_SECONDS * seconds;
-				any_gone = any_gone || fragment->lying_seconds > life;
+			}
+			else
+			{
+				fragment->listed = false;
+				fragments->busy[n] = fragments->busy[--fragments->busy_count];
+				n--;
 			}
 			continue;
 		}
@@ -959,7 +1053,7 @@ bool fragments_update(fragments_t *fragments, const fragments_host_t *host, floa
 			}
 			else
 			{
-				lay_down(fragment);
+				lay_down(fragments, fragment);
 			}
 		}
 	}
@@ -984,6 +1078,7 @@ bool fragments_update(fragments_t *fragments, const fragments_host_t *host, floa
 				moved = true;
 				fragment->floor_height = floor_height;
 				fragment->lying = false;
+				list_busy(fragments, fragment);
 				random_rotation(fragments, fragment->rotation);
 				for (int k = 0; k < 3; k++)
 				{
@@ -991,26 +1086,6 @@ bool fragments_update(fragments_t *fragments, const fragments_host_t *host, floa
 				}
 			}
 		}
-	}
-	// Those lain their time out of the pool (in order, the oldest first)
-	if (any_gone)
-	{
-		int kept = 0;
-
-		for (int i = 0; i < fragments->count; i++)
-		{
-			const fragment_t *fragment = &fragments->items[(fragments->count == FRAGMENTS_MAX ? fragments->oldest + i : i) % FRAGMENTS_MAX];
-
-			if (!(fragment->lying && fragments->seconds > 0.0f && fragment->lying_seconds > fragments->seconds * fragment->life_share))
-			{
-				fragments->compacted[kept++] = *fragment;
-			}
-		}
-		memcpy(fragments->items, fragments->compacted, sizeof(fragment_t) * (size_t)kept);
-		fragments->count = kept;
-		fragments->oldest = 0;
-		fragments->next_checked = 0;
-		moved = true;
 	}
 	return moved;
 }

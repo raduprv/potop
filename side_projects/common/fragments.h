@@ -144,7 +144,8 @@ typedef struct
 	float floor_normal[3];             // which way what is under it faces (steep: it slides off, does not lie there)
 	bool floor_known;                  // floor_height looked up yet
 	bool lying;
-	float lying_seconds;               // how long it has lain
+	double lying_since;                // when it lay down, by the pool's clock
+	bool listed;                       // among the pool's busy ones (below)
 	float life_share;                  // its own share of the pool's seconds (they do not all go at once)
 } fragment_t;
 
@@ -155,6 +156,13 @@ typedef struct
 	int count;
 	int oldest;                        // once full: the next one written over
 	int next_checked;                  // the lying ones are looked at again from here
+	// The busy ones (flying, or sinking out of sight): the only ones gone
+	// over every update. Those lying still are looked at a few times a
+	// second, for the ones whose time is nearly up
+	int busy[FRAGMENTS_MAX];
+	int busy_count;
+	double clock;                      // seconds of updates so far
+	double next_lying_look;
 	uint32_t random_state;
 	// A fragment lies about this long (each 0.3 to 1.7 times it), then sinks
 	// out of sight and goes (0: for good)
