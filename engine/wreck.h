@@ -614,6 +614,10 @@ float wreck_model_standing_mass(const wreck_model_t *model);
 float wreck_blast_strength(const wreck_settings_t *settings, float kilograms);
 void wreck_model_blast(wreck_model_t *model, b3Vec3 position, float strength, int frame_index);
 void wreck_model_blast_kilograms(wreck_model_t *model, b3Vec3 position, float kilograms, int frame_index);
+// How far from a blast of so many kilograms it still pushes in full, in
+// meters: where it begins to fade towards its end (twice blast_least_push;
+// with no such end set, as far as one likes)
+float wreck_model_blast_full_meters(const wreck_model_t *model, float kilograms);
 
 // Where a piece is now, in the world (its body's place and its own place
 // in that body)

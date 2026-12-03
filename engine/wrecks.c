@@ -2354,8 +2354,10 @@ void wrecks_blast(wrecks_t *wrecks, const float position[3], float kilograms)
 			int awake = awake_groups(wrecks->buildings[b].model);
 
 			// (a frozen one's heap free to be thrown, if the blast is
-			// where it stood or near)
-			if (on_footprint(&wrecks->buildings[b], position[0], position[2], WRECKS_BLAST_WAKE_METERS))
+			// where it stood, or near enough to push there in full: not
+			// by a grenade across the village)
+			if (on_footprint(&wrecks->buildings[b], position[0], position[2],
+					SDL_min(wreck_model_blast_full_meters(wrecks->buildings[b].model, kilograms), WRECKS_BLAST_WAKE_METERS)))
 			{
 				thaw_building(wrecks, &wrecks->buildings[b], "blast");
 			}

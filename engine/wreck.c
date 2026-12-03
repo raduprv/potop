@@ -5818,6 +5818,17 @@ float wreck_blast_strength(const wreck_settings_t *settings, float kilograms)
 	return settings->blast_impulse_per_kilogram * powf(kilograms, 2.0f / 3.0f);
 }
 
+float wreck_model_blast_full_meters(const wreck_model_t *model, float kilograms)
+{
+	float strength = wreck_blast_strength(&model->settings, kilograms);
+
+	if (model->settings.blast_least_push <= 0.0f || model->settings.blast_falloff_power <= 0.0f || strength <= 0.0f)
+	{
+		return strength > 0.0f ? 1.0e9f : 0.0f;
+	}
+	return powf(strength / (2.0f * model->settings.blast_least_push), 1.0f / model->settings.blast_falloff_power);
+}
+
 void wreck_model_blast_kilograms(wreck_model_t *model, b3Vec3 position, float kilograms, int frame_index)
 {
 	wreck_model_blast(model, position, wreck_blast_strength(&model->settings, kilograms), frame_index);
