@@ -68,5 +68,10 @@ void plaster_update(plaster_t *plaster, const plaster_settings_t *settings, cons
 // Blasts (x, y, z, kilograms) shaking bits off
 void plaster_blasts(plaster_t *plaster, const plaster_settings_t *settings, const float blasts[][4], int blast_count, fragments_t *fragments);
 void plaster_draw(const plaster_t *plaster, const plaster_settings_t *settings, fragment_draw_t draw, void *user);
+// Its bits still up, each a square box of its own size (not an uneven
+// flake over it), its pictures as plaster_draw lays them: a wall's plaster
+// as one even sheet (WreckingBall's shells); a bit nothing holds (over a
+// door, a window: it falls at the first update) left out
+void plaster_draw_cells(const plaster_t *plaster, const plaster_settings_t *settings, fragment_draw_t draw, void *user);
 
 #endif

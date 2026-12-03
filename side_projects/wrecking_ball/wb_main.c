@@ -35,7 +35,12 @@
 //                       4: the first post's module selected; 5: saved to
 //                       constructions/, inserted again beside, put up)
 //   --make-module NAME  a construction made by code (wb_module.h: inn) saved
-//                       to constructions/NAME.wreck and put up
+//                       to constructions/NAME.wreck and put up, its shell
+//                       (wb_shell.h: the game's plain object of it, for
+//                       looks) beside it, NAME_shell.pobj
+//   --make-shell FILE   FILE.wreck's shell written beside it (FILE_shell.pobj),
+//                       nothing else done; --shell-everything: a second with
+//                       nothing left out (FILE_shell_everything.pobj)
 //   --settings-window   with --shot: the settings window shown in the picture
 //   --trace             with --shot: the fastest loose piece every half second
 //   --pour-at N         water poured as with the mouse, for 2 seconds from frame N, 6 m off the building's side
@@ -73,6 +78,7 @@
 
 #include "wb_build.h"
 #include "wb_module.h"
+#include "wb_shell.h"
 #include "wb_debris.h"
 #include "wb_diagnostics.h"
 #include "system_monitor.h"
@@ -120,7 +126,9 @@ typedef struct
 	int detonate_frame;
 	bool show_settings;                // the settings window in the picture
 	int build_test;                    // a little thing built by aiming from above: 1 drawn as a draft, 2 put up
-	const char *module_name;           // a construction made by code (wb_module.h), saved and put up
+	const char *module_name;           // a construction made by code (wb_module.h), saved and put up (and its shell written: wb_shell.h)
+	const char *shell_path;            // a .wreck whose shell is written beside it (NAME_shell.pobj), and nothing else done
+	bool shell_everything;             // a shell with nothing left out (NAME_shell_everything.pobj, to compare with)
 	int water_blast_frame;
 	int ignite_frame;
 	float blast_kilograms;             // of the scripted blasts and bomb balls
@@ -1028,7 +1036,7 @@ static void usage(void)
 	fprintf(stderr, "wrecking_ball [BUILDING.wreck] [--settings FILE] [--shaders DIR] [--shot FILE.png --frames N --size WxH]\n"
 		"              [--camera EX EY EZ TX TY TZ] [--add X Z YAW]... [--throw-at N] [--blast-at N] [--flood-at N] [--pour-at N]\n"
 		"              [--bomb-at N] [--water-blast-at N] [--ignite-at N] [--charge-ray EX EY EZ DX DY DZ]... [--detonate-at N]\n"
-		"              [--make-module NAME] [--build-test N] [--trace]\n");
+		"              [--make-module NAME] [--make-shell FILE.wreck] [--shell-everything] [--build-test N] [--trace]\n");
 }
 
 static bool read_options(int argument_count, char **arguments, options_t *options)
@@ -1163,6 +1171,14 @@ static bool read_options(int argument_count, char **arguments, options_t *option
 		else if (strcmp(argument, "--make-module") == 0 && has_value)
 		{
 			options->module_name = arguments[++i];
+		}
+		else if (strcmp(argument, "--make-shell") == 0 && has_value)
+		{
+			options->shell_path = arguments[++i];
+		}
+		else if (strcmp(argument, "--shell-everything") == 0)
+		{
+			options->shell_everything = true;
 		}
 		else if (strcmp(argument, "--build-test") == 0 && has_value)
 		{
@@ -1334,6 +1350,8 @@ static void scripted_events(wb_world_t *world, const options_t *options, const f
 // ---------------------------------------------------------------------------
 // Without a window: a picture of a frame
 
+static bool write_shells(const char *wreck_path, bool everything);
+
 static int run_shot(const options_t *options)
 {
 	wb_world_t *world = SDL_calloc(1, sizeof(*world));
@@ -1375,7 +1393,11 @@ static int run_shot(const options_t *options)
 	{
 		if (wb_module_make(&build, world, options->module_name))
 		{
+			char wreck_path[256];
+
 			wb_build_save(&build, world, options->module_name);
+			SDL_snprintf(wreck_path, sizeof(wreck_path), "%s/%s.wreck", WB_CONSTRUCTIONS_FOLDER, options->module_name);
+			write_shells(wreck_path, options->shell_everything);
 			wb_build_put_up(&build, world);
 		}
 		printf("%s\n", build.message);
@@ -1770,7 +1792,11 @@ static int run_window(const options_t *options)
 	{
 		if (wb_module_make(&build, world, options->module_name))
 		{
+			char wreck_path[256];
+
 			wb_build_save(&build, world, options->module_name);
+			SDL_snprintf(wreck_path, sizeof(wreck_path), "%s/%s.wreck", WB_CONSTRUCTIONS_FOLDER, options->module_name);
+			write_shells(wreck_path, options->shell_everything);
 			draft_building = wb_build_put_up(&build, world);
 		}
 		SDL_Log("%s", build.message);
@@ -2507,6 +2533,46 @@ static int run_window(const options_t *options)
 	return 0;
 }
 
+// A .wreck's shell written beside it (NAME_shell.pobj; everything: also
+// NAME_shell_everything.pobj, nothing left out), with the game's looks
+// (data/wreck.ini, from here or from the repository's top)
+static bool write_shells(const char *wreck_path, bool everything)
+{
+	static const char *const game_inis[2] = { "../../data/wreck.ini", "data/wreck.ini" };
+	const char *game_ini = NULL;
+	char stem[256];
+	char path[300];
+	char message[300];
+	size_t length = strlen(wreck_path);
+	bool written;
+
+	for (int i = 0; i < 2 && game_ini == NULL; i++)
+	{
+		FILE *probe = fopen(game_inis[i], "r");
+
+		if (probe != NULL)
+		{
+			fclose(probe);
+			game_ini = game_inis[i];
+		}
+	}
+	SDL_snprintf(stem, sizeof(stem), "%s", wreck_path);
+	if (length > 6 && strcmp(wreck_path + length - 6, ".wreck") == 0 && length - 6 < sizeof(stem))
+	{
+		stem[length - 6] = '\0';
+	}
+	SDL_snprintf(path, sizeof(path), "%s_shell.pobj", stem);
+	written = wb_shell_write(wreck_path, path, game_ini, false, message, sizeof(message));
+	printf("%s\n", message);
+	if (written && everything)
+	{
+		SDL_snprintf(path, sizeof(path), "%s_shell_everything.pobj", stem);
+		written = wb_shell_write(wreck_path, path, game_ini, true, message, sizeof(message));
+		printf("%s\n", message);
+	}
+	return written;
+}
+
 int main(int argument_count, char **arguments)
 {
 	options_t options;
@@ -2515,6 +2581,11 @@ int main(int argument_count, char **arguments)
 	if (!read_options(argument_count, arguments, &options))
 	{
 		return 2;
+	}
+	// A shell written, nothing else done
+	if (options.shell_path != NULL)
+	{
+		return write_shells(options.shell_path, options.shell_everything) ? 0 : 1;
 	}
 	// (no window for a picture: the GPU still wants the video subsystem)
 	if (options.shot_path != NULL)

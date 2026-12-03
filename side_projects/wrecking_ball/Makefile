@@ -26,11 +26,11 @@ endif
 CFLAGS += $(ARCH_FLAGS) -ffp-contract=fast
 CFLAGS += -std=c11 -Wall -Wextra -O2 -g -I$(THIRD_PARTY) -I$(THIRD_PARTY)/box3d/include -I$(ENGINE) -I$(COMMON) $(SDL_CFLAGS)
 
-SOURCES = wb_main.c wb_world.c wb_render.c wb_math.c wb_ini.c wb_effects.c wb_ui.c wb_particles.c wb_tree.c wb_nuklear.c wb_settings.c wb_build.c wb_module.c wb_debris.c wb_plaster.c wb_tiles.c wb_diagnostics.c
+SOURCES = wb_main.c wb_world.c wb_render.c wb_math.c wb_ini.c wb_effects.c wb_ui.c wb_particles.c wb_tree.c wb_nuklear.c wb_settings.c wb_build.c wb_module.c wb_debris.c wb_plaster.c wb_tiles.c wb_diagnostics.c wb_shell.c
 COMMON = ../common
 COMMON_SOURCES = shallow_water.c wreck_file.c wreck_skin.c fragments.c plaster.c roof_tiles.c system_monitor.c
-OBJECTS = $(SOURCES:%.c=build/%.o) $(COMMON_SOURCES:%.c=build/common/%.o) build/wb_stb.o build/wreck.o build/nuklear.o
-HEADERS = $(wildcard *.h) $(wildcard $(COMMON)/*.h) $(ENGINE)/wreck.h
+OBJECTS = $(SOURCES:%.c=build/%.o) $(COMMON_SOURCES:%.c=build/common/%.o) build/wb_stb.o build/wreck.o build/wreck_mesh.o build/nuklear.o
+HEADERS = $(wildcard *.h) $(wildcard $(COMMON)/*.h) $(ENGINE)/wreck.h $(ENGINE)/wreck_mesh.h $(ENGINE)/object_format.h
 BOX3D_SOURCES = $(wildcard $(THIRD_PARTY)/box3d/src/*.c)
 BOX3D_OBJECTS = $(BOX3D_SOURCES:$(THIRD_PARTY)/box3d/src/%.c=build/box3d/%.o)
 SHADERS = solid.vert solid.frag plaster.vert plaster.frag shadow.vert shadow.frag skin.vert skin.frag skin_shadow.vert skin_shadow.frag water.vert water.frag fire.frag smoke.frag post.vert post.frag ui.vert ui.frag particle.vert particle_glow.frag particle_smoke.frag
@@ -60,6 +60,11 @@ build/nuklear.o: $(ENGINE)/nuklear_implementation.c $(ENGINE)/ui_nuklear.h
 	$(CC) $(CFLAGS) -w -c -o $@ $<
 
 build/wreck.o: $(ENGINE)/wreck.c $(ENGINE)/wreck.h
+	@mkdir -p build
+	$(CC) $(CFLAGS) -c -o $@ $<
+
+# A piece's mesh as the game draws it (its shells: wb_shell.c)
+build/wreck_mesh.o: $(ENGINE)/wreck_mesh.c $(ENGINE)/wreck_mesh.h $(ENGINE)/wreck.h
 	@mkdir -p build
 	$(CC) $(CFLAGS) -c -o $@ $<
 

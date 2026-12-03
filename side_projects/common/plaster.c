@@ -934,6 +934,36 @@ void plaster_blasts(plaster_t *plaster, const plaster_settings_t *settings, cons
 	}
 }
 
+void plaster_draw_cells(const plaster_t *plaster, const plaster_settings_t *settings, fragment_draw_t draw, void *user)
+{
+	if (plaster == NULL)
+	{
+		return;
+	}
+	for (int i = 0; i < plaster->count; i++)
+	{
+		const plaster_cell_t *cell = &plaster->cells[i];
+		fragment_instance_t instance;
+
+		if (cell->fallen || cell->holder < 0)
+		{
+			continue;
+		}
+		memset(&instance, 0, sizeof(instance));
+		instance.shape = FRAGMENT_SHAPE_BOX;
+		instance.pictures = FRAGMENT_PICTURES_PLASTER;
+		instance.color = cell->color;
+		memcpy(instance.position, cell->position, sizeof(instance.position));
+		memcpy(instance.rotation, cell->rotation, sizeof(instance.rotation));
+		memcpy(instance.scale, cell->half_extents, sizeof(instance.scale));
+		instance.placing[0] = cell->panel_place[0];
+		instance.placing[1] = cell->panel_place[1];
+		instance.placing[2] = 1.0f / settings->texture_meters;
+		instance.placing[3] = FRAGMENT_PLACING_PANEL;
+		draw(user, &instance);
+	}
+}
+
 void plaster_draw(const plaster_t *plaster, const plaster_settings_t *settings, fragment_draw_t draw, void *user)
 {
 	if (plaster == NULL)
