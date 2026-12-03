@@ -185,6 +185,9 @@ BOX3D_ASSERTS ?= 1
 ifeq ($(BOX3D_ASSERTS),0)
 	BOX3D_FLAGS = -DNDEBUG
 endif
+# (core.c as ever: it holds b3InternalAssert, which Box3D's headers still
+# call from what includes them, the game and the tools, built without NDEBUG)
+build/box3d/core.o: BOX3D_FLAGS =
 
 build/box3d/%.o: third_party/box3d/src/%.c | build
 	@mkdir -p build/box3d
