@@ -926,8 +926,10 @@ static bool look_at_lying(fragments_t *fragments, float seconds)
 	memcpy(fragments->items, fragments->compacted, sizeof(fragment_t) * (size_t)kept);
 	fragments->count = kept;
 	fragments->oldest = 0;
-	fragments->next_checked = 0;
-	// (they moved in the pool: the busy ones listed again)
+	// (next_checked left where it is, about: set back to the first here, as
+	// it was, the ones past the first few were never looked at again while
+	// others' time kept running out, and hung in the air with nothing under)
+	// They moved in the pool: the busy ones listed again
 	fragments->busy_count = 0;
 	for (int i = 0; i < kept; i++)
 	{
