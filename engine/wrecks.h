@@ -161,7 +161,6 @@ typedef struct wrecks_s
 		int steps_made;                         // its lengths made, step_meters each, up to this many steps
 	} profiles[WRECKS_PROFILES_MAX];
 	int profile_count;
-	bool making_ahead;                          // TEMPORARY: in make_cut_lengths (the models made outside it are logged)
 	// The procedural types made, by their key's hash (looked up without
 	// going over all the types; checked against the model's name)
 	uint32_t type_cache_hashes[WRECKS_TYPE_CACHE];
