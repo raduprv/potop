@@ -2937,6 +2937,20 @@ void wrecks_log_stats(const wrecks_t *wrecks)
 			model->any_group_dirty, model->overloaded_count, model->pending_cut_count, groups, loose, awake, awake_pieces,
 			plaster_left(building->plaster), roof_tiles_on_roof(building->tiles), roof_tiles_loose(building->tiles),
 			roof_tiles_awake(building->tiles));
+		{
+			int frozen_bodies = 0;
+
+			for (int g = 0; g < WRECK_PIECES_MAX; g++)
+			{
+				const wreck_group_t *group = &model->groups[g];
+
+				frozen_bodies += group->used && !group->anchored && b3Body_IsValid(group->body) && b3Body_GetType(group->body) == b3_staticBody ? 1 : 0;
+			}
+			SDL_Log("Wrecks: %s: %s (%d of its %d loose groups static), %.0f%% of it standing, %s", building->name,
+				!model->frozen ? "not frozen" : model->freeze_next < WRECK_PIECES_MAX ? "being frozen" : "frozen", frozen_bodies, loose,
+				building->placed_mass > 0.0f ? 100.0 * (double)(wreck_model_standing_mass(model) / building->placed_mass) : 0.0,
+				building->wet ? "in water" : "dry");
+		}
 	}
 	SDL_Log("Wrecks: %d fragments, looks generation %d", wrecks->fragments != NULL ? wrecks->fragments->count : 0, wrecks->looks_generation);
 }
