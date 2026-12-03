@@ -89,6 +89,10 @@ static bool read_settings_key(void *user, const char *section, const char *key, 
 		{
 			return ini_value_to_float(value, &wrecks->small_meters);
 		}
+		if (SDL_strcmp(key, "far_meters") == 0)
+		{
+			return ini_value_to_float(value, &wrecks->far_meters);
+		}
 		if (SDL_strcmp(key, "settle_seconds") == 0)
 		{
 			return ini_value_to_float(value, &wrecks->cleanup_settle_seconds);
@@ -196,6 +200,7 @@ void wrecks_initialize(wrecks_t *wrecks)
 	wrecks->water_look_steps = 8;
 	wrecks->board_gap = 0.008f;
 	wrecks->small_meters = 0.6f;
+	wrecks->far_meters = 3.0f;
 	wrecks->cleanup_settle_seconds = 1.0f;
 	SDL_strlcpy(wrecks->cleanup_effect, "wreck_cleanup", sizeof(wrecks->cleanup_effect));
 	wrecks->settle_speed = 0.05f;
@@ -944,10 +949,14 @@ static void clear_small(wrecks_t *wrecks, wrecks_building_t *building)
 	static int group_counts[WRECK_PIECES_MAX];
 	static bool group_has_other[WRECK_PIECES_MAX];
 	static bool group_is_small[WRECK_PIECES_MAX];
+	static bool group_is_near[WRECK_PIECES_MAX];
+	// (a plant's lies where it fell: a felled tree is outside where it stood)
+	float far_meters = building->skin.vertex_count == 0 ? wrecks->far_meters : 0.0f;
 	int cleared = 0;
+	int cleared_far = 0;
 
 	building->cleared = true;
-	if (wrecks->small_meters <= 0.0f)
+	if (wrecks->small_meters <= 0.0f && far_meters <= 0.0f)
 	{
 		return;
 	}
@@ -956,6 +965,7 @@ static void clear_small(wrecks_t *wrecks, wrecks_building_t *building)
 	// them for every group was a million looks for a fallen house)
 	SDL_memset(group_counts, 0, sizeof(group_counts));
 	SDL_memset(group_has_other, 0, sizeof(group_has_other));
+	SDL_memset(group_is_near, 0, sizeof(group_is_near));
 	for (int p = 0; p < model->piece_count; p++)
 	{
 		const wreck_piece_t *piece = &model->pieces[p];
@@ -965,10 +975,19 @@ static void clear_small(wrecks_t *wrecks, wrecks_building_t *building)
 		{
 			continue;
 		}
+		// (far: every piece of the group further than far_meters outside
+		// where the building stood)
+		if (far_meters > 0.0f && !group_is_near[piece->group] && !model->groups[piece->group].anchored)
+		{
+			b3Transform place = wreck_model_piece_transform(model, p);
+
+			group_is_near[piece->group] = place.p.x >= building->footprint_low[0] - far_meters && place.p.x <= building->footprint_high[0] + far_meters
+				&& place.p.z >= building->footprint_low[1] - far_meters && place.p.z <= building->footprint_high[1] + far_meters;
+		}
 		longest = piece->shape == WRECK_PIECE_LOG ? 2.0f * piece->half_length
 			: 2.0f * SDL_max(piece->half_extents.x, SDL_max(piece->half_extents.y, piece->half_extents.z));
 		group_counts[piece->group]++;
-		if (piece->material != WRECK_MATERIAL_WOOD || longest > wrecks->small_meters)
+		if (piece->material != WRECK_MATERIAL_WOOD || longest > wrecks->small_meters || wrecks->small_meters <= 0.0f)
 		{
 			group_has_other[piece->group] = true;
 		}
@@ -979,6 +998,12 @@ static void clear_small(wrecks_t *wrecks, wrecks_building_t *building)
 
 		group_is_small[g] = group->used && !group->anchored && b3Body_IsValid(group->body) && !group_has_other[g] && group_counts[g] > 0
 			&& group_counts[g] <= WRECKS_SMALL_GROUP_PIECES;
+		// (the far ones go the same way, small or not)
+		if (far_meters > 0.0f && group->used && !group->anchored && b3Body_IsValid(group->body) && group_counts[g] > 0 && !group_is_near[g])
+		{
+			cleared_far += group_is_small[g] ? 0 : group_counts[g];
+			group_is_small[g] = true;
+		}
 	}
 	for (int p = 0; p < model->piece_count; p++)
 	{
@@ -1035,8 +1060,8 @@ static void clear_small(wrecks_t *wrecks, wrecks_building_t *building)
 	// (its looks following it meanwhile: plaster, tiles, its shadow)
 	building->looks_steps = 0;
 	wrecks->looks_generation++;
-	SDL_Log("Wrecks: %s at rest: %d small pieces of wood cleared away, %.1f s to settle", building->name, cleared,
-		(double)wrecks->cleanup_settle_seconds);
+	SDL_Log("Wrecks: %s at rest: %d small pieces of wood and %d pieces far from it cleared away, %.1f s to settle", building->name,
+		cleared - cleared_far, cleared_far, (double)wrecks->cleanup_settle_seconds);
 }
 
 // Its loose pieces put to sleep, however they still shake; again every
@@ -1422,6 +1447,15 @@ int wrecks_place_at(wrecks_t *wrecks, b3WorldId world, objects_t *objects, const
 	}
 	building->used = true;
 	building->placed_piece_count = building->model->piece_count;
+	for (int p = 0; p < building->model->piece_count; p++)
+	{
+		b3Transform place = wreck_model_piece_transform(building->model, p);
+
+		building->footprint_low[0] = p == 0 ? place.p.x : SDL_min(building->footprint_low[0], place.p.x);
+		building->footprint_low[1] = p == 0 ? place.p.z : SDL_min(building->footprint_low[1], place.p.z);
+		building->footprint_high[0] = p == 0 ? place.p.x : SDL_max(building->footprint_high[0], place.p.x);
+		building->footprint_high[1] = p == 0 ? place.p.z : SDL_max(building->footprint_high[1], place.p.z);
+	}
 	building->plant_type = -1;
 	for (int t = 0; objects != NULL && t < objects->types.type_count && building->plant_type < 0; t++)
 	{

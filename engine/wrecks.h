@@ -79,6 +79,10 @@ typedef struct
 	// down to wrecks_t's cut_step_meters, a model made when the building came
 	float piece_whole[WRECK_PIECES_MAX];
 	int placed_piece_count;                     // the pieces the building came with (the rest were cut off them)
+	// Where it stood, seen from above (x and z, over its pieces as it
+	// came): what comes to rest far outside it is cleared away ([cleanup])
+	float footprint_low[2];
+	float footprint_high[2];
 	// The moving pieces drawn between the last two steps (the physics goes
 	// at a fixed rate): where each was and is (x, y, z, then a quaternion)
 	float pose_from[WRECK_PIECES_MAX][7];
@@ -204,6 +208,11 @@ typedef struct wrecks_s
 	// awake settle_seconds (cleanup_settle_seconds) for what lay on it to settle before it sleeps.
 	// small_meters 0: never
 	float small_meters;
+	// far_meters: and whatever came to rest wholly further than this
+	// outside where the building stood (seen from above), of any size or
+	// material (a board flung across the yard). 0: never. Not a plant's
+	// (a felled tree lies outside where it stood)
+	float far_meters;
 	float cleanup_settle_seconds;
 	char cleanup_effect[32];
 	particles_t *particles;                     // the world's: for that dust (NULL: none)
