@@ -134,6 +134,15 @@ static void release_all_slots(objects_t *objects)
 	objects->free_slot_count = 0;
 }
 
+void objects_set_owner_touches(objects_t *objects, int instance_index, bool owner_touches)
+{
+	if (instance_index >= 0 && instance_index < objects->instance_count)
+	{
+		objects->instances[instance_index].owner_touches = owner_touches ? 1 : 0;
+		touch_slot(objects, objects->instances[instance_index].gpu_slot);
+	}
+}
+
 void objects_touch(objects_t *objects, int instance_index)
 {
 	if (instance_index >= 0 && instance_index < objects->instance_count)
@@ -2164,6 +2173,7 @@ bool objects_add_lifted(objects_t *objects, const terrain_t *terrain, int type, 
 	instance->module_id = 0;
 	instance->module_part = 0;
 	instance->burn_slot = 0;
+	instance->owner_touches = 0;
 	{
 		const object_type_t *type_of = &objects->types.types[type];
 		const object_model_t *model = &objects->models[type_of->model];
@@ -4060,26 +4070,30 @@ static bool flush_slots(objects_t *objects)
 		return true;
 	}
 	// Free objects move with the physics every frame; their slots follow
-	// (those after the cells, and the strays come loose since the sort)
+	// (those after the cells, and the strays come loose since the sort),
+	// but for the ones whose owner tells of each move itself
 	{
 		int cell_count = objects->grid_size * objects->grid_size;
 
 		for (int k = objects->grid_first[cell_count]; k < objects->grid_first[cell_count + 1]; k++)
 		{
-			touch_slot(objects, objects->instances[k].gpu_slot);
+			if (!objects->instances[k].owner_touches)
+			{
+				touch_slot(objects, objects->instances[k].gpu_slot);
+			}
 		}
 		for (int n = 0; n < objects->stray_count; n++)
 		{
 			int k = objects->strays[n];
 
-			if (k < objects->instance_count && (objects->instances[k].state & OBJECT_STATE_FREE) != 0)
+			if (k < objects->instance_count && (objects->instances[k].state & OBJECT_STATE_FREE) != 0 && !objects->instances[k].owner_touches)
 			{
 				touch_slot(objects, objects->instances[k].gpu_slot);
 			}
 		}
 		for (int k = objects->sorted_count; k < objects->instance_count; k++)
 		{
-			if ((objects->instances[k].state & OBJECT_STATE_FREE) != 0)
+			if ((objects->instances[k].state & OBJECT_STATE_FREE) != 0 && !objects->instances[k].owner_touches)
 			{
 				touch_slot(objects, objects->instances[k].gpu_slot);
 			}

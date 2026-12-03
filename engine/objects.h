@@ -163,6 +163,10 @@ typedef struct
 	// On fire (burning.h): its fire's slot + 1 (0: not burning), the
 	// shader told through its GPU record
 	uint8_t burn_slot;
+	// A free object whose owner calls objects_touch each time it moves it
+	// (objects_set_owner_touches): its GPU slot is not sent up again every
+	// frame on the chance that it moved
+	uint8_t owner_touches;
 } object_instance_t;
 
 typedef struct
@@ -864,6 +868,10 @@ void objects_follow_terrain(objects_t *objects, terrain_t *terrain);
 // The object's look or place changed (outside objects.c: the physics laying
 // it down, damaging it): its GPU slot goes up again before the next draw
 void objects_touch(objects_t *objects, int instance_index);
+// A free object's slot goes up every frame, moved or not, unless whoever
+// moves it says here that it calls objects_touch itself each time it does
+// (a broken building's pieces: thousands, nearly all lying still)
+void objects_set_owner_touches(objects_t *objects, int instance_index, bool owner_touches);
 
 // Puts one object back on the ground under it (after the ground changed)
 void objects_refresh_ground(objects_t *objects, const terrain_t *terrain, int instance_index);

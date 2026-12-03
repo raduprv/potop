@@ -2036,6 +2036,9 @@ void wrecks_update_objects(wrecks_t *wrecks, objects_t *objects, const terrain_t
 				any_busy = true;
 				building->piece_objects[p] = objects->instances[index].id;
 				objects_set_free(objects, index, true);
+				// (each move of it told with objects_touch, here and where
+				// it is drawn between two steps: not sent up every frame)
+				objects_set_owner_touches(objects, index, true);
 				// (where it stands, at once)
 				objects->instances[index].x = transform.p.x;
 				objects->instances[index].y = transform.p.y;
