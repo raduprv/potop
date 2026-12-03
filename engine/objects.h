@@ -377,6 +377,14 @@ typedef struct
 	bool pool_kept;
 	uint32_t *pool_kept_bases;
 	int pool_kept_model_count;
+	// Room left in them for buildings' models that come later (a broken
+	// building's piece of a new size): after the buildings' vertices, and at
+	// the end of the indices. One that fits is copied in alone, the rest
+	// left as they are (append_to_pool); how much is taken, and of how much
+	uint32_t pool_building_vertices_used;
+	uint32_t pool_building_vertices_room;
+	uint32_t pool_indices_used;
+	uint32_t pool_indices_room;
 	int building_batch_count;
 	// Levels of detail (object_format.h): the models that have them drawn
 	// coarser the smaller they are on screen (objects.lod_*); lod_factor:

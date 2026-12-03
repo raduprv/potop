@@ -1105,12 +1105,12 @@ int objects_procedural_type(objects_t *objects, const char *key, const float *ve
 		return -1;
 	}
 	types->types[free_type].model = objects->model_count++;
-	// (the draw tables made again with it, before the next draw; a
-	// building's part, the shared buffers too: it goes in them as the
-	// loaded models do. Many made at once, a breakable building's lengths
-	// when it comes, are all put in at that one draw; another's the shared
-	// buffers kept: it is not in them)
-	release_tables_keeping(objects, !material->aged);
+	// (the draw tables made again with it, before the next draw; the
+	// shared buffers kept: a building's part is copied into the room left
+	// in them, alone or with the others made since that draw
+	// (append_to_pool; all of them made anew only once that room is full),
+	// another's is not in them)
+	release_tables_keeping(objects, true);
 	// (the grid as it was: no object has the type yet, and its objects
 	// come as strays. Marked dirty, every model a cut piece made sorted all
 	// the map's objects again, and the physics matched every body again)
@@ -3277,6 +3277,10 @@ typedef enum
 #define MODEL_NONE 0xFFFFu
 // Updates sent up at once (more go in several batches)
 #define UPDATE_BATCH 65536
+// Room left in the shared buffers for the buildings' models that come after they are made (append_to_pool): a
+// box is 24 vertices and 36 indices, so a few thousand broken pieces' worth
+#define POOL_SPARE_VERTICES 65536
+#define POOL_SPARE_INDICES 131072
 // The largest dispatch along x the GPU must allow; more work loops
 #define MAXIMUM_GROUPS 65535
 
@@ -3421,9 +3425,17 @@ static bool build_pool(objects_t *objects, uint32_t *bases)
 		}
 		if (round == 0)
 		{
+			// (and room after them for the buildings' models that come
+			// later, append_to_pool)
+			objects->pool_building_vertices_used = (uint32_t)vertex_total;
+			vertex_total += vertex_total > 0 ? POOL_SPARE_VERTICES : 0;
 			building_vertex_total = vertex_total;
+			objects->pool_building_vertices_room = (uint32_t)vertex_total;
 		}
 	}
+	objects->pool_indices_used = (uint32_t)index_total;
+	index_total += building_vertex_total > 0 ? POOL_SPARE_INDICES : 0;
+	objects->pool_indices_room = (uint32_t)index_total;
 	if (vertex_total == 0 || (size_t)OBJECT_MODEL_VERTEX_BYTES * vertex_total > 0x7FFFFFFFu || sizeof(uint32_t) * index_total > 0x7FFFFFFFu)
 	{
 		return false;
@@ -3478,6 +3490,83 @@ static bool build_pool(objects_t *objects, uint32_t *bases)
 	SDL_Log("Objects: the shared buffers: %.1f MB of vertices (%.1f MB of the buildings' with their tangents and weathering), %.1f MB of indices",
 		(double)((size_t)OBJECT_MODEL_VERTEX_BYTES * vertex_total) / 1048576.0, (double)(64 * building_vertex_total) / 1048576.0,
 		(double)(sizeof(uint32_t) * index_total) / 1048576.0);
+	return true;
+}
+
+// The models come since the shared buffers were made (from first_model on)
+// copied into the room left there, the rest of the buffers as they are:
+// their first index and vertex into bases. False, and nothing copied, if
+// one of them does not go there (not a building's) or they do not fit: the
+// buffers are then to be made anew
+static bool append_to_pool(objects_t *objects, uint32_t *bases, int first_model)
+{
+	uint32_t vertices_used = objects->pool_building_vertices_used;
+	uint32_t indices_used = objects->pool_indices_used;
+	SDL_GPUCommandBuffer *command_buffer;
+	SDL_GPUCopyPass *copy;
+	bool any = false;
+
+	if (objects->pool_tangent_buffer == NULL || objects->pool_weathering_buffer == NULL)
+	{
+		return false;
+	}
+	for (int m = first_model; m < objects->model_count; m++)
+	{
+		const object_model_t *model = &objects->models[m];
+
+		bases[2 * m] = 0;
+		bases[2 * m + 1] = 0;
+		if (!model_pooled(model))
+		{
+			continue;
+		}
+		if (!model_pooled_building(model) || model->vertex_total > objects->pool_building_vertices_room - vertices_used
+			|| model->index_total > objects->pool_indices_room - indices_used)
+		{
+			return false;
+		}
+		bases[2 * m] = indices_used;
+		bases[2 * m + 1] = vertices_used;
+		indices_used += model->index_total;
+		vertices_used += model->vertex_total;
+		any = true;
+	}
+	if (!any)
+	{
+		return true;
+	}
+	// (the models' own uploads first: they may still be waiting)
+	gpu_flush_uploads();
+	command_buffer = gpu_commands();
+	copy = command_buffer != NULL ? SDL_BeginGPUCopyPass(command_buffer) : NULL;
+	if (copy == NULL)
+	{
+		return false;
+	}
+	for (int m = first_model; m < objects->model_count; m++)
+	{
+		const object_model_t *model = &objects->models[m];
+		SDL_GPUBuffer *sources[4] = { model->vertex_buffer, model->index_buffer, model->tangent_buffer, model->weathering_buffer };
+		SDL_GPUBuffer *targets[4] = { objects->pool_vertex_buffer, objects->pool_index_buffer, objects->pool_tangent_buffer, objects->pool_weathering_buffer };
+		uint32_t strides[4] = { (uint32_t)OBJECT_MODEL_VERTEX_BYTES, (uint32_t)sizeof(uint32_t), (uint32_t)sizeof(float) * 4, (uint32_t)sizeof(float) * 4 };
+		uint32_t firsts[4] = { bases[2 * m + 1], bases[2 * m], bases[2 * m + 1], bases[2 * m + 1] };
+		uint32_t counts[4] = { model->vertex_total, model->index_total, model->vertex_total, model->vertex_total };
+
+		if (!model_pooled(model))
+		{
+			continue;
+		}
+		for (int k = 0; k < 4; k++)
+		{
+			SDL_GPUBufferLocation source = { sources[k], 0 };
+			SDL_GPUBufferLocation destination = { targets[k], strides[k] * firsts[k] };
+
+			SDL_CopyGPUBufferToBuffer(copy, &source, &destination, strides[k] * counts[k], false);
+		}
+	}
+	SDL_EndGPUCopyPass(copy);
+	objects->pool_building_vertices_used = vertices_used;
+	objects->pool_indices_used = indices_used;
 	return true;
 }
 
@@ -3624,14 +3713,46 @@ static bool upload_tables(objects_t *objects)
 	uint32_t *pool_bases = SDL_calloc((size_t)model_count * 2, sizeof(uint32_t));
 	bool pooled = false;
 
-	// (kept as they were if only procedural models came: theirs at 0, they
-	// are not in them; else made anew and their bases kept for next time)
+	// (kept as they were if only procedural models came: those that go in
+	// them copied into the room left there, the others' at 0; else, or with
+	// no room left, made anew and their bases kept for next time)
 	if (ok && pool_bases != NULL && objects->pool_kept && objects->pool_vertex_buffer != NULL && objects->pool_kept_bases != NULL)
 	{
-		SDL_memcpy(pool_bases, objects->pool_kept_bases, sizeof(uint32_t) * 2 * (size_t)SDL_min(objects->pool_kept_model_count, model_count));
-		pooled = true;
+		int kept_count = SDL_min(objects->pool_kept_model_count, model_count);
+
+		SDL_memcpy(pool_bases, objects->pool_kept_bases, sizeof(uint32_t) * 2 * (size_t)kept_count);
+		pooled = append_to_pool(objects, pool_bases, kept_count);
+		if (pooled && model_count > objects->pool_kept_model_count)
+		{
+			uint32_t *kept = SDL_realloc(objects->pool_kept_bases, sizeof(uint32_t) * 2 * (size_t)model_count);
+
+			if (kept != NULL)
+			{
+				SDL_memcpy(kept, pool_bases, sizeof(uint32_t) * 2 * (size_t)model_count);
+				objects->pool_kept_bases = kept;
+				objects->pool_kept_model_count = model_count;
+			}
+			else
+			{
+				pooled = false;
+			}
+		}
+		if (!pooled)
+		{
+			SDL_GPUBuffer **buffers[] = { &objects->pool_vertex_buffer, &objects->pool_index_buffer, &objects->pool_tangent_buffer,
+				&objects->pool_weathering_buffer };
+
+			for (size_t i = 0; i < SDL_arraysize(buffers); i++)
+			{
+				if (*buffers[i] != NULL)
+				{
+					SDL_ReleaseGPUBuffer(gpu.device, *buffers[i]);
+					*buffers[i] = NULL;
+				}
+			}
+		}
 	}
-	else if (ok && pool_bases != NULL)
+	if (ok && pool_bases != NULL && !pooled)
 	{
 		pooled = build_pool(objects, pool_bases);
 		if (pooled)
