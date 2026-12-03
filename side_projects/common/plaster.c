@@ -173,10 +173,10 @@ static void piece_sizes(const wreck_piece_t *piece, float sizes[3])
 
 // How far along a ray (from a point, a way) it goes into a piece, if it
 // does within a reach (a log as the box round it)
-static bool ray_into_piece(const wreck_model_t *model, int piece_index, b3Vec3 from, b3Vec3 direction, float reach, float *distance)
+static bool ray_into_piece(const wreck_model_t *model, int piece_index, b3Transform transform, b3Vec3 from, b3Vec3 direction, float reach,
+	float *distance)
 {
 	const wreck_piece_t *piece = &model->pieces[piece_index];
-	b3Transform transform = wreck_model_piece_transform(model, piece_index);
 	b3Vec3 local_from = b3InvTransformPoint(transform, from);
 	b3Vec3 local_direction = b3InvRotateVector(transform.q, direction);
 	float half[3];
@@ -230,38 +230,202 @@ static bool ray_into_piece(const wreck_model_t *model, int piece_index, b3Vec3 f
 	return true;
 }
 
+// The model's pieces as they stand, looked up once for the many bits put
+// up at a time (each of them was asking every piece of the building where
+// it was): where each is and how near a point must be for it to be in the
+// way at all, and the ones near the wall being covered now
+typedef struct
+{
+	b3Transform *transforms;
+	float *bounds;                     // (under 0: gone or crushed)
+	int *near;
+	int near_count;
+	int *close;                        // of the near ones, those by the row being covered
+	int close_count;
+	float (*halves)[3];                // each one's box, as the rays are tried against it
+} holder_search_t;
+
+static float holder_bound(const wreck_piece_t *piece)
+{
+	float sizes[3];
+
+	piece_sizes(piece, sizes);
+	return sqrtf(sizes[0] * sizes[0] + sizes[1] * sizes[1] + sizes[2] * sizes[2]) + (piece->shape == WRECK_PIECE_LOG ? 1.5f * piece->radius : 0.0f)
+		+ PLASTER_HOLD_METERS;
+}
+
+static void search_end(holder_search_t *search)
+{
+	free(search->transforms);
+	free(search->bounds);
+	free(search->near);
+	free(search->close);
+	free(search->halves);
+	memset(search, 0, sizeof(*search));
+}
+
+// False (and nothing kept) with no memory: every piece is then asked, as before
+static bool search_begin(holder_search_t *search, const wreck_model_t *model)
+{
+	size_t count = (size_t)(model->piece_count > 1 ? model->piece_count : 1);
+
+	search->transforms = malloc(sizeof(b3Transform) * count);
+	search->bounds = malloc(sizeof(float) * count);
+	search->near = malloc(sizeof(int) * count);
+	search->close = malloc(sizeof(int) * count);
+	search->halves = malloc(sizeof(*search->halves) * count);
+	search->near_count = 0;
+	search->close_count = 0;
+	if (search->transforms == NULL || search->bounds == NULL || search->near == NULL || search->close == NULL || search->halves == NULL)
+	{
+		search_end(search);
+		return false;
+	}
+	for (int p = 0; p < model->piece_count; p++)
+	{
+		const wreck_piece_t *piece = &model->pieces[p];
+
+		search->bounds[p] = piece->group == WRECK_GONE || piece->crushed ? -1.0f : holder_bound(piece);
+		search->transforms[p] = wreck_model_piece_transform(model, p);
+		if (piece->shape == WRECK_PIECE_LOG)
+		{
+			search->halves[p][0] = piece->half_length;
+			search->halves[p][1] = maxf(piece->radius_start, piece->radius_end);
+			search->halves[p][2] = search->halves[p][1];
+		}
+		else
+		{
+			search->halves[p][0] = piece->half_extents.x;
+			search->halves[p][1] = piece->half_extents.y;
+			search->halves[p][2] = piece->half_extents.z;
+		}
+	}
+	return true;
+}
+
+// The pieces that can be in the way of anything within reach of a point (a
+// wall's middle and half its diagonal), in their order
+static void search_near(holder_search_t *search, const wreck_model_t *model, b3Vec3 middle, float reach)
+{
+	search->near_count = 0;
+	for (int p = 0; p < model->piece_count; p++)
+	{
+		b3Vec3 away = b3Sub(search->transforms[p].p, middle);
+		float bound = search->bounds[p] + reach;
+
+		if (search->bounds[p] >= 0.0f && b3Dot(away, away) <= bound * bound)
+		{
+			search->near[search->near_count++] = p;
+		}
+	}
+}
+
+// Of those, the ones that can be in the way of anything within reach of a
+// row across the wall (from a point to another), in their order: a wall
+// the size of the building has nearly all its pieces near
+static void search_close(holder_search_t *search, b3Vec3 from, b3Vec3 to, float reach)
+{
+	b3Vec3 along = b3Sub(to, from);
+	float length_squared = b3Dot(along, along);
+
+	search->close_count = 0;
+	for (int n = 0; n < search->near_count; n++)
+	{
+		int p = search->near[n];
+		b3Vec3 away = b3Sub(search->transforms[p].p, from);
+		float share = length_squared > 1e-12f ? b3Dot(away, along) / length_squared : 0.0f;
+		float bound = search->bounds[p] + reach;
+
+		share = share < 0.0f ? 0.0f : share > 1.0f ? 1.0f : share;
+		away = b3Sub(away, b3MulSV(share, along));
+		if (b3Dot(away, away) <= bound * bound)
+		{
+			// (and the row passes within that of its box, not only of the
+			// ball round it: a long beam's ball takes in half the roof)
+			b3Vec3 local_from = b3InvTransformPoint(search->transforms[p], from);
+			b3Vec3 local_along = b3InvRotateVector(search->transforms[p].q, along);
+			float start[3] = { local_from.x, local_from.y, local_from.z };
+			float way[3] = { local_along.x, local_along.y, local_along.z };
+			float enter = 0.0f;
+			float leave = 1.0f;
+			bool passes = true;
+
+			for (int k = 0; k < 3 && passes; k++)
+			{
+				float half = search->halves[p][k] + PLASTER_HOLD_METERS + reach;
+
+				if (fabsf(way[k]) < 1e-9f)
+				{
+					passes = start[k] >= -half && start[k] <= half;
+				}
+				else
+				{
+					float first = (-half - start[k]) / way[k];
+					float second = (half - start[k]) / way[k];
+
+					enter = maxf(enter, minf(first, second));
+					leave = minf(leave, maxf(first, second));
+					passes = enter <= leave;
+				}
+			}
+			if (passes)
+			{
+				search->close[search->close_count++] = p;
+			}
+		}
+	}
+}
+
 // The piece that holds a bit: the first straight behind its middle (from
 // its back face, a wall's thickness deep), -1 if nothing is there (plaster
-// on nothing does not stay up)
-static int find_holder(const wreck_model_t *model, b3Vec3 middle, b3Vec3 out, float thickness)
+// on nothing does not stay up). search: the pieces near, looked up ahead
+// (NULL: all of them asked)
+static int find_holder(const wreck_model_t *model, const holder_search_t *search, b3Vec3 middle, b3Vec3 out, float thickness)
 {
 	b3Vec3 back = b3Sub(middle, b3MulSV(0.5f * thickness, out));
 	b3Vec3 inward = b3MulSV(-1.0f, out);
 	float nearest = PLASTER_HOLD_METERS;
 	int found = -1;
 
-	for (int p = 0; p < model->piece_count; p++)
+	int count = search != NULL ? search->close_count : model->piece_count;
+
+	for (int n = 0; n < count; n++)
 	{
-		const wreck_piece_t *piece = &model->pieces[p];
+		int p = search != NULL ? search->close[n] : n;
+		b3Transform transform;
 		float distance;
-		float sizes[3];
 		float bound;
 		b3Vec3 away;
 
-		if (piece->group == WRECK_GONE || piece->crushed)
+		// (not near enough to be in the way at all: no ray. The ones looked
+		// up ahead are all there, and the piece itself is not read for it)
+		if (search != NULL)
 		{
-			continue;
+			bound = search->bounds[p];
+			away = b3Sub(search->transforms[p].p, back);
+			if (b3Dot(away, away) > bound * bound)
+			{
+				continue;
+			}
+			transform = search->transforms[p];
 		}
-		// (not near enough to be in the way at all: no ray)
-		piece_sizes(piece, sizes);
-		bound = sqrtf(sizes[0] * sizes[0] + sizes[1] * sizes[1] + sizes[2] * sizes[2]) + (piece->shape == WRECK_PIECE_LOG ? 1.5f * piece->radius : 0.0f)
-			+ PLASTER_HOLD_METERS;
-		away = b3Sub(wreck_model_piece_transform(model, p).p, back);
-		if (b3Dot(away, away) > bound * bound)
+		else
 		{
-			continue;
+			const wreck_piece_t *piece = &model->pieces[p];
+
+			if (piece->group == WRECK_GONE || piece->crushed)
+			{
+				continue;
+			}
+			bound = holder_bound(piece);
+			transform = wreck_model_piece_transform(model, p);
+			away = b3Sub(transform.p, back);
+			if (b3Dot(away, away) > bound * bound)
+			{
+				continue;
+			}
 		}
-		if (ray_into_piece(model, p, back, inward, PLASTER_HOLD_METERS, &distance) && distance < nearest)
+		if (ray_into_piece(model, p, transform, back, inward, PLASTER_HOLD_METERS, &distance) && distance < nearest)
 		{
 			nearest = distance;
 			found = p;
@@ -271,7 +435,7 @@ static int find_holder(const wreck_model_t *model, b3Vec3 middle, b3Vec3 out, fl
 }
 
 // A bit given to what is straight behind it as it is now; false if nothing is
-static bool hold(plaster_cell_t *cell, const wreck_model_t *model)
+static bool hold(plaster_cell_t *cell, const wreck_model_t *model, const holder_search_t *search)
 {
 	b3Quat turn = { { cell->rotation[0], cell->rotation[1], cell->rotation[2] }, cell->rotation[3] };
 	b3Vec3 place = { cell->position[0], cell->position[1], cell->position[2] };
@@ -280,7 +444,7 @@ static bool hold(plaster_cell_t *cell, const wreck_model_t *model)
 	b3Vec3 local;
 	b3Quat local_turn;
 
-	cell->holder = find_holder(model, place, out, 2.0f * cell->half_extents[2]);
+	cell->holder = find_holder(model, search, place, out, 2.0f * cell->half_extents[2]);
 	if (cell->holder < 0)
 	{
 		return false;
@@ -303,6 +467,8 @@ plaster_t *plaster_create(const plaster_settings_t *settings, const wreck_model_
 {
 	plaster_t *plaster = calloc(1, sizeof(*plaster));
 	float cell_size = settings->cell_size;
+	holder_search_t search;
+	bool searching;
 	int total = 0;
 
 	if (plaster == NULL)
@@ -324,6 +490,7 @@ plaster_t *plaster_create(const plaster_settings_t *settings, const wreck_model_
 	}
 	plaster->random_state = 0x9e3779b9u;
 	plaster->shard_color = settings->shard_color;
+	searching = search_begin(&search, model);
 	for (int i = 0; i < count; i++)
 	{
 		const wreck_file_plaster_t *panel = &panels[i];
@@ -341,8 +508,22 @@ plaster_t *plaster_create(const plaster_settings_t *settings, const wreck_model_
 		up = up > 1 ? up : 1;
 		cell_half_across = panel->half_size[0] / (float)across;
 		cell_half_up = panel->half_size[1] / (float)up;
+		// (what can hold a bit of this panel: within its half diagonal, and
+		// its thickness, of its middle)
+		if (searching)
+		{
+			search_near(&search, model, middle, sqrtf(panel->half_size[0] * panel->half_size[0] + panel->half_size[1] * panel->half_size[1])
+				+ panel->thickness + 0.1f);
+		}
 		for (int v = 0; v < up; v++)
 		{
+			if (searching)
+			{
+				b3Vec3 row = b3Add(middle, b3MulSV(-panel->half_size[1] + (2.0f * (float)v + 1.0f) * cell_half_up, up_axis));
+
+				search_close(&search, b3Sub(row, b3MulSV(panel->half_size[0], across_axis)), b3Add(row, b3MulSV(panel->half_size[0], across_axis)),
+					panel->thickness + 0.05f);
+			}
 			for (int u = 0; u < across; u++)
 			{
 				plaster_cell_t *cell = &plaster->cells[plaster->count++];
@@ -371,9 +552,13 @@ plaster_t *plaster_create(const plaster_settings_t *settings, const wreck_model_
 				cell->edge_turn = random_between(plaster, 0.0f, 2.0f * PI_F);
 				cell->slab = (uint8_t)(random_unit(plaster) * 2.999f);
 				cell->on_edge = u == 0 || v == 0 || u == across - 1 || v == up - 1;
-				hold(cell, model);
+				hold(cell, model, searching ? &search : NULL);
 			}
 		}
+	}
+	if (searching)
+	{
+		search_end(&search);
 	}
 	plaster->left = plaster->count;
 	return plaster;
@@ -500,7 +685,7 @@ static void follow_holders(plaster_t *plaster, const plaster_settings_t *setting
 		{
 			// (after settling: it falls; looking again, for thousands of bits
 			// at once, took a blast's step a long while)
-			if (plaster->updates >= PLASTER_SETTLE_UPDATES || !hold(cell, model))
+			if (plaster->updates >= PLASTER_SETTLE_UPDATES || !hold(cell, model, NULL))
 			{
 				fall(plaster, cell, still, false, fragments, host);
 				continue;

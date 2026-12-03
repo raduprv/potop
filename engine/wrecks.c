@@ -1567,7 +1567,11 @@ int wrecks_place_at(wrecks_t *wrecks, b3WorldId world, objects_t *objects, const
 	char relative_path[160];
 	char *text;
 	bool read;
+	// (what putting it up took, part by part: told below)
+	uint64_t ticks[7];
+	double milliseconds[6];
 
+	ticks[0] = SDL_GetPerformanceCounter();
 	for (int b = 0; b < WRECKS_MAX; b++)
 	{
 		if (!wrecks->buildings[b].used)
@@ -1652,6 +1656,7 @@ int wrecks_place_at(wrecks_t *wrecks, b3WorldId world, objects_t *objects, const
 		building->death_below = death.has_below ? death.below : wrecks->death_below;
 	}
 	wreck_model_finish(building->model);
+	ticks[1] = SDL_GetPerformanceCounter();
 	wrecks->physics = world;
 	wrecks->terrain = terrain;
 	// What it wears: its plaster and roof tiles, given to the pieces as they
@@ -1664,12 +1669,14 @@ int wrecks_place_at(wrecks_t *wrecks, b3WorldId world, objects_t *objects, const
 		{
 			building->plaster = plaster_create(&wrecks->plaster, building->model, panels, panel_count);
 		}
+		ticks[2] = SDL_GetPerformanceCounter();
 		panel_count = panels != NULL ? wreck_file_read_tiles_text(text, origin, turn, scale, panels, ROOF_TILES_PANELS_MAX) : 0;
 		if (panel_count > 0)
 		{
 			building->tiles = roof_tiles_create(&wrecks->tiles, world, building->model, panels, panel_count);
 		}
 		SDL_free(panels);
+		ticks[3] = SDL_GetPerformanceCounter();
 	}
 	// Its doors' and windows' cells of the details atlas
 	{
@@ -1730,18 +1737,28 @@ int wrecks_place_at(wrecks_t *wrecks, b3WorldId world, objects_t *objects, const
 	{
 		building->piece_whole[p] = piece_half_length(&building->model->pieces[p]);
 	}
+	ticks[4] = SDL_GetPerformanceCounter();
 	// (its boards' and beams' cut lengths, those not made yet; a plant's
 	// pieces are its skin's)
 	if (objects != NULL && building->skin.vertex_count == 0)
 	{
 		make_cut_lengths(wrecks, objects, building);
 	}
+	ticks[5] = SDL_GetPerformanceCounter();
 	SDL_Log("Wrecks: %s placed at (%.1f, %.1f, %.1f), scale %.2f: %d pieces, %d links, %d plaster bits, %d roof tiles, %d vertices of its own%s", name,
 		(double)origin[0], (double)origin[1], (double)origin[2], (double)scale, building->model->piece_count, building->model->link_count,
 		plaster_left(building->plaster), roof_tiles_on_roof(building->tiles), building->skin.vertex_count,
 		unread_lines > 0 ? " (some lines could not be read)" : "");
 	wrecks->looks_generation++;
 	wrecks_update_objects(wrecks, objects, terrain);
+	ticks[6] = SDL_GetPerformanceCounter();
+	for (int k = 0; k < 6; k++)
+	{
+		milliseconds[k] = 1000.0 * (double)(ticks[k + 1] - ticks[k]) / (double)SDL_GetPerformanceFrequency();
+	}
+	SDL_Log("Wrecks: %s put up in %.1f ms: its file and model %.1f, plaster %.1f, tiles %.1f, details and its own mesh %.1f, cut lengths %.1f, "
+		"its pieces' objects %.1f", name, 1000.0 * (double)(ticks[6] - ticks[0]) / (double)SDL_GetPerformanceFrequency(), milliseconds[0],
+		milliseconds[1], milliseconds[2], milliseconds[3], milliseconds[4], milliseconds[5]);
 	return number;
 }
 
