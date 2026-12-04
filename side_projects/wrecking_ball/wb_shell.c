@@ -456,14 +456,13 @@ static void add_instance(void *user, const fragment_instance_t *instance)
 	add_mesh(shell, instance, (const float (*)[3])positions, (const float (*)[3])normals, indices, index_count, false);
 }
 
-// A slope's tiles as one sheet (a flat box, its face at the tiles' faces'
-// middle height, from the foot row's feet to the top row's tops, side to
-// side), the tiles themselves only in its pictures (wb_tile_rows.c: their
-// steps in its normals; u across from the slope's side, v down from its
-// foot row's middle, the same on every face)
-static void add_slope(void *user, const float slope_middle[3], const float rotation[4], float half_width, float half_height, int rows)
+// A box of a slope's sheet (add_slope): across x0..x1 and up y0..y1 of
+// the slope's frame (from its middle), out back..face; its pictures by
+// the slope's frame (u across from its side, v down from its foot row's
+// middle, the same on every face)
+static void add_sheet_box(shell_t *shell, const float slope_middle[3], const float rotation[4], float half_width, float half_height,
+	const float low[3], const float high[3])
 {
-	shell_t *shell = user;
 	static float positions[64][3];
 	static float normals[64][3];
 	static uint16_t indices[256];
@@ -472,30 +471,20 @@ static void add_slope(void *user, const float slope_middle[3], const float rotat
 	const float x_axis[3] = { 1.0f, 0.0f, 0.0f };
 	const float y_axis[3] = { 0.0f, 1.0f, 0.0f };
 	const float z_axis[3] = { 0.0f, 0.0f, 1.0f };
-	// (roof_tiles.h's laying: the foot row's middle a half length up from
-	// the foot, each row a gauge over it; a tile's middle 2.5 half
-	// thicknesses out, its face one more, its foot's one more again)
-	float foot = -half_height;
-	float top = -half_height + 2.0f * ROOF_TILE_HALF_LENGTH + (float)(rows - 1) * ROOF_TILE_GAUGE;
-	float face = 4.5f * ROOF_TILE_HALF_THICKNESS + 0.002f;
-	float back = 0.5f * ROOF_TILE_HALF_THICKNESS + 0.002f;
-	float half[3] = { half_width, 0.5f * (top - foot), 0.5f * (face - back) };
-	float local_middle[3] = { 0.0f, 0.5f * (top + foot), 0.5f * (face + back) };
+	float half[3];
+	float local_middle[3];
 	float across[3];
 	float up[3];
 	float out[3];
-	float middle[3];
 
+	for (int k = 0; k < 3; k++)
+	{
+		half[k] = 0.5f * (high[k] - low[k]);
+		local_middle[k] = 0.5f * (high[k] + low[k]);
+	}
 	rotate_vector(rotation, x_axis, across);
 	rotate_vector(rotation, y_axis, up);
 	rotate_vector(rotation, z_axis, out);
-	for (int k = 0; k < 3; k++)
-	{
-		middle[k] = slope_middle[k] + local_middle[0] * across[k] + local_middle[1] * up[k] + local_middle[2] * out[k];
-	}
-	shell->adding_material = SHELL_TILES;
-	shell->adding_minor = false;
-	shell->adding_sheet = false;
 	for (int i = 0; i + 2 < index_count; i += 3)
 	{
 		object_file_vertex_t corners[3];
@@ -503,21 +492,21 @@ static void add_slope(void *user, const float slope_middle[3], const float rotat
 		for (int c = 0; c < 3; c++)
 		{
 			int v = indices[i + c];
-			float local[3] = { positions[v][0] * half[0], positions[v][1] * half[1], positions[v][2] * half[2] };
+			float local[3] = { local_middle[0] + positions[v][0] * half[0], local_middle[1] + positions[v][1] * half[1],
+				local_middle[2] + positions[v][2] * half[2] };
 			float scaled_normal[3] = { normals[v][0] / half[0], normals[v][1] / half[1], normals[v][2] / half[2] };
-			float x;
-			float y;
 
 			for (int k = 0; k < 3; k++)
 			{
-				corners[c].position[k] = middle[k] + local[0] * across[k] + local[1] * up[k] + local[2] * out[k];
+				corners[c].position[k] = slope_middle[k] + local[0] * across[k] + local[1] * up[k] + local[2] * out[k];
 			}
 			rotate_vector(rotation, scaled_normal, corners[c].normal);
 			normalize_3(corners[c].normal);
-			x = local_middle[0] + local[0] + half_width;
-			y = local_middle[1] + local[1] - (-half_height + ROOF_TILE_HALF_LENGTH);
-			corners[c].uv[0] = x / ((float)WB_TILE_ROWS_COLUMNS * ROOF_TILE_SPACING);
-			corners[c].uv[1] = -y / ((float)WB_TILE_ROWS_ROWS * ROOF_TILE_GAUGE);
+			// (an end's pictures from a hair inside it: its edge in them is
+			// the rift between two tiles, the row under showing)
+			corners[c].uv[0] = (local[0] - (normals[v][0] > 0.5f ? 0.5f : (normals[v][0] < -0.5f ? -0.5f : 0.0f)) * ROOF_TILE_HALF_WIDTH + half_width)
+				/ ((float)WB_TILE_ROWS_COLUMNS * ROOF_TILE_SPACING);
+			corners[c].uv[1] = -(local[1] - (-half_height + ROOF_TILE_HALF_LENGTH)) / ((float)WB_TILE_ROWS_ROWS * ROOF_TILE_GAUGE);
 			corners[c].tangent[0] = across[0];
 			corners[c].tangent[1] = across[1];
 			corners[c].tangent[2] = across[2];
@@ -525,6 +514,42 @@ static void add_slope(void *user, const float slope_middle[3], const float rotat
 		}
 		SDL_memcpy(shell->adding_up, up, sizeof(up));
 		add_candidate(shell, corners);
+	}
+}
+
+// A slope's tiles as one flat sheet, the tiles themselves only in its
+// pictures (wb_tile_rows.c: their steps in its normals): a box a row, from
+// its feet's tips to the next row's (the top row's to its tops), as far
+// across as its tiles or the row under's reach (that one's tops show
+// beside it: over the slope's sides as the real ones), its face at the
+// tiles' faces' middle height (what of each the others hide left to the
+// views)
+static void add_slope(void *user, const float slope_middle[3], const float rotation[4], float half_width, float half_height, int rows,
+	const float (*row_reach)[2])
+{
+	shell_t *shell = user;
+	// (roof_tiles.h's laying: the foot row's middle a half length up from
+	// the foot, each row a gauge over it; a tile's middle 2.5 half
+	// thicknesses out, its face one more, its foot's one more again)
+	float face = 4.5f * ROOF_TILE_HALF_THICKNESS + 0.002f;
+	float back = 0.5f * ROOF_TILE_HALF_THICKNESS + 0.002f;
+
+	shell->adding_material = SHELL_TILES;
+	shell->adding_minor = false;
+	shell->adding_sheet = false;
+	for (int row = 0; row < rows; row++)
+	{
+		float foot = -half_height + (float)row * ROOF_TILE_GAUGE;
+		// (the row under reaches up over it too: as far as either)
+		float low[3] = { row > 0 ? SDL_min(row_reach[row][0], row_reach[row - 1][0]) : row_reach[row][0], foot, back };
+		float high[3] = { row > 0 ? SDL_max(row_reach[row][1], row_reach[row - 1][1]) : row_reach[row][1],
+			row + 1 < rows ? foot + ROOF_TILE_GAUGE : foot + 2.0f * ROOF_TILE_HALF_LENGTH, face };
+
+		if (low[0] >= high[0])
+		{
+			continue;
+		}
+		add_sheet_box(shell, slope_middle, rotation, half_width, half_height, low, high);
 	}
 }
 

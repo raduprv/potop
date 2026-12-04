@@ -1396,19 +1396,39 @@ void roof_tiles_draw_slopes(const roof_tiles_t *tiles, roof_tiles_slope_draw_t d
 	for (int s = 0; s < tiles->slope_count; s++)
 	{
 		const slope_t *slope = &tiles->slopes[s];
+		float (*reach)[2] = malloc(sizeof(float[2]) * (size_t)maxi(slope->rows, 1));
 		bool any = false;
 
-		for (int i = slope->first; i < slope->first + slope->rows * slope->columns && i < tiles->count && !any; i++)
+		if (reach == NULL)
 		{
-			any = tiles->tiles[i].state == TILE_ON_ROOF;
+			continue;
+		}
+		for (int row = 0; row < slope->rows; row++)
+		{
+			reach[row][0] = 1e30f;
+			reach[row][1] = -1e30f;
+			for (int column = 0; column < slope->columns; column++)
+			{
+				int i = slope->first + row * slope->columns + column;
+				float x = -slope->half_width + ((float)column + ((row % 2) != 0 ? 0.0f : 0.5f)) * TILE_SPACING;
+
+				if (i >= tiles->count || tiles->tiles[i].state != TILE_ON_ROOF)
+				{
+					continue;
+				}
+				reach[row][0] = minf(reach[row][0], x - TILE_HALF_WIDTH);
+				reach[row][1] = maxf(reach[row][1], x + TILE_HALF_WIDTH);
+				any = true;
+			}
 		}
 		if (any)
 		{
 			const float middle[3] = { slope->middle.x, slope->middle.y, slope->middle.z };
 			const float rotation[4] = { slope->turn.v.x, slope->turn.v.y, slope->turn.v.z, slope->turn.s };
 
-			draw(user, middle, rotation, slope->half_width, slope->half_height, slope->rows);
+			draw(user, middle, rotation, slope->half_width, slope->half_height, slope->rows, (const float (*)[2])reach);
 		}
+		free(reach);
 	}
 }
 

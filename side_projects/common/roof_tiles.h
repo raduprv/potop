@@ -117,9 +117,11 @@ void roof_tiles_draw(const roof_tiles_t *tiles, const roof_tiles_settings_t *set
 typedef void (*roof_tiles_run_draw_t)(void *user, const fragment_instance_t *first, const fragment_instance_t *last, int count, int row,
 	int first_column);
 // Each slope with tiles on it: its middle and turn (x across, y up it, z
-// out), its half width and height, as put up, and its rows (a roof drawn
-// as its slopes alone: one sheet each)
-typedef void (*roof_tiles_slope_draw_t)(void *user, const float middle[3], const float rotation[4], float half_width, float half_height, int rows);
+// out), its half width and height, as put up, its rows, and how far each
+// row's tiles on the roof reach across it (their sides, from its middle;
+// the first over the second: none) (a roof drawn as its slopes alone)
+typedef void (*roof_tiles_slope_draw_t)(void *user, const float middle[3], const float rotation[4], float half_width, float half_height, int rows,
+	const float (*row_reach)[2]);
 void roof_tiles_draw_slopes(const roof_tiles_t *tiles, roof_tiles_slope_draw_t draw, void *user);
 void roof_tiles_draw_rows(const roof_tiles_t *tiles, const roof_tiles_settings_t *settings, roof_tiles_run_draw_t draw, void *user);
 
