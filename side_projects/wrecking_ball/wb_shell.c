@@ -57,6 +57,8 @@ static const char *const DETAIL_TEXTURES[4] = { "props/textures/house_details_co
 #define SHELL_NEAR_RINGS 3               // the views from near it: this many distances round it
 #define SHELL_NEAR_HEIGHTS 2             // at this many heights (a man's on the ground, up a slope)
 #define SHELL_NEAR_AROUND 24             // and this many round each
+#define SHELL_INSIDE_SPACING 1.0f        // the views from inside it (now it can be broken into): eyes this far apart over its box
+#define SHELL_INSIDE_CLEAR 0.15f         // none this near a piece (in a wall, a beam)
 #define SHELL_MIN_PIXELS 3               // a triangle with fewer pixels in all the views is not seen
 #define SHELL_MINOR_SHARE 0.5f           // a tile's side (candidate_t's minor) kept only if this much of it is seen in some view (not a sliver between two tiles)
 #define SHELL_TILE_PANELS_MAX 256
@@ -713,8 +715,9 @@ static void draw_view(const shell_t *shell, const view_t *view, float *depth, in
 	}
 }
 
-// Every view: from far off (level to straight down, all round) and from
-// where one stands round it (near and farther, eyes level and up)
+// Every view: from far off (level to straight down, all round), from
+// where one stands round it (near and farther, eyes level and up) and from
+// inside it
 static void count_pixels(const shell_t *shell, int *pixels, float *best_share)
 {
 	float middle[3];
@@ -791,6 +794,50 @@ static void count_pixels(const shell_t *shell, int *pixels, float *best_share)
 
 				view_axes(&view, forward);
 				draw_view(shell, &view, depth, ids, pixels, view_pixels, drawn, best_share);
+			}
+		}
+	}
+	// From inside it: eyes over its box at a man's knee and eyes and up in
+	// its roof, none in a piece; all round, up and down (a cube's six faces)
+	view.width = view.height = SHELL_VIEW_PIXELS / 4;
+	view.scale = 0.5f * (float)view.width;
+	for (float x = shell->low[0] + 0.5f * SHELL_INSIDE_SPACING; x < shell->high[0]; x += SHELL_INSIDE_SPACING)
+	{
+		for (float z = shell->low[2] + 0.5f * SHELL_INSIDE_SPACING; z < shell->high[2]; z += SHELL_INSIDE_SPACING)
+		{
+			for (int h = 0; h < 3; h++)
+			{
+				static const float heights[3] = { 0.8f, 1.7f, 3.2f };
+				bool clear = true;
+
+				view.eye[0] = x;
+				view.eye[1] = shell->ground + heights[h];
+				view.eye[2] = z;
+				if (view.eye[1] > shell->high[1])
+				{
+					continue;
+				}
+				for (int b = 0; b < shell->collision_count && clear; b++)
+				{
+					const box_t *box = &shell->collision[b];
+					float offset[3] = { view.eye[0] - box->center[0], view.eye[1] - box->center[1], view.eye[2] - box->center[2] };
+
+					clear = SDL_fabsf(dot_3(offset, box->axes[0])) > box->half[0] + SHELL_INSIDE_CLEAR
+						|| SDL_fabsf(dot_3(offset, box->axes[1])) > box->half[1] + SHELL_INSIDE_CLEAR
+						|| SDL_fabsf(dot_3(offset, box->axes[2])) > box->half[2] + SHELL_INSIDE_CLEAR;
+				}
+				if (!clear)
+				{
+					continue;
+				}
+				for (int face = 0; face < 6; face++)
+				{
+					static const float forwards[6][3] = { { 1.0f, 0.0f, 0.0f }, { -1.0f, 0.0f, 0.0f }, { 0.0f, 0.0f, 1.0f }, { 0.0f, 0.0f, -1.0f },
+						{ 0.0f, 1.0f, 0.0f }, { 0.0f, -1.0f, 0.0f } };
+
+					view_axes(&view, forwards[face]);
+					draw_view(shell, &view, depth, ids, pixels, view_pixels, drawn, best_share);
+				}
 			}
 		}
 	}
