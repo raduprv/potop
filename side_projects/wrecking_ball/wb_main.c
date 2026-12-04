@@ -665,8 +665,7 @@ static void load_plaster_pictures(wb_render_t *render, wb_world_t *world)
 	world->plaster.textured = load_pictures(render, WB_PICTURES_PLASTER, plaster, &world->plaster.shard_color);
 	world->tiles.textured = load_pictures(render, WB_PICTURES_TILES, tiles, &world->tiles.shard_color);
 	{
-		static const char *const wood[3] = { "props/textures/carved_oak_color.png", "props/textures/carved_oak_normal.png",
-			"props/textures/carved_oak_arm.png" };
+		const char *const wood[3] = { world->wood_pictures[0], world->wood_pictures[1], world->wood_pictures[2] };
 		uint32_t mean;
 
 		static const char *const timber[3] = { "props/textures/house_timber_color.png", "props/textures/house_timber_normal.png",
@@ -679,6 +678,7 @@ static void load_plaster_pictures(wb_render_t *render, wb_world_t *world)
 			"props/textures/granite_arm.png" };
 
 		world->wood_textured = load_pictures(render, WB_PICTURES_WOOD, wood, &mean);
+		world->wood_pictures_changed = false;
 		{
 			static const char *const shingles[3] = { "textures/shingle_wood.png", "textures/shingle_wood_normal.png", "textures/shingle_wood_arm.png" };
 
@@ -687,6 +687,19 @@ static void load_plaster_pictures(wb_render_t *render, wb_world_t *world)
 		world->timber_textured = load_pictures(render, WB_PICTURES_TIMBER, timber, &mean);
 		world->details_textured = load_pictures(render, WB_PICTURES_DETAILS, details, &mean);
 		world->brick_textured = load_pictures(render, WB_PICTURES_BRICK, brick, &mean);
+	}
+}
+
+// The boards' pictures anew, if the last building put up asked for others
+static void refresh_wood_pictures(wb_render_t *render, wb_world_t *world)
+{
+	const char *const wood[3] = { world->wood_pictures[0], world->wood_pictures[1], world->wood_pictures[2] };
+	uint32_t mean;
+
+	if (world->wood_pictures_changed)
+	{
+		world->wood_textured = load_pictures(render, WB_PICTURES_WOOD, wood, &mean);
+		world->wood_pictures_changed = false;
 	}
 }
 
@@ -722,6 +735,7 @@ static void draw_world(wb_render_t *render, const wb_world_t *world, const float
 			uint32_t color;
 			bool wooden;
 			bool beam;
+			float meters;
 
 			if (piece->crushed || wb_world_piece_fallen(model, p))
 			{
@@ -741,10 +755,12 @@ static void draw_world(wb_render_t *render, const wb_world_t *world, const float
 			beam = piece->shape == WRECK_PIECE_LOG
 				|| SDL_min(piece->half_extents.x, SDL_min(piece->half_extents.y, piece->half_extents.z)) >= BEAM_HALF_THICKNESS;
 			wooden = piece->material == WRECK_MATERIAL_WOOD && (beam ? world->timber_textured : world->wood_textured);
-			placing[0] = world->wood_texture_meters * hash_unit((uint32_t)(b * WRECK_PIECES_MAX + p) * 2246822519u);
-			placing[1] = world->wood_texture_meters * hash_unit((uint32_t)(b * WRECK_PIECES_MAX + p) * 3266489917u);
-			placing[2] = 1.0f / world->wood_texture_meters;
-			placing[3] = beam ? WB_PLACING_SOLID_ACROSS : WB_PLACING_SOLID;
+			// (a board's the building's own wood, maybe its grain across)
+			meters = beam ? world->wood_texture_meters : world->wood_meters;
+			placing[0] = meters * hash_unit((uint32_t)(b * WRECK_PIECES_MAX + p) * 2246822519u);
+			placing[1] = meters * hash_unit((uint32_t)(b * WRECK_PIECES_MAX + p) * 3266489917u);
+			placing[2] = 1.0f / meters;
+			placing[3] = beam || world->wood_turned ? WB_PLACING_SOLID_ACROSS : WB_PLACING_SOLID;
 			if (piece_touched_by_fire(piece))
 			{
 				draw_burnt_piece(render, model, p, transform, color);
@@ -1538,6 +1554,7 @@ static int run_shot(const options_t *options)
 		}
 	}
 	update_skins(render, world);
+	refresh_wood_pictures(render, world);
 	draw_world(render, world, NULL);
 	if (options->build_test == 1)
 	{
@@ -2469,6 +2486,7 @@ static int run_window(const options_t *options)
 		draw_start = SDL_GetPerformanceCounter();
 		aiming = wb_world_cast_ray(world, camera.position, aim_direction, 200.0f, aim_point);
 		update_skins(render, world);
+		refresh_wood_pictures(render, world);
 		draw_world(render, world, building ? NULL : (aiming ? aim_point : NULL));
 		if (building)
 		{

@@ -122,6 +122,14 @@ typedef struct
 
 void wreck_file_read_death_text(const char *text, wreck_file_death_t *death);
 
+// The file's own looks ([looks]: its pieces drawn with other pictures than
+// the game's own, each key as the game's [looks], data/wreck.ini: wood_albedo,
+// wood_normal, wood_orm, wood_meters, wood_turned = 1 for pictures with
+// their grain across them; brick_..., timber_...): each key said, in order
+typedef void (*wreck_file_look_key_t)(void *user, const char *key, const char *value);
+void wreck_file_read_looks_text(const char *text, wreck_file_look_key_t look_key, void *user);
+void wreck_file_read_looks(const char *path, wreck_file_look_key_t look_key, void *user);
+
 // The file's pieces with a detail (at most most); how many (0 if none or
 // it cannot be opened)
 int wreck_file_read_details(const char *path, wreck_file_detail_t *details, int most);

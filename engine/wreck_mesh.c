@@ -277,7 +277,7 @@ bool wreck_mesh_timber(const wreck_piece_t *piece)
 }
 
 void wreck_mesh_piece(wreck_mesh_t *mesh, const wreck_piece_t *piece, const float half[3], float log_half_length, const float *cell,
-	float texture_meters, float board_gap)
+	float texture_meters, bool turned, float board_gap)
 {
 	bool timber = wreck_mesh_timber(piece);
 
@@ -304,7 +304,8 @@ void wreck_mesh_piece(wreck_mesh_t *mesh, const wreck_piece_t *piece, const floa
 				drawn[k] = SDL_max(half[k] - 0.5f * board_gap, 0.5f * half[k]);
 			}
 		}
-		make_box(mesh, drawn, texture_meters, piece->material == WRECK_MATERIAL_WOOD && !timber);
+		// (a look's pictures turned: their grain the other way)
+		make_box(mesh, drawn, texture_meters, (piece->material == WRECK_MATERIAL_WOOD && !timber) != turned);
 	}
 	// (each shape its own place on the pictures, so like boards do not
 	// all show the same knots)

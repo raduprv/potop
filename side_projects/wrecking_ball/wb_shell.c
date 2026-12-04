@@ -72,6 +72,7 @@ typedef struct
 	char normal[SHELL_PATH_LENGTH];
 	char orm[SHELL_PATH_LENGTH];
 	float texture_meters;
+	bool turned; // the pictures' grain across them (turned in drawing)
 } shell_look_t;
 
 typedef struct
@@ -155,6 +156,49 @@ static void default_settings(shell_settings_t *settings)
 	roof_tiles_settings_default(&settings->tiles);
 }
 
+// One look key (wood_albedo, wood_meters, wood_turned, ...: data/wreck.ini's
+// [looks], or a building's own in its .wreck)
+static void set_look_key(shell_settings_t *settings, const char *key, const char *value)
+{
+	for (int l = 0; l < LOOK_COUNT; l++)
+	{
+		size_t prefix = SDL_strlen(LOOK_NAMES[l]);
+		shell_look_t *look = &settings->looks[l];
+		const char *rest;
+
+		if (SDL_strncmp(key, LOOK_NAMES[l], prefix) != 0 || key[prefix] != '_')
+		{
+			continue;
+		}
+		rest = key + prefix + 1;
+		if (SDL_strcmp(rest, "albedo") == 0)
+		{
+			SDL_strlcpy(look->albedo, value, sizeof(look->albedo));
+		}
+		else if (SDL_strcmp(rest, "normal") == 0)
+		{
+			SDL_strlcpy(look->normal, value, sizeof(look->normal));
+		}
+		else if (SDL_strcmp(rest, "orm") == 0)
+		{
+			SDL_strlcpy(look->orm, value, sizeof(look->orm));
+		}
+		else if (SDL_strcmp(rest, "meters") == 0)
+		{
+			look->texture_meters = SDL_max((float)SDL_atof(value), 0.05f);
+		}
+		else if (SDL_strcmp(rest, "turned") == 0)
+		{
+			look->turned = SDL_atoi(value) != 0;
+		}
+	}
+}
+
+static void building_look_key(void *user, const char *key, const char *value)
+{
+	set_look_key(user, key, value);
+}
+
 // data/wreck.ini's [looks], [plaster] and [tiles] (every other key the
 // game's model's or its own: let be, as known)
 static bool read_game_setting(void *user, const char *section, const char *key, const char *value)
@@ -176,34 +220,7 @@ static bool read_game_setting(void *user, const char *section, const char *key, 
 			settings->board_gap = (float)SDL_atof(value);
 			return true;
 		}
-		for (int l = 0; l < LOOK_COUNT; l++)
-		{
-			size_t prefix = SDL_strlen(LOOK_NAMES[l]);
-			shell_look_t *look = &settings->looks[l];
-			const char *rest;
-
-			if (SDL_strncmp(key, LOOK_NAMES[l], prefix) != 0 || key[prefix] != '_')
-			{
-				continue;
-			}
-			rest = key + prefix + 1;
-			if (SDL_strcmp(rest, "albedo") == 0)
-			{
-				SDL_strlcpy(look->albedo, value, sizeof(look->albedo));
-			}
-			else if (SDL_strcmp(rest, "normal") == 0)
-			{
-				SDL_strlcpy(look->normal, value, sizeof(look->normal));
-			}
-			else if (SDL_strcmp(rest, "orm") == 0)
-			{
-				SDL_strlcpy(look->orm, value, sizeof(look->orm));
-			}
-			else if (SDL_strcmp(rest, "meters") == 0)
-			{
-				look->texture_meters = SDL_max((float)SDL_atof(value), 0.05f);
-			}
-		}
+		set_look_key(settings, key, value);
 	}
 	return true;
 }
@@ -350,7 +367,7 @@ static void add_piece(shell_t *shell, const wreck_model_t *model, int piece_inde
 	{
 		shell->adding_material = piece->material == WRECK_MATERIAL_BRICK ? SHELL_BRICK : SHELL_GLASS;
 	}
-	wreck_mesh_piece(&mesh, piece, half, piece->half_length, cell, look->texture_meters, shell->settings.board_gap);
+	wreck_mesh_piece(&mesh, piece, half, piece->half_length, cell, look->texture_meters, look->turned, shell->settings.board_gap);
 	for (int i = 0; i + 2 < mesh.index_count; i += 3)
 	{
 		object_file_vertex_t corners[3];
@@ -1527,6 +1544,8 @@ bool wb_shell_write(const char *wreck_path, const char *pobj_path, const char *g
 	{
 		SDL_Log("Shell: no %s, the game's own looks", game_ini_path);
 	}
+	// (the building's own looks over the game's: its .wreck's [looks])
+	wreck_file_read_looks(wreck_path, building_look_key, &shell->settings);
 	// The tiles' pictures (baked anew every time, into the game's data/, by
 	// its wreck.ini: a few seconds, never stale)
 	if (game_ini_path != NULL)

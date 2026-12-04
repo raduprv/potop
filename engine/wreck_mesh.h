@@ -47,6 +47,6 @@ void wreck_mesh_key(const wreck_piece_t *piece, const float half[3], float log_h
 // length in) or this half length (a log's), with its cell (NULL: none), its
 // look's texture_meters and the boards' gap
 void wreck_mesh_piece(wreck_mesh_t *mesh, const wreck_piece_t *piece, const float half[3], float log_half_length, const float *cell,
-	float texture_meters, float board_gap);
+	float texture_meters, bool turned, float board_gap);
 
 #endif

@@ -128,6 +128,10 @@ typedef struct
 	float tree_fallen_volume;          // only those this small (cubic meters: twigs and branches, not a trunk) ([trees] fallen_volume)
 	float wood_texture_meters;         // meters the wood's pictures cover, a repeat ([looks] wood_texture_meters)
 	bool wood_textured;                // the wood's pictures are on the GPU: boards drawn with them
+	char wood_pictures[3][128];        // the boards' pictures now (data/ paths: the last building put up's own [looks], else carved oak)
+	float wood_meters;                 // meters they cover (its wood_meters, else wood_texture_meters)
+	bool wood_turned;                  // their grain across them (its wood_turned)
+	bool wood_pictures_changed;        // to be put on the GPU anew
 	bool details_textured;             // the details atlas loaded (doors, windows: wb_building_t's cells)
 	bool brick_textured;               // the brick's pictures loaded (the plinth's granite)
 	bool timber_textured;              // the timber's: beams and logs drawn with them
@@ -169,6 +173,9 @@ int wb_world_detonate_charges(wb_world_t *world);
 
 // The world with its ground; settings_path: an ini of the model's numbers
 // (data/wreck.ini, say; NULL or missing: the model's own)
+// The boards' looks a building asks for ("key = value" lines, as a .wreck's
+// [looks]; empty: the game's): every building's boards drawn so
+void wb_world_take_wood_look(wb_world_t *world, const char *looks_text);
 bool wb_world_create(wb_world_t *world, const char *settings_path);
 // One number of the settings file (section, key, its text) into the world:
 // the model's, or our own ([trees]); false when it is not known

@@ -40,7 +40,52 @@ static void default_looks(wrecks_t *wrecks)
 	wrecks->looks[WRECK_MATERIAL_GLASS].texture_meters = 1.0f;
 }
 
-// [looks]: wood_albedo, wood_normal, wood_orm, wood_meters (and brick_,
+// One of the [looks] keys (MATERIAL_albedo, _normal, _orm, _meters,
+// _turned) into these looks; false if it is not one
+static bool set_look_key(wrecks_look_t looks[WRECKS_LOOKS], const char *key, const char *value)
+{
+	for (int m = 0; m < WRECKS_LOOKS; m++)
+	{
+		size_t length = SDL_strlen(LOOK_NAMES[m]);
+		wrecks_look_t *look = &looks[m];
+		const char *rest;
+
+		if (SDL_strncmp(key, LOOK_NAMES[m], length) != 0 || key[length] != '_')
+		{
+			continue;
+		}
+		rest = key + length + 1;
+		if (SDL_strcmp(rest, "albedo") == 0)
+		{
+			SDL_strlcpy(look->albedo, value, sizeof(look->albedo));
+			return true;
+		}
+		if (SDL_strcmp(rest, "normal") == 0)
+		{
+			SDL_strlcpy(look->normal, value, sizeof(look->normal));
+			return true;
+		}
+		if (SDL_strcmp(rest, "orm") == 0)
+		{
+			SDL_strlcpy(look->orm, value, sizeof(look->orm));
+			return true;
+		}
+		if (SDL_strcmp(rest, "meters") == 0)
+		{
+			bool read = ini_value_to_float(value, &look->texture_meters);
+
+			look->texture_meters = SDL_max(look->texture_meters, 0.05f);
+			return read;
+		}
+		if (SDL_strcmp(rest, "turned") == 0)
+		{
+			return ini_value_to_bool(value, &look->turned);
+		}
+	}
+	return false;
+}
+
+// [looks]: wood_albedo, wood_normal, wood_orm, wood_meters, wood_turned (and brick_,
 // glass_), fragment_seconds; [cuts]: step_meters, vanish_meters; [plaster] and
 // [tiles] (plaster.h, roof_tiles.h); [plants] impulse; every other section
 // is the model's
@@ -164,40 +209,18 @@ static bool read_settings_key(void *user, const char *section, const char *key, 
 	}
 	if (SDL_strcmp(section, "looks") == 0)
 	{
-		for (int m = 0; m < WRECKS_LOOKS; m++)
-		{
-			size_t length = SDL_strlen(LOOK_NAMES[m]);
-			wrecks_look_t *look = &wrecks->looks[m];
-			const char *rest;
-
-			if (SDL_strncmp(key, LOOK_NAMES[m], length) != 0 || key[length] != '_')
-			{
-				continue;
-			}
-			rest = key + length + 1;
-			if (SDL_strcmp(rest, "albedo") == 0)
-			{
-				SDL_strlcpy(look->albedo, value, sizeof(look->albedo));
-				return true;
-			}
-			if (SDL_strcmp(rest, "normal") == 0)
-			{
-				SDL_strlcpy(look->normal, value, sizeof(look->normal));
-				return true;
-			}
-			if (SDL_strcmp(rest, "orm") == 0)
-			{
-				SDL_strlcpy(look->orm, value, sizeof(look->orm));
-				return true;
-			}
-			if (SDL_strcmp(rest, "meters") == 0)
-			{
-				return ini_value_to_float(value, &look->texture_meters);
-			}
-		}
-		return false;
+		return set_look_key(wrecks->looks, key, value);
 	}
 	return wreck_settings_set(&wrecks->settings, section, key, value);
+}
+
+// A building's file's own [looks] key (over a copy of the game's)
+static void building_look_key(void *user, const char *key, const char *value)
+{
+	if (!set_look_key(user, key, value))
+	{
+		SDL_Log("Wrecks: a building's [looks]: no key %s", key);
+	}
 }
 
 void wrecks_initialize(wrecks_t *wrecks)
@@ -420,13 +443,28 @@ static void cache_type(wrecks_t *wrecks, const char *key, int type)
 // The procedural type a piece is drawn with (made now if it is the first
 // of its shape, size and material); -1 if it cannot be. half_whole: half
 // the length of the whole piece it was cut from (0: drawn as it is)
-static int piece_type(wrecks_t *wrecks, objects_t *objects, const wreck_piece_t *piece, float half_whole, const float *cell)
+// A piece's model's key (wreck_mesh_key's, and its look set's if not the
+// game's)
+static void piece_key(const wreck_piece_t *piece, const float half[3], float log_half_length, const float *cell, int look_set, char *key, size_t key_size)
+{
+	wreck_mesh_key(piece, half, log_half_length, cell, key, key_size);
+	if (look_set > 0)
+	{
+		size_t length = SDL_strlen(key);
+
+		SDL_snprintf(key + length, key_size - length, "@%d", look_set);
+	}
+}
+
+static int piece_type(wrecks_t *wrecks, objects_t *objects, const wreck_piece_t *piece, float half_whole, const float *cell, int look_set)
 {
 	char key[OBJECT_MODEL_NAME_LENGTH];
 	// (wood thick every way, a beam or a log: the timber's look, its grain
-	// across its pictures; a board: the wood's, its grain down them)
+	// across its pictures; a board: the wood's, its grain down them; the
+	// building's own looks if its file gave any)
 	bool timber = wreck_mesh_timber(piece);
-	const wrecks_look_t *look = &wrecks->looks[timber ? WRECKS_LOOK_TIMBER : piece->material];
+	const wrecks_look_t *looks = look_set > 0 && look_set <= wrecks->look_set_count ? wrecks->look_sets[look_set - 1] : wrecks->looks;
+	const wrecks_look_t *look = &looks[timber ? WRECKS_LOOK_TIMBER : piece->material];
 	int type;
 	static wreck_mesh_t mesh;
 	object_material_t material;
@@ -447,13 +485,13 @@ static int piece_type(wrecks_t *wrecks, objects_t *objects, const wreck_piece_t 
 			half[piece->whole_axis] = drawn;
 		}
 	}
-	wreck_mesh_key(piece, half, log_half_length, cell, key, sizeof(key));
+	piece_key(piece, half, log_half_length, cell, look_set, key, sizeof(key));
 	type = cached_type(wrecks, objects, key);
 	if (type >= 0)
 	{
 		return type;
 	}
-	wreck_mesh_piece(&mesh, piece, half, log_half_length, cell, look->texture_meters, wrecks->board_gap);
+	wreck_mesh_piece(&mesh, piece, half, log_half_length, cell, look->texture_meters, look->turned, wrecks->board_gap);
 	material = cell != NULL ? details_material(objects) : material_of(objects, look, piece->material);
 	// (a log, a felled tree's, cut anywhere: a model of its own each time,
 	// not in the shared buffers, which would be made again for each)
@@ -500,7 +538,8 @@ static void make_cut_lengths(wrecks_t *wrecks, objects_t *objects, const wrecks_
 		half[1] = piece->half_extents.y;
 		half[2] = piece->half_extents.z;
 		half[piece->long_axis] = 0.0f;
-		SDL_snprintf(profile_key, sizeof(profile_key), "%d:%.3f:%.3f:%.3f", piece->material, (double)half[0], (double)half[1], (double)half[2]);
+		SDL_snprintf(profile_key, sizeof(profile_key), "%d:%.3f:%.3f:%.3f@%d", piece->material, (double)half[0], (double)half[1], (double)half[2],
+			building->look_set);
 		for (const char *c = profile_key; *c != '\0'; c++)
 		{
 			hash = (hash ^ (uint8_t)*c) * 16777619u;
@@ -526,7 +565,7 @@ static void make_cut_lengths(wrecks_t *wrecks, objects_t *objects, const wrecks_
 			float probe[3] = { piece->half_extents.x, piece->half_extents.y, piece->half_extents.z };
 
 			probe[piece->long_axis] = step_half_length(wrecks, shortest);
-			wreck_mesh_key(piece, probe, piece->half_length, NULL, key, sizeof(key));
+			piece_key(piece, probe, piece->half_length, NULL, building->look_set, key, sizeof(key));
 			if (cached_type(wrecks, objects, key) < 0)
 			{
 				wrecks->profiles[profile].steps_made = shortest - 1;
@@ -547,7 +586,7 @@ static void make_cut_lengths(wrecks_t *wrecks, objects_t *objects, const wrecks_
 			wreck_piece_t cut = *piece;
 
 			(&cut.half_extents.x)[piece->long_axis] = step_half_length(wrecks, steps);
-			if (piece_type(wrecks, objects, &cut, 0.0f, NULL) >= 0)
+			if (piece_type(wrecks, objects, &cut, 0.0f, NULL, building->look_set) >= 0)
 			{
 				made++;
 			}
@@ -1291,6 +1330,31 @@ int wrecks_place_at(wrecks_t *wrecks, b3WorldId world, objects_t *objects, const
 	SDL_snprintf(relative_path, sizeof(relative_path), "wrecks/%s.wreck", name);
 	text = file_io_load_data_file(relative_path, NULL);
 	read = text != NULL && wreck_file_read_text(text, building->model, origin, turn, scale, &unread_lines);
+	// (its own looks, if its file gives any: one of the sets, the same
+	// ones shared)
+	building->look_set = 0;
+	if (read)
+	{
+		static wrecks_look_t own[WRECKS_LOOKS];
+
+		SDL_memcpy(own, wrecks->looks, sizeof(own));
+		wreck_file_read_looks_text(text, building_look_key, own);
+		if (SDL_memcmp(own, wrecks->looks, sizeof(own)) != 0)
+		{
+			for (int set = 0; set < wrecks->look_set_count && building->look_set == 0; set++)
+			{
+				if (SDL_memcmp(own, wrecks->look_sets[set], sizeof(own)) == 0)
+				{
+					building->look_set = set + 1;
+				}
+			}
+			if (building->look_set == 0 && wrecks->look_set_count < WRECKS_LOOK_SETS_MAX)
+			{
+				SDL_memcpy(wrecks->look_sets[wrecks->look_set_count], own, sizeof(own));
+				building->look_set = ++wrecks->look_set_count;
+			}
+		}
+	}
 	if (!read || building->model->piece_count == 0)
 	{
 		SDL_LogWarn(SDL_LOG_CATEGORY_APPLICATION, "Wrecks: no data/%s, or nothing in it", relative_path);
@@ -2050,7 +2114,7 @@ void wrecks_update_objects(wrecks_t *wrecks, objects_t *objects, const terrain_t
 				// somewhere else in its body (its object of its new size)
 				if (resized && index >= 0)
 				{
-					int type = piece_type(wrecks, objects, piece, building->piece_whole[p], piece_cell(building, p));
+					int type = piece_type(wrecks, objects, piece, building->piece_whole[p], piece_cell(building, p), building->look_set);
 
 					// (drawn at one of a few lengths: often still the same)
 					if (type >= 0 && type != objects->instances[index].type)
@@ -2065,7 +2129,7 @@ void wrecks_update_objects(wrecks_t *wrecks, objects_t *objects, const terrain_t
 			if (index < 0)
 			{
 				uint64_t start = SDL_GetPerformanceCounter();
-				int type = piece_type(wrecks, objects, piece, building->piece_whole[p], piece_cell(building, p));
+				int type = piece_type(wrecks, objects, piece, building->piece_whole[p], piece_cell(building, p), building->look_set);
 				double milliseconds = 1000.0 * (double)(SDL_GetPerformanceCounter() - start) / (double)SDL_GetPerformanceFrequency();
 
 				if (milliseconds >= 2.0)

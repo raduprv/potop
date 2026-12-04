@@ -195,6 +195,77 @@ bool wb_world_set_setting(void *user, const char *section, const char *key, cons
 	return wreck_settings_set(&world->settings, section, key, value);
 }
 
+// The wood's looks a building asks for (its .wreck's [looks]: wood_albedo,
+// wood_normal, wood_orm, wood_meters, wood_turned)
+typedef struct
+{
+	char pictures[3][128];
+	float meters;
+	bool turned;
+} wood_look_t;
+
+static void wood_look_key(void *user, const char *key, const char *value)
+{
+	static const char *const keys[3] = { "wood_albedo", "wood_normal", "wood_orm" };
+	wood_look_t *look = user;
+
+	for (int k = 0; k < 3; k++)
+	{
+		if (SDL_strcmp(key, keys[k]) == 0)
+		{
+			SDL_strlcpy(look->pictures[k], value, sizeof(look->pictures[k]));
+		}
+	}
+	if (SDL_strcmp(key, "wood_meters") == 0)
+	{
+		look->meters = SDL_max((float)SDL_atof(value), 0.05f);
+	}
+	else if (SDL_strcmp(key, "wood_turned") == 0)
+	{
+		look->turned = SDL_atoi(value) != 0;
+	}
+}
+
+// The boards' looks as a building's file asks (the game's own if it says
+// nothing): WreckingBall's boards all have the last building's
+static void take_wood_look(wb_world_t *world, const char *path, const char *looks_text)
+{
+	wood_look_t look;
+
+	SDL_zero(look);
+	SDL_strlcpy(look.pictures[0], "props/textures/carved_oak_color.png", sizeof(look.pictures[0]));
+	SDL_strlcpy(look.pictures[1], "props/textures/carved_oak_normal.png", sizeof(look.pictures[1]));
+	SDL_strlcpy(look.pictures[2], "props/textures/carved_oak_arm.png", sizeof(look.pictures[2]));
+	look.meters = world->wood_texture_meters;
+	if (path != NULL)
+	{
+		wreck_file_read_looks(path, wood_look_key, &look);
+	}
+	else
+	{
+		wreck_file_read_looks_text(looks_text, wood_look_key, &look);
+	}
+	for (int k = 0; k < 3; k++)
+	{
+		if (SDL_strcmp(look.pictures[k], world->wood_pictures[k]) != 0)
+		{
+			world->wood_pictures_changed = true;
+		}
+		SDL_strlcpy(world->wood_pictures[k], look.pictures[k], sizeof(world->wood_pictures[k]));
+	}
+	world->wood_meters = look.meters;
+	world->wood_turned = look.turned;
+}
+
+void wb_world_take_wood_look(wb_world_t *world, const char *looks_text)
+{
+	char text[600];
+
+	// (as a file's: under [looks])
+	SDL_snprintf(text, sizeof(text), "[looks]\n%s", looks_text);
+	take_wood_look(world, NULL, text);
+}
+
 bool wb_world_create(wb_world_t *world, const char *settings_path)
 {
 	b3WorldDef definition = b3DefaultWorldDef();
@@ -209,6 +280,10 @@ bool wb_world_create(wb_world_t *world, const char *settings_path)
 	world->tree_self_softness = -1.0f;
 	world->debris_seconds = 20.0f;
 	world->wood_texture_meters = 1.0f;
+	world->wood_meters = 1.0f;
+	SDL_strlcpy(world->wood_pictures[0], "props/textures/carved_oak_color.png", sizeof(world->wood_pictures[0]));
+	SDL_strlcpy(world->wood_pictures[1], "props/textures/carved_oak_normal.png", sizeof(world->wood_pictures[1]));
+	SDL_strlcpy(world->wood_pictures[2], "props/textures/carved_oak_arm.png", sizeof(world->wood_pictures[2]));
 	world->tree_fallen_seconds = 20.0f;
 	world->tree_fallen_volume = 0.3f;
 	plaster_settings_default(&world->plaster);
@@ -648,6 +723,7 @@ int wb_world_add_building(wb_world_t *world, const char *path, float x, float z,
 		free_building(building);
 		return -1;
 	}
+	take_wood_look(world, path, NULL);
 	read_leaves(building, path, origin, turn);
 	read_skin(building, path, origin, turn);
 	// (its doors' and windows' cells of the details atlas)

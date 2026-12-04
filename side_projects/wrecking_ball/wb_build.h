@@ -67,6 +67,7 @@ typedef struct
 	int plaster_count;
 	wreck_file_plaster_t tiles[WB_DRAFT_TILES_MAX]; // tiled slopes, the same
 	int tile_count;
+	char looks[512]; // its own looks ([looks]: "key = value" lines, as the game's data/wreck.ini; empty: the game's)
 } wb_draft_t;
 
 typedef struct

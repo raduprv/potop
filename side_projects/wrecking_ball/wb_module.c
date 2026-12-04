@@ -2476,6 +2476,16 @@ static void board_leaf(making_t *making, wall_line_t line, float inward_x, float
 
 static void make_barn(making_t *making)
 {
+	// (its walls' boards hewn dark wood, the pictures' grain across them;
+	// its shingles, timber and stones the game's own)
+	SDL_strlcpy(making->draft->looks,
+		"wood_albedo = props/textures/hewn_log_dark_color.png\n"
+		"wood_normal = props/textures/hewn_log_dark_normal.png\n"
+		"wood_orm = props/textures/hewn_log_dark_arm.png\n"
+		"wood_meters = 1.0\n"
+		"wood_turned = 1\n",
+		sizeof(making->draft->looks));
+
 	// (the walls' boards all CLAD_WIDTH wide: the front's and back's 41,
 	// the sides' 61, their posts' halves and corners in)
 	const float line_x = 5.0f;
@@ -3869,6 +3879,7 @@ bool wb_module_make(wb_build_t *build, const wb_world_t *world, const char *name
 	}
 	wb_build_clear(build);
 	wb_build_select_none(build);
+	build->draft.looks[0] = '\0';
 	making.draft = &build->draft;
 	making.ground = wb_world_terrain_height(world, 0.0f, 0.0f);
 	making.block_length = 0.5f;

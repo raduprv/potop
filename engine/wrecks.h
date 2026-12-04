@@ -169,6 +169,7 @@ typedef struct
 	// every step while awake, wreck.h)
 	float water_reach;
 	bool wet;
+	int look_set;                      // its looks: 0 the game's, n its file's own (wrecks_t's look_sets[n - 1])
 } wrecks_building_t;
 
 typedef struct
@@ -177,7 +178,10 @@ typedef struct
 	char normal[128];
 	char orm[128];                     // empty: the neutral one
 	float texture_meters;              // one repeat of the textures
+	bool turned;                       // the pictures' grain across them (the game's wood: down them): laid a quarter turned
 } wrecks_look_t;
+
+#define WRECKS_LOOK_SETS_MAX 16         // buildings' own looks (a .wreck's [looks]) told apart
 
 // What is left of a building that died (its model destroyed, its place
 // among the live ones free): the objects of its pieces, by id, its bodies
@@ -201,6 +205,9 @@ typedef struct wrecks_s
 	// [looks]: each material's (WRECK_MATERIAL_*), then the timber's
 	// (WRECKS_LOOK_TIMBER: wood thick every way, beams and logs)
 	wrecks_look_t looks[WRECKS_LOOKS];
+	// The looks buildings' files gave of their own ([looks], each set once)
+	wrecks_look_t look_sets[WRECKS_LOOK_SETS_MAX][WRECKS_LOOKS];
+	int look_set_count;
 	float board_gap;                            // [looks]: meters between two boards side by side as drawn (each drawn half that smaller all round)
 	// [cuts]: a cut piece of a board or a beam is drawn at its length
 	// rounded down to step_meters (shorter: never in what it touches), and

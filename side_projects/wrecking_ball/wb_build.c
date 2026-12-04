@@ -459,6 +459,7 @@ void wb_build_clear(wb_build_t *build)
 	build->draft.count = 0;
 	build->draft.plaster_count = 0;
 	build->draft.tile_count = 0;
+	build->draft.looks[0] = '\0';
 	build->hovered = -1;
 	wb_build_select_none(build);
 }
@@ -1285,6 +1286,7 @@ int wb_build_put_up(const wb_build_t *build, wb_world_t *world)
 	{
 		return -1;
 	}
+	wb_world_take_wood_look(world, draft->looks);
 	model = wb_world_begin_building(world, "built:draft", &number);
 	if (model == NULL)
 	{
@@ -1461,6 +1463,10 @@ bool wb_build_save(wb_build_t *build, const wb_world_t *world, const char *name)
 				(double)panel->half_size[1], (double)panel->thickness);
 		}
 	}
+	if (build->draft.looks[0] != '\0')
+	{
+		SDL_IOprintf(saving.file, "\n[looks]\n%s", build->draft.looks);
+	}
 	if (!SDL_CloseIO(saving.file))
 	{
 		SDL_snprintf(build->message, sizeof(build->message), "Cannot write %s", path);
@@ -1512,6 +1518,14 @@ static bool read_construction_key(void *user, const char *section, const char *k
 	float numbers[10];
 	int count;
 
+	if (SDL_strcmp(section, "looks") == 0)
+	{
+		char line[160];
+
+		SDL_snprintf(line, sizeof(line), "%s = %s\n", key, value);
+		SDL_strlcat(loading->draft->looks, line, sizeof(loading->draft->looks));
+		return true;
+	}
 	if ((SDL_strcmp(section, "plaster") == 0 || SDL_strcmp(section, "tiles") == 0 || SDL_strcmp(section, "shingles") == 0) && SDL_strcmp(key, "panel") == 0)
 	{
 		bool tiles = SDL_strcmp(section, "plaster") != 0;
@@ -1605,6 +1619,7 @@ bool wb_build_load(wb_build_t *build, const wb_world_t *world, const char *path,
 	read.count = 0;
 	read.plaster_count = 0;
 	read.tile_count = 0;
+	read.looks[0] = '\0';
 	loading.draft = &read;
 	loading.skipped = 0;
 	if (!wb_ini_parse_file(path, read_construction_key, &loading) || read.count == 0)
@@ -1623,6 +1638,7 @@ bool wb_build_load(wb_build_t *build, const wb_world_t *world, const char *path,
 		build->draft.count = 0;
 		build->draft.plaster_count = 0;
 		build->draft.tile_count = 0;
+		SDL_strlcpy(build->draft.looks, read.looks, sizeof(build->draft.looks));
 	}
 	// (its foot's middle on the ground at the point)
 	ground = wb_world_terrain_height(world, point[0], point[2]);
