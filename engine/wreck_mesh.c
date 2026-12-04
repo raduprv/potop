@@ -18,63 +18,124 @@ static float dot_3(const float a[3], const float b[3])
 	return a[0] * b[0] + a[1] * b[1] + a[2] * b[2];
 }
 
-static void add_vertex(wreck_mesh_t *mesh, const float position[3], const float normal[3], float u, float v, const float tangent[3])
+// Where a mesh's vertices and indices go (a piece's or a slab's)
+typedef struct
 {
-	float *out = &mesh->vertices[mesh->vertex_count * 8];
-	float *out_tangent = &mesh->tangents[mesh->vertex_count * 4];
+	float *vertices;
+	float *tangents;
+	uint16_t *indices;
+	int *vertex_count;
+	int *index_count;
+	int vertex_max;
+	int index_max;
+} mesh_out_t;
 
-	out[0] = position[0];
-	out[1] = position[1];
-	out[2] = position[2];
-	out[3] = normal[0];
-	out[4] = normal[1];
-	out[5] = normal[2];
-	out[6] = u;
-	out[7] = v;
-	out_tangent[0] = tangent[0];
-	out_tangent[1] = tangent[1];
-	out_tangent[2] = tangent[2];
-	out_tangent[3] = 1.0f;
-	mesh->vertex_count++;
+// A shape's place on its column: how far across what room its faces leave
+// (0..1) and how far down (meters)
+typedef struct
+{
+	int column;
+	float across_share;
+	float down_meters;
+} placing_t;
+
+static void add_vertex(mesh_out_t *out, const float position[3], const float normal[3], float u, float v, const float tangent[3])
+{
+	float *vertex;
+	float *vertex_tangent;
+
+	if (*out->vertex_count >= out->vertex_max)
+	{
+		return;
+	}
+	vertex = &out->vertices[*out->vertex_count * 8];
+	vertex_tangent = &out->tangents[*out->vertex_count * 4];
+	vertex[0] = position[0];
+	vertex[1] = position[1];
+	vertex[2] = position[2];
+	vertex[3] = normal[0];
+	vertex[4] = normal[1];
+	vertex[5] = normal[2];
+	vertex[6] = u;
+	vertex[7] = v;
+	vertex_tangent[0] = tangent[0];
+	vertex_tangent[1] = tangent[1];
+	vertex_tangent[2] = tangent[2];
+	vertex_tangent[3] = 1.0f;
+	(*out->vertex_count)++;
 }
 
-// A quad, its corners counter clockwise seen from where its normal points;
-// u along tangent, v along bitangent (or, grain_down, the other way round)
-static void add_quad(wreck_mesh_t *mesh, const float corners[4][3], const float normal[3], const float tangent[3], const float bitangent[3],
-	float texture_meters, bool grain_down)
+static void add_triangle(mesh_out_t *out, int a, int b, int c)
 {
-	int first = mesh->vertex_count;
+	if (*out->index_count + 3 > out->index_max || a >= out->vertex_max || b >= out->vertex_max || c >= out->vertex_max)
+	{
+		return;
+	}
+	out->indices[(*out->index_count)++] = (uint16_t)a;
+	out->indices[(*out->index_count)++] = (uint16_t)b;
+	out->indices[(*out->index_count)++] = (uint16_t)c;
+}
+
+void wreck_mesh_atlas_uv(int column, float across_meters, float down_meters, float uv[2])
+{
+	uv[0] = ((float)column * WRECK_MESH_ATLAS_COLUMN_METERS + across_meters) / ((float)WRECK_MESH_ATLAS_COLUMNS * WRECK_MESH_ATLAS_COLUMN_METERS);
+	uv[1] = down_meters / WRECK_MESH_ATLAS_METERS;
+}
+
+// A quad, its corners counter clockwise seen from where its normal points,
+// its longer side along: down its column (v back along it, u along
+// across, so the normal, u and v keep their turn), at its shape's place
+// across the room the face leaves in the column (or squeezed into it, a
+// face wider than the column). Column -1: plain, a meter a repeat
+static void add_quad(mesh_out_t *out, const float corners[4][3], const float normal[3], const float along[3], const float across[3],
+	const placing_t *placing)
+{
+	int first = *out->vertex_count;
+	float across_low = 1e30f;
+	float across_high = -1e30f;
+	float room = WRECK_MESH_ATLAS_COLUMN_METERS - 2.0f * WRECK_MESH_ATLAS_MARGIN_METERS;
+	float width;
 
 	for (int c = 0; c < 4; c++)
 	{
-		float along = dot_3(corners[c], tangent) / texture_meters;
-		float across = dot_3(corners[c], bitangent) / texture_meters;
+		float a = dot_3(corners[c], across);
 
-		if (grain_down)
+		across_low = SDL_min(across_low, a);
+		across_high = SDL_max(across_high, a);
+	}
+	width = across_high - across_low;
+	for (int c = 0; c < 4; c++)
+	{
+		float a = dot_3(corners[c], across);
+		float down = placing->down_meters - dot_3(corners[c], along);
+		float uv[2];
+
+		if (placing->column < 0)
 		{
-			// (u along the bitangent, v back along the tangent: the normal,
-			// the bitangent and the way v runs keep their turn)
-			add_vertex(mesh, corners[c], normal, across, -along, bitangent);
+			uv[0] = a;
+			uv[1] = down;
 		}
 		else
 		{
-			add_vertex(mesh, corners[c], normal, along, across, tangent);
+			float in_column = width <= room ? WRECK_MESH_ATLAS_MARGIN_METERS + placing->across_share * (room - width) + (a - across_low)
+				: WRECK_MESH_ATLAS_MARGIN_METERS + (a - across_low) * room / SDL_max(width, 1e-6f);
+
+			wreck_mesh_atlas_uv(placing->column, in_column, down, uv);
 		}
+		add_vertex(out, corners[c], normal, uv[0], uv[1], across);
 	}
-	mesh->indices[mesh->index_count++] = (uint16_t)first;
-	mesh->indices[mesh->index_count++] = (uint16_t)(first + 1);
-	mesh->indices[mesh->index_count++] = (uint16_t)(first + 2);
-	mesh->indices[mesh->index_count++] = (uint16_t)first;
-	mesh->indices[mesh->index_count++] = (uint16_t)(first + 2);
-	mesh->indices[mesh->index_count++] = (uint16_t)(first + 3);
+	add_triangle(out, first, first + 1, first + 2);
+	add_triangle(out, first, first + 2, first + 3);
 }
 
-// A box of these half sizes round its middle: each face's texture laid
-// with its u along the face's longer side (a beam's grain, across its
-// pictures, along the beam), or its v (down: a board's pictures, their
-// grain down them)
-static void make_box(wreck_mesh_t *mesh, const float half[3], float texture_meters, bool grain_down)
+// A box of these half sizes round its middle, each face down its column
+// with its longer side along it (a board's or a beam's grain along the
+// piece); a slab's (strips: true) faces wider than a column cut in strips
+// as wide as one, each its own place on it, its bottom left out
+static void make_box(mesh_out_t *out, const float half[3], const placing_t *placing, bool strips)
 {
+	float room = WRECK_MESH_ATLAS_COLUMN_METERS - 2.0f * WRECK_MESH_ATLAS_MARGIN_METERS;
+
 	for (int axis = 0; axis < 3; axis++)
 	{
 		for (int sign = -1; sign <= 1; sign += 2)
@@ -85,43 +146,73 @@ static void make_box(wreck_mesh_t *mesh, const float half[3], float texture_mete
 			float normal[3] = { 0.0f, 0.0f, 0.0f };
 			float tangent[3] = { 0.0f, 0.0f, 0.0f };
 			float bitangent[3];
-			float corners[4][3];
 			static const float signs[4][2] = { { -1.0f, -1.0f }, { 1.0f, -1.0f }, { 1.0f, 1.0f }, { -1.0f, 1.0f } };
 			int across;
+			int strip_count = 1;
 
+			if (strips && axis == 1 && sign < 0)
+			{
+				continue;
+			}
 			normal[axis] = (float)sign;
 			tangent[along] = 1.0f;
 			cross_3(normal, tangent, bitangent);
 			across = SDL_fabsf(bitangent[0]) > 0.5f ? 0 : (SDL_fabsf(bitangent[1]) > 0.5f ? 1 : 2);
-			for (int c = 0; c < 4; c++)
+			if (strips)
 			{
-				for (int k = 0; k < 3; k++)
-				{
-					corners[c][k] = normal[k] * half[k] + tangent[k] * signs[c][0] * half[along] + bitangent[k] * signs[c][1] * half[across];
-				}
+				strip_count = SDL_max((int)SDL_ceilf(2.0f * half[across] / room - 0.001f), 1);
 			}
-			add_quad(mesh, corners, normal, tangent, bitangent, texture_meters, grain_down);
+			for (int strip = 0; strip < strip_count; strip++)
+			{
+				// (each strip its own place: the same stone not side by side)
+				float low = -1.0f + 2.0f * (float)strip / (float)strip_count;
+				float high = -1.0f + 2.0f * (float)(strip + 1) / (float)strip_count;
+				placing_t strip_placing = *placing;
+				float corners[4][3];
+
+				if (strip_count > 1)
+				{
+					uint32_t hash = (uint32_t)(strip * 2654435761u) ^ (uint32_t)(axis * 40503 + sign * 977);
+
+					hash = (hash ^ (hash >> 15)) * 2246822519u;
+					strip_placing.down_meters += (float)(hash & 0xffffu) / 65536.0f * WRECK_MESH_ATLAS_METERS;
+					strip_placing.across_share = (float)(hash >> 16) / 65536.0f;
+				}
+				for (int c = 0; c < 4; c++)
+				{
+					float across_sign = signs[c][1] < 0.0f ? low : high;
+
+					for (int k = 0; k < 3; k++)
+					{
+						corners[c][k] = normal[k] * half[k] + tangent[k] * signs[c][0] * half[along] + bitangent[k] * across_sign * half[across];
+					}
+				}
+				add_quad(out, corners, normal, tangent, bitangent, &strip_placing);
+			}
 		}
 	}
 }
 
 // A log: a prism of WRECK_MESH_LOG_SIDES sides along X, round its middle, smooth on
-// its sides (the texture along it and round it), flat at its ends; its
-// radius radius_start at -x, tapering evenly to radius_end at +x
-static void make_log(wreck_mesh_t *mesh, float radius_start, float radius_end, float half_length, float texture_meters)
+// its sides (down its column along it, round it squeezed across the
+// column), flat at its ends; its radius radius_start at -x, tapering
+// evenly to radius_end at +x
+static void make_log(mesh_out_t *out, float radius_start, float radius_end, float half_length, const placing_t *placing)
 {
-	float along[3] = { 1.0f, 0.0f, 0.0f };
-	int first = mesh->vertex_count;
+	int first = *out->vertex_count;
 	// (a tapering side leans towards its thin end)
 	float slope = (radius_start - radius_end) / (2.0f * half_length);
+	float room = WRECK_MESH_ATLAS_COLUMN_METERS - 2.0f * WRECK_MESH_ATLAS_MARGIN_METERS;
+	float round_meters = 2.0f * SDL_PI_F * 0.5f * (radius_start + radius_end);
 
 	// The sides: a ring of vertices at each end
 	for (int s = 0; s <= WRECK_MESH_LOG_SIDES; s++)
 	{
 		float angle = 2.0f * SDL_PI_F * (float)s / (float)WRECK_MESH_LOG_SIDES;
 		float normal[3] = { slope, SDL_cosf(angle), SDL_sinf(angle) };
+		float round_tangent[3] = { 0.0f, -SDL_sinf(angle), SDL_cosf(angle) };
 		float normal_length = SDL_sqrtf(1.0f + slope * slope);
-		float v = angle * 0.5f * (radius_start + radius_end) / texture_meters;
+		float share = (float)s / (float)WRECK_MESH_LOG_SIDES;
 
 		for (int k = 0; k < 3; k++)
 		{
@@ -131,8 +222,19 @@ static void make_log(wreck_mesh_t *mesh, float radius_start, float radius_end, f
 		{
 			float radius = end == 0 ? radius_start : radius_end;
 			float position[3] = { end == 0 ? -half_length : half_length, SDL_cosf(angle) * radius, SDL_sinf(angle) * radius };
+			float down = placing->down_meters + position[0];
+			float uv[2];
 
-			add_vertex(mesh, position, normal, position[0] / texture_meters, v, along);
+			if (placing->column < 0)
+			{
+				uv[0] = share * round_meters;
+				uv[1] = down;
+			}
+			else
+			{
+				wreck_mesh_atlas_uv(placing->column, WRECK_MESH_ATLAS_MARGIN_METERS + share * SDL_min(room, round_meters), down, uv);
+			}
+			add_vertex(out, position, normal, uv[0], uv[1], round_tangent);
 		}
 	}
 	for (int s = 0; s < WRECK_MESH_LOG_SIDES; s++)
@@ -141,12 +243,8 @@ static void make_log(wreck_mesh_t *mesh, float radius_start, float radius_end, f
 
 		// (counter clockwise from outside: round from +Y towards +Z, seen
 		// from outside, with X going one way)
-		mesh->indices[mesh->index_count++] = (uint16_t)a;
-		mesh->indices[mesh->index_count++] = (uint16_t)(a + 2);
-		mesh->indices[mesh->index_count++] = (uint16_t)(a + 1);
-		mesh->indices[mesh->index_count++] = (uint16_t)(a + 1);
-		mesh->indices[mesh->index_count++] = (uint16_t)(a + 2);
-		mesh->indices[mesh->index_count++] = (uint16_t)(a + 3);
+		add_triangle(out, a, a + 2, a + 1);
+		add_triangle(out, a + 1, a + 2, a + 3);
 	}
 	// The ends: a fan each
 	for (int end = 0; end < 2; end++)
@@ -154,26 +252,36 @@ static void make_log(wreck_mesh_t *mesh, float radius_start, float radius_end, f
 		float sign = end == 0 ? -1.0f : 1.0f;
 		float normal[3] = { sign, 0.0f, 0.0f };
 		float tangent[3] = { 0.0f, 0.0f, 1.0f };
-		int middle = mesh->vertex_count;
-		float center[3] = { sign * half_length, 0.0f, 0.0f };
+		int middle = *out->vertex_count;
 		float radius = end == 0 ? radius_start : radius_end;
+		float cap = SDL_min(room, 2.0f * radius);
 
-		add_vertex(mesh, center, normal, 0.5f, 0.5f, tangent);
-		for (int s = 0; s < WRECK_MESH_LOG_SIDES; s++)
+		for (int s = -1; s < WRECK_MESH_LOG_SIDES; s++)
 		{
 			float angle = 2.0f * SDL_PI_F * (float)s / (float)WRECK_MESH_LOG_SIDES;
-			float position[3] = { sign * half_length, SDL_cosf(angle) * radius, SDL_sinf(angle) * radius };
+			float out_share = s < 0 ? 0.0f : 1.0f;
+			float position[3] = { sign * half_length, out_share * SDL_cosf(angle) * radius, out_share * SDL_sinf(angle) * radius };
+			float across = 0.5f * cap + 0.5f * cap * out_share * SDL_sinf(angle);
+			float down = placing->down_meters - sign * 0.5f * cap * out_share * SDL_cosf(angle);
+			float uv[2];
 
-			add_vertex(mesh, position, normal, 0.5f + 0.5f * SDL_sinf(angle), 0.5f + 0.5f * SDL_cosf(angle), tangent);
+			if (placing->column < 0)
+			{
+				uv[0] = across;
+				uv[1] = down;
+			}
+			else
+			{
+				wreck_mesh_atlas_uv(placing->column, WRECK_MESH_ATLAS_MARGIN_METERS + across, down, uv);
+			}
+			add_vertex(out, position, normal, uv[0], uv[1], tangent);
 		}
 		for (int s = 0; s < WRECK_MESH_LOG_SIDES; s++)
 		{
 			int a = middle + 1 + s;
 			int b = middle + 1 + (s + 1) % WRECK_MESH_LOG_SIDES;
 
-			mesh->indices[mesh->index_count++] = (uint16_t)middle;
-			mesh->indices[mesh->index_count++] = (uint16_t)(end == 0 ? b : a);
-			mesh->indices[mesh->index_count++] = (uint16_t)(end == 0 ? a : b);
+			add_triangle(out, middle, end == 0 ? b : a, end == 0 ? a : b);
 		}
 	}
 }
@@ -182,7 +290,7 @@ static void make_log(wreck_mesh_t *mesh, float radius_start, float radius_end, f
 // (u0 v0 u1 v1) over each broad face, seen from outside, its top up the
 // box's own y (or its longer side, a box thinnest along y), a sliver of
 // the cell's edge on the narrow faces (WreckingBall's plaster.vert)
-static void make_detail_box(wreck_mesh_t *mesh, const float half[3], const float cell[4])
+static void make_detail_box(mesh_out_t *out, const float half[3], const float cell[4])
 {
 	int thinnest = half[0] < half[1] ? (half[0] < half[2] ? 0 : 2) : (half[1] < half[2] ? 1 : 2);
 	int up = thinnest != 1 ? 1 : (half[0] >= half[2] ? 0 : 2);
@@ -200,7 +308,7 @@ static void make_detail_box(wreck_mesh_t *mesh, const float half[3], const float
 			float bitangent[3];
 			float across_axis[3] = { 0.0f, 0.0f, 0.0f };
 			float corners[4][3];
-			int first = mesh->vertex_count;
+			int first = *out->vertex_count;
 
 			normal[axis] = (float)sign;
 			tangent[first_other] = 1.0f;
@@ -236,27 +344,25 @@ static void make_detail_box(wreck_mesh_t *mesh, const float half[3], const float
 					side = 0.015f;
 					down = axis == up ? 0.5f + 0.5f * corners[c][across] / half[across] : down;
 				}
-				add_vertex(mesh, corners[c], normal, cell[0] + side * (cell[2] - cell[0]), cell[1] + down * (cell[3] - cell[1]),
+				add_vertex(out, corners[c], normal, cell[0] + side * (cell[2] - cell[0]), cell[1] + down * (cell[3] - cell[1]),
 					axis == thinnest ? across_axis : tangent);
 			}
-			mesh->indices[mesh->index_count++] = (uint16_t)first;
-			mesh->indices[mesh->index_count++] = (uint16_t)(first + 1);
-			mesh->indices[mesh->index_count++] = (uint16_t)(first + 2);
-			mesh->indices[mesh->index_count++] = (uint16_t)first;
-			mesh->indices[mesh->index_count++] = (uint16_t)(first + 2);
-			mesh->indices[mesh->index_count++] = (uint16_t)(first + 3);
+			add_triangle(out, first, first + 1, first + 2);
+			add_triangle(out, first, first + 2, first + 3);
 		}
 	}
 }
 
 // The name of the model a piece is drawn with: its shape, material and
-// size as drawn (half, log_half_length), a door's or a window's cell
-void wreck_mesh_key(const wreck_piece_t *piece, const float half[3], float log_half_length, const float *cell, char *key, size_t key_size)
+// size as drawn (half, log_half_length), a door's or a window's cell, its
+// column
+void wreck_mesh_key(const wreck_piece_t *piece, const float half[3], float log_half_length, const float *cell, int column, char *key,
+	size_t key_size)
 {
 	if (piece->shape == WRECK_PIECE_LOG)
 	{
-		SDL_snprintf(key, key_size, "wreck:log:%s:%.3f:%.3f:%.3f", WRECK_MESH_MATERIAL_NAMES[piece->material], (double)piece->radius_start,
-			(double)piece->radius_end, (double)log_half_length);
+		SDL_snprintf(key, key_size, "wreck:log:%s:%.3f:%.3f:%.3f:c%d", WRECK_MESH_MATERIAL_NAMES[piece->material], (double)piece->radius_start,
+			(double)piece->radius_end, (double)log_half_length, column);
 	}
 	else if (cell != NULL)
 	{
@@ -265,8 +371,8 @@ void wreck_mesh_key(const wreck_piece_t *piece, const float half[3], float log_h
 	}
 	else
 	{
-		SDL_snprintf(key, key_size, "wreck:box:%s:%.3f:%.3f:%.3f", WRECK_MESH_MATERIAL_NAMES[piece->material], (double)half[0], (double)half[1],
-			(double)half[2]);
+		SDL_snprintf(key, key_size, "wreck:box:%s:%.3f:%.3f:%.3f:c%d", WRECK_MESH_MATERIAL_NAMES[piece->material], (double)half[0], (double)half[1],
+			(double)half[2], column);
 	}
 }
 
@@ -276,20 +382,43 @@ bool wreck_mesh_timber(const wreck_piece_t *piece)
 		|| SDL_min(piece->half_extents.x, SDL_min(piece->half_extents.y, piece->half_extents.z)) >= WRECK_MESH_BEAM_HALF_THICKNESS);
 }
 
-void wreck_mesh_piece(wreck_mesh_t *mesh, const wreck_piece_t *piece, const float half[3], float log_half_length, const float *cell,
-	float texture_meters, bool turned, float board_gap)
+// A shape's place on its column, from its key (so like boards do not all
+// show the same knots, and the same shape always the same ones)
+static placing_t key_placing(const char *key, int column)
+{
+	uint32_t hash = 2166136261u;
+	placing_t placing;
+
+	for (const char *c = key; *c != '\0'; c++)
+	{
+		hash = (hash ^ (uint8_t)*c) * 16777619u;
+	}
+	placing.column = column;
+	placing.across_share = (float)(hash & 0xffffu) / 65536.0f;
+	placing.down_meters = (float)(hash >> 16) / 65536.0f * WRECK_MESH_ATLAS_METERS;
+	return placing;
+}
+
+void wreck_mesh_piece(wreck_mesh_t *mesh, const wreck_piece_t *piece, const float half[3], float log_half_length, const float *cell, int column,
+	float board_gap)
 {
 	bool timber = wreck_mesh_timber(piece);
+	mesh_out_t out = { mesh->vertices, mesh->tangents, mesh->indices, &mesh->vertex_count, &mesh->index_count, WRECK_MESH_VERTICES_MAX,
+		WRECK_MESH_INDICES_MAX };
+	char key[WRECK_MESH_KEY_LENGTH];
+	placing_t placing;
 
 	mesh->vertex_count = 0;
 	mesh->index_count = 0;
+	wreck_mesh_key(piece, half, log_half_length, cell, column, key, sizeof(key));
+	placing = key_placing(key, column);
 	if (piece->shape == WRECK_PIECE_LOG)
 	{
-		make_log(mesh, piece->radius_start, piece->radius_end, log_half_length, texture_meters);
+		make_log(&out, piece->radius_start, piece->radius_end, log_half_length, &placing);
 	}
 	else if (cell != NULL)
 	{
-		make_detail_box(mesh, half, cell);
+		make_detail_box(&out, half, cell);
 	}
 	else
 	{
@@ -304,28 +433,22 @@ void wreck_mesh_piece(wreck_mesh_t *mesh, const wreck_piece_t *piece, const floa
 				drawn[k] = SDL_max(half[k] - 0.5f * board_gap, 0.5f * half[k]);
 			}
 		}
-		// (a look's pictures turned: their grain the other way)
-		make_box(mesh, drawn, texture_meters, (piece->material == WRECK_MATERIAL_WOOD && !timber) != turned);
+		make_box(&out, drawn, &placing, false);
 	}
-	// (each shape its own place on the pictures, so like boards do not
-	// all show the same knots)
-	if (cell == NULL)
-	{
-		char key[WRECK_MESH_KEY_LENGTH];
-		uint32_t hash = 2166136261u;
-		float offset[2];
+}
 
-		wreck_mesh_key(piece, half, log_half_length, cell, key, sizeof(key));
-		for (const char *c = key; *c != '\0'; c++)
-		{
-			hash = (hash ^ (uint8_t)*c) * 16777619u;
-		}
-		offset[0] = (float)(hash & 0xffffu) / 65536.0f;
-		offset[1] = (float)(hash >> 16) / 65536.0f;
-		for (int v = 0; v < mesh->vertex_count; v++)
-		{
-			mesh->vertices[v * 8 + 6] += offset[0];
-			mesh->vertices[v * 8 + 7] += offset[1];
-		}
+void wreck_mesh_slab(wreck_mesh_slab_t *mesh, const float half[3], int column)
+{
+	mesh_out_t out = { mesh->vertices, mesh->tangents, mesh->indices, &mesh->vertex_count, &mesh->index_count, WRECK_MESH_SLAB_VERTICES_MAX,
+		WRECK_MESH_SLAB_INDICES_MAX };
+	char key[WRECK_MESH_KEY_LENGTH];
+
+	mesh->vertex_count = 0;
+	mesh->index_count = 0;
+	SDL_snprintf(key, sizeof(key), "wreck:slab:%.3f:%.3f:%.3f:c%d", (double)half[0], (double)half[1], (double)half[2], column);
+	{
+		placing_t placing = key_placing(key, column);
+
+		make_box(&out, half, &placing, true);
 	}
 }

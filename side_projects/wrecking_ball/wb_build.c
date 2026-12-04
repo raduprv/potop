@@ -459,6 +459,7 @@ void wb_build_clear(wb_build_t *build)
 	build->draft.count = 0;
 	build->draft.plaster_count = 0;
 	build->draft.tile_count = 0;
+	build->draft.floor_count = 0;
 	build->draft.looks[0] = '\0';
 	build->hovered = -1;
 	wb_build_select_none(build);
@@ -1248,8 +1249,19 @@ static void find_links(const wb_draft_t *draft, const wb_world_t *world, link_fo
 		}
 		{
 			float foot = piece_foot(first);
+			// (on the ground, or on its floor: a slab never moves)
+			bool on_floor = false;
 
-			if (foot <= wb_world_terrain_height(world, first->position[0], first->position[2]) + GROUND_METERS)
+			for (int f = 0; f < draft->floor_count && !on_floor; f++)
+			{
+				const wreck_file_slab_t *slab = &draft->floor[f];
+				float top = slab->position[1] + slab->half_size[1];
+				float reach = wb_vector_length(slab->half_size);
+
+				on_floor = SDL_fabsf(foot - top) <= GROUND_METERS && SDL_fabsf(first->position[0] - slab->position[0]) <= reach
+					&& SDL_fabsf(first->position[2] - slab->position[2]) <= reach;
+			}
+			if (on_floor || foot <= wb_world_terrain_height(world, first->position[0], first->position[2]) + GROUND_METERS)
 			{
 				const float point[3] = { first->position[0], foot, first->position[2] };
 
@@ -1286,7 +1298,6 @@ int wb_build_put_up(const wb_build_t *build, wb_world_t *world)
 	{
 		return -1;
 	}
-	wb_world_take_wood_look(world, draft->looks);
 	model = wb_world_begin_building(world, "built:draft", &number);
 	if (model == NULL)
 	{
@@ -1301,12 +1312,13 @@ int wb_build_put_up(const wb_build_t *build, wb_world_t *world)
 		if (piece->kind.shape == WB_SHAPE_LOG)
 		{
 			wreck_model_add_tapered_log(model, position, rotation, 0.5f * piece->kind.size[1], 0.5f * piece->kind.size[2], 0.5f * piece->kind.size[0],
-				piece->kind.material, 0xffffffffu);
+				piece->kind.material, wreck_file_look_color(piece->look));
 		}
 		else
 		{
 			wreck_model_add_box(model, position, rotation,
-				(b3Vec3){ 0.5f * piece->kind.size[0], 0.5f * piece->kind.size[1], 0.5f * piece->kind.size[2] }, piece->kind.material, 0xffffffffu);
+				(b3Vec3){ 0.5f * piece->kind.size[0], 0.5f * piece->kind.size[1], 0.5f * piece->kind.size[2] }, piece->kind.material,
+				wreck_file_look_color(piece->look));
 		}
 	}
 	putting_up.model = model;
@@ -1315,6 +1327,8 @@ int wb_build_put_up(const wb_build_t *build, wb_world_t *world)
 	wb_world_end_building(world, number);
 	wb_world_plaster_building(world, number, draft->plaster, draft->plaster_count);
 	wb_world_tile_building(world, number, draft->tiles, draft->tile_count);
+	wb_world_look_building(world, number, draft->looks);
+	wb_world_floor_building(world, number, draft->floor, draft->floor_count);
 	SDL_Log("Builder: put up %d pieces, %d links", draft->count, putting_up.links);
 	return number;
 }
@@ -1338,6 +1352,11 @@ static void draft_origin(const wb_draft_t *draft, float origin[3])
 		minimum[1] = SDL_min(minimum[1], piece->position[2]);
 		maximum[1] = SDL_max(maximum[1], piece->position[2]);
 		origin[1] = SDL_min(origin[1], piece_foot(piece));
+	}
+	// (its floor's bottom the foot, if it has one: the slabs lie level)
+	for (int f = 0; f < draft->floor_count; f++)
+	{
+		origin[1] = SDL_min(origin[1], draft->floor[f].position[1] - draft->floor[f].half_size[1]);
 	}
 	origin[0] = 0.5f * (minimum[0] + maximum[0]);
 	origin[2] = 0.5f * (minimum[1] + maximum[1]);
@@ -1419,17 +1438,18 @@ bool wb_build_save(wb_build_t *build, const wb_world_t *world, const char *name)
 		// (a box: its half sizes; a log: its two radii and its half length)
 		if (piece->kind.shape == WB_SHAPE_LOG)
 		{
-			SDL_IOprintf(saving.file, "%.4f %.4f %.4f\n", (double)(0.5f * size[1]), (double)(0.5f * size[2]), (double)(0.5f * size[0]));
+			SDL_IOprintf(saving.file, "%.4f %.4f %.4f", (double)(0.5f * size[1]), (double)(0.5f * size[2]), (double)(0.5f * size[0]));
 		}
 		else if (piece->detail[2] > piece->detail[0])
 		{
-			SDL_IOprintf(saving.file, "%.4f %.4f %.4f, detail %.5f %.5f %.5f %.5f\n", (double)(0.5f * size[0]), (double)(0.5f * size[1]),
+			SDL_IOprintf(saving.file, "%.4f %.4f %.4f, detail %.5f %.5f %.5f %.5f", (double)(0.5f * size[0]), (double)(0.5f * size[1]),
 				(double)(0.5f * size[2]), (double)piece->detail[0], (double)piece->detail[1], (double)piece->detail[2], (double)piece->detail[3]);
 		}
 		else
 		{
-			SDL_IOprintf(saving.file, "%.4f %.4f %.4f\n", (double)(0.5f * size[0]), (double)(0.5f * size[1]), (double)(0.5f * size[2]));
+			SDL_IOprintf(saving.file, "%.4f %.4f %.4f", (double)(0.5f * size[0]), (double)(0.5f * size[1]), (double)(0.5f * size[2]));
 		}
+		SDL_IOprintf(saving.file, piece->look > 0 ? ", look %d\n" : "\n", piece->look);
 	}
 	SDL_IOprintf(saving.file, "\n[links]\n");
 	find_links(&build->draft, world, link_saved, &saving);
@@ -1462,6 +1482,19 @@ bool wb_build_save(wb_build_t *build, const wb_world_t *world, const char *name)
 				(double)panel->rotation[1], (double)panel->rotation[2], (double)panel->rotation[3], (double)panel->half_size[0],
 				(double)panel->half_size[1], (double)panel->thickness);
 		}
+	}
+	if (build->draft.floor_count > 0)
+	{
+		SDL_IOprintf(saving.file, "\n[floor]\n");
+	}
+	for (int f = 0; f < build->draft.floor_count; f++)
+	{
+		const wreck_file_slab_t *slab = &build->draft.floor[f];
+
+		SDL_IOprintf(saving.file, "slab = %.4f %.4f %.4f, %.6f %.6f %.6f %.6f, %.4f %.4f %.4f\n", (double)(slab->position[0] - saving.origin[0]),
+			(double)(slab->position[1] - saving.origin[1]), (double)(slab->position[2] - saving.origin[2]), (double)slab->rotation[0],
+			(double)slab->rotation[1], (double)slab->rotation[2], (double)slab->rotation[3], (double)slab->half_size[0], (double)slab->half_size[1],
+			(double)slab->half_size[2]);
 	}
 	if (build->draft.looks[0] != '\0')
 	{
@@ -1518,6 +1551,22 @@ static bool read_construction_key(void *user, const char *section, const char *k
 	float numbers[10];
 	int count;
 
+	if (SDL_strcmp(section, "floor") == 0 && SDL_strcmp(key, "slab") == 0)
+	{
+		wreck_file_slab_t *slab;
+
+		if (loading->draft->floor_count >= WRECK_FILE_SLABS_MAX || read_numbers(value, numbers, 10) != 10)
+		{
+			loading->skipped++;
+			return true;
+		}
+		slab = &loading->draft->floor[loading->draft->floor_count++];
+		SDL_memcpy(slab->position, numbers, sizeof(slab->position));
+		SDL_memcpy(slab->rotation, numbers + 3, sizeof(slab->rotation));
+		quaternion_normalize(slab->rotation);
+		SDL_memcpy(slab->half_size, numbers + 7, sizeof(slab->half_size));
+		return true;
+	}
 	if (SDL_strcmp(section, "looks") == 0)
 	{
 		char line[160];
@@ -1605,6 +1654,12 @@ static bool read_construction_key(void *user, const char *section, const char *k
 		piece.kind.size[1] = 2.0f * numbers[7];
 		piece.kind.size[2] = 2.0f * numbers[tapered ? 8 : 7];
 	}
+	// (a board's look: ", look N")
+	{
+		const char *look = SDL_strstr(comma, "look");
+
+		piece.look = look != NULL ? SDL_clamp(SDL_atoi(look + 4), 0, WRECK_FILE_LOOKS - 1) : 0;
+	}
 	loading->draft->pieces[loading->draft->count++] = piece;
 	return true;
 }
@@ -1620,6 +1675,7 @@ bool wb_build_load(wb_build_t *build, const wb_world_t *world, const char *path,
 	read.plaster_count = 0;
 	read.tile_count = 0;
 	read.looks[0] = '\0';
+	read.floor_count = 0;
 	loading.draft = &read;
 	loading.skipped = 0;
 	if (!wb_ini_parse_file(path, read_construction_key, &loading) || read.count == 0)
@@ -1639,6 +1695,7 @@ bool wb_build_load(wb_build_t *build, const wb_world_t *world, const char *path,
 		build->draft.plaster_count = 0;
 		build->draft.tile_count = 0;
 		SDL_strlcpy(build->draft.looks, read.looks, sizeof(build->draft.looks));
+		build->draft.floor_count = 0;
 	}
 	// (its foot's middle on the ground at the point)
 	ground = wb_world_terrain_height(world, point[0], point[2]);
@@ -1659,6 +1716,15 @@ bool wb_build_load(wb_build_t *build, const wb_world_t *world, const char *path,
 		panel->position[0] += point[0];
 		panel->position[1] += ground;
 		panel->position[2] += point[2];
+	}
+	for (int f = 0; f < read.floor_count && build->draft.floor_count < WRECK_FILE_SLABS_MAX; f++)
+	{
+		wreck_file_slab_t *slab = &build->draft.floor[build->draft.floor_count++];
+
+		*slab = read.floor[f];
+		slab->position[0] += point[0];
+		slab->position[1] += ground;
+		slab->position[2] += point[2];
 	}
 	first = build->draft.count;
 	for (int p = 0; p < read.count; p++)

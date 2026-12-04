@@ -10,83 +10,34 @@
 #include "wreck_file.h"
 #include "wreck_mesh.h"
 
-// [looks]' prefixes: the materials', then the timber's
-static const char *const LOOK_NAMES[WRECKS_LOOKS] = { "wood", "brick", "glass", "timber" };
-
-// ---------------------------------------------------------------------------
-// The settings
-
-static void default_looks(wrecks_t *wrecks)
+// [looks]' keys for the atlas' columns (a building's own too): its boards'
+// two woods, its beams' and logs' timber, its stones'
+static bool set_column_key(int columns[WRECKS_COLUMN_ROLES], const char *key, const char *value)
 {
-	// (WreckingBall's: the boards carved oak, the beams and logs the
-	// houses' timber)
-	SDL_strlcpy(wrecks->looks[WRECK_MATERIAL_WOOD].albedo, "props/textures/carved_oak_color.png", sizeof(wrecks->looks[0].albedo));
-	SDL_strlcpy(wrecks->looks[WRECK_MATERIAL_WOOD].normal, "props/textures/carved_oak_normal.png", sizeof(wrecks->looks[0].normal));
-	SDL_strlcpy(wrecks->looks[WRECK_MATERIAL_WOOD].orm, "props/textures/carved_oak_arm.png", sizeof(wrecks->looks[0].orm));
-	wrecks->looks[WRECK_MATERIAL_WOOD].texture_meters = 1.0f;
-	SDL_strlcpy(wrecks->looks[WRECKS_LOOK_TIMBER].albedo, "props/textures/house_timber_color.png", sizeof(wrecks->looks[0].albedo));
-	SDL_strlcpy(wrecks->looks[WRECKS_LOOK_TIMBER].normal, "props/textures/house_timber_normal.png", sizeof(wrecks->looks[0].normal));
-	SDL_strlcpy(wrecks->looks[WRECKS_LOOK_TIMBER].orm, "props/textures/house_timber_arm.png", sizeof(wrecks->looks[0].orm));
-	wrecks->looks[WRECKS_LOOK_TIMBER].texture_meters = 1.0f;
-	// (the plinth's stones: granite, even grained, no stones drawn in it, the
-	// pieces' own edges are the courses)
-	SDL_strlcpy(wrecks->looks[WRECK_MATERIAL_BRICK].albedo, "props/textures/granite_color.png", sizeof(wrecks->looks[0].albedo));
-	SDL_strlcpy(wrecks->looks[WRECK_MATERIAL_BRICK].normal, "props/textures/granite_normal.png", sizeof(wrecks->looks[0].normal));
-	SDL_strlcpy(wrecks->looks[WRECK_MATERIAL_BRICK].orm, "props/textures/granite_arm.png", sizeof(wrecks->looks[0].orm));
-	wrecks->looks[WRECK_MATERIAL_BRICK].texture_meters = 1.0f;
-	wrecks->looks[WRECK_MATERIAL_GLASS].albedo[0] = '\0';
-	wrecks->looks[WRECK_MATERIAL_GLASS].normal[0] = '\0';
-	wrecks->looks[WRECK_MATERIAL_GLASS].orm[0] = '\0';
-	wrecks->looks[WRECK_MATERIAL_GLASS].texture_meters = 1.0f;
-}
-
-// One of the [looks] keys (MATERIAL_albedo, _normal, _orm, _meters,
-// _turned) into these looks; false if it is not one
-static bool set_look_key(wrecks_look_t looks[WRECKS_LOOKS], const char *key, const char *value)
-{
-	for (int m = 0; m < WRECKS_LOOKS; m++)
+	if (SDL_strcmp(key, "wood_columns") == 0)
 	{
-		size_t length = SDL_strlen(LOOK_NAMES[m]);
-		wrecks_look_t *look = &looks[m];
-		const char *rest;
+		char *end;
+		long first = SDL_strtol(value, &end, 10);
+		long second = SDL_strtol(end, NULL, 10);
 
-		if (SDL_strncmp(key, LOOK_NAMES[m], length) != 0 || key[length] != '_')
-		{
-			continue;
-		}
-		rest = key + length + 1;
-		if (SDL_strcmp(rest, "albedo") == 0)
-		{
-			SDL_strlcpy(look->albedo, value, sizeof(look->albedo));
-			return true;
-		}
-		if (SDL_strcmp(rest, "normal") == 0)
-		{
-			SDL_strlcpy(look->normal, value, sizeof(look->normal));
-			return true;
-		}
-		if (SDL_strcmp(rest, "orm") == 0)
-		{
-			SDL_strlcpy(look->orm, value, sizeof(look->orm));
-			return true;
-		}
-		if (SDL_strcmp(rest, "meters") == 0)
-		{
-			bool read = ini_value_to_float(value, &look->texture_meters);
+		columns[WRECKS_COLUMN_WOOD] = SDL_clamp((int)first, 0, WRECK_MESH_ATLAS_COLUMNS - 1);
+		// (one only: both looks the same)
+		columns[WRECKS_COLUMN_WOOD_SECOND] = end != value && *end != '\0' ? SDL_clamp((int)second, 0, WRECK_MESH_ATLAS_COLUMNS - 1)
+			: columns[WRECKS_COLUMN_WOOD];
+		return true;
+	}
+	if (SDL_strcmp(key, "timber_column") == 0 || SDL_strcmp(key, "stone_column") == 0)
+	{
+		int role = key[0] == 't' ? WRECKS_COLUMN_TIMBER : WRECKS_COLUMN_STONE;
 
-			look->texture_meters = SDL_max(look->texture_meters, 0.05f);
-			return read;
-		}
-		if (SDL_strcmp(rest, "turned") == 0)
-		{
-			return ini_value_to_bool(value, &look->turned);
-		}
+		columns[role] = SDL_clamp(SDL_atoi(value), 0, WRECK_MESH_ATLAS_COLUMNS - 1);
+		return true;
 	}
 	return false;
 }
 
-// [looks]: wood_albedo, wood_normal, wood_orm, wood_meters, wood_turned (and brick_,
-// glass_), fragment_seconds; [cuts]: step_meters, vanish_meters; [plaster] and
+// [looks]: wood_columns, timber_column, stone_column, board_gap,
+// fragment_seconds (the rest, the atlas' sources, WreckingBall's); [cuts]: step_meters, vanish_meters; [plaster] and
 // [tiles] (plaster.h, roof_tiles.h); [plants] impulse; every other section
 // is the model's
 static bool read_settings_key(void *user, const char *section, const char *key, const char *value)
@@ -209,15 +160,20 @@ static bool read_settings_key(void *user, const char *section, const char *key, 
 	}
 	if (SDL_strcmp(section, "looks") == 0)
 	{
-		return set_look_key(wrecks->looks, key, value);
+		set_column_key(wrecks->columns, key, value);
+		return true;
+	}
+	if (SDL_strcmp(section, "atlas") == 0)
+	{
+		return true;
 	}
 	return wreck_settings_set(&wrecks->settings, section, key, value);
 }
 
-// A building's file's own [looks] key (over a copy of the game's)
+// A building's file's own [looks] key (over a copy of the game's columns)
 static void building_look_key(void *user, const char *key, const char *value)
 {
-	if (!set_look_key(user, key, value))
+	if (!set_column_key(user, key, value))
 	{
 		SDL_Log("Wrecks: a building's [looks]: no key %s", key);
 	}
@@ -227,7 +183,12 @@ void wrecks_initialize(wrecks_t *wrecks)
 {
 	SDL_zerop(wrecks);
 	wreck_settings_default(&wrecks->settings);
-	default_looks(wrecks);
+	// (the atlas' columns as data/wreck.ini's [atlas] lays them: carved oak,
+	// hewn dark wood, the houses' timber, granite)
+	wrecks->columns[WRECKS_COLUMN_WOOD] = 0;
+	wrecks->columns[WRECKS_COLUMN_WOOD_SECOND] = 0;
+	wrecks->columns[WRECKS_COLUMN_TIMBER] = 2;
+	wrecks->columns[WRECKS_COLUMN_STONE] = 3;
 	wrecks->cut_step_meters = 0.1f;
 	wrecks->vanish_meters = 0.1f;
 	plaster_settings_default(&wrecks->plaster);
@@ -262,10 +223,6 @@ void wrecks_initialize(wrecks_t *wrecks)
 	{
 		SDL_Log("Wrecks: no data/wreck.ini, the model's own numbers");
 	}
-	for (int m = 0; m < WRECKS_LOOKS; m++)
-	{
-		wrecks->looks[m].texture_meters = SDL_max(wrecks->looks[m].texture_meters, 0.05f);
-	}
 	wrecks->cut_step_meters = SDL_clamp(wrecks->cut_step_meters, 0.02f, 10.0f);
 	wrecks->vanish_meters = SDL_max(wrecks->vanish_meters, 0.0f);
 }
@@ -273,21 +230,26 @@ void wrecks_initialize(wrecks_t *wrecks)
 // ---------------------------------------------------------------------------
 // The pieces' models
 
-static object_material_t material_of(objects_t *objects, const wrecks_look_t *look, wreck_material_t which)
+// The material a piece's model is drawn with: the wreck atlas
+// (textures/wreck_atlas_*: wood and stone), or glass's plain color
+static object_material_t material_of(objects_t *objects, wreck_material_t which)
 {
 	object_material_t material;
 
 	SDL_zero(material);
-	material.texture = look->albedo[0] != '\0' ? object_texture_cache_get(&objects->textures, look->albedo, false) : NULL;
+	if (which != WRECK_MATERIAL_GLASS)
+	{
+		material.texture = object_texture_cache_get(&objects->textures, "textures/wreck_atlas_color.png", false);
+		material.normal_texture = object_texture_cache_get(&objects->textures, "textures/wreck_atlas_normal.png", true);
+		material.orm_texture = object_texture_cache_get(&objects->textures, "textures/wreck_atlas_arm.png", true);
+	}
 	if (material.texture == NULL)
 	{
-		// (glass, or a texture that is not there: a plain color)
+		// (glass, or no atlas baked: a plain color)
 		static const uint8_t colors[WRECK_MATERIAL_COUNT][4] = { { 140, 100, 65, 255 }, { 150, 70, 50, 255 }, { 160, 190, 200, 255 } };
 
 		material.texture = object_texture_solid(colors[which]);
 	}
-	material.normal_texture = look->normal[0] != '\0' ? object_texture_cache_get(&objects->textures, look->normal, true) : NULL;
-	material.orm_texture = look->orm[0] != '\0' ? object_texture_cache_get(&objects->textures, look->orm, true) : NULL;
 	if (material.normal_texture == NULL)
 	{
 		material.normal_texture = object_default_texture(OBJECT_DEFAULT_NORMAL);
@@ -443,28 +405,29 @@ static void cache_type(wrecks_t *wrecks, const char *key, int type)
 // The procedural type a piece is drawn with (made now if it is the first
 // of its shape, size and material); -1 if it cannot be. half_whole: half
 // the length of the whole piece it was cut from (0: drawn as it is)
-// A piece's model's key (wreck_mesh_key's, and its look set's if not the
-// game's)
-static void piece_key(const wreck_piece_t *piece, const float half[3], float log_half_length, const float *cell, int look_set, char *key, size_t key_size)
+// The atlas' column a piece is drawn from: glass none (-1), a brick its
+// building's stone, a beam or a log its timber, a board the wood of its
+// look (its color, wreck_file.h: a cut part's its whole's)
+static int piece_column(const wrecks_building_t *building, const wreck_piece_t *piece)
 {
-	wreck_mesh_key(piece, half, log_half_length, cell, key, key_size);
-	if (look_set > 0)
+	if (piece->material == WRECK_MATERIAL_GLASS)
 	{
-		size_t length = SDL_strlen(key);
-
-		SDL_snprintf(key + length, key_size - length, "@%d", look_set);
+		return -1;
 	}
+	if (piece->material == WRECK_MATERIAL_BRICK)
+	{
+		return building->columns[WRECKS_COLUMN_STONE];
+	}
+	if (wreck_mesh_timber(piece))
+	{
+		return building->columns[WRECKS_COLUMN_TIMBER];
+	}
+	return building->columns[wreck_file_piece_look(piece->color) == 1 ? WRECKS_COLUMN_WOOD_SECOND : WRECKS_COLUMN_WOOD];
 }
 
-static int piece_type(wrecks_t *wrecks, objects_t *objects, const wreck_piece_t *piece, float half_whole, const float *cell, int look_set)
+static int piece_type(wrecks_t *wrecks, objects_t *objects, const wreck_piece_t *piece, float half_whole, const float *cell, int column)
 {
 	char key[OBJECT_MODEL_NAME_LENGTH];
-	// (wood thick every way, a beam or a log: the timber's look, its grain
-	// across its pictures; a board: the wood's, its grain down them; the
-	// building's own looks if its file gave any)
-	bool timber = wreck_mesh_timber(piece);
-	const wrecks_look_t *looks = look_set > 0 && look_set <= wrecks->look_set_count ? wrecks->look_sets[look_set - 1] : wrecks->looks;
-	const wrecks_look_t *look = &looks[timber ? WRECKS_LOOK_TIMBER : piece->material];
 	int type;
 	static wreck_mesh_t mesh;
 	object_material_t material;
@@ -485,14 +448,14 @@ static int piece_type(wrecks_t *wrecks, objects_t *objects, const wreck_piece_t 
 			half[piece->whole_axis] = drawn;
 		}
 	}
-	piece_key(piece, half, log_half_length, cell, look_set, key, sizeof(key));
+	wreck_mesh_key(piece, half, log_half_length, cell, column, key, sizeof(key));
 	type = cached_type(wrecks, objects, key);
 	if (type >= 0)
 	{
 		return type;
 	}
-	wreck_mesh_piece(&mesh, piece, half, log_half_length, cell, look->texture_meters, look->turned, wrecks->board_gap);
-	material = cell != NULL ? details_material(objects) : material_of(objects, look, piece->material);
+	wreck_mesh_piece(&mesh, piece, half, log_half_length, cell, column, wrecks->board_gap);
+	material = cell != NULL ? details_material(objects) : material_of(objects, piece->material);
 	// (a log, a felled tree's, cut anywhere: a model of its own each time,
 	// not in the shared buffers, which would be made again for each)
 	material.aged = piece->shape != WRECK_PIECE_LOG;
@@ -539,7 +502,7 @@ static void make_cut_lengths(wrecks_t *wrecks, objects_t *objects, const wrecks_
 		half[2] = piece->half_extents.z;
 		half[piece->long_axis] = 0.0f;
 		SDL_snprintf(profile_key, sizeof(profile_key), "%d:%.3f:%.3f:%.3f@%d", piece->material, (double)half[0], (double)half[1], (double)half[2],
-			building->look_set);
+			piece_column(building, piece));
 		for (const char *c = profile_key; *c != '\0'; c++)
 		{
 			hash = (hash ^ (uint8_t)*c) * 16777619u;
@@ -565,7 +528,7 @@ static void make_cut_lengths(wrecks_t *wrecks, objects_t *objects, const wrecks_
 			float probe[3] = { piece->half_extents.x, piece->half_extents.y, piece->half_extents.z };
 
 			probe[piece->long_axis] = step_half_length(wrecks, shortest);
-			piece_key(piece, probe, piece->half_length, NULL, building->look_set, key, sizeof(key));
+			wreck_mesh_key(piece, probe, piece->half_length, NULL, piece_column(building, piece), key, sizeof(key));
 			if (cached_type(wrecks, objects, key) < 0)
 			{
 				wrecks->profiles[profile].steps_made = shortest - 1;
@@ -586,7 +549,7 @@ static void make_cut_lengths(wrecks_t *wrecks, objects_t *objects, const wrecks_
 			wreck_piece_t cut = *piece;
 
 			(&cut.half_extents.x)[piece->long_axis] = step_half_length(wrecks, steps);
-			if (piece_type(wrecks, objects, &cut, 0.0f, NULL, building->look_set) >= 0)
+			if (piece_type(wrecks, objects, &cut, 0.0f, NULL, piece_column(building, piece)) >= 0)
 			{
 				made++;
 			}
@@ -1130,8 +1093,96 @@ static void look_at_water(wrecks_t *wrecks, wrecks_building_t *building)
 	}
 }
 
+// A building's floor ([floor]: stone slabs, placed): one static body of
+// their boxes at its foot (no user data: met as the ground is), and an
+// object of each, from the atlas' stone
+static void make_floor(wrecks_t *wrecks, wrecks_building_t *building, b3WorldId world, objects_t *objects, const terrain_t *terrain,
+	const wreck_file_slab_t *slabs, int slab_count)
+{
+	b3BodyDef body_definition = b3DefaultBodyDef();
+	b3ShapeDef shape_definition = b3DefaultShapeDef();
+	float map_meters = terrain != NULL ? (float)terrain->size * terrain->cell_size_meters : 0.0f;
+
+	building->floor_body = b3_nullBodyId;
+	building->floor_count = 0;
+	if (slab_count <= 0)
+	{
+		return;
+	}
+	body_definition.type = b3_staticBody;
+	body_definition.position = (b3Vec3){ building->origin[0], building->origin[1], building->origin[2] };
+	building->floor_body = b3CreateBody(world, &body_definition);
+	shape_definition.baseMaterial.friction = 0.8f;
+	for (int s = 0; s < slab_count && s < WRECKS_FLOOR_SLABS_MAX; s++)
+	{
+		const wreck_file_slab_t *slab = &slabs[s];
+		b3Transform place;
+		b3BoxHull hull = b3MakeBoxHull(slab->half_size[0], slab->half_size[1], slab->half_size[2]);
+		char key[OBJECT_MODEL_NAME_LENGTH];
+		int type;
+		int index;
+		int column = building->columns[WRECKS_COLUMN_STONE];
+
+		place.p = (b3Vec3){ slab->position[0] - building->origin[0], slab->position[1] - building->origin[1], slab->position[2] - building->origin[2] };
+		place.q = (b3Quat){ { slab->rotation[0], slab->rotation[1], slab->rotation[2] }, slab->rotation[3] };
+		b3CreateTransformedHullShape(building->floor_body, &shape_definition, &hull.base, place, b3Vec3_one);
+		if (objects == NULL || slab->position[0] < 0.0f || slab->position[2] < 0.0f || slab->position[0] >= map_meters
+			|| slab->position[2] >= map_meters)
+		{
+			continue;
+		}
+		// (its model: one of its size and stone, made the first time)
+		SDL_snprintf(key, sizeof(key), "wreck:slab:%.3f:%.3f:%.3f:c%d", (double)slab->half_size[0], (double)slab->half_size[1],
+			(double)slab->half_size[2], column);
+		type = cached_type(wrecks, objects, key);
+		if (type < 0)
+		{
+			static wreck_mesh_slab_t mesh;
+			object_material_t material = material_of(objects, WRECK_MATERIAL_BRICK);
+
+			wreck_mesh_slab(&mesh, slab->half_size, column);
+			type = objects_procedural_type(objects, key, mesh.vertices, mesh.tangents, (uint32_t)mesh.vertex_count, mesh.indices,
+				(uint32_t)mesh.index_count, &material);
+			cache_type(wrecks, key, type);
+		}
+		if (type < 0 || !objects_add(objects, terrain, type, slab->position[0], slab->position[2], 0.0f, 1.0f, -1))
+		{
+			continue;
+		}
+		index = objects->instance_count - 1;
+		objects_set_free(objects, index, true);
+		objects->instances[index].x = slab->position[0];
+		objects->instances[index].y = slab->position[1];
+		objects->instances[index].z = slab->position[2];
+		SDL_memcpy(objects->instances[index].rotation, slab->rotation, sizeof(float) * 4);
+		objects_touch(objects, index);
+		building->floor_objects[building->floor_count++] = objects->instances[index].id;
+	}
+}
+
+// A building's floor taken away: its slabs' objects and its body
+static void free_floor(wrecks_building_t *building, objects_t *objects)
+{
+	for (int s = 0; s < building->floor_count && objects != NULL; s++)
+	{
+		int index = objects_find_id(objects, building->floor_objects[s]);
+
+		if (index >= 0)
+		{
+			objects_kill(objects, index);
+		}
+	}
+	building->floor_count = 0;
+	if (b3Body_IsValid(building->floor_body))
+	{
+		b3DestroyBody(building->floor_body);
+	}
+	building->floor_body = b3_nullBodyId;
+}
+
 static void free_building(wrecks_building_t *building, objects_t *objects)
 {
+	free_floor(building, objects);
 	if (objects != NULL)
 	{
 		take_objects(building, objects);
@@ -1173,6 +1224,10 @@ static void free_remains(wrecks_t *wrecks, objects_t *objects)
 				b3DestroyBody(remains->bodies[n]);
 			}
 		}
+		if (b3Body_IsValid(remains->floor_body))
+		{
+			b3DestroyBody(remains->floor_body);
+		}
 		plaster_free(remains->plaster);
 		roof_tiles_free(remains->tiles);
 		SDL_free(remains->objects);
@@ -1213,7 +1268,7 @@ static void bury_building(wrecks_t *wrecks, wrecks_building_t *building, objects
 		{
 			remains = &wrecks->remains[wrecks->remains_count];
 			SDL_zerop(remains);
-			remains->objects = SDL_malloc(sizeof(int) * WRECK_PIECES_MAX);
+			remains->objects = SDL_malloc(sizeof(int) * (WRECK_PIECES_MAX + WRECKS_FLOOR_SLABS_MAX));
 			remains->bodies = kind == WRECK_FILE_REMAINS_SOLID ? SDL_malloc(sizeof(b3BodyId) * WRECK_PIECES_MAX) : NULL;
 			if (remains->objects == NULL || (kind == WRECK_FILE_REMAINS_SOLID && remains->bodies == NULL))
 			{
@@ -1244,6 +1299,14 @@ static void bury_building(wrecks_t *wrecks, wrecks_building_t *building, objects
 		{
 			remains->body_count = wreck_model_release_bodies(building->model, remains->bodies, WRECK_PIECES_MAX);
 		}
+		// (its floor stays as it was, solid: it never broke)
+		for (int f = 0; f < building->floor_count; f++)
+		{
+			remains->objects[remains->object_count++] = (int)building->floor_objects[f];
+		}
+		building->floor_count = 0;
+		remains->floor_body = building->floor_body;
+		building->floor_body = b3_nullBodyId;
 		remains->plaster = building->plaster;
 		remains->tiles = building->tiles;
 		building->plaster = NULL;
@@ -1330,30 +1393,11 @@ int wrecks_place_at(wrecks_t *wrecks, b3WorldId world, objects_t *objects, const
 	SDL_snprintf(relative_path, sizeof(relative_path), "wrecks/%s.wreck", name);
 	text = file_io_load_data_file(relative_path, NULL);
 	read = text != NULL && wreck_file_read_text(text, building->model, origin, turn, scale, &unread_lines);
-	// (its own looks, if its file gives any: one of the sets, the same
-	// ones shared)
-	building->look_set = 0;
+	// (its own columns of the atlas, if its file gives any: else the game's)
+	SDL_memcpy(building->columns, wrecks->columns, sizeof(building->columns));
 	if (read)
 	{
-		static wrecks_look_t own[WRECKS_LOOKS];
-
-		SDL_memcpy(own, wrecks->looks, sizeof(own));
-		wreck_file_read_looks_text(text, building_look_key, own);
-		if (SDL_memcmp(own, wrecks->looks, sizeof(own)) != 0)
-		{
-			for (int set = 0; set < wrecks->look_set_count && building->look_set == 0; set++)
-			{
-				if (SDL_memcmp(own, wrecks->look_sets[set], sizeof(own)) == 0)
-				{
-					building->look_set = set + 1;
-				}
-			}
-			if (building->look_set == 0 && wrecks->look_set_count < WRECKS_LOOK_SETS_MAX)
-			{
-				SDL_memcpy(wrecks->look_sets[wrecks->look_set_count], own, sizeof(own));
-				building->look_set = ++wrecks->look_set_count;
-			}
-		}
+		wreck_file_read_looks_text(text, building_look_key, building->columns);
 	}
 	if (!read || building->model->piece_count == 0)
 	{
@@ -1424,6 +1468,13 @@ int wrecks_place_at(wrecks_t *wrecks, b3WorldId world, objects_t *objects, const
 			}
 		}
 		SDL_free(details);
+	}
+	// Its floor: stone slabs, a static body of them
+	{
+		wreck_file_slab_t slabs[WRECKS_FLOOR_SLABS_MAX];
+		int slab_count = wreck_file_read_floor_text(text, origin, turn, scale, slabs, WRECKS_FLOOR_SLABS_MAX);
+
+		make_floor(wrecks, building, world, objects, terrain, slabs, slab_count);
 	}
 	SDL_free(text);
 	// Its own mesh, if it has one beside it: drawn instead of its pieces
@@ -2114,7 +2165,7 @@ void wrecks_update_objects(wrecks_t *wrecks, objects_t *objects, const terrain_t
 				// somewhere else in its body (its object of its new size)
 				if (resized && index >= 0)
 				{
-					int type = piece_type(wrecks, objects, piece, building->piece_whole[p], piece_cell(building, p), building->look_set);
+					int type = piece_type(wrecks, objects, piece, building->piece_whole[p], piece_cell(building, p), piece_column(building, piece));
 
 					// (drawn at one of a few lengths: often still the same)
 					if (type >= 0 && type != objects->instances[index].type)
@@ -2129,7 +2180,7 @@ void wrecks_update_objects(wrecks_t *wrecks, objects_t *objects, const terrain_t
 			if (index < 0)
 			{
 				uint64_t start = SDL_GetPerformanceCounter();
-				int type = piece_type(wrecks, objects, piece, building->piece_whole[p], piece_cell(building, p), building->look_set);
+				int type = piece_type(wrecks, objects, piece, building->piece_whole[p], piece_cell(building, p), piece_column(building, piece));
 				double milliseconds = 1000.0 * (double)(SDL_GetPerformanceCounter() - start) / (double)SDL_GetPerformanceFrequency();
 
 				if (milliseconds >= 2.0)

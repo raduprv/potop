@@ -57,6 +57,7 @@ typedef struct
 	float position[3];
 	float rotation[4];                 // a quaternion: x, y, z, w
 	float detail[4];                   // a box drawn with a cell of the details atlas: u0 v0 u1 v1 (wreck_file.h); all 0: none
+	int look;                          // a board's: which of its building's two woods (wreck_file.h: ", look N")
 } wb_draft_piece_t;
 
 typedef struct
@@ -67,6 +68,8 @@ typedef struct
 	int plaster_count;
 	wreck_file_plaster_t tiles[WB_DRAFT_TILES_MAX]; // tiled slopes, the same
 	int tile_count;
+	wreck_file_slab_t floor[WRECK_FILE_SLABS_MAX]; // its floor's stone slabs ([floor]), in the world
+	int floor_count;
 	char looks[512]; // its own looks ([looks]: "key = value" lines, as the game's data/wreck.ini; empty: the game's)
 } wb_draft_t;
 

@@ -10,23 +10,26 @@
 #include "object_format.h"
 #include "plaster.h"
 #include "roof_tiles.h"
+#include "wb_atlas.h"
 #include "wb_ini.h"
 #include "wb_tile_rows.h"
 #include "wreck.h"
 #include "wreck_file.h"
 #include "wreck_mesh.h"
 
-// [looks]' prefixes, as the game's (wrecks.c): the materials', the timber's
-#define LOOK_TIMBER 3
-#define LOOK_COUNT 4
-static const char *const LOOK_NAMES[LOOK_COUNT] = { "wood", "brick", "glass", "timber" };
+// The atlas' columns a building's pieces are drawn from, as the game's
+// (wrecks.h: WRECKS_COLUMN_*)
+#define COLUMN_WOOD 0
+#define COLUMN_WOOD_SECOND 1
+#define COLUMN_TIMBER 2
+#define COLUMN_STONE 3
+#define COLUMN_ROLES 4
 
 // The shell's materials, in the order written
 typedef enum
 {
-	SHELL_BOARDS,
-	SHELL_TIMBER,
-	SHELL_BRICK,
+	SHELL_WOOD,
+	SHELL_STONE,
 	SHELL_GLASS,
 	SHELL_DETAILS,
 	SHELL_PLASTER,
@@ -37,7 +40,7 @@ typedef enum
 	SHELL_MATERIALS
 } shell_material_t;
 
-static const char *const SHELL_MATERIAL_NAMES[SHELL_MATERIALS] = { "boards", "timber", "brick", "glass", "details", "plaster", "tiles", "shingles", "ridge",
+static const char *const SHELL_MATERIAL_NAMES[SHELL_MATERIALS] = { "wood", "stone", "glass", "details", "plaster", "tiles", "shingles", "ridge",
 	"collision" };
 
 // The pictures the game puts on its plaster and tiles (wreck_looks.c), and
@@ -47,6 +50,8 @@ static const char *const PLASTER_TEXTURES[4] = { "props/textures/house_plaster_s
 // (the tiles' and the shingles' sheets: their baked pictures, wb_tile_rows.c)
 // (the ridge's tiles: the terracotta pictures themselves, as the game's)
 static const char *const RIDGE_TEXTURES[4] = { "textures/terracotta.png", "textures/terracotta_normal.png", "textures/terracotta_arm.png", "" };
+// (wood and stone: the wreck atlas, wb_atlas.c)
+static const char *const ATLAS_TEXTURES[4] = { "textures/wreck_atlas_color.png", "textures/wreck_atlas_normal.png", "textures/wreck_atlas_arm.png", "" };
 static const char *const DETAIL_TEXTURES[4] = { "props/textures/house_details_color.png", "props/textures/house_details_normal.png",
 	"props/textures/house_details_arm.png", "props/textures/house_details_emissive.png" };
 
@@ -68,16 +73,7 @@ static const char *const DETAIL_TEXTURES[4] = { "props/textures/house_details_co
 
 typedef struct
 {
-	char albedo[SHELL_PATH_LENGTH];
-	char normal[SHELL_PATH_LENGTH];
-	char orm[SHELL_PATH_LENGTH];
-	float texture_meters;
-	bool turned; // the pictures' grain across them (turned in drawing)
-} shell_look_t;
-
-typedef struct
-{
-	shell_look_t looks[LOOK_COUNT];
+	int columns[COLUMN_ROLES];         // the game's, then the building's own ([looks])
 	float board_gap;
 	plaster_settings_t plaster;
 	roof_tiles_settings_t tiles;
@@ -135,62 +131,38 @@ typedef struct
 
 static void default_settings(shell_settings_t *settings)
 {
-	// (as the game's wrecks.c default_looks)
-	static const char *const albedos[LOOK_COUNT] = { "props/textures/carved_oak_color.png", "props/textures/granite_color.png", "",
-		"props/textures/house_timber_color.png" };
-	static const char *const normals[LOOK_COUNT] = { "props/textures/carved_oak_normal.png", "props/textures/granite_normal.png", "",
-		"props/textures/house_timber_normal.png" };
-	static const char *const orms[LOOK_COUNT] = { "props/textures/carved_oak_arm.png", "props/textures/granite_arm.png", "",
-		"props/textures/house_timber_arm.png" };
-
+	// (as the game's wrecks.c)
 	SDL_zerop(settings);
-	for (int l = 0; l < LOOK_COUNT; l++)
-	{
-		SDL_strlcpy(settings->looks[l].albedo, albedos[l], sizeof(settings->looks[l].albedo));
-		SDL_strlcpy(settings->looks[l].normal, normals[l], sizeof(settings->looks[l].normal));
-		SDL_strlcpy(settings->looks[l].orm, orms[l], sizeof(settings->looks[l].orm));
-		settings->looks[l].texture_meters = 1.0f;
-	}
+	settings->columns[COLUMN_WOOD] = 0;
+	settings->columns[COLUMN_WOOD_SECOND] = 0;
+	settings->columns[COLUMN_TIMBER] = 2;
+	settings->columns[COLUMN_STONE] = 3;
 	settings->board_gap = 0.008f;
 	plaster_settings_default(&settings->plaster);
 	roof_tiles_settings_default(&settings->tiles);
 }
 
-// One look key (wood_albedo, wood_meters, wood_turned, ...: data/wreck.ini's
-// [looks], or a building's own in its .wreck)
+// One [looks] key for the atlas' columns (data/wreck.ini's, or a
+// building's own in its .wreck): wood_columns, timber_column, stone_column
 static void set_look_key(shell_settings_t *settings, const char *key, const char *value)
 {
-	for (int l = 0; l < LOOK_COUNT; l++)
+	if (SDL_strcmp(key, "wood_columns") == 0)
 	{
-		size_t prefix = SDL_strlen(LOOK_NAMES[l]);
-		shell_look_t *look = &settings->looks[l];
-		const char *rest;
+		char *end;
+		long first = SDL_strtol(value, &end, 10);
+		long second = SDL_strtol(end, NULL, 10);
 
-		if (SDL_strncmp(key, LOOK_NAMES[l], prefix) != 0 || key[prefix] != '_')
-		{
-			continue;
-		}
-		rest = key + prefix + 1;
-		if (SDL_strcmp(rest, "albedo") == 0)
-		{
-			SDL_strlcpy(look->albedo, value, sizeof(look->albedo));
-		}
-		else if (SDL_strcmp(rest, "normal") == 0)
-		{
-			SDL_strlcpy(look->normal, value, sizeof(look->normal));
-		}
-		else if (SDL_strcmp(rest, "orm") == 0)
-		{
-			SDL_strlcpy(look->orm, value, sizeof(look->orm));
-		}
-		else if (SDL_strcmp(rest, "meters") == 0)
-		{
-			look->texture_meters = SDL_max((float)SDL_atof(value), 0.05f);
-		}
-		else if (SDL_strcmp(rest, "turned") == 0)
-		{
-			look->turned = SDL_atoi(value) != 0;
-		}
+		settings->columns[COLUMN_WOOD] = SDL_clamp((int)first, 0, WRECK_MESH_ATLAS_COLUMNS - 1);
+		settings->columns[COLUMN_WOOD_SECOND] = end != value && *end != '\0' ? SDL_clamp((int)second, 0, WRECK_MESH_ATLAS_COLUMNS - 1)
+			: settings->columns[COLUMN_WOOD];
+	}
+	else if (SDL_strcmp(key, "timber_column") == 0)
+	{
+		settings->columns[COLUMN_TIMBER] = SDL_clamp(SDL_atoi(value), 0, WRECK_MESH_ATLAS_COLUMNS - 1);
+	}
+	else if (SDL_strcmp(key, "stone_column") == 0)
+	{
+		settings->columns[COLUMN_STONE] = SDL_clamp(SDL_atoi(value), 0, WRECK_MESH_ATLAS_COLUMNS - 1);
 	}
 }
 
@@ -339,7 +311,11 @@ static void add_piece(shell_t *shell, const wreck_model_t *model, int piece_inde
 	float center[3] = { place.p.x, place.p.y, place.p.z };
 	float half[3] = { piece->half_extents.x, piece->half_extents.y, piece->half_extents.z };
 	bool timber = wreck_mesh_timber(piece);
-	const shell_look_t *look = &shell->settings.looks[timber ? LOOK_TIMBER : piece->material];
+	// (its column, as the game's wrecks.c piece_column)
+	int column = piece->material == WRECK_MATERIAL_GLASS ? -1
+		: piece->material == WRECK_MATERIAL_BRICK ? shell->settings.columns[COLUMN_STONE]
+		: timber ? shell->settings.columns[COLUMN_TIMBER]
+		: shell->settings.columns[wreck_file_piece_look(piece->color) == 1 ? COLUMN_WOOD_SECOND : COLUMN_WOOD];
 	static wreck_mesh_t mesh;
 
 	shell->adding_minor = false;
@@ -361,13 +337,13 @@ static void add_piece(shell_t *shell, const wreck_model_t *model, int piece_inde
 	}
 	else if (piece->material == WRECK_MATERIAL_WOOD)
 	{
-		shell->adding_material = timber ? SHELL_TIMBER : SHELL_BOARDS;
+		shell->adding_material = SHELL_WOOD;
 	}
 	else
 	{
-		shell->adding_material = piece->material == WRECK_MATERIAL_BRICK ? SHELL_BRICK : SHELL_GLASS;
+		shell->adding_material = piece->material == WRECK_MATERIAL_BRICK ? SHELL_STONE : SHELL_GLASS;
 	}
-	wreck_mesh_piece(&mesh, piece, half, piece->half_length, cell, look->texture_meters, look->turned, shell->settings.board_gap);
+	wreck_mesh_piece(&mesh, piece, half, piece->half_length, cell, column, shell->settings.board_gap);
 	for (int i = 0; i + 2 < mesh.index_count; i += 3)
 	{
 		object_file_vertex_t corners[3];
@@ -384,6 +360,41 @@ static void add_piece(shell_t *shell, const wreck_model_t *model, int piece_inde
 			corners[c].position[2] = center[2] + moved[2];
 			rotate_vector(rotation, source + 3, corners[c].normal);
 			rotate_vector(rotation, tangent, corners[c].tangent);
+			corners[c].tangent[3] = tangent[3];
+			corners[c].uv[0] = source[6];
+			corners[c].uv[1] = source[7];
+		}
+		add_candidate(shell, corners);
+	}
+}
+
+// A floor slab as the game draws it (wrecks.c: its stone column, its mesh
+// in strips), its box in the collision
+static void add_slab(shell_t *shell, const wreck_file_slab_t *slab)
+{
+	static wreck_mesh_slab_t mesh;
+
+	shell->adding_minor = false;
+	shell->adding_sheet = false;
+	add_box(shell, slab->position, slab->rotation, slab->half_size, true);
+	shell->adding_material = SHELL_STONE;
+	wreck_mesh_slab(&mesh, slab->half_size, shell->settings.columns[COLUMN_STONE]);
+	for (int i = 0; i + 2 < mesh.index_count; i += 3)
+	{
+		object_file_vertex_t corners[3];
+
+		for (int c = 0; c < 3; c++)
+		{
+			const float *source = &mesh.vertices[mesh.indices[i + c] * 8];
+			const float *tangent = &mesh.tangents[mesh.indices[i + c] * 4];
+			float moved[3];
+
+			rotate_vector(slab->rotation, source, moved);
+			corners[c].position[0] = slab->position[0] + moved[0];
+			corners[c].position[1] = slab->position[1] + moved[1];
+			corners[c].position[2] = slab->position[2] + moved[2];
+			rotate_vector(slab->rotation, source + 3, corners[c].normal);
+			rotate_vector(slab->rotation, tangent, corners[c].tangent);
 			corners[c].tangent[3] = tangent[3];
 			corners[c].uv[0] = source[6];
 			corners[c].uv[1] = source[7];
@@ -889,7 +900,7 @@ static float weathering_kind(int material)
 {
 	switch (material)
 	{
-	case SHELL_BRICK:
+	case SHELL_STONE:
 		return OBJECT_WEATHERING_STONE;
 	case SHELL_PLASTER:
 		return OBJECT_WEATHERING_PLASTER;
@@ -992,23 +1003,16 @@ static void put_collision(written_mesh_t *mesh, const shell_t *shell)
 // the tiles', the details')
 static void material_textures(const shell_settings_t *settings, int material, const char *textures[4])
 {
-	const shell_look_t *look = NULL;
-
+	(void)settings;
 	textures[0] = textures[1] = textures[2] = textures[3] = "";
 	switch (material)
 	{
-	case SHELL_BOARDS:
-		look = &settings->looks[WRECK_MATERIAL_WOOD];
-		break;
-	case SHELL_TIMBER:
-		look = &settings->looks[LOOK_TIMBER];
-		break;
-	case SHELL_BRICK:
-		look = &settings->looks[WRECK_MATERIAL_BRICK];
-		break;
+	case SHELL_WOOD:
+	case SHELL_STONE:
+		SDL_memcpy(textures, ATLAS_TEXTURES, sizeof(ATLAS_TEXTURES));
+		return;
 	case SHELL_GLASS:
-		look = &settings->looks[WRECK_MATERIAL_GLASS];
-		break;
+		return;
 	case SHELL_DETAILS:
 		SDL_memcpy(textures, DETAIL_TEXTURES, sizeof(DETAIL_TEXTURES));
 		return;
@@ -1029,9 +1033,6 @@ static void material_textures(const shell_settings_t *settings, int material, co
 	default:
 		return;
 	}
-	textures[0] = look->albedo;
-	textures[1] = look->normal;
-	textures[2] = look->orm;
 }
 
 static bool write_file(const char *path, const shell_settings_t *settings, const written_mesh_t *mesh, const float low[3], const float high[3],
@@ -1569,6 +1570,9 @@ bool wb_shell_write(const char *wreck_path, const char *pobj_path, const char *g
 			wb_tile_rows_bake(data_directory, &shell->settings.tiles, kind, true, bake_message, sizeof(bake_message));
 			SDL_Log("%s", bake_message);
 		}
+		// (and the wreck atlas, its wood and stone, if it is not up to date)
+		wb_atlas_bake(data_directory, false, bake_message, sizeof(bake_message));
+		SDL_Log("%s", bake_message);
 	}
 	for (int k = 0; k < 3; k++)
 	{
@@ -1608,6 +1612,16 @@ bool wb_shell_write(const char *wreck_path, const char *pobj_path, const char *g
 		const float *cell = cells[p][2] > cells[p][0] ? cells[p] : NULL;
 
 		add_piece(shell, model, p, cell);
+	}
+	// (its floor: stone slabs)
+	{
+		wreck_file_slab_t slabs[WRECK_FILE_SLABS_MAX];
+		int slab_count = wreck_file_read_floor(wreck_path, origin, no_turn, slabs, WRECK_FILE_SLABS_MAX);
+
+		for (int s = 0; s < slab_count; s++)
+		{
+			add_slab(shell, &slabs[s]);
+		}
 	}
 	shell->ground = shell->low[1];
 	// (its foot: what of it is near the ground)

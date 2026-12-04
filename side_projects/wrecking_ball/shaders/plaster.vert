@@ -30,6 +30,44 @@ void main()
 	vec4 panel = in_instance_rotation;
 	vec3 from_middle;
 
+	// (w at or below -10: the wreck atlas (engine/wreck_mesh.h), its column
+	// -10 - w: each face down its column with its longer side along it, x
+	// how far across the room it leaves in the column (or squeezed in, a
+	// face wider than it), y down (meters), as the game's meshes)
+	if (in_instance_color.w < -9.5)
+	{
+		const float columns = 8.0;
+		const float column_meters = 0.5;
+		const float atlas_meters = 1.0;
+		const float margin = 0.008;
+		float column = floor(-in_instance_color.w - 10.0 + 0.5);
+		vec3 local = rotate_by_quaternion(vec4(-in_instance_rotation.xyz, in_instance_rotation.w), world_position - in_instance_position.xyz);
+		vec3 half_size = max(in_instance_scale.xyz, vec3(1e-4));
+		vec3 facing = abs(in_normal);
+		int face = facing.x > facing.y ? (facing.x > facing.z ? 0 : 2) : (facing.y > facing.z ? 1 : 2);
+		int first = face == 0 ? 1 : 0;
+		int second = face == 2 ? 1 : 2;
+		int along = half_size[first] >= half_size[second] ? first : second;
+		int other = along == first ? second : first;
+		vec3 along_axis = vec3(0.0);
+		vec3 other_axis = vec3(0.0);
+		float room = column_meters - 2.0 * margin;
+		float width = 2.0 * half_size[other];
+		float across = local[other] + half_size[other];
+		float in_column = width <= room ? margin + in_instance_color.x * (room - width) + across : margin + across * room / width;
+
+		along_axis[along] = 1.0;
+		other_axis[other] = 1.0;
+		out_across = rotate_by_quaternion(in_instance_rotation, other_axis);
+		out_up = rotate_by_quaternion(in_instance_rotation, along_axis);
+		out_uv = vec2((column * column_meters + in_column) / (columns * column_meters), (in_instance_color.y - local[along]) / atlas_meters);
+		out_face = world_normal;
+		out_world_position = world_position;
+		out_world_normal = world_normal;
+		out_light_position = light_view_projection * vec4(world_position + world_normal * 0.03, 1.0);
+		gl_Position = view_projection * vec4(world_position, 1.0);
+		return;
+	}
 	// (w below -3.5: a box with a cell of the details atlas, x y its top
 	// left corner, z its width, its height twice that: the cell over each
 	// broad face (seen from outside, its top up the box's own y, or its

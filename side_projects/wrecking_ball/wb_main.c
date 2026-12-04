@@ -89,8 +89,11 @@
 #include "wb_tiles.h"
 #include "stb_image.h"
 #include "wb_effects.h"
+#include "wb_atlas.h"
 #include "wb_ini.h"
 #include "wb_math.h"
+#include "wreck_file.h"
+#include "wreck_mesh.h"
 #include "wb_nuklear.h"
 #include "wb_settings.h"
 #include "wb_particles.h"
@@ -665,45 +668,29 @@ static void load_plaster_pictures(wb_render_t *render, wb_world_t *world)
 	world->plaster.textured = load_pictures(render, WB_PICTURES_PLASTER, plaster, &world->plaster.shard_color);
 	world->tiles.textured = load_pictures(render, WB_PICTURES_TILES, tiles, &world->tiles.shard_color);
 	{
-		const char *const wood[3] = { world->wood_pictures[0], world->wood_pictures[1], world->wood_pictures[2] };
+		// (wood and stone: the wreck atlas, baked first if it is not up to
+		// date, wb_atlas.c)
+		const char *const wood[3] = { wb_atlas_names[0], wb_atlas_names[1], wb_atlas_names[2] };
 		uint32_t mean;
-
-		static const char *const timber[3] = { "props/textures/house_timber_color.png", "props/textures/house_timber_normal.png",
-			"props/textures/house_timber_arm.png" };
-
 		static const char *const details[3] = { "props/textures/house_details_color.png", "props/textures/house_details_normal.png",
 			"props/textures/house_details_arm.png" };
 
-		static const char *const brick[3] = { "props/textures/granite_color.png", "props/textures/granite_normal.png",
-			"props/textures/granite_arm.png" };
+		{
+			char bake_message[256];
 
+			wb_atlas_bake(SDL_GetPathInfo("../../data/wreck.ini", NULL) ? "../../data" : "data", false, bake_message, sizeof(bake_message));
+			SDL_Log("%s", bake_message);
+		}
 		world->wood_textured = load_pictures(render, WB_PICTURES_WOOD, wood, &mean);
-		world->wood_pictures_changed = false;
 		{
 			static const char *const shingles[3] = { "textures/shingle_wood.png", "textures/shingle_wood_normal.png", "textures/shingle_wood_arm.png" };
 
 			world->tiles.shingles_textured = load_pictures(render, WB_PICTURES_SHINGLES, shingles, &world->tiles.shingle_shard_color);
 		}
-		world->timber_textured = load_pictures(render, WB_PICTURES_TIMBER, timber, &mean);
 		world->details_textured = load_pictures(render, WB_PICTURES_DETAILS, details, &mean);
-		world->brick_textured = load_pictures(render, WB_PICTURES_BRICK, brick, &mean);
 	}
 }
 
-// The boards' pictures anew, if the last building put up asked for others
-static void refresh_wood_pictures(wb_render_t *render, wb_world_t *world)
-{
-	const char *const wood[3] = { world->wood_pictures[0], world->wood_pictures[1], world->wood_pictures[2] };
-	uint32_t mean;
-
-	if (world->wood_pictures_changed)
-	{
-		world->wood_textured = load_pictures(render, WB_PICTURES_WOOD, wood, &mean);
-		world->wood_pictures_changed = false;
-	}
-}
-
-#define BRICK_TEXTURE_METERS 1.0f      // the granite's pictures cover this many meters on a brick (the game's [looks] brick_meters)
 #define BEAM_HALF_THICKNESS 0.035f     // a wooden box at least 7 cm thick every way is a beam (the timber's pictures), thinner a board
 
 static void draw_world(wb_render_t *render, const wb_world_t *world, const float *aim_point)
@@ -735,7 +722,7 @@ static void draw_world(wb_render_t *render, const wb_world_t *world, const float
 			uint32_t color;
 			bool wooden;
 			bool beam;
-			float meters;
+			int column;
 
 			if (piece->crushed || wb_world_piece_fallen(model, p))
 			{
@@ -754,13 +741,17 @@ static void draw_world(wb_render_t *render, const wb_world_t *world, const float
 			// beam or a log the timber's, a board the wood's)
 			beam = piece->shape == WRECK_PIECE_LOG
 				|| SDL_min(piece->half_extents.x, SDL_min(piece->half_extents.y, piece->half_extents.z)) >= BEAM_HALF_THICKNESS;
-			wooden = piece->material == WRECK_MATERIAL_WOOD && (beam ? world->timber_textured : world->wood_textured);
-			// (a board's the building's own wood, maybe its grain across)
-			meters = beam ? world->wood_texture_meters : world->wood_meters;
-			placing[0] = meters * hash_unit((uint32_t)(b * WRECK_PIECES_MAX + p) * 2246822519u);
-			placing[1] = meters * hash_unit((uint32_t)(b * WRECK_PIECES_MAX + p) * 3266489917u);
-			placing[2] = 1.0f / meters;
-			placing[3] = beam || world->wood_turned ? WB_PLACING_SOLID_ACROSS : WB_PLACING_SOLID;
+			// (wood and stone from the atlas, each piece its column (as the
+			// game's: a board its building's wood of its look, a beam or a
+			// log its timber, a brick its stone) and its own place on it)
+			wooden = piece->material != WRECK_MATERIAL_GLASS && world->wood_textured;
+			column = piece->material == WRECK_MATERIAL_BRICK ? world->buildings[b].columns[WB_COLUMN_STONE]
+				: beam ? world->buildings[b].columns[WB_COLUMN_TIMBER]
+				: world->buildings[b].columns[wreck_file_piece_look(piece->color) == 1 ? WB_COLUMN_WOOD_SECOND : WB_COLUMN_WOOD];
+			placing[0] = hash_unit((uint32_t)(b * WRECK_PIECES_MAX + p) * 2246822519u);
+			placing[1] = WRECK_MESH_ATLAS_METERS * hash_unit((uint32_t)(b * WRECK_PIECES_MAX + p) * 3266489917u);
+			placing[2] = 1.0f;
+			placing[3] = WB_PLACING_ATLAS - (float)column;
 			if (piece_touched_by_fire(piece))
 			{
 				draw_burnt_piece(render, model, p, transform, color);
@@ -785,7 +776,7 @@ static void draw_world(wb_render_t *render, const wb_world_t *world, const float
 				scale[2] = piece->radius_start;
 				if (wooden)
 				{
-					wb_render_add_textured_tapered(render, beam ? WB_TEXTURED_TIMBER_LOG : WB_TEXTURED_WOOD_LOG, position, rotation, scale,
+					wb_render_add_textured_tapered(render, WB_TEXTURED_WOOD_LOG, position, rotation, scale,
 						piece->radius_end / SDL_max(piece->radius_start, 0.0001f), placing);
 				}
 				else
@@ -800,20 +791,54 @@ static void draw_world(wb_render_t *render, const wb_world_t *world, const float
 				scale[2] = piece->half_extents.z;
 				if (wooden)
 				{
-					wb_render_add_textured(render, beam ? WB_TEXTURED_TIMBER_BOX : WB_TEXTURED_WOOD_BOX, position, rotation, scale, placing);
-				}
-				else if (piece->material == WRECK_MATERIAL_BRICK && world->brick_textured)
-				{
-					// (the plinth's stones: each its own place on the granite)
-					placing[0] = BRICK_TEXTURE_METERS * hash_unit((uint32_t)(b * WRECK_PIECES_MAX + p) * 2246822519u);
-					placing[1] = BRICK_TEXTURE_METERS * hash_unit((uint32_t)(b * WRECK_PIECES_MAX + p) * 3266489917u);
-					placing[2] = 1.0f / BRICK_TEXTURE_METERS;
-					placing[3] = WB_PLACING_SOLID;
-					wb_render_add_textured(render, WB_TEXTURED_BRICK_BOX, position, rotation, scale, placing);
+					wb_render_add_textured(render, WB_TEXTURED_WOOD_BOX, position, rotation, scale, placing);
 				}
 				else
 				{
 					wb_render_add(render, WB_MESH_BOX, position, rotation, scale, color);
+				}
+			}
+		}
+	}
+	// The buildings' floors: stone slabs, each drawn in strips no wider than
+	// a column of the atlas (the game's wreck_mesh_slab), each its own place
+	for (int b = 0; b < WB_BUILDINGS_MAX; b++)
+	{
+		const wb_building_t *building = &world->buildings[b];
+		float room = WRECK_MESH_ATLAS_COLUMN_METERS - 2.0f * WRECK_MESH_ATLAS_MARGIN_METERS;
+
+		for (int f = 0; building->used && f < building->floor_count; f++)
+		{
+			const wreck_file_slab_t *slab = &building->floor[f];
+			int across = slab->half_size[0] <= slab->half_size[2] ? 0 : 2;
+			int strips = SDL_max((int)SDL_ceilf(2.0f * slab->half_size[across] / room - 0.001f), 1);
+
+			for (int s = 0; s < strips; s++)
+			{
+				float local[3] = { 0.0f, 0.0f, 0.0f };
+				float moved[3];
+				float position[3];
+				float scale[3] = { slab->half_size[0], slab->half_size[1], slab->half_size[2] };
+				float placing[4];
+
+				scale[across] = slab->half_size[across] / (float)strips;
+				local[across] = -slab->half_size[across] + (2.0f * (float)s + 1.0f) * scale[across];
+				wb_quaternion_rotate(slab->rotation, local, moved);
+				for (int k = 0; k < 3; k++)
+				{
+					position[k] = slab->position[k] + moved[k];
+				}
+				placing[0] = hash_unit((uint32_t)(b * 977 + f * 131 + s) * 2246822519u);
+				placing[1] = WRECK_MESH_ATLAS_METERS * hash_unit((uint32_t)(b * 977 + f * 131 + s) * 3266489917u);
+				placing[2] = 1.0f;
+				placing[3] = WB_PLACING_ATLAS - (float)building->columns[WB_COLUMN_STONE];
+				if (world->wood_textured)
+				{
+					wb_render_add_textured(render, WB_TEXTURED_WOOD_BOX, position, slab->rotation, scale, placing);
+				}
+				else
+				{
+					wb_render_add(render, WB_MESH_BOX, position, slab->rotation, scale, material_colors[WRECK_MATERIAL_BRICK]);
 				}
 			}
 		}
@@ -1554,7 +1579,6 @@ static int run_shot(const options_t *options)
 		}
 	}
 	update_skins(render, world);
-	refresh_wood_pictures(render, world);
 	draw_world(render, world, NULL);
 	if (options->build_test == 1)
 	{
@@ -2486,8 +2510,7 @@ static int run_window(const options_t *options)
 		draw_start = SDL_GetPerformanceCounter();
 		aiming = wb_world_cast_ray(world, camera.position, aim_direction, 200.0f, aim_point);
 		update_skins(render, world);
-		refresh_wood_pictures(render, world);
-		draw_world(render, world, building ? NULL : (aiming ? aim_point : NULL));
+			draw_world(render, world, building ? NULL : (aiming ? aim_point : NULL));
 		if (building)
 		{
 			// (the cursor over a window: no ghost)

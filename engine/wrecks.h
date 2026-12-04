@@ -1,7 +1,7 @@
 // The breakable buildings on the map (wreck.h's model, one each): read from
 // data/wrecks/NAME.wreck, placed in the physics' world, their pieces drawn
 // as objects of procedural types (objects_procedural_type: a box or a log
-// of its size and material, textured as data/wreck.ini's [looks] says).
+// of its size and material, drawn from the wreck atlas: wreck_mesh.h).
 //
 // The physics calls round each step of its world: wrecks_before_step,
 // then wrecks_take_hits with the step's hit events (each to the buildings
@@ -59,8 +59,15 @@
 // WreckingBall's
 #define WRECKS_FELLING_SPIN 0.2f       // radians a second it starts turning at
 #define WRECKS_FELLING_STEPS 10        // how long it waits for the cut part to come loose
-#define WRECKS_LOOK_TIMBER WRECK_MATERIAL_COUNT // wrecks_t's looks: a beam's or a log's, after the materials'
-#define WRECKS_LOOKS (WRECK_MATERIAL_COUNT + 1)
+// What the wreck atlas' columns (wreck_mesh.h) are, a building's: its
+// boards' wood (look 0) and their second wood (look 1, wreck_file.h), its
+// beams' and logs' timber, its stones' (bricks', its floor's)
+#define WRECKS_COLUMN_WOOD 0
+#define WRECKS_COLUMN_WOOD_SECOND 1
+#define WRECKS_COLUMN_TIMBER 2
+#define WRECKS_COLUMN_STONE 3
+#define WRECKS_COLUMN_ROLES 4
+#define WRECKS_FLOOR_SLABS_MAX 8        // a building's floor slabs (wreck_file.h's WRECK_FILE_SLABS_MAX)
 #define WRECKS_BEAM_HALF_THICKNESS 0.035f // a wooden box at least 7 cm thick every way is a beam (the timber's look), thinner a board (WreckingBall's)
 #define WRECKS_FORESEE_SECONDS 6.0f        // a thrown thing's way is followed this long ahead
 #define WRECKS_FORESEE_STEP_SECONDS 0.05f  // (in steps of this)
@@ -169,19 +176,14 @@ typedef struct
 	// every step while awake, wreck.h)
 	float water_reach;
 	bool wet;
-	int look_set;                      // its looks: 0 the game's, n its file's own (wrecks_t's look_sets[n - 1])
+	int columns[WRECKS_COLUMN_ROLES];  // its columns of the atlas (its file's [looks], else the game's)
+	// Its floor ([floor]: stone slabs, never moving, never breaking): one
+	// static body, its slabs' objects by id
+	b3BodyId floor_body;
+	uint32_t floor_objects[WRECKS_FLOOR_SLABS_MAX];
+	int floor_count;
 } wrecks_building_t;
 
-typedef struct
-{
-	char albedo[128];                  // textures, relative to data/
-	char normal[128];
-	char orm[128];                     // empty: the neutral one
-	float texture_meters;              // one repeat of the textures
-	bool turned;                       // the pictures' grain across them (the game's wood: down them): laid a quarter turned
-} wrecks_look_t;
-
-#define WRECKS_LOOK_SETS_MAX 16         // buildings' own looks (a .wreck's [looks]) told apart
 
 // What is left of a building that died (its model destroyed, its place
 // among the live ones free): the objects of its pieces, by id, its bodies
@@ -195,6 +197,7 @@ typedef struct
 	int object_count;
 	b3BodyId *bodies;
 	int body_count;
+	b3BodyId floor_body;               // its floor's (its slabs' objects among the objects)
 	plaster_t *plaster;
 	roof_tiles_t *tiles;
 } wrecks_remains_t;
@@ -202,12 +205,9 @@ typedef struct
 typedef struct wrecks_s
 {
 	wreck_settings_t settings;
-	// [looks]: each material's (WRECK_MATERIAL_*), then the timber's
-	// (WRECKS_LOOK_TIMBER: wood thick every way, beams and logs)
-	wrecks_look_t looks[WRECKS_LOOKS];
-	// The looks buildings' files gave of their own ([looks], each set once)
-	wrecks_look_t look_sets[WRECKS_LOOK_SETS_MAX][WRECKS_LOOKS];
-	int look_set_count;
+	// [looks]: the atlas' columns a building's boards, beams and stones are
+	// drawn from, unless its file says its own (WRECKS_COLUMN_*)
+	int columns[WRECKS_COLUMN_ROLES];
 	float board_gap;                            // [looks]: meters between two boards side by side as drawn (each drawn half that smaller all round)
 	// [cuts]: a cut piece of a board or a beam is drawn at its length
 	// rounded down to step_meters (shorter: never in what it touches), and

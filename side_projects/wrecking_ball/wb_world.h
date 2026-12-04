@@ -23,6 +23,14 @@
 #include "wreck_file.h"
 #include "wreck_skin.h"
 
+// What the wreck atlas' columns are, a building's (the game's wrecks.h
+// WRECKS_COLUMN_*): its boards' two woods, its timber, its stone
+#define WB_COLUMN_WOOD 0
+#define WB_COLUMN_WOOD_SECOND 1
+#define WB_COLUMN_TIMBER 2
+#define WB_COLUMN_STONE 3
+#define WB_COLUMN_ROLES 4
+
 #define WB_WORLD_STEPS_PER_SECOND 60
 #define WB_TERRAIN_CELLS 128                 // a side, in cells
 #define WB_TERRAIN_CELL_METERS 0.5f
@@ -116,6 +124,11 @@ typedef struct
 	// drawn with (wreck_file.h: u0 v0 u1 v1; 0 0 0 0 none), on the heap;
 	// NULL if none has one
 	float (*cells)[4];
+	int columns[WB_COLUMN_ROLES];      // its columns of the wreck atlas (its file's [looks], else the world's)
+	// Its floor ([floor]: stone slabs, never moving): their static body
+	b3BodyId floor_body;
+	wreck_file_slab_t floor[WRECK_FILE_SLABS_MAX];
+	int floor_count;
 } wb_building_t;
 
 typedef struct
@@ -127,14 +140,9 @@ typedef struct
 	float tree_fallen_seconds;         // a bit fallen off a tree, lying still this long, goes ([trees] fallen_seconds; 0: never)
 	float tree_fallen_volume;          // only those this small (cubic meters: twigs and branches, not a trunk) ([trees] fallen_volume)
 	float wood_texture_meters;         // meters the wood's pictures cover, a repeat ([looks] wood_texture_meters)
-	bool wood_textured;                // the wood's pictures are on the GPU: boards drawn with them
-	char wood_pictures[3][128];        // the boards' pictures now (data/ paths: the last building put up's own [looks], else carved oak)
-	float wood_meters;                 // meters they cover (its wood_meters, else wood_texture_meters)
-	bool wood_turned;                  // their grain across them (its wood_turned)
-	bool wood_pictures_changed;        // to be put on the GPU anew
+	bool wood_textured;                // the wreck atlas is on the GPU (WB_PICTURES_WOOD): wood and stone drawn from it
+	int columns[WB_COLUMN_ROLES];      // the wreck atlas' columns buildings are drawn from (data/wreck.ini's [looks]), unless their files say
 	bool details_textured;             // the details atlas loaded (doors, windows: wb_building_t's cells)
-	bool brick_textured;               // the brick's pictures loaded (the plinth's granite)
-	bool timber_textured;              // the timber's: beams and logs drawn with them
 	float debris_seconds;              // a shard lies about this long (each 0.3 to 1.7 times it), then sinks out of sight and goes ([looks] debris_seconds; 0: for good)
 	plaster_settings_t plaster;        // plaster's numbers ([plaster]: plaster.h; textured once its pictures are on the GPU)
 	roof_tiles_settings_t tiles;       // roof tiles' numbers ([tiles]: roof_tiles.h)
@@ -173,9 +181,11 @@ int wb_world_detonate_charges(wb_world_t *world);
 
 // The world with its ground; settings_path: an ini of the model's numbers
 // (data/wreck.ini, say; NULL or missing: the model's own)
-// The boards' looks a building asks for ("key = value" lines, as a .wreck's
-// [looks]; empty: the game's): every building's boards drawn so
-void wb_world_take_wood_look(wb_world_t *world, const char *looks_text);
+// A building's floor slabs (placed: its static body made anew), and its
+// columns of the atlas ("key = value" lines, as a .wreck's [looks]; NULL
+// or empty: the world's)
+void wb_world_floor_building(wb_world_t *world, int number, const wreck_file_slab_t *slabs, int count);
+void wb_world_look_building(wb_world_t *world, int number, const char *looks_text);
 bool wb_world_create(wb_world_t *world, const char *settings_path);
 // One number of the settings file (section, key, its text) into the world:
 // the model's, or our own ([trees]); false when it is not known

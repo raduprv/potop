@@ -4,11 +4,20 @@
 // shells (wb_shell.c: the building whole, for looks), so the one drawn in
 // place of the other shows the same boards, the same knots.
 //
-// A board (wood thinner than WRECK_MESH_BEAM_HALF_THICKNESS somewhere): the
-// wood's look, its grain down its pictures, drawn a board_gap smaller; a
-// beam or a log: the timber's, its grain across; a door's leaf or a window's
-// glass with a cell of the details atlas over its broad faces. Each shape's
-// place on its pictures is its key's (wreck_mesh_key).
+// Wood and stone are drawn from one picture, the wreck atlas
+// (textures/wreck_atlas_*: WreckingBall bakes it from data/wreck.ini's
+// [atlas]): WRECK_MESH_ATLAS_COLUMNS columns side by side, each a material
+// WRECK_MESH_ATLAS_COLUMN_METERS wide, its grain down it, repeating down
+// (v) every WRECK_MESH_ATLAS_METERS but not across. A face lies in its
+// column with its longer side down it (a board's, a beam's grain along
+// it), at a place of its own across and down; one wider than the column
+// (less a margin each side) is squeezed into it. Which column a piece is
+// drawn from is its caller's (a board: one of its building's two woods; a
+// beam or a log: its timber; a brick: its stone). A board (wood thinner
+// than WRECK_MESH_BEAM_HALF_THICKNESS somewhere) is drawn a board_gap
+// smaller. A door's leaf or a window's glass: a cell of the details atlas
+// over its broad faces; glass: column -1, plain. Each shape's place on its
+// column is its key's (wreck_mesh_key).
 
 #ifndef WRECK_MESH_H
 #define WRECK_MESH_H
@@ -24,6 +33,14 @@
 #define WRECK_MESH_INDICES_MAX 160
 #define WRECK_MESH_KEY_LENGTH 96
 #define WRECK_MESH_BEAM_HALF_THICKNESS 0.035f // a wooden box at least 7 cm thick every way is a beam (the timber's look), thinner a board
+#define WRECK_MESH_ATLAS_COLUMNS 8
+#define WRECK_MESH_ATLAS_COLUMN_PIXELS 512
+#define WRECK_MESH_ATLAS_PIXELS 1024           // its height
+#define WRECK_MESH_ATLAS_METERS 1.0f           // what its height covers
+#define WRECK_MESH_ATLAS_COLUMN_METERS 0.5f    // and a column's width
+#define WRECK_MESH_ATLAS_MARGIN_METERS 0.008f  // kept clear each side of a column (its smaller mipmaps bleed into the next)
+#define WRECK_MESH_SLAB_VERTICES_MAX 1024
+#define WRECK_MESH_SLAB_INDICES_MAX 1536
 
 extern const char *const WRECK_MESH_MATERIAL_NAMES[WRECK_MATERIAL_COUNT];
 
@@ -36,17 +53,37 @@ typedef struct
 	int index_count;
 } wreck_mesh_t;
 
+// A floor slab's mesh (a box, its faces cut in strips no wider than a
+// column, so its stone repeats across it as down it)
+typedef struct
+{
+	float vertices[WRECK_MESH_SLAB_VERTICES_MAX * 8];
+	float tangents[WRECK_MESH_SLAB_VERTICES_MAX * 4];
+	uint16_t indices[WRECK_MESH_SLAB_INDICES_MAX];
+	int vertex_count;
+	int index_count;
+} wreck_mesh_slab_t;
+
+// Where a place on a column is on the atlas: across (meters from the
+// column's left edge) and down (meters, repeating)
+void wreck_mesh_atlas_uv(int column, float across_meters, float down_meters, float uv[2]);
+
 // Whether a piece wears the timber's look (wood thick every way: a beam, a log)
 bool wreck_mesh_timber(const wreck_piece_t *piece);
 
 // The name of the model a piece is drawn with: its shape, material and
 // size as drawn (half, log_half_length), a door's or a window's cell
-void wreck_mesh_key(const wreck_piece_t *piece, const float half[3], float log_half_length, const float *cell, char *key, size_t key_size);
+void wreck_mesh_key(const wreck_piece_t *piece, const float half[3], float log_half_length, const float *cell, int column, char *key,
+	size_t key_size);
 
 // A piece's mesh at these half sizes (a box's, as drawn: a cut one's rounded
 // length in) or this half length (a log's), with its cell (NULL: none), its
-// look's texture_meters and the boards' gap
-void wreck_mesh_piece(wreck_mesh_t *mesh, const wreck_piece_t *piece, const float half[3], float log_half_length, const float *cell,
-	float texture_meters, bool turned, float board_gap);
+// column of the atlas (-1: none, glass) and the boards' gap
+void wreck_mesh_piece(wreck_mesh_t *mesh, const wreck_piece_t *piece, const float half[3], float log_half_length, const float *cell, int column,
+	float board_gap);
+
+// A floor slab's mesh, round its middle, its stone from a column (its
+// bottom left out: it lies on the ground)
+void wreck_mesh_slab(wreck_mesh_slab_t *mesh, const float half[3], int column);
 
 #endif

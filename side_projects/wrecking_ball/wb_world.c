@@ -11,6 +11,7 @@
 #include "wb_plaster.h"
 #include "wb_tiles.h"
 #include "wreck_file.h"
+#include "wreck_mesh.h"
 
 
 float wb_world_terrain_half_size(void)
@@ -195,75 +196,98 @@ bool wb_world_set_setting(void *user, const char *section, const char *key, cons
 	return wreck_settings_set(&world->settings, section, key, value);
 }
 
-// The wood's looks a building asks for (its .wreck's [looks]: wood_albedo,
-// wood_normal, wood_orm, wood_meters, wood_turned)
-typedef struct
+// One [looks] key for the atlas' columns (a building's own, or
+// data/wreck.ini's): wood_columns = A B, timber_column, stone_column
+static void column_key(void *user, const char *key, const char *value)
 {
-	char pictures[3][128];
-	float meters;
-	bool turned;
-} wood_look_t;
+	int *columns = user;
 
-static void wood_look_key(void *user, const char *key, const char *value)
-{
-	static const char *const keys[3] = { "wood_albedo", "wood_normal", "wood_orm" };
-	wood_look_t *look = user;
+	if (SDL_strcmp(key, "wood_columns") == 0)
+	{
+		char *end;
+		long first = SDL_strtol(value, &end, 10);
+		long second = SDL_strtol(end, NULL, 10);
 
-	for (int k = 0; k < 3; k++)
-	{
-		if (SDL_strcmp(key, keys[k]) == 0)
-		{
-			SDL_strlcpy(look->pictures[k], value, sizeof(look->pictures[k]));
-		}
+		columns[WB_COLUMN_WOOD] = SDL_clamp((int)first, 0, WRECK_MESH_ATLAS_COLUMNS - 1);
+		columns[WB_COLUMN_WOOD_SECOND] = end != value && *end != '\0' ? SDL_clamp((int)second, 0, WRECK_MESH_ATLAS_COLUMNS - 1)
+			: columns[WB_COLUMN_WOOD];
 	}
-	if (SDL_strcmp(key, "wood_meters") == 0)
+	else if (SDL_strcmp(key, "timber_column") == 0)
 	{
-		look->meters = SDL_max((float)SDL_atof(value), 0.05f);
+		columns[WB_COLUMN_TIMBER] = SDL_clamp(SDL_atoi(value), 0, WRECK_MESH_ATLAS_COLUMNS - 1);
 	}
-	else if (SDL_strcmp(key, "wood_turned") == 0)
+	else if (SDL_strcmp(key, "stone_column") == 0)
 	{
-		look->turned = SDL_atoi(value) != 0;
+		columns[WB_COLUMN_STONE] = SDL_clamp(SDL_atoi(value), 0, WRECK_MESH_ATLAS_COLUMNS - 1);
 	}
 }
 
-// The boards' looks as a building's file asks (the game's own if it says
-// nothing): WreckingBall's boards all have the last building's
-static void take_wood_look(wb_world_t *world, const char *path, const char *looks_text)
+static bool read_game_columns(void *user, const char *section, const char *key, const char *value)
 {
-	wood_look_t look;
-
-	SDL_zero(look);
-	SDL_strlcpy(look.pictures[0], "props/textures/carved_oak_color.png", sizeof(look.pictures[0]));
-	SDL_strlcpy(look.pictures[1], "props/textures/carved_oak_normal.png", sizeof(look.pictures[1]));
-	SDL_strlcpy(look.pictures[2], "props/textures/carved_oak_arm.png", sizeof(look.pictures[2]));
-	look.meters = world->wood_texture_meters;
-	if (path != NULL)
+	if (SDL_strcmp(section, "looks") == 0)
 	{
-		wreck_file_read_looks(path, wood_look_key, &look);
+		column_key(user, key, value);
 	}
-	else
-	{
-		wreck_file_read_looks_text(looks_text, wood_look_key, &look);
-	}
-	for (int k = 0; k < 3; k++)
-	{
-		if (SDL_strcmp(look.pictures[k], world->wood_pictures[k]) != 0)
-		{
-			world->wood_pictures_changed = true;
-		}
-		SDL_strlcpy(world->wood_pictures[k], look.pictures[k], sizeof(world->wood_pictures[k]));
-	}
-	world->wood_meters = look.meters;
-	world->wood_turned = look.turned;
+	return true;
 }
 
-void wb_world_take_wood_look(wb_world_t *world, const char *looks_text)
+// A building's floor taken away (its body)
+static void free_floor(wb_building_t *building)
+{
+	if (b3Body_IsValid(building->floor_body))
+	{
+		b3DestroyBody(building->floor_body);
+	}
+	building->floor_body = b3_nullBodyId;
+	building->floor_count = 0;
+}
+
+void wb_world_floor_building(wb_world_t *world, int number, const wreck_file_slab_t *slabs, int count)
+{
+	wb_building_t *building;
+	b3BodyDef body_definition = b3DefaultBodyDef();
+	b3ShapeDef shape_definition = b3DefaultShapeDef();
+
+	if (number < 0 || number >= WB_BUILDINGS_MAX || !world->buildings[number].used)
+	{
+		return;
+	}
+	building = &world->buildings[number];
+	free_floor(building);
+	if (count <= 0)
+	{
+		return;
+	}
+	// (a static body, its shapes with no user data: met as the ground is)
+	body_definition.type = b3_staticBody;
+	body_definition.position = (b3Vec3){ slabs[0].position[0], slabs[0].position[1], slabs[0].position[2] };
+	building->floor_body = b3CreateBody(world->world, &body_definition);
+	shape_definition.baseMaterial.friction = 0.8f;
+	for (int s = 0; s < count && s < WRECK_FILE_SLABS_MAX; s++)
+	{
+		b3BoxHull hull = b3MakeBoxHull(slabs[s].half_size[0], slabs[s].half_size[1], slabs[s].half_size[2]);
+		b3Transform place;
+
+		place.p = (b3Vec3){ slabs[s].position[0] - slabs[0].position[0], slabs[s].position[1] - slabs[0].position[1],
+			slabs[s].position[2] - slabs[0].position[2] };
+		place.q = (b3Quat){ { slabs[s].rotation[0], slabs[s].rotation[1], slabs[s].rotation[2] }, slabs[s].rotation[3] };
+		b3CreateTransformedHullShape(building->floor_body, &shape_definition, &hull.base, place, b3Vec3_one);
+		building->floor[building->floor_count++] = slabs[s];
+	}
+}
+
+void wb_world_look_building(wb_world_t *world, int number, const char *looks_text)
 {
 	char text[600];
 
+	if (number < 0 || number >= WB_BUILDINGS_MAX || !world->buildings[number].used)
+	{
+		return;
+	}
+	SDL_memcpy(world->buildings[number].columns, world->columns, sizeof(world->columns));
 	// (as a file's: under [looks])
-	SDL_snprintf(text, sizeof(text), "[looks]\n%s", looks_text);
-	take_wood_look(world, NULL, text);
+	SDL_snprintf(text, sizeof(text), "[looks]\n%s", looks_text != NULL ? looks_text : "");
+	wreck_file_read_looks_text(text, column_key, world->buildings[number].columns);
 }
 
 bool wb_world_create(wb_world_t *world, const char *settings_path)
@@ -280,10 +304,16 @@ bool wb_world_create(wb_world_t *world, const char *settings_path)
 	world->tree_self_softness = -1.0f;
 	world->debris_seconds = 20.0f;
 	world->wood_texture_meters = 1.0f;
-	world->wood_meters = 1.0f;
-	SDL_strlcpy(world->wood_pictures[0], "props/textures/carved_oak_color.png", sizeof(world->wood_pictures[0]));
-	SDL_strlcpy(world->wood_pictures[1], "props/textures/carved_oak_normal.png", sizeof(world->wood_pictures[1]));
-	SDL_strlcpy(world->wood_pictures[2], "props/textures/carved_oak_arm.png", sizeof(world->wood_pictures[2]));
+	// (the atlas' columns: the game's, data/wreck.ini's [looks], from here
+	// or from the repository's top)
+	world->columns[WB_COLUMN_WOOD] = 0;
+	world->columns[WB_COLUMN_WOOD_SECOND] = 0;
+	world->columns[WB_COLUMN_TIMBER] = 2;
+	world->columns[WB_COLUMN_STONE] = 3;
+	if (!wb_ini_parse_file("../../data/wreck.ini", read_game_columns, world->columns))
+	{
+		wb_ini_parse_file("data/wreck.ini", read_game_columns, world->columns);
+	}
 	world->tree_fallen_seconds = 20.0f;
 	world->tree_fallen_volume = 0.3f;
 	plaster_settings_default(&world->plaster);
@@ -339,6 +369,7 @@ static void clear_balls(wb_world_t *world)
 
 static void free_building(wb_building_t *building)
 {
+	free_floor(building);
 	plaster_free(building->plaster);
 	building->plaster = NULL;
 	roof_tiles_free(building->tiles);
@@ -723,7 +754,15 @@ int wb_world_add_building(wb_world_t *world, const char *path, float x, float z,
 		free_building(building);
 		return -1;
 	}
-	take_wood_look(world, path, NULL);
+	// (its columns of the atlas, its floor)
+	{
+		wreck_file_slab_t slabs[WRECK_FILE_SLABS_MAX];
+		int slab_count = wreck_file_read_floor(path, origin, turn, slabs, WRECK_FILE_SLABS_MAX);
+
+		SDL_memcpy(building->columns, world->columns, sizeof(world->columns));
+		wreck_file_read_looks(path, column_key, building->columns);
+		wb_world_floor_building(world, number, slabs, slab_count);
+	}
 	read_leaves(building, path, origin, turn);
 	read_skin(building, path, origin, turn);
 	// (its doors' and windows' cells of the details atlas)

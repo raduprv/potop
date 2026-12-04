@@ -15,6 +15,13 @@
 //   panel = x y z, qx qy qz qw, half_width half_height, thickness
 //   [tiles]
 //   panel = x y z, qx qy qz qw, half_width half_height, thickness
+//   [floor]
+//   slab = x y z, qx qy qz qw, half_x half_y half_z
+//
+// A piece's line may end ", look N" (0 or 1, none 0): which of its
+// building's two woods a board wears ([looks] wood_columns: two columns of
+// the game's wreck atlas). A floor slab is stone, never moves nor breaks:
+// the building's floor and plinth in one, what its walls stand on.
 //
 // MATERIAL: wood, brick, glass; TYPE: nails, mortar, foundation, glazing,
 // notch, fiber, knot. A log lies along its own x; a tapering one has
@@ -93,6 +100,26 @@ int wreck_file_read_tiles(const char *path, const float origin[3], const float t
 int wreck_file_read_plaster_text(const char *text, const float origin[3], const float turn[4], float scale, wreck_file_plaster_t *panels, int most);
 int wreck_file_read_tiles_text(const char *text, const float origin[3], const float turn[4], float scale, wreck_file_plaster_t *panels, int most);
 
+// A piece's look (", look N"), kept in its color (wreck_piece_t's color:
+// a cut part copies it): the color for a look, the look of a color
+#define WRECK_FILE_LOOKS 2
+uint32_t wreck_file_look_color(int look);
+int wreck_file_piece_look(uint32_t color);
+
+// A floor slab of the file ([floor]), placed as its pieces are
+typedef struct
+{
+	float position[3];                 // its middle
+	float rotation[4];                 // x y z w
+	float half_size[3];
+} wreck_file_slab_t;
+
+#define WRECK_FILE_SLABS_MAX 8
+
+// The file's floor slabs (at most most); how many (0 if none, or no file)
+int wreck_file_read_floor(const char *path, const float origin[3], const float turn[4], wreck_file_slab_t *slabs, int most);
+int wreck_file_read_floor_text(const char *text, const float origin[3], const float turn[4], float scale, wreck_file_slab_t *slabs, int most);
+
 // A piece of the file drawn with a cell of the details atlas
 typedef struct
 {
@@ -122,10 +149,9 @@ typedef struct
 
 void wreck_file_read_death_text(const char *text, wreck_file_death_t *death);
 
-// The file's own looks ([looks]: its pieces drawn with other pictures than
-// the game's own, each key as the game's [looks], data/wreck.ini: wood_albedo,
-// wood_normal, wood_orm, wood_meters, wood_turned = 1 for pictures with
-// their grain across them; brick_..., timber_...): each key said, in order
+// The file's own looks ([looks]: which of the game's wreck atlas' columns
+// its pieces are drawn from, over data/wreck.ini's: wood_columns = A B (its
+// boards' two woods), timber_column, stone_column): each key said, in order
 typedef void (*wreck_file_look_key_t)(void *user, const char *key, const char *value);
 void wreck_file_read_looks_text(const char *text, wreck_file_look_key_t look_key, void *user);
 void wreck_file_read_looks(const char *path, wreck_file_look_key_t look_key, void *user);

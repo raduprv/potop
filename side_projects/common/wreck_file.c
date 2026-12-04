@@ -118,6 +118,7 @@ static void read_piece(reading_t *reading, const char *key, const char *value)
 	bool tapered;
 	b3Vec3 position;
 	b3Quat rotation;
+	uint32_t color;
 
 	for (int m = 0; m < WRECK_MATERIAL_COUNT; m++)
 	{
@@ -143,17 +144,23 @@ static void read_piece(reading_t *reading, const char *key, const char *value)
 	{
 		numbers[k] *= reading->scale;
 	}
+	// (its look, ", look N": kept in its color, which its cut parts copy)
+	{
+		const char *look_word = strstr(rest, "look");
+
+		color = wreck_file_look_color(look_word != NULL ? atoi(look_word + 4) : 0);
+	}
 	if (box)
 	{
-		wreck_model_add_box(reading->model, position, rotation, (b3Vec3){ numbers[7], numbers[8], numbers[9] }, (wreck_material_t)material, 0xffffffffu);
+		wreck_model_add_box(reading->model, position, rotation, (b3Vec3){ numbers[7], numbers[8], numbers[9] }, (wreck_material_t)material, color);
 	}
 	else if (tapered)
 	{
-		wreck_model_add_tapered_log(reading->model, position, rotation, numbers[7], numbers[8], numbers[9], (wreck_material_t)material, 0xffffffffu);
+		wreck_model_add_tapered_log(reading->model, position, rotation, numbers[7], numbers[8], numbers[9], (wreck_material_t)material, color);
 	}
 	else
 	{
-		wreck_model_add_log(reading->model, position, rotation, numbers[7], numbers[8], (wreck_material_t)material, 0xffffffffu);
+		wreck_model_add_log(reading->model, position, rotation, numbers[7], numbers[8], (wreck_material_t)material, color);
 	}
 }
 
@@ -346,7 +353,7 @@ bool wreck_file_read_text(const char *text, wreck_model_t *model, const float or
 			read_link(&reading, value);
 		}
 		else if (strcmp(section, "leaves") != 0 && strcmp(section, "plaster") != 0 && strcmp(section, "tiles") != 0 && strcmp(section, "shingles") != 0
-			&& strcmp(section, "death") != 0 && strcmp(section, "looks") != 0)
+			&& strcmp(section, "death") != 0 && strcmp(section, "looks") != 0 && strcmp(section, "floor") != 0)
 		{
 			// (the leaves are wreck_file_read_leaves', the plaster
 			// wreck_file_read_plaster's, the tiles and shingles
@@ -469,6 +476,73 @@ static int read_panels(const char *text, const char *wanted, const float origin[
 		panel->half_size[1] = numbers[8] * scale;
 		panel->thickness = numbers[9] * scale;
 	}
+	return count;
+}
+
+uint32_t wreck_file_look_color(int look)
+{
+	return 0xffffffffu - (uint32_t)(look > 0 && look < WRECK_FILE_LOOKS ? look : 0);
+}
+
+int wreck_file_piece_look(uint32_t color)
+{
+	uint32_t look = 0xffffffffu - color;
+
+	return look < WRECK_FILE_LOOKS ? (int)look : 0;
+}
+
+int wreck_file_read_floor_text(const char *text, const float origin[3], const float turn[4], float scale, wreck_file_slab_t *slabs, int most)
+{
+	const char *cursor = text;
+	char line[512];
+	char section[32] = "";
+	char *key;
+	char *value;
+	reading_t reading;
+	int count = 0;
+
+	reading.model = NULL;
+	memcpy(reading.origin, origin, sizeof(reading.origin));
+	memcpy(reading.turn, turn, sizeof(reading.turn));
+	reading.scale = scale;
+	reading.unread_lines = 0;
+	while (text != NULL && count < most && next_entry(&cursor, line, sizeof(line), section, sizeof(section), &key, &value, &reading.unread_lines))
+	{
+		float numbers[10];
+		wreck_file_slab_t *slab;
+		b3Vec3 place;
+		b3Quat rotation;
+
+		if (strcmp(section, "floor") != 0 || strcmp(key, "slab") != 0 || read_numbers(value, numbers, 10) != 10)
+		{
+			continue;
+		}
+		slab = &slabs[count++];
+		place = placed_point(&reading, numbers[0], numbers[1], numbers[2]);
+		// (its own turn, then the file's)
+		rotation = b3NormalizeQuat(b3MulQuat((b3Quat){ { turn[0], turn[1], turn[2] }, turn[3] },
+			b3NormalizeQuat((b3Quat){ { numbers[3], numbers[4], numbers[5] }, numbers[6] })));
+		slab->position[0] = place.x;
+		slab->position[1] = place.y;
+		slab->position[2] = place.z;
+		slab->rotation[0] = rotation.v.x;
+		slab->rotation[1] = rotation.v.y;
+		slab->rotation[2] = rotation.v.z;
+		slab->rotation[3] = rotation.s;
+		for (int k = 0; k < 3; k++)
+		{
+			slab->half_size[k] = numbers[7 + k] * scale;
+		}
+	}
+	return count;
+}
+
+int wreck_file_read_floor(const char *path, const float origin[3], const float turn[4], wreck_file_slab_t *slabs, int most)
+{
+	char *text = load_text(path);
+	int count = wreck_file_read_floor_text(text, origin, turn, 1.0f, slabs, most);
+
+	free(text);
 	return count;
 }
 

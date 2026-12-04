@@ -41,6 +41,37 @@ static void add_piece(making_t *making, wb_shape_t shape, wreck_material_t mater
 	SDL_memcpy(piece->rotation, rotation, sizeof(piece->rotation));
 }
 
+// A stone floor slab ([floor]: never moving, never breaking), level, its
+// middle over the foot's: its half sizes across, its height up from the
+// ground
+static void add_floor(making_t *making, float half_x, float height, float half_z, float x, float z)
+{
+	wreck_file_slab_t *slab;
+
+	if (making->draft->floor_count >= WRECK_FILE_SLABS_MAX)
+	{
+		return;
+	}
+	slab = &making->draft->floor[making->draft->floor_count++];
+	slab->position[0] = x;
+	slab->position[1] = making->ground + 0.5f * height;
+	slab->position[2] = z;
+	SDL_memcpy(slab->rotation, NO_TURN, sizeof(slab->rotation));
+	slab->half_size[0] = half_x;
+	slab->half_size[1] = 0.5f * height;
+	slab->half_size[2] = half_z;
+}
+
+// The pieces added since a count (draft's) wearing a look (their
+// building's second wood: 1)
+static void set_look_since(making_t *making, int first, int look)
+{
+	for (int p = SDL_max(first, 0); p < making->draft->count; p++)
+	{
+		making->draft->pieces[p].look = look;
+	}
+}
+
 // The cells of the houses' details atlas (props/textures/house_details_*,
 // tools/house_atlas.c's layout: 2048 a side, the windows' lights and the
 // doors' leaves in tall cells of 256 by 512)
@@ -420,6 +451,7 @@ typedef struct
 	int board_rows;                    // each side
 	bool tiled;
 	wreck_material_t board_material;   // (and the gables')
+	int board_look;                    // the roof's boards' look (wreck_file.h: their building's second wood, 1), not the gables'
 	float board_thickness;
 	int board_pieces;                  // each row of boards in this many along the ridge (glass: a pane a bay, from rafter to rafter)
 	float overhang;                    // past the edge
@@ -515,6 +547,7 @@ static float gable_roof(making_t *making, const gable_roof_t *roof)
 					side * roof->edge + up_slope[2] * along + out[2] * board_lift };
 
 				add_roof_box(making, roof, roof->board_material, board_size, board_middle, up_slope, out);
+				set_look_since(making, making->draft->count - 1, roof->board_look);
 			}
 			while (roof->tiled && start < roof->to - 0.01f)
 			{
@@ -2476,15 +2509,9 @@ static void board_leaf(making_t *making, wall_line_t line, float inward_x, float
 
 static void make_barn(making_t *making)
 {
-	// (its walls' boards hewn dark wood, the pictures' grain across them;
-	// its shingles, timber and stones the game's own)
-	SDL_strlcpy(making->draft->looks,
-		"wood_albedo = props/textures/hewn_log_dark_color.png\n"
-		"wood_normal = props/textures/hewn_log_dark_normal.png\n"
-		"wood_orm = props/textures/hewn_log_dark_arm.png\n"
-		"wood_meters = 1.0\n"
-		"wood_turned = 1\n",
-		sizeof(making->draft->looks));
+	// (its walls' boards hewn dark wood, the atlas' column 1; inside, the
+	// loft's floor, the roof's boards, the hay, plain oak: column 0, look 1)
+	SDL_strlcpy(making->draft->looks, "wood_columns = 1 0\n", sizeof(making->draft->looks));
 
 	// (the walls' boards all CLAD_WIDTH wide: the front's and back's 41,
 	// the sides' 61, their posts' halves and corners in)
@@ -2504,6 +2531,7 @@ static void make_barn(making_t *making)
 	float ledger_x = line_x - 0.5f * FRAME_TIMBER - 0.075f;
 	const float loft = 3.1f;
 	gable_roof_t roof = { 0 };
+	int loft_first;
 
 	// (the slits: a board wide, 90 cm high, in the middle of the four
 	// middle bays, on the girt (board_clad_wall's: halfway up); a rail
@@ -2517,7 +2545,9 @@ static void make_barn(making_t *making)
 
 		long_wall[slit] = (opening_t){ side_from + column * CLAD_WIDTH, side_from + (column + 1.0f) * CLAD_WIDTH, girt_top, girt_top + 0.9f };
 	}
-	stone_plinth(making, line_x, line_z, 0.3f, plinth, 1);
+	// (its floor: one stone slab, the plinth and the floor in one, under
+	// the walls and all within)
+	add_floor(making, line_x + 0.15f, plinth, line_z + 0.15f, 0.0f, 0.0f);
 	frame_rings(making, line_x, line_z, plinth, plate_bottom);
 	board_clad_wall(making, straight_wall(0, line_z), 0.0f, 1.0f, -line_x, line_x, sill_top, plate_bottom, plinth, clad_top, 4, true, front, 1);
 	board_clad_wall(making, straight_wall(0, -line_z), 0.0f, -1.0f, -line_x, line_x, sill_top, plate_bottom, plinth, clad_top, 4, true, NULL, 0);
@@ -2575,6 +2605,7 @@ static void make_barn(making_t *making)
 	{
 		add_wall_box(making, WRECK_MATERIAL_WOOD, straight_wall(2, side * ledger_x), -line_z + 0.1f, -0.1f, loft - 0.15f, 0.15f, 0.15f);
 	}
+	loft_first = making->draft->count;
 	for (int joist = 0; joist < 11; joist++)
 	{
 		add_wall_box(making, WRECK_MATERIAL_WOOD, straight_wall(0, -line_z + 0.4f + joist * 0.7f), -ledger_x - 0.075f, ledger_x + 0.075f, loft, 0.2f, 0.12f);
@@ -2590,11 +2621,12 @@ static void make_barn(making_t *making)
 	{
 		bool up = bale < 6;
 		float x = up ? -3.0f + (bale % 3) * 1.1f : 2.0f + ((bale - 6) % 2) * 1.0f;
-		float y = up ? loft + 0.23f + 0.2f + (bale / 3) * 0.4f : 0.2f + ((bale - 6) / 2) * 0.4f;
+		float y = up ? loft + 0.23f + 0.2f + (bale / 3) * 0.4f : plinth + 0.2f + ((bale - 6) / 2) * 0.4f;
 		float z = up ? -5.0f : 4.0f;
 
 		add_box(making, WRECK_MATERIAL_WOOD, 0.9f, 0.4f, 0.5f, x, y, z);
 	}
+	set_look_since(making, loft_first, 1);
 	// The roof: rafters, boards, the shingles over them; the gables' boards
 	// up under the end rafters, a hatch in the front one
 	roof.ridge_axis = 2;
@@ -2614,6 +2646,7 @@ static void make_barn(making_t *making)
 	roof.overhang = 0.5f;
 	roof.pitch_degrees = 50.0f;
 	roof.shingle_slopes = true;
+	roof.board_look = 1;
 	roof.meet_at_ridge = true;
 	roof.hatch_width = 0.9f;
 	roof.hatch_bottom = 0.25f;
@@ -3880,6 +3913,7 @@ bool wb_module_make(wb_build_t *build, const wb_world_t *world, const char *name
 	wb_build_clear(build);
 	wb_build_select_none(build);
 	build->draft.looks[0] = '\0';
+	build->draft.floor_count = 0;
 	making.draft = &build->draft;
 	making.ground = wb_world_terrain_height(world, 0.0f, 0.0f);
 	making.block_length = 0.5f;

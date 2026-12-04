@@ -26,7 +26,7 @@ endif
 CFLAGS += $(ARCH_FLAGS) -ffp-contract=fast
 CFLAGS += -std=c11 -Wall -Wextra -O2 -g -I$(THIRD_PARTY) -I$(THIRD_PARTY)/box3d/include -I$(ENGINE) -I$(COMMON) $(SDL_CFLAGS)
 
-SOURCES = wb_main.c wb_world.c wb_render.c wb_math.c wb_ini.c wb_effects.c wb_ui.c wb_particles.c wb_tree.c wb_nuklear.c wb_settings.c wb_build.c wb_module.c wb_debris.c wb_plaster.c wb_tiles.c wb_diagnostics.c wb_shell.c wb_tile_rows.c
+SOURCES = wb_main.c wb_world.c wb_render.c wb_math.c wb_ini.c wb_effects.c wb_ui.c wb_particles.c wb_tree.c wb_nuklear.c wb_settings.c wb_build.c wb_module.c wb_debris.c wb_plaster.c wb_tiles.c wb_diagnostics.c wb_shell.c wb_tile_rows.c wb_atlas.c
 COMMON = ../common
 COMMON_SOURCES = shallow_water.c wreck_file.c wreck_skin.c fragments.c plaster.c roof_tiles.c system_monitor.c
 OBJECTS = $(SOURCES:%.c=build/%.o) $(COMMON_SOURCES:%.c=build/common/%.o) build/wb_stb.o build/wreck.o build/wreck_mesh.o build/nuklear.o

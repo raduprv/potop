@@ -125,6 +125,7 @@ typedef enum
 
 #define WB_PLACING_SOLID -2.0f         // placing's w for a solid's own pictures on each face, their grain down them (v)
 #define WB_PLACING_SOLID_ACROSS -3.0f  // the same, their grain across them (u)
+#define WB_PLACING_ATLAS -10.0f        // placing's w for the wreck atlas (wreck_mesh.h), less its column: each face down its column, the longer side along it; x how far across the room it leaves (0..1), y down (meters)
 #define WB_PLACING_DETAIL -4.0f        // placing's w for a box's cell of the details atlas: x, y its top left corner, z its width (its height twice that: the atlas' tall cells)
 
 #define WB_PICTURES_PLASTER 0           // the sets of pictures: the plaster's, the tiles'
