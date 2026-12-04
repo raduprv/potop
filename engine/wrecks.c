@@ -1638,6 +1638,13 @@ void wrecks_take_hits(wrecks_t *wrecks, b3WorldId world)
 				continue;
 			}
 			wreck_model_take_hit(models[side], event, wrecks->frame_index);
+			// (a hard knock: its nailed shingles near it shaken loose)
+			if (building != NULL && building->tiles != NULL)
+			{
+				const float point[3] = { event->point.x, event->point.y, event->point.z };
+
+				roof_tiles_shock(building->tiles, &wrecks->tiles, point, event->approachSpeed);
+			}
 			// (hit from outside, the ground too: awake for a while again;
 			// its own pieces knocking each other are not a new hit)
 			if (building != NULL && models[0] != models[1])

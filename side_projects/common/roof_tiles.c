@@ -597,6 +597,9 @@ void roof_tiles_settings_default(roof_tiles_settings_t *settings)
 	settings->shingle_texture_meters = 1.0f;
 	settings->shingles_textured = false;
 	settings->shingle_shard_color = 0x8a6a4au;
+	settings->shingle_blast_share = 0.5f;
+	settings->shingle_shock_speed = 4.0f;
+	settings->shingle_shock_reach = 0.4f;
 }
 
 bool roof_tiles_settings_set(roof_tiles_settings_t *settings, const char *key, const char *value)
@@ -646,6 +649,18 @@ bool roof_tiles_settings_set(roof_tiles_settings_t *settings, const char *key, c
 	else if (strcmp(key, "linger_seconds") == 0)
 	{
 		settings->linger_seconds = number;
+	}
+	else if (strcmp(key, "shingle_blast_share") == 0)
+	{
+		settings->shingle_blast_share = clampf(number, 0.0f, 1.0f);
+	}
+	else if (strcmp(key, "shingle_shock_speed") == 0)
+	{
+		settings->shingle_shock_speed = maxf(number, 0.1f);
+	}
+	else if (strcmp(key, "shingle_shock_reach") == 0)
+	{
+		settings->shingle_shock_reach = maxf(number, 0.0f);
 	}
 	else
 	{
@@ -1104,8 +1119,13 @@ static void shatter_on_roof(roof_tiles_t *tiles, int index, b3Vec3 velocity, fra
 // its middle) within a reach knocked loose; those within shatter_reach of
 // it broken where they are instead
 static void knock_round(roof_tiles_t *tiles, const slope_t *slope, float x, float y, float reach, float shatter_reach, b3Vec3 velocity,
-	fragments_t *fragments)
+	fragments_t *fragments, bool nailed_too)
 {
+	// (a slope of shingles: nailed, not knocked off by a loose one sliding)
+	if (!nailed_too && slope->kind == WRECK_FILE_SHINGLES)
+	{
+		return;
+	}
 	const roof_tile_size_t *size = size_of(slope->kind);
 	int row_from = (int)floorf((y - reach + slope->half_height - size->half_length) / slope->gauge) - 1;
 	int row_to = (int)ceilf((y + reach + slope->half_height + size->half_length) / slope->gauge) + 1;
@@ -1241,8 +1261,10 @@ static void follow_holders(roof_tiles_t *tiles, const wreck_model_t *model, frag
 		piece_sizes(piece, sizes);
 		// (its holder cut: settling, held by the part behind it if one is;
 		// after, it comes loose)
+		// (a shingle's nailed: held by the part behind it whenever it is
+		// cut, loose only with nothing behind it)
 		if ((sizes[0] != tile->holder_sizes[0] || sizes[1] != tile->holder_sizes[1] || sizes[2] != tile->holder_sizes[2])
-			&& (tiles->updates >= TILE_SETTLE_UPDATES || !hold(tile, model, NULL)))
+			&& ((tiles->updates >= TILE_SETTLE_UPDATES && tile->kind != WRECK_FILE_SHINGLES) || !hold(tile, model, NULL)))
 		{
 			knocked_off(tiles, i, still, fragments);
 			continue;
@@ -1253,7 +1275,7 @@ static void follow_holders(roof_tiles_t *tiles, const wreck_model_t *model, frag
 		// at every step, was a good part of a collapse's step)
 		if (tiles->updates >= TILE_SETTLE_UPDATES && model->groups[piece->group].anchored)
 		{
-			if (supports_moved(tile, model, moved_most, false))
+			if (tile->kind != WRECK_FILE_SHINGLES && supports_moved(tile, model, moved_most, false))
 			{
 				knocked_off(tiles, i, still, fragments);
 				continue;
@@ -1278,7 +1300,8 @@ static void follow_holders(roof_tiles_t *tiles, const wreck_model_t *model, frag
 		{
 			b3Vec3 moved = b3Sub(place, (b3Vec3){ tile->rest_position[0], tile->rest_position[1], tile->rest_position[2] });
 
-			if (b3Dot(moved, moved) > moved_most * moved_most)
+			// (a shingle goes where its board goes)
+			if (tile->kind != WRECK_FILE_SHINGLES && b3Dot(moved, moved) > moved_most * moved_most)
 			{
 				knocked_off(tiles, i, b3Body_GetLinearVelocity(model->groups[piece->group].body), fragments);
 				continue;
@@ -1289,8 +1312,9 @@ static void follow_holders(roof_tiles_t *tiles, const wreck_model_t *model, frag
 			memcpy(tile->rest_position, tile->position, sizeof(tile->rest_position));
 			supports_settled(tile, model);
 		}
-		// (what it lies on slid from under it, or went)
-		if (supports_moved(tile, model, moved_most, tiles->updates < TILE_SETTLE_UPDATES))
+		// (what it lies on slid from under it, or went; not a shingle's:
+		// nailed)
+		if (tile->kind != WRECK_FILE_SHINGLES && supports_moved(tile, model, moved_most, tiles->updates < TILE_SETTLE_UPDATES))
 		{
 			knocked_off(tiles, i, still, fragments);
 			continue;
@@ -1340,7 +1364,7 @@ static void thrown_through(roof_tiles_t *tiles, const fragments_projectile_t *pr
 			{
 				continue;
 			}
-			knock_round(tiles, slope, through.x, through.y, reach, shatter_reach, b3MulSV(0.4f, velocity), fragments);
+			knock_round(tiles, slope, through.x, through.y, reach, shatter_reach, b3MulSV(0.4f, velocity), fragments, true);
 		}
 	}
 }
@@ -1435,7 +1459,7 @@ static void follow_loose(roof_tiles_t *tiles, fragments_t *fragments, float seco
 				if (fabsf(local.z) < 0.06f && fabsf(local.x) < slope->half_width && fabsf(local.y) < slope->half_height
 					&& random_unit(tiles) < TILE_KNOCK_CHANCE)
 				{
-					knock_round(tiles, slope, local.x, local.y, 0.0f, 0.0f, b3MulSV(0.5f, velocity), fragments);
+					knock_round(tiles, slope, local.x, local.y, 0.0f, 0.0f, b3MulSV(0.5f, velocity), fragments, false);
 				}
 			}
 		}
@@ -1556,7 +1580,7 @@ void roof_tiles_blasts(roof_tiles_t *tiles, const roof_tiles_settings_t *setting
 	for (int k = 0; k < blast_count; k++)
 	{
 		float size = powf(maxf(blasts[k][3], 0.0f), 1.0f / 3.0f);
-		float reach = settings->blast_reach * size;
+		float blast_reach = settings->blast_reach * size;
 
 		for (int i = 0; i < tiles->count; i++)
 		{
@@ -1564,6 +1588,8 @@ void roof_tiles_blasts(roof_tiles_t *tiles, const roof_tiles_settings_t *setting
 			b3Vec3 away = { tile->position[0] - blasts[k][0], tile->position[1] - blasts[k][1], tile->position[2] - blasts[k][2] };
 			float distance = b3Length(away);
 			float speed;
+			// (a shingle's nailed: only nearer)
+			float reach = tile->kind == WRECK_FILE_SHINGLES ? blast_reach * settings->shingle_blast_share : blast_reach;
 
 			// (all of them in the near half of the reach, then fewer and fewer
 			// out to its end)
@@ -1583,6 +1609,33 @@ void roof_tiles_blasts(roof_tiles_t *tiles, const roof_tiles_settings_t *setting
 				come_loose(tiles, i, b3MulSV(speed / maxf(distance, 1e-4f), away));
 			}
 		}
+	}
+}
+
+void roof_tiles_shock(roof_tiles_t *tiles, const roof_tiles_settings_t *settings, const float point[3], float speed)
+{
+	float reach;
+
+	if (tiles == NULL || tiles->on_roof == 0 || speed <= settings->shingle_shock_speed)
+	{
+		return;
+	}
+	tiles->settings = settings;
+	reach = settings->shingle_shock_reach * minf(speed / settings->shingle_shock_speed - 1.0f, 3.0f);
+	for (int i = 0; i < tiles->count; i++)
+	{
+		tile_t *tile = &tiles->tiles[i];
+		b3Vec3 away = { tile->position[0] - point[0], tile->position[1] - point[1], tile->position[2] - point[2] };
+		float distance = b3Length(away);
+
+		// (shingles only, those near it: all in the near half, fewer out
+		// to the end)
+		if (tile->kind != WRECK_FILE_SHINGLES || tile->state != TILE_ON_ROOF || distance > reach
+			|| random_unit(tiles) > 2.0f * (1.0f - distance / maxf(reach, 1e-4f)))
+		{
+			continue;
+		}
+		come_loose(tiles, i, b3MulSV(minf(0.3f * speed, 4.0f) / maxf(distance, 0.1f), away));
 	}
 }
 

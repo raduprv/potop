@@ -1133,6 +1133,21 @@ void wb_world_step(wb_world_t *world)
 		{
 			wreck_model_take_hit(model_b, event, world->frame_index);
 		}
+		// (a hard knock: the nailed shingles near it shaken loose)
+		if (event->approachSpeed > world->tiles.shingle_shock_speed)
+		{
+			const float point[3] = { event->point.x, event->point.y, event->point.z };
+
+			for (int b = 0; b < WB_BUILDINGS_MAX; b++)
+			{
+				wb_building_t *building = &world->buildings[b];
+
+				if (building->used && building->tiles != NULL && (building->model == model_a || building->model == model_b))
+				{
+					roof_tiles_shock(building->tiles, &world->tiles, point, event->approachSpeed);
+				}
+			}
+		}
 	}
 	for (int b = 0; b < WB_BUILDINGS_MAX; b++)
 	{

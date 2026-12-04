@@ -27,6 +27,14 @@
 //   - a slice burns behind it;
 //   - a loose tile sliding down knocks it off.
 //
+// Shingles are nailed: one stays on its board wherever the board goes
+// (moved, fallen, a board's that slid), and none is knocked off by a loose
+// one sliding over it. It comes loose only when its board is gone, crushed
+// or burns behind it, when a thrown thing goes through it, near a blast
+// (shingle_blast_share of a tile's reach) or near a hard knock to the
+// building (roof_tiles_shock: a hit at more than shingle_shock_speed,
+// those within shingle_shock_reach for each time that much more).
+//
 // Plain C11 and the C library, on Box3D and engine/wreck.h.
 
 #ifndef ROOF_TILES_H
@@ -107,13 +115,17 @@ typedef struct
 	                                   // tools/potop_texture --size 2048 --meters 1 old_timber shingle_wood)
 	bool shingles_textured;
 	uint32_t shingle_shard_color;
+	float shingle_blast_share;         // a blast knocks shingles loose this share of a tile's reach round it (nailed)
+	float shingle_shock_speed;         // a hit to the building faster than this (meters a second) knocks shingles loose round it
+	float shingle_shock_reach;         // meters round the hit, for each time faster than shingle_shock_speed it is (at most three times)
 } roof_tiles_settings_t;
 
 // WreckingBall's numbers
 void roof_tiles_settings_default(roof_tiles_settings_t *settings);
 // One of an ini's [tiles] keys (texture_meters, blast_reach, hole_scale, shatter_reach, loose_reach,
 // shatter_speed, moved_meters, loose_most, linger_seconds,
-// shingle_texture_meters); false if it is not one
+// shingle_texture_meters, shingle_blast_share, shingle_shock_speed,
+// shingle_shock_reach); false if it is not one
 bool roof_tiles_settings_set(roof_tiles_settings_t *settings, const char *key, const char *value);
 
 typedef struct roof_tiles_s roof_tiles_t;
@@ -142,6 +154,9 @@ bool roof_tiles_moving(const roof_tiles_t *tiles, const fragments_host_t *host);
 // thrown about now
 void roof_tiles_update(roof_tiles_t *tiles, const roof_tiles_settings_t *settings, const wreck_model_t *model,
 	const fragments_projectile_t *projectiles, int projectile_count, fragments_t *fragments, const fragments_host_t *host, float seconds);
+// A hard knock to the building (a hit between its pieces, or by something
+// else, at a speed, meters a second): the shingles near it knocked loose
+void roof_tiles_shock(roof_tiles_t *tiles, const roof_tiles_settings_t *settings, const float point[3], float speed);
 // Blasts (x, y, z, kilograms) knocking tiles loose (those right by one
 // broken where they are, to fragments)
 void roof_tiles_blasts(roof_tiles_t *tiles, const roof_tiles_settings_t *settings, const float blasts[][4], int blast_count, fragments_t *fragments);
