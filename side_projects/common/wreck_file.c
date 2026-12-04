@@ -345,10 +345,12 @@ bool wreck_file_read_text(const char *text, wreck_model_t *model, const float or
 		{
 			read_link(&reading, value);
 		}
-		else if (strcmp(section, "leaves") != 0 && strcmp(section, "plaster") != 0 && strcmp(section, "tiles") != 0 && strcmp(section, "death") != 0)
+		else if (strcmp(section, "leaves") != 0 && strcmp(section, "plaster") != 0 && strcmp(section, "tiles") != 0 && strcmp(section, "shingles") != 0
+			&& strcmp(section, "death") != 0)
 		{
 			// (the leaves are wreck_file_read_leaves', the plaster
-			// wreck_file_read_plaster's, the death wreck_file_read_death's)
+			// wreck_file_read_plaster's, the tiles and shingles
+			// wreck_file_read_tiles', the death wreck_file_read_death's)
 			reading.unread_lines++;
 		}
 	}
