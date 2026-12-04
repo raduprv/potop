@@ -50,6 +50,11 @@
 // from its foot, column c at (c + 0.5) spacings from its side in the even
 // rows, c spacings in the odd ones; each tile tilted its foot out by
 // twice its half thickness over its length (lying on the row under it)
+// Each tile's piece of the pictures (roof_tile_picture_place) repeats every
+// this many rows and columns (a shell's baked roof is that patch,
+// side_projects/wrecking_ball/wb_tile_rows.c: the same tiles, the same
+// pictures)
+#define ROOF_TILE_PICTURE_PERIOD 8
 
 typedef struct
 {
@@ -108,6 +113,10 @@ void roof_tiles_update(roof_tiles_t *tiles, const roof_tiles_settings_t *setting
 void roof_tiles_blasts(roof_tiles_t *tiles, const roof_tiles_settings_t *settings, const float blasts[][4], int blast_count, fragments_t *fragments);
 // Each tile on the roof or loose (FRAGMENT_SHAPE_TILE, its pictures
 // FRAGMENT_PICTURES_TILES)
+// Where on the pictures (meters, within a repeat of texture_meters) the
+// tile in a slope's row and column is cut from: the same for the same row
+// and column modulo ROOF_TILE_PICTURE_PERIOD
+void roof_tile_picture_place(int row, int column, float texture_meters, float place[2]);
 void roof_tiles_draw(const roof_tiles_t *tiles, const roof_tiles_settings_t *settings, fragment_draw_t draw, void *user);
 // Each row's tiles on the roof, side by side with none missing between
 // them: its first tile and its last as roof_tiles_draw has them, how many,

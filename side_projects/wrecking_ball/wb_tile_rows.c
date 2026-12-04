@@ -255,7 +255,6 @@ bool wb_tile_rows_bake(const char *data_directory, const roof_tiles_settings_t *
 	unsigned char *color = NULL;
 	unsigned char *normal = NULL;
 	unsigned char *arm = NULL;
-	uint32_t random_state = 12345u;
 	bool written = false;
 	char path[512];
 
@@ -297,8 +296,8 @@ bool wb_tile_rows_bake(const char *data_directory, const roof_tiles_settings_t *
 		texels[i].u = 0.0f;
 		texels[i].v = 0.0f;
 	}
-	// The tiles, each its own place on the pictures (as roof_tiles_create
-	// gives them: random within a repeat)
+	// The tiles, each its own place on the pictures (the real ones', by
+	// their row and column: roof_tile_picture_place)
 	for (int row = 0; row < WB_TILE_ROWS_ROWS; row++)
 	{
 		for (int column = 0; column < WB_TILE_ROWS_COLUMNS; column++)
@@ -308,11 +307,7 @@ bool wb_tile_rows_bake(const char *data_directory, const roof_tiles_settings_t *
 			float place[2];
 			int corner_count = 0;
 
-			for (int k = 0; k < 2; k++)
-			{
-				random_state = random_state * 1664525u + 1013904223u;
-				place[k] = (float)(random_state >> 8) / 16777216.0f * settings->texture_meters;
-			}
+			roof_tile_picture_place(row, column, settings->texture_meters, place);
 			// (its face up: fragments.c's tile, x across, z down its length,
 			// its foot round; tilted, its foot out)
 			for (int k = 0; k < BAKE_CORNERS; k++)

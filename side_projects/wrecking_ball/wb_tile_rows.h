@@ -18,8 +18,8 @@
 
 #include "roof_tiles.h"
 
-#define WB_TILE_ROWS_COLUMNS 8         // tiles across the patch
-#define WB_TILE_ROWS_ROWS 8            // rows up it (even: the rows' offsets repeat every two)
+#define WB_TILE_ROWS_COLUMNS ROOF_TILE_PICTURE_PERIOD // tiles across the patch (as the real tiles' pictures repeat)
+#define WB_TILE_ROWS_ROWS ROOF_TILE_PICTURE_PERIOD    // rows up it (even: the rows' offsets repeat every two)
 #define WB_TILE_ROWS_PIXELS 2048       // the pictures' size (square: the patch's two sides each its own scale)
 
 // The pictures' names, relative to data/

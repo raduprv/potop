@@ -698,8 +698,7 @@ roof_tiles_t *roof_tiles_create(const roof_tiles_settings_t *settings, b3WorldId
 				tile->rotation[2] = tile_turn.v.z;
 				tile->rotation[3] = tile_turn.s;
 				memcpy(tile->rest_position, tile->position, sizeof(tile->rest_position));
-				tile->picture_place[0] = random_between(tiles, 0.0f, settings->texture_meters);
-				tile->picture_place[1] = random_between(tiles, 0.0f, settings->texture_meters);
+				roof_tile_picture_place(row, column, settings->texture_meters, tile->picture_place);
 				if (hold(tile, model, searching ? &search : NULL))
 				{
 					tile->state = TILE_ON_ROOF;
@@ -1341,6 +1340,23 @@ void roof_tiles_blasts(roof_tiles_t *tiles, const roof_tiles_settings_t *setting
 				come_loose(tiles, i, b3MulSV(speed / maxf(distance, 1e-4f), away));
 			}
 		}
+	}
+}
+
+void roof_tile_picture_place(int row, int column, float texture_meters, float place[2])
+{
+	int period = ROOF_TILE_PICTURE_PERIOD;
+	uint32_t hash = (uint32_t)(((row % period + period) % period) * period + (column % period + period) % period) + 1u;
+
+	for (int k = 0; k < 2; k++)
+	{
+		// (an integer hash: its top 24 bits a share of the repeat)
+		hash ^= hash >> 16;
+		hash *= 0x7feb352du;
+		hash ^= hash >> 15;
+		hash *= 0x846ca68bu;
+		hash ^= hash >> 16;
+		place[k] = (float)(hash >> 8) / 16777216.0f * texture_meters;
 	}
 }
 

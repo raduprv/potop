@@ -71,6 +71,9 @@
 //   Delete: all taken away; Y: a tree made up at random where the cursor points
 //   space: pause; T: slow motion; Esc: quit
 
+// (realpath)
+#define _XOPEN_SOURCE 700
+
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -2533,6 +2536,34 @@ static int run_window(const options_t *options)
 	return 0;
 }
 
+// A file copied (not onto itself: the same file by another path left be)
+static bool copy_file(const char *from, const char *to)
+{
+	char *from_real = realpath(from, NULL);
+	char *to_real = realpath(to, NULL);
+	bool same = from_real != NULL && to_real != NULL && strcmp(from_real, to_real) == 0;
+	size_t size = 0;
+	void *data;
+	bool copied;
+
+	free(from_real);
+	free(to_real);
+	if (same)
+	{
+		return true;
+	}
+	data = SDL_LoadFile(from, &size);
+	if (data == NULL)
+	{
+		printf("Cannot read %s to copy it\n", from);
+		return false;
+	}
+	copied = SDL_SaveFile(to, data, size);
+	SDL_free(data);
+	printf(copied ? "Copied to %s\n" : "Cannot write %s\n", to);
+	return copied;
+}
+
 // A .wreck's shell written beside it (NAME_shell.pobj; everything: also
 // NAME_shell_everything.pobj, nothing left out), with the game's looks
 // (data/wreck.ini, from here or from the repository's top)
@@ -2564,6 +2595,30 @@ static bool write_shells(const char *wreck_path, bool everything)
 	SDL_snprintf(path, sizeof(path), "%s_shell.pobj", stem);
 	written = wb_shell_write(wreck_path, path, game_ini, false, message, sizeof(message));
 	printf("%s\n", message);
+	// (the building and its shell into the game's data/ too: its wrecks/
+	// and objects/, by its wreck.ini)
+	if (written && game_ini != NULL)
+	{
+		const char *name = strrchr(stem, '/') != NULL ? strrchr(stem, '/') + 1 : stem;
+		char data_directory[256];
+		char target[400];
+		char *slash;
+
+		SDL_snprintf(data_directory, sizeof(data_directory), "%s", game_ini);
+		slash = strrchr(data_directory, '/');
+		if (slash != NULL)
+		{
+			*slash = '\0';
+		}
+		else
+		{
+			SDL_snprintf(data_directory, sizeof(data_directory), ".");
+		}
+		SDL_snprintf(target, sizeof(target), "%s/wrecks/%s.wreck", data_directory, name);
+		copy_file(wreck_path, target);
+		SDL_snprintf(target, sizeof(target), "%s/objects/%s_shell.pobj", data_directory, name);
+		copy_file(path, target);
+	}
 	if (written && everything)
 	{
 		SDL_snprintf(path, sizeof(path), "%s_shell_everything.pobj", stem);
