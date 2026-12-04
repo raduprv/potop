@@ -426,6 +426,7 @@ typedef struct
 	float pitch_degrees;
 	bool tile_slopes;                  // beaver tail tiles over the boards (wb_tiles.h): looks till knocked loose
 	bool shingle_slopes;               // wooden shingles over them instead (the same, roof_tiles.h's [shingles])
+	bool meet_at_ridge;                // the boards (and the shingles) up to where the two sides meet (an A: no cap over a gap)
 	// A hatch in the gable at the ridge's far end (+): this wide, from and
 	// to these heights over the walls' top (none: hatch_width 0)
 	float hatch_width;
@@ -473,7 +474,10 @@ static float gable_roof(making_t *making, const gable_roof_t *roof)
 	float ridge = roof->walls_top + roof->edge * sine / cosine;
 	float foot_reach = -roof->overhang / cosine;
 	float ridge_reach = roof->edge / cosine;
-	float row_width = (ridge_reach - foot_reach) / roof->board_rows;
+	// (the boards' and tiles': over the rafters, up to the middle if the two
+	// sides meet there, their outsides' edges together)
+	float board_reach = ridge_reach + (roof->meet_at_ridge ? (rafter_height + board_thickness) * sine / cosine : 0.0f);
+	float row_width = (board_reach - foot_reach) / roof->board_rows;
 	float length = roof->to - roof->from;
 
 	for (int side = -1; side <= 1; side += 2)
@@ -530,7 +534,7 @@ static float gable_roof(making_t *making, const gable_roof_t *roof)
 	{
 		const float up_slope[3] = { 0.0f, sine, -side * cosine };
 		const float out[3] = { 0.0f, cosine, side * sine };
-		float along = 0.5f * (foot_reach + ridge_reach);
+		float along = 0.5f * (foot_reach + board_reach);
 		float lift = rafter_height + board_thickness;
 		float middle[3];
 		float y_axis[3];
@@ -548,7 +552,7 @@ static float gable_roof(making_t *making, const gable_roof_t *roof)
 		slope->position[1] = making->ground + middle[1];
 		slope->position[2] = middle[2];
 		slope->half_size[0] = 0.5f * length;
-		slope->half_size[1] = 0.5f * (ridge_reach - foot_reach);
+		slope->half_size[1] = 0.5f * (board_reach - foot_reach);
 		slope->thickness = 0.014f;
 		slope->kind = roof->shingle_slopes ? WRECK_FILE_SHINGLES : WRECK_FILE_TILES;
 	}
@@ -2463,33 +2467,42 @@ static void board_leaf(making_t *making, wall_line_t line, float inward_x, float
 // ---------------------------------------------------------------------------
 // The barn, as the casator's (tools/house_grow.c, its preset "barn"): 10
 // by 15 m, a frame of posts 2.5 m apart on a stone plinth, upright boards
-// over it, no windows (narrow slits high in the long walls), a big double
-// door in the front gable to one side, a hatch into the loft over it with
-// a hoist beam; a steep roof of wooden shingles (50 degrees), its ridge
-// front to back, no cap (an A); a loft over the back half
+// over it, no windows (slits a board wide high in the long walls), a big
+// doorway in the front gable to one side (open: no leaves), a hatch into
+// the loft over it with a hoist beam; a steep roof of wooden shingles (50
+// degrees), its ridge front to back, its two sides meeting at the top, no
+// cap (an A); a loft over the back half. Its boards all one width, its
+// openings on their edges (each width and length one more model)
 
 static void make_barn(making_t *making)
 {
+	// (the walls' boards all CLAD_WIDTH wide: the front's and back's 41,
+	// the sides' 61, their posts' halves and corners in)
 	const float line_x = 5.0f;
-	const float line_z = 7.5f;
+	const float line_z = 7.525f;
 	const float plinth = 0.3f;
 	float sill_top = plinth + FRAME_TIMBER;
 	float plate_bottom = 4.2f - FRAME_TIMBER;
 	float walls_top = 4.2f;
 	float clad_top = walls_top - 0.03f;
-	float wall_height = plate_bottom - sill_top;
-	const opening_t front[1] = { { -3.3f, -0.4f, sill_top, sill_top + 3.0f } };
+	// (openings on the boards' edges: no board cut to a sliver; the door
+	// twelve boards wide)
+	const float front_from = -line_x - 0.5f * FRAME_TIMBER - CLAD_THICKNESS;
+	const opening_t front[1] = { { front_from + 7.0f * CLAD_WIDTH, front_from + 19.0f * CLAD_WIDTH, sill_top, sill_top + 3.0f } };
+	const float side_from = -line_z - 0.5f * FRAME_TIMBER;
 	opening_t long_wall[4];
 	float ledger_x = line_x - 0.5f * FRAME_TIMBER - 0.075f;
 	const float loft = 3.1f;
 	gable_roof_t roof = { 0 };
 
-	// (the slits: 14 cm wide, 70 high, a little over halfway up)
+	// (the slits: a board wide, 90 cm high, in the middle of the four
+	// middle bays, a meter under the boards' top)
 	for (int slit = 0; slit < 4; slit++)
 	{
-		float at = -line_z + 2.0f * line_z * ((float)slit + 0.5f) / 4.0f;
+		float at = -line_z + 2.0f * line_z * ((float)slit + 1.5f) / 6.0f;
+		float column = SDL_floorf((at - side_from) / CLAD_WIDTH);
 
-		long_wall[slit] = (opening_t){ at - 0.07f, at + 0.07f, sill_top + 0.55f * wall_height, sill_top + 0.55f * wall_height + 0.7f };
+		long_wall[slit] = (opening_t){ side_from + column * CLAD_WIDTH, side_from + (column + 1.0f) * CLAD_WIDTH, clad_top - 1.9f, clad_top - 1.0f };
 	}
 	stone_plinth(making, line_x, line_z, 0.3f, plinth, 1);
 	frame_rings(making, line_x, line_z, plinth, plate_bottom);
@@ -2523,11 +2536,7 @@ static void make_barn(making_t *making)
 			add_beam(making, WRECK_MATERIAL_WOOD, from, to, 0.14f, 0.06f, side);
 		}
 	}
-	// The double door, two leaves on the sill
-	board_leaf(making, straight_wall(0, line_z), 0.0f, -1.0f, front[0].from + 0.05f, 0.5f * (front[0].from + front[0].to), sill_top,
-		front[0].top - 0.02f);
-	board_leaf(making, straight_wall(0, line_z), 0.0f, -1.0f, 0.5f * (front[0].from + front[0].to), front[0].to - 0.05f, sill_top,
-		front[0].top - 0.02f);
+	// (the door's way open: no leaves)
 	// Tie beams across on the plates at every other bay (what the rafters'
 	// feet push apart), the loft's joists over the back half on ledgers,
 	// boards along them; hay up there and on the floor
@@ -2581,6 +2590,7 @@ static void make_barn(making_t *making)
 	roof.overhang = 0.5f;
 	roof.pitch_degrees = 50.0f;
 	roof.shingle_slopes = true;
+	roof.meet_at_ridge = true;
 	roof.hatch_width = 0.9f;
 	roof.hatch_bottom = 0.25f;
 	roof.hatch_top = 1.35f;
