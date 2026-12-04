@@ -37,6 +37,7 @@ typedef enum
 	FRAGMENT_SHAPE_FLAKE_1,
 	FRAGMENT_SHAPE_FLAKE_2,
 	FRAGMENT_SHAPE_TILE,               // a beaver tail roof tile: square at its top (-z), round at its foot (+z), x and z -1..1, y -1..1
+	FRAGMENT_SHAPE_RIDGE,              // a half round ridge tile: along x -1..1, its arch over y -1..1 up to z 1 (outer radius 1, inner FRAGMENT_RIDGE_INNER), open below z 0
 	FRAGMENT_SHAPE_COUNT
 } fragment_shape_t;
 
@@ -78,6 +79,7 @@ typedef void (*fragment_draw_t)(void *user, const fragment_instance_t *instance)
 // FRAGMENT_MESH_VERTICES_MAX and FRAGMENT_MESH_INDICES_MAX): positions and
 // normals (3 floats each), triangles counter clockwise seen from outside;
 // how many indices (0 for no such shape), vertices into vertex_count
+#define FRAGMENT_RIDGE_INNER 0.85f     // a ridge tile's inner radius, its outer's 1
 #define FRAGMENT_MESH_VERTICES_MAX 128
 #define FRAGMENT_MESH_INDICES_MAX 192
 int fragment_shape_mesh(fragment_shape_t shape, float positions[][3], float normals[][3], int *vertex_count, uint16_t *indices);

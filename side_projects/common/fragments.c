@@ -328,6 +328,103 @@ static int tile_corners(float points[][2])
 	return count;
 }
 
+// A half round ridge tile (FRAGMENT_SHAPE_RIDGE): its arch's outside and
+// inside (smooth), its ends and the edges it stands on (flat)
+#define RIDGE_SIDES 6
+static void make_ridge(mesh_out_t *mesh)
+{
+	for (int surface = 0; surface < 2; surface++)
+	{
+		float radius = surface == 0 ? 1.0f : FRAGMENT_RIDGE_INNER;
+		float facing = surface == 0 ? 1.0f : -1.0f;
+		int first = mesh->vertex_count;
+
+		for (int s = 0; s <= RIDGE_SIDES; s++)
+		{
+			float angle = PI_F * (float)s / (float)RIDGE_SIDES;
+			float y = cosf(angle);
+			float z = sinf(angle);
+
+			put_vertex(mesh, -1.0f, radius * y, radius * z, 0.0f, facing * y, facing * z);
+			put_vertex(mesh, 1.0f, radius * y, radius * z, 0.0f, facing * y, facing * z);
+		}
+		for (int s = 0; s < RIDGE_SIDES; s++)
+		{
+			int a = first + 2 * s;
+
+			mesh->indices[mesh->index_count++] = (uint16_t)a;
+			mesh->indices[mesh->index_count++] = (uint16_t)(surface == 0 ? a + 2 : a + 1);
+			mesh->indices[mesh->index_count++] = (uint16_t)(surface == 0 ? a + 1 : a + 2);
+			mesh->indices[mesh->index_count++] = (uint16_t)(a + 1);
+			mesh->indices[mesh->index_count++] = (uint16_t)(surface == 0 ? a + 2 : a + 3);
+			mesh->indices[mesh->index_count++] = (uint16_t)(surface == 0 ? a + 3 : a + 2);
+		}
+	}
+	// The ends: the arch's ring, its outside's corners then its inside's
+	for (int end = 0; end < 2; end++)
+	{
+		float x = end == 0 ? -1.0f : 1.0f;
+		int first = mesh->vertex_count;
+
+		for (int surface = 0; surface < 2; surface++)
+		{
+			float radius = surface == 0 ? 1.0f : FRAGMENT_RIDGE_INNER;
+
+			for (int s = 0; s <= RIDGE_SIDES; s++)
+			{
+				float angle = PI_F * (float)s / (float)RIDGE_SIDES;
+
+				put_vertex(mesh, x, radius * cosf(angle), radius * sinf(angle), x, 0.0f, 0.0f);
+			}
+		}
+		for (int s = 0; s < RIDGE_SIDES; s++)
+		{
+			int outer = first + s;
+			int inner = first + RIDGE_SIDES + 1 + s;
+			// (outer s, outer s + 1, inner s + 1, inner s: counter clockwise
+			// seen from +x)
+			const int quad[4] = { outer, outer + 1, inner + 1, inner };
+
+			if (end == 1)
+			{
+				mesh->indices[mesh->index_count++] = (uint16_t)quad[0];
+				mesh->indices[mesh->index_count++] = (uint16_t)quad[1];
+				mesh->indices[mesh->index_count++] = (uint16_t)quad[2];
+				mesh->indices[mesh->index_count++] = (uint16_t)quad[0];
+				mesh->indices[mesh->index_count++] = (uint16_t)quad[2];
+				mesh->indices[mesh->index_count++] = (uint16_t)quad[3];
+			}
+			else
+			{
+				mesh->indices[mesh->index_count++] = (uint16_t)quad[0];
+				mesh->indices[mesh->index_count++] = (uint16_t)quad[2];
+				mesh->indices[mesh->index_count++] = (uint16_t)quad[1];
+				mesh->indices[mesh->index_count++] = (uint16_t)quad[0];
+				mesh->indices[mesh->index_count++] = (uint16_t)quad[3];
+				mesh->indices[mesh->index_count++] = (uint16_t)quad[2];
+			}
+		}
+	}
+	// The two edges it stands on (z 0, facing down)
+	for (int side = 0; side < 2; side++)
+	{
+		float y = side == 0 ? 1.0f : -1.0f;
+		float inner = y * FRAGMENT_RIDGE_INNER;
+		int first = mesh->vertex_count;
+
+		put_vertex(mesh, -1.0f, y, 0.0f, 0.0f, 0.0f, -1.0f);
+		put_vertex(mesh, 1.0f, y, 0.0f, 0.0f, 0.0f, -1.0f);
+		put_vertex(mesh, 1.0f, inner, 0.0f, 0.0f, 0.0f, -1.0f);
+		put_vertex(mesh, -1.0f, inner, 0.0f, 0.0f, 0.0f, -1.0f);
+		mesh->indices[mesh->index_count++] = (uint16_t)first;
+		mesh->indices[mesh->index_count++] = (uint16_t)(side == 0 ? first + 1 : first + 2);
+		mesh->indices[mesh->index_count++] = (uint16_t)(side == 0 ? first + 2 : first + 1);
+		mesh->indices[mesh->index_count++] = (uint16_t)first;
+		mesh->indices[mesh->index_count++] = (uint16_t)(side == 0 ? first + 2 : first + 3);
+		mesh->indices[mesh->index_count++] = (uint16_t)(side == 0 ? first + 3 : first + 2);
+	}
+}
+
 int fragment_shape_mesh(fragment_shape_t shape, float positions[][3], float normals[][3], int *vertex_count, uint16_t *indices)
 {
 	mesh_out_t mesh = { positions, normals, indices, 0, 0 };
@@ -350,6 +447,9 @@ int fragment_shape_mesh(fragment_shape_t shape, float positions[][3], float norm
 		break;
 	case FRAGMENT_SHAPE_TILE:
 		make_slab(&mesh, (const float (*)[2])points, tile_corners(points), false);
+		break;
+	case FRAGMENT_SHAPE_RIDGE:
+		make_ridge(&mesh);
 		break;
 	default:
 		break;

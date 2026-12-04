@@ -46,15 +46,24 @@
 #define ROOF_TILE_SPACING 0.2035f      // side by side in a row (middle to middle)
 #define ROOF_TILE_GAUGE 0.165f         // a row over the one under it (each tile lies on two)
 // How they are laid (roof_tiles_create): a slope's row r (0 at its foot)
-// has its tiles' middles ROOF_TILE_HALF_LENGTH + r * ROOF_TILE_GAUGE up
-// from its foot, column c at (c + 0.5) spacings from its side in the even
-// rows, c spacings in the odd ones; each tile tilted its foot out by
-// twice its half thickness over its length (lying on the row under it)
+// has its tiles' middles ROOF_TILE_HALF_LENGTH + r * gauge up from its
+// foot (the gauge a hair under ROOF_TILE_GAUGE if need be, for its top
+// row's tops to be at its top edge: roof_tiles_draw_slopes tells it),
+// column c at (c + 0.5) spacings from its side in the even rows, c
+// spacings in the odd ones; each tile tilted its foot out by twice its
+// half thickness over its length (lying on the row under it)
 // Each tile's piece of the pictures (roof_tile_picture_place) repeats every
 // this many rows and columns (a shell's baked roof is that patch,
 // side_projects/wrecking_ball/wb_tile_rows.c: the same tiles, the same
 // pictures)
 #define ROOF_TILE_PICTURE_PERIOD 8
+// Where two slopes meet at the top (their top edges together, facing apart,
+// up), a ridge of half round tiles over them (fragments.h's
+// FRAGMENT_SHAPE_RIDGE), each laid over the one before it, held and
+// knocked off as the tiles are
+#define ROOF_RIDGE_HALF_LENGTH 0.2f    // 40 cm long
+#define ROOF_RIDGE_RADIUS 0.125f       // 25 cm across (its arch's outside), 1.9 thick (fragments.h's FRAGMENT_RIDGE_INNER)
+#define ROOF_RIDGE_SPACING 0.36f       // one over the one before it by 4 cm (at most: spread to end at the slopes' sides)
 
 typedef struct
 {
@@ -126,11 +135,13 @@ void roof_tiles_draw(const roof_tiles_t *tiles, const roof_tiles_settings_t *set
 typedef void (*roof_tiles_run_draw_t)(void *user, const fragment_instance_t *first, const fragment_instance_t *last, int count, int row,
 	int first_column);
 // Each slope with tiles on it: its middle and turn (x across, y up it, z
-// out), its half width and height, as put up, its rows, and how far each
-// row's tiles on the roof reach across it (their sides, from its middle;
-// the first over the second: none) (a roof drawn as its slopes alone)
+// out), its half width and height, as put up, its rows and their gauge
+// (at most ROOF_TILE_GAUGE: its top row's tops at its top edge), and how
+// far each row's tiles on the roof reach across it (their sides, from its
+// middle; the first over the second: none) (a roof drawn as its slopes
+// alone)
 typedef void (*roof_tiles_slope_draw_t)(void *user, const float middle[3], const float rotation[4], float half_width, float half_height, int rows,
-	const float (*row_reach)[2]);
+	float gauge, const float (*row_reach)[2]);
 void roof_tiles_draw_slopes(const roof_tiles_t *tiles, roof_tiles_slope_draw_t draw, void *user);
 void roof_tiles_draw_rows(const roof_tiles_t *tiles, const roof_tiles_settings_t *settings, roof_tiles_run_draw_t draw, void *user);
 

@@ -38,6 +38,7 @@ typedef enum
 	WB_MESH_FLAKE_1,
 	WB_MESH_FLAKE_2,
 	WB_MESH_TILE,                      // a beaver tail roof tile: flat, square at its top (-z), round at its foot (+z), in x and z -1..1, y -1..1
+	WB_MESH_RIDGE,                     // a half round ridge tile (fragments.h's FRAGMENT_SHAPE_RIDGE)
 	WB_MESH_TERRAIN,                   // the ground, in world space (wb_render_set_terrain)
 	WB_MESH_COUNT
 } wb_mesh_t;
@@ -118,6 +119,7 @@ typedef enum
 	WB_TEXTURED_DETAIL_SHARDS_RESERVED_1,
 	WB_TEXTURED_DETAIL_SHARDS_RESERVED_2,
 	WB_TEXTURED_BRICK_BOX,             // a brick piece (the plinth's stones), with the brick's pictures (placing's w: WB_PLACING_SOLID)
+	WB_TEXTURED_RIDGE,                 // a ridge tile (WB_MESH_RIDGE), with the tiles' pictures
 } wb_textured_t;
 
 #define WB_PLACING_SOLID -2.0f         // placing's w for a solid's own pictures on each face, their grain down them (v)

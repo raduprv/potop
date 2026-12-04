@@ -5,6 +5,7 @@
 #include <math.h>
 
 #include "stb_image_write.h"
+#include "fragments.h"
 #include "wb_math.h"
 
 #define SHADOW_MAP_SIZE 2048
@@ -22,7 +23,7 @@
 #define LIST_FIRE WB_MESH_COUNT
 #define LIST_SMOKE (WB_MESH_COUNT + 1)
 #define LIST_TEXTURED (WB_MESH_COUNT + 2)   // the textured shapes' (wb_render_add_textured): plaster's flakes and box, a roof tile
-#define TEXTURED_SHAPES 20
+#define TEXTURED_SHAPES 21
 #define LIST_COUNT (WB_MESH_COUNT + 2 + TEXTURED_SHAPES)
 
 typedef struct
@@ -579,6 +580,23 @@ static bool make_shard_meshes(wb_render_t *render)
 	tail[tail_count][1] = -1.0f;
 	tail_count++;
 	return make_slab_mesh(render, (const float (*)[2])tail, tail_count, WB_MESH_TILE, -1);
+}
+
+// The ridge tile: fragments.c's, as the game draws it
+static bool make_ridge_mesh(wb_render_t *render)
+{
+	float positions[FRAGMENT_MESH_VERTICES_MAX][3];
+	float normals[FRAGMENT_MESH_VERTICES_MAX][3];
+	vertex_t vertices[FRAGMENT_MESH_VERTICES_MAX];
+	uint16_t indices[FRAGMENT_MESH_INDICES_MAX];
+	int vertex_count = 0;
+	int index_count = fragment_shape_mesh(FRAGMENT_SHAPE_RIDGE, positions, normals, &vertex_count, indices);
+
+	for (int v = 0; v < vertex_count; v++)
+	{
+		put_vertex(&vertices[v], positions[v][0], positions[v][1], positions[v][2], normals[v][0], normals[v][1], normals[v][2]);
+	}
+	return set_mesh(render, WB_MESH_RIDGE, vertices, vertex_count, indices, index_count);
 }
 
 static bool make_sphere_mesh(wb_render_t *render)
@@ -1373,7 +1391,7 @@ wb_render_t *wb_render_create(SDL_Window *window, int width, int height, const c
 		|| render->overlay_vertex_buffer == NULL || render->overlay_index_buffer == NULL || render->overlay_transfer == NULL
 		|| render->overlay_vertices == NULL || render->overlay_indices == NULL || render->overlay_commands == NULL
 		|| render->all_instances == NULL || !make_targets(render, width, height) || !make_pipelines(render, shader_directory)
-		|| !make_box_mesh(render) || !make_prism_mesh(render) || !make_sphere_mesh(render) || !make_shard_meshes(render))
+		|| !make_box_mesh(render) || !make_prism_mesh(render) || !make_sphere_mesh(render) || !make_shard_meshes(render) || !make_ridge_mesh(render))
 	{
 		SDL_Log("Render: could not be made");
 		wb_render_destroy(render);
@@ -2321,11 +2339,11 @@ static void draw_meshes(wb_render_t *render, SDL_GPURenderPass *pass, const uint
 // and the set of pictures it is drawn with
 static const wb_mesh_t textured_meshes[TEXTURED_SHAPES] = { WB_MESH_FLAKE_0, WB_MESH_FLAKE_1, WB_MESH_FLAKE_2, WB_MESH_BOX, WB_MESH_TILE,
 	WB_MESH_SHARD_0, WB_MESH_SHARD_1, WB_MESH_SHARD_2, WB_MESH_SHARD_0, WB_MESH_SHARD_1, WB_MESH_SHARD_2, WB_MESH_BOX, WB_MESH_PRISM, WB_MESH_BOX, WB_MESH_PRISM,
-	WB_MESH_BOX, WB_MESH_SHARD_0, WB_MESH_SHARD_1, WB_MESH_SHARD_2, WB_MESH_BOX };
+	WB_MESH_BOX, WB_MESH_SHARD_0, WB_MESH_SHARD_1, WB_MESH_SHARD_2, WB_MESH_BOX, WB_MESH_RIDGE };
 static const int textured_sets[TEXTURED_SHAPES] = { WB_PICTURES_PLASTER, WB_PICTURES_PLASTER, WB_PICTURES_PLASTER, WB_PICTURES_PLASTER,
 	WB_PICTURES_TILES, WB_PICTURES_PLASTER, WB_PICTURES_PLASTER, WB_PICTURES_PLASTER, WB_PICTURES_TILES, WB_PICTURES_TILES, WB_PICTURES_TILES,
 	WB_PICTURES_WOOD, WB_PICTURES_WOOD, WB_PICTURES_TIMBER, WB_PICTURES_TIMBER, WB_PICTURES_DETAILS, WB_PICTURES_DETAILS, WB_PICTURES_DETAILS,
-	WB_PICTURES_DETAILS, WB_PICTURES_BRICK };
+	WB_PICTURES_DETAILS, WB_PICTURES_BRICK, WB_PICTURES_TILES };
 
 // The textured shapes of a set (-1: all of them), in a pass whose pipeline
 // (and pictures) are bound

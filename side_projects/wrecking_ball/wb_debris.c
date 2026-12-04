@@ -6,7 +6,7 @@
 
 // The renderer's mesh for each of the fragments' shapes
 static const wb_mesh_t SHAPE_MESHES[FRAGMENT_SHAPE_COUNT] = { WB_MESH_BOX, WB_MESH_SHARD_0, WB_MESH_SHARD_1, WB_MESH_SHARD_2, WB_MESH_FLAKE_0,
-	WB_MESH_FLAKE_1, WB_MESH_FLAKE_2, WB_MESH_TILE };
+	WB_MESH_FLAKE_1, WB_MESH_FLAKE_2, WB_MESH_TILE, WB_MESH_RIDGE };
 
 static float host_ground_height(void *user, float x, float z)
 {
