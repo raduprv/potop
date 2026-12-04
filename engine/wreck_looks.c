@@ -335,6 +335,7 @@ bool wreck_looks_create(wreck_looks_t *looks, objects_t *objects, wrecks_t *wrec
 	static const char *const plaster[3] = { "props/textures/house_plaster_sage_color.png", "props/textures/house_plaster_sage_normal.png",
 		"props/textures/house_plaster_sage_arm.png" };
 	static const char *const tiles[3] = { "textures/terracotta.png", "textures/terracotta_normal.png", "textures/terracotta_arm.png" };
+	static const char *const shingles[3] = { "textures/shingle_wood.png", "textures/shingle_wood_normal.png", "textures/shingle_wood_arm.png" };
 	static const char *const details[3] = { "props/textures/house_details_color.png", "props/textures/house_details_normal.png",
 		"props/textures/house_details_arm.png" };
 	SDL_GPUShader *vertex = gpu_load_shader("wreck_looks.vert", 0, 0, 1);
@@ -461,6 +462,7 @@ bool wreck_looks_create(wreck_looks_t *looks, objects_t *objects, wrecks_t *wrec
 	}
 	wrecks->plaster.textured = load_pictures(objects, &looks->materials[FRAGMENT_PICTURES_PLASTER], plaster);
 	wrecks->tiles.textured = load_pictures(objects, &looks->materials[FRAGMENT_PICTURES_TILES], tiles);
+	wrecks->tiles.shingles_textured = load_pictures(objects, &looks->materials[FRAGMENT_PICTURES_SHINGLES], shingles);
 	// (a window's glass shards: bits of its picture)
 	load_pictures(objects, &looks->materials[FRAGMENT_PICTURES_DETAILS], details);
 	looks->gathered_generation = -1;

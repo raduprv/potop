@@ -9,14 +9,8 @@
 
 #define PI_F 3.14159265358979f
 #define TILE_FALLEN_METERS 5.0f        // a loose tile this far under the ground fell through it
-#define TILE_HALF_WIDTH ROOF_TILE_HALF_WIDTH
-#define TILE_HALF_LENGTH ROOF_TILE_HALF_LENGTH
-#define TILE_HALF_THICKNESS ROOF_TILE_HALF_THICKNESS
-#define TILE_SPACING ROOF_TILE_SPACING
-#define TILE_GAUGE ROOF_TILE_GAUGE
 #define TILE_HOLD_METERS 0.4f           // what is farther than this straight behind a tile does not hold it
 #define TILE_SUPPORTS 2                 // what it lies on, looked at near its top and near its foot
-#define TILE_SUPPORT_REACH 0.115f       // (that far up and down it from its middle)
 #define TILE_SETTLE_UPDATES 30          // a building settles this many updates after it is put up
 #define TILE_KILOGRAMS_A_CUBIC_METER 1900.0f
 #define TILE_FRICTION 0.6f
@@ -58,6 +52,7 @@ typedef struct
 	float resting_seconds;             // down on the ground and still this long (it goes after the world's tiles_linger_seconds)
 	float last_speed;
 	tile_state_t state;
+	unsigned char kind;                // WRECK_FILE_TILES or WRECK_FILE_SHINGLES (roof_tile_sizes)
 	bool ridge;                        // a ridge tile (its own frame: x along the ridge, y across it, z up; its middle where its arch's edges stand)
 } tile_t;
 
@@ -70,8 +65,36 @@ typedef struct
 	b3Quat turn;
 	float half_width;
 	float half_height;
-	float gauge;                       // its rows' (at most ROOF_TILE_GAUGE: its top row's tops at its top edge, under the ridge)
+	float gauge;                       // its rows' (at most its kind's: its top row's tops at its top edge, under the ridge)
+	int kind;                          // WRECK_FILE_TILES or WRECK_FILE_SHINGLES
 } slope_t;
+
+const roof_tile_size_t roof_tile_sizes[2] = {
+	{ ROOF_TILE_HALF_WIDTH, ROOF_TILE_HALF_LENGTH, ROOF_TILE_HALF_THICKNESS, ROOF_TILE_SPACING, ROOF_TILE_GAUGE, 0.115f, FRAGMENT_SHAPE_TILE,
+		FRAGMENT_PICTURES_TILES },
+	{ ROOF_SHINGLE_HALF_WIDTH, ROOF_SHINGLE_HALF_LENGTH, ROOF_SHINGLE_HALF_THICKNESS, ROOF_SHINGLE_SPACING, ROOF_SHINGLE_GAUGE, 0.17f,
+		FRAGMENT_SHAPE_BOX, FRAGMENT_PICTURES_SHINGLES },
+};
+
+static const roof_tile_size_t *size_of(int kind)
+{
+	return &roof_tile_sizes[kind == WRECK_FILE_SHINGLES ? 1 : 0];
+}
+
+// A kind's pictures' meters (0: none, drawn plain) and plain color
+static float kind_picture_meters(const roof_tiles_settings_t *settings, int kind)
+{
+	if (kind == WRECK_FILE_SHINGLES)
+	{
+		return settings->shingles_textured ? settings->shingle_texture_meters : 0.0f;
+	}
+	return settings->textured ? settings->texture_meters : 0.0f;
+}
+
+static uint32_t kind_color(const roof_tiles_settings_t *settings, int kind)
+{
+	return kind == WRECK_FILE_SHINGLES ? settings->shingle_shard_color : settings->shard_color;
+}
 
 struct roof_tiles_s
 {
@@ -361,9 +384,9 @@ static void search_close(holder_search_t *search, b3Vec3 from, b3Vec3 to, float 
 
 // The piece straight behind a tile (from its back face), -1 if none
 // (search: the pieces near, looked up ahead; NULL: all of them asked)
-static int find_holder(const wreck_model_t *model, const holder_search_t *search, b3Vec3 middle, b3Vec3 out)
+static int find_holder(const wreck_model_t *model, const holder_search_t *search, b3Vec3 middle, b3Vec3 out, float half_thickness)
 {
-	b3Vec3 back = b3Sub(middle, b3MulSV(TILE_HALF_THICKNESS, out));
+	b3Vec3 back = b3Sub(middle, b3MulSV(half_thickness, out));
 	b3Vec3 inward = b3MulSV(-1.0f, out);
 	float nearest = TILE_HOLD_METERS;
 	int found = -1;
@@ -426,7 +449,7 @@ static bool hold(tile_t *tile, const wreck_model_t *model, const holder_search_t
 
 	b3Vec3 out = b3RotateVector(turn, (b3Vec3){ 0.0f, 0.0f, 1.0f });
 
-	tile->holder = find_holder(model, search, place, out);
+	tile->holder = find_holder(model, search, place, out, size_of(tile->kind)->half_thickness);
 	// (a ridge tile's middle is where its arch's edges stand, in the ridge
 	// it lies on: looked for from its arch's top, over its middle, then over
 	// either slope's top boards, at its edges and a little past them)
@@ -436,7 +459,8 @@ static bool hold(tile_t *tile, const wreck_model_t *model, const holder_search_t
 		b3Vec3 side = b3RotateVector(turn, (b3Vec3){ 0.0f, 1.0f, 0.0f });
 		float offset = offsets[k] * ROOF_RIDGE_RADIUS;
 
-		tile->holder = find_holder(model, search, b3Add(place, b3Add(b3MulSV(ROOF_RIDGE_RADIUS, out), b3MulSV(offset, side))), out);
+		tile->holder = find_holder(model, search, b3Add(place, b3Add(b3MulSV(ROOF_RIDGE_RADIUS, out), b3MulSV(offset, side))), out,
+			size_of(tile->kind)->half_thickness);
 		if (tile->holder >= 0)
 		{
 			break;
@@ -476,9 +500,10 @@ static void find_supports(tile_t *tile, const wreck_model_t *model, const holder
 	}
 	for (int k = 0; k < TILE_SUPPORTS; k++)
 	{
-		b3Vec3 probe = b3Add(middle, b3MulSV(k == 0 ? TILE_SUPPORT_REACH : -TILE_SUPPORT_REACH, up));
-		b3Vec3 back = b3Sub(probe, b3MulSV(TILE_HALF_THICKNESS, out));
-		int found = find_holder(model, search, probe, out);
+		const roof_tile_size_t *size = size_of(tile->kind);
+		b3Vec3 probe = b3Add(middle, b3MulSV(k == 0 ? size->support_reach : -size->support_reach, up));
+		b3Vec3 back = b3Sub(probe, b3MulSV(size->half_thickness, out));
+		int found = find_holder(model, search, probe, out, size->half_thickness);
 
 		tile->supports[k] = found;
 		if (found >= 0)
@@ -569,6 +594,9 @@ void roof_tiles_settings_default(roof_tiles_settings_t *settings)
 	settings->linger_seconds = 3.0f;
 	settings->textured = false;
 	settings->shard_color = 0xa8502eu;
+	settings->shingle_texture_meters = 1.0f;
+	settings->shingles_textured = false;
+	settings->shingle_shard_color = 0x8a6a4au;
 }
 
 bool roof_tiles_settings_set(roof_tiles_settings_t *settings, const char *key, const char *value)
@@ -578,6 +606,10 @@ bool roof_tiles_settings_set(roof_tiles_settings_t *settings, const char *key, c
 	if (strcmp(key, "texture_meters") == 0)
 	{
 		settings->texture_meters = maxf(number, 0.05f);
+	}
+	else if (strcmp(key, "shingle_texture_meters") == 0)
+	{
+		settings->shingle_texture_meters = maxf(number, 0.05f);
 	}
 	else if (strcmp(key, "blast_reach") == 0)
 	{
@@ -684,6 +716,7 @@ static void make_ridges(roof_tiles_t *tiles, const roof_tiles_settings_t *settin
 		{
 			const slope_t *first = &tiles->slopes[a];
 			const slope_t *second = &tiles->slopes[b];
+			const float tile_half_thickness = ROOF_TILE_HALF_THICKNESS;
 			b3Vec3 across = b3RotateVector(first->turn, (b3Vec3){ 1.0f, 0.0f, 0.0f });
 			b3Vec3 up_first = b3RotateVector(first->turn, (b3Vec3){ 0.0f, 1.0f, 0.0f });
 			b3Vec3 up_second = b3RotateVector(second->turn, (b3Vec3){ 0.0f, 1.0f, 0.0f });
@@ -705,7 +738,9 @@ static void make_ridges(roof_tiles_t *tiles, const roof_tiles_settings_t *settin
 			int count;
 			float step;
 
-			if (fabsf(b3Dot(across, b3RotateVector(second->turn, (b3Vec3){ 1.0f, 0.0f, 0.0f }))) < 0.98f)
+			// (clay tiles' only: shingles meet without one)
+			if (first->kind != WRECK_FILE_TILES || second->kind != WRECK_FILE_TILES
+				|| fabsf(b3Dot(across, b3RotateVector(second->turn, (b3Vec3){ 1.0f, 0.0f, 0.0f }))) < 0.98f)
 			{
 				continue;
 			}
@@ -735,7 +770,7 @@ static void make_ridges(roof_tiles_t *tiles, const roof_tiles_settings_t *settin
 			{
 				b3Vec3 out = k == 0 ? out_first : out_second;
 				b3Vec3 toward = k == 0 ? up_first : up_second;
-				b3Vec3 face = b3Add(k == 0 ? top_first : top_second, b3MulSV(3.5f * TILE_HALF_THICKNESS + 0.002f, out));
+				b3Vec3 face = b3Add(k == 0 ? top_first : top_second, b3MulSV(3.5f * tile_half_thickness + 0.002f, out));
 				// (across the ridge, toward that slope's foot)
 				b3Vec3 down = b3Dot(toward, side) > 0.0f ? b3MulSV(-1.0f, side) : side;
 
@@ -793,10 +828,6 @@ roof_tiles_t *roof_tiles_create(const roof_tiles_settings_t *settings, b3WorldId
 	roof_tiles_t *tiles = calloc(1, sizeof(*tiles));
 	holder_search_t search;
 	bool searching;
-	// (a tile lies on the two under it: its foot that much out of the
-	// slope more than its top, turned so; its middle out by about that)
-	float tilt = atan2f(2.0f * TILE_HALF_THICKNESS, 2.0f * TILE_HALF_LENGTH);
-	b3Quat tilted = { { -sinf(0.5f * tilt), 0.0f, 0.0f }, cosf(0.5f * tilt) };
 	int total = 0;
 
 	if (tiles == NULL)
@@ -807,8 +838,9 @@ roof_tiles_t *roof_tiles_create(const roof_tiles_settings_t *settings, b3WorldId
 	count = mini(count, ROOF_TILES_PANELS_MAX);
 	for (int i = 0; i < count; i++)
 	{
-		int rows = maxi((int)ceilf((2.0f * panels[i].half_size[1] - 2.0f * TILE_HALF_LENGTH) / TILE_GAUGE - 0.001f) + 1, 1);
-		int columns = (int)ceilf(2.0f * panels[i].half_size[0] / TILE_SPACING) + 1;
+		const roof_tile_size_t *size = size_of(panels[i].kind);
+		int rows = maxi((int)ceilf((2.0f * panels[i].half_size[1] - 2.0f * size->half_length) / size->gauge - 0.001f) + 1, 1);
+		int columns = (int)ceilf(2.0f * panels[i].half_size[0] / size->spacing) + 1;
 
 		total += rows * columns;
 		// (and the ridge tiles over its top edge, at most)
@@ -829,20 +861,26 @@ roof_tiles_t *roof_tiles_create(const roof_tiles_settings_t *settings, b3WorldId
 	{
 		const wreck_file_plaster_t *panel = &panels[i];
 		slope_t *slope = &tiles->slopes[tiles->slope_count++];
+		const roof_tile_size_t *size = size_of(panel->kind);
+		// (a tile lies on the two under it: its foot that much out of the
+		// slope more than its top, turned so; its middle out by about that)
+		float tilt = atan2f(2.0f * size->half_thickness, 2.0f * size->half_length);
+		b3Quat tilted = { { -sinf(0.5f * tilt), 0.0f, 0.0f }, cosf(0.5f * tilt) };
 		b3Vec3 across;
 		b3Vec3 up;
 		b3Vec3 out;
 		b3Quat tile_turn;
 
+		slope->kind = panel->kind == WRECK_FILE_SHINGLES ? WRECK_FILE_SHINGLES : WRECK_FILE_TILES;
 		slope->turn = (b3Quat){ { panel->rotation[0], panel->rotation[1], panel->rotation[2] }, panel->rotation[3] };
 		slope->middle = (b3Vec3){ panel->position[0], panel->position[1], panel->position[2] };
 		slope->half_width = panel->half_size[0];
 		slope->half_height = panel->half_size[1];
 		// (as many rows as reach from its foot to its top edge, a hair
 		// closer than the gauge if need be: nothing bare under the ridge)
-		slope->rows = maxi((int)ceilf((2.0f * slope->half_height - 2.0f * TILE_HALF_LENGTH) / TILE_GAUGE - 0.001f) + 1, 1);
-		slope->gauge = slope->rows > 1 ? maxf(2.0f * slope->half_height - 2.0f * TILE_HALF_LENGTH, 0.0f) / (float)(slope->rows - 1) : TILE_GAUGE;
-		slope->columns = (int)ceilf(2.0f * slope->half_width / TILE_SPACING) + 1;
+		slope->rows = maxi((int)ceilf((2.0f * slope->half_height - 2.0f * size->half_length) / size->gauge - 0.001f) + 1, 1);
+		slope->gauge = slope->rows > 1 ? maxf(2.0f * slope->half_height - 2.0f * size->half_length, 0.0f) / (float)(slope->rows - 1) : size->gauge;
+		slope->columns = (int)ceilf(2.0f * slope->half_width / size->spacing) + 1;
 		slope->first = tiles->count;
 		across = b3RotateVector(slope->turn, (b3Vec3){ 1.0f, 0.0f, 0.0f });
 		up = b3RotateVector(slope->turn, (b3Vec3){ 0.0f, 1.0f, 0.0f });
@@ -854,26 +892,27 @@ roof_tiles_t *roof_tiles_create(const roof_tiles_settings_t *settings, b3WorldId
 		if (searching)
 		{
 			search_near(&search, model, slope->middle, sqrtf(slope->half_width * slope->half_width + slope->half_height * slope->half_height)
-				+ TILE_SPACING + TILE_SUPPORT_REACH + 2.0f * TILE_HALF_LENGTH + 0.2f);
+				+ size->spacing + size->support_reach + 2.0f * size->half_length + 0.2f);
 		}
 		for (int row = 0; row < slope->rows; row++)
 		{
 			if (searching)
 			{
-				b3Vec3 line = b3Add(slope->middle, b3MulSV(-slope->half_height + TILE_HALF_LENGTH + (float)row * slope->gauge, up));
+				b3Vec3 line = b3Add(slope->middle, b3MulSV(-slope->half_height + size->half_length + (float)row * slope->gauge, up));
 
 				// (its tiles' middles, and under their tops and feet)
-				search_close(&search, b3Sub(line, b3MulSV(slope->half_width + TILE_SPACING, across)),
-					b3Add(line, b3MulSV(slope->half_width + TILE_SPACING, across)), TILE_SUPPORT_REACH + 6.0f * TILE_HALF_THICKNESS + 0.1f);
+				search_close(&search, b3Sub(line, b3MulSV(slope->half_width + size->spacing, across)),
+					b3Add(line, b3MulSV(slope->half_width + size->spacing, across)), size->support_reach + 6.0f * size->half_thickness + 0.1f);
 			}
 			for (int column = 0; column < slope->columns; column++)
 			{
 				tile_t *tile = &tiles->tiles[tiles->count++];
-				float x = -slope->half_width + ((float)column + ((row % 2) != 0 ? 0.0f : 0.5f)) * TILE_SPACING;
-				float y = -slope->half_height + TILE_HALF_LENGTH + (float)row * slope->gauge;
-				b3Vec3 place = b3Add(slope->middle, b3Add(b3Add(b3MulSV(x, across), b3MulSV(y, up)), b3MulSV(2.5f * TILE_HALF_THICKNESS + 0.002f, out)));
+				float x = -slope->half_width + ((float)column + ((row % 2) != 0 ? 0.0f : 0.5f)) * size->spacing;
+				float y = -slope->half_height + size->half_length + (float)row * slope->gauge;
+				b3Vec3 place = b3Add(slope->middle, b3Add(b3Add(b3MulSV(x, across), b3MulSV(y, up)), b3MulSV(2.5f * size->half_thickness + 0.002f, out)));
 
 				tile->state = TILE_GONE;
+				tile->kind = (unsigned char)slope->kind;
 				tile->body = b3_nullBodyId;
 				// (none past the slope's sides: a row's end tile at most half
 				// over its edge, its middle on it, as every other row's.
@@ -892,7 +931,8 @@ roof_tiles_t *roof_tiles_create(const roof_tiles_settings_t *settings, b3WorldId
 				tile->rotation[2] = tile_turn.v.z;
 				tile->rotation[3] = tile_turn.s;
 				memcpy(tile->rest_position, tile->position, sizeof(tile->rest_position));
-				roof_tile_picture_place(row, column, settings->texture_meters, tile->picture_place);
+				roof_tile_picture_place(row, column, slope->kind == WRECK_FILE_SHINGLES ? settings->shingle_texture_meters : settings->texture_meters,
+					tile->picture_place);
 				if (hold(tile, model, searching ? &search : NULL))
 				{
 					tile->state = TILE_ON_ROOF;
@@ -970,7 +1010,7 @@ static void come_loose(roof_tiles_t *tiles, int index, b3Vec3 velocity)
 	}
 	// (a ridge tile: the box its arch stands in)
 	hull = tile->ridge ? b3MakeOffsetBoxHull(ROOF_RIDGE_HALF_LENGTH, ROOF_RIDGE_RADIUS, 0.5f * ROOF_RIDGE_RADIUS, (b3Vec3){ 0.0f, 0.0f, 0.5f * ROOF_RIDGE_RADIUS })
-		: b3MakeBoxHull(TILE_HALF_WIDTH, TILE_HALF_LENGTH, TILE_HALF_THICKNESS);
+		: b3MakeBoxHull(size_of(tile->kind)->half_width, size_of(tile->kind)->half_length, size_of(tile->kind)->half_thickness);
 	b3CreateHullShape(tile->body, &shape_definition, &hull.base);
 	tile->state = TILE_LOOSE;
 	tile->loose_seconds = 0.0f;
@@ -989,7 +1029,9 @@ static void finish_loose(roof_tiles_t *tiles, int index, bool broken, fragments_
 	// (the debris' thinnest side, its y, the tile's face's out: its own z)
 	b3Quat lying = b3MulQuat(turn, (b3Quat){ { 0.70710678f, 0.0f, 0.0f }, 0.70710678f });
 	b3Vec3 velocity = b3Body_IsValid(tile->body) ? b3Body_GetLinearVelocity(tile->body) : (b3Vec3){ 0.0f, 0.0f, 0.0f };
-	float picture_meters = tiles->settings->textured ? tiles->settings->texture_meters : 0.0f;
+	const roof_tile_size_t *kind_size = size_of(tile->kind);
+	float picture_meters = kind_picture_meters(tiles->settings, tile->kind);
+	uint32_t color = kind_color(tiles->settings, tile->kind);
 
 	if (b3Body_IsValid(tile->body))
 	{
@@ -1014,19 +1056,19 @@ static void finish_loose(roof_tiles_t *tiles, int index, bool broken, fragments_
 	if (!broken && !tile->ridge)
 	{
 		const float rotation[4] = { lying.v.x, lying.v.y, lying.v.z, lying.s };
-		const float half_extents[3] = { TILE_HALF_WIDTH, TILE_HALF_THICKNESS, TILE_HALF_LENGTH };
+		const float half_extents[3] = { kind_size->half_width, kind_size->half_thickness, kind_size->half_length };
 		// (at rest: left lying as it lies; still moving (too many loose):
 		// thrown on as debris)
 		if (b3Length(velocity) < 2.0f * TILE_REST_SPEED)
 		{
-			fragments_place(fragments, tiles->host, tile->position, rotation, half_extents, tiles->settings->shard_color, FRAGMENT_SHAPE_TILE, FRAGMENT_PICTURES_TILES,
+			fragments_place(fragments, tiles->host, tile->position, rotation, half_extents, color, (fragment_shape_t)kind_size->shape, kind_size->pictures,
 				picture_meters);
 		}
 		else
 		{
 			const float thrown[3] = { velocity.x, velocity.y, velocity.z };
 
-			fragments_throw(fragments, tile->position, thrown, rotation, half_extents, tiles->settings->shard_color, FRAGMENT_SHAPE_TILE, FRAGMENT_PICTURES_TILES,
+			fragments_throw(fragments, tile->position, thrown, rotation, half_extents, color, (fragment_shape_t)kind_size->shape, kind_size->pictures,
 				picture_meters);
 		}
 		return;
@@ -1040,14 +1082,14 @@ static void finish_loose(roof_tiles_t *tiles, int index, bool broken, fragments_
 			b3Quat shard_turn = b3MulQuat(lying, (b3Quat){ { 0.0f, sinf(0.5f * spin), 0.0f }, cosf(0.5f * spin) });
 			const float rotation[4] = { shard_turn.v.x, shard_turn.v.y, shard_turn.v.z, shard_turn.s };
 			float size = random_between(tiles, 0.04f, 0.08f);
-			const float half_extents[3] = { size, TILE_HALF_THICKNESS, size * random_between(tiles, 0.7f, 1.3f) };
+			const float half_extents[3] = { size, kind_size->half_thickness, size * random_between(tiles, 0.7f, 1.3f) };
 			const float position[3] = { tile->position[0] + random_between(tiles, -0.08f, 0.08f), tile->position[1] + 0.02f,
 				tile->position[2] + random_between(tiles, -0.08f, 0.08f) };
 			const float thrown[3] = { 0.3f * velocity.x + random_between(tiles, -1.0f, 1.0f), random_between(tiles, 0.5f, 2.0f),
 				0.3f * velocity.z + random_between(tiles, -1.0f, 1.0f) };
 
-			fragments_throw(fragments, position, thrown, rotation, half_extents, scale_color(tiles->settings->shard_color, random_between(tiles, 0.85f, 1.1f)),
-				(fragment_shape_t)(FRAGMENT_SHAPE_SHARD_0 + (int)(random_unit(tiles) * 2.999f)), FRAGMENT_PICTURES_TILES, picture_meters);
+			fragments_throw(fragments, position, thrown, rotation, half_extents, scale_color(color, random_between(tiles, 0.85f, 1.1f)),
+				(fragment_shape_t)(FRAGMENT_SHAPE_SHARD_0 + (int)(random_unit(tiles) * 2.999f)), kind_size->pictures, picture_meters);
 		}
 		if (tiles->host != NULL && tiles->host->dust != NULL)
 		{
@@ -1064,27 +1106,28 @@ static void shatter_on_roof(roof_tiles_t *tiles, int index, b3Vec3 velocity, fra
 static void knock_round(roof_tiles_t *tiles, const slope_t *slope, float x, float y, float reach, float shatter_reach, b3Vec3 velocity,
 	fragments_t *fragments)
 {
-	int row_from = (int)floorf((y - reach + slope->half_height - TILE_HALF_LENGTH) / slope->gauge) - 1;
-	int row_to = (int)ceilf((y + reach + slope->half_height + TILE_HALF_LENGTH) / slope->gauge) + 1;
+	const roof_tile_size_t *size = size_of(slope->kind);
+	int row_from = (int)floorf((y - reach + slope->half_height - size->half_length) / slope->gauge) - 1;
+	int row_to = (int)ceilf((y + reach + slope->half_height + size->half_length) / slope->gauge) + 1;
 
 	row_from = maxi(row_from, 0);
 	row_to = mini(row_to, slope->rows - 1);
 	for (int row = row_from; row <= row_to; row++)
 	{
-		float tile_y = -slope->half_height + TILE_HALF_LENGTH + (float)row * slope->gauge;
+		float tile_y = -slope->half_height + size->half_length + (float)row * slope->gauge;
 		float shift = (row % 2) != 0 ? 0.0f : 0.5f;
-		int column_from = maxi((int)floorf((x - reach + slope->half_width) / TILE_SPACING - shift) - 1, 0);
-		int column_to = mini((int)ceilf((x + reach + slope->half_width) / TILE_SPACING - shift) + 1, slope->columns - 1);
+		int column_from = maxi((int)floorf((x - reach + slope->half_width) / size->spacing - shift) - 1, 0);
+		int column_to = mini((int)ceilf((x + reach + slope->half_width) / size->spacing - shift) + 1, slope->columns - 1);
 
-		if (fabsf(tile_y - y) > reach + TILE_HALF_LENGTH)
+		if (fabsf(tile_y - y) > reach + size->half_length)
 		{
 			continue;
 		}
 		for (int column = column_from; column <= column_to; column++)
 		{
-			float tile_x = -slope->half_width + ((float)column + shift) * TILE_SPACING;
+			float tile_x = -slope->half_width + ((float)column + shift) * size->spacing;
 
-			if (fabsf(tile_x - x) > reach + TILE_HALF_WIDTH)
+			if (fabsf(tile_x - x) > reach + size->half_width)
 			{
 				continue;
 			}
@@ -1125,7 +1168,9 @@ static void shatter_on_roof(roof_tiles_t *tiles, int index, b3Vec3 velocity, fra
 	tile_t *tile = &tiles->tiles[index];
 	b3Quat turn = { { tile->rotation[0], tile->rotation[1], tile->rotation[2] }, tile->rotation[3] };
 	b3Quat lying = b3MulQuat(turn, (b3Quat){ { 0.70710678f, 0.0f, 0.0f }, 0.70710678f });
-	float picture_meters = tiles->settings->textured ? tiles->settings->texture_meters : 0.0f;
+	const roof_tile_size_t *kind_size = size_of(tile->kind);
+	float picture_meters = kind_picture_meters(tiles->settings, tile->kind);
+	uint32_t color = kind_color(tiles->settings, tile->kind);
 	int count = 2 + (int)(random_unit(tiles) * 1.999f);
 
 	if (tile->state != TILE_ON_ROOF)
@@ -1140,13 +1185,13 @@ static void shatter_on_roof(roof_tiles_t *tiles, int index, b3Vec3 velocity, fra
 		b3Quat shard_turn = b3MulQuat(lying, (b3Quat){ { 0.0f, sinf(0.5f * spin), 0.0f }, cosf(0.5f * spin) });
 		const float rotation[4] = { shard_turn.v.x, shard_turn.v.y, shard_turn.v.z, shard_turn.s };
 		float size = random_between(tiles, 0.05f, 0.09f);
-		const float half_extents[3] = { size, TILE_HALF_THICKNESS, size * random_between(tiles, 0.7f, 1.3f) };
+		const float half_extents[3] = { size, kind_size->half_thickness, size * random_between(tiles, 0.7f, 1.3f) };
 		const float thrown[3] = { velocity.x * random_between(tiles, 0.7f, 1.2f) + random_between(tiles, -1.0f, 1.0f),
 			velocity.y * random_between(tiles, 0.7f, 1.2f) + random_between(tiles, 0.0f, 1.5f),
 			velocity.z * random_between(tiles, 0.7f, 1.2f) + random_between(tiles, -1.0f, 1.0f) };
 
-		fragments_throw(fragments, tile->position, thrown, rotation, half_extents, scale_color(tiles->settings->shard_color, random_between(tiles, 0.85f, 1.1f)),
-			(fragment_shape_t)(FRAGMENT_SHAPE_SHARD_0 + (int)(random_unit(tiles) * 2.999f)), FRAGMENT_PICTURES_TILES, picture_meters);
+		fragments_throw(fragments, tile->position, thrown, rotation, half_extents, scale_color(color, random_between(tiles, 0.85f, 1.1f)),
+			(fragment_shape_t)(FRAGMENT_SHAPE_SHARD_0 + (int)(random_unit(tiles) * 2.999f)), kind_size->pictures, picture_meters);
 	}
 }
 
@@ -1568,14 +1613,18 @@ static void tile_instance(const roof_tiles_settings_t *settings, const tile_t *t
 	// x and y: along it and across it, seen from above)
 	b3Quat turn = tile->ridge ? own : b3MulQuat(own, to_mesh);
 
-	instance->shape = tile->ridge ? FRAGMENT_SHAPE_RIDGE : FRAGMENT_SHAPE_TILE;
-	instance->pictures = FRAGMENT_PICTURES_TILES;
-	instance->scale[0] = tile->ridge ? ROOF_RIDGE_HALF_LENGTH : TILE_HALF_WIDTH;
-	instance->scale[1] = tile->ridge ? ROOF_RIDGE_RADIUS : TILE_HALF_THICKNESS;
-	instance->scale[2] = tile->ridge ? ROOF_RIDGE_RADIUS : TILE_HALF_LENGTH;
-	instance->color = settings->shard_color;
-	instance->placing[2] = 1.0f / settings->texture_meters;
-	instance->placing[3] = tile->ridge ? -1.0f : 0.0f;
+	const roof_tile_size_t *size = size_of(tile->kind);
+
+	instance->shape = tile->ridge ? FRAGMENT_SHAPE_RIDGE : size->shape;
+	instance->pictures = tile->ridge ? FRAGMENT_PICTURES_TILES : size->pictures;
+	instance->scale[0] = tile->ridge ? ROOF_RIDGE_HALF_LENGTH : size->half_width;
+	instance->scale[1] = tile->ridge ? ROOF_RIDGE_RADIUS : size->half_thickness;
+	instance->scale[2] = tile->ridge ? ROOF_RIDGE_RADIUS : size->half_length;
+	instance->color = kind_color(settings, tile->kind);
+	instance->placing[2] = 1.0f / (tile->kind == WRECK_FILE_SHINGLES ? settings->shingle_texture_meters : settings->texture_meters);
+	// (a shingle's pictures turned a quarter: the wood's grain, across
+	// them, down its length)
+	instance->placing[3] = tile->ridge ? -1.0f : (tile->kind == WRECK_FILE_SHINGLES ? 0.5f * PI_F : 0.0f);
 	memcpy(instance->position, tile->position, sizeof(instance->position));
 	instance->rotation[0] = turn.v.x;
 	instance->rotation[1] = turn.v.y;
@@ -1627,14 +1676,14 @@ void roof_tiles_draw_slopes(const roof_tiles_t *tiles, roof_tiles_slope_draw_t d
 			for (int column = 0; column < slope->columns; column++)
 			{
 				int i = slope->first + row * slope->columns + column;
-				float x = -slope->half_width + ((float)column + ((row % 2) != 0 ? 0.0f : 0.5f)) * TILE_SPACING;
+				float x = -slope->half_width + ((float)column + ((row % 2) != 0 ? 0.0f : 0.5f)) * size_of(slope->kind)->spacing;
 
 				if (i >= tiles->count || tiles->tiles[i].state != TILE_ON_ROOF)
 				{
 					continue;
 				}
-				reach[row][0] = minf(reach[row][0], x - TILE_HALF_WIDTH);
-				reach[row][1] = maxf(reach[row][1], x + TILE_HALF_WIDTH);
+				reach[row][0] = minf(reach[row][0], x - size_of(slope->kind)->half_width);
+				reach[row][1] = maxf(reach[row][1], x + size_of(slope->kind)->half_width);
 				any = true;
 			}
 		}
@@ -1643,7 +1692,7 @@ void roof_tiles_draw_slopes(const roof_tiles_t *tiles, roof_tiles_slope_draw_t d
 			const float middle[3] = { slope->middle.x, slope->middle.y, slope->middle.z };
 			const float rotation[4] = { slope->turn.v.x, slope->turn.v.y, slope->turn.v.z, slope->turn.s };
 
-			draw(user, middle, rotation, slope->half_width, slope->half_height, slope->rows, slope->gauge, (const float (*)[2])reach);
+			draw(user, slope->kind, middle, rotation, slope->half_width, slope->half_height, slope->rows, slope->gauge, (const float (*)[2])reach);
 		}
 		free(reach);
 	}

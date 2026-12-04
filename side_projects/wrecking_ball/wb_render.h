@@ -120,6 +120,7 @@ typedef enum
 	WB_TEXTURED_DETAIL_SHARDS_RESERVED_2,
 	WB_TEXTURED_BRICK_BOX,             // a brick piece (the plinth's stones), with the brick's pictures (placing's w: WB_PLACING_SOLID)
 	WB_TEXTURED_RIDGE,                 // a ridge tile (WB_MESH_RIDGE), with the tiles' pictures
+	WB_TEXTURED_SHINGLE,               // a shingle (WB_MESH_BOX), with the shingles' pictures
 } wb_textured_t;
 
 #define WB_PLACING_SOLID -2.0f         // placing's w for a solid's own pictures on each face, their grain down them (v)
@@ -132,7 +133,8 @@ typedef enum
 #define WB_PICTURES_TIMBER 3
 #define WB_PICTURES_DETAILS 4           // the houses' details atlas (props/textures/house_details_*): doors, windows
 #define WB_PICTURES_BRICK 5             // the brick's: the plinth's granite
-#define WB_PICTURE_SETS 6
+#define WB_PICTURES_SHINGLES 6          // the shingles' weathered wood (fragments.h's FRAGMENT_PICTURES_SHINGLES)
+#define WB_PICTURE_SETS 7
 
 // A textured shape this frame; placing: where its middle is on its panel
 // (meters across and up), one over the meters its pictures cover, and how

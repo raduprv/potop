@@ -1,9 +1,10 @@
 // wb_tile_rows.h - a roof's tiles baked into pictures, for a shell's roof
 //
 // A shell draws its roof's tiles as one flat sheet a slope (wb_shell.c),
-// the tiles themselves only in its pictures: these, baked once from the real
+// the tiles themselves only in its pictures: these, baked from the real
 // tiles (roof_tiles.h's, as the game draws them: their round feet, each
-// its own piece of the terracotta pictures) seen straight at the slope.
+// its own piece of the terracotta pictures; or its shingles, square, each
+// its own piece of the boards' wood) seen straight at the slope.
 // A patch of WB_TILE_ROWS_COLUMNS tiles across and WB_TILE_ROWS_ROWS rows
 // up, repeating: u across the slope from its side, v down it from its foot
 // row's middle (as roof_tiles_create lays them, see roof_tiles.h).
@@ -22,14 +23,16 @@
 #define WB_TILE_ROWS_ROWS ROOF_TILE_PICTURE_PERIOD    // rows up it (even: the rows' offsets repeat every two)
 #define WB_TILE_ROWS_PIXELS 2048       // the pictures' size (square: the patch's two sides each its own scale)
 
-// The pictures' names, relative to data/
-#define WB_TILE_ROWS_COLOR "textures/terracotta_rows_color.png"
-#define WB_TILE_ROWS_NORMAL "textures/terracotta_rows_normal.png"
-#define WB_TILE_ROWS_ARM "textures/terracotta_rows_arm.png"
+// The pictures' names, relative to data/, by kind (WRECK_FILE_TILES,
+// WRECK_FILE_SHINGLES): color, normals, ARM
+extern const char *const wb_tile_rows_names[2][3];
+// And what they are baked from (the tiles' terracotta; the shingles'
+// weathered wood, textures/shingle_wood*)
+extern const char *const wb_tile_rows_sources[2][3];
 
-// The pictures baked into data_directory (the game's data/), from its
-// textures/terracotta*.png; only where they are not there yet unless
-// always. False (and why in message) if they cannot be
-bool wb_tile_rows_bake(const char *data_directory, const roof_tiles_settings_t *settings, bool always, char *message, size_t message_size);
+// A kind's pictures baked into data_directory (the game's data/), from
+// its sources; only where they are not there yet unless always. False
+// (and why in message) if they cannot be
+bool wb_tile_rows_bake(const char *data_directory, const roof_tiles_settings_t *settings, int kind, bool always, char *message, size_t message_size);
 
 #endif

@@ -51,6 +51,7 @@ typedef enum
 #define FRAGMENT_PICTURES_WOOD 2
 #define FRAGMENT_PICTURES_TIMBER 3
 #define FRAGMENT_PICTURES_DETAILS 4     // the houses' details atlas (props/textures/house_details_*): a window's glass, in shards
+#define FRAGMENT_PICTURES_SHINGLES 6    // the shingles' weathered wood (textures/shingle_wood*: tools/potop_texture old_timber); 5 is WreckingBall's brick
 
 // How the pictures go on (an instance's placing's w): planar, over the
 // face the instance's y faces out of

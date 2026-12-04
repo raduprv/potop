@@ -86,7 +86,7 @@ static unsigned char to_byte(float value)
 // for its pictures (its middle across and up, the tilt, its pictures'
 // place)
 static void draw_tile(texel_t *texels, int size, float meters_across, float meters_up, const float corners[][3], int count, const float middle[2],
-	float tilt, const float place[2], float texture_meters)
+	float tilt, float half_thickness, const float place[2], float texture_meters, bool turned)
 {
 	float low_x = 1e30f;
 	float low_y = 1e30f;
@@ -155,10 +155,12 @@ static void draw_tile(texel_t *texels, int size, float meters_across, float mete
 			// (its pictures as the game lays them on a tile: from its middle
 			// along its own across and up, its own place on them; v down)
 			{
-				float along = (y - middle[1] - ROOF_TILE_HALF_THICKNESS * SDL_sinf(tilt)) / SDL_cosf(tilt);
+				float along = (y - middle[1] - half_thickness * SDL_sinf(tilt)) / SDL_cosf(tilt);
 
-				texel->u = (place[0] + (x - middle[0])) / texture_meters;
-				texel->v = -(place[1] + along) / texture_meters;
+				// (a shingle's turned a quarter, as roof_tiles.c's: down its
+				// length the pictures' across)
+				texel->u = (turned ? place[0] - along : place[0] + (x - middle[0])) / texture_meters;
+				texel->v = -(turned ? place[1] + (x - middle[0]) : place[1] + along) / texture_meters;
 			}
 		}
 	}
@@ -228,6 +230,16 @@ static void spread_mean(const float *in, float *out, float *scratch, int size, i
 	}
 }
 
+const char *const wb_tile_rows_names[2][3] = {
+	{ "textures/terracotta_rows_color.png", "textures/terracotta_rows_normal.png", "textures/terracotta_rows_arm.png" },
+	{ "textures/shingles_rows_color.png", "textures/shingles_rows_normal.png", "textures/shingles_rows_arm.png" },
+};
+
+const char *const wb_tile_rows_sources[2][3] = {
+	{ "textures/terracotta.png", "textures/terracotta_normal.png", "textures/terracotta_arm.png" },
+	{ "textures/shingle_wood.png", "textures/shingle_wood_normal.png", "textures/shingle_wood_arm.png" },
+};
+
 static bool file_there(const char *data_directory, const char *name)
 {
 	char path[512];
@@ -237,15 +249,19 @@ static bool file_there(const char *data_directory, const char *name)
 	return SDL_GetPathInfo(path, &info);
 }
 
-bool wb_tile_rows_bake(const char *data_directory, const roof_tiles_settings_t *settings, bool always, char *message, size_t message_size)
+bool wb_tile_rows_bake(const char *data_directory, const roof_tiles_settings_t *settings, int kind, bool always, char *message, size_t message_size)
 {
+	const int which = kind == WRECK_FILE_SHINGLES ? 1 : 0;
+	const roof_tile_size_t *tile = &roof_tile_sizes[which];
 	const int size = WB_TILE_ROWS_PIXELS;
-	const float meters_across = (float)WB_TILE_ROWS_COLUMNS * ROOF_TILE_SPACING;
-	const float meters_up = (float)WB_TILE_ROWS_ROWS * ROOF_TILE_GAUGE;
-	const float tilt = atan2f(2.0f * ROOF_TILE_HALF_THICKNESS, 2.0f * ROOF_TILE_HALF_LENGTH);
+	const float meters_across = (float)WB_TILE_ROWS_COLUMNS * tile->spacing;
+	const float meters_up = (float)WB_TILE_ROWS_ROWS * tile->gauge;
+	const float tilt = atan2f(2.0f * tile->half_thickness, 2.0f * tile->half_length);
+	const float texture_meters = which == 1 ? settings->shingle_texture_meters : settings->texture_meters;
 	const size_t count = (size_t)size * (size_t)size;
 	source_t sources[3] = { { 0 } };
-	static const char *const source_names[3] = { "textures/terracotta.png", "textures/terracotta_normal.png", "textures/terracotta_arm.png" };
+	const char *const *source_names = wb_tile_rows_sources[which];
+	const char *const *names = wb_tile_rows_names[which];
 	texel_t *texels = NULL;
 	float *heights = NULL;
 	float *smooth = NULL;
@@ -258,10 +274,9 @@ bool wb_tile_rows_bake(const char *data_directory, const roof_tiles_settings_t *
 	bool written = false;
 	char path[512];
 
-	if (!always && file_there(data_directory, WB_TILE_ROWS_COLOR) && file_there(data_directory, WB_TILE_ROWS_NORMAL)
-		&& file_there(data_directory, WB_TILE_ROWS_ARM))
+	if (!always && file_there(data_directory, names[0]) && file_there(data_directory, names[1]) && file_there(data_directory, names[2]))
 	{
-		SDL_snprintf(message, message_size, "Tile rows: baked already (%s)", WB_TILE_ROWS_COLOR);
+		SDL_snprintf(message, message_size, "Tile rows: baked already (%s)", names[0]);
 		return true;
 	}
 	for (int k = 0; k < 3; k++)
@@ -303,11 +318,11 @@ bool wb_tile_rows_bake(const char *data_directory, const roof_tiles_settings_t *
 		for (int column = 0; column < WB_TILE_ROWS_COLUMNS; column++)
 		{
 			float corners[BAKE_CORNERS][3];
-			float middle[2] = { ((float)column + ((row % 2) != 0 ? 0.0f : 0.5f)) * ROOF_TILE_SPACING, (float)row * ROOF_TILE_GAUGE };
+			float middle[2] = { ((float)column + ((row % 2) != 0 ? 0.0f : 0.5f)) * tile->spacing, (float)row * tile->gauge };
 			float place[2];
 			int corner_count = 0;
 
-			roof_tile_picture_place(row, column, settings->texture_meters, place);
+			roof_tile_picture_place(row, column, texture_meters, place);
 			// (its face up: fragments.c's tile, x across, z down its length,
 			// its foot round; tilted, its foot out)
 			for (int k = 0; k < BAKE_CORNERS; k++)
@@ -315,9 +330,16 @@ bool wb_tile_rows_bake(const char *data_directory, const roof_tiles_settings_t *
 				float mesh_x;
 				float mesh_z;
 				float along;
-				float out = ROOF_TILE_HALF_THICKNESS;
+				float out = tile->half_thickness;
 
-				if (k <= BAKE_ARC_SEGMENTS)
+				// (a shingle: square at its foot too, its corners the arc's
+				// ends' and the rest on its foot's edge)
+				if (which == 1)
+				{
+					mesh_x = k <= BAKE_ARC_SEGMENTS ? 1.0f - 2.0f * (float)k / (float)BAKE_ARC_SEGMENTS : (k == BAKE_ARC_SEGMENTS + 1 ? -1.0f : 1.0f);
+					mesh_z = k <= BAKE_ARC_SEGMENTS ? 1.0f : -1.0f;
+				}
+				else if (k <= BAKE_ARC_SEGMENTS)
 				{
 					float angle = SDL_PI_F * (float)k / (float)BAKE_ARC_SEGMENTS;
 
@@ -329,13 +351,14 @@ bool wb_tile_rows_bake(const char *data_directory, const roof_tiles_settings_t *
 					mesh_x = k == BAKE_ARC_SEGMENTS + 1 ? -1.0f : 1.0f;
 					mesh_z = -1.0f;
 				}
-				along = -mesh_z * ROOF_TILE_HALF_LENGTH;
-				corners[corner_count][0] = middle[0] + mesh_x * ROOF_TILE_HALF_WIDTH;
+				along = -mesh_z * tile->half_length;
+				corners[corner_count][0] = middle[0] + mesh_x * tile->half_width;
 				corners[corner_count][1] = middle[1] + along * SDL_cosf(tilt) + out * SDL_sinf(tilt);
 				corners[corner_count][2] = -along * SDL_sinf(tilt) + out * SDL_cosf(tilt);
 				corner_count++;
 			}
-			draw_tile(texels, size, meters_across, meters_up, (const float (*)[3])corners, corner_count, middle, tilt, place, settings->texture_meters);
+			draw_tile(texels, size, meters_across, meters_up, (const float (*)[3])corners, corner_count, middle, tilt, tile->half_thickness, place,
+				texture_meters, which == 1);
 		}
 	}
 	for (size_t i = 0; i < count; i++)
@@ -357,7 +380,7 @@ bool wb_tile_rows_bake(const char *data_directory, const roof_tiles_settings_t *
 			spread_most(heights, highest, scratch, size, reaches[r]);
 			for (size_t i = 0; i < count; i++)
 			{
-				lowness[i] += SDL_clamp((highest[i] - heights[i]) / (2.0f * ROOF_TILE_HALF_THICKNESS), 0.0f, 1.0f) / 3.0f;
+				lowness[i] += SDL_clamp((highest[i] - heights[i]) / (2.0f * tile->half_thickness), 0.0f, 1.0f) / 3.0f;
 			}
 		}
 	}
@@ -411,14 +434,14 @@ bool wb_tile_rows_bake(const char *data_directory, const roof_tiles_settings_t *
 			arm[4 * i + 3] = 255;
 		}
 	}
-	SDL_snprintf(path, sizeof(path), "%s/%s", data_directory, WB_TILE_ROWS_COLOR);
+	SDL_snprintf(path, sizeof(path), "%s/%s", data_directory, names[0]);
 	written = stbi_write_png(path, size, size, 4, color, size * 4) != 0;
-	SDL_snprintf(path, sizeof(path), "%s/%s", data_directory, WB_TILE_ROWS_NORMAL);
+	SDL_snprintf(path, sizeof(path), "%s/%s", data_directory, names[1]);
 	written = written && stbi_write_png(path, size, size, 4, normal, size * 4) != 0;
-	SDL_snprintf(path, sizeof(path), "%s/%s", data_directory, WB_TILE_ROWS_ARM);
+	SDL_snprintf(path, sizeof(path), "%s/%s", data_directory, names[2]);
 	written = written && stbi_write_png(path, size, size, 4, arm, size * 4) != 0;
-	SDL_snprintf(message, message_size, written ? "Tile rows: baked %s and its normals and ARM (%d tiles by %d rows)" : "Tile rows: cannot write %s",
-		written ? WB_TILE_ROWS_COLOR : path, WB_TILE_ROWS_COLUMNS, WB_TILE_ROWS_ROWS);
+	SDL_snprintf(message, message_size, written ? "Tile rows: baked %s and its normals and ARM (%d by %d)" : "Tile rows: cannot write %s",
+		written ? names[0] : path, WB_TILE_ROWS_COLUMNS, WB_TILE_ROWS_ROWS);
 done:
 	for (int k = 0; k < 3; k++)
 	{

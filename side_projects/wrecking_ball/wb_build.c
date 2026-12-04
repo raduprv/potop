@@ -1431,18 +1431,29 @@ bool wb_build_save(wb_build_t *build, const wb_world_t *world, const char *name)
 	}
 	SDL_IOprintf(saving.file, "\n[links]\n");
 	find_links(&build->draft, world, link_saved, &saving);
-	for (int kind = 0; kind < 2; kind++)
+	// (the plaster's panels, the tiles', the shingles')
+	for (int kind = 0; kind < 3; kind++)
 	{
 		const wreck_file_plaster_t *panels = kind == 0 ? build->draft.plaster : build->draft.tiles;
 		int count = kind == 0 ? build->draft.plaster_count : build->draft.tile_count;
+		bool any = false;
 
-		if (count > 0)
+		for (int p = 0; p < count && !any; p++)
 		{
-			SDL_IOprintf(saving.file, kind == 0 ? "\n[plaster]\n" : "\n[tiles]\n");
+			any = kind == 0 || panels[p].kind == (kind == 1 ? WRECK_FILE_TILES : WRECK_FILE_SHINGLES);
+		}
+		if (any)
+		{
+			SDL_IOprintf(saving.file, kind == 0 ? "\n[plaster]\n" : (kind == 1 ? "\n[tiles]\n" : "\n[shingles]\n"));
 		}
 		for (int p = 0; p < count; p++)
 		{
 			const wreck_file_plaster_t *panel = &panels[p];
+
+			if (kind > 0 && panel->kind != (kind == 1 ? WRECK_FILE_TILES : WRECK_FILE_SHINGLES))
+			{
+				continue;
+			}
 
 			SDL_IOprintf(saving.file, "panel = %.4f %.4f %.4f, %.6f %.6f %.6f %.6f, %.4f %.4f, %.4f\n", (double)(panel->position[0] - saving.origin[0]),
 				(double)(panel->position[1] - saving.origin[1]), (double)(panel->position[2] - saving.origin[2]), (double)panel->rotation[0],
@@ -1501,9 +1512,9 @@ static bool read_construction_key(void *user, const char *section, const char *k
 	float numbers[10];
 	int count;
 
-	if ((SDL_strcmp(section, "plaster") == 0 || SDL_strcmp(section, "tiles") == 0) && SDL_strcmp(key, "panel") == 0)
+	if ((SDL_strcmp(section, "plaster") == 0 || SDL_strcmp(section, "tiles") == 0 || SDL_strcmp(section, "shingles") == 0) && SDL_strcmp(key, "panel") == 0)
 	{
-		bool tiles = SDL_strcmp(section, "tiles") == 0;
+		bool tiles = SDL_strcmp(section, "plaster") != 0;
 		int *count = tiles ? &loading->draft->tile_count : &loading->draft->plaster_count;
 		wreck_file_plaster_t *panel;
 
@@ -1518,6 +1529,7 @@ static bool read_construction_key(void *user, const char *section, const char *k
 		quaternion_normalize(panel->rotation);
 		panel->half_size[0] = numbers[7];
 		panel->half_size[1] = numbers[8];
+		panel->kind = SDL_strcmp(section, "shingles") == 0 ? WRECK_FILE_SHINGLES : WRECK_FILE_TILES;
 		panel->thickness = numbers[9];
 		return true;
 	}

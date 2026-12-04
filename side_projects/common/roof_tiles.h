@@ -4,7 +4,8 @@
 // A tiled slope (a .wreck file's [tiles]: wreck_file.h; its own x along the
 // eaves, y up the slope, z out of it, its middle on the boards) is laid
 // with beaver tail tiles in rows, each row half a tile on from the one under
-// it, each tile resting on the two under it. On the roof a tile is only
+// it, each tile resting on the two under it; a shingled one ([shingles]) the
+// same with wooden shingles (flat, square ended, no ridge over them). On the roof a tile is only
 // looks, held by the piece straight behind it and going with it. Knocked
 // loose it is a body of its own in the physics (not a piece of the wreck):
 // it slides down the roof and falls, and breaks into shards where it hits
@@ -45,6 +46,26 @@
 #define ROOF_TILE_HALF_THICKNESS 0.007f
 #define ROOF_TILE_SPACING 0.2035f      // side by side in a row (middle to middle)
 #define ROOF_TILE_GAUGE 0.165f         // a row over the one under it (each tile lies on two)
+#define ROOF_SHINGLE_HALF_WIDTH 0.1f   // a wooden shingle: 20 by 50 cm, 1.2 thick (wide ones: fewer)
+#define ROOF_SHINGLE_HALF_LENGTH 0.25f
+#define ROOF_SHINGLE_HALF_THICKNESS 0.006f
+#define ROOF_SHINGLE_SPACING 0.205f
+#define ROOF_SHINGLE_GAUGE 0.2f        // (each lies on two, as a tile)
+
+// A kind's sizes (roof_tile_sizes[WRECK_FILE_TILES], [WRECK_FILE_SHINGLES])
+typedef struct
+{
+	float half_width;
+	float half_length;
+	float half_thickness;
+	float spacing;
+	float gauge;
+	float support_reach;               // what it lies on looked for this far up and down it from its middle
+	int shape;                         // fragments.h's
+	int pictures;
+} roof_tile_size_t;
+
+extern const roof_tile_size_t roof_tile_sizes[2];
 // How they are laid (roof_tiles_create): a slope's row r (0 at its foot)
 // has its tiles' middles ROOF_TILE_HALF_LENGTH + r * gauge up from its
 // foot (the gauge a hair under ROOF_TILE_GAUGE if need be, for its top
@@ -82,13 +103,17 @@ typedef struct
 	float linger_seconds;              // a loose tile down on the ground and still lies there this long, then goes
 	bool textured;                     // their pictures can be drawn (fragments of them too)
 	uint32_t shard_color;              // lying and broken, plain: the pictures' mean
+	float shingle_texture_meters;      // the shingles' (FRAGMENT_PICTURES_SHINGLES: textures/shingle_wood*, made by
+	                                   // tools/potop_texture --size 2048 --meters 1 old_timber shingle_wood)
+	bool shingles_textured;
+	uint32_t shingle_shard_color;
 } roof_tiles_settings_t;
 
 // WreckingBall's numbers
 void roof_tiles_settings_default(roof_tiles_settings_t *settings);
 // One of an ini's [tiles] keys (texture_meters, blast_reach, hole_scale, shatter_reach, loose_reach,
-// shatter_speed, moved_meters, loose_most, linger_seconds); false if it is
-// not one
+// shatter_speed, moved_meters, loose_most, linger_seconds,
+// shingle_texture_meters); false if it is not one
 bool roof_tiles_settings_set(roof_tiles_settings_t *settings, const char *key, const char *value);
 
 typedef struct roof_tiles_s roof_tiles_t;
@@ -134,14 +159,15 @@ void roof_tiles_draw(const roof_tiles_t *tiles, const roof_tiles_settings_t *set
 // run)
 typedef void (*roof_tiles_run_draw_t)(void *user, const fragment_instance_t *first, const fragment_instance_t *last, int count, int row,
 	int first_column);
-// Each slope with tiles on it: its middle and turn (x across, y up it, z
+// Each slope with tiles on it: its kind (WRECK_FILE_TILES, _SHINGLES), its
+// middle and turn (x across, y up it, z
 // out), its half width and height, as put up, its rows and their gauge
 // (at most ROOF_TILE_GAUGE: its top row's tops at its top edge), and how
 // far each row's tiles on the roof reach across it (their sides, from its
 // middle; the first over the second: none) (a roof drawn as its slopes
 // alone)
-typedef void (*roof_tiles_slope_draw_t)(void *user, const float middle[3], const float rotation[4], float half_width, float half_height, int rows,
-	float gauge, const float (*row_reach)[2]);
+typedef void (*roof_tiles_slope_draw_t)(void *user, int kind, const float middle[3], const float rotation[4], float half_width, float half_height,
+	int rows, float gauge, const float (*row_reach)[2]);
 void roof_tiles_draw_slopes(const roof_tiles_t *tiles, roof_tiles_slope_draw_t draw, void *user);
 void roof_tiles_draw_rows(const roof_tiles_t *tiles, const roof_tiles_settings_t *settings, roof_tiles_run_draw_t draw, void *user);
 

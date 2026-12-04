@@ -679,6 +679,11 @@ static void load_plaster_pictures(wb_render_t *render, wb_world_t *world)
 			"props/textures/granite_arm.png" };
 
 		world->wood_textured = load_pictures(render, WB_PICTURES_WOOD, wood, &mean);
+		{
+			static const char *const shingles[3] = { "textures/shingle_wood.png", "textures/shingle_wood_normal.png", "textures/shingle_wood_arm.png" };
+
+			world->tiles.shingles_textured = load_pictures(render, WB_PICTURES_SHINGLES, shingles, &world->tiles.shingle_shard_color);
+		}
 		world->timber_textured = load_pictures(render, WB_PICTURES_TIMBER, timber, &mean);
 		world->details_textured = load_pictures(render, WB_PICTURES_DETAILS, details, &mean);
 		world->brick_textured = load_pictures(render, WB_PICTURES_BRICK, brick, &mean);

@@ -443,11 +443,15 @@ static int read_panels(const char *text, const char *wanted, const float origin[
 		b3Vec3 place;
 		b3Quat rotation;
 
-		if (strcmp(section, wanted) != 0 || strcmp(key, "panel") != 0 || read_numbers(value, numbers, 10) != 10)
+		// (a roof's: its tiles' and its shingles' together)
+		bool shingles = strcmp(wanted, "tiles") == 0 && strcmp(section, "shingles") == 0;
+
+		if ((strcmp(section, wanted) != 0 && !shingles) || strcmp(key, "panel") != 0 || read_numbers(value, numbers, 10) != 10)
 		{
 			continue;
 		}
 		panel = &panels[count++];
+		panel->kind = shingles ? WRECK_FILE_SHINGLES : WRECK_FILE_TILES;
 		place = placed_point(&reading, numbers[0], numbers[1], numbers[2]);
 		// (its own turn, then the file's)
 		rotation = b3NormalizeQuat(b3MulQuat((b3Quat){ { turn[0], turn[1], turn[2] }, turn[3] },

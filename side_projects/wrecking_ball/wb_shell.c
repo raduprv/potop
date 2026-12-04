@@ -31,19 +31,20 @@ typedef enum
 	SHELL_DETAILS,
 	SHELL_PLASTER,
 	SHELL_TILES,
+	SHELL_SHINGLES,
 	SHELL_RIDGE,
 	SHELL_COLLISION,
 	SHELL_MATERIALS
 } shell_material_t;
 
-static const char *const SHELL_MATERIAL_NAMES[SHELL_MATERIALS] = { "boards", "timber", "brick", "glass", "details", "plaster", "tiles", "ridge",
+static const char *const SHELL_MATERIAL_NAMES[SHELL_MATERIALS] = { "boards", "timber", "brick", "glass", "details", "plaster", "tiles", "shingles", "ridge",
 	"collision" };
 
 // The pictures the game puts on its plaster and tiles (wreck_looks.c), and
 // its doors' and windows' cells (wrecks.c's details material)
 static const char *const PLASTER_TEXTURES[4] = { "props/textures/house_plaster_sage_color.png", "props/textures/house_plaster_sage_normal.png",
 	"props/textures/house_plaster_sage_arm.png", "" };
-static const char *const TILE_TEXTURES[4] = { WB_TILE_ROWS_COLOR, WB_TILE_ROWS_NORMAL, WB_TILE_ROWS_ARM, "" };
+// (the tiles' and the shingles' sheets: their baked pictures, wb_tile_rows.c)
 // (the ridge's tiles: the terracotta pictures themselves, as the game's)
 static const char *const RIDGE_TEXTURES[4] = { "textures/terracotta.png", "textures/terracotta_normal.png", "textures/terracotta_arm.png", "" };
 static const char *const DETAIL_TEXTURES[4] = { "props/textures/house_details_color.png", "props/textures/house_details_normal.png",
@@ -452,7 +453,8 @@ static void add_instance(void *user, const fragment_instance_t *instance)
 	int index_count;
 
 	add_box(shell, instance->position, instance->rotation, instance->scale, false);
-	if (instance->shape == FRAGMENT_SHAPE_TILE)
+	// (a tile's or a shingle's: its slope's sheet draws it)
+	if (instance->shape != FRAGMENT_SHAPE_RIDGE && instance->pictures != FRAGMENT_PICTURES_PLASTER)
 	{
 		return;
 	}
@@ -467,8 +469,8 @@ static void add_instance(void *user, const fragment_instance_t *instance)
 // the slope's frame (from its middle), out back..face; its pictures by
 // the slope's frame (u across from its side, v down from its foot row's
 // middle, a patch's rows its gauge each: the same on every face)
-static void add_sheet_box(shell_t *shell, const float slope_middle[3], const float rotation[4], float half_width, float half_height, float gauge,
-	const float low[3], const float high[3])
+static void add_sheet_box(shell_t *shell, const roof_tile_size_t *tile, const float slope_middle[3], const float rotation[4], float half_width,
+	float half_height, float gauge, const float low[3], const float high[3])
 {
 	static float positions[FRAGMENT_MESH_VERTICES_MAX][3];
 	static float normals[FRAGMENT_MESH_VERTICES_MAX][3];
@@ -511,9 +513,9 @@ static void add_sheet_box(shell_t *shell, const float slope_middle[3], const flo
 			normalize_3(corners[c].normal);
 			// (an end's pictures from a hair inside it: its edge in them is
 			// the rift between two tiles, the row under showing)
-			corners[c].uv[0] = (local[0] - (normals[v][0] > 0.5f ? 0.5f : (normals[v][0] < -0.5f ? -0.5f : 0.0f)) * ROOF_TILE_HALF_WIDTH + half_width)
-				/ ((float)WB_TILE_ROWS_COLUMNS * ROOF_TILE_SPACING);
-			corners[c].uv[1] = -(local[1] - (-half_height + ROOF_TILE_HALF_LENGTH)) / ((float)WB_TILE_ROWS_ROWS * gauge);
+			corners[c].uv[0] = (local[0] - (normals[v][0] > 0.5f ? 0.5f : (normals[v][0] < -0.5f ? -0.5f : 0.0f)) * tile->half_width + half_width)
+				/ ((float)WB_TILE_ROWS_COLUMNS * tile->spacing);
+			corners[c].uv[1] = -(local[1] - (-half_height + tile->half_length)) / ((float)WB_TILE_ROWS_ROWS * gauge);
 			corners[c].tangent[0] = across[0];
 			corners[c].tangent[1] = across[1];
 			corners[c].tangent[2] = across[2];
@@ -531,17 +533,18 @@ static void add_sheet_box(shell_t *shell, const float slope_middle[3], const flo
 // beside it: over the slope's sides as the real ones), its face at the
 // tiles' faces' middle height (what of each the others hide left to the
 // views)
-static void add_slope(void *user, const float slope_middle[3], const float rotation[4], float half_width, float half_height, int rows, float gauge,
-	const float (*row_reach)[2])
+static void add_slope(void *user, int kind, const float slope_middle[3], const float rotation[4], float half_width, float half_height, int rows,
+	float gauge, const float (*row_reach)[2])
 {
 	shell_t *shell = user;
 	// (roof_tiles.h's laying: the foot row's middle a half length up from
 	// the foot, each row a gauge over it; a tile's middle 2.5 half
 	// thicknesses out, its face one more, its foot's one more again)
-	float face = 4.5f * ROOF_TILE_HALF_THICKNESS + 0.002f;
-	float back = 0.5f * ROOF_TILE_HALF_THICKNESS + 0.002f;
+	const roof_tile_size_t *tile = &roof_tile_sizes[kind == WRECK_FILE_SHINGLES ? 1 : 0];
+	float face = 4.5f * tile->half_thickness + 0.002f;
+	float back = 0.5f * tile->half_thickness + 0.002f;
 
-	shell->adding_material = SHELL_TILES;
+	shell->adding_material = kind == WRECK_FILE_SHINGLES ? SHELL_SHINGLES : SHELL_TILES;
 	shell->adding_minor = false;
 	shell->adding_sheet = false;
 	for (int row = 0; row < rows; row++)
@@ -550,13 +553,13 @@ static void add_slope(void *user, const float slope_middle[3], const float rotat
 		// (the row under reaches up over it too: as far as either)
 		float low[3] = { row > 0 ? SDL_min(row_reach[row][0], row_reach[row - 1][0]) : row_reach[row][0], foot, back };
 		float high[3] = { row > 0 ? SDL_max(row_reach[row][1], row_reach[row - 1][1]) : row_reach[row][1],
-			row + 1 < rows ? foot + gauge : foot + 2.0f * ROOF_TILE_HALF_LENGTH, face };
+			row + 1 < rows ? foot + gauge : foot + 2.0f * tile->half_length, face };
 
 		if (low[0] >= high[0])
 		{
 			continue;
 		}
-		add_sheet_box(shell, slope_middle, rotation, half_width, half_height, gauge, low, high);
+		add_sheet_box(shell, tile, slope_middle, rotation, half_width, half_height, gauge, low, high);
 	}
 }
 
@@ -873,6 +876,7 @@ static float weathering_kind(int material)
 	case SHELL_PLASTER:
 		return OBJECT_WEATHERING_PLASTER;
 	case SHELL_TILES:
+	case SHELL_SHINGLES:
 	case SHELL_RIDGE:
 		return OBJECT_WEATHERING_ROOF;
 	default:
@@ -994,7 +998,12 @@ static void material_textures(const shell_settings_t *settings, int material, co
 		SDL_memcpy(textures, PLASTER_TEXTURES, sizeof(PLASTER_TEXTURES));
 		return;
 	case SHELL_TILES:
-		SDL_memcpy(textures, TILE_TEXTURES, sizeof(TILE_TEXTURES));
+	case SHELL_SHINGLES:
+		for (int k = 0; k < 3; k++)
+		{
+			textures[k] = wb_tile_rows_names[material == SHELL_SHINGLES ? 1 : 0][k];
+		}
+		textures[3] = "";
 		return;
 	case SHELL_RIDGE:
 		SDL_memcpy(textures, RIDGE_TEXTURES, sizeof(RIDGE_TEXTURES));
@@ -1069,7 +1078,7 @@ static bool write_file(const char *path, const shell_settings_t *settings, const
 		{
 			material.flags = OBJECT_MATERIAL_COLLISION_ONLY;
 		}
-		else if (m == SHELL_PLASTER || m == SHELL_TILES || m == SHELL_RIDGE)
+		else if (m == SHELL_PLASTER || m == SHELL_TILES || m == SHELL_SHINGLES || m == SHELL_RIDGE)
 		{
 			material.flags = OBJECT_MATERIAL_PASSABLE;
 		}
@@ -1522,8 +1531,11 @@ bool wb_shell_write(const char *wreck_path, const char *pobj_path, const char *g
 		{
 			SDL_strlcpy(data_directory, ".", sizeof(data_directory));
 		}
-		wb_tile_rows_bake(data_directory, &shell->settings.tiles, true, bake_message, sizeof(bake_message));
-		SDL_Log("%s", bake_message);
+		for (int kind = 0; kind < 2; kind++)
+		{
+			wb_tile_rows_bake(data_directory, &shell->settings.tiles, kind, true, bake_message, sizeof(bake_message));
+			SDL_Log("%s", bake_message);
+		}
 	}
 	for (int k = 0; k < 3; k++)
 	{
@@ -1675,7 +1687,7 @@ bool wb_shell_write(const char *wreck_path, const char *pobj_path, const char *g
 		if (written)
 		{
 			SDL_snprintf(message, message_size, "Shell: %s, %d of %d triangles seen from outside (the tiles' sheets %d), %d collision boxes, in %.1f s",
-				pobj_path, kept, shell->candidate_count, mesh.index_counts[SHELL_TILES] / 3, shell->collision_count,
+				pobj_path, kept, shell->candidate_count, (mesh.index_counts[SHELL_TILES] + mesh.index_counts[SHELL_SHINGLES]) / 3, shell->collision_count,
 				(double)(SDL_GetPerformanceCounter() - start) / (double)SDL_GetPerformanceFrequency());
 		}
 		else
