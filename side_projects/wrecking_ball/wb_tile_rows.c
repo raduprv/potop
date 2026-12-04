@@ -1,4 +1,4 @@
-// wb_tile_rows.c - a roof's tiles baked into pictures, for a shell's rows
+// wb_tile_rows.c - a roof's tiles baked into pictures, for a shell's roof
 // (see wb_tile_rows.h)
 
 #include "wb_tile_rows.h"
@@ -347,9 +347,9 @@ bool wb_tile_rows_bake(const char *data_directory, const roof_tiles_settings_t *
 	{
 		heights[i] = texels[i].height > -1e29f ? texels[i].height : 0.0f;
 	}
-	// Its steps: their edges' normals (the heights softened; less the
-	// tiles' own tilt, the strips' already), what lies lower than near by
-	// shaded
+	// Its steps: their edges' normals (the heights softened, with each
+	// tile's own tilt: the sheet under them is flat), what lies lower than
+	// near by shaded
 	spread_mean(heights, smooth, scratch, size, BAKE_BEVEL_PIXELS);
 	// (lower than near by: nearer steps shade more, their mean over three
 	// reaches)
@@ -389,7 +389,7 @@ bool wb_tile_rows_bake(const char *data_directory, const roof_tiles_settings_t *
 			slope_across = (smooth[(size_t)y * (size_t)size + (size_t)wrap(x + 1, size)] - smooth[(size_t)y * (size_t)size + (size_t)wrap(x - 1, size)])
 				/ (2.0f * meters_across / (float)size);
 			slope_up = (smooth[(size_t)wrap(y - 1, size) * (size_t)size + (size_t)x] - smooth[(size_t)wrap(y + 1, size) * (size_t)size + (size_t)x])
-				/ (2.0f * meters_up / (float)size) + tanf(tilt);
+				/ (2.0f * meters_up / (float)size);
 			detail[0] = detail[0] * 2.0f - 1.0f;
 			detail[1] = detail[1] * 2.0f - 1.0f;
 			detail[2] = SDL_max(detail[2] * 2.0f - 1.0f, 0.1f);

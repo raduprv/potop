@@ -1387,6 +1387,31 @@ void roof_tiles_draw(const roof_tiles_t *tiles, const roof_tiles_settings_t *set
 	}
 }
 
+void roof_tiles_draw_slopes(const roof_tiles_t *tiles, roof_tiles_slope_draw_t draw, void *user)
+{
+	if (tiles == NULL)
+	{
+		return;
+	}
+	for (int s = 0; s < tiles->slope_count; s++)
+	{
+		const slope_t *slope = &tiles->slopes[s];
+		bool any = false;
+
+		for (int i = slope->first; i < slope->first + slope->rows * slope->columns && i < tiles->count && !any; i++)
+		{
+			any = tiles->tiles[i].state == TILE_ON_ROOF;
+		}
+		if (any)
+		{
+			const float middle[3] = { slope->middle.x, slope->middle.y, slope->middle.z };
+			const float rotation[4] = { slope->turn.v.x, slope->turn.v.y, slope->turn.v.z, slope->turn.s };
+
+			draw(user, middle, rotation, slope->half_width, slope->half_height, slope->rows);
+		}
+	}
+}
+
 void roof_tiles_draw_rows(const roof_tiles_t *tiles, const roof_tiles_settings_t *settings, roof_tiles_run_draw_t draw, void *user)
 {
 	if (tiles == NULL)

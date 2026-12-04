@@ -1,7 +1,7 @@
-// wb_tile_rows.h - a roof's tiles baked into pictures, for a shell's rows
+// wb_tile_rows.h - a roof's tiles baked into pictures, for a shell's roof
 //
-// A shell draws its roof's tiles as one strip a row (wb_shell.c), the
-// tiles themselves only in its pictures: these, baked once from the real
+// A shell draws its roof's tiles as one flat sheet a slope (wb_shell.c),
+// the tiles themselves only in its pictures: these, baked once from the real
 // tiles (roof_tiles.h's, as the game draws them: their round feet, each
 // its own piece of the terracotta pictures) seen straight at the slope.
 // A patch of WB_TILE_ROWS_COLUMNS tiles across and WB_TILE_ROWS_ROWS rows
