@@ -90,6 +90,10 @@ typedef struct
 	// for a piece never cut): a cut piece is drawn at its length rounded
 	// down to wrecks_t's cut_step_meters, a model made when the building came
 	float piece_whole[WRECK_PIECES_MAX];
+	// A cut piece's model moved along its length off its middle (meters),
+	// flush with the end it is held by (its length rounded: what it lacks
+	// or has over at its broken end)
+	float piece_offset[WRECK_PIECES_MAX];
 	int placed_piece_count;                     // the pieces the building came with (the rest were cut off them)
 	// Where it stood, seen from above (x and z, over its pieces as it
 	// came): what comes to rest far outside it is cleared away ([cleanup])

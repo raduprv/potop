@@ -328,8 +328,10 @@ static float step_half_length(const wrecks_t *wrecks, int steps)
 }
 
 // Half the length a piece is drawn at: a whole one's own (half_whole 0,
-// or it is not shorter), a cut one's rounded down to [cuts] step_meters
-// (drawn never into what it touches); one shorter than a step as it is
+// or it is not shorter), a cut one's rounded to the nearest [cuts]
+// step_meters (at most the whole one's: its own model), drawn flush with
+// the end it is held by (piece_draw_offset: what it lacks or has over at
+// its broken end); one shorter than half a step as it is
 static float drawn_half_length(const wrecks_t *wrecks, float half_length, float half_whole)
 {
 	int steps;
@@ -338,8 +340,54 @@ static float drawn_half_length(const wrecks_t *wrecks, float half_length, float 
 	{
 		return half_length;
 	}
-	steps = (int)SDL_floorf(2.0f * half_length / wrecks->cut_step_meters + 0.001f);
+	steps = (int)SDL_floorf(2.0f * half_length / wrecks->cut_step_meters + 0.5f);
+	if (steps >= 1 && step_half_length(wrecks, steps) >= half_whole - 0.0005f)
+	{
+		return half_whole;
+	}
 	return steps >= 1 ? step_half_length(wrecks, steps) : half_length;
+}
+
+// How far along its length a cut piece's model is moved off its middle
+// (meters, along its own whole_axis): flush with the end its whole links
+// hold it by, what it is drawn short or long by at its broken end (0: a
+// whole piece, or one held by nothing)
+static float piece_draw_offset(const wrecks_t *wrecks, const wrecks_building_t *building, int piece_index)
+{
+	const wreck_model_t *model = building->model;
+	const wreck_piece_t *piece = &model->pieces[piece_index];
+	float half_length = piece_half_length(piece);
+	float half_whole = building->piece_whole[piece_index];
+	float lacking;
+	float toward = 0.0f;
+	b3Vec3 axis = { 0.0f, 0.0f, 0.0f };
+
+	if (half_length <= 0.0f || half_whole <= 0.0f || piece->whole_axis < 0 || piece->whole_axis > 2)
+	{
+		return 0.0f;
+	}
+	lacking = half_length - drawn_half_length(wrecks, half_length, half_whole);
+	if (SDL_fabsf(lacking) < 0.0005f)
+	{
+		return 0.0f;
+	}
+	(&axis.x)[piece->whole_axis] = 1.0f;
+	axis = b3RotateVector(piece->local.q, axis);
+	// (which end its whole links are at)
+	for (int l = 0; l < model->link_count; l++)
+	{
+		const wreck_link_t *link = &model->links[l];
+
+		if (!link->broken && (link->piece_a == piece_index || link->piece_b == piece_index))
+		{
+			toward += b3Dot(b3Sub(link->local_point, piece->local.p), axis);
+		}
+	}
+	if (SDL_fabsf(toward) < 1e-4f)
+	{
+		return 0.0f;
+	}
+	return toward > 0.0f ? lacking : -lacking;
 }
 
 static uint32_t key_hash(const char *key)
@@ -2168,6 +2216,18 @@ void wrecks_update_objects(wrecks_t *wrecks, objects_t *objects, const terrain_t
 				bool resized = SDL_memcmp(size, building->piece_sizes[p], sizeof(size)) != 0;
 
 				SDL_memcpy(building->piece_sizes[p], size, sizeof(size));
+				// (cut, or new: its model flush with the end it is held by)
+				if (resized || index < 0)
+				{
+					building->piece_offset[p] = piece_draw_offset(wrecks, building, p);
+				}
+				if (building->piece_offset[p] != 0.0f && piece->whole_axis >= 0 && piece->whole_axis <= 2)
+				{
+					b3Vec3 along = { 0.0f, 0.0f, 0.0f };
+
+					(&along.x)[piece->whole_axis] = building->piece_offset[p];
+					transform.p = b3Add(transform.p, b3RotateVector(transform.q, along));
+				}
 				// Cut in two: the part that kept its number is shorter, and
 				// somewhere else in its body (its object of its new size)
 				if (resized && index >= 0)
