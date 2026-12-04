@@ -2496,13 +2496,16 @@ static void make_barn(making_t *making)
 	gable_roof_t roof = { 0 };
 
 	// (the slits: a board wide, 90 cm high, in the middle of the four
-	// middle bays, a meter under the boards' top)
+	// middle bays, on the girt (board_clad_wall's: halfway up); a rail
+	// over each between its bay's posts, the boards over it on that)
+	float girt_top = sill_top + 0.5f * (plate_bottom - sill_top) + 0.075f;
+
 	for (int slit = 0; slit < 4; slit++)
 	{
 		float at = -line_z + 2.0f * line_z * ((float)slit + 1.5f) / 6.0f;
 		float column = SDL_floorf((at - side_from) / CLAD_WIDTH);
 
-		long_wall[slit] = (opening_t){ side_from + column * CLAD_WIDTH, side_from + (column + 1.0f) * CLAD_WIDTH, clad_top - 1.9f, clad_top - 1.0f };
+		long_wall[slit] = (opening_t){ side_from + column * CLAD_WIDTH, side_from + (column + 1.0f) * CLAD_WIDTH, girt_top, girt_top + 0.9f };
 	}
 	stone_plinth(making, line_x, line_z, 0.3f, plinth, 1);
 	frame_rings(making, line_x, line_z, plinth, plate_bottom);
@@ -2510,6 +2513,17 @@ static void make_barn(making_t *making)
 	board_clad_wall(making, straight_wall(0, -line_z), 0.0f, -1.0f, -line_x, line_x, sill_top, plate_bottom, plinth, clad_top, 4, true, NULL, 0);
 	board_clad_wall(making, straight_wall(2, -line_x), -1.0f, 0.0f, -line_z, line_z, sill_top, plate_bottom, plinth, clad_top, 6, false, long_wall, 4);
 	board_clad_wall(making, straight_wall(2, line_x), 1.0f, 0.0f, -line_z, line_z, sill_top, plate_bottom, plinth, clad_top, 6, false, long_wall, 4);
+	for (int side = -1; side <= 1; side += 2)
+	{
+		for (int slit = 0; slit < 4; slit++)
+		{
+			float bay_from = -line_z + 2.0f * line_z * (float)(slit + 1) / 6.0f;
+			float bay_to = -line_z + 2.0f * line_z * (float)(slit + 2) / 6.0f;
+
+			add_wall_box(making, WRECK_MATERIAL_WOOD, straight_wall(2, side * line_x), bay_from + 0.5f * FRAME_TIMBER, bay_to - 0.5f * FRAME_TIMBER,
+				long_wall[slit].top, 0.15f, 0.15f);
+		}
+	}
 	// Braces inside each corner, from the sill near the corner up to the
 	// post a bay in (each wall's end bays)
 	for (int corner = 0; corner < 4; corner++)
@@ -2586,7 +2600,7 @@ static void make_barn(making_t *making)
 	roof.tiled = false;
 	roof.board_material = WRECK_MATERIAL_WOOD;
 	roof.board_thickness = 0.025f;
-	roof.board_pieces = 2;
+	roof.board_pieces = 4;
 	roof.overhang = 0.5f;
 	roof.pitch_degrees = 50.0f;
 	roof.shingle_slopes = true;

@@ -59,6 +59,7 @@ static const char *const DETAIL_TEXTURES[4] = { "props/textures/house_details_co
 #define SHELL_NEAR_HEIGHTS 2             // at this many heights (a man's on the ground, up a slope)
 #define SHELL_NEAR_AROUND 24             // and this many round each
 #define SHELL_INSIDE_SPACING 1.0f        // the views from inside it (now it can be broken into): eyes this far apart over its box
+#define SHELL_DIRT_MARGIN 0.6f          // its trodden dirt this far round its foot (the casator's)
 #define SHELL_INSIDE_CLEAR 0.15f         // none this near a piece (in a wall, a beam)
 #define SHELL_MIN_PIXELS 3               // a triangle with fewer pixels in all the views is not seen
 #define SHELL_MINOR_SHARE 0.5f           // a tile's side (candidate_t's minor) kept only if this much of it is seen in some view (not a sliver between two tiles)
@@ -1025,7 +1026,7 @@ static bool write_file(const char *path, const shell_settings_t *settings, const
 	int32_t texture_indices[SHELL_MATERIALS][4];
 	int texture_count = 0;
 	int material_count = 0;
-	uint32_t footprint_count = 1;
+	uint32_t footprint_count = 2;
 
 	if (file == NULL)
 	{
@@ -1150,6 +1151,19 @@ static bool write_file(const char *path, const shell_settings_t *settings, const
 	footprint.points[3][0] = footprint_low[0];
 	footprint.points[3][1] = footprint_high[1];
 	fwrite(&footprint_count, sizeof(footprint_count), 1, file);
+	fwrite(&footprint, sizeof(footprint), 1, file);
+	// And trodden dirt on the ground under it and a little round it (as
+	// the casator's buildings: its floor, and what the wreck stands on)
+	footprint.flags = OBJECT_FOOTPRINT_NO_GRASS | OBJECT_FOOTPRINT_COVER;
+	footprint.points[0][0] = footprint_low[0] - SHELL_DIRT_MARGIN;
+	footprint.points[0][1] = footprint_low[1] - SHELL_DIRT_MARGIN;
+	footprint.points[1][0] = footprint_high[0] + SHELL_DIRT_MARGIN;
+	footprint.points[1][1] = footprint_low[1] - SHELL_DIRT_MARGIN;
+	footprint.points[2][0] = footprint_high[0] + SHELL_DIRT_MARGIN;
+	footprint.points[2][1] = footprint_high[1] + SHELL_DIRT_MARGIN;
+	footprint.points[3][0] = footprint_low[0] - SHELL_DIRT_MARGIN;
+	footprint.points[3][1] = footprint_high[1] + SHELL_DIRT_MARGIN;
+	SDL_strlcpy(footprint.cover, "trampled_dirt", sizeof(footprint.cover));
 	fwrite(&footprint, sizeof(footprint), 1, file);
 	fclose(file);
 	return true;
