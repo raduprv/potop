@@ -7,11 +7,13 @@
 #include "wb_ini.h"
 #include "wb_math.h"
 #include "wreck_file.h"
+#include "wreck_mesh.h"
 
 // How near an edge has to come to be caught by another (meters)
 #define EDGE_CATCH_METERS 0.08f
 // How far apart two pieces may be and still count as touching (meters)
 #define TOUCH_METERS 0.015f
+#define BOARDS_OVERLAP_METERS 0.001f   // two boards linked only going this far into each other (side by side, end to end: a gap seen between them, not linked)
 // How near the ground a piece's foot has to be to be set in it (meters)
 #define GROUND_METERS 0.03f
 
@@ -1214,6 +1216,16 @@ static wreck_link_type_t link_between(const wb_draft_piece_t *first, const wb_dr
 // of where they meet; a piece set in the ground where its foot is on it
 typedef void (*link_found_t)(void *user, int piece_a, int piece_b, const float point[3], wreck_link_type_t type);
 
+// A board: a wooden box thinner than a beam somewhere (wreck_mesh.h: drawn
+// a board gap smaller every way)
+static bool is_board(const wb_draft_piece_t *piece)
+{
+	const float *size = piece->kind.size;
+
+	return piece->kind.material == WRECK_MATERIAL_WOOD && piece->kind.shape == WB_SHAPE_BOX
+		&& 0.5f * SDL_min(size[0], SDL_min(size[1], size[2])) < WRECK_MESH_BEAM_HALF_THICKNESS;
+}
+
 static void find_links(const wb_draft_t *draft, const wb_world_t *world, link_found_t found, void *user)
 {
 	for (int a = 0; a < draft->count; a++)
@@ -1236,6 +1248,14 @@ static void find_links(const wb_draft_t *draft, const wb_world_t *world, link_fo
 			wb_vector_subtract(second->position, first->position, between);
 			// (quickly, by their round reach, before the full test)
 			if (wb_vector_length(between) > radius_a + wb_vector_length(half_b) + TOUCH_METERS || !boxes_touch(first, second, TOUCH_METERS))
+			{
+				continue;
+			}
+			// (two boards: as they are seen, each drawn a board gap smaller
+			// (the game's wrecks.c), a gap between them unless they go into
+			// each other: linked only then, nailed to what holds them, not
+			// to one another)
+			if (is_board(first) && is_board(second) && !boxes_touch(first, second, -BOARDS_OVERLAP_METERS))
 			{
 				continue;
 			}

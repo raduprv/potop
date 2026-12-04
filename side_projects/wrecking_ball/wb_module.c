@@ -2581,6 +2581,9 @@ static void make_barn(making_t *making)
 	board_clad_wall(making, straight_wall(0, -line_z), 0.0f, -1.0f, -line_x, line_x, sill_top, plate_bottom, plinth, clad_top, 4, true, NULL, 0);
 	board_clad_wall(making, straight_wall(2, -line_x), -1.0f, 0.0f, -line_z, line_z, sill_top, plate_bottom, plinth, clad_top, 6, false, long_wall, 4);
 	board_clad_wall(making, straight_wall(2, line_x), 1.0f, 0.0f, -line_z, line_z, sill_top, plate_bottom, plinth, clad_top, 6, false, long_wall, 4);
+	// (a header over the doorway, in the frame, a board past it each side:
+	// what the boards over it are nailed to at their feet)
+	add_wall_box(making, WRECK_MATERIAL_WOOD, straight_wall(0, line_z), front[0].from - CLAD_WIDTH, front[0].to + CLAD_WIDTH, front[0].top, 0.15f, 0.15f);
 	for (int side = -1; side <= 1; side += 2)
 	{
 		for (int slit = 0; slit < 4; slit++)
@@ -2695,19 +2698,26 @@ static void make_barn(making_t *making)
 	roof.hatch_bottom = 0.25f;
 	roof.hatch_top = 1.35f;
 	gable_roof(making, &roof);
-	// The hatch's door (shut, a hair proud of the gable) and the hoist beam
-	// over it, out from under the ridge
+	// The hatch's frame: a header over it and a sill under it, behind the
+	// gable's boards, a board past it each side and 3 cm into it (what the
+	// boards round it and its door are nailed to: boards are not nailed to
+	// one another); its door shut in it, in the gable's boards' plane, and
+	// the hoist beam over it, out from under the ridge
 	{
 		const float board_y = walls_top + roof.hatch_bottom;
+		const float frame_z = line_z - 0.015f - 0.04f;
+		const float frame_length = roof.hatch_width + 2.0f * 0.25f;
 
+		add_box(making, WRECK_MATERIAL_WOOD, frame_length, 0.15f, 0.08f, 0.0f, walls_top + roof.hatch_top - 0.03f + 0.075f, frame_z);
+		add_box(making, WRECK_MATERIAL_WOOD, frame_length, 0.15f, 0.08f, 0.0f, walls_top + roof.hatch_bottom + 0.03f - 0.075f, frame_z);
 		for (int board = 0; board < 4; board++)
 		{
 			float width = roof.hatch_width / 4.0f;
 
-			add_box(making, WRECK_MATERIAL_WOOD, width - 0.005f, roof.hatch_top - roof.hatch_bottom - 0.02f, 0.03f, -0.5f * roof.hatch_width + (board + 0.5f) * width,
-				board_y + 0.5f * (roof.hatch_top - roof.hatch_bottom), line_z + 0.04f);
+			add_box(making, WRECK_MATERIAL_WOOD, width - 0.005f, roof.hatch_top - roof.hatch_bottom - 0.01f, 0.03f, -0.5f * roof.hatch_width + (board + 0.5f) * width,
+				board_y + 0.5f * (roof.hatch_top - roof.hatch_bottom), line_z);
 		}
-		add_box(making, WRECK_MATERIAL_WOOD, 0.16f, 0.16f, 1.1f, 0.0f, walls_top + roof.hatch_top + 0.9f, line_z + 0.03f + 0.55f);
+		add_box(making, WRECK_MATERIAL_WOOD, 0.16f, 0.16f, 1.1f, 0.0f, walls_top + roof.hatch_top + 0.9f, line_z + 0.015f + 0.55f);
 	}
 }
 
