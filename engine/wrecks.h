@@ -67,7 +67,10 @@
 #define WRECKS_COLUMN_TIMBER 2
 #define WRECKS_COLUMN_STONE 3
 #define WRECKS_COLUMN_ROLES 4
-#define WRECKS_FLOOR_SLABS_MAX 8        // a building's floor slabs (wreck_file.h's WRECK_FILE_SLABS_MAX)
+#define WRECKS_FLOOR_SLABS_MAX 8
+#define WRECKS_OVERLAY_STATES 1         // wrecks_t's overlay
+#define WRECKS_OVERLAY_STRESS 2
+#define WRECKS_OVERLAYS 3        // a building's floor slabs (wreck_file.h's WRECK_FILE_SLABS_MAX)
 #define WRECKS_BEAM_HALF_THICKNESS 0.035f // a wooden box at least 7 cm thick every way is a beam (the timber's look), thinner a board (WreckingBall's)
 #define WRECKS_FORESEE_SECONDS 6.0f        // a thrown thing's way is followed this long ahead
 #define WRECKS_FORESEE_STEP_SECONDS 0.05f  // (in steps of this)
@@ -312,10 +315,13 @@ typedef struct wrecks_s
 	// touching it would move a piece of it, as it would a body of the
 	// physics' (dragging it with a share of what holds it down, or bearing
 	// it up)
-	// The debug overlay (F1): each piece of each building drawn over by a
-	// box of its state's color (wrecks_draw_looks): standing, frozen, loose
-	// and awake, loose and asleep
-	bool overlay;
+	// The debug overlay (F1, again for the next, again off): each piece of
+	// each building drawn over by a box (wrecks_draw_looks) of its state's
+	// color (WRECKS_OVERLAY_STATES: standing, frozen, loose and awake,
+	// loose and asleep) or of how near it is to giving way
+	// (WRECKS_OVERLAY_STRESS: its links' and its own, from the last support
+	// pass); 0 none
+	int overlay;
 	const water_t *water;
 	float water_minimum_depth;
 	int water_look_steps;

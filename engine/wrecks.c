@@ -2512,12 +2512,58 @@ void wrecks_remove_projectile(wrecks_t *wrecks, b3BodyId body)
 #define WRECKS_OVERLAY_AWAKE 0xff8a20    // loose, its body moving
 #define WRECKS_OVERLAY_ASLEEP 0x8a8a8a   // loose, its body asleep
 #define WRECKS_OVERLAY_GROW 0.01f        // the boxes this many meters bigger each way than their pieces (not in them)
+#define WRECKS_OVERLAY_OVER 0xd030ff     // the stress overlay's: over its limit (giving way)
+
+// The stress overlay's color: green easy, yellow half way to its limit, red
+// at it, purple over it
+static uint32_t stress_color(float stress)
+{
+	float t = SDL_clamp(stress, 0.0f, 1.0f);
+	float red;
+	float green;
+
+	if (stress > 1.0f)
+	{
+		return WRECKS_OVERLAY_OVER;
+	}
+	red = t < 0.5f ? 0x30 + (0xff - 0x30) * (t / 0.5f) : 0xff;
+	green = t < 0.5f ? 0xd0 + (0xe0 - 0xd0) * (t / 0.5f) : 0xe0 + (0x20 - 0xe0) * ((t - 0.5f) / 0.5f);
+	return ((uint32_t)red << 16) | ((uint32_t)green << 8) | 0x30u;
+}
 
 // The debug overlay: a box over each piece of a building (a log's round
 // its length), its state's color
-static void draw_overlay(const wrecks_building_t *building, fragment_draw_t draw, void *user)
+static void draw_overlay(const wrecks_building_t *building, int mode, fragment_draw_t draw, void *user)
 {
 	const wreck_model_t *model = building->model;
+	// (each piece's stress: the most over its whole links' overloads and
+	// its own bending, from the last support pass)
+	static float stress[WRECK_PIECES_MAX];
+
+	if (mode == WRECKS_OVERLAY_STRESS)
+	{
+		for (int p = 0; p < model->piece_count; p++)
+		{
+			stress[p] = model->pieces[p].bent;
+		}
+		for (int l = 0; l < model->link_count; l++)
+		{
+			const wreck_link_t *link = &model->links[l];
+
+			if (link->broken)
+			{
+				continue;
+			}
+			if (link->piece_a >= 0 && link->piece_a < model->piece_count)
+			{
+				stress[link->piece_a] = SDL_max(stress[link->piece_a], link->overload);
+			}
+			if (link->piece_b >= 0 && link->piece_b < model->piece_count)
+			{
+				stress[link->piece_b] = SDL_max(stress[link->piece_b], link->overload);
+			}
+		}
+	}
 
 	for (int p = 0; p < model->piece_count; p++)
 	{
@@ -2534,7 +2580,11 @@ static void draw_overlay(const wrecks_building_t *building, fragment_draw_t draw
 		SDL_zero(box);
 		if (group->anchored)
 		{
-			box.color = WRECKS_OVERLAY_STANDING;
+			box.color = mode == WRECKS_OVERLAY_STRESS ? stress_color(stress[p]) : WRECKS_OVERLAY_STANDING;
+		}
+		else if (mode == WRECKS_OVERLAY_STRESS)
+		{
+			box.color = WRECKS_OVERLAY_ASLEEP;
 		}
 		else if (!b3Body_IsValid(group->body))
 		{
@@ -2597,7 +2647,7 @@ void wrecks_draw_looks(const wrecks_t *wrecks, fragment_draw_t draw, void *user)
 			roof_tiles_draw(building->tiles, &wrecks->tiles, draw, user);
 			if (wrecks->overlay && building->model != NULL)
 			{
-				draw_overlay(building, draw, user);
+				draw_overlay(building, wrecks->overlay, draw, user);
 			}
 		}
 	}

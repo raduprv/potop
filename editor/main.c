@@ -2433,11 +2433,14 @@ static void handle_requests(testbed_t *game)
 	}
 	if (input->toggle_wreck_overlay)
 	{
-		game->potop->world.wrecks.overlay = !game->potop->world.wrecks.overlay;
+		static const char *const told[WRECKS_OVERLAYS] = { "Wreck overlay off",
+			"Wreck overlay: green standing, blue frozen, orange loose and awake, grey loose and asleep",
+			"Wreck stress: green easy, yellow half way, red at its limit, purple over it (giving way), grey loose" };
+
+		// (by state, then by stress, then none)
+		game->potop->world.wrecks.overlay = (game->potop->world.wrecks.overlay + 1) % WRECKS_OVERLAYS;
 		game->potop->world.wrecks.looks_generation++;
-		show_message(game, game->potop->world.wrecks.overlay
-			? "Wreck overlay: green standing, blue frozen, orange loose and awake, grey loose and asleep"
-			: "Wreck overlay off");
+		show_message(game, told[game->potop->world.wrecks.overlay]);
 	}
 	if (input->request_diagnostics)
 	{

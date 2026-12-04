@@ -901,14 +901,17 @@ bool potop_frame_begin(potop_t *potop, potop_input_t *input_out, float *seconds_
 			input_out->select = number;
 		}
 	}
-	// F1: the breakable buildings' pieces shown by state (a debug overlay)
+	// F1: the breakable buildings' pieces shown by state, then by stress,
+	// then not (a debug overlay)
 	if (input->toggle_wreck_overlay)
 	{
-		potop->world.wrecks.overlay = !potop->world.wrecks.overlay;
+		static const char *const told[WRECKS_OVERLAYS] = { "Wreck overlay off",
+			"Wreck overlay: green standing, blue frozen, orange loose and awake, grey loose and asleep",
+			"Wreck stress: green easy, yellow half way, red at its limit, purple over it (giving way), grey loose" };
+
+		potop->world.wrecks.overlay = (potop->world.wrecks.overlay + 1) % WRECKS_OVERLAYS;
 		potop->world.wrecks.looks_generation++;
-		potop_notify(potop, potop->world.wrecks.overlay
-			? "Wreck overlay: green standing, blue frozen, orange loose and awake, grey loose and asleep" : "Wreck overlay off", 4.0f,
-			POTOP_NOTIFY_INFO);
+		potop_notify(potop, told[potop->world.wrecks.overlay], 4.0f, POTOP_NOTIFY_INFO);
 	}
 	if (!input->keyboard_captured)
 	{
