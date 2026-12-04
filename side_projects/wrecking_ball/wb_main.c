@@ -1273,6 +1273,58 @@ static void add_extra_buildings(wb_world_t *world, const options_t *options, con
 
 // The fastest moving and fastest turning of the loose pieces, and how high
 // the highest is: for tuning the water from the command line
+// With --trace, at the end: the links nearest their limits and the most
+// bent pieces of each building (from the last support pass)
+static void print_stress(const wb_world_t *world)
+{
+	for (int b = 0; b < WB_BUILDINGS_MAX; b++)
+	{
+		const wreck_model_t *model = world->buildings[b].model;
+		int shown[12];
+		int shown_count = 0;
+
+		if (!world->buildings[b].used || model == NULL)
+		{
+			continue;
+		}
+		SDL_Log("Stress of building %d: %d links, %d overloaded", b, model->link_count, model->overloaded_count);
+		for (int k = 0; k < 12; k++)
+		{
+			int best = -1;
+
+			for (int l = 0; l < model->link_count; l++)
+			{
+				bool taken = false;
+
+				for (int j = 0; j < shown_count; j++)
+				{
+					taken = taken || shown[j] == l;
+				}
+				if (!taken && !model->links[l].broken && (best < 0 || model->links[l].overload > model->links[best].overload))
+				{
+					best = l;
+				}
+			}
+			if (best < 0)
+			{
+				break;
+			}
+			shown[shown_count++] = best;
+			{
+				const wreck_link_t *link = &model->links[best];
+				const wreck_piece_t *a = &model->pieces[link->piece_a];
+
+				SDL_Log("  link %d: %.2f of its limit, pieces %d (%.2f x %.2f x %.2f at %.2f %.2f %.2f) and %d, pressed %.0f N, pulled %.0f N, "
+					"sideways %.0f N, turning %.0f Nm",
+					best, (double)link->overload, link->piece_a, (double)(2.0f * a->half_extents.x), (double)(2.0f * a->half_extents.y),
+					(double)(2.0f * a->half_extents.z), (double)link->local_point.x, (double)link->local_point.y, (double)link->local_point.z,
+					link->piece_b, (double)link->static_compression, (double)link->static_pull, (double)link->static_sideways,
+					(double)link->static_moment);
+			}
+		}
+	}
+}
+
 static void print_fastest_piece(const wb_world_t *world)
 {
 	float fastest = 0.0f;
@@ -1577,6 +1629,10 @@ static int run_shot(const options_t *options)
 		{
 			print_fastest_piece(world);
 		}
+	}
+	if (options->trace)
+	{
+		print_stress(world);
 	}
 	update_skins(render, world);
 	draw_world(render, world, NULL);

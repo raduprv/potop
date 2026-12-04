@@ -2622,14 +2622,16 @@ static void make_barn(making_t *making)
 		}
 	}
 	// (the door's way open: no leaves)
-	// Tie beams across on the plates at every other bay (what the rafters'
-	// feet push apart), the loft's joists over the back half on ledgers,
-	// boards along them; hay up there and on the floor
-	for (int tie = 0; tie < 4; tie++)
+	// Tie beams across on the plates, out to their outsides, beside each
+	// rafter but the gables' (nailed to its foot: the two rafters' feet
+	// held together, the roof's push not on the walls), the loft's joists
+	// over the back half on ledgers, boards along them; hay up there and on
+	// the floor
+	for (int tie = 1; tie < 8; tie++)
 	{
-		float z = -line_z + 2.5f + tie * 5.0f * 0.5f + (tie >= 2 ? 2.5f : 0.0f);
+		float z = -line_z + tie * (2.0f * line_z) / 8.0f + 0.5f * 0.08f + 0.5f * 0.18f;
 
-		add_wall_box(making, WRECK_MATERIAL_WOOD, straight_wall(0, z), -line_x + 0.5f * FRAME_TIMBER, line_x - 0.5f * FRAME_TIMBER, walls_top, 0.2f,
+		add_wall_box(making, WRECK_MATERIAL_WOOD, straight_wall(0, z), -line_x - 0.5f * FRAME_TIMBER, line_x + 0.5f * FRAME_TIMBER, walls_top, 0.2f,
 			0.18f);
 	}
 	for (int side = -1; side <= 1; side += 2)
