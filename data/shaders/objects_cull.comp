@@ -68,7 +68,7 @@ layout(local_size_x = 256) in;
 #define BURN_FADE 8192.0
 
 #define RECORD_WORDS 10u
-#define INSTANCE_FLOATS 15u
+#define INSTANCE_FLOATS 16u
 #define DRAW_ARGUMENT_WORDS 5u
 // Levels of detail (object_format.h, OBJECT_MATERIAL_LODS): the objects of
 // a model are counted and written per level (level * model_count + model),
@@ -736,6 +736,9 @@ void main()
 			instances[base + 12u] = look.y;
 			instances[base + 13u] = look.z;
 			instances[base + 14u] = look.w;
+			// (a breakable building's piece: its place on the wreck atlas,
+			// over its fire's slot: building.vert)
+			instances[base + 15u] = uintBitsToFloat(records[record + 7u] >> 8u);
 			// An impostor's: its model's sphere, and its layer in its kind's
 			// arrays and how leafy (impostor.vert; it has no lights, no look)
 			if (as_impostor)

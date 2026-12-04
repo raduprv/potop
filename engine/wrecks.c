@@ -2197,6 +2197,13 @@ void wrecks_update_objects(wrecks_t *wrecks, objects_t *objects, const terrain_t
 				index = objects->instance_count - 1;
 				any_busy = true;
 				building->piece_objects[p] = objects->instances[index].id;
+				// (its own place on the atlas: its number's, as its shell's)
+				if (piece_cell(building, p) == NULL)
+				{
+					const float half[3] = { piece->half_extents.x, piece->half_extents.y, piece->half_extents.z };
+
+					objects->instances[index].uv_shift = wreck_mesh_piece_shift(piece, half, piece_column(building, piece), (uint32_t)p);
+				}
 				objects_set_free(objects, index, true);
 				// (each move of it told with objects_touch, here and where
 				// it is drawn between two steps: not sent up every frame)

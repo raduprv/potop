@@ -17,7 +17,7 @@
 
 // Floats per instance in the instance buffer: x, y, z, scale, rotation
 // (quaternion x, y, z, w), fade
-#define INSTANCE_FLOATS 15
+#define INSTANCE_FLOATS 16
 // Objects fade out over this last fraction of their draw distance
 #define FADE_FRACTION 0.2f
 // Floating objects can rise this far above the ground in a cell's bounds
@@ -303,7 +303,7 @@ static const SDL_GPUVertexBufferDescription building_vertex_buffers[4] =
 	{ 2, sizeof(float) * 4, SDL_GPU_VERTEXINPUTRATE_VERTEX, 0 },
 	{ 3, sizeof(float) * 4, SDL_GPU_VERTEXINPUTRATE_VERTEX, 0 },  // object_file_weathering_vertex_t
 };
-static const SDL_GPUVertexAttribute building_vertex_attributes[9] =
+static const SDL_GPUVertexAttribute building_vertex_attributes[10] =
 {
 	{ 0, 0, SDL_GPU_VERTEXELEMENTFORMAT_FLOAT3, 0 },
 	{ 1, 0, SDL_GPU_VERTEXELEMENTFORMAT_FLOAT3, sizeof(float) * 3 },
@@ -314,6 +314,7 @@ static const SDL_GPUVertexAttribute building_vertex_attributes[9] =
 	{ 6, 2, SDL_GPU_VERTEXELEMENTFORMAT_FLOAT4, 0 },
 	{ 7, 3, SDL_GPU_VERTEXELEMENTFORMAT_FLOAT4, 0 },
 	{ 8, 1, SDL_GPU_VERTEXELEMENTFORMAT_FLOAT4, sizeof(float) * 11 }, // its model's look: age, its spread, lichen, moss (objects_cull.comp)
+	{ 9, 1, SDL_GPU_VERTEXELEMENTFORMAT_UINT, sizeof(float) * 15 },   // a breakable building piece's place on the wreck atlas (objects_cull.comp)
 };
 
 // The buildings' pipeline (building.vert, building.frag: the props' shaders
@@ -2183,6 +2184,7 @@ bool objects_add_lifted(objects_t *objects, const terrain_t *terrain, int type, 
 	instance->module_id = 0;
 	instance->module_part = 0;
 	instance->burn_slot = 0;
+	instance->uv_shift = 0;
 	instance->owner_touches = 0;
 	{
 		const object_type_t *type_of = &objects->types.types[type];
@@ -4180,8 +4182,9 @@ static void pack_slot(const objects_t *objects, int slot, uint32_t *out)
 		out[1 + 4] = (uint32_t)(uint16_t)rotation[0] | ((uint32_t)(uint16_t)rotation[1] << 16);
 		out[1 + 5] = (uint32_t)(uint16_t)rotation[2] | ((uint32_t)(uint16_t)rotation[3] << 16);
 		out[1 + 6] = (model < 0 ? MODEL_NONE : (uint32_t)model) | ((uint32_t)instance->type << 16);
-		// (its fire's slot + 1, 0: not burning: burning.h)
-		out[1 + 7] = instance->burn_slot;
+		// (its fire's slot + 1, 0: not burning: burning.h; over it a
+		// building piece's place on the wreck atlas, 24 bits)
+		out[1 + 7] = instance->burn_slot | (instance->uv_shift << 8);
 		out[1 + 8] = instance->emissive_off[0];
 		out[1 + 9] = instance->emissive_off[1];
 		out[1 + RECORD_WORDS] = (free ? CELL_NONE : (uint32_t)grid_cell_of(objects, instance->x, instance->z))

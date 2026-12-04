@@ -18,6 +18,7 @@ layout(location = 6) in vec4 model_tangent;              // along the texture's 
 #ifdef BUILDING
 layout(location = 7) in vec4 model_weathering;           // a building's: open to the sky, edge, shelter (object_format.h)
 layout(location = 8) in vec4 instance_look;              // its model's: age, its spread, lichen, moss (objects.c)
+layout(location = 9) in uint instance_uv_shift;          // a breakable building piece's place on the wreck atlas (engine/wreck_mesh.h: 12 bits across, 12 down; 0 none)
 #endif
 
 layout(location = 0) out vec3 world_position;
@@ -57,6 +58,10 @@ void main()
 #ifdef BUILDING
 	weathering = model_weathering;
 	building_look = instance_look;
+	// (its own place on the atlas: across, in the room its widest face
+	// leaves in its column (0.484 m of the atlas' 4), and down, a meter
+	// a repeat: wreck_mesh_unpack_shift)
+	texture_uv += vec2(float(instance_uv_shift & 0xFFFu) / 4095.0 * 0.484 / 4.0, float(instance_uv_shift >> 12u) / 4096.0);
 #else
 	weathering = model_tangent;
 #endif

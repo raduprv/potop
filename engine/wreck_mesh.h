@@ -82,6 +82,16 @@ void wreck_mesh_key(const wreck_piece_t *piece, const float half[3], float log_h
 void wreck_mesh_piece(wreck_mesh_t *mesh, const wreck_piece_t *piece, const float half[3], float log_half_length, const float *cell, int column,
 	float board_gap);
 
+// A piece's own place on its column, from a number of its own (like pieces
+// share a model, not their knots): down anywhere, across within the room
+// its widest face leaves (none for a log, squeezed round), packed (12
+// bits across, a share of the column's room; 12 down, a share of the
+// atlas' height); 0 none. Its model's faces lie at the left of that room
+// (wreck_mesh_piece), the game's buildings' vertex shader moving them by it
+uint32_t wreck_mesh_piece_shift(const wreck_piece_t *piece, const float half[3], int column, uint32_t number);
+// The same unpacked, an offset on the atlas (u, v)
+void wreck_mesh_unpack_shift(uint32_t shift, float uv[2]);
+
 // A floor slab's mesh, round its middle, its stone from a column (its
 // bottom left out: it lies on the ground)
 void wreck_mesh_slab(wreck_mesh_slab_t *mesh, const float half[3], int column);

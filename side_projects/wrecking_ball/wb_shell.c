@@ -317,6 +317,7 @@ static void add_piece(shell_t *shell, const wreck_model_t *model, int piece_inde
 		: timber ? shell->settings.columns[COLUMN_TIMBER]
 		: shell->settings.columns[wreck_file_piece_look(piece->color) == 1 ? COLUMN_WOOD_SECOND : COLUMN_WOOD];
 	static wreck_mesh_t mesh;
+	float shift[2] = { 0.0f, 0.0f };
 
 	shell->adding_minor = false;
 	shell->adding_sheet = false;
@@ -344,6 +345,11 @@ static void add_piece(shell_t *shell, const wreck_model_t *model, int piece_inde
 		shell->adding_material = piece->material == WRECK_MATERIAL_BRICK ? SHELL_STONE : SHELL_GLASS;
 	}
 	wreck_mesh_piece(&mesh, piece, half, piece->half_length, cell, column, shell->settings.board_gap);
+	// (its own place on the atlas, as the game moves it there: its number's)
+	if (cell == NULL)
+	{
+		wreck_mesh_unpack_shift(wreck_mesh_piece_shift(piece, half, column, (uint32_t)piece_index), shift);
+	}
 	for (int i = 0; i + 2 < mesh.index_count; i += 3)
 	{
 		object_file_vertex_t corners[3];
@@ -361,8 +367,8 @@ static void add_piece(shell_t *shell, const wreck_model_t *model, int piece_inde
 			rotate_vector(rotation, source + 3, corners[c].normal);
 			rotate_vector(rotation, tangent, corners[c].tangent);
 			corners[c].tangent[3] = tangent[3];
-			corners[c].uv[0] = source[6];
-			corners[c].uv[1] = source[7];
+			corners[c].uv[0] = source[6] + shift[0];
+			corners[c].uv[1] = source[7] + shift[1];
 		}
 		add_candidate(shell, corners);
 	}

@@ -168,6 +168,11 @@ typedef struct
 	// On fire (burning.h): its fire's slot + 1 (0: not burning), the
 	// shader told through its GPU record
 	uint8_t burn_slot;
+	// A breakable building's piece (wrecks.c): its own place on the wreck
+	// atlas, packed (wreck_mesh.h's wreck_mesh_piece_shift; 0: none), the
+	// buildings' vertex shader moving its texture there; like pieces share
+	// a model, not their knots
+	uint32_t uv_shift;
 } object_instance_t;
 
 typedef struct

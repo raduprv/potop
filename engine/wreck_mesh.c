@@ -399,6 +399,42 @@ static placing_t key_placing(const char *key, int column)
 	return placing;
 }
 
+uint32_t wreck_mesh_piece_shift(const wreck_piece_t *piece, const float half[3], int column, uint32_t number)
+{
+	float room = WRECK_MESH_ATLAS_COLUMN_METERS - 2.0f * WRECK_MESH_ATLAS_MARGIN_METERS;
+	uint32_t hash = number * 2654435761u;
+	float smallest = SDL_min(half[0], SDL_min(half[1], half[2]));
+	float largest = SDL_max(half[0], SDL_max(half[1], half[2]));
+	// (a face's across is its shorter side: the widest of them, the box's
+	// middle size)
+	float widest = 2.0f * (half[0] + half[1] + half[2] - smallest - largest);
+	float across_share = 0.0f;
+	uint32_t across;
+	uint32_t down;
+
+	if (column < 0)
+	{
+		return 0u;
+	}
+	hash = (hash ^ (hash >> 16)) * 2246822519u;
+	hash ^= hash >> 13;
+	if (piece->shape != WRECK_PIECE_LOG && widest < room)
+	{
+		across_share = (room - widest) / room * (float)(hash & 0xffffu) / 65536.0f;
+	}
+	across = (uint32_t)SDL_lroundf(across_share * 4095.0f);
+	down = (hash >> 20) & 0xfffu;
+	return SDL_min(across, 4095u) | (down << 12);
+}
+
+void wreck_mesh_unpack_shift(uint32_t shift, float uv[2])
+{
+	float room = WRECK_MESH_ATLAS_COLUMN_METERS - 2.0f * WRECK_MESH_ATLAS_MARGIN_METERS;
+
+	uv[0] = (float)(shift & 0xfffu) / 4095.0f * room / ((float)WRECK_MESH_ATLAS_COLUMNS * WRECK_MESH_ATLAS_COLUMN_METERS);
+	uv[1] = (float)((shift >> 12) & 0xfffu) / 4096.0f;
+}
+
 void wreck_mesh_piece(wreck_mesh_t *mesh, const wreck_piece_t *piece, const float half[3], float log_half_length, const float *cell, int column,
 	float board_gap)
 {
@@ -412,6 +448,9 @@ void wreck_mesh_piece(wreck_mesh_t *mesh, const wreck_piece_t *piece, const floa
 	mesh->index_count = 0;
 	wreck_mesh_key(piece, half, log_half_length, cell, column, key, sizeof(key));
 	placing = key_placing(key, column);
+	// (at the left of the room: each piece moved across it by its own
+	// shift, wreck_mesh_piece_shift)
+	placing.across_share = 0.0f;
 	if (piece->shape == WRECK_PIECE_LOG)
 	{
 		make_log(&out, piece->radius_start, piece->radius_end, log_half_length, &placing);
