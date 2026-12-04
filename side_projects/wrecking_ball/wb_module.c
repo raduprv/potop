@@ -464,6 +464,10 @@ typedef struct
 	float hatch_width;
 	float hatch_bottom;
 	float hatch_top;
+	// Collar ties: a beam across from each rafter to the one facing it, on
+	// their sides, this share of the way from the walls' top up to the
+	// ridge (the two slopes held together; 0: none)
+	float collar_share;
 } gable_roof_t;
 
 // A point or a way given along the ridge (u), up (y) and across it (v), in the world
@@ -528,6 +532,30 @@ static float gable_roof(making_t *making, const gable_roof_t *roof)
 			const float middle[3] = { u, roof->walls_top + up_slope[1] * along + out[1] * lift, side * roof->edge + up_slope[2] * along + out[2] * lift };
 
 			add_roof_box(making, roof, WRECK_MATERIAL_WOOD, size, middle, up_slope, out);
+			// (its collar tie, once for both sides: across to the rafter
+			// facing it, on the two's sides, its ends within them)
+			if (roof->collar_share > 0.0f && side < 0)
+			{
+				const float collar_height = 0.16f;
+				const float collar_width = 0.06f;
+				float height = roof->collar_share * (ridge - roof->walls_top);
+				float under = roof->edge - height * cosine / sine;
+				float half_length = under + rafter_height / sine - 0.02f;
+				float x = u + 0.5f * rafter_width + 0.5f * collar_width;
+
+				// (the last rafter's on its inside)
+				if (rafter == roof->rafter_count - 1)
+				{
+					x = u - 0.5f * rafter_width - 0.5f * collar_width;
+				}
+				if (under > 0.1f)
+				{
+					const float collar_size[3] = { collar_width, collar_height, 2.0f * half_length };
+					const float collar_middle[3] = { x, roof->walls_top + height, 0.0f };
+
+					add_roof_box(making, roof, WRECK_MATERIAL_WOOD, collar_size, collar_middle, along_ridge, up);
+				}
+			}
 		}
 		// Boards, and tiles on them (rows of four, every other row half a
 		// tile on); their own x up the slope, their own z along the ridge
@@ -2660,6 +2688,7 @@ static void make_barn(making_t *making)
 	roof.overhang = 0.5f;
 	roof.pitch_degrees = 50.0f;
 	roof.shingle_slopes = true;
+	roof.collar_share = 0.5f;
 	roof.board_look = 1;
 	roof.meet_at_ridge = true;
 	roof.hatch_width = 0.9f;
