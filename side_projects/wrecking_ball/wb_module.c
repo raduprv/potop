@@ -2610,6 +2610,20 @@ static void make_barn(making_t *making)
 	{
 		add_wall_box(making, WRECK_MATERIAL_WOOD, straight_wall(0, -line_z + 0.4f + joist * 0.7f), -ledger_x - 0.075f, ledger_x + 0.075f, loft, 0.2f, 0.12f);
 	}
+	// (the loft held up inside too: two girders along under the joists, a
+	// third of the way in from each wall, each on three posts standing on
+	// the floor, the last at the loft's open edge)
+	for (int side = -1; side <= 1; side += 2)
+	{
+		float x = side * line_x / 3.0f;
+		const float post_z[3] = { -line_z + 1.6f, -0.5f * line_z, -0.3f };
+
+		add_wall_box(making, WRECK_MATERIAL_WOOD, straight_wall(2, x), -line_z + 0.1f, -0.1f, loft - 0.2f, 0.2f, 0.2f);
+		for (int post = 0; post < 3; post++)
+		{
+			add_box(making, WRECK_MATERIAL_WOOD, 0.2f, loft - 0.2f - plinth, 0.2f, x, plinth + 0.5f * (loft - 0.2f - plinth), post_z[post]);
+		}
+	}
 	for (int board = 0; board < 36; board++)
 	{
 		float width = 2.0f * (ledger_x + 0.075f) / 36.0f;
