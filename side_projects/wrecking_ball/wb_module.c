@@ -121,6 +121,19 @@ static void add_box(making_t *making, wreck_material_t material, float size_x, f
 	add_piece(making, WB_SHAPE_BOX, material, size, x, y, z, NO_TURN);
 }
 
+// A lamp hung from a beam (its bottom at ceiling) on a rod this long, a
+// hair into both: a small glass box giving light in the game, small enough
+// to be within the light's glowing core ([lamps] light_core in
+// data/wreck.ini: 0.09 m)
+static void hang_lamp(making_t *making, float x, float z, float ceiling, float rod)
+{
+	const float lamp = 0.08f;
+
+	add_box(making, WRECK_MATERIAL_WOOD, 0.04f, rod + 0.01f, 0.04f, x, ceiling - 0.5f * rod + 0.005f, z);
+	add_box(making, WRECK_MATERIAL_GLASS, lamp, lamp, lamp, x, ceiling - rod - 0.5f * lamp + 0.005f, z);
+	set_lamp(making);
+}
+
 // A log lying along x (axis 0) or z (axis 2), from one end to the other
 static void add_log(making_t *making, int axis, float from, float to, float radius, float across, float y)
 {
@@ -4205,16 +4218,8 @@ static void make_plastered_inn(making_t *making)
 		add_box(making, WRECK_MATERIAL_WOOD, 1.8f, 0.05f, 0.85f, x, plinth + 0.745f, z);
 		add_box(making, WRECK_MATERIAL_WOOD, 1.6f, 0.45f, 0.3f, x, plinth + 0.225f, z - 0.75f);
 		add_box(making, WRECK_MATERIAL_WOOD, 1.6f, 0.45f, 0.3f, x, plinth + 0.225f, z + 0.75f);
-		// A lamp over it: hung from the joist above on a rod (a hair into
-		// both), its glass giving light in the game
-		{
-			const float rod = 0.5f;
-			const float lamp = 0.16f;
-
-			add_box(making, WRECK_MATERIAL_WOOD, 0.04f, rod + 0.01f, 0.04f, x, plate_top - 0.5f * rod + 0.005f, z);
-			add_box(making, WRECK_MATERIAL_GLASS, lamp, lamp, lamp, x, plate_top - rod - 0.5f * lamp + 0.005f, z);
-			set_lamp(making);
-		}
+		// A lamp over it, hung from the joist above
+		hang_lamp(making, x, z, plate_top, 0.5f);
 	}
 	set_look_since(making, inside_first, 1);
 	// The upper floor's frame and boards (from the ground floor's plates up,
@@ -4297,6 +4302,12 @@ static void make_plastered_inn(making_t *making)
 
 		add_wall_box(making, WRECK_MATERIAL_WOOD, straight_wall(2, x), -line_z - 0.5f * FRAME_TIMBER, line_z + 0.5f * FRAME_TIMBER, walls_top, 0.2f,
 			0.18f);
+		// (upstairs, a lamp over each of the taproom's, hung from the tie
+		// beam nearest above it)
+		if (tie == 3 || tie == 9)
+		{
+			hang_lamp(making, x, 2.1f, walls_top, 0.6f);
+		}
 	}
 	// The chimney: stone blocks up the middle of the east gable, on the
 	// ground beside the floor, out over the ridge
