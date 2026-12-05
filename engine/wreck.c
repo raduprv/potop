@@ -2501,9 +2501,18 @@ static double piece_bending(const wreck_model_t *model, int piece_index, const d
 {
 	const wreck_piece_t *piece = &model->pieces[piece_index];
 	double turn_stiffness = (double)model->settings.joint_arm * (double)model->settings.joint_arm;
-	double load_positions[BEND_LOADS_MAX];
-	double load_forces[BEND_LOADS_MAX][3];
-	double load_moments[BEND_LOADS_MAX][3];
+	// (Its loads: here if they are few, as nearly always; a wall plate with
+	// every stud, rafter and board of a long wall nailed to it has over a
+	// hundred, and all of them must be taken: with some left out the rest
+	// do not balance, and the piece looks bent to breaking where it is not)
+	double few_positions[BEND_LOADS_MAX];
+	double few_forces[BEND_LOADS_MAX][3];
+	double few_moments[BEND_LOADS_MAX][3];
+	double *load_positions = few_positions;
+	double (*load_forces)[3] = few_forces;
+	double (*load_moments)[3] = few_moments;
+	double *many_loads = NULL;
+	int load_capacity = BEND_LOADS_MAX;
 	double axis[3];
 	float half_sizes[3];
 	double half_length;
@@ -2531,7 +2540,24 @@ static double piece_bending(const wreck_model_t *model, int piece_index, const d
 		is_burning_away = is_burning_away && piece->burnt[k] >= FIRE_CUT_BURNT_MAX;
 	}
 
-	for (k = model->piece_link_start[piece_index]; k < model->piece_link_start[piece_index + 1] && load_count < BEND_LOADS_MAX; k++)
+	if (model->piece_link_start[piece_index + 1] - model->piece_link_start[piece_index] + point_count > BEND_LOADS_MAX)
+	{
+		load_capacity = model->piece_link_start[piece_index + 1] - model->piece_link_start[piece_index] + point_count;
+		many_loads = malloc(sizeof(double) * 7 * (size_t)load_capacity);
+		if (many_loads == NULL)
+		{
+			// (Not judged this time, rather than judged on a part of its loads)
+			if (worst_position_result != NULL)
+			{
+				*worst_position_result = 0.0;
+			}
+			return 0.0;
+		}
+		load_positions = many_loads;
+		load_forces = (double (*)[3])(many_loads + load_capacity);
+		load_moments = (double (*)[3])(many_loads + 4 * (size_t)load_capacity);
+	}
+	for (k = model->piece_link_start[piece_index]; k < model->piece_link_start[piece_index + 1] && load_count < load_capacity; k++)
 	{
 		const wreck_link_t *link = &model->links[model->piece_links[k]];
 		double apart[3];
@@ -2562,7 +2588,7 @@ static double piece_bending(const wreck_model_t *model, int piece_index, const d
 	}
 	// What pushes on it at a point from outside (a contact), as a link
 	// does
-	for (k = 0; k < point_count && load_count < BEND_LOADS_MAX; k++)
+	for (k = 0; k < point_count && load_count < load_capacity; k++)
 	{
 		double arm[3];
 
@@ -2679,6 +2705,7 @@ static double piece_bending(const wreck_model_t *model, int piece_index, const d
 			}
 		}
 	}
+	free(many_loads);
 	*worst_position_result = worst_position;
 	return worst_bent;
 }
