@@ -332,8 +332,6 @@ static void prepare_skins(wreck_looks_t *looks, const wrecks_t *wrecks)
 
 bool wreck_looks_create(wreck_looks_t *looks, objects_t *objects, wrecks_t *wrecks)
 {
-	static const char *const plaster[3] = { "props/textures/house_plaster_sage_color.png", "props/textures/house_plaster_sage_normal.png",
-		"props/textures/house_plaster_sage_arm.png" };
 	static const char *const tiles[3] = { "textures/terracotta.png", "textures/terracotta_normal.png", "textures/terracotta_arm.png" };
 	static const char *const shingles[3] = { "textures/shingle_wood.png", "textures/shingle_wood_normal.png", "textures/shingle_wood_arm.png" };
 	static const char *const details[3] = { "props/textures/house_details_color.png", "props/textures/house_details_normal.png",
@@ -460,7 +458,21 @@ bool wreck_looks_create(wreck_looks_t *looks, objects_t *objects, wrecks_t *wrec
 		wreck_looks_destroy(looks);
 		return false;
 	}
-	wrecks->plaster.textured = load_pictures(objects, &looks->materials[FRAGMENT_PICTURES_PLASTER], plaster);
+	// (the plaster's colours: data/wreck.ini's [plaster] colors, the first
+	// the buildings' that say none)
+	for (int c = 0; c < wrecks->plaster.color_count; c++)
+	{
+		char paths[3][128];
+		const char *names[3] = { paths[0], paths[1], paths[2] };
+		bool loaded;
+
+		plaster_color_paths(&wrecks->plaster, c, paths);
+		loaded = load_pictures(objects, &looks->materials[plaster_color_pictures(c)], names);
+		if (c == 0)
+		{
+			wrecks->plaster.textured = loaded;
+		}
+	}
 	wrecks->tiles.textured = load_pictures(objects, &looks->materials[FRAGMENT_PICTURES_TILES], tiles);
 	wrecks->tiles.shingles_textured = load_pictures(objects, &looks->materials[FRAGMENT_PICTURES_SHINGLES], shingles);
 	// (a window's glass shards: bits of its picture)

@@ -45,8 +45,6 @@ static const char *const SHELL_MATERIAL_NAMES[SHELL_MATERIALS] = { "wood", "ston
 
 // The pictures the game puts on its plaster and tiles (wreck_looks.c), and
 // its doors' and windows' cells (wrecks.c's details material)
-static const char *const PLASTER_TEXTURES[4] = { "props/textures/house_plaster_sage_color.png", "props/textures/house_plaster_sage_normal.png",
-	"props/textures/house_plaster_sage_arm.png", "" };
 // (the tiles' and the shingles' sheets: their baked pictures, wb_tile_rows.c)
 // (the ridge's tiles: the terracotta pictures themselves, as the game's)
 static const char *const RIDGE_TEXTURES[4] = { "textures/terracotta.png", "textures/terracotta_normal.png", "textures/terracotta_arm.png", "" };
@@ -74,6 +72,7 @@ static const char *const DETAIL_TEXTURES[4] = { "props/textures/house_details_co
 typedef struct
 {
 	int columns[COLUMN_ROLES];         // the game's, then the building's own ([looks])
+	char plaster_color[PLASTER_COLOR_NAME_LENGTH]; // the building's plaster's ([looks] plaster; empty: [plaster] colors' first)
 	float board_gap;
 	plaster_settings_t plaster;
 	roof_tiles_settings_t tiles;
@@ -163,6 +162,10 @@ static void set_look_key(shell_settings_t *settings, const char *key, const char
 	else if (SDL_strcmp(key, "stone_column") == 0)
 	{
 		settings->columns[COLUMN_STONE] = SDL_clamp(SDL_atoi(value), 0, WRECK_MESH_ATLAS_COLUMNS - 1);
+	}
+	else if (SDL_strcmp(key, "plaster") == 0)
+	{
+		SDL_strlcpy(settings->plaster_color, value, sizeof(settings->plaster_color));
 	}
 }
 
@@ -448,7 +451,7 @@ static void add_mesh(shell_t *shell, const fragment_instance_t *instance, const 
 		// of it; its other sides only past the verges)
 		shell->adding_minor = instance->pictures == FRAGMENT_PICTURES_TILES && !(face[1] > 0.5f) && !(face[2] > 0.3f);
 		// (a plaster bit's face out, its panel's z: one with the sheet)
-		shell->adding_sheet = instance->pictures == FRAGMENT_PICTURES_PLASTER && face[2] > 0.5f;
+		shell->adding_sheet = plaster_pictures_are_plaster(instance->pictures) && face[2] > 0.5f;
 		SDL_memcpy(shell->adding_up, up, sizeof(up));
 		for (int c = 0; c < 3; c++)
 		{
@@ -489,7 +492,7 @@ static void add_instance(void *user, const fragment_instance_t *instance)
 
 	add_box(shell, instance->position, instance->rotation, instance->scale, false);
 	// (a tile's or a shingle's: its slope's sheet draws it)
-	if (instance->shape != FRAGMENT_SHAPE_RIDGE && instance->pictures != FRAGMENT_PICTURES_PLASTER)
+	if (instance->shape != FRAGMENT_SHAPE_RIDGE && !plaster_pictures_are_plaster(instance->pictures))
 	{
 		return;
 	}
@@ -1009,7 +1012,6 @@ static void put_collision(written_mesh_t *mesh, const shell_t *shell)
 // the tiles', the details')
 static void material_textures(const shell_settings_t *settings, int material, const char *textures[4])
 {
-	(void)settings;
 	textures[0] = textures[1] = textures[2] = textures[3] = "";
 	switch (material)
 	{
@@ -1023,8 +1025,16 @@ static void material_textures(const shell_settings_t *settings, int material, co
 		SDL_memcpy(textures, DETAIL_TEXTURES, sizeof(DETAIL_TEXTURES));
 		return;
 	case SHELL_PLASTER:
-		SDL_memcpy(textures, PLASTER_TEXTURES, sizeof(PLASTER_TEXTURES));
+	{
+		// (the building's colour, [looks] plaster: its pictures' paths)
+		static char paths[3][128];
+
+		plaster_color_paths(&settings->plaster, plaster_color_find(&settings->plaster, settings->plaster_color), paths);
+		textures[0] = paths[0];
+		textures[1] = paths[1];
+		textures[2] = paths[2];
 		return;
+	}
 	case SHELL_TILES:
 	case SHELL_SHINGLES:
 		for (int k = 0; k < 3; k++)
@@ -1648,6 +1658,7 @@ bool wb_shell_write(const char *wreck_path, const char *pobj_path, const char *g
 	if (panel_count > 0)
 	{
 		plaster = plaster_create(&shell->settings.plaster, model, panels, panel_count);
+		plaster_set_pictures(plaster, plaster_color_pictures(plaster_color_find(&shell->settings.plaster, shell->settings.plaster_color)));
 		plaster_draw_cells(plaster, &shell->settings.plaster, add_instance, shell);
 	}
 	panel_count = wreck_file_read_tiles(wreck_path, origin, no_turn, panels, SHELL_TILE_PANELS_MAX);

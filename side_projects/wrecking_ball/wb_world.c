@@ -222,6 +222,23 @@ static void column_key(void *user, const char *key, const char *value)
 	}
 }
 
+// A building's plaster's colour ([looks] plaster = NAME: [plaster] colors)
+typedef struct
+{
+	const wb_world_t *world;
+	wb_building_t *building;
+} looking_t;
+
+static void plaster_look_key(void *user, const char *key, const char *value)
+{
+	looking_t *looking = user;
+
+	if (SDL_strcmp(key, "plaster") == 0)
+	{
+		looking->building->plaster_color = plaster_color_find(&looking->world->plaster, value);
+	}
+}
+
 static bool read_game_columns(void *user, const char *section, const char *key, const char *value)
 {
 	if (SDL_strcmp(section, "looks") == 0)
@@ -288,6 +305,13 @@ void wb_world_look_building(wb_world_t *world, int number, const char *looks_tex
 	// (as a file's: under [looks])
 	SDL_snprintf(text, sizeof(text), "[looks]\n%s", looks_text != NULL ? looks_text : "");
 	wreck_file_read_looks_text(text, column_key, world->buildings[number].columns);
+	{
+		looking_t looking = { world, &world->buildings[number] };
+
+		world->buildings[number].plaster_color = 0;
+		wreck_file_read_looks_text(text, plaster_look_key, &looking);
+		plaster_set_pictures(world->buildings[number].plaster, plaster_color_pictures(world->buildings[number].plaster_color));
+	}
 }
 
 bool wb_world_create(wb_world_t *world, const char *settings_path)
@@ -761,6 +785,12 @@ int wb_world_add_building(wb_world_t *world, const char *path, float x, float z,
 
 		SDL_memcpy(building->columns, world->columns, sizeof(world->columns));
 		wreck_file_read_looks(path, column_key, building->columns);
+		{
+			looking_t looking = { world, building };
+
+			building->plaster_color = 0;
+			wreck_file_read_looks(path, plaster_look_key, &looking);
+		}
 		wb_world_floor_building(world, number, slabs, slab_count);
 	}
 	read_leaves(building, path, origin, turn);
@@ -787,6 +817,7 @@ int wb_world_add_building(wb_world_t *world, const char *path, float x, float z,
 		if (panel_count > 0)
 		{
 			building->plaster = plaster_create(&world->plaster, building->model, panels, panel_count);
+			plaster_set_pictures(building->plaster, plaster_color_pictures(building->plaster_color));
 		}
 		panel_count = wreck_file_read_tiles(path, origin, turn, panels, ROOF_TILES_PANELS_MAX);
 		if (panel_count > 0)

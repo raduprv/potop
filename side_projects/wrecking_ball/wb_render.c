@@ -23,8 +23,12 @@
 #define LIST_FIRE WB_MESH_COUNT
 #define LIST_SMOKE (WB_MESH_COUNT + 1)
 #define LIST_TEXTURED (WB_MESH_COUNT + 2)   // the textured shapes' (wb_render_add_textured): plaster's flakes and box, a roof tile
-#define TEXTURED_SHAPES 22
+#define TEXTURED_BASE_SHAPES 22        // wb_textured_t's
+#define TEXTURED_PLASTER_MESHES 7      // and for each of the plaster's other colours its flakes, box and shards (made when first drawn)
+#define TEXTURED_SHAPES (TEXTURED_BASE_SHAPES + (WB_PICTURE_SETS - WB_PICTURES_PLASTERS) * TEXTURED_PLASTER_MESHES)
 #define LIST_COUNT (WB_MESH_COUNT + 2 + TEXTURED_SHAPES)
+
+static void fill_plaster_shapes(void);
 
 typedef struct
 {
@@ -1380,9 +1384,12 @@ wb_render_t *wb_render_create(SDL_Window *window, int width, int height, const c
 	render->overlay_indices = SDL_malloc(sizeof(uint32_t) * OVERLAY_INDICES_MAX);
 	render->overlay_commands = SDL_malloc(sizeof(wb_overlay_command_t) * OVERLAY_COMMANDS_MAX);
 	render->smoke_particles = SDL_malloc(sizeof(particle_t) * PARTICLES_MAX);
+	// (the plaster's other colours' lists when first drawn: most go
+	// unused)
+	fill_plaster_shapes();
 	for (int m = 0; m < LIST_COUNT; m++)
 	{
-		render->meshes[m].instances = SDL_malloc(sizeof(instance_t) * INSTANCES_MAX);
+		render->meshes[m].instances = m < LIST_TEXTURED + TEXTURED_BASE_SHAPES ? SDL_malloc(sizeof(instance_t) * INSTANCES_MAX) : NULL;
 	}
 	render->shadow_radius = 30.0f;
 	if (render->shadow_texture == NULL || render->shadow_sampler == NULL || render->instance_buffer == NULL || render->instance_transfer == NULL
@@ -1397,7 +1404,7 @@ wb_render_t *wb_render_create(SDL_Window *window, int width, int height, const c
 		wb_render_destroy(render);
 		return NULL;
 	}
-	for (int m = 0; m < LIST_COUNT; m++)
+	for (int m = 0; m < LIST_TEXTURED + TEXTURED_BASE_SHAPES; m++)
 	{
 		if (render->meshes[m].instances == NULL)
 		{
@@ -2337,13 +2344,32 @@ static void draw_meshes(wb_render_t *render, SDL_GPURenderPass *pass, const uint
 
 // The textured shapes: the mesh each draws (its buffers are that mesh's),
 // and the set of pictures it is drawn with
-static const wb_mesh_t textured_meshes[TEXTURED_SHAPES] = { WB_MESH_FLAKE_0, WB_MESH_FLAKE_1, WB_MESH_FLAKE_2, WB_MESH_BOX, WB_MESH_TILE,
+static wb_mesh_t textured_meshes[TEXTURED_SHAPES] = { WB_MESH_FLAKE_0, WB_MESH_FLAKE_1, WB_MESH_FLAKE_2, WB_MESH_BOX, WB_MESH_TILE,
 	WB_MESH_SHARD_0, WB_MESH_SHARD_1, WB_MESH_SHARD_2, WB_MESH_SHARD_0, WB_MESH_SHARD_1, WB_MESH_SHARD_2, WB_MESH_BOX, WB_MESH_PRISM, WB_MESH_BOX, WB_MESH_PRISM,
 	WB_MESH_BOX, WB_MESH_SHARD_0, WB_MESH_SHARD_1, WB_MESH_SHARD_2, WB_MESH_BOX, WB_MESH_RIDGE, WB_MESH_BOX };
-static const int textured_sets[TEXTURED_SHAPES] = { WB_PICTURES_PLASTER, WB_PICTURES_PLASTER, WB_PICTURES_PLASTER, WB_PICTURES_PLASTER,
+static int textured_sets[TEXTURED_SHAPES] = { WB_PICTURES_PLASTER, WB_PICTURES_PLASTER, WB_PICTURES_PLASTER, WB_PICTURES_PLASTER,
 	WB_PICTURES_TILES, WB_PICTURES_PLASTER, WB_PICTURES_PLASTER, WB_PICTURES_PLASTER, WB_PICTURES_TILES, WB_PICTURES_TILES, WB_PICTURES_TILES,
 	WB_PICTURES_WOOD, WB_PICTURES_WOOD, WB_PICTURES_TIMBER, WB_PICTURES_TIMBER, WB_PICTURES_DETAILS, WB_PICTURES_DETAILS, WB_PICTURES_DETAILS,
 	WB_PICTURES_DETAILS, WB_PICTURES_BRICK, WB_PICTURES_TILES, WB_PICTURES_SHINGLES };
+
+// The plaster's other colours' shapes: each colour's flakes, box and
+// shards, as the first colour's
+static void fill_plaster_shapes(void)
+{
+	static const wb_mesh_t meshes[TEXTURED_PLASTER_MESHES] = { WB_MESH_FLAKE_0, WB_MESH_FLAKE_1, WB_MESH_FLAKE_2, WB_MESH_BOX, WB_MESH_SHARD_0,
+		WB_MESH_SHARD_1, WB_MESH_SHARD_2 };
+
+	for (int set = WB_PICTURES_PLASTERS; set < WB_PICTURE_SETS; set++)
+	{
+		for (int m = 0; m < TEXTURED_PLASTER_MESHES; m++)
+		{
+			int k = TEXTURED_BASE_SHAPES + (set - WB_PICTURES_PLASTERS) * TEXTURED_PLASTER_MESHES + m;
+
+			textured_meshes[k] = meshes[m];
+			textured_sets[k] = set;
+		}
+	}
+}
 
 // The textured shapes of a set (-1: all of them), in a pass whose pipeline
 // (and pictures) are bound
@@ -2380,7 +2406,11 @@ void wb_render_add_textured(wb_render_t *render, wb_textured_t shape, const floa
 		return;
 	}
 	slot = &render->meshes[LIST_TEXTURED + (int)shape];
-	if (slot->instance_count >= INSTANCES_MAX)
+	if (slot->instances == NULL)
+	{
+		slot->instances = SDL_malloc(sizeof(instance_t) * INSTANCES_MAX);
+	}
+	if (slot->instances == NULL || slot->instance_count >= INSTANCES_MAX)
 	{
 		return;
 	}

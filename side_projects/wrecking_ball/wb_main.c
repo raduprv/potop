@@ -663,11 +663,25 @@ static bool load_pictures(wb_render_t *render, int set, const char *const paths[
 // tiles' (fired clay: tools/potop_texture terracotta terracotta)
 static void load_plaster_pictures(wb_render_t *render, wb_world_t *world)
 {
-	static const char *const plaster[3] = { "props/textures/house_plaster_sage_color.png", "props/textures/house_plaster_sage_normal.png",
-		"props/textures/house_plaster_sage_arm.png" };
 	static const char *const tiles[3] = { "textures/terracotta.png", "textures/terracotta_normal.png", "textures/terracotta_arm.png" };
 
-	world->plaster.textured = load_pictures(render, WB_PICTURES_PLASTER, plaster, &world->plaster.shard_color);
+	// (the plaster's colours, [plaster] colors: the first the buildings'
+	// that say none)
+	for (int c = 0; c < world->plaster.color_count; c++)
+	{
+		char paths[3][128];
+		const char *names[3] = { paths[0], paths[1], paths[2] };
+		uint32_t mean;
+		bool loaded;
+
+		plaster_color_paths(&world->plaster, c, paths);
+		loaded = load_pictures(render, plaster_color_pictures(c), names, &mean);
+		if (c == 0)
+		{
+			world->plaster.textured = loaded;
+			world->plaster.shard_color = mean;
+		}
+	}
 	world->tiles.textured = load_pictures(render, WB_PICTURES_TILES, tiles, &world->tiles.shard_color);
 	{
 		// (wood and stone: the wreck atlas, baked first if it is not up to
@@ -1294,7 +1308,85 @@ static void print_stress(const wb_world_t *world)
 		{
 			continue;
 		}
-		SDL_Log("Stress of building %d: %d links, %d overloaded", b, model->link_count, model->overloaded_count);
+		SDL_Log("Stress of building %d: %d pieces, %d links, %d overloaded", b, model->piece_count, model->link_count, model->overloaded_count);
+		// (the cut pieces, the first 30: shorter than they were whole)
+		{
+			int listed = 0;
+
+			for (int p = 0; p < model->piece_count && listed < 30; p++)
+			{
+				const wreck_piece_t *piece = &model->pieces[p];
+				const float *half = &piece->half_extents.x;
+				b3Transform place;
+
+				if (piece->whole_axis < 0 || piece->whole_axis > 2 || piece->shape == WRECK_PIECE_LOG
+					|| half[piece->whole_axis] >= piece->whole_half_length - 0.005f)
+				{
+					continue;
+				}
+				place = wreck_model_piece_transform(model, p);
+				SDL_Log("  cut: piece %d, %.2f of %.2f m (%.2f x %.2f x %.2f) at %.2f %.2f %.2f", p, (double)(2.0f * half[piece->whole_axis]),
+					(double)(2.0f * piece->whole_half_length), (double)(2.0f * half[0]), (double)(2.0f * half[1]), (double)(2.0f * half[2]), (double)place.p.x,
+					(double)place.p.y, (double)place.p.z);
+				listed++;
+			}
+		}
+		// (the most bent pieces, the first 6)
+		{
+			int shown[6];
+			int shown_count = 0;
+
+			for (int k = 0; k < 6; k++)
+			{
+				int best = -1;
+
+				for (int p = 0; p < model->piece_count; p++)
+				{
+					bool taken = false;
+
+					for (int j = 0; j < shown_count; j++)
+					{
+						taken = taken || shown[j] == p;
+					}
+					if (!taken && (best < 0 || model->pieces[p].bent > model->pieces[best].bent))
+					{
+						best = p;
+					}
+				}
+				if (best < 0 || model->pieces[best].bent <= 0.0f)
+				{
+					break;
+				}
+				shown[shown_count++] = best;
+				{
+					b3Transform place = wreck_model_piece_transform(model, best);
+					const wreck_piece_t *piece = &model->pieces[best];
+
+					SDL_Log("  bent: piece %d %.2f (%.2f x %.2f x %.2f) at %.2f %.2f %.2f", best, (double)piece->bent, (double)(2.0f * piece->half_extents.x),
+						(double)(2.0f * piece->half_extents.y), (double)(2.0f * piece->half_extents.z), (double)place.p.x, (double)place.p.y,
+						(double)place.p.z);
+				}
+			}
+		}
+		// (the loose pieces, the first 20: where they are)
+		{
+			int listed = 0;
+
+			for (int p = 0; p < model->piece_count && listed < 20; p++)
+			{
+				const wreck_piece_t *piece = &model->pieces[p];
+				b3Transform place;
+
+				if (piece->group < 0 || piece->group >= WRECK_PIECES_MAX || model->groups[piece->group].anchored)
+				{
+					continue;
+				}
+				place = wreck_model_piece_transform(model, p);
+				SDL_Log("  loose: piece %d (%.2f x %.2f x %.2f) at %.2f %.2f %.2f", p, (double)(2.0f * piece->half_extents.x),
+					(double)(2.0f * piece->half_extents.y), (double)(2.0f * piece->half_extents.z), (double)place.p.x, (double)place.p.y, (double)place.p.z);
+				listed++;
+			}
+		}
 		// (the links broken, the first 40 by when)
 		{
 			int listed = 0;

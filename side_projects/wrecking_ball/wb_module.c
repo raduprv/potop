@@ -2344,6 +2344,10 @@ static void board_clad_wall(making_t *making, wall_line_t line, float outward_x,
 	const float girt_height = 0.15f;
 	float girt_bottom = sill_top + 0.5f * (plate_bottom - sill_top) - 0.5f * girt_height;
 	float spacing = (to - from) / bays;
+	// (the girts and headers flush with the frame's outside: the boards
+	// nailed to them)
+	const float girt_depth = 0.15f;
+	wall_line_t girt_line = moved_out(line, outward_x, outward_z, 0.5f * (FRAME_TIMBER - girt_depth));
 	float posts[32];
 	int post_count = 0;
 
@@ -2415,13 +2419,13 @@ static void board_clad_wall(making_t *making, wall_line_t line, float outward_x,
 				crossed = true;
 				if (opening->top + girt_height <= plate_bottom)
 				{
-					add_wall_box(making, WRECK_MATERIAL_WOOD, line, left, right, opening->top, girt_height, 0.15f);
+					add_wall_box(making, WRECK_MATERIAL_WOOD, girt_line, left, right, opening->top, girt_height, girt_depth);
 				}
 			}
 		}
 		if (!crossed)
 		{
-			add_wall_box(making, WRECK_MATERIAL_WOOD, line, left, right, girt_bottom, girt_height, 0.15f);
+			add_wall_box(making, WRECK_MATERIAL_WOOD, girt_line, left, right, girt_bottom, girt_height, girt_depth);
 		}
 	}
 	// The boards
@@ -3863,6 +3867,366 @@ static void make_tile_test(making_t *making)
 }
 
 // ---------------------------------------------------------------------------
+// The plastered inn
+
+// Its measures (meters; x along its front, z out of its front, y up). Its
+// boards all CLAD_WIDTH: the front's and back's from corner post to corner
+// post and past the sides' boards ((2 INN2_LINE_X + 0.25) / 0.25 whole),
+// the sides' between the corner posts' middles less their halves ((2
+// INN2_LINE_Z + 0.2) / 0.25 whole); its openings on their edges
+#define INN2_LINE_X 5.0f               // the frame's lines: the long walls' posts' middles
+#define INN2_LINE_Z 3.525f
+#define INN2_PLINTH 0.4f               // the stone floor's top
+#define INN2_STOREY 2.6f               // the ground floor's posts (the upper's INN2_UPPER_STOREY)
+#define INN2_UPPER_STOREY 2.4f
+#define INN2_JOIST 0.2f                // the upper floor's joists' depth
+#define INN2_PLANK 0.04f               // its planks' thickness (CLAD_WIDTH wide)
+
+// Where a wall's posts stand, as board_clad_wall puts them: the bays' ends
+// (but those inside a door's reach) and a door's either side; sorted
+static int wall_posts(float from, float to, int bays, float sill_top, const opening_t *openings, int count, float posts[16])
+{
+	int post_count = 0;
+	float spacing = (to - from) / bays;
+
+	for (int bay = 0; bay <= bays && post_count < 16; bay++)
+	{
+		float at = from + bay * spacing;
+		bool in_door = false;
+
+		for (int o = 0; o < count; o++)
+		{
+			if (openings[o].bottom <= sill_top + 0.01f && at > openings[o].from - 0.5f * FRAME_TIMBER - DOOR_POST_REACH
+				&& at < openings[o].to + 0.5f * FRAME_TIMBER + DOOR_POST_REACH)
+			{
+				in_door = true;
+			}
+		}
+		if (!in_door)
+		{
+			posts[post_count++] = at;
+		}
+	}
+	for (int o = 0; o < count && post_count < 15; o++)
+	{
+		if (openings[o].bottom <= sill_top + 0.01f)
+		{
+			posts[post_count++] = openings[o].from - 0.5f * FRAME_TIMBER;
+			posts[post_count++] = openings[o].to + 0.5f * FRAME_TIMBER;
+		}
+	}
+	for (int i = 1; i < post_count; i++)
+	{
+		for (int j = i; j > 0 && posts[j] < posts[j - 1]; j--)
+		{
+			float swap = posts[j];
+
+			posts[j] = posts[j - 1];
+			posts[j - 1] = swap;
+		}
+	}
+	return post_count;
+}
+
+// A frame wall's windows: a sill between the posts either side of each
+// (under the opening), the glass on it, the atlas' four-pane light
+static void inn2_windows(making_t *making, wall_line_t line, float from, float to, int bays, float sill_top, const opening_t *openings, int count)
+{
+	float posts[16];
+	int post_count = wall_posts(from, to, bays, sill_top, openings, count, posts);
+
+	for (int o = 0; o < count; o++)
+	{
+		float middle = 0.5f * (openings[o].from + openings[o].to);
+		float left = from;
+		float right = to;
+
+		if (openings[o].bottom <= sill_top + 0.01f)
+		{
+			continue;
+		}
+		for (int p = 0; p < post_count; p++)
+		{
+			if (posts[p] < middle)
+			{
+				left = posts[p];
+			}
+			else if (right == to || posts[p] < right)
+			{
+				right = SDL_min(right, posts[p]);
+			}
+		}
+		// (as deep as the frame: the boards under the window nailed to it)
+		add_wall_box(making, WRECK_MATERIAL_WOOD, line, left + 0.5f * FRAME_TIMBER, right - 0.5f * FRAME_TIMBER, openings[o].bottom - 0.15f, 0.15f,
+			FRAME_TIMBER);
+		add_pane(making, line, &openings[o]);
+		set_detail(making, DETAIL_WINDOW_FOUR_PANE);
+	}
+}
+
+// A two-storey timber frame inn, plastered (ochre) outside and in, on a
+// stone floor: the taproom below (a counter, barrels, two tables with
+// benches, the stairs up along the back wall through the floor), rooms
+// above on joists over a girder on three posts; a tiled roof, the stone
+// chimney up its east gable, the sign hung from the front, a step to the
+// door
+static void make_plastered_inn(making_t *making)
+{
+	const float line_x = INN2_LINE_X;
+	const float line_z = INN2_LINE_Z;
+	const float plinth = INN2_PLINTH;
+	// The ground floor: its sills on the stone, its plates under the joists
+	float sill_top = plinth + FRAME_TIMBER;
+	float plate_bottom = sill_top + INN2_STOREY;
+	float plate_top = plate_bottom + FRAME_TIMBER;
+	// The upper floor: its joists on the plates, its planks on them out to
+	// the frame's outside, its sills on the planks over the joists' ends
+	float joist_top = plate_top + INN2_JOIST;
+	float floor_top = joist_top + INN2_PLANK;
+	float upper_sill_top = floor_top + FRAME_TIMBER;
+	float upper_plate_bottom = upper_sill_top + INN2_UPPER_STOREY;
+	float walls_top = upper_plate_bottom + FRAME_TIMBER;
+	// The openings: the door (1.25 by 2.5: the atlas' leaf, not stretched),
+	// windows three boards wide and twice as high (the atlas' light), each
+	// in a bay
+	float door_top = sill_top + 2.5f;
+	float window_bottom = sill_top + 0.8f;
+	float upper_window_bottom = upper_sill_top + 0.7f;
+	const opening_t front[5] = { { -0.625f, 0.625f, sill_top, door_top }, { -4.125f, -3.375f, window_bottom, window_bottom + 1.5f },
+		{ -1.875f, -1.125f, window_bottom, window_bottom + 1.5f }, { 1.125f, 1.875f, window_bottom, window_bottom + 1.5f },
+		{ 3.375f, 4.125f, window_bottom, window_bottom + 1.5f } };
+	const opening_t upper_front[4] = { { -4.125f, -3.375f, upper_window_bottom, upper_window_bottom + 1.5f },
+		{ -1.875f, -1.125f, upper_window_bottom, upper_window_bottom + 1.5f }, { 1.125f, 1.875f, upper_window_bottom, upper_window_bottom + 1.5f },
+		{ 3.375f, 4.125f, upper_window_bottom, upper_window_bottom + 1.5f } };
+	const opening_t back[2] = { { -4.125f, -3.375f, window_bottom, window_bottom + 1.5f }, { 3.375f, 4.125f, window_bottom, window_bottom + 1.5f } };
+	const opening_t west[2] = { { -2.125f, -1.375f, window_bottom, window_bottom + 1.5f }, { 1.375f, 2.125f, window_bottom, window_bottom + 1.5f } };
+	const opening_t upper_west[2] = { { -2.125f, -1.375f, upper_window_bottom, upper_window_bottom + 1.5f },
+		{ 1.375f, 2.125f, upper_window_bottom, upper_window_bottom + 1.5f } };
+	// (the east's as the west's: the chimney between them, over the middle
+	// post)
+	const opening_t *east = west;
+	const opening_t *upper_east = upper_west;
+	gable_roof_t roof = { 0 };
+	float ridge;
+	int inside_first;
+
+	// (its walls' boards hewn dark wood, under the plaster; the floor's
+	// planks, the stairs' treads and what is in it plain oak (look 1); its
+	// plaster ochre)
+	SDL_strlcpy(making->draft->looks, "wood_columns = 1 0\nplaster = ochre\n", sizeof(making->draft->looks));
+	// The stone floor: under the walls and all within, and in front a step's
+	// width more (the door's sill over it)
+	add_floor(making, line_x + 0.15f, plinth, line_z + 0.15f, 0.0f, 0.0f);
+	// The ground floor's frame and boards
+	frame_rings(making, line_x, line_z, plinth, plate_bottom);
+	board_clad_wall(making, straight_wall(0, line_z), 0.0f, 1.0f, -line_x, line_x, sill_top, plate_bottom, plinth, plate_top - 0.03f, 4, true, front,
+		5);
+	board_clad_wall(making, straight_wall(0, -line_z), 0.0f, -1.0f, -line_x, line_x, sill_top, plate_bottom, plinth, plate_top - 0.03f, 4, true, back,
+		2);
+	board_clad_wall(making, straight_wall(2, -line_x), -1.0f, 0.0f, -line_z, line_z, sill_top, plate_bottom, plinth, plate_top - 0.03f, 2, false, west,
+		2);
+	board_clad_wall(making, straight_wall(2, line_x), 1.0f, 0.0f, -line_z, line_z, sill_top, plate_bottom, plinth, plate_top - 0.03f, 2, false, east, 2);
+	// Its door (shut, the atlas' studded leaf) and windows
+	add_wall_box(making, WRECK_MATERIAL_WOOD, straight_wall(0, line_z), front[0].from + PANE_GAP, front[0].to - PANE_GAP, sill_top,
+		door_top - sill_top - PANE_GAP, 0.05f);
+	set_detail(making, DETAIL_DOOR_STUDDED);
+	inn2_windows(making, straight_wall(0, line_z), -line_x, line_x, 4, sill_top, front, 5);
+	inn2_windows(making, straight_wall(0, -line_z), -line_x, line_x, 4, sill_top, back, 2);
+	inn2_windows(making, straight_wall(2, -line_x), -line_z, line_z, 2, sill_top, west, 2);
+	inn2_windows(making, straight_wall(2, line_x), -line_z, line_z, 2, sill_top, east, 2);
+	// The upper floor: a girder along the middle on three posts (its ends
+	// against the side walls' plates), joists across on it and the long
+	// walls' plates (the end ones over the side walls: the upper sills on
+	// them), in two meeting over the girder; planks along on the joists,
+	// left out over the stairs
+	add_wall_box(making, WRECK_MATERIAL_WOOD, straight_wall(0, 0.0f), -line_x + 0.5f * FRAME_TIMBER, line_x - 0.5f * FRAME_TIMBER, plate_bottom,
+		FRAME_TIMBER, FRAME_TIMBER);
+	for (int post = -1; post <= 1; post++)
+	{
+		add_box(making, WRECK_MATERIAL_WOOD, FRAME_TIMBER, plate_bottom - plinth, FRAME_TIMBER, post * 2.5f, 0.5f * (plinth + plate_bottom), 0.0f);
+	}
+	for (int joist = 0; joist <= 16; joist++)
+	{
+		float x = -line_x + joist * (2.0f * line_x) / 16.0f;
+		float width = joist == 0 || joist == 16 ? FRAME_TIMBER : 0.12f;
+
+		for (int half = -1; half <= 1; half += 2)
+		{
+			float reach = line_z + 0.5f * FRAME_TIMBER;
+
+			add_box(making, WRECK_MATERIAL_WOOD, width, INN2_JOIST, reach, x, plate_top + 0.5f * INN2_JOIST, half * 0.5f * reach);
+		}
+	}
+	inside_first = making->draft->count;
+	for (int row = 0; row < 29; row++)
+	{
+		float z = -line_z - 0.5f * FRAME_TIMBER + (row + 0.5f) * CLAD_WIDTH;
+		// (over the stairs, at the back: the row stops short of them)
+		bool stairs = z < -2.25f;
+		float to = stairs ? 1.5f : line_x + 0.5f * FRAME_TIMBER;
+		float from = -line_x - 0.5f * FRAME_TIMBER;
+		int pieces = stairs ? 2 : 3;
+
+		for (int piece = 0; piece < pieces; piece++)
+		{
+			float length = (to - from) / pieces;
+
+			add_box(making, WRECK_MATERIAL_WOOD, length, INN2_PLANK, CLAD_WIDTH, from + (piece + 0.5f) * length, joist_top + 0.5f * INN2_PLANK, z);
+		}
+	}
+	// The stairs: two stringers from the floor up to against a joist, treads
+	// between them (a hair into them)
+	{
+		const float side[3] = { 0.0f, 0.0f, 1.0f };
+		const float foot_x = 0.0f;
+		const float top_x = 4.2f;
+		const int treads = 13;
+		float rise = (plate_top - plinth) / (treads + 1);
+		float run = (top_x - foot_x) / (treads + 1);
+
+		for (int stringer = 0; stringer < 2; stringer++)
+		{
+			float z = stringer == 0 ? -3.2f : -2.3f;
+			const float from[3] = { foot_x, plinth + 0.12f, z };
+			const float to[3] = { top_x, plate_top - 0.12f, z };
+
+			// (8 cm thick: a beam, the treads nailed to it)
+			add_beam(making, WRECK_MATERIAL_WOOD, from, to, 0.24f, 0.08f, side);
+		}
+		for (int tread = 0; tread < treads; tread++)
+		{
+			float x = foot_x + (tread + 1) * run;
+			float y = plinth + (tread + 1) * rise + 0.12f;
+
+			add_box(making, WRECK_MATERIAL_WOOD, 0.26f, 0.04f, 0.84f, x, y, -2.75f);
+		}
+	}
+	// The taproom: the counter along the back, barrels by it, two tables
+	// with a bench either side
+	add_box(making, WRECK_MATERIAL_WOOD, 3.2f, 1.0f, 0.5f, -2.6f, plinth + 0.5f, -2.5f);
+	add_box(making, WRECK_MATERIAL_WOOD, 3.4f, 0.05f, 0.7f, -2.6f, plinth + 1.025f, -2.5f);
+	for (int barrel = 0; barrel < 3; barrel++)
+	{
+		add_upright_log(making, -4.45f + barrel * 0.62f, -3.1f + (barrel == 1 ? 0.1f : 0.0f), plinth, plinth + 0.8f, 0.3f);
+	}
+	for (int table = -1; table <= 1; table += 2)
+	{
+		float x = table * 2.5f;
+		float z = 1.6f;
+
+		add_box(making, WRECK_MATERIAL_WOOD, 0.08f, 0.72f, 0.6f, x - 0.6f, plinth + 0.36f, z);
+		add_box(making, WRECK_MATERIAL_WOOD, 0.08f, 0.72f, 0.6f, x + 0.6f, plinth + 0.36f, z);
+		add_box(making, WRECK_MATERIAL_WOOD, 1.8f, 0.05f, 0.85f, x, plinth + 0.745f, z);
+		add_box(making, WRECK_MATERIAL_WOOD, 1.6f, 0.45f, 0.3f, x, plinth + 0.225f, z - 0.75f);
+		add_box(making, WRECK_MATERIAL_WOOD, 1.6f, 0.45f, 0.3f, x, plinth + 0.225f, z + 0.75f);
+	}
+	set_look_since(making, inside_first, 1);
+	// The upper floor's frame and boards (from the ground floor's plates up,
+	// over the joists' ends)
+	frame_rings(making, line_x, line_z, floor_top, upper_plate_bottom);
+	board_clad_wall(making, straight_wall(0, line_z), 0.0f, 1.0f, -line_x, line_x, upper_sill_top, upper_plate_bottom, plate_top, walls_top - 0.03f, 4,
+		true, upper_front, 4);
+	board_clad_wall(making, straight_wall(0, -line_z), 0.0f, -1.0f, -line_x, line_x, upper_sill_top, upper_plate_bottom, plate_top, walls_top - 0.03f, 4,
+		true, upper_front, 4);
+	board_clad_wall(making, straight_wall(2, -line_x), -1.0f, 0.0f, -line_z, line_z, upper_sill_top, upper_plate_bottom, plate_top, walls_top - 0.03f, 2,
+		false, upper_west, 2);
+	board_clad_wall(making, straight_wall(2, line_x), 1.0f, 0.0f, -line_z, line_z, upper_sill_top, upper_plate_bottom, plate_top, walls_top - 0.03f, 2,
+		false, upper_east, 2);
+	inn2_windows(making, straight_wall(0, line_z), -line_x, line_x, 4, upper_sill_top, upper_front, 4);
+	inn2_windows(making, straight_wall(0, -line_z), -line_x, line_x, 4, upper_sill_top, upper_front, 4);
+	inn2_windows(making, straight_wall(2, -line_x), -line_z, line_z, 2, upper_sill_top, upper_west, 2);
+	inn2_windows(making, straight_wall(2, line_x), -line_z, line_z, 2, upper_sill_top, upper_east, 2);
+	// Plaster: outside over the boards (the long walls' past the corners,
+	// over the ends'), inside over the frame; each floor by itself
+	{
+		float outside = 0.5f * FRAME_TIMBER + CLAD_THICKNESS;
+		float inside = 0.5f * FRAME_TIMBER;
+		float long_reach = line_x + outside + 0.0125f;
+		float end_reach = line_z + outside;
+		const struct
+		{
+			const opening_t *front, *back, *west, *east;
+			int front_count, back_count, west_count, east_count;
+			float bottom, top, inside_bottom, inside_top;
+		} floors[2] = {
+			{ front, back, west, east, 5, 2, 2, 2, plinth, plate_top, plinth, plate_bottom },
+			{ upper_front, upper_front, upper_west, upper_east, 4, 4, 2, 2, plate_top, walls_top - 0.03f, floor_top, upper_plate_bottom },
+		};
+
+		for (int f = 0; f < 2; f++)
+		{
+			plaster_wall(making, straight_wall(0, line_z), 0.0f, 1.0f, outside, -long_reach, long_reach, floors[f].bottom, floors[f].top, floors[f].front,
+				floors[f].front_count);
+			plaster_wall(making, straight_wall(0, -line_z), 0.0f, -1.0f, outside, -long_reach, long_reach, floors[f].bottom, floors[f].top, floors[f].back,
+				floors[f].back_count);
+			plaster_wall(making, straight_wall(2, -line_x), -1.0f, 0.0f, outside, -end_reach, end_reach, floors[f].bottom, floors[f].top, floors[f].west,
+				floors[f].west_count);
+			plaster_wall(making, straight_wall(2, line_x), 1.0f, 0.0f, outside, -end_reach, end_reach, floors[f].bottom, floors[f].top, floors[f].east,
+				floors[f].east_count);
+			plaster_wall(making, straight_wall(0, line_z), 0.0f, -1.0f, inside, -line_x + inside, line_x - inside, floors[f].inside_bottom,
+				floors[f].inside_top, floors[f].front, floors[f].front_count);
+			plaster_wall(making, straight_wall(0, -line_z), 0.0f, 1.0f, inside, -line_x + inside, line_x - inside, floors[f].inside_bottom,
+				floors[f].inside_top, floors[f].back, floors[f].back_count);
+			plaster_wall(making, straight_wall(2, -line_x), 1.0f, 0.0f, inside, -line_z + inside, line_z - inside, floors[f].inside_bottom,
+				floors[f].inside_top, floors[f].west, floors[f].west_count);
+			plaster_wall(making, straight_wall(2, line_x), -1.0f, 0.0f, inside, -line_z + inside, line_z - inside, floors[f].inside_bottom,
+				floors[f].inside_top, floors[f].east, floors[f].east_count);
+		}
+	}
+	// The roof: tiled, its ridge along the front, short of the chimney at
+	// the east gable; collar ties halfway up, a tie beam beside each rafter
+	// but the gables' (nailed to its foot)
+	roof.ridge_axis = 0;
+	roof.edge = line_z + 0.5f * FRAME_TIMBER;
+	roof.walls_top = walls_top;
+	roof.from = -line_x - 0.4f;
+	roof.to = line_x + 0.12f;          // (clear of the chimney: not nailed to it)
+	roof.rafter_count = 11;
+	roof.rafter_from = -line_x;
+	roof.rafter_to = line_x;
+	roof.gable_at = line_x;
+	roof.board_rows = 12;
+	roof.tiled = false;
+	roof.board_material = WRECK_MATERIAL_WOOD;
+	roof.board_thickness = 0.025f;
+	roof.board_pieces = 3;
+	roof.overhang = 0.5f;
+	roof.pitch_degrees = 45.0f;
+	roof.tile_slopes = true;
+	roof.collar_share = 0.5f;
+	ridge = gable_roof(making, &roof);
+	for (int tie = 1; tie < 10; tie++)
+	{
+		float x = -line_x + tie * (2.0f * line_x) / 10.0f + 0.5f * 0.08f + 0.5f * 0.18f;
+
+		add_wall_box(making, WRECK_MATERIAL_WOOD, straight_wall(2, x), -line_z - 0.5f * FRAME_TIMBER, line_z + 0.5f * FRAME_TIMBER, walls_top, 0.2f,
+			0.18f);
+	}
+	// The chimney: stone blocks up the middle of the east gable, on the
+	// ground beside the floor, out over the ridge
+	{
+		const float block = 0.6f;
+		int blocks = (int)SDL_ceilf((ridge + 0.6f) / block);
+		float x = line_x + 0.5f * FRAME_TIMBER + CLAD_THICKNESS + 0.03f + 0.5f * block;
+
+		for (int course = 0; course < blocks; course++)
+		{
+			add_box(making, WRECK_MATERIAL_BRICK, block, block, block, x, (course + 0.5f) * block, 0.0f);
+		}
+	}
+	// The sign: a bracket out from a front post up the upper floor, a board
+	// hung under its end
+	{
+		float front = line_z + 0.5f * FRAME_TIMBER + CLAD_THICKNESS;
+
+		add_box(making, WRECK_MATERIAL_WOOD, 0.1f, 0.1f, 1.0f, -2.5f, upper_sill_top + 1.2f, front + 0.5f);
+		add_box(making, WRECK_MATERIAL_WOOD, 0.8f, 0.5f, 0.03f, -2.5f, upper_sill_top + 1.2f - 0.05f - 0.25f, front + 0.85f);
+	}
+	// The step to the door, on the ground before the stone floor
+	add_box(making, WRECK_MATERIAL_BRICK, 1.6f, 0.2f, 0.4f, 0.0f, 0.1f, line_z + 0.15f + 0.2f);
+}
+
+// ---------------------------------------------------------------------------
 
 // The modules by name ("test_" ones are not buildings: left out of the
 // window's list)
@@ -3872,6 +4236,7 @@ static const struct
 	void (*make)(making_t *making);
 } MODULES[] = {
 	{ "inn", make_inn },
+	{ "plastered_inn", make_plastered_inn },
 	{ "mill", make_mill },
 	{ "watchtower", make_watchtower },
 	{ "greenhouse", make_greenhouse },

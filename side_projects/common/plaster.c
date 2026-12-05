@@ -4,6 +4,7 @@
 
 #include <math.h>
 #include <stdlib.h>
+#include <stdio.h>
 #include <string.h>
 
 #define PI_F 3.14159265358979f
@@ -45,6 +46,7 @@ struct plaster_s
 	uint32_t random_state;
 	uint32_t shard_color;              // what falls off (the settings', as of the last update)
 	float shard_picture_meters;        // and the meters its pictures cover (0: plain)
+	int pictures;                      // its colour's set of pictures (fragments.h)
 	fragments_tracks_t tracks;         // the thrown things, where they were at the last update
 	// A box round everywhere a bit has ever been (it only grows): a thrown
 	// thing passing outside it is not tried against every bit
@@ -118,6 +120,7 @@ void plaster_settings_default(plaster_settings_t *settings)
 	settings->texture_meters = 2.6f;
 	settings->textured = false;
 	settings->shard_color = PLASTER_COLOR;
+	plaster_settings_set(settings, "colors", "sage ochre cream pink blue salmon");
 }
 
 bool plaster_settings_set(plaster_settings_t *settings, const char *key, const char *value)
@@ -148,11 +151,78 @@ bool plaster_settings_set(plaster_settings_t *settings, const char *key, const c
 	{
 		settings->texture_meters = maxf(number, 0.05f);
 	}
+	else if (strcmp(key, "colors") == 0)
+	{
+		const char *cursor = value;
+
+		settings->color_count = 0;
+		while (*cursor != '\0' && settings->color_count < PLASTER_COLORS_MAX)
+		{
+			size_t length;
+
+			while (*cursor == ' ' || *cursor == '\t' || *cursor == ',')
+			{
+				cursor++;
+			}
+			length = strcspn(cursor, " \t,");
+			if (length == 0)
+			{
+				break;
+			}
+			length = length < PLASTER_COLOR_NAME_LENGTH - 1 ? length : PLASTER_COLOR_NAME_LENGTH - 1;
+			memcpy(settings->colors[settings->color_count], cursor, length);
+			settings->colors[settings->color_count][length] = '\0';
+			settings->color_count++;
+			cursor += strcspn(cursor, " \t,");
+		}
+	}
 	else
 	{
 		return false;
 	}
 	return true;
+}
+
+int plaster_color_find(const plaster_settings_t *settings, const char *name)
+{
+	for (int c = 0; c < settings->color_count; c++)
+	{
+		if (strcmp(settings->colors[c], name) == 0)
+		{
+			return c;
+		}
+	}
+	return 0;
+}
+
+int plaster_color_pictures(int color)
+{
+	return color <= 0 || color >= PLASTER_COLORS_MAX ? FRAGMENT_PICTURES_PLASTER : FRAGMENT_PICTURES_PLASTERS + color - 1;
+}
+
+void plaster_color_paths(const plaster_settings_t *settings, int color, char paths[3][128])
+{
+	static const char *const suffixes[3] = { "color", "normal", "arm" };
+	const char *name = color >= 0 && color < settings->color_count ? settings->colors[color] : "sage";
+
+	for (int k = 0; k < 3; k++)
+	{
+		snprintf(paths[k], 128, "props/textures/house_plaster_%s_%s.png", name, suffixes[k]);
+	}
+}
+
+bool plaster_pictures_are_plaster(int pictures)
+{
+	return pictures == FRAGMENT_PICTURES_PLASTER
+		|| (pictures >= FRAGMENT_PICTURES_PLASTERS && pictures < FRAGMENT_PICTURES_PLASTERS + PLASTER_COLORS_MAX - 1);
+}
+
+void plaster_set_pictures(plaster_t *plaster, int pictures)
+{
+	if (plaster != NULL)
+	{
+		plaster->pictures = pictures;
+	}
 }
 
 static void piece_sizes(const wreck_piece_t *piece, float sizes[3])
@@ -490,6 +560,7 @@ plaster_t *plaster_create(const plaster_settings_t *settings, const wreck_model_
 	}
 	plaster->random_state = 0x9e3779b9u;
 	plaster->shard_color = settings->shard_color;
+	plaster->pictures = FRAGMENT_PICTURES_PLASTER;
 	searching = search_begin(&search, model);
 	for (int i = 0; i < count; i++)
 	{
@@ -616,7 +687,7 @@ static void fall(plaster_t *plaster, plaster_cell_t *cell, const float velocity[
 		}
 		fragments_throw(fragments, position, thrown, rotation, half_extents,
 			charred ? PLASTER_CHARRED_COLOR : scale_color(plaster->shard_color, random_between(plaster, 0.92f, 1.04f)),
-			(fragment_shape_t)(FRAGMENT_SHAPE_SHARD_0 + (int)(random_unit(plaster) * 2.999f)), FRAGMENT_PICTURES_PLASTER,
+			(fragment_shape_t)(FRAGMENT_SHAPE_SHARD_0 + (int)(random_unit(plaster) * 2.999f)), plaster->pictures,
 			charred ? 0.0f : plaster->shard_picture_meters);
 	}
 	if (host != NULL && host->dust != NULL && random_unit(plaster) < PLASTER_DUST_SHARE)
@@ -951,7 +1022,7 @@ void plaster_draw_cells(const plaster_t *plaster, const plaster_settings_t *sett
 		}
 		memset(&instance, 0, sizeof(instance));
 		instance.shape = FRAGMENT_SHAPE_BOX;
-		instance.pictures = FRAGMENT_PICTURES_PLASTER;
+		instance.pictures = plaster->pictures;
 		instance.color = cell->color;
 		memcpy(instance.position, cell->position, sizeof(instance.position));
 		memcpy(instance.rotation, cell->rotation, sizeof(instance.rotation));
@@ -981,7 +1052,7 @@ void plaster_draw(const plaster_t *plaster, const plaster_settings_t *settings, 
 		{
 			continue;
 		}
-		instance.pictures = FRAGMENT_PICTURES_PLASTER;
+		instance.pictures = plaster->pictures;
 		instance.color = cell->color;
 		memcpy(instance.position, cell->position, sizeof(instance.position));
 		instance.placing[0] = cell->panel_place[0];

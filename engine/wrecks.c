@@ -170,10 +170,23 @@ static bool read_settings_key(void *user, const char *section, const char *key, 
 	return wreck_settings_set(&wrecks->settings, section, key, value);
 }
 
-// A building's file's own [looks] key (over a copy of the game's columns)
+// A building's file's own [looks] key (over a copy of the game's columns),
+// and its plaster's colour (plaster = NAME, [plaster] colors)
+typedef struct
+{
+	const wrecks_t *wrecks;
+	wrecks_building_t *building;
+} looking_t;
+
 static void building_look_key(void *user, const char *key, const char *value)
 {
-	if (!set_column_key(user, key, value))
+	looking_t *looking = user;
+
+	if (SDL_strcmp(key, "plaster") == 0)
+	{
+		looking->building->plaster_color = plaster_color_find(&looking->wrecks->plaster, value);
+	}
+	else if (!set_column_key(looking->building->columns, key, value))
 	{
 		SDL_Log("Wrecks: a building's [looks]: no key %s", key);
 	}
@@ -1443,9 +1456,12 @@ int wrecks_place_at(wrecks_t *wrecks, b3WorldId world, objects_t *objects, const
 	read = text != NULL && wreck_file_read_text(text, building->model, origin, turn, scale, &unread_lines);
 	// (its own columns of the atlas, if its file gives any: else the game's)
 	SDL_memcpy(building->columns, wrecks->columns, sizeof(building->columns));
+	building->plaster_color = 0;
 	if (read)
 	{
-		wreck_file_read_looks_text(text, building_look_key, building->columns);
+		looking_t looking = { wrecks, building };
+
+		wreck_file_read_looks_text(text, building_look_key, &looking);
 	}
 	if (!read || building->model->piece_count == 0)
 	{
@@ -1492,6 +1508,7 @@ int wrecks_place_at(wrecks_t *wrecks, b3WorldId world, objects_t *objects, const
 		if (panel_count > 0)
 		{
 			building->plaster = plaster_create(&wrecks->plaster, building->model, panels, panel_count);
+			plaster_set_pictures(building->plaster, plaster_color_pictures(building->plaster_color));
 		}
 		ticks[2] = SDL_GetPerformanceCounter();
 		panel_count = panels != NULL ? wreck_file_read_tiles_text(text, origin, turn, scale, panels, ROOF_TILES_PANELS_MAX) : 0;

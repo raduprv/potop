@@ -31,6 +31,8 @@
 #include "wreck_file.h"
 
 #define PLASTER_PANELS_MAX 512         // read from a file at most
+#define PLASTER_COLORS_MAX 6           // its colours (the first FRAGMENT_PICTURES_PLASTER's, the rest FRAGMENT_PICTURES_PLASTERS on)
+#define PLASTER_COLOR_NAME_LENGTH 24
 
 typedef struct
 {
@@ -42,13 +44,27 @@ typedef struct
 	float texture_meters;              // meters its pictures cover, a repeat
 	bool textured;                     // its pictures can be drawn (what falls off has them too)
 	uint32_t shard_color;              // what falls off, plain: the pictures' mean
+	// Its colours ([plaster] colors = sage ochre ...: each
+	// props/textures/house_plaster_NAME_color.png, _normal, _arm): a
+	// building's [looks] plaster = NAME picks one, none the first
+	char colors[PLASTER_COLORS_MAX][PLASTER_COLOR_NAME_LENGTH];
+	int color_count;
 } plaster_settings_t;
 
 // WreckingBall's numbers
 void plaster_settings_default(plaster_settings_t *settings);
 // One of an ini's [plaster] keys (cell_size, crack_meters, blast_reach,
-// hole_scale, fire_reach, texture_meters); false if it is not one
+// hole_scale, fire_reach, texture_meters, colors); false if it is not one
 bool plaster_settings_set(plaster_settings_t *settings, const char *key, const char *value);
+
+// A colour's number by its name (0, the first, if it is none of them), the
+// set of pictures it is drawn with (fragments.h), its pictures' paths
+// (under data/: color, normal, ARM)
+int plaster_color_find(const plaster_settings_t *settings, const char *name);
+int plaster_color_pictures(int color);
+void plaster_color_paths(const plaster_settings_t *settings, int color, char paths[3][128]);
+// Whether a set of pictures is one of the plaster's colours
+bool plaster_pictures_are_plaster(int pictures);
 
 typedef struct plaster_s plaster_t;
 
@@ -56,6 +72,9 @@ typedef struct plaster_s plaster_t;
 // given to what stands behind it, as it stands now. NULL out of memory
 plaster_t *plaster_create(const plaster_settings_t *settings, const wreck_model_t *model, const wreck_file_plaster_t *panels, int count);
 void plaster_free(plaster_t *plaster);
+// Its colour (plaster_color_pictures: what it and what falls off it are
+// drawn with; FRAGMENT_PICTURES_PLASTER till told)
+void plaster_set_pictures(plaster_t *plaster, int pictures);
 
 // Bits not fallen yet
 int plaster_left(const plaster_t *plaster);

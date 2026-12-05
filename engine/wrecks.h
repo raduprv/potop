@@ -184,6 +184,7 @@ typedef struct
 	float water_reach;
 	bool wet;
 	int columns[WRECKS_COLUMN_ROLES];  // its columns of the atlas (its file's [looks], else the game's)
+	int plaster_color;                 // its plaster's colour (its file's [looks] plaster, [plaster] colors; 0 the first)
 	// Its floor ([floor]: stone slabs, never moving, never breaking): one
 	// static body, its slabs' objects by id
 	b3BodyId floor_body;

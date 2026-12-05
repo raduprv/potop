@@ -135,7 +135,8 @@ typedef enum
 #define WB_PICTURES_DETAILS 4           // the houses' details atlas (props/textures/house_details_*): doors, windows
 #define WB_PICTURES_BRICK 5             // the brick's: the plinth's granite
 #define WB_PICTURES_SHINGLES 6          // the shingles' weathered wood (fragments.h's FRAGMENT_PICTURES_SHINGLES)
-#define WB_PICTURE_SETS 7
+#define WB_PICTURES_PLASTERS 7          // the plaster's other colours from here on (fragments.h's FRAGMENT_PICTURES_PLASTERS)
+#define WB_PICTURE_SETS 12
 
 // A textured shape this frame; placing: where its middle is on its panel
 // (meters across and up), one over the meters its pictures cover, and how

@@ -22,7 +22,7 @@
 #include "wreck_file.h"
 
 #define WB_DRAFT_PIECES_MAX 1024
-#define WB_DRAFT_PLASTER_MAX 128         // plaster panels a draft (only looks: wb_plaster.h)
+#define WB_DRAFT_PLASTER_MAX 256         // plaster panels a draft (only looks: wb_plaster.h)
 #define WB_DRAFT_TILES_MAX 32           // tiled roof slopes a draft (wb_tiles.h)
 #define WB_PRESETS_MAX 64
 #define WB_UNDO_STEPS 64

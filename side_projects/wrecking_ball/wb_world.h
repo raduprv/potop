@@ -125,6 +125,7 @@ typedef struct
 	// NULL if none has one
 	float (*cells)[4];
 	int columns[WB_COLUMN_ROLES];      // its columns of the wreck atlas (its file's [looks], else the world's)
+	int plaster_color;                 // its plaster's colour (its file's [looks] plaster: [plaster] colors; 0 the first)
 	// Its floor ([floor]: stone slabs, never moving): their static body
 	b3BodyId floor_body;
 	wreck_file_slab_t floor[WRECK_FILE_SLABS_MAX];
