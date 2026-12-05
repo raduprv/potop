@@ -14,10 +14,6 @@ typedef struct
 	float block_length;                // stone walls' blocks (short: links are as strong whatever a face's size, so more joints bear more)
 	float pane_thickness;
 	bool plastered;                    // plaster over its walls (the modules that have it: plastered_longhouse)
-	// Log walls' first layer hewn square sills on the floor, not a log (a
-	// piece on a flat floor bears on it at its ends only: a long one bends
-	// between)
-	bool square_sills;
 } making_t;
 
 static const float NO_TURN[4] = { 0.0f, 0.0f, 0.0f, 1.0f };
@@ -1524,25 +1520,7 @@ static void log_wall(making_t *making, int axis, float across, float from, float
 	}
 	for (int i = 0; i < spans.count; i++)
 	{
-		// (square sills, up to half into the log over them as the logs into
-		// each other; short ones, end to end, each borne at its own ends)
-		if (layer == 0 && making->square_sills)
-		{
-			int pieces = (int)SDL_ceilf((spans.to[i] - spans.from[i]) / 1.2f);
-			float length = (spans.to[i] - spans.from[i]) / pieces;
-
-			for (int piece = 0; piece < pieces; piece++)
-			{
-				float piece_from = spans.from[i] + piece * length;
-
-				add_wall_box(making, WRECK_MATERIAL_WOOD, straight_wall(axis, across), piece_from, piece_from + length, floor,
-					step + 0.5f * (2.0f * radius - step), 2.0f * radius);
-			}
-		}
-		else
-		{
-			add_log(making, axis, spans.from[i], spans.to[i], radius, across, y);
-		}
+		add_log(making, axis, spans.from[i], spans.to[i], radius, across, y);
 	}
 }
 
@@ -3112,8 +3090,6 @@ static void make_long_cabin(making_t *making)
 	gable_roof_t wing_roof = { 0 };
 
 	// The stone floor: under the main's walls and all within, and the wing's
-	// (the walls on it on square sills)
-	making->square_sills = true;
 	add_floor(making, mx + r + 0.15f, floor_y, mz + r + 0.15f, 0.0f, 0.0f);
 	add_floor(making, wx + r + 0.15f, floor_y, 0.5f * (wz - mz) + 0.15f, 0.0f, 0.5f * (mz + wz) + r);
 	// The main's walls and gables
