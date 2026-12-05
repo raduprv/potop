@@ -256,6 +256,8 @@ void wreck_settings_default(wreck_settings_t *settings)
 	settings->cut_clearance = 0.05f;
 	set_link_defaults(&settings->links[WRECK_LINK_NAILS], 200000.0f, 4000.0f, 2500.0f, 0.02f);
 	settings->links[WRECK_LINK_NAILS].pull = 1000.0f;
+	settings->nails_reference_thickness = 0.03f;
+	settings->nails_most = 6.0f;
 	set_link_defaults(&settings->links[WRECK_LINK_MORTAR], 500000.0f, 3000.0f, 900.0f, 0.002f);
 	set_link_defaults(&settings->links[WRECK_LINK_FOUNDATION], 1000000.0f, 5000.0f, 5000.0f, 0.01f);
 	set_link_defaults(&settings->links[WRECK_LINK_GLAZING], 100000.0f, 500.0f, 200.0f, 0.002f);
@@ -591,6 +593,14 @@ bool wreck_settings_set(void *user, const char *section, const char *key, const 
 	}
 	if (strcmp(section, "nails") == 0)
 	{
+		if (strcmp(key, "reference_thickness") == 0)
+		{
+			return read_float(value, &settings->nails_reference_thickness);
+		}
+		if (strcmp(key, "most") == 0)
+		{
+			return read_float(value, &settings->nails_most);
+		}
 		return read_link_key(&settings->links[WRECK_LINK_NAILS], key, value);
 	}
 	if (strcmp(section, "mortar") == 0)
@@ -1652,9 +1662,32 @@ static float grown_side_mass(const wreck_model_t *model, const wreck_link_t *lin
 	return near_mass < link->grown_masses[side] ? near_mass : link->grown_masses[side];
 }
 
+// A piece's thickness: the least of its three sizes (a log's: its diameter)
+static float piece_thickness(const wreck_piece_t *piece)
+{
+	float half_sizes[3];
+	float least;
+
+	if (piece->shape == WRECK_PIECE_LOG)
+	{
+		return 2.0f * piece->radius;
+	}
+	piece_half_sizes(piece, half_sizes);
+	least = half_sizes[0] < half_sizes[1] ? half_sizes[0] : half_sizes[1];
+	least = half_sizes[2] < least ? half_sizes[2] : least;
+	return 2.0f * least;
+}
+
 // What a link bears and how far it gives, as it is now.
 //
 // Nails, mortar and the like: their own numbers from the settings.
+//
+// Nails: as many times more as the thinner of the two pieces is thicker
+// than nails_reference_thickness (once to nails_most times): what joins
+// two beams is not what holds a board on. As much more pulled, from the
+// side and as a cantilever; its give by the square root of that (a joint
+// through thick wood comes apart over more than a board's nails do, but
+// not six times more), so the work to break it by that to the power 1.5.
 //
 // Grown wood (fiber, knot): what the wood bears on the smaller of the
 // two pieces' sections, from the material's numbers. Its bending
@@ -1689,6 +1722,22 @@ static void link_limits(const wreck_model_t *model, const wreck_link_t *link, wr
 		limits->pull *= times;
 		limits->slide *= times;
 		limits->cantilever *= times * sqrtf(times);
+	}
+	if (link->type == WRECK_LINK_NAILS && model->settings.nails_most > 1.0f && model->settings.nails_reference_thickness > 0.0f)
+	{
+		float thickness = piece_thickness(piece_a);
+		float times;
+
+		if (link->piece_b != WRECK_GROUND && piece_thickness(&model->pieces[link->piece_b]) < thickness)
+		{
+			thickness = piece_thickness(&model->pieces[link->piece_b]);
+		}
+		times = thickness / model->settings.nails_reference_thickness;
+		times = times < 1.0f ? 1.0f : times > model->settings.nails_most ? model->settings.nails_most : times;
+		limits->pull *= times;
+		limits->slide *= times;
+		limits->cantilever *= times;
+		limits->give *= sqrtf(times);
 	}
 	if (link->type == WRECK_LINK_FIBER || link->type == WRECK_LINK_KNOT)
 	{

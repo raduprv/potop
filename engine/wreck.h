@@ -184,6 +184,16 @@ typedef struct
 	float fire_catch_seconds;          // how long a slice right at a burning one takes to catch fire
 	float fire_cool_seconds;           // how long a slice that almost caught takes to cool off again
 	wreck_link_settings_t links[WRECK_LINK_TYPE_COUNT];
+	// Nails between thick pieces hold more ([nails] reference_thickness,
+	// most): what a nailed link bears pulled, from the side and as a
+	// cantilever is its numbers times the thinner piece's thickness over
+	// nails_reference_thickness, no less than once and no more than
+	// nails_most times (a piece's thickness: the least of its three sizes,
+	// a log's its diameter; the thinner piece: the one with the lesser).
+	// A frame's joints are then not a board's nails. Its give grows by the
+	// square root of that. nails_most 1: all nailed links alike
+	float nails_reference_thickness;
+	float nails_most;
 	// Of what the wood itself would bear there, what a fiber link and a
 	// knot bear (1: all of it). In the ini: [fiber] share, [knot] share.
 	float fiber_share;

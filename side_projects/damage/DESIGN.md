@@ -1102,3 +1102,25 @@ when depends on when the thread is done: the bench keeps it off.
 6. The notched corner link and explosions. **Done** (above).
 
 Radu tests each step himself before the next is started.
+
+## Nails between thick pieces
+
+Every nailed link bore the same whatever it joined: 1000 N pulled, over
+2 cm, some 20 J to break. A frame's joints, beam to beam, then broke as a
+board's nails do, and a small blast under a floor took dozens of them.
+
+A nailed link's pull, slide and cantilever are now its numbers times
+`thickness / reference_thickness`, no less than once and no more than
+`most` times (`[nails] reference_thickness = 0.03`, `most = 6`), where
+the thickness is the thinner piece's: the least of a piece's three sizes
+(a log's: its diameter), the lesser of the two pieces'. Its give grows by
+the square root of that: a joint through thick wood comes apart over
+more than a board's nails do, but not six times more; the work to break
+it is then that to the power 1.5. All of it in `link_limits`, so the
+support pass, the shocks and the blasts see the same link. `most = 1`:
+as before, to the bit (the bench's checksums are the old ones).
+
+In the bench's house, ten frames after a blast inside it: of strength 40,
+2 links hurt and none broken where 51 were hurt; of 80, 2 broken where
+21 were. Of 150, more break than before (107 for 84): the frame holding,
+the boards on it take what it does not give way to.
