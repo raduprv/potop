@@ -122,12 +122,12 @@ static void add_box(making_t *making, wreck_material_t material, float size_x, f
 }
 
 // A lamp hung from a beam (its bottom at ceiling) on a rod this long, a
-// hair into both: a small glass box giving light in the game, small enough
-// to be within the light's glowing core ([lamps] light_core in
-// data/wreck.ini: 0.09 m)
+// hair into both: a glass box giving light in the game, as big as the
+// light's glowing core ([lamps] light_core in data/wreck.ini: 0.09 m), what
+// a stone hits there (the game draws it lost within the glow: wrecks.c)
 static void hang_lamp(making_t *making, float x, float z, float ceiling, float rod)
 {
-	const float lamp = 0.08f;
+	const float lamp = 0.18f;
 
 	add_box(making, WRECK_MATERIAL_WOOD, 0.04f, rod + 0.01f, 0.04f, x, ceiling - 0.5f * rod + 0.005f, z);
 	add_box(making, WRECK_MATERIAL_GLASS, lamp, lamp, lamp, x, ceiling - rod - 0.5f * lamp + 0.005f, z);

@@ -502,6 +502,11 @@ static int piece_column(const wrecks_building_t *building, const wreck_piece_t *
 	return building->columns[wreck_file_piece_look(piece->color) == 1 ? WRECKS_COLUMN_WOOD_SECOND : WRECKS_COLUMN_WOOD];
 }
 
+// A lamp piece's half size as drawn at most: the piece is what is hit, as
+// big as its light's glowing core ([lamps] light_core), the little box drawn
+// lost within it (the lights find only objects with a model)
+#define LAMP_DRAWN_HALF_METERS 0.01f
+
 // Which of a door's or a window's broad faces is outside (lit at night):
 // wreck_mesh_outside; 0 for a piece without a cell
 static int piece_outside(const wrecks_building_t *building, int piece)
@@ -531,6 +536,14 @@ static int piece_type(wrecks_t *wrecks, objects_t *objects, const wreck_piece_t 
 		else
 		{
 			half[piece->whole_axis] = drawn;
+		}
+	}
+	// (a lamp: hit as big as its light's glowing core, drawn hidden within it)
+	if (lamp)
+	{
+		for (int k = 0; k < 3; k++)
+		{
+			half[k] = SDL_min(half[k], LAMP_DRAWN_HALF_METERS);
 		}
 	}
 	wreck_mesh_key(piece, half, log_half_length, cell, outside, column, key, sizeof(key));
