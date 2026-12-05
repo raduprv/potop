@@ -2838,7 +2838,7 @@ void wrecks_foresee(wrecks_t *wrecks, b3WorldId world, objects_t *objects, const
 	float mass;
 	float end[3];
 
-	if (!b3Body_IsValid(body))
+	if (wrecks->foresee_off || !b3Body_IsValid(body))
 	{
 		return;
 	}

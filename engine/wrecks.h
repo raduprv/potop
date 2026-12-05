@@ -313,6 +313,9 @@ typedef struct wrecks_s
 	// plant's (a felled tree lies outside where it stood)
 	float rest_freeze;
 	float thaw_push;
+	// wrecks_foresee does nothing while this is set (the console's wreck
+	// foresee off): an object is then replaced by its wreck only when hit
+	bool foresee_off;
 	// [death], for the files that do not say: remains, below
 	int death_remains;
 	float death_below;

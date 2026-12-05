@@ -964,7 +964,7 @@ void console_run_command(console_t *console, potop_t *potop, const char *line, c
 
 		if (!has_first)
 		{
-			SDL_Log("wreck <name> | clear | ball | blast [kg] | stats | values [part]  (data/wrecks/NAME.wreck, where the middle of the screen looks at the ground)");
+			SDL_Log("wreck <name> | clear | ball | blast [kg] | stats | values [part] | foresee [on|off]  (data/wrecks/NAME.wreck, where the middle of the screen looks at the ground)");
 			return;
 		}
 		if (SDL_strcmp(first, "clear") == 0)
@@ -979,6 +979,17 @@ void console_run_command(console_t *console, potop_t *potop, const char *line, c
 		if (SDL_strcmp(first, "stats") == 0)
 		{
 			wrecks_log_stats(&potop->world.wrecks);
+			return;
+		}
+		// Looking ahead of a thrown thing for the objects it will hit, to
+		// put up their wrecks before it lands (wrecks_foresee)
+		if (SDL_strcmp(first, "foresee") == 0)
+		{
+			if (has_second)
+			{
+				potop->world.wrecks.foresee_off = SDL_strcmp(second, "off") == 0 || SDL_strcmp(second, "0") == 0;
+			}
+			SDL_Log("Wrecks: looking ahead of what is thrown is %s", potop->world.wrecks.foresee_off ? "off" : "on");
 			return;
 		}
 		if (SDL_strcmp(first, "values") == 0)
