@@ -97,14 +97,52 @@ static void draw_tile(texel_t *texels, int size, float meters_across, float mete
 	float pixel_up = meters_up / (float)size;
 	float orientation = 0.0f;
 
-	// (its height a plane over across and up, through three of its corners)
+	// (its height a plane over across and up, through three of its corners
+	// spread as wide as they go: the first, the farthest from it, and the
+	// one making the largest triangle with them; a shingle's corners are
+	// mostly on one straight edge)
 	{
 		const float *a = corners[0];
-		const float *b = corners[count / 3];
-		const float *c = corners[(2 * count) / 3];
-		float e1[3] = { b[0] - a[0], b[1] - a[1], b[2] - a[2] };
-		float e2[3] = { c[0] - a[0], c[1] - a[1], c[2] - a[2] };
-		float normal[3] = { e1[1] * e2[2] - e1[2] * e2[1], e1[2] * e2[0] - e1[0] * e2[2], e1[0] * e2[1] - e1[1] * e2[0] };
+		const float *b = corners[1];
+		const float *c = corners[2];
+		float e1[3];
+		float e2[3];
+		float normal[3];
+		float farthest = -1.0f;
+		float widest = -1.0f;
+
+		for (int k = 1; k < count; k++)
+		{
+			float d[3] = { corners[k][0] - a[0], corners[k][1] - a[1], corners[k][2] - a[2] };
+			float length = d[0] * d[0] + d[1] * d[1] + d[2] * d[2];
+
+			if (length > farthest)
+			{
+				farthest = length;
+				b = corners[k];
+			}
+		}
+		e1[0] = b[0] - a[0];
+		e1[1] = b[1] - a[1];
+		e1[2] = b[2] - a[2];
+		for (int k = 1; k < count; k++)
+		{
+			float d[3] = { corners[k][0] - a[0], corners[k][1] - a[1], corners[k][2] - a[2] };
+			float area[3] = { e1[1] * d[2] - e1[2] * d[1], e1[2] * d[0] - e1[0] * d[2], e1[0] * d[1] - e1[1] * d[0] };
+			float size = area[0] * area[0] + area[1] * area[1] + area[2] * area[2];
+
+			if (size > widest)
+			{
+				widest = size;
+				c = corners[k];
+			}
+		}
+		e2[0] = c[0] - a[0];
+		e2[1] = c[1] - a[1];
+		e2[2] = c[2] - a[2];
+		normal[0] = e1[1] * e2[2] - e1[2] * e2[1];
+		normal[1] = e1[2] * e2[0] - e1[0] * e2[2];
+		normal[2] = e1[0] * e2[1] - e1[1] * e2[0];
 
 		plane[0] = -normal[0] / normal[2];
 		plane[1] = -normal[1] / normal[2];
