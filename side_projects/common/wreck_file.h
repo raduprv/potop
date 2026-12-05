@@ -126,6 +126,7 @@ typedef struct
 	int piece;                         // numbered as in the file
 	float cell[4];                     // u0 v0 u1 v1 (all 0: none, a lamp without one)
 	bool lamp;                         // ", lamp": it gives light (engine/wrecks.c: [lamps] in wreck.ini), while it lasts
+	float position[3];                 // where it is in the file (meters from the foot, before any turn or scale)
 } wreck_file_detail_t;
 
 // What is left of the thing once it is dead ([death] remains; who uses

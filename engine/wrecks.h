@@ -227,6 +227,7 @@ typedef struct wrecks_s
 	int columns[WRECKS_COLUMN_ROLES];
 	float board_gap;                            // [looks]: meters between two boards side by side as drawn (each drawn half that smaller all round)
 	light_source_t lamp_light;                  // [lamps] (light_source.h's keys): the light a building's lamp piece gives (lights.h)
+	int lamped_type_count;                      // the object types when their lamps were last found (wrecks.c's lamp_types)
 	// [cuts]: a cut piece of a board or a beam is drawn at its length
 	// rounded down to step_meters (shorter: never in what it touches), and
 	// not at all under vanish_meters long (the physics keeps its exact

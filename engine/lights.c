@@ -234,6 +234,7 @@ void lights_destroy(lights_t *lights)
 	}
 	SDL_free(lights->lit_objects);
 	SDL_free(lights->window_objects);
+	SDL_free(lights->lamped_objects);
 	if (bound_lights == lights)
 	{
 		bound_lights = NULL;
@@ -536,6 +537,10 @@ static bool scan_one(const objects_t *objects, int i, void *user)
 	{
 		push_index(&lights->lit_objects, &lights->lit_object_count, &lights->lit_object_capacity, i);
 	}
+	if (objects->types.types[instance->type].lamp_count > 0 && light_source_gives_light(&objects->types.types[instance->type].lamp_light))
+	{
+		push_index(&lights->lamped_objects, &lights->lamped_object_count, &lights->lamped_object_capacity, i);
+	}
 	return true;
 }
 
@@ -543,6 +548,7 @@ static void scan_objects(lights_t *lights, const objects_t *objects, const float
 {
 	lights->window_object_count = 0;
 	lights->lit_object_count = 0;
+	lights->lamped_object_count = 0;
 	objects_visit_circle(objects, eye[0], eye[2], LIGHTS_FAR_METERS + OBJECT_SCAN_MARGIN_METERS, scan_one, lights);
 }
 
@@ -948,6 +954,54 @@ void lights_update(lights_t *lights, const particles_t *particles, const objects
 				}
 				gather(gathered, &count, capacity, &type->light, position, NULL, intensity_scale, core_scale, (float)(index % 89) * 0.53f, eye,
 					seconds, &lights->dropped);
+			}
+		}
+		// A breakable building's lamps while it stands whole (its wreck's
+		// pieces give them once it is one: wrecks.c)
+		if (objects != NULL && !objects->hidden)
+		{
+			for (int i = 0; i < lights->lamped_object_count; i++)
+			{
+				int index = lights->lamped_objects[i];
+				const object_instance_t *instance;
+				const object_type_t *type;
+				float turn[4];
+				float scale;
+
+				if (index >= objects->instance_count)
+				{
+					continue;
+				}
+				instance = &objects->instances[index];
+				type = &objects->types.types[instance->type];
+				if ((instance->state & OBJECT_STATE_DEAD) != 0 || type->lamp_count <= 0)
+				{
+					continue;
+				}
+				if (type->lamp_light.switched && !lamp_lit(lights, frame->darkness, (float)(index % 89) * 0.53f))
+				{
+					continue;
+				}
+				// (as wrecks_replace_plant puts its wreck: at its foot, turned
+				// by its yaw, as big as it is)
+				turn[0] = 0.0f;
+				turn[1] = SDL_sinf(0.5f * instance->yaw_radians);
+				turn[2] = 0.0f;
+				turn[3] = SDL_cosf(0.5f * instance->yaw_radians);
+				scale = instance->scale > 0.0f ? instance->scale : 1.0f;
+				for (int l = 0; l < type->lamp_count; l++)
+				{
+					const float local[3] = { type->lamps[l][0] * scale, type->lamps[l][1] * scale, type->lamps[l][2] * scale };
+					float turned[3];
+					float position[3];
+
+					quaternion_turn(turn, local, turned);
+					position[0] = instance->x + turned[0];
+					position[1] = instance->ground_height + instance->lift_meters + turned[1];
+					position[2] = instance->z + turned[2];
+					gather(gathered, &count, capacity, &type->lamp_light, position, NULL, intensity_scale, core_scale,
+						(float)((index * 7 + l) % 89) * 0.53f, eye, seconds, &lights->dropped);
+				}
 			}
 		}
 		// The houses' lit windows

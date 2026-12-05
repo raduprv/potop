@@ -1806,6 +1806,14 @@ static void update_looks(wrecks_t *wrecks, float step_seconds)
 		busy = wreck_model_is_busy(building->model);
 		if (busy || wrecks->blast_count > 0 || !building->watched_still)
 		{
+			// (a lamp broken: gone, no shards, its glass hidden within its glow)
+			for (int p = 0; p < building->placed_piece_count; p++)
+			{
+				if (building->piece_lamp[p])
+				{
+					fragments_forget(wrecks->fragments, b, p);
+				}
+			}
 			fragments_watch(wrecks->fragments, b, building->model, blasts, wrecks->blast_count, (const float (*)[4])building->cells,
 				building->placed_piece_count, &host);
 		}
@@ -2160,9 +2168,51 @@ static bool finite_pose(const b3Transform *transform)
 	return true;
 }
 
+// The types standing for a breakable building (object_type_t.wreck) told
+// where its lamps are (its file's pieces marked ", lamp") and the light
+// they give: the lights light them while it stands whole, its wreck's
+// pieces once it is one. Done again when the types change.
+static void lamp_types(wrecks_t *wrecks, objects_t *objects)
+{
+	wreck_file_detail_t *details = SDL_malloc(sizeof(wreck_file_detail_t) * WRECK_PIECES_MAX);
+
+	wrecks->lamped_type_count = objects->types.type_count;
+	for (int t = 0; t < objects->types.type_count && details != NULL; t++)
+	{
+		object_type_t *type = &objects->types.types[t];
+		char relative_path[OBJECT_TYPE_PATH_LENGTH];
+		char *text;
+		int detail_count;
+
+		type->lamp_count = 0;
+		if (type->wreck[0] == '\0')
+		{
+			continue;
+		}
+		SDL_snprintf(relative_path, sizeof(relative_path), "wrecks/%s.wreck", type->wreck);
+		text = file_io_load_data_file(relative_path, NULL);
+		detail_count = text != NULL ? wreck_file_read_details_text(text, details, WRECK_PIECES_MAX) : 0;
+		for (int d = 0; d < detail_count && type->lamp_count < OBJECT_TYPE_LAMPS_MAX; d++)
+		{
+			if (details[d].lamp)
+			{
+				SDL_memcpy(type->lamps[type->lamp_count++], details[d].position, sizeof(float[3]));
+			}
+		}
+		type->lamp_light = wrecks->lamp_light;
+		SDL_free(text);
+	}
+	SDL_free(details);
+}
+
 void wrecks_update_objects(wrecks_t *wrecks, objects_t *objects, const terrain_t *terrain)
 {
 	float map_meters = (float)terrain->size * terrain->cell_size_meters;
+
+	if (wrecks->lamped_type_count != objects->types.type_count)
+	{
+		lamp_types(wrecks, objects);
+	}
 
 	for (int b = 0; b < WRECKS_MAX; b++)
 	{

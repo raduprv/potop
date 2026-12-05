@@ -19,6 +19,7 @@
 #include "module_file.h"
 
 #define OBJECT_TYPE_NAME_LENGTH 48
+#define OBJECT_TYPE_LAMPS_MAX 16       // a breakable building's lamps lit while it stands whole (object_type_t.lamps)
 #define OBJECT_TYPE_PATH_LENGTH 128
 #define OBJECT_TYPES_MAX 4096
 // Types kept at the end for models made while the game runs (objects.h,
@@ -178,6 +179,12 @@ typedef struct
 	// wreck takes its place, as big and turned as it was (a tree from
 	// tools/potop_plant --wreck, its own mesh beside it)
 	char wreck[OBJECT_TYPE_NAME_LENGTH];
+	// Its wreck's lamps (its file's pieces marked ", lamp": wrecks.c fills
+	// these), where it gives lamp_light while it stands whole: meters from
+	// its foot (ground height plus lift), before its yaw and scale
+	float lamps[OBJECT_TYPE_LAMPS_MAX][3];
+	int lamp_count;
+	light_source_t lamp_light;
 	char damaged_model_path[OBJECT_TYPE_PATH_LENGTH];   // empty: none
 	char destroyed_model_path[OBJECT_TYPE_PATH_LENGTH];
 	int damaged_model;             // index into objects_t.models, -1 if none

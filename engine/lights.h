@@ -96,6 +96,11 @@ typedef struct
 	int *window_objects;
 	int window_object_count;
 	int window_object_capacity;
+	// The objects with lamps (breakable buildings standing whole: their
+	// types' lamps), found with them
+	int *lamped_objects;
+	int lamped_object_count;
+	int lamped_object_capacity;
 	double next_object_scan_seconds;
 	int scanned_instance_count;
 	placed_light_t placed[LIGHTS_PLACED_MAX];
