@@ -14,6 +14,11 @@
 #define BAKE_BEVEL_PIXELS 2            // a step's edge softened over this many pixels (its normals)
 #define BAKE_SHADE_PIXELS 16           // what lies lower than what is this near is shaded (nearer more)
 #define BAKE_SHADE_MOST 0.55f          // by at most this much (ambient occlusion, a step's height down)
+
+// How much the baked normals are made more of than they are (the steps'
+// and the pictures' both), per kind: the tiles', the shingles' (flat, thin:
+// they show little from afar as they are)
+static const float BAKE_NORMAL_STRENGTH[2] = { 1.0f, 2.0f };
 #define BAKE_COLOR_SHADE 0.5f          // and its color darkened by this share of it
 
 typedef struct
@@ -453,8 +458,8 @@ bool wb_tile_rows_bake(const char *data_directory, const roof_tiles_settings_t *
 			detail_up = detail[1] / detail[2];
 			// (green up the slope: the bitangent, the normal crossed with
 			// the tangent across, prop_body.glsl)
-			n[0] = -slope_across + detail_across;
-			n[1] = -slope_up + detail_up;
+			n[0] = BAKE_NORMAL_STRENGTH[which] * (-slope_across + detail_across);
+			n[1] = BAKE_NORMAL_STRENGTH[which] * (-slope_up + detail_up);
 			n[2] = 1.0f;
 			length = sqrtf(n[0] * n[0] + n[1] * n[1] + n[2] * n[2]);
 			normal[4 * i] = to_byte(n[0] / length * 0.5f + 0.5f);
