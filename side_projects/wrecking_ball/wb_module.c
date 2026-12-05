@@ -3881,6 +3881,9 @@ static void make_tile_test(making_t *making)
 #define INN2_UPPER_STOREY 2.4f
 #define INN2_JOIST 0.2f                // the upper floor's joists' depth
 #define INN2_PLANK 0.04f               // its planks' thickness (CLAD_WIDTH wide)
+#define INN2_TRIMMER_JOIST 10          // the whole joist on the stairwell's west side (x = 1.25)
+#define INN2_STAIRWELL_X 1.31f         // that joist's east face: the stairwell's west edge
+#define INN2_HEADER_Z -2.25f           // the stairwell header's middle (the well from it to the back wall)
 
 // Where a wall's posts stand, as board_clad_wall puts them: the bays' ends
 // (but those inside a door's reach) and a door's either side; sorted
@@ -4054,16 +4057,30 @@ static void make_plastered_inn(making_t *making)
 		{
 			float reach = line_z + 0.5f * FRAME_TIMBER;
 
+			// (over the stairwell, at the back: the joist stops a hair into
+			// the header)
+			if (half < 0 && joist > INN2_TRIMMER_JOIST && joist < 16)
+			{
+				reach = -INN2_HEADER_Z - 0.5f * FRAME_TIMBER + 0.01f;
+			}
 			add_box(making, WRECK_MATERIAL_WOOD, width, INN2_JOIST, reach, x, plate_top + 0.5f * INN2_JOIST, half * 0.5f * reach);
 		}
+	}
+	// The stairwell header: across from the trimmer joist to the end one, a
+	// hair into both, holding the joists cut short over the stairs
+	{
+		float from = INN2_STAIRWELL_X - 0.01f;
+		float to = line_x - 0.5f * FRAME_TIMBER + 0.01f;
+
+		add_box(making, WRECK_MATERIAL_WOOD, to - from, INN2_JOIST, FRAME_TIMBER, 0.5f * (from + to), plate_top + 0.5f * INN2_JOIST, INN2_HEADER_Z);
 	}
 	inside_first = making->draft->count;
 	for (int row = 0; row < 29; row++)
 	{
 		float z = -line_z - 0.5f * FRAME_TIMBER + (row + 0.5f) * CLAD_WIDTH;
-		// (over the stairs, at the back: the row stops short of them)
-		bool stairs = z < -2.25f;
-		float to = stairs ? 1.5f : line_x + 0.5f * FRAME_TIMBER;
+		// (over the stairwell, at the back: the row stops at the trimmer)
+		bool stairs = z < INN2_HEADER_Z;
+		float to = stairs ? INN2_STAIRWELL_X : line_x + 0.5f * FRAME_TIMBER;
 		float from = -line_x - 0.5f * FRAME_TIMBER;
 		int pieces = stairs ? 2 : 3;
 
@@ -4074,31 +4091,38 @@ static void make_plastered_inn(making_t *making)
 			add_box(making, WRECK_MATERIAL_WOOD, length, INN2_PLANK, CLAD_WIDTH, from + (piece + 0.5f) * length, joist_top + 0.5f * INN2_PLANK, z);
 		}
 	}
-	// The stairs: two stringers from the floor up to against a joist, treads
-	// between them (a hair into them)
+	// The stairs: up from the east end towards the trimmer joist, arriving at
+	// the upper floor. Two stringers, from just off the ground to against the
+	// trimmer, their top corner flush with the floor; treads between them (a
+	// hair into them), every riser the same, the last one onto the floor.
 	{
 		const float side[3] = { 0.0f, 0.0f, 1.0f };
-		const float foot_x = 0.0f;
-		const float top_x = 4.2f;
-		const int treads = 13;
-		float rise = (plate_top - plinth) / (treads + 1);
-		float run = (top_x - foot_x) / (treads + 1);
+		const int risers = 15;
+		const float run = 0.235f;
+		const float below_treads = 0.09f;
+		float top_x = INN2_STAIRWELL_X;
+		float foot_x = top_x + risers * run;
+		float rise = (floor_top - plinth) / risers;
+		float slope = rise / run;
 
 		for (int stringer = 0; stringer < 2; stringer++)
 		{
-			float z = stringer == 0 ? -3.2f : -2.3f;
-			const float from[3] = { foot_x, plinth + 0.12f, z };
-			const float to[3] = { top_x, plate_top - 0.12f, z };
+			float z = stringer == 0 ? -3.2f : -2.4f;
+			// (the line under the tread tops, from where it clears the
+			// ground to the trimmer)
+			float start_x = foot_x - (0.12f + below_treads) / slope;
+			const float from[3] = { start_x, plinth + 0.12f, z };
+			const float to[3] = { top_x - 0.01f, floor_top - below_treads, z };
 
 			// (8 cm thick: a beam, the treads nailed to it)
 			add_beam(making, WRECK_MATERIAL_WOOD, from, to, 0.24f, 0.08f, side);
 		}
-		for (int tread = 0; tread < treads; tread++)
+		for (int tread = 0; tread < risers - 1; tread++)
 		{
-			float x = foot_x + (tread + 1) * run;
-			float y = plinth + (tread + 1) * rise + 0.12f;
+			float x = foot_x - (tread + 1) * run;
+			float y = plinth + (tread + 1) * rise - 0.02f;
 
-			add_box(making, WRECK_MATERIAL_WOOD, 0.26f, 0.04f, 0.84f, x, y, -2.75f);
+			add_box(making, WRECK_MATERIAL_WOOD, 0.26f, 0.04f, 0.74f, x, y, -2.8f);
 		}
 	}
 	// The taproom: the counter along the back, barrels by it, two tables
