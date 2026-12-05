@@ -78,6 +78,7 @@ layout(local_size_x = 256) in;
 #define DRAW_SHUFFLED 0x100u
 #define DRAW_POOLED 0x200u            // drawn from the shared buffers in the shadows (objects.c)
 #define DRAW_POOLED_CAMERA 0x400u     // ...and by the camera (a building's)
+#define DRAW_NO_SHADOW 0x800u         // casting no shadow (a window's glass): no instances in the shadow passes
 
 
 // A slot: x, y (origin), z, size; the rotation (four signed 16 bit
@@ -647,7 +648,7 @@ void main()
 				index_count = max(uint(float(index_count / 6u) * kept), 1u) * 6u;
 			}
 			arguments[word] = index_count;
-			arguments[word + 1u] = counts[3u * draw.x];
+			arguments[word + 1u] = pass_kind != PASS_CAMERA && (draw.w & DRAW_NO_SHADOW) != 0u ? 0u : counts[3u * draw.x];
 			arguments[word + 2u] = draw.z;
 			arguments[word + 3u] = 0u;
 			arguments[word + 4u] = counts[3u * draw.x + 2u];

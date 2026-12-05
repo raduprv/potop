@@ -47,6 +47,7 @@ typedef struct
 	bool alpha_tested;             // leaves and such: cut out by alpha, drawn two sided
 	bool double_sided;             // OBJECT_MATERIAL_DOUBLE_SIDED (a building's cut out details without it: one sided)
 	bool deciduous;                // OBJECT_MATERIAL_DECIDUOUS: its green reddens in the autumn, gone in the winter
+	bool no_shadow;                // OBJECT_MATERIAL_NO_SHADOW: not in the shadow maps (a window's glass)
 	bool solid;                    // in the collision shape (not alpha tested nor OBJECT_MATERIAL_PASSABLE)
 	bool lighting_normals;         // OBJECT_MATERIAL_LIGHTING_NORMALS: not turned round on a face's back
 	bool triplanar;                // OBJECT_MATERIAL_TRIPLANAR: its textures from the sides, triplanar_meters a repeat

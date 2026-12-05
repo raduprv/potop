@@ -3366,6 +3366,9 @@ static const float lod_base_pixels[3] = { 300.0f, 120.0f, 50.0f };
 #define DRAW_POOLED 0x200u
 // ...and in the camera's pass (a building's opaque material)
 #define DRAW_POOLED_CAMERA 0x400u
+// ...casting no shadow (OBJECT_MATERIAL_NO_SHADOW): none of it drawn in the
+// shadow passes (objects_cull.comp gives it no instances there)
+#define DRAW_NO_SHADOW 0x800u
 // How far apart the trees are in the autumn (plant.glsl)
 #define PLANT_AUTUMN_SPREAD 0.12f
 
@@ -3952,7 +3955,8 @@ static bool upload_tables(objects_t *objects)
 					draws[4 * objects->draw_count + 3] = (uint32_t)level | (material->shuffled ? DRAW_SHUFFLED : 0u)
 						| (pooled && draw_batched_in_shadows(model, material) ? DRAW_POOLED : 0u)
 						| (pooled && draw_batched_in_shadows(model, material) && model_pooled_building(model) && objects->pool_weathering_buffer != NULL
-							&& building_material(objects, model, material) ? DRAW_POOLED_CAMERA : 0u);
+							&& building_material(objects, model, material) ? DRAW_POOLED_CAMERA : 0u)
+						| (material->no_shadow ? DRAW_NO_SHADOW : 0u);
 					objects->draw_models[objects->draw_count] = m;
 					objects->draw_materials[objects->draw_count] = k;
 					objects->draw_levels[objects->draw_count] = level;

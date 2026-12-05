@@ -1313,6 +1313,7 @@ static bool load_pobj(object_model_t *model, const char *relative_path, object_t
 		material->alpha_tested = (source->flags & OBJECT_MATERIAL_ALPHA_TESTED) != 0;
 		material->double_sided = (source->flags & OBJECT_MATERIAL_DOUBLE_SIDED) != 0;
 		material->deciduous = (source->flags & OBJECT_MATERIAL_DECIDUOUS) != 0;
+		material->no_shadow = (source->flags & OBJECT_MATERIAL_NO_SHADOW) != 0;
 		material->solid = (source->flags & (OBJECT_MATERIAL_ALPHA_TESTED | OBJECT_MATERIAL_PASSABLE)) == 0;
 		material->collision_only = (source->flags & OBJECT_MATERIAL_COLLISION_ONLY) != 0;
 		material->solid = material->solid || material->collision_only;

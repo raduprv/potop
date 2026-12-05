@@ -366,8 +366,8 @@ void wreck_mesh_key(const wreck_piece_t *piece, const float half[3], float log_h
 	}
 	else if (cell != NULL)
 	{
-		SDL_snprintf(key, key_size, "wreck:detail:%.3f:%.3f:%.3f:%.4f:%.4f", (double)half[0], (double)half[1], (double)half[2], (double)cell[0],
-			(double)cell[1]);
+		SDL_snprintf(key, key_size, "wreck:detail:%s:%.3f:%.3f:%.3f:%.4f:%.4f", WRECK_MESH_MATERIAL_NAMES[piece->material], (double)half[0],
+			(double)half[1], (double)half[2], (double)cell[0], (double)cell[1]);
 	}
 	else
 	{

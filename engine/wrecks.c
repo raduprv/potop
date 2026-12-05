@@ -520,6 +520,8 @@ static int piece_type(wrecks_t *wrecks, objects_t *objects, const wreck_piece_t 
 	// (a log, a felled tree's, cut anywhere: a model of its own each time,
 	// not in the shared buffers, which would be made again for each)
 	material.aged = piece->shape != WRECK_PIECE_LOG;
+	// (glass, a window's: no shadow, the sun through it onto the floor)
+	material.no_shadow = piece->material == WRECK_MATERIAL_GLASS;
 	type = objects_procedural_type(objects, key, mesh.vertices, mesh.tangents, (uint32_t)mesh.vertex_count, mesh.indices,
 		(uint32_t)mesh.index_count, &material);
 	cache_type(wrecks, key, type);

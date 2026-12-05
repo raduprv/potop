@@ -166,6 +166,9 @@
 // reddens in the autumn and is gone over the winter, its brown (the vines)
 // stays (object.frag, by the month)
 #define OBJECT_MATERIAL_DECIDUOUS 4096u
+// Casts no shadow: a window's glass (the sun through it onto the floor
+// within; objects_cull.comp leaves it out of the shadow maps)
+#define OBJECT_MATERIAL_NO_SHADOW 8192u
 
 // texture kinds
 #define OBJECT_TEXTURE_COLOR 0u           // sRGB

@@ -32,6 +32,7 @@ typedef enum
 	SHELL_STONE,
 	SHELL_GLASS,
 	SHELL_DETAILS,
+	SHELL_WINDOWS,                     // the details' pictures on glass: casting no shadow (the sun through them onto the floor)
 	SHELL_PLASTER,
 	SHELL_TILES,
 	SHELL_SHINGLES,
@@ -40,7 +41,7 @@ typedef enum
 	SHELL_MATERIALS
 } shell_material_t;
 
-static const char *const SHELL_MATERIAL_NAMES[SHELL_MATERIALS] = { "wood", "stone", "glass", "details", "plaster", "tiles", "shingles", "ridge",
+static const char *const SHELL_MATERIAL_NAMES[SHELL_MATERIALS] = { "wood", "stone", "glass", "details", "windows", "plaster", "tiles", "shingles", "ridge",
 	"collision" };
 
 // The pictures the game puts on its plaster and tiles (wreck_looks.c), and
@@ -337,7 +338,7 @@ static void add_piece(shell_t *shell, const wreck_model_t *model, int piece_inde
 	}
 	if (cell != NULL)
 	{
-		shell->adding_material = SHELL_DETAILS;
+		shell->adding_material = piece->material == WRECK_MATERIAL_GLASS ? SHELL_WINDOWS : SHELL_DETAILS;
 	}
 	else if (piece->material == WRECK_MATERIAL_WOOD)
 	{
@@ -1022,6 +1023,7 @@ static void material_textures(const shell_settings_t *settings, int material, co
 	case SHELL_GLASS:
 		return;
 	case SHELL_DETAILS:
+	case SHELL_WINDOWS:
 		SDL_memcpy(textures, DETAIL_TEXTURES, sizeof(DETAIL_TEXTURES));
 		return;
 	case SHELL_PLASTER:
@@ -1120,6 +1122,12 @@ static bool write_file(const char *path, const shell_settings_t *settings, const
 		else
 		{
 			material.flags = OBJECT_MATERIAL_PASSABLE | OBJECT_MATERIAL_AGED;
+		}
+		// (glass, a window's: no shadow, the sun through it onto the floor,
+		// as the game's pieces)
+		if (m == SHELL_GLASS || m == SHELL_WINDOWS)
+		{
+			material.flags |= OBJECT_MATERIAL_NO_SHADOW;
 		}
 		// (a factor on white where there is no picture: the game's glass,
 		// as its pieces' plain color)
