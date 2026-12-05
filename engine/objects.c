@@ -336,7 +336,7 @@ static SDL_GPUGraphicsPipeline *create_building_pipeline(void)
 		info.vertex_buffers = building_vertex_buffers;
 		info.vertex_buffer_count = 4;
 		info.vertex_attributes = building_vertex_attributes;
-		info.vertex_attribute_count = 9;
+		info.vertex_attribute_count = SDL_arraysize(building_vertex_attributes);
 		info.cull = SDL_GPU_CULLMODE_BACK;
 		info.depth_test = true;
 		info.depth_write = true;
