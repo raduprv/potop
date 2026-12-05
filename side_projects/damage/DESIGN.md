@@ -1145,6 +1145,13 @@ of the overlap. Each of them has its own slice of the rectangle
 - what bears by the link (nails, notches) grows with the joint's length:
   a 6 m board nailed along a beam holds six times a 1 m one.
 
+Pieces that meet askew (rafters at the ridge, a rafter over the gable's
+logs) have a contact rectangle far longer than where they touch: it is
+the overlap of what they reach, not of what they are. The links are
+spread only along as much of the line through the given link as is in
+both pieces (`clip_to_piece`); without that they were put in the air
+beside the pieces, and a cut left the wrong half hanging from them.
+
 Grown wood's links (fiber, knot) are left alone: they join end to end.
 The links added come after all the links given, so the builder's link
 indices stay what they were.

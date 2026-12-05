@@ -87,6 +87,7 @@ static double debug_now(void)
 // it, with at most this many of its body's contacts
 #define BEND_SLICES 32
 // Where two pieces touch is never taken as narrower than twice this
+#define LINK_SPREAD_SLACK_METERS 0.02f     // spread_links: a link no farther out of its pieces than this
 #define CONTACT_HALF_WIDTH_MIN 0.005f
 // The frame the links of a dropped piece are marked as broken at
 #define DROPPED_LINK_FRAME -1000000
@@ -1241,6 +1242,45 @@ static void list_piece_links(wreck_model_t *model)
 
 static void measure_grown_sides(wreck_model_t *model);
 
+// How much of a line (from, along; between low and high) is in a piece,
+// or no farther out of it than from itself is and a little more: for
+// pieces that meet askew (rafters at the ridge, a brace on a post) the
+// rectangle measure_contact finds is far longer than where they touch.
+static void clip_to_piece(const wreck_piece_t *piece, b3Vec3 from, b3Vec3 along, float *low, float *high)
+{
+	b3Vec3 own_from = b3InvRotateVector(piece->local.q, b3Sub(from, piece->local.p));
+	b3Vec3 own_along = b3InvRotateVector(piece->local.q, along);
+	float starts[3] = { own_from.x, own_from.y, own_from.z };
+	float steps[3] = { own_along.x, own_along.y, own_along.z };
+	float half_sizes[3];
+	int k;
+
+	piece_half_sizes(piece, half_sizes);
+	for (k = 0; k < 3; k++)
+	{
+		float reach = half_sizes[k] > fabsf(starts[k]) ? half_sizes[k] : fabsf(starts[k]);
+		float first;
+		float last;
+
+		reach += LINK_SPREAD_SLACK_METERS;
+		if (fabsf(steps[k]) < 1e-5f)
+		{
+			continue;
+		}
+		first = (-reach - starts[k]) / steps[k];
+		last = (reach - starts[k]) / steps[k];
+		if (first > last)
+		{
+			float swapped = first;
+
+			first = last;
+			last = swapped;
+		}
+		*low = first > *low ? first : *low;
+		*high = last < *high ? last : *high;
+	}
+}
+
 // The links of long joints spread along them (settings.link_span): each
 // such link becomes the first of as many as the joint is long over the
 // span, the rest added after all the links given, evenly along the joint
@@ -1263,6 +1303,8 @@ static void spread_links(wreck_model_t *model)
 		b3Vec3 along;
 		b3Vec3 middle;
 		float half_length;
+		float low;
+		float high;
 		int axis;
 		int count;
 		int j;
@@ -1274,14 +1316,23 @@ static void spread_links(wreck_model_t *model)
 		measure_contact(model, &whole, centers);
 		axis = whole.contact_half_widths[1] > whole.contact_half_widths[0] ? 1 : 0;
 		half_length = whole.contact_half_widths[axis];
+		along = axis == 0 ? whole.contact_direction : b3Cross(whole.local_normal, whole.contact_direction);
+		// (only as far as the line through the link's point is in both)
+		low = centers[axis] - half_length;
+		high = centers[axis] + half_length;
+		clip_to_piece(&model->pieces[whole.piece_a], whole.local_point, along, &low, &high);
+		if (whole.piece_b != WRECK_GROUND)
+		{
+			clip_to_piece(&model->pieces[whole.piece_b], whole.local_point, along, &low, &high);
+		}
+		half_length = 0.5f * (high - low);
 		count = (int)(2.0f * half_length / span + 0.5f);
 		// (No room for them all: left as it was given)
 		if (count < 2 || model->link_count + count - 1 > WRECK_LINKS_MAX)
 		{
 			continue;
 		}
-		along = axis == 0 ? whole.contact_direction : b3Cross(whole.local_normal, whole.contact_direction);
-		middle = b3Add(whole.local_point, b3MulSV(centers[axis], along));
+		middle = b3Add(whole.local_point, b3MulSV(0.5f * (low + high), along));
 		for (j = 0; j < count; j++)
 		{
 			wreck_link_t *link = j == 0 ? &model->links[i] : &model->links[model->link_count++];
