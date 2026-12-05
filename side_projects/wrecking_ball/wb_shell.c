@@ -322,6 +322,7 @@ static void add_piece(shell_t *shell, const wreck_model_t *model, int piece_inde
 		: shell->settings.columns[wreck_file_piece_look(piece->color) == 1 ? COLUMN_WOOD_SECOND : COLUMN_WOOD];
 	static wreck_mesh_t mesh;
 	float shift[2] = { 0.0f, 0.0f };
+	int outside = 0;
 
 	shell->adding_minor = false;
 	shell->adding_sheet = false;
@@ -348,7 +349,16 @@ static void add_piece(shell_t *shell, const wreck_model_t *model, int piece_inde
 	{
 		shell->adding_material = piece->material == WRECK_MATERIAL_BRICK ? SHELL_STONE : SHELL_GLASS;
 	}
-	wreck_mesh_piece(&mesh, piece, half, piece->half_length, cell, column, shell->settings.board_gap);
+	// (a door's or a window's face looking in not glowing at night, as the
+	// game's: wrecks.c's piece_outside)
+	if (cell != NULL)
+	{
+		float center[3];
+
+		wreck_mesh_center(model->pieces, model->piece_count, center);
+		outside = wreck_mesh_outside(piece, center);
+	}
+	wreck_mesh_piece(&mesh, piece, half, piece->half_length, cell, outside, column, shell->settings.board_gap);
 	// (its own place on the atlas, as the game moves it there: its number's)
 	if (cell == NULL)
 	{

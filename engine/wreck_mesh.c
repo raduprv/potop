@@ -290,7 +290,7 @@ static void make_log(mesh_out_t *out, float radius_start, float radius_end, floa
 // (u0 v0 u1 v1) over each broad face, seen from outside, its top up the
 // box's own y (or its longer side, a box thinnest along y), a sliver of
 // the cell's edge on the narrow faces (WreckingBall's plaster.vert)
-static void make_detail_box(mesh_out_t *out, const float half[3], const float cell[4])
+static void make_detail_box(mesh_out_t *out, const float half[3], const float cell[4], int outside)
 {
 	int thinnest = half[0] < half[1] ? (half[0] < half[2] ? 0 : 2) : (half[1] < half[2] ? 1 : 2);
 	int up = thinnest != 1 ? 1 : (half[0] >= half[2] ? 0 : 2);
@@ -344,8 +344,11 @@ static void make_detail_box(mesh_out_t *out, const float half[3], const float ce
 					side = 0.015f;
 					down = axis == up ? 0.5f + 0.5f * corners[c][across] / half[across] : down;
 				}
-				add_vertex(out, corners[c], normal, cell[0] + side * (cell[2] - cell[0]), cell[1] + down * (cell[3] - cell[1]),
-					axis == thinnest ? across_axis : tangent);
+				// (the face looking in, or a narrow one: no glow at night,
+				// WRECK_MESH_UNLIT across)
+				add_vertex(out, corners[c], normal,
+					cell[0] + side * (cell[2] - cell[0]) + (outside != 0 && (axis != thinnest || sign != outside) ? WRECK_MESH_UNLIT : 0.0f),
+					cell[1] + down * (cell[3] - cell[1]), axis == thinnest ? across_axis : tangent);
 			}
 			add_triangle(out, first, first + 1, first + 2);
 			add_triangle(out, first, first + 2, first + 3);
@@ -356,7 +359,7 @@ static void make_detail_box(mesh_out_t *out, const float half[3], const float ce
 // The name of the model a piece is drawn with: its shape, material and
 // size as drawn (half, log_half_length), a door's or a window's cell, its
 // column
-void wreck_mesh_key(const wreck_piece_t *piece, const float half[3], float log_half_length, const float *cell, int column, char *key,
+void wreck_mesh_key(const wreck_piece_t *piece, const float half[3], float log_half_length, const float *cell, int outside, int column, char *key,
 	size_t key_size)
 {
 	if (piece->shape == WRECK_PIECE_LOG)
@@ -366,13 +369,54 @@ void wreck_mesh_key(const wreck_piece_t *piece, const float half[3], float log_h
 	}
 	else if (cell != NULL)
 	{
-		SDL_snprintf(key, key_size, "wreck:detail:%s:%.3f:%.3f:%.3f:%.4f:%.4f", WRECK_MESH_MATERIAL_NAMES[piece->material], (double)half[0],
-			(double)half[1], (double)half[2], (double)cell[0], (double)cell[1]);
+		SDL_snprintf(key, key_size, "wreck:detail:%s:%.3f:%.3f:%.3f:%.4f:%.4f:o%d", WRECK_MESH_MATERIAL_NAMES[piece->material], (double)half[0],
+			(double)half[1], (double)half[2], (double)cell[0], (double)cell[1], outside);
 	}
 	else
 	{
 		SDL_snprintf(key, key_size, "wreck:box:%s:%.3f:%.3f:%.3f:c%d", WRECK_MESH_MATERIAL_NAMES[piece->material], (double)half[0], (double)half[1],
 			(double)half[2], column);
+	}
+}
+
+int wreck_mesh_outside(const wreck_piece_t *piece, const float center[3])
+{
+	b3Vec3 axis = { 0.0f, 0.0f, 0.0f };
+	b3Vec3 away;
+	b3Vec3 turned;
+	const float half[3] = { piece->half_extents.x, piece->half_extents.y, piece->half_extents.z };
+	int thinnest = half[0] < half[1] ? (half[0] < half[2] ? 0 : 2) : (half[1] < half[2] ? 1 : 2);
+
+	if (piece->shape == WRECK_PIECE_LOG)
+	{
+		return 0;
+	}
+	(&axis.x)[thinnest] = 1.0f;
+	turned = b3RotateVector(piece->local.q, axis);
+	away.x = piece->local.p.x - center[0];
+	away.y = 0.0f;
+	away.z = piece->local.p.z - center[2];
+	return turned.x * away.x + turned.z * away.z >= 0.0f ? 1 : -1;
+}
+
+void wreck_mesh_center(const wreck_piece_t *pieces, int count, float center[3])
+{
+	float low[3] = { 0.0f, 0.0f, 0.0f };
+	float high[3] = { 0.0f, 0.0f, 0.0f };
+
+	for (int p = 0; p < count; p++)
+	{
+		const float at[3] = { pieces[p].local.p.x, pieces[p].local.p.y, pieces[p].local.p.z };
+
+		for (int k = 0; k < 3; k++)
+		{
+			low[k] = p == 0 ? at[k] : SDL_min(low[k], at[k]);
+			high[k] = p == 0 ? at[k] : SDL_max(high[k], at[k]);
+		}
+	}
+	for (int k = 0; k < 3; k++)
+	{
+		center[k] = 0.5f * (low[k] + high[k]);
 	}
 }
 
@@ -435,8 +479,8 @@ void wreck_mesh_unpack_shift(uint32_t shift, float uv[2])
 	uv[1] = (float)((shift >> 12) & 0xfffu) / 4096.0f;
 }
 
-void wreck_mesh_piece(wreck_mesh_t *mesh, const wreck_piece_t *piece, const float half[3], float log_half_length, const float *cell, int column,
-	float board_gap)
+void wreck_mesh_piece(wreck_mesh_t *mesh, const wreck_piece_t *piece, const float half[3], float log_half_length, const float *cell, int outside,
+	int column, float board_gap)
 {
 	bool timber = wreck_mesh_timber(piece);
 	mesh_out_t out = { mesh->vertices, mesh->tangents, mesh->indices, &mesh->vertex_count, &mesh->index_count, WRECK_MESH_VERTICES_MAX,
@@ -446,7 +490,7 @@ void wreck_mesh_piece(wreck_mesh_t *mesh, const wreck_piece_t *piece, const floa
 
 	mesh->vertex_count = 0;
 	mesh->index_count = 0;
-	wreck_mesh_key(piece, half, log_half_length, cell, column, key, sizeof(key));
+	wreck_mesh_key(piece, half, log_half_length, cell, outside, column, key, sizeof(key));
 	placing = key_placing(key, column);
 	// (at the left of the room: each piece moved across it by its own
 	// shift, wreck_mesh_piece_shift)
@@ -457,7 +501,7 @@ void wreck_mesh_piece(wreck_mesh_t *mesh, const wreck_piece_t *piece, const floa
 	}
 	else if (cell != NULL)
 	{
-		make_detail_box(&out, half, cell);
+		make_detail_box(&out, half, cell, outside);
 	}
 	else
 	{

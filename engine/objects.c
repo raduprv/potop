@@ -303,7 +303,7 @@ static const SDL_GPUVertexBufferDescription building_vertex_buffers[4] =
 	{ 2, sizeof(float) * 4, SDL_GPU_VERTEXINPUTRATE_VERTEX, 0 },
 	{ 3, sizeof(float) * 4, SDL_GPU_VERTEXINPUTRATE_VERTEX, 0 },  // object_file_weathering_vertex_t
 };
-static const SDL_GPUVertexAttribute building_vertex_attributes[10] =
+static const SDL_GPUVertexAttribute building_vertex_attributes[11] =
 {
 	{ 0, 0, SDL_GPU_VERTEXELEMENTFORMAT_FLOAT3, 0 },
 	{ 1, 0, SDL_GPU_VERTEXELEMENTFORMAT_FLOAT3, sizeof(float) * 3 },
@@ -315,6 +315,7 @@ static const SDL_GPUVertexAttribute building_vertex_attributes[10] =
 	{ 7, 3, SDL_GPU_VERTEXELEMENTFORMAT_FLOAT4, 0 },
 	{ 8, 1, SDL_GPU_VERTEXELEMENTFORMAT_FLOAT4, sizeof(float) * 11 }, // its model's look: age, its spread, lichen, moss (objects_cull.comp)
 	{ 9, 1, SDL_GPU_VERTEXELEMENTFORMAT_UINT, sizeof(float) * 15 },   // a breakable building piece's place on the wreck atlas (objects_cull.comp)
+	{ 10, 1, SDL_GPU_VERTEXELEMENTFORMAT_UINT, sizeof(float) * 9 },   // its emissive groups put out, the first word (objects_put_out)
 };
 
 // The buildings' pipeline (building.vert, building.frag: the props' shaders
@@ -1788,6 +1789,24 @@ bool objects_set_emissive(objects_t *objects, int instance_index, int group, boo
 		touch_slot(objects, instance->gpu_slot);
 	}
 	return true;
+}
+
+void objects_put_out(objects_t *objects, int instance_index, bool out)
+{
+	object_instance_t *instance;
+	uint32_t word = out ? 0xffffffffu : 0u;
+
+	if (instance_index < 0 || instance_index >= objects->instance_count)
+	{
+		return;
+	}
+	instance = &objects->instances[instance_index];
+	if (instance->emissive_off[0] != word || instance->emissive_off[1] != word)
+	{
+		instance->emissive_off[0] = word;
+		instance->emissive_off[1] = word;
+		touch_slot(objects, instance->gpu_slot);
+	}
 }
 
 bool objects_emissive_lit(const objects_t *objects, int instance_index, int group)

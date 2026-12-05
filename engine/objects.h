@@ -699,6 +699,11 @@ const object_file_spot_t *objects_spot_world(const objects_t *objects, int insta
 int objects_emissive_group_count(const objects_t *objects, int instance_index);
 const object_file_emissive_group_t *objects_emissive_group(const objects_t *objects, int instance_index, int group);
 bool objects_set_emissive(objects_t *objects, int instance_index, int group, bool lit);
+// A building's part (a breakable building's door or window: wrecks.c) with
+// all its glow put out, or lit again: its emissive groups' words all set
+// (the buildings' vertex shader moves its texture WRECK_MESH_UNLIT across,
+// which prop_body.glsl takes for no glow)
+void objects_put_out(objects_t *objects, int instance_index, bool out);
 bool objects_emissive_lit(const objects_t *objects, int instance_index, int group);
 // The houses' windows lit by the hour, on their own (objects_t.windows_by_hour):
 // from dusk on most, each its own time; put out one by one late in the

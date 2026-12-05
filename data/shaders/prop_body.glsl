@@ -964,6 +964,15 @@ void main()
 				+ surroundings(reflect(-view, normal)) * (reflectance * split.x + split.y) * reflecting;
 			// (lit at night: drowned by day, as the lamps are)
 			vec3 own_light = pow(texture(emissive_texture, surface_uv).rgb, vec3(2.2)) * EMISSIVE_STRENGTH * mix(EMISSIVE_DAY, 1.0, light_slicing.w);
+#ifdef BUILDING
+			// (a breakable building's door's or window's face looking in, or
+			// the whole of one come loose: its texture WRECK_MESH_UNLIT
+			// across, engine/wreck_mesh.h, prop_vertex.glsl: no glow)
+			if (texture_uv.x > 1.25)
+			{
+				own_light = vec3(0.0);
+			}
+#endif
 
 			lit = direct * sun_shade + around * occlusion * shade + own_light
 				+ (1.0 - metal) * albedo * local_light(world_position, normal, alpha_tested != 0 ? 0.4 : 0.0) * occlusion * shade;

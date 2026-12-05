@@ -116,6 +116,11 @@ typedef struct
 	// drawn with (wreck_file.h: u0 v0 u1 v1; 0 0 0 0 none: a door's leaf, a
 	// window's glass), on the heap; NULL if none has one
 	float (*cells)[4];
+	// The middle of its pieces as placed (its frame's), which way a door
+	// or a window looks out from (wreck_mesh_outside: the face lit at night)
+	float detail_center[3];
+	// A door or a window come loose: its glow put out for good
+	bool piece_glow_out[WRECK_PIECES_MAX];
 	// Its mass as it was put up, and how much of that still stands (held to
 	// the ground through whole links), worked out again when a link of it
 	// breaks or a piece of it changes (standing_share)

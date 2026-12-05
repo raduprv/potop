@@ -486,7 +486,15 @@ static int piece_column(const wrecks_building_t *building, const wreck_piece_t *
 	return building->columns[wreck_file_piece_look(piece->color) == 1 ? WRECKS_COLUMN_WOOD_SECOND : WRECKS_COLUMN_WOOD];
 }
 
-static int piece_type(wrecks_t *wrecks, objects_t *objects, const wreck_piece_t *piece, float half_whole, const float *cell, int column)
+// Which of a door's or a window's broad faces is outside (lit at night):
+// wreck_mesh_outside; 0 for a piece without a cell
+static int piece_outside(const wrecks_building_t *building, int piece)
+{
+	return piece_cell(building, piece) != NULL ? wreck_mesh_outside(&building->model->pieces[piece], building->detail_center) : 0;
+}
+
+static int piece_type(wrecks_t *wrecks, objects_t *objects, const wreck_piece_t *piece, float half_whole, const float *cell, int outside,
+	int column)
 {
 	char key[OBJECT_MODEL_NAME_LENGTH];
 	int type;
@@ -509,13 +517,13 @@ static int piece_type(wrecks_t *wrecks, objects_t *objects, const wreck_piece_t 
 			half[piece->whole_axis] = drawn;
 		}
 	}
-	wreck_mesh_key(piece, half, log_half_length, cell, column, key, sizeof(key));
+	wreck_mesh_key(piece, half, log_half_length, cell, outside, column, key, sizeof(key));
 	type = cached_type(wrecks, objects, key);
 	if (type >= 0)
 	{
 		return type;
 	}
-	wreck_mesh_piece(&mesh, piece, half, log_half_length, cell, column, wrecks->board_gap);
+	wreck_mesh_piece(&mesh, piece, half, log_half_length, cell, outside, column, wrecks->board_gap);
 	material = cell != NULL ? details_material(objects) : material_of(objects, piece->material);
 	// (a log, a felled tree's, cut anywhere: a model of its own each time,
 	// not in the shared buffers, which would be made again for each)
@@ -591,7 +599,7 @@ static void make_cut_lengths(wrecks_t *wrecks, objects_t *objects, const wrecks_
 			float probe[3] = { piece->half_extents.x, piece->half_extents.y, piece->half_extents.z };
 
 			probe[piece->long_axis] = step_half_length(wrecks, shortest);
-			wreck_mesh_key(piece, probe, piece->half_length, NULL, piece_column(building, piece), key, sizeof(key));
+			wreck_mesh_key(piece, probe, piece->half_length, NULL, 0, piece_column(building, piece), key, sizeof(key));
 			if (cached_type(wrecks, objects, key) < 0)
 			{
 				wrecks->profiles[profile].steps_made = shortest - 1;
@@ -612,7 +620,7 @@ static void make_cut_lengths(wrecks_t *wrecks, objects_t *objects, const wrecks_
 			wreck_piece_t cut = *piece;
 
 			(&cut.half_extents.x)[piece->long_axis] = step_half_length(wrecks, steps);
-			if (piece_type(wrecks, objects, &cut, 0.0f, NULL, piece_column(building, piece)) >= 0)
+			if (piece_type(wrecks, objects, &cut, 0.0f, NULL, 0, piece_column(building, piece)) >= 0)
 			{
 				made++;
 			}
@@ -1535,6 +1543,7 @@ int wrecks_place_at(wrecks_t *wrecks, b3WorldId world, objects_t *objects, const
 			}
 		}
 		SDL_free(details);
+		wreck_mesh_center(building->model->pieces, building->model->piece_count, building->detail_center);
 	}
 	// Its floor: stone slabs, a static body of them
 	{
@@ -2251,7 +2260,8 @@ void wrecks_update_objects(wrecks_t *wrecks, objects_t *objects, const terrain_t
 				// somewhere else in its body (its object of its new size)
 				if (resized && index >= 0)
 				{
-					int type = piece_type(wrecks, objects, piece, building->piece_whole[p], piece_cell(building, p), piece_column(building, piece));
+					int type = piece_type(wrecks, objects, piece, building->piece_whole[p], piece_cell(building, p), piece_outside(building, p),
+					piece_column(building, piece));
 
 					// (drawn at one of a few lengths: often still the same)
 					if (type >= 0 && type != objects->instances[index].type)
@@ -2266,7 +2276,8 @@ void wrecks_update_objects(wrecks_t *wrecks, objects_t *objects, const terrain_t
 			if (index < 0)
 			{
 				uint64_t start = SDL_GetPerformanceCounter();
-				int type = piece_type(wrecks, objects, piece, building->piece_whole[p], piece_cell(building, p), piece_column(building, piece));
+				int type = piece_type(wrecks, objects, piece, building->piece_whole[p], piece_cell(building, p), piece_outside(building, p),
+					piece_column(building, piece));
 				double milliseconds = 1000.0 * (double)(SDL_GetPerformanceCounter() - start) / (double)SDL_GetPerformanceFrequency();
 
 				if (milliseconds >= 2.0)
@@ -2324,6 +2335,13 @@ void wrecks_update_objects(wrecks_t *wrecks, objects_t *objects, const terrain_t
 				moving = moving_forced || (!group->anchored && b3Body_IsValid(group->body) && b3Body_IsAwake(group->body));
 			}
 			instance = &objects->instances[index];
+			// A door or a window come loose (its group no longer held to the
+			// ground): its glow out for good, standing again or not
+			if (piece_cell(building, p) != NULL && (building->piece_glow_out[p] || !model->groups[piece->group].anchored))
+			{
+				building->piece_glow_out[p] = true;
+				objects_put_out(objects, index, true);
+			}
 			if (!moving)
 			{
 				// (come to rest: drawn where it lies, no longer between steps)

@@ -72,15 +72,34 @@ void wreck_mesh_atlas_uv(int column, float across_meters, float down_meters, flo
 bool wreck_mesh_timber(const wreck_piece_t *piece);
 
 // The name of the model a piece is drawn with: its shape, material and
-// size as drawn (half, log_half_length), a door's or a window's cell
-void wreck_mesh_key(const wreck_piece_t *piece, const float half[3], float log_half_length, const float *cell, int column, char *key,
+// size as drawn (half, log_half_length), a door's or a window's cell and
+// which of its broad faces is outside (wreck_mesh_outside)
+void wreck_mesh_key(const wreck_piece_t *piece, const float half[3], float log_half_length, const float *cell, int outside, int column, char *key,
 	size_t key_size);
+
+// How far across a detail's face lies that does not glow at night: a
+// whole number of the details atlas' widths (wreck_mesh_piece; the
+// buildings' vertex shader moves a loose one's texture as far again)
+#define WRECK_MESH_UNLIT 2.0f
 
 // A piece's mesh at these half sizes (a box's, as drawn: a cut one's rounded
 // length in) or this half length (a log's), with its cell (NULL: none), its
-// column of the atlas (-1: none, glass) and the boards' gap
-void wreck_mesh_piece(wreck_mesh_t *mesh, const wreck_piece_t *piece, const float half[3], float log_half_length, const float *cell, int column,
-	float board_gap);
+// column of the atlas (-1: none, glass) and the boards' gap. With a cell,
+// outside (wreck_mesh_outside) says which broad face glows at night: the
+// other's texture coordinates are WRECK_MESH_UNLIT further across (the
+// same picture, the atlas repeating), which the buildings' fragment shader
+// takes for no glow (prop_body.glsl); 0 both glow
+void wreck_mesh_piece(wreck_mesh_t *mesh, const wreck_piece_t *piece, const float half[3], float log_half_length, const float *cell, int outside,
+	int column, float board_gap);
+
+// Which of a box's broad faces (along its thinnest axis: +1 or -1) looks
+// away from the middle of the building it is in (center, in the building's
+// frame, as the piece's local place: wreck_mesh_center); 0 for a log
+int wreck_mesh_outside(const wreck_piece_t *piece, const float center[3]);
+
+// The middle of a building's pieces (of their places in its frame: the
+// middle of the box round them), for wreck_mesh_outside
+void wreck_mesh_center(const wreck_piece_t *pieces, int count, float center[3]);
 
 // A piece's own place on its column, from a number of its own (like pieces
 // share a model, not their knots): down anywhere, across within the room
