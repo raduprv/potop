@@ -20,6 +20,7 @@
 //   --add X Z YAW       one more of the building at (x, z), turned yaw degrees
 //   --throw-at N        throw a ball from the camera at the building at frame N
 //   --blast-at N        a blast in the building's middle at frame N
+//   --floor-blast-at N  a blast half a meter over the building's floor, in its middle, at frame N
 //   --flood-at N        water 60 cm deep everywhere at frame N
 //   --kilograms K       of explosive in the scripted blasts and bomb balls (default 3)
 //   --ignite-at N       set the building's first piece of wood alight at frame N
@@ -124,6 +125,7 @@ typedef struct
 	float camera[6];
 	int throw_frame;
 	int blast_frame;
+	int floor_blast_frame;
 	int flood_frame;
 	int pour_frame;
 	int bomb_frame;
@@ -1099,6 +1101,7 @@ static bool read_options(int argument_count, char **arguments, options_t *option
 	options->height = 720;
 	options->throw_frame = -1;
 	options->blast_frame = -1;
+	options->floor_blast_frame = -1;
 	options->flood_frame = -1;
 	options->pour_frame = -1;
 	options->bomb_frame = -1;
@@ -1180,6 +1183,10 @@ static bool read_options(int argument_count, char **arguments, options_t *option
 				options->extra_building_count++;
 			}
 			i += 3;
+		}
+		else if (strcmp(argument, "--floor-blast-at") == 0 && has_value)
+		{
+			options->floor_blast_frame = atoi(arguments[++i]);
 		}
 		else if (strcmp(argument, "--throw-at") == 0 && has_value)
 		{
@@ -1288,6 +1295,46 @@ static void print_stress(const wb_world_t *world)
 			continue;
 		}
 		SDL_Log("Stress of building %d: %d links, %d overloaded", b, model->link_count, model->overloaded_count);
+		// (the links broken, the first 40 by when)
+		{
+			int listed = 0;
+			int last_frame = -1;
+
+			while (listed < 40)
+			{
+				int next_frame = 1 << 30;
+
+				for (int l = 0; l < model->link_count; l++)
+				{
+					if (model->links[l].broken && model->links[l].broken_frame > last_frame)
+					{
+						next_frame = SDL_min(next_frame, model->links[l].broken_frame);
+					}
+				}
+				if (next_frame == 1 << 30)
+				{
+					break;
+				}
+				for (int l = 0; l < model->link_count && listed < 40; l++)
+				{
+					const wreck_link_t *link = &model->links[l];
+
+					if (link->broken && link->broken_frame == next_frame)
+					{
+						const wreck_piece_t *a = &model->pieces[link->piece_a];
+						const wreck_piece_t *other = link->piece_b >= 0 ? &model->pieces[link->piece_b] : NULL;
+
+						SDL_Log("  broken at frame %d: link %d, %d (%.2f x %.2f x %.2f) to %d (%.2f x %.2f x %.2f), at %.2f %.2f %.2f", next_frame, l,
+							link->piece_a, (double)(2.0f * a->half_extents.x), (double)(2.0f * a->half_extents.y), (double)(2.0f * a->half_extents.z),
+							link->piece_b, other != NULL ? (double)(2.0f * other->half_extents.x) : 0.0, other != NULL ? (double)(2.0f * other->half_extents.y) : 0.0,
+							other != NULL ? (double)(2.0f * other->half_extents.z) : 0.0, (double)link->local_point.x, (double)link->local_point.y,
+							(double)link->local_point.z);
+						listed++;
+					}
+				}
+				last_frame = next_frame;
+			}
+		}
 		for (int k = 0; k < 12; k++)
 		{
 			int best = -1;
@@ -1413,6 +1460,16 @@ static void scripted_events(wb_world_t *world, const options_t *options, const f
 	if (world->frame_index == options->blast_frame)
 	{
 		wb_world_blast(world, center, options->blast_kilograms);
+	}
+	if (world->frame_index == options->floor_blast_frame && world->buildings[0].used)
+	{
+		// (over the first building's floor, or its lowest piece's foot)
+		const wb_building_t *building = &world->buildings[0];
+		float point[3] = { center[0], 0.0f, center[2] };
+
+		point[1] = building->floor_count > 0 ? building->floor[0].position[1] + building->floor[0].half_size[1] + 0.5f
+			: wb_world_terrain_height(world, center[0], center[2]) + 0.5f;
+		wb_world_blast(world, point, options->blast_kilograms);
 	}
 	if (options->pour_frame >= 0 && world->frame_index >= options->pour_frame && world->frame_index < options->pour_frame + 2 * WB_WORLD_STEPS_PER_SECOND)
 	{
