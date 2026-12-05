@@ -4099,10 +4099,21 @@ static void make_plastered_inn(making_t *making)
 	board_clad_wall(making, straight_wall(2, -line_x), -1.0f, 0.0f, -line_z, line_z, sill_top, plate_bottom, plinth, plate_top - 0.03f, 2, false, west,
 		2);
 	board_clad_wall(making, straight_wall(2, line_x), 1.0f, 0.0f, -line_z, line_z, sill_top, plate_bottom, plinth, plate_top - 0.03f, 2, false, east, 2);
-	// Its door (shut, the atlas' studded leaf) and windows
-	add_wall_box(making, WRECK_MATERIAL_WOOD, straight_wall(0, line_z), front[0].from + PANE_GAP, front[0].to - PANE_GAP, sill_top,
-		door_top - sill_top - PANE_GAP, 0.05f);
-	set_detail(making, DETAIL_DOOR_STUDDED);
+	// Its door, the atlas' studded leaf, open: swung in on its west side, at
+	// right angles to the wall against the post there (its hinged edge a
+	// little into the doorway, nailed to the post along it)
+	{
+		const float leaf_thickness = 0.05f;
+		const float leaf_width = front[0].to - front[0].from - 2.0f * PANE_GAP;
+		const float into_doorway = 0.08f;
+		float leaf_height = door_top - sill_top - PANE_GAP;
+		float hinge_z = line_z - 0.5f * FRAME_TIMBER + into_doorway;
+
+		add_box(making, WRECK_MATERIAL_WOOD, leaf_thickness, leaf_height, leaf_width, front[0].from + 0.5f * leaf_thickness, sill_top + 0.5f * leaf_height,
+			hinge_z - 0.5f * leaf_width);
+		set_detail(making, DETAIL_DOOR_STUDDED);
+	}
+	// and windows
 	inn2_windows(making, straight_wall(0, line_z), -line_x, line_x, 4, sill_top, front, 5);
 	inn2_windows(making, straight_wall(0, -line_z), -line_x, line_x, 4, sill_top, back, 2);
 	inn2_windows(making, straight_wall(2, -line_x), -line_z, line_z, 2, sill_top, west, 2);
