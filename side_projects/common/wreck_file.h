@@ -124,7 +124,8 @@ int wreck_file_read_floor_text(const char *text, const float origin[3], const fl
 typedef struct
 {
 	int piece;                         // numbered as in the file
-	float cell[4];                     // u0 v0 u1 v1
+	float cell[4];                     // u0 v0 u1 v1 (all 0: none, a lamp without one)
+	bool lamp;                         // ", lamp": it gives light (engine/wrecks.c: [lamps] in wreck.ini), while it lasts
 } wreck_file_detail_t;
 
 // What is left of the thing once it is dead ([death] remains; who uses
@@ -156,8 +157,8 @@ typedef void (*wreck_file_look_key_t)(void *user, const char *key, const char *v
 void wreck_file_read_looks_text(const char *text, wreck_file_look_key_t look_key, void *user);
 void wreck_file_read_looks(const char *path, wreck_file_look_key_t look_key, void *user);
 
-// The file's pieces with a detail (at most most); how many (0 if none or
-// it cannot be opened)
+// The file's pieces with a detail or a lamp (at most most); how many (0 if
+// none or it cannot be opened)
 int wreck_file_read_details(const char *path, wreck_file_detail_t *details, int most);
 int wreck_file_read_details_text(const char *text, wreck_file_detail_t *details, int most);
 

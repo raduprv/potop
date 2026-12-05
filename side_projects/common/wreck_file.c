@@ -686,7 +686,13 @@ int wreck_file_read_details_text(const char *text, wreck_file_detail_t *details,
 			continue;
 		}
 		detail = strstr(rest, "detail");
-		if (detail != NULL && read_numbers(detail + 6, details[count].cell, 4) == 4)
+		details[count].lamp = strstr(rest, "lamp") != NULL;
+		if (detail == NULL || read_numbers(detail + 6, details[count].cell, 4) != 4)
+		{
+			memset(details[count].cell, 0, sizeof(details[count].cell));
+			detail = NULL;
+		}
+		if (detail != NULL || details[count].lamp)
 		{
 			details[count++].piece = piece;
 		}

@@ -60,6 +60,12 @@ static bool read_settings_key(void *user, const char *section, const char *key, 
 	{
 		return plaster_settings_set(&wrecks->plaster, key, value);
 	}
+	if (SDL_strcmp(section, "lamps") == 0)
+	{
+		bool ok = true;
+
+		return light_source_parse(&wrecks->lamp_light, key, value, &ok) && ok;
+	}
 	if (SDL_strcmp(section, "tiles") == 0)
 	{
 		return roof_tiles_settings_set(&wrecks->tiles, key, value);
@@ -213,6 +219,16 @@ void wrecks_initialize(wrecks_t *wrecks)
 	wrecks->water_minimum_depth = 0.02f;
 	wrecks->water_look_steps = 8;
 	wrecks->board_gap = 0.008f;
+	// (a lamp's light: a lantern's, data/objects.ini, unless [lamps] says)
+	light_source_reset(&wrecks->lamp_light);
+	wrecks->lamp_light.color[0] = 1.0f;
+	wrecks->lamp_light.color[1] = 0.75f;
+	wrecks->lamp_light.color[2] = 0.45f;
+	wrecks->lamp_light.intensity = 1.2f;
+	wrecks->lamp_light.radius_meters = 7.0f;
+	wrecks->lamp_light.flicker = 0.15f;
+	wrecks->lamp_light.core_meters = 0.09f;
+	wrecks->lamp_light.height_meters = 0.0f;
 	wrecks->small_meters = 0.6f;
 	wrecks->far_meters = 3.0f;
 	wrecks->cleanup_settle_seconds = 1.0f;
@@ -494,7 +510,7 @@ static int piece_outside(const wrecks_building_t *building, int piece)
 }
 
 static int piece_type(wrecks_t *wrecks, objects_t *objects, const wreck_piece_t *piece, float half_whole, const float *cell, int outside,
-	int column)
+	int column, bool lamp)
 {
 	char key[OBJECT_MODEL_NAME_LENGTH];
 	int type;
@@ -518,6 +534,11 @@ static int piece_type(wrecks_t *wrecks, objects_t *objects, const wreck_piece_t 
 		}
 	}
 	wreck_mesh_key(piece, half, log_half_length, cell, outside, column, key, sizeof(key));
+	// (a lamp: a type of its own, which gives light)
+	if (lamp)
+	{
+		SDL_strlcat(key, ":lamp", sizeof(key));
+	}
 	type = cached_type(wrecks, objects, key);
 	if (type >= 0)
 	{
@@ -532,6 +553,12 @@ static int piece_type(wrecks_t *wrecks, objects_t *objects, const wreck_piece_t 
 	material.no_shadow = piece->material == WRECK_MATERIAL_GLASS;
 	type = objects_procedural_type(objects, key, mesh.vertices, mesh.tangents, (uint32_t)mesh.vertex_count, mesh.indices,
 		(uint32_t)mesh.index_count, &material);
+	// (its light where the piece is, as long as it lasts: lights.c finds the
+	// objects whose type gives light)
+	if (lamp && type >= 0)
+	{
+		objects->types.types[type].light = wrecks->lamp_light;
+	}
 	cache_type(wrecks, key, type);
 	return type;
 }
@@ -620,7 +647,7 @@ static void make_cut_lengths(wrecks_t *wrecks, objects_t *objects, const wrecks_
 			wreck_piece_t cut = *piece;
 
 			(&cut.half_extents.x)[piece->long_axis] = step_half_length(wrecks, steps);
-			if (piece_type(wrecks, objects, &cut, 0.0f, NULL, 0, piece_column(building, piece)) >= 0)
+			if (piece_type(wrecks, objects, &cut, 0.0f, NULL, 0, piece_column(building, piece), false) >= 0)
 			{
 				made++;
 			}
@@ -1540,6 +1567,7 @@ int wrecks_place_at(wrecks_t *wrecks, b3WorldId world, objects_t *objects, const
 			if (details[d].piece >= 0 && details[d].piece < WRECK_PIECES_MAX)
 			{
 				SDL_memcpy(building->cells[details[d].piece], details[d].cell, sizeof(float[4]));
+				building->piece_lamp[details[d].piece] = details[d].lamp;
 			}
 		}
 		SDL_free(details);
@@ -2261,7 +2289,7 @@ void wrecks_update_objects(wrecks_t *wrecks, objects_t *objects, const terrain_t
 				if (resized && index >= 0)
 				{
 					int type = piece_type(wrecks, objects, piece, building->piece_whole[p], piece_cell(building, p), piece_outside(building, p),
-					piece_column(building, piece));
+					piece_column(building, piece), p < building->placed_piece_count && building->piece_lamp[p]);
 
 					// (drawn at one of a few lengths: often still the same)
 					if (type >= 0 && type != objects->instances[index].type)
@@ -2277,7 +2305,7 @@ void wrecks_update_objects(wrecks_t *wrecks, objects_t *objects, const terrain_t
 			{
 				uint64_t start = SDL_GetPerformanceCounter();
 				int type = piece_type(wrecks, objects, piece, building->piece_whole[p], piece_cell(building, p), piece_outside(building, p),
-					piece_column(building, piece));
+					piece_column(building, piece), p < building->placed_piece_count && building->piece_lamp[p]);
 				double milliseconds = 1000.0 * (double)(SDL_GetPerformanceCounter() - start) / (double)SDL_GetPerformanceFrequency();
 
 				if (milliseconds >= 2.0)

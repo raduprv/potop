@@ -58,6 +58,7 @@ typedef struct
 	float rotation[4];                 // a quaternion: x, y, z, w
 	float detail[4];                   // a box drawn with a cell of the details atlas: u0 v0 u1 v1 (wreck_file.h); all 0: none
 	int look;                          // a board's: which of its building's two woods (wreck_file.h: ", look N")
+	bool lamp;                         // it gives light in the game (", lamp": engine/wrecks.c)
 } wb_draft_piece_t;
 
 typedef struct

@@ -1469,7 +1469,11 @@ bool wb_build_save(wb_build_t *build, const wb_world_t *world, const char *name)
 		{
 			SDL_IOprintf(saving.file, "%.4f %.4f %.4f", (double)(0.5f * size[0]), (double)(0.5f * size[1]), (double)(0.5f * size[2]));
 		}
-		SDL_IOprintf(saving.file, piece->look > 0 ? ", look %d\n" : "\n", piece->look);
+		if (piece->look > 0)
+		{
+			SDL_IOprintf(saving.file, ", look %d", piece->look);
+		}
+		SDL_IOprintf(saving.file, piece->lamp ? ", lamp\n" : "\n");
 	}
 	SDL_IOprintf(saving.file, "\n[links]\n");
 	find_links(&build->draft, world, link_saved, &saving);
@@ -1680,6 +1684,8 @@ static bool read_construction_key(void *user, const char *section, const char *k
 
 		piece.look = look != NULL ? SDL_clamp(SDL_atoi(look + 4), 0, WRECK_FILE_LOOKS - 1) : 0;
 	}
+	// (a lamp: ", lamp")
+	piece.lamp = SDL_strstr(comma, "lamp") != NULL;
 	loading->draft->pieces[loading->draft->count++] = piece;
 	return true;
 }

@@ -38,6 +38,7 @@
 #include <stdint.h>
 
 #include "fragments.h"
+#include "light_source.h"
 #include "objects.h"
 #include "particles.h"
 #include "plaster.h"
@@ -121,6 +122,9 @@ typedef struct
 	float detail_center[3];
 	// A door or a window come loose: its glow put out for good
 	bool piece_glow_out[WRECK_PIECES_MAX];
+	// Each piece placed from its file that gives light (", lamp": the
+	// lamps' light, wrecks_t.lamp_light, on its object's type)
+	bool piece_lamp[WRECK_PIECES_MAX];
 	// Its mass as it was put up, and how much of that still stands (held to
 	// the ground through whole links), worked out again when a link of it
 	// breaks or a piece of it changes (standing_share)
@@ -222,6 +226,7 @@ typedef struct wrecks_s
 	// drawn from, unless its file says its own (WRECKS_COLUMN_*)
 	int columns[WRECKS_COLUMN_ROLES];
 	float board_gap;                            // [looks]: meters between two boards side by side as drawn (each drawn half that smaller all round)
+	light_source_t lamp_light;                  // [lamps] (light_source.h's keys): the light a building's lamp piece gives (lights.h)
 	// [cuts]: a cut piece of a board or a beam is drawn at its length
 	// rounded down to step_meters (shorter: never in what it touches), and
 	// not at all under vanish_meters long (the physics keeps its exact

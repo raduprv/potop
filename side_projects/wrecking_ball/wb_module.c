@@ -62,6 +62,16 @@ static void add_floor(making_t *making, float half_x, float height, float half_z
 	slab->half_size[2] = half_z;
 }
 
+// The last piece added gives light in the game (", lamp": engine/wrecks.c,
+// [lamps] in data/wreck.ini)
+static void set_lamp(making_t *making)
+{
+	if (making->draft->count > 0)
+	{
+		making->draft->pieces[making->draft->count - 1].lamp = true;
+	}
+}
+
 // The pieces added since a count (draft's) wearing a look (their
 // building's second wood: 1)
 static void set_look_since(making_t *making, int first, int look)
@@ -4195,6 +4205,16 @@ static void make_plastered_inn(making_t *making)
 		add_box(making, WRECK_MATERIAL_WOOD, 1.8f, 0.05f, 0.85f, x, plinth + 0.745f, z);
 		add_box(making, WRECK_MATERIAL_WOOD, 1.6f, 0.45f, 0.3f, x, plinth + 0.225f, z - 0.75f);
 		add_box(making, WRECK_MATERIAL_WOOD, 1.6f, 0.45f, 0.3f, x, plinth + 0.225f, z + 0.75f);
+		// A lamp over it: hung from the joist above on a rod (a hair into
+		// both), its glass giving light in the game
+		{
+			const float rod = 0.5f;
+			const float lamp = 0.16f;
+
+			add_box(making, WRECK_MATERIAL_WOOD, 0.04f, rod + 0.01f, 0.04f, x, plate_top - 0.5f * rod + 0.005f, z);
+			add_box(making, WRECK_MATERIAL_GLASS, lamp, lamp, lamp, x, plate_top - rod - 0.5f * lamp + 0.005f, z);
+			set_lamp(making);
+		}
 	}
 	set_look_since(making, inside_first, 1);
 	// The upper floor's frame and boards (from the ground floor's plates up,
