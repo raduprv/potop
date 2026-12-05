@@ -281,6 +281,7 @@ void wreck_settings_default(wreck_settings_t *settings)
 	settings->blast_shielding = 0.8f;
 	settings->blast_inertia = 0.005f;
 	settings->blast_slices = 8;
+	settings->link_span = 1.0f;
 	settings->support_rounds_a_step = 250;
 	settings->support_tolerance = 1e-3f;
 	settings->support_seconds = 0.1f;
@@ -496,6 +497,10 @@ bool wreck_settings_set(void *user, const char *section, const char *key, const 
 		if (strcmp(key, "support_tolerance") == 0)
 		{
 			return read_float(value, &settings->support_tolerance);
+		}
+		if (strcmp(key, "link_span") == 0)
+		{
+			return read_float(value, &settings->link_span);
 		}
 		if (strcmp(key, "support_rounds_a_step") == 0)
 		{
@@ -973,7 +978,12 @@ static float piece_reach(const wreck_piece_t *piece, b3Vec3 direction)
 // the very rectangle their faces share. Where the pieces do not overlap
 // along a direction as the link has them (the joint's normal is found
 // roughly), the thinner piece's whole width is taken.
-static void measure_contact(const wreck_model_t *model, wreck_link_t *link)
+//
+// A link a long joint was spread into (slice_axis) has only its own part
+// of the joint, along that direction. centers (or NULL): where the middle
+// of the pieces' overlap is from the link's point, along each direction
+// (0 where they do not overlap).
+static void measure_contact(const wreck_model_t *model, wreck_link_t *link, float centers[2])
 {
 	const wreck_piece_t *piece_a = &model->pieces[link->piece_a];
 	b3Vec3 normal = link->local_normal;
@@ -1021,6 +1031,16 @@ static void measure_contact(const wreck_model_t *model, wreck_link_t *link)
 			high = middle_b + reach_b < high ? middle_b + reach_b : high;
 			half_width = high > low ? 0.5f * (high - low) : (reach_b < reach_a ? reach_b : reach_a);
 		}
+		if (centers != NULL)
+		{
+			centers[k] = high > low ? 0.5f * (high + low) : 0.0f;
+		}
+		if (link->slice_axis == k && high > low)
+		{
+			low = -link->slice_half_width > low ? -link->slice_half_width : low;
+			high = link->slice_half_width < high ? link->slice_half_width : high;
+			half_width = high > low ? 0.5f * (high - low) : link->slice_half_width;
+		}
 		link->contact_half_widths[k] = half_width > CONTACT_HALF_WIDTH_MIN ? half_width : CONTACT_HALF_WIDTH_MIN;
 	}
 	link->contact_area = 4.0f * link->contact_half_widths[0] * link->contact_half_widths[1];
@@ -1042,7 +1062,8 @@ int wreck_model_add_link(wreck_model_t *model, int piece_a, int piece_b, b3Vec3 
 	link->type = type;
 	link->local_point = b3Sub(point, model->origin);
 	link->local_normal = link_normal(model, piece_a, piece_b, link->local_point);
-	measure_contact(model, link);
+	link->slice_axis = -1;
+	measure_contact(model, link, NULL);
 	link->held_piece = -1;
 	link->hit_points_left = 1.0f;
 	model->any_grown = model->any_grown || type == WRECK_LINK_FIBER || type == WRECK_LINK_KNOT;
@@ -1220,6 +1241,60 @@ static void list_piece_links(wreck_model_t *model)
 
 static void measure_grown_sides(wreck_model_t *model);
 
+// The links of long joints spread along them (settings.link_span): each
+// such link becomes the first of as many as the joint is long over the
+// span, the rest added after all the links given, evenly along the joint
+// from end to end of where the two pieces overlap. Grown wood's links are
+// left: they join end to end.
+static void spread_links(wreck_model_t *model)
+{
+	int given_count = model->link_count;
+	float span = model->settings.link_span;
+	int i;
+
+	if (span <= 0.0f)
+	{
+		return;
+	}
+	for (i = 0; i < given_count; i++)
+	{
+		wreck_link_t whole = model->links[i];
+		float centers[2];
+		b3Vec3 along;
+		b3Vec3 middle;
+		float half_length;
+		int axis;
+		int count;
+		int j;
+
+		if (whole.type == WRECK_LINK_FIBER || whole.type == WRECK_LINK_KNOT || whole.slice_axis >= 0)
+		{
+			continue;
+		}
+		measure_contact(model, &whole, centers);
+		axis = whole.contact_half_widths[1] > whole.contact_half_widths[0] ? 1 : 0;
+		half_length = whole.contact_half_widths[axis];
+		count = (int)(2.0f * half_length / span + 0.5f);
+		// (No room for them all: left as it was given)
+		if (count < 2 || model->link_count + count - 1 > WRECK_LINKS_MAX)
+		{
+			continue;
+		}
+		along = axis == 0 ? whole.contact_direction : b3Cross(whole.local_normal, whole.contact_direction);
+		middle = b3Add(whole.local_point, b3MulSV(centers[axis], along));
+		for (j = 0; j < count; j++)
+		{
+			wreck_link_t *link = j == 0 ? &model->links[i] : &model->links[model->link_count++];
+
+			*link = whole;
+			link->local_point = b3Add(middle, b3MulSV(half_length * ((2.0f * (float)j + 1.0f) / (float)count - 1.0f), along));
+			link->slice_axis = axis;
+			link->slice_half_width = half_length / (float)count;
+			measure_contact(model, link, NULL);
+		}
+	}
+}
+
 void wreck_model_finish(wreck_model_t *model)
 {
 	int i;
@@ -1233,6 +1308,7 @@ void wreck_model_finish(wreck_model_t *model)
 	// (The first pass at once)
 	model->support_wait_seconds = model->settings.support_seconds;
 
+	spread_links(model);
 	list_piece_links(model);
 	measure_grown_sides(model);
 

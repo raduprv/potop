@@ -219,6 +219,17 @@ typedef struct
 	int blast_slices;                  // a blast's push comes on what stands in this many parts, links breaking between them
 	// Who bears what is worked out in no more than this many rounds of
 	// the solver in one step; what is left is taken up at the next step
+	// Two pieces that touch over a long way (a log lying on the one under
+	// it, a sill on the floor, a board nailed along a beam) are joined all
+	// along it, not at one point: the one link they were given is spread,
+	// as the model is finished, into one every link_span meters of the
+	// joint (as many as its length over this, rounded), each with its
+	// share of the joint's area. A wall then stands on all of the course
+	// under it, and a long piece on the ground is not a beam on one
+	// support. What a link bears by its area sums to the same; nails and
+	// notches, which bear by the link, bear more the longer the joint. 0:
+	// each joint one link, as it was given
+	float link_span;
 	int support_rounds_a_step;
 	// How near to balanced the loads are worked out: what is left
 	// unbalanced, against all the load. Smaller is truer and takes more
@@ -323,6 +334,11 @@ typedef struct
 	b3Vec3 contact_direction;
 	float contact_half_widths[2];
 	float contact_area;
+	// One of the links a long joint was spread into (link_span): along
+	// which of the two directions above (0, 1; -1: it is no such link),
+	// and half of how much of the joint is this link's, about its point
+	int slice_axis;
+	float slice_half_width;
 	float hit_points_left;             // what is left of it: 1 whole, 0 broken (sudden pushes and overloads use it up)
 	bool broken;
 	int broken_frame;

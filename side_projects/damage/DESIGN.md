@@ -1124,3 +1124,27 @@ In the bench's house, ten frames after a blast inside it: of strength 40,
 2 links hurt and none broken where 51 were hurt; of 80, 2 broken where
 21 were. Of 150, more break than before (107 for 84): the frame holding,
 the boards on it take what it does not give way to.
+
+## Long joints
+
+The builder gives two touching pieces one link, in the middle of where
+they meet, and a piece on the ground one link under its middle. For a
+short joint that is the truth; for a 10 m log lying on the log under it,
+or a sill on the floor, it made a beam held at one point: the support
+pass sent the whole wall above through that point, the log read as bent,
+and the corner joints broke with nothing moving.
+
+As the model is finished (`spread_links`), a link whose contact
+rectangle is long is spread into one link every `link_span` meters
+(1.0; 0: off) along the rectangle's longer side, evenly from end to end
+of the overlap. Each of them has its own slice of the rectangle
+(`slice_axis`, `slice_half_width`), so:
+
+- what bears by area (mortar, the ground, crushing) sums to what the one
+  link had, only spread along the joint;
+- what bears by the link (nails, notches) grows with the joint's length:
+  a 6 m board nailed along a beam holds six times a 1 m one.
+
+Grown wood's links (fiber, knot) are left alone: they join end to end.
+The links added come after all the links given, so the builder's link
+indices stay what they were.
