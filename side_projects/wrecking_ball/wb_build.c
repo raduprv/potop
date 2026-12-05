@@ -170,6 +170,10 @@ static bool ray_meets_piece(const wb_draft_piece_t *piece, const float origin[3]
 	return true;
 }
 
+// Times over two pieces' nearest points to find where they meet (each pass
+// halves or better how far off it is for boxes meeting at a corner)
+#define LINK_POINT_PASSES 24
+
 // Whether two boxes come within margin of each other (the separating axis
 // test over their 15 axes)
 static bool boxes_touch(const wb_draft_piece_t *first, const wb_draft_piece_t *second, float margin)
@@ -1259,8 +1263,17 @@ static void find_links(const wb_draft_t *draft, const wb_world_t *world, link_fo
 			{
 				continue;
 			}
-			nearest_on_piece(first, second->position, on_first);
-			nearest_on_piece(second, on_first, on_second);
+			// (where they meet: each's point nearest the other's, again and
+			// again from the second's middle, till the two settle on the
+			// nearest pair, or a point in both if they go into each other; a
+			// rafter on a gable log's end meets it there, far from either's
+			// middle)
+			SDL_memcpy(on_second, second->position, sizeof(on_second));
+			for (int pass = 0; pass < LINK_POINT_PASSES; pass++)
+			{
+				nearest_on_piece(first, on_second, on_first);
+				nearest_on_piece(second, on_first, on_second);
+			}
 			for (int k = 0; k < 3; k++)
 			{
 				on_first[k] = 0.5f * (on_first[k] + on_second[k]);
