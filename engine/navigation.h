@@ -510,6 +510,8 @@ typedef struct
 	uint64_t objects_signature;        // of the standing objects in it, to notice changes
 	uint32_t objects_generation_checked; // objects_t.generation when the signature was last compared
 	bool objects_touched;              // an object in it (or near) added, gone, come loose since (objects_changes_since): compared again
+	double objects_touched_first;      // when the first of those since it was last compared was, and the last (navigation_t's object_wait_seconds)
+	double objects_touched_last;
 	bool stale;                        // to be built again before it is used
 	bool terrain_touched;              // the terrain under it changed: by enough to matter?
 	bool dirty;                        // being built right now
@@ -608,6 +610,11 @@ typedef struct
 	uint32_t generation;               // the newest stamp
 	uint32_t *region_generation;
 	float object_minimum_meters;       // smaller objects are left out
+	// A region whose objects changed is compared (and built) again only
+	// once none has for this long, or three times this after the first
+	// (0: at once); now_seconds: navigation_update's
+	float object_wait_seconds;
+	double now_seconds;
 	bool build_everything;             // a new map: every region now, not when used
 	bool whole_terrain_seen;           // the last update saw every chunk changed
 	// What the regions are built from (navigation_update keeps these)

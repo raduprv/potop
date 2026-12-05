@@ -301,6 +301,7 @@ static const setting_field_t setting_fields[] =
 	FIELD("simulation", "threads", SETTING_INT, simulation.threads),
 	FIELD("simulation", "path_search_cells", SETTING_INT, simulation.path_search_cells),
 	FIELD("simulation", "navigation_object_meters", SETTING_FLOAT, simulation.navigation_object_meters),
+	FIELD("simulation", "navigation_object_wait_seconds", SETTING_FLOAT, simulation.navigation_object_wait_seconds),
 	FIELD("simulation", "navigation_wall_meters", SETTING_FLOAT, simulation.navigation_wall_meters),
 	FIELD("simulation", "navigation_soft_kilograms", SETTING_FLOAT, simulation.navigation_soft_kilograms),
 	FIELD("simulation", "navigation_small_out", SETTING_BOOL, simulation.navigation_small_out),
@@ -742,6 +743,7 @@ void settings_set_defaults(settings_t *settings)
 	settings->simulation.diagnostics_interval_seconds = 30.0f;
 	settings->simulation.path_search_cells = 100000;
 	settings->simulation.navigation_object_meters = 0.3f;
+	settings->simulation.navigation_object_wait_seconds = 5.0f;
 	settings->simulation.navigation_wall_meters = 1.2f;
 	settings->simulation.navigation_soft_kilograms = 20.0f;
 	settings->simulation.navigation_small_out = true;

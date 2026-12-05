@@ -152,6 +152,10 @@ typedef struct
 	// count of the model's piece_changes (wrecks_update_objects)
 	bool objects_still;
 	int objects_changes;
+	// Some of its pieces' objects are marked moving (OBJECT_STATE_AWAKE:
+	// nothing to the navigation), from when each first moved until all of
+	// the building is still
+	bool objects_stirred;
 	bool watched_still;                         // its pieces' places were given to the fragments since it last moved or changed (update_looks)
 	double settle_until;
 	// Each group's settling (wrecks_t's settle_*): how long it has been

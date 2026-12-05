@@ -2495,6 +2495,14 @@ static void prepare_regions(navigation_t *navigation, int32_t first_x, int32_t f
 					navigation->region_generation[r] = navigation->generation;
 				}
 			}
+			// (its objects still changing, a building coming down: left as
+			// it was until they are done, not built at each)
+			if (!region->stale && objects != NULL && region->objects_touched
+				&& navigation->now_seconds - region->objects_touched_last < (double)navigation->object_wait_seconds
+				&& navigation->now_seconds - region->objects_touched_first < 3.0 * (double)navigation->object_wait_seconds)
+			{
+				continue;
+			}
 			if (!region->stale && objects != NULL && (region->objects_generation_checked != objects->generation || region->objects_touched))
 			{
 				region->objects_touched = false;
@@ -2992,6 +3000,7 @@ bool navigation_create(navigation_t *navigation, const terrain_t *terrain)
 	SDL_zerop(navigation);
 	navigation->maximum_expansions = 200000;
 	navigation->object_minimum_meters = 0.3f;
+	navigation->object_wait_seconds = 0.0f;
 	navigation->wall_reach_meters = 1.2f;
 	navigation->soft_kilograms = 20.0f;
 	navigation->small_out = true;
@@ -3076,7 +3085,7 @@ void navigation_update(navigation_t *navigation, const terrain_t *terrain, const
 {
 	int32_t expected_size = (int32_t)SDL_ceilf((float)terrain->size * terrain->cell_size_meters / NAVIGATION_CELL_METERS);
 
-	(void)now_seconds;
+	navigation->now_seconds = now_seconds;
 	if (expected_size != navigation->size && !resize(navigation, terrain))
 	{
 		SDL_LogError(SDL_LOG_CATEGORY_APPLICATION, "Navigation: out of memory");
@@ -3125,7 +3134,14 @@ void navigation_update(navigation_t *navigation, const terrain_t *terrain, const
 			{
 				for (int32_t region_x = first_x; region_x <= last_x; region_x++)
 				{
-					navigation->regions[region_z * navigation->regions_per_side + region_x].objects_touched = true;
+					navigation_region_t *touched = &navigation->regions[region_z * navigation->regions_per_side + region_x];
+
+					if (!touched->objects_touched)
+					{
+						touched->objects_touched_first = now_seconds;
+					}
+					touched->objects_touched = true;
+					touched->objects_touched_last = now_seconds;
 				}
 			}
 		}

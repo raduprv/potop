@@ -136,6 +136,7 @@ bool world_create(world_t *world)
 	}
 	world->navigation.maximum_expansions = SDL_max(world->settings->simulation.path_search_cells, 1000);
 	world->navigation.object_minimum_meters = world->settings->simulation.navigation_object_meters;
+	world->navigation.object_wait_seconds = world->settings->simulation.navigation_object_wait_seconds;
 	world->navigation.wall_reach_meters = world->settings->simulation.navigation_wall_meters;
 	world->navigation.soft_kilograms = world->settings->simulation.navigation_soft_kilograms;
 	world->navigation.small_out = world->settings->simulation.navigation_small_out;

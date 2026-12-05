@@ -23,7 +23,11 @@ cell is the ground, not the rock's top. A top covering less than a quarter
 of its cell (a pointed rock's tip) is no surface; the cell is in the way. Only the lowest 4 m of an object count, so a tree's
 trunk is in the way and its crown is not; objects smaller than
 `navigation_object_meters` across ([simulation], 0.3 m) are left out, so
-actors walk through pebbles. A wall takes exactly the room it
+actors walk through pebbles. When a region's objects change
+(a boulder rolled, a building coming down) it is built again only once
+nothing there has changed for `navigation_object_wait_seconds`
+([simulation], 5 s; three times that after the first change if they never
+stop; 0: at once): until then the ways are found on the map as it was. A wall takes exactly the room it
 has, a bridge can be crossed on top and, if there is room, under.
 
 Where an actor's body fits is gathered into rectangles (the navigation

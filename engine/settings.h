@@ -520,6 +520,13 @@ typedef struct
 	// stepped on, as each actor can (a bear steps on a stone a rabbit goes
 	// around)
 	float navigation_object_meters;
+	// The objects of a region changed (one added, gone, moved, come to
+	// rest): the region is built again only once none has for this many
+	// seconds, or, if they never stop, three times as long after the
+	// first. A building coming down is hundreds of changes; built once,
+	// after, not at each. Until then the ways are found on the map as it
+	// was. 0: at once
+	float navigation_object_wait_seconds;
 	// An object on its own whose footprint's longest reach (in the height
 	// those that walk take) is at most this is a small thing: not in the
 	// map of where they can go, gone round on the way (a trunk, a boulder);
