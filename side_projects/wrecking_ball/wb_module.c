@@ -2428,6 +2428,38 @@ static void board_clad_wall(making_t *making, wall_line_t line, float outward_x,
 			add_wall_box(making, WRECK_MATERIAL_WOOD, girt_line, left, right, girt_bottom, girt_height, girt_depth);
 		}
 	}
+	// A window's jambs: a stud either side of it, from its sill up to the
+	// header over it, flush with the girts (the boards cut along it nailed to
+	// it); none where a post is already there
+	for (int o = 0; o < opening_count; o++)
+	{
+		const opening_t *opening = &openings[o];
+		const float jamb_width = 0.1f;
+		float jamb_top = opening->top + girt_height <= plate_bottom ? opening->top : plate_bottom;
+
+		if (opening->bottom <= sill_top + 0.01f)
+		{
+			continue;
+		}
+		for (int side = 0; side < 2; side++)
+		{
+			float jamb_from = side == 0 ? opening->from - jamb_width : opening->to;
+			float jamb_to = jamb_from + jamb_width;
+			bool post_there = false;
+
+			for (int post = 0; post < post_count; post++)
+			{
+				if (posts[post] - 0.5f * FRAME_TIMBER < jamb_to && posts[post] + 0.5f * FRAME_TIMBER > jamb_from)
+				{
+					post_there = true;
+				}
+			}
+			if (!post_there)
+			{
+				add_wall_box(making, WRECK_MATERIAL_WOOD, girt_line, jamb_from, jamb_to, opening->bottom, jamb_top - opening->bottom, girt_depth);
+			}
+		}
+	}
 	// The boards
 	{
 		wall_line_t outside = moved_out(line, outward_x, outward_z, 0.5f * FRAME_TIMBER + 0.5f * CLAD_THICKNESS);
@@ -3874,15 +3906,18 @@ static void make_tile_test(making_t *making)
 // post and past the sides' boards ((2 INN2_LINE_X + 0.25) / 0.25 whole),
 // the sides' between the corner posts' middles less their halves ((2
 // INN2_LINE_Z + 0.2) / 0.25 whole); its openings on their edges
-#define INN2_LINE_X 5.0f               // the frame's lines: the long walls' posts' middles
+#define INN2_LINE_X 6.0f               // the frame's lines: the long walls' posts' middles
 #define INN2_LINE_Z 3.525f
 #define INN2_PLINTH 0.4f               // the stone floor's top
 #define INN2_STOREY 2.6f               // the ground floor's posts (the upper's INN2_UPPER_STOREY)
 #define INN2_UPPER_STOREY 2.4f
 #define INN2_JOIST 0.2f                // the upper floor's joists' depth
 #define INN2_PLANK 0.04f               // its planks' thickness (CLAD_WIDTH wide)
-#define INN2_TRIMMER_JOIST 10          // the whole joist on the stairwell's west side (x = 1.25)
-#define INN2_STAIRWELL_X 1.31f         // that joist's east face: the stairwell's west edge
+#define INN2_JOISTS 20                 // the upper floor's joists' spaces along it (0.6 m)
+#define INN2_TRIMMER_JOIST 12          // the whole joist on the stairwell's west side (x = 1.2)
+#define INN2_STAIRWELL_X 1.26f         // that joist's east face: the stairwell's west edge
+#define INN2_STAIRWELL_END_JOIST 17    // the whole one on its east side (x = 4.2: headroom over the stairs' foot)
+#define INN2_STAIRWELL_END_X 4.14f     // that joist's west face: the stairwell's east edge
 #define INN2_HEADER_Z -2.25f           // the stairwell header's middle (the well from it to the back wall)
 
 // Where a wall's posts stand, as board_clad_wall puts them: the bays' ends
@@ -3995,13 +4030,13 @@ static void make_plastered_inn(making_t *making)
 	float door_top = sill_top + 2.5f;
 	float window_bottom = sill_top + 0.8f;
 	float upper_window_bottom = upper_sill_top + 0.7f;
-	const opening_t front[5] = { { -0.625f, 0.625f, sill_top, door_top }, { -4.125f, -3.375f, window_bottom, window_bottom + 1.5f },
+	const opening_t front[5] = { { -0.625f, 0.625f, sill_top, door_top }, { -4.875f, -4.125f, window_bottom, window_bottom + 1.5f },
 		{ -1.875f, -1.125f, window_bottom, window_bottom + 1.5f }, { 1.125f, 1.875f, window_bottom, window_bottom + 1.5f },
-		{ 3.375f, 4.125f, window_bottom, window_bottom + 1.5f } };
-	const opening_t upper_front[4] = { { -4.125f, -3.375f, upper_window_bottom, upper_window_bottom + 1.5f },
+		{ 4.125f, 4.875f, window_bottom, window_bottom + 1.5f } };
+	const opening_t upper_front[4] = { { -4.875f, -4.125f, upper_window_bottom, upper_window_bottom + 1.5f },
 		{ -1.875f, -1.125f, upper_window_bottom, upper_window_bottom + 1.5f }, { 1.125f, 1.875f, upper_window_bottom, upper_window_bottom + 1.5f },
-		{ 3.375f, 4.125f, upper_window_bottom, upper_window_bottom + 1.5f } };
-	const opening_t back[2] = { { -4.125f, -3.375f, window_bottom, window_bottom + 1.5f }, { 3.375f, 4.125f, window_bottom, window_bottom + 1.5f } };
+		{ 4.125f, 4.875f, upper_window_bottom, upper_window_bottom + 1.5f } };
+	const opening_t back[2] = { { -4.875f, -4.125f, window_bottom, window_bottom + 1.5f }, { 4.125f, 4.875f, window_bottom, window_bottom + 1.5f } };
 	const opening_t west[2] = { { -2.125f, -1.375f, window_bottom, window_bottom + 1.5f }, { 1.375f, 2.125f, window_bottom, window_bottom + 1.5f } };
 	const opening_t upper_west[2] = { { -2.125f, -1.375f, upper_window_bottom, upper_window_bottom + 1.5f },
 		{ 1.375f, 2.125f, upper_window_bottom, upper_window_bottom + 1.5f } };
@@ -4046,12 +4081,12 @@ static void make_plastered_inn(making_t *making)
 		FRAME_TIMBER, FRAME_TIMBER);
 	for (int post = -1; post <= 1; post++)
 	{
-		add_box(making, WRECK_MATERIAL_WOOD, FRAME_TIMBER, plate_bottom - plinth, FRAME_TIMBER, post * 2.5f, 0.5f * (plinth + plate_bottom), 0.0f);
+		add_box(making, WRECK_MATERIAL_WOOD, FRAME_TIMBER, plate_bottom - plinth, FRAME_TIMBER, post * 3.0f, 0.5f * (plinth + plate_bottom), 0.0f);
 	}
-	for (int joist = 0; joist <= 16; joist++)
+	for (int joist = 0; joist <= INN2_JOISTS; joist++)
 	{
-		float x = -line_x + joist * (2.0f * line_x) / 16.0f;
-		float width = joist == 0 || joist == 16 ? FRAME_TIMBER : 0.12f;
+		float x = -line_x + joist * (2.0f * line_x) / INN2_JOISTS;
+		float width = joist == 0 || joist == INN2_JOISTS ? FRAME_TIMBER : 0.12f;
 
 		for (int half = -1; half <= 1; half += 2)
 		{
@@ -4059,18 +4094,18 @@ static void make_plastered_inn(making_t *making)
 
 			// (over the stairwell, at the back: the joist stops a hair into
 			// the header)
-			if (half < 0 && joist > INN2_TRIMMER_JOIST && joist < 16)
+			if (half < 0 && joist > INN2_TRIMMER_JOIST && joist < INN2_STAIRWELL_END_JOIST)
 			{
 				reach = -INN2_HEADER_Z - 0.5f * FRAME_TIMBER + 0.01f;
 			}
 			add_box(making, WRECK_MATERIAL_WOOD, width, INN2_JOIST, reach, x, plate_top + 0.5f * INN2_JOIST, half * 0.5f * reach);
 		}
 	}
-	// The stairwell header: across from the trimmer joist to the end one, a
-	// hair into both, holding the joists cut short over the stairs
+	// The stairwell header: across between the whole joists either side of
+	// it, a hair into both, holding the joists cut short over the stairs
 	{
 		float from = INN2_STAIRWELL_X - 0.01f;
-		float to = line_x - 0.5f * FRAME_TIMBER + 0.01f;
+		float to = INN2_STAIRWELL_END_X + 0.01f;
 
 		add_box(making, WRECK_MATERIAL_WOOD, to - from, INN2_JOIST, FRAME_TIMBER, 0.5f * (from + to), plate_top + 0.5f * INN2_JOIST, INN2_HEADER_Z);
 	}
@@ -4078,17 +4113,22 @@ static void make_plastered_inn(making_t *making)
 	for (int row = 0; row < 29; row++)
 	{
 		float z = -line_z - 0.5f * FRAME_TIMBER + (row + 0.5f) * CLAD_WIDTH;
-		// (over the stairwell, at the back: the row stops at the trimmer)
+		// (over the stairwell, at the back: the row in two, up to the whole
+		// joists either side of it)
 		bool stairs = z < INN2_HEADER_Z;
-		float to = stairs ? INN2_STAIRWELL_X : line_x + 0.5f * FRAME_TIMBER;
-		float from = -line_x - 0.5f * FRAME_TIMBER;
-		int pieces = stairs ? 2 : 3;
+		float from[2] = { -line_x - 0.5f * FRAME_TIMBER, INN2_STAIRWELL_END_X };
+		float to[2] = { stairs ? INN2_STAIRWELL_X : line_x + 0.5f * FRAME_TIMBER, line_x + 0.5f * FRAME_TIMBER };
+		int pieces[2] = { stairs ? 2 : 3, stairs ? 1 : 0 };
 
-		for (int piece = 0; piece < pieces; piece++)
+		for (int part = 0; part < 2; part++)
 		{
-			float length = (to - from) / pieces;
+			for (int piece = 0; piece < pieces[part]; piece++)
+			{
+				float length = (to[part] - from[part]) / pieces[part];
 
-			add_box(making, WRECK_MATERIAL_WOOD, length, INN2_PLANK, CLAD_WIDTH, from + (piece + 0.5f) * length, joist_top + 0.5f * INN2_PLANK, z);
+				add_box(making, WRECK_MATERIAL_WOOD, length, INN2_PLANK, CLAD_WIDTH, from[part] + (piece + 0.5f) * length, joist_top + 0.5f * INN2_PLANK,
+					z);
+			}
 		}
 	}
 	// The stairs: up from the east end towards the trimmer joist, arriving at
@@ -4135,7 +4175,7 @@ static void make_plastered_inn(making_t *making)
 	}
 	for (int table = -1; table <= 1; table += 2)
 	{
-		float x = table * 2.5f;
+		float x = table * 3.0f;
 		float z = 1.6f;
 
 		add_box(making, WRECK_MATERIAL_WOOD, 0.08f, 0.72f, 0.6f, x - 0.6f, plinth + 0.36f, z);
@@ -4205,7 +4245,7 @@ static void make_plastered_inn(making_t *making)
 	roof.walls_top = walls_top;
 	roof.from = -line_x - 0.4f;
 	roof.to = line_x + 0.12f;          // (clear of the chimney: not nailed to it)
-	roof.rafter_count = 11;
+	roof.rafter_count = 13;
 	roof.rafter_from = -line_x;
 	roof.rafter_to = line_x;
 	roof.gable_at = line_x;
@@ -4219,9 +4259,9 @@ static void make_plastered_inn(making_t *making)
 	roof.tile_slopes = true;
 	roof.collar_share = 0.5f;
 	ridge = gable_roof(making, &roof);
-	for (int tie = 1; tie < 10; tie++)
+	for (int tie = 1; tie < 12; tie++)
 	{
-		float x = -line_x + tie * (2.0f * line_x) / 10.0f + 0.5f * 0.08f + 0.5f * 0.18f;
+		float x = -line_x + tie * (2.0f * line_x) / 12.0f + 0.5f * 0.08f + 0.5f * 0.18f;
 
 		add_wall_box(making, WRECK_MATERIAL_WOOD, straight_wall(2, x), -line_z - 0.5f * FRAME_TIMBER, line_z + 0.5f * FRAME_TIMBER, walls_top, 0.2f,
 			0.18f);
@@ -4243,8 +4283,8 @@ static void make_plastered_inn(making_t *making)
 	{
 		float front = line_z + 0.5f * FRAME_TIMBER + CLAD_THICKNESS;
 
-		add_box(making, WRECK_MATERIAL_WOOD, 0.1f, 0.1f, 1.0f, -2.5f, upper_sill_top + 1.2f, front + 0.5f);
-		add_box(making, WRECK_MATERIAL_WOOD, 0.8f, 0.5f, 0.03f, -2.5f, upper_sill_top + 1.2f - 0.05f - 0.25f, front + 0.85f);
+		add_box(making, WRECK_MATERIAL_WOOD, 0.1f, 0.1f, 1.0f, -3.0f, upper_sill_top + 1.2f, front + 0.5f);
+		add_box(making, WRECK_MATERIAL_WOOD, 0.8f, 0.5f, 0.03f, -3.0f, upper_sill_top + 1.2f - 0.05f - 0.25f, front + 0.85f);
 	}
 	// The step to the door, on the ground before the stone floor
 	add_box(making, WRECK_MATERIAL_BRICK, 1.6f, 0.2f, 0.4f, 0.0f, 0.1f, line_z + 0.15f + 0.2f);
