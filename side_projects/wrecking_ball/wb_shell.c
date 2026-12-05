@@ -1548,6 +1548,7 @@ bool wb_shell_write(const char *wreck_path, const char *pobj_path, const char *g
 	wreck_file_plaster_t *panels = SDL_malloc(sizeof(wreck_file_plaster_t) * SHELL_PLASTER_PANELS_MAX);
 	wreck_file_detail_t *details = SDL_malloc(sizeof(wreck_file_detail_t) * WRECK_PIECES_MAX);
 	float (*cells)[4] = SDL_calloc(WRECK_PIECES_MAX, sizeof(float[4]));
+	static bool lamps[WRECK_PIECES_MAX];
 	wreck_settings_t model_settings;
 	b3WorldDef world_definition = b3DefaultWorldDef();
 	b3WorldId world;
@@ -1632,12 +1633,14 @@ bool wb_shell_write(const char *wreck_path, const char *pobj_path, const char *g
 		return false;
 	}
 	wreck_model_finish(model);
+	SDL_zeroa(lamps);
 	detail_count = wreck_file_read_details(wreck_path, details, WRECK_PIECES_MAX);
 	for (int d = 0; d < detail_count; d++)
 	{
 		if (details[d].piece >= 0 && details[d].piece < WRECK_PIECES_MAX)
 		{
 			SDL_memcpy(cells[details[d].piece], details[d].cell, sizeof(float[4]));
+			lamps[details[d].piece] = details[d].lamp;
 		}
 	}
 	// Its pieces (their boxes its collision shape)
@@ -1645,6 +1648,12 @@ bool wb_shell_write(const char *wreck_path, const char *pobj_path, const char *g
 	{
 		const float *cell = cells[p][2] > cells[p][0] ? cells[p] : NULL;
 
+		// (a lamp: left out, the game drawing its glow there, its glass
+		// hidden within it: engine/wrecks.c)
+		if (lamps[p])
+		{
+			continue;
+		}
 		add_piece(shell, model, p, cell);
 	}
 	// (its floor: stone slabs)
