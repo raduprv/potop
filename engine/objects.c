@@ -7246,6 +7246,7 @@ void objects_update_seasons(objects_t *objects)
 		gpu_upload_buffer(objects->type_buffer, 0, objects->type_table, sizeof(float) * 4 * (size_t)type_count);
 		objects->far_shadow_dirty = true;
 		objects->near_shadow_dirty = true;
+		objects->season_shadow_dirty = true;
 	}
 }
 

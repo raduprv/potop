@@ -494,6 +494,9 @@ typedef struct
 	SDL_GPUBuffer *occlusion_debug_buffer;
 	SDL_GPUGraphicsPipeline *occlusion_debug_pipeline;
 	bool near_shadow_dirty;
+	// ...the two set by the year going on (objects_update_seasons), for
+	// who counts why the shadows are drawn again
+	bool season_shadow_dirty;
 	// Loose objects moved (falling, carried by the water): only the near
 	// map's moving layer follows them (shadow_map_t.layer_texture)
 	bool moving_shadows;

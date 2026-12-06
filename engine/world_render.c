@@ -295,6 +295,12 @@ static void update_ice(world_t *world)
 #define FAR_SHADOW_FOR_OBJECTS 2u
 #define FAR_SHADOW_FOR_LIGHT 4u
 #define FAR_SHADOW_FOR_CAMERA 8u
+// ...and the near map's still layer (world_t's near_shadow_reasons)
+#define NEAR_SHADOW_FOR_OBJECTS 1u
+#define NEAR_SHADOW_FOR_SEASONS 2u
+#define NEAR_SHADOW_FOR_TERRAIN 4u
+#define NEAR_SHADOW_FOR_EROSION 8u
+#define NEAR_SHADOW_FOR_FAR 16u
 
 // The far map with a view distance: a square round the camera, the view
 // distance plus a step to each side, moved on by whole steps (so its texels
@@ -423,6 +429,11 @@ static void render_frame(world_t *world, camera_t *camera, const world_render_op
 	// Objects and the ground changing: the near map (see below); the far one
 	// only in the editor (far_shadow_follows_edits), else it follows the
 	// light alone
+	if (world->objects.far_shadow_dirty || world->objects.near_shadow_dirty)
+	{
+		world->near_shadow_reasons |= world->objects.season_shadow_dirty ? NEAR_SHADOW_FOR_SEASONS : NEAR_SHADOW_FOR_OBJECTS;
+		world->objects.season_shadow_dirty = false;
+	}
 	if (world->objects.far_shadow_dirty)
 	{
 		world->near_shadow.needs_render = true;
@@ -442,6 +453,7 @@ static void render_frame(world_t *world, camera_t *camera, const world_render_op
 		world->shadow.needs_render = world->shadow.needs_render || world->far_shadow_follows_edits;
 		world->far_shadow_reasons |= world->far_shadow_follows_edits ? FAR_SHADOW_FOR_TERRAIN : 0u;
 		world->near_shadow.needs_render = true;
+		world->near_shadow_reasons |= NEAR_SHADOW_FOR_TERRAIN;
 		world->terrain.shadow_dirty = false;
 	}
 	// The light turned (the sun along its path, the moon taking over at
@@ -469,6 +481,7 @@ static void render_frame(world_t *world, camera_t *camera, const world_render_op
 			&& (float)(rectangle[3] + 1) * cell >= world->near_shadow.center.z - half && (float)rectangle[1] * cell <= world->near_shadow.center.z + half)
 		{
 			world->near_shadow.needs_render = true;
+			world->near_shadow_reasons |= NEAR_SHADOW_FOR_EROSION;
 		}
 		world->terrain.eroded_shadow_pending = false;
 		world->terrain.eroded_rectangle_valid = false;
@@ -563,6 +576,7 @@ static void render_frame(world_t *world, camera_t *camera, const world_render_op
 		gpu_timer_end(&world->gpu_timer, GPU_PASS_SHADOW);
 		// The near map shares the far one's view: redo it too
 		world->near_shadow.needs_render = true;
+		world->near_shadow_reasons |= NEAR_SHADOW_FOR_FAR;
 		world->last_near_shadow_render_seconds = 0.0;
 	}
 
@@ -604,6 +618,15 @@ static void render_frame(world_t *world, camera_t *camera, const world_render_op
 
 			world->last_near_shadow_render_seconds = SDL_max(world->elapsed_seconds, 1e-6);
 			frame_profile_count(FRAME_NEAR_SHADOW_REDRAWS, 1);
+			// (why: for a stutter's line)
+			frame_profile_count(FRAME_NEAR_SHADOW_FOR_OBJECTS, (world->near_shadow_reasons & NEAR_SHADOW_FOR_OBJECTS) != 0u);
+			frame_profile_count(FRAME_NEAR_SHADOW_FOR_SEASONS, (world->near_shadow_reasons & NEAR_SHADOW_FOR_SEASONS) != 0u);
+			frame_profile_count(FRAME_NEAR_SHADOW_FOR_TERRAIN, (world->near_shadow_reasons & NEAR_SHADOW_FOR_TERRAIN) != 0u);
+			frame_profile_count(FRAME_NEAR_SHADOW_FOR_EROSION, (world->near_shadow_reasons & NEAR_SHADOW_FOR_EROSION) != 0u);
+			frame_profile_count(FRAME_NEAR_SHADOW_FOR_FAR, (world->near_shadow_reasons & NEAR_SHADOW_FOR_FAR) != 0u);
+			frame_profile_count(FRAME_NEAR_SHADOW_FOR_CAMERA, moved);
+			frame_profile_count(FRAME_NEAR_SHADOW_FOR_OTHER, !moved && world->near_shadow_reasons == 0u);
+			world->near_shadow_reasons = 0u;
 			shadow_map_update_near_projection(&world->near_shadow, &world->shadow, target, extent);
 			objects_prepare_shadow_layer(&world->objects, &world->near_shadow, camera, OBJECTS_SHADOW_STILL);
 			pass = shadow_map_begin_still(&world->near_shadow);
