@@ -246,6 +246,9 @@ SDL_GPUTexture *gpu_final_target(void)
 			swapchain = NULL;
 		}
 		frame_profile_end(FRAME_ACQUIRE, acquire_start);
+		// (its own step in a frame's trace: the wait is the GPU's, still
+		// busy with the frames before, not what the step before it did)
+		trace_mark("the window's picture waited for (the GPU behind)");
 		gpu.swapchain_texture = swapchain;
 		if (swapchain != NULL)
 		{
@@ -849,6 +852,7 @@ void gpu_end_frame(uint8_t **pixels_out, uint32_t *width_out, uint32_t *height_o
 			gpu.swapchain_texture = NULL;
 		}
 		frame_profile_end(FRAME_ACQUIRE, acquire_start);
+		trace_mark("the window's picture waited for (the GPU behind)");
 		if (gpu.swapchain_texture != NULL)
 		{
 			gpu.window_width = swapchain_width;
