@@ -38,6 +38,17 @@ static b3Vec3 vector(float x, float y, float z)
 // ---------------------------------------------------------------------------
 // World
 
+// A type's collision data asked of the step's thread
+typedef struct physics_wanted_type
+{
+	int type_index;
+	bool has_model;
+	object_type_t type;
+	object_model_t model;
+} physics_wanted_type_t;
+
+#define WANTED_TYPES_MAX 32
+
 static void create_world(physics_t *physics)
 {
 	b3WorldDef definition = b3DefaultWorldDef();
@@ -1194,17 +1205,6 @@ static void build_type(physics_t *physics, const objects_t *objects, int type_in
 
 	build_type_from(&physics->types[type_index], type, type->model >= 0 ? &objects->models[type->model] : NULL);
 }
-
-// A type's collision data asked of the step's thread
-typedef struct physics_wanted_type
-{
-	int type_index;
-	bool has_model;
-	object_type_t type;
-	object_model_t model;
-} physics_wanted_type_t;
-
-#define WANTED_TYPES_MAX 32
 
 // Asks for the type's data (false: no room, to be built here) and notes
 // the object that waits for it
