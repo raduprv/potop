@@ -232,8 +232,22 @@ void world_end_frame(world_t *world, const camera_t *camera, float seconds, bool
 	// steps (they go at a fixed rate)
 	if (!world->physics_off)
 	{
-		physics_interpolate(&world->physics, &world->objects, world->physics_step_missed ? 1.0f : blend);
-		wrecks_interpolate(&world->wrecks, &world->objects, world->physics_step_missed ? 1.0f : blend);
+		float physics_blend = blend;
+
+		// (the physics lagging: its bodies by when its last step came,
+		// world.h; a step just missed for the first time: where they are)
+		if (world->physics_lagging && world->physics_step_came != 0)
+		{
+			double since = (double)(SDL_GetPerformanceCounter() - world->physics_step_came) / (double)SDL_GetPerformanceFrequency();
+
+			physics_blend = (float)SDL_clamp(since / world->physics_step_apart_seconds, 0.0, 1.0);
+		}
+		else if (world->physics_step_missed)
+		{
+			physics_blend = 1.0f;
+		}
+		physics_interpolate(&world->physics, &world->objects, physics_blend);
+		wrecks_interpolate(&world->wrecks, &world->objects, physics_blend);
 	}
 	world->water_renderer.step_blend = world->water_frozen || held ? 1.0f : blend;
 	// New or changed models' impostors (baked or from the cache; between

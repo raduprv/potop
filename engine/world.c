@@ -594,6 +594,16 @@ void world_step(world_t *world, float step_seconds)
 		// step left them, for drawing: read here, between steps, not
 		// while the next one runs)
 		wreck_looks_prepare(&world->wreck_looks, &world->wrecks);
+		// (when it came, and how long after the one before: what its
+		// bodies are drawn by while it lags, world.h)
+		{
+			uint64_t now = SDL_GetPerformanceCounter();
+
+			world->physics_step_apart_seconds = world->physics_step_came != 0
+				? (double)(now - world->physics_step_came) / (double)SDL_GetPerformanceFrequency() : (double)step_seconds;
+			world->physics_step_came = now;
+			world->physics_lagging = world->physics_step_missed;
+		}
 		world->physics_step_missed = false;
 	}
 	else

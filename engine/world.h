@@ -149,11 +149,19 @@ typedef struct
 	float snow_shadowed;
 	bool snow_started;
 	double aurora_seconds;         // the clock it was last eased at
-	bool physics_off;
-	// The last simulation step had no physics step (the physics busy):
-	// its bodies are drawn where they are, not between its last two steps
-	// again
-	bool physics_step_missed;              // the World window (debugging): no physics steps, the bodies stay where they are
+	bool physics_off;              // the World window (debugging): no physics steps, the bodies stay where they are
+	// The physics' bodies are drawn between its last two steps. While it
+	// keeps up, a step each simulation step, by how far the simulation is
+	// into the next one (the blend all else is drawn by). While it lags
+	// (busy when a step was due: physics_step_missed; one missed between
+	// its last two steps: physics_lagging), by how long ago its last step
+	// came over how far apart the last two did:
+	// its bodies then go on evenly, only slower, not to the end of a step
+	// and wait there
+	bool physics_step_missed;      // the last simulation step had no physics step
+	bool physics_lagging;
+	uint64_t physics_step_came;    // SDL_GetPerformanceCounter's: when its last step ended (0: none yet)
+	double physics_step_apart_seconds; // how long after the one before
 	bool far_shadow_off;           // the World window (debugging): the far shadow map neither drawn nor used
 	bool near_shadow_off;          // ... the near one
 	bool shadows_were_off[2];      // the far and the near map off the frame before (either way): back on, drawn again
