@@ -980,11 +980,16 @@ void objects_render_shadow(objects_t *objects, SDL_GPURenderPass *pass);
 // the next time; false: not now, the GPU's tables were just made: ask
 // again the next frame); then, a frame at a time, the draws from first on, count
 // of them: returns how many there are in all (first + count at least
-// that: all drawn). objects_shadow_still_serial changes when what was
+// that: all drawn). Those are all but the plants: a plant's draw is all
+// of its kind there, and what costs is the map's texels their leaves
+// cover, so objects_render_shadow_still_plants draws them all (returns
+// how many draws) and the caller sets the pass's scissor to a strip of
+// the map a time, until all of it is covered. objects_shadow_still_serial changes when what was
 // prepared can no longer be drawn (the models' tables made again): begin
 // again
 bool objects_prepare_shadow_still(objects_t *objects, const shadow_map_t *shadow, const camera_t *camera);
 int objects_render_shadow_still(objects_t *objects, SDL_GPURenderPass *pass, int first, int count);
+int objects_render_shadow_still_plants(objects_t *objects, SDL_GPURenderPass *pass);
 uint32_t objects_shadow_still_serial(const objects_t *objects);
 // The far map's objects for the sky's occlusion (sky_occlusion.h): only
 // those at least least_height meters tall (a fern does not shade itself)

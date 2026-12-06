@@ -643,12 +643,29 @@ static void render_frame(world_t *world, camera_t *camera, const world_render_op
 
 					if (pass != NULL)
 					{
+						// The plants: all their draws, in the strips of the map
+						// that are due by now (whole strips: not all the
+						// plants' vertices every frame)
+						uint32_t size = (uint32_t)world->near_shadow.size;
+						uint32_t strips = (uint32_t)SDL_clamp(world->settings->render.near_shadow_plant_strips, 1, 1024);
+						uint32_t strip_rows = SDL_max(size / strips, 1u);
+						uint32_t wanted_rows = share >= 1.0 ? size : SDL_min((uint32_t)(SDL_max(share, 0.0) * (double)strips) * strip_rows, size);
+
 						world->near_still_draws_total = objects_render_shadow_still(&world->objects, pass, world->near_still_draws_made, count);
+						if (wanted_rows > world->near_still_plant_rows)
+						{
+							SDL_Rect strip = { 0, (int)world->near_still_plant_rows, (int)size, (int)(wanted_rows - world->near_still_plant_rows) };
+
+							SDL_SetGPUScissor(pass, &strip);
+							frame_profile_count(FRAME_NEAR_STILL_PLANT_DRAWS, objects_render_shadow_still_plants(&world->objects, pass));
+							world->near_still_plant_rows = wanted_rows;
+						}
 						SDL_EndGPURenderPass(pass);
 						frame_profile_count(FRAME_NEAR_STILL_DRAWS, SDL_min(count, SDL_max(world->near_still_draws_total - world->near_still_draws_made, 0)));
 						world->near_still_draws_made += count;
 					}
-					if (pass == NULL || world->near_still_draws_made >= world->near_still_draws_total)
+					if (pass == NULL || (world->near_still_draws_made >= world->near_still_draws_total
+						&& world->near_still_plant_rows >= (uint32_t)world->near_shadow.size))
 					{
 						// (all drawn: copied from the next frame on)
 						world->near_still_copy_began_seconds = SDL_max(world->elapsed_seconds, 1e-6);
@@ -747,6 +764,7 @@ static void render_frame(world_t *world, camera_t *camera, const world_render_op
 						world->near_still_draws_total = 0;
 						world->near_still_copy_began_seconds = 0.0;
 						world->near_still_rows_copied = 0;
+						world->near_still_plant_rows = 0;
 						world->near_still_began_seconds = world->elapsed_seconds;
 						world->near_still_tables_serial = objects_shadow_still_serial(&world->objects);
 						world->near_shadow.needs_render = false;

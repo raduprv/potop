@@ -3327,9 +3327,11 @@ static pass_t pass_kind(pass_t pass)
 
 // The draws the next draw_models are to make, of all they would (the near
 // map's still layer, a part a frame: objects_render_shadow_still): those
-// numbered from first on, count of them, as they come. Off: all of them
+// numbered from first on, count of them, as they come. Off: all of them.
+// kinds: 0 the plants and the others, 1 no plants, 2 the plants alone
 static struct
 {
+	int kinds;
 	bool on;
 	int first;
 	int count;
@@ -6643,9 +6645,29 @@ int objects_render_shadow_still(objects_t *objects, SDL_GPURenderPass *pass, int
 	draw_window.first = first;
 	draw_window.count = count;
 	draw_window.next = 0;
+	draw_window.kinds = 1;
 	objects_render_shadow(objects, pass);
 	total = draw_window.next;
 	draw_window.on = false;
+	draw_window.kinds = 0;
+	return total;
+}
+
+int objects_render_shadow_still_plants(objects_t *objects, SDL_GPURenderPass *pass)
+{
+	int total;
+
+	if (!objects->gpu_tables_ready || objects->instance_buffers[PASS_NEAR_STILL] == NULL || objects->argument_buffers[PASS_NEAR_STILL] == NULL
+		|| objects->instance_count == 0 || objects->hidden)
+	{
+		return 0;
+	}
+	objects->prepared_pass = PASS_NEAR_STILL;
+	draw_window.on = false;
+	draw_window.kinds = 2;
+	objects_render_shadow(objects, pass);
+	total = draw_window.next;
+	draw_window.kinds = 0;
 	return total;
 }
 
@@ -6661,10 +6683,13 @@ void objects_render_shadow(objects_t *objects, SDL_GPURenderPass *pass)
 
 	refresh_models_used(objects);
 	classify_draws(objects);
-	SDL_BindGPUGraphicsPipeline(pass, objects->shadow_pipeline);
-	draw_calls += draw_models(objects, pass, false, DRAW_OTHERS);
-	draw_calls += draw_models(objects, pass, true, DRAW_OTHERS);
-	if (objects->plant_shadow_pipeline != NULL)
+	if (draw_window.kinds != 2)
+	{
+		SDL_BindGPUGraphicsPipeline(pass, objects->shadow_pipeline);
+		draw_calls += draw_models(objects, pass, false, DRAW_OTHERS);
+		draw_calls += draw_models(objects, pass, true, DRAW_OTHERS);
+	}
+	if (objects->plant_shadow_pipeline != NULL && draw_window.kinds != 1)
 	{
 		SDL_BindGPUGraphicsPipeline(pass, objects->plant_shadow_pipeline);
 		draw_calls += draw_models(objects, pass, false, DRAW_PLANTS);

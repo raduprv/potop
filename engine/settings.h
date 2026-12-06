@@ -257,6 +257,10 @@ typedef struct
 	// shadows following the sun by steps too small to see. 0: all in one
 	// frame, a step of the day (0.2 degrees) at a time, as it was
 	float near_shadow_draw_seconds;
+	// ...its plants in so many strips of the map, one at a time over
+	// that long (all the plants' draws each time, the scissor on the
+	// strip): their leaves' texels are what costs. 1: all at once
+	int near_shadow_plant_strips;
 	// Erosion changes the ground a little at a time; the near shadow map is
 	// redrawn once it has changed by this much in its square (the far map
 	// ignores erosion)
