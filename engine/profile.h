@@ -149,7 +149,8 @@ typedef enum
 	FRAME_NEAR_SHADOW_FOR_OTHER,   // ... by anything else (settings, a map loaded, switched back on)
 	FRAME_NEAR_STILL_BEGUN,        // the near map's still layer over several frames: begun (the objects chosen, the ground drawn)
 	FRAME_NEAR_STILL_DRAWS,        // ... the objects' draws made of it this frame
-	FRAME_NEAR_STILL_TAKEN,        // ... done: taken for the map's (all of it copied under the moving layer)
+	FRAME_NEAR_STILL_COPY_BEGUN,   // ... all drawn: its first rows copied into the map to be
+	FRAME_NEAR_STILL_TAKEN,        // ... done: taken for the map's, with its copy
 	FRAME_COUNTER_COUNT
 } frame_counter_t;
 

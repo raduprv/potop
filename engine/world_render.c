@@ -665,6 +665,10 @@ static void render_frame(world_t *world, camera_t *camera, const world_render_op
 					uint32_t rows = wanted_rows > world->near_still_rows_copied ? wanted_rows - world->near_still_rows_copied : 0;
 
 					rows = SDL_max(rows, SDL_max(size / 64u, 1u));
+					if (world->near_still_rows_copied == 0)
+					{
+						frame_profile_count(FRAME_NEAR_STILL_COPY_BEGUN, 1);
+					}
 					world->near_still_rows_copied = shadow_map_copy_next_rows(&world->near_shadow, world->near_still_rows_copied, rows);
 					copied = world->near_still_rows_copied >= size;
 				}
