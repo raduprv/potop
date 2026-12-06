@@ -82,6 +82,7 @@ float senses_sight(world_t *world, int actor_index, const float target[3], float
 		{
 			return 0.0f;
 		}
+		// (the physics busy: nothing of it in the way, for a moment)
 		if (physics_cast_segment(&world->physics, eye, target, &cast) && cast.fraction < 0.97f)
 		{
 			return 0.0f;

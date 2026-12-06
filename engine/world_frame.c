@@ -232,8 +232,8 @@ void world_end_frame(world_t *world, const camera_t *camera, float seconds, bool
 	// steps (they go at a fixed rate)
 	if (!world->physics_off)
 	{
-		physics_interpolate(&world->physics, &world->objects, blend);
-		wrecks_interpolate(&world->wrecks, &world->objects, blend);
+		physics_interpolate(&world->physics, &world->objects, world->physics_step_missed ? 1.0f : blend);
+		wrecks_interpolate(&world->wrecks, &world->objects, world->physics_step_missed ? 1.0f : blend);
 	}
 	world->water_renderer.step_blend = world->water_frozen || held ? 1.0f : blend;
 	// New or changed models' impostors (baked or from the cache; between

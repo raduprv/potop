@@ -1189,6 +1189,20 @@ void console_run_command(console_t *console, potop_t *potop, const char *line, c
 		// does to each (the first few; awake N: that many)
 		physics_log_awake(&potop->world.physics, &potop->world.objects, has_first ? SDL_max(SDL_atoi(first), 0) : 12);
 	}
+	else if (SDL_strcmp(command, "busy") == 0)
+	{
+		// The physics taken for busy so many milliseconds after each step
+		// (a step on another thread, pretended): the walker goes by what
+		// was asked ahead for it, the rays find nothing, the physics is
+		// not stepped meanwhile. busy 0: never
+		if (has_first)
+		{
+			physics_pretend_busy(&potop->world.physics, (float)SDL_atof(first));
+		}
+		SDL_Log("Physics: taken for busy %.0f ms after each step; the walker's last margin %.2f m, %d planes kept for it, %d of its moves by them since the last step",
+			(double)potop->world.physics.pretend_busy_milliseconds, (double)potop->world.physics.walker_margin,
+			potop->world.physics.walker_plane_count, potop->world.physics.walker_moves_from_cache);
+	}
 	else if (SDL_strcmp(command, "stutters") == 0)
 	{
 		// The shortest frame told as a stutter (stutters 15; stutters 0:

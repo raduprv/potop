@@ -101,6 +101,11 @@ void physics_destroy(physics_t *physics)
 		}
 		b3DestroyWorld(physics->world);
 	}
+	SDL_free(physics->walker_planes);
+	physics->walker_planes = NULL;
+	physics->walker_plane_count = 0;
+	SDL_free(physics->ground_cache);
+	physics->ground_cache = NULL;
 	SDL_free(physics->commands);
 	physics->commands = NULL;
 	physics->command_count = 0;
@@ -162,8 +167,13 @@ void physics_reset(physics_t *physics, objects_t *objects, terrain_t *terrain)
 	{
 		return;
 	}
-	// (what was asked of the bodies that go: forgotten)
+	// (what was asked of the bodies that go: forgotten; and what was
+	// kept of the world as it was)
 	physics->command_count = 0;
+	physics->walker_plane_count = 0;
+	physics->busy_until = 0;
+	SDL_free(physics->ground_cache);
+	physics->ground_cache = NULL;
 	// The world goes with every body and tile in it (the breakable
 	// buildings first, while it is there)
 	if (physics->wrecks != NULL)
@@ -2770,6 +2780,8 @@ static bool walker_meets_wreck(b3BodyId body)
 	return wreck_body_model(body) != NULL && (b3Body_GetType(body) != b3_dynamicBody || b3Body_GetMass(body) >= WALKER_LIGHT_KILOGRAMS);
 }
 
+static void keep_walker_plane(walker_planes_t *collected, const b3PlaneResult *planes);
+
 static bool walker_collect_plane(b3ShapeId shape, const b3PlaneResult *planes, int plane_count, void *context)
 {
 	walker_planes_t *collected = context;
@@ -2793,7 +2805,20 @@ static bool walker_collect_plane(b3ShapeId shape, const b3PlaneResult *planes, i
 			return true;
 		}
 	}
-	for (int p = 0; p < plane_count && collected->count < WALKER_PLANES_MAX; p++)
+	for (int p = 0; p < plane_count; p++)
+	{
+		keep_walker_plane(collected, &planes[p]);
+	}
+	return true;
+}
+
+// One of the planes the walker's capsule meets, as Box3D gave it, kept
+// for pushing it out (or not: level ones, those met with the head)
+static void keep_walker_plane(walker_planes_t *collected, const b3PlaneResult *planes)
+{
+	const int p = 0;
+
+	if (collected->count < WALKER_PLANES_MAX)
 	{
 		b3CollisionPlane *plane = &collected->planes[collected->count++];
 		float length;
@@ -2815,7 +2840,7 @@ static bool walker_collect_plane(b3ShapeId shape, const b3PlaneResult *planes, i
 		{
 			collected->count--;
 			collected->physics->walker_planes_skipped++;
-			continue;
+			return;
 		}
 		collected->physics->walker_planes_kept++;
 		// (the deepest one, for the debug window)
@@ -2834,7 +2859,217 @@ static bool walker_collect_plane(b3ShapeId shape, const b3PlaneResult *planes, i
 		plane->push = 0.0f;
 		plane->clipVelocity = true;
 	}
+}
+
+// ---------------------------------------------------------------------------
+// The world busy (physics.h): what the walker goes by meanwhile
+
+#define WALKER_FOOT_RADIUS_METERS 0.2f   // the rays down (physics_walker_ground): its middle and four round it this far out
+#define WALKER_CACHE_PLANES_MAX 128
+#define WALKER_MARGIN_LEAST_METERS 0.2f  // the capsule the planes are asked ahead with is wider by this at least
+#define WALKER_MARGIN_MOST_METERS 2.0f
+#define WALKER_MARGIN_TIMES 2.0f         // ...and by this many times how far the walker gets, at its speed, while the world is usually busy
+#define GROUND_CACHE_SIZE 16384          // answers kept (a power of two)
+#define GROUND_CACHE_CELL_METERS 0.2f    // one a square this wide
+#define GROUND_CACHE_PROBES 4
+#define GROUND_CACHE_FEET_METERS 1.0f    // an answer is for feet no farther up or down than this from those it was asked for
+#define GROUND_CACHE_RINGS 5             // nothing kept for a square: the nearest kept within this many squares
+
+typedef struct physics_ground_answer_t
+{
+	int32_t cell_x;
+	int32_t cell_z;
+	float feet_height;
+	float height;
+	uint8_t state;                     // 0: empty, 1: something to stand on at height, 2: nothing (the terrain)
+} physics_ground_answer_t;
+
+bool physics_busy(const physics_t *physics)
+{
+	return physics->created && physics->busy_until != 0 && SDL_GetPerformanceCounter() < physics->busy_until;
+}
+
+void physics_pretend_busy(physics_t *physics, float milliseconds)
+{
+	physics->pretend_busy_milliseconds = SDL_max(milliseconds, 0.0f);
+	physics->busy_seconds_usual = physics->pretend_busy_milliseconds * 0.001f;
+	physics->busy_until = 0;
+}
+
+static physics_ground_answer_t *ground_answer_at(physics_t *physics, int32_t cell_x, int32_t cell_z, bool make)
+{
+	uint32_t first = ((uint32_t)cell_x * 73856093u ^ (uint32_t)cell_z * 19349663u) & (GROUND_CACHE_SIZE - 1);
+
+	if (physics->ground_cache == NULL)
+	{
+		if (!make || (physics->ground_cache = SDL_calloc(GROUND_CACHE_SIZE, sizeof(physics_ground_answer_t))) == NULL)
+		{
+			return NULL;
+		}
+	}
+	for (uint32_t probe = 0; probe < GROUND_CACHE_PROBES; probe++)
+	{
+		physics_ground_answer_t *answer = &physics->ground_cache[(first + probe) & (GROUND_CACHE_SIZE - 1)];
+
+		if (answer->state != 0 && answer->cell_x == cell_x && answer->cell_z == cell_z)
+		{
+			return answer;
+		}
+		if (answer->state == 0 && make)
+		{
+			return answer;
+		}
+	}
+	// (full round here: the first one's place taken)
+	return make ? &physics->ground_cache[first] : NULL;
+}
+
+static void keep_ground_answer(physics_t *physics, float x, float z, float feet_height, bool found, float height)
+{
+	int32_t cell_x = (int32_t)SDL_floorf(x / GROUND_CACHE_CELL_METERS);
+	int32_t cell_z = (int32_t)SDL_floorf(z / GROUND_CACHE_CELL_METERS);
+	physics_ground_answer_t *answer = ground_answer_at(physics, cell_x, cell_z, true);
+
+	if (answer != NULL)
+	{
+		answer->cell_x = cell_x;
+		answer->cell_z = cell_z;
+		answer->feet_height = feet_height;
+		answer->height = height;
+		answer->state = found ? 1 : 2;
+	}
+}
+
+// What was last found under feet near there (the world busy): the square's
+// own answer, or the nearest kept one's
+static bool kept_ground_answer(physics_t *physics, float x, float z, float feet_height, float *height_out)
+{
+	int32_t cell_x = (int32_t)SDL_floorf(x / GROUND_CACHE_CELL_METERS);
+	int32_t cell_z = (int32_t)SDL_floorf(z / GROUND_CACHE_CELL_METERS);
+
+	for (int32_t ring = 0; ring <= GROUND_CACHE_RINGS; ring++)
+	{
+		const physics_ground_answer_t *nearest = NULL;
+		int32_t nearest_distance = INT32_MAX;
+
+		for (int32_t dz = -ring; dz <= ring; dz++)
+		{
+			for (int32_t dx = -ring; dx <= ring; dx++)
+			{
+				const physics_ground_answer_t *answer;
+
+				if (SDL_max(SDL_abs(dx), SDL_abs(dz)) != ring)
+				{
+					continue;
+				}
+				answer = ground_answer_at(physics, cell_x + dx, cell_z + dz, false);
+				if (answer != NULL && SDL_fabsf(answer->feet_height - feet_height) <= GROUND_CACHE_FEET_METERS
+					&& dx * dx + dz * dz < nearest_distance)
+				{
+					nearest = answer;
+					nearest_distance = dx * dx + dz * dz;
+				}
+			}
+		}
+		if (nearest != NULL)
+		{
+			*height_out = nearest->height;
+			return nearest->state == 1;
+		}
+	}
+	return false;
+}
+
+static bool walker_ground_now(physics_t *physics, float x, float z, float feet_height, float step_meters, bool around_too, float *height_out);
+
+static bool walker_cache_plane(b3ShapeId shape, const b3PlaneResult *planes, int plane_count, void *context)
+{
+	physics_t *physics = context;
+	b3BodyId body_id = b3Shape_GetBody(shape);
+	int slot = slot_of_body(body_id);
+
+	// (as walker_collect_plane: not the ground, not the light loose things)
+	if (!walker_meets_wreck(body_id))
+	{
+		if (slot < 0 || slot >= physics->body_capacity || !physics->bodies[slot].used
+			|| (physics->bodies[slot].kind == PHYSICS_BODY_DYNAMIC && physics->bodies[slot].mass < WALKER_LIGHT_KILOGRAMS))
+		{
+			return true;
+		}
+	}
+	for (int p = 0; p < plane_count && physics->walker_plane_count < WALKER_CACHE_PLANES_MAX; p++)
+	{
+		physics->walker_planes[physics->walker_plane_count++] = planes[p];
+	}
 	return true;
+}
+
+// What the walker goes by while the world is busy, asked now (as a step
+// begins): the planes round it, with a capsule wider by as far as it may
+// get meanwhile, and what is under its feet as far round
+static void ask_ahead_for_walker(physics_t *physics)
+{
+	b3Capsule capsule;
+	float margin;
+	float step_meters = physics->walker_step_meters > 0.0f ? physics->walker_step_meters : 0.5f;
+	int32_t reach;
+
+	physics->walker_plane_count = 0;
+	physics->walker_moves_from_cache = 0;
+	if (!physics->walker_known || physics->busy_seconds_usual <= 0.0f)
+	{
+		return;
+	}
+	if (physics->walker_planes == NULL
+		&& (physics->walker_planes = SDL_malloc(sizeof(b3PlaneResult) * WALKER_CACHE_PLANES_MAX)) == NULL)
+	{
+		return;
+	}
+	margin = SDL_clamp(WALKER_MARGIN_TIMES * physics->walker_speed * physics->busy_seconds_usual, WALKER_MARGIN_LEAST_METERS,
+		WALKER_MARGIN_MOST_METERS);
+	physics->walker_margin = margin;
+	SDL_memcpy(physics->walker_planes_at, physics->walker_at, sizeof(physics->walker_planes_at));
+	capsule.center1 = vector(0.0f, step_meters + WALKER_MOVE_RADIUS_METERS, 0.0f);
+	capsule.center2 = vector(0.0f, SDL_max(WALKER_MOVE_TOP_METERS - WALKER_MOVE_RADIUS_METERS, step_meters + WALKER_MOVE_RADIUS_METERS), 0.0f);
+	capsule.radius = WALKER_MOVE_RADIUS_METERS + margin;
+	b3World_CollideMover(physics->world, b3ToPos(vector(physics->walker_at[0], physics->walker_at[1], physics->walker_at[2])), &capsule,
+		b3DefaultQueryFilter(), walker_cache_plane, physics);
+	// (the ground: every square it may stand on meanwhile, a foot's width on)
+	reach = (int32_t)SDL_ceilf((margin + WALKER_FOOT_RADIUS_METERS) / GROUND_CACHE_CELL_METERS);
+	for (int32_t dz = -reach; dz <= reach; dz++)
+	{
+		for (int32_t dx = -reach; dx <= reach; dx++)
+		{
+			float x = (SDL_floorf(physics->walker_at[0] / GROUND_CACHE_CELL_METERS) + (float)dx + 0.5f) * GROUND_CACHE_CELL_METERS;
+			float z = (SDL_floorf(physics->walker_at[2] / GROUND_CACHE_CELL_METERS) + (float)dz + 0.5f) * GROUND_CACHE_CELL_METERS;
+			float height = 0.0f;
+			bool found = walker_ground_now(physics, x, z, physics->walker_at[1], step_meters, true, &height);
+
+			keep_ground_answer(physics, x, z, physics->walker_at[1], found, height);
+		}
+	}
+}
+
+// The planes kept for the walker as they are for it at x, feet_height, z
+// now: each a flat wall from where it was asked, the capsule its own width
+static void kept_walker_planes(physics_t *physics, float x, float feet_height, float z, walker_planes_t *collected)
+{
+	b3Vec3 moved = vector(x - physics->walker_planes_at[0], feet_height - physics->walker_planes_at[1], z - physics->walker_planes_at[2]);
+
+	for (int p = 0; p < physics->walker_plane_count; p++)
+	{
+		b3PlaneResult plane = physics->walker_planes[p];
+
+		// (how deep the capsule is in: less by what the kept one was
+		// wider, and by how far it went off the wall)
+		plane.plane.offset -= physics->walker_margin + b3Dot(plane.plane.normal, moved);
+		if (plane.plane.offset <= 0.0f)
+		{
+			continue;
+		}
+		plane.point.y -= moved.y;
+		keep_walker_plane(collected, &plane);
+	}
 }
 
 void physics_move_walker(physics_t *physics, float *x, float *z, float feet_height, float move_x, float move_z, float step_meters)
@@ -2843,12 +3078,20 @@ void physics_move_walker(physics_t *physics, float *x, float *z, float feet_heig
 	int steps;
 	b3Capsule capsule;
 	b3QueryFilter filter = b3DefaultQueryFilter();
+	bool busy;
 
 	if (!physics->created)
 	{
 		*x += move_x;
 		*z += move_z;
 		return;
+	}
+	// (the world busy: by the planes kept for it as the step began)
+	busy = physics_busy(physics);
+	physics->walker_step_meters = step_meters;
+	if (busy)
+	{
+		physics->walker_moves_from_cache++;
 	}
 	// Its lowest part a step over the feet: what is lower it steps onto
 	capsule.center1 = vector(0.0f, step_meters + WALKER_MOVE_RADIUS_METERS, 0.0f);
@@ -2879,7 +3122,14 @@ void physics_move_walker(physics_t *physics, float *x, float *z, float feet_heig
 
 			collected.physics = physics;
 			collected.count = 0;
-			b3World_CollideMover(physics->world, b3ToPos(vector(*x, feet_height, *z)), &capsule, filter, walker_collect_plane, &collected);
+			if (busy)
+			{
+				kept_walker_planes(physics, *x, feet_height, *z, &collected);
+			}
+			else
+			{
+				b3World_CollideMover(physics->world, b3ToPos(vector(*x, feet_height, *z)), &capsule, filter, walker_collect_plane, &collected);
+			}
 			if (collected.count == 0)
 			{
 				break;
@@ -2971,6 +3221,12 @@ void physics_push_with_walker(physics_t *physics, float x, float feet_height, fl
 {
 	physics_command_t *command;
 
+	// (where the walker is and how fast: what is asked ahead for it)
+	physics->walker_at[0] = x;
+	physics->walker_at[1] = feet_height;
+	physics->walker_at[2] = z;
+	physics->walker_speed = SDL_sqrtf(velocity_x * velocity_x + velocity_z * velocity_z);
+	physics->walker_known = physics->created;
 	if (!physics->created || velocity_x * velocity_x + velocity_z * velocity_z < 1e-4f
 		|| (command = add_command(physics, COMMAND_WALKER_PUSH)) == NULL)
 	{
@@ -3879,6 +4135,8 @@ static bool step_prepare(physics_t *physics, objects_t *objects, terrain_t *terr
 		ensure_wreck_ground(physics, terrain);
 		physics->wrecks->water = water;
 	}
+	// (what the walker goes by while the world is busy with this step)
+	ask_ahead_for_walker(physics);
 	physics->step_any_removed = any_removed;
 	physics->step_count_before = count_before;
 	physics->step_start_counter = start_counter;
@@ -4089,16 +4347,40 @@ void physics_step(physics_t *physics, objects_t *objects, terrain_t *terrain, wa
 	}
 	step_world(physics, settings, step_seconds);
 	step_follow(physics, objects, terrain, water, settings, step_seconds);
+	// (pretended: the step still running, for so long)
+	physics->busy_until = physics->pretend_busy_milliseconds > 0.0f
+		? SDL_GetPerformanceCounter() + (uint64_t)((double)physics->pretend_busy_milliseconds * 0.001 * (double)SDL_GetPerformanceFrequency()) : 0;
 }
 
 // ---------------------------------------------------------------------------
 // The walker's ground
 
-#define WALKER_FOOT_RADIUS_METERS 0.2f  // the rays down: its middle and four round it this far out
 #define WALKER_GROUND_LEAST_NORMAL_Y 0.6f // a top this level or more is something to stand on
 #define WALKER_GROUND_REACH_METERS 30.0f  // how far down the rays look
 
 bool physics_walker_ground(physics_t *physics, float x, float z, float feet_height, float step_meters, bool around_too, float *height_out)
+{
+	bool found;
+
+	if (!physics->created)
+	{
+		return false;
+	}
+	// (the world busy: what was last found near there)
+	if (physics_busy(physics))
+	{
+		return kept_ground_answer(physics, x, z, feet_height, height_out);
+	}
+	found = walker_ground_now(physics, x, z, feet_height, step_meters, around_too, height_out);
+	// (kept only while there may be a use for it)
+	if (physics->busy_seconds_usual > 0.0f)
+	{
+		keep_ground_answer(physics, x, z, feet_height, found, *height_out);
+	}
+	return found;
+}
+
+static bool walker_ground_now(physics_t *physics, float x, float z, float feet_height, float step_meters, bool around_too, float *height_out)
 {
 	static const float around[5][2] = { { 0.0f, 0.0f }, { 1.0f, 0.0f }, { -1.0f, 0.0f }, { 0.0f, 1.0f }, { 0.0f, -1.0f } };
 	bool found = false;
@@ -4159,7 +4441,7 @@ bool physics_cast_segment(physics_t *physics, const float from[3], const float t
 	b3Vec3 origin;
 	b3Vec3 translation;
 
-	if (!physics->created)
+	if (!physics->created || physics_busy(physics))
 	{
 		return false;
 	}
@@ -4199,7 +4481,7 @@ void physics_body_velocity(const physics_t *physics, int body, float velocity_ou
 	velocity_out[0] = 0.0f;
 	velocity_out[1] = 0.0f;
 	velocity_out[2] = 0.0f;
-	if (body < 0 || body >= physics->body_capacity || !physics->bodies[body].used)
+	if (body < 0 || body >= physics->body_capacity || !physics->bodies[body].used || physics_busy(physics))
 	{
 		return;
 	}

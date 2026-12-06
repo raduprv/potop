@@ -584,10 +584,17 @@ void world_step(world_t *world, float step_seconds)
 			(int64_t)(world->settings->render.shadow_erosion_meters * (float)TERRAIN_HEIGHT_UNITS_PER_METER));
 	}
 	erosion_end = SDL_GetPerformanceCounter();
-	if (!world->physics_off)
+	// (not while the world is busy with a step: that one's time is not
+	// owed, the physics goes slower than the rest)
+	if (!world->physics_off && !physics_busy(&world->physics))
 	{
 		physics_step(&world->physics, &world->objects, &world->terrain, &world->water, &world->settings->physics, step_seconds);
 		wrecks_update_objects(&world->wrecks, &world->objects, &world->terrain);
+		world->physics_step_missed = false;
+	}
+	else
+	{
+		world->physics_step_missed = true;
 	}
 	frame_profile_end(FRAME_PHYSICS, erosion_end);
 	world->water_seconds_sum += (double)(erosion_start - water_start) * milliseconds_per_tick * 0.001;

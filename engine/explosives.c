@@ -832,7 +832,13 @@ void explosives_update(explosives_t *explosives, session_t *session, world_t *wo
 		{
 			grenade->push_waited = false;
 		}
-		if ((type->fuse == EXPLOSIVE_FUSE_IMPACT || type->fuse == EXPLOSIVE_FUSE_NONE) && grenade->thrown && instance->body >= 0
+		// (the physics busy: its speed cannot be asked. Looked at again
+		// once it can, the time between minded)
+		if (physics_busy(&world->physics))
+		{
+			grenade->unseen_seconds += seconds;
+		}
+		else if ((type->fuse == EXPLOSIVE_FUSE_IMPACT || type->fuse == EXPLOSIVE_FUSE_NONE) && grenade->thrown && instance->body >= 0
 			&& instance->body < world->physics.body_capacity)
 		{
 			float velocity[3];
@@ -853,7 +859,8 @@ void explosives_update(explosives_t *explosives, session_t *session, world_t *wo
 			}
 			if (grenade->has_last_velocity && !grenade->push_waited)
 			{
-				float expected[3] = { grenade->last_velocity[0], grenade->last_velocity[1] - 9.81f * seconds, grenade->last_velocity[2] };
+				float expected[3] = { grenade->last_velocity[0], grenade->last_velocity[1] - 9.81f * (seconds + grenade->unseen_seconds),
+					grenade->last_velocity[2] };
 
 				for (int k = 0; k < 3; k++)
 				{
@@ -877,6 +884,7 @@ void explosives_update(explosives_t *explosives, session_t *session, world_t *wo
 				SDL_memcpy(grenade->last_velocity, velocity, sizeof(velocity));
 				grenade->has_last_velocity = true;
 			}
+			grenade->unseen_seconds = 0.0f;
 		}
 		// A ball: off the map after its time
 		if (type->fuse == EXPLOSIVE_FUSE_NONE && type->life_seconds > 0.0f && grenade->age_seconds >= type->life_seconds)
@@ -886,7 +894,9 @@ void explosives_update(explosives_t *explosives, session_t *session, world_t *wo
 			remove_object(world, index);
 			continue;
 		}
-		if (goes_off)
+		// (it goes off once the physics can be asked what is in the way of
+		// its blast)
+		if (goes_off && !physics_busy(&world->physics))
 		{
 			int owner = grenade->owner;
 			int kind = grenade->type;

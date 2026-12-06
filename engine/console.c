@@ -34,6 +34,7 @@ const console_command_t console_commands[] =
 	{ "hour", "[0..24]", "the time of day, or sets it (18.5: half past six in the evening)" },
 	{ "freeze", "", "stops the day at this hour, or lets it go on" },
 	{ "stutters", "[ms]", "the shortest frame logged as a stutter (stutters 15: only what is felt; 0: any frame half again the usual)" },
+	{ "busy", "[ms]", "the physics taken for busy that many milliseconds after each step, as if the step ran on another thread (the walker then goes by the planes and the ground asked ahead for it, rays find nothing, the physics goes slower); 0: never" },
 	{ "awake", "[count]", "the bodies the physics keeps awake: how many of each type, and the first few (12, or count) with their speed and what the water does to them" },
 	{ "profile", "[frame [frames]]", "frame: the next frame (or the one that many frames later) step by step, each step's ms; else where the frames' time went on the CPU since the last profile, ms a frame (acquire: waiting for the GPU)" },
 	{ "noclip", "", "on foot: flies through walls and everything, where you look (Space up, Ctrl down, Shift fast); again: walks" },

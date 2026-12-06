@@ -166,6 +166,28 @@ typedef struct physics_s
 	float walker_worst_height;     //   and the point touched, over the feet
 	float walker_worst_depth;      //   and how deep it was in
 	b3BodyId ground;               // the static body all ground tiles hang on
+	// While the world is busy (physics_busy: a step running; for now only
+	// pretended, physics_pretend_busy) it is not asked anything. The
+	// walker then goes by what was asked for it as the step began: the
+	// planes round where it stood, with a capsule wider by walker_margin
+	// (how far it may get meanwhile: its speed, how long the world is
+	// usually busy), each taken for a flat wall from there on; and what is
+	// under anyone's feet by what was last found near there (ground_cache:
+	// every answer kept by where it was asked, and those round the walker
+	// asked ahead)
+	uint64_t busy_until;           // SDL_GetPerformanceCounter's: busy before this
+	float pretend_busy_milliseconds; // after each step, so long (0: never busy)
+	float busy_seconds_usual;      // how long it is busy, lately
+	float walker_at[3];            // the walker as last told (physics_push_with_walker): x, feet, z
+	float walker_speed;
+	float walker_step_meters;
+	bool walker_known;
+	b3PlaneResult *walker_planes;       // as Box3D gave them, from walker_planes_at with the wider capsule
+	int walker_plane_count;
+	float walker_planes_at[3];
+	float walker_margin;
+	struct physics_ground_answer_t *ground_cache;
+	int walker_moves_from_cache;   // since the last step (the debug window)
 
 	// Ground tiles, one per terrain chunk
 	physics_tile_t *tiles;
@@ -368,6 +390,17 @@ bool physics_walker_ground(physics_t *physics, float x, float z, float feet_heig
 // thread, the world is not to be touched). physics_t's commands_done says
 // when it was.
 //
+// Whether the world is busy now and answers from what it kept (see
+// physics_t's busy_until): a ray then finds nothing
+// (physics_cast_segment: false), a body has no speed
+// (physics_body_velocity: 0), the walker goes by the planes and the
+// ground kept for it. Who cannot do with that waits for it to be false
+bool physics_busy(const physics_t *physics);
+// The world taken for busy this many milliseconds after each step (the
+// console's physics busy), and not stepped meanwhile: how the game goes
+// on while a step runs on another thread, before there is one. 0: never
+void physics_pretend_busy(physics_t *physics, float milliseconds);
+
 // A push (newton seconds) on a body at a point (a loose one moves; one held
 // fast, nothing)
 void physics_push_body(physics_t *physics, int body, const float impulse[3], const float point[3]);

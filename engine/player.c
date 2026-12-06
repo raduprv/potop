@@ -322,7 +322,17 @@ void player_update_weapons(player_t *player, session_t *session, world_t *world,
 		projectiles_world.wind[1] = SDL_sinf(wind) * wind_speed;
 		int hits_before = session->projectiles.hit_count;
 
-		projectiles_update(&session->projectiles, seconds, &projectiles_world);
+		// (the physics busy: their rays would find nothing. They wait,
+		// and fly that time too once it is not)
+		if (physics_busy(&world->physics))
+		{
+			session->projectiles.owed_seconds += seconds;
+		}
+		else
+		{
+			projectiles_update(&session->projectiles, seconds + session->projectiles.owed_seconds, &projectiles_world);
+			session->projectiles.owed_seconds = 0.0f;
+		}
 		// (a plant with a wreck hit hard enough: replaced by it)
 		for (int h = hits_before; h < session->projectiles.hit_count; h++)
 		{

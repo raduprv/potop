@@ -149,7 +149,11 @@ typedef struct
 	float snow_shadowed;
 	bool snow_started;
 	double aurora_seconds;         // the clock it was last eased at
-	bool physics_off;              // the World window (debugging): no physics steps, the bodies stay where they are
+	bool physics_off;
+	// The last simulation step had no physics step (the physics busy):
+	// its bodies are drawn where they are, not between its last two steps
+	// again
+	bool physics_step_missed;              // the World window (debugging): no physics steps, the bodies stay where they are
 	bool far_shadow_off;           // the World window (debugging): the far shadow map neither drawn nor used
 	bool near_shadow_off;          // ... the near one
 	bool shadows_were_off[2];      // the far and the near map off the frame before (either way): back on, drawn again

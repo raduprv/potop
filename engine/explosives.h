@@ -107,6 +107,7 @@ typedef struct
 	int owner;                     // who threw it (-1: the player)
 	bool placed;                   // put down (a mine), not thrown
 	float last_velocity[3];        // its body's at the last update (the impact fuse, a ball's blow)
+	float unseen_seconds;          // the time since, while its speed could not be asked (the physics busy)
 	bool has_last_velocity;
 	uint32_t trail;                // its trail's emitter (0: none)
 	// Told to the breakable buildings as a thing thrown at them (wrecks.h),

@@ -100,6 +100,9 @@ typedef struct
 	int hit_count;
 	impact_kind_t impacts[IMPACT_KINDS_MAX];
 	int impact_count;
+	// The time they did not fly while the physics was busy (their rays
+	// find nothing then): flown at the next update
+	float owed_seconds;
 } projectiles_t;
 
 // What the projectiles fly through
