@@ -293,6 +293,12 @@ typedef struct wrecks_s
 	float far_meters;
 	float cleanup_settle_seconds;
 	char cleanup_effect[32];
+	// The puffs of the pieces cleared away at a step (position, rotation,
+	// half sizes: 10 numbers each), played at the next
+	// wrecks_update_objects: the step itself starts no particles
+	float (*cleanup_puffs)[10];
+	int cleanup_puff_count;
+	int cleanup_puff_capacity;
 	particles_t *particles;                     // the world's: for that dust (NULL: none)
 	// [rest] speed, spin, still_seconds, threshold: a loose group barely
 	// moving (under speed m/s and spin rad/s) for still_seconds is let

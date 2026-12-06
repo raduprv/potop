@@ -750,7 +750,7 @@ static bool resting(const wrecks_t *wrecks, const wrecks_building_t *building)
 static void clear_small(wrecks_t *wrecks, wrecks_building_t *building)
 {
 	wreck_model_t *model = building->model;
-	int effect = wrecks->particles != NULL ? particles_find_effect(wrecks->particles, wrecks->cleanup_effect) : -1;
+	bool puffs = wrecks->particles != NULL && wrecks->cleanup_effect[0] != '\0';
 	static int group_counts[WRECK_PIECES_MAX];
 	static bool group_has_other[WRECK_PIECES_MAX];
 	static bool group_is_small[WRECK_PIECES_MAX];
@@ -820,8 +820,20 @@ static void clear_small(wrecks_t *wrecks, wrecks_building_t *building)
 			continue;
 		}
 		place = wreck_model_piece_transform(model, p);
-		if (effect >= 0)
+		if (puffs && wrecks->cleanup_puff_count == wrecks->cleanup_puff_capacity)
 		{
+			int capacity = SDL_max(wrecks->cleanup_puff_capacity * 2, 256);
+			float (*grown)[10] = SDL_realloc(wrecks->cleanup_puffs, sizeof(*grown) * (size_t)capacity);
+
+			if (grown != NULL)
+			{
+				wrecks->cleanup_puffs = grown;
+				wrecks->cleanup_puff_capacity = capacity;
+			}
+		}
+		if (puffs && wrecks->cleanup_puff_count < wrecks->cleanup_puff_capacity)
+		{
+			float *puff = wrecks->cleanup_puffs[wrecks->cleanup_puff_count++];
 			float position[3] = { place.p.x, place.p.y, place.p.z };
 			float rotation[4] = { place.q.v.x, place.q.v.y, place.q.v.z, place.q.s };
 			float extents[3];
@@ -838,7 +850,9 @@ static void clear_small(wrecks_t *wrecks, wrecks_building_t *building)
 				extents[1] = piece->half_extents.y;
 				extents[2] = piece->half_extents.z;
 			}
-			particles_play_on(wrecks->particles, effect, position, rotation, extents);
+			SDL_memcpy(&puff[0], position, sizeof(position));
+			SDL_memcpy(&puff[3], rotation, sizeof(rotation));
+			SDL_memcpy(&puff[7], extents, sizeof(extents));
 		}
 		// (tidied away, not broken: no shards)
 		fragments_forget(wrecks->fragments, (int)(building - wrecks->buildings), p);
@@ -1688,6 +1702,7 @@ void wrecks_clear(wrecks_t *wrecks, objects_t *objects)
 		fragments_clear(wrecks->fragments);
 	}
 	wrecks->blast_count = 0;
+	wrecks->cleanup_puff_count = 0;
 	SDL_zeroa(wrecks->fellings);
 	wrecks->looks_generation++;
 }
@@ -1697,6 +1712,9 @@ void wrecks_shutdown(wrecks_t *wrecks, objects_t *objects)
 	wrecks_clear(wrecks, objects);
 	SDL_free(wrecks->fragments);
 	wrecks->fragments = NULL;
+	SDL_free(wrecks->cleanup_puffs);
+	wrecks->cleanup_puffs = NULL;
+	wrecks->cleanup_puff_capacity = 0;
 }
 
 int wrecks_count(const wrecks_t *wrecks)
@@ -2213,6 +2231,19 @@ void wrecks_update_objects(wrecks_t *wrecks, objects_t *objects, const terrain_t
 	if (wrecks->lamped_type_count != objects->types.type_count)
 	{
 		lamp_types(wrecks, objects);
+	}
+	// (the puffs of what the step cleared away)
+	if (wrecks->cleanup_puff_count > 0)
+	{
+		int effect = wrecks->particles != NULL ? particles_find_effect(wrecks->particles, wrecks->cleanup_effect) : -1;
+
+		for (int k = 0; k < wrecks->cleanup_puff_count && effect >= 0; k++)
+		{
+			const float *puff = wrecks->cleanup_puffs[k];
+
+			particles_play_on(wrecks->particles, effect, &puff[0], &puff[3], &puff[7]);
+		}
+		wrecks->cleanup_puff_count = 0;
 	}
 
 	for (int b = 0; b < WRECKS_MAX; b++)

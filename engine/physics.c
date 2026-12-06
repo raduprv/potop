@@ -2615,8 +2615,9 @@ static void recover_flattened(physics_t *physics, objects_t *objects, const wate
 
 static int slot_of_body(b3BodyId id)
 {
-	// (a breakable building's body carries its model, not a slot: wreck.h)
-	if (wreck_body_model(id) != NULL)
+	// (a breakable building's body carries its model, not a slot: wreck.h;
+	// one gone is nobody's)
+	if (!b3Body_IsValid(id) || wreck_body_model(id) != NULL)
 	{
 		return -1;
 	}
@@ -2921,8 +2922,10 @@ static void handle_hits(physics_t *physics, objects_t *objects, const terrain_t 
 	for (int e = 0; e < events.hitCount; e++)
 	{
 		const b3ContactHitEvent *hit = &events.hitEvents[e];
-		b3BodyId body_a = b3Shape_GetBody(hit->shapeIdA);
-		b3BodyId body_b = b3Shape_GetBody(hit->shapeIdB);
+		// (a shape gone since the step: a breakable building's piece, cut
+		// or crushed by this very hit. None of ours)
+		b3BodyId body_a = b3Shape_IsValid(hit->shapeIdA) ? b3Shape_GetBody(hit->shapeIdA) : b3_nullBodyId;
+		b3BodyId body_b = b3Shape_IsValid(hit->shapeIdB) ? b3Shape_GetBody(hit->shapeIdB) : b3_nullBodyId;
 		int slots[2] = { slot_of_body(body_a), slot_of_body(body_b) };
 		float masses[2];
 		float effective_mass;
@@ -3643,6 +3646,7 @@ static bool step_prepare(physics_t *physics, objects_t *objects, terrain_t *terr
 	if (physics->wrecks != NULL)
 	{
 		ensure_wreck_ground(physics, terrain);
+		physics->wrecks->water = water;
 	}
 	physics->step_any_removed = any_removed;
 	physics->step_count_before = count_before;
@@ -3661,6 +3665,18 @@ static void step_world(physics_t *physics, const physics_settings_t *settings, f
 	b3World_Step(physics->world, step_seconds, SDL_clamp(settings->substeps, 1, 16));
 	physics->world_step_milliseconds = 1000.0 * (double)(SDL_GetPerformanceCounter() - world_start) / (double)SDL_GetPerformanceFrequency();
 	frame_profile_end(FRAME_PHYSICS_WORLD, world_start);
+	// The breakable buildings: the step's hits on their pieces, then what
+	// that broke (wrecks.h). Here, not with the objects' hits after: they
+	// touch only their models and the Box3D world. Shapes and bodies of
+	// theirs may be gone by the time step_follow reads the step's events
+	if (physics->wrecks != NULL)
+	{
+		uint64_t hits_start = SDL_GetPerformanceCounter();
+
+		wrecks_take_hits(physics->wrecks, physics->world);
+		wrecks_after_step(physics->wrecks, step_seconds);
+		frame_profile_end(FRAME_PHYSICS_HITS, hits_start);
+	}
 }
 
 static void step_follow(physics_t *physics, objects_t *objects, terrain_t *terrain, water_t *water, const physics_settings_t *settings,
@@ -3675,14 +3691,6 @@ static void step_follow(physics_t *physics, objects_t *objects, terrain_t *terra
 
 	section_start = SDL_GetPerformanceCounter();
 	handle_hits(physics, objects, terrain, settings, remove, &any_removed);
-	// The breakable buildings: the step's hits on their pieces, then what
-	// that broke (wrecks.h)
-	if (physics->wrecks != NULL)
-	{
-		wrecks_take_hits(physics->wrecks, physics->world);
-		physics->wrecks->water = water;
-		wrecks_after_step(physics->wrecks, step_seconds);
-	}
 	frame_profile_end(FRAME_PHYSICS_HITS, section_start);
 	section_start = SDL_GetPerformanceCounter();
 
@@ -3697,7 +3705,9 @@ static void step_follow(physics_t *physics, objects_t *objects, terrain_t *terra
 		{
 			const b3BodyMoveEvent *move = &events.moveEvents[e];
 			// (a breakable building's: not the physics' own, wrecks.h follows it)
-			int slot = wreck_body_model(move->bodyId) != NULL ? -1 : (int)(intptr_t)move->userData - 1;
+			// (one gone since the step was a building's too: its user
+			// data is a model, no slot of ours)
+			int slot = !b3Body_IsValid(move->bodyId) || wreck_body_model(move->bodyId) != NULL ? -1 : (int)(intptr_t)move->userData - 1;
 			physics_body_t *body;
 			object_instance_t *instance;
 
