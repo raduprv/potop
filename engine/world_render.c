@@ -628,7 +628,23 @@ static void render_frame(world_t *world, camera_t *camera, const world_render_op
 			frame_profile_count(FRAME_NEAR_SHADOW_FOR_CAMERA, moved);
 			frame_profile_count(FRAME_NEAR_SHADOW_FOR_OTHER, !moved && world->near_shadow_reasons == 0u);
 			world->near_shadow_reasons = 0u;
-			shadow_map_update_near_projection(&world->near_shadow, &world->shadow, target, extent);
+			// The near map looks from where the sun is now (as of the
+			// day's last step: world_settings.c), not from where it was
+			// when the far map was last drawn: that one follows the sun
+			// by degrees, and the near one, drawn again at every step,
+			// came out the same until it did. The far map's own view,
+			// worked out again for this light (a copy: the far map itself
+			// stays as it was drawn)
+			{
+				shadow_map_t sunward = world->shadow;
+				render_settings_t stepped = world->lit_render;
+
+				stepped.sun_azimuth_degrees = world->drawn_sun_azimuth;
+				stepped.sun_elevation_degrees = world->drawn_sun_elevation;
+				shadow_map_update_projection_around(&sunward, &world->terrain, terrain_renderer_sun_direction(&stepped),
+					world->far_shadow_center_x, world->far_shadow_center_z, world->far_shadow_half_side);
+				shadow_map_update_near_projection(&world->near_shadow, &sunward, target, extent);
+			}
 			objects_prepare_shadow_layer(&world->objects, &world->near_shadow, camera, OBJECTS_SHADOW_STILL);
 			pass = shadow_map_begin_still(&world->near_shadow);
 			if (pass != NULL)
