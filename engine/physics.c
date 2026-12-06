@@ -161,6 +161,13 @@ void physics_destroy(physics_t *physics)
 		}
 	}
 	SDL_free(physics->types);
+	SDL_free(physics->wanted_types);
+	SDL_free(physics->waiting_instances);
+	physics->wanted_types = NULL;
+	physics->waiting_instances = NULL;
+	physics->wanted_type_count = 0;
+	physics->waiting_count = 0;
+	physics->waiting_capacity = 0;
 	SDL_free(physics->bodies);
 	SDL_free(physics->free_slots);
 	SDL_free(physics->wall_rectangles);
@@ -203,6 +210,14 @@ void physics_reset(physics_t *physics, objects_t *objects, terrain_t *terrain)
 	}
 	// (a step running: let it end; what it did goes with the world)
 	physics_wait(physics);
+	// (the types asked of the thread: built where their bodies are made,
+	// the objects that waited found again by the sync)
+	for (int i = 0; i < physics->wanted_type_count; i++)
+	{
+		physics->types[physics->wanted_types[i].type_index].wanted = false;
+	}
+	physics->wanted_type_count = 0;
+	physics->waiting_count = 0;
 	SDL_SetAtomicInt(&physics->step_state, STEP_NONE);
 	// (what was asked of the bodies that go: forgotten; and what was
 	// kept of the world as it was)
@@ -816,11 +831,10 @@ static b3HullData *box_hull(vec3_t minimum, vec3_t maximum)
 	return b3CreateHull(corners, 8, 8);
 }
 
-static void build_type(physics_t *physics, const objects_t *objects, int type_index)
+// (model: the type's, NULL if it has none. Nothing of the world or of the
+// objects is touched: on any thread)
+static void build_type_from(physics_type_t *physics_type, const object_type_t *type, const object_model_t *model)
 {
-	physics_type_t *physics_type = &physics->types[type_index];
-	const object_type_t *type = &objects->types.types[type_index];
-	const object_model_t *model;
 	vec3_t minimum;
 	vec3_t maximum;
 	float extent[3];
@@ -828,11 +842,10 @@ static void build_type(physics_t *physics, const objects_t *objects, int type_in
 	int longest = 0;
 
 	physics_type->built = true;
-	if (type->model < 0)
+	if (model == NULL)
 	{
 		return;
 	}
-	model = &objects->models[type->model];
 	minimum = model->bounds_minimum;
 	maximum = model->bounds_maximum;
 	// Flat models (lily pads, cobwebs) still get some thickness
@@ -1136,10 +1149,8 @@ static void add_moving_shape(const physics_type_t *physics_type, b3BodyId id, co
 
 // The model's triangles as a static mesh, made once per type; NULL if it
 // has none
-static b3MeshData *standing_mesh(const objects_t *objects, physics_type_t *physics_type, int type_index)
+static b3MeshData *standing_mesh_from(physics_type_t *physics_type, const object_model_t *model)
 {
-	const object_type_t *type = &objects->types.types[type_index];
-	const object_model_t *model;
 	b3MeshDef definition;
 
 	if (physics_type->standing_mesh_tried)
@@ -1152,11 +1163,10 @@ static b3MeshData *standing_mesh(const objects_t *objects, physics_type_t *physi
 		physics_type->standing_mesh = physics_type->mesh;
 		return physics_type->standing_mesh;
 	}
-	if (type->model < 0)
+	if (model == NULL)
 	{
 		return NULL;
 	}
-	model = &objects->models[type->model];
 	SDL_zero(definition);
 	definition.vertices = (b3Vec3 *)model->collision_positions;
 	definition.indices = (int32_t *)model->collision_indices;
@@ -1169,6 +1179,111 @@ static b3MeshData *standing_mesh(const objects_t *objects, physics_type_t *physi
 		physics_type->standing_mesh = b3CreateMesh(&definition, NULL, 0);
 	}
 	return physics_type->standing_mesh;
+}
+
+static b3MeshData *standing_mesh(const objects_t *objects, physics_type_t *physics_type, int type_index)
+{
+	const object_type_t *type = &objects->types.types[type_index];
+
+	return standing_mesh_from(physics_type, type->model >= 0 ? &objects->models[type->model] : NULL);
+}
+
+static void build_type(physics_t *physics, const objects_t *objects, int type_index)
+{
+	const object_type_t *type = &objects->types.types[type_index];
+
+	build_type_from(&physics->types[type_index], type, type->model >= 0 ? &objects->models[type->model] : NULL);
+}
+
+// A type's collision data asked of the step's thread
+typedef struct physics_wanted_type
+{
+	int type_index;
+	bool has_model;
+	object_type_t type;
+	object_model_t model;
+} physics_wanted_type_t;
+
+#define WANTED_TYPES_MAX 32
+
+// Asks for the type's data (false: no room, to be built here) and notes
+// the object that waits for it
+static bool want_type(physics_t *physics, const objects_t *objects, int type_index, int instance_index)
+{
+	physics_type_t *physics_type = &physics->types[type_index];
+
+	if (physics->wanted_types == NULL)
+	{
+		physics->wanted_types = SDL_calloc(WANTED_TYPES_MAX, sizeof(physics_wanted_type_t));
+	}
+	if (physics->waiting_count >= physics->waiting_capacity)
+	{
+		int capacity = SDL_max(physics->waiting_capacity * 2, 256);
+		int *grown = SDL_realloc(physics->waiting_instances, sizeof(int) * (size_t)capacity);
+
+		if (grown == NULL)
+		{
+			return false;
+		}
+		physics->waiting_instances = grown;
+		physics->waiting_capacity = capacity;
+	}
+	if (!physics_type->wanted)
+	{
+		const object_type_t *type = &objects->types.types[type_index];
+		physics_wanted_type_t *wanted;
+
+		if (physics->wanted_types == NULL || physics->wanted_type_count >= WANTED_TYPES_MAX)
+		{
+			return false;
+		}
+		wanted = &physics->wanted_types[physics->wanted_type_count++];
+		wanted->type_index = type_index;
+		wanted->type = *type;
+		wanted->has_model = type->model >= 0;
+		if (wanted->has_model)
+		{
+			wanted->model = objects->models[type->model];
+		}
+		physics_type->wanted = true;
+	}
+	if (physics->waiting_count == 0)
+	{
+		physics->waiting_generation = objects->generation;
+	}
+	physics->waiting_instances[physics->waiting_count++] = instance_index;
+	return true;
+}
+
+// On the step's thread, before the step: the types asked for
+static void build_wanted_types(physics_t *physics)
+{
+	for (int i = 0; i < physics->wanted_type_count; i++)
+	{
+		physics_wanted_type_t *wanted = &physics->wanted_types[i];
+		physics_type_t *physics_type = &physics->types[wanted->type_index];
+
+		if (physics_type->built)
+		{
+			continue;
+		}
+		// (what a standing one's body is made of too: not on the first of
+		// them, there)
+		if (wanted->has_model && (wanted->type.physics == OBJECT_PHYSICS_STATIC || wanted->type.anchor_newtons > 0.0f))
+		{
+			build_type_from(physics_type, &wanted->type, &wanted->model);
+			standing_mesh_from(physics_type, &wanted->model);
+		}
+		else
+		{
+			build_type_from(physics_type, &wanted->type, wanted->has_model ? &wanted->model : NULL);
+		}
+	}
+}
+
+bool physics_reads_models(const physics_t *physics)
+{
+	return physics->wanted_type_count > 0 && physics_step_running(physics);
 }
 
 static int create_body(physics_t *physics, objects_t *objects, const terrain_t *terrain, int instance_index)
@@ -1187,7 +1302,14 @@ static int create_body(physics_t *physics, objects_t *objects, const terrain_t *
 
 	if (!physics_type->built)
 	{
+		// (on the step's thread, this one made after: not a loose one, it
+		// is wanted now, nor a new one, known as such by its body's -2)
+		if (physics->types_deferred && !loose && instance->body != -2 && want_type(physics, objects, instance->type, instance_index))
+		{
+			return -1;
+		}
 		build_type(physics, objects, instance->type);
+		physics_type->wanted = false;
 	}
 	if (!physics_type->usable)
 	{
@@ -3769,12 +3891,59 @@ static bool step_prepare(physics_t *physics, objects_t *objects, terrain_t *terr
 	// (what the game asked of the world since the last step)
 	do_commands(physics, objects, terrain);
 	objects_sort(objects);
+	// The types the last step's thread built: asked no more, and the
+	// objects that waited for them given their bodies (not if the objects
+	// were made again meanwhile: the full sync below finds them)
+	{
+		bool waiting_good = physics->waiting_generation == objects->generation;
+		bool deferred = physics->types_deferred;
+		uint64_t ignored = 0;
+		int kept = 0;
+
+		for (int i = 0; i < physics->wanted_type_count; i++)
+		{
+			physics_type_t *physics_type = &physics->types[physics->wanted_types[i].type_index];
+
+			if (physics_type->built)
+			{
+				physics_type->wanted = false;
+			}
+			else
+			{
+				physics->wanted_types[kept++] = physics->wanted_types[i];
+			}
+		}
+		physics->wanted_type_count = kept;
+		// (a type still not built, no step having run: built here)
+		physics->types_deferred = false;
+		for (int i = 0; waiting_good && i < physics->waiting_count; i++)
+		{
+			int index = physics->waiting_instances[i];
+
+			if (index >= 0 && index < objects->instance_count)
+			{
+				make_body_for(physics, objects, terrain, index, &ignored);
+			}
+		}
+		physics->waiting_count = 0;
+		for (int i = 0; i < physics->wanted_type_count; i++)
+		{
+			physics->types[physics->wanted_types[i].type_index].wanted = false;
+		}
+		physics->wanted_type_count = 0;
+		physics->types_deferred = deferred;
+	}
 	if (physics->needs_full_sync || physics->synced_generation != objects->generation)
 	{
+		bool deferred = physics->types_deferred;
+
 		// Walls only change with the objects (or their damage)
 		physics->walls_dirty = false;
 		frame_profile_count(FRAME_BODY_FULL_SYNCS, 1);
+		// (all there at once: no type left for the thread)
+		physics->types_deferred = false;
 		sync_bodies(physics, objects, terrain);
+		physics->types_deferred = deferred;
 		rebuild_walls(physics, objects, terrain, water, false);
 	}
 	else
@@ -4189,6 +4358,7 @@ static void step_world(physics_t *physics, const physics_settings_t *settings, f
 	{
 		wrecks_before_step(physics->wrecks);
 	}
+	build_wanted_types(physics);
 	b3World_Step(physics->world, step_seconds, SDL_clamp(settings->substeps, 1, 16));
 	physics->step_world_ticks = SDL_GetPerformanceCounter() - world_start;
 	physics->step_wreck_ticks = 0;
@@ -4455,7 +4625,15 @@ bool physics_step_prepare(physics_t *physics, objects_t *objects, terrain_t *ter
 	{
 		return false;
 	}
-	return step_prepare(physics, objects, terrain, water, settings, step_seconds);
+	// (the step will run on its thread, if there is one or can be: the
+	// types' collision data built there)
+	physics->types_deferred = true;
+	{
+		bool prepared = step_prepare(physics, objects, terrain, water, settings, step_seconds);
+
+		physics->types_deferred = false;
+		return prepared;
+	}
 }
 
 void physics_step_start(physics_t *physics, const physics_settings_t *settings, float step_seconds)

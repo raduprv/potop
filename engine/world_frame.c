@@ -45,6 +45,12 @@ void world_begin_frame(world_t *world, double frame_seconds)
 	if (world->elapsed_seconds - world->reload_check_seconds >= 1.0)
 	{
 		world->reload_check_seconds = world->elapsed_seconds;
+		// (a type's collision data being built from a model on the
+		// physics' thread: not let go under it)
+		if (physics_reads_models(&world->physics))
+		{
+			physics_wait(&world->physics);
+		}
 		if (objects_reload_changed(&world->objects))
 		{
 			world->terrain.shadow_dirty = true;

@@ -55,6 +55,9 @@
 typedef struct
 {
 	bool built;
+	// Asked of the step's thread (physics.c's want_type): built there
+	// before the step, the bodies that wait for it made the step after
+	bool wanted;
 	bool usable;                   // false: no model or no shape could be made
 	object_shape_t shape;          // never OBJECT_SHAPE_AUTO
 	b3HullData *hull;              // at size 1, in model space
@@ -310,6 +313,19 @@ typedef struct physics_s
 	uint64_t step_world_ticks;
 	uint64_t step_wreck_ticks;
 	bool step_on_thread;           // the step whose middle that was ran it on the thread
+	// The types' collision data made on the step's thread, not where a
+	// body first needs one (a house's mesh: milliseconds): types_deferred
+	// while the step being prepared will run there; the types asked for
+	// (copies of their type and model: the objects' arrays may move
+	// meanwhile), built at the start of step_world; the objects waiting for
+	// theirs (their indices, good while the objects' generation is this)
+	bool types_deferred;
+	struct physics_wanted_type *wanted_types;
+	int wanted_type_count;
+	int *waiting_instances;
+	int waiting_count;
+	int waiting_capacity;
+	uint32_t waiting_generation;
 	// The middle part on a thread of its own (physics_step_start): the
 	// thread waits for step_go, runs step_world with what was left for
 	// it, and says it is done. step_state: 0 no step, 1 one running, 2
@@ -432,6 +448,9 @@ bool physics_step_prepare(physics_t *physics, objects_t *objects, terrain_t *ter
 	float step_seconds);
 void physics_step_start(physics_t *physics, const physics_settings_t *settings, float step_seconds);
 void physics_wait(physics_t *physics);
+// Whether the step's thread may be reading models now (types' collision
+// data being built there): wait for it before a model is let go
+bool physics_reads_models(const physics_t *physics);
 
 // Whether the world is busy now and answers from what it kept (see
 // physics_t's busy_until): a ray then finds nothing
