@@ -303,6 +303,12 @@ typedef struct physics_s
 	bool step_any_removed;
 	int step_count_before;
 	uint64_t step_start_counter;
+	// How long the middle part took (step_world: Box3D's step, the
+	// breakable buildings' hits and breaking), in
+	// SDL_GetPerformanceCounter's ticks: it tells the frame's profile
+	// nothing itself, the last part does for it
+	uint64_t step_world_ticks;
+	uint64_t step_wreck_ticks;
 	double step_milliseconds;
 	double world_step_milliseconds; // of that, Box3D's own step
 	int uprooted_total;

@@ -866,7 +866,13 @@ static void render_frame(world_t *world, camera_t *camera, const world_render_op
 		trace_mark("grass");
 		terrain_renderer_prepare_draw(&world->renderer, &world->terrain, camera, &world->lit_render);
 		water_renderer_prepare(&world->water_renderer, &world->water, &world->terrain, camera, &world->lit_render);
-		wreck_looks_prepare(&world->wreck_looks, &world->wrecks);
+		// (what changed outside the steps: a building put up from the
+		// console, the game paused. Not while the physics is busy: it is
+		// read between steps, world.c)
+		if (!physics_busy(&world->physics))
+		{
+			wreck_looks_prepare(&world->wreck_looks, &world->wrecks);
+		}
 		gpu_flush_uploads();
 		trace_mark("uploads flushed");
 		world->scene_target.world_scene = true;

@@ -180,6 +180,10 @@ typedef struct
 extern frame_profile_t frame_profile;
 
 void frame_profile_end(frame_section_t section, uint64_t start);
+// Time measured elsewhere (SDL_GetPerformanceCounter's ticks) added to a
+// section: what ran on another thread, told by the main one after (the
+// sections are the main thread's alone)
+void frame_profile_add(frame_section_t section, uint64_t ticks);
 
 static inline void frame_profile_count(frame_counter_t counter, int32_t amount)
 {

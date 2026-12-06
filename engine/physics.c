@@ -4152,8 +4152,9 @@ static void step_world(physics_t *physics, const physics_settings_t *settings, f
 		wrecks_before_step(physics->wrecks);
 	}
 	b3World_Step(physics->world, step_seconds, SDL_clamp(settings->substeps, 1, 16));
-	physics->world_step_milliseconds = 1000.0 * (double)(SDL_GetPerformanceCounter() - world_start) / (double)SDL_GetPerformanceFrequency();
-	frame_profile_end(FRAME_PHYSICS_WORLD, world_start);
+	physics->step_world_ticks = SDL_GetPerformanceCounter() - world_start;
+	physics->step_wreck_ticks = 0;
+	physics->world_step_milliseconds = 1000.0 * (double)physics->step_world_ticks / (double)SDL_GetPerformanceFrequency();
 	// The breakable buildings: the step's hits on their pieces, then what
 	// that broke (wrecks.h). Here, not with the objects' hits after: they
 	// touch only their models and the Box3D world. Shapes and bodies of
@@ -4164,7 +4165,7 @@ static void step_world(physics_t *physics, const physics_settings_t *settings, f
 
 		wrecks_take_hits(physics->wrecks, physics->world);
 		wrecks_after_step(physics->wrecks, step_seconds);
-		frame_profile_end(FRAME_PHYSICS_HITS, hits_start);
+		physics->step_wreck_ticks = SDL_GetPerformanceCounter() - hits_start;
 	}
 }
 
@@ -4178,6 +4179,9 @@ static void step_follow(physics_t *physics, objects_t *objects, terrain_t *terra
 	bool any_removed = physics->step_any_removed;
 	float map_meters = (float)terrain->size * terrain->cell_size_meters;
 
+	// (the middle part's time, for the frame's profile)
+	frame_profile_add(FRAME_PHYSICS_WORLD, physics->step_world_ticks);
+	frame_profile_add(FRAME_PHYSICS_HITS, physics->step_wreck_ticks);
 	section_start = SDL_GetPerformanceCounter();
 	handle_hits(physics, objects, terrain, settings, remove, &any_removed);
 	frame_profile_end(FRAME_PHYSICS_HITS, section_start);

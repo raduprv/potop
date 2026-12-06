@@ -42,6 +42,11 @@ void frame_profile_end(frame_section_t section, uint64_t start)
 	frame_profile.ticks[section] += SDL_GetPerformanceCounter() - start;
 }
 
+void frame_profile_add(frame_section_t section, uint64_t ticks)
+{
+	frame_profile.ticks[section] += ticks;
+}
+
 static const char *section_name(frame_section_t section)
 {
 	static const char *names[FRAME_SECTION_COUNT] = { "update", "poll", "water", "erosion", "wetting", "physics", "particles",

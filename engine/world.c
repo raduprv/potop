@@ -590,6 +590,10 @@ void world_step(world_t *world, float step_seconds)
 	{
 		physics_step(&world->physics, &world->objects, &world->terrain, &world->water, &world->settings->physics, step_seconds);
 		wrecks_update_objects(&world->wrecks, &world->objects, &world->terrain);
+		// (the buildings' plaster, tiles, shards and own meshes as the
+		// step left them, for drawing: read here, between steps, not
+		// while the next one runs)
+		wreck_looks_prepare(&world->wreck_looks, &world->wrecks);
 		world->physics_step_missed = false;
 	}
 	else

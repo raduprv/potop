@@ -139,25 +139,34 @@ static bool load_pictures(objects_t *objects, wreck_looks_material_t *material, 
 }
 
 // A skin's GPU side let go (its pictures are the objects' cache's)
+// A buffer let go. What was staged for it goes out first: the looks are
+// prepared after each physics step as well as before drawing, and an
+// upload staged by one may still wait when the next lets its buffer go
+static void release_buffer(SDL_GPUBuffer *buffer)
+{
+	gpu_flush_uploads();
+	SDL_ReleaseGPUBuffer(gpu.device, buffer);
+}
+
 static void release_skin(wreck_looks_skin_t *skin)
 {
 	if (gpu.device != NULL)
 	{
 		if (skin->vertices != NULL)
 		{
-			SDL_ReleaseGPUBuffer(gpu.device, skin->vertices);
+			release_buffer(skin->vertices);
 		}
 		if (skin->indices != NULL)
 		{
-			SDL_ReleaseGPUBuffer(gpu.device, skin->indices);
+			release_buffer(skin->indices);
 		}
 		if (skin->poses != NULL)
 		{
-			SDL_ReleaseGPUBuffer(gpu.device, skin->poses);
+			release_buffer(skin->poses);
 		}
 		if (skin->instance != NULL)
 		{
-			SDL_ReleaseGPUBuffer(gpu.device, skin->instance);
+			release_buffer(skin->instance);
 		}
 	}
 	SDL_zerop(skin);
@@ -246,7 +255,7 @@ static bool upload_skin(wreck_looks_t *looks, wreck_looks_skin_t *gpu_skin, cons
 	{
 		if (gpu_skin->vertices != NULL)
 		{
-			SDL_ReleaseGPUBuffer(gpu.device, gpu_skin->vertices);
+			release_buffer(gpu_skin->vertices);
 		}
 		gpu_skin->vertices = gpu_create_buffer(SDL_GPU_BUFFERUSAGE_VERTEX, vertex_bytes + vertex_bytes / 4);
 		gpu_skin->vertex_capacity = gpu_skin->vertices != NULL ? vertex_bytes + vertex_bytes / 4 : 0;
@@ -255,7 +264,7 @@ static bool upload_skin(wreck_looks_t *looks, wreck_looks_skin_t *gpu_skin, cons
 	{
 		if (gpu_skin->indices != NULL)
 		{
-			SDL_ReleaseGPUBuffer(gpu.device, gpu_skin->indices);
+			release_buffer(gpu_skin->indices);
 		}
 		gpu_skin->indices = gpu_create_buffer(SDL_GPU_BUFFERUSAGE_INDEX, index_bytes + index_bytes / 4);
 		gpu_skin->index_capacity = gpu_skin->indices != NULL ? index_bytes + index_bytes / 4 : 0;
@@ -694,7 +703,7 @@ void wreck_looks_prepare(wreck_looks_t *looks, const wrecks_t *wrecks)
 		looks->sorted = sorted;
 		if (looks->instance_buffer != NULL)
 		{
-			SDL_ReleaseGPUBuffer(gpu.device, looks->instance_buffer);
+			release_buffer(looks->instance_buffer);
 		}
 		looks->instance_buffer = gpu_create_buffer(SDL_GPU_BUFFERUSAGE_VERTEX, (uint32_t)(sizeof(float) * INSTANCE_FLOATS * (size_t)looks->gathered_capacity));
 		looks->instance_capacity = looks->instance_buffer != NULL ? (uint32_t)looks->gathered_capacity : 0;
