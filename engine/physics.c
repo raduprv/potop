@@ -38,6 +38,17 @@ static b3Vec3 vector(float x, float y, float z)
 // ---------------------------------------------------------------------------
 // World
 
+// A ground tile asked of the step's thread: its heights as the terrain had
+// them, and where it lies
+typedef struct physics_pending_tile
+{
+	int tile;
+	float x;
+	float z;
+	float cell_meters;
+	float heights[(TERRAIN_CHUNK_SIZE + 1) * (TERRAIN_CHUNK_SIZE + 1)];
+} physics_pending_tile_t;
+
 // A standing object's body asked of the step's thread: what it is made
 // from, the body's record as it will be (all but its slot and its id), and
 // the id once made
@@ -195,6 +206,10 @@ void physics_destroy(physics_t *physics)
 	SDL_free(physics->wanted_types);
 	SDL_free(physics->waiting_instances);
 	SDL_free(physics->pending_bodies);
+	SDL_free(physics->pending_tiles);
+	physics->pending_tiles = NULL;
+	physics->pending_tile_count = 0;
+	physics->pending_tile_capacity = 0;
 	physics->pending_bodies = NULL;
 	physics->pending_count = 0;
 	physics->pending_capacity = 0;
@@ -255,6 +270,7 @@ void physics_reset(physics_t *physics, objects_t *objects, terrain_t *terrain)
 	physics->waiting_count = 0;
 	// (the bodies asked of it: gone with the world below)
 	physics->pending_count = 0;
+	physics->pending_tile_count = 0;
 	SDL_SetAtomicInt(&physics->step_state, STEP_NONE);
 	// (what was asked of the bodies that go: forgotten; and what was
 	// kept of the world as it was)
@@ -629,6 +645,46 @@ static void build_tile(physics_t *physics, const terrain_t *terrain, int tile_x,
 	b3ShapeDef shape_definition = b3DefaultShapeDef();
 	b3BodyId body;
 
+	// With the step about to run on its thread: made there, before the
+	// step (the heights taken here, the terrain is this thread's). One
+	// asked already has them as they are now
+	if (physics->types_deferred)
+	{
+		physics_pending_tile_t *pending = NULL;
+
+		if (tile->queued)
+		{
+			return;
+		}
+		if (physics->pending_tile_count >= physics->pending_tile_capacity)
+		{
+			int capacity = SDL_max(physics->pending_tile_capacity * 2, 16);
+			physics_pending_tile_t *grown = SDL_realloc(physics->pending_tiles, sizeof(physics_pending_tile_t) * (size_t)capacity);
+
+			if (grown != NULL)
+			{
+				physics->pending_tiles = grown;
+				physics->pending_tile_capacity = capacity;
+			}
+		}
+		if (physics->pending_tile_count < physics->pending_tile_capacity)
+		{
+			pending = &physics->pending_tiles[physics->pending_tile_count++];
+			pending->tile = tile_y * physics->tiles_per_side + tile_x;
+			pending->x = (float)start_x * terrain->cell_size_meters;
+			pending->z = (float)start_y * terrain->cell_size_meters;
+			pending->cell_meters = terrain->cell_size_meters;
+			for (int row = 0; row < count; row++)
+			{
+				for (int column = 0; column < count; column++)
+				{
+					pending->heights[row * count + column] = tile_height(physics, terrain, start_x + column, start_y + row);
+				}
+			}
+			tile->queued = true;
+			return;
+		}
+	}
 	if (tile->exists)
 	{
 		b3DestroyBody(b3Shape_GetBody(tile->shape));
@@ -1305,6 +1361,53 @@ static void build_wanted_types(physics_t *physics)
 			build_type_from(physics_type, &wanted->type, wanted->has_model ? &wanted->model : NULL);
 		}
 	}
+}
+
+// On the step's thread, before the step: the ground tiles asked for, made
+// (one there already let go first)
+static void make_pending_tiles(physics_t *physics)
+{
+	const int count = TERRAIN_CHUNK_SIZE + 1;
+
+	for (int i = 0; i < physics->pending_tile_count; i++)
+	{
+		const physics_pending_tile_t *pending = &physics->pending_tiles[i];
+		physics_tile_t *tile = &physics->tiles[pending->tile];
+		b3HeightFieldDef definition;
+		b3BodyDef body_definition = b3DefaultBodyDef();
+		b3ShapeDef shape_definition = b3DefaultShapeDef();
+		b3BodyId body;
+
+		tile->queued = false;
+		if (tile->exists)
+		{
+			b3DestroyBody(b3Shape_GetBody(tile->shape));
+			b3DestroyHeightField(tile->field);
+			tile->exists = false;
+			tile->field = NULL;
+			physics->tile_count_made--;
+		}
+		SDL_zero(definition);
+		definition.heights = (float *)pending->heights;
+		definition.scale = vector(pending->cell_meters, 1.0f, pending->cell_meters);
+		definition.countX = count;
+		definition.countZ = count;
+		definition.globalMinimumHeight = physics->minimum_height;
+		definition.globalMaximumHeight = physics->maximum_height;
+		tile->field = b3CreateHeightField(&definition);
+		if (tile->field == NULL)
+		{
+			continue;
+		}
+		body_definition.type = b3_staticBody;
+		body_definition.position = vector(pending->x, 0.0f, pending->z);
+		body = b3CreateBody(physics->world, &body_definition);
+		shape_definition.baseMaterial.friction = 0.8f;
+		tile->shape = b3CreateHeightFieldShape(body, &shape_definition, tile->field);
+		tile->exists = true;
+		physics->tile_count_made++;
+	}
+	physics->pending_tile_count = 0;
 }
 
 // On the step's thread, before the step: the bodies asked for, put into
@@ -4556,6 +4659,7 @@ static void step_world(physics_t *physics, const physics_settings_t *settings, f
 		wrecks_before_step(physics->wrecks);
 	}
 	build_wanted_types(physics);
+	make_pending_tiles(physics);
 	make_pending_bodies(physics);
 	b3World_Step(physics->world, step_seconds, SDL_clamp(settings->substeps, 1, 16));
 	physics->step_world_ticks = SDL_GetPerformanceCounter() - world_start;

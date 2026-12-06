@@ -149,6 +149,9 @@ typedef struct
 	b3HeightFieldData *field;
 	b3ShapeId shape;
 	bool exists;
+	// Asked of the step's thread, with the heights it is to have
+	// (physics.c's pending tiles): made, or made again, before the step
+	bool queued;
 } physics_tile_t;
 
 struct wrecks_s;
@@ -334,6 +337,11 @@ typedef struct physics_s
 	int pending_count;
 	int pending_capacity;
 	uint32_t pending_generation;
+	// ...and the ground tiles (their heights taken from the terrain where
+	// they are asked for; the height field and its body made there)
+	struct physics_pending_tile *pending_tiles;
+	int pending_tile_count;
+	int pending_tile_capacity;
 	// The middle part on a thread of its own (physics_step_start): the
 	// thread waits for step_go, runs step_world with what was left for
 	// it, and says it is done. step_state: 0 no step, 1 one running, 2
