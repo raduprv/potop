@@ -14,6 +14,7 @@ typedef struct
 	float block_length;                // stone walls' blocks (short: links are as strong whatever a face's size, so more joints bear more)
 	float pane_thickness;
 	bool plastered;                    // plaster over its walls (the modules that have it: plastered_longhouse)
+	bool atlas_log_windows;            // log walls' panes drawn as the details atlas' four-pane window (twice as tall as wide)
 } making_t;
 
 static const float NO_TURN[4] = { 0.0f, 0.0f, 0.0f, 1.0f };
@@ -1515,6 +1516,10 @@ static void log_wall(making_t *making, int axis, float across, float from, float
 			else
 			{
 				add_pane(making, straight_wall(axis, across), &filled);
+				if (making->atlas_log_windows)
+				{
+					set_detail(making, DETAIL_WINDOW_FOUR_PANE);
+				}
 			}
 		}
 	}
@@ -3072,14 +3077,15 @@ static void make_long_cabin(making_t *making)
 	const float long_reach = 0.4f;     // past a corner
 	const float short_gap = 0.005f;    // short of the crossing log
 	const float floor_y = CABIN2_PLINTH;
-	// (windows three layers high from the fifth, the wing's from the third;
-	// the way into the wing and the door seven and eight from the floor)
-	const log_opening_t front[3] = { { -(mx + wx) * 0.5f - 0.4f, -(mx + wx) * 0.5f + 0.4f, 4, 6, false, 0 },
-		{ (mx + wx) * 0.5f - 0.4f, (mx + wx) * 0.5f + 0.4f, 4, 6, false, 0 }, { -wx + r + short_gap, wx - r - short_gap, 0, 6, true, 0 } };
-	const log_opening_t back[3] = { { -mx * 0.64f - 0.4f, -mx * 0.64f + 0.4f, 4, 6, false, 0 }, { -0.4f, 0.4f, 4, 6, false, 0 },
-		{ mx * 0.64f - 0.4f, mx * 0.64f + 0.4f, 4, 6, false, 0 } };
-	const log_opening_t east[1] = { { -0.4f, 0.4f, 4, 6, false, 0 } };
-	const log_opening_t wing_side[1] = { { (mz + wz) * 0.5f - 0.4f, (mz + wz) * 0.5f + 0.4f, 2, 4, false, 0 } };
+	// (windows five layers high from the fourth, the wing's four from the
+	// second; the way into the wing and the door seven and eight from the
+	// floor)
+	const log_opening_t front[3] = { { -(mx + wx) * 0.5f - 0.3f, -(mx + wx) * 0.5f + 0.3f, 3, 7, false, 0 },
+		{ (mx + wx) * 0.5f - 0.3f, (mx + wx) * 0.5f + 0.3f, 3, 7, false, 0 }, { -wx + r + short_gap, wx - r - short_gap, 0, 6, true, 0 } };
+	const log_opening_t back[3] = { { -mx * 0.64f - 0.3f, -mx * 0.64f + 0.3f, 3, 7, false, 0 }, { -0.3f, 0.3f, 3, 7, false, 0 },
+		{ mx * 0.64f - 0.3f, mx * 0.64f + 0.3f, 3, 7, false, 0 } };
+	const log_opening_t east[1] = { { -0.3f, 0.3f, 3, 7, false, 0 } };
+	const log_opening_t wing_side[1] = { { (mz + wz) * 0.5f - 0.25f, (mz + wz) * 0.5f + 0.25f, 1, 4, false, 0 } };
 	const log_opening_t door[1] = { { -0.5f, 0.5f, 0, 7, false, -1 } };
 	const log_opening_t *const openings[4] = { front, back, NULL, east };
 	const int opening_counts[4] = { 3, 3, 0, 1 };
@@ -3089,6 +3095,9 @@ static void make_long_cabin(making_t *making)
 	gable_roof_t roof = { 0 };
 	gable_roof_t wing_roof = { 0 };
 
+	// (its windows the atlas' four-pane ones, as tall again as wide: 0.6 m
+	// by five layers, the wing's 0.5 by four)
+	making->atlas_log_windows = true;
 	// The stone floor: under the main's walls and all within, and the wing's
 	add_floor(making, mx + r + 0.15f, floor_y, mz + r + 0.15f, 0.0f, 0.0f);
 	add_floor(making, wx + r + 0.15f, floor_y, 0.5f * (wz - mz) + 0.15f, 0.0f, 0.5f * (mz + wz) + r);
