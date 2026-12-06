@@ -2469,9 +2469,6 @@ void wrecks_update_objects(wrecks_t *wrecks, objects_t *objects, const terrain_t
 				}
 				SDL_memcpy(building->pose_to[p], pose, sizeof(pose));
 				building->piece_moving[p] = true;
-				// (flying: not where anything stands, to the navigation)
-				objects_set_awake(objects, index, true);
-				building->objects_stirred = true;
 				any_busy = true;
 				continue;
 			}
@@ -2484,22 +2481,7 @@ void wrecks_update_objects(wrecks_t *wrecks, objects_t *objects, const terrain_t
 		// more look at them all)
 		building->objects_still = !any_busy;
 		building->objects_changes = piece_changes;
-		// All of it still: its pieces lie where they lie, told once (not
-		// as each comes to rest: every one is a region of the navigation
-		// compared again)
-		if (!any_busy && building->objects_stirred)
-		{
-			building->objects_stirred = false;
-			for (int p = 0; p < model->piece_count; p++)
-			{
-				int index = building->piece_objects[p] != 0 ? objects_find_id(objects, building->piece_objects[p]) : -1;
 
-				if (index >= 0)
-				{
-					objects_set_awake(objects, index, false);
-				}
-			}
-		}
 	}
 }
 
