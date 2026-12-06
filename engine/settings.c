@@ -163,6 +163,7 @@ static const setting_field_t setting_fields[] =
 	FIELD("render", "far_shadow_least_meters", SETTING_FLOAT, render.far_shadow_least_meters),
 	FIELD("render", "actor_shadow_update_seconds", SETTING_FLOAT, render.actor_shadow_update_seconds),
 	FIELD("render", "wreck_shadow_update_seconds", SETTING_FLOAT, render.wreck_shadow_update_seconds),
+	FIELD("render", "near_shadow_draw_seconds", SETTING_FLOAT, render.near_shadow_draw_seconds),
 	FIELD("render", "shadow_erosion_meters", SETTING_FLOAT, render.shadow_erosion_meters),
 	FIELD("render", "lod_distance_meters", SETTING_FLOAT, render.lod_distance_meters),
 	FIELD("render", "far_terrain_upload_seconds", SETTING_FLOAT, render.far_terrain_upload_seconds),
@@ -584,6 +585,7 @@ void settings_set_defaults(settings_t *settings)
 	settings->render.far_shadow_least_meters = 1.5f;
 	settings->render.actor_shadow_update_seconds = 0.0f;
 	settings->render.wreck_shadow_update_seconds = 0.1f;
+	settings->render.near_shadow_draw_seconds = 0.4f;
 	settings->render.shadow_erosion_meters = 0.15f;
 	settings->render.lod_distance_meters = 80.0f;
 	settings->render.far_terrain_upload_seconds = 1.0f;

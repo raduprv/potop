@@ -115,7 +115,9 @@ void world_follow_settings(world_t *world)
 	// steps as the day goes (each step redraws the shadow maps)
 	{
 		const render_settings_t *lit = &world->lit_render;
-		float step = render->day_cycle ? DAY_SHADOW_STEP_DEGREES : 0.0f;
+		// (the near map's still layer drawn a part a frame: it follows the
+		// sun as fast as it is drawn, no step to wait for)
+		float step = render->day_cycle && render->near_shadow_draw_seconds <= 0.0f ? DAY_SHADOW_STEP_DEGREES : 0.0f;
 		float azimuth_change = SDL_fabsf(lit->sun_azimuth_degrees - world->drawn_sun_azimuth);
 
 		azimuth_change = SDL_min(azimuth_change, 360.0f - azimuth_change);
@@ -146,6 +148,8 @@ void world_apply_render_settings(world_t *world)
 	}
 	shadow_map_destroy(&world->near_shadow);
 	shadow_map_destroy(&world->shadow);
+	// (the still layer being drawn went with the map)
+	world->near_still_drawing = false;
 	shadow_map_create(&world->shadow, world->settings->render.shadow_map_size);
 	shadow_map_create(&world->near_shadow, world->settings->render.shadow_map_size > 0 ? world->settings->render.near_shadow_map_size : 0);
 	world->shadow.needs_render = true;

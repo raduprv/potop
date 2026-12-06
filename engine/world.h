@@ -111,6 +111,17 @@ typedef struct
 	shadow_map_t shadow;
 	shadow_map_t near_shadow;      // the fine cascade around the camera's target
 	double last_near_shadow_render_seconds;
+	// The near map's still layer being drawn over several frames
+	// (world_render.c; the settings' near_shadow_draw_seconds): whether
+	// one is, the map as it will be (its matrices and square), how many
+	// of the objects' draws are made and how many there are (0: not known
+	// yet), when it began, and the objects' tables as they were then
+	bool near_still_drawing;
+	shadow_map_t near_still_view;
+	int near_still_draws_made;
+	int near_still_draws_total;
+	double near_still_began_seconds;
+	uint32_t near_still_tables_serial;
 	objects_t objects;
 	actors_t actors;
 	particles_t particles;

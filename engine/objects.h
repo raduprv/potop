@@ -330,22 +330,28 @@ typedef struct
 	SDL_GPUBuffer *draw_buffer;
 	SDL_GPUBuffer *update_buffer;
 	uint32_t update_capacity;          // entries
-	SDL_GPUBuffer *cell_visible_buffers[3];
+	// What is drawn is chosen on the GPU a pass at a time (objects.c's
+	// pass_t), each into buffers of its own: the camera's, the far shadow
+	// map's, the near one's moving layer, the near one's still layer. The
+	// last keeps what was chosen while it is drawn a part a frame
+	// (objects_prepare_shadow_still)
+#define OBJECTS_PASSES 4
+	SDL_GPUBuffer *cell_visible_buffers[OBJECTS_PASSES];
 	uint32_t cell_visible_words;       // the staging's room (words)
 	uint32_t cell_words_used;          // the grid's cells' words now (the visible bits; the dry bits after them, then the ranges)
 	// The water (objects_follow_water's, this frame): the camera's pass
 	// marks the cells with no water anywhere near (by its tiles) dry, and
 	// their objects' pixels skip the water (ground_water.glsl)
 	const water_t *dry_water;
-	SDL_GPUBuffer *count_buffers[3];
-	SDL_GPUBuffer *instance_buffers[3];
-	uint32_t instance_capacity_per_pass[3];
+	SDL_GPUBuffer *count_buffers[OBJECTS_PASSES];
+	SDL_GPUBuffer *instance_buffers[OBJECTS_PASSES];
+	uint32_t instance_capacity_per_pass[OBJECTS_PASSES];
 	// Per slot, what the counting decided (its fade, below 0: not drawn), so
 	// that the writing draws exactly what was counted
-	SDL_GPUBuffer *decision_buffers[3];
-	uint32_t decision_capacity[3];     // floats (two per slot, one per object looked at)
-	SDL_GPUBuffer *argument_storage[3];
-	SDL_GPUBuffer *argument_buffers[3];   // copies of the above, for the indirect draws
+	SDL_GPUBuffer *decision_buffers[OBJECTS_PASSES];
+	uint32_t decision_capacity[OBJECTS_PASSES];     // floats (two per slot, one per object looked at)
+	SDL_GPUBuffer *argument_storage[OBJECTS_PASSES];
+	SDL_GPUBuffer *argument_buffers[OBJECTS_PASSES];   // copies of the above, for the indirect draws
 	SDL_GPUComputePipeline *cull_pipeline;
 	SDL_GPUComputePipeline *cull_subgroups_pipeline; // its subgroup variant (gpu.vulkan_11; NULL: none)
 	bool use_subgroups;                // render.gpu_subgroups (taken at the draw: the next frame's culling)
@@ -434,7 +440,7 @@ typedef struct
 	int order_sorted_count;
 	int order_stray_count;
 	bool order_valid;
-	uint32_t cell_visible_capacity_bytes[3];   // the visible cells' buffers hold the pass's ranges too, after the bits
+	uint32_t cell_visible_capacity_bytes[OBJECTS_PASSES];   // the visible cells' buffers hold the pass's ranges too, after the bits
 	uint32_t *range_staging;           // two each: where in the order it starts, where in the work
 	uint32_t range_staging_capacity;   // ranges
 	// The camera's visible cells, their ranges kept to go up nearest first
@@ -569,9 +575,11 @@ typedef struct
 	// Per pass (the camera, the near shadow map): the models of the objects
 	// in the grid cells found in view (find_cells), a narrower model_used;
 	// the far shadow map has none (everything in view there)
-	uint8_t *model_in_view[3];
-	int model_in_view_capacity[3];
-	bool model_in_view_valid[3];
+	uint8_t *model_in_view[OBJECTS_PASSES];
+	int model_in_view_capacity[OBJECTS_PASSES];
+	bool model_in_view_valid[OBJECTS_PASSES];
+	// Counts the times the GPU's tables were let go (objects_shadow_still_serial)
+	uint32_t tables_serial;
 
 	SDL_GPUGraphicsPipeline *pipeline;            // opaque materials, back faces culled
 	SDL_GPUGraphicsPipeline *alpha_pipeline;      // alpha tested, two sided
@@ -967,6 +975,17 @@ typedef enum
 } objects_shadow_layer_t;
 void objects_prepare_shadow_layer(objects_t *objects, const shadow_map_t *shadow, const camera_t *camera, objects_shadow_layer_t layer);
 void objects_render_shadow(objects_t *objects, SDL_GPURenderPass *pass);
+// The near map's still layer drawn over several frames. Prepared once
+// (what is in the map's view chosen into buffers of its own, kept until
+// the next time; false: not now, the GPU's tables were just made: ask
+// again the next frame); then, a frame at a time, the draws from first on, count
+// of them: returns how many there are in all (first + count at least
+// that: all drawn). objects_shadow_still_serial changes when what was
+// prepared can no longer be drawn (the models' tables made again): begin
+// again
+bool objects_prepare_shadow_still(objects_t *objects, const shadow_map_t *shadow, const camera_t *camera);
+int objects_render_shadow_still(objects_t *objects, SDL_GPURenderPass *pass, int first, int count);
+uint32_t objects_shadow_still_serial(const objects_t *objects);
 // The far map's objects for the sky's occlusion (sky_occlusion.h): only
 // those at least least_height meters tall (a fern does not shade itself)
 void objects_prepare_sky_occlusion(objects_t *objects, const shadow_map_t *shadow, float least_height);

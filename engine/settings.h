@@ -250,6 +250,13 @@ typedef struct
 	// once), the near shadow map's moving layer is drawn this often for
 	// them (0: every frame); once they stop it is drawn again at once
 	float wreck_shadow_update_seconds;
+	// The near shadow map's still layer (the ground, what stands) is
+	// drawn again over this long, a part a frame, into a layer of its own
+	// that then takes the old one's place: no frame bears all of it, and
+	// with the day going it is drawn again as soon as it is done, the
+	// shadows following the sun by steps too small to see. 0: all in one
+	// frame, a step of the day (0.2 degrees) at a time, as it was
+	float near_shadow_draw_seconds;
 	// Erosion changes the ground a little at a time; the near shadow map is
 	// redrawn once it has changed by this much in its square (the far map
 	// ignores erosion)

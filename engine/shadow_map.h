@@ -44,6 +44,10 @@ typedef struct
 	// copied into depth_texture and the moving things drawn over it
 	// (shadow_map_begin_moving). NULL until first asked for
 	SDL_GPUTexture *still_texture;
+	// ...and the still layer being drawn, over several frames, to take
+	// its place (shadow_map_begin_next_still, shadow_map_take_next_still).
+	// NULL until first asked for
+	SDL_GPUTexture *next_still_texture;
 	SDL_GPUGraphicsPipeline *terrain_pipeline;
 	int size;                      // texels per side; 0 = shadows disabled
 	mat4_t light_view_projection;  // world -> light clip space
@@ -117,6 +121,16 @@ void shadow_map_render_terrain(shadow_map_t *shadow, SDL_GPURenderPass *pass, co
 	SDL_GPUBuffer *chunk_index_buffer, int chunk_index_count, int first_index, SDL_GPUTexture *height_texture, bool cull);
 
 void shadow_map_end(shadow_map_t *shadow, SDL_GPURenderPass *pass);
+// The near map's still layer drawn over several frames, into a layer of
+// its own, while the map goes on being used as it is: a pass into that
+// layer (cleared: its first; else what was drawn stays), as seen by view
+// (the map as it will be: its matrices; the map's own are those it is
+// used with meanwhile). shadow_map_take_next_still: it is drawn; it
+// becomes the still layer (the one that was, the next to be drawn into),
+// the map takes view's matrices and square. The moving layer is then to
+// be drawn again whole (shadow_map_begin_moving)
+SDL_GPURenderPass *shadow_map_begin_next_still(shadow_map_t *shadow, const shadow_map_t *view, bool clear);
+void shadow_map_take_next_still(shadow_map_t *shadow, const shadow_map_t *view);
 
 // The two maps as fragment samplers 0 and 1 (shadows.glsl); the far one
 // stands in for a missing near one

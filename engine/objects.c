@@ -730,7 +730,7 @@ static void release_tables_keeping(objects_t *objects, bool keep_pool)
 			*buffers[i] = NULL;
 		}
 	}
-	for (int p = 0; p < 3; p++)
+	for (int p = 0; p < OBJECTS_PASSES; p++)
 	{
 		SDL_GPUBuffer **pass_buffers[] = { &objects->count_buffers[p], &objects->argument_storage[p], &objects->argument_buffers[p] };
 
@@ -760,6 +760,7 @@ static void release_tables_keeping(objects_t *objects, bool keep_pool)
 	objects->farthest_draw_type_count = -1;
 	objects->loose_valid = false;
 	objects->gpu_tables_ready = false;
+	objects->tables_serial++;
 }
 
 static void swap_material_texture(object_material_t *material, SDL_GPUTexture *old_texture, SDL_GPUTexture *new_texture)
@@ -1313,7 +1314,7 @@ void objects_destroy(objects_t *objects)
 	SDL_free(objects->loose_models);
 	SDL_free(objects->loose_blanket);
 	SDL_free(objects->window_ids);
-	for (int p = 0; p < 3; p++)
+	for (int p = 0; p < OBJECTS_PASSES; p++)
 	{
 		SDL_free(objects->model_in_view[p]);
 	}
@@ -1330,7 +1331,7 @@ void objects_destroy(objects_t *objects)
 				SDL_ReleaseGPUBuffer(gpu.device, buffers[i]);
 			}
 		}
-		for (int i = 0; i < 3; i++)
+		for (int i = 0; i < OBJECTS_PASSES; i++)
 		{
 			SDL_GPUBuffer *pass_buffers[] = { objects->cell_visible_buffers[i], objects->count_buffers[i], objects->instance_buffers[i],
 				objects->argument_storage[i], objects->argument_buffers[i], objects->decision_buffers[i] };
@@ -3314,8 +3315,34 @@ typedef enum
 {
 	PASS_CAMERA = 0,               // what the camera sees, with fading
 	PASS_FAR_SHADOW,               // every object casting shadows into the far map
-	PASS_NEAR_SHADOW               // the near map: culled, and only what the camera draws
+	PASS_NEAR_SHADOW,              // the near map: culled, and only what the camera draws
+	PASS_NEAR_STILL                // the same, its still layer drawn over several frames: its buffers kept meanwhile
 } pass_t;
+
+// The cull's kind for a pass (objects_cull.comp knows three)
+static pass_t pass_kind(pass_t pass)
+{
+	return pass == PASS_NEAR_STILL ? PASS_NEAR_SHADOW : pass;
+}
+
+// The draws the next draw_models are to make, of all they would (the near
+// map's still layer, a part a frame: objects_render_shadow_still): those
+// numbered from first on, count of them, as they come. Off: all of them
+static struct
+{
+	bool on;
+	int first;
+	int count;
+	int next;                          // the number of the next draw met
+} draw_window;
+
+// Whether the draw met now is to be made (and it is counted)
+static bool draw_wanted(void)
+{
+	int number = draw_window.next++;
+
+	return !draw_window.on || (number >= draw_window.first && number < draw_window.first + draw_window.count);
+}
 
 // objects_cull.comp's modes, its slot record and the uniform block
 #define CULL_CLEAR 1
@@ -4094,7 +4121,7 @@ static bool upload_tables(objects_t *objects)
 			(uint32_t)(sizeof(uint32_t) * 4 * (size_t)SDL_max(draw_count, 1)));
 		ok = objects->type_buffer != NULL && objects->model_buffer != NULL && objects->draw_buffer != NULL;
 	}
-	for (int p = 0; p < 3 && ok; p++)
+	for (int p = 0; p < OBJECTS_PASSES && ok; p++)
 	{
 		// Per model at each level of detail, then per model's impostor:
 		// count, next place, first place
@@ -4764,7 +4791,7 @@ static uint32_t find_cells(objects_t *objects, pass_t pass, const frustum_t *fru
 		}
 		objects->cell_visible_staging = grown;
 		objects->cell_visible_words = words;
-		for (int p = 0; p < 3; p++)
+		for (int p = 0; p < OBJECTS_PASSES; p++)
 		{
 			if (objects->cell_visible_buffers[p] != NULL)
 			{
@@ -5259,7 +5286,7 @@ static void cull_pass(objects_t *objects, pass_t pass, const frustum_t *frustum,
 
 	SDL_zero(uniforms);
 	uniforms.least_height = pass == PASS_FAR_SHADOW ? SDL_max(objects->far_shadow_least_height, objects->far_shadow_small_meters) : 0.0f;
-	uniforms.free_filter = pass == PASS_NEAR_SHADOW ? objects->shadow_free_filter : OBJECTS_SHADOW_ALL;
+	uniforms.free_filter = pass_kind(pass) == PASS_NEAR_SHADOW ? objects->shadow_free_filter : OBJECTS_SHADOW_ALL;
 	if (frustum != NULL)
 	{
 		for (int i = 0; i < 6; i++)
@@ -5275,7 +5302,7 @@ static void cull_pass(objects_t *objects, pass_t pass, const frustum_t *frustum,
 	uniforms.eye[1] = eye.y;
 	uniforms.eye[2] = eye.z;
 	uniforms.eye[3] = objects->draw_distance_scale;
-	uniforms.pass_kind = (int32_t)pass;
+	uniforms.pass_kind = (int32_t)pass_kind(pass);
 	uniforms.slot_count = objects->slot_count;
 	uniforms.work[0] = (int32_t)work_count;
 	uniforms.work[1] = (int32_t)range_count;
@@ -5298,7 +5325,7 @@ static void cull_pass(objects_t *objects, pass_t pass, const frustum_t *frustum,
 	// leaves'), the far one at level 2
 	uniforms.lod[0] = objects->lod_enabled ? objects->lod_factor : 0.0f;
 	uniforms.lod[1] = LOD_FADE_FRACTION;
-	uniforms.lod[2] = !objects->lod_enabled ? 0.0f : (pass == PASS_FAR_SHADOW ? 2.0f : (pass == PASS_NEAR_SHADOW ? 1.0f : 0.0f));
+	uniforms.lod[2] = !objects->lod_enabled ? 0.0f : (pass == PASS_FAR_SHADOW ? 2.0f : (pass_kind(pass) == PASS_NEAR_SHADOW ? 1.0f : 0.0f));
 	uniforms.lod[3] = SDL_clamp(objects->lod_foliage_kept, 0.05f, 1.0f);
 	for (int k = 0; k < 3; k++)
 	{
@@ -5747,7 +5774,7 @@ static bool model_on_map(const objects_t *objects, int model)
 {
 	int pass = objects->prepared_pass;
 
-	if (pass >= 0 && pass < 3 && objects->model_in_view_valid[pass])
+	if (pass >= 0 && pass < OBJECTS_PASSES && objects->model_in_view_valid[pass])
 	{
 		return model >= objects->model_in_view_capacity[pass] || objects->model_in_view[pass][model] != 0;
 	}
@@ -5972,9 +5999,21 @@ static int draw_models(const objects_t *objects, SDL_GPURenderPass *pass, bool a
 	// the map's view have no instances: nothing drawn of them)
 	int first_draw = 0;
 
-	if ((objects->prepared_pass == PASS_FAR_SHADOW || objects->prepared_pass == PASS_NEAR_SHADOW) && !plants && !alpha_pass
+	if (objects->prepared_pass > PASS_CAMERA && !plants && !alpha_pass
 		&& objects->shadow_batch_count > 0 && objects->pool_vertex_buffer != NULL && objects->pool_index_buffer != NULL)
 	{
+		// (those of the batches the window wants: one run of them)
+		int batch_first = -1;
+		int batch_count = 0;
+
+		for (int batch = 0; batch < objects->shadow_batch_count; batch++)
+		{
+			if (draw_wanted())
+			{
+				batch_first = batch_first < 0 ? batch : batch_first;
+				batch_count++;
+			}
+		}
 		SDL_GPUBufferBinding vertex_bindings[2] =
 		{
 			{ objects->pool_vertex_buffer, 0 },
@@ -5992,8 +6031,12 @@ static int draw_models(const objects_t *objects, SDL_GPURenderPass *pass, bool a
 		material_uniforms.lighting_normals = 0;
 		SDL_zeroa(material_uniforms.weathering);
 		SDL_PushGPUFragmentUniformData(gpu.command_buffer, 1, &material_uniforms, sizeof(material_uniforms));
-		SDL_DrawGPUIndexedPrimitivesIndirect(pass, objects->argument_buffers[objects->prepared_pass], 0, (uint32_t)objects->shadow_batch_count);
-		draw_calls++;
+		if (batch_count > 0)
+		{
+			SDL_DrawGPUIndexedPrimitivesIndirect(pass, objects->argument_buffers[objects->prepared_pass],
+				(uint32_t)(sizeof(uint32_t) * DRAW_ARGUMENT_WORDS * (size_t)batch_first), (uint32_t)batch_count);
+			draw_calls++;
+		}
 		first_draw = objects->shadow_batch_count;
 	}
 	// The camera's buildings: each material (its textures, its look) of
@@ -6081,6 +6124,11 @@ static int draw_models(const objects_t *objects, SDL_GPURenderPass *pass, bool a
 			continue;
 		}
 		if (objects->prepared_pass == PASS_CAMERA && !plants && camera_draw_kind(objects, model, material) != kind)
+		{
+			continue;
+		}
+		// (the still shadows a part a frame: not this one now)
+		if (!draw_wanted())
 		{
 			continue;
 		}
@@ -6554,12 +6602,61 @@ void objects_prepare_sky_occlusion(objects_t *objects, const shadow_map_t *shado
 	objects->far_shadow_least_height = 0.0f;
 }
 
+bool objects_prepare_shadow_still(objects_t *objects, const shadow_map_t *shadow, const camera_t *camera)
+{
+	frustum_t frustum = frustum_from_matrix(shadow->light_view_projection);
+	int drawn = objects->drawn_instance_count;
+	bool prepared;
+
+	// (no objects: nothing to draw of them, and that is prepared)
+	if (objects->instance_count == 0 || objects->hidden || camera == NULL)
+	{
+		objects->prepared_pass = -1;
+		return true;
+	}
+	objects->shadow_free_filter = OBJECTS_SHADOW_STILL;
+	cull_pass(objects, PASS_NEAR_STILL, &frustum, camera->eye_position);
+	objects->shadow_free_filter = OBJECTS_SHADOW_ALL;
+	objects->drawn_instance_count = drawn;
+	prepared = objects->prepared_pass == PASS_NEAR_STILL;
+	// (drawn later, a part at a time: objects_render_shadow_still)
+	objects->prepared_pass = -1;
+	return prepared;
+}
+
+uint32_t objects_shadow_still_serial(const objects_t *objects)
+{
+	return objects->tables_serial;
+}
+
+int objects_render_shadow_still(objects_t *objects, SDL_GPURenderPass *pass, int first, int count)
+{
+	int total;
+
+	if (!objects->gpu_tables_ready || objects->instance_buffers[PASS_NEAR_STILL] == NULL || objects->argument_buffers[PASS_NEAR_STILL] == NULL
+		|| objects->instance_count == 0 || objects->hidden)
+	{
+		return 0;
+	}
+	objects->prepared_pass = PASS_NEAR_STILL;
+	draw_window.on = true;
+	draw_window.first = first;
+	draw_window.count = count;
+	draw_window.next = 0;
+	objects_render_shadow(objects, pass);
+	total = draw_window.next;
+	draw_window.on = false;
+	return total;
+}
+
 void objects_render_shadow(objects_t *objects, SDL_GPURenderPass *pass)
 {
-	if (objects->prepared_pass != PASS_FAR_SHADOW && objects->prepared_pass != PASS_NEAR_SHADOW)
+	if (objects->prepared_pass <= PASS_CAMERA)
 	{
 		return;
 	}
+	// (all of them, unless a window was set: objects_render_shadow_still)
+	draw_window.next = 0;
 	int draw_calls = 0;
 
 	refresh_models_used(objects);

@@ -65,6 +65,10 @@ void shadow_map_destroy(shadow_map_t *shadow)
 	{
 		SDL_ReleaseGPUTexture(gpu.device, shadow->still_texture);
 	}
+	if (shadow->next_still_texture != NULL)
+	{
+		SDL_ReleaseGPUTexture(gpu.device, shadow->next_still_texture);
+	}
 	if (shadow->terrain_pipeline != NULL)
 	{
 		SDL_ReleaseGPUGraphicsPipeline(gpu.device, shadow->terrain_pipeline);
@@ -227,6 +231,50 @@ SDL_GPURenderPass *shadow_map_begin_still(shadow_map_t *shadow)
 	}
 	gpu_flush_uploads();
 	return begin_into(shadow, shadow->still_texture, true);
+}
+
+SDL_GPURenderPass *shadow_map_begin_next_still(shadow_map_t *shadow, const shadow_map_t *view, bool clear)
+{
+	shadow_map_t seen = *view;
+
+	if (shadow->size <= 0 || gpu.command_buffer == NULL)
+	{
+		return NULL;
+	}
+	if (shadow->next_still_texture == NULL)
+	{
+		shadow->next_still_texture = gpu_create_texture(SDL_GPU_TEXTURETYPE_2D, gpu.shadow_depth_format, (uint32_t)shadow->size,
+			(uint32_t)shadow->size, 1, 1, SDL_GPU_TEXTUREUSAGE_DEPTH_STENCIL_TARGET | SDL_GPU_TEXTUREUSAGE_SAMPLER);
+		if (shadow->next_still_texture == NULL)
+		{
+			return NULL;
+		}
+		// (never drawn into: whatever was asked, cleared)
+		clear = true;
+	}
+	gpu_flush_uploads();
+	return begin_into(&seen, shadow->next_still_texture, clear);
+}
+
+void shadow_map_take_next_still(shadow_map_t *shadow, const shadow_map_t *view)
+{
+	SDL_GPUTexture *was = shadow->still_texture;
+
+	if (shadow->next_still_texture == NULL)
+	{
+		return;
+	}
+	shadow->still_texture = shadow->next_still_texture;
+	shadow->next_still_texture = was;
+	shadow->light_view_projection = view->light_view_projection;
+	shadow->light_view = view->light_view;
+	shadow->depth_near = view->depth_near;
+	shadow->depth_far = view->depth_far;
+	shadow->center = view->center;
+	shadow->extent_meters = view->extent_meters;
+	// (what was drawn of the moving layer was on the other still layer,
+	// with other matrices: all of it again)
+	shadow->drawn_known = false;
 }
 
 void shadow_map_mark_moving(shadow_map_t *shadow, vec3_t minimum, vec3_t maximum)
