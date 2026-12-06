@@ -16,8 +16,8 @@
 // under it (so it melts into the terrain), darker at its foot, lighter and
 // a little yellow at its tip, some blades dry; muddy under silt. What is
 // the same all up the blade (its color before the tip's, the silt, the sky
-// seen and the light the land round sends back, the sun the shadow maps
-// and the clouds leave it) comes worked out by the scatter, once a blade
+// seen and the light the land round sends back, the sun the clouds leave
+// it) comes worked out by the scatter, once a blade
 // (grass_body.glsl), not here seven times.
 
 // The blade's record (grass_body.glsl, packed: see there)
@@ -34,7 +34,7 @@ layout(std140, set = UNIFORM_SET, binding = 1) uniform grass_draw_block
 layout(location = 0) out vec3 world_position;
 layout(location = 1) out vec3 world_normal;
 layout(location = 2) out vec3 albedo;
-layout(location = 3) out float sunlit;            // what the shadow maps and the clouds leave of the sun on it (the scatter's)
+layout(location = 3) out float sunlit;            // what the clouds leave of the sun on it (the scatter's; the shadow maps: grass.frag)
 layout(location = 4) out float haze;               // how much the haze hides it (scene.glsl's haze_amount, per vertex: it changes slowly over a blade, a card, a picture)
 layout(location = 5) out float along;             // 0 at its foot .. 1 at its tip
 layout(location = 6) out vec4 sky_light;          // the light the land round sends back (rgb), the sky seen (a)

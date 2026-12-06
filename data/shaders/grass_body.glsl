@@ -41,15 +41,15 @@
 // times in grass.vert (once per vertex): its color (the ground's grass
 // under it, the terrain's variation, wet, dry, its own shade), the silt
 // over it, the sky seen and the light the land round sends back, and the
-// sun the shadow maps and the clouds leave it (at half its height, a
-// little towards the sun: a blade stands above the ground the maps hold).
+// sun the clouds leave it (at half its height; the shadow maps are looked
+// up a pixel at a time, grass.frag: a blade's one lookup jumped).
 // Into the blade's record, packed (BLADE_FLOATS: grass.vert reads them as
 // two uvec4s):
 //
 //   0..2   its foot (x, y, z: float bits)
 //   3      half floats: its height, its width (a far one's widened)
 //   4      half floats: laid down towards x, z (its length: how far)
-//   5      bytes: the way its face looks (0..1 of a turn), the sun left it,
+//   5      bytes: the way its face looks (0..1 of a turn), the sun the clouds leave it,
 //          the sky seen, the silt
 //   6      bytes: its color (sqrt of half of it, linear: the darks keep
 //          their steps), unused
@@ -488,11 +488,9 @@ void write_blade(uint base, vec3 root, float height, float width, float facing_t
 	vec2 surface_uv = (root.xz / map.y + 0.5) / map.x;
 	vec4 surface = textureLod(surface_texture, surface_uv, 0.0);
 	vec3 color = blade_color(root, surface);
-	// Half up it, a little towards the sun
+	// Half up it
 	vec3 middle = root + vec3(0.0, height * 0.5, 0.0);
-	vec3 looked_up = middle + sun_direction * 0.3;
-	float sun = sun_visibility_taps(light_view_projection * vec4(looked_up, 1.0), near_light_view_projection * vec4(looked_up, 1.0), true)
-		* cloud_light(middle, sun_direction);
+	float sun = cloud_light(middle, sun_direction);
 	vec4 sky = sky_light_at(middle, height * 0.5, vec3(0.0, 1.0, 0.0));
 
 	blades[base] = floatBitsToUint(root.x);

@@ -89,7 +89,7 @@ bool grass_create(grass_t *grass)
 	}
 	SDL_zero(info);
 	info.vertex_shader = gpu_load_shader("grass.vert", 0, 0, 2);
-	info.fragment_shader = gpu_load_shader("grass.frag", 1, LIGHTS_STORAGE_BUFFERS, 1);
+	info.fragment_shader = gpu_load_shader("grass.frag", 3, LIGHTS_STORAGE_BUFFERS, 1);
 	info.vertex_buffers = buffers;
 	info.vertex_buffer_count = 1;
 	info.vertex_attributes = attributes;
@@ -497,9 +497,15 @@ void grass_draw(grass_t *grass, SDL_GPURenderPass *pass, const render_settings_t
 	SDL_BindGPUGraphicsPipeline(pass, grass->pipeline);
 	{
 		SDL_GPUBufferBinding blades = { grass->blade_buffer, 0 };
-		SDL_GPUTextureSamplerBinding fragment_samplers[1] = { { world->variation_texture, gpu.linear_repeat } };
+		// (the shadow maps: looked up a pixel at a time, grass.frag)
+		SDL_GPUTextureSamplerBinding fragment_samplers[3] =
+		{
+			{ world->far_shadow_texture, gpu.shadow_compare },
+			{ world->near_shadow_texture, gpu.shadow_compare },
+			{ world->variation_texture, gpu.linear_repeat },
+		};
 
-		SDL_BindGPUFragmentSamplers(pass, 0, fragment_samplers, 1);
+		SDL_BindGPUFragmentSamplers(pass, 0, fragment_samplers, 3);
 		lights_bind(pass);
 		SDL_BindGPUVertexBuffers(pass, 0, &blades, 1);
 	}
