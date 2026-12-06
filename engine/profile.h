@@ -147,6 +147,9 @@ typedef enum
 	FRAME_NEAR_SHADOW_FOR_FAR,     // ... by the far map drawn again (they share a view)
 	FRAME_NEAR_SHADOW_FOR_LIGHT,   // ... by the sun gone on a step of the day (world_settings.c's DAY_SHADOW_STEP_DEGREES)
 	FRAME_NEAR_SHADOW_FOR_OTHER,   // ... by anything else (settings, a map loaded, switched back on)
+	FRAME_NEAR_STILL_BEGUN,        // the near map's still layer over several frames: begun (the objects chosen, the ground drawn)
+	FRAME_NEAR_STILL_DRAWS,        // ... the objects' draws made of it this frame
+	FRAME_NEAR_STILL_TAKEN,        // ... done: taken for the map's (all of it copied under the moving layer)
 	FRAME_COUNTER_COUNT
 } frame_counter_t;
 
