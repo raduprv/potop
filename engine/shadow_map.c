@@ -260,26 +260,48 @@ SDL_GPURenderPass *shadow_map_begin_next_still(shadow_map_t *shadow, const shado
 	return begin_into(&seen, shadow->next_still_texture, clear);
 }
 
-SDL_GPURenderPass *shadow_map_begin_next_map(shadow_map_t *shadow, const shadow_map_t *view, bool clear)
+uint32_t shadow_map_copy_next_rows(shadow_map_t *shadow, uint32_t first_row, uint32_t rows)
 {
-	shadow_map_t seen = *view;
+	SDL_GPUCopyPass *copy;
+	SDL_GPUTextureLocation source;
+	SDL_GPUTextureLocation destination;
+	uint32_t size = (uint32_t)SDL_max(shadow->size, 0);
 
-	if (shadow->size <= 0 || gpu.command_buffer == NULL)
+	if (shadow->next_still_texture == NULL || gpu.command_buffer == NULL || first_row >= size)
 	{
-		return NULL;
+		return size;
 	}
 	if (shadow->next_depth_texture == NULL)
 	{
-		shadow->next_depth_texture = gpu_create_texture(SDL_GPU_TEXTURETYPE_2D, gpu.shadow_depth_format, (uint32_t)shadow->size,
-			(uint32_t)shadow->size, 1, 1, SDL_GPU_TEXTUREUSAGE_DEPTH_STENCIL_TARGET | SDL_GPU_TEXTUREUSAGE_SAMPLER);
+		shadow->next_depth_texture = gpu_create_texture(SDL_GPU_TEXTURETYPE_2D, gpu.shadow_depth_format, size, size, 1, 1,
+			SDL_GPU_TEXTUREUSAGE_DEPTH_STENCIL_TARGET | SDL_GPU_TEXTUREUSAGE_SAMPLER);
 		if (shadow->next_depth_texture == NULL)
 		{
-			return NULL;
+			return size;
 		}
-		clear = true;
 	}
+	// (Direct3D 12 copies a depth texture only whole)
+	if (SDL_strcmp(SDL_GetGPUDeviceDriver(gpu.device), "direct3d12") == 0)
+	{
+		first_row = 0;
+		rows = size;
+	}
+	rows = SDL_min(SDL_max(rows, 1u), size - first_row);
 	gpu_flush_uploads();
-	return begin_into(&seen, shadow->next_depth_texture, clear);
+	copy = SDL_BeginGPUCopyPass(gpu.command_buffer);
+	if (copy == NULL)
+	{
+		return size;
+	}
+	SDL_zero(source);
+	SDL_zero(destination);
+	source.texture = shadow->next_still_texture;
+	source.y = first_row;
+	destination.texture = shadow->next_depth_texture;
+	destination.y = first_row;
+	SDL_CopyGPUTextureToTexture(copy, &source, &destination, size, rows, 1, false);
+	SDL_EndGPUCopyPass(copy);
+	return first_row + rows;
 }
 
 void shadow_map_take_next_still(shadow_map_t *shadow, const shadow_map_t *view)
@@ -292,7 +314,7 @@ void shadow_map_take_next_still(shadow_map_t *shadow, const shadow_map_t *view)
 	}
 	shadow->still_texture = shadow->next_still_texture;
 	shadow->next_still_texture = was;
-	// (the map drawn along with it, if one was: the map, as it is)
+	// (its copy, if one was made: the map, as it is)
 	if (shadow->next_depth_texture != NULL)
 	{
 		was = shadow->depth_texture;
@@ -395,8 +417,8 @@ SDL_GPURenderPass *shadow_map_begin_moving(shadow_map_t *shadow, bool whole)
 	}
 	else if (shadow->copied_fresh)
 	{
-		// (the map has the still layer in it already, drawn into both:
-		// what moves over it as it is)
+		// (the map is the still layer's copy already, made a few rows a
+		// frame: what moves over it as it is)
 		pass = begin_into(shadow, shadow->depth_texture, false);
 	}
 	else

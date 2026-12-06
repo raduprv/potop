@@ -74,7 +74,7 @@ static const char *counter_name(frame_counter_t counter)
 		"grass mask rebuilds", "grass mask strips", "object changes", "upload flushes", "upload kilobytes",
 		"near shadow for objects", "near shadow for the seasons", "near shadow for the ground", "near shadow for erosion",
 		"near shadow for the camera", "near shadow for the far map", "near shadow for the light", "near shadow for something else",
-		"near still layer begun", "near still layer draws", "near still layer taken" };
+		"near still layer begun", "near still layer draws", "near still layer copy begun", "near still layer taken" };
 
 	return names[counter];
 }

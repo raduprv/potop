@@ -122,11 +122,10 @@ typedef struct
 	int near_still_draws_total;
 	double near_still_began_seconds;
 	uint32_t near_still_tables_serial;
-	// TEMPORARY (console: shadowtest N), to find what of the above makes
-	// a stutter, a part left out at a time. 0: nothing. 1: the moving
-	// layer not drawn again when the layer is taken. 2: the layer never
-	// taken. 3: its passes begun, no object drawn in them. 4: no passes
-	int near_shadow_test;
+	// ...then how many of its rows are copied into the map to be, and
+	// when that began (0: its draws are not all made yet)
+	uint32_t near_still_rows_copied;
+	double near_still_copy_began_seconds;
 	objects_t objects;
 	actors_t actors;
 	particles_t particles;

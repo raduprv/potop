@@ -634,52 +634,49 @@ static void render_frame(world_t *world, camera_t *camera, const world_render_op
 				// (how many there are is known after the first part: a few)
 				int wanted = world->near_still_draws_total > 0 ? (int)SDL_ceil(share * (double)world->near_still_draws_total) : 4;
 				int count = SDL_max(wanted - world->near_still_draws_made, 1);
-				bool drawn = false;
-				// (TEMPORARY: near_shadow_test)
-				int drawn_count = world->near_shadow_test == 3 ? 0 : count;
-				// (the same draws into the layer and into the map that
-				// will be used with it: nothing to copy at the end)
-				SDL_GPURenderPass *pass = NULL;
+				bool drawn = world->near_still_copy_began_seconds != 0.0;
+				bool copied = false;
 
-				if (world->near_shadow_test == 4)
+				if (!drawn)
 				{
-					world->near_still_draws_total = SDL_max(world->near_still_draws_total, 1400);
-					world->near_still_draws_made += count;
-					drawn = world->near_still_draws_made >= world->near_still_draws_total;
+					SDL_GPURenderPass *pass = shadow_map_begin_next_still(&world->near_shadow, &world->near_still_view, false);
+
+					if (pass != NULL)
+					{
+						world->near_still_draws_total = objects_render_shadow_still(&world->objects, pass, world->near_still_draws_made, count);
+						SDL_EndGPURenderPass(pass);
+						frame_profile_count(FRAME_NEAR_STILL_DRAWS, SDL_min(count, SDL_max(world->near_still_draws_total - world->near_still_draws_made, 0)));
+						world->near_still_draws_made += count;
+					}
+					if (pass == NULL || world->near_still_draws_made >= world->near_still_draws_total)
+					{
+						// (all drawn: copied from the next frame on)
+						world->near_still_copy_began_seconds = SDL_max(world->elapsed_seconds, 1e-6);
+						world->near_still_rows_copied = 0;
+					}
 				}
 				else
 				{
-					pass = shadow_map_begin_next_still(&world->near_shadow, &world->near_still_view, false);
+					// The layer copied into the map to be, a few rows a
+					// frame, over a quarter as long as it took to draw
+					double copy_share = (world->elapsed_seconds - world->near_still_copy_began_seconds) / (0.25 * (double)draw_seconds);
+					uint32_t size = (uint32_t)world->near_shadow.size;
+					uint32_t wanted_rows = (uint32_t)SDL_clamp(SDL_ceil(copy_share * (double)size), 0.0, (double)size);
+					uint32_t rows = wanted_rows > world->near_still_rows_copied ? wanted_rows - world->near_still_rows_copied : 0;
+
+					rows = SDL_max(rows, SDL_max(size / 64u, 1u));
+					if (world->near_still_rows_copied == 0)
+					{
+						frame_profile_count(FRAME_NEAR_STILL_COPY_BEGUN, 1);
+					}
+					world->near_still_rows_copied = shadow_map_copy_next_rows(&world->near_shadow, world->near_still_rows_copied, rows);
+					copied = world->near_still_rows_copied >= size;
 				}
-				if (pass != NULL)
-				{
-					world->near_still_draws_total = objects_render_shadow_still(&world->objects, pass, world->near_still_draws_made, drawn_count);
-					SDL_EndGPURenderPass(pass);
-					pass = shadow_map_begin_next_map(&world->near_shadow, &world->near_still_view, false);
-				}
-				if (pass != NULL)
-				{
-					objects_render_shadow_still(&world->objects, pass, world->near_still_draws_made, drawn_count);
-					SDL_EndGPURenderPass(pass);
-					frame_profile_count(FRAME_NEAR_STILL_DRAWS, SDL_min(count, SDL_max(world->near_still_draws_total - world->near_still_draws_made, 0)));
-					world->near_still_draws_made += count;
-					drawn = world->near_still_draws_made >= world->near_still_draws_total;
-				}
-				else if (world->near_shadow_test != 4)
-				{
-					// (from the start, the next frame)
-					world->near_still_drawing = false;
-					world->near_shadow.needs_render = true;
-				}
-				if (drawn && world->near_shadow_test == 2)
-				{
-					world->near_still_drawing = false;
-				}
-				else if (drawn)
+				if (copied)
 				{
 					shadow_map_take_next_still(&world->near_shadow, &world->near_still_view);
 					world->near_still_drawing = false;
-					still_taken = world->near_shadow_test != 1;
+					still_taken = true;
 					frame_profile_count(FRAME_NEAR_STILL_TAKEN, 1);
 				}
 			}
@@ -745,16 +742,11 @@ static void render_frame(world_t *world, camera_t *camera, const world_render_op
 						shadow_map_render_terrain(&world->near_still_view, pass, &world->terrain, world->renderer.vertex_buffer,
 							world->renderer.index_buffer, world->renderer.index_count, 0, world->renderer.height_texture, true);
 						SDL_EndGPURenderPass(pass);
-						pass = shadow_map_begin_next_map(&world->near_shadow, &world->near_still_view, true);
-					}
-					if (pass != NULL)
-					{
-						shadow_map_render_terrain(&world->near_still_view, pass, &world->terrain, world->renderer.vertex_buffer,
-							world->renderer.index_buffer, world->renderer.index_count, 0, world->renderer.height_texture, true);
-						SDL_EndGPURenderPass(pass);
 						world->near_still_drawing = true;
 						world->near_still_draws_made = 0;
 						world->near_still_draws_total = 0;
+						world->near_still_copy_began_seconds = 0.0;
+						world->near_still_rows_copied = 0;
 						world->near_still_began_seconds = world->elapsed_seconds;
 						world->near_still_tables_serial = objects_shadow_still_serial(&world->objects);
 						world->near_shadow.needs_render = false;

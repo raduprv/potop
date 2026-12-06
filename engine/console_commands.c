@@ -1217,17 +1217,6 @@ void console_run_command(console_t *console, potop_t *potop, const char *line, c
 			(double)potop->world.physics.pretend_busy_milliseconds, (double)potop->world.physics.walker_margin,
 			potop->world.physics.walker_plane_count, potop->world.physics.walker_moves_from_cache);
 	}
-	else if (SDL_strcmp(command, "shadowtest") == 0)
-	{
-		// TEMPORARY: a part of the near shadow's spread drawing left out
-		// (world.h, near_shadow_test)
-		if (has_first)
-		{
-			potop->world.near_shadow_test = SDL_atoi(first);
-		}
-		SDL_Log("Near shadow test: %d (0 nothing left out, 1 no moving layer again at the taking, 2 never taken, 3 passes without objects, 4 no passes)",
-			potop->world.near_shadow_test);
-	}
 	else if (SDL_strcmp(command, "stutters") == 0)
 	{
 		// The shortest frame told as a stutter (stutters 15; stutters 0:
