@@ -266,6 +266,12 @@ typedef struct physics_s
 	int awake_body_count;
 	int dynamic_body_count;
 	int static_body_count;
+	// What a step's first part leaves for its last (physics.c's
+	// step_prepare, step_follow): whether any object is to be removed, how
+	// many objects there were, when the step began
+	bool step_any_removed;
+	int step_count_before;
+	uint64_t step_start_counter;
 	double step_milliseconds;
 	double world_step_milliseconds; // of that, Box3D's own step
 	int uprooted_total;

@@ -3207,7 +3207,24 @@ void physics_log_awake(const physics_t *physics, const objects_t *objects, int l
 	SDL_free(per_type);
 }
 
-void physics_step(physics_t *physics, objects_t *objects, terrain_t *terrain, water_t *water, const physics_settings_t *settings,
+// A step is three parts, one after another (physics_step):
+//
+// step_prepare: the world made ready, from the game's side: the bodies
+//   follow the object list and the terrain, the water pushes them, the
+//   flood lays the grass down. Reads and writes the objects, the terrain
+//   and the water.
+// step_world: Box3D moves the bodies. Touches nothing but the Box3D
+//   world and the breakable buildings' models (the part that can go on
+//   another thread: the rest of the game does not see it until it ends).
+// step_follow: the game follows what happened: the hits, the breakable
+//   buildings' breaking, the objects to where their bodies are, those
+//   gone taken away.
+//
+// What the first and the last leave for one another is kept in physics_t
+// (step_any_removed, step_count_before, step_start_counter).
+
+// Returns false if there is to be no step (no world, or out of memory)
+static bool step_prepare(physics_t *physics, objects_t *objects, terrain_t *terrain, water_t *water, const physics_settings_t *settings,
 	float step_seconds)
 {
 	uint64_t start_counter = SDL_GetPerformanceCounter();
@@ -3219,7 +3236,7 @@ void physics_step(physics_t *physics, objects_t *objects, terrain_t *terrain, wa
 
 	if (!physics->created || !settings->enabled || physics->tiles == NULL)
 	{
-		return;
+		return false;
 	}
 	section_start = SDL_GetPerformanceCounter();
 	restore_poses(physics, objects);
@@ -3363,7 +3380,7 @@ void physics_step(physics_t *physics, objects_t *objects, terrain_t *terrain, wa
 
 		if (grown == NULL)
 		{
-			return;
+			return false;
 		}
 		physics->remove = grown;
 		physics->remove_capacity = count_before;
@@ -3622,18 +3639,40 @@ void physics_step(physics_t *physics, objects_t *objects, terrain_t *terrain, wa
 	}
 
 	frame_profile_end(FRAME_PHYSICS_FLOOD, section_start);
+	// (the ground the breakable buildings stand on, from the terrain)
+	if (physics->wrecks != NULL)
 	{
-		uint64_t world_start = SDL_GetPerformanceCounter();
-
-		if (physics->wrecks != NULL)
-		{
-			ensure_wreck_ground(physics, terrain);
-			wrecks_before_step(physics->wrecks);
-		}
-		b3World_Step(physics->world, step_seconds, SDL_clamp(settings->substeps, 1, 16));
-		physics->world_step_milliseconds = 1000.0 * (double)(SDL_GetPerformanceCounter() - world_start) / (double)SDL_GetPerformanceFrequency();
-		frame_profile_end(FRAME_PHYSICS_WORLD, world_start);
+		ensure_wreck_ground(physics, terrain);
 	}
+	physics->step_any_removed = any_removed;
+	physics->step_count_before = count_before;
+	physics->step_start_counter = start_counter;
+	return true;
+}
+
+static void step_world(physics_t *physics, const physics_settings_t *settings, float step_seconds)
+{
+	uint64_t world_start = SDL_GetPerformanceCounter();
+
+	if (physics->wrecks != NULL)
+	{
+		wrecks_before_step(physics->wrecks);
+	}
+	b3World_Step(physics->world, step_seconds, SDL_clamp(settings->substeps, 1, 16));
+	physics->world_step_milliseconds = 1000.0 * (double)(SDL_GetPerformanceCounter() - world_start) / (double)SDL_GetPerformanceFrequency();
+	frame_profile_end(FRAME_PHYSICS_WORLD, world_start);
+}
+
+static void step_follow(physics_t *physics, objects_t *objects, terrain_t *terrain, water_t *water, const physics_settings_t *settings,
+	float step_seconds)
+{
+	uint64_t start_counter = physics->step_start_counter;
+	uint64_t section_start;
+	uint8_t *remove = physics->remove;
+	int count_before = physics->step_count_before;
+	bool any_removed = physics->step_any_removed;
+	float map_meters = (float)terrain->size * terrain->cell_size_meters;
+
 	section_start = SDL_GetPerformanceCounter();
 	handle_hits(physics, objects, terrain, settings, remove, &any_removed);
 	// The breakable buildings: the step's hits on their pieces, then what
@@ -3798,6 +3837,17 @@ void physics_step(physics_t *physics, objects_t *objects, terrain_t *terrain, wa
 	}
 	frame_profile_end(FRAME_PHYSICS_REMOVE, section_start);
 	physics->step_milliseconds = 1000.0 * (double)(SDL_GetPerformanceCounter() - start_counter) / (double)SDL_GetPerformanceFrequency();
+}
+
+void physics_step(physics_t *physics, objects_t *objects, terrain_t *terrain, water_t *water, const physics_settings_t *settings,
+	float step_seconds)
+{
+	if (!step_prepare(physics, objects, terrain, water, settings, step_seconds))
+	{
+		return;
+	}
+	step_world(physics, settings, step_seconds);
+	step_follow(physics, objects, terrain, water, settings, step_seconds);
 }
 
 // ---------------------------------------------------------------------------
