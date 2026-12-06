@@ -1882,6 +1882,36 @@ static void keep_print(navigation_region_t *region, uint32_t id, int type, int m
 	region->print_count++;
 }
 
+// What an object adds to its regions' signatures
+static uint64_t print_hash(const float fields[8], int model)
+{
+	uint64_t hash = 1469598103934665603ull;
+
+	for (size_t k_byte = 0; k_byte < sizeof(float) * 8; k_byte++)
+	{
+		hash = (hash ^ ((const uint8_t *)fields)[k_byte]) * 1099511628211ull;
+	}
+	return (hash ^ (uint64_t)model) * 1099511628211ull;
+}
+
+// An object gone that is to build nothing again (navigation_ignores, set
+// before it was killed: one replaced by its breakable building) taken
+// out of a region's signature, as if it had never been in it: the region
+// stays as it was built, the object still in its cells
+static void forget_print(navigation_region_t *region, uint32_t id)
+{
+	for (int32_t k = 0; k < region->print_count; k++)
+	{
+		if (region->prints[k].id == id)
+		{
+			region->objects_signature -= print_hash(region->prints[k].fields, region->prints[k].model);
+			SDL_memmove(&region->prints[k], &region->prints[k + 1], sizeof(navigation_object_print_t) * (size_t)(region->print_count - k - 1));
+			region->print_count--;
+			return;
+		}
+	}
+}
+
 static int compare_prints(const void *left, const void *right)
 {
 	uint32_t a = ((const navigation_object_print_t *)left)->id;
@@ -1911,7 +1941,10 @@ static uint64_t region_signature(const navigation_t *navigation, const objects_t
 	for (int32_t k = 0; k < count; k++)
 	{
 		const object_instance_t *instance = &objects->instances[scratch->items[k]];
-		int model = object_moving(instance) ? -1 : objects_instance_model(objects, instance);
+		// (one whose changes build nothing again is not in the number at
+		// all: however the regions come to be compared, it makes none
+		// differ. It is built from all the same)
+		int model = object_moving(instance) || instance->navigation_ignores != 0 ? -1 : objects_instance_model(objects, instance);
 		uint64_t hash = 1469598103934665603ull;
 		float fields[8];
 		float radius;
@@ -1935,11 +1968,7 @@ static uint64_t region_signature(const navigation_t *navigation, const objects_t
 		fields[2] = stood_on ? SDL_floorf(objects_instance_base_y(instance) / OBJECT_HEIGHT_STEP_METERS) : 0.0f;
 		fields[3] = instance->scale;
 		SDL_memcpy(&fields[4], instance->rotation, sizeof(float) * 4);
-		for (size_t k_byte = 0; k_byte < sizeof(fields); k_byte++)
-		{
-			hash = (hash ^ ((const uint8_t *)fields)[k_byte]) * 1099511628211ull;
-		}
-		hash = (hash ^ (uint64_t)model) * 1099511628211ull;
+		hash = print_hash(fields, model);
 		// A sum: the objects' order does not matter
 		signature += hash;
 		if (prints_out != NULL)
@@ -3114,17 +3143,22 @@ void navigation_update(navigation_t *navigation, const terrain_t *terrain, const
 			// not every region within the widest object's reach, each
 			// one's objects gone through again for a stone that rolled)
 			float reach = navigation->object_margin_meters;
+			uint32_t forgotten = 0;
 
 			if (changes[c].index >= 0 && changes[c].index < objects->instance_count)
 			{
 				const object_instance_t *instance = &objects->instances[changes[c].index];
 
 				// (a breakable building's piece, a thrown stone: no region
-				// is looked at again for it. It counts as any other when
-				// one is built for something else)
+				// is looked at again for it, and it is in no region's
+				// signature. One that was, gone now, is taken out of them)
 				if (instance->navigation_ignores != 0)
 				{
-					continue;
+					if (changes[c].kind != OBJECT_CHANGE_KILLED)
+					{
+						continue;
+					}
+					forgotten = instance->id;
 				}
 				int model = instance->type >= 0 && instance->type < objects->types.type_count ? objects->types.types[instance->type].model : -1;
 
@@ -3144,6 +3178,11 @@ void navigation_update(navigation_t *navigation, const terrain_t *terrain, const
 				{
 					navigation_region_t *touched = &navigation->regions[region_z * navigation->regions_per_side + region_x];
 
+					if (forgotten != 0)
+					{
+						forget_print(touched, forgotten);
+						continue;
+					}
 					if (!touched->objects_touched)
 					{
 						touched->objects_touched_first = now_seconds;

@@ -140,9 +140,10 @@ typedef struct
 	// the free objects read: one line of memory each, not two)
 	uint8_t owner_touches;
 	// Its coming, going, moving and coming to rest build no region of the
-	// navigation again (set by who adds it: a broken building's pieces, a
-	// thrown stone). It counts as any other object when a region is built
-	// for something else
+	// navigation again, however the regions come to be compared (set by
+	// who adds it: a broken building's pieces, a thrown stone; or before
+	// it is killed: an object replaced by its breakable building). It
+	// counts as any other object when a region is built for something else
 	uint8_t navigation_ignores;
 	// Laid down by a flood: 0 standing .. 1 flat, towards flatten_yaw
 	float flatten;

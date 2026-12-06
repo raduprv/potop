@@ -1262,6 +1262,7 @@ static void make_floor(wrecks_t *wrecks, wrecks_building_t *building, b3WorldId 
 		}
 		index = objects->instance_count - 1;
 		objects_set_free(objects, index, true);
+		objects->instances[index].navigation_ignores = 1;
 		objects->instances[index].x = slab->position[0];
 		objects->instances[index].y = slab->position[1];
 		objects->instances[index].z = slab->position[2];
@@ -2241,7 +2242,12 @@ void wrecks_update_objects(wrecks_t *wrecks, objects_t *objects, const terrain_t
 			wrecks->looks_generation++;
 			if (type >= 0 && type < objects->types.type_count)
 			{
-				objects_add_lifted(objects, terrain, type, x, z, yaw, scale, group, lift);
+				// (back where the navigation's map still has it, if nothing
+				// built its region meanwhile: nothing built for its coming)
+				if (objects_add_lifted(objects, terrain, type, x, z, yaw, scale, group, lift))
+				{
+					objects->instances[objects->instance_count - 1].navigation_ignores = 1;
+				}
 			}
 			SDL_Log("Wrecks: %s untouched: the %s it replaced put back", name, type >= 0 && type < objects->types.type_count
 				? objects->types.types[type].name : "object");
