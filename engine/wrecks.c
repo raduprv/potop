@@ -1730,6 +1730,9 @@ int wrecks_count(const wrecks_t *wrecks)
 
 void wrecks_before_step(wrecks_t *wrecks)
 {
+	// (the plaster, the tiles, the shards: what moves in this step is
+	// drawn from where it is now, fragments.h)
+	fragments_next_step();
 	for (int b = 0; b < WRECKS_MAX; b++)
 	{
 		if (wrecks->buildings[b].used)

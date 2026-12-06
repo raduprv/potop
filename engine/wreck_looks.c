@@ -10,7 +10,8 @@
 #include "lights.h"
 #include "scene_uniforms.h"
 
-#define INSTANCE_FLOATS 16
+#define INSTANCE_FLOATS 24              // position, rotation, half sizes, placing; where it was a step before: position, rotation
+#define PLANT_INSTANCE_FLOATS 16        // a standing tree's own mesh as the plant it was (plant.vert's instance)
 #define WRECK_LOOKS_SAMPLERS 13         // object.frag's (OBJECT_FRAGMENT_SAMPLERS)
 
 // object.frag's material block (as objects.c's material_uniforms_t)
@@ -33,7 +34,7 @@ static const SDL_GPUVertexBufferDescription vertex_buffers[2] =
 	{ 0, sizeof(float) * 6, SDL_GPU_VERTEXINPUTRATE_VERTEX, 0 },  // position, normal
 	{ 1, sizeof(float) * INSTANCE_FLOATS, SDL_GPU_VERTEXINPUTRATE_INSTANCE, 0 },
 };
-static const SDL_GPUVertexAttribute vertex_attributes[6] =
+static const SDL_GPUVertexAttribute vertex_attributes[8] =
 {
 	{ 0, 0, SDL_GPU_VERTEXELEMENTFORMAT_FLOAT3, 0 },
 	{ 1, 0, SDL_GPU_VERTEXELEMENTFORMAT_FLOAT3, sizeof(float) * 3 },
@@ -41,6 +42,8 @@ static const SDL_GPUVertexAttribute vertex_attributes[6] =
 	{ 4, 1, SDL_GPU_VERTEXELEMENTFORMAT_FLOAT4, sizeof(float) * 4 },
 	{ 5, 1, SDL_GPU_VERTEXELEMENTFORMAT_FLOAT4, sizeof(float) * 8 },
 	{ 6, 1, SDL_GPU_VERTEXELEMENTFORMAT_FLOAT4, sizeof(float) * 12 },
+	{ 7, 1, SDL_GPU_VERTEXELEMENTFORMAT_FLOAT4, sizeof(float) * 16 },
+	{ 8, 1, SDL_GPU_VERTEXELEMENTFORMAT_FLOAT4, sizeof(float) * 20 },
 };
 
 static const SDL_GPUVertexBufferDescription skin_vertex_buffers[1] =
@@ -62,7 +65,7 @@ static const SDL_GPUVertexAttribute skin_vertex_attributes[5] =
 static const SDL_GPUVertexBufferDescription plant_vertex_buffers[2] =
 {
 	{ 0, sizeof(wreck_skin_vertex_t), SDL_GPU_VERTEXINPUTRATE_VERTEX, 0 },
-	{ 1, sizeof(float) * INSTANCE_FLOATS, SDL_GPU_VERTEXINPUTRATE_INSTANCE, 0 },
+	{ 1, sizeof(float) * PLANT_INSTANCE_FLOATS, SDL_GPU_VERTEXINPUTRATE_INSTANCE, 0 },
 };
 static const SDL_GPUVertexAttribute plant_vertex_attributes[11] =
 {
@@ -206,7 +209,7 @@ static bool upload_skin(wreck_looks_t *looks, wreck_looks_skin_t *gpu_skin, cons
 		}
 		if (gpu_skin->plant_type >= 0)
 		{
-			float instance[INSTANCE_FLOATS];
+			float instance[PLANT_INSTANCE_FLOATS];
 
 			SDL_zeroa(instance);
 			SDL_memcpy(instance, building->origin, sizeof(float) * 3);
@@ -345,7 +348,7 @@ bool wreck_looks_create(wreck_looks_t *looks, objects_t *objects, wrecks_t *wrec
 	static const char *const shingles[3] = { "textures/shingle_wood.png", "textures/shingle_wood_normal.png", "textures/shingle_wood_arm.png" };
 	static const char *const details[3] = { "props/textures/house_details_color.png", "props/textures/house_details_normal.png",
 		"props/textures/house_details_arm.png" };
-	SDL_GPUShader *vertex = gpu_load_shader("wreck_looks.vert", 0, 0, 1);
+	SDL_GPUShader *vertex = gpu_load_shader("wreck_looks.vert", 0, 0, 2);
 	SDL_GPUShader *skin_vertex = gpu_load_shader("wreck_skin.vert", 0, 1, 1);
 	SDL_GPUShader *fragment = gpu_load_shader("object.frag", WRECK_LOOKS_SAMPLERS, LIGHTS_STORAGE_BUFFERS, 2);
 	SDL_GPUShader *shadow_vertex = gpu_load_shader("wreck_skin_shadow.vert", 0, 1, 1);
@@ -365,7 +368,7 @@ bool wreck_looks_create(wreck_looks_t *looks, objects_t *objects, wrecks_t *wrec
 		info.vertex_buffers = vertex_buffers;
 		info.vertex_buffer_count = 2;
 		info.vertex_attributes = vertex_attributes;
-		info.vertex_attribute_count = 6;
+		info.vertex_attribute_count = 8;
 		// (the flakes are faces alone, but each a slab's two: culled as the
 		// rest)
 		info.cull = SDL_GPU_CULLMODE_BACK;
@@ -650,6 +653,22 @@ static void gather(void *user, const fragment_instance_t *instance)
 	out[10] = instance->scale[2];
 	out[11] = 1.0f;
 	SDL_memcpy(&out[12], instance->placing, sizeof(float) * 4);
+	// (where it was a step before; not given: where it is)
+	if (instance->previous_rotation[0] == 0.0f && instance->previous_rotation[1] == 0.0f && instance->previous_rotation[2] == 0.0f
+		&& instance->previous_rotation[3] == 0.0f)
+	{
+		SDL_memcpy(&out[16], &out[0], sizeof(float) * 8);
+	}
+	else
+	{
+		out[16] = instance->previous_position[0];
+		out[17] = instance->previous_position[1];
+		out[18] = instance->previous_position[2];
+		out[19] = 1.0f;
+		SDL_memcpy(&out[20], instance->previous_rotation, sizeof(float) * 4);
+		looks->gathered_moving = looks->gathered_moving || SDL_memcmp(&out[16], &out[0], sizeof(float) * 3) != 0
+			|| SDL_memcmp(&out[20], &out[4], sizeof(float) * 4) != 0;
+	}
 	looks->gathered_keys[looks->gathered_count] = (uint16_t)(material * FRAGMENT_SHAPE_COUNT + (int)instance->shape);
 	looks->gathered_count++;
 }
@@ -665,14 +684,18 @@ void wreck_looks_prepare(wreck_looks_t *looks, const wrecks_t *wrecks)
 		return;
 	}
 	prepare_skins(looks, wrecks);
-	// (nothing changed since: the instances up there already, as they were)
-	if (wrecks->looks_generation == looks->gathered_generation)
+	// (nothing changed since: the instances up there already, as they
+	// were. Unless some were moving, a step ago: at rest now, where they
+	// are)
+	if (wrecks->looks_generation == looks->gathered_generation && !(looks->gathered_moving && looks->gathered_step != fragments_step()))
 	{
 		return;
 	}
 	looks->instance_count = 0;
 	SDL_zeroa(looks->draw_count);
 	looks->gathered_count = 0;
+	looks->gathered_moving = false;
+	looks->gathered_step = fragments_step();
 	wrecks_draw_looks(wrecks, gather, looks);
 	if (looks->gathered_count == 0)
 	{
@@ -832,6 +855,12 @@ void wreck_looks_draw(wreck_looks_t *looks, SDL_GPURenderPass *pass, const rende
 		return;
 	}
 	SDL_BindGPUGraphicsPipeline(pass, looks->pipeline);
+	// (how far between where each was a step ago and where it is)
+	{
+		float blend_block[4] = { SDL_clamp(looks->blend, 0.0f, 1.0f), 0.0f, 0.0f, 0.0f };
+
+		SDL_PushGPUVertexUniformData(gpu.command_buffer, 1, blend_block, sizeof(blend_block));
+	}
 	lights_bind(pass);
 	shadow_map_bind_for_shading(pass, shadow, near_shadow);
 	SDL_BindGPUFragmentSamplers(pass, 2, &variation_binding, 1);

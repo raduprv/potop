@@ -44,6 +44,9 @@ typedef struct
 	float rest_position[3];            // where it was put up (settled)
 	float position[3];                 // where it is now
 	float rotation[4];                 // its own x across, y up its length, z out of its face
+	float previous_position[3];        // where it was before the step it last moved in (moved_step: fragments_step's)
+	float previous_rotation[4];
+	uint32_t moved_step;
 	float picture_place[2];            // where on the pictures it is cut from (meters)
 	b3BodyId body;                     // loose: its body
 	b3Vec3 waiting_velocity;           // knocked loose but waiting to be made a body (too many this step): thrown at this
@@ -55,6 +58,19 @@ typedef struct
 	unsigned char kind;                // WRECK_FILE_TILES or WRECK_FILE_SHINGLES (roof_tile_sizes)
 	bool ridge;                        // a ridge tile (its own frame: x along the ridge, y across it, z up; its middle where its arch's edges stand)
 } tile_t;
+
+// A tile about to be moved to a new place in this step: where it is kept,
+// to be drawn from there (only if it does move: most are told each step
+// where they already are)
+static void keep_previous(tile_t *tile, const float new_position[3])
+{
+	if (tile->moved_step != fragments_step() && memcmp(tile->position, new_position, sizeof(tile->position)) != 0)
+	{
+		memcpy(tile->previous_position, tile->position, sizeof(tile->previous_position));
+		memcpy(tile->previous_rotation, tile->rotation, sizeof(tile->previous_rotation));
+		tile->moved_step = fragments_step();
+	}
+}
 
 typedef struct
 {
@@ -1289,6 +1305,7 @@ static void follow_holders(roof_tiles_t *tiles, const wreck_model_t *model, frag
 		holder = wreck_model_piece_transform(model, tile->holder);
 		place = b3TransformPoint(holder, (b3Vec3){ tile->local_position[0], tile->local_position[1], tile->local_position[2] });
 		turn = b3MulQuat(holder.q, (b3Quat){ { tile->local_rotation[0], tile->local_rotation[1], tile->local_rotation[2] }, tile->local_rotation[3] });
+		keep_previous(tile, (float[3]){ place.x, place.y, place.z });
 		tile->position[0] = place.x;
 		tile->position[1] = place.y;
 		tile->position[2] = place.z;
@@ -1415,6 +1432,7 @@ static void follow_loose(roof_tiles_t *tiles, fragments_t *fragments, float seco
 		transform = b3Body_GetTransform(tile->body);
 		velocity = b3Body_GetLinearVelocity(tile->body);
 		speed = b3Length(velocity);
+		keep_previous(tile, (float[3]){ transform.p.x, transform.p.y, transform.p.z });
 		tile->position[0] = transform.p.x;
 		tile->position[1] = transform.p.y;
 		tile->position[2] = transform.p.z;
@@ -1665,6 +1683,16 @@ static void tile_instance(const roof_tiles_settings_t *settings, const tile_t *t
 	// (a ridge tile's mesh in its own frame; its pictures laid as its own
 	// x and y: along it and across it, seen from above)
 	b3Quat turn = tile->ridge ? own : b3MulQuat(own, to_mesh);
+	// (where it was before the step just done, if it moved in it)
+	bool moved = tile->moved_step == fragments_step();
+	b3Quat own_before = { { tile->previous_rotation[0], tile->previous_rotation[1], tile->previous_rotation[2] }, tile->previous_rotation[3] };
+	b3Quat turn_before = !moved ? turn : (tile->ridge ? own_before : b3MulQuat(own_before, to_mesh));
+
+	memcpy(instance->previous_position, moved ? tile->previous_position : tile->position, sizeof(instance->previous_position));
+	instance->previous_rotation[0] = turn_before.v.x;
+	instance->previous_rotation[1] = turn_before.v.y;
+	instance->previous_rotation[2] = turn_before.v.z;
+	instance->previous_rotation[3] = turn_before.s;
 
 	const roof_tile_size_t *size = size_of(tile->kind);
 

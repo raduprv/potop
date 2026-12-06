@@ -64,13 +64,18 @@ typedef enum
 // One fragment as drawn: its shape at a place, turned, scaled by its half
 // sizes; its pictures (FRAGMENT_PICTURES_NONE: plain) with placing (u and v
 // of its middle on them in meters, one over the meters they cover, then
-// the w above), or its color (0xRRGGBB) if those cannot be drawn
+// the w above), or its color (0xRRGGBB) if those cannot be drawn. Where it
+// was a step before (fragments_step), for drawing it between the two: the
+// same place and turn if it did not move in the last step (a rotation all
+// 0: not given, the same)
 typedef struct
 {
 	fragment_shape_t shape;
 	int pictures;
 	float position[3];
 	float rotation[4];                 // x y z w
+	float previous_position[3];
+	float previous_rotation[4];
 	float scale[3];
 	float placing[4];
 	uint32_t color;
@@ -138,6 +143,9 @@ typedef struct
 	float position[3];
 	float velocity[3];
 	float rotation[4];
+	float previous_position[3];        // where it was before the step it last moved in (moved_step)
+	float previous_rotation[4];
+	uint32_t moved_step;
 	float spin[3];                     // radians a second, about the world's axes
 	float half_extents[3];             // y the thinnest (it lies flat on it)
 	float yaw;                         // how it lies, once down
@@ -209,6 +217,13 @@ void fragments_place(fragments_t *fragments, const fragments_host_t *host, const
 
 // Whether any moved, sank or went (what is drawn changed)
 bool fragments_update(fragments_t *fragments, const fragments_host_t *host, float seconds);
+// The steps counted, for all that is drawn as fragments (these, the
+// plaster, the roof tiles): each thing keeps where it was before the step
+// it last moved in, and is drawn from there to where it is while that is
+// the step just done. fragments_next_step: once a step, before anything
+// of it moves (who never calls it draws nothing in between)
+void fragments_next_step(void);
+uint32_t fragments_step(void);
 void fragments_draw(const fragments_t *fragments, fragment_draw_t draw, void *user);
 
 #endif

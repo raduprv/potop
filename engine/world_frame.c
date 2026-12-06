@@ -248,6 +248,8 @@ void world_end_frame(world_t *world, const camera_t *camera, float seconds, bool
 		}
 		physics_interpolate(&world->physics, &world->objects, physics_blend);
 		wrecks_interpolate(&world->wrecks, &world->objects, physics_blend);
+		// (the plaster, the tiles, the shards: in their shader)
+		world->wreck_looks.blend = physics_blend;
 	}
 	world->water_renderer.step_blend = world->water_frozen || held ? 1.0f : blend;
 	// New or changed models' impostors (baked or from the cache; between

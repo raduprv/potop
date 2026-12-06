@@ -94,6 +94,14 @@ typedef struct
 	uint32_t draw_count[WRECK_LOOKS_MATERIALS][FRAGMENT_SHAPE_COUNT];
 	int instance_count;                // drawn this frame
 	int gathered_generation;           // the wrecks' looks_generation they were gathered at (-1: never)
+	// Each is drawn between where it was before the last physics step and
+	// where it is (wreck_looks.vert): by blend, as the objects' bodies are
+	// (the world's, each frame). Some gathered moving in a step
+	// (gathered_moving, gathered_step: fragments_step's) are gathered
+	// again after the next though nothing changed: they are at rest then
+	float blend;
+	bool gathered_moving;
+	uint32_t gathered_step;
 	int colors_before;                 // (plain colors made by then)
 } wreck_looks_t;
 

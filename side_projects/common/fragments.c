@@ -1062,6 +1062,11 @@ bool fragments_update(fragments_t *fragments, const fragments_host_t *host, floa
 		float turn[4];
 		float bottom;
 
+		// (where it is before this step moves it: drawn from there)
+		memcpy(fragment->previous_position, fragment->position, sizeof(fragment->previous_position));
+		memcpy(fragment->previous_rotation, fragment->rotation, sizeof(fragment->previous_rotation));
+		fragment->moved_step = fragments_step();
+
 		// Lying: for a while (not among the busy then), then sinking out of
 		// sight, then gone (at the next look at the lying ones)
 		if (fragment->lying)
@@ -1192,6 +1197,18 @@ bool fragments_update(fragments_t *fragments, const fragments_host_t *host, floa
 	return moved;
 }
 
+static uint32_t step_serial = 1;
+
+void fragments_next_step(void)
+{
+	step_serial++;
+}
+
+uint32_t fragments_step(void)
+{
+	return step_serial;
+}
+
 void fragments_draw(const fragments_t *fragments, fragment_draw_t draw, void *user)
 {
 	for (int i = 0; i < fragments->count; i++)
@@ -1203,6 +1220,11 @@ void fragments_draw(const fragments_t *fragments, fragment_draw_t draw, void *us
 		instance.pictures = fragment->pictures;
 		memcpy(instance.position, fragment->position, sizeof(instance.position));
 		memcpy(instance.rotation, fragment->rotation, sizeof(instance.rotation));
+		// (where it was before the step just done, if it moved in it)
+		memcpy(instance.previous_position, fragment->moved_step == step_serial ? fragment->previous_position : fragment->position,
+			sizeof(instance.previous_position));
+		memcpy(instance.previous_rotation, fragment->moved_step == step_serial ? fragment->previous_rotation : fragment->rotation,
+			sizeof(instance.previous_rotation));
 		memcpy(instance.scale, fragment->half_extents, sizeof(instance.scale));
 		// (its pictures over its own face, its y: as a flake turned no way)
 		instance.placing[0] = fragment->picture_place[0];

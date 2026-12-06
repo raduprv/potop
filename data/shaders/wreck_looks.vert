@@ -15,6 +15,10 @@
 // w radians round its y: undone, the panel's own axes), < 0 a plaster
 // square's (the instance turned as its panel). The normal map only on the
 // face that looks out (its sides and back flat: no tangent).
+//
+// Each is drawn between where it was before the last physics step and
+// where it is now (the same, for one that did not move in it), as far
+// between as the objects' bodies are: looks_blend.
 
 layout(location = 0) in vec3 model_position;
 layout(location = 1) in vec3 model_normal;
@@ -22,6 +26,13 @@ layout(location = 3) in vec4 instance_position;          // x, y, z (w unused)
 layout(location = 4) in vec4 instance_rotation;          // quaternion (x, y, z, w)
 layout(location = 5) in vec4 instance_scale;             // half sizes (w unused)
 layout(location = 6) in vec4 instance_placing;           // see above
+layout(location = 7) in vec4 instance_previous_position; // a step before: x, y, z (w unused)
+layout(location = 8) in vec4 instance_previous_rotation; //   and its quaternion
+
+layout(std140, set = UNIFORM_SET, binding = 1) uniform looks_block
+{
+	vec4 looks_blend;                                    // x: 0 where they were a step before, 1 where they are
+};
 
 layout(location = 0) out vec3 world_position;
 layout(location = 1) out vec3 world_normal;
@@ -48,14 +59,18 @@ vec4 multiply_quaternions(vec4 a, vec4 b)
 void main()
 {
 	vec3 local = model_position * instance_scale.xyz;
-	vec4 panel = instance_rotation;
+	// (between the step before and now; the turn the shorter way round)
+	vec3 place = mix(instance_previous_position.xyz, instance_position.xyz, looks_blend.x);
+	vec4 turn_before = dot(instance_previous_rotation, instance_rotation) < 0.0 ? -instance_previous_rotation : instance_previous_rotation;
+	vec4 turn = normalize(mix(turn_before, instance_rotation, looks_blend.x));
+	vec4 panel = turn;
 	vec3 across;
 	vec3 up;
 	vec3 face;
 	vec3 from_middle;
 
-	world_position = instance_position.xyz + rotate(instance_rotation, local);
-	world_normal = normalize(rotate(instance_rotation, model_normal / instance_scale.xyz));
+	world_position = place + rotate(turn, local);
+	world_normal = normalize(rotate(turn, model_normal / instance_scale.xyz));
 	// (a flake: undone back to its panel's axes)
 	if (instance_placing.w >= 0.0)
 	{
@@ -68,7 +83,7 @@ void main()
 	across = rotate(panel, vec3(1.0, 0.0, 0.0));
 	up = rotate(panel, vec3(0.0, 1.0, 0.0));
 	face = rotate(panel, vec3(0.0, 0.0, 1.0));
-	from_middle = world_position - instance_position.xyz;
+	from_middle = world_position - place;
 	// (the pictures' rows run down: v the other way from up)
 	texture_uv = vec2(instance_placing.x + dot(from_middle, across), -(instance_placing.y + dot(from_middle, up))) * instance_placing.z;
 	// (along u: across; the bitangent, normal cross tangent, is up)

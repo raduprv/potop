@@ -28,6 +28,9 @@ typedef struct
 	float rest_position[3];            // where it was put up
 	float position[3];                 // where it is now
 	float rotation[4];
+	float previous_position[3];        // where it was before the step it last moved in (moved_step: fragments_step's)
+	float previous_rotation[4];
+	uint32_t moved_step;
 	int beside[2];                     // the next bit across and up on its panel, -1: none
 	float beside_rest[2];              // how far they were apart as put up
 	uint32_t color;
@@ -776,6 +779,13 @@ static void follow_holders(plaster_t *plaster, const plaster_settings_t *setting
 		holder = wreck_model_piece_transform(model, cell->holder);
 		place = b3TransformPoint(holder, (b3Vec3){ cell->local_position[0], cell->local_position[1], cell->local_position[2] });
 		turn = b3MulQuat(holder.q, (b3Quat){ { cell->local_rotation[0], cell->local_rotation[1], cell->local_rotation[2] }, cell->local_rotation[3] });
+		// (about to move, with what holds it: drawn from where it is)
+		if (cell->moved_step != fragments_step() && (cell->position[0] != place.x || cell->position[1] != place.y || cell->position[2] != place.z))
+		{
+			memcpy(cell->previous_position, cell->position, sizeof(cell->previous_position));
+			memcpy(cell->previous_rotation, cell->rotation, sizeof(cell->previous_rotation));
+			cell->moved_step = fragments_step();
+		}
 		cell->position[0] = place.x;
 		cell->position[1] = place.y;
 		cell->position[2] = place.z;
@@ -1047,6 +1057,9 @@ void plaster_draw(const plaster_t *plaster, const plaster_settings_t *settings, 
 		fragment_instance_t instance;
 		b3Quat turn;
 		b3Quat slab_turn;
+		// (where it was before the step just done, if it moved in it)
+		bool moved = cell->moved_step == fragments_step();
+		const float *rotation_before = moved ? cell->previous_rotation : cell->rotation;
 
 		if (cell->fallen)
 		{
@@ -1055,6 +1068,7 @@ void plaster_draw(const plaster_t *plaster, const plaster_settings_t *settings, 
 		instance.pictures = plaster->pictures;
 		instance.color = cell->color;
 		memcpy(instance.position, cell->position, sizeof(instance.position));
+		memcpy(instance.previous_position, moved ? cell->previous_position : cell->position, sizeof(instance.previous_position));
 		instance.placing[0] = cell->panel_place[0];
 		instance.placing[1] = cell->panel_place[1];
 		instance.placing[2] = 1.0f / settings->texture_meters;
@@ -1064,6 +1078,7 @@ void plaster_draw(const plaster_t *plaster, const plaster_settings_t *settings, 
 			// edge to edge leave pinholes along it)
 			instance.shape = FRAGMENT_SHAPE_BOX;
 			memcpy(instance.rotation, cell->rotation, sizeof(instance.rotation));
+			memcpy(instance.previous_rotation, rotation_before, sizeof(instance.previous_rotation));
 			instance.scale[0] = cell->half_extents[0] * 1.03f;
 			instance.scale[1] = cell->half_extents[1] * 1.03f;
 			instance.scale[2] = cell->half_extents[2];
@@ -1084,6 +1099,13 @@ void plaster_draw(const plaster_t *plaster, const plaster_settings_t *settings, 
 		instance.rotation[1] = slab_turn.v.y;
 		instance.rotation[2] = slab_turn.v.z;
 		instance.rotation[3] = slab_turn.s;
+		turn = (b3Quat){ { rotation_before[0], rotation_before[1], rotation_before[2] }, rotation_before[3] };
+		slab_turn = b3MulQuat(turn, b3MulQuat((b3Quat){ { 0.70710678f, 0.0f, 0.0f }, 0.70710678f },
+			(b3Quat){ { 0.0f, sinf(0.5f * cell->edge_turn), 0.0f }, cosf(0.5f * cell->edge_turn) }));
+		instance.previous_rotation[0] = slab_turn.v.x;
+		instance.previous_rotation[1] = slab_turn.v.y;
+		instance.previous_rotation[2] = slab_turn.v.z;
+		instance.previous_rotation[3] = slab_turn.s;
 		instance.scale[0] = sqrtf(cell->half_extents[0] * cell->half_extents[0] + cell->half_extents[1] * cell->half_extents[1]) / FRAGMENT_SHARD_INNER;
 		instance.scale[1] = cell->half_extents[2];
 		instance.scale[2] = instance.scale[0];
