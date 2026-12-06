@@ -656,6 +656,11 @@ typedef struct
 	float float_damping_per_second;
 	// Water shallower than this does not push bodies at all
 	float water_minimum_meters;
+	// The step's middle part (Box3D's step, the breakable buildings'
+	// breaking) on a thread of its own: the frames go on while it runs,
+	// and what it moved is seen a step later. false: all of the step where
+	// the simulation calls it, as it was
+	bool own_thread;
 } physics_settings_t;
 
 typedef struct

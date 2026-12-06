@@ -363,6 +363,8 @@ static void fill_sketch_lakes(world_t *world)
 
 bool world_generate(world_t *world, uint32_t seed)
 {
+	// (a physics step running reads the terrain and the water: ended first)
+	physics_wait(&world->physics);
 	// (the player's settings, the map's on top: as they are now)
 	world_refresh_settings(world);
 	bool loaded = false;
@@ -543,6 +545,25 @@ void world_apply_features(world_t *world, const map_features_t *features)
 	}
 }
 
+// A physics step's end came: the breakable buildings' pieces to where
+// they went, their looks, and when (what the bodies are drawn by while
+// the physics lags, world.h)
+static void physics_step_came(world_t *world, float step_seconds)
+{
+	uint64_t now = SDL_GetPerformanceCounter();
+
+	wrecks_update_objects(&world->wrecks, &world->objects, &world->terrain);
+	// (the buildings' plaster, tiles, shards and own meshes as the step
+	// left them, for drawing: read here, between steps, not while the
+	// next one runs)
+	wreck_looks_prepare(&world->wreck_looks, &world->wrecks);
+	world->physics_step_apart_seconds = world->physics_step_came != 0
+		? (double)(now - world->physics_step_came) / (double)SDL_GetPerformanceFrequency() : (double)step_seconds;
+	world->physics_step_came = now;
+	world->physics_lagging = world->physics_step_missed;
+	world->physics_step_missed = false;
+}
+
 void world_step(world_t *world, float step_seconds)
 {
 	// (the player's settings, the map's on top: as they are now)
@@ -584,31 +605,46 @@ void world_step(world_t *world, float step_seconds)
 			(int64_t)(world->settings->render.shadow_erosion_meters * (float)TERRAIN_HEIGHT_UNITS_PER_METER));
 	}
 	erosion_end = SDL_GetPerformanceCounter();
-	// (not while the world is busy with a step: that one's time is not
-	// owed, the physics goes slower than the rest)
-	if (!world->physics_off && !physics_busy(&world->physics))
+	// The physics. Its step's middle on a thread of its own (the
+	// settings' own_thread; or one begun so, to be ended): here the last
+	// step's end, if it is done, and the next one's beginning; the frames
+	// go on while it runs, and what it moved is seen a step later. Still
+	// running when the next is due: none this time, that one's time is
+	// not owed (the physics goes slower than the rest). Else all of the
+	// step here, as it was
+	if (world->physics_off || physics_busy(&world->physics))
 	{
-		physics_step(&world->physics, &world->objects, &world->terrain, &world->water, &world->settings->physics, step_seconds);
-		wrecks_update_objects(&world->wrecks, &world->objects, &world->terrain);
-		// (the buildings' plaster, tiles, shards and own meshes as the
-		// step left them, for drawing: read here, between steps, not
-		// while the next one runs)
-		wreck_looks_prepare(&world->wreck_looks, &world->wrecks);
-		// (when it came, and how long after the one before: what its
-		// bodies are drawn by while it lags, world.h)
-		{
-			uint64_t now = SDL_GetPerformanceCounter();
+		world->physics_step_missed = true;
+	}
+	else if (world->settings->physics.own_thread || physics_step_pending(&world->physics))
+	{
+		bool finished = physics_step_finish(&world->physics, &world->objects, &world->terrain, &world->water, &world->settings->physics);
 
-			world->physics_step_apart_seconds = world->physics_step_came != 0
-				? (double)(now - world->physics_step_came) / (double)SDL_GetPerformanceFrequency() : (double)step_seconds;
-			world->physics_step_came = now;
-			world->physics_lagging = world->physics_step_missed;
+		if (finished)
+		{
+			physics_step_came(world, step_seconds);
 		}
-		world->physics_step_missed = false;
+		else
+		{
+			world->physics_step_missed = true;
+		}
+		if (world->settings->physics.own_thread
+			&& physics_step_prepare(&world->physics, &world->objects, &world->terrain, &world->water, &world->settings->physics, step_seconds))
+		{
+			// (a building put up by what the game asked meanwhile: its
+			// pieces' objects and looks now, not after the step)
+			if (world->wrecks.looks_generation != world->wreck_looks.gathered_generation)
+			{
+				wrecks_update_objects(&world->wrecks, &world->objects, &world->terrain);
+				wreck_looks_prepare(&world->wreck_looks, &world->wrecks);
+			}
+			physics_step_start(&world->physics, &world->settings->physics, step_seconds);
+		}
 	}
 	else
 	{
-		world->physics_step_missed = true;
+		physics_step(&world->physics, &world->objects, &world->terrain, &world->water, &world->settings->physics, step_seconds);
+		physics_step_came(world, step_seconds);
 	}
 	frame_profile_end(FRAME_PHYSICS, erosion_end);
 	world->water_seconds_sum += (double)(erosion_start - water_start) * milliseconds_per_tick * 0.001;
@@ -670,6 +706,8 @@ bool world_save(world_t *world, session_t *session, const char *path, bool baked
 
 bool world_load(world_t *world, session_t *session, const char *path, map_file_info_t *info_out, bool *complete_out)
 {
+	// (a physics step running reads the terrain and the water: ended first)
+	physics_wait(&world->physics);
 	// (the player's settings, the map's on top: as they are now)
 	world_refresh_settings(world);
 	map_file_reader_t *reader;

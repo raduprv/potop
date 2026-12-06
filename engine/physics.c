@@ -90,8 +90,42 @@ static void free_tiles(physics_t *physics)
 	physics->tile_count_made = 0;
 }
 
+// physics_t's step_state
+#define STEP_NONE 0
+#define STEP_RUNNING 1
+#define STEP_DONE 2
+
+void physics_wait(physics_t *physics)
+{
+	while (SDL_GetAtomicInt(&physics->step_state) == STEP_RUNNING)
+	{
+		SDL_DelayNS(100000);
+	}
+}
+
+// The step's thread told to end, and waited for
+static void stop_step_thread(physics_t *physics)
+{
+	if (physics->step_thread != NULL)
+	{
+		physics_wait(physics);
+		SDL_SetAtomicInt(&physics->step_quit, 1);
+		SDL_SignalSemaphore(physics->step_go);
+		SDL_WaitThread(physics->step_thread, NULL);
+		physics->step_thread = NULL;
+	}
+	if (physics->step_go != NULL)
+	{
+		SDL_DestroySemaphore(physics->step_go);
+		physics->step_go = NULL;
+	}
+	SDL_SetAtomicInt(&physics->step_quit, 0);
+	SDL_SetAtomicInt(&physics->step_state, STEP_NONE);
+}
+
 void physics_destroy(physics_t *physics)
 {
+	stop_step_thread(physics);
 	if (physics->created)
 	{
 		// (the breakable buildings' bodies first, while the world is there)
@@ -167,6 +201,9 @@ void physics_reset(physics_t *physics, objects_t *objects, terrain_t *terrain)
 	{
 		return;
 	}
+	// (a step running: let it end; what it did goes with the world)
+	physics_wait(physics);
+	SDL_SetAtomicInt(&physics->step_state, STEP_NONE);
 	// (what was asked of the bodies that go: forgotten; and what was
 	// kept of the world as it was)
 	physics->command_count = 0;
@@ -2886,7 +2923,8 @@ typedef struct physics_ground_answer_t
 
 bool physics_busy(const physics_t *physics)
 {
-	return physics->created && physics->busy_until != 0 && SDL_GetPerformanceCounter() < physics->busy_until;
+	return physics->created && (SDL_GetAtomicInt((SDL_AtomicInt *)&physics->step_state) == STEP_RUNNING
+		|| (physics->busy_until != 0 && SDL_GetPerformanceCounter() < physics->busy_until));
 }
 
 void physics_pretend_busy(physics_t *physics, float milliseconds)
@@ -4342,9 +4380,106 @@ static void step_follow(physics_t *physics, objects_t *objects, terrain_t *terra
 	physics->step_milliseconds = 1000.0 * (double)(SDL_GetPerformanceCounter() - start_counter) / (double)SDL_GetPerformanceFrequency();
 }
 
+// How long the world is usually busy with a step's middle: what is asked
+// ahead for the walker goes by it
+static void note_busy_time(physics_t *physics)
+{
+	float seconds = (float)((double)(physics->step_world_ticks + physics->step_wreck_ticks) / (double)SDL_GetPerformanceFrequency());
+
+	seconds += physics->pretend_busy_milliseconds * 0.001f;
+	// (up at once, down slowly: a heavy step is followed by more)
+	physics->busy_seconds_usual = seconds > physics->busy_seconds_usual ? seconds : 0.9f * physics->busy_seconds_usual + 0.1f * seconds;
+	physics->busy_seconds_usual = SDL_max(physics->busy_seconds_usual, 0.002f);
+}
+
+static int SDLCALL step_thread_main(void *user)
+{
+	physics_t *physics = user;
+
+	for (;;)
+	{
+		SDL_WaitSemaphore(physics->step_go);
+		if (SDL_GetAtomicInt(&physics->step_quit) != 0)
+		{
+			break;
+		}
+		step_world(physics, physics->step_settings, physics->step_seconds);
+		// (pretended: busy that much longer)
+		if (physics->pretend_busy_milliseconds > 0.0f)
+		{
+			SDL_DelayNS((Uint64)((double)physics->pretend_busy_milliseconds * 1e6));
+		}
+		SDL_SetAtomicInt(&physics->step_state, STEP_DONE);
+	}
+	return 0;
+}
+
+bool physics_step_running(const physics_t *physics)
+{
+	return SDL_GetAtomicInt((SDL_AtomicInt *)&physics->step_state) == STEP_RUNNING;
+}
+
+bool physics_step_pending(const physics_t *physics)
+{
+	return SDL_GetAtomicInt((SDL_AtomicInt *)&physics->step_state) != STEP_NONE;
+}
+
+bool physics_step_finish(physics_t *physics, objects_t *objects, terrain_t *terrain, water_t *water, const physics_settings_t *settings)
+{
+	if (SDL_GetAtomicInt(&physics->step_state) != STEP_DONE)
+	{
+		return false;
+	}
+	SDL_SetAtomicInt(&physics->step_state, STEP_NONE);
+	if (!physics->created)
+	{
+		return false;
+	}
+	note_busy_time(physics);
+	step_follow(physics, objects, terrain, water, settings, physics->step_seconds);
+	return true;
+}
+
+bool physics_step_prepare(physics_t *physics, objects_t *objects, terrain_t *terrain, water_t *water, const physics_settings_t *settings,
+	float step_seconds)
+{
+	if (SDL_GetAtomicInt(&physics->step_state) != STEP_NONE)
+	{
+		return false;
+	}
+	return step_prepare(physics, objects, terrain, water, settings, step_seconds);
+}
+
+void physics_step_start(physics_t *physics, const physics_settings_t *settings, float step_seconds)
+{
+	if (physics->step_thread == NULL)
+	{
+		physics->step_go = SDL_CreateSemaphore(0);
+		physics->step_thread = physics->step_go != NULL ? SDL_CreateThread(step_thread_main, "physics step", physics) : NULL;
+		if (physics->step_thread == NULL)
+		{
+			SDL_Log("Physics: no thread for the steps (%s): stepped where they are called", SDL_GetError());
+		}
+	}
+	physics->step_settings = settings;
+	physics->step_seconds = step_seconds;
+	// (no thread: here, now, and done)
+	if (physics->step_thread == NULL)
+	{
+		step_world(physics, settings, step_seconds);
+		SDL_SetAtomicInt(&physics->step_state, STEP_DONE);
+		return;
+	}
+	SDL_SetAtomicInt(&physics->step_state, STEP_RUNNING);
+	SDL_SignalSemaphore(physics->step_go);
+}
+
 void physics_step(physics_t *physics, objects_t *objects, terrain_t *terrain, water_t *water, const physics_settings_t *settings,
 	float step_seconds)
 {
+	// (one begun on the thread: ended first, its last part with it)
+	physics_wait(physics);
+	physics_step_finish(physics, objects, terrain, water, settings);
 	if (!step_prepare(physics, objects, terrain, water, settings, step_seconds))
 	{
 		return;

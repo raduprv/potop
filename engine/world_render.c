@@ -867,9 +867,11 @@ static void render_frame(world_t *world, camera_t *camera, const world_render_op
 		terrain_renderer_prepare_draw(&world->renderer, &world->terrain, camera, &world->lit_render);
 		water_renderer_prepare(&world->water_renderer, &world->water, &world->terrain, camera, &world->lit_render);
 		// (what changed outside the steps: a building put up from the
-		// console, the game paused. Not while the physics is busy: it is
-		// read between steps, world.c)
-		if (!physics_busy(&world->physics))
+		// console, the game paused. Not while a physics step runs, nor
+		// when one is done whose end is still to come: the buildings are
+		// already where it put them, their pieces' objects not yet. They
+		// are read together, between steps, world.c)
+		if (!physics_busy(&world->physics) && !physics_step_pending(&world->physics))
 		{
 			wreck_looks_prepare(&world->wreck_looks, &world->wrecks);
 		}

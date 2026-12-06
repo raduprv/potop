@@ -309,6 +309,18 @@ typedef struct physics_s
 	// nothing itself, the last part does for it
 	uint64_t step_world_ticks;
 	uint64_t step_wreck_ticks;
+	// The middle part on a thread of its own (physics_step_start): the
+	// thread waits for step_go, runs step_world with what was left for
+	// it, and says it is done. step_state: 0 no step, 1 one running, 2
+	// one done whose last part is still to be (physics_step_finish).
+	// While it runs nothing else touches the Box3D world or the breakable
+	// buildings' models (physics_busy)
+	SDL_Thread *step_thread;
+	SDL_Semaphore *step_go;
+	SDL_AtomicInt step_state;
+	SDL_AtomicInt step_quit;
+	const physics_settings_t *step_settings;
+	float step_seconds;
 	double step_milliseconds;
 	double world_step_milliseconds; // of that, Box3D's own step
 	int uprooted_total;
@@ -396,6 +408,30 @@ bool physics_walker_ground(physics_t *physics, float x, float z, float feet_heig
 // thread, the world is not to be touched). physics_t's commands_done says
 // when it was.
 //
+// The step in parts, its middle on a thread of its own (the settings'
+// own_thread), for who calls the steps (world.c), in this order:
+//
+// physics_step_finish: if a step's middle is done, its last part (the
+//   objects to where their bodies went, the hits, the removals); true if
+//   so. Nothing, and false, while one still runs (physics_step_running)
+//   or none was started.
+// physics_step_prepare: the next one's first part (what the game asked of
+//   the world since, the bodies after the objects); false: no step.
+// physics_step_start: its middle, on the thread. From here the world is
+//   busy (physics_busy) until it is done; the caller goes on.
+//
+// physics_wait: until no step runs (before anything that touches the
+// world or the breakable buildings from outside the steps: the console, a
+// map loaded). physics_step itself is the three parts in one, where it is
+// called.
+bool physics_step_running(const physics_t *physics);
+bool physics_step_pending(const physics_t *physics);
+bool physics_step_finish(physics_t *physics, objects_t *objects, terrain_t *terrain, water_t *water, const physics_settings_t *settings);
+bool physics_step_prepare(physics_t *physics, objects_t *objects, terrain_t *terrain, water_t *water, const physics_settings_t *settings,
+	float step_seconds);
+void physics_step_start(physics_t *physics, const physics_settings_t *settings, float step_seconds);
+void physics_wait(physics_t *physics);
+
 // Whether the world is busy now and answers from what it kept (see
 // physics_t's busy_until): a ray then finds nothing
 // (physics_cast_segment: false), a body has no speed

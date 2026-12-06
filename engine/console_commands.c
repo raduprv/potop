@@ -133,6 +133,9 @@ void console_run_command(console_t *console, potop_t *potop, const char *line, c
 
 	SDL_zerop(actions);
 	SDL_Log("> %s", line);
+	// (a physics step running on its thread: ended first. The commands
+	// ask and change the world and the breakable buildings as they are)
+	physics_wait(&potop->world.physics);
 	if (!next_word(&cursor, command, sizeof(command)))
 	{
 		return;
@@ -1188,6 +1191,17 @@ void console_run_command(console_t *console, potop_t *potop, const char *line, c
 		// The bodies the physics keeps awake: which, and what the water
 		// does to each (the first few; awake N: that many)
 		physics_log_awake(&potop->world.physics, &potop->world.objects, has_first ? SDL_max(SDL_atoi(first), 0) : 12);
+	}
+	else if (SDL_strcmp(command, "thread") == 0)
+	{
+		// The physics step's middle on a thread of its own, or where the
+		// simulation calls it (thread on, thread off)
+		if (has_first)
+		{
+			potop->world.settings->physics.own_thread = SDL_strcmp(first, "off") != 0 && SDL_strcmp(first, "0") != 0;
+		}
+		SDL_Log("Physics: its steps %s; the world busy %.1f ms a step lately", potop->world.settings->physics.own_thread
+			? "on a thread of their own" : "where the simulation calls them", (double)potop->world.physics.busy_seconds_usual * 1000.0);
 	}
 	else if (SDL_strcmp(command, "busy") == 0)
 	{

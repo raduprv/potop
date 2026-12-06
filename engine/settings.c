@@ -344,6 +344,7 @@ static const setting_field_t setting_fields[] =
 
 	FIELD("physics", "enabled", SETTING_BOOL, physics.enabled),
 	FIELD("physics", "threads", SETTING_INT, physics.threads),
+	FIELD("physics", "own_thread", SETTING_BOOL, physics.own_thread),
 	FIELD("physics", "substeps", SETTING_INT, physics.substeps),
 	FIELD("physics", "contact_speed", SETTING_FLOAT, physics.contact_speed),
 	FIELD("physics", "drag_coefficient", SETTING_FLOAT, physics.drag_coefficient),
@@ -755,6 +756,7 @@ void settings_set_defaults(settings_t *settings)
 
 	settings->physics.enabled = true;
 	settings->physics.threads = 2;
+	settings->physics.own_thread = true;
 	settings->physics.substeps = 4;
 	settings->physics.contact_speed = 0.5f;
 	settings->physics.drag_coefficient = 1.0f;
