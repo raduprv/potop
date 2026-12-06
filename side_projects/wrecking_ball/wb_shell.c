@@ -63,6 +63,7 @@ static const char *const DETAIL_TEXTURES[4] = { "props/textures/house_details_co
 #define SHELL_NEAR_HEIGHTS 2             // at this many heights (a man's on the ground, up a slope)
 #define SHELL_NEAR_AROUND 24             // and this many round each
 #define SHELL_INSIDE_SPACING 1.0f        // the views from inside it (now it can be broken into): eyes this far apart over its box
+#define SHELL_INSIDE_RISE 0.9f           // ...and this far one over the other (each floor's rooms seen, whatever their height)
 #define SHELL_DIRT_MARGIN 0.6f          // its trodden dirt this far round its foot (the casator's)
 #define SHELL_INSIDE_CLEAR 0.15f         // none this near a piece (in a wall, a beam)
 #define SHELL_MIN_PIXELS 3               // a triangle with fewer pixels in all the views is not seen
@@ -849,26 +850,22 @@ static void count_pixels(const shell_t *shell, int *pixels, float *best_share)
 			}
 		}
 	}
-	// From inside it: eyes over its box at a man's knee and eyes and up in
-	// its roof, none in a piece; all round, up and down (a cube's six faces)
+	// From inside it: eyes over its box from a man's knee up, a level every
+	// SHELL_INSIDE_RISE to its top (each floor's rooms and its roof's
+	// inside), none in a piece; all round, up and down (a cube's six faces)
 	view.width = view.height = SHELL_VIEW_PIXELS / 4;
 	view.scale = 0.5f * (float)view.width;
 	for (float x = shell->low[0] + 0.5f * SHELL_INSIDE_SPACING; x < shell->high[0]; x += SHELL_INSIDE_SPACING)
 	{
 		for (float z = shell->low[2] + 0.5f * SHELL_INSIDE_SPACING; z < shell->high[2]; z += SHELL_INSIDE_SPACING)
 		{
-			for (int h = 0; h < 3; h++)
+			for (float height = 0.8f; shell->ground + height <= shell->high[1]; height += SHELL_INSIDE_RISE)
 			{
-				static const float heights[3] = { 0.8f, 1.7f, 3.2f };
 				bool clear = true;
 
 				view.eye[0] = x;
-				view.eye[1] = shell->ground + heights[h];
+				view.eye[1] = shell->ground + height;
 				view.eye[2] = z;
-				if (view.eye[1] > shell->high[1])
-				{
-					continue;
-				}
 				for (int b = 0; b < shell->collision_count && clear; b++)
 				{
 					const box_t *box = &shell->collision[b];
