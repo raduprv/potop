@@ -148,6 +148,10 @@ typedef enum
 typedef struct
 {
 	uint64_t ticks[FRAME_SECTION_COUNT];
+	// What ran on another thread while the frames went on, told at this
+	// frame (frame_profile_add_elsewhere): no part of the frame's time, a
+	// stutter's line names it apart
+	uint64_t elsewhere_ticks[FRAME_SECTION_COUNT];
 	int32_t counters[FRAME_COUNTER_COUNT];
 	// The two frames before (the GPU runs behind: a frame waiting for it
 	// pays for what those asked of it)
@@ -184,6 +188,10 @@ void frame_profile_end(frame_section_t section, uint64_t start);
 // section: what ran on another thread, told by the main one after (the
 // sections are the main thread's alone)
 void frame_profile_add(frame_section_t section, uint64_t ticks);
+// The same for what took none of the frame's time: it ran on a thread of
+// its own (the physics step's middle). Told apart in a stutter's line,
+// left out of the averages
+void frame_profile_add_elsewhere(frame_section_t section, uint64_t ticks);
 
 static inline void frame_profile_count(frame_counter_t counter, int32_t amount)
 {

@@ -309,6 +309,7 @@ typedef struct physics_s
 	// nothing itself, the last part does for it
 	uint64_t step_world_ticks;
 	uint64_t step_wreck_ticks;
+	bool step_on_thread;           // the step whose middle that was ran it on the thread
 	// The middle part on a thread of its own (physics_step_start): the
 	// thread waits for step_go, runs step_world with what was left for
 	// it, and says it is done. step_state: 0 no step, 1 one running, 2

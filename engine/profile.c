@@ -47,6 +47,11 @@ void frame_profile_add(frame_section_t section, uint64_t ticks)
 	frame_profile.ticks[section] += ticks;
 }
 
+void frame_profile_add_elsewhere(frame_section_t section, uint64_t ticks)
+{
+	frame_profile.elsewhere_ticks[section] += ticks;
+}
+
 static const char *section_name(frame_section_t section)
 {
 	static const char *names[FRAME_SECTION_COUNT] = { "update", "poll", "water", "erosion", "wetting", "physics", "particles",
@@ -188,6 +193,26 @@ static void log_spike(double milliseconds, double frequency)
 	{
 		length += (size_t)SDL_snprintf(line + length, sizeof(line) - length, " other %.1f |", SDL_max(milliseconds - accounted, 0.0));
 	}
+	// (what ran meanwhile on a thread of its own: none of the frame's time)
+	{
+		bool any = false;
+
+		for (int section = 0; section < FRAME_SECTION_COUNT && length < sizeof(line); section++)
+		{
+			double section_milliseconds = 1000.0 * (double)frame_profile.elsewhere_ticks[section] / frequency;
+
+			if (section_milliseconds >= 0.1)
+			{
+				length += (size_t)SDL_snprintf(line + length, sizeof(line) - length, "%s %s %.1f,", any ? "" : " not in the frame, on its own thread:",
+					section_name((frame_section_t)section), section_milliseconds);
+				any = true;
+			}
+		}
+		if (any && length < sizeof(line))
+		{
+			length += (size_t)SDL_snprintf(line + length, sizeof(line) - length, " |");
+		}
+	}
 	for (int counter = 0; counter < FRAME_COUNTER_COUNT && length < sizeof(line); counter++)
 	{
 		if (frame_profile.counters[counter] != 0)
@@ -313,6 +338,7 @@ void frame_profile_finish(void)
 	}
 	frame_profile.sum_frames++;
 	SDL_zeroa(frame_profile.ticks);
+	SDL_zeroa(frame_profile.elsewhere_ticks);
 	SDL_zeroa(frame_profile.counters);
 	frame_profile.slowest_path_ticks = 0;
 }

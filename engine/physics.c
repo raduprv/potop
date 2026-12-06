@@ -4218,8 +4218,16 @@ static void step_follow(physics_t *physics, objects_t *objects, terrain_t *terra
 	float map_meters = (float)terrain->size * terrain->cell_size_meters;
 
 	// (the middle part's time, for the frame's profile)
-	frame_profile_add(FRAME_PHYSICS_WORLD, physics->step_world_ticks);
-	frame_profile_add(FRAME_PHYSICS_HITS, physics->step_wreck_ticks);
+	if (physics->step_on_thread)
+	{
+		frame_profile_add_elsewhere(FRAME_PHYSICS_WORLD, physics->step_world_ticks);
+		frame_profile_add_elsewhere(FRAME_PHYSICS_HITS, physics->step_wreck_ticks);
+	}
+	else
+	{
+		frame_profile_add(FRAME_PHYSICS_WORLD, physics->step_world_ticks);
+		frame_profile_add(FRAME_PHYSICS_HITS, physics->step_wreck_ticks);
+	}
 	section_start = SDL_GetPerformanceCounter();
 	handle_hits(physics, objects, terrain, settings, remove, &any_removed);
 	frame_profile_end(FRAME_PHYSICS_HITS, section_start);
@@ -4463,6 +4471,7 @@ void physics_step_start(physics_t *physics, const physics_settings_t *settings, 
 	}
 	physics->step_settings = settings;
 	physics->step_seconds = step_seconds;
+	physics->step_on_thread = physics->step_thread != NULL;
 	// (no thread: here, now, and done)
 	if (physics->step_thread == NULL)
 	{
@@ -4484,6 +4493,7 @@ void physics_step(physics_t *physics, objects_t *objects, terrain_t *terrain, wa
 	{
 		return;
 	}
+	physics->step_on_thread = false;
 	step_world(physics, settings, step_seconds);
 	step_follow(physics, objects, terrain, water, settings, step_seconds);
 	// (pretended: the step still running, for so long)
