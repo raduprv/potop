@@ -2830,7 +2830,7 @@ int wrecks_replace_plant(wrecks_t *wrecks, b3WorldId world, objects_t *objects, 
 		// (its going builds no region of the navigation again: the map
 		// keeps it where the building now stands in its place, until the
 		// region is built for something else)
-		object->navigation_ignores = 1;
+		objects->instances[instance].navigation_ignores = 1;
 		objects_kill(objects, instance);
 	}
 	return number;
