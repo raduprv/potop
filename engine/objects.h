@@ -139,6 +139,10 @@ typedef struct
 	// frame on the chance that it moved. (Here, with what the walks over
 	// the free objects read: one line of memory each, not two)
 	uint8_t owner_touches;
+	// Nothing to the navigation, moving or lying (set by who adds it: a
+	// broken building's pieces, a thrown stone): its coming, going and
+	// coming to rest build no region again
+	uint8_t navigation_ignores;
 	// Laid down by a flood: 0 standing .. 1 flat, towards flatten_yaw
 	float flatten;
 	float flatten_yaw;

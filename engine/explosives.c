@@ -579,6 +579,9 @@ bool explosives_throw(explosives_t *explosives, world_t *world, int type_index, 
 	// Loose and awake, in the hand (its body is made at the next step)
 	instance = &objects->instances[objects->instance_count - 1];
 	instance->state |= OBJECT_STATE_FREE;
+	// (lying where it fell until it is taken away: no region of the
+	// navigation built again for it)
+	instance->navigation_ignores = 1;
 	instance->y = from[1];
 	instance->body = -2;
 	SDL_zero(explosives->grenades[slot]);

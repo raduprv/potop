@@ -2205,6 +2205,7 @@ bool objects_add_lifted(objects_t *objects, const terrain_t *terrain, int type, 
 	instance->burn_slot = 0;
 	instance->uv_shift = 0;
 	instance->owner_touches = 0;
+	instance->navigation_ignores = 0;
 	{
 		const object_type_t *type_of = &objects->types.types[type];
 		const object_model_t *model = &objects->models[type_of->model];

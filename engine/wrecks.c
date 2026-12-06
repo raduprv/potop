@@ -2396,6 +2396,7 @@ void wrecks_update_objects(wrecks_t *wrecks, objects_t *objects, const terrain_t
 				// (each move of it told with objects_touch, here and where
 				// it is drawn between two steps: not sent up every frame)
 				objects_set_owner_touches(objects, index, true);
+				objects->instances[index].navigation_ignores = 1;
 				// (where it stands, at once)
 				objects->instances[index].x = transform.p.x;
 				objects->instances[index].y = transform.p.y;

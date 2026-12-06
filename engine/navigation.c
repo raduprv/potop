@@ -69,14 +69,15 @@ static bool mesh_standable(navigation_t *navigation, const terrain_t *terrain, c
 	int32_t cell);
 
 // Whether an object is loose and moving now (OBJECT_STATE_AWAKE): not
-// where anything stands. A piece of a breakable building (owner_touches:
-// the wrecks') is taken for one always, standing or lying: most are
-// scraps anyone steps over, hundreds of them change as a building comes
-// down, and none stopped those that walk anyway (the physics does). For
-// now: a building is nothing to the navigation, the flyers' heights too
+// where anything stands. One the navigation is to ignore
+// (navigation_ignores: a breakable building's piece, a thrown stone) is
+// taken for one always, standing or lying: most are scraps anyone steps
+// over, hundreds of them change as a building comes down, and none
+// stopped those that walk anyway (the physics does). For now: such a
+// building is nothing to the navigation, the flyers' heights too
 static bool object_moving(const object_instance_t *instance)
 {
-	return instance->owner_touches != 0 || ((instance->state & OBJECT_STATE_FREE) != 0 && (instance->state & OBJECT_STATE_AWAKE) != 0);
+	return instance->navigation_ignores != 0 || ((instance->state & OBJECT_STATE_FREE) != 0 && (instance->state & OBJECT_STATE_AWAKE) != 0);
 }
 
 static const int32_t direction_x[8] = { 1, -1, 0, 0, 1, 1, -1, -1 };
