@@ -145,6 +145,7 @@ typedef enum
 	FRAME_NEAR_SHADOW_FOR_EROSION, // ... by the water wearing the ground in its square
 	FRAME_NEAR_SHADOW_FOR_CAMERA,  // ... by the camera's target moving a sixth of its square
 	FRAME_NEAR_SHADOW_FOR_FAR,     // ... by the far map drawn again (they share a view)
+	FRAME_NEAR_SHADOW_FOR_LIGHT,   // ... by the sun gone on a step of the day (world_settings.c's DAY_SHADOW_STEP_DEGREES)
 	FRAME_NEAR_SHADOW_FOR_OTHER,   // ... by anything else (settings, a map loaded, switched back on)
 	FRAME_COUNTER_COUNT
 } frame_counter_t;

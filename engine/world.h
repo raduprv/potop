@@ -247,7 +247,9 @@ typedef struct
 	// Why the far map is to be drawn again (FAR_SHADOW_FOR_ bits:
 	// world_render.c), counted when it is (profile.h)
 	uint32_t far_shadow_reasons;
-	// The same for the near map's still layer (NEAR_SHADOW_FOR_ bits)
+	// The same for the near map's still layer (NEAR_SHADOW_FOR_ bits:
+	// world_render.c; the light's here, world_settings.c sets it)
+#define NEAR_SHADOW_FOR_LIGHT 32u
 	uint32_t near_shadow_reasons;
 	// The square of the ground the far map covers with a view distance
 	// (camera.h; half its side 0: the whole map), moved on in steps as the

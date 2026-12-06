@@ -128,6 +128,7 @@ void world_follow_settings(world_t *world)
 			// ground changing, the editor (which redraws the far map for
 			// edits) redrew it at every step of the day
 			world->near_shadow.needs_render = true;
+			world->near_shadow_reasons |= NEAR_SHADOW_FOR_LIGHT;
 		}
 	}
 }

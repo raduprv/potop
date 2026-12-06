@@ -624,6 +624,7 @@ static void render_frame(world_t *world, camera_t *camera, const world_render_op
 			frame_profile_count(FRAME_NEAR_SHADOW_FOR_TERRAIN, (world->near_shadow_reasons & NEAR_SHADOW_FOR_TERRAIN) != 0u);
 			frame_profile_count(FRAME_NEAR_SHADOW_FOR_EROSION, (world->near_shadow_reasons & NEAR_SHADOW_FOR_EROSION) != 0u);
 			frame_profile_count(FRAME_NEAR_SHADOW_FOR_FAR, (world->near_shadow_reasons & NEAR_SHADOW_FOR_FAR) != 0u);
+			frame_profile_count(FRAME_NEAR_SHADOW_FOR_LIGHT, (world->near_shadow_reasons & NEAR_SHADOW_FOR_LIGHT) != 0u);
 			frame_profile_count(FRAME_NEAR_SHADOW_FOR_CAMERA, moved);
 			frame_profile_count(FRAME_NEAR_SHADOW_FOR_OTHER, !moved && world->near_shadow_reasons == 0u);
 			world->near_shadow_reasons = 0u;
