@@ -101,6 +101,8 @@ typedef struct
 	float age_seconds;
 	bool thrown;                   // the throw's push given (its body is made a step later)
 	bool weighed;                  // its body made its own weight
+	bool push_waited;              // the throw's push asked and not yet given (physics_t's commands_done was pushed_at when it was asked)
+	uint32_t pushed_at;
 	float velocity[3];             // the throw
 	int owner;                     // who threw it (-1: the player)
 	bool placed;                   // put down (a mine), not thrown

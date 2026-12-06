@@ -276,8 +276,7 @@ void player_update_weapons(player_t *player, session_t *session, world_t *world,
 			// (a plant with a wreck in the way replaced by it first)
 			if (ammo->cuts)
 			{
-				wrecks_cut(&world->wrecks, world->physics.world, &world->objects, &world->terrain, shots[i].origin, shots[i].direction,
-					PLAYER_CUT_REACH_METERS);
+				physics_wreck_cut(&world->physics, shots[i].origin, shots[i].direction, PLAYER_CUT_REACH_METERS);
 				continue;
 			}
 			// A launcher's grenade, a ball: a thing of explosives.ini thrown
@@ -331,7 +330,7 @@ void player_update_weapons(player_t *player, session_t *session, world_t *world,
 
 			if (hit->kind == PROJECTILE_HIT_OBJECT)
 			{
-				wrecks_hit_plant(&world->wrecks, world->physics.world, &world->objects, &world->terrain, hit->instance, hit->impulse);
+				physics_wreck_hit_object(&world->physics, hit->object_id, hit->impulse);
 			}
 		}
 	}

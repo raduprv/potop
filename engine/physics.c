@@ -101,6 +101,10 @@ void physics_destroy(physics_t *physics)
 		}
 		b3DestroyWorld(physics->world);
 	}
+	SDL_free(physics->commands);
+	physics->commands = NULL;
+	physics->command_count = 0;
+	physics->command_capacity = 0;
 	free_tiles(physics);
 	for (int t = 0; t < physics->type_count && physics->types != NULL; t++)
 	{
@@ -158,6 +162,8 @@ void physics_reset(physics_t *physics, objects_t *objects, terrain_t *terrain)
 	{
 		return;
 	}
+	// (what was asked of the bodies that go: forgotten)
+	physics->command_count = 0;
 	// The world goes with every body and tile in it (the breakable
 	// buildings first, while it is there)
 	if (physics->wrecks != NULL)
@@ -2891,21 +2897,242 @@ void physics_move_walker(physics_t *physics, float *x, float *z, float feet_heig
 	}
 }
 
-void physics_push_with_walker(physics_t *physics, float x, float feet_height, float z, float velocity_x, float velocity_z,
+static void push_with_walker_now(physics_t *physics, float x, float feet_height, float z, float velocity_x, float velocity_z,
 	float walker_kilograms)
 {
 	walker_push_t push = { physics, x, z, feet_height, velocity_x, velocity_z, walker_kilograms, 0 };
 	b3Capsule capsule;
 	b3QueryFilter filter = b3DefaultQueryFilter();
 
-	if (!physics->created || velocity_x * velocity_x + velocity_z * velocity_z < 1e-4f)
-	{
-		return;
-	}
 	capsule.center1 = vector(0.0f, WALKER_PUSH_FROM_METERS + WALKER_RADIUS_METERS, 0.0f);
 	capsule.center2 = vector(0.0f, WALKER_PUSH_TO_METERS - WALKER_RADIUS_METERS, 0.0f);
 	capsule.radius = WALKER_RADIUS_METERS;
 	b3World_CollideMover(physics->world, b3ToPos(vector(x, feet_height, z)), &capsule, filter, walker_push_plane, &push);
+}
+
+// ---------------------------------------------------------------------------
+// What the game asks of the world between steps (physics.h): kept, and
+// done as the next step begins
+
+typedef enum
+{
+	COMMAND_PUSH_BODY,                 // body, id, vector (the impulse), point
+	COMMAND_SET_MASS,                  // body, id, amount (kilograms)
+	COMMAND_WALKER_PUSH,               // point (x, feet, z), vector (velocity x, -, z), amount (the walker's kilograms)
+	COMMAND_WRECK_BLAST,               // point, amount (kilograms)
+	COMMAND_WRECK_CUT,                 // point (origin), vector (direction), amount (reach)
+	COMMAND_WRECK_HIT_OBJECT,          // object_id, amount (impulse)
+	COMMAND_WRECK_PROJECTILE,          // id, amount (radius; under 0: no longer one)
+	COMMAND_WRECK_FORESEE              // id, amount (kilograms)
+} command_kind_t;
+
+typedef struct physics_command_t
+{
+	command_kind_t kind;
+	int body;                          // the slot, and its Box3D body when asked (the slot may be another's by the time it is done)
+	b3BodyId id;
+	uint32_t object_id;
+	float point[3];
+	float vector[3];
+	float amount;
+} physics_command_t;
+
+#define COMMANDS_MOST 16384            // asked and never done (the physics off): the rest dropped
+
+static physics_command_t *add_command(physics_t *physics, command_kind_t kind)
+{
+	physics_command_t *command;
+
+	if (!physics->created || physics->command_count >= COMMANDS_MOST)
+	{
+		return NULL;
+	}
+	if (physics->command_count == physics->command_capacity)
+	{
+		int capacity = SDL_max(physics->command_capacity * 2, 64);
+		physics_command_t *grown = SDL_realloc(physics->commands, sizeof(physics_command_t) * (size_t)capacity);
+
+		if (grown == NULL)
+		{
+			return NULL;
+		}
+		physics->commands = grown;
+		physics->command_capacity = capacity;
+	}
+	command = &physics->commands[physics->command_count++];
+	SDL_zerop(command);
+	command->kind = kind;
+	command->body = -1;
+	return command;
+}
+
+void physics_push_with_walker(physics_t *physics, float x, float feet_height, float z, float velocity_x, float velocity_z,
+	float walker_kilograms)
+{
+	physics_command_t *command;
+
+	if (!physics->created || velocity_x * velocity_x + velocity_z * velocity_z < 1e-4f
+		|| (command = add_command(physics, COMMAND_WALKER_PUSH)) == NULL)
+	{
+		return;
+	}
+	command->point[0] = x;
+	command->point[1] = feet_height;
+	command->point[2] = z;
+	command->vector[0] = velocity_x;
+	command->vector[2] = velocity_z;
+	command->amount = walker_kilograms;
+}
+
+void physics_wreck_blast(physics_t *physics, const float position[3], float kilograms)
+{
+	physics_command_t *command = add_command(physics, COMMAND_WRECK_BLAST);
+
+	if (command != NULL)
+	{
+		SDL_memcpy(command->point, position, sizeof(command->point));
+		command->amount = kilograms;
+	}
+}
+
+void physics_wreck_cut(physics_t *physics, const float origin[3], const float direction[3], float reach)
+{
+	physics_command_t *command = add_command(physics, COMMAND_WRECK_CUT);
+
+	if (command != NULL)
+	{
+		SDL_memcpy(command->point, origin, sizeof(command->point));
+		SDL_memcpy(command->vector, direction, sizeof(command->vector));
+		command->amount = reach;
+	}
+}
+
+void physics_wreck_hit_object(physics_t *physics, uint32_t object_id, float impulse)
+{
+	physics_command_t *command = add_command(physics, COMMAND_WRECK_HIT_OBJECT);
+
+	if (command != NULL)
+	{
+		command->object_id = object_id;
+		command->amount = impulse;
+	}
+}
+
+void physics_wreck_projectile(physics_t *physics, b3BodyId body, float radius, bool thrown)
+{
+	physics_command_t *command = add_command(physics, COMMAND_WRECK_PROJECTILE);
+
+	if (command != NULL)
+	{
+		command->id = body;
+		command->amount = thrown ? SDL_max(radius, 0.0f) : -1.0f;
+	}
+}
+
+void physics_wreck_foresee(physics_t *physics, b3BodyId body, float kilograms)
+{
+	physics_command_t *command = add_command(physics, COMMAND_WRECK_FORESEE);
+
+	if (command != NULL)
+	{
+		command->id = body;
+		command->amount = kilograms;
+	}
+}
+
+// The commands done, in the order asked (as a step begins: the objects
+// where their bodies are, the world not stepping)
+static void do_commands(physics_t *physics, objects_t *objects, terrain_t *terrain)
+{
+	// (one of them may ask for more: a wreck put up. Those wait for the
+	// next step)
+	int count = physics->command_count;
+
+	for (int c = 0; c < count; c++)
+	{
+		// (by value: the list may grow, and move, under a command)
+		physics_command_t command = physics->commands[c];
+		physics_body_t *target = command.body >= 0 && command.body < physics->body_capacity ? &physics->bodies[command.body] : NULL;
+
+		// (its body gone since, the slot empty or another's: nothing)
+		if (target != NULL && (!target->used || !B3_ID_EQUALS(target->id, command.id) || !b3Body_IsValid(target->id)))
+		{
+			continue;
+		}
+		switch (command.kind)
+		{
+		case COMMAND_PUSH_BODY:
+			if (target != NULL && target->kind == PHYSICS_BODY_DYNAMIC && !target->in_ice)
+			{
+				b3Body_ApplyLinearImpulse(target->id, vector(command.vector[0], command.vector[1], command.vector[2]),
+					vector(command.point[0], command.point[1], command.point[2]), true);
+			}
+			break;
+		case COMMAND_SET_MASS:
+			if (target != NULL && target->kind == PHYSICS_BODY_DYNAMIC && command.amount > 0.0f)
+			{
+				b3MassData mass_data = b3Body_GetMassData(target->id);
+				float ratio = command.amount / SDL_max(mass_data.mass, 1e-9f);
+
+				mass_data.mass = command.amount;
+				mass_data.inertia.cx = b3MulSV(ratio, mass_data.inertia.cx);
+				mass_data.inertia.cy = b3MulSV(ratio, mass_data.inertia.cy);
+				mass_data.inertia.cz = b3MulSV(ratio, mass_data.inertia.cz);
+				b3Body_SetMassData(target->id, mass_data);
+			}
+			break;
+		case COMMAND_WALKER_PUSH:
+			push_with_walker_now(physics, command.point[0], command.point[1], command.point[2], command.vector[0], command.vector[2],
+				command.amount);
+			break;
+		case COMMAND_WRECK_BLAST:
+			if (physics->wrecks != NULL)
+			{
+				wrecks_blast_plants(physics->wrecks, physics->world, objects, terrain, command.point, command.amount);
+				wrecks_blast(physics->wrecks, command.point, command.amount);
+			}
+			break;
+		case COMMAND_WRECK_CUT:
+			if (physics->wrecks != NULL)
+			{
+				wrecks_cut(physics->wrecks, physics->world, objects, terrain, command.point, command.vector, command.amount);
+			}
+			break;
+		case COMMAND_WRECK_HIT_OBJECT:
+		{
+			int instance = objects_find_id(objects, command.object_id);
+
+			if (physics->wrecks != NULL && instance >= 0)
+			{
+				wrecks_hit_plant(physics->wrecks, physics->world, objects, terrain, instance, command.amount);
+			}
+			break;
+		}
+		case COMMAND_WRECK_PROJECTILE:
+			if (physics->wrecks != NULL && command.amount >= 0.0f)
+			{
+				wrecks_add_projectile(physics->wrecks, command.id, command.amount);
+			}
+			else if (physics->wrecks != NULL)
+			{
+				wrecks_remove_projectile(physics->wrecks, command.id);
+			}
+			break;
+		case COMMAND_WRECK_FORESEE:
+			if (physics->wrecks != NULL)
+			{
+				wrecks_foresee(physics->wrecks, physics->world, objects, terrain, command.id, command.amount);
+			}
+			break;
+		}
+	}
+	// (those asked meanwhile kept, at the front)
+	if (physics->command_count > count)
+	{
+		SDL_memmove(physics->commands, &physics->commands[count], sizeof(physics_command_t) * (size_t)(physics->command_count - count));
+	}
+	physics->command_count -= count;
+	physics->commands_done++;
 }
 
 // Hits tear anchored things loose and damage breakable ones
@@ -3239,10 +3466,14 @@ static bool step_prepare(physics_t *physics, objects_t *objects, terrain_t *terr
 
 	if (!physics->created || !settings->enabled || physics->tiles == NULL)
 	{
+		// (no step: what was asked of the world is not kept for one)
+		physics->command_count = 0;
 		return false;
 	}
 	section_start = SDL_GetPerformanceCounter();
 	restore_poses(physics, objects);
+	// (what the game asked of the world since the last step)
+	do_commands(physics, objects, terrain);
 	objects_sort(objects);
 	if (physics->needs_full_sync || physics->synced_generation != objects->generation)
 	{
@@ -3981,25 +4212,23 @@ void physics_body_velocity(const physics_t *physics, int body, float velocity_ou
 void physics_set_body_mass(physics_t *physics, int body, float mass_kilograms)
 {
 	physics_body_t *target;
-	b3MassData mass_data;
-	float ratio;
+	physics_command_t *command;
 
 	if (body < 0 || body >= physics->body_capacity || mass_kilograms <= 0.0f)
 	{
 		return;
 	}
 	target = &physics->bodies[body];
-	if (!target->used || target->kind != PHYSICS_BODY_DYNAMIC || target->mass <= 0.0f)
+	if (!target->used || target->kind != PHYSICS_BODY_DYNAMIC || target->mass <= 0.0f
+		|| (command = add_command(physics, COMMAND_SET_MASS)) == NULL)
 	{
 		return;
 	}
-	mass_data = b3Body_GetMassData(target->id);
-	ratio = mass_kilograms / SDL_max(mass_data.mass, 1e-9f);
-	mass_data.mass = mass_kilograms;
-	mass_data.inertia.cx = b3MulSV(ratio, mass_data.inertia.cx);
-	mass_data.inertia.cy = b3MulSV(ratio, mass_data.inertia.cy);
-	mass_data.inertia.cz = b3MulSV(ratio, mass_data.inertia.cz);
-	b3Body_SetMassData(target->id, mass_data);
+	command->body = body;
+	command->id = target->id;
+	command->amount = mass_kilograms;
+	// (what the physics itself keeps of it, at once: who asks the body's
+	// mass next gets this one; Box3D's with the other commands)
 	target->displaced_volume *= mass_kilograms / target->mass;
 	target->mass = mass_kilograms;
 }
@@ -4007,15 +4236,20 @@ void physics_set_body_mass(physics_t *physics, int body, float mass_kilograms)
 void physics_push_body(physics_t *physics, int body, const float impulse[3], const float point[3])
 {
 	physics_body_t *target;
+	physics_command_t *command;
 
 	if (!physics->created || body < 0 || body >= physics->body_capacity)
 	{
 		return;
 	}
 	target = &physics->bodies[body];
-	if (!target->used || target->kind != PHYSICS_BODY_DYNAMIC || target->in_ice)
+	if (!target->used || target->kind != PHYSICS_BODY_DYNAMIC || target->in_ice
+		|| (command = add_command(physics, COMMAND_PUSH_BODY)) == NULL)
 	{
 		return;
 	}
-	b3Body_ApplyLinearImpulse(target->id, vector(impulse[0], impulse[1], impulse[2]), vector(point[0], point[1], point[2]), true);
+	command->body = body;
+	command->id = target->id;
+	SDL_memcpy(command->vector, impulse, sizeof(command->vector));
+	SDL_memcpy(command->point, point, sizeof(command->point));
 }

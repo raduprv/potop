@@ -314,8 +314,7 @@ void explosives_explode(explosives_t *explosives, session_t *session, world_t *w
 	{
 		float at[3] = { position[0], SDL_max(position[1], ground + 0.1f), position[2] };
 
-		wrecks_blast_plants(&world->wrecks, world->physics.world, &world->objects, &world->terrain, at, type->kilograms);
-		wrecks_blast(&world->wrecks, at, type->kilograms);
+		physics_wreck_blast(&world->physics, at, type->kilograms);
 	}
 	// The flash, the fire and the smoke
 	if (light_source_gives_light(&type->light))
@@ -606,7 +605,7 @@ static void stop_trail(grenade_t *grenade, world_t *world)
 	// (and no longer a thing thrown at the breakable buildings)
 	if (grenade->wreck_projectile)
 	{
-		wrecks_remove_projectile(&world->wrecks, grenade->wreck_body);
+		physics_wreck_projectile(&world->physics, grenade->wreck_body, 0.0f, false);
 		grenade->wreck_projectile = false;
 	}
 }
@@ -783,6 +782,11 @@ void explosives_update(explosives_t *explosives, session_t *session, world_t *wo
 
 			physics_push_body(&world->physics, instance->body, impulse, point);
 			grenade->thrown = true;
+			// (the push is given as the next step begins: its speed is
+			// not looked at before, a thrown thing standing still and
+			// then flying would be one that struck something)
+			grenade->pushed_at = world->physics.commands_done;
+			grenade->push_waited = true;
 		}
 		else if (!grenade->thrown && grenade->age_seconds > THROW_GIVE_UP_SECONDS)
 		{
@@ -824,6 +828,10 @@ void explosives_update(explosives_t *explosives, session_t *session, world_t *wo
 		}
 		// Struck something: its speed changed at once by more than falling
 		// does (an impact fuse goes off; a ball strikes whom it hit)
+		if (grenade->push_waited && world->physics.commands_done != grenade->pushed_at)
+		{
+			grenade->push_waited = false;
+		}
 		if ((type->fuse == EXPLOSIVE_FUSE_IMPACT || type->fuse == EXPLOSIVE_FUSE_NONE) && grenade->thrown && instance->body >= 0
 			&& instance->body < world->physics.body_capacity)
 		{
@@ -837,12 +845,13 @@ void explosives_update(explosives_t *explosives, session_t *session, world_t *wo
 			{
 				grenade->wreck_body = world->physics.bodies[instance->body].id;
 				grenade->wreck_projectile = true;
-				wrecks_add_projectile(&world->wrecks, grenade->wreck_body, type->size_meters * 0.5f);
+				physics_wreck_projectile(&world->physics, grenade->wreck_body, type->size_meters * 0.5f, true);
 				// (and what it will strike or blow up made ready now, the
-				// frames before it gets there)
-				wrecks_foresee(&world->wrecks, world->physics.world, &world->objects, &world->terrain, grenade->wreck_body, type->kilograms);
+				// frames before it gets there: after the throw's push, at
+				// the next step)
+				physics_wreck_foresee(&world->physics, grenade->wreck_body, type->kilograms);
 			}
-			if (grenade->has_last_velocity)
+			if (grenade->has_last_velocity && !grenade->push_waited)
 			{
 				float expected[3] = { grenade->last_velocity[0], grenade->last_velocity[1] - 9.81f * seconds, grenade->last_velocity[2] };
 
@@ -863,8 +872,11 @@ void explosives_update(explosives_t *explosives, session_t *session, world_t *wo
 					strike_actor(explosives, session, world, type, grenade, position, change);
 				}
 			}
-			SDL_memcpy(grenade->last_velocity, velocity, sizeof(velocity));
-			grenade->has_last_velocity = true;
+			if (!grenade->push_waited)
+			{
+				SDL_memcpy(grenade->last_velocity, velocity, sizeof(velocity));
+				grenade->has_last_velocity = true;
+			}
 		}
 		// A ball: off the map after its time
 		if (type->fuse == EXPLOSIVE_FUSE_NONE && type->life_seconds > 0.0f && grenade->age_seconds >= type->life_seconds)

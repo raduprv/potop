@@ -239,6 +239,15 @@ typedef struct physics_s
 
 	uint8_t *remove;               // per object: to be removed at the end of the step
 	int remove_capacity;
+	// What the game asked of the world since the last step (a push, a
+	// blast on the breakable buildings, a cut...): done all together, in
+	// the order asked, as the next step begins (physics.c's commands).
+	// commands_done: how many times they were (one who pushed a body and
+	// then reads its speed waits for this to change)
+	struct physics_command_t *commands;
+	int command_count;
+	int command_capacity;
+	uint32_t commands_done;
 	float flood_timer;
 	int flattened_count;           // objects laid down by the water
 	float recover_timer;
@@ -353,12 +362,28 @@ void physics_request_bodies(physics_t *physics, const objects_t *objects, float 
 // the one (a body's sample)
 bool physics_walker_ground(physics_t *physics, float x, float z, float feet_height, float step_meters, bool around, float *height_out);
 
+// What follows changes the Box3D world, and is not done at once: it is
+// kept and done as the next step begins, in the order asked (a push does
+// nothing before a step anyway; while a step runs, later on another
+// thread, the world is not to be touched). physics_t's commands_done says
+// when it was.
+//
 // A push (newton seconds) on a body at a point (a loose one moves; one held
 // fast, nothing)
 void physics_push_body(physics_t *physics, int body, const float impulse[3], const float point[3]);
 // A body made this heavy (its spin keeps its shape: the inertia scaled
 // alike); for a thing whose model is another's made small (a grenade)
 void physics_set_body_mass(physics_t *physics, int body, float mass_kilograms);
+// The breakable buildings' (wrecks.h), asked of the physics for the same
+// reason: a blast (wrecks_blast_plants, wrecks_blast), a cutting charge
+// (wrecks_cut), an object with a wreck hit (wrecks_hit_plant: the object's
+// id), a thing thrown at them or no longer (wrecks_add_projectile,
+// wrecks_remove_projectile) and what it will strike (wrecks_foresee)
+void physics_wreck_blast(physics_t *physics, const float position[3], float kilograms);
+void physics_wreck_cut(physics_t *physics, const float origin[3], const float direction[3], float reach);
+void physics_wreck_hit_object(physics_t *physics, uint32_t object_id, float impulse);
+void physics_wreck_projectile(physics_t *physics, b3BodyId body, float radius, bool thrown);
+void physics_wreck_foresee(physics_t *physics, b3BodyId body, float kilograms);
 
 // A body's velocity now (meters a second; zeros if it is none)
 void physics_body_velocity(const physics_t *physics, int body, float velocity_out[3]);
