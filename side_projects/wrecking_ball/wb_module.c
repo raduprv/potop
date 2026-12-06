@@ -1462,6 +1462,33 @@ typedef struct
 // the openings left; a glass pane or a door in each opening, once. Logs
 // of a radius, layer over layer a step apart (a little less than their
 // thickness: they sit a little into each other)
+// A log wall's window's frames, on both its faces: jambs against the logs'
+// ends either side, a head and a sill between them (a hair into them, the
+// boards nailed so), coming in over the opening's edges in front of the pane
+// and too far from it to be linked to it (TOUCH_METERS in wb_build.c: the
+// glass bears none of the wall), out to a hair short of the logs' round
+#define LOG_FRAME_WIDTH 0.06f
+#define LOG_POST_WIDTH 0.1f            // a log wall's door's or way through's posts'
+
+static void log_window_frames(making_t *making, int axis, float across, float radius, const opening_t *opening)
+{
+	float near_face = 0.5f * making->pane_thickness + 0.02f;
+	float far_face = radius - 0.01f;
+	float depth = far_face - near_face;
+	float width = LOG_FRAME_WIDTH;
+	float height = opening->top - opening->bottom;
+
+	for (int face = -1; face <= 1; face += 2)
+	{
+		wall_line_t line = straight_wall(axis, across + face * 0.5f * (near_face + far_face));
+
+		add_wall_box(making, WRECK_MATERIAL_WOOD, line, opening->from, opening->from + width, opening->bottom, height, depth);
+		add_wall_box(making, WRECK_MATERIAL_WOOD, line, opening->to - width, opening->to, opening->bottom, height, depth);
+		add_wall_box(making, WRECK_MATERIAL_WOOD, line, opening->from + width - 0.002f, opening->to - width + 0.002f, opening->top - width, width, depth);
+		add_wall_box(making, WRECK_MATERIAL_WOOD, line, opening->from + width - 0.002f, opening->to - width + 0.002f, opening->bottom, width, depth);
+	}
+}
+
 static void log_wall(making_t *making, int axis, float across, float from, float to, float floor, int layer, float radius, float step,
 	const log_opening_t *openings, int opening_count)
 {
@@ -1484,20 +1511,29 @@ static void log_wall(making_t *making, int axis, float across, float from, float
 			float top = floor + (opening->last_layer + 1) * step;
 			const opening_t filled = { opening->from, opening->to, bottom, top };
 
+			// (a way through or a door: a post up either side, the logs' ends
+			// borne on it, as the walls' over them)
+			if (opening->empty || (opening->first_layer == 0 && opening->swing_in != 0))
+			{
+				add_wall_box(making, WRECK_MATERIAL_WOOD, straight_wall(axis, across), opening->from, opening->from + LOG_POST_WIDTH, bottom, top - bottom,
+					2.0f * radius - 0.02f);
+				add_wall_box(making, WRECK_MATERIAL_WOOD, straight_wall(axis, across), opening->to - LOG_POST_WIDTH, opening->to, bottom, top - bottom,
+					2.0f * radius - 0.02f);
+			}
 			if (opening->empty)
 			{
 			}
 			else if (opening->first_layer == 0 && opening->swing_in != 0)
 			{
 				// (the atlas' studded leaf, at right angles to the wall on the
-				// inside, against the logs' ends at its from side, its hinged
-				// edge a little into the doorway)
+				// inside, against the post at its from side, its hinged edge a
+				// little into the doorway)
 				const float leaf_thickness = 0.05f;
-				float leaf_width = opening->to - opening->from - 2.0f * PANE_GAP;
+				float leaf_width = opening->to - opening->from - 2.0f * LOG_POST_WIDTH - 2.0f * PANE_GAP;
 				float leaf_height = top - bottom - PANE_GAP;
 				float hinge = across + opening->swing_in * (radius - 0.08f);
 				float middle = hinge + opening->swing_in * 0.5f * leaf_width;
-				float along = opening->from + 0.5f * leaf_thickness;
+				float along = opening->from + LOG_POST_WIDTH + 0.5f * leaf_thickness;
 
 				if (axis == 0)
 				{
@@ -1519,6 +1555,7 @@ static void log_wall(making_t *making, int axis, float across, float from, float
 				if (making->atlas_log_windows)
 				{
 					set_detail(making, DETAIL_WINDOW_FOUR_PANE);
+					log_window_frames(making, axis, across, radius, &filled);
 				}
 			}
 		}
@@ -3077,15 +3114,15 @@ static void make_long_cabin(making_t *making)
 	const float long_reach = 0.4f;     // past a corner
 	const float short_gap = 0.005f;    // short of the crossing log
 	const float floor_y = CABIN2_PLINTH;
-	// (windows five layers high from the fourth, the wing's four from the
-	// second; the way into the wing and the door seven and eight from the
-	// floor)
-	const log_opening_t front[3] = { { -(mx + wx) * 0.5f - 0.3f, -(mx + wx) * 0.5f + 0.3f, 3, 7, false, 0 },
-		{ (mx + wx) * 0.5f - 0.3f, (mx + wx) * 0.5f + 0.3f, 3, 7, false, 0 }, { -wx + r + short_gap, wx - r - short_gap, 0, 6, true, 0 } };
-	const log_opening_t back[3] = { { -mx * 0.64f - 0.3f, -mx * 0.64f + 0.3f, 3, 7, false, 0 }, { -0.3f, 0.3f, 3, 7, false, 0 },
-		{ mx * 0.64f - 0.3f, mx * 0.64f + 0.3f, 3, 7, false, 0 } };
-	const log_opening_t east[1] = { { -0.3f, 0.3f, 3, 7, false, 0 } };
-	const log_opening_t wing_side[1] = { { (mz + wz) * 0.5f - 0.25f, (mz + wz) * 0.5f + 0.25f, 1, 4, false, 0 } };
+	// (windows four layers high from the fourth, under a whole log, the
+	// wing's three from the third; the way into the wing and the door eight
+	// from the floor)
+	const log_opening_t front[3] = { { -(mx + wx) * 0.5f - 0.25f, -(mx + wx) * 0.5f + 0.25f, 3, 6, false, 0 },
+		{ (mx + wx) * 0.5f - 0.25f, (mx + wx) * 0.5f + 0.25f, 3, 6, false, 0 }, { -wx + r + short_gap, wx - r - short_gap, 0, 7, true, 0 } };
+	const log_opening_t back[3] = { { -mx * 0.64f - 0.25f, -mx * 0.64f + 0.25f, 3, 6, false, 0 }, { -0.25f, 0.25f, 3, 6, false, 0 },
+		{ mx * 0.64f - 0.25f, mx * 0.64f + 0.25f, 3, 6, false, 0 } };
+	const log_opening_t east[1] = { { -0.25f, 0.25f, 3, 6, false, 0 } };
+	const log_opening_t wing_side[1] = { { (mz + wz) * 0.5f - 0.2f, (mz + wz) * 0.5f + 0.2f, 2, 4, false, 0 } };
 	const log_opening_t door[1] = { { -0.5f, 0.5f, 0, 7, false, -1 } };
 	const log_opening_t *const openings[4] = { front, back, NULL, east };
 	const int opening_counts[4] = { 3, 3, 0, 1 };
@@ -3095,8 +3132,9 @@ static void make_long_cabin(making_t *making)
 	gable_roof_t roof = { 0 };
 	gable_roof_t wing_roof = { 0 };
 
-	// (its windows the atlas' four-pane ones, as tall again as wide: 0.6 m
-	// by five layers, the wing's 0.5 by four)
+	// (its windows the atlas' four-pane ones, as tall again as wide: 0.5 m
+	// by four layers, the wing's 0.4 by three; bigger, the logs left beside
+	// them were too short to hold)
 	making->atlas_log_windows = true;
 	// The stone floor: under the main's walls and all within, and the wing's
 	add_floor(making, mx + r + 0.15f, floor_y, mz + r + 0.15f, 0.0f, 0.0f);
@@ -3166,6 +3204,17 @@ static void make_long_cabin(making_t *making)
 	wing_roof.tile_slopes = true;
 	wing_roof.collar_share = 0.5f;
 	gable_roof(making, &wing_roof);
+	// A ridge beam under the wing's rafters' tops, from the main's front
+	// wall to its front gable's top log (a hair into it): the rafters borne
+	// there, not spreading its low walls (no room for tie beams over heads)
+	{
+		const float beam_width = 0.12f;
+		const float beam_height = 0.25f;
+		float tangent = SDL_tanf(CABIN2_WING_PITCH * SDL_PI_F / 180.0f);
+		float beam_top = wing_top + (wing_roof.edge - 0.5f * beam_width) * tangent;
+
+		add_box(making, WRECK_MATERIAL_WOOD, beam_width, beam_height, wz + r - (mz + r), 0.0f, beam_top - 0.5f * beam_height, 0.5f * (mz + wz) + r);
+	}
 	// The chimney up the west gable, on its own, out past the ridge
 	{
 		const float course_height = 0.3f;
