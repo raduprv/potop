@@ -69,15 +69,10 @@ static bool mesh_standable(navigation_t *navigation, const terrain_t *terrain, c
 	int32_t cell);
 
 // Whether an object is loose and moving now (OBJECT_STATE_AWAKE): not
-// where anything stands. One the navigation is to ignore
-// (navigation_ignores: a breakable building's piece, a thrown stone) is
-// taken for one always, standing or lying: most are scraps anyone steps
-// over, hundreds of them change as a building comes down, and none
-// stopped those that walk anyway (the physics does). For now: such a
-// building is nothing to the navigation, the flyers' heights too
+// where anything stands
 static bool object_moving(const object_instance_t *instance)
 {
-	return instance->navigation_ignores != 0 || ((instance->state & OBJECT_STATE_FREE) != 0 && (instance->state & OBJECT_STATE_AWAKE) != 0);
+	return ((instance->state & OBJECT_STATE_FREE) != 0 && (instance->state & OBJECT_STATE_AWAKE) != 0);
 }
 
 static const int32_t direction_x[8] = { 1, -1, 0, 0, 1, 1, -1, -1 };
@@ -3123,6 +3118,14 @@ void navigation_update(navigation_t *navigation, const terrain_t *terrain, const
 			if (changes[c].index >= 0 && changes[c].index < objects->instance_count)
 			{
 				const object_instance_t *instance = &objects->instances[changes[c].index];
+
+				// (a breakable building's piece, a thrown stone: no region
+				// is looked at again for it. It counts as any other when
+				// one is built for something else)
+				if (instance->navigation_ignores != 0)
+				{
+					continue;
+				}
 				int model = instance->type >= 0 && instance->type < objects->types.type_count ? objects->types.types[instance->type].model : -1;
 
 				if (model >= 0 && model < objects->model_count)

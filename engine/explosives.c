@@ -579,8 +579,8 @@ bool explosives_throw(explosives_t *explosives, world_t *world, int type_index, 
 	// Loose and awake, in the hand (its body is made at the next step)
 	instance = &objects->instances[objects->instance_count - 1];
 	instance->state |= OBJECT_STATE_FREE;
-	// (lying where it fell until it is taken away: no region of the
-	// navigation built again for it)
+	// (no region of the navigation built again for it; where it lies it
+	// counts when one is built for something else)
 	instance->navigation_ignores = 1;
 	instance->y = from[1];
 	instance->body = -2;
