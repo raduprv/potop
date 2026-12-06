@@ -48,10 +48,10 @@ typedef struct
 	// its place (shadow_map_begin_next_still, shadow_map_take_next_still).
 	// NULL until first asked for
 	SDL_GPUTexture *next_still_texture;
-	// ...and the map it is copied into, a few rows a frame
-	// (shadow_map_copy_next_rows), to take the map's place with it: the
+	// ...and the map drawn along with it, the same draws into both
+	// (shadow_map_begin_next_map), to take the map's place with it: the
 	// moving layer then goes over it as it is (copied_fresh), nothing
-	// copied whole in one frame
+	// copied
 	SDL_GPUTexture *next_depth_texture;
 	bool copied_fresh;
 	SDL_GPUGraphicsPipeline *terrain_pipeline;
@@ -131,17 +131,16 @@ void shadow_map_end(shadow_map_t *shadow, SDL_GPURenderPass *pass);
 // its own, while the map goes on being used as it is: a pass into that
 // layer (cleared: its first; else what was drawn stays), as seen by view
 // (the map as it will be: its matrices; the map's own are those it is
-// used with meanwhile). shadow_map_take_next_still: it is drawn and
-// copied; it becomes the still layer and its copy the map (those that
+// used with meanwhile). shadow_map_take_next_still: both are drawn; it
+// becomes the still layer and the one drawn along with it the map (those that
 // were, the next to be drawn into), the map takes view's matrices and
 // square. The moving layer is then to be drawn again, all of it
 // (shadow_map_begin_moving: over the copy as it is)
 SDL_GPURenderPass *shadow_map_begin_next_still(shadow_map_t *shadow, const shadow_map_t *view, bool clear);
-// Once it is drawn: rows of it copied into the map that will be used with
-// it, from first_row on. Returns the row after the last copied (the
-// map's size: all of it; where only whole depth textures can be copied,
-// all at once)
-uint32_t shadow_map_copy_next_rows(shadow_map_t *shadow, uint32_t first_row, uint32_t rows);
+// The same for the map that will be used with it: all that is drawn into
+// the next still layer is drawn into this too, so that nothing is copied
+// when they are taken
+SDL_GPURenderPass *shadow_map_begin_next_map(shadow_map_t *shadow, const shadow_map_t *view, bool clear);
 void shadow_map_take_next_still(shadow_map_t *shadow, const shadow_map_t *view);
 
 // The two maps as fragment samplers 0 and 1 (shadows.glsl); the far one
