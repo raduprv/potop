@@ -38,6 +38,26 @@ static b3Vec3 vector(float x, float y, float z)
 // ---------------------------------------------------------------------------
 // World
 
+// A standing object's body asked of the step's thread: what it is made
+// from, the body's record as it will be (all but its slot and its id), and
+// the id once made
+typedef struct physics_pending_body
+{
+	int instance;
+	int type;
+	float x;
+	float y;
+	float z;
+	float scale;
+	float density;
+	b3Quat rotation;
+	bool mesh;                     // its standing mesh; else the shape it would move with
+	bool unseen;                   // ...which nothing collides with or finds (create_body)
+	bool made;
+	b3BodyId id;
+	physics_body_t body;
+} physics_pending_body_t;
+
 // A type's collision data asked of the step's thread
 typedef struct physics_wanted_type
 {
@@ -174,6 +194,10 @@ void physics_destroy(physics_t *physics)
 	SDL_free(physics->types);
 	SDL_free(physics->wanted_types);
 	SDL_free(physics->waiting_instances);
+	SDL_free(physics->pending_bodies);
+	physics->pending_bodies = NULL;
+	physics->pending_count = 0;
+	physics->pending_capacity = 0;
 	physics->wanted_types = NULL;
 	physics->waiting_instances = NULL;
 	physics->wanted_type_count = 0;
@@ -229,6 +253,8 @@ void physics_reset(physics_t *physics, objects_t *objects, terrain_t *terrain)
 	}
 	physics->wanted_type_count = 0;
 	physics->waiting_count = 0;
+	// (the bodies asked of it: gone with the world below)
+	physics->pending_count = 0;
 	SDL_SetAtomicInt(&physics->step_state, STEP_NONE);
 	// (what was asked of the bodies that go: forgotten; and what was
 	// kept of the world as it was)
@@ -1281,6 +1307,113 @@ static void build_wanted_types(physics_t *physics)
 	}
 }
 
+// On the step's thread, before the step: the bodies asked for, put into
+// the world (no slot yet: user data 0, as what is no object's)
+static void make_pending_bodies(physics_t *physics)
+{
+	for (int i = 0; i < physics->pending_count; i++)
+	{
+		physics_pending_body_t *pending = &physics->pending_bodies[i];
+		const physics_type_t *physics_type = &physics->types[pending->type];
+		b3BodyDef body_definition = b3DefaultBodyDef();
+		b3ShapeDef shape_definition = b3DefaultShapeDef();
+
+		if (pending->made)
+		{
+			continue;
+		}
+		body_definition.type = b3_staticBody;
+		body_definition.position = vector(pending->x, pending->y, pending->z);
+		body_definition.rotation = pending->rotation;
+		body_definition.isAwake = false;
+		body_definition.linearDamping = AIR_LINEAR_DAMPING;
+		body_definition.angularDamping = AIR_ANGULAR_DAMPING;
+		pending->id = b3CreateBody(physics->world, &body_definition);
+		shape_definition.density = pending->density;
+		shape_definition.baseMaterial.friction = 0.6f;
+		shape_definition.enableHitEvents = true;
+		if (pending->mesh)
+		{
+			b3CreateMeshShape(pending->id, &shape_definition, physics_type->standing_mesh, vector(pending->scale, pending->scale, pending->scale));
+		}
+		else
+		{
+			if (pending->unseen)
+			{
+				shape_definition.filter.maskBits = 0;
+			}
+			add_moving_shape(physics_type, pending->id, &shape_definition, pending->scale);
+		}
+		pending->made = true;
+	}
+}
+
+static void make_body_for(physics_t *physics, objects_t *objects, const terrain_t *terrain, int i, uint64_t *making_ticks);
+
+// After the step, before anything looks at its events: the bodies made
+// there given their slots and their objects. An object gone or another
+// meanwhile: its body let go, and one made here if what stands there
+// wants one. The objects made again (their indices mean nothing now):
+// all let go, the full sync makes them
+static void adopt_pending_bodies(physics_t *physics, objects_t *objects, const terrain_t *terrain)
+{
+	bool indices_good = physics->pending_generation == objects->generation;
+	uint64_t ignored = 0;
+
+	if (physics->pending_count == 0)
+	{
+		return;
+	}
+	if (!indices_good)
+	{
+		for (int i = 0; i < objects->instance_count; i++)
+		{
+			if (objects->instances[i].body == -3)
+			{
+				objects->instances[i].body = -1;
+			}
+		}
+	}
+	for (int i = 0; i < physics->pending_count; i++)
+	{
+		physics_pending_body_t *pending = &physics->pending_bodies[i];
+		object_instance_t *instance = indices_good && pending->instance < objects->instance_count ? &objects->instances[pending->instance] : NULL;
+		bool same = instance != NULL && instance->body == -3 && instance->type == pending->type && instance->x == pending->x
+			&& instance->z == pending->z && instance->scale == pending->scale && wants_body(objects, instance);
+		int slot = same && pending->made ? allocate_slot(physics) : -1;
+
+		if (instance != NULL && instance->body == -3)
+		{
+			instance->body = -1;
+		}
+		if (slot >= 0)
+		{
+			physics_body_t *body = &physics->bodies[slot];
+
+			*body = pending->body;
+			body->id = pending->id;
+			body->used = true;
+			body->mark = physics->mark;
+			b3Body_SetUserData(body->id, (void *)(intptr_t)(slot + 1));
+			physics->body_count++;
+			body_list_insert(physics, slot);
+			instance->body = slot;
+			frame_profile_count(FRAME_BODIES_MADE, 1);
+			continue;
+		}
+		if (pending->made)
+		{
+			b3DestroyBody(pending->id);
+		}
+		// (what stands there now: its body here, at once)
+		if (instance != NULL)
+		{
+			make_body_for(physics, objects, terrain, pending->instance, &ignored);
+		}
+	}
+	physics->pending_count = 0;
+}
+
 bool physics_reads_models(const physics_t *physics)
 {
 	return physics->wanted_type_count > 0 && physics_step_running(physics);
@@ -1300,6 +1433,11 @@ static int create_body(physics_t *physics, objects_t *objects, const terrain_t *
 	int slot;
 	bool loose = (instance->state & (OBJECT_STATE_FREE | OBJECT_STATE_UPROOTED)) != 0;
 
+	// (asked of the step's thread already: see below)
+	if (instance->body == -3)
+	{
+		return -3;
+	}
 	if (!physics_type->built)
 	{
 		// (on the step's thread, this one made after: not a loose one, it
@@ -1314,6 +1452,64 @@ static int create_body(physics_t *physics, objects_t *objects, const terrain_t *
 	if (!physics_type->usable)
 	{
 		return -1;
+	}
+	// A standing one's, with the step about to run on its thread: put
+	// into the world there (pending_bodies), the object's body -3 until
+	// step_follow gives it its slot. (Its mesh not looked for yet: here)
+	if (physics->types_deferred && !loose && instance->body != -2
+		&& (type->physics == OBJECT_PHYSICS_STATIC || type->anchor_newtons > 0.0f) && physics_type->standing_mesh_tried)
+	{
+		physics_pending_body_t *pending = NULL;
+
+		if (physics->pending_count >= physics->pending_capacity)
+		{
+			int capacity = SDL_max(physics->pending_capacity * 2, 512);
+			physics_pending_body_t *grown = SDL_realloc(physics->pending_bodies, sizeof(physics_pending_body_t) * (size_t)capacity);
+
+			if (grown != NULL)
+			{
+				physics->pending_bodies = grown;
+				physics->pending_capacity = capacity;
+			}
+		}
+		if (physics->pending_count < physics->pending_capacity)
+		{
+			pending = &physics->pending_bodies[physics->pending_count];
+		}
+		if (pending != NULL)
+		{
+			if (physics->pending_count == 0)
+			{
+				physics->pending_generation = objects->generation;
+			}
+			physics->pending_count++;
+			SDL_zerop(pending);
+			body = &pending->body;
+			body->instance = instance_index;
+			body->x = instance->x;
+			body->z = instance->z;
+			body->scale = scale;
+			volume = physics_type->volume * scale * scale * scale;
+			mass = type->mass_kilograms > 0.0f ? type->mass_kilograms * scale * scale * scale
+				: SDL_max(type->density_kilograms_per_cubic_meter, 1.0f) * volume;
+			body->mass = mass;
+			body->displaced_volume = mass / SDL_max(type->density_kilograms_per_cubic_meter, 1.0f);
+			body->anchor_newtons = type->anchor_newtons * scale * scale;
+			body->damage_newtons = type->damage_newtons * scale * scale;
+			body->kind = type->physics == OBJECT_PHYSICS_STATIC ? PHYSICS_BODY_STATIC : PHYSICS_BODY_ANCHORED;
+			pending->instance = instance_index;
+			pending->type = instance->type;
+			pending->x = instance->x;
+			pending->y = objects_instance_base_y(instance);
+			pending->z = instance->z;
+			pending->scale = scale;
+			pending->density = mass / SDL_max(volume, 1e-6f);
+			pending->rotation = instance_rotation(instance);
+			pending->mesh = physics_type->standing_mesh != NULL;
+			pending->unseen = !pending->mesh && objects->models[type->model].collision_index_count == 0
+				&& objects->models[type->model].pick_index_count > 0;
+			return -3;
+		}
 	}
 	slot = allocate_slot(physics);
 	if (slot < 0)
@@ -1685,7 +1881,8 @@ static void make_body_for(physics_t *physics, objects_t *objects, const terrain_
 	object_instance_t *instance = &objects->instances[i];
 	uint64_t making_start;
 
-	if (instance->body >= 0 || !wants_body(objects, instance))
+	// (-3: its body asked of the step's thread, create_body)
+	if (instance->body >= 0 || instance->body == -3 || !wants_body(objects, instance))
 	{
 		return;
 	}
@@ -4359,6 +4556,7 @@ static void step_world(physics_t *physics, const physics_settings_t *settings, f
 		wrecks_before_step(physics->wrecks);
 	}
 	build_wanted_types(physics);
+	make_pending_bodies(physics);
 	b3World_Step(physics->world, step_seconds, SDL_clamp(settings->substeps, 1, 16));
 	physics->step_world_ticks = SDL_GetPerformanceCounter() - world_start;
 	physics->step_wreck_ticks = 0;
@@ -4398,6 +4596,7 @@ static void step_follow(physics_t *physics, objects_t *objects, terrain_t *terra
 		frame_profile_add(FRAME_PHYSICS_WORLD, physics->step_world_ticks);
 		frame_profile_add(FRAME_PHYSICS_HITS, physics->step_wreck_ticks);
 	}
+	adopt_pending_bodies(physics, objects, terrain);
 	section_start = SDL_GetPerformanceCounter();
 	handle_hits(physics, objects, terrain, settings, remove, &any_removed);
 	frame_profile_end(FRAME_PHYSICS_HITS, section_start);

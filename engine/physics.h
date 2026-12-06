@@ -326,6 +326,14 @@ typedef struct physics_s
 	int waiting_count;
 	int waiting_capacity;
 	uint32_t waiting_generation;
+	// The standing objects' bodies put into the world there too
+	// (physics.c's pending bodies): asked while a step is prepared (the
+	// object's body -3 meanwhile), made at the start of step_world, given
+	// their slots and their objects at the start of step_follow
+	struct physics_pending_body *pending_bodies;
+	int pending_count;
+	int pending_capacity;
+	uint32_t pending_generation;
 	// The middle part on a thread of its own (physics_step_start): the
 	// thread waits for step_go, runs step_world with what was left for
 	// it, and says it is done. step_state: 0 no step, 1 one running, 2
