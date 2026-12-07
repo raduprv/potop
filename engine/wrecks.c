@@ -86,9 +86,17 @@ static bool read_settings_key(void *user, const char *section, const char *key, 
 	{
 		return ini_value_to_float(value, &wrecks->plant_landed_damping);
 	}
-	if (SDL_strcmp(section, "plants") == 0 && SDL_strcmp(key, "landed_mass") == 0)
+	if (SDL_strcmp(section, "plants") == 0 && SDL_strcmp(key, "landed_share") == 0)
 	{
-		return ini_value_to_float(value, &wrecks->plant_landed_mass);
+		return ini_value_to_float(value, &wrecks->plant_landed_share);
+	}
+	if (SDL_strcmp(section, "plants") == 0 && SDL_strcmp(key, "landed_rolling") == 0)
+	{
+		return ini_value_to_float(value, &wrecks->plant_landed_rolling);
+	}
+	if (SDL_strcmp(section, "plants") == 0 && SDL_strcmp(key, "landed_friction") == 0)
+	{
+		return ini_value_to_float(value, &wrecks->plant_landed_friction);
 	}
 	if (SDL_strcmp(section, "death") == 0)
 	{
@@ -223,8 +231,10 @@ void wrecks_initialize(wrecks_t *wrecks)
 	wrecks->plant_impulse = 60.0f;
 	wrecks->plant_landing_softness = -1.0f;
 	wrecks->plant_self_softness = -1.0f;
-	wrecks->plant_landed_damping = 8.0f;
-	wrecks->plant_landed_mass = 150.0f;
+	wrecks->plant_landed_damping = 15.0f;
+	wrecks->plant_landed_share = 0.15f;
+	wrecks->plant_landed_rolling = 1.0f;
+	wrecks->plant_landed_friction = 1.0f;
 	wrecks->rest_seconds = 15.0f;
 	wrecks->water_minimum_depth = 0.02f;
 	wrecks->water_look_steps = 8;
@@ -2070,13 +2080,30 @@ static void fell_trees(wrecks_t *wrecks)
 	}
 }
 
+// A landed branch's logs: rolling resisted, friction no less than [plants] says
+static void grip_branch(const wrecks_t *wrecks, b3BodyId body)
+{
+	b3ShapeId shapes[64];
+	int shape_count = b3Body_GetShapes(body, shapes, (int)SDL_arraysize(shapes));
+
+	for (int i = 0; i < shape_count; i++)
+	{
+		b3SurfaceMaterial material = b3Shape_GetSurfaceMaterial(shapes[i]);
+
+		material.rollingResistance = SDL_max(material.rollingResistance, wrecks->plant_landed_rolling);
+		material.friction = SDL_max(material.friction, wrecks->plant_landed_friction);
+		b3Shape_SetSurfaceMaterial(shapes[i], material);
+	}
+}
+
 // A tree's branches fallen to the ground: once one touches it (a static
 // body not the tree's own: the ground, a floor, a frozen heap, a standing
-// object) its turning and sliding slowed hard ([plants] landed_damping), so
-// it lies down where it fell rather than roll on its round collision, its
-// foliage through the ground; a branch only, not too heavy ([plants]
-// landed_mass): a felled trunk falls on as it fell. Here on the step's
-// thread, with the world's bodies
+// object) its turning and sliding slowed hard ([plants] landed_damping),
+// its logs made to resist rolling and to grip ([plants] landed_rolling,
+// landed_friction), so it lies down where it fell rather than roll on its
+// round collision, its foliage through the ground; a branch only, a small
+// share of its tree's wood ([plants] landed_share): a felled trunk falls on
+// as it fell. Here on the step's thread, with the world's bodies
 static void land_branches(wrecks_t *wrecks)
 {
 	b3ContactData contacts[16];
@@ -2089,10 +2116,15 @@ static void land_branches(wrecks_t *wrecks)
 	{
 		wrecks_building_t *building = &wrecks->buildings[b];
 		wreck_model_t *model = building->model;
+		float tree_mass = 0.0f;
 
 		if (!building->used || building->skin.vertex_count == 0 || model->frozen)
 		{
 			continue;
+		}
+		for (int p = 0; p < model->piece_count; p++)
+		{
+			tree_mass += model->pieces[p].mass;
 		}
 		for (int g = 0; g < WRECK_PIECES_MAX; g++)
 		{
@@ -2100,7 +2132,7 @@ static void land_branches(wrecks_t *wrecks)
 			int contact_count;
 
 			if (!group->used || group->anchored || !b3Body_IsValid(group->body) || b3Body_GetType(group->body) != b3_dynamicBody
-				|| b3Body_GetAngularDamping(group->body) >= wrecks->plant_landed_damping || b3Body_GetMass(group->body) > wrecks->plant_landed_mass)
+				|| b3Body_GetAngularDamping(group->body) >= wrecks->plant_landed_damping || b3Body_GetMass(group->body) > wrecks->plant_landed_share * tree_mass)
 			{
 				continue;
 			}
@@ -2119,6 +2151,7 @@ static void land_branches(wrecks_t *wrecks)
 				{
 					b3Body_SetAngularDamping(group->body, wrecks->plant_landed_damping);
 					b3Body_SetLinearDamping(group->body, 0.1f * wrecks->plant_landed_damping);
+					grip_branch(wrecks, group->body);
 					break;
 				}
 			}
