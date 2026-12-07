@@ -549,8 +549,335 @@ static void render_frame(world_t *world, camera_t *camera, const world_render_op
 	// frame, and the map taken when all are made. Begun whenever the one
 	// before is done and the sun has moved at all, or something asked
 	// (not the first time: there is nothing to use meanwhile)
-	if (world->settings->render.far_shadow_draw_seconds > 0.0f && world->shadow.size > 0 && world->last_shadow_render_seconds != 0.0
-		&& !(world->far_shadow_off || world->settings->render.debug_far_shadow_off))
+	// Its part of a frame comes after the near map's, below, and not in a
+	// frame in which that did one of its heavier things (near_busy): the
+	// two maps' work is not to fall into the same frame
+	bool far_spread = world->settings->render.far_shadow_draw_seconds > 0.0f && world->shadow.size > 0 && world->last_shadow_render_seconds != 0.0
+		&& !(world->far_shadow_off || world->settings->render.debug_far_shadow_off);
+	bool near_busy = false;
+
+	if (far_spread)
+	{
+		// (below)
+	}
+	else if (world->shadow.needs_render && !(world->far_shadow_off || world->settings->render.debug_far_shadow_off)
+		&& (world->elapsed_seconds - world->last_shadow_render_seconds >= world->lit_render.shadow_update_interval_seconds
+			|| world->last_shadow_render_seconds == 0.0))
+	{
+		world->last_shadow_render_seconds = SDL_max(world->elapsed_seconds, 1e-6);
+		// (the far pass's lists are this drawing's: not the ones kept)
+		world->far_list_kept = false;
+		world->far_shadow_light = terrain_renderer_sun_direction(&world->lit_render);
+		world->objects.far_shadow_small_meters = SDL_max(world->settings->render.far_shadow_least_meters, 0.0f);
+		world->objects.far_shadow_impostor_meters = world->settings->render.far_shadow_impostor_meters;
+		world->objects.far_shadow_eye = camera->eye_position;
+		frame_profile_count(FRAME_SHADOW_REDRAWS, 1);
+		frame_profile_count(FRAME_FAR_SHADOW_FOR_TERRAIN, (world->far_shadow_reasons & FAR_SHADOW_FOR_TERRAIN) != 0u);
+		frame_profile_count(FRAME_FAR_SHADOW_FOR_OBJECTS, (world->far_shadow_reasons & FAR_SHADOW_FOR_OBJECTS) != 0u);
+		frame_profile_count(FRAME_FAR_SHADOW_FOR_LIGHT, (world->far_shadow_reasons & FAR_SHADOW_FOR_LIGHT) != 0u);
+		frame_profile_count(FRAME_FAR_SHADOW_FOR_CAMERA, (world->far_shadow_reasons & FAR_SHADOW_FOR_CAMERA) != 0u);
+		world->far_shadow_reasons = 0u;
+		if (world->settings->render.far_shadow_pinned)
+		{
+			shadow_map_update_projection_pinned(&world->shadow, &world->terrain, terrain_renderer_sun_direction(&world->lit_render),
+				world->far_shadow_center_x, world->far_shadow_center_z, world->far_shadow_half_side);
+		}
+		else
+		{
+			shadow_map_update_projection_around(&world->shadow, &world->terrain, terrain_renderer_sun_direction(&world->lit_render),
+				world->far_shadow_center_x, world->far_shadow_center_z, world->far_shadow_half_side);
+		}
+		gpu_timer_begin(&world->gpu_timer, GPU_PASS_SHADOW);
+		world->objects.far_shadow_no_plants = world->settings->render.debug_far_shadow_no_plants;
+		objects_prepare_shadow(&world->objects, &world->shadow, NULL);
+		world->objects.far_shadow_no_plants = false;
+		{
+			SDL_GPURenderPass *pass = shadow_map_begin(&world->shadow);
+
+			if (pass != NULL)
+			{
+				// The level of detail whose cells are about a texel: finer
+				// only multiplies the triangles (a big map's whole terrain
+				// at full detail took hundreds of milliseconds)
+				int level = 0;
+				float texel_meters = world->shadow.extent_meters / (float)SDL_max(world->shadow.size, 1);
+
+				while (level < TERRAIN_LOD_LEVEL_COUNT - 1 && (float)(2 << level) * world->terrain.cell_size_meters <= texel_meters)
+				{
+					level++;
+				}
+				shadow_map_render_terrain(&world->shadow, pass, &world->terrain, world->renderer.vertex_buffer, world->renderer.index_buffer,
+					world->renderer.lod_index_count[level], world->renderer.lod_index_offset[level], world->renderer.height_texture,
+					world->far_shadow_half_side > 0.0f);
+				objects_render_shadow(&world->objects, pass);
+				shadow_map_end(&world->shadow, pass);
+			}
+		}
+		gpu_timer_end(&world->gpu_timer, GPU_PASS_SHADOW);
+		// The near map shares the far one's view: redo it too
+		world->near_shadow.needs_render = true;
+		world->near_shadow_reasons |= NEAR_SHADOW_FOR_FAR;
+		world->last_near_shadow_render_seconds = 0.0;
+	}
+
+	// The near cascade follows the camera's target, in two layers. The still
+	// one (the terrain, what stands) is drawn again when the target has
+	// moved a sixth of the square (the shadows near its edge fade into the
+	// far map anyway), or when something changed (as often as the far map).
+	// The moving one (loose objects falling or floating, the actors) goes
+	// over a copy of it each frame something moves: a stone's shadow falls
+	// with it, a bear's walks with it, the forest is not drawn again
+	if (world->near_shadow.size > 0 && world->shadow.size > 0 && !(world->near_shadow_off || world->settings->render.debug_near_shadow_off))
+	{
+		vec3_t target = vec3_make(camera->target_x, camera->target_height, camera->target_z);
+		float extent = SDL_max(world->lit_render.near_shadow_meters, 10.0f);
+		float moved_x = target.x - world->near_shadow.center.x;
+		float moved_z = target.z - world->near_shadow.center.z;
+		bool moved = moved_x * moved_x + moved_z * moved_z > (extent / 6.0f) * (extent / 6.0f) || world->near_shadow.extent_meters != extent;
+		bool changed = world->near_shadow.needs_render
+			&& (world->elapsed_seconds - world->last_near_shadow_render_seconds >= world->lit_render.shadow_update_interval_seconds
+				|| world->last_near_shadow_render_seconds == 0.0);
+		// Actors in the square move all the time: their shadows follow at
+		// their own pace (0: every frame)
+		bool actors_moved = !options->paused && world->elapsed_seconds - world->last_moving_shadow_render_seconds
+			>= world->lit_render.actor_shadow_update_seconds && actors_any_near(&world->actors, target.x, target.z, extent * 0.75f);
+		// Breakable buildings' pieces moving (a collapse): at their own pace
+		bool wrecks_moved = world->objects.wreck_shadows
+			&& world->elapsed_seconds - world->last_wreck_shadow_render_seconds >= world->lit_render.wreck_shadow_update_seconds;
+		// The still layer over several frames (the settings'
+		// near_shadow_draw_seconds), into a layer of its own: begun when
+		// it is to be drawn again, a part of the objects' draws each frame
+		// after, then taken for the map's (and the moving layer drawn
+		// again whole over it, with the new matrices)
+		float draw_seconds = world->settings->render.near_shadow_draw_seconds;
+		bool spread = draw_seconds > 0.0f;
+		bool still_taken = false;
+		bool still_again = (moved || changed) && !(spread && world->near_still_drawing);
+		bool moving_again;
+
+		if (!spread)
+		{
+			world->near_still_drawing = false;
+		}
+		if (world->near_still_drawing)
+		{
+			// (the objects' tables made again meanwhile: what was chosen
+			// cannot be drawn any more. From the start, the next frame)
+			if (world->near_still_tables_serial != objects_shadow_still_serial(&world->objects))
+			{
+				world->near_still_drawing = false;
+				world->near_shadow.needs_render = true;
+			}
+			else
+			{
+				double share = (world->elapsed_seconds - world->near_still_began_seconds) / (double)draw_seconds;
+				// (how many there are is known after the first part: a few)
+				int wanted = world->near_still_draws_total > 0 ? (int)SDL_ceil(share * (double)world->near_still_draws_total) : 4;
+				int count = SDL_max(wanted - world->near_still_draws_made, 1);
+				bool drawn = world->near_still_copy_began_seconds != 0.0;
+				bool copied = false;
+
+				if (!drawn)
+				{
+					SDL_GPURenderPass *pass = shadow_map_begin_next_still(&world->near_shadow, &world->near_still_view, false);
+
+					if (pass != NULL)
+					{
+						// The plants: all their draws, in the strips of the map
+						// that are due by now (whole strips: not all the
+						// plants' vertices every frame)
+						uint32_t size = (uint32_t)world->near_shadow.size;
+						uint32_t strips = (uint32_t)SDL_clamp(world->settings->render.near_shadow_plant_strips, 1, 1024);
+						uint32_t strip_rows = SDL_max(size / strips, 1u);
+						uint32_t wanted_rows = share >= 1.0 ? size : SDL_min((uint32_t)(SDL_max(share, 0.0) * (double)strips) * strip_rows, size);
+
+						world->near_still_draws_total = objects_render_shadow_still(&world->objects, pass, world->near_still_draws_made, count);
+						if (wanted_rows > world->near_still_plant_rows)
+						{
+							SDL_Rect strip = { 0, (int)world->near_still_plant_rows, (int)size, (int)(wanted_rows - world->near_still_plant_rows) };
+
+							SDL_SetGPUScissor(pass, &strip);
+							frame_profile_count(FRAME_NEAR_STILL_PLANT_DRAWS, objects_render_shadow_still_plants(&world->objects, pass));
+							near_busy = true;
+							world->near_still_plant_rows = wanted_rows;
+						}
+						SDL_EndGPURenderPass(pass);
+						frame_profile_count(FRAME_NEAR_STILL_DRAWS, SDL_min(count, SDL_max(world->near_still_draws_total - world->near_still_draws_made, 0)));
+						world->near_still_draws_made += count;
+					}
+					if (pass == NULL || (world->near_still_draws_made >= world->near_still_draws_total
+						&& world->near_still_plant_rows >= (uint32_t)world->near_shadow.size))
+					{
+						// (all drawn: copied from the next frame on)
+						world->near_still_copy_began_seconds = SDL_max(world->elapsed_seconds, 1e-6);
+						world->near_still_rows_copied = 0;
+					}
+				}
+				else
+				{
+					// The layer copied into the map to be, a few rows a
+					// frame, over a quarter as long as it took to draw
+					double copy_share = (world->elapsed_seconds - world->near_still_copy_began_seconds) / (0.25 * (double)draw_seconds);
+					uint32_t size = (uint32_t)world->near_shadow.size;
+					uint32_t wanted_rows = (uint32_t)SDL_clamp(SDL_ceil(copy_share * (double)size), 0.0, (double)size);
+					uint32_t rows = wanted_rows > world->near_still_rows_copied ? wanted_rows - world->near_still_rows_copied : 0;
+
+					rows = SDL_max(rows, SDL_max(size / 64u, 1u));
+					if (world->near_still_rows_copied == 0)
+					{
+						frame_profile_count(FRAME_NEAR_STILL_COPY_BEGUN, 1);
+					}
+					world->near_still_rows_copied = shadow_map_copy_next_rows(&world->near_shadow, world->near_still_rows_copied, rows);
+					copied = world->near_still_rows_copied >= size;
+				}
+				if (copied)
+				{
+					shadow_map_take_next_still(&world->near_shadow, &world->near_still_view);
+					world->near_still_drawing = false;
+					still_taken = true;
+					near_busy = true;
+					frame_profile_count(FRAME_NEAR_STILL_TAKEN, 1);
+				}
+			}
+		}
+		moving_again = still_again || still_taken || world->objects.moving_shadows || world->objects.marked_shadows
+			|| world->actors.shadow_dirty || actors_moved || wrecks_moved;
+
+		if (still_again || moving_again)
+		{
+			gpu_timer_begin(&world->gpu_timer, GPU_PASS_NEAR_SHADOW);
+		}
+		if (still_again)
+		{
+			SDL_GPURenderPass *pass;
+
+			world->last_near_shadow_render_seconds = SDL_max(world->elapsed_seconds, 1e-6);
+			frame_profile_count(FRAME_NEAR_SHADOW_REDRAWS, 1);
+			// (why: for a stutter's line)
+			frame_profile_count(FRAME_NEAR_SHADOW_FOR_OBJECTS, (world->near_shadow_reasons & NEAR_SHADOW_FOR_OBJECTS) != 0u);
+			frame_profile_count(FRAME_NEAR_SHADOW_FOR_SEASONS, (world->near_shadow_reasons & NEAR_SHADOW_FOR_SEASONS) != 0u);
+			frame_profile_count(FRAME_NEAR_SHADOW_FOR_TERRAIN, (world->near_shadow_reasons & NEAR_SHADOW_FOR_TERRAIN) != 0u);
+			frame_profile_count(FRAME_NEAR_SHADOW_FOR_EROSION, (world->near_shadow_reasons & NEAR_SHADOW_FOR_EROSION) != 0u);
+			frame_profile_count(FRAME_NEAR_SHADOW_FOR_FAR, (world->near_shadow_reasons & NEAR_SHADOW_FOR_FAR) != 0u);
+			frame_profile_count(FRAME_NEAR_SHADOW_FOR_LIGHT, (world->near_shadow_reasons & NEAR_SHADOW_FOR_LIGHT) != 0u);
+			frame_profile_count(FRAME_NEAR_SHADOW_FOR_CAMERA, moved);
+			frame_profile_count(FRAME_NEAR_SHADOW_FOR_OTHER, !moved && world->near_shadow_reasons == 0u);
+			world->near_shadow_reasons = 0u;
+			// The near map looks from where the sun is now (as of the
+			// day's last step: world_settings.c), not from where it was
+			// when the far map was last drawn: that one follows the sun
+			// by degrees, and the near one, drawn again at every step,
+			// came out the same until it did. The far map's own view,
+			// worked out again for this light (a copy: the far map itself
+			// stays as it was drawn)
+			{
+				shadow_map_t sunward = world->shadow;
+				render_settings_t stepped = world->lit_render;
+
+				stepped.sun_azimuth_degrees = world->drawn_sun_azimuth;
+				stepped.sun_elevation_degrees = world->drawn_sun_elevation;
+				shadow_map_update_projection_around(&sunward, &world->terrain, terrain_renderer_sun_direction(&stepped),
+					world->far_shadow_center_x, world->far_shadow_center_z, world->far_shadow_half_side);
+				if (spread)
+				{
+					// (the map as it will be; the one in use stays as it is)
+					world->near_still_view = world->near_shadow;
+					shadow_map_update_near_projection(&world->near_still_view, &sunward, target, extent);
+				}
+				else
+				{
+					shadow_map_update_near_projection(&world->near_shadow, &sunward, target, extent);
+				}
+			}
+			if (spread)
+			{
+				// This frame: the objects chosen, the layer cleared, the
+				// ground drawn. The objects' draws from the next frame on
+				if (objects_prepare_shadow_still(&world->objects, &world->near_still_view, camera))
+				{
+					pass = shadow_map_begin_next_still(&world->near_shadow, &world->near_still_view, true);
+					if (pass != NULL)
+					{
+						shadow_map_render_terrain(&world->near_still_view, pass, &world->terrain, world->renderer.vertex_buffer,
+							world->renderer.index_buffer, world->renderer.index_count, 0, world->renderer.height_texture, true);
+						SDL_EndGPURenderPass(pass);
+						world->near_still_drawing = true;
+						world->near_still_draws_made = 0;
+						world->near_still_draws_total = 0;
+						world->near_still_copy_began_seconds = 0.0;
+						world->near_still_rows_copied = 0;
+						world->near_still_plant_rows = 0;
+						world->near_still_began_seconds = world->elapsed_seconds;
+						world->near_still_tables_serial = objects_shadow_still_serial(&world->objects);
+						world->near_shadow.needs_render = false;
+						frame_profile_count(FRAME_NEAR_STILL_BEGUN, 1);
+						near_busy = true;
+					}
+				}
+				else
+				{
+					// (not now: asked again the next frame)
+					world->near_shadow.needs_render = true;
+					world->last_near_shadow_render_seconds = 0.0;
+				}
+				// (the map in use is as it was: its moving layer too)
+				still_again = false;
+			}
+			else
+			{
+				objects_prepare_shadow_layer(&world->objects, &world->near_shadow, camera, OBJECTS_SHADOW_STILL);
+				pass = shadow_map_begin_still(&world->near_shadow);
+				if (pass != NULL)
+				{
+					shadow_map_render_terrain(&world->near_shadow, pass, &world->terrain, world->renderer.vertex_buffer,
+						world->renderer.index_buffer, world->renderer.index_count, 0, world->renderer.height_texture, true);
+					objects_render_shadow(&world->objects, pass);
+					shadow_map_end(&world->near_shadow, pass);
+				}
+			}
+		}
+		if (moving_again)
+		{
+			SDL_GPURenderPass *pass;
+
+			// The still layer copied in again only round what moves: the
+			// actors, the objects moved without the physics (marked);
+			// anything else that moved (a loose object falling, floating) is
+			// not marked: the whole of it then, as when it was drawn again
+			bool whole = still_again || still_taken || world->objects.moving_shadows || wrecks_moved;
+
+			world->last_moving_shadow_render_seconds = SDL_max(world->elapsed_seconds, 1e-6);
+			world->objects.moving_shadows = false;
+			// (drawn whole: the pieces where they are now, whatever asked)
+			if (whole)
+			{
+				world->last_wreck_shadow_render_seconds = SDL_max(world->elapsed_seconds, 1e-6);
+				world->objects.wreck_shadows = false;
+			}
+			world->actors.shadow_dirty = false;
+			frame_profile_count(FRAME_MOVING_SHADOW_REDRAWS, 1);
+			objects_prepare_shadow_layer(&world->objects, &world->near_shadow, camera, OBJECTS_SHADOW_LOOSE);
+			actors_mark_shadow(&world->actors, &world->near_shadow);
+			objects_mark_moved_shadows(&world->objects, &world->near_shadow);
+			pass = shadow_map_begin_moving(&world->near_shadow, whole);
+			if (pass != NULL)
+			{
+				objects_render_shadow(&world->objects, pass);
+				wreck_looks_render_shadow(&world->wreck_looks, pass);
+				if (!world->actors_hidden)
+				{
+					actors_render_shadow(&world->actors, pass, &world->near_shadow);
+				}
+				SDL_EndGPURenderPass(pass);
+			}
+		}
+		if (still_again || moving_again)
+		{
+			gpu_timer_end(&world->gpu_timer, GPU_PASS_NEAR_SHADOW);
+		}
+	}
+	// The far map's part of this frame (see far_spread, above)
+	if (far_spread && !near_busy)
 	{
 		float draw_seconds = world->settings->render.far_shadow_draw_seconds;
 		vec3_t light = terrain_renderer_sun_direction(&world->lit_render);
@@ -699,319 +1026,6 @@ static void render_frame(world_t *world, camera_t *camera, const world_render_op
 				}
 				world->far_next_drawing = false;
 			}
-		}
-	}
-	else if (world->shadow.needs_render && !(world->far_shadow_off || world->settings->render.debug_far_shadow_off)
-		&& (world->elapsed_seconds - world->last_shadow_render_seconds >= world->lit_render.shadow_update_interval_seconds
-			|| world->last_shadow_render_seconds == 0.0))
-	{
-		world->last_shadow_render_seconds = SDL_max(world->elapsed_seconds, 1e-6);
-		// (the far pass's lists are this drawing's: not the ones kept)
-		world->far_list_kept = false;
-		world->far_shadow_light = terrain_renderer_sun_direction(&world->lit_render);
-		world->objects.far_shadow_small_meters = SDL_max(world->settings->render.far_shadow_least_meters, 0.0f);
-		world->objects.far_shadow_impostor_meters = world->settings->render.far_shadow_impostor_meters;
-		world->objects.far_shadow_eye = camera->eye_position;
-		frame_profile_count(FRAME_SHADOW_REDRAWS, 1);
-		frame_profile_count(FRAME_FAR_SHADOW_FOR_TERRAIN, (world->far_shadow_reasons & FAR_SHADOW_FOR_TERRAIN) != 0u);
-		frame_profile_count(FRAME_FAR_SHADOW_FOR_OBJECTS, (world->far_shadow_reasons & FAR_SHADOW_FOR_OBJECTS) != 0u);
-		frame_profile_count(FRAME_FAR_SHADOW_FOR_LIGHT, (world->far_shadow_reasons & FAR_SHADOW_FOR_LIGHT) != 0u);
-		frame_profile_count(FRAME_FAR_SHADOW_FOR_CAMERA, (world->far_shadow_reasons & FAR_SHADOW_FOR_CAMERA) != 0u);
-		world->far_shadow_reasons = 0u;
-		if (world->settings->render.far_shadow_pinned)
-		{
-			shadow_map_update_projection_pinned(&world->shadow, &world->terrain, terrain_renderer_sun_direction(&world->lit_render),
-				world->far_shadow_center_x, world->far_shadow_center_z, world->far_shadow_half_side);
-		}
-		else
-		{
-			shadow_map_update_projection_around(&world->shadow, &world->terrain, terrain_renderer_sun_direction(&world->lit_render),
-				world->far_shadow_center_x, world->far_shadow_center_z, world->far_shadow_half_side);
-		}
-		gpu_timer_begin(&world->gpu_timer, GPU_PASS_SHADOW);
-		world->objects.far_shadow_no_plants = world->settings->render.debug_far_shadow_no_plants;
-		objects_prepare_shadow(&world->objects, &world->shadow, NULL);
-		world->objects.far_shadow_no_plants = false;
-		{
-			SDL_GPURenderPass *pass = shadow_map_begin(&world->shadow);
-
-			if (pass != NULL)
-			{
-				// The level of detail whose cells are about a texel: finer
-				// only multiplies the triangles (a big map's whole terrain
-				// at full detail took hundreds of milliseconds)
-				int level = 0;
-				float texel_meters = world->shadow.extent_meters / (float)SDL_max(world->shadow.size, 1);
-
-				while (level < TERRAIN_LOD_LEVEL_COUNT - 1 && (float)(2 << level) * world->terrain.cell_size_meters <= texel_meters)
-				{
-					level++;
-				}
-				shadow_map_render_terrain(&world->shadow, pass, &world->terrain, world->renderer.vertex_buffer, world->renderer.index_buffer,
-					world->renderer.lod_index_count[level], world->renderer.lod_index_offset[level], world->renderer.height_texture,
-					world->far_shadow_half_side > 0.0f);
-				objects_render_shadow(&world->objects, pass);
-				shadow_map_end(&world->shadow, pass);
-			}
-		}
-		gpu_timer_end(&world->gpu_timer, GPU_PASS_SHADOW);
-		// The near map shares the far one's view: redo it too
-		world->near_shadow.needs_render = true;
-		world->near_shadow_reasons |= NEAR_SHADOW_FOR_FAR;
-		world->last_near_shadow_render_seconds = 0.0;
-	}
-
-	// The near cascade follows the camera's target, in two layers. The still
-	// one (the terrain, what stands) is drawn again when the target has
-	// moved a sixth of the square (the shadows near its edge fade into the
-	// far map anyway), or when something changed (as often as the far map).
-	// The moving one (loose objects falling or floating, the actors) goes
-	// over a copy of it each frame something moves: a stone's shadow falls
-	// with it, a bear's walks with it, the forest is not drawn again
-	if (world->near_shadow.size > 0 && world->shadow.size > 0 && !(world->near_shadow_off || world->settings->render.debug_near_shadow_off))
-	{
-		vec3_t target = vec3_make(camera->target_x, camera->target_height, camera->target_z);
-		float extent = SDL_max(world->lit_render.near_shadow_meters, 10.0f);
-		float moved_x = target.x - world->near_shadow.center.x;
-		float moved_z = target.z - world->near_shadow.center.z;
-		bool moved = moved_x * moved_x + moved_z * moved_z > (extent / 6.0f) * (extent / 6.0f) || world->near_shadow.extent_meters != extent;
-		bool changed = world->near_shadow.needs_render
-			&& (world->elapsed_seconds - world->last_near_shadow_render_seconds >= world->lit_render.shadow_update_interval_seconds
-				|| world->last_near_shadow_render_seconds == 0.0);
-		// Actors in the square move all the time: their shadows follow at
-		// their own pace (0: every frame)
-		bool actors_moved = !options->paused && world->elapsed_seconds - world->last_moving_shadow_render_seconds
-			>= world->lit_render.actor_shadow_update_seconds && actors_any_near(&world->actors, target.x, target.z, extent * 0.75f);
-		// Breakable buildings' pieces moving (a collapse): at their own pace
-		bool wrecks_moved = world->objects.wreck_shadows
-			&& world->elapsed_seconds - world->last_wreck_shadow_render_seconds >= world->lit_render.wreck_shadow_update_seconds;
-		// The still layer over several frames (the settings'
-		// near_shadow_draw_seconds), into a layer of its own: begun when
-		// it is to be drawn again, a part of the objects' draws each frame
-		// after, then taken for the map's (and the moving layer drawn
-		// again whole over it, with the new matrices)
-		float draw_seconds = world->settings->render.near_shadow_draw_seconds;
-		bool spread = draw_seconds > 0.0f;
-		bool still_taken = false;
-		bool still_again = (moved || changed) && !(spread && world->near_still_drawing);
-		bool moving_again;
-
-		if (!spread)
-		{
-			world->near_still_drawing = false;
-		}
-		if (world->near_still_drawing)
-		{
-			// (the objects' tables made again meanwhile: what was chosen
-			// cannot be drawn any more. From the start, the next frame)
-			if (world->near_still_tables_serial != objects_shadow_still_serial(&world->objects))
-			{
-				world->near_still_drawing = false;
-				world->near_shadow.needs_render = true;
-			}
-			else
-			{
-				double share = (world->elapsed_seconds - world->near_still_began_seconds) / (double)draw_seconds;
-				// (how many there are is known after the first part: a few)
-				int wanted = world->near_still_draws_total > 0 ? (int)SDL_ceil(share * (double)world->near_still_draws_total) : 4;
-				int count = SDL_max(wanted - world->near_still_draws_made, 1);
-				bool drawn = world->near_still_copy_began_seconds != 0.0;
-				bool copied = false;
-
-				if (!drawn)
-				{
-					SDL_GPURenderPass *pass = shadow_map_begin_next_still(&world->near_shadow, &world->near_still_view, false);
-
-					if (pass != NULL)
-					{
-						// The plants: all their draws, in the strips of the map
-						// that are due by now (whole strips: not all the
-						// plants' vertices every frame)
-						uint32_t size = (uint32_t)world->near_shadow.size;
-						uint32_t strips = (uint32_t)SDL_clamp(world->settings->render.near_shadow_plant_strips, 1, 1024);
-						uint32_t strip_rows = SDL_max(size / strips, 1u);
-						uint32_t wanted_rows = share >= 1.0 ? size : SDL_min((uint32_t)(SDL_max(share, 0.0) * (double)strips) * strip_rows, size);
-
-						world->near_still_draws_total = objects_render_shadow_still(&world->objects, pass, world->near_still_draws_made, count);
-						if (wanted_rows > world->near_still_plant_rows)
-						{
-							SDL_Rect strip = { 0, (int)world->near_still_plant_rows, (int)size, (int)(wanted_rows - world->near_still_plant_rows) };
-
-							SDL_SetGPUScissor(pass, &strip);
-							frame_profile_count(FRAME_NEAR_STILL_PLANT_DRAWS, objects_render_shadow_still_plants(&world->objects, pass));
-							world->near_still_plant_rows = wanted_rows;
-						}
-						SDL_EndGPURenderPass(pass);
-						frame_profile_count(FRAME_NEAR_STILL_DRAWS, SDL_min(count, SDL_max(world->near_still_draws_total - world->near_still_draws_made, 0)));
-						world->near_still_draws_made += count;
-					}
-					if (pass == NULL || (world->near_still_draws_made >= world->near_still_draws_total
-						&& world->near_still_plant_rows >= (uint32_t)world->near_shadow.size))
-					{
-						// (all drawn: copied from the next frame on)
-						world->near_still_copy_began_seconds = SDL_max(world->elapsed_seconds, 1e-6);
-						world->near_still_rows_copied = 0;
-					}
-				}
-				else
-				{
-					// The layer copied into the map to be, a few rows a
-					// frame, over a quarter as long as it took to draw
-					double copy_share = (world->elapsed_seconds - world->near_still_copy_began_seconds) / (0.25 * (double)draw_seconds);
-					uint32_t size = (uint32_t)world->near_shadow.size;
-					uint32_t wanted_rows = (uint32_t)SDL_clamp(SDL_ceil(copy_share * (double)size), 0.0, (double)size);
-					uint32_t rows = wanted_rows > world->near_still_rows_copied ? wanted_rows - world->near_still_rows_copied : 0;
-
-					rows = SDL_max(rows, SDL_max(size / 64u, 1u));
-					if (world->near_still_rows_copied == 0)
-					{
-						frame_profile_count(FRAME_NEAR_STILL_COPY_BEGUN, 1);
-					}
-					world->near_still_rows_copied = shadow_map_copy_next_rows(&world->near_shadow, world->near_still_rows_copied, rows);
-					copied = world->near_still_rows_copied >= size;
-				}
-				if (copied)
-				{
-					shadow_map_take_next_still(&world->near_shadow, &world->near_still_view);
-					world->near_still_drawing = false;
-					still_taken = true;
-					frame_profile_count(FRAME_NEAR_STILL_TAKEN, 1);
-				}
-			}
-		}
-		moving_again = still_again || still_taken || world->objects.moving_shadows || world->objects.marked_shadows
-			|| world->actors.shadow_dirty || actors_moved || wrecks_moved;
-
-		if (still_again || moving_again)
-		{
-			gpu_timer_begin(&world->gpu_timer, GPU_PASS_NEAR_SHADOW);
-		}
-		if (still_again)
-		{
-			SDL_GPURenderPass *pass;
-
-			world->last_near_shadow_render_seconds = SDL_max(world->elapsed_seconds, 1e-6);
-			frame_profile_count(FRAME_NEAR_SHADOW_REDRAWS, 1);
-			// (why: for a stutter's line)
-			frame_profile_count(FRAME_NEAR_SHADOW_FOR_OBJECTS, (world->near_shadow_reasons & NEAR_SHADOW_FOR_OBJECTS) != 0u);
-			frame_profile_count(FRAME_NEAR_SHADOW_FOR_SEASONS, (world->near_shadow_reasons & NEAR_SHADOW_FOR_SEASONS) != 0u);
-			frame_profile_count(FRAME_NEAR_SHADOW_FOR_TERRAIN, (world->near_shadow_reasons & NEAR_SHADOW_FOR_TERRAIN) != 0u);
-			frame_profile_count(FRAME_NEAR_SHADOW_FOR_EROSION, (world->near_shadow_reasons & NEAR_SHADOW_FOR_EROSION) != 0u);
-			frame_profile_count(FRAME_NEAR_SHADOW_FOR_FAR, (world->near_shadow_reasons & NEAR_SHADOW_FOR_FAR) != 0u);
-			frame_profile_count(FRAME_NEAR_SHADOW_FOR_LIGHT, (world->near_shadow_reasons & NEAR_SHADOW_FOR_LIGHT) != 0u);
-			frame_profile_count(FRAME_NEAR_SHADOW_FOR_CAMERA, moved);
-			frame_profile_count(FRAME_NEAR_SHADOW_FOR_OTHER, !moved && world->near_shadow_reasons == 0u);
-			world->near_shadow_reasons = 0u;
-			// The near map looks from where the sun is now (as of the
-			// day's last step: world_settings.c), not from where it was
-			// when the far map was last drawn: that one follows the sun
-			// by degrees, and the near one, drawn again at every step,
-			// came out the same until it did. The far map's own view,
-			// worked out again for this light (a copy: the far map itself
-			// stays as it was drawn)
-			{
-				shadow_map_t sunward = world->shadow;
-				render_settings_t stepped = world->lit_render;
-
-				stepped.sun_azimuth_degrees = world->drawn_sun_azimuth;
-				stepped.sun_elevation_degrees = world->drawn_sun_elevation;
-				shadow_map_update_projection_around(&sunward, &world->terrain, terrain_renderer_sun_direction(&stepped),
-					world->far_shadow_center_x, world->far_shadow_center_z, world->far_shadow_half_side);
-				if (spread)
-				{
-					// (the map as it will be; the one in use stays as it is)
-					world->near_still_view = world->near_shadow;
-					shadow_map_update_near_projection(&world->near_still_view, &sunward, target, extent);
-				}
-				else
-				{
-					shadow_map_update_near_projection(&world->near_shadow, &sunward, target, extent);
-				}
-			}
-			if (spread)
-			{
-				// This frame: the objects chosen, the layer cleared, the
-				// ground drawn. The objects' draws from the next frame on
-				if (objects_prepare_shadow_still(&world->objects, &world->near_still_view, camera))
-				{
-					pass = shadow_map_begin_next_still(&world->near_shadow, &world->near_still_view, true);
-					if (pass != NULL)
-					{
-						shadow_map_render_terrain(&world->near_still_view, pass, &world->terrain, world->renderer.vertex_buffer,
-							world->renderer.index_buffer, world->renderer.index_count, 0, world->renderer.height_texture, true);
-						SDL_EndGPURenderPass(pass);
-						world->near_still_drawing = true;
-						world->near_still_draws_made = 0;
-						world->near_still_draws_total = 0;
-						world->near_still_copy_began_seconds = 0.0;
-						world->near_still_rows_copied = 0;
-						world->near_still_plant_rows = 0;
-						world->near_still_began_seconds = world->elapsed_seconds;
-						world->near_still_tables_serial = objects_shadow_still_serial(&world->objects);
-						world->near_shadow.needs_render = false;
-						frame_profile_count(FRAME_NEAR_STILL_BEGUN, 1);
-					}
-				}
-				else
-				{
-					// (not now: asked again the next frame)
-					world->near_shadow.needs_render = true;
-					world->last_near_shadow_render_seconds = 0.0;
-				}
-				// (the map in use is as it was: its moving layer too)
-				still_again = false;
-			}
-			else
-			{
-				objects_prepare_shadow_layer(&world->objects, &world->near_shadow, camera, OBJECTS_SHADOW_STILL);
-				pass = shadow_map_begin_still(&world->near_shadow);
-				if (pass != NULL)
-				{
-					shadow_map_render_terrain(&world->near_shadow, pass, &world->terrain, world->renderer.vertex_buffer,
-						world->renderer.index_buffer, world->renderer.index_count, 0, world->renderer.height_texture, true);
-					objects_render_shadow(&world->objects, pass);
-					shadow_map_end(&world->near_shadow, pass);
-				}
-			}
-		}
-		if (moving_again)
-		{
-			SDL_GPURenderPass *pass;
-
-			// The still layer copied in again only round what moves: the
-			// actors, the objects moved without the physics (marked);
-			// anything else that moved (a loose object falling, floating) is
-			// not marked: the whole of it then, as when it was drawn again
-			bool whole = still_again || still_taken || world->objects.moving_shadows || wrecks_moved;
-
-			world->last_moving_shadow_render_seconds = SDL_max(world->elapsed_seconds, 1e-6);
-			world->objects.moving_shadows = false;
-			// (drawn whole: the pieces where they are now, whatever asked)
-			if (whole)
-			{
-				world->last_wreck_shadow_render_seconds = SDL_max(world->elapsed_seconds, 1e-6);
-				world->objects.wreck_shadows = false;
-			}
-			world->actors.shadow_dirty = false;
-			frame_profile_count(FRAME_MOVING_SHADOW_REDRAWS, 1);
-			objects_prepare_shadow_layer(&world->objects, &world->near_shadow, camera, OBJECTS_SHADOW_LOOSE);
-			actors_mark_shadow(&world->actors, &world->near_shadow);
-			objects_mark_moved_shadows(&world->objects, &world->near_shadow);
-			pass = shadow_map_begin_moving(&world->near_shadow, whole);
-			if (pass != NULL)
-			{
-				objects_render_shadow(&world->objects, pass);
-				wreck_looks_render_shadow(&world->wreck_looks, pass);
-				if (!world->actors_hidden)
-				{
-					actors_render_shadow(&world->actors, pass, &world->near_shadow);
-				}
-				SDL_EndGPURenderPass(pass);
-			}
-		}
-		if (still_again || moving_again)
-		{
-			gpu_timer_end(&world->gpu_timer, GPU_PASS_NEAR_SHADOW);
 		}
 	}
 	frame_profile_end(FRAME_SHADOWS, section_start);
