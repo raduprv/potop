@@ -7279,8 +7279,219 @@ static void finish_lods(mesh_t *mesh)
 }
 
 #define SHADE_BANDS 24
-#define CROWN_DEPTH_SHADE 0.55f         // how dark the innermost foliage is (1 - this)
-#define CROWN_LOW_SHADE 0.15f           // and the lowest, besides
+
+// The crown's own shade, by the crown as it grew: how much of the sky each
+// leaf sees through the rest of the plant, and which way most of it lies.
+// The plant's triangles are spread into a grid of cells (so much leaf and
+// bark, by area, in each: a crown seen from afar is a haze of leaves, not
+// cards), and from each foliage vertex rays go out all round through it,
+// each losing by what it crosses. What gets out, the higher rays counting
+// for more (the sky is above, the ground gives little back), is the sky
+// the leaf sees; the rays that got out, added up, point to its open side.
+// (The same every time a plant is grown: nothing random in it.)
+#define CROWN_GRID_CELLS 40             // along the plant's longest side
+#define CROWN_RAYS 32
+#define CROWN_EXTINCTION 0.3f           // what a ray loses crossing leaves: per square meter of them in a cubic meter, a meter (cards half empty, turned every way)
+#define CROWN_BARK_WEIGHT 2.0f          // wood is not half empty
+#define CROWN_SHADE_FLOOR 0.25f         // the darkest leaf's share of the light (the most open one's: 1)
+#define CROWN_OPEN_SIDE 2.5f            // a leaf's normal: this much towards its open side (by how one-sided the open is, 0..0.5 or so)...
+#define CROWN_OPEN_UP 0.35f             // ...and this much up
+
+typedef struct
+{
+	int cells[3];
+	float cell_meters;
+	vec3 corner;
+	float *area;                       // square meters of leaf and bark in each cell
+} crown_grid_t;
+
+static float crown_grid_at(const crown_grid_t *grid, vec3 point)
+{
+	float x = (point.x - grid->corner.x) / grid->cell_meters - 0.5f;
+	float y = (point.y - grid->corner.y) / grid->cell_meters - 0.5f;
+	float z = (point.z - grid->corner.z) / grid->cell_meters - 0.5f;
+	int x0 = (int)floorf(x);
+	int y0 = (int)floorf(y);
+	int z0 = (int)floorf(z);
+	float fx = x - (float)x0;
+	float fy = y - (float)y0;
+	float fz = z - (float)z0;
+	float sum = 0.0f;
+
+	for (int corner = 0; corner < 8; corner++)
+	{
+		int cx = x0 + (corner & 1);
+		int cy = y0 + ((corner >> 1) & 1);
+		int cz = z0 + ((corner >> 2) & 1);
+		float weight = ((corner & 1) != 0 ? fx : 1.0f - fx) * (((corner >> 1) & 1) != 0 ? fy : 1.0f - fy) * (((corner >> 2) & 1) != 0 ? fz : 1.0f - fz);
+
+		if (cx >= 0 && cy >= 0 && cz >= 0 && cx < grid->cells[0] && cy < grid->cells[1] && cz < grid->cells[2])
+		{
+			sum += weight * grid->area[((size_t)cz * (size_t)grid->cells[1] + (size_t)cy) * (size_t)grid->cells[0] + (size_t)cx];
+		}
+	}
+	return sum;
+}
+
+// (the radical inverse of index in base: points spread evenly, the same
+// every time the plant is grown)
+static float crown_spread(unsigned index, unsigned base)
+{
+	float result = 0.0f;
+	float fraction = 1.0f / (float)base;
+
+	while (index > 0)
+	{
+		result += fraction * (float)(index % base);
+		index /= base;
+		fraction /= (float)base;
+	}
+	return result;
+}
+
+// sky: 0..1 for each foliage vertex (1: the most open of them); open: the
+// normal it is to be lit by. false: no memory (nothing filled)
+static bool occlude_crown(const mesh_t *mesh, const bool *foliage, float *sky, vec3 *open)
+{
+	crown_grid_t grid;
+	vec3 size = sub(mesh->maximum, mesh->minimum);
+	float longest = fmaxf(fmaxf(size.x, size.y), fmaxf(size.z, 1e-3f));
+	vec3 rays[CROWN_RAYS];
+	float ray_weights[CROWN_RAYS];
+	float weight_sum = 0.0f;
+	float most = 0.0f;
+	size_t cell_count;
+
+	grid.cell_meters = longest / (float)CROWN_GRID_CELLS;
+	grid.corner = sub(mesh->minimum, v3(grid.cell_meters, grid.cell_meters, grid.cell_meters));
+	grid.cells[0] = (int)ceilf(size.x / grid.cell_meters) + 2;
+	grid.cells[1] = (int)ceilf(size.y / grid.cell_meters) + 2;
+	grid.cells[2] = (int)ceilf(size.z / grid.cell_meters) + 2;
+	cell_count = (size_t)grid.cells[0] * (size_t)grid.cells[1] * (size_t)grid.cells[2];
+	grid.area = calloc(cell_count, sizeof(float));
+	if (grid.area == NULL)
+	{
+		return false;
+	}
+	// The triangles' area into the cells: points spread over each, as many
+	// as it is large
+	for (int m = 0; m < MATERIAL_COUNT; m++)
+	{
+		float weight = m == MATERIAL_BARK ? CROWN_BARK_WEIGHT : 1.0f;
+
+		for (size_t i = 0; i + 2 < mesh->index_count[m]; i += 3)
+		{
+			const float *pa = mesh->vertices[mesh->indices[m][i]].position;
+			const float *pb = mesh->vertices[mesh->indices[m][i + 1]].position;
+			const float *pc = mesh->vertices[mesh->indices[m][i + 2]].position;
+			vec3 a = v3(pa[0], pa[1], pa[2]);
+			vec3 ab = sub(v3(pb[0], pb[1], pb[2]), a);
+			vec3 ac = sub(v3(pc[0], pc[1], pc[2]), a);
+			vec3 normal = cross(ab, ac);
+			float area = 0.5f * sqrtf(dot(normal, normal));
+			int points = (int)ceilf(area / (0.5f * grid.cell_meters * grid.cell_meters));
+
+			points = points < 1 ? 1 : (points > 256 ? 256 : points);
+			for (int k = 0; k < points; k++)
+			{
+				float u = crown_spread((unsigned)k + 1u, 2u);
+				float v = crown_spread((unsigned)k + 1u, 3u);
+				vec3 point;
+				int cx;
+				int cy;
+				int cz;
+
+				if (u + v > 1.0f)
+				{
+					u = 1.0f - u;
+					v = 1.0f - v;
+				}
+				point = add(a, add(scale(ab, u), scale(ac, v)));
+				cx = (int)((point.x - grid.corner.x) / grid.cell_meters);
+				cy = (int)((point.y - grid.corner.y) / grid.cell_meters);
+				cz = (int)((point.z - grid.corner.z) / grid.cell_meters);
+				if (cx >= 0 && cy >= 0 && cz >= 0 && cx < grid.cells[0] && cy < grid.cells[1] && cz < grid.cells[2])
+				{
+					grid.area[((size_t)cz * (size_t)grid.cells[1] + (size_t)cy) * (size_t)grid.cells[0] + (size_t)cx] += weight * area / (float)points;
+				}
+			}
+		}
+	}
+	// The rays: evenly all round, the higher ones weighing more
+	for (int r = 0; r < CROWN_RAYS; r++)
+	{
+		float height = 1.0f - 2.0f * ((float)r + 0.5f) / (float)CROWN_RAYS;
+		float around = 2.399963f * (float)r;
+		float flat = sqrtf(fmaxf(1.0f - height * height, 0.0f));
+
+		rays[r] = v3(cosf(around) * flat, height, sinf(around) * flat);
+		ray_weights[r] = 0.25f + 0.75f * (0.5f + 0.5f * height);
+		weight_sum += ray_weights[r];
+	}
+	{
+		float step = 0.75f * grid.cell_meters;
+		// (what a step loses: the area in a cell over its volume, times
+		// the step)
+		float loss = CROWN_EXTINCTION * step / (grid.cell_meters * grid.cell_meters * grid.cell_meters);
+		int steps = (int)(2.0f * (float)(CROWN_GRID_CELLS + 2) / 0.75f);
+
+		for (size_t i = 0; i < mesh->vertex_count; i++)
+		{
+			const float *p = mesh->vertices[i].position;
+			vec3 from = v3(p[0], p[1], p[2]);
+			vec3 opening = v3(0.0f, 0.0f, 0.0f);
+			float seen = 0.0f;
+			float all_out = 0.0f;
+
+			if (!foliage[i])
+			{
+				continue;
+			}
+			for (int r = 0; r < CROWN_RAYS; r++)
+			{
+				float crossed = 0.0f;
+				float got_out;
+
+				// (from a cell away: not through the leaf's own card)
+				for (int k = 0; k < steps && crossed < 8.0f; k++)
+				{
+					vec3 point = add(from, scale(rays[r], grid.cell_meters + ((float)k + 0.5f) * step));
+
+					if (point.x < grid.corner.x || point.y < grid.corner.y || point.z < grid.corner.z
+						|| point.x > grid.corner.x + (float)grid.cells[0] * grid.cell_meters
+						|| point.y > grid.corner.y + (float)grid.cells[1] * grid.cell_meters
+						|| point.z > grid.corner.z + (float)grid.cells[2] * grid.cell_meters)
+					{
+						break;
+					}
+					crossed += loss * crown_grid_at(&grid, point);
+				}
+				got_out = expf(-crossed);
+				seen += ray_weights[r] * got_out;
+				opening = add(opening, scale(rays[r], got_out));
+				all_out += got_out;
+			}
+			// (which side is the more open, whatever the height: the rays
+			// that got out, over how much did; none where it is as open,
+			// or as shut, all round)
+			opening = scale(opening, 1.0f / fmaxf(all_out, 1e-4f));
+			sky[i] = seen / weight_sum;
+			most = fmaxf(most, sky[i]);
+			// The normal the sun lights it by: towards the open side, and
+			// up (a leaf deep inside, or in a thin crown: mostly up)
+			open[i] = normalized(add(scale(opening, CROWN_OPEN_SIDE), v3(0.0f, CROWN_OPEN_UP, 0.0f)));
+		}
+	}
+	for (size_t i = 0; i < mesh->vertex_count; i++)
+	{
+		if (foliage[i])
+		{
+			sky[i] = most > 1e-6f ? fminf(sky[i] / most, 1.0f) : 1.0f;
+		}
+	}
+	free(grid.area);
+	return true;
+}
 
 static void shade_crown(mesh_t *mesh)
 {
@@ -7292,15 +7503,23 @@ static void shade_crown(mesh_t *mesh)
 	float bottom = mesh->minimum.y;
 	float height = fmaxf(mesh->maximum.y - mesh->minimum.y, 1e-3f);
 	bool *foliage = calloc(mesh->vertex_count > 0 ? mesh->vertex_count : 1, sizeof(bool));
+	// (occlude_crown's: the sky each foliage vertex sees, the way to it)
+	float *sky = calloc(mesh->vertex_count > 0 ? mesh->vertex_count : 1, sizeof(float));
+	vec3 *open = calloc(mesh->vertex_count > 0 ? mesh->vertex_count : 1, sizeof(vec3));
+	bool occluded;
 
-	if (foliage == NULL)
+	if (foliage == NULL || sky == NULL || open == NULL)
 	{
+		free(foliage);
+		free(sky);
+		free(open);
 		return;
 	}
 	for (size_t i = 0; i < mesh->index_count[MATERIAL_FOLIAGE]; i++)
 	{
 		foliage[mesh->indices[MATERIAL_FOLIAGE][i]] = true;
 	}
+	occluded = occlude_crown(mesh, foliage, sky, open);
 	for (int b = 0; b < SHADE_BANDS; b++)
 	{
 		reach[b] = 0.0f;
@@ -7393,11 +7612,34 @@ static void shade_crown(mesh_t *mesh)
 			up = highest > lowest ? (p[1] - lowest) / (highest - lowest) : 1.0f;
 			// How far out in the crown, for the seasons (the outside turns first)
 			mesh->plant_vertices[i].extra = out;
-			mesh->vertices[i].tangent[3] *= (1.0f - CROWN_DEPTH_SHADE * (1.0f - out))
-				* (1.0f - CROWN_LOW_SHADE * (1.0f - up));
+			(void)up;
+			if (occluded)
+			{
+				// Lit by the sky it sees (the tangent's size: the game's
+				// shade), and its normal the way to the open: the sun
+				// lights the crown by its shape, not as a ball. The tangent
+				// kept square to it
+				vec3 tangent = v3(mesh->vertices[i].tangent[0], mesh->vertices[i].tangent[1], mesh->vertices[i].tangent[2]);
+
+				tangent = sub(tangent, scale(open[i], dot(open[i], tangent)));
+				if (dot(tangent, tangent) > 1e-8f)
+				{
+					tangent = normalized(tangent);
+					memcpy(mesh->vertices[i].tangent, &tangent, sizeof(float) * 3);
+				}
+				memcpy(mesh->vertices[i].normal, &open[i], sizeof(float) * 3);
+				mesh->vertices[i].tangent[3] *= CROWN_SHADE_FLOOR + (1.0f - CROWN_SHADE_FLOOR) * sky[i];
+			}
+			else
+			{
+				// (no memory for the grid: by how far in and how low)
+				mesh->vertices[i].tangent[3] *= (1.0f - 0.55f * (1.0f - out)) * (1.0f - 0.15f * (1.0f - up));
+			}
 		}
 	}
 	free(foliage);
+	free(sky);
+	free(open);
 }
 
 // ---------------------------------------------------------------------------
