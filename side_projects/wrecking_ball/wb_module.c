@@ -228,6 +228,46 @@ static void add_beam(making_t *making, wreck_material_t material, const float fr
 	}
 }
 
+// A log from one point to another (heights above the ground)
+static void add_log_between(making_t *making, const float from[3], const float to[3], float radius)
+{
+	float along[3];
+	float side[3] = { 0.0f, 0.0f, 1.0f };
+	float across[3];
+	float length;
+	float rotation[4];
+
+	wb_vector_subtract(to, from, along);
+	length = wb_vector_length(along);
+	for (int k = 0; k < 3; k++)
+	{
+		along[k] /= length;
+	}
+	// (any way square to it: a log is round)
+	if (SDL_fabsf(along[2]) > 0.9f)
+	{
+		side[0] = 1.0f;
+		side[2] = 0.0f;
+	}
+	wb_vector_cross(side, along, across);
+	wb_vector_cross(along, across, side);
+	{
+		float across_length = wb_vector_length(across);
+
+		for (int k = 0; k < 3; k++)
+		{
+			across[k] /= across_length;
+		}
+	}
+	rotation_from_axes(along, across, rotation);
+	{
+		const float size[3] = { length, 2.0f * radius, 2.0f * radius };
+
+		add_piece(making, WB_SHAPE_LOG, WRECK_MATERIAL_WOOD, size, 0.5f * (from[0] + to[0]), 0.5f * (from[1] + to[1]), 0.5f * (from[2] + to[2]),
+			rotation);
+	}
+}
+
 // A log standing upright, from its foot to its top
 static void add_upright_log(making_t *making, float x, float z, float bottom, float top, float radius)
 {
@@ -3282,6 +3322,218 @@ static void add_ladder(making_t *making, float x, float foot_z, float top_z, flo
 	}
 }
 
+// ---------------------------------------------------------------------------
+// The lookout (as the house generator's watchtower, roofed in two slopes):
+// four great posts leaning in a little on stone footings, an X of braces
+// on each face in two tiers (the two of an X one outside the other), a girt
+// between the tiers, a ring of beams under the platform, its boards with a
+// hatch, a ladder up inside through it, a parapet of standing boards on
+// two rails round it, plates on the posts' tops and a shingled roof
+
+#define LOOKOUT_FOOT_HALF 1.42f        // the posts' middles at their feet
+#define LOOKOUT_TOP_HALF 1.24f         // ...and at their tops
+#define LOOKOUT_POST_RADIUS 0.17f
+#define LOOKOUT_FOOTING 0.3f           // the stone footings' height (the posts on them)
+#define LOOKOUT_TIER 2.9f              // the braces' tiers meet here
+#define LOOKOUT_PLATFORM 5.5f          // the platform's boards' top
+#define LOOKOUT_POSTS_TOP 7.9f
+#define LOOKOUT_HATCH_FROM 0.1f       // the hatch's rows: their middles between these (the ladder at its far edge)
+#define LOOKOUT_HATCH_TO 0.9f
+
+// The posts' middles' half way across at a height (they lean in)
+static float lookout_half(float y)
+{
+	float share = (y - LOOKOUT_FOOTING) / (LOOKOUT_POSTS_TOP - LOOKOUT_FOOTING);
+
+	return LOOKOUT_FOOT_HALF + share * (LOOKOUT_TOP_HALF - LOOKOUT_FOOT_HALF);
+}
+
+static void make_lookout(making_t *making)
+{
+	const float r = LOOKOUT_POST_RADIUS;
+	const float board = 0.03f;
+	const float beam_height = 0.2f;
+	const float beam_depth = 0.15f;
+	float beams_top = LOOKOUT_PLATFORM - board;
+	float platform_half = lookout_half(beams_top - 0.5f * beam_height);
+	float plates_top = LOOKOUT_POSTS_TOP + 0.2f;
+	float top_half = LOOKOUT_TOP_HALF;
+	gable_roof_t roof = { 0 };
+
+	// Stone footings and the posts on them
+	for (int corner = 0; corner < 4; corner++)
+	{
+		float sign_x = (corner % 2) != 0 ? 1.0f : -1.0f;
+		float sign_z = corner >= 2 ? 1.0f : -1.0f;
+		const float foot[3] = { sign_x * LOOKOUT_FOOT_HALF, LOOKOUT_FOOTING, sign_z * LOOKOUT_FOOT_HALF };
+		const float head[3] = { sign_x * LOOKOUT_TOP_HALF, LOOKOUT_POSTS_TOP, sign_z * LOOKOUT_TOP_HALF };
+
+		add_box(making, WRECK_MATERIAL_BRICK, 0.6f, LOOKOUT_FOOTING, 0.6f, foot[0], 0.5f * LOOKOUT_FOOTING, foot[2]);
+		add_log_between(making, foot, head, r);
+	}
+	// Each face's two tiers of braces, from a post's middle to the next's
+	// (the second of an X just outside the first), the girt between them
+	for (int face = 0; face < 4; face++)
+	{
+		float along_x = (face % 2) == 0 ? 1.0f : 0.0f;
+		float along_z = (face % 2) == 0 ? 0.0f : 1.0f;
+		float out_sign = face < 2 ? 1.0f : -1.0f;
+		const float out[3] = { along_z * out_sign, 0.0f, along_x * out_sign };
+		const float tiers[3] = { LOOKOUT_FOOTING + 0.25f, LOOKOUT_TIER, beams_top - beam_height - 0.1f };
+
+		for (int tier = 0; tier < 2; tier++)
+		{
+			for (int brace = 0; brace < 2; brace++)
+			{
+				float low_y = tiers[tier];
+				float high_y = tiers[tier + 1];
+				float low_half = lookout_half(low_y);
+				float high_half = lookout_half(high_y);
+				float low_out = low_half + r + 0.03f + brace * 0.06f;
+				float high_out = high_half + r + 0.03f + brace * 0.06f;
+				float sign = brace == 0 ? -1.0f : 1.0f;
+				const float from[3] = { along_x * sign * low_half + out[0] * low_out, low_y, along_z * sign * low_half + out[2] * low_out };
+				const float to[3] = { -along_x * sign * high_half + out[0] * high_out, high_y, -along_z * sign * high_half + out[2] * high_out };
+
+				add_beam(making, WRECK_MATERIAL_WOOD, from, to, 0.12f, 0.06f, out);
+			}
+		}
+		{
+			float half = lookout_half(LOOKOUT_TIER);
+			wall_line_t line = straight_wall((face % 2) == 0 ? 0 : 2, out_sign * half);
+
+			add_wall_box(making, WRECK_MATERIAL_WOOD, line, -half + r, half - r, LOOKOUT_TIER - 0.075f, 0.15f, 0.12f);
+		}
+	}
+	// The ring of beams under the platform between the posts, two joists
+	// either side of the hatch from front to back between them
+	for (int side = -1; side <= 1; side += 2)
+	{
+		add_wall_box(making, WRECK_MATERIAL_WOOD, straight_wall(0, side * platform_half), -platform_half + r, platform_half - r, beams_top - beam_height,
+			beam_height, beam_depth);
+		add_wall_box(making, WRECK_MATERIAL_WOOD, straight_wall(2, side * platform_half), -platform_half + r, platform_half - r, beams_top - beam_height,
+			beam_height, beam_depth);
+	}
+	for (int joist = 0; joist < 4; joist++)
+	{
+		const float joists_x[4] = { -1.0f, -0.4f, 0.4f, 1.0f };
+		float reach = platform_half - 0.5f * beam_depth;
+
+		add_box(making, WRECK_MATERIAL_WOOD, 0.12f, beam_height, 2.0f * reach, joists_x[joist], beams_top - 0.5f * beam_height, 0.0f);
+	}
+	// The boards across the joists, between the posts, out over the ring
+	// front and back; the hatch's rows broken over it (at the back's side)
+	float hatch_edge = 0.0f;
+	{
+		const int rows = 14;
+		float reach_z = platform_half + 0.15f;
+		float row_width = 2.0f * reach_z / rows;
+		float inside = platform_half - r - 0.005f;
+
+		for (int row = 0; row < rows; row++)
+		{
+			float z = -reach_z + (row + 0.5f) * row_width;
+			bool hatch = z > LOOKOUT_HATCH_FROM && z < LOOKOUT_HATCH_TO;
+
+			if (hatch)
+			{
+				hatch_edge = z + 0.5f * row_width;
+				add_box(making, WRECK_MATERIAL_WOOD, inside - 0.35f, board, row_width, -0.5f * (inside + 0.35f), beams_top + 0.5f * board, z);
+				add_box(making, WRECK_MATERIAL_WOOD, inside - 0.35f, board, row_width, 0.5f * (inside + 0.35f), beams_top + 0.5f * board, z);
+			}
+			else
+			{
+				add_box(making, WRECK_MATERIAL_WOOD, 2.0f * inside, board, row_width, 0.0f, beams_top + 0.5f * board, z);
+			}
+		}
+	}
+	// The ladder up inside, from just off the ground to the platform's
+	// boards' top, leaning on the hatch's far edge (a hair into it)
+	{
+		const float side_way[3] = { 1.0f, 0.0f, 0.0f };
+		const float lean = 0.27f;
+		const float foot_y = 0.06f;
+		float head_y = LOOKOUT_PLATFORM - 0.01f;
+		float head_z = hatch_edge - 0.04f + 0.003f;
+		float foot_z = head_z - (head_y - foot_y) * lean;
+		int rungs = (int)SDL_ceilf((head_y - foot_y) / 0.3f);
+
+		for (int stringer = -1; stringer <= 1; stringer += 2)
+		{
+			const float from[3] = { stringer * 0.3f, foot_y, foot_z };
+			const float to[3] = { stringer * 0.3f, head_y, head_z };
+
+			add_beam(making, WRECK_MATERIAL_WOOD, from, to, 0.08f, 0.05f, side_way);
+		}
+		for (int rung = 1; rung < rungs; rung++)
+		{
+			float share = (float)rung / rungs;
+
+			// (through the stringers' middles, a hair into each)
+			add_box(making, WRECK_MATERIAL_WOOD, 0.56f, 0.04f, 0.04f, 0.0f, foot_y + share * (head_y - foot_y), foot_z + share * (head_z - foot_z));
+		}
+	}
+	// The parapet: two rails round outside the posts, standing boards
+	// outside them, side by side
+	{
+		const float rail = 0.08f;          // (not a board: the boards nailed to it as to the posts)
+		const float parapet_height = 1.0f;
+		const float board_width = 0.2f;
+		float rail_line = platform_half + r + 0.5f * rail;
+		float board_line = rail_line + 0.5f * rail + 0.5f * 0.025f;
+		float bottom = beams_top - beam_height;
+
+		for (int side = -1; side <= 1; side += 2)
+		{
+			for (int axis = 0; axis <= 2; axis += 2)
+			{
+				wall_line_t rail_wall = straight_wall(axis, side * rail_line);
+				wall_line_t board_wall = straight_wall(axis, side * board_line);
+				float reach = rail_line + 0.5f * rail;
+				int boards = (int)SDL_ceilf(2.0f * reach / board_width);
+				float width = 2.0f * reach / boards;
+
+				add_wall_box(making, WRECK_MATERIAL_WOOD, rail_wall, axis == 0 ? -reach : -reach + rail, axis == 0 ? reach : reach - rail,
+					bottom + 0.05f, 0.08f, rail);
+				add_wall_box(making, WRECK_MATERIAL_WOOD, rail_wall, axis == 0 ? -reach : -reach + rail, axis == 0 ? reach : reach - rail,
+					LOOKOUT_PLATFORM + parapet_height - 0.12f, 0.08f, rail);
+				for (int b = 0; b < boards; b++)
+				{
+					float from = -reach + b * width;
+
+					add_wall_box(making, WRECK_MATERIAL_WOOD, board_wall, from + 0.004f, from + width - 0.004f, bottom, LOOKOUT_PLATFORM + parapet_height - bottom,
+						0.025f);
+				}
+			}
+		}
+	}
+	// Plates on the posts' tops, front and back, the sides' beams between
+	// them; the roof on them, shingled, its gables boarded
+	for (int side = -1; side <= 1; side += 2)
+	{
+		add_wall_box(making, WRECK_MATERIAL_WOOD, straight_wall(0, side * top_half), -top_half - r, top_half + r, LOOKOUT_POSTS_TOP, 0.2f, 0.2f);
+		add_wall_box(making, WRECK_MATERIAL_WOOD, straight_wall(2, side * top_half), -top_half + 0.1f, top_half - 0.1f, LOOKOUT_POSTS_TOP, 0.2f, 0.2f);
+	}
+	roof.ridge_axis = 0;
+	roof.edge = top_half + 0.1f;
+	roof.walls_top = plates_top;
+	roof.from = -top_half - 0.55f;
+	roof.to = top_half + 0.55f;
+	roof.rafter_count = 4;
+	roof.rafter_from = -top_half - 0.1f;
+	roof.rafter_to = top_half + 0.1f;
+	roof.gable_at = top_half + 0.1f + 0.06f;
+	roof.board_rows = 8;
+	roof.board_material = WRECK_MATERIAL_WOOD;
+	roof.board_thickness = 0.025f;
+	roof.board_pieces = 1;
+	roof.overhang = 0.5f;
+	roof.pitch_degrees = 45.0f;
+	roof.shingle_slopes = true;
+	roof.collar_share = 0.5f;
+	gable_roof(making, &roof);
+}
+
 // A hut on a deck on nine stilts (braced crosswise in its outer faces), a
 // railing round the deck, a ladder up, a little boat beside
 static void make_stilt_house(making_t *making)
@@ -4624,6 +4876,7 @@ static const struct
 	{ "plastered_inn", make_plastered_inn },
 	{ "mill", make_mill },
 	{ "watchtower", make_watchtower },
+	{ "lookout", make_lookout },
 	{ "greenhouse", make_greenhouse },
 	{ "keep", make_keep },
 	{ "church", make_church },
