@@ -625,10 +625,10 @@ static void render_frame(world_t *world, camera_t *camera, const world_render_op
 						{
 							level++;
 						}
-						shadow_map_render_terrain(&world->far_next_view, pass, &world->terrain, world->renderer.vertex_buffer,
-							world->renderer.index_buffer, world->renderer.lod_index_count[level], world->renderer.lod_index_offset[level],
-							world->renderer.height_texture, world->far_shadow_half_side > 0.0f);
+						// (cleared; the terrain over the next frames)
 						SDL_EndGPURenderPass(pass);
+						world->far_next_chunks_made = 0;
+						world->far_next_terrain_level = level;
 						world->far_next_drawing = true;
 						frame_profile_count(FRAME_FAR_NEXT_BEGUN, 1);
 						world->far_next_light = light;
@@ -645,13 +645,31 @@ static void render_frame(world_t *world, camera_t *camera, const world_render_op
 		}
 		else
 		{
-			double share = (world->elapsed_seconds - world->far_next_began_seconds) / (double)draw_seconds;
+			// The first tenth of the time: the terrain, a part of its chunks
+			// a frame; the rest: the objects' draws
+			const double terrain_share = 0.1;
+			double whole_share = (world->elapsed_seconds - world->far_next_began_seconds) / (double)draw_seconds;
+			double share = (whole_share - terrain_share) / (1.0 - terrain_share);
+			int chunk_count = world->terrain.chunks_per_side * world->terrain.chunks_per_side;
+			bool terrain_left = world->far_next_chunks_made < chunk_count;
 			// (how many there are is known after the first part: a few)
-			int wanted = world->far_next_draws_total > 0 ? (int)SDL_ceil(share * (double)world->far_next_draws_total) : 4;
+			int wanted = world->far_next_draws_total > 0 ? (int)SDL_ceil(SDL_max(share, 0.0) * (double)world->far_next_draws_total) : 4;
 			int count = SDL_max(wanted - world->far_next_draws_made, 1);
 			SDL_GPURenderPass *pass = shadow_map_begin_next_map(&world->shadow, &world->far_next_view, false);
 
-			if (pass != NULL)
+			if (pass != NULL && terrain_left)
+			{
+				int level = world->far_next_terrain_level;
+				int chunks_wanted = (int)SDL_ceil(SDL_min(whole_share / terrain_share, 1.0) * (double)chunk_count);
+				int chunks = SDL_max(chunks_wanted - world->far_next_chunks_made, SDL_max(chunk_count / 64, 1));
+
+				shadow_map_render_terrain_part(&world->far_next_view, pass, &world->terrain, world->renderer.vertex_buffer,
+					world->renderer.index_buffer, world->renderer.lod_index_count[level], world->renderer.lod_index_offset[level],
+					world->renderer.height_texture, world->far_shadow_half_side > 0.0f, world->far_next_chunks_made, chunks);
+				SDL_EndGPURenderPass(pass);
+				world->far_next_chunks_made += chunks;
+			}
+			else if (pass != NULL)
 			{
 				world->far_next_draws_total = objects_render_shadow_far(&world->objects, pass, world->far_next_draws_made, count);
 				SDL_EndGPURenderPass(pass);
@@ -659,7 +677,7 @@ static void render_frame(world_t *world, camera_t *camera, const world_render_op
 				frame_profile_count(FRAME_FAR_NEXT_DRAWS, SDL_min(count, SDL_max(world->far_next_draws_total - world->far_next_draws_made, 0)));
 				world->far_next_draws_made += count;
 			}
-			if (pass == NULL || world->far_next_draws_made >= world->far_next_draws_total)
+			if (pass == NULL || (!terrain_left && world->far_next_draws_made >= world->far_next_draws_total))
 			{
 				if (pass != NULL)
 				{

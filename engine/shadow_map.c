@@ -604,6 +604,14 @@ static void draw_chunk_run(SDL_GPURenderPass *pass, const terrain_t *terrain, in
 void shadow_map_render_terrain(shadow_map_t *shadow, SDL_GPURenderPass *pass, const terrain_t *terrain, SDL_GPUBuffer *chunk_vertex_buffer,
 	SDL_GPUBuffer *chunk_index_buffer, int chunk_index_count, int first_index, SDL_GPUTexture *height_texture, bool cull)
 {
+	shadow_map_render_terrain_part(shadow, pass, terrain, chunk_vertex_buffer, chunk_index_buffer, chunk_index_count, first_index, height_texture,
+		cull, 0, terrain->chunks_per_side * terrain->chunks_per_side);
+}
+
+void shadow_map_render_terrain_part(shadow_map_t *shadow, SDL_GPURenderPass *pass, const terrain_t *terrain, SDL_GPUBuffer *chunk_vertex_buffer,
+	SDL_GPUBuffer *chunk_index_buffer, int chunk_index_count, int first_index, SDL_GPUTexture *height_texture, bool cull, int first_chunk,
+	int chunks)
+{
 	frustum_t frustum = frustum_from_matrix(shadow->light_view_projection);
 	float chunk_extent = (float)TERRAIN_CHUNK_SIZE * terrain->cell_size_meters;
 	SDL_GPUBufferBinding vertex_binding = { chunk_vertex_buffer, 0 };
@@ -612,8 +620,15 @@ void shadow_map_render_terrain(shadow_map_t *shadow, SDL_GPURenderPass *pass, co
 	int chunk_count = terrain->chunks_per_side * terrain->chunks_per_side;
 	int run_first = 0;
 	int run_count = 0;
+	int last_chunk;
 
 	if (pass == NULL || chunk_vertex_buffer == NULL || height_texture == NULL)
+	{
+		return;
+	}
+	first_chunk = SDL_clamp(first_chunk, 0, chunk_count);
+	last_chunk = SDL_clamp(first_chunk + SDL_max(chunks, 0), first_chunk, chunk_count);
+	if (last_chunk <= first_chunk)
 	{
 		return;
 	}
@@ -623,10 +638,10 @@ void shadow_map_render_terrain(shadow_map_t *shadow, SDL_GPURenderPass *pass, co
 	SDL_BindGPUVertexSamplers(pass, 0, &height_binding, 1);
 	if (!cull)
 	{
-		draw_chunk_run(pass, terrain, 0, chunk_count, chunk_index_count, first_index);
+		draw_chunk_run(pass, terrain, first_chunk, last_chunk - first_chunk, chunk_index_count, first_index);
 		return;
 	}
-	for (int index = 0; index < chunk_count; index++)
+	for (int index = first_chunk; index < last_chunk; index++)
 	{
 		const terrain_chunk_t *terrain_chunk = &terrain->chunks[index];
 		int chunk_x = index % terrain->chunks_per_side;

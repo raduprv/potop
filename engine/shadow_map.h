@@ -148,6 +148,11 @@ void shadow_map_end(shadow_map_t *shadow, SDL_GPURenderPass *pass);
 // square. The moving layer is then to be drawn again, all of it
 // (shadow_map_begin_moving: over the copy as it is)
 SDL_GPURenderPass *shadow_map_begin_next_still(shadow_map_t *shadow, const shadow_map_t *view, bool clear);
+// shadow_map_render_terrain's, of the chunks from first_chunk on, chunks of
+// them (as they are numbered, row after row): the terrain a part a frame
+void shadow_map_render_terrain_part(shadow_map_t *shadow, SDL_GPURenderPass *pass, const terrain_t *terrain, SDL_GPUBuffer *chunk_vertex_buffer,
+	SDL_GPUBuffer *chunk_index_buffer, int chunk_index_count, int first_index, SDL_GPUTexture *height_texture, bool cull, int first_chunk,
+	int chunks);
 // A map with no layers (the far one), drawn over several frames while the
 // one there is used: shadow_map_begin_next_map begins a pass into the map
 // to be, with view's matrices (the map's own stay those of what is used);

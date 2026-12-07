@@ -140,6 +140,10 @@ typedef struct
 	bool far_next_drawing;
 	shadow_map_t far_next_view;
 	vec3_t far_next_light;
+	// (the terrain first, a part of its chunks a frame over the first
+	// tenth of the time: how many are drawn, at which level of detail)
+	int far_next_chunks_made;
+	int far_next_terrain_level;
 	int far_next_draws_made;
 	int far_next_draws_total;
 	double far_next_began_seconds;
