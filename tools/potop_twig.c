@@ -12,6 +12,9 @@
 //            the tip into a brush round its bud; a side shoot or two
 //   juniper  a juniper's: a branchy twig, needles in threes, short, sharp,
 //            spreading, each with a pale stripe along it; blue green
+//   corn_leaf  a maize leaf's blade, flat, upright (eight times as tall as
+//            wide: the mesh bends it): narrow foot, widest a third up, a
+//            long point; a broad pale midrib, fine parallel veins
 //
 // It is drawn three times as big and averaged down (the edges smooth), then
 // the color spread out under the clear background (no dark halos when the
@@ -3601,6 +3604,119 @@ static void draw_blade(canvas_t *canvas, float bx, float by, float angle, float 
 	}
 }
 
+// A maize leaf's blade, laid flat, upright: from its foot at the bottom
+// (where it leaves its sheath round the stalk, narrow) widening over the
+// first third, then narrowing in a long point to its tip at the top. A
+// broad pale midrib up its middle, narrowing towards the tip; fine
+// parallel veins either side of it, following the blade's outline (they
+// meet at the tip), every few a stronger one; its rim a little yellower,
+// rippled (the wavy margin, flat here: the mesh bends it); the green a
+// little uneven, a few faint pale specks. Its own colors, no light baked in
+static void draw_corn_leaf(canvas_t *canvas, random_t *random)
+{
+	const float green[3] = { 0.24f, 0.42f, 0.15f };
+	const float deep[3] = { 0.18f, 0.35f, 0.11f };
+	const float rim_color[3] = { 0.42f, 0.52f, 0.22f };
+	const float midrib_color[3] = { 0.80f, 0.86f, 0.55f };
+	const float vein_color[3] = { 0.36f, 0.54f, 0.24f };
+	float s = canvas->scale;
+	float foot_y = canvas->tall - 0.01f;
+	float length = canvas->tall - 0.03f;
+	float half_width = 0.46f;
+	float noise_x = random_range(random, 0.0f, 500.0f);
+	float noise_y = random_range(random, 0.0f, 500.0f);
+	float lean = random_range(random, -0.02f, 0.02f);
+	int veins = 11 + (int)(random_float(random) * 3.0f);
+
+	for (int y = 0; y < canvas->height; y++)
+	{
+		float t = (foot_y - ((float)y + 0.5f) / s) / length;
+		// The outline: narrow at the foot, widest a third up, then a long
+		// point (a little convex, as the leaf is)
+		float width;
+		float midrib;
+		float middle;
+
+		if (t < 0.0f || t > 1.0f)
+		{
+			continue;
+		}
+		width = half_width * (0.3f + 0.7f * sinf(PI_F * 0.5f * fminf(t / 0.3f, 1.0f))) * powf(fmaxf(1.0f - fmaxf(t - 0.3f, 0.0f) / 0.7f, 0.0f), 0.75f);
+		midrib = half_width * (0.075f * powf(1.0f - t, 0.8f) + 0.008f);
+		middle = 0.5f + lean * t * t;
+		for (int x = 0; x < canvas->width; x++)
+		{
+			float v = ((float)x + 0.5f) / s - middle;
+			float across = fabsf(v) / fmaxf(width, 1e-5f);
+			float coverage = clampf((width - fabsf(v)) * s + 0.5f, 0.0f, 1.0f);
+			float color[3];
+			float *pixel;
+			float blotch;
+			float grain;
+			float ripple;
+			float vein_line;
+			float strong_line;
+			float on_midrib;
+			float speck;
+
+			if (coverage <= 0.0f)
+			{
+				continue;
+			}
+			// (the noise in the picture's own pixels: the same however big)
+			blotch = value_noise(noise_x + (float)x / (s * 0.08f), noise_y + (float)y / (s * 0.3f));
+			grain = value_noise(noise_x + (float)x / (s * 0.006f), noise_y + (float)y / (s * 0.03f));
+			// The veins: lines at even shares of the half width, so they run
+			// along the outline; every fourth stronger
+			{
+				float place = (fabsf(v) - midrib) / fmaxf(width - midrib, 1e-5f) * (float)veins * 4.0f;
+				float near_line = fabsf(place - floorf(place + 0.5f));
+				float strong = fabsf(place * 0.25f - floorf(place * 0.25f + 0.5f));
+				// (a line about a pixel and a half wide, whatever the share)
+				float pixels_a_share = (width - midrib) * s / ((float)veins * 4.0f);
+
+				vein_line = 1.0f - smooth_step(0.4f / fmaxf(pixels_a_share, 1.0f), 1.2f / fmaxf(pixels_a_share, 1.0f), near_line);
+				strong_line = 1.0f - smooth_step(0.6f / fmaxf(pixels_a_share * 4.0f, 1.0f), 2.0f / fmaxf(pixels_a_share * 4.0f, 1.0f), strong);
+				vein_line *= fabsf(v) > midrib ? 1.0f : 0.0f;
+				strong_line *= fabsf(v) > midrib ? 1.0f : 0.0f;
+			}
+			// The rippled margin: bands across it near the rim, lighter and
+			// darker
+			ripple = sinf(t * 140.0f + blotch * 3.0f) * smooth_step(0.6f, 1.0f, across);
+			on_midrib = 1.0f - smooth_step(midrib * 0.75f, midrib * 1.05f, fabsf(v));
+			speck = smooth_step(0.9f, 0.94f, value_noise(noise_x * 1.7f + (float)x / (s * 0.012f), noise_y * 1.3f + (float)y / (s * 0.012f)))
+				* (1.0f - on_midrib);
+			for (int k = 0; k < 3; k++)
+			{
+				color[k] = mixf(deep[k], green[k], 0.4f + 0.6f * blotch);
+				// (paler towards the rim and the foot, a little)
+				color[k] = mixf(color[k], rim_color[k], smooth_step(0.75f, 1.0f, across) * 0.6f + smooth_step(0.12f, 0.0f, t) * 0.3f);
+				color[k] = mixf(color[k], vein_color[k], vein_line * 0.16f + strong_line * 0.32f);
+				color[k] *= 1.0f + (grain - 0.5f) * 0.12f + ripple * 0.07f;
+				// (the midrib whitest along its middle, greener to its sides)
+				color[k] = mixf(color[k], mixf(midrib_color[k], vein_color[k] * 1.4f, smooth_step(0.2f, 1.0f, fabsf(v) / midrib) * 0.6f)
+					* (0.94f + 0.06f * grain), on_midrib);
+				color[k] = mixf(color[k], rim_color[k] * 1.2f, speck * 0.25f);
+			}
+			// (the midrib's edges a little shadowed: it stands out of the blade)
+			{
+				float edge = smooth_step(midrib * 0.6f, midrib, fabsf(v)) * (1.0f - smooth_step(midrib, midrib * 1.5f, fabsf(v)));
+
+				for (int k = 0; k < 3; k++)
+				{
+					color[k] *= 1.0f - 0.18f * edge;
+				}
+			}
+			pixel = &canvas->pixels[((size_t)y * (size_t)canvas->width + (size_t)x) * 4];
+			for (int k = 0; k < 3; k++)
+			{
+				pixel[k] = color[k] * coverage + pixel[k] * (1.0f - coverage);
+			}
+			pixel[3] = coverage + pixel[3] * (1.0f - coverage);
+		}
+	}
+}
+
 // A cubic curve's point and heading (radians, 0 up the picture)
 static void cubic_at(const float points[4][2], float t, float *x, float *y, float *heading)
 {
@@ -4053,12 +4169,12 @@ int main(int argument_count, char **arguments)
 	}
 	if (kind == NULL || path == NULL || width < 16 || width > 4096)
 	{
-		fprintf(stderr, "Usage: potop_twig [--width W] [--seed N] pine|pine_brush|pine_rosette|pine_needles|spruce|juniper|juniper_spread|juniper_awl|bald_cypress|thuja|cranberry|cranberry_leaves|blueberry_leaves|berry_skin|blueberry_skin|fern|fern_lobed OUT.png\n");
+		fprintf(stderr, "Usage: potop_twig [--width W] [--seed N] pine|pine_brush|pine_rosette|pine_needles|spruce|juniper|juniper_spread|juniper_awl|bald_cypress|thuja|cranberry|cranberry_leaves|blueberry_leaves|berry_skin|blueberry_skin|fern|fern_lobed|corn_leaf OUT.png\n");
 		return 1;
 	}
 	// (as tall as the kind's twig is: the pine's branch tip square,
 	// the juniper's twig twice as tall as wide)
-	canvas.tall = strcmp(kind, "pine") == 0 ? 1.75f : (strcmp(kind, "pine_needles") == 0 ? 4.5f : (strcmp(kind, "berry_skin") == 0 || strcmp(kind, "blueberry_skin") == 0 ? 0.5f : 2.0f));
+	canvas.tall = strcmp(kind, "corn_leaf") == 0 ? 8.0f : strcmp(kind, "pine") == 0 ? 1.75f : (strcmp(kind, "pine_needles") == 0 ? 4.5f : (strcmp(kind, "berry_skin") == 0 || strcmp(kind, "blueberry_skin") == 0 ? 0.5f : 2.0f));
 	canvas.width = width * SUPERSAMPLE;
 	canvas.height = (int)lroundf((float)width * canvas.tall) * SUPERSAMPLE;
 	canvas.scale = (float)canvas.width;
@@ -4133,9 +4249,13 @@ int main(int argument_count, char **arguments)
 	{
 		draw_fern_narrow(&canvas, &random);
 	}
+	else if (strcmp(kind, "corn_leaf") == 0)
+	{
+		draw_corn_leaf(&canvas, &random);
+	}
 	else
 	{
-		fprintf(stderr, "potop_twig: no kind '%s' (pine, pine_brush, pine_rosette, pine_needles, spruce, juniper, juniper_spread, juniper_awl, bald_cypress, thuja, cranberry, cranberry_leaves, blueberry_leaves, berry_skin, blueberry_skin, fern, fern_lobed)\n", kind);
+		fprintf(stderr, "potop_twig: no kind '%s' (pine, pine_brush, pine_rosette, pine_needles, spruce, juniper, juniper_spread, juniper_awl, bald_cypress, thuja, cranberry, cranberry_leaves, blueberry_leaves, berry_skin, blueberry_skin, fern, fern_lobed, corn_leaf)\n", kind);
 		free(canvas.pixels);
 		return 1;
 	}
