@@ -3555,6 +3555,8 @@ static void make_lookout(making_t *making)
 #define DESERT_BEAM_SPACING 0.55f
 #define DESERT_BOARD 0.03f
 #define DESERT_EARTH 0.08f
+#define DESERT_STAIRS_HEAD_FROM -2.45f // the parapet's gap at the stairs' head (z), the landing beside it
+#define DESERT_STAIRS_HEAD_TO -1.45f
 
 // A window's shutters, open: two leaves flat on the wall's face outside
 // either side of it (on its plaster, a hair off the blocks behind)
@@ -3761,7 +3763,7 @@ static void make_desert_house(making_t *making)
 	{
 		const float parapet = 0.3f;
 		const float course_height = 0.25f;
-		const opening_t stairs_head[1] = { { -2.4f, -1.4f, roof_top, roof_top + 2.0f * course_height } };
+		const opening_t stairs_head[1] = { { DESERT_STAIRS_HEAD_FROM, DESERT_STAIRS_HEAD_TO, roof_top, roof_top + 2.0f * course_height } };
 		const float spouts_x[2] = { 1.2f, 2.6f };
 		// (the spouts' ways out through the first course, a lintel over each)
 		const opening_t spout_holes[2] = { { spouts_x[0] - 0.07f, spouts_x[0] + 0.07f, roof_top, roof_top + course_height },
@@ -3797,20 +3799,25 @@ static void make_desert_house(making_t *making)
 			roof_top + 2.0f * course_height, stairs_head, 1);
 	}
 	// The stairs up the east wall's outside, from the front to the back:
-	// blocks each from the ground to its tread, the top one at the roof's
+	// blocks each from the ground to its tread, the top one a landing at the
+	// roof's height alongside the parapet's gap (DESERT_STAIRS_HEAD_*)
 	{
 		const int steps = 16;
 		float rise = roof_top / steps;
 		const float run = 0.28f;
 		const float width = 0.9f;
 		float inner_x = DESERT_HALF_X + 0.0125f + 0.002f;
+		float landing = DESERT_STAIRS_HEAD_TO - DESERT_STAIRS_HEAD_FROM;
 
 		for (int step = 0; step < steps; step++)
 		{
 			float top = (step + 1) * rise;
-			float z = DESERT_HALF_Z - 0.5f * run - step * run;
+			bool last = step == steps - 1;
+			float depth = last ? landing : run;
+			float z = last ? 0.5f * (DESERT_STAIRS_HEAD_FROM + DESERT_STAIRS_HEAD_TO)
+				: DESERT_STAIRS_HEAD_TO + (steps - 2 - step) * run + 0.5f * run;
 
-			add_box(making, WRECK_MATERIAL_BRICK, width, top, run - 0.004f, inner_x + 0.5f * width, 0.5f * top, z);
+			add_box(making, WRECK_MATERIAL_BRICK, width, top, depth - 0.004f, inner_x + 0.5f * width, 0.5f * top, z);
 		}
 	}
 	// Plaster: the walls' outsides (under the roof's edge, the beams' ends
