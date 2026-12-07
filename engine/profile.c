@@ -308,8 +308,10 @@ void frame_profile_finish(void)
 			frame_profile.spikes_logged_this_second = 0;
 			write_held(now);
 		}
-		// Long stalls (a window dragged, loading a map) are not stutters
-		if (frame_profile.usual_milliseconds > 0.0 && milliseconds < 250.0 && milliseconds >= stutter_floor_milliseconds
+		// (however long: a stall of a quarter of a second was left out
+		// once, as a window dragged or a map loading; so were the ones
+		// that mattered most)
+		if (frame_profile.usual_milliseconds > 0.0 && milliseconds >= stutter_floor_milliseconds
 			&& milliseconds > frame_profile.usual_milliseconds * SPIKE_FACTOR
 			&& milliseconds > frame_profile.usual_milliseconds + SPIKE_EXTRA_MILLISECONDS)
 		{

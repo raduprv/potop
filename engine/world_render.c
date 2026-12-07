@@ -538,6 +538,12 @@ static void render_frame(world_t *world, camera_t *camera, const world_render_op
 	}
 	// (the turning ones, a windmill's sails, to where the clock has them)
 	objects_update_spin(&world->objects, world->elapsed_seconds);
+	// (drawn again every so often, asked for: to see what it costs)
+	if (world->settings->render.debug_far_shadow_every_seconds > 0.0f
+		&& world->elapsed_seconds - world->last_shadow_render_seconds >= (double)world->settings->render.debug_far_shadow_every_seconds)
+	{
+		world->shadow.needs_render = true;
+	}
 	if (world->shadow.needs_render && !(world->far_shadow_off || world->settings->render.debug_far_shadow_off)
 		&& (world->elapsed_seconds - world->last_shadow_render_seconds >= world->lit_render.shadow_update_interval_seconds
 			|| world->last_shadow_render_seconds == 0.0))

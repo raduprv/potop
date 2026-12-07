@@ -399,6 +399,9 @@ typedef struct
 	// The far shadow map's texels pinned to the ground (shadow_map.h's
 	// shadow_map_update_projection_pinned); false: seen from the sun
 	bool far_shadow_pinned;
+	// The far shadow map drawn again every so many seconds, whatever the
+	// sun did (to see what drawing it costs; 0: only when it must be)
+	float debug_far_shadow_every_seconds;
 	bool debug_far_shadow_no_plants; // the far shadow map drawn without the plants (trees, bushes, grass, crops: the Debug tab)
 	int32_t water_debug;           // parts of the water's surface left out, to tell what costs (water_surface.glsl's WATER_DEBUG_ bits)
 	int32_t debug_water_ripples;   // the water's ripples shown in colors (the Debug tab): 0 off, 1 slope, 2 normal, 3 variance, 4 glint alone
