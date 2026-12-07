@@ -614,7 +614,8 @@ void wreck_skin_poses(const wreck_model_t *model, float (*poses)[8])
 		poses[p][0] = frame.p.x;
 		poses[p][1] = frame.p.y;
 		poses[p][2] = frame.p.z;
-		poses[p][3] = 1.0f;
+		// (there: 1 standing, 2 come loose, no wind on it as the plant it was)
+		poses[p][3] = model->groups[piece->group].anchored ? 1.0f : 2.0f;
 		poses[p][4] = frame.q.v.x;
 		poses[p][5] = frame.q.v.y;
 		poses[p][6] = frame.q.v.z;

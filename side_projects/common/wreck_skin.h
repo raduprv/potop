@@ -93,7 +93,8 @@ bool wreck_skin_rebind(wreck_skin_t *skin, const wreck_model_t *model);
 bool wreck_skin_split(wreck_skin_t *skin, const wreck_model_t *model, bool rebound);
 
 // Each of the model's pieces' place for the skin's vertices: its body's
-// position (x y z), 1 if it is there (0: crushed or gone: its vertices not
+// position (x y z), 1 if it is there and stands, 2 if it is there come
+// loose (no wind on it), 0 if not (crushed or gone: its vertices not
 // drawn), then its body's turn (x y z w)
 void wreck_skin_poses(const wreck_model_t *model, float (*poses)[8]);
 

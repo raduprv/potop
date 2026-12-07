@@ -223,7 +223,8 @@ void main()
 	vec3 turned_normal = rotate(piece_turn, model_normal);
 
 	world_position = piece_place.xyz + rotate(piece_turn, turned);
-	world_position += model_piece == 0xfffffffeu ? vec3(0.0) : wind_offset(wind.w, position);
+	// (no wind on what came loose: pieces' w 2)
+	world_position += model_piece == 0xfffffffeu || piece_place.w > 1.5 ? vec3(0.0) : wind_offset(wind.w, position);
 	world_normal = turned_normal;
 	sky_light = sky_light_at(world_position, world_position.y - instance_placement.y, turned_normal);
 	world_tangent = vec4(rotate(piece_turn, model_tangent.xyz), model_tangent.w);
