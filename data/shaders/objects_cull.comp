@@ -384,8 +384,12 @@ bool visible(uint slot, out uint model, out float fade, out bool impostor, out u
 	}
 	// The far shadow map: a plant as its impostor (its picture from the
 	// sun's side, impostor_shadow.vert: two triangles, not its mesh), from
-	// debug.z - 1 meters from the eye on (0: none)
-	else if (debug.z > 0.0 && (cell_word & FLAG_TUMBLES) == 0u && models[MODEL_WORDS * model + 4u].w < 0.0)
+	// debug.z - 1 meters from the eye on (0: none). A plant's (-1 there), or
+	// what is leaves for the most part (the share of its triangles in cut
+	// out materials: a tree that is no plant to the engine, thousands of
+	// triangles each at its one level); not a house with a cut out window
+	else if (debug.z > 0.0 && (cell_word & FLAG_TUMBLES) == 0u
+		&& (models[MODEL_WORDS * model + 4u].w < 0.0 || models[MODEL_WORDS * model + 4u].w >= 0.5))
 	{
 		float impostor_radius = models[MODEL_WORDS * model + 1u].w * placement.w;
 
