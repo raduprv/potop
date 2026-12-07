@@ -40,6 +40,7 @@ layout(location = 12) out float haze;                    // how much the haze hi
 layout(location = 11) flat out vec4 sky_light;          // at its middle: the light sent back (rgb, onto a face up), the sky seen (a)
 layout(location = 13) flat out vec2 picture_grid;        // pictures across, down the atlas
 layout(location = 14) flat out int picture_layer;        // its layer in its kind's arrays (a plant's: leafy below 0)
+layout(location = 15) flat out vec4 crown_ball;          // its sphere's middle (world), w: how wide what is in it stands (meters, from the middle): impostor.frag's crown_sun_at
 
 vec4 conjugate(vec4 quaternion)
 {
@@ -96,6 +97,8 @@ void main()
 		wide = min(1.1, 1.1 * (across * 1.15 + 0.04));
 	}
 	world_position = center + (corner.x * wide * right + corner.y * 1.1 * up) * radius;
+	// (a tall tree's crown is as high as its sphere, a part of it wide)
+	crown_ball = vec4(center, radius * (across > 0.0 ? clamp(across, 0.2, 1.0) : 1.0));
 
 	// The eye and the corner in the model's axes, in sphere radii
 	{

@@ -48,6 +48,7 @@ layout(location = 12) in float haze;                     // impostor.vert's haze
 layout(location = 11) flat in vec4 sky_light;           // impostor.vert's: the light sent back (rgb), the sky seen (a)
 layout(location = 13) flat in vec2 picture_grid;         // impostor.vert
 layout(location = 14) flat in int picture_layer;
+layout(location = 15) flat in vec4 crown_ball;          // impostor.vert's: the sphere's middle, how wide what is in it stands
 
 layout(std140, set = UNIFORM_SET, binding = 1) uniform impostor_draw_block
 {
@@ -81,6 +82,23 @@ vec3 surroundings(vec3 direction)
 	return mix(ground_bounce, sky_color, direction.y * 0.5 + 0.5) * ambient_intensity;
 }
 
+// The sun left at a point of a plant by its own crown (plant.vert's
+// crown_sun_at, which see): the crown a ball there, its place in it the
+// leaf's own count; here the ball is the pictures' sphere, as high as it and
+// as wide as what stands in it, and the place the point's own. The models
+// have it, so the impostors must: the crowns' far sides lit up where the one
+// turned into the other
+float crown_sun_at(vec3 position, vec3 towards_sun)
+{
+	vec3 place = (position - crown_ball.xyz) / vec3(crown_ball.w, toward_eye.w, crown_ball.w);
+
+	place /= max(length(place), 1.0);
+
+	float along = dot(place, towards_sun);
+	float through_crown = -along + sqrt(max(along * along + 1.0 - dot(place, place), 0.0));
+
+	return exp(-leaf_light.w * through_crown);
+}
 
 float dither_threshold()
 {
@@ -187,6 +205,12 @@ void main()
 	// model, looked wrong between the two)
 	float sun_seen = plant ? sun_visibility_far(shadow_position) : sun_visibility(shadow_position, near_shadow_position);
 	float shadowed = mix(sun_seen, mix(1.0, sun_visibility_far(shadow_position), 0.7), leaf) * cloud_light(position, sun_direction);
+
+	// (a plant's leaves alone, as plant.frag has it: not its bark)
+	if (plant && leaf_light.w > 0.0)
+	{
+		shadowed *= mix(1.0, crown_sun_at(position, sun_direction), leaf);
+	}
 	// The sun through the leaves, seen against it (plant.frag's), yellower
 	// than what it lights
 	float through = pow(max(dot(-normalize(eye_position - position), sun_direction), 0.0), leaf_light.y) * leaf_light.z * leaf;
