@@ -3751,13 +3751,15 @@ static void draw_corn_leaf(canvas_t *canvas, random_t *random)
 // smaller and drier at its tip; a pale green shank at the foot
 static void draw_corn_cob(canvas_t *canvas, random_t *random)
 {
-	const float kernel_color[3] = { 0.93f, 0.68f, 0.13f };
-	const float kernel_top[3] = { 1.0f, 0.84f, 0.33f };
-	const float kernel_gap[3] = { 0.6f, 0.4f, 0.08f };
-	const float kernel_dry[3] = { 0.72f, 0.55f, 0.26f };
-	const float husk_color[3] = { 0.42f, 0.6f, 0.24f };
-	const float husk_pale[3] = { 0.72f, 0.8f, 0.48f };
-	const float shank_color[3] = { 0.62f, 0.72f, 0.4f };
+	const float kernel_color[3] = { 0.96f, 0.66f, 0.1f };
+	const float kernel_top[3] = { 1.0f, 0.82f, 0.28f };
+	const float kernel_gap[3] = { 0.78f, 0.5f, 0.08f };
+	const float kernel_dry[3] = { 0.7f, 0.52f, 0.25f };
+	const float husk_color[3] = { 0.36f, 0.56f, 0.2f };
+	const float husk_inner[3] = { 0.6f, 0.74f, 0.36f };
+	const float husk_pale[3] = { 0.82f, 0.88f, 0.6f };
+	const float shank_color[3] = { 0.66f, 0.78f, 0.42f };
+	const float shank_dry[3] = { 0.62f, 0.5f, 0.3f };
 	float s_scale = canvas->scale;
 	float foot_y = canvas->tall - 0.005f;
 	float length = canvas->tall - 0.01f;
@@ -3797,14 +3799,16 @@ static void draw_corn_cob(canvas_t *canvas, random_t *random)
 			{
 				continue;
 			}
-			if (s < 0.06f)
+			if (s < 0.07f)
 			{
 				// The shank: pale green, ribbed
 				float rib = 0.5f + 0.5f * sinf(across * 9.0f);
 
+				float dried = 0.5f * smooth_step(0.6f, 0.8f, value_noise(noise_x + (float)x / (s_scale * 0.05f), noise_y + (float)y / (s_scale * 0.05f)));
+
 				for (int k = 0; k < 3; k++)
 				{
-					color[k] = shank_color[k] * (0.85f + 0.15f * rib) * (0.9f + 0.2f * grain);
+					color[k] = mixf(shank_color[k], shank_dry[k], dried * 0.8f) * (0.85f + 0.15f * rib) * (0.9f + 0.2f * grain);
 				}
 			}
 			else if (across < open)
@@ -3819,17 +3823,20 @@ static void draw_corn_cob(canvas_t *canvas, random_t *random)
 				// (a rounded block: a superellipse, its edge soft over a pixel
 				// or so of its own size)
 				float column_pixels = half * 0.9f * s_scale * cosf(round_angle) * PI_F / (columns_round * 0.5f) / PI_F;
-				float block = powf(powf(fabsf(in_column) * 2.0f, 4.0f) + powf(fabsf(in_row) * 2.0f, 4.0f), 0.25f);
-				float inside = 1.0f - smooth_step(0.88f - 0.5f / fmaxf(column_pixels, 1.0f), 0.98f, block);
+				float block = powf(powf(fabsf(in_column) * 2.0f, 2.6f) + powf(fabsf(in_row) * 2.0f, 2.6f), 1.0f / 2.6f);
+				float inside = 1.0f - smooth_step(0.86f - 0.5f / fmaxf(column_pixels, 1.0f), 0.98f, block);
 				float dome = 1.0f - block * block;
+				// (a soft shine up and to the left on each: it is glossy)
+				float shine = 1.0f - smooth_step(0.0f, 0.3f, sqrtf((in_column + 0.14f) * (in_column + 0.14f) + (in_row - 0.16f) * (in_row - 0.16f)));
 				float own = hash_unit((int)floorf(column) + 100, (int)floorf(row));
-				float dry = smooth_step(0.88f, 0.99f, s);
+				float dry = smooth_step(0.9f, 0.985f, s);
 
 				for (int k = 0; k < 3; k++)
 				{
-					float kernel = mixf(kernel_color[k], kernel_top[k], clampf(dome, 0.0f, 1.0f) * 0.6f) * (0.9f + 0.18f * own);
+					float kernel = mixf(kernel_color[k], kernel_top[k], clampf(dome, 0.0f, 1.0f) * 0.55f) * (0.92f + 0.14f * own);
 
-					kernel = mixf(kernel, kernel_dry[k], dry * 0.7f);
+					kernel = mixf(kernel, 1.0f, shine * 0.3f * (1.0f - dry));
+					kernel = mixf(kernel, kernel_dry[k], dry * 0.8f);
 					color[k] = mixf(kernel_gap[k], kernel, inside);
 					// (darker towards the cob's sides, as the husk shades them)
 					color[k] *= 1.0f - 0.35f * smooth_step(0.5f, 1.0f, across / fmaxf(open, 1e-3f));
@@ -3840,17 +3847,29 @@ static void draw_corn_cob(canvas_t *canvas, random_t *random)
 				// The husk: its leaves' green, pale streaks along them, their
 				// inner edges (where they part) pale and catching the light;
 				// an inner leaf's edge showing a little further out
-				float edge = 1.0f - smooth_step(0.0f, 0.06f, across - open);
-				float inner_edge = 1.0f - smooth_step(0.0f, 0.025f, fabsf(across - (open + (1.0f - open) * 0.45f)));
-				float streak = value_noise(noise_x * 1.3f + (float)x / (s_scale * 0.006f), noise_y + s * 3.0f);
-				// (shut over the foot: the two sides' leaves meeting in a V)
-				float seam = s < 0.3f ? 1.0f - smooth_step(0.0f, 0.02f, fabsf(v - (s - 0.18f) * 0.4f)) : 0.0f;
+				// Two leaves each side: the inner one (paler, its inside showing)
+				// from where the husk parts out to the outer one's edge,
+				// which slants across, nearer the cob over its foot; the outer
+				// one green, darker, streaked
+				float outer_from = open + (1.0f - open) * (0.35f + 0.25f * smooth_step(0.2f, 0.9f, s)) + 0.04f * sinf(s * 9.0f + (v < 0.0f ? 1.0f : 3.0f));
+				float outer = smooth_step(outer_from - 0.015f, outer_from + 0.015f, across);
+				float edge = 1.0f - smooth_step(0.0f, 0.05f, across - open);
+				float outer_edge = 1.0f - smooth_step(0.0f, 0.04f, across - outer_from);
+				float streak = value_noise(noise_x * 1.3f + (float)x / (s_scale * 0.005f), noise_y + s * 2.0f);
+				float veins = 0.5f + 0.5f * sinf((across * (1.0f + 0.4f * s)) * 60.0f + streak * 2.0f);
+				// (shut over the foot: the two sides' leaves wrapped over each
+				// other, one's edge slanting across the other)
+				float seam = s < 0.32f ? 1.0f - smooth_step(0.0f, 0.012f, fabsf(v - (s - 0.2f) * 0.55f)) : 0.0f;
+				float seam_shade = v > (s - 0.2f) * 0.55f ? 0.12f * (1.0f - smooth_step(0.22f, 0.32f, s)) : 0.0f;
 
 				for (int k = 0; k < 3; k++)
 				{
-					color[k] = husk_color[k] * (0.85f + 0.3f * streak) * (0.92f + 0.12f * grain);
-					color[k] = mixf(color[k], husk_pale[k], edge * 0.7f + inner_edge * 0.35f + smooth_step(0.6f, 1.0f, across) * 0.25f);
-					color[k] *= 1.0f - 0.3f * seam;
+					float inner_color = mixf(husk_inner[k], husk_pale[k], edge * 0.8f) * (0.9f + 0.2f * streak);
+					float outer_color = mixf(husk_color[k], husk_inner[k], outer_edge * 0.6f + smooth_step(0.7f, 1.0f, across) * 0.35f) * (0.82f + 0.3f * streak);
+
+					color[k] = mixf(inner_color, outer_color, outer) * (0.94f + 0.1f * grain) * (0.93f + 0.1f * veins);
+					color[k] = mixf(color[k], husk_pale[k], seam * 0.6f);
+					color[k] *= 1.0f - seam_shade;
 				}
 			}
 			pixel = &canvas->pixels[((size_t)y * (size_t)canvas->width + (size_t)x) * 4];
