@@ -90,6 +90,17 @@ void shadow_map_update_projection(shadow_map_t *shadow, const terrain_t *terrain
 // side; meters): its texels go to that square, while the depth still spans
 // the whole map, so whatever stands between the sun and the square, near or
 // far, casts into it. A square reaching past the map: the whole map
+// The same square, its texels pinned to the ground: the map lies flat over
+// the square (a texel a spot of the ground at the square's middle's
+// height, wherever the sun is), what stands higher or lower slid along
+// the sun's way onto that level, and the depth is the height (top of the
+// map's heights: nearest). A spot of the ground keeps its texel and its
+// depth as the sun moves: only what is high above it or deep below slides,
+// by its height times how much the sun's slant changed. (So parts of the
+// map drawn a little apart in time still agree: world_render.c.) Ground
+// far from that level near the square's edge slides out of the map: lit
+void shadow_map_update_projection_pinned(shadow_map_t *shadow, const terrain_t *terrain, vec3_t sun_direction, float center_x, float center_z,
+	float half_side);
 void shadow_map_update_projection_around(shadow_map_t *shadow, const terrain_t *terrain, vec3_t sun_direction, float center_x, float center_z,
 	float half_side);
 

@@ -521,6 +521,12 @@ static void render_frame(world_t *world, camera_t *camera, const world_render_op
 		{
 			world->near_shadow.needs_render = true;
 		}
+		// (its texels pinned to the ground or not, switched: drawn again)
+		if (world->far_shadow_was_pinned != world->settings->render.far_shadow_pinned)
+		{
+			world->far_shadow_was_pinned = world->settings->render.far_shadow_pinned;
+			world->shadow.needs_render = true;
+		}
 		// (its plants switched on or off: drawn again)
 		if (world->far_shadow_had_plants != !world->settings->render.debug_far_shadow_no_plants)
 		{
@@ -545,8 +551,16 @@ static void render_frame(world_t *world, camera_t *camera, const world_render_op
 		frame_profile_count(FRAME_FAR_SHADOW_FOR_LIGHT, (world->far_shadow_reasons & FAR_SHADOW_FOR_LIGHT) != 0u);
 		frame_profile_count(FRAME_FAR_SHADOW_FOR_CAMERA, (world->far_shadow_reasons & FAR_SHADOW_FOR_CAMERA) != 0u);
 		world->far_shadow_reasons = 0u;
-		shadow_map_update_projection_around(&world->shadow, &world->terrain, terrain_renderer_sun_direction(&world->lit_render),
-			world->far_shadow_center_x, world->far_shadow_center_z, world->far_shadow_half_side);
+		if (world->settings->render.far_shadow_pinned)
+		{
+			shadow_map_update_projection_pinned(&world->shadow, &world->terrain, terrain_renderer_sun_direction(&world->lit_render),
+				world->far_shadow_center_x, world->far_shadow_center_z, world->far_shadow_half_side);
+		}
+		else
+		{
+			shadow_map_update_projection_around(&world->shadow, &world->terrain, terrain_renderer_sun_direction(&world->lit_render),
+				world->far_shadow_center_x, world->far_shadow_center_z, world->far_shadow_half_side);
+		}
 		gpu_timer_begin(&world->gpu_timer, GPU_PASS_SHADOW);
 		world->objects.far_shadow_no_plants = world->settings->render.debug_far_shadow_no_plants;
 		objects_prepare_shadow(&world->objects, &world->shadow, NULL);

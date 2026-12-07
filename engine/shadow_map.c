@@ -159,6 +159,72 @@ void shadow_map_update_projection_around(shadow_map_t *shadow, const terrain_t *
 	shadow->needs_render = true;
 }
 
+// The sun no lower than this over the horizon, for the slide (its sine:
+// about 7 degrees): lower, the map would slide away from under the square
+#define PINNED_LEAST_SUN_HEIGHT 0.12f
+
+void shadow_map_update_projection_pinned(shadow_map_t *shadow, const terrain_t *terrain, vec3_t sun_direction, float center_x, float center_z,
+	float half_side)
+{
+	float extent = (float)terrain->size * terrain->cell_size_meters;
+	float minimum_height = 1e30f;
+	float maximum_height = -1e30f;
+	float square_minimum_x = 0.0f;
+	float square_minimum_z = 0.0f;
+	float square_maximum_x = extent;
+	float square_maximum_z = extent;
+	int chunk_count = terrain->chunks_per_side * terrain->chunks_per_side;
+	float middle_x;
+	float middle_z;
+	float half_x;
+	float half_z;
+	float level;
+	float slide_x;
+	float slide_z;
+	float heights;
+	mat4_t matrix = mat4_identity();
+
+	// (the view, the depths, the extent: as the other way's, for what goes
+	// by them, the near map's own view among them)
+	shadow_map_update_projection_around(shadow, terrain, sun_direction, center_x, center_z, half_side);
+	for (int i = 0; i < chunk_count; i++)
+	{
+		minimum_height = SDL_min(minimum_height, terrain->chunks[i].minimum_height_meters);
+		maximum_height = SDL_max(maximum_height, terrain->chunks[i].maximum_height_meters);
+	}
+	maximum_height += 20.0f;
+	if (half_side > 0.0f && 2.0f * half_side < extent)
+	{
+		square_minimum_x = SDL_max(center_x - half_side, 0.0f);
+		square_minimum_z = SDL_max(center_z - half_side, 0.0f);
+		square_maximum_x = SDL_min(center_x + half_side, extent);
+		square_maximum_z = SDL_min(center_z + half_side, extent);
+	}
+	middle_x = 0.5f * (square_minimum_x + square_maximum_x);
+	middle_z = 0.5f * (square_minimum_z + square_maximum_z);
+	half_x = SDL_max(0.5f * (square_maximum_x - square_minimum_x), 1.0f);
+	half_z = SDL_max(0.5f * (square_maximum_z - square_minimum_z), 1.0f);
+	heights = SDL_max(maximum_height - minimum_height, 1.0f);
+	level = terrain_sample_height_meters(terrain, middle_x, middle_z);
+	sun_direction = vec3_normalize(sun_direction);
+	// A point slides, a meter of height, this far against the sun's way
+	slide_x = sun_direction.x / SDL_max(sun_direction.y, PINNED_LEAST_SUN_HEIGHT);
+	slide_z = sun_direction.z / SDL_max(sun_direction.y, PINNED_LEAST_SUN_HEIGHT);
+	// Across: x - slide_x * (y - level), about the middle, over half the
+	// side; z likewise, turned over (the triangles wound as the other
+	// way's, for the pipelines' culling). Along: the height, the top -1
+	matrix.m[0] = 1.0f / half_x;
+	matrix.m[4] = -slide_x / half_x;
+	matrix.m[12] = (slide_x * level - middle_x) / half_x;
+	matrix.m[5] = slide_z / half_z;
+	matrix.m[9] = -1.0f / half_z;
+	matrix.m[13] = -(slide_z * level - middle_z) / half_z;
+	matrix.m[6] = -2.0f / heights;
+	matrix.m[10] = 0.0f;
+	matrix.m[14] = 1.0f + 2.0f * minimum_height / heights;
+	shadow->light_view_projection = matrix;
+}
+
 void shadow_map_update_near_projection(shadow_map_t *near_shadow, const shadow_map_t *far_shadow, vec3_t center, float extent_meters)
 {
 	vec4_t world_center = { center.x, center.y, center.z, 1.0f };
