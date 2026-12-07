@@ -3629,6 +3629,7 @@ static void draw_corn_leaf(canvas_t *canvas, random_t *random)
 	float noise_y = random_range(random, 0.0f, 500.0f);
 	float lean = random_range(random, -0.02f, 0.02f);
 	int veins = 11 + (int)(random_float(random) * 3.0f);
+	int vein_seed = (int)(random_float(random) * 1000.0f);
 
 	for (int y = 0; y < canvas->height; y++)
 	{
@@ -3685,7 +3686,14 @@ static void draw_corn_leaf(canvas_t *canvas, random_t *random)
 				float pixels_a_slant = (width - midrib) * s / ((float)veins * 0.7f * 0.55f * 0.5f / sqrtf(fmaxf(share, 0.05f)));
 
 				vein_line = 1.0f - smooth_step(0.4f / fmaxf(pixels_a_share, 1.0f), 1.2f / fmaxf(pixels_a_share, 1.0f), near_line);
-				strong_line = 1.0f - smooth_step(0.7f / fmaxf(pixels_a_slant, 1.0f), 1.8f / fmaxf(pixels_a_slant, 1.0f), strong);
+				// (some of them, picked by their number and side, thicker and
+				// paler: the main ones)
+				int slant_number = (int)floorf(slant + 0.5f);
+				float main_vein = hash_unit(slant_number * 7 + vein_seed, v < 0.0f ? 11 : 23) < 0.3f ? 1.0f : 0.0f;
+				float thickness = 1.0f + 1.6f * main_vein;
+
+				strong_line = 1.0f - smooth_step(0.7f * thickness / fmaxf(pixels_a_slant, 1.0f), 1.8f * thickness / fmaxf(pixels_a_slant, 1.0f), strong);
+				strong_line *= 0.8f + 0.45f * main_vein;
 				// (fading out by the rim, where they join it)
 				strong_line *= 1.0f - smooth_step(0.8f, 1.0f, share);
 				vein_line *= fabsf(v) > midrib ? 1.0f : 0.0f;
@@ -3703,7 +3711,7 @@ static void draw_corn_leaf(canvas_t *canvas, random_t *random)
 				// (paler towards the rim and the foot, a little)
 				color[k] = mixf(color[k], rim_color[k], smooth_step(0.75f, 1.0f, across) * 0.6f + smooth_step(0.12f, 0.0f, t) * 0.3f);
 				color[k] = mixf(color[k], vein_color[k], vein_line * 0.28f);
-				color[k] = mixf(color[k], midrib_color[k] * 0.85f, strong_line * 0.45f);
+				color[k] = mixf(color[k], midrib_color[k] * 0.85f, clampf(strong_line * 0.45f, 0.0f, 0.62f));
 				color[k] *= 1.0f + (grain - 0.5f) * 0.12f + ripple * 0.07f;
 				// (the midrib whitest along its middle, greener to its sides)
 				color[k] = mixf(color[k], mixf(midrib_color[k], vein_color[k] * 1.4f, smooth_step(0.2f, 1.0f, fabsf(v) / midrib) * 0.6f)
