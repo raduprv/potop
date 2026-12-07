@@ -48,7 +48,7 @@ typedef struct
 	float temporal_jitter[4];      // xy: the buildings' shift this frame (clip space, times w: the temporal anti-aliasing's); z: 1 multisampled (alpha to coverage: scene_depth.glsl); w: -
 	float view_projection_relative[16]; // camera_t's (depth 0..1): world minus eye_position onto the screen (scene.glsl world_to_clip)
 	float inverse_view_projection_relative[16]; // camera_t's (OpenGL style): back to world minus eye_position (scene.glsl clip_to_eye)
-	float leaf_light[4];           // the sun through the leaves (the render settings' leaf_through, leaf_glow_power, leaf_glow), -
+	float leaf_light[4];           // the sun through the leaves (the render settings' leaf_through, leaf_glow_power, leaf_glow, crown_shade)
 } scene_uniforms_t;
 
 void scene_uniforms_fill(scene_uniforms_t *scene, const camera_t *camera, const terrain_t *terrain, const render_settings_t *settings,

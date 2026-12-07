@@ -38,6 +38,7 @@ void scene_uniforms_fill(scene_uniforms_t *scene, const camera_t *camera, const 
 	scene->leaf_light[0] = SDL_max(settings->leaf_through, 0.0f);
 	scene->leaf_light[1] = SDL_max(settings->leaf_glow_power, 0.25f);
 	scene->leaf_light[2] = SDL_max(settings->leaf_glow, 0.0f);
+	scene->leaf_light[3] = SDL_max(settings->crown_shade, 0.0f);
 	for (int i = 0; i < 3; i++)
 	{
 		scene->sun_color[i] = srgb_to_linear(settings->sun_color[i]) * settings->sun_intensity;

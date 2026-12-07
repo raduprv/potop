@@ -90,16 +90,13 @@ layout(location = 11) out float haze;                   // how much the haze hid
 layout(location = 12) out float crown_sun;
 layout(location = 10) out vec4 sky_light;              // the light the land round sends back (rgb), the sky seen (a): sky_vertex.glsl
 
-// How much foliage the sun's light goes through, a crown's radius of it
-// taking this much (e to the minus): the crown's middle gets a third of
-// the sun, its far side a tenth
-const float CROWN_DENSITY = 1.2;
-// Off: with the shade the plants are grown with now (tools/plant_grow.c's
-// occlude_crown: the sky each leaf sees, its normal towards its open
-// side) on top of it, the plants with dark leaves came out too dark. Kept
-// to try again (the bright rim of a crown lit from behind is its alone)
-const bool CROWN_SUN_ON = false;
-
+// How much foliage the sun's light goes through: a crown's radius of it
+// takes e to the minus leaf_light.w of the sun (scene.glsl; the settings'
+// crown_shade. At 1.2 the crown's middle gets a third of the sun, its far
+// side a tenth; 0: none of this). On top of the shade the plants are grown
+// with (tools/plant_grow.c's occlude_crown) the dark leaved ones came out
+// too dark at 1.2; with none, the leaves' let-through sun had nothing to
+// stop it on a crown's far side
 // The sun left at a leaf by the crown it is in. A leaf lit as if it stood
 // alone has no crown about it: the side turned from the sun came out as
 // bright as the lit one, and a tree was one flat green. The crown is taken
@@ -121,7 +118,7 @@ float crown_sun_at(vec3 crown_normal, float out_in_crown, vec3 towards_sun)
 	float along = dot(place, towards_sun);
 	float through_crown = -along + sqrt(max(along * along + 1.0 - dot(place, place), 0.0));
 
-	return exp(-CROWN_DENSITY * through_crown);
+	return exp(-leaf_light.w * through_crown);
 }
 
 vec3 rotate(vec4 rotation, vec3 vector)
@@ -300,7 +297,7 @@ void main()
 	vec3 looked_up = world_position + turned_normal * 0.05
 		+ (cut_out.x > 0.5 ? sun_direction * (0.6 * plant.w * instance_placement.w) : vec3(0.0));
 
-	crown_sun = CROWN_SUN_ON && cut_out.x > 0.5 ? crown_sun_at(turned_normal, plant_data.w, sun_direction) : 1.0;
+	crown_sun = leaf_light.w > 0.0 && cut_out.x > 0.5 ? crown_sun_at(turned_normal, plant_data.w, sun_direction) : 1.0;
 
 	shadow_position = light_view_projection * vec4(looked_up, 1.0);
 	near_shadow_position = near_light_view_projection * vec4(world_position + turned_normal * 0.05, 1.0);

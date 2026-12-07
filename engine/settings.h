@@ -367,6 +367,10 @@ typedef struct
 	float leaf_through;
 	float leaf_glow_power;
 	float leaf_glow;
+	// How much of the sun a crown's own foliage takes on the way to a leaf
+	// (plant.vert's crown_sun_at: the crown a ball, the light's way
+	// through it; 0: none)
+	float crown_shade;
 	float roof_lightness;
 	float roof_fade;
 	float roof_warmth;
