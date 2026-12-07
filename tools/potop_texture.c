@@ -68,6 +68,11 @@
 //           out of it): the kiln's red, patches burnt darker or fired pale,
 //           the sand's grain, pinholes, a faint white bloom of lime and soot
 //           in the low places (and NAME_height.png, NAME_arm.png)
+//   slate   a riven roof slate's face (each slate cuts its piece out of
+//           it): flat but for shallow steps where a layer broke off, their
+//           edges paler, a faint grain, blue gray going green or purple in
+//           patches, weathered duller, rusty pyrite specks, pale lichen
+//           (--moss) (and NAME_height.png, NAME_arm.png)
 //   bark_pine  a pine's bark, wrapping round a trunk: long plates up it
 //           parted by a net of khaki furrows, their faces of thin flakes,
 //           weathered mauve gray, flaked off in long patches to the rusty
@@ -6550,6 +6555,72 @@ static bool make_terracotta(const texture_settings_t *settings, field_t *field)
 }
 
 // ---------------------------------------------------------------------------
+// Slate: a riven roof slate's face (each slate cuts its piece out of it):
+// split along its cleavage, so flat but for shallow steps where a layer
+// broke off short (their edges paler, fresher), a faint grain along it
+// (down the picture), its blue gray going green or purple in patches,
+// weathered duller in others, a few rusty specks of pyrite and pale
+// crusts of lichen (--moss)
+
+static bool make_slate(const texture_settings_t *settings, field_t *field)
+{
+	int size = field->size;
+	float pixel_meters = field->meters / (float)size;
+	float lichen_amount = settings->moss >= 0.0f ? settings->moss : 0.3f;
+
+#pragma omp parallel for schedule(dynamic, 8)
+	for (int y = 0; y < size; y++)
+	{
+		for (int x = 0; x < size; x++)
+		{
+			int index = y * size + x;
+			float u = ((float)x + 0.5f) / (float)size;
+			float v = ((float)y + 0.5f) / (float)size;
+			// (the layers: a wavy field across the grain, cut in levels)
+			float layers = stretched_noise(u, v, 2, 9, 3, 91u) * 2.4f + tiling_fractal(u, v, 4, 3, 0.5f, 92u) * 0.5f;
+			float level = floorf(layers * 2.5f);
+			float into = layers * 2.5f - level;
+			float rise = smooth_step(0.0f, 0.14f, into);
+			float edge = smooth_step(0.0f, 0.07f, into) * (1.0f - smooth_step(0.07f, 0.3f, into));
+			float grain = staggered_noise(u, v, 6, 128, 2, 93u);
+			float fine = tiling_fractal(u, v, 37, 3, 0.6f, 94u);
+			float tint = tiling_fractal(u, v, 3, 3, 0.5f, 95u);
+			float weathered = smooth_step(0.5f, 0.8f, 0.5f + 0.5f * tiling_fractal(u, v, 6, 4, 0.55f, 96u));
+			float speck = smooth_step(0.95f, 0.975f, 0.5f + 0.5f * tiling_noise(u, v, 300, 1, 97u))
+				* smooth_step(0.7f, 0.85f, 0.5f + 0.5f * tiling_fractal(u, v, 4, 2, 0.5f, 98u));
+			float lichen_shape = 0.5f + 0.5f * tiling_fractal(u, v, 7, 5, 0.6f, 99u);
+			float lichen = smooth_step(0.74f - 0.2f * lichen_amount, 0.77f - 0.2f * lichen_amount, lichen_shape) * (lichen_amount > 0.0f ? 1.0f : 0.0f);
+			float level_tone = (hash_unit((int)level + 64, 7, 100u) - 0.5f) * 0.08f;
+			const float blue[3] = { 0.27f, 0.3f, 0.34f };
+			const float green[3] = { 0.29f, 0.33f, 0.3f };
+			const float purple[3] = { 0.295f, 0.285f, 0.33f };
+			const float dull[3] = { 0.42f, 0.43f, 0.44f };
+			const float rust[3] = { 0.42f, 0.3f, 0.19f };
+			const float crust[3] = { 0.55f, 0.58f, 0.52f };
+
+			for (int k = 0; k < 3; k++)
+			{
+				float color = tint > 0.0f ? mix_float(blue[k], green[k], smooth_step(0.1f, 0.6f, tint)) : mix_float(blue[k], purple[k], smooth_step(0.1f, 0.6f, -tint));
+
+				color *= 1.0f + level_tone + grain * 0.03f + fine * 0.05f + edge * 0.14f;
+				color = mix_float(color, dull[k], weathered * 0.35f);
+				color = mix_float(color, rust[k], speck * 0.6f);
+				color = mix_float(color, crust[k] * (0.85f + 0.3f * lichen_shape), lichen * 0.7f);
+				field->color[index * 3 + k] = color;
+			}
+			// (heights in meters: a step a third of a millimeter, the grain
+			// far less, a lichen's crust a fraction over it)
+			field->height[index] = (level - 1.0f + rise) * 0.00035f + into * 0.00008f + grain * 0.00004f + fine * 0.00003f + lichen * 0.0003f;
+			field->roughness[index] = 0.62f + weathered * 0.2f - edge * 0.08f + lichen * 0.25f + speck * 0.1f;
+		}
+	}
+	match_average(field, settings->color);
+	shade_hollows(field, (int)fminf(fmaxf(0.002f / pixel_meters, 2.0f), 8.0f), 0.0003f, 0.35f);
+	bake_light(field, settings->baked_light);
+	return true;
+}
+
+// ---------------------------------------------------------------------------
 // Smithy masonry: a forge's chimney and wall: old thin bricks in rough
 // courses, field stones built in among them wherever one came to hand,
 // lime mortar (worn back in the joints, smeared over the faces in places),
@@ -6982,7 +7053,7 @@ static void usage(void)
 {
 	fprintf(stderr, "potop_texture [--data DIR] [--size N] [--meters M] [--seed N] [--color R,G,B]\n"
 		"              [--grain MM] [--ripples M] [--ripple-height M] [--plates M] [--boards M] [--moss A] [--baked-light A] [--puddles A] [--splinters A] [--soot A] [--stones A] [--smear A] [--height]\n"
-		"              sand|clay|mud|grass|rock|canyon|granite|stone|dirt|relief|wet_sand|wet_dirt|needles|leaves|trampled|petals|snow|drystone|coursed|weatherboard|timber|planks|old_timber|batten|smithy NAME\n");
+		"              sand|clay|mud|grass|rock|canyon|granite|stone|dirt|relief|wet_sand|wet_dirt|needles|leaves|trampled|petals|snow|drystone|coursed|weatherboard|timber|planks|old_timber|batten|smithy|terracotta|slate NAME\n");
 }
 
 int main(int argument_count, char **arguments)
@@ -7102,6 +7173,7 @@ int main(int argument_count, char **arguments)
 			{ "batten", 1.2f, { 0.366f, 0.297f, 0.241f } },
 			{ "smithy", 1.6f, { 0.369f, 0.304f, 0.232f } },
 			{ "terracotta", 0.6f, { 0.6f, 0.3f, 0.19f } },
+			{ "slate", 1.0f, { 0.3f, 0.315f, 0.335f } },
 			{ "bark_cypress", 1.0f, { 0.47f, 0.39f, 0.37f } },
 			{ "bark_pine", 1.0f, { 0.45f, 0.37f, 0.36f } },
 			{ "bark_thuja", 0.6f, { 0.54f, 0.43f, 0.35f } },
@@ -7125,7 +7197,7 @@ int main(int argument_count, char **arguments)
 		}
 		if (!known)
 		{
-			fprintf(stderr, "potop_texture: no kind '%s' (sand, clay, mud, grass, rock, canyon, granite, stone, dirt, relief, wet_sand, wet_dirt, needles, leaves, trampled, petals, snow, drystone, coursed, weatherboard, timber, planks, old_timber, batten, smithy, bark_cypress, bark_pine, bark_thuja)\n", kind);
+			fprintf(stderr, "potop_texture: no kind '%s' (sand, clay, mud, grass, rock, canyon, granite, stone, dirt, relief, wet_sand, wet_dirt, needles, leaves, trampled, petals, snow, drystone, coursed, weatherboard, timber, planks, old_timber, batten, smithy, terracotta, slate, bark_cypress, bark_pine, bark_thuja)\n", kind);
 			return 1;
 		}
 	}
@@ -7248,6 +7320,10 @@ int main(int argument_count, char **arguments)
 	{
 		ok = make_terracotta(&settings, &field);
 	}
+	else if (strcmp(kind, "slate") == 0)
+	{
+		ok = make_slate(&settings, &field);
+	}
 	else if (strcmp(kind, "bark_cypress") == 0)
 	{
 		ok = make_bark_cypress(&settings, &field);
@@ -7268,7 +7344,7 @@ int main(int argument_count, char **arguments)
 		bool drystone = strcmp(kind, "drystone") == 0 || strcmp(kind, "coursed") == 0 || strcmp(kind, "weatherboard") == 0
 			|| strcmp(kind, "timber") == 0 || strcmp(kind, "planks") == 0
 			|| strcmp(kind, "old_timber") == 0 || strcmp(kind, "batten") == 0
-			|| strcmp(kind, "smithy") == 0 || strcmp(kind, "terracotta") == 0 || strncmp(kind, "bark_", 5) == 0;
+			|| strcmp(kind, "smithy") == 0 || strcmp(kind, "terracotta") == 0 || strcmp(kind, "slate") == 0 || strncmp(kind, "bark_", 5) == 0;
 
 		ok = ok && write_field(&field, data_directory, name, settings.write_height || drystone || strcmp(kind, "relief") == 0,
 			strcmp(kind, "relief") != 0 && !drystone, drystone);

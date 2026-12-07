@@ -523,6 +523,7 @@ typedef struct
 	float pitch_degrees;
 	bool tile_slopes;                  // beaver tail tiles over the boards (wb_tiles.h): looks till knocked loose
 	bool shingle_slopes;               // wooden shingles over them instead (the same, roof_tiles.h's [shingles])
+	bool slate_slopes;                 // slates over them instead (hung as the tiles, [slates])
 	bool meet_at_ridge;                // the boards (and the shingles) up to where the two sides meet (an A: no cap over a gap)
 	// A hatch in the gable at the ridge's far end (+): this wide, from and
 	// to these heights over the walls' top (none: hatch_width 0)
@@ -656,7 +657,7 @@ static float gable_roof(making_t *making, const gable_roof_t *roof)
 	}
 	// Tiles over the boards: a tiled slope each side, over the boards' top,
 	// its own x along the ridge, y up the slope, z out of it
-	for (int side = -1; side <= 1 && (roof->tile_slopes || roof->shingle_slopes) && making->draft->tile_count < WB_DRAFT_TILES_MAX; side += 2)
+	for (int side = -1; side <= 1 && (roof->tile_slopes || roof->shingle_slopes || roof->slate_slopes) && making->draft->tile_count < WB_DRAFT_TILES_MAX; side += 2)
 	{
 		const float up_slope[3] = { 0.0f, sine, -side * cosine };
 		const float out[3] = { 0.0f, cosine, side * sine };
@@ -680,7 +681,7 @@ static float gable_roof(making_t *making, const gable_roof_t *roof)
 		slope->half_size[0] = 0.5f * length;
 		slope->half_size[1] = 0.5f * (board_reach - foot_reach);
 		slope->thickness = 0.014f;
-		slope->kind = roof->shingle_slopes ? WRECK_FILE_SHINGLES : WRECK_FILE_TILES;
+		slope->kind = roof->shingle_slopes ? WRECK_FILE_SHINGLES : (roof->slate_slopes ? WRECK_FILE_SLATES : WRECK_FILE_TILES);
 	}
 	// The ridge's cap: flat, on the two top rows' upper edges
 	if (roof->tiled)
@@ -3121,7 +3122,7 @@ static void make_log_cabin(making_t *making)
 #define CABIN2_WING_HALF_X 2.4f        // the wing's side walls' logs' middles
 #define CABIN2_WING_FRONT 8.0f         // its front (gable) wall's
 #define CABIN2_WING_LAYERS 6
-#define CABIN2_WING_PITCH 27.0f        // its ridge under the main's eave's edge, its tiles too
+#define CABIN2_WING_PITCH 27.0f        // its ridge under the main's eave's edge, its slates too
 
 // A log gable over a wall (axis, across) whose walls' top is walls_top:
 // layer on layer from first_layer, each as long as fits under the roof
@@ -3199,7 +3200,7 @@ static void make_long_cabin(making_t *making)
 	}
 	cabin2_gable(making, 0, wz, 0.0f, wx + r, wing_top, CABIN2_WING_PITCH, CABIN2_WING_LAYERS, door, 1);
 	// The main's roof: rafters on the walls' top logs, collar ties, boards,
-	// tiles; short of the chimney at the west
+	// slates; short of the chimney at the west
 	roof.ridge_axis = 0;
 	roof.edge = mz + r;
 	roof.walls_top = walls_top;
@@ -3214,7 +3215,7 @@ static void make_long_cabin(making_t *making)
 	roof.board_pieces = 3;
 	roof.overhang = 0.55f;
 	roof.pitch_degrees = CABIN2_PITCH;
-	roof.tile_slopes = true;
+	roof.slate_slopes = true;
 	roof.collar_share = 0.45f;
 	ridge = gable_roof(making, &roof);
 	// Tie beams across on the walls' top logs, beside the rafters but the
@@ -3241,7 +3242,7 @@ static void make_long_cabin(making_t *making)
 	wing_roof.board_pieces = 2;
 	wing_roof.overhang = 0.45f;
 	wing_roof.pitch_degrees = CABIN2_WING_PITCH;
-	wing_roof.tile_slopes = true;
+	wing_roof.slate_slopes = true;
 	wing_roof.collar_share = 0.5f;
 	gable_roof(making, &wing_roof);
 	// A ridge beam under the wing's rafters' tops, from the main's front

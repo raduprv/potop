@@ -353,6 +353,7 @@ bool wreck_file_read_text(const char *text, wreck_model_t *model, const float or
 			read_link(&reading, value);
 		}
 		else if (strcmp(section, "leaves") != 0 && strcmp(section, "plaster") != 0 && strcmp(section, "tiles") != 0 && strcmp(section, "shingles") != 0
+			&& strcmp(section, "slates") != 0
 			&& strcmp(section, "death") != 0 && strcmp(section, "looks") != 0 && strcmp(section, "floor") != 0)
 		{
 			// (the leaves are wreck_file_read_leaves', the plaster
@@ -452,15 +453,16 @@ static int read_panels(const char *text, const char *wanted, const float origin[
 		b3Vec3 place;
 		b3Quat rotation;
 
-		// (a roof's: its tiles' and its shingles' together)
+		// (a roof's: its tiles', its shingles' and its slates' together)
 		bool shingles = strcmp(wanted, "tiles") == 0 && strcmp(section, "shingles") == 0;
+		bool slates = strcmp(wanted, "tiles") == 0 && strcmp(section, "slates") == 0;
 
-		if ((strcmp(section, wanted) != 0 && !shingles) || strcmp(key, "panel") != 0 || read_numbers(value, numbers, 10) != 10)
+		if ((strcmp(section, wanted) != 0 && !shingles && !slates) || strcmp(key, "panel") != 0 || read_numbers(value, numbers, 10) != 10)
 		{
 			continue;
 		}
 		panel = &panels[count++];
-		panel->kind = shingles ? WRECK_FILE_SHINGLES : WRECK_FILE_TILES;
+		panel->kind = shingles ? WRECK_FILE_SHINGLES : (slates ? WRECK_FILE_SLATES : WRECK_FILE_TILES);
 		place = placed_point(&reading, numbers[0], numbers[1], numbers[2]);
 		// (its own turn, then the file's)
 		rotation = b3NormalizeQuat(b3MulQuat((b3Quat){ { turn[0], turn[1], turn[2] }, turn[3] },

@@ -24,11 +24,11 @@
 #define WB_TILE_ROWS_PIXELS 2048       // the pictures' size (square: the patch's two sides each its own scale)
 
 // The pictures' names, relative to data/, by kind (WRECK_FILE_TILES,
-// WRECK_FILE_SHINGLES): color, normals, ARM
-extern const char *const wb_tile_rows_names[2][3];
+// WRECK_FILE_SHINGLES, WRECK_FILE_SLATES): color, normals, ARM
+extern const char *const wb_tile_rows_names[WRECK_FILE_ROOF_KINDS][3];
 // And what they are baked from (the tiles' terracotta; the shingles'
-// weathered wood, textures/shingle_wood*)
-extern const char *const wb_tile_rows_sources[2][3];
+// weathered wood, textures/shingle_wood*; the slates', textures/slate*)
+extern const char *const wb_tile_rows_sources[WRECK_FILE_ROOF_KINDS][3];
 
 // A kind's pictures baked into data_directory (the game's data/), from
 // its sources; only where they are not there yet unless always. False

@@ -55,7 +55,7 @@ typedef struct
 	float resting_seconds;             // down on the ground and still this long (it goes after the world's tiles_linger_seconds)
 	float last_speed;
 	tile_state_t state;
-	unsigned char kind;                // WRECK_FILE_TILES or WRECK_FILE_SHINGLES (roof_tile_sizes)
+	unsigned char kind;                // WRECK_FILE_TILES, _SHINGLES or _SLATES (roof_tile_sizes)
 	bool ridge;                        // a ridge tile (its own frame: x along the ridge, y across it, z up; its middle where its arch's edges stand)
 } tile_t;
 
@@ -82,19 +82,35 @@ typedef struct
 	float half_width;
 	float half_height;
 	float gauge;                       // its rows' (at most its kind's: its top row's tops at its top edge, under the ridge)
-	int kind;                          // WRECK_FILE_TILES or WRECK_FILE_SHINGLES
+	int kind;                          // WRECK_FILE_TILES, _SHINGLES or _SLATES
 } slope_t;
 
-const roof_tile_size_t roof_tile_sizes[2] = {
+const roof_tile_size_t roof_tile_sizes[WRECK_FILE_ROOF_KINDS] = {
 	{ ROOF_TILE_HALF_WIDTH, ROOF_TILE_HALF_LENGTH, ROOF_TILE_HALF_THICKNESS, ROOF_TILE_SPACING, ROOF_TILE_GAUGE, 0.115f, FRAGMENT_SHAPE_TILE,
 		FRAGMENT_PICTURES_TILES },
 	{ ROOF_SHINGLE_HALF_WIDTH, ROOF_SHINGLE_HALF_LENGTH, ROOF_SHINGLE_HALF_THICKNESS, ROOF_SHINGLE_SPACING, ROOF_SHINGLE_GAUGE, 0.17f,
 		FRAGMENT_SHAPE_BOX, FRAGMENT_PICTURES_SHINGLES },
+	{ ROOF_SLATE_HALF_WIDTH, ROOF_SLATE_HALF_LENGTH, ROOF_SLATE_HALF_THICKNESS, ROOF_SLATE_SPACING, ROOF_SLATE_GAUGE, 0.155f,
+		FRAGMENT_SHAPE_BOX, FRAGMENT_PICTURES_SLATES },
 };
+
+const roof_tile_size_t *roof_tile_size(int kind)
+{
+	return &roof_tile_sizes[kind == WRECK_FILE_SHINGLES || kind == WRECK_FILE_SLATES ? kind : WRECK_FILE_TILES];
+}
 
 static const roof_tile_size_t *size_of(int kind)
 {
-	return &roof_tile_sizes[kind == WRECK_FILE_SHINGLES ? 1 : 0];
+	return roof_tile_size(kind);
+}
+
+float roof_tile_texture_meters(const roof_tiles_settings_t *settings, int kind)
+{
+	if (kind == WRECK_FILE_SHINGLES)
+	{
+		return settings->shingle_texture_meters;
+	}
+	return kind == WRECK_FILE_SLATES ? settings->slate_texture_meters : settings->texture_meters;
 }
 
 // A kind's pictures' meters (0: none, drawn plain) and plain color
@@ -104,11 +120,19 @@ static float kind_picture_meters(const roof_tiles_settings_t *settings, int kind
 	{
 		return settings->shingles_textured ? settings->shingle_texture_meters : 0.0f;
 	}
+	if (kind == WRECK_FILE_SLATES)
+	{
+		return settings->slates_textured ? settings->slate_texture_meters : 0.0f;
+	}
 	return settings->textured ? settings->texture_meters : 0.0f;
 }
 
 static uint32_t kind_color(const roof_tiles_settings_t *settings, int kind)
 {
+	if (kind == WRECK_FILE_SLATES)
+	{
+		return settings->slate_shard_color;
+	}
 	return kind == WRECK_FILE_SHINGLES ? settings->shingle_shard_color : settings->shard_color;
 }
 
@@ -616,6 +640,9 @@ void roof_tiles_settings_default(roof_tiles_settings_t *settings)
 	settings->shingle_blast_share = 0.5f;
 	settings->shingle_shock_speed = 4.0f;
 	settings->shingle_shock_reach = 0.4f;
+	settings->slate_texture_meters = 1.0f;
+	settings->slates_textured = false;
+	settings->slate_shard_color = 0x4c5157u;
 }
 
 bool roof_tiles_settings_set(roof_tiles_settings_t *settings, const char *key, const char *value)
@@ -629,6 +656,10 @@ bool roof_tiles_settings_set(roof_tiles_settings_t *settings, const char *key, c
 	else if (strcmp(key, "shingle_texture_meters") == 0)
 	{
 		settings->shingle_texture_meters = maxf(number, 0.05f);
+	}
+	else if (strcmp(key, "slate_texture_meters") == 0)
+	{
+		settings->slate_texture_meters = maxf(number, 0.05f);
 	}
 	else if (strcmp(key, "blast_reach") == 0)
 	{
@@ -769,8 +800,8 @@ static void make_ridges(roof_tiles_t *tiles, const roof_tiles_settings_t *settin
 			int count;
 			float step;
 
-			// (clay tiles' only: shingles meet without one)
-			if (first->kind != WRECK_FILE_TILES || second->kind != WRECK_FILE_TILES
+			// (clay tiles' and slates': shingles meet without one)
+			if (first->kind == WRECK_FILE_SHINGLES || second->kind == WRECK_FILE_SHINGLES
 				|| fabsf(b3Dot(across, b3RotateVector(second->turn, (b3Vec3){ 1.0f, 0.0f, 0.0f }))) < 0.98f)
 			{
 				continue;
@@ -902,7 +933,7 @@ roof_tiles_t *roof_tiles_create(const roof_tiles_settings_t *settings, b3WorldId
 		b3Vec3 out;
 		b3Quat tile_turn;
 
-		slope->kind = panel->kind == WRECK_FILE_SHINGLES ? WRECK_FILE_SHINGLES : WRECK_FILE_TILES;
+		slope->kind = panel->kind == WRECK_FILE_SHINGLES || panel->kind == WRECK_FILE_SLATES ? panel->kind : WRECK_FILE_TILES;
 		slope->turn = (b3Quat){ { panel->rotation[0], panel->rotation[1], panel->rotation[2] }, panel->rotation[3] };
 		slope->middle = (b3Vec3){ panel->position[0], panel->position[1], panel->position[2] };
 		slope->half_width = panel->half_size[0];
@@ -962,7 +993,7 @@ roof_tiles_t *roof_tiles_create(const roof_tiles_settings_t *settings, b3WorldId
 				tile->rotation[2] = tile_turn.v.z;
 				tile->rotation[3] = tile_turn.s;
 				memcpy(tile->rest_position, tile->position, sizeof(tile->rest_position));
-				roof_tile_picture_place(row, column, slope->kind == WRECK_FILE_SHINGLES ? settings->shingle_texture_meters : settings->texture_meters,
+				roof_tile_picture_place(row, column, roof_tile_texture_meters(settings, slope->kind),
 					tile->picture_place);
 				if (hold(tile, model, searching ? &search : NULL))
 				{
@@ -1702,7 +1733,7 @@ static void tile_instance(const roof_tiles_settings_t *settings, const tile_t *t
 	instance->scale[1] = tile->ridge ? ROOF_RIDGE_RADIUS : size->half_thickness;
 	instance->scale[2] = tile->ridge ? ROOF_RIDGE_RADIUS : size->half_length;
 	instance->color = kind_color(settings, tile->kind);
-	instance->placing[2] = 1.0f / (tile->kind == WRECK_FILE_SHINGLES ? settings->shingle_texture_meters : settings->texture_meters);
+	instance->placing[2] = 1.0f / roof_tile_texture_meters(settings, tile->kind);
 	// (a shingle's pictures turned a quarter: the wood's grain, across
 	// them, down its length)
 	instance->placing[3] = tile->ridge ? -1.0f : (tile->kind == WRECK_FILE_SHINGLES ? 0.5f * PI_F : 0.0f);

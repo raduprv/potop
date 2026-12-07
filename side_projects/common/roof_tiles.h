@@ -5,7 +5,9 @@
 // eaves, y up the slope, z out of it, its middle on the boards) is laid
 // with beaver tail tiles in rows, each row half a tile on from the one under
 // it, each tile resting on the two under it; a shingled one ([shingles]) the
-// same with wooden shingles (flat, square ended, no ridge over them). On the roof a tile is only
+// same with wooden shingles (flat, square ended, no ridge over them), a
+// slated one ([slates]) with slates (flat, square ended, as loose as the
+// tiles: hung, not nailed; a ridge over them). On the roof a tile is only
 // looks, held by the piece straight behind it and going with it. Knocked
 // loose it is a body of its own in the physics (not a piece of the wreck):
 // it slides down the roof and falls, and breaks into shards where it hits
@@ -59,8 +61,13 @@
 #define ROOF_SHINGLE_HALF_THICKNESS 0.006f
 #define ROOF_SHINGLE_SPACING 0.205f
 #define ROOF_SHINGLE_GAUGE 0.2f        // (each lies on two, as a tile)
+#define ROOF_SLATE_HALF_WIDTH 0.125f   // a slate: 25 by 45 cm, 1 thick (the real ones half as thick: too thin a box for the physics)
+#define ROOF_SLATE_HALF_LENGTH 0.225f
+#define ROOF_SLATE_HALF_THICKNESS 0.005f
+#define ROOF_SLATE_SPACING 0.255f
+#define ROOF_SLATE_GAUGE 0.2f          // (each lies on two, as a tile)
 
-// A kind's sizes (roof_tile_sizes[WRECK_FILE_TILES], [WRECK_FILE_SHINGLES])
+// A kind's sizes (roof_tile_sizes[WRECK_FILE_TILES], [WRECK_FILE_SHINGLES], [WRECK_FILE_SLATES])
 typedef struct
 {
 	float half_width;
@@ -73,7 +80,9 @@ typedef struct
 	int pictures;
 } roof_tile_size_t;
 
-extern const roof_tile_size_t roof_tile_sizes[2];
+extern const roof_tile_size_t roof_tile_sizes[WRECK_FILE_ROOF_KINDS];
+// A kind's sizes (any other: the tiles')
+const roof_tile_size_t *roof_tile_size(int kind);
 // How they are laid (roof_tiles_create): a slope's row r (0 at its foot)
 // has its tiles' middles ROOF_TILE_HALF_LENGTH + r * gauge up from its
 // foot (the gauge a hair under ROOF_TILE_GAUGE if need be, for its top
@@ -118,14 +127,21 @@ typedef struct
 	float shingle_blast_share;         // a blast knocks shingles loose this share of a tile's reach round it (nailed)
 	float shingle_shock_speed;         // a hit to the building faster than this (meters a second) knocks shingles loose round it
 	float shingle_shock_reach;         // meters round the hit, for each time faster than shingle_shock_speed it is (at most three times)
+	float slate_texture_meters;        // the slates' (FRAGMENT_PICTURES_SLATES: textures/slate*, made by
+	                                   // tools/potop_texture --size 2048 slate slate)
+	bool slates_textured;
+	uint32_t slate_shard_color;
 } roof_tiles_settings_t;
+
+// A kind's pictures' repeat (meters)
+float roof_tile_texture_meters(const roof_tiles_settings_t *settings, int kind);
 
 // WreckingBall's numbers
 void roof_tiles_settings_default(roof_tiles_settings_t *settings);
 // One of an ini's [tiles] keys (texture_meters, blast_reach, hole_scale, shatter_reach, loose_reach,
 // shatter_speed, moved_meters, loose_most, linger_seconds,
 // shingle_texture_meters, shingle_blast_share, shingle_shock_speed,
-// shingle_shock_reach); false if it is not one
+// shingle_shock_reach, slate_texture_meters); false if it is not one
 bool roof_tiles_settings_set(roof_tiles_settings_t *settings, const char *key, const char *value);
 
 typedef struct roof_tiles_s roof_tiles_t;
@@ -174,7 +190,7 @@ void roof_tiles_draw(const roof_tiles_t *tiles, const roof_tiles_settings_t *set
 // run)
 typedef void (*roof_tiles_run_draw_t)(void *user, const fragment_instance_t *first, const fragment_instance_t *last, int count, int row,
 	int first_column);
-// Each slope with tiles on it: its kind (WRECK_FILE_TILES, _SHINGLES), its
+// Each slope with tiles on it: its kind (WRECK_FILE_TILES, _SHINGLES, _SLATES), its
 // middle and turn (x across, y up it, z
 // out), its half width and height, as put up, its rows and their gauge
 // (at most ROOF_TILE_GAUGE: its top row's tops at its top edge), and how

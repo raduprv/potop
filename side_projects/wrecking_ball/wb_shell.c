@@ -36,12 +36,13 @@ typedef enum
 	SHELL_PLASTER,
 	SHELL_TILES,
 	SHELL_SHINGLES,
+	SHELL_SLATES,
 	SHELL_RIDGE,
 	SHELL_COLLISION,
 	SHELL_MATERIALS
 } shell_material_t;
 
-static const char *const SHELL_MATERIAL_NAMES[SHELL_MATERIALS] = { "wood", "stone", "glass", "details", "windows", "plaster", "tiles", "shingles", "ridge",
+static const char *const SHELL_MATERIAL_NAMES[SHELL_MATERIALS] = { "wood", "stone", "glass", "details", "windows", "plaster", "tiles", "shingles", "slates", "ridge",
 	"collision" };
 
 // The pictures the game puts on its plaster and tiles (wreck_looks.c), and
@@ -590,11 +591,11 @@ static void add_slope(void *user, int kind, const float slope_middle[3], const f
 	// (roof_tiles.h's laying: the foot row's middle a half length up from
 	// the foot, each row a gauge over it; a tile's middle 2.5 half
 	// thicknesses out, its face one more, its foot's one more again)
-	const roof_tile_size_t *tile = &roof_tile_sizes[kind == WRECK_FILE_SHINGLES ? 1 : 0];
+	const roof_tile_size_t *tile = roof_tile_size(kind);
 	float face = 4.5f * tile->half_thickness + 0.002f;
 	float back = 0.5f * tile->half_thickness + 0.002f;
 
-	shell->adding_material = kind == WRECK_FILE_SHINGLES ? SHELL_SHINGLES : SHELL_TILES;
+	shell->adding_material = kind == WRECK_FILE_SHINGLES ? SHELL_SHINGLES : (kind == WRECK_FILE_SLATES ? SHELL_SLATES : SHELL_TILES);
 	shell->adding_minor = false;
 	shell->adding_sheet = false;
 	for (int row = 0; row < rows; row++)
@@ -1162,6 +1163,7 @@ static float weathering_kind(int material)
 		return OBJECT_WEATHERING_PLASTER;
 	case SHELL_TILES:
 	case SHELL_SHINGLES:
+	case SHELL_SLATES:
 	case SHELL_RIDGE:
 		return OBJECT_WEATHERING_ROOF;
 	default:
@@ -1285,9 +1287,10 @@ static void material_textures(const shell_settings_t *settings, int material, co
 	}
 	case SHELL_TILES:
 	case SHELL_SHINGLES:
+	case SHELL_SLATES:
 		for (int k = 0; k < 3; k++)
 		{
-			textures[k] = wb_tile_rows_names[material == SHELL_SHINGLES ? 1 : 0][k];
+			textures[k] = wb_tile_rows_names[material == SHELL_SHINGLES ? WRECK_FILE_SHINGLES : (material == SHELL_SLATES ? WRECK_FILE_SLATES : WRECK_FILE_TILES)][k];
 		}
 		textures[3] = "";
 		return;
@@ -1361,7 +1364,7 @@ static bool write_file(const char *path, const shell_settings_t *settings, const
 		{
 			material.flags = OBJECT_MATERIAL_COLLISION_ONLY;
 		}
-		else if (m == SHELL_PLASTER || m == SHELL_TILES || m == SHELL_SHINGLES || m == SHELL_RIDGE)
+		else if (m == SHELL_PLASTER || m == SHELL_TILES || m == SHELL_SHINGLES || m == SHELL_SLATES || m == SHELL_RIDGE)
 		{
 			material.flags = OBJECT_MATERIAL_PASSABLE;
 		}
@@ -1836,7 +1839,7 @@ bool wb_shell_write(const char *wreck_path, const char *pobj_path, const char *g
 		{
 			SDL_strlcpy(data_directory, ".", sizeof(data_directory));
 		}
-		for (int kind = 0; kind < 2; kind++)
+		for (int kind = 0; kind < WRECK_FILE_ROOF_KINDS; kind++)
 		{
 			wb_tile_rows_bake(data_directory, &shell->settings.tiles, kind, true, bake_message, sizeof(bake_message));
 			SDL_Log("%s", bake_message);
@@ -2014,7 +2017,7 @@ bool wb_shell_write(const char *wreck_path, const char *pobj_path, const char *g
 		if (written)
 		{
 			SDL_snprintf(message, message_size, "Shell: %s, %d of %d triangles seen from outside (the tiles' sheets %d), %d collision boxes, in %.1f s",
-				pobj_path, kept, shell->candidate_count, (mesh.index_counts[SHELL_TILES] + mesh.index_counts[SHELL_SHINGLES]) / 3, shell->collision_count,
+				pobj_path, kept, shell->candidate_count, (mesh.index_counts[SHELL_TILES] + mesh.index_counts[SHELL_SHINGLES] + mesh.index_counts[SHELL_SLATES]) / 3, shell->collision_count,
 				(double)(SDL_GetPerformanceCounter() - start) / (double)SDL_GetPerformanceFrequency());
 		}
 		else

@@ -16,9 +16,9 @@
 #define BAKE_SHADE_MOST 0.55f          // by at most this much (ambient occlusion, a step's height down)
 
 // How much the baked normals are made more of than they are (the steps'
-// and the pictures' both), per kind: the tiles', the shingles' (flat, thin:
-// they show little from afar as they are)
-static const float BAKE_NORMAL_STRENGTH[2] = { 1.0f, 2.0f };
+// and the pictures' both), per kind: the tiles', the shingles', the slates'
+// (flat, thin: they show little from afar as they are)
+static const float BAKE_NORMAL_STRENGTH[WRECK_FILE_ROOF_KINDS] = { 1.0f, 2.0f, 2.0f };
 #define BAKE_COLOR_SHADE 0.5f          // and its color darkened by this share of it
 
 typedef struct
@@ -273,14 +273,16 @@ static void spread_mean(const float *in, float *out, float *scratch, int size, i
 	}
 }
 
-const char *const wb_tile_rows_names[2][3] = {
+const char *const wb_tile_rows_names[WRECK_FILE_ROOF_KINDS][3] = {
 	{ "textures/terracotta_rows_color.png", "textures/terracotta_rows_normal.png", "textures/terracotta_rows_arm.png" },
 	{ "textures/shingles_rows_color.png", "textures/shingles_rows_normal.png", "textures/shingles_rows_arm.png" },
+	{ "textures/slates_rows_color.png", "textures/slates_rows_normal.png", "textures/slates_rows_arm.png" },
 };
 
-const char *const wb_tile_rows_sources[2][3] = {
+const char *const wb_tile_rows_sources[WRECK_FILE_ROOF_KINDS][3] = {
 	{ "textures/terracotta.png", "textures/terracotta_normal.png", "textures/terracotta_arm.png" },
 	{ "textures/shingle_wood.png", "textures/shingle_wood_normal.png", "textures/shingle_wood_arm.png" },
+	{ "textures/slate.png", "textures/slate_normal.png", "textures/slate_arm.png" },
 };
 
 static bool file_there(const char *data_directory, const char *name)
@@ -294,13 +296,13 @@ static bool file_there(const char *data_directory, const char *name)
 
 bool wb_tile_rows_bake(const char *data_directory, const roof_tiles_settings_t *settings, int kind, bool always, char *message, size_t message_size)
 {
-	const int which = kind == WRECK_FILE_SHINGLES ? 1 : 0;
+	const int which = kind == WRECK_FILE_SHINGLES || kind == WRECK_FILE_SLATES ? kind : WRECK_FILE_TILES;
 	const roof_tile_size_t *tile = &roof_tile_sizes[which];
 	const int size = WB_TILE_ROWS_PIXELS;
 	const float meters_across = (float)WB_TILE_ROWS_COLUMNS * tile->spacing;
 	const float meters_up = (float)WB_TILE_ROWS_ROWS * tile->gauge;
 	const float tilt = atan2f(2.0f * tile->half_thickness, 2.0f * tile->half_length);
-	const float texture_meters = which == 1 ? settings->shingle_texture_meters : settings->texture_meters;
+	const float texture_meters = roof_tile_texture_meters(settings, which);
 	const size_t count = (size_t)size * (size_t)size;
 	source_t sources[3] = { { 0 } };
 	const char *const *source_names = wb_tile_rows_sources[which];
@@ -375,9 +377,9 @@ bool wb_tile_rows_bake(const char *data_directory, const roof_tiles_settings_t *
 				float along;
 				float out = tile->half_thickness;
 
-				// (a shingle: square at its foot too, its corners the arc's
-				// ends' and the rest on its foot's edge)
-				if (which == 1)
+				// (a shingle, a slate: square at its foot too, its corners the
+				// arc's ends' and the rest on its foot's edge)
+				if (which == WRECK_FILE_SHINGLES || which == WRECK_FILE_SLATES)
 				{
 					mesh_x = k <= BAKE_ARC_SEGMENTS ? 1.0f - 2.0f * (float)k / (float)BAKE_ARC_SEGMENTS : (k == BAKE_ARC_SEGMENTS + 1 ? -1.0f : 1.0f);
 					mesh_z = k <= BAKE_ARC_SEGMENTS ? 1.0f : -1.0f;
@@ -401,7 +403,7 @@ bool wb_tile_rows_bake(const char *data_directory, const roof_tiles_settings_t *
 				corner_count++;
 			}
 			draw_tile(texels, size, meters_across, meters_up, (const float (*)[3])corners, corner_count, middle, tilt, tile->half_thickness, place,
-				texture_meters, which == 1);
+				texture_meters, which == WRECK_FILE_SHINGLES);
 		}
 	}
 	for (size_t i = 0; i < count; i++)

@@ -83,11 +83,13 @@ typedef struct
 	float rotation[4];                 // x y z w: its own x across, y up, z out of its face
 	float half_size[2];                // across, up
 	float thickness;
-	int kind;                          // a roof's: WRECK_FILE_TILES (clay tiles, [tiles]) or WRECK_FILE_SHINGLES (wooden shingles, [shingles])
+	int kind;                          // a roof's: WRECK_FILE_TILES (clay tiles, [tiles]), WRECK_FILE_SHINGLES (wooden shingles, [shingles]) or WRECK_FILE_SLATES (slates, [slates])
 } wreck_file_plaster_t;
 
 #define WRECK_FILE_TILES 0
 #define WRECK_FILE_SHINGLES 1
+#define WRECK_FILE_SLATES 2
+#define WRECK_FILE_ROOF_KINDS 3
 
 // The file's plaster panels (at most most), turned and moved as
 // wreck_file_read places its pieces; how many (0 if none or it cannot be

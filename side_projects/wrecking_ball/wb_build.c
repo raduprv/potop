@@ -1490,8 +1490,8 @@ bool wb_build_save(wb_build_t *build, const wb_world_t *world, const char *name)
 	}
 	SDL_IOprintf(saving.file, "\n[links]\n");
 	find_links(&build->draft, world, link_saved, &saving);
-	// (the plaster's panels, the tiles', the shingles')
-	for (int kind = 0; kind < 3; kind++)
+	// (the plaster's panels, the tiles', the shingles', the slates')
+	for (int kind = 0; kind < 4; kind++)
 	{
 		const wreck_file_plaster_t *panels = kind == 0 ? build->draft.plaster : build->draft.tiles;
 		int count = kind == 0 ? build->draft.plaster_count : build->draft.tile_count;
@@ -1499,17 +1499,19 @@ bool wb_build_save(wb_build_t *build, const wb_world_t *world, const char *name)
 
 		for (int p = 0; p < count && !any; p++)
 		{
-			any = kind == 0 || panels[p].kind == (kind == 1 ? WRECK_FILE_TILES : WRECK_FILE_SHINGLES);
+			any = kind == 0 || panels[p].kind == kind - 1;
 		}
 		if (any)
 		{
-			SDL_IOprintf(saving.file, kind == 0 ? "\n[plaster]\n" : (kind == 1 ? "\n[tiles]\n" : "\n[shingles]\n"));
+			static const char *const sections[4] = { "\n[plaster]\n", "\n[tiles]\n", "\n[shingles]\n", "\n[slates]\n" };
+
+			SDL_IOprintf(saving.file, "%s", sections[kind]);
 		}
 		for (int p = 0; p < count; p++)
 		{
 			const wreck_file_plaster_t *panel = &panels[p];
 
-			if (kind > 0 && panel->kind != (kind == 1 ? WRECK_FILE_TILES : WRECK_FILE_SHINGLES))
+			if (kind > 0 && panel->kind != kind - 1)
 			{
 				continue;
 			}
@@ -1612,7 +1614,8 @@ static bool read_construction_key(void *user, const char *section, const char *k
 		SDL_strlcat(loading->draft->looks, line, sizeof(loading->draft->looks));
 		return true;
 	}
-	if ((SDL_strcmp(section, "plaster") == 0 || SDL_strcmp(section, "tiles") == 0 || SDL_strcmp(section, "shingles") == 0) && SDL_strcmp(key, "panel") == 0)
+	if ((SDL_strcmp(section, "plaster") == 0 || SDL_strcmp(section, "tiles") == 0 || SDL_strcmp(section, "shingles") == 0
+		|| SDL_strcmp(section, "slates") == 0) && SDL_strcmp(key, "panel") == 0)
 	{
 		bool tiles = SDL_strcmp(section, "plaster") != 0;
 		int *count = tiles ? &loading->draft->tile_count : &loading->draft->plaster_count;
@@ -1629,7 +1632,7 @@ static bool read_construction_key(void *user, const char *section, const char *k
 		quaternion_normalize(panel->rotation);
 		panel->half_size[0] = numbers[7];
 		panel->half_size[1] = numbers[8];
-		panel->kind = SDL_strcmp(section, "shingles") == 0 ? WRECK_FILE_SHINGLES : WRECK_FILE_TILES;
+		panel->kind = SDL_strcmp(section, "shingles") == 0 ? WRECK_FILE_SHINGLES : (SDL_strcmp(section, "slates") == 0 ? WRECK_FILE_SLATES : WRECK_FILE_TILES);
 		panel->thickness = numbers[9];
 		return true;
 	}

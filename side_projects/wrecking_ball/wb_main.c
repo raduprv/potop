@@ -703,6 +703,11 @@ static void load_plaster_pictures(wb_render_t *render, wb_world_t *world)
 
 			world->tiles.shingles_textured = load_pictures(render, WB_PICTURES_SHINGLES, shingles, &world->tiles.shingle_shard_color);
 		}
+		{
+			static const char *const slates[3] = { "textures/slate.png", "textures/slate_normal.png", "textures/slate_arm.png" };
+
+			world->tiles.slates_textured = load_pictures(render, WB_PICTURES_SLATES, slates, &world->tiles.slate_shard_color);
+		}
 		world->details_textured = load_pictures(render, WB_PICTURES_DETAILS, details, &mean);
 	}
 }
