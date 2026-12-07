@@ -16,6 +16,10 @@
 //            wide: the mesh bends it): narrow foot, widest from a third up
 //            to beyond its middle, a short point; a broad pale midrib, fine
 //            parallel veins
+//   corn_cob  a maize cob in its husks, side on, upright, three times as
+//            tall as wide, outlined as plant_grow.c's spindle fruit wraps it
+//            (fruit_shape = spindle): the husk's leaves up its sides, the
+//            golden kernels in rows between them
 //
 // It is drawn three times as big and averaged down (the edges smooth), then
 // the color spread out under the clear background (no dark halos when the
@@ -3737,6 +3741,128 @@ static void draw_corn_leaf(canvas_t *canvas, random_t *random)
 	}
 }
 
+// A maize cob in its husks, seen side on, upright (its foot at the bottom),
+// for the plant grower's spindle fruit: its outline is the spindle's (plant_grow.c's
+// fruit_profile: fattest a little nearer the foot, pointed at the top), 0.45
+// of the picture's width each side at its fattest, as the grower wraps it.
+// The husk's green leaves up both sides, closed over the foot, open over
+// the rest: the kernels between them in straight rows up the cob, each a
+// rounded golden block, narrower towards the cob's sides (it is round),
+// smaller and drier at its tip; a pale green shank at the foot
+static void draw_corn_cob(canvas_t *canvas, random_t *random)
+{
+	const float kernel_color[3] = { 0.93f, 0.68f, 0.13f };
+	const float kernel_top[3] = { 1.0f, 0.84f, 0.33f };
+	const float kernel_gap[3] = { 0.6f, 0.4f, 0.08f };
+	const float kernel_dry[3] = { 0.72f, 0.55f, 0.26f };
+	const float husk_color[3] = { 0.42f, 0.6f, 0.24f };
+	const float husk_pale[3] = { 0.72f, 0.8f, 0.48f };
+	const float shank_color[3] = { 0.62f, 0.72f, 0.4f };
+	float s_scale = canvas->scale;
+	float foot_y = canvas->tall - 0.005f;
+	float length = canvas->tall - 0.01f;
+	float noise_x = random_range(random, 0.0f, 500.0f);
+	float noise_y = random_range(random, 0.0f, 500.0f);
+	int rows = 42 + (int)(random_float(random) * 6.0f);
+	float columns_round = 16.0f;
+	float twist = random_range(random, -0.03f, 0.03f);
+
+	for (int y = 0; y < canvas->height; y++)
+	{
+		float s = (foot_y - ((float)y + 0.5f) / s_scale) / length;
+		float profile;
+		float half;
+		float open;
+
+		if (s < 0.0f || s > 1.0f)
+		{
+			continue;
+		}
+		// (plant_grow.c's FRUIT_SPINDLE profile)
+		profile = powf(fmaxf(sinf(PI_F * powf(s, 0.8f)), 0.0f), 0.75f);
+		half = 0.45f * profile;
+		// How far the husk lies open, of the half width: shut over the foot,
+		// widest over the middle, a little closed again near the tip
+		open = 0.66f * smooth_step(0.1f, 0.32f, s) * (1.0f - 0.25f * smooth_step(0.8f, 1.0f, s));
+		for (int x = 0; x < canvas->width; x++)
+		{
+			float v = ((float)x + 0.5f) / s_scale - 0.5f;
+			float coverage = clampf((half - fabsf(v)) * s_scale + 0.5f, 0.0f, 1.0f);
+			float across = fabsf(v) / fmaxf(half, 1e-5f);
+			float grain = value_noise(noise_x + (float)x / (s_scale * 0.01f), noise_y + (float)y / (s_scale * 0.06f));
+			float color[3];
+			float *pixel;
+
+			if (coverage <= 0.0f)
+			{
+				continue;
+			}
+			if (s < 0.06f)
+			{
+				// The shank: pale green, ribbed
+				float rib = 0.5f + 0.5f * sinf(across * 9.0f);
+
+				for (int k = 0; k < 3; k++)
+				{
+					color[k] = shank_color[k] * (0.85f + 0.15f * rib) * (0.9f + 0.2f * grain);
+				}
+			}
+			else if (across < open)
+			{
+				// The kernels: their columns evenly round the cob (so packed
+				// towards its sides as seen), their rows evenly up it
+				float round_angle = asinf(clampf(v / fmaxf(half * 0.9f, 1e-5f), -1.0f, 1.0f));
+				float column = (round_angle / PI_F + 0.5f + twist * s) * columns_round * 0.5f;
+				float row = s * (float)rows;
+				float in_column = column - floorf(column) - 0.5f;
+				float in_row = row - floorf(row) - 0.5f;
+				// (a rounded block: a superellipse, its edge soft over a pixel
+				// or so of its own size)
+				float column_pixels = half * 0.9f * s_scale * cosf(round_angle) * PI_F / (columns_round * 0.5f) / PI_F;
+				float block = powf(powf(fabsf(in_column) * 2.0f, 4.0f) + powf(fabsf(in_row) * 2.0f, 4.0f), 0.25f);
+				float inside = 1.0f - smooth_step(0.88f - 0.5f / fmaxf(column_pixels, 1.0f), 0.98f, block);
+				float dome = 1.0f - block * block;
+				float own = hash_unit((int)floorf(column) + 100, (int)floorf(row));
+				float dry = smooth_step(0.88f, 0.99f, s);
+
+				for (int k = 0; k < 3; k++)
+				{
+					float kernel = mixf(kernel_color[k], kernel_top[k], clampf(dome, 0.0f, 1.0f) * 0.6f) * (0.9f + 0.18f * own);
+
+					kernel = mixf(kernel, kernel_dry[k], dry * 0.7f);
+					color[k] = mixf(kernel_gap[k], kernel, inside);
+					// (darker towards the cob's sides, as the husk shades them)
+					color[k] *= 1.0f - 0.35f * smooth_step(0.5f, 1.0f, across / fmaxf(open, 1e-3f));
+				}
+			}
+			else
+			{
+				// The husk: its leaves' green, pale streaks along them, their
+				// inner edges (where they part) pale and catching the light;
+				// an inner leaf's edge showing a little further out
+				float edge = 1.0f - smooth_step(0.0f, 0.06f, across - open);
+				float inner_edge = 1.0f - smooth_step(0.0f, 0.025f, fabsf(across - (open + (1.0f - open) * 0.45f)));
+				float streak = value_noise(noise_x * 1.3f + (float)x / (s_scale * 0.006f), noise_y + s * 3.0f);
+				// (shut over the foot: the two sides' leaves meeting in a V)
+				float seam = s < 0.3f ? 1.0f - smooth_step(0.0f, 0.02f, fabsf(v - (s - 0.18f) * 0.4f)) : 0.0f;
+
+				for (int k = 0; k < 3; k++)
+				{
+					color[k] = husk_color[k] * (0.85f + 0.3f * streak) * (0.92f + 0.12f * grain);
+					color[k] = mixf(color[k], husk_pale[k], edge * 0.7f + inner_edge * 0.35f + smooth_step(0.6f, 1.0f, across) * 0.25f);
+					color[k] *= 1.0f - 0.3f * seam;
+				}
+			}
+			pixel = &canvas->pixels[((size_t)y * (size_t)canvas->width + (size_t)x) * 4];
+			for (int k = 0; k < 3; k++)
+			{
+				pixel[k] = color[k] * coverage + pixel[k] * (1.0f - coverage);
+			}
+			pixel[3] = coverage + pixel[3] * (1.0f - coverage);
+		}
+	}
+}
+
 // A cubic curve's point and heading (radians, 0 up the picture)
 static void cubic_at(const float points[4][2], float t, float *x, float *y, float *heading)
 {
@@ -4189,12 +4315,12 @@ int main(int argument_count, char **arguments)
 	}
 	if (kind == NULL || path == NULL || width < 16 || width > 4096)
 	{
-		fprintf(stderr, "Usage: potop_twig [--width W] [--seed N] pine|pine_brush|pine_rosette|pine_needles|spruce|juniper|juniper_spread|juniper_awl|bald_cypress|thuja|cranberry|cranberry_leaves|blueberry_leaves|berry_skin|blueberry_skin|fern|fern_lobed|corn_leaf OUT.png\n");
+		fprintf(stderr, "Usage: potop_twig [--width W] [--seed N] pine|pine_brush|pine_rosette|pine_needles|spruce|juniper|juniper_spread|juniper_awl|bald_cypress|thuja|cranberry|cranberry_leaves|blueberry_leaves|berry_skin|blueberry_skin|fern|fern_lobed|corn_leaf|corn_cob OUT.png\n");
 		return 1;
 	}
 	// (as tall as the kind's twig is: the pine's branch tip square,
 	// the juniper's twig twice as tall as wide)
-	canvas.tall = strcmp(kind, "corn_leaf") == 0 ? 6.0f : strcmp(kind, "pine") == 0 ? 1.75f : (strcmp(kind, "pine_needles") == 0 ? 4.5f : (strcmp(kind, "berry_skin") == 0 || strcmp(kind, "blueberry_skin") == 0 ? 0.5f : 2.0f));
+	canvas.tall = strcmp(kind, "corn_leaf") == 0 ? 6.0f : strcmp(kind, "corn_cob") == 0 ? 3.0f : strcmp(kind, "pine") == 0 ? 1.75f : (strcmp(kind, "pine_needles") == 0 ? 4.5f : (strcmp(kind, "berry_skin") == 0 || strcmp(kind, "blueberry_skin") == 0 ? 0.5f : 2.0f));
 	canvas.width = width * SUPERSAMPLE;
 	canvas.height = (int)lroundf((float)width * canvas.tall) * SUPERSAMPLE;
 	canvas.scale = (float)canvas.width;
@@ -4273,9 +4399,13 @@ int main(int argument_count, char **arguments)
 	{
 		draw_corn_leaf(&canvas, &random);
 	}
+	else if (strcmp(kind, "corn_cob") == 0)
+	{
+		draw_corn_cob(&canvas, &random);
+	}
 	else
 	{
-		fprintf(stderr, "potop_twig: no kind '%s' (pine, pine_brush, pine_rosette, pine_needles, spruce, juniper, juniper_spread, juniper_awl, bald_cypress, thuja, cranberry, cranberry_leaves, blueberry_leaves, berry_skin, blueberry_skin, fern, fern_lobed, corn_leaf)\n", kind);
+		fprintf(stderr, "potop_twig: no kind '%s' (pine, pine_brush, pine_rosette, pine_needles, spruce, juniper, juniper_spread, juniper_awl, bald_cypress, thuja, cranberry, cranberry_leaves, blueberry_leaves, berry_skin, blueberry_skin, fern, fern_lobed, corn_leaf, corn_cob)\n", kind);
 		free(canvas.pixels);
 		return 1;
 	}
