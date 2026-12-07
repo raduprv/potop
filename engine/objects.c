@@ -6075,7 +6075,16 @@ static int draw_models(const objects_t *objects, SDL_GPURenderPass *pass, bool a
 				batch_first = batch_first < 0 ? batch : batch_first;
 				batch_count++;
 			}
-			tell_draw("batch of", "the pooled models' opaque materials", 0, 0);
+			// (the batch's draw is the table's of that number)
+			if (draw_window.tell && objects->draw_materials[batch] >= 0)
+			{
+				const object_model_t *told = &objects->models[objects->draw_models[batch]];
+				const object_material_t *told_material = &told->materials[objects->draw_materials[batch]];
+				int level = objects->draw_levels != NULL ? objects->draw_levels[batch] : 0;
+
+				tell_draw(model_on_map(objects, objects->draw_models[batch]) ? "pooled, opaque," : "pooled, opaque, not on the map,", told->name, level,
+					(level >= 1 && level <= 3 ? told_material->lod_index_count[level - 1] : told_material->index_count) / 3);
+			}
 		}
 		SDL_GPUBufferBinding vertex_bindings[2] =
 		{
