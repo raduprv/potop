@@ -677,11 +677,120 @@ static bool project(const view_t *view, const float point[3], float out[3])
 	return true;
 }
 
+// The candidates in runs of SHELL_CHUNK (added piece by piece: near each
+// other), each run's sphere round it: a view skips a run wholly out of it
+#define SHELL_CHUNK 64
+#define SHELL_DRAWERS_MAX 32             // threads drawing the views at most
+
+typedef struct
+{
+	float center[3];
+	float radius;
+} chunk_t;
+
+static chunk_t *make_chunks(const shell_t *shell, int *chunk_count)
+{
+	int count = (shell->candidate_count + SHELL_CHUNK - 1) / SHELL_CHUNK;
+	chunk_t *chunks = SDL_calloc((size_t)SDL_max(count, 1), sizeof(chunk_t));
+
+	*chunk_count = chunks != NULL ? count : 0;
+	for (int k = 0; k < *chunk_count; k++)
+	{
+		float low[3] = { 1e30f, 1e30f, 1e30f };
+		float high[3] = { -1e30f, -1e30f, -1e30f };
+		float radius = 0.0f;
+		int last = SDL_min((k + 1) * SHELL_CHUNK, shell->candidate_count);
+
+		for (int c = k * SHELL_CHUNK; c < last; c++)
+		{
+			for (int corner = 0; corner < 3; corner++)
+			{
+				for (int i = 0; i < 3; i++)
+				{
+					low[i] = SDL_min(low[i], shell->candidates[c].corners[corner].position[i]);
+					high[i] = SDL_max(high[i], shell->candidates[c].corners[corner].position[i]);
+				}
+			}
+		}
+		for (int i = 0; i < 3; i++)
+		{
+			chunks[k].center[i] = 0.5f * (low[i] + high[i]);
+		}
+		for (int c = k * SHELL_CHUNK; c < last; c++)
+		{
+			for (int corner = 0; corner < 3; corner++)
+			{
+				const float *position = shell->candidates[c].corners[corner].position;
+				float offset[3] = { position[0] - chunks[k].center[0], position[1] - chunks[k].center[1], position[2] - chunks[k].center[2] };
+
+				radius = SDL_max(radius, dot_3(offset, offset));
+			}
+		}
+		chunks[k].radius = SDL_sqrtf(radius) + 0.01f;
+	}
+	return chunks;
+}
+
+// Whether a sphere may show in a view (false: wholly outside its sides, or
+// behind the eye)
+static bool sphere_in_view(const view_t *view, const float center[3], float radius)
+{
+	float offset[3] = { center[0] - view->eye[0], center[1] - view->eye[1], center[2] - view->eye[2] };
+	float depth = dot_3(offset, view->forward);
+	float across = dot_3(offset, view->right);
+	float upward = dot_3(offset, view->up);
+
+	if (view->perspective)
+	{
+		// (the sides' planes through the eye: tangent half the width or
+		// height over the scale; a point's way out past one, over that
+		// plane's normal's length)
+		float half_x = 0.5f * (float)view->width / view->scale;
+		float half_y = 0.5f * (float)view->height / view->scale;
+
+		if (depth < 0.05f - radius)
+		{
+			return false;
+		}
+		if (SDL_fabsf(across) - half_x * depth > radius * SDL_sqrtf(1.0f + half_x * half_x))
+		{
+			return false;
+		}
+		return SDL_fabsf(upward) - half_y * depth <= radius * SDL_sqrtf(1.0f + half_y * half_y);
+	}
+	return SDL_fabsf(across) <= 0.5f * (float)view->width / view->scale + radius
+		&& SDL_fabsf(upward) <= 0.5f * (float)view->height / view->scale + radius;
+}
+
+// What one drawing thread draws with and counts into
+typedef struct
+{
+	const shell_t *shell;
+	const chunk_t *chunks;
+	int chunk_count;
+	const view_t *views;
+	int view_count;
+	int first;                         // its views: from this one, every stride-th
+	int stride;
+	float *depth;
+	int *ids;
+	int *view_pixels;
+	float *drawn;
+	int *pixels;                       // its counts, added together after
+	float *best_share;
+} drawer_t;
+
 // One view drawn: each pixel the nearest triangle facing it; then each
 // triangle's pixels counted into pixels
-static void draw_view(const shell_t *shell, const view_t *view, float *depth, int *ids, int *pixels, int *view_pixels, float *drawn,
-	float *best_share)
+static void draw_view(const drawer_t *drawer, const view_t *view)
 {
+	const shell_t *shell = drawer->shell;
+	float *depth = drawer->depth;
+	int *ids = drawer->ids;
+	int *pixels = drawer->pixels;
+	int *view_pixels = drawer->view_pixels;
+	float *drawn = drawer->drawn;
+	float *best_share = drawer->best_share;
 	int size = view->width * view->height;
 
 	for (int i = 0; i < size; i++)
@@ -690,58 +799,103 @@ static void draw_view(const shell_t *shell, const view_t *view, float *depth, in
 		depth[i] = -1e30f;
 		ids[i] = -1;
 	}
-	for (int c = 0; c < shell->candidate_count; c++)
+	for (int k = 0; k < drawer->chunk_count; k++)
 	{
-		const candidate_t *candidate = &shell->candidates[c];
-		float corners[3][3];
-		float area;
+		int last = SDL_min((k + 1) * SHELL_CHUNK, shell->candidate_count);
 
-		int low_x;
-		int low_y;
-		int high_x;
-		int high_y;
-
-		if (!project(view, candidate->corners[0].position, corners[0]) || !project(view, candidate->corners[1].position, corners[1])
-			|| !project(view, candidate->corners[2].position, corners[2]))
+		if (!sphere_in_view(view, drawer->chunks[k].center, drawer->chunks[k].radius))
 		{
 			continue;
 		}
-		area = (corners[1][0] - corners[0][0]) * (corners[2][1] - corners[0][1]) - (corners[2][0] - corners[0][0]) * (corners[1][1] - corners[0][1]);
-		// (counter clockwise in the world, y down on the screen: facing it,
-		// the area is negative)
-		if (area > -1e-9f)
+		for (int c = k * SHELL_CHUNK; c < last; c++)
 		{
-			continue;
-		}
-		// (how many pixels it would have, nothing in front of it)
-		drawn[c] = -0.5f * area;
-		low_x = SDL_max((int)SDL_floorf(SDL_min(corners[0][0], SDL_min(corners[1][0], corners[2][0]))), 0);
-		low_y = SDL_max((int)SDL_floorf(SDL_min(corners[0][1], SDL_min(corners[1][1], corners[2][1]))), 0);
-		high_x = SDL_min((int)SDL_ceilf(SDL_max(corners[0][0], SDL_max(corners[1][0], corners[2][0]))), view->width - 1);
-		high_y = SDL_min((int)SDL_ceilf(SDL_max(corners[0][1], SDL_max(corners[1][1], corners[2][1]))), view->height - 1);
-		for (int y = low_y; y <= high_y; y++)
-		{
-			float pixel_y = (float)y + 0.5f;
+			const candidate_t *candidate = &shell->candidates[c];
+			float corners[3][3];
+			float area;
 
-			for (int x = low_x; x <= high_x; x++)
+			int low_x;
+			int low_y;
+			int high_x;
+			int high_y;
+
+			if (!project(view, candidate->corners[0].position, corners[0]) || !project(view, candidate->corners[1].position, corners[1])
+				|| !project(view, candidate->corners[2].position, corners[2]))
 			{
-				float pixel_x = (float)x + 0.5f;
-				float weight_0 = ((corners[1][0] - pixel_x) * (corners[2][1] - pixel_y) - (corners[2][0] - pixel_x) * (corners[1][1] - pixel_y)) / area;
-				float weight_1 = ((corners[2][0] - pixel_x) * (corners[0][1] - pixel_y) - (corners[0][0] - pixel_x) * (corners[2][1] - pixel_y)) / area;
-				float weight_2 = 1.0f - weight_0 - weight_1;
-				float nearness;
-				int at;
+				continue;
+			}
+			area = (corners[1][0] - corners[0][0]) * (corners[2][1] - corners[0][1]) - (corners[2][0] - corners[0][0]) * (corners[1][1] - corners[0][1]);
+			// (counter clockwise in the world, y down on the screen: facing it,
+			// the area is negative)
+			if (area > -1e-9f)
+			{
+				continue;
+			}
+			// (how many pixels it would have, nothing in front of it)
+			drawn[c] = -0.5f * area;
+			low_x = SDL_max((int)SDL_floorf(SDL_min(corners[0][0], SDL_min(corners[1][0], corners[2][0]))), 0);
+			low_y = SDL_max((int)SDL_floorf(SDL_min(corners[0][1], SDL_min(corners[1][1], corners[2][1]))), 0);
+			high_x = SDL_min((int)SDL_ceilf(SDL_max(corners[0][0], SDL_max(corners[1][0], corners[2][0]))), view->width - 1);
+			high_y = SDL_min((int)SDL_ceilf(SDL_max(corners[0][1], SDL_max(corners[1][1], corners[2][1]))), view->height - 1);
+			for (int y = low_y; y <= high_y; y++)
+			{
+				float pixel_y = (float)y + 0.5f;
+				// (the row's pixels narrowed to where the triangle may be:
+				// each corner's weight is straight along the row, a + b x
+				// at a pixel's middle x, not below 0 from where it crosses
+				// it; a pixel to spare each side, the test below the same)
+				float slope_0 = (corners[1][1] - corners[2][1]) / area;
+				float slope_1 = (corners[2][1] - corners[0][1]) / area;
+				float start_0 = (corners[1][0] * (corners[2][1] - pixel_y) - corners[2][0] * (corners[1][1] - pixel_y)) / area;
+				float start_1 = (corners[2][0] * (corners[0][1] - pixel_y) - corners[0][0] * (corners[2][1] - pixel_y)) / area;
+				const float starts[3] = { start_0, start_1, 1.0f - start_0 - start_1 };
+				const float slopes[3] = { slope_0, slope_1, -slope_0 - slope_1 };
+				int row_low = low_x;
+				int row_high = high_x;
 
-				if (weight_0 < 0.0f || weight_1 < 0.0f || weight_2 < 0.0f)
+				for (int w = 0; w < 3; w++)
 				{
-					continue;
+					float crossing;
+
+					if (SDL_fabsf(slopes[w]) < 1e-12f)
+					{
+						if (starts[w] < -1e-4f)
+						{
+							row_high = row_low - 1;
+						}
+						continue;
+					}
+					// (kept within the box before made a whole number: a
+					// nearly flat weight crosses 0 far off)
+					crossing = SDL_clamp(-starts[w] / slopes[w] - 0.5f, (float)low_x - 2.0f, (float)high_x + 2.0f);
+					if (slopes[w] > 0.0f)
+					{
+						row_low = SDL_max(row_low, (int)SDL_floorf(crossing) - 1);
+					}
+					else
+					{
+						row_high = SDL_min(row_high, (int)SDL_ceilf(crossing) + 1);
+					}
 				}
-				nearness = weight_0 * corners[0][2] + weight_1 * corners[1][2] + weight_2 * corners[2][2];
-				at = y * view->width + x;
-				if (nearness > depth[at])
+				for (int x = row_low; x <= row_high; x++)
 				{
-					depth[at] = nearness;
-					ids[at] = c;
+					float pixel_x = (float)x + 0.5f;
+					float weight_0 = ((corners[1][0] - pixel_x) * (corners[2][1] - pixel_y) - (corners[2][0] - pixel_x) * (corners[1][1] - pixel_y)) / area;
+					float weight_1 = ((corners[2][0] - pixel_x) * (corners[0][1] - pixel_y) - (corners[0][0] - pixel_x) * (corners[2][1] - pixel_y)) / area;
+					float weight_2 = 1.0f - weight_0 - weight_1;
+					float nearness;
+					int at;
+
+					if (weight_0 < 0.0f || weight_1 < 0.0f || weight_2 < 0.0f)
+					{
+						continue;
+					}
+					nearness = weight_0 * corners[0][2] + weight_1 * corners[1][2] + weight_2 * corners[2][2];
+					at = y * view->width + x;
+					if (nearness > depth[at])
+					{
+						depth[at] = nearness;
+						ids[at] = c;
+					}
 				}
 			}
 		}
@@ -771,25 +925,112 @@ static void draw_view(const shell_t *shell, const view_t *view, float *depth, in
 // Every view: from far off (level to straight down, all round), from
 // where one stands round it (near and farther, eyes level and up) and from
 // inside it
+static void add_view(view_t **views, int *count, int *capacity, const view_t *view)
+{
+	if (*count == *capacity)
+	{
+		int grown = SDL_max(*capacity * 2, 256);
+		view_t *more = SDL_realloc(*views, sizeof(view_t) * (size_t)grown);
+
+		if (more == NULL)
+		{
+			return;
+		}
+		*views = more;
+		*capacity = grown;
+	}
+	(*views)[(*count)++] = *view;
+}
+
+static int SDLCALL drawer_run(void *data)
+{
+	drawer_t *drawer = data;
+
+	for (int v = drawer->first; v < drawer->view_count; v += drawer->stride)
+	{
+		draw_view(drawer, &drawer->views[v]);
+	}
+	return 0;
+}
+
+// The views drawn on a thread per core, each with its own buffers and
+// counts; the counts added (pixels) and the shares' best kept after
+static void draw_views(const shell_t *shell, const view_t *views, int view_count, int *pixels, float *best_share)
+{
+	int candidates = SDL_max(shell->candidate_count, 1);
+	int most = SHELL_VIEW_PIXELS * SHELL_VIEW_PIXELS;
+	int drawer_count = SDL_clamp(SDL_GetNumLogicalCPUCores(), 1, SHELL_DRAWERS_MAX);
+	drawer_t drawers[SHELL_DRAWERS_MAX];
+	SDL_Thread *threads[SHELL_DRAWERS_MAX];
+	int chunk_count;
+	chunk_t *chunks = make_chunks(shell, &chunk_count);
+
+	SDL_zeroa(drawers);
+	SDL_zeroa(threads);
+	for (int t = 0; t < drawer_count; t++)
+	{
+		drawer_t *drawer = &drawers[t];
+
+		drawer->shell = shell;
+		drawer->chunks = chunks;
+		drawer->chunk_count = chunk_count;
+		drawer->views = views;
+		drawer->view_count = view_count;
+		drawer->first = t;
+		drawer->stride = drawer_count;
+		drawer->depth = SDL_malloc(sizeof(float) * (size_t)most);
+		drawer->ids = SDL_malloc(sizeof(int) * (size_t)most);
+		drawer->view_pixels = SDL_calloc((size_t)candidates, sizeof(int));
+		drawer->drawn = SDL_calloc((size_t)candidates, sizeof(float));
+		drawer->pixels = SDL_calloc((size_t)candidates, sizeof(int));
+		drawer->best_share = SDL_calloc((size_t)candidates, sizeof(float));
+		if (chunks == NULL || drawer->depth == NULL || drawer->ids == NULL || drawer->view_pixels == NULL || drawer->drawn == NULL
+			|| drawer->pixels == NULL || drawer->best_share == NULL)
+		{
+			drawer->view_count = 0;
+			continue;
+		}
+		// (the first on this thread, the rest each on its own)
+		if (t > 0)
+		{
+			threads[t] = SDL_CreateThread(drawer_run, "shell drawer", drawer);
+			if (threads[t] == NULL)
+			{
+				drawer_run(drawer);
+			}
+		}
+	}
+	drawer_run(&drawers[0]);
+	for (int t = 0; t < drawer_count; t++)
+	{
+		if (threads[t] != NULL)
+		{
+			SDL_WaitThread(threads[t], NULL);
+		}
+		for (int c = 0; c < shell->candidate_count && drawers[t].pixels != NULL && drawers[t].best_share != NULL; c++)
+		{
+			pixels[c] += drawers[t].pixels[c];
+			best_share[c] = SDL_max(best_share[c], drawers[t].best_share[c]);
+		}
+		SDL_free(drawers[t].depth);
+		SDL_free(drawers[t].ids);
+		SDL_free(drawers[t].view_pixels);
+		SDL_free(drawers[t].drawn);
+		SDL_free(drawers[t].pixels);
+		SDL_free(drawers[t].best_share);
+	}
+	SDL_free(chunks);
+}
+
 static void count_pixels(const shell_t *shell, int *pixels, float *best_share)
 {
 	float middle[3];
 	float extent = 0.0f;
-	int most = SHELL_VIEW_PIXELS * SHELL_VIEW_PIXELS;
-	float *depth = SDL_malloc(sizeof(float) * (size_t)most);
-	int *ids = SDL_malloc(sizeof(int) * (size_t)most);
-	int *view_pixels = SDL_calloc((size_t)SDL_max(shell->candidate_count, 1), sizeof(int));
-	float *drawn = SDL_calloc((size_t)SDL_max(shell->candidate_count, 1), sizeof(float));
+	view_t *views = NULL;
+	int view_count = 0;
+	int view_capacity = 0;
 	view_t view;
 
-	if (depth == NULL || ids == NULL || view_pixels == NULL || drawn == NULL)
-	{
-		SDL_free(depth);
-		SDL_free(ids);
-		SDL_free(view_pixels);
-		SDL_free(drawn);
-		return;
-	}
 	for (int k = 0; k < 3; k++)
 	{
 		middle[k] = 0.5f * (shell->low[k] + shell->high[k]);
@@ -812,7 +1053,7 @@ static void count_pixels(const shell_t *shell, int *pixels, float *best_share)
 			float forward[3] = { -SDL_cosf(elevation) * SDL_sinf(azimuth), -SDL_sinf(elevation), -SDL_cosf(elevation) * SDL_cosf(azimuth) };
 
 			view_axes(&view, forward);
-			draw_view(shell, &view, depth, ids, pixels, view_pixels, drawn, best_share);
+			add_view(&views, &view_count, &view_capacity, &view);
 		}
 	}
 	// From where one stands: round its foot's box, eyes at a man's height,
@@ -846,7 +1087,7 @@ static void count_pixels(const shell_t *shell, int *pixels, float *best_share)
 				float forward[3] = { -out[0] * SDL_cosf(pitches[pitch]), SDL_sinf(pitches[pitch]), -out[1] * SDL_cosf(pitches[pitch]) };
 
 				view_axes(&view, forward);
-				draw_view(shell, &view, depth, ids, pixels, view_pixels, drawn, best_share);
+				add_view(&views, &view_count, &view_capacity, &view);
 			}
 		}
 	}
@@ -885,15 +1126,13 @@ static void count_pixels(const shell_t *shell, int *pixels, float *best_share)
 						{ 0.0f, 1.0f, 0.0f }, { 0.0f, -1.0f, 0.0f } };
 
 					view_axes(&view, forwards[face]);
-					draw_view(shell, &view, depth, ids, pixels, view_pixels, drawn, best_share);
+					add_view(&views, &view_count, &view_capacity, &view);
 				}
 			}
 		}
 	}
-	SDL_free(depth);
-	SDL_free(ids);
-	SDL_free(view_pixels);
-	SDL_free(drawn);
+	draw_views(shell, views, view_count, pixels, best_share);
+	SDL_free(views);
 }
 
 // ---------------------------------------------------------------------------
