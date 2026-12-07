@@ -676,10 +676,10 @@ void settings_set_defaults(settings_t *settings)
 	settings->render.night_vision_luminance = 0.05f;
 	settings->render.local_lights = true;
 	settings->render.decals = true;
-	settings->render.leaf_through = 0.65f;
-	settings->render.leaf_glow_power = 2.0f;
-	settings->render.leaf_glow = 0.45f;
-	settings->render.crown_shade = 0.6f;
+	settings->render.leaf_through = 0.68f;
+	settings->render.leaf_glow_power = 3.6f;
+	settings->render.leaf_glow = 0.74f;
+	settings->render.crown_shade = 1.5f;
 	settings->render.roof_lightness = 0.2f;
 	settings->render.roof_fade = 0.35f;
 	settings->render.roof_warmth = 0.05f;
