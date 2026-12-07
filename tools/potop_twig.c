@@ -3668,17 +3668,26 @@ static void draw_corn_leaf(canvas_t *canvas, random_t *random)
 			// (the noise in the picture's own pixels: the same however big)
 			blotch = value_noise(noise_x + (float)x / (s * 0.08f), noise_y + (float)y / (s * 0.3f));
 			grain = value_noise(noise_x + (float)x / (s * 0.006f), noise_y + (float)y / (s * 0.03f));
-			// The veins: lines at even shares of the half width, so they run
-			// along the outline; every fourth stronger
+			// The veins: fine ones at even shares of the half width, so they
+			// run along the outline; and stronger ones slanting out of the
+			// midrib towards the rim as they go up (a share of the half width
+			// further out each little way up), bowed: steep by the midrib,
+			// flatter out by the rim
 			{
-				float place = (fabsf(v) - midrib) / fmaxf(width - midrib, 1e-5f) * (float)veins * 4.0f;
+				float share = (fabsf(v) - midrib) / fmaxf(width - midrib, 1e-5f);
+				float place = share * (float)veins * 4.0f;
 				float near_line = fabsf(place - floorf(place + 0.5f));
-				float strong = fabsf(place * 0.25f - floorf(place * 0.25f + 0.5f));
+				float slant = (sqrtf(fmaxf(share, 0.0f)) * 0.55f - t * 1.6f) * (float)veins * 0.7f;
+				float strong = fabsf(slant - floorf(slant + 0.5f));
 				// (a line about a pixel and a half wide, whatever the share)
 				float pixels_a_share = (width - midrib) * s / ((float)veins * 4.0f);
+				// (the slanting ones' spacing in pixels, across them)
+				float pixels_a_slant = (width - midrib) * s / ((float)veins * 0.7f * 0.55f * 0.5f / sqrtf(fmaxf(share, 0.05f)));
 
 				vein_line = 1.0f - smooth_step(0.4f / fmaxf(pixels_a_share, 1.0f), 1.2f / fmaxf(pixels_a_share, 1.0f), near_line);
-				strong_line = 1.0f - smooth_step(0.6f / fmaxf(pixels_a_share * 4.0f, 1.0f), 2.0f / fmaxf(pixels_a_share * 4.0f, 1.0f), strong);
+				strong_line = 1.0f - smooth_step(0.7f / fmaxf(pixels_a_slant, 1.0f), 1.8f / fmaxf(pixels_a_slant, 1.0f), strong);
+				// (fading out by the rim, where they join it)
+				strong_line *= 1.0f - smooth_step(0.8f, 1.0f, share);
 				vein_line *= fabsf(v) > midrib ? 1.0f : 0.0f;
 				strong_line *= fabsf(v) > midrib ? 1.0f : 0.0f;
 			}
@@ -3693,7 +3702,8 @@ static void draw_corn_leaf(canvas_t *canvas, random_t *random)
 				color[k] = mixf(deep[k], green[k], 0.4f + 0.6f * blotch);
 				// (paler towards the rim and the foot, a little)
 				color[k] = mixf(color[k], rim_color[k], smooth_step(0.75f, 1.0f, across) * 0.6f + smooth_step(0.12f, 0.0f, t) * 0.3f);
-				color[k] = mixf(color[k], vein_color[k], vein_line * 0.16f + strong_line * 0.32f);
+				color[k] = mixf(color[k], vein_color[k], vein_line * 0.28f);
+				color[k] = mixf(color[k], midrib_color[k] * 0.85f, strong_line * 0.45f);
 				color[k] *= 1.0f + (grain - 0.5f) * 0.12f + ripple * 0.07f;
 				// (the midrib whitest along its middle, greener to its sides)
 				color[k] = mixf(color[k], mixf(midrib_color[k], vein_color[k] * 1.4f, smooth_step(0.2f, 1.0f, fabsf(v) / midrib) * 0.6f)
