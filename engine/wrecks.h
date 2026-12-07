@@ -273,6 +273,8 @@ typedef struct wrecks_s
 	// plant's) lands this softly instead of as [model] says (-1: as it says)
 	float plant_landing_softness;
 	float plant_self_softness;
+	float plant_landed_damping;                 // [plants] landed_damping: a fallen branch's turning slowed this much once it touches the ground
+	float plant_landed_mass;                    // [plants] landed_mass: ...a branch at most this heavy (kg: a trunk falls on as it fell)
 	// [rest] seconds: this long after a building was last hit, blown at or
 	// put up, its loose pieces are put to sleep and its core rests, however
 	// they still shake (a board on a corner never settles, and a village

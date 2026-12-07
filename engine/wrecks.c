@@ -82,6 +82,14 @@ static bool read_settings_key(void *user, const char *section, const char *key, 
 	{
 		return ini_value_to_float(value, &wrecks->plant_self_softness);
 	}
+	if (SDL_strcmp(section, "plants") == 0 && SDL_strcmp(key, "landed_damping") == 0)
+	{
+		return ini_value_to_float(value, &wrecks->plant_landed_damping);
+	}
+	if (SDL_strcmp(section, "plants") == 0 && SDL_strcmp(key, "landed_mass") == 0)
+	{
+		return ini_value_to_float(value, &wrecks->plant_landed_mass);
+	}
 	if (SDL_strcmp(section, "death") == 0)
 	{
 		if (SDL_strcmp(key, "below") == 0)
@@ -215,6 +223,8 @@ void wrecks_initialize(wrecks_t *wrecks)
 	wrecks->plant_impulse = 60.0f;
 	wrecks->plant_landing_softness = -1.0f;
 	wrecks->plant_self_softness = -1.0f;
+	wrecks->plant_landed_damping = 8.0f;
+	wrecks->plant_landed_mass = 150.0f;
 	wrecks->rest_seconds = 15.0f;
 	wrecks->water_minimum_depth = 0.02f;
 	wrecks->water_look_steps = 8;
@@ -2060,6 +2070,62 @@ static void fell_trees(wrecks_t *wrecks)
 	}
 }
 
+// A tree's branches fallen to the ground: once one touches it (a static
+// body not the tree's own: the ground, a floor, a frozen heap, a standing
+// object) its turning and sliding slowed hard ([plants] landed_damping), so
+// it lies down where it fell rather than roll on its round collision, its
+// foliage through the ground; a branch only, not too heavy ([plants]
+// landed_mass): a felled trunk falls on as it fell. Here on the step's
+// thread, with the world's bodies
+static void land_branches(wrecks_t *wrecks)
+{
+	b3ContactData contacts[16];
+
+	if (wrecks->plant_landed_damping <= 0.0f)
+	{
+		return;
+	}
+	for (int b = 0; b < WRECKS_MAX; b++)
+	{
+		wrecks_building_t *building = &wrecks->buildings[b];
+		wreck_model_t *model = building->model;
+
+		if (!building->used || building->skin.vertex_count == 0 || model->frozen)
+		{
+			continue;
+		}
+		for (int g = 0; g < WRECK_PIECES_MAX; g++)
+		{
+			const wreck_group_t *group = &model->groups[g];
+			int contact_count;
+
+			if (!group->used || group->anchored || !b3Body_IsValid(group->body) || b3Body_GetType(group->body) != b3_dynamicBody
+				|| b3Body_GetAngularDamping(group->body) >= wrecks->plant_landed_damping || b3Body_GetMass(group->body) > wrecks->plant_landed_mass)
+			{
+				continue;
+			}
+			contact_count = b3Body_GetContactData(group->body, contacts, (int)SDL_arraysize(contacts));
+			for (int c = 0; c < contact_count; c++)
+			{
+				b3BodyId body_a = b3Shape_GetBody(contacts[c].shapeIdA);
+				b3BodyId other = B3_ID_EQUALS(body_a, group->body) ? b3Shape_GetBody(contacts[c].shapeIdB) : body_a;
+				bool touching = false;
+
+				for (int m = 0; m < contacts[c].manifoldCount && !touching; m++)
+				{
+					touching = contacts[c].manifolds[m].pointCount > 0;
+				}
+				if (touching && b3Body_GetType(other) == b3_staticBody && b3Body_GetUserData(other) != (void *)model)
+				{
+					b3Body_SetAngularDamping(group->body, wrecks->plant_landed_damping);
+					b3Body_SetLinearDamping(group->body, 0.1f * wrecks->plant_landed_damping);
+					break;
+				}
+			}
+		}
+	}
+}
+
 void wrecks_after_step(wrecks_t *wrecks, float step_seconds)
 {
 	// (the debug overlay's boxes gathered again each step: the pieces'
@@ -2070,6 +2136,7 @@ void wrecks_after_step(wrecks_t *wrecks, float step_seconds)
 	}
 	drop_fallen(wrecks);
 	fell_trees(wrecks);
+	land_branches(wrecks);
 	wrecks->seconds += (double)step_seconds;
 	for (int b = 0; b < WRECKS_MAX; b++)
 	{
