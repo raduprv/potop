@@ -94,6 +94,11 @@ layout(location = 10) out vec4 sky_light;              // the light the land rou
 // taking this much (e to the minus): the crown's middle gets a third of
 // the sun, its far side a tenth
 const float CROWN_DENSITY = 1.2;
+// Off: with the shade the plants are grown with now (tools/plant_grow.c's
+// occlude_crown: the sky each leaf sees, its normal towards its open
+// side) on top of it, the plants with dark leaves came out too dark. Kept
+// to try again (the bright rim of a crown lit from behind is its alone)
+const bool CROWN_SUN_ON = false;
 
 // The sun left at a leaf by the crown it is in. A leaf lit as if it stood
 // alone has no crown about it: the side turned from the sun came out as
@@ -295,7 +300,7 @@ void main()
 	vec3 looked_up = world_position + turned_normal * 0.05
 		+ (cut_out.x > 0.5 ? sun_direction * (0.6 * plant.w * instance_placement.w) : vec3(0.0));
 
-	crown_sun = cut_out.x > 0.5 ? crown_sun_at(turned_normal, plant_data.w, sun_direction) : 1.0;
+	crown_sun = CROWN_SUN_ON && cut_out.x > 0.5 ? crown_sun_at(turned_normal, plant_data.w, sun_direction) : 1.0;
 
 	shadow_position = light_view_projection * vec4(looked_up, 1.0);
 	near_shadow_position = near_light_view_projection * vec4(world_position + turned_normal * 0.05, 1.0);
