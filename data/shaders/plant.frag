@@ -309,7 +309,10 @@ void main()
 	vec3 around = surroundings(normal) + sky_light.rgb;
 	// (a leaf's sun: what its own crown leaves of it, plant.vert)
 	shadowed *= cut_out ? crown_sun : 1.0;
-	vec3 lit = albedo * (sun_color * (diffuse * sun_shade + (through * shade + through_back * sun_shade) * vec3(1.1, 1.15, 0.7)) * shadowed
+	// (what comes through from behind takes the crown's whole shade, as the
+	// glow does, not the half of it the sun on a leaf's face takes: at
+	// half, the more was let through the less of the crown's depth showed)
+	vec3 lit = albedo * (sun_color * (diffuse * sun_shade + (through + through_back) * shade * vec3(1.1, 1.15, 0.7)) * shadowed
 		+ (around + local_light(world_position, normal, cut_out ? 0.4 : 0.0)) * shade);
 
 	if (wet > 0.0)
