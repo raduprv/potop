@@ -217,6 +217,9 @@ static const setting_field_t setting_fields[] =
 	FIELD("render", "night_vision_luminance", SETTING_FLOAT, render.night_vision_luminance),
 	FIELD("render", "local_lights", SETTING_BOOL, render.local_lights),
 	FIELD("render", "decals", SETTING_BOOL, render.decals),
+	FIELD("render", "leaf_through", SETTING_FLOAT, render.leaf_through),
+	FIELD("render", "leaf_glow_power", SETTING_FLOAT, render.leaf_glow_power),
+	FIELD("render", "leaf_glow", SETTING_FLOAT, render.leaf_glow),
 	FIELD("render", "roof_lightness", SETTING_FLOAT, render.roof_lightness),
 	FIELD("render", "roof_fade", SETTING_FLOAT, render.roof_fade),
 	FIELD("render", "roof_warmth", SETTING_FLOAT, render.roof_warmth),
@@ -672,6 +675,9 @@ void settings_set_defaults(settings_t *settings)
 	settings->render.night_vision_luminance = 0.05f;
 	settings->render.local_lights = true;
 	settings->render.decals = true;
+	settings->render.leaf_through = 0.65f;
+	settings->render.leaf_glow_power = 2.0f;
+	settings->render.leaf_glow = 0.45f;
 	settings->render.roof_lightness = 0.2f;
 	settings->render.roof_fade = 0.35f;
 	settings->render.roof_warmth = 0.05f;

@@ -358,6 +358,15 @@ typedef struct
 	// and warmth (fractions either way), its weathered patches, runs down the
 	// slope, mended stretches; how much old wood dulls where the sky does not
 	// reach it
+	// The sun through the leaves (plant.frag, impostor.frag). leaf_through:
+	// how much of it a leaf turned from the sun lets through (a real one
+	// lets through about what it sends back; the crown behind it is what
+	// stops the light, and that is the plants' own shade). The glow seen
+	// looking towards the sun: leaf_glow how much, leaf_glow_power how
+	// narrow about the sun (the cosine of the angle from it, to that power)
+	float leaf_through;
+	float leaf_glow_power;
+	float leaf_glow;
 	float roof_lightness;
 	float roof_fade;
 	float roof_warmth;

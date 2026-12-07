@@ -168,10 +168,15 @@ void main()
 	// (a plant's wood lets no sun through: its twigs' stems, its bark)
 	leaf *= plant ? leaf_tissue(albedo) : 1.0;
 	float facing_sun = dot(normal, sun_direction);
-	float diffuse = mix(max(facing_sun, 0.0), max(facing_sun * 0.6 + 0.4, 0.0) + 0.35 * max(-facing_sun, 0.0), leaf);   // (plant.frag's LEAF_SUN_THROUGH)
+	float diffuse = mix(max(facing_sun, 0.0), max(facing_sun * 0.6 + 0.4, 0.0), leaf);
+	// (what comes through a leaf turned from the sun: plant.frag's)
+	float through_back = leaf_light.x * max(-facing_sun, 0.0) * leaf;
 	// The shadow maps hold the real model: looked up a little towards the
 	// sun, so the pictures' rough depth does not shadow itself
-	vec3 shadow_point = position + sun_direction * 0.5;
+	// (what is mostly leaves: from past its own crown. In the far map it
+	// is this picture on a square through its middle, which would cut
+	// the crown in a lit half and a dark one: plant.vert's)
+	vec3 shadow_point = position + sun_direction * (plant || leafy >= 0.5 ? max(1.2 * toward_eye.w, 0.5) : 0.5);
 	vec4 shadow_position = light_view_projection * vec4(shadow_point, 1.0);
 	vec4 near_shadow_position = near_light_view_projection * vec4(shadow_point, 1.0);
 	// (leaves as plant.frag has them: the far map alone, a shadow taking
@@ -184,8 +189,8 @@ void main()
 	float shadowed = mix(sun_seen, mix(1.0, sun_visibility_far(shadow_position), 0.7), leaf) * cloud_light(position, sun_direction);
 	// The sun through the leaves, seen against it (plant.frag's), yellower
 	// than what it lights
-	float through = pow(max(dot(-normalize(eye_position - position), sun_direction), 0.0), 3.0) * 0.45 * leaf;
-	vec3 lit = albedo * (sun_color * (diffuse + through * vec3(1.1, 1.15, 0.7)) * shadowed + (surroundings(normal) * sky_light.a + sky_light.rgb)
+	float through = pow(max(dot(-normalize(eye_position - position), sun_direction), 0.0), leaf_light.y) * leaf_light.z * leaf;
+	vec3 lit = albedo * (sun_color * (diffuse + (through + through_back) * vec3(1.1, 1.15, 0.7)) * shadowed + (surroundings(normal) * sky_light.a + sky_light.rgb)
 		+ local_light(position, normal, leaf * 0.4));
 	float view_distance = length(position - eye_position);
 

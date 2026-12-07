@@ -55,7 +55,8 @@ layout(std140, set = UNIFORM_SET, binding = 1) uniform plant_material_block
 const float MOSS_IN_SHADE = 1.2;
 
 // How much of the sun a leaf turned away from it lets through
-const float LEAF_SUN_THROUGH = 0.35;
+// (how much of the sun a leaf turned from it lets through, and the glow
+// seen looking towards the sun: scene.glsl's leaf_light, the settings')
 #include "lights.glsl"
 
 // (centroid: as grass.frag's, the thin leaves' pixels partly covered shaded
@@ -138,6 +139,7 @@ void main()
 	float diffuse;
 	float shade = 1.0;
 	float through = 0.0;
+	float through_back = 0.0;
 	// (the cut out edge's coverage: alpha_cutout)
 	float cut_alpha = 1.0;
 
@@ -219,7 +221,10 @@ void main()
 		{
 			float facing_sun = dot(normal, sun_direction);
 
-			diffuse = mix(max(facing_sun, 0.0), max(facing_sun * 0.6 + 0.4, 0.0) + LEAF_SUN_THROUGH * max(-facing_sun, 0.0), tissue);
+			diffuse = mix(max(facing_sun, 0.0), max(facing_sun * 0.6 + 0.4, 0.0), tissue);
+			// (what comes through it from behind: yellower than what it
+			// lights, with the glow below)
+			through_back = leaf_light.x * max(-facing_sun, 0.0) * tissue;
 		}
 		// Deep in the crown (the tangent's size, tools/potop_plant)
 		{
@@ -228,7 +233,7 @@ void main()
 			shade = tangent_size > 1e-3 ? min(tangent_size, 1.5) : 1.0;
 		}
 		// The sun through the leaves, seen against it
-		through = pow(max(dot(-towards_eye, sun_direction), 0.0), 3.0) * 0.45 * tissue;
+		through = pow(max(dot(-towards_eye, sun_direction), 0.0), leaf_light.y) * leaf_light.z * tissue;
 	}
 	else
 	{
@@ -304,7 +309,7 @@ void main()
 	vec3 around = surroundings(normal) + sky_light.rgb;
 	// (a leaf's sun: what its own crown leaves of it, plant.vert)
 	shadowed *= cut_out ? crown_sun : 1.0;
-	vec3 lit = albedo * (sun_color * (diffuse * sun_shade + through * shade * vec3(1.1, 1.15, 0.7)) * shadowed
+	vec3 lit = albedo * (sun_color * (diffuse * sun_shade + (through * shade + through_back * sun_shade) * vec3(1.1, 1.15, 0.7)) * shadowed
 		+ (around + local_light(world_position, normal, cut_out ? 0.4 : 0.0)) * shade);
 
 	if (wet > 0.0)
