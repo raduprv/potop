@@ -630,6 +630,7 @@ static void render_frame(world_t *world, camera_t *camera, const world_render_op
 							world->renderer.height_texture, world->far_shadow_half_side > 0.0f);
 						SDL_EndGPURenderPass(pass);
 						world->far_next_drawing = true;
+						frame_profile_count(FRAME_FAR_NEXT_BEGUN, 1);
 						world->far_next_light = light;
 						world->far_next_draws_made = 0;
 						world->far_next_draws_total = 0;
@@ -654,6 +655,8 @@ static void render_frame(world_t *world, camera_t *camera, const world_render_op
 			{
 				world->far_next_draws_total = objects_render_shadow_far(&world->objects, pass, world->far_next_draws_made, count);
 				SDL_EndGPURenderPass(pass);
+				frame_profile_count(FRAME_FAR_NEXT_FIRST_DRAW, world->far_next_draws_made);
+				frame_profile_count(FRAME_FAR_NEXT_DRAWS, SDL_min(count, SDL_max(world->far_next_draws_total - world->far_next_draws_made, 0)));
 				world->far_next_draws_made += count;
 			}
 			if (pass == NULL || world->far_next_draws_made >= world->far_next_draws_total)
