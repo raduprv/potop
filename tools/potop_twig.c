@@ -1125,11 +1125,11 @@ static void draw_spruce(canvas_t *canvas, random_t *random)
 	// narrower at its foot; dark green, yellowish at its tip)
 	needle = (needle_shape_t){
 		.foot_narrow = 0.35f, .tip_round = 0.55f, .tip_length = 0.2f, .flat = 0.0f,
-		.foot = { 0.26f, 0.31f, 0.13f }, .middle = { 0.15f, 0.27f, 0.10f }, .tip = { 0.62f, 0.64f, 0.18f },
+		.foot = { 0.40f, 0.48f, 0.20f }, .middle = { 0.23f, 0.42f, 0.16f }, .tip = { 0.62f, 0.64f, 0.18f },
 		.foot_to = 0.1f, .tip_from = 0.9f,
-		.stripes = 0.55f, .stripe_color = { 0.40f, 0.50f, 0.25f },
+		.stripes = 0.55f, .stripe_color = { 0.62f, 0.78f, 0.39f },
 		.streaks = 1.2f, .gloss = 0.0f, .shade = 0.0f,
-		.two_tone = 0.55f, .light_side = { 0.34f, 0.44f, 0.17f }, .two_tone_fixed = true, .hue_spread = 1.5f, .round_shade = 0.55f, .foot_shade = 0.55f, .flecks = 1.0f, .fleck_color = { 0.68f, 0.74f, 0.46f },
+		.two_tone = 0.55f, .light_side = { 0.53f, 0.68f, 0.26f }, .two_tone_fixed = true, .hue_spread = 1.5f, .round_shade = 0.55f, .foot_shade = 0.55f, .flecks = 1.0f, .fleck_color = { 0.68f, 0.74f, 0.46f },
 	};
 	style.shape = &needle;
 	// (the shoots orange brown with pegs where the needles stand; the stub
@@ -1210,9 +1210,9 @@ static void pine_parts(pine_parts_t *parts)
 	// tip, fine streaks along it, a soft gloss
 	needle_shape_t needle = {
 		.foot_narrow = 0.3f, .tip_round = 0.75f, .tip_length = 0.07f, .flat = 0.15f,
-		.foot = { 0.50f, 0.48f, 0.28f }, .middle = { 0.36f, 0.40f, 0.22f }, .tip = { 0.40f, 0.43f, 0.24f },
+		.foot = { 0.65f, 0.62f, 0.36f }, .middle = { 0.47f, 0.52f, 0.29f }, .tip = { 0.52f, 0.56f, 0.31f },
 		.foot_to = 0.12f, .tip_from = 0.82f,
-		.stripes = 0.12f, .stripe_color = { 0.44f, 0.48f, 0.34f },
+		.stripes = 0.12f, .stripe_color = { 0.57f, 0.62f, 0.44f },
 		.streaks = 0.35f, .gloss = 0.7f, .shade = 0.45f,
 	};
 
