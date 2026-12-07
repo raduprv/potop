@@ -3571,6 +3571,30 @@ static void desert_shutters(making_t *making, wall_line_t line, float outward_x,
 	add_wall_box(making, WRECK_MATERIAL_WOOD, face, opening->to + 0.01f, opening->to + half_width, opening->bottom + 0.02f, height, leaf);
 }
 
+// A door's leaf (the atlas' strapped one) swung in at right angles to its
+// wall (axis, across; the inside's side across it: inside_sign), against
+// the blocks at its from side, its hinged edge a little into the doorway;
+// from bottom (over the floor within) to the opening's top
+static void desert_open_door(making_t *making, int axis, float across, float inside_sign, float wall_depth, const opening_t *opening, float bottom)
+{
+	const float leaf_thickness = 0.05f;
+	float leaf_width = opening->to - opening->from - 2.0f * PANE_GAP;
+	float leaf_height = opening->top - bottom - PANE_GAP;
+	float hinge = across + inside_sign * (0.5f * wall_depth - 0.08f);
+	float middle = hinge + inside_sign * 0.5f * leaf_width;
+	float along = opening->from + 0.5f * leaf_thickness;
+
+	if (axis == 0)
+	{
+		add_box(making, WRECK_MATERIAL_WOOD, leaf_thickness, leaf_height, leaf_width, along, bottom + 0.5f * leaf_height, middle);
+	}
+	else
+	{
+		add_box(making, WRECK_MATERIAL_WOOD, leaf_width, leaf_height, leaf_thickness, middle, bottom + 0.5f * leaf_height, along);
+	}
+	set_detail(making, DETAIL_DOOR_STRAPS);
+}
+
 // A flat roof over walls whose tops are walls_top: round beams along z on
 // them, evenly from x_from to x_split and from there to x_to (one over a
 // wall there), running out past the walls' outsides (half_z); boards
@@ -3695,10 +3719,9 @@ static void make_desert_house(making_t *making)
 		stone_course(making, straight_wall(2, side_x), -side_half, side_half, bottom, DESERT_COURSE, wall, course, NULL, 0);
 		stone_course(making, straight_wall(2, DESERT_PARTITION_X), -inside_z, inside_z, bottom, DESERT_COURSE, inner, course, through, 1);
 	}
-	// The door (the atlas' strapped leaf), the windows' shutters
-	add_wall_box(making, WRECK_MATERIAL_WOOD, straight_wall(0, front_z), front[0].from + PANE_GAP, front[0].to - PANE_GAP, front[0].bottom,
-		front[0].top - front[0].bottom - PANE_GAP, 0.05f);
-	set_detail(making, DETAIL_DOOR_STRAPS);
+	// The door (the atlas' strapped leaf) open, swung in against the blocks
+	// on its west side; the windows' shutters
+	desert_open_door(making, 0, front_z, -1.0f, wall, &front[0], front[0].bottom);
 	desert_shutters(making, straight_wall(0, front_z), 0.0f, 1.0f, wall, &front[1]);
 	desert_shutters(making, straight_wall(0, -front_z), 0.0f, -1.0f, wall, &back[0]);
 	desert_shutters(making, straight_wall(0, -front_z), 0.0f, -1.0f, wall, &back[1]);
@@ -3739,9 +3762,9 @@ static void make_desert_house(making_t *making)
 			stone_course(making, straight_wall(2, east_x), even ? -DESERT_HALF_Z + wall : -DESERT_HALF_Z, even ? DESERT_HALF_Z - wall : DESERT_HALF_Z,
 				bottom, DESERT_COURSE, inner, course, upper_east, 1);
 		}
-		add_wall_box(making, WRECK_MATERIAL_WOOD, straight_wall(2, east_x), upper_east[0].from + PANE_GAP, upper_east[0].to - PANE_GAP, upper_east[0].bottom,
-			upper_east[0].top - upper_east[0].bottom - PANE_GAP, 0.05f);
-		set_detail(making, DETAIL_DOOR_STRAPS);
+		// (its door open, swung in; its foot over the room's floor, the
+		// earth on the roof, not down by the walls' foot on the beams)
+		desert_open_door(making, 2, east_x, -1.0f, inner, &upper_east[0], roof_top + 0.01f);
 		desert_shutters(making, straight_wall(0, front_z), 0.0f, 1.0f, wall, &upper_front[0]);
 		desert_shutters(making, straight_wall(0, -front_z), 0.0f, -1.0f, wall, &upper_front[0]);
 		upper_top = upper_base + DESERT_UPPER_COURSES * DESERT_COURSE;
