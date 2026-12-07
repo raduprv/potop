@@ -366,6 +366,7 @@ typedef struct
 	// (render.far_shadow_impostor_meters; below 0: as their meshes)
 	float far_shadow_impostor_meters;
 	vec3_t far_shadow_eye;
+	bool far_shadow_tell;              // the far map's draws written to the log, the next time they are begun (the console's farshadow)
 	bool far_shadow_impostors_drawn;   // the far pass's culling told them apart (objects_render_shadow draws them)
 	float far_shadow_small_meters;     // ...and always what is lower than this (stones, bushes: the near map has them)
 	// The draws: each material of each model, in order

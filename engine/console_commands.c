@@ -1217,6 +1217,13 @@ void console_run_command(console_t *console, potop_t *potop, const char *line, c
 			(double)potop->world.physics.pretend_busy_milliseconds, (double)potop->world.physics.walker_margin,
 			potop->world.physics.walker_plane_count, potop->world.physics.walker_moves_from_cache);
 	}
+	else if (SDL_strcmp(command, "farshadow") == 0)
+	{
+		// The far shadow map's draws written to the log, in the order they
+		// are made over its frames, the next time it is begun
+		potop->world.objects.far_shadow_tell = true;
+		SDL_Log("The far shadow map's draws: told when it is next begun (render.far_shadow_draw_seconds above 0)");
+	}
 	else if (SDL_strcmp(command, "stutters") == 0)
 	{
 		// The shortest frame told as a stutter (stutters 15; stutters 0:

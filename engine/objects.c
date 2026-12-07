@@ -3365,10 +3365,13 @@ static pass_t pass_kind(pass_t pass)
 // map's still layer, a part a frame: objects_render_shadow_still): those
 // numbered from first on, count of them, as they come. Off: all of them.
 // kinds: 0 the plants and the others, 1 no plants, 2 the plants alone
+// tell: none made, each written to the log with its number (tell_draw: to
+// know which of them a frame's long wait was)
 static struct
 {
 	int kinds;
 	bool on;
+	bool tell;
 	int first;
 	int count;
 	int next;                          // the number of the next draw met
@@ -3379,7 +3382,20 @@ static bool draw_wanted(void)
 {
 	int number = draw_window.next++;
 
+	if (draw_window.tell)
+	{
+		return false;
+	}
 	return !draw_window.on || (number >= draw_window.first && number < draw_window.first + draw_window.count);
+}
+
+// The draw just met (and not made), written to the log
+static void tell_draw(const char *kind, const char *name, int level, int triangles)
+{
+	if (draw_window.tell)
+	{
+		SDL_Log("  %4d: %s %s, level %d, %d triangles each", draw_window.next - 1, kind, name, level, triangles);
+	}
 }
 
 // objects_cull.comp's modes, its slot record and the uniform block
@@ -6059,6 +6075,7 @@ static int draw_models(const objects_t *objects, SDL_GPURenderPass *pass, bool a
 				batch_first = batch_first < 0 ? batch : batch_first;
 				batch_count++;
 			}
+			tell_draw("batch of", "the pooled models' opaque materials", 0, 0);
 		}
 		SDL_GPUBufferBinding vertex_bindings[2] =
 		{
@@ -6176,6 +6193,13 @@ static int draw_models(const objects_t *objects, SDL_GPURenderPass *pass, bool a
 		// (the still shadows a part a frame: not this one now)
 		if (!draw_wanted())
 		{
+			if (draw_window.tell)
+			{
+				int level = objects->draw_levels != NULL ? objects->draw_levels[d] : 0;
+
+				tell_draw(plants ? (alpha_pass ? "plant, cut out," : "plant") : (alpha_pass ? "mesh, cut out," : "mesh"), model->name, level,
+					(level >= 1 && level <= 3 ? material->lod_index_count[level - 1] : material->index_count) / 3);
+			}
 			continue;
 		}
 		if (bound_model != objects->draw_models[d])
@@ -6723,6 +6747,19 @@ int objects_render_shadow_far(objects_t *objects, SDL_GPURenderPass *pass, int f
 	{
 		return 0;
 	}
+	// (asked to tell them, the console's farshadow: once, none made)
+	if (objects->far_shadow_tell && first == 0)
+	{
+		objects->far_shadow_tell = false;
+		objects->prepared_pass = PASS_FAR_SHADOW;
+		draw_window.on = false;
+		draw_window.tell = true;
+		draw_window.kinds = 0;
+		SDL_Log("The far shadow map's draws, as they are made (their instances are the GPU's to know):");
+		objects_render_shadow(objects, pass);
+		SDL_Log("  %d draws in all", draw_window.next);
+		draw_window.tell = false;
+	}
 	objects->prepared_pass = PASS_FAR_SHADOW;
 	draw_window.on = true;
 	draw_window.first = first;
@@ -6801,6 +6838,7 @@ void objects_render_shadow(objects_t *objects, SDL_GPURenderPass *pass)
 				first_wanted = first_wanted < 0 ? i : first_wanted;
 				wanted++;
 			}
+			tell_draw("impostors of", objects->models[objects->draw_models[objects->impostor_first_draw + i]].name, 0, 2);
 		}
 		if (wanted > 0)
 		{

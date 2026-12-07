@@ -579,11 +579,40 @@ static void render_frame(world_t *world, camera_t *camera, const world_render_op
 					shadow_map_update_projection_around(&world->far_next_view, &world->terrain, light, world->far_shadow_center_x,
 						world->far_shadow_center_z, world->far_shadow_half_side);
 				}
-				world->objects.far_shadow_small_meters = SDL_max(world->settings->render.far_shadow_least_meters, 0.0f);
-				world->objects.far_shadow_impostor_meters = world->settings->render.far_shadow_impostor_meters;
-				world->objects.far_shadow_eye = camera->eye_position;
-				world->objects.far_shadow_no_plants = world->settings->render.debug_far_shadow_no_plants;
-				if (objects_prepare_shadow_far(&world->objects, &world->far_next_view))
+				float small_meters = SDL_max(world->settings->render.far_shadow_least_meters, 0.0f);
+				float impostor_meters = world->settings->render.far_shadow_impostor_meters;
+				bool no_plants = world->settings->render.debug_far_shadow_no_plants;
+				float turn = SDL_max(world->settings->render.far_shadow_turn_degrees, 0.01f) * SDL_PI_F / 180.0f;
+				// (the eye: a tenth of the way to where the impostors
+				// begin, or of the square's step where all are)
+				float eye_meters = impostor_meters > 0.0f ? SDL_max(0.1f * impostor_meters, 10.0f) : 1e30f;
+				bool kept = world->far_list_kept && world->far_list_tables_serial == objects_shadow_still_serial(&world->objects)
+					&& world->far_list_center_x == world->far_shadow_center_x && world->far_list_center_z == world->far_shadow_center_z
+					&& world->far_list_half_side == world->far_shadow_half_side && vec3_dot(light, world->far_list_light) >= SDL_cosf(turn)
+					&& vec3_length(vec3_subtract(camera->eye_position, world->far_list_eye)) <= eye_meters
+					&& world->far_list_small_meters == small_meters && world->far_list_impostor_meters == impostor_meters
+					&& world->far_list_no_plants == no_plants && world->far_list_pinned == world->settings->render.far_shadow_pinned;
+
+				if (!kept)
+				{
+					world->objects.far_shadow_small_meters = small_meters;
+					world->objects.far_shadow_impostor_meters = impostor_meters;
+					world->objects.far_shadow_eye = camera->eye_position;
+					world->objects.far_shadow_no_plants = no_plants;
+					kept = objects_prepare_shadow_far(&world->objects, &world->far_next_view);
+					world->far_list_kept = kept;
+					world->far_list_tables_serial = objects_shadow_still_serial(&world->objects);
+					world->far_list_center_x = world->far_shadow_center_x;
+					world->far_list_center_z = world->far_shadow_center_z;
+					world->far_list_half_side = world->far_shadow_half_side;
+					world->far_list_light = light;
+					world->far_list_eye = camera->eye_position;
+					world->far_list_small_meters = small_meters;
+					world->far_list_impostor_meters = impostor_meters;
+					world->far_list_no_plants = no_plants;
+					world->far_list_pinned = world->settings->render.far_shadow_pinned;
+				}
+				if (kept)
 				{
 					SDL_GPURenderPass *pass = shadow_map_begin_next_map(&world->shadow, &world->far_next_view, true);
 
@@ -656,6 +685,8 @@ static void render_frame(world_t *world, camera_t *camera, const world_render_op
 			|| world->last_shadow_render_seconds == 0.0))
 	{
 		world->last_shadow_render_seconds = SDL_max(world->elapsed_seconds, 1e-6);
+		// (the far pass's lists are this drawing's: not the ones kept)
+		world->far_list_kept = false;
 		world->far_shadow_light = terrain_renderer_sun_direction(&world->lit_render);
 		world->objects.far_shadow_small_meters = SDL_max(world->settings->render.far_shadow_least_meters, 0.0f);
 		world->objects.far_shadow_impostor_meters = world->settings->render.far_shadow_impostor_meters;

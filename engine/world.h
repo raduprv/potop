@@ -121,6 +121,22 @@ typedef struct
 	// after, taken when all are made): its view, the sun it is for, how
 	// many draws are made of how many, when it began, the objects' tables
 	// as they were then
+	// What is in it, told to the GPU once and kept (objects_prepare_shadow_far:
+	// milliseconds of this thread): told again when the square moved, the
+	// objects' tables were made again, the sun turned far_shadow_turn_degrees
+	// from where it was then, the eye went far from where it was (what is
+	// an impostor goes by it), or a setting it goes by changed
+	bool far_list_kept;
+	uint32_t far_list_tables_serial;
+	float far_list_center_x;
+	float far_list_center_z;
+	float far_list_half_side;
+	vec3_t far_list_light;
+	vec3_t far_list_eye;
+	float far_list_small_meters;
+	float far_list_impostor_meters;
+	bool far_list_no_plants;
+	bool far_list_pinned;
 	bool far_next_drawing;
 	shadow_map_t far_next_view;
 	vec3_t far_next_light;
