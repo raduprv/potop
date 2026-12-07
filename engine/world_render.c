@@ -544,7 +544,114 @@ static void render_frame(world_t *world, camera_t *camera, const world_render_op
 	{
 		world->shadow.needs_render = true;
 	}
-	if (world->shadow.needs_render && !(world->far_shadow_off || world->settings->render.debug_far_shadow_off)
+	// Over several frames, into a map of its own (far_shadow_draw_seconds):
+	// the terrain the first frame, then a part of the objects' draws a
+	// frame, and the map taken when all are made. Begun whenever the one
+	// before is done and the sun has moved at all, or something asked
+	// (not the first time: there is nothing to use meanwhile)
+	if (world->settings->render.far_shadow_draw_seconds > 0.0f && world->shadow.size > 0 && world->last_shadow_render_seconds != 0.0
+		&& !(world->far_shadow_off || world->settings->render.debug_far_shadow_off))
+	{
+		float draw_seconds = world->settings->render.far_shadow_draw_seconds;
+		vec3_t light = terrain_renderer_sun_direction(&world->lit_render);
+
+		// (the objects' tables made again under it: from the start)
+		if (world->far_next_drawing && world->far_next_tables_serial != objects_shadow_still_serial(&world->objects))
+		{
+			world->far_next_drawing = false;
+			world->shadow.needs_render = true;
+		}
+		if (!world->far_next_drawing)
+		{
+			bool sun_moved = vec3_length(vec3_subtract(light, world->far_shadow_light)) > 0.0003f;
+			bool due = world->elapsed_seconds - world->last_shadow_render_seconds >= world->lit_render.shadow_update_interval_seconds;
+
+			if ((world->shadow.needs_render || sun_moved) && due)
+			{
+				world->far_next_view = world->shadow;
+				if (world->settings->render.far_shadow_pinned)
+				{
+					shadow_map_update_projection_pinned(&world->far_next_view, &world->terrain, light, world->far_shadow_center_x,
+						world->far_shadow_center_z, world->far_shadow_half_side);
+				}
+				else
+				{
+					shadow_map_update_projection_around(&world->far_next_view, &world->terrain, light, world->far_shadow_center_x,
+						world->far_shadow_center_z, world->far_shadow_half_side);
+				}
+				world->objects.far_shadow_small_meters = SDL_max(world->settings->render.far_shadow_least_meters, 0.0f);
+				world->objects.far_shadow_impostor_meters = world->settings->render.far_shadow_impostor_meters;
+				world->objects.far_shadow_eye = camera->eye_position;
+				world->objects.far_shadow_no_plants = world->settings->render.debug_far_shadow_no_plants;
+				if (objects_prepare_shadow_far(&world->objects, &world->far_next_view))
+				{
+					SDL_GPURenderPass *pass = shadow_map_begin_next_map(&world->shadow, &world->far_next_view, true);
+
+					if (pass != NULL)
+					{
+						int level = 0;
+						float texel_meters = world->far_next_view.extent_meters / (float)SDL_max(world->shadow.size, 1);
+
+						while (level < TERRAIN_LOD_LEVEL_COUNT - 1 && (float)(2 << level) * world->terrain.cell_size_meters <= texel_meters)
+						{
+							level++;
+						}
+						shadow_map_render_terrain(&world->far_next_view, pass, &world->terrain, world->renderer.vertex_buffer,
+							world->renderer.index_buffer, world->renderer.lod_index_count[level], world->renderer.lod_index_offset[level],
+							world->renderer.height_texture, world->far_shadow_half_side > 0.0f);
+						SDL_EndGPURenderPass(pass);
+						world->far_next_drawing = true;
+						world->far_next_light = light;
+						world->far_next_draws_made = 0;
+						world->far_next_draws_total = 0;
+						world->far_next_began_seconds = world->elapsed_seconds;
+						world->far_next_tables_serial = objects_shadow_still_serial(&world->objects);
+						world->shadow.needs_render = false;
+						world->far_shadow_reasons = 0u;
+					}
+				}
+				world->objects.far_shadow_no_plants = false;
+			}
+		}
+		else
+		{
+			double share = (world->elapsed_seconds - world->far_next_began_seconds) / (double)draw_seconds;
+			// (how many there are is known after the first part: a few)
+			int wanted = world->far_next_draws_total > 0 ? (int)SDL_ceil(share * (double)world->far_next_draws_total) : 4;
+			int count = SDL_max(wanted - world->far_next_draws_made, 1);
+			SDL_GPURenderPass *pass = shadow_map_begin_next_map(&world->shadow, &world->far_next_view, false);
+
+			if (pass != NULL)
+			{
+				world->far_next_draws_total = objects_render_shadow_far(&world->objects, pass, world->far_next_draws_made, count);
+				SDL_EndGPURenderPass(pass);
+				world->far_next_draws_made += count;
+			}
+			if (pass == NULL || world->far_next_draws_made >= world->far_next_draws_total)
+			{
+				if (pass != NULL)
+				{
+					shadow_map_take_next_map(&world->shadow, &world->far_next_view);
+					world->far_shadow_light = world->far_next_light;
+					world->last_shadow_render_seconds = SDL_max(world->elapsed_seconds, 1e-6);
+					frame_profile_count(FRAME_SHADOW_REDRAWS, 1);
+					// (a near map that goes by the far one's view: with it)
+					if (world->settings->render.near_shadow_draw_seconds <= 0.0f)
+					{
+						world->near_shadow.needs_render = true;
+						world->near_shadow_reasons |= NEAR_SHADOW_FOR_FAR;
+						world->last_near_shadow_render_seconds = 0.0;
+					}
+				}
+				else
+				{
+					world->shadow.needs_render = true;
+				}
+				world->far_next_drawing = false;
+			}
+		}
+	}
+	else if (world->shadow.needs_render && !(world->far_shadow_off || world->settings->render.debug_far_shadow_off)
 		&& (world->elapsed_seconds - world->last_shadow_render_seconds >= world->lit_render.shadow_update_interval_seconds
 			|| world->last_shadow_render_seconds == 0.0))
 	{

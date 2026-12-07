@@ -6698,6 +6698,43 @@ int objects_render_shadow_still(objects_t *objects, SDL_GPURenderPass *pass, int
 	return total;
 }
 
+bool objects_prepare_shadow_far(objects_t *objects, const shadow_map_t *shadow)
+{
+	bool prepared;
+
+	if (objects->instance_count == 0 || objects->hidden)
+	{
+		objects->prepared_pass = -1;
+		return true;
+	}
+	objects_prepare_shadow(objects, shadow, NULL);
+	prepared = objects->prepared_pass == PASS_FAR_SHADOW;
+	// (drawn later, a part at a time: objects_render_shadow_far)
+	objects->prepared_pass = -1;
+	return prepared;
+}
+
+int objects_render_shadow_far(objects_t *objects, SDL_GPURenderPass *pass, int first, int count)
+{
+	int total;
+
+	if (!objects->gpu_tables_ready || objects->instance_buffers[PASS_FAR_SHADOW] == NULL || objects->argument_buffers[PASS_FAR_SHADOW] == NULL
+		|| objects->instance_count == 0 || objects->hidden)
+	{
+		return 0;
+	}
+	objects->prepared_pass = PASS_FAR_SHADOW;
+	draw_window.on = true;
+	draw_window.first = first;
+	draw_window.count = count;
+	draw_window.next = 0;
+	draw_window.kinds = 0;
+	objects_render_shadow(objects, pass);
+	total = draw_window.next;
+	draw_window.on = false;
+	return total;
+}
+
 int objects_render_shadow_still_plants(objects_t *objects, SDL_GPURenderPass *pass)
 {
 	int total;
@@ -6752,14 +6789,29 @@ void objects_render_shadow(objects_t *objects, SDL_GPURenderPass *pass)
 			{ objects->impostor_arrays[0][0] != NULL ? objects->impostor_arrays[0][0] : plants, gpu.linear_clamp },
 			{ plants, gpu.linear_clamp },
 		};
+		// (a draw a model, for the window: those wanted are next to each
+		// other)
+		int first_wanted = -1;
+		int wanted = 0;
 
-		SDL_BindGPUGraphicsPipeline(pass, objects->impostor_shadow_pipeline);
-		SDL_BindGPUFragmentSamplers(pass, 0, atlases, 2);
-		SDL_BindGPUVertexBuffers(pass, 0, &instance_binding, 1);
-		SDL_BindGPUIndexBuffer(pass, &index_binding, SDL_GPU_INDEXELEMENTSIZE_16BIT);
-		SDL_DrawGPUIndexedPrimitivesIndirect(pass, objects->argument_buffers[PASS_FAR_SHADOW],
-			(uint32_t)(sizeof(uint32_t) * DRAW_ARGUMENT_WORDS * (size_t)objects->impostor_first_draw), (uint32_t)objects->impostor_draw_count);
-		draw_calls++;
+		for (int i = 0; i < objects->impostor_draw_count; i++)
+		{
+			if (draw_wanted())
+			{
+				first_wanted = first_wanted < 0 ? i : first_wanted;
+				wanted++;
+			}
+		}
+		if (wanted > 0)
+		{
+			SDL_BindGPUGraphicsPipeline(pass, objects->impostor_shadow_pipeline);
+			SDL_BindGPUFragmentSamplers(pass, 0, atlases, 2);
+			SDL_BindGPUVertexBuffers(pass, 0, &instance_binding, 1);
+			SDL_BindGPUIndexBuffer(pass, &index_binding, SDL_GPU_INDEXELEMENTSIZE_16BIT);
+			SDL_DrawGPUIndexedPrimitivesIndirect(pass, objects->argument_buffers[PASS_FAR_SHADOW],
+				(uint32_t)(sizeof(uint32_t) * DRAW_ARGUMENT_WORDS * (size_t)(objects->impostor_first_draw + first_wanted)), (uint32_t)wanted);
+			draw_calls++;
+		}
 	}
 	frame_profile_count(FRAME_SHADOW_DRAW_CALLS, draw_calls);
 	objects->prepared_pass = -1;

@@ -148,6 +148,13 @@ void shadow_map_end(shadow_map_t *shadow, SDL_GPURenderPass *pass);
 // square. The moving layer is then to be drawn again, all of it
 // (shadow_map_begin_moving: over the copy as it is)
 SDL_GPURenderPass *shadow_map_begin_next_still(shadow_map_t *shadow, const shadow_map_t *view, bool clear);
+// A map with no layers (the far one), drawn over several frames while the
+// one there is used: shadow_map_begin_next_map begins a pass into the map
+// to be, with view's matrices (the map's own stay those of what is used);
+// shadow_map_take_next_map, once all is drawn: it becomes the map (the one
+// that was, the next to be drawn into), with view's matrices and square
+SDL_GPURenderPass *shadow_map_begin_next_map(shadow_map_t *shadow, const shadow_map_t *view, bool clear);
+void shadow_map_take_next_map(shadow_map_t *shadow, const shadow_map_t *view);
 // Once it is drawn: rows of it copied into the map that will be used with
 // it, from first_row on. Returns the row after the last copied (the
 // map's size: all of it; where only whole depth textures can be copied,

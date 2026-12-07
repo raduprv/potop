@@ -996,6 +996,15 @@ void objects_render_shadow(objects_t *objects, SDL_GPURenderPass *pass);
 // again
 bool objects_prepare_shadow_still(objects_t *objects, const shadow_map_t *shadow, const camera_t *camera);
 int objects_render_shadow_still(objects_t *objects, SDL_GPURenderPass *pass, int first, int count);
+// The far shadow map's, a part a frame too: objects_prepare_shadow_far
+// tells what is in it once (as objects_prepare_shadow with no camera;
+// false: not this frame); objects_render_shadow_far draws the draws from
+// first on, count of them (the plants' impostors a draw a model), and
+// returns how many there are in all. The far pass's lists stay as they
+// were told until it is prepared again; the objects' tables made again
+// meanwhile (objects_shadow_still_serial): from the start
+bool objects_prepare_shadow_far(objects_t *objects, const shadow_map_t *shadow);
+int objects_render_shadow_far(objects_t *objects, SDL_GPURenderPass *pass, int first, int count);
 int objects_render_shadow_still_plants(objects_t *objects, SDL_GPURenderPass *pass);
 uint32_t objects_shadow_still_serial(const objects_t *objects);
 // The far map's objects for the sky's occlusion (sky_occlusion.h): only

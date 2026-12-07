@@ -398,6 +398,11 @@ typedef struct
 	bool debug_near_shadow_off;    // ... the near one
 	// The far shadow map's texels pinned to the ground (shadow_map.h's
 	// shadow_map_update_projection_pinned); false: seen from the sun
+	// The far shadow map drawn again over so long, into a map of its own,
+	// a part of the objects a frame, all the time the sun moves, and
+	// taken when done (0: all in one frame, when the sun turned
+	// far_shadow_turn_degrees)
+	float far_shadow_draw_seconds;
 	bool far_shadow_pinned;
 	// Its plants as their impostors (two triangles a tree, its picture from
 	// the sun's side) from so far from the eye on; below 0: their meshes

@@ -116,6 +116,18 @@ typedef struct
 	// one is, the map as it will be (its matrices and square), how many
 	// of the objects' draws are made and how many there are (0: not known
 	// yet), when it began, and the objects' tables as they were then
+	// The far map's next one being drawn (render.far_shadow_draw_seconds:
+	// the terrain the first frame, a part of the objects' draws a frame
+	// after, taken when all are made): its view, the sun it is for, how
+	// many draws are made of how many, when it began, the objects' tables
+	// as they were then
+	bool far_next_drawing;
+	shadow_map_t far_next_view;
+	vec3_t far_next_light;
+	int far_next_draws_made;
+	int far_next_draws_total;
+	double far_next_began_seconds;
+	uint32_t far_next_tables_serial;
 	bool near_still_drawing;
 	shadow_map_t near_still_view;
 	int near_still_draws_made;

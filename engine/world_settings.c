@@ -150,6 +150,7 @@ void world_apply_render_settings(world_t *world)
 	shadow_map_destroy(&world->shadow);
 	// (the still layer being drawn went with the map)
 	world->near_still_drawing = false;
+	world->far_next_drawing = false;
 	shadow_map_create(&world->shadow, world->settings->render.shadow_map_size);
 	shadow_map_create(&world->near_shadow, world->settings->render.shadow_map_size > 0 ? world->settings->render.near_shadow_map_size : 0);
 	world->shadow.needs_render = true;
