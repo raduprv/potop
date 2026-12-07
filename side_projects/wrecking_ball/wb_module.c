@@ -3534,6 +3534,336 @@ static void make_lookout(making_t *making)
 	gable_roof(making, &roof);
 }
 
+// ---------------------------------------------------------------------------
+// The desert house (as in the Middle East, Anatolia): thick walls of mud
+// brick plastered, a flat roof of round beams (their ends out past the
+// walls) under boards and beaten earth, a parapet round its terrace; a
+// room on the roof over the west of it (its walls on the walls under it,
+// the east one on the wall between the two rooms below), brick stairs up
+// the outside of the east wall; small windows with their shutters open
+
+#define DESERT_HALF_X 3.6f             // outside
+#define DESERT_HALF_Z 2.8f
+#define DESERT_WALL 0.45f
+#define DESERT_INNER_WALL 0.35f        // the wall between the rooms, the upper room's
+#define DESERT_COURSE 0.3f
+#define DESERT_COURSES 10              // the ground floor's walls
+#define DESERT_UPPER_COURSES 8
+#define DESERT_FLOOR 0.15f             // the stone floor's top
+#define DESERT_PARTITION_X -0.4f       // the wall between the rooms' middle (the upper room west of it)
+#define DESERT_BEAM_RADIUS 0.11f
+#define DESERT_BEAM_SPACING 0.55f
+#define DESERT_BOARD 0.03f
+#define DESERT_EARTH 0.08f
+
+// A window's shutters, open: two leaves flat on the wall's face outside
+// either side of it (on its plaster, a hair off the blocks behind)
+static void desert_shutters(making_t *making, wall_line_t line, float outward_x, float outward_z, float wall_depth, const opening_t *opening)
+{
+	const float leaf = 0.03f;
+	float half_width = 0.5f * (opening->to - opening->from);
+	wall_line_t face = moved_out(line, outward_x, outward_z, 0.5f * wall_depth + 0.0125f + 0.001f + 0.5f * leaf);
+	float height = opening->top - opening->bottom - 0.04f;
+
+	add_wall_box(making, WRECK_MATERIAL_WOOD, face, opening->from - half_width, opening->from - 0.01f, opening->bottom + 0.02f, height, leaf);
+	add_wall_box(making, WRECK_MATERIAL_WOOD, face, opening->to + 0.01f, opening->to + half_width, opening->bottom + 0.02f, height, leaf);
+}
+
+// A flat roof over walls whose tops are walls_top: round beams along z on
+// them, evenly from x_from to x_split and from there to x_to (one over a
+// wall there), running out past the walls' outsides (half_z); boards
+// across, beaten earth over (rows of slabs about a meter); none of either
+// where a wall stands on the beams (keep_out: x from, x to, z from, z to
+// each); returns its top
+static float desert_roof(making_t *making, float x_from, float x_split, float x_to, float half_z, float walls_top, const float (*keep_out)[4],
+	int keep_out_count)
+{
+	float boards_bottom = walls_top + 2.0f * DESERT_BEAM_RADIUS;
+	float earth_bottom = boards_bottom + DESERT_BOARD;
+	float reach_from = x_from - DESERT_BEAM_RADIUS - 0.05f;
+	float reach_to = x_to + DESERT_BEAM_RADIUS + 0.05f;
+	// (rows' edges: the front and back walls' insides among them, so that a
+	// row is either over a wall or not)
+	const float inside_z = half_z - DESERT_WALL;
+
+	for (int part = 0; part < 2; part++)
+	{
+		float from = part == 0 ? x_from : x_split;
+		float to = part == 0 ? x_split : x_to;
+		int beams = SDL_max((int)SDL_ceilf((to - from) / DESERT_BEAM_SPACING), 1);
+
+		if (to - from < 0.01f)
+		{
+			continue;
+		}
+		for (int beam = part == 0 ? 0 : 1; beam <= beams; beam++)
+		{
+			float x = from + beam * (to - from) / beams;
+			const float beam_from[3] = { x, walls_top + DESERT_BEAM_RADIUS, -half_z - 0.3f };
+			const float beam_to[3] = { x, walls_top + DESERT_BEAM_RADIUS, half_z + 0.3f };
+
+			add_log_between(making, beam_from, beam_to, DESERT_BEAM_RADIUS);
+		}
+	}
+	for (int layer = 0; layer < 2; layer++)
+	{
+		bool boards = layer == 0;
+		float row_target = boards ? 0.25f : 1.0f;
+		float piece_target = boards ? 2.5f : 1.0f;
+		float thickness = boards ? DESERT_BOARD : DESERT_EARTH;
+		float bottom = boards ? boards_bottom : earth_bottom;
+		const float bands[3][2] = { { -half_z, -inside_z }, { -inside_z, inside_z }, { inside_z, half_z } };
+
+		for (int band = 0; band < 3; band++)
+		{
+			int rows = SDL_max((int)SDL_ceilf((bands[band][1] - bands[band][0]) / row_target), 1);
+			float row_width = (bands[band][1] - bands[band][0]) / rows;
+
+			for (int row = 0; row < rows; row++)
+			{
+				float z = bands[band][0] + (row + 0.5f) * row_width;
+				spans_t spans = { { reach_from }, { reach_to }, 1 };
+
+				for (int k = 0; k < keep_out_count; k++)
+				{
+					if (z > keep_out[k][2] && z < keep_out[k][3])
+					{
+						take_out(&spans, keep_out[k][0], keep_out[k][1]);
+					}
+				}
+				for (int i = 0; i < spans.count; i++)
+				{
+					float length = spans.to[i] - spans.from[i];
+					int pieces = SDL_max((int)SDL_ceilf(length / piece_target), 1);
+					float piece_length = length / pieces;
+
+					if (length < 0.1f)
+					{
+						continue;
+					}
+					for (int piece = 0; piece < pieces; piece++)
+					{
+						add_box(making, boards ? WRECK_MATERIAL_WOOD : WRECK_MATERIAL_BRICK, piece_length - 0.004f, thickness, row_width - 0.004f,
+							spans.from[i] + (piece + 0.5f) * piece_length, bottom + 0.5f * thickness, z);
+					}
+				}
+			}
+		}
+	}
+	return earth_bottom + DESERT_EARTH;
+}
+
+static void make_desert_house(making_t *making)
+{
+	const float wall = DESERT_WALL;
+	const float inner = DESERT_INNER_WALL;
+	const float front_z = DESERT_HALF_Z - 0.5f * wall;  // the walls' lines
+	const float side_x = DESERT_HALF_X - 0.5f * wall;
+	const float floor_y = DESERT_FLOOR;
+	float walls_top = floor_y + DESERT_COURSES * DESERT_COURSE;
+	float window_bottom = floor_y + 4 * DESERT_COURSE;
+	float door_top = floor_y + 7 * DESERT_COURSE;
+	const opening_t front[2] = { { 1.0f, 2.0f, floor_y, door_top }, { -2.3f, -1.7f, window_bottom, door_top } };
+	const opening_t back[2] = { { -2.3f, -1.7f, window_bottom, door_top }, { 1.2f, 1.8f, window_bottom, door_top } };
+	const opening_t west[1] = { { -0.3f, 0.3f, window_bottom, door_top } };
+	const opening_t through[1] = { { -0.5f, 0.5f, floor_y, door_top } };
+	float roof_top;
+	float upper_base;                  // the upper room's walls' foot: on the beams
+	float upper_top;
+	float upper_roof_top;
+	float saved_block_length = making->block_length;
+
+	making->block_length = 0.6f;
+	SDL_strlcpy(making->draft->looks, "wood_columns = 0 0\nplaster = salmon\n", sizeof(making->draft->looks));
+	add_floor(making, DESERT_HALF_X + 0.1f, floor_y, DESERT_HALF_Z + 0.1f, 0.0f, 0.0f);
+	// The ground floor's walls, course on course, the front and back past
+	// the corners in even ones, the sides in odd ones; the wall between the
+	// rooms against the front and back's insides, a way through it
+	for (int course = 0; course < DESERT_COURSES; course++)
+	{
+		float bottom = floor_y + course * DESERT_COURSE;
+		bool even = (course % 2) == 0;
+		float front_half = even ? DESERT_HALF_X : DESERT_HALF_X - wall;
+		float side_half = even ? DESERT_HALF_Z - wall : DESERT_HALF_Z;
+		float inside_z = DESERT_HALF_Z - wall;
+
+		stone_course(making, straight_wall(0, front_z), -front_half, front_half, bottom, DESERT_COURSE, wall, course, front, 2);
+		stone_course(making, straight_wall(0, -front_z), -front_half, front_half, bottom, DESERT_COURSE, wall, course, back, 2);
+		stone_course(making, straight_wall(2, -side_x), -side_half, side_half, bottom, DESERT_COURSE, wall, course, west, 1);
+		stone_course(making, straight_wall(2, side_x), -side_half, side_half, bottom, DESERT_COURSE, wall, course, NULL, 0);
+		stone_course(making, straight_wall(2, DESERT_PARTITION_X), -inside_z, inside_z, bottom, DESERT_COURSE, inner, course, through, 1);
+	}
+	// The door (the atlas' strapped leaf), the windows' shutters
+	add_wall_box(making, WRECK_MATERIAL_WOOD, straight_wall(0, front_z), front[0].from + PANE_GAP, front[0].to - PANE_GAP, front[0].bottom,
+		front[0].top - front[0].bottom - PANE_GAP, 0.05f);
+	set_detail(making, DETAIL_DOOR_STRAPS);
+	desert_shutters(making, straight_wall(0, front_z), 0.0f, 1.0f, wall, &front[1]);
+	desert_shutters(making, straight_wall(0, -front_z), 0.0f, -1.0f, wall, &back[0]);
+	desert_shutters(making, straight_wall(0, -front_z), 0.0f, -1.0f, wall, &back[1]);
+	desert_shutters(making, straight_wall(2, -side_x), -1.0f, 0.0f, wall, &west[0]);
+	// The roof over it all, a beam over the wall between the rooms; the
+	// upper room's walls on the beams over the walls under them
+	{
+		float upper_east = DESERT_PARTITION_X + 0.5f * inner;
+		const float upper_walls[4][4] = { { -DESERT_HALF_X, upper_east, -DESERT_HALF_Z, -DESERT_HALF_Z + wall },
+			{ -DESERT_HALF_X, upper_east, DESERT_HALF_Z - wall, DESERT_HALF_Z }, { -DESERT_HALF_X, -DESERT_HALF_X + wall, -DESERT_HALF_Z, DESERT_HALF_Z },
+			{ DESERT_PARTITION_X - 0.5f * inner, upper_east, -DESERT_HALF_Z, DESERT_HALF_Z } };
+
+		roof_top = desert_roof(making, -side_x, DESERT_PARTITION_X, side_x, DESERT_HALF_Z, walls_top, upper_walls, 4);
+	}
+	upper_base = walls_top + 2.0f * DESERT_BEAM_RADIUS;
+	// The room on the roof: its walls over the ones under, its door onto the
+	// terrace, small windows front, back and west
+	{
+		float upper_door_top = upper_base + 7 * DESERT_COURSE;
+		float upper_window_bottom = upper_base + 4 * DESERT_COURSE;
+		const opening_t upper_front[1] = { { -2.3f, -1.7f, upper_window_bottom, upper_door_top } };
+		const opening_t upper_east[1] = { { -0.45f, 0.45f, upper_base, upper_door_top } };
+		float east_x = DESERT_PARTITION_X;
+		float west_end = -DESERT_HALF_X;
+		float east_end = east_x + 0.5f * inner;
+
+		for (int course = 0; course < DESERT_UPPER_COURSES; course++)
+		{
+			float bottom = upper_base + course * DESERT_COURSE;
+			bool even = (course % 2) == 0;
+			float length_from = even ? west_end : west_end + wall;
+			float length_to = even ? east_end : east_end - inner;
+			float side_half = even ? DESERT_HALF_Z - wall : DESERT_HALF_Z;
+
+			stone_course(making, straight_wall(0, front_z), length_from, length_to, bottom, DESERT_COURSE, wall, course, upper_front, 1);
+			stone_course(making, straight_wall(0, -front_z), length_from, length_to, bottom, DESERT_COURSE, wall, course, upper_front, 1);
+			stone_course(making, straight_wall(2, -side_x), -side_half, side_half, bottom, DESERT_COURSE, wall, course, west, 0);
+			stone_course(making, straight_wall(2, east_x), even ? -DESERT_HALF_Z + wall : -DESERT_HALF_Z, even ? DESERT_HALF_Z - wall : DESERT_HALF_Z,
+				bottom, DESERT_COURSE, inner, course, upper_east, 1);
+		}
+		add_wall_box(making, WRECK_MATERIAL_WOOD, straight_wall(2, east_x), upper_east[0].from + PANE_GAP, upper_east[0].to - PANE_GAP, upper_east[0].bottom,
+			upper_east[0].top - upper_east[0].bottom - PANE_GAP, 0.05f);
+		set_detail(making, DETAIL_DOOR_STRAPS);
+		desert_shutters(making, straight_wall(0, front_z), 0.0f, 1.0f, wall, &upper_front[0]);
+		desert_shutters(making, straight_wall(0, -front_z), 0.0f, -1.0f, wall, &upper_front[0]);
+		upper_top = upper_base + DESERT_UPPER_COURSES * DESERT_COURSE;
+		upper_roof_top = desert_roof(making, -side_x, east_x, east_x, DESERT_HALF_Z, upper_top, NULL, 0);
+		// (its low parapet, a course round the edge)
+		stone_course(making, straight_wall(0, front_z - 0.075f), west_end, east_end, upper_roof_top, 0.25f, 0.3f, 0, NULL, 0);
+		stone_course(making, straight_wall(0, -front_z + 0.075f), west_end, east_end, upper_roof_top, 0.25f, 0.3f, 0, NULL, 0);
+		stone_course(making, straight_wall(2, -side_x + 0.075f), -DESERT_HALF_Z + 0.3f, DESERT_HALF_Z - 0.3f, upper_roof_top, 0.25f, 0.3f, 1, NULL, 0);
+		stone_course(making, straight_wall(2, east_x), -DESERT_HALF_Z + 0.3f, DESERT_HALF_Z - 0.3f, upper_roof_top, 0.25f, 0.3f, 1, NULL, 0);
+		plaster_wall(making, straight_wall(0, front_z - 0.075f), 0.0f, 1.0f, 0.15f, west_end, east_end, upper_roof_top, upper_roof_top + 0.25f, NULL, 0);
+		plaster_wall(making, straight_wall(0, -front_z + 0.075f), 0.0f, -1.0f, 0.15f, west_end, east_end, upper_roof_top, upper_roof_top + 0.25f, NULL, 0);
+		plaster_wall(making, straight_wall(2, -side_x + 0.075f), -1.0f, 0.0f, 0.15f, -DESERT_HALF_Z + 0.15f, DESERT_HALF_Z - 0.15f, upper_roof_top,
+			upper_roof_top + 0.25f, NULL, 0);
+		plaster_wall(making, straight_wall(2, east_x), 1.0f, 0.0f, 0.15f, -DESERT_HALF_Z + 0.15f, DESERT_HALF_Z - 0.15f, upper_roof_top,
+			upper_roof_top + 0.25f, NULL, 0);
+	}
+	// The terrace's parapet: two courses round its edge, a gap at the
+	// stairs' head (the east side's back), wooden spouts out through it
+	{
+		const float parapet = 0.3f;
+		const float course_height = 0.25f;
+		const opening_t stairs_head[1] = { { -2.4f, -1.4f, roof_top, roof_top + 2.0f * course_height } };
+		const float spouts_x[2] = { 1.2f, 2.6f };
+		// (the spouts' ways out through the first course, a lintel over each)
+		const opening_t spout_holes[2] = { { spouts_x[0] - 0.07f, spouts_x[0] + 0.07f, roof_top, roof_top + course_height },
+			{ spouts_x[1] - 0.07f, spouts_x[1] + 0.07f, roof_top, roof_top + course_height } };
+		float parapet_from = DESERT_PARTITION_X + 0.5f * inner;
+		float edge_line = DESERT_HALF_Z - 0.5f * parapet;
+		float side_line = DESERT_HALF_X - 0.5f * parapet;
+
+		for (int course = 0; course < 2; course++)
+		{
+			float bottom = roof_top + course * course_height;
+
+			stone_course(making, straight_wall(0, edge_line), parapet_from, DESERT_HALF_X, bottom, course_height, parapet, course, spout_holes, 2);
+			stone_course(making, straight_wall(0, -edge_line), parapet_from, DESERT_HALF_X, bottom, course_height, parapet, course, NULL, 0);
+			stone_course(making, straight_wall(2, side_line), -DESERT_HALF_Z + parapet, DESERT_HALF_Z - parapet, bottom, course_height, parapet, course,
+				stairs_head, 1);
+		}
+		for (int spout = 0; spout < 2; spout++)
+		{
+			add_box(making, WRECK_MATERIAL_WOOD, 0.12f, 0.08f, 0.7f, spouts_x[spout], roof_top + 0.04f, DESERT_HALF_Z - 0.05f);
+		}
+		// (plastered as the walls, outside and in)
+		for (int side = -1; side <= 1; side += 2)
+		{
+			plaster_wall(making, straight_wall(0, side * edge_line), 0.0f, (float)side, 0.5f * parapet, parapet_from, DESERT_HALF_X, roof_top,
+				roof_top + 2.0f * course_height, side > 0 ? spout_holes : NULL, side > 0 ? 2 : 0);
+			plaster_wall(making, straight_wall(0, side * edge_line), 0.0f, (float)-side, 0.5f * parapet, parapet_from, DESERT_HALF_X - parapet, roof_top,
+				roof_top + 2.0f * course_height, side > 0 ? spout_holes : NULL, side > 0 ? 2 : 0);
+		}
+		plaster_wall(making, straight_wall(2, side_line), 1.0f, 0.0f, 0.5f * parapet, -DESERT_HALF_Z, DESERT_HALF_Z, roof_top, roof_top + 2.0f * course_height,
+			stairs_head, 1);
+		plaster_wall(making, straight_wall(2, side_line), -1.0f, 0.0f, 0.5f * parapet, -DESERT_HALF_Z + parapet, DESERT_HALF_Z - parapet, roof_top,
+			roof_top + 2.0f * course_height, stairs_head, 1);
+	}
+	// The stairs up the east wall's outside, from the front to the back:
+	// blocks each from the ground to its tread, the top one at the roof's
+	{
+		const int steps = 16;
+		float rise = roof_top / steps;
+		const float run = 0.28f;
+		const float width = 0.9f;
+		float inner_x = DESERT_HALF_X + 0.0125f + 0.002f;
+
+		for (int step = 0; step < steps; step++)
+		{
+			float top = (step + 1) * rise;
+			float z = DESERT_HALF_Z - 0.5f * run - step * run;
+
+			add_box(making, WRECK_MATERIAL_BRICK, width, top, run - 0.004f, inner_x + 0.5f * width, 0.5f * top, z);
+		}
+	}
+	// Plaster: the walls' outsides (under the roof's edge, the beams' ends
+	// left bare) and insides; the upper room's; the parapets'
+	{
+		float inside_z = DESERT_HALF_Z - wall;
+		float inside_x = DESERT_HALF_X - wall;
+		float west_room_to = DESERT_PARTITION_X - 0.5f * inner;
+		float east_room_from = DESERT_PARTITION_X + 0.5f * inner;
+		float upper_door_top = upper_base + 7 * DESERT_COURSE;
+		float upper_window_bottom = upper_base + 4 * DESERT_COURSE;
+		const opening_t upper_front[1] = { { -2.3f, -1.7f, upper_window_bottom, upper_door_top } };
+		const opening_t upper_east[1] = { { -0.45f, 0.45f, upper_base, upper_door_top } };
+
+		plaster_wall(making, straight_wall(0, front_z), 0.0f, 1.0f, 0.5f * wall, -DESERT_HALF_X, DESERT_HALF_X, floor_y, walls_top, front, 2);
+		plaster_wall(making, straight_wall(0, -front_z), 0.0f, -1.0f, 0.5f * wall, -DESERT_HALF_X, DESERT_HALF_X, floor_y, walls_top, back, 2);
+		plaster_wall(making, straight_wall(2, -side_x), -1.0f, 0.0f, 0.5f * wall, -DESERT_HALF_Z, DESERT_HALF_Z, floor_y, walls_top, west, 1);
+		plaster_wall(making, straight_wall(2, side_x), 1.0f, 0.0f, 0.5f * wall, -DESERT_HALF_Z, DESERT_HALF_Z, floor_y, walls_top, NULL, 0);
+		plaster_wall(making, straight_wall(0, front_z), 0.0f, -1.0f, 0.5f * wall, -inside_x, west_room_to, floor_y, walls_top, front, 2);
+		plaster_wall(making, straight_wall(0, front_z), 0.0f, -1.0f, 0.5f * wall, east_room_from, inside_x, floor_y, walls_top, front, 2);
+		plaster_wall(making, straight_wall(0, -front_z), 0.0f, 1.0f, 0.5f * wall, -inside_x, west_room_to, floor_y, walls_top, back, 2);
+		plaster_wall(making, straight_wall(0, -front_z), 0.0f, 1.0f, 0.5f * wall, east_room_from, inside_x, floor_y, walls_top, back, 2);
+		plaster_wall(making, straight_wall(2, -side_x), 1.0f, 0.0f, 0.5f * wall, -inside_z, inside_z, floor_y, walls_top, west, 1);
+		plaster_wall(making, straight_wall(2, side_x), -1.0f, 0.0f, 0.5f * wall, -inside_z, inside_z, floor_y, walls_top, NULL, 0);
+		plaster_wall(making, straight_wall(2, DESERT_PARTITION_X), -1.0f, 0.0f, 0.5f * inner, -inside_z, inside_z, floor_y, walls_top, through, 1);
+		plaster_wall(making, straight_wall(2, DESERT_PARTITION_X), 1.0f, 0.0f, 0.5f * inner, -inside_z, inside_z, floor_y, walls_top, through, 1);
+		// (the upper room's)
+		plaster_wall(making, straight_wall(0, front_z), 0.0f, 1.0f, 0.5f * wall, -DESERT_HALF_X, east_room_from, roof_top, upper_top, upper_front, 1);
+		plaster_wall(making, straight_wall(0, -front_z), 0.0f, -1.0f, 0.5f * wall, -DESERT_HALF_X, east_room_from, roof_top, upper_top, upper_front, 1);
+		plaster_wall(making, straight_wall(2, -side_x), -1.0f, 0.0f, 0.5f * wall, -DESERT_HALF_Z, DESERT_HALF_Z, roof_top, upper_top, NULL, 0);
+		plaster_wall(making, straight_wall(2, DESERT_PARTITION_X), 1.0f, 0.0f, 0.5f * inner, -DESERT_HALF_Z, DESERT_HALF_Z, roof_top, upper_top, upper_east,
+			1);
+		plaster_wall(making, straight_wall(0, front_z), 0.0f, -1.0f, 0.5f * wall, -inside_x, west_room_to, roof_top, upper_top, upper_front, 1);
+		plaster_wall(making, straight_wall(0, -front_z), 0.0f, 1.0f, 0.5f * wall, -inside_x, west_room_to, roof_top, upper_top, upper_front, 1);
+		plaster_wall(making, straight_wall(2, -side_x), 1.0f, 0.0f, 0.5f * wall, -inside_z, inside_z, roof_top, upper_top, NULL, 0);
+		plaster_wall(making, straight_wall(2, DESERT_PARTITION_X), -1.0f, 0.0f, 0.5f * inner, -inside_z, inside_z, roof_top, upper_top, upper_east, 1);
+	}
+	// Within: a mud bench along the east room's back wall with a lamp on
+	// it, a chest in the west room with one too
+	{
+		const float lamp = 0.18f;
+		float back_inside = -DESERT_HALF_Z + wall;
+
+		add_box(making, WRECK_MATERIAL_BRICK, 2.4f, 0.45f, 0.5f, 1.9f, floor_y + 0.225f, back_inside + 0.25f + 0.0125f + 0.002f);
+		add_box(making, WRECK_MATERIAL_GLASS, lamp, lamp, lamp, 1.0f, floor_y + 0.45f + 0.5f * lamp - 0.005f, back_inside + 0.25f);
+		set_lamp(making);
+		add_box(making, WRECK_MATERIAL_WOOD, 0.8f, 0.5f, 0.5f, -2.6f, floor_y + 0.25f, back_inside + 0.25f + 0.0125f + 0.002f);
+		add_box(making, WRECK_MATERIAL_GLASS, lamp, lamp, lamp, -2.6f, floor_y + 0.5f + 0.5f * lamp - 0.005f, back_inside + 0.25f);
+		set_lamp(making);
+	}
+	making->block_length = saved_block_length;
+}
+
 // A hut on a deck on nine stilts (braced crosswise in its outer faces), a
 // railing round the deck, a ladder up, a little boat beside
 static void make_stilt_house(making_t *making)
@@ -4877,6 +5207,7 @@ static const struct
 	{ "mill", make_mill },
 	{ "watchtower", make_watchtower },
 	{ "lookout", make_lookout },
+	{ "desert_house", make_desert_house },
 	{ "greenhouse", make_greenhouse },
 	{ "keep", make_keep },
 	{ "church", make_church },
