@@ -85,7 +85,39 @@ layout(location = 7) flat out float level_drops;
 layout(location = 8) out vec4 plant_info;               // plant_data, as given
 layout(location = 9) out float turned;                  // how far its card has turned in the autumn (0..1)
 layout(location = 11) out float haze;                   // how much the haze hides it (scene.glsl's haze_amount, per vertex: it changes slowly over a blade, a card, a picture)
+// How much of the sun gets to this leaf through its own crown (0..1; 1 for
+// bark): see crown_sun_at
+layout(location = 12) out float crown_sun;
 layout(location = 10) out vec4 sky_light;              // the light the land round sends back (rgb), the sky seen (a): sky_vertex.glsl
+
+// How much foliage the sun's light goes through, a crown's radius of it
+// taking this much (e to the minus): the crown's middle gets a third of
+// the sun, its far side a tenth
+const float CROWN_DENSITY = 1.2;
+
+// The sun left at a leaf by the crown it is in. A leaf lit as if it stood
+// alone has no crown about it: the side turned from the sun came out as
+// bright as the lit one, and a tree was one flat green. The crown is taken
+// for a ball: the leaf's place in it is the way out of its middle (its
+// normal is the crown's: that way and some up, tools/plant_grow.c's
+// crown_normal) times how far out it is (the plant's own count, across;
+// the top and the bottom are out too); the sun's light went the length from
+// the ball's skin to there, and that much foliage took of it. Lit from
+// behind, a crown is dark with a bright rim: the leaves of its outline have
+// little of it between them and the sun
+float crown_sun_at(vec3 crown_normal, float out_in_crown, vec3 towards_sun)
+{
+	vec3 normal = normalize(crown_normal);
+	// (the normal is the way out and 0.7 up, made one long: the way out
+	// of it again)
+	float size = 0.7 * normal.y + sqrt(0.49 * normal.y * normal.y + 0.51);
+	vec3 way_out = normalize(size * normal - vec3(0.0, 0.7, 0.0));
+	vec3 place = way_out * clamp(max(out_in_crown, abs(way_out.y)), 0.0, 1.0);
+	float along = dot(place, towards_sun);
+	float through_crown = -along + sqrt(max(along * along + 1.0 - dot(place, place), 0.0));
+
+	return exp(-CROWN_DENSITY * through_crown);
+}
 
 vec3 rotate(vec4 rotation, vec3 vector)
 {
@@ -256,7 +288,14 @@ void main()
 	// themselves, as on the terrain. (The leaves take the far map alone,
 	// plant.frag: their crown's own shadow from it, broad and soft, the
 	// same at every distance: no jump where the near map gives way)
-	vec3 looked_up = world_position + turned_normal * 0.05;
+	// (...and from past the plant's own crown, towards the sun: in the far
+	// map a plant is its picture on a square through its middle, which
+	// would cut its crown in a lit half and a dark one. What is further
+	// than that still shades it: a hill, a house, a tree behind)
+	vec3 looked_up = world_position + turned_normal * 0.05
+		+ (cut_out.x > 0.5 ? sun_direction * (0.6 * plant.w * instance_placement.w) : vec3(0.0));
+
+	crown_sun = cut_out.x > 0.5 ? crown_sun_at(turned_normal, plant_data.w, sun_direction) : 1.0;
 
 	shadow_position = light_view_projection * vec4(looked_up, 1.0);
 	near_shadow_position = near_light_view_projection * vec4(world_position + turned_normal * 0.05, 1.0);

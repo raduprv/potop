@@ -71,6 +71,7 @@ layout(location = 7) flat in float level_drops;
 layout(location = 8) centroid in vec4 plant_info;              // along, height, its own number, out in the crown or thickness
 layout(location = 9) centroid in float turned;
 layout(location = 11) centroid in float haze;                    // plant.vert's haze_amount
+layout(location = 12) centroid in float crown_sun;              // plant.vert's: the sun its own crown leaves a leaf (crown_sun_at)
 layout(location = 10) centroid in vec4 sky_light;               // plant.vert's: the light the land round sends back (rgb), the sky seen (a)
 
 layout(location = 0) out vec4 fragment_color;
@@ -301,6 +302,8 @@ void main()
 		* cloud_light(world_position, sun_direction) : 0.0;
 	// What shines through is yellower than what it lights
 	vec3 around = surroundings(normal) + sky_light.rgb;
+	// (a leaf's sun: what its own crown leaves of it, plant.vert)
+	shadowed *= cut_out ? crown_sun : 1.0;
 	vec3 lit = albedo * (sun_color * (diffuse * sun_shade + through * shade * vec3(1.1, 1.15, 0.7)) * shadowed
 		+ (around + local_light(world_position, normal, cut_out ? 0.4 : 0.0)) * shade);
 
