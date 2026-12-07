@@ -86,6 +86,10 @@ static bool read_settings_key(void *user, const char *section, const char *key, 
 	{
 		return ini_value_to_float(value, &wrecks->plant_landed_damping);
 	}
+	if (SDL_strcmp(section, "plants") == 0 && SDL_strcmp(key, "airborne_damping") == 0)
+	{
+		return ini_value_to_float(value, &wrecks->plant_airborne_damping);
+	}
 	if (SDL_strcmp(section, "plants") == 0 && SDL_strcmp(key, "landed_share") == 0)
 	{
 		return ini_value_to_float(value, &wrecks->plant_landed_share);
@@ -233,6 +237,7 @@ void wrecks_initialize(wrecks_t *wrecks)
 	wrecks->plant_self_softness = -1.0f;
 	wrecks->plant_landed_damping = 15.0f;
 	wrecks->plant_landed_share = 0.15f;
+	wrecks->plant_airborne_damping = 3.0f;
 	wrecks->plant_landed_rolling = 1.0f;
 	wrecks->plant_landed_friction = 1.0f;
 	wrecks->rest_seconds = 15.0f;
@@ -2096,7 +2101,9 @@ static void grip_branch(const wrecks_t *wrecks, b3BodyId body)
 	}
 }
 
-// A tree's branches fallen to the ground: once one touches it (a static
+// A tree's branch just broken off turns slowed at once ([plants]
+// airborne_damping), not spinning through the air as if in a vacuum;
+// a tree's branches fallen to the ground: once one touches it (a static
 // body not the tree's own: the ground, a floor, a frozen heap, a standing
 // object) its turning and sliding slowed hard ([plants] landed_damping),
 // its logs made to resist rolling and to grip ([plants] landed_rolling,
@@ -2135,6 +2142,12 @@ static void land_branches(wrecks_t *wrecks)
 				|| b3Body_GetAngularDamping(group->body) >= wrecks->plant_landed_damping || b3Body_GetMass(group->body) > wrecks->plant_landed_share * tree_mass)
 			{
 				continue;
+			}
+			// (still in the air: its turning slowed as the air would its
+			// foliage, short of what the ground does)
+			if (b3Body_GetAngularDamping(group->body) < SDL_min(wrecks->plant_airborne_damping, 0.5f * wrecks->plant_landed_damping))
+			{
+				b3Body_SetAngularDamping(group->body, SDL_min(wrecks->plant_airborne_damping, 0.5f * wrecks->plant_landed_damping));
 			}
 			contact_count = b3Body_GetContactData(group->body, contacts, (int)SDL_arraysize(contacts));
 			for (int c = 0; c < contact_count; c++)

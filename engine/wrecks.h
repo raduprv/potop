@@ -274,6 +274,7 @@ typedef struct wrecks_s
 	float plant_landing_softness;
 	float plant_self_softness;
 	float plant_landed_damping;                 // [plants] landed_damping: a fallen branch's turning slowed this much once it touches the ground
+	float plant_airborne_damping;               // [plants] airborne_damping: a branch's turning slowed this much as soon as it breaks off (the air on its foliage)
 	float plant_landed_share;                   // [plants] landed_share: ...a branch at most this share of its tree's wood (a trunk falls on as it fell)
 	float plant_landed_rolling;                 // [plants] landed_rolling: ...and its round logs' rolling resistance this
 	float plant_landed_friction;                // [plants] landed_friction: ...and their friction at least this
