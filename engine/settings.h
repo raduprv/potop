@@ -399,6 +399,9 @@ typedef struct
 	// The far shadow map's texels pinned to the ground (shadow_map.h's
 	// shadow_map_update_projection_pinned); false: seen from the sun
 	bool far_shadow_pinned;
+	// Its plants as their impostors (two triangles a tree, its picture from
+	// the sun's side) from so far from the eye on; below 0: their meshes
+	float far_shadow_impostor_meters;
 	// The far shadow map drawn again every so many seconds, whatever the
 	// sun did (to see what drawing it costs; 0: only when it must be)
 	float debug_far_shadow_every_seconds;

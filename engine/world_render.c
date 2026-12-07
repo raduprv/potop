@@ -551,6 +551,8 @@ static void render_frame(world_t *world, camera_t *camera, const world_render_op
 		world->last_shadow_render_seconds = SDL_max(world->elapsed_seconds, 1e-6);
 		world->far_shadow_light = terrain_renderer_sun_direction(&world->lit_render);
 		world->objects.far_shadow_small_meters = SDL_max(world->settings->render.far_shadow_least_meters, 0.0f);
+		world->objects.far_shadow_impostor_meters = world->settings->render.far_shadow_impostor_meters;
+		world->objects.far_shadow_eye = camera->eye_position;
 		frame_profile_count(FRAME_SHADOW_REDRAWS, 1);
 		frame_profile_count(FRAME_FAR_SHADOW_FOR_TERRAIN, (world->far_shadow_reasons & FAR_SHADOW_FOR_TERRAIN) != 0u);
 		frame_profile_count(FRAME_FAR_SHADOW_FOR_OBJECTS, (world->far_shadow_reasons & FAR_SHADOW_FOR_OBJECTS) != 0u);

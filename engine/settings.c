@@ -162,6 +162,7 @@ static const setting_field_t setting_fields[] =
 	FIELD("render", "far_shadow_turn_degrees", SETTING_FLOAT, render.far_shadow_turn_degrees),
 	FIELD("render", "far_shadow_least_meters", SETTING_FLOAT, render.far_shadow_least_meters),
 	FIELD("render", "far_shadow_pinned", SETTING_BOOL, render.far_shadow_pinned),
+	FIELD("render", "far_shadow_impostor_meters", SETTING_FLOAT, render.far_shadow_impostor_meters),
 	FIELD("render", "actor_shadow_update_seconds", SETTING_FLOAT, render.actor_shadow_update_seconds),
 	FIELD("render", "wreck_shadow_update_seconds", SETTING_FLOAT, render.wreck_shadow_update_seconds),
 	FIELD("render", "near_shadow_draw_seconds", SETTING_FLOAT, render.near_shadow_draw_seconds),
@@ -587,6 +588,7 @@ void settings_set_defaults(settings_t *settings)
 	settings->render.far_shadow_turn_degrees = 3.0f;
 	settings->render.far_shadow_least_meters = 1.5f;
 	settings->render.far_shadow_pinned = true;
+	settings->render.far_shadow_impostor_meters = 0.0f;
 	settings->render.actor_shadow_update_seconds = 0.0f;
 	settings->render.wreck_shadow_update_seconds = 0.1f;
 	settings->render.near_shadow_draw_seconds = 0.4f;

@@ -572,6 +572,38 @@ static bool create_pipelines(objects_t *objects)
 			info.alpha_to_coverage = true;
 			objects->impostor_pipeline = gpu_make_pipeline(&info, "impostors");
 		}
+		// Their shadows in the far shadow map: the same instances, the
+		// depth alone
+		{
+			SDL_GPUShader *shadow_vertex = gpu_load_shader("impostor_shadow.vert", 0, 0, 1);
+			SDL_GPUShader *shadow_fragment = gpu_load_shader("impostor_shadow.frag", 2, 0, 0);
+
+			if (shadow_vertex != NULL && shadow_fragment != NULL)
+			{
+				SDL_zero(info);
+				info.vertex_shader = shadow_vertex;
+				info.fragment_shader = shadow_fragment;
+				info.vertex_buffers = impostor_buffers;
+				info.vertex_buffer_count = 1;
+				info.vertex_attributes = impostor_attributes;
+				info.vertex_attribute_count = 5;
+				info.cull = SDL_GPU_CULLMODE_NONE;
+				info.depth_test = true;
+				info.depth_write = true;
+				info.depth_only = true;
+				info.depth_bias_constant = 4.0f;
+				info.depth_bias_slope = 2.0f;
+				objects->impostor_shadow_pipeline = gpu_make_pipeline(&info, "impostor shadows");
+			}
+			if (shadow_vertex != NULL)
+			{
+				SDL_ReleaseGPUShader(gpu.device, shadow_vertex);
+			}
+			if (shadow_fragment != NULL)
+			{
+				SDL_ReleaseGPUShader(gpu.device, shadow_fragment);
+			}
+		}
 		if (impostor_vertex != NULL)
 		{
 			SDL_ReleaseGPUShader(gpu.device, impostor_vertex);
@@ -1436,6 +1468,10 @@ void objects_destroy(objects_t *objects)
 		if (objects->impostor_pipeline != NULL)
 		{
 			SDL_ReleaseGPUGraphicsPipeline(gpu.device, objects->impostor_pipeline);
+		}
+		if (objects->impostor_shadow_pipeline != NULL)
+		{
+			SDL_ReleaseGPUGraphicsPipeline(gpu.device, objects->impostor_shadow_pipeline);
 		}
 		if (objects->impostor_index_buffer != NULL)
 		{
@@ -3390,7 +3426,7 @@ typedef struct
 	float hiz_size[4];
 	float lod[4];
 	float lod_pixels[4];
-	float debug[4];                    // x: 1 the camera's culling keeps the boxes it hid (objects_t.occlusion_shown); y: impostor_factor for the plants'
+	float debug[4];                    // x: 1 the camera's culling keeps the boxes it hid (objects_t.occlusion_shown); y: impostor_factor for the plants'; z: the far shadow map's plants as impostors from z - 1 meters on
 	int32_t work[4];                   // objects to look at (the ranges' total), the ranges, where the strays start in the order, where the ranges start in the cells' buffer (words)
 	int32_t water[4];                  // where the cells' dry bits start in the cells' buffer (words), 1 if they are there
 	int32_t hiz_levels[HIZ_MAX_LEVELS][4]; // the pyramid's levels (hiz_level_table)
@@ -5322,6 +5358,14 @@ static void cull_pass(objects_t *objects, pass_t pass, const frustum_t *frustum,
 	uniforms.fade_fraction = FADE_FRACTION;
 	uniforms.impostor_factor = pass == PASS_CAMERA && objects->impostors_enabled ? objects->impostor_factor : 0.0f;
 	uniforms.debug[1] = pass == PASS_CAMERA && objects->impostors_enabled ? objects->plant_impostor_factor : 0.0f;
+	// (the far shadow map's plants as their impostors, from so far on:
+	// objects_cull.comp, objects_render_shadow)
+	if (pass == PASS_FAR_SHADOW)
+	{
+		objects->far_shadow_impostors_drawn = objects->far_shadow_impostor_meters >= 0.0f && objects->impostor_shadow_pipeline != NULL
+			&& objects->impostor_index_buffer != NULL && objects->impostor_arrays[1][0] != NULL && objects->impostor_draw_count > 0;
+		uniforms.debug[2] = objects->far_shadow_impostors_drawn ? objects->far_shadow_impostor_meters + 1.0f : 0.0f;
+	}
 	// Levels of detail: the camera's by size on screen; the near shadow map
 	// at least level 1 (the finest branches' shadows are lost in the
 	// leaves'), the far one at level 2
@@ -6584,7 +6628,8 @@ void objects_prepare_shadow(objects_t *objects, const shadow_map_t *shadow, cons
 	{
 		// (the light's box: the whole map, or a square of it round the
 		// camera with all that may shade it)
-		cull_pass(objects, PASS_FAR_SHADOW, &frustum, vec3_make(0.0f, 0.0f, 0.0f));
+		// (the eye: for what is far enough to cast its impostor's shadow)
+		cull_pass(objects, PASS_FAR_SHADOW, &frustum, objects->far_shadow_eye);
 	}
 	// The statistics are about what the camera sees
 	objects->drawn_instance_count = drawn;
@@ -6694,6 +6739,27 @@ void objects_render_shadow(objects_t *objects, SDL_GPURenderPass *pass)
 		SDL_BindGPUGraphicsPipeline(pass, objects->plant_shadow_pipeline);
 		draw_calls += draw_models(objects, pass, false, DRAW_PLANTS);
 		draw_calls += draw_models(objects, pass, true, DRAW_PLANTS);
+	}
+	// The far map's plants told apart as impostors: their pictures from the
+	// sun's side, one call for them all
+	if (objects->prepared_pass == PASS_FAR_SHADOW && objects->far_shadow_impostors_drawn)
+	{
+		SDL_GPUBufferBinding instance_binding = { objects->instance_buffers[PASS_FAR_SHADOW], 0 };
+		SDL_GPUBufferBinding index_binding = { objects->impostor_index_buffer, 0 };
+		SDL_GPUTexture *plants = objects->impostor_arrays[1][0];
+		SDL_GPUTextureSamplerBinding atlases[2] =
+		{
+			{ objects->impostor_arrays[0][0] != NULL ? objects->impostor_arrays[0][0] : plants, gpu.linear_clamp },
+			{ plants, gpu.linear_clamp },
+		};
+
+		SDL_BindGPUGraphicsPipeline(pass, objects->impostor_shadow_pipeline);
+		SDL_BindGPUFragmentSamplers(pass, 0, atlases, 2);
+		SDL_BindGPUVertexBuffers(pass, 0, &instance_binding, 1);
+		SDL_BindGPUIndexBuffer(pass, &index_binding, SDL_GPU_INDEXELEMENTSIZE_16BIT);
+		SDL_DrawGPUIndexedPrimitivesIndirect(pass, objects->argument_buffers[PASS_FAR_SHADOW],
+			(uint32_t)(sizeof(uint32_t) * DRAW_ARGUMENT_WORDS * (size_t)objects->impostor_first_draw), (uint32_t)objects->impostor_draw_count);
+		draw_calls++;
 	}
 	frame_profile_count(FRAME_SHADOW_DRAW_CALLS, draw_calls);
 	objects->prepared_pass = -1;

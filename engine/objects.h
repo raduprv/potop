@@ -204,6 +204,7 @@ typedef struct
 	float impostor_factor;
 	float plant_impostor_factor;   // the same for the plants' (objects.plant_impostor_pixels)
 	SDL_GPUGraphicsPipeline *impostor_pipeline;
+	SDL_GPUGraphicsPipeline *impostor_shadow_pipeline;   // their shadows in the far shadow map (impostor_shadow.vert)
 	// Every impostor's atlases, a layer each, in arrays by kind (0: the
 	// hemisphere's grid, 1: a plant's), albedo then normal: all of them
 	// drawn in one call (draw_impostors)
@@ -360,6 +361,12 @@ typedef struct
 	int prepared_pass;                 // the pass the instance buffer was last filled for, -1 none
 	float far_shadow_least_height;     // the far shadow map's pass leaves out what is lower (objects_prepare_sky_occlusion)
 	bool far_shadow_no_plants;         // the far shadow map's pass leaves out the plants (render.debug_far_shadow_no_plants)
+	// ...its plants as their impostors (their pictures from the sun's
+	// side: two triangles a tree) from so far from far_shadow_eye on
+	// (render.far_shadow_impostor_meters; below 0: as their meshes)
+	float far_shadow_impostor_meters;
+	vec3_t far_shadow_eye;
+	bool far_shadow_impostors_drawn;   // the far pass's culling told them apart (objects_render_shadow draws them)
 	float far_shadow_small_meters;     // ...and always what is lower than this (stones, bushes: the near map has them)
 	// The draws: each material of each model, in order
 	int *draw_models;
