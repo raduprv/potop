@@ -12,9 +12,10 @@
 //            the tip into a brush round its bud; a side shoot or two
 //   juniper  a juniper's: a branchy twig, needles in threes, short, sharp,
 //            spreading, each with a pale stripe along it; blue green
-//   corn_leaf  a maize leaf's blade, flat, upright (eight times as tall as
-//            wide: the mesh bends it): narrow foot, widest a third up, a
-//            long point; a broad pale midrib, fine parallel veins
+//   corn_leaf  a maize leaf's blade, flat, upright (six times as tall as
+//            wide: the mesh bends it): narrow foot, widest from a third up
+//            to beyond its middle, a short point; a broad pale midrib, fine
+//            parallel veins
 //
 // It is drawn three times as big and averaged down (the edges smooth), then
 // the color spread out under the clear background (no dark halos when the
@@ -3606,7 +3607,8 @@ static void draw_blade(canvas_t *canvas, float bx, float by, float angle, float 
 
 // A maize leaf's blade, laid flat, upright: from its foot at the bottom
 // (where it leaves its sheath round the stalk, narrow) widening over the
-// first third, then narrowing in a long point to its tip at the top. A
+// first third, keeping most of it past its middle, then narrowing to a
+// point at its tip at the top. A
 // broad pale midrib up its middle, narrowing towards the tip; fine
 // parallel veins either side of it, following the blade's outline (they
 // meet at the tip), every few a stronger one; its rim a little yellower,
@@ -3631,8 +3633,8 @@ static void draw_corn_leaf(canvas_t *canvas, random_t *random)
 	for (int y = 0; y < canvas->height; y++)
 	{
 		float t = (foot_y - ((float)y + 0.5f) / s) / length;
-		// The outline: narrow at the foot, widest a third up, then a long
-		// point (a little convex, as the leaf is)
+		// The outline: narrow at the foot, widest a third up and keeping
+		// it, then a point (convex, as the leaf is)
 		float width;
 		float midrib;
 		float middle;
@@ -3641,7 +3643,7 @@ static void draw_corn_leaf(canvas_t *canvas, random_t *random)
 		{
 			continue;
 		}
-		width = half_width * (0.3f + 0.7f * sinf(PI_F * 0.5f * fminf(t / 0.3f, 1.0f))) * powf(fmaxf(1.0f - fmaxf(t - 0.3f, 0.0f) / 0.7f, 0.0f), 0.75f);
+		width = half_width * (0.3f + 0.7f * sinf(PI_F * 0.5f * fminf(t / 0.3f, 1.0f))) * powf(fmaxf(1.0f - fmaxf(t - 0.4f, 0.0f) / 0.6f, 0.0f), 0.45f);
 		midrib = half_width * (0.075f * powf(1.0f - t, 0.8f) + 0.008f);
 		middle = 0.5f + lean * t * t;
 		for (int x = 0; x < canvas->width; x++)
@@ -4174,7 +4176,7 @@ int main(int argument_count, char **arguments)
 	}
 	// (as tall as the kind's twig is: the pine's branch tip square,
 	// the juniper's twig twice as tall as wide)
-	canvas.tall = strcmp(kind, "corn_leaf") == 0 ? 8.0f : strcmp(kind, "pine") == 0 ? 1.75f : (strcmp(kind, "pine_needles") == 0 ? 4.5f : (strcmp(kind, "berry_skin") == 0 || strcmp(kind, "blueberry_skin") == 0 ? 0.5f : 2.0f));
+	canvas.tall = strcmp(kind, "corn_leaf") == 0 ? 6.0f : strcmp(kind, "pine") == 0 ? 1.75f : (strcmp(kind, "pine_needles") == 0 ? 4.5f : (strcmp(kind, "berry_skin") == 0 || strcmp(kind, "blueberry_skin") == 0 ? 0.5f : 2.0f));
 	canvas.width = width * SUPERSAMPLE;
 	canvas.height = (int)lroundf((float)width * canvas.tall) * SUPERSAMPLE;
 	canvas.scale = (float)canvas.width;
