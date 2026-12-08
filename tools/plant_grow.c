@@ -5895,6 +5895,7 @@ static void grow_herb(plant_t *plant)
 				float length = plant->fruit_length * size;
 				float width = (plant->fruit_width > 0.0f ? plant->fruit_width : plant->fruit_length * place->aspect) * size;
 				vec3 foot = on_top ? stalk.points[point] : add(stalk.points[point], scale(out, stalk.radii[point]));
+				size_t first_vertex = plant->mesh.vertex_count;
 
 				if (plant->fruit_stalk > 0.0f)
 				{
@@ -5913,6 +5914,12 @@ static void grow_herb(plant_t *plant)
 				}
 				add_fruit_body(plant, foot, axis, length, width, false, plant->fruit_stalk > 0.0f, place);
 				plant->fruits_grown++;
+				// (held fast to the stalk, a cob: it sways with it, it does
+				// not shake on its own as a twig's fruit, plant.vert's along)
+				for (size_t i = first_vertex; i < plant->mesh.vertex_count; i++)
+				{
+					plant->mesh.plant_vertices[i].along = 0.0f;
+				}
 				// Its husk: leaves from its foot round it, up past its tip,
 				// their tops bent away from it
 				for (int k = 0; k < herb->stalk_fruit_husks && plant->leaf_count > 0; k++)
