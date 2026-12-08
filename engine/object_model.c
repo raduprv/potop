@@ -806,6 +806,10 @@ static void stream_destroy(object_texture_cache_t *cache);
 void object_texture_cache_destroy(object_texture_cache_t *cache)
 {
 	stream_destroy(cache);
+	for (int i = 0; i < cache->changed_count; i++)
+	{
+		SDL_ReleaseGPUTexture(gpu.device, cache->changed_old[i]);
+	}
 	for (int i = 0; i < cache->count; i++)
 	{
 		SDL_ReleaseGPUTexture(gpu.device, cache->entries[i].texture);
@@ -865,9 +869,57 @@ static SDL_GPUTexture *cache_add(object_texture_cache_t *cache, const char *path
 // cannot be loaded. Texture names in model files are not always written
 // in the same case as the files, so the lookup and the file name are
 // lower case.
+static uint8_t *read_file_part(const char *path, size_t offset, size_t bytes);
+
+// An entry's texture made whole here and now (its levels read at once),
+// for someone about to keep its pointer: the models still point at the old
+// one, which stays until whoever points them takes the change
+// (object_texture_cache_take_change). False: it stays as it is
+static bool entry_make_whole(object_texture_cache_t *cache, object_texture_entry_t *entry)
+{
+	uint32_t least = texture_cache_levels_left_out(entry->width, entry->height, entry->level_count);
+	size_t skipped = 0;
+	size_t bytes = 0;
+	char path[1024];
+	uint8_t *blocks;
+	SDL_GPUTexture *whole;
+
+	if (cache->changed_count >= (int)SDL_arraysize(cache->changed_old))
+	{
+		return false;
+	}
+	for (uint32_t k = 0; k < entry->level_count; k++)
+	{
+		size_t level_bytes = texture_cache_level_bytes(SDL_max(entry->width >> k, 1u), SDL_max(entry->height >> k, 1u));
+
+		skipped += k < least ? level_bytes : 0;
+		bytes += k >= least ? level_bytes : 0;
+	}
+	file_io_data_path(entry->blocks_file, path, sizeof(path));
+	blocks = read_file_part(path, (size_t)entry->blocks_offset + skipped, bytes);
+	if (blocks == NULL)
+	{
+		return false;
+	}
+	whole = texture_cache_create(SDL_max(entry->width >> least, 1u), SDL_max(entry->height >> least, 1u), 1, entry->level_count - least);
+	if (whole != NULL)
+	{
+		texture_cache_upload_levels(whole, 0, 0, SDL_max(entry->width >> least, 1u), SDL_max(entry->height >> least, 1u),
+			entry->level_count - least, blocks);
+		cache->changed_old[cache->changed_count] = entry->texture;
+		cache->changed_new[cache->changed_count] = whole;
+		cache->changed_count++;
+		entry->texture = whole;
+		entry->left_out = least;
+		cache->lookup_dirty = true;
+	}
+	SDL_free(blocks);
+	return whole != NULL;
+}
+
 // pinned: for someone who keeps the texture outside the models (it is
 // never changed for a larger or a smaller one then: whole from the start,
-// or, if a model had it up small already, as it is now)
+// or, if a model had it up small already, made whole now)
 static SDL_GPUTexture *cached_texture_named(object_texture_cache_t *cache, const char *relative_path, bool lower_case, bool data, bool pinned)
 {
 	char path[OBJECT_MODEL_NAME_LENGTH + 128];
@@ -885,13 +937,14 @@ static SDL_GPUTexture *cached_texture_named(object_texture_cache_t *cache, const
 		{
 			if (pinned && !cache->entries[i].pinned)
 			{
-				cache->entries[i].pinned = true;
 				if (cache->entries[i].blocks_file[0] != '\0' && cache->entries[i].left_out
-					> texture_cache_levels_left_out(cache->entries[i].width, cache->entries[i].height, cache->entries[i].level_count))
+					> texture_cache_levels_left_out(cache->entries[i].width, cache->entries[i].height, cache->entries[i].level_count)
+					&& !entry_make_whole(cache, &cache->entries[i]))
 				{
 					SDL_LogWarn(SDL_LOG_CATEGORY_APPLICATION, "Texture '%s' is kept as small as it is now (%u of its levels left out): "
-						"asked for by name after a model had it", path, cache->entries[i].left_out);
+						"asked for by name after a model had it, and it could not be made whole", path, cache->entries[i].left_out);
 				}
+				cache->entries[i].pinned = true;
 			}
 			return cache->entries[i].texture;
 		}
@@ -1291,6 +1344,23 @@ static size_t entry_bytes_from(const object_texture_entry_t *entry, uint32_t fir
 		bytes += texture_cache_level_bytes(SDL_max(entry->width >> k, 1u), SDL_max(entry->height >> k, 1u));
 	}
 	return bytes;
+}
+
+bool object_texture_cache_take_change(object_texture_cache_t *cache, SDL_GPUTexture **old_out, SDL_GPUTexture **new_out)
+{
+	if (cache->changed_count <= 0)
+	{
+		return false;
+	}
+	*old_out = cache->changed_old[0];
+	*new_out = cache->changed_new[0];
+	cache->changed_count--;
+	for (int i = 0; i < cache->changed_count; i++)
+	{
+		cache->changed_old[i] = cache->changed_old[i + 1];
+		cache->changed_new[i] = cache->changed_new[i + 1];
+	}
+	return true;
 }
 
 void object_texture_cache_want_none(object_texture_cache_t *cache)

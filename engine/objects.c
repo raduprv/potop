@@ -1044,6 +1044,18 @@ void objects_stream_textures(objects_t *objects)
 	{
 		return;
 	}
+	// (those made whole for someone who asked for one by name)
+	while (object_texture_cache_take_change(&objects->textures, &old_texture, &new_texture))
+	{
+		for (int m = 0; m < objects->model_count; m++)
+		{
+			for (int k = 0; k < objects->models[m].material_count; k++)
+			{
+				swap_material_texture(&objects->models[m].materials[k], old_texture, new_texture);
+			}
+		}
+		SDL_ReleaseGPUTexture(gpu.device, old_texture);
+	}
 	want_model_whole(objects, 0, 0u, false);
 	if (++objects->texture_want_frames >= TEXTURE_WANT_FRAMES)
 	{

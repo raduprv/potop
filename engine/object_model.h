@@ -215,6 +215,12 @@ typedef struct
 	int lookup_capacity;
 	bool lookup_dirty;
 	struct object_texture_stream *stream;
+	// Textures changed for whole ones outside the stream (asked for by
+	// name while small: object_texture_cache_get), for whoever points the
+	// models at textures to take (object_texture_cache_take_change)
+	SDL_GPUTexture *changed_old[16];
+	SDL_GPUTexture *changed_new[16];
+	int changed_count;
 } object_texture_cache_t;
 
 void object_texture_cache_initialize(object_texture_cache_t *cache, float anisotropy);
@@ -260,6 +266,10 @@ SDL_GPUTexture *object_texture_upload_kept(const char *name, uint32_t key, const
 // can have (true for one that is not streamed): what bakes pictures of a
 // model (its impostor, its thumbnail) waits for, asking for it meanwhile
 #define OBJECT_TEXTURE_HOLD_SECONDS 20.0
+// A change made outside the stream (see changed_old), the oldest first:
+// false when there is none left. The caller's as the stream's: everything
+// pointed at the new texture, the old one released
+bool object_texture_cache_take_change(object_texture_cache_t *cache, SDL_GPUTexture **old_out, SDL_GPUTexture **new_out);
 void object_texture_cache_want_none(object_texture_cache_t *cache);
 void object_texture_cache_want(object_texture_cache_t *cache, SDL_GPUTexture *texture, uint32_t left_out);
 bool object_texture_cache_whole(object_texture_cache_t *cache, SDL_GPUTexture *texture);
