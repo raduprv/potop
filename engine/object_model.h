@@ -19,6 +19,7 @@
 
 #include "gpu.h"
 #include "math3d.h"
+#include "mesh_bvh.h"
 #include "object_format.h"
 #include "texture_cache.h"
 
@@ -92,9 +93,6 @@ typedef struct
 // object_file_snow_vertex_t (plant.vert's plant_data, plant_snow)
 static const int OBJECT_PLANT_VERTEX_FLOATS = 8;
 
-// How many triangles in a row share a box for the picking ray
-#define OBJECT_MODEL_PICK_CHUNK_TRIANGLES 16
-
 typedef struct
 {
 	char name[OBJECT_MODEL_NAME_LENGTH]; // file path relative to data/
@@ -159,16 +157,17 @@ typedef struct
 	// x, y, z per vertex, three indices per triangle. The solid materials'
 	// triangles first (collision_index_count of them: physics, navigation,
 	// water), then the rest (leaves, branches) up to pick_index_count, which
-	// the mouse picks too
+	// rays go through too (the mouse's). All at full detail: the levels of
+	// detail's own meshes are left out
 	float *collision_positions;
 	int collision_vertex_count;
 	uint32_t *collision_indices;
 	int collision_index_count;
 	int pick_index_count;
-	// A box round each OBJECT_MODEL_PICK_CHUNK_TRIANGLES of them in a row
-	// (minimum then maximum, six numbers; NULL: none made), for a ray to
-	// leave most of a tree's leaves without looking at each
-	float *pick_boxes;
+	// The tree of boxes over those pick_index_count / 3 triangles (mesh_bvh.h;
+	// no nodes: none made), for a ray to look at a handful of a tree's
+	// leaves instead of at each
+	mesh_bvh_t bvh;
 	// The file it came from (relative to data/: the .pobj or the .e3d) and
 	// when that was last written, for reloading it when it changes
 	char file_path[OBJECT_MODEL_NAME_LENGTH + 8];

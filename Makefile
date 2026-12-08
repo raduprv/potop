@@ -255,7 +255,7 @@ build/bc7enc.o: third_party/bc7enc/bc7enc.c third_party/bc7enc/bc7enc.h | build
 
 # The plant editor: potop_plant in a window, the plant drawn with the
 # game's shaders (so it takes some of the game's own code)
-PLANT_EDITOR_GAME_OBJECTS = build/scene_ground.o build/gpu.o build/profile.o build/file_io.o build/object_model.o build/dds.o build/settings.o \
+PLANT_EDITOR_GAME_OBJECTS = build/scene_ground.o build/gpu.o build/profile.o build/file_io.o build/object_model.o build/mesh_bvh.o build/dds.o build/settings.o \
 	build/ini_parser.o build/post.o build/render_target.o build/screenshot.o build/ui_backend.o build/nuklear_implementation.o \
 	build/miniz_implementation.o build/stb_implementation.o build/texture_cache.o build/bc7enc.o
 

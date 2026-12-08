@@ -1686,30 +1686,48 @@ static bool triangle_solid(const object_model_t *model, int t)
 	return true;
 }
 
+// Whether the triangle starting at index t is of a level of detail's own
+// mesh (drawn only: the full mesh is what things hit)
+static bool triangle_of_lod_mesh(const object_model_t *model, int t)
+{
+	for (int m = 0; m < model->material_count; m++)
+	{
+		const object_material_t *material = &model->materials[m];
+
+		for (int k = 0; material->lod_meshes && k < 3; k++)
+		{
+			if (t >= material->lod_index_offset[k] && t < material->lod_index_offset[k] + material->lod_index_count[k])
+			{
+				return true;
+			}
+		}
+	}
+	return false;
+}
+
 // Puts the solid materials' triangles first in the collision indices: those
-// are the collision shape (collision_index_count), the rest are only picked
-// with the mouse (up to pick_index_count)
+// are the collision shape (collision_index_count), the rest are only gone
+// through by rays (up to pick_index_count). The levels of detail's own
+// meshes are left out of both
 static bool solid_triangles_first(object_model_t *model)
 {
 	int count = model->collision_index_count - model->collision_index_count % 3;
 	uint32_t *sorted;
 	int filled = 0;
-	int solid_count;
+	int solid_count = 0;
+	bool as_it_is = true;
 
 	model->collision_index_count = count;
 	model->pick_index_count = count;
 	for (int m = 0; m < model->material_count; m++)
 	{
-		if (!model->materials[m].solid)
+		if (!model->materials[m].solid || model->materials[m].lod_meshes)
 		{
+			as_it_is = false;
 			break;
 		}
-		if (m == model->material_count - 1)
-		{
-			return true;               // all solid: as it is
-		}
 	}
-	if (count == 0)
+	if (as_it_is || count == 0)
 	{
 		return true;
 	}
@@ -1722,7 +1740,7 @@ static bool solid_triangles_first(object_model_t *model)
 	{
 		for (int t = 0; t + 2 < count; t += 3)
 		{
-			if (triangle_solid(model, t) == (pass == 0))
+			if (triangle_solid(model, t) == (pass == 0) && !triangle_of_lod_mesh(model, t))
 			{
 				SDL_memcpy(&sorted[filled], &model->collision_indices[t], sizeof(uint32_t) * 3);
 				filled += 3;
@@ -1733,53 +1751,18 @@ static bool solid_triangles_first(object_model_t *model)
 			solid_count = filled;
 		}
 	}
-	SDL_memcpy(model->collision_indices, sorted, sizeof(uint32_t) * (size_t)count);
+	SDL_memcpy(model->collision_indices, sorted, sizeof(uint32_t) * (size_t)filled);
 	SDL_free(sorted);
 	model->collision_index_count = solid_count;
+	model->pick_index_count = filled;
 	return true;
 }
 
-// The boxes of the picked triangles, a few in a row to each (a mesh's
-// triangles lie near their neighbours in the file, mostly). Without them
-// (no memory) the ray looks at every triangle
-static void build_pick_boxes(object_model_t *model)
+// The tree of boxes over the triangles rays go through. Without it (no
+// memory) a ray looks at every triangle
+static void build_ray_tree(object_model_t *model)
 {
-	int triangles = model->pick_index_count / 3;
-	int chunks = (triangles + OBJECT_MODEL_PICK_CHUNK_TRIANGLES - 1) / OBJECT_MODEL_PICK_CHUNK_TRIANGLES;
-
-	SDL_free(model->pick_boxes);
-	model->pick_boxes = NULL;
-	if (chunks < 2 || model->collision_positions == NULL || model->collision_indices == NULL)
-	{
-		return;
-	}
-	model->pick_boxes = SDL_malloc(sizeof(float) * 6 * (size_t)chunks);
-	if (model->pick_boxes == NULL)
-	{
-		return;
-	}
-	for (int chunk = 0; chunk < chunks; chunk++)
-	{
-		float *box = &model->pick_boxes[(size_t)chunk * 6];
-		int first = chunk * OBJECT_MODEL_PICK_CHUNK_TRIANGLES * 3;
-		int last = SDL_min(first + OBJECT_MODEL_PICK_CHUNK_TRIANGLES * 3, triangles * 3);
-
-		for (int k = 0; k < 3; k++)
-		{
-			box[k] = 1e30f;
-			box[3 + k] = -1e30f;
-		}
-		for (int i = first; i < last; i++)
-		{
-			const float *position = &model->collision_positions[(size_t)model->collision_indices[i] * 3];
-
-			for (int k = 0; k < 3; k++)
-			{
-				box[k] = SDL_min(box[k], position[k]);
-				box[3 + k] = SDL_max(box[3 + k], position[k]);
-			}
-		}
-	}
+	mesh_bvh_build(&model->bvh, model->collision_positions, model->collision_indices, model->pick_index_count / 3);
 }
 
 // The materials that are only collision shapes (OBJECT_MATERIAL_COLLISION_ONLY),
@@ -2341,7 +2324,7 @@ static bool load_pobj(object_model_t *model, const char *relative_path, object_t
 	{
 		FAIL("Out of memory loading '%s'", relative_path);
 	}
-	build_pick_boxes(model);
+	build_ray_tree(model);
 	drop_collision_only_materials(model);
 
 	// GPU buffers (32 bit indices: such models are seldom small)
@@ -2663,7 +2646,7 @@ static bool load_e3d(object_model_t *model, const char *relative_path, object_te
 	{
 		FAIL("Out of memory loading '%s'", relative_path);
 	}
-	build_pick_boxes(model);
+	build_ray_tree(model);
 
 	// Tangents: .e3d has none the game reads (they would only matter for a
 	// normal map, which it does not have either; made all the same, so
@@ -2862,7 +2845,7 @@ void object_model_destroy(object_model_t *model)
 {
 	SDL_free(model->collision_positions);
 	SDL_free(model->collision_indices);
-	SDL_free(model->pick_boxes);
+	mesh_bvh_destroy(&model->bvh);
 	if (model->vertex_buffer != NULL)
 	{
 		gpu_release_buffer(model->vertex_buffer);
