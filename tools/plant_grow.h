@@ -253,6 +253,10 @@ typedef struct
 	// The stalks' radius at their tops, a share of it at their feet (0:
 	// 0.7): thin into a head as thin (a maize's tassel)
 	float stalk_taper;
+	// A ring round the stalk where each leaf leaves it (a maize's or a
+	// grass's node), this many millimeters thick (0: none), browner than
+	// the stalk (the herb's trunk material, a plain color of its own)
+	float stalk_rings;
 } plant_herb_t;
 
 #define PLANT_HEAD_CROSSED 0

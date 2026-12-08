@@ -760,6 +760,7 @@ static void herb_section(struct nk_context *context, plant_recipe_t *recipe, int
 		shown.stalk_thickness = millimeters / 1000.0f;
 	}
 	nk_property_float(context, "  as thick at the top (0: 0.7)", 0.0f, &shown.stalk_taper, 1.0f, 0.02f, 0.01f);
+	nk_property_float(context, "  rings at the leaves (mm; 0: none)", 0.0f, &shown.stalk_rings, 20.0f, 0.5f, 0.1f);
 	nk_property_int(context, "  leaves up each", 0, &shown.stalk_leaves, 60, 1, 0.2f);
 	if (shown.stalk_leaves > 0)
 	{

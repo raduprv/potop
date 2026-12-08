@@ -141,3 +141,4 @@ herb_stalk_fruit_husks = 0
 herb_stalk_leaf_spread = 0.6
 herb_stalk_leaf_flop = 1
 herb_stalk_taper = 0.22
+herb_stalk_rings = 3

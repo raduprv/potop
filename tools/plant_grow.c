@@ -1879,6 +1879,7 @@ typedef struct
 	plant_bone_t *bones;
 	size_t bone_count;
 	size_t bone_capacity;
+	bool herb;                         // a herb's (written: its trunk material a browner plain color, its stalks' rings)
 } mesh_t;
 
 #define BARK_LEVEL_STALK 255
@@ -4933,6 +4934,42 @@ static void add_head_out(plant_t *plant, vec3 foot, float size, float lean_degre
 	add_picture(&plant->mesh, foot, along, other, size, low_normal(add(foot, out)), place);
 }
 
+// A ring round a stalk at one of its points (a node, where a leaf leaves
+// it): a band a little wider than the stalk, this thick, in the trunk
+// material (a herb's: a plain browner color); swaying as the stalk does
+// (its random number)
+static void add_stalk_ring(plant_t *plant, const branch_t *stalk, int point, float thickness, float stalk_random)
+{
+	const int sides = 12;
+	vec3 center = stalk->points[point];
+	vec3 heading = stalk->directions[point];
+	vec3 side = perpendicular(heading);
+	float radius = stalk->radii[point] * 1.08f + 0.0004f;
+	uint32_t first = (uint32_t)plant->mesh.vertex_count;
+
+	plant->mesh.plant_random = stalk_random;
+	plant->mesh.plant_along = stalk->count > 1 ? (float)point / (float)(stalk->count - 1) : 0.0f;
+	for (int ring = 0; ring < 2; ring++)
+	{
+		vec3 at = add(center, scale(heading, (ring == 0 ? -0.5f : 0.5f) * thickness));
+
+		for (int k = 0; k <= sides; k++)
+		{
+			vec3 out = rotated(side, heading, 2.0f * PI_F * (float)k / (float)sides);
+
+			add_vertex(&plant->mesh, add(at, scale(out, radius)), out, cross(heading, out), heading, (float)k / (float)sides, (float)ring);
+		}
+	}
+	for (int k = 0; k < sides; k++)
+	{
+		uint32_t a = first + (uint32_t)k;
+		uint32_t b = a + (uint32_t)sides + 1u;
+
+		add_triangle(&plant->mesh, MATERIAL_TRUNK, a, a + 1, b);
+		add_triangle(&plant->mesh, MATERIAL_TRUNK, a + 1, b + 1, b);
+	}
+}
+
 // A head on top of a stalk: its picture's foot at the stalk's top (a little
 // down it, no gap), so the stalk does not show through the flower
 static void add_head(plant_t *plant, vec3 top, float size)
@@ -5286,6 +5323,7 @@ static const struct { const char *name; size_t offset; bool whole; } herb_fields
 	{ "stalk_leaf_spread", offsetof(plant_herb_t, stalk_leaf_spread), false },
 	{ "stalk_leaf_flop", offsetof(plant_herb_t, stalk_leaf_flop), false },
 	{ "stalk_taper", offsetof(plant_herb_t, stalk_taper), false },
+	{ "stalk_rings", offsetof(plant_herb_t, stalk_rings), false },
 };
 
 bool plant_herb_set(plant_herb_t *herb, const char *key, const char *value)
@@ -5571,8 +5609,8 @@ static void stalk_leaf(plant_t *plant, const plant_herb_t *herb, vec3 at, float 
 	vec3 heading = normalized(add(scale(out, cosf(rise)), v3(0.0f, sinf(rise), 0.0f)));
 	vec3 point = at;
 	// (finer where it flops over: it bends hard near its tip)
-	int count = flop > 0.0f ? 9 : 6;
-	vec3 points[9];
+	int count = flop > 0.0f ? 17 : 6;
+	vec3 points[17];
 
 	size *= 1.0f + spread * random_between(-0.33f, 0.33f);
 	if (herb->stalk_petiole > 0.0f)
@@ -5735,6 +5773,7 @@ static void grow_herb(plant_t *plant)
 		// (as crooked as it leans: an upright one straight, its head over
 		// its foot)
 		branch_t stalk;
+		float stalk_random = 0.0f;
 		float bend = 0.1f + 0.7f * fminf(fmaxf(herb->stalk_lean, 0.0f) / 20.0f, 1.0f);
 		bool disc_head = herb->head_shape != PLANT_HEAD_CROSSED && plant->head_count > 0;
 		// Its disc's tilt chosen first where the stalk bends into it or it
@@ -5780,6 +5819,7 @@ static void grow_herb(plant_t *plant)
 		else
 		{
 			top = add_traced_stalk(plant, base, direction, length, fmaxf(herb->stalk_thickness, 0.0005f), bend, &stalk);
+			stalk_random = plant->mesh.plant_random;
 		}
 
 		// Its leaves up it: between from and to, one after the other (round
@@ -5808,6 +5848,10 @@ static void grow_herb(plant_t *plant)
 				if (size > plant->leaf_size * 0.03f)
 				{
 					stalk_leaf(plant, herb, stalk.points[point], azimuth, size, 1.0f - up);
+					if (herb->stalk_rings > 0.0f)
+					{
+						add_stalk_ring(plant, &stalk, point, herb->stalk_rings / 1000.0f, stalk_random);
+					}
 				}
 			}
 			// Its fruit out of its side (a maize's cobs), where a leaf
@@ -7123,10 +7167,20 @@ static bool write_pobj(const char *path, const mesh_t *mesh, const references_t 
 		{
 			material.base_color[k] = 1.0f;
 		}
-		// Without a texture of its own, the bark is a plain color
+		// Without a texture of its own, the bark is a plain color (a herb's
+		// trunk material, its stalks' rings, browner: towards a dry tan)
 		if (m != MATERIAL_FOLIAGE && m != MATERIAL_FRUIT && m != MATERIAL_SNOW && material_textures[m][0] < 0)
 		{
 			memcpy(material.base_color, bark_color, sizeof(float) * 3);
+			if (m == MATERIAL_TRUNK && mesh->herb)
+			{
+				const float tan_color[3] = { 0.55f, 0.42f, 0.22f };
+
+				for (int k = 0; k < 3; k++)
+				{
+					material.base_color[k] = bark_color[k] * 0.4f + tan_color[k] * 0.6f;
+				}
+			}
 		}
 		material.metallic = 1.0f;
 		material.roughness = 1.0f;
@@ -9188,6 +9242,7 @@ bool plant_write(const char *path, const plant_mesh_t *mesh, const plant_recipe_
 	memcpy(&inner.minimum, mesh->minimum, sizeof(float) * 3);
 	memcpy(&inner.maximum, mesh->maximum, sizeof(float) * 3);
 	inner.plant_vertices = mesh->plant_vertices;
+	inner.herb = !mesh->tree;
 	inner.snow_vertices = mesh->snow_vertices;
 	return write_pobj(path, &inner, &references, material_textures,
 		recipe->stalk_color[0] >= 0.0f ? recipe->stalk_color : (mesh->tree ? plain_bark : plain_stalk), mesh->plant_materials,

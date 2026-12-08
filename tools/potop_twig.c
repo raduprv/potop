@@ -24,7 +24,8 @@
 //            its tip (an ear on the plant)
 //   corn_tassel  a maize plant's tassel (its top): a spike up the middle,
 //            thin branches out of its foot arching over, pale straw
-//            spikelets along them all (twice as tall as wide)
+//            spikelets along them all (half again as tall as wide; no stem
+//            under it: it sits right on the stalk)
 //
 // It is drawn three times as big and averaged down (the edges smooth), then
 // the color spread out under the clear background (no dark halos when the
@@ -3907,8 +3908,8 @@ static void draw_corn_cob(canvas_t *canvas, random_t *random, bool closed)
 }
 
 // A maize tassel, for a flower head of crossed cards on the stalk's top:
-// its stem up from the foot, a spike up the middle from a little up it,
-// thin branches out of the stem below the spike, rising and arching over
+// a spike up the middle from the picture's foot (no stem: it sits right on
+// the stalk), thin branches out of its lower part, rising and arching over
 // out to the sides; spikelets all along the spike and the branches, small
 // pale straw husks hanging off them in pairs, a few purplish anthers
 static void draw_corn_tassel(canvas_t *canvas, random_t *random)
@@ -3918,7 +3919,9 @@ static void draw_corn_tassel(canvas_t *canvas, random_t *random)
 	paint_t anther = { .dark = { 0.38f, 0.26f, 0.24f }, .light = { 0.66f, 0.5f, 0.42f }, .tip = { 0.66f, 0.5f, 0.42f }, .tip_from = 1.0f };
 	float foot_x = 0.5f;
 	float foot_y = canvas->tall;
-	float branch_from = canvas->tall * 0.62f;
+	// (the branches from its very foot: no stem under them, it sits right
+	// on the stalk's top)
+	float branch_from = canvas->tall * 0.97f;
 	float spike_top = 0.06f;
 	int branches = 6 + (int)(random_float(random) * 4.0f);
 	// (each piece of the tassel: its start, control, end, radii)
@@ -3940,7 +3943,7 @@ static void draw_corn_tassel(canvas_t *canvas, random_t *random)
 	{
 		float share = (float)b / (float)(branches - 1 > 0 ? branches - 1 : 1);
 		float side = (b % 2 == 0) ? 1.0f : -1.0f;
-		float start_y = branch_from - share * canvas->tall * 0.22f;
+		float start_y = branch_from - share * canvas->tall * 0.3f;
 		float reach = random_range(random, 0.32f, 0.46f) * (1.0f - 0.35f * share);
 		float rise = canvas->tall * random_range(random, 0.18f, 0.3f);
 
@@ -4445,7 +4448,7 @@ int main(int argument_count, char **arguments)
 	}
 	// (as tall as the kind's twig is: the pine's branch tip square,
 	// the juniper's twig twice as tall as wide)
-	canvas.tall = strcmp(kind, "corn_leaf") == 0 ? 6.0f : strcmp(kind, "corn_cob") == 0 || strcmp(kind, "corn_ear") == 0 ? 3.0f : strcmp(kind, "pine") == 0 ? 1.75f : (strcmp(kind, "pine_needles") == 0 ? 4.5f : (strcmp(kind, "berry_skin") == 0 || strcmp(kind, "blueberry_skin") == 0 ? 0.5f : 2.0f));
+	canvas.tall = strcmp(kind, "corn_leaf") == 0 ? 6.0f : strcmp(kind, "corn_cob") == 0 || strcmp(kind, "corn_ear") == 0 ? 3.0f : strcmp(kind, "corn_tassel") == 0 ? 1.5f : strcmp(kind, "pine") == 0 ? 1.75f : (strcmp(kind, "pine_needles") == 0 ? 4.5f : (strcmp(kind, "berry_skin") == 0 || strcmp(kind, "blueberry_skin") == 0 ? 0.5f : 2.0f));
 	canvas.width = width * SUPERSAMPLE;
 	canvas.height = (int)lroundf((float)width * canvas.tall) * SUPERSAMPLE;
 	canvas.scale = (float)canvas.width;
