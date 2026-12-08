@@ -6677,9 +6677,19 @@ void objects_prepare_shadow_layer(objects_t *objects, const shadow_map_t *shadow
 
 void objects_prepare_sky_occlusion(objects_t *objects, const shadow_map_t *shadow, float least_height)
 {
+	// (the far shadow map's own are not the sky's: its plants as their
+	// impostors, a flat picture through a crown's middle, where the sky's
+	// layers in the air want the crown itself; and its debugging's none)
+	float impostor_meters = objects->far_shadow_impostor_meters;
+	bool no_plants = objects->far_shadow_no_plants;
+
+	objects->far_shadow_impostor_meters = -1.0f;
+	objects->far_shadow_no_plants = false;
 	objects->far_shadow_least_height = SDL_max(least_height, 0.0f);
 	objects_prepare_shadow(objects, shadow, NULL);
 	objects->far_shadow_least_height = 0.0f;
+	objects->far_shadow_impostor_meters = impostor_meters;
+	objects->far_shadow_no_plants = no_plants;
 }
 
 bool objects_prepare_shadow_still(objects_t *objects, const shadow_map_t *shadow, const camera_t *camera)

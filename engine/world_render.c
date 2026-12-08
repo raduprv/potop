@@ -503,6 +503,9 @@ static void render_frame(world_t *world, camera_t *camera, const world_render_op
 	{
 		sky_occlusion_step(&world->sky_occlusion, &world->terrain, &world->objects, &world->lit_render, world->renderer.height_texture,
 			world->renderer.vertex_buffer, world->renderer.index_buffer, world->renderer.index_count);
+		// (it draws with the far shadow pass's lists, its own objects in
+		// them now: the ones kept for the far map are gone)
+		world->far_list_kept = false;
 	}
 
 	// The sun does not move, so the shadow map only changes with the
