@@ -466,7 +466,7 @@ void world_gather_features(world_t *world, bool baked, map_features_t *features,
 		features->sky_occlusion_layers = NULL;
 		features->sky_occlusion_bounce = NULL;
 	}
-	features->sky_occlusion_size = features->sky_occlusion != NULL ? world->terrain.size : 0;
+	features->sky_occlusion_size = features->sky_occlusion != NULL ? world->sky_occlusion.ground_size : 0;
 	features->sky_occlusion_layer_size = features->sky_occlusion != NULL ? world->sky_occlusion.layer_size : 0;
 	features->sky_occlusion_bounce_size = features->sky_occlusion != NULL ? world->sky_occlusion.bounce_size : 0;
 	world_gather_harvest(world, features);
@@ -537,11 +537,12 @@ void world_apply_features(world_t *world, const map_features_t *features)
 	world_apply_areas(world, features);
 	// Its sky occlusion; without it worked out (render_frame) when it is used
 	sky_occlusion_forget(&world->sky_occlusion, false);
-	if (features->sky_occlusion != NULL && features->sky_occlusion_size == world->terrain.size && features->sky_occlusion_layers != NULL
-		&& features->sky_occlusion_bounce != NULL)
+	if (features->sky_occlusion != NULL && features->sky_occlusion_size == map_file_sky_ground_size(world->terrain.size)
+		&& features->sky_occlusion_layers != NULL && features->sky_occlusion_bounce != NULL)
 	{
-		sky_occlusion_upload(&world->sky_occlusion, features->sky_occlusion_size, features->sky_occlusion, features->sky_occlusion_layer_size,
-			features->sky_occlusion_layers, features->sky_occlusion_bounce_size, features->sky_occlusion_bounce);
+		sky_occlusion_upload(&world->sky_occlusion, world->terrain.size, features->sky_occlusion_size, features->sky_occlusion,
+			features->sky_occlusion_layer_size, features->sky_occlusion_layers, features->sky_occlusion_bounce_size,
+			features->sky_occlusion_bounce);
 	}
 }
 

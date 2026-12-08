@@ -491,6 +491,11 @@ void map_features_free(map_features_t *features)
 	SDL_zerop(features);
 }
 
+int map_file_sky_ground_size(int map_size)
+{
+	return map_size * MAP_FILE_SKY_GROUND_PER_CELL <= MAP_FILE_SKY_GROUND_LARGEST ? map_size * MAP_FILE_SKY_GROUND_PER_CELL : map_size;
+}
+
 int map_file_sky_bounce_size(int map_size, float cell_size_meters)
 {
 	float extent = (float)map_size * cell_size_meters;
@@ -789,15 +794,17 @@ static void read_features(map_file_reader_t *reader, map_features_t *features)
 	{
 		int layer_size = map_file_sky_layer_size(reader->info.size, reader->info.cell_size_meters);
 		int bounce_size = map_file_sky_bounce_size(reader->info.size, reader->info.cell_size_meters);
+		int ground_size = map_file_sky_ground_size(reader->info.size);
 		int rows = 0;
 		int layer_rows = 0;
 		int bounce_rows = 0;
-		uint8_t *cells = read_feature_entry(reader, "sky_occlusion.bin", (size_t)reader->info.size, &rows);
+		uint8_t *cells = read_feature_entry(reader, "sky_occlusion.bin", (size_t)ground_size, &rows);
 		uint8_t *layers = cells != NULL ? read_feature_entry(reader, "sky_occlusion_layers.bin", (size_t)layer_size, &layer_rows) : NULL;
 		uint8_t *bounce = layers != NULL ? read_feature_entry(reader, "sky_occlusion_bounce.bin", (size_t)bounce_size * 4, &bounce_rows) : NULL;
 
-		// (all three, or none: a map from before them works it out anew)
-		if (cells != NULL && rows == reader->info.size && layers != NULL && layer_rows == layer_size * 4 && bounce != NULL
+		// (all three, or none: a map from before them, or with any of
+		// another size, works it out anew)
+		if (cells != NULL && rows == ground_size && layers != NULL && layer_rows == layer_size * 4 && bounce != NULL
 			&& bounce_rows == bounce_size)
 		{
 			row_differences(cells, rows, rows, true, 1);

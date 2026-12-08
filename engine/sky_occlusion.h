@@ -59,9 +59,20 @@ typedef struct
 	SDL_GPUTexture *bounce_texture;
 	int bounce_size;
 	bool ready;                        // worked out (or loaded) for this map
-	// Its cells on the CPU too (map_size x map_size bytes; NULL: none yet),
-	// for asking how much sky a place sees (sky_occlusion_open_at); fetched
-	// from the GPU between frames once worked out (cpu_pending)
+	// The ground's texture is ground_size texels a side
+	// (map_file_sky_ground_size: two a cell each way, at a quarter of a cell
+	// either side of each of the map's points, so that what reads it by
+	// where on the map it is reads it the same whatever its size), and
+	// BC4 where the GPU has it: half the memory, filtered as R8 is.
+	// ground_cpu: its bytes (ground_size x ground_size; NULL: none yet),
+	// what is saved with the map (the compressed texture is not read back)
+	int ground_size;
+	uint8_t *ground_cpu;
+	// Its cells on the CPU too (map_size x map_size bytes, each the mean
+	// of its texels; NULL: none yet), for asking how much sky a place sees
+	// (sky_occlusion_open_at). Worked out, the texture is fetched from the
+	// GPU between frames (cpu_pending), these made of it and the texture
+	// compressed
 	uint8_t *cells_cpu;
 	bool cpu_pending;
 	// Their sums over the rectangles from the map's corner ((map_size + 1)
@@ -110,9 +121,11 @@ void sky_occlusion_forget(sky_occlusion_t *occlusion, bool request);
 bool sky_occlusion_step(sky_occlusion_t *occlusion, const terrain_t *terrain, objects_t *objects, const render_settings_t *settings,
 	SDL_GPUTexture *height_texture, SDL_GPUBuffer *chunk_vertex_buffer, SDL_GPUBuffer *chunk_index_buffer, int chunk_index_count);
 
-// From a saved map: map_size x map_size bytes, and the layers (layer_size x
+// From a saved map: the ground's ground_size x ground_size bytes
+// (map_file_sky_ground_size of map_size), and the layers (layer_size x
 // SKY_OCCLUSION_LAYERS * layer_size bytes)
-bool sky_occlusion_upload(sky_occlusion_t *occlusion, int map_size, const uint8_t *cells, int layer_size, const uint8_t *layers, int bounce_size,
+bool sky_occlusion_upload(sky_occlusion_t *occlusion, int map_size, int ground_size, const uint8_t *ground, int layer_size, const uint8_t *layers,
+	int bounce_size,
 	const uint8_t *bounce);
 
 // Between frames: what came out (how much sky the cells see: the least,
@@ -128,7 +141,7 @@ float sky_occlusion_open_at(const sky_occlusion_t *occlusion, float cell_size_me
 // at the edge of a wood is neither the wood's dark nor the field's light
 float sky_occlusion_open_around(const sky_occlusion_t *occlusion, float cell_size_meters, float x, float z, float radius_meters);
 
-// For saving: map_size x map_size bytes (SDL_free them), NULL if there is
+// For saving: the ground's ground_size x ground_size bytes (SDL_free them), NULL if there is
 // none; with layers_out and bounce_out, the layers and the bounce texture
 // too (bounce_size x bounce_size x 4 bytes; SDL_free them; NULL: none)
 uint8_t *sky_occlusion_download(sky_occlusion_t *occlusion, uint8_t **layers_out, uint8_t **bounce_out);

@@ -151,7 +151,7 @@ void ground_overlay_update(ground_overlay_t *overlay, const ground_overlay_input
 			// (no water: the material map stands in, never deep)
 			{ inputs->water_texture != NULL ? inputs->water_texture : inputs->material_texture, gpu.nearest_clamp },
 			// (no sky's occlusion yet: the material map stands in, not read)
-			{ inputs->sky_texture != NULL ? inputs->sky_texture : inputs->material_texture, gpu.nearest_clamp },
+			{ inputs->sky_texture != NULL ? inputs->sky_texture : inputs->material_texture, gpu.linear_clamp },
 		};
 
 		SDL_BindGPUComputePipeline(pass, overlay->pipeline);

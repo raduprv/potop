@@ -171,8 +171,9 @@ typedef struct
 	int effect_count;
 	waterfall_segment_t *waterfalls;
 	int waterfall_count;
-	// The sky's occlusion (sky_occlusion.h): a byte a cell, rows of
-	// sky_occlusion_size (the map's size; NULL: none). In the file
+	// The sky's occlusion (sky_occlusion.h): a byte a texel of the
+	// ground's, rows of sky_occlusion_size (map_file_sky_ground_size:
+	// MAP_FILE_SKY_GROUND_PER_CELL of them a cell each way; NULL: none). In the file
 	// (sky_occlusion.bin) each byte less the one before it in its row
 	uint8_t *sky_occlusion;
 	int sky_occlusion_size;
@@ -205,6 +206,14 @@ typedef struct
 	map_settings_t settings;
 } map_features_t;
 
+// The sky occlusion of a map's ground: texels per side, two to a cell each
+// way (half a meter on a map of meter cells: what stands on the ground
+// shades it at its foot, which a texel a cell blurred away), a texel a cell
+// where that would be over MAP_FILE_SKY_GROUND_LARGEST. A map saved with
+// another size has it worked out anew
+#define MAP_FILE_SKY_GROUND_PER_CELL 2
+#define MAP_FILE_SKY_GROUND_LARGEST 8192
+int map_file_sky_ground_size(int map_size);
 // The sky occlusion's layers of a map: texels per side (about
 // MAP_FILE_SKY_LAYER_TEXEL_METERS each, at most 4096). A map saved with
 // layers of another size has its sky occlusion worked out anew

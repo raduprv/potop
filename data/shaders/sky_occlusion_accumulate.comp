@@ -2,12 +2,15 @@
 #extension GL_GOOGLE_include_directive : require
 #include "common.glsl"
 
-// The sky's occlusion (sky_occlusion.h), one direction of it: every cell of
-// the ground, seen from that direction over the whole map (a shadow map of
-// the terrain and the objects), adds how visible it is, weighted by how much
-// that direction faces its ground (the cosine to its normal).
+// The sky's occlusion (sky_occlusion.h), one direction of it: every texel
+// of the ground's (ground_size a side: one a cell, or two each way), seen
+// from that direction over the whole map (a shadow map of the terrain and
+// the objects), adds how visible it is, weighted by how much that direction
+// faces its ground (the cosine to its normal). A texel's place on the map
+// is where what reads the texture by map coordinates finds it: with two a
+// cell, a quarter of a cell either side of each of the map's points.
 
-// (a row of 256 cells a group; groups across, then one row a line)
+// (a row of 256 texels a group; groups across, then one row a line)
 layout(local_size_x = 256) in;
 
 layout(set = TEXTURE_SET, binding = 0) uniform sampler2D height_texture;       // R32F: the ground (m)
@@ -23,7 +26,7 @@ layout(std140, set = UNIFORM_SET, binding = 0) uniform accumulate_block
 	int map_size;
 	float cell_size;
 	float lift;                    // meters along the normal (no acne)
-	float padding;
+	int ground_size;               // texels a side of the sums (map_size, or twice it)
 };
 
 float height_at(int x, int y)
@@ -31,17 +34,31 @@ float height_at(int x, int y)
 	return texelFetch(height_texture, clamp(ivec2(x, y), ivec2(0), ivec2(map_size - 1)), 0).x;
 }
 
+// The ground between the map's points (in cells), as its triangles' corners
+// blend
+float height_between(vec2 cells)
+{
+	ivec2 corner = ivec2(floor(cells));
+	vec2 blend = cells - vec2(corner);
+
+	return mix(mix(height_at(corner.x, corner.y), height_at(corner.x + 1, corner.y), blend.x),
+		mix(height_at(corner.x, corner.y + 1), height_at(corner.x + 1, corner.y + 1), blend.x), blend.y);
+}
+
 void main()
 {
 	int x = int(gl_GlobalInvocationID.x);
 	int y = int(gl_GlobalInvocationID.y);
 
-	if (x >= map_size || y >= map_size)
+	if (x >= ground_size || y >= ground_size)
 	{
 		return;
 	}
-	float height = height_at(x, y);
-	vec3 normal = normalize(vec3(height_at(x - 1, y) - height_at(x + 1, y), 2.0 * cell_size, height_at(x, y - 1) - height_at(x, y + 1)));
+	// (where the texel is, in cells: a texel a cell, on the map's point)
+	vec2 cells = (vec2(float(x), float(y)) + 0.5) * float(map_size) / float(ground_size) - 0.5;
+	float height = height_between(cells);
+	vec3 normal = normalize(vec3(height_between(cells - vec2(1.0, 0.0)) - height_between(cells + vec2(1.0, 0.0)), 2.0 * cell_size,
+		height_between(cells - vec2(0.0, 1.0)) - height_between(cells + vec2(0.0, 1.0))));
 	float facing = max(dot(direction.xyz, normal), 0.0);
 	float seen = 0.0;
 
@@ -50,7 +67,7 @@ void main()
 		// (lifted more where the direction grazes the ground: across a
 		// texel of the depth map the ground's depth changes more there)
 		float grazing = min(sqrt(max(1.0 - facing * facing, 0.0)) / facing, 8.0);
-		vec3 point = vec3(float(x) * cell_size, height, float(y) * cell_size) + normal * (lift * (1.0 + grazing));
+		vec3 point = vec3(cells.x * cell_size, height, cells.y * cell_size) + normal * (lift * (1.0 + grazing));
 		vec4 clip = light_view_projection * vec4(point, 1.0);
 		vec3 position = clip.xyz / clip.w * 0.5 + 0.5;
 
