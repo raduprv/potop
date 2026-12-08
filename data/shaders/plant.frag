@@ -32,7 +32,7 @@ layout(set = TEXTURE_SET, binding = 2) uniform sampler2D variation_texture;
 layout(set = TEXTURE_SET, binding = 3) uniform sampler2D color_texture;
 layout(set = TEXTURE_SET, binding = 4) uniform sampler2D cloud_shadow_texture;  // the volumetric clouds' shadows (clouds.glsl)
 layout(set = TEXTURE_SET, binding = 5) uniform sampler2D normal_texture;        // tangent space, XYZ * 0.5 + 0.5
-layout(set = TEXTURE_SET, binding = 6) uniform sampler2D unused_orm_texture;    // object.frag's place: the plants take none
+layout(set = TEXTURE_SET, binding = 6) uniform sampler2D orm_texture;           // the bark's occlusion, roughness, metal; alpha: how much it reflects at all (0: none of its own). The foliage takes none
 layout(set = TEXTURE_SET, binding = 7) uniform sampler2D unused_emissive_texture;
 #define CLOUD_SHADOW_TEXTURE
 #include "underwater.glsl"
@@ -43,7 +43,7 @@ layout(std140, set = UNIFORM_SET, binding = 1) uniform plant_material_block
 	vec4 autumn_color_a;                  // rgb: what the foliage turns to (linear), one end
 	vec4 autumn_color_b;                  // rgb: the other end
 	vec4 parameters;                      // x: the moss (bark), y: the lighter tips (foliage), z: 1 cut out (foliage), w: 1 lit by its normals (cards)
-	vec4 more;                            // x: 1 if it has a normal map of its own; y: the snow on the bark (0..1); z: 1 the snow lying on its boughs (OBJECT_FILE_SNOW)
+	vec4 more;                            // x: 1 the bark physically based (render.pbr_shading, and it has maps of its own): its normal map, and its occlusion and shine by orm_texture; y: the snow on the bark (0..1); z: 1 the snow lying on its boughs (OBJECT_FILE_SNOW)
 };
 #define CLOUDS_EXPLICIT_LOD
 #include "clouds.glsl"
@@ -135,6 +135,11 @@ void main()
 	vec4 color = texture(color_texture, texture_uv);
 	vec3 normal = normalize(world_normal);
 	vec3 towards_eye = normalize(eye_position - world_position);
+	// (the bark's, where it is physically based: more.x)
+	float bark_occlusion = 1.0;
+	float bark_roughness = 1.0;
+	float bark_metal = 0.0;
+	float bark_reflecting = 0.0;
 	vec3 albedo;
 	float diffuse;
 	float shade = 1.0;
@@ -237,10 +242,19 @@ void main()
 	}
 	else
 	{
-		// The bark: its normal map, if any
+		// The bark, physically based: its normal map, and what its map of
+		// occlusion, roughness and metal says of it (object.frag's, as far
+		// as a trunk needs: the cracks darker in the sky's light, the sun's
+		// shine by how rough it is)
 		if (more.x > 0.5)
 		{
 			vec3 tangent = world_tangent.xyz - normal * dot(normal, world_tangent.xyz);
+			vec4 orm = texture(orm_texture, texture_uv);
+
+			bark_occlusion = orm.r;
+			bark_roughness = clamp(orm.g, 0.045, 1.0);
+			bark_metal = orm.b;
+			bark_reflecting = orm.a;
 
 			if (dot(tangent, tangent) > 1e-8)
 			{
@@ -313,8 +327,26 @@ void main()
 	// glow does, not the half of it the sun on a leaf's face takes: at
 	// half, the more was let through the less of the crown's depth showed)
 	vec3 lit = albedo * (sun_color * (diffuse * sun_shade + (through + through_back) * shade * vec3(1.1, 1.15, 0.7)) * shadowed
-		+ (around + local_light(world_position, normal, cut_out ? 0.4 : 0.0)) * shade);
+		+ (around + local_light(world_position, normal, cut_out ? 0.4 : 0.0)) * shade * bark_occlusion);
 
+	if (bark_reflecting > 0.0)
+	{
+		// The sun's shine on the bark (GGX, as object.frag's)
+		float normal_view = max(dot(normal, towards_eye), 1e-4);
+		float normal_light = max(dot(normal, sun_direction), 0.0);
+		vec3 half_way = normalize(towards_eye + sun_direction);
+		float normal_half = max(dot(normal, half_way), 0.0);
+		float view_half = max(dot(towards_eye, half_way), 0.0);
+		vec3 reflectance = mix(vec3(0.04), albedo, bark_metal);
+		vec3 fresnel = (reflectance + (1.0 - reflectance) * pow(1.0 - view_half, 5.0)) * bark_reflecting;
+		float alpha = bark_roughness * bark_roughness;
+		float spread = normal_half * normal_half * (alpha * alpha - 1.0) + 1.0;
+		float distribution = alpha * alpha / (3.14159265 * spread * spread);
+		float k = (bark_roughness + 1.0) * (bark_roughness + 1.0) / 8.0;
+		float geometry = normal_view / (normal_view * (1.0 - k) + k) * normal_light / (normal_light * (1.0 - k) + k);
+
+		lit += distribution * geometry * fresnel / max(4.0 * normal_view * normal_light, 1e-4) * 3.14159265 * normal_light * sun_color * shadowed;
+	}
 	if (wet > 0.0)
 	{
 		float shine = pow(max(dot(reflect(-sun_direction, normal), towards_eye), 0.0), 40.0);

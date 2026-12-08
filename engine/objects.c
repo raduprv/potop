@@ -5837,7 +5837,8 @@ static void push_plant_uniforms(const objects_t *objects, int model_index, const
 		plant_uniforms[13] = material->tips * season_new_growth(objects->month, objects->tips_first_month, objects->tips_last_month);
 		plant_uniforms[14] = material->alpha_tested ? 1.0f : 0.0f;
 		plant_uniforms[15] = material->lighting_normals ? 1.0f : 0.0f;
-		plant_uniforms[16] = material->normal_texture != NULL ? 1.0f : 0.0f;
+		// (the bark physically based: its normal map and its orm, plant.frag)
+		plant_uniforms[16] = objects->pbr_shading && material->shaded ? 1.0f : 0.0f;
 		plant_uniforms[17] = plant_snow;
 		plant_uniforms[18] = material->snow_cover ? 1.0f : 0.0f;
 		plant_uniforms[19] = 0.0f;
