@@ -5630,8 +5630,8 @@ static void stalk_leaf(plant_t *plant, const plant_herb_t *herb, vec3 at, float 
 	vec3 heading = normalized(add(scale(out, cosf(rise)), v3(0.0f, sinf(rise), 0.0f)));
 	vec3 point = at;
 	// (finer where it flops over: it bends hard near its tip)
-	int count = flop > 0.0f ? 17 : 6;
-	vec3 points[17];
+	int count = flop > 0.0f ? 33 : 6;
+	vec3 points[33];
 
 	size *= 1.0f + spread * random_between(-0.33f, 0.33f);
 	if (herb->stalk_petiole > 0.0f)
