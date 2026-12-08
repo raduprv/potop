@@ -5280,6 +5280,8 @@ static const struct { const char *name; size_t offset; bool whole; } herb_fields
 	{ "stalk_fruit_lean", offsetof(plant_herb_t, stalk_fruit_lean), false },
 	{ "stalk_fruit_top", offsetof(plant_herb_t, stalk_fruit_top), true },
 	{ "stalk_fruit_husks", offsetof(plant_herb_t, stalk_fruit_husks), true },
+	{ "stalk_leaf_spread", offsetof(plant_herb_t, stalk_leaf_spread), false },
+	{ "stalk_leaf_flop", offsetof(plant_herb_t, stalk_leaf_flop), false },
 };
 
 bool plant_herb_set(plant_herb_t *herb, const char *key, const char *value)
@@ -5557,13 +5559,18 @@ static void stalk_leaf(plant_t *plant, const plant_herb_t *herb, vec3 at, float 
 	vec3 out = v3(cosf(azimuth), 0.0f, sinf(azimuth));
 	vec3 across = v3(-out.z, 0.0f, out.x);
 	float droop = fminf(fmaxf(herb->stalk_leaf_droop, 0.0f), 120.0f) * fminf(fmaxf(low, 0.0f), 1.0f);
-	float rise = fminf(fmaxf((herb->stalk_leaf_rise > 0.0f ? herb->stalk_leaf_rise : 30.0f) - droop + random_between(-8.0f, 8.0f), -80.0f),
-		89.0f) * PI_F / 180.0f;
-	float arch = fmaxf(herb->stalk_leaf_arch, 0.0f) * 0.45f * random_between(0.85f, 1.15f);
+	float spread = fminf(fmaxf(herb->stalk_leaf_spread, 0.0f), 1.0f);
+	float flop = fminf(fmaxf(herb->stalk_leaf_flop, 0.0f), 1.0f);
+	float rise = fminf(fmaxf((herb->stalk_leaf_rise > 0.0f ? herb->stalk_leaf_rise : 30.0f) - droop + random_between(-8.0f, 8.0f)
+		+ spread * random_between(-20.0f, 20.0f), -80.0f), 89.0f) * PI_F / 180.0f;
+	float arch = fmaxf(herb->stalk_leaf_arch, 0.0f) * 0.45f * random_between(0.85f, 1.15f) * (1.0f + spread * random_between(-0.5f, 0.5f));
 	vec3 heading = normalized(add(scale(out, cosf(rise)), v3(0.0f, sinf(rise), 0.0f)));
 	vec3 point = at;
-	vec3 points[6];
+	// (finer where it flops over: it bends hard near its tip)
+	int count = flop > 0.0f ? 9 : 6;
+	vec3 points[9];
 
+	size *= 1.0f + spread * random_between(-0.33f, 0.33f);
 	if (herb->stalk_petiole > 0.0f)
 	{
 		float petiole_rise = fminf(fmaxf((herb->stalk_petiole_rise > 0.0f ? herb->stalk_petiole_rise : 37.0f) - droop * 0.5f
@@ -5575,13 +5582,18 @@ static void stalk_leaf(plant_t *plant, const plant_herb_t *herb, vec3 at, float 
 		point = add_petiole(plant, point, direction, herb->stalk_petiole * size / fmaxf(plant->leaf_size, 0.001f), fmaxf(0.001f, radius));
 	}
 	across = herb_leaf_across(herb, heading, across);
-	for (int k = 0; k < 6; k++)
+	for (int k = 0; k < count; k++)
 	{
+		// (flopping: little arch near its foot, the most near its tip; as
+		// much in all as even, at the 5 steps of before)
+		float share = (float)k / (float)(count - 1);
+		float bend = arch * 5.0f / (float)(count - 1) * ((1.0f - flop) + flop * 2.5f * share * sqrtf(share));
+
 		points[k] = point;
-		point = add(point, scale(heading, size / 5.0f));
-		heading = normalized(add(heading, v3(0.0f, -arch, 0.0f)));
+		point = add(point, scale(heading, size / (float)(count - 1)));
+		heading = normalized(add(heading, v3(0.0f, -bend, 0.0f)));
 	}
-	add_folded_strip(&plant->mesh, points, 6, across, size * place->aspect, low_normal(add(out, v3(0.0f, 0.3f, 0.0f))), place,
+	add_folded_strip(&plant->mesh, points, count, across, size * place->aspect, low_normal(add(out, v3(0.0f, 0.3f, 0.0f))), place,
 		fmaxf(herb->leaf_fold, 0.0f));
 }
 

@@ -770,6 +770,8 @@ static void herb_section(struct nk_context *context, plant_recipe_t *recipe, int
 		nk_property_float(context, "    rise (degrees; 0: 30)", -30.0f, &shown.stalk_leaf_rise, 89.0f, 1.0f, 0.5f);
 		nk_property_float(context, "    the lowest hang (degrees lower)", 0.0f, &shown.stalk_leaf_droop, 120.0f, 1.0f, 0.5f);
 		nk_property_float(context, "    arch over", 0.0f, &shown.stalk_leaf_arch, 3.0f, 0.02f, 0.01f);
+		nk_property_float(context, "    over most at their tips (0..1)", 0.0f, &shown.stalk_leaf_flop, 1.0f, 0.02f, 0.01f);
+		nk_property_float(context, "    each its own (0..1)", 0.0f, &shown.stalk_leaf_spread, 1.0f, 0.02f, 0.01f);
 		nk_property_float(context, "    their stalks (m)", 0.0f, &shown.stalk_petiole, 1.0f, 0.01f, 0.005f);
 		if (shown.stalk_petiole > 0.0f)
 		{

@@ -241,6 +241,13 @@ typedef struct
 	float stalk_fruit_lean;
 	int stalk_fruit_top;
 	int stalk_fruit_husks;
+	// The leaves up the stalks: stalk_leaf_spread each its own size, rise
+	// and arch, give or take (0: much alike, as before .. 1: a third of its
+	// size, 20 degrees, half its arch); stalk_leaf_flop their arch more
+	// towards their tips than their feet (0: even all along .. 1: up stiff
+	// out of the stalk, then over: a maize's, a grass's)
+	float stalk_leaf_spread;
+	float stalk_leaf_flop;
 } plant_herb_t;
 
 #define PLANT_HEAD_CROSSED 0

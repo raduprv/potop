@@ -20,6 +20,11 @@
 //            tall as wide, outlined as plant_grow.c's spindle fruit wraps it
 //            (fruit_shape = spindle): the husk's leaves up its sides, the
 //            golden kernels in rows between them
+//   corn_ear  the same shut: the husk green all along it, its silk out of
+//            its tip (an ear on the plant)
+//   corn_tassel  a maize plant's tassel (its top): a spike up the middle,
+//            thin branches out of its foot arching over, pale straw
+//            spikelets along them all (twice as tall as wide)
 //
 // It is drawn three times as big and averaged down (the edges smooth), then
 // the color spread out under the clear background (no dark halos when the
@@ -3749,7 +3754,10 @@ static void draw_corn_leaf(canvas_t *canvas, random_t *random)
 // the rest: the kernels between them in straight rows up the cob, each a
 // rounded golden block, narrower towards the cob's sides (it is round),
 // smaller and drier at its tip; a pale green shank at the foot
-static void draw_corn_cob(canvas_t *canvas, random_t *random)
+// closed: the husk shut all along it (a green ear on the plant, no kernels
+// showing), its silk out of its tip: fine strands, pale green going rusty
+// red brown
+static void draw_corn_cob(canvas_t *canvas, random_t *random, bool closed)
 {
 	const float kernel_color[3] = { 0.96f, 0.66f, 0.1f };
 	const float kernel_top[3] = { 1.0f, 0.82f, 0.28f };
@@ -3785,7 +3793,7 @@ static void draw_corn_cob(canvas_t *canvas, random_t *random)
 		half = 0.45f * profile;
 		// How far the husk lies open, of the half width: shut over the foot,
 		// widest over the middle, a little closed again near the tip
-		open = 0.66f * smooth_step(0.1f, 0.32f, s) * (1.0f - 0.25f * smooth_step(0.8f, 1.0f, s));
+		open = closed ? 0.0f : 0.66f * smooth_step(0.1f, 0.32f, s) * (1.0f - 0.25f * smooth_step(0.8f, 1.0f, s));
 		for (int x = 0; x < canvas->width; x++)
 		{
 			float v = ((float)x + 0.5f) / s_scale - 0.5f;
@@ -3872,12 +3880,110 @@ static void draw_corn_cob(canvas_t *canvas, random_t *random)
 					color[k] *= 1.0f - seam_shade;
 				}
 			}
+			// The silk out of a shut husk's tip: fine strands along it,
+			// pale green at the husk going rusty red brown out to their ends
+			if (closed && s > 0.8f)
+			{
+				float strand = value_noise(noise_x * 0.7f + (float)x / (s_scale * 0.004f), noise_y * 0.3f + s * 4.0f);
+				float silk = smooth_step(0.8f, 0.9f, s) * (0.55f + 0.45f * strand);
+				const float silk_foot[3] = { 0.72f, 0.74f, 0.42f };
+				const float silk_end[3] = { 0.55f, 0.27f, 0.12f };
+
+				for (int k = 0; k < 3; k++)
+				{
+					float silk_color = mixf(silk_foot[k], silk_end[k], smooth_step(0.84f, 0.97f, s)) * (0.7f + 0.5f * strand);
+
+					color[k] = mixf(color[k], silk_color, clampf(silk, 0.0f, 1.0f));
+				}
+			}
 			pixel = &canvas->pixels[((size_t)y * (size_t)canvas->width + (size_t)x) * 4];
 			for (int k = 0; k < 3; k++)
 			{
 				pixel[k] = color[k] * coverage + pixel[k] * (1.0f - coverage);
 			}
 			pixel[3] = coverage + pixel[3] * (1.0f - coverage);
+		}
+	}
+}
+
+// A maize tassel, for a flower head of crossed cards on the stalk's top:
+// its stem up from the foot, a spike up the middle from a little up it,
+// thin branches out of the stem below the spike, rising and arching over
+// out to the sides; spikelets all along the spike and the branches, small
+// pale straw husks hanging off them in pairs, a few purplish anthers
+static void draw_corn_tassel(canvas_t *canvas, random_t *random)
+{
+	paint_t stem = { .dark = { 0.32f, 0.42f, 0.16f }, .light = { 0.62f, 0.7f, 0.36f }, .tip = { 0.7f, 0.66f, 0.4f }, .tip_from = 0.5f };
+	paint_t spikelet = { .dark = { 0.48f, 0.42f, 0.22f }, .light = { 0.86f, 0.8f, 0.52f }, .tip = { 0.9f, 0.84f, 0.58f }, .tip_from = 0.6f };
+	paint_t anther = { .dark = { 0.38f, 0.26f, 0.24f }, .light = { 0.66f, 0.5f, 0.42f }, .tip = { 0.66f, 0.5f, 0.42f }, .tip_from = 1.0f };
+	float foot_x = 0.5f;
+	float foot_y = canvas->tall;
+	float branch_from = canvas->tall * 0.62f;
+	float spike_top = 0.06f;
+	int branches = 6 + (int)(random_float(random) * 4.0f);
+	// (each piece of the tassel: its start, control, end, radii)
+	float pieces[16][7];
+	int piece_count = 0;
+
+	// The spike: up the middle, a little crooked
+	pieces[piece_count][0] = foot_x;
+	pieces[piece_count][1] = foot_y;
+	pieces[piece_count][2] = foot_x + random_range(random, -0.04f, 0.04f);
+	pieces[piece_count][3] = canvas->tall * 0.5f;
+	pieces[piece_count][4] = foot_x + random_range(random, -0.06f, 0.06f);
+	pieces[piece_count][5] = spike_top;
+	pieces[piece_count][6] = 0.012f;
+	piece_count++;
+	// The branches: out of the stem below the spike, alternately each way,
+	// the lower longer, rising and arching over
+	for (int b = 0; b < branches && piece_count < 16; b++)
+	{
+		float share = (float)b / (float)(branches - 1 > 0 ? branches - 1 : 1);
+		float side = (b % 2 == 0) ? 1.0f : -1.0f;
+		float start_y = branch_from - share * canvas->tall * 0.22f;
+		float reach = random_range(random, 0.32f, 0.46f) * (1.0f - 0.35f * share);
+		float rise = canvas->tall * random_range(random, 0.18f, 0.3f);
+
+		pieces[piece_count][0] = foot_x;
+		pieces[piece_count][1] = start_y;
+		pieces[piece_count][2] = foot_x + side * reach * 0.45f;
+		pieces[piece_count][3] = start_y - rise;
+		pieces[piece_count][4] = foot_x + side * reach;
+		pieces[piece_count][5] = start_y - rise * random_range(random, 0.3f, 0.75f);
+		pieces[piece_count][6] = 0.006f;
+		piece_count++;
+	}
+	// The stems first, then the spikelets over them
+	for (int p = 0; p < piece_count; p++)
+	{
+		draw_curve(canvas, pieces[p][0], pieces[p][1], pieces[p][2], pieces[p][3], pieces[p][4], pieces[p][5], pieces[p][6], pieces[p][6] * 0.45f,
+			&stem);
+	}
+	for (int p = 0; p < piece_count; p++)
+	{
+		// (the spike's spikelets from where the branches leave it; a
+		// branch's from a little out of its foot)
+		float from = p == 0 ? 1.0f - branch_from / canvas->tall + 0.05f : 0.12f;
+		int count = p == 0 ? 70 : 34;
+
+		for (int i = 0; i < count; i++)
+		{
+			float t = from + (1.0f - from) * ((float)i + random_float(random) * 0.5f) / (float)count;
+			float u = 1.0f - t;
+			float x = u * u * pieces[p][0] + 2.0f * u * t * pieces[p][2] + t * t * pieces[p][4];
+			float y = u * u * pieces[p][1] + 2.0f * u * t * pieces[p][3] + t * t * pieces[p][5];
+			float dx = 2.0f * u * (pieces[p][2] - pieces[p][0]) + 2.0f * t * (pieces[p][4] - pieces[p][2]);
+			float dy = 2.0f * u * (pieces[p][3] - pieces[p][1]) + 2.0f * t * (pieces[p][5] - pieces[p][3]);
+			float heading = atan2f(dx, -dy);
+			// (hanging off it either side, pointing on along it and down)
+			float side = (i % 2 == 0) ? 1.0f : -1.0f;
+			float angle = heading + side * random_range(random, 0.35f, 0.7f) + (p == 0 ? 0.0f : 0.25f * (heading > 0.0f ? 1.0f : -1.0f));
+			float length = random_range(random, 0.035f, 0.05f);
+			float end_x = x + sinf(angle) * length;
+			float end_y = y - cosf(angle) * length;
+			const paint_t *paint = random_float(random) < 0.12f ? &anther : &spikelet;
+
+			draw_curve(canvas, x, y, (x + end_x) * 0.5f, (y + end_y) * 0.5f, end_x, end_y, 0.0075f, 0.004f, paint);
 		}
 	}
 }
@@ -4334,12 +4440,12 @@ int main(int argument_count, char **arguments)
 	}
 	if (kind == NULL || path == NULL || width < 16 || width > 4096)
 	{
-		fprintf(stderr, "Usage: potop_twig [--width W] [--seed N] pine|pine_brush|pine_rosette|pine_needles|spruce|juniper|juniper_spread|juniper_awl|bald_cypress|thuja|cranberry|cranberry_leaves|blueberry_leaves|berry_skin|blueberry_skin|fern|fern_lobed|corn_leaf|corn_cob OUT.png\n");
+		fprintf(stderr, "Usage: potop_twig [--width W] [--seed N] pine|pine_brush|pine_rosette|pine_needles|spruce|juniper|juniper_spread|juniper_awl|bald_cypress|thuja|cranberry|cranberry_leaves|blueberry_leaves|berry_skin|blueberry_skin|fern|fern_lobed|corn_leaf|corn_cob|corn_ear|corn_tassel OUT.png\n");
 		return 1;
 	}
 	// (as tall as the kind's twig is: the pine's branch tip square,
 	// the juniper's twig twice as tall as wide)
-	canvas.tall = strcmp(kind, "corn_leaf") == 0 ? 6.0f : strcmp(kind, "corn_cob") == 0 ? 3.0f : strcmp(kind, "pine") == 0 ? 1.75f : (strcmp(kind, "pine_needles") == 0 ? 4.5f : (strcmp(kind, "berry_skin") == 0 || strcmp(kind, "blueberry_skin") == 0 ? 0.5f : 2.0f));
+	canvas.tall = strcmp(kind, "corn_leaf") == 0 ? 6.0f : strcmp(kind, "corn_cob") == 0 || strcmp(kind, "corn_ear") == 0 ? 3.0f : strcmp(kind, "pine") == 0 ? 1.75f : (strcmp(kind, "pine_needles") == 0 ? 4.5f : (strcmp(kind, "berry_skin") == 0 || strcmp(kind, "blueberry_skin") == 0 ? 0.5f : 2.0f));
 	canvas.width = width * SUPERSAMPLE;
 	canvas.height = (int)lroundf((float)width * canvas.tall) * SUPERSAMPLE;
 	canvas.scale = (float)canvas.width;
@@ -4420,11 +4526,19 @@ int main(int argument_count, char **arguments)
 	}
 	else if (strcmp(kind, "corn_cob") == 0)
 	{
-		draw_corn_cob(&canvas, &random);
+		draw_corn_cob(&canvas, &random, false);
+	}
+	else if (strcmp(kind, "corn_ear") == 0)
+	{
+		draw_corn_cob(&canvas, &random, true);
+	}
+	else if (strcmp(kind, "corn_tassel") == 0)
+	{
+		draw_corn_tassel(&canvas, &random);
 	}
 	else
 	{
-		fprintf(stderr, "potop_twig: no kind '%s' (pine, pine_brush, pine_rosette, pine_needles, spruce, juniper, juniper_spread, juniper_awl, bald_cypress, thuja, cranberry, cranberry_leaves, blueberry_leaves, berry_skin, blueberry_skin, fern, fern_lobed, corn_leaf, corn_cob)\n", kind);
+		fprintf(stderr, "potop_twig: no kind '%s' (pine, pine_brush, pine_rosette, pine_needles, spruce, juniper, juniper_spread, juniper_awl, bald_cypress, thuja, cranberry, cranberry_leaves, blueberry_leaves, berry_skin, blueberry_skin, fern, fern_lobed, corn_leaf, corn_cob, corn_ear, corn_tassel)\n", kind);
 		free(canvas.pixels);
 		return 1;
 	}
