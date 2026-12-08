@@ -621,6 +621,14 @@ void plant_preview_draw(plant_preview_t *preview, SDL_GPURenderPass *pass, const
 	scene.fog_parameters[0] = 1000.0f;
 	scene.shadow_strength = 0.0f;
 	scene.cloud_parameters[3] = 1.0f / 900.0f;
+	// The sun through the leaves as the game's settings have it by default
+	// (engine/settings.c's leaf_through, leaf_glow_power, leaf_glow,
+	// crown_shade). Left 0, the glow's power was 0: pow(0, 0) looking away
+	// from the sun, undefined, and the leaves went black
+	scene.leaf_light[0] = 0.68f;
+	scene.leaf_light[1] = 3.6f;
+	scene.leaf_light[2] = 0.74f;
+	scene.leaf_light[3] = 1.5f;
 	// The north, as the game has it (away from the noon sun): the moss
 	scene.aurora[0] = -SDL_cosf(azimuth);
 	scene.aurora[1] = -SDL_sinf(azimuth);
