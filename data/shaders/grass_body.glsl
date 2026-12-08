@@ -158,7 +158,7 @@ const float WEED_DEPTH_METERS = 1.5;
 // The most more blades a slope gets (the ground over its shadow: 60 degrees)
 const float GRASS_MOST_STRETCH = 2.0;
 
-// Over how far the blades thin away and shorten towards ground that shows
+// Over how far the blades shorten towards ground that shows
 // no grass (the material map's; no more than half a cell: what the four
 // cells round a spot can tell)
 const float GRASS_EDGE_METERS = 1.0;
@@ -299,8 +299,10 @@ float grass_amount(vec2 world_xz, float y, out float silt, out float cleared)
 	// The cell the terrain shows there (moved as the terrain moves it, the
 	// patches between cells left out: a blade does not see them): grass, or
 	// not; less of it under the snow. Towards a cell that shows something
-	// else the blades thin away and get shorter (grass_edge): whole up to the
-	// cell's very side, the meadow ended as if cut with a knife. By how
+	// else the blades get shorter (grass_edge; as many of them: thinned
+	// away, they left a strip of the ground's bare, paler grass round every
+	// patch): whole up to the cell's very side, the meadow ended as if cut
+	// with a knife. By how
 	// much of the four cells round the spot is grass, weighed by how near
 	// each is (as terrain.frag blends them: the same gather): a half at a
 	// straight side, all of it half a cell in
@@ -343,9 +345,6 @@ float grass_amount(vec2 world_xz, float y, out float silt, out float cleared)
 		{
 			amount *= 1.0 - smoothstep(0.25, 0.75, texelFetch(overlay_texture, cell_of(world_xz), 0).r);
 		}
-		// (from the least amount that keeps any blade, at the side, to
-		// what grows there)
-		amount *= 0.45 + 0.55 * grass_edge;
 	}
 #else
 	{
@@ -701,7 +700,7 @@ void main()
 	vec4 more = random4(spot, 101u);
 	// Clumps: taller and shorter patches
 	float clump = 0.65 + 0.7 * value_noise(world_xz * 0.9);
-	float height = blade.x * (0.6 + 0.8 * more.x) * (0.55 + 0.45 * amount) * clump * thinning * (0.5 + 0.5 * grass_edge);
+	float height = blade.x * (0.6 + 0.8 * more.x) * (0.55 + 0.45 * amount) * clump * thinning * (0.25 + 0.75 * grass_edge);
 	debug_height_color = vec3(thinning, (clump - 0.65) / 0.7, amount);
 	// (settings.h, grass_debug 128: every blade as tall as the setting)
 	if ((debug_flags & 128) != 0)
