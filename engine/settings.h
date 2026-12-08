@@ -142,6 +142,7 @@ typedef struct
 	float sky_occlusion_lowest_degrees;    // the lowest direction, above the horizon
 	int32_t sky_occlusion_directions_per_frame; // while it is worked out
 	int32_t texture_size;         // all terrain textures are resampled to this
+	int object_texture_halvings;           // the models', plants' and actors' textures go up without their this many largest levels (a quarter of the memory each; read at the start)
 	float anisotropy;
 	float normal_strength;        // scales the relief derived from height maps
 	float snow_height_fraction;   // snow line as a fraction of max height

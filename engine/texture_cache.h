@@ -80,6 +80,17 @@ SDL_GPUTexture *texture_cache_create_array(uint32_t width, uint32_t height, uint
 // textureLod at the last level reads, its average (RGBA8)
 void texture_cache_layer_smallest(const uint8_t *blocks, uint32_t width, uint32_t height, uint32_t level_count, uint8_t rgba_out[4]);
 
+// One picture's blocks (every level, the largest first) into a texture of
+// its own, its largest levels left out as texture_cache_set_halvings has
+// it: each a quarter of the memory before. Never below
+// TEXTURE_CACHE_LEAST_HALVED_SIDE texels a side, nor to a size not in whole
+// blocks. For the models', the plants' and the actors' textures (the
+// terrain's layers have their own size, the impostors' pictures are small)
+#define TEXTURE_CACHE_LEAST_HALVED_SIDE 64u
+void texture_cache_set_halvings(int halvings);
+uint32_t texture_cache_levels_left_out(uint32_t width, uint32_t height, uint32_t level_count);
+SDL_GPUTexture *texture_cache_create_image(const uint8_t *blocks, uint32_t width, uint32_t height, uint32_t level_count);
+
 // One layer's blocks (every level) up into it (decoded where it is RGBA8)
 void texture_cache_upload_layer(SDL_GPUTexture *texture, uint32_t layer, uint32_t width, uint32_t height, uint32_t level_count,
 	const uint8_t *blocks);

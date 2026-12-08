@@ -663,6 +663,8 @@ bool objects_create(objects_t *objects, const terrain_t *terrain, const settings
 	}
 	trace_mark("the map's grid");
 
+	// (before any texture of theirs is loaded)
+	texture_cache_set_halvings(settings->render.object_texture_halvings);
 	object_texture_cache_initialize(&objects->textures, settings->render.anisotropy);
 	object_types_load(&objects->types);
 	trace_mark("objects.ini");

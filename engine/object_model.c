@@ -273,11 +273,7 @@ SDL_GPUTexture *object_texture_kept(const char *name, uint32_t key, int width, i
 	}
 	if (cached_width == (uint32_t)width && cached_height == (uint32_t)height)
 	{
-		texture = texture_cache_create(cached_width, cached_height, 1, cached_levels);
-		if (texture != NULL)
-		{
-			texture_cache_upload_layer(texture, 0, cached_width, cached_height, cached_levels, blocks);
-		}
+		texture = texture_cache_create_image(blocks, cached_width, cached_height, cached_levels);
 	}
 	SDL_free(blocks);
 	return texture;
@@ -291,20 +287,22 @@ SDL_GPUTexture *object_texture_upload_kept(const char *name, uint32_t key, const
 	{
 		uint32_t levels = texture_cache_level_count((uint32_t)width, (uint32_t)height);
 		uint8_t *blocks = SDL_malloc(texture_cache_layer_bytes((uint32_t)width, (uint32_t)height, levels));
-		SDL_GPUTexture *texture = blocks != NULL ? texture_cache_create((uint32_t)width, (uint32_t)height, 1, levels) : NULL;
 
-		if (texture != NULL)
+		if (blocks != NULL)
 		{
 			char cache_name[256];
+			SDL_GPUTexture *texture;
 
 			texture_cache_name(name, cache_name, sizeof(cache_name));
 			texture_cache_encode_layer(pixels, (uint32_t)width, (uint32_t)height, levels, kind, blocks);
 			texture_cache_save(cache_name, key, (uint32_t)width, (uint32_t)height, 1, levels, blocks);
-			texture_cache_upload_layer(texture, 0, (uint32_t)width, (uint32_t)height, levels, blocks);
+			texture = texture_cache_create_image(blocks, (uint32_t)width, (uint32_t)height, levels);
 			SDL_free(blocks);
-			return texture;
+			if (texture != NULL)
+			{
+				return texture;
+			}
 		}
-		SDL_free(blocks);
 	}
 	return object_texture_upload(pixels, width, height);
 }
@@ -422,7 +420,6 @@ static SDL_GPUTexture *load_plant_atlas(const uint8_t *data, size_t size, const 
 	size_t offset = sizeof(plant_atlas_file_header_t);
 	bool native;
 	SDL_GPUTexture *texture;
-	uint8_t *decoded = NULL;
 
 	if (header->dxgi_format != PLANT_ATLAS_DXGI_BC7_UNORM || header->width == 0 || header->height == 0 || header->level_count == 0
 		|| header->level_count > 16 || header->layer_count != 1)
@@ -441,59 +438,13 @@ static SDL_GPUTexture *load_plant_atlas(const uint8_t *data, size_t size, const 
 	}
 	native = SDL_GPUTextureSupportsFormat(gpu.device, SDL_GPU_TEXTUREFORMAT_BC7_RGBA_UNORM, SDL_GPU_TEXTURETYPE_2D,
 		SDL_GPU_TEXTUREUSAGE_SAMPLER);
-	texture = gpu_create_texture(SDL_GPU_TEXTURETYPE_2D, native ? SDL_GPU_TEXTUREFORMAT_BC7_RGBA_UNORM : SDL_GPU_TEXTUREFORMAT_R8G8B8A8_UNORM,
-		header->width, header->height, 1, header->level_count, SDL_GPU_TEXTUREUSAGE_SAMPLER);
+	// (its levels as the texture cache's are, the largest first: up with
+	// the largest left out as the settings have it)
+	texture = texture_cache_create_image(data + offset, header->width, header->height, header->level_count);
 	if (texture == NULL)
 	{
 		return NULL;
 	}
-	if (!native)
-	{
-		decoded = SDL_malloc((size_t)header->width * (size_t)header->height * 4);
-		if (decoded == NULL)
-		{
-			SDL_ReleaseGPUTexture(gpu.device, texture);
-			return NULL;
-		}
-	}
-	{
-		for (uint32_t k = 0; k < header->level_count; k++)
-		{
-			uint32_t width = SDL_max(header->width >> k, 1u);
-			uint32_t height = SDL_max(header->height >> k, 1u);
-			size_t bytes = bc7_level_bytes(width, height);
-
-			if (native)
-			{
-				gpu_upload_texture(texture, k, 0, 0, 0, width, height, data + offset, bytes);
-			}
-			else
-			{
-				// Block by block into the level's texels (those past its sides
-				// left out)
-				for (uint32_t by = 0; by < (height + 3) / 4; by++)
-				{
-					for (uint32_t bx = 0; bx < (width + 3) / 4; bx++)
-					{
-						uint8_t block[16 * 4];
-						const uint8_t *source = data + offset + ((size_t)by * ((width + 3) / 4) + bx) * 16;
-
-						bcdec_bc7(source, block, 16);
-						for (uint32_t y = 0; y < 4 && by * 4 + y < height; y++)
-						{
-							for (uint32_t x = 0; x < 4 && bx * 4 + x < width; x++)
-							{
-								SDL_memcpy(&decoded[((size_t)(by * 4 + y) * width + bx * 4 + x) * 4], &block[(y * 4 + x) * 4], 4);
-							}
-						}
-					}
-				}
-				gpu_upload_texture(texture, k, 0, 0, 0, width, height, decoded, (size_t)width * height * 4);
-			}
-			offset += bytes;
-		}
-	}
-	SDL_free(decoded);
 	SDL_Log("Plant atlas '%s': %ux%u, %s", relative_path, header->width, header->height, native ? "BC7" : "decoded (no BC7 on this GPU)");
 	return texture;
 }
@@ -544,8 +495,7 @@ static SDL_GPUTexture *load_texture(const char *relative_path, bool data)
 		blocks = texture_cache_load_image(cache_name, key, &cached_width, &cached_height, &cached_levels);
 		if (blocks != NULL)
 		{
-			texture = texture_cache_create(cached_width, cached_height, 1, cached_levels);
-			texture_cache_upload_layer(texture, 0, cached_width, cached_height, cached_levels, blocks);
+			texture = texture_cache_create_image(blocks, cached_width, cached_height, cached_levels);
 			SDL_free(blocks);
 			SDL_free(file_data);
 			return texture;
@@ -612,8 +562,7 @@ static SDL_GPUTexture *load_texture(const char *relative_path, bool data)
 			}
 			texture_cache_encode_layer(pixels, (uint32_t)width, (uint32_t)height, levels, kind, blocks);
 			texture_cache_save(cache_file_name, cache_key, (uint32_t)width, (uint32_t)height, 1, levels, blocks);
-			texture = texture_cache_create((uint32_t)width, (uint32_t)height, 1, levels);
-			texture_cache_upload_layer(texture, 0, (uint32_t)width, (uint32_t)height, levels, blocks);
+			texture = texture_cache_create_image(blocks, (uint32_t)width, (uint32_t)height, levels);
 			SDL_free(blocks);
 			if (from_stb)
 			{

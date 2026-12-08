@@ -653,3 +653,48 @@ void texture_cache_upload_layer(SDL_GPUTexture *texture, uint32_t layer, uint32_
 	}
 	SDL_free(decoded);
 }
+
+// How many of a picture's largest levels are left out (render.object_texture_halvings)
+static int image_halvings = 0;
+
+void texture_cache_set_halvings(int halvings)
+{
+	image_halvings = SDL_clamp(halvings, 0, 8);
+	if (image_halvings > 0)
+	{
+		SDL_Log("Textures: the objects', plants' and actors' go up without their %d largest level%s (render.object_texture_halvings)",
+			image_halvings, image_halvings == 1 ? "" : "s");
+	}
+}
+
+uint32_t texture_cache_levels_left_out(uint32_t width, uint32_t height, uint32_t level_count)
+{
+	uint32_t left_out = SDL_min((uint32_t)image_halvings, level_count > 0 ? level_count - 1 : 0u);
+
+	// (the most that leaves it large enough, and in whole blocks: a
+	// compressed texture's first level is)
+	while (left_out > 0 && (SDL_min(width >> left_out, height >> left_out) < TEXTURE_CACHE_LEAST_HALVED_SIDE
+			|| (width >> left_out) % 4 != 0 || (height >> left_out) % 4 != 0))
+	{
+		left_out--;
+	}
+	return left_out;
+}
+
+SDL_GPUTexture *texture_cache_create_image(const uint8_t *blocks, uint32_t width, uint32_t height, uint32_t level_count)
+{
+	uint32_t left_out = texture_cache_levels_left_out(width, height, level_count);
+	size_t offset = 0;
+	SDL_GPUTexture *texture;
+
+	for (uint32_t k = 0; k < left_out; k++)
+	{
+		offset += texture_cache_level_bytes(SDL_max(width >> k, 1u), SDL_max(height >> k, 1u));
+	}
+	texture = texture_cache_create(width >> left_out, height >> left_out, 1, level_count - left_out);
+	if (texture != NULL)
+	{
+		texture_cache_upload_layer(texture, 0, width >> left_out, height >> left_out, level_count - left_out, blocks + offset);
+	}
+	return texture;
+}
