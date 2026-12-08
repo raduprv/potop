@@ -206,15 +206,15 @@ void ui_backend_destroy(ui_backend_t *backend)
 	}
 	if (backend->font_texture != NULL)
 	{
-		SDL_ReleaseGPUTexture(gpu.device, backend->font_texture);
+		gpu_release_texture(backend->font_texture);
 	}
 	if (backend->vertex_buffer != NULL)
 	{
-		SDL_ReleaseGPUBuffer(gpu.device, backend->vertex_buffer);
+		gpu_release_buffer(backend->vertex_buffer);
 	}
 	if (backend->element_buffer != NULL)
 	{
-		SDL_ReleaseGPUBuffer(gpu.device, backend->element_buffer);
+		gpu_release_buffer(backend->element_buffer);
 	}
 	if (backend->pipeline != NULL)
 	{
@@ -527,7 +527,7 @@ static bool ensure_buffer(SDL_GPUBuffer **buffer, uint32_t *bytes, SDL_GPUBuffer
 	}
 	if (*buffer != NULL)
 	{
-		SDL_ReleaseGPUBuffer(gpu.device, *buffer);
+		gpu_release_buffer(*buffer);
 	}
 	*buffer = gpu_create_buffer(usage, size);
 	*bytes = *buffer != NULL ? size : 0;
@@ -726,7 +726,7 @@ void ui_backend_free_image(struct nk_image *image)
 
 	if (texture != NULL)
 	{
-		SDL_ReleaseGPUTexture(gpu.device, texture);
+		gpu_release_texture(texture);
 	}
 	SDL_zerop(image);
 }

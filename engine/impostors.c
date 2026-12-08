@@ -200,11 +200,11 @@ void impostor_baker_destroy(impostor_baker_t *baker)
 		}
 		if (baker->color_target != NULL)
 		{
-			SDL_ReleaseGPUTexture(gpu.device, baker->color_target);
+			gpu_release_texture(baker->color_target);
 		}
 		if (baker->depth_target != NULL)
 		{
-			SDL_ReleaseGPUTexture(gpu.device, baker->depth_target);
+			gpu_release_texture(baker->depth_target);
 		}
 		if (baker->download != NULL)
 		{

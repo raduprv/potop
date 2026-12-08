@@ -650,19 +650,19 @@ void actor_model_destroy(actor_model_t *model)
 {
 	if (model->vertex_buffer != NULL)
 	{
-		SDL_ReleaseGPUBuffer(gpu.device, model->vertex_buffer);
+		gpu_release_buffer(model->vertex_buffer);
 	}
 	if (model->index_buffer != NULL)
 	{
-		SDL_ReleaseGPUBuffer(gpu.device, model->index_buffer);
+		gpu_release_buffer(model->index_buffer);
 	}
 	if (model->tangent_buffer != NULL)
 	{
-		SDL_ReleaseGPUBuffer(gpu.device, model->tangent_buffer);
+		gpu_release_buffer(model->tangent_buffer);
 	}
 	if (model->texture != NULL)
 	{
-		SDL_ReleaseGPUTexture(gpu.device, model->texture);
+		gpu_release_texture(model->texture);
 	}
 	{
 		SDL_GPUTexture *maps[3] = { model->normal_texture, model->orm_texture, model->emissive_texture };
@@ -671,7 +671,7 @@ void actor_model_destroy(actor_model_t *model)
 		{
 			if (maps[map] != NULL)
 			{
-				SDL_ReleaseGPUTexture(gpu.device, maps[map]);
+				gpu_release_texture(maps[map]);
 			}
 		}
 	}

@@ -183,6 +183,22 @@ SDL_GPUComputePipeline *gpu_load_compute(const char *name, const gpu_compute_lay
 SDL_GPUTexture *gpu_create_texture(SDL_GPUTextureType type, SDL_GPUTextureFormat format, uint32_t width, uint32_t height,
 	uint32_t layers, uint32_t levels, SDL_GPUTextureUsageFlags usage);
 SDL_GPUBuffer *gpu_create_buffer(SDL_GPUBufferUsageFlags usage, uint32_t size);
+
+// What is on the GPU, counted: every texture and buffer made here (or told
+// with gpu_vram_track_texture: the multisampled targets, made apart) is
+// kept in a table with its size until it is released, which is why the
+// engine releases them through gpu_release_* and never SDL's own. A
+// texture's size is its levels', layers' and samples' texels in its
+// format; what the driver adds (padding, its own copies) and what SDL
+// keeps (the swapchain, its transfer buffers) are not in it, so the sum is
+// below what the card reports. gpu_vram_name gives one a name to be told
+// by; gpu_vram_log lists the lot, summed by name (or, unnamed, by what it
+// is: format, size, use), the largest most first
+void gpu_vram_track_texture(SDL_GPUTexture *texture, const SDL_GPUTextureCreateInfo *info);
+void gpu_vram_name(void *texture_or_buffer, const char *name);
+void gpu_release_texture(SDL_GPUTexture *texture);
+void gpu_release_buffer(SDL_GPUBuffer *buffer);
+void gpu_vram_log(int most);
 uint32_t gpu_mip_count(uint32_t width, uint32_t height);
 
 // Uploads: the data is copied now (it can be freed at once) and reaches

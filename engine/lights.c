@@ -218,15 +218,15 @@ void lights_destroy(lights_t *lights)
 {
 	if (lights->light_buffer != NULL)
 	{
-		SDL_ReleaseGPUBuffer(gpu.device, lights->light_buffer);
+		gpu_release_buffer(lights->light_buffer);
 	}
 	if (lights->cluster_buffer != NULL)
 	{
-		SDL_ReleaseGPUBuffer(gpu.device, lights->cluster_buffer);
+		gpu_release_buffer(lights->cluster_buffer);
 	}
 	if (lights->core_buffer != NULL)
 	{
-		SDL_ReleaseGPUBuffer(gpu.device, lights->core_buffer);
+		gpu_release_buffer(lights->core_buffer);
 	}
 	if (lights->core_pipeline != NULL)
 	{

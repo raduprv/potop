@@ -266,11 +266,11 @@ static void release_capture(water_renderer_t *renderer)
 {
 	if (renderer->scene_color != NULL)
 	{
-		SDL_ReleaseGPUTexture(gpu.device, renderer->scene_color);
+		gpu_release_texture(renderer->scene_color);
 	}
 	if (renderer->scene_depth != NULL)
 	{
-		SDL_ReleaseGPUTexture(gpu.device, renderer->scene_depth);
+		gpu_release_texture(renderer->scene_depth);
 	}
 	renderer->scene_color = NULL;
 	renderer->scene_depth = NULL;
@@ -286,7 +286,7 @@ static void release_split_textures(water_renderer_t *renderer)
 	{
 		if (*textures[i] != NULL)
 		{
-			SDL_ReleaseGPUTexture(gpu.device, *textures[i]);
+			gpu_release_texture(*textures[i]);
 		}
 		*textures[i] = NULL;
 	}
@@ -298,7 +298,7 @@ void water_renderer_destroy(water_renderer_t *renderer)
 {
 	if (renderer->instance_buffer != NULL)
 	{
-		SDL_ReleaseGPUBuffer(gpu.device, renderer->instance_buffer);
+		gpu_release_buffer(renderer->instance_buffer);
 	}
 	SDL_free(renderer->instance_staging);
 	SDL_free(renderer->instance_levels);
@@ -317,7 +317,7 @@ void water_renderer_destroy(water_renderer_t *renderer)
 	}
 	if (renderer->ripple_texture != NULL)
 	{
-		SDL_ReleaseGPUTexture(gpu.device, renderer->ripple_texture);
+		gpu_release_texture(renderer->ripple_texture);
 	}
 	if (renderer->march_pipeline != NULL)
 	{
@@ -461,7 +461,7 @@ void water_renderer_prepare(water_renderer_t *renderer, const water_t *water, co
 		renderer->instance_staging = staging;
 		if (renderer->instance_buffer != NULL)
 		{
-			SDL_ReleaseGPUBuffer(gpu.device, renderer->instance_buffer);
+			gpu_release_buffer(renderer->instance_buffer);
 		}
 		renderer->instance_buffer = gpu_create_buffer(SDL_GPU_BUFFERUSAGE_VERTEX, bytes);
 		renderer->instance_capacity = renderer->instance_buffer != NULL ? chunk_count : 0;

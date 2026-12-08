@@ -339,19 +339,19 @@ void viewmodel_destroy(viewmodel_t *viewmodel)
 		}
 		if (viewmodel->rifle_buffer != NULL)
 		{
-			SDL_ReleaseGPUBuffer(gpu.device, viewmodel->rifle_buffer);
+			gpu_release_buffer(viewmodel->rifle_buffer);
 		}
 		if (viewmodel->crosshair_buffer != NULL)
 		{
-			SDL_ReleaseGPUBuffer(gpu.device, viewmodel->crosshair_buffer);
+			gpu_release_buffer(viewmodel->crosshair_buffer);
 		}
 		if (viewmodel->scoped_buffer != NULL)
 		{
-			SDL_ReleaseGPUBuffer(gpu.device, viewmodel->scoped_buffer);
+			gpu_release_buffer(viewmodel->scoped_buffer);
 		}
 		if (viewmodel->scope_view_buffer != NULL)
 		{
-			SDL_ReleaseGPUBuffer(gpu.device, viewmodel->scope_view_buffer);
+			gpu_release_buffer(viewmodel->scope_view_buffer);
 		}
 	}
 	SDL_zerop(viewmodel);

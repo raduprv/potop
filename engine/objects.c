@@ -762,7 +762,7 @@ static void release_tables_keeping(objects_t *objects, bool keep_pool)
 	{
 		if (*buffers[i] != NULL)
 		{
-			SDL_ReleaseGPUBuffer(gpu.device, *buffers[i]);
+			gpu_release_buffer(*buffers[i]);
 			*buffers[i] = NULL;
 		}
 	}
@@ -774,7 +774,7 @@ static void release_tables_keeping(objects_t *objects, bool keep_pool)
 		{
 			if (*pass_buffers[k] != NULL)
 			{
-				SDL_ReleaseGPUBuffer(gpu.device, *pass_buffers[k]);
+				gpu_release_buffer(*pass_buffers[k]);
 				*pass_buffers[k] = NULL;
 			}
 		}
@@ -965,12 +965,12 @@ static bool build_impostor_arrays(objects_t *objects)
 		{
 			if (objects->impostor_arrays[kind][k] != NULL)
 			{
-				SDL_ReleaseGPUTexture(gpu.device, objects->impostor_arrays[kind][k]);
+				gpu_release_texture(objects->impostor_arrays[kind][k]);
 			}
 			objects->impostor_arrays[kind][k] = ok ? arrays[kind][k] : NULL;
 			if (!ok && arrays[kind][k] != NULL)
 			{
-				SDL_ReleaseGPUTexture(gpu.device, arrays[kind][k]);
+				gpu_release_texture(arrays[kind][k]);
 			}
 		}
 	}
@@ -1054,7 +1054,7 @@ void objects_stream_textures(objects_t *objects)
 				swap_material_texture(&objects->models[m].materials[k], old_texture, new_texture);
 			}
 		}
-		SDL_ReleaseGPUTexture(gpu.device, old_texture);
+		gpu_release_texture(old_texture);
 	}
 	want_model_whole(objects, 0, 0u, false);
 	if (++objects->texture_want_frames >= TEXTURE_WANT_FRAMES)
@@ -1112,7 +1112,7 @@ void objects_stream_textures(objects_t *objects)
 				swap_material_texture(&objects->models[m].materials[k], old_texture, new_texture);
 			}
 		}
-		SDL_ReleaseGPUTexture(gpu.device, old_texture);
+		gpu_release_texture(old_texture);
 	}
 }
 
@@ -1349,7 +1349,7 @@ bool objects_reload_changed(objects_t *objects)
 				swap_material_texture(&objects->models[m].materials[k], old_textures[i], new_textures[i]);
 			}
 		}
-		SDL_ReleaseGPUTexture(gpu.device, old_textures[i]);
+		gpu_release_texture(old_textures[i]);
 	}
 	for (int m = 0; m < objects->model_count; m++)
 	{
@@ -1527,7 +1527,7 @@ void objects_destroy(objects_t *objects)
 		{
 			if (buffers[i] != NULL)
 			{
-				SDL_ReleaseGPUBuffer(gpu.device, buffers[i]);
+				gpu_release_buffer(buffers[i]);
 			}
 		}
 		for (int i = 0; i < OBJECTS_PASSES; i++)
@@ -1539,7 +1539,7 @@ void objects_destroy(objects_t *objects)
 			{
 				if (pass_buffers[k] != NULL)
 				{
-					SDL_ReleaseGPUBuffer(gpu.device, pass_buffers[k]);
+					gpu_release_buffer(pass_buffers[k]);
 				}
 			}
 		}
@@ -1557,7 +1557,7 @@ void objects_destroy(objects_t *objects)
 		}
 		if (objects->occlusion_debug_buffer != NULL)
 		{
-			SDL_ReleaseGPUBuffer(gpu.device, objects->occlusion_debug_buffer);
+			gpu_release_buffer(objects->occlusion_debug_buffer);
 		}
 		if (objects->occlusion_debug_pipeline != NULL)
 		{
@@ -1619,7 +1619,7 @@ void objects_destroy(objects_t *objects)
 		{
 			if (objects->thumbnails[m] != NULL)
 			{
-				SDL_ReleaseGPUTexture(gpu.device, objects->thumbnails[m]);
+				gpu_release_texture(objects->thumbnails[m]);
 			}
 		}
 		for (int kind = 0; kind < 2; kind++)
@@ -1628,7 +1628,7 @@ void objects_destroy(objects_t *objects)
 			{
 				if (objects->impostor_arrays[kind][k] != NULL)
 				{
-					SDL_ReleaseGPUTexture(gpu.device, objects->impostor_arrays[kind][k]);
+					gpu_release_texture(objects->impostor_arrays[kind][k]);
 				}
 			}
 		}
@@ -1642,7 +1642,7 @@ void objects_destroy(objects_t *objects)
 		}
 		if (objects->impostor_index_buffer != NULL)
 		{
-			SDL_ReleaseGPUBuffer(gpu.device, objects->impostor_index_buffer);
+			gpu_release_buffer(objects->impostor_index_buffer);
 		}
 	}
 	SDL_free(objects->thumbnails);
@@ -3660,7 +3660,7 @@ static SDL_GPUBuffer *grow_buffer(SDL_GPUBuffer *buffer, SDL_GPUBufferUsageFlags
 	}
 	if (buffer != NULL)
 	{
-		SDL_ReleaseGPUBuffer(gpu.device, buffer);
+		gpu_release_buffer(buffer);
 	}
 	capacity = SDL_max(needed_bytes + needed_bytes / 2, 4096u);
 	buffer = gpu_create_buffer(usage, capacity);
@@ -4054,7 +4054,7 @@ static bool upload_tables(objects_t *objects)
 			{
 				if (*buffers[i] != NULL)
 				{
-					SDL_ReleaseGPUBuffer(gpu.device, *buffers[i]);
+					gpu_release_buffer(*buffers[i]);
 					*buffers[i] = NULL;
 				}
 			}
@@ -4616,12 +4616,12 @@ static bool flush_slots(objects_t *objects)
 		// New buffers: everything goes up again
 		if (objects->record_buffer != NULL)
 		{
-			SDL_ReleaseGPUBuffer(gpu.device, objects->record_buffer);
+			gpu_release_buffer(objects->record_buffer);
 			objects->record_buffer = NULL;
 		}
 		if (objects->slot_cell_buffer != NULL)
 		{
-			SDL_ReleaseGPUBuffer(gpu.device, objects->slot_cell_buffer);
+			gpu_release_buffer(objects->slot_cell_buffer);
 			objects->slot_cell_buffer = NULL;
 		}
 		objects->record_buffer = grow_buffer(NULL, SDL_GPU_BUFFERUSAGE_COMPUTE_STORAGE_READ | SDL_GPU_BUFFERUSAGE_COMPUTE_STORAGE_WRITE,
@@ -5016,7 +5016,7 @@ static uint32_t find_cells(objects_t *objects, pass_t pass, const frustum_t *fru
 		{
 			if (objects->cell_visible_buffers[p] != NULL)
 			{
-				SDL_ReleaseGPUBuffer(gpu.device, objects->cell_visible_buffers[p]);
+				gpu_release_buffer(objects->cell_visible_buffers[p]);
 			}
 			objects->cell_visible_buffers[p] = NULL;
 			objects->cell_visible_capacity_bytes[p] = 0;

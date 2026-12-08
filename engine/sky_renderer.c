@@ -73,7 +73,7 @@ void sky_renderer_destroy(sky_renderer_t *renderer)
 	}
 	if (renderer->moon_texture != NULL)
 	{
-		SDL_ReleaseGPUTexture(gpu.device, renderer->moon_texture);
+		gpu_release_texture(renderer->moon_texture);
 	}
 	SDL_zerop(renderer);
 }

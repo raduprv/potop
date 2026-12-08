@@ -59,19 +59,19 @@ void shadow_map_destroy(shadow_map_t *shadow)
 {
 	if (shadow->depth_texture != NULL)
 	{
-		SDL_ReleaseGPUTexture(gpu.device, shadow->depth_texture);
+		gpu_release_texture(shadow->depth_texture);
 	}
 	if (shadow->still_texture != NULL)
 	{
-		SDL_ReleaseGPUTexture(gpu.device, shadow->still_texture);
+		gpu_release_texture(shadow->still_texture);
 	}
 	if (shadow->next_still_texture != NULL)
 	{
-		SDL_ReleaseGPUTexture(gpu.device, shadow->next_still_texture);
+		gpu_release_texture(shadow->next_still_texture);
 	}
 	if (shadow->next_depth_texture != NULL)
 	{
-		SDL_ReleaseGPUTexture(gpu.device, shadow->next_depth_texture);
+		gpu_release_texture(shadow->next_depth_texture);
 	}
 	if (shadow->terrain_pipeline != NULL)
 	{

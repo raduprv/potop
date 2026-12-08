@@ -175,7 +175,7 @@ void cloud_paint_destroy(cloud_paint_t *paint)
 {
 	if (paint->texture != NULL && gpu.device != NULL)
 	{
-		SDL_ReleaseGPUTexture(gpu.device, paint->texture);
+		gpu_release_texture(paint->texture);
 	}
 	paint->texture = NULL;
 	paint->shown_channel = -1;

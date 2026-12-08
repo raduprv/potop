@@ -307,7 +307,7 @@ void gpu_destroy(void)
 	}
 	if (gpu.own_final_texture != NULL)
 	{
-		SDL_ReleaseGPUTexture(gpu.device, gpu.own_final_texture);
+		gpu_release_texture(gpu.own_final_texture);
 	}
 	SDL_free(gpu.staging);
 	SDL_free(gpu.pending);
@@ -410,6 +410,8 @@ uint32_t gpu_mip_count(uint32_t width, uint32_t height)
 	return count;
 }
 
+static void vram_track(void *resource, bool buffer, uint64_t bytes, const SDL_GPUTextureCreateInfo *info, uint32_t usage);
+
 SDL_GPUTexture *gpu_create_texture(SDL_GPUTextureType type, SDL_GPUTextureFormat format, uint32_t width, uint32_t height,
 	uint32_t layers, uint32_t levels, SDL_GPUTextureUsageFlags usage)
 {
@@ -430,6 +432,7 @@ SDL_GPUTexture *gpu_create_texture(SDL_GPUTextureType type, SDL_GPUTextureFormat
 	{
 		SDL_LogError(SDL_LOG_CATEGORY_RENDER, "GPU: texture %ux%u (format %d): %s", info.width, info.height, (int)format, SDL_GetError());
 	}
+	gpu_vram_track_texture(texture, &info);
 	return texture;
 }
 
@@ -446,6 +449,7 @@ SDL_GPUBuffer *gpu_create_buffer(SDL_GPUBufferUsageFlags usage, uint32_t size)
 	{
 		SDL_LogError(SDL_LOG_CATEGORY_RENDER, "GPU: buffer of %u bytes: %s", size, SDL_GetError());
 	}
+	vram_track(buffer, true, info.size, NULL, usage);
 	return buffer;
 }
 
@@ -793,7 +797,7 @@ bool gpu_begin_frame(void)
 	{
 		if (gpu.own_final_texture != NULL)
 		{
-			SDL_ReleaseGPUTexture(gpu.device, gpu.own_final_texture);
+			gpu_release_texture(gpu.own_final_texture);
 		}
 		gpu.own_final_texture = gpu_create_texture(SDL_GPU_TEXTURETYPE_2D, GPU_FINAL_FORMAT, gpu.window_width, gpu.window_height, 1, 1,
 			SDL_GPU_TEXTUREUSAGE_COLOR_TARGET | SDL_GPU_TEXTUREUSAGE_SAMPLER);
@@ -1079,4 +1083,374 @@ SDL_GPUGraphicsPipeline *gpu_make_pipeline(const gpu_pipeline_info_t *info, cons
 		SDL_LogError(SDL_LOG_CATEGORY_RENDER, "GPU: pipeline %s: %s", name, SDL_GetError());
 	}
 	return pipeline;
+}
+
+// ---------------------------------------------------------------------------
+// What is on the GPU, counted (gpu.h)
+
+typedef struct
+{
+	void *resource;                // NULL: free; VRAM_GONE: was one (the ones after it are still found)
+	uint64_t bytes;
+	bool buffer;
+	char name[40];                 // "": told by what it is
+	// A texture's
+	SDL_GPUTextureFormat format;
+	uint32_t width;
+	uint32_t height;
+	uint32_t layers;
+	uint32_t levels;
+	uint32_t samples;
+	uint32_t usage;                // its usage flags (a buffer's too)
+} vram_entry_t;
+
+#define VRAM_GONE ((void *)(uintptr_t)1)
+
+static vram_entry_t *vram_entries = NULL;
+static int vram_capacity = 0;      // a power of two
+static int vram_used = 0;          // taken or gone
+static SDL_SpinLock vram_lock = 0;
+
+static uint32_t vram_slot(const void *resource, int capacity)
+{
+	uint64_t bits = (uint64_t)(uintptr_t)resource;
+
+	return (uint32_t)((bits * 0x9E3779B97F4A7C15ull) >> 32) & (uint32_t)(capacity - 1);
+}
+
+// (under the lock) Room for one more: the table made larger, the gone left out
+static bool vram_grow(void)
+{
+	int capacity = vram_capacity == 0 ? 1024 : vram_capacity * 2;
+	vram_entry_t *grown;
+
+	if (vram_capacity > 0 && (vram_used + 1) * 10 < vram_capacity * 6)
+	{
+		return true;
+	}
+	grown = SDL_calloc((size_t)capacity, sizeof(vram_entry_t));
+	if (grown == NULL)
+	{
+		return vram_capacity > 0 && vram_used + 1 < vram_capacity;
+	}
+	vram_used = 0;
+	for (int i = 0; i < vram_capacity; i++)
+	{
+		if (vram_entries[i].resource != NULL && vram_entries[i].resource != VRAM_GONE)
+		{
+			uint32_t slot = vram_slot(vram_entries[i].resource, capacity);
+
+			while (grown[slot].resource != NULL)
+			{
+				slot = (slot + 1) & (uint32_t)(capacity - 1);
+			}
+			grown[slot] = vram_entries[i];
+			vram_used++;
+		}
+	}
+	SDL_free(vram_entries);
+	vram_entries = grown;
+	vram_capacity = capacity;
+	return true;
+}
+
+// (under the lock) The entry of a resource, NULL if it is not in the table
+static vram_entry_t *vram_find(const void *resource)
+{
+	uint32_t slot;
+
+	if (vram_capacity == 0)
+	{
+		return NULL;
+	}
+	slot = vram_slot(resource, vram_capacity);
+	while (vram_entries[slot].resource != NULL)
+	{
+		if (vram_entries[slot].resource == resource)
+		{
+			return &vram_entries[slot];
+		}
+		slot = (slot + 1) & (uint32_t)(vram_capacity - 1);
+	}
+	return NULL;
+}
+
+static void vram_track(void *resource, bool buffer, uint64_t bytes, const SDL_GPUTextureCreateInfo *info, uint32_t usage)
+{
+	if (resource == NULL)
+	{
+		return;
+	}
+	SDL_LockSpinlock(&vram_lock);
+	if (vram_grow())
+	{
+		// (one of the same address, released behind our back: taken over)
+		vram_entry_t *entry = vram_find(resource);
+
+		if (entry == NULL)
+		{
+			uint32_t slot = vram_slot(resource, vram_capacity);
+
+			while (vram_entries[slot].resource != NULL && vram_entries[slot].resource != VRAM_GONE)
+			{
+				slot = (slot + 1) & (uint32_t)(vram_capacity - 1);
+			}
+			entry = &vram_entries[slot];
+			vram_used += entry->resource == NULL ? 1 : 0;
+		}
+		SDL_zerop(entry);
+		entry->resource = resource;
+		entry->bytes = bytes;
+		entry->buffer = buffer;
+		entry->usage = usage;
+		if (info != NULL)
+		{
+			entry->format = info->format;
+			entry->width = info->width;
+			entry->height = info->height;
+			entry->layers = info->layer_count_or_depth;
+			entry->levels = info->num_levels;
+			entry->samples = 1u << (uint32_t)info->sample_count;
+		}
+	}
+	SDL_UnlockSpinlock(&vram_lock);
+}
+
+static void vram_forget(const void *resource)
+{
+	vram_entry_t *entry;
+
+	if (resource == NULL)
+	{
+		return;
+	}
+	SDL_LockSpinlock(&vram_lock);
+	entry = vram_find(resource);
+	if (entry != NULL)
+	{
+		entry->resource = VRAM_GONE;
+	}
+	SDL_UnlockSpinlock(&vram_lock);
+}
+
+void gpu_vram_track_texture(SDL_GPUTexture *texture, const SDL_GPUTextureCreateInfo *info)
+{
+	uint64_t bytes = 0;
+	uint32_t samples = 1u << (uint32_t)info->sample_count;
+
+	if (texture == NULL)
+	{
+		return;
+	}
+	for (uint32_t level = 0; level < SDL_max(info->num_levels, 1u); level++)
+	{
+		// (a 3D texture's depth halves with its levels, an array's layers do not)
+		uint32_t depth = info->type == SDL_GPU_TEXTURETYPE_3D ? SDL_max(info->layer_count_or_depth >> level, 1u)
+			: SDL_max(info->layer_count_or_depth, 1u);
+
+		bytes += (uint64_t)SDL_CalculateGPUTextureFormatSize(info->format, SDL_max(info->width >> level, 1u),
+			SDL_max(info->height >> level, 1u), depth) * samples;
+	}
+	vram_track(texture, false, bytes, info, (uint32_t)info->usage);
+}
+
+void gpu_vram_name(void *texture_or_buffer, const char *name)
+{
+	vram_entry_t *entry;
+
+	if (texture_or_buffer == NULL)
+	{
+		return;
+	}
+	SDL_LockSpinlock(&vram_lock);
+	entry = vram_find(texture_or_buffer);
+	if (entry != NULL)
+	{
+		SDL_strlcpy(entry->name, name, sizeof(entry->name));
+	}
+	SDL_UnlockSpinlock(&vram_lock);
+}
+
+void gpu_release_texture(SDL_GPUTexture *texture)
+{
+	vram_forget(texture);
+	SDL_ReleaseGPUTexture(gpu.device, texture);
+}
+
+void gpu_release_buffer(SDL_GPUBuffer *buffer)
+{
+	vram_forget(buffer);
+	SDL_ReleaseGPUBuffer(gpu.device, buffer);
+}
+
+static const char *vram_format_name(SDL_GPUTextureFormat format)
+{
+	switch (format)
+	{
+		case SDL_GPU_TEXTUREFORMAT_R8_UNORM: return "R8";
+		case SDL_GPU_TEXTUREFORMAT_R8G8_UNORM: return "RG8";
+		case SDL_GPU_TEXTUREFORMAT_R8G8B8A8_UNORM: return "RGBA8";
+		case SDL_GPU_TEXTUREFORMAT_R8G8B8A8_UNORM_SRGB: return "RGBA8 sRGB";
+		case SDL_GPU_TEXTUREFORMAT_B8G8R8A8_UNORM: return "BGRA8";
+		case SDL_GPU_TEXTUREFORMAT_R16_UNORM: return "R16";
+		case SDL_GPU_TEXTUREFORMAT_R16G16_UNORM: return "RG16";
+		case SDL_GPU_TEXTUREFORMAT_R16G16B16A16_UNORM: return "RGBA16";
+		case SDL_GPU_TEXTUREFORMAT_R10G10B10A2_UNORM: return "RGB10A2";
+		case SDL_GPU_TEXTUREFORMAT_R16_FLOAT: return "R16F";
+		case SDL_GPU_TEXTUREFORMAT_R16G16_FLOAT: return "RG16F";
+		case SDL_GPU_TEXTUREFORMAT_R16G16B16A16_FLOAT: return "RGBA16F";
+		case SDL_GPU_TEXTUREFORMAT_R32_FLOAT: return "R32F";
+		case SDL_GPU_TEXTUREFORMAT_R32G32_FLOAT: return "RG32F";
+		case SDL_GPU_TEXTUREFORMAT_R32G32B32A32_FLOAT: return "RGBA32F";
+		case SDL_GPU_TEXTUREFORMAT_R11G11B10_UFLOAT: return "R11G11B10F";
+		case SDL_GPU_TEXTUREFORMAT_R8_UINT: return "R8 uint";
+		case SDL_GPU_TEXTUREFORMAT_R16_UINT: return "R16 uint";
+		case SDL_GPU_TEXTUREFORMAT_R32_UINT: return "R32 uint";
+		case SDL_GPU_TEXTUREFORMAT_D16_UNORM: return "D16";
+		case SDL_GPU_TEXTUREFORMAT_D24_UNORM: return "D24";
+		case SDL_GPU_TEXTUREFORMAT_D32_FLOAT: return "D32F";
+		case SDL_GPU_TEXTUREFORMAT_D24_UNORM_S8_UINT: return "D24S8";
+		case SDL_GPU_TEXTUREFORMAT_D32_FLOAT_S8_UINT: return "D32FS8";
+		case SDL_GPU_TEXTUREFORMAT_BC1_RGBA_UNORM: return "BC1";
+		case SDL_GPU_TEXTUREFORMAT_BC3_RGBA_UNORM: return "BC3";
+		case SDL_GPU_TEXTUREFORMAT_BC4_R_UNORM: return "BC4";
+		case SDL_GPU_TEXTUREFORMAT_BC5_RG_UNORM: return "BC5";
+		case SDL_GPU_TEXTUREFORMAT_BC6H_RGB_UFLOAT: return "BC6H";
+		case SDL_GPU_TEXTUREFORMAT_BC7_RGBA_UNORM: return "BC7";
+		default: return NULL;
+	}
+}
+
+// What an entry is told by: its name, or what it is
+static void vram_describe(const vram_entry_t *entry, char *out, size_t out_size)
+{
+	if (entry->name[0] != '\0')
+	{
+		SDL_strlcpy(out, entry->name, out_size);
+	}
+	else if (entry->buffer)
+	{
+		SDL_snprintf(out, out_size, "buffers:%s%s%s%s",
+			(entry->usage & SDL_GPU_BUFFERUSAGE_VERTEX) != 0 ? " vertex" : "",
+			(entry->usage & SDL_GPU_BUFFERUSAGE_INDEX) != 0 ? " index" : "",
+			(entry->usage & SDL_GPU_BUFFERUSAGE_INDIRECT) != 0 ? " indirect" : "",
+			(entry->usage & (SDL_GPU_BUFFERUSAGE_GRAPHICS_STORAGE_READ | SDL_GPU_BUFFERUSAGE_COMPUTE_STORAGE_READ
+				| SDL_GPU_BUFFERUSAGE_COMPUTE_STORAGE_WRITE)) != 0 ? " storage" : "");
+	}
+	else
+	{
+		const char *format = vram_format_name(entry->format);
+		char format_number[24];
+		char layers[24] = "";
+		char samples[24] = "";
+		const char *use = (entry->usage & SDL_GPU_TEXTUREUSAGE_DEPTH_STENCIL_TARGET) != 0 ? "depth target"
+			: (entry->usage & SDL_GPU_TEXTUREUSAGE_COLOR_TARGET) != 0 ? "color target"
+			: (entry->usage & (SDL_GPU_TEXTUREUSAGE_COMPUTE_STORAGE_WRITE | SDL_GPU_TEXTUREUSAGE_COMPUTE_STORAGE_SIMULTANEOUS_READ_WRITE)) != 0
+				? "written by compute" : "sampled";
+
+		if (format == NULL)
+		{
+			SDL_snprintf(format_number, sizeof(format_number), "format %d", (int)entry->format);
+			format = format_number;
+		}
+		if (entry->layers > 1)
+		{
+			SDL_snprintf(layers, sizeof(layers), " x %u layers", entry->layers);
+		}
+		if (entry->samples > 1)
+		{
+			SDL_snprintf(samples, sizeof(samples), ", %u samples", entry->samples);
+		}
+		SDL_snprintf(out, out_size, "%s %ux%u%s%s%s, %s", format, entry->width, entry->height, layers, entry->levels > 1 ? " + levels" : "",
+			samples, use);
+	}
+}
+
+typedef struct
+{
+	char what[96];
+	int count;
+	uint64_t bytes;
+} vram_group_t;
+
+static int SDLCALL vram_group_larger(const void *a, const void *b)
+{
+	const vram_group_t *first = a;
+	const vram_group_t *second = b;
+
+	return first->bytes < second->bytes ? 1 : first->bytes > second->bytes ? -1 : 0;
+}
+
+void gpu_vram_log(int most)
+{
+	vram_group_t *groups;
+	int group_count = 0;
+	int textures = 0;
+	int buffers = 0;
+	uint64_t texture_bytes = 0;
+	uint64_t buffer_bytes = 0;
+	const double megabyte = 1024.0 * 1024.0;
+
+	SDL_LockSpinlock(&vram_lock);
+	groups = SDL_calloc((size_t)SDL_max(vram_capacity, 1), sizeof(vram_group_t));
+	for (int i = 0; groups != NULL && i < vram_capacity; i++)
+	{
+		const vram_entry_t *entry = &vram_entries[i];
+		char what[96];
+		int g;
+
+		if (entry->resource == NULL || entry->resource == VRAM_GONE)
+		{
+			continue;
+		}
+		if (entry->buffer)
+		{
+			buffers++;
+			buffer_bytes += entry->bytes;
+		}
+		else
+		{
+			textures++;
+			texture_bytes += entry->bytes;
+		}
+		vram_describe(entry, what, sizeof(what));
+		for (g = 0; g < group_count; g++)
+		{
+			if (SDL_strcmp(groups[g].what, what) == 0)
+			{
+				break;
+			}
+		}
+		if (g == group_count)
+		{
+			SDL_strlcpy(groups[g].what, what, sizeof(groups[g].what));
+			group_count++;
+		}
+		groups[g].count++;
+		groups[g].bytes += entry->bytes;
+	}
+	SDL_UnlockSpinlock(&vram_lock);
+	if (groups == NULL)
+	{
+		return;
+	}
+	SDL_qsort(groups, (size_t)group_count, sizeof(vram_group_t), vram_group_larger);
+	SDL_Log("VRAM: %.0f MB counted: %d textures %.0f MB, %d buffers %.0f MB (the driver's own and SDL's are not in it)",
+		(double)(texture_bytes + buffer_bytes) / megabyte, textures, (double)texture_bytes / megabyte, buffers,
+		(double)buffer_bytes / megabyte);
+	for (int g = 0; g < group_count && g < most; g++)
+	{
+		SDL_Log("  %8.1f MB  %4d x  %s", (double)groups[g].bytes / megabyte, groups[g].count, groups[g].what);
+	}
+	if (group_count > most)
+	{
+		uint64_t rest = 0;
+
+		for (int g = most; g < group_count; g++)
+		{
+			rest += groups[g].bytes;
+		}
+		SDL_Log("  %8.1f MB  in %d more kinds", (double)rest / megabyte, group_count - most);
+	}
+	SDL_free(groups);
 }

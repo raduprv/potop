@@ -783,20 +783,20 @@ void particles_destroy(particles_t *particles)
 	{
 		if (buffers[i] != NULL)
 		{
-			SDL_ReleaseGPUBuffer(gpu.device, buffers[i]);
+			gpu_release_buffer(buffers[i]);
 		}
 	}
 	if (particles->texture_array != NULL)
 	{
-		SDL_ReleaseGPUTexture(gpu.device, particles->texture_array);
+		gpu_release_texture(particles->texture_array);
 	}
 	if (particles->scene_depth != NULL)
 	{
-		SDL_ReleaseGPUTexture(gpu.device, particles->scene_depth);
+		gpu_release_texture(particles->scene_depth);
 	}
 	if (particles->blank_depth != NULL)
 	{
-		SDL_ReleaseGPUTexture(gpu.device, particles->blank_depth);
+		gpu_release_texture(particles->blank_depth);
 	}
 	SDL_zerop(particles);
 }
@@ -1247,7 +1247,7 @@ void particles_capture_depth(particles_t *particles, SDL_GPUTexture *depth_textu
 	{
 		if (particles->scene_depth != NULL)
 		{
-			SDL_ReleaseGPUTexture(gpu.device, particles->scene_depth);
+			gpu_release_texture(particles->scene_depth);
 		}
 		particles->scene_depth = gpu_create_texture(SDL_GPU_TEXTURETYPE_2D, gpu.depth_format, (uint32_t)width, (uint32_t)height, 1, 1,
 			SDL_GPU_TEXTUREUSAGE_DEPTH_STENCIL_TARGET | SDL_GPU_TEXTUREUSAGE_SAMPLER);

@@ -8,7 +8,7 @@ static void release_levels(hiz_t *hiz)
 {
 	if (hiz->first_level != NULL)
 	{
-		SDL_ReleaseGPUTexture(gpu.device, hiz->first_level);
+		gpu_release_texture(hiz->first_level);
 		hiz->first_level = NULL;
 	}
 	hiz->width = 0;
@@ -65,7 +65,7 @@ void hiz_destroy(hiz_t *hiz)
 		release_levels(hiz);
 		if (hiz->buffer != NULL)
 		{
-			SDL_ReleaseGPUBuffer(gpu.device, hiz->buffer);
+			gpu_release_buffer(hiz->buffer);
 		}
 		if (hiz->build_pipeline != NULL)
 		{
@@ -113,7 +113,7 @@ static bool resize(hiz_t *hiz, uint32_t width, uint32_t height)
 			release_levels(hiz);
 			return false;
 		}
-		SDL_ReleaseGPUBuffer(gpu.device, hiz->buffer);
+		gpu_release_buffer(hiz->buffer);
 		hiz->buffer = buffer;
 		hiz->buffer_capacity = bytes;
 	}

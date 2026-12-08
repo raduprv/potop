@@ -47,7 +47,7 @@ void water_ice_release(water_ice_t *ice)
 {
 	if (ice->texture != NULL)
 	{
-		SDL_ReleaseGPUTexture(gpu.device, ice->texture);
+		gpu_release_texture(ice->texture);
 		ice->texture = NULL;
 	}
 	ice->size = 0;
@@ -94,7 +94,7 @@ void water_ice_update(water_ice_t *ice, const water_ice_inputs_t *inputs)
 	{
 		if (ice->texture != NULL)
 		{
-			SDL_ReleaseGPUTexture(gpu.device, ice->texture);
+			gpu_release_texture(ice->texture);
 		}
 		ice->texture = gpu_create_texture(SDL_GPU_TEXTURETYPE_2D, SDL_GPU_TEXTUREFORMAT_R16G16B16A16_FLOAT, (uint32_t)inputs->map_size,
 			(uint32_t)inputs->map_size, 1, 1, SDL_GPU_TEXTUREUSAGE_SAMPLER | SDL_GPU_TEXTUREUSAGE_COMPUTE_STORAGE_SIMULTANEOUS_READ_WRITE);

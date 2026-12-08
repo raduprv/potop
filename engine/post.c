@@ -110,11 +110,11 @@ static void release_levels(post_t *post)
 	{
 		if (post->down[i] != NULL)
 		{
-			SDL_ReleaseGPUTexture(gpu.device, post->down[i]);
+			gpu_release_texture(post->down[i]);
 		}
 		if (post->up[i] != NULL)
 		{
-			SDL_ReleaseGPUTexture(gpu.device, post->up[i]);
+			gpu_release_texture(post->up[i]);
 		}
 		post->down[i] = NULL;
 		post->up[i] = NULL;
@@ -222,16 +222,16 @@ void post_destroy(post_t *post)
 	{
 		if (post->exposure[i] != NULL)
 		{
-			SDL_ReleaseGPUTexture(gpu.device, post->exposure[i]);
+			gpu_release_texture(post->exposure[i]);
 		}
 		if (post->history[i] != NULL)
 		{
-			SDL_ReleaseGPUTexture(gpu.device, post->history[i]);
+			gpu_release_texture(post->history[i]);
 		}
 	}
 	if (post->grade_texture != NULL)
 	{
-		SDL_ReleaseGPUTexture(gpu.device, post->grade_texture);
+		gpu_release_texture(post->grade_texture);
 	}
 	if (post->temporal_pipeline != NULL)
 	{
@@ -314,7 +314,7 @@ SDL_GPUTexture *post_temporal(post_t *post, SDL_GPUTexture *scene_texture, SDL_G
 		{
 			if (post->history[i] != NULL)
 			{
-				SDL_ReleaseGPUTexture(gpu.device, post->history[i]);
+				gpu_release_texture(post->history[i]);
 			}
 			post->history[i] = gpu_create_texture(SDL_GPU_TEXTURETYPE_2D, GPU_SCENE_COLOR_FORMAT, (uint32_t)scene_width, (uint32_t)scene_height, 1,
 				1, SDL_GPU_TEXTUREUSAGE_COLOR_TARGET | SDL_GPU_TEXTUREUSAGE_SAMPLER);

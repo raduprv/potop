@@ -36,7 +36,7 @@ void world_map_destroy(world_map_t *world_map)
 {
 	if (world_map->texture != NULL && gpu.device != NULL)
 	{
-		SDL_ReleaseGPUTexture(gpu.device, world_map->texture);
+		gpu_release_texture(world_map->texture);
 	}
 	SDL_zerop(world_map);
 }

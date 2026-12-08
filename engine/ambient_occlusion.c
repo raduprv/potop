@@ -86,13 +86,13 @@ void ambient_occlusion_destroy(ambient_occlusion_t *occlusion)
 	}
 	if (occlusion->occlusion_texture != NULL)
 	{
-		SDL_ReleaseGPUTexture(gpu.device, occlusion->occlusion_texture);
+		gpu_release_texture(occlusion->occlusion_texture);
 	}
 	for (int i = 0; i < 2; i++)
 	{
 		if (occlusion->history_textures[i] != NULL)
 		{
-			SDL_ReleaseGPUTexture(gpu.device, occlusion->history_textures[i]);
+			gpu_release_texture(occlusion->history_textures[i]);
 		}
 	}
 	SDL_zerop(occlusion);
@@ -115,7 +115,7 @@ static bool ensure_target(ambient_occlusion_t *occlusion, uint32_t width, uint32
 	{
 		if (*textures[i] != NULL)
 		{
-			SDL_ReleaseGPUTexture(gpu.device, *textures[i]);
+			gpu_release_texture(*textures[i]);
 		}
 		*textures[i] = gpu_create_texture(SDL_GPU_TEXTURETYPE_2D, SDL_GPU_TEXTUREFORMAT_R16G16_FLOAT, half_width, half_height, 1, 1,
 			SDL_GPU_TEXTUREUSAGE_COLOR_TARGET | SDL_GPU_TEXTUREUSAGE_SAMPLER);

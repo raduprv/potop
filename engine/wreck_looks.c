@@ -148,7 +148,7 @@ static bool load_pictures(objects_t *objects, wreck_looks_material_t *material, 
 static void release_buffer(SDL_GPUBuffer *buffer)
 {
 	gpu_flush_uploads();
-	SDL_ReleaseGPUBuffer(gpu.device, buffer);
+	gpu_release_buffer(buffer);
 }
 
 static void release_skin(wreck_looks_skin_t *skin)
@@ -545,23 +545,23 @@ void wreck_looks_destroy(wreck_looks_t *looks)
 		{
 			if (looks->vertex_buffers[s] != NULL)
 			{
-				SDL_ReleaseGPUBuffer(gpu.device, looks->vertex_buffers[s]);
+				gpu_release_buffer(looks->vertex_buffers[s]);
 			}
 			if (looks->index_buffers[s] != NULL)
 			{
-				SDL_ReleaseGPUBuffer(gpu.device, looks->index_buffers[s]);
+				gpu_release_buffer(looks->index_buffers[s]);
 			}
 		}
 		if (looks->instance_buffer != NULL)
 		{
-			SDL_ReleaseGPUBuffer(gpu.device, looks->instance_buffer);
+			gpu_release_buffer(looks->instance_buffer);
 		}
 		// (the pictures are the objects' cache's; the plain colors our own)
 		for (int c = 0; c < looks->color_count; c++)
 		{
 			if (looks->materials[WRECK_LOOKS_PICTURE_SETS + c].albedo != NULL)
 			{
-				SDL_ReleaseGPUTexture(gpu.device, looks->materials[WRECK_LOOKS_PICTURE_SETS + c].albedo);
+				gpu_release_texture(looks->materials[WRECK_LOOKS_PICTURE_SETS + c].albedo);
 			}
 		}
 	}

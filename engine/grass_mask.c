@@ -40,7 +40,7 @@ void grass_mask_destroy(grass_mask_t *mask)
 {
 	if (mask->buffer != NULL)
 	{
-		SDL_ReleaseGPUBuffer(gpu.device, mask->buffer);
+		gpu_release_buffer(mask->buffer);
 	}
 	SDL_free(mask->texels);
 	SDL_free(mask->hulls);

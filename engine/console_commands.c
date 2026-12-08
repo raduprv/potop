@@ -1217,6 +1217,12 @@ void console_run_command(console_t *console, potop_t *potop, const char *line, c
 			(double)potop->world.physics.pretend_busy_milliseconds, (double)potop->world.physics.walker_margin,
 			potop->world.physics.walker_plane_count, potop->world.physics.walker_moves_from_cache);
 	}
+	else if (SDL_strcmp(command, "vram") == 0)
+	{
+		// What is on the GPU: every texture and buffer the engine made,
+		// summed by kind, the largest first (gpu.h)
+		gpu_vram_log(40);
+	}
 	else if (SDL_strcmp(command, "textures") == 0)
 	{
 		// The models' textures' streaming: how many, how many of them

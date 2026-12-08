@@ -53,7 +53,7 @@ void ground_overlay_destroy(ground_overlay_t *overlay)
 	}
 	if (overlay->texture != NULL)
 	{
-		SDL_ReleaseGPUTexture(gpu.device, overlay->texture);
+		gpu_release_texture(overlay->texture);
 	}
 	SDL_zerop(overlay);
 }
@@ -74,7 +74,7 @@ void ground_overlay_update(ground_overlay_t *overlay, const ground_overlay_input
 	{
 		if (overlay->texture != NULL)
 		{
-			SDL_ReleaseGPUTexture(gpu.device, overlay->texture);
+			gpu_release_texture(overlay->texture);
 		}
 		overlay->texture = gpu_create_texture(SDL_GPU_TEXTURETYPE_2D, SDL_GPU_TEXTUREFORMAT_R16G16B16A16_FLOAT, (uint32_t)inputs->map_size,
 			(uint32_t)inputs->map_size, 1, 1, SDL_GPU_TEXTUREUSAGE_SAMPLER | SDL_GPU_TEXTUREUSAGE_COMPUTE_STORAGE_SIMULTANEOUS_READ_WRITE);

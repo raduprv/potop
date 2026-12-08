@@ -465,36 +465,36 @@ void water_gpu_release(water_t *water)
 		{
 			if (state->buffers[i] != NULL)
 			{
-				SDL_ReleaseGPUBuffer(gpu.device, state->buffers[i]);
+				gpu_release_buffer(state->buffers[i]);
 			}
 		}
 		if (state->obstacle_buffer != NULL)
 		{
-			SDL_ReleaseGPUBuffer(gpu.device, state->obstacle_buffer);
+			gpu_release_buffer(state->obstacle_buffer);
 		}
 		if (state->soil_buffer != NULL)
 		{
-			SDL_ReleaseGPUBuffer(gpu.device, state->soil_buffer);
+			gpu_release_buffer(state->soil_buffer);
 		}
 		if (state->command_buffer != NULL)
 		{
-			SDL_ReleaseGPUBuffer(gpu.device, state->command_buffer);
+			gpu_release_buffer(state->command_buffer);
 		}
 		if (state->argument_buffer != NULL)
 		{
-			SDL_ReleaseGPUBuffer(gpu.device, state->argument_buffer);
+			gpu_release_buffer(state->argument_buffer);
 		}
 		if (state->depth_texture != NULL)
 		{
-			SDL_ReleaseGPUTexture(gpu.device, state->depth_texture);
+			gpu_release_texture(state->depth_texture);
 		}
 		if (state->ice_stand_in != NULL)
 		{
-			SDL_ReleaseGPUTexture(gpu.device, state->ice_stand_in);
+			gpu_release_texture(state->ice_stand_in);
 		}
 		if (state->flow_texture != NULL)
 		{
-			SDL_ReleaseGPUTexture(gpu.device, state->flow_texture);
+			gpu_release_texture(state->flow_texture);
 		}
 	}
 	for (int i = 0; i < DOWNLOAD_SLOTS; i++)

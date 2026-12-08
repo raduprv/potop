@@ -65,7 +65,7 @@ static void release_texture(SDL_GPUTexture **texture)
 {
 	if (*texture != NULL && gpu.device != NULL)
 	{
-		SDL_ReleaseGPUTexture(gpu.device, *texture);
+		gpu_release_texture(*texture);
 	}
 	*texture = NULL;
 }

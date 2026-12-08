@@ -1012,7 +1012,7 @@ bool cloud_weather_update(cloud_weather_t *weather, const render_settings_t *set
 	{
 		if (weather->stamp_buffer != NULL)
 		{
-			SDL_ReleaseGPUBuffer(gpu.device, weather->stamp_buffer);
+			gpu_release_buffer(weather->stamp_buffer);
 		}
 		weather->stamp_capacity = (uint32_t)SDL_max(weather->stamp_count, 64) * 2u;
 		weather->stamp_buffer = gpu_create_buffer(SDL_GPU_BUFFERUSAGE_COMPUTE_STORAGE_READ,
@@ -1063,19 +1063,19 @@ void cloud_weather_destroy(cloud_weather_t *weather)
 	{
 		if (weather->atlas_texture != NULL)
 		{
-			SDL_ReleaseGPUTexture(gpu.device, weather->atlas_texture);
+			gpu_release_texture(weather->atlas_texture);
 		}
 		if (weather->map_texture != NULL)
 		{
-			SDL_ReleaseGPUTexture(gpu.device, weather->map_texture);
+			gpu_release_texture(weather->map_texture);
 		}
 		if (weather->density_atlas_texture != NULL)
 		{
-			SDL_ReleaseGPUTexture(gpu.device, weather->density_atlas_texture);
+			gpu_release_texture(weather->density_atlas_texture);
 		}
 		if (weather->stamp_buffer != NULL)
 		{
-			SDL_ReleaseGPUBuffer(gpu.device, weather->stamp_buffer);
+			gpu_release_buffer(weather->stamp_buffer);
 		}
 	}
 	SDL_zerop(weather);

@@ -674,7 +674,7 @@ void object_default_textures_release(void)
 	{
 		if (default_textures[i] != NULL && gpu.device != NULL)
 		{
-			SDL_ReleaseGPUTexture(gpu.device, default_textures[i]);
+			gpu_release_texture(default_textures[i]);
 		}
 		default_textures[i] = NULL;
 	}
@@ -808,11 +808,11 @@ void object_texture_cache_destroy(object_texture_cache_t *cache)
 	stream_destroy(cache);
 	for (int i = 0; i < cache->changed_count; i++)
 	{
-		SDL_ReleaseGPUTexture(gpu.device, cache->changed_old[i]);
+		gpu_release_texture(cache->changed_old[i]);
 	}
 	for (int i = 0; i < cache->count; i++)
 	{
-		SDL_ReleaseGPUTexture(gpu.device, cache->entries[i].texture);
+		gpu_release_texture(cache->entries[i].texture);
 	}
 	SDL_free(cache->entries);
 	SDL_free(cache->lookup);
@@ -848,7 +848,7 @@ static SDL_GPUTexture *cache_add(object_texture_cache_t *cache, const char *path
 
 		if (grown == NULL)
 		{
-			SDL_ReleaseGPUTexture(gpu.device, texture);
+			gpu_release_texture(texture);
 			return NULL;
 		}
 		cache->entries = grown;
@@ -1047,7 +1047,7 @@ void object_texture_cache_drop(object_texture_cache_t *cache, SDL_GPUTexture *te
 		// Only a model's own (its name and a #): files are shared
 		if (cache->entries[i].texture == texture && SDL_strchr(cache->entries[i].path, '#') != NULL)
 		{
-			SDL_ReleaseGPUTexture(gpu.device, texture);
+			gpu_release_texture(texture);
 			cache->entries[i] = cache->entries[cache->count - 1];
 			cache->count--;
 			cache->lookup_dirty = true;
@@ -1201,7 +1201,7 @@ static void stream_destroy(object_texture_cache_t *cache)
 	SDL_free(stream->blocks);
 	if (stream->new_texture != NULL)
 	{
-		SDL_ReleaseGPUTexture(gpu.device, stream->new_texture);
+		gpu_release_texture(stream->new_texture);
 	}
 	SDL_DestroyMutex(stream->mutex);
 	SDL_DestroyCondition(stream->condition);
@@ -1467,7 +1467,7 @@ bool object_texture_cache_stream(object_texture_cache_t *cache, double seconds, 
 		// (its texture gone or another's meanwhile, a reload: dropped)
 		if (entry == NULL || !entry_streamed(entry))
 		{
-			SDL_ReleaseGPUTexture(gpu.device, made);
+			gpu_release_texture(made);
 		}
 		else
 		{
@@ -2805,25 +2805,25 @@ void object_model_destroy(object_model_t *model)
 	SDL_free(model->pick_boxes);
 	if (model->vertex_buffer != NULL)
 	{
-		SDL_ReleaseGPUBuffer(gpu.device, model->vertex_buffer);
+		gpu_release_buffer(model->vertex_buffer);
 	}
 	if (model->weathering_buffer != NULL)
 	{
-		SDL_ReleaseGPUBuffer(gpu.device, model->weathering_buffer);
+		gpu_release_buffer(model->weathering_buffer);
 		model->weathering_buffer = NULL;
 	}
 	if (model->plant_buffer != NULL)
 	{
-		SDL_ReleaseGPUBuffer(gpu.device, model->plant_buffer);
+		gpu_release_buffer(model->plant_buffer);
 		model->plant_buffer = NULL;
 	}
 	if (model->tangent_buffer != NULL)
 	{
-		SDL_ReleaseGPUBuffer(gpu.device, model->tangent_buffer);
+		gpu_release_buffer(model->tangent_buffer);
 	}
 	if (model->index_buffer != NULL)
 	{
-		SDL_ReleaseGPUBuffer(gpu.device, model->index_buffer);
+		gpu_release_buffer(model->index_buffer);
 	}
 	SDL_zerop(model);
 }

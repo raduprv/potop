@@ -133,7 +133,7 @@ void grass_destroy(grass_t *grass)
 	{
 		if (buffers[i] != NULL)
 		{
-			SDL_ReleaseGPUBuffer(gpu.device, buffers[i]);
+			gpu_release_buffer(buffers[i]);
 		}
 	}
 	if (grass->scatter_subgroups_pipeline != NULL)
@@ -292,7 +292,7 @@ void grass_prepare(grass_t *grass, const camera_t *camera, const render_settings
 
 		if (grass->blade_buffer != NULL)
 		{
-			SDL_ReleaseGPUBuffer(gpu.device, grass->blade_buffer);
+			gpu_release_buffer(grass->blade_buffer);
 		}
 		grass->blade_buffer = gpu_create_buffer(SDL_GPU_BUFFERUSAGE_VERTEX | SDL_GPU_BUFFERUSAGE_COMPUTE_STORAGE_WRITE,
 			wanted * (uint32_t)sizeof(float) * GRASS_BLADE_FLOATS);

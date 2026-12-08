@@ -242,7 +242,7 @@ static void release_holes(terrain_renderer_t *renderer)
 	SDL_free(renderer->holed_chunks);
 	if (renderer->hole_index_buffer != NULL)
 	{
-		SDL_ReleaseGPUBuffer(gpu.device, renderer->hole_index_buffer);
+		gpu_release_buffer(renderer->hole_index_buffer);
 	}
 	renderer->hole_indices = NULL;
 	renderer->hole_index_counts = NULL;
@@ -351,7 +351,7 @@ static void upload_holes(terrain_renderer_t *renderer)
 	}
 	if (renderer->hole_index_buffer != NULL)
 	{
-		SDL_ReleaseGPUBuffer(gpu.device, renderer->hole_index_buffer);
+		gpu_release_buffer(renderer->hole_index_buffer);
 		renderer->hole_index_buffer = NULL;
 	}
 	if (total == 0)
@@ -389,7 +389,7 @@ void terrain_renderer_destroy(terrain_renderer_t *renderer)
 	{
 		if (textures[i] != NULL)
 		{
-			SDL_ReleaseGPUTexture(gpu.device, textures[i]);
+			gpu_release_texture(textures[i]);
 		}
 	}
 	SDL_free(renderer->tile_staging);
@@ -404,15 +404,15 @@ void terrain_renderer_destroy(terrain_renderer_t *renderer)
 	}
 	if (renderer->vertex_buffer != NULL)
 	{
-		SDL_ReleaseGPUBuffer(gpu.device, renderer->vertex_buffer);
+		gpu_release_buffer(renderer->vertex_buffer);
 	}
 	if (renderer->index_buffer != NULL)
 	{
-		SDL_ReleaseGPUBuffer(gpu.device, renderer->index_buffer);
+		gpu_release_buffer(renderer->index_buffer);
 	}
 	if (renderer->instance_buffer != NULL)
 	{
-		SDL_ReleaseGPUBuffer(gpu.device, renderer->instance_buffer);
+		gpu_release_buffer(renderer->instance_buffer);
 	}
 	SDL_free(renderer->instance_staging);
 	if (renderer->pipeline != NULL)
@@ -457,7 +457,7 @@ static void release_texture(SDL_GPUTexture **texture)
 {
 	if (*texture != NULL)
 	{
-		SDL_ReleaseGPUTexture(gpu.device, *texture);
+		gpu_release_texture(*texture);
 		*texture = NULL;
 	}
 }
@@ -1717,7 +1717,7 @@ void terrain_renderer_prepare_draw(terrain_renderer_t *renderer, const terrain_t
 		renderer->instance_staging = staging;
 		if (renderer->instance_buffer != NULL)
 		{
-			SDL_ReleaseGPUBuffer(gpu.device, renderer->instance_buffer);
+			gpu_release_buffer(renderer->instance_buffer);
 		}
 		renderer->instance_buffer = gpu_create_buffer(SDL_GPU_BUFFERUSAGE_VERTEX, bytes);
 		if (renderer->instance_buffer == NULL)

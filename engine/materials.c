@@ -1176,15 +1176,15 @@ void materials_destroy(material_set_t *materials)
 {
 	if (materials->color_height_array != NULL)
 	{
-		SDL_ReleaseGPUTexture(gpu.device, materials->color_height_array);
+		gpu_release_texture(materials->color_height_array);
 	}
 	if (materials->normal_array != NULL)
 	{
-		SDL_ReleaseGPUTexture(gpu.device, materials->normal_array);
+		gpu_release_texture(materials->normal_array);
 	}
 	if (materials->variation_texture != NULL)
 	{
-		SDL_ReleaseGPUTexture(gpu.device, materials->variation_texture);
+		gpu_release_texture(materials->variation_texture);
 	}
 	SDL_free(materials->variation_pixels);
 	SDL_zerop(materials);

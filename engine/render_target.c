@@ -8,7 +8,7 @@ static void release_texture(SDL_GPUTexture **texture)
 {
 	if (*texture != NULL)
 	{
-		SDL_ReleaseGPUTexture(gpu.device, *texture);
+		gpu_release_texture(*texture);
 		*texture = NULL;
 	}
 }
@@ -30,6 +30,7 @@ static void release(render_target_t *target)
 static SDL_GPUTexture *create_multisampled(SDL_GPUTextureFormat format, int width, int height, SDL_GPUTextureUsageFlags usage)
 {
 	SDL_GPUTextureCreateInfo info;
+	SDL_GPUTexture *texture;
 
 	SDL_zero(info);
 	info.type = SDL_GPU_TEXTURETYPE_2D;
@@ -40,7 +41,9 @@ static SDL_GPUTexture *create_multisampled(SDL_GPUTextureFormat format, int widt
 	info.layer_count_or_depth = 1;
 	info.num_levels = 1;
 	info.sample_count = gpu.scene_sample_count;
-	return SDL_CreateGPUTexture(gpu.device, &info);
+	texture = SDL_CreateGPUTexture(gpu.device, &info);
+	gpu_vram_track_texture(texture, &info);
+	return texture;
 }
 
 // Its samples a pixel: the device's for the world's scene, else 1
