@@ -158,6 +158,15 @@ const float WEED_DEPTH_METERS = 1.5;
 // The most more blades a slope gets (the ground over its shadow: 60 degrees)
 const float GRASS_MOST_STRETCH = 2.0;
 
+// Over how far the blades thin away and shorten towards ground that shows
+// no grass (the material map's; no more than half a cell: what the four
+// cells round a spot can tell)
+const float GRASS_EDGE_METERS = 1.0;
+
+// How far in from such ground the spot is (0: at it .. 1: GRASS_EDGE_METERS
+// in or more; grass_amount's, with the material map)
+float grass_edge = 1.0;
+
 float value_noise(vec2 position)
 {
 	vec2 cell = floor(position);
@@ -289,17 +298,40 @@ float grass_amount(vec2 world_xz, float y, out float silt, out float cleared)
 #ifdef MATERIAL_MAP
 	// The cell the terrain shows there (moved as the terrain moves it, the
 	// patches between cells left out: a blade does not see them): grass, or
-	// not; less of it under the snow
+	// not; less of it under the snow. Towards a cell that shows something
+	// else the blades thin away and get shorter (grass_edge): whole up to the
+	// cell's very side, the meadow ended as if cut with a knife. By how
+	// much of the four cells round the spot is grass, weighed by how near
+	// each is (as terrain.frag blends them: the same gather): a half at a
+	// straight side, all of it half a cell in
 	{
-		ivec2 cell = clamp(ivec2(floor(soil_warped_position(grid_position, 1.5) + 0.5)), ivec2(0), ivec2(int(map.x) - 1));
-		vec4 map_cell = texelFetch(material_map_texture, cell, 0);
-		int cover = int(map_cell.g * 255.0 + 0.5);
-		int shown = cover != 255 ? cover : int(map_cell.r * 255.0 + 0.5);
+		int size = int(map.x);
+		vec2 warped = clamp(soil_warped_position(grid_position, 1.5), vec2(0.0), vec2(float(size - 1)));
+		vec2 low = min(floor(warped), vec2(float(size - 2)));
+		vec2 within = warped - low;
+		vec2 uv = (low + 1.0) / map.x;
+		vec4 bases = textureGather(material_map_texture, uv, 0) * 255.0 + 0.5;
+		vec4 covers = textureGather(material_map_texture, uv, 1) * 255.0 + 0.5;
+		// (the gather's order: (0, 1), (1, 1), (1, 0), (0, 0))
+		vec4 nearness = vec4((1.0 - within.x) * within.y, within.x * within.y, within.x * (1.0 - within.y), (1.0 - within.x) * (1.0 - within.y));
+		int nearest = within.x < 0.5 ? (within.y < 0.5 ? 3 : 0) : (within.y < 0.5 ? 2 : 1);
+		float grass_share = 0.0;
 
-		if (shown != MATERIAL_GRASS)
+		for (int k = 0; k < 4; k++)
 		{
-			return 0.0;
+			int cover = int(covers[k]);
+			int shown = cover != 255 ? cover : int(bases[k]);
+
+			if (shown == MATERIAL_GRASS)
+			{
+				grass_share += nearness[k];
+			}
+			else if (k == nearest)
+			{
+				return 0.0;
+			}
 		}
+		grass_edge = clamp((grass_share - 0.5) * map.y / min(GRASS_EDGE_METERS, 0.45 * map.y), 0.0, 1.0);
 		// (wherever the grass shows at all it grows whole: the bedrock the
 		// water laid bare and the silt it left thin the ground's grass
 		// little by little, and took most of the blades with it long
@@ -311,6 +343,9 @@ float grass_amount(vec2 world_xz, float y, out float silt, out float cleared)
 		{
 			amount *= 1.0 - smoothstep(0.25, 0.75, texelFetch(overlay_texture, cell_of(world_xz), 0).r);
 		}
+		// (from the least amount that keeps any blade, at the side, to
+		// what grows there)
+		amount *= 0.45 + 0.55 * grass_edge;
 	}
 #else
 	{
@@ -666,7 +701,7 @@ void main()
 	vec4 more = random4(spot, 101u);
 	// Clumps: taller and shorter patches
 	float clump = 0.65 + 0.7 * value_noise(world_xz * 0.9);
-	float height = blade.x * (0.6 + 0.8 * more.x) * (0.55 + 0.45 * amount) * clump * thinning;
+	float height = blade.x * (0.6 + 0.8 * more.x) * (0.55 + 0.45 * amount) * clump * thinning * (0.5 + 0.5 * grass_edge);
 	debug_height_color = vec3(thinning, (clump - 0.65) / 0.7, amount);
 	// (settings.h, grass_debug 128: every blade as tall as the setting)
 	if ((debug_flags & 128) != 0)
