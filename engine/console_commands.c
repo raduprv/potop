@@ -1223,11 +1223,11 @@ void console_run_command(console_t *console, potop_t *potop, const char *line, c
 		// summed by kind, the largest first (gpu.h)
 		gpu_vram_log(40);
 	}
-	else if (SDL_strncmp(command, "textures ", 9) == 0)
+	else if (SDL_strcmp(command, "textures") == 0 && has_first)
 	{
-		// The models' textures with the text in their path, each with
+		// The models' textures with the word in their path, each with
 		// what it is at ("textures house_details")
-		object_texture_cache_log(&potop->world.objects.textures, command + 9);
+		object_texture_cache_log(&potop->world.objects.textures, first);
 	}
 	else if (SDL_strcmp(command, "textures") == 0)
 	{
