@@ -4954,7 +4954,10 @@ static vec3 add_bent_stalk(plant_t *plant, vec3 base, vec3 direction, float leng
 // The same, its points kept (where its leaves go)
 static vec3 add_traced_stalk(plant_t *plant, vec3 base, vec3 direction, float length, float radius, float bend, branch_t *branch_out)
 {
-	trace_branch(branch_out, base, direction, length, radius, 0.7f, bend, 0.4f, length / 8.0f);
+	// (its top this share of its foot: a herb's given, else 0.7)
+	float taper = plant->herb.given && plant->herb.stalk_taper > 0.0f ? fminf(plant->herb.stalk_taper, 1.0f) : 0.7f;
+
+	trace_branch(branch_out, base, direction, length, radius, taper, bend, 0.4f, length / 8.0f);
 	add_tube(plant, branch_out, 6, radius, MATERIAL_BARK);
 	return branch_out->points[branch_out->count - 1];
 }
@@ -5282,6 +5285,7 @@ static const struct { const char *name; size_t offset; bool whole; } herb_fields
 	{ "stalk_fruit_husks", offsetof(plant_herb_t, stalk_fruit_husks), true },
 	{ "stalk_leaf_spread", offsetof(plant_herb_t, stalk_leaf_spread), false },
 	{ "stalk_leaf_flop", offsetof(plant_herb_t, stalk_leaf_flop), false },
+	{ "stalk_taper", offsetof(plant_herb_t, stalk_taper), false },
 };
 
 bool plant_herb_set(plant_herb_t *herb, const char *key, const char *value)
@@ -5585,13 +5589,23 @@ static void stalk_leaf(plant_t *plant, const plant_herb_t *herb, vec3 at, float 
 	for (int k = 0; k < count; k++)
 	{
 		// (flopping: little arch near its foot, the most near its tip; as
-		// much in all as even, at the 5 steps of before)
+		// much in all as even, at the 5 steps of before. Its heading then
+		// an angle in the upright plane through it, turned down by each
+		// step's bend: on past straight down, curling back under)
 		float share = (float)k / (float)(count - 1);
 		float bend = arch * 5.0f / (float)(count - 1) * ((1.0f - flop) + flop * 2.5f * share * sqrtf(share));
 
 		points[k] = point;
 		point = add(point, scale(heading, size / (float)(count - 1)));
-		heading = normalized(add(heading, v3(0.0f, -bend, 0.0f)));
+		if (flop > 0.0f)
+		{
+			rise -= bend;
+			heading = normalized(add(scale(out, cosf(rise)), v3(0.0f, sinf(rise), 0.0f)));
+		}
+		else
+		{
+			heading = normalized(add(heading, v3(0.0f, -bend, 0.0f)));
+		}
 	}
 	add_folded_strip(&plant->mesh, points, count, across, size * place->aspect, low_normal(add(out, v3(0.0f, 0.3f, 0.0f))), place,
 		fmaxf(herb->leaf_fold, 0.0f));

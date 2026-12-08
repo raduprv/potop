@@ -245,9 +245,14 @@ typedef struct
 	// and arch, give or take (0: much alike, as before .. 1: a third of its
 	// size, 20 degrees, half its arch); stalk_leaf_flop their arch more
 	// towards their tips than their feet (0: even all along .. 1: up stiff
-	// out of the stalk, then over: a maize's, a grass's)
+	// out of the stalk, then over: a maize's, a grass's); flopping, a leaf
+	// bends on past hanging straight down, curling back under (a ram's
+	// horn) when its arch is big enough
 	float stalk_leaf_spread;
 	float stalk_leaf_flop;
+	// The stalks' radius at their tops, a share of it at their feet (0:
+	// 0.7): thin into a head as thin (a maize's tassel)
+	float stalk_taper;
 } plant_herb_t;
 
 #define PLANT_HEAD_CROSSED 0
