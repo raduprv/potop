@@ -810,6 +810,8 @@ void object_texture_cache_destroy(object_texture_cache_t *cache)
 	{
 		gpu_release_texture(cache->changed_old[i]);
 	}
+	SDL_free(cache->changed_old);
+	SDL_free(cache->changed_new);
 	for (int i = 0; i < cache->count; i++)
 	{
 		gpu_release_texture(cache->entries[i].texture);
@@ -884,9 +886,19 @@ static bool entry_make_whole(object_texture_cache_t *cache, object_texture_entry
 	uint8_t *blocks;
 	SDL_GPUTexture *whole;
 
-	if (cache->changed_count >= (int)SDL_arraysize(cache->changed_old))
+	if (cache->changed_count >= cache->changed_capacity)
 	{
-		return false;
+		int capacity = cache->changed_capacity == 0 ? 32 : cache->changed_capacity * 2;
+		SDL_GPUTexture **old_grown = SDL_realloc(cache->changed_old, sizeof(SDL_GPUTexture *) * (size_t)capacity);
+		SDL_GPUTexture **new_grown = old_grown != NULL ? SDL_realloc(cache->changed_new, sizeof(SDL_GPUTexture *) * (size_t)capacity) : NULL;
+
+		cache->changed_old = old_grown != NULL ? old_grown : cache->changed_old;
+		if (new_grown == NULL)
+		{
+			return false;
+		}
+		cache->changed_new = new_grown;
+		cache->changed_capacity = capacity;
 	}
 	for (uint32_t k = 0; k < entry->level_count; k++)
 	{
@@ -1361,6 +1373,54 @@ bool object_texture_cache_take_change(object_texture_cache_t *cache, SDL_GPUText
 		cache->changed_new[i] = cache->changed_new[i + 1];
 	}
 	return true;
+}
+
+SDL_GPUTexture *object_texture_cache_pin(object_texture_cache_t *cache, SDL_GPUTexture *texture)
+{
+	object_texture_entry_t *entry = entry_of(cache, texture);
+
+	if (entry == NULL || entry->pinned)
+	{
+		return texture;
+	}
+	if (entry->blocks_file[0] != '\0' && entry->left_out > texture_cache_levels_left_out(entry->width, entry->height, entry->level_count)
+		&& !entry_make_whole(cache, entry))
+	{
+		SDL_LogWarn(SDL_LOG_CATEGORY_APPLICATION, "Texture '%s' is kept as small as it is now (%u of its levels left out): "
+			"it could not be made whole", entry->path, entry->left_out);
+	}
+	entry->pinned = true;
+	return entry->texture;
+}
+
+void object_texture_cache_log(const object_texture_cache_t *cache, const char *text)
+{
+	int found = 0;
+
+	for (int i = 0; i < cache->count; i++)
+	{
+		const object_texture_entry_t *entry = &cache->entries[i];
+		char wanted[32] = "nothing asks for it";
+
+		if (text[0] != '\0' && SDL_strstr(entry->path, text) == NULL)
+		{
+			continue;
+		}
+		found++;
+		if (entry->blocks_file[0] == '\0')
+		{
+			SDL_Log("  %s: not streamed (no compressed levels of it on the disk)%s", entry->path, entry->pinned ? ", kept by name" : "");
+			continue;
+		}
+		if (entry->wanted != UINT32_MAX)
+		{
+			SDL_snprintf(wanted, sizeof(wanted), "wanted without %u", entry->wanted);
+		}
+		SDL_Log("  %s: %ux%u, %u levels, %u left out now (%ux%u on the GPU), %s, %s", entry->path, entry->width, entry->height,
+			entry->level_count, entry->left_out, SDL_max(entry->width >> entry->left_out, 1u), SDL_max(entry->height >> entry->left_out, 1u),
+			entry->pinned ? "kept by name: never changed" : "streamed", wanted);
+	}
+	SDL_Log("Textures: %d of %d with '%s' in their path", found, cache->count, text);
 }
 
 void object_texture_cache_want_none(object_texture_cache_t *cache)

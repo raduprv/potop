@@ -6670,12 +6670,16 @@ static const object_material_t *plant_material(const objects_t *objects, int typ
 	return material;
 }
 
-SDL_GPUTexture *objects_plant_material_texture(const objects_t *objects, int type, bool cut_out)
+SDL_GPUTexture *objects_plant_material_texture(objects_t *objects, int type, bool cut_out)
 {
 	int model_index;
 	const object_material_t *material = plant_material(objects, type, cut_out, &model_index);
 
-	return material != NULL ? material->texture : NULL;
+	// (the caller keeps the pointer: the texture is never changed for a
+	// larger or a smaller one from now on, and is whole. Made whole just
+	// now, it is another texture: the models are pointed at it by
+	// objects_stream_textures, and the caller gets it)
+	return material != NULL ? object_texture_cache_pin(&objects->textures, material->texture) : NULL;
 }
 
 bool objects_bind_plant_material(const objects_t *objects, SDL_GPURenderPass *pass, int type, bool cut_out, bool camera)

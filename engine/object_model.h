@@ -218,9 +218,10 @@ typedef struct
 	// Textures changed for whole ones outside the stream (asked for by
 	// name while small: object_texture_cache_get), for whoever points the
 	// models at textures to take (object_texture_cache_take_change)
-	SDL_GPUTexture *changed_old[16];
-	SDL_GPUTexture *changed_new[16];
+	SDL_GPUTexture **changed_old;
+	SDL_GPUTexture **changed_new;
 	int changed_count;
+	int changed_capacity;
 } object_texture_cache_t;
 
 void object_texture_cache_initialize(object_texture_cache_t *cache, float anisotropy);
@@ -270,6 +271,15 @@ SDL_GPUTexture *object_texture_upload_kept(const char *name, uint32_t key, const
 // false when there is none left. The caller's as the stream's: everything
 // pointed at the new texture, the old one released
 bool object_texture_cache_take_change(object_texture_cache_t *cache, SDL_GPUTexture **old_out, SDL_GPUTexture **new_out);
+// A texture of the cache's about to be kept outside the models by its
+// pointer (not asked for by name: a model's own, found through it): never
+// changed from now on, and whole; the texture to keep (another, if it had
+// to be made whole: see changed_old), the same if it is not the cache's
+SDL_GPUTexture *object_texture_cache_pin(object_texture_cache_t *cache, SDL_GPUTexture *texture);
+// The entries whose path has text in it, a line each to the log: its size,
+// how many of its levels are left out, what is wanted of it, whether it is
+// streamed or why not (the console's "textures <text>")
+void object_texture_cache_log(const object_texture_cache_t *cache, const char *text);
 void object_texture_cache_want_none(object_texture_cache_t *cache);
 void object_texture_cache_want(object_texture_cache_t *cache, SDL_GPUTexture *texture, uint32_t left_out);
 bool object_texture_cache_whole(object_texture_cache_t *cache, SDL_GPUTexture *texture);
