@@ -387,7 +387,7 @@ static const ui_setting_t ui_settings[] = {
 	HEADING(TAB_RENDER, "Sky occlusion"),
 	{ TAB_RENDER, "render", "sky_occlusion", "Sky occlusion", 0, 0, 0, EFFECT_LIVE, NULL, NULL,
 		"Hollows, the ground under trees and round rocks see less of the sky (worked out once per map, kept with it)", false },
-	{ TAB_RENDER, "render", "sky_occlusion_intensity", "Strength", 0, 1.5f, 0.05f, EFFECT_LIVE, "%.2f", NULL, NULL, false },
+	{ TAB_RENDER, "render", "sky_occlusion_intensity", "Strength", 0, 2.0f, 0.05f, EFFECT_LIVE, "%.2f", NULL, NULL, false },
 	{ TAB_RENDER, "render", "sky_occlusion_directions", "Directions", 0, 0, 0, EFFECT_LIVE, NULL, "16|32|64|128|256",
 		"From how many directions of the sky (more: smoother, slower to work out; Work it out)", false },
 	{ TAB_RENDER, "render", "sky_occlusion_texel_meters", "Detail", 0.1f, 4, 0.05f, EFFECT_LIVE, "%.2f m", NULL,
