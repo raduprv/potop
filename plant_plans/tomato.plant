@@ -142,3 +142,5 @@ fruit_cluster = 3, 7
 fruit_per_branch = 0.1
 fruit_bunch = 1
 fruit_tip = 0.5
+curved_twigs = 1
+twig_arch = 0.2
