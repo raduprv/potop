@@ -89,8 +89,11 @@ vec3 blade_point(float clock, vec3 root, float height, float width, float t, flo
 	across = vec3(facing.x, 0.0, facing.y);
 
 	across = normalize(across - tangent * dot(across, tangent) + vec3(1e-4, 0.0, 0.0));
-	// Narrowing to the tip (the last vertex is the tip itself)
-	float half_width = width * (1.0 - pow(t, 1.4));
+	// Narrowing to the tip (the last vertex is the tip itself): its width
+	// kept most of the way up, 0.96 and 0.7 of it at its two middle
+	// vertices, then the point. Narrowed evenly from its foot a blade was a
+	// triangle, the meadow a field of teeth
+	float half_width = width * (1.0 - t * t * t);
 
 	point += across * side * half_width * 2.0;
 	return point;
