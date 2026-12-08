@@ -246,6 +246,69 @@ SDL_GPUTexture *object_texture_upload(const uint8_t *pixels, int width, int heig
 	return texture;
 }
 
+uint32_t object_texture_packed_key(const uint8_t *packed, size_t packed_size, int width, int height, texture_cache_kind_t kind)
+{
+	uint32_t key = texture_cache_key_int(2, (int32_t)TEXTURE_CACHE_VERSION);
+
+	key = texture_cache_key_int(key, (int32_t)kind);
+	key = texture_cache_key_int(key, width);
+	key = texture_cache_key_int(key, height);
+	return texture_cache_key_bytes(key, packed, packed_size);
+}
+
+SDL_GPUTexture *object_texture_kept(const char *name, uint32_t key, int width, int height)
+{
+	char cache_name[256];
+	uint32_t cached_width = 0;
+	uint32_t cached_height = 0;
+	uint32_t cached_levels = 0;
+	uint8_t *blocks;
+	SDL_GPUTexture *texture = NULL;
+
+	texture_cache_name(name, cache_name, sizeof(cache_name));
+	blocks = texture_cache_load_image(cache_name, key, &cached_width, &cached_height, &cached_levels);
+	if (blocks == NULL)
+	{
+		return NULL;
+	}
+	if (cached_width == (uint32_t)width && cached_height == (uint32_t)height)
+	{
+		texture = texture_cache_create(cached_width, cached_height, 1, cached_levels);
+		if (texture != NULL)
+		{
+			texture_cache_upload_layer(texture, 0, cached_width, cached_height, cached_levels, blocks);
+		}
+	}
+	SDL_free(blocks);
+	return texture;
+}
+
+SDL_GPUTexture *object_texture_upload_kept(const char *name, uint32_t key, const uint8_t *pixels, int width, int height,
+	texture_cache_kind_t kind)
+{
+	// (a size in whole blocks only; the rest goes up as it is)
+	if (width >= 4 && height >= 4 && width % 4 == 0 && height % 4 == 0)
+	{
+		uint32_t levels = texture_cache_level_count((uint32_t)width, (uint32_t)height);
+		uint8_t *blocks = SDL_malloc(texture_cache_layer_bytes((uint32_t)width, (uint32_t)height, levels));
+		SDL_GPUTexture *texture = blocks != NULL ? texture_cache_create((uint32_t)width, (uint32_t)height, 1, levels) : NULL;
+
+		if (texture != NULL)
+		{
+			char cache_name[256];
+
+			texture_cache_name(name, cache_name, sizeof(cache_name));
+			texture_cache_encode_layer(pixels, (uint32_t)width, (uint32_t)height, levels, kind, blocks);
+			texture_cache_save(cache_name, key, (uint32_t)width, (uint32_t)height, 1, levels, blocks);
+			texture_cache_upload_layer(texture, 0, (uint32_t)width, (uint32_t)height, levels, blocks);
+			SDL_free(blocks);
+			return texture;
+		}
+		SDL_free(blocks);
+	}
+	return object_texture_upload(pixels, width, height);
+}
+
 // Gives the transparent pixels of a cut out texture the color of their
 // opaque neighbors. They are never seen at full size, but mipmapping
 // averages them in: with their usual black, leaves and reeds grow dark
@@ -1305,6 +1368,10 @@ static bool load_pobj(object_model_t *model, const char *relative_path, object_t
 		int height = 4;
 		char key[OBJECT_MODEL_NAME_LENGTH + 128];
 		SDL_GPUTexture *texture;
+		// (its color packed in the file: object_texture_kept)
+		bool packed = false;
+		uint32_t packed_key = 0;
+		texture_cache_kind_t packed_kind = TEXTURE_CACHE_COLOR;
 
 		if ((size_t)source->index_offset + source->index_count > header->index_count)
 		{
@@ -1412,6 +1479,27 @@ static bool load_pobj(object_model_t *model, const char *relative_path, object_t
 
 			width = (int)info->width;
 			height = (int)info->height;
+			// Made before of the same packed bytes, with the same factor
+			// and cut: from the cache, compressed, not unpacked at all
+			packed_kind = material->alpha_tested ? TEXTURE_CACHE_COLOR_CUT_OUT : TEXTURE_CACHE_COLOR;
+			packed_key = object_texture_packed_key(texture_data[texture_index], (size_t)info->compressed_size, width, height, packed_kind);
+			for (int k = 0; k < 4; k++)
+			{
+				packed_key = texture_cache_key_float(packed_key, source->base_color[k]);
+			}
+			packed_key = texture_cache_key_float(packed_key, material->alpha_tested ? source->alpha_cutoff : -1.0f);
+			packed = true;
+			SDL_snprintf(key, sizeof(key), "%s#%u", relative_path, m);
+			texture = object_texture_kept(key, packed_key, width, height);
+			if (texture != NULL)
+			{
+				material->texture = cache_add(cache, key, texture);
+				if (material->texture == NULL)
+				{
+					FAIL("Model '%s' material %u: no texture", relative_path, m);
+				}
+				goto shading_maps;
+			}
 			pixels = SDL_malloc((size_t)size);
 			if (pixels == NULL || width <= 0 || height <= 0
 				|| mz_uncompress(pixels, &size, texture_data[texture_index], (mz_ulong)info->compressed_size) != MZ_OK
@@ -1452,9 +1540,10 @@ static bool load_pobj(object_model_t *model, const char *relative_path, object_t
 		{
 			object_texture_bleed_transparent_colors(pixels, width, height);
 		}
-		texture = object_texture_upload(pixels, width, height);
-		SDL_free(pixels);
 		SDL_snprintf(key, sizeof(key), "%s#%u", relative_path, m);
+		texture = packed ? object_texture_upload_kept(key, packed_key, pixels, width, height, packed_kind)
+			: object_texture_upload(pixels, width, height);
+		SDL_free(pixels);
 		material->texture = texture != NULL ? cache_add(cache, key, texture) : NULL;
 		if (material->texture == NULL)
 		{
@@ -1483,17 +1572,28 @@ static bool load_pobj(object_model_t *model, const char *relative_path, object_t
 				}
 				if (index >= 0 && (uint32_t)index < header->texture_count)
 				{
+					// (a normal renormalized at every level, the values
+					// averaged as they are, the emissive a color)
+					const texture_cache_kind_t kinds[3] = { TEXTURE_CACHE_NORMAL, TEXTURE_CACHE_DATA, TEXTURE_CACHE_COLOR };
 					const object_file_texture_t *info = textures[index];
-					mz_ulong size = (mz_ulong)info->width * (mz_ulong)info->height * 4u;
-					uint8_t *map_pixels = SDL_malloc((size_t)size);
+					uint32_t map_key = object_texture_packed_key(texture_data[index], (size_t)info->compressed_size, (int)info->width,
+						(int)info->height, kinds[map]);
 
-					if (map_pixels != NULL && info->width > 0 && info->height > 0
-						&& mz_uncompress(map_pixels, &size, texture_data[index], (mz_ulong)info->compressed_size) == MZ_OK
-						&& size == (mz_ulong)info->width * (mz_ulong)info->height * 4u)
+					SDL_snprintf(key, sizeof(key), "%s#%u.%d", relative_path, m, map + 1);
+					made = info->width > 0 && info->height > 0 ? object_texture_kept(key, map_key, (int)info->width, (int)info->height) : NULL;
+					if (made == NULL)
 					{
-						made = object_texture_upload(map_pixels, (int)info->width, (int)info->height);
+						mz_ulong size = (mz_ulong)info->width * (mz_ulong)info->height * 4u;
+						uint8_t *map_pixels = SDL_malloc((size_t)size);
+
+						if (map_pixels != NULL && info->width > 0 && info->height > 0
+							&& mz_uncompress(map_pixels, &size, texture_data[index], (mz_ulong)info->compressed_size) == MZ_OK
+							&& size == (mz_ulong)info->width * (mz_ulong)info->height * 4u)
+						{
+							made = object_texture_upload_kept(key, map_key, map_pixels, (int)info->width, (int)info->height, kinds[map]);
+						}
+						SDL_free(map_pixels);
 					}
-					SDL_free(map_pixels);
 				}
 				else if (map == 1)
 				{

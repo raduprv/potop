@@ -20,6 +20,7 @@
 #include "gpu.h"
 #include "math3d.h"
 #include "object_format.h"
+#include "texture_cache.h"
 
 #define OBJECT_MODEL_MAX_MATERIALS 16
 // object.frag's samplers (objects and actors): the shadow maps (0, 1), the
@@ -202,6 +203,21 @@ void object_texture_cache_destroy(object_texture_cache_t *cache);
 // RGBA8 texture of the pixels (NULL if the GPU refuses)
 void object_texture_bleed_transparent_colors(uint8_t *pixels, int width, int height);
 SDL_GPUTexture *object_texture_upload(const uint8_t *pixels, int width, int height);
+
+// A texture whose pixels come packed inside a model's or an actor's file
+// (zlib'd RGBA8), kept like the ones of files of their own: compressed
+// (BC7) with its levels in data/cache/textures (texture_cache.h), a quarter
+// of the memory of the RGBA8 it would go up as, and next time neither
+// unpacked nor worked on. The key: of the packed bytes, its size and kind
+// (and with texture_cache_key_* whatever else changes the pixels made of
+// them); name: the file's path and which of its textures. _kept: from the
+// cache, NULL if it is not there (made then, and given to _upload_kept:
+// compressed and saved, or as object_texture_upload where its size is not
+// in whole blocks)
+uint32_t object_texture_packed_key(const uint8_t *packed, size_t packed_size, int width, int height, texture_cache_kind_t kind);
+SDL_GPUTexture *object_texture_kept(const char *name, uint32_t key, int width, int height);
+SDL_GPUTexture *object_texture_upload_kept(const char *name, uint32_t key, const uint8_t *pixels, int width, int height,
+	texture_cache_kind_t kind);
 
 // Loads a model from the data directory; its textures come from the cache
 // (loaded on first use). Returns false (after logging why) if anything is

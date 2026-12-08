@@ -284,31 +284,54 @@ static bool fail(actor_model_t *model, const char *relative_path, const char *re
 	return false;
 }
 
-// One of the shading maps (as it is: no bleeding, no cut out); NULL if it
-// does not unpack
-static SDL_GPUTexture *upload_map(const uint8_t *compressed, size_t compressed_size, int width, int height)
+// One of the shading maps (as it is: no bleeding, no cut out; map: 0 the
+// normals, 1 occlusion, roughness and metal, 2 the emissive), compressed
+// and kept (object_texture_kept); NULL if it does not unpack
+static SDL_GPUTexture *upload_map(const char *relative_path, int map, const uint8_t *compressed, size_t compressed_size, int width, int height)
 {
+	const texture_cache_kind_t kinds[3] = { TEXTURE_CACHE_NORMAL, TEXTURE_CACHE_DATA, TEXTURE_CACHE_COLOR };
 	mz_ulong size = (mz_ulong)width * (mz_ulong)height * 4u;
-	uint8_t *pixels = SDL_malloc(size);
-	SDL_GPUTexture *texture = NULL;
+	uint32_t key = object_texture_packed_key(compressed, compressed_size, width, height, kinds[map]);
+	char name[512];
+	uint8_t *pixels;
+	SDL_GPUTexture *texture;
 
+	SDL_snprintf(name, sizeof(name), "%s#0.%d", relative_path, map + 1);
+	texture = width > 0 && height > 0 ? object_texture_kept(name, key, width, height) : NULL;
+	if (texture != NULL)
+	{
+		return texture;
+	}
+	pixels = SDL_malloc(size);
 	if (pixels == NULL)
 	{
 		return NULL;
 	}
 	if (mz_uncompress(pixels, &size, compressed, (mz_ulong)compressed_size) == MZ_OK && size == (mz_ulong)width * (mz_ulong)height * 4u)
 	{
-		texture = object_texture_upload(pixels, width, height);
+		texture = object_texture_upload_kept(name, key, pixels, width, height, kinds[map]);
 	}
 	SDL_free(pixels);
 	return texture;
 }
 
-static bool upload_texture(actor_model_t *model, const uint8_t *compressed, size_t compressed_size, int width, int height)
+static bool upload_texture(actor_model_t *model, const char *relative_path, const uint8_t *compressed, size_t compressed_size, int width,
+	int height)
 {
+	texture_cache_kind_t kind = model->alpha_tested ? TEXTURE_CACHE_COLOR_CUT_OUT : TEXTURE_CACHE_COLOR;
 	mz_ulong size = (mz_ulong)width * (mz_ulong)height * 4u;
-	uint8_t *pixels = SDL_malloc(size);
+	uint32_t key = object_texture_packed_key(compressed, compressed_size, width, height, kind);
+	char name[512];
+	uint8_t *pixels;
 
+	// Made before of the same packed bytes: from the cache, not unpacked
+	SDL_snprintf(name, sizeof(name), "%s#0", relative_path);
+	model->texture = width > 0 && height > 0 ? object_texture_kept(name, key, width, height) : NULL;
+	if (model->texture != NULL)
+	{
+		return true;
+	}
+	pixels = SDL_malloc(size);
 	if (pixels == NULL)
 	{
 		return false;
@@ -322,7 +345,7 @@ static bool upload_texture(actor_model_t *model, const uint8_t *compressed, size
 	{
 		object_texture_bleed_transparent_colors(pixels, width, height);
 	}
-	model->texture = object_texture_upload(pixels, width, height);
+	model->texture = object_texture_upload_kept(name, key, pixels, width, height, kind);
 	SDL_free(pixels);
 	return model->texture != NULL;
 }
@@ -478,7 +501,7 @@ bool actor_model_load(actor_model_t *model, const char *relative_path)
 	// Texture
 	model->alpha_tested = (header->texture_flags & ACTOR_TEXTURE_ALPHA_TESTED) != 0;
 	texture_data = take(&cursor, header->texture_compressed_size);
-	if (texture_data == NULL || !upload_texture(model, texture_data, header->texture_compressed_size, (int)header->texture_width,
+	if (texture_data == NULL || !upload_texture(model, relative_path, texture_data, header->texture_compressed_size, (int)header->texture_width,
 			(int)header->texture_height))
 	{
 		SDL_free(file_data);
@@ -508,7 +531,7 @@ bool actor_model_load(actor_model_t *model, const char *relative_path)
 				SDL_free(file_data);
 				return fail(model, relative_path, "the file ends inside its shading maps");
 			}
-			*targets[map] = upload_map(data, sizes[map], (int)header->texture_width, (int)header->texture_height);
+			*targets[map] = upload_map(relative_path, map, data, sizes[map], (int)header->texture_width, (int)header->texture_height);
 			model->shaded = model->shaded || *targets[map] != NULL;
 		}
 		if (header->version >= 2 && (header->extra_flags & ACTOR_FILE_HAS_TANGENTS) != 0)
