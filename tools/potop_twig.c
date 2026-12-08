@@ -25,6 +25,9 @@
 //   tomato_leaf  a tomato's compound leaf: a big leaflet at its tip, three
 //            pairs up its stalk, pointed, deeply lobed and toothed,
 //            puckered; tiny ones between the pairs
+//   tomato_skin, tomato_skin_orange, tomato_skin_green  a tomato's skin for
+//            the round fruit (as berry_skin): ripe red, turning, green;
+//            the calyx's green star at the stalk
 //   corn_tassel  a maize plant's tassel (its top): a spike up the middle,
 //            thin branches out of its foot arching over, pale straw
 //            spikelets along them all (half again as tall as wide; no stem
@@ -2069,6 +2072,65 @@ static void draw_berry_skin(canvas_t *canvas, random_t *random)
 				value = mixf(value, calyx_light[k] * 0.9f, smooth_step(0.035f, 0.02f, v));
 				// (the crown)
 				value = mixf(value, mixf(calyx_dark[k], calyx_light[k], point * smooth_step(crown_edge, 1.0f, v) * 0.9f), crown);
+				pixel[k] = value;
+			}
+			pixel[3] = 1.0f;
+		}
+	}
+}
+
+static float wrapped_noise(float u, float down, float frequency, float seed, int octaves);
+
+// A tomato's skin for the round fruit, as the berry skin (its top at the
+// stalk, its bottom at the foot, tiling across), by how ripe (0: green,
+// 0.5: turning orange, 1: red): smooth and even, a faint marbling, a little
+// lighter in streaks down from the stalk (the shoulders' ribs), greener
+// round the stalk the less ripe; at the top the calyx, a green star of
+// five or six pointed sepals lying on it, the very top row the stalk's
+// green; a small pale dot at the foot
+static void draw_tomato_skin(canvas_t *canvas, random_t *random, float ripeness)
+{
+	const float red[3] = { 0.78f, 0.1f, 0.05f };
+	const float orange[3] = { 0.92f, 0.45f, 0.1f };
+	const float green[3] = { 0.42f, 0.62f, 0.2f };
+	const float sepal_dark[3] = { 0.16f, 0.3f, 0.08f };
+	const float sepal_light[3] = { 0.34f, 0.52f, 0.18f };
+	float seed = random_range(random, 0.0f, 100.0f);
+	int sepals = 5 + (int)(random_float(random) * 2.0f);
+	float sepal_turn = random_float(random);
+	int width = canvas->width;
+	int height = canvas->height;
+
+	for (int y = 0; y < height; y++)
+	{
+		for (int x = 0; x < width; x++)
+		{
+			float u = ((float)x + 0.5f) / (float)width;
+			float v = ((float)y + 0.5f) / (float)height;
+			float marble = wrapped_noise(u, v * 2.0f, 2.5f, seed, 3);
+			float ribs = 0.5f + 0.5f * cosf((u + sepal_turn * 0.3f) * (float)sepals * 2.0f * PI_F);
+			// (the sepals: a star round the top, each a point reaching down
+			// to about a fifth of the way)
+			float sepal_wave = powf(fabsf(cosf((u + sepal_turn) * (float)sepals * PI_F)), 6.0f);
+			float sepal_reach = 0.04f + 0.17f * sepal_wave;
+			float sepal = 1.0f - smooth_step(sepal_reach - 0.01f, sepal_reach + 0.005f, v);
+			// (green round the stalk, wider the less ripe)
+			float shoulder = smooth_step(0.15f + 0.6f * (1.0f - ripeness), 0.0f, v) * (1.0f - ripeness * 0.85f);
+			float *pixel = &canvas->pixels[((size_t)y * (size_t)width + (size_t)x) * 4];
+
+			for (int k = 0; k < 3; k++)
+			{
+				float body = ripeness < 0.5f ? mixf(green[k], orange[k], ripeness * 2.0f) : mixf(orange[k], red[k], (ripeness - 0.5f) * 2.0f);
+				float value = body * (0.94f + 0.12f * marble);
+
+				value = mixf(value, green[k], clampf(shoulder, 0.0f, 1.0f));
+				value *= 1.0f + 0.08f * ribs * smooth_step(0.5f, 0.05f, v);
+				// (a little paler at the foot, the dot of the dry flower)
+				value = mixf(value, value * 1.25f + 0.05f, smooth_step(0.97f, 1.0f, v) * 0.6f);
+				value = mixf(value, mixf(sepal_dark[k], sepal_light[k], 0.4f + 0.6f * sepal_wave * (1.0f - v * 3.0f)), sepal);
+				// (the very top row the stalk's green: the grower colors
+				// the stalk from it)
+				value = mixf(value, sepal_light[k], smooth_step(0.03f, 0.015f, v));
 				pixel[k] = value;
 			}
 			pixel[3] = 1.0f;
@@ -4639,12 +4701,12 @@ int main(int argument_count, char **arguments)
 	}
 	if (kind == NULL || path == NULL || width < 16 || width > 4096)
 	{
-		fprintf(stderr, "Usage: potop_twig [--width W] [--seed N] pine|pine_brush|pine_rosette|pine_needles|spruce|juniper|juniper_spread|juniper_awl|bald_cypress|thuja|cranberry|cranberry_leaves|blueberry_leaves|berry_skin|blueberry_skin|fern|fern_lobed|corn_leaf|corn_cob|corn_ear|corn_tassel|tomato_leaf OUT.png\n");
+		fprintf(stderr, "Usage: potop_twig [--width W] [--seed N] pine|pine_brush|pine_rosette|pine_needles|spruce|juniper|juniper_spread|juniper_awl|bald_cypress|thuja|cranberry|cranberry_leaves|blueberry_leaves|berry_skin|blueberry_skin|fern|fern_lobed|corn_leaf|corn_cob|corn_ear|corn_tassel|tomato_leaf|tomato_skin|tomato_skin_orange|tomato_skin_green OUT.png\n");
 		return 1;
 	}
 	// (as tall as the kind's twig is: the pine's branch tip square,
 	// the juniper's twig twice as tall as wide)
-	canvas.tall = strcmp(kind, "corn_leaf") == 0 ? 6.0f : strcmp(kind, "corn_cob") == 0 || strcmp(kind, "corn_ear") == 0 ? 3.0f : strcmp(kind, "corn_tassel") == 0 ? 1.5f : strcmp(kind, "tomato_leaf") == 0 ? 1.6f : strcmp(kind, "pine") == 0 ? 1.75f : (strcmp(kind, "pine_needles") == 0 ? 4.5f : (strcmp(kind, "berry_skin") == 0 || strcmp(kind, "blueberry_skin") == 0 ? 0.5f : 2.0f));
+	canvas.tall = strcmp(kind, "corn_leaf") == 0 ? 6.0f : strcmp(kind, "corn_cob") == 0 || strcmp(kind, "corn_ear") == 0 ? 3.0f : strcmp(kind, "corn_tassel") == 0 ? 1.5f : strcmp(kind, "tomato_leaf") == 0 ? 1.6f : strcmp(kind, "pine") == 0 ? 1.75f : (strcmp(kind, "pine_needles") == 0 ? 4.5f : (strcmp(kind, "berry_skin") == 0 || strcmp(kind, "blueberry_skin") == 0 || strncmp(kind, "tomato_skin", 11) == 0 ? 0.5f : 2.0f));
 	canvas.width = width * SUPERSAMPLE;
 	canvas.height = (int)lroundf((float)width * canvas.tall) * SUPERSAMPLE;
 	canvas.scale = (float)canvas.width;
@@ -4731,6 +4793,10 @@ int main(int argument_count, char **arguments)
 	{
 		draw_corn_cob(&canvas, &random, true);
 	}
+	else if (strcmp(kind, "tomato_skin") == 0 || strcmp(kind, "tomato_skin_orange") == 0 || strcmp(kind, "tomato_skin_green") == 0)
+	{
+		draw_tomato_skin(&canvas, &random, strcmp(kind, "tomato_skin") == 0 ? 1.0f : (strcmp(kind, "tomato_skin_orange") == 0 ? 0.5f : 0.0f));
+	}
 	else if (strcmp(kind, "tomato_leaf") == 0)
 	{
 		draw_tomato_leaf(&canvas, &random);
@@ -4741,7 +4807,7 @@ int main(int argument_count, char **arguments)
 	}
 	else
 	{
-		fprintf(stderr, "potop_twig: no kind '%s' (pine, pine_brush, pine_rosette, pine_needles, spruce, juniper, juniper_spread, juniper_awl, bald_cypress, thuja, cranberry, cranberry_leaves, blueberry_leaves, berry_skin, blueberry_skin, fern, fern_lobed, corn_leaf, corn_cob, corn_ear, corn_tassel, tomato_leaf)\n", kind);
+		fprintf(stderr, "potop_twig: no kind '%s' (pine, pine_brush, pine_rosette, pine_needles, spruce, juniper, juniper_spread, juniper_awl, bald_cypress, thuja, cranberry, cranberry_leaves, blueberry_leaves, berry_skin, blueberry_skin, fern, fern_lobed, corn_leaf, corn_cob, corn_ear, corn_tassel, tomato_leaf, tomato_skin, tomato_skin_orange, tomato_skin_green)\n", kind);
 		free(canvas.pixels);
 		return 1;
 	}
