@@ -89,6 +89,8 @@ static const setting_field_t setting_fields[] =
 	FIELD("render", "texture_size", SETTING_INT, render.texture_size),
 	FIELD("render", "anisotropy", SETTING_FLOAT, render.anisotropy),
 	FIELD("render", "object_texture_halvings", SETTING_INT, render.object_texture_halvings),
+	FIELD("render", "texture_streaming", SETTING_BOOL, render.texture_streaming),
+	FIELD("render", "texture_full_meters", SETTING_FLOAT, render.texture_full_meters),
 	FIELD("render", "normal_strength", SETTING_FLOAT, render.normal_strength),
 	FIELD("render", "snow_height_fraction", SETTING_FLOAT, render.snow_height_fraction),
 	FIELD("render", "snow_aspect_shift", SETTING_FLOAT, render.snow_aspect_shift),
@@ -526,6 +528,8 @@ void settings_set_defaults(settings_t *settings)
 	settings->render.texture_size = 512;
 	settings->render.anisotropy = 8.0f;
 	settings->render.object_texture_halvings = 0;
+	settings->render.texture_streaming = true;
+	settings->render.texture_full_meters = 12.0f;
 	settings->render.normal_strength = 2.0f;
 	settings->render.snow_height_fraction = 0.82f;
 	settings->render.snow_aspect_shift = 0.12f;

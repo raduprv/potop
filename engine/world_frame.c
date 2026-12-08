@@ -262,5 +262,7 @@ void world_end_frame(world_t *world, const camera_t *camera, float seconds, bool
 	// frames, as baking waits for the GPU)
 	objects_update_impostors(&world->objects);
 	objects_update_thumbnails(&world->objects);
+	// Their textures' larger levels, as what is near wants them
+	objects_stream_textures(&world->objects);
 	trace_mark("physics drawn between steps, impostors");
 }

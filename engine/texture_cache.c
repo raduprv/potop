@@ -608,6 +608,12 @@ void texture_cache_layer_smallest(const uint8_t *blocks, uint32_t width, uint32_
 void texture_cache_upload_layer(SDL_GPUTexture *texture, uint32_t layer, uint32_t width, uint32_t height, uint32_t level_count,
 	const uint8_t *blocks)
 {
+	texture_cache_upload_levels(texture, layer, 0, width, height, level_count, blocks);
+}
+
+void texture_cache_upload_levels(SDL_GPUTexture *texture, uint32_t layer, uint32_t first_level, uint32_t width, uint32_t height,
+	uint32_t level_count, const uint8_t *blocks)
+{
 	bool native = bc7_native();
 	uint8_t *decoded = native ? NULL : SDL_malloc((size_t)width * height * 4);
 	size_t offset = 0;
@@ -625,7 +631,7 @@ void texture_cache_upload_layer(SDL_GPUTexture *texture, uint32_t layer, uint32_
 
 		if (native)
 		{
-			gpu_upload_texture(texture, k, layer, 0, 0, level_width, level_height, blocks + offset, bytes);
+			gpu_upload_texture(texture, first_level + k, layer, 0, 0, level_width, level_height, blocks + offset, bytes);
 		}
 		else
 		{
@@ -647,7 +653,7 @@ void texture_cache_upload_layer(SDL_GPUTexture *texture, uint32_t layer, uint32_
 					}
 				}
 			}
-			gpu_upload_texture(texture, k, layer, 0, 0, level_width, level_height, decoded, (size_t)level_width * level_height * 4);
+			gpu_upload_texture(texture, first_level + k, layer, 0, 0, level_width, level_height, decoded, (size_t)level_width * level_height * 4);
 		}
 		offset += bytes;
 	}
@@ -681,12 +687,43 @@ uint32_t texture_cache_levels_left_out(uint32_t width, uint32_t height, uint32_t
 	return left_out;
 }
 
+uint32_t texture_cache_levels_most_left_out(uint32_t width, uint32_t height, uint32_t level_count)
+{
+	uint32_t least = texture_cache_levels_left_out(width, height, level_count);
+	uint32_t most = least;
+
+	for (uint32_t k = least + 1; k < level_count; k++)
+	{
+		if (SDL_min(width >> k, height >> k) < TEXTURE_CACHE_LEAST_HALVED_SIDE)
+		{
+			break;
+		}
+		if ((width >> k) % 4 == 0 && (height >> k) % 4 == 0)
+		{
+			most = k;
+		}
+	}
+	return most;
+}
+
+void texture_cache_image_file(const char *name, char *relative_path_out, size_t relative_path_out_size, uint32_t *blocks_offset_out)
+{
+	SDL_snprintf(relative_path_out, relative_path_out_size, "cache/textures/%s.ptx", name);
+	*blocks_offset_out = (uint32_t)sizeof(texture_cache_header_t);
+}
+
 SDL_GPUTexture *texture_cache_create_image(const uint8_t *blocks, uint32_t width, uint32_t height, uint32_t level_count)
 {
-	uint32_t left_out = texture_cache_levels_left_out(width, height, level_count);
+	return texture_cache_create_image_without(blocks, width, height, level_count, texture_cache_levels_left_out(width, height, level_count));
+}
+
+SDL_GPUTexture *texture_cache_create_image_without(const uint8_t *blocks, uint32_t width, uint32_t height, uint32_t level_count,
+	uint32_t left_out)
+{
 	size_t offset = 0;
 	SDL_GPUTexture *texture;
 
+	left_out = SDL_min(left_out, level_count > 0 ? level_count - 1 : 0u);
 	for (uint32_t k = 0; k < left_out; k++)
 	{
 		offset += texture_cache_level_bytes(SDL_max(width >> k, 1u), SDL_max(height >> k, 1u));

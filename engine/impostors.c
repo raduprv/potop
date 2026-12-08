@@ -747,7 +747,7 @@ static uint8_t *atlas_blocks(const object_model_t *model, const picture_layout_t
 }
 
 bool impostor_make(impostor_baker_t *baker, impostor_t *impostor, const object_model_t *model, const object_texture_cache_t *textures,
-	float month)
+	float month, bool may_bake)
 {
 	uint64_t start = SDL_GetPerformanceCounter();
 	uint8_t *atlases;
@@ -769,6 +769,13 @@ bool impostor_make(impostor_baker_t *baker, impostor_t *impostor, const object_m
 	key = cache_key(model, textures, &layout);
 	cache_path(model, path, sizeof(path));
 	from_cache = cache_load(path, key, &layout, atlases, impostor->sphere);
+	if (!from_cache && !may_bake)
+	{
+		// (its pictures would be of its textures' small levels)
+		baker->held_back++;
+		SDL_free(atlases);
+		return false;
+	}
 	if (!from_cache)
 	{
 		bounding_sphere(model, impostor->sphere);

@@ -1217,6 +1217,20 @@ void console_run_command(console_t *console, potop_t *potop, const char *line, c
 			(double)potop->world.physics.pretend_busy_milliseconds, (double)potop->world.physics.walker_margin,
 			potop->world.physics.walker_plane_count, potop->world.physics.walker_moves_from_cache);
 	}
+	else if (SDL_strcmp(command, "textures") == 0)
+	{
+		// The models' textures' streaming: how many, how many of them
+		// whole, the memory they take against what they would whole
+		int streamed = 0;
+		int whole = 0;
+		double megabytes = 0.0;
+		double whole_megabytes = 0.0;
+
+		object_texture_cache_stream_statistics(&potop->world.objects.textures, &streamed, &whole, &megabytes, &whole_megabytes);
+		SDL_Log("Textures: %d of the models' %d are streamed, %d of them whole now; %.0f MB on the GPU of %.0f MB whole (streaming %s, whole within %.0f m)",
+			streamed, potop->world.objects.textures.count, whole, megabytes, whole_megabytes,
+			potop->world.objects.textures.streaming ? "on" : "off", (double)potop->world.objects.texture_full_meters);
+	}
 	else if (SDL_strcmp(command, "farshadow") == 0)
 	{
 		// The far shadow map's draws written to the log, in the order they

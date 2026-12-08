@@ -666,6 +666,8 @@ bool objects_create(objects_t *objects, const terrain_t *terrain, const settings
 	// (before any texture of theirs is loaded)
 	texture_cache_set_halvings(settings->render.object_texture_halvings);
 	object_texture_cache_initialize(&objects->textures, settings->render.anisotropy);
+	objects->textures.streaming = settings->render.texture_streaming;
+	objects->texture_full_meters = settings->render.texture_full_meters;
 	object_types_load(&objects->types);
 	trace_mark("objects.ini");
 	load_models(objects);
@@ -979,6 +981,129 @@ static bool build_impostor_arrays(objects_t *objects)
 	return ok;
 }
 
+// Whether every texture of a model has all its levels (object_model.h's
+// streaming): a picture baked of it is of the textures themselves
+static bool model_textures_whole(objects_t *objects, int m)
+{
+	const object_model_t *model = &objects->models[m];
+
+	for (int k = 0; k < model->material_count; k++)
+	{
+		const object_material_t *material = &model->materials[k];
+		SDL_GPUTexture *textures[4] = { material->texture, material->normal_texture, material->orm_texture, material->emissive_texture };
+
+		for (int t = 0; t < 4; t++)
+		{
+			if (textures[t] != NULL && !object_texture_cache_whole(&objects->textures, textures[t]))
+			{
+				return false;
+			}
+		}
+	}
+	return true;
+}
+
+// A model's textures wanted whole, or no longer, for reason (1 its
+// impostor, 2 its thumbnail; 4: bound for someone else's drawing since the
+// wants were last told, objects_bind_plant_material; 0: the table only
+// made as long as the models)
+static void want_model_whole(objects_t *objects, int m, uint8_t reason, bool wanted)
+{
+	if (objects->textures_whole_wanted_capacity < objects->model_count)
+	{
+		uint8_t *grown = SDL_realloc(objects->textures_whole_wanted, (size_t)objects->model_count);
+
+		if (grown == NULL)
+		{
+			return;
+		}
+		SDL_memset(grown + objects->textures_whole_wanted_capacity, 0, (size_t)(objects->model_count - objects->textures_whole_wanted_capacity));
+		objects->textures_whole_wanted = grown;
+		objects->textures_whole_wanted_capacity = objects->model_count;
+	}
+	if (wanted)
+	{
+		objects->textures_whole_wanted[m] |= reason;
+	}
+	else
+	{
+		objects->textures_whole_wanted[m] &= (uint8_t)~reason;
+	}
+}
+
+// The wants are told again every this many frames (a few thousand lookups)
+#define TEXTURE_WANT_FRAMES 8
+
+void objects_stream_textures(objects_t *objects)
+{
+	double seconds = (double)SDL_GetTicksNS() * 1e-9;
+	SDL_GPUTexture *old_texture = NULL;
+	SDL_GPUTexture *new_texture = NULL;
+
+	if (gpu.device == NULL || gpu.command_buffer != NULL || objects->model_count <= 0)
+	{
+		return;
+	}
+	want_model_whole(objects, 0, 0u, false);
+	if (++objects->texture_want_frames >= TEXTURE_WANT_FRAMES)
+	{
+		float full = SDL_max(objects->texture_full_meters, 1.0f);
+		// (nothing measured, no grid: all of them whole, as without
+		// streaming)
+		bool measured = objects->model_distance_measured && objects->model_distance != NULL;
+
+		objects->texture_want_frames = 0;
+		object_texture_cache_want_none(&objects->textures);
+		for (int m = 0; m < objects->model_count; m++)
+		{
+			const object_model_t *model = &objects->models[m];
+			float distance = measured && m < objects->model_distance_capacity ? objects->model_distance[m] : 0.0f;
+			uint32_t left_out = 0;
+
+			// (the loose ones are in no cell: taken for near; so is one a
+			// picture waits for)
+			if (objects->loose_valid && objects->loose_models != NULL && m < objects->loose_model_count && objects->loose_models[m] != 0)
+			{
+				distance = 0.0f;
+			}
+			if (m < objects->textures_whole_wanted_capacity && objects->textures_whole_wanted[m] != 0)
+			{
+				distance = 0.0f;
+				// (bound elsewhere: told again each frame it is)
+				objects->textures_whole_wanted[m] &= (uint8_t)~4u;
+			}
+			if (distance == FLT_MAX)
+			{
+				continue;
+			}
+			if (distance > full)
+			{
+				left_out = (uint32_t)SDL_min(SDL_floorf(SDL_log(distance / full) / SDL_log(2.0f)), 15.0f);
+			}
+			for (int k = 0; k < model->material_count; k++)
+			{
+				const object_material_t *material = &model->materials[k];
+
+				object_texture_cache_want(&objects->textures, material->texture, left_out);
+				object_texture_cache_want(&objects->textures, material->normal_texture, left_out);
+				object_texture_cache_want(&objects->textures, material->orm_texture, left_out);
+				object_texture_cache_want(&objects->textures, material->emissive_texture, left_out);
+			}
+		}
+	}
+	if (object_texture_cache_stream(&objects->textures, seconds, &old_texture, &new_texture))
+	{
+		for (int m = 0; m < objects->model_count; m++)
+		{
+			for (int k = 0; k < objects->models[m].material_count; k++)
+			{
+				swap_material_texture(&objects->models[m].materials[k], old_texture, new_texture);
+			}
+		}
+		SDL_ReleaseGPUTexture(gpu.device, old_texture);
+	}
+}
+
 void objects_update_impostors(objects_t *objects)
 {
 	bool changed = false;
@@ -1025,10 +1150,29 @@ void objects_update_impostors(objects_t *objects)
 		held = impostor->albedo_blocks != NULL || impostor->in_array;
 		if (wanted && !held)
 		{
-			if (impostor_make(&objects->impostor_baker, impostor, &objects->models[m], &objects->textures, objects->month))
+			// Baked only of textures that are whole (streamed, they may
+			// be small now): from the cache if it is there, else its
+			// textures are asked for whole and it waits for them
+			bool whole = model_textures_whole(objects, m);
+			bool waiting = m < objects->textures_whole_wanted_capacity && (objects->textures_whole_wanted[m] & 1u) != 0;
+			int held_back_before = objects->impostor_baker.held_back;
+
+			if (waiting && !whole)
+			{
+				objects->impostors_pending = true;
+				continue;
+			}
+			if (impostor_make(&objects->impostor_baker, impostor, &objects->models[m], &objects->textures, objects->month, whole))
 			{
 				made++;
 			}
+			else if (objects->impostor_baker.held_back != held_back_before)
+			{
+				want_model_whole(objects, m, 1u, true);
+				objects->impostors_pending = true;
+				continue;
+			}
+			want_model_whole(objects, m, 1u, false);
 			changed = true;
 		}
 		else if (!wanted && held)
@@ -1089,8 +1233,16 @@ void objects_update_thumbnails(objects_t *objects)
 	}
 	while (objects->thumbnails_made < objects->model_count && made < THUMBNAILS_PER_FRAME)
 	{
-		int m = objects->thumbnails_made++;
+		int m = objects->thumbnails_made;
 
+		// (of its textures whole: asked for, and it waits for them)
+		if (objects->thumbnails[m] == NULL && objects->models[m].vertex_buffer != NULL && !model_textures_whole(objects, m))
+		{
+			want_model_whole(objects, m, 2u, true);
+			break;
+		}
+		want_model_whole(objects, m, 2u, false);
+		objects->thumbnails_made++;
 		if (objects->thumbnails[m] == NULL && objects->models[m].vertex_buffer != NULL
 			&& impostor_make_thumbnail(&objects->impostor_baker, &objects->models[m], objects->month, picture))
 		{
@@ -1314,6 +1466,7 @@ void objects_destroy(objects_t *objects)
 	SDL_free(objects->run_type);
 	SDL_free(objects->run_distance);
 	SDL_free(objects->model_distance);
+	SDL_free(objects->textures_whole_wanted);
 	SDL_free(objects->type_marked_distance);
 	SDL_free(objects->block_minimum_y);
 	SDL_free(objects->block_maximum_y);
@@ -4878,6 +5031,7 @@ static uint32_t find_cells(objects_t *objects, pass_t pass, const frustum_t *fru
 				objects->model_distance[m] = FLT_MAX;
 			}
 			objects->model_distance_valid = true;
+			objects->model_distance_measured = true;
 		}
 	}
 	// (a map with no water anywhere: every cell is dry, none asked)
@@ -6520,6 +6674,12 @@ bool objects_bind_plant_material(const objects_t *objects, SDL_GPURenderPass *pa
 	if (material == NULL)
 	{
 		return false;
+	}
+	// (drawn by someone else, a house's climbers: none of its own objects
+	// may be near, and its textures are wanted whole all the same)
+	if (model_index >= 0 && model_index < objects->textures_whole_wanted_capacity)
+	{
+		objects->textures_whole_wanted[model_index] |= 4u;
 	}
 	push_plant_uniforms(objects, model_index, material, camera, 0.0f);
 	if (camera)

@@ -87,6 +87,7 @@ typedef struct
 	// Statistics, since created
 	int baked;
 	int loaded;                    // from the cache
+	int held_back;                 // not baked: their textures were not whole (impostor_make)
 	double seconds;
 } impostor_baker_t;
 
@@ -106,8 +107,11 @@ bool impostor_make_thumbnail(impostor_baker_t *baker, const object_model_t *mode
 // Outside a frame (between gpu_end_frame and gpu_begin_frame). A plant's
 // foliage as it is in month (season.h: its autumn, its pictures). False if it could not be
 // made (logged)
+// may_bake false (the model's textures are not all there whole: streamed):
+// from the cache only; not there, false and baker->held_back counts one
+// (asked again when they are)
 bool impostor_make(impostor_baker_t *baker, impostor_t *impostor, const object_model_t *model, const object_texture_cache_t *textures,
-	float month);
+	float month, bool may_bake);
 void impostor_release(impostor_t *impostor);
 
 #endif

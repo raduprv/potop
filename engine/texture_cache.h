@@ -90,6 +90,22 @@ void texture_cache_layer_smallest(const uint8_t *blocks, uint32_t width, uint32_
 void texture_cache_set_halvings(int halvings);
 uint32_t texture_cache_levels_left_out(uint32_t width, uint32_t height, uint32_t level_count);
 SDL_GPUTexture *texture_cache_create_image(const uint8_t *blocks, uint32_t width, uint32_t height, uint32_t level_count);
+// The most of its largest levels a picture can go without (down to
+// TEXTURE_CACHE_LEAST_HALVED_SIDE, in whole blocks; never fewer than
+// texture_cache_levels_left_out), and the texture made without left_out of
+// them (blocks: every level, as above)
+uint32_t texture_cache_levels_most_left_out(uint32_t width, uint32_t height, uint32_t level_count);
+SDL_GPUTexture *texture_cache_create_image_without(const uint8_t *blocks, uint32_t width, uint32_t height, uint32_t level_count,
+	uint32_t left_out);
+// Where a cached picture's blocks are: its file (relative to data/) and
+// how far into it they start (the largest level first, each of
+// texture_cache_level_bytes): for reading some of its levels again later
+// (object_model.h's streaming)
+void texture_cache_image_file(const char *name, char *relative_path_out, size_t relative_path_out_size, uint32_t *blocks_offset_out);
+// Levels of a texture's layer from first_level on (its level in the
+// texture; width x height: that level's size; blocks: from that level on)
+void texture_cache_upload_levels(SDL_GPUTexture *texture, uint32_t layer, uint32_t first_level, uint32_t width, uint32_t height,
+	uint32_t level_count, const uint8_t *blocks);
 
 // One layer's blocks (every level) up into it (decoded where it is RGBA8)
 void texture_cache_upload_layer(SDL_GPUTexture *texture, uint32_t layer, uint32_t width, uint32_t height, uint32_t level_count,

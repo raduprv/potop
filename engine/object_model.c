@@ -233,17 +233,72 @@ static void read_vertex(const uint8_t *source, uint32_t options, uint32_t format
 	model_to_game(normal, vertex->normal);
 }
 
+// Where the blocks of the texture last made from compressed levels are (for
+// the cache's entry: cache_add, right after), and whether such a texture
+// goes up small now (a model's, with the cache streaming: its larger
+// levels come when it is wanted near; an actor's, or one someone asked the
+// cache for by name, whole)
+typedef struct
+{
+	SDL_GPUTexture *texture;
+	char blocks_file[320];
+	uint32_t blocks_offset;
+	uint32_t width;
+	uint32_t height;
+	uint32_t level_count;
+	uint32_t left_out;
+} texture_source_t;
+
+static texture_source_t made_source;
+static bool create_small = false;
+
 SDL_GPUTexture *object_texture_upload(const uint8_t *pixels, int width, int height)
 {
 	SDL_GPUTexture *texture = gpu_create_texture(SDL_GPU_TEXTURETYPE_2D, SDL_GPU_TEXTUREFORMAT_R8G8B8A8_UNORM, (uint32_t)width,
 		(uint32_t)height, 1, 0, SDL_GPU_TEXTUREUSAGE_SAMPLER | SDL_GPU_TEXTUREUSAGE_COLOR_TARGET);
 
+	// (not of compressed levels: nothing to stream it from)
+	made_source.texture = NULL;
 	if (texture != NULL)
 	{
 		gpu_upload_texture(texture, 0, 0, 0, 0, (uint32_t)width, (uint32_t)height, pixels, (size_t)width * (size_t)height * 4);
 		gpu_generate_mipmaps(texture);
 	}
 	return texture;
+}
+
+// A texture of every level's blocks (the largest first), which are in file
+// from offset on: without the levels the settings leave out, or small
+static SDL_GPUTexture *create_from_file_blocks(const uint8_t *blocks, uint32_t width, uint32_t height, uint32_t level_count, const char *file,
+	uint32_t offset)
+{
+	uint32_t left_out = create_small ? texture_cache_levels_most_left_out(width, height, level_count)
+		: texture_cache_levels_left_out(width, height, level_count);
+	SDL_GPUTexture *texture = texture_cache_create_image_without(blocks, width, height, level_count, left_out);
+
+	SDL_zero(made_source);
+	if (texture != NULL)
+	{
+		made_source.texture = texture;
+		SDL_strlcpy(made_source.blocks_file, file, sizeof(made_source.blocks_file));
+		made_source.blocks_offset = offset;
+		made_source.width = width;
+		made_source.height = height;
+		made_source.level_count = level_count;
+		made_source.left_out = left_out;
+	}
+	return texture;
+}
+
+// The same, of a picture in the texture cache
+static SDL_GPUTexture *create_from_cached_blocks(const uint8_t *blocks, uint32_t width, uint32_t height, uint32_t level_count,
+	const char *cache_name)
+{
+	char file[320];
+	uint32_t offset = 0;
+
+	texture_cache_image_file(cache_name, file, sizeof(file), &offset);
+	return create_from_file_blocks(blocks, width, height, level_count, file, offset);
 }
 
 uint32_t object_texture_packed_key(const uint8_t *packed, size_t packed_size, int width, int height, texture_cache_kind_t kind)
@@ -273,7 +328,7 @@ SDL_GPUTexture *object_texture_kept(const char *name, uint32_t key, int width, i
 	}
 	if (cached_width == (uint32_t)width && cached_height == (uint32_t)height)
 	{
-		texture = texture_cache_create_image(blocks, cached_width, cached_height, cached_levels);
+		texture = create_from_cached_blocks(blocks, cached_width, cached_height, cached_levels, cache_name);
 	}
 	SDL_free(blocks);
 	return texture;
@@ -296,7 +351,7 @@ SDL_GPUTexture *object_texture_upload_kept(const char *name, uint32_t key, const
 			texture_cache_name(name, cache_name, sizeof(cache_name));
 			texture_cache_encode_layer(pixels, (uint32_t)width, (uint32_t)height, levels, kind, blocks);
 			texture_cache_save(cache_name, key, (uint32_t)width, (uint32_t)height, 1, levels, blocks);
-			texture = texture_cache_create_image(blocks, (uint32_t)width, (uint32_t)height, levels);
+			texture = create_from_cached_blocks(blocks, (uint32_t)width, (uint32_t)height, levels, cache_name);
 			SDL_free(blocks);
 			if (texture != NULL)
 			{
@@ -440,7 +495,7 @@ static SDL_GPUTexture *load_plant_atlas(const uint8_t *data, size_t size, const 
 		SDL_GPU_TEXTUREUSAGE_SAMPLER);
 	// (its levels as the texture cache's are, the largest first: up with
 	// the largest left out as the settings have it)
-	texture = texture_cache_create_image(data + offset, header->width, header->height, header->level_count);
+	texture = create_from_file_blocks(data + offset, header->width, header->height, header->level_count, relative_path, (uint32_t)offset);
 	if (texture == NULL)
 	{
 		return NULL;
@@ -495,7 +550,7 @@ static SDL_GPUTexture *load_texture(const char *relative_path, bool data)
 		blocks = texture_cache_load_image(cache_name, key, &cached_width, &cached_height, &cached_levels);
 		if (blocks != NULL)
 		{
-			texture = texture_cache_create_image(blocks, cached_width, cached_height, cached_levels);
+			texture = create_from_cached_blocks(blocks, cached_width, cached_height, cached_levels, cache_name);
 			SDL_free(blocks);
 			SDL_free(file_data);
 			return texture;
@@ -562,7 +617,7 @@ static SDL_GPUTexture *load_texture(const char *relative_path, bool data)
 			}
 			texture_cache_encode_layer(pixels, (uint32_t)width, (uint32_t)height, levels, kind, blocks);
 			texture_cache_save(cache_file_name, cache_key, (uint32_t)width, (uint32_t)height, 1, levels, blocks);
-			texture = texture_cache_create_image(blocks, (uint32_t)width, (uint32_t)height, levels);
+			texture = create_from_cached_blocks(blocks, (uint32_t)width, (uint32_t)height, levels, cache_file_name);
 			SDL_free(blocks);
 			if (from_stb)
 			{
@@ -746,14 +801,36 @@ void object_texture_cache_initialize(object_texture_cache_t *cache, float anisot
 	cache->anisotropy = anisotropy;
 }
 
+static void stream_destroy(object_texture_cache_t *cache);
+
 void object_texture_cache_destroy(object_texture_cache_t *cache)
 {
+	stream_destroy(cache);
 	for (int i = 0; i < cache->count; i++)
 	{
 		SDL_ReleaseGPUTexture(gpu.device, cache->entries[i].texture);
 	}
 	SDL_free(cache->entries);
+	SDL_free(cache->lookup);
 	SDL_zerop(cache);
+}
+
+// The entry takes where the texture's levels are, if it is the one last
+// made of them (else it is not streamed)
+static void entry_take_source(object_texture_entry_t *entry, SDL_GPUTexture *texture)
+{
+	entry->blocks_file[0] = '\0';
+	entry->left_out = 0;
+	if (texture != NULL && made_source.texture == texture)
+	{
+		SDL_strlcpy(entry->blocks_file, made_source.blocks_file, sizeof(entry->blocks_file));
+		entry->blocks_offset = made_source.blocks_offset;
+		entry->width = made_source.width;
+		entry->height = made_source.height;
+		entry->level_count = made_source.level_count;
+		entry->left_out = made_source.left_out;
+	}
+	made_source.texture = NULL;
 }
 
 // Keeps a texture in the cache under a path (the cache owns it from now
@@ -777,7 +854,10 @@ static SDL_GPUTexture *cache_add(object_texture_cache_t *cache, const char *path
 	SDL_strlcpy(cache->entries[cache->count].path, path, sizeof(cache->entries[cache->count].path));
 	cache->entries[cache->count].texture = texture;
 	cache->entries[cache->count].file_time = 0;
+	cache->entries[cache->count].wanted = UINT32_MAX;
+	entry_take_source(&cache->entries[cache->count], texture);
 	cache->count++;
+	cache->lookup_dirty = true;
 	return texture;
 }
 
@@ -785,10 +865,14 @@ static SDL_GPUTexture *cache_add(object_texture_cache_t *cache, const char *path
 // cannot be loaded. Texture names in model files are not always written
 // in the same case as the files, so the lookup and the file name are
 // lower case.
-static SDL_GPUTexture *cached_texture_named(object_texture_cache_t *cache, const char *relative_path, bool lower_case, bool data)
+// pinned: for someone who keeps the texture outside the models (it is
+// never changed for a larger or a smaller one then: whole from the start,
+// or, if a model had it up small already, as it is now)
+static SDL_GPUTexture *cached_texture_named(object_texture_cache_t *cache, const char *relative_path, bool lower_case, bool data, bool pinned)
 {
 	char path[OBJECT_MODEL_NAME_LENGTH + 128];
 	SDL_GPUTexture *texture;
+	bool small_before = create_small;
 
 	SDL_strlcpy(path, relative_path, sizeof(path));
 	for (char *character = path; lower_case && *character != '\0'; character++)
@@ -799,10 +883,22 @@ static SDL_GPUTexture *cached_texture_named(object_texture_cache_t *cache, const
 	{
 		if (SDL_strcmp(cache->entries[i].path, path) == 0)
 		{
+			if (pinned && !cache->entries[i].pinned)
+			{
+				cache->entries[i].pinned = true;
+				if (cache->entries[i].blocks_file[0] != '\0' && cache->entries[i].left_out
+					> texture_cache_levels_left_out(cache->entries[i].width, cache->entries[i].height, cache->entries[i].level_count))
+				{
+					SDL_LogWarn(SDL_LOG_CATEGORY_APPLICATION, "Texture '%s' is kept as small as it is now (%u of its levels left out): "
+						"asked for by name after a model had it", path, cache->entries[i].left_out);
+				}
+			}
 			return cache->entries[i].texture;
 		}
 	}
+	create_small = cache->streaming && !pinned;
 	texture = load_texture(path, data);
+	create_small = small_before;
 	if (texture == NULL)
 	{
 		return NULL;
@@ -812,18 +908,19 @@ static SDL_GPUTexture *cached_texture_named(object_texture_cache_t *cache, const
 	{
 		cache->entries[cache->count - 1].file_time = data_file_time(path);
 		cache->entries[cache->count - 1].data = data;
+		cache->entries[cache->count - 1].pinned = pinned;
 	}
 	return texture;
 }
 
 SDL_GPUTexture *object_texture_cache_get(object_texture_cache_t *cache, const char *relative_path, bool data)
 {
-	return cached_texture_named(cache, relative_path, false, data);
+	return cached_texture_named(cache, relative_path, false, data, true);
 }
 
 static SDL_GPUTexture *cached_texture(object_texture_cache_t *cache, const char *relative_path)
 {
-	return cached_texture_named(cache, relative_path, true, false);
+	return cached_texture_named(cache, relative_path, true, false, false);
 }
 
 // A .pobj's texture: a reference names a file (shared, as written); else
@@ -846,7 +943,7 @@ static SDL_GPUTexture *referenced_texture(object_texture_cache_t *cache, const o
 		SDL_LogError(SDL_LOG_CATEGORY_APPLICATION, "Model '%s' names a texture without a name", relative_path);
 		return NULL;
 	}
-	return cached_texture_named(cache, name, false, (info->kind & OBJECT_TEXTURE_DATA) != 0);
+	return cached_texture_named(cache, name, false, (info->kind & OBJECT_TEXTURE_DATA) != 0, false);
 }
 
 int object_texture_cache_reload_changed(object_texture_cache_t *cache, SDL_GPUTexture **old_out, SDL_GPUTexture **new_out, int max)
@@ -881,6 +978,10 @@ int object_texture_cache_reload_changed(object_texture_cache_t *cache, SDL_GPUTe
 		old_out[count] = entry->texture;
 		new_out[count] = texture;
 		entry->texture = texture;
+		// (whole, as it was made just now: made small again when it is
+		// not wanted)
+		entry_take_source(entry, texture);
+		cache->lookup_dirty = true;
 		count++;
 	}
 	return count;
@@ -896,9 +997,528 @@ void object_texture_cache_drop(object_texture_cache_t *cache, SDL_GPUTexture *te
 			SDL_ReleaseGPUTexture(gpu.device, texture);
 			cache->entries[i] = cache->entries[cache->count - 1];
 			cache->count--;
+			cache->lookup_dirty = true;
 			return;
 		}
 	}
+}
+
+// ---------------------------------------------------------------------------
+// Streaming (object_model.h)
+
+// The most bytes of levels sent up in a frame (one level at least: a 4096
+// texture's largest is 16 MB)
+#define STREAM_FRAME_BYTES ((size_t)4 * 1024 * 1024)
+
+// What the one texture being changed is at. The thread takes STREAM_ASKED
+// to STREAM_READ; the rest is the main thread's
+enum
+{
+	STREAM_IDLE = 0,
+	STREAM_ASKED,                  // its levels' place in the file is set: the thread reads them
+	STREAM_READING,
+	STREAM_READ,                   // blocks holds them (NULL: could not be read)
+	STREAM_UPLOADING,              // the new texture is made, its levels go up
+	STREAM_UPLOADED                // all sent: changed over the next frame (the uploads are in by then)
+};
+
+typedef struct object_texture_stream
+{
+	SDL_Thread *thread;
+	SDL_Mutex *mutex;
+	SDL_Condition *condition;
+	bool quit;
+	int state;
+	char file[320];                // relative to data/
+	size_t offset;
+	size_t bytes;
+	uint8_t *blocks;
+	// The main thread's
+	SDL_GPUTexture *old_texture;   // the entry's when it was asked (the entry is found by it again: gone, or another's, and the work is dropped)
+	char path[OBJECT_MODEL_NAME_LENGTH + 128]; // the entry's own (a texture gone, its pointer may be another's by now)
+	SDL_GPUTexture *new_texture;
+	uint32_t target;               // levels left out of the new one
+	uint32_t width;                // the new one's
+	uint32_t height;
+	uint32_t level_count;
+	uint32_t next_level;
+	size_t next_offset;
+} object_texture_stream_t;
+
+// A part of a file; NULL if it cannot be read whole
+static uint8_t *read_file_part(const char *path, size_t offset, size_t bytes)
+{
+	SDL_IOStream *file = SDL_IOFromFile(path, "rb");
+	uint8_t *data = NULL;
+	size_t have = 0;
+
+	if (file == NULL)
+	{
+		return NULL;
+	}
+	if (SDL_SeekIO(file, (Sint64)offset, SDL_IO_SEEK_SET) == (Sint64)offset)
+	{
+		data = SDL_malloc(SDL_max(bytes, (size_t)1));
+	}
+	while (data != NULL && have < bytes)
+	{
+		size_t got = SDL_ReadIO(file, data + have, bytes - have);
+
+		if (got == 0)
+		{
+			SDL_free(data);
+			data = NULL;
+			break;
+		}
+		have += got;
+	}
+	SDL_CloseIO(file);
+	return data;
+}
+
+static int SDLCALL stream_thread(void *data)
+{
+	object_texture_stream_t *stream = data;
+
+	SDL_LockMutex(stream->mutex);
+	while (!stream->quit)
+	{
+		char path[1024];
+		size_t offset;
+		size_t bytes;
+		uint8_t *blocks;
+
+		if (stream->state != STREAM_ASKED)
+		{
+			SDL_WaitCondition(stream->condition, stream->mutex);
+			continue;
+		}
+		stream->state = STREAM_READING;
+		file_io_data_path(stream->file, path, sizeof(path));
+		offset = stream->offset;
+		bytes = stream->bytes;
+		SDL_UnlockMutex(stream->mutex);
+		blocks = read_file_part(path, offset, bytes);
+		SDL_LockMutex(stream->mutex);
+		stream->blocks = blocks;
+		stream->state = STREAM_READ;
+	}
+	SDL_UnlockMutex(stream->mutex);
+	return 0;
+}
+
+static bool stream_create(object_texture_cache_t *cache)
+{
+	object_texture_stream_t *stream = SDL_calloc(1, sizeof(object_texture_stream_t));
+
+	if (stream == NULL)
+	{
+		return false;
+	}
+	stream->mutex = SDL_CreateMutex();
+	stream->condition = SDL_CreateCondition();
+	if (stream->mutex != NULL && stream->condition != NULL)
+	{
+		stream->thread = SDL_CreateThread(stream_thread, "texture stream", stream);
+	}
+	if (stream->thread == NULL)
+	{
+		SDL_DestroyMutex(stream->mutex);
+		SDL_DestroyCondition(stream->condition);
+		SDL_free(stream);
+		return false;
+	}
+	cache->stream = stream;
+	return true;
+}
+
+static void stream_destroy(object_texture_cache_t *cache)
+{
+	object_texture_stream_t *stream = cache->stream;
+
+	if (stream == NULL)
+	{
+		return;
+	}
+	SDL_LockMutex(stream->mutex);
+	stream->quit = true;
+	SDL_SignalCondition(stream->condition);
+	SDL_UnlockMutex(stream->mutex);
+	SDL_WaitThread(stream->thread, NULL);
+	SDL_free(stream->blocks);
+	if (stream->new_texture != NULL)
+	{
+		SDL_ReleaseGPUTexture(gpu.device, stream->new_texture);
+	}
+	SDL_DestroyMutex(stream->mutex);
+	SDL_DestroyCondition(stream->condition);
+	SDL_free(stream);
+	cache->stream = NULL;
+}
+
+static int stream_state(object_texture_stream_t *stream)
+{
+	int state;
+
+	SDL_LockMutex(stream->mutex);
+	state = stream->state;
+	SDL_UnlockMutex(stream->mutex);
+	return state;
+}
+
+static void stream_set_state(object_texture_stream_t *stream, int state)
+{
+	SDL_LockMutex(stream->mutex);
+	stream->state = state;
+	if (state == STREAM_ASKED)
+	{
+		SDL_SignalCondition(stream->condition);
+	}
+	SDL_UnlockMutex(stream->mutex);
+}
+
+static uint32_t lookup_slot(SDL_GPUTexture *texture, int capacity)
+{
+	uint64_t bits = (uint64_t)(uintptr_t)texture;
+
+	return (uint32_t)((bits * 0x9E3779B97F4A7C15ull) >> 32) & (uint32_t)(capacity - 1);
+}
+
+static object_texture_entry_t *entry_of(object_texture_cache_t *cache, SDL_GPUTexture *texture);
+
+// The entry the stream's work is for, if it is still as it was when asked
+static object_texture_entry_t *stream_entry(object_texture_cache_t *cache)
+{
+	object_texture_stream_t *stream = cache->stream;
+	object_texture_entry_t *entry = entry_of(cache, stream->old_texture);
+
+	return entry != NULL && SDL_strcmp(entry->path, stream->path) == 0 && SDL_strcmp(entry->blocks_file, stream->file) == 0 ? entry : NULL;
+}
+
+// The entry of a texture (NULL: not the cache's)
+static object_texture_entry_t *entry_of(object_texture_cache_t *cache, SDL_GPUTexture *texture)
+{
+	if (texture == NULL || cache->count == 0)
+	{
+		return NULL;
+	}
+	if (cache->lookup_dirty || cache->lookup == NULL)
+	{
+		int capacity = 64;
+
+		while (capacity < cache->count * 2)
+		{
+			capacity *= 2;
+		}
+		if (capacity > cache->lookup_capacity)
+		{
+			uint32_t *grown = SDL_realloc(cache->lookup, sizeof(uint32_t) * (size_t)capacity);
+
+			if (grown != NULL)
+			{
+				cache->lookup = grown;
+				cache->lookup_capacity = capacity;
+			}
+		}
+		if (cache->lookup != NULL && cache->lookup_capacity >= capacity)
+		{
+			SDL_memset(cache->lookup, 0, sizeof(uint32_t) * (size_t)cache->lookup_capacity);
+			for (int i = 0; i < cache->count; i++)
+			{
+				uint32_t slot = lookup_slot(cache->entries[i].texture, cache->lookup_capacity);
+
+				while (cache->lookup[slot] != 0)
+				{
+					slot = (slot + 1) & (uint32_t)(cache->lookup_capacity - 1);
+				}
+				cache->lookup[slot] = (uint32_t)i + 1;
+			}
+			cache->lookup_dirty = false;
+		}
+	}
+	if (cache->lookup != NULL && !cache->lookup_dirty)
+	{
+		uint32_t slot = lookup_slot(texture, cache->lookup_capacity);
+
+		while (cache->lookup[slot] != 0)
+		{
+			object_texture_entry_t *entry = &cache->entries[cache->lookup[slot] - 1];
+
+			if (entry->texture == texture)
+			{
+				return entry;
+			}
+			slot = (slot + 1) & (uint32_t)(cache->lookup_capacity - 1);
+		}
+		return NULL;
+	}
+	// (no table: one by one)
+	for (int i = 0; i < cache->count; i++)
+	{
+		if (cache->entries[i].texture == texture)
+		{
+			return &cache->entries[i];
+		}
+	}
+	return NULL;
+}
+
+static bool entry_streamed(const object_texture_entry_t *entry)
+{
+	return entry->blocks_file[0] != '\0' && !entry->pinned && entry->level_count > 0;
+}
+
+// How many of its largest levels the entry should be without now
+static uint32_t entry_goal(const object_texture_cache_t *cache, const object_texture_entry_t *entry)
+{
+	uint32_t least = texture_cache_levels_left_out(entry->width, entry->height, entry->level_count);
+	uint32_t most = texture_cache_levels_most_left_out(entry->width, entry->height, entry->level_count);
+
+	if (!cache->streaming)
+	{
+		return least;
+	}
+	return entry->wanted == UINT32_MAX ? most : SDL_clamp(entry->wanted, least, most);
+}
+
+// The bytes of its levels from first on
+static size_t entry_bytes_from(const object_texture_entry_t *entry, uint32_t first)
+{
+	size_t bytes = 0;
+
+	for (uint32_t k = first; k < entry->level_count; k++)
+	{
+		bytes += texture_cache_level_bytes(SDL_max(entry->width >> k, 1u), SDL_max(entry->height >> k, 1u));
+	}
+	return bytes;
+}
+
+void object_texture_cache_want_none(object_texture_cache_t *cache)
+{
+	for (int i = 0; i < cache->count; i++)
+	{
+		cache->entries[i].wanted = UINT32_MAX;
+	}
+}
+
+void object_texture_cache_want(object_texture_cache_t *cache, SDL_GPUTexture *texture, uint32_t left_out)
+{
+	object_texture_entry_t *entry = entry_of(cache, texture);
+
+	if (entry != NULL && left_out < entry->wanted)
+	{
+		entry->wanted = left_out;
+	}
+}
+
+bool object_texture_cache_whole(object_texture_cache_t *cache, SDL_GPUTexture *texture)
+{
+	const object_texture_entry_t *entry = entry_of(cache, texture);
+
+	return entry == NULL || !entry_streamed(entry)
+		|| entry->left_out <= texture_cache_levels_left_out(entry->width, entry->height, entry->level_count);
+}
+
+void object_texture_cache_stream_statistics(const object_texture_cache_t *cache, int *streamed_out, int *whole_out, double *megabytes_out,
+	double *whole_megabytes_out)
+{
+	int streamed = 0;
+	int whole = 0;
+	size_t bytes = 0;
+	size_t whole_bytes = 0;
+
+	for (int i = 0; i < cache->count; i++)
+	{
+		const object_texture_entry_t *entry = &cache->entries[i];
+		uint32_t least;
+
+		if (!entry_streamed(entry))
+		{
+			continue;
+		}
+		least = texture_cache_levels_left_out(entry->width, entry->height, entry->level_count);
+		streamed++;
+		whole += entry->left_out <= least ? 1 : 0;
+		bytes += entry_bytes_from(entry, entry->left_out);
+		whole_bytes += entry_bytes_from(entry, least);
+	}
+	*streamed_out = streamed;
+	*whole_out = whole;
+	*megabytes_out = (double)bytes / (1024.0 * 1024.0);
+	*whole_megabytes_out = (double)whole_bytes / (1024.0 * 1024.0);
+}
+
+bool object_texture_cache_stream(object_texture_cache_t *cache, double seconds, SDL_GPUTexture **old_out, SDL_GPUTexture **new_out)
+{
+	object_texture_stream_t *stream = cache->stream;
+	int state;
+	bool changed = false;
+
+	if (stream == NULL)
+	{
+		if (cache->count == 0)
+		{
+			return false;
+		}
+		if (!stream_create(cache))
+		{
+			// (no thread to read them: none is streamed, each stays as it
+			// is; nothing waits for one to be whole)
+			for (int i = 0; i < cache->count; i++)
+			{
+				cache->entries[i].blocks_file[0] = '\0';
+			}
+			return false;
+		}
+		stream = cache->stream;
+	}
+	// When each was last wanted as large as it is
+	for (int i = 0; i < cache->count; i++)
+	{
+		object_texture_entry_t *entry = &cache->entries[i];
+
+		if (entry_streamed(entry) && entry_goal(cache, entry) <= entry->left_out)
+		{
+			entry->needed_seconds = seconds;
+		}
+	}
+	state = stream_state(stream);
+	// (the one sent up the frame before is changed over, and the next
+	// asked for in the same go: two frames a texture where its levels fit
+	// one frame's share)
+	if (state == STREAM_UPLOADED)
+	{
+		object_texture_entry_t *entry = stream_entry(cache);
+		SDL_GPUTexture *made = stream->new_texture;
+
+		stream->new_texture = NULL;
+		stream_set_state(stream, STREAM_IDLE);
+		state = STREAM_IDLE;
+		// (its texture gone or another's meanwhile, a reload: dropped)
+		if (entry == NULL || !entry_streamed(entry))
+		{
+			SDL_ReleaseGPUTexture(gpu.device, made);
+		}
+		else
+		{
+			*old_out = entry->texture;
+			*new_out = made;
+			entry->texture = made;
+			entry->left_out = stream->target;
+			entry->needed_seconds = seconds;
+			cache->lookup_dirty = true;
+			changed = true;
+		}
+	}
+	if (state == STREAM_IDLE)
+	{
+		object_texture_entry_t *chosen = NULL;
+		uint32_t most_short = 0;
+		uint32_t target = 0;
+
+		// The one shortest of what is wanted of it; if none is, one held
+		// larger than wanted for long enough
+		for (int i = 0; i < cache->count; i++)
+		{
+			object_texture_entry_t *entry = &cache->entries[i];
+			uint32_t goal;
+
+			if (!entry_streamed(entry))
+			{
+				continue;
+			}
+			goal = entry_goal(cache, entry);
+			if (goal < entry->left_out && entry->left_out - goal > most_short)
+			{
+				most_short = entry->left_out - goal;
+				chosen = entry;
+				target = goal;
+			}
+			else if (most_short == 0 && chosen == NULL && goal > entry->left_out
+				&& seconds - entry->needed_seconds >= OBJECT_TEXTURE_HOLD_SECONDS)
+			{
+				chosen = entry;
+				target = goal;
+			}
+		}
+		if (chosen == NULL)
+		{
+			return changed;
+		}
+		SDL_strlcpy(stream->file, chosen->blocks_file, sizeof(stream->file));
+		SDL_strlcpy(stream->path, chosen->path, sizeof(stream->path));
+		stream->offset = (size_t)chosen->blocks_offset + entry_bytes_from(chosen, 0) - entry_bytes_from(chosen, target);
+		stream->bytes = entry_bytes_from(chosen, target);
+		stream->blocks = NULL;
+		stream->old_texture = chosen->texture;
+		stream->new_texture = NULL;
+		stream->target = target;
+		stream->width = SDL_max(chosen->width >> target, 1u);
+		stream->height = SDL_max(chosen->height >> target, 1u);
+		stream->level_count = chosen->level_count - target;
+		stream_set_state(stream, STREAM_ASKED);
+		return changed;
+	}
+	if (state == STREAM_READ)
+	{
+		object_texture_entry_t *entry = stream_entry(cache);
+
+		if (stream->blocks == NULL)
+		{
+			if (entry != NULL)
+			{
+				SDL_LogWarn(SDL_LOG_CATEGORY_APPLICATION, "Texture '%s': its levels cannot be read from '%s'; it stays as it is", entry->path,
+					entry->blocks_file);
+				entry->blocks_file[0] = '\0';
+			}
+			stream_set_state(stream, STREAM_IDLE);
+			return false;
+		}
+		if (entry != NULL && entry_streamed(entry))
+		{
+			stream->new_texture = texture_cache_create(stream->width, stream->height, 1, stream->level_count);
+		}
+		if (stream->new_texture == NULL)
+		{
+			SDL_free(stream->blocks);
+			stream->blocks = NULL;
+			stream_set_state(stream, STREAM_IDLE);
+			return false;
+		}
+		stream->next_level = 0;
+		stream->next_offset = 0;
+		stream_set_state(stream, STREAM_UPLOADING);
+		state = STREAM_UPLOADING;
+	}
+	if (state == STREAM_UPLOADING)
+	{
+		size_t sent = 0;
+
+		while (stream->next_level < stream->level_count)
+		{
+			uint32_t level_width = SDL_max(stream->width >> stream->next_level, 1u);
+			uint32_t level_height = SDL_max(stream->height >> stream->next_level, 1u);
+			size_t bytes = texture_cache_level_bytes(level_width, level_height);
+
+			if (sent > 0 && sent + bytes > STREAM_FRAME_BYTES)
+			{
+				break;
+			}
+			texture_cache_upload_levels(stream->new_texture, 0, stream->next_level, level_width, level_height, 1,
+				stream->blocks + stream->next_offset);
+			stream->next_offset += bytes;
+			stream->next_level++;
+			sent += bytes;
+		}
+		if (stream->next_level >= stream->level_count)
+		{
+			SDL_free(stream->blocks);
+			stream->blocks = NULL;
+			stream_set_state(stream, STREAM_UPLOADED);
+		}
+		return false;
+	}
+	return false;
 }
 
 bool object_model_file_changed(const object_model_t *model)
@@ -1962,7 +2582,21 @@ done:
 	return ok;
 }
 
+static bool load_model(object_model_t *model, const char *relative_path, object_texture_cache_t *cache);
+
 bool object_model_load(object_model_t *model, const char *relative_path, object_texture_cache_t *cache)
+{
+	bool loaded;
+
+	// (its own textures, packed in its file, go up small too: the cache
+	// has them all, and brings each to what is wanted)
+	create_small = cache != NULL && cache->streaming;
+	loaded = load_model(model, relative_path, cache);
+	create_small = false;
+	return loaded;
+}
+
+static bool load_model(object_model_t *model, const char *relative_path, object_texture_cache_t *cache)
 {
 	size_t length = SDL_strlen(relative_path);
 

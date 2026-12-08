@@ -184,7 +184,22 @@ typedef struct
 	SDL_GPUTexture *texture;
 	SDL_Time file_time;            // when its file was written (0: not a file of its own, a .pobj's)
 	bool data;                     // values, not colors (normals, orm): its alpha is data too (a height), never bled into
+	// Streaming (object_texture_cache_stream). Where its compressed levels
+	// are on the disk (relative to data/; "": none, it stays as it went
+	// up), the largest first from blocks_offset on; its whole size and
+	// levels; how many of the largest are not on the GPU now
+	char blocks_file[320];
+	uint32_t blocks_offset;
+	uint32_t width;
+	uint32_t height;
+	uint32_t level_count;
+	uint32_t left_out;
+	uint32_t wanted;               // the fewest left out anything asked for since object_texture_cache_want_none (UINT32_MAX: nothing did)
+	double needed_seconds;         // when it was last wanted as large as it is, or larger
+	bool pinned;                   // someone holds its texture outside the models (object_texture_cache_get): never changed
 } object_texture_entry_t;
+
+struct object_texture_stream;
 
 typedef struct
 {
@@ -192,6 +207,14 @@ typedef struct
 	int count;
 	int capacity;
 	float anisotropy;              // applied to every texture loaded
+	// Streaming: on (a texture goes up small, its larger levels when
+	// wanted), the entry of a texture (a table by its pointer, made again
+	// when lookup_dirty), the thread that reads the levels
+	bool streaming;
+	uint32_t *lookup;
+	int lookup_capacity;
+	bool lookup_dirty;
+	struct object_texture_stream *stream;
 } object_texture_cache_t;
 
 void object_texture_cache_initialize(object_texture_cache_t *cache, float anisotropy);
@@ -218,6 +241,33 @@ uint32_t object_texture_packed_key(const uint8_t *packed, size_t packed_size, in
 SDL_GPUTexture *object_texture_kept(const char *name, uint32_t key, int width, int height);
 SDL_GPUTexture *object_texture_upload_kept(const char *name, uint32_t key, const uint8_t *pixels, int width, int height,
 	texture_cache_kind_t kind);
+
+// Streaming: a texture's largest levels are on the GPU only while
+// something near enough to show them is drawn with it. With
+// cache->streaming a model's textures go up small (64 texels a side at
+// least, as their sizes allow); who draws them says each frame or so how
+// large it wants each (want_none, then want for each texture in use: how
+// many of its largest levels it can go without, the fewest kept), and
+// object_texture_cache_stream, called every frame outside one, brings one
+// texture at a time to what is wanted: its levels read from its cached file
+// on a thread of its own, sent up a few megabytes a frame into a new
+// texture, and the two changed over: true then, with the old texture (the
+// caller's to point everything at the new one, then release) and the new.
+// A larger one at once; a smaller only after OBJECT_TEXTURE_HOLD_SECONDS
+// of not being wanted as large. Without cache->streaming all go back to
+// their whole size the same way.
+// object_texture_cache_whole: whether the texture has all the levels it
+// can have (true for one that is not streamed): what bakes pictures of a
+// model (its impostor, its thumbnail) waits for, asking for it meanwhile
+#define OBJECT_TEXTURE_HOLD_SECONDS 20.0
+void object_texture_cache_want_none(object_texture_cache_t *cache);
+void object_texture_cache_want(object_texture_cache_t *cache, SDL_GPUTexture *texture, uint32_t left_out);
+bool object_texture_cache_whole(object_texture_cache_t *cache, SDL_GPUTexture *texture);
+bool object_texture_cache_stream(object_texture_cache_t *cache, double seconds, SDL_GPUTexture **old_out, SDL_GPUTexture **new_out);
+// How many are streamed, how many of those whole, and the megabytes on the
+// GPU against what they would be whole (the console's)
+void object_texture_cache_stream_statistics(const object_texture_cache_t *cache, int *streamed_out, int *whole_out, double *megabytes_out,
+	double *whole_megabytes_out);
 
 // Loads a model from the data directory; its textures come from the cache
 // (loaded on first use). Returns false (after logging why) if anything is

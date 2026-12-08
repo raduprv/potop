@@ -111,6 +111,8 @@ void world_follow_settings(world_t *world)
 	world->objects.lod_distance_scale = world->settings->objects.lod_distance_scale;
 	world->objects.lod_foliage_kept = world->settings->objects.lod_foliage_kept;
 	world->objects.prop_lod_pixels = world->settings->objects.prop_lod_pixels;
+	world->objects.textures.streaming = world->settings->render.texture_streaming;
+	world->objects.texture_full_meters = world->settings->render.texture_full_meters;
 	// The shadows follow the light: at once when it is moved by hand, in
 	// steps as the day goes (each step redraws the shadow maps)
 	{

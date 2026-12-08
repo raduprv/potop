@@ -268,6 +268,19 @@ typedef struct
 	uint32_t *near_cell_order;
 	int near_cell_order_capacity;
 	bool model_distance_valid;
+	// Their textures' streaming (object_model.h, objects_stream_textures):
+	// model_distance was measured at all (the camera's pass, with a grid:
+	// kept after the other passes say it is not this frame's); within how
+	// many meters a texture is wanted whole, a level less each time as far
+	// again (render.texture_full_meters); the models whose textures are
+	// wanted whole whatever is near (1: its impostor waits to be baked of
+	// them, 2: its thumbnail, 4: bound for someone else's drawing since the
+	// wants were last told); and the frames since the wants were last told
+	bool model_distance_measured;
+	float texture_full_meters;
+	uint8_t *textures_whole_wanted;
+	int textures_whole_wanted_capacity;
+	int texture_want_frames;
 	int *draw_order;
 	void *draw_order_keys;
 	int draw_order_count;              // how many draws the order kept is of (the last frame's: the next starts from it)
@@ -1016,5 +1029,13 @@ void objects_prepare_sky_occlusion(objects_t *objects, const shadow_map_t *shado
 // for them, and with occlusion_depth_shown the pyramid's level 0 (near
 // and far: the camera's, for its depth made linear)
 void objects_draw_occlusion_debug(objects_t *objects, SDL_GPURenderPass *pass, float near_distance, float far_distance);
+
+// The models' textures brought to what is drawn near (object_model.h's
+// streaming): every frame, outside one. Each model's textures are wanted by
+// how far its nearest object in view is (whole within texture_full_meters,
+// a level less each doubling), whole while a picture of it waits to be
+// baked; one texture at a time is changed, and every model pointed at the
+// new one
+void objects_stream_textures(objects_t *objects);
 
 #endif

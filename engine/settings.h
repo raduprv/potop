@@ -143,6 +143,8 @@ typedef struct
 	int32_t sky_occlusion_directions_per_frame; // while it is worked out
 	int32_t texture_size;         // all terrain textures are resampled to this
 	int object_texture_halvings;           // the models', plants' and actors' textures go up without their this many largest levels (a quarter of the memory each; read at the start)
+	bool texture_streaming;                // the models' and plants' textures go up small, their larger levels while something near is drawn with them (object_model.h)
+	float texture_full_meters;             // a texture is whole within so far of the camera, a level less each time as far again
 	float anisotropy;
 	float normal_strength;        // scales the relief derived from height maps
 	float snow_height_fraction;   // snow line as a fraction of max height
