@@ -2031,12 +2031,28 @@ static void add_picture(mesh_t *mesh, vec3 base, vec3 along_unit, vec3 across_un
 // The same folded along its middle, a V (fold: its edges up its face's way
 // this much of its half width); folded, each piece is two cards, a half
 // each side of the middle
+// A strip's vertices all of one handedness (the tangent's w +1): the
+// foliage's carries its shade in its size (plant.frag takes the size, the
+// sign only matters to a normal map, which leaves have none of). Worked out
+// at each point (add_vertex) it flipped where an arching strip's way along
+// crossed its normal (the crown's, not its face's), and the shade, taken
+// after it was blended across a triangle, went through 0 there: a dark band
+// across the leaf
+static void strip_one_handed(mesh_t *mesh, uint32_t first_vertex)
+{
+	for (size_t i = first_vertex; i < mesh->vertex_count; i++)
+	{
+		mesh->vertices[i].tangent[3] = 1.0f;
+	}
+}
+
 static void add_folded_strip(mesh_t *mesh, const vec3 *points, int count, vec3 across_unit, float width, vec3 normal,
 	const cell_place_t *place, float fold)
 {
 	uint32_t previous_left = 0;
 	uint32_t previous_right = 0;
 	uint32_t previous_middle = 0;
+	uint32_t first_vertex = (uint32_t)mesh->vertex_count;
 	vec3 side = across_unit;
 
 	// Its face the normal's way, once for all of it (by where it goes on the
@@ -2082,6 +2098,7 @@ static void add_folded_strip(mesh_t *mesh, const vec3 *points, int count, vec3 a
 			previous_middle = middle;
 			previous_right = right;
 		}
+		strip_one_handed(mesh, first_vertex);
 		shade_vertices(mesh, previous_right + 1 - 3 * (uint32_t)count, 3 * (uint32_t)count, random_between(0.85f, 1.1f));
 		return;
 	}
@@ -2113,6 +2130,7 @@ static void add_folded_strip(mesh_t *mesh, const vec3 *points, int count, vec3 a
 	}
 	if (count > 0)
 	{
+		strip_one_handed(mesh, first_vertex);
 		shade_vertices(mesh, previous_right + 1 - 2 * (uint32_t)count, 2 * (uint32_t)count, random_between(0.85f, 1.1f));
 	}
 }
