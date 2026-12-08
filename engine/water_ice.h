@@ -1,4 +1,4 @@
-// The ice on the water (data/shaders/water_ice.comp): one RGBA16F texel per
+// The ice on the water (data/shaders/water_ice.comp): one RG16F texel per
 // cell, its thickness (m) and the snow on it (0..1), worked out on the GPU
 // a few times a second from the water's depth and flow and how cold it is.
 // Still water freezes through the winter, from the shore out, running
@@ -25,7 +25,7 @@ static const float WATER_ICE_HOLDS_WINTER = 0.35f;
 typedef struct
 {
 	SDL_GPUComputePipeline *pipeline;
-	SDL_GPUTexture *texture;       // RGBA16F, one texel per cell (NULL: none yet, or let go)
+	SDL_GPUTexture *texture;       // RG16F, one texel per cell (NULL: none yet, or let go)
 	int size;
 	bool cleared;                  // the texture holds ice (not garbage)
 	float pending_seconds;         // not worked in yet (it runs a few times a second)

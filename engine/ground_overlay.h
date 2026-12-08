@@ -9,7 +9,7 @@
 //   petals   where the map put them (under blooming trees), through the
 //            bloom, carried off by water
 //
-// One RGBA16F texel per cell: snow, petals (0..1 each), unused. The terrain
+// One RG16F texel per cell: snow, petals (0..1 each). The terrain
 // shows an overlay where its mask (the alpha of its normal map) is below
 // its amount: it covers the hollows first, then all of it.
 
@@ -23,7 +23,7 @@
 typedef struct
 {
 	SDL_GPUComputePipeline *pipeline;
-	SDL_GPUTexture *texture;       // RGBA16F, one texel per cell
+	SDL_GPUTexture *texture;       // RG16F, one texel per cell
 	int size;
 	bool cleared;                  // the texture holds amounts (not garbage)
 	float pending_seconds;         // not worked in yet (it runs a few times a second)

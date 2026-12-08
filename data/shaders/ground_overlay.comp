@@ -13,7 +13,7 @@ layout(set = TEXTURE_SET, binding = 1) uniform sampler2D normal_texture;       /
 layout(set = TEXTURE_SET, binding = 2) uniform sampler2D water_texture;        // RG32F: the water's depth (m), ...
 layout(set = TEXTURE_SET, binding = 3) uniform sampler2D sky_texture;          // R8: how much sky the cell sees (sky_occlusion.h)
 
-layout(set = READWRITE_SET, binding = 0, rgba16f) uniform image2D overlay_image;
+layout(set = READWRITE_SET, binding = 0, rg16f) uniform image2D overlay_image;
 
 layout(std140, set = UNIFORM_SET, binding = 0) uniform overlay_block
 {

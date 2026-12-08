@@ -3,7 +3,7 @@
 #include "common.glsl"
 
 // The ice on the water, per cell (water_ice.h), a few times a second:
-// RGBA16F
+// RG16F
 //   r  its thickness (m)
 //   g  the snow on it (0..1)
 //
@@ -21,7 +21,7 @@ layout(set = TEXTURE_SET, binding = 0) uniform sampler2D water_texture;   // RG3
 layout(set = TEXTURE_SET, binding = 1) uniform sampler2D flow_texture;    // RGBA16F: its velocity (m/s, x and z), ...
 layout(set = TEXTURE_SET, binding = 2) uniform sampler2D height_texture;  // R32F: the ground (m)
 
-layout(set = READWRITE_SET, binding = 0, rgba16f) uniform image2D ice_image;
+layout(set = READWRITE_SET, binding = 0, rg16f) uniform image2D ice_image;
 
 layout(std140, set = UNIFORM_SET, binding = 0) uniform ice_block
 {

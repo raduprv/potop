@@ -46,7 +46,7 @@ typedef struct
 	int map_size;
 	// The air above the ground: SKY_OCCLUSION_LAYERS layers that follow it
 	// (sky_occlusion_layer_heights above it), layer_size texels per side
-	// over the map (about a meter), the four in one texel (RGBA8, r the
+	// over the map (about two meters), the four in one texel (RGBA8, r the
 	// lowest; layer_size x layer_size; map_file_sky_layer_size. The map
 	// file and sky_occlusion_download/upload keep them one under the other,
 	// R8, as before)

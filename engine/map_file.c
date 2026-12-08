@@ -493,14 +493,20 @@ void map_features_free(map_features_t *features)
 
 int map_file_sky_bounce_size(int map_size, float cell_size_meters)
 {
-	return SDL_min(map_file_sky_layer_size(map_size, cell_size_meters), 3072);
+	float extent = (float)map_size * cell_size_meters;
+
+	return clamp_int((int)SDL_ceilf(extent), 16, 3072);
 }
 
 int map_file_sky_layer_size(int map_size, float cell_size_meters)
 {
 	float extent = (float)map_size * cell_size_meters;
 
-	return clamp_int((int)SDL_ceilf(extent), 16, 4096);
+	// (the sky seen 2 m and more above the ground does not change from one
+	// meter to the next: a texel a meter was four times the memory, 64 MB
+	// on a 4 km map, and as much again four times over while it is worked
+	// out)
+	return clamp_int((int)SDL_ceilf(extent / MAP_FILE_SKY_LAYER_TEXEL_METERS), 16, 4096);
 }
 
 // rows of width bytes as each less the one stride before it in its row

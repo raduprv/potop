@@ -205,10 +205,12 @@ typedef struct
 	map_settings_t settings;
 } map_features_t;
 
-// The sky occlusion's layers of a map: texels per side (about a meter each,
-// at most 4096)
+// The sky occlusion's layers of a map: texels per side (about
+// MAP_FILE_SKY_LAYER_TEXEL_METERS each, at most 4096). A map saved with
+// layers of another size has its sky occlusion worked out anew
+#define MAP_FILE_SKY_LAYER_TEXEL_METERS 2.0f
 int map_file_sky_layer_size(int map_size, float cell_size_meters);
-// Its bounce texture's texels per side (the layers', at most 3072)
+// Its bounce texture's texels per side (about a meter each, at most 3072)
 int map_file_sky_bounce_size(int map_size, float cell_size_meters);
 
 // Frees what map_file_read put in it (and zeroes it)
