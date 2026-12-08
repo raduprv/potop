@@ -699,10 +699,12 @@ void main()
 		return;
 	}
 	vec4 more = random4(spot, 101u);
-	// Clumps: taller and shorter patches
-	float clump = 0.65 + 0.7 * value_noise(world_xz * 0.9);
+	// Clumps: taller and shorter patches, a meter or so across; and the
+	// meadow's own, some six meters across (with the clumps alone it was as
+	// tall everywhere, seen from a few steps off)
+	float clump = (0.65 + 0.7 * value_noise(world_xz * 0.9)) * (0.7 + 0.6 * value_noise(world_xz * 0.17 + 7.3));
 	float height = blade.x * (0.6 + 0.8 * more.x) * (0.55 + 0.45 * amount) * clump * thinning * (0.4 + 0.6 * grass_edge);
-	debug_height_color = vec3(thinning, (clump - 0.65) / 0.7, amount);
+	debug_height_color = vec3(thinning, clamp((clump - 0.45) / 1.3, 0.0, 1.0), amount);
 	// (settings.h, grass_debug 128: every blade as tall as the setting)
 	if ((debug_flags & 128) != 0)
 	{

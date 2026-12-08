@@ -140,7 +140,9 @@ void main()
 		float submerged = packed_color.a;
 
 		color = color * color * 2.0;
-		color = mix(color, color * vec3(1.25, 1.2, 0.85), t * 0.6);
+		// (how much, the blade's own: the same on all of them, the tips
+		// made a pattern)
+		color = mix(color, color * vec3(1.25, 1.2, 0.85), t * (0.2 + 0.8 * hash_1d(root.xz + 41.7)));
 		color = mix(color, vec3(0.16, 0.12, 0.08), clamp(silt * 1.2, 0.0, 0.85) * (1.0 - submerged));
 		if (submerged > 0.0)
 		{
