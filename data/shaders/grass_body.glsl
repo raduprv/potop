@@ -702,10 +702,12 @@ void main()
 	// Clumps: taller and shorter patches, a meter or so across; and the
 	// meadow's own, some six meters across (with the clumps alone it was as
 	// tall everywhere, seen from a few steps off; the noise is mostly near
-	// its middle: spread, or the patches were not told apart)
-	float clump = (0.65 + 0.7 * value_noise(world_xz * 0.9)) * (0.5 + smoothstep(0.3, 0.7, value_noise(world_xz * 0.17 + 7.3)));
+	// its middle: spread, or the patches were not told apart. Taller
+	// only, never shorter than the setting's: a short patch showed the
+	// ground through)
+	float clump = (0.65 + 0.7 * value_noise(world_xz * 0.9)) * (1.0 + 0.6 * smoothstep(0.3, 0.7, value_noise(world_xz * 0.17 + 7.3)));
 	float height = blade.x * (0.6 + 0.8 * more.x) * (0.55 + 0.45 * amount) * clump * thinning * (0.4 + 0.6 * grass_edge);
-	debug_height_color = vec3(thinning, clamp((clump - 0.3) / 1.7, 0.0, 1.0), amount);
+	debug_height_color = vec3(thinning, clamp((clump - 0.65) / 1.5, 0.0, 1.0), amount);
 	// (settings.h, grass_debug 128: every blade as tall as the setting)
 	if ((debug_flags & 128) != 0)
 	{
