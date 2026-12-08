@@ -157,9 +157,8 @@ typedef struct
 	// ...and how many of the map's rows its plants are drawn in (a strip
 	// at a time: the settings' near_shadow_plant_strips)
 	uint32_t near_still_plant_rows;
-	// ...then how many of its rows are copied into the map to be, and
-	// when that began (0: its draws are not all made yet)
-	uint32_t near_still_rows_copied;
+	// ...then when its draws were all made (0: not yet): taken the frame
+	// after
 	double near_still_copy_began_seconds;
 	objects_t objects;
 	actors_t actors;

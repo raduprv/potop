@@ -150,8 +150,7 @@ typedef enum
 	FRAME_NEAR_STILL_BEGUN,        // the near map's still layer over several frames: begun (the objects chosen, the ground drawn)
 	FRAME_NEAR_STILL_DRAWS,        // ... the objects' draws made of it this frame
 	FRAME_NEAR_STILL_PLANT_DRAWS,  // ... the plants' draws made this frame (all of them, in a strip of the map)
-	FRAME_NEAR_STILL_COPY_BEGUN,   // ... all drawn: its first rows copied into the map to be
-	FRAME_NEAR_STILL_TAKEN,        // ... done: taken for the map's, with its copy
+	FRAME_NEAR_STILL_TAKEN,        // ... done: taken for the map's (the map copied from it whole, that frame)
 	FRAME_FAR_NEXT_BEGUN,          // the far map's next one begun (the terrain drawn into it)
 	FRAME_FAR_NEXT_FIRST_DRAW,     // ... the number of the first of its draws made this frame (the console's farshadow tells them by number)
 	FRAME_FAR_NEXT_DRAWS,          // ... how many of its draws were made this frame

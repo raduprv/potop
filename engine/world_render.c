@@ -711,27 +711,19 @@ static void render_frame(world_t *world, camera_t *camera, const world_render_op
 					if (pass == NULL || (world->near_still_draws_made >= world->near_still_draws_total
 						&& world->near_still_plant_rows >= (uint32_t)world->near_shadow.size))
 					{
-						// (all drawn: copied from the next frame on)
+						// (all drawn: taken the next frame)
 						world->near_still_copy_began_seconds = SDL_max(world->elapsed_seconds, 1e-6);
-						world->near_still_rows_copied = 0;
 					}
 				}
 				else
 				{
-					// The layer copied into the map to be, a few rows a
-					// frame, over a quarter as long as it took to draw
-					double copy_share = (world->elapsed_seconds - world->near_still_copy_began_seconds) / (0.25 * (double)draw_seconds);
-					uint32_t size = (uint32_t)world->near_shadow.size;
-					uint32_t wanted_rows = (uint32_t)SDL_clamp(SDL_ceil(copy_share * (double)size), 0.0, (double)size);
-					uint32_t rows = wanted_rows > world->near_still_rows_copied ? wanted_rows - world->near_still_rows_copied : 0;
-
-					rows = SDL_max(rows, SDL_max(size / 64u, 1u));
-					if (world->near_still_rows_copied == 0)
-					{
-						frame_profile_count(FRAME_NEAR_STILL_COPY_BEGUN, 1);
-					}
-					world->near_still_rows_copied = shadow_map_copy_next_rows(&world->near_shadow, world->near_still_rows_copied, rows);
-					copied = world->near_still_rows_copied >= size;
+					// (all drawn the frame before: taken now. The map is
+					// copied from it whole when the moving layer next goes
+					// over it, some 64 MB between two textures on the GPU,
+					// once a layer: it used to be copied a few rows a frame
+					// into a map of its own, for a hitch that was the
+					// foliage's fill, not the copy's)
+					copied = true;
 				}
 				if (copied)
 				{
@@ -808,7 +800,6 @@ static void render_frame(world_t *world, camera_t *camera, const world_render_op
 						world->near_still_draws_made = 0;
 						world->near_still_draws_total = 0;
 						world->near_still_copy_began_seconds = 0.0;
-						world->near_still_rows_copied = 0;
 						world->near_still_plant_rows = 0;
 						world->near_still_began_seconds = world->elapsed_seconds;
 						world->near_still_tables_serial = objects_shadow_still_serial(&world->objects);

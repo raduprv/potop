@@ -48,12 +48,10 @@ typedef struct
 	// its place (shadow_map_begin_next_still, shadow_map_take_next_still).
 	// NULL until first asked for
 	SDL_GPUTexture *next_still_texture;
-	// ...and the map it is copied into, a few rows a frame
-	// (shadow_map_copy_next_rows), to take the map's place with it: the
-	// moving layer then goes over it as it is (copied_fresh), nothing
-	// copied whole in one frame
+	// The far map being drawn, over several frames, to take the map's
+	// place (shadow_map_begin_next_map, shadow_map_take_next_map). NULL
+	// until first asked for
 	SDL_GPUTexture *next_depth_texture;
-	bool copied_fresh;
 	SDL_GPUGraphicsPipeline *terrain_pipeline;
 	int size;                      // texels per side; 0 = shadows disabled
 	mat4_t light_view_projection;  // world -> light clip space
@@ -160,11 +158,9 @@ void shadow_map_render_terrain_part(shadow_map_t *shadow, SDL_GPURenderPass *pas
 // that was, the next to be drawn into), with view's matrices and square
 SDL_GPURenderPass *shadow_map_begin_next_map(shadow_map_t *shadow, const shadow_map_t *view, bool clear);
 void shadow_map_take_next_map(shadow_map_t *shadow, const shadow_map_t *view);
-// Once it is drawn: rows of it copied into the map that will be used with
-// it, from first_row on. Returns the row after the last copied (the
-// map's size: all of it; where only whole depth textures can be copied,
-// all at once)
-uint32_t shadow_map_copy_next_rows(shadow_map_t *shadow, uint32_t first_row, uint32_t rows);
+// Once it is drawn: it becomes the still layer (the one that was, the next
+// to be drawn into), with view's matrices and square; the map is copied
+// from it whole when the moving layer next goes over it
 void shadow_map_take_next_still(shadow_map_t *shadow, const shadow_map_t *view);
 
 // The two maps as fragment samplers 0 and 1 (shadows.glsl); the far one
