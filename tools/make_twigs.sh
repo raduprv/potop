@@ -44,3 +44,4 @@ tools/potop_twig --width 256 corn_leaf plant_plans/twigs/corn_leaf.png
 tools/potop_twig --width 256 corn_cob plant_plans/twigs/corn_cob.png
 tools/potop_twig --width 256 corn_ear plant_plans/twigs/corn_ear.png
 tools/potop_twig --width 384 corn_tassel plant_plans/twigs/corn_tassel.png
+tools/potop_twig --width 512 tomato_leaf plant_plans/twigs/tomato_leaf.png

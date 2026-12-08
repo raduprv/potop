@@ -22,6 +22,9 @@
 //            golden kernels in rows between them
 //   corn_ear  the same shut: the husk green all along it, its silk out of
 //            its tip (an ear on the plant)
+//   tomato_leaf  a tomato's compound leaf: a big leaflet at its tip, three
+//            pairs up its stalk, pointed, deeply lobed and toothed,
+//            puckered; tiny ones between the pairs
 //   corn_tassel  a maize plant's tassel (its top): a spike up the middle,
 //            thin branches out of its foot arching over, pale straw
 //            spikelets along them all (half again as tall as wide; no stem
@@ -3615,6 +3618,198 @@ static void draw_blade(canvas_t *canvas, float bx, float by, float angle, float 
 	}
 }
 
+// A tomato's leaflet from (bx, by) heading at angle (radians, 0 up the
+// picture) length long, at most half_width each side: ovate, pointed at
+// the tip, narrowing to its foot; each side cut by its own few notches
+// (deep, narrow, at uneven places: the lobes between them), the rim
+// finely toothed; a pale midrib, side veins slanting out towards the tip,
+// the surface puckered between them; bent by curl. Drawn over what is there
+static void draw_tomato_leaflet(canvas_t *canvas, random_t *random, float bx, float by, float angle, float length, float half_width, float curl,
+	int notches, const blade_paint_t *paint)
+{
+	float s = canvas->scale;
+	float reach = (length + half_width) * s + 2.0f;
+	int left = (int)floorf(bx * s - reach);
+	int right = (int)ceilf(bx * s + reach);
+	int top = (int)floorf(by * s - reach);
+	int bottom = (int)ceilf(by * s + reach);
+	float along_x = sinf(angle);
+	float along_y = -cosf(angle);
+	// (each side's notches: where along it, how deep, how wide)
+	float notch_at[2][4];
+	float notch_depth[2][4];
+	float noise_x = random_range(random, 0.0f, 300.0f);
+
+	notches = notches > 4 ? 4 : notches;
+	for (int side = 0; side < 2; side++)
+	{
+		for (int n = 0; n < notches; n++)
+		{
+			notch_at[side][n] = (0.18f + 0.52f * ((float)n + random_range(random, 0.2f, 0.8f)) / (float)notches);
+			notch_depth[side][n] = random_range(random, 0.35f, 0.7f) * (1.0f - 0.4f * notch_at[side][n]);
+		}
+	}
+	left = left < 0 ? 0 : left;
+	top = top < 0 ? 0 : top;
+	right = right >= canvas->width ? canvas->width - 1 : right;
+	bottom = bottom >= canvas->height ? canvas->height - 1 : bottom;
+	for (int y = top; y <= bottom; y++)
+	{
+		for (int x = left; x <= right; x++)
+		{
+			float px = ((float)x + 0.5f) / s - bx;
+			float py = ((float)y + 0.5f) / s - by;
+			float u = px * along_x + py * along_y;
+			float v = px * -along_y + py * along_x;
+			float t;
+			float width;
+			float across;
+			float coverage;
+			float color[3];
+			float *pixel;
+			int side;
+
+			if (u < 0.0f || u > length)
+			{
+				continue;
+			}
+			t = u / length;
+			v -= curl * length * t * t * 0.5f;
+			side = v < 0.0f ? 0 : 1;
+			// The outline: ovate, widest under its middle, then a long
+			// taper to a sharp point (a straight-ish one: rounder, its end
+			// read as cut off)
+			width = half_width * powf(sinf(PI_F * 0.5f * fminf(t / 0.38f, 1.0f)), 0.7f) * powf(fmaxf(1.0f - fmaxf(t - 0.38f, 0.0f) / 0.62f, 0.0f), 1.25f);
+			// (its notches: narrow cuts into it, each its own depth)
+			for (int n = 0; n < notches; n++)
+			{
+				float off = (t - notch_at[side][n]) / 0.045f;
+
+				width *= 1.0f - notch_depth[side][n] * expf(-off * off) * smooth_step(0.0f, 0.15f, t);
+			}
+			// (the rim's fine teeth)
+			width *= 1.0f - 0.06f * (0.5f + 0.5f * sinf(t * 70.0f + (float)side * 1.7f));
+			coverage = clampf((width - fabsf(v)) * s + 0.5f, 0.0f, 1.0f);
+			if (coverage <= 0.0f)
+			{
+				continue;
+			}
+			across = fabsf(v) / fmaxf(half_width, 1e-5f);
+			{
+				// (the side veins slanting out to the tip, puckered between)
+				float vein_place = (u - fabsf(v) * 1.1f) / fmaxf(length, 1e-4f) * 9.0f;
+				float vein_line = 1.0f - smooth_step(0.0f, 0.12f, fabsf(vein_place - floorf(vein_place + 0.5f)));
+				float pucker = value_noise(noise_x + (float)x / (s * 0.006f), (float)y / (s * 0.006f)) * 0.6f
+					+ value_noise(noise_x * 0.5f + (float)x / (s * 0.02f), (float)y / (s * 0.02f)) * 0.4f;
+				float midrib = 1.0f - smooth_step(paint->vein_width * 0.5f, paint->vein_width, across);
+
+				for (int k = 0; k < 3; k++)
+				{
+					color[k] = mixf(paint->base[k], paint->edge[k], smooth_step(0.5f, 1.0f, fabsf(v) / fmaxf(width, 1e-5f)));
+					color[k] *= 1.0f + paint->mottle * (pucker - 0.5f) * 0.6f;
+					color[k] = mixf(color[k], paint->vein[k], vein_line * 0.4f * (1.0f - smooth_step(0.6f, 1.0f, fabsf(v) / fmaxf(width, 1e-5f))));
+					color[k] = mixf(color[k], paint->vein[k], midrib);
+				}
+			}
+			pixel = &canvas->pixels[((size_t)y * (size_t)canvas->width + (size_t)x) * 4];
+			for (int k = 0; k < 3; k++)
+			{
+				pixel[k] = color[k] * coverage + pixel[k] * (1.0f - coverage);
+			}
+			pixel[3] = coverage + pixel[3] * (1.0f - coverage);
+		}
+	}
+}
+
+// A tomato's leaf: compound, upright, its stalk (the rachis: pale green,
+// a little hairy) up the middle from the picture's foot; a big leaflet at
+// its tip, pairs of leaflets up it slanting out and up, the lower ones on
+// short stalks, each pointed, cut into a few deep lobes and toothed, its
+// surface puckered (the mottle) with its side veins; tiny leaflets between
+// the pairs. Its own colors, no light baked in
+static void draw_tomato_leaf(canvas_t *canvas, random_t *random)
+{
+	const blade_paint_t leaflet = { .base = { 0.25f, 0.43f, 0.13f }, .vein = { 0.44f, 0.6f, 0.26f }, .edge = { 0.31f, 0.49f, 0.17f },
+		.vein_width = 0.035f, .mottle = 0.45f, .costa = { 0.44f, 0.6f, 0.26f } };
+	const blade_paint_t young = { .base = { 0.3f, 0.5f, 0.16f }, .vein = { 0.46f, 0.62f, 0.28f }, .edge = { 0.35f, 0.54f, 0.2f },
+		.vein_width = 0.08f, .mottle = 0.4f, .costa = { 0.46f, 0.62f, 0.28f } };
+	paint_t rachis = { .dark = { 0.24f, 0.36f, 0.13f }, .light = { 0.5f, 0.64f, 0.3f }, .tip = { 0.48f, 0.62f, 0.28f }, .tip_from = 1.0f };
+	float foot_x = 0.5f;
+	float foot_y = canvas->tall;
+	float top_y = canvas->tall * 0.36f;
+	float lean = random_range(random, -0.04f, 0.04f);
+	// The rachis: a curve bowing to one side (a straight one looked ruled),
+	// the leaflets on it where it is, turned as it turns
+	float bow = random_range(random, 0.05f, 0.09f) * (random_float(random) < 0.5f ? -1.0f : 1.0f);
+	float control_x = foot_x + bow;
+	float control_y = (foot_y + top_y) * 0.5f;
+	float end_x = foot_x + lean;
+	float end_y = top_y + 0.02f;
+	float rachis_length = foot_y - top_y;
+	int pairs = 4;
+
+	// The leaflets first (the rachis over their feet)
+	for (int p = 0; p < pairs; p++)
+	{
+		// (from low on the rachis up: the lowest smaller, the top pair the
+		// biggest under the tip's)
+		float share = 0.14f + 0.235f * (float)p;
+		float size = 0.8f + 0.1f * (float)p;
+
+		for (int side = -1; side <= 1; side += 2)
+		{
+			// (the two of a pair not alike: one a little higher up the
+			// rachis, each its own size and slant)
+			float side_share = share + (float)side * random_range(random, 0.02f, 0.06f) / rachis_length * (p % 2 == 0 ? -1.0f : 1.0f);
+			float side_x;
+			float side_y;
+			float heading;
+			float angle;
+			float length = random_range(random, 0.2f, 0.3f) * size;
+			float stalk = p == 0 ? 0.035f : 0.015f;
+			float start_x;
+			float start_y;
+			// (lobes: a few deep ones; a little curled towards the tip)
+			int lobes = 3 + (int)(random_float(random) * 2.0f);
+
+			quadratic_at(foot_x, foot_y, control_x, control_y, end_x, end_y, side_share, &side_x, &side_y, &heading);
+			angle = heading + (float)side * random_range(random, 0.85f, 1.35f) - 0.12f * (float)p * (float)side;
+			start_x = side_x + sinf(angle) * stalk;
+			start_y = side_y - cosf(angle) * stalk;
+			draw_curve(canvas, side_x, side_y, (side_x + start_x) * 0.5f, (side_y + start_y) * 0.5f, start_x, start_y, 0.006f, 0.005f, &rachis);
+			draw_tomato_leaflet(canvas, random, start_x, start_y, angle, length, length * random_range(random, 0.36f, 0.42f),
+				(float)-side * random_range(random, 0.1f, 0.35f), lobes, &leaflet);
+		}
+		// (a pair of tiny ones a little above, between this pair and the next)
+		if (p < pairs - 1)
+		{
+			float tiny_x;
+			float tiny_y;
+			float heading;
+
+			quadratic_at(foot_x, foot_y, control_x, control_y, end_x, end_y, share + 0.11f, &tiny_x, &tiny_y, &heading);
+			for (int side = -1; side <= 1; side += 2)
+			{
+				float angle = heading + (float)side * random_range(random, 0.8f, 1.2f);
+
+				draw_tomato_leaflet(canvas, random, tiny_x, tiny_y, angle, random_range(random, 0.06f, 0.09f), 0.03f, 0.0f, 1, &young);
+			}
+		}
+	}
+	// The tip's leaflet: the biggest, on along the rachis's way at its end
+	{
+		float x;
+		float y;
+		float heading;
+
+		quadratic_at(foot_x, foot_y, control_x, control_y, end_x, end_y, 1.0f, &x, &y, &heading);
+		draw_tomato_leaflet(canvas, random, end_x, end_y - 0.01f, heading * 0.6f + random_range(random, -0.08f, 0.08f), random_range(random, 0.32f, 0.36f),
+			0.14f, random_range(random, -0.15f, 0.15f), 3, &leaflet);
+	}
+	// The rachis: from the foot up to the tip's leaflet, thinning
+	draw_curve(canvas, foot_x, foot_y, control_x, control_y, end_x, end_y, 0.01f, 0.006f, &rachis);
+}
+
 // A maize leaf's blade, laid flat, upright: from its foot at the bottom
 // (where it leaves its sheath round the stalk, narrow) widening over the
 // first third, keeping most of it past its middle, then narrowing to a
@@ -4444,12 +4639,12 @@ int main(int argument_count, char **arguments)
 	}
 	if (kind == NULL || path == NULL || width < 16 || width > 4096)
 	{
-		fprintf(stderr, "Usage: potop_twig [--width W] [--seed N] pine|pine_brush|pine_rosette|pine_needles|spruce|juniper|juniper_spread|juniper_awl|bald_cypress|thuja|cranberry|cranberry_leaves|blueberry_leaves|berry_skin|blueberry_skin|fern|fern_lobed|corn_leaf|corn_cob|corn_ear|corn_tassel OUT.png\n");
+		fprintf(stderr, "Usage: potop_twig [--width W] [--seed N] pine|pine_brush|pine_rosette|pine_needles|spruce|juniper|juniper_spread|juniper_awl|bald_cypress|thuja|cranberry|cranberry_leaves|blueberry_leaves|berry_skin|blueberry_skin|fern|fern_lobed|corn_leaf|corn_cob|corn_ear|corn_tassel|tomato_leaf OUT.png\n");
 		return 1;
 	}
 	// (as tall as the kind's twig is: the pine's branch tip square,
 	// the juniper's twig twice as tall as wide)
-	canvas.tall = strcmp(kind, "corn_leaf") == 0 ? 6.0f : strcmp(kind, "corn_cob") == 0 || strcmp(kind, "corn_ear") == 0 ? 3.0f : strcmp(kind, "corn_tassel") == 0 ? 1.5f : strcmp(kind, "pine") == 0 ? 1.75f : (strcmp(kind, "pine_needles") == 0 ? 4.5f : (strcmp(kind, "berry_skin") == 0 || strcmp(kind, "blueberry_skin") == 0 ? 0.5f : 2.0f));
+	canvas.tall = strcmp(kind, "corn_leaf") == 0 ? 6.0f : strcmp(kind, "corn_cob") == 0 || strcmp(kind, "corn_ear") == 0 ? 3.0f : strcmp(kind, "corn_tassel") == 0 ? 1.5f : strcmp(kind, "tomato_leaf") == 0 ? 1.6f : strcmp(kind, "pine") == 0 ? 1.75f : (strcmp(kind, "pine_needles") == 0 ? 4.5f : (strcmp(kind, "berry_skin") == 0 || strcmp(kind, "blueberry_skin") == 0 ? 0.5f : 2.0f));
 	canvas.width = width * SUPERSAMPLE;
 	canvas.height = (int)lroundf((float)width * canvas.tall) * SUPERSAMPLE;
 	canvas.scale = (float)canvas.width;
@@ -4536,13 +4731,17 @@ int main(int argument_count, char **arguments)
 	{
 		draw_corn_cob(&canvas, &random, true);
 	}
+	else if (strcmp(kind, "tomato_leaf") == 0)
+	{
+		draw_tomato_leaf(&canvas, &random);
+	}
 	else if (strcmp(kind, "corn_tassel") == 0)
 	{
 		draw_corn_tassel(&canvas, &random);
 	}
 	else
 	{
-		fprintf(stderr, "potop_twig: no kind '%s' (pine, pine_brush, pine_rosette, pine_needles, spruce, juniper, juniper_spread, juniper_awl, bald_cypress, thuja, cranberry, cranberry_leaves, blueberry_leaves, berry_skin, blueberry_skin, fern, fern_lobed, corn_leaf, corn_cob, corn_ear, corn_tassel)\n", kind);
+		fprintf(stderr, "potop_twig: no kind '%s' (pine, pine_brush, pine_rosette, pine_needles, spruce, juniper, juniper_spread, juniper_awl, bald_cypress, thuja, cranberry, cranberry_leaves, blueberry_leaves, berry_skin, blueberry_skin, fern, fern_lobed, corn_leaf, corn_cob, corn_ear, corn_tassel, tomato_leaf)\n", kind);
 		free(canvas.pixels);
 		return 1;
 	}
