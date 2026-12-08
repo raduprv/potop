@@ -2735,16 +2735,18 @@ static void add_fruit_body(plant_t *plant, vec3 foot, vec3 axis, float length, f
 // colored from the middle of the fruit picture's top (its stalk's end)
 // A piece of a fruit stalk, its shaking from along_start to along_end
 // (0: still, at the branch; 1: as much as the fruit) with one random
-// number (the shaking's own: those of a bunch shake together)
+// number (the shaking's own: those of a bunch shake together); this many
+// sides round (4 for a twig's small fruit); colored from the picture's
+// foot instead (row_at_foot: a fruit standing up on it, its stalk end at
+// the picture's bottom)
 static void add_fruit_stalk_piece(plant_t *plant, vec3 start, vec3 direction, float length, float radius, const cell_place_t *place,
-	float along_start, float along_end, float random_value)
+	float along_start, float along_end, float random_value, int sides, bool row_at_foot)
 {
 	const int rings = 3;
-	const int sides = 4;
 	vec3 side = perpendicular(direction);
 	vec3 other = cross(direction, side);
 	float u = 0.5f * (place->uv[0] + place->uv[2]);
-	float row = place->uv[1] + 0.01f * (place->uv[3] - place->uv[1]);
+	float row = row_at_foot ? place->uv[3] - 0.01f * (place->uv[3] - place->uv[1]) : place->uv[1] + 0.01f * (place->uv[3] - place->uv[1]);
 	uint32_t first = (uint32_t)plant->mesh.vertex_count;
 
 	for (int i = 0; i <= rings; i++)
@@ -2782,7 +2784,7 @@ static void add_fruit_stalk_piece(plant_t *plant, vec3 start, vec3 direction, fl
 static void add_fruit_stalk(plant_t *plant, vec3 start, vec3 direction, float length, float radius, const cell_place_t *place)
 {
 	add_fruit_stalk_piece(plant, start, direction, length, radius, place, 0.0f, 1.0f,
-		hash_unit((uint32_t)plant->mesh.vertex_count * 2654435761u + 53u));
+		hash_unit((uint32_t)plant->mesh.vertex_count * 2654435761u + 53u), 4, false);
 }
 
 // How likely fruit grows at a point of the crown (--fruit-zone)
@@ -2846,7 +2848,7 @@ static void add_fruit_bunch(plant_t *plant, vec3 point, vec3 direction, int coun
 	// (its axis as long as the fruit need round it, a bit over)
 	axis_length = average_radius * (0.5f + 0.45f * (float)count) + plant->fruit_stalk;
 	stalk_radius = fmaxf(0.0012f, 0.035f * 2.0f * average_radius);
-	add_fruit_stalk_piece(plant, point, axis, axis_length, stalk_radius, places[0], 0.0f, 0.5f, random_value);
+	add_fruit_stalk_piece(plant, point, axis, axis_length, stalk_radius, places[0], 0.0f, 0.5f, random_value, 4, false);
 	for (int n = 0; n < count; n++)
 	{
 		vec3 best_center = point;
@@ -2897,7 +2899,8 @@ static void add_fruit_bunch(plant_t *plant, vec3 point, vec3 direction, int coun
 			{
 				vec3 aim = add(reach, v3(0.0f, 0.15f * reach_length, 0.0f));
 
-				add_fruit_stalk_piece(plant, best_attach, normalized(aim), reach_length, stalk_radius * 0.8f, places[n], 0.5f, 1.0f, random_value);
+				add_fruit_stalk_piece(plant, best_attach, normalized(aim), reach_length, stalk_radius * 0.8f, places[n], 0.5f, 1.0f, random_value, 4,
+					false);
 			}
 			plant->mesh.plant_random = random_value;
 			add_fruit_body(plant, foot, hang, lengths[n], widths[n], true, true, places[n]);
@@ -5879,7 +5882,10 @@ static void grow_herb(plant_t *plant)
 				{
 					float shank = plant->fruit_stalk * random_between(0.8f, 1.2f);
 
-					add_fruit_stalk(plant, foot, axis, shank, fmaxf(0.0012f, 0.25f * width), place);
+					// (round, thin, green: colored from the picture's foot, the
+					// shank's end of a fruit standing on it)
+					add_fruit_stalk_piece(plant, foot, axis, shank, fmaxf(0.0012f, 0.12f * width), place, 0.0f, 1.0f,
+						hash_unit((uint32_t)plant->mesh.vertex_count * 2654435761u + 53u), 12, true);
 					foot = add(foot, scale(axis, shank));
 				}
 				else

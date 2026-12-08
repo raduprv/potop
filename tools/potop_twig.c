@@ -3922,7 +3922,8 @@ static void draw_corn_tassel(canvas_t *canvas, random_t *random)
 	// (the branches from its very foot: no stem under them, it sits right
 	// on the stalk's top)
 	float branch_from = canvas->tall * 0.97f;
-	float spike_top = 0.06f;
+	// (the spike half the picture's height: longer, it looked odd)
+	float spike_top = canvas->tall * 0.5f;
 	int branches = 6 + (int)(random_float(random) * 4.0f);
 	// (each piece of the tassel: its start, control, end, radii)
 	float pieces[16][7];
@@ -3932,7 +3933,7 @@ static void draw_corn_tassel(canvas_t *canvas, random_t *random)
 	pieces[piece_count][0] = foot_x;
 	pieces[piece_count][1] = foot_y;
 	pieces[piece_count][2] = foot_x + random_range(random, -0.04f, 0.04f);
-	pieces[piece_count][3] = canvas->tall * 0.5f;
+	pieces[piece_count][3] = canvas->tall * 0.75f;
 	pieces[piece_count][4] = foot_x + random_range(random, -0.06f, 0.06f);
 	pieces[piece_count][5] = spike_top;
 	pieces[piece_count][6] = 0.012f;
