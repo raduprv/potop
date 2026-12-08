@@ -518,7 +518,7 @@ void settings_set_defaults(settings_t *settings)
 	settings->render.sun_intensity = 1.0f;
 	settings->render.ambient_intensity = 0.35f;
 	settings->render.sky_occlusion = true;
-	settings->render.sky_occlusion_intensity = 1.0f;
+	settings->render.sky_occlusion_intensity = 1.65f;
 	settings->render.bounce_light = 1.0f;
 	settings->render.sky_occlusion_least_height = 1.5f;
 	settings->render.sky_occlusion_directions = 64;
