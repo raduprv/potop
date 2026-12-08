@@ -5087,15 +5087,18 @@ static bool run_baked_map_test(testbed_t *game)
 	{
 		int layer_size = map_file_sky_layer_size(size, terrain->cell_size_meters);
 		size_t layer_bytes = (size_t)layer_size * (size_t)layer_size * SKY_OCCLUSION_LAYERS;
-		uint8_t *pattern = SDL_malloc(cell_count);
+		// (the ground's texels: more than the map's cells, sky_occlusion.h)
+		int ground_size = map_file_sky_ground_size(size);
+		size_t ground_count = (size_t)ground_size * (size_t)ground_size;
+		uint8_t *pattern = SDL_malloc(ground_count);
 		uint8_t *layers = SDL_malloc(layer_bytes);
 		int bounce_size = map_file_sky_bounce_size(size, terrain->cell_size_meters);
 		size_t bounce_bytes = (size_t)bounce_size * (size_t)bounce_size * 4;
 		uint8_t *bounce = SDL_malloc(bounce_bytes);
 
-		for (size_t i = 0; pattern != NULL && i < cell_count; i++)
+		for (size_t i = 0; pattern != NULL && i < ground_count; i++)
 		{
-			pattern[i] = (uint8_t)((i * 7u + i / (size_t)size * 13u) & 255u);
+			pattern[i] = (uint8_t)((i * 7u + i / (size_t)ground_size * 13u) & 255u);
 		}
 		for (size_t i = 0; layers != NULL && i < layer_bytes; i++)
 		{
@@ -5106,7 +5109,7 @@ static bool run_baked_map_test(testbed_t *game)
 			bounce[i] = (uint8_t)((i * 5u + 3u) & 255u);
 		}
 		if (pattern == NULL || layers == NULL || bounce == NULL
-			|| !sky_occlusion_upload(&game->potop->world.sky_occlusion, size, pattern, layer_size, layers, bounce_size, bounce))
+			|| !sky_occlusion_upload(&game->potop->world.sky_occlusion, size, ground_size, pattern, layer_size, layers, bounce_size, bounce))
 		{
 			SDL_LogWarn(SDL_LOG_CATEGORY_APPLICATION, "Baked map test: no sky occlusion to save (left out of the test)");
 		}
@@ -5172,11 +5175,12 @@ static bool run_baked_map_test(testbed_t *game)
 		uint8_t *loaded = sky_occlusion_download(&game->potop->world.sky_occlusion, &loaded_layers, &loaded_bounce);
 		size_t bounce_bytes = (size_t)game->potop->world.sky_occlusion.bounce_size * (size_t)game->potop->world.sky_occlusion.bounce_size * 4;
 		size_t layer_bytes = (size_t)game->potop->world.sky_occlusion.layer_size * (size_t)game->potop->world.sky_occlusion.layer_size * SKY_OCCLUSION_LAYERS;
+		size_t ground_size = (size_t)game->potop->world.sky_occlusion.ground_size;
 		size_t wrong = 0;
 
-		for (size_t i = 0; loaded != NULL && i < cell_count; i++)
+		for (size_t i = 0; loaded != NULL && ground_size > 0 && i < ground_size * ground_size; i++)
 		{
-			wrong += loaded[i] != (uint8_t)((i * 7u + i / (size_t)size * 13u) & 255u) ? 1 : 0;
+			wrong += loaded[i] != (uint8_t)((i * 7u + i / ground_size * 13u) & 255u) ? 1 : 0;
 		}
 		for (size_t i = 0; loaded_layers != NULL && i < layer_bytes; i++)
 		{
@@ -5878,25 +5882,43 @@ static bool run_inventory_test(testbed_t *game)
 			int size = world->terrain.size;
 			int layer_size = map_file_sky_layer_size(size, world->terrain.cell_size_meters);
 			int bounce_size = map_file_sky_bounce_size(size, world->terrain.cell_size_meters);
-			uint8_t *cells = SDL_malloc((size_t)size * (size_t)size);
+			int ground_size = map_file_sky_ground_size(size);
+			uint8_t *cells = SDL_malloc((size_t)ground_size * (size_t)ground_size);
 			uint8_t *layers = SDL_calloc((size_t)layer_size * (size_t)layer_size * SKY_OCCLUSION_LAYERS, 1);
 			uint8_t *bounce = SDL_calloc((size_t)bounce_size * (size_t)bounce_size * 4, 1);
 
-			for (int i = 0; cells != NULL && i < size * size; i++)
+			for (int i = 0; cells != NULL && i < ground_size * ground_size; i++)
 			{
-				cells[i] = (uint8_t)((i * 7 + i / size * 13) & 255);
+				cells[i] = (uint8_t)((i * 7 + i / ground_size * 13) & 255);
 			}
 			made_up = cells != NULL && layers != NULL && bounce != NULL
-				&& sky_occlusion_upload(occlusion, size, cells, layer_size, layers, bounce_size, bounce);
+				&& sky_occlusion_upload(occlusion, size, ground_size, cells, layer_size, layers, bounce_size, bounce);
 			SDL_free(cells);
 			SDL_free(layers);
 			SDL_free(bounce);
 		}
 		if (occlusion->ready && occlusion->cells_cpu != NULL)
 		{
+			// (the ground's texels as they are saved, and the cells the
+			// game asks: each the mean of its texels)
 			uint8_t *gpu_cells = sky_occlusion_download(occlusion, NULL, NULL);
-			size_t cells = (size_t)occlusion->map_size * (size_t)occlusion->map_size;
-			bool same = gpu_cells != NULL && SDL_memcmp(gpu_cells, occlusion->cells_cpu, cells) == 0;
+			int per_cell = occlusion->map_size > 0 ? occlusion->ground_size / occlusion->map_size : 0;
+			bool same = gpu_cells != NULL && per_cell >= 1;
+
+			for (int z = 0; same && z < occlusion->map_size; z++)
+			{
+				for (int x = 0; same && x < occlusion->map_size; x++)
+				{
+					int sum = 0;
+
+					for (int k = 0; k < per_cell * per_cell; k++)
+					{
+						sum += gpu_cells[(size_t)(z * per_cell + k / per_cell) * (size_t)occlusion->ground_size + (size_t)(x * per_cell + k % per_cell)];
+					}
+					same = occlusion->cells_cpu[(size_t)z * (size_t)occlusion->map_size + (size_t)x]
+						== (uint8_t)((sum + per_cell * per_cell / 2) / (per_cell * per_cell));
+				}
+			}
 			int cell_x = occlusion->map_size / 3;
 			int cell_z = occlusion->map_size / 2;
 			float open = sky_occlusion_open_at(occlusion, world->terrain.cell_size_meters, (float)cell_x * world->terrain.cell_size_meters,
