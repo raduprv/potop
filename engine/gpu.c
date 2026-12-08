@@ -1330,7 +1330,15 @@ static void vram_describe(const vram_entry_t *entry, char *out, size_t out_size)
 	}
 	else if (entry->buffer)
 	{
-		SDL_snprintf(out, out_size, "buffers:%s%s%s%s",
+		// (a large one by its size, to be told apart: the small ones of a
+		// use together)
+		char size[32] = "";
+
+		if (entry->bytes >= (uint64_t)4 * 1024 * 1024)
+		{
+			SDL_snprintf(size, sizeof(size), " of %.1f MB each", (double)entry->bytes / (1024.0 * 1024.0));
+		}
+		SDL_snprintf(out, out_size, "buffers%s:%s%s%s%s", size,
 			(entry->usage & SDL_GPU_BUFFERUSAGE_VERTEX) != 0 ? " vertex" : "",
 			(entry->usage & SDL_GPU_BUFFERUSAGE_INDEX) != 0 ? " index" : "",
 			(entry->usage & SDL_GPU_BUFFERUSAGE_INDIRECT) != 0 ? " indirect" : "",
