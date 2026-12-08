@@ -762,7 +762,6 @@ static void herb_section(struct nk_context *context, plant_recipe_t *recipe, int
 	nk_property_int(context, "  leaves up each", 0, &shown.stalk_leaves, 60, 1, 0.2f);
 	if (shown.stalk_leaves > 0)
 	{
-		nk_bool spiral = shown.stalk_leaf_spiral != 0 ? nk_true : nk_false;
 
 		nk_property_float(context, "    from (of it; 0, 0: 0.1 to 0.6)", 0.0f, &shown.stalk_leaves_from, 1.0f, 0.02f, 0.01f);
 		nk_property_float(context, "    to", 0.0f, &shown.stalk_leaves_to, 1.0f, 0.02f, 0.01f);
@@ -780,12 +779,35 @@ static void herb_section(struct nk_context *context, plant_recipe_t *recipe, int
 			nk_property_float(context, "      radius (mm; 0: by the leaf)", 0.0f, &millimeters, 30.0f, 0.25f, 0.1f);
 			shown.stalk_petiole_thickness = millimeters / 1000.0f;
 		}
-		nk_checkbox_label(context, "    round it one after the other", &spiral);
-		shown.stalk_leaf_spiral = spiral != nk_false ? 1 : 0;
+		{
+			static const char *const orders[3] = { "at random", "one after the other round it", "in two rows (grasses)" };
+
+			nk_layout_row_dynamic(context, ROW, 2);
+			nk_label(context, "    round it", NK_TEXT_LEFT);
+			shown.stalk_leaf_spiral = nk_combo(context, orders, 3, shown.stalk_leaf_spiral < 0 || shown.stalk_leaf_spiral > 2 ? 0 : shown.stalk_leaf_spiral,
+				(int)ROW, nk_vec2(260.0f, 120.0f));
+			nk_layout_row_dynamic(context, ROW, 1);
+		}
 		if (shown.stalk_leaf_spiral)
 		{
 			nk_property_float(context, "      give or take (degrees)", 0.0f, &shown.stalk_leaf_scatter, 180.0f, 1.0f, 0.5f);
 		}
+	}
+	nk_property_int(context, "  fruit out of each (cobs)", 0, &shown.stalk_fruits, 4, 1, 0.2f);
+	if (shown.stalk_fruits > 0)
+	{
+		nk_property_float(context, "    the top one at (of it; 0: 0.55)", 0.0f, &shown.stalk_fruits_at, 1.0f, 0.02f, 0.01f);
+		nk_property_float(context, "    out from it (degrees; 0: 25)", 0.0f, &shown.stalk_fruit_lean, 85.0f, 1.0f, 0.5f);
+	}
+	{
+		nk_bool top = shown.stalk_fruit_top != 0 ? nk_true : nk_false;
+
+		nk_checkbox_label(context, "  and one on its top", &top);
+		shown.stalk_fruit_top = top != nk_false ? 1 : 0;
+	}
+	if (shown.stalk_fruits > 0 || shown.stalk_fruit_top)
+	{
+		nk_property_int(context, "    husk leaves round each", 0, &shown.stalk_fruit_husks, 6, 1, 0.2f);
 	}
 	nk_property_int(context, "  heads on each", 1, &shown.heads, 40, 1, 0.2f);
 	nk_property_float(context, "  heads along its top (0..1)", 0.0f, &shown.head_spike, 1.0f, 0.02f, 0.01f);

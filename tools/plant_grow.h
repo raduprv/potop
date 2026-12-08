@@ -204,7 +204,8 @@ typedef struct
 	float stalk_petiole_rise;          // its degrees up from level (0: 37)
 	float stalk_petiole_thickness;     // its radius at its foot (meters at the leaf size; 0: 0.006 of the leaf's size), thinner to the leaf
 	float stalk_leaf_droop;            // the lowest hang this many degrees lower than the topmost (their stalks half as much)
-	int stalk_leaf_spiral;             // 1: round the stalk one after the other (the golden angle); 0: at random
+	int stalk_leaf_spiral;             // 1: round the stalk one after the other (the golden angle); 2: in two rows, each the other side
+	                                   // from the one under it (grasses, maize); 0: at random
 	float stalk_leaf_scatter;          // round it, give or take this many degrees from the spiral
 	float head_size;                   // a head's, of its height
 	int heads;                         // on each stalk: 1 on its top; more: up its top part
@@ -228,6 +229,18 @@ typedef struct
 	float head_light;                  // 1: the heads (discs) tilt towards it too (give or take as much); 0: any way
 	float leaf_twist;                  // each leaf rolled round its middle at random, give or take this many degrees
 	float leaf_fold;                   // the leaves folded along their middle, a V (0: flat .. 1: much)
+	// Fruit up each stalk, out of its side where a leaf leaves it (a maize's
+	// cobs): this many (the recipe's fruit pictures, fruit_size, fruit_stalk:
+	// its shank), the top one this far up it (0..1; 0: 0.55), each under it
+	// a little lower, standing this many degrees out from the stalk (0: 25);
+	// stalk_fruit_top 1: one more on the stalk's top, upright; each in its
+	// husk: stalk_fruit_husks of the leaf pictures round it from its foot,
+	// past its tip, their tops bent away from it (0: none)
+	int stalk_fruits;
+	float stalk_fruits_at;
+	float stalk_fruit_lean;
+	int stalk_fruit_top;
+	int stalk_fruit_husks;
 } plant_herb_t;
 
 #define PLANT_HEAD_CROSSED 0

@@ -5275,6 +5275,11 @@ static const struct { const char *name; size_t offset; bool whole; } herb_fields
 	{ "head_light", offsetof(plant_herb_t, head_light), false },
 	{ "leaf_twist", offsetof(plant_herb_t, leaf_twist), false },
 	{ "leaf_fold", offsetof(plant_herb_t, leaf_fold), false },
+	{ "stalk_fruits", offsetof(plant_herb_t, stalk_fruits), true },
+	{ "stalk_fruits_at", offsetof(plant_herb_t, stalk_fruits_at), false },
+	{ "stalk_fruit_lean", offsetof(plant_herb_t, stalk_fruit_lean), false },
+	{ "stalk_fruit_top", offsetof(plant_herb_t, stalk_fruit_top), true },
+	{ "stalk_fruit_husks", offsetof(plant_herb_t, stalk_fruit_husks), true },
 };
 
 bool plant_herb_set(plant_herb_t *herb, const char *key, const char *value)
@@ -5765,7 +5770,10 @@ static void grow_herb(plant_t *plant)
 				float t = herb->stalk_leaf_spiral ? from + (to - from) * share + random_between(-0.02f, 0.02f) : random_between(from, to);
 				int point = (int)(fminf(fmaxf(t, 0.0f), 1.0f) * (float)(stalk.count - 1) + 0.5f);
 				float scatter = fminf(fmaxf(herb->stalk_leaf_scatter, 0.0f), 180.0f) * PI_F / 180.0f;
-				float azimuth = (herb->stalk_leaf_spiral ? turn + (float)k * GOLDEN_ANGLE_DEGREES * PI_F / 180.0f : random_between(0.0f, 2.0f * PI_F))
+				// (two rows: each the other side of the stalk from the one
+				// under it)
+				float step = herb->stalk_leaf_spiral == 2 ? PI_F : GOLDEN_ANGLE_DEGREES * PI_F / 180.0f;
+				float azimuth = (herb->stalk_leaf_spiral ? turn + (float)k * step : random_between(0.0f, 2.0f * PI_F))
 					+ random_between(-scatter, scatter);
 				float up = herb->stalk_leaf_spiral ? share : (t - from) / fmaxf(to - from, 0.01f);
 				float size = plant->leaf_size * (herb->stalk_leaf_size > 0.0f ? herb->stalk_leaf_size : 0.55f) * random_between(0.85f, 1.15f)
@@ -5774,6 +5782,65 @@ static void grow_herb(plant_t *plant)
 				if (size > plant->leaf_size * 0.03f)
 				{
 					stalk_leaf(plant, herb, stalk.points[point], azimuth, size, 1.0f - up);
+				}
+			}
+			// Its fruit out of its side (a maize's cobs), where a leaf
+			// leaves it: the top one at stalk_fruits_at, each under it a
+			// tenth of the stalk lower, the other side; and one on its top
+			// (stalk_fruit_top), upright
+			for (int f = herb->stalk_fruit_top ? -1 : 0; f < herb->stalk_fruits && plant->fruit_count > 0; f++)
+			{
+				const cell_place_t *place = &plant->fruits[random_index(plant->fruit_count)];
+				bool on_top = f < 0;
+				float at = on_top ? 1.0f : (herb->stalk_fruits_at > 0.0f ? herb->stalk_fruits_at : 0.55f) - 0.1f * (float)f + random_between(-0.02f, 0.02f);
+				int point = (int)(fminf(fmaxf(at, 0.0f), 1.0f) * (float)(stalk.count - 1) + 0.5f);
+				float azimuth = turn + (float)f * PI_F + random_between(-0.4f, 0.4f);
+				float lean = on_top ? random_between(0.0f, 6.0f) * PI_F / 180.0f
+					: fminf(fmaxf((herb->stalk_fruit_lean > 0.0f ? herb->stalk_fruit_lean : 25.0f) + random_between(-5.0f, 5.0f), 0.0f), 85.0f) * PI_F / 180.0f;
+				vec3 way = stalk.directions[point];
+				vec3 out = normalized(sub(v3(cosf(azimuth), 0.0f, sinf(azimuth)), scale(way, dot(v3(cosf(azimuth), 0.0f, sinf(azimuth)), way))));
+				vec3 axis = normalized(add(scale(way, cosf(lean)), scale(out, sinf(lean))));
+				float size = random_between(0.9f, 1.1f) * (on_top ? 1.0f : 1.0f - 0.15f * (float)f);
+				float length = plant->fruit_length * size;
+				float width = (plant->fruit_width > 0.0f ? plant->fruit_width : plant->fruit_length * place->aspect) * size;
+				vec3 foot = on_top ? stalk.points[point] : add(stalk.points[point], scale(out, stalk.radii[point]));
+
+				if (plant->fruit_stalk > 0.0f)
+				{
+					float shank = plant->fruit_stalk * random_between(0.8f, 1.2f);
+
+					add_fruit_stalk(plant, foot, axis, shank, fmaxf(0.0012f, 0.25f * width), place);
+					foot = add(foot, scale(axis, shank));
+				}
+				else
+				{
+					// (the shank's thickness of it alone: no stalk to sway on)
+					plant->mesh.plant_random = hash_unit((uint32_t)plant->mesh.vertex_count * 2654435761u + 53u);
+				}
+				add_fruit_body(plant, foot, axis, length, width, false, plant->fruit_stalk > 0.0f, place);
+				plant->fruits_grown++;
+				// Its husk: leaves from its foot round it, up past its tip,
+				// their tops bent away from it
+				for (int k = 0; k < herb->stalk_fruit_husks && plant->leaf_count > 0; k++)
+				{
+					const cell_place_t *leaf = &plant->leaves[random_index(plant->leaf_count)];
+					float round = 2.0f * PI_F * ((float)k + random_between(-0.2f, 0.2f)) / (float)herb->stalk_fruit_husks;
+					vec3 side = perpendicular(axis);
+					vec3 away = normalized(rotated(side, axis, round));
+					vec3 across = normalized(cross(axis, away));
+					float husk_length = length * random_between(1.1f, 1.3f);
+					vec3 points[6];
+
+					for (int i = 0; i < 6; i++)
+					{
+						float share = (float)i / 5.0f;
+						// (hugging the cob over its fat part, standing off it
+						// towards its tip, then bent away)
+						float off = 0.5f * width * (0.35f + 0.6f * sinf(PI_F * fminf(share * 1.2f, 1.0f))) + width * 0.9f * share * share * share;
+
+						points[i] = add(add(foot, scale(axis, husk_length * share)), scale(away, off));
+					}
+					add_folded_strip(&plant->mesh, points, 6, across, width * random_between(0.55f, 0.7f), away, leaf, 0.4f);
 				}
 			}
 		}
@@ -8813,9 +8880,13 @@ bool plant_grow(const plant_recipe_t *recipe, const plant_atlas_t *atlas, plant_
 	}
 	if (kind.shape != SHAPE_TREE)
 	{
-		// Twigs and fruit are for trees
+		// Twigs are for trees; fruit too, but for the herbs' fruit up their
+		// stalks (plant_herb_t's stalk_fruits)
 		plant.twig_count = 0;
-		plant.fruit_count = 0;
+		if (!recipe->herb.given || (recipe->herb.stalk_fruits <= 0 && recipe->herb.stalk_fruit_top == 0))
+		{
+			plant.fruit_count = 0;
+		}
 	}
 	// A mushroom's texture: where it is in the atlas, and what of it is
 	// there (the atlas keeps what is there of a picture: on alpha, maybe not
