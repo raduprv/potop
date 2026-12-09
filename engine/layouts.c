@@ -118,41 +118,102 @@ static bool parse_soils(const char *value, uint8_t *mask_out)
 	return true;
 }
 
-// "name:weight, name, ..." (weight 1 if left out)
+// "name:weight, name, ..." (weight 1 if left out); names joined by a comma
+// with no space after it are one group, its weight given once (on any of
+// them): "cabbage,cabbage2,cabbage3:3, tomato:1"
 static bool parse_choices(const object_types_t *types, const char *value, layout_part_t *part)
 {
 	char buffer[512];
-	char *items[LAYOUT_MAX_CHOICES];
-	int count;
+	char *cursor;
 	bool ok = true;
+	bool joined = false;
+	bool group_open = false;           // the names joined so far have a group (the first of them may be unknown)
 
 	SDL_strlcpy(buffer, value, sizeof(buffer));
-	count = ini_split_list(buffer, items, LAYOUT_MAX_CHOICES);
 	part->choice_count = 0;
-	for (int i = 0; i < count; i++)
+	part->choice_type_count = 0;
+	cursor = buffer;
+	while (cursor != NULL)
 	{
-		char *colon = SDL_strchr(items[i], ':');
-		float weight = 1.0f;
+		char *comma = SDL_strchr(cursor, ',');
+		bool next_joined = false;
+		char *item;
+		char *colon;
+		float weight = -1.0f;
 		int type;
 
+		if (comma != NULL)
+		{
+			// (a comma straight before the next name: that one joins this group)
+			next_joined = comma[1] != '\0' && comma[1] != ' ' && comma[1] != '\t';
+			*comma = '\0';
+		}
+		item = cursor;
+		cursor = comma != NULL ? comma + 1 : NULL;
+		while (*item == ' ' || *item == '\t')
+		{
+			item++;
+		}
+		for (size_t end = SDL_strlen(item); end > 0 && (item[end - 1] == ' ' || item[end - 1] == '\t'); end--)
+		{
+			item[end - 1] = '\0';
+		}
+		if (item[0] == '\0')
+		{
+			joined = next_joined;
+			continue;
+		}
+		if (!joined)
+		{
+			group_open = false;
+		}
+		colon = SDL_strchr(item, ':');
 		if (colon != NULL)
 		{
 			*colon = '\0';
 			if (!ini_value_to_float(colon + 1, &weight))
 			{
 				ok = false;
+				weight = -1.0f;
 			}
 		}
-		type = object_types_find(types, items[i]);
+		type = object_types_find(types, item);
 		if (type < 0)
 		{
-			SDL_LogWarn(SDL_LOG_CATEGORY_APPLICATION, "layouts.ini: unknown object type '%s'", items[i]);
+			SDL_LogWarn(SDL_LOG_CATEGORY_APPLICATION, "layouts.ini: unknown object type '%s'", item);
 			ok = false;
-			continue;
 		}
-		part->choice_types[part->choice_count] = type;
-		part->choice_weights[part->choice_count] = SDL_max(weight, 0.0f);
-		part->choice_count++;
+		else if (part->choice_type_count >= LAYOUT_MAX_CHOICE_TYPES)
+		{
+			SDL_LogWarn(SDL_LOG_CATEGORY_APPLICATION, "layouts.ini: more than %d models in a part", LAYOUT_MAX_CHOICE_TYPES);
+			ok = false;
+		}
+		else
+		{
+			// (a new group, unless joined to the last one)
+			if (!group_open)
+			{
+				if (part->choice_count >= LAYOUT_MAX_CHOICES)
+				{
+					SDL_LogWarn(SDL_LOG_CATEGORY_APPLICATION, "layouts.ini: more than %d model groups in a part", LAYOUT_MAX_CHOICES);
+					ok = false;
+					joined = next_joined;
+					continue;
+				}
+				part->choice_first[part->choice_count] = part->choice_type_count;
+				part->choice_size[part->choice_count] = 0;
+				part->choice_weights[part->choice_count] = 1.0f;
+				part->choice_count++;
+				group_open = true;
+			}
+			part->choice_types[part->choice_type_count++] = type;
+			part->choice_size[part->choice_count - 1]++;
+		}
+		if (weight >= 0.0f && group_open)
+		{
+			part->choice_weights[part->choice_count - 1] = weight;
+		}
+		joined = next_joined;
 	}
 	return ok;
 }
@@ -583,7 +644,8 @@ static void add_clear_circle(place_context_t *context, float x, float z, float r
 	context->clear_count++;
 }
 
-static int pick_choice(const layout_part_t *part, random_t *random)
+// A group of a part's models, by their weights (-1: none)
+static int pick_choice_group(const layout_part_t *part, random_t *random)
 {
 	float total = 0.0f;
 	float pick;
@@ -601,11 +663,30 @@ static int pick_choice(const layout_part_t *part, random_t *random)
 	{
 		if (pick < part->choice_weights[k])
 		{
-			return part->choice_types[k];
+			return k;
 		}
 		pick -= part->choice_weights[k];
 	}
-	return part->choice_types[part->choice_count - 1];
+	return part->choice_count - 1;
+}
+
+// One of a group's types, each as likely (-1: none)
+static int pick_in_group(const layout_part_t *part, int group, random_t *random)
+{
+	int index;
+
+	if (group < 0 || group >= part->choice_count || part->choice_size[group] <= 0)
+	{
+		return -1;
+	}
+	index = (int)(random_float(random) * (float)part->choice_size[group]);
+	index = SDL_min(index, part->choice_size[group] - 1);
+	return part->choice_types[part->choice_first[group] + index];
+}
+
+static int pick_choice(const layout_part_t *part, random_t *random)
+{
+	return pick_in_group(part, pick_choice_group(part, random), random);
 }
 
 // Levels the ground in a circle to the average height of its middle, with
@@ -814,12 +895,14 @@ static void place_rows(place_context_t *context, frame_t *frame, const layout_pa
 	for (int row = 0; row < rows; row++)
 	{
 		float local_z = part->offset_z - 0.5f * part->size_z + (float)row * part->row_spacing;
-		int row_type = pick_choice(part, context->random);
+		// (one group for the whole row when same_model_per_row: its types
+		// mixed along it)
+		int row_group = pick_choice_group(part, context->random);
 
 		for (int k = 0; k < plants; k++)
 		{
 			float local_x = part->offset_x - 0.5f * part->size_x + (float)k * part->plant_spacing;
-			int type = part->same_model_per_row ? row_type : pick_choice(part, context->random);
+			int type = part->same_model_per_row ? pick_in_group(part, row_group, context->random) : pick_choice(part, context->random);
 			float jitter_x = (random_float(context->random) * 2.0f - 1.0f) * part->jitter_meters;
 			float jitter_z = (random_float(context->random) * 2.0f - 1.0f) * part->jitter_meters;
 			float x;

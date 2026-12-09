@@ -37,6 +37,7 @@
 #define LAYOUT_NAME_LENGTH 48
 #define LAYOUT_MAX_PARTS 32
 #define LAYOUT_MAX_CHOICES 16
+#define LAYOUT_MAX_CHOICE_TYPES 32
 #define LAYOUTS_MAX 64
 
 typedef enum
@@ -75,9 +76,15 @@ typedef enum
 typedef struct
 {
 	layout_part_kind_t kind;
-	int choice_count;
-	int choice_types[LAYOUT_MAX_CHOICES];
+	// The models to pick from, in groups ("a,b,c:2, d"): a group picked by
+	// its weight, then one of its types, each as likely (a rows part's
+	// same_model_per_row keeps a row to one group, its types mixed in it)
+	int choice_count;                  // groups
+	int choice_first[LAYOUT_MAX_CHOICES]; // each group's first type in choice_types
+	int choice_size[LAYOUT_MAX_CHOICES];  // and how many it has
 	float choice_weights[LAYOUT_MAX_CHOICES];
+	int choice_type_count;
+	int choice_types[LAYOUT_MAX_CHOICE_TYPES];
 	char layout_name[LAYOUT_NAME_LENGTH]; // a nested layout instead of models
 	int layout;                    // its index, -1 if none
 	float offset_x;
