@@ -1,0 +1,20 @@
+; A stump (the kind stump): see plant_grow.h, plant_stump_t
+kind = stump
+seed = 4
+height = 0.55
+output = data/objects/stump_broken_low.pobj
+fruit = plant_plans/twigs/stump_end_rotten.png
+fruit = plant_plans/twigs/wood_rotten.png
+bark = data/textures/pine_bark_diff_1k.jpg | data/textures/pine_bark_nor_gl_1k.png | data/textures/pine_bark_arm_1k.png
+bark_meters = 0.8
+stalk_color = 0.32, 0.25, 0.19
+moss = 0.7
+stump_sawn = 0
+stump_radius = 0.25
+stump_flare = 0.5
+stump_roots = 4
+stump_root_reach = 1.5
+stump_furrows = 0.8
+stump_lean = 8
+stump_jagged = 0.45
+stump_hollow = 0

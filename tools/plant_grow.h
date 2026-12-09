@@ -162,6 +162,30 @@ bool plant_mushroom_set(plant_mushroom_t *mushroom, const char *key, const char 
 // the skirt, the stem round
 bool plant_mushroom_template(const char *path);
 
+// A stump's shape (the kind stump): how it ends (sawn across flat, or broken
+// off jagged, maybe rotted out inside), how wide, the ribs at its foot and
+// its roots out over the ground. Its bark is the recipe's bark; its first
+// fruit picture its end (sawn: its top; broken: the bottom of its hollow),
+// its second the wood inside (a broken one's splinters and hollow)
+typedef struct
+{
+	bool given;
+	int sawn;                          // 1: sawn across flat; 0: broken off, jagged
+	float radius;                      // meters, above its swelling foot (0: 0.25)
+	float flare;                       // how much its foot swells, in ribs over its roots (0..1.5)
+	int roots;                         // roots out over the ground (0: none)
+	float root_reach;                  // how far out they reach, of its radius (0: 2)
+	float jagged;                      // broken: how far down between its splinters, of its height (0..0.9)
+	float hollow;                      // broken: rotted out inside, of its radius (0: solid .. 0.9)
+	float furrows;                     // the bark's ridges down it (0..1)
+	float lean;                        // degrees off upright
+	float slant;                       // sawn: its cut off level, of its radius (0.08: a little)
+} plant_stump_t;
+
+// One of a stump's values by its recipe key, without the "stump_" (false
+// if the key is none of them)
+bool plant_stump_set(plant_stump_t *stump, const char *key, const char *value);
+
 // A small plant's shape (the kinds tuft, rosette, flower): its leaves round
 // its foot, its flower stalks out of its middle. Not given: the kind's own
 // (as it always grew). Burdock, plantain, foxglove...: plant_herb_preset
@@ -367,6 +391,7 @@ typedef struct
 	float frond_droop;                 // and arch over this much (below 0: 0.7; 1: much)
 	plant_mushroom_t mushroom;         // a mushroom's shape and colors
 	plant_herb_t herb;                 // a small plant's shape (tuft, rosette, flower)
+	plant_stump_t stump;               // a stump's shape
 	// The trunk (trees; below 0: the kind's)
 	int stems;                         // trunks (-1: the kind's)
 	float fork_height;                 // they grow as one up to this much of the height, then part (0: apart from the ground)
@@ -453,6 +478,7 @@ int plant_kind_count(void);
 const char *plant_kind_name(int kind);
 int plant_kind_find(const char *name);       // its name or alias; -1 if none
 bool plant_kind_is_tree(int kind);
+bool plant_kind_is_stump(int kind);      // made of the recipe's stump shape (plant_stump_t): no leaves, its pictures its fruit
 bool plant_kind_is_mushroom(int kind);   // made of the recipe's mushroom shape (plant_mushroom_t); its leaf: its texture
 // What a kind does when the recipe leaves it to the kind (for a window to show)
 float plant_kind_height(int kind);

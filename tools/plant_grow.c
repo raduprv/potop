@@ -128,7 +128,8 @@ typedef enum
 	SHAPE_ROSETTE,
 	SHAPE_FERN,
 	SHAPE_FLOWER,
-	SHAPE_MUSHROOM
+	SHAPE_MUSHROOM,
+	SHAPE_STUMP
 } shape_t;
 
 // The outline of a tree's crown: how long the trunk's branches are up it
@@ -553,6 +554,8 @@ static const plant_kind_t kinds[] =
 	{ .name = "flower", .shape = SHAPE_FLOWER, .atlas = "small_plants", .height_meters = 0.45f, .leaf_size = 0.07f, .parts = 3 },
 	// Mushrooms: a stem and a cap, as the recipe shapes them (see grow_mushroom)
 	{ .name = "mushroom", .shape = SHAPE_MUSHROOM, .atlas = "small_plants", .height_meters = 0.15f, .leaf_size = 0.15f, .parts = 1 },
+	// Stumps: no leaves, as the recipe shapes them (see grow_stump)
+	{ .name = "stump", .shape = SHAPE_STUMP, .atlas = "small_plants", .height_meters = 0.45f, .leaf_size = 0.5f, .parts = 1, .moss = 0.6f },
 };
 
 // ---------------------------------------------------------------------------
@@ -2278,6 +2281,7 @@ typedef struct
 	float frond_droop;                  // and how far they arch over (1: much)
 	plant_herb_t herb;                  // a small plant's shape, if given (grow_herb)
 	plant_mushroom_t mushroom;
+	plant_stump_t stump;
 	cell_place_t mushroom_place;
 	float mushroom_crop[4];             // what of its texture went in the atlas: x, y, width, height (0..1 of it)
 } plant_t;
@@ -7480,6 +7484,470 @@ static void add_mushroom(plant_t *plant, vec3 foot, vec3 axis, float height)
 // A few mushrooms together (the recipe's cluster: --fruit-cluster), the
 // first the biggest, upright in the middle, the others smaller round it,
 // leaning out a little
+// ---------------------------------------------------------------------------
+// Stumps
+
+static const struct { const char *name; size_t offset; bool whole; } stump_fields[] =
+{
+	{ "sawn", offsetof(plant_stump_t, sawn), true },
+	{ "radius", offsetof(plant_stump_t, radius), false },
+	{ "flare", offsetof(plant_stump_t, flare), false },
+	{ "roots", offsetof(plant_stump_t, roots), true },
+	{ "root_reach", offsetof(plant_stump_t, root_reach), false },
+	{ "jagged", offsetof(plant_stump_t, jagged), false },
+	{ "hollow", offsetof(plant_stump_t, hollow), false },
+	{ "furrows", offsetof(plant_stump_t, furrows), false },
+	{ "lean", offsetof(plant_stump_t, lean), false },
+	{ "slant", offsetof(plant_stump_t, slant), false },
+};
+
+bool plant_stump_set(plant_stump_t *stump, const char *key, const char *value)
+{
+	for (size_t f = 0; f < sizeof(stump_fields) / sizeof(stump_fields[0]); f++)
+	{
+		if (strcmp(stump_fields[f].name, key) == 0)
+		{
+			char *target = (char *)stump + stump_fields[f].offset;
+
+			if (stump_fields[f].whole)
+			{
+				*(int *)(void *)target = (int)strtol(value, NULL, 10);
+			}
+			else
+			{
+				*(float *)(void *)target = strtof(value, NULL);
+			}
+			stump->given = true;
+			return true;
+		}
+	}
+	return false;
+}
+
+static void stump_save(FILE *file, const plant_stump_t *stump)
+{
+	if (!stump->given)
+	{
+		return;
+	}
+	for (size_t f = 0; f < sizeof(stump_fields) / sizeof(stump_fields[0]); f++)
+	{
+		const char *source = (const char *)stump + stump_fields[f].offset;
+
+		if (stump_fields[f].whole)
+		{
+			fprintf(file, "stump_%s = %d\n", stump_fields[f].name, *(const int *)(const void *)source);
+		}
+		else
+		{
+			fprintf(file, "stump_%s = %g\n", stump_fields[f].name, (double)*(const float *)(const void *)source);
+		}
+	}
+}
+
+#define STUMP_SIDES 64
+#define STUMP_RINGS 22
+#define STUMP_MAX_ROOTS 12
+#define STUMP_MAX_SPIKES 20
+
+// Where a stump is and what it is like, worked out once (grow_stump)
+typedef struct
+{
+	float height;
+	float radius;
+	float flare;
+	float furrows;
+	float lean_x;                      // its middle's shift per meter up (its lean)
+	float lean_z;
+	int lobe_count;                    // the ribs at its foot (over its roots)
+	float lobe_angle[STUMP_MAX_ROOTS];
+	float lobe_size[STUMP_MAX_ROOTS];
+	uint32_t seed;
+} stump_shape_t;
+
+// Its middle at height y
+static vec3 stump_middle(const stump_shape_t *shape, float y)
+{
+	return v3(shape->lean_x * y, y, shape->lean_z * y);
+}
+
+// How far out its bark is round angle at height y: round, a little
+// uneven, ridged down it (the furrows), swelling at its foot in ribs
+static float stump_radius(const stump_shape_t *shape, float angle, float y)
+{
+	float c = cosf(angle);
+	float s = sinf(angle);
+	float lump = mushroom_noise(c * 1.3f + 7.0f, s * 1.3f + y * 2.0f, shape->seed) - 0.5f;
+	float ridge = mushroom_noise(c * 4.5f + y * 0.6f + 31.0f, s * 4.5f - y * 0.4f, shape->seed + 1u) - 0.5f;
+	float foot = expf(-fmaxf(y, 0.0f) / (0.12f * shape->height + 0.05f));
+	float ribs = 0.0f;
+
+	for (int n = 0; n < shape->lobe_count; n++)
+	{
+		float off = cosf(angle - shape->lobe_angle[n]);
+
+		ribs += shape->lobe_size[n] * powf(fmaxf(off, 0.0f), 10.0f);
+	}
+	return shape->radius * (1.0f + 0.12f * lump) * (1.0f + shape->furrows * 0.07f * ridge)
+		* (1.0f + shape->flare * foot * (0.15f + 1.0f * ribs));
+}
+
+// The normal of a grid of points (rows up, columns round, the last column
+// the first again) at row i, column k, turned to point away from inward
+// (a point it should face away from: its axis's at that height)
+static vec3 grid_normal(vec3 grid[][STUMP_SIDES + 1], int rows, int i, int k, bool outward, vec3 inward_point)
+{
+	vec3 round_way = sub(grid[i][k < STUMP_SIDES ? k + 1 : 1], grid[i][k > 0 ? k - 1 : STUMP_SIDES - 1]);
+	vec3 up_way = sub(grid[i < rows ? i + 1 : i][k], grid[i > 0 ? i - 1 : i][k]);
+	vec3 normal = cross(round_way, up_way);
+	vec3 away = sub(grid[i][k], inward_point);
+
+	if (dot(normal, normal) < 1e-14f)
+	{
+		normal = away;
+	}
+	if ((dot(normal, away) < 0.0f) == outward)
+	{
+		normal = scale(normal, -1.0f);
+	}
+	return normalized(normal);
+}
+
+// A grid's quads: rows up, columns round; facing out (or in)
+static void grid_triangles(plant_t *plant, int material, uint32_t first, int rows, bool outward)
+{
+	for (int i = 0; i < rows; i++)
+	{
+		for (int k = 0; k < STUMP_SIDES; k++)
+		{
+			uint32_t a = first + (uint32_t)(i * (STUMP_SIDES + 1) + k);
+			uint32_t b = a + 1;
+			uint32_t c = a + (uint32_t)(STUMP_SIDES + 1);
+			uint32_t d = c + 1;
+
+			if (outward)
+			{
+				add_triangle(&plant->mesh, material, a, c, b);
+				add_triangle(&plant->mesh, material, b, c, d);
+			}
+			else
+			{
+				add_triangle(&plant->mesh, material, a, b, c);
+				add_triangle(&plant->mesh, material, b, d, c);
+			}
+		}
+	}
+}
+
+// A disc (a fan of rings) over a ring of points round middle, facing up:
+// its picture place round its middle out to 0.94 of it at the ring
+static void stump_disc(plant_t *plant, vec3 middle, const vec3 *ring, const cell_place_t *place, vec3 normal)
+{
+	const float shares[3] = { 0.34f, 0.67f, 1.0f };
+	uint32_t center;
+	uint32_t first;
+	float u;
+	float v;
+
+	place_round(place, 0.0f, 0.0f, &u, &v);
+	center = add_vertex(&plant->mesh, middle, normal, v3(1.0f, 0.0f, 0.0f), v3(0.0f, 0.0f, 1.0f), u, v);
+	first = (uint32_t)plant->mesh.vertex_count;
+	for (int j = 0; j < 3; j++)
+	{
+		for (int k = 0; k <= STUMP_SIDES; k++)
+		{
+			float angle = 2.0f * PI_F * (float)k / (float)STUMP_SIDES;
+			vec3 point = add(middle, scale(sub(ring[k], middle), shares[j]));
+
+			place_round(place, 0.94f * shares[j] * cosf(angle), 0.94f * shares[j] * sinf(angle), &u, &v);
+			add_vertex(&plant->mesh, point, normal, v3(1.0f, 0.0f, 0.0f), v3(0.0f, 0.0f, 1.0f), u, v);
+		}
+	}
+	for (int k = 0; k < STUMP_SIDES; k++)
+	{
+		add_triangle(&plant->mesh, MATERIAL_FRUIT, center, first + (uint32_t)k + 1, first + (uint32_t)k);
+	}
+	for (int j = 0; j < 2; j++)
+	{
+		for (int k = 0; k < STUMP_SIDES; k++)
+		{
+			uint32_t a = first + (uint32_t)(j * (STUMP_SIDES + 1) + k);
+			uint32_t b = a + 1;
+			uint32_t c = a + (uint32_t)(STUMP_SIDES + 1);
+			uint32_t d = c + 1;
+
+			add_triangle(&plant->mesh, MATERIAL_FRUIT, a, b, c);
+			add_triangle(&plant->mesh, MATERIAL_FRUIT, b, d, c);
+		}
+	}
+}
+
+// A stump: its bark round it from a little under the ground up to its top
+// (the recipe's bark), swelling in ribs at its foot over its roots (bark
+// tubes out over the ground, down into it at their ends). Sawn: its top
+// flat (a little slanted), its end's picture on it, the bark's edge in it.
+// Broken: its top jagged, splinters standing up round it; hollow, the
+// wood's picture down its inside to a rotten bottom (its end's picture),
+// a thin wall of it across between the bark and the hollow at the top;
+// else a broken top, lower in its middle, of the wood
+static void grow_stump(plant_t *plant)
+{
+	const plant_stump_t *stump = &plant->stump;
+	stump_shape_t shape;
+	bool sawn = stump->sawn != 0;
+	float jagged = sawn ? 0.0f : fminf(fmaxf(stump->jagged, 0.0f), 0.9f);
+	float hollow = sawn ? 0.0f : fminf(fmaxf(stump->hollow, 0.0f), 0.9f);
+	int root_count = stump->roots < 0 ? 0 : (stump->roots > STUMP_MAX_ROOTS ? STUMP_MAX_ROOTS : stump->roots);
+	float reach = stump->root_reach > 0.0f ? fminf(stump->root_reach, 8.0f) : 2.0f;
+	float slant = stump->slant > 0.0f ? fminf(stump->slant, 1.0f) : 0.08f;
+	float slant_turn = random_between(0.0f, 2.0f * PI_F);
+	const cell_place_t *end_place = plant->fruit_count > 0 ? &plant->fruits[0] : NULL;
+	const cell_place_t *wood_place = plant->fruit_count > 1 ? &plant->fruits[1] : end_place;
+	static vec3 grid[STUMP_RINGS + 1][STUMP_SIDES + 1];
+	static vec3 inner[STUMP_RINGS + 1][STUMP_SIDES + 1];
+	float top[STUMP_SIDES + 1];
+	float bottom_y = -0.06f;
+	int spike_count = 10 + random_index(9);
+	float spike_angle[STUMP_MAX_SPIKES];
+	float spike_height[STUMP_MAX_SPIKES];
+	float spike_width[STUMP_MAX_SPIKES];
+
+	memset(&shape, 0, sizeof(shape));
+	shape.height = plant->height;
+	shape.radius = stump->radius > 0.0f ? fminf(stump->radius, 3.0f) : 0.25f;
+	shape.flare = fminf(fmaxf(stump->flare, 0.0f), 1.5f);
+	shape.furrows = fminf(fmaxf(stump->furrows, 0.0f), 1.0f);
+	shape.seed = (uint32_t)(random_unit() * 1000000.0f);
+	{
+		float lean = fminf(fmaxf(stump->lean, 0.0f), 45.0f) * PI_F / 180.0f;
+		float lean_turn = random_between(0.0f, 2.0f * PI_F);
+
+		shape.lean_x = tanf(lean) * cosf(lean_turn);
+		shape.lean_z = tanf(lean) * sinf(lean_turn);
+	}
+	// The ribs at its foot: over its roots, or (none) a few of their own
+	shape.lobe_count = root_count > 0 ? root_count : 5;
+	{
+		float turn = random_between(0.0f, 2.0f * PI_F);
+
+		for (int n = 0; n < shape.lobe_count; n++)
+		{
+			shape.lobe_angle[n] = turn + 2.0f * PI_F * ((float)n + random_between(-0.3f, 0.3f)) / (float)shape.lobe_count;
+			shape.lobe_size[n] = random_between(0.6f, 1.2f);
+		}
+	}
+	for (int m = 0; m < spike_count; m++)
+	{
+		spike_angle[m] = random_between(0.0f, 2.0f * PI_F);
+		// (splinters: narrow, a few tall, most shorter)
+		spike_height[m] = powf(random_unit(), 0.7f);
+		spike_width[m] = random_between(30.0f, 220.0f);
+	}
+	plant->trunk_reference = shape.radius;
+	plant->mesh.plant_random = hash_unit(shape.seed);
+	plant->mesh.plant_extra = 1.0f;
+	plant->mesh.plant_along = 0.0f;
+	// Its top round it: level (sawn: a little slanted) or jagged
+	for (int k = 0; k <= STUMP_SIDES; k++)
+	{
+		float angle = 2.0f * PI_F * (float)(k % STUMP_SIDES) / (float)STUMP_SIDES;
+
+		if (sawn)
+		{
+			top[k] = shape.height + slant * stump_radius(&shape, angle, shape.height) * cosf(angle - slant_turn);
+		}
+		else
+		{
+			float spikes = 0.0f;
+
+			for (int m = 0; m < spike_count; m++)
+			{
+				spikes = fmaxf(spikes, spike_height[m] * powf(fmaxf(cosf(angle - spike_angle[m]), 0.0f), spike_width[m]));
+			}
+			spikes += 0.15f * (mushroom_noise(cosf(angle) * 5.0f + 3.0f, sinf(angle) * 5.0f, shape.seed + 2u) - 0.5f);
+			top[k] = shape.height * (1.0f - jagged * (1.0f - fminf(fmaxf(spikes, 0.0f), 1.0f)));
+		}
+	}
+	// The bark: the grid's points, then its vertices (the rows closer
+	// together low down, where it swells)
+	for (int i = 0; i <= STUMP_RINGS; i++)
+	{
+		float t = powf((float)i / (float)STUMP_RINGS, 1.35f);
+
+		for (int k = 0; k <= STUMP_SIDES; k++)
+		{
+			float angle = 2.0f * PI_F * (float)(k % STUMP_SIDES) / (float)STUMP_SIDES;
+			float y = bottom_y + t * (top[k] - bottom_y);
+			float r = stump_radius(&shape, angle, y);
+
+			grid[i][k] = add(stump_middle(&shape, y), v3(cosf(angle) * r, 0.0f, sinf(angle) * r));
+		}
+	}
+	{
+		uint32_t first = (uint32_t)plant->mesh.vertex_count;
+		float circumference = 2.0f * PI_F * shape.radius;
+		int around_repeats = (int)(circumference / plant->bark_meters + 0.5f);
+		float along[STUMP_SIDES + 1];
+
+		around_repeats = around_repeats < 1 ? 1 : around_repeats;
+		memset(along, 0, sizeof(along));
+		for (int i = 0; i <= STUMP_RINGS; i++)
+		{
+			for (int k = 0; k <= STUMP_SIDES; k++)
+			{
+				vec3 normal = grid_normal(grid, STUMP_RINGS, i, k, true, stump_middle(&shape, grid[i][k].y));
+				vec3 round_way = sub(grid[i][k < STUMP_SIDES ? k + 1 : 1], grid[i][k > 0 ? k - 1 : STUMP_SIDES - 1]);
+
+				if (i > 0)
+				{
+					vec3 step = sub(grid[i][k], grid[i - 1][k]);
+
+					along[k] += sqrtf(dot(step, step));
+				}
+				add_vertex(&plant->mesh, grid[i][k], normal, round_way, v3(0.0f, 1.0f, 0.0f), (float)around_repeats * (float)k / (float)STUMP_SIDES,
+					along[k] / plant->bark_meters);
+			}
+		}
+		grid_triangles(plant, MATERIAL_TRUNK, first, STUMP_RINGS, true);
+	}
+	if (end_place != NULL && sawn)
+	{
+		// The cut: flat across the top ring, slanted with it
+		vec3 middle = stump_middle(&shape, shape.height);
+		vec3 normal = normalized(v3(-slant * cosf(slant_turn), 1.0f, -slant * sinf(slant_turn)));
+
+		stump_disc(plant, middle, grid[STUMP_RINGS], end_place, normal);
+	}
+	else if (wood_place != NULL && !sawn)
+	{
+		const int inner_rings = 8;
+		float hollow_bottom = shape.height * random_between(0.15f, 0.35f);
+
+		if (hollow > 0.0f)
+		{
+			// The hollow: its wall down from the top's ring (a little in
+			// from the bark: the wall's thickness) to its bottom
+			for (int i = 0; i <= inner_rings; i++)
+			{
+				float t = (float)i / (float)inner_rings;
+
+				for (int k = 0; k <= STUMP_SIDES; k++)
+				{
+					float angle = 2.0f * PI_F * (float)(k % STUMP_SIDES) / (float)STUMP_SIDES;
+					float y = top[k] - 0.01f + t * (hollow_bottom - top[k] + 0.01f);
+					float r = shape.radius * hollow * (1.0f + 0.25f * (mushroom_noise(cosf(angle) * 2.0f + y * 3.0f, sinf(angle) * 2.0f, shape.seed + 3u) - 0.5f));
+
+					// (rows from the bottom up, as the bark's)
+					inner[inner_rings - i][k] = add(stump_middle(&shape, y), v3(cosf(angle) * r, 0.0f, sinf(angle) * r));
+				}
+			}
+			{
+				uint32_t first = (uint32_t)plant->mesh.vertex_count;
+
+				for (int i = 0; i <= inner_rings; i++)
+				{
+					for (int k = 0; k <= STUMP_SIDES; k++)
+					{
+						vec3 normal = grid_normal(inner, inner_rings, i, k, false, stump_middle(&shape, inner[i][k].y));
+						float u = wood_place->uv[0] + (wood_place->uv[2] - wood_place->uv[0]) * (float)k / (float)STUMP_SIDES;
+						float v = wood_place->uv[3] + (wood_place->uv[1] - wood_place->uv[3]) * (float)i / (float)inner_rings;
+
+						add_vertex(&plant->mesh, inner[i][k], normal, v3(-sinf(2.0f * PI_F * (float)k / (float)STUMP_SIDES), 0.0f,
+							cosf(2.0f * PI_F * (float)k / (float)STUMP_SIDES)), v3(0.0f, 1.0f, 0.0f), u, v);
+					}
+				}
+				grid_triangles(plant, MATERIAL_FRUIT, first, inner_rings, false);
+			}
+			// The wall across at the top: from the bark's top ring in to
+			// the hollow's
+			{
+				uint32_t first = (uint32_t)plant->mesh.vertex_count;
+
+				for (int j = 0; j < 2; j++)
+				{
+					for (int k = 0; k <= STUMP_SIDES; k++)
+					{
+						vec3 point = j == 0 ? grid[STUMP_RINGS][k] : inner[inner_rings][k];
+						vec3 across = sub(inner[inner_rings][k], grid[STUMP_RINGS][k]);
+						vec3 round_way = sub(grid[STUMP_RINGS][k < STUMP_SIDES ? k + 1 : 1], grid[STUMP_RINGS][k > 0 ? k - 1 : STUMP_SIDES - 1]);
+						vec3 normal = cross(across, round_way);
+						float u = wood_place->uv[0] + (wood_place->uv[2] - wood_place->uv[0]) * (float)k / (float)STUMP_SIDES;
+						float v = wood_place->uv[1] + (wood_place->uv[3] - wood_place->uv[1]) * 0.08f * (float)j;
+
+						if (normal.y < 0.0f)
+						{
+							normal = scale(normal, -1.0f);
+						}
+						add_vertex(&plant->mesh, point, normal, round_way, across, u, v);
+					}
+				}
+				for (int k = 0; k < STUMP_SIDES; k++)
+				{
+					uint32_t a = first + (uint32_t)k;
+					uint32_t b = a + 1;
+					uint32_t c = a + (uint32_t)(STUMP_SIDES + 1);
+					uint32_t d = c + 1;
+
+					add_triangle(&plant->mesh, MATERIAL_FRUIT, a, b, c);
+					add_triangle(&plant->mesh, MATERIAL_FRUIT, b, d, c);
+				}
+			}
+			// Its rotten bottom
+			if (end_place != NULL)
+			{
+				stump_disc(plant, stump_middle(&shape, hollow_bottom), inner[0], end_place, v3(0.0f, 1.0f, 0.0f));
+			}
+		}
+		else
+		{
+			// Solid: broken across, lower in its middle
+			float lowest = shape.height;
+			vec3 ring[STUMP_SIDES + 1];
+
+			for (int k = 0; k <= STUMP_SIDES; k++)
+			{
+				lowest = fminf(lowest, top[k]);
+				ring[k] = grid[STUMP_RINGS][k];
+			}
+			stump_disc(plant, stump_middle(&shape, lowest * 0.92f), ring, wood_place, v3(0.0f, 1.0f, 0.0f));
+		}
+	}
+	// The roots: bark tubes from in its swelling foot out over the ground,
+	// arching a little, down into it at their ends
+	for (int n = 0; n < root_count; n++)
+	{
+		branch_t root;
+		float size = shape.lobe_size[n];
+		float angle = shape.lobe_angle[n];
+		float length = shape.radius * reach * random_between(0.7f, 1.2f) * size;
+		float thick = shape.radius * 0.3f * size;
+
+		memset(&root, 0, sizeof(root));
+		root.count = 9;
+		for (int i = 0; i < root.count; i++)
+		{
+			float t = (float)i / (float)(root.count - 1);
+			float turn = angle + 0.35f * (mushroom_noise(t * 3.0f, (float)n * 5.0f, shape.seed + 4u) - 0.5f) * t;
+			float out = shape.radius * 0.45f + length * t;
+			float y = thick * 0.75f * powf(1.0f - t, 1.4f) + shape.radius * 0.05f * sinf(PI_F * t) - 0.07f * t * t;
+
+			root.points[i] = v3(cosf(turn) * out, y, sinf(turn) * out);
+			root.radii[i] = fmaxf(thick * (1.0f - 0.8f * powf(t, 0.7f)), 0.008f);
+		}
+		for (int i = 0; i < root.count; i++)
+		{
+			vec3 way = sub(root.points[i < root.count - 1 ? i + 1 : i], root.points[i > 0 ? i - 1 : i]);
+
+			root.directions[i] = normalized(way);
+			if (i > 0)
+			{
+				root.length += sqrtf(dot(sub(root.points[i], root.points[i - 1]), sub(root.points[i], root.points[i - 1])));
+			}
+		}
+		add_tube(plant, &root, 10, root.radii[0], MATERIAL_TRUNK);
+	}
+}
+
 static void grow_mushroom(plant_t *plant)
 {
 	int count = plant->cluster_minimum + random_index(plant->cluster_maximum - plant->cluster_minimum + 1);
@@ -8295,6 +8763,7 @@ static const plant_kind_t *kind_at(int kind)
 const char *plant_kind_name(int kind) { return kind_at(kind)->name; }
 bool plant_kind_is_tree(int kind) { return kind_at(kind)->shape == SHAPE_TREE; }
 bool plant_kind_is_mushroom(int kind) { return kind_at(kind)->shape == SHAPE_MUSHROOM; }
+bool plant_kind_is_stump(int kind) { return kind_at(kind)->shape == SHAPE_STUMP; }
 float plant_kind_height(int kind) { return kind_at(kind)->height_meters; }
 float plant_kind_leaf_size(int kind) { return kind_at(kind)->leaf_size; }
 
@@ -8745,6 +9214,7 @@ bool plant_recipe_load(plant_recipe_t *recipe, const char *path)
 		else if (strcmp(key, "frond_droop") == 0) { recipe->frond_droop = strtof(value, NULL); }
 		else if (mushroom_key(&recipe->mushroom, key, value)) { }
 		else if (strncmp(key, "herb_", 5) == 0 && plant_herb_set(&recipe->herb, key + 5, value)) { }
+		else if (strncmp(key, "stump_", 6) == 0 && plant_stump_set(&recipe->stump, key + 6, value)) { }
 		else if (strcmp(key, "tip_lift") == 0) { recipe->tip_lift = strtof(value, NULL); }
 		else if (strcmp(key, "collar") == 0) { recipe->collar = strtof(value, NULL); }
 		else if (strcmp(key, "root_flare") == 0) { recipe->root_flare = strtof(value, NULL); }
@@ -8944,6 +9414,7 @@ bool plant_recipe_save(const plant_recipe_t *recipe, const char *path)
 	fprintf(file, "frond_angle = %g\nfrond_droop = %g\n", (double)recipe->frond_angle, (double)recipe->frond_droop);
 	mushroom_save(file, &recipe->mushroom);
 	herb_save(file, &recipe->herb);
+	stump_save(file, &recipe->stump);
 	fprintf(file, "stems = %d\nfork_height = %g\nextra_stem_chance = %g\ngnarl = %g\nkinks = %g\n", recipe->stems,
 		(double)recipe->fork_height, (double)recipe->extra_stem_chance, (double)recipe->gnarl, (double)recipe->kinks);
 	fprintf(file, "lean_degrees = %g\nlean_length = %g\nstraighten = %g\nwind_side = %g\n", (double)recipe->lean_degrees,
@@ -9064,7 +9535,7 @@ plant_atlas_t *plant_atlas_prepare(const plant_recipe_t *recipe, const char *dat
 	{
 		float leaf_size = recipe->leaf_size > 0.0f ? recipe->leaf_size : kinds[kind].leaf_size;
 
-		small_leaves = kinds[kind].shape != SHAPE_TREE && kinds[kind].shape != SHAPE_MUSHROOM && leaf_size <= 0.1f;
+		small_leaves = kinds[kind].shape != SHAPE_TREE && kinds[kind].shape != SHAPE_MUSHROOM && kinds[kind].shape != SHAPE_STUMP && leaf_size <= 0.1f;
 	}
 	result = calloc(1, sizeof(plant_atlas_t));
 	if (result == NULL)
@@ -9437,12 +9908,12 @@ bool plant_grow(const plant_recipe_t *recipe, const plant_atlas_t *atlas, plant_
 	plant.fruit_bunch = fminf(fmaxf(recipe->fruit_bunch, 0.0f), 1.0f);
 	plant.fruit_tip = fminf(fmaxf(recipe->fruit_tip, 0.0f), 1.0f);
 	plant.fruit_open = fminf(fmaxf(recipe->fruit_open, 0.0f), 1.0f);
-	if (recipe->leaves.count == 0 && recipe->twigs.count == 0 && kind.shape != SHAPE_MUSHROOM)
+	if (recipe->leaves.count == 0 && recipe->twigs.count == 0 && kind.shape != SHAPE_MUSHROOM && kind.shape != SHAPE_STUMP)
 	{
 		plant_error("A plant needs leaves (or twigs, for trees)\n");
 		return false;
 	}
-	if ((kind.shape != SHAPE_MUSHROOM && !find_places(&atlas->atlas, &recipe->leaves, plant.leaves, &plant.leaf_count))
+	if ((kind.shape != SHAPE_MUSHROOM && kind.shape != SHAPE_STUMP && !find_places(&atlas->atlas, &recipe->leaves, plant.leaves, &plant.leaf_count))
 		|| !find_places(&atlas->atlas, &recipe->twigs, plant.twigs, &plant.twig_count)
 		|| !find_places(&atlas->atlas, &recipe->heads, plant.heads, &plant.head_count)
 		|| !find_under_places(&atlas->atlas, &recipe->heads, &plant)
@@ -9456,7 +9927,7 @@ bool plant_grow(const plant_recipe_t *recipe, const plant_atlas_t *atlas, plant_
 		// Twigs are for trees; fruit too, but for the herbs' fruit up their
 		// stalks (plant_herb_t's stalk_fruits)
 		plant.twig_count = 0;
-		if (!recipe->herb.given || (recipe->herb.stalk_fruits <= 0 && recipe->herb.stalk_fruit_top == 0))
+		if (kind.shape != SHAPE_STUMP && (!recipe->herb.given || (recipe->herb.stalk_fruits <= 0 && recipe->herb.stalk_fruit_top == 0)))
 		{
 			plant.fruit_count = 0;
 		}
@@ -9488,6 +9959,7 @@ bool plant_grow(const plant_recipe_t *recipe, const plant_atlas_t *atlas, plant_
 	plant.frond_angle = recipe->frond_angle >= 0.0f ? fminf(recipe->frond_angle, 89.0f) : 58.0f;
 	plant.frond_droop = recipe->frond_droop >= 0.0f ? fminf(recipe->frond_droop, 3.0f) : 0.7f;
 	plant.herb = recipe->herb;
+	plant.stump = recipe->stump;
 	switch (kind.shape)
 	{
 		case SHAPE_TREE: grow_tree(&plant); break;
@@ -9496,6 +9968,7 @@ bool plant_grow(const plant_recipe_t *recipe, const plant_atlas_t *atlas, plant_
 		case SHAPE_FERN: grow_fern(&plant); break;
 		case SHAPE_FLOWER: if (recipe->herb.given) { grow_herb(&plant); } else { grow_flower(&plant); } break;
 		case SHAPE_MUSHROOM: grow_mushroom(&plant); break;
+		case SHAPE_STUMP: grow_stump(&plant); break;
 	}
 	// The winter's snow baked in (whole boughs), before the levels of detail
 	// shuffle the foliage
@@ -9526,7 +9999,7 @@ bool plant_grow(const plant_recipe_t *recipe, const plant_atlas_t *atlas, plant_
 		shade_crown(&plant.mesh);
 		finish_lods(&plant.mesh);
 	}
-	else if (plant.mesh.index_count[MATERIAL_FRUIT] > 0 && kind.shape != SHAPE_MUSHROOM)
+	else if (plant.mesh.index_count[MATERIAL_FRUIT] > 0 && kind.shape != SHAPE_MUSHROOM && kind.shape != SHAPE_STUMP)
 	{
 		// A small plant's flowers' cups: gone far away (the discs stay)
 		plant.mesh.lods[MATERIAL_FRUIT] = true;
@@ -9595,7 +10068,7 @@ bool plant_grow(const plant_recipe_t *recipe, const plant_atlas_t *atlas, plant_
 	mesh_out->bones = plant.mesh.bones;
 	mesh_out->bone_count = plant.mesh.bone_count;
 	mesh_out->tree = kind.shape == SHAPE_TREE;
-	mesh_out->still = kind.shape == SHAPE_MUSHROOM;
+	mesh_out->still = kind.shape == SHAPE_MUSHROOM || kind.shape == SHAPE_STUMP;
 	for (int m = 0; m < MATERIAL_COUNT; m++)
 	{
 		mesh_out->lods[m] = plant.mesh.lods[m];

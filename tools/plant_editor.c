@@ -1529,6 +1529,37 @@ static void panel(editor_t *editor)
 		}
 		nk_tree_pop(context);
 	}
+	// Stumps
+	if (kind >= 0 && plant_kind_is_stump(kind) && nk_tree_push_id(context, NK_TREE_TAB, "Stump", NK_MAXIMIZED, 10))
+	{
+		plant_stump_t *stump = &recipe->stump;
+		static const char *const ends[] = { "broken off", "sawn" };
+		float centimeters = (stump->radius > 0.0f ? stump->radius : 0.25f) * 100.0f;
+
+		stump->given = true;
+		nk_layout_row_dynamic(context, ROW, 2);
+		label(context, "Its top");
+		stump->sawn = nk_combo(context, ends, 2, stump->sawn != 0 ? 1 : 0, (int)ROW, nk_vec2(200.0f, 120.0f));
+		nk_layout_row_dynamic(context, ROW, 1);
+		nk_property_float(context, "Radius (cm)", 3.0f, &centimeters, 300.0f, 1.0f, 0.5f);
+		stump->radius = centimeters / 100.0f;
+		nk_property_float(context, "Foot swells (ribs)", 0.0f, &stump->flare, 1.5f, 0.05f, 0.01f);
+		nk_property_int(context, "Roots", 0, &stump->roots, 12, 1, 0.2f);
+		nk_property_float(context, "  how far (of its radius; 0: 2)", 0.0f, &stump->root_reach, 8.0f, 0.1f, 0.02f);
+		nk_property_float(context, "Bark ridges", 0.0f, &stump->furrows, 1.0f, 0.05f, 0.01f);
+		nk_property_float(context, "Lean (degrees)", 0.0f, &stump->lean, 45.0f, 1.0f, 0.2f);
+		if (stump->sawn != 0)
+		{
+			nk_property_float(context, "Cut slanted (of its radius)", 0.0f, &stump->slant, 1.0f, 0.02f, 0.01f);
+		}
+		else
+		{
+			nk_property_float(context, "Jagged (down between splinters)", 0.0f, &stump->jagged, 0.9f, 0.02f, 0.01f);
+			nk_property_float(context, "Hollow (of its radius)", 0.0f, &stump->hollow, 0.9f, 0.02f, 0.01f);
+		}
+		label(context, "(bark: the recipe's; fruit pictures: its end, the wood inside)");
+		nk_tree_pop(context);
+	}
 	// Mushrooms: how many together
 	if (mushroom && nk_tree_push_id(context, NK_TREE_TAB, "Mushrooms", NK_MAXIMIZED, 9))
 	{

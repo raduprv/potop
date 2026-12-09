@@ -4274,6 +4274,149 @@ static void draw_cabbage_leaf(canvas_t *canvas, random_t *random, bool heart)
 
 #define COTTON_OUTLINE_MAX 512
 
+// A stump's pictures, each filling its whole square (no alpha). Part 0, a
+// sawn end: seen from above, its middle the picture's, its bark from 0.86
+// to 0.94 of its half (the stump's rim there), rings round its middle
+// (uneven, a little wavy, each one's late wood a darker line), the heart
+// darker than the sap wood round it, cracks out from the middle, weathered
+// grey, faint saw marks across. Part 1, a rotten end: the same gone soft, a
+// dark crumbling rot eating out from its middle, more and wider cracks, moss
+// and pale fungus in patches. Part 2, rotten wood seen from the side (a
+// broken stump's splinters, its hollow): fibres up the picture, reddish
+// brown, dark crevices between them, greyer where weathered
+static void draw_stump_wood(canvas_t *canvas, random_t *random, int part)
+{
+	float s = canvas->scale;
+	float noise_x = random_range(random, 0.0f, 500.0f);
+	float noise_y = random_range(random, 0.0f, 500.0f);
+	int crack_count = part == 1 ? 7 + (int)(random_float(random) * 5.0f) : 3 + (int)(random_float(random) * 4.0f);
+	float crack_angle[12];
+	float crack_reach[12];
+	float crack_width[12];
+	float ring_count = random_range(random, 26.0f, 40.0f);
+	float rot_reach = random_range(random, 0.35f, 0.6f);
+	float saw_turn = random_range(random, 0.0f, PI_F);
+	const float heart[3] = { 0.50f, 0.36f, 0.24f };
+	const float sap[3] = { 0.66f, 0.54f, 0.38f };
+	const float grey[3] = { 0.52f, 0.49f, 0.44f };
+	const float bark[3] = { 0.24f, 0.18f, 0.13f };
+	const float rot[3] = { 0.20f, 0.12f, 0.07f };
+	const float moss[3] = { 0.30f, 0.42f, 0.14f };
+	const float fungus[3] = { 0.80f, 0.76f, 0.62f };
+	const float fibre[3] = { 0.40f, 0.25f, 0.15f };
+
+	for (int n = 0; n < crack_count; n++)
+	{
+		crack_angle[n] = random_range(random, -PI_F, PI_F);
+		crack_reach[n] = random_range(random, 0.35f, 0.95f);
+		crack_width[n] = random_range(random, 0.006f, part == 1 ? 0.02f : 0.012f);
+	}
+	for (int y = 0; y < canvas->height; y++)
+	{
+		for (int x = 0; x < canvas->width; x++)
+		{
+			float px = ((float)x + 0.5f) / s;
+			float py = ((float)y + 0.5f) / s;
+			float color[3];
+			float *pixel = &canvas->pixels[((size_t)y * (size_t)canvas->width + (size_t)x) * 4];
+
+			if (part == 2)
+			{
+				float strand = fractal_noise(noise_x + px * 40.0f, noise_y + py * 2.5f, 4);
+				float crevice = smooth_step(0.62f, 0.72f, 1.0f - fractal_noise(noise_y + px * 18.0f, noise_x + py * 1.5f, 3));
+				float weather = smooth_step(0.55f, 0.75f, fractal_noise(noise_x - px * 4.0f, noise_y - py * 4.0f, 3));
+				float green = smooth_step(0.66f, 0.78f, fractal_noise(noise_y + px * 6.0f, noise_x - py * 6.0f, 3));
+
+				for (int k = 0; k < 3; k++)
+				{
+					color[k] = fibre[k] * (0.7f + 0.6f * strand);
+					color[k] = mixf(color[k], grey[k] * 0.9f, weather * 0.6f);
+					color[k] = mixf(color[k], moss[k], green * 0.5f);
+					color[k] *= 1.0f - 0.65f * crevice;
+				}
+			}
+			else
+			{
+				float dx = px - 0.5f;
+				float dy = py - 0.5f;
+				float angle = atan2f(dy, dx);
+				float r = sqrtf(dx * dx + dy * dy) * 2.0f;
+				// (the rings: uneven, wider towards the middle, wavy round)
+				float wobble = (value_noise(noise_x + cosf(angle) * 2.0f, noise_y + sinf(angle) * 2.0f) - 0.5f) * 0.06f
+					+ (value_noise(noise_x + angle * 3.0f, noise_y + r * 4.0f) - 0.5f) * 0.02f;
+				float ring_place = powf(fmaxf(r + wobble, 0.0f) / 0.86f, 0.85f) * ring_count;
+				float ring_fraction = ring_place - floorf(ring_place);
+				float late = smooth_step(0.7f, 0.95f, ring_fraction) * (1.0f - smooth_step(0.95f, 1.0f, ring_fraction));
+				float bark_edge = 0.86f + (value_noise(noise_y + angle * 9.0f, noise_x) - 0.5f) * 0.03f;
+				float crack = 0.0f;
+				float grain = value_noise(noise_x + px * 120.0f, noise_y + py * 120.0f);
+				float saw = 0.5f + 0.5f * sinf((px * cosf(saw_turn) + py * sinf(saw_turn)) * 160.0f + (value_noise(px * 6.0f, py * 6.0f) - 0.5f) * 4.0f);
+
+				for (int n = 0; n < crack_count; n++)
+				{
+					float off = angle - crack_angle[n];
+					float along_r;
+					float half;
+
+					off = atan2f(sinf(off), cosf(off));
+					along_r = r / 0.86f;
+					if (along_r < 0.08f || along_r > crack_reach[n] + (part == 1 ? 0.3f : 0.0f))
+					{
+						continue;
+					}
+					// (a wedge: widest out towards the bark, wavering)
+					half = crack_width[n] * (0.3f + along_r) / fmaxf(r, 0.02f);
+					off += (value_noise(noise_x + r * 10.0f, (float)n * 13.0f) - 0.5f) * 0.12f / fmaxf(r, 0.1f) * 0.3f;
+					crack = fmaxf(crack, 1.0f - smooth_step(half * 0.4f, half, fabsf(off)));
+				}
+				for (int k = 0; k < 3; k++)
+				{
+					float wood = mixf(heart[k], sap[k], smooth_step(0.45f, 0.7f, r / 0.86f));
+
+					wood *= 0.92f + 0.1f * grain;
+					wood *= 1.0f - 0.22f * late;
+					wood *= 0.96f + 0.06f * saw * (part == 0 ? 1.0f : 0.3f);
+					// (weathered: greyer, more so out towards the rim)
+					color[k] = mixf(wood, grey[k] * (0.9f + 0.2f * grain), part == 1 ? 0.5f : 0.35f);
+				}
+				if (part == 1)
+				{
+					float edge = rot_reach + (fractal_noise(noise_x + cosf(angle) * 3.0f, noise_y + sinf(angle) * 3.0f, 4) - 0.5f) * 0.35f;
+					float rotten = 1.0f - smooth_step(edge - 0.06f, edge + 0.04f, r);
+					float crumbs = fractal_noise(noise_y + px * 30.0f, noise_x + py * 30.0f, 4);
+					float green = smooth_step(0.6f, 0.72f, fractal_noise(noise_x + px * 5.0f, noise_y + py * 5.0f, 4));
+					float pale = smooth_step(0.88f, 0.92f, value_noise(noise_y + px * 60.0f, noise_x + py * 60.0f)) * smooth_step(0.5f, 0.7f, fractal_noise(noise_x - px * 3.0f, noise_y + py * 3.0f, 3));
+
+					for (int k = 0; k < 3; k++)
+					{
+						float soft = rot[k] * (0.6f + 0.9f * crumbs);
+
+						color[k] = mixf(color[k], soft, rotten);
+						// (the edge of the rot: a darker line, as the wood
+						// fights it off)
+						color[k] *= 1.0f - 0.35f * (1.0f - smooth_step(0.0f, 0.04f, fabsf(r - edge)));
+						color[k] = mixf(color[k], moss[k] * (0.8f + 0.4f * crumbs), green * 0.75f);
+						color[k] = mixf(color[k], fungus[k], pale * (1.0f - green) * 0.7f);
+					}
+				}
+				for (int k = 0; k < 3; k++)
+				{
+					color[k] = mixf(color[k], rot[k] * 0.6f, crack * 0.9f);
+					// (the bark round it: dark, ragged inside, a darker line
+					// where the wood meets it)
+					color[k] = mixf(color[k], bark[k] * (0.8f + 0.4f * grain), smooth_step(bark_edge - 0.005f, bark_edge + 0.01f, r));
+					color[k] *= 1.0f - 0.3f * (1.0f - smooth_step(0.0f, 0.012f, fabsf(r - bark_edge)));
+				}
+			}
+			for (int k = 0; k < 3; k++)
+			{
+				pixel[k] = clampf(color[k], 0.0f, 1.0f);
+			}
+			pixel[3] = 1.0f;
+		}
+	}
+}
+
 // The pictures of a cotton boll, each filling its whole square (no alpha):
 // part 0, lint: the open boll's white fluff, soft grey hollows between its
 // tufts, fine fibres every way, a few wisps paler still; part 1, bur: the
@@ -5559,12 +5702,12 @@ int main(int argument_count, char **arguments)
 	}
 	if (kind == NULL || path == NULL || width < 16 || width > 4096)
 	{
-		fprintf(stderr, "Usage: potop_twig [--width W] [--seed N] pine|pine_brush|pine_rosette|pine_needles|spruce|juniper|juniper_spread|juniper_awl|bald_cypress|thuja|cranberry|cranberry_leaves|blueberry_leaves|berry_skin|blueberry_skin|fern|fern_lobed|corn_leaf|corn_cob|corn_ear|corn_tassel|tomato_leaf|tomato_skin|tomato_skin_orange|tomato_skin_green|cabbage_leaf|cabbage_heart|cotton_leaf|cotton_leaf_old|cotton_lint|cotton_bur|cotton_boll_green OUT.png\n");
+		fprintf(stderr, "Usage: potop_twig [--width W] [--seed N] pine|pine_brush|pine_rosette|pine_needles|spruce|juniper|juniper_spread|juniper_awl|bald_cypress|thuja|cranberry|cranberry_leaves|blueberry_leaves|berry_skin|blueberry_skin|fern|fern_lobed|corn_leaf|corn_cob|corn_ear|corn_tassel|tomato_leaf|tomato_skin|tomato_skin_orange|tomato_skin_green|cabbage_leaf|cabbage_heart|cotton_leaf|cotton_leaf_old|cotton_lint|cotton_bur|cotton_boll_green|stump_end|stump_end_rotten|wood_rotten OUT.png\n");
 		return 1;
 	}
 	// (as tall as the kind's twig is: the pine's branch tip square,
 	// the juniper's twig twice as tall as wide)
-	canvas.tall = strncmp(kind, "cotton_leaf", 11) == 0 || strcmp(kind, "cotton_lint") == 0 || strcmp(kind, "cotton_bur") == 0 ? 1.0f : strcmp(kind, "cotton_boll_green") == 0 ? 0.5f : strncmp(kind, "cabbage_", 8) == 0 ? 1.25f : strcmp(kind, "corn_leaf") == 0 ? 6.0f : strcmp(kind, "corn_cob") == 0 || strcmp(kind, "corn_ear") == 0 ? 3.0f : strcmp(kind, "corn_tassel") == 0 ? 1.5f : strcmp(kind, "tomato_leaf") == 0 ? 1.6f : strcmp(kind, "pine") == 0 ? 1.75f : (strcmp(kind, "pine_needles") == 0 ? 4.5f : (strcmp(kind, "berry_skin") == 0 || strcmp(kind, "blueberry_skin") == 0 || strncmp(kind, "tomato_skin", 11) == 0 ? 0.5f : 2.0f));
+	canvas.tall = strncmp(kind, "stump_end", 9) == 0 || strcmp(kind, "wood_rotten") == 0 || strncmp(kind, "cotton_leaf", 11) == 0 || strcmp(kind, "cotton_lint") == 0 || strcmp(kind, "cotton_bur") == 0 ? 1.0f : strcmp(kind, "cotton_boll_green") == 0 ? 0.5f : strncmp(kind, "cabbage_", 8) == 0 ? 1.25f : strcmp(kind, "corn_leaf") == 0 ? 6.0f : strcmp(kind, "corn_cob") == 0 || strcmp(kind, "corn_ear") == 0 ? 3.0f : strcmp(kind, "corn_tassel") == 0 ? 1.5f : strcmp(kind, "tomato_leaf") == 0 ? 1.6f : strcmp(kind, "pine") == 0 ? 1.75f : (strcmp(kind, "pine_needles") == 0 ? 4.5f : (strcmp(kind, "berry_skin") == 0 || strcmp(kind, "blueberry_skin") == 0 || strncmp(kind, "tomato_skin", 11) == 0 ? 0.5f : 2.0f));
 	canvas.width = width * SUPERSAMPLE;
 	canvas.height = (int)lroundf((float)width * canvas.tall) * SUPERSAMPLE;
 	canvas.scale = (float)canvas.width;
@@ -5655,6 +5798,10 @@ int main(int argument_count, char **arguments)
 	{
 		draw_tomato_skin(&canvas, &random, strcmp(kind, "tomato_skin") == 0 ? 1.0f : (strcmp(kind, "tomato_skin_orange") == 0 ? 0.5f : 0.0f));
 	}
+	else if (strcmp(kind, "stump_end") == 0 || strcmp(kind, "stump_end_rotten") == 0 || strcmp(kind, "wood_rotten") == 0)
+	{
+		draw_stump_wood(&canvas, &random, strcmp(kind, "stump_end") == 0 ? 0 : (strcmp(kind, "stump_end_rotten") == 0 ? 1 : 2));
+	}
 	else if (strcmp(kind, "cotton_lint") == 0 || strcmp(kind, "cotton_bur") == 0 || strcmp(kind, "cotton_boll_green") == 0)
 	{
 		draw_cotton_boll(&canvas, &random, strcmp(kind, "cotton_lint") == 0 ? 0 : (strcmp(kind, "cotton_bur") == 0 ? 1 : 2));
@@ -5677,7 +5824,7 @@ int main(int argument_count, char **arguments)
 	}
 	else
 	{
-		fprintf(stderr, "potop_twig: no kind '%s' (pine, pine_brush, pine_rosette, pine_needles, spruce, juniper, juniper_spread, juniper_awl, bald_cypress, thuja, cranberry, cranberry_leaves, blueberry_leaves, berry_skin, blueberry_skin, fern, fern_lobed, corn_leaf, corn_cob, corn_ear, corn_tassel, tomato_leaf, tomato_skin, tomato_skin_orange, tomato_skin_green, cabbage_leaf, cabbage_heart, cotton_leaf, cotton_leaf_old, cotton_lint, cotton_bur, cotton_boll_green)\n", kind);
+		fprintf(stderr, "potop_twig: no kind '%s' (pine, pine_brush, pine_rosette, pine_needles, spruce, juniper, juniper_spread, juniper_awl, bald_cypress, thuja, cranberry, cranberry_leaves, blueberry_leaves, berry_skin, blueberry_skin, fern, fern_lobed, corn_leaf, corn_cob, corn_ear, corn_tassel, tomato_leaf, tomato_skin, tomato_skin_orange, tomato_skin_green, cabbage_leaf, cabbage_heart, cotton_leaf, cotton_leaf_old, cotton_lint, cotton_bur, cotton_boll_green, stump_end, stump_end_rotten, wood_rotten)\n", kind);
 		free(canvas.pixels);
 		return 1;
 	}
