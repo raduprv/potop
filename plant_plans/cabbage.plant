@@ -15,7 +15,7 @@ leaf = plant_plans/twigs/cabbage_leaf_1.png
 leaf = plant_plans/twigs/cabbage_leaf_2.png
 head = plant_plans/twigs/cabbage_heart.png
 
-leaf_size = 0.36
+leaf_size = 0.3
 leaves_per_branch = -1
 branches =
 branch_length = 0
@@ -153,9 +153,9 @@ tips = -1
 autumn = -1
 falls = -1
 snow_sag = -1
-sway = -1
-flutter = -1
-stiffness = -1
+sway = 0
+flutter = 0
+stiffness = 1
 
 fruit_shape = spindle
 fruit_size = 0.32, 0.085
