@@ -725,6 +725,20 @@ static void herb_section(struct nk_context *context, plant_recipe_t *recipe, int
 	nk_property_float(context, "  give or take (degrees)", 0.0f, &shown.leaf_rise_spread, 45.0f, 1.0f, 0.5f);
 	nk_property_float(context, "Leaves arch over", 0.0f, &shown.leaf_arch, 3.0f, 0.02f, 0.01f);
 	nk_property_float(context, "Inner ones smaller, steeper", 0.0f, &shown.leaf_layers, 1.0f, 0.02f, 0.01f);
+	nk_property_float(context, "Leaves cupped across", 0.0f, &shown.leaf_cup, 1.0f, 0.02f, 0.01f);
+	nk_property_float(context, "  their rims wavy", 0.0f, &shown.leaf_ruffle, 1.0f, 0.02f, 0.01f);
+	{
+		float centimeters = shown.ball * 100.0f;
+
+		nk_property_float(context, "Head in the middle (cm across; 0: none)", 0.0f, &centimeters, 100.0f, 0.5f, 0.2f);
+		shown.ball = centimeters / 100.0f;
+	}
+	if (shown.ball > 0.0f)
+	{
+		nk_property_int(context, "  leaves round it (0: 10)", 0, &shown.ball_leaves, 40, 1, 0.2f);
+		nk_property_float(context, "  outer ones stand off (0..1)", 0.0f, &shown.ball_loose, 1.0f, 0.02f, 0.01f);
+		label(context, "  (its leaves: the head pictures, else the leaves)");
+	}
 	nk_property_float(context, "Leaf stalks (m, 0: none)", 0.0f, &shown.petiole, 2.0f, 0.01f, 0.005f);
 	nk_property_float(context, "  they rise (degrees)", 0.0f, &shown.petiole_rise, 89.0f, 1.0f, 0.5f);
 	if (shown.petiole > 0.0f)

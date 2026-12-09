@@ -2140,6 +2140,63 @@ static void add_strip(mesh_t *mesh, const vec3 *points, int count, vec3 across_u
 	add_folded_strip(mesh, points, count, across_unit, width, normal, place, 0.0f);
 }
 
+#define CUP_COLUMNS 7
+
+// A leaf along a bent line, cupped across its width: its edges up its
+// face's way (cup: this much of its half width at its middle), its rims
+// wavy (ruffle: up and down along them as much of its half width), the
+// picture across it as on a strip
+static void add_cupped_leaf(mesh_t *mesh, const vec3 *points, int count, vec3 across_unit, float width, vec3 normal,
+	const cell_place_t *place, float cup, float ruffle)
+{
+	uint32_t first_vertex = (uint32_t)mesh->vertex_count;
+	vec3 side = across_unit;
+	vec3 face;
+	float phase[2] = { random_between(0.0f, 2.0f * PI_F), random_between(0.0f, 2.0f * PI_F) };
+	float waves = random_between(2.5f, 4.0f);
+
+	if (count < 2)
+	{
+		return;
+	}
+	if (dot(cross(side, sub(points[count - 1], points[0])), normal) < 0.0f)
+	{
+		side = scale(side, -1.0f);
+	}
+	face = normalized(cross(side, sub(points[count - 1], points[0])));
+	mesh->plant_random = hash_unit((uint32_t)mesh->vertex_count * 2654435761u + 17u);
+	mesh->plant_extra = 0.0f;
+	for (int i = 0; i < count; i++)
+	{
+		float t = (float)i / (float)(count - 1);
+		float v = place->uv[3] + (place->uv[1] - place->uv[3]) * t;
+		vec3 along = i + 1 < count ? sub(points[i + 1], points[i]) : sub(points[i], points[i - 1]);
+		// (cupped most at its middle, less at its foot and tip)
+		float cup_here = fminf(fmaxf(cup, 0.0f), 1.0f) * (0.35f + 0.65f * sinf(PI_F * fminf(t * 1.15f, 1.0f)));
+
+		mesh->plant_along = t;
+		for (int j = 0; j < CUP_COLUMNS; j++)
+		{
+			float x = (float)j / (float)(CUP_COLUMNS - 1) * 2.0f - 1.0f;
+			float u = place->uv[0] + (place->uv[2] - place->uv[0]) * (x + 1.0f) * 0.5f;
+			// (its edges in a little as they rise: about as wide across)
+			float out = x * width * 0.5f * (1.0f - 0.25f * cup_here * x * x);
+			float lift = cup_here * width * 0.5f * x * x;
+			float wave = ruffle * width * 0.5f * 0.25f * x * x * x * x * sinf(phase[x < 0.0f ? 0 : 1] + t * waves * 2.0f * PI_F);
+			vec3 point = add(add(points[i], scale(side, out)), scale(face, lift + wave));
+			uint32_t vertex = add_vertex(mesh, point, normal, side, scale(along, -1.0f), u, v);
+
+			if (i > 0 && j > 0)
+			{
+				add_triangle(mesh, MATERIAL_FOLIAGE, vertex - CUP_COLUMNS - 1, vertex - CUP_COLUMNS, vertex);
+				add_triangle(mesh, MATERIAL_FOLIAGE, vertex - CUP_COLUMNS - 1, vertex, vertex - 1);
+			}
+		}
+	}
+	strip_one_handed(mesh, first_vertex);
+	shade_vertices(mesh, first_vertex, (uint32_t)mesh->vertex_count - first_vertex, random_between(0.85f, 1.1f));
+}
+
 // ---------------------------------------------------------------------------
 // Growing
 
@@ -5345,6 +5402,11 @@ static const struct { const char *name; size_t offset; bool whole; } herb_fields
 	{ "stalk_leaf_flop", offsetof(plant_herb_t, stalk_leaf_flop), false },
 	{ "stalk_taper", offsetof(plant_herb_t, stalk_taper), false },
 	{ "stalk_rings", offsetof(plant_herb_t, stalk_rings), false },
+	{ "leaf_cup", offsetof(plant_herb_t, leaf_cup), false },
+	{ "leaf_ruffle", offsetof(plant_herb_t, leaf_ruffle), false },
+	{ "ball", offsetof(plant_herb_t, ball), false },
+	{ "ball_leaves", offsetof(plant_herb_t, ball_leaves), true },
+	{ "ball_loose", offsetof(plant_herb_t, ball_loose), false },
 };
 
 bool plant_herb_set(plant_herb_t *herb, const char *key, const char *value)
@@ -5443,7 +5505,15 @@ static void herb_leaf(plant_t *plant, const plant_herb_t *herb, float azimuth, f
 	float arch = fmaxf(herb->leaf_arch, 0.0f) * 0.45f * (0.7f + 0.6f * outer) * random_between(0.85f, 1.15f);
 	vec3 point = v3(random_between(-0.01f, 0.01f) * plant->leaf_size, 0.01f, random_between(-0.01f, 0.01f) * plant->leaf_size);
 	vec3 heading = normalized(add(scale(out, cosf(rise)), v3(0.0f, sinf(rise), 0.0f)));
-	vec3 points[6];
+	vec3 points[9];
+	bool cupped = herb->leaf_cup > 0.0f || herb->leaf_ruffle > 0.0f;
+	int count = cupped ? 9 : 6;
+
+	// (round a head: out of its foot, under it, cupping it)
+	if (herb->ball > 0.0f)
+	{
+		point = add(point, scale(out, herb->ball * 0.5f * 0.25f * random_between(0.85f, 1.1f)));
+	}
 
 	// Its stalk first (as long as the leaf is big)
 	if (herb->petiole > 0.0f)
@@ -5456,11 +5526,43 @@ static void herb_leaf(plant_t *plant, const plant_herb_t *herb, float azimuth, f
 		point = add_petiole(plant, point, direction, length, fmaxf(0.001f, radius));
 	}
 	across = herb_leaf_across(herb, heading, across);
-	for (int k = 0; k < 6; k++)
+	for (int k = 0; k < count; k++)
 	{
 		points[k] = point;
-		point = add(point, scale(heading, size / 5.0f));
-		heading = normalized(add(heading, v3(0.0f, -arch, 0.0f)));
+		point = add(point, scale(heading, size / (float)(count - 1)));
+		heading = normalized(add(heading, v3(0.0f, -arch * 5.0f / (float)(count - 1), 0.0f)));
+	}
+	// (round a head: kept outside it, hugging it, as far out as each is up
+	// it, flaring out over it)
+	if (herb->ball > 0.0f)
+	{
+		float wide = herb->ball * 0.5f * 1.06f;
+		float high = herb->ball * 0.5f * 0.88f * 1.06f;
+		float middle = herb->ball * 0.5f * 0.88f * 1.15f;
+
+		for (int k = 0; k < count; k++)
+		{
+			float up = (points[k].y - middle) / high;
+			float flat = sqrtf(points[k].x * points[k].x + points[k].z * points[k].z);
+
+			if (fabsf(up) < 1.0f)
+			{
+				float reach = wide * sqrtf(1.0f - up * up);
+
+				if (flat < reach)
+				{
+					vec3 way = flat > 1e-5f ? v3(points[k].x / flat, 0.0f, points[k].z / flat) : out;
+
+					points[k] = v3(way.x * reach, points[k].y, way.z * reach);
+				}
+			}
+		}
+	}
+	if (cupped)
+	{
+		add_cupped_leaf(&plant->mesh, points, count, across, size * place->aspect, low_normal(add(out, v3(0.0f, 0.3f, 0.0f))), place,
+			herb->leaf_cup, herb->leaf_ruffle);
+		return;
 	}
 	add_folded_strip(&plant->mesh, points, 6, across, size * place->aspect, low_normal(add(out, v3(0.0f, 0.3f, 0.0f))), place,
 		fmaxf(herb->leaf_fold, 0.0f));
@@ -5754,6 +5856,141 @@ static void grow_runner(plant_t *plant, const plant_herb_t *herb, vec3 start, fl
 	}
 }
 
+#define BALL_ROWS 9
+#define BALL_COLUMNS 7
+
+// A point of the head (an upright ellipsoid round middle, radius wide and
+// high): polar angle from its top, round angle, out from it this much more
+// than its surface (1: on it); and its normal there
+static vec3 ball_point(vec3 middle, float wide, float high, float polar, float round, float out, vec3 *normal_out)
+{
+	vec3 direction = v3(sinf(polar) * cosf(round), cosf(polar), sinf(polar) * sinf(round));
+
+	if (normal_out != NULL)
+	{
+		*normal_out = normalized(v3(direction.x / wide, direction.y / high, direction.z / wide));
+	}
+	return add(middle, v3(direction.x * wide * out, direction.y * high * out, direction.z * wide * out));
+}
+
+// One of the head's leaves wrapped round it: its foot low on it, up over it
+// to its tip at polar tip (from its top), round from round - half to round
+// + half, out over the surface by out (more at its tip by lift: standing off
+// it), the picture's foot at its foot. Lit by the head's own normals (a
+// ball, not the crown's); still in the wind
+static void add_ball_leaf(plant_t *plant, vec3 middle, float wide, float high, float round, float half, float foot, float tip, float out,
+	float lift, const cell_place_t *place)
+{
+	mesh_t *mesh = &plant->mesh;
+	uint32_t first_vertex = (uint32_t)mesh->vertex_count;
+	float curl = random_between(-0.12f, 0.12f);
+
+	mesh->plant_random = hash_unit((uint32_t)mesh->vertex_count * 2654435761u + 23u);
+	mesh->plant_extra = 0.0f;
+	mesh->plant_along = 0.0f;
+	for (int i = 0; i < BALL_ROWS; i++)
+	{
+		float s = (float)i / (float)(BALL_ROWS - 1);
+		float polar = foot + (tip - foot) * s;
+		float v = place->uv[3] + (place->uv[1] - place->uv[3]) * s;
+		float off = out + lift * s * s;
+
+		for (int j = 0; j < BALL_COLUMNS; j++)
+		{
+			float x = (float)j / (float)(BALL_COLUMNS - 1) * 2.0f - 1.0f;
+			float u = place->uv[0] + (place->uv[2] - place->uv[0]) * (x + 1.0f) * 0.5f;
+			// (its round angle: as wide as the picture, a little skewed
+			// round as it goes up; its edges a little off the surface)
+			float angle = round + x * half + curl * s;
+			float edge = off + 0.03f * x * x * s;
+			vec3 normal;
+			vec3 point = ball_point(middle, wide, high, polar, angle, edge, &normal);
+			vec3 east = v3(-sinf(angle), 0.0f, cosf(angle));
+			vec3 down = sub(ball_point(middle, wide, high, polar + 0.05f, angle, edge, NULL), point);
+			uint32_t vertex = add_vertex(mesh, point, normal, east, down, u, v);
+
+			if (i > 0 && j > 0)
+			{
+				add_triangle(mesh, MATERIAL_FOLIAGE, vertex - BALL_COLUMNS - 1, vertex - BALL_COLUMNS, vertex);
+				add_triangle(mesh, MATERIAL_FOLIAGE, vertex - BALL_COLUMNS - 1, vertex, vertex - 1);
+			}
+		}
+	}
+	strip_one_handed(mesh, first_vertex);
+	shade_vertices(mesh, first_vertex, (uint32_t)mesh->vertex_count - first_vertex, random_between(0.9f, 1.1f));
+}
+
+// A cabbage's head on its foot: a ball (its core: the middle of a head
+// leaf's picture on it, nothing of its rim) and its leaves round it, by the
+// golden angle, the inner ones (the first) tight and over its top, the
+// outer ones (the last) ending lower, standing off it
+static void add_cabbage_head(plant_t *plant, const plant_herb_t *herb)
+{
+	const cell_place_t *pictures = plant->head_count > 0 ? plant->heads : plant->leaves;
+	int picture_count = plant->head_count > 0 ? plant->head_count : plant->leaf_count;
+	float wide = herb->ball * 0.5f;
+	float high = wide * 0.88f;
+	// (on its short stem, a little over the ground, the outer leaves under it)
+	vec3 middle = v3(0.0f, high * 1.15f, 0.0f);
+	int count = herb->ball_leaves > 0 ? herb->ball_leaves : 10;
+	float loose = fminf(fmaxf(herb->ball_loose, 0.0f), 1.0f);
+	float turn = random_between(0.0f, 2.0f * PI_F);
+
+	if (picture_count <= 0)
+	{
+		return;
+	}
+	// The core
+	{
+		const cell_place_t *place = &pictures[0];
+		int rings = 6;
+		int segments = 10;
+		uint32_t first_vertex = (uint32_t)plant->mesh.vertex_count;
+
+		plant->mesh.plant_random = hash_unit((uint32_t)plant->mesh.vertex_count * 2654435761u + 31u);
+		plant->mesh.plant_extra = 0.0f;
+		plant->mesh.plant_along = 0.0f;
+		for (int r = 0; r <= rings; r++)
+		{
+			float polar = PI_F * (float)r / (float)rings;
+
+			for (int k = 0; k <= segments; k++)
+			{
+				float angle = 2.0f * PI_F * (float)k / (float)segments;
+				vec3 normal;
+				vec3 point = ball_point(middle, wide, high, polar, angle, 0.97f, &normal);
+				float u;
+				float v;
+
+				// (a patch of the picture's green beside its midrib, low on
+				// it: none of its white, none of its rim)
+				place_round(place, 0.4f + 0.12f * sinf(polar) * cosf(angle), 0.1f + 0.2f * cosf(polar), &u, &v);
+				add_vertex(&plant->mesh, point, normal, v3(-sinf(angle), 0.0f, cosf(angle)), v3(0.0f, -1.0f, 0.0f), u, v);
+				if (r > 0 && k > 0)
+				{
+					uint32_t vertex = (uint32_t)plant->mesh.vertex_count - 1;
+
+					add_triangle(&plant->mesh, MATERIAL_FOLIAGE, vertex - (uint32_t)segments - 2, vertex, vertex - (uint32_t)segments - 1);
+					add_triangle(&plant->mesh, MATERIAL_FOLIAGE, vertex - (uint32_t)segments - 2, vertex - 1, vertex);
+				}
+			}
+		}
+		strip_one_handed(&plant->mesh, first_vertex);
+	}
+	for (int i = 0; i < count; i++)
+	{
+		float outer = count > 1 ? (float)i / (float)(count - 1) : 1.0f;
+		float round = turn + (float)i * GOLDEN_ANGLE_DEGREES * PI_F / 180.0f + random_between(-0.15f, 0.15f);
+		float half = random_between(0.75f, 1.0f) * (0.85f + 0.3f * outer);
+		float foot = random_between(2.45f, 2.75f);
+		float tip = (0.08f + 0.85f * outer * outer) + random_between(-0.08f, 0.12f);
+		float out = 1.0f + 0.012f + 0.05f * outer;
+		float lift = loose * (0.06f + 0.4f * outer * outer) * random_between(0.7f, 1.2f);
+
+		add_ball_leaf(plant, middle, wide, high, round, half, foot, fmaxf(tip, 0.02f), out, lift, &pictures[random_index(picture_count)]);
+	}
+}
+
 static void grow_herb(plant_t *plant)
 {
 	const plant_herb_t *herb = &plant->herb;
@@ -5767,6 +6004,10 @@ static void grow_herb(plant_t *plant)
 		float azimuth = (float)i * 2.0f * PI_F / (float)count + random_between(-0.25f, 0.25f);
 
 		herb_leaf(plant, herb, azimuth, random_unit());
+	}
+	if (herb->ball > 0.0f)
+	{
+		add_cabbage_head(plant, herb);
 	}
 	// Its runners along the ground, round its foot
 	for (int r = 0; r < herb->runners; r++)

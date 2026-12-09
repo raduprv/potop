@@ -257,6 +257,18 @@ typedef struct
 	// grass's node), this many millimeters thick (0: none), browner than
 	// the stalk (the herb's trunk material, a plain color of its own)
 	float stalk_rings;
+	// The leaves round the foot cupped across their width, their edges up
+	// (0: flat .. 1: a half pipe), their rims wavy (0: straight .. 1: much)
+	float leaf_cup;
+	float leaf_ruffle;
+	// A head in the middle (a cabbage's): this many meters across (0: none),
+	// ball_leaves wrapped round it (the head pictures, else the leaves; 0:
+	// 10), each from its foot up over it, the inner ones over its top, the
+	// outer ones lower, their tips standing off it as much as ball_loose says
+	// (0: tight .. 1: much)
+	float ball;
+	int ball_leaves;
+	float ball_loose;
 } plant_herb_t;
 
 #define PLANT_HEAD_CROSSED 0
