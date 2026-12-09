@@ -50,3 +50,5 @@ tools/potop_twig --width 256 tomato_skin_orange plant_plans/twigs/tomato_skin_or
 tools/potop_twig --width 256 tomato_skin_green plant_plans/twigs/tomato_skin_green.png
 for seed in 1 2; do tools/potop_twig --width 512 --seed $seed cabbage_leaf plant_plans/twigs/cabbage_leaf_$seed.png; done
 tools/potop_twig --width 512 cabbage_heart plant_plans/twigs/cabbage_heart.png
+for seed in 1 2 3; do tools/potop_twig --width 512 --seed $seed cotton_leaf plant_plans/twigs/cotton_leaf_$seed.png; done
+tools/potop_twig --width 512 --seed 4 cotton_leaf_old plant_plans/twigs/cotton_leaf_old.png
