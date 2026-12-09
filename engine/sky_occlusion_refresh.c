@@ -833,6 +833,8 @@ void sky_occlusion_refresh_probe(sky_occlusion_t *occlusion, const terrain_t *te
 		}
 	}
 	probe->highest = highest;
+	probe->middle_x = point.x;
+	probe->middle_z = point.z;
 	if (!gather_objects(probe, objects, SDL_max(settings->sky_occlusion_least_height, 0.0f), point.x - probe->ray_meters, point.z - probe->ray_meters,
 		point.x + probe->ray_meters, point.z + probe->ray_meters))
 	{
@@ -886,6 +888,50 @@ void sky_occlusion_refresh_probe(sky_occlusion_t *occlusion, const terrain_t *te
 	}
 	probe_point(probe, "the ground's texel", vec3_add(risen, vec3_scale(risen_normal, REFRESH_LIFT_METERS)), risen_normal, stopped);
 	probe_point(probe, "the point looked at, facing up", point, up, stopped);
+	// The layers' texels a thing there is lit from (the four round the
+	// point, the two lowest layers), each as layer_row has it
+	{
+		float layer_texel = extent / (float)occlusion->layer_size;
+		int first_x = (int)SDL_floorf(point.x / layer_texel - 0.5f);
+		int first_z = (int)SDL_floorf(point.z / layer_texel - 0.5f);
+
+		for (int corner = 0; corner < 8; corner++)
+		{
+			int layer = corner / 4;
+			float x = ((float)SDL_clamp(first_x + corner % 2, 0, occlusion->layer_size - 1) + 0.5f) * layer_texel;
+			float z = ((float)SDL_clamp(first_z + corner / 2 % 2, 0, occlusion->layer_size - 1) + 0.5f) * layer_texel;
+			float floor_height = terrain_height_meters_clamped(terrain, SDL_clamp((int32_t)SDL_floorf(x / cell + 0.5f), 0, terrain->size - 1),
+				SDL_clamp((int32_t)SDL_floorf(z / cell + 0.5f), 0, terrain->size - 1));
+			vec3_t origin = vec3_make(x, floor_height + sky_occlusion_layer_heights[layer], z);
+			vec3_t surface = up;
+			char what[96];
+
+			for (int i = 0; i < probe->object_count; i++)
+			{
+				const refresh_object_t *object = &probe->objects[i];
+				vec3_t from_place = vec3_make(origin.x - object->place[0], origin.y - object->place[1], origin.z - object->place[2]);
+				float nearest = -1.0f;
+				int crossings = mesh_bvh_ray_crossings(&object->bvh, object->positions, object->indices,
+					vec3_scale(turn_back(object->rotation, from_place), object->inverse_scale),
+					vec3_scale(turn_back(object->rotation, up), object->inverse_scale), 2.0f * object->radius, object->solid_triangles, &nearest, NULL);
+
+				if (crossings > 0)
+				{
+					SDL_Log("  straight up from the layer's point at x %.2f z %.2f, %.0f m up: %d solid triangles of %s, the first %.2f m up (%s)",
+						(double)x, (double)z, (double)sky_occlusion_layer_heights[layer], crossings, object->name, (double)nearest,
+						crossings % 2 == 1 ? "odd: inside it" : "even: under it, or it is not closed");
+				}
+			}
+			if (rise_out(probe, &origin, &surface))
+			{
+				SDL_Log("  that layer's point is taken up to y %.2f", (double)origin.y);
+				origin.y += REFRESH_LIFT_METERS;
+			}
+			SDL_snprintf(what, sizeof(what), "the layer %.0f m up, its texel %.1f m from the point", (double)sky_occlusion_layer_heights[layer],
+				(double)SDL_sqrtf((x - point.x) * (x - point.x) + (z - point.z) * (z - point.z)));
+			probe_point(probe, what, origin, up, stopped);
+		}
+	}
 	SDL_free(stopped);
 	free_work(probe);
 	SDL_free(probe);
