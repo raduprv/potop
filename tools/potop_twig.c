@@ -3872,6 +3872,406 @@ static void draw_tomato_leaf(canvas_t *canvas, random_t *random)
 	draw_curve(canvas, foot_x, foot_y, control_x, control_y, end_x, end_y, 0.01f, 0.006f, &rachis);
 }
 
+// The two nearest of a jittered grid's points to (x, y) (cells cell_size
+// wide): how far the nearest is, and how far the second
+static void cell_distances(float x, float y, float cell_size, int seed, float *nearest, float *second)
+{
+	int ix = (int)floorf(x / cell_size);
+	int iy = (int)floorf(y / cell_size);
+
+	*nearest = 1e9f;
+	*second = 1e9f;
+	for (int j = -1; j <= 1; j++)
+	{
+		for (int i = -1; i <= 1; i++)
+		{
+			int cx = ix + i;
+			int cy = iy + j;
+			float point_x = ((float)cx + 0.1f + 0.8f * hash_unit(cx * 2 + seed, cy)) * cell_size;
+			float point_y = ((float)cy + 0.1f + 0.8f * hash_unit(cx, cy * 2 + seed + 7)) * cell_size;
+			float distance = sqrtf((x - point_x) * (x - point_x) + (y - point_y) * (y - point_y));
+
+			if (distance < *nearest)
+			{
+				*second = *nearest;
+				*nearest = distance;
+			}
+			else if (distance < *second)
+			{
+				*second = distance;
+			}
+		}
+	}
+}
+
+// A stroke into a mask of the canvas's size: a capsule from (ax, ay) radius
+// ra to (bx, by) radius rb (picture units), its strength kept where it is
+// the strongest there yet
+static void stamp_stroke(float *mask, const canvas_t *canvas, float ax, float ay, float ra, float bx, float by, float rb, float strength)
+{
+	float s = canvas->scale;
+	float reach = fmaxf(ra, rb) + 2.0f / s;
+	int left = (int)floorf((fminf(ax, bx) - reach) * s);
+	int right = (int)ceilf((fmaxf(ax, bx) + reach) * s);
+	int top = (int)floorf((fminf(ay, by) - reach) * s);
+	int bottom = (int)ceilf((fmaxf(ay, by) + reach) * s);
+	float dx = bx - ax;
+	float dy = by - ay;
+	float length_squared = fmaxf(dx * dx + dy * dy, 1e-12f);
+
+	left = left < 0 ? 0 : left;
+	top = top < 0 ? 0 : top;
+	right = right >= canvas->width ? canvas->width - 1 : right;
+	bottom = bottom >= canvas->height ? canvas->height - 1 : bottom;
+	for (int y = top; y <= bottom; y++)
+	{
+		for (int x = left; x <= right; x++)
+		{
+			float px = ((float)x + 0.5f) / s - ax;
+			float py = ((float)y + 0.5f) / s - ay;
+			float along = clampf((px * dx + py * dy) / length_squared, 0.0f, 1.0f);
+			float ox = px - dx * along;
+			float oy = py - dy * along;
+			float radius = fmaxf(mixf(ra, rb, along), 0.7f / s);
+			float value = (1.0f - smooth_step(radius * 0.5f, radius * 1.3f, sqrtf(ox * ox + oy * oy))) * strength;
+			float *cell = &mask[(size_t)y * (size_t)canvas->width + (size_t)x];
+
+			*cell = fmaxf(*cell, value);
+		}
+	}
+}
+
+// How far out from its midrib a cabbage leaf's blade reaches at t of the
+// way up it, on side 0 (left) or 1: nearly round, its rim wavy
+static float cabbage_blade_width(float t, float side, float half_width, float noise_x)
+{
+	float width;
+	float wave = value_noise(noise_x + t * 9.0f, side * 37.0f) - 0.5f;
+	float ripple = value_noise(noise_x + t * 34.0f, side * 37.0f + 11.0f) - 0.5f;
+
+	if (t < 0.0f || t > 1.0f)
+	{
+		return 0.0f;
+	}
+	// (out of the stalk quickly, widest a little over the middle, round
+	// over the top and round down to the stalk, a little fuller than a circle)
+	if (t < 0.52f)
+	{
+		float under = (0.52f - t) / 0.52f;
+
+		width = half_width * powf(fmaxf(1.0f - under * under, 0.0f), 0.42f);
+	}
+	else
+	{
+		float over = (t - 0.52f) / 0.48f;
+
+		width = half_width * sqrtf(fmaxf(1.0f - over * over, 0.0f));
+	}
+	return width * (1.0f + 0.07f * wave + 0.025f * ripple);
+}
+
+// Where a cabbage leaf's blade is, for its veins' strokes to stay in it
+typedef struct
+{
+	float blade_foot_y;            // the blade's foot, down the picture
+	float length;                  // the blade's length
+	float lean;                    // its midrib's lean towards its tip
+	float half_width;              // its widest, either side
+	float noise_x;                 // its rim's waves
+	float noise_y;                 // (and the side veins' wander, with noise_x)
+	float spacing;                 // its side veins: how far apart up the midrib
+	float steep_low;               // how steeply the lowest leave it
+	float steep_high;              // how steeply the highest
+	float bow;                     // how much they bow towards the tip
+} cabbage_shape_t;
+
+static bool inside_cabbage_blade(const cabbage_shape_t *shape, float x, float y, float keep_in)
+{
+	float t = (shape->blade_foot_y - y) / shape->length;
+	float middle = 0.5f + shape->lean * t * t;
+	float a = fabsf(x - middle);
+
+	return a < cabbage_blade_width(t, x < middle ? 0.0f : 1.0f, shape->half_width, shape->noise_x) * keep_in;
+}
+
+// A cabbage leaf's vein into the mask, branching like a tree: on its way
+// for way (turning a little each step towards aim), thinning as it goes,
+// then forking in two (a Y: both going on a little off its way to either
+// side, the one a little thicker), each forking again (depth: how many
+// times more); the last ones going on to the rim. Running into another
+// vein (once far enough from where the side vein left the midrib: from)
+// it joins it and ends there. Its headings as on the leaf's right side
+// (0: out to the rim, minus: up), mirrored by sign
+static void stamp_vein_tree(float *mask, const canvas_t *canvas, random_t *random, const cabbage_shape_t *shape, float x, float y,
+	float heading, float radius, float aim, float sign, float way, float from, int depth)
+{
+	float gone = 0.0f;
+	float step = 0.005f;
+	// (snaking: a slow wave in its heading, each its own)
+	float wave_phase = random_range(random, 0.0f, PI_F * 2.0f);
+	float wave_rate = random_range(random, 28.0f, 48.0f);
+	float wave_size = random_range(random, 0.2f, 0.35f);
+
+	while (gone < way)
+	{
+		float next_x;
+		float next_y;
+		float next_radius = fmaxf(radius * (depth >= 2 ? 0.993f : 0.986f), 0.0011f);
+
+		heading += (aim - heading) * 0.03f + random_range(random, -0.03f, 0.03f)
+			+ wave_size * wave_rate * step * cosf(wave_phase + (from + gone) * wave_rate);
+		// (never back over towards the midrib, nor down much)
+		heading = clampf(heading, -PI_F * 0.5f + 0.04f, 0.5f);
+		next_x = x + sign * cosf(heading) * step;
+		next_y = y + sinf(heading) * step;
+		if (!inside_cabbage_blade(shape, next_x, next_y, 0.97f))
+		{
+			return;
+		}
+		if (from + gone > 0.08f)
+		{
+			float ahead = radius * 1.4f + 0.004f;
+			int look_x = (int)((next_x + sign * cosf(heading) * ahead) * canvas->scale);
+			int look_y = (int)((next_y + sinf(heading) * ahead) * canvas->scale);
+
+			if (look_x >= 0 && look_y >= 0 && look_x < canvas->width && look_y < canvas->height
+				&& mask[(size_t)look_y * (size_t)canvas->width + (size_t)look_x] > 0.5f)
+			{
+				stamp_stroke(mask, canvas, x, y, radius, next_x + sign * cosf(heading) * ahead, next_y + sinf(heading) * ahead, next_radius, 1.0f);
+				return;
+			}
+		}
+		stamp_stroke(mask, canvas, x, y, radius, next_x, next_y, next_radius, 1.0f);
+		x = next_x;
+		y = next_y;
+		radius = next_radius;
+		gone += step;
+	}
+	if (depth <= 0)
+	{
+		return;
+	}
+	{
+		float flip = random_float(random) < 0.5f ? -1.0f : 1.0f;
+		float next_way = random_range(random, 0.05f, 0.1f);
+
+		stamp_vein_tree(mask, canvas, random, shape, x, y, heading + flip * random_range(random, 0.12f, 0.28f), radius * 0.84f, aim + flip * 0.12f, sign,
+			depth == 1 ? 1.0f : next_way, from + gone, depth - 1);
+		stamp_vein_tree(mask, canvas, random, shape, x, y, heading - flip * random_range(random, 0.18f, 0.35f), radius * 0.74f, aim - flip * 0.18f, sign,
+			depth == 1 ? 1.0f : next_way * random_range(random, 0.8f, 1.2f), from + gone, depth - 1);
+	}
+}
+
+// A cabbage's leaf, laid flat, upright: its stalk (the petiole: thick,
+// pale, a little winged where it meets the blade) from the picture's foot,
+// the blade above it nearly round, widest a little over its middle, its rim
+// a little wavy. A broad whitish midrib up it, narrowing to the tip; side
+// veins leaving it at about half a right angle, bowing towards the tip as
+// they near the rim, forking out there, the lowest fanning out of the
+// blade's foot; between them a net of fine veins, the surface blistered
+// between those (each little cell a little paler at its middle); the green
+// blue and waxy, a little uneven.
+// heart: one of the head's leaves instead: pale yellow green, its veins
+// whiter and broader, smoother (less blistered, less waxy).
+// Its own colors, no light baked in
+static void draw_cabbage_leaf(canvas_t *canvas, random_t *random, bool heart)
+{
+	const float outer_deep[3] = { 0.19f, 0.40f, 0.27f };
+	const float outer_light[3] = { 0.31f, 0.56f, 0.37f };
+	const float outer_bloom[3] = { 0.42f, 0.58f, 0.52f };
+	const float outer_vein[3] = { 0.66f, 0.80f, 0.60f };
+	const float heart_deep[3] = { 0.50f, 0.66f, 0.32f };
+	const float heart_light[3] = { 0.66f, 0.79f, 0.44f };
+	const float heart_bloom[3] = { 0.70f, 0.80f, 0.56f };
+	const float heart_vein[3] = { 0.86f, 0.91f, 0.72f };
+	const float *deep = heart ? heart_deep : outer_deep;
+	const float *light = heart ? heart_light : outer_light;
+	const float *bloom = heart ? heart_bloom : outer_bloom;
+	const float *vein_color = heart ? heart_vein : outer_vein;
+	// (the green it darkens to out at its rim)
+	const float outer_rim[3] = { 0.13f, 0.30f, 0.20f };
+	const float heart_rim[3] = { 0.36f, 0.56f, 0.20f };
+	const float *rim_green = heart ? heart_rim : outer_rim;
+	float s = canvas->scale;
+	float petiole_length = heart ? 0.08f : 0.2f;
+	float blade_foot_y = canvas->tall - petiole_length;
+	float length = blade_foot_y - 0.025f;
+	float half_width = 0.47f;
+	float noise_x = random_range(random, 0.0f, 500.0f);
+	float noise_y = random_range(random, 0.0f, 500.0f);
+	float lean = random_range(random, -0.03f, 0.03f);
+	// (the side veins: how far apart up the midrib, how steeply they leave
+	// it, how much they bow towards the tip)
+	float spacing = length / random_range(random, 6.5f, 7.5f);
+	float steep_low = random_range(random, 0.25f, 0.4f);
+	float steep_high = random_range(random, 1.0f, 1.25f);
+	float bow = random_range(random, 1.0f, 1.4f);
+	int cell_seed = (int)(random_float(random) * 1000.0f);
+	float blister = heart ? 0.7f : 1.0f;
+	float *mask = calloc((size_t)canvas->width * (size_t)canvas->height, sizeof(float));
+
+	cabbage_shape_t shape = { .blade_foot_y = blade_foot_y, .length = length, .lean = lean, .half_width = half_width, .noise_x = noise_x,
+		.noise_y = noise_y, .spacing = spacing, .steep_low = steep_low, .steep_high = steep_high, .bow = bow };
+
+	if (mask == NULL)
+	{
+		return;
+	}
+	// The side veins, drawn into the mask first: out of the midrib up it,
+	// the low ones close together; each leaving it nearly along it, then
+	// bowing out to its own way (the lowest out sideways, a little down; the
+	// higher ones steeper, the top ones nearly up the leaf: fanning out as
+	// from the blade's foot), thick and thinning, branching like a tree to
+	// the rim
+	for (int side = 0; side < 2; side++)
+	{
+		float sign = side == 0 ? -1.0f : 1.0f;
+		int count = 9 + (int)(random_float(random) * 3.0f);
+
+		for (int number = 0; number < count; number++)
+		{
+			float share = ((float)number + 0.25f + 0.5f * (float)side + random_range(random, -0.15f, 0.15f)) / (float)count;
+			float u = length * 0.86f * powf(clampf(share, 0.0f, 1.0f), 1.2f);
+			float t = u / length;
+			float midrib_here = half_width * (heart ? 0.2f : 0.15f) * fmaxf(1.0f - t / 0.92f, 0.0f) + 0.003f;
+			float x = 0.5f + lean * t * t + sign * midrib_here * 0.8f;
+			float y = blade_foot_y - u;
+			// (its way: from a little down for the lowest to nearly up for
+			// the top ones)
+			float aim = 0.2f - (PI_F * 0.5f - 0.15f + 0.2f) * powf(t / 0.86f, 0.75f) + random_range(random, -0.08f, 0.08f);
+			float heading = mixf(aim, -PI_F * 0.5f + 0.05f, 0.85f);
+			float radius = (heart ? 0.014f : 0.011f) * (1.0f - 0.45f * t) * random_range(random, 0.85f, 1.15f);
+			float width_here = cabbage_blade_width(fmaxf(t, 0.05f), (float)side, half_width, noise_x);
+			int depth = width_here > 0.3f ? 3 : 2;
+
+			stamp_vein_tree(mask, canvas, random, &shape, x, y, heading, radius, aim, sign, width_here * random_range(random, 0.45f, 0.65f), 0.0f, depth);
+		}
+	}
+	for (int y = 0; y < canvas->height; y++)
+	{
+		float u = blade_foot_y - ((float)y + 0.5f) / s;
+		float t = u / length;
+		float middle = 0.5f + lean * t * t;
+		float midrib;
+
+		if (t > 1.0f || u < -petiole_length)
+		{
+			continue;
+		}
+		midrib = half_width * (heart ? 0.2f : 0.15f) * fmaxf(1.0f - t / 0.92f, 0.0f) + 0.003f;
+		if (t < 0.0f)
+		{
+			midrib = (half_width * (heart ? 0.2f : 0.15f) + 0.003f) * (1.0f - 0.25f * -u / petiole_length);
+		}
+		for (int x = 0; x < canvas->width; x++)
+		{
+			float v = ((float)x + 0.5f) / s - middle;
+			float a = fabsf(v);
+			float side = v < 0.0f ? 0.0f : 1.0f;
+			float rim = cabbage_blade_width(t, side, half_width, noise_x);
+			float coverage;
+			float color[3];
+			float *pixel;
+
+			// (the blade's foot running down the stalk a little way as a
+			// ruffled wing)
+			if (u < 0.0f && u > -petiole_length * 0.6f)
+			{
+				float wing = (1.0f - (-u) / (petiole_length * 0.6f));
+
+				rim = fmaxf(rim, midrib + 0.035f * wing * (0.4f + value_noise(noise_x + u * 45.0f, side * 13.0f) * 1.2f));
+			}
+			rim = fmaxf(rim, midrib);
+			coverage = clampf((rim - a) * s + 0.5f, 0.0f, 1.0f);
+			if (coverage <= 0.0f)
+			{
+				continue;
+			}
+			{
+				float px = ((float)x + 0.5f) / s;
+				float py = ((float)y + 0.5f) / s;
+				float share = a / fmaxf(rim, 1e-4f);
+				float blotch = fractal_noise(noise_x + px * 6.0f, noise_y + py * 6.0f, 3);
+				float waxy = fractal_noise(noise_y + px * 3.0f, noise_x + py * 3.0f, 3);
+				// (a little wander in the veins, so they are not ruled)
+				float wander = (value_noise(noise_x + px * 14.0f, noise_y + py * 14.0f) - 0.5f) * 0.025f;
+				float veins;
+				float fine;
+				float bulge;
+				float on_midrib;
+				float inside_out;
+				float nearest;
+				float second;
+
+				veins = mask[(size_t)y * (size_t)canvas->width + (size_t)x] * (1.0f - smooth_step(0.95f, 1.0f, share));
+				// The net of fine veins and the blisters between them
+				cell_distances(px + wander * 1.6f, py + (value_noise(noise_y + px * 30.0f, noise_x + py * 30.0f) - 0.5f) * 0.012f, heart ? 0.028f : 0.022f, cell_seed, &nearest, &second);
+				fine = 1.0f - smooth_step(0.0018f, 0.005f, second - nearest);
+				bulge = smooth_step(0.0f, heart ? 0.017f : 0.014f, second - nearest);
+				// (the blade growing out of the middle of its thickness: no edge to
+				// it, its white fading into the blade's green)
+				{
+					float up = fmaxf(t - 0.25f, 0.0f) / 0.75f;
+
+					// (not a smooth fade: in steps, each its own ragged edge, in
+					// patches, the pale reaching out further in some, the dark
+					// in others)
+					float out = sqrtf(share * share + up * up);
+					const float step_at[4] = { 0.3f, 0.48f, 0.66f, 0.84f };
+
+					inside_out = 0.0f;
+					for (int level = 0; level < 4; level++)
+					{
+						float ragged = fractal_noise(noise_y + px * 11.0f + (float)level * 23.0f, noise_x - py * 11.0f + (float)level * 41.0f, 4) - 0.5f;
+
+						inside_out += 0.25f * smooth_step(step_at[level] - 0.025f, step_at[level] + 0.025f, out + ragged * 0.4f);
+					}
+				}
+				on_midrib = t > 0.0f ? 1.0f - smooth_step(midrib * 0.55f, midrib * 1.15f, a) : 1.0f - smooth_step(midrib * 0.8f, midrib * 1.05f, a);
+				for (int k = 0; k < 3; k++)
+				{
+					color[k] = mixf(deep[k], light[k], 0.3f + 0.5f * blotch);
+					// (waxy bloom in patches; paler out at the rim)
+					color[k] = mixf(color[k], bloom[k], smooth_step(0.45f, 0.75f, waxy) * (heart ? 0.25f : 0.4f));
+					// (paler inside, round the midrib low down, darker out to
+					// the rim)
+					color[k] = mixf(mixf(color[k], light[k] * 1.25f, 0.7f), mixf(color[k], rim_green[k], 0.8f), inside_out);
+					// (the blisters: paler on their tops, darker in the creases)
+					color[k] *= 1.0f + blister * (0.14f * bulge - 0.06f);
+					color[k] = mixf(color[k], vein_color[k], fine * (heart ? 0.3f : 0.3f) * (1.0f - on_midrib));
+					color[k] = mixf(color[k], vein_color[k], veins * 0.85f);
+				}
+				// (the midrib and the stalk: whitest in the middle, greener
+				// to their sides, streaked along)
+				{
+					float to_side = a / fmaxf(midrib, 1e-4f);
+					// (stripes along it: its fibres, closing in with it as it
+					// narrows, paler and greener, each its own width)
+					float fibre = v / fmaxf(midrib, 1e-4f) * 7.0f + (value_noise(noise_x + py * 3.0f, noise_y) - 0.5f) * 0.8f;
+					float fibre_line = 0.5f + 0.5f * cosf(fibre * PI_F * 2.0f);
+					float fibre_pick = hash_unit((int)floorf(fibre + 0.5f) + cell_seed, 77);
+					float streak = 1.0f - fibre_line * (0.35f + 0.5f * fibre_pick) + (value_noise(noise_x + px * 160.0f, noise_y + py * 4.0f) - 0.5f) * 0.3f;
+
+					for (int k = 0; k < 3; k++)
+					{
+						float stalk_color = mixf(vein_color[k] * 1.05f, vein_color[k], smooth_step(0.3f, 1.0f, to_side));
+
+						stalk_color = mixf(stalk_color * 0.99f, mixf(stalk_color, light[k], 0.3f), 1.0f - streak);
+						color[k] = mixf(color[k], fminf(stalk_color, 1.0f), on_midrib);
+					}
+				}
+			}
+			pixel = &canvas->pixels[((size_t)y * (size_t)canvas->width + (size_t)x) * 4];
+			for (int k = 0; k < 3; k++)
+			{
+				pixel[k] = color[k] * coverage + pixel[k] * (1.0f - coverage);
+			}
+			pixel[3] = coverage + pixel[3] * (1.0f - coverage);
+		}
+	}
+	free(mask);
+}
+
 // A maize leaf's blade, laid flat, upright: from its foot at the bottom
 // (where it leaves its sheath round the stalk, narrow) widening over the
 // first third, keeping most of it past its middle, then narrowing to a
@@ -4701,12 +5101,12 @@ int main(int argument_count, char **arguments)
 	}
 	if (kind == NULL || path == NULL || width < 16 || width > 4096)
 	{
-		fprintf(stderr, "Usage: potop_twig [--width W] [--seed N] pine|pine_brush|pine_rosette|pine_needles|spruce|juniper|juniper_spread|juniper_awl|bald_cypress|thuja|cranberry|cranberry_leaves|blueberry_leaves|berry_skin|blueberry_skin|fern|fern_lobed|corn_leaf|corn_cob|corn_ear|corn_tassel|tomato_leaf|tomato_skin|tomato_skin_orange|tomato_skin_green OUT.png\n");
+		fprintf(stderr, "Usage: potop_twig [--width W] [--seed N] pine|pine_brush|pine_rosette|pine_needles|spruce|juniper|juniper_spread|juniper_awl|bald_cypress|thuja|cranberry|cranberry_leaves|blueberry_leaves|berry_skin|blueberry_skin|fern|fern_lobed|corn_leaf|corn_cob|corn_ear|corn_tassel|tomato_leaf|tomato_skin|tomato_skin_orange|tomato_skin_green|cabbage_leaf|cabbage_heart OUT.png\n");
 		return 1;
 	}
 	// (as tall as the kind's twig is: the pine's branch tip square,
 	// the juniper's twig twice as tall as wide)
-	canvas.tall = strcmp(kind, "corn_leaf") == 0 ? 6.0f : strcmp(kind, "corn_cob") == 0 || strcmp(kind, "corn_ear") == 0 ? 3.0f : strcmp(kind, "corn_tassel") == 0 ? 1.5f : strcmp(kind, "tomato_leaf") == 0 ? 1.6f : strcmp(kind, "pine") == 0 ? 1.75f : (strcmp(kind, "pine_needles") == 0 ? 4.5f : (strcmp(kind, "berry_skin") == 0 || strcmp(kind, "blueberry_skin") == 0 || strncmp(kind, "tomato_skin", 11) == 0 ? 0.5f : 2.0f));
+	canvas.tall = strncmp(kind, "cabbage_", 8) == 0 ? 1.25f : strcmp(kind, "corn_leaf") == 0 ? 6.0f : strcmp(kind, "corn_cob") == 0 || strcmp(kind, "corn_ear") == 0 ? 3.0f : strcmp(kind, "corn_tassel") == 0 ? 1.5f : strcmp(kind, "tomato_leaf") == 0 ? 1.6f : strcmp(kind, "pine") == 0 ? 1.75f : (strcmp(kind, "pine_needles") == 0 ? 4.5f : (strcmp(kind, "berry_skin") == 0 || strcmp(kind, "blueberry_skin") == 0 || strncmp(kind, "tomato_skin", 11) == 0 ? 0.5f : 2.0f));
 	canvas.width = width * SUPERSAMPLE;
 	canvas.height = (int)lroundf((float)width * canvas.tall) * SUPERSAMPLE;
 	canvas.scale = (float)canvas.width;
@@ -4796,6 +5196,10 @@ int main(int argument_count, char **arguments)
 	else if (strcmp(kind, "tomato_skin") == 0 || strcmp(kind, "tomato_skin_orange") == 0 || strcmp(kind, "tomato_skin_green") == 0)
 	{
 		draw_tomato_skin(&canvas, &random, strcmp(kind, "tomato_skin") == 0 ? 1.0f : (strcmp(kind, "tomato_skin_orange") == 0 ? 0.5f : 0.0f));
+	}
+	else if (strcmp(kind, "cabbage_leaf") == 0 || strcmp(kind, "cabbage_heart") == 0)
+	{
+		draw_cabbage_leaf(&canvas, &random, strcmp(kind, "cabbage_heart") == 0);
 	}
 	else if (strcmp(kind, "tomato_leaf") == 0)
 	{
