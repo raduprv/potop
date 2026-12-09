@@ -141,6 +141,7 @@ typedef struct
 	float sky_occlusion_texel_meters;      // the depth maps' texels (smaller: finer shade of small things, slower)
 	float sky_occlusion_lowest_degrees;    // the lowest direction, above the horizon
 	int32_t sky_occlusion_directions_per_frame; // while it is worked out
+	float sky_occlusion_refresh_meters;    // a part worked out again while the game runs: how far its rays look for objects (sky_occlusion.h)
 	int32_t texture_size;         // all terrain textures are resampled to this
 	int object_texture_halvings;           // the models', plants' and actors' textures go up without their this many largest levels (a quarter of the memory each; read at the start)
 	bool texture_streaming;                // the models' and plants' textures go up small, their larger levels while something near is drawn with them (object_model.h)

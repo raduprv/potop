@@ -115,11 +115,14 @@ static void stop_working(sky_occlusion_t *occlusion)
 	release_texture(&occlusion->next_bounce_texture);
 	shadow_map_destroy(&occlusion->view);
 	occlusion->working = false;
+	// (a part being worked out again is of what was there)
+	sky_occlusion_refresh_stop(occlusion);
 }
 
 void sky_occlusion_destroy(sky_occlusion_t *occlusion)
 {
 	stop_working(occlusion);
+	sky_occlusion_refresh_destroy(occlusion);
 	SDL_free(occlusion->cells_cpu);
 	SDL_free(occlusion->cell_sums);
 	SDL_free(occlusion->ground_cpu);
@@ -184,23 +187,24 @@ void sky_occlusion_forget(sky_occlusion_t *occlusion, bool request)
 // Spread evenly over the sky (equal solid angles), from the zenith down to
 // lowest degrees above the horizon: heights evenly between, turned by the
 // golden angle one after the other
-static void make_directions(sky_occlusion_t *occlusion, int count, float lowest_degrees)
+int sky_occlusion_make_directions(float directions[SKY_OCCLUSION_MOST_DIRECTIONS][4], int count, float lowest_degrees)
 {
 	float lowest_sine = SDL_sinf(SDL_clamp(lowest_degrees, 0.0f, 80.0f) * SDL_PI_F / 180.0f);
 	const float golden_angle = 2.39996323f;
 
-	occlusion->direction_count = SDL_clamp(count, 4, SKY_OCCLUSION_MOST_DIRECTIONS);
-	for (int k = 0; k < occlusion->direction_count; k++)
+	count = SDL_clamp(count, 4, SKY_OCCLUSION_MOST_DIRECTIONS);
+	for (int k = 0; k < count; k++)
 	{
-		float up = 1.0f - (1.0f - lowest_sine) * ((float)k + 0.5f) / (float)occlusion->direction_count;
+		float up = 1.0f - (1.0f - lowest_sine) * ((float)k + 0.5f) / (float)count;
 		float across = SDL_sqrtf(SDL_max(1.0f - up * up, 0.0f));
 		float angle = golden_angle * (float)k;
 
-		occlusion->directions[k][0] = across * SDL_cosf(angle);
-		occlusion->directions[k][1] = up;
-		occlusion->directions[k][2] = across * SDL_sinf(angle);
-		occlusion->directions[k][3] = 0.0f;
+		directions[k][0] = across * SDL_cosf(angle);
+		directions[k][1] = up;
+		directions[k][2] = across * SDL_sinf(angle);
+		directions[k][3] = 0.0f;
 	}
+	return count;
 }
 
 static bool start_working(sky_occlusion_t *occlusion, const terrain_t *terrain, const render_settings_t *settings)
@@ -246,7 +250,8 @@ static bool start_working(sky_occlusion_t *occlusion, const terrain_t *terrain, 
 		stop_working(occlusion);
 		return false;
 	}
-	make_directions(occlusion, settings->sky_occlusion_directions, settings->sky_occlusion_lowest_degrees);
+	occlusion->direction_count = sky_occlusion_make_directions(occlusion->directions, settings->sky_occlusion_directions,
+		settings->sky_occlusion_lowest_degrees);
 	occlusion->directions_done = 0;
 	occlusion->working = true;
 	occlusion->start_counter = SDL_GetPerformanceCounter();
@@ -550,7 +555,7 @@ static void bc4_block(const uint8_t values[16], uint8_t block[8])
 
 // The ground's texture of its bytes: BC4 where the GPU has it and the size
 // is in whole blocks (half the memory, filtered the same), else R8
-static SDL_GPUTexture *upload_ground(int size, const uint8_t *bytes)
+static SDL_GPUTexture *upload_ground(int size, const uint8_t *bytes, bool *compressed_out)
 {
 	bool compressed = size >= 4 && size % 4 == 0
 		&& SDL_GPUTextureSupportsFormat(gpu.device, SDL_GPU_TEXTUREFORMAT_BC4_R_UNORM, SDL_GPU_TEXTURETYPE_2D, SDL_GPU_TEXTUREUSAGE_SAMPLER);
@@ -559,6 +564,7 @@ static SDL_GPUTexture *upload_ground(int size, const uint8_t *bytes)
 	uint8_t *blocks = compressed ? SDL_malloc(block_bytes) : NULL;
 	SDL_GPUTexture *texture;
 
+	*compressed_out = blocks != NULL;
 	if (blocks == NULL)
 	{
 		texture = gpu_create_texture(SDL_GPU_TEXTURETYPE_2D, SDL_GPU_TEXTUREFORMAT_R8_UNORM, (uint32_t)size, (uint32_t)size, 1, 1,
@@ -605,13 +611,18 @@ static bool take_ground(sky_occlusion_t *occlusion, uint8_t *ground, int ground_
 {
 	int map_size = occlusion->map_size;
 	int per_cell = map_size > 0 ? ground_size / map_size : 0;
-	SDL_GPUTexture *texture = ground != NULL && per_cell >= 1 && per_cell * map_size == ground_size ? upload_ground(ground_size, ground) : NULL;
+	bool compressed = false;
+	SDL_GPUTexture *texture = ground != NULL && per_cell >= 1 && per_cell * map_size == ground_size
+		? upload_ground(ground_size, ground, &compressed) : NULL;
 
 	if (texture == NULL)
 	{
 		SDL_free(ground);
 		return false;
 	}
+	// (a part being worked out again reads the cells that go now)
+	sky_occlusion_refresh_stop(occlusion);
+	occlusion->ground_compressed = compressed;
 	release_texture(&occlusion->texture);
 	occlusion->texture = texture;
 	SDL_free(occlusion->ground_cpu);
@@ -666,6 +677,96 @@ static void make_cell_sums(sky_occlusion_t *occlusion)
 			row += occlusion->cells_cpu[z * size + x];
 			occlusion->cell_sums[(z + 1) * stride + x + 1] = occlusion->cell_sums[z * stride + x + 1] + row;
 		}
+	}
+}
+
+void sky_occlusion_patch(sky_occlusion_t *occlusion, int ground_x, int ground_y, int ground_width, int ground_height, const uint8_t *ground,
+	int layer_x, int layer_y, int layer_width, int layer_height, const uint8_t *layers, uint32_t *cell_sums)
+{
+	int ground_size = occlusion->ground_size;
+	int map_size = occlusion->map_size;
+	int per_cell = map_size > 0 ? ground_size / map_size : 0;
+
+	if (!occlusion->ready || occlusion->texture == NULL || occlusion->ground_cpu == NULL || per_cell < 1 || ground == NULL
+		|| ground_x < 0 || ground_y < 0 || ground_width <= 0 || ground_height <= 0 || ground_x + ground_width > ground_size
+		|| ground_y + ground_height > ground_size || ground_x % 4 != 0 || ground_y % 4 != 0 || ground_width % 4 != 0 || ground_height % 4 != 0
+		|| 4 % per_cell != 0)
+	{
+		SDL_free(cell_sums);
+		return;
+	}
+	for (int row = 0; row < ground_height; row++)
+	{
+		SDL_memcpy(&occlusion->ground_cpu[(size_t)(ground_y + row) * (size_t)ground_size + (size_t)ground_x], &ground[(size_t)row * (size_t)ground_width],
+			(size_t)ground_width);
+	}
+	if (occlusion->ground_compressed)
+	{
+		int blocks_across = ground_width / 4;
+		int blocks_down = ground_height / 4;
+		size_t block_bytes = (size_t)blocks_across * (size_t)blocks_down * 8;
+		uint8_t *blocks = SDL_malloc(block_bytes);
+
+		if (blocks != NULL)
+		{
+			for (int block_y = 0; block_y < blocks_down; block_y++)
+			{
+				for (int block_x = 0; block_x < blocks_across; block_x++)
+				{
+					uint8_t values[16];
+
+					for (int i = 0; i < 16; i++)
+					{
+						values[i] = ground[(size_t)(block_y * 4 + i / 4) * (size_t)ground_width + (size_t)(block_x * 4 + i % 4)];
+					}
+					bc4_block(values, blocks + ((size_t)block_y * (size_t)blocks_across + (size_t)block_x) * 8);
+				}
+			}
+			gpu_upload_texture(occlusion->texture, 0, 0, (uint32_t)ground_x, (uint32_t)ground_y, (uint32_t)ground_width, (uint32_t)ground_height,
+				blocks, block_bytes);
+			SDL_free(blocks);
+		}
+	}
+	else
+	{
+		gpu_upload_texture(occlusion->texture, 0, 0, (uint32_t)ground_x, (uint32_t)ground_y, (uint32_t)ground_width, (uint32_t)ground_height,
+			ground, (size_t)ground_width * (size_t)ground_height);
+	}
+	if (layers != NULL && occlusion->layers_texture != NULL && layer_width > 0 && layer_height > 0 && layer_x >= 0 && layer_y >= 0
+		&& layer_x + layer_width <= occlusion->layer_size && layer_y + layer_height <= occlusion->layer_size)
+	{
+		gpu_upload_texture(occlusion->layers_texture, 0, 0, (uint32_t)layer_x, (uint32_t)layer_y, (uint32_t)layer_width, (uint32_t)layer_height,
+			layers, (size_t)layer_width * (size_t)layer_height * 4);
+	}
+	// The cells the game asks: each the mean of its texels, as take_ground's
+	if (occlusion->cells_cpu != NULL)
+	{
+		for (int z = ground_y / per_cell; z < (ground_y + ground_height) / per_cell; z++)
+		{
+			for (int x = ground_x / per_cell; x < (ground_x + ground_width) / per_cell; x++)
+			{
+				int sum = 0;
+
+				for (int k = 0; k < per_cell * per_cell; k++)
+				{
+					sum += occlusion->ground_cpu[(size_t)(z * per_cell + k / per_cell) * (size_t)ground_size + (size_t)(x * per_cell + k % per_cell)];
+				}
+				occlusion->cells_cpu[(size_t)z * (size_t)map_size + (size_t)x] = (uint8_t)((sum + per_cell * per_cell / 2) / (per_cell * per_cell));
+			}
+		}
+		if (cell_sums != NULL)
+		{
+			SDL_free(occlusion->cell_sums);
+			occlusion->cell_sums = cell_sums;
+		}
+		else
+		{
+			make_cell_sums(occlusion);
+		}
+	}
+	else
+	{
+		SDL_free(cell_sums);
 	}
 }
 
@@ -909,6 +1010,7 @@ void sky_occlusion_log(sky_occlusion_t *occlusion)
 void sky_occlusion_between_frames(sky_occlusion_t *occlusion)
 {
 	take_worked_out(occlusion);
+	sky_occlusion_refresh_take(occlusion);
 	sky_occlusion_log(occlusion);
 }
 

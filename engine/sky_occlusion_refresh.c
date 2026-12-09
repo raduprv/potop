@@ -1,0 +1,675 @@
+// The sky's occlusion, a part of it worked out again while the game runs
+// (sky_occlusion.h, sky_occlusion_refresh_start): rays on the CPU, through
+// the objects' triangles (mesh_bvh.h) near, over the terrain's heights far.
+
+#include "sky_occlusion.h"
+
+#include <SDL3/SDL.h>
+
+#include "mesh_bvh.h"
+
+// The largest square (half its side, meters): past it the whole is baked
+#define REFRESH_LARGEST_HALF_SIDE_METERS 128.0f
+// How far off the ground (along its normal) and above a layer's height a
+// ray starts: clear of what lies on the ground (a path's patch, a decal)
+#define REFRESH_LIFT_METERS 0.2f
+// The grid the objects round the square are sorted into (meters a cell)
+#define REFRESH_GRID_CELL_METERS 8.0f
+// The terrain's ray: its first steps (in cells), and how much longer each
+// is than the way gone so far (a far ridge is found a little late or early)
+#define REFRESH_TERRAIN_STEP_CELLS 0.5f
+#define REFRESH_TERRAIN_STEP_GROWTH 0.04f
+
+enum
+{
+	REFRESH_IDLE = 0,
+	REFRESH_WORKING,
+	REFRESH_DONE
+};
+
+// An object as it stood when the part was asked: its model's triangles (the
+// model's own arrays, which stay while the models do) and where it is
+typedef struct
+{
+	const float *positions;
+	const uint32_t *indices;
+	mesh_bvh_t bvh;
+	float place[3];
+	float rotation[4];
+	float inverse_scale;
+	float middle[3];               // the ball round it
+	float radius;
+} refresh_object_t;
+
+struct sky_occlusion_refresh
+{
+	SDL_Thread *thread;
+	SDL_AtomicInt state;
+	SDL_AtomicInt cancel;
+	// What it works on
+	const terrain_t *terrain;
+	float directions[SKY_OCCLUSION_MOST_DIRECTIONS][4];
+	int direction_count;
+	float ray_meters;
+	int thread_count;
+	int map_size;
+	float cell_size;
+	int ground_size;
+	int layer_size;
+	int ground_x;                  // the ground's texels worked out
+	int ground_y;
+	int ground_width;
+	int ground_height;
+	int layer_x;                   // the layers'
+	int layer_y;
+	int layer_width;
+	int layer_height;
+	refresh_object_t *objects;
+	int object_count;
+	// The objects by where they are: cell (i, j) holds grid_items[
+	// grid_first[c] .. grid_first[c + 1] - 1], c = j * grid_columns + i (an
+	// object in every cell its ball is over)
+	float grid_x;
+	float grid_z;
+	int grid_columns;
+	int grid_rows;
+	int *grid_first;
+	int *grid_items;
+	const uint8_t *cells_cpu;      // the occlusion's cells as they are (read only)
+	// What comes out
+	uint8_t *ground;               // ground_width x ground_height
+	uint8_t *layers;               // layer_width x layer_height, four bytes each
+	uint32_t *cell_sums;           // the cells' new sums ((map_size + 1) squared)
+	float highest;                 // the terrain's highest point (m)
+	double seconds;
+	float middle_x;
+	float middle_z;
+};
+
+// v turned back by the quaternion q (x, y, z, w): into the object's own space
+static vec3_t turn_back(const float q[4], vec3_t v)
+{
+	float x = -q[0];
+	float y = -q[1];
+	float z = -q[2];
+	vec3_t cross_1 = vec3_make(2.0f * (y * v.z - z * v.y), 2.0f * (z * v.x - x * v.z), 2.0f * (x * v.y - y * v.x));
+	vec3_t cross_2 = vec3_make(y * cross_1.z - z * cross_1.y, z * cross_1.x - x * cross_1.z, x * cross_1.y - y * cross_1.x);
+
+	return vec3_add(v, vec3_add(vec3_scale(cross_1, q[3]), cross_2));
+}
+
+// v turned by the quaternion q
+static vec3_t turn(const float q[4], vec3_t v)
+{
+	vec3_t cross_1 = vec3_make(2.0f * (q[1] * v.z - q[2] * v.y), 2.0f * (q[2] * v.x - q[0] * v.z), 2.0f * (q[0] * v.y - q[1] * v.x));
+	vec3_t cross_2 = vec3_make(q[1] * cross_1.z - q[2] * cross_1.y, q[2] * cross_1.x - q[0] * cross_1.z, q[0] * cross_1.y - q[1] * cross_1.x);
+
+	return vec3_add(v, vec3_add(vec3_scale(cross_1, q[3]), cross_2));
+}
+
+static void free_work(struct sky_occlusion_refresh *refresh)
+{
+	SDL_free(refresh->objects);
+	SDL_free(refresh->grid_first);
+	SDL_free(refresh->grid_items);
+	SDL_free(refresh->ground);
+	SDL_free(refresh->layers);
+	SDL_free(refresh->cell_sums);
+	refresh->objects = NULL;
+	refresh->grid_first = NULL;
+	refresh->grid_items = NULL;
+	refresh->ground = NULL;
+	refresh->layers = NULL;
+	refresh->cell_sums = NULL;
+	refresh->object_count = 0;
+}
+
+// Whether an object's triangles are in the short ray's way (direction of
+// length 1). looked (may be NULL): per object, the last ray that looked at
+// it, an object being in several cells
+static bool objects_block(const struct sky_occlusion_refresh *refresh, vec3_t origin, vec3_t direction, int *looked, int ray)
+{
+	float far = refresh->ray_meters;
+	float cell = REFRESH_GRID_CELL_METERS;
+	float grid_x = (origin.x - refresh->grid_x) / cell;
+	float grid_z = (origin.z - refresh->grid_z) / cell;
+	int cell_x = (int)SDL_floorf(grid_x);
+	int cell_z = (int)SDL_floorf(grid_z);
+	int step_x = direction.x > 0.0f ? 1 : -1;
+	int step_z = direction.z > 0.0f ? 1 : -1;
+	// (how far along the ray the next cell's edge is each way, and from one
+	// edge to the next)
+	float span_x = SDL_fabsf(direction.x) > 1e-6f ? cell / SDL_fabsf(direction.x) : 1e30f;
+	float span_z = SDL_fabsf(direction.z) > 1e-6f ? cell / SDL_fabsf(direction.z) : 1e30f;
+	float next_x = span_x < 1e29f ? (direction.x > 0.0f ? (float)(cell_x + 1) - grid_x : grid_x - (float)cell_x) * span_x : 1e30f;
+	float next_z = span_z < 1e29f ? (direction.z > 0.0f ? (float)(cell_z + 1) - grid_z : grid_z - (float)cell_z) * span_z : 1e30f;
+
+	while (cell_x >= 0 && cell_z >= 0 && cell_x < refresh->grid_columns && cell_z < refresh->grid_rows)
+	{
+		int c = cell_z * refresh->grid_columns + cell_x;
+
+		for (int i = refresh->grid_first[c]; i < refresh->grid_first[c + 1]; i++)
+		{
+			int item = refresh->grid_items[i];
+			const refresh_object_t *object = &refresh->objects[item];
+			vec3_t to_middle;
+			vec3_t from_place;
+			float along;
+
+			if (looked != NULL)
+			{
+				if (looked[item] == ray)
+				{
+					continue;
+				}
+				looked[item] = ray;
+			}
+			to_middle = vec3_make(object->middle[0] - origin.x, object->middle[1] - origin.y, object->middle[2] - origin.z);
+			along = vec3_dot(to_middle, direction);
+			if (along < -object->radius || along - object->radius > far
+				|| vec3_dot(to_middle, to_middle) - along * along > object->radius * object->radius)
+			{
+				continue;
+			}
+			// (in the object's own space the ray keeps its unit: meters of
+			// the world, both divided by the scale)
+			from_place = vec3_make(origin.x - object->place[0], origin.y - object->place[1], origin.z - object->place[2]);
+			if (mesh_bvh_ray_blocked(&object->bvh, object->positions, object->indices,
+				vec3_scale(turn_back(object->rotation, from_place), object->inverse_scale),
+				vec3_scale(turn_back(object->rotation, direction), object->inverse_scale), far))
+			{
+				return true;
+			}
+		}
+		if (SDL_min(next_x, next_z) > far)
+		{
+			break;
+		}
+		if (next_x < next_z)
+		{
+			cell_x += step_x;
+			next_x += span_x;
+		}
+		else
+		{
+			cell_z += step_z;
+			next_z += span_z;
+		}
+	}
+	return false;
+}
+
+// Whether the terrain is in the long ray's way: marched over its heights,
+// in steps that grow, until it is above all of it or off the map
+static bool terrain_blocks(const struct sky_occlusion_refresh *refresh, vec3_t origin, vec3_t direction)
+{
+	float extent = (float)refresh->map_size * refresh->cell_size;
+	float first_step = REFRESH_TERRAIN_STEP_CELLS * refresh->cell_size;
+	float distance = first_step;
+
+	for (;;)
+	{
+		vec3_t point = vec3_add(origin, vec3_scale(direction, distance));
+
+		if (point.y > refresh->highest || point.x < 0.0f || point.z < 0.0f || point.x > extent || point.z > extent)
+		{
+			return false;
+		}
+		if (point.y < terrain_sample_height_meters(refresh->terrain, point.x, point.z))
+		{
+			return true;
+		}
+		distance += SDL_max(first_step, distance * REFRESH_TERRAIN_STEP_GROWTH);
+	}
+}
+
+// One row of the ground's texels
+static void ground_row(struct sky_occlusion_refresh *refresh, int row, int *looked, int *ray)
+{
+	float cells_per_texel = (float)refresh->map_size / (float)refresh->ground_size;
+	float cell = refresh->cell_size;
+	// (where the texel is, in cells: as the bake's accumulate shader has it)
+	float cells_z = ((float)(refresh->ground_y + row) + 0.5f) * cells_per_texel - 0.5f;
+
+	for (int column = 0; column < refresh->ground_width; column++)
+	{
+		float cells_x = ((float)(refresh->ground_x + column) + 0.5f) * cells_per_texel - 0.5f;
+		float x = cells_x * cell;
+		float z = cells_z * cell;
+		float height = terrain_sample_height_meters(refresh->terrain, x, z);
+		vec3_t normal = vec3_normalize(vec3_make(
+			terrain_sample_height_meters(refresh->terrain, x - cell, z) - terrain_sample_height_meters(refresh->terrain, x + cell, z), 2.0f * cell,
+			terrain_sample_height_meters(refresh->terrain, x, z - cell) - terrain_sample_height_meters(refresh->terrain, x, z + cell)));
+		vec3_t origin = vec3_add(vec3_make(x, height, z), vec3_scale(normal, REFRESH_LIFT_METERS));
+		float seen = 0.0f;
+		float all = 0.0f;
+
+		for (int k = 0; k < refresh->direction_count; k++)
+		{
+			vec3_t direction = vec3_make(refresh->directions[k][0], refresh->directions[k][1], refresh->directions[k][2]);
+			float facing = vec3_dot(direction, normal);
+
+			if (facing <= 0.0f)
+			{
+				continue;
+			}
+			all += facing;
+			(*ray)++;
+			if (!objects_block(refresh, origin, direction, looked, *ray) && !terrain_blocks(refresh, origin, direction))
+			{
+				seen += facing;
+			}
+		}
+		refresh->ground[(size_t)row * (size_t)refresh->ground_width + (size_t)column] =
+			(uint8_t)(SDL_clamp(all > 1e-4f ? seen / all : 1.0f, 0.0f, 1.0f) * 255.0f + 0.5f);
+	}
+}
+
+// One row of the layers' texels: the four heights above the ground, each
+// lit as a surface facing up would be
+static void layer_row(struct sky_occlusion_refresh *refresh, int row, int *looked, int *ray)
+{
+	float texel_meters = (float)refresh->map_size * refresh->cell_size / (float)refresh->layer_size;
+	float z = ((float)(refresh->layer_y + row) + 0.5f) * texel_meters;
+
+	for (int column = 0; column < refresh->layer_width; column++)
+	{
+		float x = ((float)(refresh->layer_x + column) + 0.5f) * texel_meters;
+		// (the ground at the nearest of the map's points, as the bake's)
+		float ground = terrain_height_meters_clamped(refresh->terrain,
+			SDL_clamp((int32_t)SDL_floorf(x / refresh->cell_size + 0.5f), 0, refresh->map_size - 1),
+			SDL_clamp((int32_t)SDL_floorf(z / refresh->cell_size + 0.5f), 0, refresh->map_size - 1));
+
+		for (int layer = 0; layer < SKY_OCCLUSION_LAYERS; layer++)
+		{
+			vec3_t origin = vec3_make(x, ground + sky_occlusion_layer_heights[layer] + REFRESH_LIFT_METERS, z);
+			float seen = 0.0f;
+			float all = 0.0f;
+
+			for (int k = 0; k < refresh->direction_count; k++)
+			{
+				vec3_t direction = vec3_make(refresh->directions[k][0], refresh->directions[k][1], refresh->directions[k][2]);
+				float facing = SDL_max(direction.y, 0.0f);
+
+				all += facing;
+				(*ray)++;
+				if (!objects_block(refresh, origin, direction, looked, *ray) && !terrain_blocks(refresh, origin, direction))
+				{
+					seen += facing;
+				}
+			}
+			refresh->layers[((size_t)row * (size_t)refresh->layer_width + (size_t)column) * 4 + (size_t)layer] =
+				(uint8_t)(SDL_clamp(all > 1e-4f ? seen / all : 1.0f, 0.0f, 1.0f) * 255.0f + 0.5f);
+		}
+	}
+}
+
+// The cells' sums with the part's new cells in (as sky_occlusion.c's
+// make_cell_sums and take_ground have them), made here so that the frame
+// that takes the part does not wait for them
+static void make_new_sums(struct sky_occlusion_refresh *refresh)
+{
+	int size = refresh->map_size;
+	int stride = size + 1;
+	int per_cell = refresh->ground_size / size;
+	int first_x = refresh->ground_x / per_cell;
+	int first_z = refresh->ground_y / per_cell;
+	int last_x = (refresh->ground_x + refresh->ground_width) / per_cell;
+	int last_z = (refresh->ground_y + refresh->ground_height) / per_cell;
+
+	if (refresh->cells_cpu == NULL)
+	{
+		return;
+	}
+	refresh->cell_sums = SDL_calloc((size_t)stride * (size_t)stride, sizeof(uint32_t));
+	if (refresh->cell_sums == NULL)
+	{
+		return;
+	}
+	for (int z = 0; z < size; z++)
+	{
+		uint32_t row = 0;
+
+		for (int x = 0; x < size; x++)
+		{
+			uint32_t value = refresh->cells_cpu[(size_t)z * (size_t)size + (size_t)x];
+
+			if (x >= first_x && x < last_x && z >= first_z && z < last_z)
+			{
+				int sum = 0;
+
+				for (int k = 0; k < per_cell * per_cell; k++)
+				{
+					sum += refresh->ground[(size_t)(z * per_cell + k / per_cell - refresh->ground_y) * (size_t)refresh->ground_width
+						+ (size_t)(x * per_cell + k % per_cell - refresh->ground_x)];
+				}
+				value = (uint32_t)((sum + per_cell * per_cell / 2) / (per_cell * per_cell));
+			}
+			row += value;
+			refresh->cell_sums[(size_t)(z + 1) * (size_t)stride + (size_t)x + 1] = refresh->cell_sums[(size_t)z * (size_t)stride + (size_t)x + 1] + row;
+		}
+	}
+}
+
+static int SDLCALL refresh_thread(void *data)
+{
+	struct sky_occlusion_refresh *refresh = data;
+	uint64_t start = SDL_GetPerformanceCounter();
+	int rows = refresh->ground_height + refresh->layer_height;
+	float highest = -1e30f;
+
+	for (int32_t y = 0; y < refresh->map_size; y++)
+	{
+		for (int32_t x = 0; x < refresh->map_size; x++)
+		{
+			highest = SDL_max(highest, terrain_height_meters_clamped(refresh->terrain, x, y));
+		}
+	}
+	refresh->highest = highest;
+	#pragma omp parallel num_threads(refresh->thread_count)
+	{
+		// (per thread: which ray last looked at each object)
+		int *looked = refresh->object_count > 0 ? SDL_calloc((size_t)refresh->object_count, sizeof(int)) : NULL;
+		int ray = 0;
+
+		#pragma omp for schedule(dynamic, 2)
+		for (int row = 0; row < rows; row++)
+		{
+			if (SDL_GetAtomicInt(&refresh->cancel) != 0)
+			{
+				continue;
+			}
+			if (row < refresh->ground_height)
+			{
+				ground_row(refresh, row, looked, &ray);
+			}
+			else
+			{
+				layer_row(refresh, row - refresh->ground_height, looked, &ray);
+			}
+		}
+		SDL_free(looked);
+	}
+	if (SDL_GetAtomicInt(&refresh->cancel) == 0)
+	{
+		make_new_sums(refresh);
+	}
+	refresh->seconds = (double)(SDL_GetPerformanceCounter() - start) / (double)SDL_GetPerformanceFrequency();
+	SDL_SetAtomicInt(&refresh->state, REFRESH_DONE);
+	return 0;
+}
+
+// The objects whose balls reach into the rectangle (meters), as they stand
+// now; false if out of memory
+static bool gather_objects(struct sky_occlusion_refresh *refresh, const objects_t *objects, float least_height, float first_x, float first_z,
+	float last_x, float last_z)
+{
+	int capacity = 0;
+	int *counts;
+	int cells;
+
+	refresh->grid_x = first_x;
+	refresh->grid_z = first_z;
+	refresh->grid_columns = SDL_max((int)SDL_ceilf((last_x - first_x) / REFRESH_GRID_CELL_METERS), 1);
+	refresh->grid_rows = SDL_max((int)SDL_ceilf((last_z - first_z) / REFRESH_GRID_CELL_METERS), 1);
+	cells = refresh->grid_columns * refresh->grid_rows;
+	// (hidden, their shadows are not drawn either: none in the way)
+	for (int i = 0; !objects->hidden && i < objects->instance_count; i++)
+	{
+		const object_instance_t *instance = &objects->instances[i];
+		const object_model_t *model;
+		refresh_object_t *object;
+		vec3_t middle;
+		float radius;
+		float scale;
+		int model_index;
+
+		if ((instance->state & (OBJECT_STATE_HIDDEN | OBJECT_STATE_DEAD)) != 0)
+		{
+			continue;
+		}
+		// (a quick look first: most of the map's objects are far away)
+		if (instance->x < first_x - 256.0f || instance->x > last_x + 256.0f || instance->z < first_z - 256.0f || instance->z > last_z + 256.0f)
+		{
+			continue;
+		}
+		model_index = objects_instance_model(objects, instance);
+		if (model_index < 0)
+		{
+			continue;
+		}
+		model = &objects->models[model_index];
+		scale = SDL_max(instance->scale, 1e-4f);
+		// (the bake leaves the low ones out the same way: objects_cull.comp)
+		if (model->bvh.nodes == NULL || model->bounds_maximum.y * scale < least_height)
+		{
+			continue;
+		}
+		middle = vec3_add(vec3_make(instance->x, objects_instance_base_y(instance), instance->z),
+			turn(instance->rotation, vec3_scale(vec3_add(model->bounds_minimum, model->bounds_maximum), 0.5f * scale)));
+		radius = 0.5f * scale * vec3_length(vec3_subtract(model->bounds_maximum, model->bounds_minimum));
+		if (middle.x + radius < first_x || middle.x - radius > last_x || middle.z + radius < first_z || middle.z - radius > last_z)
+		{
+			continue;
+		}
+		if (refresh->object_count == capacity)
+		{
+			int grown_capacity = SDL_max(capacity * 2, 256);
+			refresh_object_t *grown = SDL_realloc(refresh->objects, sizeof(refresh_object_t) * (size_t)grown_capacity);
+
+			if (grown == NULL)
+			{
+				return false;
+			}
+			refresh->objects = grown;
+			capacity = grown_capacity;
+		}
+		object = &refresh->objects[refresh->object_count++];
+		object->positions = model->collision_positions;
+		object->indices = model->collision_indices;
+		object->bvh = model->bvh;
+		object->place[0] = instance->x;
+		object->place[1] = objects_instance_base_y(instance);
+		object->place[2] = instance->z;
+		SDL_memcpy(object->rotation, instance->rotation, sizeof(object->rotation));
+		object->inverse_scale = 1.0f / scale;
+		object->middle[0] = middle.x;
+		object->middle[1] = middle.y;
+		object->middle[2] = middle.z;
+		object->radius = radius;
+	}
+	// Into the grid: counted, then placed
+	refresh->grid_first = SDL_calloc((size_t)cells + 1, sizeof(int));
+	counts = SDL_calloc((size_t)cells, sizeof(int));
+	if (refresh->grid_first == NULL || counts == NULL)
+	{
+		SDL_free(counts);
+		return false;
+	}
+	for (int pass = 0; pass < 2; pass++)
+	{
+		for (int i = 0; i < refresh->object_count; i++)
+		{
+			const refresh_object_t *object = &refresh->objects[i];
+			int from_x = SDL_clamp((int)SDL_floorf((object->middle[0] - object->radius - first_x) / REFRESH_GRID_CELL_METERS), 0, refresh->grid_columns - 1);
+			int to_x = SDL_clamp((int)SDL_floorf((object->middle[0] + object->radius - first_x) / REFRESH_GRID_CELL_METERS), 0, refresh->grid_columns - 1);
+			int from_z = SDL_clamp((int)SDL_floorf((object->middle[2] - object->radius - first_z) / REFRESH_GRID_CELL_METERS), 0, refresh->grid_rows - 1);
+			int to_z = SDL_clamp((int)SDL_floorf((object->middle[2] + object->radius - first_z) / REFRESH_GRID_CELL_METERS), 0, refresh->grid_rows - 1);
+
+			for (int cell_z = from_z; cell_z <= to_z; cell_z++)
+			{
+				for (int cell_x = from_x; cell_x <= to_x; cell_x++)
+				{
+					int c = cell_z * refresh->grid_columns + cell_x;
+
+					if (pass == 0)
+					{
+						counts[c]++;
+					}
+					else
+					{
+						refresh->grid_items[refresh->grid_first[c] + counts[c]++] = i;
+					}
+				}
+			}
+		}
+		if (pass == 0)
+		{
+			for (int c = 0; c < cells; c++)
+			{
+				refresh->grid_first[c + 1] = refresh->grid_first[c] + counts[c];
+				counts[c] = 0;
+			}
+			refresh->grid_items = SDL_malloc(sizeof(int) * (size_t)SDL_max(refresh->grid_first[cells], 1));
+			if (refresh->grid_items == NULL)
+			{
+				SDL_free(counts);
+				return false;
+			}
+		}
+	}
+	SDL_free(counts);
+	return true;
+}
+
+bool sky_occlusion_refresh_busy(const sky_occlusion_t *occlusion)
+{
+	return occlusion->refresh != NULL && occlusion->refresh->thread != NULL;
+}
+
+bool sky_occlusion_refresh_start(sky_occlusion_t *occlusion, const terrain_t *terrain, const objects_t *objects,
+	const render_settings_t *settings, float x, float z, float half_side_meters)
+{
+	struct sky_occlusion_refresh *refresh = occlusion->refresh;
+	float extent = (float)terrain->size * terrain->cell_size_meters;
+	float ground_texel;
+	float layer_texel;
+	float margin;
+	float half = SDL_clamp(half_side_meters, 1.0f, REFRESH_LARGEST_HALF_SIDE_METERS);
+	int per_cell;
+
+	if (!occlusion->ready || occlusion->working || occlusion->cpu_pending || occlusion->texture == NULL || occlusion->ground_cpu == NULL
+		|| occlusion->map_size != terrain->size || occlusion->ground_size < 4 || occlusion->ground_size % 4 != 0 || occlusion->layer_size <= 0
+		|| sky_occlusion_refresh_busy(occlusion))
+	{
+		return false;
+	}
+	per_cell = occlusion->ground_size / occlusion->map_size;
+	if (per_cell < 1 || per_cell * occlusion->map_size != occlusion->ground_size || 4 % per_cell != 0)
+	{
+		return false;
+	}
+	if (refresh == NULL)
+	{
+		refresh = SDL_calloc(1, sizeof(*refresh));
+		if (refresh == NULL)
+		{
+			return false;
+		}
+		occlusion->refresh = refresh;
+	}
+	free_work(refresh);
+	SDL_SetAtomicInt(&refresh->cancel, 0);
+	refresh->terrain = terrain;
+	refresh->direction_count = sky_occlusion_make_directions(refresh->directions, settings->sky_occlusion_directions,
+		settings->sky_occlusion_lowest_degrees);
+	refresh->ray_meters = SDL_clamp(settings->sky_occlusion_refresh_meters, 1.0f, 200.0f);
+	refresh->thread_count = SDL_clamp(SDL_GetNumLogicalCPUCores() / 2, 1, 8);
+	refresh->map_size = occlusion->map_size;
+	refresh->cell_size = terrain->cell_size_meters;
+	refresh->ground_size = occlusion->ground_size;
+	refresh->layer_size = occlusion->layer_size;
+	refresh->cells_cpu = occlusion->cells_cpu;
+	refresh->middle_x = x;
+	refresh->middle_z = z;
+	// The ground's texels: whole blocks of four (the texture's, and whole cells)
+	ground_texel = extent / (float)occlusion->ground_size;
+	refresh->ground_x = SDL_clamp((int)SDL_floorf((x - half) / ground_texel) / 4 * 4, 0, occlusion->ground_size - 4);
+	refresh->ground_y = SDL_clamp((int)SDL_floorf((z - half) / ground_texel) / 4 * 4, 0, occlusion->ground_size - 4);
+	refresh->ground_width = SDL_clamp(((int)SDL_ceilf((x + half) / ground_texel) + 3) / 4 * 4, refresh->ground_x + 4, occlusion->ground_size)
+		- refresh->ground_x;
+	refresh->ground_height = SDL_clamp(((int)SDL_ceilf((z + half) / ground_texel) + 3) / 4 * 4, refresh->ground_y + 4, occlusion->ground_size)
+		- refresh->ground_y;
+	// The layers' texels over the same ground
+	layer_texel = extent / (float)occlusion->layer_size;
+	refresh->layer_x = SDL_clamp((int)SDL_floorf((float)refresh->ground_x * ground_texel / layer_texel), 0, occlusion->layer_size - 1);
+	refresh->layer_y = SDL_clamp((int)SDL_floorf((float)refresh->ground_y * ground_texel / layer_texel), 0, occlusion->layer_size - 1);
+	refresh->layer_width = SDL_clamp((int)SDL_ceilf((float)(refresh->ground_x + refresh->ground_width) * ground_texel / layer_texel),
+		refresh->layer_x + 1, occlusion->layer_size) - refresh->layer_x;
+	refresh->layer_height = SDL_clamp((int)SDL_ceilf((float)(refresh->ground_y + refresh->ground_height) * ground_texel / layer_texel),
+		refresh->layer_y + 1, occlusion->layer_size) - refresh->layer_y;
+	refresh->ground = SDL_malloc((size_t)refresh->ground_width * (size_t)refresh->ground_height);
+	refresh->layers = SDL_malloc((size_t)refresh->layer_width * (size_t)refresh->layer_height * 4);
+	// (the objects as far out as a ray from the part's edge reaches)
+	margin = refresh->ray_meters + layer_texel;
+	if (refresh->ground == NULL || refresh->layers == NULL
+		|| !gather_objects(refresh, objects, SDL_max(settings->sky_occlusion_least_height, 0.0f),
+			(float)refresh->layer_x * layer_texel - margin, (float)refresh->layer_y * layer_texel - margin,
+			(float)(refresh->layer_x + refresh->layer_width) * layer_texel + margin,
+			(float)(refresh->layer_y + refresh->layer_height) * layer_texel + margin))
+	{
+		free_work(refresh);
+		return false;
+	}
+	SDL_SetAtomicInt(&refresh->state, REFRESH_WORKING);
+	refresh->thread = SDL_CreateThread(refresh_thread, "sky occlusion refresh", refresh);
+	if (refresh->thread == NULL)
+	{
+		SDL_SetAtomicInt(&refresh->state, REFRESH_IDLE);
+		free_work(refresh);
+		return false;
+	}
+	SDL_Log("Sky occlusion: working out %.0f x %.0f m round x %.0f z %.0f again (%d x %d texels of the ground, %d x %d of the layers, %d objects, "
+		"%d directions, rays of %.0f m, %d threads)", (double)((float)refresh->ground_width * ground_texel),
+		(double)((float)refresh->ground_height * ground_texel), (double)x, (double)z, refresh->ground_width, refresh->ground_height,
+		refresh->layer_width, refresh->layer_height, refresh->object_count, refresh->direction_count, (double)refresh->ray_meters,
+		refresh->thread_count);
+	return true;
+}
+
+void sky_occlusion_refresh_stop(sky_occlusion_t *occlusion)
+{
+	struct sky_occlusion_refresh *refresh = occlusion->refresh;
+
+	if (refresh == NULL || refresh->thread == NULL)
+	{
+		return;
+	}
+	SDL_SetAtomicInt(&refresh->cancel, 1);
+	SDL_WaitThread(refresh->thread, NULL);
+	refresh->thread = NULL;
+	SDL_SetAtomicInt(&refresh->state, REFRESH_IDLE);
+	free_work(refresh);
+}
+
+void sky_occlusion_refresh_take(sky_occlusion_t *occlusion)
+{
+	struct sky_occlusion_refresh *refresh = occlusion->refresh;
+	uint32_t *cell_sums;
+
+	if (refresh == NULL || refresh->thread == NULL || SDL_GetAtomicInt(&refresh->state) != REFRESH_DONE)
+	{
+		return;
+	}
+	SDL_WaitThread(refresh->thread, NULL);
+	refresh->thread = NULL;
+	SDL_SetAtomicInt(&refresh->state, REFRESH_IDLE);
+	// (the sums are the occlusion's own from here)
+	cell_sums = refresh->cell_sums;
+	refresh->cell_sums = NULL;
+	sky_occlusion_patch(occlusion, refresh->ground_x, refresh->ground_y, refresh->ground_width, refresh->ground_height, refresh->ground,
+		refresh->layer_x, refresh->layer_y, refresh->layer_width, refresh->layer_height, refresh->layers, cell_sums);
+	SDL_Log("Sky occlusion: round x %.0f z %.0f worked out again in %.2f s", (double)refresh->middle_x, (double)refresh->middle_z, refresh->seconds);
+	free_work(refresh);
+}
+
+void sky_occlusion_refresh_destroy(sky_occlusion_t *occlusion)
+{
+	sky_occlusion_refresh_stop(occlusion);
+	if (occlusion->refresh != NULL)
+	{
+		free_work(occlusion->refresh);
+		SDL_free(occlusion->refresh);
+		occlusion->refresh = NULL;
+	}
+}

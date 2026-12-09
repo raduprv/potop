@@ -448,3 +448,67 @@ float mesh_bvh_ray(const mesh_bvh_t *bvh, const float *positions, const uint32_t
 		}
 	}
 }
+
+bool mesh_bvh_ray_blocked(const mesh_bvh_t *bvh, const float *positions, const uint32_t *indices, vec3_t origin, vec3_t direction, float far)
+{
+	uint32_t waiting[MESH_BVH_DEPTH_LIMIT];
+	int waiting_count = 0;
+	const float o[3] = { origin.x, origin.y, origin.z };
+	const float d[3] = { direction.x, direction.y, direction.z };
+	float inverse[3];
+	bool parallel[3];
+	uint32_t at = 0;
+
+	if (bvh->nodes == NULL)
+	{
+		return false;
+	}
+	for (int axis = 0; axis < 3; axis++)
+	{
+		parallel[axis] = SDL_fabsf(d[axis]) < 1e-9f;
+		inverse[axis] = parallel[axis] ? 0.0f : 1.0f / d[axis];
+	}
+	if (node_entry(&bvh->nodes[0], o, inverse, parallel, far) < 0.0f)
+	{
+		return false;
+	}
+	for (;;)
+	{
+		const mesh_bvh_node_t *node = &bvh->nodes[at];
+
+		if (node->triangle_count > 0)
+		{
+			for (uint32_t i = 0; i < node->triangle_count; i++)
+			{
+				const uint32_t *corners = &indices[(size_t)bvh->triangle_order[node->first_index + i] * 3];
+
+				if (ray_triangle(&positions[(size_t)corners[0] * 3], &positions[(size_t)corners[1] * 3], &positions[(size_t)corners[2] * 3],
+					origin, direction, far) >= 0.0f)
+				{
+					return true;
+				}
+			}
+		}
+		else
+		{
+			uint32_t first = node->first_index;
+			bool through_first = node_entry(&bvh->nodes[first], o, inverse, parallel, far) >= 0.0f;
+			bool through_second = node_entry(&bvh->nodes[first + 1], o, inverse, parallel, far) >= 0.0f;
+
+			if (through_first && through_second && waiting_count < MESH_BVH_DEPTH_LIMIT)
+			{
+				waiting[waiting_count++] = first + 1;
+			}
+			if (through_first || through_second)
+			{
+				at = through_first ? first : first + 1;
+				continue;
+			}
+		}
+		if (waiting_count == 0)
+		{
+			return false;
+		}
+		at = waiting[--waiting_count];
+	}
+}

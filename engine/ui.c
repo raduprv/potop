@@ -1762,6 +1762,8 @@ static const ui_setting_t ui_settings[] = {
 		"The lowest direction above the horizon (Work it out)" },
 	{ TAB_RENDER, "render", "sky_occlusion_directions_per_frame", "Per frame", 1, 32, 1, EFFECT_LIVE, "%.0f", NULL,
 		"Directions worked out each frame while it is worked out (more: done sooner, the frames slower meanwhile)" },
+	{ TAB_RENDER, "render", "sky_occlusion_refresh_meters", "Refresh rays", 5, 100, 1, EFFECT_LIVE, "%.0f m", NULL,
+		"A part worked out again while the game runs (sky_refresh): how far its rays look for objects; the terrain is looked at as far as it goes" },
 	HEADING(TAB_RENDER, "Speed"),
 	{ TAB_RENDER, "render", "render_scale", "Resolution", 0.25f, 1, 0.05f, EFFECT_LIVE, NULL, NULL, "Fraction of the window resolution the scene is drawn at" },
 	{ TAB_RENDER, "render", "lod_distance_meters", "Terrain detail", 0, 400, 5, EFFECT_LIVE, "%.0f m", NULL, "Full detail up to here; 0: everywhere" },

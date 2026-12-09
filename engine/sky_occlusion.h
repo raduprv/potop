@@ -68,6 +68,7 @@ typedef struct
 	// what is saved with the map (the compressed texture is not read back)
 	int ground_size;
 	uint8_t *ground_cpu;
+	bool ground_compressed;            // its texture is BC4 (blocks of 4 x 4 texels)
 	// Its cells on the CPU too (map_size x map_size bytes, each the mean
 	// of its texels; NULL: none yet), for asking how much sky a place sees
 	// (sky_occlusion_open_at). Worked out, the texture is fetched from the
@@ -105,6 +106,9 @@ typedef struct
 	SDL_GPUTexture *next_bounce_texture;
 	shadow_map_t view;
 	uint64_t start_counter;
+	// A part of it being worked out again while the game runs
+	// (sky_occlusion_refresh.c; NULL: never asked)
+	struct sky_occlusion_refresh *refresh;
 } sky_occlusion_t;
 
 bool sky_occlusion_create(sky_occlusion_t *occlusion);
@@ -127,6 +131,46 @@ bool sky_occlusion_step(sky_occlusion_t *occlusion, const terrain_t *terrain, ob
 bool sky_occlusion_upload(sky_occlusion_t *occlusion, int map_size, int ground_size, const uint8_t *ground, int layer_size, const uint8_t *layers,
 	int bounce_size,
 	const uint8_t *bounce);
+
+// A part of it worked out again while the game runs (something was built,
+// fell, was taken away), on the CPU, on threads of its own, nothing drawn:
+// the square of half_side_meters round (x, z) on the map. Each texel of the
+// ground there, and of the layers in the air, sends a ray towards each of
+// the bake's directions: a short one (render.sky_occlusion_refresh_meters)
+// through the triangles of the objects standing round it (their leaves
+// whole: the textures' holes are not looked at), and a long one over the
+// terrain's heights alone. So what is near shades it as it is now, the land
+// far off as it does, and only the objects farther than the short ray are
+// lost, each a ray or two of them all. The objects are those the bake draws
+// (not the ones lower than render.sky_occlusion_least_height), as they stand
+// when it is asked. The light sent back (the bounce) stays as it was.
+//
+// False if it cannot start: none worked out yet, one being worked out
+// (whole, or another part), no memory. Its result is taken between frames
+// (sky_occlusion_between_frames), a second or so later
+bool sky_occlusion_refresh_start(sky_occlusion_t *occlusion, const terrain_t *terrain, const objects_t *objects,
+	const render_settings_t *settings, float x, float z, float half_side_meters);
+// Whether a part is being worked out
+bool sky_occlusion_refresh_busy(const sky_occlusion_t *occlusion);
+// Gives up the part being worked out, if any, and waits for its threads:
+// before the terrain or the objects' models go (a map loaded, the end)
+void sky_occlusion_refresh_stop(sky_occlusion_t *occlusion);
+// (sky_occlusion_refresh.c's own, for sky_occlusion.c) Between frames: the
+// part's result taken if it is there. And the last of it freed
+void sky_occlusion_refresh_take(sky_occlusion_t *occlusion);
+void sky_occlusion_refresh_destroy(sky_occlusion_t *occlusion);
+
+// (sky_occlusion.c's own, for sky_occlusion_refresh.c) The bake's
+// directions: spread evenly over the sky from the zenith down to
+// lowest_degrees above the horizon; returns how many (count clamped)
+int sky_occlusion_make_directions(float directions[SKY_OCCLUSION_MOST_DIRECTIONS][4], int count, float lowest_degrees);
+// A part of it put in the place of what was there: the ground's texels
+// from (ground_x, ground_y), ground_width x ground_height bytes (all four
+// multiples of 4: whole blocks, whole cells); the layers' from (layer_x,
+// layer_y), four bytes a texel; and the cells' new sums (cell_sums, taken:
+// the occlusion's own from now on; NULL: summed here, which takes a while)
+void sky_occlusion_patch(sky_occlusion_t *occlusion, int ground_x, int ground_y, int ground_width, int ground_height, const uint8_t *ground,
+	int layer_x, int layer_y, int layer_width, int layer_height, const uint8_t *layers, uint32_t *cell_sums);
 
 // Between frames: what came out (how much sky the cells see: the least,
 // the mean, tenths), if it was just worked out

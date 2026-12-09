@@ -1217,6 +1217,18 @@ void console_run_command(console_t *console, potop_t *potop, const char *line, c
 			(double)potop->world.physics.pretend_busy_milliseconds, (double)potop->world.physics.walker_margin,
 			potop->world.physics.walker_plane_count, potop->world.physics.walker_moves_from_cache);
 	}
+	else if (SDL_strcmp(command, "sky_refresh") == 0)
+	{
+		// The sky's occlusion round the eye worked out again on the CPU
+		// ("sky_refresh 16": the square 16 m either way; sky_occlusion.h)
+		float half_side = has_first ? (float)SDL_atof(first) : 16.0f;
+
+		if (!sky_occlusion_refresh_start(&potop->world.sky_occlusion, &potop->world.terrain, &potop->world.objects, &potop->settings.render,
+			potop->camera.eye_position.x, potop->camera.eye_position.z, half_side > 0.0f ? half_side : 16.0f))
+		{
+			SDL_Log("sky_refresh: cannot start (no sky occlusion worked out yet, or one being worked out)");
+		}
+	}
 	else if (SDL_strcmp(command, "vram") == 0)
 	{
 		// What is on the GPU: every texture and buffer the engine made,

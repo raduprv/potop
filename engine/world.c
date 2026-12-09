@@ -43,6 +43,8 @@ bool world_resize(world_t *world, int32_t size, float cell_size_meters, bool bak
 	}
 	SDL_Log("Map size %dx%d cells of %.2f m%s -> %dx%d cells of %.2f m%s", world->terrain.size, world->terrain.size,
 		(double)world->terrain.cell_size_meters, world->terrain.baked ? ", baked" : "", size, size, (double)cell_size_meters, baked ? ", baked" : "");
+	// (a part of the sky's occlusion being worked out again reads the terrain)
+	sky_occlusion_refresh_stop(&world->sky_occlusion);
 	erosion_destroy(&world->erosion);
 	water_destroy(&world->water);
 	terrain_destroy(&world->terrain);

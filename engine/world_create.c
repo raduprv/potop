@@ -186,6 +186,9 @@ void world_populate(world_t *world, bool plant)
 
 void world_destroy(world_t *world)
 {
+	// (a part of the sky's occlusion being worked out again reads the
+	// objects' models and the terrain)
+	sky_occlusion_refresh_stop(&world->sky_occlusion);
 	ground_footprints_destroy(&world->ground_footprints);
 	if (world->renderers_created)
 	{

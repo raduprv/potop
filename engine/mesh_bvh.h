@@ -62,4 +62,8 @@ size_t mesh_bvh_bytes(const mesh_bvh_t *bvh);
 float mesh_bvh_ray(const mesh_bvh_t *bvh, const float *positions, const uint32_t *indices, vec3_t origin, vec3_t direction, float far,
 	int *triangle_out);
 
+// Whether the ray goes through any triangle before far (for what only asks
+// if something is in the way: it stops at the first found)
+bool mesh_bvh_ray_blocked(const mesh_bvh_t *bvh, const float *positions, const uint32_t *indices, vec3_t origin, vec3_t direction, float far);
+
 #endif
