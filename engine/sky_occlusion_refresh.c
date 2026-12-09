@@ -10,9 +10,10 @@
 
 // The largest square (half its side, meters): past it the whole is baked
 #define REFRESH_LARGEST_HALF_SIDE_METERS 128.0f
-// How far off the ground (along its normal) and above a layer's height a
-// ray starts: clear of what lies on the ground (a path's patch, a decal)
-#define REFRESH_LIFT_METERS 0.2f
+// How much of a leaf card is leaf: a ray going through one is stopped that
+// often (the cards' pictures are not looked at; the bake draws them, holes
+// and all)
+#define REFRESH_LEAF_CHANCE 0.5f
 // The grid the objects round the square are sorted into (meters a cell)
 #define REFRESH_GRID_CELL_METERS 8.0f
 // The terrain's ray: its first steps (in cells), and how much longer each
@@ -34,6 +35,7 @@ typedef struct
 	const float *positions;
 	const uint32_t *indices;
 	mesh_bvh_t bvh;
+	uint32_t solid_triangles;      // the first of them: whole; the rest (leaves) by chance
 	float place[3];
 	float rotation[4];
 	float inverse_scale;
@@ -51,6 +53,7 @@ struct sky_occlusion_refresh
 	float directions[SKY_OCCLUSION_MOST_DIRECTIONS][4];
 	int direction_count;
 	float ray_meters;
+	float lift;                    // how far off the ground a ray starts: the bake's (sky_occlusion_bake_lift)
 	int thread_count;
 	int map_size;
 	float cell_size;
@@ -176,7 +179,8 @@ static bool objects_block(const struct sky_occlusion_refresh *refresh, vec3_t or
 			from_place = vec3_make(origin.x - object->place[0], origin.y - object->place[1], origin.z - object->place[2]);
 			if (mesh_bvh_ray_blocked(&object->bvh, object->positions, object->indices,
 				vec3_scale(turn_back(object->rotation, from_place), object->inverse_scale),
-				vec3_scale(turn_back(object->rotation, direction), object->inverse_scale), far))
+				vec3_scale(turn_back(object->rotation, direction), object->inverse_scale), far, object->solid_triangles, REFRESH_LEAF_CHANCE,
+				(uint32_t)ray * 0x9E3779B1u + (uint32_t)item))
 			{
 				return true;
 			}
@@ -240,7 +244,7 @@ static void ground_row(struct sky_occlusion_refresh *refresh, int row, int *look
 		vec3_t normal = vec3_normalize(vec3_make(
 			terrain_sample_height_meters(refresh->terrain, x - cell, z) - terrain_sample_height_meters(refresh->terrain, x + cell, z), 2.0f * cell,
 			terrain_sample_height_meters(refresh->terrain, x, z - cell) - terrain_sample_height_meters(refresh->terrain, x, z + cell)));
-		vec3_t origin = vec3_add(vec3_make(x, height, z), vec3_scale(normal, REFRESH_LIFT_METERS));
+		vec3_t point = vec3_make(x, height, z);
 		float seen = 0.0f;
 		float all = 0.0f;
 
@@ -248,11 +252,17 @@ static void ground_row(struct sky_occlusion_refresh *refresh, int row, int *look
 		{
 			vec3_t direction = vec3_make(refresh->directions[k][0], refresh->directions[k][1], refresh->directions[k][2]);
 			float facing = vec3_dot(direction, normal);
+			vec3_t origin;
+			float grazing;
 
 			if (facing <= 0.0f)
 			{
 				continue;
 			}
+			// (off the ground as the bake's accumulate shader has it: more
+			// the more the direction grazes the ground)
+			grazing = SDL_min(SDL_sqrtf(SDL_max(1.0f - facing * facing, 0.0f)) / SDL_max(facing, 0.05f), 8.0f);
+			origin = vec3_add(point, vec3_scale(normal, refresh->lift * (1.0f + grazing)));
 			all += facing;
 			(*ray)++;
 			if (!objects_block(refresh, origin, direction, looked, *ray) && !terrain_blocks(refresh, origin, direction))
@@ -282,7 +292,7 @@ static void layer_row(struct sky_occlusion_refresh *refresh, int row, int *looke
 
 		for (int layer = 0; layer < SKY_OCCLUSION_LAYERS; layer++)
 		{
-			vec3_t origin = vec3_make(x, ground + sky_occlusion_layer_heights[layer] + REFRESH_LIFT_METERS, z);
+			vec3_t origin = vec3_make(x, ground + sky_occlusion_layer_heights[layer] + refresh->lift, z);
 			float seen = 0.0f;
 			float all = 0.0f;
 
@@ -468,6 +478,7 @@ static bool gather_objects(struct sky_occlusion_refresh *refresh, const objects_
 		object->positions = model->collision_positions;
 		object->indices = model->collision_indices;
 		object->bvh = model->bvh;
+		object->solid_triangles = (uint32_t)(model->collision_index_count / 3);
 		object->place[0] = instance->x;
 		object->place[1] = objects_instance_base_y(instance);
 		object->place[2] = instance->z;
@@ -574,6 +585,7 @@ bool sky_occlusion_refresh_start(sky_occlusion_t *occlusion, const terrain_t *te
 	refresh->direction_count = sky_occlusion_make_directions(refresh->directions, settings->sky_occlusion_directions,
 		settings->sky_occlusion_lowest_degrees);
 	refresh->ray_meters = SDL_clamp(settings->sky_occlusion_refresh_meters, 1.0f, 200.0f);
+	refresh->lift = sky_occlusion_bake_lift(terrain, settings);
 	refresh->thread_count = SDL_clamp(SDL_GetNumLogicalCPUCores() / 2, 1, 8);
 	refresh->map_size = occlusion->map_size;
 	refresh->cell_size = terrain->cell_size_meters;

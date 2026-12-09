@@ -63,7 +63,12 @@ float mesh_bvh_ray(const mesh_bvh_t *bvh, const float *positions, const uint32_t
 	int *triangle_out);
 
 // Whether the ray goes through any triangle before far (for what only asks
-// if something is in the way: it stops at the first found)
-bool mesh_bvh_ray_blocked(const mesh_bvh_t *bvh, const float *positions, const uint32_t *indices, vec3_t origin, vec3_t direction, float far);
+// if something is in the way: it stops at the first found). The triangles
+// numbered from solid_triangles on (a plant's leaves: cards mostly holes,
+// whose pictures are not looked at) are each in the way only by chance
+// (rest_chance, 0..1: about how much of a card is leaf), the same for the
+// same triangle and seed; solid_triangles past them all: every one whole
+bool mesh_bvh_ray_blocked(const mesh_bvh_t *bvh, const float *positions, const uint32_t *indices, vec3_t origin, vec3_t direction, float far,
+	uint32_t solid_triangles, float rest_chance, uint32_t seed);
 
 #endif

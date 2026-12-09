@@ -207,10 +207,26 @@ int sky_occlusion_make_directions(float directions[SKY_OCCLUSION_MOST_DIRECTIONS
 	return count;
 }
 
+// The depth maps' side in texels: the map across at the texel asked, as
+// far as the largest goes
+static int view_size_for(const terrain_t *terrain, const render_settings_t *settings)
+{
+	float extent = (float)terrain->size * terrain->cell_size_meters;
+
+	return clamp_int((int)SDL_ceilf(extent / SDL_max(settings->sky_occlusion_texel_meters, 0.05f)), 256, LARGEST_VIEW);
+}
+
+float sky_occlusion_bake_lift(const terrain_t *terrain, const render_settings_t *settings)
+{
+	float extent = (float)terrain->size * terrain->cell_size_meters;
+
+	return 1.5f * extent / (float)view_size_for(terrain, settings) + 0.05f;
+}
+
 static bool start_working(sky_occlusion_t *occlusion, const terrain_t *terrain, const render_settings_t *settings)
 {
 	float extent = (float)terrain->size * terrain->cell_size_meters;
-	int view_size = clamp_int((int)SDL_ceilf(extent / SDL_max(settings->sky_occlusion_texel_meters, 0.05f)), 256, LARGEST_VIEW);
+	int view_size = view_size_for(terrain, settings);
 	// (the ground's texels: map_file_sky_ground_size)
 	uint32_t ground_size = (uint32_t)map_file_sky_ground_size(terrain->size);
 

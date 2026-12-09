@@ -137,9 +137,10 @@ bool sky_occlusion_upload(sky_occlusion_t *occlusion, int map_size, int ground_s
 // the square of half_side_meters round (x, z) on the map. Each texel of the
 // ground there, and of the layers in the air, sends a ray towards each of
 // the bake's directions: a short one (render.sky_occlusion_refresh_meters)
-// through the triangles of the objects standing round it (their leaves
-// whole: the textures' holes are not looked at), and a long one over the
-// terrain's heights alone. So what is near shades it as it is now, the land
+// through the triangles of the objects standing round it (a leaf card in
+// the way by chance, about as much as it is leaf: the textures' holes are
+// not looked at), and a long one over the terrain's heights alone, from as
+// far off the ground as the bake's points are. So what is near shades it as it is now, the land
 // far off as it does, and only the objects farther than the short ray are
 // lost, each a ray or two of them all. The objects are those the bake draws
 // (not the ones lower than render.sky_occlusion_least_height), as they stand
@@ -164,6 +165,9 @@ void sky_occlusion_refresh_destroy(sky_occlusion_t *occlusion);
 // directions: spread evenly over the sky from the zenith down to
 // lowest_degrees above the horizon; returns how many (count clamped)
 int sky_occlusion_make_directions(float directions[SKY_OCCLUSION_MOST_DIRECTIONS][4], int count, float lowest_degrees);
+// How far off the ground the bake's points are (m): a texel and a half of
+// its depth maps
+float sky_occlusion_bake_lift(const terrain_t *terrain, const render_settings_t *settings);
 // A part of it put in the place of what was there: the ground's texels
 // from (ground_x, ground_y), ground_width x ground_height bytes (all four
 // multiples of 4: whole blocks, whole cells); the layers' from (layer_x,

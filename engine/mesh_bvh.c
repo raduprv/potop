@@ -449,8 +449,11 @@ float mesh_bvh_ray(const mesh_bvh_t *bvh, const float *positions, const uint32_t
 	}
 }
 
-bool mesh_bvh_ray_blocked(const mesh_bvh_t *bvh, const float *positions, const uint32_t *indices, vec3_t origin, vec3_t direction, float far)
+bool mesh_bvh_ray_blocked(const mesh_bvh_t *bvh, const float *positions, const uint32_t *indices, vec3_t origin, vec3_t direction, float far,
+	uint32_t solid_triangles, float rest_chance, uint32_t seed)
 {
+	// (of 2 to the 24th: a triangle's hashed number under it is in the way)
+	uint32_t rest_threshold = (uint32_t)(SDL_clamp(rest_chance, 0.0f, 1.0f) * 16777216.0f);
 	uint32_t waiting[MESH_BVH_DEPTH_LIMIT];
 	int waiting_count = 0;
 	const float o[3] = { origin.x, origin.y, origin.z };
@@ -480,8 +483,21 @@ bool mesh_bvh_ray_blocked(const mesh_bvh_t *bvh, const float *positions, const u
 		{
 			for (uint32_t i = 0; i < node->triangle_count; i++)
 			{
-				const uint32_t *corners = &indices[(size_t)bvh->triangle_order[node->first_index + i] * 3];
+				uint32_t triangle = bvh->triangle_order[node->first_index + i];
+				const uint32_t *corners = &indices[(size_t)triangle * 3];
 
+				if (triangle >= solid_triangles)
+				{
+					uint32_t hashed = (triangle * 0x9E3779B1u) ^ (seed * 0x85EBCA6Bu);
+
+					hashed ^= hashed >> 15;
+					hashed *= 0x2C1B3C6Du;
+					hashed ^= hashed >> 12;
+					if ((hashed >> 8) >= rest_threshold)
+					{
+						continue;
+					}
+				}
 				if (ray_triangle(&positions[(size_t)corners[0] * 3], &positions[(size_t)corners[1] * 3], &positions[(size_t)corners[2] * 3],
 					origin, direction, far) >= 0.0f)
 				{
