@@ -1124,6 +1124,7 @@ static void render_frame(world_t *world, camera_t *camera, const world_render_op
 		SDL_memcpy(scene.wind, world->objects.wind_uniform, sizeof(scene.wind));
 		scene.gusts[0] = world->objects.wind_uniform[4];
 		scene.gusts[1] = world->objects.wind_uniform[5];
+		scene.gusts[2] = (float)world->settings->render.plant_debug_view;
 		scene.gusts[3] = world->settings->render.grass_gust_sheen;
 		world->renderer.sky_bounce_texture = world->renderer.sky_occlusion_texture != NULL ? world->sky_occlusion.bounce_texture : NULL;
 		scene.sky_bounce[0] = world->lit_render.bounce_light;

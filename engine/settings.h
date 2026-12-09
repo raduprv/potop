@@ -376,6 +376,10 @@ typedef struct
 	// (plant.vert's crown_sun_at: the crown a ball, the light's way
 	// through it; 0: none)
 	float crown_shade;
+	// What the plants' foliage shows instead of itself, to find a fault in
+	// it (the console's plant_debug; plant.frag has the list; 0: itself).
+	// Not kept in the settings' file
+	int plant_debug_view;
 	float roof_lightness;
 	float roof_fade;
 	float roof_warmth;

@@ -123,6 +123,12 @@ void main()
 	bool highlighted = own_fade > 1.5;
 	float drawn_fade = highlighted ? own_fade - 2.0 : own_fade;
 	bool cut_out = parameters.z > 0.5;
+	// What the foliage shows instead of itself (the console's plant_debug,
+	// scene_gusts.z; 0: itself), and what it takes from the cut out's branch
+	int debug_view = int(scene_gusts.z + 0.5);
+	float debug_alpha = 0.0;
+	float debug_boosted_alpha = 0.0;
+	float debug_mip_level = 0.0;
 
 	if (drawn_fade < 1.0 && drawn_fade < dither_threshold())
 	{
@@ -189,7 +195,14 @@ void main()
 		vec2 texel_ddy = dFdy(texel_position);
 		float mip_level = max(0.0, 0.5 * log2(max(dot(texel_ddx, texel_ddx), dot(texel_ddy, texel_ddy))));
 
-		cut_alpha = alpha_cutout(color.a * (1.0 + 0.25 * mip_level), 0.5);
+		debug_alpha = color.a;
+		debug_boosted_alpha = color.a * (1.0 + 0.25 * mip_level);
+		debug_mip_level = mip_level;
+		// (the views that show the whole of each piece, its gaps too: not cut out)
+		if (debug_view < 4)
+		{
+			cut_alpha = alpha_cutout(debug_boosted_alpha, 0.5);
+		}
 		if (!gl_FrontFacing && parameters.w < 0.5)
 		{
 			normal = -normal;
@@ -308,6 +321,11 @@ void main()
 	apply_water_wet(water, water_kind, wet);
 
 	albedo *= 1.0 - 0.3 * wet;
+	// (plant_debug 2: the light alone, on grey)
+	if (debug_view == 2 && cut_out && !snow_cover)
+	{
+		albedo = vec3(0.5);
+	}
 	float sun_shade = 0.5 + 0.5 * shade;      // the sun reaches in more than the sky does
 	// (bark turned from the sun gets none of it, whatever the shadow maps
 	// say: they are not looked up. Not for leaves and the snow on them,
@@ -370,6 +388,44 @@ void main()
 		float pulse = 0.65 + 0.35 * sin(highlight_parameters.w * 5.0);
 
 		lit += highlight_parameters.rgb * (0.18 + 1.1 * rim) * pulse;
+	}
+	// The foliage shown as something else, to tell what a fault in it comes
+	// from (the console's plant_debug): 1 its picture alone, no light;
+	// 2 the light alone (above); 3 which side of the triangle is seen
+	// (green its front, red its back); 4 the rows of its piece's vertices
+	// (plant_info.x at every quarter) as lines, the gaps shown dark;
+	// 5 its alpha (grey; red where only the far levels' boost carries it
+	// over the threshold), not cut out; 6 the mip level worked out here
+	// (blue 0 to red 6), not cut out
+	if (debug_view > 0 && cut_out && !snow_cover)
+	{
+		vec3 picture = pow(color.rgb, vec3(2.2));
+
+		if (debug_view == 1)
+		{
+			lit = picture;
+		}
+		else if (debug_view == 3)
+		{
+			lit = gl_FrontFacing ? vec3(0.05, 0.6, 0.05) : vec3(0.7, 0.04, 0.04);
+		}
+		else if (debug_view == 4)
+		{
+			float rows = plant_info.x * 4.0;
+			float to_row = abs(fract(rows + 0.5) - 0.5) / max(fwidth(rows), 1e-5);
+
+			lit = to_row < 1.0 ? vec3(1.0, 0.0, 1.0) : (debug_boosted_alpha >= 0.5 ? picture : vec3(0.02));
+		}
+		else if (debug_view == 5)
+		{
+			lit = debug_alpha < 0.5 && debug_boosted_alpha >= 0.5 ? vec3(0.8, 0.05, 0.05) : vec3(debug_alpha * debug_alpha);
+		}
+		else if (debug_view == 6)
+		{
+			float level = clamp(debug_mip_level / 6.0, 0.0, 1.0);
+
+			lit = vec3(level, 0.15 * (1.0 - abs(level * 2.0 - 1.0)), 1.0 - level);
+		}
 	}
 	fragment_color = vec4(lit, cut_alpha);
 }
