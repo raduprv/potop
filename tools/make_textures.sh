@@ -66,5 +66,7 @@ echo "== relief rock_relief"
 
 # A dead broadleaf's bark: stumps and fallen logs (plant_plans/stump_*.plant)
 make_texture --seed 1 --meters 1 bark_dead bark_dead
+# and the wood gone to brown rot inside a broken one
+make_texture --seed 1 --meters 0.5 rotten_wood rotten_wood
 
 echo "Done: $data/textures"

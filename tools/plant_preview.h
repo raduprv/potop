@@ -43,6 +43,7 @@ typedef struct
 	int month_cell_count;
 	SDL_GPUTexture *bark_textures[3];         // NULL: plain (bark_plain), the neutral maps
 	SDL_GPUTexture *bark_plain;
+	SDL_GPUTexture *wood_textures[3];         // a stump's wood inside (the branches' material): NULL: the bark's
 	SDL_GPUTexture *shadow_dummy;             // the shadow maps' places (no shadows)
 	SDL_GPUTexture *neutral;                  // gray: the variation, the clouds' shadows
 	bool has_plant;
@@ -79,6 +80,9 @@ void plant_preview_set_mesh(plant_preview_t *preview, const plant_mesh_t *mesh);
 void plant_preview_set_atlas(plant_preview_t *preview, const plant_atlas_t *atlas);
 // The bark from its files (three: color, normal, arm; empty: none, a plain
 // color: plain_color, sRGB), as seen from here or under the data directory
+// A stump's wood inside from its files (three: color, normal, arm; empty:
+// none, the branches' material then the bark's)
+void plant_preview_set_wood(plant_preview_t *preview, const char (*wood)[PLANT_PATH_LENGTH], const char *data_directory);
 void plant_preview_set_bark(plant_preview_t *preview, const char (*bark)[PLANT_PATH_LENGTH], const float plain_color[3],
 	const char *data_directory);
 

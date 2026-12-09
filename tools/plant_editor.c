@@ -84,6 +84,7 @@ typedef struct
 	plant_atlas_t *atlas;
 	char *atlas_signature;             // its pictures and its name, as prepared
 	char bark_signature[PLANT_PATH_LENGTH * 3 + 64];
+	char wood_signature[PLANT_PATH_LENGTH * 3 + 64];
 	plant_mesh_t mesh;
 	bool mesh_ok;
 	char message[1024];
@@ -486,6 +487,13 @@ static void grow_if_changed(editor_t *editor)
 		{
 			snprintf(editor->bark_signature, sizeof(editor->bark_signature), "%s", bark);
 			plant_preview_set_bark(&editor->preview, editor->recipe.bark, plain_color, editor->data_directory);
+		}
+		// (a stump's wood inside: its own textures)
+		snprintf(bark, sizeof(bark), "%s|%s|%s", editor->recipe.wood[0], editor->recipe.wood[1], editor->recipe.wood[2]);
+		if (strcmp(bark, editor->wood_signature) != 0)
+		{
+			snprintf(editor->wood_signature, sizeof(editor->wood_signature), "%s", bark);
+			plant_preview_set_wood(&editor->preview, editor->recipe.wood, editor->data_directory);
 		}
 	}
 	signature = atlas_signature(&editor->recipe);

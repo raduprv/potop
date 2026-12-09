@@ -321,6 +321,8 @@ typedef struct
 	char output[PLANT_PATH_LENGTH];    // where the object goes (data/objects/name.pobj)
 	char bark[3][PLANT_PATH_LENGTH];   // color, normal, arm (under the data directory; empty: none)
 	float bark_meters;                 // how much bark one tile covers (1.5)
+	char wood[3][PLANT_PATH_LENGTH];   // stumps: the bare wood inside (a broken one's splinters, its hollow): color, normal, arm (empty: the second fruit picture)
+	float wood_meters;                 // how much wood one tile covers (0.5)
 	// The wind in it (written into the object; objects.ini's sway, flutter,
 	// stiffness in its type's own section win; below 0: the kind's, by its
 	// height and leaf size): its top's lean in a gale (meters), its leaves'

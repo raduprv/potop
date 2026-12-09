@@ -2282,6 +2282,8 @@ typedef struct
 	plant_herb_t herb;                  // a small plant's shape, if given (grow_herb)
 	plant_mushroom_t mushroom;
 	plant_stump_t stump;
+	bool stump_wood;                    // the stump's wood inside: the branches' material with its own textures (else the second fruit picture)
+	float wood_meters;
 	cell_place_t mushroom_place;
 	float mushroom_crop[4];             // what of its texture went in the atlas: x, y, width, height (0..1 of it)
 } plant_t;
@@ -7819,8 +7821,12 @@ static void grow_stump(plant_t *plant)
 
 		stump_disc(plant, middle, grid[STUMP_RINGS], end_place, normal, 0.94f);
 	}
-	else if (wood_place != NULL && !sawn)
+	else if (!sawn && (wood_place != NULL || plant->stump_wood))
 	{
+		// (the wood: its own textures, tiling, on the branches' material;
+		// else the second fruit picture, once round)
+		int wood_material = plant->stump_wood ? MATERIAL_BARK : MATERIAL_FRUIT;
+		float wood_tile = plant->wood_meters;
 		const int inner_rings = 8;
 		float lowest = shape.height;
 		// (solid: a thin shell of splinters round a broken core just under
@@ -7860,14 +7866,26 @@ static void grow_stump(plant_t *plant)
 					for (int k = 0; k <= STUMP_SIDES; k++)
 					{
 						vec3 normal = grid_normal(inner, inner_rings, i, k, false, stump_middle(&shape, inner[i][k].y));
-						float u = wood_place->uv[0] + (wood_place->uv[2] - wood_place->uv[0]) * (float)k / (float)STUMP_SIDES;
-						float v = wood_place->uv[3] + (wood_place->uv[1] - wood_place->uv[3]) * (float)i / (float)inner_rings;
+						float u;
+						float v;
+
+						if (plant->stump_wood)
+						{
+							// (round it in meters, its fibers up it)
+							u = 2.0f * PI_F * shape.radius * shell * (float)k / (float)STUMP_SIDES / wood_tile;
+							v = inner[i][k].y / wood_tile;
+						}
+						else
+						{
+							u = wood_place->uv[0] + (wood_place->uv[2] - wood_place->uv[0]) * (float)k / (float)STUMP_SIDES;
+							v = wood_place->uv[3] + (wood_place->uv[1] - wood_place->uv[3]) * (float)i / (float)inner_rings;
+						}
 
 						add_vertex(&plant->mesh, inner[i][k], normal, v3(-sinf(2.0f * PI_F * (float)k / (float)STUMP_SIDES), 0.0f,
 							cosf(2.0f * PI_F * (float)k / (float)STUMP_SIDES)), v3(0.0f, 1.0f, 0.0f), u, v);
 					}
 				}
-				grid_triangles(plant, MATERIAL_FRUIT, first, inner_rings, false);
+				grid_triangles(plant, wood_material, first, inner_rings, false);
 			}
 			// The wall across at the top: from the bark's top ring in to
 			// the hollow's
@@ -7882,8 +7900,19 @@ static void grow_stump(plant_t *plant)
 						vec3 across = sub(inner[inner_rings][k], grid[STUMP_RINGS][k]);
 						vec3 round_way = sub(grid[STUMP_RINGS][k < STUMP_SIDES ? k + 1 : 1], grid[STUMP_RINGS][k > 0 ? k - 1 : STUMP_SIDES - 1]);
 						vec3 normal = cross(across, round_way);
-						float u = wood_place->uv[0] + (wood_place->uv[2] - wood_place->uv[0]) * (float)k / (float)STUMP_SIDES;
-						float v = wood_place->uv[1] + (wood_place->uv[3] - wood_place->uv[1]) * 0.25f * (float)j;
+						float u;
+						float v;
+
+						if (plant->stump_wood)
+						{
+							u = 2.0f * PI_F * shape.radius * (float)k / (float)STUMP_SIDES / wood_tile;
+							v = (point.y + (float)j * sqrtf(dot(across, across))) / wood_tile;
+						}
+						else
+						{
+							u = wood_place->uv[0] + (wood_place->uv[2] - wood_place->uv[0]) * (float)k / (float)STUMP_SIDES;
+							v = wood_place->uv[1] + (wood_place->uv[3] - wood_place->uv[1]) * 0.25f * (float)j;
+						}
 
 						if (normal.y < 0.0f)
 						{
@@ -7899,8 +7928,8 @@ static void grow_stump(plant_t *plant)
 					uint32_t c = a + (uint32_t)(STUMP_SIDES + 1);
 					uint32_t d = c + 1;
 
-					add_triangle(&plant->mesh, MATERIAL_FRUIT, a, c, b);
-					add_triangle(&plant->mesh, MATERIAL_FRUIT, b, c, d);
+					add_triangle(&plant->mesh, wood_material, a, c, b);
+					add_triangle(&plant->mesh, wood_material, b, c, d);
 				}
 			}
 			// Its rotten bottom
@@ -8888,6 +8917,7 @@ void plant_recipe_defaults(plant_recipe_t *recipe)
 	snprintf(recipe->kind, sizeof(recipe->kind), "oak");
 	recipe->seed = 1;
 	recipe->bark_meters = 1.5f;
+	recipe->wood_meters = 0.5f;
 	recipe->stalk_color[0] = -1.0f;
 	recipe->leaves_per_branch = -1;
 	recipe->twig_share = 0.7f;
@@ -9060,6 +9090,8 @@ bool plant_recipe_load(plant_recipe_t *recipe, const char *path)
 		else if (strcmp(key, "atlas") == 0) { snprintf(recipe->atlas, sizeof(recipe->atlas), "%s", value); }
 		else if (strcmp(key, "output") == 0) { snprintf(recipe->output, sizeof(recipe->output), "%s", value); }
 		else if (strcmp(key, "bark") == 0) { split_picture(value, recipe->bark); }
+		else if (strcmp(key, "wood") == 0) { split_picture(value, recipe->wood); }
+		else if (strcmp(key, "wood_meters") == 0) { recipe->wood_meters = fmaxf(strtof(value, NULL), 0.05f); }
 		else if (strcmp(key, "bark_meters") == 0) { recipe->bark_meters = fmaxf(strtof(value, NULL), 0.05f); }
 		else if (strcmp(key, "leaf") == 0 || strcmp(key, "twig") == 0 || strcmp(key, "head") == 0 || strcmp(key, "fruit") == 0)
 		{
@@ -9341,6 +9373,18 @@ bool plant_recipe_save(const plant_recipe_t *recipe, const char *path)
 		fprintf(file, "\n");
 	}
 	fprintf(file, "bark_meters = %g\n", (double)recipe->bark_meters);
+	if (recipe->wood[0][0] != '\0')
+	{
+		fprintf(file, "wood = %s", recipe->wood[0]);
+		for (int k = 1; k < 3; k++)
+		{
+			if (recipe->wood[k][0] != '\0')
+			{
+				fprintf(file, " | %s", recipe->wood[k]);
+			}
+		}
+		fprintf(file, "\nwood_meters = %g\n", (double)recipe->wood_meters);
+	}
 	if (recipe->stalk_color[0] >= 0.0f)
 	{
 		fprintf(file, "stalk_color = %g, %g, %g\n", (double)recipe->stalk_color[0], (double)recipe->stalk_color[1], (double)recipe->stalk_color[2]);
@@ -9958,6 +10002,8 @@ bool plant_grow(const plant_recipe_t *recipe, const plant_atlas_t *atlas, plant_
 	plant.frond_droop = recipe->frond_droop >= 0.0f ? fminf(recipe->frond_droop, 3.0f) : 0.7f;
 	plant.herb = recipe->herb;
 	plant.stump = recipe->stump;
+	plant.stump_wood = recipe->wood[0][0] != '\0';
+	plant.wood_meters = fmaxf(recipe->wood_meters, 0.05f);
 	switch (kind.shape)
 	{
 		case SHAPE_TREE: grow_tree(&plant); break;
@@ -10181,6 +10227,26 @@ bool plant_write(const char *path, const plant_mesh_t *mesh, const plant_recipe_
 			material_textures[MATERIAL_BARK][k] = add_reference(&references, name);
 		}
 		material_textures[MATERIAL_TRUNK][k] = material_textures[MATERIAL_BARK][k];
+	}
+	// A stump's bare wood inside: the branches' material (it has none), its
+	// own textures
+	if (recipe->wood[0][0] != '\0')
+	{
+		for (int k = 0; k < 3; k++)
+		{
+			char name[PATH_LENGTH];
+
+			material_textures[MATERIAL_BARK][k] = -1;
+			if (recipe->wood[k][0] != '\0')
+			{
+				if (!data_relative(recipe->wood[k], data_directory, name, sizeof(name))
+					&& !bark_into_data(recipe->wood[k], data_directory, name, sizeof(name)))
+				{
+					return false;
+				}
+				material_textures[MATERIAL_BARK][k] = add_reference(&references, name);
+			}
+		}
 	}
 	// The atlas, no maps of its own
 	material_textures[MATERIAL_FOLIAGE][0] = add_reference(&references, atlas->atlas.file_name);

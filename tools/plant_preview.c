@@ -277,7 +277,8 @@ void plant_preview_destroy(plant_preview_t *preview)
 		&preview->light_buffers[0], &preview->light_buffers[1], &preview->ground_vertex_buffer, &preview->ground_tangent_buffer,
 		&preview->ground_index_buffer };
 	SDL_GPUTexture **textures[] = { &preview->ground_texture, &preview->atlas_texture, &preview->bark_textures[0],
-		&preview->bark_textures[1], &preview->bark_textures[2], &preview->bark_plain, &preview->shadow_dummy, &preview->neutral };
+		&preview->bark_textures[1], &preview->bark_textures[2], &preview->bark_plain, &preview->shadow_dummy, &preview->neutral,
+		&preview->wood_textures[0], &preview->wood_textures[1], &preview->wood_textures[2] };
 
 	if (gpu.device == NULL)
 	{
@@ -417,6 +418,46 @@ void plant_preview_set_atlas(plant_preview_t *preview, const plant_atlas_t *atla
 	{
 		// As it is in memory (RGBA8: the game's is BC7)
 		preview->atlas_texture = object_texture_upload(plant_atlas_pixels(atlas), plant_atlas_size(atlas), plant_atlas_size(atlas));
+	}
+}
+
+// A picture from its file, as given or under the data directory (NULL: none)
+static SDL_GPUTexture *load_picture(const char *path, const char *data_directory)
+{
+	int width = 0;
+	int height = 0;
+	int channels = 0;
+	size_t size = 0;
+	void *bytes = SDL_LoadFile(path, &size);
+	uint8_t *pixels;
+	SDL_GPUTexture *texture = NULL;
+
+	if (bytes == NULL)
+	{
+		char full[PLANT_PATH_LENGTH * 2];
+
+		SDL_snprintf(full, sizeof(full), "%s/%s", data_directory, path);
+		bytes = SDL_LoadFile(full, &size);
+	}
+	pixels = bytes != NULL ? stbi_load_from_memory(bytes, (int)size, &width, &height, &channels, 4) : NULL;
+	SDL_free(bytes);
+	if (pixels != NULL)
+	{
+		texture = object_texture_upload(pixels, width, height);
+		stbi_image_free(pixels);
+	}
+	return texture;
+}
+
+void plant_preview_set_wood(plant_preview_t *preview, const char (*wood)[PLANT_PATH_LENGTH], const char *data_directory)
+{
+	for (int k = 0; k < 3; k++)
+	{
+		release_texture(&preview->wood_textures[k]);
+		if (wood[k][0] != '\0')
+		{
+			preview->wood_textures[k] = load_picture(wood[k], data_directory);
+		}
 	}
 }
 
@@ -701,8 +742,11 @@ void plant_preview_draw(plant_preview_t *preview, SDL_GPURenderPass *pass, const
 		counts[PLANT_MATERIAL_FOLIAGE] = (uint32_t)((float)(counts[PLANT_MATERIAL_FOLIAGE] / 6) * SDL_clamp(view->foliage_kept, 0.0f, 1.0f)) * 6;
 		for (int m = PLANT_MATERIAL_TRUNK; m <= PLANT_MATERIAL_BARK; m++)
 		{
-			draw_plant_part(preview, pass, bark, false, preview->bark_textures[1], false, &preview->plant_materials[m], view, wind,
-				preview->first_index[m], counts[m], false);
+			// (a stump's wood inside: the branches' material, its own textures)
+			bool wood = m == PLANT_MATERIAL_BARK && preview->wood_textures[0] != NULL;
+
+			draw_plant_part(preview, pass, wood ? preview->wood_textures[0] : bark, false, wood ? preview->wood_textures[1] : preview->bark_textures[1],
+				false, &preview->plant_materials[m], view, wind, preview->first_index[m], counts[m], false);
 		}
 		// The snow baked in, lying on the boughs (the atlas: its edges)
 		{

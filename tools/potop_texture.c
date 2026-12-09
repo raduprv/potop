@@ -88,6 +88,12 @@
 //           long patches to the bare wood (its fibers up it, split), moss
 //           in the furrows and over the wet patches, pale lichen (--moss:
 //           how much moss) (and NAME_height.png, NAME_arm.png)
+//   rotten_wood  wood gone to brown rot (a broken stump's splinters, its
+//           hollow): its fibers up the picture, split along them, broken
+//           across into little blocks (the rot's cubes), each its own brown,
+//           their edges dried paler, dark in the cracks, threads of white
+//           fungus here and there, moss in patches (--moss) (and
+//           NAME_height.png, NAME_arm.png)
 //   batten  board and batten: wide hewn boards down the picture (the
 //           adze's scoops across them), a batten nailed over each joint,
 //           round headed nails; old dark wood (--boards: a board's width)
@@ -6307,6 +6313,110 @@ static bool make_bark_dead(const texture_settings_t *settings, field_t *field)
 	return true;
 }
 
+// Wood gone to brown rot: the fibers up the picture, split along them into
+// long strips; the strips broken across into small blocks, the rot's cubes
+// (each its own brown, a little tilted, their edges dried paler, rounded),
+// deep dark cracks between; white threads of fungus in a few cracks; moss
+// over the damp patches
+static bark_point_t rotten_wood_sample(float meters, uint32_t seed, float moss_amount, float x, float y)
+{
+	float u = x / meters;
+	float v = y / meters;
+	bark_point_t point;
+	int across = (int)fmaxf(roundf(meters / 0.02f), 4.0f);
+	int down = (int)fmaxf(roundf(meters / 0.045f), 4.0f);
+	float warp_u = u + 0.5f / (float)across * tiling_fractal(u, v, across / 3 > 2 ? across / 3 : 2, 3, 0.55f, seed + 1u);
+	float warp_v = v + 0.35f / (float)down * tiling_fractal(u, v, across / 2 > 2 ? across / 2 : 2, 3, 0.55f, seed + 2u);
+	int block_x;
+	int block_y;
+	float block_edge = long_cells(warp_u, warp_v, across, down, 0.7f, seed + 3u, &block_x, &block_y) * meters;
+	float block_id = hash_unit(block_x, block_y, seed + 4u);
+	float block_tilt = hash_unit(block_x, block_y, seed + 5u) - 0.5f;
+	float fibers = staggered_noise(u, v, (int)fmaxf(roundf(meters / 0.0025f), 16.0f), (int)fmaxf(roundf(meters / 0.03f), 16.0f), 3, seed + 6u);
+	float grit = tiling_fractal(u, v, (int)fmaxf(roundf(meters / 0.003f), 16.0f), 2, 0.6f, seed + 7u);
+	float mottle = tiling_fractal(u, v, (int)fmaxf(roundf(meters / 0.03f), 8.0f), 4, 0.62f, seed + 8u);
+	float blotch = tiling_fractal(u, v, (int)fmaxf(roundf(meters / 0.15f), 4.0f), 4, 0.6f, seed + 9u);
+	// (the cracks: wider here, narrower there; the long splits up it deeper)
+	float crack_half = 0.0006f + 0.0009f * smooth_step(-0.3f, 0.5f, tiling_fractal(u, v, across / 2 > 2 ? across / 2 : 2, 3, 0.5f, seed + 10u));
+	float in_crack = 1.0f - smooth_step(crack_half * 0.5f, crack_half * 1.6f, block_edge);
+	float split = staggered_noise(u, v, (int)fmaxf(roundf(meters / 0.05f), 4.0f), (int)fmaxf(roundf(meters / 0.25f), 2.0f), 2, seed + 11u);
+	float long_split = 1.0f - smooth_step(0.0f, 0.045f, fabsf(split));
+	float dried = smooth_step(crack_half * 1.2f, crack_half * 4.0f, block_edge) * (1.0f - smooth_step(crack_half * 4.0f, crack_half * 9.0f, block_edge));
+	float damp = tiling_fractal(u, v, (int)fmaxf(roundf(meters / 0.2f), 2.0f), 4, 0.55f, seed + 12u);
+	float moss = smooth_step(0.45f, 0.65f, damp * 0.9f + 0.2f * mottle - 0.6f * (1.0f - moss_amount));
+	float moss_tufts = tiling_fractal(u, v, (int)fmaxf(roundf(meters / 0.004f), 16.0f), 3, 0.6f, seed + 13u);
+	float thread = smooth_step(0.8f, 0.9f, hash_unit(block_x, block_y, seed + 14u)) * in_crack
+		* smooth_step(0.2f, 0.5f, tiling_fractal(u, v, (int)fmaxf(roundf(meters / 0.006f), 16.0f), 2, 0.6f, seed + 15u));
+	const float rot[3] = { 0.42f, 0.25f, 0.14f };
+	const float rot_dark[3] = { 0.28f, 0.16f, 0.09f };
+	const float dry[3] = { 0.58f, 0.42f, 0.27f };
+	const float deep[3] = { 0.08f, 0.05f, 0.03f };
+	const float white[3] = { 0.80f, 0.77f, 0.70f };
+	const float moss_color[3] = { 0.19f, 0.25f, 0.09f };
+	const float moss_light[3] = { 0.30f, 0.37f, 0.13f };
+
+	for (int k = 0; k < 3; k++)
+	{
+		float color = mix_float(rot_dark[k], rot[k], 0.35f + 0.65f * block_id) * (0.72f + 0.5f * fibers) * (1.0f + 0.15f * mottle) * (1.0f + 0.12f * blotch);
+
+		color *= 1.0f + 0.1f * grit;
+		color = mix_float(color, dry[k] * (0.9f + 0.2f * fibers), dried * 0.25f);
+		color = mix_float(color, deep[k], fmaxf(in_crack, long_split * 0.8f) * 0.85f);
+		color = mix_float(color, white[k], thread * 0.8f);
+		color = mix_float(color, mix_float(moss_color[k], moss_light[k], smooth_step(-0.2f, 0.6f, moss_tufts)), moss * 0.8f);
+		point.color[k] = color;
+	}
+	// Height: each block raised, rounded at its edges, a little tilted; the
+	// cracks and splits deep; the fibers' ridges
+	point.height = (1.0f - in_crack) * (0.003f * smooth_step(0.0f, crack_half * 6.0f, block_edge) + 0.0012f * block_tilt * (2.0f * (v * (float)down
+		- floorf(v * (float)down)) - 1.0f) + 0.0008f * block_id) - 0.003f * in_crack - 0.002f * long_split + 0.0007f * fibers + 0.0002f * grit
+		+ moss * 0.0012f * (0.5f + 0.5f * moss_tufts);
+	point.roughness = clamp_unit(0.9f - 0.05f * dried + 0.05f * in_crack);
+	return point;
+}
+
+static bool make_rotten_wood(const texture_settings_t *settings, field_t *field)
+{
+	int size = field->size;
+	float pixel_meters = field->meters / (float)size;
+	float moss_amount = settings->moss >= 0.0f ? fminf(settings->moss, 1.0f) : 0.3f;
+
+#pragma omp parallel for schedule(dynamic, 8)
+	for (int y = 0; y < size; y++)
+	{
+		for (int x = 0; x < size; x++)
+		{
+			int index = y * size + x;
+			float height_sum = 0.0f;
+			float color_sum[3] = { 0.0f, 0.0f, 0.0f };
+			float roughness_sum = 0.0f;
+
+			for (int s = 0; s < 4; s++)
+			{
+				bark_point_t point = rotten_wood_sample(field->meters, settings->seed, moss_amount, ((float)x + 0.25f + 0.5f * (float)(s & 1)) * pixel_meters,
+					((float)y + 0.25f + 0.5f * (float)(s >> 1)) * pixel_meters);
+
+				height_sum += point.height;
+				roughness_sum += point.roughness;
+				for (int k = 0; k < 3; k++)
+				{
+					color_sum[k] += point.color[k];
+				}
+			}
+			field->height[index] = height_sum * 0.25f;
+			field->roughness[index] = roughness_sum * 0.25f;
+			for (int k = 0; k < 3; k++)
+			{
+				field->color[index * 3 + k] = color_sum[k] * 0.25f;
+			}
+		}
+	}
+	shade_hollows(field, (int)fminf(fmaxf(0.003f / pixel_meters, 2.0f), 8.0f), 0.003f, 0.2f);
+	bake_light(field, settings->baked_light);
+	sharpen_color(field, (int)fminf(fmaxf(0.006f / pixel_meters, 3.0f), 16.0f), 0.5f);
+	return true;
+}
+
 // ---------------------------------------------------------------------------
 // Board and batten: a wall of wide boards down the picture, a narrow
 // batten nailed over each joint (round headed nails). The boards hewn,
@@ -7317,6 +7427,7 @@ int main(int argument_count, char **arguments)
 			{ "bark_pine", 1.0f, { 0.45f, 0.37f, 0.36f } },
 			{ "bark_thuja", 0.6f, { 0.54f, 0.43f, 0.35f } },
 			{ "bark_dead", 1.0f, { 0.40f, 0.30f, 0.21f } },
+			{ "rotten_wood", 0.5f, { 0.42f, 0.25f, 0.14f } },
 		};
 		bool known = false;
 
@@ -7337,7 +7448,7 @@ int main(int argument_count, char **arguments)
 		}
 		if (!known)
 		{
-			fprintf(stderr, "potop_texture: no kind '%s' (sand, clay, mud, grass, rock, canyon, granite, stone, dirt, relief, wet_sand, wet_dirt, needles, leaves, trampled, petals, snow, drystone, coursed, weatherboard, timber, planks, old_timber, batten, smithy, terracotta, slate, bark_cypress, bark_pine, bark_thuja, bark_dead)\n", kind);
+			fprintf(stderr, "potop_texture: no kind '%s' (sand, clay, mud, grass, rock, canyon, granite, stone, dirt, relief, wet_sand, wet_dirt, needles, leaves, trampled, petals, snow, drystone, coursed, weatherboard, timber, planks, old_timber, batten, smithy, terracotta, slate, bark_cypress, bark_pine, bark_thuja, bark_dead, rotten_wood)\n", kind);
 			return 1;
 		}
 	}
@@ -7480,6 +7591,10 @@ int main(int argument_count, char **arguments)
 	{
 		ok = make_bark_dead(&settings, &field);
 	}
+	else if (strcmp(kind, "rotten_wood") == 0)
+	{
+		ok = make_rotten_wood(&settings, &field);
+	}
 	else
 	{
 		ok = make_dirt(&settings, &field);
@@ -7488,7 +7603,8 @@ int main(int argument_count, char **arguments)
 		bool drystone = strcmp(kind, "drystone") == 0 || strcmp(kind, "coursed") == 0 || strcmp(kind, "weatherboard") == 0
 			|| strcmp(kind, "timber") == 0 || strcmp(kind, "planks") == 0
 			|| strcmp(kind, "old_timber") == 0 || strcmp(kind, "batten") == 0
-			|| strcmp(kind, "smithy") == 0 || strcmp(kind, "terracotta") == 0 || strcmp(kind, "slate") == 0 || strncmp(kind, "bark_", 5) == 0;
+			|| strcmp(kind, "smithy") == 0 || strcmp(kind, "terracotta") == 0 || strcmp(kind, "slate") == 0 || strncmp(kind, "bark_", 5) == 0
+			|| strcmp(kind, "rotten_wood") == 0;
 
 		ok = ok && write_field(&field, data_directory, name, settings.write_height || drystone || strcmp(kind, "relief") == 0,
 			strcmp(kind, "relief") != 0 && !drystone, drystone);
