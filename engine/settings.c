@@ -528,7 +528,7 @@ void settings_set_defaults(settings_t *settings)
 	settings->render.sky_occlusion_lowest_degrees = 5.0f;
 	settings->render.sky_occlusion_directions_per_frame = 4;
 	settings->render.sky_occlusion_refresh_meters = 30.0f;
-	settings->render.sky_occlusion_leaf_light = 0.5f;
+	settings->render.sky_occlusion_leaf_light = 0.86f;
 	settings->render.texture_size = 512;
 	settings->render.anisotropy = 8.0f;
 	settings->render.object_texture_halvings = 0;
