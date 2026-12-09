@@ -631,10 +631,13 @@ static bool gather_objects(struct sky_occlusion_refresh *refresh, const objects_
 			{
 				told[told_count++] = model_index * OBJECT_MODEL_MAX_MATERIALS + m;
 				SDL_Log("Sky occlusion: %s of %s (material %d, its picture from %.2f %.2f to %.2f %.2f): %.0f%% of a card is there, its colour "
-					"%.2f %.2f %.2f; a card lets %.2f %.2f %.2f through", leafy ? "leaves" : "cut out parts", model->name, m, (double)material->ray_uv_minimum[0],
+					"%.2f %.2f %.2f; a card lets %.2f %.2f %.2f through; the first one met stands at x %.0f z %.0f, %.0f m from the middle, %.0f m across",
+					leafy ? "leaves" : "cut out parts", model->name, m, (double)material->ray_uv_minimum[0],
 					(double)material->ray_uv_minimum[1], (double)material->ray_uv_maximum[0], (double)material->ray_uv_maximum[1],
 					(double)(material->ray_cover * 100.0f), (double)material->ray_colour[0], (double)material->ray_colour[1],
-					(double)material->ray_colour[2], (double)veil->passes[0], (double)veil->passes[1], (double)veil->passes[2]);
+					(double)material->ray_colour[2], (double)veil->passes[0], (double)veil->passes[1], (double)veil->passes[2], (double)instance->x,
+					(double)instance->z, (double)SDL_sqrtf((instance->x - refresh->middle_x) * (instance->x - refresh->middle_x)
+						+ (instance->z - refresh->middle_z) * (instance->z - refresh->middle_z)), (double)(2.0f * radius));
 			}
 		}
 		object->place[0] = instance->x;
