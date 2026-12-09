@@ -87,7 +87,7 @@ static const setting_field_t setting_fields[] =
 	FIELD("render", "sky_occlusion_lowest_degrees", SETTING_FLOAT, render.sky_occlusion_lowest_degrees),
 	FIELD("render", "sky_occlusion_directions_per_frame", SETTING_INT, render.sky_occlusion_directions_per_frame),
 	FIELD("render", "sky_occlusion_refresh_meters", SETTING_FLOAT, render.sky_occlusion_refresh_meters),
-	FIELD("render", "sky_occlusion_refresh_leaf", SETTING_FLOAT, render.sky_occlusion_refresh_leaf),
+	FIELD("render", "sky_occlusion_leaf_light", SETTING_FLOAT, render.sky_occlusion_leaf_light),
 	FIELD("render", "texture_size", SETTING_INT, render.texture_size),
 	FIELD("render", "anisotropy", SETTING_FLOAT, render.anisotropy),
 	FIELD("render", "object_texture_halvings", SETTING_INT, render.object_texture_halvings),
@@ -528,7 +528,7 @@ void settings_set_defaults(settings_t *settings)
 	settings->render.sky_occlusion_lowest_degrees = 5.0f;
 	settings->render.sky_occlusion_directions_per_frame = 4;
 	settings->render.sky_occlusion_refresh_meters = 30.0f;
-	settings->render.sky_occlusion_refresh_leaf = 0.5f;
+	settings->render.sky_occlusion_leaf_light = 0.5f;
 	settings->render.texture_size = 512;
 	settings->render.anisotropy = 8.0f;
 	settings->render.object_texture_halvings = 0;

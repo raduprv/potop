@@ -76,13 +76,28 @@ float mesh_bvh_ray(const mesh_bvh_t *bvh, const float *positions, const uint32_t
 int mesh_bvh_ray_crossings(const mesh_bvh_t *bvh, const float *positions, const uint32_t *indices, vec3_t origin, vec3_t direction, float far,
 	uint32_t triangle_limit, float *nearest_out, int *nearest_triangle_out);
 
-// Whether the ray goes through any triangle before far (for what only asks
-// if something is in the way: it stops at the first found). The triangles
-// numbered from solid_triangles on (a plant's leaves: cards mostly holes,
-// whose pictures are not looked at) are each in the way only by chance
-// (rest_chance, 0..1: about how much of a card is leaf), the same for the
-// same triangle and seed; solid_triangles past them all: every one whole
+// Whether the ray goes through any triangle (numbered under
+// triangle_limit) before far: it stops at the first found
 bool mesh_bvh_ray_blocked(const mesh_bvh_t *bvh, const float *positions, const uint32_t *indices, vec3_t origin, vec3_t direction, float far,
-	uint32_t solid_triangles, float rest_chance, uint32_t seed);
+	uint32_t triangle_limit);
+
+// Triangles that let some light through (a plant's leaves: cards mostly
+// holes, whose pictures are not looked at): those numbered first_triangle
+// .. first_triangle + triangle_count - 1 let passes of it through, each
+// colour its own
+typedef struct
+{
+	uint32_t first_triangle;
+	uint32_t triangle_count;
+	float passes[3];
+} mesh_bvh_veil_t;
+
+// What is left of the light coming along the ray (light: red, green, blue,
+// multiplied here) past the mesh, before far. A triangle numbered under
+// solid_triangles stops it all: false then (light not to be used). Each of
+// the rest it goes through lets its veil's passes of it through (in no
+// veil: rest_passes of each colour). Also false once next to none is left
+bool mesh_bvh_ray_light(const mesh_bvh_t *bvh, const float *positions, const uint32_t *indices, vec3_t origin, vec3_t direction, float far,
+	uint32_t solid_triangles, const mesh_bvh_veil_t *veils, int veil_count, float rest_passes, float light[3]);
 
 #endif

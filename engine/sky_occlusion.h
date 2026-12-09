@@ -137,9 +137,13 @@ bool sky_occlusion_upload(sky_occlusion_t *occlusion, int map_size, int ground_s
 // the square of half_side_meters round (x, z) on the map. Each texel of the
 // ground there, and of the layers in the air, sends a ray towards each of
 // the bake's directions: a short one (render.sky_occlusion_refresh_meters)
-// through the triangles of the objects standing round it (a leaf card in
-// the way by chance, about as much as it is leaf: the textures' holes are
-// not looked at), and a long one over the terrain's heights alone. A
+// through the triangles of the objects standing round it, and a long one
+// over the terrain's heights alone. A leaf card in the way lets through
+// what goes by the leaf (its picture's mean alpha tells how much of the
+// card is leaf: no texel is looked at) and, of what falls on the leaf,
+// render.sky_occlusion_leaf_light, of the leaf's mean colour: under a crown
+// the light is less and green, not gone. The ground's texture keeps how
+// much comes (the most of the three colours). A
 // texel inside a solid thing (under a rock's skin) is taken up to where it
 // comes out of it: the rock is lit as its top is. So what is near shades it as it is now, the land
 // far off as it does, and only the objects farther than the short ray are

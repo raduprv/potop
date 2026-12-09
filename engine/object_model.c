@@ -247,6 +247,7 @@ typedef struct
 	uint32_t height;
 	uint32_t level_count;
 	uint32_t left_out;
+	float mean[4];                 // texture_cache_blocks_mean
 } texture_source_t;
 
 static texture_source_t made_source;
@@ -286,6 +287,7 @@ static SDL_GPUTexture *create_from_file_blocks(const uint8_t *blocks, uint32_t w
 		made_source.height = height;
 		made_source.level_count = level_count;
 		made_source.left_out = left_out;
+		texture_cache_blocks_mean(blocks, width, height, level_count, made_source.mean);
 	}
 	return texture;
 }
@@ -827,8 +829,11 @@ static void entry_take_source(object_texture_entry_t *entry, SDL_GPUTexture *tex
 {
 	entry->blocks_file[0] = '\0';
 	entry->left_out = 0;
+	entry->has_mean = false;
 	if (texture != NULL && made_source.texture == texture)
 	{
+		SDL_memcpy(entry->mean, made_source.mean, sizeof(entry->mean));
+		entry->has_mean = true;
 		SDL_strlcpy(entry->blocks_file, made_source.blocks_file, sizeof(entry->blocks_file));
 		entry->blocks_offset = made_source.blocks_offset;
 		entry->width = made_source.width;
@@ -1721,6 +1726,11 @@ static bool solid_triangles_first(object_model_t *model)
 	model->pick_index_count = count;
 	for (int m = 0; m < model->material_count; m++)
 	{
+		model->materials[m].ray_first_triangle = 0;
+		model->materials[m].ray_triangle_count = 0;
+	}
+	for (int m = 0; m < model->material_count; m++)
+	{
 		if (!model->materials[m].solid || model->materials[m].lod_meshes)
 		{
 			as_it_is = false;
@@ -1742,6 +1752,22 @@ static bool solid_triangles_first(object_model_t *model)
 		{
 			if (triangle_solid(model, t) == (pass == 0) && !triangle_of_lod_mesh(model, t))
 			{
+				// (where each material's that are not solid end up, for
+				// rays: they stay in a row, as they were)
+				for (int m = 0; pass == 1 && m < model->material_count; m++)
+				{
+					object_material_t *material = &model->materials[m];
+
+					if (t >= material->index_offset && t < material->index_offset + material->index_count)
+					{
+						if (material->ray_triangle_count == 0)
+						{
+							material->ray_first_triangle = filled / 3;
+						}
+						material->ray_triangle_count++;
+						break;
+					}
+				}
 				SDL_memcpy(&sorted[filled], &model->collision_indices[t], sizeof(uint32_t) * 3);
 				filled += 3;
 			}
@@ -2697,6 +2723,37 @@ done:
 
 static bool load_model(object_model_t *model, const char *relative_path, object_texture_cache_t *cache);
 
+bool object_texture_cache_mean(object_texture_cache_t *cache, SDL_GPUTexture *texture, float mean_out[4])
+{
+	const object_texture_entry_t *entry = cache != NULL ? entry_of(cache, texture) : NULL;
+
+	if (entry == NULL || !entry->has_mean)
+	{
+		return false;
+	}
+	SDL_memcpy(mean_out, entry->mean, sizeof(entry->mean));
+	return true;
+}
+
+// What a ray through each material's triangles meets: all of it, or, a
+// cut out one (leaves), as much as its picture has and of its colour
+static void set_ray_materials(object_model_t *model, object_texture_cache_t *cache)
+{
+	for (int m = 0; m < model->material_count; m++)
+	{
+		object_material_t *material = &model->materials[m];
+		float mean[4];
+
+		material->ray_cover = 1.0f;
+		material->ray_colour[0] = material->ray_colour[1] = material->ray_colour[2] = 1.0f;
+		if (material->alpha_tested && object_texture_cache_mean(cache, material->texture, mean))
+		{
+			material->ray_cover = SDL_clamp(mean[3], 0.0f, 1.0f);
+			SDL_memcpy(material->ray_colour, mean, sizeof(material->ray_colour));
+		}
+	}
+}
+
 bool object_model_load(object_model_t *model, const char *relative_path, object_texture_cache_t *cache)
 {
 	bool loaded;
@@ -2706,6 +2763,10 @@ bool object_model_load(object_model_t *model, const char *relative_path, object_
 	create_small = cache != NULL && cache->streaming;
 	loaded = load_model(model, relative_path, cache);
 	create_small = false;
+	if (loaded)
+	{
+		set_ray_materials(model, cache);
+	}
 	return loaded;
 }
 

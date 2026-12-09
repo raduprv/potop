@@ -530,10 +530,8 @@ int mesh_bvh_ray_crossings(const mesh_bvh_t *bvh, const float *positions, const 
 }
 
 bool mesh_bvh_ray_blocked(const mesh_bvh_t *bvh, const float *positions, const uint32_t *indices, vec3_t origin, vec3_t direction, float far,
-	uint32_t solid_triangles, float rest_chance, uint32_t seed)
+	uint32_t triangle_limit)
 {
-	// (of 2 to the 24th: a triangle's hashed number under it is in the way)
-	uint32_t rest_threshold = (uint32_t)(SDL_clamp(rest_chance, 0.0f, 1.0f) * 16777216.0f);
 	ray_slabs_t slabs = ray_slabs(origin, direction);
 	uint32_t at = 0;
 
@@ -551,20 +549,8 @@ bool mesh_bvh_ray_blocked(const mesh_bvh_t *bvh, const float *positions, const u
 			uint32_t triangle = bvh->triangle_order[node->first_index + i];
 			const uint32_t *corners = &indices[(size_t)triangle * 3];
 
-			if (triangle >= solid_triangles)
-			{
-				uint32_t hashed = (triangle * 0x9E3779B1u) ^ (seed * 0x85EBCA6Bu);
-
-				hashed ^= hashed >> 15;
-				hashed *= 0x2C1B3C6Du;
-				hashed ^= hashed >> 12;
-				if ((hashed >> 8) >= rest_threshold)
-				{
-					continue;
-				}
-			}
-			if (ray_triangle(&positions[(size_t)corners[0] * 3], &positions[(size_t)corners[1] * 3], &positions[(size_t)corners[2] * 3],
-				origin, direction, far) >= 0.0f)
+			if (triangle < triangle_limit && ray_triangle(&positions[(size_t)corners[0] * 3], &positions[(size_t)corners[1] * 3],
+				&positions[(size_t)corners[2] * 3], origin, direction, far) >= 0.0f)
 			{
 				return true;
 			}
@@ -572,4 +558,52 @@ bool mesh_bvh_ray_blocked(const mesh_bvh_t *bvh, const float *positions, const u
 		at++;
 	}
 	return false;
+}
+
+bool mesh_bvh_ray_light(const mesh_bvh_t *bvh, const float *positions, const uint32_t *indices, vec3_t origin, vec3_t direction, float far,
+	uint32_t solid_triangles, const mesh_bvh_veil_t *veils, int veil_count, float rest_passes, float light[3])
+{
+	ray_slabs_t slabs = ray_slabs(origin, direction);
+	uint32_t at = 0;
+
+	while (bvh->nodes != NULL && at < (uint32_t)bvh->node_count)
+	{
+		const mesh_bvh_node_t *node = &bvh->nodes[at];
+
+		if (node_entry(node, slabs.origin, slabs.inverse, slabs.parallel, far) < 0.0f)
+		{
+			at = node->triangle_count > 0 ? at + 1 : node->first_index;
+			continue;
+		}
+		for (uint32_t i = 0; i < node->triangle_count; i++)
+		{
+			uint32_t triangle = bvh->triangle_order[node->first_index + i];
+			const uint32_t *corners = &indices[(size_t)triangle * 3];
+			int veil = 0;
+
+			if (ray_triangle(&positions[(size_t)corners[0] * 3], &positions[(size_t)corners[1] * 3], &positions[(size_t)corners[2] * 3],
+				origin, direction, far) < 0.0f)
+			{
+				continue;
+			}
+			if (triangle < solid_triangles)
+			{
+				return false;
+			}
+			while (veil < veil_count && (triangle < veils[veil].first_triangle || triangle - veils[veil].first_triangle >= veils[veil].triangle_count))
+			{
+				veil++;
+			}
+			for (int k = 0; k < 3; k++)
+			{
+				light[k] *= veil < veil_count ? veils[veil].passes[k] : rest_passes;
+			}
+			if (SDL_max(light[0], SDL_max(light[1], light[2])) < 0.004f)
+			{
+				return false;
+			}
+		}
+		at++;
+	}
+	return true;
 }

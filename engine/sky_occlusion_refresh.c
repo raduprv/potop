@@ -15,6 +15,12 @@
 // A point inside a solid thing is taken up out of it; inside another
 // there, out of that one too, this many times at most
 #define REFRESH_RISES 4
+// The most kinds of leaves (materials) one object's rays tell apart; any
+// more stop the light
+#define REFRESH_VEILS 6
+// How many models' leaves the log tells of when a part is asked (what their
+// pictures came to: how much of a card is leaf, and its colour)
+#define REFRESH_LEAVES_TOLD 8
 // The grid the objects round the square are sorted into (meters a cell)
 #define REFRESH_GRID_CELL_METERS 8.0f
 // The terrain's ray: its first steps (in cells), and how much longer each
@@ -36,7 +42,9 @@ typedef struct
 	const float *positions;
 	const uint32_t *indices;
 	mesh_bvh_t bvh;
-	uint32_t solid_triangles;      // the first of them: whole; the rest (leaves) by chance
+	uint32_t solid_triangles;      // the first of them stop the light; the rest (leaves) let some through
+	mesh_bvh_veil_t veils[REFRESH_VEILS];
+	int veil_count;
 	float place[3];
 	float rotation[4];
 	float inverse_scale;
@@ -54,7 +62,7 @@ struct sky_occlusion_refresh
 	float directions[SKY_OCCLUSION_MOST_DIRECTIONS][4];
 	int direction_count;
 	float ray_meters;
-	float leaf_chance;             // how often a leaf card in a ray's way stops it (render.sky_occlusion_refresh_leaf)
+	float leaf_light;              // how much of the light on a leaf comes out the other side (render.sky_occlusion_leaf_light)
 	int thread_count;
 	int map_size;
 	float cell_size;
@@ -81,7 +89,8 @@ struct sky_occlusion_refresh
 	int *grid_items;
 	const uint8_t *cells_cpu;      // the occlusion's cells as they are (read only)
 	// What comes out
-	uint8_t *ground;               // ground_width x ground_height
+	uint8_t *ground;               // ground_width x ground_height: the most of the three colours that comes
+	uint8_t *ground_tint;          // and its colour (three bytes a texel, the most of them 255)
 	uint8_t *layers;               // layer_width x layer_height, four bytes each
 	uint32_t *cell_sums;           // the cells' new sums ((map_size + 1) squared)
 	float highest;                 // the terrain's highest point (m)
@@ -117,21 +126,25 @@ static void free_work(struct sky_occlusion_refresh *refresh)
 	SDL_free(refresh->grid_first);
 	SDL_free(refresh->grid_items);
 	SDL_free(refresh->ground);
+	SDL_free(refresh->ground_tint);
 	SDL_free(refresh->layers);
 	SDL_free(refresh->cell_sums);
 	refresh->objects = NULL;
 	refresh->grid_first = NULL;
 	refresh->grid_items = NULL;
 	refresh->ground = NULL;
+	refresh->ground_tint = NULL;
 	refresh->layers = NULL;
 	refresh->cell_sums = NULL;
 	refresh->object_count = 0;
 }
 
-// Whether an object's triangles are in the short ray's way (direction of
-// length 1). looked (may be NULL): per object, the last ray that looked at
-// it, an object being in several cells
-static bool objects_block(const struct sky_occlusion_refresh *refresh, vec3_t origin, vec3_t direction, int *looked, int ray)
+// What the objects' triangles leave of the light coming along the short ray
+// (direction of length 1; light: red, green, blue, multiplied here): false
+// if something solid is in the way, or leaves enough to leave next to
+// none. looked (may be NULL): per object, the last ray that looked at it,
+// an object being in several cells
+static bool objects_light(const struct sky_occlusion_refresh *refresh, vec3_t origin, vec3_t direction, int *looked, int ray, float light[3])
 {
 	float far = refresh->ray_meters;
 	float cell = REFRESH_GRID_CELL_METERS;
@@ -178,12 +191,12 @@ static bool objects_block(const struct sky_occlusion_refresh *refresh, vec3_t or
 			// (in the object's own space the ray keeps its unit: meters of
 			// the world, both divided by the scale)
 			from_place = vec3_make(origin.x - object->place[0], origin.y - object->place[1], origin.z - object->place[2]);
-			if (mesh_bvh_ray_blocked(&object->bvh, object->positions, object->indices,
+			if (!mesh_bvh_ray_light(&object->bvh, object->positions, object->indices,
 				vec3_scale(turn_back(object->rotation, from_place), object->inverse_scale),
-				vec3_scale(turn_back(object->rotation, direction), object->inverse_scale), far, object->solid_triangles, refresh->leaf_chance,
-				(uint32_t)ray * 0x9E3779B1u + (uint32_t)item))
+				vec3_scale(turn_back(object->rotation, direction), object->inverse_scale), far, object->solid_triangles, object->veils,
+				object->veil_count, 0.0f, light))
 			{
-				return true;
+				return false;
 			}
 		}
 		if (SDL_min(next_x, next_z) > far)
@@ -201,7 +214,7 @@ static bool objects_block(const struct sky_occlusion_refresh *refresh, vec3_t or
 			next_z += span_z;
 		}
 	}
-	return false;
+	return true;
 }
 
 // A point inside a solid thing (a rock, a boulder, a thick wall: under its
@@ -325,8 +338,10 @@ static void ground_row(struct sky_occlusion_refresh *refresh, int row, int *look
 			terrain_sample_height_meters(refresh->terrain, x, z - cell) - terrain_sample_height_meters(refresh->terrain, x, z + cell)));
 		vec3_t point = vec3_make(x, height, z);
 		vec3_t origin;
-		float seen = 0.0f;
+		float seen[3] = { 0.0f, 0.0f, 0.0f };
 		float all = 0.0f;
+		float most;
+		size_t texel = (size_t)row * (size_t)refresh->ground_width + (size_t)column;
 
 		// (under a rock's skin: lit as the rock's top is)
 		rise_out(refresh, &point, &normal);
@@ -340,15 +355,24 @@ static void ground_row(struct sky_occlusion_refresh *refresh, int row, int *look
 			{
 				continue;
 			}
+			float light[3] = { 1.0f, 1.0f, 1.0f };
+
 			all += facing;
 			(*ray)++;
-			if (!objects_block(refresh, origin, direction, looked, *ray) && !terrain_blocks(refresh, origin, direction))
+			if (objects_light(refresh, origin, direction, looked, *ray, light) && !terrain_blocks(refresh, origin, direction))
 			{
-				seen += facing;
+				seen[0] += facing * light[0];
+				seen[1] += facing * light[1];
+				seen[2] += facing * light[2];
 			}
 		}
-		refresh->ground[(size_t)row * (size_t)refresh->ground_width + (size_t)column] =
-			(uint8_t)(SDL_clamp(all > 1e-4f ? seen / all : 1.0f, 0.0f, 1.0f) * 255.0f + 0.5f);
+		// (how much comes, as the most of the three; and its colour beside)
+		most = SDL_max(seen[0], SDL_max(seen[1], seen[2]));
+		refresh->ground[texel] = (uint8_t)(SDL_clamp(all > 1e-4f ? most / all : 1.0f, 0.0f, 1.0f) * 255.0f + 0.5f);
+		for (int k = 0; k < 3; k++)
+		{
+			refresh->ground_tint[texel * 3 + (size_t)k] = (uint8_t)(SDL_clamp(most > 1e-6f ? seen[k] / most : 1.0f, 0.0f, 1.0f) * 255.0f + 0.5f);
+		}
 	}
 }
 
@@ -384,12 +408,13 @@ static void layer_row(struct sky_occlusion_refresh *refresh, int row, int *looke
 			{
 				vec3_t direction = vec3_make(refresh->directions[k][0], refresh->directions[k][1], refresh->directions[k][2]);
 				float facing = SDL_max(direction.y, 0.0f);
+				float light[3] = { 1.0f, 1.0f, 1.0f };
 
 				all += facing;
 				(*ray)++;
-				if (!objects_block(refresh, origin, direction, looked, *ray) && !terrain_blocks(refresh, origin, direction))
+				if (objects_light(refresh, origin, direction, looked, *ray, light) && !terrain_blocks(refresh, origin, direction))
 				{
-					seen += facing;
+					seen += facing * SDL_max(light[0], SDL_max(light[1], light[2]));
 				}
 			}
 			refresh->layers[((size_t)row * (size_t)refresh->layer_width + (size_t)column) * 4 + (size_t)layer] =
@@ -501,6 +526,8 @@ static bool gather_objects(struct sky_occlusion_refresh *refresh, const objects_
 	int capacity = 0;
 	int *counts;
 	int cells;
+	int told[REFRESH_LEAVES_TOLD];
+	int told_count = 0;
 
 	refresh->grid_x = first_x;
 	refresh->grid_z = first_z;
@@ -568,6 +595,41 @@ static bool gather_objects(struct sky_occlusion_refresh *refresh, const objects_
 		object->indices = model->collision_indices;
 		object->bvh = model->bvh;
 		object->solid_triangles = (uint32_t)(model->collision_index_count / 3);
+		// Its leaves: a card lets through what goes by the leaf (the holes
+		// of its picture), and of what falls on the leaf, leaf_light of
+		// it, of the leaf's colour. What is not cut out (a twig) stops it
+		object->veil_count = 0;
+		for (int m = 0; m < model->material_count && object->veil_count < REFRESH_VEILS; m++)
+		{
+			const object_material_t *material = &model->materials[m];
+			mesh_bvh_veil_t *veil;
+			float strongest = SDL_max(material->ray_colour[0], SDL_max(material->ray_colour[1], material->ray_colour[2]));
+			bool tell = told_count < REFRESH_LEAVES_TOLD;
+
+			if (material->ray_triangle_count <= 0 || !material->alpha_tested)
+			{
+				continue;
+			}
+			veil = &object->veils[object->veil_count++];
+			veil->first_triangle = (uint32_t)material->ray_first_triangle;
+			veil->triangle_count = (uint32_t)material->ray_triangle_count;
+			for (int k = 0; k < 3; k++)
+			{
+				veil->passes[k] = (1.0f - material->ray_cover)
+					+ material->ray_cover * refresh->leaf_light * (strongest > 1e-4f ? material->ray_colour[k] / strongest : 1.0f);
+			}
+			for (int k = 0; k < told_count; k++)
+			{
+				tell = tell && told[k] != model_index * OBJECT_MODEL_MAX_MATERIALS + m;
+			}
+			if (tell)
+			{
+				told[told_count++] = model_index * OBJECT_MODEL_MAX_MATERIALS + m;
+				SDL_Log("Sky occlusion: leaves of %s (material %d): %.0f%% of a card is leaf, its colour %.2f %.2f %.2f; a card lets %.2f %.2f %.2f through",
+					model->name, m, (double)(material->ray_cover * 100.0f), (double)material->ray_colour[0], (double)material->ray_colour[1],
+					(double)material->ray_colour[2], (double)veil->passes[0], (double)veil->passes[1], (double)veil->passes[2]);
+			}
+		}
 		object->place[0] = instance->x;
 		object->place[1] = objects_instance_base_y(instance);
 		object->place[2] = instance->z;
@@ -674,7 +736,7 @@ bool sky_occlusion_refresh_start(sky_occlusion_t *occlusion, const terrain_t *te
 	refresh->direction_count = sky_occlusion_make_directions(refresh->directions, settings->sky_occlusion_directions,
 		settings->sky_occlusion_lowest_degrees);
 	refresh->ray_meters = SDL_clamp(settings->sky_occlusion_refresh_meters, 1.0f, 200.0f);
-	refresh->leaf_chance = SDL_clamp(settings->sky_occlusion_refresh_leaf, 0.0f, 1.0f);
+	refresh->leaf_light = SDL_clamp(settings->sky_occlusion_leaf_light, 0.0f, 1.0f);
 	refresh->thread_count = SDL_clamp(SDL_GetNumLogicalCPUCores() / 2, 1, 8);
 	refresh->map_size = occlusion->map_size;
 	refresh->cell_size = terrain->cell_size_meters;
@@ -700,10 +762,11 @@ bool sky_occlusion_refresh_start(sky_occlusion_t *occlusion, const terrain_t *te
 	refresh->layer_height = SDL_clamp((int)SDL_ceilf((float)(refresh->ground_y + refresh->ground_height) * ground_texel / layer_texel),
 		refresh->layer_y + 1, occlusion->layer_size) - refresh->layer_y;
 	refresh->ground = SDL_malloc((size_t)refresh->ground_width * (size_t)refresh->ground_height);
+	refresh->ground_tint = SDL_malloc((size_t)refresh->ground_width * (size_t)refresh->ground_height * 3);
 	refresh->layers = SDL_malloc((size_t)refresh->layer_width * (size_t)refresh->layer_height * 4);
 	// (the objects as far out as a ray from the part's edge reaches)
 	margin = refresh->ray_meters + layer_texel;
-	if (refresh->ground == NULL || refresh->layers == NULL
+	if (refresh->ground == NULL || refresh->ground_tint == NULL || refresh->layers == NULL
 		|| !gather_objects(refresh, objects, SDL_max(settings->sky_occlusion_least_height, 0.0f),
 			(float)refresh->layer_x * layer_texel - margin, (float)refresh->layer_y * layer_texel - margin,
 			(float)(refresh->layer_x + refresh->layer_width) * layer_texel + margin,
@@ -749,6 +812,7 @@ void sky_occlusion_refresh_take(sky_occlusion_t *occlusion)
 	uint32_t *cell_sums;
 	double before = 0.0;
 	double now = 0.0;
+	double tint[3] = { 0.0, 0.0, 0.0 };
 
 	if (refresh == NULL || refresh->thread == NULL || SDL_GetAtomicInt(&refresh->state) != REFRESH_DONE)
 	{
@@ -763,10 +827,18 @@ void sky_occlusion_refresh_take(sky_occlusion_t *occlusion)
 		{
 			before += occlusion->ground_cpu[(size_t)(refresh->ground_y + row) * (size_t)occlusion->ground_size + (size_t)(refresh->ground_x + column)];
 			now += refresh->ground[(size_t)row * (size_t)refresh->ground_width + (size_t)column];
+			for (int k = 0; k < 3; k++)
+			{
+				tint[k] += refresh->ground_tint[((size_t)row * (size_t)refresh->ground_width + (size_t)column) * 3 + (size_t)k];
+			}
 		}
 	}
 	before /= 2.55 * (double)refresh->ground_width * (double)refresh->ground_height;
 	now /= 2.55 * (double)refresh->ground_width * (double)refresh->ground_height;
+	for (int k = 0; k < 3; k++)
+	{
+		tint[k] /= 255.0 * (double)refresh->ground_width * (double)refresh->ground_height;
+	}
 	SDL_WaitThread(refresh->thread, NULL);
 	refresh->thread = NULL;
 	SDL_SetAtomicInt(&refresh->state, REFRESH_IDLE);
@@ -775,8 +847,9 @@ void sky_occlusion_refresh_take(sky_occlusion_t *occlusion)
 	refresh->cell_sums = NULL;
 	sky_occlusion_patch(occlusion, refresh->ground_x, refresh->ground_y, refresh->ground_width, refresh->ground_height, refresh->ground,
 		refresh->layer_x, refresh->layer_y, refresh->layer_width, refresh->layer_height, refresh->layers, cell_sums);
-	SDL_Log("Sky occlusion: round x %.0f z %.0f worked out again in %.2f s; its ground saw %.1f%% of the sky, %.1f%% now (leaves stop a ray %.0f%% "
-		"of the time)", (double)refresh->middle_x, (double)refresh->middle_z, refresh->seconds, before, now, (double)(refresh->leaf_chance * 100.0f));
+	SDL_Log("Sky occlusion: round x %.0f z %.0f worked out again in %.2f s; its ground saw %.1f%% of the sky, %.1f%% now, of the colour "
+		"%.2f %.2f %.2f on average (not drawn yet); a leaf lets %.0f%% of its light through", (double)refresh->middle_x, (double)refresh->middle_z,
+		refresh->seconds, before, now, tint[0], tint[1], tint[2], (double)(refresh->leaf_light * 100.0f));
 	free_work(refresh);
 }
 

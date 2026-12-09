@@ -605,6 +605,50 @@ void texture_cache_layer_smallest(const uint8_t *blocks, uint32_t width, uint32_
 	SDL_memcpy(rgba_out, block, 4);
 }
 
+void texture_cache_blocks_mean(const uint8_t *blocks, uint32_t width, uint32_t height, uint32_t level_count, float mean_out[4])
+{
+	size_t offset = 0;
+	uint8_t block[16 * 4];
+	uint32_t level = 0;
+	uint32_t level_width;
+	uint32_t level_height;
+	float colour[3] = { 0.0f, 0.0f, 0.0f };
+	float plain[3] = { 0.0f, 0.0f, 0.0f };
+	float alpha = 0.0f;
+
+	// (the first level that is one block: 4 x 4 at most)
+	while (level + 1 < level_count && SDL_max(width >> level, height >> level) > 4)
+	{
+		offset += texture_cache_level_bytes(SDL_max(width >> level, 1u), SDL_max(height >> level, 1u));
+		level++;
+	}
+	level_width = SDL_clamp(width >> level, 1u, 4u);
+	level_height = SDL_clamp(height >> level, 1u, 4u);
+	bcdec_bc7(blocks + offset, block, 16);
+	for (uint32_t y = 0; y < level_height; y++)
+	{
+		for (uint32_t x = 0; x < level_width; x++)
+		{
+			const uint8_t *texel = &block[(y * 4 + x) * 4];
+			float texel_alpha = (float)texel[3] / 255.0f;
+
+			for (int k = 0; k < 3; k++)
+			{
+				float linear = SDL_powf((float)texel[k] / 255.0f, 2.2f);
+
+				colour[k] += linear * texel_alpha;
+				plain[k] += linear;
+			}
+			alpha += texel_alpha;
+		}
+	}
+	for (int k = 0; k < 3; k++)
+	{
+		mean_out[k] = alpha > 1e-4f ? colour[k] / alpha : plain[k] / (float)(level_width * level_height);
+	}
+	mean_out[3] = alpha / (float)(level_width * level_height);
+}
+
 void texture_cache_upload_layer(SDL_GPUTexture *texture, uint32_t layer, uint32_t width, uint32_t height, uint32_t level_count,
 	const uint8_t *blocks)
 {

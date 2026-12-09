@@ -58,6 +58,16 @@ typedef struct
 	bool aged;                     // OBJECT_MATERIAL_AGED: weathered as a building (building.frag)
 	bool thatch;                   // OBJECT_MATERIAL_THATCH: its relief marched into (building.frag)
 	float triplanar_meters;
+	// For rays through the model's triangles (mesh_bvh.h; the sky's
+	// occlusion): where its triangles are among those that are not solid
+	// (numbers in collision_indices / 3; none: count 0), how much of its
+	// surface is there (its picture's mean alpha: a leaf card is mostly
+	// holes; 1: all, or not known) and the mean colour of what is there
+	// (linear)
+	int ray_first_triangle;
+	int ray_triangle_count;
+	float ray_cover;
+	float ray_colour[3];
 	int index_offset;              // first index of the material
 	int index_count;
 	// Levels of detail (object_format.h, OBJECT_MATERIAL_LODS): the first
@@ -196,6 +206,8 @@ typedef struct
 	uint32_t wanted;               // the fewest left out anything asked for since object_texture_cache_want_none (UINT32_MAX: nothing did)
 	double needed_seconds;         // when it was last wanted as large as it is, or larger
 	bool pinned;                   // someone holds its texture outside the models (object_texture_cache_get): never changed
+	float mean[4];                 // its picture's mean (texture_cache_blocks_mean), if has_mean (made of compressed levels)
+	bool has_mean;
 } object_texture_entry_t;
 
 struct object_texture_stream;
@@ -307,6 +319,11 @@ void object_model_destroy(object_model_t *model);
 // made it moves it). False if the GPU refused.
 bool object_model_make(object_model_t *model, const char *name, const float *vertices, const float *tangents, uint32_t vertex_count,
 	const uint16_t *indices, uint32_t index_count, const object_material_t *material);
+
+// A cache's texture's mean, if it was made of compressed levels
+// (texture_cache_blocks_mean: colour, then how much of it is there); false
+// if not known
+bool object_texture_cache_mean(object_texture_cache_t *cache, SDL_GPUTexture *texture, float mean_out[4]);
 
 // The texture at the path (relative to data/), from the cache, loaded on
 // its first use; data: values, not colors (a normal map, an orm map). NULL
