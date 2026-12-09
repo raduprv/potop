@@ -119,6 +119,7 @@ typedef plant_fruit_shape_t fruit_shape_t;
 #define FRUIT_SPINDLE PLANT_FRUIT_SPINDLE
 #define FRUIT_POD PLANT_FRUIT_POD
 #define FRUIT_CARD PLANT_FRUIT_CARD
+#define FRUIT_BOLL PLANT_FRUIT_BOLL
 
 typedef enum
 {
@@ -2248,6 +2249,7 @@ typedef struct
 	float twig_gap;                     // trees with twigs: no bare stretch longer than this on a branch (meters; 0: any)
 	float fruit_bunch;                  // 0: a cluster's stalks from one point, fanned; above: packed on a short hanging stalk
 	float fruit_tip;                    // 0: fruit anywhere on a finest branch's outer part; 1: at its tip
+	float fruit_open;                   // bolls: how many of them are open (0..1)
 	int fruits_grown;
 	// The trunk
 	float stem_crown_start;             // a stem's first branches, of its length (a forked one starts higher)
@@ -2723,6 +2725,216 @@ static float fruit_profile(fruit_shape_t shape, float s)
 	}
 }
 
+// A ball (an ellipsoid) of a fruit: round middle, up along axis (radius
+// up), out along side (radius out), across (radius across), lumpy by
+// that share of itself; the picture round it once, its top at the ball's top
+static void add_fruit_ball(plant_t *plant, vec3 middle, vec3 axis, vec3 side, float up, float out, float across, float lumpy,
+	const cell_place_t *place)
+{
+	const int rings = 7;
+	const int sides = 10;
+	float wave[3] = { random_between(0.0f, 6.3f), random_between(0.0f, 6.3f), random_between(0.0f, 6.3f) };
+	vec3 other = cross(axis, side);
+	uint32_t first = (uint32_t)plant->mesh.vertex_count;
+
+	for (int i = 0; i <= rings; i++)
+	{
+		// (from its foot up: as fruit bodies go)
+		float polar = PI_F * (1.0f - (float)i / (float)rings);
+		float v = place->uv[3] + (place->uv[1] - place->uv[3]) * (float)i / (float)rings;
+
+		for (int k = 0; k <= sides; k++)
+		{
+			float angle = 2.0f * PI_F * (float)k / (float)sides;
+			float sx = sinf(polar) * cosf(angle);
+			float sy = cosf(polar);
+			float sz = sinf(polar) * sinf(angle);
+			// (lumpy: in and out a little, smoothly, its own way)
+			float bump = 1.0f + lumpy * sinf(polar) * (sinf(3.0f * sx + wave[0]) * sinf(3.5f * sy + wave[1]) * sinf(3.0f * sz + wave[2])
+				+ 0.5f * sinf(7.0f * sx + wave[1]) * sinf(6.0f * sz + wave[2]));
+			vec3 point = add(middle, scale(add(add(scale(side, sx * out), scale(other, sz * across)), scale(axis, sy * up)), bump));
+			vec3 normal = normalized(add(add(scale(side, sx / out), scale(other, sz / across)), scale(axis, sy / up)));
+			float u = place->uv[0] + (place->uv[2] - place->uv[0]) * (float)k / (float)sides;
+
+			add_vertex(&plant->mesh, point, normal, add(scale(side, -sinf(angle)), scale(other, cosf(angle))), axis, u, v);
+		}
+	}
+	for (int i = 0; i < rings; i++)
+	{
+		for (int k = 0; k < sides; k++)
+		{
+			uint32_t a = first + (uint32_t)(i * (sides + 1) + k);
+			uint32_t b = a + 1;
+			uint32_t c = a + (uint32_t)(sides + 1);
+			uint32_t d = c + 1;
+
+			add_triangle(&plant->mesh, MATERIAL_FRUIT, a, b, c);
+			add_triangle(&plant->mesh, MATERIAL_FRUIT, b, d, c);
+		}
+	}
+}
+
+// One of a boll's leaves (an open one's dry valve, a closed one's bract)
+// from foot round axis: out at round angle facing (side, other at a right
+// angle), leaving the axis at lean (radians), bending out by curl more along
+// it, as long as length, spanning half round either side (narrowing to its
+// point), a little cupped; both its faces (the picture on both)
+static void add_boll_leaf(plant_t *plant, vec3 foot, vec3 axis, vec3 side, float facing, float half, float length, float lean, float curl,
+	const cell_place_t *place)
+{
+	const int rows = 5;
+	const int columns = 5;
+	vec3 other = cross(axis, side);
+	vec3 points[6][5];
+	float radial = 0.0f;
+	float height = 0.0f;
+	uint32_t first;
+
+	for (int i = 0; i <= rows; i++)
+	{
+		float t = (float)i / (float)rows;
+		float angle = lean + curl * t;
+
+		for (int k = 0; k < columns; k++)
+		{
+			float x = (float)k / (float)(columns - 1) * 2.0f - 1.0f;
+			float round = facing + x * half * (1.0f - 0.85f * t * t * t);
+			vec3 out = add(scale(side, cosf(round)), scale(other, sinf(round)));
+			// (cupped: its edges in towards the axis a little)
+			float in = 1.0f - 0.12f * x * x;
+
+			points[i][k] = add(add(foot, scale(axis, height)), scale(out, radial * in));
+		}
+		radial += sinf(angle) * length / (float)rows;
+		height += cosf(angle) * length / (float)rows;
+	}
+	for (int face = 0; face < 2; face++)
+	{
+		first = (uint32_t)plant->mesh.vertex_count;
+		for (int i = 0; i <= rows; i++)
+		{
+			float v = place->uv[3] + (place->uv[1] - place->uv[3]) * (float)i / (float)rows;
+
+			for (int k = 0; k < columns; k++)
+			{
+				vec3 across = sub(points[i][k < columns - 1 ? k + 1 : k], points[i][k > 0 ? k - 1 : k]);
+				vec3 along = sub(points[i < rows ? i + 1 : i][k], points[i > 0 ? i - 1 : i][k]);
+				vec3 normal = cross(across, along);
+				float u = place->uv[0] + (place->uv[2] - place->uv[0]) * (float)k / (float)(columns - 1);
+
+				if (dot(normal, normal) < 1e-14f)
+				{
+					normal = axis;
+				}
+				normal = normalized(normal);
+				add_vertex(&plant->mesh, points[i][k], face == 0 ? normal : scale(normal, -1.0f), across, along, u, v);
+			}
+		}
+		for (int i = 0; i < rows; i++)
+		{
+			for (int k = 0; k < columns - 1; k++)
+			{
+				uint32_t a = first + (uint32_t)(i * columns + k);
+				uint32_t b = a + 1;
+				uint32_t c = a + (uint32_t)columns;
+				uint32_t d = c + 1;
+
+				if (face == 0)
+				{
+					add_triangle(&plant->mesh, MATERIAL_FRUIT, a, b, c);
+					add_triangle(&plant->mesh, MATERIAL_FRUIT, b, d, c);
+				}
+				else
+				{
+					add_triangle(&plant->mesh, MATERIAL_FRUIT, a, c, b);
+					add_triangle(&plant->mesh, MATERIAL_FRUIT, b, c, d);
+				}
+			}
+		}
+	}
+}
+
+// A cotton boll from foot along axis, length long. Open (as many as
+// fruit_open says): its dry valves (four or five, the second picture) spread
+// out from its foot, curling back, the lint (the first picture) bulging out
+// of them in as many locks, between them, a ball in all about as wide as it
+// is long and a half. Closed: an egg of its skin (the third picture),
+// pointed at its tip, three bracts (the skin's picture too) up round its foot
+static void add_cotton_boll(plant_t *plant, vec3 foot, vec3 axis, float length, float width)
+{
+	const cell_place_t *lint = &plant->fruits[0];
+	const cell_place_t *bur = &plant->fruits[plant->fruit_count > 1 ? 1 : 0];
+	const cell_place_t *skin = &plant->fruits[plant->fruit_count > 2 ? 2 : plant->fruit_count - 1];
+	vec3 side = perpendicular(axis);
+	float turn = random_between(0.0f, 2.0f * PI_F);
+
+	if (random_unit() < plant->fruit_open)
+	{
+		int valves = random_unit() < 0.7f ? 4 : 5;
+		float step = 2.0f * PI_F / (float)valves;
+
+		for (int n = 0; n < valves; n++)
+		{
+			add_boll_leaf(plant, foot, axis, side, turn + step * (float)n + random_between(-0.1f, 0.1f), step * 0.4f,
+				length * random_between(0.7f, 0.85f), random_between(0.75f, 0.95f), random_between(1.1f, 1.6f), bur);
+		}
+		for (int n = 0; n < valves; n++)
+		{
+			float round = turn + step * ((float)n + 0.5f) + random_between(-0.1f, 0.1f);
+			vec3 out = rotated(side, axis, round);
+			float size = length * random_between(0.9f, 1.1f);
+			vec3 middle = add(add(foot, scale(axis, size * 0.55f)), scale(out, size * (valves == 4 ? 0.2f : 0.23f)));
+
+			// (each lock a soft lump, round, into the next ones)
+			add_fruit_ball(plant, middle, axis, out, size * 0.32f, size * 0.33f, size * (valves == 4 ? 0.31f : 0.27f), 0.12f, lint);
+		}
+		return;
+	}
+	{
+		const int rings = 8;
+		const int sides = 7;
+		float thick = width > 0.0f ? width : length * 0.72f;
+		vec3 other = cross(axis, side);
+		uint32_t first = (uint32_t)plant->mesh.vertex_count;
+
+		for (int i = 0; i <= rings; i++)
+		{
+			float t = (float)i / (float)rings;
+			// (an egg: fattest low, pointed at its tip)
+			float radius = 0.5f * thick * powf(fmaxf(sinf(PI_F * powf(t, 0.75f)), 0.0f), 0.65f);
+			float v = skin->uv[3] + (skin->uv[1] - skin->uv[3]) * t;
+
+			for (int k = 0; k <= sides; k++)
+			{
+				float angle = 2.0f * PI_F * (float)k / (float)sides;
+				vec3 out = add(scale(side, cosf(angle)), scale(other, sinf(angle)));
+				float u = skin->uv[0] + (skin->uv[2] - skin->uv[0]) * (float)k / (float)sides;
+
+				add_vertex(&plant->mesh, add(add(foot, scale(axis, length * t)), scale(out, radius)), normalized(add(out, scale(axis, 0.6f - 1.2f * t))),
+					cross(axis, out), axis, u, v);
+			}
+		}
+		for (int i = 0; i < rings; i++)
+		{
+			for (int k = 0; k < sides; k++)
+			{
+				uint32_t a = first + (uint32_t)(i * (sides + 1) + k);
+				uint32_t b = a + 1;
+				uint32_t c = a + (uint32_t)(sides + 1);
+				uint32_t d = c + 1;
+
+				add_triangle(&plant->mesh, MATERIAL_FRUIT, a, b, c);
+				add_triangle(&plant->mesh, MATERIAL_FRUIT, b, d, c);
+			}
+		}
+		for (int n = 0; n < 3; n++)
+		{
+			add_boll_leaf(plant, foot, axis, side, turn + 2.0f * PI_F * (float)n / 3.0f, 0.75f, length * random_between(0.6f, 0.75f),
+				random_between(0.35f, 0.5f), random_between(0.1f, 0.4f), skin);
+		}
+	}
+}
+
 // A fruit from foot along axis: a solid of revolution (a pod: flattened,
 // and bent a little), its picture wrapped round it: each ring takes the
 // picture's row at its height, as wide as the solid is there, so the
@@ -2748,6 +2960,11 @@ static void add_fruit_body(plant_t *plant, vec3 foot, vec3 axis, float length, f
 	}
 	plant->mesh.plant_along = 1.0f;
 
+	if (plant->fruit_shape == FRUIT_BOLL)
+	{
+		add_cotton_boll(plant, foot, axis, length, plant->fruit_width);
+		return;
+	}
 	if (plant->fruit_shape == FRUIT_CARD)
 	{
 		// The cards stand on the foot (foliage: lit as the leaves are); the
@@ -8215,6 +8432,7 @@ void plant_recipe_defaults(plant_recipe_t *recipe)
 	recipe->snow_bake = false;
 	recipe->fruit_shape = PLANT_FRUIT_SPHERE;
 	recipe->fruit_length = 0.03f;
+	recipe->fruit_open = 0.6f;
 	recipe->fruit_hang = PLANT_FRUIT_KINDS;
 	recipe->fruit_zone = PLANT_FRUIT_KINDS;
 	recipe->cluster_minimum = 1;
@@ -8294,7 +8512,7 @@ void plant_pictures_remove(plant_pictures_t *pictures, int index)
 	pictures->count--;
 }
 
-static const char *const fruit_shape_names[] = { "sphere", "spindle", "pod", "card" };
+static const char *const fruit_shape_names[] = { "sphere", "spindle", "pod", "card", "boll" };
 static const char *const fruit_hang_names[] = { "down", "up", "out" };
 static const char *const fruit_zone_names[] = { "outer", "top", "all" };
 
@@ -8483,7 +8701,7 @@ bool plant_recipe_load(plant_recipe_t *recipe, const char *path)
 		else if (strcmp(key, "loose_leaves") == 0) { recipe->loose_leaves = strtof(value, NULL); }
 		else if (strcmp(key, "fruit_shape") == 0)
 		{
-			int index = name_index(fruit_shape_names, 4, value);
+			int index = name_index(fruit_shape_names, 5, value);
 
 			recipe->fruit_shape = index >= 0 ? (plant_fruit_shape_t)index : PLANT_FRUIT_SPHERE;
 		}
@@ -8507,6 +8725,7 @@ bool plant_recipe_load(plant_recipe_t *recipe, const char *path)
 		else if (strcmp(key, "fruit_per_branch") == 0) { recipe->fruit_per_branch = strtof(value, NULL); }
 		else if (strcmp(key, "fruit_bunch") == 0) { recipe->fruit_bunch = strtof(value, NULL); }
 		else if (strcmp(key, "fruit_tip") == 0) { recipe->fruit_tip = strtof(value, NULL); }
+		else if (strcmp(key, "fruit_open") == 0) { recipe->fruit_open = strtof(value, NULL); }
 		else if (strcmp(key, "crown_start") == 0) { recipe->crown_start = strtof(value, NULL); }
 		else if (strcmp(key, "leaves_from") == 0) { recipe->leaves_from = strtof(value, NULL); }
 		else if (strcmp(key, "dead_branches") == 0) { recipe->dead_branches = strtof(value, NULL); }
@@ -8748,12 +8967,13 @@ bool plant_recipe_save(const plant_recipe_t *recipe, const char *path)
 			(double)recipe->autumn_colors[1][2]);
 	}
 	fprintf(file, "\nfruit_shape = %s\nfruit_size = %g, %g\nfruit_hang = %s\nfruit_zone = %s\nfruit_stalk = %g\n",
-		fruit_shape_names[recipe->fruit_shape >= 0 && recipe->fruit_shape < 4 ? recipe->fruit_shape : 0], (double)recipe->fruit_length,
+		fruit_shape_names[recipe->fruit_shape >= 0 && recipe->fruit_shape < 5 ? recipe->fruit_shape : 0], (double)recipe->fruit_length,
 		(double)recipe->fruit_width, recipe->fruit_hang >= 0 && recipe->fruit_hang < 3 ? fruit_hang_names[recipe->fruit_hang] : "kind",
 		recipe->fruit_zone >= 0 && recipe->fruit_zone < 3 ? fruit_zone_names[recipe->fruit_zone] : "kind", (double)recipe->fruit_stalk);
 	fprintf(file, "fruit_cluster = %d, %d\nfruit_per_branch = %g\n", recipe->cluster_minimum, recipe->cluster_maximum,
 		(double)recipe->fruit_per_branch);
-	fprintf(file, "fruit_bunch = %g\nfruit_tip = %g\n", (double)recipe->fruit_bunch, (double)recipe->fruit_tip);
+	fprintf(file, "fruit_bunch = %g\nfruit_tip = %g\nfruit_open = %g\n", (double)recipe->fruit_bunch, (double)recipe->fruit_tip,
+		(double)recipe->fruit_open);
 	fclose(file);
 	return true;
 }
@@ -9203,7 +9423,7 @@ bool plant_grow(const plant_recipe_t *recipe, const plant_atlas_t *atlas, plant_
 	plant.branch_flat = fminf(fmaxf(recipe->branch_flat, 0.0f), 1.0f);
 	plant.twig_gap = recipe->twig_gap > 0.0f ? fmaxf(recipe->twig_gap, 0.02f) : 0.0f;
 	plant.loose_leaves = fminf(fmaxf(recipe->loose_leaves, 0.0f), 100.0f);
-	plant.fruit_shape = recipe->fruit_shape >= PLANT_FRUIT_SPHERE && recipe->fruit_shape <= PLANT_FRUIT_CARD ? recipe->fruit_shape
+	plant.fruit_shape = recipe->fruit_shape >= PLANT_FRUIT_SPHERE && recipe->fruit_shape <= PLANT_FRUIT_BOLL ? recipe->fruit_shape
 		: PLANT_FRUIT_SPHERE;
 	plant.fruit_length = fminf(fmaxf(recipe->fruit_length, 0.002f), 2.0f);
 	plant.fruit_width = recipe->fruit_width > 0.0f ? fminf(fmaxf(recipe->fruit_width, 0.002f), 2.0f) : 0.0f;
@@ -9216,6 +9436,7 @@ bool plant_grow(const plant_recipe_t *recipe, const plant_atlas_t *atlas, plant_
 	plant.fruit_per_branch = fminf(fmaxf(recipe->fruit_per_branch, 0.0f), 50.0f);
 	plant.fruit_bunch = fminf(fmaxf(recipe->fruit_bunch, 0.0f), 1.0f);
 	plant.fruit_tip = fminf(fmaxf(recipe->fruit_tip, 0.0f), 1.0f);
+	plant.fruit_open = fminf(fmaxf(recipe->fruit_open, 0.0f), 1.0f);
 	if (recipe->leaves.count == 0 && recipe->twigs.count == 0 && kind.shape != SHAPE_MUSHROOM)
 	{
 		plant_error("A plant needs leaves (or twigs, for trees)\n");

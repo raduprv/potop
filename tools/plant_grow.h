@@ -54,7 +54,8 @@ typedef enum
 	PLANT_FRUIT_SPHERE,                // cherries, nuts (oval with a width of their own)
 	PLANT_FRUIT_SPINDLE,               // cones
 	PLANT_FRUIT_POD,                   // flat, bent a little
-	PLANT_FRUIT_CARD                   // two crossed cards
+	PLANT_FRUIT_CARD,                  // two crossed cards
+	PLANT_FRUIT_BOLL                   // cotton bolls: open ones (the first picture the lint, the second the dry valves), closed ones (the third their skin)
 } plant_fruit_shape_t;
 
 // How fruit grows (PLANT_FRUIT_KINDS: as the kind's own)
@@ -341,6 +342,7 @@ typedef struct
 	float fruit_per_branch;            // clusters on each finest branch or twig, on average (1)
 	float fruit_bunch;                 // 0: a cluster's stalks from one point, fanned out; up to 1: packed close on a short stalk hanging from the branch (more down)
 	float fruit_tip;                   // 0: fruit anywhere on a finest branch's outer part; 1: at its tip
+	float fruit_open;                  // bolls: how many of them are open (0..1; 0.6)
 	// The crown's shape (trees; below 0: the kind's)
 	float crown_start;                 // the trunk's first branches, of its height (0..1)
 	float leaves_from;                 // foliage only above this much of the height (0: all the way down)

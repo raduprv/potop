@@ -52,3 +52,4 @@ for seed in 1 2; do tools/potop_twig --width 512 --seed $seed cabbage_leaf plant
 tools/potop_twig --width 512 cabbage_heart plant_plans/twigs/cabbage_heart.png
 for seed in 1 2 3; do tools/potop_twig --width 512 --seed $seed cotton_leaf plant_plans/twigs/cotton_leaf_$seed.png; done
 tools/potop_twig --width 512 --seed 4 cotton_leaf_old plant_plans/twigs/cotton_leaf_old.png
+for kind in cotton_lint cotton_bur cotton_boll_green; do tools/potop_twig --width 256 $kind plant_plans/twigs/$kind.png; done

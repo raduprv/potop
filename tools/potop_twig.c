@@ -4274,6 +4274,111 @@ static void draw_cabbage_leaf(canvas_t *canvas, random_t *random, bool heart)
 
 #define COTTON_OUTLINE_MAX 512
 
+// The pictures of a cotton boll, each filling its whole square (no alpha):
+// part 0, lint: the open boll's white fluff, soft grey hollows between its
+// tufts, fine fibres every way, a few wisps paler still; part 1, bur: the
+// dry valves it opens out of, brown and papery, darker ribs along them (up
+// the picture, as the valves are laid), paler at their edges (its sides)
+// and darkest at their tips (its top); part 2, green: the closed boll's
+// skin, wrapped round it (its top the boll's tip), green with tiny dark
+// glands, a few darker seams down it, browning a little at its tip
+static void draw_cotton_boll(canvas_t *canvas, random_t *random, int part)
+{
+	float s = canvas->scale;
+	float noise_x = random_range(random, 0.0f, 500.0f);
+	float noise_y = random_range(random, 0.0f, 500.0f);
+	int seams = 3 + (int)(random_float(random) * 2.0f);
+
+	for (int y = 0; y < canvas->height; y++)
+	{
+		for (int x = 0; x < canvas->width; x++)
+		{
+			float px = ((float)x + 0.5f) / s;
+			float py = ((float)y + 0.5f) / s;
+			float u = px;
+			float v = py / canvas->tall;
+			float color[3];
+			float *pixel = &canvas->pixels[((size_t)y * (size_t)canvas->width + (size_t)x) * 4];
+
+			if (part == 0)
+			{
+				float tufts = fractal_noise(noise_x + px * 5.0f, noise_y + py * 5.0f, 4);
+				float fibres = 0.0f;
+				float wisp = smooth_step(0.75f, 0.9f, value_noise(noise_y + px * 18.0f, noise_x + py * 4.0f));
+
+				// (fibres: thin streaks in a few directions, each layer its own)
+				for (int layer = 0; layer < 3; layer++)
+				{
+					float turn = (float)layer * 1.1f + 0.3f;
+					float along = px * cosf(turn) + py * sinf(turn);
+					float across = -px * sinf(turn) + py * cosf(turn);
+
+					fibres += (value_noise(noise_x + across * 120.0f + (float)layer * 31.0f, noise_y + along * 8.0f) - 0.5f) / 3.0f;
+				}
+				for (int k = 0; k < 3; k++)
+				{
+					float white = (k == 2 ? 0.95f : (k == 1 ? 0.94f : 0.93f));
+					// (the hollows a cool grey, a touch warm in the deepest)
+					float hollow = 1.0f - 0.14f * smooth_step(0.35f, 0.8f, 1.0f - tufts);
+
+					color[k] = white * hollow * (1.0f + 0.12f * fibres);
+					color[k] = mixf(color[k], 0.99f, wisp * 0.4f);
+				}
+			}
+			else if (part == 1)
+			{
+				float rib = 0.5f + 0.5f * cosf((u + (value_noise(noise_x + v * 4.0f, noise_y) - 0.5f) * 0.08f) * PI_F * 2.0f * 6.0f);
+				float paper = fractal_noise(noise_x + px * 12.0f, noise_y + py * 3.0f, 4);
+				float edge = smooth_step(0.3f, 0.5f, fabsf(u - 0.5f));
+				float tip = 1.0f - smooth_step(0.0f, 0.3f, v);
+				const float brown[3] = { 0.40f, 0.28f, 0.17f };
+				const float tan[3] = { 0.62f, 0.50f, 0.34f };
+				const float dark[3] = { 0.22f, 0.15f, 0.09f };
+
+				for (int k = 0; k < 3; k++)
+				{
+					color[k] = brown[k] * (0.85f + 0.3f * paper);
+					color[k] *= 1.0f - 0.18f * smooth_step(0.6f, 1.0f, rib);
+					color[k] = mixf(color[k], tan[k], edge * 0.6f);
+					color[k] = mixf(color[k], dark[k], tip * 0.6f);
+				}
+			}
+			else
+			{
+				float around = u;
+				float seam_line = 0.0f;
+				float gland = smooth_step(0.86f, 0.9f, value_noise(noise_x + px * 150.0f, noise_y + py * 150.0f));
+				float mottle = fractal_noise(noise_x + px * 6.0f, noise_y + py * 6.0f, 3);
+				float tip = 1.0f - smooth_step(0.0f, 0.18f, v);
+				const float green[3] = { 0.36f, 0.52f, 0.22f };
+				const float green_light[3] = { 0.50f, 0.64f, 0.30f };
+				const float brown[3] = { 0.42f, 0.32f, 0.16f };
+
+				for (int n = 0; n < seams; n++)
+				{
+					float at = ((float)n + 0.5f) / (float)seams;
+					float off = fabsf(around - at) * (float)seams;
+
+					seam_line = fmaxf(seam_line, 1.0f - smooth_step(0.02f, 0.07f, off));
+				}
+				for (int k = 0; k < 3; k++)
+				{
+					color[k] = mixf(green[k], green_light[k], 0.3f + 0.5f * mottle);
+					// (paler round its belly, a seam a groove: darker)
+					color[k] *= 1.0f - 0.22f * seam_line;
+					color[k] *= 1.0f - 0.35f * gland;
+					color[k] = mixf(color[k], brown[k], tip * 0.6f);
+				}
+			}
+			for (int k = 0; k < 3; k++)
+			{
+				pixel[k] = fminf(color[k], 1.0f);
+			}
+			pixel[3] = 1.0f;
+		}
+	}
+}
+
 // A vein of a cotton leaf into the mask: from (x, y) heading its way
 // (radians, the picture's: 0 right, minus up), as long as length, bending
 // by bend a step, thinning from radius to a third; side veins off it every
@@ -5454,12 +5559,12 @@ int main(int argument_count, char **arguments)
 	}
 	if (kind == NULL || path == NULL || width < 16 || width > 4096)
 	{
-		fprintf(stderr, "Usage: potop_twig [--width W] [--seed N] pine|pine_brush|pine_rosette|pine_needles|spruce|juniper|juniper_spread|juniper_awl|bald_cypress|thuja|cranberry|cranberry_leaves|blueberry_leaves|berry_skin|blueberry_skin|fern|fern_lobed|corn_leaf|corn_cob|corn_ear|corn_tassel|tomato_leaf|tomato_skin|tomato_skin_orange|tomato_skin_green|cabbage_leaf|cabbage_heart|cotton_leaf|cotton_leaf_old OUT.png\n");
+		fprintf(stderr, "Usage: potop_twig [--width W] [--seed N] pine|pine_brush|pine_rosette|pine_needles|spruce|juniper|juniper_spread|juniper_awl|bald_cypress|thuja|cranberry|cranberry_leaves|blueberry_leaves|berry_skin|blueberry_skin|fern|fern_lobed|corn_leaf|corn_cob|corn_ear|corn_tassel|tomato_leaf|tomato_skin|tomato_skin_orange|tomato_skin_green|cabbage_leaf|cabbage_heart|cotton_leaf|cotton_leaf_old|cotton_lint|cotton_bur|cotton_boll_green OUT.png\n");
 		return 1;
 	}
 	// (as tall as the kind's twig is: the pine's branch tip square,
 	// the juniper's twig twice as tall as wide)
-	canvas.tall = strncmp(kind, "cotton_leaf", 11) == 0 ? 1.0f : strncmp(kind, "cabbage_", 8) == 0 ? 1.25f : strcmp(kind, "corn_leaf") == 0 ? 6.0f : strcmp(kind, "corn_cob") == 0 || strcmp(kind, "corn_ear") == 0 ? 3.0f : strcmp(kind, "corn_tassel") == 0 ? 1.5f : strcmp(kind, "tomato_leaf") == 0 ? 1.6f : strcmp(kind, "pine") == 0 ? 1.75f : (strcmp(kind, "pine_needles") == 0 ? 4.5f : (strcmp(kind, "berry_skin") == 0 || strcmp(kind, "blueberry_skin") == 0 || strncmp(kind, "tomato_skin", 11) == 0 ? 0.5f : 2.0f));
+	canvas.tall = strncmp(kind, "cotton_leaf", 11) == 0 || strcmp(kind, "cotton_lint") == 0 || strcmp(kind, "cotton_bur") == 0 ? 1.0f : strcmp(kind, "cotton_boll_green") == 0 ? 0.5f : strncmp(kind, "cabbage_", 8) == 0 ? 1.25f : strcmp(kind, "corn_leaf") == 0 ? 6.0f : strcmp(kind, "corn_cob") == 0 || strcmp(kind, "corn_ear") == 0 ? 3.0f : strcmp(kind, "corn_tassel") == 0 ? 1.5f : strcmp(kind, "tomato_leaf") == 0 ? 1.6f : strcmp(kind, "pine") == 0 ? 1.75f : (strcmp(kind, "pine_needles") == 0 ? 4.5f : (strcmp(kind, "berry_skin") == 0 || strcmp(kind, "blueberry_skin") == 0 || strncmp(kind, "tomato_skin", 11) == 0 ? 0.5f : 2.0f));
 	canvas.width = width * SUPERSAMPLE;
 	canvas.height = (int)lroundf((float)width * canvas.tall) * SUPERSAMPLE;
 	canvas.scale = (float)canvas.width;
@@ -5550,6 +5655,10 @@ int main(int argument_count, char **arguments)
 	{
 		draw_tomato_skin(&canvas, &random, strcmp(kind, "tomato_skin") == 0 ? 1.0f : (strcmp(kind, "tomato_skin_orange") == 0 ? 0.5f : 0.0f));
 	}
+	else if (strcmp(kind, "cotton_lint") == 0 || strcmp(kind, "cotton_bur") == 0 || strcmp(kind, "cotton_boll_green") == 0)
+	{
+		draw_cotton_boll(&canvas, &random, strcmp(kind, "cotton_lint") == 0 ? 0 : (strcmp(kind, "cotton_bur") == 0 ? 1 : 2));
+	}
 	else if (strcmp(kind, "cotton_leaf") == 0 || strcmp(kind, "cotton_leaf_old") == 0)
 	{
 		draw_cotton_leaf(&canvas, &random, strcmp(kind, "cotton_leaf_old") == 0);
@@ -5568,7 +5677,7 @@ int main(int argument_count, char **arguments)
 	}
 	else
 	{
-		fprintf(stderr, "potop_twig: no kind '%s' (pine, pine_brush, pine_rosette, pine_needles, spruce, juniper, juniper_spread, juniper_awl, bald_cypress, thuja, cranberry, cranberry_leaves, blueberry_leaves, berry_skin, blueberry_skin, fern, fern_lobed, corn_leaf, corn_cob, corn_ear, corn_tassel, tomato_leaf, tomato_skin, tomato_skin_orange, tomato_skin_green, cabbage_leaf, cabbage_heart, cotton_leaf, cotton_leaf_old)\n", kind);
+		fprintf(stderr, "potop_twig: no kind '%s' (pine, pine_brush, pine_rosette, pine_needles, spruce, juniper, juniper_spread, juniper_awl, bald_cypress, thuja, cranberry, cranberry_leaves, blueberry_leaves, berry_skin, blueberry_skin, fern, fern_lobed, corn_leaf, corn_cob, corn_ear, corn_tassel, tomato_leaf, tomato_skin, tomato_skin_orange, tomato_skin_green, cabbage_leaf, cabbage_heart, cotton_leaf, cotton_leaf_old, cotton_lint, cotton_bur, cotton_boll_green)\n", kind);
 		free(canvas.pixels);
 		return 1;
 	}
