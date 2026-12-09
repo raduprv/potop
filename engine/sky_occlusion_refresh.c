@@ -103,7 +103,12 @@ struct sky_occlusion_refresh
 	uint8_t *ground;               // ground_width x ground_height: the most of the three colours that comes
 	uint8_t *ground_tint;          // and its colour (three bytes a texel, the most of them 255)
 	uint8_t *layers;               // layer_width x layer_height, four bytes each
-	uint8_t *tint;                 // over the layers' texels: the colour of the light on the ground there (red, green, blue, 255)
+	uint8_t *tint;                 // the colour of the light on the ground, a texel of the occlusion's tint_texture each (red, green, blue; NULL: none)
+	int tint_size;                 // that texture's side (0: none)
+	int tint_x;                    // its texels worked out (whole blocks of 4)
+	int tint_y;
+	int tint_width;
+	int tint_height;
 	uint32_t *cell_sums;           // the cells' new sums ((map_size + 1) squared)
 	float highest;                 // the terrain's highest point (m)
 	double seconds;
@@ -552,39 +557,41 @@ static void make_new_sums(struct sky_occlusion_refresh *refresh)
 	}
 }
 
-// The light's colour over the layers' texels (what is drawn): in each, the
-// light on the ground's texels that are in it, added up colour by colour,
-// then its strongest made 1
+// The light's colour as it is drawn (the occlusion's tint_texture's
+// texels): in each, the light on the ground's texels that are in it, added
+// up colour by colour, then its strongest made 1
 static void make_tint(struct sky_occlusion_refresh *refresh)
 {
-	size_t count = (size_t)refresh->layer_width * (size_t)refresh->layer_height;
-	float *sums = SDL_calloc(count * 3, sizeof(float));
-	float cells_per_texel = (float)refresh->map_size / (float)refresh->ground_size;
-	float layer_texel = (float)refresh->map_size * refresh->cell_size / (float)refresh->layer_size;
+	size_t count = (size_t)refresh->tint_width * (size_t)refresh->tint_height;
+	int per_texel = refresh->tint_size > 0 ? refresh->ground_size / refresh->tint_size : 0;
+	float *sums;
 
-	SDL_memset(refresh->tint, 255, count * 4);
+	if (refresh->tint == NULL || per_texel < 1)
+	{
+		return;
+	}
+	sums = SDL_calloc(count * 3, sizeof(float));
+	SDL_memset(refresh->tint, 255, count * 3);
 	if (sums == NULL)
 	{
 		return;
 	}
 	for (int row = 0; row < refresh->ground_height; row++)
 	{
-		float z = (((float)(refresh->ground_y + row) + 0.5f) * cells_per_texel - 0.5f) * refresh->cell_size;
-		int layer_row_index = (int)SDL_floorf(z / layer_texel) - refresh->layer_y;
+		int tint_row = (refresh->ground_y + row) / per_texel - refresh->tint_y;
 
 		for (int column = 0; column < refresh->ground_width; column++)
 		{
-			float x = (((float)(refresh->ground_x + column) + 0.5f) * cells_per_texel - 0.5f) * refresh->cell_size;
-			int layer_column = (int)SDL_floorf(x / layer_texel) - refresh->layer_x;
+			int tint_column = (refresh->ground_x + column) / per_texel - refresh->tint_x;
 			size_t texel = (size_t)row * (size_t)refresh->ground_width + (size_t)column;
 
-			if (layer_row_index < 0 || layer_column < 0 || layer_row_index >= refresh->layer_height || layer_column >= refresh->layer_width)
+			if (tint_row < 0 || tint_column < 0 || tint_row >= refresh->tint_height || tint_column >= refresh->tint_width)
 			{
 				continue;
 			}
 			for (int k = 0; k < 3; k++)
 			{
-				sums[((size_t)layer_row_index * (size_t)refresh->layer_width + (size_t)layer_column) * 3 + (size_t)k] +=
+				sums[((size_t)tint_row * (size_t)refresh->tint_width + (size_t)tint_column) * 3 + (size_t)k] +=
 					(float)refresh->ground[texel] * (float)refresh->ground_tint[texel * 3 + (size_t)k];
 			}
 		}
@@ -595,7 +602,7 @@ static void make_tint(struct sky_occlusion_refresh *refresh)
 
 		for (int k = 0; most > 0.0f && k < 3; k++)
 		{
-			refresh->tint[i * 4 + (size_t)k] = (uint8_t)(sums[i * 3 + (size_t)k] / most * 255.0f + 0.5f);
+			refresh->tint[i * 3 + (size_t)k] = (uint8_t)(sums[i * 3 + (size_t)k] / most * 255.0f + 0.5f);
 		}
 	}
 	SDL_free(sums);
@@ -1132,6 +1139,7 @@ bool sky_occlusion_refresh_start(sky_occlusion_t *occlusion, const terrain_t *te
 	float margin;
 	float half = SDL_clamp(half_side_meters, 1.0f, REFRESH_LARGEST_HALF_SIDE_METERS);
 	int per_cell;
+	int block;
 
 	if (!occlusion->ready || occlusion->working || occlusion->cpu_pending || occlusion->texture == NULL || occlusion->ground_cpu == NULL
 		|| occlusion->map_size != terrain->size || occlusion->ground_size < 4 || occlusion->ground_size % 4 != 0 || occlusion->layer_size <= 0
@@ -1168,14 +1176,19 @@ bool sky_occlusion_refresh_start(sky_occlusion_t *occlusion, const terrain_t *te
 	refresh->cells_cpu = occlusion->cells_cpu;
 	refresh->middle_x = x;
 	refresh->middle_z = z;
-	// The ground's texels: whole blocks of four (the texture's, and whole cells)
+	// The ground's texels: whole blocks of four (the texture's, and whole
+	// cells), and of the light's colour's blocks where the ground can be
+	// cut that way (8 of its texels then)
+	block = occlusion->tint_size > 0 && occlusion->ground_size % occlusion->tint_size == 0
+		&& occlusion->ground_size % (4 * (occlusion->ground_size / occlusion->tint_size)) == 0 ? 4 * (occlusion->ground_size / occlusion->tint_size) : 4;
+	block = SDL_max(block / 4 * 4, 4);
 	ground_texel = extent / (float)occlusion->ground_size;
-	refresh->ground_x = SDL_clamp((int)SDL_floorf((x - half) / ground_texel) / 4 * 4, 0, occlusion->ground_size - 4);
-	refresh->ground_y = SDL_clamp((int)SDL_floorf((z - half) / ground_texel) / 4 * 4, 0, occlusion->ground_size - 4);
-	refresh->ground_width = SDL_clamp(((int)SDL_ceilf((x + half) / ground_texel) + 3) / 4 * 4, refresh->ground_x + 4, occlusion->ground_size)
-		- refresh->ground_x;
-	refresh->ground_height = SDL_clamp(((int)SDL_ceilf((z + half) / ground_texel) + 3) / 4 * 4, refresh->ground_y + 4, occlusion->ground_size)
-		- refresh->ground_y;
+	refresh->ground_x = SDL_clamp((int)SDL_floorf((x - half) / ground_texel) / block * block, 0, occlusion->ground_size - block);
+	refresh->ground_y = SDL_clamp((int)SDL_floorf((z - half) / ground_texel) / block * block, 0, occlusion->ground_size - block);
+	refresh->ground_width = SDL_clamp(((int)SDL_ceilf((x + half) / ground_texel) + block - 1) / block * block, refresh->ground_x + block,
+		occlusion->ground_size) - refresh->ground_x;
+	refresh->ground_height = SDL_clamp(((int)SDL_ceilf((z + half) / ground_texel) + block - 1) / block * block, refresh->ground_y + block,
+		occlusion->ground_size) - refresh->ground_y;
 	// The layers' texels over the same ground
 	layer_texel = extent / (float)occlusion->layer_size;
 	refresh->layer_x = SDL_clamp((int)SDL_floorf((float)refresh->ground_x * ground_texel / layer_texel), 0, occlusion->layer_size - 1);
@@ -1187,10 +1200,28 @@ bool sky_occlusion_refresh_start(sky_occlusion_t *occlusion, const terrain_t *te
 	refresh->ground = SDL_malloc((size_t)refresh->ground_width * (size_t)refresh->ground_height);
 	refresh->ground_tint = SDL_malloc((size_t)refresh->ground_width * (size_t)refresh->ground_height * 3);
 	refresh->layers = SDL_malloc((size_t)refresh->layer_width * (size_t)refresh->layer_height * 4);
-	refresh->tint = SDL_malloc((size_t)refresh->layer_width * (size_t)refresh->layer_height * 4);
+	// The light's colour's texels over the same ground (a part of whole
+	// blocks only: the ground's rectangle is of whole blocks of both)
+	refresh->tint_size = 0;
+	refresh->tint = NULL;
+	if (occlusion->tint_texture != NULL && occlusion->tint_size > 0 && occlusion->ground_size % occlusion->tint_size == 0)
+	{
+		int per_texel = occlusion->ground_size / occlusion->tint_size;
+
+		if (refresh->ground_x % (4 * per_texel) == 0 && refresh->ground_y % (4 * per_texel) == 0 && refresh->ground_width % (4 * per_texel) == 0
+			&& refresh->ground_height % (4 * per_texel) == 0)
+		{
+			refresh->tint_size = occlusion->tint_size;
+			refresh->tint_x = refresh->ground_x / per_texel;
+			refresh->tint_y = refresh->ground_y / per_texel;
+			refresh->tint_width = refresh->ground_width / per_texel;
+			refresh->tint_height = refresh->ground_height / per_texel;
+			refresh->tint = SDL_malloc((size_t)refresh->tint_width * (size_t)refresh->tint_height * 3);
+		}
+	}
 	// (the objects as far out as a ray from the part's edge reaches)
 	margin = refresh->ray_meters + layer_texel;
-	if (refresh->ground == NULL || refresh->ground_tint == NULL || refresh->layers == NULL || refresh->tint == NULL
+	if (refresh->ground == NULL || refresh->ground_tint == NULL || refresh->layers == NULL
 		|| !gather_objects(refresh, objects, SDL_max(settings->sky_occlusion_least_height, 0.0f),
 			(float)refresh->layer_x * layer_texel - margin, (float)refresh->layer_y * layer_texel - margin,
 			(float)(refresh->layer_x + refresh->layer_width) * layer_texel + margin,
@@ -1270,7 +1301,8 @@ void sky_occlusion_refresh_take(sky_occlusion_t *occlusion)
 	cell_sums = refresh->cell_sums;
 	refresh->cell_sums = NULL;
 	sky_occlusion_patch(occlusion, refresh->ground_x, refresh->ground_y, refresh->ground_width, refresh->ground_height, refresh->ground,
-		refresh->layer_x, refresh->layer_y, refresh->layer_width, refresh->layer_height, refresh->layers, refresh->tint, cell_sums);
+		refresh->layer_x, refresh->layer_y, refresh->layer_width, refresh->layer_height, refresh->layers, refresh->tint_x, refresh->tint_y,
+		refresh->tint_width, refresh->tint_height, refresh->tint, cell_sums);
 	SDL_Log("Sky occlusion: round x %.0f z %.0f worked out again in %.2f s; its ground saw %.1f%% of the sky, %.1f%% now, of the colour "
 		"%.2f %.2f %.2f on average; a leaf lets %.0f%% of its light through", (double)refresh->middle_x, (double)refresh->middle_z,
 		refresh->seconds, before, now, tint[0], tint[1], tint[2], (double)(refresh->leaf_light * 100.0f));

@@ -1129,9 +1129,11 @@ static void render_frame(world_t *world, camera_t *camera, const world_render_op
 		scene.sky_bounce[0] = world->lit_render.bounce_light;
 		scene.sky_bounce[1] = world->renderer.sky_bounce_texture != NULL ? 1.0f : 0.0f;
 		world->renderer.sky_layers_texture = world->renderer.sky_occlusion_texture != NULL ? world->sky_occlusion.layers_texture : NULL;
+		world->renderer.sky_tint_texture = world->renderer.sky_occlusion_texture != NULL ? world->sky_occlusion.tint_texture : NULL;
+		scene.sky_occlusion[3] = world->renderer.sky_tint_texture != NULL ? 1.0f : 0.0f;
 		scene_ground_set_sky_occlusion(world->renderer.sky_occlusion_texture,
 			world->renderer.sky_occlusion_texture != NULL ? world->sky_occlusion.layers_texture : NULL,
-			world->renderer.sky_occlusion_texture != NULL ? world->sky_occlusion.bounce_texture : NULL);
+			world->renderer.sky_occlusion_texture != NULL ? world->sky_occlusion.bounce_texture : NULL, world->renderer.sky_tint_texture);
 		scene.ground_map[0] = (float)world->terrain.size;
 		scene.ground_map[1] = world->terrain.cell_size_meters;
 		scene.ground_map[2] = scene_ground_ready() ? 1.0f : 0.0f;

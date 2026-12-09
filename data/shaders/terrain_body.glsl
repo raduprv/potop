@@ -37,6 +37,7 @@ layout(set = TEXTURE_SET, binding = 12) uniform sampler2D overlay_texture;      
 layout(set = TEXTURE_SET, binding = 13) uniform sampler2D sky_occlusion_texture;     // R8 per cell: the sky it sees (sky_occlusion.h)
 layout(set = TEXTURE_SET, binding = 14) uniform sampler2D sky_layers_texture;        // RGBA8: the four layers in the air (sky_occlusion.glsl)
 layout(set = TEXTURE_SET, binding = 15) uniform sampler2D sky_bounce_texture;        // RGBA8: the light the land round sends back (sky_occlusion.glsl)
+layout(set = TEXTURE_SET, binding = 16) uniform sampler2D sky_tint_texture;          // BC1: the colour the sky's light comes in (sky_occlusion.glsl)
 #define CLOUD_SHADOW_TEXTURE
 #include "underwater.glsl"
 #include "puddles.glsl"
@@ -68,6 +69,7 @@ layout(std140, set = UNIFORM_SET, binding = 1) uniform terrain_block
 #include "clouds.glsl"
 #define SKY_OCCLUSION_NO_GROUND
 #define SKY_BOUNCE
+#define SKY_TINT
 #include "sky_occlusion.glsl"
 #define LIGHT_BINDING 16
 #include "lights.glsl"

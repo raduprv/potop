@@ -1,5 +1,5 @@
 // The ground and the water on it, for the objects' shaders (bound by
-// scene_ground_bind at GROUND_BINDING and the next four): how far a point is
+// scene_ground_bind at GROUND_BINDING and the next five): how far a point is
 // under the water's surface, and what that does to it: wet under it, the
 // sun played over it (water_light), the moss on the rocks (prop_body.glsl).
 // Only the water there now: nothing is remembered (the flood's mud mark,
@@ -13,7 +13,9 @@ layout(set = TEXTURE_SET, binding = GROUND_BINDING + 1) uniform sampler2D ground
 layout(set = TEXTURE_SET, binding = GROUND_BINDING + 2) uniform sampler2D sky_occlusion_texture;   // R8 a cell: the sky it sees (sky_occlusion.h)
 layout(set = TEXTURE_SET, binding = GROUND_BINDING + 3) uniform sampler2D sky_layers_texture;      // RGBA8: the four layers in the air (sky_occlusion.glsl)
 layout(set = TEXTURE_SET, binding = GROUND_BINDING + 4) uniform sampler2D sky_bounce_texture;      // RGBA8: what hides the sky, which way, how far (sky_occlusion.glsl)
+layout(set = TEXTURE_SET, binding = GROUND_BINDING + 5) uniform sampler2D sky_tint_texture;        // BC1: the colour the sky's light comes in (sky_occlusion.glsl)
 #define SKY_BOUNCE
+#define SKY_TINT
 #include "sky_occlusion.glsl"
 
 // objects_cull.comp's: added to an object's fade when there is no water

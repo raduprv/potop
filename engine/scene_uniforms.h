@@ -70,7 +70,8 @@ void scene_ground_set(SDL_GPUTexture *height_texture, SDL_GPUTexture *water_text
 void scene_ground_bind(SDL_GPURenderPass *pass, uint32_t first);
 // The sky's occlusion (sky_occlusion.h; NULL: none), its layers and its
 // bounce texture, the third, fourth and fifth of them
-void scene_ground_set_sky_occlusion(SDL_GPUTexture *sky_occlusion_texture, SDL_GPUTexture *layers_texture, SDL_GPUTexture *bounce_texture);
+void scene_ground_set_sky_occlusion(SDL_GPUTexture *sky_occlusion_texture, SDL_GPUTexture *layers_texture, SDL_GPUTexture *bounce_texture,
+	SDL_GPUTexture *tint_texture);
 // The ground's heights, the sky's occlusion, its layers and its bounce
 // texture alone at first and the next three (the impostors' shader)
 void scene_ground_bind_sky(SDL_GPURenderPass *pass, uint32_t first);

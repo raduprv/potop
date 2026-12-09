@@ -180,7 +180,7 @@ bool terrain_renderer_create(terrain_renderer_t *renderer, const render_settings
 
 	SDL_zero(pipeline);
 	pipeline.vertex_shader = gpu_load_shader("terrain.vert", 1, 0, 2);
-	pipeline.fragment_shader = gpu_load_shader("terrain.frag", 16, LIGHTS_STORAGE_BUFFERS, 2);
+	pipeline.fragment_shader = gpu_load_shader("terrain.frag", 17, LIGHTS_STORAGE_BUFFERS, 2);
 	pipeline.vertex_buffers = chunk_buffer_descriptions;
 	pipeline.vertex_buffer_count = 2;
 	pipeline.vertex_attributes = chunk_attributes;
@@ -193,7 +193,7 @@ bool terrain_renderer_create(terrain_renderer_t *renderer, const render_settings
 	pipeline.fill = SDL_GPU_FILLMODE_LINE;
 	renderer->wireframe_pipeline = gpu_make_pipeline(&pipeline, "terrain wireframe");
 	SDL_ReleaseGPUShader(gpu.device, pipeline.fragment_shader);
-	pipeline.fragment_shader = gpu_load_shader("terrain_map.frag", 16, LIGHTS_STORAGE_BUFFERS, 2);
+	pipeline.fragment_shader = gpu_load_shader("terrain_map.frag", 17, LIGHTS_STORAGE_BUFFERS, 2);
 	pipeline.fill = SDL_GPU_FILLMODE_FILL;
 	renderer->map_pipeline = gpu_make_pipeline(&pipeline, "terrain from the material map");
 	pipeline.fill = SDL_GPU_FILLMODE_LINE;
@@ -1784,7 +1784,7 @@ void terrain_renderer_draw(terrain_renderer_t *renderer, SDL_GPURenderPass *pass
 	SDL_GPUBufferBinding index_binding = { renderer->index_buffer, 0 };
 	SDL_GPUTextureSamplerBinding height_binding = { renderer->height_texture, gpu.nearest_clamp };
 	SDL_GPUTexture *cloud_shadows = clouds_shadow_texture();
-	SDL_GPUTextureSamplerBinding fragment_textures[14] =
+	SDL_GPUTextureSamplerBinding fragment_textures[15] =
 	{
 		{ materials->variation_texture, gpu.linear_repeat },
 		{ renderer->soil_weight_texture, gpu.linear_clamp },
@@ -1803,6 +1803,7 @@ void terrain_renderer_draw(terrain_renderer_t *renderer, SDL_GPURenderPass *pass
 		{ renderer->sky_occlusion_texture != NULL ? renderer->sky_occlusion_texture : renderer->empty_integer_texture, gpu.linear_clamp },
 		{ renderer->sky_layers_texture != NULL ? renderer->sky_layers_texture : renderer->empty_integer_texture, gpu.linear_clamp },
 		{ renderer->sky_bounce_texture != NULL ? renderer->sky_bounce_texture : renderer->empty_integer_texture, gpu.linear_clamp },
+		{ renderer->sky_tint_texture != NULL ? renderer->sky_tint_texture : renderer->empty_integer_texture, gpu.linear_clamp },
 	};
 
 	if (pass == NULL || renderer->height_texture == NULL || !renderer->instances_ready)
@@ -1888,7 +1889,7 @@ void terrain_renderer_draw(terrain_renderer_t *renderer, SDL_GPURenderPass *pass
 	SDL_BindGPUIndexBuffer(pass, &index_binding, SDL_GPU_INDEXELEMENTSIZE_16BIT);
 	SDL_BindGPUVertexSamplers(pass, 0, &height_binding, 1);
 	shadow_map_bind_for_shading(pass, shadow, near_shadow);
-	SDL_BindGPUFragmentSamplers(pass, 2, fragment_textures, 14);
+	SDL_BindGPUFragmentSamplers(pass, 2, fragment_textures, 15);
 
 	SDL_zero(chunk);
 	chunk.map_size = terrain->size;

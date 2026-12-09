@@ -34,7 +34,7 @@ layout(std140, set = UNIFORM_SET, binding = 0) uniform scene_block
 	vec4 aurora;                    // xy: towards the north (x, z); z: how much it shows (0: none, aurora.h); w: its clock (seconds)
 	vec4 weather;                   // x: how hard it rains (0..1, rain.h), y: how wet things are (0..1), z: the rain's clock (seconds), w: the snow on things (0..1)
 	vec4 ground_map;                // the ground and water textures (ground_water.glsl): cells per side, cell size (m), 1 if they are there, 1 if the water's marks are
-	vec4 sky_occlusion;             // x: how strong (0..), y: 1 if there is one (sky_occlusion.h; the ground, the grass, the objects bind it), z: its layers' texels per side (0: none; sky_occlusion.glsl)
+	vec4 sky_occlusion;             // x: how strong (0..), y: 1 if there is one (sky_occlusion.h; the ground, the grass, the objects bind it), z: its layers' texels per side (0: none; sky_occlusion.glsl), w: 1 if its light's colour is there (sky_tint_at)
 	vec4 scene_wind;                // the plants' wind: xy where it blows (x, z), z how hard (0..1), w its clock (seconds)
 	vec4 scene_gusts;               // x: 2 pi over the gusts' spacing (per meter), y: how fast they roll (m/s), z: -, w: how pale a gust's wave makes the grass
 	vec4 sky_bounce;                // the light the land round sends back (sky_occlusion.glsl): x how much, y 1 if it is there
