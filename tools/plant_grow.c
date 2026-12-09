@@ -7580,8 +7580,15 @@ static float stump_radius(const stump_shape_t *shape, float angle, float y)
 {
 	float c = cosf(angle);
 	float s = sinf(angle);
-	float lump = mushroom_noise(c * 1.3f + 7.0f, s * 1.3f + y * 2.0f, shape->seed) - 0.5f;
-	float ridge = mushroom_noise(c * 4.5f + y * 0.6f + 31.0f, s * 4.5f - y * 0.4f, shape->seed + 1u) - 0.5f;
+	// (lumps and bulges, big and smaller: not a lathe's work)
+	float lump = mushroom_noise(c * 1.1f + 7.0f, s * 1.1f + y * 1.5f, shape->seed) - 0.5f;
+	float bulge = mushroom_noise(c * 2.6f + 17.0f, s * 2.6f + y * 4.0f, shape->seed + 9u) - 0.5f;
+	// (the bark in relief: ridges up it, sharp topped, broken across now
+	// and then; finer roughness on them)
+	float ridge_noise = mushroom_noise(c * 4.5f + y * 0.6f + 31.0f, s * 4.5f - y * 0.4f, shape->seed + 1u);
+	float ridge = 1.0f - fabsf(ridge_noise - 0.5f) * 2.0f;
+	float broken = mushroom_noise(c * 9.0f + 3.0f, s * 9.0f + y * 14.0f, shape->seed + 10u) - 0.5f;
+	float rough = mushroom_noise(c * 20.0f + y * 9.0f, s * 20.0f - y * 7.0f, shape->seed + 11u) - 0.5f;
 	float foot = expf(-fmaxf(y, 0.0f) / (0.12f * shape->height + 0.05f));
 	float ribs = 0.0f;
 
@@ -7591,7 +7598,8 @@ static float stump_radius(const stump_shape_t *shape, float angle, float y)
 
 		ribs += shape->lobe_size[n] * powf(fmaxf(off, 0.0f), 10.0f);
 	}
-	return shape->radius * (1.0f + 0.12f * lump) * (1.0f + shape->furrows * 0.07f * ridge)
+	return shape->radius * (1.0f + 0.2f * lump + 0.08f * bulge)
+		* (1.0f + shape->furrows * (0.06f * ridge * ridge - 0.03f + 0.025f * broken * ridge + 0.012f * rough))
 		* (1.0f + shape->flare * foot * (0.15f + 1.0f * ribs));
 }
 
@@ -7927,10 +7935,15 @@ static void grow_stump(plant_t *plant)
 
 					along[k] += sqrtf(dot(step, step));
 				}
+				// (the moss goes by its thickness: most low down)
+				plant->mesh.plant_extra = 1.0f - 0.5f * smooth_step(0.0f, 0.5f * shape.height + 0.1f, grid[i][k].y);
 				add_vertex(&plant->mesh, grid[i][k], normal, round_way, v3(0.0f, 1.0f, 0.0f), (float)around_repeats * (float)k / (float)STUMP_SIDES,
 					along[k] / plant->bark_meters);
+				// (darker low down: damp, earthy)
+				shade_vertices(&plant->mesh, (uint32_t)plant->mesh.vertex_count - 1u, 1u, 0.6f + 0.4f * smooth_step(-0.02f, 0.18f, grid[i][k].y));
 			}
 		}
+		plant->mesh.plant_extra = 1.0f;
 		grid_triangles(plant, MATERIAL_TRUNK, first, STUMP_RINGS, true);
 	}
 	if (end_place != NULL && sawn)
@@ -7952,7 +7965,7 @@ static void grow_stump(plant_t *plant)
 		// (solid: a thin shell of splinters round a broken core just under
 		// the lowest of its top, the core's face the end's picture; hollow:
 		// the shell its rotten wall, down to a bottom further in)
-		float shell = hollow > 0.0f ? hollow : 0.84f;
+		float shell = hollow > 0.0f ? hollow : 0.76f;
 		float hollow_bottom;
 
 		for (int k = 0; k <= STUMP_SIDES; k++)
@@ -7971,8 +7984,10 @@ static void grow_stump(plant_t *plant)
 				{
 					float angle = 2.0f * PI_F * (float)(k % STUMP_SIDES) / (float)STUMP_SIDES;
 					float y = top[k] - 0.01f + t * (hollow_bottom - top[k] + 0.01f);
+					// (grooves down it along the fibres, torn)
+					float groove = 1.0f - fabsf(mushroom_noise(cosf(angle) * 14.0f + 2.0f, sinf(angle) * 14.0f + y * 1.5f, shape.seed + 12u) - 0.5f) * 2.0f;
 					float r = stump_radius(&shape, angle, y) * shell * (1.0f + (hollow > 0.0f ? 0.25f : 0.06f)
-						* (mushroom_noise(cosf(angle) * 2.0f + y * 3.0f, sinf(angle) * 2.0f, shape.seed + 3u) - 0.5f));
+						* (mushroom_noise(cosf(angle) * 2.0f + y * 3.0f, sinf(angle) * 2.0f, shape.seed + 3u) - 0.5f)) * (1.0f + 0.05f * groove * groove);
 
 					// (rows from the bottom up, as the bark's)
 					inner[inner_rings - i][k] = add(stump_middle(&shape, y), v3(cosf(angle) * r, 0.0f, sinf(angle) * r));
@@ -8007,49 +8022,76 @@ static void grow_stump(plant_t *plant)
 				}
 				grid_triangles(plant, wood_material, first, inner_rings, false);
 			}
-			// The wall across at the top: from the bark's top ring in to
-			// the hollow's
+			// The wall across at the top: the bark's lip first (its own
+			// thickness, broken a little lower than the wood, the bark's
+			// textures), then the wood from it in to the hollow
 			{
-				uint32_t first = (uint32_t)plant->mesh.vertex_count;
+				vec3 lip[STUMP_SIDES + 1];
+				float bark_thickness = fminf(0.025f, shape.radius * 0.08f);
 
-				for (int j = 0; j < 2; j++)
+				for (int k = 0; k <= STUMP_SIDES; k++)
 				{
-					for (int k = 0; k <= STUMP_SIDES; k++)
-					{
-						vec3 point = j == 0 ? grid[STUMP_RINGS][k] : inner[inner_rings][k];
-						vec3 across = sub(inner[inner_rings][k], grid[STUMP_RINGS][k]);
-						vec3 round_way = sub(grid[STUMP_RINGS][k < STUMP_SIDES ? k + 1 : 1], grid[STUMP_RINGS][k > 0 ? k - 1 : STUMP_SIDES - 1]);
-						vec3 normal = cross(across, round_way);
-						float u;
-						float v;
+					vec3 in_way = sub(inner[inner_rings][k], grid[STUMP_RINGS][k]);
+					float in_length = sqrtf(dot(in_way, in_way));
+					float share = in_length > 1e-5f ? fminf(bark_thickness / in_length, 0.45f) : 0.0f;
 
-						if (plant->stump_wood)
-						{
-							u = 2.0f * PI_F * shape.radius * (float)k / (float)STUMP_SIDES / wood_tile;
-							v = (point.y + (float)j * sqrtf(dot(across, across))) / wood_tile;
-						}
-						else
-						{
-							u = wood_place->uv[0] + (wood_place->uv[2] - wood_place->uv[0]) * (float)k / (float)STUMP_SIDES;
-							v = wood_place->uv[1] + (wood_place->uv[3] - wood_place->uv[1]) * 0.25f * (float)j;
-						}
-
-						if (normal.y < 0.0f)
-						{
-							normal = scale(normal, -1.0f);
-						}
-						add_vertex(&plant->mesh, point, normal, round_way, across, u, v);
-					}
+					lip[k] = add(grid[STUMP_RINGS][k], scale(in_way, share));
+					lip[k].y -= 0.006f + 0.006f * hash_unit((uint32_t)k * 747796405u + shape.seed);
 				}
-				for (int k = 0; k < STUMP_SIDES; k++)
+				for (int strip = 0; strip < 2; strip++)
 				{
-					uint32_t a = first + (uint32_t)k;
-					uint32_t b = a + 1;
-					uint32_t c = a + (uint32_t)(STUMP_SIDES + 1);
-					uint32_t d = c + 1;
+					uint32_t first = (uint32_t)plant->mesh.vertex_count;
+					int material = strip == 0 ? MATERIAL_TRUNK : wood_material;
 
-					add_triangle(&plant->mesh, wood_material, a, c, b);
-					add_triangle(&plant->mesh, wood_material, b, c, d);
+					for (int j = 0; j < 2; j++)
+					{
+						for (int k = 0; k <= STUMP_SIDES; k++)
+						{
+							vec3 from = strip == 0 ? grid[STUMP_RINGS][k] : lip[k];
+							vec3 to = strip == 0 ? lip[k] : inner[inner_rings][k];
+							vec3 point = j == 0 ? from : to;
+							vec3 across = sub(to, from);
+							vec3 round_way = sub(grid[STUMP_RINGS][k < STUMP_SIDES ? k + 1 : 1], grid[STUMP_RINGS][k > 0 ? k - 1 : STUMP_SIDES - 1]);
+							vec3 normal = cross(across, round_way);
+							float u;
+							float v;
+
+							if (strip == 0)
+							{
+								u = 2.0f * PI_F * shape.radius * (float)k / (float)STUMP_SIDES / plant->bark_meters;
+								v = (point.y + (float)j * 0.02f) / plant->bark_meters;
+							}
+							else if (plant->stump_wood)
+							{
+								u = 2.0f * PI_F * shape.radius * (float)k / (float)STUMP_SIDES / wood_tile;
+								v = (point.y + (float)j * sqrtf(dot(across, across))) / wood_tile;
+							}
+							else
+							{
+								u = wood_place->uv[0] + (wood_place->uv[2] - wood_place->uv[0]) * (float)k / (float)STUMP_SIDES;
+								v = wood_place->uv[1] + (wood_place->uv[3] - wood_place->uv[1]) * 0.25f * (float)j;
+							}
+							if (dot(normal, normal) < 1e-14f)
+							{
+								normal = v3(0.0f, 1.0f, 0.0f);
+							}
+							if (normal.y < 0.0f)
+							{
+								normal = scale(normal, -1.0f);
+							}
+							add_vertex(&plant->mesh, point, normalized(normal), round_way, across, u, v);
+						}
+					}
+					for (int k = 0; k < STUMP_SIDES; k++)
+					{
+						uint32_t a = first + (uint32_t)k;
+						uint32_t b = a + 1;
+						uint32_t c = a + (uint32_t)(STUMP_SIDES + 1);
+						uint32_t d = c + 1;
+
+						add_triangle(&plant->mesh, material, a, c, b);
+						add_triangle(&plant->mesh, material, b, c, d);
+					}
 				}
 			}
 			// Its bottom (solid: the broken core): rough, of the wood (or the
@@ -8065,39 +8107,77 @@ static void grow_stump(plant_t *plant)
 			}
 		}
 	}
-	// The roots: bark tubes from in its swelling foot out over the ground,
-	// arching a little, down into it at their ends
+	// The roots: flat, wide, half under the ground; out of the ribs at its
+	// foot (starting in them, as thick as they are), wandering out and
+	// thinning, knobbly, down into the ground at their ends
 	for (int n = 0; n < root_count; n++)
 	{
-		branch_t root;
+		const int root_rings = 18;
+		const int root_sides = 12;
 		float size = shape.lobe_size[n];
 		float angle = shape.lobe_angle[n];
 		float length = shape.radius * reach * random_between(0.7f, 1.2f) * size;
-		float thick = shape.radius * 0.3f * size;
+		float thick = shape.radius * 0.42f * size;
+		vec3 centers[18];
+		vec3 ways[18];
+		float widths[18];
+		float heights[18];
+		float along = 0.0f;
+		uint32_t first = (uint32_t)plant->mesh.vertex_count;
+		int around_repeats = (int)fmaxf(roundf(2.0f * PI_F * thick / plant->bark_meters), 1.0f);
 
-		memset(&root, 0, sizeof(root));
-		root.count = 16;
-		for (int i = 0; i < root.count; i++)
+		for (int i = 0; i < root_rings; i++)
 		{
-			float t = (float)i / (float)(root.count - 1);
-			float turn = angle + 0.35f * (mushroom_noise(t * 3.0f, (float)n * 5.0f, shape.seed + 4u) - 0.5f) * t;
-			float out = shape.radius * 0.45f + length * t;
-			float y = thick * 0.75f * powf(1.0f - t, 1.4f) + shape.radius * 0.05f * sinf(PI_F * t) - 0.07f * t * t;
+			float t = (float)i / (float)(root_rings - 1);
+			float turn = angle + 0.45f * (mushroom_noise(t * 2.5f, (float)n * 5.0f, shape.seed + 4u) - 0.5f) * t;
+			float out = shape.radius * 0.35f + length * t;
+			float knob = 1.0f + 0.12f * (mushroom_noise(t * 9.0f + (float)n * 3.0f, 2.0f, shape.seed + 13u) - 0.5f);
 
-			root.points[i] = v3(cosf(turn) * out, y, sinf(turn) * out);
-			root.radii[i] = fmaxf(thick * (1.0f - 0.8f * powf(t, 0.7f)), 0.008f);
+			widths[i] = fmaxf(thick * (1.0f - 0.85f * powf(t, 0.75f)), 0.01f) * knob;
+			heights[i] = widths[i] * (0.55f - 0.15f * t);
+			// (its middle at the ground or a little over it near the trunk,
+			// sinking under it as it goes: half buried)
+			centers[i] = v3(cosf(turn) * out, heights[i] * (0.5f - 1.6f * t) + thick * 0.35f * powf(1.0f - t, 3.0f) - 0.03f * t * t, sinf(turn) * out);
 		}
-		for (int i = 0; i < root.count; i++)
+		for (int i = 0; i < root_rings; i++)
 		{
-			vec3 way = sub(root.points[i < root.count - 1 ? i + 1 : i], root.points[i > 0 ? i - 1 : i]);
+			ways[i] = normalized(sub(centers[i < root_rings - 1 ? i + 1 : i], centers[i > 0 ? i - 1 : i]));
+		}
+		for (int i = 0; i < root_rings; i++)
+		{
+			vec3 side_way = normalized(cross(v3(0.0f, 1.0f, 0.0f), ways[i]));
+			vec3 up_way = normalized(cross(ways[i], side_way));
 
-			root.directions[i] = normalized(way);
 			if (i > 0)
 			{
-				root.length += sqrtf(dot(sub(root.points[i], root.points[i - 1]), sub(root.points[i], root.points[i - 1])));
+				along += sqrtf(dot(sub(centers[i], centers[i - 1]), sub(centers[i], centers[i - 1])));
+			}
+			for (int k = 0; k <= root_sides; k++)
+			{
+				float a = 2.0f * PI_F * (float)k / (float)root_sides;
+				vec3 point = add(centers[i], add(scale(side_way, cosf(a) * widths[i]), scale(up_way, sinf(a) * heights[i])));
+				vec3 normal = normalized(add(scale(side_way, cosf(a) / widths[i]), scale(up_way, sinf(a) / heights[i])));
+				vec3 round_way = add(scale(side_way, -sinf(a)), scale(up_way, cosf(a)));
+
+				plant->mesh.plant_extra = 1.0f;
+				add_vertex(&plant->mesh, point, normal, round_way, ways[i], (float)around_repeats * (float)k / (float)root_sides, along / plant->bark_meters);
+				shade_vertices(&plant->mesh, (uint32_t)plant->mesh.vertex_count - 1u, 1u, 0.6f + 0.4f * smooth_step(-0.02f, 0.12f, point.y));
 			}
 		}
-		add_tube(plant, &root, 16, root.radii[0], MATERIAL_TRUNK);
+		for (int i = 0; i < root_rings - 1; i++)
+		{
+			for (int k = 0; k < root_sides; k++)
+			{
+				uint32_t a = first + (uint32_t)(i * (root_sides + 1) + k);
+				uint32_t b = a + 1;
+				uint32_t c = a + (uint32_t)(root_sides + 1);
+				uint32_t d = c + 1;
+
+				// (round from the side over the top: facing out)
+				add_triangle(&plant->mesh, MATERIAL_TRUNK, a, b, c);
+				add_triangle(&plant->mesh, MATERIAL_TRUNK, b, d, c);
+			}
+		}
 	}
 }
 

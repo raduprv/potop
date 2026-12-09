@@ -6223,8 +6223,8 @@ static bark_point_t dead_bark_sample(float meters, uint32_t seed, float moss_amo
 	// Where the bark has fallen off: long patches up the trunk
 	float bare_patch = stretched_noise(u, v, (int)fmaxf(roundf(meters / 0.08f), 4.0f), (int)fmaxf(roundf(meters / 0.35f), 2.0f), 4, seed + 18u);
 	float bare_shift = 0.2f * (ridge_id - 0.5f) + 0.05f * mottle;
-	float bare = smooth_step(0.2f, 0.25f, bare_patch + bare_shift);
-	float bare_edge = smooth_step(0.15f, 0.2f, bare_patch + bare_shift) * (1.0f - bare);
+	float bare = smooth_step(0.3f, 0.35f, bare_patch + bare_shift);
+	float bare_edge = smooth_step(0.25f, 0.3f, bare_patch + bare_shift) * (1.0f - bare);
 	float split = (1.0f - smooth_step(0.0f, 0.0012f, fabsf(staggered_noise(u, v, (int)fmaxf(roundf(meters / 0.02f), 8.0f),
 		(int)fmaxf(roundf(meters / 0.2f), 4.0f), 2, seed + 19u)))) * bare;
 	// Moss: in the furrows, and spreading over the damp patches
@@ -6237,7 +6237,7 @@ static bark_point_t dead_bark_sample(float meters, uint32_t seed, float moss_amo
 		* smooth_step(0.86f, 0.92f, hash_unit(lichen_cells.cell_x, lichen_cells.cell_y, seed + 23u)) * on_ridge * (1.0f - bare);
 	const float gray[3] = { 0.44f, 0.34f, 0.25f };
 	const float brown[3] = { 0.36f, 0.25f, 0.16f };
-	const float wall[3] = { 0.30f, 0.20f, 0.13f };
+	const float wall[3] = { 0.34f, 0.24f, 0.16f };
 	const float deep[3] = { 0.15f, 0.09f, 0.055f };
 	const float wood[3] = { 0.58f, 0.45f, 0.32f };
 	const float wood_dark[3] = { 0.32f, 0.23f, 0.15f };
@@ -6253,7 +6253,7 @@ static bark_point_t dead_bark_sample(float meters, uint32_t seed, float moss_amo
 		float color = mix_float(sides, face * (1.0f + 0.12f * grit), on_ridge);
 		float bare_wood = wood[k] * (0.85f + 0.25f * fibers) * (1.0f + 0.15f * mottle);
 
-		color = mix_float(color, deep[k], furrow_floor * 0.6f);
+		color = mix_float(color, deep[k], furrow_floor * 0.4f);
 		color *= 1.0f - 0.4f * cross_crack * on_ridge;
 		color = mix_float(color, lichen_color[k] * (0.85f + 0.3f * grit), lichen * 0.55f);
 		// (the bare wood, its edge where the bark broke off darker)
@@ -6306,7 +6306,7 @@ static bool make_bark_dead(const texture_settings_t *settings, field_t *field)
 			}
 		}
 	}
-	shade_hollows(field, (int)fminf(fmaxf(0.006f / pixel_meters, 2.0f), 10.0f), 0.006f, 0.18f);
+	shade_hollows(field, (int)fminf(fmaxf(0.006f / pixel_meters, 2.0f), 10.0f), 0.006f, 0.12f);
 	bake_light(field, settings->baked_light);
 	sharpen_color(field, (int)fminf(fmaxf(0.008f / pixel_meters, 3.0f), 16.0f), 0.45f);
 	sharpen_color(field, 1, 0.8f);
