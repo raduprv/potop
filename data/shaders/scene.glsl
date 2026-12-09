@@ -104,10 +104,20 @@ float gust_sheen_at(vec2 spot)
 }
 
 // The sky a point of the ground sees (sky_occlusion.h): 1 all of it, less
-// in hollows, under trees; seen is the texel (0..1) at the point
+// in hollows, under trees; seen is the texel (0..1) at the point. By the
+// strength (sky_occlusion.x) as a power: 0 none of it, 1 the texel as it
+// is, more a deeper shade, and never all at once to black (a straight line
+// to zero made a hole of every place under a set share of the sky)
 float sky_seen(float seen)
 {
-	return sky_occlusion.y > 0.5 ? max(mix(1.0, seen, sky_occlusion.x), 0.0) : 1.0;
+	return sky_occlusion.y > 0.5 ? pow(clamp(seen, 0.0, 1.0), sky_occlusion.x) : 1.0;
+}
+
+// How hidden from the sky (0 open .. 1 all) a point whose sky_seen is seen
+// is, raw: the strength undone
+float sky_hidden_raw(float seen)
+{
+	return sky_occlusion.x > 0.01 ? 1.0 - pow(clamp(seen, 0.0, 1.0), 1.0 / sky_occlusion.x) : 0.0;
 }
 
 

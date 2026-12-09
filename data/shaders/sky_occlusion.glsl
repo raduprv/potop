@@ -65,11 +65,8 @@ float sky_seen_above(vec2 spot, float above)
 // strength): more moss there
 float sky_hidden_above(vec2 spot, float above)
 {
-	float strength = sky_occlusion.x;
-	float seen = sky_seen_above(spot, above);
-
 	// (sky_seen_above is by the strength: undone)
-	return strength > 0.01 ? clamp((1.0 - seen) / strength, 0.0, 1.0) : 0.0;
+	return sky_hidden_raw(sky_seen_above(spot, above));
 }
 
 #ifndef SKY_OCCLUSION_NO_GROUND
@@ -144,7 +141,7 @@ vec3 object_bounce(vec3 position, vec3 normal, float seen)
 	{
 		return vec3(0.0);
 	}
-	return bounce_light(position, normal, sky_occlusion.x > 0.01 ? clamp((1.0 - seen) / sky_occlusion.x, 0.0, 1.0) : 0.0);
+	return bounce_light(position, normal, sky_hidden_raw(seen));
 }
 #endif
 
@@ -159,7 +156,7 @@ vec4 sky_light_at(vec3 position, float above, vec3 normal)
 		return vec4(0.0, 0.0, 0.0, 1.0);
 	}
 	float seen = sky_seen_above(position.xz, above);
-	float hidden = sky_occlusion.x > 0.01 ? clamp((1.0 - seen) / sky_occlusion.x, 0.0, 1.0) : 0.0;
+	float hidden = sky_hidden_raw(seen);
 
 	return vec4(bounce_light(position, normal, hidden), seen);
 }
