@@ -7640,8 +7640,9 @@ static void grid_triangles(plant_t *plant, int material, uint32_t first, int row
 }
 
 // A disc (a fan of rings) over a ring of points round middle, facing up:
-// its picture place round its middle out to 0.94 of it at the ring
-static void stump_disc(plant_t *plant, vec3 middle, const vec3 *ring, const cell_place_t *place, vec3 normal)
+// its picture place round its middle out to reach of it at the ring (0.94:
+// the end's bark at its rim; less, only the wood inside it)
+static void stump_disc(plant_t *plant, vec3 middle, const vec3 *ring, const cell_place_t *place, vec3 normal, float reach)
 {
 	const float shares[3] = { 0.34f, 0.67f, 1.0f };
 	uint32_t center;
@@ -7659,7 +7660,7 @@ static void stump_disc(plant_t *plant, vec3 middle, const vec3 *ring, const cell
 			float angle = 2.0f * PI_F * (float)k / (float)STUMP_SIDES;
 			vec3 point = add(middle, scale(sub(ring[k], middle), shares[j]));
 
-			place_round(place, 0.94f * shares[j] * cosf(angle), 0.94f * shares[j] * sinf(angle), &u, &v);
+			place_round(place, reach * shares[j] * cosf(angle), reach * shares[j] * sinf(angle), &u, &v);
 			add_vertex(&plant->mesh, point, normal, v3(1.0f, 0.0f, 0.0f), v3(0.0f, 0.0f, 1.0f), u, v);
 		}
 	}
@@ -7816,14 +7817,23 @@ static void grow_stump(plant_t *plant)
 		vec3 middle = stump_middle(&shape, shape.height);
 		vec3 normal = normalized(v3(-slant * cosf(slant_turn), 1.0f, -slant * sinf(slant_turn)));
 
-		stump_disc(plant, middle, grid[STUMP_RINGS], end_place, normal);
+		stump_disc(plant, middle, grid[STUMP_RINGS], end_place, normal, 0.94f);
 	}
 	else if (wood_place != NULL && !sawn)
 	{
 		const int inner_rings = 8;
-		float hollow_bottom = shape.height * random_between(0.15f, 0.35f);
+		float lowest = shape.height;
+		// (solid: a thin shell of splinters round a broken core just under
+		// the lowest of its top, the core's face the end's picture; hollow:
+		// the shell its rotten wall, down to a bottom further in)
+		float shell = hollow > 0.0f ? hollow : 0.84f;
+		float hollow_bottom;
 
-		if (hollow > 0.0f)
+		for (int k = 0; k <= STUMP_SIDES; k++)
+		{
+			lowest = fminf(lowest, top[k]);
+		}
+		hollow_bottom = hollow > 0.0f ? shape.height * random_between(0.15f, 0.35f) : lowest - 0.015f;
 		{
 			// The hollow: its wall down from the top's ring (a little in
 			// from the bark: the wall's thickness) to its bottom
@@ -7835,7 +7845,8 @@ static void grow_stump(plant_t *plant)
 				{
 					float angle = 2.0f * PI_F * (float)(k % STUMP_SIDES) / (float)STUMP_SIDES;
 					float y = top[k] - 0.01f + t * (hollow_bottom - top[k] + 0.01f);
-					float r = shape.radius * hollow * (1.0f + 0.25f * (mushroom_noise(cosf(angle) * 2.0f + y * 3.0f, sinf(angle) * 2.0f, shape.seed + 3u) - 0.5f));
+					float r = stump_radius(&shape, angle, y) * shell * (1.0f + (hollow > 0.0f ? 0.25f : 0.06f)
+						* (mushroom_noise(cosf(angle) * 2.0f + y * 3.0f, sinf(angle) * 2.0f, shape.seed + 3u) - 0.5f));
 
 					// (rows from the bottom up, as the bark's)
 					inner[inner_rings - i][k] = add(stump_middle(&shape, y), v3(cosf(angle) * r, 0.0f, sinf(angle) * r));
@@ -7872,7 +7883,7 @@ static void grow_stump(plant_t *plant)
 						vec3 round_way = sub(grid[STUMP_RINGS][k < STUMP_SIDES ? k + 1 : 1], grid[STUMP_RINGS][k > 0 ? k - 1 : STUMP_SIDES - 1]);
 						vec3 normal = cross(across, round_way);
 						float u = wood_place->uv[0] + (wood_place->uv[2] - wood_place->uv[0]) * (float)k / (float)STUMP_SIDES;
-						float v = wood_place->uv[1] + (wood_place->uv[3] - wood_place->uv[1]) * 0.08f * (float)j;
+						float v = wood_place->uv[1] + (wood_place->uv[3] - wood_place->uv[1]) * 0.25f * (float)j;
 
 						if (normal.y < 0.0f)
 						{
@@ -7888,28 +7899,15 @@ static void grow_stump(plant_t *plant)
 					uint32_t c = a + (uint32_t)(STUMP_SIDES + 1);
 					uint32_t d = c + 1;
 
-					add_triangle(&plant->mesh, MATERIAL_FRUIT, a, b, c);
-					add_triangle(&plant->mesh, MATERIAL_FRUIT, b, d, c);
+					add_triangle(&plant->mesh, MATERIAL_FRUIT, a, c, b);
+					add_triangle(&plant->mesh, MATERIAL_FRUIT, b, c, d);
 				}
 			}
 			// Its rotten bottom
 			if (end_place != NULL)
 			{
-				stump_disc(plant, stump_middle(&shape, hollow_bottom), inner[0], end_place, v3(0.0f, 1.0f, 0.0f));
+				stump_disc(plant, stump_middle(&shape, hollow_bottom), inner[0], end_place, v3(0.0f, 1.0f, 0.0f), 0.84f * shell);
 			}
-		}
-		else
-		{
-			// Solid: broken across, lower in its middle
-			float lowest = shape.height;
-			vec3 ring[STUMP_SIDES + 1];
-
-			for (int k = 0; k <= STUMP_SIDES; k++)
-			{
-				lowest = fminf(lowest, top[k]);
-				ring[k] = grid[STUMP_RINGS][k];
-			}
-			stump_disc(plant, stump_middle(&shape, lowest * 0.92f), ring, wood_place, v3(0.0f, 1.0f, 0.0f));
 		}
 	}
 	// The roots: bark tubes from in its swelling foot out over the ground,
