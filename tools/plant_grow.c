@@ -8028,6 +8028,18 @@ static void grow_stump(plant_t *plant)
 			{
 				vec3 lip[STUMP_SIDES + 1];
 				float bark_thickness = fminf(0.025f, shape.radius * 0.08f);
+				// (the picture along the break by how far along it, up and
+				// down the splinters' sides too, and across it by the wall's
+				// width: never stretched where it runs steep)
+				float ring_length[STUMP_SIDES + 1];
+
+				ring_length[0] = 0.0f;
+				for (int k = 1; k <= STUMP_SIDES; k++)
+				{
+					vec3 step = sub(grid[STUMP_RINGS][k], grid[STUMP_RINGS][k - 1]);
+
+					ring_length[k] = ring_length[k - 1] + sqrtf(dot(step, step));
+				}
 
 				for (int k = 0; k <= STUMP_SIDES; k++)
 				{
@@ -8056,15 +8068,13 @@ static void grow_stump(plant_t *plant)
 							float u;
 							float v;
 
-							if (strip == 0)
+							if (strip == 0 || plant->stump_wood)
 							{
-								u = 2.0f * PI_F * shape.radius * (float)k / (float)STUMP_SIDES / plant->bark_meters;
-								v = (point.y + (float)j * 0.02f) / plant->bark_meters;
-							}
-							else if (plant->stump_wood)
-							{
-								u = 2.0f * PI_F * shape.radius * (float)k / (float)STUMP_SIDES / wood_tile;
-								v = (point.y + (float)j * sqrtf(dot(across, across))) / wood_tile;
+								float tile = strip == 0 ? plant->bark_meters : wood_tile;
+								float width = (float)j * sqrtf(dot(across, across));
+
+								u = ring_length[k] / tile;
+								v = ((float)strip * 0.37f + width) / tile;
 							}
 							else
 							{
