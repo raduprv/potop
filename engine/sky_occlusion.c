@@ -216,13 +216,6 @@ static int view_size_for(const terrain_t *terrain, const render_settings_t *sett
 	return clamp_int((int)SDL_ceilf(extent / SDL_max(settings->sky_occlusion_texel_meters, 0.05f)), 256, LARGEST_VIEW);
 }
 
-float sky_occlusion_bake_lift(const terrain_t *terrain, const render_settings_t *settings)
-{
-	float extent = (float)terrain->size * terrain->cell_size_meters;
-
-	return 1.5f * extent / (float)view_size_for(terrain, settings) + 0.05f;
-}
-
 static bool start_working(sky_occlusion_t *occlusion, const terrain_t *terrain, const render_settings_t *settings)
 {
 	float extent = (float)terrain->size * terrain->cell_size_meters;

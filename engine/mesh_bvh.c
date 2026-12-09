@@ -205,6 +205,60 @@ size_t mesh_bvh_bytes(const mesh_bvh_t *bvh)
 	return bvh->nodes == NULL ? 0 : sizeof(mesh_bvh_node_t) * (size_t)bvh->node_count + sizeof(uint32_t) * (size_t)bvh->triangle_count;
 }
 
+// The nodes as built (a node's two children one after the other, anywhere)
+// put into the list a ray goes along: each node followed by all that is
+// under it, its first child first. A node with children then keeps, in
+// first_index, the node after all that is under it: where a ray that
+// misses its box goes on. False if out of memory
+static bool nodes_into_list(mesh_bvh_t *bvh)
+{
+	mesh_bvh_node_t *list = SDL_malloc(sizeof(mesh_bvh_node_t) * (size_t)bvh->node_count);
+	uint32_t *sizes = SDL_malloc(sizeof(uint32_t) * (size_t)bvh->node_count);
+	uint32_t waiting[MESH_BVH_DEPTH_LIMIT + 1];
+	int waiting_count = 0;
+	int listed = 0;
+
+	if (list == NULL || sizes == NULL)
+	{
+		SDL_free(list);
+		SDL_free(sizes);
+		return false;
+	}
+	waiting[waiting_count++] = 0;
+	while (waiting_count > 0)
+	{
+		const mesh_bvh_node_t *node = &bvh->nodes[waiting[--waiting_count]];
+
+		list[listed++] = *node;
+		if (node->triangle_count == 0)
+		{
+			// (the second waits while the first and all under it are listed)
+			waiting[waiting_count++] = node->first_index + 1;
+			waiting[waiting_count++] = node->first_index;
+		}
+	}
+	// How many nodes each has under it, itself counted: from the end back,
+	// the children's being known by then
+	for (int i = bvh->node_count - 1; i >= 0; i--)
+	{
+		if (list[i].triangle_count > 0)
+		{
+			sizes[i] = 1;
+		}
+		else
+		{
+			uint32_t first_size = sizes[i + 1];
+
+			sizes[i] = 1 + first_size + sizes[(uint32_t)i + 1 + first_size];
+			list[i].first_index = (uint32_t)i + sizes[i];
+		}
+	}
+	SDL_free(sizes);
+	SDL_free(bvh->nodes);
+	bvh->nodes = list;
+	return true;
+}
+
 bool mesh_bvh_build(mesh_bvh_t *bvh, const float *positions, const uint32_t *indices, int triangle_count)
 {
 	// (a task a level waits while its sibling's side is built: two a level
@@ -213,7 +267,6 @@ bool mesh_bvh_build(mesh_bvh_t *bvh, const float *positions, const uint32_t *ind
 	int task_count = 0;
 	float *boxes;
 	float *middles;
-	mesh_bvh_node_t *shrunk;
 
 	mesh_bvh_destroy(bvh);
 	if (triangle_count < 1 || positions == NULL || indices == NULL)
@@ -279,10 +332,10 @@ bool mesh_bvh_build(mesh_bvh_t *bvh, const float *positions, const uint32_t *ind
 	}
 	SDL_free(boxes);
 	SDL_free(middles);
-	shrunk = SDL_realloc(bvh->nodes, sizeof(mesh_bvh_node_t) * (size_t)bvh->node_count);
-	if (shrunk != NULL)
+	if (!nodes_into_list(bvh))
 	{
-		bvh->nodes = shrunk;
+		mesh_bvh_destroy(bvh);
+		return false;
 	}
 	return true;
 }
@@ -353,100 +406,127 @@ static float ray_triangle(const float *a, const float *b, const float *c, vec3_t
 	return t > 0.0f && t < far ? t : -1.0f;
 }
 
-float mesh_bvh_ray(const mesh_bvh_t *bvh, const float *positions, const uint32_t *indices, vec3_t origin, vec3_t direction, float far,
-	int *triangle_out)
+// What a ray is, as the nodes' boxes are tried against it
+typedef struct
 {
-	// The nodes left for later (the farther of two children), with where
-	// the ray enters each: one hit nearer than that by then is not looked at
-	uint32_t waiting[MESH_BVH_DEPTH_LIMIT];
-	float waiting_entries[MESH_BVH_DEPTH_LIMIT];
-	int waiting_count = 0;
-	const float o[3] = { origin.x, origin.y, origin.z };
-	const float d[3] = { direction.x, direction.y, direction.z };
+	float origin[3];
 	float inverse[3];
 	bool parallel[3];
+} ray_slabs_t;
+
+static ray_slabs_t ray_slabs(vec3_t origin, vec3_t direction)
+{
+	const float d[3] = { direction.x, direction.y, direction.z };
+	ray_slabs_t slabs = { { origin.x, origin.y, origin.z }, { 0.0f, 0.0f, 0.0f }, { false, false, false } };
+
+	for (int axis = 0; axis < 3; axis++)
+	{
+		slabs.parallel[axis] = SDL_fabsf(d[axis]) < 1e-9f;
+		slabs.inverse[axis] = slabs.parallel[axis] ? 0.0f : 1.0f / d[axis];
+	}
+	return slabs;
+}
+
+// The three walks below go along the list the same way: a node whose box
+// the ray misses is left for the one after all that is under it
+// (first_index), any other for the next; a leaf's triangles are tried on
+// the way. No stack: a shader walks it as it is
+
+float mesh_bvh_ray(const mesh_bvh_t *bvh, const float *positions, const uint32_t *indices, vec3_t origin, vec3_t direction, float far,
+	uint32_t triangle_limit, int *triangle_out)
+{
+	ray_slabs_t slabs = ray_slabs(origin, direction);
 	float nearest = far;
 	int nearest_triangle = -1;
 	uint32_t at = 0;
 
-	if (bvh->nodes == NULL)
-	{
-		return -1.0f;
-	}
-	for (int axis = 0; axis < 3; axis++)
-	{
-		parallel[axis] = SDL_fabsf(d[axis]) < 1e-9f;
-		inverse[axis] = parallel[axis] ? 0.0f : 1.0f / d[axis];
-	}
-	if (node_entry(&bvh->nodes[0], o, inverse, parallel, nearest) < 0.0f)
-	{
-		return -1.0f;
-	}
-	for (;;)
+	while (bvh->nodes != NULL && at < (uint32_t)bvh->node_count)
 	{
 		const mesh_bvh_node_t *node = &bvh->nodes[at];
 
-		if (node->triangle_count > 0)
+		if (node_entry(node, slabs.origin, slabs.inverse, slabs.parallel, nearest) < 0.0f)
 		{
-			for (uint32_t i = 0; i < node->triangle_count; i++)
-			{
-				uint32_t triangle = bvh->triangle_order[node->first_index + i];
-				const uint32_t *corners = &indices[(size_t)triangle * 3];
-				float t = ray_triangle(&positions[(size_t)corners[0] * 3], &positions[(size_t)corners[1] * 3],
-					&positions[(size_t)corners[2] * 3], origin, direction, nearest);
+			at = node->triangle_count > 0 ? at + 1 : node->first_index;
+			continue;
+		}
+		for (uint32_t i = 0; i < node->triangle_count; i++)
+		{
+			uint32_t triangle = bvh->triangle_order[node->first_index + i];
+			const uint32_t *corners = &indices[(size_t)triangle * 3];
+			float t;
 
-				if (t >= 0.0f)
+			if (triangle >= triangle_limit)
+			{
+				continue;
+			}
+			t = ray_triangle(&positions[(size_t)corners[0] * 3], &positions[(size_t)corners[1] * 3], &positions[(size_t)corners[2] * 3],
+				origin, direction, nearest);
+			if (t >= 0.0f)
+			{
+				nearest = t;
+				nearest_triangle = (int)triangle;
+			}
+		}
+		at++;
+	}
+	if (triangle_out != NULL)
+	{
+		*triangle_out = nearest_triangle;
+	}
+	return nearest_triangle >= 0 ? nearest : -1.0f;
+}
+
+int mesh_bvh_ray_crossings(const mesh_bvh_t *bvh, const float *positions, const uint32_t *indices, vec3_t origin, vec3_t direction, float far,
+	uint32_t triangle_limit, float *nearest_out, int *nearest_triangle_out)
+{
+	ray_slabs_t slabs = ray_slabs(origin, direction);
+	float nearest = far;
+	int nearest_triangle = -1;
+	int crossings = 0;
+	uint32_t at = 0;
+
+	while (bvh->nodes != NULL && at < (uint32_t)bvh->node_count)
+	{
+		const mesh_bvh_node_t *node = &bvh->nodes[at];
+
+		if (node_entry(node, slabs.origin, slabs.inverse, slabs.parallel, far) < 0.0f)
+		{
+			at = node->triangle_count > 0 ? at + 1 : node->first_index;
+			continue;
+		}
+		for (uint32_t i = 0; i < node->triangle_count; i++)
+		{
+			uint32_t triangle = bvh->triangle_order[node->first_index + i];
+			const uint32_t *corners = &indices[(size_t)triangle * 3];
+			float t;
+
+			if (triangle >= triangle_limit)
+			{
+				continue;
+			}
+			t = ray_triangle(&positions[(size_t)corners[0] * 3], &positions[(size_t)corners[1] * 3], &positions[(size_t)corners[2] * 3],
+				origin, direction, far);
+			if (t >= 0.0f)
+			{
+				crossings++;
+				if (t < nearest)
 				{
 					nearest = t;
 					nearest_triangle = (int)triangle;
 				}
 			}
 		}
-		else
-		{
-			uint32_t first = node->first_index;
-			float entry_first = node_entry(&bvh->nodes[first], o, inverse, parallel, nearest);
-			float entry_second = node_entry(&bvh->nodes[first + 1], o, inverse, parallel, nearest);
-
-			if (entry_first >= 0.0f && entry_second >= 0.0f)
-			{
-				// The nearer one now, the other waits
-				bool first_nearer = entry_first <= entry_second;
-
-				if (waiting_count < MESH_BVH_DEPTH_LIMIT)
-				{
-					waiting[waiting_count] = first_nearer ? first + 1 : first;
-					waiting_entries[waiting_count] = first_nearer ? entry_second : entry_first;
-					waiting_count++;
-				}
-				at = first_nearer ? first : first + 1;
-				continue;
-			}
-			if (entry_first >= 0.0f || entry_second >= 0.0f)
-			{
-				at = entry_first >= 0.0f ? first : first + 1;
-				continue;
-			}
-		}
-		// Done with this one: the next that waits and is still in reach
-		for (;;)
-		{
-			if (waiting_count == 0)
-			{
-				if (triangle_out != NULL)
-				{
-					*triangle_out = nearest_triangle;
-				}
-				return nearest_triangle >= 0 ? nearest : -1.0f;
-			}
-			waiting_count--;
-			if (waiting_entries[waiting_count] <= nearest)
-			{
-				at = waiting[waiting_count];
-				break;
-			}
-		}
+		at++;
 	}
+	if (nearest_out != NULL)
+	{
+		*nearest_out = nearest_triangle >= 0 ? nearest : -1.0f;
+	}
+	if (nearest_triangle_out != NULL)
+	{
+		*nearest_triangle_out = nearest_triangle;
+	}
+	return crossings;
 }
 
 bool mesh_bvh_ray_blocked(const mesh_bvh_t *bvh, const float *positions, const uint32_t *indices, vec3_t origin, vec3_t direction, float far,
@@ -454,77 +534,42 @@ bool mesh_bvh_ray_blocked(const mesh_bvh_t *bvh, const float *positions, const u
 {
 	// (of 2 to the 24th: a triangle's hashed number under it is in the way)
 	uint32_t rest_threshold = (uint32_t)(SDL_clamp(rest_chance, 0.0f, 1.0f) * 16777216.0f);
-	uint32_t waiting[MESH_BVH_DEPTH_LIMIT];
-	int waiting_count = 0;
-	const float o[3] = { origin.x, origin.y, origin.z };
-	const float d[3] = { direction.x, direction.y, direction.z };
-	float inverse[3];
-	bool parallel[3];
+	ray_slabs_t slabs = ray_slabs(origin, direction);
 	uint32_t at = 0;
 
-	if (bvh->nodes == NULL)
-	{
-		return false;
-	}
-	for (int axis = 0; axis < 3; axis++)
-	{
-		parallel[axis] = SDL_fabsf(d[axis]) < 1e-9f;
-		inverse[axis] = parallel[axis] ? 0.0f : 1.0f / d[axis];
-	}
-	if (node_entry(&bvh->nodes[0], o, inverse, parallel, far) < 0.0f)
-	{
-		return false;
-	}
-	for (;;)
+	while (bvh->nodes != NULL && at < (uint32_t)bvh->node_count)
 	{
 		const mesh_bvh_node_t *node = &bvh->nodes[at];
 
-		if (node->triangle_count > 0)
+		if (node_entry(node, slabs.origin, slabs.inverse, slabs.parallel, far) < 0.0f)
 		{
-			for (uint32_t i = 0; i < node->triangle_count; i++)
+			at = node->triangle_count > 0 ? at + 1 : node->first_index;
+			continue;
+		}
+		for (uint32_t i = 0; i < node->triangle_count; i++)
+		{
+			uint32_t triangle = bvh->triangle_order[node->first_index + i];
+			const uint32_t *corners = &indices[(size_t)triangle * 3];
+
+			if (triangle >= solid_triangles)
 			{
-				uint32_t triangle = bvh->triangle_order[node->first_index + i];
-				const uint32_t *corners = &indices[(size_t)triangle * 3];
+				uint32_t hashed = (triangle * 0x9E3779B1u) ^ (seed * 0x85EBCA6Bu);
 
-				if (triangle >= solid_triangles)
+				hashed ^= hashed >> 15;
+				hashed *= 0x2C1B3C6Du;
+				hashed ^= hashed >> 12;
+				if ((hashed >> 8) >= rest_threshold)
 				{
-					uint32_t hashed = (triangle * 0x9E3779B1u) ^ (seed * 0x85EBCA6Bu);
-
-					hashed ^= hashed >> 15;
-					hashed *= 0x2C1B3C6Du;
-					hashed ^= hashed >> 12;
-					if ((hashed >> 8) >= rest_threshold)
-					{
-						continue;
-					}
-				}
-				if (ray_triangle(&positions[(size_t)corners[0] * 3], &positions[(size_t)corners[1] * 3], &positions[(size_t)corners[2] * 3],
-					origin, direction, far) >= 0.0f)
-				{
-					return true;
+					continue;
 				}
 			}
-		}
-		else
-		{
-			uint32_t first = node->first_index;
-			bool through_first = node_entry(&bvh->nodes[first], o, inverse, parallel, far) >= 0.0f;
-			bool through_second = node_entry(&bvh->nodes[first + 1], o, inverse, parallel, far) >= 0.0f;
-
-			if (through_first && through_second && waiting_count < MESH_BVH_DEPTH_LIMIT)
+			if (ray_triangle(&positions[(size_t)corners[0] * 3], &positions[(size_t)corners[1] * 3], &positions[(size_t)corners[2] * 3],
+				origin, direction, far) >= 0.0f)
 			{
-				waiting[waiting_count++] = first + 1;
-			}
-			if (through_first || through_second)
-			{
-				at = through_first ? first : first + 1;
-				continue;
+				return true;
 			}
 		}
-		if (waiting_count == 0)
-		{
-			return false;
-		}
-		at = waiting[--waiting_count];
+		at++;
 	}
+	return false;
 }

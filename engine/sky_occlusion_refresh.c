@@ -10,6 +10,11 @@
 
 // The largest square (half its side, meters): past it the whole is baked
 #define REFRESH_LARGEST_HALF_SIDE_METERS 128.0f
+// How far off the surface it is on a ray starts (m): just clear of it
+#define REFRESH_LIFT_METERS 0.05f
+// A point inside a solid thing is taken up out of it; inside another
+// there, out of that one too, this many times at most
+#define REFRESH_RISES 4
 // The grid the objects round the square are sorted into (meters a cell)
 #define REFRESH_GRID_CELL_METERS 8.0f
 // The terrain's ray: its first steps (in cells), and how much longer each
@@ -49,7 +54,6 @@ struct sky_occlusion_refresh
 	float directions[SKY_OCCLUSION_MOST_DIRECTIONS][4];
 	int direction_count;
 	float ray_meters;
-	float lift;                    // how far off the ground a ray starts: the bake's (sky_occlusion_bake_lift)
 	float leaf_chance;             // how often a leaf card in a ray's way stops it (render.sky_occlusion_refresh_leaf)
 	int thread_count;
 	int map_size;
@@ -200,6 +204,84 @@ static bool objects_block(const struct sky_occlusion_refresh *refresh, vec3_t or
 	return false;
 }
 
+// A point inside a solid thing (a rock, a boulder, a thick wall: under its
+// skin, where no light comes and nothing is seen) taken straight up to
+// where it comes out of it, with the surface's normal there: the thing is
+// lit as its top is, not as the dark inside it. Inside is told by a ray
+// straight up going through an odd number of the thing's solid triangles;
+// under a branch or a ceiling (two skins, or none closed) it is an even
+// number and the point stays. Returns whether it was moved
+static bool rise_out(const struct sky_occlusion_refresh *refresh, vec3_t *point, vec3_t *normal)
+{
+	const vec3_t up = vec3_make(0.0f, 1.0f, 0.0f);
+	bool moved = false;
+
+	for (int rise = 0; rise < REFRESH_RISES; rise++)
+	{
+		int cell_x = (int)SDL_floorf((point->x - refresh->grid_x) / REFRESH_GRID_CELL_METERS);
+		int cell_z = (int)SDL_floorf((point->z - refresh->grid_z) / REFRESH_GRID_CELL_METERS);
+		float nearest = -1.0f;
+		vec3_t nearest_normal = up;
+		int c;
+
+		if (cell_x < 0 || cell_z < 0 || cell_x >= refresh->grid_columns || cell_z >= refresh->grid_rows)
+		{
+			break;
+		}
+		c = cell_z * refresh->grid_columns + cell_x;
+		for (int i = refresh->grid_first[c]; i < refresh->grid_first[c + 1]; i++)
+		{
+			const refresh_object_t *object = &refresh->objects[refresh->grid_items[i]];
+			float across_x = object->middle[0] - point->x;
+			float across_z = object->middle[2] - point->z;
+			vec3_t from_place;
+			vec3_t local_up;
+			const uint32_t *corners;
+			const float *a;
+			const float *b;
+			const float *e;
+			vec3_t surface;
+			float out = -1.0f;
+			int triangle = -1;
+
+			if (object->solid_triangles == 0 || across_x * across_x + across_z * across_z > object->radius * object->radius
+				|| point->y > object->middle[1] + object->radius)
+			{
+				continue;
+			}
+			from_place = vec3_make(point->x - object->place[0], point->y - object->place[1], point->z - object->place[2]);
+			local_up = vec3_scale(turn_back(object->rotation, up), object->inverse_scale);
+			if (mesh_bvh_ray_crossings(&object->bvh, object->positions, object->indices,
+				vec3_scale(turn_back(object->rotation, from_place), object->inverse_scale), local_up, 2.0f * object->radius,
+				object->solid_triangles, &out, &triangle) % 2 == 0 || triangle < 0 || (nearest >= 0.0f && out >= nearest))
+			{
+				continue;
+			}
+			nearest = out;
+			// (the triangle's normal, whichever way it is wound, turned up)
+			corners = &object->indices[(size_t)triangle * 3];
+			a = &object->positions[(size_t)corners[0] * 3];
+			b = &object->positions[(size_t)corners[1] * 3];
+			e = &object->positions[(size_t)corners[2] * 3];
+			surface = turn(object->rotation, vec3_cross(vec3_make(b[0] - a[0], b[1] - a[1], b[2] - a[2]), vec3_make(e[0] - a[0], e[1] - a[1], e[2] - a[2])));
+			nearest_normal = vec3_length(surface) > 1e-12f ? vec3_normalize(surface) : up;
+			if (nearest_normal.y < 0.0f)
+			{
+				nearest_normal = vec3_scale(nearest_normal, -1.0f);
+			}
+		}
+		if (nearest < 0.0f)
+		{
+			break;
+		}
+		// (a little past the skin: the next look does not find it again)
+		point->y += nearest + 0.01f;
+		*normal = nearest_normal;
+		moved = true;
+	}
+	return moved;
+}
+
 // Whether the terrain is in the long ray's way: marched over its heights,
 // in steps that grow, until it is above all of it or off the map
 static bool terrain_blocks(const struct sky_occlusion_refresh *refresh, vec3_t origin, vec3_t direction)
@@ -242,24 +324,22 @@ static void ground_row(struct sky_occlusion_refresh *refresh, int row, int *look
 			terrain_sample_height_meters(refresh->terrain, x - cell, z) - terrain_sample_height_meters(refresh->terrain, x + cell, z), 2.0f * cell,
 			terrain_sample_height_meters(refresh->terrain, x, z - cell) - terrain_sample_height_meters(refresh->terrain, x, z + cell)));
 		vec3_t point = vec3_make(x, height, z);
+		vec3_t origin;
 		float seen = 0.0f;
 		float all = 0.0f;
 
+		// (under a rock's skin: lit as the rock's top is)
+		rise_out(refresh, &point, &normal);
+		origin = vec3_add(point, vec3_scale(normal, REFRESH_LIFT_METERS));
 		for (int k = 0; k < refresh->direction_count; k++)
 		{
 			vec3_t direction = vec3_make(refresh->directions[k][0], refresh->directions[k][1], refresh->directions[k][2]);
 			float facing = vec3_dot(direction, normal);
-			vec3_t origin;
-			float grazing;
 
 			if (facing <= 0.0f)
 			{
 				continue;
 			}
-			// (off the ground as the bake's accumulate shader has it: more
-			// the more the direction grazes the ground)
-			grazing = SDL_min(SDL_sqrtf(SDL_max(1.0f - facing * facing, 0.0f)) / SDL_max(facing, 0.05f), 8.0f);
-			origin = vec3_add(point, vec3_scale(normal, refresh->lift * (1.0f + grazing)));
 			all += facing;
 			(*ray)++;
 			if (!objects_block(refresh, origin, direction, looked, *ray) && !terrain_blocks(refresh, origin, direction))
@@ -289,9 +369,16 @@ static void layer_row(struct sky_occlusion_refresh *refresh, int row, int *looke
 
 		for (int layer = 0; layer < SKY_OCCLUSION_LAYERS; layer++)
 		{
-			vec3_t origin = vec3_make(x, ground + sky_occlusion_layer_heights[layer] + refresh->lift, z);
+			vec3_t origin = vec3_make(x, ground + sky_occlusion_layer_heights[layer], z);
+			vec3_t surface = vec3_make(0.0f, 1.0f, 0.0f);
 			float seen = 0.0f;
 			float all = 0.0f;
+
+			// (a layer's point inside a rock or a wall: the same)
+			if (rise_out(refresh, &origin, &surface))
+			{
+				origin.y += REFRESH_LIFT_METERS;
+			}
 
 			for (int k = 0; k < refresh->direction_count; k++)
 			{
@@ -587,7 +674,6 @@ bool sky_occlusion_refresh_start(sky_occlusion_t *occlusion, const terrain_t *te
 	refresh->direction_count = sky_occlusion_make_directions(refresh->directions, settings->sky_occlusion_directions,
 		settings->sky_occlusion_lowest_degrees);
 	refresh->ray_meters = SDL_clamp(settings->sky_occlusion_refresh_meters, 1.0f, 200.0f);
-	refresh->lift = sky_occlusion_bake_lift(terrain, settings);
 	refresh->leaf_chance = SDL_clamp(settings->sky_occlusion_refresh_leaf, 0.0f, 1.0f);
 	refresh->thread_count = SDL_clamp(SDL_GetNumLogicalCPUCores() / 2, 1, 8);
 	refresh->map_size = occlusion->map_size;

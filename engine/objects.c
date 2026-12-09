@@ -7213,7 +7213,7 @@ static float ray_triangles(const object_model_t *model, vec3_t origin, vec3_t di
 
 	if (model->bvh.nodes != NULL)
 	{
-		return mesh_bvh_ray(&model->bvh, model->collision_positions, model->collision_indices, origin, direction, far, NULL);
+		return mesh_bvh_ray(&model->bvh, model->collision_positions, model->collision_indices, origin, direction, far, SDL_MAX_UINT32, NULL);
 	}
 	// No tree (no memory for it): each triangle
 	for (int i = 0; i + 2 < model->pick_index_count; i += 3)
