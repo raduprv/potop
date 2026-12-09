@@ -605,6 +605,8 @@ static bool gather_objects(struct sky_occlusion_refresh *refresh, const objects_
 			mesh_bvh_veil_t *veil;
 			float strongest = SDL_max(material->ray_colour[0], SDL_max(material->ray_colour[1], material->ray_colour[2]));
 			bool tell = told_count < REFRESH_LEAVES_TOLD;
+			// (a plant: its pobj says so, or its type sways in the wind)
+			bool leafy = material->plant || objects->types.types[instance->type].sway_meters > 0.0f;
 
 			if (material->ray_triangle_count <= 0 || !material->alpha_tested)
 			{
@@ -615,8 +617,11 @@ static bool gather_objects(struct sky_occlusion_refresh *refresh, const objects_
 			veil->triangle_count = (uint32_t)material->ray_triangle_count;
 			for (int k = 0; k < 3; k++)
 			{
+				// (only a plant's is leaf: a windmill's lattice, a window's
+				// grate are cut out too, and what is there of them is wood
+				// or iron, which stops the light)
 				veil->passes[k] = (1.0f - material->ray_cover)
-					+ material->ray_cover * refresh->leaf_light * (strongest > 1e-4f ? material->ray_colour[k] / strongest : 1.0f);
+					+ (leafy ? material->ray_cover * refresh->leaf_light * (strongest > 1e-4f ? material->ray_colour[k] / strongest : 1.0f) : 0.0f);
 			}
 			for (int k = 0; k < told_count; k++)
 			{
@@ -625,8 +630,8 @@ static bool gather_objects(struct sky_occlusion_refresh *refresh, const objects_
 			if (tell)
 			{
 				told[told_count++] = model_index * OBJECT_MODEL_MAX_MATERIALS + m;
-				SDL_Log("Sky occlusion: leaves of %s (material %d, its picture from %.2f %.2f to %.2f %.2f): %.0f%% of a card is leaf, its colour "
-					"%.2f %.2f %.2f; a card lets %.2f %.2f %.2f through", model->name, m, (double)material->ray_uv_minimum[0],
+				SDL_Log("Sky occlusion: %s of %s (material %d, its picture from %.2f %.2f to %.2f %.2f): %.0f%% of a card is there, its colour "
+					"%.2f %.2f %.2f; a card lets %.2f %.2f %.2f through", leafy ? "leaves" : "cut out parts", model->name, m, (double)material->ray_uv_minimum[0],
 					(double)material->ray_uv_minimum[1], (double)material->ray_uv_maximum[0], (double)material->ray_uv_maximum[1],
 					(double)(material->ray_cover * 100.0f), (double)material->ray_colour[0], (double)material->ray_colour[1],
 					(double)material->ray_colour[2], (double)veil->passes[0], (double)veil->passes[1], (double)veil->passes[2]);
