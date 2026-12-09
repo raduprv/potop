@@ -625,8 +625,10 @@ static bool gather_objects(struct sky_occlusion_refresh *refresh, const objects_
 			if (tell)
 			{
 				told[told_count++] = model_index * OBJECT_MODEL_MAX_MATERIALS + m;
-				SDL_Log("Sky occlusion: leaves of %s (material %d): %.0f%% of a card is leaf, its colour %.2f %.2f %.2f; a card lets %.2f %.2f %.2f through",
-					model->name, m, (double)(material->ray_cover * 100.0f), (double)material->ray_colour[0], (double)material->ray_colour[1],
+				SDL_Log("Sky occlusion: leaves of %s (material %d, its picture from %.2f %.2f to %.2f %.2f): %.0f%% of a card is leaf, its colour "
+					"%.2f %.2f %.2f; a card lets %.2f %.2f %.2f through", model->name, m, (double)material->ray_uv_minimum[0],
+					(double)material->ray_uv_minimum[1], (double)material->ray_uv_maximum[0], (double)material->ray_uv_maximum[1],
+					(double)(material->ray_cover * 100.0f), (double)material->ray_colour[0], (double)material->ray_colour[1],
 					(double)material->ray_colour[2], (double)veil->passes[0], (double)veil->passes[1], (double)veil->passes[2]);
 			}
 		}

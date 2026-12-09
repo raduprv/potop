@@ -247,7 +247,6 @@ typedef struct
 	uint32_t height;
 	uint32_t level_count;
 	uint32_t left_out;
-	float mean[4];                 // texture_cache_blocks_mean
 } texture_source_t;
 
 static texture_source_t made_source;
@@ -287,7 +286,6 @@ static SDL_GPUTexture *create_from_file_blocks(const uint8_t *blocks, uint32_t w
 		made_source.height = height;
 		made_source.level_count = level_count;
 		made_source.left_out = left_out;
-		texture_cache_blocks_mean(blocks, width, height, level_count, made_source.mean);
 	}
 	return texture;
 }
@@ -829,11 +827,8 @@ static void entry_take_source(object_texture_entry_t *entry, SDL_GPUTexture *tex
 {
 	entry->blocks_file[0] = '\0';
 	entry->left_out = 0;
-	entry->has_mean = false;
 	if (texture != NULL && made_source.texture == texture)
 	{
-		SDL_memcpy(entry->mean, made_source.mean, sizeof(entry->mean));
-		entry->has_mean = true;
 		SDL_strlcpy(entry->blocks_file, made_source.blocks_file, sizeof(entry->blocks_file));
 		entry->blocks_offset = made_source.blocks_offset;
 		entry->width = made_source.width;
@@ -1710,6 +1705,31 @@ static bool triangle_of_lod_mesh(const object_model_t *model, int t)
 	return false;
 }
 
+// The part of its picture each material's triangles use (for the mean of
+// what a ray through them meets: set_ray_materials), from the vertices'
+// texture coordinates (first_uv: the first vertex's two, stride bytes from
+// one to the next) and the collision indices as loaded (not sorted yet)
+static void material_uv_boxes(object_model_t *model, const void *first_uv, size_t stride)
+{
+	for (int m = 0; m < model->material_count; m++)
+	{
+		object_material_t *material = &model->materials[m];
+
+		material->ray_uv_minimum[0] = material->ray_uv_minimum[1] = 1e30f;
+		material->ray_uv_maximum[0] = material->ray_uv_maximum[1] = -1e30f;
+		for (int i = material->index_offset; i < material->index_offset + material->index_count && i < model->collision_index_count; i++)
+		{
+			const float *uv = (const float *)((const uint8_t *)first_uv + stride * (size_t)model->collision_indices[i]);
+
+			for (int k = 0; i >= 0 && k < 2; k++)
+			{
+				material->ray_uv_minimum[k] = SDL_min(material->ray_uv_minimum[k], uv[k]);
+				material->ray_uv_maximum[k] = SDL_max(material->ray_uv_maximum[k], uv[k]);
+			}
+		}
+	}
+}
+
 // Puts the solid materials' triangles first in the collision indices: those
 // are the collision shape (collision_index_count), the rest are only gone
 // through by rays (up to pick_index_count). The levels of detail's own
@@ -2346,6 +2366,7 @@ static bool load_pobj(object_model_t *model, const char *relative_path, object_t
 	SDL_memcpy(model->collision_indices, indices, sizeof(uint32_t) * header->index_count);
 	model->collision_vertex_count = (int)header->vertex_count;
 	model->collision_index_count = (int)header->index_count;
+	material_uv_boxes(model, vertices[0].uv, sizeof(vertices[0]));
 	if (!solid_triangles_first(model))
 	{
 		FAIL("Out of memory loading '%s'", relative_path);
@@ -2668,6 +2689,7 @@ static bool load_e3d(object_model_t *model, const char *relative_path, object_te
 	}
 	model->collision_vertex_count = (int)vertex_count;
 	model->collision_index_count = (int)index_count;
+	material_uv_boxes(model, vertices[0].uv, sizeof(vertices[0]));
 	if (!solid_triangles_first(model))
 	{
 		FAIL("Out of memory loading '%s'", relative_path);
@@ -2723,20 +2745,47 @@ done:
 
 static bool load_model(object_model_t *model, const char *relative_path, object_texture_cache_t *cache);
 
-bool object_texture_cache_mean(object_texture_cache_t *cache, SDL_GPUTexture *texture, float mean_out[4])
+// The side, in texels, of the level a picture's mean is taken from (the
+// first this small or smaller: a twig in an atlas is still a few texels)
+#define MEAN_LEVEL_SIDE 64
+
+bool object_texture_cache_mean(object_texture_cache_t *cache, SDL_GPUTexture *texture, const float uv_minimum[2], const float uv_maximum[2],
+	float mean_out[4])
 {
 	const object_texture_entry_t *entry = cache != NULL ? entry_of(cache, texture) : NULL;
+	char path[512];
+	size_t offset;
+	uint32_t level = 0;
+	uint32_t level_width;
+	uint32_t level_height;
+	uint8_t *blocks;
 
-	if (entry == NULL || !entry->has_mean)
+	if (entry == NULL || entry->blocks_file[0] == '\0' || entry->level_count == 0)
 	{
 		return false;
 	}
-	SDL_memcpy(mean_out, entry->mean, sizeof(entry->mean));
+	offset = entry->blocks_offset;
+	while (level + 1 < entry->level_count && SDL_max(entry->width >> level, entry->height >> level) > MEAN_LEVEL_SIDE)
+	{
+		offset += texture_cache_level_bytes(SDL_max(entry->width >> level, 1u), SDL_max(entry->height >> level, 1u));
+		level++;
+	}
+	level_width = SDL_max(entry->width >> level, 1u);
+	level_height = SDL_max(entry->height >> level, 1u);
+	file_io_data_path(entry->blocks_file, path, sizeof(path));
+	blocks = read_file_part(path, offset, texture_cache_level_bytes(level_width, level_height));
+	if (blocks == NULL)
+	{
+		return false;
+	}
+	texture_cache_level_mean(blocks, level_width, level_height, uv_minimum, uv_maximum, mean_out);
+	SDL_free(blocks);
 	return true;
 }
 
 // What a ray through each material's triangles meets: all of it, or, a
-// cut out one (leaves), as much as its picture has and of its colour
+// cut out one (leaves), as much as the part of its picture it uses has, and
+// of its colour
 static void set_ray_materials(object_model_t *model, object_texture_cache_t *cache)
 {
 	for (int m = 0; m < model->material_count; m++)
@@ -2746,7 +2795,8 @@ static void set_ray_materials(object_model_t *model, object_texture_cache_t *cac
 
 		material->ray_cover = 1.0f;
 		material->ray_colour[0] = material->ray_colour[1] = material->ray_colour[2] = 1.0f;
-		if (material->alpha_tested && object_texture_cache_mean(cache, material->texture, mean))
+		if (material->alpha_tested && material->ray_triangle_count > 0
+			&& object_texture_cache_mean(cache, material->texture, material->ray_uv_minimum, material->ray_uv_maximum, mean))
 		{
 			material->ray_cover = SDL_clamp(mean[3], 0.0f, 1.0f);
 			SDL_memcpy(material->ray_colour, mean, sizeof(material->ray_colour));

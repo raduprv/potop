@@ -79,11 +79,14 @@ SDL_GPUTexture *texture_cache_create_array(uint32_t width, uint32_t height, uint
 // texture_cache_upload_layer takes them), decoded: what a shader's
 // textureLod at the last level reads, its average (RGBA8)
 void texture_cache_layer_smallest(const uint8_t *blocks, uint32_t width, uint32_t height, uint32_t level_count, uint8_t rgba_out[4]);
-// A picture's mean, from the level of its blocks that is one block (4 x 4
-// texels or fewer: no pixels gone through): mean_out's first three the
-// mean colour of what is there (weighted by alpha, linear from sRGB), the
-// fourth the mean alpha (how much of the picture is there, 0..1)
-void texture_cache_blocks_mean(const uint8_t *blocks, uint32_t width, uint32_t height, uint32_t level_count, float mean_out[4]);
+// The mean of a part of a picture, from one of its levels' blocks (a small
+// one: a few blocks decoded, not the picture gone through): the part
+// between uv_minimum and uv_maximum (texture coordinates; outside 0..1, or
+// nothing between: the whole). mean_out's first three: the mean colour of
+// what is there (weighted by alpha, linear from sRGB); the fourth: the mean
+// alpha (how much of the part is there, 0..1)
+void texture_cache_level_mean(const uint8_t *level_blocks, uint32_t level_width, uint32_t level_height, const float uv_minimum[2],
+	const float uv_maximum[2], float mean_out[4]);
 
 // One picture's blocks (every level, the largest first) into a texture of
 // its own, its largest levels left out as texture_cache_set_halvings has
