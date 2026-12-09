@@ -5,8 +5,12 @@
 
 kind = bush
 seed = 1
-height = 1.0
-output = data/objects/cotton_procedural.pobj
+height = 1
+output = data/objects/cotton.pobj
+atlas = 
+
+bark_meters = 1.5
+stalk_color = 0.4, 0.24, 0.17
 leaf = plant_plans/twigs/cotton_leaf_1.png
 leaf = plant_plans/twigs/cotton_leaf_2.png
 leaf = plant_plans/twigs/cotton_leaf_3.png
@@ -17,20 +21,14 @@ leaf = plant_plans/twigs/cotton_leaf_old.png
 fruit = plant_plans/twigs/cotton_lint.png
 fruit = plant_plans/twigs/cotton_bur.png
 fruit = plant_plans/twigs/cotton_boll_green.png
-atlas = 
 
-bark_meters = 1.5
-stalk_color = 0.4, 0.24, 0.17
-
-leaf_size = 0.13
+leaf_size = 0.15
 leaves_per_branch = 2
 branches = 4, 6
 branch_length = 0.55
 twig_scale = 3.5
 twig_share = 0
 loose_leaves = 0
-twig_size = 0
-twig_arch = 0
 crown_start = -1
 leaves_from = -1
 droop = -1
@@ -148,6 +146,11 @@ herb_stalk_leaf_spread = 0
 herb_stalk_leaf_flop = 0
 herb_stalk_taper = 0
 herb_stalk_rings = 0
+herb_leaf_cup = 0
+herb_leaf_ruffle = 0
+herb_ball = 0
+herb_ball_leaves = 0
+herb_ball_loose = 0
 stems = 2
 fork_height = -1
 extra_stem_chance = -1
@@ -172,7 +175,7 @@ fruit_hang = up
 fruit_zone = kind
 fruit_stalk = 0.015
 fruit_cluster = 1, 1
-fruit_per_branch = 1.5
+fruit_per_branch = 1
 fruit_bunch = 0
 fruit_tip = 0.6
 fruit_open = 0.6
