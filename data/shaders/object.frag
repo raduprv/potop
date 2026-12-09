@@ -107,6 +107,8 @@ float cloud_light(vec3 position, vec3 towards_sun)
 // shadows (the ambient), and what a surface reflects
 // The sky this pixel sees (object_sky_seen: worked out once, in main)
 float sky_here = 1.0;
+// And the colour its light comes in (sky_tint_at: green under leaves)
+vec3 sky_tint_here = vec3(1.0);
 // How much of the ground round it the sun reaches, for the light the
 // ground sends up: as much as the sky it sees (shut in among houses or
 // trees, the ground there is mostly in their shade; out in the open, in
@@ -120,7 +122,7 @@ vec3 surroundings(vec3 direction)
 {
 	vec3 ground_bounce = ground_bounce_color(ground_sunlit);
 
-	return mix(ground_bounce, sky_color, direction.y * 0.5 + 0.5) * ambient_intensity * sky_here;
+	return mix(ground_bounce, sky_color, direction.y * 0.5 + 0.5) * ambient_intensity * sky_here * sky_tint_here;
 }
 
 // GGX's distribution of the microfacets' normals
@@ -218,7 +220,10 @@ void main()
 
 		// (a face looking up or down: no way out to speak of, looked up
 		// where it is)
-		sky_here = object_sky_seen(world_position + vec3(out_length > 0.3 ? out_flat / out_length * SKY_LOOKUP_OUT_METERS : vec2(0.0), 0.0).xzy);
+		vec3 looked_up = world_position + vec3(out_length > 0.3 ? out_flat / out_length * SKY_LOOKUP_OUT_METERS : vec2(0.0), 0.0).xzy;
+
+		sky_here = object_sky_seen(looked_up);
+		sky_tint_here = sky_tint_at(looked_up.xz);
 		ground_sunlit = sky_here;
 	}
 	// A highlighted object comes with 2 added to its fade (see objects.h),

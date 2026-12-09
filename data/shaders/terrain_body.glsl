@@ -912,7 +912,9 @@ void main()
 	float diffuse = facing_sun * sun_light;
 	vec3 ground_bounce = ground_bounce_color(1.0);
 	float sky_share = sky_seen(sky_raw);
-	vec3 ambient = mix(ground_bounce, sky_color, shading_normal.y * 0.5 + 0.5) * ambient_intensity * sky_share
+	// (the sky's light of the colour it comes in: green under leaves)
+	vec3 sky_tint = sky_tint_at(world_position.xz);
+	vec3 ambient = mix(ground_bounce, sky_color, shading_normal.y * 0.5 + 0.5) * ambient_intensity * sky_share * sky_tint
 		+ bounce_light(world_position, shading_normal, 1.0 - sky_raw);
 	vec3 lit = albedo * (sun_color * diffuse + ambient + local_light(world_position, shading_normal, 0.0));
 
@@ -936,7 +938,7 @@ void main()
 		float smooth_amount = 1.0 - smoothstep(0.1, 0.5, roughness);
 
 		lit += sun_color * (distribution * visibility * fresnel * facing_sun * sun_light);
-		lit += sky_color * ambient_intensity * sky_fresnel * smooth_amount * sky_share;
+		lit += sky_color * ambient_intensity * sky_fresnel * smooth_amount * sky_share * sky_tint;
 	}
 
 	// Brush outline: a ring (a capsule around a line stamp) of constant

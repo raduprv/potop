@@ -4,17 +4,43 @@
 // between them by its height above the ground; above the last, the last.
 //
 // Wants the scene block, and before it: sky_occlusion_texture (R8 a cell),
-// sky_layers_texture (RGBA8: the four layers in one texel, r the lowest:
-// scene sky_occlusion.z texels per side), and for object_sky_seen
+// sky_layers_texture (RGBA8, scene sky_occlusion.z texels high and twice
+// as wide: its left half the four layers in one texel, r the lowest; its
+// right half the colour of the light that comes, sky_tint_at), and for
+// object_sky_seen
 // ground_height_texture (R32F; without it, SKY_OCCLUSION_NO_GROUND defined:
 // sky_seen_above alone, the height above the ground given).
 
 const float SKY_LAYER_HEIGHTS[4] = float[4](2.0, 6.0, 15.0, 35.0);
 
+// Where spot is in one half of the layers' texture (0: the layers, 1: the
+// colour), half a texel in from the half's sides so that the other half
+// is not blended in
+vec2 sky_layers_place(vec2 spot, float half_index)
+{
+	vec2 place = clamp(spot / (ground_map.x * ground_map.y), vec2(0.0), vec2(1.0));
+	float edge = 0.5 / max(sky_occlusion.z, 1.0);
+
+	return vec2((clamp(place.x, edge, 1.0 - edge) + half_index) * 0.5, place.y);
+}
+
 // The four layers at spot, in one read
 vec4 sky_layer_values(vec2 spot)
 {
-	return texture(sky_layers_texture, clamp(spot / (ground_map.x * ground_map.y), vec2(0.0), vec2(1.0)));
+	return texture(sky_layers_texture, sky_layers_place(spot, 0.0));
+}
+
+// The colour of the sky's light at spot (x, z: meters), its strongest of
+// red, green, blue 1: white in the open, green under leaves (the light
+// that comes through them takes their colour: sky_occlusion.h). What the
+// sky lights is by sky_seen times this
+vec3 sky_tint_at(vec2 spot)
+{
+	if (sky_occlusion.y < 0.5 || sky_occlusion.z < 1.0)
+	{
+		return vec3(1.0);
+	}
+	return texture(sky_layers_texture, sky_layers_place(spot, 1.0)).rgb;
 }
 
 // How much a canopy hides the sky over the ground at spot (0 open .. 1 under

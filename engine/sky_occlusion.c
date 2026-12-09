@@ -216,6 +216,8 @@ static int view_size_for(const terrain_t *terrain, const render_settings_t *sett
 	return clamp_int((int)SDL_ceilf(extent / SDL_max(settings->sky_occlusion_texel_meters, 0.05f)), 256, LARGEST_VIEW);
 }
 
+static SDL_GPUTexture *create_layers_texture(int layer_size);
+
 static bool start_working(sky_occlusion_t *occlusion, const terrain_t *terrain, const render_settings_t *settings)
 {
 	float extent = (float)terrain->size * terrain->cell_size_meters;
@@ -238,8 +240,7 @@ static bool start_working(sky_occlusion_t *occlusion, const terrain_t *terrain, 
 			SDL_GPU_TEXTUREUSAGE_COMPUTE_STORAGE_SIMULTANEOUS_READ_WRITE);
 		occlusion->layer_weight_texture = gpu_create_texture(SDL_GPU_TEXTURETYPE_2D, SDL_GPU_TEXTUREFORMAT_R32_FLOAT, layer_size, rows, 1, 1,
 			SDL_GPU_TEXTUREUSAGE_COMPUTE_STORAGE_SIMULTANEOUS_READ_WRITE);
-		occlusion->next_layers_texture = gpu_create_texture(SDL_GPU_TEXTURETYPE_2D, SDL_GPU_TEXTUREFORMAT_R8G8B8A8_UNORM, layer_size, layer_size, 1, 1,
-			SDL_GPU_TEXTUREUSAGE_SAMPLER | SDL_GPU_TEXTUREUSAGE_COMPUTE_STORAGE_WRITE);
+		occlusion->next_layers_texture = create_layers_texture((int)layer_size);
 	}
 	{
 		uint32_t bounce_size = (uint32_t)map_file_sky_bounce_size(terrain->size, terrain->cell_size_meters);
@@ -532,6 +533,26 @@ static SDL_GPUTexture *upload_bytes(int width, int height, int texel_bytes, cons
 	return texture;
 }
 
+// The layers' texture: layer_size high and twice as wide, its left half the
+// four layers in one texel (written by the bake, or uploaded), its right
+// half the colour the sky's light comes in (sky_occlusion.glsl's
+// sky_tint_at), white until a part worked out again says otherwise
+static SDL_GPUTexture *create_layers_texture(int layer_size)
+{
+	SDL_GPUTexture *texture = gpu_create_texture(SDL_GPU_TEXTURETYPE_2D, SDL_GPU_TEXTUREFORMAT_R8G8B8A8_UNORM, (uint32_t)layer_size * 2,
+		(uint32_t)layer_size, 1, 1, SDL_GPU_TEXTUREUSAGE_SAMPLER | SDL_GPU_TEXTUREUSAGE_COMPUTE_STORAGE_WRITE);
+	size_t bytes = (size_t)layer_size * (size_t)layer_size * 4;
+	uint8_t *white = texture != NULL ? SDL_malloc(bytes) : NULL;
+
+	if (white != NULL)
+	{
+		SDL_memset(white, 255, bytes);
+		gpu_upload_texture(texture, 0, 0, (uint32_t)layer_size, 0, (uint32_t)layer_size, (uint32_t)layer_size, white, bytes);
+		SDL_free(white);
+	}
+	return texture;
+}
+
 // A BC4 block of 16 values (x fastest): its two ends, the larger first (8
 // steps between them), and 3 bits a value for which
 static void bc4_block(const uint8_t values[16], uint8_t block[8])
@@ -690,7 +711,7 @@ static void make_cell_sums(sky_occlusion_t *occlusion)
 }
 
 void sky_occlusion_patch(sky_occlusion_t *occlusion, int ground_x, int ground_y, int ground_width, int ground_height, const uint8_t *ground,
-	int layer_x, int layer_y, int layer_width, int layer_height, const uint8_t *layers, uint32_t *cell_sums)
+	int layer_x, int layer_y, int layer_width, int layer_height, const uint8_t *layers, const uint8_t *tint, uint32_t *cell_sums)
 {
 	int ground_size = occlusion->ground_size;
 	int map_size = occlusion->map_size;
@@ -746,6 +767,12 @@ void sky_occlusion_patch(sky_occlusion_t *occlusion, int ground_x, int ground_y,
 	{
 		gpu_upload_texture(occlusion->layers_texture, 0, 0, (uint32_t)layer_x, (uint32_t)layer_y, (uint32_t)layer_width, (uint32_t)layer_height,
 			layers, (size_t)layer_width * (size_t)layer_height * 4);
+		if (tint != NULL)
+		{
+			// (the right half: the light's colour)
+			gpu_upload_texture(occlusion->layers_texture, 0, 0, (uint32_t)(occlusion->layer_size + layer_x), (uint32_t)layer_y, (uint32_t)layer_width,
+				(uint32_t)layer_height, tint, (size_t)layer_width * (size_t)layer_height * 4);
+		}
 	}
 	// The cells the game asks: each the mean of its texels, as take_ground's
 	if (occlusion->cells_cpu != NULL)
@@ -817,7 +844,12 @@ bool sky_occlusion_upload(sky_occlusion_t *occlusion, int map_size, int ground_s
 					packed[i * SKY_OCCLUSION_LAYERS + (size_t)k] = layers[(size_t)k * layer_count + i];
 				}
 			}
-			occlusion->layers_texture = upload_bytes(layer_size, layer_size, 4, packed);
+			occlusion->layers_texture = create_layers_texture(layer_size);
+			if (occlusion->layers_texture != NULL)
+			{
+				gpu_upload_texture(occlusion->layers_texture, 0, 0, 0, 0, (uint32_t)layer_size, (uint32_t)layer_size, packed,
+					layer_count * SKY_OCCLUSION_LAYERS);
+			}
 			SDL_free(packed);
 		}
 	}

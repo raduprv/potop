@@ -50,7 +50,7 @@ typedef struct
 	// lowest; layer_size x layer_size; map_file_sky_layer_size. The map
 	// file and sky_occlusion_download/upload keep them one under the other,
 	// R8, as before)
-	SDL_GPUTexture *layers_texture;
+	SDL_GPUTexture *layers_texture;    // layer_size high, twice as wide: the layers, then the light's colour (sky_occlusion.glsl)
 	int layer_size;
 	// The light the land round sends back: per texel of the ground (about a
 	// meter, bounce_size per side; map_file_sky_bounce_size) the way to what
@@ -143,7 +143,9 @@ bool sky_occlusion_upload(sky_occlusion_t *occlusion, int map_size, int ground_s
 // card is leaf: no texel is looked at) and, of what falls on the leaf,
 // render.sky_occlusion_leaf_light, of the leaf's mean colour: under a crown
 // the light is less and green, not gone. The ground's texture keeps how
-// much comes (the most of the three colours). A
+// much comes (the most of the three colours), the layers' texture's right
+// half its colour, 2 m a texel (not saved with the map: white again when
+// it is loaded). A
 // texel inside a solid thing (under a rock's skin) is taken up to where it
 // comes out of it: the rock is lit as its top is. So what is near shades it as it is now, the land
 // far off as it does, and only the objects farther than the short ray are
@@ -180,10 +182,12 @@ int sky_occlusion_make_directions(float directions[SKY_OCCLUSION_MOST_DIRECTIONS
 // A part of it put in the place of what was there: the ground's texels
 // from (ground_x, ground_y), ground_width x ground_height bytes (all four
 // multiples of 4: whole blocks, whole cells); the layers' from (layer_x,
-// layer_y), four bytes a texel; and the cells' new sums (cell_sums, taken:
+// layer_y), four bytes a texel, and over the same texels the light's
+// colour (tint: red, green, blue, a byte to spare; NULL: left as it is);
+// and the cells' new sums (cell_sums, taken:
 // the occlusion's own from now on; NULL: summed here, which takes a while)
 void sky_occlusion_patch(sky_occlusion_t *occlusion, int ground_x, int ground_y, int ground_width, int ground_height, const uint8_t *ground,
-	int layer_x, int layer_y, int layer_width, int layer_height, const uint8_t *layers, uint32_t *cell_sums);
+	int layer_x, int layer_y, int layer_width, int layer_height, const uint8_t *layers, const uint8_t *tint, uint32_t *cell_sums);
 
 // Between frames: what came out (how much sky the cells see: the least,
 // the mean, tenths), if it was just worked out

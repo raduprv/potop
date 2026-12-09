@@ -116,6 +116,8 @@ float cloud_light(vec3 position, vec3 towards_sun)
 // shadows (the ambient), and what a surface reflects
 // The sky this pixel sees (object_sky_seen: worked out once, in main)
 float sky_here = 1.0;
+// And the colour its light comes in (sky_tint_at: green under leaves)
+vec3 sky_tint_here = vec3(1.0);
 // How much of the ground round it the sun reaches, for the light the
 // ground sends up: as much as the sky it sees (shut in among houses or
 // trees, the ground there is mostly in their shade; out in the open, in
@@ -138,7 +140,7 @@ vec3 surroundings(vec3 direction)
 {
 	vec3 ground_bounce = ground_bounce_color(ground_sunlit);
 
-	return mix(ground_bounce, sky_color * building_ambient, direction.y * 0.5 + 0.5) * ambient_intensity * sky_here;
+	return mix(ground_bounce, sky_color * building_ambient, direction.y * 0.5 + 0.5) * ambient_intensity * sky_here * sky_tint_here;
 }
 
 // GGX's distribution of the microfacets' normals
@@ -436,7 +438,10 @@ void main()
 		// all at once)
 		float out_amount = smoothstep(0.1, 0.5, out_length);
 
-		sky_here = object_sky_seen(world_position + vec3(out_flat / max(out_length, 1e-4) * SKY_LOOKUP_OUT_METERS * out_amount, 0.0).xzy);
+		vec3 looked_up = world_position + vec3(out_flat / max(out_length, 1e-4) * SKY_LOOKUP_OUT_METERS * out_amount, 0.0).xzy;
+
+		sky_here = object_sky_seen(looked_up);
+		sky_tint_here = sky_tint_at(looked_up.xz);
 #ifdef BUILDING
 		// A building's own body is in the occlusion too, all round it (under
 		// its eaves, over its door, its walls' feet): its baked sky_open has
