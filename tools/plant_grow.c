@@ -2731,8 +2731,8 @@ static float fruit_profile(fruit_shape_t shape, float s)
 static void add_fruit_ball(plant_t *plant, vec3 middle, vec3 axis, vec3 side, float up, float out, float across, float lumpy,
 	const cell_place_t *place)
 {
-	const int rings = 7;
-	const int sides = 10;
+	const int rings = 5;
+	const int sides = 6;
 	float wave[3] = { random_between(0.0f, 6.3f), random_between(0.0f, 6.3f), random_between(0.0f, 6.3f) };
 	vec3 other = cross(axis, side);
 	uint32_t first = (uint32_t)plant->mesh.vertex_count;
@@ -2782,10 +2782,10 @@ static void add_fruit_ball(plant_t *plant, vec3 middle, vec3 axis, vec3 side, fl
 static void add_boll_leaf(plant_t *plant, vec3 foot, vec3 axis, vec3 side, float facing, float half, float length, float lean, float curl,
 	const cell_place_t *place)
 {
-	const int rows = 5;
-	const int columns = 5;
+	const int rows = 3;
+	const int columns = 3;
 	vec3 other = cross(axis, side);
-	vec3 points[6][5];
+	vec3 points[4][3];
 	float radial = 0.0f;
 	float height = 0.0f;
 	uint32_t first;
@@ -2891,8 +2891,8 @@ static void add_cotton_boll(plant_t *plant, vec3 foot, vec3 axis, float length, 
 		return;
 	}
 	{
-		const int rings = 8;
-		const int sides = 7;
+		const int rings = 5;
+		const int sides = 6;
 		float thick = width > 0.0f ? width : length * 0.72f;
 		vec3 other = cross(axis, side);
 		uint32_t first = (uint32_t)plant->mesh.vertex_count;
