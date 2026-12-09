@@ -561,7 +561,7 @@ bool mesh_bvh_ray_blocked(const mesh_bvh_t *bvh, const float *positions, const u
 }
 
 bool mesh_bvh_ray_light(const mesh_bvh_t *bvh, const float *positions, const uint32_t *indices, vec3_t origin, vec3_t direction, float far,
-	uint32_t solid_triangles, const mesh_bvh_veil_t *veils, int veil_count, float rest_passes, float light[3])
+	uint32_t skipped_triangles, uint32_t solid_triangles, const mesh_bvh_veil_t *veils, int veil_count, float rest_passes, float light[3])
 {
 	ray_slabs_t slabs = ray_slabs(origin, direction);
 	uint32_t at = 0;
@@ -581,6 +581,10 @@ bool mesh_bvh_ray_light(const mesh_bvh_t *bvh, const float *positions, const uin
 			const uint32_t *corners = &indices[(size_t)triangle * 3];
 			int veil = 0;
 
+			if (triangle < skipped_triangles)
+			{
+				continue;
+			}
 			if (ray_triangle(&positions[(size_t)corners[0] * 3], &positions[(size_t)corners[1] * 3], &positions[(size_t)corners[2] * 3],
 				origin, direction, far) < 0.0f)
 			{

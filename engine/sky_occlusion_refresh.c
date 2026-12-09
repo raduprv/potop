@@ -21,6 +21,15 @@
 // How many models' leaves the log tells of when a part is asked (what their
 // pictures came to: how much of a card is leaf, and its colour)
 #define REFRESH_LEAVES_TOLD 8
+// A point that comes out seeing next to nothing (under this much of the
+// sky) may be inside one thing: if that thing's solid triangles stop this
+// share of its rays within this many meters, it is buried in it (a trunk,
+// a post, a wall: closed or not, whichever way it is wound), and is lit
+// again with those triangles not there. What stands in a room is not: its
+// walls are farther
+#define REFRESH_BURIED_SEEN 0.03f
+#define REFRESH_BURIED_SHARE 0.85f
+#define REFRESH_BURIED_METERS 1.5f
 // The grid the objects round the square are sorted into (meters a cell)
 #define REFRESH_GRID_CELL_METERS 8.0f
 // The terrain's ray: its first steps (in cells), and how much longer each
@@ -46,6 +55,7 @@ typedef struct
 	uint32_t solid_triangles;      // the first of them stop the light; the rest (leaves) let some through
 	mesh_bvh_veil_t veils[REFRESH_VEILS];
 	int veil_count;
+	bool plant;                    // a plant (its type sways in the wind, or its pobj says so): a point in its trunk is not taken up to its top
 	float place[3];
 	float rotation[4];
 	float inverse_scale;
@@ -144,8 +154,10 @@ static void free_work(struct sky_occlusion_refresh *refresh)
 // (direction of length 1; light: red, green, blue, multiplied here): false
 // if something solid is in the way, or leaves enough to leave next to
 // none. looked (may be NULL): per object, the last ray that looked at it,
-// an object being in several cells
-static bool objects_light(const struct sky_occlusion_refresh *refresh, vec3_t origin, vec3_t direction, int *looked, int ray, float light[3])
+// an object being in several cells. own (-1: none): the object the point is
+// buried in, whose solid triangles are not there for it
+static bool objects_light(const struct sky_occlusion_refresh *refresh, vec3_t origin, vec3_t direction, int *looked, int ray, int own,
+	float light[3])
 {
 	float far = refresh->ray_meters;
 	float cell = REFRESH_GRID_CELL_METERS;
@@ -194,8 +206,8 @@ static bool objects_light(const struct sky_occlusion_refresh *refresh, vec3_t or
 			from_place = vec3_make(origin.x - object->place[0], origin.y - object->place[1], origin.z - object->place[2]);
 			if (!mesh_bvh_ray_light(&object->bvh, object->positions, object->indices,
 				vec3_scale(turn_back(object->rotation, from_place), object->inverse_scale),
-				vec3_scale(turn_back(object->rotation, direction), object->inverse_scale), far, object->solid_triangles, object->veils,
-				object->veil_count, 0.0f, light))
+				vec3_scale(turn_back(object->rotation, direction), object->inverse_scale), far, item == own ? object->solid_triangles : 0,
+				object->solid_triangles, object->veils, object->veil_count, 0.0f, light))
 			{
 				return false;
 			}
@@ -258,7 +270,9 @@ static bool rise_out(const struct sky_occlusion_refresh *refresh, vec3_t *point,
 			float out = -1.0f;
 			int triangle = -1;
 
-			if (object->solid_triangles == 0 || across_x * across_x + across_z * across_z > object->radius * object->radius
+			// (not a plant's: a point in a trunk would go up into the crown;
+			// it is lit without the trunk instead: open_point_light)
+			if (object->plant || object->solid_triangles == 0 || across_x * across_x + across_z * across_z > object->radius * object->radius
 				|| point->y > object->middle[1] + object->radius)
 			{
 				continue;
@@ -320,6 +334,102 @@ static bool terrain_blocks(const struct sky_occlusion_refresh *refresh, vec3_t o
 	}
 }
 
+// The light that comes to a point from the sky, on a surface facing normal:
+// seen (red, green, blue: each ray's by how it faces, summed); returns the
+// sum of how the rays face (seen over it: the share of the sky's light)
+static float point_light(const struct sky_occlusion_refresh *refresh, vec3_t origin, vec3_t normal, int own, int *looked, int *ray, float seen[3])
+{
+	float all = 0.0f;
+
+	seen[0] = seen[1] = seen[2] = 0.0f;
+	for (int k = 0; k < refresh->direction_count; k++)
+	{
+		vec3_t direction = vec3_make(refresh->directions[k][0], refresh->directions[k][1], refresh->directions[k][2]);
+		float facing = vec3_dot(direction, normal);
+		float light[3] = { 1.0f, 1.0f, 1.0f };
+
+		if (facing <= 0.0f)
+		{
+			continue;
+		}
+		all += facing;
+		(*ray)++;
+		if (objects_light(refresh, origin, direction, looked, *ray, own, light) && !terrain_blocks(refresh, origin, direction))
+		{
+			seen[0] += facing * light[0];
+			seen[1] += facing * light[1];
+			seen[2] += facing * light[2];
+		}
+	}
+	return all;
+}
+
+// The object a point is buried in (REFRESH_BURIED_*), -1 if none: the one
+// whose solid triangles stop the most of its rays close by
+static int buried_in(const struct sky_occlusion_refresh *refresh, vec3_t origin)
+{
+	int cell_x = (int)SDL_floorf((origin.x - refresh->grid_x) / REFRESH_GRID_CELL_METERS);
+	int cell_z = (int)SDL_floorf((origin.z - refresh->grid_z) / REFRESH_GRID_CELL_METERS);
+	int most_stopped = (int)(REFRESH_BURIED_SHARE * (float)refresh->direction_count);
+	int buried = -1;
+	int c;
+
+	if (cell_x < 0 || cell_z < 0 || cell_x >= refresh->grid_columns || cell_z >= refresh->grid_rows)
+	{
+		return -1;
+	}
+	c = cell_z * refresh->grid_columns + cell_x;
+	for (int i = refresh->grid_first[c]; i < refresh->grid_first[c + 1]; i++)
+	{
+		int item = refresh->grid_items[i];
+		const refresh_object_t *object = &refresh->objects[item];
+		vec3_t to_middle = vec3_make(object->middle[0] - origin.x, object->middle[1] - origin.y, object->middle[2] - origin.z);
+		vec3_t local_origin;
+		int stopped = 0;
+
+		if (object->solid_triangles == 0 || vec3_dot(to_middle, to_middle) > object->radius * object->radius)
+		{
+			continue;
+		}
+		local_origin = vec3_scale(turn_back(object->rotation, vec3_make(origin.x - object->place[0], origin.y - object->place[1],
+			origin.z - object->place[2])), object->inverse_scale);
+		for (int k = 0; k < refresh->direction_count; k++)
+		{
+			vec3_t direction = vec3_make(refresh->directions[k][0], refresh->directions[k][1], refresh->directions[k][2]);
+
+			if (mesh_bvh_ray_blocked(&object->bvh, object->positions, object->indices, local_origin,
+				vec3_scale(turn_back(object->rotation, direction), object->inverse_scale), REFRESH_BURIED_METERS, object->solid_triangles))
+			{
+				stopped++;
+			}
+		}
+		if (stopped >= most_stopped)
+		{
+			most_stopped = stopped + 1;
+			buried = item;
+		}
+	}
+	return buried;
+}
+
+// point_light, and if next to nothing comes and the point is buried in one
+// thing, again without that thing's solid triangles
+static float open_point_light(const struct sky_occlusion_refresh *refresh, vec3_t origin, vec3_t normal, int *looked, int *ray, float seen[3])
+{
+	float all = point_light(refresh, origin, normal, -1, looked, ray, seen);
+
+	if (all > 1e-4f && SDL_max(seen[0], SDL_max(seen[1], seen[2])) < REFRESH_BURIED_SEEN * all)
+	{
+		int own = buried_in(refresh, origin);
+
+		if (own >= 0)
+		{
+			all = point_light(refresh, origin, normal, own, looked, ray, seen);
+		}
+	}
+	return all;
+}
+
 // One row of the ground's texels
 static void ground_row(struct sky_occlusion_refresh *refresh, int row, int *looked, int *ray)
 {
@@ -339,34 +449,15 @@ static void ground_row(struct sky_occlusion_refresh *refresh, int row, int *look
 			terrain_sample_height_meters(refresh->terrain, x, z - cell) - terrain_sample_height_meters(refresh->terrain, x, z + cell)));
 		vec3_t point = vec3_make(x, height, z);
 		vec3_t origin;
-		float seen[3] = { 0.0f, 0.0f, 0.0f };
-		float all = 0.0f;
+		float seen[3];
+		float all;
 		float most;
 		size_t texel = (size_t)row * (size_t)refresh->ground_width + (size_t)column;
 
 		// (under a rock's skin: lit as the rock's top is)
 		rise_out(refresh, &point, &normal);
 		origin = vec3_add(point, vec3_scale(normal, REFRESH_LIFT_METERS));
-		for (int k = 0; k < refresh->direction_count; k++)
-		{
-			vec3_t direction = vec3_make(refresh->directions[k][0], refresh->directions[k][1], refresh->directions[k][2]);
-			float facing = vec3_dot(direction, normal);
-
-			if (facing <= 0.0f)
-			{
-				continue;
-			}
-			float light[3] = { 1.0f, 1.0f, 1.0f };
-
-			all += facing;
-			(*ray)++;
-			if (objects_light(refresh, origin, direction, looked, *ray, light) && !terrain_blocks(refresh, origin, direction))
-			{
-				seen[0] += facing * light[0];
-				seen[1] += facing * light[1];
-				seen[2] += facing * light[2];
-			}
-		}
+		all = open_point_light(refresh, origin, normal, looked, ray, seen);
 		// (how much comes, as the most of the three; and its colour beside)
 		most = SDL_max(seen[0], SDL_max(seen[1], seen[2]));
 		refresh->ground[texel] = (uint8_t)(SDL_clamp(all > 1e-4f ? most / all : 1.0f, 0.0f, 1.0f) * 255.0f + 0.5f);
@@ -396,30 +487,17 @@ static void layer_row(struct sky_occlusion_refresh *refresh, int row, int *looke
 		{
 			vec3_t origin = vec3_make(x, ground + sky_occlusion_layer_heights[layer], z);
 			vec3_t surface = vec3_make(0.0f, 1.0f, 0.0f);
-			float seen = 0.0f;
-			float all = 0.0f;
+			float seen[3];
+			float all;
 
 			// (a layer's point inside a rock or a wall: the same)
 			if (rise_out(refresh, &origin, &surface))
 			{
 				origin.y += REFRESH_LIFT_METERS;
 			}
-
-			for (int k = 0; k < refresh->direction_count; k++)
-			{
-				vec3_t direction = vec3_make(refresh->directions[k][0], refresh->directions[k][1], refresh->directions[k][2]);
-				float facing = SDL_max(direction.y, 0.0f);
-				float light[3] = { 1.0f, 1.0f, 1.0f };
-
-				all += facing;
-				(*ray)++;
-				if (objects_light(refresh, origin, direction, looked, *ray, light) && !terrain_blocks(refresh, origin, direction))
-				{
-					seen += facing * SDL_max(light[0], SDL_max(light[1], light[2]));
-				}
-			}
+			all = open_point_light(refresh, origin, vec3_make(0.0f, 1.0f, 0.0f), looked, ray, seen);
 			refresh->layers[((size_t)row * (size_t)refresh->layer_width + (size_t)column) * 4 + (size_t)layer] =
-				(uint8_t)(SDL_clamp(all > 1e-4f ? seen / all : 1.0f, 0.0f, 1.0f) * 255.0f + 0.5f);
+				(uint8_t)(SDL_clamp(all > 1e-4f ? SDL_max(seen[0], SDL_max(seen[1], seen[2])) / all : 1.0f, 0.0f, 1.0f) * 255.0f + 0.5f);
 		}
 	}
 }
@@ -601,6 +679,11 @@ static bool gather_objects(struct sky_occlusion_refresh *refresh, const objects_
 		// of its picture), and of what falls on the leaf, leaf_light of
 		// it, of the leaf's colour. What is not cut out (a twig) stops it
 		object->veil_count = 0;
+		object->plant = objects->types.types[instance->type].sway_meters > 0.0f;
+		for (int m = 0; m < model->material_count; m++)
+		{
+			object->plant = object->plant || model->materials[m].plant;
+		}
 		for (int m = 0; m < model->material_count && object->veil_count < REFRESH_VEILS; m++)
 		{
 			const object_material_t *material = &model->materials[m];
@@ -713,7 +796,7 @@ static bool object_light(const refresh_object_t *object, vec3_t origin, vec3_t d
 
 	return mesh_bvh_ray_light(&object->bvh, object->positions, object->indices,
 		vec3_scale(turn_back(object->rotation, from_place), object->inverse_scale),
-		vec3_scale(turn_back(object->rotation, direction), object->inverse_scale), far, object->solid_triangles, object->veils,
+		vec3_scale(turn_back(object->rotation, direction), object->inverse_scale), far, 0, object->solid_triangles, object->veils,
 		object->veil_count, 0.0f, light);
 }
 
@@ -771,6 +854,25 @@ static void probe_point(const struct sky_occlusion_refresh *refresh, const char 
 		"light %.2f %.2f %.2f of the sky's", what, (double)origin.x, (double)origin.y, (double)origin.z, (double)normal.x, (double)normal.y,
 		(double)normal.z, sent, by_objects, by_terrain, through, (double)(all > 0.0f ? seen[0] / all : 1.0f),
 		(double)(all > 0.0f ? seen[1] / all : 1.0f), (double)(all > 0.0f ? seen[2] / all : 1.0f));
+	if (all > 1e-4f && SDL_max(seen[0], SDL_max(seen[1], seen[2])) < REFRESH_BURIED_SEEN * all)
+	{
+		int own = buried_in(refresh, origin);
+
+		if (own >= 0)
+		{
+			float again[3];
+			int ray = 0;
+			float again_all = point_light(refresh, origin, normal, own, NULL, &ray, again);
+
+			SDL_Log("    next to nothing: it is buried in %s; without that one's solid triangles the light is %.2f %.2f %.2f", refresh->objects[own].name,
+				(double)(again_all > 0.0f ? again[0] / again_all : 1.0f), (double)(again_all > 0.0f ? again[1] / again_all : 1.0f),
+				(double)(again_all > 0.0f ? again[2] / again_all : 1.0f));
+		}
+		else
+		{
+			SDL_Log("    next to nothing, and buried in no one thing");
+		}
+	}
 	for (int told = 0; told < 4; told++)
 	{
 		int most = -1;

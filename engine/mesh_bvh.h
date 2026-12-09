@@ -96,8 +96,9 @@ typedef struct
 // multiplied here) past the mesh, before far. A triangle numbered under
 // solid_triangles stops it all: false then (light not to be used). Each of
 // the rest it goes through lets its veil's passes of it through (in no
-// veil: rest_passes of each colour). Also false once next to none is left
+// veil: rest_passes of each colour). Also false once next to none is left.
+// The triangles numbered under skipped_triangles are not there (0: all are)
 bool mesh_bvh_ray_light(const mesh_bvh_t *bvh, const float *positions, const uint32_t *indices, vec3_t origin, vec3_t direction, float far,
-	uint32_t solid_triangles, const mesh_bvh_veil_t *veils, int veil_count, float rest_passes, float light[3]);
+	uint32_t skipped_triangles, uint32_t solid_triangles, const mesh_bvh_veil_t *veils, int veil_count, float rest_passes, float light[3]);
 
 #endif
