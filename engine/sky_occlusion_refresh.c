@@ -10,10 +10,6 @@
 
 // The largest square (half its side, meters): past it the whole is baked
 #define REFRESH_LARGEST_HALF_SIDE_METERS 128.0f
-// How much of a leaf card is leaf: a ray going through one is stopped that
-// often (the cards' pictures are not looked at; the bake draws them, holes
-// and all)
-#define REFRESH_LEAF_CHANCE 0.5f
 // The grid the objects round the square are sorted into (meters a cell)
 #define REFRESH_GRID_CELL_METERS 8.0f
 // The terrain's ray: its first steps (in cells), and how much longer each
@@ -54,6 +50,7 @@ struct sky_occlusion_refresh
 	int direction_count;
 	float ray_meters;
 	float lift;                    // how far off the ground a ray starts: the bake's (sky_occlusion_bake_lift)
+	float leaf_chance;             // how often a leaf card in a ray's way stops it (render.sky_occlusion_refresh_leaf)
 	int thread_count;
 	int map_size;
 	float cell_size;
@@ -179,7 +176,7 @@ static bool objects_block(const struct sky_occlusion_refresh *refresh, vec3_t or
 			from_place = vec3_make(origin.x - object->place[0], origin.y - object->place[1], origin.z - object->place[2]);
 			if (mesh_bvh_ray_blocked(&object->bvh, object->positions, object->indices,
 				vec3_scale(turn_back(object->rotation, from_place), object->inverse_scale),
-				vec3_scale(turn_back(object->rotation, direction), object->inverse_scale), far, object->solid_triangles, REFRESH_LEAF_CHANCE,
+				vec3_scale(turn_back(object->rotation, direction), object->inverse_scale), far, object->solid_triangles, refresh->leaf_chance,
 				(uint32_t)ray * 0x9E3779B1u + (uint32_t)item))
 			{
 				return true;
@@ -443,6 +440,11 @@ static bool gather_objects(struct sky_occlusion_refresh *refresh, const objects_
 		{
 			continue;
 		}
+		// (the bake draws the far shadow map's: objects_cull.comp)
+		if (objects->types.types[instance->type].shadow != OBJECT_SHADOW_ALL)
+		{
+			continue;
+		}
 		model_index = objects_instance_model(objects, instance);
 		if (model_index < 0)
 		{
@@ -586,6 +588,7 @@ bool sky_occlusion_refresh_start(sky_occlusion_t *occlusion, const terrain_t *te
 		settings->sky_occlusion_lowest_degrees);
 	refresh->ray_meters = SDL_clamp(settings->sky_occlusion_refresh_meters, 1.0f, 200.0f);
 	refresh->lift = sky_occlusion_bake_lift(terrain, settings);
+	refresh->leaf_chance = SDL_clamp(settings->sky_occlusion_refresh_leaf, 0.0f, 1.0f);
 	refresh->thread_count = SDL_clamp(SDL_GetNumLogicalCPUCores() / 2, 1, 8);
 	refresh->map_size = occlusion->map_size;
 	refresh->cell_size = terrain->cell_size_meters;
@@ -658,11 +661,26 @@ void sky_occlusion_refresh_take(sky_occlusion_t *occlusion)
 {
 	struct sky_occlusion_refresh *refresh = occlusion->refresh;
 	uint32_t *cell_sums;
+	double before = 0.0;
+	double now = 0.0;
 
 	if (refresh == NULL || refresh->thread == NULL || SDL_GetAtomicInt(&refresh->state) != REFRESH_DONE)
 	{
 		return;
 	}
+	// (how much of the sky the part's ground saw as it was and sees now, on
+	// average: where nothing changed the two should be the same, and the
+	// leaves' chance is what to set until they are)
+	for (int row = 0; occlusion->ground_cpu != NULL && row < refresh->ground_height; row++)
+	{
+		for (int column = 0; column < refresh->ground_width; column++)
+		{
+			before += occlusion->ground_cpu[(size_t)(refresh->ground_y + row) * (size_t)occlusion->ground_size + (size_t)(refresh->ground_x + column)];
+			now += refresh->ground[(size_t)row * (size_t)refresh->ground_width + (size_t)column];
+		}
+	}
+	before /= 2.55 * (double)refresh->ground_width * (double)refresh->ground_height;
+	now /= 2.55 * (double)refresh->ground_width * (double)refresh->ground_height;
 	SDL_WaitThread(refresh->thread, NULL);
 	refresh->thread = NULL;
 	SDL_SetAtomicInt(&refresh->state, REFRESH_IDLE);
@@ -671,7 +689,8 @@ void sky_occlusion_refresh_take(sky_occlusion_t *occlusion)
 	refresh->cell_sums = NULL;
 	sky_occlusion_patch(occlusion, refresh->ground_x, refresh->ground_y, refresh->ground_width, refresh->ground_height, refresh->ground,
 		refresh->layer_x, refresh->layer_y, refresh->layer_width, refresh->layer_height, refresh->layers, cell_sums);
-	SDL_Log("Sky occlusion: round x %.0f z %.0f worked out again in %.2f s", (double)refresh->middle_x, (double)refresh->middle_z, refresh->seconds);
+	SDL_Log("Sky occlusion: round x %.0f z %.0f worked out again in %.2f s; its ground saw %.1f%% of the sky, %.1f%% now (leaves stop a ray %.0f%% "
+		"of the time)", (double)refresh->middle_x, (double)refresh->middle_z, refresh->seconds, before, now, (double)(refresh->leaf_chance * 100.0f));
 	free_work(refresh);
 }
 

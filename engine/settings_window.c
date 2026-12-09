@@ -402,6 +402,8 @@ static const ui_setting_t ui_settings[] = {
 		"Directions worked out each frame while it is worked out (more: done sooner, the frames slower meanwhile)", false },
 	{ TAB_RENDER, "render", "sky_occlusion_refresh_meters", "Refresh rays", 5, 100, 1, EFFECT_LIVE, "%.0f m", NULL,
 		"A part worked out again while the game runs (sky_refresh): how far its rays look for objects; the terrain is looked at as far as it goes", false },
+	{ TAB_RENDER, "render", "sky_occlusion_refresh_leaf", "Refresh leaves", 0, 1, 0.01f, EFFECT_LIVE, "%.2f", NULL,
+		"How often a leaf card in a refresh ray's way stops it: set it until a part worked out again where nothing changed sees as much sky as before (the log tells both)", false },
 	HEADING(TAB_RENDER, "Anti-aliasing"),
 	{ TAB_RENDER, "render", "msaa", "Multisampling (MSAA)", 0, 0, 0, EFFECT_LIVE, NULL, "1:Off|2:2x|4:4x|8:8x",
 		"Smooth edges on the land, the things on it and the leaves' cut outs, several samples a pixel (Save, then start the game again: the log says how many it runs with)", false },
