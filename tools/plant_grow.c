@@ -7547,10 +7547,11 @@ static void stump_save(FILE *file, const plant_stump_t *stump)
 	}
 }
 
-#define STUMP_SIDES 64
-#define STUMP_RINGS 22
+#define STUMP_SIDES 128
+#define STUMP_RINGS 32
 #define STUMP_MAX_ROOTS 12
 #define STUMP_MAX_SPIKES 20
+#define STUMP_FLOOR_RINGS 10
 
 // Where a stump is and what it is like, worked out once (grow_stump)
 typedef struct
@@ -7685,6 +7686,116 @@ static void stump_disc(plant_t *plant, vec3 middle, const vec3 *ring, const cell
 	}
 }
 
+// A floor across a ring of points round middle, a little lower in its
+// middle and rough (bumps: how high its lumps stand; 0: flat), its rim the
+// ring's own: the wood's textures from above (tiling, tile meters) on the
+// branches' material, or (place) a picture once across on the fruit's
+static void stump_floor(plant_t *plant, vec3 floor_points[][STUMP_SIDES + 1], vec3 middle, const vec3 *ring, const cell_place_t *place, float tile,
+	float bumps, uint32_t seed)
+{
+	int material = place != NULL ? MATERIAL_FRUIT : MATERIAL_BARK;
+	uint32_t first;
+	uint32_t center;
+
+	for (int j = 1; j <= STUMP_FLOOR_RINGS; j++)
+	{
+		float share = (float)j / (float)STUMP_FLOOR_RINGS;
+
+		for (int k = 0; k <= STUMP_SIDES; k++)
+		{
+			vec3 point = add(middle, scale(sub(ring[k], middle), share));
+			// (lumps and splinter stubs, none at the rim: it meets the wall)
+			float lump = mushroom_noise(point.x * 18.0f + 5.0f, point.z * 18.0f, seed) - 0.5f;
+			float fine = mushroom_noise(point.x * 70.0f, point.z * 25.0f + 9.0f, seed + 1u) - 0.5f;
+			float rim = 1.0f - powf(share, 6.0f);
+
+			if (k == STUMP_SIDES)
+			{
+				point = floor_points[j][0];
+			}
+			else if (j < STUMP_FLOOR_RINGS)
+			{
+				point.y += bumps * rim * (lump + 0.5f * fine) - bumps * 0.6f * (1.0f - share * share);
+			}
+			floor_points[j][k] = point;
+		}
+	}
+	for (int k = 0; k <= STUMP_SIDES; k++)
+	{
+		floor_points[0][k] = add(middle, v3(0.0f, -bumps * 0.6f, 0.0f));
+	}
+	// The vertices: the normal from the neighbours, the picture from above
+	{
+		float u;
+		float v;
+		vec3 normal = v3(0.0f, 1.0f, 0.0f);
+
+		if (place != NULL)
+		{
+			place_round(place, 0.0f, 0.0f, &u, &v);
+		}
+		else
+		{
+			u = floor_points[0][0].x / tile;
+			v = floor_points[0][0].z / tile;
+		}
+		center = add_vertex(&plant->mesh, floor_points[0][0], normal, v3(1.0f, 0.0f, 0.0f), v3(0.0f, 0.0f, 1.0f), u, v);
+	}
+	first = (uint32_t)plant->mesh.vertex_count;
+	for (int j = 1; j <= STUMP_FLOOR_RINGS; j++)
+	{
+		float share = (float)j / (float)STUMP_FLOOR_RINGS;
+
+		for (int k = 0; k <= STUMP_SIDES; k++)
+		{
+			vec3 point = floor_points[j][k];
+			vec3 round_way = sub(floor_points[j][k < STUMP_SIDES ? k + 1 : 1], floor_points[j][k > 0 ? k - 1 : STUMP_SIDES - 1]);
+			vec3 out_way = sub(floor_points[j < STUMP_FLOOR_RINGS ? j + 1 : j][k], floor_points[j - 1][k]);
+			vec3 normal = cross(round_way, out_way);
+			float u;
+			float v;
+
+			if (normal.y < 0.0f)
+			{
+				normal = scale(normal, -1.0f);
+			}
+			if (dot(normal, normal) < 1e-14f)
+			{
+				normal = v3(0.0f, 1.0f, 0.0f);
+			}
+			if (place != NULL)
+			{
+				float angle = 2.0f * PI_F * (float)k / (float)STUMP_SIDES;
+
+				place_round(place, 0.94f * share * cosf(angle), 0.94f * share * sinf(angle), &u, &v);
+			}
+			else
+			{
+				u = point.x / tile;
+				v = point.z / tile;
+			}
+			add_vertex(&plant->mesh, point, normal, v3(1.0f, 0.0f, 0.0f), v3(0.0f, 0.0f, 1.0f), u, v);
+		}
+	}
+	for (int k = 0; k < STUMP_SIDES; k++)
+	{
+		add_triangle(&plant->mesh, material, center, first + (uint32_t)k + 1, first + (uint32_t)k);
+	}
+	for (int j = 0; j < STUMP_FLOOR_RINGS - 1; j++)
+	{
+		for (int k = 0; k < STUMP_SIDES; k++)
+		{
+			uint32_t a = first + (uint32_t)(j * (STUMP_SIDES + 1) + k);
+			uint32_t b = a + 1;
+			uint32_t c = a + (uint32_t)(STUMP_SIDES + 1);
+			uint32_t d = c + 1;
+
+			add_triangle(&plant->mesh, material, a, b, c);
+			add_triangle(&plant->mesh, material, b, d, c);
+		}
+	}
+}
+
 // A stump: its bark round it from a little under the ground up to its top
 // (the recipe's bark), swelling in ribs at its foot over its roots (bark
 // tubes out over the ground, down into it at their ends). Sawn: its top
@@ -7708,9 +7819,10 @@ static void grow_stump(plant_t *plant)
 	const cell_place_t *wood_place = plant->fruit_count > 1 ? &plant->fruits[1] : end_place;
 	static vec3 grid[STUMP_RINGS + 1][STUMP_SIDES + 1];
 	static vec3 inner[STUMP_RINGS + 1][STUMP_SIDES + 1];
+	static vec3 floor_points[STUMP_FLOOR_RINGS + 1][STUMP_SIDES + 1];
 	float top[STUMP_SIDES + 1];
 	float bottom_y = -0.06f;
-	int spike_count = 10 + random_index(9);
+	int spike_count = 8 + random_index(8);
 	float spike_angle[STUMP_MAX_SPIKES];
 	float spike_height[STUMP_MAX_SPIKES];
 	float spike_width[STUMP_MAX_SPIKES];
@@ -7742,9 +7854,14 @@ static void grow_stump(plant_t *plant)
 	for (int m = 0; m < spike_count; m++)
 	{
 		spike_angle[m] = random_between(0.0f, 2.0f * PI_F);
-		// (splinters: narrow, a few tall, most shorter)
-		spike_height[m] = powf(random_unit(), 0.7f);
-		spike_width[m] = random_between(30.0f, 220.0f);
+		// (splinters: a few big and tall, of their own widths, most of them
+		// small; bunched to one side more than round evenly)
+		spike_height[m] = m < 3 ? random_between(0.6f, 1.0f) : powf(random_unit(), 1.6f) * 0.7f;
+		spike_width[m] = m < 3 ? random_between(6.0f, 40.0f) : random_between(40.0f, 400.0f);
+		if (m > 0 && random_unit() < 0.6f)
+		{
+			spike_angle[m] = spike_angle[0] + random_between(-1.2f, 1.2f);
+		}
 	}
 	plant->trunk_reference = shape.radius;
 	plant->mesh.plant_random = hash_unit(shape.seed);
@@ -7767,7 +7884,10 @@ static void grow_stump(plant_t *plant)
 			{
 				spikes = fmaxf(spikes, spike_height[m] * powf(fmaxf(cosf(angle - spike_angle[m]), 0.0f), spike_width[m]));
 			}
-			spikes += 0.15f * (mushroom_noise(cosf(angle) * 5.0f + 3.0f, sinf(angle) * 5.0f, shape.seed + 2u) - 0.5f);
+			// (the break's line ragged: fibres torn at their own heights)
+			spikes += 0.2f * (mushroom_noise(cosf(angle) * 4.0f + 3.0f, sinf(angle) * 4.0f, shape.seed + 2u) - 0.5f);
+			spikes += 0.12f * fabsf(mushroom_noise(cosf(angle) * 22.0f + 7.0f, sinf(angle) * 22.0f, shape.seed + 5u) - 0.5f) * 2.0f;
+			spikes += 0.05f * (hash_unit((uint32_t)k * 2654435761u + shape.seed) - 0.5f);
 			top[k] = shape.height * (1.0f - jagged * (1.0f - fminf(fmaxf(spikes, 0.0f), 1.0f)));
 		}
 	}
@@ -7827,7 +7947,7 @@ static void grow_stump(plant_t *plant)
 		// else the second fruit picture, once round)
 		int wood_material = plant->stump_wood ? MATERIAL_BARK : MATERIAL_FRUIT;
 		float wood_tile = plant->wood_meters;
-		const int inner_rings = 8;
+		const int inner_rings = 16;
 		float lowest = shape.height;
 		// (solid: a thin shell of splinters round a broken core just under
 		// the lowest of its top, the core's face the end's picture; hollow:
@@ -7839,7 +7959,7 @@ static void grow_stump(plant_t *plant)
 		{
 			lowest = fminf(lowest, top[k]);
 		}
-		hollow_bottom = hollow > 0.0f ? shape.height * random_between(0.15f, 0.35f) : lowest - 0.015f;
+		hollow_bottom = hollow > 0.0f ? shape.height * random_between(0.15f, 0.35f) : lowest - 0.02f - shape.radius * 0.06f;
 		{
 			// The hollow: its wall down from the top's ring (a little in
 			// from the bark: the wall's thickness) to its bottom
@@ -7932,8 +8052,14 @@ static void grow_stump(plant_t *plant)
 					add_triangle(&plant->mesh, wood_material, b, c, d);
 				}
 			}
-			// Its rotten bottom
-			if (end_place != NULL)
+			// Its bottom (solid: the broken core): rough, of the wood (or the
+			// end's picture, without the wood's textures)
+			if (plant->stump_wood)
+			{
+				stump_floor(plant, floor_points, stump_middle(&shape, hollow_bottom), inner[0], NULL, wood_tile, shape.radius * 0.12f,
+					shape.seed + 7u);
+			}
+			else if (end_place != NULL)
 			{
 				stump_disc(plant, stump_middle(&shape, hollow_bottom), inner[0], end_place, v3(0.0f, 1.0f, 0.0f), 0.84f * shell);
 			}
@@ -7950,7 +8076,7 @@ static void grow_stump(plant_t *plant)
 		float thick = shape.radius * 0.3f * size;
 
 		memset(&root, 0, sizeof(root));
-		root.count = 9;
+		root.count = 16;
 		for (int i = 0; i < root.count; i++)
 		{
 			float t = (float)i / (float)(root.count - 1);
@@ -7971,7 +8097,7 @@ static void grow_stump(plant_t *plant)
 				root.length += sqrtf(dot(sub(root.points[i], root.points[i - 1]), sub(root.points[i], root.points[i - 1])));
 			}
 		}
-		add_tube(plant, &root, 10, root.radii[0], MATERIAL_TRUNK);
+		add_tube(plant, &root, 16, root.radii[0], MATERIAL_TRUNK);
 	}
 }
 
