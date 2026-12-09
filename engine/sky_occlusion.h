@@ -156,6 +156,12 @@ bool sky_occlusion_upload(sky_occlusion_t *occlusion, int map_size, int ground_s
 // (sky_occlusion_between_frames), a second or so later
 bool sky_occlusion_refresh_start(sky_occlusion_t *occlusion, const terrain_t *terrain, const objects_t *objects,
 	const render_settings_t *settings, float x, float z, float half_side_meters);
+// For looking into what the rays do at one place: the ground's texel point
+// is in, and point itself, each worked out here and now with everything
+// told in the log (what a ray straight up goes through, how many rays each
+// object stops, the light that comes). Changes nothing
+void sky_occlusion_refresh_probe(sky_occlusion_t *occlusion, const terrain_t *terrain, const objects_t *objects, const render_settings_t *settings,
+	vec3_t point);
 // Whether a part is being worked out
 bool sky_occlusion_refresh_busy(const sky_occlusion_t *occlusion);
 // Gives up the part being worked out, if any, and waits for its threads:

@@ -1229,6 +1229,27 @@ void console_run_command(console_t *console, potop_t *potop, const char *line, c
 			SDL_Log("sky_refresh: cannot start (no sky occlusion worked out yet, or one being worked out)");
 		}
 	}
+	else if (SDL_strcmp(command, "sky_probe") == 0)
+	{
+		// What the sky's occlusion's rays do at the object looked at, a
+		// little inside it (sky_occlusion_refresh_probe), told in the log
+		vec3_t origin;
+		vec3_t direction;
+		object_ray_hit_t hit;
+
+		camera_pixel_ray(&potop->camera, 0.5f, 0.5f, 1, 1, &origin, &direction);
+		if (objects_raycast(&potop->world.objects, origin, direction, 60.0f, OBJECTS_RAY_ALL, &hit, 1) < 1)
+		{
+			SDL_Log("sky_probe: no object there (look at one, 60 m at most)");
+		}
+		else
+		{
+			SDL_Log("sky_probe: %s, %.1f m away", potop->world.objects.types.types[potop->world.objects.instances[hit.instance].type].name,
+				(double)hit.distance);
+			sky_occlusion_refresh_probe(&potop->world.sky_occlusion, &potop->world.terrain, &potop->world.objects, &potop->settings.render,
+				vec3_add(hit.point, vec3_scale(direction, 0.2f)));
+		}
+	}
 	else if (SDL_strcmp(command, "vram") == 0)
 	{
 		// What is on the GPU: every texture and buffer the engine made,

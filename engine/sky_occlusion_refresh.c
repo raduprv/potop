@@ -42,6 +42,7 @@ typedef struct
 	const float *positions;
 	const uint32_t *indices;
 	mesh_bvh_t bvh;
+	const char *name;              // its model's (the probe's telling only: the models' own memory)
 	uint32_t solid_triangles;      // the first of them stop the light; the rest (leaves) let some through
 	mesh_bvh_veil_t veils[REFRESH_VEILS];
 	int veil_count;
@@ -594,6 +595,7 @@ static bool gather_objects(struct sky_occlusion_refresh *refresh, const objects_
 		object->positions = model->collision_positions;
 		object->indices = model->collision_indices;
 		object->bvh = model->bvh;
+		object->name = model->name;
 		object->solid_triangles = (uint32_t)(model->collision_index_count / 3);
 		// Its leaves: a card lets through what goes by the leaf (the holes
 		// of its picture), and of what falls on the leaf, leaf_light of
@@ -702,6 +704,191 @@ static bool gather_objects(struct sky_occlusion_refresh *refresh, const objects_
 	}
 	SDL_free(counts);
 	return true;
+}
+
+// One object alone against a ray (the probe's: which one is in the way)
+static bool object_light(const refresh_object_t *object, vec3_t origin, vec3_t direction, float far, float light[3])
+{
+	vec3_t from_place = vec3_make(origin.x - object->place[0], origin.y - object->place[1], origin.z - object->place[2]);
+
+	return mesh_bvh_ray_light(&object->bvh, object->positions, object->indices,
+		vec3_scale(turn_back(object->rotation, from_place), object->inverse_scale),
+		vec3_scale(turn_back(object->rotation, direction), object->inverse_scale), far, object->solid_triangles, object->veils,
+		object->veil_count, 0.0f, light);
+}
+
+// The probe's: all the rays of one point told in the log (what stops how
+// many of them)
+static void probe_point(const struct sky_occlusion_refresh *refresh, const char *what, vec3_t origin, vec3_t normal, int *stopped)
+{
+	float seen[3] = { 0.0f, 0.0f, 0.0f };
+	float all = 0.0f;
+	int by_terrain = 0;
+	int by_objects = 0;
+	int through = 0;
+	int sent = 0;
+
+	SDL_memset(stopped, 0, sizeof(int) * (size_t)SDL_max(refresh->object_count, 1));
+	for (int k = 0; k < refresh->direction_count; k++)
+	{
+		vec3_t direction = vec3_make(refresh->directions[k][0], refresh->directions[k][1], refresh->directions[k][2]);
+		float facing = vec3_dot(direction, normal);
+		float light[3] = { 1.0f, 1.0f, 1.0f };
+		int stopper = -1;
+
+		if (facing <= 0.0f)
+		{
+			continue;
+		}
+		all += facing;
+		sent++;
+		for (int i = 0; i < refresh->object_count && stopper < 0; i++)
+		{
+			if (!object_light(&refresh->objects[i], origin, direction, refresh->ray_meters, light))
+			{
+				stopper = i;
+			}
+		}
+		if (stopper >= 0)
+		{
+			stopped[stopper]++;
+			by_objects++;
+		}
+		else if (terrain_blocks(refresh, origin, direction))
+		{
+			by_terrain++;
+		}
+		else
+		{
+			through++;
+			for (int c = 0; c < 3; c++)
+			{
+				seen[c] += facing * light[c];
+			}
+		}
+	}
+	SDL_Log("  %s, from x %.2f y %.2f z %.2f (normal %.2f %.2f %.2f): %d rays, %d stopped by objects, %d by the terrain, %d through; "
+		"light %.2f %.2f %.2f of the sky's", what, (double)origin.x, (double)origin.y, (double)origin.z, (double)normal.x, (double)normal.y,
+		(double)normal.z, sent, by_objects, by_terrain, through, (double)(all > 0.0f ? seen[0] / all : 1.0f),
+		(double)(all > 0.0f ? seen[1] / all : 1.0f), (double)(all > 0.0f ? seen[2] / all : 1.0f));
+	for (int told = 0; told < 4; told++)
+	{
+		int most = -1;
+
+		for (int i = 0; i < refresh->object_count; i++)
+		{
+			if (stopped[i] > 0 && (most < 0 || stopped[i] > stopped[most]))
+			{
+				most = i;
+			}
+		}
+		if (most < 0)
+		{
+			break;
+		}
+		SDL_Log("    %d of them stopped by %s (at x %.1f z %.1f, %d of its triangles solid, %d kinds of leaves)", stopped[most],
+			refresh->objects[most].name, (double)refresh->objects[most].place[0], (double)refresh->objects[most].place[2],
+			(int)refresh->objects[most].solid_triangles, refresh->objects[most].veil_count);
+		stopped[most] = 0;
+	}
+}
+
+void sky_occlusion_refresh_probe(sky_occlusion_t *occlusion, const terrain_t *terrain, const objects_t *objects, const render_settings_t *settings,
+	vec3_t point)
+{
+	struct sky_occlusion_refresh *probe = SDL_calloc(1, sizeof(*probe));
+	float extent = (float)terrain->size * terrain->cell_size_meters;
+	float cell = terrain->cell_size_meters;
+	float ground_texel;
+	float highest = -1e30f;
+	int texel_x;
+	int texel_z;
+	int *stopped;
+	vec3_t ground;
+	vec3_t normal;
+	vec3_t risen;
+	vec3_t risen_normal;
+	const vec3_t up = vec3_make(0.0f, 1.0f, 0.0f);
+
+	if (probe == NULL || !occlusion->ready || occlusion->ground_cpu == NULL || occlusion->map_size != terrain->size || occlusion->ground_size < 1)
+	{
+		SDL_free(probe);
+		SDL_Log("Sky occlusion's probe: no sky occlusion worked out");
+		return;
+	}
+	probe->terrain = terrain;
+	probe->direction_count = sky_occlusion_make_directions(probe->directions, settings->sky_occlusion_directions,
+		settings->sky_occlusion_lowest_degrees);
+	probe->ray_meters = SDL_clamp(settings->sky_occlusion_refresh_meters, 1.0f, 200.0f);
+	probe->leaf_light = SDL_clamp(settings->sky_occlusion_leaf_light, 0.0f, 1.0f);
+	probe->map_size = occlusion->map_size;
+	probe->cell_size = cell;
+	probe->ground_size = occlusion->ground_size;
+	probe->layer_size = occlusion->layer_size;
+	for (int32_t y = 0; y < terrain->size; y++)
+	{
+		for (int32_t x = 0; x < terrain->size; x++)
+		{
+			highest = SDL_max(highest, terrain_height_meters_clamped(terrain, x, y));
+		}
+	}
+	probe->highest = highest;
+	if (!gather_objects(probe, objects, SDL_max(settings->sky_occlusion_least_height, 0.0f), point.x - probe->ray_meters, point.z - probe->ray_meters,
+		point.x + probe->ray_meters, point.z + probe->ray_meters))
+	{
+		free_work(probe);
+		SDL_free(probe);
+		return;
+	}
+	stopped = SDL_calloc((size_t)SDL_max(probe->object_count, 1), sizeof(int));
+	if (stopped == NULL)
+	{
+		free_work(probe);
+		SDL_free(probe);
+		return;
+	}
+	// The ground's texel the point is in, as ground_row has it
+	ground_texel = extent / (float)occlusion->ground_size;
+	texel_x = SDL_clamp((int)SDL_floorf(point.x / ground_texel), 0, occlusion->ground_size - 1);
+	texel_z = SDL_clamp((int)SDL_floorf(point.z / ground_texel), 0, occlusion->ground_size - 1);
+	ground.x = (((float)texel_x + 0.5f) * (float)occlusion->map_size / (float)occlusion->ground_size - 0.5f) * cell;
+	ground.z = (((float)texel_z + 0.5f) * (float)occlusion->map_size / (float)occlusion->ground_size - 0.5f) * cell;
+	ground.y = terrain_sample_height_meters(terrain, ground.x, ground.z);
+	normal = vec3_normalize(vec3_make(
+		terrain_sample_height_meters(terrain, ground.x - cell, ground.z) - terrain_sample_height_meters(terrain, ground.x + cell, ground.z), 2.0f * cell,
+		terrain_sample_height_meters(terrain, ground.x, ground.z - cell) - terrain_sample_height_meters(terrain, ground.x, ground.z + cell)));
+	SDL_Log("Sky occlusion's probe at x %.2f y %.2f z %.2f: %d objects within %.0f m; the ground's texel %d %d (its middle x %.2f z %.2f, the "
+		"ground %.2f) holds %.2f now", (double)point.x, (double)point.y, (double)point.z, probe->object_count, (double)probe->ray_meters, texel_x,
+		texel_z, (double)ground.x, (double)ground.z, (double)ground.y,
+		(double)occlusion->ground_cpu[(size_t)texel_z * (size_t)occlusion->ground_size + (size_t)texel_x] / 255.0);
+	// What a ray straight up from the texel's ground goes through (inside a
+	// solid thing: an odd number of its solid triangles)
+	for (int i = 0; i < probe->object_count; i++)
+	{
+		const refresh_object_t *object = &probe->objects[i];
+		vec3_t from_place = vec3_make(ground.x - object->place[0], ground.y - object->place[1], ground.z - object->place[2]);
+		float nearest = -1.0f;
+		int crossings = mesh_bvh_ray_crossings(&object->bvh, object->positions, object->indices,
+			vec3_scale(turn_back(object->rotation, from_place), object->inverse_scale),
+			vec3_scale(turn_back(object->rotation, up), object->inverse_scale), 2.0f * object->radius, object->solid_triangles, &nearest, NULL);
+
+		if (crossings > 0)
+		{
+			SDL_Log("  straight up from the texel's ground: %d solid triangles of %s, the first %.2f m up (%s)", crossings, object->name,
+				(double)nearest, crossings % 2 == 1 ? "odd: inside it" : "even: under it, or it is not closed");
+		}
+	}
+	risen = ground;
+	risen_normal = normal;
+	if (rise_out(probe, &risen, &risen_normal))
+	{
+		SDL_Log("  the texel's point is taken up %.2f m, out of what it is in", (double)(risen.y - ground.y));
+	}
+	probe_point(probe, "the ground's texel", vec3_add(risen, vec3_scale(risen_normal, REFRESH_LIFT_METERS)), risen_normal, stopped);
+	probe_point(probe, "the point looked at, facing up", point, up, stopped);
+	SDL_free(stopped);
+	free_work(probe);
+	SDL_free(probe);
 }
 
 bool sky_occlusion_refresh_busy(const sky_occlusion_t *occlusion)
