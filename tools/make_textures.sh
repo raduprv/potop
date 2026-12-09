@@ -64,4 +64,7 @@ make_texture --seed 1 --meters 24 rock rock_01
 echo "== relief rock_relief"
 "$tool" --data "$data" --size "$relief_size" --seed 1 --meters 96 relief rock_relief > /dev/null
 
+# A dead broadleaf's bark: stumps and fallen logs (plant_plans/stump_*.plant)
+make_texture --seed 1 --meters 1 bark_dead bark_dead
+
 echo "Done: $data/textures"

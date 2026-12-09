@@ -82,6 +82,12 @@
 //           redder, each streaked with the other, drawn to a torn tip down
 //           the trunk; fine fibers, small scales lifting off, soft shadows
 //           down and to the right (and NAME_height.png, NAME_arm.png)
+//   bark_dead  a dead broadleaf's bark (a stump's, a fallen log's),
+//           wrapping round a trunk: thick ridges up it parted by deep dark
+//           furrows, weathered gray, fallen off in long patches to the bare
+//           wood under it (gray, its fibers up it, split along them), moss
+//           in the furrows and over the wet patches, pale lichen (--moss:
+//           how much moss) (and NAME_height.png, NAME_arm.png)
 //   batten  board and batten: wide hewn boards down the picture (the
 //           adze's scoops across them), a batten nailed over each joint,
 //           round headed nails; old dark wood (--boards: a board's width)
@@ -6168,6 +6174,129 @@ static bool make_bark_pine(const texture_settings_t *settings, field_t *field)
 	return true;
 }
 
+// A dead broadleaf's bark, an old oak's or beech's gone gray on a stump or
+// a fallen log: thick ridges up the trunk, long cells parted by deep
+// furrows (their walls fibrous, their floors dark); its faces weathered
+// gray, crusted; in long patches up it fallen off to the wood under it,
+// lower (the bark's thickness), gray and fibrous, split along its grain;
+// moss gathered in the furrows and spreading over the damp patches; pale
+// lichen in small rosettes on the ridges
+static bark_point_t dead_bark_sample(float meters, uint32_t seed, float moss_amount, float x, float y)
+{
+	float u = x / meters;
+	float v = y / meters;
+	bark_point_t point;
+	int across = (int)fmaxf(roundf(meters / 0.045f), 4.0f);
+	int down = (int)fmaxf(roundf(meters / 0.28f), 2.0f);
+	float warp_u = u + 0.9f / (float)across * tiling_fractal(u, v, across / 3 > 2 ? across / 3 : 2, 3, 0.55f, seed + 1u);
+	float warp_v = v + 0.5f / (float)down * tiling_fractal(u, v, across / 2 > 2 ? across / 2 : 2, 3, 0.55f, seed + 2u);
+	int ridge_x;
+	int ridge_y;
+	// (little jitter: long ridges, not plates; the warp bends them)
+	float ridge_edge = long_cells(warp_u, warp_v, across, down, 0.3f, seed + 3u, &ridge_x, &ridge_y) * meters;
+	float ridge_id = hash_unit(ridge_x, ridge_y, seed + 4u);
+	float grit = tiling_fractal(u, v, (int)fmaxf(roundf(meters / 0.003f), 16.0f), 2, 0.6f, seed + 12u);
+	float mottle = tiling_fractal(u, v, (int)fmaxf(roundf(meters / 0.02f), 16.0f), 4, 0.62f, seed + 13u);
+	float blotch = tiling_fractal(u, v, (int)fmaxf(roundf(meters / 0.15f), 4.0f), 4, 0.6f, seed + 14u);
+	float fibers = staggered_noise(u, v, (int)fmaxf(roundf(meters / 0.003f), 16.0f), (int)fmaxf(roundf(meters / 0.03f), 16.0f), 2, seed + 15u);
+	// (the furrows: wide and deep, ragged)
+	float furrow_half = 0.009f + 0.005f * tiling_fractal(u, v, across, 2, 0.5f, seed + 5u) + 0.003f * tiling_fractal(u, v, across * 4, 3, 0.6f, seed + 6u);
+	float on_ridge = smooth_step(furrow_half * 0.5f + 0.002f * mottle, furrow_half * 1.4f + 0.002f * mottle, ridge_edge);
+	float furrow_floor = 1.0f - smooth_step(0.0f, furrow_half * 0.45f, ridge_edge);
+	// (cracks across the ridges, here and there)
+	float cross_crack = (1.0f - smooth_step(0.0f, 0.0015f, fabsf(tiling_fractal(u, v * 0.3f, (int)fmaxf(roundf(meters / 0.05f), 8.0f), 2, 0.5f, seed + 16u))))
+		* smooth_step(0.8f, 0.9f, hash_unit(ridge_x, ridge_y, seed + 17u)) * 0.0f;
+	// Where the bark has fallen off: long patches up the trunk
+	float bare_patch = stretched_noise(u, v, (int)fmaxf(roundf(meters / 0.08f), 4.0f), (int)fmaxf(roundf(meters / 0.35f), 2.0f), 4, seed + 18u);
+	float bare = smooth_step(0.18f, 0.24f, bare_patch + 0.06f * (ridge_id - 0.5f));
+	float bare_edge = smooth_step(0.14f, 0.18f, bare_patch) * (1.0f - bare);
+	float split = (1.0f - smooth_step(0.0f, 0.0012f, fabsf(staggered_noise(u, v, (int)fmaxf(roundf(meters / 0.02f), 8.0f),
+		(int)fmaxf(roundf(meters / 0.2f), 4.0f), 2, seed + 19u)))) * bare;
+	// Moss: in the furrows, and spreading over the damp patches
+	float damp = tiling_fractal(u, v, (int)fmaxf(roundf(meters / 0.25f), 2.0f), 4, 0.55f, seed + 20u);
+	float moss = smooth_step(0.35f, 0.6f, (1.0f - on_ridge) * 0.5f + damp * 0.8f + 0.2f * mottle - 0.6f * (1.0f - moss_amount)) * (1.0f - 0.7f * bare);
+	float moss_tufts = tiling_fractal(u, v, (int)fmaxf(roundf(meters / 0.004f), 16.0f), 3, 0.6f, seed + 21u);
+	// Lichen: pale rosettes on the ridges
+	cells_t lichen_cells = tiling_cells(u, v, (int)fmaxf(roundf(meters / 0.015f), 8.0f), 0.9f, seed + 22u);
+	float lichen = (1.0f - smooth_step(0.1f, 0.35f, lichen_cells.nearest + 0.25f * tiling_fractal(u, v, (int)fmaxf(roundf(meters / 0.004f), 16.0f), 2, 0.6f, seed + 24u)))
+		* smooth_step(0.86f, 0.92f, hash_unit(lichen_cells.cell_x, lichen_cells.cell_y, seed + 23u)) * on_ridge * (1.0f - bare);
+	const float gray[3] = { 0.40f, 0.37f, 0.33f };
+	const float brown[3] = { 0.34f, 0.27f, 0.21f };
+	const float wall[3] = { 0.26f, 0.21f, 0.16f };
+	const float deep[3] = { 0.09f, 0.07f, 0.05f };
+	const float wood[3] = { 0.52f, 0.47f, 0.40f };
+	const float wood_dark[3] = { 0.30f, 0.24f, 0.18f };
+	const float moss_color[3] = { 0.22f, 0.31f, 0.09f };
+	const float moss_light[3] = { 0.36f, 0.45f, 0.14f };
+	const float lichen_color[3] = { 0.62f, 0.64f, 0.55f };
+
+	for (int k = 0; k < 3; k++)
+	{
+		float face = mix_float(gray[k], brown[k], smooth_step(-0.3f, 0.5f, blotch) * 0.6f) * (0.86f + 0.26f * ridge_id) * (1.0f + 0.14f * mottle);
+		float sides = wall[k] * (0.8f + 0.3f * fibers) * (1.0f + 0.2f * mottle);
+		float color = mix_float(sides, face * (1.0f + 0.12f * grit), on_ridge);
+		float bare_wood = wood[k] * (0.85f + 0.25f * fibers) * (1.0f + 0.15f * mottle);
+
+		color = mix_float(color, deep[k], furrow_floor * 0.75f);
+		color *= 1.0f - 0.4f * cross_crack * on_ridge;
+		color = mix_float(color, lichen_color[k] * (0.85f + 0.3f * grit), lichen * 0.55f);
+		// (the bare wood, its edge where the bark broke off darker)
+		bare_wood = mix_float(bare_wood, wood_dark[k], split * 0.8f);
+		color = mix_float(color, bare_wood, bare);
+		color *= 1.0f - 0.35f * bare_edge;
+		color = mix_float(color, mix_float(moss_color[k], moss_light[k], smooth_step(-0.2f, 0.6f, moss_tufts)), moss * 0.9f);
+		point.color[k] = color;
+	}
+	point.height = (1.0f - bare) * (on_ridge * 0.008f * smooth_step(0.0f, 0.025f, ridge_edge - furrow_half * 0.5f) - 0.006f * furrow_floor
+		+ 0.0008f * fibers * (1.0f - on_ridge) - 0.001f * cross_crack * on_ridge + 0.004f) + bare * (-0.001f + 0.0006f * fibers - 0.0015f * split)
+		+ moss * 0.0015f * (0.5f + 0.5f * moss_tufts) + 0.0003f * grit + 0.0004f * mottle;
+	point.roughness = clamp_unit(0.88f + 0.06f * (1.0f - on_ridge) - 0.05f * bare + 0.04f * moss);
+	return point;
+}
+
+static bool make_bark_dead(const texture_settings_t *settings, field_t *field)
+{
+	int size = field->size;
+	float pixel_meters = field->meters / (float)size;
+	float moss_amount = settings->moss >= 0.0f ? fminf(settings->moss, 1.0f) : 0.5f;
+
+#pragma omp parallel for schedule(dynamic, 8)
+	for (int y = 0; y < size; y++)
+	{
+		for (int x = 0; x < size; x++)
+		{
+			int index = y * size + x;
+			float height_sum = 0.0f;
+			float color_sum[3] = { 0.0f, 0.0f, 0.0f };
+			float roughness_sum = 0.0f;
+
+			for (int s = 0; s < 4; s++)
+			{
+				bark_point_t point = dead_bark_sample(field->meters, settings->seed, moss_amount, ((float)x + 0.25f + 0.5f * (float)(s & 1)) * pixel_meters,
+					((float)y + 0.25f + 0.5f * (float)(s >> 1)) * pixel_meters);
+
+				height_sum += point.height;
+				roughness_sum += point.roughness;
+				for (int k = 0; k < 3; k++)
+				{
+					color_sum[k] += point.color[k];
+				}
+			}
+			field->height[index] = height_sum * 0.25f;
+			field->roughness[index] = roughness_sum * 0.25f;
+			for (int k = 0; k < 3; k++)
+			{
+				field->color[index * 3 + k] = color_sum[k] * 0.25f;
+			}
+		}
+	}
+	shade_hollows(field, (int)fminf(fmaxf(0.006f / pixel_meters, 2.0f), 10.0f), 0.006f, 0.3f);
+	bake_light(field, settings->baked_light);
+	sharpen_color(field, (int)fminf(fmaxf(0.008f / pixel_meters, 3.0f), 16.0f), 0.8f);
+	sharpen_color(field, 1, 1.4f);
+	return true;
+}
+
 // ---------------------------------------------------------------------------
 // Board and batten: a wall of wide boards down the picture, a narrow
 // batten nailed over each joint (round headed nails). The boards hewn,
@@ -7177,6 +7306,7 @@ int main(int argument_count, char **arguments)
 			{ "bark_cypress", 1.0f, { 0.47f, 0.39f, 0.37f } },
 			{ "bark_pine", 1.0f, { 0.45f, 0.37f, 0.36f } },
 			{ "bark_thuja", 0.6f, { 0.54f, 0.43f, 0.35f } },
+			{ "bark_dead", 1.0f, { 0.40f, 0.36f, 0.31f } },
 		};
 		bool known = false;
 
@@ -7197,7 +7327,7 @@ int main(int argument_count, char **arguments)
 		}
 		if (!known)
 		{
-			fprintf(stderr, "potop_texture: no kind '%s' (sand, clay, mud, grass, rock, canyon, granite, stone, dirt, relief, wet_sand, wet_dirt, needles, leaves, trampled, petals, snow, drystone, coursed, weatherboard, timber, planks, old_timber, batten, smithy, terracotta, slate, bark_cypress, bark_pine, bark_thuja)\n", kind);
+			fprintf(stderr, "potop_texture: no kind '%s' (sand, clay, mud, grass, rock, canyon, granite, stone, dirt, relief, wet_sand, wet_dirt, needles, leaves, trampled, petals, snow, drystone, coursed, weatherboard, timber, planks, old_timber, batten, smithy, terracotta, slate, bark_cypress, bark_pine, bark_thuja, bark_dead)\n", kind);
 			return 1;
 		}
 	}
@@ -7335,6 +7465,10 @@ int main(int argument_count, char **arguments)
 	else if (strcmp(kind, "bark_thuja") == 0)
 	{
 		ok = make_bark_thuja(&settings, &field);
+	}
+	else if (strcmp(kind, "bark_dead") == 0)
+	{
+		ok = make_bark_dead(&settings, &field);
 	}
 	else
 	{
