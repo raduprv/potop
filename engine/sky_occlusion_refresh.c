@@ -794,7 +794,7 @@ static void probe_point(const struct sky_occlusion_refresh *refresh, const char 
 }
 
 void sky_occlusion_refresh_probe(sky_occlusion_t *occlusion, const terrain_t *terrain, const objects_t *objects, const render_settings_t *settings,
-	vec3_t point)
+	vec3_t point, float axis_x, float axis_z)
 {
 	struct sky_occlusion_refresh *probe = SDL_calloc(1, sizeof(*probe));
 	float extent = (float)terrain->size * terrain->cell_size_meters;
@@ -863,6 +863,31 @@ void sky_occlusion_refresh_probe(sky_occlusion_t *occlusion, const terrain_t *te
 		"ground %.2f) holds %.2f now", (double)point.x, (double)point.y, (double)point.z, probe->object_count, (double)probe->ray_meters, texel_x,
 		texel_z, (double)ground.x, (double)ground.z, (double)ground.y,
 		(double)occlusion->ground_cpu[(size_t)texel_z * (size_t)occlusion->ground_size + (size_t)texel_x] / 255.0);
+	// What the ground's texture holds round the object now (hundredths: 100
+	// all the sky), a texel a number, the object's own place in brackets:
+	// what its foot is lit from, 1.5 m out from its faces (object.frag)
+	{
+		int axis_texel_x = SDL_clamp((int)SDL_floorf(axis_x / ground_texel), 0, occlusion->ground_size - 1);
+		int axis_texel_z = SDL_clamp((int)SDL_floorf(axis_z / ground_texel), 0, occlusion->ground_size - 1);
+
+		SDL_Log("  the ground's texels round the object (at x %.2f z %.2f; %.2f m a texel; x grows to the right, z down), by the strength %.2f:",
+			(double)axis_x, (double)axis_z, (double)ground_texel, (double)settings->sky_occlusion_intensity);
+		for (int row = -6; row <= 6; row++)
+		{
+			char line[160];
+			size_t length = 0;
+
+			for (int column = -6; column <= 6; column++)
+			{
+				int x = SDL_clamp(axis_texel_x + column, 0, occlusion->ground_size - 1);
+				int z = SDL_clamp(axis_texel_z + row, 0, occlusion->ground_size - 1);
+				int value = (int)occlusion->ground_cpu[(size_t)z * (size_t)occlusion->ground_size + (size_t)x] * 100 / 255;
+
+				length += (size_t)SDL_snprintf(line + length, sizeof(line) - length, row == 0 && column == 0 ? "[%3d]" : " %3d ", value);
+			}
+			SDL_Log("    %s", line);
+		}
+	}
 	// What a ray straight up from the texel's ground goes through (inside a
 	// solid thing: an odd number of its solid triangles)
 	for (int i = 0; i < probe->object_count; i++)
