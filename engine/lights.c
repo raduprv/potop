@@ -18,7 +18,8 @@ typedef struct
 	float far_meters;
 	float darkness;                    // 0 full day .. 1 night (lights_darkness): the lit windows' glow
 	float scene_pixels[2];             // the scene pass's width and height (pixels): a pixel's tile from gl_FragCoord (0: none, no clusters)
-	float padding[2];
+	float lamp_count;                  // how many of the lights are no room's (lights.h's indoor ones): none by day, when what takes no room's light need not look
+	float padding;
 } light_header_t;
 
 typedef struct
@@ -764,6 +765,88 @@ static bool to_screen(const float view_projection[16], const float point[3], flo
 	return true;
 }
 
+// The rectangle of the screen a sphere covers (clip space, -1..1; distance:
+// its center's from the eye), a little over: the eye sees of it the cone
+// that touches it, along a circle on it; an octagon round that circle (in
+// the circle's plane, its sides touching it) holds the circle, and so its
+// corners on the screen hold the sphere's outline. False if it may cover
+// all of the screen: the eye in it or all but, or a corner behind the eye.
+// (It was the box round the sphere, its eight corners: up to two thirds
+// wider across the diagonals, and the whole screen from 1.8 radii in)
+#define SPHERE_OUTLINE_CORNERS 8
+static bool sphere_screen_rectangle(const float view_projection[16], const float eye[3], const float center[3], float radius, float distance,
+	float *minimum_x, float *maximum_x, float *minimum_y, float *maximum_y)
+{
+	float towards[3];
+	float across[3];
+	float up[3];
+	float along;
+	float circle_radius;
+	float length;
+
+	if (distance <= radius * 1.05f || distance < 1e-4f)
+	{
+		return false;
+	}
+	for (int k = 0; k < 3; k++)
+	{
+		towards[k] = (center[k] - eye[k]) / distance;
+	}
+	// (two ways across it: off the axis it lies least along)
+	if (SDL_fabsf(towards[1]) < 0.9f)
+	{
+		across[0] = towards[2];
+		across[1] = 0.0f;
+		across[2] = -towards[0];
+	}
+	else
+	{
+		across[0] = 0.0f;
+		across[1] = -towards[2];
+		across[2] = towards[1];
+	}
+	length = SDL_sqrtf(across[0] * across[0] + across[1] * across[1] + across[2] * across[2]);
+	for (int k = 0; k < 3; k++)
+	{
+		across[k] /= length;
+	}
+	up[0] = towards[1] * across[2] - towards[2] * across[1];
+	up[1] = towards[2] * across[0] - towards[0] * across[2];
+	up[2] = towards[0] * across[1] - towards[1] * across[0];
+	// The circle the cone touches it along: this far from the eye, this wide
+	along = (distance * distance - radius * radius) / distance;
+	circle_radius = radius * SDL_sqrtf(distance * distance - radius * radius) / distance;
+	// (the octagon's corners: out by one over the cosine of half a side's angle)
+	circle_radius /= SDL_cosf(SDL_PI_F / (float)SPHERE_OUTLINE_CORNERS);
+	*minimum_x = 1e30f;
+	*maximum_x = -1e30f;
+	*minimum_y = 1e30f;
+	*maximum_y = -1e30f;
+	for (int corner = 0; corner < SPHERE_OUTLINE_CORNERS; corner++)
+	{
+		float angle = 2.0f * SDL_PI_F * (float)corner / (float)SPHERE_OUTLINE_CORNERS;
+		float cosine = SDL_cosf(angle) * circle_radius;
+		float sine = SDL_sinf(angle) * circle_radius;
+		float point[3];
+		float x;
+		float y;
+
+		for (int k = 0; k < 3; k++)
+		{
+			point[k] = eye[k] + towards[k] * along + across[k] * cosine + up[k] * sine;
+		}
+		if (!to_screen(view_projection, point, &x, &y))
+		{
+			return false;
+		}
+		*minimum_x = SDL_min(*minimum_x, x);
+		*maximum_x = SDL_max(*maximum_x, x);
+		*minimum_y = SDL_min(*minimum_y, y);
+		*maximum_y = SDL_max(*maximum_y, y);
+	}
+	return true;
+}
+
 static int slice_of(float distance, float slices_per_log)
 {
 	int slice;
@@ -777,14 +860,14 @@ static int slice_of(float distance, float slices_per_log)
 }
 
 // Spheres (center and radius, and how far each is from the eye) into the
-// clusters: the screen rectangle each one's bounding box covers (all of it
-// when the box reaches behind the eye), the slices from its nearest to its
+// clusters: the screen rectangle each one covers (sphere_screen_rectangle;
+// all of it when the eye is in it or it reaches behind the eye), the slices from its nearest to its
 // farthest distance. word: which pair of a cluster's four words (0 the
 // lights', 2 the decals'); their indices go after the first total ones.
 // Returns the indices used in all (a cluster that would overflow the room
 // keeps what it has room for)
 static uint32_t cluster_spheres(uint32_t *cluster_data, const float (*spheres)[4], const float *distances, int count, const float view_projection[16],
-	float slices_per_log, int word, uint32_t total, int *dropped)
+	const float eye[3], float slices_per_log, int word, uint32_t total, int *dropped)
 {
 	static uint32_t cluster_counts[LIGHTS_CLUSTERS];
 	static int tiles[DECALS_MAX > LIGHTS_MAX ? DECALS_MAX : LIGHTS_MAX][4];
@@ -800,25 +883,8 @@ static uint32_t cluster_spheres(uint32_t *cluster_data, const float (*spheres)[4
 		float maximum_x = -1.0f;
 		float minimum_y = 1.0f;
 		float maximum_y = -1.0f;
-		bool whole = distances[l] <= radius * 1.8f;
+		bool whole = !sphere_screen_rectangle(view_projection, eye, center, radius, distances[l], &minimum_x, &maximum_x, &minimum_y, &maximum_y);
 
-		for (int corner = 0; corner < 8 && !whole; corner++)
-		{
-			float point[3] = { center[0] + ((corner & 1) ? radius : -radius), center[1] + ((corner & 2) ? radius : -radius),
-				center[2] + ((corner & 4) ? radius : -radius) };
-			float x;
-			float y;
-
-			if (!to_screen(view_projection, point, &x, &y))
-			{
-				whole = true;
-				break;
-			}
-			minimum_x = SDL_min(minimum_x, x);
-			maximum_x = SDL_max(maximum_x, x);
-			minimum_y = SDL_min(minimum_y, y);
-			maximum_y = SDL_max(maximum_y, y);
-		}
 		if (whole)
 		{
 			minimum_x = -1.0f;
@@ -1118,7 +1184,7 @@ void lights_update(lights_t *lights, const particles_t *particles, const objects
 		SDL_memcpy(spheres[l], gathered[l].light.position_radius, sizeof(spheres[l]));
 		distances[l] = gathered[l].distance;
 	}
-	total = cluster_spheres(cluster_data, (const float (*)[4])spheres, distances, count, view_projection, slices_per_log, 0, 0, &lights->dropped);
+	total = cluster_spheres(cluster_data, (const float (*)[4])spheres, distances, count, view_projection, eye, slices_per_log, 0, 0, &lights->dropped);
 	decal_count = 0;
 	if (decals != NULL && frame->enabled_decals)
 	{
@@ -1148,7 +1214,8 @@ void lights_update(lights_t *lights, const particles_t *particles, const objects
 			decals_pack(decals, decal, fade, &cluster_data[DECAL_RECORDS_OFFSET + decal_count * DECALS_RECORD_WORDS]);
 			decal_count++;
 		}
-		total = cluster_spheres(cluster_data, (const float (*)[4])spheres, distances, decal_count, view_projection, slices_per_log, 2, total, &lights->dropped);
+		total = cluster_spheres(cluster_data, (const float (*)[4])spheres, distances, decal_count, view_projection, eye, slices_per_log, 2, total,
+			&lights->dropped);
 		// The atlas, once (or when it is another one)
 		if (lights->sent_atlas != decals->atlas && decals->atlas != NULL)
 		{
@@ -1174,6 +1241,7 @@ void lights_update(lights_t *lights, const particles_t *particles, const objects
 	{
 		gpu_lights[l] = gathered[l].light;
 		frame_lights[l] = gathered[l].light;
+		header->lamp_count += gathered[l].light.color[3] > 0.5f ? 0.0f : 1.0f;
 	}
 	frame_light_count = count;
 	lights->core_count = frame_core_count;

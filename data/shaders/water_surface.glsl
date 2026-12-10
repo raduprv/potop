@@ -42,6 +42,8 @@ layout(set = TEXTURE_SET, binding = 10) uniform sampler2D sky_layers_texture;   
 #include "sky_occlusion.glsl"
 layout(set = TEXTURE_SET, binding = 11) uniform sampler2D ripple_texture;        // RGBA16 SNORM: the small ripples' slopes, their squares (water_renderer.c)
 #define LIGHT_BINDING 12
+// (no room's light here: lights.glsl)
+#define LOCAL_LIGHT_NO_INDOOR
 #include "lights.glsl"
 
 layout(std140, set = UNIFORM_SET, binding = 1) uniform water_block

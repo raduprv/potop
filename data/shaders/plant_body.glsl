@@ -55,6 +55,8 @@ const float MOSS_IN_SHADE = 1.2;
 // How much of the sun a leaf turned away from it lets through
 // (how much of the sun a leaf turned from it lets through, and the glow
 // seen looking towards the sun: scene.glsl's leaf_light, the settings')
+// (no room's light here: lights.glsl)
+#define LOCAL_LIGHT_NO_INDOOR
 #include "lights.glsl"
 
 // (centroid: as grass.frag's, the thin leaves' pixels partly covered shaded

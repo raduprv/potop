@@ -9,7 +9,7 @@ layout(std430, set = TEXTURE_SET, binding = LIGHT_BINDING) readonly buffer light
 {
 	uvec4 light_layout;                  // tiles across, tiles down, slices, how many lights
 	vec4 light_slicing;                  // x: the first slice's end (meters), y: slices per log of the distance, w: the darkness (0 day .. 1 night)
-	vec4 light_screen;                   // xy: the scene pass's width and height in pixels (0: no clusters)
+	vec4 light_screen;                   // xy: the scene pass's width and height in pixels (0: no clusters), z: how many of the lights are no room's (indoor) light
 	vec4 light_data[];                   // per light: position and radius, color (linear, intensity in), then its side (xyz: the way it faces, w: above 0, one sided: lighting only what is in front of the plane that far behind it, facing that way)
 };
 
@@ -62,6 +62,14 @@ vec3 local_light(vec3 point, vec3 normal, float wrap)
 {
 	uint cluster;
 
+#ifdef LOCAL_LIGHT_NO_INDOOR
+	// (what takes no room's light, leaves, the water: by day near a house
+	// those are all the lights there are, and its cluster need not be found)
+	if (light_screen.z < 0.5)
+	{
+		return vec3(0.0);
+	}
+#endif
 	if (light_layout.w == 0u || !cluster_of(point, cluster))
 	{
 		return vec3(0.0);
@@ -74,27 +82,33 @@ vec3 local_light(vec3 point, vec3 normal, float wrap)
 	{
 		uint index = cluster_data[first + i];
 		vec4 position_radius = light_data[3u * index];
-		vec4 color_kind = light_data[3u * index + 1u];
-		vec3 color = color_kind.rgb;
-		vec4 side = light_data[3u * index + 2u];
 		vec3 to_light = position_radius.xyz - point;
 		float distance_squared = dot(to_light, to_light);
 		float reach = distance_squared / (position_radius.w * position_radius.w);
 
+		// (most of a cluster's lights do not reach the point: the rest of
+		// one is read only if it does)
 		if (reach >= 1.0)
 		{
 			continue;
 		}
+		vec4 color_kind = light_data[3u * index + 1u];
+		vec3 color = color_kind.rgb;
 		float window = 1.0 - reach * reach;
 
 		if (color_kind.a > 0.5)
 		{
+#ifdef LOCAL_LIGHT_NO_INDOOR
+			continue;
+#else
 			float towards = dot(normal, to_light * inversesqrt(max(distance_squared, 1e-6)));
 
 			total += sky_color * ambient_intensity * color * (1.0 - clamp(local_light_sky_seen, 0.0, 1.0))
 				* window * window * smoothstep(-0.2, 0.3, towards);
 			continue;
+#endif
 		}
+		vec4 side = light_data[3u * index + 2u];
 		// The square law, softened near the light (it is not a point) and
 		// brought smoothly to nothing at its radius
 		float falloff = window * window / (distance_squared + 0.25);

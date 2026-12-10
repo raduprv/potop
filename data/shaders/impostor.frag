@@ -27,6 +27,8 @@ layout(set = TEXTURE_SET, binding = 7) uniform sampler2DArray plant_normal_atlas
 #define CLOUDS_EXPLICIT_LOD
 #include "clouds.glsl"
 #define LIGHT_BINDING 6
+// (no room's light here: lights.glsl)
+#define LOCAL_LIGHT_NO_INDOOR
 #include "lights.glsl"
 
 // (written only farther than the square, drawn at the sphere's near side:

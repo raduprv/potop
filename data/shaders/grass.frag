@@ -17,6 +17,8 @@
 layout(set = TEXTURE_SET, binding = 2) uniform sampler2D variation_texture;   // underwater.glsl's
 #include "underwater.glsl"
 #define LIGHT_BINDING 3
+// (no room's light here: lights.glsl)
+#define LOCAL_LIGHT_NO_INDOOR
 #include "lights.glsl"
 
 // (centroid: with multisampling a blade's pixel partly covered is shaded
