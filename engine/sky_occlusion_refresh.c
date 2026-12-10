@@ -18,6 +18,9 @@
 // The most kinds of leaves (materials) one object's rays tell apart; any
 // more stop the light
 #define REFRESH_VEILS 6
+// How far into the ground that is shut in its lit neighbours' light is
+// spread, in the ground's texels (spread_into_closed)
+#define REFRESH_SPREAD_TEXELS 2
 // What a solid thing whose picture could not be read sends back of the
 // light on it, and what the terrain does (linear: a dull earth; the
 // shaders' SKY_BOUNCE_ALBEDO)
@@ -666,6 +669,78 @@ static void make_new_sums(struct sky_occlusion_refresh *refresh)
 	}
 }
 
+// The ground's texels that get next to none of the sky's light, shut in (the
+// floor of a house with no way in, as the windmill's foot; under a rock's
+// skin where the top is no better) take what their lit neighbours get, a
+// meter in from the edge (REFRESH_SPREAD_TEXELS passes, a texel each).
+// The texture is read between its texels, and a wall is seldom along
+// them: left dark, the shut in ones darken the ground outside by the wall
+// as far as half a texel, in steps along a round or slanted wall. This
+// way what is wrong is inside, where nobody goes: a little light along
+// the walls
+static void spread_into_closed(struct sky_occlusion_refresh *refresh)
+{
+	size_t count = (size_t)refresh->ground_width * (size_t)refresh->ground_height;
+	uint8_t closed_under = (uint8_t)(REFRESH_BURIED_SEEN * 255.0f + 0.5f);
+	uint8_t *ground = SDL_malloc(count);
+	uint8_t *tint = SDL_malloc(count * 3);
+
+	for (int pass = 0; ground != NULL && tint != NULL && pass < REFRESH_SPREAD_TEXELS; pass++)
+	{
+		SDL_memcpy(ground, refresh->ground, count);
+		SDL_memcpy(tint, refresh->ground_tint, count * 3);
+		#pragma omp parallel for schedule(static) num_threads(refresh->thread_count)
+		for (int row = 0; row < refresh->ground_height; row++)
+		{
+			for (int column = 0; column < refresh->ground_width; column++)
+			{
+				size_t texel = (size_t)row * (size_t)refresh->ground_width + (size_t)column;
+				int sum = 0;
+				int sums[3] = { 0, 0, 0 };
+				int lit = 0;
+
+				if (ground[texel] >= closed_under)
+				{
+					continue;
+				}
+				for (int side = 0; side < 9; side++)
+				{
+					int beside_x = column + side % 3 - 1;
+					int beside_y = row + side / 3 - 1;
+					size_t beside;
+
+					if (beside_x < 0 || beside_y < 0 || beside_x >= refresh->ground_width || beside_y >= refresh->ground_height)
+					{
+						continue;
+					}
+					beside = (size_t)beside_y * (size_t)refresh->ground_width + (size_t)beside_x;
+					if (ground[beside] < closed_under)
+					{
+						continue;
+					}
+					sum += ground[beside];
+					for (int k = 0; k < 3; k++)
+					{
+						sums[k] += tint[beside * 3 + (size_t)k];
+					}
+					lit++;
+				}
+				if (lit == 0)
+				{
+					continue;
+				}
+				refresh->ground[texel] = (uint8_t)((sum + lit / 2) / lit);
+				for (int k = 0; k < 3; k++)
+				{
+					refresh->ground_tint[texel * 3 + (size_t)k] = (uint8_t)((sums[k] + lit / 2) / lit);
+				}
+			}
+		}
+	}
+	SDL_free(ground);
+	SDL_free(tint);
+}
+
 static int SDLCALL refresh_thread(void *data)
 {
 	struct sky_occlusion_refresh *refresh = data;
@@ -707,6 +782,7 @@ static int SDLCALL refresh_thread(void *data)
 	}
 	if (SDL_GetAtomicInt(&refresh->cancel) == 0)
 	{
+		spread_into_closed(refresh);
 		make_new_sums(refresh);
 	}
 	refresh->seconds = (double)(SDL_GetPerformanceCounter() - start) / (double)SDL_GetPerformanceFrequency();
