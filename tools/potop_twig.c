@@ -4274,6 +4274,276 @@ static void draw_cabbage_leaf(canvas_t *canvas, random_t *random, bool heart)
 
 #define COTTON_OUTLINE_MAX 512
 
+// A stump's end seen from above (rotten: gone soft): its middle the
+// picture's, the stump's rim at 0.86 of its half, the bark out from there.
+// Its pith off the middle a little (a tree grows more on one side), the
+// rings round it of uneven widths year by year (narrower outwards, now and
+// then a dry year's very narrow), each one's early wood pale going over to
+// its late wood darker and ending sharp; rays across them; the heart darker
+// than the sap wood; checks in from the rim where it dried, wedges widening
+// out, a little star of them at the pith, hairline ones round the rim; a
+// chainsaw's arcs over it, a step where its two cuts met (a strip of torn
+// fibres); weathered grey in patches, dirtier towards the bark; round it a
+// pale cambium line, the inner bark, the outer bark in plates. Rotten: the
+// rings faded, a brown rot crumbling into cubes eating out from the pith,
+// black zone lines round it, bleached patches, insect holes, moss
+#define STUMP_END_MAX_RINGS 64
+#define STUMP_END_MAX_CHECKS 32
+
+static void draw_stump_end(canvas_t *canvas, random_t *random, bool rotten)
+{
+	float s = canvas->scale;
+	float noise_x = random_range(random, 0.0f, 500.0f);
+	float noise_y = random_range(random, 0.0f, 500.0f);
+	const float rim = 0.86f;
+	float pith_turn = random_range(random, -PI_F, PI_F);
+	float pith_off = random_range(random, 0.05f, 0.14f) * rim;
+	float pith_x = cosf(pith_turn) * pith_off;
+	float pith_y = sinf(pith_turn) * pith_off;
+	int ring_count = 34 + (int)(random_float(random) * 22.0f);
+	float bounds[STUMP_END_MAX_RINGS + 1];
+	float lateness[STUMP_END_MAX_RINGS];
+	int check_count = 0;
+	float check_angle[STUMP_END_MAX_CHECKS];
+	float check_from[STUMP_END_MAX_CHECKS];
+	float check_to[STUMP_END_MAX_CHECKS];
+	float check_width[STUMP_END_MAX_CHECKS];
+	float heart_reach = random_range(random, 0.5f, 0.68f);
+	float rot_reach = random_range(random, 0.4f, 0.62f);
+	// (the saw: its two cuts' arcs round points well off the stump, the
+	// step between them across it)
+	float saw_turn = random_range(random, -PI_F, PI_F);
+	float saw_x[2] = { cosf(saw_turn) * 2.4f, cosf(saw_turn + random_range(random, 2.4f, 3.9f)) * 2.6f };
+	float saw_y[2] = { sinf(saw_turn) * 2.4f, sinf(saw_turn + random_range(random, 2.4f, 3.9f)) * 2.6f };
+	float step_turn = random_range(random, -PI_F, PI_F);
+	float step_at = random_range(random, -0.35f, 0.35f);
+	const float early[3] = { 0.72f, 0.58f, 0.41f };
+	const float heart[3] = { 0.55f, 0.37f, 0.23f };
+	const float grey[3] = { 0.56f, 0.53f, 0.48f };
+	const float dark[3] = { 0.07f, 0.045f, 0.03f };
+	const float cambium[3] = { 0.55f, 0.45f, 0.34f };
+	const float inner_bark[3] = { 0.34f, 0.25f, 0.18f };
+	const float bark[3] = { 0.26f, 0.20f, 0.15f };
+	const float rot[3] = { 0.36f, 0.22f, 0.12f };
+	const float bleached[3] = { 0.76f, 0.71f, 0.60f };
+	const float moss[3] = { 0.24f, 0.32f, 0.11f };
+	float total = 0.0f;
+
+	// The rings' widths, the pith out
+	for (int i = 0; i < ring_count; i++)
+	{
+		float width = (1.7f - 1.1f * (float)i / (float)ring_count) * random_range(random, 0.6f, 1.45f);
+
+		width *= random_float(random) < 0.08f ? 0.35f : 1.0f;
+		bounds[i] = total;
+		total += width;
+		lateness[i] = random_range(random, 0.75f, 1.25f);
+	}
+	bounds[ring_count] = total;
+	for (int i = 0; i <= ring_count; i++)
+	{
+		bounds[i] /= total;
+	}
+	// The checks: in from the rim; a star at the pith; hairlines round the rim
+	for (int n = 0, count = rotten ? 7 + (int)(random_float(random) * 4.0f) : 3 + (int)(random_float(random) * 3.0f); n < count; n++)
+	{
+		check_angle[check_count] = random_range(random, -PI_F, PI_F);
+		check_from[check_count] = random_range(random, rotten ? 0.15f : 0.3f, 0.75f);
+		check_to[check_count] = 1.05f;
+		check_width[check_count++] = random_range(random, 0.004f, rotten ? 0.016f : 0.010f);
+	}
+	for (int n = 0, count = 3 + (int)(random_float(random) * 3.0f); n < count; n++)
+	{
+		check_angle[check_count] = random_range(random, -PI_F, PI_F);
+		check_from[check_count] = -0.2f;
+		check_to[check_count] = random_range(random, 0.1f, 0.28f);
+		check_width[check_count++] = random_range(random, 0.002f, 0.004f);
+	}
+	for (int n = 0, count = 10 + (int)(random_float(random) * 8.0f); n < count && check_count < STUMP_END_MAX_CHECKS; n++)
+	{
+		check_angle[check_count] = random_range(random, -PI_F, PI_F);
+		check_from[check_count] = random_range(random, 0.8f, 0.92f);
+		check_to[check_count] = 1.05f;
+		check_width[check_count++] = random_range(random, 0.0012f, 0.0025f);
+	}
+	for (int y = 0; y < canvas->height; y++)
+	{
+		for (int x = 0; x < canvas->width; x++)
+		{
+			float *pixel = &canvas->pixels[((size_t)y * (size_t)canvas->width + (size_t)x) * 4];
+			// (in half widths from the middle)
+			float hx = (((float)x + 0.5f) / s - 0.5f) * 2.0f;
+			float hy = (((float)y + 0.5f) / s - 0.5f) * 2.0f;
+			float px = ((float)x + 0.5f) / s;
+			float py = ((float)y + 0.5f) / s;
+			float qx = hx - pith_x;
+			float qy = hy - pith_y;
+			float from_pith = sqrtf(qx * qx + qy * qy);
+			float angle = atan2f(qy, qx);
+			float way_x = cosf(angle);
+			float way_y = sinf(angle);
+			// (how far the rim is from the pith this way: t 1 there)
+			float along = pith_x * way_x + pith_y * way_y;
+			float reach = -along + sqrtf(along * along - pith_off * pith_off + rim * rim);
+			float t = from_pith / reach;
+			float wobble = (value_noise(noise_x + way_x * 1.6f, noise_y + way_y * 1.6f) - 0.5f) * 0.09f
+				+ (fractal_noise(noise_y + way_x * 7.0f, noise_x + way_y * 7.0f, 2) - 0.5f) * 0.025f;
+			float ring_t = fmaxf(t + t * wobble, 0.0f);
+			int ring = 0;
+			float fraction;
+			float late;
+			float grain = value_noise(noise_x + px * 260.0f, noise_y + py * 260.0f);
+			float pores = fractal_noise(noise_y + px * 90.0f, noise_x + py * 90.0f, 2);
+			float ray = smooth_step(0.8f, 0.92f, value_noise(noise_x + way_x * 150.0f, noise_y + way_y * 150.0f))
+				* smooth_step(0.4f, 0.6f, value_noise(noise_y + ring_t * 16.0f, noise_x + way_x * 30.0f + way_y * 17.0f));
+			float sap_share = smooth_step(heart_reach - 0.04f, heart_reach + 0.04f,
+				ring_t + (value_noise(noise_x - way_x * 3.0f, noise_y - way_y * 3.0f) - 0.5f) * 0.12f);
+			float weather = fractal_noise(noise_x + px * 5.0f, noise_y + py * 5.0f, 4);
+			float bark_start = 1.0f + (fractal_noise(noise_y + way_x * 9.0f, noise_x + way_y * 9.0f, 3) - 0.5f) * 0.035f;
+			float outer_start = bark_start + 0.035f + (fractal_noise(noise_x + way_x * 22.0f, noise_y + way_y * 22.0f, 3) - 0.5f) * 0.04f;
+			float crack = 0.0f;
+			float crack_shadow = 0.0f;
+			float color[3];
+
+			while (ring + 1 < ring_count && bounds[ring + 1] <= ring_t)
+			{
+				ring++;
+			}
+			fraction = clampf((ring_t - bounds[ring]) / fmaxf(bounds[ring + 1] - bounds[ring], 1e-5f), 0.0f, 1.0f);
+			// (early wood over to late gradually, late to the next year's early sharp)
+			late = smooth_step(0.45f, 0.9f, fraction) * (1.0f - smooth_step(0.97f, 1.0f, fraction)) * lateness[ring];
+			for (int n = 0; n < check_count; n++)
+			{
+				float off = angle - check_angle[n];
+				float share;
+				float half;
+				float side;
+
+				if (t < check_from[n] || t > check_to[n])
+				{
+					continue;
+				}
+				// (it wavers, stepping along the rays)
+				off = atan2f(sinf(off), cosf(off));
+				side = off * from_pith + (value_noise((float)n * 11.0f + t * 14.0f, noise_y) - 0.5f) * 0.03f
+					+ (value_noise((float)n * 5.0f + t * 60.0f, noise_x) - 0.5f) * 0.006f;
+				share = check_from[n] < 0.0f ? 1.0f - t / check_to[n] : smooth_step(check_from[n], 1.0f, t);
+				half = check_width[n] * (0.15f + share) + 0.0008f;
+				crack = fmaxf(crack, 1.0f - smooth_step(half * 0.45f, half, fabsf(side)));
+				crack_shadow = fmaxf(crack_shadow, 1.0f - smooth_step(half, half * 2.6f + 0.004f, fabsf(side)));
+			}
+			for (int k = 0; k < 3; k++)
+			{
+				float wood = mixf(heart[k], early[k], sap_share);
+
+				wood *= 1.0f - (rotten ? 0.16f : 0.3f) * late;
+				wood *= 0.93f + 0.1f * grain;
+				wood *= 0.95f + 0.08f * pores;
+				wood *= 1.0f + 0.07f * ray;
+				color[k] = wood;
+			}
+			// The saw's arcs, each cut its own, the step between them
+			{
+				float step = hx * cosf(step_turn) + hy * sinf(step_turn) - step_at
+					+ (value_noise(noise_x + (hy * cosf(step_turn) - hx * sinf(step_turn)) * 8.0f, noise_y) - 0.5f) * 0.03f;
+				int cut = step > 0.0f ? 1 : 0;
+				float away = sqrtf((hx - saw_x[cut]) * (hx - saw_x[cut]) + (hy - saw_y[cut]) * (hy - saw_y[cut]));
+				float arc = 0.5f + 0.5f * sinf(away * 2.0f * PI_F / 0.022f + (value_noise(noise_y + hx * 5.0f, noise_x + hy * 5.0f) - 0.5f) * 5.0f);
+				float strength = (rotten ? 0.35f : 1.0f) * (0.4f + 0.6f * value_noise(noise_x + away * 30.0f, noise_y + (float)cut * 9.0f));
+				float fibres = value_noise(noise_x + (hy * cosf(step_turn) - hx * sinf(step_turn)) * 220.0f, noise_y + step * 30.0f);
+				float torn = (1.0f - smooth_step(0.002f, 0.004f + 0.012f * fibres, fabsf(step))) * (rotten ? 0.4f : 1.0f);
+
+				for (int k = 0; k < 3; k++)
+				{
+					color[k] *= 1.0f - 0.09f * arc * strength;
+					color[k] *= cut == 1 ? 0.95f : 1.0f;
+					color[k] *= 1.0f - torn * (0.1f + 0.35f * fibres);
+				}
+			}
+			// Weathered: grey in patches, more of it out to the rim; dirtier
+			// towards the bark
+			for (int k = 0; k < 3; k++)
+			{
+				float greyed = (rotten ? 0.45f : 0.22f) + 0.3f * smooth_step(0.4f, 0.75f, weather) + 0.15f * t;
+
+				color[k] = mixf(color[k], grey[k] * (0.85f + 0.25f * grain), clampf(greyed, 0.0f, 0.85f));
+				color[k] *= 1.0f - 0.18f * smooth_step(0.82f, 1.0f, t) * (0.5f + weather);
+			}
+			if (rotten)
+			{
+				float edge = rot_reach + (fractal_noise(noise_x + way_x * 3.0f, noise_y + way_y * 3.0f, 4) - 0.5f) * 0.4f;
+				float rotted = 1.0f - smooth_step(edge - 0.05f, edge + 0.03f, t);
+				float nearest;
+				float second;
+				float zones = fractal_noise(noise_y + px * 3.5f, noise_x + py * 3.5f, 4) * 4.0f;
+				float zone_line = (1.0f - smooth_step(0.0f, 0.035f, fminf(zones - floorf(zones), 1.0f - (zones - floorf(zones)))))
+					* smooth_step(0.1f, 0.0f, fabsf(t - edge - 0.08f) - 0.06f);
+				float bleach = smooth_step(0.6f, 0.72f, fractal_noise(noise_x - px * 7.0f, noise_y + py * 7.0f, 4)) * (1.0f - rotted);
+				float hole = smooth_step(0.935f, 0.955f, value_noise(noise_y + px * 70.0f, noise_x + py * 70.0f)) * (0.4f + 0.6f * rotted);
+				float moss_tufts = fractal_noise(noise_y + px * 80.0f, noise_x + py * 80.0f, 3);
+				float green = smooth_step(0.6f, 0.68f, fractal_noise(noise_x + px * 4.0f, noise_y + py * 4.0f, 4)
+					+ 0.2f * smooth_step(0.6f, 1.0f, t) * (0.5f + 0.5f * cosf(angle - pith_turn)) + (moss_tufts - 0.5f) * 0.25f)
+					* (1.0f - rotted * 0.7f);
+
+				// (cubes, their cracks of uneven width, crumbs on them)
+				float cube_size = 0.036f;
+				float crack_width = 0.002f + 0.008f * value_noise(noise_y + px * 25.0f, noise_x + py * 25.0f);
+				float crumbs = fractal_noise(noise_x + px * 140.0f, noise_y + py * 140.0f, 3);
+
+				cell_distances(px + (value_noise(noise_x + px * 30.0f, noise_y + py * 30.0f) - 0.5f) * 0.008f,
+					py + (value_noise(noise_y + px * 30.0f, noise_x + py * 30.0f) - 0.5f) * 0.008f, cube_size, 41, &nearest, &second);
+				for (int k = 0; k < 3; k++)
+				{
+					float cube = value_noise(noise_x + px * 22.0f, noise_y + py * 22.0f);
+					float soft = rot[k] * (0.6f + 0.5f * cube) * (0.7f + 0.6f * crumbs) * (0.75f + 0.25f * smooth_step(0.0f, edge, t));
+					// (the cubes: dark cracks between them, a lit rim inside each)
+					soft *= 1.0f + 0.25f * (1.0f - smooth_step(crack_width, crack_width * 3.0f, second - nearest));
+					soft *= 1.0f - 0.75f * (1.0f - smooth_step(crack_width * 0.4f, crack_width, second - nearest));
+					color[k] = mixf(color[k], soft, rotted);
+					color[k] *= 1.0f - 0.3f * (1.0f - smooth_step(0.0f, 0.035f, fabsf(t - edge)));
+					color[k] = mixf(color[k], dark[k], zone_line * 0.85f);
+					color[k] = mixf(color[k], bleached[k] * (0.9f + 0.15f * grain), bleach * 0.55f);
+					color[k] = mixf(color[k], dark[k], hole * 0.9f);
+					color[k] = mixf(color[k], moss[k] * (0.3f + 1.2f * smooth_step(0.3f, 0.75f, moss_tufts)), green * 0.9f);
+				}
+			}
+			for (int k = 0; k < 3; k++)
+			{
+				color[k] *= 1.0f - 0.25f * crack_shadow;
+				color[k] = mixf(color[k], dark[k], crack);
+			}
+			// The bark round it: a pale cambium line, the inner bark, the
+			// outer bark in plates with dark furrows
+			{
+				// (its furrows running out across it, its plates flaking)
+				float plates = fractal_noise(noise_x + way_x * 34.0f, noise_y + way_y * 34.0f, 3);
+				float furrow = (1.0f - smooth_step(0.34f, 0.46f, plates)) * smooth_step(outer_start, outer_start + 0.03f, t);
+				float flakes = value_noise(noise_y + px * 120.0f, noise_x + py * 120.0f);
+				float cambium_line = smooth_step(bark_start - 0.003f, bark_start, t) * (1.0f - smooth_step(bark_start + 0.004f, bark_start + 0.008f, t));
+				float inner = smooth_step(bark_start + 0.004f, bark_start + 0.008f, t);
+				float outer = smooth_step(outer_start - 0.006f, outer_start + 0.004f, t);
+
+				for (int k = 0; k < 3; k++)
+				{
+					float bark_color = bark[k] * (0.7f + 0.5f * plates) * (0.75f + 0.5f * flakes);
+
+					bark_color *= 1.0f - 0.7f * furrow;
+					color[k] = mixf(color[k], cambium[k] * (0.9f + 0.15f * grain), cambium_line * 0.7f);
+					color[k] = mixf(color[k], inner_bark[k] * (0.85f + 0.3f * flakes), inner * (1.0f - outer));
+					color[k] = mixf(color[k], bark_color, outer);
+					// (a dark line where the wood meets the bark)
+					color[k] *= 1.0f - 0.35f * (1.0f - smooth_step(0.0f, 0.006f, fabsf(t - bark_start)));
+				}
+			}
+			for (int k = 0; k < 3; k++)
+			{
+				pixel[k] = clampf(color[k], 0.0f, 1.0f);
+			}
+			pixel[3] = 1.0f;
+		}
+	}
+}
+
 // A stump's pictures, each filling its whole square (no alpha). Part 0, a
 // sawn end: seen from above, its middle the picture's, its bark from 0.86
 // to 0.94 of its half (the stump's rim there), rings round its middle
@@ -4305,6 +4575,11 @@ static void draw_stump_wood(canvas_t *canvas, random_t *random, int part)
 	const float fungus[3] = { 0.80f, 0.76f, 0.62f };
 	const float fibre[3] = { 0.40f, 0.25f, 0.15f };
 
+	if (part < 2)
+	{
+		draw_stump_end(canvas, random, part == 1);
+		return;
+	}
 	for (int n = 0; n < crack_count; n++)
 	{
 		crack_angle[n] = random_range(random, -PI_F, PI_F);
