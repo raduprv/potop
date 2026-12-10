@@ -128,7 +128,7 @@ struct sky_occlusion_refresh
 	// What comes out
 	uint8_t *ground;               // ground_width x ground_height: the most of the three colours that comes
 	uint8_t *ground_tint;          // and its colour (three bytes a texel, the most of them 255)
-	uint8_t *ground_risen;         // 1 where the texel is under a solid thing's skin and has the light of where it comes out (risen_point_light)
+	uint8_t *ground_risen;         // 1 where the texel has not its own light as it lies: that of where it comes out of a solid thing, or that without the thing it is buried in (risen_point_light)
 	uint8_t *layers;               // layer_width x layer_height, four bytes each
 	uint32_t *cell_sums;           // the cells' new sums ((map_size + 1) squared)
 	float highest;                 // the terrain's highest point (m)
@@ -498,12 +498,19 @@ static int buried_in(const struct sky_occlusion_refresh *refresh, vec3_t origin)
 // point_light, and if next to nothing comes from the sky and the point is
 // buried in one thing, again without that thing's solid triangles. seen:
 // all the light that comes, the sky's and what the things in the rays' way
-// send back of it (by how much of the sky's the point itself gets)
-static float open_point_light(const struct sky_occlusion_refresh *refresh, vec3_t origin, vec3_t normal, int *looked, int *ray, float seen[3])
+// send back of it (by how much of the sky's the point itself gets).
+// freed_out (may be NULL): whether it was buried, and this is the light
+// without the thing it is buried in
+static float open_point_light(const struct sky_occlusion_refresh *refresh, vec3_t origin, vec3_t normal, int *looked, int *ray, float seen[3],
+	bool *freed_out)
 {
 	float back[3];
 	float all = point_light(refresh, origin, normal, -1, looked, ray, seen, back);
 
+	if (freed_out != NULL)
+	{
+		*freed_out = false;
+	}
 	if (all > 1e-4f && SDL_max(seen[0], SDL_max(seen[1], seen[2])) < REFRESH_BURIED_SEEN * all)
 	{
 		int own = buried_in(refresh, origin);
@@ -511,6 +518,10 @@ static float open_point_light(const struct sky_occlusion_refresh *refresh, vec3_
 		if (own >= 0)
 		{
 			all = point_light(refresh, origin, normal, own, looked, ray, seen, back);
+			if (freed_out != NULL)
+			{
+				*freed_out = true;
+			}
 		}
 	}
 	// What the things round the point send back is of the light on them,
@@ -536,25 +547,27 @@ static float open_point_light(const struct sky_occlusion_refresh *refresh, vec3_
 // a roof, an odd number, and the point would be taken up into the dark
 // room; there the point's own light is the more. risen_normal_kept: the
 // point where it comes out faces as normal does (the layers': up), not as
-// the surface there. risen_out (may be NULL): whether the light is that of
-// where it comes out
+// the surface there. risen_out (may be NULL): whether the light is not
+// the point's own as it lies: that of where it comes out, or that without
+// the thing it is buried in (a floor's texel by the wall, inside)
 static float risen_point_light(const struct sky_occlusion_refresh *refresh, vec3_t point, vec3_t normal, float lift, bool risen_normal_kept,
 	int *looked, int *ray, float seen[3], bool *risen_out)
 {
-	float all = open_point_light(refresh, vec3_add(point, vec3_scale(normal, lift)), normal, looked, ray, seen);
+	bool freed = false;
+	float all = open_point_light(refresh, vec3_add(point, vec3_scale(normal, lift)), normal, looked, ray, seen, &freed);
 	vec3_t risen = point;
 	vec3_t risen_normal = normal;
 
 	if (risen_out != NULL)
 	{
-		*risen_out = false;
+		*risen_out = freed;
 	}
 
 	if (rise_out(refresh, &risen, &risen_normal))
 	{
 		vec3_t facing = risen_normal_kept ? normal : risen_normal;
 		float risen_seen[3];
-		float risen_all = open_point_light(refresh, vec3_add(risen, vec3_scale(facing, REFRESH_LIFT_METERS)), facing, looked, ray, risen_seen);
+		float risen_all = open_point_light(refresh, vec3_add(risen, vec3_scale(facing, REFRESH_LIFT_METERS)), facing, looked, ray, risen_seen, NULL);
 		float own = all > 1e-4f ? SDL_max(seen[0], SDL_max(seen[1], seen[2])) / all : 1.0f;
 		float out = risen_all > 1e-4f ? SDL_max(risen_seen[0], SDL_max(risen_seen[1], risen_seen[2])) / risen_all : 1.0f;
 
@@ -692,9 +705,10 @@ static void make_new_sums(struct sky_occlusion_refresh *refresh)
 // what they are under, take what their neighbours of the open ground get,
 // a meter in from the edge (REFRESH_SPREAD_TEXELS passes, a texel each):
 // those that get next to none of the sky's light, shut in (the floor of a
-// house with no way in), and those under a solid thing's skin that have
-// the light of where it comes out (the windmill's foot's floor: its
-// roof's; a rock's: its top's). The texture is read between its texels,
+// house with no way in), those under a solid thing's skin that have the
+// light of where it comes out (the windmill's foot's floor: its roof's; a
+// rock's: its top's) and those buried in one thing that have the light
+// without it (that floor by the wall: the open sky's). The texture is read between its texels,
 // and a wall is seldom along them: left as they are they darken, or
 // lighten with the roof's light, the ground outside by the wall as far as
 // half a texel, in steps along a round or slanted wall. This way what is
