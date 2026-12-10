@@ -407,7 +407,7 @@ static const ui_setting_t ui_settings[] = {
 	{ TAB_RENDER, "render", "sky_occlusion_reflected", "Reflected light", 0, 1, 0.01f, EFFECT_LIVE, "%.2f", NULL,
 		"How much of the sky's light what stops a ray sends back, of its own colour (a pale wall lights the ground at its foot, a dark trunk hardly), in a part of the sky's occlusion worked out again (0: none)", false },
 	{ TAB_RENDER, "render", "sky_occlusion_colour", "Sky light colour", 0, 1, 0.01f, EFFECT_LIVE, "%.2f", NULL,
-		"How much of the colour the rays find (green under leaves, a wall's at its foot) is kept in a part of the sky's occlusion worked out again, the rest white: outdoors light from all round washes it out (0: none, 1: all of it)", false },
+		"How much of the colour of the sky's light shows (green under leaves, a wall's at its foot), the rest white: outdoors light from all round washes it out (0: none, 1: all of it)", false },
 	HEADING(TAB_RENDER, "Anti-aliasing"),
 	{ TAB_RENDER, "render", "msaa", "Multisampling (MSAA)", 0, 0, 0, EFFECT_LIVE, NULL, "1:Off|2:2x|4:4x|8:8x",
 		"Smooth edges on the land, the things on it and the leaves' cut outs, several samples a pixel (Save, then start the game again: the log says how many it runs with)", false },

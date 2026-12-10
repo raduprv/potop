@@ -1120,9 +1120,11 @@ static void render_frame(world_t *world, camera_t *camera, const world_render_op
 		scene.sky_occlusion[0] = world->lit_render.sky_occlusion_intensity;
 		scene.sky_occlusion[1] = world->renderer.sky_occlusion_texture != NULL ? 1.0f : 0.0f;
 		scene.sky_occlusion[2] = (float)world->sky_occlusion.layer_size;
-		// (its ground's texture the coloured one: not the single channel the
-		// GPU just worked out, until that is fetched; scene.glsl's sky_light_hue)
-		scene.sky_occlusion[3] = world->renderer.sky_occlusion_texture != NULL && !world->sky_occlusion.cpu_pending ? 1.0f : 0.0f;
+		// (how much of its light's colour shows: none while its ground's
+		// texture is the single channel the GPU just worked out, until that
+		// is fetched; scene.glsl's sky_light_hue)
+		scene.sky_occlusion[3] = world->renderer.sky_occlusion_texture != NULL && !world->sky_occlusion.cpu_pending
+			? SDL_clamp(world->settings->render.sky_occlusion_colour, 0.0f, 1.0f) : 0.0f;
 		// (the gusts' waves over the meadow, on the ground too: terrain.frag)
 		SDL_memcpy(scene.wind, world->objects.wind_uniform, sizeof(scene.wind));
 		scene.gusts[0] = world->objects.wind_uniform[4];

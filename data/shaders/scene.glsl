@@ -34,7 +34,7 @@ layout(std140, set = UNIFORM_SET, binding = 0) uniform scene_block
 	vec4 aurora;                    // xy: towards the north (x, z); z: how much it shows (0: none, aurora.h); w: its clock (seconds)
 	vec4 weather;                   // x: how hard it rains (0..1, rain.h), y: how wet things are (0..1), z: the rain's clock (seconds), w: the snow on things (0..1)
 	vec4 ground_map;                // the ground and water textures (ground_water.glsl): cells per side, cell size (m), 1 if they are there, 1 if the water's marks are
-	vec4 sky_occlusion;             // x: how strong (0..), y: 1 if there is one (sky_occlusion.h; the ground, the grass, the objects bind it), z: its layers' texels per side (0: none; sky_occlusion.glsl), w: 1 if the ground's texture has the light's colour (0: a single channel, just worked out; sky_light_hue)
+	vec4 sky_occlusion;             // x: how strong (0..), y: 1 if there is one (sky_occlusion.h; the ground, the grass, the objects bind it), z: its layers' texels per side (0: none; sky_occlusion.glsl), w: how much of the light's colour in the ground's texture shows (render.sky_occlusion_colour; 0: none, or the texture a single channel, just worked out; sky_light_hue)
 	vec4 scene_wind;                // the plants' wind: xy where it blows (x, z), z how hard (0..1), w its clock (seconds)
 	vec4 scene_gusts;               // x: 2 pi over the gusts' spacing (per meter), y: how fast they roll (m/s), z: what the plants' foliage shows instead of itself (plant.frag; the console's plant_debug; 0: itself), w: how pale a gust's wave makes the grass
 	vec4 sky_bounce;                // the light the land round sends back (sky_occlusion.glsl): x how much, y 1 if it is there
@@ -124,12 +124,14 @@ vec3 sky_light_hue(vec3 light)
 {
 	float most = sky_light_amount(light);
 
-	if (most <= 0.0 || sky_occlusion.w < 0.5)
+	if (most <= 0.0 || sky_occlusion.w <= 0.0)
 	{
 		return vec3(1.0);
 	}
 	vec3 hue = light / most;
-	float coloured = smoothstep(0.05, 0.15, 1.0 - min(hue.r, min(hue.g, hue.b))) * smoothstep(0.0, 0.02, most);
+	// (and only sky_occlusion.w of it shows, the rest white: outdoors light
+	// comes from all round, of the sky's own colour, and washes it out)
+	float coloured = smoothstep(0.05, 0.15, 1.0 - min(hue.r, min(hue.g, hue.b))) * smoothstep(0.0, 0.02, most) * sky_occlusion.w;
 
 	return mix(vec3(1.0), hue, coloured);
 }
