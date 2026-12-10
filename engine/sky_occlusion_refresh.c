@@ -288,7 +288,10 @@ static bool objects_light(const struct sky_occlusion_refresh *refresh, vec3_t or
 // lit as its top is, not as the dark inside it. Inside is told by a ray
 // straight up going through an odd number of the thing's solid triangles;
 // under a branch or a ceiling (two skins, or none closed) it is an even
-// number and the point stays. Returns whether it was moved
+// number and the point stays. (Not always: a room over the point with a
+// floor, a ceiling and a roof is three; what uses this takes the point's
+// own light if that is the more, risen_point_light.) Returns whether it
+// was moved
 static bool rise_out(const struct sky_occlusion_refresh *refresh, vec3_t *point, vec3_t *normal)
 {
 	const vec3_t up = vec3_make(0.0f, 1.0f, 0.0f);
@@ -511,6 +514,39 @@ static float open_point_light(const struct sky_occlusion_refresh *refresh, vec3_
 	return all;
 }
 
+// The light at a point that may be under a solid thing's skin (rise_out):
+// the point's own (lift along normal off it) or, if it is under one, that
+// of where it comes out, whichever is more. A ray straight up tells inside
+// from under only of a closed thing: under a mill's body on its post, a
+// house's upper floor jutting out, it goes through a floor, a ceiling and
+// a roof, an odd number, and the point would be taken up into the dark
+// room; there the point's own light is the more. risen_normal_kept: the
+// point where it comes out faces as normal does (the layers': up), not as
+// the surface there
+static float risen_point_light(const struct sky_occlusion_refresh *refresh, vec3_t point, vec3_t normal, float lift, bool risen_normal_kept,
+	int *looked, int *ray, float seen[3])
+{
+	float all = open_point_light(refresh, vec3_add(point, vec3_scale(normal, lift)), normal, looked, ray, seen);
+	vec3_t risen = point;
+	vec3_t risen_normal = normal;
+
+	if (rise_out(refresh, &risen, &risen_normal))
+	{
+		vec3_t facing = risen_normal_kept ? normal : risen_normal;
+		float risen_seen[3];
+		float risen_all = open_point_light(refresh, vec3_add(risen, vec3_scale(facing, REFRESH_LIFT_METERS)), facing, looked, ray, risen_seen);
+		float own = all > 1e-4f ? SDL_max(seen[0], SDL_max(seen[1], seen[2])) / all : 1.0f;
+		float out = risen_all > 1e-4f ? SDL_max(risen_seen[0], SDL_max(risen_seen[1], risen_seen[2])) / risen_all : 1.0f;
+
+		if (out > own)
+		{
+			SDL_memcpy(seen, risen_seen, sizeof(float) * 3);
+			all = risen_all;
+		}
+	}
+	return all;
+}
+
 // One row of the ground's texels
 static void ground_row(struct sky_occlusion_refresh *refresh, int row, int *looked, int *ray)
 {
@@ -529,16 +565,13 @@ static void ground_row(struct sky_occlusion_refresh *refresh, int row, int *look
 			terrain_sample_height_meters(refresh->terrain, x - cell, z) - terrain_sample_height_meters(refresh->terrain, x + cell, z), 2.0f * cell,
 			terrain_sample_height_meters(refresh->terrain, x, z - cell) - terrain_sample_height_meters(refresh->terrain, x, z + cell)));
 		vec3_t point = vec3_make(x, height, z);
-		vec3_t origin;
 		float seen[3];
 		float all;
 		float most;
 		size_t texel = (size_t)row * (size_t)refresh->ground_width + (size_t)column;
 
 		// (under a rock's skin: lit as the rock's top is)
-		rise_out(refresh, &point, &normal);
-		origin = vec3_add(point, vec3_scale(normal, REFRESH_LIFT_METERS));
-		all = open_point_light(refresh, origin, normal, looked, ray, seen);
+		all = risen_point_light(refresh, point, normal, REFRESH_LIFT_METERS, false, looked, ray, seen);
 		// (how much comes, as the most of the three; and its colour beside)
 		most = SDL_max(seen[0], SDL_max(seen[1], seen[2]));
 		refresh->ground[texel] = (uint8_t)(SDL_clamp(all > 1e-4f ? most / all : 1.0f, 0.0f, 1.0f) * 255.0f + 0.5f);
@@ -567,16 +600,11 @@ static void layer_row(struct sky_occlusion_refresh *refresh, int row, int *looke
 		for (int layer = 0; layer < SKY_OCCLUSION_LAYERS; layer++)
 		{
 			vec3_t origin = vec3_make(x, ground + sky_occlusion_layer_heights[layer], z);
-			vec3_t surface = vec3_make(0.0f, 1.0f, 0.0f);
 			float seen[3];
 			float all;
 
 			// (a layer's point inside a rock or a wall: the same)
-			if (rise_out(refresh, &origin, &surface))
-			{
-				origin.y += REFRESH_LIFT_METERS;
-			}
-			all = open_point_light(refresh, origin, vec3_make(0.0f, 1.0f, 0.0f), looked, ray, seen);
+			all = risen_point_light(refresh, origin, vec3_make(0.0f, 1.0f, 0.0f), 0.0f, true, looked, ray, seen);
 			refresh->layers[((size_t)row * (size_t)refresh->layer_width + (size_t)column) * 4 + (size_t)layer] =
 				(uint8_t)(SDL_clamp(all > 1e-4f ? SDL_max(seen[0], SDL_max(seen[1], seen[2])) / all : 1.0f, 0.0f, 1.0f) * 255.0f + 0.5f);
 		}
