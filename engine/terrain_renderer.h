@@ -182,10 +182,19 @@ typedef struct
 	// it) fades instead of flickering
 	uint8_t *bare_shown;
 	bool *chunk_bare_ready;
+	// The wettest texel of each chunk's surface as it was last sent up (the
+	// surface texture's green byte; 255: not known, taken for wet): whether
+	// puddles may lie anywhere near (terrain_renderer_wet_near)
+	uint8_t *chunk_wetness_most;
 	// A baked map's whole terrain at once (a load): its normals made from
 	// the heights on the GPU (terrain_normals.comp)
 	SDL_GPUComputePipeline *normals_pipeline;
 } terrain_renderer_t;
+
+// Whether any chunk within reach_meters of (x, z) has a texel of its
+// surface as wet as least (a byte, as the surface texture has it) or wetter,
+// or is not known
+bool terrain_renderer_wet_near(const terrain_renderer_t *renderer, const terrain_t *terrain, float x, float z, float reach_meters, int least);
 
 // The material map's bases worked out where the terrain asks for it
 // (material_map_update by the renderer's rules): before every upload, and

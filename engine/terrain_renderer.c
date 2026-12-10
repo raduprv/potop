@@ -34,6 +34,7 @@ struct terrain_upload_slot_s
 	float heights[TERRAIN_CHUNK_SIZE * TERRAIN_CHUNK_SIZE];
 	uint8_t surface[TERRAIN_CHUNK_SIZE * TERRAIN_CHUNK_SIZE * 4];
 	uint8_t wetness[TERRAIN_CHUNK_SIZE * TERRAIN_CHUNK_SIZE];   // for the GPU's surface (water_gpu_ground_wetness)
+	uint8_t wetness_most;          // the wettest of them (the renderer's chunk_wetness_most)
 	uint8_t normals[NORMAL_REGION_SIZE * NORMAL_REGION_SIZE * 4];
 };
 
@@ -398,6 +399,7 @@ void terrain_renderer_destroy(terrain_renderer_t *renderer)
 	SDL_free(renderer->material_staging);
 	SDL_free(renderer->bare_shown);
 	SDL_free(renderer->chunk_bare_ready);
+	SDL_free(renderer->chunk_wetness_most);
 	if (renderer->normals_pipeline != NULL)
 	{
 		SDL_ReleaseGPUComputePipeline(gpu.device, renderer->normals_pipeline);
@@ -498,6 +500,13 @@ static void ensure_map_textures(terrain_renderer_t *renderer, int size, float ce
 	SDL_free(renderer->chunk_bare_ready);
 	renderer->bare_shown = SDL_calloc((size_t)size * (size_t)size * 2, 1);
 	renderer->chunk_bare_ready = SDL_calloc((size_t)chunks_per_side * (size_t)chunks_per_side, sizeof(bool));
+	SDL_free(renderer->chunk_wetness_most);
+	renderer->chunk_wetness_most = SDL_malloc((size_t)chunks_per_side * (size_t)chunks_per_side);
+	if (renderer->chunk_wetness_most != NULL)
+	{
+		// (not known until each is sent up)
+		SDL_memset(renderer->chunk_wetness_most, 255, (size_t)chunks_per_side * (size_t)chunks_per_side);
+	}
 
 	release_texture(&renderer->normal_texture);
 	renderer->normal_texture = gpu_create_texture(SDL_GPU_TEXTURETYPE_2D, SDL_GPU_TEXTUREFORMAT_R8G8B8A8_UNORM, (uint32_t)size, (uint32_t)size,
@@ -610,6 +619,7 @@ static void fill_surface(struct terrain_upload_slot_s *slot, const terrain_t *te
 	int step = SDL_clamp((int)(255.0f * slot->since_seconds / BARE_FADE_SECONDS), 1, 255);
 
 	slot->bare_settling = false;
+	slot->wetness_most = 0;
 	for (int y = 0; y < TERRAIN_CHUNK_SIZE; y++)
 	{
 		for (int x = 0; x < TERRAIN_CHUNK_SIZE; x++)
@@ -648,6 +658,7 @@ static void fill_surface(struct terrain_upload_slot_s *slot, const terrain_t *te
 			texel[0] = (uint8_t)silt_byte;
 			texel[1] = bytes[1];
 			slot->wetness[y * TERRAIN_CHUNK_SIZE + x] = texel[1];
+			slot->wetness_most = SDL_max(slot->wetness_most, texel[1]);
 			texel[2] = (uint8_t)bare_byte;
 			texel[3] = (uint8_t)(smoothstep_float(0.005f * (float)TERRAIN_HEIGHT_UNITS_PER_METER, 0.03f * (float)TERRAIN_HEIGHT_UNITS_PER_METER,
 				(float)water->depth[index]) * 255.0f + 0.5f);
@@ -662,6 +673,7 @@ static void fill_wetness(struct terrain_upload_slot_s *slot, const terrain_t *te
 	int start_x = slot->chunk_x * TERRAIN_CHUNK_SIZE;
 	int start_y = slot->chunk_y * TERRAIN_CHUNK_SIZE;
 
+	slot->wetness_most = 0;
 	for (int y = 0; y < TERRAIN_CHUNK_SIZE; y++)
 	{
 		for (int x = 0; x < TERRAIN_CHUNK_SIZE; x++)
@@ -671,8 +683,36 @@ static void fill_wetness(struct terrain_upload_slot_s *slot, const terrain_t *te
 			float wetness = capacity > 0 ? SDL_min((float)water->moisture[index] / (float)capacity, 1.0f) : 0.0f;
 
 			slot->wetness[y * TERRAIN_CHUNK_SIZE + x] = (uint8_t)(wetness * 255.0f + 0.5f);
+			slot->wetness_most = SDL_max(slot->wetness_most, slot->wetness[y * TERRAIN_CHUNK_SIZE + x]);
 		}
 	}
+}
+
+bool terrain_renderer_wet_near(const terrain_renderer_t *renderer, const terrain_t *terrain, float x, float z, float reach_meters, int least)
+{
+	float chunk_meters = (float)TERRAIN_CHUNK_SIZE * terrain->cell_size_meters;
+	// (a cell more: the texture is read between texels)
+	float reach = reach_meters + terrain->cell_size_meters;
+	int first_x = SDL_clamp((int)SDL_floorf((x - reach) / chunk_meters), 0, terrain->chunks_per_side - 1);
+	int last_x = SDL_clamp((int)SDL_floorf((x + reach) / chunk_meters), 0, terrain->chunks_per_side - 1);
+	int first_y = SDL_clamp((int)SDL_floorf((z - reach) / chunk_meters), 0, terrain->chunks_per_side - 1);
+	int last_y = SDL_clamp((int)SDL_floorf((z + reach) / chunk_meters), 0, terrain->chunks_per_side - 1);
+
+	if (renderer->chunk_wetness_most == NULL)
+	{
+		return true;
+	}
+	for (int chunk_y = first_y; chunk_y <= last_y; chunk_y++)
+	{
+		for (int chunk_x = first_x; chunk_x <= last_x; chunk_x++)
+		{
+			if (renderer->chunk_wetness_most[chunk_y * terrain->chunks_per_side + chunk_x] >= least)
+			{
+				return true;
+			}
+		}
+	}
+	return false;
 }
 
 // Heights of one chunk: integer units to float meters
@@ -1110,6 +1150,20 @@ static bool upload_baked_whole(terrain_renderer_t *renderer, terrain_t *terrain,
 					0.03f * (float)TERRAIN_HEIGHT_UNITS_PER_METER, (float)water->depth[index]) * 255.0f + 0.5f);
 			}
 		}
+		// (each chunk's wettest texel: terrain_renderer_wet_near)
+		for (int32_t chunk_x = 0; renderer->chunk_wetness_most != NULL && chunk_x < terrain->chunks_per_side; chunk_x++)
+		{
+			uint8_t most = 0;
+
+			for (int32_t y = 0; y < TERRAIN_CHUNK_SIZE; y++)
+			{
+				for (int32_t x = 0; x < TERRAIN_CHUNK_SIZE; x++)
+				{
+					most = SDL_max(most, surface[((size_t)y * (size_t)size + (size_t)(chunk_x * TERRAIN_CHUNK_SIZE + x)) * 4 + 1]);
+				}
+			}
+			renderer->chunk_wetness_most[chunk_y * terrain->chunks_per_side + chunk_x] = most;
+		}
 		gpu_upload_texture(renderer->height_texture, 0, 0, 0, (uint32_t)(chunk_y * TERRAIN_CHUNK_SIZE), (uint32_t)size, TERRAIN_CHUNK_SIZE,
 			heights, (size_t)size * TERRAIN_CHUNK_SIZE * sizeof(float));
 		gpu_upload_texture(renderer->surface_texture, 0, 0, 0, (uint32_t)(chunk_y * TERRAIN_CHUNK_SIZE), (uint32_t)size, TERRAIN_CHUNK_SIZE,
@@ -1369,6 +1423,10 @@ bool terrain_renderer_upload(terrain_renderer_t *renderer, terrain_t *terrain, w
 
 			// The wetness to the GPU's surface (it draws the tile again)
 			water_gpu_ground_wetness(water, slot->chunk_y * terrain->chunks_per_side + slot->chunk_x, slot->wetness);
+			if (renderer->chunk_wetness_most != NULL)
+			{
+				renderer->chunk_wetness_most[slot->chunk_y * terrain->chunks_per_side + slot->chunk_x] = slot->wetness_most;
+			}
 			if (!from_gpu)
 			{
 				gpu_upload_texture(renderer->surface_texture, 0, 0, (uint32_t)start_x, (uint32_t)start_y, TERRAIN_CHUNK_SIZE,

@@ -366,6 +366,28 @@ static bool chunk_seen(const water_t *water, const terrain_t *terrain, const cam
 	return camera_box_within_view_distance(camera, box_minimum, box_maximum) && frustum_contains_box(frustum, box_minimum, box_maximum);
 }
 
+bool water_renderer_water_near(const water_t *water, const terrain_t *terrain, float x, float z, float reach_meters)
+{
+	float chunk_meters = (float)TERRAIN_CHUNK_SIZE * terrain->cell_size_meters;
+	float reach = reach_meters + terrain->cell_size_meters;
+	int first_x = SDL_clamp((int)SDL_floorf((x - reach) / chunk_meters), 0, terrain->chunks_per_side - 1);
+	int last_x = SDL_clamp((int)SDL_floorf((x + reach) / chunk_meters), 0, terrain->chunks_per_side - 1);
+	int first_y = SDL_clamp((int)SDL_floorf((z - reach) / chunk_meters), 0, terrain->chunks_per_side - 1);
+	int last_y = SDL_clamp((int)SDL_floorf((z + reach) / chunk_meters), 0, terrain->chunks_per_side - 1);
+
+	for (int chunk_y = first_y; chunk_y <= last_y; chunk_y++)
+	{
+		for (int chunk_x = first_x; chunk_x <= last_x; chunk_x++)
+		{
+			if (chunk_has_water(water, chunk_x, chunk_y))
+			{
+				return true;
+			}
+		}
+	}
+	return false;
+}
+
 bool water_renderer_visible(const water_t *water, const terrain_t *terrain, const camera_t *camera)
 {
 	frustum_t frustum = frustum_from_matrix(camera->view_projection);
