@@ -69,6 +69,14 @@ typedef struct
 		float colour[3];
 	} faces[OBJECT_MODEL_MAX_MATERIALS];
 	int face_count;
+	// Their mean, by how many triangles each has: what a solid triangle
+	// of none of them sends back (a collision shape's, never drawn: no
+	// picture; a material whose picture could not be read). The dull earth
+	// if none is known. unread_faces: how many solid materials' pictures
+	// could not be read; face_triangles: the triangles of those that could
+	float mean_colour[3];
+	int unread_faces;
+	uint32_t face_triangles;
 	bool plant;                    // a plant (its type sways in the wind, or its pobj says so): a point in its trunk is not taken up to its top
 	float place[3];
 	float rotation[4];
@@ -230,7 +238,7 @@ static bool objects_light(const struct sky_occlusion_refresh *refresh, vec3_t or
 				stopper[0] = stopper[1] = stopper[2] = 0.0f;
 				if (stopped != SDL_MAX_UINT32)
 				{
-					SDL_memcpy(stopper, REFRESH_PLAIN_COLOUR, sizeof(float) * 3);
+					SDL_memcpy(stopper, object->mean_colour, sizeof(float) * 3);
 					for (int f = 0; f < object->face_count; f++)
 					{
 						if (stopped >= object->faces[f].first_triangle && stopped - object->faces[f].first_triangle < object->faces[f].triangle_count)
@@ -787,18 +795,35 @@ static bool gather_objects(struct sky_occlusion_refresh *refresh, const objects_
 		}
 		// What its solid materials send back: their pictures' mean colours
 		object->face_count = 0;
+		object->unread_faces = 0;
+		object->face_triangles = 0;
+		object->mean_colour[0] = object->mean_colour[1] = object->mean_colour[2] = 0.0f;
 		for (int m = 0; m < model->material_count && object->face_count < OBJECT_MODEL_MAX_MATERIALS; m++)
 		{
 			const object_material_t *material = &model->materials[m];
 
-			if (material->ray_triangle_count <= 0 || !material->solid || !material->ray_colour_known)
+			if (material->ray_triangle_count <= 0 || !material->solid)
 			{
+				continue;
+			}
+			if (!material->ray_colour_known)
+			{
+				object->unread_faces++;
 				continue;
 			}
 			object->faces[object->face_count].first_triangle = (uint32_t)material->ray_first_triangle;
 			object->faces[object->face_count].triangle_count = (uint32_t)material->ray_triangle_count;
 			SDL_memcpy(object->faces[object->face_count].colour, material->ray_colour, sizeof(float) * 3);
 			object->face_count++;
+			object->face_triangles += (uint32_t)material->ray_triangle_count;
+			for (int k = 0; k < 3; k++)
+			{
+				object->mean_colour[k] += material->ray_colour[k] * (float)material->ray_triangle_count;
+			}
+		}
+		for (int k = 0; k < 3; k++)
+		{
+			object->mean_colour[k] = object->face_triangles > 0 ? object->mean_colour[k] / (float)object->face_triangles : REFRESH_PLAIN_COLOUR[k];
 		}
 		object->place[0] = instance->x;
 		object->place[1] = objects_instance_base_y(instance);
@@ -977,9 +1002,12 @@ static void probe_point(const struct sky_occlusion_refresh *refresh, const char 
 		{
 			break;
 		}
-		SDL_Log("    %d of them stopped by %s (at x %.1f z %.1f, %d of its triangles solid, %d kinds of leaves)", stopped[most],
+		SDL_Log("    %d of them stopped by %s (at x %.1f z %.1f, %d of its triangles solid, %d kinds of leaves; %d solid materials' pictures read, "
+			"%d not, the read ones' %d triangles of the mean colour %.2f %.2f %.2f)", stopped[most],
 			refresh->objects[most].name, (double)refresh->objects[most].place[0], (double)refresh->objects[most].place[2],
-			(int)refresh->objects[most].solid_triangles, refresh->objects[most].veil_count);
+			(int)refresh->objects[most].solid_triangles, refresh->objects[most].veil_count, refresh->objects[most].face_count,
+			refresh->objects[most].unread_faces, (int)refresh->objects[most].face_triangles, (double)refresh->objects[most].mean_colour[0],
+			(double)refresh->objects[most].mean_colour[1], (double)refresh->objects[most].mean_colour[2]);
 		stopped[most] = 0;
 	}
 }
