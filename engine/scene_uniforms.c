@@ -41,9 +41,10 @@ void scene_uniforms_fill(scene_uniforms_t *scene, const camera_t *camera, const 
 	scene->leaf_light[3] = SDL_max(settings->crown_shade, 0.0f);
 	// (nothing left out: world_render.c sets it while it measures)
 	SDL_zero(scene->shader_skip);
-	SDL_zero(scene->plant_light);
-	scene->plant_light[0] = settings->leaf_shadow_quick ? 1.0f : 0.0f;
-	scene->plant_light[1] = settings->impostor_shadow_quick ? 1.0f : 0.0f;
+	SDL_zero(scene->shadow_quick);
+	scene->shadow_quick[0] = settings->leaf_shadow_quick ? 1.0f : 0.0f;
+	scene->shadow_quick[1] = settings->impostor_shadow_quick ? 1.0f : 0.0f;
+	scene->shadow_quick[2] = settings->terrain_shadow_quick ? 1.0f : 0.0f;
 	for (int i = 0; i < 3; i++)
 	{
 		scene->sun_color[i] = srgb_to_linear(settings->sun_color[i]) * settings->sun_intensity;

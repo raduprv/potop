@@ -207,7 +207,7 @@ void main()
 	// model, looked wrong between the two)
 	// (the far map's, looked up once for both; a plant's by one comparison
 	// where the settings say so: render.impostor_shadow_quick)
-	float far_seen = sun_visibility_far_taps(shadow_position, plant && plant_light.y > 0.5);
+	float far_seen = sun_visibility_far_taps(shadow_position, plant && shadow_quick.y > 0.5);
 	float sun_seen = plant ? far_seen : sun_visibility(shadow_position, near_shadow_position);
 	float shadowed = mix(sun_seen, mix(1.0, far_seen, 0.7), leaf) * cloud_light(position, sun_direction);
 

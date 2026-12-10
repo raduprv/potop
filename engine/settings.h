@@ -443,6 +443,7 @@ typedef struct
 	bool distance_fade;           // the objects, plants and impostors fade out, dithered, over the last fifth of their draw distance (off: drawn whole to its end)
 	bool leaf_shadow_quick;       // the leaves' shadow by one comparison of the far map, not four (coarser edges on the crowns; to compare)
 	bool impostor_shadow_quick;   // the same on the plants' impostors (to compare)
+	bool terrain_shadow_quick;    // the same on the ground, both maps (to compare)
 	bool plant_prepass;           // the plants drawn twice: their depth alone, then lit only where they show (a wood's layers of leaves; the Debug tab, to compare)
 	bool gpu_subgroups;           // the compute shaders' subgroup variants where the device has Vulkan 1.1 (gpu.h; the Debug tab, to compare)
 	bool debug_grass_freeze;       // the grass's scatter not run: the last frame's blades drawn again (the Debug tab: what the scatter costs)

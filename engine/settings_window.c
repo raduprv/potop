@@ -517,6 +517,8 @@ static const ui_setting_t ui_settings[] = {
 		"The shadows on the leaves by one comparison of the far shadow map, not four (cheaper, their edges a little coarser; the bark's as before; off: four, to compare)", false },
 	{ TAB_DEBUG, "render", "impostor_shadow_quick", "Impostors' shadow quick", 0, 0, 0, EFFECT_LIVE, NULL, NULL,
 		"The shadows on the far plants' pictures by one comparison of the far shadow map, not four (off: four, to compare)", false },
+	{ TAB_DEBUG, "render", "terrain_shadow_quick", "Ground's shadow quick", 0, 0, 0, EFFECT_LIVE, NULL, NULL,
+		"The shadows on the ground by one comparison of each shadow map, not four (off: four, to compare)", false },
 	{ TAB_DEBUG, "render", "plant_prepass", "Plants' depth first", 0, 0, 0, EFFECT_LIVE, NULL, NULL,
 		"The plants drawn twice: their depth alone, then lit only where they show (in a wood most layers of leaves are drawn over; off: once, each lit in full, to compare)", false },
 	{ TAB_DEBUG, "objects", "show_impostors", "Show impostors", 0, 0, 0, EFFECT_LIVE, NULL, NULL,
