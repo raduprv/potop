@@ -30,6 +30,7 @@ layout(std140, set = UNIFORM_SET, binding = 1) uniform occlusion_block
 	vec4 occlusion_parameters;     // x: radius (m), y: the distance it is gone at (m), z: strength, w: 1 if the shadow maps are bound
 	vec4 occlusion_size;           // the scene's width and height, the half size target's
 	vec4 occlusion_frame;          // x: the frame (0..15: the pattern's turn), y: 1 if there is a history, z: the contact march's reach (m), w: the contact shadows' strength
+	vec4 occlusion_quick;          // x: 1: the quick way (render.ambient_occlusion_quick): the occlusion from the four half size pixels round this one, not sixteen; the shadow maps a tap each, not four
 };
 
 layout(location = 0) in vec2 screen_point;
@@ -88,6 +89,34 @@ float gathered_occlusion(ivec2 pixel, float distance_eye)
 // just off the surface toward the sun, offset along it a little each pixel,
 // its way turned a little round the sun's within a cone (a sun wider than
 // it is: the shadows' edges soft, a grain). steps 0: none
+// The same from the four half size pixels round this one alone, each by
+// how near this pixel is to it too (the quick way: a quarter of the reads;
+// what the sixteen smoothed of the pattern is left to the history's frames)
+float gathered_occlusion_quick(ivec2 pixel, float distance_eye)
+{
+	ivec2 half_size = ivec2(occlusion_size.zw);
+	vec2 at_half = (vec2(pixel) + 0.5) * 0.5 - 0.5;
+	ivec2 corner = ivec2(floor(at_half));
+	vec2 between = at_half - vec2(corner);
+	float tolerance = 0.03 * distance_eye + 0.05;
+	float total = 0.0;
+	float weights = 1e-4;
+
+	for (int k = 0; k < 4; k++)
+	{
+		ivec2 offset = ivec2(k & 1, k >> 1);
+		vec2 there = texelFetch(occlusion_texture, clamp(corner + offset, ivec2(0), half_size - 1), 0).rg;
+		float near = (offset.x == 1 ? between.x : 1.0 - between.x) * (offset.y == 1 ? between.y : 1.0 - between.y);
+		float weight = step(0.0, there.y) * exp(-abs(there.y - distance_eye) / tolerance) * (near + 0.02);
+
+		total += there.x * weight;
+		weights += weight;
+	}
+	float occlusion = mix(1.0, total / weights, step(1e-3, weights - 1e-4));
+
+	return isnan(occlusion) ? 1.0 : occlusion;
+}
+
 float contact_blocked(ivec2 pixel, ivec2 size, vec3 point, vec3 normal, float pixel_meters, int steps)
 {
 	float reach = occlusion_frame.z;
@@ -191,7 +220,10 @@ void main()
 
 	if (occlusion_parameters.w > 0.5)
 	{
-		mapped = sun_visibility(light_view_projection * vec4(lifted, 1.0), near_light_view_projection * vec4(lifted, 1.0));
+		// (how much of the light here is the sun's: a weight, and whether to
+		// march at all; the quick way, a tap a map)
+		mapped = sun_visibility_taps(light_view_projection * vec4(lifted, 1.0), near_light_view_projection * vec4(lifted, 1.0),
+			occlusion_quick.x > 0.5);
 	}
 	// The light here as the scene's own shaders give it (prop_body.glsl's
 	// surroundings: the ground's below, the sky's above, by the facing)
@@ -199,7 +231,7 @@ void main()
 	float sky = luminance(mix(ground_bounce_color(mapped), sky_color, normal.y * 0.5 + 0.5)) * max(ambient_intensity, 0.05);
 
 	// The sky's share taken by the occlusion
-	float occlusion = gathered_occlusion(pixel, distance_eye);
+	float occlusion = occlusion_quick.x > 0.5 ? gathered_occlusion_quick(pixel, distance_eye) : gathered_occlusion(pixel, distance_eye);
 	float sky_taken = (1.0 - occlusion) * occlusion_parameters.z * occlusion_fade;
 	// The sun's taken by what stands in its way near the eye (only where
 	// the sun reaches at all, it faces it, near enough: else no march; as

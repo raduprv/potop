@@ -1750,6 +1750,8 @@ static const ui_setting_t ui_settings[] = {
 	{ TAB_RENDER, "render", "ambient_occlusion_meters", "Occlusion radius", 0.25f, 3.0f, 0.05f, EFFECT_LIVE, "%.2f m", NULL, NULL },
 	{ TAB_RENDER, "render", "ambient_occlusion_strength", "Occlusion strength", 0, 2.0f, 0.05f, EFFECT_LIVE, "%.2f", NULL, NULL },
 	{ TAB_RENDER, "render", "ambient_occlusion_distance", "Occlusion distance", 20, 1000, 10, EFFECT_LIVE, "%.0f m", NULL, NULL },
+	{ TAB_RENDER, "render", "ambient_occlusion_quick", "Quick occlusion", 0, 0, 0, EFFECT_LIVE, NULL, NULL,
+		"The occlusion put on the scene from four of its pixels round each one, not sixteen, and the shadow maps read a tap each there: about half the pass's reads (off: as it was, to compare)" },
 	HEADING(TAB_RENDER, "Sky occlusion"),
 	{ TAB_RENDER, "render", "sky_occlusion", "Sky occlusion", 0, 0, 0, EFFECT_LIVE, NULL, NULL,
 		"Hollows, the ground under trees and round rocks see less of the sky (worked out once per map, kept with it)" },

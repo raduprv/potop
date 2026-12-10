@@ -23,6 +23,7 @@ layout(std140, set = UNIFORM_SET, binding = 1) uniform occlusion_block
 	vec4 occlusion_parameters;     // x: radius (m), y: the distance it is gone at (m), z: strength, w: 1 if the shadow maps are bound
 	vec4 occlusion_size;           // the scene's width and height, the half size target's
 	vec4 occlusion_frame;          // x: the frame (0..15: the pattern's turn), y: 1 if there is a history
+	vec4 occlusion_quick;          // (ambient_occlusion_apply.frag's)
 };
 
 layout(location = 0) in vec2 screen_point;

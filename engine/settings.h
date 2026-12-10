@@ -169,6 +169,7 @@ typedef struct
 	float ambient_occlusion_meters;   // how far round a point it looks (its radius)
 	float ambient_occlusion_strength; // how much of the sky's light it takes away (1: all it finds; up to 2)
 	float ambient_occlusion_distance; // how far from the eye it is drawn (faded out toward it)
+	bool ambient_occlusion_quick;     // put on the scene with a quarter of the reads (four of its pixels, not sixteen; the shadow maps a tap each)
 	float water_shallow_color[3];
 	float water_deep_color[3];
 	float water_clarity_meters;   // depth at which the deep color takes over
