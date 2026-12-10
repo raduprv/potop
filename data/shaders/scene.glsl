@@ -42,7 +42,17 @@ layout(std140, set = UNIFORM_SET, binding = 0) uniform scene_block
 	mat4 view_projection_relative;  // as view_projection, from the eye: for world minus eye_position (world_to_clip)
 	mat4 inverse_view_projection_relative; // as inverse_view_projection, to the world minus eye_position (clip_to_eye)
 	vec4 leaf_light;                // the sun through the leaves (plant.frag, impostor.frag): x how much of it a leaf turned from the sun lets through, y the power of the glow seen looking towards the sun (lower: wider), z how much that glow, w how much of the sun a crown's own foliage takes on its way through it (plant.vert's crown_sun_at; 0: none)
+	vec4 shader_skip;               // parts of the shaders' work left out, to see what each costs (world.h's shader_skip: a mask each, as a float; x the plants')
 };
+
+// Whether a part of a shader's work is left out, to see what it costs (the
+// console's gpu_profile and shader_skip; group: 0 the plants, plant_parts.glsl's
+// PLANT_PART_...). Nothing is, but while measuring
+bool shader_part_off(int group, int part)
+{
+	return (int(shader_skip[group]) & (1 << part)) != 0;
+}
+
 
 // A world position onto the screen (depth 0..1), by way of the eye: the
 // eye taken away first (two floats near each other: exact), then a matrix

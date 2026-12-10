@@ -1,5 +1,6 @@
 #include "common.glsl"
 #include "scene.glsl"
+#include "plant_parts.glsl"
 
 // A plant's fragment shader (tools/potop_plant's plants; plant.vert): lit
 // as the terrain is (the sun through the shadow maps and the clouds'
@@ -256,6 +257,7 @@ void main()
 		// yellower: the new growth (the conifers' most). Subtle: as light as
 		// the leaf itself, a quarter more (a dark needle's tip stays dark,
 		// only greener), half of it at most over the picture's own
+		if (!plant_part_off(PLANT_PART_LEAF_COLOUR))
 		{
 			float tip = smoothstep(0.5, 0.97, plant_info.x) * parameters.y;
 			// (the yellow green's hue, at the leaf's own lightness)
@@ -265,7 +267,7 @@ void main()
 			albedo = mix(albedo, young, clamp(tip * 0.6, 0.0, 0.5));
 		}
 		// The autumn: its color, keeping the picture's light and dark
-		if (turned > 0.0)
+		if (turned > 0.0 && !plant_part_off(PLANT_PART_LEAF_COLOUR))
 		{
 			vec3 autumn = mix(autumn_color_a.rgb, autumn_color_b.rgb, fract(plant_info.z * 13.7));
 			vec3 recolored = autumn * (luminance(albedo) / max(luminance(autumn), 0.01));
@@ -283,7 +285,7 @@ void main()
 			diffuse = mix(max(facing_sun, 0.0), max(facing_sun * 0.6 + 0.4, 0.0), tissue);
 			// (what comes through it from behind: yellower than what it
 			// lights, with the glow below)
-			through_back = leaf_light.x * max(-facing_sun, 0.0) * tissue;
+			through_back = plant_part_off(PLANT_PART_LEAF_THROUGH) ? 0.0 : leaf_light.x * max(-facing_sun, 0.0) * tissue;
 		}
 		// Deep in the crown (plant.vert's crown_depth: the tangent's size,
 		// tools/potop_plant)
@@ -291,7 +293,10 @@ void main()
 			shade = crown_depth > 1e-3 ? min(crown_depth, 1.5) : 1.0;
 		}
 		// The sun through the leaves, seen against it
-		through = pow(max(dot(-towards_eye, sun_direction), 0.0), leaf_light.y) * leaf_light.z * tissue;
+		if (!plant_part_off(PLANT_PART_LEAF_THROUGH))
+		{
+			through = pow(max(dot(-towards_eye, sun_direction), 0.0), leaf_light.y) * leaf_light.z * tissue;
+		}
 	}
 	else
 	{
@@ -308,7 +313,7 @@ void main()
 		// occlusion, roughness and metal says of it (object.frag's, as far
 		// as a trunk needs: the cracks darker in the sky's light, the sun's
 		// shine by how rough it is)
-		if (more.x > 0.5)
+		if (more.x > 0.5 && !plant_part_off(PLANT_PART_BARK_MAPS))
 		{
 			vec3 tangent = world_tangent.xyz - normal * dot(normal, world_tangent.xyz);
 			vec4 orm = texture(orm_texture, texture_uv);
@@ -331,7 +336,7 @@ void main()
 		albedo = pow(color.rgb, vec3(2.2));
 		// Moss on the north side, the more the thicker the branch and the
 		// lower down, in patches
-		if (parameters.x > 0.0)
+		if (parameters.x > 0.0 && !plant_part_off(PLANT_PART_MOSS_SNOW))
 		{
 			vec2 north = aurora.xy;
 			float facing = dot(normalize(normal.xz + vec2(1e-5)), north) * length(normal.xz);
@@ -352,7 +357,7 @@ void main()
 		diffuse = max(dot(normal, sun_direction), 0.0);
 	}
 	// The snow on the bark: on what faces up, in patches
-	if (more.y > 0.0 && !cut_out && !snow_cover)
+	if (more.y > 0.0 && !cut_out && !snow_cover && !plant_part_off(PLANT_PART_MOSS_SNOW))
 	{
 		float patches = textureLod(variation_texture, world_position.xz * 0.53 + world_position.y * 0.31, 0.0).r;
 		float cover = clamp(more.y * 1.6 * smoothstep(0.3, 0.8, normal.y) - (1.0 - patches) * 0.6, 0.0, 1.0)
@@ -365,7 +370,8 @@ void main()
 	float wet = snow_cover ? 0.0 : weather.y * (0.35 + 0.65 * clamp(normal.y, 0.0, 1.0));
 	// The water there now (ground_water.glsl): wet under it
 	int water_kind = cut_out ? WATER_FOLIAGE : WATER_BARK;
-	water_at_t water = water_at(world_position, dry > 0.5);
+	bool no_water = plant_part_off(PLANT_PART_WATER);
+	water_at_t water = water_at(world_position, dry > 0.5 || no_water);
 
 	apply_water_wet(water, water_kind, wet);
 
@@ -384,10 +390,19 @@ void main()
 	// (the leaves: the far map alone, their crown's own shadow too, plant.vert;
 	// a shadow there takes 70% of the sun, not all: a crown lets some
 	// through, its shaded side was near black)
-	float shadowed = sun_reaches ? (cut_out ? mix(1.0, sun_visibility_far(shadow_position), 0.7) : sun_visibility(shadow_position, near_shadow_position))
-		* cloud_light(world_position, sun_direction) : 0.0;
+	float shadowed = sun_reaches ? 1.0 : 0.0;
+
+	if (sun_reaches && !plant_part_off(PLANT_PART_SHADOWS))
+	{
+		shadowed = cut_out ? mix(1.0, sun_visibility_far(shadow_position), 0.7) : sun_visibility(shadow_position, near_shadow_position);
+	}
+	if (sun_reaches && !plant_part_off(PLANT_PART_CLOUDS))
+	{
+		shadowed *= cloud_light(world_position, sun_direction);
+	}
 	// What shines through is yellower than what it lights
-	vec3 around = surroundings(normal) + sky_light.rgb;
+	vec3 around = (plant_part_off(PLANT_PART_SURROUNDINGS) ? vec3(0.0) : surroundings(normal)) + sky_light.rgb;
+	vec3 lamps = plant_part_off(PLANT_PART_LIGHTS) ? vec3(0.0) : local_light(world_position, normal, cut_out ? 0.4 : 0.0);
 	float debug_shadow_maps = shadowed;
 
 	// (a leaf's sun: what its own crown leaves of it, plant.vert)
@@ -396,9 +411,9 @@ void main()
 	// glow does, not the half of it the sun on a leaf's face takes: at
 	// half, the more was let through the less of the crown's depth showed)
 	vec3 lit = albedo * (sun_color * (diffuse * sun_shade + (through + through_back) * shade * vec3(1.1, 1.15, 0.7)) * shadowed
-		+ (around + local_light(world_position, normal, cut_out ? 0.4 : 0.0)) * shade * bark_occlusion);
+		+ (around + lamps) * shade * bark_occlusion);
 
-	if (bark_reflecting > 0.0)
+	if (bark_reflecting > 0.0 && !plant_part_off(PLANT_PART_BARK_SHINE))
 	{
 		// The sun's shine on the bark (GGX, as object.frag's)
 		float normal_view = max(dot(normal, towards_eye), 1e-4);
@@ -429,9 +444,18 @@ void main()
 
 		lit += sun_color * shadowed * glint * pow(max(dot(reflect(-sun_direction, normal), towards_eye), 0.0), 8.0) * 0.8;
 	}
-	lit += water_light(water, world_position, sun_color * shadowed);
-	lit = mix(lit, sky_color, haze);
-	lit = apply_underwater(lit, world_position, length(world_position - eye_position), sun_color * diffuse * shadowed);
+	if (!no_water)
+	{
+		lit += water_light(water, world_position, sun_color * shadowed);
+	}
+	if (!plant_part_off(PLANT_PART_HAZE))
+	{
+		lit = mix(lit, sky_color, haze);
+	}
+	if (!no_water)
+	{
+		lit = apply_underwater(lit, world_position, length(world_position - eye_position), sun_color * diffuse * shadowed);
+	}
 	if (highlighted)
 	{
 		float facing = abs(dot(normal, towards_eye));

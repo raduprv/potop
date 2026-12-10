@@ -1316,6 +1316,55 @@ void console_run_command(console_t *console, potop_t *potop, const char *line, c
 		// each, 300 if not told; the frame rate must be unlimited)
 		world_render_costs(&potop->world, has_first ? SDL_atoi(first) : 0);
 	}
+	else if (SDL_strcmp(command, "shader_skip") == 0)
+	{
+		// A part of a group of shaders' work left out or put back, to see
+		// what it costs and what it does ("shader_skip plants wind";
+		// "shader_skip plants none": all back; "shader_skip plants": which
+		// are out)
+		int group = has_first ? world_shader_group(first) : -1;
+
+		if (group < 0)
+		{
+			SDL_Log("shader_skip: which shaders? (plants)");
+		}
+		else
+		{
+			if (has_second && SDL_strcmp(second, "none") == 0)
+			{
+				potop->world.shader_skip[group] = 0;
+			}
+			for (int part = 0; has_second && part < world_shader_part_count(group); part++)
+			{
+				if (SDL_strcmp(second, world_shader_part_name(group, part)) == 0)
+				{
+					potop->world.shader_skip[group] ^= 1u << part;
+				}
+			}
+			for (int part = 0; part < world_shader_part_count(group); part++)
+			{
+				SDL_Log("shader_skip %s: %-13s %s", world_shader_group_name(group), world_shader_part_name(group, part),
+					(potop->world.shader_skip[group] & (1u << part)) != 0 ? "LEFT OUT" : "done");
+			}
+		}
+	}
+	else if (SDL_strcmp(command, "gpu_profile") == 0)
+	{
+		// What each part of a group of shaders' work costs: the frame's
+		// time with each left out in turn, told in the log ("gpu_profile
+		// plants 1000": 1000 frames each, 500 if not told; the frame rate
+		// must be unlimited; "render_only plants" first: the plants alone)
+		int group = has_first ? world_shader_group(first) : -1;
+
+		if (group < 0)
+		{
+			SDL_Log("gpu_profile: which shaders? (plants)");
+		}
+		else
+		{
+			world_shader_profile(&potop->world, group, has_second ? SDL_atoi(second) : 0);
+		}
+	}
 	else if (SDL_strcmp(command, "sky_refresh_stop") == 0)
 	{
 		// What is being worked out again given up (the whole map: the

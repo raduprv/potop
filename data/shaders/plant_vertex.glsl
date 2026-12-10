@@ -3,6 +3,7 @@
 #include "common.glsl"
 #include "scene.glsl"
 #include "plant.glsl"
+#include "plant_parts.glsl"
 #define SKY_VERTEX_BINDING 0
 #include "sky_vertex.glsl"
 
@@ -262,7 +263,7 @@ void main()
 	// (back into the plant's own frame, for the snow's sag and the wind;
 	// then where its piece is)
 	vec3 own = rotate(vec4(-instance_rotation.xyz, instance_rotation.w), model_position) / max(instance_placement.w, 1e-4);
-	vec3 position = plant_sagged(snow, plant.w, own) + plant_snow.xyz * snow.x;
+	vec3 position = (plant_part_off(PLANT_PART_SNOW_SAG) ? own : plant_sagged(snow, plant.w, own)) + plant_snow.xyz * snow.x;
 	vec3 turned = rotate(instance_rotation, position) * instance_placement.w;
 	vec4 piece_place = model_piece == 0xfffffffeu ? vec4(0.0) : pieces[model_piece * 2u];
 	vec4 piece_turn = model_piece == 0xfffffffeu ? vec4(0.0, 0.0, 0.0, 1.0) : pieces[model_piece * 2u + 1u];
@@ -270,21 +271,23 @@ void main()
 
 	world_position = piece_place.xyz + rotate(piece_turn, turned);
 	// (no wind on what came loose: pieces' w 2)
-	world_position += model_piece == 0xfffffffeu || piece_place.w > 1.5 ? vec3(0.0) : wind_offset(wind.w, position);
+	world_position += model_piece == 0xfffffffeu || piece_place.w > 1.5 || plant_part_off(PLANT_PART_WIND) ? vec3(0.0) : wind_offset(wind.w, position);
 	world_normal = turned_normal;
-	sky_light = sky_light_at(world_position, world_position.y - instance_placement.y, turned_normal);
+	// (left out: all the sky seen, nothing sent back)
+	sky_light = plant_part_off(PLANT_PART_SKY_LIGHT) ? vec4(0.0, 0.0, 0.0, 1.0) : sky_light_at(world_position, world_position.y - instance_placement.y, turned_normal);
 	world_tangent = vec4(rotate(piece_turn, model_tangent.xyz), model_tangent.w);
 	crown_depth = abs(model_tangent.w);
 #else
-	vec3 position = plant_sagged(snow, plant.w, model_position) + plant_snow.xyz * snow.x;
+	vec3 position = (plant_part_off(PLANT_PART_SNOW_SAG) ? model_position : plant_sagged(snow, plant.w, model_position)) + plant_snow.xyz * snow.x;
 	vec3 turned = rotate(instance_rotation, position);
 	vec3 turned_normal = rotate(instance_rotation, model_normal);
 
 	world_position = instance_placement.xyz + turned * instance_placement.w;
-	world_position += wind_offset(wind.w, position);
+	world_position += plant_part_off(PLANT_PART_WIND) ? vec3(0.0) : wind_offset(wind.w, position);
 	world_normal = turned_normal;
 	// (over the ground: over the plant's foot)
-	sky_light = sky_light_at(world_position, world_position.y - instance_placement.y, turned_normal);
+	// (left out: all the sky seen, nothing sent back)
+	sky_light = plant_part_off(PLANT_PART_SKY_LIGHT) ? vec4(0.0, 0.0, 0.0, 1.0) : sky_light_at(world_position, world_position.y - instance_placement.y, turned_normal);
 	world_tangent = vec4(rotate(instance_rotation, model_tangent.xyz), model_tangent.w);
 	crown_depth = abs(model_tangent.w);
 #endif
@@ -311,10 +314,10 @@ void main()
 	vec3 looked_up = world_position + turned_normal * 0.05
 		+ (cut_out.x > 0.5 ? sun_direction * (0.6 * plant.w * instance_placement.w) : vec3(0.0));
 
-	crown_sun = leaf_light.w > 0.0 && cut_out.x > 0.5 ? crown_sun_at(turned_normal, plant_data.w, sun_direction) : 1.0;
+	crown_sun = leaf_light.w > 0.0 && cut_out.x > 0.5 && !plant_part_off(PLANT_PART_CROWN_SHADE) ? crown_sun_at(turned_normal, plant_data.w, sun_direction) : 1.0;
 
 	shadow_position = light_view_projection * vec4(looked_up, 1.0);
 	near_shadow_position = near_light_view_projection * vec4(world_position + turned_normal * 0.05, 1.0);
-	haze = clamp(haze_amount(world_position), 0.0, 1.0);
+	haze = plant_part_off(PLANT_PART_HAZE) ? 0.0 : clamp(haze_amount(world_position), 0.0, 1.0);
 	gl_Position = world_to_clip(world_position);
 }

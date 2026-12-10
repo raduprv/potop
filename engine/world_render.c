@@ -1131,6 +1131,12 @@ static void render_frame(world_t *world, camera_t *camera, const world_render_op
 		// is fetched; scene.glsl's sky_light_hue)
 		scene.sky_occlusion[3] = world->renderer.sky_occlusion_texture != NULL && !world->sky_occlusion.cpu_pending
 			? SDL_clamp(world->settings->render.sky_occlusion_colour, 0.0f, 1.0f) : 0.0f;
+		// (the shaders' work left out, to see what it costs: none, but while
+		// measuring)
+		for (int group = 0; group < WORLD_SHADER_GROUP_COUNT; group++)
+		{
+			scene.shader_skip[group] = (float)world->shader_skip[group];
+		}
 		// (the gusts' waves over the meadow, on the ground too: terrain.frag)
 		SDL_memcpy(scene.wind, world->objects.wind_uniform, sizeof(scene.wind));
 		scene.gusts[0] = world->objects.wind_uniform[4];
@@ -1591,7 +1597,7 @@ const char *world_render_skip_name(int part)
 
 void world_render_costs(world_t *world, int frames_each)
 {
-	if (world->render_costs.running)
+	if (world->render_costs.running || world->shader_profile.running)
 	{
 		return;
 	}
@@ -1678,11 +1684,154 @@ static void costs_step(world_t *world)
 	world->render_costs.running = false;
 }
 
+// The shaders' parts that can be left out (world.h's shader_skip), a group
+// at a time: the plants' as data/shaders/plant_parts.glsl numbers them
+static const char *const plant_part_names[] =
+{
+	"shadows", "clouds", "lights", "water", "bark_maps", "bark_shine", "moss_snow", "surroundings", "leaf_through", "leaf_colour", "haze",
+	"wind", "sky_light", "crown_shade", "snow_sag"
+};
+
+typedef struct
+{
+	const char *name;
+	const char *const *part_names;
+	int part_count;
+} shader_group_t;
+
+static const shader_group_t shader_groups[WORLD_SHADER_GROUP_COUNT] =
+{
+	{ "plants", plant_part_names, (int)SDL_arraysize(plant_part_names) }
+};
+
+_Static_assert(SDL_arraysize(plant_part_names) <= WORLD_SHADER_PARTS_MOST, "more parts than world.h's shader_profile has room for");
+
+int world_shader_group(const char *name)
+{
+	for (int group = 0; group < WORLD_SHADER_GROUP_COUNT; group++)
+	{
+		if (SDL_strcmp(name, shader_groups[group].name) == 0)
+		{
+			return group;
+		}
+	}
+	return -1;
+}
+
+const char *world_shader_group_name(int group)
+{
+	return group >= 0 && group < WORLD_SHADER_GROUP_COUNT ? shader_groups[group].name : "";
+}
+
+int world_shader_part_count(int group)
+{
+	return group >= 0 && group < WORLD_SHADER_GROUP_COUNT ? shader_groups[group].part_count : 0;
+}
+
+const char *world_shader_part_name(int group, int part)
+{
+	return part >= 0 && part < world_shader_part_count(group) ? shader_groups[group].part_names[part] : "";
+}
+
+void world_shader_profile(world_t *world, int group, int frames_each)
+{
+	int part_count = world_shader_part_count(group);
+
+	if (world->shader_profile.running || world->render_costs.running || part_count == 0)
+	{
+		return;
+	}
+	SDL_zero(world->shader_profile);
+	world->shader_profile.running = true;
+	world->shader_profile.group = group;
+	world->shader_profile.frames_each = SDL_clamp(frames_each > 0 ? frames_each : 500, 20, 5000);
+	world->shader_profile.skip_before = world->shader_skip[group];
+	world->shader_profile.last_counter = SDL_GetPerformanceCounter();
+	SDL_Log("Shader profile: measuring the %s' shaders, %d frames with each of %d parts of their work left out in turn and as many with "
+		"everything between them (about %d frames in all; the picture goes wrong meanwhile); leave the camera alone%s%s",
+		shader_groups[group].name, world->shader_profile.frames_each, part_count,
+		(2 * part_count + 1) * (world->shader_profile.frames_each + COSTS_SETTLE_FRAMES),
+		world->settings->render.vsync ? "; VSYNC IS ON: the numbers will mean nothing" : "",
+		world->settings->render.max_fps > 0.0f ? "; MAX_FPS IS SET: the numbers will mean nothing" : "");
+}
+
+// The shaders' measuring, a frame on (as costs_step, a group's parts for
+// the picture's)
+static void profile_step(world_t *world)
+{
+	uint64_t now = SDL_GetPerformanceCounter();
+	double milliseconds = (double)(now - world->shader_profile.last_counter) * 1000.0 / (double)SDL_GetPerformanceFrequency();
+	int group = world->shader_profile.group;
+	int step = world->shader_profile.step;
+	int part_count;
+	double *sum;
+
+	if (!world->shader_profile.running)
+	{
+		return;
+	}
+	part_count = shader_groups[group].part_count;
+	sum = step % 2 == 0 ? &world->shader_profile.whole[step / 2] : &world->shader_profile.without[(step - 1) / 2];
+	world->shader_profile.last_counter = now;
+	if (world->shader_profile.frame >= COSTS_SETTLE_FRAMES)
+	{
+		*sum += milliseconds;
+	}
+	world->shader_profile.frame++;
+	if (world->shader_profile.frame < COSTS_SETTLE_FRAMES + world->shader_profile.frames_each)
+	{
+		return;
+	}
+	*sum /= (double)world->shader_profile.frames_each;
+	step++;
+	world->shader_profile.step = step;
+	world->shader_profile.frame = 0;
+	if (step <= 2 * part_count)
+	{
+		world->shader_skip[group] = world->shader_profile.skip_before | (step % 2 == 0 ? 0 : 1u << ((step - 1) / 2));
+		return;
+	}
+	{
+		double least = world->shader_profile.whole[0];
+		double most = world->shader_profile.whole[0];
+		double mean = 0.0;
+		double told = 0.0;
+
+		for (int k = 0; k <= part_count; k++)
+		{
+			least = SDL_min(least, world->shader_profile.whole[k]);
+			most = SDL_max(most, world->shader_profile.whole[k]);
+			mean += world->shader_profile.whole[k] / (double)(part_count + 1);
+		}
+		SDL_Log("Shader profile: the %s; a frame with all of their work%s%s %.2f ms (%.0f a second) on average, from %.2f to %.2f over the "
+			"%d times it was measured; each part below is against the two on either side of it", shader_groups[group].name,
+			world->shader_profile.skip_before != 0 ? " but what shader_skip left out" : "",
+			world->render_skip != 0 ? ", of the picture render_skip or render_only left" : "", mean, 1000.0 / SDL_max(mean, 1e-3), least, most,
+			part_count + 1);
+		for (int part = 0; part < part_count; part++)
+		{
+			double whole = 0.5 * (world->shader_profile.whole[part] + world->shader_profile.whole[part + 1]);
+			double saved = whole - world->shader_profile.without[part];
+			double unsure = SDL_fabs(world->shader_profile.whole[part] - world->shader_profile.whole[part + 1]);
+
+			told += saved;
+			SDL_Log("Shader profile:   %-13s costs %+.3f ms (%+.1f%% of the frame), give or take %.3f", shader_groups[group].part_names[part],
+				saved, 100.0 * saved / SDL_max(whole, 1e-3), unsure);
+		}
+		SDL_Log("Shader profile: the parts together %.2f ms; not what the %s cost in all (gpu_costs tells that): the rest is what cannot be "
+			"left out (the pixels cut away, the picture read, the vertices), and a part left out can make another cheaper or dearer",
+			told, shader_groups[group].name);
+	}
+	world->shader_skip[group] = world->shader_profile.skip_before;
+	world->shader_profile.running = false;
+}
+
 void world_render(world_t *world, camera_t *camera, const world_render_options_t *options, int pixel_width, int pixel_height)
 {
 	// (the player's settings, the map's on top: as they are now)
 	world_refresh_settings(world);
 	costs_step(world);
+	profile_step(world);
 	world->objects.draw_skip = (skipped(world, WORLD_SKIP_OBJECTS) ? OBJECTS_SKIP_OTHERS : 0u)
 		| (skipped(world, WORLD_SKIP_PLANTS) ? OBJECTS_SKIP_PLANTS : 0u) | (skipped(world, WORLD_SKIP_IMPOSTORS) ? OBJECTS_SKIP_IMPOSTORS : 0u)
 		| (skipped(world, WORLD_SKIP_PLANT_LIGHT) ? OBJECTS_SKIP_PLANT_LIGHT : 0u);

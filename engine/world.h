@@ -61,6 +61,16 @@
 #include "noises.h"
 #include "camera.h"
 
+// The groups of shaders whose work can be left out a part at a time
+// (world_t's shader_skip; the scene block's shader_skip has room for four),
+// and the most parts a group has (a mask kept in a float: under 24)
+enum
+{
+	WORLD_SHADER_PLANTS,           // plant.frag, plant.vert (data/shaders/plant_parts.glsl)
+	WORLD_SHADER_GROUP_COUNT
+};
+#define WORLD_SHADER_PARTS_MOST 20
+
 // The parts of the picture world_t's render_skip can leave out (bit
 // 1 << WORLD_SKIP_...), to see what each costs: the frame rate without one
 // against the frame rate with it (SDL's GPU interface has no timers). What
@@ -356,6 +366,25 @@ typedef struct
 		double whole[WORLD_SKIP_COUNT + 1];    // with everything: before each part, and after the last
 		double without[WORLD_SKIP_COUNT];      // with each part out
 	} render_costs;
+	// Parts of the shaders' own work left out, to see what each costs (a
+	// mask for each group of shaders, WORLD_SHADER_...; the scene block's
+	// shader_skip, scene.glsl's shader_part_off; the console's shader_skip),
+	// and a group's parts measured one after the other as render_costs
+	// measures the picture's (the console's gpu_profile:
+	// world_shader_profile), on top of what render_skip leaves out
+	uint32_t shader_skip[WORLD_SHADER_GROUP_COUNT];
+	struct
+	{
+		bool running;
+		int group;
+		int step;                      // as render_costs'
+		int frame;
+		int frames_each;
+		uint64_t last_counter;
+		uint32_t skip_before;
+		double whole[WORLD_SHADER_PARTS_MOST + 1];
+		double without[WORLD_SHADER_PARTS_MOST];
+	} shader_profile;
 	double simulation_accumulator_seconds;
 	uint64_t simulation_step_count;
 
@@ -462,6 +491,15 @@ typedef struct
 // vsync, no max_fps) and the camera left alone meanwhile
 const char *world_render_skip_name(int part);
 void world_render_costs(world_t *world, int frames_each);
+// The groups of shaders whose work can be left out a part at a time
+// (WORLD_SHADER_...): a group by its name (-1: none such), its name, how
+// many parts it has and their names; and a group's parts measured one
+// after the other, told in the log (frames_each 0: 500)
+int world_shader_group(const char *name);
+const char *world_shader_group_name(int group);
+int world_shader_part_count(int group);
+const char *world_shader_part_name(int group, int part);
+void world_shader_profile(world_t *world, int group, int frames_each);
 void world_render(world_t *world, camera_t *camera, const world_render_options_t *options, int pixel_width, int pixel_height);
 
 // What a map's file keeps besides the land (map_file.h): the lights, the
