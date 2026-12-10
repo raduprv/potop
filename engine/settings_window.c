@@ -404,6 +404,8 @@ static const ui_setting_t ui_settings[] = {
 		"A part worked out again while the game runs (sky_refresh): how far its rays look for objects; the terrain is looked at as far as it goes", false },
 	{ TAB_RENDER, "render", "sky_occlusion_leaf_light", "Leaf translucency", 0, 1, 0.01f, EFFECT_LIVE, "%.2f", NULL,
 		"How much of the light on a leaf comes out the other side, of the leaf's colour, in a part of the sky's occlusion worked out again (0: leaves are black, 1: stained glass)", false },
+	{ TAB_RENDER, "render", "sky_occlusion_reflected", "Reflected light", 0, 1, 0.01f, EFFECT_LIVE, "%.2f", NULL,
+		"How much of the sky's light what stops a ray sends back, of its own colour (a pale wall lights the ground at its foot, a dark trunk hardly), in a part of the sky's occlusion worked out again (0: none)", false },
 	HEADING(TAB_RENDER, "Anti-aliasing"),
 	{ TAB_RENDER, "render", "msaa", "Multisampling (MSAA)", 0, 0, 0, EFFECT_LIVE, NULL, "1:Off|2:2x|4:4x|8:8x",
 		"Smooth edges on the land, the things on it and the leaves' cut outs, several samples a pixel (Save, then start the game again: the log says how many it runs with)", false },

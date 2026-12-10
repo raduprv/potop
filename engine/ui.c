@@ -1766,6 +1766,8 @@ static const ui_setting_t ui_settings[] = {
 		"A part worked out again while the game runs (sky_refresh): how far its rays look for objects; the terrain is looked at as far as it goes" },
 	{ TAB_RENDER, "render", "sky_occlusion_leaf_light", "Leaf translucency", 0, 1, 0.01f, EFFECT_LIVE, "%.2f", NULL,
 		"How much of the light on a leaf comes out the other side, of the leaf's colour, in a part of the sky's occlusion worked out again (0: leaves are black, 1: stained glass)" },
+	{ TAB_RENDER, "render", "sky_occlusion_reflected", "Reflected light", 0, 1, 0.01f, EFFECT_LIVE, "%.2f", NULL,
+		"How much of the sky's light what stops a ray sends back, of its own colour (a pale wall lights the ground at its foot, a dark trunk hardly), in a part of the sky's occlusion worked out again (0: none)" },
 	HEADING(TAB_RENDER, "Speed"),
 	{ TAB_RENDER, "render", "render_scale", "Resolution", 0.25f, 1, 0.05f, EFFECT_LIVE, NULL, NULL, "Fraction of the window resolution the scene is drawn at" },
 	{ TAB_RENDER, "render", "lod_distance_meters", "Terrain detail", 0, 400, 5, EFFECT_LIVE, "%.0f m", NULL, "Full detail up to here; 0: everywhere" },

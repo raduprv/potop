@@ -162,8 +162,12 @@ bool sky_occlusion_upload(sky_occlusion_t *occlusion, int map_size, int ground_s
 // what goes by the leaf (its picture's mean alpha tells how much of the
 // card is leaf: no texel is looked at) and, of what falls on the leaf,
 // render.sky_occlusion_leaf_light, of the leaf's mean colour: under a crown
-// the light is less and green, not gone. The ground's texture keeps both,
-// how much comes and its colour (saved with the map). A
+// the light is less and green, not gone. A ray that is stopped (a wall, a
+// trunk, a slope of the land) brings what that sends back of the sky's
+// light on it: render.sky_occlusion_reflected of it, of the colour of what
+// stopped it (its material's picture's mean; the land's a dull earth): the
+// ground at a pale wall's foot is lit by the wall. The ground's texture
+// keeps it all in one, how much comes and its colour (saved with the map). A
 // texel inside a solid thing (under a rock's skin) is taken up to where it
 // comes out of it: the rock is lit as its top is. So what is near shades it as it is now, the land
 // far off as it does, and only the objects farther than the short ray are

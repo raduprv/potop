@@ -59,17 +59,20 @@ typedef struct
 	bool thatch;                   // OBJECT_MATERIAL_THATCH: its relief marched into (building.frag)
 	float triplanar_meters;
 	// For rays through the model's triangles (mesh_bvh.h; the sky's
-	// occlusion): where its triangles are among those that are not solid
-	// (numbers in collision_indices / 3; none: count 0), how much of its
-	// surface is there (its picture's mean alpha: a leaf card is mostly
-	// holes; 1: all, or not known) and the mean colour of what is there
-	// (linear)
+	// occlusion): where its triangles are among the rays' (numbers in
+	// collision_indices / 3: the solid materials' first, then the others';
+	// none: count 0), how much of its surface is there (its picture's mean
+	// alpha: a leaf card is mostly holes; 1: all, or not known) and the
+	// mean colour of what is there (linear: what light through a leaf
+	// takes, what a solid thing sends back; ray_colour_known false: its
+	// picture could not be read, ray_colour is white)
 	// (the part of its picture its triangles use, an atlas being many
 	// plants' twigs: ray_uv_minimum .. ray_uv_maximum, texture coordinates)
 	int ray_first_triangle;
 	int ray_triangle_count;
 	float ray_cover;
 	float ray_colour[3];
+	bool ray_colour_known;
 	float ray_uv_minimum[2];
 	float ray_uv_maximum[2];
 	int index_offset;              // first index of the material

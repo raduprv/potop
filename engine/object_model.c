@@ -1759,6 +1759,16 @@ static bool solid_triangles_first(object_model_t *model)
 	}
 	if (as_it_is || count == 0)
 	{
+		// (all solid, none moved: each material's are where they were)
+		for (int m = 0; m < model->material_count; m++)
+		{
+			object_material_t *material = &model->materials[m];
+			int first = SDL_clamp(material->index_offset, 0, count) / 3;
+			int end = SDL_clamp(material->index_offset + material->index_count, 0, count) / 3;
+
+			material->ray_first_triangle = first;
+			material->ray_triangle_count = SDL_max(end - first, 0);
+		}
 		return true;
 	}
 	sorted = SDL_malloc(sizeof(uint32_t) * (size_t)count);
@@ -1772,9 +1782,9 @@ static bool solid_triangles_first(object_model_t *model)
 		{
 			if (triangle_solid(model, t) == (pass == 0) && !triangle_of_lod_mesh(model, t))
 			{
-				// (where each material's that are not solid end up, for
-				// rays: they stay in a row, as they were)
-				for (int m = 0; pass == 1 && m < model->material_count; m++)
+				// (where each material's end up, for rays: they stay in a
+				// row, as they were, a material's being all solid or none)
+				for (int m = 0; m < model->material_count; m++)
 				{
 					object_material_t *material = &model->materials[m];
 
@@ -2793,13 +2803,22 @@ static void set_ray_materials(object_model_t *model, object_texture_cache_t *cac
 		object_material_t *material = &model->materials[m];
 		float mean[4];
 
+		// (a picture laid on from the sides is all used, whatever its
+		// vertices' own coordinates say)
+		const float whole_minimum[2] = { 0.0f, 0.0f };
+		const float whole_maximum[2] = { 0.0f, 0.0f };
+
 		material->ray_cover = 1.0f;
 		material->ray_colour[0] = material->ray_colour[1] = material->ray_colour[2] = 1.0f;
-		if (material->alpha_tested && material->ray_triangle_count > 0
-			&& object_texture_cache_mean(cache, material->texture, material->ray_uv_minimum, material->ray_uv_maximum, mean))
+		material->ray_colour_known = false;
+		if (material->ray_triangle_count > 0
+			&& object_texture_cache_mean(cache, material->texture, material->triplanar ? whole_minimum : material->ray_uv_minimum,
+				material->triplanar ? whole_maximum : material->ray_uv_maximum, mean))
 		{
-			material->ray_cover = SDL_clamp(mean[3], 0.0f, 1.0f);
+			// (a solid thing's is all there, whatever its picture's alpha)
+			material->ray_cover = material->alpha_tested ? SDL_clamp(mean[3], 0.0f, 1.0f) : 1.0f;
 			SDL_memcpy(material->ray_colour, mean, sizeof(material->ray_colour));
+			material->ray_colour_known = true;
 		}
 	}
 }
