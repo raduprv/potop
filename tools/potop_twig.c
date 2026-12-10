@@ -3904,6 +3904,36 @@ static void cell_distances(float x, float y, float cell_size, int seed, float *n
 	}
 }
 
+// How a jittered grid's nearest point lies from (x, y) (as cell_distances,
+// the same grid): 0..1 by the way to it, round from one side; to light each
+// cell's face as if tilted its own way
+static float cell_distances_side(float x, float y, float cell_size, int seed)
+{
+	int ix = (int)floorf(x / cell_size);
+	int iy = (int)floorf(y / cell_size);
+	float nearest = 1e9f;
+	float side = 0.5f;
+
+	for (int j = -1; j <= 1; j++)
+	{
+		for (int i = -1; i <= 1; i++)
+		{
+			int cx = ix + i;
+			int cy = iy + j;
+			float point_x = ((float)cx + 0.1f + 0.8f * hash_unit(cx * 2 + seed, cy)) * cell_size;
+			float point_y = ((float)cy + 0.1f + 0.8f * hash_unit(cx, cy * 2 + seed + 7)) * cell_size;
+			float distance = sqrtf((x - point_x) * (x - point_x) + (y - point_y) * (y - point_y));
+
+			if (distance < nearest)
+			{
+				nearest = distance;
+				side = hash_unit(cx * 3 + seed + 11, cy * 5 - seed);
+			}
+		}
+	}
+	return side;
+}
+
 // A stroke into a mask of the canvas's size: a capsule from (ax, ay) radius
 // ra to (bx, by) radius rb (picture units), its strength kept where it is
 // the strongest there yet
@@ -4286,7 +4316,8 @@ static void draw_cabbage_leaf(canvas_t *canvas, random_t *random, bool heart)
 // fibres); weathered grey in patches, dirtier towards the bark; round it a
 // pale cambium line, the inner bark, the outer bark in plates. Rotten: the
 // rings faded, a brown rot crumbling into cubes eating out from the pith,
-// black zone lines round it, bleached patches, insect holes, moss
+// round it a band gone soft (paler, redder, its rings still faint, fine
+// checks), a black zone line round that, bleached patches, insect holes
 #define STUMP_END_MAX_RINGS 64
 #define STUMP_END_MAX_CHECKS 32
 
@@ -4325,8 +4356,8 @@ static void draw_stump_end(canvas_t *canvas, random_t *random, bool rotten)
 	const float inner_bark[3] = { 0.34f, 0.25f, 0.18f };
 	const float bark[3] = { 0.26f, 0.20f, 0.15f };
 	const float rot[3] = { 0.36f, 0.22f, 0.12f };
+	const float rot_band[3] = { 0.50f, 0.36f, 0.25f };
 	const float bleached[3] = { 0.76f, 0.71f, 0.60f };
-	const float moss[3] = { 0.24f, 0.32f, 0.11f };
 	float total = 0.0f;
 
 	// The rings' widths, the pith out
@@ -4464,47 +4495,77 @@ static void draw_stump_end(canvas_t *canvas, random_t *random, bool rotten)
 			// towards the bark
 			for (int k = 0; k < 3; k++)
 			{
-				float greyed = (rotten ? 0.45f : 0.22f) + 0.3f * smooth_step(0.4f, 0.75f, weather) + 0.15f * t;
+				float greyed = (rotten ? 0.32f : 0.22f) + 0.3f * smooth_step(0.4f, 0.75f, weather) + 0.15f * t;
 
 				color[k] = mixf(color[k], grey[k] * (0.85f + 0.25f * grain), clampf(greyed, 0.0f, 0.85f));
 				color[k] *= 1.0f - 0.18f * smooth_step(0.82f, 1.0f, t) * (0.5f + weather);
 			}
 			if (rotten)
 			{
+				// The rot: its heart crumbled into cubes, round it a band
+				// gone soft, a little redder and paler, its rings still
+				// faintly there, a black zone line where it meets the sound
+				// wood
 				float edge = rot_reach + (fractal_noise(noise_x + way_x * 3.0f, noise_y + way_y * 3.0f, 4) - 0.5f) * 0.4f;
-				float rotted = 1.0f - smooth_step(edge - 0.05f, edge + 0.03f, t);
+				float outer_edge = edge + 0.16f + (fractal_noise(noise_y + way_x * 4.0f, noise_x + way_y * 4.0f, 4) - 0.5f) * 0.22f;
+				float cubed = 1.0f - smooth_step(edge - 0.04f, edge + 0.03f, t);
+				float softened = 1.0f - smooth_step(outer_edge - 0.05f, outer_edge + 0.02f, t);
 				float nearest;
 				float second;
 				float zones = fractal_noise(noise_y + px * 3.5f, noise_x + py * 3.5f, 4) * 4.0f;
-				float zone_line = (1.0f - smooth_step(0.0f, 0.035f, fminf(zones - floorf(zones), 1.0f - (zones - floorf(zones)))))
-					* smooth_step(0.1f, 0.0f, fabsf(t - edge - 0.08f) - 0.06f);
-				float bleach = smooth_step(0.6f, 0.72f, fractal_noise(noise_x - px * 7.0f, noise_y + py * 7.0f, 4)) * (1.0f - rotted);
-				float hole = smooth_step(0.935f, 0.955f, value_noise(noise_y + px * 70.0f, noise_x + py * 70.0f)) * (0.4f + 0.6f * rotted);
-				float moss_tufts = fractal_noise(noise_y + px * 80.0f, noise_x + py * 80.0f, 3);
-				float green = smooth_step(0.6f, 0.68f, fractal_noise(noise_x + px * 4.0f, noise_y + py * 4.0f, 4)
-					+ 0.2f * smooth_step(0.6f, 1.0f, t) * (0.5f + 0.5f * cosf(angle - pith_turn)) + (moss_tufts - 0.5f) * 0.25f)
-					* (1.0f - rotted * 0.7f);
-
-				// (cubes, their cracks of uneven width, crumbs on them)
-				float cube_size = 0.036f;
+				float zone_line = (1.0f - smooth_step(0.0f, 0.03f, fminf(zones - floorf(zones), 1.0f - (zones - floorf(zones)))))
+					* smooth_step(0.08f, 0.0f, fabsf(t - outer_edge - 0.05f) - 0.05f)
+					+ (1.0f - smooth_step(0.0f, 0.006f, fabsf(t - outer_edge))) * 0.7f;
+				float bleach = smooth_step(0.62f, 0.74f, fractal_noise(noise_x - px * 7.0f, noise_y + py * 7.0f, 4)) * (1.0f - softened);
+				float hole = smooth_step(0.935f, 0.955f, value_noise(noise_y + px * 70.0f, noise_x + py * 70.0f)) * (0.3f + 0.7f * softened);
+				// (cubes, their cracks of uneven width; within each one the
+				// fibres still out along the rays, crumbs on them, its face
+				// tilted a little: lit towards one side)
+				float cube_size = 0.034f;
 				float crack_width = 0.002f + 0.008f * value_noise(noise_y + px * 25.0f, noise_x + py * 25.0f);
 				float crumbs = fractal_noise(noise_x + px * 140.0f, noise_y + py * 140.0f, 3);
+				float fibres = value_noise(noise_x + way_x * 260.0f, noise_y + way_y * 260.0f + t * 4.0f);
+				float pits = smooth_step(0.8f, 0.9f, value_noise(noise_y + px * 45.0f, noise_x + py * 45.0f));
+				float near_x = px + (value_noise(noise_x + px * 30.0f, noise_y + py * 30.0f) - 0.5f) * 0.008f;
+				float near_y = py + (value_noise(noise_y + px * 30.0f, noise_x + py * 30.0f) - 0.5f) * 0.008f;
+				float tilt;
+				float gap;
+				// (the band: fine cross checks, the cubes to come)
+				float fine_nearest;
+				float fine_second;
 
-				cell_distances(px + (value_noise(noise_x + px * 30.0f, noise_y + py * 30.0f) - 0.5f) * 0.008f,
-					py + (value_noise(noise_y + px * 30.0f, noise_x + py * 30.0f) - 0.5f) * 0.008f, cube_size, 41, &nearest, &second);
+				// (the band: softest next to the cubes, fading out patchily,
+				// darker streaks out along the rays)
+				float band_mottle = fractal_noise(noise_y - px * 9.0f, noise_x - py * 9.0f, 4);
+				float band_streak = smooth_step(0.55f, 0.8f, value_noise(noise_x + way_x * 60.0f, noise_y + way_y * 60.0f));
+				float band_amount = clampf(0.45f + 0.55f * smooth_step(outer_edge, edge, t) + (band_mottle - 0.5f) * 0.6f, 0.0f, 0.95f);
+
+				cell_distances(near_x, near_y, cube_size, 41, &nearest, &second);
+				cell_distances(near_x, near_y, cube_size * 0.55f, 77, &fine_nearest, &fine_second);
+				// (some cracks only begun: cubes of uneven size)
+				gap = (second - nearest) / (0.25f + 0.75f * smooth_step(0.3f, 0.6f, value_noise(noise_x + px * 38.0f, noise_y - py * 38.0f)));
+				tilt = value_noise(noise_x + px * 28.0f, noise_y + py * 28.0f) - 0.5f
+					+ (cell_distances_side(near_x, near_y, cube_size, 41) - 0.5f) * 0.6f;
 				for (int k = 0; k < 3; k++)
 				{
-					float cube = value_noise(noise_x + px * 22.0f, noise_y + py * 22.0f);
-					float soft = rot[k] * (0.6f + 0.5f * cube) * (0.7f + 0.6f * crumbs) * (0.75f + 0.25f * smooth_step(0.0f, edge, t));
-					// (the cubes: dark cracks between them, a lit rim inside each)
-					soft *= 1.0f + 0.25f * (1.0f - smooth_step(crack_width, crack_width * 3.0f, second - nearest));
-					soft *= 1.0f - 0.75f * (1.0f - smooth_step(crack_width * 0.4f, crack_width, second - nearest));
-					color[k] = mixf(color[k], soft, rotted);
-					color[k] *= 1.0f - 0.3f * (1.0f - smooth_step(0.0f, 0.035f, fabsf(t - edge)));
-					color[k] = mixf(color[k], dark[k], zone_line * 0.85f);
-					color[k] = mixf(color[k], bleached[k] * (0.9f + 0.15f * grain), bleach * 0.55f);
+					float soft = rot[k] * (0.85f + 0.5f * tilt) * (0.7f + 0.6f * crumbs) * (0.9f + 0.2f * fibres)
+						* (0.8f + 0.2f * smooth_step(0.0f, edge, t));
+					float band = rot_band[k] * (1.0f - 0.18f * late) * (0.85f + 0.3f * fibres) * (0.9f + 0.2f * crumbs)
+						* (0.85f + 0.3f * band_mottle) * (1.0f - 0.2f * band_streak);
+					// (the deepest of it, round the pith: crumbled away, dark)
+					float hollow = 1.0f - smooth_step(0.0f, 0.22f + 0.1f * crumbs, t);
+
+					soft *= 1.0f + 0.2f * (1.0f - smooth_step(crack_width, crack_width * 3.0f, gap));
+					soft *= 1.0f - 0.8f * (1.0f - smooth_step(crack_width * 0.4f, crack_width, gap));
+					soft *= 1.0f - 0.5f * pits;
+					band *= 1.0f - 0.35f * (1.0f - smooth_step(0.0f, 0.0025f, fine_second - fine_nearest))
+						* smooth_step(outer_edge, edge, t);
+					soft = mixf(soft, dark[k] * (1.5f + 2.0f * crumbs), hollow * 0.7f);
+					color[k] = mixf(color[k], band, softened * band_amount);
+					color[k] = mixf(color[k], soft, cubed);
+					color[k] = mixf(color[k], dark[k], clampf(zone_line, 0.0f, 1.0f) * 0.8f);
+					color[k] = mixf(color[k], bleached[k] * (0.9f + 0.15f * grain), bleach * 0.35f);
 					color[k] = mixf(color[k], dark[k], hole * 0.9f);
-					color[k] = mixf(color[k], moss[k] * (0.3f + 1.2f * smooth_step(0.3f, 0.75f, moss_tufts)), green * 0.9f);
 				}
 			}
 			for (int k = 0; k < 3; k++)
