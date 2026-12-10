@@ -557,6 +557,9 @@ void fog_draw(fog_t *fog, SDL_GPUTexture *color_texture, SDL_GPUTexture *depth_t
 	// (lit evenly from every side, by night it outshines the dark ground
 	// round it: dimmer then)
 	uniforms.bounds[2] = 1.0f + (SDL_clamp(settings->fog_night_brightness, 0.0f, 1.0f) - 1.0f) * SDL_clamp(settings->night_amount, 0.0f, 1.0f);
+	// (beyond the froxels: fog.glsl's fog_beyond)
+	uniforms.bounds[3] = settings->fog_far_shadows ? 1.0f : 0.0f;
+	uniforms.sun[3] = (float)SDL_clamp(settings->fog_far_steps, 4, 16);
 	// Where the frame before's froxels were, and this frame's offset in
 	// them (the frames cover each froxel between them)
 	SDL_memcpy(uniforms.previous_view_projection, fog->previous_view_projection, sizeof(uniforms.previous_view_projection));

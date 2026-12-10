@@ -247,6 +247,8 @@ static const setting_field_t setting_fields[] =
 	FIELD("render", "fog_softness_meters", SETTING_FLOAT, render.fog_softness_meters),
 	FIELD("render", "fog_glow", SETTING_FLOAT, render.fog_glow),
 	FIELD("render", "fog_shafts", SETTING_FLOAT, render.fog_shafts),
+	FIELD("render", "fog_far_steps", SETTING_INT, render.fog_far_steps),
+	FIELD("render", "fog_far_shadows", SETTING_BOOL, render.fog_far_shadows),
 	FIELD("render", "fog_night_brightness", SETTING_FLOAT, render.fog_night_brightness),
 	FIELD("render", "fog_rays", SETTING_FLOAT, render.fog_rays),
 	FIELD("render", "fog_form_hour", SETTING_FLOAT, render.fog_form_hour),
@@ -717,6 +719,9 @@ void settings_set_defaults(settings_t *settings)
 	settings->render.fog_softness_meters = 6.0f;
 	settings->render.fog_glow = 0.6f;
 	settings->render.fog_shafts = 1.0f;
+	// (it was 16 steps, each with the shadow map's tap)
+	settings->render.fog_far_steps = 8;
+	settings->render.fog_far_shadows = false;
 	settings->render.fog_night_brightness = 0.3f;
 	settings->render.fog_rays = 1.0f;
 	settings->render.fog_form_hour = 19.0f;

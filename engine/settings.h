@@ -407,6 +407,8 @@ typedef struct
 	float fog_softness_meters;
 	float fog_glow;
 	float fog_shafts;                      // how much the shadows darken the fog (0..1)
+	int32_t fog_far_steps;                 // the volumetric fog beyond its froxels (the sky, the far hills): a pixel's steps through it (4..16)
+	bool fog_far_shadows;                  // and whether each of them looks the sun up in the far shadow map
 	float fog_night_brightness;            // the fog's light at night, of what it would be (the eye sees moonlit fog dimmer than the ground's darkness makes it)
 	float fog_rays;                        // the sun's rays through it, from the screen (0: none)
 	float fog_form_hour;

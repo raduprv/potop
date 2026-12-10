@@ -14,11 +14,11 @@ layout(std140, set = UNIFORM_SET, binding = 1) uniform fog_block
 	vec4 fog_slices;                // x: the nearest froxels (m), y: the farthest (m), z: slices, w: the frame
 	vec4 fog_map;                   // x: the map's extent (m), y, z: the drift (m/s, x and z), w: the clock (s)
 	vec4 fog_grid;                  // x, y: froxels across and down, z: 1 / ln(farthest / nearest), w: steps (the simple fog's)
-	vec4 fog_bounds;                // x: the highest the fog reaches anywhere (m), y: how much the shadows darken it (0..1), z: its light's share (dimmer by night)
+	vec4 fog_bounds;                // x: the highest the fog reaches anywhere (m), y: how much the shadows darken it (0..1), z: its light's share (dimmer by night), w: 1 if the fog beyond the froxels looks the sun up in the shadow map (fog_beyond)
 	mat4 fog_previous_view_projection;  // the frame before's, from its eye (world minus fog_previous_eye) to clip space (OpenGL style): where its froxels were
 	vec4 fog_previous_eye;          // xyz: the frame before's eye; w: 1 if its froxels can be taken
 	vec4 fog_jitter;                // xy: this frame's offset in a froxel (-0.5..0.5), z: along the slice (0..1), w: how much of this frame goes in
-	vec4 fog_sun;                   // xy: the sun on the screen (0..1, the first row the top; may be off it), z: its rays' strength (0: none)
+	vec4 fog_sun;                   // xy: the sun on the screen (0..1, the first row the top; may be off it), z: its rays' strength (0: none), w: a pixel's steps through the fog beyond the froxels (fog_beyond)
 };
 
 // The part of a ray (from the eye, up to a distance) that is low enough to
@@ -189,7 +189,11 @@ vec4 fog_beyond(vec3 direction, float distance_meters, vec2 pixel, sampler2D val
 	{
 		return vec4(0.0, 0.0, 0.0, 1.0);
 	}
-	const int steps = 16;
+	// (render.fog_far_steps; and whether each looks the sun up, the far
+	// shadow map's tap: render.fog_far_shadows. That far the shadows in the
+	// fog hardly show, and the frames' turned dither evens out fewer steps)
+	int steps = clamp(int(fog_sun.w + 0.5), 4, 16);
+	bool shadowed = fog_bounds.w > 0.5;
 	float step_meters = (leave - enter) / float(steps);
 	float jitter = fract(52.9829189 * fract(dot(pixel, vec2(0.06711056, 0.00583715))) + fog_slices.w * 0.618034);
 	vec3 gathered = vec3(0.0);
@@ -204,7 +208,7 @@ vec4 fog_beyond(vec3 direction, float distance_meters, vec2 pixel, sampler2D val
 		{
 			float step_through = exp(-density * step_meters);
 
-			gathered += through * fog_light(-direction, fog_sun_visibility(point, far_shadow), 1.0) * (1.0 - step_through);
+			gathered += through * fog_light(-direction, shadowed ? fog_sun_visibility(point, far_shadow) : 1.0, 1.0) * (1.0 - step_through);
 			through *= step_through;
 		}
 	}
