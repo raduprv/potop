@@ -47,10 +47,16 @@ layout(std140, set = UNIFORM_SET, binding = 0) uniform scene_block
 
 // Whether a part of a shader's work is left out, to see what it costs (the
 // console's gpu_profile and shader_skip; group: 0 the plants, plant_parts.glsl's
-// PLANT_PART_...). Nothing is, but while measuring
+// PLANT_PART_...). Nothing is, but while measuring; and the shaders ask at
+// all only compiled with SHADER_PROFILE (the Makefile's SHADER_DEFINES):
+// without it nothing is ever left out, and no test is left in them
 bool shader_part_off(int group, int part)
 {
+#ifdef SHADER_PROFILE
 	return (int(shader_skip[group]) & (1 << part)) != 0;
+#else
+	return false;
+#endif
 }
 
 

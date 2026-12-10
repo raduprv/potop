@@ -1748,7 +1748,8 @@ void world_shader_profile(world_t *world, int group, int frames_each)
 	world->shader_profile.skip_before = world->shader_skip[group];
 	world->shader_profile.last_counter = SDL_GetPerformanceCounter();
 	SDL_Log("Shader profile: measuring the %s' shaders, %d frames with each of %d parts of their work left out in turn and as many with "
-		"everything between them (about %d frames in all; the picture goes wrong meanwhile); leave the camera alone%s%s",
+		"everything between them (about %d frames in all; the picture goes wrong meanwhile; the shaders must have been compiled with "
+		"SHADER_DEFINES=-DSHADER_PROFILE, the Makefile says how: else every part costs nothing); leave the camera alone%s%s",
 		shader_groups[group].name, world->shader_profile.frames_each, part_count,
 		(2 * part_count + 1) * (world->shader_profile.frames_each + COSTS_SETTLE_FRAMES),
 		world->settings->render.vsync ? "; VSYNC IS ON: the numbers will mean nothing" : "",

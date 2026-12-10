@@ -118,6 +118,12 @@ endif
 # (kept in the repository, so building the game needs no shader compiler;
 # changing a shader needs glslangValidator, from glslang)
 GLSLANG ?= glslangValidator
+# More for the shaders' compiler. The shader profile (the console's
+# gpu_profile and shader_skip) is compiled in only with -DSHADER_PROFILE:
+#   make -B shaders SHADER_DEFINES=-DSHADER_PROFILE
+# (and "make -B shaders" for the plain ones again: without it the shaders
+# test nothing, scene.glsl's shader_part_off)
+SHADER_DEFINES ?=
 SHADER_SOURCES = $(wildcard data/shaders/*.vert data/shaders/*.frag data/shaders/*.comp)
 SHADER_INCLUDES = $(wildcard data/shaders/*.glsl)
 SHADER_BINARIES = $(SHADER_SOURCES:data/shaders/%=data/shaders/spirv/%.spv)
@@ -136,16 +142,16 @@ SUBGROUP_BINARIES = $(SUBGROUP_SHADERS:%=data/shaders/spirv/%.subgroups.spv)
 shaders: $(SHADER_BINARIES) $(SUBGROUP_BINARIES)
 
 data/shaders/spirv/%.vert.spv: data/shaders/%.vert $(SHADER_INCLUDES) | data/shaders/spirv
-	$(GLSLANG) -V --quiet -DVERTEX_SHADER -Idata/shaders -o $@ $<
+	$(GLSLANG) -V --quiet -DVERTEX_SHADER $(SHADER_DEFINES) -Idata/shaders -o $@ $<
 
 data/shaders/spirv/%.frag.spv: data/shaders/%.frag $(SHADER_INCLUDES) | data/shaders/spirv
-	$(GLSLANG) -V --quiet -DFRAGMENT_SHADER -Idata/shaders -o $@ $<
+	$(GLSLANG) -V --quiet -DFRAGMENT_SHADER $(SHADER_DEFINES) -Idata/shaders -o $@ $<
 
 data/shaders/spirv/%.comp.spv: data/shaders/%.comp $(SHADER_INCLUDES) | data/shaders/spirv
-	$(GLSLANG) -V --quiet -DCOMPUTE_SHADER -Idata/shaders -o $@ $<
+	$(GLSLANG) -V --quiet -DCOMPUTE_SHADER $(SHADER_DEFINES) -Idata/shaders -o $@ $<
 
 data/shaders/spirv/%.comp.subgroups.spv: data/shaders/%.comp $(SHADER_INCLUDES) | data/shaders/spirv
-	$(GLSLANG) -V --quiet --target-env vulkan1.1 -DCOMPUTE_SHADER -DSUBGROUPS -Idata/shaders -o $@ $<
+	$(GLSLANG) -V --quiet --target-env vulkan1.1 -DCOMPUTE_SHADER -DSUBGROUPS $(SHADER_DEFINES) -Idata/shaders -o $@ $<
 
 data/shaders/spirv:
 	mkdir -p data/shaders/spirv
