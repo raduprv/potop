@@ -625,3 +625,15 @@ void shadow_map_bind_for_shading(SDL_GPURenderPass *pass, const shadow_map_t *fa
 
 	SDL_BindGPUFragmentSamplers(pass, 0, maps, 2);
 }
+
+void shadow_map_bind_near_raw(SDL_GPURenderPass *pass, const shadow_map_t *far_shadow, const shadow_map_t *near_shadow)
+{
+	bool near_used = near_shadow != NULL && near_shadow->size > 0 && far_shadow->size > 0;
+	SDL_GPUTextureSamplerBinding maps[2] =
+	{
+		{ far_shadow->depth_texture, gpu.shadow_compare },
+		{ near_used ? near_shadow->depth_texture : far_shadow->depth_texture, gpu.nearest_clamp },
+	};
+
+	SDL_BindGPUFragmentSamplers(pass, 0, maps, 2);
+}

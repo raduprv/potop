@@ -45,6 +45,7 @@ void scene_uniforms_fill(scene_uniforms_t *scene, const camera_t *camera, const 
 	scene->shadow_quick[0] = settings->leaf_shadow_quick ? 1.0f : 0.0f;
 	scene->shadow_quick[1] = settings->impostor_shadow_quick ? 1.0f : 0.0f;
 	scene->shadow_quick[2] = settings->terrain_shadow_quick ? 1.0f : 0.0f;
+	scene->shadow_quick[3] = SDL_clamp(settings->shadow_penumbra, 0.0f, 8.0f);
 	for (int i = 0; i < 3; i++)
 	{
 		scene->sun_color[i] = srgb_to_linear(settings->sun_color[i]) * settings->sun_intensity;

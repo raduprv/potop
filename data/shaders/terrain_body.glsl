@@ -20,6 +20,9 @@
 // only the materials that show are read. Lit with the sun plus a sky/ground
 // ambient term, and finally faded into the sky with distance fog.
 
+// (the near shadow map's depths read as they are: shadows.glsl's
+// near_shadow_soft; terrain_renderer.c binds it so)
+#define NEAR_SHADOW_RAW
 #include "shadows.glsl"
 layout(set = TEXTURE_SET, binding = 2) uniform sampler2D variation_texture;          // tileable cloudy noise, R8
 layout(set = TEXTURE_SET, binding = 3) uniform sampler2D soil_weight_texture;        // RGBA8: blurred sand, earth, clay, rock weights

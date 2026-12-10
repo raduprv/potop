@@ -519,6 +519,8 @@ static const ui_setting_t ui_settings[] = {
 		"The shadows on the far plants' pictures by one comparison of the far shadow map, not four (off: four, to compare)", false },
 	{ TAB_DEBUG, "render", "terrain_shadow_quick", "Ground's shadow quick", 0, 0, 0, EFFECT_LIVE, NULL, NULL,
 		"The shadows on the ground by one comparison of each shadow map, not four (off: four, to compare)", false },
+	{ TAB_DEBUG, "render", "shadow_penumbra", "Ground's soft shadows", 0, 8, 0.25f, EFFECT_LIVE, "%.2f", NULL,
+		"The shadows on the ground near the eye sharp where the thing casting them stands, softer the further from it: times the real sun's softness (1: as the sun; more: softer; 0: off, the same everywhere)", false },
 	{ TAB_DEBUG, "render", "plant_prepass", "Plants' depth first", 0, 0, 0, EFFECT_LIVE, NULL, NULL,
 		"The plants drawn twice: their depth alone, then lit only where they show (in a wood most layers of leaves are drawn over; off: once, each lit in full, to compare)", false },
 	{ TAB_DEBUG, "objects", "show_impostors", "Show impostors", 0, 0, 0, EFFECT_LIVE, NULL, NULL,
