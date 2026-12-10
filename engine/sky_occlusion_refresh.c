@@ -111,6 +111,7 @@ struct sky_occlusion_refresh
 	float ray_meters;
 	float leaf_light;              // how much of the light on a leaf comes out the other side (render.sky_occlusion_leaf_light)
 	float reflected;               // how much of the sky's light what stops a ray sends back, of its own colour (render.sky_occlusion_reflected)
+	float colour;                  // how much of the light's colour is kept, the rest white (render.sky_occlusion_colour)
 	int thread_count;
 	int map_size;
 	float cell_size;
@@ -671,7 +672,11 @@ static void put_ground(struct sky_occlusion_refresh *refresh, int row, int colum
 	refresh->ground[texel] = (uint8_t)(SDL_clamp(all > 1e-4f ? most / all : 1.0f, 0.0f, 1.0f) * 255.0f + 0.5f);
 	for (int k = 0; k < 3; k++)
 	{
-		refresh->ground_tint[texel * 3 + (size_t)k] = (uint8_t)(SDL_clamp(most > 1e-6f ? seen[k] / most : 1.0f, 0.0f, 1.0f) * 255.0f + 0.5f);
+		// (washed out: under a bush every ray comes through its leaves, but
+		// outdoors far more light comes round, of the sky's own colour)
+		float hue = SDL_clamp(most > 1e-6f ? seen[k] / most : 1.0f, 0.0f, 1.0f);
+
+		refresh->ground_tint[texel * 3 + (size_t)k] = (uint8_t)((1.0f + (hue - 1.0f) * refresh->colour) * 255.0f + 0.5f);
 	}
 }
 
@@ -1721,6 +1726,7 @@ void sky_occlusion_refresh_probe(sky_occlusion_t *occlusion, const terrain_t *te
 	probe->ray_meters = SDL_clamp(settings->sky_occlusion_refresh_meters, 1.0f, 200.0f);
 	probe->leaf_light = SDL_clamp(settings->sky_occlusion_leaf_light, 0.0f, 1.0f);
 	probe->reflected = SDL_clamp(settings->sky_occlusion_reflected, 0.0f, 1.0f);
+	probe->colour = SDL_clamp(settings->sky_occlusion_colour, 0.0f, 1.0f);
 	probe->map_size = occlusion->map_size;
 	probe->cell_size = cell;
 	probe->ground_size = occlusion->ground_size;
@@ -1940,6 +1946,7 @@ static bool start_part(sky_occlusion_t *occlusion, const terrain_t *terrain, con
 	refresh->ray_meters = SDL_clamp(settings->sky_occlusion_refresh_meters, 1.0f, 200.0f);
 	refresh->leaf_light = SDL_clamp(settings->sky_occlusion_leaf_light, 0.0f, 1.0f);
 	refresh->reflected = SDL_clamp(settings->sky_occlusion_reflected, 0.0f, 1.0f);
+	refresh->colour = SDL_clamp(settings->sky_occlusion_colour, 0.0f, 1.0f);
 	refresh->thread_count = SDL_clamp(SDL_GetNumLogicalCPUCores() / 2, 1, 8);
 	refresh->map_size = occlusion->map_size;
 	refresh->cell_size = terrain->cell_size_meters;

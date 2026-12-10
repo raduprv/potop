@@ -144,6 +144,7 @@ typedef struct
 	float sky_occlusion_refresh_meters;    // a part worked out again while the game runs: how far its rays look for objects (sky_occlusion.h)
 	float sky_occlusion_leaf_light;        // and how much of the light that falls on a leaf comes out the other side, of the leaf's colour (0..1)
 	float sky_occlusion_reflected;         // and how much of the sky's light what stops a ray (a wall, a trunk, a slope) sends back, of its own colour (0..1)
+	float sky_occlusion_colour;            // and how much of the colour so found is kept, the rest white: the light from all round washes it out (0..1)
 	int32_t texture_size;         // all terrain textures are resampled to this
 	int object_texture_halvings;           // the models', plants' and actors' textures go up without their this many largest levels (a quarter of the memory each; read at the start)
 	bool texture_streaming;                // the models' and plants' textures go up small, their larger levels while something near is drawn with them (object_model.h)
