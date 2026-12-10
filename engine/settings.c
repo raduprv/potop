@@ -557,7 +557,8 @@ void settings_set_defaults(settings_t *settings)
 	settings->render.ambient_occlusion = true;
 	settings->render.ambient_occlusion_meters = 1.0f;
 	settings->render.ambient_occlusion_strength = 1.0f;
-	settings->render.ambient_occlusion_distance = 150.0f;
+	// (it was 150: measured, the pixels past a hundred meters cost a sixth of the pass, and at that distance it is a few pixels wide)
+	settings->render.ambient_occlusion_distance = 100.0f;
 	settings->render.ambient_occlusion_quick = true;
 	settings->render.water_shallow_color[0] = 0.30f;
 	settings->render.water_shallow_color[1] = 0.55f;
