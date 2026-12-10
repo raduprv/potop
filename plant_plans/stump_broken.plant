@@ -14,8 +14,8 @@ bark_meters = 1.4
 wood = data/textures/rotten_wood.png | data/textures/rotten_wood_normal.png | data/textures/rotten_wood_arm.png
 wood_meters = 0.5
 stalk_color = 0.32, 0.25, 0.19
-fruit = plant_plans/twigs/stump_end_rotten.png
-fruit = plant_plans/twigs/wood_rotten.png
+fruit = plant_plans/twigs/stump_end_rotten.png | large
+fruit = plant_plans/twigs/wood_rotten.png | large
 
 leaf_size = 0
 leaves_per_branch = -1

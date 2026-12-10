@@ -12,8 +12,8 @@ atlas =
 bark = data/textures/bark_dead.png | data/textures/bark_dead_normal.png | data/textures/bark_dead_arm.png
 bark_meters = 1.4
 stalk_color = 0.32, 0.25, 0.19
-fruit = plant_plans/twigs/stump_end_rotten.png
-fruit = plant_plans/twigs/wood_rotten.png
+fruit = plant_plans/twigs/stump_end_rotten.png | large
+fruit = plant_plans/twigs/wood_rotten.png | large
 
 leaf_size = 0
 leaves_per_branch = -1

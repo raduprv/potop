@@ -768,14 +768,15 @@ typedef enum
 {
 	CELL_SQUARE,
 	CELL_TALL,
-	CELL_SMALL                          // small squares: little flowers' heads and leaves
+	CELL_SMALL,                         // small squares: little flowers' heads and leaves
+	CELL_LARGE                          // large squares: what is seen close up (a stump's end, a sunflower's head)
 } cell_shape_t;
 
-#define CELL_SHAPES 3
+#define CELL_SHAPES 4
 
 static const char *cell_shape_name(cell_shape_t shape)
 {
-	return shape == CELL_SQUARE ? "square" : (shape == CELL_TALL ? "tall" : "small");
+	return shape == CELL_SQUARE ? "square" : (shape == CELL_TALL ? "tall" : (shape == CELL_SMALL ? "small" : "large"));
 }
 
 #define MAX_CELLS 1024
@@ -798,6 +799,8 @@ typedef struct
 	int tall_rows;                      // rows of tall cells at the bottom
 	int small;                          // small square cells: pixels a side
 	int small_rows;                     // rows of them, above the tall ones
+	int large;                          // large square cells: pixels a side
+	int large_rows;                     // rows of them, above the small ones
 	char file_name[PATH_LENGTH];        // relative to data/ (engine/plant_atlas_file.h)
 	bool used[CELL_SHAPES][MAX_CELLS];
 	cell_sources_t cells[CELL_SHAPES][MAX_CELLS];
@@ -816,25 +819,31 @@ static int cell_count(const atlas_t *atlas, cell_shape_t shape)
 {
 	int tall_band = atlas->tall_rows * atlas->tall_height;
 	int small_band = atlas->small_rows * atlas->small;
+	int large_band = atlas->large_rows * atlas->large;
 	int count;
 
 	if (shape == CELL_SQUARE)
 	{
-		count = (atlas->size / atlas->square) * ((atlas->size - tall_band - small_band) / atlas->square);
+		count = (atlas->size / atlas->square) * ((atlas->size - tall_band - small_band - large_band) / atlas->square);
 	}
 	else if (shape == CELL_TALL)
 	{
 		count = (atlas->size / atlas->tall_width) * atlas->tall_rows;
 	}
-	else
+	else if (shape == CELL_SMALL)
 	{
 		count = atlas->small > 0 ? (atlas->size / atlas->small) * atlas->small_rows : 0;
+	}
+	else
+	{
+		count = atlas->large > 0 ? (atlas->size / atlas->large) * atlas->large_rows : 0;
 	}
 	return count < MAX_CELLS ? count : MAX_CELLS;
 }
 
 // A cell's rectangle in the atlas: x, y, width, height. From the top: the
-// squares, the small ones, the tall ones
+// squares, the large ones, the small ones, the tall ones (the large ones
+// taken off the squares' last rows: the squares before stay where they are)
 static void cell_rectangle(const atlas_t *atlas, cell_shape_t shape, int index, int out[4])
 {
 	if (shape == CELL_SQUARE)
@@ -855,7 +864,7 @@ static void cell_rectangle(const atlas_t *atlas, cell_shape_t shape, int index, 
 		out[2] = atlas->tall_width;
 		out[3] = atlas->tall_height;
 	}
-	else
+	else if (shape == CELL_SMALL)
 	{
 		int across = atlas->size / atlas->small;
 
@@ -863,6 +872,16 @@ static void cell_rectangle(const atlas_t *atlas, cell_shape_t shape, int index, 
 		out[1] = atlas->size - atlas->tall_rows * atlas->tall_height - atlas->small_rows * atlas->small + (index / across) * atlas->small;
 		out[2] = atlas->small;
 		out[3] = atlas->small;
+	}
+	else
+	{
+		int across = atlas->size / atlas->large;
+
+		out[0] = (index % across) * atlas->large;
+		out[1] = atlas->size - atlas->tall_rows * atlas->tall_height - atlas->small_rows * atlas->small - atlas->large_rows * atlas->large
+			+ (index / across) * atlas->large;
+		out[2] = atlas->large;
+		out[3] = atlas->large;
 	}
 }
 
@@ -1017,6 +1036,9 @@ static bool atlas_open(atlas_t *atlas, const char *name, const char *data_direct
 	// squares of their own
 	atlas->small = 128;
 	atlas->small_rows = strcmp(name, "small_plants") == 0 ? 4 : 0;
+	// And a row of large ones, for what is seen close up
+	atlas->large = 512;
+	atlas->large_rows = strcmp(name, "small_plants") == 0 ? 1 : 0;
 	// The conifers' sprays are all long: tall cells only
 	if (strcmp(name, "conifers") == 0)
 	{
@@ -1082,16 +1104,26 @@ static bool atlas_open(atlas_t *atlas, const char *name, const char *data_direct
 			atlas->small_rows = atoi(value);
 			small_given = true;
 		}
+		else if (strcmp(key, "large") == 0)
+		{
+			atlas->large = atoi(value);
+		}
+		else if (strcmp(key, "large_rows") == 0)
+		{
+			atlas->large_rows = atoi(value);
+		}
 		else if (strcmp(key, "file") == 0)
 		{
 			snprintf(atlas->file_name, sizeof(atlas->file_name), "%s", value);
 		}
-		else if ((sscanf(key, "square%d", &index) == 1 || sscanf(key, "tall%d", &index) == 1 || sscanf(key, "small%d", &index) == 1)
+		else if ((sscanf(key, "square%d", &index) == 1 || sscanf(key, "tall%d", &index) == 1 || sscanf(key, "small%d", &index) == 1
+				|| sscanf(key, "large%d", &index) == 1)
 			&& index >= 0 && index < MAX_CELLS && value[0] != '\0')
 		{
 			// Its picture, then | m<month> = <picture> for each chosen by hand
 			// (anything else after a | is left out: the maps of before)
-			cell_shape_t shape = strncmp(key, "square", 6) == 0 ? CELL_SQUARE : (strncmp(key, "tall", 4) == 0 ? CELL_TALL : CELL_SMALL);
+			cell_shape_t shape = strncmp(key, "square", 6) == 0 ? CELL_SQUARE
+				: (strncmp(key, "tall", 4) == 0 ? CELL_TALL : (strncmp(key, "small", 5) == 0 ? CELL_SMALL : CELL_LARGE));
 			cell_sources_t *cell = &atlas->cells[shape][index];
 			char *part = value;
 			bool first = true;
@@ -1136,10 +1168,21 @@ static bool atlas_open(atlas_t *atlas, const char *name, const char *data_direct
 	}
 	if (atlas->size < 64 || atlas->square < 16 || atlas->tall_width < 8 || atlas->tall_height < 16 || atlas->tall_rows < 0
 		|| atlas->small_rows < 0 || (atlas->small_rows > 0 && atlas->small < 8)
-		|| atlas->tall_rows * atlas->tall_height + atlas->small_rows * atlas->small > atlas->size)
+		|| atlas->large_rows < 0 || (atlas->large_rows > 0 && atlas->large < 8)
+		|| atlas->tall_rows * atlas->tall_height + atlas->small_rows * atlas->small + atlas->large_rows * atlas->large > atlas->size)
 	{
 		plant_error("'%s': the size and the cells do not fit together\n", atlas->ini_path);
 		return false;
+	}
+	// (the large cells come off the squares' last rows: none of those may
+	// be taken)
+	for (int i = cell_count(atlas, CELL_SQUARE); i < MAX_CELLS; i++)
+	{
+		if (atlas->used[CELL_SQUARE][i])
+		{
+			plant_error("'%s': square%d lies where the large cells are; set large_rows lower\n", atlas->ini_path, i);
+			return false;
+		}
 	}
 	return true;
 }
@@ -1162,6 +1205,7 @@ static bool atlas_save(const atlas_t *atlas)
 	fprintf(file, "size = %d\nsquare = %d\ntall = %dx%d\ntall_rows = %d\n", atlas->size, atlas->square, atlas->tall_width,
 		atlas->tall_height, atlas->tall_rows);
 	fprintf(file, "small = %d\nsmall_rows = %d\n", atlas->small, atlas->small_rows);
+	fprintf(file, "large = %d\nlarge_rows = %d\n", atlas->large, atlas->large_rows);
 	fprintf(file, "file = %s\n\n", atlas->file_name);
 	for (int shape = 0; shape < CELL_SHAPES; shape++)
 	{
@@ -1190,9 +1234,12 @@ static bool atlas_save(const atlas_t *atlas)
 
 // The cell holding this picture, or a free one of the shape it fits (put
 // there; forced_shape: that shape, -1 the one it fits; small: a small one
-// rather than a square, if there are any); -1 if the atlas is full. shape_out: the cell's shape. Its months chosen by hand: as the
-// picture has them now
-static int atlas_place(atlas_t *atlas, const plant_picture_t *picture, int forced_shape, bool small, cell_shape_t *shape_out)
+// rather than a square, if there are any; large: a large one, if there are
+// any, moved there if it is in another); -1 if the atlas is full.
+// shape_out: the cell's shape. Its months chosen by hand: as the picture
+// has them now
+static int atlas_place(atlas_t *atlas, const plant_picture_t *picture, int forced_shape, bool small, bool large,
+	cell_shape_t *shape_out)
 {
 	int width = 0;
 	int height = 0;
@@ -1207,6 +1254,19 @@ static int atlas_place(atlas_t *atlas, const plant_picture_t *picture, int force
 		{
 			if (atlas->used[s][i] && strcmp(atlas->cells[s][i].color, picture->color) == 0)
 			{
+				// (asked large, in another: out of there, into a large one;
+				// the plants made with it before show the wrong picture until
+				// they are made again)
+				bool to_large = forced_shape < 0 && large && s != CELL_LARGE && cell_count(atlas, CELL_LARGE) > 0;
+				bool to_forced = forced_shape >= 0 && s != forced_shape;
+
+				if (to_large || to_forced)
+				{
+					printf("'%s' moves out of the %s atlas's %s cell %d\n", picture->color, atlas->name, cell_shape_name((cell_shape_t)s), i);
+					atlas->used[s][i] = false;
+					memset(&atlas->cells[s][i], 0, sizeof(atlas->cells[s][i]));
+					continue;
+				}
 				memcpy(atlas->cells[s][i].months, picture->months, sizeof(picture->months));
 				*shape_out = (cell_shape_t)s;
 				return i;
@@ -1227,6 +1287,7 @@ static int atlas_place(atlas_t *atlas, const plant_picture_t *picture, int force
 	shape = box[3] >= box[2] * 3 / 2 && atlas->tall_rows > 0 ? CELL_TALL : CELL_SQUARE;
 	shape = shape == CELL_SQUARE && cell_count(atlas, CELL_SQUARE) == 0 ? CELL_TALL : shape;
 	shape = shape == CELL_SQUARE && small && cell_count(atlas, CELL_SMALL) > 0 ? CELL_SMALL : shape;
+	shape = large && cell_count(atlas, CELL_LARGE) > 0 ? CELL_LARGE : shape;
 	shape = forced_shape >= 0 ? (cell_shape_t)forced_shape : shape;
 	for (int i = 0; i < cell_count(atlas, shape); i++)
 	{
@@ -1430,7 +1491,7 @@ static bool atlas_build(atlas_t *atlas)
 		int height;
 		int cut[4];                     // the box it is cut to: its own and its months'
 	} cell_build_t;
-	cell_build_t *build[CELL_SHAPES] = { NULL, NULL, NULL };
+	cell_build_t *build[CELL_SHAPES] = { NULL, NULL, NULL, NULL };
 	bool ok = true;
 
 	atlas->pixels = calloc(texels, 4);
@@ -9382,6 +9443,10 @@ bool plant_recipe_load(plant_recipe_t *recipe, const char *path)
 					{
 						list->pictures[list->count - 1].cell_size = PLANT_CELL_BIG;
 					}
+					else if (strcmp(field, "large") == 0)
+					{
+						list->pictures[list->count - 1].cell_size = PLANT_CELL_LARGE;
+					}
 
 				}
 				first = false;
@@ -9576,7 +9641,7 @@ static void save_pictures(FILE *file, const char *key, const plant_pictures_t *p
 		fprintf(file, "%s = %s", key, picture->color);
 		if (picture->cell_size != PLANT_CELL_AS_KIND)
 		{
-			fprintf(file, " | %s", picture->cell_size == PLANT_CELL_SMALL ? "small" : "big");
+			fprintf(file, " | %s", picture->cell_size == PLANT_CELL_SMALL ? "small" : (picture->cell_size == PLANT_CELL_LARGE ? "large" : "big"));
 		}
 
 		for (int m = 0; m < 12; m++)
@@ -9769,8 +9834,9 @@ static bool place_pictures(atlas_t *atlas, const plant_pictures_t *pictures, boo
 		cell_shape_t unused_shape;
 
 		bool small = picture->cell_size == PLANT_CELL_SMALL || (picture->cell_size == PLANT_CELL_AS_KIND && small_by_kind);
+		bool large = picture->cell_size == PLANT_CELL_LARGE;
 
-		if (atlas_place(atlas, picture, -1, small, &shape) < 0)
+		if (atlas_place(atlas, picture, -1, small, large, &shape) < 0)
 		{
 			return false;
 		}
@@ -9782,7 +9848,7 @@ static bool place_pictures(atlas_t *atlas, const plant_pictures_t *pictures, boo
 			under_picture(picture->color, under.color, sizeof(under.color));
 			under.cell_size = picture->cell_size;
 			if (file_exists(under.color) && atlas_find(atlas, under.color, &unused_shape) < 0
-				&& atlas_place(atlas, &under, -1, small, &unused_shape) < 0)
+				&& atlas_place(atlas, &under, -1, small, large, &unused_shape) < 0)
 			{
 				return false;
 			}
@@ -9798,7 +9864,9 @@ static bool place_pictures(atlas_t *atlas, const plant_pictures_t *pictures, boo
 			}
 			memset(&month, 0, sizeof(month));
 			snprintf(month.color, sizeof(month.color), "%s", sources[m]);
-			if (atlas_find(atlas, month.color, &unused_shape) < 0 && atlas_place(atlas, &month, (int)shape, false, &unused_shape) < 0)
+			// (in a cell of the same shape as its picture's: moved there
+			// if it is in another)
+			if (atlas_place(atlas, &month, (int)shape, false, false, &unused_shape) < 0)
 			{
 				return false;
 			}

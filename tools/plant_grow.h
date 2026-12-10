@@ -82,10 +82,12 @@ typedef enum
 // Which cells of the atlas a picture goes in, if it is not a long one (those
 // go in the tall ones): as the kind has it (the small plants' little ones,
 // mushrooms and flowers' heads: the small cells), or as chosen (| small,
-// | big after it in a recipe)
+// | big, | large after it in a recipe; large: the atlas's large cells, for
+// pictures seen close up, if it has any, else as big)
 #define PLANT_CELL_AS_KIND 0
 #define PLANT_CELL_SMALL 1
 #define PLANT_CELL_BIG 2
+#define PLANT_CELL_LARGE 3
 
 typedef struct
 {

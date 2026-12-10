@@ -996,15 +996,15 @@ static void pictures_section(editor_t *editor, struct nk_context *context, const
 		nk_layout_row_push(context, 0.44f);
 		snprintf(text, sizeof(text), "  %s", base_name(picture->color));
 		nk_label(context, text, NK_TEXT_LEFT);
-		// Its cells in the atlas: as the kind has it, small or big (round)
+		// Its cells in the atlas: as the kind has it, small, big or large (round)
 		nk_layout_row_push(context, 0.16f);
 		{
-			static const char *const sizes[3] = { "kind", "small", "big" };
-			int size = picture->cell_size >= PLANT_CELL_AS_KIND && picture->cell_size <= PLANT_CELL_BIG ? picture->cell_size : PLANT_CELL_AS_KIND;
+			static const char *const sizes[4] = { "kind", "small", "big", "large" };
+			int size = picture->cell_size >= PLANT_CELL_AS_KIND && picture->cell_size <= PLANT_CELL_LARGE ? picture->cell_size : PLANT_CELL_AS_KIND;
 
 			if (nk_button_label(context, sizes[size]))
 			{
-				picture->cell_size = (size + 1) % 3;
+				picture->cell_size = (size + 1) % 4;
 			}
 		}
 		nk_layout_row_push(context, 0.26f);
