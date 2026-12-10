@@ -290,6 +290,10 @@ typedef struct
 	bool alpha_to_coverage;
 	// depth_only: a depth target of this format (0: the shadow maps')
 	SDL_GPUTextureFormat depth_format;
+	// Drawn into the scene's targets, but only the depth is written (the
+	// plants' depth before they are lit); with alpha to coverage, the
+	// samples' the shader's alpha covers
+	bool no_color_write;
 } gpu_pipeline_info_t;
 
 SDL_GPUGraphicsPipeline *gpu_make_pipeline(const gpu_pipeline_info_t *info, const char *name);

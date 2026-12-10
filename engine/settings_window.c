@@ -505,6 +505,8 @@ static const ui_setting_t ui_settings[] = {
 		"The big shadow map drawn without the trees, bushes, grass and crops: how their far shadows look and what they cost", false },
 	{ TAB_DEBUG, "render", "gpu_subgroups", "Subgroup compute", 0, 0, 0, EFFECT_LIVE, NULL, NULL,
 		"The grass's scatter and the objects' culling with one atomic a subgroup instead of one a thread (Vulkan 1.1; off: the plain shaders, to compare)", false },
+	{ TAB_DEBUG, "render", "plant_prepass", "Plants' depth first", 0, 0, 0, EFFECT_LIVE, NULL, NULL,
+		"The plants drawn twice: their depth alone, then lit only where they show (in a wood most layers of leaves are drawn over; off: once, each lit in full, to compare)", false },
 	{ TAB_DEBUG, "objects", "show_impostors", "Show impostors", 0, 0, 0, EFFECT_LIVE, NULL, NULL,
 		"The objects drawn as pictures of themselves (far away) tinted magenta", false },
 	{ TAB_DEBUG, "render", "water_debug", "Water debug", 0, 127, 1, EFFECT_LIVE, NULL, NULL,

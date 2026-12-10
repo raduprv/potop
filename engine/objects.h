@@ -611,6 +611,12 @@ typedef struct
 	SDL_GPUGraphicsPipeline *plant_pipeline;
 	SDL_GPUGraphicsPipeline *plant_alpha_pipeline;
 	SDL_GPUGraphicsPipeline *plant_shadow_pipeline;
+	// The plants drawn twice (render.plant_prepass): their depth alone
+	// first (plant_depth.frag), then lit where that depth is the one
+	// written (plant_shade.frag); [0] the bark's, [1] the cut out leaves'.
+	// NULL: not made, the plants drawn once
+	SDL_GPUGraphicsPipeline *plant_depth_pipelines[2];
+	SDL_GPUGraphicsPipeline *plant_shade_pipelines[2];
 	// The props' (triplanar or weathered materials, object_format.h:
 	// prop.vert, prop.frag); their shadows are the others'
 	SDL_GPUGraphicsPipeline *prop_pipeline;

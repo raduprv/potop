@@ -207,6 +207,10 @@ vec3 wind_offset(float clock, vec3 position)
 	return offset;
 }
 
+// (drawn twice where the depth goes first, render.plant_prepass: the same
+// place both times, to the last bit)
+invariant gl_Position;
+
 void main()
 {
 	// The autumn: how far this card has turned, and whether it has fallen
