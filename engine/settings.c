@@ -568,7 +568,8 @@ void settings_set_defaults(settings_t *settings)
 	settings->render.water_reflections_half_size = false;
 	settings->render.puddles = true;
 	settings->render.gpu_subgroups = true;
-	settings->render.plant_prepass = true;
+	// (tried in a wood: the same picture, 2 to 3% slower: the second pass of the vertices costs more than the lighting saved)
+	settings->render.plant_prepass = false;
 	settings->render.water_reflection_meters = 250.0f;
 	settings->render.terrain_from_gpu = true;
 	settings->render.material_map = true;
