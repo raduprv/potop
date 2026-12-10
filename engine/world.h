@@ -80,7 +80,8 @@ enum
 	WORLD_SKIP_PUDDLES,            // the puddles (and the copy of the scene they mirror, if the water wants none)
 	WORLD_SKIP_CLOUDS,             // the volumetric clouds
 	WORLD_SKIP_FOG,                // the valley fog
-	WORLD_SKIP_PARTICLES,          // the lights' cores, the particles, the rain
+	WORLD_SKIP_PARTICLES,          // the lights' cores and the particles (drawn; their simulation goes on)
+	WORLD_SKIP_RAIN,               // the rain and the rainbow
 	WORLD_SKIP_TAA,                // the temporal anti-aliasing
 	WORLD_SKIP_COUNT
 };
@@ -339,18 +340,20 @@ typedef struct
 	// Parts of the picture left out, to see what each costs (WORLD_SKIP_*
 	// bits; the console's render_skip), and their costs measured one after
 	// the other (the console's gpu_costs: world_render_costs): the frame
-	// with everything, then with each part out in turn, then with
-	// everything again
+	// with everything, then with a part out, then with everything again,
+	// then with the next out, and so on: each part against the two frames
+	// with everything on either side of it (the frame's time drifts)
 	uint32_t render_skip;
 	struct
 	{
 		bool running;
-		int part;                      // 0: everything; 1..: that part out; the last: everything again
+		int step;                      // even: everything (the step's half: before that part); odd: the part (step - 1) / 2 out
 		int frame;
 		int frames_each;
 		uint64_t last_counter;
 		uint32_t skip_before;
-		double milliseconds[WORLD_SKIP_COUNT + 2];
+		double whole[WORLD_SKIP_COUNT + 1];    // with everything: before each part, and after the last
+		double without[WORLD_SKIP_COUNT];      // with each part out
 	} render_costs;
 	double simulation_accumulator_seconds;
 	uint64_t simulation_step_count;

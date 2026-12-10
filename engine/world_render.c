@@ -1467,7 +1467,7 @@ static void render_frame(world_t *world, camera_t *camera, const world_render_op
 		trace_mark("lights, particles");
 		// The rainbow and the rain over everything (the clouds too), with
 		// the depth test (rain.h)
-		if (!camera->underwater && !skipped(world, WORLD_SKIP_PARTICLES)
+		if (!camera->underwater && !skipped(world, WORLD_SKIP_RAIN)
 			&& (rain_intensity(&world->rain, &world->settings->render) > 0.0f
 				|| rainbow_intensity(&world->rain, &world->settings->render, world->daylight.sun_elevation_degrees) > 0.0f))
 		{
@@ -1576,7 +1576,7 @@ static float halton(uint32_t index, uint32_t base)
 
 static const char *const skip_names[WORLD_SKIP_COUNT] =
 {
-	"objects", "plants", "impostors", "grass", "actors", "terrain", "sky", "ambient", "water", "puddles", "clouds", "fog", "particles", "taa"
+	"objects", "plants", "impostors", "grass", "actors", "terrain", "sky", "ambient", "water", "puddles", "clouds", "fog", "particles", "rain", "taa"
 };
 
 const char *world_render_skip_name(int part)
@@ -1600,66 +1600,76 @@ void world_render_costs(world_t *world, int frames_each)
 	world->render_costs.skip_before = world->render_skip;
 	world->render_costs.last_counter = SDL_GetPerformanceCounter();
 	world->render_skip = 0;
-	SDL_Log("Render costs: measuring, %d frames with each of %d parts left out in turn (about %d frames in all); leave the camera alone%s%s",
-		world->render_costs.frames_each, WORLD_SKIP_COUNT, (WORLD_SKIP_COUNT + 2) * (world->render_costs.frames_each + COSTS_SETTLE_FRAMES),
+	SDL_Log("Render costs: measuring, %d frames with each of %d parts left out in turn and as many with everything between them (about %d "
+		"frames in all); leave the camera alone%s%s", world->render_costs.frames_each, WORLD_SKIP_COUNT,
+		(2 * WORLD_SKIP_COUNT + 1) * (world->render_costs.frames_each + COSTS_SETTLE_FRAMES),
 		world->settings->render.vsync ? "; VSYNC IS ON: the numbers will mean nothing" : "",
 		world->settings->render.max_fps > 0.0f ? "; MAX_FPS IS SET: the numbers will mean nothing" : "");
 }
 
 // The costs' measuring, a frame on: the frame just done counted to the
-// part that was out of it, the next part left out when this one has its
-// frames, all told at the end
+// step it was of, the next step begun when this one has its frames, all
+// told at the end
 static void costs_step(world_t *world)
 {
 	uint64_t now = SDL_GetPerformanceCounter();
 	double milliseconds = (double)(now - world->render_costs.last_counter) * 1000.0 / (double)SDL_GetPerformanceFrequency();
+	int step = world->render_costs.step;
+	double *sum;
 
 	if (!world->render_costs.running)
 	{
 		return;
 	}
+	sum = step % 2 == 0 ? &world->render_costs.whole[step / 2] : &world->render_costs.without[(step - 1) / 2];
 	world->render_costs.last_counter = now;
 	if (world->render_costs.frame >= COSTS_SETTLE_FRAMES)
 	{
-		world->render_costs.milliseconds[world->render_costs.part] += milliseconds;
+		*sum += milliseconds;
 	}
 	world->render_costs.frame++;
 	if (world->render_costs.frame < COSTS_SETTLE_FRAMES + world->render_costs.frames_each)
 	{
 		return;
 	}
-	world->render_costs.milliseconds[world->render_costs.part] /= (double)world->render_costs.frames_each;
-	world->render_costs.part++;
+	*sum /= (double)world->render_costs.frames_each;
+	step++;
+	world->render_costs.step = step;
 	world->render_costs.frame = 0;
-	if (world->render_costs.part <= WORLD_SKIP_COUNT)
+	if (step <= 2 * WORLD_SKIP_COUNT)
 	{
-		world->render_skip = 1u << (world->render_costs.part - 1);
-		return;
-	}
-	if (world->render_costs.part == WORLD_SKIP_COUNT + 1)
-	{
-		// (everything once more: how far the two are apart is how far any of
-		// the numbers can be off)
-		world->render_skip = 0;
+		world->render_skip = step % 2 == 0 ? 0 : 1u << ((step - 1) / 2);
 		return;
 	}
 	{
-		double whole = world->render_costs.milliseconds[0];
-		double whole_again = world->render_costs.milliseconds[WORLD_SKIP_COUNT + 1];
+		double least = world->render_costs.whole[0];
+		double most = world->render_costs.whole[0];
+		double mean = 0.0;
 		double told = 0.0;
 
-		SDL_Log("Render costs: a frame with everything %.2f ms (%.0f a second); again at the end %.2f ms: none of the numbers below is surer "
-			"than these two are alike", whole, 1000.0 / SDL_max(whole, 1e-3), whole_again);
+		for (int k = 0; k <= WORLD_SKIP_COUNT; k++)
+		{
+			least = SDL_min(least, world->render_costs.whole[k]);
+			most = SDL_max(most, world->render_costs.whole[k]);
+			mean += world->render_costs.whole[k] / (double)(WORLD_SKIP_COUNT + 1);
+		}
+		SDL_Log("Render costs: a frame with everything %.2f ms (%.0f a second) on average, from %.2f to %.2f over the %d times it was "
+			"measured; each part below is against the two on either side of it", mean, 1000.0 / SDL_max(mean, 1e-3), least, most,
+			WORLD_SKIP_COUNT + 1);
 		for (int part = 0; part < WORLD_SKIP_COUNT; part++)
 		{
-			double saved = whole - world->render_costs.milliseconds[part + 1];
+			double whole = 0.5 * (world->render_costs.whole[part] + world->render_costs.whole[part + 1]);
+			double saved = whole - world->render_costs.without[part];
+			// (how far the two frames with everything round it are apart:
+			// the cost is no surer than that)
+			double unsure = SDL_fabs(world->render_costs.whole[part] - world->render_costs.whole[part + 1]);
 
 			told += saved;
-			SDL_Log("Render costs:   without %-10s %.2f ms  (it costs %+.2f ms, %+.0f%% of the frame)", skip_names[part],
-				world->render_costs.milliseconds[part + 1], saved, 100.0 * saved / SDL_max(whole, 1e-3));
+			SDL_Log("Render costs:   %-10s costs %+.2f ms (%+.0f%% of the frame), give or take %.2f", skip_names[part], saved,
+				100.0 * saved / SDL_max(whole, 1e-3), unsure);
 		}
 		SDL_Log("Render costs: the parts together %.2f ms of the %.2f; the rest is what they share and what cannot be left out (the shadow "
-			"maps, the culling, the post processing, the CPU)", told, whole);
+			"maps, the culling, the simulations, the post processing, the CPU)", told, mean);
 	}
 	world->render_skip = world->render_costs.skip_before;
 	world->render_costs.running = false;
