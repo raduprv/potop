@@ -1011,6 +1011,7 @@ void lights_update(lights_t *lights, const particles_t *particles, const objects
 				const object_type_t *type;
 				float turn[4];
 				float scale;
+				bool lit;
 
 				if (index >= objects->instance_count)
 				{
@@ -1022,10 +1023,7 @@ void lights_update(lights_t *lights, const particles_t *particles, const objects
 				{
 					continue;
 				}
-				if (type->lamp_light.switched && !lamp_lit(lights, frame->darkness, (float)(index % 89) * 0.53f))
-				{
-					continue;
-				}
+				lit = !type->lamp_light.switched || lamp_lit(lights, frame->darkness, (float)(index % 89) * 0.53f);
 				// (as wrecks_replace_plant puts its wreck: at its foot, turned
 				// by its yaw, as big as it is)
 				turn[0] = 0.0f;
@@ -1043,8 +1041,13 @@ void lights_update(lights_t *lights, const particles_t *particles, const objects
 					position[0] = instance->x + turned[0];
 					position[1] = instance->ground_height + instance->lift_meters + turned[1];
 					position[2] = instance->z + turned[2];
-					gather(gathered, &count, capacity, &type->lamp_light, position, NULL, intensity_scale, core_scale,
-						(float)((index * 7 + l) % 89) * 0.53f, eye, seconds, &lights->dropped);
+					// (its rooms' own light, lit or not: lights.h)
+					gather_indoor(gathered, &count, capacity, &type->lamp_light, position, eye, &lights->dropped);
+					if (lit)
+					{
+						gather(gathered, &count, capacity, &type->lamp_light, position, NULL, intensity_scale, core_scale,
+							(float)((index * 7 + l) % 89) * 0.53f, eye, seconds, &lights->dropped);
+					}
 				}
 			}
 		}
