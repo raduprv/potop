@@ -157,6 +157,13 @@ void main()
 	float occlusion_fade = (1.0 - smoothstep(occlusion_parameters.y * 0.6, occlusion_parameters.y, distance_eye)) * smoothstep(0.4, 1.2, distance_eye);
 	float contact_fade = 1.0 - smoothstep(CONTACT_DISTANCE * 0.6, CONTACT_DISTANCE, distance_eye);
 
+	// (past where both are gone, the far ground and hills: nothing taken of
+	// the light, and nothing to look up to find that out)
+	if (occlusion_fade <= 0.0 && contact_fade <= 0.0)
+	{
+		return;
+	}
+
 	// Its facing, from its neighbors' points (the nearer of each pair: no
 	// normal across an edge to what is behind)
 	vec3 right = eye_point(pixel + ivec2(1, 0), size) - point;
