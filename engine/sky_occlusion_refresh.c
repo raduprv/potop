@@ -992,6 +992,15 @@ static bool pack_scene(struct sky_occlusion_refresh *refresh)
 	return ok;
 }
 
+// A point put in a list for the GPU (sky_rays_pack_query, of vectors)
+static void pack_point(float *words, vec3_t origin, vec3_t normal)
+{
+	float origin_floats[3] = { origin.x, origin.y, origin.z };
+	float normal_floats[3] = { normal.x, normal.y, normal.z };
+
+	sky_rays_pack_query(words, origin_floats, -1, normal_floats);
+}
+
 // One list of points asked of the GPU (queries: SKY_RAYS_QUERY_FLOATS
 // floats each) and waited for (results: SKY_RAYS_RESULT_FLOATS each; what
 // point_light gives). False if given up meanwhile or it could not be done
@@ -1079,7 +1088,7 @@ static bool gpu_work(struct sky_occlusion_refresh *refresh)
 					point = layer_point(refresh, row - refresh->ground_height, k / SKY_OCCLUSION_LAYERS, k % SKY_OCCLUSION_LAYERS);
 					origin = point;
 				}
-				sky_rays_pack_query(&queries[(size_t)p * SKY_RAYS_QUERY_FLOATS], &origin.x, -1, &normal.x);
+				pack_point(&queries[(size_t)p * SKY_RAYS_QUERY_FLOATS], origin, normal);
 				risen = point;
 				risen_normal = normal;
 				risen_query[p] = -1;
@@ -1089,7 +1098,7 @@ static bool gpu_work(struct sky_occlusion_refresh *refresh)
 					vec3_t facing = ground ? risen_normal : normal;
 
 					origin = vec3_add(risen, vec3_scale(facing, REFRESH_LIFT_METERS));
-					sky_rays_pack_query(&risen_words[(size_t)p * SKY_RAYS_QUERY_FLOATS], &origin.x, -1, &facing.x);
+					pack_point(&risen_words[(size_t)p * SKY_RAYS_QUERY_FLOATS], origin, facing);
 					risen_query[p] = 0;
 				}
 			}
