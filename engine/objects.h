@@ -378,6 +378,9 @@ typedef struct
 	SDL_GPUComputePipeline *cull_pipeline;
 	SDL_GPUComputePipeline *cull_subgroups_pipeline; // its subgroup variant (gpu.vulkan_11; NULL: none)
 	bool use_subgroups;                // render.gpu_subgroups (taken at the draw: the next frame's culling)
+	// What nears the end of its draw distance fading out, dithered
+	// (render.distance_fade); or drawn whole to the end, gone at once
+	bool distance_fade;
 	const hiz_t *occlusion;            // the terrain's depth pyramid (the game's), for the camera's pass
 	SDL_GPUComputePipeline *update_pipeline;
 	int prepared_pass;                 // the pass the instance buffer was last filled for, -1 none

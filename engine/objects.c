@@ -5605,7 +5605,8 @@ static void cull_pass(objects_t *objects, pass_t pass, const frustum_t *frustum,
 	uniforms.highlight_slot = objects->highlight_valid && objects->highlight_generation == objects->generation
 		&& objects->highlight_instance >= 0 && objects->highlight_instance < objects->instance_count && pass == PASS_CAMERA
 		? objects->instances[objects->highlight_instance].gpu_slot : -1;
-	uniforms.fade_fraction = FADE_FRACTION;
+	// (no fade: a band too thin to stand in)
+	uniforms.fade_fraction = objects->distance_fade ? FADE_FRACTION : 1e-6f;
 	uniforms.impostor_factor = pass == PASS_CAMERA && objects->impostors_enabled ? objects->impostor_factor : 0.0f;
 	uniforms.debug[1] = pass == PASS_CAMERA && objects->impostors_enabled ? objects->plant_impostor_factor : 0.0f;
 	// (the far shadow map's plants as their impostors, from so far on:
@@ -6805,6 +6806,7 @@ void objects_draw(objects_t *objects, SDL_GPURenderPass *pass, const render_sett
 	objects->overdraw_near_shadow = near_shadow;
 	objects->overdraw_variation_texture = variation_texture;
 	objects->use_subgroups = settings->gpu_subgroups;
+	objects->distance_fade = settings->distance_fade;
 	// The buildings' look, as the settings have it now (live)
 	objects->look[0] = settings->roof_lightness;
 	objects->look[1] = settings->roof_fade;
