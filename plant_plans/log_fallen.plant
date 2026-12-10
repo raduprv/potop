@@ -1,0 +1,25 @@
+; A plant's recipe (tools/potop_plant --recipe, tools/plant_editor).
+kind = log
+seed = 1
+output = data/objects/log_fallen.pobj
+bark = data/textures/bark_dead.png | data/textures/bark_dead_normal.png | data/textures/bark_dead_arm.png
+bark_meters = 1.4
+wood = data/textures/rotten_wood.png | data/textures/rotten_wood_normal.png | data/textures/rotten_wood_arm.png
+wood_meters = 0.5
+fruit = plant_plans/twigs/stump_end_rotten.png | large
+fruit = plant_plans/twigs/wood_rotten.png | large
+log_length = 4
+log_radius = 0.26
+log_taper = 0.55
+log_bend = 0.5
+log_base = 1
+log_tip = 1
+log_jagged = 1.2
+log_hollow = 0
+log_stubs = 8
+log_stub_length = 0.22
+log_branches = 2
+log_branch_length = 1.1
+log_bark_loss = 0.35
+log_furrows = 0.8
+log_sink = 0.12

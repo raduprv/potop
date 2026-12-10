@@ -188,6 +188,38 @@ typedef struct
 // if the key is none of them)
 bool plant_stump_set(plant_stump_t *stump, const char *key, const char *value);
 
+// A fallen log's shape (the kind log): how long and thick, how crooked,
+// how its foot and its tip end (sawn across, or broken off in splinters,
+// its foot maybe rotted out), its limbs broken off short along it and longer
+// dead branches, its bark fallen off in patches. Its bark is the recipe's
+// bark, its wood the recipe's wood (the bare patches, splinters, hollow,
+// the limbs' broken tips; without it no bark falls off); its first fruit
+// picture its ends (sawn: across them; broken: the core in them), its second
+// the wood without the wood's textures
+typedef struct
+{
+	bool given;
+	float length;                      // meters (0: 3)
+	float radius;                      // at its foot, meters (0: 0.22)
+	float taper;                       // its tip's radius, of its foot's (0: 0.6)
+	float bend;                        // how crooked (0: straight .. 1)
+	int base;                          // its foot: 0 sawn across, 1 broken off
+	int tip;                           // its tip: 0 sawn across, 1 broken off
+	float jagged;                      // broken: how deep between its splinters, of its radius (0: 1.5)
+	float hollow;                      // a broken foot rotted out inside, of its radius (0: solid .. 0.9)
+	int stubs;                         // limbs broken off short
+	float stub_length;                 // meters (0: 0.25)
+	int branches;                      // longer dead branches, forked
+	float branch_length;               // meters (0: 1)
+	float bark_loss;                   // how much of its bark has fallen off (0..1)
+	float furrows;                     // the bark's ridges along it (0..1)
+	float sink;                        // how far into the ground, of its radius (0: 0.12)
+} plant_log_t;
+
+// One of a log's values by its recipe key, without the "log_" (false if
+// the key is none of them)
+bool plant_log_set(plant_log_t *log, const char *key, const char *value);
+
 // A small plant's shape (the kinds tuft, rosette, flower): its leaves round
 // its foot, its flower stalks out of its middle. Not given: the kind's own
 // (as it always grew). Burdock, plantain, foxglove...: plant_herb_preset
@@ -396,6 +428,7 @@ typedef struct
 	plant_mushroom_t mushroom;         // a mushroom's shape and colors
 	plant_herb_t herb;                 // a small plant's shape (tuft, rosette, flower)
 	plant_stump_t stump;               // a stump's shape
+	plant_log_t log;                   // a log's shape
 	// The trunk (trees; below 0: the kind's)
 	int stems;                         // trunks (-1: the kind's)
 	float fork_height;                 // they grow as one up to this much of the height, then part (0: apart from the ground)
@@ -482,7 +515,8 @@ int plant_kind_count(void);
 const char *plant_kind_name(int kind);
 int plant_kind_find(const char *name);       // its name or alias; -1 if none
 bool plant_kind_is_tree(int kind);
-bool plant_kind_is_stump(int kind);      // made of the recipe's stump shape (plant_stump_t): no leaves, its pictures its fruit
+bool plant_kind_is_stump(int kind);      // dead wood (a stump, a log): no leaves, its pictures its fruit
+bool plant_kind_is_log(int kind);        // made of the recipe's log shape (plant_log_t)
 bool plant_kind_is_mushroom(int kind);   // made of the recipe's mushroom shape (plant_mushroom_t); its leaf: its texture
 // What a kind does when the recipe leaves it to the kind (for a window to show)
 float plant_kind_height(int kind);

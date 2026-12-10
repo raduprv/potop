@@ -129,8 +129,15 @@ typedef enum
 	SHAPE_FERN,
 	SHAPE_FLOWER,
 	SHAPE_MUSHROOM,
-	SHAPE_STUMP
+	SHAPE_STUMP,
+	SHAPE_LOG
 } shape_t;
+
+// Dead wood (stumps, logs): still, no leaves, its pictures its fruit
+static bool shape_is_dead_wood(shape_t shape)
+{
+	return shape == SHAPE_STUMP || shape == SHAPE_LOG;
+}
 
 // The outline of a tree's crown: how long the trunk's branches are up it
 typedef enum
@@ -556,6 +563,8 @@ static const plant_kind_t kinds[] =
 	{ .name = "mushroom", .shape = SHAPE_MUSHROOM, .atlas = "small_plants", .height_meters = 0.15f, .leaf_size = 0.15f, .parts = 1 },
 	// Stumps: no leaves, as the recipe shapes them (see grow_stump)
 	{ .name = "stump", .shape = SHAPE_STUMP, .atlas = "small_plants", .height_meters = 0.45f, .leaf_size = 0.5f, .parts = 1, .moss = 0.6f },
+	// Logs: fallen trunks, as the recipe shapes them (see grow_log)
+	{ .name = "log", .shape = SHAPE_LOG, .atlas = "small_plants", .height_meters = 0.45f, .leaf_size = 0.5f, .parts = 1, .moss = 0.7f },
 };
 
 // ---------------------------------------------------------------------------
@@ -2347,6 +2356,7 @@ typedef struct
 	plant_herb_t herb;                  // a small plant's shape, if given (grow_herb)
 	plant_mushroom_t mushroom;
 	plant_stump_t stump;
+	plant_log_t log;
 	bool stump_wood;                    // the stump's wood inside: the branches' material with its own textures (else the second fruit picture)
 	float wood_meters;
 	cell_place_t mushroom_place;
@@ -8290,6 +8300,990 @@ static void grow_stump(plant_t *plant)
 	}
 }
 
+// ---------------------------------------------------------------------------
+// Logs (the kind log): a fallen trunk lying on the ground
+
+static const struct { const char *name; size_t offset; bool whole; } log_fields[] =
+{
+	{ "length", offsetof(plant_log_t, length), false },
+	{ "radius", offsetof(plant_log_t, radius), false },
+	{ "taper", offsetof(plant_log_t, taper), false },
+	{ "bend", offsetof(plant_log_t, bend), false },
+	{ "base", offsetof(plant_log_t, base), true },
+	{ "tip", offsetof(plant_log_t, tip), true },
+	{ "jagged", offsetof(plant_log_t, jagged), false },
+	{ "hollow", offsetof(plant_log_t, hollow), false },
+	{ "stubs", offsetof(plant_log_t, stubs), true },
+	{ "stub_length", offsetof(plant_log_t, stub_length), false },
+	{ "branches", offsetof(plant_log_t, branches), true },
+	{ "branch_length", offsetof(plant_log_t, branch_length), false },
+	{ "bark_loss", offsetof(plant_log_t, bark_loss), false },
+	{ "furrows", offsetof(plant_log_t, furrows), false },
+	{ "sink", offsetof(plant_log_t, sink), false },
+};
+
+bool plant_log_set(plant_log_t *log, const char *key, const char *value)
+{
+	for (size_t f = 0; f < sizeof(log_fields) / sizeof(log_fields[0]); f++)
+	{
+		if (strcmp(log_fields[f].name, key) == 0)
+		{
+			char *target = (char *)log + log_fields[f].offset;
+
+			if (log_fields[f].whole)
+			{
+				*(int *)(void *)target = (int)strtol(value, NULL, 10);
+			}
+			else
+			{
+				*(float *)(void *)target = strtof(value, NULL);
+			}
+			log->given = true;
+			return true;
+		}
+	}
+	return false;
+}
+
+static void log_save(FILE *file, const plant_log_t *log)
+{
+	if (!log->given)
+	{
+		return;
+	}
+	for (size_t f = 0; f < sizeof(log_fields) / sizeof(log_fields[0]); f++)
+	{
+		const char *source = (const char *)log + log_fields[f].offset;
+
+		if (log_fields[f].whole)
+		{
+			fprintf(file, "log_%s = %d\n", log_fields[f].name, *(const int *)(const void *)source);
+		}
+		else
+		{
+			fprintf(file, "log_%s = %g\n", log_fields[f].name, (double)*(const float *)(const void *)source);
+		}
+	}
+}
+
+#define LOG_SIDES 48
+#define LOG_MAX_RINGS 160
+#define LOG_MAX_LIMBS 24
+#define LOG_MAX_BUMPS (LOG_MAX_LIMBS * 2 + 4)
+#define LOG_MAX_SPIKES 14
+#define LOG_TUBE_SIDES 12
+#define LOG_TUBE_RINGS 18
+#define LOG_INNER_RINGS 14
+
+// Where a log is and what it is like, worked out once (grow_log): along it
+// in meters from its foot, round it by angle (a quarter turn: its top)
+typedef struct
+{
+	float length;
+	float radius;
+	float taper;
+	float bend;
+	float furrows;
+	float sink;
+	float start;                       // x of its foot (it lies along x, its middle over the origin)
+	float oval_turn;
+	uint32_t seed;
+	// (swellings on it: the collars round its limbs, burls)
+	int bump_count;
+	float bump_along[LOG_MAX_BUMPS];
+	float bump_angle[LOG_MAX_BUMPS];
+	float bump_size[LOG_MAX_BUMPS];    // meters out
+	float bump_reach[LOG_MAX_BUMPS];   // meters
+} log_shape_t;
+
+// A broken end's or a limb's broken tip's splinters round it
+typedef struct
+{
+	int count;
+	float angle[LOG_MAX_SPIKES];
+	float height[LOG_MAX_SPIKES];
+	float width[LOG_MAX_SPIKES];
+	uint32_t seed;
+} log_spikes_t;
+
+static void log_spikes_make(log_spikes_t *spikes, int count)
+{
+	spikes->count = count > LOG_MAX_SPIKES ? LOG_MAX_SPIKES : count;
+	spikes->seed = (uint32_t)(random_unit() * 1000000.0f);
+	for (int m = 0; m < spikes->count; m++)
+	{
+		// (a few big and tall ones, bunched to a side, most of them small)
+		spikes->angle[m] = random_between(0.0f, 2.0f * PI_F);
+		spikes->height[m] = m < 2 ? random_between(0.7f, 1.0f) : powf(random_unit(), 1.5f) * 0.75f;
+		spikes->width[m] = m < 2 ? random_between(4.0f, 24.0f) : random_between(30.0f, 300.0f);
+		if (m > 0 && random_unit() < 0.6f)
+		{
+			spikes->angle[m] = spikes->angle[0] + random_between(-1.1f, 1.1f);
+		}
+	}
+}
+
+// How far out its splinters stand at angle (0..1: 1 a splinter's top)
+static float log_spikes_at(const log_spikes_t *spikes, float angle, int column)
+{
+	float height = 0.0f;
+
+	for (int m = 0; m < spikes->count; m++)
+	{
+		height = fmaxf(height, spikes->height[m] * powf(fmaxf(cosf(angle - spikes->angle[m]), 0.0f), spikes->width[m]));
+	}
+	// (the break's line ragged: fibres torn at their own lengths)
+	height += 0.2f * (mushroom_noise(cosf(angle) * 4.0f + 3.0f, sinf(angle) * 4.0f, spikes->seed) - 0.5f);
+	height += 0.12f * fabsf(mushroom_noise(cosf(angle) * 22.0f + 7.0f, sinf(angle) * 22.0f, spikes->seed + 1u) - 0.5f) * 2.0f;
+	height += 0.05f * (hash_unit((uint32_t)column * 2654435761u + spikes->seed) - 0.5f);
+	return fminf(fmaxf(height, 0.0f), 1.0f);
+}
+
+// Its radius along it without the lumps: tapering to its tip, swelling at
+// its foot
+static float log_axis_radius(const log_shape_t *shape, float along)
+{
+	float share = fminf(fmaxf(along / shape->length, 0.0f), 1.0f);
+
+	// (swelling and narrowing a little along it, as it grew)
+	float swell = 1.0f + 0.16f * (mushroom_noise(share * 3.0f + 1.0f, 7.0f, shape->seed + 33u) - 0.5f);
+
+	return shape->radius * (1.0f - (1.0f - shape->taper) * share) * swell * (1.0f + 0.22f * expf(-fmaxf(along, 0.0f) / (1.6f * shape->radius)));
+}
+
+// Its middle along it: crooked a little (bends, a kink), lying on the
+// ground (sunk into it a little)
+static vec3 log_middle(const log_shape_t *shape, float along)
+{
+	float share = along / shape->length;
+	float side = shape->bend * shape->length * 0.09f * ((mushroom_noise(share * 1.6f + 3.0f, 1.0f, shape->seed + 30u) - 0.5f) * 2.0f
+		+ 0.4f * (mushroom_noise(share * 4.5f, 5.0f, shape->seed + 31u) - 0.5f));
+	float rise = shape->bend * shape->length * 0.02f * (mushroom_noise(share * 2.2f, 9.0f, shape->seed + 32u) - 0.5f);
+
+	return v3(shape->start + along, log_axis_radius(shape, along) * (1.0f - shape->sink) + fmaxf(rise, 0.0f), side);
+}
+
+// Its frame along it: along its way, level across it, up
+static void log_frame(const log_shape_t *shape, float along, vec3 *way, vec3 *side, vec3 *up)
+{
+	float step = 0.02f;
+
+	*way = normalized(sub(log_middle(shape, along + step), log_middle(shape, along - step)));
+	*side = normalized(cross(*way, v3(0.0f, 1.0f, 0.0f)));
+	*up = normalized(cross(*side, *way));
+}
+
+// How far out its bark is round angle along it: a little oval, lumps and
+// bulges, ridges of bark along it (broken across now and then), the
+// swellings round its limbs and its burls
+static float log_radius(const log_shape_t *shape, float angle, float along)
+{
+	float c = cosf(angle);
+	float s = sinf(angle);
+	float axis = log_axis_radius(shape, along);
+	float lump = mushroom_noise(c * 1.1f + 7.0f, s * 1.1f + along * 0.9f, shape->seed) - 0.5f;
+	float bulge = mushroom_noise(c * 2.6f + 17.0f, s * 2.6f + along * 2.4f, shape->seed + 9u) - 0.5f;
+	float ridge_noise = mushroom_noise(c * 4.5f + along * 0.25f + 31.0f, s * 4.5f - along * 0.2f, shape->seed + 1u);
+	float ridge = 1.0f - fabsf(ridge_noise - 0.5f) * 2.0f;
+	float broken = mushroom_noise(c * 9.0f + 3.0f, s * 9.0f + along * 10.0f, shape->seed + 10u) - 0.5f;
+	float rough = mushroom_noise(c * 20.0f + along * 6.0f, s * 20.0f - along * 5.0f, shape->seed + 11u) - 0.5f;
+	float r = axis * (1.0f + 0.16f * lump + 0.07f * bulge) * (1.0f + 0.07f * cosf(2.0f * (angle - shape->oval_turn)))
+		* (1.0f + shape->furrows * (0.06f * ridge * ridge - 0.03f + 0.025f * broken * ridge + 0.012f * rough));
+
+	for (int n = 0; n < shape->bump_count; n++)
+	{
+		float off = atan2f(sinf(angle - shape->bump_angle[n]), cosf(angle - shape->bump_angle[n])) * axis;
+		float gap = along - shape->bump_along[n];
+		float reach = shape->bump_reach[n];
+
+		r += shape->bump_size[n] * expf(-(off * off + gap * gap * 0.6f) / (reach * reach));
+	}
+	return r;
+}
+
+// A point round it: at angle along it, share of its radius out
+static vec3 log_point(const log_shape_t *shape, float angle, float along, float share)
+{
+	vec3 way;
+	vec3 side;
+	vec3 up;
+	float r = log_radius(shape, angle, along) * share;
+
+	log_frame(shape, along, &way, &side, &up);
+	return add(log_middle(shape, along), add(scale(side, cosf(angle) * r), scale(up, sinf(angle) * r)));
+}
+
+// A triangle facing a way (its corners turned round if they face the other)
+static void facing_triangle(mesh_t *mesh, int material, uint32_t a, uint32_t b, uint32_t c, vec3 facing)
+{
+	vec3 pa = v3(mesh->vertices[a].position[0], mesh->vertices[a].position[1], mesh->vertices[a].position[2]);
+	vec3 pb = v3(mesh->vertices[b].position[0], mesh->vertices[b].position[1], mesh->vertices[b].position[2]);
+	vec3 pc = v3(mesh->vertices[c].position[0], mesh->vertices[c].position[1], mesh->vertices[c].position[2]);
+
+	if (dot(cross(sub(pb, pa), sub(pc, pa)), facing) < 0.0f)
+	{
+		add_triangle(mesh, material, a, c, b);
+	}
+	else
+	{
+		add_triangle(mesh, material, a, b, c);
+	}
+}
+
+// What the bare wood is drawn with: the wood's textures on the branches'
+// material (tiling, meters), else its picture (once across, by shares), else
+// the bark
+typedef struct
+{
+	int material;
+	float tile;
+	const cell_place_t *place;
+} log_wood_t;
+
+static void log_wood_uv(const log_wood_t *wood, float u_meters, float v_meters, float u_share, float v_share, float *u, float *v)
+{
+	if (wood->place != NULL)
+	{
+		*u = wood->place->uv[0] + (wood->place->uv[2] - wood->place->uv[0]) * fminf(fmaxf(u_share, 0.0f), 1.0f);
+		*v = wood->place->uv[1] + (wood->place->uv[3] - wood->place->uv[1]) * fminf(fmaxf(v_share, 0.0f), 1.0f);
+	}
+	else
+	{
+		*u = u_meters / wood->tile;
+		*v = v_meters / wood->tile;
+	}
+}
+
+// A disc across a ring (columns round, the last the first again) round
+// middle, facing a way: its picture round it (place: out to reach of it at
+// the ring), else the wood's textures across it
+static void log_disc(plant_t *plant, vec3 middle, const vec3 *ring, int sides, const cell_place_t *place, const log_wood_t *wood, vec3 facing,
+	float reach)
+{
+	const float shares[3] = { 0.34f, 0.67f, 1.0f };
+	int material = place != NULL ? MATERIAL_FRUIT : wood->material;
+	vec3 across = normalized(cross(facing, fabsf(facing.y) < 0.9f ? v3(0.0f, 1.0f, 0.0f) : v3(1.0f, 0.0f, 0.0f)));
+	vec3 over = normalized(cross(facing, across));
+	uint32_t center;
+	uint32_t first;
+	float u;
+	float v;
+
+	if (place != NULL)
+	{
+		place_round(place, 0.0f, 0.0f, &u, &v);
+	}
+	else
+	{
+		log_wood_uv(wood, dot(middle, across), dot(middle, over), 0.5f, 0.5f, &u, &v);
+	}
+	center = add_vertex(&plant->mesh, middle, facing, across, over, u, v);
+	first = (uint32_t)plant->mesh.vertex_count;
+	for (int j = 0; j < 3; j++)
+	{
+		for (int k = 0; k <= sides; k++)
+		{
+			float angle = 2.0f * PI_F * (float)k / (float)sides;
+			vec3 point = add(middle, scale(sub(ring[k], middle), shares[j]));
+
+			if (place != NULL)
+			{
+				place_round(place, reach * shares[j] * cosf(angle), reach * shares[j] * sinf(angle), &u, &v);
+			}
+			else
+			{
+				log_wood_uv(wood, dot(point, across), dot(point, over), 0.5f + 0.5f * shares[j] * cosf(angle), 0.5f + 0.5f * shares[j] * sinf(angle),
+					&u, &v);
+			}
+			add_vertex(&plant->mesh, point, facing, across, over, u, v);
+		}
+	}
+	for (int k = 0; k < sides; k++)
+	{
+		facing_triangle(&plant->mesh, material, center, first + (uint32_t)k, first + (uint32_t)k + 1, facing);
+	}
+	for (int j = 0; j < 2; j++)
+	{
+		for (int k = 0; k < sides; k++)
+		{
+			uint32_t a = first + (uint32_t)(j * (sides + 1) + k);
+			uint32_t b = a + 1;
+			uint32_t c = a + (uint32_t)(sides + 1);
+			uint32_t d = c + 1;
+
+			facing_triangle(&plant->mesh, material, a, b, c, facing);
+			facing_triangle(&plant->mesh, material, b, d, c, facing);
+		}
+	}
+}
+
+// A limb: a tube of bark out of the log from inside it (base), its way
+// out, swelling in a collar where it leaves the trunk, thinning, lumpy,
+// drooping (long ones resting on the ground where they reach it), its tip
+// broken off in splinters, the wood bare there. Forked: a thinner one out
+// of it halfway
+static void log_limb(plant_t *plant, const log_wood_t *wood, const cell_place_t *end_place, vec3 base, vec3 way, float inside, float length,
+	float radius, bool droops, int forks)
+{
+	static vec3 ring_points[LOG_TUBE_RINGS + 1][LOG_TUBE_SIDES + 1];
+	int rings = droops ? LOG_TUBE_RINGS : 9;
+	float total = inside + length;
+	uint32_t seed = (uint32_t)(random_unit() * 1000000.0f);
+	log_spikes_t spikes;
+	float ends[LOG_TUBE_SIDES + 1];
+	vec3 middles[LOG_TUBE_RINGS + 1];
+	float lowest_end = 1.0f;
+	vec3 wander = normalized(cross(way, v3(0.0f, 1.0f, 0.0f)));
+	uint32_t first = (uint32_t)plant->mesh.vertex_count;
+	int around_repeats = (int)fmaxf(roundf(2.0f * PI_F * radius / plant->bark_meters), 1.0f);
+
+	if (dot(wander, wander) < 0.5f)
+	{
+		wander = v3(1.0f, 0.0f, 0.0f);
+	}
+	log_spikes_make(&spikes, 3 + random_index(4));
+	for (int k = 0; k <= LOG_TUBE_SIDES; k++)
+	{
+		float angle = 2.0f * PI_F * (float)(k % LOG_TUBE_SIDES) / (float)LOG_TUBE_SIDES;
+		// (how far short of its full length its splinters stop)
+		float short_by = fminf(radius * (droops ? 2.5f : 1.4f) / total, 0.3f) * (1.0f - log_spikes_at(&spikes, angle, k));
+
+		ends[k] = 1.0f - short_by;
+		lowest_end = fminf(lowest_end, ends[k]);
+	}
+	// Its middle out: drooping and wandering, not under the ground
+	for (int i = 0; i <= rings; i++)
+	{
+		float t = (float)i / (float)rings;
+		float out = total * t;
+		vec3 point = add(base, scale(way, out));
+
+		if (droops)
+		{
+			point = add(point, v3(0.0f, -0.18f * length * t * t, 0.0f));
+			point = add(point, scale(wander, 0.08f * length * (mushroom_noise(t * 2.5f, 3.0f, seed) - 0.5f) * t));
+		}
+		point.y = fmaxf(point.y, radius * 0.6f);
+		middles[i] = point;
+	}
+	for (int i = 0; i <= rings; i++)
+	{
+		for (int k = 0; k <= LOG_TUBE_SIDES; k++)
+		{
+			float angle = 2.0f * PI_F * (float)(k % LOG_TUBE_SIDES) / (float)LOG_TUBE_SIDES;
+			float t = (float)i / (float)rings * ends[k];
+			float exact = t * (float)rings;
+			int below = (int)fminf(floorf(exact), (float)(rings - 1));
+			vec3 middle = add(middles[below], scale(sub(middles[below + 1], middles[below]), exact - (float)below));
+			vec3 tangent = normalized(sub(middles[below + 1], middles[below]));
+			vec3 side = normalized(cross(tangent, fabsf(tangent.y) < 0.95f ? v3(0.0f, 1.0f, 0.0f) : v3(1.0f, 0.0f, 0.0f)));
+			vec3 up = normalized(cross(side, tangent));
+			float out = total * t;
+			// (a collar where it leaves the trunk, thinning, lumpy)
+			float collar = 1.0f + 0.55f * expf(-fmaxf(out - inside, 0.0f) / (radius * 1.3f));
+			float r = radius * (1.0f - (droops ? 0.55f : 0.25f) * t) * collar
+				* (1.0f + 0.12f * (mushroom_noise(cosf(angle) * 1.8f + t * 6.0f, sinf(angle) * 1.8f, seed + 1u) - 0.5f));
+
+			ring_points[i][k] = add(middle, add(scale(side, cosf(angle) * r), scale(up, sinf(angle) * r)));
+		}
+	}
+	{
+		float along[LOG_TUBE_SIDES + 1];
+
+		memset(along, 0, sizeof(along));
+		for (int i = 0; i <= rings; i++)
+		{
+			for (int k = 0; k <= LOG_TUBE_SIDES; k++)
+			{
+				int next = k < LOG_TUBE_SIDES ? k + 1 : 1;
+				int last = k > 0 ? k - 1 : LOG_TUBE_SIDES - 1;
+				int above = i < rings ? i + 1 : i;
+				int under = i > 0 ? i - 1 : i;
+				vec3 round_way = sub(ring_points[i][next], ring_points[i][last]);
+				vec3 out_way = sub(ring_points[above][k], ring_points[under][k]);
+				vec3 normal = cross(out_way, round_way);
+				float t = (float)i / (float)rings;
+				vec3 middle = middles[(int)fminf(roundf(t * ends[k] * (float)rings), (float)rings)];
+
+				if (dot(normal, sub(ring_points[i][k], middle)) < 0.0f)
+				{
+					normal = scale(normal, -1.0f);
+				}
+				if (i > 0)
+				{
+					along[k] += sqrtf(dot(sub(ring_points[i][k], ring_points[i - 1][k]), sub(ring_points[i][k], ring_points[i - 1][k])));
+				}
+				plant->mesh.plant_extra = 0.8f;
+				add_vertex(&plant->mesh, ring_points[i][k], normal, round_way, out_way, (float)around_repeats * (float)k / (float)LOG_TUBE_SIDES,
+					along[k] / plant->bark_meters);
+				shade_vertices(&plant->mesh, (uint32_t)plant->mesh.vertex_count - 1u, 1u, 0.65f + 0.35f * smooth_step(0.0f, 0.15f, ring_points[i][k].y));
+			}
+		}
+		for (int i = 0; i < rings; i++)
+		{
+			for (int k = 0; k < LOG_TUBE_SIDES; k++)
+			{
+				uint32_t a = first + (uint32_t)(i * (LOG_TUBE_SIDES + 1) + k);
+				uint32_t b = a + 1;
+				uint32_t c = a + (uint32_t)(LOG_TUBE_SIDES + 1);
+				uint32_t d = c + 1;
+				vec3 out = normalized(sub(ring_points[i][k], middles[i]));
+
+				facing_triangle(&plant->mesh, MATERIAL_TRUNK, a, c, b, out);
+				facing_triangle(&plant->mesh, MATERIAL_TRUNK, b, c, d, out);
+			}
+		}
+	}
+	// Its broken tip: the end's picture across it (its rings), a little back in
+	{
+		float exact = lowest_end * (float)rings - 0.3f;
+		int below = (int)fminf(fmaxf(floorf(exact), 0.0f), (float)(rings - 1));
+		vec3 middle = add(middles[below], scale(sub(middles[below + 1], middles[below]), exact - (float)below));
+		vec3 facing = normalized(sub(middles[rings], middles[rings - 1]));
+
+		log_disc(plant, middle, ring_points[rings], LOG_TUBE_SIDES, end_place, wood, facing, 0.8f);
+	}
+	// A fork out of it: thinner, shorter, turned off its way
+	if (forks > 0)
+	{
+		float t = random_between(0.4f, 0.6f);
+		int at = (int)(t * (float)rings);
+		vec3 off = normalized(add(cross(way, v3(0.0f, 1.0f, 0.0f)), v3(0.0f, random_between(0.2f, 0.6f), 0.0f)));
+		vec3 fork_way;
+
+		if (random_unit() < 0.5f)
+		{
+			off.x = -off.x;
+			off.z = -off.z;
+		}
+		fork_way = normalized(add(way, scale(off, random_between(0.6f, 1.0f))));
+		log_limb(plant, wood, end_place, middles[at], fork_way, radius * 0.6f, length * random_between(0.35f, 0.55f), radius * 0.5f, droops, forks - 1);
+	}
+}
+
+// A log: its bark along it from foot to tip, round and lumpy, crooked a
+// little, lying on the ground (sunk into it a little, moss on its top);
+// its foot and its tip each sawn across (the end's picture on it, a little
+// slanted) or broken off (splinters, the bark's lip, the wood in to a core
+// with the end's picture: hollow, its wood far in to a rotten floor); bark
+// fallen off in patches (the wood bare under it, the bark's edge round
+// them); limbs broken off short along it (out of its top and sides, a
+// collar round each), longer dead branches forked
+static void grow_log(plant_t *plant)
+{
+	const plant_log_t *log = &plant->log;
+	log_shape_t shape;
+	const cell_place_t *end_place = plant->fruit_count > 0 ? &plant->fruits[0] : NULL;
+	const cell_place_t *wood_place = plant->fruit_count > 1 ? &plant->fruits[1] : NULL;
+	log_wood_t wood;
+	static vec3 grid[LOG_MAX_RINGS + 1][LOG_SIDES + 1];
+	static vec3 normals[LOG_MAX_RINGS + 1][LOG_SIDES + 1];
+	static float alongs[LOG_MAX_RINGS + 1][LOG_SIDES + 1];
+	static bool bare[LOG_MAX_RINGS][LOG_SIDES];
+	float ends[2][LOG_SIDES + 1];
+	int rings;
+	bool broken[2];
+	float jagged;
+	float hollow;
+	float bark_loss;
+	float bark_thickness;
+	int stub_count;
+	int branch_count;
+	int limb_count;
+	float limb_along[LOG_MAX_LIMBS];
+	float limb_angle[LOG_MAX_LIMBS];
+	float limb_radius[LOG_MAX_LIMBS];
+	float limb_length[LOG_MAX_LIMBS];
+	float limb_tilt[LOG_MAX_LIMBS];
+	log_spikes_t spikes[2];
+	uint32_t bark_first;
+	uint32_t wood_first = 0;
+
+	memset(&shape, 0, sizeof(shape));
+	shape.length = log->length > 0.0f ? fminf(log->length, 20.0f) : 3.0f;
+	shape.radius = log->radius > 0.0f ? fminf(log->radius, 2.0f) : 0.22f;
+	shape.taper = log->taper > 0.0f ? fminf(log->taper, 1.0f) : 0.6f;
+	shape.bend = fminf(fmaxf(log->bend, 0.0f), 1.0f);
+	shape.furrows = fminf(fmaxf(log->furrows, 0.0f), 1.0f);
+	shape.sink = log->sink > 0.0f ? fminf(log->sink, 0.6f) : 0.12f;
+	shape.start = -0.5f * shape.length;
+	shape.oval_turn = random_between(0.0f, PI_F);
+	shape.seed = (uint32_t)(random_unit() * 1000000.0f);
+	broken[0] = log->base != 0;
+	broken[1] = log->tip != 0;
+	jagged = log->jagged > 0.0f ? fminf(log->jagged, 4.0f) : 1.5f;
+	hollow = fminf(fmaxf(log->hollow, 0.0f), 0.9f);
+	bark_thickness = fminf(0.025f, shape.radius * 0.08f);
+	wood.material = plant->stump_wood ? MATERIAL_BARK : (wood_place != NULL ? MATERIAL_FRUIT : MATERIAL_TRUNK);
+	wood.tile = plant->stump_wood ? plant->wood_meters : plant->bark_meters;
+	wood.place = plant->stump_wood ? NULL : wood_place;
+	// (bark falls off only where the wood has textures of its own to show)
+	bark_loss = plant->stump_wood ? fminf(fmaxf(log->bark_loss, 0.0f), 1.0f) : 0.0f;
+	plant->height = 2.0f * shape.radius;
+	plant->trunk_reference = shape.radius;
+	plant->mesh.plant_random = hash_unit(shape.seed);
+	plant->mesh.plant_along = 0.0f;
+	// Its limbs: where along it, round it (its top and sides, none under it:
+	// broken off against the ground), how thick, how long, how far they
+	// lean towards its tip; a collar round each on the trunk
+	stub_count = log->stubs < 0 ? 0 : (log->stubs > LOG_MAX_LIMBS ? LOG_MAX_LIMBS : log->stubs);
+	branch_count = log->branches < 0 ? 0 : (log->branches > 6 ? 6 : log->branches);
+	limb_count = stub_count + branch_count > LOG_MAX_LIMBS ? LOG_MAX_LIMBS : stub_count + branch_count;
+	for (int n = 0; n < limb_count; n++)
+	{
+		bool branch = n >= limb_count - branch_count;
+
+		limb_along[n] = random_between(0.18f, 0.94f) * shape.length;
+		limb_angle[n] = random_between(-0.4f, PI_F + 0.4f);
+		limb_radius[n] = log_axis_radius(&shape, limb_along[n]) * (branch ? random_between(0.24f, 0.36f) : random_between(0.2f, 0.42f));
+		limb_length[n] = branch ? (log->branch_length > 0.0f ? log->branch_length : 1.0f) * random_between(0.7f, 1.3f)
+			: (log->stub_length > 0.0f ? log->stub_length : 0.25f) * random_between(0.4f, 1.3f);
+		limb_tilt[n] = random_between(0.3f, 0.9f);
+		if (shape.bump_count < LOG_MAX_BUMPS)
+		{
+			shape.bump_along[shape.bump_count] = limb_along[n] + limb_radius[n] * 0.4f;
+			shape.bump_angle[shape.bump_count] = limb_angle[n];
+			shape.bump_size[shape.bump_count] = limb_radius[n] * 0.5f;
+			shape.bump_reach[shape.bump_count++] = limb_radius[n] * 1.7f;
+		}
+	}
+	// (burls, and the knots of limbs long gone)
+	for (int n = 0, count = 1 + random_index(3); n < count && shape.bump_count < LOG_MAX_BUMPS; n++)
+	{
+		shape.bump_along[shape.bump_count] = random_between(0.1f, 0.9f) * shape.length;
+		shape.bump_angle[shape.bump_count] = random_between(0.0f, 2.0f * PI_F);
+		shape.bump_size[shape.bump_count] = shape.radius * random_between(0.04f, 0.12f);
+		shape.bump_reach[shape.bump_count++] = shape.radius * random_between(0.25f, 0.6f);
+	}
+	// Its ends round it: sawn, a little slanted; broken, splinters
+	for (int e = 0; e < 2; e++)
+	{
+		float slant = random_between(0.03f, 0.15f);
+		float slant_turn = random_between(0.0f, 2.0f * PI_F);
+		float sign = e == 0 ? 1.0f : -1.0f;
+		float at = e == 0 ? 0.0f : shape.length;
+
+		log_spikes_make(&spikes[e], 6 + random_index(8));
+		for (int k = 0; k <= LOG_SIDES; k++)
+		{
+			float angle = 2.0f * PI_F * (float)(k % LOG_SIDES) / (float)LOG_SIDES;
+
+			if (broken[e])
+			{
+				ends[e][k] = at + sign * jagged * shape.radius * (1.0f - log_spikes_at(&spikes[e], angle, k));
+			}
+			else
+			{
+				ends[e][k] = at + sign * slant * shape.radius * (1.0f + cosf(angle - slant_turn));
+			}
+		}
+	}
+	// The bark: its points along it
+	rings = (int)(shape.length / 0.035f);
+	rings = rings < 24 ? 24 : (rings > LOG_MAX_RINGS ? LOG_MAX_RINGS : rings);
+	for (int i = 0; i <= rings; i++)
+	{
+		float t = (float)i / (float)rings;
+
+		for (int k = 0; k <= LOG_SIDES; k++)
+		{
+			float angle = 2.0f * PI_F * (float)(k % LOG_SIDES) / (float)LOG_SIDES;
+			float along = ends[0][k] + t * (ends[1][k] - ends[0][k]);
+
+			alongs[i][k] = along;
+			grid[i][k] = log_point(&shape, angle, along, 1.0f);
+		}
+	}
+	for (int i = 0; i <= rings; i++)
+	{
+		for (int k = 0; k <= LOG_SIDES; k++)
+		{
+			int next = k < LOG_SIDES ? k + 1 : 1;
+			int last = k > 0 ? k - 1 : LOG_SIDES - 1;
+			vec3 round_way = sub(grid[i][next], grid[i][last]);
+			vec3 along_way = sub(grid[i < rings ? i + 1 : i][k], grid[i > 0 ? i - 1 : i][k]);
+			vec3 normal = cross(round_way, along_way);
+			vec3 away = sub(grid[i][k], log_middle(&shape, alongs[i][k]));
+
+			if (dot(normal, away) < 0.0f)
+			{
+				normal = scale(normal, -1.0f);
+			}
+			normals[i][k] = dot(normal, normal) > 1e-14f ? normalized(normal) : normalized(away);
+		}
+	}
+	// Where its bark has fallen off: patches, more of them over its top,
+	// none at its very ends (the bark's lip goes round those)
+	memset(bare, 0, sizeof(bare));
+	if (bark_loss > 0.0f)
+	{
+		for (int i = 1; i < rings - 1; i++)
+		{
+			for (int k = 0; k < LOG_SIDES; k++)
+			{
+				float angle = 2.0f * PI_F * ((float)k + 0.5f) / (float)LOG_SIDES;
+				float along = 0.5f * (alongs[i][k] + alongs[i + 1][k]);
+				float c = cosf(angle);
+				float s = sinf(angle);
+				float patches = 0.6f * mushroom_noise(c * 1.8f + along * 0.15f, s * 1.8f + along * 0.8f, shape.seed + 20u)
+					+ 0.3f * mushroom_noise(c * 5.0f + 11.0f, s * 5.0f + along * 2.6f, shape.seed + 21u)
+					+ 0.1f * mushroom_noise(c * 14.0f + 5.0f, s * 14.0f + along * 7.0f, shape.seed + 22u);
+
+				bare[i][k] = patches + 0.08f * s > 0.78f - 0.56f * bark_loss;
+			}
+		}
+	}
+	// The bark's vertices: round it in repeats of the bark, along it in
+	// meters; moss over its top, darker where it lies on the ground
+	{
+		float circumference = 2.0f * PI_F * shape.radius;
+		int around_repeats = (int)fmaxf(roundf(circumference / plant->bark_meters), 1.0f);
+
+		bark_first = (uint32_t)plant->mesh.vertex_count;
+		for (int i = 0; i <= rings; i++)
+		{
+			for (int k = 0; k <= LOG_SIDES; k++)
+			{
+				int next = k < LOG_SIDES ? k + 1 : 1;
+				int last = k > 0 ? k - 1 : LOG_SIDES - 1;
+				vec3 round_way = sub(grid[i][next], grid[i][last]);
+				float up_share = sinf(2.0f * PI_F * (float)(k % LOG_SIDES) / (float)LOG_SIDES);
+
+				plant->mesh.plant_extra = 0.55f + 0.45f * smooth_step(0.0f, 0.9f, up_share);
+				add_vertex(&plant->mesh, grid[i][k], normals[i][k], round_way, v3(1.0f, 0.0f, 0.0f), (float)around_repeats * (float)k / (float)LOG_SIDES,
+					alongs[i][k] / plant->bark_meters);
+				shade_vertices(&plant->mesh, (uint32_t)plant->mesh.vertex_count - 1u, 1u, 0.55f + 0.45f * smooth_step(0.0f, 0.2f, grid[i][k].y));
+			}
+		}
+		// (the bare wood: a little in, under the bark's thickness)
+		if (bark_loss > 0.0f)
+		{
+			wood_first = (uint32_t)plant->mesh.vertex_count;
+			for (int i = 0; i <= rings; i++)
+			{
+				for (int k = 0; k <= LOG_SIDES; k++)
+				{
+					int next = k < LOG_SIDES ? k + 1 : 1;
+					int last = k > 0 ? k - 1 : LOG_SIDES - 1;
+					vec3 round_way = sub(grid[i][next], grid[i][last]);
+					float angle = 2.0f * PI_F * (float)k / (float)LOG_SIDES;
+					float u;
+					float v;
+
+					log_wood_uv(&wood, angle * log_axis_radius(&shape, alongs[i][k]), alongs[i][k], 0.0f, 0.0f, &u, &v);
+					plant->mesh.plant_extra = 0.3f;
+					add_vertex(&plant->mesh, sub(grid[i][k], scale(normals[i][k], bark_thickness)), normals[i][k], round_way, v3(1.0f, 0.0f, 0.0f), u, v);
+					shade_vertices(&plant->mesh, (uint32_t)plant->mesh.vertex_count - 1u, 1u, 0.6f + 0.4f * smooth_step(0.0f, 0.2f, grid[i][k].y));
+				}
+			}
+		}
+		plant->mesh.plant_extra = 1.0f;
+		for (int i = 0; i < rings; i++)
+		{
+			for (int k = 0; k < LOG_SIDES; k++)
+			{
+				uint32_t first = bare[i][k] ? wood_first : bark_first;
+				int material = bare[i][k] ? wood.material : MATERIAL_TRUNK;
+				uint32_t a = first + (uint32_t)(i * (LOG_SIDES + 1) + k);
+				uint32_t b = a + 1;
+				uint32_t c = a + (uint32_t)(LOG_SIDES + 1);
+				uint32_t d = c + 1;
+
+				facing_triangle(&plant->mesh, material, a, b, c, normals[i][k]);
+				facing_triangle(&plant->mesh, material, b, d, c, normals[i][k]);
+			}
+		}
+		// The bark's edge round the bare patches: from the bark down to the
+		// wood, facing into the patch
+		for (int i = 1; i < rings - 1; i++)
+		{
+			for (int k = 0; k < LOG_SIDES; k++)
+			{
+				const int steps[4][2] = { { 1, 0 }, { -1, 0 }, { 0, 1 }, { 0, -1 } };
+
+				if (!bare[i][k])
+				{
+					continue;
+				}
+				for (int n = 0; n < 4; n++)
+				{
+					int ni = i + steps[n][0];
+					int nk = (k + steps[n][1] + LOG_SIDES) % LOG_SIDES;
+					int edge_a[2];
+					int edge_b[2];
+					vec3 inside;
+					vec3 middle;
+					uint32_t first = (uint32_t)plant->mesh.vertex_count;
+					float length;
+
+					if (bare[ni][nk])
+					{
+						continue;
+					}
+					// (the shared edge's two grid points)
+					if (steps[n][0] != 0)
+					{
+						int row = steps[n][0] > 0 ? i + 1 : i;
+
+						edge_a[0] = row;
+						edge_a[1] = k;
+						edge_b[0] = row;
+						edge_b[1] = k + 1;
+					}
+					else
+					{
+						int column = steps[n][1] > 0 ? k + 1 : k;
+
+						edge_a[0] = i;
+						edge_a[1] = column;
+						edge_b[0] = i + 1;
+						edge_b[1] = column;
+					}
+					inside = scale(add(add(grid[i][k], grid[i + 1][k]), add(grid[i][k + 1], grid[i + 1][k + 1])), 0.25f);
+					middle = scale(add(grid[edge_a[0]][edge_a[1]], grid[edge_b[0]][edge_b[1]]), 0.5f);
+					length = sqrtf(dot(sub(grid[edge_a[0]][edge_a[1]], grid[edge_b[0]][edge_b[1]]), sub(grid[edge_a[0]][edge_a[1]], grid[edge_b[0]][edge_b[1]])));
+					{
+						vec3 facing = normalized(sub(inside, middle));
+						vec3 edge_way = sub(grid[edge_b[0]][edge_b[1]], grid[edge_a[0]][edge_a[1]]);
+						vec3 outward = normals[edge_a[0]][edge_a[1]];
+						float offset = hash_unit((uint32_t)(i * 131 + k * 7 + n)) * 4.0f;
+
+						for (int j = 0; j < 2; j++)
+						{
+							int (*corner)[2] = j == 0 ? &edge_a : &edge_b;
+							vec3 outer = grid[(*corner)[0]][(*corner)[1]];
+							vec3 inner = sub(outer, scale(normals[(*corner)[0]][(*corner)[1]], bark_thickness));
+
+							add_vertex(&plant->mesh, outer, facing, edge_way, outward, offset + (float)j * length / plant->bark_meters, 0.0f);
+							add_vertex(&plant->mesh, inner, facing, edge_way, outward, offset + (float)j * length / plant->bark_meters,
+								bark_thickness / plant->bark_meters);
+							shade_vertices(&plant->mesh, (uint32_t)plant->mesh.vertex_count - 2u, 2u, 0.75f);
+						}
+						facing_triangle(&plant->mesh, MATERIAL_TRUNK, first, first + 1, first + 2, facing);
+						facing_triangle(&plant->mesh, MATERIAL_TRUNK, first + 1, first + 3, first + 2, facing);
+					}
+				}
+			}
+		}
+	}
+	// Its ends
+	for (int e = 0; e < 2; e++)
+	{
+		int row = e == 0 ? 0 : rings;
+		float sign = e == 0 ? -1.0f : 1.0f;
+		vec3 ring[LOG_SIDES + 1];
+		float middle_along = 0.0f;
+
+		for (int k = 0; k <= LOG_SIDES; k++)
+		{
+			ring[k] = grid[row][k];
+		}
+		for (int k = 0; k < LOG_SIDES; k++)
+		{
+			middle_along += ends[e][k] / (float)LOG_SIDES;
+		}
+		if (!broken[e])
+		{
+			// Sawn: the end's picture across its ring (else the wood)
+			vec3 middle = v3(0.0f, 0.0f, 0.0f);
+			vec3 facing = v3(0.0f, 0.0f, 0.0f);
+
+			for (int k = 0; k < LOG_SIDES; k++)
+			{
+				middle = add(middle, scale(ring[k], 1.0f / (float)LOG_SIDES));
+			}
+			for (int k = 0; k < LOG_SIDES; k++)
+			{
+				facing = add(facing, cross(sub(ring[k], middle), sub(ring[k + 1], middle)));
+			}
+			{
+				vec3 way;
+				vec3 side;
+				vec3 up;
+
+				log_frame(&shape, middle_along, &way, &side, &up);
+				facing = dot(facing, way) * sign < 0.0f ? scale(facing, -1.0f) : facing;
+				facing = normalized(facing);
+			}
+			log_disc(plant, middle, ring, LOG_SIDES, end_place, &wood, facing, 0.94f);
+			continue;
+		}
+		// Broken: the bark's lip in a little, the wood across to the shell
+		// (a thin wall of splinters, or a hollow's), down it to its core
+		{
+			static vec3 inner[LOG_INNER_RINGS + 1][LOG_SIDES + 1];
+			vec3 lip[LOG_SIDES + 1];
+			float ring_length[LOG_SIDES + 1];
+			float shell = hollow > 0.0f && e == 0 ? hollow : 0.76f;
+			float deepest = e == 0 ? -1e9f : 1e9f;
+			float core;
+			vec3 way;
+			vec3 side;
+			vec3 up;
+
+			for (int k = 0; k < LOG_SIDES; k++)
+			{
+				deepest = e == 0 ? fmaxf(deepest, ends[e][k]) : fminf(deepest, ends[e][k]);
+			}
+			core = hollow > 0.0f && e == 0 ? deepest + shape.length * random_between(0.15f, 0.3f) : deepest - sign * (0.02f + shape.radius * 0.08f);
+			log_frame(&shape, core, &way, &side, &up);
+			for (int j = 0; j <= LOG_INNER_RINGS; j++)
+			{
+				float t = (float)j / (float)LOG_INNER_RINGS;
+
+				for (int k = 0; k <= LOG_SIDES; k++)
+				{
+					float angle = 2.0f * PI_F * (float)(k % LOG_SIDES) / (float)LOG_SIDES;
+					float along = ends[e][k] + t * (core - ends[e][k]);
+					// (grooves along it with the fibres, torn)
+					float groove = 1.0f - fabsf(mushroom_noise(cosf(angle) * 14.0f + 2.0f, sinf(angle) * 14.0f + along * 1.5f, shape.seed + 12u) - 0.5f) * 2.0f;
+					float share = shell * (1.0f + (hollow > 0.0f && e == 0 ? 0.2f : 0.05f)
+						* (mushroom_noise(cosf(angle) * 2.0f + along * 3.0f, sinf(angle) * 2.0f, shape.seed + 3u) - 0.5f)) * (1.0f + 0.05f * groove * groove);
+
+					inner[j][k] = log_point(&shape, angle, along, share);
+				}
+			}
+			ring_length[0] = 0.0f;
+			for (int k = 1; k <= LOG_SIDES; k++)
+			{
+				ring_length[k] = ring_length[k - 1] + sqrtf(dot(sub(ring[k], ring[k - 1]), sub(ring[k], ring[k - 1])));
+			}
+			for (int k = 0; k <= LOG_SIDES; k++)
+			{
+				vec3 in_way = sub(inner[0][k], ring[k]);
+				float in_length = sqrtf(dot(in_way, in_way));
+				float share = in_length > 1e-5f ? fminf(bark_thickness / in_length, 0.45f) : 0.0f;
+
+				lip[k] = add(add(ring[k], scale(in_way, share)), scale(way, -sign * (0.006f + 0.006f * hash_unit((uint32_t)k * 747796405u + shape.seed))));
+			}
+			// The lip (the bark's) and the wood across from it to the shell
+			for (int strip = 0; strip < 2; strip++)
+			{
+				uint32_t first = (uint32_t)plant->mesh.vertex_count;
+				int material = strip == 0 ? MATERIAL_TRUNK : wood.material;
+
+				for (int j = 0; j < 2; j++)
+				{
+					for (int k = 0; k <= LOG_SIDES; k++)
+					{
+						vec3 from = strip == 0 ? ring[k] : lip[k];
+						vec3 to = strip == 0 ? lip[k] : inner[0][k];
+						vec3 across = sub(to, from);
+						vec3 round_way = sub(ring[k < LOG_SIDES ? k + 1 : 1], ring[k > 0 ? k - 1 : LOG_SIDES - 1]);
+						vec3 normal = cross(across, round_way);
+						float width = (float)j * sqrtf(dot(across, across));
+						float u;
+						float v;
+
+						if (dot(normal, way) * sign < 0.0f)
+						{
+							normal = scale(normal, -1.0f);
+						}
+						if (dot(normal, normal) < 1e-14f)
+						{
+							normal = scale(way, sign);
+						}
+						if (strip == 0)
+						{
+							u = ring_length[k] / plant->bark_meters;
+							v = width / plant->bark_meters;
+						}
+						else
+						{
+							log_wood_uv(&wood, ring_length[k], 0.37f + width, (float)k / (float)LOG_SIDES, 0.25f * (float)j, &u, &v);
+						}
+						plant->mesh.plant_extra = 0.4f;
+						add_vertex(&plant->mesh, j == 0 ? from : to, normalized(normal), round_way, across, u, v);
+					}
+				}
+				for (int k = 0; k < LOG_SIDES; k++)
+				{
+					uint32_t a = first + (uint32_t)k;
+					uint32_t b = a + 1;
+					uint32_t c = a + (uint32_t)(LOG_SIDES + 1);
+					uint32_t d = c + 1;
+					vec3 facing = scale(way, sign);
+
+					facing_triangle(&plant->mesh, material, a, c, b, facing);
+					facing_triangle(&plant->mesh, material, b, c, d, facing);
+				}
+			}
+			// The shell's inside down to the core, facing in
+			{
+				uint32_t first = (uint32_t)plant->mesh.vertex_count;
+				float shell_round = 2.0f * PI_F * shape.radius * shell;
+
+				for (int j = 0; j <= LOG_INNER_RINGS; j++)
+				{
+					for (int k = 0; k <= LOG_SIDES; k++)
+					{
+						int next = k < LOG_SIDES ? k + 1 : 1;
+						int last = k > 0 ? k - 1 : LOG_SIDES - 1;
+						float along = ends[e][k] + (float)j / (float)LOG_INNER_RINGS * (core - ends[e][k]);
+						vec3 round_way = sub(inner[j][next], inner[j][last]);
+						vec3 along_way = sub(inner[j < LOG_INNER_RINGS ? j + 1 : j][k], inner[j > 0 ? j - 1 : j][k]);
+						vec3 normal = cross(round_way, along_way);
+						vec3 toward = sub(log_middle(&shape, along), inner[j][k]);
+						float u;
+						float v;
+
+						if (dot(normal, toward) < 0.0f)
+						{
+							normal = scale(normal, -1.0f);
+						}
+						log_wood_uv(&wood, shell_round * (float)k / (float)LOG_SIDES, along, (float)k / (float)LOG_SIDES,
+							(float)j / (float)LOG_INNER_RINGS, &u, &v);
+						plant->mesh.plant_extra = 0.2f;
+						add_vertex(&plant->mesh, inner[j][k], normalized(normal), round_way, along_way, u, v);
+						shade_vertices(&plant->mesh, (uint32_t)plant->mesh.vertex_count - 1u, 1u,
+							1.0f - 0.45f * (float)j / (float)LOG_INNER_RINGS * (hollow > 0.0f && e == 0 ? 1.0f : 0.3f));
+					}
+				}
+				for (int j = 0; j < LOG_INNER_RINGS; j++)
+				{
+					for (int k = 0; k < LOG_SIDES; k++)
+					{
+						uint32_t a = first + (uint32_t)(j * (LOG_SIDES + 1) + k);
+						uint32_t b = a + 1;
+						uint32_t c = a + (uint32_t)(LOG_SIDES + 1);
+						uint32_t d = c + 1;
+						float along = ends[e][k] + ((float)j + 0.5f) / (float)LOG_INNER_RINGS * (core - ends[e][k]);
+						vec3 toward = sub(log_middle(&shape, along), inner[j][k]);
+
+						facing_triangle(&plant->mesh, wood.material, a, b, c, toward);
+						facing_triangle(&plant->mesh, wood.material, b, d, c, toward);
+					}
+				}
+			}
+			// The core (or the hollow's floor): the end's picture
+			{
+				vec3 middle = log_middle(&shape, core);
+
+				plant->mesh.plant_extra = 0.2f;
+				log_disc(plant, middle, inner[LOG_INNER_RINGS], LOG_SIDES, end_place, &wood, scale(way, sign), 0.84f * shell);
+			}
+		}
+	}
+	plant->mesh.plant_extra = 1.0f;
+	// The limbs: out of the trunk from inside it, leaning towards its tip
+	for (int n = 0; n < limb_count; n++)
+	{
+		bool branch = n >= limb_count - branch_count;
+		vec3 way;
+		vec3 side;
+		vec3 up;
+		vec3 out;
+		vec3 base;
+		float trunk_radius = log_radius(&shape, limb_angle[n], limb_along[n]);
+
+		log_frame(&shape, limb_along[n], &way, &side, &up);
+		out = add(scale(side, cosf(limb_angle[n])), scale(up, sinf(limb_angle[n])));
+		base = add(log_middle(&shape, limb_along[n]), scale(out, trunk_radius * 0.5f));
+		log_limb(plant, &wood, end_place, base, normalized(add(scale(out, cosf(limb_tilt[n])), scale(way, sinf(limb_tilt[n])))),
+			trunk_radius * 0.5f, limb_length[n], limb_radius[n], branch, branch ? 1 : 0);
+	}
+}
+
 static void grow_mushroom(plant_t *plant)
 {
 	int count = plant->cluster_minimum + random_index(plant->cluster_maximum - plant->cluster_minimum + 1);
@@ -8396,7 +9390,7 @@ static int add_reference(references_t *references, const char *name)
 
 static bool write_pobj(const char *path, const mesh_t *mesh, const references_t *references, const int material_textures[MATERIAL_COUNT][3],
 	const float bark_color[3], const object_file_plant_material_t *plant_materials, const object_file_month_cell_t *month_cells,
-	int month_cell_count, bool still)
+	int month_cell_count, bool still, bool solid_wood)
 {
 	static const char *const names[MATERIAL_COUNT] = { "trunk", "bark", "foliage", "fruit", OBJECT_FILE_SNOW_MATERIAL };
 	object_file_header_t header;
@@ -8456,7 +9450,7 @@ static bool write_pobj(const char *path, const mesh_t *mesh, const references_t 
 		material.flags = m == MATERIAL_FOLIAGE ? OBJECT_MATERIAL_ALPHA_TESTED | OBJECT_MATERIAL_DOUBLE_SIDED | OBJECT_MATERIAL_LIGHTING_NORMALS
 			: (m == MATERIAL_FRUIT && still ? OBJECT_MATERIAL_PASSABLE
 			: (m == MATERIAL_FRUIT ? OBJECT_MATERIAL_ALPHA_TESTED | OBJECT_MATERIAL_DOUBLE_SIDED | OBJECT_MATERIAL_PASSABLE
-			: (m == MATERIAL_BARK || m == MATERIAL_SNOW ? OBJECT_MATERIAL_PASSABLE : 0u)));
+			: ((m == MATERIAL_BARK && !solid_wood) || m == MATERIAL_SNOW ? OBJECT_MATERIAL_PASSABLE : 0u)));
 		material.flags |= (mesh->lods[m] ? OBJECT_MATERIAL_LODS : 0u) | (mesh->shuffled[m] ? OBJECT_MATERIAL_SHUFFLED : 0u);
 		memcpy(material.lod_index_count, mesh->lod_index_count[m], sizeof(material.lod_index_count));
 		material.index_offset = offset;
@@ -9105,7 +10099,8 @@ static const plant_kind_t *kind_at(int kind)
 const char *plant_kind_name(int kind) { return kind_at(kind)->name; }
 bool plant_kind_is_tree(int kind) { return kind_at(kind)->shape == SHAPE_TREE; }
 bool plant_kind_is_mushroom(int kind) { return kind_at(kind)->shape == SHAPE_MUSHROOM; }
-bool plant_kind_is_stump(int kind) { return kind_at(kind)->shape == SHAPE_STUMP; }
+bool plant_kind_is_stump(int kind) { return shape_is_dead_wood(kind_at(kind)->shape); }
+bool plant_kind_is_log(int kind) { return kind_at(kind)->shape == SHAPE_LOG; }
 float plant_kind_height(int kind) { return kind_at(kind)->height_meters; }
 float plant_kind_leaf_size(int kind) { return kind_at(kind)->leaf_size; }
 
@@ -9564,6 +10559,7 @@ bool plant_recipe_load(plant_recipe_t *recipe, const char *path)
 		else if (mushroom_key(&recipe->mushroom, key, value)) { }
 		else if (strncmp(key, "herb_", 5) == 0 && plant_herb_set(&recipe->herb, key + 5, value)) { }
 		else if (strncmp(key, "stump_", 6) == 0 && plant_stump_set(&recipe->stump, key + 6, value)) { }
+		else if (strncmp(key, "log_", 4) == 0 && plant_log_set(&recipe->log, key + 4, value)) { }
 		else if (strcmp(key, "tip_lift") == 0) { recipe->tip_lift = strtof(value, NULL); }
 		else if (strcmp(key, "collar") == 0) { recipe->collar = strtof(value, NULL); }
 		else if (strcmp(key, "root_flare") == 0) { recipe->root_flare = strtof(value, NULL); }
@@ -9776,6 +10772,7 @@ bool plant_recipe_save(const plant_recipe_t *recipe, const char *path)
 	mushroom_save(file, &recipe->mushroom);
 	herb_save(file, &recipe->herb);
 	stump_save(file, &recipe->stump);
+	log_save(file, &recipe->log);
 	fprintf(file, "stems = %d\nfork_height = %g\nextra_stem_chance = %g\ngnarl = %g\nkinks = %g\n", recipe->stems,
 		(double)recipe->fork_height, (double)recipe->extra_stem_chance, (double)recipe->gnarl, (double)recipe->kinks);
 	fprintf(file, "lean_degrees = %g\nlean_length = %g\nstraighten = %g\nwind_side = %g\n", (double)recipe->lean_degrees,
@@ -9899,7 +10896,7 @@ plant_atlas_t *plant_atlas_prepare(const plant_recipe_t *recipe, const char *dat
 	{
 		float leaf_size = recipe->leaf_size > 0.0f ? recipe->leaf_size : kinds[kind].leaf_size;
 
-		small_leaves = kinds[kind].shape != SHAPE_TREE && kinds[kind].shape != SHAPE_MUSHROOM && kinds[kind].shape != SHAPE_STUMP && leaf_size <= 0.1f;
+		small_leaves = kinds[kind].shape != SHAPE_TREE && kinds[kind].shape != SHAPE_MUSHROOM && !shape_is_dead_wood(kinds[kind].shape) && leaf_size <= 0.1f;
 	}
 	result = calloc(1, sizeof(plant_atlas_t));
 	if (result == NULL)
@@ -10272,12 +11269,12 @@ bool plant_grow(const plant_recipe_t *recipe, const plant_atlas_t *atlas, plant_
 	plant.fruit_bunch = fminf(fmaxf(recipe->fruit_bunch, 0.0f), 1.0f);
 	plant.fruit_tip = fminf(fmaxf(recipe->fruit_tip, 0.0f), 1.0f);
 	plant.fruit_open = fminf(fmaxf(recipe->fruit_open, 0.0f), 1.0f);
-	if (recipe->leaves.count == 0 && recipe->twigs.count == 0 && kind.shape != SHAPE_MUSHROOM && kind.shape != SHAPE_STUMP)
+	if (recipe->leaves.count == 0 && recipe->twigs.count == 0 && kind.shape != SHAPE_MUSHROOM && !shape_is_dead_wood(kind.shape))
 	{
 		plant_error("A plant needs leaves (or twigs, for trees)\n");
 		return false;
 	}
-	if ((kind.shape != SHAPE_MUSHROOM && kind.shape != SHAPE_STUMP && !find_places(&atlas->atlas, &recipe->leaves, plant.leaves, &plant.leaf_count))
+	if ((kind.shape != SHAPE_MUSHROOM && !shape_is_dead_wood(kind.shape) && !find_places(&atlas->atlas, &recipe->leaves, plant.leaves, &plant.leaf_count))
 		|| !find_places(&atlas->atlas, &recipe->twigs, plant.twigs, &plant.twig_count)
 		|| !find_places(&atlas->atlas, &recipe->heads, plant.heads, &plant.head_count)
 		|| !find_under_places(&atlas->atlas, &recipe->heads, &plant)
@@ -10291,7 +11288,7 @@ bool plant_grow(const plant_recipe_t *recipe, const plant_atlas_t *atlas, plant_
 		// Twigs are for trees; fruit too, but for the herbs' fruit up their
 		// stalks (plant_herb_t's stalk_fruits)
 		plant.twig_count = 0;
-		if (kind.shape != SHAPE_STUMP && (!recipe->herb.given || (recipe->herb.stalk_fruits <= 0 && recipe->herb.stalk_fruit_top == 0)))
+		if (!shape_is_dead_wood(kind.shape) && (!recipe->herb.given || (recipe->herb.stalk_fruits <= 0 && recipe->herb.stalk_fruit_top == 0)))
 		{
 			plant.fruit_count = 0;
 		}
@@ -10324,6 +11321,7 @@ bool plant_grow(const plant_recipe_t *recipe, const plant_atlas_t *atlas, plant_
 	plant.frond_droop = recipe->frond_droop >= 0.0f ? fminf(recipe->frond_droop, 3.0f) : 0.7f;
 	plant.herb = recipe->herb;
 	plant.stump = recipe->stump;
+	plant.log = recipe->log;
 	plant.stump_wood = recipe->wood[0][0] != '\0';
 	plant.wood_meters = fmaxf(recipe->wood_meters, 0.05f);
 	switch (kind.shape)
@@ -10335,6 +11333,7 @@ bool plant_grow(const plant_recipe_t *recipe, const plant_atlas_t *atlas, plant_
 		case SHAPE_FLOWER: if (recipe->herb.given) { grow_herb(&plant); } else { grow_flower(&plant); } break;
 		case SHAPE_MUSHROOM: grow_mushroom(&plant); break;
 		case SHAPE_STUMP: grow_stump(&plant); break;
+		case SHAPE_LOG: grow_log(&plant); break;
 	}
 	// The winter's snow baked in (whole boughs), before the levels of detail
 	// shuffle the foliage
@@ -10365,7 +11364,7 @@ bool plant_grow(const plant_recipe_t *recipe, const plant_atlas_t *atlas, plant_
 		shade_crown(&plant.mesh);
 		finish_lods(&plant.mesh);
 	}
-	else if (plant.mesh.index_count[MATERIAL_FRUIT] > 0 && kind.shape != SHAPE_MUSHROOM && kind.shape != SHAPE_STUMP)
+	else if (plant.mesh.index_count[MATERIAL_FRUIT] > 0 && kind.shape != SHAPE_MUSHROOM && !shape_is_dead_wood(kind.shape))
 	{
 		// A small plant's flowers' cups: gone far away (the discs stay)
 		plant.mesh.lods[MATERIAL_FRUIT] = true;
@@ -10434,7 +11433,7 @@ bool plant_grow(const plant_recipe_t *recipe, const plant_atlas_t *atlas, plant_
 	mesh_out->bones = plant.mesh.bones;
 	mesh_out->bone_count = plant.mesh.bone_count;
 	mesh_out->tree = kind.shape == SHAPE_TREE;
-	mesh_out->still = kind.shape == SHAPE_MUSHROOM || kind.shape == SHAPE_STUMP;
+	mesh_out->still = kind.shape == SHAPE_MUSHROOM || shape_is_dead_wood(kind.shape);
 	for (int m = 0; m < MATERIAL_COUNT; m++)
 	{
 		mesh_out->lods[m] = plant.mesh.lods[m];
@@ -10598,7 +11597,7 @@ bool plant_write(const char *path, const plant_mesh_t *mesh, const plant_recipe_
 	inner.snow_vertices = mesh->snow_vertices;
 	return write_pobj(path, &inner, &references, material_textures,
 		recipe->stalk_color[0] >= 0.0f ? recipe->stalk_color : (mesh->tree ? plain_bark : plain_stalk), mesh->plant_materials,
-		mesh->month_cells, mesh->month_cell_count, mesh->still);
+		mesh->month_cells, mesh->month_cell_count, mesh->still, plant_kind_find(recipe->kind) >= 0 && plant_kind_is_log(plant_kind_find(recipe->kind)));
 }
 
 // ---------------------------------------------------------------------------

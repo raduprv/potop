@@ -95,6 +95,8 @@ typedef struct
 	float pitch_degrees;
 	float distance;
 	float look_height;
+	float look_x;                       // the tests' (--look-x, --look-z): the target moved off the plant's middle
+	float look_z;
 	float sun_azimuth_degrees;
 	float sun_elevation_degrees;
 	float wind;
@@ -1538,7 +1540,7 @@ static void panel(editor_t *editor)
 		nk_tree_pop(context);
 	}
 	// Stumps
-	if (kind >= 0 && plant_kind_is_stump(kind) && nk_tree_push_id(context, NK_TREE_TAB, "Stump", NK_MAXIMIZED, 10))
+	if (kind >= 0 && plant_kind_is_stump(kind) && !plant_kind_is_log(kind) && nk_tree_push_id(context, NK_TREE_TAB, "Stump", NK_MAXIMIZED, 10))
 	{
 		plant_stump_t *stump = &recipe->stump;
 		static const char *const ends[] = { "broken off", "sawn" };
@@ -1566,6 +1568,43 @@ static void panel(editor_t *editor)
 			nk_property_float(context, "Hollow (of its radius)", 0.0f, &stump->hollow, 0.9f, 0.02f, 0.01f);
 		}
 		label(context, "(bark: the recipe's; fruit pictures: its end, the wood inside)");
+		nk_tree_pop(context);
+	}
+	// Logs
+	if (kind >= 0 && plant_kind_is_log(kind) && nk_tree_push_id(context, NK_TREE_TAB, "Log", NK_MAXIMIZED, 11))
+	{
+		plant_log_t *log = &recipe->log;
+		static const char *const ends[] = { "sawn", "broken off" };
+		float centimeters = (log->radius > 0.0f ? log->radius : 0.22f) * 100.0f;
+
+		log->given = true;
+		nk_layout_row_dynamic(context, ROW, 2);
+		label(context, "Its foot");
+		log->base = nk_combo(context, ends, 2, log->base != 0 ? 1 : 0, (int)ROW, nk_vec2(200.0f, 120.0f));
+		label(context, "Its tip");
+		log->tip = nk_combo(context, ends, 2, log->tip != 0 ? 1 : 0, (int)ROW, nk_vec2(200.0f, 120.0f));
+		nk_layout_row_dynamic(context, ROW, 1);
+		nk_property_float(context, "Length (m; 0: 3)", 0.0f, &log->length, 20.0f, 0.1f, 0.02f);
+		nk_property_float(context, "Radius at its foot (cm)", 3.0f, &centimeters, 200.0f, 1.0f, 0.5f);
+		log->radius = centimeters / 100.0f;
+		nk_property_float(context, "Tip's radius (of the foot's; 0: 0.6)", 0.0f, &log->taper, 1.0f, 0.02f, 0.01f);
+		nk_property_float(context, "Crooked", 0.0f, &log->bend, 1.0f, 0.02f, 0.01f);
+		nk_property_float(context, "Sunk in (of its radius; 0: 0.12)", 0.0f, &log->sink, 0.6f, 0.01f, 0.005f);
+		nk_property_float(context, "Bark ridges", 0.0f, &log->furrows, 1.0f, 0.05f, 0.01f);
+		nk_property_float(context, "Bark fallen off (needs the wood)", 0.0f, &log->bark_loss, 1.0f, 0.02f, 0.01f);
+		if (log->base != 0 || log->tip != 0)
+		{
+			nk_property_float(context, "Jagged (of its radius; 0: 1.5)", 0.0f, &log->jagged, 4.0f, 0.05f, 0.01f);
+		}
+		if (log->base != 0)
+		{
+			nk_property_float(context, "Foot hollow (of its radius)", 0.0f, &log->hollow, 0.9f, 0.02f, 0.01f);
+		}
+		nk_property_int(context, "Stubs", 0, &log->stubs, 24, 1, 0.2f);
+		nk_property_float(context, "  long (m; 0: 0.25)", 0.0f, &log->stub_length, 2.0f, 0.02f, 0.01f);
+		nk_property_int(context, "Dead branches", 0, &log->branches, 6, 1, 0.2f);
+		nk_property_float(context, "  long (m; 0: 1)", 0.0f, &log->branch_length, 5.0f, 0.05f, 0.01f);
+		label(context, "(bark: the recipe's; wood: the bare; fruit pictures: its ends, the wood)");
 		nk_tree_pop(context);
 	}
 	// Mushrooms: how many together
@@ -1720,9 +1759,9 @@ static void view_of(const editor_t *editor, int width, int height, plant_view_t 
 
 	SDL_zerop(view);
 	// Over the plant's middle (a leaning one's crown is not over its root)
-	view->target[0] = editor->mesh_ok ? 0.5f * (editor->mesh.minimum[0] + editor->mesh.maximum[0]) : 0.0f;
+	view->target[0] = (editor->mesh_ok ? 0.5f * (editor->mesh.minimum[0] + editor->mesh.maximum[0]) : 0.0f) + editor->look_x;
 	view->target[1] = editor->look_height;
-	view->target[2] = editor->mesh_ok ? 0.5f * (editor->mesh.minimum[2] + editor->mesh.maximum[2]) : 0.0f;
+	view->target[2] = (editor->mesh_ok ? 0.5f * (editor->mesh.minimum[2] + editor->mesh.maximum[2]) : 0.0f) + editor->look_z;
 	view->eye[0] = view->target[0] + SDL_cosf(pitch) * SDL_cosf(yaw) * editor->distance;
 	view->eye[1] = view->target[1] + SDL_sinf(pitch) * editor->distance;
 	view->eye[2] = view->target[2] + SDL_cosf(pitch) * SDL_sinf(yaw) * editor->distance;
@@ -1849,6 +1888,14 @@ int main(int argument_count, char **arguments)
 		{
 			// (the tests': the height looked at, instead of the plant's middle)
 			fixed_look_height = (float)SDL_atof(arguments[++i]);
+		}
+		else if (strcmp(arguments[i], "--look-x") == 0 && i + 1 < argument_count)
+		{
+			editor.look_x = (float)SDL_atof(arguments[++i]);
+		}
+		else if (strcmp(arguments[i], "--look-z") == 0 && i + 1 < argument_count)
+		{
+			editor.look_z = (float)SDL_atof(arguments[++i]);
 		}
 		else if (strcmp(arguments[i], "--yaw") == 0 && i + 1 < argument_count)
 		{
