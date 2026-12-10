@@ -205,8 +205,11 @@ void main()
 	// depth, as they never fall on the plant itself, its leaves going by
 	// the far map: a bush near enough for the near map, not yet for its
 	// model, looked wrong between the two)
-	float sun_seen = plant ? sun_visibility_far(shadow_position) : sun_visibility(shadow_position, near_shadow_position);
-	float shadowed = mix(sun_seen, mix(1.0, sun_visibility_far(shadow_position), 0.7), leaf) * cloud_light(position, sun_direction);
+	// (the far map's, looked up once for both; a plant's by one comparison
+	// where the settings say so: render.impostor_shadow_quick)
+	float far_seen = sun_visibility_far_taps(shadow_position, plant && plant_light.y > 0.5);
+	float sun_seen = plant ? far_seen : sun_visibility(shadow_position, near_shadow_position);
+	float shadowed = mix(sun_seen, mix(1.0, far_seen, 0.7), leaf) * cloud_light(position, sun_direction);
 
 	// (a plant's leaves alone, as plant.frag has it: not its bark)
 	if (plant && leaf_light.w > 0.0)

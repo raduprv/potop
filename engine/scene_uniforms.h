@@ -50,7 +50,7 @@ typedef struct
 	float inverse_view_projection_relative[16]; // camera_t's (OpenGL style): back to world minus eye_position (scene.glsl clip_to_eye)
 	float leaf_light[4];           // the sun through the leaves (the render settings' leaf_through, leaf_glow_power, leaf_glow, crown_shade)
 	float shader_skip[4];          // parts of the shaders' work left out, to see what each costs (world.h's shader_skip, a mask each as a float: scene.glsl's shader_part_off)
-	float plant_light[4];          // 1 the leaves' shadow by one comparison, not four (render.leaf_shadow_quick); the rest free
+	float plant_light[4];          // 1 the shadow by one comparison, not four: on the leaves (render.leaf_shadow_quick), on the plants' impostors (render.impostor_shadow_quick); the rest free
 } scene_uniforms_t;
 
 void scene_uniforms_fill(scene_uniforms_t *scene, const camera_t *camera, const terrain_t *terrain, const render_settings_t *settings,
