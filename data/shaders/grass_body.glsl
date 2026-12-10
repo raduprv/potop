@@ -589,12 +589,38 @@ void main()
 	// 2^(level - 1)-th of its spots, the same blades (nested grids)
 	int step = level == 0u ? 1 : (1 << (level - 1u));
 	ivec2 spot = (ivec2(floor(grid_origin.xy / spacing + 0.5)) + ivec2(index % side, index / side)) * step;
+	float inner = level == 0u ? 0.0 : full_radius * exp2(float(level) - 1.0);
+	float outer = level == 0u ? full_radius : full_radius * exp2(float(level));
+
+	// Most of a level's spots are outside its ring or the view (the grid is
+	// the rectangle round both): told here of the spot's cell as a whole,
+	// its middle and half its diagonal to spare, before its chance numbers
+	// and how many are kept there are worked out. What passes is tested
+	// again below, where the blade itself stands
+	{
+		vec2 middle = (vec2(spot) + 0.5) * grid_origin.z;
+		float spare = 0.71 * grid_origin.z;
+		float from_eye = length(middle - eye.xz);
+
+		if (from_eye + spare < inner || from_eye - spare >= min(outer, eye.w))
+		{
+			return;
+		}
+		for (int i = 0; i < 6; i++)
+		{
+			float across = dot(planes[i].xz, middle) + planes[i].w;
+			float most = across + max(0.0, planes[i].y * (terrain.z + 2.0 * blade.x));
+
+			if (most < -(blade.x + 0.3 + spare))
+			{
+				return;
+			}
+		}
+	}
 	vec4 random = random4(spot, 0u);
 	// Anywhere in its cell (of the finest grid)
 	vec2 world_xz = (vec2(spot) + random.xy) * grid_origin.z;
 	float horizontal = length(world_xz - eye.xz);
-	float inner = level == 0u ? 0.0 : full_radius * exp2(float(level) - 1.0);
-	float outer = level == 0u ? full_radius : full_radius * exp2(float(level));
 	float map_extent = (map.x - 1.0) * map.y;
 
 	if (horizontal < inner || horizontal >= outer || horizontal >= eye.w)
