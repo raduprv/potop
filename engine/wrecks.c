@@ -600,6 +600,9 @@ static int piece_type(wrecks_t *wrecks, objects_t *objects, const wreck_piece_t 
 	if (lamp && type >= 0)
 	{
 		objects->types.types[type].light = wrecks->lamp_light;
+		// (its room's light by day is the building's, from where the lamp
+		// hung, not the lamp's own: wrecks_indoor_lights)
+		objects->types.types[type].light.indoor = 0.0f;
 	}
 	cache_type(wrecks, key, type);
 	return type;
@@ -1627,6 +1630,21 @@ int wrecks_place_at(wrecks_t *wrecks, b3WorldId world, objects_t *objects, const
 				building->piece_lamp[details[d].piece] = details[d].lamp;
 			}
 		}
+		// (where its lamps hang, the world's: its rooms' light by day)
+		building->lamp_place_count = 0;
+		for (int d = 0; d < detail_count && building->lamp_place_count < OBJECT_TYPE_LAMPS_MAX; d++)
+		{
+			if (details[d].lamp)
+			{
+				b3Vec3 turned = b3RotateVector((b3Quat){ { turn[0], turn[1], turn[2] }, turn[3] },
+					(b3Vec3){ details[d].position[0] * scale, details[d].position[1] * scale, details[d].position[2] * scale });
+				float *place = building->lamp_places[building->lamp_place_count++];
+
+				place[0] = origin[0] + turned.x;
+				place[1] = origin[1] + turned.y;
+				place[2] = origin[2] + turned.z;
+			}
+		}
 		SDL_free(details);
 		wreck_mesh_center(building->model->pieces, building->model->piece_count, building->detail_center);
 	}
@@ -1734,6 +1752,22 @@ void wrecks_clear(wrecks_t *wrecks, objects_t *objects)
 	wrecks->cleanup_puff_count = 0;
 	SDL_zeroa(wrecks->fellings);
 	wrecks->looks_generation++;
+}
+
+int wrecks_indoor_lights(const wrecks_t *wrecks, float (*places)[3], int capacity)
+{
+	int count = 0;
+
+	for (int b = 0; b < WRECKS_MAX; b++)
+	{
+		const wrecks_building_t *building = &wrecks->buildings[b];
+
+		for (int l = 0; building->used && l < building->lamp_place_count && count < capacity; l++)
+		{
+			SDL_memcpy(places[count++], building->lamp_places[l], sizeof(float[3]));
+		}
+	}
+	return count;
 }
 
 void wrecks_shutdown(wrecks_t *wrecks, objects_t *objects)

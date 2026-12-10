@@ -136,6 +136,12 @@ typedef struct
 	bool enabled_decals;               // render.decals
 	bool window_lights;                // render.window_lights
 	float window_light_intensity;      // render.window_light_intensity (as a light source's intensity)
+	// The breakable buildings' rooms' light by day (wrecks_indoor_lights:
+	// where their lamps hung) and the light source it is of (the lamps':
+	// its indoor and indoor_radius_meters); none: count 0
+	const float (*indoor_places)[3];
+	int indoor_place_count;
+	const light_source_t *indoor_source;
 } lights_frame_t;
 
 bool lights_create(lights_t *lights);

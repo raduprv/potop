@@ -125,6 +125,13 @@ typedef struct
 	// Each piece placed from its file that gives light (", lamp": the
 	// lamps' light, wrecks_t.lamp_light, on its object's type)
 	bool piece_lamp[WRECK_PIECES_MAX];
+	// Where its lamps hung as it was put up (the world's): its rooms'
+	// light by day comes from there for as long as the building is one
+	// (lights.h's indoor lights: wrecks_indoor_lights), whatever becomes of
+	// the lamps themselves; a stone through one puts out the lamp, not
+	// the day
+	float lamp_places[OBJECT_TYPE_LAMPS_MAX][3];
+	int lamp_place_count;
 	// Its mass as it was put up, and how much of that still stands (held to
 	// the ground through whole links), worked out again when a link of it
 	// breaks or a piece of it changes (standing_share)
@@ -460,5 +467,11 @@ void wrecks_blast(wrecks_t *wrecks, const float position[3], float kilograms);
 // it is gone
 void wrecks_add_projectile(wrecks_t *wrecks, b3BodyId body, float radius);
 void wrecks_remove_projectile(wrecks_t *wrecks, b3BodyId body);
+
+// Where the buildings' rooms get their light by day from (lights.h's
+// indoor lights; the light itself is the lamps', lamp_light): each
+// building's lamps' places as it was put up, at most capacity of them.
+// Returns how many
+int wrecks_indoor_lights(const wrecks_t *wrecks, float (*places)[3], int capacity);
 
 #endif

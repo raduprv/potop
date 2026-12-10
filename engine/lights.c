@@ -1051,6 +1051,12 @@ void lights_update(lights_t *lights, const particles_t *particles, const objects
 				}
 			}
 		}
+		// The breakable buildings' rooms, once they are wrecks: from where
+		// their lamps hung, whatever became of the lamps
+		for (int i = 0; frame->indoor_source != NULL && frame->indoor_places != NULL && i < frame->indoor_place_count; i++)
+		{
+			gather_indoor(gathered, &count, capacity, frame->indoor_source, frame->indoor_places[i], eye, &lights->dropped);
+		}
 		// The houses' lit windows
 		if (objects != NULL && !objects->hidden && frame->window_lights)
 		{

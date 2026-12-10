@@ -1164,7 +1164,11 @@ static void render_frame(world_t *world, camera_t *camera, const world_render_op
 		// before the scene's pass begins)
 		{
 			lights_frame_t frame;
+			static float indoor_places[WRECKS_MAX * OBJECT_TYPE_LAMPS_MAX][3];
 
+			frame.indoor_places = indoor_places;
+			frame.indoor_place_count = wrecks_indoor_lights(&world->wrecks, indoor_places, (int)SDL_arraysize(indoor_places));
+			frame.indoor_source = &world->wrecks.lamp_light;
 			frame.enabled = world->lit_render.local_lights;
 			frame.intensity_scale = world->lit_render.local_light_intensity;
 			frame.darkness = lights_darkness(world->daylight.sun_elevation_degrees);
