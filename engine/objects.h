@@ -96,6 +96,7 @@
 #define OBJECTS_SKIP_OTHERS 1u       // buildings, props, all that is no plant
 #define OBJECTS_SKIP_PLANTS 2u       // the plants' models (bark and leaves)
 #define OBJECTS_SKIP_IMPOSTORS 4u    // what is drawn as a picture of itself, far away
+#define OBJECTS_SKIP_PLANT_LIGHT 8u  // the plants drawn, cut out and all, but their depth alone: not lit, no colour (what their lighting costs)
 // The plant_debug view (settings' plant_debug_view) that shows the plants'
 // overdraw in their place (objects_draw_plant_overdraw)
 #define OBJECTS_PLANT_DEBUG_OVERDRAW 14

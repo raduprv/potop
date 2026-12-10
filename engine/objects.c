@@ -6857,7 +6857,12 @@ void objects_draw(objects_t *objects, SDL_GPURenderPass *pass, const render_sett
 	bool others = (objects->draw_skip & OBJECTS_SKIP_OTHERS) == 0;
 	bool plants = (objects->draw_skip & OBJECTS_SKIP_PLANTS) == 0 && !objects->plant_overdraw;
 
-	plants_twice = plants_twice && plants;
+	// (their lighting left out, to see what it costs: the depth alone, by
+	// the shader that only cuts them out)
+	bool plants_unlit = (objects->draw_skip & OBJECTS_SKIP_PLANT_LIGHT) != 0 && objects->plant_depth_pipelines[0] != NULL
+		&& objects->plant_depth_pipelines[1] != NULL;
+
+	plants_twice = plants_twice && plants && !plants_unlit;
 	if (objects->building_pipeline != NULL && others)
 	{
 		SDL_BindGPUGraphicsPipeline(pass, objects->building_pipeline);
@@ -6896,7 +6901,8 @@ void objects_draw(objects_t *objects, SDL_GPURenderPass *pass, const render_sett
 	}
 	if (objects->plant_pipeline != NULL && plants)
 	{
-		SDL_BindGPUGraphicsPipeline(pass, plants_twice ? objects->plant_shade_pipelines[0] : objects->plant_pipeline);
+		SDL_BindGPUGraphicsPipeline(pass, plants_unlit ? objects->plant_depth_pipelines[0]
+			: plants_twice ? objects->plant_shade_pipelines[0] : objects->plant_pipeline);
 		lights_bind(pass);
 		objects->draw_call_count += draw_models(objects, pass, false, DRAW_PLANTS);
 	}
@@ -6914,7 +6920,8 @@ void objects_draw(objects_t *objects, SDL_GPURenderPass *pass, const render_sett
 	}
 	if (objects->plant_alpha_pipeline != NULL && plants)
 	{
-		SDL_BindGPUGraphicsPipeline(pass, plants_twice ? objects->plant_shade_pipelines[1] : objects->plant_alpha_pipeline);
+		SDL_BindGPUGraphicsPipeline(pass, plants_unlit ? objects->plant_depth_pipelines[1]
+			: plants_twice ? objects->plant_shade_pipelines[1] : objects->plant_alpha_pipeline);
 		lights_bind(pass);
 		objects->draw_call_count += draw_models(objects, pass, true, DRAW_PLANTS);
 	}

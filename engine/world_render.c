@@ -1577,7 +1577,7 @@ static float halton(uint32_t index, uint32_t base)
 
 static const char *const skip_names[WORLD_SKIP_COUNT] =
 {
-	"objects", "plants", "impostors", "grass", "actors", "terrain", "sky", "ambient", "water", "puddles", "clouds", "fog", "particles", "rain", "taa"
+	"objects", "plants", "plant_light", "impostors", "grass", "actors", "terrain", "sky", "ambient", "water", "puddles", "clouds", "fog", "particles", "rain", "taa"
 };
 
 const char *world_render_skip_name(int part)
@@ -1682,7 +1682,8 @@ void world_render(world_t *world, camera_t *camera, const world_render_options_t
 	world_refresh_settings(world);
 	costs_step(world);
 	world->objects.draw_skip = (skipped(world, WORLD_SKIP_OBJECTS) ? OBJECTS_SKIP_OTHERS : 0u)
-		| (skipped(world, WORLD_SKIP_PLANTS) ? OBJECTS_SKIP_PLANTS : 0u) | (skipped(world, WORLD_SKIP_IMPOSTORS) ? OBJECTS_SKIP_IMPOSTORS : 0u);
+		| (skipped(world, WORLD_SKIP_PLANTS) ? OBJECTS_SKIP_PLANTS : 0u) | (skipped(world, WORLD_SKIP_IMPOSTORS) ? OBJECTS_SKIP_IMPOSTORS : 0u)
+		| (skipped(world, WORLD_SKIP_PLANT_LIGHT) ? OBJECTS_SKIP_PLANT_LIGHT : 0u);
 	// The temporal anti-aliasing: the buildings drawn a fraction of a pixel
 	// off (eight places in turn; prop_vertex.glsl), the rest as it is; the
 	// camera's view kept for the reprojection

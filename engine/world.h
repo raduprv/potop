@@ -70,6 +70,7 @@ enum
 {
 	WORLD_SKIP_OBJECTS,            // buildings, props, all that is no plant
 	WORLD_SKIP_PLANTS,             // the plants' models
+	WORLD_SKIP_PLANT_LIGHT,        // the plants' lighting alone: drawn and cut out, but only their depth (they show as holes)
 	WORLD_SKIP_IMPOSTORS,          // far things drawn as pictures of themselves
 	WORLD_SKIP_GRASS,              // the blades (their scattering too)
 	WORLD_SKIP_ACTORS,
