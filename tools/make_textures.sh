@@ -68,5 +68,9 @@ echo "== relief rock_relief"
 make_texture --seed 1 --meters 1 bark_dead bark_dead
 # and the wood gone to brown rot inside a broken one
 make_texture --seed 1 --meters 0.5 rotten_wood rotten_wood
+# A living broadleaf's bark (oak, ash): ridges in a net of long furrows
+make_texture --seed 1 --meters 1 bark_oak bark_oak
+# A sycamore maple's: smooth pale gray, flaking in plates to buff under them
+make_texture --seed 1 --meters 1 bark_maple bark_maple
 
 echo "Done: $data/textures"
