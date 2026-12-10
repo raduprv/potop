@@ -339,6 +339,8 @@ void main()
 		* cloud_light(world_position, sun_direction) : 0.0;
 	// What shines through is yellower than what it lights
 	vec3 around = surroundings(normal) + sky_light.rgb;
+	float debug_shadow_maps = shadowed;
+
 	// (a leaf's sun: what its own crown leaves of it, plant.vert)
 	shadowed *= cut_out ? crown_sun : 1.0;
 	// (what comes through from behind takes the crown's whole shade, as the
@@ -396,7 +398,11 @@ void main()
 	// (plant_info.x at every quarter) as lines, the gaps shown dark;
 	// 5 its alpha (grey; red where only the far levels' boost carries it
 	// over the threshold), not cut out; 6 the mip level worked out here
-	// (blue 0 to red 6), not cut out
+	// (blue 0 to red 6), not cut out; then the light's parts, each alone:
+	// 7 the normal lit by (as a colour, half of it plus a half), 8 how
+	// much it faces the sun, 9 the shadow maps and the clouds' shadow,
+	// 10 what its own crown leaves of the sun, 11 how deep in the crown
+	// (the tangent's size), 12 the sky seen, 13 the sun through the leaf
 	if (debug_view > 0 && cut_out && !snow_cover)
 	{
 		vec3 picture = pow(color.rgb, vec3(2.2));
@@ -425,6 +431,34 @@ void main()
 			float level = clamp(debug_mip_level / 6.0, 0.0, 1.0);
 
 			lit = vec3(level, 0.15 * (1.0 - abs(level * 2.0 - 1.0)), 1.0 - level);
+		}
+		else if (debug_view == 7)
+		{
+			lit = normal * 0.5 + 0.5;
+		}
+		else if (debug_view == 8)
+		{
+			lit = vec3(diffuse);
+		}
+		else if (debug_view == 9)
+		{
+			lit = vec3(debug_shadow_maps);
+		}
+		else if (debug_view == 10)
+		{
+			lit = vec3(crown_sun);
+		}
+		else if (debug_view == 11)
+		{
+			lit = vec3(shade / 1.5);
+		}
+		else if (debug_view == 12)
+		{
+			lit = vec3(sky_light.a);
+		}
+		else if (debug_view == 13)
+		{
+			lit = vec3(through + through_back);
 		}
 	}
 	fragment_color = vec4(lit, cut_alpha);
