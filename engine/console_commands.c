@@ -1275,6 +1275,40 @@ void console_run_command(console_t *console, potop_t *potop, const char *line, c
 			SDL_Log("render_skip: %-10s %s", world_render_skip_name(part), (potop->world.render_skip & (1u << part)) != 0 ? "LEFT OUT" : "drawn");
 		}
 	}
+	else if (SDL_strcmp(command, "render_only") == 0)
+	{
+		// Every part of the picture left out but the one or two named
+		// ("render_only plants", "render_only plants terrain"), to see one
+		// alone; "render_skip none" puts all back. The plants' lighting and
+		// the anti-aliasing are not parts of the picture to leave out here:
+		// they stay as they are
+		uint32_t every = (1u << WORLD_SKIP_COUNT) - 1u;
+		uint32_t kept = (1u << WORLD_SKIP_PLANT_LIGHT) | (1u << WORLD_SKIP_TAA);
+		bool known = false;
+
+		for (int part = 0; part < WORLD_SKIP_COUNT; part++)
+		{
+			if ((has_first && SDL_strcmp(first, world_render_skip_name(part)) == 0)
+				|| (has_second && SDL_strcmp(second, world_render_skip_name(part)) == 0))
+			{
+				kept |= 1u << part;
+				known = true;
+			}
+		}
+		if (known)
+		{
+			// (what was left out of those two stays left out)
+			potop->world.render_skip = (every & ~kept) | (potop->world.render_skip & ((1u << WORLD_SKIP_PLANT_LIGHT) | (1u << WORLD_SKIP_TAA)));
+		}
+		else
+		{
+			SDL_Log("render_only: which part? (render_skip lists them)");
+		}
+		for (int part = 0; part < WORLD_SKIP_COUNT; part++)
+		{
+			SDL_Log("render_only: %-11s %s", world_render_skip_name(part), (potop->world.render_skip & (1u << part)) != 0 ? "LEFT OUT" : "drawn");
+		}
+	}
 	else if (SDL_strcmp(command, "gpu_costs") == 0)
 	{
 		// What each part of the picture costs: the frame's time with each

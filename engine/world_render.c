@@ -1600,7 +1600,8 @@ void world_render_costs(world_t *world, int frames_each)
 	world->render_costs.frames_each = SDL_clamp(frames_each > 0 ? frames_each : 300, 20, 5000);
 	world->render_costs.skip_before = world->render_skip;
 	world->render_costs.last_counter = SDL_GetPerformanceCounter();
-	world->render_skip = 0;
+	// (what is left out already stays out all along: the parts are
+	// measured on top of it; one of those costs nothing more)
 	SDL_Log("Render costs: measuring, %d frames with each of %d parts left out in turn and as many with everything between them (about %d "
 		"frames in all); leave the camera alone%s%s", world->render_costs.frames_each, WORLD_SKIP_COUNT,
 		(2 * WORLD_SKIP_COUNT + 1) * (world->render_costs.frames_each + COSTS_SETTLE_FRAMES),
@@ -1639,7 +1640,7 @@ static void costs_step(world_t *world)
 	world->render_costs.frame = 0;
 	if (step <= 2 * WORLD_SKIP_COUNT)
 	{
-		world->render_skip = step % 2 == 0 ? 0 : 1u << ((step - 1) / 2);
+		world->render_skip = world->render_costs.skip_before | (step % 2 == 0 ? 0 : 1u << ((step - 1) / 2));
 		return;
 	}
 	{
@@ -1654,9 +1655,10 @@ static void costs_step(world_t *world)
 			most = SDL_max(most, world->render_costs.whole[k]);
 			mean += world->render_costs.whole[k] / (double)(WORLD_SKIP_COUNT + 1);
 		}
-		SDL_Log("Render costs: a frame with everything %.2f ms (%.0f a second) on average, from %.2f to %.2f over the %d times it was "
-			"measured; each part below is against the two on either side of it", mean, 1000.0 / SDL_max(mean, 1e-3), least, most,
-			WORLD_SKIP_COUNT + 1);
+		SDL_Log("Render costs: a frame with everything%s %.2f ms (%.0f a second) on average, from %.2f to %.2f over the %d times it was "
+			"measured; each part below is against the two on either side of it", world->render_costs.skip_before != 0
+			? " but what render_skip or render_only left out (those parts cost nothing below)" : "", mean, 1000.0 / SDL_max(mean, 1e-3), least,
+			most, WORLD_SKIP_COUNT + 1);
 		for (int part = 0; part < WORLD_SKIP_COUNT; part++)
 		{
 			double whole = 0.5 * (world->render_costs.whole[part] + world->render_costs.whole[part + 1]);
