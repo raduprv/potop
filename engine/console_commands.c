@@ -1229,6 +1229,38 @@ void console_run_command(console_t *console, potop_t *potop, const char *line, c
 			SDL_Log("sky_refresh: cannot start (no sky occlusion worked out yet, or one being worked out)");
 		}
 	}
+	else if (SDL_strcmp(command, "sky_refresh_gpu") == 0 || SDL_strcmp(command, "sky_compare") == 0)
+	{
+		// The same, the rays on the GPU, a few points each frame
+		// ("sky_refresh_gpu 64 8192": 64 m either way, 8192 points a frame);
+		// sky_compare: and then on the CPU too, how the two differ told in
+		// the log
+		float half_side = has_first ? (float)SDL_atof(first) : 16.0f;
+
+		if (!sky_occlusion_refresh_start_gpu(&potop->world.sky_occlusion, &potop->world.terrain, &potop->world.objects, &potop->settings.render,
+			potop->world.renderer.height_texture, potop->camera.eye_position.x, potop->camera.eye_position.z, half_side > 0.0f ? half_side : 16.0f,
+			has_second ? SDL_atoi(second) : 0, SDL_strcmp(command, "sky_compare") == 0))
+		{
+			SDL_Log("%s: cannot start (no sky occlusion worked out yet, or one being worked out)", command);
+		}
+	}
+	else if (SDL_strcmp(command, "sky_bake_rays") == 0)
+	{
+		// The whole map's sky occlusion by rays on the GPU, a square after
+		// the other ("sky_bake_rays 8192": 8192 points a frame, 128 rays each;
+		// fewer: the frames go smoother and it takes longer)
+		if (!sky_occlusion_refresh_whole(&potop->world.sky_occlusion, &potop->world.terrain, &potop->world.objects, &potop->settings.render,
+			potop->world.renderer.height_texture, has_first ? SDL_atoi(first) : 0))
+		{
+			SDL_Log("sky_bake_rays: cannot start (no sky occlusion worked out yet, or one being worked out)");
+		}
+	}
+	else if (SDL_strcmp(command, "sky_refresh_stop") == 0)
+	{
+		// What is being worked out again given up (the whole map: the
+		// squares done stay)
+		sky_occlusion_refresh_stop(&potop->world.sky_occlusion);
+	}
 	else if (SDL_strcmp(command, "sky_probe") == 0)
 	{
 		// What the sky's occlusion's rays do at the object looked at, just

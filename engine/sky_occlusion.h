@@ -182,6 +182,21 @@ bool sky_occlusion_upload(sky_occlusion_t *occlusion, int map_size, int ground_s
 // (sky_occlusion_between_frames), a second or so later
 bool sky_occlusion_refresh_start(sky_occlusion_t *occlusion, const terrain_t *terrain, const objects_t *objects,
 	const render_settings_t *settings, float x, float z, float half_side_meters);
+// The same, the rays on the GPU (sky_rays.comp; what to ask of them and
+// what to make of what comes stays the thread's): a few points each frame,
+// between frames, so that the frames go on (points_a_frame, 128 rays each;
+// 0: 16384). height_texture: the terrain's points' heights (the terrain
+// renderer's), which must stay until it is done or stopped. compare: once
+// done the same is worked out on the CPU and how the two differ told in the
+// log (the GPU's is what is taken)
+bool sky_occlusion_refresh_start_gpu(sky_occlusion_t *occlusion, const terrain_t *terrain, const objects_t *objects,
+	const render_settings_t *settings, SDL_GPUTexture *height_texture, float x, float z, float half_side_meters, int points_a_frame, bool compare);
+// The whole map so, a square of 256 m after the other, each taken as it is
+// done (objects and settings must stay until the end: the world's, the
+// settings' own). Told in the log as it goes; sky_occlusion_refresh_stop
+// gives it up (the squares done stay)
+bool sky_occlusion_refresh_whole(sky_occlusion_t *occlusion, const terrain_t *terrain, const objects_t *objects,
+	const render_settings_t *settings, SDL_GPUTexture *height_texture, int points_a_frame);
 // For looking into what the rays do at one place: the ground's texel point
 // is in, and point itself, each worked out here and now with everything
 // told in the log (what a ray straight up goes through, how many rays each

@@ -1,0 +1,498 @@
+#version 450
+#extension GL_GOOGLE_include_directive : require
+#include "common.glsl"
+
+// The sky's occlusion by rays, on the GPU (sky_rays_gpu.h): what
+// sky_occlusion_refresh.c's point_light does on the CPU, for the whole map
+// at once. One invocation is one point (a query: where, facing which way,
+// and the object it is buried in, if any): a ray to each of the sky's
+// directions, through the objects round it (their trees of boxes,
+// mesh_bvh.h, as the CPU walks them: a solid triangle stops the light, a
+// leaf's card lets some of it through, coloured) and then, if it got
+// through, marched over the terrain's heights. What comes of it: the
+// light that gets through, red, green and blue, each ray's by how it faces
+// the point's surface; the sum of how the rays face (the light over it is
+// the share of the sky's); and the colours of what stopped the rays that
+// did not get through, summed the same way (what they send back).
+//
+// Everything is as the CPU's, to the order the objects and their
+// triangles are gone through in, so that the two can be told apart by
+// numbers (the console's sky_compare). One thing is done another way: an
+// object lies in several of the grid's cells, and the CPU remembers which
+// it has looked at for this ray; here an object is looked at in the first
+// of its cells the ray comes to (the cell before on the ray's way is not
+// one of its own).
+
+layout(local_size_x = 64) in;
+
+layout(set = TEXTURE_SET, binding = 0) uniform sampler2D height_texture;   // R32F, meters: the terrain's points
+
+// The models' trees: two vec4 a node (its box's least corner and
+// first_index, its greatest and triangle_count: mesh_bvh_node_t)
+layout(std430, set = READONLY_SET, binding = 1) readonly buffer node_buffer { vec4 node_words[]; };
+// Their triangles in the trees' order (a leaf's together): the three
+// corners' vertices and the triangle's number (as in the model's indices:
+// what tells a solid one from a leaf's)
+layout(std430, set = READONLY_SET, binding = 2) readonly buffer triangle_buffer { uvec4 triangle_words[]; };
+// Their vertices: x, y, z
+layout(std430, set = READONLY_SET, binding = 3) readonly buffer position_buffer { float positions[]; };
+// The models, MODEL_WORDS words each (sky_rays_pack.h), then their ranges of
+// triangles, RANGE_WORDS words each: a model's veils first (what light a
+// leaf's card lets through), then its faces (the colour a solid material
+// sends back). One list for both: SDL gives a stage eight such buffers
+layout(std430, set = READONLY_SET, binding = 4) readonly buffer model_buffer { uint model_words[]; };
+// An object: four vec4 (sky_rays_pack.h)
+layout(std430, set = READONLY_SET, binding = 5) readonly buffer object_buffer { vec4 object_words[]; };
+// The grid: each cell's first item (and one more: the end of the last),
+// then the items (objects)
+layout(std430, set = READONLY_SET, binding = 6) readonly buffer grid_buffer { uint grid_words[]; };
+// The points: two vec4 (where, the object it is buried in or -1; the way
+// its surface faces)
+layout(std430, set = READONLY_SET, binding = 7) readonly buffer query_buffer { vec4 query_words[]; };
+// The sky's directions (towards it, unit)
+layout(std430, set = READONLY_SET, binding = 8) readonly buffer direction_buffer { vec4 directions[]; };
+
+// What comes of each point: two vec4 (the light seen and the sum of the
+// rays' facing; what is sent back)
+layout(std430, set = READWRITE_SET, binding = 0) buffer result_buffer { vec4 result_words[]; };
+
+layout(std140, set = UNIFORM_SET, binding = 0) uniform rays_block
+{
+	int first_query;                   // this dispatch's first point
+	int query_count;                   // and how many (the rest of the last group does nothing)
+	int direction_count;
+	int grid_columns;
+	int grid_rows;
+	int grid_items;                    // where the items begin in grid_words (the cells' count plus one)
+	int map_size;                      // the terrain's points a side
+	int padding_0;
+	float grid_x;                      // the grid's corner (meters)
+	float grid_z;
+	float grid_cell;                   // a cell's side (meters)
+	float ray_meters;                  // how far a ray goes through the objects
+	float cell_size;                   // the terrain's (meters)
+	float highest;                     // its highest point (meters): a ray above it is out
+	float terrain_step_cells;          // the march's first step, in cells
+	float terrain_step_growth;         // and how much of the way so far each next one is
+	vec4 plain_colour;                 // what the land sends back (linear)
+};
+
+const uint MODEL_WORDS = 12u;
+const uint RANGE_WORDS = 6u;
+const uint NONE = 0xffffffffu;
+const float LIGHT_GONE = 0.004;
+
+// v turned back by the quaternion q (into an object's own space)
+vec3 turn_back(vec4 q, vec3 v)
+{
+	vec3 axis = -q.xyz;
+	vec3 cross_1 = 2.0 * cross(axis, v);
+	vec3 cross_2 = cross(axis, cross_1);
+
+	return v + cross_1 * q.w + cross_2;
+}
+
+// Where along the ray it enters a node's box (0 if it starts inside),
+// below 0 if it misses it before far (mesh_bvh.c's node_entry)
+float node_entry(vec3 minimum, vec3 maximum, vec3 origin, vec3 inverse, bvec3 parallel, float far)
+{
+	float near = 0.0;
+
+	for (int axis = 0; axis < 3; axis++)
+	{
+		if (parallel[axis])
+		{
+			if (origin[axis] < minimum[axis] || origin[axis] > maximum[axis])
+			{
+				return -1.0;
+			}
+			continue;
+		}
+		float t1 = (minimum[axis] - origin[axis]) * inverse[axis];
+		float t2 = (maximum[axis] - origin[axis]) * inverse[axis];
+
+		near = max(near, min(t1, t2));
+		far = min(far, max(t1, t2));
+		if (near > far)
+		{
+			return -1.0;
+		}
+	}
+	return near;
+}
+
+// Where along the ray it meets the triangle, below 0 if it does not
+// before far (mesh_bvh.c's ray_triangle)
+float ray_triangle(vec3 a, vec3 b, vec3 c, vec3 origin, vec3 direction, float far)
+{
+	vec3 edge_1 = b - a;
+	vec3 edge_2 = c - a;
+	vec3 p = cross(direction, edge_2);
+	float determinant = dot(edge_1, p);
+
+	if (abs(determinant) < 1e-12)
+	{
+		return -1.0;
+	}
+	float inverse = 1.0 / determinant;
+	vec3 to_origin = origin - a;
+	float u = dot(to_origin, p) * inverse;
+
+	if (u < 0.0 || u > 1.0)
+	{
+		return -1.0;
+	}
+	vec3 q = cross(to_origin, edge_1);
+	float v = dot(direction, q) * inverse;
+
+	if (v < 0.0 || u + v > 1.0)
+	{
+		return -1.0;
+	}
+	float t = dot(edge_2, q) * inverse;
+
+	return t > 0.0 && t < far ? t : -1.0;
+}
+
+vec3 vertex_at(uint vertex_first, uint vertex)
+{
+	uint at = (vertex_first + vertex) * 3u;
+
+	return vec3(positions[at], positions[at + 1u], positions[at + 2u]);
+}
+
+// What is left of the light along the ray past a model (mesh_bvh.c's
+// mesh_bvh_ray_light): 0 it gets through (light multiplied by what its
+// veils let pass), 1 a solid triangle stops it (stopped: its number), 2
+// next to none is left. skipped: the triangles numbered under it are not
+// there
+int model_light(uint model, vec3 origin, vec3 direction, float far, uint skipped, inout vec3 light, out uint stopped)
+{
+	uint base = model * MODEL_WORDS;
+	uint node_first = model_words[base];
+	uint triangle_first = model_words[base + 1u];
+	uint vertex_first = model_words[base + 2u];
+	uint node_count = model_words[base + 3u];
+	uint solid_triangles = model_words[base + 4u];
+	uint range_first = model_words[base + 5u];
+	uint veil_count = model_words[base + 6u];
+	bvec3 parallel = lessThan(abs(direction), vec3(1e-9));
+	vec3 inverse = mix(1.0 / direction, vec3(0.0), parallel);
+	uint at = 0u;
+
+	stopped = NONE;
+	while (at < node_count)
+	{
+		vec4 low = node_words[(node_first + at) * 2u];
+		vec4 high = node_words[(node_first + at) * 2u + 1u];
+		uint first_index = floatBitsToUint(low.w);
+		uint triangle_count = floatBitsToUint(high.w);
+
+		if (node_entry(low.xyz, high.xyz, origin, inverse, parallel, far) < 0.0)
+		{
+			at = triangle_count > 0u ? at + 1u : first_index;
+			continue;
+		}
+		for (uint i = 0u; i < triangle_count; i++)
+		{
+			uvec4 corners = triangle_words[triangle_first + first_index + i];
+			uint triangle = corners.w;
+
+			if (triangle < skipped)
+			{
+				continue;
+			}
+			if (ray_triangle(vertex_at(vertex_first, corners.x), vertex_at(vertex_first, corners.y), vertex_at(vertex_first, corners.z),
+				origin, direction, far) < 0.0)
+			{
+				continue;
+			}
+			if (triangle < solid_triangles)
+			{
+				stopped = triangle;
+				return 1;
+			}
+			// (in no veil: all of it is stopped)
+			vec3 passes = vec3(0.0);
+
+			for (uint veil = 0u; veil < veil_count; veil++)
+			{
+				uint range = range_first + veil * RANGE_WORDS;
+				uint first = model_words[range];
+
+				if (triangle >= first && triangle - first < model_words[range + 1u])
+				{
+					passes = vec3(uintBitsToFloat(model_words[range + 2u]), uintBitsToFloat(model_words[range + 3u]),
+						uintBitsToFloat(model_words[range + 4u]));
+					break;
+				}
+			}
+			light *= passes;
+			if (max(light.r, max(light.g, light.b)) < LIGHT_GONE)
+			{
+				return 2;
+			}
+		}
+		at++;
+	}
+	return 0;
+}
+
+// The nearest of a model's triangles numbered under limit the ray meets
+// before far (mesh_bvh.c's mesh_bvh_ray): its number, NONE if none
+uint model_nearest(uint model, vec3 origin, vec3 direction, float far, uint limit)
+{
+	uint base = model * MODEL_WORDS;
+	uint node_first = model_words[base];
+	uint triangle_first = model_words[base + 1u];
+	uint vertex_first = model_words[base + 2u];
+	uint node_count = model_words[base + 3u];
+	bvec3 parallel = lessThan(abs(direction), vec3(1e-9));
+	vec3 inverse = mix(1.0 / direction, vec3(0.0), parallel);
+	float nearest = far;
+	uint nearest_triangle = NONE;
+	uint at = 0u;
+
+	while (at < node_count)
+	{
+		vec4 low = node_words[(node_first + at) * 2u];
+		vec4 high = node_words[(node_first + at) * 2u + 1u];
+		uint first_index = floatBitsToUint(low.w);
+		uint triangle_count = floatBitsToUint(high.w);
+
+		if (node_entry(low.xyz, high.xyz, origin, inverse, parallel, nearest) < 0.0)
+		{
+			at = triangle_count > 0u ? at + 1u : first_index;
+			continue;
+		}
+		for (uint i = 0u; i < triangle_count; i++)
+		{
+			uvec4 corners = triangle_words[triangle_first + first_index + i];
+
+			if (corners.w >= limit)
+			{
+				continue;
+			}
+			float t = ray_triangle(vertex_at(vertex_first, corners.x), vertex_at(vertex_first, corners.y), vertex_at(vertex_first, corners.z),
+				origin, direction, nearest);
+
+			if (t >= 0.0)
+			{
+				nearest = t;
+				nearest_triangle = corners.w;
+			}
+		}
+		at++;
+	}
+	return nearest_triangle;
+}
+
+// The colour a model's solid triangle sends back: its material's, or the
+// model's own mean if it is of none known
+vec3 face_colour(uint model, uint triangle)
+{
+	uint base = model * MODEL_WORDS;
+	uint range_first = model_words[base + 5u] + model_words[base + 6u] * RANGE_WORDS;
+	uint face_count = model_words[base + 7u];
+
+	for (uint face = 0u; face < face_count; face++)
+	{
+		uint range = range_first + face * RANGE_WORDS;
+		uint first = model_words[range];
+
+		if (triangle >= first && triangle - first < model_words[range + 1u])
+		{
+			return vec3(uintBitsToFloat(model_words[range + 2u]), uintBitsToFloat(model_words[range + 3u]),
+				uintBitsToFloat(model_words[range + 4u]));
+		}
+	}
+	return vec3(uintBitsToFloat(model_words[base + 8u]), uintBitsToFloat(model_words[base + 9u]), uintBitsToFloat(model_words[base + 10u]));
+}
+
+// What is left of the light along a ray through the objects near
+// (sky_occlusion_refresh.c's objects_light): true if it gets through; else
+// stopper is the colour of the solid thing that stopped it (black if it
+// was leaves that left next to none). own: the object the point is buried
+// in (-1: none), whose solid triangles are not there for it
+bool objects_light(vec3 origin, vec3 direction, int own, inout vec3 light, out vec3 stopper)
+{
+	float far = ray_meters;
+	float cell_x_at = (origin.x - grid_x) / grid_cell;
+	float cell_z_at = (origin.z - grid_z) / grid_cell;
+	int cell_x = int(floor(cell_x_at));
+	int cell_z = int(floor(cell_z_at));
+	int step_x = direction.x > 0.0 ? 1 : -1;
+	int step_z = direction.z > 0.0 ? 1 : -1;
+	// (how far along the ray the next cell's edge is each way, and from one
+	// edge to the next)
+	float span_x = abs(direction.x) > 1e-6 ? grid_cell / abs(direction.x) : 1e30;
+	float span_z = abs(direction.z) > 1e-6 ? grid_cell / abs(direction.z) : 1e30;
+	float next_x = span_x < 1e29 ? (direction.x > 0.0 ? float(cell_x + 1) - cell_x_at : cell_x_at - float(cell_x)) * span_x : 1e30;
+	float next_z = span_z < 1e29 ? (direction.z > 0.0 ? float(cell_z + 1) - cell_z_at : cell_z_at - float(cell_z)) * span_z : 1e30;
+	// (the cell the ray was in before this one: none yet)
+	int before_x = -1;
+	int before_z = -1;
+
+	stopper = vec3(0.0);
+	while (cell_x >= 0 && cell_z >= 0 && cell_x < grid_columns && cell_z < grid_rows)
+	{
+		uint cell = uint(cell_z * grid_columns + cell_x);
+		uint item_end = grid_words[cell + 1u];
+
+		for (uint i = grid_words[cell]; i < item_end; i++)
+		{
+			uint item = grid_words[uint(grid_items) + i];
+			vec4 place = object_words[item * 4u];
+			vec4 rotation = object_words[item * 4u + 1u];
+			vec4 middle = object_words[item * 4u + 2u];
+			vec4 more = object_words[item * 4u + 3u];
+			uint model = floatBitsToUint(more.x);
+			uint cells_least = floatBitsToUint(more.y);
+			uint cells_most = floatBitsToUint(more.z);
+
+			// (looked at in the first of its cells the ray comes to)
+			if (before_x >= int(cells_least & 0xffffu) && before_x <= int(cells_most & 0xffffu)
+				&& before_z >= int(cells_least >> 16) && before_z <= int(cells_most >> 16))
+			{
+				continue;
+			}
+			vec3 to_middle = middle.xyz - origin;
+			float along = dot(to_middle, direction);
+
+			if (along < -middle.w || along - middle.w > far || dot(to_middle, to_middle) - along * along > middle.w * middle.w)
+			{
+				continue;
+			}
+			// (in the object's own space the ray keeps its unit: meters of
+			// the world, both divided by the scale)
+			vec3 local_origin = turn_back(rotation, origin - place.xyz) * place.w;
+			vec3 local_direction = turn_back(rotation, direction) * place.w;
+			uint solid_triangles = model_words[model * MODEL_WORDS + 4u];
+			uint stopped;
+			int result = model_light(model, local_origin, local_direction, far, int(item) == own ? solid_triangles : 0u, light, stopped);
+
+			if (result != 0)
+			{
+				if (result == 1)
+				{
+					// (the one found is any on the ray's way; what is sent
+					// back is the nearest's)
+					uint nearest = model_nearest(model, local_origin, local_direction, far, solid_triangles);
+
+					stopper = face_colour(model, nearest != NONE ? nearest : stopped);
+				}
+				return false;
+			}
+		}
+		if (min(next_x, next_z) > far)
+		{
+			break;
+		}
+		before_x = cell_x;
+		before_z = cell_z;
+		if (next_x < next_z)
+		{
+			cell_x += step_x;
+			next_x += span_x;
+		}
+		else
+		{
+			cell_z += step_z;
+			next_z += span_z;
+		}
+	}
+	return true;
+}
+
+// The terrain's height at a point (terrain.c's terrain_sample_height_meters:
+// between its four points)
+float terrain_height(float world_x, float world_z)
+{
+	float most = float(map_size - 1);
+	float at_x = clamp(world_x / cell_size, 0.0, most);
+	float at_z = clamp(world_z / cell_size, 0.0, most);
+	ivec2 cell = ivec2(int(at_x), int(at_z));
+	ivec2 next = min(cell + 1, ivec2(map_size - 1));
+	float fraction_x = at_x - float(cell.x);
+	float fraction_z = at_z - float(cell.y);
+	float height_00 = texelFetch(height_texture, cell, 0).r;
+	float height_10 = texelFetch(height_texture, ivec2(next.x, cell.y), 0).r;
+	float height_01 = texelFetch(height_texture, ivec2(cell.x, next.y), 0).r;
+	float height_11 = texelFetch(height_texture, next, 0).r;
+
+	return mix(mix(height_00, height_10, fraction_x), mix(height_01, height_11, fraction_x), fraction_z);
+}
+
+// Whether the land itself is in the ray's way (sky_occlusion_refresh.c's
+// terrain_blocks): marched over its heights, each step longer
+bool terrain_blocks(vec3 origin, vec3 direction)
+{
+	float extent = float(map_size) * cell_size;
+	float first_step = terrain_step_cells * cell_size;
+	float distance = first_step;
+
+	// (the steps grow by a share of the way: a few hundred reach across any map)
+	for (int steps = 0; steps < 4096; steps++)
+	{
+		vec3 point = origin + direction * distance;
+
+		if (point.y > highest || point.x < 0.0 || point.z < 0.0 || point.x > extent || point.z > extent)
+		{
+			return false;
+		}
+		if (point.y < terrain_height(point.x, point.z))
+		{
+			return true;
+		}
+		distance += max(first_step, distance * terrain_step_growth);
+	}
+	return false;
+}
+
+void main()
+{
+	int local = int(gl_GlobalInvocationID.x);
+
+	if (local >= query_count)
+	{
+		return;
+	}
+	uint query = uint(first_query + local);
+	vec4 where = query_words[query * 2u];
+	vec3 origin = where.xyz;
+	int own = floatBitsToInt(where.w);
+	vec3 normal = query_words[query * 2u + 1u].xyz;
+	vec3 seen = vec3(0.0);
+	vec3 back = vec3(0.0);
+	float all = 0.0;
+
+	for (int d = 0; d < direction_count; d++)
+	{
+		vec3 direction = directions[d].xyz;
+		float facing = dot(normal, direction);
+
+		if (facing <= 0.0)
+		{
+			continue;
+		}
+		all += facing;
+		vec3 light = vec3(1.0);
+		vec3 stopper;
+
+		if (!objects_light(origin, direction, own, light, stopper))
+		{
+			back += facing * stopper;
+		}
+		else if (terrain_blocks(origin, direction))
+		{
+			// (the land itself, seen through what leaves are in the way)
+			back += facing * light * plain_colour.rgb;
+		}
+		else
+		{
+			seen += facing * light;
+		}
+	}
+	result_words[query * 2u] = vec4(seen, all);
+	result_words[query * 2u + 1u] = vec4(back, 0.0);
+}

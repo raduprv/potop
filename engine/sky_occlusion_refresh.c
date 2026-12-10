@@ -6,7 +6,10 @@
 
 #include <SDL3/SDL.h>
 
+#include "gpu.h"
 #include "mesh_bvh.h"
+#include "sky_rays_gpu.h"
+#include "sky_rays_pack.h"
 
 // The largest square (half its side, meters): past it the whole is baked
 #define REFRESH_LARGEST_HALF_SIDE_METERS 128.0f
@@ -43,6 +46,13 @@ static const float REFRESH_PLAIN_COLOUR[3] = { 0.34f, 0.30f, 0.24f };
 // is than the way gone so far (a far ridge is found a little late or early)
 #define REFRESH_TERRAIN_STEP_CELLS 0.5f
 #define REFRESH_TERRAIN_STEP_GROWTH 0.04f
+// On the GPU: how many points a frame if none is told (128 rays each), and
+// the least and the most that may be
+#define REFRESH_GPU_POINTS_A_FRAME 16384
+#define REFRESH_GPU_LEAST_POINTS 256
+#define REFRESH_GPU_MOST_POINTS (1 << 20)
+// The whole map: so many of its squares between two lines in the log
+#define REFRESH_WHOLE_TOLD_EVERY 8
 
 enum
 {
@@ -56,6 +66,7 @@ enum
 typedef struct
 {
 	const float *positions;
+	int vertex_count;
 	const uint32_t *indices;
 	mesh_bvh_t bvh;
 	const char *name;              // its model's (the probe's telling only: the models' own memory)
@@ -132,9 +143,45 @@ struct sky_occlusion_refresh
 	uint8_t *layers;               // layer_width x layer_height, four bytes each
 	uint32_t *cell_sums;           // the cells' new sums ((map_size + 1) squared)
 	float highest;                 // the terrain's highest point (m)
+	bool highest_known;
 	double seconds;
 	float middle_x;
 	float middle_z;
+	// The rays on the GPU (sky_rays_gpu.h): the thread still says which
+	// points and what to make of them, but asks their light of the frames'
+	// thread, a list at a time (asked: 1 while it waits for one), which
+	// works it out a few points each frame (sky_occlusion_refresh_take)
+	bool on_gpu;
+	bool compare;                  // and then the same on the CPU, the two told apart in the log
+	bool quiet;                    // one of the whole map's squares: not told in the log each
+	int points_a_frame;
+	SDL_GPUTexture *height_texture;
+	sky_rays_gpu_t rays;
+	SDL_Semaphore *answered;
+	SDL_AtomicInt asked;
+	const float *ask_queries;
+	int ask_count;
+	float *ask_results;
+	bool ask_started;
+	bool ask_failed;
+	bool gpu_failed;               // it could not be done on the GPU: nothing to take
+	bool scene_up;
+	// (the scene as the shader reads it, made by the thread)
+	sky_rays_geometry_t geometry;
+	uint32_t *model_words;
+	size_t model_word_count;
+	float *object_words;
+	uint32_t *grid_words;
+	size_t grid_word_count;
+	int gpu_points;                // how many points were asked of it, all lists
+	// The whole map, a square after the other (whole_count: 0 if not)
+	const objects_t *whole_objects;
+	const render_settings_t *whole_settings;
+	int whole_side;                // squares a side
+	int whole_next;
+	int whole_count;
+	uint64_t whole_start;
+	double whole_points;
 };
 
 // v turned back by the quaternion q (x, y, z, w): into the object's own space
@@ -168,6 +215,15 @@ static void free_work(struct sky_occlusion_refresh *refresh)
 	SDL_free(refresh->ground_risen);
 	SDL_free(refresh->layers);
 	SDL_free(refresh->cell_sums);
+	sky_rays_geometry_free(&refresh->geometry);
+	SDL_free(refresh->model_words);
+	SDL_free(refresh->object_words);
+	SDL_free(refresh->grid_words);
+	refresh->model_words = NULL;
+	refresh->object_words = NULL;
+	refresh->grid_words = NULL;
+	refresh->model_word_count = 0;
+	refresh->grid_word_count = 0;
 	refresh->objects = NULL;
 	refresh->grid_first = NULL;
 	refresh->grid_items = NULL;
@@ -584,72 +640,95 @@ static float risen_point_light(const struct sky_occlusion_refresh *refresh, vec3
 	return all;
 }
 
-// One row of the ground's texels
-static void ground_row(struct sky_occlusion_refresh *refresh, int row, int *looked, int *ray)
+// Where a texel of the ground is (row, column of the part) and how the land
+// faces there
+static void ground_point(const struct sky_occlusion_refresh *refresh, int row, int column, vec3_t *point, vec3_t *normal)
 {
 	float cells_per_texel = (float)refresh->map_size / (float)refresh->ground_size;
 	float cell = refresh->cell_size;
 	// (where the texel is, in cells: as the bake's accumulate shader has it)
-	float cells_z = ((float)(refresh->ground_y + row) + 0.5f) * cells_per_texel - 0.5f;
+	float x = (((float)(refresh->ground_x + column) + 0.5f) * cells_per_texel - 0.5f) * cell;
+	float z = (((float)(refresh->ground_y + row) + 0.5f) * cells_per_texel - 0.5f) * cell;
 
+	*point = vec3_make(x, terrain_sample_height_meters(refresh->terrain, x, z), z);
+	*normal = vec3_normalize(vec3_make(
+		terrain_sample_height_meters(refresh->terrain, x - cell, z) - terrain_sample_height_meters(refresh->terrain, x + cell, z), 2.0f * cell,
+		terrain_sample_height_meters(refresh->terrain, x, z - cell) - terrain_sample_height_meters(refresh->terrain, x, z + cell)));
+}
+
+// A texel of the ground set: the light that comes to it (seen, of all), and
+// whether it is not its own as it lies (risen_point_light)
+static void put_ground(struct sky_occlusion_refresh *refresh, int row, int column, const float seen[3], float all, bool risen)
+{
+	size_t texel = (size_t)row * (size_t)refresh->ground_width + (size_t)column;
+	// (how much comes, as the most of the three; and its colour beside)
+	float most = SDL_max(seen[0], SDL_max(seen[1], seen[2]));
+
+	if (refresh->ground_risen != NULL)
+	{
+		refresh->ground_risen[texel] = risen ? 1 : 0;
+	}
+	refresh->ground[texel] = (uint8_t)(SDL_clamp(all > 1e-4f ? most / all : 1.0f, 0.0f, 1.0f) * 255.0f + 0.5f);
+	for (int k = 0; k < 3; k++)
+	{
+		refresh->ground_tint[texel * 3 + (size_t)k] = (uint8_t)(SDL_clamp(most > 1e-6f ? seen[k] / most : 1.0f, 0.0f, 1.0f) * 255.0f + 0.5f);
+	}
+}
+
+// One row of the ground's texels
+static void ground_row(struct sky_occlusion_refresh *refresh, int row, int *looked, int *ray)
+{
 	for (int column = 0; column < refresh->ground_width; column++)
 	{
-		float cells_x = ((float)(refresh->ground_x + column) + 0.5f) * cells_per_texel - 0.5f;
-		float x = cells_x * cell;
-		float z = cells_z * cell;
-		float height = terrain_sample_height_meters(refresh->terrain, x, z);
-		vec3_t normal = vec3_normalize(vec3_make(
-			terrain_sample_height_meters(refresh->terrain, x - cell, z) - terrain_sample_height_meters(refresh->terrain, x + cell, z), 2.0f * cell,
-			terrain_sample_height_meters(refresh->terrain, x, z - cell) - terrain_sample_height_meters(refresh->terrain, x, z + cell)));
-		vec3_t point = vec3_make(x, height, z);
+		vec3_t point;
+		vec3_t normal;
 		float seen[3];
 		float all;
-		float most;
-		size_t texel = (size_t)row * (size_t)refresh->ground_width + (size_t)column;
-
 		// (under a rock's skin: lit as the rock's top is)
 		bool risen = false;
 
+		ground_point(refresh, row, column, &point, &normal);
 		all = risen_point_light(refresh, point, normal, REFRESH_LIFT_METERS, false, looked, ray, seen, &risen);
-		if (refresh->ground_risen != NULL)
-		{
-			refresh->ground_risen[texel] = risen ? 1 : 0;
-		}
-		// (how much comes, as the most of the three; and its colour beside)
-		most = SDL_max(seen[0], SDL_max(seen[1], seen[2]));
-		refresh->ground[texel] = (uint8_t)(SDL_clamp(all > 1e-4f ? most / all : 1.0f, 0.0f, 1.0f) * 255.0f + 0.5f);
-		for (int k = 0; k < 3; k++)
-		{
-			refresh->ground_tint[texel * 3 + (size_t)k] = (uint8_t)(SDL_clamp(most > 1e-6f ? seen[k] / most : 1.0f, 0.0f, 1.0f) * 255.0f + 0.5f);
-		}
+		put_ground(refresh, row, column, seen, all, risen);
 	}
+}
+
+// Where a texel of a layer is (row, column of the part): that high above
+// the ground
+static vec3_t layer_point(const struct sky_occlusion_refresh *refresh, int row, int column, int layer)
+{
+	float texel_meters = (float)refresh->map_size * refresh->cell_size / (float)refresh->layer_size;
+	float x = ((float)(refresh->layer_x + column) + 0.5f) * texel_meters;
+	float z = ((float)(refresh->layer_y + row) + 0.5f) * texel_meters;
+	// (the ground at the nearest of the map's points, as the bake's)
+	float ground = terrain_height_meters_clamped(refresh->terrain,
+		SDL_clamp((int32_t)SDL_floorf(x / refresh->cell_size + 0.5f), 0, refresh->map_size - 1),
+		SDL_clamp((int32_t)SDL_floorf(z / refresh->cell_size + 0.5f), 0, refresh->map_size - 1));
+
+	return vec3_make(x, ground + sky_occlusion_layer_heights[layer], z);
+}
+
+static void put_layer(struct sky_occlusion_refresh *refresh, int row, int column, int layer, const float seen[3], float all)
+{
+	refresh->layers[((size_t)row * (size_t)refresh->layer_width + (size_t)column) * 4 + (size_t)layer] =
+		(uint8_t)(SDL_clamp(all > 1e-4f ? SDL_max(seen[0], SDL_max(seen[1], seen[2])) / all : 1.0f, 0.0f, 1.0f) * 255.0f + 0.5f);
 }
 
 // One row of the layers' texels: the four heights above the ground, each
 // lit as a surface facing up would be
 static void layer_row(struct sky_occlusion_refresh *refresh, int row, int *looked, int *ray)
 {
-	float texel_meters = (float)refresh->map_size * refresh->cell_size / (float)refresh->layer_size;
-	float z = ((float)(refresh->layer_y + row) + 0.5f) * texel_meters;
-
 	for (int column = 0; column < refresh->layer_width; column++)
 	{
-		float x = ((float)(refresh->layer_x + column) + 0.5f) * texel_meters;
-		// (the ground at the nearest of the map's points, as the bake's)
-		float ground = terrain_height_meters_clamped(refresh->terrain,
-			SDL_clamp((int32_t)SDL_floorf(x / refresh->cell_size + 0.5f), 0, refresh->map_size - 1),
-			SDL_clamp((int32_t)SDL_floorf(z / refresh->cell_size + 0.5f), 0, refresh->map_size - 1));
-
 		for (int layer = 0; layer < SKY_OCCLUSION_LAYERS; layer++)
 		{
-			vec3_t origin = vec3_make(x, ground + sky_occlusion_layer_heights[layer], z);
 			float seen[3];
 			float all;
 
 			// (a layer's point inside a rock or a wall: the same)
-			all = risen_point_light(refresh, origin, vec3_make(0.0f, 1.0f, 0.0f), 0.0f, true, looked, ray, seen, NULL);
-			refresh->layers[((size_t)row * (size_t)refresh->layer_width + (size_t)column) * 4 + (size_t)layer] =
-				(uint8_t)(SDL_clamp(all > 1e-4f ? SDL_max(seen[0], SDL_max(seen[1], seen[2])) / all : 1.0f, 0.0f, 1.0f) * 255.0f + 0.5f);
+			all = risen_point_light(refresh, layer_point(refresh, row, column, layer), vec3_make(0.0f, 1.0f, 0.0f), 0.0f, true, looked, ray, seen,
+				NULL);
+			put_layer(refresh, row, column, layer, seen, all);
 		}
 	}
 }
@@ -788,21 +867,11 @@ static void spread_into_closed(struct sky_occlusion_refresh *refresh)
 	SDL_free(inside_before);
 }
 
-static int SDLCALL refresh_thread(void *data)
+// Every row of the part, the rays on the CPU
+static void cpu_rows(struct sky_occlusion_refresh *refresh)
 {
-	struct sky_occlusion_refresh *refresh = data;
-	uint64_t start = SDL_GetPerformanceCounter();
 	int rows = refresh->ground_height + refresh->layer_height;
-	float highest = -1e30f;
 
-	for (int32_t y = 0; y < refresh->map_size; y++)
-	{
-		for (int32_t x = 0; x < refresh->map_size; x++)
-		{
-			highest = SDL_max(highest, terrain_height_meters_clamped(refresh->terrain, x, y));
-		}
-	}
-	refresh->highest = highest;
 	#pragma omp parallel num_threads(refresh->thread_count)
 	{
 		// (per thread: which ray last looked at each object)
@@ -827,7 +896,432 @@ static int SDLCALL refresh_thread(void *data)
 		}
 		SDL_free(looked);
 	}
-	if (SDL_GetAtomicInt(&refresh->cancel) == 0)
+}
+
+// Whether two objects are the same to a ray but for where they stand: the
+// same model's triangles, the same leaves (a model's may differ: only a
+// plant's cut out parts let light through, and that is its type's to say)
+static bool same_model(const refresh_object_t *a, const refresh_object_t *b)
+{
+	return a->bvh.nodes == b->bvh.nodes && a->positions == b->positions && a->solid_triangles == b->solid_triangles
+		&& a->veil_count == b->veil_count
+		&& (a->veil_count == 0 || SDL_memcmp(a->veils, b->veils, sizeof(mesh_bvh_veil_t) * (size_t)a->veil_count) == 0);
+}
+
+// The part's objects as sky_rays.comp reads them (sky_rays_pack.h): each
+// model's tree once, the objects, the grid. False if out of memory
+static bool pack_scene(struct sky_occlusion_refresh *refresh)
+{
+	int cells = refresh->grid_columns * refresh->grid_rows;
+	int *model_of = SDL_malloc(sizeof(int) * (size_t)SDL_max(refresh->object_count, 1));
+	int *firsts = SDL_malloc(sizeof(int) * (size_t)SDL_max(refresh->object_count, 1));
+	int model_count = 0;
+	size_t range_count = 0;
+	uint32_t range_word;
+	bool ok = model_of != NULL && firsts != NULL;
+
+	// (the models: by the first object of each)
+	for (int i = 0; ok && i < refresh->object_count; i++)
+	{
+		int model = -1;
+
+		for (int m = 0; m < model_count && model < 0; m++)
+		{
+			if (same_model(&refresh->objects[firsts[m]], &refresh->objects[i]))
+			{
+				model = m;
+			}
+		}
+		if (model < 0)
+		{
+			model = model_count;
+			firsts[model_count++] = i;
+			range_count += (size_t)(refresh->objects[i].veil_count + refresh->objects[i].face_count);
+		}
+		model_of[i] = model;
+	}
+	refresh->model_word_count = (size_t)model_count * SKY_RAYS_MODEL_WORDS + range_count * SKY_RAYS_RANGE_WORDS;
+	refresh->grid_word_count = (size_t)cells + 1 + (size_t)refresh->grid_first[cells];
+	refresh->model_words = SDL_calloc(SDL_max(refresh->model_word_count, 1), sizeof(uint32_t));
+	refresh->object_words = SDL_calloc((size_t)SDL_max(refresh->object_count, 1) * SKY_RAYS_OBJECT_FLOATS, sizeof(float));
+	refresh->grid_words = SDL_malloc(sizeof(uint32_t) * refresh->grid_word_count);
+	ok = ok && refresh->model_words != NULL && refresh->object_words != NULL && refresh->grid_words != NULL;
+	// (the ranges come after all the models, in the same list)
+	range_word = (uint32_t)model_count * SKY_RAYS_MODEL_WORDS;
+	for (int m = 0; ok && m < model_count; m++)
+	{
+		const refresh_object_t *object = &refresh->objects[firsts[m]];
+		sky_rays_tree_t tree;
+
+		ok = sky_rays_geometry_add(&refresh->geometry, &object->bvh, object->positions, object->vertex_count, object->indices, &tree);
+		if (!ok)
+		{
+			break;
+		}
+		sky_rays_pack_model(&refresh->model_words[(size_t)m * SKY_RAYS_MODEL_WORDS], &tree, object->solid_triangles, range_word,
+			(uint32_t)object->veil_count, (uint32_t)object->face_count, object->mean_colour);
+		for (int v = 0; v < object->veil_count; v++, range_word += SKY_RAYS_RANGE_WORDS)
+		{
+			sky_rays_pack_range(&refresh->model_words[range_word], object->veils[v].first_triangle, object->veils[v].triangle_count,
+				object->veils[v].passes);
+		}
+		for (int f = 0; f < object->face_count; f++, range_word += SKY_RAYS_RANGE_WORDS)
+		{
+			sky_rays_pack_range(&refresh->model_words[range_word], object->faces[f].first_triangle, object->faces[f].triangle_count,
+				object->faces[f].colour);
+		}
+	}
+	for (int i = 0; ok && i < refresh->object_count; i++)
+	{
+		const refresh_object_t *object = &refresh->objects[i];
+
+		sky_rays_pack_object(&refresh->object_words[(size_t)i * SKY_RAYS_OBJECT_FLOATS], object->place, object->inverse_scale, object->rotation,
+			object->middle, object->radius, (uint32_t)model_of[i], refresh->grid_x, refresh->grid_z, REFRESH_GRID_CELL_METERS, refresh->grid_columns,
+			refresh->grid_rows);
+	}
+	for (int c = 0; ok && c <= cells; c++)
+	{
+		refresh->grid_words[c] = (uint32_t)refresh->grid_first[c];
+	}
+	for (int i = 0; ok && i < refresh->grid_first[cells]; i++)
+	{
+		refresh->grid_words[(size_t)cells + 1 + (size_t)i] = (uint32_t)refresh->grid_items[i];
+	}
+	SDL_free(model_of);
+	SDL_free(firsts);
+	return ok;
+}
+
+// One list of points asked of the GPU (queries: SKY_RAYS_QUERY_FLOATS
+// floats each) and waited for (results: SKY_RAYS_RESULT_FLOATS each; what
+// point_light gives). False if given up meanwhile or it could not be done
+static bool ask_gpu(struct sky_occlusion_refresh *refresh, const float *queries, int count, float *results)
+{
+	if (count <= 0)
+	{
+		return true;
+	}
+	refresh->ask_queries = queries;
+	refresh->ask_count = count;
+	refresh->ask_results = results;
+	refresh->ask_failed = false;
+	refresh->gpu_points += count;
+	SDL_SetAtomicInt(&refresh->asked, 1);
+	while (!SDL_WaitSemaphoreTimeout(refresh->answered, 20))
+	{
+		if (SDL_GetAtomicInt(&refresh->cancel) != 0)
+		{
+			return false;
+		}
+	}
+	return !refresh->ask_failed;
+}
+
+// How much of the sky's light a point gets, of what point_light gave
+static float light_share(const float *result)
+{
+	float all = result[3];
+
+	return all > 1e-4f ? SDL_max(result[0], SDL_max(result[1], result[2])) / all : 1.0f;
+}
+
+// Every point of the part, the rays on the GPU: what cpu_rows does, but a
+// list of points at a time. First each point as it lies and, if it is
+// under a solid thing's skin, where it comes out (risen_point_light); then
+// again, without the thing, those found buried in one (open_point_light);
+// then what comes of them put together as those two do. False if given up
+// or it could not be done
+static bool gpu_work(struct sky_occlusion_refresh *refresh)
+{
+	int ground_points = refresh->ground_width * refresh->ground_height;
+	int layer_row_points = refresh->layer_width * SKY_OCCLUSION_LAYERS;
+	int points = ground_points + refresh->layer_height * layer_row_points;
+	int rows = refresh->ground_height + refresh->layer_height;
+	// (a point's own query is numbered as the point; those risen come after)
+	float *queries = SDL_malloc(sizeof(float) * SKY_RAYS_QUERY_FLOATS * 2 * (size_t)points);
+	float *results = SDL_malloc(sizeof(float) * SKY_RAYS_RESULT_FLOATS * 2 * (size_t)points);
+	float *risen_words = SDL_malloc(sizeof(float) * SKY_RAYS_QUERY_FLOATS * (size_t)points);
+	int *risen_query = SDL_malloc(sizeof(int) * (size_t)points);
+	int *buried = SDL_malloc(sizeof(int) * 2 * (size_t)points);
+	uint8_t *freed = SDL_calloc(2 * (size_t)points, 1);
+	float *again_queries = NULL;
+	float *again_results = NULL;
+	int count = points;
+	int again_count = 0;
+	bool ok = queries != NULL && results != NULL && risen_words != NULL && risen_query != NULL && buried != NULL && freed != NULL;
+
+	// The points, and where those under a skin come out
+	if (ok)
+	{
+		#pragma omp parallel for schedule(dynamic, 4) num_threads(refresh->thread_count)
+		for (int row = 0; row < rows; row++)
+		{
+			bool ground = row < refresh->ground_height;
+			int row_points = ground ? refresh->ground_width : layer_row_points;
+			int first = ground ? row * refresh->ground_width : ground_points + (row - refresh->ground_height) * layer_row_points;
+
+			for (int k = 0; k < row_points; k++)
+			{
+				int p = first + k;
+				vec3_t point;
+				vec3_t normal = vec3_make(0.0f, 1.0f, 0.0f);
+				vec3_t origin;
+				vec3_t risen;
+				vec3_t risen_normal;
+
+				if (ground)
+				{
+					ground_point(refresh, row, k, &point, &normal);
+					origin = vec3_add(point, vec3_scale(normal, REFRESH_LIFT_METERS));
+				}
+				else
+				{
+					point = layer_point(refresh, row - refresh->ground_height, k / SKY_OCCLUSION_LAYERS, k % SKY_OCCLUSION_LAYERS);
+					origin = point;
+				}
+				sky_rays_pack_query(&queries[(size_t)p * SKY_RAYS_QUERY_FLOATS], &origin.x, -1, &normal.x);
+				risen = point;
+				risen_normal = normal;
+				risen_query[p] = -1;
+				if (rise_out(refresh, &risen, &risen_normal))
+				{
+					// (the ground's faces as the surface there; a layer's, up)
+					vec3_t facing = ground ? risen_normal : normal;
+
+					origin = vec3_add(risen, vec3_scale(facing, REFRESH_LIFT_METERS));
+					sky_rays_pack_query(&risen_words[(size_t)p * SKY_RAYS_QUERY_FLOATS], &origin.x, -1, &facing.x);
+					risen_query[p] = 0;
+				}
+			}
+		}
+		for (int p = 0; p < points; p++)
+		{
+			if (risen_query[p] == 0)
+			{
+				SDL_memcpy(&queries[(size_t)count * SKY_RAYS_QUERY_FLOATS], &risen_words[(size_t)p * SKY_RAYS_QUERY_FLOATS],
+					sizeof(float) * SKY_RAYS_QUERY_FLOATS);
+				risen_query[p] = count++;
+			}
+		}
+	}
+	ok = ok && SDL_GetAtomicInt(&refresh->cancel) == 0 && pack_scene(refresh) && ask_gpu(refresh, queries, count, results);
+	// Those that get next to nothing and are buried in one thing: again
+	// without it
+	if (ok)
+	{
+		#pragma omp parallel for schedule(dynamic, 1024) num_threads(refresh->thread_count)
+		for (int q = 0; q < count; q++)
+		{
+			const float *result = &results[(size_t)q * SKY_RAYS_RESULT_FLOATS];
+			const float *query = &queries[(size_t)q * SKY_RAYS_QUERY_FLOATS];
+
+			buried[q] = -1;
+			if (result[3] > 1e-4f && SDL_max(result[0], SDL_max(result[1], result[2])) < REFRESH_BURIED_SEEN * result[3])
+			{
+				buried[q] = buried_in(refresh, vec3_make(query[0], query[1], query[2]));
+			}
+		}
+		for (int q = 0; q < count; q++)
+		{
+			again_count += buried[q] >= 0 ? 1 : 0;
+		}
+	}
+	if (ok && again_count > 0)
+	{
+		int next = 0;
+
+		again_queries = SDL_malloc(sizeof(float) * SKY_RAYS_QUERY_FLOATS * (size_t)again_count);
+		again_results = SDL_malloc(sizeof(float) * SKY_RAYS_RESULT_FLOATS * (size_t)again_count);
+		ok = again_queries != NULL && again_results != NULL;
+		for (int q = 0; ok && q < count; q++)
+		{
+			if (buried[q] >= 0)
+			{
+				const float *query = &queries[(size_t)q * SKY_RAYS_QUERY_FLOATS];
+
+				sky_rays_pack_query(&again_queries[(size_t)next * SKY_RAYS_QUERY_FLOATS], query, buried[q], query + 4);
+				next++;
+			}
+		}
+		ok = ok && ask_gpu(refresh, again_queries, again_count, again_results);
+		next = 0;
+		for (int q = 0; ok && q < count; q++)
+		{
+			if (buried[q] >= 0)
+			{
+				SDL_memcpy(&results[(size_t)q * SKY_RAYS_RESULT_FLOATS], &again_results[(size_t)next * SKY_RAYS_RESULT_FLOATS],
+					sizeof(float) * SKY_RAYS_RESULT_FLOATS);
+				freed[q] = 1;
+				next++;
+			}
+		}
+	}
+	if (ok)
+	{
+		// What the things round a point send back, by how much of the
+		// sky's the point itself gets (open_point_light)
+		for (int q = 0; q < count; q++)
+		{
+			float *result = &results[(size_t)q * SKY_RAYS_RESULT_FLOATS];
+			float lit = result[3] > 1e-4f ? SDL_clamp(SDL_max(result[0], SDL_max(result[1], result[2])) / result[3], 0.0f, 1.0f) : 0.0f;
+
+			for (int c = 0; c < 3; c++)
+			{
+				result[c] += refresh->reflected * lit * result[4 + c];
+			}
+		}
+		// A point's own light or, if it is under a skin, that of where it
+		// comes out, whichever is more (risen_point_light)
+		for (int p = 0; p < points; p++)
+		{
+			const float *result = &results[(size_t)p * SKY_RAYS_RESULT_FLOATS];
+			bool risen = freed[p] != 0;
+
+			if (risen_query[p] >= 0)
+			{
+				const float *out = &results[(size_t)risen_query[p] * SKY_RAYS_RESULT_FLOATS];
+
+				if (light_share(out) > light_share(result))
+				{
+					result = out;
+					risen = true;
+				}
+			}
+			if (p < ground_points)
+			{
+				put_ground(refresh, p / refresh->ground_width, p % refresh->ground_width, result, result[3], risen);
+			}
+			else
+			{
+				int k = p - ground_points;
+
+				put_layer(refresh, k / layer_row_points, k % layer_row_points / SKY_OCCLUSION_LAYERS, k % SKY_OCCLUSION_LAYERS, result, result[3]);
+			}
+		}
+	}
+	SDL_free(queries);
+	SDL_free(results);
+	SDL_free(risen_words);
+	SDL_free(risen_query);
+	SDL_free(buried);
+	SDL_free(freed);
+	SDL_free(again_queries);
+	SDL_free(again_results);
+	return ok;
+}
+
+// The part worked out on the CPU too, and how the two differ told in the
+// log (the GPU's is what stays)
+static void compare_with_cpu(struct sky_occlusion_refresh *refresh, double gpu_seconds)
+{
+	size_t ground_bytes = (size_t)refresh->ground_width * (size_t)refresh->ground_height;
+	size_t layer_bytes = (size_t)refresh->layer_width * (size_t)refresh->layer_height * 4;
+	uint8_t *ground = SDL_malloc(ground_bytes);
+	uint8_t *tint = SDL_malloc(ground_bytes * 3);
+	uint8_t *risen = SDL_malloc(ground_bytes);
+	uint8_t *layers = SDL_malloc(layer_bytes);
+	uint64_t start = SDL_GetPerformanceCounter();
+
+	if (ground != NULL && tint != NULL && risen != NULL && layers != NULL)
+	{
+		size_t ground_off = 0;
+		size_t ground_far_off = 0;
+		size_t tint_off = 0;
+		size_t risen_off = 0;
+		size_t layers_off = 0;
+		size_t layers_far_off = 0;
+		int ground_worst = 0;
+		int tint_worst = 0;
+		int layers_worst = 0;
+		double ground_sum = 0.0;
+		double layers_sum = 0.0;
+
+		SDL_memcpy(ground, refresh->ground, ground_bytes);
+		SDL_memcpy(tint, refresh->ground_tint, ground_bytes * 3);
+		SDL_memcpy(risen, refresh->ground_risen, ground_bytes);
+		SDL_memcpy(layers, refresh->layers, layer_bytes);
+		cpu_rows(refresh);
+		for (size_t i = 0; i < ground_bytes; i++)
+		{
+			int difference = SDL_abs((int)ground[i] - (int)refresh->ground[i]);
+
+			ground_off += difference > 1 ? 1 : 0;
+			ground_far_off += difference > 8 ? 1 : 0;
+			ground_worst = SDL_max(ground_worst, difference);
+			ground_sum += (double)difference;
+			risen_off += risen[i] != refresh->ground_risen[i] ? 1 : 0;
+			for (int k = 0; k < 3; k++)
+			{
+				int hue = SDL_abs((int)tint[i * 3 + (size_t)k] - (int)refresh->ground_tint[i * 3 + (size_t)k]);
+
+				// (a dark texel's hue is of next to nothing: not told)
+				if (ground[i] > 12)
+				{
+					tint_off += hue > 4 ? 1 : 0;
+					tint_worst = SDL_max(tint_worst, hue);
+				}
+			}
+		}
+		for (size_t i = 0; i < layer_bytes; i++)
+		{
+			int difference = SDL_abs((int)layers[i] - (int)refresh->layers[i]);
+
+			layers_off += difference > 1 ? 1 : 0;
+			layers_far_off += difference > 8 ? 1 : 0;
+			layers_worst = SDL_max(layers_worst, difference);
+			layers_sum += (double)difference;
+		}
+		SDL_Log("Sky occlusion: the GPU's rays against the CPU's (of 255): the ground's %d texels, %d differ by more than 1, %d by more than 8, "
+			"the worst by %d, %.3f on average; %d not risen alike; the colour of %d by more than 4, the worst by %d; the layers' %d points, "
+			"%d by more than 1, %d by more than 8, the worst by %d, %.3f on average. The GPU took %.2f s (%d points asked), the CPU %.2f s",
+			(int)ground_bytes, (int)ground_off, (int)ground_far_off, ground_worst, ground_sum / (double)SDL_max(ground_bytes, 1), (int)risen_off,
+			(int)tint_off, tint_worst, (int)layer_bytes, (int)layers_off, (int)layers_far_off, layers_worst,
+			layers_sum / (double)SDL_max(layer_bytes, 1), gpu_seconds, refresh->gpu_points,
+			(double)(SDL_GetPerformanceCounter() - start) / (double)SDL_GetPerformanceFrequency());
+		SDL_memcpy(refresh->ground, ground, ground_bytes);
+		SDL_memcpy(refresh->ground_tint, tint, ground_bytes * 3);
+		SDL_memcpy(refresh->ground_risen, risen, ground_bytes);
+		SDL_memcpy(refresh->layers, layers, layer_bytes);
+	}
+	SDL_free(ground);
+	SDL_free(tint);
+	SDL_free(risen);
+	SDL_free(layers);
+}
+
+static int SDLCALL refresh_thread(void *data)
+{
+	struct sky_occlusion_refresh *refresh = data;
+	uint64_t start = SDL_GetPerformanceCounter();
+
+	// (the whole map's squares: found once)
+	if (!refresh->highest_known)
+	{
+		float highest = -1e30f;
+
+		for (int32_t y = 0; y < refresh->map_size; y++)
+		{
+			for (int32_t x = 0; x < refresh->map_size; x++)
+			{
+				highest = SDL_max(highest, terrain_height_meters_clamped(refresh->terrain, x, y));
+			}
+		}
+		refresh->highest = highest;
+		refresh->highest_known = true;
+	}
+	if (!refresh->on_gpu)
+	{
+		cpu_rows(refresh);
+	}
+	else if (!gpu_work(refresh))
+	{
+		refresh->gpu_failed = SDL_GetAtomicInt(&refresh->cancel) == 0;
+	}
+	else if (refresh->compare && SDL_GetAtomicInt(&refresh->cancel) == 0)
+	{
+		compare_with_cpu(refresh, (double)(SDL_GetPerformanceCounter() - start) / (double)SDL_GetPerformanceFrequency());
+	}
+	if (SDL_GetAtomicInt(&refresh->cancel) == 0 && !refresh->gpu_failed)
 	{
 		spread_into_closed(refresh);
 		make_new_sums(refresh);
@@ -911,6 +1405,7 @@ static bool gather_objects(struct sky_occlusion_refresh *refresh, const objects_
 		}
 		object = &refresh->objects[refresh->object_count++];
 		object->positions = model->collision_positions;
+		object->vertex_count = model->collision_vertex_count;
 		object->indices = model->collision_indices;
 		object->bvh = model->bvh;
 		object->name = model->name;
@@ -1363,8 +1858,12 @@ bool sky_occlusion_refresh_busy(const sky_occlusion_t *occlusion)
 	return occlusion->refresh != NULL && occlusion->refresh->thread != NULL;
 }
 
-bool sky_occlusion_refresh_start(sky_occlusion_t *occlusion, const terrain_t *terrain, const objects_t *objects,
-	const render_settings_t *settings, float x, float z, float half_side_meters)
+// A part's working out started: on the CPU (height_texture NULL) or the
+// rays on the GPU (the terrain's heights' texture; points_a_frame, 0: as
+// many as usual; compare: and then on the CPU too, the two told apart).
+// quiet: nothing in the log (one of the whole map's squares)
+static bool start_part(sky_occlusion_t *occlusion, const terrain_t *terrain, const objects_t *objects, const render_settings_t *settings,
+	float x, float z, float half_side_meters, SDL_GPUTexture *height_texture, int points_a_frame, bool compare, bool quiet)
 {
 	struct sky_occlusion_refresh *refresh = occlusion->refresh;
 	float extent = (float)terrain->size * terrain->cell_size_meters;
@@ -1397,6 +1896,35 @@ bool sky_occlusion_refresh_start(sky_occlusion_t *occlusion, const terrain_t *te
 	}
 	free_work(refresh);
 	SDL_SetAtomicInt(&refresh->cancel, 0);
+	SDL_SetAtomicInt(&refresh->asked, 0);
+	refresh->on_gpu = height_texture != NULL;
+	refresh->height_texture = height_texture;
+	refresh->points_a_frame = SDL_clamp(points_a_frame > 0 ? points_a_frame : REFRESH_GPU_POINTS_A_FRAME, REFRESH_GPU_LEAST_POINTS,
+		REFRESH_GPU_MOST_POINTS);
+	refresh->compare = compare;
+	refresh->quiet = quiet;
+	refresh->ask_started = false;
+	refresh->ask_failed = false;
+	refresh->gpu_failed = false;
+	refresh->scene_up = false;
+	refresh->gpu_points = 0;
+	// (the land's highest point: kept from a square of the whole map to the next)
+	refresh->highest_known = refresh->highest_known && refresh->whole_count > 0 && refresh->terrain == terrain;
+	if (refresh->on_gpu)
+	{
+		if (refresh->answered == NULL)
+		{
+			refresh->answered = SDL_CreateSemaphore(0);
+			if (refresh->answered == NULL)
+			{
+				return false;
+			}
+		}
+		// (an answer the thread given up before it did not wait for)
+		while (SDL_TryWaitSemaphore(refresh->answered))
+		{
+		}
+	}
 	refresh->terrain = terrain;
 	refresh->direction_count = sky_occlusion_make_directions(refresh->directions, settings->sky_occlusion_directions,
 		settings->sky_occlusion_lowest_degrees);
@@ -1453,12 +1981,172 @@ bool sky_occlusion_refresh_start(sky_occlusion_t *occlusion, const terrain_t *te
 		free_work(refresh);
 		return false;
 	}
-	SDL_Log("Sky occlusion: working out %.0f x %.0f m round x %.0f z %.0f again (%d x %d texels of the ground, %d x %d of the layers, %d objects, "
-		"%d directions, rays of %.0f m, %d threads)", (double)((float)refresh->ground_width * ground_texel),
-		(double)((float)refresh->ground_height * ground_texel), (double)x, (double)z, refresh->ground_width, refresh->ground_height,
-		refresh->layer_width, refresh->layer_height, refresh->object_count, refresh->direction_count, (double)refresh->ray_meters,
-		refresh->thread_count);
+	if (!quiet)
+	{
+		SDL_Log("Sky occlusion: working out %.0f x %.0f m round x %.0f z %.0f again (%d x %d texels of the ground, %d x %d of the layers, "
+			"%d objects, %d directions, rays of %.0f m, %d threads%s)", (double)((float)refresh->ground_width * ground_texel),
+			(double)((float)refresh->ground_height * ground_texel), (double)x, (double)z, refresh->ground_width, refresh->ground_height,
+			refresh->layer_width, refresh->layer_height, refresh->object_count, refresh->direction_count, (double)refresh->ray_meters,
+			refresh->thread_count, refresh->on_gpu ? "; the rays on the GPU" : "");
+	}
 	return true;
+}
+
+bool sky_occlusion_refresh_start(sky_occlusion_t *occlusion, const terrain_t *terrain, const objects_t *objects,
+	const render_settings_t *settings, float x, float z, float half_side_meters)
+{
+	if (occlusion->refresh != NULL)
+	{
+		occlusion->refresh->whole_count = 0;
+	}
+	return start_part(occlusion, terrain, objects, settings, x, z, half_side_meters, NULL, 0, false, false);
+}
+
+bool sky_occlusion_refresh_start_gpu(sky_occlusion_t *occlusion, const terrain_t *terrain, const objects_t *objects,
+	const render_settings_t *settings, SDL_GPUTexture *height_texture, float x, float z, float half_side_meters, int points_a_frame, bool compare)
+{
+	if (height_texture == NULL)
+	{
+		return false;
+	}
+	if (occlusion->refresh != NULL)
+	{
+		occlusion->refresh->whole_count = 0;
+	}
+	return start_part(occlusion, terrain, objects, settings, x, z, half_side_meters, height_texture, points_a_frame, compare, false);
+}
+
+// The whole map's next square started; the end told if there is none left
+// (or one cannot be started)
+static void whole_go_on(sky_occlusion_t *occlusion)
+{
+	struct sky_occlusion_refresh *refresh = occlusion->refresh;
+	float side = 2.0f * REFRESH_LARGEST_HALF_SIDE_METERS;
+	double seconds = (double)(SDL_GetPerformanceCounter() - refresh->whole_start) / (double)SDL_GetPerformanceFrequency();
+
+	if (refresh->whole_next < refresh->whole_count)
+	{
+		int square = refresh->whole_next++;
+
+		if (square > 0 && square % REFRESH_WHOLE_TOLD_EVERY == 0)
+		{
+			SDL_Log("Sky occlusion: the whole map by rays on the GPU: %d of %d squares in %.0f s (%.1f million points), about %.0f s to go",
+				square, refresh->whole_count, seconds, refresh->whole_points / 1e6,
+				seconds * (double)(refresh->whole_count - square) / (double)square);
+		}
+		if (start_part(occlusion, refresh->terrain, refresh->whole_objects, refresh->whole_settings,
+			((float)(square % refresh->whole_side) + 0.5f) * side, ((float)(square / refresh->whole_side) + 0.5f) * side,
+			REFRESH_LARGEST_HALF_SIDE_METERS, refresh->height_texture, refresh->points_a_frame, false, true))
+		{
+			return;
+		}
+		SDL_LogError(SDL_LOG_CATEGORY_RENDER, "Sky occlusion: the whole map by rays: square %d of %d could not be started; given up there", square + 1,
+			refresh->whole_count);
+	}
+	else
+	{
+		SDL_Log("Sky occlusion: the whole map worked out by rays on the GPU: %d squares of %.0f m in %.0f s, %.1f million points; "
+			"save the map to keep it", refresh->whole_count, (double)side, seconds, refresh->whole_points / 1e6);
+	}
+	refresh->whole_count = 0;
+}
+
+bool sky_occlusion_refresh_whole(sky_occlusion_t *occlusion, const terrain_t *terrain, const objects_t *objects,
+	const render_settings_t *settings, SDL_GPUTexture *height_texture, int points_a_frame)
+{
+	struct sky_occlusion_refresh *refresh;
+	float side = 2.0f * REFRESH_LARGEST_HALF_SIDE_METERS;
+	float extent = (float)terrain->size * terrain->cell_size_meters;
+
+	if (height_texture == NULL || sky_occlusion_refresh_busy(occlusion))
+	{
+		return false;
+	}
+	// The first square, by which the rest is known to be able to start
+	if (!start_part(occlusion, terrain, objects, settings, 0.5f * side, 0.5f * side, REFRESH_LARGEST_HALF_SIDE_METERS, height_texture, points_a_frame,
+		false, true))
+	{
+		return false;
+	}
+	refresh = occlusion->refresh;
+	refresh->whole_objects = objects;
+	refresh->whole_settings = settings;
+	refresh->whole_side = SDL_max((int)SDL_ceilf(extent / side), 1);
+	refresh->whole_count = refresh->whole_side * refresh->whole_side;
+	refresh->whole_next = 1;
+	refresh->whole_points = 0.0;
+	refresh->whole_start = SDL_GetPerformanceCounter();
+	SDL_Log("Sky occlusion: the whole map by rays on the GPU: %d squares of %.0f m, %d points a frame (%d rays each, of %.0f m through the "
+		"objects); sky_refresh_stop gives it up", refresh->whole_count, (double)side, refresh->points_a_frame, refresh->direction_count,
+		(double)refresh->ray_meters);
+	return true;
+}
+
+// Between frames, while the thread waits for a list of points: some more of
+// them worked out on the GPU, and the thread let go on once all are back
+static void answer_gpu(struct sky_occlusion_refresh *refresh)
+{
+	sky_rays_gpu_state_t state;
+
+	if (!refresh->on_gpu || SDL_GetAtomicInt(&refresh->asked) == 0)
+	{
+		return;
+	}
+	if (!refresh->ask_started)
+	{
+		bool ok = true;
+
+		if (!refresh->scene_up)
+		{
+			int cells = refresh->grid_columns * refresh->grid_rows;
+			sky_rays_scene_t scene;
+
+			SDL_zero(scene);
+			scene.geometry = &refresh->geometry;
+			scene.model_words = refresh->model_words;
+			scene.model_word_count = refresh->model_word_count;
+			scene.object_words = refresh->object_words;
+			scene.object_count = (size_t)refresh->object_count;
+			scene.grid_words = refresh->grid_words;
+			scene.grid_word_count = refresh->grid_word_count;
+			scene.directions = &refresh->directions[0][0];
+			scene.height_texture = refresh->height_texture;
+			scene.uniforms.direction_count = refresh->direction_count;
+			scene.uniforms.grid_columns = refresh->grid_columns;
+			scene.uniforms.grid_rows = refresh->grid_rows;
+			scene.uniforms.grid_items = cells + 1;
+			scene.uniforms.map_size = refresh->map_size;
+			scene.uniforms.grid_x = refresh->grid_x;
+			scene.uniforms.grid_z = refresh->grid_z;
+			scene.uniforms.grid_cell = REFRESH_GRID_CELL_METERS;
+			scene.uniforms.ray_meters = refresh->ray_meters;
+			scene.uniforms.cell_size = refresh->cell_size;
+			scene.uniforms.highest = refresh->highest;
+			scene.uniforms.terrain_step_cells = REFRESH_TERRAIN_STEP_CELLS;
+			scene.uniforms.terrain_step_growth = REFRESH_TERRAIN_STEP_GROWTH;
+			SDL_memcpy(scene.uniforms.plain_colour, REFRESH_PLAIN_COLOUR, sizeof(REFRESH_PLAIN_COLOUR));
+			ok = sky_rays_gpu_scene(&refresh->rays, &scene);
+			refresh->scene_up = ok;
+		}
+		ok = ok && sky_rays_gpu_ask(&refresh->rays, refresh->ask_queries, refresh->ask_count);
+		if (!ok)
+		{
+			refresh->ask_failed = true;
+			SDL_SetAtomicInt(&refresh->asked, 0);
+			SDL_SignalSemaphore(refresh->answered);
+			return;
+		}
+		refresh->ask_started = true;
+	}
+	state = sky_rays_gpu_step(&refresh->rays, refresh->points_a_frame, refresh->ask_results);
+	if (state == SKY_RAYS_GPU_WORKING)
+	{
+		return;
+	}
+	refresh->ask_failed = state == SKY_RAYS_GPU_FAILED;
+	refresh->ask_started = false;
+	SDL_SetAtomicInt(&refresh->asked, 0);
+	SDL_SignalSemaphore(refresh->answered);
 }
 
 void sky_occlusion_refresh_stop(sky_occlusion_t *occlusion)
@@ -1473,6 +2161,14 @@ void sky_occlusion_refresh_stop(sky_occlusion_t *occlusion)
 	SDL_WaitThread(refresh->thread, NULL);
 	refresh->thread = NULL;
 	SDL_SetAtomicInt(&refresh->state, REFRESH_IDLE);
+	SDL_SetAtomicInt(&refresh->asked, 0);
+	if (refresh->whole_count > 0)
+	{
+		SDL_Log("Sky occlusion: the whole map by rays given up at square %d of %d (those done stay)", refresh->whole_next, refresh->whole_count);
+	}
+	refresh->whole_count = 0;
+	refresh->ask_started = false;
+	sky_rays_gpu_forget(&refresh->rays);
 	free_work(refresh);
 }
 
@@ -1484,8 +2180,26 @@ void sky_occlusion_refresh_take(sky_occlusion_t *occlusion)
 	double now = 0.0;
 	double tint[3] = { 0.0, 0.0, 0.0 };
 
-	if (refresh == NULL || refresh->thread == NULL || SDL_GetAtomicInt(&refresh->state) != REFRESH_DONE)
+	if (refresh == NULL || refresh->thread == NULL)
 	{
+		return;
+	}
+	answer_gpu(refresh);
+	if (SDL_GetAtomicInt(&refresh->state) != REFRESH_DONE)
+	{
+		return;
+	}
+	if (refresh->gpu_failed)
+	{
+		SDL_WaitThread(refresh->thread, NULL);
+		refresh->thread = NULL;
+		SDL_SetAtomicInt(&refresh->state, REFRESH_IDLE);
+		SDL_LogError(SDL_LOG_CATEGORY_RENDER, "Sky occlusion: the rays could not be worked out on the GPU (no shader, no memory, or no frame "
+			"to do it between): round x %.0f z %.0f nothing changed%s", (double)refresh->middle_x, (double)refresh->middle_z,
+			refresh->whole_count > 0 ? "; the whole map given up" : "");
+		refresh->whole_count = 0;
+		sky_rays_gpu_forget(&refresh->rays);
+		free_work(refresh);
 		return;
 	}
 	// (how much of the sky the part's ground saw as it was and sees now, on
@@ -1517,11 +2231,23 @@ void sky_occlusion_refresh_take(sky_occlusion_t *occlusion)
 	refresh->cell_sums = NULL;
 	sky_occlusion_patch(occlusion, refresh->ground_x, refresh->ground_y, refresh->ground_width, refresh->ground_height, refresh->ground,
 		refresh->ground_tint, refresh->layer_x, refresh->layer_y, refresh->layer_width, refresh->layer_height, refresh->layers, cell_sums);
-	SDL_Log("Sky occlusion: round x %.0f z %.0f worked out again in %.2f s; its ground saw %.1f%% of the sky, %.1f%% now, of the colour "
-		"%.2f %.2f %.2f on average; a leaf lets %.0f%% of its light through, what stops a ray sends %.0f%% of the sky's back", (double)refresh->middle_x,
-		(double)refresh->middle_z, refresh->seconds, before, now, tint[0], tint[1], tint[2], (double)(refresh->leaf_light * 100.0f),
-		(double)(refresh->reflected * 100.0f));
+	if (!refresh->quiet)
+	{
+		SDL_Log("Sky occlusion: round x %.0f z %.0f worked out again in %.2f s%s; its ground saw %.1f%% of the sky, %.1f%% now, of the colour "
+			"%.2f %.2f %.2f on average; a leaf lets %.0f%% of its light through, what stops a ray sends %.0f%% of the sky's back",
+			(double)refresh->middle_x, (double)refresh->middle_z, refresh->seconds, refresh->on_gpu ? " (the rays on the GPU)" : "", before, now,
+			tint[0], tint[1], tint[2], (double)(refresh->leaf_light * 100.0f), (double)(refresh->reflected * 100.0f));
+	}
+	refresh->whole_points += (double)refresh->gpu_points;
+	if (refresh->on_gpu)
+	{
+		sky_rays_gpu_forget(&refresh->rays);
+	}
 	free_work(refresh);
+	if (refresh->whole_count > 0)
+	{
+		whole_go_on(occlusion);
+	}
 }
 
 void sky_occlusion_refresh_destroy(sky_occlusion_t *occlusion)
@@ -1530,6 +2256,11 @@ void sky_occlusion_refresh_destroy(sky_occlusion_t *occlusion)
 	if (occlusion->refresh != NULL)
 	{
 		free_work(occlusion->refresh);
+		sky_rays_gpu_destroy(&occlusion->refresh->rays);
+		if (occlusion->refresh->answered != NULL)
+		{
+			SDL_DestroySemaphore(occlusion->refresh->answered);
+		}
 		SDL_free(occlusion->refresh);
 		occlusion->refresh = NULL;
 	}
