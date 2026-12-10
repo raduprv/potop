@@ -88,6 +88,14 @@ typedef struct
 	uint8_t *ground_cpu;
 	uint8_t *light_blocks;
 	bool ground_compressed;            // its texture is BC1 (blocks of 4 x 4 texels)
+	// Its smaller levels (BC1 only): each half the one before, down to one
+	// block, their blocks one level after the other (light_mips; made of
+	// light_blocks, not saved). ground_levels: how many the texture has,
+	// the first one counted (1: none). Far ground reads the level whose
+	// texels are a pixel wide: not eight thousand texels a side skipped
+	// through, a few to a pixel
+	uint8_t *light_mips;
+	int ground_levels;
 	// Its cells on the CPU too (map_size x map_size bytes, each the mean
 	// of its texels; NULL: none yet), for asking how much sky a place sees
 	// (sky_occlusion_open_at). Worked out, the texture is fetched from the

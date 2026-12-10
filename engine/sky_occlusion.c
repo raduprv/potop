@@ -127,10 +127,13 @@ void sky_occlusion_destroy(sky_occlusion_t *occlusion)
 	SDL_free(occlusion->cell_sums);
 	SDL_free(occlusion->ground_cpu);
 	SDL_free(occlusion->light_blocks);
+	SDL_free(occlusion->light_mips);
 	occlusion->cells_cpu = NULL;
 	occlusion->cell_sums = NULL;
 	occlusion->ground_cpu = NULL;
 	occlusion->light_blocks = NULL;
+	occlusion->light_mips = NULL;
+	occlusion->ground_levels = 1;
 	release_texture(&occlusion->texture);
 	release_texture(&occlusion->layers_texture);
 	release_texture(&occlusion->bounce_texture);
@@ -171,10 +174,13 @@ void sky_occlusion_forget(sky_occlusion_t *occlusion, bool request)
 	SDL_free(occlusion->cell_sums);
 	SDL_free(occlusion->ground_cpu);
 	SDL_free(occlusion->light_blocks);
+	SDL_free(occlusion->light_mips);
 	occlusion->cells_cpu = NULL;
 	occlusion->cell_sums = NULL;
 	occlusion->ground_cpu = NULL;
 	occlusion->light_blocks = NULL;
+	occlusion->light_mips = NULL;
+	occlusion->ground_levels = 1;
 	occlusion->ground_size = 0;
 	occlusion->cpu_pending = false;
 	release_texture(&occlusion->texture);
@@ -449,6 +455,8 @@ static void finish(sky_occlusion_t *occlusion, const terrain_t *terrain, SDL_GPU
 		release_texture(&occlusion->texture);
 		release_texture(&occlusion->layers_texture);
 		occlusion->texture = occlusion->next_texture;
+		// (a single channel, a single level, until it is fetched: take_ground)
+		occlusion->ground_levels = 1;
 		occlusion->next_texture = NULL;
 		occlusion->layers_texture = occlusion->next_layers_texture;
 		occlusion->next_layers_texture = NULL;
@@ -735,6 +743,165 @@ static void light_block(const uint8_t colours[16][3], uint8_t block[8])
 	}
 }
 
+// A BC1 block's 16 colours (sRGB bytes, as light_block took them)
+static void bc1_decode(const uint8_t block[8], uint8_t colours[16][3])
+{
+	uint32_t ends[2] = { (uint32_t)block[0] | ((uint32_t)block[1] << 8), (uint32_t)block[2] | ((uint32_t)block[3] << 8) };
+	uint32_t bits = (uint32_t)block[4] | ((uint32_t)block[5] << 8) | ((uint32_t)block[6] << 16) | ((uint32_t)block[7] << 24);
+	int palette[4][3];
+
+	for (int e = 0; e < 2; e++)
+	{
+		int red = (int)(ends[e] >> 11) & 31;
+		int green = (int)(ends[e] >> 5) & 63;
+		int blue = (int)ends[e] & 31;
+
+		palette[e][0] = (red << 3) | (red >> 2);
+		palette[e][1] = (green << 2) | (green >> 4);
+		palette[e][2] = (blue << 3) | (blue >> 2);
+	}
+	for (int k = 0; k < 3; k++)
+	{
+		// (the first end the greater: two steps between them; else one, and black)
+		palette[2][k] = ends[0] > ends[1] ? (2 * palette[0][k] + palette[1][k] + 1) / 3 : (palette[0][k] + palette[1][k] + 1) / 2;
+		palette[3][k] = ends[0] > ends[1] ? (palette[0][k] + 2 * palette[1][k] + 1) / 3 : 0;
+	}
+	for (int i = 0; i < 16; i++)
+	{
+		const int *colour = palette[(bits >> (2 * i)) & 3u];
+
+		colours[i][0] = (uint8_t)colour[0];
+		colours[i][1] = (uint8_t)colour[1];
+		colours[i][2] = (uint8_t)colour[2];
+	}
+}
+
+// What an sRGB byte is in linear light, for each of its values
+static const float *linear_of_srgb(void)
+{
+	static float values[256];
+	static bool made;
+
+	if (!made)
+	{
+		for (int i = 0; i < 256; i++)
+		{
+			float value = (float)i / 255.0f;
+
+			values[i] = value <= 0.04045f ? value / 12.92f : SDL_powf((value + 0.055f) / 1.055f, 2.4f);
+		}
+		made = true;
+	}
+	return values;
+}
+
+// How many levels the ground's BC1 texture of size a side has: halved while
+// it is still whole blocks
+static int ground_level_count(int size)
+{
+	int levels = 1;
+
+	while ((size >> levels) >= 4 && (size >> levels) % 4 == 0)
+	{
+		levels++;
+	}
+	return levels;
+}
+
+// A level's blocks: the first's are light_blocks, the rest in light_mips
+static uint8_t *level_blocks(const sky_occlusion_t *occlusion, int level)
+{
+	size_t offset = 0;
+
+	if (level == 0)
+	{
+		return occlusion->light_blocks;
+	}
+	for (int l = 1; l < level; l++)
+	{
+		size_t across = (size_t)(occlusion->ground_size >> l) / 4;
+
+		offset += across * across * 8;
+	}
+	return occlusion->light_mips + offset;
+}
+
+// The ground's smaller levels made again over the part of the first that
+// changed (texels; all of it: 0, 0, ground_size, ground_size): each texel
+// the mean, in linear light, of the four under it in the level before,
+// whole blocks at a time, and sent up
+static void make_ground_levels(sky_occlusion_t *occlusion, int x, int y, int width, int height)
+{
+	const float *linear = linear_of_srgb();
+
+	if (occlusion->texture == NULL || occlusion->light_blocks == NULL || occlusion->light_mips == NULL || !occlusion->ground_compressed)
+	{
+		return;
+	}
+	for (int level = 1; level < occlusion->ground_levels; level++)
+	{
+		int across = (occlusion->ground_size >> level) / 4;
+		int parent_across = (occlusion->ground_size >> (level - 1)) / 4;
+		// (the blocks of this level any changed texel is under)
+		int first_x = SDL_clamp((x >> level) / 4, 0, across - 1);
+		int first_y = SDL_clamp((y >> level) / 4, 0, across - 1);
+		int last_x = SDL_clamp((((x + width - 1) >> level)) / 4, first_x, across - 1);
+		int last_y = SDL_clamp((((y + height - 1) >> level)) / 4, first_y, across - 1);
+		int columns = last_x - first_x + 1;
+		int rows = last_y - first_y + 1;
+		const uint8_t *parent = level_blocks(occlusion, level - 1);
+		uint8_t *blocks = level_blocks(occlusion, level);
+		uint8_t *packed = SDL_malloc((size_t)columns * (size_t)rows * 8);
+
+		if (packed == NULL)
+		{
+			return;
+		}
+		#pragma omp parallel for schedule(static) if (rows >= 16)
+		for (int row = 0; row < rows; row++)
+		{
+			for (int column = 0; column < columns; column++)
+			{
+				int block_x = first_x + column;
+				int block_y = first_y + row;
+				// (the four blocks under it: 8 x 8 texels)
+				uint8_t under[4][16][3];
+				uint8_t colours[16][3];
+				uint8_t *block = blocks + ((size_t)block_y * (size_t)across + (size_t)block_x) * 8;
+
+				for (int k = 0; k < 4; k++)
+				{
+					bc1_decode(parent + ((size_t)(block_y * 2 + (k >> 1)) * (size_t)parent_across + (size_t)(block_x * 2 + (k & 1))) * 8, under[k]);
+				}
+				for (int i = 0; i < 16; i++)
+				{
+					int texel_x = (i % 4) * 2;
+					int texel_y = (i / 4) * 2;
+
+					for (int c = 0; c < 3; c++)
+					{
+						float sum = 0.0f;
+
+						for (int k = 0; k < 4; k++)
+						{
+							int under_x = texel_x + (k & 1);
+							int under_y = texel_y + (k >> 1);
+
+							sum += linear[under[(under_y / 4) * 2 + under_x / 4][(under_y % 4) * 4 + under_x % 4][c]];
+						}
+						colours[i][c] = srgb_byte(sum * 0.25f);
+					}
+				}
+				light_block(colours, block);
+				SDL_memcpy(packed + ((size_t)row * (size_t)columns + (size_t)column) * 8, block, 8);
+			}
+		}
+		gpu_upload_texture(occlusion->texture, (uint32_t)level, 0, (uint32_t)(first_x * 4), (uint32_t)(first_y * 4), (uint32_t)(columns * 4),
+			(uint32_t)(rows * 4), packed, (size_t)columns * (size_t)rows * 8);
+		SDL_free(packed);
+	}
+}
+
 // The ground's texture of its bytes (how much of the sky's light comes, a
 // byte a texel): BC1, sRGB, where the GPU has it and the size is in whole
 // blocks (half a byte a texel, with room for the light's colour), else
@@ -798,8 +965,9 @@ static SDL_GPUTexture *upload_ground(int size, const uint8_t *bytes, const uint8
 			}
 		}
 	}
-	texture = gpu_create_texture(SDL_GPU_TEXTURETYPE_2D, SDL_GPU_TEXTUREFORMAT_BC1_RGBA_UNORM_SRGB, (uint32_t)size, (uint32_t)size, 1, 1,
-		SDL_GPU_TEXTUREUSAGE_SAMPLER);
+	// (with its smaller levels, filled by take_ground: make_ground_levels)
+	texture = gpu_create_texture(SDL_GPU_TEXTURETYPE_2D, SDL_GPU_TEXTUREFORMAT_BC1_RGBA_UNORM_SRGB, (uint32_t)size, (uint32_t)size, 1,
+		(uint32_t)ground_level_count(size), SDL_GPU_TEXTUREUSAGE_SAMPLER);
 	if (texture != NULL)
 	{
 		gpu_upload_texture(texture, 0, 0, 0, 0, (uint32_t)size, (uint32_t)size, blocks, block_bytes);
@@ -846,6 +1014,30 @@ static bool take_ground(sky_occlusion_t *occlusion, uint8_t *ground, int ground_
 	SDL_free(occlusion->ground_cpu);
 	occlusion->ground_cpu = ground;
 	occlusion->ground_size = ground_size;
+	// Its smaller levels (the texture has them, as upload_ground made it)
+	SDL_free(occlusion->light_mips);
+	occlusion->light_mips = NULL;
+	occlusion->ground_levels = blocks != NULL ? ground_level_count(ground_size) : 1;
+	if (occlusion->ground_levels > 1)
+	{
+		size_t bytes = 0;
+		uint64_t start = SDL_GetPerformanceCounter();
+
+		for (int level = 1; level < occlusion->ground_levels; level++)
+		{
+			size_t across = (size_t)(ground_size >> level) / 4;
+
+			bytes += across * across * 8;
+		}
+		// (zeros, black, where they could not be made: no memory)
+		occlusion->light_mips = SDL_calloc(bytes, 1);
+		if (occlusion->light_mips != NULL)
+		{
+			make_ground_levels(occlusion, 0, 0, ground_size, ground_size);
+			SDL_Log("Sky occlusion: the ground's %d smaller levels made in %.0f ms (%.1f MB more)", occlusion->ground_levels - 1,
+				(double)(SDL_GetPerformanceCounter() - start) * 1000.0 / (double)SDL_GetPerformanceFrequency(), (double)bytes / (1024.0 * 1024.0));
+		}
+	}
 	SDL_free(occlusion->cells_cpu);
 	occlusion->cells_cpu = SDL_malloc((size_t)map_size * (size_t)map_size);
 	if (occlusion->cells_cpu != NULL)
@@ -966,6 +1158,11 @@ void sky_occlusion_patch(sky_occlusion_t *occlusion, int ground_x, int ground_y,
 		{
 			gpu_upload_texture(occlusion->texture, 0, 0, (uint32_t)ground_x, (uint32_t)ground_y, (uint32_t)ground_width, (uint32_t)ground_height,
 				packed, packed_bytes);
+			// (and the smaller levels over it)
+			if (compressed && occlusion->ground_levels > 1)
+			{
+				make_ground_levels(occlusion, ground_x, ground_y, ground_width, ground_height);
+			}
 		}
 		SDL_free(colours);
 		SDL_free(packed);
