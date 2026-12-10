@@ -128,6 +128,7 @@ struct sky_occlusion_refresh
 	// What comes out
 	uint8_t *ground;               // ground_width x ground_height: the most of the three colours that comes
 	uint8_t *ground_tint;          // and its colour (three bytes a texel, the most of them 255)
+	uint8_t *ground_risen;         // 1 where the texel is under a solid thing's skin and has the light of where it comes out (risen_point_light)
 	uint8_t *layers;               // layer_width x layer_height, four bytes each
 	uint32_t *cell_sums;           // the cells' new sums ((map_size + 1) squared)
 	float highest;                 // the terrain's highest point (m)
@@ -164,6 +165,7 @@ static void free_work(struct sky_occlusion_refresh *refresh)
 	SDL_free(refresh->grid_items);
 	SDL_free(refresh->ground);
 	SDL_free(refresh->ground_tint);
+	SDL_free(refresh->ground_risen);
 	SDL_free(refresh->layers);
 	SDL_free(refresh->cell_sums);
 	refresh->objects = NULL;
@@ -171,6 +173,7 @@ static void free_work(struct sky_occlusion_refresh *refresh)
 	refresh->grid_items = NULL;
 	refresh->ground = NULL;
 	refresh->ground_tint = NULL;
+	refresh->ground_risen = NULL;
 	refresh->layers = NULL;
 	refresh->cell_sums = NULL;
 	refresh->object_count = 0;
@@ -533,13 +536,19 @@ static float open_point_light(const struct sky_occlusion_refresh *refresh, vec3_
 // a roof, an odd number, and the point would be taken up into the dark
 // room; there the point's own light is the more. risen_normal_kept: the
 // point where it comes out faces as normal does (the layers': up), not as
-// the surface there
+// the surface there. risen_out (may be NULL): whether the light is that of
+// where it comes out
 static float risen_point_light(const struct sky_occlusion_refresh *refresh, vec3_t point, vec3_t normal, float lift, bool risen_normal_kept,
-	int *looked, int *ray, float seen[3])
+	int *looked, int *ray, float seen[3], bool *risen_out)
 {
 	float all = open_point_light(refresh, vec3_add(point, vec3_scale(normal, lift)), normal, looked, ray, seen);
 	vec3_t risen = point;
 	vec3_t risen_normal = normal;
+
+	if (risen_out != NULL)
+	{
+		*risen_out = false;
+	}
 
 	if (rise_out(refresh, &risen, &risen_normal))
 	{
@@ -553,6 +562,10 @@ static float risen_point_light(const struct sky_occlusion_refresh *refresh, vec3
 		{
 			SDL_memcpy(seen, risen_seen, sizeof(float) * 3);
 			all = risen_all;
+			if (risen_out != NULL)
+			{
+				*risen_out = true;
+			}
 		}
 	}
 	return all;
@@ -582,7 +595,13 @@ static void ground_row(struct sky_occlusion_refresh *refresh, int row, int *look
 		size_t texel = (size_t)row * (size_t)refresh->ground_width + (size_t)column;
 
 		// (under a rock's skin: lit as the rock's top is)
-		all = risen_point_light(refresh, point, normal, REFRESH_LIFT_METERS, false, looked, ray, seen);
+		bool risen = false;
+
+		all = risen_point_light(refresh, point, normal, REFRESH_LIFT_METERS, false, looked, ray, seen, &risen);
+		if (refresh->ground_risen != NULL)
+		{
+			refresh->ground_risen[texel] = risen ? 1 : 0;
+		}
 		// (how much comes, as the most of the three; and its colour beside)
 		most = SDL_max(seen[0], SDL_max(seen[1], seen[2]));
 		refresh->ground[texel] = (uint8_t)(SDL_clamp(all > 1e-4f ? most / all : 1.0f, 0.0f, 1.0f) * 255.0f + 0.5f);
@@ -615,7 +634,7 @@ static void layer_row(struct sky_occlusion_refresh *refresh, int row, int *looke
 			float all;
 
 			// (a layer's point inside a rock or a wall: the same)
-			all = risen_point_light(refresh, origin, vec3_make(0.0f, 1.0f, 0.0f), 0.0f, true, looked, ray, seen);
+			all = risen_point_light(refresh, origin, vec3_make(0.0f, 1.0f, 0.0f), 0.0f, true, looked, ray, seen, NULL);
 			refresh->layers[((size_t)row * (size_t)refresh->layer_width + (size_t)column) * 4 + (size_t)layer] =
 				(uint8_t)(SDL_clamp(all > 1e-4f ? SDL_max(seen[0], SDL_max(seen[1], seen[2])) / all : 1.0f, 0.0f, 1.0f) * 255.0f + 0.5f);
 		}
@@ -669,26 +688,37 @@ static void make_new_sums(struct sky_occlusion_refresh *refresh)
 	}
 }
 
-// The ground's texels that get next to none of the sky's light, shut in (the
-// floor of a house with no way in, as the windmill's foot; under a rock's
-// skin where the top is no better) take what their lit neighbours get, a
-// meter in from the edge (REFRESH_SPREAD_TEXELS passes, a texel each).
-// The texture is read between its texels, and a wall is seldom along
-// them: left dark, the shut in ones darken the ground outside by the wall
-// as far as half a texel, in steps along a round or slanted wall. This
-// way what is wrong is inside, where nobody goes: a little light along
-// the walls
+// The ground's texels that are not the open ground's own, at the edge of
+// what they are under, take what their neighbours of the open ground get,
+// a meter in from the edge (REFRESH_SPREAD_TEXELS passes, a texel each):
+// those that get next to none of the sky's light, shut in (the floor of a
+// house with no way in), and those under a solid thing's skin that have
+// the light of where it comes out (the windmill's foot's floor: its
+// roof's; a rock's: its top's). The texture is read between its texels,
+// and a wall is seldom along them: left as they are they darken, or
+// lighten with the roof's light, the ground outside by the wall as far as
+// half a texel, in steps along a round or slanted wall. This way what is
+// wrong is inside, where nobody goes, and the middle of a large rock's top
+// keeps the top's light
 static void spread_into_closed(struct sky_occlusion_refresh *refresh)
 {
 	size_t count = (size_t)refresh->ground_width * (size_t)refresh->ground_height;
 	uint8_t closed_under = (uint8_t)(REFRESH_BURIED_SEEN * 255.0f + 0.5f);
 	uint8_t *ground = SDL_malloc(count);
 	uint8_t *tint = SDL_malloc(count * 3);
+	// (1: not the open ground's own; taken off as each is given its neighbours')
+	uint8_t *inside = SDL_malloc(count);
+	uint8_t *inside_before = SDL_malloc(count);
 
-	for (int pass = 0; ground != NULL && tint != NULL && pass < REFRESH_SPREAD_TEXELS; pass++)
+	for (size_t i = 0; inside != NULL && i < count; i++)
+	{
+		inside[i] = refresh->ground[i] < closed_under || (refresh->ground_risen != NULL && refresh->ground_risen[i] != 0) ? 1 : 0;
+	}
+	for (int pass = 0; ground != NULL && tint != NULL && inside != NULL && inside_before != NULL && pass < REFRESH_SPREAD_TEXELS; pass++)
 	{
 		SDL_memcpy(ground, refresh->ground, count);
 		SDL_memcpy(tint, refresh->ground_tint, count * 3);
+		SDL_memcpy(inside_before, inside, count);
 		#pragma omp parallel for schedule(static) num_threads(refresh->thread_count)
 		for (int row = 0; row < refresh->ground_height; row++)
 		{
@@ -699,7 +729,7 @@ static void spread_into_closed(struct sky_occlusion_refresh *refresh)
 				int sums[3] = { 0, 0, 0 };
 				int lit = 0;
 
-				if (ground[texel] >= closed_under)
+				if (inside_before[texel] == 0)
 				{
 					continue;
 				}
@@ -714,7 +744,7 @@ static void spread_into_closed(struct sky_occlusion_refresh *refresh)
 						continue;
 					}
 					beside = (size_t)beside_y * (size_t)refresh->ground_width + (size_t)beside_x;
-					if (ground[beside] < closed_under)
+					if (inside_before[beside] != 0)
 					{
 						continue;
 					}
@@ -734,11 +764,14 @@ static void spread_into_closed(struct sky_occlusion_refresh *refresh)
 				{
 					refresh->ground_tint[texel * 3 + (size_t)k] = (uint8_t)((sums[k] + lit / 2) / lit);
 				}
+				inside[texel] = 0;
 			}
 		}
 	}
 	SDL_free(ground);
 	SDL_free(tint);
+	SDL_free(inside);
+	SDL_free(inside_before);
 }
 
 static int SDLCALL refresh_thread(void *data)
@@ -1384,6 +1417,8 @@ bool sky_occlusion_refresh_start(sky_occlusion_t *occlusion, const terrain_t *te
 		refresh->layer_y + 1, occlusion->layer_size) - refresh->layer_y;
 	refresh->ground = SDL_malloc((size_t)refresh->ground_width * (size_t)refresh->ground_height);
 	refresh->ground_tint = SDL_malloc((size_t)refresh->ground_width * (size_t)refresh->ground_height * 3);
+	// (without it: nothing known to be risen)
+	refresh->ground_risen = SDL_calloc((size_t)refresh->ground_width * (size_t)refresh->ground_height, 1);
 	refresh->layers = SDL_malloc((size_t)refresh->layer_width * (size_t)refresh->layer_height * 4);
 	// (the objects as far out as a ray from the part's edge reaches)
 	margin = refresh->ray_meters + layer_texel;

@@ -1232,7 +1232,8 @@ void console_run_command(console_t *console, potop_t *potop, const char *line, c
 	else if (SDL_strcmp(command, "sky_probe") == 0)
 	{
 		// What the sky's occlusion's rays do at the object looked at, just
-		// this side of it (sky_occlusion_refresh_probe), told in the log
+		// this side of it, or at the ground looked at
+		// (sky_occlusion_refresh_probe), told in the log
 		vec3_t origin;
 		vec3_t direction;
 		object_ray_hit_t hit;
@@ -1240,7 +1241,19 @@ void console_run_command(console_t *console, potop_t *potop, const char *line, c
 		camera_pixel_ray(&potop->camera, 0.5f, 0.5f, 1, 1, &origin, &direction);
 		if (objects_raycast(&potop->world.objects, origin, direction, 60.0f, OBJECTS_RAY_ALL, &hit, 1) < 1)
 		{
-			SDL_Log("sky_probe: no object there (look at one, 60 m at most)");
+			vec3_t ground;
+
+			// (no object: the ground looked at, the texels round that point)
+			if (terrain_raycast(&potop->world.terrain, origin, direction, 60.0f, &ground))
+			{
+				SDL_Log("sky_probe: the ground at x %.1f z %.1f", (double)ground.x, (double)ground.z);
+				sky_occlusion_refresh_probe(&potop->world.sky_occlusion, &potop->world.terrain, &potop->world.objects, &potop->settings.render,
+					vec3_add(ground, vec3_scale(direction, -0.05f)), ground.x, ground.z);
+			}
+			else
+			{
+				SDL_Log("sky_probe: nothing there (look at an object or the ground, 60 m at most)");
+			}
 		}
 		else
 		{
