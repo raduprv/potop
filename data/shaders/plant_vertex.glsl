@@ -128,6 +128,23 @@ float crown_sun_at(vec3 crown_normal, float out_in_crown, vec3 towards_sun)
 	return exp(-leaf_light.w * through_crown);
 }
 
+// The sky seen at a vertex and the light the land round sends back onto it
+// (sky_occlusion.glsl's sky_light_at, without the colour of the sky's
+// light, which the plants do not take: the ground's texture read only
+// near the ground)
+vec4 plant_sky_light(vec3 position, float above, vec3 normal)
+{
+	// (left out: all the sky seen, nothing sent back)
+	if (plant_part_off(PLANT_PART_SKY_LIGHT) || sky_occlusion.y < 0.5)
+	{
+		return vec4(0.0, 0.0, 0.0, 1.0);
+	}
+	float raw = sky_seen_raw_above(position.xz, above, false);
+	vec3 sent_back = plant_part_off(PLANT_PART_SKY_BOUNCE) ? vec3(0.0) : bounce_light(position, normal, sky_hidden_of_raw(raw));
+
+	return vec4(sent_back, sky_seen(raw));
+}
+
 vec3 rotate(vec4 rotation, vec3 vector)
 {
 	vec3 twice_cross = 2.0 * cross(rotation.xyz, vector);
@@ -273,8 +290,7 @@ void main()
 	// (no wind on what came loose: pieces' w 2)
 	world_position += model_piece == 0xfffffffeu || piece_place.w > 1.5 || plant_part_off(PLANT_PART_WIND) ? vec3(0.0) : wind_offset(wind.w, position);
 	world_normal = turned_normal;
-	// (left out: all the sky seen, nothing sent back)
-	sky_light = plant_part_off(PLANT_PART_SKY_LIGHT) ? vec4(0.0, 0.0, 0.0, 1.0) : sky_light_at(world_position, world_position.y - instance_placement.y, turned_normal);
+	sky_light = plant_sky_light(world_position, world_position.y - instance_placement.y, turned_normal);
 	world_tangent = vec4(rotate(piece_turn, model_tangent.xyz), model_tangent.w);
 	crown_depth = abs(model_tangent.w);
 #else
@@ -286,8 +302,7 @@ void main()
 	world_position += plant_part_off(PLANT_PART_WIND) ? vec3(0.0) : wind_offset(wind.w, position);
 	world_normal = turned_normal;
 	// (over the ground: over the plant's foot)
-	// (left out: all the sky seen, nothing sent back)
-	sky_light = plant_part_off(PLANT_PART_SKY_LIGHT) ? vec4(0.0, 0.0, 0.0, 1.0) : sky_light_at(world_position, world_position.y - instance_placement.y, turned_normal);
+	sky_light = plant_sky_light(world_position, world_position.y - instance_placement.y, turned_normal);
 	world_tangent = vec4(rotate(instance_rotation, model_tangent.xyz), model_tangent.w);
 	crown_depth = abs(model_tangent.w);
 #endif

@@ -61,9 +61,12 @@ float canopy_cover(vec2 spot)
 	return 1.0 - clamp(ground / max(top, 0.05), 0.0, 1.0);
 }
 
-// The sky seen at spot (x, z: meters) above meters over the ground (and
-// the colour of its light there: sky_tint_found)
-float sky_seen_above(vec2 spot, float above)
+// The sky seen at spot (x, z: meters) above meters over the ground, raw
+// (not by the strength: sky_seen does that). with_tint: the colour of its
+// light there too (sky_tint_found). Without it the ground's texture is read
+// only under the lowest layer, where its value counts: for a vertex shader
+// alone (a read inside a branch has no mip level of its own in a pixel's)
+float sky_seen_raw_above(vec2 spot, float above, bool with_tint)
 {
 	if (sky_occlusion.y < 0.5 || sky_occlusion.z < 1.0)
 	{
@@ -71,10 +74,18 @@ float sky_seen_above(vec2 spot, float above)
 		return 1.0;
 	}
 	vec4 values = sky_layer_values(spot);
-	vec3 ground_light = sky_ground_light(spot);
-	float below_value = sky_light_amount(ground_light);
+	float below_value = 0.0;
 
-	sky_tint_found = sky_light_hue(ground_light);
+	if (with_tint || above <= SKY_LAYER_HEIGHTS[0])
+	{
+		vec3 ground_light = sky_ground_light(spot);
+
+		below_value = sky_light_amount(ground_light);
+		if (with_tint)
+		{
+			sky_tint_found = sky_light_hue(ground_light);
+		}
+	}
 	float below_height = 0.0;
 	float seen = below_value;
 
@@ -91,7 +102,21 @@ float sky_seen_above(vec2 spot, float above)
 		below_height = SKY_LAYER_HEIGHTS[layer];
 		seen = value;
 	}
-	return sky_seen(seen);
+	return seen;
+}
+
+// The sky seen at spot (x, z: meters) above meters over the ground (and
+// the colour of its light there: sky_tint_found)
+float sky_seen_above(vec2 spot, float above)
+{
+	return sky_seen(sky_seen_raw_above(spot, above, true));
+}
+
+// How hidden from the sky (0 open .. 1 all) a point whose raw sky seen is
+// raw is (scene.glsl's sky_hidden_raw, without the strength done and undone)
+float sky_hidden_of_raw(float raw)
+{
+	return sky_occlusion.x > 0.01 ? 1.0 - clamp(raw, 0.0, 1.0) : 0.0;
 }
 
 // How hidden a spot is from the sky (0 open .. 1 all), raw (not by the
@@ -188,9 +213,8 @@ vec4 sky_light_at(vec3 position, float above, vec3 normal)
 	{
 		return vec4(0.0, 0.0, 0.0, 1.0);
 	}
-	float seen = sky_seen_above(position.xz, above);
-	float hidden = sky_hidden_raw(seen);
+	float raw = sky_seen_raw_above(position.xz, above, true);
 
-	return vec4(bounce_light(position, normal, hidden), seen);
+	return vec4(bounce_light(position, normal, sky_hidden_of_raw(raw)), sky_seen(raw));
 }
 #endif

@@ -19,9 +19,10 @@ const int PLANT_PART_LEAF_COLOUR = 9;       // the leaves' own shades, the new g
 const int PLANT_PART_HAZE = 10;             // the haze of the distance
 // (the vertices')
 const int PLANT_PART_WIND = 11;             // the wind
-const int PLANT_PART_SKY_LIGHT = 12;        // the sky seen and the light the land sends back
-const int PLANT_PART_CROWN_SHADE = 13;      // the crown's own shade
-const int PLANT_PART_SNOW_SAG = 14;         // the branches sagging under the snow
+const int PLANT_PART_SKY_LIGHT = 12;        // the sky seen and the light the land sends back, both
+const int PLANT_PART_SKY_BOUNCE = 13;       // the light the land sends back alone (the sky seen is the rest of sky_light)
+const int PLANT_PART_CROWN_SHADE = 14;      // the crown's own shade
+const int PLANT_PART_SNOW_SAG = 15;         // the branches sagging under the snow
 
 bool plant_part_off(int part)
 {
