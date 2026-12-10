@@ -179,8 +179,9 @@ static void free_work(struct sky_occlusion_refresh *refresh)
 // none. looked (may be NULL): per object, the last ray that looked at it,
 // an object being in several cells. own (-1: none): the object the point is
 // buried in, whose solid triangles are not there for it. stopper: the
-// colour of the solid thing that stopped it (its material's picture's
-// mean; black if it was leaves that left next to none)
+// colour of the solid thing that stopped it (the material's picture's mean
+// of the nearest solid triangle of the object that stopped it; black if it
+// was leaves that left next to none)
 static bool objects_light(const struct sky_occlusion_refresh *refresh, vec3_t origin, vec3_t direction, int *looked, int ray, int own,
 	float light[3], float stopper[3])
 {
@@ -238,6 +239,18 @@ static bool objects_light(const struct sky_occlusion_refresh *refresh, vec3_t or
 				stopper[0] = stopper[1] = stopper[2] = 0.0f;
 				if (stopped != SDL_MAX_UINT32)
 				{
+					int nearest = -1;
+
+					// (the one found is any on the ray's way: of a house the
+					// far wall, the floor inside, as likely as the wall the
+					// point looks at. What is sent back is the nearest's)
+					if (mesh_bvh_ray(&object->bvh, object->positions, object->indices,
+						vec3_scale(turn_back(object->rotation, from_place), object->inverse_scale),
+						vec3_scale(turn_back(object->rotation, direction), object->inverse_scale), far, object->solid_triangles, &nearest) >= 0.0f
+						&& nearest >= 0)
+					{
+						stopped = (uint32_t)nearest;
+					}
 					SDL_memcpy(stopper, object->mean_colour, sizeof(float) * 3);
 					for (int f = 0; f < object->face_count; f++)
 					{

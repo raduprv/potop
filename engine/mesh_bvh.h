@@ -99,7 +99,7 @@ typedef struct
 // veil: rest_passes of each colour). Also false once next to none is left.
 // The triangles numbered under skipped_triangles are not there (0: all are).
 // stopped_out (may be NULL): the solid triangle that stopped it (the first
-// found, not the nearest), left as it was if none did
+// found, not the nearest: mesh_bvh_ray tells that), left as it was if none did
 bool mesh_bvh_ray_light(const mesh_bvh_t *bvh, const float *positions, const uint32_t *indices, vec3_t origin, vec3_t direction, float far,
 	uint32_t skipped_triangles, uint32_t solid_triangles, const mesh_bvh_veil_t *veils, int veil_count, float rest_passes, float light[3],
 	uint32_t *stopped_out);
