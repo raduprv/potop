@@ -577,7 +577,7 @@ void settings_set_defaults(settings_t *settings)
 	settings->render.gpu_subgroups = true;
 	// (tried in a wood: the same picture, 2 to 3% slower: the second pass of the vertices costs more than the lighting saved)
 	settings->render.plant_prepass = false;
-	settings->render.leaf_shadow_quick = false;
+	settings->render.leaf_shadow_quick = true;
 	settings->render.distance_fade = false;
 	settings->render.water_reflection_meters = 250.0f;
 	settings->render.terrain_from_gpu = true;
