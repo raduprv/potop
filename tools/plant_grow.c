@@ -1235,10 +1235,10 @@ static bool atlas_save(const atlas_t *atlas)
 // The cell holding this picture, or a free one of the shape it fits (put
 // there; forced_shape: that shape, -1 the one it fits; small: a small one
 // rather than a square, if there are any; large: a large one, if there are
-// any, moved there if it is in another); -1 if the atlas is full.
-// shape_out: the cell's shape. Its months chosen by hand: as the picture
-// has them now
-static int atlas_place(atlas_t *atlas, const plant_picture_t *picture, int forced_shape, bool small, bool large,
+// any; chosen: the size the recipe chose, PLANT_CELL_..., moved to a cell of
+// that size if it is in another); -1 if the atlas is full. shape_out: the
+// cell's shape. Its months chosen by hand: as the picture has them now
+static int atlas_place(atlas_t *atlas, const plant_picture_t *picture, int forced_shape, bool small, bool large, int chosen,
 	cell_shape_t *shape_out)
 {
 	int width = 0;
@@ -1258,9 +1258,13 @@ static int atlas_place(atlas_t *atlas, const plant_picture_t *picture, int force
 				// the plants made with it before show the wrong picture until
 				// they are made again)
 				bool to_large = forced_shape < 0 && large && s != CELL_LARGE && cell_count(atlas, CELL_LARGE) > 0;
+				bool to_small = forced_shape < 0 && chosen == PLANT_CELL_SMALL && (s == CELL_SQUARE || s == CELL_LARGE)
+					&& cell_count(atlas, CELL_SMALL) > 0;
+				bool to_square = forced_shape < 0 && chosen == PLANT_CELL_BIG && (s == CELL_SMALL || s == CELL_LARGE)
+					&& cell_count(atlas, CELL_SQUARE) > 0;
 				bool to_forced = forced_shape >= 0 && s != forced_shape;
 
-				if (to_large || to_forced)
+				if (to_large || to_small || to_square || to_forced)
 				{
 					printf("'%s' moves out of the %s atlas's %s cell %d\n", picture->color, atlas->name, cell_shape_name((cell_shape_t)s), i);
 					atlas->used[s][i] = false;
@@ -9836,7 +9840,7 @@ static bool place_pictures(atlas_t *atlas, const plant_pictures_t *pictures, boo
 		bool small = picture->cell_size == PLANT_CELL_SMALL || (picture->cell_size == PLANT_CELL_AS_KIND && small_by_kind);
 		bool large = picture->cell_size == PLANT_CELL_LARGE;
 
-		if (atlas_place(atlas, picture, -1, small, large, &shape) < 0)
+		if (atlas_place(atlas, picture, -1, small, large, picture->cell_size, &shape) < 0)
 		{
 			return false;
 		}
@@ -9847,8 +9851,8 @@ static bool place_pictures(atlas_t *atlas, const plant_pictures_t *pictures, boo
 			memset(&under, 0, sizeof(under));
 			under_picture(picture->color, under.color, sizeof(under.color));
 			under.cell_size = picture->cell_size;
-			if (file_exists(under.color) && atlas_find(atlas, under.color, &unused_shape) < 0
-				&& atlas_place(atlas, &under, -1, small, large, &unused_shape) < 0)
+			if (file_exists(under.color)
+				&& atlas_place(atlas, &under, -1, small, large, picture->cell_size, &unused_shape) < 0)
 			{
 				return false;
 			}
@@ -9866,7 +9870,7 @@ static bool place_pictures(atlas_t *atlas, const plant_pictures_t *pictures, boo
 			snprintf(month.color, sizeof(month.color), "%s", sources[m]);
 			// (in a cell of the same shape as its picture's: moved there
 			// if it is in another)
-			if (atlas_place(atlas, &month, (int)shape, false, false, &unused_shape) < 0)
+			if (atlas_place(atlas, &month, (int)shape, false, false, PLANT_CELL_AS_KIND, &unused_shape) < 0)
 			{
 				return false;
 			}

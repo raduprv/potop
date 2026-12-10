@@ -12,7 +12,7 @@ atlas =
 bark_meters = 1.5
 stalk_color = 0.487065, 0.516854, 0.138112
 leaf = tree_leaves_dev/sunflower_leaf.png
-head = tree_leaves_dev/sunflower_flower.png | large
+head = tree_leaves_dev/sunflower_flower.png | big
 
 leaf_size = 0.52
 leaves_per_branch = -1
