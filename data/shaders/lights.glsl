@@ -43,8 +43,20 @@ bool cluster_of(vec3 point, out uint cluster)
 	return true;
 }
 
+// How much of the sky the point lit sees (0..1), for the indoor lights
+// (lights.h: a room's light, where the sky's occlusion leaves it none):
+// set before local_light is called by the shaders that have it (the
+// objects', the buildings', the terrain's). 1, as it is left by the
+// others: no indoor light
+float local_light_sky_seen = 1.0;
+
 // The light the local lights give a point, facing normal: what to multiply
-// the albedo by. wrap: 0 for solid things; above 0, light that comes
+// the albedo by. An indoor light (its colour's w above 0) gives the sky's
+// own light round about, as far as the point sees none of the sky itself,
+// evenly over its room (no square law: it stands for the light that comes
+// in by the windows and off the walls, not for a flame) and only to what
+// faces it (the wall's face inside; not its face outside, as lit as it
+// was). wrap: 0 for solid things; above 0, light that comes
 // round from behind (leaves let it through)
 vec3 local_light(vec3 point, vec3 normal, float wrap)
 {
@@ -62,7 +74,8 @@ vec3 local_light(vec3 point, vec3 normal, float wrap)
 	{
 		uint index = cluster_data[first + i];
 		vec4 position_radius = light_data[3u * index];
-		vec3 color = light_data[3u * index + 1u].rgb;
+		vec4 color_kind = light_data[3u * index + 1u];
+		vec3 color = color_kind.rgb;
 		vec4 side = light_data[3u * index + 2u];
 		vec3 to_light = position_radius.xyz - point;
 		float distance_squared = dot(to_light, to_light);
@@ -72,9 +85,18 @@ vec3 local_light(vec3 point, vec3 normal, float wrap)
 		{
 			continue;
 		}
+		float window = 1.0 - reach * reach;
+
+		if (color_kind.a > 0.5)
+		{
+			float towards = dot(normal, to_light * inversesqrt(max(distance_squared, 1e-6)));
+
+			total += sky_color * ambient_intensity * color * (1.0 - clamp(local_light_sky_seen, 0.0, 1.0))
+				* window * window * smoothstep(-0.2, 0.3, towards);
+			continue;
+		}
 		// The square law, softened near the light (it is not a point) and
 		// brought smoothly to nothing at its radius
-		float window = 1.0 - reach * reach;
 		float falloff = window * window / (distance_squared + 0.25);
 		float facing = dot(normal, to_light * inversesqrt(max(distance_squared, 1e-6)));
 

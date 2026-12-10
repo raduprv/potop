@@ -225,6 +225,8 @@ void main()
 		sky_here = object_sky_seen(looked_up);
 		sky_tint_here = sky_tint_found;
 		ground_sunlit = sky_here;
+		// (a room's light, where the sky's is not: lights.glsl)
+		local_light_sky_seen = sky_here;
 	}
 	// A highlighted object comes with 2 added to its fade (see objects.h),
 	// and 4 times how much (of 255) of what its next level of detail leaves

@@ -19,6 +19,17 @@
 // sided: without shadows it would light the house's insides and through
 // the wall), so the grass and the walls round a window take its glow.
 //
+// A room has no light of its own by day: the sky's occlusion leaves what
+// is inside a house next to none of the sky's light (and in patches: its
+// texels are wider than a wall is thick). A light source can give the room
+// that light back (light_source.h's indoor: a breakable building's lamp
+// does): an indoor light, where the source is, lit or not, by day as by
+// night, of the sky's own light round about as it is at that hour, and
+// only as far as what it falls on sees none of the sky itself (lights.glsl's
+// local_light_sky_seen): the walls inside, facing it, take it; their
+// faces outside, the ground and the things out of doors, do not, though it
+// has no shadows either.
+//
 // A light can have a core: a small glow where it is (a candle's flame, a
 // lantern's glass), drawn facing the camera and added to the picture; the
 // bloom makes its halo. The models themselves need no glowing textures.

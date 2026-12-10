@@ -24,7 +24,7 @@ typedef struct
 typedef struct
 {
 	float position_radius[4];          // where, and how far it reaches
-	float color[4];                    // linear light (color times intensity, flicker in), w unused
+	float color[4];                    // linear light (color times intensity, flicker in); w above 0: an indoor light (lights.h), its three colours how much of the sky's light it gives
 	float side[4];                     // xyz: the way it faces; w: above 0, one sided (a window's: lighting only what is in front of the plane that far behind it)
 } gpu_light_t;
 
@@ -131,6 +131,18 @@ bool light_source_parse(light_source_t *source, const char *key, const char *val
 	{
 		*ok = SDL_sscanf(value, " %f", &source->core_meters) == 1;
 		source->core_meters = SDL_max(source->core_meters, 0.0f);
+		return true;
+	}
+	if (SDL_strcmp(key, "light_indoor") == 0)
+	{
+		*ok = SDL_sscanf(value, " %f", &source->indoor) == 1;
+		source->indoor = SDL_max(source->indoor, 0.0f);
+		return true;
+	}
+	if (SDL_strcmp(key, "light_indoor_radius") == 0)
+	{
+		*ok = SDL_sscanf(value, " %f", &source->indoor_radius_meters) == 1;
+		source->indoor_radius_meters = SDL_max(source->indoor_radius_meters, 0.0f);
 		return true;
 	}
 	if (SDL_strcmp(key, "light_switched") == 0)
@@ -335,6 +347,36 @@ static void gather(gathered_light_t *list, int *count, int capacity, const light
 	entry->light.side[1] = side != NULL ? side[1] : 0.0f;
 	entry->light.side[2] = side != NULL ? side[2] : 0.0f;
 	entry->light.side[3] = side != NULL ? side[3] : 0.0f;
+}
+
+// A source's indoor light into the list (lights.h), if it gives one:
+// where the source is, whatever the hour and whether it is lit
+static void gather_indoor(gathered_light_t *list, int *count, int capacity, const light_source_t *source, const float position[3],
+	const float eye[3], int *dropped)
+{
+	gathered_light_t *entry;
+	float radius = source->indoor_radius_meters > 0.0f ? source->indoor_radius_meters : 2.0f * source->radius_meters;
+	float distance = SDL_sqrtf((position[0] - eye[0]) * (position[0] - eye[0]) + (position[1] - eye[1]) * (position[1] - eye[1])
+		+ (position[2] - eye[2]) * (position[2] - eye[2]));
+
+	if (source->indoor <= 0.0f || radius <= 0.0f || distance - radius > LIGHTS_FAR_METERS)
+	{
+		return;
+	}
+	if (*count == capacity)
+	{
+		(*dropped)++;
+		return;
+	}
+	entry = &list[(*count)++];
+	SDL_zero(entry->light);
+	entry->distance = distance;
+	entry->light.position_radius[0] = position[0];
+	entry->light.position_radius[1] = position[1];
+	entry->light.position_radius[2] = position[2];
+	entry->light.position_radius[3] = radius;
+	entry->light.color[0] = entry->light.color[1] = entry->light.color[2] = source->indoor;
+	entry->light.color[3] = 1.0f;
 }
 
 float lights_darkness(float sun_elevation_degrees)
@@ -948,6 +990,8 @@ void lights_update(lights_t *lights, const particles_t *particles, const objects
 				position[0] = instance->x;
 				position[1] = objects_instance_base_y(instance) + height * instance->scale;
 				position[2] = instance->z;
+				// (the room's own light, lit or not)
+				gather_indoor(gathered, &count, capacity, &type->light, position, eye, &lights->dropped);
 				if (type->light.switched && !lamp_lit(lights, frame->darkness, (float)(index % 89) * 0.53f))
 				{
 					continue;
@@ -1039,6 +1083,7 @@ void lights_update(lights_t *lights, const particles_t *particles, const objects
 			const placed_light_t *placed = &lights->placed[i];
 			float seed = (float)i * 0.71f + 0.3f;
 
+			gather_indoor(gathered, &count, capacity, &placed->source, placed->position, eye, &lights->dropped);
 			if (placed->source.switched && !lamp_lit(lights, frame->darkness, seed))
 			{
 				continue;
@@ -1152,6 +1197,12 @@ float lights_light_at(const lights_t *lights, const float point[3])
 		float distance_squared = dx * dx + dy * dy + dz * dz;
 		float radius_squared = position_radius[3] * position_radius[3];
 		float reach;
+
+		// (an indoor light is the sky's own, by day: no lamp's)
+		if (color[3] > 0.5f)
+		{
+			continue;
+		}
 		float window;
 
 		if (distance_squared >= radius_squared)

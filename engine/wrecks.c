@@ -254,6 +254,10 @@ void wrecks_initialize(wrecks_t *wrecks)
 	wrecks->lamp_light.flicker = 0.15f;
 	wrecks->lamp_light.core_meters = 0.09f;
 	wrecks->lamp_light.height_meters = 0.0f;
+	// (and the room's light by day, lights.h: as much of the sky's as out
+	// in the open, a room's width round)
+	wrecks->lamp_light.indoor = 1.0f;
+	wrecks->lamp_light.indoor_radius_meters = 9.0f;
 	wrecks->small_meters = 0.6f;
 	wrecks->far_meters = 3.0f;
 	wrecks->cleanup_settle_seconds = 1.0f;

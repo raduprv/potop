@@ -913,6 +913,9 @@ void main()
 	float diffuse = facing_sun * sun_light;
 	vec3 ground_bounce = ground_bounce_color(1.0);
 	float sky_share = sky_seen(sky_raw);
+
+	// (a room's light on its floor of earth, where the sky's is not: lights.glsl)
+	local_light_sky_seen = sky_share;
 	// (the sky's light of the colour it comes in: green under leaves)
 	vec3 sky_tint = sky_occlusion.y > 0.5 ? sky_light_hue(sky_ground) : vec3(1.0);
 	vec3 ambient = mix(ground_bounce, sky_color, shading_normal.y * 0.5 + 0.5) * ambient_intensity * sky_share * sky_tint
