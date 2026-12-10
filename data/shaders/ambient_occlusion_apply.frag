@@ -41,13 +41,40 @@ const int CONTACT_STEPS = 12;
 const float CONTACT_DISTANCE = 40.0;   // the contact shadows gone this far from the eye
 const float CONTACT_CONE = 0.06;       // the sun taken as wide as this (radians round its middle): soft edges
 
+// A pixel's point from the eye, for the many pixels a pass reads: what
+// clip_to_eye works out by its matrix (the pixel to clip space, two
+// divisions, then four columns), with all that does not change from pixel
+// to pixel put together once (eye_points_begin): the pixel's column, its
+// row and its depth each times a column of their own, and one more added.
+// The same point, to the float's last bits
+vec4 eye_point_column;
+vec4 eye_point_row;
+vec4 eye_point_depth;
+vec4 eye_point_rest;
+
+void eye_points_begin(ivec2 size)
+{
+	mat4 m = inverse_view_projection_relative;
+	vec2 texel = 1.0 / vec2(size);
+
+	eye_point_column = m[0] * (2.0 * texel.x);
+	eye_point_row = m[1] * (-2.0 * texel.y);
+	eye_point_depth = m[2] * 2.0;
+	eye_point_rest = m[3] - m[2] + m[0] * (texel.x - 1.0) + m[1] * (1.0 - texel.y);
+}
+
+vec3 eye_point_at(ivec2 pixel, float depth)
+{
+	vec4 point = float(pixel.x) * eye_point_column + float(pixel.y) * eye_point_row + depth * eye_point_depth + eye_point_rest;
+
+	return point.xyz / point.w;
+}
+
 // Where a pixel's point is from the eye (world minus eye_position)
 vec3 eye_point(ivec2 pixel, ivec2 size)
 {
 	pixel = clamp(pixel, ivec2(0), size - 1);
-	float depth = texelFetch(depth_texture, pixel, 0).r;
-	vec2 ndc = vec2((float(pixel.x) + 0.5) / float(size.x) * 2.0 - 1.0, 1.0 - (float(pixel.y) + 0.5) / float(size.y) * 2.0);
-	return clip_to_eye(ndc, depth * 2.0 - 1.0);
+	return eye_point_at(pixel, texelFetch(depth_texture, pixel, 0).r);
 }
 
 float luminance(vec3 color)
@@ -179,6 +206,7 @@ void main()
 	{
 		return;
 	}
+	eye_points_begin(size);
 	vec3 point = eye_point(pixel, size);
 	float distance_eye = max(length(point), 1e-4);
 	// (and in from under a meter: the grass at the eye's feet, a blade a

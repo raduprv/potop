@@ -37,12 +37,40 @@ const float OCCLUSION_MAXIMUM_PIXELS = 160.0;   // the radius on the screen at m
 const float OCCLUSION_FALLOFF_SHARE = 0.6;      // of the radius: the share over which what is found counts less and less
 
 // A pixel of the scene (full size) from the eye; its depth's 1: the sky
+// A pixel's point from the eye, for the many pixels a pass reads: what
+// clip_to_eye works out by its matrix (the pixel to clip space, two
+// divisions, then four columns), with all that does not change from pixel
+// to pixel put together once (eye_points_begin): the pixel's column, its
+// row and its depth each times a column of their own, and one more added.
+// The same point, to the float's last bits
+vec4 eye_point_column;
+vec4 eye_point_row;
+vec4 eye_point_depth;
+vec4 eye_point_rest;
+
+void eye_points_begin(ivec2 size)
+{
+	mat4 m = inverse_view_projection_relative;
+	vec2 texel = 1.0 / vec2(size);
+
+	eye_point_column = m[0] * (2.0 * texel.x);
+	eye_point_row = m[1] * (-2.0 * texel.y);
+	eye_point_depth = m[2] * 2.0;
+	eye_point_rest = m[3] - m[2] + m[0] * (texel.x - 1.0) + m[1] * (1.0 - texel.y);
+}
+
+vec3 eye_point_at(ivec2 pixel, float depth)
+{
+	vec4 point = float(pixel.x) * eye_point_column + float(pixel.y) * eye_point_row + depth * eye_point_depth + eye_point_rest;
+
+	return point.xyz / point.w;
+}
+
 vec3 eye_point(ivec2 pixel, ivec2 size, out float depth)
 {
 	pixel = clamp(pixel, ivec2(0), size - 1);
 	depth = texelFetch(depth_texture, pixel, 0).r;
-	vec2 ndc = vec2((float(pixel.x) + 0.5) / float(size.x) * 2.0 - 1.0, 1.0 - (float(pixel.y) + 0.5) / float(size.y) * 2.0);
-	return clip_to_eye(ndc, depth * 2.0 - 1.0);
+	return eye_point_at(pixel, depth);
 }
 
 vec3 eye_point_only(ivec2 pixel, ivec2 size)
@@ -71,6 +99,8 @@ void main()
 	// (the half size pixel's top left one of the scene's)
 	ivec2 pixel = min(half_pixel * 2, size - 1);
 	float depth;
+
+	eye_points_begin(size);
 	vec3 point = eye_point(pixel, size, depth);
 
 	fragment_color = vec4(1.0, -1.0, 0.0, 0.0);
@@ -164,11 +194,16 @@ void main()
 			continue;
 		}
 		float normal_cosine = clamp(dot(projected_normal, view) / projected_length, -1.0, 1.0);
-		float normal_angle = sign(dot(projected_normal, slice_direction)) * acos(normal_cosine);
+		float normal_side = sign(dot(projected_normal, slice_direction));
+		float normal_angle = normal_side * acos(normal_cosine);
+		// (the angle's sine, of its cosine: not asked for; and the horizons a
+		// quarter turn either side of the normal are that sine, one of them
+		// turned over: cos(a + pi / 2) is -sin(a))
+		float normal_sine = normal_side * sqrt(max(1.0 - normal_cosine * normal_cosine, 0.0));
 		// The highest horizons each way (their cosines from the view),
 		// from the lowest the facing allows (the surface itself)
-		float horizon_toward = cos(normal_angle + 0.5 * OCCLUSION_PI);
-		float horizon_away = cos(normal_angle - 0.5 * OCCLUSION_PI);
+		float horizon_toward = -normal_sine;
+		float horizon_away = normal_sine;
 		float lowest_toward = horizon_toward;
 		float lowest_away = horizon_away;
 		for (int k = 0; k < OCCLUSION_STEPS; k++)
@@ -194,8 +229,10 @@ void main()
 				{
 					continue;
 				}
-				float there_length = length(there);
-				float there_cosine = dot(there, view) / max(there_length, 1e-5);
+				// (its length and one over it, of the one square root)
+				float there_inverse = inversesqrt(max(dot(there, there), 1e-10));
+				float there_length = dot(there, there) * there_inverse;
+				float there_cosine = dot(there, view) * there_inverse;
 				float weight = clamp(there_length * falloff_multiplier + falloff_add, 0.0, 1.0);
 
 				if (way == 0)
@@ -215,8 +252,8 @@ void main()
 
 		angle_toward = normal_angle + clamp(angle_toward - normal_angle, -0.5 * OCCLUSION_PI, 0.5 * OCCLUSION_PI);
 		angle_away = normal_angle + clamp(angle_away - normal_angle, -0.5 * OCCLUSION_PI, 0.5 * OCCLUSION_PI);
-		float arc_toward = (normal_cosine + 2.0 * angle_toward * sin(normal_angle) - cos(2.0 * angle_toward - normal_angle)) * 0.25;
-		float arc_away = (normal_cosine + 2.0 * angle_away * sin(normal_angle) - cos(2.0 * angle_away - normal_angle)) * 0.25;
+		float arc_toward = (normal_cosine + 2.0 * angle_toward * normal_sine - cos(2.0 * angle_toward - normal_angle)) * 0.25;
+		float arc_away = (normal_cosine + 2.0 * angle_away * normal_sine - cos(2.0 * angle_away - normal_angle)) * 0.25;
 
 		visibility += projected_length * (arc_toward + arc_away);
 	}
