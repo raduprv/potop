@@ -863,9 +863,6 @@ static bool gather_objects(struct sky_occlusion_refresh *refresh, const objects_
 		float radius;
 		float scale;
 		int model_index;
-		// (a model made while the game runs, a breakable building's piece:
-		// its triangles are kept apart and all solid, object_model.h)
-		bool made;
 
 		if ((instance->state & (OBJECT_STATE_HIDDEN | OBJECT_STATE_DEAD)) != 0)
 		{
@@ -888,11 +885,8 @@ static bool gather_objects(struct sky_occlusion_refresh *refresh, const objects_
 		}
 		model = &objects->models[model_index];
 		scale = SDL_max(instance->scale, 1e-4f);
-		made = model->bvh.nodes == NULL && model->ray_bvh.nodes != NULL;
-		// (the bake leaves the low ones out the same way: objects_cull.comp.
-		// Not a building's pieces: a wall is of boards, each low as it lies
-		// in its own model)
-		if (!made && (model->bvh.nodes == NULL || model->bounds_maximum.y * scale < least_height))
+		// (the bake leaves the low ones out the same way: objects_cull.comp)
+		if (model->bvh.nodes == NULL || model->bounds_maximum.y * scale < least_height)
 		{
 			continue;
 		}
@@ -916,11 +910,11 @@ static bool gather_objects(struct sky_occlusion_refresh *refresh, const objects_
 			capacity = grown_capacity;
 		}
 		object = &refresh->objects[refresh->object_count++];
-		object->positions = made ? model->ray_positions : model->collision_positions;
-		object->indices = made ? model->ray_indices : model->collision_indices;
-		object->bvh = made ? model->ray_bvh : model->bvh;
+		object->positions = model->collision_positions;
+		object->indices = model->collision_indices;
+		object->bvh = model->bvh;
 		object->name = model->name;
-		object->solid_triangles = (uint32_t)((made ? model->ray_index_count : model->collision_index_count) / 3);
+		object->solid_triangles = (uint32_t)(model->collision_index_count / 3);
 		// Its leaves: a card lets through what goes by the leaf (the holes
 		// of its picture), and of what falls on the leaf, leaf_light of
 		// it, of the leaf's colour. What is not cut out (a twig) stops it

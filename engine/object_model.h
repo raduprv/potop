@@ -185,17 +185,6 @@ typedef struct
 	// no nodes: none made), for a ray to look at a handful of a tree's
 	// leaves instead of at each
 	mesh_bvh_t bvh;
-	// A model made while the game runs (object_model_make: a breakable
-	// building's piece) keeps its triangles here instead, for the rays of
-	// the sky's occlusion alone (x, y, z a vertex; ray_index_count / 3
-	// triangles, all solid; ray_bvh over them; NULL, no nodes: a loaded
-	// model, or no memory): not in collision_positions, which the physics,
-	// the navigation, the grass and the mouse's ray would then take it by,
-	// and a piece's body is the wrecks' own
-	float *ray_positions;
-	uint32_t *ray_indices;
-	int ray_index_count;
-	mesh_bvh_t ray_bvh;
 	// The file it came from (relative to data/: the .pobj or the .e3d) and
 	// when that was last written, for reloading it when it changes
 	char file_path[OBJECT_MODEL_NAME_LENGTH + 8];
