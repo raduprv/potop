@@ -92,6 +92,11 @@
 // moving layer round each (objects_note_moved); more: the whole layer
 #define OBJECTS_MOVED_BOXES_MAX 64
 
+// What objects_t's draw_skip leaves out of the camera's picture
+#define OBJECTS_SKIP_OTHERS 1u       // buildings, props, all that is no plant
+#define OBJECTS_SKIP_PLANTS 2u       // the plants' models (bark and leaves)
+#define OBJECTS_SKIP_IMPOSTORS 4u    // what is drawn as a picture of itself, far away
+
 typedef enum
 {
 	OBJECT_CHANGE_ADDED,
@@ -473,6 +478,9 @@ typedef struct
 	// (big ones) or only in the near one (grass)
 	bool far_shadow_dirty;
 	bool hidden;                       // not drawn (nor their shadows); everything else goes on
+	// Kinds of them left out of the camera's picture alone, to see what each
+	// costs (OBJECTS_SKIP_*; world.h's render_skip)
+	uint32_t draw_skip;
 	bool category_hidden[OBJECT_CATEGORIES_MAX]; // the editor's layers: a category's objects not drawn (nor their shadows), the rest as it is
 	bool no_terrain_occlusion;         // what the terrain (and objects) hide is drawn all the same (the World window, to compare)
 	// The occlusion culling seen (console: objects occlusion show|depth|all):

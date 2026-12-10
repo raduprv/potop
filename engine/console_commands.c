@@ -1255,6 +1255,33 @@ void console_run_command(console_t *console, potop_t *potop, const char *line, c
 			SDL_Log("sky_bake_rays: cannot start (no sky occlusion worked out yet, or one being worked out)");
 		}
 	}
+	else if (SDL_strcmp(command, "render_skip") == 0)
+	{
+		// A part of the picture left out or put back, to see what it costs
+		// ("render_skip fog"; "render_skip none": all back; alone: which are out)
+		if (has_first && SDL_strcmp(first, "none") == 0)
+		{
+			potop->world.render_skip = 0;
+		}
+		for (int part = 0; has_first && part < WORLD_SKIP_COUNT; part++)
+		{
+			if (SDL_strcmp(first, world_render_skip_name(part)) == 0)
+			{
+				potop->world.render_skip ^= 1u << part;
+			}
+		}
+		for (int part = 0; part < WORLD_SKIP_COUNT; part++)
+		{
+			SDL_Log("render_skip: %-10s %s", world_render_skip_name(part), (potop->world.render_skip & (1u << part)) != 0 ? "LEFT OUT" : "drawn");
+		}
+	}
+	else if (SDL_strcmp(command, "gpu_costs") == 0)
+	{
+		// What each part of the picture costs: the frame's time with each
+		// left out in turn, told in the log ("gpu_costs 200": 200 frames
+		// each; the frame rate must be unlimited)
+		world_render_costs(&potop->world, has_first ? SDL_atoi(first) : 0);
+	}
 	else if (SDL_strcmp(command, "sky_refresh_stop") == 0)
 	{
 		// What is being worked out again given up (the whole map: the

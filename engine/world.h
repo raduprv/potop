@@ -61,6 +61,29 @@
 #include "noises.h"
 #include "camera.h"
 
+// The parts of the picture world_t's render_skip can leave out (bit
+// 1 << WORLD_SKIP_...), to see what each costs: the frame rate without one
+// against the frame rate with it (SDL's GPU interface has no timers). What
+// is left out changes what the rest costs a little (without the ground,
+// more sky is drawn)
+enum
+{
+	WORLD_SKIP_OBJECTS,            // buildings, props, all that is no plant
+	WORLD_SKIP_PLANTS,             // the plants' models
+	WORLD_SKIP_IMPOSTORS,          // far things drawn as pictures of themselves
+	WORLD_SKIP_GRASS,              // the blades (their scattering too)
+	WORLD_SKIP_ACTORS,
+	WORLD_SKIP_TERRAIN,
+	WORLD_SKIP_SKY,
+	WORLD_SKIP_AMBIENT,            // the ambient occlusion and contact shadows
+	WORLD_SKIP_WATER,              // the water, its reflections, the puddles
+	WORLD_SKIP_CLOUDS,             // the volumetric clouds
+	WORLD_SKIP_FOG,                // the valley fog
+	WORLD_SKIP_PARTICLES,          // the lights' cores, the particles, the rain
+	WORLD_SKIP_TAA,                // the temporal anti-aliasing
+	WORLD_SKIP_COUNT
+};
+
 typedef struct
 {
 	// What it goes by (the application's, given before anything is done
@@ -312,6 +335,22 @@ typedef struct
 	bool water_hidden;
 	bool actors_hidden;
 	bool grass_hidden;
+	// Parts of the picture left out, to see what each costs (WORLD_SKIP_*
+	// bits; the console's render_skip), and their costs measured one after
+	// the other (the console's gpu_costs: world_render_costs): the frame
+	// with everything, then with each part out in turn, then with
+	// everything again
+	uint32_t render_skip;
+	struct
+	{
+		bool running;
+		int part;                      // 0: everything; 1..: that part out; the last: everything again
+		int frame;
+		int frames_each;
+		uint64_t last_counter;
+		uint32_t skip_before;
+		double milliseconds[WORLD_SKIP_COUNT + 2];
+	} render_costs;
 	double simulation_accumulator_seconds;
 	uint64_t simulation_step_count;
 
@@ -412,6 +451,12 @@ typedef struct
 
 // Draws the world as the camera sees it, into the swapchain (gpu.h's frame
 // must have begun); marks the camera under water or not
+// The skippable parts' names (WORLD_SKIP_...), and their costs measured
+// from now on: frames_each frames with each left out in turn (after some to
+// settle), told in the log when done. Wants the frame rate unlimited (no
+// vsync, no max_fps) and the camera left alone meanwhile
+const char *world_render_skip_name(int part);
+void world_render_costs(world_t *world, int frames_each);
 void world_render(world_t *world, camera_t *camera, const world_render_options_t *options, int pixel_width, int pixel_height);
 
 // What a map's file keeps besides the land (map_file.h): the lights, the

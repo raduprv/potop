@@ -339,6 +339,12 @@ static void follow_far_shadow_square(world_t *world, const camera_t *camera)
 }
 #define MOON_EARTHSHINE 0.015f
 
+// Whether a part of the picture is left out (world.h's render_skip)
+static bool skipped(const world_t *world, int part)
+{
+	return (world->render_skip & (1u << part)) != 0;
+}
+
 static void render_frame(world_t *world, camera_t *camera, const world_render_options_t *options, int pixel_width, int pixel_height)
 {
 	int scene_width;
@@ -1232,7 +1238,7 @@ static void render_frame(world_t *world, camera_t *camera, const world_render_op
 		// it hides the objects: objects occlusion off, neither)
 		grass_world.occlusion = world->objects.no_terrain_occlusion ? NULL : world->objects.occlusion;
 		// (the editor's grass layer hidden: not made either, not only not drawn)
-		if (!world->grass_hidden)
+		if (!world->grass_hidden && !skipped(world, WORLD_SKIP_GRASS))
 		{
 			grass_prepare(&world->grass, camera, &world->lit_render, &world->settings->objects, &grass_world);
 		}
@@ -1279,13 +1285,13 @@ static void render_frame(world_t *world, camera_t *camera, const world_render_op
 			SDL_snprintf(objects_drawn, sizeof(objects_drawn), "objects drawn (%d draws)", world->objects.draw_call_count);
 			trace_mark(objects_drawn);
 		}
-		if (!world->grass_hidden)
+		if (!world->grass_hidden && !skipped(world, WORLD_SKIP_GRASS))
 		{
 			grass_draw(&world->grass, pass, &world->lit_render, &world->settings->objects, &grass_world);
 		}
 		trace_mark("grass drawn");
 		world->actors.pbr_shading = world->lit_render.pbr_shading;
-		if (!world->actors_hidden)
+		if (!world->actors_hidden && !skipped(world, WORLD_SKIP_ACTORS))
 		{
 			actors_draw(&world->actors, pass, camera, &world->shadow, &world->near_shadow, world->renderer.materials.variation_texture,
 				(float)world->elapsed_seconds);
@@ -1297,13 +1303,16 @@ static void render_frame(world_t *world, camera_t *camera, const world_render_op
 		// is drawn already: the depth test turns its hidden pixels away
 		// before they are shaded
 		gpu_timer_begin(&world->gpu_timer, GPU_PASS_TERRAIN);
-		terrain_renderer_draw(&world->renderer, pass, &world->terrain, camera, &world->lit_render, &options->brush, &world->shadow,
-			&world->near_shadow);
+		if (!skipped(world, WORLD_SKIP_TERRAIN))
+		{
+			terrain_renderer_draw(&world->renderer, pass, &world->terrain, camera, &world->lit_render, &options->brush, &world->shadow,
+				&world->near_shadow);
+		}
 		gpu_timer_end(&world->gpu_timer, GPU_PASS_TERRAIN);
 		trace_mark("terrain drawn");
 		// Under water there is no sky to see: what is not drawn is the
 		// water's color (the clear color)
-		if (!camera->underwater)
+		if (!camera->underwater && !skipped(world, WORLD_SKIP_SKY))
 		{
 			gpu_timer_begin(&world->gpu_timer, GPU_PASS_SKY);
 			sky_renderer_draw(&world->sky_renderer, pass, world->renderer.materials.variation_texture,
@@ -1317,8 +1326,9 @@ static void render_frame(world_t *world, camera_t *camera, const world_render_op
 		// water is drawn into the same target)
 		{
 			// (the puddles mirror the same copy: wanted whenever there may be some)
-			bool puddles = world->lit_render.puddles && !camera->underwater;
-			bool capture = world->lit_render.water_reflections && !camera->underwater
+			bool no_water = world->water_hidden || skipped(world, WORLD_SKIP_WATER);
+			bool puddles = world->lit_render.puddles && !camera->underwater && !skipped(world, WORLD_SKIP_WATER);
+			bool capture = world->lit_render.water_reflections && !camera->underwater && !skipped(world, WORLD_SKIP_WATER)
 				&& (puddles || water_renderer_visible(&world->water, &world->terrain, camera));
 			const clouds_t *mirrored_clouds = world->lit_render.volumetric_clouds && !world->clouds.failed ? &world->clouds : NULL;
 			bool drawn = false;
@@ -1327,7 +1337,7 @@ static void render_frame(world_t *world, camera_t *camera, const world_render_op
 			// (the ambient occlusion and the contact shadows (one pass) over
 			// what is drawn so far: before the water, which takes the scene's
 			// color as it is for its reflections)
-			if (world->settings->render.ambient_occlusion && !camera->underwater)
+			if (world->settings->render.ambient_occlusion && !camera->underwater && !skipped(world, WORLD_SKIP_AMBIENT))
 			{
 				bool shadows = world->lit_render.shadow_strength > 0.0f;
 
@@ -1349,7 +1359,7 @@ static void render_frame(world_t *world, camera_t *camera, const world_render_op
 						water_gpu_depth_texture(&world->water));
 				}
 				// The reflections at half size: the water in passes of its own
-				if (world->lit_render.water_reflections_half_size && !world->water_hidden)
+				if (world->lit_render.water_reflections_half_size && !no_water)
 				{
 					drawn = water_renderer_draw_split(&world->water_renderer, world->scene_target.color_texture,
 						world->scene_target.depth_texture, world->scene_target.width, world->scene_target.height, &scene, &world->water,
@@ -1363,7 +1373,7 @@ static void render_frame(world_t *world, camera_t *camera, const world_render_op
 				return;
 			}
 			scene_uniforms_push(&scene);
-			if (!drawn && !world->water_hidden)
+			if (!drawn && !no_water)
 			{
 				water_renderer_draw(&world->water_renderer, pass, &world->water, &world->terrain, &world->renderer, camera,
 					&world->lit_render, &world->shadow, &world->near_shadow, mirrored_clouds);
@@ -1375,7 +1385,7 @@ static void render_frame(world_t *world, camera_t *camera, const world_render_op
 		// (they read the scene's depth: a pass of their own, without it;
 		// the scene's own again after). Before the valley fog: it lies over
 		// them where the eye looks through it
-		if (world->lit_render.volumetric_clouds && !world->clouds.failed && !camera->underwater)
+		if (world->lit_render.volumetric_clouds && !world->clouds.failed && !camera->underwater && !skipped(world, WORLD_SKIP_CLOUDS))
 		{
 			SDL_GPURenderPass *cloud_pass;
 
@@ -1401,7 +1411,7 @@ static void render_frame(world_t *world, camera_t *camera, const world_render_op
 		}
 		trace_mark("clouds");
 		// The valley fog over it all (fog.h: a pass of its own)
-		if (world->lit_render.fog_mode != FOG_MODE_OFF && !camera->underwater)
+		if (world->lit_render.fog_mode != FOG_MODE_OFF && !camera->underwater && !skipped(world, WORLD_SKIP_FOG))
 		{
 			float wind_radians = world->lit_render.wind_direction_degrees * SDL_PI_F / 180.0f;
 			float wind[2] =
@@ -1423,10 +1433,13 @@ static void render_frame(world_t *world, camera_t *camera, const world_render_op
 			scene_uniforms_push(&scene);
 		}
 		trace_mark("fog");
-		lights_draw_cores(&world->lights, pass, camera);
+		if (!skipped(world, WORLD_SKIP_PARTICLES))
+		{
+			lights_draw_cores(&world->lights, pass, camera);
+		}
 		// (the scene's depth so far, for the soft particles: a copy, outside
 		// the pass, only while some are playing)
-		if (particles_emitter_count(&world->particles) > 0)
+		if (particles_emitter_count(&world->particles) > 0 && !skipped(world, WORLD_SKIP_PARTICLES))
 		{
 			render_target_pause(&world->scene_target, pass);
 			particles_capture_depth(&world->particles, world->scene_target.depth_texture, world->scene_target.width,
@@ -1438,11 +1451,14 @@ static void render_frame(world_t *world, camera_t *camera, const world_render_op
 			}
 			scene_uniforms_push(&scene);
 		}
-		particles_draw(&world->particles, pass, camera, &world->lit_render, scene_height);
+		if (!skipped(world, WORLD_SKIP_PARTICLES))
+		{
+			particles_draw(&world->particles, pass, camera, &world->lit_render, scene_height);
+		}
 		trace_mark("lights, particles");
 		// The rainbow and the rain over everything (the clouds too), with
 		// the depth test (rain.h)
-		if (!camera->underwater
+		if (!camera->underwater && !skipped(world, WORLD_SKIP_PARTICLES)
 			&& (rain_intensity(&world->rain, &world->settings->render) > 0.0f
 				|| rainbow_intensity(&world->rain, &world->settings->render, world->daylight.sun_elevation_degrees) > 0.0f))
 		{
@@ -1549,10 +1565,104 @@ static float halton(uint32_t index, uint32_t base)
 	return result;
 }
 
+static const char *const skip_names[WORLD_SKIP_COUNT] =
+{
+	"objects", "plants", "impostors", "grass", "actors", "terrain", "sky", "ambient", "water", "clouds", "fog", "particles", "taa"
+};
+
+const char *world_render_skip_name(int part)
+{
+	return part >= 0 && part < WORLD_SKIP_COUNT ? skip_names[part] : "";
+}
+
+// How many frames each part is given to settle before it is measured (the
+// fog's froxels, the anti-aliasing's history, the culling a frame behind)
+#define COSTS_SETTLE_FRAMES 40
+
+void world_render_costs(world_t *world, int frames_each)
+{
+	if (world->render_costs.running)
+	{
+		return;
+	}
+	SDL_zero(world->render_costs);
+	world->render_costs.running = true;
+	world->render_costs.frames_each = SDL_clamp(frames_each > 0 ? frames_each : 120, 20, 2000);
+	world->render_costs.skip_before = world->render_skip;
+	world->render_costs.last_counter = SDL_GetPerformanceCounter();
+	world->render_skip = 0;
+	SDL_Log("Render costs: measuring, %d frames with each of %d parts left out in turn (about %d frames in all); leave the camera alone%s%s",
+		world->render_costs.frames_each, WORLD_SKIP_COUNT, (WORLD_SKIP_COUNT + 2) * (world->render_costs.frames_each + COSTS_SETTLE_FRAMES),
+		world->settings->render.vsync ? "; VSYNC IS ON: the numbers will mean nothing" : "",
+		world->settings->render.max_fps > 0.0f ? "; MAX_FPS IS SET: the numbers will mean nothing" : "");
+}
+
+// The costs' measuring, a frame on: the frame just done counted to the
+// part that was out of it, the next part left out when this one has its
+// frames, all told at the end
+static void costs_step(world_t *world)
+{
+	uint64_t now = SDL_GetPerformanceCounter();
+	double milliseconds = (double)(now - world->render_costs.last_counter) * 1000.0 / (double)SDL_GetPerformanceFrequency();
+
+	if (!world->render_costs.running)
+	{
+		return;
+	}
+	world->render_costs.last_counter = now;
+	if (world->render_costs.frame >= COSTS_SETTLE_FRAMES)
+	{
+		world->render_costs.milliseconds[world->render_costs.part] += milliseconds;
+	}
+	world->render_costs.frame++;
+	if (world->render_costs.frame < COSTS_SETTLE_FRAMES + world->render_costs.frames_each)
+	{
+		return;
+	}
+	world->render_costs.milliseconds[world->render_costs.part] /= (double)world->render_costs.frames_each;
+	world->render_costs.part++;
+	world->render_costs.frame = 0;
+	if (world->render_costs.part <= WORLD_SKIP_COUNT)
+	{
+		world->render_skip = 1u << (world->render_costs.part - 1);
+		return;
+	}
+	if (world->render_costs.part == WORLD_SKIP_COUNT + 1)
+	{
+		// (everything once more: how far the two are apart is how far any of
+		// the numbers can be off)
+		world->render_skip = 0;
+		return;
+	}
+	{
+		double whole = world->render_costs.milliseconds[0];
+		double whole_again = world->render_costs.milliseconds[WORLD_SKIP_COUNT + 1];
+		double told = 0.0;
+
+		SDL_Log("Render costs: a frame with everything %.2f ms (%.0f a second); again at the end %.2f ms: none of the numbers below is surer "
+			"than these two are alike", whole, 1000.0 / SDL_max(whole, 1e-3), whole_again);
+		for (int part = 0; part < WORLD_SKIP_COUNT; part++)
+		{
+			double saved = whole - world->render_costs.milliseconds[part + 1];
+
+			told += saved;
+			SDL_Log("Render costs:   without %-10s %.2f ms  (it costs %+.2f ms, %+.0f%% of the frame)", skip_names[part],
+				world->render_costs.milliseconds[part + 1], saved, 100.0 * saved / SDL_max(whole, 1e-3));
+		}
+		SDL_Log("Render costs: the parts together %.2f ms of the %.2f; the rest is what they share and what cannot be left out (the shadow "
+			"maps, the culling, the post processing, the CPU)", told, whole);
+	}
+	world->render_skip = world->render_costs.skip_before;
+	world->render_costs.running = false;
+}
+
 void world_render(world_t *world, camera_t *camera, const world_render_options_t *options, int pixel_width, int pixel_height)
 {
 	// (the player's settings, the map's on top: as they are now)
 	world_refresh_settings(world);
+	costs_step(world);
+	world->objects.draw_skip = (skipped(world, WORLD_SKIP_OBJECTS) ? OBJECTS_SKIP_OTHERS : 0u)
+		| (skipped(world, WORLD_SKIP_PLANTS) ? OBJECTS_SKIP_PLANTS : 0u) | (skipped(world, WORLD_SKIP_IMPOSTORS) ? OBJECTS_SKIP_IMPOSTORS : 0u);
 	// The temporal anti-aliasing: the buildings drawn a fraction of a pixel
 	// off (eight places in turn; prop_vertex.glsl), the rest as it is; the
 	// camera's view kept for the reprojection
@@ -1581,7 +1691,7 @@ void world_render(world_t *world, camera_t *camera, const world_render_options_t
 			world->temporal_moving_until = world->elapsed_seconds + 0.25;
 		}
 		world->temporal_last_eye = eye;
-		world->temporal_active = world->lit_render.taa
+		world->temporal_active = world->lit_render.taa && !skipped(world, WORLD_SKIP_TAA)
 			&& (!world->settings->render.taa_when_moving || world->elapsed_seconds < world->temporal_moving_until);
 	}
 	if (world->temporal_active)

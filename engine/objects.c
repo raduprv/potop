@@ -6821,22 +6821,29 @@ void objects_draw(objects_t *objects, SDL_GPURenderPass *pass, const render_sett
 	// ones that hide most first of all: the buildings, then the rest
 	objects->draw_order_ready = order_draws(objects);
 	classify_draws(objects);
-	if (objects->building_pipeline != NULL)
+	bool others = (objects->draw_skip & OBJECTS_SKIP_OTHERS) == 0;
+	bool plants = (objects->draw_skip & OBJECTS_SKIP_PLANTS) == 0;
+
+	plants_twice = plants_twice && plants;
+	if (objects->building_pipeline != NULL && others)
 	{
 		SDL_BindGPUGraphicsPipeline(pass, objects->building_pipeline);
 		lights_bind(pass);
 		objects->draw_call_count += draw_models(objects, pass, false, DRAW_BUILDINGS);
 	}
-	SDL_BindGPUGraphicsPipeline(pass, objects->pipeline);
-	lights_bind(pass);
-	objects->draw_call_count += draw_models(objects, pass, false, DRAW_OTHERS);
-	if (objects->prop_pipeline != NULL)
+	if (others)
+	{
+		SDL_BindGPUGraphicsPipeline(pass, objects->pipeline);
+		lights_bind(pass);
+		objects->draw_call_count += draw_models(objects, pass, false, DRAW_OTHERS);
+	}
+	if (objects->prop_pipeline != NULL && others)
 	{
 		SDL_BindGPUGraphicsPipeline(pass, objects->prop_pipeline);
 		lights_bind(pass);
 		objects->draw_call_count += draw_models(objects, pass, false, DRAW_PROPS);
 	}
-	if (objects->prop_shell_pipeline != NULL && settings->moss_shells > 0 && settings->moss_shell_distance_meters > 0.0f)
+	if (objects->prop_shell_pipeline != NULL && others && settings->moss_shells > 0 && settings->moss_shell_distance_meters > 0.0f)
 	{
 		SDL_BindGPUGraphicsPipeline(pass, objects->prop_shell_pipeline);
 		lights_bind(pass);
@@ -6854,28 +6861,34 @@ void objects_draw(objects_t *objects, SDL_GPURenderPass *pass, const render_sett
 			objects->draw_call_count += draw_models(objects, pass, cut_out != 0, DRAW_PLANTS);
 		}
 	}
-	if (objects->plant_pipeline != NULL)
+	if (objects->plant_pipeline != NULL && plants)
 	{
 		SDL_BindGPUGraphicsPipeline(pass, plants_twice ? objects->plant_shade_pipelines[0] : objects->plant_pipeline);
 		lights_bind(pass);
 		objects->draw_call_count += draw_models(objects, pass, false, DRAW_PLANTS);
 	}
-	SDL_BindGPUGraphicsPipeline(pass, objects->alpha_pipeline);
-	lights_bind(pass);
-	objects->draw_call_count += draw_models(objects, pass, true, DRAW_OTHERS);
-	if (objects->alpha_culled_pipeline != NULL)
+	if (others)
+	{
+		SDL_BindGPUGraphicsPipeline(pass, objects->alpha_pipeline);
+		lights_bind(pass);
+		objects->draw_call_count += draw_models(objects, pass, true, DRAW_OTHERS);
+	}
+	if (objects->alpha_culled_pipeline != NULL && others)
 	{
 		SDL_BindGPUGraphicsPipeline(pass, objects->alpha_culled_pipeline);
 		lights_bind(pass);
 		objects->draw_call_count += draw_models(objects, pass, true, DRAW_CUT_OUT_ONE_SIDED);
 	}
-	if (objects->plant_alpha_pipeline != NULL)
+	if (objects->plant_alpha_pipeline != NULL && plants)
 	{
 		SDL_BindGPUGraphicsPipeline(pass, plants_twice ? objects->plant_shade_pipelines[1] : objects->plant_alpha_pipeline);
 		lights_bind(pass);
 		objects->draw_call_count += draw_models(objects, pass, true, DRAW_PLANTS);
 	}
-	objects->draw_call_count += draw_impostors(objects, pass);
+	if ((objects->draw_skip & OBJECTS_SKIP_IMPOSTORS) == 0)
+	{
+		objects->draw_call_count += draw_impostors(objects, pass);
+	}
 }
 
 void objects_prepare_shadow(objects_t *objects, const shadow_map_t *shadow, const camera_t *camera)
