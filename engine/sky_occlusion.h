@@ -164,7 +164,9 @@ bool sky_occlusion_upload(sky_occlusion_t *occlusion, int map_size, int ground_s
 // render.sky_occlusion_leaf_light, of the leaf's mean colour: under a crown
 // the light is less and green, not gone. A ray that is stopped (a wall, a
 // trunk, a slope of the land) brings what that sends back of the sky's
-// light on it: render.sky_occlusion_reflected of it, of the colour of what
+// light on it: render.sky_occlusion_reflected of it (times how much of
+// the sky's the point itself gets: what is round it is lit about as it is,
+// and a closed room's walls send nothing back), of the colour of what
 // stopped it (its material's picture's mean; the land's a dull earth): the
 // ground at a pale wall's foot is lit by the wall. The ground's texture
 // keeps it all in one, how much comes and its colour (saved with the map). A

@@ -492,7 +492,7 @@ static int buried_in(const struct sky_occlusion_refresh *refresh, vec3_t origin)
 // point_light, and if next to nothing comes from the sky and the point is
 // buried in one thing, again without that thing's solid triangles. seen:
 // all the light that comes, the sky's and what the things in the rays' way
-// send back of it
+// send back of it (by how much of the sky's the point itself gets)
 static float open_point_light(const struct sky_occlusion_refresh *refresh, vec3_t origin, vec3_t normal, int *looked, int *ray, float seen[3])
 {
 	float back[3];
@@ -507,9 +507,17 @@ static float open_point_light(const struct sky_occlusion_refresh *refresh, vec3_
 			all = point_light(refresh, origin, normal, own, looked, ray, seen, back);
 		}
 	}
-	for (int c = 0; c < 3; c++)
+	// What the things round the point send back is of the light on them,
+	// and that is taken to be as much of the sky's as the point itself gets
+	// (the wall at whose foot it lies is lit about as it is): in a closed
+	// room, where none comes, the walls send none back, however pale
 	{
-		seen[c] += refresh->reflected * back[c];
+		float lit = all > 1e-4f ? SDL_clamp(SDL_max(seen[0], SDL_max(seen[1], seen[2])) / all, 0.0f, 1.0f) : 0.0f;
+
+		for (int c = 0; c < 3; c++)
+		{
+			seen[c] += refresh->reflected * lit * back[c];
+		}
 	}
 	return all;
 }
@@ -1002,11 +1010,15 @@ static void probe_point(const struct sky_occlusion_refresh *refresh, const char 
 		int ray = 0;
 		float back_all = point_light(refresh, origin, normal, -1, NULL, &ray, direct, back);
 
-		SDL_Log("    what stops the rays sends back %.3f %.3f %.3f of the sky's light (their colours' sum %.2f %.2f %.2f, times %.2f)",
-			(double)(back_all > 0.0f ? refresh->reflected * back[0] / back_all : 0.0f),
-			(double)(back_all > 0.0f ? refresh->reflected * back[1] / back_all : 0.0f),
-			(double)(back_all > 0.0f ? refresh->reflected * back[2] / back_all : 0.0f), (double)(back_all > 0.0f ? back[0] / back_all : 0.0f),
-			(double)(back_all > 0.0f ? back[1] / back_all : 0.0f), (double)(back_all > 0.0f ? back[2] / back_all : 0.0f), (double)refresh->reflected);
+		float lit = back_all > 0.0f ? SDL_clamp(SDL_max(direct[0], SDL_max(direct[1], direct[2])) / back_all, 0.0f, 1.0f) : 0.0f;
+
+		SDL_Log("    what stops the rays sends back %.3f %.3f %.3f of the sky's light (their colours' sum %.2f %.2f %.2f, times %.2f, times the %.2f "
+			"of the sky's the point gets)",
+			(double)(back_all > 0.0f ? refresh->reflected * lit * back[0] / back_all : 0.0f),
+			(double)(back_all > 0.0f ? refresh->reflected * lit * back[1] / back_all : 0.0f),
+			(double)(back_all > 0.0f ? refresh->reflected * lit * back[2] / back_all : 0.0f), (double)(back_all > 0.0f ? back[0] / back_all : 0.0f),
+			(double)(back_all > 0.0f ? back[1] / back_all : 0.0f), (double)(back_all > 0.0f ? back[2] / back_all : 0.0f), (double)refresh->reflected,
+			(double)lit);
 	}
 	if (all > 1e-4f && SDL_max(seen[0], SDL_max(seen[1], seen[2])) < REFRESH_BURIED_SEEN * all)
 	{
