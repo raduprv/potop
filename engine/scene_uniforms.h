@@ -41,7 +41,7 @@ typedef struct
 	float aurora[4];               // xy: towards the north (x, z); z: how much it shows (0: none, aurora.h); w: its clock (seconds)
 	float weather[4];              // x: how hard it rains (0..1, rain.h), y: how wet things are (0..1), z: the rain's clock (seconds), w: the snow on things (0..1)
 	float ground_map[4];           // the ground and water textures (scene_ground_bind): cells per side, cell size (m), 1 if they are there, unused
-	float sky_occlusion[4];        // x: how strong, y: 1 if there is one (sky_occlusion.h), z: its layers' texels per side (0: none)
+	float sky_occlusion[4];        // x: how strong, y: 1 if there is one (sky_occlusion.h), z: its layers' texels per side (0: none), w: 1 if the ground's texture has the light's colour
 	float wind[4];                 // the plants' wind (objects_t.wind_uniform's first four)
 	float gusts[4];                // its gusts (wind_uniform's 4, 5), what the plants' foliage shows instead of itself (plant_debug_view), how pale a gust's wave makes the grass
 	float sky_bounce[4];           // the light the land round sends back: how much, 1 if it is there (sky_occlusion.h)
@@ -70,8 +70,7 @@ void scene_ground_set(SDL_GPUTexture *height_texture, SDL_GPUTexture *water_text
 void scene_ground_bind(SDL_GPURenderPass *pass, uint32_t first);
 // The sky's occlusion (sky_occlusion.h; NULL: none), its layers and its
 // bounce texture, the third, fourth and fifth of them
-void scene_ground_set_sky_occlusion(SDL_GPUTexture *sky_occlusion_texture, SDL_GPUTexture *layers_texture, SDL_GPUTexture *bounce_texture,
-	SDL_GPUTexture *tint_texture);
+void scene_ground_set_sky_occlusion(SDL_GPUTexture *sky_occlusion_texture, SDL_GPUTexture *layers_texture, SDL_GPUTexture *bounce_texture);
 // The ground's heights, the sky's occlusion, its layers and its bounce
 // texture alone at first and the next three (the impostors' shader)
 void scene_ground_bind_sky(SDL_GPURenderPass *pass, uint32_t first);

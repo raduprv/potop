@@ -13,8 +13,14 @@
 // in the way. So a crater's floor, a narrow valley, the ground under a
 // tree, round a rock's foot, in a crevice see less sky.
 //
+// The ground's is kept with the colour of the light that comes (white from
+// this bake; a part worked out again by rays, sky_occlusion_refresh.c,
+// brings the green under leaves): one texture, how much of the sky is seen
+// its strongest of red, green and blue.
+//
 // Kept with the map (both kinds; map_file.h, sky_occlusion.bin: a byte a
-// cell). What moves after (a log floating off) leaves its shade until it
+// texel of the ground's, and sky_occlusion_light.bin: the texture's blocks,
+// the colour in them). What moves after (a log floating off) leaves its shade until it
 // is worked out again.
 
 #ifndef SKY_OCCLUSION_H
@@ -42,7 +48,13 @@ extern const float SKY_OCCLUSION_BOUNCE_FARTHEST;
 
 typedef struct
 {
-	SDL_GPUTexture *texture;           // R8, a texel a cell (NULL: none yet)
+	// The ground's: the sky's light that comes to each texel, how much and
+	// of what colour in one (rgb: white light in the open, less of it in a
+	// hollow, less and green under leaves; how much of the sky is seen is
+	// the strongest of the three, sky_occlusion.glsl). BC1, sRGB (see
+	// ground_size below; NULL: none yet). While it is being worked out on
+	// the GPU, and until its bytes are fetched, R8
+	SDL_GPUTexture *texture;
 	int map_size;
 	// The air above the ground: SKY_OCCLUSION_LAYERS layers that follow it
 	// (sky_occlusion_layer_heights above it), layer_size texels per side
@@ -51,13 +63,6 @@ typedef struct
 	// file and sky_occlusion_download/upload keep them one under the other,
 	// R8, as before)
 	SDL_GPUTexture *layers_texture;
-	// The colour the sky's light comes in (sky_occlusion.glsl's sky_tint_at):
-	// BC1 (RGBA8 where the GPU has none), tint_size texels a side over the
-	// map (a meter or so each; 0: none). White from a bake or a loaded map;
-	// a part worked out again puts in what its rays found
-	SDL_GPUTexture *tint_texture;
-	int tint_size;
-	bool tint_compressed;
 	int layer_size;
 	// The light the land round sends back: per texel of the ground (about a
 	// meter, bounce_size per side; map_file_sky_bounce_size) the way to what
@@ -70,12 +75,19 @@ typedef struct
 	// (map_file_sky_ground_size: two a cell each way, at a quarter of a cell
 	// either side of each of the map's points, so that what reads it by
 	// where on the map it is reads it the same whatever its size), and
-	// BC4 where the GPU has it: half the memory, filtered as R8 is.
-	// ground_cpu: its bytes (ground_size x ground_size; NULL: none yet),
-	// what is saved with the map (the compressed texture is not read back)
+	// BC1 where the GPU has it (RGBA8 else): half a byte a texel.
+	// ground_cpu: how much comes, a byte a texel, linear (ground_size x
+	// ground_size; NULL: none yet): what is saved with the map, what the
+	// cells are made of.
+	// light_blocks: the texture's own blocks ((ground_size / 4) squared, 8
+	// bytes each; NULL without BC1), for the parts worked out again and for
+	// saving the light's colour with the map (the compressed texture is not
+	// read back). A whole bake's are grey; a part worked out again by rays
+	// (sky_occlusion_refresh.c) brings the colour
 	int ground_size;
 	uint8_t *ground_cpu;
-	bool ground_compressed;            // its texture is BC4 (blocks of 4 x 4 texels)
+	uint8_t *light_blocks;
+	bool ground_compressed;            // its texture is BC1 (blocks of 4 x 4 texels)
 	// Its cells on the CPU too (map_size x map_size bytes, each the mean
 	// of its texels; NULL: none yet), for asking how much sky a place sees
 	// (sky_occlusion_open_at). Worked out, the texture is fetched from the
@@ -133,11 +145,12 @@ bool sky_occlusion_step(sky_occlusion_t *occlusion, const terrain_t *terrain, ob
 	SDL_GPUTexture *height_texture, SDL_GPUBuffer *chunk_vertex_buffer, SDL_GPUBuffer *chunk_index_buffer, int chunk_index_count);
 
 // From a saved map: the ground's ground_size x ground_size bytes
-// (map_file_sky_ground_size of map_size), and the layers (layer_size x
-// SKY_OCCLUSION_LAYERS * layer_size bytes)
-bool sky_occlusion_upload(sky_occlusion_t *occlusion, int map_size, int ground_size, const uint8_t *ground, int layer_size, const uint8_t *layers,
-	int bounce_size,
-	const uint8_t *bounce);
+// (map_file_sky_ground_size of map_size), its light's blocks with the
+// colour in them (light: (ground_size / 4) squared of 8 bytes, as
+// sky_occlusion_download gave them; NULL: none saved, grey), and the layers
+// (layer_size x SKY_OCCLUSION_LAYERS * layer_size bytes)
+bool sky_occlusion_upload(sky_occlusion_t *occlusion, int map_size, int ground_size, const uint8_t *ground, const uint8_t *light, int layer_size,
+	const uint8_t *layers, int bounce_size, const uint8_t *bounce);
 
 // A part of it worked out again while the game runs (something was built,
 // fell, was taken away), on the CPU, on threads of its own, nothing drawn:
@@ -149,10 +162,8 @@ bool sky_occlusion_upload(sky_occlusion_t *occlusion, int map_size, int ground_s
 // what goes by the leaf (its picture's mean alpha tells how much of the
 // card is leaf: no texel is looked at) and, of what falls on the leaf,
 // render.sky_occlusion_leaf_light, of the leaf's mean colour: under a crown
-// the light is less and green, not gone. The ground's texture keeps how
-// much comes (the most of the three colours), tint_texture its colour, a
-// meter or so a texel (not saved with the map: white again when it is
-// loaded). A
+// the light is less and green, not gone. The ground's texture keeps both,
+// how much comes and its colour (saved with the map). A
 // texel inside a solid thing (under a rock's skin) is taken up to where it
 // comes out of it: the rock is lit as its top is. So what is near shades it as it is now, the land
 // far off as it does, and only the objects farther than the short ray are
@@ -187,15 +198,14 @@ void sky_occlusion_refresh_destroy(sky_occlusion_t *occlusion);
 // lowest_degrees above the horizon; returns how many (count clamped)
 int sky_occlusion_make_directions(float directions[SKY_OCCLUSION_MOST_DIRECTIONS][4], int count, float lowest_degrees);
 // A part of it put in the place of what was there: the ground's texels
-// from (ground_x, ground_y), ground_width x ground_height bytes (all four
-// multiples of 4: whole blocks, whole cells); the layers' from (layer_x,
-// layer_y), four bytes a texel; the light's colour's from (tint_x, tint_y),
-// tint_width x tint_height texels of three bytes (all four multiples of 4;
-// tint NULL: left as it is); and the cells' new sums (cell_sums, taken:
-// the occlusion's own from now on; NULL: summed here, which takes a while)
+// from (ground_x, ground_y), ground_width x ground_height bytes (how much
+// comes, linear; all four multiples of 4: whole blocks, whole cells) and
+// each one's colour (ground_hue: three bytes a texel, linear, the strongest
+// 255; NULL: white); the layers' from (layer_x, layer_y), four bytes a
+// texel; and the cells' new sums (cell_sums, taken: the occlusion's own
+// from now on; NULL: summed here, which takes a while)
 void sky_occlusion_patch(sky_occlusion_t *occlusion, int ground_x, int ground_y, int ground_width, int ground_height, const uint8_t *ground,
-	int layer_x, int layer_y, int layer_width, int layer_height, const uint8_t *layers, int tint_x, int tint_y, int tint_width, int tint_height,
-	const uint8_t *tint, uint32_t *cell_sums);
+	const uint8_t *ground_hue, int layer_x, int layer_y, int layer_width, int layer_height, const uint8_t *layers, uint32_t *cell_sums);
 
 // Between frames: what came out (how much sky the cells see: the least,
 // the mean, tenths), if it was just worked out
@@ -212,7 +222,9 @@ float sky_occlusion_open_around(const sky_occlusion_t *occlusion, float cell_siz
 
 // For saving: the ground's ground_size x ground_size bytes (SDL_free them), NULL if there is
 // none; with layers_out and bounce_out, the layers and the bounce texture
-// too (bounce_size x bounce_size x 4 bytes; SDL_free them; NULL: none)
-uint8_t *sky_occlusion_download(sky_occlusion_t *occlusion, uint8_t **layers_out, uint8_t **bounce_out);
+// too (bounce_size x bounce_size x 4 bytes; SDL_free them; NULL: none);
+// with light_out, the ground's light's blocks (the colour in them:
+// (ground_size / 4) squared of 8 bytes; SDL_free them; NULL: none)
+uint8_t *sky_occlusion_download(sky_occlusion_t *occlusion, uint8_t **layers_out, uint8_t **bounce_out, uint8_t **light_out);
 
 #endif

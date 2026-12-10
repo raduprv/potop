@@ -12,7 +12,7 @@
 
 #define INSTANCE_FLOATS 24              // position, rotation, half sizes, placing; where it was a step before: position, rotation
 #define PLANT_INSTANCE_FLOATS 16        // a standing tree's own mesh as the plant it was (plant.vert's instance)
-#define WRECK_LOOKS_SAMPLERS 14         // object.frag's (OBJECT_FRAGMENT_SAMPLERS)
+#define WRECK_LOOKS_SAMPLERS 13         // object.frag's (OBJECT_FRAGMENT_SAMPLERS)
 
 // object.frag's material block (as objects.c's material_uniforms_t)
 typedef struct

@@ -34,7 +34,7 @@ layout(std140, set = UNIFORM_SET, binding = 0) uniform scene_block
 	vec4 aurora;                    // xy: towards the north (x, z); z: how much it shows (0: none, aurora.h); w: its clock (seconds)
 	vec4 weather;                   // x: how hard it rains (0..1, rain.h), y: how wet things are (0..1), z: the rain's clock (seconds), w: the snow on things (0..1)
 	vec4 ground_map;                // the ground and water textures (ground_water.glsl): cells per side, cell size (m), 1 if they are there, 1 if the water's marks are
-	vec4 sky_occlusion;             // x: how strong (0..), y: 1 if there is one (sky_occlusion.h; the ground, the grass, the objects bind it), z: its layers' texels per side (0: none; sky_occlusion.glsl), w: 1 if its light's colour is there (sky_tint_at)
+	vec4 sky_occlusion;             // x: how strong (0..), y: 1 if there is one (sky_occlusion.h; the ground, the grass, the objects bind it), z: its layers' texels per side (0: none; sky_occlusion.glsl), w: 1 if the ground's texture has the light's colour (0: a single channel, just worked out; sky_light_hue)
 	vec4 scene_wind;                // the plants' wind: xy where it blows (x, z), z how hard (0..1), w its clock (seconds)
 	vec4 scene_gusts;               // x: 2 pi over the gusts' spacing (per meter), y: how fast they roll (m/s), z: what the plants' foliage shows instead of itself (plant.frag; the console's plant_debug; 0: itself), w: how pale a gust's wave makes the grass
 	vec4 sky_bounce;                // the light the land round sends back (sky_occlusion.glsl): x how much, y 1 if it is there
@@ -101,6 +101,37 @@ float gust_sheen_at(vec2 spot)
 	float gust = clamp(0.5 + 0.35 * sin(travel) + 0.15 * sin(travel * 2.7 + 1.3), 0.0, 1.0);
 
 	return smoothstep(0.45, 0.9, gust) * clamp(scene_wind.z * 3.0, 0.0, 1.0);
+}
+
+// The sky's light on the ground, as the ground's texture of the sky's
+// occlusion keeps it (sky_occlusion.h: rgb, how much comes and of what
+// colour in one): how much of the sky is seen there, raw: the strongest of
+// the three (white light in the open: all three the same)
+float sky_light_amount(vec3 light)
+{
+	return max(light.r, max(light.g, light.b));
+}
+
+// And the colour it comes in, its strongest of red, green, blue 1: white in
+// the open, green under leaves (the light that comes through them takes
+// their colour). A colour all but white is white (the texture's blocks keep
+// a grey a little off, up to a twentieth, each its own way: on snow, on a
+// pale wall the blocks would show), and so is what is left of one in the dark (the last few
+// steps of a byte: no colour to speak of). White too while the texture is
+// the one the GPU just worked out, a single channel, until it is fetched and
+// made the coloured one (sky_occlusion.w 0)
+vec3 sky_light_hue(vec3 light)
+{
+	float most = sky_light_amount(light);
+
+	if (most <= 0.0 || sky_occlusion.w < 0.5)
+	{
+		return vec3(1.0);
+	}
+	vec3 hue = light / most;
+	float coloured = smoothstep(0.05, 0.15, 1.0 - min(hue.r, min(hue.g, hue.b))) * smoothstep(0.0, 0.02, most);
+
+	return mix(vec3(1.0), hue, coloured);
 }
 
 // The sky a point of the ground sees (sky_occlusion.h): 1 all of it, less

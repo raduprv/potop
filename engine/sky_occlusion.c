@@ -126,12 +126,13 @@ void sky_occlusion_destroy(sky_occlusion_t *occlusion)
 	SDL_free(occlusion->cells_cpu);
 	SDL_free(occlusion->cell_sums);
 	SDL_free(occlusion->ground_cpu);
+	SDL_free(occlusion->light_blocks);
 	occlusion->cells_cpu = NULL;
 	occlusion->cell_sums = NULL;
 	occlusion->ground_cpu = NULL;
+	occlusion->light_blocks = NULL;
 	release_texture(&occlusion->texture);
 	release_texture(&occlusion->layers_texture);
-	release_texture(&occlusion->tint_texture);
 	release_texture(&occlusion->bounce_texture);
 	if (gpu.device != NULL)
 	{
@@ -169,14 +170,15 @@ void sky_occlusion_forget(sky_occlusion_t *occlusion, bool request)
 	SDL_free(occlusion->cells_cpu);
 	SDL_free(occlusion->cell_sums);
 	SDL_free(occlusion->ground_cpu);
+	SDL_free(occlusion->light_blocks);
 	occlusion->cells_cpu = NULL;
 	occlusion->cell_sums = NULL;
 	occlusion->ground_cpu = NULL;
+	occlusion->light_blocks = NULL;
 	occlusion->ground_size = 0;
 	occlusion->cpu_pending = false;
 	release_texture(&occlusion->texture);
 	release_texture(&occlusion->layers_texture);
-	release_texture(&occlusion->tint_texture);
 	release_texture(&occlusion->bounce_texture);
 	occlusion->ready = false;
 	occlusion->map_size = 0;
@@ -446,7 +448,6 @@ static void finish(sky_occlusion_t *occlusion, const terrain_t *terrain, SDL_GPU
 		// The new ones in (the old drawn until now)
 		release_texture(&occlusion->texture);
 		release_texture(&occlusion->layers_texture);
-	release_texture(&occlusion->tint_texture);
 		occlusion->texture = occlusion->next_texture;
 		occlusion->next_texture = NULL;
 		occlusion->layers_texture = occlusion->next_layers_texture;
@@ -564,8 +565,10 @@ static void bc1_block(const uint8_t colours[16][3], uint8_t block[8])
 			most[k] = SDL_max(most[k], colours[i][k]);
 		}
 	}
-	first = (uint16_t)(((most[0] * 31 + 127) / 255) << 11 | ((most[1] * 63 + 127) / 255) << 5 | ((most[2] * 31 + 127) / 255));
-	second = (uint16_t)(((least[0] * 31 + 127) / 255) << 11 | ((least[1] * 63 + 127) / 255) << 5 | ((least[2] * 31 + 127) / 255));
+	// (the end above the largest, the one below the least, colour by colour:
+	// the block's colours are between them, near a step if not an end)
+	first = (uint16_t)(((most[0] * 31 + 254) / 255) << 11 | ((most[1] * 63 + 254) / 255) << 5 | ((most[2] * 31 + 254) / 255));
+	second = (uint16_t)((least[0] * 31 / 255) << 11 | (least[1] * 63 / 255) << 5 | (least[2] * 31 / 255));
 	if (first < second)
 	{
 		uint16_t swapped = first;
@@ -617,119 +620,197 @@ static void bc1_block(const uint8_t colours[16][3], uint8_t block[8])
 	block[7] = (uint8_t)(bits >> 24);
 }
 
-// The texture of the light's colour, all white: a texel a cell of the map
-// (4096 a side at most, whole blocks of 4), BC1 where the GPU has it
-static void make_tint_white(sky_occlusion_t *occlusion)
+// What a linear value (0..1) is kept as: the sRGB byte the ground's texture
+// holds (the GPU turns it back as it reads: its steps the finest in the
+// dark, where the sky's light on the ground mostly is)
+static uint8_t srgb_byte(float linear)
 {
-	int size = SDL_min(occlusion->map_size, 4096) / 4 * 4;
-	bool compressed = SDL_GPUTextureSupportsFormat(gpu.device, SDL_GPU_TEXTUREFORMAT_BC1_RGBA_UNORM, SDL_GPU_TEXTURETYPE_2D,
-		SDL_GPU_TEXTUREUSAGE_SAMPLER);
-	size_t bytes = compressed ? (size_t)(size / 4) * (size_t)(size / 4) * 8 : (size_t)size * (size_t)size * 4;
-	uint8_t *white;
+	float value = SDL_clamp(linear, 0.0f, 1.0f);
 
-	release_texture(&occlusion->tint_texture);
-	occlusion->tint_size = 0;
-	if (size < 4)
-	{
-		return;
-	}
-	white = SDL_malloc(bytes);
-	if (white == NULL)
-	{
-		return;
-	}
-	SDL_memset(white, 255, bytes);
-	// (a white block: both ends white, every colour the first)
-	for (size_t i = 0; compressed && i < bytes; i += 8)
-	{
-		SDL_memset(white + i + 4, 0, 4);
-	}
-	occlusion->tint_texture = gpu_create_texture(SDL_GPU_TEXTURETYPE_2D,
-		compressed ? SDL_GPU_TEXTUREFORMAT_BC1_RGBA_UNORM : SDL_GPU_TEXTUREFORMAT_R8G8B8A8_UNORM, (uint32_t)size, (uint32_t)size, 1, 1,
-		SDL_GPU_TEXTUREUSAGE_SAMPLER);
-	if (occlusion->tint_texture != NULL)
-	{
-		gpu_upload_texture(occlusion->tint_texture, 0, 0, 0, 0, (uint32_t)size, (uint32_t)size, white, bytes);
-		occlusion->tint_size = size;
-		occlusion->tint_compressed = compressed;
-	}
-	SDL_free(white);
+	value = value <= 0.0031308f ? value * 12.92f : 1.055f * SDL_powf(value, 1.0f / 2.4f) - 0.055f;
+	return (uint8_t)(value * 255.0f + 0.5f);
 }
 
-// A BC4 block of 16 values (x fastest): its two ends, the larger first (8
-// steps between them), and 3 bits a value for which
-static void bc4_block(const uint8_t values[16], uint8_t block[8])
+// The same for each of a byte's values (a byte of the ground's: how much
+// of the sky's light comes, linear)
+static const uint8_t *srgb_bytes(void)
+{
+	static uint8_t bytes[256];
+	static bool made;
+
+	if (!made)
+	{
+		for (int i = 0; i < 256; i++)
+		{
+			bytes[i] = srgb_byte((float)i / 255.0f);
+		}
+		made = true;
+	}
+	return bytes;
+}
+
+// A BC1 block of 16 greys (x fastest; each the byte of all three colours):
+// its ends greys too, of the 32 its five bits of red and blue have, the
+// green set to what reads back nearest them (a grey's own six bits of green
+// would leave it a little green or purple, each block its own way), two
+// steps between them
+static void bc1_grey_block(const uint8_t values[16], uint8_t block[8])
 {
 	int least = 255;
 	int most = 0;
-	uint64_t bits = 0;
+	int ends[4];
+	uint32_t bits = 0;
+	uint16_t colours[2];
 
 	for (int i = 0; i < 16; i++)
 	{
 		least = SDL_min(least, (int)values[i]);
 		most = SDL_max(most, (int)values[i]);
 	}
-	block[0] = (uint8_t)most;
-	block[1] = (uint8_t)least;
-	for (int i = 0; most > least && i < 16; i++)
+	for (int e = 0; e < 2; e++)
 	{
-		// (steps down from the larger end: 0 it, 7 the smaller; the block's
-		// indices are 0 and 1 for the ends, then 2 to 7 from the larger)
-		int step = ((most - (int)values[i]) * 14 + (most - least)) / (2 * (most - least));
-		uint64_t index = step == 0 ? 0u : step == 7 ? 1u : (uint64_t)step + 1u;
+		// (the end above the largest, the one below the least: a block all
+		// of one grey between two of the 32 has both next to it, and the
+		// steps between them)
+		int level = e == 0 ? (most * 31 + 254) / 255 : least * 31 / 255;
 
-		bits |= index << (3 * i);
+		int green = 0;
+
+		// (as the GPU reads its five bits back; and of the green's six,
+		// the ones that read back nearest that)
+		ends[e] = (level << 3) | (level >> 2);
+		for (int g = 1; g < 64; g++)
+		{
+			if (SDL_abs(((g << 2) | (g >> 4)) - ends[e]) < SDL_abs(((green << 2) | (green >> 4)) - ends[e]))
+			{
+				green = g;
+			}
+		}
+		colours[e] = (uint16_t)(level << 11 | green << 5 | level);
 	}
-	for (int k = 0; k < 6; k++)
+	ends[2] = (2 * ends[0] + ends[1]) / 3;
+	ends[3] = (ends[0] + 2 * ends[1]) / 3;
+	for (int i = 0; colours[0] != colours[1] && i < 16; i++)
 	{
-		block[2 + k] = (uint8_t)(bits >> (8 * k));
+		int nearest = 0;
+
+		for (int e = 1; e < 4; e++)
+		{
+			if (SDL_abs((int)values[i] - ends[e]) < SDL_abs((int)values[i] - ends[nearest]))
+			{
+				nearest = e;
+			}
+		}
+		bits |= (uint32_t)nearest << (2 * i);
+	}
+	block[0] = (uint8_t)(colours[0] & 255);
+	block[1] = (uint8_t)(colours[0] >> 8);
+	block[2] = (uint8_t)(colours[1] & 255);
+	block[3] = (uint8_t)(colours[1] >> 8);
+	block[4] = (uint8_t)(bits & 255);
+	block[5] = (uint8_t)((bits >> 8) & 255);
+	block[6] = (uint8_t)((bits >> 16) & 255);
+	block[7] = (uint8_t)(bits >> 24);
+}
+
+// A block of the ground's light: 16 colours as the texture keeps them (sRGB
+// bytes), grey ones by bc1_grey_block
+static void light_block(const uint8_t colours[16][3], uint8_t block[8])
+{
+	uint8_t greys[16];
+	bool grey = true;
+
+	for (int i = 0; i < 16; i++)
+	{
+		grey = grey && colours[i][0] == colours[i][1] && colours[i][1] == colours[i][2];
+		greys[i] = colours[i][0];
+	}
+	if (grey)
+	{
+		bc1_grey_block(greys, block);
+	}
+	else
+	{
+		bc1_block(colours, block);
 	}
 }
 
-// The ground's texture of its bytes: BC4 where the GPU has it and the size
-// is in whole blocks (half the memory, filtered the same), else R8
-static SDL_GPUTexture *upload_ground(int size, const uint8_t *bytes, bool *compressed_out)
+// The ground's texture of its bytes (how much of the sky's light comes, a
+// byte a texel): BC1, sRGB, where the GPU has it and the size is in whole
+// blocks (half a byte a texel, with room for the light's colour), else
+// RGBA8. light: its blocks as they were saved, the light's colour in them
+// (NULL: none, grey ones made of the bytes). blocks_out: the blocks, kept on
+// the CPU for the parts worked out again and for saving (SDL_free them;
+// NULL without BC1)
+static SDL_GPUTexture *upload_ground(int size, const uint8_t *bytes, const uint8_t *light, bool *compressed_out, uint8_t **blocks_out)
 {
 	bool compressed = size >= 4 && size % 4 == 0
-		&& SDL_GPUTextureSupportsFormat(gpu.device, SDL_GPU_TEXTUREFORMAT_BC4_R_UNORM, SDL_GPU_TEXTURETYPE_2D, SDL_GPU_TEXTUREUSAGE_SAMPLER);
+		&& SDL_GPUTextureSupportsFormat(gpu.device, SDL_GPU_TEXTUREFORMAT_BC1_RGBA_UNORM_SRGB, SDL_GPU_TEXTURETYPE_2D, SDL_GPU_TEXTUREUSAGE_SAMPLER);
 	int blocks_across = size / 4;
 	size_t block_bytes = (size_t)blocks_across * (size_t)blocks_across * 8;
 	uint8_t *blocks = compressed ? SDL_malloc(block_bytes) : NULL;
+	const uint8_t *srgb = srgb_bytes();
 	SDL_GPUTexture *texture;
 
 	*compressed_out = blocks != NULL;
+	*blocks_out = NULL;
 	if (blocks == NULL)
 	{
-		texture = gpu_create_texture(SDL_GPU_TEXTURETYPE_2D, SDL_GPU_TEXTUREFORMAT_R8_UNORM, (uint32_t)size, (uint32_t)size, 1, 1,
+		size_t count = (size_t)size * (size_t)size;
+		uint8_t *colours = SDL_malloc(count * 4);
+
+		if (colours == NULL)
+		{
+			return NULL;
+		}
+		for (size_t i = 0; i < count; i++)
+		{
+			SDL_memset(&colours[i * 4], srgb[bytes[i]], 3);
+			colours[i * 4 + 3] = 255;
+		}
+		texture = gpu_create_texture(SDL_GPU_TEXTURETYPE_2D, SDL_GPU_TEXTUREFORMAT_R8G8B8A8_UNORM_SRGB, (uint32_t)size, (uint32_t)size, 1, 1,
 			SDL_GPU_TEXTUREUSAGE_SAMPLER);
 		if (texture != NULL)
 		{
-			gpu_upload_texture(texture, 0, 0, 0, 0, (uint32_t)size, (uint32_t)size, bytes, (size_t)size * (size_t)size);
+			gpu_upload_texture(texture, 0, 0, 0, 0, (uint32_t)size, (uint32_t)size, colours, count * 4);
 		}
+		SDL_free(colours);
 		return texture;
 	}
-	#pragma omp parallel for schedule(static)
-	for (int block_y = 0; block_y < blocks_across; block_y++)
+	if (light != NULL)
 	{
-		for (int block_x = 0; block_x < blocks_across; block_x++)
+		SDL_memcpy(blocks, light, block_bytes);
+	}
+	else
+	{
+		#pragma omp parallel for schedule(static)
+		for (int block_y = 0; block_y < blocks_across; block_y++)
 		{
-			uint8_t values[16];
-
-			for (int i = 0; i < 16; i++)
+			for (int block_x = 0; block_x < blocks_across; block_x++)
 			{
-				values[i] = bytes[(size_t)(block_y * 4 + i / 4) * (size_t)size + (size_t)(block_x * 4 + i % 4)];
+				uint8_t values[16];
+
+				for (int i = 0; i < 16; i++)
+				{
+					values[i] = srgb[bytes[(size_t)(block_y * 4 + i / 4) * (size_t)size + (size_t)(block_x * 4 + i % 4)]];
+				}
+				bc1_grey_block(values, blocks + ((size_t)block_y * (size_t)blocks_across + (size_t)block_x) * 8);
 			}
-			bc4_block(values, blocks + ((size_t)block_y * (size_t)blocks_across + (size_t)block_x) * 8);
 		}
 	}
-	texture = gpu_create_texture(SDL_GPU_TEXTURETYPE_2D, SDL_GPU_TEXTUREFORMAT_BC4_R_UNORM, (uint32_t)size, (uint32_t)size, 1, 1,
+	texture = gpu_create_texture(SDL_GPU_TEXTURETYPE_2D, SDL_GPU_TEXTUREFORMAT_BC1_RGBA_UNORM_SRGB, (uint32_t)size, (uint32_t)size, 1, 1,
 		SDL_GPU_TEXTUREUSAGE_SAMPLER);
 	if (texture != NULL)
 	{
 		gpu_upload_texture(texture, 0, 0, 0, 0, (uint32_t)size, (uint32_t)size, blocks, block_bytes);
-		SDL_Log("Sky occlusion: the ground's is %dx%d, BC4, %.0f MB", size, size, (double)block_bytes / (1024.0 * 1024.0));
+		SDL_Log("Sky occlusion: the ground's is %dx%d, BC1, %.0f MB%s", size, size, (double)block_bytes / (1024.0 * 1024.0),
+			light != NULL ? ", with its light's colour as saved" : "");
+		*blocks_out = blocks;
 	}
-	SDL_free(blocks);
+	else
+	{
+		SDL_free(blocks);
+	}
 	return texture;
 }
 
@@ -737,16 +818,18 @@ static void make_cell_sums(sky_occlusion_t *occlusion);
 
 // The ground's bytes taken (ground, ground_size a side: the occlusion's
 // own from now on): kept for saving, the texture made of them
-// (upload_ground, in the place of the one there), and the cells the game
-// asks, each the mean of its texels, with their sums. False (and the bytes
-// freed) if the texture cannot be made: the one there stays
-static bool take_ground(sky_occlusion_t *occlusion, uint8_t *ground, int ground_size)
+// (upload_ground, in the place of the one there; light: its blocks with the
+// light's colour as they were saved, NULL: grey, copied), and the cells the
+// game asks, each the mean of its texels, with their sums. False (and the
+// bytes freed) if the texture cannot be made: the one there stays
+static bool take_ground(sky_occlusion_t *occlusion, uint8_t *ground, int ground_size, const uint8_t *light)
 {
 	int map_size = occlusion->map_size;
 	int per_cell = map_size > 0 ? ground_size / map_size : 0;
 	bool compressed = false;
+	uint8_t *blocks = NULL;
 	SDL_GPUTexture *texture = ground != NULL && per_cell >= 1 && per_cell * map_size == ground_size
-		? upload_ground(ground_size, ground, &compressed) : NULL;
+		? upload_ground(ground_size, ground, light, &compressed, &blocks) : NULL;
 
 	if (texture == NULL)
 	{
@@ -756,8 +839,8 @@ static bool take_ground(sky_occlusion_t *occlusion, uint8_t *ground, int ground_
 	// (a part being worked out again reads the cells that go now)
 	sky_occlusion_refresh_stop(occlusion);
 	occlusion->ground_compressed = compressed;
-	// (and the light's colour starts white with the new ground)
-	make_tint_white(occlusion);
+	SDL_free(occlusion->light_blocks);
+	occlusion->light_blocks = blocks;
 	release_texture(&occlusion->texture);
 	occlusion->texture = texture;
 	SDL_free(occlusion->ground_cpu);
@@ -816,8 +899,7 @@ static void make_cell_sums(sky_occlusion_t *occlusion)
 }
 
 void sky_occlusion_patch(sky_occlusion_t *occlusion, int ground_x, int ground_y, int ground_width, int ground_height, const uint8_t *ground,
-	int layer_x, int layer_y, int layer_width, int layer_height, const uint8_t *layers, int tint_x, int tint_y, int tint_width, int tint_height,
-	const uint8_t *tint, uint32_t *cell_sums)
+	const uint8_t *ground_hue, int layer_x, int layer_y, int layer_width, int layer_height, const uint8_t *layers, uint32_t *cell_sums)
 {
 	int ground_size = occlusion->ground_size;
 	int map_size = occlusion->map_size;
@@ -836,77 +918,63 @@ void sky_occlusion_patch(sky_occlusion_t *occlusion, int ground_x, int ground_y,
 		SDL_memcpy(&occlusion->ground_cpu[(size_t)(ground_y + row) * (size_t)ground_size + (size_t)ground_x], &ground[(size_t)row * (size_t)ground_width],
 			(size_t)ground_width);
 	}
-	if (occlusion->ground_compressed)
+	// The texture's part: each texel how much comes times its colour, as the
+	// texture keeps it (sRGB bytes)
 	{
+		size_t texels = (size_t)ground_width * (size_t)ground_height;
+		bool compressed = occlusion->ground_compressed && occlusion->light_blocks != NULL;
 		int blocks_across = ground_width / 4;
 		int blocks_down = ground_height / 4;
-		size_t block_bytes = (size_t)blocks_across * (size_t)blocks_down * 8;
-		uint8_t *blocks = SDL_malloc(block_bytes);
+		size_t packed_bytes = compressed ? (size_t)blocks_across * (size_t)blocks_down * 8 : texels * 4;
+		uint8_t *colours = SDL_malloc(texels * 3);
+		uint8_t *packed = SDL_malloc(packed_bytes);
+		const uint8_t *srgb = srgb_bytes();
 
-		if (blocks != NULL)
+		for (size_t i = 0; colours != NULL && packed != NULL && i < texels; i++)
 		{
-			for (int block_y = 0; block_y < blocks_down; block_y++)
+			for (int k = 0; k < 3; k++)
 			{
-				for (int block_x = 0; block_x < blocks_across; block_x++)
-				{
-					uint8_t values[16];
+				int hue = ground_hue != NULL ? ground_hue[i * 3 + (size_t)k] : 255;
 
-					for (int i = 0; i < 16; i++)
-					{
-						values[i] = ground[(size_t)(block_y * 4 + i / 4) * (size_t)ground_width + (size_t)(block_x * 4 + i % 4)];
-					}
-					bc4_block(values, blocks + ((size_t)block_y * (size_t)blocks_across + (size_t)block_x) * 8);
-				}
+				// (white light: the byte's own, as the whole bake's is)
+				colours[i * 3 + (size_t)k] = hue == 255 ? srgb[ground[i]] : srgb_byte((float)ground[i] * (float)hue / (255.0f * 255.0f));
 			}
-			gpu_upload_texture(occlusion->texture, 0, 0, (uint32_t)ground_x, (uint32_t)ground_y, (uint32_t)ground_width, (uint32_t)ground_height,
-				blocks, block_bytes);
-			SDL_free(blocks);
 		}
-	}
-	else
-	{
-		gpu_upload_texture(occlusion->texture, 0, 0, (uint32_t)ground_x, (uint32_t)ground_y, (uint32_t)ground_width, (uint32_t)ground_height,
-			ground, (size_t)ground_width * (size_t)ground_height);
+		for (int block_y = 0; colours != NULL && packed != NULL && compressed && block_y < blocks_down; block_y++)
+		{
+			for (int block_x = 0; block_x < blocks_across; block_x++)
+			{
+				uint8_t block_colours[16][3];
+				uint8_t *block = packed + ((size_t)block_y * (size_t)blocks_across + (size_t)block_x) * 8;
+
+				for (int i = 0; i < 16; i++)
+				{
+					SDL_memcpy(block_colours[i], &colours[((size_t)(block_y * 4 + i / 4) * (size_t)ground_width + (size_t)(block_x * 4 + i % 4)) * 3], 3);
+				}
+				light_block(block_colours, block);
+				// (and in the blocks kept: what is saved)
+				SDL_memcpy(occlusion->light_blocks + ((size_t)(ground_y / 4 + block_y) * (size_t)(ground_size / 4) + (size_t)(ground_x / 4 + block_x)) * 8,
+					block, 8);
+			}
+		}
+		for (size_t i = 0; colours != NULL && packed != NULL && !compressed && i < texels; i++)
+		{
+			SDL_memcpy(&packed[i * 4], &colours[i * 3], 3);
+			packed[i * 4 + 3] = 255;
+		}
+		if (colours != NULL && packed != NULL)
+		{
+			gpu_upload_texture(occlusion->texture, 0, 0, (uint32_t)ground_x, (uint32_t)ground_y, (uint32_t)ground_width, (uint32_t)ground_height,
+				packed, packed_bytes);
+		}
+		SDL_free(colours);
+		SDL_free(packed);
 	}
 	if (layers != NULL && occlusion->layers_texture != NULL && layer_width > 0 && layer_height > 0 && layer_x >= 0 && layer_y >= 0
 		&& layer_x + layer_width <= occlusion->layer_size && layer_y + layer_height <= occlusion->layer_size)
 	{
 		gpu_upload_texture(occlusion->layers_texture, 0, 0, (uint32_t)layer_x, (uint32_t)layer_y, (uint32_t)layer_width, (uint32_t)layer_height,
 			layers, (size_t)layer_width * (size_t)layer_height * 4);
-	}
-	// The light's colour: whole blocks
-	if (tint != NULL && occlusion->tint_texture != NULL && tint_x >= 0 && tint_y >= 0 && tint_width > 0 && tint_height > 0
-		&& tint_x + tint_width <= occlusion->tint_size && tint_y + tint_height <= occlusion->tint_size && tint_x % 4 == 0 && tint_y % 4 == 0
-		&& tint_width % 4 == 0 && tint_height % 4 == 0)
-	{
-		size_t texels = (size_t)tint_width * (size_t)tint_height;
-		size_t bytes = occlusion->tint_compressed ? texels / 2 : texels * 4;
-		uint8_t *packed = SDL_malloc(bytes);
-
-		for (int block_y = 0; packed != NULL && occlusion->tint_compressed && block_y < tint_height / 4; block_y++)
-		{
-			for (int block_x = 0; block_x < tint_width / 4; block_x++)
-			{
-				uint8_t colours[16][3];
-
-				for (int i = 0; i < 16; i++)
-				{
-					SDL_memcpy(colours[i], &tint[((size_t)(block_y * 4 + i / 4) * (size_t)tint_width + (size_t)(block_x * 4 + i % 4)) * 3], 3);
-				}
-				bc1_block(colours, packed + ((size_t)block_y * (size_t)(tint_width / 4) + (size_t)block_x) * 8);
-			}
-		}
-		for (size_t i = 0; packed != NULL && !occlusion->tint_compressed && i < texels; i++)
-		{
-			SDL_memcpy(&packed[i * 4], &tint[i * 3], 3);
-			packed[i * 4 + 3] = 255;
-		}
-		if (packed != NULL)
-		{
-			gpu_upload_texture(occlusion->tint_texture, 0, 0, (uint32_t)tint_x, (uint32_t)tint_y, (uint32_t)tint_width, (uint32_t)tint_height, packed,
-				bytes);
-			SDL_free(packed);
-		}
 	}
 	// The cells the game asks: each the mean of its texels, as take_ground's
 	if (occlusion->cells_cpu != NULL)
@@ -940,8 +1008,8 @@ void sky_occlusion_patch(sky_occlusion_t *occlusion, int ground_x, int ground_y,
 	}
 }
 
-bool sky_occlusion_upload(sky_occlusion_t *occlusion, int map_size, int ground_size, const uint8_t *ground, int layer_size, const uint8_t *layers,
-	int bounce_size, const uint8_t *bounce)
+bool sky_occlusion_upload(sky_occlusion_t *occlusion, int map_size, int ground_size, const uint8_t *ground, const uint8_t *light, int layer_size,
+	const uint8_t *layers, int bounce_size, const uint8_t *bounce)
 {
 	uint8_t *ground_copy;
 
@@ -953,7 +1021,6 @@ bool sky_occlusion_upload(sky_occlusion_t *occlusion, int map_size, int ground_s
 	stop_working(occlusion);
 	release_texture(&occlusion->texture);
 	release_texture(&occlusion->layers_texture);
-	release_texture(&occlusion->tint_texture);
 	release_texture(&occlusion->bounce_texture);
 	occlusion->cpu_pending = false;
 	occlusion->map_size = map_size;
@@ -964,7 +1031,7 @@ bool sky_occlusion_upload(sky_occlusion_t *occlusion, int map_size, int ground_s
 	}
 	// (the texture, the bytes kept for saving, and the cells on the CPU:
 	// what the game asks)
-	take_ground(occlusion, ground_copy, ground_size);
+	take_ground(occlusion, ground_copy, ground_size, light);
 	{
 		// (one under the other, as the map file has them, into one texel)
 		size_t layer_count = (size_t)layer_size * (size_t)layer_size;
@@ -993,7 +1060,6 @@ bool sky_occlusion_upload(sky_occlusion_t *occlusion, int map_size, int ground_s
 	{
 		release_texture(&occlusion->texture);
 		release_texture(&occlusion->layers_texture);
-	release_texture(&occlusion->tint_texture);
 		release_texture(&occlusion->bounce_texture);
 		occlusion->map_size = 0;
 		return false;
@@ -1075,13 +1141,18 @@ static void take_worked_out(sky_occlusion_t *occlusion)
 	if (occlusion->cpu_pending)
 	{
 		occlusion->cpu_pending = false;
-		take_ground(occlusion, download_bytes(occlusion->texture, occlusion->ground_size, occlusion->ground_size, 1), occlusion->ground_size);
+		take_ground(occlusion, download_bytes(occlusion->texture, occlusion->ground_size, occlusion->ground_size, 1), occlusion->ground_size, NULL);
 	}
 }
 
-uint8_t *sky_occlusion_download(sky_occlusion_t *occlusion, uint8_t **layers_out, uint8_t **bounce_out)
+uint8_t *sky_occlusion_download(sky_occlusion_t *occlusion, uint8_t **layers_out, uint8_t **bounce_out, uint8_t **light_out)
 {
 	uint8_t *cells;
+
+	if (light_out != NULL)
+	{
+		*light_out = NULL;
+	}
 
 	if (layers_out != NULL)
 	{
@@ -1125,6 +1196,17 @@ uint8_t *sky_occlusion_download(sky_occlusion_t *occlusion, uint8_t **layers_out
 	{
 		*bounce_out = download_bytes(occlusion->bounce_texture, occlusion->bounce_size, occlusion->bounce_size, 4);
 	}
+	// (the ground's light with its colour: the blocks as the texture has them)
+	if (cells != NULL && light_out != NULL && occlusion->light_blocks != NULL && occlusion->ground_size % 4 == 0)
+	{
+		size_t block_bytes = (size_t)(occlusion->ground_size / 4) * (size_t)(occlusion->ground_size / 4) * 8;
+
+		*light_out = SDL_malloc(block_bytes);
+		if (*light_out != NULL)
+		{
+			SDL_memcpy(*light_out, occlusion->light_blocks, block_bytes);
+		}
+	}
 	return cells;
 }
 
@@ -1143,7 +1225,7 @@ void sky_occlusion_log(sky_occlusion_t *occlusion)
 		return;
 	}
 	occlusion->log_pending = false;
-	cells = sky_occlusion_download(occlusion, &layers, NULL);
+	cells = sky_occlusion_download(occlusion, &layers, NULL, NULL);
 	if (cells == NULL)
 	{
 		SDL_free(layers);

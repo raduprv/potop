@@ -458,10 +458,13 @@ void world_gather_features(world_t *world, bool baked, map_features_t *features,
 		features->effect_count++;
 	}
 	features->sky_occlusion = world->sky_occlusion.map_size == world->terrain.size
-		? sky_occlusion_download(&world->sky_occlusion, &features->sky_occlusion_layers, &features->sky_occlusion_bounce) : NULL;
+		? sky_occlusion_download(&world->sky_occlusion, &features->sky_occlusion_layers, &features->sky_occlusion_bounce,
+			&features->sky_occlusion_light) : NULL;
 	if (features->sky_occlusion == NULL || features->sky_occlusion_layers == NULL || features->sky_occlusion_bounce == NULL)
 	{
 		SDL_free(features->sky_occlusion);
+		SDL_free(features->sky_occlusion_light);
+		features->sky_occlusion_light = NULL;
 		SDL_free(features->sky_occlusion_layers);
 		SDL_free(features->sky_occlusion_bounce);
 		features->sky_occlusion = NULL;
@@ -543,7 +546,7 @@ void world_apply_features(world_t *world, const map_features_t *features)
 		&& features->sky_occlusion_layers != NULL && features->sky_occlusion_bounce != NULL)
 	{
 		sky_occlusion_upload(&world->sky_occlusion, world->terrain.size, features->sky_occlusion_size, features->sky_occlusion,
-			features->sky_occlusion_layer_size, features->sky_occlusion_layers, features->sky_occlusion_bounce_size,
+			features->sky_occlusion_light, features->sky_occlusion_layer_size, features->sky_occlusion_layers, features->sky_occlusion_bounce_size,
 			features->sky_occlusion_bounce);
 	}
 }

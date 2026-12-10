@@ -16,7 +16,7 @@ layout(set = TEXTURE_SET, binding = 0) uniform sampler2D scene_color_texture;   
 layout(set = TEXTURE_SET, binding = 1) uniform sampler2D scene_depth_texture;   // and its depth
 layout(set = TEXTURE_SET, binding = 2) uniform sampler2D ground_height_texture; // R32F: the ground (m)
 layout(set = TEXTURE_SET, binding = 3) uniform sampler2D ground_water_texture;  // RG32F: the water's depth (m)
-layout(set = TEXTURE_SET, binding = 4) uniform sampler2D sky_occlusion_texture; // R8 a cell: the sky it sees
+layout(set = TEXTURE_SET, binding = 4) uniform sampler2D sky_occlusion_texture; // the sky's light on the ground: rgb, the strongest how much of the sky it sees
 layout(set = TEXTURE_SET, binding = 5) uniform sampler2D normal_texture;        // the terrain's normals
 layout(set = TEXTURE_SET, binding = 6) uniform sampler2D surface_texture;       // the terrain's surface: silt, wetness, bedrock, water on it
 layout(set = TEXTURE_SET, binding = 7) uniform sampler2D variation_texture;     // tileable cloudy noise
@@ -78,7 +78,7 @@ void main()
 			return;
 		}
 	}
-	float puddle = puddle_amount(position.xz, texture(surface_texture, uv), texture(sky_occlusion_texture, uv).r);
+	float puddle = puddle_amount(position.xz, texture(surface_texture, uv), sky_light_amount(texture(sky_occlusion_texture, uv).rgb));
 
 	if (puddle < 0.01)
 	{

@@ -88,10 +88,9 @@ typedef struct
 	// What settles on it (ground_overlay.h: snow, petals), set from outside
 	// before drawing (NULL: nothing)
 	SDL_GPUTexture *overlay_texture;
-	SDL_GPUTexture *sky_occlusion_texture; // R8 a cell: the sky it sees (sky_occlusion.h; NULL: none, set every frame)
+	SDL_GPUTexture *sky_occlusion_texture; // the sky's light on the ground: the sky it sees and its colour (sky_occlusion.h; NULL: none, set every frame)
 	SDL_GPUTexture *sky_layers_texture;    // and in the air (its layers; NULL with it)
 	SDL_GPUTexture *sky_bounce_texture;    // and the light the land round sends back (NULL with it)
-	SDL_GPUTexture *sky_tint_texture;      // and the colour its light comes in (NULL with it, or without one)
 	float material_sun_azimuth_degrees; // the noon sun the bake goes by
 	int material_normal_cells;     // reach of the material normal
 	float material_normal_meters;  // from the settings

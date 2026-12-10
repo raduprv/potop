@@ -12,7 +12,6 @@ static SDL_GPUTexture *ground_stand_in;      // 1x1 R32F, zero
 static SDL_GPUTexture *ground_sky_occlusion;
 static SDL_GPUTexture *ground_sky_layers;
 static SDL_GPUTexture *ground_sky_bounce;
-static SDL_GPUTexture *ground_sky_tint;
 static SDL_GPUTexture *sky_stand_in;         // 1x1 R8, white (not read: scene sky_occlusion.y 0)
 
 void scene_ground_set(SDL_GPUTexture *height_texture, SDL_GPUTexture *water_texture)
@@ -21,13 +20,11 @@ void scene_ground_set(SDL_GPUTexture *height_texture, SDL_GPUTexture *water_text
 	ground_water_texture = water_texture;
 }
 
-void scene_ground_set_sky_occlusion(SDL_GPUTexture *sky_occlusion_texture, SDL_GPUTexture *layers_texture, SDL_GPUTexture *bounce_texture,
-	SDL_GPUTexture *tint_texture)
+void scene_ground_set_sky_occlusion(SDL_GPUTexture *sky_occlusion_texture, SDL_GPUTexture *layers_texture, SDL_GPUTexture *bounce_texture)
 {
 	ground_sky_occlusion = sky_occlusion_texture;
 	ground_sky_layers = layers_texture;
 	ground_sky_bounce = bounce_texture;
-	ground_sky_tint = tint_texture;
 }
 
 static SDL_GPUTexture *sky_texture(SDL_GPUTexture *texture)
@@ -56,7 +53,7 @@ bool scene_ground_ready(void)
 
 void scene_ground_bind(SDL_GPURenderPass *pass, uint32_t first)
 {
-	SDL_GPUTextureSamplerBinding bindings[6];
+	SDL_GPUTextureSamplerBinding bindings[5];
 
 	if (ground_stand_in == NULL)
 	{
@@ -78,13 +75,9 @@ void scene_ground_bind(SDL_GPURenderPass *pass, uint32_t first)
 	bindings[3].sampler = gpu.linear_clamp;
 	bindings[4].texture = sky_texture(ground_sky_bounce);
 	bindings[4].sampler = gpu.linear_clamp;
-	// (the colour of the sky's light: not read without one, scene
-	// sky_occlusion.w 0)
-	bindings[5].texture = sky_texture(ground_sky_tint);
-	bindings[5].sampler = gpu.linear_clamp;
 	if (bindings[0].texture != NULL && bindings[2].texture != NULL)
 	{
-		SDL_BindGPUFragmentSamplers(pass, first, bindings, 6);
+		SDL_BindGPUFragmentSamplers(pass, first, bindings, 5);
 	}
 }
 

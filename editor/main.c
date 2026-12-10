@@ -5109,7 +5109,7 @@ static bool run_baked_map_test(testbed_t *game)
 			bounce[i] = (uint8_t)((i * 5u + 3u) & 255u);
 		}
 		if (pattern == NULL || layers == NULL || bounce == NULL
-			|| !sky_occlusion_upload(&game->potop->world.sky_occlusion, size, ground_size, pattern, layer_size, layers, bounce_size, bounce))
+			|| !sky_occlusion_upload(&game->potop->world.sky_occlusion, size, ground_size, pattern, NULL, layer_size, layers, bounce_size, bounce))
 		{
 			SDL_LogWarn(SDL_LOG_CATEGORY_APPLICATION, "Baked map test: no sky occlusion to save (left out of the test)");
 		}
@@ -5172,7 +5172,7 @@ static bool run_baked_map_test(testbed_t *game)
 	{
 		uint8_t *loaded_layers = NULL;
 		uint8_t *loaded_bounce = NULL;
-		uint8_t *loaded = sky_occlusion_download(&game->potop->world.sky_occlusion, &loaded_layers, &loaded_bounce);
+		uint8_t *loaded = sky_occlusion_download(&game->potop->world.sky_occlusion, &loaded_layers, &loaded_bounce, NULL);
 		size_t bounce_bytes = (size_t)game->potop->world.sky_occlusion.bounce_size * (size_t)game->potop->world.sky_occlusion.bounce_size * 4;
 		size_t layer_bytes = (size_t)game->potop->world.sky_occlusion.layer_size * (size_t)game->potop->world.sky_occlusion.layer_size * SKY_OCCLUSION_LAYERS;
 		size_t ground_size = (size_t)game->potop->world.sky_occlusion.ground_size;
@@ -5892,7 +5892,7 @@ static bool run_inventory_test(testbed_t *game)
 				cells[i] = (uint8_t)((i * 7 + i / ground_size * 13) & 255);
 			}
 			made_up = cells != NULL && layers != NULL && bounce != NULL
-				&& sky_occlusion_upload(occlusion, size, ground_size, cells, layer_size, layers, bounce_size, bounce);
+				&& sky_occlusion_upload(occlusion, size, ground_size, cells, NULL, layer_size, layers, bounce_size, bounce);
 			SDL_free(cells);
 			SDL_free(layers);
 			SDL_free(bounce);
@@ -5901,7 +5901,7 @@ static bool run_inventory_test(testbed_t *game)
 		{
 			// (the ground's texels as they are saved, and the cells the
 			// game asks: each the mean of its texels)
-			uint8_t *gpu_cells = sky_occlusion_download(occlusion, NULL, NULL);
+			uint8_t *gpu_cells = sky_occlusion_download(occlusion, NULL, NULL, NULL);
 			int per_cell = occlusion->map_size > 0 ? occlusion->ground_size / occlusion->map_size : 0;
 			bool same = gpu_cells != NULL && per_cell >= 1;
 

@@ -177,6 +177,12 @@ typedef struct
 	// (sky_occlusion.bin) each byte less the one before it in its row
 	uint8_t *sky_occlusion;
 	int sky_occlusion_size;
+	// The ground's light with its colour (sky_occlusion.h's light_blocks):
+	// the ground's texture's own blocks, sky_occlusion_size / 4 rows of
+	// sky_occlusion_size / 4 blocks of 8 bytes (NULL: none; a map without
+	// them has the ground's bytes alone, its light white).
+	// sky_occlusion_light.bin, as they are
+	uint8_t *sky_occlusion_light;
 	// Its layers in the air (sky_occlusion.h): sky_occlusion_layer_size x
 	// 4 * sky_occlusion_layer_size bytes (map_file_sky_layer_size; NULL:
 	// none), sky_occlusion_layers.bin the same way

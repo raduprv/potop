@@ -65,7 +65,7 @@ typedef struct
 	SDL_GPUTexture *variation_texture;
 	SDL_GPUTexture *material_color_array;
 	SDL_GPUTexture *cloud_shadow_texture;  // NULL: the variation texture stands in
-	SDL_GPUTexture *sky_occlusion_texture; // R8 a cell (sky_occlusion.h; NULL: none)
+	SDL_GPUTexture *sky_occlusion_texture; // the sky's light on the ground (sky_occlusion.h; NULL: none)
 	SDL_GPUTexture *sky_layers_texture;    // its layers, the light the land round sends back (NULL with it)
 	SDL_GPUTexture *sky_bounce_texture;
 	int grass_layer;                       // the grass material's first layer in the arrays

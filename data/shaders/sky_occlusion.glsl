@@ -3,7 +3,12 @@
 // layers in the air above it (2, 6, 15, 35 m up: sky_occlusion_layer_heights),
 // between them by its height above the ground; above the last, the last.
 //
-// Wants the scene block, and before it: sky_occlusion_texture (R8 a cell),
+// The ground's value comes with the colour of the light (sky_occlusion_texture:
+// rgb, the sky's light that comes there; scene.glsl's sky_light_amount how
+// much of the sky that is, sky_light_hue its colour: green under leaves).
+//
+// Wants the scene block, and before it: sky_occlusion_texture (BC1, sRGB:
+// two texels a cell each way),
 // sky_layers_texture (RGBA8: the four layers in one texel, r the lowest:
 // scene sky_occlusion.z texels per side), and for object_sky_seen
 // ground_height_texture (R32F; without it, SKY_OCCLUSION_NO_GROUND defined:
@@ -17,22 +22,29 @@ vec4 sky_layer_values(vec2 spot)
 	return texture(sky_layers_texture, clamp(spot / (ground_map.x * ground_map.y), vec2(0.0), vec2(1.0)));
 }
 
+// The sky's light on the ground at spot (x, z: meters): the ground's
+// texture's texel (scene.glsl's sky_light_amount, sky_light_hue)
+vec3 sky_ground_light(vec2 spot)
+{
+	return texture(sky_occlusion_texture, (spot / ground_map.y + 0.5) / ground_map.x).rgb;
+}
+
 // The colour of the sky's light at spot (x, z: meters), its strongest of
 // red, green, blue 1: white in the open, green under leaves (the light
 // that comes through them takes their colour: sky_occlusion.h). What the
-// sky lights is by sky_seen times this. Wants SKY_TINT defined and, before
-// this file, sky_tint_texture (BC1, a meter or so a texel; scene
-// sky_occlusion.w 1 if it is there); white without
+// sky lights is by sky_seen times this. White without the occlusion
 vec3 sky_tint_at(vec2 spot)
 {
-#ifdef SKY_TINT
-	if (sky_occlusion.y > 0.5 && sky_occlusion.w > 0.5)
+	if (sky_occlusion.y > 0.5)
 	{
-		return texture(sky_tint_texture, clamp(spot / (ground_map.x * ground_map.y), vec2(0.0), vec2(1.0))).rgb;
+		return sky_light_hue(sky_ground_light(spot));
 	}
-#endif
 	return vec3(1.0);
 }
+
+// The colour of the sky's light where sky_seen_above (object_sky_seen,
+// sky_light_at) last looked: the ground's texel it read, not read again
+vec3 sky_tint_found = vec3(1.0);
 
 // How much a canopy hides the sky over the ground at spot (0 open .. 1 under
 // dense crowns): the ground's value against the highest layer's (what the
@@ -43,22 +55,26 @@ float canopy_cover(vec2 spot)
 	{
 		return 0.0;
 	}
-	float ground = texture(sky_occlusion_texture, (spot / ground_map.y + 0.5) / ground_map.x).r;
+	float ground = sky_light_amount(sky_ground_light(spot));
 	float top = sky_layer_values(spot).a;
 
 	return 1.0 - clamp(ground / max(top, 0.05), 0.0, 1.0);
 }
 
-// The sky seen at spot (x, z: meters) above meters over the ground
+// The sky seen at spot (x, z: meters) above meters over the ground (and
+// the colour of its light there: sky_tint_found)
 float sky_seen_above(vec2 spot, float above)
 {
 	if (sky_occlusion.y < 0.5 || sky_occlusion.z < 1.0)
 	{
+		sky_tint_found = vec3(1.0);
 		return 1.0;
 	}
-	vec2 cells = spot / ground_map.y;
 	vec4 values = sky_layer_values(spot);
-	float below_value = texture(sky_occlusion_texture, (cells + 0.5) / ground_map.x).r;
+	vec3 ground_light = sky_ground_light(spot);
+	float below_value = sky_light_amount(ground_light);
+
+	sky_tint_found = sky_light_hue(ground_light);
 	float below_height = 0.0;
 	float seen = below_value;
 

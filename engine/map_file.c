@@ -482,6 +482,7 @@ void map_features_free(map_features_t *features)
 	SDL_free(features->effects);
 	SDL_free(features->waterfalls);
 	SDL_free(features->sky_occlusion);
+	SDL_free(features->sky_occlusion_light);
 	SDL_free(features->sky_occlusion_layers);
 	SDL_free(features->sky_occlusion_bounce);
 	SDL_free(features->items);
@@ -702,6 +703,21 @@ static bool add_feature_entries(archive_entry_t *entries, int *entry_count, cons
 				ok = false;
 			}
 		}
+		// (the ground's light with its colour, if there is any: its blocks)
+		if (ok && features->sky_occlusion_light != NULL && features->sky_occlusion_size % 4 == 0)
+		{
+			int blocks_across = features->sky_occlusion_size / 4;
+
+			data = feature_entry(features->sky_occlusion_light, (size_t)blocks_across * 8, blocks_across, &size);
+			if (data != NULL)
+			{
+				entries[(*entry_count)++] = (archive_entry_t){ "sky_occlusion_light.bin", data, size, data, NULL, 0, 0 };
+			}
+			else
+			{
+				ok = false;
+			}
+		}
 	}
 	SDL_free(lights);
 	SDL_free(effects);
@@ -816,6 +832,21 @@ static void read_features(map_file_reader_t *reader, map_features_t *features)
 			features->sky_occlusion_layer_size = layer_size;
 			features->sky_occlusion_bounce = bounce;
 			features->sky_occlusion_bounce_size = bounce_size;
+			// (and the ground's light with its colour, if it was saved)
+			if (ground_size % 4 == 0)
+			{
+				int light_rows = 0;
+				uint8_t *light = read_feature_entry(reader, "sky_occlusion_light.bin", (size_t)(ground_size / 4) * 8, &light_rows);
+
+				if (light != NULL && light_rows == ground_size / 4)
+				{
+					features->sky_occlusion_light = light;
+				}
+				else
+				{
+					SDL_free(light);
+				}
+			}
 		}
 		else
 		{
