@@ -153,11 +153,15 @@ void main()
 	float debug_boosted_alpha = 0.0;
 	float debug_mip_level = 0.0;
 
-	if (drawn_fade < 1.0 && drawn_fade < dither_threshold())
+	// (left out, plant_parts.glsl: what fades in or out is drawn whole, and
+	// so is what a level of detail drops)
+	bool dithered = !plant_part_off(PLANT_PART_DITHER);
+
+	if (dithered && drawn_fade < 1.0 && drawn_fade < dither_threshold())
 	{
 		discard;
 	}
-	if (level_drops > 0.5 && level_steps > 0.0 && 1.0 - level_steps / 255.0 < dither_threshold())
+	if (dithered && level_drops > 0.5 && level_steps > 0.0 && 1.0 - level_steps / 255.0 < dither_threshold())
 	{
 		discard;
 	}
