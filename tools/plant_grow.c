@@ -5886,7 +5886,7 @@ static void herb_leaf(plant_t *plant, const plant_herb_t *herb, float azimuth, f
 		fmaxf(herb->leaf_fold, 0.0f));
 }
 
-#define HEAD_SEGMENTS 10
+#define HEAD_SEGMENTS 24
 
 // A point of a picture laid round a middle: its cell's middle, out to its
 // edges at radius 1
@@ -5951,6 +5951,10 @@ static void add_flower_disc(plant_t *plant, const plant_herb_t *herb, vec3 top, 
 	// its middle over the stalk's top
 	vec3 disc = cup ? add(top, scale(axis, depth - ring_height + radius * 0.01f))
 		: add(top, scale(axis, fmaxf(size * 0.03f, radius * 0.02f - centre_height)));
+	// (its rim round the picture's circle, not inside it: a polygon's edges
+	// between its corners cut in by this much, and with them the petals'
+	// tips)
+	float cover = 1.0f / cosf(PI_F / (float)HEAD_SEGMENTS);
 	uint32_t centre;
 	uint32_t rim[HEAD_SEGMENTS + 1];
 	uint32_t middle[HEAD_SEGMENTS + 1];
@@ -5979,8 +5983,8 @@ static void add_flower_disc(plant_t *plant, const plant_herb_t *herb, vec3 top, 
 		place_round(place, cosf(angle) * ring, sinf(angle) * ring, &u, &v);
 		middle[k] = add_vertex(&plant->mesh, add(disc, add(scale(out, radius * ring), scale(axis, ring_height))),
 			normalized(add(axis, scale(out, slope * ring))), first, second, u, v);
-		place_round(place, cosf(angle), sinf(angle), &u, &v);
-		rim[k] = add_vertex(&plant->mesh, add(disc, add(scale(out, radius), scale(axis, rim_height))),
+		place_round(place, cosf(angle) * cover, sinf(angle) * cover, &u, &v);
+		rim[k] = add_vertex(&plant->mesh, add(disc, add(scale(out, radius * cover), scale(axis, rim_height))),
 			normalized(add(axis, scale(out, slope))), first, second, u, v);
 	}
 	for (int k = 0; k < HEAD_SEGMENTS; k++)
