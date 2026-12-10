@@ -12,6 +12,7 @@
 #define WATER_FOG 0.6f                 // over water: this much of the most the fog rises
 #define NEAREST_METERS 0.5f            // the froxels' first slice starts here
 #define SIMPLE_STEPS 16
+#define FOG_NOISE_SIZE 64              // the noise's lattice, points a side (fog.glsl's FOG_NOISE_SIZE)
 
 // The froxels for each quality: across, down, slices
 static const int grids[3][3] = { { 96, 54, 64 }, { 160, 90, 96 }, { 240, 135, 128 } };
@@ -63,7 +64,7 @@ static SDL_GPUGraphicsPipeline *make_apply(const char *fragment_name, const char
 	SDL_zero(info);
 	// (the clouds' full screen triangle)
 	info.vertex_shader = gpu_load_shader("clouds.vert", 0, 0, 1);
-	info.fragment_shader = gpu_load_shader(fragment_name, 5, 0, 2);
+	info.fragment_shader = gpu_load_shader(fragment_name, 6, 0, 2);
 	info.cull = SDL_GPU_CULLMODE_NONE;
 	info.no_depth = true;
 	info.blend = GPU_BLEND_PREMULTIPLIED;
@@ -88,7 +89,7 @@ static bool create(fog_t *fog)
 	gpu_compute_layout_t integrate;
 
 	SDL_zero(inject);
-	inject.samplers = 7;
+	inject.samplers = 8;
 	inject.uniform_buffers = 2;
 	inject.threads_x = 64;
 	inject.readwrite_storage_textures = 1;
@@ -108,8 +109,36 @@ static bool create(fog_t *fog)
 	fog->valley = SDL_calloc((size_t)VALLEY_SIZE * VALLEY_SIZE * 2, sizeof(float));
 	fog->valley_texture = gpu_create_texture(SDL_GPU_TEXTURETYPE_2D, SDL_GPU_TEXTUREFORMAT_R32G32_FLOAT, VALLEY_SIZE, VALLEY_SIZE, 1, 1,
 		SDL_GPU_TEXTUREUSAGE_SAMPLER);
+	// The noise's lattice: a chance number at each point (the shaders blend
+	// them: fog.glsl's fog_noise)
+	{
+		size_t points = (size_t)FOG_NOISE_SIZE * FOG_NOISE_SIZE * FOG_NOISE_SIZE;
+		uint8_t *lattice = SDL_malloc(points);
+		uint32_t state = 0x2545f491u;
+
+		fog->noise_texture = gpu_create_texture(SDL_GPU_TEXTURETYPE_3D, SDL_GPU_TEXTUREFORMAT_R8_UNORM, FOG_NOISE_SIZE, FOG_NOISE_SIZE,
+			FOG_NOISE_SIZE, 1, SDL_GPU_TEXTUREUSAGE_SAMPLER);
+		if (lattice != NULL && fog->noise_texture != NULL)
+		{
+			for (size_t i = 0; i < points; i++)
+			{
+				// (xorshift: the same lattice every run)
+				state ^= state << 13;
+				state ^= state >> 17;
+				state ^= state << 5;
+				lattice[i] = (uint8_t)(state >> 24);
+			}
+			gpu_vram_name(fog->noise_texture, "fog: noise");
+			gpu_upload_volume(fog->noise_texture, FOG_NOISE_SIZE, FOG_NOISE_SIZE, FOG_NOISE_SIZE, lattice, points);
+		}
+		else
+		{
+			release_texture(&fog->noise_texture);
+		}
+		SDL_free(lattice);
+	}
 	fog->created = true;
-	return fog->rays_mask_pipeline != NULL && fog->rays_pipeline != NULL && fog->rays_wide_pipeline != NULL && fog->inject_pipeline != NULL && fog->integrate_pipeline != NULL && fog->apply_pipeline != NULL && fog->simple_pipeline != NULL
+	return fog->noise_texture != NULL && fog->rays_mask_pipeline != NULL && fog->rays_pipeline != NULL && fog->rays_wide_pipeline != NULL && fog->inject_pipeline != NULL && fog->integrate_pipeline != NULL && fog->apply_pipeline != NULL && fog->simple_pipeline != NULL
 		&& fog->valley != NULL && fog->valley_texture != NULL;
 }
 
@@ -145,6 +174,7 @@ void fog_destroy(fog_t *fog)
 		{
 			SDL_ReleaseGPUGraphicsPipeline(gpu.device, fog->simple_pipeline);
 		}
+		release_texture(&fog->noise_texture);
 		release_texture(&fog->valley_texture);
 		release_texture(&fog->scatter_textures[0]);
 		release_texture(&fog->scatter_textures[1]);
@@ -625,6 +655,7 @@ void fog_draw(fog_t *fog, SDL_GPUTexture *color_texture, SDL_GPUTexture *depth_t
 			{ history, gpu.linear_clamp },
 		};
 		SDL_GPUTextureSamplerBinding scatter = { fog->scatter_textures[current], gpu.nearest_clamp };
+		SDL_GPUTextureSamplerBinding noise = { fog->noise_texture, gpu.linear_repeat };
 
 		SDL_zero(target);
 		target.texture = fog->scatter_textures[current];
@@ -636,6 +667,7 @@ void fog_draw(fog_t *fog, SDL_GPUTexture *color_texture, SDL_GPUTexture *depth_t
 		SDL_BindGPUComputePipeline(compute, fog->inject_pipeline);
 		SDL_BindGPUComputeSamplers(compute, 0, inject_samplers, 4);
 		scene_ground_bind_sky_compute(compute, 4);
+		SDL_BindGPUComputeSamplers(compute, 7, &noise, 1);
 		SDL_PushGPUComputeUniformData(gpu.command_buffer, 0, scene, sizeof(*scene));
 		SDL_PushGPUComputeUniformData(gpu.command_buffer, 1, &uniforms, sizeof(uniforms));
 		SDL_DispatchGPUCompute(compute, (froxels + 63) / 64, 1, 1);
@@ -661,7 +693,7 @@ void fog_draw(fog_t *fog, SDL_GPUTexture *color_texture, SDL_GPUTexture *depth_t
 	}
 	{
 		SDL_GPUColorTargetInfo color;
-		SDL_GPUTextureSamplerBinding textures[5] =
+		SDL_GPUTextureSamplerBinding textures[6] =
 		{
 			{ volumetric ? fog->integrated_texture : fog->valley_texture, gpu.linear_clamp },
 			{ depth_texture, gpu.nearest_clamp },
@@ -670,6 +702,7 @@ void fog_draw(fog_t *fog, SDL_GPUTexture *color_texture, SDL_GPUTexture *depth_t
 			// (the fog beyond the froxels; the simple one does not read them)
 			{ fog->valley_texture, gpu.linear_clamp },
 			{ far_shadow, gpu.shadow_compare },
+			{ fog->noise_texture, gpu.linear_repeat },
 		};
 		SDL_GPUViewport viewport = { 0.0f, 0.0f, (float)width, (float)height, 0.0f, 1.0f };
 
@@ -687,7 +720,7 @@ void fog_draw(fog_t *fog, SDL_GPUTexture *color_texture, SDL_GPUTexture *depth_t
 		SDL_PushGPUVertexUniformData(gpu.command_buffer, 0, scene, sizeof(*scene));
 		SDL_PushGPUFragmentUniformData(gpu.command_buffer, 0, scene, sizeof(*scene));
 		SDL_PushGPUFragmentUniformData(gpu.command_buffer, 1, &uniforms, sizeof(uniforms));
-		SDL_BindGPUFragmentSamplers(pass, 0, textures, 5);
+		SDL_BindGPUFragmentSamplers(pass, 0, textures, 6);
 		SDL_DrawGPUPrimitives(pass, 3, 1, 0, 0);
 		SDL_EndGPURenderPass(pass);
 	}

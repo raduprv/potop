@@ -50,24 +50,24 @@ bool fog_span(vec3 direction, float distance_meters, out float enter, out float 
 	return enter < leave;
 }
 
-float fog_hash(vec3 point)
-{
-	point = fract(point * 0.3183099 + 0.1);
-	point *= 17.0;
-	return fract(point.x * point.y * point.z * (point.x + point.y + point.z));
-}
+#ifdef FOG_NOISE_BINDING
+// Its noise's lattice (fog.c makes it: FOG_NOISE_SIZE points a side, each a
+// chance number, the same again every FOG_NOISE_SIZE points each way)
+layout(set = TEXTURE_SET, binding = FOG_NOISE_BINDING) uniform sampler3D fog_noise_texture;
+const float FOG_NOISE_SIZE = 64.0;
 
-// Smooth value noise (0..1)
+// Smooth value noise (0..1): the lattice's points round the place, blended
+// by the sampler; the place within its cell bent first, so that the blend
+// is the smooth one (flat at the points), not the sampler's straight line.
+// (It was sixteen hashes worked out for each of the fog's points, a pixel's
+// sixteen steps and a froxel's four each)
 float fog_noise(vec3 point)
 {
 	vec3 cell = floor(point);
-	vec3 inside = fract(point);
+	vec3 inside = point - cell;
 	vec3 weight = inside * inside * (3.0 - 2.0 * inside);
 
-	return mix(mix(mix(fog_hash(cell), fog_hash(cell + vec3(1.0, 0.0, 0.0)), weight.x),
-			mix(fog_hash(cell + vec3(0.0, 1.0, 0.0)), fog_hash(cell + vec3(1.0, 1.0, 0.0)), weight.x), weight.y),
-		mix(mix(fog_hash(cell + vec3(0.0, 0.0, 1.0)), fog_hash(cell + vec3(1.0, 0.0, 1.0)), weight.x),
-			mix(fog_hash(cell + vec3(0.0, 1.0, 1.0)), fog_hash(cell + vec3(1.0, 1.0, 1.0)), weight.x), weight.y), weight.z);
+	return textureLod(fog_noise_texture, (cell + weight + 0.5) / FOG_NOISE_SIZE, 0.0).r;
 }
 
 // The fog's density at a point (per meter). valley: the valley map (r: the
@@ -99,6 +99,8 @@ float valley_fog_density(vec3 point, sampler2D valley)
 
 	return fog_look.x * fog_look.z * here.y * layer * wisps;
 }
+
+#endif
 
 // How much light it sends towards the eye from the sun's way (Henyey
 // Greenstein, times 4 pi: 1 for fog that scatters every way alike)
@@ -164,6 +166,7 @@ float fog_map_exit(vec3 direction)
 	return max(exit_distance, 0.0);
 }
 
+#ifdef FOG_NOISE_BINDING
 // The fog beyond the froxels (past fog_slices.y), out to what the pixel
 // sees, the sky as far as the map goes: the far valleys and the milky
 // horizon when the eye is in it. A few steps through the part of it low
@@ -207,6 +210,8 @@ vec4 fog_beyond(vec3 direction, float distance_meters, vec2 pixel, sampler2D val
 	}
 	return vec4(gathered, through);
 }
+
+#endif
 
 // The sun's rays (fog_rays.comp) a pixel adds over what it sees: opacity,
 // how much of it the fog hides (the more fog between, the more of them)

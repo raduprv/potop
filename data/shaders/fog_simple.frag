@@ -12,6 +12,7 @@ layout(set = TEXTURE_SET, binding = 1) uniform sampler2D depth_texture;
 layout(set = TEXTURE_SET, binding = 2) uniform sampler2D rays_texture;
 layout(set = TEXTURE_SET, binding = 3) uniform sampler2D unused_texture;
 layout(set = TEXTURE_SET, binding = 4) uniform sampler2DShadow far_shadow_texture;
+#define FOG_NOISE_BINDING 5
 #include "fog.glsl"
 
 layout(location = 0) in vec2 screen_point;

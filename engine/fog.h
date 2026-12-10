@@ -72,6 +72,9 @@ typedef struct
 	bool valley_stale;
 	float valley_made_reach;
 	float valley_made_height;
+	// The noise that tears its top into wisps (R8 3D, FOG_NOISE_SIZE a side:
+	// a lattice of chance numbers the shaders blend, fog.glsl's fog_noise)
+	SDL_GPUTexture *noise_texture;
 	// The froxels (RGBA16F 3D): the light and the density in each (two,
 	// in turn: this frame's is built on the frame before's, the same place
 	// in the world), and gathered towards the eye
