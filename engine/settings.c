@@ -719,9 +719,10 @@ void settings_set_defaults(settings_t *settings)
 	settings->render.fog_softness_meters = 6.0f;
 	settings->render.fog_glow = 0.6f;
 	settings->render.fog_shafts = 1.0f;
-	// (it was 16 steps, each with the shadow map's tap)
-	settings->render.fog_far_steps = 8;
-	settings->render.fog_far_shadows = false;
+	// (measured in a foggy night: 4 steps or 16, with the shadow map's tap
+	// or without, the same frame rate; so the most, as it was)
+	settings->render.fog_far_steps = 16;
+	settings->render.fog_far_shadows = true;
 	settings->render.fog_night_brightness = 0.3f;
 	settings->render.fog_rays = 1.0f;
 	settings->render.fog_form_hour = 19.0f;
