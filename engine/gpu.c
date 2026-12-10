@@ -1067,6 +1067,11 @@ SDL_GPUGraphicsPipeline *gpu_make_pipeline(const gpu_pipeline_info_t *info, cons
 			colors[1].format = GPU_SCENE_DEPTH_VALUE_FORMAT;
 			extra_count = 1;
 		}
+		for (uint32_t i = 1; info->color_only && i < 1 + extra_count; i++)
+		{
+			colors[i].blend_state.enable_color_write_mask = true;
+			colors[i].blend_state.color_write_mask = 0;
+		}
 		for (uint32_t i = 0; info->no_color_write && i < 1 + extra_count; i++)
 		{
 			colors[i].blend_state.enable_color_write_mask = true;

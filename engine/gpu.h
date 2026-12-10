@@ -294,6 +294,10 @@ typedef struct
 	// plants' depth before they are lit); with alpha to coverage, the
 	// samples' the shader's alpha covers
 	bool no_color_write;
+	// Drawn into the scene's targets, but only its color is written: not
+	// the samples' depth values beside it (a view for looking into things,
+	// drawn over the scene)
+	bool color_only;
 } gpu_pipeline_info_t;
 
 SDL_GPUGraphicsPipeline *gpu_make_pipeline(const gpu_pipeline_info_t *info, const char *name);

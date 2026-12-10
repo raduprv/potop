@@ -89,6 +89,16 @@ layout(location = 0) out vec4 fragment_color;
 #ifdef PLANT_SHADE_ONLY
 layout(early_fragment_tests) in;
 #endif
+// And plant_overdraw.frag (PLANT_OVERDRAW; the console's plant_debug 14):
+// nothing cut away, each fragment a step of colour added over the scene
+// (overdraw_step): how many layers of the plants lie over each pixel
+#ifdef PLANT_OVERDRAW
+vec4 overdraw_step(vec3 kind)
+{
+	// (a sixth of the daylight a layer: bright enough to tell by day and by night)
+	return vec4(kind * (0.17 * (dot(sun_color, vec3(0.3, 0.59, 0.11)) + ambient_intensity * dot(sky_color, vec3(0.3, 0.59, 0.11)) + 0.02)), 1.0);
+}
+#endif
 
 // As object.frag's
 float cloud_light(vec3 position, vec3 towards_sun)
@@ -188,6 +198,10 @@ void main()
 		fragment_color = vec4(0.0, 0.0, 0.0, 1.0);
 		return;
 #endif
+#ifdef PLANT_OVERDRAW
+		fragment_color = overdraw_step(vec3(0.0, 1.0, 0.0));
+		return;
+#endif
 		// Its surface lumpy (small lumps, the grains of it)
 		{
 			float lump_x = textureLod(variation_texture, world_position.xz * 7.0 + 0.31, 0.0).r - 0.5;
@@ -214,6 +228,12 @@ void main()
 		debug_alpha = color.a;
 		debug_boosted_alpha = color.a * (1.0 + 0.25 * mip_level);
 		debug_mip_level = mip_level;
+#ifdef PLANT_OVERDRAW
+		// (green: a leaf's fragment; red: where the card's picture is empty,
+		// rasterized and read all the same, then cut away)
+		fragment_color = overdraw_step(debug_boosted_alpha >= 0.5 ? vec3(0.0, 1.0, 0.0) : vec3(1.0, 0.0, 0.0));
+		return;
+#endif
 		// (the views that show the whole of each piece, its gaps too: not cut out)
 		if (debug_view < 4)
 		{
@@ -277,6 +297,11 @@ void main()
 	{
 #ifdef PLANT_DEPTH_ONLY
 		fragment_color = vec4(0.0, 0.0, 0.0, 1.0);
+		return;
+#endif
+#ifdef PLANT_OVERDRAW
+		// (bark)
+		fragment_color = overdraw_step(vec3(0.0, 0.0, 1.0));
 		return;
 #endif
 		// The bark, physically based: its normal map, and what its map of
