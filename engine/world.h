@@ -76,7 +76,8 @@ enum
 	WORLD_SKIP_TERRAIN,
 	WORLD_SKIP_SKY,
 	WORLD_SKIP_AMBIENT,            // the ambient occlusion and contact shadows
-	WORLD_SKIP_WATER,              // the water, its reflections, the puddles
+	WORLD_SKIP_WATER,              // the water and its reflections
+	WORLD_SKIP_PUDDLES,            // the puddles (and the copy of the scene they mirror, if the water wants none)
 	WORLD_SKIP_CLOUDS,             // the volumetric clouds
 	WORLD_SKIP_FOG,                // the valley fog
 	WORLD_SKIP_PARTICLES,          // the lights' cores, the particles, the rain

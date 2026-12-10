@@ -1327,9 +1327,9 @@ static void render_frame(world_t *world, camera_t *camera, const world_render_op
 		{
 			// (the puddles mirror the same copy: wanted whenever there may be some)
 			bool no_water = world->water_hidden || skipped(world, WORLD_SKIP_WATER);
-			bool puddles = world->lit_render.puddles && !camera->underwater && !skipped(world, WORLD_SKIP_WATER);
-			bool capture = world->lit_render.water_reflections && !camera->underwater && !skipped(world, WORLD_SKIP_WATER)
-				&& (puddles || water_renderer_visible(&world->water, &world->terrain, camera));
+			bool puddles = world->lit_render.puddles && !camera->underwater && !skipped(world, WORLD_SKIP_PUDDLES);
+			bool capture = world->lit_render.water_reflections && !camera->underwater
+				&& (puddles || (!no_water && water_renderer_visible(&world->water, &world->terrain, camera)));
 			const clouds_t *mirrored_clouds = world->lit_render.volumetric_clouds && !world->clouds.failed ? &world->clouds : NULL;
 			bool drawn = false;
 
@@ -1567,7 +1567,7 @@ static float halton(uint32_t index, uint32_t base)
 
 static const char *const skip_names[WORLD_SKIP_COUNT] =
 {
-	"objects", "plants", "impostors", "grass", "actors", "terrain", "sky", "ambient", "water", "clouds", "fog", "particles", "taa"
+	"objects", "plants", "impostors", "grass", "actors", "terrain", "sky", "ambient", "water", "puddles", "clouds", "fog", "particles", "taa"
 };
 
 const char *world_render_skip_name(int part)
@@ -1587,7 +1587,7 @@ void world_render_costs(world_t *world, int frames_each)
 	}
 	SDL_zero(world->render_costs);
 	world->render_costs.running = true;
-	world->render_costs.frames_each = SDL_clamp(frames_each > 0 ? frames_each : 120, 20, 2000);
+	world->render_costs.frames_each = SDL_clamp(frames_each > 0 ? frames_each : 300, 20, 5000);
 	world->render_costs.skip_before = world->render_skip;
 	world->render_costs.last_counter = SDL_GetPerformanceCounter();
 	world->render_skip = 0;

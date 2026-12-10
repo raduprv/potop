@@ -1278,8 +1278,8 @@ void console_run_command(console_t *console, potop_t *potop, const char *line, c
 	else if (SDL_strcmp(command, "gpu_costs") == 0)
 	{
 		// What each part of the picture costs: the frame's time with each
-		// left out in turn, told in the log ("gpu_costs 200": 200 frames
-		// each; the frame rate must be unlimited)
+		// left out in turn, told in the log ("gpu_costs 600": 600 frames
+		// each, 300 if not told; the frame rate must be unlimited)
 		world_render_costs(&potop->world, has_first ? SDL_atoi(first) : 0);
 	}
 	else if (SDL_strcmp(command, "sky_refresh_stop") == 0)
