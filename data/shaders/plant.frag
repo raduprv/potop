@@ -73,6 +73,7 @@ layout(location = 8) centroid in vec4 plant_info;              // along, height,
 layout(location = 9) centroid in float turned;
 layout(location = 11) centroid in float haze;                    // plant.vert's haze_amount
 layout(location = 12) centroid in float crown_sun;              // plant.vert's: the sun its own crown leaves a leaf (crown_sun_at)
+layout(location = 13) centroid in float crown_depth;            // plant.vert's: how deep in the crown (the model tangent's size; not world_tangent.w's, whose sign changes over a twisted piece)
 layout(location = 10) centroid in vec4 sky_light;               // plant.vert's: the light the land round sends back (rgb), the sky seen (a)
 
 layout(location = 0) out vec4 fragment_color;
@@ -244,11 +245,10 @@ void main()
 			// lights, with the glow below)
 			through_back = leaf_light.x * max(-facing_sun, 0.0) * tissue;
 		}
-		// Deep in the crown (the tangent's size, tools/potop_plant)
+		// Deep in the crown (plant.vert's crown_depth: the tangent's size,
+		// tools/potop_plant)
 		{
-			float tangent_size = abs(world_tangent.w);
-
-			shade = tangent_size > 1e-3 ? min(tangent_size, 1.5) : 1.0;
+			shade = crown_depth > 1e-3 ? min(crown_depth, 1.5) : 1.0;
 		}
 		// The sun through the leaves, seen against it
 		through = pow(max(dot(-towards_eye, sun_direction), 0.0), leaf_light.y) * leaf_light.z * tissue;

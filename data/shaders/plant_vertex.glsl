@@ -88,6 +88,12 @@ layout(location = 11) out float haze;                   // how much the haze hid
 // How much of the sun gets to this leaf through its own crown (0..1; 1 for
 // bark): see crown_sun_at
 layout(location = 12) out float crown_sun;
+// How deep in the crown a leaf is (the model tangent's size, tools/potop_plant;
+// 1: not at all). Of its own, not left for the fragment shader to take from
+// world_tangent.w: that one keeps the bitangent's sign, and between two
+// vertices of opposite signs (a piece of foliage twisted round) it passes
+// through nothing: a dark band over the leaf with a thin light line in it
+layout(location = 13) out float crown_depth;
 layout(location = 10) out vec4 sky_light;              // the light the land round sends back (rgb), the sky seen (a): sky_vertex.glsl
 
 // How much foliage the sun's light goes through: a crown's radius of it
@@ -223,6 +229,7 @@ void main()
 		sky_light = vec4(0.0, 0.0, 0.0, 1.0);
 			sky_light = vec4(0.0, 0.0, 0.0, 1.0);
 			world_tangent = vec4(1.0, 0.0, 0.0, 1.0);
+			crown_depth = 1.0;
 			texture_uv = vec2(0.0);
 			shadow_position = vec4(0.0);
 			near_shadow_position = vec4(0.0);
@@ -239,6 +246,7 @@ void main()
 		world_normal = vec3(0.0, 1.0, 0.0);
 		sky_light = vec4(0.0, 0.0, 0.0, 1.0);
 		world_tangent = vec4(1.0, 0.0, 0.0, 1.0);
+		crown_depth = 1.0;
 		texture_uv = vec2(0.0);
 		shadow_position = vec4(0.0);
 		near_shadow_position = vec4(0.0);
@@ -262,6 +270,7 @@ void main()
 	world_normal = turned_normal;
 	sky_light = sky_light_at(world_position, world_position.y - instance_placement.y, turned_normal);
 	world_tangent = vec4(rotate(piece_turn, model_tangent.xyz), model_tangent.w);
+	crown_depth = abs(model_tangent.w);
 #else
 	vec3 position = plant_sagged(snow, plant.w, model_position) + plant_snow.xyz * snow.x;
 	vec3 turned = rotate(instance_rotation, position);
@@ -273,6 +282,7 @@ void main()
 	// (over the ground: over the plant's foot)
 	sky_light = sky_light_at(world_position, world_position.y - instance_placement.y, turned_normal);
 	world_tangent = vec4(rotate(instance_rotation, model_tangent.xyz), model_tangent.w);
+	crown_depth = abs(model_tangent.w);
 #endif
 	if (cut_out.x > 0.5)
 	{
