@@ -2958,6 +2958,30 @@ bool object_model_make(object_model_t *model, const char *name, const float *ver
 	model->materials[0] = *material;
 	model->materials[0].index_offset = 0;
 	model->materials[0].index_count = (int)index_count;
+	// Its triangles kept for the sky's occlusion's rays (object_model.h's
+	// ray_positions; without them, no memory, it is only not in their way)
+	model->ray_positions = SDL_malloc(sizeof(float) * 3 * (size_t)vertex_count);
+	model->ray_indices = SDL_malloc(sizeof(uint32_t) * (size_t)index_count);
+	if (model->ray_positions != NULL && model->ray_indices != NULL)
+	{
+		for (uint32_t v = 0; v < vertex_count; v++)
+		{
+			SDL_memcpy(&model->ray_positions[(size_t)v * 3], &vertices[(size_t)v * 8], sizeof(float) * 3);
+		}
+		for (uint32_t i = 0; i < index_count; i++)
+		{
+			model->ray_indices[i] = indices[i];
+		}
+		model->ray_index_count = (int)(index_count - index_count % 3);
+		mesh_bvh_build(&model->ray_bvh, model->ray_positions, model->ray_indices, model->ray_index_count / 3);
+	}
+	else
+	{
+		SDL_free(model->ray_positions);
+		SDL_free(model->ray_indices);
+		model->ray_positions = NULL;
+		model->ray_indices = NULL;
+	}
 	model->bounds_minimum = vec3_make(vertices[0], vertices[1], vertices[2]);
 	model->bounds_maximum = model->bounds_minimum;
 	for (uint32_t v = 0; v < vertex_count; v++)
@@ -2976,6 +3000,9 @@ void object_model_destroy(object_model_t *model)
 	SDL_free(model->collision_positions);
 	SDL_free(model->collision_indices);
 	mesh_bvh_destroy(&model->bvh);
+	SDL_free(model->ray_positions);
+	SDL_free(model->ray_indices);
+	mesh_bvh_destroy(&model->ray_bvh);
 	if (model->vertex_buffer != NULL)
 	{
 		gpu_release_buffer(model->vertex_buffer);
