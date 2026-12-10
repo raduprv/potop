@@ -398,7 +398,7 @@ void main()
 
 	if (sun_reaches && !plant_part_off(PLANT_PART_SHADOWS))
 	{
-		shadowed = cut_out ? mix(1.0, sun_visibility_far(shadow_position), 0.7) : sun_visibility(shadow_position, near_shadow_position);
+		shadowed = cut_out ? mix(1.0, sun_visibility_far_taps(shadow_position, plant_light.x > 0.5), 0.7) : sun_visibility(shadow_position, near_shadow_position);
 	}
 	if (sun_reaches && !plant_part_off(PLANT_PART_CLOUDS))
 	{

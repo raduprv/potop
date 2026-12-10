@@ -43,6 +43,7 @@ layout(std140, set = UNIFORM_SET, binding = 0) uniform scene_block
 	mat4 inverse_view_projection_relative; // as inverse_view_projection, to the world minus eye_position (clip_to_eye)
 	vec4 leaf_light;                // the sun through the leaves (plant.frag, impostor.frag): x how much of it a leaf turned from the sun lets through, y the power of the glow seen looking towards the sun (lower: wider), z how much that glow, w how much of the sun a crown's own foliage takes on its way through it (plant.vert's crown_sun_at; 0: none)
 	vec4 shader_skip;               // parts of the shaders' work left out, to see what each costs (world.h's shader_skip: a mask each, as a float; x the plants')
+	vec4 plant_light;               // x: 1 the leaves' shadow by one comparison, not four (render.leaf_shadow_quick; plant.frag)
 };
 
 // Whether a part of a shader's work is left out, to see what it costs (the

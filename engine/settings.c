@@ -265,6 +265,7 @@ static const setting_field_t setting_fields[] =
 	FIELD("render", "debug_grass_freeze", SETTING_BOOL, render.debug_grass_freeze),
 	FIELD("render", "gpu_subgroups", SETTING_BOOL, render.gpu_subgroups),
 	FIELD("render", "plant_prepass", SETTING_BOOL, render.plant_prepass),
+	FIELD("render", "leaf_shadow_quick", SETTING_BOOL, render.leaf_shadow_quick),
 	FIELD("render", "distance_fade", SETTING_BOOL, render.distance_fade),
 	FIELD("render", "debug_water_ripples", SETTING_INT, render.debug_water_ripples),
 	FIELD("render", "water_debug", SETTING_INT, render.water_debug),
@@ -576,6 +577,7 @@ void settings_set_defaults(settings_t *settings)
 	settings->render.gpu_subgroups = true;
 	// (tried in a wood: the same picture, 2 to 3% slower: the second pass of the vertices costs more than the lighting saved)
 	settings->render.plant_prepass = false;
+	settings->render.leaf_shadow_quick = false;
 	settings->render.distance_fade = false;
 	settings->render.water_reflection_meters = 250.0f;
 	settings->render.terrain_from_gpu = true;

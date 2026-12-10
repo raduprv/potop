@@ -81,7 +81,9 @@ float sun_visibility(vec4 far_clip, vec4 near_clip)
 
 // The far map's alone (a plant's leaves: plant.frag; no jump where the near
 // map gives way, the crown's own fine shadow not on it)
-float sun_visibility_far(vec4 far_clip)
+// (single: one comparison, the sampler's own 2 x 2, not shadow_lookup's
+// four)
+float sun_visibility_far_taps(vec4 far_clip, bool single)
 {
 	if (shadow_strength <= 0.0 || shadow_texel_size <= 0.0)
 	{
@@ -94,5 +96,11 @@ float sun_visibility_far(vec4 far_clip)
 	{
 		return 1.0;
 	}
-	return mix(1.0, shadow_lookup(shadow_texture, far_position, shadow_texel_size), shadow_strength);
+	return mix(1.0, single ? textureLod(shadow_texture, far_position, 0.0) : shadow_lookup(shadow_texture, far_position, shadow_texel_size),
+		shadow_strength);
+}
+
+float sun_visibility_far(vec4 far_clip)
+{
+	return sun_visibility_far_taps(far_clip, false);
 }
