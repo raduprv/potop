@@ -631,7 +631,7 @@ void settings_set_defaults(settings_t *settings)
 	settings->render.near_shadow_draw_seconds = 0.4f;
 	settings->render.near_shadow_plant_strips = 16;
 	settings->render.shadow_erosion_meters = 0.15f;
-	settings->render.lod_distance_meters = 80.0f;
+	settings->render.lod_distance_meters = 100.0f;
 	settings->render.far_terrain_upload_seconds = 1.0f;
 	settings->render.far_water_upload_seconds = 0.2f;
 	settings->render.far_upload_meters = 300.0f;
