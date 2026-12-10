@@ -3347,6 +3347,7 @@ static void add_curved_twig(mesh_t *mesh, vec3 base, vec3 along_unit, vec3 acros
 	float twist = random_between(-0.25f, 0.25f);
 	uint32_t first = (uint32_t)mesh->vertex_count;
 	int columns = CURVED_TWIG_ACROSS + 1;
+	vec3 previous_side = across_unit;
 
 	// (its face up: the arch's middle goes up)
 	if (up_face.y < 0.0f)
@@ -3380,12 +3381,38 @@ static void add_curved_twig(mesh_t *mesh, vec3 base, vec3 along_unit, vec3 acros
 			spine = add(spine, scale(way, past));
 			out = cross(v3(0.0f, 1.0f, 0.0f), way);
 			out = dot(out, out) > 1e-4f ? normalized(out) : perpendicular(way);
-			spine = add(spine, scale(out, twig_follow.out * length * t));
 			// (its cross-section turned with the branch's way: across it
-			// level, its face up)
+			// level, its face up at its foot; on from there the side
+			// carried on from the row before, so where the branch hangs
+			// past straight down the card does not turn over about itself,
+			// a bow tie, but goes on face down)
 			side = out;
-			face = normalized(cross(way, out));
-			face = face.y < 0.0f ? scale(face, -1.0f) : face;
+			if (row == 0)
+			{
+				if (cross(way, side).y < 0.0f)
+				{
+					side = scale(side, -1.0f);
+				}
+			}
+			else
+			{
+				// (the row before's side, square to the way here: turns no
+				// more than the branch does, even where it bends sharply
+				// towards straight down and level across swings about)
+				vec3 carried = sub(previous_side, scale(way, dot(previous_side, way)));
+
+				if (dot(carried, carried) > 1e-4f)
+				{
+					side = normalized(carried);
+				}
+				else if (dot(side, previous_side) < 0.0f)
+				{
+					side = scale(side, -1.0f);
+				}
+			}
+			previous_side = side;
+			spine = add(spine, scale(side, twig_follow.out * length * t));
+			face = normalized(cross(way, side));
 			face = rotated(face, way, angle);
 			side = rotated(side, way, angle);
 		}
@@ -3417,6 +3444,9 @@ static void add_curved_twig(mesh_t *mesh, vec3 base, vec3 along_unit, vec3 acros
 			add_triangle(mesh, MATERIAL_FOLIAGE, a, c, d);
 		}
 	}
+	// (of one handedness all over, as a strip: worked out at each vertex it
+	// flipped from row to row where the card's way crossed the crown's normal)
+	strip_one_handed(mesh, first);
 	shade_vertices(mesh, first, (uint32_t)((CURVED_TWIG_ALONG + 1) * columns), random_between(0.8f, 1.12f));
 }
 
