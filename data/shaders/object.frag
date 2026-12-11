@@ -395,7 +395,14 @@ void main()
 	float tangent_size = abs(world_tangent.w);
 	float shade = alpha_tested != 0 && tangent_size > 1e-3 ? min(tangent_size, 1.5) : 1.0;
 	float sun_shade = 0.5 + 0.5 * shade;      // the sun reaches in more than the sky does
-	float shadowed = sun_visibility(shadow_position, near_shadow_position) * cloud_light(world_position, sun_direction);
+	// (the clouds' first: where they keep the sun off, nothing of the shadow
+	// maps is seen, and they are not looked up)
+	float shadowed = cloud_light(world_position, sun_direction);
+
+	if (shadowed > 0.01)
+	{
+		shadowed *= sun_visibility(shadow_position, near_shadow_position);
+	}
 	float sun = diffuse * shadowed;
 	vec3 lit;
 

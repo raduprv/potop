@@ -157,7 +157,8 @@ static bool half_pass(ambient_occlusion_t *occlusion, SDL_GPUTexture *target, SD
 }
 
 void ambient_occlusion_draw(ambient_occlusion_t *occlusion, SDL_GPUTexture *color_texture, SDL_GPUTexture *depth_texture, uint32_t width,
-	uint32_t height, const scene_uniforms_t *scene, const render_settings_t *settings, SDL_GPUTexture *far_shadow, SDL_GPUTexture *near_shadow)
+	uint32_t height, const scene_uniforms_t *scene, const render_settings_t *settings, SDL_GPUTexture *far_shadow, SDL_GPUTexture *near_shadow,
+	float sun_through_clouds)
 {
 	occlusion_uniforms_t uniforms;
 	temporal_uniforms_t temporal;
@@ -202,6 +203,7 @@ void ambient_occlusion_draw(ambient_occlusion_t *occlusion, SDL_GPUTexture *colo
 	uniforms.frame[2] = SDL_clamp(settings->contact_shadow_meters, 0.05f, 2.0f);
 	uniforms.frame[3] = shadows ? SDL_clamp(settings->contact_shadow_strength, 0.0f, 1.5f) : 0.0f;
 	uniforms.quick[0] = settings->ambient_occlusion_quick ? 1.0f : 0.0f;
+	uniforms.quick[1] = SDL_clamp(sun_through_clouds, 0.0f, 1.0f);
 
 	// 1. The occlusion at half size
 	{

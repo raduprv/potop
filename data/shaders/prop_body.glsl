@@ -877,7 +877,14 @@ void main()
 	// nor a wet face, which shines, nor where there is water about, whose
 	// light plays on it)
 	bool sun_reaches = alpha_tested != 0 || dot(surface_normal, sun_direction) > -0.06 || wet > 0.0 || water.to_surface < 1e5;
-	float shadowed = sun_reaches ? sun_visibility(shadow_position, near_shadow_position) * cloud_light(world_position, sun_direction) : 0.0;
+	// (the clouds' first: where they keep the sun off, nothing of the shadow
+	// maps is seen, and they are not looked up)
+	float shadowed = sun_reaches ? cloud_light(world_position, sun_direction) : 0.0;
+
+	if (shadowed > 0.01)
+	{
+		shadowed *= sun_visibility(shadow_position, near_shadow_position);
+	}
 	float sun = diffuse * shadowed;
 	vec3 lit;
 

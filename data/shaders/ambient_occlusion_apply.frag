@@ -248,12 +248,26 @@ void main()
 	vec3 lifted = point + eye_position + normal * 0.05;
 	float mapped = 1.0;
 
-	if (occlusion_parameters.w > 0.5)
+	// (what the clouds leave of it round the eye, occlusion_quick.y: where
+	// they keep it off there is no sun for the shadow maps or the contact
+	// shadows to take away, and neither is looked for; the sky's occlusion
+	// has all the light to itself)
+	float through_clouds = clamp(occlusion_quick.y, 0.0, 1.0);
+
+	if (through_clouds <= 0.01)
+	{
+		mapped = 0.0;
+	}
+	else if (occlusion_parameters.w > 0.5)
 	{
 		// (how much of the light here is the sun's: a weight, and whether to
 		// march at all; the quick way, a tap a map)
-		mapped = sun_visibility_taps(light_view_projection * vec4(lifted, 1.0), near_light_view_projection * vec4(lifted, 1.0),
+		mapped = through_clouds * sun_visibility_taps(light_view_projection * vec4(lifted, 1.0), near_light_view_projection * vec4(lifted, 1.0),
 			occlusion_quick.x > 0.5);
+	}
+	else
+	{
+		mapped = through_clouds;
 	}
 	// The light here as the scene's own shaders give it (prop_body.glsl's
 	// surroundings: the ground's below, the sky's above, by the facing)

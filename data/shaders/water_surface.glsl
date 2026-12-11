@@ -419,7 +419,8 @@ void main()
 		normal = normalize(normal + vec3(-slope.x, 0.0, -slope.y) * strength);
 	}
 
-	float visibility = (water_debug(WATER_DEBUG_NO_SHADOWS) ? 1.0 : sun_visibility(shadow_position, near_shadow_position)) * clouds;
+	// (where the clouds keep the sun off, the shadow maps are not looked up)
+	float visibility = (water_debug(WATER_DEBUG_NO_SHADOWS) || clouds <= 0.01 ? 1.0 : sun_visibility(shadow_position, near_shadow_position)) * clouds;
 
 	// The surface seen from under water. Light from above bends at the
 	// surface: looking up within about 49 degrees of straight up you see the

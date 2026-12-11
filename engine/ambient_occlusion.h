@@ -61,8 +61,12 @@ typedef struct
 void ambient_occlusion_destroy(ambient_occlusion_t *occlusion);
 
 // Over the scene's color (its depth read, not bound): passes of its own.
-// The shadow maps may be NULL (no shadows: the sun taken to reach everywhere)
+// The shadow maps may be NULL (no shadows: the sun taken to reach everywhere).
+// sun_through_clouds: how much of the sun the clouds leave round the eye
+// (0..1; 1 without them): the sun's share of the light there, which the
+// contact shadows take from, is that much
 void ambient_occlusion_draw(ambient_occlusion_t *occlusion, SDL_GPUTexture *color_texture, SDL_GPUTexture *depth_texture, uint32_t width,
-	uint32_t height, const scene_uniforms_t *scene, const render_settings_t *settings, SDL_GPUTexture *far_shadow, SDL_GPUTexture *near_shadow);
+	uint32_t height, const scene_uniforms_t *scene, const render_settings_t *settings, SDL_GPUTexture *far_shadow, SDL_GPUTexture *near_shadow,
+	float sun_through_clouds);
 
 #endif

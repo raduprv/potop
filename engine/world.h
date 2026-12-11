@@ -255,6 +255,7 @@ typedef struct
 	// again when the sun comes back
 	bool near_shadow_clouded;
 	float near_shadow_sun;         // the most of the sun's light the clouds let through anywhere on that square, this frame (the debug overlay)
+	float sun_through_clouds;      // and how much at its middle (the ambient occlusion's pass: the sun's share of the light round the eye)
 	bool shadows_were_off[2];      // the far and the near map off the frame before (either way): back on, drawn again
 	bool far_shadow_was_pinned;     // render.far_shadow_pinned as it was last drawn (switched: drawn again)
 	bool far_shadow_had_plants;     // render.debug_far_shadow_no_plants as the far map was last drawn (switched: drawn again)

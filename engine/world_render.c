@@ -371,6 +371,7 @@ static bool near_square_clouded(world_t *world, const camera_t *camera)
 	float most = 0.0f;
 
 	world->near_shadow_sun = 1.0f;
+	world->sun_through_clouds = 1.0f;
 	if (!world->lit_render.volumetric_clouds || world->clouds.failed)
 	{
 		return false;
@@ -387,7 +388,14 @@ static bool near_square_clouded(world_t *world, const camera_t *camera)
 				camera->target_z + ((float)row / 4.0f - 0.5f) * extent
 			};
 
-			most = SDL_max(most, clouds_sun_through(&world->clouds, cloud_parameters, cloud_motion, towards_sun, position));
+			float through = clouds_sun_through(&world->clouds, cloud_parameters, cloud_motion, towards_sun, position);
+
+			most = SDL_max(most, through);
+			if (row == 2 && column == 2)
+			{
+				// (the square's middle: where the eye looks)
+				world->sun_through_clouds = through;
+			}
 		}
 	}
 	world->near_shadow_sun = most;
@@ -1410,7 +1418,7 @@ static void render_frame(world_t *world, camera_t *camera, const world_render_op
 
 				ambient_occlusion_draw(&world->ambient_occlusion, world->scene_target.color_texture, world->scene_target.depth_texture,
 					(uint32_t)world->scene_target.width, (uint32_t)world->scene_target.height, &scene, &world->settings->render,
-					shadows ? world->shadow.depth_texture : NULL, shadows ? world->near_shadow.depth_texture : NULL);
+					shadows ? world->shadow.depth_texture : NULL, shadows ? world->near_shadow.depth_texture : NULL, world->sun_through_clouds);
 			}
 			hiz_build(&world->hiz, world->scene_target.depth_texture, (uint32_t)world->scene_target.width,
 				(uint32_t)world->scene_target.height, camera->view_projection.m);

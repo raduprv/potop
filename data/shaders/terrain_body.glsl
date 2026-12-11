@@ -910,7 +910,9 @@ void main()
 	float facing_sun = max(dot(shading_normal, sun_direction), 0.0);
 	// (ground turned from the sun gets none of it, whatever the shadow
 	// maps say: they are not looked up)
-	float sun_light = facing_sun > 0.0 ? sun_visibility_taps(shadow_position, near_shadow_position, shadow_quick.z > 0.5) * clouds : 0.0;
+	// (where the clouds keep the sun off, nothing of the shadow maps is
+	// seen: not looked up)
+	float sun_light = facing_sun > 0.0 && clouds > 0.01 ? sun_visibility_taps(shadow_position, near_shadow_position, shadow_quick.z > 0.5) * clouds : 0.0;
 	float diffuse = facing_sun * sun_light;
 	vec3 ground_bounce = ground_bounce_color(1.0);
 	float sky_share = sky_seen(sky_raw);

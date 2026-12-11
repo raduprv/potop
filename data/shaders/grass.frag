@@ -58,7 +58,8 @@ void main()
 	// (a little towards the sun: a blade stands above the ground the maps
 	// hold. One comparison a map, the sampler's own 2 x 2: a blade is thin)
 	vec3 looked_up = world_position + sun_direction * 0.3;
-	float shadowed = sunlit * sun_visibility_taps(light_view_projection * vec4(looked_up, 1.0), near_light_view_projection * vec4(looked_up, 1.0), true);
+	// (sunlit: the clouds' share, worked out for the blade; none: no look)
+	float shadowed = sunlit > 0.01 ? sunlit * sun_visibility_taps(light_view_projection * vec4(looked_up, 1.0), near_light_view_projection * vec4(looked_up, 1.0), true) : 0.0;
 	// Its own shade among the others, low down
 	float occlusion = 0.75 + 0.25 * along;
 	float diffuse = max(dot(normal, sun_direction), 0.0) * 0.85 + 0.15 * max(sun_direction.y, 0.0);

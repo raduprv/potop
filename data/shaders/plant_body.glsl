@@ -394,15 +394,17 @@ void main()
 	// (the leaves: the far map alone, their crown's own shadow too, plant.vert;
 	// a shadow there takes 70% of the sun, not all: a crown lets some
 	// through, its shaded side was near black)
+	// (the clouds' first: where they keep the sun off, nothing of the shadow
+	// maps is seen, and they are not looked up)
 	float shadowed = sun_reaches ? 1.0 : 0.0;
 
-	if (sun_reaches && !plant_part_off(PLANT_PART_SHADOWS))
-	{
-		shadowed = cut_out ? mix(1.0, sun_visibility_far_taps(shadow_position, shadow_quick.x > 0.5), 0.7) : sun_visibility(shadow_position, near_shadow_position);
-	}
 	if (sun_reaches && !plant_part_off(PLANT_PART_CLOUDS))
 	{
-		shadowed *= cloud_light(world_position, sun_direction);
+		shadowed = cloud_light(world_position, sun_direction);
+	}
+	if (shadowed > 0.01 && !plant_part_off(PLANT_PART_SHADOWS))
+	{
+		shadowed *= cut_out ? mix(1.0, sun_visibility_far_taps(shadow_position, shadow_quick.x > 0.5), 0.7) : sun_visibility(shadow_position, near_shadow_position);
 	}
 	// What shines through is yellower than what it lights
 	vec3 around = (plant_part_off(PLANT_PART_SURROUNDINGS) ? vec3(0.0) : surroundings(normal)) + sky_light.rgb;
