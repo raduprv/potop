@@ -535,6 +535,8 @@ static const ui_setting_t ui_settings[] = {
 		"Bits, added: 1 one flat color (the mesh alone), 2 no ripples, 4 no shadows, 8 no cloud light, 16 the sky plain, 32 no ice or sky seen, 64 no lamps", false },
 	{ TAB_DEBUG, "render", "debug_water_ripples", "Water ripples in colors", 0, 0, 0, EFFECT_LIVE, NULL, "0:Off|1:Slope|2:Normal|3:Variance|4:Glint alone",
 		"Slope: the small ripples' (red x, green z, gray none); normal: the whole surface's; variance: the glint's widening (blue none .. red much); glint: the sun's alone", false },
+	{ TAB_DEBUG, "render", "debug_grass_watch", "Watch grass scatter", 0, 0, 0, EFFECT_LIVE, NULL, NULL,
+		"What the grass's scatter is given each frame held against the frame before's: what changed is told in the log (the rings' own numbers only while the eye is still)", false },
 	{ TAB_DEBUG, "render", "debug_grass_freeze", "Freeze grass scatter", 0, 0, 0, EFFECT_LIVE, NULL, NULL,
 		"The grass's blades not made again each frame: the last ones drawn as they are (the wind still moves them): what making them costs", false },
 	HEADING(TAB_DEBUG, "Water drawing"),

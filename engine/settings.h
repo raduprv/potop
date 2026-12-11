@@ -450,6 +450,7 @@ typedef struct
 	float near_shadow_cloud_cutoff; // the near shadow map is neither drawn nor read while the clouds let less than this much of the sun onto all of its square (0: never)
 	bool plant_prepass;           // the plants drawn twice: their depth alone, then lit only where they show (a wood's layers of leaves; the Debug tab, to compare)
 	bool gpu_subgroups;           // the compute shaders' subgroup variants where the device has Vulkan 1.1 (gpu.h; the Debug tab, to compare)
+	bool debug_grass_watch;        // what the grass's scatter is given held against the frame before's, what changed told in the log (grass.c's watch_scatter)
 	bool debug_grass_freeze;       // the grass's scatter not run: the last frame's blades drawn again (the Debug tab: what the scatter costs)
 	bool water_depth_write;
 	bool water_cull_back_faces;
