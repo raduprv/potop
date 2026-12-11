@@ -356,8 +356,9 @@ static bool near_shadow_is_off(const world_t *world)
 // (and a little round it, so the sun's edge coming is seen before it is
 // there): less of its light than the settings' near_shadow_cloud_cutoff
 // gets through at every one of a grid of points over it (the clouds'
-// shadow is soft: a few points tell). Once so, until twice that gets
-// through somewhere, so it does not flicker at the edge. Not with the
+// shadow is soft: a few points tell). Once so, until a tenth more than
+// that gets through somewhere, so it does not flicker at the edge (the map
+// is drawn again each time it comes back). Not with the
 // cutoff 0, nor without the volumetric clouds' shadow map
 static bool near_square_clouded(world_t *world, const camera_t *camera)
 {
