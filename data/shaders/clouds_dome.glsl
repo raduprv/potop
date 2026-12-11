@@ -153,7 +153,8 @@ float shape_density(uint shape, vec2 local, float up)
 float inside_clouds(vec2 on_sheet, float height_meters, out float width_out, out vec3 local_out, out float density_out,
 	out float density_scale_out, out float presence_out)
 {
-	uvec4 stamps_here = uvec4(round(texelFetch(stamp_map, ivec2(fract(on_sheet * (1.0 / WEATHER_METERS)) * WEATHER_MAP_SIZE), 0) * 65535.0));
+	ivec2 map_patch = ivec2(fract(on_sheet * (1.0 / WEATHER_METERS)) * WEATHER_MAP_SIZE);
+	uvec4 stamps_here = uvec4(round(texelFetch(stamp_map, map_patch, 0) * 65535.0));
 	float inside = -1e6;
 
 	width_out = 0.0;
@@ -161,9 +162,15 @@ float inside_clouds(vec2 on_sheet, float height_meters, out float width_out, out
 	density_out = 0.0;
 	density_scale_out = 1.0;
 	presence_out = 1.0;
-	for (int k = 0; k < 4; k++)
+	for (int k = 0; k < 8; k++)
 	{
-		uint stamp = stamps_here[k];
+		// (the patch's next four, in the map's lower half: read only where
+		// its first four are all taken, cloud_weather.c's make_map)
+		if (k == 4)
+		{
+			stamps_here = uvec4(round(texelFetch(stamp_map, map_patch + ivec2(0, int(WEATHER_MAP_SIZE)), 0) * 65535.0));
+		}
+		uint stamp = stamps_here[k & 3];
 
 		if (stamp == 0u)
 		{

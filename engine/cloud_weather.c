@@ -922,13 +922,18 @@ static int32_t place_stamps(const cloud_weather_t *weather, const render_setting
 	return count;
 }
 
-// For each patch of the map, the stamps over it (index + 1), up to four:
-// the widest ones when more overlap. A stamp is over a patch when its
+// For each patch of the map, the stamps over it (index + 1), up to
+// MAP_PATCH_STAMPS: the widest ones when more overlap. The first four in
+// the map's upper half, the next four in its lower half, the same patch
+// CLOUD_WEATHER_MAP_SIZE rows down (the shader reads those only where the
+// first four are all taken). Four alone were too few under a full sky: a
+// cloud left out of a patch it stands in is cut away there. A stamp is over a patch when its
 // square (its shape's box, turned with it: all the shader ever looks at of
 // it, clouds_dome.glsl) reaches the patch; by the circle round that square
 // it took half as many patches again, and where that made a fifth, a cloud
 // was left out of patches it stood in: cut away in upright slabs a patch
 // wide, a comb seen from the side. Returns how many times one was left out
+#define MAP_PATCH_STAMPS 8
 static int32_t make_map(uint16_t *map, const stamp_t *stamps, int32_t stamp_count)
 {
 	int32_t left_out = 0;
@@ -941,9 +946,11 @@ static int32_t make_map(uint16_t *map, const stamp_t *stamps, int32_t stamp_coun
 	for (int32_t row = 0; row < CLOUD_WEATHER_MAP_SIZE; row++)
 	{
 		uint16_t *line = &map[(size_t)row * CLOUD_WEATHER_MAP_SIZE * 4];
+		uint16_t *more_line = &map[(size_t)(row + CLOUD_WEATHER_MAP_SIZE) * CLOUD_WEATHER_MAP_SIZE * 4];
 		float z = ((float)row + 0.5f) * patch_meters;
 
 		SDL_memset(line, 0, sizeof(uint16_t) * CLOUD_WEATHER_MAP_SIZE * 4);
+		SDL_memset(more_line, 0, sizeof(uint16_t) * CLOUD_WEATHER_MAP_SIZE * 4);
 		for (int32_t s = 0; s < stamp_count; s++)
 		{
 			const stamp_t *stamp = &stamps[s];
@@ -963,7 +970,12 @@ static int32_t make_map(uint16_t *map, const stamp_t *stamps, int32_t stamp_coun
 			{
 				int32_t column = ((c % CLOUD_WEATHER_MAP_SIZE) + CLOUD_WEATHER_MAP_SIZE) % CLOUD_WEATHER_MAP_SIZE;
 				float dx = ((float)c + 0.5f) * patch_meters - stamp->x;
-				uint16_t *patch = &line[column * 4];
+				// (the patch's places, in the order the shader reads them)
+				uint16_t *patch[MAP_PATCH_STAMPS] =
+				{
+					&line[column * 4], &line[column * 4 + 1], &line[column * 4 + 2], &line[column * 4 + 3],
+					&more_line[column * 4], &more_line[column * 4 + 1], &more_line[column * 4 + 2], &more_line[column * 4 + 3],
+				};
 				int32_t slot = -1;
 
 				if (dx * dx + dz * dz > reach * reach)
@@ -981,9 +993,9 @@ static int32_t make_map(uint16_t *map, const stamp_t *stamps, int32_t stamp_coun
 						continue;
 					}
 				}
-				for (int32_t k = 0; k < 4 && slot < 0; k++)
+				for (int32_t k = 0; k < MAP_PATCH_STAMPS && slot < 0; k++)
 				{
-					if (patch[k] == 0)
+					if (*patch[k] == 0)
 					{
 						slot = k;
 					}
@@ -993,11 +1005,11 @@ static int32_t make_map(uint16_t *map, const stamp_t *stamps, int32_t stamp_coun
 					// Full: instead of the narrowest, if this one is wider
 					float narrowest = stamp->width;
 
-					for (int32_t k = 0; k < 4; k++)
+					for (int32_t k = 0; k < MAP_PATCH_STAMPS; k++)
 					{
-						if (stamps[patch[k] - 1].width < narrowest)
+						if (stamps[*patch[k] - 1].width < narrowest)
 						{
-							narrowest = stamps[patch[k] - 1].width;
+							narrowest = stamps[*patch[k] - 1].width;
 							slot = k;
 						}
 					}
@@ -1005,7 +1017,7 @@ static int32_t make_map(uint16_t *map, const stamp_t *stamps, int32_t stamp_coun
 				}
 				if (slot >= 0)
 				{
-					patch[slot] = (uint16_t)(s + 1);
+					*patch[slot] = (uint16_t)(s + 1);
 				}
 			}
 		}
@@ -1044,15 +1056,16 @@ bool cloud_weather_update(cloud_weather_t *weather, const render_settings_t *set
 	start = SDL_GetPerformanceCounter();
 	if (weather->map_texture == NULL)
 	{
+		// (twice as tall: each patch's second four stamps under its first, make_map)
 		weather->map_texture = gpu_create_texture(SDL_GPU_TEXTURETYPE_2D, SDL_GPU_TEXTUREFORMAT_R16G16B16A16_UNORM, CLOUD_WEATHER_MAP_SIZE,
-			CLOUD_WEATHER_MAP_SIZE, 1, 1, SDL_GPU_TEXTUREUSAGE_SAMPLER);
+			2 * CLOUD_WEATHER_MAP_SIZE, 1, 1, SDL_GPU_TEXTUREUSAGE_SAMPLER);
 		if (weather->map_texture == NULL)
 		{
 			return false;
 		}
 	}
 	weather->stamp_count = place_stamps(weather, settings, paint, &stamps);
-	map = SDL_malloc(sizeof(uint16_t) * 4 * CLOUD_WEATHER_MAP_SIZE * CLOUD_WEATHER_MAP_SIZE);
+	map = SDL_malloc(sizeof(uint16_t) * 4 * CLOUD_WEATHER_MAP_SIZE * 2 * CLOUD_WEATHER_MAP_SIZE);
 	ok = stamps != NULL && map != NULL;
 	if (ok && (weather->stamp_buffer == NULL || weather->stamp_capacity < (uint32_t)SDL_max(weather->stamp_count, 1)))
 	{
@@ -1089,15 +1102,15 @@ bool cloud_weather_update(cloud_weather_t *weather, const render_settings_t *set
 			// (a cloud cut out of a patch shows: fewer clouds, or smaller)
 			if (left_out > 0)
 			{
-				SDL_LogError(SDL_LOG_CATEGORY_RENDER, "Clouds: more than four over a patch of the cloud map %d times; the narrowest left out there", (int)left_out);
+				SDL_LogError(SDL_LOG_CATEGORY_RENDER, "Clouds: more than eight over a patch of the cloud map %d times; the narrowest left out there", (int)left_out);
 			}
 		}
 		if (weather->stamp_count > 0)
 		{
 			gpu_upload_buffer(weather->stamp_buffer, (uint32_t)sizeof(table), stamps, sizeof(stamp_t) * (size_t)weather->stamp_count);
 		}
-		gpu_upload_texture(weather->map_texture, 0, 0, 0, 0, CLOUD_WEATHER_MAP_SIZE, CLOUD_WEATHER_MAP_SIZE, map,
-			sizeof(uint16_t) * 4 * CLOUD_WEATHER_MAP_SIZE * CLOUD_WEATHER_MAP_SIZE);
+		gpu_upload_texture(weather->map_texture, 0, 0, 0, 0, CLOUD_WEATHER_MAP_SIZE, 2 * CLOUD_WEATHER_MAP_SIZE, map,
+			sizeof(uint16_t) * 4 * CLOUD_WEATHER_MAP_SIZE * 2 * CLOUD_WEATHER_MAP_SIZE);
 		SDL_memcpy(weather->made_for, wanted, sizeof(wanted));
 		weather->made_revision = revision;
 		weather->made = true;

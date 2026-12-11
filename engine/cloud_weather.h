@@ -15,7 +15,8 @@
 //   atlas_texture   the shapes' distance fields, in one 3D texture
 //   stamp_buffer    the stamps: where, how big, turned how, which shape
 //   map_texture     for each patch of the sky (CLOUD_WEATHER_MAP_SIZE a
-//                   side) the stamps over it, up to four (0: none)
+//                   side) the stamps over it, up to eight (0: none; twice
+//                   as tall: a patch's second four under its first)
 //
 // The stamps are scattered at random by the cloud settings: how many
 // (coverage), how far apart (cloud_tiling_meters), how big (cloud_size)
