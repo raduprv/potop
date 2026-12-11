@@ -700,7 +700,14 @@ float texel_jitter(ivec2 texel, float sequence)
 }
 
 #ifdef CLOUD_SHADOW_MAP
-// The shadow map: each texel's column of the layer, in steps up through it
+// The shadow map: for each texel, the sun's ray that goes through that
+// point of the layer's base (where the land's shaders look it up: they
+// trace towards the sun up to the base, cloud_light), in steps up through
+// the layer along it. Not the column straight above: with the sun aslant
+// the ray leaves that column (by the layer's thickness over the sun's
+// slope: kilometers, the sun low), and the shadow lay beside the cloud that
+// is seen to hide the sun; and its way through the cloud is longer than
+// the cloud is thick
 #define SHADOW_STEPS 24
 void main()
 {
@@ -714,12 +721,19 @@ void main()
 	vec2 on_sheet = (vec2(texel) + 0.5) / float(size) * WEATHER_METERS;
 	float step_meters = thickness / float(SHADOW_STEPS);
 	float depth = 0.0;
+	// (the land's shaders hold the sun no lower than this: the same here)
+	float sun_up = max(sun_direction.y, 0.05);
+	// (meters across for each meter up, along the ray)
+	vec2 across = sun_direction.xz / sun_up;
 
 	for (int k = 0; k < SHADOW_STEPS; k++)
 	{
-		depth += density_on_sheet(on_sheet, (float(k) + 0.5) * step_meters, false, LIGHT_EDGE_METERS) * step_meters;
+		float height = (float(k) + 0.5) * step_meters;
+
+		depth += density_on_sheet(on_sheet + across * height, height, false, LIGHT_EDGE_METERS) * step_meters;
 	}
-	depth *= density;
+	// (the ray's length through the layer, not the layer's thickness)
+	depth *= density / sun_up;
 	// The flocks' too (thin: a light dappling)
 	if (flock.w > 0.0)
 	{
@@ -728,7 +742,10 @@ void main()
 		flock_level = 1.0;
 		for (int k = 0; k < 6; k++)
 		{
-			depth += flock_density(on_sheet, (float(k) + 0.5) * flock_step) * FLOCK_EXTINCTION * FLOCK_SHADOW * flock_step;
+			float height = (float(k) + 0.5) * flock_step;
+
+			// (the same ray, further up: the flocks' layer starts at flock.x)
+			depth += flock_density(on_sheet + across * (flock.x - base_height + height), height) * FLOCK_EXTINCTION * FLOCK_SHADOW * flock_step / sun_up;
 		}
 	}
 	imageStore(shadow_image, texel, vec4(1.0 - exp(-depth)));
