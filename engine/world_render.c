@@ -390,7 +390,7 @@ static bool near_square_clouded(world_t *world, const camera_t *camera)
 		}
 	}
 	world->near_shadow_sun = most;
-	return cutoff > 0.0f && most < (world->near_shadow_clouded ? cutoff * 2.0f : cutoff);
+	return cutoff > 0.0f && most < (world->near_shadow_clouded ? cutoff * 1.1f : cutoff);
 }
 
 static void render_frame(world_t *world, camera_t *camera, const world_render_options_t *options, int pixel_width, int pixel_height)
