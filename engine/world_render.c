@@ -345,6 +345,52 @@ static bool skipped(const world_t *world, int part)
 	return (world->render_skip & (1u << part)) != 0;
 }
 
+// Whether the near shadow map is off: by hand (the World window, the
+// debug setting) or under the clouds (near_shadow_clouded)
+static bool near_shadow_is_off(const world_t *world)
+{
+	return world->near_shadow_off || world->settings->render.debug_near_shadow_off || world->near_shadow_clouded;
+}
+
+// Whether the clouds keep the sun off all of the near shadow map's square
+// (and a little round it, so the sun's edge coming is seen before it is
+// there): less of its light than the settings' near_shadow_cloud_cutoff
+// gets through at every one of a grid of points over it (the clouds'
+// shadow is soft: a few points tell). Once so, until twice that gets
+// through somewhere, so it does not flicker at the edge. Not with the
+// cutoff 0, nor without the volumetric clouds' shadow map
+static bool near_square_clouded(const world_t *world, const camera_t *camera)
+{
+	float cutoff = SDL_clamp(world->settings->render.near_shadow_cloud_cutoff, 0.0f, 0.5f);
+	float extent = SDL_max(world->lit_render.near_shadow_meters, 10.0f) * 1.3f;
+	vec3_t sun = terrain_renderer_sun_direction(&world->lit_render);
+	float towards_sun[3] = { sun.x, sun.y, sun.z };
+	float cloud_parameters[4];
+	float cloud_motion[3];
+	float most = 0.0f;
+
+	if (cutoff <= 0.0f || !world->lit_render.volumetric_clouds || world->clouds.failed)
+	{
+		return false;
+	}
+	terrain_renderer_cloud_uniforms(&world->lit_render, (float)world->sky_seconds, cloud_parameters, cloud_motion);
+	for (int row = 0; row < 5; row++)
+	{
+		for (int column = 0; column < 5; column++)
+		{
+			float position[3] =
+			{
+				camera->target_x + ((float)column / 4.0f - 0.5f) * extent,
+				camera->target_height,
+				camera->target_z + ((float)row / 4.0f - 0.5f) * extent
+			};
+
+			most = SDL_max(most, clouds_sun_through(&world->clouds, cloud_parameters, cloud_motion, towards_sun, position));
+		}
+	}
+	return most < (world->near_shadow_clouded ? cutoff * 2.0f : cutoff);
+}
+
 static void render_frame(world_t *world, camera_t *camera, const world_render_options_t *options, int pixel_width, int pixel_height)
 {
 	int scene_width;
@@ -520,7 +566,10 @@ static void render_frame(world_t *world, camera_t *camera, const world_render_op
 	// (a map switched back on: drawn again, it was left as it was)
 	{
 		bool far_off = world->far_shadow_off || world->settings->render.debug_far_shadow_off;
-		bool near_off = world->near_shadow_off || world->settings->render.debug_near_shadow_off;
+		bool near_off;
+
+		world->near_shadow_clouded = near_square_clouded(world, camera);
+		near_off = near_shadow_is_off(world);
 
 		if (world->shadows_were_off[0] && !far_off)
 		{
@@ -636,7 +685,7 @@ static void render_frame(world_t *world, camera_t *camera, const world_render_op
 	// The moving one (loose objects falling or floating, the actors) goes
 	// over a copy of it each frame something moves: a stone's shadow falls
 	// with it, a bear's walks with it, the forest is not drawn again
-	if (world->near_shadow.size > 0 && world->shadow.size > 0 && !(world->near_shadow_off || world->settings->render.debug_near_shadow_off))
+	if (world->near_shadow.size > 0 && world->shadow.size > 0 && !near_shadow_is_off(world))
 	{
 		vec3_t target = vec3_make(camera->target_x, camera->target_height, camera->target_z);
 		float extent = SDL_max(world->lit_render.near_shadow_meters, 10.0f);
@@ -1062,7 +1111,7 @@ static void render_frame(world_t *world, camera_t *camera, const world_render_op
 		{
 			scene.shadow_texel_size = 0.0f;
 		}
-		if (world->near_shadow_off || world->settings->render.debug_near_shadow_off)
+		if (near_shadow_is_off(world))
 		{
 			scene.near_shadow_texel_size = 0.0f;
 		}

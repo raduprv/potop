@@ -49,6 +49,14 @@ typedef struct
 	SDL_GPUTexture *shadow_texture;      // the clouds' shadows on the land (see clouds_shadow_texture)
 	uint64_t shadow_ticks;               // when it was last made (ns)
 	bool shadow_ready;
+	// The shadow map read back for the CPU (clouds_sun_through): sent for
+	// when it is made, read a few frames on (the frame's own command buffer
+	// gives no fence to wait by; it is long there by then)
+	SDL_GPUTransferBuffer *shadow_download;
+	float *shadow_read;                  // each texel: how much of the sun the clouds take away (as the texture's r)
+	bool shadow_read_ready;
+	bool shadow_download_pending;
+	uint32_t shadow_download_frame;      // the frame it was sent for
 	SDL_GPUGraphicsPipeline *composite_pipeline;
 	SDL_GPUTexture *dome_texture;
 	SDL_GPUTextureUsageFlags dome_usage;
@@ -95,5 +103,14 @@ void clouds_forget(clouds_t *clouds);
 // it is there or with the volumetric clouds off: then the flat sheet's
 // shadows stay (the shaders are told by scene.cloud_shadow_ready)
 SDL_GPUTexture *clouds_shadow_texture(void);
+
+// How much of the sun's light the clouds let through to a point of the land
+// (0 none .. 1 all), as the shaders' cloud_light has it (the point traced
+// towards the sun up to the clouds' base, the shadow map looked up there),
+// from the shadow map as last read back (a moment old). cloud_parameters,
+// cloud_motion: the scene's (terrain_renderer_cloud_uniforms). 1 while
+// there is no map read, or the shaders do not shade by it
+float clouds_sun_through(const clouds_t *clouds, const float cloud_parameters[4], const float cloud_motion[3], const float towards_sun[3],
+	const float position[3]);
 
 #endif

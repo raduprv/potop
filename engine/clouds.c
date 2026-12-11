@@ -410,6 +410,10 @@ void clouds_destroy(clouds_t *clouds)
 			shadow_for_shading = NULL;
 		}
 		release_texture(&clouds->shadow_texture);
+		if (clouds->shadow_download != NULL)
+		{
+			SDL_ReleaseGPUTransferBuffer(gpu.device, clouds->shadow_download);
+		}
 		if (clouds->shadow_pipeline != NULL)
 		{
 			SDL_ReleaseGPUComputePipeline(gpu.device, clouds->shadow_pipeline);
@@ -427,6 +431,7 @@ void clouds_destroy(clouds_t *clouds)
 			SDL_ReleaseGPUGraphicsPipeline(gpu.device, clouds->composite_pipeline);
 		}
 	}
+	SDL_free(clouds->shadow_read);
 	SDL_zerop(clouds);
 }
 
@@ -619,6 +624,132 @@ static bool update_flocks(clouds_t *clouds, const render_settings_t *settings, c
 	return true;
 }
 
+// IEEE half precision to float
+static float half_to_float(uint16_t half)
+{
+	uint32_t sign = (uint32_t)(half & 0x8000) << 16;
+	uint32_t exponent = (half >> 10) & 0x1f;
+	uint32_t mantissa = half & 0x3ff;
+	uint32_t bits;
+	float value;
+
+	if (exponent == 0)
+	{
+		// (zero, or too small to matter here)
+		bits = sign;
+	}
+	else if (exponent == 31)
+	{
+		bits = sign | 0x7f800000u | (mantissa << 13);
+	}
+	else
+	{
+		bits = sign | ((exponent + 112) << 23) | (mantissa << 13);
+	}
+	SDL_memcpy(&value, &bits, sizeof(value));
+	return value;
+}
+
+// How many frames after it was sent for the shadow map is read (the frames
+// in flight are fewer)
+#define SHADOW_READ_FRAMES 8
+
+// The shadow map sent for, taken once it is surely there
+static void read_shadow(clouds_t *clouds)
+{
+	const uint16_t *mapped;
+
+	if (!clouds->shadow_download_pending || clouds->frame - clouds->shadow_download_frame < SHADOW_READ_FRAMES)
+	{
+		return;
+	}
+	clouds->shadow_download_pending = false;
+	if (clouds->shadow_read == NULL)
+	{
+		clouds->shadow_read = SDL_malloc(sizeof(float) * SHADOW_MAP_SIZE * SHADOW_MAP_SIZE);
+	}
+	mapped = clouds->shadow_read != NULL ? SDL_MapGPUTransferBuffer(gpu.device, clouds->shadow_download, false) : NULL;
+	if (mapped == NULL)
+	{
+		return;
+	}
+	for (int i = 0; i < SHADOW_MAP_SIZE * SHADOW_MAP_SIZE; i++)
+	{
+		// (rgba, 16 bits each: the red)
+		clouds->shadow_read[i] = half_to_float(mapped[4 * i]);
+	}
+	SDL_UnmapGPUTransferBuffer(gpu.device, clouds->shadow_download);
+	clouds->shadow_read_ready = true;
+}
+
+// The shadow map just made sent for (in the frame's command buffer, after
+// the pass that makes it), unless the one before is still on its way
+static void send_for_shadow(clouds_t *clouds)
+{
+	SDL_GPUCopyPass *copy;
+	SDL_GPUTextureRegion source;
+	SDL_GPUTextureTransferInfo destination;
+
+	if (clouds->shadow_download_pending)
+	{
+		return;
+	}
+	if (clouds->shadow_download == NULL)
+	{
+		SDL_GPUTransferBufferCreateInfo info;
+
+		SDL_zero(info);
+		info.usage = SDL_GPU_TRANSFERBUFFERUSAGE_DOWNLOAD;
+		info.size = SHADOW_MAP_SIZE * SHADOW_MAP_SIZE * 4 * sizeof(uint16_t);
+		clouds->shadow_download = SDL_CreateGPUTransferBuffer(gpu.device, &info);
+		if (clouds->shadow_download == NULL)
+		{
+			return;
+		}
+	}
+	copy = SDL_BeginGPUCopyPass(gpu.command_buffer);
+	if (copy == NULL)
+	{
+		return;
+	}
+	SDL_zero(source);
+	source.texture = clouds->shadow_texture;
+	source.w = SHADOW_MAP_SIZE;
+	source.h = SHADOW_MAP_SIZE;
+	source.d = 1;
+	SDL_zero(destination);
+	destination.transfer_buffer = clouds->shadow_download;
+	SDL_DownloadFromGPUTexture(copy, &source, &destination);
+	SDL_EndGPUCopyPass(copy);
+	clouds->shadow_download_pending = true;
+	clouds->shadow_download_frame = clouds->frame;
+}
+
+float clouds_sun_through(const clouds_t *clouds, const float cloud_parameters[4], const float cloud_motion[3], const float towards_sun[3],
+	const float position[3])
+{
+	float climb;
+	float on_sheet_x;
+	float on_sheet_z;
+	int texel_x;
+	int texel_z;
+
+	if (!clouds->shadow_read_ready || clouds->shadow_read == NULL || shadow_for_shading != clouds->shadow_texture || cloud_parameters[2] <= 0.0f)
+	{
+		return 1.0f;
+	}
+	// (as cloud_light, terrain.frag: up to the clouds' base towards the sun,
+	// the wind's shift off; the map over 25 km, repeating)
+	climb = SDL_max(cloud_motion[2] - position[1], 0.0f) / SDL_max(towards_sun[1], 0.05f);
+	on_sheet_x = position[0] + towards_sun[0] * climb - cloud_motion[0];
+	on_sheet_z = position[2] + towards_sun[2] * climb - cloud_motion[1];
+	texel_x = (int)SDL_floorf(on_sheet_x / CLOUD_WEATHER_METERS * (float)SHADOW_MAP_SIZE);
+	texel_z = (int)SDL_floorf(on_sheet_z / CLOUD_WEATHER_METERS * (float)SHADOW_MAP_SIZE);
+	texel_x = ((texel_x % SHADOW_MAP_SIZE) + SHADOW_MAP_SIZE) % SHADOW_MAP_SIZE;
+	texel_z = ((texel_z % SHADOW_MAP_SIZE) + SHADOW_MAP_SIZE) % SHADOW_MAP_SIZE;
+	return 1.0f - clamp_float(clouds->shadow_read[texel_z * SHADOW_MAP_SIZE + texel_x], 0.0f, 1.0f) * cloud_parameters[2];
+}
+
 SDL_GPURenderPass *clouds_draw(clouds_t *clouds, SDL_GPUTexture *color_texture, SDL_GPUTexture *depth_texture, uint32_t width,
 	uint32_t height, SDL_GPUTexture *variation_texture, const scene_uniforms_t *scene, const render_settings_t *settings,
 	const cloud_paint_t *paint)
@@ -677,6 +808,7 @@ SDL_GPURenderPass *clouds_draw(clouds_t *clouds, SDL_GPUTexture *color_texture, 
 			|| (double)(SDL_GetTicksNS() - clouds->shadow_ticks) * 1e-9 > SHADOW_REFRESH_SECONDS;
 	}
 
+	read_shadow(clouds);
 	uniforms.base_height = SDL_max(settings->cloud_height_meters, CLOUD_MINIMUM_HEIGHT_METERS);
 	uniforms.thickness = SDL_max(settings->cloud_thickness_meters, 10.0f);
 	choose_refresh(clouds, scene->eye_position, uniforms.base_height, uniforms.base_height + uniforms.thickness, settings, uniforms.dome,
@@ -787,6 +919,7 @@ SDL_GPURenderPass *clouds_draw(clouds_t *clouds, SDL_GPUTexture *color_texture, 
 			clouds->shadow_ticks = SDL_GetTicksNS();
 			frame_profile_count(FRAME_CLOUD_SHADOWS, 1);
 			shadow_for_shading = clouds->shadow_texture;
+			send_for_shadow(clouds);
 		}
 	}
 

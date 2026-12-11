@@ -525,6 +525,8 @@ static const ui_setting_t ui_settings[] = {
 		"The shadows on the ground near the eye sharp where the thing casting them stands, softer the further from it: times the real sun's softness (1: as the sun; more: softer; 0: off, the same everywhere)", false },
 	{ TAB_DEBUG, "render", "shadow_penumbra_quick", "Soft shadows quick", 0, 0, 0, EFFECT_LIVE, NULL, NULL,
 		"The soft shadows from half the reads where all round a point is lit or all dark, by a guess: round a small shadow far from what casts it the light may step (off: every texel read, to compare)", false },
+	{ TAB_DEBUG, "render", "near_shadow_cloud_cutoff", "Near shadows off under clouds", 0, 0.5f, 0.01f, EFFECT_LIVE, "%.2f", NULL,
+		"The near shadow map is neither drawn nor read while the clouds let less than this much of the sun's light onto all of its square (0: never; the clouds' Shadow strength decides how little gets through the thickest)", false },
 	{ TAB_DEBUG, "render", "plant_prepass", "Plants' depth first", 0, 0, 0, EFFECT_LIVE, NULL, NULL,
 		"The plants drawn twice: their depth alone, then lit only where they show (in a wood most layers of leaves are drawn over; off: once, each lit in full, to compare)", false },
 	{ TAB_DEBUG, "objects", "show_impostors", "Show impostors", 0, 0, 0, EFFECT_LIVE, NULL, NULL,

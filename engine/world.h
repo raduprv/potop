@@ -249,6 +249,11 @@ typedef struct
 	double physics_step_apart_seconds; // how long after the one before
 	bool far_shadow_off;           // the World window (debugging): the far shadow map neither drawn nor used
 	bool near_shadow_off;          // ... the near one
+	// The clouds keep the sun off all of the near shadow map's square
+	// (world_render.c's near_square_clouded): the map is neither drawn nor
+	// read while they do (nothing casts a shadow that is seen), and drawn
+	// again when the sun comes back
+	bool near_shadow_clouded;
 	bool shadows_were_off[2];      // the far and the near map off the frame before (either way): back on, drawn again
 	bool far_shadow_was_pinned;     // render.far_shadow_pinned as it was last drawn (switched: drawn again)
 	bool far_shadow_had_plants;     // render.debug_far_shadow_no_plants as the far map was last drawn (switched: drawn again)
