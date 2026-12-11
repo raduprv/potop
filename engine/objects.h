@@ -669,6 +669,8 @@ typedef struct
 	bool pbr_shading;                             // render.pbr_shading, for the frame being drawn
 	int drawn_instance_count;      // last frame
 	int draw_call_count;           // last frame
+	int shadow_draw_call_count;    // the shadow maps', all of the frame before's (what is counted now: shadow_draw_calls_counted)
+	int shadow_draw_calls_counted;
 	// One object can be highlighted (picking, selection): its index, valid
 	// while the instance list does not change (generation)
 	// The ray's cells: stamped with ray_stamp when looked at (each once a ray)

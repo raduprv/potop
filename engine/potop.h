@@ -357,6 +357,13 @@ typedef struct
 	// 1 without the volumetric clouds' shadows)
 	int near_shadow_state;
 	float near_shadow_sun;
+	// The objects' draw calls of the frame before: the camera's, and all
+	// the shadow maps' together; and how many objects the camera's cull was
+	// handed, of how many there are
+	int object_draw_calls;
+	int object_shadow_draw_calls;
+	int objects_drawn;
+	int objects_total;
 } potop_camera_info_t;
 
 void potop_camera_get(const potop_t *potop, potop_camera_info_t *info_out);

@@ -137,6 +137,9 @@ void game_update_debug(game_t *game, potop_t *potop, bool toggle, float seconds)
 	SDL_snprintf(line, sizeof(line), "Near shadows: %s (sun through the clouds %.2f)", camera.near_shadow_state == 2 ? "switched off"
 		: camera.near_shadow_state == 1 ? "OFF UNDER THE CLOUDS" : "on", camera.near_shadow_sun);
 	potop_debug_line(potop, line);
+	SDL_snprintf(line, sizeof(line), "Objects: %d draw calls, the shadow maps' %d (%d of %d in the cells seen)", camera.object_draw_calls,
+		camera.object_shadow_draw_calls, camera.objects_drawn, camera.objects_total);
+	potop_debug_line(potop, line);
 	SDL_snprintf(line, sizeof(line), "Going: %s", camera.gait == POTOP_GAIT_CRAWL ? "crawling" : camera.gait == POTOP_GAIT_RUN ? "running"
 		: camera.gait == POTOP_GAIT_WALK ? "walking" : (camera.crawling ? "lying low" : "standing"));
 	potop_debug_line(potop, line);

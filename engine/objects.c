@@ -6640,6 +6640,9 @@ void objects_prepare(objects_t *objects, const camera_t *camera)
 	frustum_t frustum = frustum_from_matrix(camera->view_projection);
 
 	objects->drawn_instance_count = 0;
+	// (once a frame: the shadow maps' draw calls since the one before)
+	objects->shadow_draw_call_count = objects->shadow_draw_calls_counted;
+	objects->shadow_draw_calls_counted = 0;
 	if (objects->instance_count == 0 || objects->hidden)
 	{
 		objects->prepared_pass = -1;
@@ -7181,6 +7184,7 @@ void objects_render_shadow(objects_t *objects, SDL_GPURenderPass *pass)
 		}
 	}
 	frame_profile_count(FRAME_SHADOW_DRAW_CALLS, draw_calls);
+	objects->shadow_draw_calls_counted += draw_calls;
 	objects->prepared_pass = -1;
 }
 
