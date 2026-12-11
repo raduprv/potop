@@ -102,9 +102,12 @@ endif
 
 # For perf: every function keeps its frame pointer (the call chain is read
 # from them, cheaply and whole), and a call at a function's end stays a
-# call (its caller stays in the chain). A percent or two slower
+# call (its caller stays in the chain). A percent or two slower. With the
+# debug information (-g: no slower, a larger file), so perf annotate tells
+# the source's lines and the functions inlined into the one asked:
+#   perf annotate -i build/perf.data --stdio -l cull_pass | head -60
 ifeq ($(PROFILE),1)
-	CFLAGS += -fno-omit-frame-pointer -mno-omit-leaf-frame-pointer -fno-optimize-sibling-calls
+	CFLAGS += -g -fno-omit-frame-pointer -mno-omit-leaf-frame-pointer -fno-optimize-sibling-calls
 endif
 
 ifeq ($(OPENMP),1)
