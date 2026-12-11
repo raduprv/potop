@@ -359,7 +359,7 @@ static bool near_shadow_is_off(const world_t *world)
 // shadow is soft: a few points tell). Once so, until twice that gets
 // through somewhere, so it does not flicker at the edge. Not with the
 // cutoff 0, nor without the volumetric clouds' shadow map
-static bool near_square_clouded(const world_t *world, const camera_t *camera)
+static bool near_square_clouded(world_t *world, const camera_t *camera)
 {
 	float cutoff = SDL_clamp(world->settings->render.near_shadow_cloud_cutoff, 0.0f, 0.5f);
 	float extent = SDL_max(world->lit_render.near_shadow_meters, 10.0f) * 1.3f;
@@ -369,7 +369,8 @@ static bool near_square_clouded(const world_t *world, const camera_t *camera)
 	float cloud_motion[3];
 	float most = 0.0f;
 
-	if (cutoff <= 0.0f || !world->lit_render.volumetric_clouds || world->clouds.failed)
+	world->near_shadow_sun = 1.0f;
+	if (!world->lit_render.volumetric_clouds || world->clouds.failed)
 	{
 		return false;
 	}
@@ -388,7 +389,8 @@ static bool near_square_clouded(const world_t *world, const camera_t *camera)
 			most = SDL_max(most, clouds_sun_through(&world->clouds, cloud_parameters, cloud_motion, towards_sun, position));
 		}
 	}
-	return most < (world->near_shadow_clouded ? cutoff * 2.0f : cutoff);
+	world->near_shadow_sun = most;
+	return cutoff > 0.0f && most < (world->near_shadow_clouded ? cutoff * 2.0f : cutoff);
 }
 
 static void render_frame(world_t *world, camera_t *camera, const world_render_options_t *options, int pixel_width, int pixel_height)

@@ -254,6 +254,7 @@ typedef struct
 	// read while they do (nothing casts a shadow that is seen), and drawn
 	// again when the sun comes back
 	bool near_shadow_clouded;
+	float near_shadow_sun;         // the most of the sun's light the clouds let through anywhere on that square, this frame (the debug overlay)
 	bool shadows_were_off[2];      // the far and the near map off the frame before (either way): back on, drawn again
 	bool far_shadow_was_pinned;     // render.far_shadow_pinned as it was last drawn (switched: drawn again)
 	bool far_shadow_had_plants;     // render.debug_far_shadow_no_plants as the far map was last drawn (switched: drawn again)

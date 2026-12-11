@@ -350,6 +350,13 @@ typedef struct
 	// Whether the objects hidden in the last frame's depth (terrain, houses,
 	// the rest: hiz.h) are left out (console: objects occlusion on|off)
 	bool occlusion_culling;
+	// The near shadow map: 0 drawn and read, 1 left off because the clouds
+	// keep the sun off all of its square (render.near_shadow_cloud_cutoff),
+	// 2 switched off (the World window, the debug setting); and the most of
+	// the sun's light the clouds let through anywhere on that square (0..1;
+	// 1 without the volumetric clouds' shadows)
+	int near_shadow_state;
+	float near_shadow_sun;
 } potop_camera_info_t;
 
 void potop_camera_get(const potop_t *potop, potop_camera_info_t *info_out);

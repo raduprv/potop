@@ -424,6 +424,9 @@ void potop_camera_get(const potop_t *potop, potop_camera_info_t *info_out)
 	info_out->push_planes_kept = potop->world.physics.walker_planes_kept;
 	info_out->push_planes_skipped = potop->world.physics.walker_planes_skipped;
 	info_out->occlusion_culling = !potop->world.objects.no_terrain_occlusion;
+	info_out->near_shadow_state = potop->world.near_shadow_off || potop->world.settings->render.debug_near_shadow_off ? 2
+		: potop->world.near_shadow_clouded ? 1 : 0;
+	info_out->near_shadow_sun = potop->world.near_shadow_sun;
 	info_out->push_x = potop->world.physics.walker_push_x;
 	info_out->push_z = potop->world.physics.walker_push_z;
 	for (int k = 0; k < 3; k++)
