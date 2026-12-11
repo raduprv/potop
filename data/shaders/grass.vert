@@ -42,9 +42,24 @@ layout(location = 6) out vec4 sky_light;          // the light the land round se
 // The blade's own (the scatter's): how it lies, the way its face looks
 vec2 blade_flatten;
 
+uint pcg(uint value)
+{
+	uint state = value * 747796405u + 2891336453u;
+	uint word = ((state >> ((state >> 28u) + 4u)) ^ state) * 277803737u;
+
+	return (word >> 22u) ^ word;
+}
+
+// A blade's own number (0..1) of where it stands: of the position's bits,
+// in whole numbers (grass_body.glsl's is the same, and has to be). Not the
+// fract(sin(dot)) one: out here its sine's argument is some 200000, where a
+// float steps by 1/64, and the last bit of the dot's rounding (a fused
+// multiply-add or not) gives another number altogether, another blade
 float hash_1d(vec2 position)
 {
-	return fract(sin(dot(position, vec2(12.9898, 78.233))) * 43758.5453);
+	uvec2 bits = floatBitsToUint(position);
+
+	return float(pcg(bits.x ^ pcg(bits.y)) >> 8u) * (1.0 / 16777216.0);
 }
 
 // Where a blade's vertex is at the wind's clock (wind.w): its tangent and

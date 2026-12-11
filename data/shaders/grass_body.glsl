@@ -448,9 +448,16 @@ bool sphere_visible(vec3 center, float radius)
 
 // --- What is the same all up a blade ------------------------------------------
 
+// A blade's own number (0..1) of where it stands: of the position's bits,
+// in whole numbers (grass.vert's is the same, and has to be). Not the
+// fract(sin(dot)) one: out here its sine's argument is some 200000, where a
+// float steps by 1/64, and the last bit of the dot's rounding (a fused
+// multiply-add or not) gives another number altogether, another blade
 float hash_1d(vec2 position)
 {
-	return fract(sin(dot(position, vec2(12.9898, 78.233))) * 43758.5453);
+	uvec2 bits = floatBitsToUint(position);
+
+	return float(pcg(bits.x ^ pcg(bits.y)) >> 8u) * (1.0 / 16777216.0);
 }
 
 // (settings.h, grass_debug 64: a blade colored by what sets its height,
@@ -542,7 +549,7 @@ void write_blade(uint base, vec3 root, float height, float width, float facing_t
 
 float blade_hash(vec2 position)
 {
-	return fract(sin(dot(position, vec2(12.9898, 78.233))) * 43758.5453);
+	return hash_1d(position);
 }
 
 

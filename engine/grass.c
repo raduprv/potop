@@ -110,15 +110,17 @@ static void watch_scatter(grass_t *grass, const grass_scatter_uniforms_t *unifor
 	{
 		"height_texture", "water_texture", "flow_texture", "soil_weight_texture", "normal_texture", "surface_texture", "material_texture",
 		"overlay_texture", "variation_texture", "material_color_array", "cloud_shadow_texture", "sky_occlusion_texture", "sky_layers_texture",
-		"sky_bounce_texture", "mask_buffer", "far_shadow_texture", "near_shadow_texture", "the depth pyramid's buffer", "blade_buffer", "-"
+		"sky_bounce_texture", "mask_buffer", "near_shadow_texture", "the depth pyramid's buffer", "blade_buffer", "-", "-"
 	};
 	const void *resources[WATCH_RESOURCES] =
 	{
 		world->height_texture, world->water_texture, world->flow_texture, world->soil_weight_texture, world->normal_texture,
 		world->surface_texture, world->material_texture, world->overlay_texture, world->variation_texture, world->material_color_array,
 		world->cloud_shadow_texture, world->sky_occlusion_texture, world->sky_layers_texture, world->sky_bounce_texture, world->mask_buffer,
-		world->far_shadow_texture, world->near_shadow_texture,
-		world->occlusion != NULL && world->occlusion->ready ? (const void *)hiz_buffer(world->occlusion) : NULL, grass->blade_buffer, NULL
+		// (not the far shadow map: it is drawn into a second texture and the
+		// two swapped, every few seconds)
+		world->near_shadow_texture,
+		world->occlusion != NULL && world->occlusion->ready ? (const void *)hiz_buffer(world->occlusion) : NULL, grass->blade_buffer, NULL, NULL
 	};
 	grass_watch_t *watch = grass->watch;
 	bool eye_still;
