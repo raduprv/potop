@@ -240,11 +240,12 @@ float inside_clouds(vec2 on_sheet, float height_meters, out float width_out, out
 
 // The clouds as a field (render.cloud_field; vertical_factors.z 1): no
 // stamps, no shapes, no boxes. stamp_map is then the field (cloud_weather.h,
-// field_texture, filtered and repeating): how much cloud there is over a
-// patch of the sky, how high its top and its foot. The clouds themselves
-// are the shape noise where it stands above a threshold that the field
-// lowers: none where there is no cloud, most of the noise in the middle
-// of one, and between, the noise's own lumps for an outline. Up a cloud:
+// field_texture, filtered and repeating): how much of a heap there is over
+// a patch of the sky and how high its top (it stands on the layer's
+// bottom), how much of a sheet and how high its foot. The clouds
+// themselves are the shape noise where it stands above a level that the
+// field lowers: none where there is no cloud, the noise's hollows left in
+// the middle of one, and between, its lumps for an outline. Up a cloud:
 // round at the bottom, thinning to the top. The fine noise frays the edge.
 // Every step costs the same, whatever the sky holds
 #define FIELD_EDGE 4.0
@@ -254,24 +255,36 @@ float inside_clouds(vec2 on_sheet, float height_meters, out float width_out, out
 // middle is all cloud, a smooth lens; higher, the noise's hollows cut
 // into it, heaps and gaps
 #define FIELD_FULL_LEVEL 0.58
+// A sheet's thickness, of the layer's (cloud_weather.h's CLOUD_FIELD_SHEET_SHARE)
+#define FIELD_SHEET_SHARE 0.16
 float field_density(vec2 on_sheet, float height_meters, bool detailed, float edge_meters)
 {
 	vec4 field = textureLod(stamp_map, on_sheet * (1.0 / WEATHER_METERS), 0.0);
 
-	if (field.r <= 0.004)
+	if (max(field.r, field.b) <= 0.004)
 	{
 		return 0.0;
 	}
-	float foot = field.b * thickness;
-	float tall = max(field.g * thickness - foot, 0.03 * thickness);
-	float height = (height_meters - foot) / tall;
+	float up = height_meters / thickness;
+	// How much cloud there is at this height, and how far up its cloud the
+	// point is (0 its foot .. 1 its top): the heap's or the sheet's,
+	// whichever is more there
+	float amount = 0.0;
+	float height = 0.0;
+	{
+		float heap_height = up / max(field.g, 0.05);
+		float heap = heap_height < 1.0 ? field.r * smoothstep(0.0, 0.12, heap_height) * (1.0 - smoothstep(0.45, 1.0, heap_height)) : 0.0;
+		float sheet_height = (up - field.a) / FIELD_SHEET_SHARE;
+		float sheet = sheet_height > 0.0 && sheet_height < 1.0
+			? field.b * smoothstep(0.0, 0.3, sheet_height) * (1.0 - smoothstep(0.6, 1.0, sheet_height)) : 0.0;
 
-	if (height <= 0.0 || height >= 1.0)
+		amount = max(heap, sheet);
+		height = heap >= sheet ? heap_height : sheet_height;
+	}
+	if (amount <= 0.0)
 	{
 		return 0.0;
 	}
-	float profile = smoothstep(0.0, 0.12, height) * (1.0 - smoothstep(0.45, 1.0, height));
-	float amount = field.r * profile;
 	vec3 place = vec3(on_sheet.x, height_meters, on_sheet.y);
 	vec4 shape = textureLod(shape_texture, place * shape_scale, 0.0);
 	float billows = shape.g * 0.625 + shape.b * 0.25 + shape.a * 0.125;

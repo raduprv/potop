@@ -1025,22 +1025,39 @@ static int32_t make_map(uint16_t *map, const stamp_t *stamps, int32_t stamp_coun
 	return left_out;
 }
 
+// How high a stamp's cloud stands over its base (of its width)
+static float stamp_stands(const cloud_weather_t *weather, const stamp_t *stamp)
+{
+	int32_t shape = (int32_t)stamp->shape;
+
+	if (stamp->kind != 0.0f)
+	{
+		return shape >= 0 && shape < weather->density_shape_count ? density_shape_top(weather, shape) : 0.5f;
+	}
+	return shape >= 0 && shape < CLOUD_ATLAS_COLUMNS * CLOUD_ATLAS_ROWS ? weather->shape_tops[shape] : 0.5f;
+}
+
 // The clouds as a field (cloud_weather.h, field_texture): each stamp a soft
-// round patch as wide as it, full over its middle and falling away to its
-// rim; where several lie over a texel, the most of them. A cloud's top:
-// as high as its shape stands over its base (a blob's: its highest point;
-// a density shape's: half its width), lower towards its rim. Where several
-// lie over a texel, their tops and their feet weighed by how much each is
-// there, so both go smoothly from one cloud's to the next's. (The foot of
-// the one most there jumped where two were as much there; the highest top
-// jumped at the rim of a tall cloud lying over a low one, where it comes
-// in at a third of its height, not at none: either way the clouds stood
-// cut by an upright wall along that line)
+// round patch as wide as it, full over its inner half and falling away to
+// its rim. Two kinds of them, each with its own two bytes of a texel, for
+// they stand at different heights and one lies over the other:
+//   the heaps (all but the stratus), standing on the layer's bottom: how
+//   much of one there is (the most of those over the texel), and how high
+//   its top (of the layer's thickness; lower towards a heap's rim);
+//   the sheets (the stratus), thin, anywhere up the layer: how much, and
+//   how high its foot.
+// Where several of a kind lie over a texel their heights are weighed by how
+// much each is there: they go smoothly from one cloud's to the next's (the
+// highest, or the one most there's, jumps along a line: a wall). The two
+// kinds are not weighed together: between a heap on the bottom and a sheet
+// high up there is no cloud halfway, and the heap's foot rose to the
+// sheet's along the sheet's rim, the heap cut away slantwise
 static void make_field(uint8_t *field, const stamp_t *stamps, int32_t stamp_count, const cloud_weather_t *weather, float thickness)
 {
 	float texel_meters = CLOUD_WEATHER_METERS / (float)CLOUD_FIELD_SIZE;
-	// (for each texel: the amounts' sum, and the feet's and the tops' weighed by them)
-	float *weighed = SDL_calloc((size_t)CLOUD_FIELD_SIZE * CLOUD_FIELD_SIZE * 3, sizeof(float));
+	// (for each texel: the heaps' amounts' sum and their tops' weighed by
+	// them, the sheets' amounts' sum and their feet's weighed by them)
+	float *weighed = SDL_calloc((size_t)CLOUD_FIELD_SIZE * CLOUD_FIELD_SIZE * 4, sizeof(float));
 
 	SDL_memset(field, 0, (size_t)CLOUD_FIELD_SIZE * CLOUD_FIELD_SIZE * 4);
 	if (weighed == NULL)
@@ -1051,10 +1068,10 @@ static void make_field(uint8_t *field, const stamp_t *stamps, int32_t stamp_coun
 	{
 		const stamp_t *stamp = &stamps[s];
 		float radius = stamp->width * 0.5f;
-		int32_t shape = (int32_t)stamp->shape;
-		float stands = stamp->kind == 0.0f && shape >= 0 && shape < CLOUD_ATLAS_COLUMNS * CLOUD_ATLAS_ROWS ? weather->shape_tops[shape] : 0.5f;
-		float foot = clamp_float(stamp->base / thickness, 0.0f, 0.9f);
-		float top = clamp_float((stamp->base + stands * stamp->width) / thickness, foot + 0.05f, 1.0f);
+		bool sheet = stamp->kind == 0.0f && (int32_t)stamp->shape / SHAPES_PER_FAMILY == FAMILY_STRATUS;
+		// (a heap's top; a sheet's foot, room over it for the sheet)
+		float level = sheet ? clamp_float(stamp->base / thickness, 0.0f, 1.0f - CLOUD_FIELD_SHEET_SHARE)
+			: clamp_float((stamp->base + stamp_stands(weather, stamp) * stamp->width) / thickness, 0.08f, 1.0f);
 		int32_t first_x = (int32_t)SDL_floorf((stamp->x - radius) / texel_meters);
 		int32_t last_x = (int32_t)SDL_ceilf((stamp->x + radius) / texel_meters);
 		int32_t first_z = (int32_t)SDL_floorf((stamp->z - radius) / texel_meters);
@@ -1074,7 +1091,9 @@ static void make_field(uint8_t *field, const stamp_t *stamps, int32_t stamp_coun
 				float dx = ((float)i + 0.5f) * texel_meters - stamp->x;
 				float inward = 1.0f - SDL_sqrtf(dx * dx + dz * dz) / radius;
 				int32_t column = ((i % CLOUD_FIELD_SIZE) + CLOUD_FIELD_SIZE) % CLOUD_FIELD_SIZE;
-				uint8_t *texel = &field[((size_t)row * CLOUD_FIELD_SIZE + (size_t)column) * 4];
+				size_t place = (size_t)row * CLOUD_FIELD_SIZE + (size_t)column;
+				uint8_t *texel = &field[place * 4];
+				float *sums = &weighed[place * 4 + (sheet ? 2 : 0)];
 
 				if (inward <= 0.0f)
 				{
@@ -1085,24 +1104,23 @@ static void make_field(uint8_t *field, const stamp_t *stamps, int32_t stamp_coun
 
 				amount = amount * amount * (3.0f - 2.0f * amount);
 				uint8_t cover = (uint8_t)SDL_lroundf(amount * 255.0f);
-				float top_here = foot + (top - foot) * (0.35f + 0.65f * amount);
 
-				float *sums = &weighed[((size_t)row * CLOUD_FIELD_SIZE + (size_t)column) * 3];
-
-				texel[0] = SDL_max(texel[0], cover);
-				texel[3] = 255;
+				texel[sheet ? 2 : 0] = SDL_max(texel[sheet ? 2 : 0], cover);
 				sums[0] += amount;
-				sums[1] += amount * foot;
-				sums[2] += amount * top_here;
+				// (a heap lower towards its rim: a dome, not a drum)
+				sums[1] += amount * (sheet ? level : level * (0.35f + 0.65f * amount));
 			}
 		}
 	}
 	for (size_t t = 0; t < (size_t)CLOUD_FIELD_SIZE * CLOUD_FIELD_SIZE; t++)
 	{
-		if (weighed[3 * t] > 0.0f)
+		if (weighed[4 * t] > 0.0f)
 		{
-			field[4 * t + 1] = (uint8_t)SDL_lroundf(clamp_float(weighed[3 * t + 2] / weighed[3 * t], 0.0f, 1.0f) * 255.0f);
-			field[4 * t + 2] = (uint8_t)SDL_lroundf(clamp_float(weighed[3 * t + 1] / weighed[3 * t], 0.0f, 1.0f) * 255.0f);
+			field[4 * t + 1] = (uint8_t)SDL_lroundf(clamp_float(weighed[4 * t + 1] / weighed[4 * t], 0.0f, 1.0f) * 255.0f);
+		}
+		if (weighed[4 * t + 2] > 0.0f)
+		{
+			field[4 * t + 3] = (uint8_t)SDL_lroundf(clamp_float(weighed[4 * t + 3] / weighed[4 * t + 2], 0.0f, 1.0f) * 255.0f);
 		}
 	}
 	SDL_free(weighed);
