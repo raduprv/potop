@@ -242,7 +242,7 @@ float inside_clouds(vec2 on_sheet, float height_meters, out float width_out, out
 // stamps, no shapes, no boxes. stamp_map is then the field (cloud_weather.h,
 // field_texture, filtered and repeating): how much of a heap there is over
 // a patch of the sky and how high its top (it stands on the layer's
-// bottom), how much of a sheet and how high its foot. The clouds
+// bottom), how much of a sheet (all at one height). The clouds
 // themselves are the shape noise where it stands above a level that the
 // field lowers: none where there is no cloud, the noise's hollows left in
 // the middle of one, and between, its lumps for an outline. Up a cloud:
@@ -257,6 +257,11 @@ float inside_clouds(vec2 on_sheet, float height_meters, out float width_out, out
 #define FIELD_FULL_LEVEL 0.58
 // A sheet's thickness, of the layer's (cloud_weather.h's CLOUD_FIELD_SHEET_SHARE)
 #define FIELD_SHEET_SHARE 0.16
+// The sheets' foot, of the layer's thickness: one deck, the same all over
+// the sky, the heaps standing through it. (Each stamp's own height,
+// weighed where they overlap, made a sheet climb from one's to the
+// next's: a patch of it tilted, a blade seen from the side)
+#define FIELD_SHEET_FOOT 0.42
 // Over how much of the noise above its level a sheet grows to its full
 // thickness (higher: its patches thick nearer their rims)
 #define FIELD_SHEET_EDGE 2.0
@@ -331,7 +336,7 @@ float field_density(vec2 on_sheet, float height_meters, bool detailed, float edg
 	// hardly change up it. A flat plate with cut sides, a fin seen aslant)
 	if (field.b > 0.004)
 	{
-		float middle = field.a + 0.5 * FIELD_SHEET_SHARE;
+		float middle = FIELD_SHEET_FOOT + 0.5 * FIELD_SHEET_SHARE;
 		float away = abs(up - middle);
 
 		if (away < 0.5 * FIELD_SHEET_SHARE)

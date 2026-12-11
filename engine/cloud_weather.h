@@ -40,8 +40,6 @@
 // The clouds as a field (render.cloud_field): the same sky, CLOUD_FIELD_SIZE
 // texels a side, repeating; see field_texture
 #define CLOUD_FIELD_SIZE 1024
-// A sheet's thickness (of the layer's; clouds_dome.glsl's FIELD_SHEET_SHARE)
-#define CLOUD_FIELD_SHEET_SHARE 0.16f
 // Each shape's distance field: texels across, up, and how far up it
 // reaches (of its width); the atlas holds the shapes in a grid of
 // CLOUD_ATLAS_COLUMNS x CLOUD_ATLAS_ROWS (x, z)
@@ -83,8 +81,7 @@ typedef struct
 	// The clouds as a field: for each patch of the sky how much of a heap
 	// there is (r: 0 none .. 1 the middle of one) and how high its top (g,
 	// of the layer's thickness; it stands on the layer's bottom); how much
-	// of a sheet (b) and how high its foot (a; CLOUD_FIELD_SHEET_SHARE of
-	// the layer thick). The same stamps, each a soft round patch: no
+	// of a sheet (b; all at one height, the shader's). The same stamps, each a soft round patch: no
 	// shapes, no boxes; the shader's noise makes the clouds out of it
 	// (clouds_dome.glsl, field_density)
 	SDL_GPUTexture *field_texture;

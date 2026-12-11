@@ -1044,20 +1044,20 @@ static float stamp_stands(const cloud_weather_t *weather, const stamp_t *stamp)
 //   the heaps (all but the stratus), standing on the layer's bottom: how
 //   much of one there is (the most of those over the texel), and how high
 //   its top (of the layer's thickness; lower towards a heap's rim);
-//   the sheets (the stratus), thin, anywhere up the layer: how much, and
-//   how high its foot.
-// Where several of a kind lie over a texel their heights are weighed by how
-// much each is there: they go smoothly from one cloud's to the next's (the
-// highest, or the one most there's, jumps along a line: a wall). The two
-// kinds are not weighed together: between a heap on the bottom and a sheet
-// high up there is no cloud halfway, and the heap's foot rose to the
-// sheet's along the sheet's rim, the heap cut away slantwise
+//   the sheets (the stratus), thin: how much (the most of those over the
+//   texel). All at one height, the shader's: with each at its stamp's own,
+//   a sheet climbed from one's to the next's where they overlap, a patch
+//   of it tilted.
+// Where several heaps lie over a texel their tops are weighed by how much
+// each is there: they go smoothly from one's to the next's (the highest
+// jumps along a line: a wall). The two kinds are not weighed together:
+// between a heap on the bottom and a sheet higher up there is no cloud
+// halfway, and the heap was cut away slantwise along the sheet's rim
 static void make_field(uint8_t *field, const stamp_t *stamps, int32_t stamp_count, const cloud_weather_t *weather, float thickness)
 {
 	float texel_meters = CLOUD_WEATHER_METERS / (float)CLOUD_FIELD_SIZE;
-	// (for each texel: the heaps' amounts' sum and their tops' weighed by
-	// them, the sheets' amounts' sum and their feet's weighed by them)
-	float *weighed = SDL_calloc((size_t)CLOUD_FIELD_SIZE * CLOUD_FIELD_SIZE * 4, sizeof(float));
+	// (for each texel: the heaps' amounts' sum and their tops' weighed by them)
+	float *weighed = SDL_calloc((size_t)CLOUD_FIELD_SIZE * CLOUD_FIELD_SIZE * 2, sizeof(float));
 
 	SDL_memset(field, 0, (size_t)CLOUD_FIELD_SIZE * CLOUD_FIELD_SIZE * 4);
 	if (weighed == NULL)
@@ -1069,9 +1069,8 @@ static void make_field(uint8_t *field, const stamp_t *stamps, int32_t stamp_coun
 		const stamp_t *stamp = &stamps[s];
 		float radius = stamp->width * 0.5f;
 		bool sheet = stamp->kind == 0.0f && (int32_t)stamp->shape / SHAPES_PER_FAMILY == FAMILY_STRATUS;
-		// (a heap's top; a sheet's foot, room over it for the sheet)
-		float level = sheet ? clamp_float(stamp->base / thickness, 0.0f, 1.0f - CLOUD_FIELD_SHEET_SHARE)
-			: clamp_float((stamp->base + stamp_stands(weather, stamp) * stamp->width) / thickness, 0.08f, 1.0f);
+		// (a heap's top)
+		float level = sheet ? 0.0f : clamp_float((stamp->base + stamp_stands(weather, stamp) * stamp->width) / thickness, 0.08f, 1.0f);
 		int32_t first_x = (int32_t)SDL_floorf((stamp->x - radius) / texel_meters);
 		int32_t last_x = (int32_t)SDL_ceilf((stamp->x + radius) / texel_meters);
 		int32_t first_z = (int32_t)SDL_floorf((stamp->z - radius) / texel_meters);
@@ -1093,7 +1092,7 @@ static void make_field(uint8_t *field, const stamp_t *stamps, int32_t stamp_coun
 				int32_t column = ((i % CLOUD_FIELD_SIZE) + CLOUD_FIELD_SIZE) % CLOUD_FIELD_SIZE;
 				size_t place = (size_t)row * CLOUD_FIELD_SIZE + (size_t)column;
 				uint8_t *texel = &field[place * 4];
-				float *sums = &weighed[place * 4 + (sheet ? 2 : 0)];
+				float *sums = &weighed[place * 2];
 
 				if (inward <= 0.0f)
 				{
@@ -1106,21 +1105,20 @@ static void make_field(uint8_t *field, const stamp_t *stamps, int32_t stamp_coun
 				uint8_t cover = (uint8_t)SDL_lroundf(amount * 255.0f);
 
 				texel[sheet ? 2 : 0] = SDL_max(texel[sheet ? 2 : 0], cover);
-				sums[0] += amount;
-				// (a heap lower towards its rim: a dome, not a drum)
-				sums[1] += amount * (sheet ? level : level * (0.35f + 0.65f * amount));
+				if (!sheet)
+				{
+					sums[0] += amount;
+					// (lower towards its rim: a dome, not a drum)
+					sums[1] += amount * level * (0.35f + 0.65f * amount);
+				}
 			}
 		}
 	}
 	for (size_t t = 0; t < (size_t)CLOUD_FIELD_SIZE * CLOUD_FIELD_SIZE; t++)
 	{
-		if (weighed[4 * t] > 0.0f)
+		if (weighed[2 * t] > 0.0f)
 		{
-			field[4 * t + 1] = (uint8_t)SDL_lroundf(clamp_float(weighed[4 * t + 1] / weighed[4 * t], 0.0f, 1.0f) * 255.0f);
-		}
-		if (weighed[4 * t + 2] > 0.0f)
-		{
-			field[4 * t + 3] = (uint8_t)SDL_lroundf(clamp_float(weighed[4 * t + 3] / weighed[4 * t + 2], 0.0f, 1.0f) * 255.0f);
+			field[4 * t + 1] = (uint8_t)SDL_lroundf(clamp_float(weighed[2 * t + 1] / weighed[2 * t], 0.0f, 1.0f) * 255.0f);
 		}
 	}
 	SDL_free(weighed);
