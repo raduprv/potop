@@ -406,10 +406,10 @@ typedef struct
 
 static const cloud_type_values_t cloud_types[CLOUD_TYPE_COUNT] =
 {
-	[CLOUD_TYPE_SMALL] = { 0.42f, 0.10f, 900.0f, 800.0f, 300.0f, 1.0f, 1.0f, 0.0f, 0.1f, 0.45f },
-	[CLOUD_TYPE_MEDIUM] = { 0.45f, 0.12f, 1800.0f, 700.0f, 900.0f, 1.0f, 1.5f, 0.5f, 0.25f, 0.55f },
-	[CLOUD_TYPE_STORM] = { 0.68f, 0.15f, 4000.0f, 500.0f, 2500.0f, 1.5f, 1.5f, 1.0f, 0.6f, 0.8f },
-	[CLOUD_TYPE_OVERCAST] = { 1.0f, 0.40f, 3000.0f, 500.0f, 400.0f, 1.2f, 2.0f, 0.0f, 0.5f, 0.7f },
+	[CLOUD_TYPE_SMALL] = { 0.42f, 0.10f, 900.0f, 800.0f, 300.0f, 1.0f, 1.0f, 0.0f, 0.1f, 1.0f },
+	[CLOUD_TYPE_MEDIUM] = { 0.45f, 0.12f, 1800.0f, 700.0f, 900.0f, 1.0f, 1.5f, 0.5f, 0.25f, 1.0f },
+	[CLOUD_TYPE_STORM] = { 0.68f, 0.15f, 4000.0f, 500.0f, 2500.0f, 1.5f, 1.5f, 1.0f, 0.6f, 1.0f },
+	[CLOUD_TYPE_OVERCAST] = { 1.0f, 0.40f, 3000.0f, 500.0f, 400.0f, 1.2f, 2.0f, 0.0f, 0.5f, 1.0f },
 };
 
 void settings_apply_cloud_type(render_settings_t *render)
