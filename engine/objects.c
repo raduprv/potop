@@ -741,6 +741,8 @@ bool objects_create(objects_t *objects, const terrain_t *terrain, const settings
 	objects->lod_enabled = settings->objects.lod;
 	objects->lod_distance_scale = settings->objects.lod_distance_scale;
 	objects->lod_foliage_kept = settings->objects.lod_foliage_kept;
+	objects->lod_fade = settings->objects.lod_fade;
+	objects->lod_full_detail_meters = settings->objects.lod_full_detail_meters;
 	objects->prop_lod_pixels = settings->objects.prop_lod_pixels;
 	if (objects->impostor_pipeline != NULL)
 	{
@@ -5621,7 +5623,8 @@ static void cull_pass(objects_t *objects, pass_t pass, const frustum_t *frustum,
 	// at least level 1 (the finest branches' shadows are lost in the
 	// leaves'), the far one at level 2
 	uniforms.lod[0] = objects->lod_enabled ? objects->lod_factor : 0.0f;
-	uniforms.lod[1] = LOD_FADE_FRACTION;
+	// (objects.lod_fade off: the next level all at once, at its distance)
+	uniforms.lod[1] = objects->lod_fade ? LOD_FADE_FRACTION : 1e-6f;
 	uniforms.lod[2] = !objects->lod_enabled ? 0.0f : (pass == PASS_FAR_SHADOW ? 2.0f : (pass_kind(pass) == PASS_NEAR_SHADOW ? 1.0f : 0.0f));
 	uniforms.lod[3] = SDL_clamp(objects->lod_foliage_kept, 0.05f, 1.0f);
 	for (int k = 0; k < 3; k++)
@@ -5629,6 +5632,14 @@ static void cull_pass(objects_t *objects, pass_t pass, const frustum_t *frustum,
 		uniforms.lod_pixels[k] = lod_base_pixels[k] / SDL_max(objects->lod_distance_scale, 0.05f);
 	}
 	uniforms.lod_pixels[3] = SDL_clamp(objects->prop_lod_pixels, 0.05f, 50.0f);
+	// The least height a model is judged by (the camera's pass): that of one
+	// whose level 1 starts objects.lod_full_detail_meters away, so nothing
+	// smaller leaves its full detail nearer than that, and its later levels
+	// come as far apart as a taller one's
+	if (pass == PASS_CAMERA && objects->lod_enabled && objects->lod_factor > 0.0f && objects->lod_full_detail_meters > 0.0f)
+	{
+		uniforms.debug[3] = objects->lod_full_detail_meters * uniforms.lod_pixels[0] / objects->lod_factor;
+	}
 	if (pass == PASS_CAMERA && objects->occlusion->ready && !objects->no_terrain_occlusion)
 	{
 		// The matrix the pyramid was made with (last frame's camera), as

@@ -444,6 +444,8 @@ typedef struct
 	float lod_factor;
 	float lod_distance_scale;
 	float lod_foliage_kept;            // of a shuffled foliage, the share drawn at level 3 (halfway there at 2)
+	bool lod_fade;                     // what the next level leaves out fades before it (objects.lod_fade); or it comes at once
+	float lod_full_detail_meters;      // nothing leaves its full detail nearer than this (objects.lod_full_detail_meters; 0: by its size alone)
 	float prop_lod_pixels;             // objects.prop_lod_pixels
 	bool gpu_tables_ready;             // types, models and draws are up
 	// Slots: the instance in each (-1: free), the free ones, the changed ones
