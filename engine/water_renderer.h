@@ -103,8 +103,9 @@ void water_renderer_destroy(water_renderer_t *renderer);
 // True if some water would be drawn this frame (worth capturing the
 // scene for)
 bool water_renderer_visible(const water_t *water, const terrain_t *terrain, const camera_t *camera);
-// Whether any chunk within reach_meters of (x, z) holds water (seen or not)
-bool water_renderer_water_near(const water_t *water, const terrain_t *terrain, float x, float z, float reach_meters);
+// Whether any chunk within reach_meters of the camera's eye holds water and
+// is in its view (what lies behind the eye does not count)
+bool water_renderer_water_seen(const water_t *water, const terrain_t *terrain, const camera_t *camera, float reach_meters);
 
 // Before the scene pass: the chunks with water in view found and their
 // origins sent up (a pass cannot send anything); water_renderer_draw draws

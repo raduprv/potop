@@ -1393,16 +1393,17 @@ static void render_frame(world_t *world, camera_t *camera, const world_render_op
 		{
 			// (the puddles mirror the same copy: wanted whenever there may be some)
 			bool no_water = world->water_hidden || skipped(world, WORLD_SKIP_WATER);
-			// (and only where one may lie: wet from the rain, or within the
-			// puddles' reach of the eye (puddles.frag's PUDDLE_REACH, 200 m)
+			// (and only where one may lie: wet from the rain, or in the view
+			// and within the puddles' reach of the eye (puddles.frag's
+			// PUDDLE_REACH, 200 m: a pond behind the eye does not count)
 			// ground wet enough for one (puddles.glsl: over a twentieth, of
 			// eight tenths of the surface's wetness: 16 of its byte's 255) or
 			// water on it; on dry land far from any, the pass over the whole
 			// screen and the scene's copy for it found nothing to draw)
 			bool puddles = world->lit_render.puddles && !camera->underwater && !skipped(world, WORLD_SKIP_PUDDLES)
 				&& (scene.weather[1] > 0.05f
-					|| terrain_renderer_wet_near(&world->renderer, &world->terrain, camera->eye_position.x, camera->eye_position.z, 200.0f, 15)
-					|| water_renderer_water_near(&world->water, &world->terrain, camera->eye_position.x, camera->eye_position.z, 200.0f));
+					|| terrain_renderer_wet_seen(&world->renderer, &world->terrain, camera, 200.0f, 15)
+					|| water_renderer_water_seen(&world->water, &world->terrain, camera, 200.0f));
 			bool capture = world->lit_render.water_reflections && !camera->underwater
 				&& (puddles || (!no_water && water_renderer_visible(&world->water, &world->terrain, camera)));
 			const clouds_t *mirrored_clouds = world->lit_render.volumetric_clouds && !world->clouds.failed ? &world->clouds : NULL;

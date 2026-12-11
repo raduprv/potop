@@ -689,8 +689,11 @@ static void fill_wetness(struct terrain_upload_slot_s *slot, const terrain_t *te
 	}
 }
 
-bool terrain_renderer_wet_near(const terrain_renderer_t *renderer, const terrain_t *terrain, float x, float z, float reach_meters, int least)
+bool terrain_renderer_wet_seen(const terrain_renderer_t *renderer, const terrain_t *terrain, const camera_t *camera, float reach_meters, int least)
 {
+	frustum_t frustum = frustum_from_matrix(camera->view_projection);
+	float x = camera->eye_position.x;
+	float z = camera->eye_position.z;
 	float chunk_meters = (float)TERRAIN_CHUNK_SIZE * terrain->cell_size_meters;
 	// (a cell more: the texture is read between texels)
 	float reach = reach_meters + terrain->cell_size_meters;
@@ -707,7 +710,13 @@ bool terrain_renderer_wet_near(const terrain_renderer_t *renderer, const terrain
 	{
 		for (int chunk_x = first_x; chunk_x <= last_x; chunk_x++)
 		{
-			if (renderer->chunk_wetness_most[chunk_y * terrain->chunks_per_side + chunk_x] >= least)
+			const terrain_chunk_t *chunk = &terrain->chunks[chunk_y * terrain->chunks_per_side + chunk_x];
+			vec3_t box_minimum = vec3_make((float)chunk_x * chunk_meters, chunk->minimum_height_meters - 1.0f, (float)chunk_y * chunk_meters);
+			vec3_t box_maximum = vec3_make(box_minimum.x + chunk_meters + terrain->cell_size_meters, chunk->maximum_height_meters + 1.0f,
+				box_minimum.z + chunk_meters + terrain->cell_size_meters);
+
+			if (renderer->chunk_wetness_most[chunk_y * terrain->chunks_per_side + chunk_x] >= least
+				&& frustum_contains_box(&frustum, box_minimum, box_maximum))
 			{
 				return true;
 			}
