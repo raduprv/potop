@@ -923,15 +923,21 @@ static int32_t place_stamps(const cloud_weather_t *weather, const render_setting
 }
 
 // For each patch of the map, the stamps over it (index + 1), up to four:
-// the widest ones when more overlap
-static void make_map(uint16_t *map, const stamp_t *stamps, int32_t stamp_count)
+// the widest ones when more overlap. A stamp is over a patch when its
+// square (its shape's box, turned with it: all the shader ever looks at of
+// it, clouds_dome.glsl) reaches the patch; by the circle round that square
+// it took half as many patches again, and where that made a fifth, a cloud
+// was left out of patches it stood in: cut away in upright slabs a patch
+// wide, a comb seen from the side. Returns how many times one was left out
+static int32_t make_map(uint16_t *map, const stamp_t *stamps, int32_t stamp_count)
 {
+	int32_t left_out = 0;
 	float patch_meters = CLOUD_WEATHER_METERS / (float)CLOUD_WEATHER_MAP_SIZE;
 	// A patch is covered when any of it is: its center within the stamp's
 	// reach plus half its diagonal
 	float patch_reach = patch_meters * 0.71f;
 
-#pragma omp parallel for schedule(dynamic, 8)
+#pragma omp parallel for schedule(dynamic, 8) reduction(+:left_out)
 	for (int32_t row = 0; row < CLOUD_WEATHER_MAP_SIZE; row++)
 	{
 		uint16_t *line = &map[(size_t)row * CLOUD_WEATHER_MAP_SIZE * 4];
@@ -964,6 +970,17 @@ static void make_map(uint16_t *map, const stamp_t *stamps, int32_t stamp_count)
 				{
 					continue;
 				}
+				// (in the stamp's own frame, as the shader turns it)
+				{
+					float along = dx * stamp->cosine + dz * stamp->sine;
+					float across = -dx * stamp->sine + dz * stamp->cosine;
+					float half_side = stamp->width * 0.5f + patch_reach;
+
+					if (SDL_fabsf(along) > half_side || SDL_fabsf(across) > half_side)
+					{
+						continue;
+					}
+				}
 				for (int32_t k = 0; k < 4 && slot < 0; k++)
 				{
 					if (patch[k] == 0)
@@ -984,6 +1001,7 @@ static void make_map(uint16_t *map, const stamp_t *stamps, int32_t stamp_count)
 							slot = k;
 						}
 					}
+					left_out++;
 				}
 				if (slot >= 0)
 				{
@@ -992,6 +1010,7 @@ static void make_map(uint16_t *map, const stamp_t *stamps, int32_t stamp_count)
 			}
 		}
 	}
+	return left_out;
 }
 
 // ---------------------------------------------------------------------------
@@ -1064,7 +1083,15 @@ bool cloud_weather_update(cloud_weather_t *weather, const render_settings_t *set
 			entry[4] = (float)density->size[1];
 		}
 		gpu_upload_buffer(weather->stamp_buffer, 0, table, sizeof(table));
-		make_map(map, stamps, weather->stamp_count);
+		{
+			int32_t left_out = make_map(map, stamps, weather->stamp_count);
+
+			// (a cloud cut out of a patch shows: fewer clouds, or smaller)
+			if (left_out > 0)
+			{
+				SDL_Log("Clouds: more than four over a patch of the cloud map %d times; the narrowest left out there", (int)left_out);
+			}
+		}
 		if (weather->stamp_count > 0)
 		{
 			gpu_upload_buffer(weather->stamp_buffer, (uint32_t)sizeof(table), stamps, sizeof(stamp_t) * (size_t)weather->stamp_count);
