@@ -254,6 +254,11 @@ typedef struct
 	// read while they do (nothing casts a shadow that is seen), and drawn
 	// again when the sun comes back
 	bool near_shadow_clouded;
+	// Whose frame this is for the work done in the background (0 the far
+	// shadow map's, 1 the clouds', 2 the near map's still layer's:
+	// render.background_turns), and what that tells the clouds
+	uint32_t background_turn;
+	clouds_work_t clouds_work;
 	float near_shadow_sun;         // the most of the sun's light the clouds let through anywhere on that square, this frame (the debug overlay)
 	float sun_through_clouds;      // and how much at its middle (the ambient occlusion's pass: the sun's share of the light round the eye)
 	bool shadows_were_off[2];      // the far and the near map off the frame before (either way): back on, drawn again

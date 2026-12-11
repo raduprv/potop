@@ -624,6 +624,21 @@ static void render_frame(world_t *world, camera_t *camera, const world_render_op
 	bool far_spread = world->settings->render.far_shadow_draw_seconds > 0.0f && world->shadow.size > 0 && world->last_shadow_render_seconds != 0.0
 		&& !(world->far_shadow_off || world->settings->render.debug_far_shadow_off);
 	bool near_busy = false;
+	// The work done in the background over several frames takes turns
+	// (render.background_turns): a frame the far map's part, the next the
+	// clouds' (their dome's passes, their shadow map's rows), the next the
+	// near map's still layer's, so no frame carries two of them. Each
+	// measures what it owes by the clock, and makes up at its turn for the
+	// frames it sat out. Not the near map's moving layer: that follows
+	// what is seen
+	bool in_turns = world->settings->render.background_turns;
+	bool far_turn;
+	bool near_turn;
+
+	world->background_turn = (world->background_turn + 1u) % 3u;
+	far_turn = !in_turns || world->background_turn == 0u;
+	near_turn = !in_turns || world->background_turn == 2u;
+	world->clouds_work = !in_turns ? CLOUDS_WORK_EVERY_FRAME : (world->background_turn == 1u ? CLOUDS_WORK_THIS_TURN : CLOUDS_WORK_NOT_NOW);
 
 	if (far_spread)
 	{
@@ -721,7 +736,8 @@ static void render_frame(world_t *world, camera_t *camera, const world_render_op
 		float draw_seconds = world->settings->render.near_shadow_draw_seconds;
 		bool spread = draw_seconds > 0.0f;
 		bool still_taken = false;
-		bool still_again = (moved || changed) && !(spread && world->near_still_drawing);
+		// (spread over frames: begun, and gone on with, at its turn)
+		bool still_again = (moved || changed) && !(spread && world->near_still_drawing) && (!spread || near_turn);
 		bool moving_again;
 
 		if (!spread)
@@ -737,7 +753,8 @@ static void render_frame(world_t *world, camera_t *camera, const world_render_op
 				world->near_still_drawing = false;
 				world->near_shadow.needs_render = true;
 			}
-			else
+			// (its part at its turn: what the clock says it owes by then)
+			else if (near_turn)
 			{
 				double share = (world->elapsed_seconds - world->near_still_began_seconds) / (double)draw_seconds;
 				// (how many there are is known after the first part: a few)
@@ -937,7 +954,7 @@ static void render_frame(world_t *world, camera_t *camera, const world_render_op
 		}
 	}
 	// The far map's part of this frame (see far_spread, above)
-	if (far_spread && !near_busy)
+	if (far_spread && !near_busy && far_turn)
 	{
 		float draw_seconds = world->settings->render.far_shadow_draw_seconds;
 		vec3_t light = terrain_renderer_sun_direction(&world->lit_render);
@@ -1468,7 +1485,7 @@ static void render_frame(world_t *world, camera_t *camera, const world_render_op
 			render_target_pause(&world->scene_target, pass);
 			cloud_pass = clouds_draw(&world->clouds, world->scene_target.color_texture, world->scene_target.depth_texture,
 				(uint32_t)world->scene_target.width, (uint32_t)world->scene_target.height, world->renderer.materials.variation_texture,
-				&scene, &world->lit_render, &world->cloud_paint);
+				&scene, &world->lit_render, &world->cloud_paint, world->clouds_work);
 			if (cloud_pass != NULL)
 			{
 				render_target_pause(&world->scene_target, cloud_pass);

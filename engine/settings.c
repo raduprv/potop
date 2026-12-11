@@ -274,6 +274,7 @@ static const setting_field_t setting_fields[] =
 	FIELD("render", "impostor_shadow_quick", SETTING_BOOL, render.impostor_shadow_quick),
 	FIELD("render", "leaf_shadow_quick", SETTING_BOOL, render.leaf_shadow_quick),
 	FIELD("render", "distance_fade", SETTING_BOOL, render.distance_fade),
+	FIELD("render", "background_turns", SETTING_BOOL, render.background_turns),
 	FIELD("render", "debug_water_ripples", SETTING_INT, render.debug_water_ripples),
 	FIELD("render", "water_debug", SETTING_INT, render.water_debug),
 	FIELD("render", "water_depth_write", SETTING_BOOL, render.water_depth_write),
@@ -594,6 +595,7 @@ void settings_set_defaults(settings_t *settings)
 	settings->render.impostor_shadow_quick = false;
 	settings->render.leaf_shadow_quick = true;
 	settings->render.distance_fade = false;
+	settings->render.background_turns = true;
 	settings->render.water_reflection_meters = 250.0f;
 	settings->render.terrain_from_gpu = true;
 	settings->render.material_map = true;

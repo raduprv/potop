@@ -49,6 +49,7 @@ typedef struct
 	SDL_GPUTexture *shadow_texture;      // the clouds' shadows on the land (see clouds_shadow_texture)
 	uint64_t shadow_ticks;               // when it was last made (ns)
 	bool shadow_ready;
+	uint32_t shadow_rows_made;           // of the shadow map being made in parts: its rows done (0: none under way)
 	// The shadow map read back for the CPU (clouds_sun_through): sent for
 	// when it is made, read a few frames on (the frame's own command buffer
 	// gives no fence to wait by; it is long there by then)
@@ -86,12 +87,22 @@ typedef struct
 
 void clouds_destroy(clouds_t *clouds);
 
+// Whether this frame is one for the clouds' work in the background (the
+// dome's passes, the shadow map): every frame, as the clock says; or in
+// turns with the shadow maps' (world_render.c), this one theirs or not
+typedef enum
+{
+	CLOUDS_WORK_EVERY_FRAME,
+	CLOUDS_WORK_THIS_TURN,
+	CLOUDS_WORK_NOT_NOW,
+} clouds_work_t;
+
 // Draws the clouds over the scene's color target (outside any pass: opens
 // and returns its own, which the caller ends). scene: the uniforms pushed
 // for the scene in this command buffer. paint: the painted sky (may be NULL).
 SDL_GPURenderPass *clouds_draw(clouds_t *clouds, SDL_GPUTexture *color_texture, SDL_GPUTexture *depth_texture, uint32_t width,
 	uint32_t height, SDL_GPUTexture *variation_texture, const scene_uniforms_t *scene, const render_settings_t *settings,
-	const cloud_paint_t *paint);
+	const cloud_paint_t *paint, clouds_work_t work);
 
 // The dome is to be marched anew (the clouds were not drawn for a while)
 void clouds_forget(clouds_t *clouds);

@@ -712,9 +712,13 @@ float texel_jitter(ivec2 texel, float sequence)
 void main()
 {
 	int size = imageSize(shadow_image).x;
-	ivec2 texel = ivec2(int(gl_GlobalInvocationID.x) % size, int(gl_GlobalInvocationID.x) / size);
+	// (this dispatch's rows of it: planet.z the first, planet.w how many.
+	// The map is made a few rows a frame, clouds.c)
+	int first_row = int(planet.z);
+	int row_count = int(planet.w);
+	ivec2 texel = ivec2(int(gl_GlobalInvocationID.x) % size, first_row + int(gl_GlobalInvocationID.x) / size);
 
-	if (texel.y >= size)
+	if (texel.y >= min(first_row + row_count, size))
 	{
 		return;
 	}

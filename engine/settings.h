@@ -441,6 +441,10 @@ typedef struct
 	bool debug_far_shadow_no_plants; // the far shadow map drawn without the plants (trees, bushes, grass, crops: the Debug tab)
 	int32_t water_debug;           // parts of the water's surface left out, to tell what costs (water_surface.glsl's WATER_DEBUG_ bits)
 	int32_t debug_water_ripples;   // the water's ripples shown in colors (the Debug tab): 0 off, 1 slope, 2 normal, 3 variance, 4 glint alone
+	// The far shadow map's parts, the clouds' (their dome's passes, their
+	// shadow map) and the near map's still layer's take turns, a frame each,
+	// so no frame carries two of them (off: each whenever its clock says)
+	bool background_turns;
 	bool distance_fade;           // the objects, plants and impostors fade out, dithered, over the last fifth of their draw distance (off: drawn whole to its end)
 	bool leaf_shadow_quick;       // the leaves' shadow by one comparison of the far map, not four (coarser edges on the crowns; to compare)
 	bool impostor_shadow_quick;   // the same on the plants' impostors (to compare)

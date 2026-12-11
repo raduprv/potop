@@ -513,6 +513,8 @@ static const ui_setting_t ui_settings[] = {
 		"The big shadow map drawn without the trees, bushes, grass and crops: how their far shadows look and what they cost", false },
 	{ TAB_DEBUG, "render", "gpu_subgroups", "Subgroup compute", 0, 0, 0, EFFECT_LIVE, NULL, NULL,
 		"The grass's scatter and the objects' culling with one atomic a subgroup instead of one a thread (Vulkan 1.1; off: the plain shaders, to compare)", false },
+	{ TAB_DEBUG, "render", "background_turns", "Background work in turns", 0, 0, 0, EFFECT_LIVE, NULL, NULL,
+		"The far shadow map's parts, the clouds' passes and shadow map, and the near shadow map's still layer take turns, a frame each: no frame carries two of them (off: each whenever its clock says, the clouds' shadow map in one go)", false },
 	{ TAB_DEBUG, "render", "distance_fade", "Fade at the draw distance", 0, 0, 0, EFFECT_LIVE, NULL, NULL,
 		"What nears the end of its draw distance fades out, dithered, over its last fifth (whatever stands there stays half drawn); off: drawn whole to the end, gone at once", false },
 	{ TAB_DEBUG, "objects", "lod_fade", "Fade between detail levels", 0, 0, 0, EFFECT_LIVE, NULL, NULL,

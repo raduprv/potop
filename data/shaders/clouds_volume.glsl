@@ -25,7 +25,7 @@ layout(std140, set = UNIFORM_SET, binding = 1) uniform volume_block
 	vec4 look;              // y: how dark the bases get (0..1), z: 1: the dome holds the upper half only (see dome_coordinates), w: the clouds' size
 	vec4 flock;             // the flocks (clouds.h): x: their layer's bottom, y: its thickness (meters), z: the size of each (meters), w: how many (0: none at all)
 	vec4 flock_wind;        // xy: the wind's direction (their rows), z: how dense (of FLOCK_EXTINCTION), w: how much they shade themselves (0: white)
-	vec4 planet;            // x: how far under the eye's ground the planet's surface is (meters; see planet_center), y: the light from the sky, of the day's (darker at night)
+	vec4 planet;            // x: how far under the eye's ground the planet's surface is (meters; see planet_center), y: the light from the sky, of the day's (darker at night); z, w: the shadow map's rows made by this dispatch (the first, how many)
 };
 
 // The planet is let down under the eye by planet.x: the heights are still

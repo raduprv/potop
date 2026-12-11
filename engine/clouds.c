@@ -39,6 +39,9 @@
 // Sixteenths of the dome marched in one frame at most (a slow frame does
 // not try to catch up on all it owes)
 #define DOME_MAXIMUM_PASSES 4
+// The shadow map made in so many parts, rows of it, one each frame the
+// clouds have for their work (clouds_draw's work_turn)
+#define SHADOW_MAP_PARTS 8
 // The clouds' shadow map: texels a side over the cloud map, and how often it
 // is made again (the clouds change slowly: wind moves the map, not them)
 #define SHADOW_MAP_SIZE 512
@@ -452,8 +455,10 @@ SDL_GPUTexture *clouds_shadow_texture(void)
 // after a jump or at first, all of it finely. The dome is seen from the eye
 // alone, so how far it may move before the clouds shift depends on how
 // near they are: tens of meters under them, nothing at all inside them
+// work_turn false: not a frame for the clouds' work (the shadow maps have
+// it): nothing marched, what the clock says is due kept for their next one
 static void choose_refresh(clouds_t *clouds, const float eye[3], float base_height, float top_height, const render_settings_t *settings,
-	float dome_out[4], float refresh_out[4], int32_t *passes_out)
+	bool work_turn, int most_passes, float dome_out[4], float refresh_out[4], int32_t *passes_out)
 {
 	uint64_t now = SDL_GetTicksNS();
 	float elapsed = clouds->refresh_ticks != 0 ? SDL_min((float)(now - clouds->refresh_ticks) * 1e-9f, 0.25f) : 0.0f;
@@ -479,6 +484,20 @@ static void choose_refresh(clouds_t *clouds, const float eye[3], float base_heig
 	refresh_out[2] = 0.0f;
 	refresh_out[3] = 0.0f;
 	*passes_out = 1;
+	// (not a dome to be marched whole, at first or after a jump: that one
+	// now, whoever's frame it is. The eye is kept as every frame, so the
+	// moving's test stays a frame's way)
+	if (!work_turn && clouds->dome_valid && moved <= DOME_JUMP_METERS)
+	{
+		clouds->passes_due = SDL_min(clouds->passes_due + elapsed * 16.0f / refresh_seconds, (float)most_passes);
+		*passes_out = 0;
+		dome_out[1] = 4.0f;
+		dome_out[3] = 0.0f;
+		refresh_out[0] = 1.0f;
+		refresh_out[1] = 0.0f;
+		SDL_memcpy(clouds->dome_eye, eye, sizeof(clouds->dome_eye));
+		return;
+	}
 	if (!clouds->dome_valid || moved > DOME_JUMP_METERS)
 	{
 		dome_out[1] = 1.0f;
@@ -498,7 +517,7 @@ static void choose_refresh(clouds_t *clouds, const float eye[3], float base_heig
 	{
 		// Each texel is marched once a refresh: what it held fades over the
 		// memory's time
-		clouds->passes_due = SDL_min(clouds->passes_due + elapsed * 16.0f / refresh_seconds, (float)DOME_MAXIMUM_PASSES);
+		clouds->passes_due = SDL_min(clouds->passes_due + elapsed * 16.0f / refresh_seconds, (float)most_passes);
 		*passes_out = (int32_t)clouds->passes_due;
 		clouds->passes_due -= (float)*passes_out;
 		dome_out[1] = 4.0f;
@@ -752,11 +771,15 @@ float clouds_sun_through(const clouds_t *clouds, const float cloud_parameters[4]
 
 SDL_GPURenderPass *clouds_draw(clouds_t *clouds, SDL_GPUTexture *color_texture, SDL_GPUTexture *depth_texture, uint32_t width,
 	uint32_t height, SDL_GPUTexture *variation_texture, const scene_uniforms_t *scene, const render_settings_t *settings,
-	const cloud_paint_t *paint)
+	const cloud_paint_t *paint, clouds_work_t work)
 {
 	SDL_GPURenderPass *pass;
 	int32_t passes = 1;
 	bool shadows_due = false;
+	// (in turns: three frames' passes may be owed at each of theirs)
+	bool work_turn = work != CLOUDS_WORK_NOT_NOW;
+	bool in_parts = work != CLOUDS_WORK_EVERY_FRAME;
+	int most_passes = in_parts ? 3 * DOME_MAXIMUM_PASSES : DOME_MAXIMUM_PASSES;
 	struct
 	{
 		float base_height;
@@ -804,15 +827,25 @@ SDL_GPURenderPass *clouds_draw(clouds_t *clouds, SDL_GPUTexture *color_texture, 
 			gpu_flush_uploads();
 			clouds->dome_valid = false;
 		}
-		shadows_due = rebuilt || !clouds->shadow_ready
+		// (a new cloud map: its shadows from their first row again)
+		if (rebuilt)
+		{
+			clouds->shadow_rows_made = 0;
+		}
+		shadows_due = rebuilt || !clouds->shadow_ready || clouds->shadow_rows_made > 0
 			|| (double)(SDL_GetTicksNS() - clouds->shadow_ticks) * 1e-9 > SHADOW_REFRESH_SECONDS;
+		// (the first one whole and at once: the land has none to read)
+		if (clouds->shadow_ready && !work_turn)
+		{
+			shadows_due = false;
+		}
 	}
 
 	read_shadow(clouds);
 	uniforms.base_height = SDL_max(settings->cloud_height_meters, CLOUD_MINIMUM_HEIGHT_METERS);
 	uniforms.thickness = SDL_max(settings->cloud_thickness_meters, 10.0f);
-	choose_refresh(clouds, scene->eye_position, uniforms.base_height, uniforms.base_height + uniforms.thickness, settings, uniforms.dome,
-		uniforms.refresh, &passes);
+	choose_refresh(clouds, scene->eye_position, uniforms.base_height, uniforms.base_height + uniforms.thickness, settings, work_turn,
+		most_passes, uniforms.dome, uniforms.refresh, &passes);
 	uniforms.density = SDL_max(settings->cloud_density, 0.0f) * 0.02f;
 	uniforms.steps = (float)SDL_clamp(settings->cloud_steps, CLOUD_MINIMUM_STEPS, 256);
 	uniforms.shape_scale = 1.0f / (SHAPE_TILE_METERS * clamp_float(settings->cloud_size, 0.25f, 8.0f));
@@ -887,9 +920,19 @@ SDL_GPURenderPass *clouds_draw(clouds_t *clouds, SDL_GPUTexture *color_texture, 
 	}
 
 	// The shadows on the land, now and then (their columns of the layer,
-	// in the cloud map's frame; the land reads them from the next frame)
+	// in the cloud map's frame; the land reads them from the next frame).
+	// In parts, a few rows each of the clouds' frames, into the map in
+	// use: the cloud map's frame stands still and its clouds change
+	// slowly, so the rows made and those still to make differ by what the
+	// clouds did in a part of a second
 	if (shadows_due)
 	{
+		uint32_t rows = in_parts && clouds->shadow_ready ? (SHADOW_MAP_SIZE + SHADOW_MAP_PARTS - 1) / SHADOW_MAP_PARTS : SHADOW_MAP_SIZE;
+		uint32_t first_row = clouds->shadow_ready ? SDL_min(clouds->shadow_rows_made, (uint32_t)SHADOW_MAP_SIZE) : 0u;
+
+		rows = SDL_min(rows, (uint32_t)SHADOW_MAP_SIZE - first_row);
+		uniforms.planet[2] = (float)first_row;
+		uniforms.planet[3] = (float)rows;
 		SDL_GPUStorageTextureReadWriteBinding shadow;
 		SDL_GPUTextureSamplerBinding textures[7] =
 		{
@@ -913,14 +956,22 @@ SDL_GPURenderPass *clouds_draw(clouds_t *clouds, SDL_GPUTexture *color_texture, 
 			SDL_BindGPUComputeStorageBuffers(compute, 0, &clouds->weather.stamp_buffer, 1);
 			SDL_PushGPUComputeUniformData(gpu.command_buffer, 0, scene, sizeof(*scene));
 			SDL_PushGPUComputeUniformData(gpu.command_buffer, 1, &uniforms, sizeof(uniforms));
-			SDL_DispatchGPUCompute(compute, (SHADOW_MAP_SIZE * SHADOW_MAP_SIZE + 63) / 64, 1, 1);
+			SDL_DispatchGPUCompute(compute, (SHADOW_MAP_SIZE * rows + 63) / 64, 1, 1);
 			SDL_EndGPUComputePass(compute);
-			clouds->shadow_ready = true;
-			clouds->shadow_ticks = SDL_GetTicksNS();
-			frame_profile_count(FRAME_CLOUD_SHADOWS, 1);
-			shadow_for_shading = clouds->shadow_texture;
-			send_for_shadow(clouds);
+			clouds->shadow_rows_made = first_row + rows;
+			// (the last rows: the map is whole again)
+			if (clouds->shadow_rows_made >= (uint32_t)SHADOW_MAP_SIZE)
+			{
+				clouds->shadow_rows_made = 0;
+				clouds->shadow_ready = true;
+				clouds->shadow_ticks = SDL_GetTicksNS();
+				frame_profile_count(FRAME_CLOUD_SHADOWS, 1);
+				shadow_for_shading = clouds->shadow_texture;
+				send_for_shadow(clouds);
+			}
 		}
+		uniforms.planet[2] = 0.0f;
+		uniforms.planet[3] = 0.0f;
 	}
 
 	// Onto the scene
