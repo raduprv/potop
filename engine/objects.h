@@ -662,7 +662,13 @@ typedef struct
 	// back for a thaw);
 	// each object is there or not by a number of its own (objects_cull.comp).
 	// objects_update_seasons works them out
-	float *type_shares;
+	// What objects_update_seasons last worked the types' shares out of (it
+	// is asked every frame): nothing walked while these stand
+	bool seasons_known;
+	float seasons_month;
+	int seasons_type_count;
+	uint32_t seasons_table_generation;
+	uint32_t type_table_generation;   // counts the types' tables made (type_table)
 	float *type_table;             // the GPU's per type table, kept (type_buffer: 4 floats a type)
 	float tips_first_month;                       // the new growth's months (the foliage's lighter tips)
 	float tips_last_month;
@@ -849,7 +855,7 @@ typedef struct
 // plant's own reach, so no tree crown grows through a roof
 int objects_clear_vegetation(objects_t *objects, const objects_clear_circle_t *circles, int circle_count);
 
-// Each type's share of its objects there now (type_shares): the month
+// Each type's share of its objects there now (the types' table): the month
 // says; the GPU's copy follows, and the shadows when it changed
 void objects_update_seasons(objects_t *objects);
 // A category's objects hidden (drawn as out of their season: none of them,

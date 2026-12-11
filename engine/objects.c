@@ -1531,7 +1531,6 @@ void objects_destroy(objects_t *objects)
 	}
 	object_texture_cache_destroy(&objects->textures);
 	SDL_free(objects->type_table);
-	SDL_free(objects->type_shares);
 	SDL_free(objects->models);
 	SDL_free(objects->module_entries);
 	SDL_free(objects->module_indices);
@@ -4434,6 +4433,8 @@ static bool upload_tables(objects_t *objects)
 	}
 	SDL_free(objects->type_table);
 	objects->type_table = types;
+	// (its shares are the new table's own: objects_update_seasons' again)
+	objects->type_table_generation++;
 	SDL_free(models);
 	SDL_free(draws);
 	SDL_free(pool_bases);
@@ -7809,14 +7810,19 @@ void objects_update_seasons(objects_t *objects)
 	{
 		return;
 	}
-	if (objects->type_shares == NULL)
+	// Asked every frame (world_follow_settings), and a type is over a
+	// kilobyte, thousands of them: walked only when what the shares come
+	// from is another, the month, the types' table (made again at every
+	// change of the types), a category hidden or shown
+	if (objects->seasons_known && objects->seasons_month == objects->month && objects->seasons_type_count == type_count
+		&& objects->seasons_table_generation == objects->type_table_generation)
 	{
-		objects->type_shares = SDL_malloc(sizeof(float) * (size_t)type_count);
-		if (objects->type_shares == NULL)
-		{
-			return;
-		}
+		return;
 	}
+	objects->seasons_known = true;
+	objects->seasons_month = objects->month;
+	objects->seasons_type_count = type_count;
+	objects->seasons_table_generation = objects->type_table_generation;
 	for (int t = 0; t < type_count; t++)
 	{
 		const object_type_t *type = &objects->types.types[t];
@@ -7833,7 +7839,6 @@ void objects_update_seasons(objects_t *objects)
 		{
 			share = 0.0f;
 		}
-		objects->type_shares[t] = share;
 		if (SDL_fabsf(objects->type_table[4 * t + 3] - share) > 0.001f)
 		{
 			objects->type_table[4 * t + 3] = share;
@@ -7856,6 +7861,7 @@ void objects_set_category_hidden(objects_t *objects, int category, bool hidden)
 		return;
 	}
 	objects->category_hidden[category] = hidden;
+	objects->seasons_known = false;
 	objects_update_seasons(objects);
 }
 
