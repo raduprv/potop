@@ -257,6 +257,20 @@ float inside_clouds(vec2 on_sheet, float height_meters, out float width_out, out
 #define FIELD_FULL_LEVEL 0.58
 // A sheet's thickness, of the layer's (cloud_weather.h's CLOUD_FIELD_SHEET_SHARE)
 #define FIELD_SHEET_SHARE 0.16
+// Over how much of the noise above its level a sheet grows to its full
+// thickness (higher: its patches thick nearer their rims)
+#define FIELD_SHEET_EDGE 2.0
+
+// The shape noise as heaped lumps (a third to one, two thirds on average):
+// the broad noise swollen by the cells'
+float field_lumps(vec3 place)
+{
+	vec4 shape = textureLod(shape_texture, place * shape_scale, 0.0);
+	float billows = shape.g * 0.625 + shape.b * 0.25 + shape.a * 0.125;
+
+	return clamp(remap(shape.r, billows - 1.0, 1.0, 0.0, 1.0), 0.0, 1.0);
+}
+
 float field_density(vec2 on_sheet, float height_meters, bool detailed, float edge_meters)
 {
 	vec4 field = textureLod(stamp_map, on_sheet * (1.0 / WEATHER_METERS), 0.0);
@@ -283,37 +297,62 @@ float field_density(vec2 on_sheet, float height_meters, bool detailed, float edg
 		field.g = 1.0;
 	}
 	float up = height_meters / thickness;
-	// How much cloud there is at this height, and how far up its cloud the
-	// point is (0 its foot .. 1 its top): the heap's or the sheet's,
-	// whichever is more there
-	float amount = 0.0;
-	float height = 0.0;
+	bool plain = (field_debug & 4) != 0;
+	vec3 place = vec3(on_sheet.x, height_meters, on_sheet.y);
+	float edge = edge_meters > EDGE_METERS ? FIELD_LIGHT_EDGE : FIELD_EDGE;
+	float cloud = 0.0;
+	// (how far up its cloud the point is, 0 its foot .. 1 its top: for the
+	// fine noise)
+	float height = 0.5;
+
+	// The heaps: on the layer's bottom, round there, thinning to the top;
+	// the noise where the point is cuts them, its lumps their outline
+	if (field.r > 0.004)
 	{
 		float heap_height = up / max(field.g, 0.05);
-		float heap = heap_height < 1.0 ? field.r * smoothstep(0.0, 0.12, heap_height) * (1.0 - smoothstep(0.45, 1.0, heap_height)) : 0.0;
-		float sheet_height = (up - field.a) / FIELD_SHEET_SHARE;
-		float sheet = sheet_height > 0.0 && sheet_height < 1.0
-			? field.b * smoothstep(0.0, 0.3, sheet_height) * (1.0 - smoothstep(0.6, 1.0, sheet_height)) : 0.0;
 
-		amount = max(heap, sheet);
-		height = heap >= sheet ? heap_height : sheet_height;
+		if (heap_height < 1.0)
+		{
+			float amount = field.r * smoothstep(0.0, 0.12, heap_height) * (1.0 - smoothstep(0.45, 1.0, heap_height));
+
+			if (amount > 0.0)
+			{
+				cloud = clamp(remap(plain ? 0.75 : field_lumps(place), mix(1.0, FIELD_FULL_LEVEL, amount), 1.0, 0.0, 1.0) * edge, 0.0, 1.0);
+				height = heap_height;
+			}
+		}
 	}
-	if (amount <= 0.0)
+	// The sheets: thin, anywhere up the layer. The noise is read at the
+	// sheet's middle, the same all up it, and says how thick the sheet is
+	// there as well as whether it is there: a patch of it thins out to
+	// nothing at its rim, a lens. (Cut as the heaps are, by the noise where
+	// the point is, a patch ended in an upright wall as tall as the sheet:
+	// the noise's lumps are many times wider than a sheet is thick, and
+	// hardly change up it. A flat plate with cut sides, a fin seen aslant)
+	if (field.b > 0.004)
 	{
-		return 0.0;
-	}
-	vec3 place = vec3(on_sheet.x, height_meters, on_sheet.y);
-	vec4 shape = textureLod(shape_texture, place * shape_scale, 0.0);
-	float billows = shape.g * 0.625 + shape.b * 0.25 + shape.a * 0.125;
-	// (the broad noise swollen by the cells': heaped lumps)
-	float lumps = clamp(remap(shape.r, billows - 1.0, 1.0, 0.0, 1.0), 0.0, 1.0);
+		float middle = field.a + 0.5 * FIELD_SHEET_SHARE;
+		float away = abs(up - middle);
 
-	if ((field_debug & 4) != 0)
-	{
-		lumps = 0.75;
-	}
-	float cloud = clamp(remap(lumps, mix(1.0, FIELD_FULL_LEVEL, amount), 1.0, 0.0, 1.0) * (edge_meters > EDGE_METERS ? FIELD_LIGHT_EDGE : FIELD_EDGE), 0.0, 1.0);
+		if (away < 0.5 * FIELD_SHEET_SHARE)
+		{
+			float lumps = plain ? 0.75 : field_lumps(vec3(on_sheet.x, middle * thickness, on_sheet.y));
+			float body = clamp(remap(lumps, mix(1.0, FIELD_FULL_LEVEL, field.b), 1.0, 0.0, 1.0) * FIELD_SHEET_EDGE, 0.0, 1.0);
+			float reach = 0.5 * FIELD_SHEET_SHARE * body;
 
+			if (away < reach)
+			{
+				float across = away / reach;
+				float sheet = body * (1.0 - across * across);
+
+				if (sheet > cloud)
+				{
+					cloud = sheet;
+					height = 0.5;
+				}
+			}
+		}
+	}
 	if (detailed && cloud > 0.0 && cloud < 1.0 && (field_debug & 8) == 0)
 	{
 		vec3 detail = textureLod(detail_texture, place * detail_scale + vec3(0.0, sky_time_seconds * 0.002, 0.0), 0.0).rgb;
