@@ -505,6 +505,8 @@ static const ui_setting_t ui_settings[] = {
 	HEADING(TAB_DEBUG, "Shadows"),
 	{ TAB_DEBUG, "render", "debug_far_shadow_off", "Far shadow map off", 0, 0, 0, EFFECT_LIVE, NULL, NULL,
 		"The big shadow map (the terrain, everything standing) neither drawn nor used: what it costs", false },
+	{ TAB_DEBUG, "render", "debug_terrain_cloud_shadow_off", "Clouds' shadow on the ground off", 0, 0, 0, EFFECT_LIVE, NULL, NULL,
+		"The ground takes no shadow of the clouds (the terrain alone: the plants, the houses and the grass still do); to see what it costs and does", false },
 	{ TAB_DEBUG, "render", "debug_near_shadow_off", "Near shadow map off", 0, 0, 0, EFFECT_LIVE, NULL, NULL,
 		"The near shadow map (round you: the small things, the actors) neither drawn nor used: what it costs", false },
 	{ TAB_DEBUG, "render", "debug_far_shadow_no_plants", "Far shadow map without plants", 0, 0, 0, EFFECT_LIVE, NULL, NULL,

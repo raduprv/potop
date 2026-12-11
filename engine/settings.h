@@ -423,6 +423,7 @@ typedef struct
 	bool water_depth_test;
 	bool debug_far_shadow_off;     // the far shadow map neither drawn nor used (the Debug tab: where the frame's time goes)
 	bool debug_near_shadow_off;    // ... the near one
+	bool debug_terrain_cloud_shadow_off; // no shadow of the clouds on the ground (the terrain alone; to see what it costs and does)
 	// The far shadow map's texels pinned to the ground (shadow_map.h's
 	// shadow_map_update_projection_pinned); false: seen from the sun
 	// The far shadow map drawn again over so long, into a map of its own,

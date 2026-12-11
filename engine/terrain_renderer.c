@@ -67,7 +67,8 @@ typedef struct
 	int32_t tile_overlay;
 	int32_t navigation_overlay;
 	int32_t material_map;
-	int32_t padding[2];
+	int32_t cloud_shadow_off;                  // render.debug_terrain_cloud_shadow_off
+	int32_t padding;
 	float macro_averages[MATERIAL_COUNT][4];   // each material's macro texture's average (rgb as the texture holds it; a: its luminance)
 	float grass_green[4];                      // rock_weathering's green: the grass's own texture's average, linear, times 0.8; w: 1 puddles (puddles.glsl)
 } terrain_fragment_uniforms_t;
@@ -1932,6 +1933,7 @@ void terrain_renderer_draw(terrain_renderer_t *renderer, SDL_GPURenderPass *pass
 	fragment.tile_overlay = renderer->tile_overlay ? 1 : 0;
 	fragment.navigation_overlay = renderer->navigation_overlay && renderer->navigation_texture != NULL ? 1 : 0;
 	fragment.material_map = settings->material_map ? 1 : 0;
+	fragment.cloud_shadow_off = settings->debug_terrain_cloud_shadow_off ? 1 : 0;
 
 	{
 		bool map = settings->material_map && renderer->map_pipeline != NULL;

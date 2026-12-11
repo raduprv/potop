@@ -62,6 +62,7 @@ layout(std140, set = UNIFORM_SET, binding = 1) uniform terrain_block
 	int tile_overlay;                       // 1 shows the water tile overlay
 	int navigation_overlay;                 // 1 shows it
 	int material_map;                       // 1: the materials from the material map (0: worked out here, the old way)
+	int cloud_shadow_off;                   // 1: no shadow of the clouds on the ground (render.debug_terrain_cloud_shadow_off, to see what it costs and does)
 	vec4 macro_averages[MATERIAL_COUNT];    // each material's macro texture's average (its smallest level: rgb as held; a its luminance)
 	vec4 grass_green;                       // rock_weathering's green: the grass texture's average, linear, times 0.8; w: 1 puddles
 };
@@ -648,7 +649,7 @@ void main()
 	// the implicit derivatives texture() needs are well defined
 	float variation_large = texture(variation_texture, world_position.xz * variation_parameters.x).r;
 	float variation_small = texture(variation_texture, world_position.xz * variation_parameters.x * 3.83 + 0.61).r;
-	float clouds = cloud_light(world_position, sun_direction);
+	float clouds = cloud_shadow_off != 0 ? 1.0 : cloud_light(world_position, sun_direction);
 	// Cell centers sit at whole grid coordinates, texel centers half a texel in
 	vec4 surface = texture(surface_texture, (world_position.xz / cell_size + 0.5) / float(map_size));
 
