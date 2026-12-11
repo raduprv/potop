@@ -1316,6 +1316,23 @@ void console_run_command(console_t *console, potop_t *potop, const char *line, c
 		// each, 300 if not told; the frame rate must be unlimited)
 		world_render_costs(&potop->world, has_first ? SDL_atoi(first) : 0);
 	}
+	else if (SDL_strcmp(command, "stutter_hunt") == 0)
+	{
+		// Where the stutters come from: some seconds with everything, then
+		// with each part of the picture and of the background's work left
+		// out in turn, the frames much longer than the usual counted in
+		// each ("stutter_hunt 20 1.5": 20 s each, a stutter 1.5 ms over the
+		// usual frame; "stutter_hunt stop"). The frame rate unlimited, the
+		// camera left alone
+		if (has_first && SDL_strcmp(first, "stop") == 0)
+		{
+			world_stutter_hunt_stop(&potop->world);
+		}
+		else
+		{
+			world_stutter_hunt(&potop->world, has_first ? SDL_atof(first) : 0.0, has_second ? SDL_atof(second) : 0.0);
+		}
+	}
 	else if (SDL_strcmp(command, "shader_skip") == 0)
 	{
 		// A part of a group of shaders' work left out or put back, to see

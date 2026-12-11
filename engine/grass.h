@@ -95,6 +95,8 @@ typedef struct
 	const scene_uniforms_t *scene;
 	SDL_GPUTexture *far_shadow_texture;
 	SDL_GPUTexture *near_shadow_texture;
+	// (the stutters' hunt: the blades of the last frame kept, as render.debug_grass_freeze)
+	bool scatter_frozen;
 } grass_world_t;
 
 bool grass_create(grass_t *grass);

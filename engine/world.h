@@ -378,6 +378,37 @@ typedef struct
 		double whole[WORLD_SKIP_COUNT + 1];    // with everything: before each part, and after the last
 		double without[WORLD_SKIP_COUNT];      // with each part out
 	} render_costs;
+	// The stutters hunted (the console's stutter_hunt: world_stutter_hunt):
+	// some seconds with everything, then with each part left out in turn,
+	// then with everything again; of each, the frames much longer than its
+	// usual one counted. The parts: the picture's (WORLD_SKIP_...), then
+	// the work done in the background (WORLD_HUNT_...)
+	struct
+	{
+		bool running;
+		int step;                      // 0: everything; 1 .. the parts: that part out; then everything again
+		double seconds_each;
+		double over_milliseconds;      // a stutter: a frame this much longer than its step's median
+		uint64_t last_counter;
+		uint64_t step_began;
+		float *frames;                 // the step's frames' lengths (ms), after it settled
+		int frame_count;
+		int frame_capacity;
+		uint32_t skip_before;
+		bool far_shadow_was_off;
+		bool near_shadow_was_off;
+		double stutter_floor_before;
+		struct
+		{
+			int frames;
+			int stutters;
+			double usual;
+			double worst;
+			double seconds;
+		} told[WORLD_SKIP_COUNT + 8];
+	} stutter_hunt;
+	// (the background's work the hunt leaves out, WORLD_HUNT_... bits)
+	uint32_t background_skip;
 	// Parts of the shaders' own work left out, to see what each costs (a
 	// mask for each group of shaders, WORLD_SHADER_...; the scene block's
 	// shader_skip, scene.glsl's shader_part_off; the console's shader_skip),
@@ -497,6 +528,27 @@ typedef struct
 
 // Draws the world as the camera sees it, into the swapchain (gpu.h's frame
 // must have begun); marks the camera under water or not
+// The background's work that can be left out, for the stutters' hunt
+// (world.background_skip's bits; the shadow maps by the World window's
+// own switches)
+enum
+{
+	WORLD_HUNT_FAR_SHADOW,         // the far shadow map: neither drawn nor used
+	WORLD_HUNT_NEAR_SHADOW,        // the near one
+	WORLD_HUNT_CLOUD_WORK,         // the clouds' dome's passes and their shadow map's rows (the dome stays as it was)
+	WORLD_HUNT_GRASS_SCATTER,      // the blades scattered again each frame (they stay as they were)
+	WORLD_HUNT_COUNT
+};
+
+// The stutters hunted: seconds_each with everything, then with each part of
+// the picture and of the background's work left out in turn, then with
+// everything again; for each, how many frames were over_milliseconds
+// longer than its usual one, told in the log at the end. Wants the frame
+// rate unlimited and the camera left alone. (0: 20 s, 1.5 ms.) Stopped,
+// and what it had told, by world_stutter_hunt_stop
+void world_stutter_hunt(world_t *world, double seconds_each, double over_milliseconds);
+void world_stutter_hunt_stop(world_t *world);
+
 // The skippable parts' names (WORLD_SKIP_...), and their costs measured
 // from now on: frames_each frames with each left out in turn (after some to
 // settle), told in the log when done. Wants the frame rate unlimited (no

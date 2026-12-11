@@ -403,7 +403,7 @@ void grass_prepare(grass_t *grass, const camera_t *camera, const render_settings
 	// (debugging, what the scatter costs: the blades of the last frame it
 	// ran kept as they are, drawn again; only the wind still moves them)
 	grass->use_subgroups = render->gpu_subgroups;
-	if (render->debug_grass_freeze && grass->prepared && settings->grass)
+	if ((render->debug_grass_freeze || world->scatter_frozen) && grass->prepared && settings->grass)
 	{
 		return;
 	}

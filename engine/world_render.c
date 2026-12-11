@@ -6,6 +6,7 @@
 
 #include <SDL3/SDL.h>
 
+#include "console.h"
 #include "gpu.h"
 #include "material_map.h"
 #include "profile.h"
@@ -639,6 +640,11 @@ static void render_frame(world_t *world, camera_t *camera, const world_render_op
 	far_turn = !in_turns || world->background_turn == 0u;
 	near_turn = !in_turns || world->background_turn == 2u;
 	world->clouds_work = !in_turns ? CLOUDS_WORK_EVERY_FRAME : (world->background_turn == 1u ? CLOUDS_WORK_THIS_TURN : CLOUDS_WORK_NOT_NOW);
+	// (the stutters' hunt: the clouds' work left out)
+	if ((world->background_skip & (1u << WORLD_HUNT_CLOUD_WORK)) != 0u)
+	{
+		world->clouds_work = CLOUDS_WORK_NOT_NOW;
+	}
 
 	if (far_spread)
 	{
@@ -1320,6 +1326,7 @@ static void render_frame(world_t *world, camera_t *camera, const world_render_op
 		// (what was drawn the frame before hides the blades behind it, as
 		// it hides the objects: objects occlusion off, neither)
 		grass_world.occlusion = world->objects.no_terrain_occlusion ? NULL : world->objects.occlusion;
+		grass_world.scatter_frozen = (world->background_skip & (1u << WORLD_HUNT_GRASS_SCATTER)) != 0u;
 		// (the editor's grass layer hidden: not made either, not only not drawn)
 		if (!world->grass_hidden && !skipped(world, WORLD_SKIP_GRASS))
 		{
@@ -1762,6 +1769,197 @@ static void costs_step(world_t *world)
 	world->render_costs.running = false;
 }
 
+// --- The stutters' hunt (world.h) ---------------------------------------------
+
+#define HUNT_SETTLE_SECONDS 1.5
+#define HUNT_PARTS (WORLD_SKIP_COUNT + WORLD_HUNT_COUNT)
+
+static const char *const hunt_names[WORLD_HUNT_COUNT] = { "far_shadow", "near_shadow", "cloud_work", "grass_scatter" };
+
+static int compare_floats(const void *first, const void *second)
+{
+	float a = *(const float *)first;
+	float b = *(const float *)second;
+
+	return a < b ? -1 : (a > b ? 1 : 0);
+}
+
+// What a step of the hunt leaves out: put in force
+static void hunt_apply(world_t *world, int step)
+{
+	int part = step >= 1 && step <= HUNT_PARTS ? step - 1 : -1;
+
+	world->render_skip = world->stutter_hunt.skip_before | (part >= 0 && part < WORLD_SKIP_COUNT ? 1u << part : 0u);
+	world->background_skip = part >= WORLD_SKIP_COUNT ? 1u << (part - WORLD_SKIP_COUNT) : 0u;
+	world->far_shadow_off = world->stutter_hunt.far_shadow_was_off || (world->background_skip & (1u << WORLD_HUNT_FAR_SHADOW)) != 0u;
+	world->near_shadow_off = world->stutter_hunt.near_shadow_was_off || (world->background_skip & (1u << WORLD_HUNT_NEAR_SHADOW)) != 0u;
+}
+
+static const char *hunt_step_name(int step)
+{
+	if (step == 0)
+	{
+		return "everything";
+	}
+	if (step > HUNT_PARTS)
+	{
+		return "everything again";
+	}
+	return step - 1 < WORLD_SKIP_COUNT ? skip_names[step - 1] : hunt_names[step - 1 - WORLD_SKIP_COUNT];
+}
+
+// The step's frames counted: its usual frame (the median), those much
+// longer, the longest
+static void hunt_count(world_t *world)
+{
+	int step = world->stutter_hunt.step;
+	int count = world->stutter_hunt.frame_count;
+	float *frames = world->stutter_hunt.frames;
+	double seconds = 0.0;
+	double worst = 0.0;
+	double usual;
+	int stutters = 0;
+
+	for (int k = 0; k < count; k++)
+	{
+		seconds += (double)frames[k] * 0.001;
+		worst = SDL_max(worst, (double)frames[k]);
+	}
+	// (sorted in place: nothing of their order is looked at after)
+	SDL_qsort(frames, (size_t)count, sizeof(float), compare_floats);
+	usual = count > 0 ? (double)frames[count / 2] : 0.0;
+	for (int k = count - 1; k >= 0 && (double)frames[k] > usual + world->stutter_hunt.over_milliseconds; k--)
+	{
+		stutters++;
+	}
+	world->stutter_hunt.told[step].frames = count;
+	world->stutter_hunt.told[step].stutters = stutters;
+	world->stutter_hunt.told[step].usual = usual;
+	world->stutter_hunt.told[step].worst = worst;
+	world->stutter_hunt.told[step].seconds = seconds;
+}
+
+// What the hunt found up to the step before this one, told; and what it
+// changed put back
+static void hunt_end(world_t *world, int steps_done)
+{
+	double whole = 0.0;
+	int wholes = 0;
+
+	hunt_apply(world, 0);
+	world->render_skip = world->stutter_hunt.skip_before;
+	world->background_skip = 0u;
+	frame_profile_set_stutter_floor(world->stutter_hunt.stutter_floor_before);
+	SDL_free(world->stutter_hunt.frames);
+	world->stutter_hunt.frames = NULL;
+	world->stutter_hunt.running = false;
+	// (the stutters a second with everything: the first step's and, if it
+	// got there, the last one's)
+	for (int step = 0; step < steps_done; step++)
+	{
+		if ((step == 0 || step > HUNT_PARTS) && world->stutter_hunt.told[step].seconds > 0.0)
+		{
+			whole += (double)world->stutter_hunt.told[step].stutters / world->stutter_hunt.told[step].seconds;
+			wholes++;
+		}
+	}
+	whole = wholes > 0 ? whole / (double)wholes : 0.0;
+	SDL_Log("Stutter hunt: a stutter is a frame %.1f ms longer than its step's usual one; each step %.0f s, a part left out in each",
+		world->stutter_hunt.over_milliseconds, world->stutter_hunt.seconds_each);
+	SDL_Log("Stutter hunt:   %-17s %9s %8s %9s %10s %9s", "left out", "usual ms", "frames", "stutters", "a second", "worst ms");
+	for (int step = 0; step < steps_done; step++)
+	{
+		double a_second = world->stutter_hunt.told[step].seconds > 0.0
+			? (double)world->stutter_hunt.told[step].stutters / world->stutter_hunt.told[step].seconds : 0.0;
+		bool a_part = step >= 1 && step <= HUNT_PARTS;
+
+		SDL_Log("Stutter hunt:   %-17s %9.2f %8d %9d %10.2f %9.1f%s", a_part ? hunt_step_name(step) : (step == 0 ? "(nothing)" : "(nothing, again)"),
+			world->stutter_hunt.told[step].usual, world->stutter_hunt.told[step].frames, world->stutter_hunt.told[step].stutters, a_second,
+			world->stutter_hunt.told[step].worst, a_part && whole > 0.0 && a_second < 0.5 * whole ? "   <-- fewer than half" : "");
+	}
+	if (steps_done <= HUNT_PARTS + 1)
+	{
+		SDL_Log("Stutter hunt: stopped before its end; the steps above are those it finished");
+	}
+}
+
+void world_stutter_hunt(world_t *world, double seconds_each, double over_milliseconds)
+{
+	if (world->stutter_hunt.running || world->render_costs.running || world->shader_profile.running)
+	{
+		return;
+	}
+	SDL_zero(world->stutter_hunt);
+	world->stutter_hunt.seconds_each = SDL_clamp(seconds_each > 0.0 ? seconds_each : 20.0, 2.0, 600.0);
+	world->stutter_hunt.over_milliseconds = over_milliseconds > 0.0 ? over_milliseconds : 1.5;
+	// (as many frames as a step can have at a few thousand a second)
+	world->stutter_hunt.frame_capacity = (int)(world->stutter_hunt.seconds_each * 4000.0);
+	world->stutter_hunt.frames = SDL_malloc(sizeof(float) * (size_t)world->stutter_hunt.frame_capacity);
+	if (world->stutter_hunt.frames == NULL)
+	{
+		return;
+	}
+	world->stutter_hunt.running = true;
+	world->stutter_hunt.skip_before = world->render_skip;
+	world->stutter_hunt.far_shadow_was_off = world->far_shadow_off;
+	world->stutter_hunt.near_shadow_was_off = world->near_shadow_off;
+	// (the stutters' own lines, written as they come, make stutters: none
+	// told meanwhile)
+	world->stutter_hunt.stutter_floor_before = frame_profile_set_stutter_floor(1e9);
+	world->stutter_hunt.last_counter = SDL_GetPerformanceCounter();
+	world->stutter_hunt.step_began = world->stutter_hunt.last_counter;
+	hunt_apply(world, 0);
+	SDL_Log("Stutter hunt: %.0f s with everything, then with each of %d parts left out in turn, then with everything again (%.0f minutes "
+		"in all); leave the camera alone. stutter_hunt stop ends it and tells what it has", world->stutter_hunt.seconds_each, HUNT_PARTS,
+		(double)(HUNT_PARTS + 2) * (world->stutter_hunt.seconds_each + HUNT_SETTLE_SECONDS) / 60.0);
+}
+
+void world_stutter_hunt_stop(world_t *world)
+{
+	if (world->stutter_hunt.running)
+	{
+		hunt_end(world, world->stutter_hunt.step);
+	}
+}
+
+// The hunt, a frame on: the frame just done kept for its step, the next
+// step begun when this one's time is up, all told after the last
+static void hunt_step(world_t *world)
+{
+	uint64_t now = SDL_GetPerformanceCounter();
+	double frequency = (double)SDL_GetPerformanceFrequency();
+	double milliseconds = (double)(now - world->stutter_hunt.last_counter) * 1000.0 / frequency;
+	double since = (double)(now - world->stutter_hunt.step_began) / frequency;
+
+	if (!world->stutter_hunt.running)
+	{
+		return;
+	}
+	world->stutter_hunt.last_counter = now;
+	// (the first while not counted: what was switched settles, a shadow
+	// map switched back on is drawn again)
+	if (since >= HUNT_SETTLE_SECONDS && world->stutter_hunt.frame_count < world->stutter_hunt.frame_capacity)
+	{
+		world->stutter_hunt.frames[world->stutter_hunt.frame_count++] = (float)milliseconds;
+	}
+	if (since < HUNT_SETTLE_SECONDS + world->stutter_hunt.seconds_each)
+	{
+		return;
+	}
+	hunt_count(world);
+	world->stutter_hunt.step++;
+	world->stutter_hunt.frame_count = 0;
+	world->stutter_hunt.step_began = now;
+	if (world->stutter_hunt.step > HUNT_PARTS + 1)
+	{
+		hunt_end(world, world->stutter_hunt.step);
+		return;
+	}
+	hunt_apply(world, world->stutter_hunt.step);
+	SDL_LogInfo(CONSOLE_LOG_TERMINAL_ONLY, "Stutter hunt: %d of %d, without %s", world->stutter_hunt.step + 1, HUNT_PARTS + 2,
+		hunt_step_name(world->stutter_hunt.step));
+}
+
 // The shaders' parts that can be left out (world.h's shader_skip), a group
 // at a time: the plants' as data/shaders/plant_parts.glsl numbers them
 static const char *const plant_part_names[] =
@@ -1911,6 +2109,7 @@ void world_render(world_t *world, camera_t *camera, const world_render_options_t
 	world_refresh_settings(world);
 	costs_step(world);
 	profile_step(world);
+	hunt_step(world);
 	world->objects.draw_skip = (skipped(world, WORLD_SKIP_OBJECTS) ? OBJECTS_SKIP_OTHERS : 0u)
 		| (skipped(world, WORLD_SKIP_PLANTS) ? OBJECTS_SKIP_PLANTS : 0u) | (skipped(world, WORLD_SKIP_IMPOSTORS) ? OBJECTS_SKIP_IMPOSTORS : 0u)
 		| (skipped(world, WORLD_SKIP_PLANT_LIGHT) ? OBJECTS_SKIP_PLANT_LIGHT : 0u);

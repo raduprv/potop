@@ -33,6 +33,7 @@ const console_command_t console_commands[] =
 	{ "time", "[speed]", "how fast the sky's clock goes: clouds, wind, their life (1: as it is, 0: still)" },
 	{ "hour", "[0..24]", "the time of day, or sets it (18.5: half past six in the evening)" },
 	{ "freeze", "", "stops the day at this hour, or lets it go on" },
+	{ "stutter_hunt", "[seconds] [ms] | stop", "where the stutters come from: each part of the picture and of the background's work left out in turn, the frames much longer than the usual counted (stutter_hunt 20 1.5)" },
 	{ "stutters", "[ms]", "the shortest frame logged as a stutter (stutters 15: only what is felt; 0: any frame half again the usual)" },
 	{ "thread", "[on|off]", "the physics step's middle part (Box3D's step, the breakable buildings' breaking) on a thread of its own, the frames going on meanwhile (on, the default), or where the simulation calls it (off)" },
 	{ "busy", "[ms]", "the physics taken for busy that many milliseconds after each step, as if the step ran on another thread (the walker then goes by the planes and the ground asked ahead for it, rays find nothing, the physics goes slower); 0: never" },
