@@ -164,11 +164,10 @@ void shadow_map_take_next_map(shadow_map_t *shadow, const shadow_map_t *view);
 void shadow_map_take_next_still(shadow_map_t *shadow, const shadow_map_t *view);
 
 // The two maps as fragment samplers 0 and 1 (shadows.glsl); the far one
-// stands in for a missing near one
+// stands in for a missing near one. The far one with the comparing sampler,
+// the near one with one that does not compare: its depths as they are,
+// which the shaders compare themselves (shadows.glsl's near_shadow_soft;
+// not for a shader with NEAR_SHADOW_COMPARED)
 void shadow_map_bind_for_shading(SDL_GPURenderPass *pass, const shadow_map_t *far_shadow, const shadow_map_t *near_shadow);
-// The same, the near one with a sampler that does not compare: its depths
-// as they are, for a shader that compares them itself (shadows.glsl's
-// NEAR_SHADOW_RAW: the terrain's)
-void shadow_map_bind_near_raw(SDL_GPURenderPass *pass, const shadow_map_t *far_shadow, const shadow_map_t *near_shadow);
 
 #endif

@@ -1945,8 +1945,7 @@ void terrain_renderer_draw(terrain_renderer_t *renderer, SDL_GPURenderPass *pass
 	SDL_BindGPUVertexBuffers(pass, 0, &vertex_binding, 1);
 	SDL_BindGPUIndexBuffer(pass, &index_binding, SDL_GPU_INDEXELEMENTSIZE_16BIT);
 	SDL_BindGPUVertexSamplers(pass, 0, &height_binding, 1);
-	// (the near map's depths as they are: terrain.frag compares them itself)
-	shadow_map_bind_near_raw(pass, shadow, near_shadow);
+	shadow_map_bind_for_shading(pass, shadow, near_shadow);
 	SDL_BindGPUFragmentSamplers(pass, 2, fragment_textures, 14);
 
 	SDL_zero(chunk);

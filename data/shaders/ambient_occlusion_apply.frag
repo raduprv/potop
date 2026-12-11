@@ -2,6 +2,8 @@
 #extension GL_GOOGLE_include_directive : require
 #include "common.glsl"
 #include "scene.glsl"
+// (its maps both bound with the comparing sampler)
+#define NEAR_SHADOW_COMPARED
 #include "shadows.glsl"
 
 // Ambient occlusion, step 2 (ambient_occlusion.h), with the contact

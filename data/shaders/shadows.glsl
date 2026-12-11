@@ -9,9 +9,15 @@
 // The strength and texel sizes come with the scene (scene.glsl); the two
 // maps are the first two samplers of every shader that includes this
 layout(set = TEXTURE_SET, binding = 0) uniform sampler2DShadow shadow_texture;       // far cascade
+// The near one's depths are read as they are and compared here
+// (near_shadow_soft below): bound with a sampler that does not compare
+// (shadow_map_bind_for_shading). But where NEAR_SHADOW_COMPARED is defined
+// before this file: the shaders whose maps are bound otherwise, both with
+// the comparing sampler (the grass, the fog, the ambient occlusion)
+#ifndef NEAR_SHADOW_COMPARED
+#define NEAR_SHADOW_RAW
+#endif
 #ifdef NEAR_SHADOW_RAW
-// (its depths as they are, compared here: near_shadow_soft below. Bound
-// with a sampler that does not compare, shadow_map_bind_near_raw)
 layout(set = TEXTURE_SET, binding = 1) uniform sampler2D near_shadow_texture;        // near cascade
 #else
 layout(set = TEXTURE_SET, binding = 1) uniform sampler2DShadow near_shadow_texture;  // near cascade
@@ -42,8 +48,8 @@ float shadow_lookup(sampler2DShadow map, vec3 position, float texel_size)
 }
 
 #ifdef NEAR_SHADOW_RAW
-// The near map's shadow with the map's depths read as they are (the
-// terrain's: NEAR_SHADOW_RAW defined before this file), which says how far
+// The near map's shadow with the map's depths read as they are, which
+// says how far
 // off what casts it is: a shadow sharp where the thing stands, softer the
 // further from it (the sun is a disc, half a degree wide: its shadow's
 // edge is a centimeter wide a meter from what casts it; the settings'

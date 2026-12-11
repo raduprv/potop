@@ -8,6 +8,8 @@
 // fog in it and the light it sends towards the eye: the sun's, where the
 // shadow maps let it through (the trees' shafts), and the sky's.
 
+// (its maps both bound with the comparing sampler)
+#define NEAR_SHADOW_COMPARED
 #include "shadows.glsl"
 layout(set = TEXTURE_SET, binding = 2) uniform sampler2D valley_texture;
 layout(set = TEXTURE_SET, binding = 3) uniform sampler3D history_texture;      // the froxels the frame before made

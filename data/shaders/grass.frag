@@ -13,6 +13,8 @@
 // in the rain; into the haze and under the water as everything.
 
 // The shadow maps first (shadows.glsl: samplers 0 and 1)
+// (its maps both bound with the comparing sampler)
+#define NEAR_SHADOW_COMPARED
 #include "shadows.glsl"
 layout(set = TEXTURE_SET, binding = 2) uniform sampler2D variation_texture;   // underwater.glsl's
 #include "underwater.glsl"

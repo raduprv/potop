@@ -76,6 +76,8 @@ layout(local_size_x = 256) in;
 
 #include "scene.glsl"
 // The shadow maps first (shadows.glsl: samplers 0 and 1), then the ground's
+// (its maps both bound with the comparing sampler)
+#define NEAR_SHADOW_COMPARED
 #include "shadows.glsl"
 layout(set = TEXTURE_SET, binding = 2) uniform sampler2D height_texture;       // R32F: the ground (meters)
 layout(set = TEXTURE_SET, binding = 3) uniform sampler2D water_texture;        // RG32F: the water on it (meters)

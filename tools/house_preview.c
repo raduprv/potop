@@ -461,7 +461,8 @@ void house_preview_draw(house_preview_t *preview, SDL_GPURenderPass *pass, const
 	SDL_GPUTextureSamplerBinding fixed[3] =
 	{
 		{ preview->shadow_dummy, gpu.shadow_compare },
-		{ preview->shadow_dummy, gpu.shadow_compare },
+		// (the near map's: read as it is, shadows.glsl)
+		{ preview->shadow_dummy, gpu.nearest_clamp },
 		{ preview->neutral, gpu.linear_repeat },
 	};
 	SDL_GPUTextureSamplerBinding cloud_shadow = { preview->neutral, gpu.linear_repeat };
