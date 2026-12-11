@@ -445,6 +445,7 @@ typedef struct
 	bool impostor_shadow_quick;   // the same on the plants' impostors (to compare)
 	bool terrain_shadow_quick;    // the same on the ground, both maps (to compare)
 	float shadow_penumbra;        // the ground's shadow in the near map sharp where the thing casting it stands, softer the further from it: times the real sun's (1: a centimeter a meter; 0: off, as it was)
+	bool shadow_penumbra_quick;   // the soft shadows' reads halved where all round is lit or dark, by a guess (a small shadow's edge may step; to compare)
 	bool plant_prepass;           // the plants drawn twice: their depth alone, then lit only where they show (a wood's layers of leaves; the Debug tab, to compare)
 	bool gpu_subgroups;           // the compute shaders' subgroup variants where the device has Vulkan 1.1 (gpu.h; the Debug tab, to compare)
 	bool debug_grass_freeze;       // the grass's scatter not run: the last frame's blades drawn again (the Debug tab: what the scatter costs)

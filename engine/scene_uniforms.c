@@ -6,7 +6,7 @@
 #include "sky_renderer.h"
 #include "terrain_renderer.h"
 
-_Static_assert(sizeof(scene_uniforms_t) == 6 * 16 * 4 + 16 * 25, "scene_uniforms_t must match scene_block in scene.glsl");
+_Static_assert(sizeof(scene_uniforms_t) == 6 * 16 * 4 + 16 * 26, "scene_uniforms_t must match scene_block in scene.glsl");
 
 static float srgb_to_linear(float value)
 {
@@ -45,7 +45,9 @@ void scene_uniforms_fill(scene_uniforms_t *scene, const camera_t *camera, const 
 	scene->shadow_quick[0] = settings->leaf_shadow_quick ? 1.0f : 0.0f;
 	scene->shadow_quick[1] = settings->impostor_shadow_quick ? 1.0f : 0.0f;
 	scene->shadow_quick[2] = settings->terrain_shadow_quick ? 1.0f : 0.0f;
-	scene->shadow_quick[3] = SDL_clamp(settings->shadow_penumbra, 0.0f, 8.0f);
+	SDL_zero(scene->shadow_soft);
+	scene->shadow_soft[0] = SDL_clamp(settings->shadow_penumbra, 0.0f, 8.0f);
+	scene->shadow_soft[1] = settings->shadow_penumbra_quick ? 1.0f : 0.0f;
 	for (int i = 0; i < 3; i++)
 	{
 		scene->sun_color[i] = srgb_to_linear(settings->sun_color[i]) * settings->sun_intensity;

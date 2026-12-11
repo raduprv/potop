@@ -49,90 +49,181 @@ float shadow_lookup(sampler2DShadow map, vec3 position, float texel_size)
 
 #ifdef NEAR_SHADOW_RAW
 // The near map's shadow with the map's depths read as they are, which
-// says how far
-// off what casts it is: a shadow sharp where the thing stands, softer the
-// further from it (the sun is a disc, half a degree wide: its shadow's
-// edge is a centimeter wide a meter from what casts it; the settings'
-// shadow_penumbra times that, scene.glsl's shadow_quick.w).
+// says how far off what casts it is: a shadow sharp where the thing stands,
+// softer the further from it (the sun is a disc, half a degree wide: its
+// shadow's edge is a centimeter wide a meter from what casts it; the
+// settings' shadow_penumbra times that, scene.glsl's shadow_soft.x).
 //
-// The texels round the point are gathered four a read, 2 x 2 (pairs: how
-// many reads each way; the texels 2 * pairs each way), and each weighed by
-// how much of it lies in a square of half_width texels round the point. At
-// half_width 1.5 over 4 x 4 texels that is shadow_lookup's filter, texel
-// for texel (weights 1 - f, 1, 1, f each way); at 0.5 the sampler's own
-// 2 x 2.
-//
-// penumbra 0: shadow_lookup's, from 4 reads (as it was); above: 16 reads,
-// 8 x 8 texels, the square from 0.75 to 3.5 texels by how far off what
-// casts the shadow is (the mean depth of the texels in the way); single:
-// one read, the 2 x 2
-float near_shadow_soft(vec3 position, float texel_size, float penumbra, bool single)
+// The texels round the point are gathered four a read, 2 x 2, and each
+// weighed by how much of it lies in a square of half_width texels round the
+// point. At half_width 1.5 over 4 x 4 texels that is shadow_lookup's
+// filter, texel for texel (weights 1 - f, 1, 1, f each way); at 0.5 the
+// sampler's own 2 x 2.
+
+// How much of each of the two texels a read holds along one way (the
+// first's middle at first_texel, in texels from the first gathered one)
+// lies within half_width of point
+vec2 near_shadow_weights(float point, float half_width, float first_texel)
 {
-	int pairs = single ? 1 : (penumbra > 0.0 ? 4 : 2);
+	vec2 texels = vec2(first_texel, first_texel + 1.0);
+
+	return max(min(vec2(point + half_width), texels + 0.5) - max(vec2(point - half_width), texels - 0.5), vec2(0.0));
+}
+
+// One read's four texels lit or not (lit where the point is no deeper than
+// the map: the comparing sampler's own test), weighed (the read's four: w
+// the first, z the next along x, x the next along y, y the last)
+float near_shadow_weighed(vec4 depths, float depth, vec2 weight_x, vec2 weight_y)
+{
+	vec4 lit_texels = vec4(greaterThanEqual(depths, vec4(depth)));
+
+	return weight_y.x * (weight_x.x * lit_texels.w + weight_x.y * lit_texels.z) + weight_y.y * (weight_x.x * lit_texels.x + weight_x.y * lit_texels.y);
+}
+
+// The same square everywhere: shadow_lookup's from 4 reads (pairs 2,
+// half_width 1.5), or the sampler's 2 x 2 from one (pairs 1, half_width 0.5)
+float near_shadow_fixed(vec3 position, float texel_size, int pairs, float half_width)
+{
 	vec2 texels = position.xy / texel_size - 0.5;
 	vec2 corner = floor(texels);
-	// (where the point is among the gathered texels, the first one's middle 0)
 	vec2 point = vec2(float(pairs - 1)) + texels - corner;
-	vec4 gathered[16];
-	float half_width = single ? 0.5 : 1.5;
-
-	for (int row = 0; row < pairs; row++)
-	{
-		for (int column = 0; column < pairs; column++)
-		{
-			// (the corner four texels share: w the first, z the next along
-			// x, x the next along y, y the last)
-			vec2 shared_corner = corner - vec2(float(pairs - 1)) + 2.0 * vec2(float(column), float(row)) + 1.0;
-
-			gathered[row * pairs + column] = textureGather(near_shadow_texture, shared_corner * texel_size);
-		}
-	}
-	if (penumbra > 0.0 && !single)
-	{
-		// What stands in the way, and how deep in the map on the whole
-		float blocker_depth = 0.0;
-		float blocker_count = 0.0;
-
-		for (int i = 0; i < pairs * pairs; i++)
-		{
-			vec4 blocks = vec4(lessThan(gathered[i], vec4(position.z)));
-
-			blocker_depth += dot(blocks, gathered[i]);
-			blocker_count += blocks.x + blocks.y + blocks.z + blocks.w;
-		}
-		if (blocker_count < 0.5)
-		{
-			return 1.0;
-		}
-		// (the map's depth and its texel in meters: from its matrix, which
-		// takes meters to -1..1, the map 0..1 of that)
-		float depth_meters = 2.0 / length(vec3(near_light_view_projection[0][2], near_light_view_projection[1][2], near_light_view_projection[2][2]));
-		float texel_meters = texel_size * 2.0 / length(vec3(near_light_view_projection[0][0], near_light_view_projection[1][0], near_light_view_projection[2][0]));
-		float away_meters = max(position.z - blocker_depth / blocker_count, 0.0) * depth_meters;
-		// (the sun's disc: 0.0093 its width over its distance)
-		float edge_texels = away_meters * 0.0093 * penumbra / max(texel_meters, 1e-6);
-
-		half_width = clamp(0.75 + 0.5 * edge_texels, 0.75, float(pairs) - 0.5);
-	}
 	float lit = 0.0;
 
 	for (int row = 0; row < pairs; row++)
 	{
-		// (the two rows of texels this row of reads holds: how much of each
-		// lies in the square)
-		vec2 across_y = vec2(float(2 * row), float(2 * row + 1));
-		vec2 weight_y = max(min(vec2(point.y + half_width), across_y + 0.5) - max(vec2(point.y - half_width), across_y - 0.5), vec2(0.0));
+		vec2 weight_y = near_shadow_weights(point.y, half_width, float(2 * row));
 
 		for (int column = 0; column < pairs; column++)
 		{
-			vec2 across_x = vec2(float(2 * column), float(2 * column + 1));
-			vec2 weight_x = max(min(vec2(point.x + half_width), across_x + 0.5) - max(vec2(point.x - half_width), across_x - 0.5), vec2(0.0));
-			// (lit where the point is no deeper than the map: the comparing
-			// sampler's own test)
-			vec4 lit_texels = vec4(greaterThanEqual(gathered[row * pairs + column], vec4(position.z)));
+			// (the corner the read's four texels share)
+			vec2 shared_corner = corner - vec2(float(pairs - 1)) + 2.0 * vec2(float(column), float(row)) + 1.0;
 
-			lit += weight_y.x * (weight_x.x * lit_texels.w + weight_x.y * lit_texels.z)
-				+ weight_y.y * (weight_x.x * lit_texels.x + weight_x.y * lit_texels.y);
+			lit += near_shadow_weighed(textureGather(near_shadow_texture, shared_corner * texel_size), position.z,
+				near_shadow_weights(point.x, half_width, float(2 * column)), weight_y);
+		}
+	}
+	return lit / (4.0 * half_width * half_width);
+}
+
+// How wide the square (its half, in texels) for what stands in the way
+// blocker_depth deep in the map on the whole
+float near_shadow_half_width(float depth, float blocker_depth, float texel_size, float penumbra)
+{
+	// (the map's depth and its texel in meters: from its matrix, which
+	// takes meters to -1..1, the map 0..1 of that)
+	float depth_meters = 2.0 / length(vec3(near_light_view_projection[0][2], near_light_view_projection[1][2], near_light_view_projection[2][2]));
+	float texel_meters = texel_size * 2.0 / length(vec3(near_light_view_projection[0][0], near_light_view_projection[1][0], near_light_view_projection[2][0]));
+	float away_meters = max(depth - blocker_depth, 0.0) * depth_meters;
+	// (the sun's disc: 0.0093 its width over its distance)
+	float edge_texels = away_meters * 0.0093 * penumbra / max(texel_meters, 1e-6);
+
+	return clamp(0.75 + 0.5 * edge_texels, 0.75, 3.5);
+}
+
+// What of a read's four texels stands in the way: their depths' sum, and
+// how many
+vec2 near_shadow_blockers(vec4 depths, float depth)
+{
+	vec4 blocks = vec4(lessThan(depths, vec4(depth)));
+
+	return vec2(dot(blocks, depths), blocks.x + blocks.y + blocks.z + blocks.w);
+}
+
+// penumbra 0: shadow_lookup's, as it was; single: the 2 x 2. Else the
+// square from 0.75 to 3.5 texels by how far off what casts the shadow is
+// (the mean depth of the texels in the way), of 8 x 8 texels, 16 reads, at
+// the most; fewer where they are not needed:
+// - the 4 x 4 in the middle first (4 reads). Some of them in the way and
+//   the square no wider than they hold (the shadow of what stands near): done.
+// - none in the way, or all, and guess set (the settings'
+//   shadow_penumbra_quick): the four corners of the 8 x 8 looked at (4
+//   more), and if they say the same, lit or dark at once. A guess: a small
+//   shadow that lies only in the sides of the 8 x 8 between its corners is
+//   missed until it reaches them or the middle, and the light steps there
+//   (by a fifth of it at the worst; none at a straight edge)
+// - else all 16
+float near_shadow_soft(vec3 position, float texel_size, float penumbra, bool single, bool guess)
+{
+	if (single || penumbra <= 0.0)
+	{
+		return near_shadow_fixed(position, texel_size, single ? 1 : 2, single ? 0.5 : 1.5);
+	}
+	vec2 texels = position.xy / texel_size - 0.5;
+	vec2 corner = floor(texels);
+	// (where the point is among the 8 x 8, the first one's middle 0; and
+	// the corner the first read's four share)
+	vec2 point = vec2(3.0) + texels - corner;
+	vec2 first_corner = corner - 2.0;
+	vec4 gathered[16];
+	vec2 middle = vec2(0.0);
+	vec2 sides = vec2(0.0);
+	int first = 1;
+	int last = 2;
+	float half_width;
+
+	for (int row = 1; row <= 2; row++)
+	{
+		for (int column = 1; column <= 2; column++)
+		{
+			gathered[row * 4 + column] = textureGather(near_shadow_texture, (first_corner + 2.0 * vec2(float(column), float(row))) * texel_size);
+			middle += near_shadow_blockers(gathered[row * 4 + column], position.z);
+		}
+	}
+	bool mixed = middle.y > 0.5 && middle.y < 15.5;
+
+	half_width = mixed ? near_shadow_half_width(position.z, middle.x / middle.y, texel_size, penumbra) : 0.0;
+	if (!mixed || half_width > 1.5)
+	{
+		for (int row = 0; row < 4; row += 3)
+		{
+			for (int column = 0; column < 4; column += 3)
+			{
+				gathered[row * 4 + column] = textureGather(near_shadow_texture, (first_corner + 2.0 * vec2(float(column), float(row))) * texel_size);
+				sides += near_shadow_blockers(gathered[row * 4 + column], position.z);
+			}
+		}
+		if (guess && !mixed && middle.y < 0.5 && sides.y < 0.5)
+		{
+			return 1.0;
+		}
+		if (guess && !mixed && middle.y > 15.5 && sides.y > 15.5)
+		{
+			return 0.0;
+		}
+		for (int k = 0; k < 8; k++)
+		{
+			// (the two reads of each side between its corners)
+			int row = k < 4 ? (k < 2 ? 0 : 3) : 1 + (k & 1);
+			int column = k < 4 ? 1 + (k & 1) : (k < 6 ? 0 : 3);
+
+			gathered[row * 4 + column] = textureGather(near_shadow_texture, (first_corner + 2.0 * vec2(float(column), float(row))) * texel_size);
+			sides += near_shadow_blockers(gathered[row * 4 + column], position.z);
+		}
+		if (middle.y < 0.5 && sides.y < 0.5)
+		{
+			return 1.0;
+		}
+		if (middle.y < 0.5)
+		{
+			// (nothing in the way in the middle: by what is, round it)
+			half_width = near_shadow_half_width(position.z, sides.x / max(sides.y, 1.0), texel_size, penumbra);
+		}
+		else if (!mixed)
+		{
+			half_width = near_shadow_half_width(position.z, middle.x / middle.y, texel_size, penumbra);
+		}
+		first = 0;
+		last = 3;
+	}
+	float lit = 0.0;
+
+	for (int row = first; row <= last; row++)
+	{
+		vec2 weight_y = near_shadow_weights(point.y, half_width, float(2 * row));
+
+		for (int column = first; column <= last; column++)
+		{
+			lit += near_shadow_weighed(gathered[row * 4 + column], position.z, near_shadow_weights(point.x, half_width, float(2 * column)), weight_y);
 		}
 	}
 	return lit / (4.0 * half_width * half_width);
@@ -173,7 +264,7 @@ float sun_visibility_taps(vec4 far_clip, vec4 near_clip, bool single)
 	if (near_weight > 0.0)
 	{
 #ifdef NEAR_SHADOW_RAW
-		near_lit = near_shadow_soft(near_position, near_shadow_texel_size, shadow_quick.w, single);
+		near_lit = near_shadow_soft(near_position, near_shadow_texel_size, shadow_soft.x, single, shadow_soft.y > 0.5);
 #else
 		near_lit = single ? textureLod(near_shadow_texture, near_position, 0.0)
 			: shadow_lookup(near_shadow_texture, near_position, near_shadow_texel_size);
