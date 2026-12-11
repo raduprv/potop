@@ -1555,6 +1555,7 @@ static const ui_setting_t ui_settings[] = {
 	{ TAB_CLOUDS, "render", "cloud_thickness_meters", "Thickness", 50, 2000, 10, EFFECT_LIVE, "%.0f m", NULL, "Volumetric clouds only" },
 	{ TAB_CLOUDS, "render", "cloud_density", "Density", 0.1f, 5, 0.05f, EFFECT_LIVE, NULL, NULL, "Volumetric clouds only" },
 	{ TAB_CLOUDS, "render", "cloud_size", "Size", 0.5f, 4, 0.05f, EFFECT_LIVE, NULL, NULL, "Volumetric clouds: size of the billows" },
+	{ TAB_CLOUDS, "render", "cloud_field", "Clouds as a field", 0, 0, 0, EFFECT_LIVE, NULL, NULL, "Volumetric clouds from a map of how much cloud there is and the noise for their shapes: no cloud has a shape or a box of its own (off: each cloud its own shape)" },
 	{ TAB_CLOUDS, "render", "cloud_towers", "Towers", 0, 1, 0.01f, EFFECT_LIVE, NULL, NULL, "Volumetric clouds: how tall the thick parts grow" },
 	{ TAB_CLOUDS, "render", "cloud_base_darkness", "Dark bases", 0, 1, 0.01f, EFFECT_LIVE, NULL, NULL, "Volumetric clouds: how dark the bottoms of thick clouds get" },
 	{ TAB_CLOUDS, "render", "cloud_softness", "Softness", 0.01f, 0.5f, 0.01f, EFFECT_LIVE, NULL, NULL, NULL },

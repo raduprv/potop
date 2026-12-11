@@ -220,6 +220,7 @@ typedef struct
 	float cloud_density;
 	int32_t cloud_steps;
 	float cloud_size;             // the billows' size (1: a 1.4 km noise tile)
+	bool cloud_field;             // the volumetric clouds as a field (a map of how much cloud there is, the noise for their shapes), not as stamps each with a shape of its own
 	float cloud_towers;           // 0 a flat layer .. 1 towers up to the top of the layer where the cover is thick
 	float cloud_base_darkness;    // 0 .. 1: how much a thick layer darkens its bottom
 	int32_t cloud_dome_size;      // texels a side of the clouds' dome (0: from the screen's height)

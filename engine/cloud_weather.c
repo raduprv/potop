@@ -1025,6 +1025,69 @@ static int32_t make_map(uint16_t *map, const stamp_t *stamps, int32_t stamp_coun
 	return left_out;
 }
 
+// The clouds as a field (cloud_weather.h, field_texture): each stamp a soft
+// round patch as wide as it, full over its middle and falling away to its
+// rim; where several lie over a texel, the most of them. A cloud's top:
+// as high as its shape stands over its base (a blob's: its highest point;
+// a density shape's: half its width), lower towards its rim
+static void make_field(uint8_t *field, const stamp_t *stamps, int32_t stamp_count, const cloud_weather_t *weather, float thickness)
+{
+	float texel_meters = CLOUD_WEATHER_METERS / (float)CLOUD_FIELD_SIZE;
+
+	SDL_memset(field, 0, (size_t)CLOUD_FIELD_SIZE * CLOUD_FIELD_SIZE * 4);
+	for (int32_t s = 0; s < stamp_count; s++)
+	{
+		const stamp_t *stamp = &stamps[s];
+		float radius = stamp->width * 0.5f;
+		int32_t shape = (int32_t)stamp->shape;
+		float stands = stamp->kind == 0.0f && shape >= 0 && shape < CLOUD_ATLAS_COLUMNS * CLOUD_ATLAS_ROWS ? weather->shape_tops[shape] : 0.5f;
+		float foot = clamp_float(stamp->base / thickness, 0.0f, 0.9f);
+		float top = clamp_float((stamp->base + stands * stamp->width) / thickness, foot + 0.05f, 1.0f);
+		int32_t first_x = (int32_t)SDL_floorf((stamp->x - radius) / texel_meters);
+		int32_t last_x = (int32_t)SDL_ceilf((stamp->x + radius) / texel_meters);
+		int32_t first_z = (int32_t)SDL_floorf((stamp->z - radius) / texel_meters);
+		int32_t last_z = (int32_t)SDL_ceilf((stamp->z + radius) / texel_meters);
+
+		if (radius <= 0.0f)
+		{
+			continue;
+		}
+		for (int32_t j = first_z; j <= last_z; j++)
+		{
+			float dz = ((float)j + 0.5f) * texel_meters - stamp->z;
+			int32_t row = ((j % CLOUD_FIELD_SIZE) + CLOUD_FIELD_SIZE) % CLOUD_FIELD_SIZE;
+
+			for (int32_t i = first_x; i <= last_x; i++)
+			{
+				float dx = ((float)i + 0.5f) * texel_meters - stamp->x;
+				float inward = 1.0f - SDL_sqrtf(dx * dx + dz * dz) / radius;
+				int32_t column = ((i % CLOUD_FIELD_SIZE) + CLOUD_FIELD_SIZE) % CLOUD_FIELD_SIZE;
+				uint8_t *texel = &field[((size_t)row * CLOUD_FIELD_SIZE + (size_t)column) * 4];
+
+				if (inward <= 0.0f)
+				{
+					continue;
+				}
+				// (full over the inner half, a smooth fall to the rim)
+				float amount = clamp_float(inward * 2.0f, 0.0f, 1.0f);
+
+				amount = amount * amount * (3.0f - 2.0f * amount);
+				uint8_t cover = (uint8_t)SDL_lroundf(amount * 255.0f);
+				uint8_t top_here = (uint8_t)SDL_lroundf((foot + (top - foot) * (0.35f + 0.65f * amount)) * 255.0f);
+
+				// (the foot of the one that is most there)
+				if (cover > texel[0])
+				{
+					texel[0] = cover;
+					texel[2] = (uint8_t)SDL_lroundf(foot * 255.0f);
+				}
+				texel[1] = SDL_max(texel[1], top_here);
+				texel[3] = 255;
+			}
+		}
+	}
+}
+
 // ---------------------------------------------------------------------------
 
 bool cloud_weather_update(cloud_weather_t *weather, const render_settings_t *settings, const cloud_paint_t *paint, bool *rebuilt_out)
@@ -1060,6 +1123,15 @@ bool cloud_weather_update(cloud_weather_t *weather, const render_settings_t *set
 		weather->map_texture = gpu_create_texture(SDL_GPU_TEXTURETYPE_2D, SDL_GPU_TEXTUREFORMAT_R16G16B16A16_UNORM, CLOUD_WEATHER_MAP_SIZE,
 			2 * CLOUD_WEATHER_MAP_SIZE, 1, 1, SDL_GPU_TEXTUREUSAGE_SAMPLER);
 		if (weather->map_texture == NULL)
+		{
+			return false;
+		}
+	}
+	if (weather->field_texture == NULL)
+	{
+		weather->field_texture = gpu_create_texture(SDL_GPU_TEXTURETYPE_2D, SDL_GPU_TEXTUREFORMAT_R8G8B8A8_UNORM, CLOUD_FIELD_SIZE,
+			CLOUD_FIELD_SIZE, 1, 1, SDL_GPU_TEXTUREUSAGE_SAMPLER);
+		if (weather->field_texture == NULL)
 		{
 			return false;
 		}
@@ -1111,6 +1183,17 @@ bool cloud_weather_update(cloud_weather_t *weather, const render_settings_t *set
 		}
 		gpu_upload_texture(weather->map_texture, 0, 0, 0, 0, CLOUD_WEATHER_MAP_SIZE, 2 * CLOUD_WEATHER_MAP_SIZE, map,
 			sizeof(uint16_t) * 4 * CLOUD_WEATHER_MAP_SIZE * 2 * CLOUD_WEATHER_MAP_SIZE);
+		{
+			uint8_t *field = SDL_malloc((size_t)CLOUD_FIELD_SIZE * CLOUD_FIELD_SIZE * 4);
+
+			if (field != NULL)
+			{
+				make_field(field, stamps, weather->stamp_count, weather, SDL_max(settings->cloud_thickness_meters, 10.0f));
+				gpu_upload_texture(weather->field_texture, 0, 0, 0, 0, CLOUD_FIELD_SIZE, CLOUD_FIELD_SIZE, field,
+					(size_t)CLOUD_FIELD_SIZE * CLOUD_FIELD_SIZE * 4);
+				SDL_free(field);
+			}
+		}
 		SDL_memcpy(weather->made_for, wanted, sizeof(wanted));
 		weather->made_revision = revision;
 		weather->made = true;
@@ -1135,6 +1218,10 @@ void cloud_weather_destroy(cloud_weather_t *weather)
 		if (weather->map_texture != NULL)
 		{
 			gpu_release_texture(weather->map_texture);
+		}
+		if (weather->field_texture != NULL)
+		{
+			gpu_release_texture(weather->field_texture);
 		}
 		if (weather->density_atlas_texture != NULL)
 		{

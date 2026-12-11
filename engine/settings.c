@@ -150,6 +150,7 @@ static const setting_field_t setting_fields[] =
 	FIELD("render", "cloud_steps", SETTING_INT, render.cloud_steps),
 	FIELD("render", "cloud_size", SETTING_FLOAT, render.cloud_size),
 	FIELD("render", "cloud_towers", SETTING_FLOAT, render.cloud_towers),
+	FIELD("render", "cloud_field", SETTING_BOOL, render.cloud_field),
 	FIELD("render", "cloud_base_darkness", SETTING_FLOAT, render.cloud_base_darkness),
 	FIELD("render", "cloud_dome_size", SETTING_INT, render.cloud_dome_size),
 	FIELD("render", "cloud_refresh_seconds", SETTING_FLOAT, render.cloud_refresh_seconds),

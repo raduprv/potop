@@ -37,6 +37,9 @@
 // terrain_renderer_cloud_uniforms), and its patches a side
 #define CLOUD_WEATHER_METERS 25000.0f
 #define CLOUD_WEATHER_MAP_SIZE 512
+// The clouds as a field (render.cloud_field): the same sky, CLOUD_FIELD_SIZE
+// texels a side, repeating; see field_texture
+#define CLOUD_FIELD_SIZE 1024
 // Each shape's distance field: texels across, up, and how far up it
 // reaches (of its width); the atlas holds the shapes in a grid of
 // CLOUD_ATLAS_COLUMNS x CLOUD_ATLAS_ROWS (x, z)
@@ -75,6 +78,12 @@ typedef struct
 	cloud_density_shape_t density_shapes[CLOUD_DENSITY_SHAPES_MAX];
 	int32_t density_shape_count;
 	SDL_GPUTexture *map_texture;
+	// The clouds as a field: for each patch of the sky how much cloud
+	// there is (r: 0 none .. 1 the middle of one), how high its top (g) and
+	// its foot (b) stand in the layer (shares of its thickness). The same
+	// stamps, each a soft round patch: no shapes, no boxes; the shader's
+	// noise makes the clouds out of it (clouds_dome.glsl, field_density)
+	SDL_GPUTexture *field_texture;
 	SDL_GPUBuffer *stamp_buffer;
 	uint32_t stamp_capacity;
 	int32_t stamp_count;

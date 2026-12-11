@@ -779,6 +779,7 @@ SDL_GPURenderPass *clouds_draw(clouds_t *clouds, SDL_GPUTexture *color_texture, 
 	// (in turns: three frames' passes may be owed at each of theirs)
 	bool work_turn = work != CLOUDS_WORK_NOT_NOW;
 	bool in_parts = work != CLOUDS_WORK_EVERY_FRAME;
+	bool field = settings->cloud_field;
 	int most_passes = in_parts ? 3 * DOME_MAXIMUM_PASSES : DOME_MAXIMUM_PASSES;
 	struct
 	{
@@ -841,6 +842,15 @@ SDL_GPURenderPass *clouds_draw(clouds_t *clouds, SDL_GPUTexture *color_texture, 
 		}
 	}
 
+	// (the clouds as a field or as stamps, switched: the dome and the
+	// shadows anew)
+	if (clouds->field != field)
+	{
+		clouds->field = field;
+		clouds->dome_valid = false;
+		clouds->shadow_rows_made = 0;
+		shadows_due = true;
+	}
 	read_shadow(clouds);
 	uniforms.base_height = SDL_max(settings->cloud_height_meters, CLOUD_MINIMUM_HEIGHT_METERS);
 	uniforms.thickness = SDL_max(settings->cloud_thickness_meters, 10.0f);
@@ -856,7 +866,7 @@ SDL_GPURenderPass *clouds_draw(clouds_t *clouds, SDL_GPUTexture *color_texture, 
 	// lumpy upwards as across
 	uniforms.vertical_factors[0] = uniforms.shape_scale;
 	uniforms.vertical_factors[1] = uniforms.detail_scale;
-	uniforms.vertical_factors[2] = 0.0f;
+	uniforms.vertical_factors[2] = field ? 1.0f : 0.0f;
 	uniforms.vertical_factors[3] = 0.0f;
 	uniforms.look[0] = clamp_float(settings->cloud_towers, 0.0f, 1.0f);
 	uniforms.look[1] = clamp_float(settings->cloud_base_darkness, 0.0f, 1.0f);
@@ -883,7 +893,8 @@ SDL_GPURenderPass *clouds_draw(clouds_t *clouds, SDL_GPUTexture *color_texture, 
 			{ variation_texture, gpu.linear_repeat },
 			{ clouds->shape_texture, gpu.linear_repeat },
 			{ clouds->detail_texture, gpu.linear_repeat },
-			{ clouds->weather.map_texture, gpu.nearest_clamp },
+			// (the stamps' map, or the field in its place: clouds_dome.glsl)
+			{ field ? clouds->weather.field_texture : clouds->weather.map_texture, field ? gpu.linear_repeat : gpu.nearest_clamp },
 			{ clouds->weather.atlas_texture, gpu.linear_clamp },
 			{ clouds->weather.density_atlas_texture, gpu.linear_clamp },
 			{ clouds->flock_texture, gpu.linear_repeat },
@@ -939,7 +950,8 @@ SDL_GPURenderPass *clouds_draw(clouds_t *clouds, SDL_GPUTexture *color_texture, 
 			{ variation_texture, gpu.linear_repeat },
 			{ clouds->shape_texture, gpu.linear_repeat },
 			{ clouds->detail_texture, gpu.linear_repeat },
-			{ clouds->weather.map_texture, gpu.nearest_clamp },
+			// (the stamps' map, or the field in its place: clouds_dome.glsl)
+			{ field ? clouds->weather.field_texture : clouds->weather.map_texture, field ? gpu.linear_repeat : gpu.nearest_clamp },
 			{ clouds->weather.atlas_texture, gpu.linear_clamp },
 			{ clouds->weather.density_atlas_texture, gpu.linear_clamp },
 			{ clouds->flock_texture, gpu.linear_repeat },

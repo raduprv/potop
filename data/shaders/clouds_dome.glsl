@@ -238,6 +238,54 @@ float inside_clouds(vec2 on_sheet, float height_meters, out float width_out, out
 	return inside;
 }
 
+// The clouds as a field (render.cloud_field; vertical_factors.z 1): no
+// stamps, no shapes, no boxes. stamp_map is then the field (cloud_weather.h,
+// field_texture, filtered and repeating): how much cloud there is over a
+// patch of the sky, how high its top and its foot. The clouds themselves
+// are the shape noise where it stands above a threshold that the field
+// lowers: none where there is no cloud, most of the noise in the middle
+// of one, and between, the noise's own lumps for an outline. Up a cloud:
+// round at the bottom, thinning to the top. The fine noise frays the edge.
+// Every step costs the same, whatever the sky holds
+#define FIELD_EDGE 3.0
+#define FIELD_LIGHT_EDGE 1.5
+float field_density(vec2 on_sheet, float height_meters, bool detailed, float edge_meters)
+{
+	vec4 field = textureLod(stamp_map, on_sheet * (1.0 / WEATHER_METERS), 0.0);
+
+	if (field.r <= 0.004)
+	{
+		return 0.0;
+	}
+	float foot = field.b * thickness;
+	float tall = max(field.g * thickness - foot, 0.03 * thickness);
+	float height = (height_meters - foot) / tall;
+
+	if (height <= 0.0 || height >= 1.0)
+	{
+		return 0.0;
+	}
+	float profile = smoothstep(0.0, 0.12, height) * (1.0 - smoothstep(0.45, 1.0, height));
+	float amount = field.r * profile;
+	vec3 place = vec3(on_sheet.x, height_meters, on_sheet.y);
+	vec4 shape = textureLod(shape_texture, place * shape_scale, 0.0);
+	float billows = shape.g * 0.625 + shape.b * 0.25 + shape.a * 0.125;
+	// (the broad noise swollen by the cells': heaped lumps)
+	float lumps = clamp(remap(shape.r, billows - 1.0, 1.0, 0.0, 1.0), 0.0, 1.0);
+	float cloud = clamp(remap(lumps, 1.0 - amount, 1.0, 0.0, 1.0) * (edge_meters > EDGE_METERS ? FIELD_LIGHT_EDGE : FIELD_EDGE), 0.0, 1.0);
+
+	if (detailed && cloud > 0.0 && cloud < 1.0)
+	{
+		vec3 detail = textureLod(detail_texture, place * detail_scale + vec3(0.0, sky_time_seconds * 0.002, 0.0), 0.0).rgb;
+		float fine = detail.r * 0.625 + detail.g * 0.25 + detail.b * 0.125;
+		// Wispy at the bottom, billowing at the top
+		float erosion = mix(fine, 1.0 - fine, clamp(height * 4.0, 0.0, 1.0));
+
+		cloud = clamp(remap(cloud, erosion * 0.35, 1.0, 0.0, 1.0), 0.0, 1.0);
+	}
+	return cloud;
+}
+
 // Cloud density at a point (0 outside the layer); detail: the fine noise
 // too. The clouds' shapes come from the cloud map; the billows noise
 // pushes their surfaces in and out (by a share of each cloud's width) into
@@ -252,6 +300,11 @@ float density_on_sheet(vec2 on_sheet, float height_meters, bool detailed, float 
 	float real_density;
 	float density_scale;
 	float presence;
+
+	if (vertical_factors.z > 0.5)
+	{
+		return field_density(on_sheet, height_meters, detailed, edge_meters);
+	}
 	float inside = inside_clouds(on_sheet, height_meters, width, local, real_density, density_scale, presence);
 	float billow_meters = clamp(width * BILLOW_SHARE, 15.0, BILLOW_MAXIMUM_METERS);
 
