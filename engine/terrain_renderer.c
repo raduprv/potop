@@ -1160,7 +1160,7 @@ static bool upload_baked_whole(terrain_renderer_t *renderer, terrain_t *terrain,
 					0.03f * (float)TERRAIN_HEIGHT_UNITS_PER_METER, (float)water->depth[index]) * 255.0f + 0.5f);
 			}
 		}
-		// (each chunk's wettest texel: terrain_renderer_wet_near)
+		// (each chunk's wettest texel: terrain_renderer_wet_seen)
 		for (int32_t chunk_x = 0; renderer->chunk_wetness_most != NULL && chunk_x < terrain->chunks_per_side; chunk_x++)
 		{
 			uint8_t most = 0;
