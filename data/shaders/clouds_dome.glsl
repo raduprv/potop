@@ -247,8 +247,13 @@ float inside_clouds(vec2 on_sheet, float height_meters, out float width_out, out
 // of one, and between, the noise's own lumps for an outline. Up a cloud:
 // round at the bottom, thinning to the top. The fine noise frays the edge.
 // Every step costs the same, whatever the sky holds
-#define FIELD_EDGE 3.0
-#define FIELD_LIGHT_EDGE 1.5
+#define FIELD_EDGE 4.0
+#define FIELD_LIGHT_EDGE 2.0
+// The noise's level a cloud's middle is cut at (the lumps' values lie
+// between a third and one, two thirds on average): lower, a cloud's
+// middle is all cloud, a smooth lens; higher, the noise's hollows cut
+// into it, heaps and gaps
+#define FIELD_FULL_LEVEL 0.58
 float field_density(vec2 on_sheet, float height_meters, bool detailed, float edge_meters)
 {
 	vec4 field = textureLod(stamp_map, on_sheet * (1.0 / WEATHER_METERS), 0.0);
@@ -272,7 +277,7 @@ float field_density(vec2 on_sheet, float height_meters, bool detailed, float edg
 	float billows = shape.g * 0.625 + shape.b * 0.25 + shape.a * 0.125;
 	// (the broad noise swollen by the cells': heaped lumps)
 	float lumps = clamp(remap(shape.r, billows - 1.0, 1.0, 0.0, 1.0), 0.0, 1.0);
-	float cloud = clamp(remap(lumps, 1.0 - amount, 1.0, 0.0, 1.0) * (edge_meters > EDGE_METERS ? FIELD_LIGHT_EDGE : FIELD_EDGE), 0.0, 1.0);
+	float cloud = clamp(remap(lumps, mix(1.0, FIELD_FULL_LEVEL, amount), 1.0, 0.0, 1.0) * (edge_meters > EDGE_METERS ? FIELD_LIGHT_EDGE : FIELD_EDGE), 0.0, 1.0);
 
 	if (detailed && cloud > 0.0 && cloud < 1.0)
 	{

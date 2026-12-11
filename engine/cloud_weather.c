@@ -1029,12 +1029,22 @@ static int32_t make_map(uint16_t *map, const stamp_t *stamps, int32_t stamp_coun
 // round patch as wide as it, full over its middle and falling away to its
 // rim; where several lie over a texel, the most of them. A cloud's top:
 // as high as its shape stands over its base (a blob's: its highest point;
-// a density shape's: half its width), lower towards its rim
+// a density shape's: half its width), lower towards its rim. Its foot:
+// where several lie over a texel, theirs weighed by how much each is
+// there, so it goes smoothly from one cloud's to the next's (the foot of
+// the one most there jumped where two were as much there, and the clouds
+// stood cut by an upright wall along that line)
 static void make_field(uint8_t *field, const stamp_t *stamps, int32_t stamp_count, const cloud_weather_t *weather, float thickness)
 {
 	float texel_meters = CLOUD_WEATHER_METERS / (float)CLOUD_FIELD_SIZE;
+	// (for each texel: the amounts' sum, and the feet's weighed by them)
+	float *weighed = SDL_calloc((size_t)CLOUD_FIELD_SIZE * CLOUD_FIELD_SIZE * 2, sizeof(float));
 
 	SDL_memset(field, 0, (size_t)CLOUD_FIELD_SIZE * CLOUD_FIELD_SIZE * 4);
+	if (weighed == NULL)
+	{
+		return;
+	}
 	for (int32_t s = 0; s < stamp_count; s++)
 	{
 		const stamp_t *stamp = &stamps[s];
@@ -1075,17 +1085,24 @@ static void make_field(uint8_t *field, const stamp_t *stamps, int32_t stamp_coun
 				uint8_t cover = (uint8_t)SDL_lroundf(amount * 255.0f);
 				uint8_t top_here = (uint8_t)SDL_lroundf((foot + (top - foot) * (0.35f + 0.65f * amount)) * 255.0f);
 
-				// (the foot of the one that is most there)
-				if (cover > texel[0])
-				{
-					texel[0] = cover;
-					texel[2] = (uint8_t)SDL_lroundf(foot * 255.0f);
-				}
+				float *sums = &weighed[((size_t)row * CLOUD_FIELD_SIZE + (size_t)column) * 2];
+
+				texel[0] = SDL_max(texel[0], cover);
 				texel[1] = SDL_max(texel[1], top_here);
 				texel[3] = 255;
+				sums[0] += amount;
+				sums[1] += amount * foot;
 			}
 		}
 	}
+	for (size_t t = 0; t < (size_t)CLOUD_FIELD_SIZE * CLOUD_FIELD_SIZE; t++)
+	{
+		if (weighed[2 * t] > 0.0f)
+		{
+			field[4 * t + 2] = (uint8_t)SDL_lroundf(clamp_float(weighed[2 * t + 1] / weighed[2 * t], 0.0f, 1.0f) * 255.0f);
+		}
+	}
+	SDL_free(weighed);
 }
 
 // ---------------------------------------------------------------------------
