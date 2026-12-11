@@ -19,7 +19,7 @@ layout(std140, set = UNIFORM_SET, binding = 1) uniform volume_block
 	float detail_scale;     // 1 / meters of the detail noise's tile
 	float maximum_distance; // meters
 	float frame;            // changes every frame: jitter
-	vec4 vertical_factors;  // x: 1 / meters of the shape noise's tile upwards (whatever the clouds' size), y: the detail's; z: 1 the clouds as a field (render.cloud_field)
+	vec4 vertical_factors;  // x: 1 / meters of the shape noise's tile upwards (whatever the clouds' size), y: the detail's; z: 1 the clouds as a field (render.cloud_field), w: its debug bits (render.cloud_field_debug)
 	vec4 dome;              // x: texels a side; y: the refreshed texels' spacing (1 or 4); z: this frame's Bayer rank; w: 1: coarse (spacing 2, a march for four texels)
 	vec4 refresh;           // x: the weight of a new march against what the texel held; y: how many times the texels have been marched (jitter sequence)
 	vec4 look;              // y: how dark the bases get (0..1), z: 1: the dome holds the upper half only (see dome_coordinates), w: the clouds' size

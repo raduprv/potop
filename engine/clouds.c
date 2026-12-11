@@ -844,9 +844,10 @@ SDL_GPURenderPass *clouds_draw(clouds_t *clouds, SDL_GPUTexture *color_texture, 
 
 	// (the clouds as a field or as stamps, switched: the dome and the
 	// shadows anew)
-	if (clouds->field != field)
+	if (clouds->field != field || clouds->field_debug != settings->cloud_field_debug)
 	{
 		clouds->field = field;
+		clouds->field_debug = settings->cloud_field_debug;
 		clouds->dome_valid = false;
 		clouds->shadow_rows_made = 0;
 		shadows_due = true;
@@ -867,7 +868,7 @@ SDL_GPURenderPass *clouds_draw(clouds_t *clouds, SDL_GPUTexture *color_texture, 
 	uniforms.vertical_factors[0] = uniforms.shape_scale;
 	uniforms.vertical_factors[1] = uniforms.detail_scale;
 	uniforms.vertical_factors[2] = field ? 1.0f : 0.0f;
-	uniforms.vertical_factors[3] = 0.0f;
+	uniforms.vertical_factors[3] = field ? (float)settings->cloud_field_debug : 0.0f;
 	uniforms.look[0] = clamp_float(settings->cloud_towers, 0.0f, 1.0f);
 	uniforms.look[1] = clamp_float(settings->cloud_base_darkness, 0.0f, 1.0f);
 	uniforms.look[2] = clouds->dome_half ? 1.0f : 0.0f;

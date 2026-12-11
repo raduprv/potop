@@ -265,6 +265,23 @@ float field_density(vec2 on_sheet, float height_meters, bool detailed, float edg
 	{
 		return 0.0;
 	}
+	// (render.cloud_field_debug, to tell what makes a shape: 1 no sheets, 2
+	// no heaps, 4 no noise (the field's own shapes), 8 no fine noise, 16
+	// every heap as tall as the layer)
+	int field_debug = int(vertical_factors.w + 0.5);
+
+	if ((field_debug & 1) != 0)
+	{
+		field.b = 0.0;
+	}
+	if ((field_debug & 2) != 0)
+	{
+		field.r = 0.0;
+	}
+	if ((field_debug & 16) != 0)
+	{
+		field.g = 1.0;
+	}
 	float up = height_meters / thickness;
 	// How much cloud there is at this height, and how far up its cloud the
 	// point is (0 its foot .. 1 its top): the heap's or the sheet's,
@@ -290,9 +307,14 @@ float field_density(vec2 on_sheet, float height_meters, bool detailed, float edg
 	float billows = shape.g * 0.625 + shape.b * 0.25 + shape.a * 0.125;
 	// (the broad noise swollen by the cells': heaped lumps)
 	float lumps = clamp(remap(shape.r, billows - 1.0, 1.0, 0.0, 1.0), 0.0, 1.0);
+
+	if ((field_debug & 4) != 0)
+	{
+		lumps = 0.75;
+	}
 	float cloud = clamp(remap(lumps, mix(1.0, FIELD_FULL_LEVEL, amount), 1.0, 0.0, 1.0) * (edge_meters > EDGE_METERS ? FIELD_LIGHT_EDGE : FIELD_EDGE), 0.0, 1.0);
 
-	if (detailed && cloud > 0.0 && cloud < 1.0)
+	if (detailed && cloud > 0.0 && cloud < 1.0 && (field_debug & 8) == 0)
 	{
 		vec3 detail = textureLod(detail_texture, place * detail_scale + vec3(0.0, sky_time_seconds * 0.002, 0.0), 0.0).rgb;
 		float fine = detail.r * 0.625 + detail.g * 0.25 + detail.b * 0.125;

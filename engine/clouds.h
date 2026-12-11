@@ -50,6 +50,7 @@ typedef struct
 	uint64_t shadow_ticks;               // when it was last made (ns)
 	bool shadow_ready;
 	bool field;                          // drawn as a field now (render.cloud_field), not as stamps
+	int32_t field_debug;                 // with these debug bits (render.cloud_field_debug)
 	uint32_t shadow_rows_made;           // of the shadow map being made in parts: its rows done (0: none under way)
 	// The shadow map read back for the CPU (clouds_sun_through): sent for
 	// when it is made, read a few frames on (the frame's own command buffer
