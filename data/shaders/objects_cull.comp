@@ -434,7 +434,8 @@ bool visible(uint slot, out uint model, out float fade, out bool impostor, out u
 					seen += pixels < lod_pixels[k] ? 1u : 0u;
 				}
 				level = max(level, seen);
-				if (level < 3u)
+				// (lod.y 0: no fade, the next level all at once)
+				if (level < 3u && lod.y > 0.0)
 				{
 					// Where the next level starts (meters), and how far before it
 					float next = height * lod.x / max(lod_pixels[level], 1.0);

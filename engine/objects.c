@@ -5625,8 +5625,8 @@ static void cull_pass(objects_t *objects, pass_t pass, const frustum_t *frustum,
 	// at least level 1 (the finest branches' shadows are lost in the
 	// leaves'), the far one at level 2
 	uniforms.lod[0] = objects->lod_enabled ? objects->lod_factor : 0.0f;
-	// (objects.lod_fade off: the next level all at once, at its distance)
-	uniforms.lod[1] = objects->lod_fade ? LOD_FADE_FRACTION : 1e-6f;
+	// (objects.lod_fade off, 0: the next level all at once, at its distance)
+	uniforms.lod[1] = objects->lod_fade ? LOD_FADE_FRACTION : 0.0f;
 	uniforms.lod[2] = !objects->lod_enabled ? 0.0f : (pass == PASS_FAR_SHADOW ? 2.0f : (pass_kind(pass) == PASS_NEAR_SHADOW ? 1.0f : 0.0f));
 	uniforms.lod[3] = SDL_clamp(objects->lod_foliage_kept, 0.05f, 1.0f);
 	for (int k = 0; k < 3; k++)
@@ -6423,6 +6423,11 @@ static int draw_models(const objects_t *objects, SDL_GPURenderPass *pass, bool a
 	// for all of them (the tests below tell the same, by the model)
 	const uint8_t *classes = objects->draw_class_capacity >= objects->draw_count ? objects->draw_classes : NULL;
 	uint8_t wanted_class = draw_class(objects->prepared_pass == PASS_CAMERA, alpha_pass, plants, kind);
+	// Whether what the next level of detail leaves out fades before it
+	// (objects.lod_fade): only then has a level what to tell its shaders
+	// (draw_drop_levels), and its own draw; without, a material's levels
+	// are all the same to them and go in one call
+	bool fading_levels = objects->lod_enabled && objects->lod_fade;
 
 	for (int n = ordered ? 0 : first_draw; n < objects->draw_count; n++)
 	{
@@ -6480,7 +6485,7 @@ static int draw_models(const objects_t *objects, SDL_GPURenderPass *pass, bool a
 		if (plants && objects->prepared_pass == PASS_CAMERA)
 		{
 			// plant.vert's block and plant.frag's
-			push_plant_uniforms(objects, objects->draw_models[d], material, true, objects->lod_enabled ? objects->draw_drop_levels[d] : 0.0f);
+			push_plant_uniforms(objects, objects->draw_models[d], material, true, fading_levels ? objects->draw_drop_levels[d] : 0.0f);
 			// (the next object's draw pushes its own again)
 			material_uniforms.pbr = -1;
 		}
@@ -6528,7 +6533,7 @@ static int draw_models(const objects_t *objects, SDL_GPURenderPass *pass, bool a
 			// The wind (object.vert): this model's, for this material
 			float wind_uniforms[16];
 
-			wind_block(objects, objects->draw_models[d], material, objects->lod_enabled ? objects->draw_drop_levels[d] : 0.0f,
+			wind_block(objects, objects->draw_models[d], material, fading_levels ? objects->draw_drop_levels[d] : 0.0f,
 				building_detail(kind, model) ? 1.0f : (material->fruit ? 2.0f : 0.0f), wind_uniforms);
 			SDL_PushGPUVertexUniformData(gpu.command_buffer, 1, wind_uniforms, sizeof(wind_uniforms));
 		}
@@ -6572,7 +6577,7 @@ static int draw_models(const objects_t *objects, SDL_GPURenderPass *pass, bool a
 			int next = ordered ? objects->draw_order[n + run] : n + run;
 
 			if (next != d + run || objects->draw_models[next] != objects->draw_models[d] || objects->draw_materials[next] != objects->draw_materials[d]
-				|| (objects->prepared_pass == PASS_CAMERA && objects->lod_enabled
+				|| (objects->prepared_pass == PASS_CAMERA && fading_levels
 					&& (objects->draw_drop_levels[d] != 0.0f || objects->draw_drop_levels[next] != 0.0f)))
 			{
 				break;
