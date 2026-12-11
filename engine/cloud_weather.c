@@ -773,7 +773,13 @@ static int32_t place_stamps(const cloud_weather_t *weather, const render_setting
 	float size = SDL_sqrtf(clamp_float(settings->cloud_size, 0.25f, 8.0f));
 	float thickness = SDL_max(settings->cloud_thickness_meters, 10.0f);
 	float wind = degrees_to_radians(settings->wind_direction_degrees);
-	int32_t per_cell = overcast ? 3 : 1;
+	// A cell has a cloud, or not, by the coverage: to half of it. From there
+	// to 0.9 the sky fills by degrees: a second and a third cloud in a cell,
+	// each by its own chance, and more and more of them the overcast's
+	// sheets, wider as they come, so that 0.9 (three sheets a cell, all of
+	// them) is the last step of it and not a leap. (Where the sky is
+	// painted, by the coverage there: any cell may fill.)
+	int32_t per_cell = overcast || paint != NULL || coverage > 0.5f ? 3 : 1;
 	stamp_t *stamps = SDL_malloc(sizeof(stamp_t) * (size_t)(cells * cells * per_cell));
 	int32_t count = 0;
 
@@ -797,6 +803,9 @@ static int32_t place_stamps(const cloud_weather_t *weather, const render_setting
 				float more = painted(paint, CLOUD_PAINT_COVERAGE, x, z) * 2.0f;
 				float chance = clamp_float(SDL_min(coverage * more, 1.0f) * 1.5f + (cluster - 0.5f) * 1.2f * SDL_min(more, 1.0f), 0.0f, 1.0f)
 					* clamp_float(more * 4.0f, 0.0f, 1.0f);
+				// (how far the sky here is on its way from half covered to
+				// overcast, 0..1)
+				float filling = clamp_float((SDL_min(coverage * more, 1.0f) - 0.5f) / 0.4f, 0.0f, 1.0f);
 				float towers = clamp_float(settings->cloud_towers + (painted(paint, CLOUD_PAINT_KIND, x, z) - 0.5f) * 2.0f, 0.0f, 1.0f);
 				float heavier = SDL_powf(4.0f, (painted(paint, CLOUD_PAINT_DENSITY, x, z) - 0.5f) * 2.0f);
 				family_t family;
@@ -805,11 +814,27 @@ static int32_t place_stamps(const cloud_weather_t *weather, const render_setting
 				int32_t shape;
 				stamp_t *stamp;
 
+				if (k == 1)
+				{
+					// (the second: from half the coverage, sure by three quarters or so)
+					chance = clamp_float(filling * (1.5f + (cluster - 0.5f) * 1.2f * SDL_min(more, 1.0f)), 0.0f, 1.0f) * clamp_float(more * 4.0f, 0.0f, 1.0f);
+				}
+				else if (k == 2)
+				{
+					// (the third: from 0.65, sure near 0.9)
+					chance = clamp_float(clamp_float((filling - 0.375f) / 0.625f, 0.0f, 1.0f) * (1.2f + (cluster - 0.5f) * 1.2f * SDL_min(more, 1.0f)), 0.0f, 1.0f)
+						* clamp_float(more * 4.0f, 0.0f, 1.0f);
+				}
 				if (!overcast && random_unit(&random) >= chance)
 				{
 					continue;
 				}
 				family = overcast ? FAMILY_STRATUS : pick_family(towers, &random);
+				// (a sheet in its stead: few at first, nearly all by 0.9)
+				if (!overcast && filling > 0.0f && random_unit(&random) < filling * filling)
+				{
+					family = FAMILY_STRATUS;
+				}
 				shape = (int32_t)family * SHAPES_PER_FAMILY + (int32_t)(random_unit(&random) * SHAPES_PER_FAMILY) % SHAPES_PER_FAMILY;
 				width = cell_meters * random_range(&random, 0.6f, 1.0f) * size;
 				if (family != FAMILY_STRATUS && weather->density_shape_count > 0)
@@ -869,7 +894,9 @@ static int32_t place_stamps(const cloud_weather_t *weather, const render_setting
 				}
 				else if (family == FAMILY_STRATUS)
 				{
-					width = cell_meters * random_range(&random, 1.6f, 2.4f) * size;
+					// (the overcast's: half as wide where the sky begins to
+					// fill, growing to it)
+					width = cell_meters * random_range(&random, 1.6f, 2.4f) * size * (overcast ? 1.0f : 0.5f + 0.5f * filling);
 				}
 				// No taller than the layer
 				width = SDL_min(width, thickness / SDL_max(weather->shape_tops[shape], 0.05f));
