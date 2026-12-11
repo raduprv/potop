@@ -162,7 +162,7 @@ layout(std140, set = UNIFORM_SET, binding = 0) uniform cull_block
 	vec4 lod;
 	vec4 lod_pixels;               // a model's height on screen (pixels) below which it is drawn at levels 1, 2, 3; w: a prop's levels' error (pixels, objects.prop_lod_pixels)
 	vec4 debug;                    // x: 1 the camera's pass keeps the boxes it hid (occlusion_buffer); y: impostor_factor for the plants' (their pictures larger); z: the far shadow map's plants as impostors from z - 1 meters on (0: none)
-	                               // (debug.w: the least height, m, a model's level of detail is judged by; objects.lod_full_detail_meters)
+	vec4 least;                    // x: no impostor nearer than this (m; objects.impostor_least_meters); y: the least height (m) a model's level of detail is judged by (objects.lod_full_detail_meters)
 	ivec4 work;                    // x: the objects looked at, y: the ranges, z: where the strays start in the order, w: where the ranges start in cell_words
 	ivec4 water;                   // x: where the cells' dry bits start in cell_words, y: 1 if they are there (the camera's pass); z: 1 the far map leaves out the plants
 	ivec4 hiz_levels[16];          // the pyramid's levels (hiz_level_table): where each starts in hiz_depths, its width, its height
@@ -380,7 +380,8 @@ bool visible(uint slot, out uint model, out float fade, out bool impostor, out u
 			// (a plant's impostor: its look below 0, objects.c's tables)
 			float factor = models[MODEL_WORDS * model + 4u].w < 0.0 ? debug.y : impostor_factor;
 
-			impostor = impostor_radius > 0.0 && impostor_radius * factor < distance;
+			// (and none nearer than least_impostor_meters, however small)
+			impostor = impostor_radius > 0.0 && impostor_radius * factor < distance && distance >= least.x;
 		}
 	}
 	// The far shadow map: a plant as its impostor (its picture from the
@@ -422,10 +423,10 @@ bool visible(uint slot, out uint model, out float fade, out bool impostor, out u
 			}
 			else
 			{
-				// (judged as no lower than debug.w: what is small goes through
+				// (judged as no lower than least.y: what is small goes through
 				// its levels no nearer than that one would, not all of them
 				// a few steps from the eye)
-				float height = max(levels.y * placement.w, debug.w);
+				float height = max(levels.y * placement.w, least.y);
 				float pixels = height * lod.x / distance;
 
 				for (int k = 0; k < 3; k++)

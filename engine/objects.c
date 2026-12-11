@@ -742,6 +742,7 @@ bool objects_create(objects_t *objects, const terrain_t *terrain, const settings
 	objects->lod_distance_scale = settings->objects.lod_distance_scale;
 	objects->lod_foliage_kept = settings->objects.lod_foliage_kept;
 	objects->lod_fade = settings->objects.lod_fade;
+	objects->impostor_least_meters = settings->objects.impostor_least_meters;
 	objects->lod_full_detail_meters = settings->objects.lod_full_detail_meters;
 	objects->prop_lod_pixels = settings->objects.prop_lod_pixels;
 	if (objects->impostor_pipeline != NULL)
@@ -3678,12 +3679,13 @@ typedef struct
 	float lod[4];
 	float lod_pixels[4];
 	float debug[4];                    // x: 1 the camera's culling keeps the boxes it hid (objects_t.occlusion_shown); y: impostor_factor for the plants'; z: the far shadow map's plants as impostors from z - 1 meters on
+	float least[4];                    // x: no impostor nearer than this (m); y: the least height (m) a level of detail is judged by
 	int32_t work[4];                   // objects to look at (the ranges' total), the ranges, where the strays start in the order, where the ranges start in the cells' buffer (words)
 	int32_t water[4];                  // where the cells' dry bits start in the cells' buffer (words), 1 if they are there
 	int32_t hiz_levels[HIZ_MAX_LEVELS][4]; // the pyramid's levels (hiz_level_table)
 } cull_uniforms_t;
 
-SDL_COMPILE_TIME_ASSERT(cull_uniforms_size, sizeof(cull_uniforms_t) == 320 + 16 * HIZ_MAX_LEVELS);
+SDL_COMPILE_TIME_ASSERT(cull_uniforms_size, sizeof(cull_uniforms_t) == 336 + 16 * HIZ_MAX_LEVELS);
 
 // Levels of detail (objects_cull.comp): each model's objects counted per
 // level, its impostors after; a model's four vec4s in the model table
@@ -5638,8 +5640,10 @@ static void cull_pass(objects_t *objects, pass_t pass, const frustum_t *frustum,
 	// come as far apart as a taller one's
 	if (pass == PASS_CAMERA && objects->lod_enabled && objects->lod_factor > 0.0f && objects->lod_full_detail_meters > 0.0f)
 	{
-		uniforms.debug[3] = objects->lod_full_detail_meters * uniforms.lod_pixels[0] / objects->lod_factor;
+		uniforms.least[1] = objects->lod_full_detail_meters * uniforms.lod_pixels[0] / objects->lod_factor;
 	}
+	// (objects.impostor_least_meters: however small, a mesh up to there)
+	uniforms.least[0] = SDL_max(objects->impostor_least_meters, 0.0f);
 	if (pass == PASS_CAMERA && objects->occlusion->ready && !objects->no_terrain_occlusion)
 	{
 		// The matrix the pyramid was made with (last frame's camera), as

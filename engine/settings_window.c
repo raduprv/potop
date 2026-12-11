@@ -519,6 +519,8 @@ static const ui_setting_t ui_settings[] = {
 		"What a tree's or a bush's next level of detail leaves out goes little by little before it; off: all at once, one change a level", false },
 	{ TAB_DEBUG, "objects", "lod_full_detail_meters", "Full detail at least to", 0, 100, 1, EFFECT_LIVE, "%.0f m", NULL,
 		"Nothing, however small, leaves its full detail nearer than this; its coarser levels follow 2.5 and 6 times as far (0: by its size on screen alone)", false },
+	{ TAB_DEBUG, "objects", "impostor_least_meters", "No pictures nearer than", 0, 200, 1, EFFECT_LIVE, "%.0f m", NULL,
+		"Nothing, however small, is drawn as its picture (impostor) nearer than this (0: by its size on screen alone)", false },
 	{ TAB_DEBUG, "render", "leaf_shadow_quick", "Leaves' shadow quick", 0, 0, 0, EFFECT_LIVE, NULL, NULL,
 		"The shadows on the leaves by one comparison of the far shadow map, not four (cheaper, their edges a little coarser; the bark's as before; off: four, to compare)", false },
 	{ TAB_DEBUG, "render", "impostor_shadow_quick", "Impostors' shadow quick", 0, 0, 0, EFFECT_LIVE, NULL, NULL,

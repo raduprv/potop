@@ -653,6 +653,9 @@ typedef struct
 	// detail nearer than this, and its later levels follow as far apart as
 	// a taller thing's (0: by its size on screen alone)
 	bool lod_fade;
+	// Nothing, however small, is drawn as its impostor nearer than this (0:
+	// by its size on screen alone, impostor_pixels)
+	float impostor_least_meters;
 	float lod_full_detail_meters;
 	// The props' (tools/potop_prop: rocks, walls) levels: each drawn once
 	// how far off it is from the full one is less than this on screen
