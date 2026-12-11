@@ -1089,7 +1089,7 @@ bool cloud_weather_update(cloud_weather_t *weather, const render_settings_t *set
 			// (a cloud cut out of a patch shows: fewer clouds, or smaller)
 			if (left_out > 0)
 			{
-				SDL_Log("Clouds: more than four over a patch of the cloud map %d times; the narrowest left out there", (int)left_out);
+				SDL_LogError(SDL_LOG_CATEGORY_RENDER, "Clouds: more than four over a patch of the cloud map %d times; the narrowest left out there", (int)left_out);
 			}
 		}
 		if (weather->stamp_count > 0)
