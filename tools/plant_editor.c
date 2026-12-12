@@ -38,6 +38,7 @@
 #include "plant_grow.h"
 #include "plant_preview.h"
 #include "post.h"
+#include "profile.h"
 #include "render_target.h"
 #include "screenshot.h"
 #include "season.h"
@@ -1814,6 +1815,7 @@ int main(int argument_count, char **arguments)
 	const char *screenshot_path = NULL;
 	int screenshot_frames = 30;
 	bool shoot_now = false;
+	bool stutters_recording = false;
 	float fixed_distance = 0.0f;              // --distance (the tests'): instead of framing the plant
 	float fixed_look_height = -1.0f;          // --look-height (the tests'): below 0, the framing's
 	int frame_number = 0;
@@ -1949,6 +1951,7 @@ int main(int argument_count, char **arguments)
 		toggle->hover = nk_style_item_color(nk_rgb(72, 81, 94));
 		toggle->active = nk_style_item_color(nk_rgb(72, 81, 94));
 	}
+	frame_profile_set_stutter_floor(1.0e6);
 	while (running)
 	{
 		SDL_Event event;
@@ -1972,6 +1975,16 @@ int main(int argument_count, char **arguments)
 				&& (event.key.key == SDLK_F12 || event.key.key == SDLK_PRINTSCREEN))
 			{
 				shoot_now = true;
+			}
+			// F9: the stutters of the next minute told in the terminal (the
+			// game's stutter_times, here to tell what comes from outside
+			// the game: this window draws next to nothing). The frames as
+			// fast as they come meanwhile
+			if (event.type == SDL_EVENT_KEY_DOWN && !event.key.repeat && event.key.key == SDLK_F9 && !stutters_recording)
+			{
+				gpu_set_vsync(false);
+				frame_profile_record(0.0, 0.0);
+				stutters_recording = true;
 			}
 			if (interface)
 			{
@@ -2089,6 +2102,15 @@ int main(int argument_count, char **arguments)
 				}
 				SDL_free(pixels);
 			}
+		}
+		// (the frame's time and sections, for the recording; its own
+		// stutter lines never: the floor far over any frame)
+		frame_profile_finish();
+		if (stutters_recording && !frame_profile_quiet())
+		{
+			// Recorded and told: as it was
+			gpu_set_vsync(screenshot_path == NULL);
+			stutters_recording = false;
 		}
 	}
 	plant_mesh_free(&editor.mesh);
