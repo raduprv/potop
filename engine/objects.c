@@ -495,32 +495,6 @@ static bool create_plant_pipelines(objects_t *objects)
 			info.no_color_write = true;
 			objects->plant_depth_pipelines[cut_out] = gpu_make_pipeline(&info, cut_out != 0 ? "plants' depth (alpha tested)" : "plants' depth");
 		}
-		// The plants' overdraw (plant_debug 14): added over the scene, behind
-		// what is not a plant
-		{
-			SDL_GPUShader *overdraw_fragment = gpu_load_shader("plant_overdraw.frag", OBJECT_FRAGMENT_SAMPLERS, LIGHTS_STORAGE_BUFFERS, 2);
-
-			for (int cut_out = 0; cut_out < 2 && overdraw_fragment != NULL; cut_out++)
-			{
-				SDL_zero(info);
-				info.vertex_shader = vertex;
-				info.fragment_shader = overdraw_fragment;
-				info.vertex_buffers = plant_vertex_buffers;
-				info.vertex_buffer_count = 4;
-				info.vertex_attributes = plant_vertex_attributes;
-				info.vertex_attribute_count = 9;
-				info.cull = cut_out != 0 ? SDL_GPU_CULLMODE_NONE : SDL_GPU_CULLMODE_BACK;
-				info.depth_test = true;
-				info.multisampled = true;
-				info.blend = GPU_BLEND_ADD;
-				info.color_only = true;
-				objects->plant_overdraw_pipelines[cut_out] = gpu_make_pipeline(&info, cut_out != 0 ? "plants' overdraw (alpha tested)" : "plants' overdraw");
-			}
-			if (overdraw_fragment != NULL)
-			{
-				SDL_ReleaseGPUShader(gpu.device, overdraw_fragment);
-			}
-		}
 		if (depth_fragment != NULL)
 		{
 			SDL_ReleaseGPUShader(gpu.device, depth_fragment);
@@ -1645,11 +1619,10 @@ void objects_destroy(objects_t *objects)
 		SDL_ReleaseGPUGraphicsPipeline(gpu.device, objects->shadow_pipeline);
 	}
 	{
-		SDL_GPUGraphicsPipeline *plant_pipelines[7] = { objects->plant_pipeline, objects->plant_alpha_pipeline, objects->plant_shadow_pipeline,
-			objects->plant_depth_pipelines[0], objects->plant_depth_pipelines[1], objects->plant_overdraw_pipelines[0],
-			objects->plant_overdraw_pipelines[1] };
+		SDL_GPUGraphicsPipeline *plant_pipelines[5] = { objects->plant_pipeline, objects->plant_alpha_pipeline, objects->plant_shadow_pipeline,
+			objects->plant_depth_pipelines[0], objects->plant_depth_pipelines[1] };
 
-		for (int i = 0; i < 7; i++)
+		for (int i = 0; i < 5; i++)
 		{
 			if (plant_pipelines[i] != NULL)
 			{
@@ -6789,13 +6762,6 @@ void objects_draw(objects_t *objects, SDL_GPURenderPass *pass, const render_sett
 	SDL_GPUTextureSamplerBinding variation_binding = { variation_texture, gpu.linear_repeat };
 	SDL_GPUTexture *cloud_shadows = clouds_shadow_texture();
 
-	// (the plants' overdraw shown in their place, at the pass's end:
-	// objects_draw_plant_overdraw, with what is bound here)
-	objects->plant_overdraw = settings->plant_debug_view == OBJECTS_PLANT_DEBUG_OVERDRAW && objects->plant_overdraw_pipelines[0] != NULL
-		&& objects->plant_overdraw_pipelines[1] != NULL;
-	objects->overdraw_shadow = shadow;
-	objects->overdraw_near_shadow = near_shadow;
-	objects->overdraw_variation_texture = variation_texture;
 	objects->use_subgroups = settings->gpu_subgroups;
 	// The buildings' look, as the settings have it now (live)
 	objects->look[0] = settings->roof_lightness;
@@ -6847,7 +6813,7 @@ void objects_draw(objects_t *objects, SDL_GPURenderPass *pass, const render_sett
 	objects->draw_order_ready = order_draws(objects);
 	classify_draws(objects);
 	bool others = (objects->draw_skip & OBJECTS_SKIP_OTHERS) == 0;
-	bool plants = (objects->draw_skip & OBJECTS_SKIP_PLANTS) == 0 && !objects->plant_overdraw;
+	bool plants = (objects->draw_skip & OBJECTS_SKIP_PLANTS) == 0;
 
 	// (their lighting left out, to see what it costs: the depth alone, by
 	// the shader that only cuts them out)
@@ -7814,33 +7780,6 @@ void objects_set_category_hidden(objects_t *objects, int category, bool hidden)
 	objects->category_hidden[category] = hidden;
 	objects->seasons_known = false;
 	objects_update_seasons(objects);
-}
-
-void objects_draw_plant_overdraw(objects_t *objects, SDL_GPURenderPass *pass)
-{
-	SDL_GPUTextureSamplerBinding variation_binding = { objects->overdraw_variation_texture, gpu.linear_repeat };
-	SDL_GPUTexture *cloud_shadows = clouds_shadow_texture();
-	SDL_GPUTextureSamplerBinding cloud_shadow_binding = { cloud_shadows != NULL ? cloud_shadows : objects->overdraw_variation_texture,
-		gpu.linear_repeat };
-
-	if (!objects->plant_overdraw || pass == NULL || objects->prepared_pass != PASS_CAMERA || objects->drawn_instance_count == 0
-		|| objects->overdraw_variation_texture == NULL || (objects->draw_skip & OBJECTS_SKIP_PLANTS) != 0)
-	{
-		return;
-	}
-	// (what the plants' shaders want bound, as objects_draw has it: the
-	// pass's other parts have bound their own since)
-	shadow_map_bind_for_shading(pass, objects->overdraw_shadow, objects->overdraw_near_shadow);
-	SDL_BindGPUFragmentSamplers(pass, 2, &variation_binding, 1);
-	SDL_BindGPUFragmentSamplers(pass, 4, &cloud_shadow_binding, 1);
-	scene_ground_bind(pass, 8);
-	scene_ground_bind_sky_vertex4(pass, 0, objects->overdraw_shadow != NULL ? objects->overdraw_shadow->depth_texture : NULL);
-	for (int cut_out = 0; cut_out < 2; cut_out++)
-	{
-		SDL_BindGPUGraphicsPipeline(pass, objects->plant_overdraw_pipelines[cut_out]);
-		lights_bind(pass);
-		draw_models(objects, pass, cut_out != 0, DRAW_PLANTS);
-	}
 }
 
 void objects_draw_occlusion_debug(objects_t *objects, SDL_GPURenderPass *pass, float near_distance, float far_distance)

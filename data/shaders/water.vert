@@ -17,7 +17,7 @@ layout(set = TEXTURE_SET, binding = 2) uniform sampler2D flow_texture;     // RG
 
 layout(std140, set = UNIFORM_SET, binding = 1) uniform water_block
 {
-	ivec2 debug_and_step;           // x: the fragment shader's debug flags; y: cells between this draw's vertices (its level of detail)
+	ivec2 debug_and_step;           // x: not used; y: cells between this draw's vertices (its level of detail)
 	int map_size;
 	float cell_size;
 	vec4 thin_highlight;            // on (1/0), film depth, thin depth (meters), moving speed (m/s): F6

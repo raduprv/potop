@@ -82,16 +82,6 @@ layout(location = 0) out vec4 fragment_color;
 // (PLANT_DEPTH_ONLY: what is cut out and what is not, nothing else: the
 // depth alone is written; what the plants' lighting costs, the console's
 // render_skip plant_light)
-// And plant_overdraw.frag (PLANT_OVERDRAW; the console's plant_debug 14):
-// nothing cut away, each fragment a step of colour added over the scene
-// (overdraw_step): how many layers of the plants lie over each pixel
-#ifdef PLANT_OVERDRAW
-vec4 overdraw_step(vec3 kind)
-{
-	// (a sixth of the daylight a layer: bright enough to tell by day and by night)
-	return vec4(kind * (0.17 * (dot(sun_color, vec3(0.3, 0.59, 0.11)) + ambient_intensity * dot(sky_color, vec3(0.3, 0.59, 0.11)) + 0.02)), 1.0);
-}
-#endif
 
 // As object.frag's
 float cloud_light(vec3 position, vec3 towards_sun)
@@ -127,12 +117,6 @@ void main()
 	float own_fade = fade - DRY_FADE * dry;
 	bool highlighted = own_fade > 1.5;
 	bool cut_out = parameters.z > 0.5;
-	// What the foliage shows instead of itself (the console's plant_debug,
-	// scene_gusts.z; 0: itself), and what it takes from the cut out's branch
-	int debug_view = int(scene_gusts.z + 0.5);
-	float debug_alpha = 0.0;
-	float debug_boosted_alpha = 0.0;
-	float debug_mip_level = 0.0;
 
 	vec4 color = texture(color_texture, texture_uv);
 	vec3 normal = normalize(world_normal);
@@ -172,10 +156,6 @@ void main()
 		fragment_color = vec4(0.0, 0.0, 0.0, 1.0);
 		return;
 #endif
-#ifdef PLANT_OVERDRAW
-		fragment_color = overdraw_step(vec3(0.0, 1.0, 0.0));
-		return;
-#endif
 		// Its surface lumpy (small lumps, the grains of it)
 		{
 			float lump_x = textureLod(variation_texture, world_position.xz * 7.0 + 0.31, 0.0).r - 0.5;
@@ -199,20 +179,7 @@ void main()
 		vec2 texel_ddy = dFdy(texel_position);
 		float mip_level = max(0.0, 0.5 * log2(max(dot(texel_ddx, texel_ddx), dot(texel_ddy, texel_ddy))));
 
-		debug_alpha = color.a;
-		debug_boosted_alpha = color.a * (1.0 + 0.25 * mip_level);
-		debug_mip_level = mip_level;
-#ifdef PLANT_OVERDRAW
-		// (green: a leaf's fragment; red: where the card's picture is empty,
-		// rasterized and read all the same, then cut away)
-		fragment_color = overdraw_step(debug_boosted_alpha >= 0.5 ? vec3(0.0, 1.0, 0.0) : vec3(1.0, 0.0, 0.0));
-		return;
-#endif
-		// (the views that show the whole of each piece, its gaps too: not cut out)
-		if (debug_view < 4)
-		{
-			cut_alpha = alpha_cutout(debug_boosted_alpha, 0.5);
-		}
+		cut_alpha = alpha_cutout(color.a * (1.0 + 0.25 * mip_level), 0.5);
 #ifdef PLANT_DEPTH_ONLY
 		// (its coverage, for the samples' depths)
 		fragment_color = vec4(0.0, 0.0, 0.0, cut_alpha);
@@ -275,11 +242,6 @@ void main()
 	{
 #ifdef PLANT_DEPTH_ONLY
 		fragment_color = vec4(0.0, 0.0, 0.0, 1.0);
-		return;
-#endif
-#ifdef PLANT_OVERDRAW
-		// (bark)
-		fragment_color = overdraw_step(vec3(0.0, 0.0, 1.0));
 		return;
 #endif
 		// The bark, physically based: its normal map, and what its map of
@@ -349,11 +311,6 @@ void main()
 	apply_water_wet(water, water_kind, wet);
 
 	albedo *= 1.0 - 0.3 * wet;
-	// (plant_debug 2: the light alone, on grey)
-	if (debug_view == 2 && cut_out && !snow_cover)
-	{
-		albedo = vec3(0.5);
-	}
 	float sun_shade = 0.5 + 0.5 * shade;      // the sun reaches in more than the sky does
 	// (bark turned from the sun gets none of it, whatever the shadow maps
 	// say: they are not looked up. Not for leaves and the snow on them,
@@ -378,7 +335,6 @@ void main()
 	// What shines through is yellower than what it lights
 	vec3 around = (plant_part_off(PLANT_PART_SURROUNDINGS) ? vec3(0.0) : surroundings(normal)) + sky_light.rgb;
 	vec3 lamps = plant_part_off(PLANT_PART_LIGHTS) ? vec3(0.0) : local_light(world_position, normal, cut_out ? 0.4 : 0.0);
-	float debug_shadow_maps = shadowed;
 
 	// (a leaf's sun: what its own crown leaves of it, plant.vert)
 	shadowed *= cut_out ? crown_sun : 1.0;
@@ -438,76 +394,6 @@ void main()
 		float pulse = 0.65 + 0.35 * sin(highlight_parameters.w * 5.0);
 
 		lit += highlight_parameters.rgb * (0.18 + 1.1 * rim) * pulse;
-	}
-	// The foliage shown as something else, to tell what a fault in it comes
-	// from (the console's plant_debug): 1 its picture alone, no light;
-	// 2 the light alone (above); 3 which side of the triangle is seen
-	// (green its front, red its back); 4 the rows of its piece's vertices
-	// (plant_info.x at every quarter) as lines, the gaps shown dark;
-	// 5 its alpha (grey; red where only the far levels' boost carries it
-	// over the threshold), not cut out; 6 the mip level worked out here
-	// (blue 0 to red 6), not cut out; then the light's parts, each alone:
-	// 7 the normal lit by (as a colour, half of it plus a half), 8 how
-	// much it faces the sun, 9 the shadow maps and the clouds' shadow,
-	// 10 what its own crown leaves of the sun, 11 how deep in the crown
-	// (the tangent's size), 12 the sky seen, 13 the sun through the leaf
-	if (debug_view > 0 && cut_out && !snow_cover)
-	{
-		vec3 picture = pow(color.rgb, vec3(2.2));
-
-		if (debug_view == 1)
-		{
-			lit = picture;
-		}
-		else if (debug_view == 3)
-		{
-			lit = gl_FrontFacing ? vec3(0.05, 0.6, 0.05) : vec3(0.7, 0.04, 0.04);
-		}
-		else if (debug_view == 4)
-		{
-			float rows = plant_info.x * 4.0;
-			float to_row = abs(fract(rows + 0.5) - 0.5) / max(fwidth(rows), 1e-5);
-
-			lit = to_row < 1.0 ? vec3(1.0, 0.0, 1.0) : (debug_boosted_alpha >= 0.5 ? picture : vec3(0.02));
-		}
-		else if (debug_view == 5)
-		{
-			lit = debug_alpha < 0.5 && debug_boosted_alpha >= 0.5 ? vec3(0.8, 0.05, 0.05) : vec3(debug_alpha * debug_alpha);
-		}
-		else if (debug_view == 6)
-		{
-			float level = clamp(debug_mip_level / 6.0, 0.0, 1.0);
-
-			lit = vec3(level, 0.15 * (1.0 - abs(level * 2.0 - 1.0)), 1.0 - level);
-		}
-		else if (debug_view == 7)
-		{
-			lit = normal * 0.5 + 0.5;
-		}
-		else if (debug_view == 8)
-		{
-			lit = vec3(diffuse);
-		}
-		else if (debug_view == 9)
-		{
-			lit = vec3(debug_shadow_maps);
-		}
-		else if (debug_view == 10)
-		{
-			lit = vec3(crown_sun);
-		}
-		else if (debug_view == 11)
-		{
-			lit = vec3(shade / 1.5);
-		}
-		else if (debug_view == 12)
-		{
-			lit = vec3(sky_light.a);
-		}
-		else if (debug_view == 13)
-		{
-			lit = vec3(through + through_back);
-		}
 	}
 	fragment_color = vec4(lit, cut_alpha);
 }

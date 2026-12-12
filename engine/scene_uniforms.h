@@ -43,7 +43,7 @@ typedef struct
 	float ground_map[4];           // the ground and water textures (scene_ground_bind): cells per side, cell size (m), 1 if they are there, unused
 	float sky_occlusion[4];        // x: how strong, y: 1 if there is one (sky_occlusion.h), z: its layers' texels per side (0: none), w: 1 if the ground's texture has the light's colour
 	float wind[4];                 // the plants' wind (objects_t.wind_uniform's first four)
-	float gusts[4];                // its gusts (wind_uniform's 4, 5), what the plants' foliage shows instead of itself (plant_debug_view), how pale a gust's wave makes the grass
+	float gusts[4];                // its gusts (wind_uniform's 4, 5), -, how pale a gust's wave makes the grass
 	float sky_bounce[4];           // the light the land round sends back: how much, 1 if it is there (sky_occlusion.h)
 	float temporal_jitter[4];      // xy: the buildings' shift this frame (clip space, times w: the temporal anti-aliasing's); z: 1 multisampled (alpha to coverage: scene_depth.glsl); w: -
 	float view_projection_relative[16]; // camera_t's (depth 0..1): world minus eye_position onto the screen (scene.glsl world_to_clip)

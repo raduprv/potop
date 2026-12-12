@@ -97,9 +97,6 @@
 #define OBJECTS_SKIP_PLANTS 2u       // the plants' models (bark and leaves)
 #define OBJECTS_SKIP_IMPOSTORS 4u    // what is drawn as a picture of itself, far away
 #define OBJECTS_SKIP_PLANT_LIGHT 8u  // the plants drawn, cut out and all, but their depth alone: not lit, no colour (what their lighting costs)
-// The plant_debug view (settings' plant_debug_view) that shows the plants'
-// overdraw in their place (objects_draw_plant_overdraw)
-#define OBJECTS_PLANT_DEBUG_OVERDRAW 14
 
 typedef enum
 {
@@ -628,15 +625,6 @@ typedef struct
 	// their lighting costs, OBJECTS_SKIP_PLANT_LIGHT): [0] the bark's, [1]
 	// the cut out leaves'. NULL: not made
 	SDL_GPUGraphicsPipeline *plant_depth_pipelines[2];
-	// The plants' overdraw shown (the console's plant_debug 14,
-	// objects_draw_plant_overdraw): each fragment of a plant adds a step of
-	// colour over the scene, the plants themselves not drawn. What
-	// objects_draw bound, kept for it (this frame's)
-	SDL_GPUGraphicsPipeline *plant_overdraw_pipelines[2];
-	bool plant_overdraw;
-	const shadow_map_t *overdraw_shadow;
-	const shadow_map_t *overdraw_near_shadow;
-	SDL_GPUTexture *overdraw_variation_texture;
 	// The props' (triplanar or weathered materials, object_format.h:
 	// prop.vert, prop.frag); their shadows are the others'
 	SDL_GPUGraphicsPipeline *prop_pipeline;
@@ -1071,13 +1059,6 @@ void objects_prepare_sky_occlusion(objects_t *objects, const shadow_map_t *shado
 // for them, and with occlusion_depth_shown the pyramid's level 0 (near
 // and far: the camera's, for its depth made linear)
 void objects_draw_occlusion_debug(objects_t *objects, SDL_GPURenderPass *pass, float near_distance, float far_distance);
-// The plants' overdraw over the scene, at the end of its pass (the
-// console's plant_debug 14; after objects_draw, which left the plants out):
-// every fragment of a plant that is in front of the ground and the things
-// adds a step: green where its picture has a leaf, red where the picture
-// is empty (rasterized, read, and cut away), blue for bark. The brighter,
-// the more layers; red is the cards' empty room
-void objects_draw_plant_overdraw(objects_t *objects, SDL_GPURenderPass *pass);
 
 // The models' textures brought to what is drawn near (object_model.h's
 // streaming): every frame, outside one. Each model's textures are wanted by

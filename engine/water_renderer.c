@@ -11,7 +11,7 @@
 // water_block in data/shaders/water.vert and water.frag (std140)
 typedef struct
 {
-	int32_t debug_flags[2];        // x: render.water_debug (water_surface.glsl); y: the vertex shader's: cells between this draw's vertices
+	int32_t step[2];               // x: not used; y: the vertex shader's: cells between this draw's vertices
 	int32_t map_size;
 	float cell_size;
 	float thin_highlight[4];
@@ -627,7 +627,6 @@ void water_renderer_draw(water_renderer_t *renderer, SDL_GPURenderPass *pass, co
 	uniforms.map_size = terrain->size;
 	uniforms.cell_size = terrain->cell_size_meters;
 	uniforms.thin_highlight[0] = renderer->highlight_thin ? 1.0f : 0.0f;
-	uniforms.debug_flags[0] = settings->water_debug;
 	uniforms.thin_highlight[1] = renderer->film_meters;
 	uniforms.thin_highlight[2] = renderer->thin_meters;
 	uniforms.thin_highlight[3] = renderer->moving_speed;
@@ -709,7 +708,7 @@ void water_renderer_draw(water_renderer_t *renderer, SDL_GPURenderPass *pass, co
 			}
 			// (its vertices' spacing: a bank vertex looks that far for the
 			// water its triangles reach)
-			uniforms.debug_flags[1] = 1 << level;
+			uniforms.step[1] = 1 << level;
 			SDL_PushGPUVertexUniformData(gpu.command_buffer, 1, &uniforms, sizeof(uniforms));
 			instance_binding.offset = (uint32_t)(sizeof(int32_t) * 2 * (size_t)renderer->level_first[level]);
 			SDL_BindGPUVertexBuffers(pass, 1, &instance_binding, 1);

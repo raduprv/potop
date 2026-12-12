@@ -1467,26 +1467,6 @@ void console_run_command(console_t *console, potop_t *potop, const char *line, c
 				potop->world.objects.instances[hit.instance].z);
 		}
 	}
-	else if (SDL_strcmp(command, "plant_debug") == 0)
-	{
-		// What the plants' foliage shows instead of itself ("plant_debug 3";
-		// plant.frag), to tell a fault of its picture from one of its light
-		// or its mesh; nothing or 0: itself again
-		static const char *const views[] =
-		{
-			"itself", "its picture alone, no light", "the light alone, on grey", "the triangle's side seen (green front, red back)",
-			"the rows of each piece's vertices as lines", "its alpha, not cut out (red: over the threshold only by the far levels' boost)",
-			"the mip level worked out (blue 0 to red 6), not cut out", "the normal it is lit by, as a colour", "how much it faces the sun",
-			"the shadow maps and the clouds' shadow", "what its own crown leaves of the sun", "how deep in the crown (the tangent's size)",
-			"the sky it sees", "the sun through the leaf",
-			"its overdraw, over the scene: each layer of a plant adds a step, green where there is leaf, red where the card is empty, blue for bark"
-		};
-		int view = has_first ? SDL_atoi(first) : 0;
-
-		view = SDL_clamp(view, 0, (int)SDL_arraysize(views) - 1);
-		potop->settings.render.plant_debug_view = view;
-		SDL_Log("plant_debug %d: the foliage shows %s", view, views[view]);
-	}
 	else if (SDL_strcmp(command, "vram") == 0)
 	{
 		// What is on the GPU: every texture and buffer the engine made,

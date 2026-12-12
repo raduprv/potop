@@ -533,8 +533,6 @@ static const ui_setting_t ui_settings[] = {
 		"The near shadow map is neither drawn nor read while the clouds let less than this much of the sun's light onto all of its square (0: never; the clouds' Shadow strength decides how little gets through the thickest)", false },
 	{ TAB_DEBUG, "objects", "show_impostors", "Show impostors", 0, 0, 0, EFFECT_LIVE, NULL, NULL,
 		"The objects drawn as pictures of themselves (far away) tinted magenta", false },
-	{ TAB_DEBUG, "render", "water_debug", "Water debug", 0, 127, 1, EFFECT_LIVE, NULL, NULL,
-		"Bits, added: 1 one flat color (the mesh alone), 2 no ripples, 4 no shadows, 8 no cloud light, 16 the sky plain, 32 no ice or sky seen, 64 no lamps", false },
 	{ TAB_DEBUG, "render", "debug_water_ripples", "Water ripples in colors", 0, 0, 0, EFFECT_LIVE, NULL, "0:Off|1:Slope|2:Normal|3:Variance|4:Glint alone",
 		"Slope: the small ripples' (red x, green z, gray none); normal: the whole surface's; variance: the glint's widening (blue none .. red much); glint: the sun's alone", false },
 	HEADING(TAB_DEBUG, "Water drawing"),

@@ -1224,7 +1224,7 @@ static void render_frame(world_t *world, camera_t *camera, const world_render_op
 		SDL_memcpy(scene.wind, world->objects.wind_uniform, sizeof(scene.wind));
 		scene.gusts[0] = world->objects.wind_uniform[4];
 		scene.gusts[1] = world->objects.wind_uniform[5];
-		scene.gusts[2] = (float)world->settings->render.plant_debug_view;
+		scene.gusts[2] = 0.0f;
 		scene.gusts[3] = world->settings->render.grass_gust_sheen;
 		world->renderer.sky_bounce_texture = world->renderer.sky_occlusion_texture != NULL ? world->sky_occlusion.bounce_texture : NULL;
 		scene.sky_bounce[0] = world->lit_render.bounce_light;
@@ -1598,7 +1598,6 @@ static void render_frame(world_t *world, camera_t *camera, const world_render_op
 			options->draw_in_scene(options->user, pass, scene_width, scene_height);
 		}
 		// The occlusion culling seen, over everything (objects.h)
-		objects_draw_plant_overdraw(&world->objects, pass);
 		objects_draw_occlusion_debug(&world->objects, pass, camera->near_distance, camera->far_distance);
 		gpu_timer_begin(&world->gpu_timer, GPU_PASS_UPSCALE);
 		render_target_end(&world->scene_target, pass);

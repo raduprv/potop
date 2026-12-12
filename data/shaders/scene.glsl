@@ -36,7 +36,7 @@ layout(std140, set = UNIFORM_SET, binding = 0) uniform scene_block
 	vec4 ground_map;                // the ground and water textures (ground_water.glsl): cells per side, cell size (m), 1 if they are there, 1 if the water's marks are
 	vec4 sky_occlusion;             // x: how strong (0..), y: 1 if there is one (sky_occlusion.h; the ground, the grass, the objects bind it), z: its layers' texels per side (0: none; sky_occlusion.glsl), w: how much of the light's colour in the ground's texture shows (render.sky_occlusion_colour; 0: none, or the texture a single channel, just worked out; sky_light_hue)
 	vec4 scene_wind;                // the plants' wind: xy where it blows (x, z), z how hard (0..1), w its clock (seconds)
-	vec4 scene_gusts;               // x: 2 pi over the gusts' spacing (per meter), y: how fast they roll (m/s), z: what the plants' foliage shows instead of itself (plant.frag; the console's plant_debug; 0: itself), w: how pale a gust's wave makes the grass
+	vec4 scene_gusts;               // x: 2 pi over the gusts' spacing (per meter), y: how fast they roll (m/s), z: not used, w: how pale a gust's wave makes the grass
 	vec4 sky_bounce;                // the light the land round sends back (sky_occlusion.glsl): x how much, y 1 if it is there
 	vec4 temporal_jitter;           // xy: the buildings' shift this frame (clip space, times w: the temporal anti-aliasing's); z: 1 multisampled (alpha to coverage: scene_depth.glsl)
 	mat4 view_projection_relative;  // as view_projection, from the eye: for world minus eye_position (world_to_clip)
