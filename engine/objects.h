@@ -378,9 +378,6 @@ typedef struct
 	SDL_GPUComputePipeline *cull_pipeline;
 	SDL_GPUComputePipeline *cull_subgroups_pipeline; // its subgroup variant (gpu.vulkan_11; NULL: none)
 	bool use_subgroups;                // render.gpu_subgroups (taken at the draw: the next frame's culling)
-	// What nears the end of its draw distance fading out, dithered
-	// (render.distance_fade); or drawn whole to the end, gone at once
-	bool distance_fade;
 	const hiz_t *occlusion;            // the terrain's depth pyramid (the game's), for the camera's pass
 	SDL_GPUComputePipeline *update_pipeline;
 	int prepared_pass;                 // the pass the instance buffer was last filled for, -1 none
@@ -627,12 +624,10 @@ typedef struct
 	SDL_GPUGraphicsPipeline *plant_pipeline;
 	SDL_GPUGraphicsPipeline *plant_alpha_pipeline;
 	SDL_GPUGraphicsPipeline *plant_shadow_pipeline;
-	// The plants drawn twice (render.plant_prepass): their depth alone
-	// first (plant_depth.frag), then lit where that depth is the one
-	// written (plant_shade.frag); [0] the bark's, [1] the cut out leaves'.
-	// NULL: not made, the plants drawn once
+	// The plants' depth alone, cut out and not lit (plant_depth.frag; what
+	// their lighting costs, OBJECTS_SKIP_PLANT_LIGHT): [0] the bark's, [1]
+	// the cut out leaves'. NULL: not made
 	SDL_GPUGraphicsPipeline *plant_depth_pipelines[2];
-	SDL_GPUGraphicsPipeline *plant_shade_pipelines[2];
 	// The plants' overdraw shown (the console's plant_debug 14,
 	// objects_draw_plant_overdraw): each fragment of a plant adds a step of
 	// colour over the scene, the plants themselves not drawn. What

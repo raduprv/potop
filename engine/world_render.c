@@ -2015,7 +2015,7 @@ static void hunt_step(world_t *world)
 static const char *const plant_part_names[] =
 {
 	"shadows", "clouds", "lights", "water", "bark_maps", "bark_shine", "moss_snow", "surroundings", "leaf_through", "leaf_colour", "haze",
-	"wind", "sky_light", "sky_bounce", "crown_shade", "snow_sag", "dither"
+	"wind", "sky_light", "sky_bounce", "crown_shade", "snow_sag"
 };
 
 typedef struct

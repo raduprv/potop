@@ -266,14 +266,12 @@ static const setting_field_t setting_fields[] =
 	FIELD("render", "debug_far_shadow_no_plants", SETTING_BOOL, render.debug_far_shadow_no_plants),
 	FIELD("render", "debug_far_shadow_every_seconds", SETTING_FLOAT, render.debug_far_shadow_every_seconds),
 	FIELD("render", "gpu_subgroups", SETTING_BOOL, render.gpu_subgroups),
-	FIELD("render", "plant_prepass", SETTING_BOOL, render.plant_prepass),
 	FIELD("render", "near_shadow_cloud_cutoff", SETTING_FLOAT, render.near_shadow_cloud_cutoff),
 	FIELD("render", "shadow_penumbra_quick", SETTING_BOOL, render.shadow_penumbra_quick),
 	FIELD("render", "shadow_penumbra", SETTING_FLOAT, render.shadow_penumbra),
 	FIELD("render", "terrain_shadow_quick", SETTING_BOOL, render.terrain_shadow_quick),
 	FIELD("render", "impostor_shadow_quick", SETTING_BOOL, render.impostor_shadow_quick),
 	FIELD("render", "leaf_shadow_quick", SETTING_BOOL, render.leaf_shadow_quick),
-	FIELD("render", "distance_fade", SETTING_BOOL, render.distance_fade),
 	FIELD("render", "background_turns", SETTING_BOOL, render.background_turns),
 	FIELD("render", "debug_water_ripples", SETTING_INT, render.debug_water_ripples),
 	FIELD("render", "water_debug", SETTING_INT, render.water_debug),
@@ -586,14 +584,12 @@ void settings_set_defaults(settings_t *settings)
 	settings->render.puddles = true;
 	settings->render.gpu_subgroups = true;
 	// (tried in a wood: the same picture, 2 to 3% slower: the second pass of the vertices costs more than the lighting saved)
-	settings->render.plant_prepass = false;
 	settings->render.near_shadow_cloud_cutoff = 0.2f;
 	settings->render.shadow_penumbra_quick = false;
 	settings->render.shadow_penumbra = 1.0f;
 	settings->render.terrain_shadow_quick = false;
 	settings->render.impostor_shadow_quick = false;
 	settings->render.leaf_shadow_quick = true;
-	settings->render.distance_fade = false;
 	settings->render.background_turns = true;
 	settings->render.water_reflection_meters = 250.0f;
 	settings->render.terrain_from_gpu = true;

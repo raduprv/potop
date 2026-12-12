@@ -173,15 +173,6 @@ vec2 environment_brdf(float normal_view, float roughness)
 	return vec2(-1.04, 1.04) * a004 + r.zw;
 }
 
-// Threshold of the pixel in a 4x4 Bayer matrix, in (0, 1)
-float dither_threshold()
-{
-	const float bayer[16] = float[16](0.0, 8.0, 2.0, 10.0, 12.0, 4.0, 14.0, 6.0, 3.0, 11.0, 1.0, 9.0, 15.0, 7.0, 13.0, 5.0);
-	ivec2 pixel = ivec2(gl_FragCoord.xy) & 3;
-
-	return (bayer[pixel.y * 4 + pixel.x] + 0.5) / 16.0;
-}
-
 
 vec3 rotate(vec4 rotation, vec3 vector)
 {
@@ -459,12 +450,6 @@ void main()
 	float dry = floor(unburnt_fade / DRY_FADE);
 	float own_fade = unburnt_fade - DRY_FADE * dry;
 	bool highlighted = own_fade > 1.5;
-	float drawn_fade = highlighted ? own_fade - 2.0 : own_fade;
-
-	if (drawn_fade < 1.0 && drawn_fade < dither_threshold())
-	{
-		discard;
-	}
 	vec3 own = normalize(own_normal);
 	// (by the smoothed normal: by the faces' own, the shares jump at every
 	// edge between them, a seam along each)

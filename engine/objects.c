@@ -18,8 +18,6 @@
 // Floats per instance in the instance buffer: x, y, z, scale, rotation
 // (quaternion x, y, z, w), fade
 #define INSTANCE_FLOATS 16
-// Objects fade out over this last fraction of their draw distance
-#define FADE_FRACTION 0.2f
 // Floating objects can rise this far above the ground in a cell's bounds
 #define FLOATING_HEADROOM_METERS 20.0f
 // Floating objects sit this far above the water surface, so the water does
@@ -474,14 +472,13 @@ static bool create_plant_pipelines(objects_t *objects)
 		objects->plant_shadow_pipeline = gpu_make_pipeline(&info, "plant shadows");
 		ok = objects->plant_pipeline != NULL && objects->plant_alpha_pipeline != NULL && objects->plant_shadow_pipeline != NULL;
 	}
-	// The plants drawn twice (render.plant_prepass): the depth alone, then
-	// lit only where it is the depth written. Without them, drawn once
+	// The plants' depth alone, cut out and not lit (the console's
+	// render_skip plant_light: what their lighting costs)
 	if (ok)
 	{
 		SDL_GPUShader *depth_fragment = gpu_load_shader("plant_depth.frag", OBJECT_FRAGMENT_SAMPLERS, LIGHTS_STORAGE_BUFFERS, 2);
-		SDL_GPUShader *shade_fragment = gpu_load_shader("plant_shade.frag", OBJECT_FRAGMENT_SAMPLERS, LIGHTS_STORAGE_BUFFERS, 2);
 
-		for (int cut_out = 0; cut_out < 2 && depth_fragment != NULL && shade_fragment != NULL; cut_out++)
+		for (int cut_out = 0; cut_out < 2 && depth_fragment != NULL; cut_out++)
 		{
 			SDL_zero(info);
 			info.vertex_shader = vertex;
@@ -497,11 +494,6 @@ static bool create_plant_pipelines(objects_t *objects)
 			info.depth_write = true;
 			info.no_color_write = true;
 			objects->plant_depth_pipelines[cut_out] = gpu_make_pipeline(&info, cut_out != 0 ? "plants' depth (alpha tested)" : "plants' depth");
-			info.fragment_shader = shade_fragment;
-			info.depth_write = false;
-			info.no_color_write = false;
-			info.depth_compare = SDL_GPU_COMPAREOP_EQUAL;
-			objects->plant_shade_pipelines[cut_out] = gpu_make_pipeline(&info, cut_out != 0 ? "plants lit (alpha tested)" : "plants lit");
 		}
 		// The plants' overdraw (plant_debug 14): added over the scene, behind
 		// what is not a plant
@@ -532,10 +524,6 @@ static bool create_plant_pipelines(objects_t *objects)
 		if (depth_fragment != NULL)
 		{
 			SDL_ReleaseGPUShader(gpu.device, depth_fragment);
-		}
-		if (shade_fragment != NULL)
-		{
-			SDL_ReleaseGPUShader(gpu.device, shade_fragment);
 		}
 	}
 
@@ -1657,11 +1645,11 @@ void objects_destroy(objects_t *objects)
 		SDL_ReleaseGPUGraphicsPipeline(gpu.device, objects->shadow_pipeline);
 	}
 	{
-		SDL_GPUGraphicsPipeline *plant_pipelines[9] = { objects->plant_pipeline, objects->plant_alpha_pipeline, objects->plant_shadow_pipeline,
-			objects->plant_depth_pipelines[0], objects->plant_depth_pipelines[1], objects->plant_shade_pipelines[0],
-			objects->plant_shade_pipelines[1], objects->plant_overdraw_pipelines[0], objects->plant_overdraw_pipelines[1] };
+		SDL_GPUGraphicsPipeline *plant_pipelines[7] = { objects->plant_pipeline, objects->plant_alpha_pipeline, objects->plant_shadow_pipeline,
+			objects->plant_depth_pipelines[0], objects->plant_depth_pipelines[1], objects->plant_overdraw_pipelines[0],
+			objects->plant_overdraw_pipelines[1] };
 
-		for (int i = 0; i < 9; i++)
+		for (int i = 0; i < 7; i++)
 		{
 			if (plant_pipelines[i] != NULL)
 			{
@@ -3666,7 +3654,7 @@ typedef struct
 	int32_t capacity;
 	int32_t highlight_slot;
 	int32_t has_frustum;
-	float fade_fraction;
+	float not_used;                    // (the block's layout: the matrix below starts on a multiple of 16)
 	float impostor_factor;
 	float least_height;
 	int32_t free_filter;               // the near shadow map's layers: objects_shadow_layer_t
@@ -5596,7 +5584,6 @@ static void cull_pass(objects_t *objects, pass_t pass, const frustum_t *frustum,
 		&& objects->highlight_instance >= 0 && objects->highlight_instance < objects->instance_count && pass == PASS_CAMERA
 		? objects->instances[objects->highlight_instance].gpu_slot : -1;
 	// (no fade: a band too thin to stand in)
-	uniforms.fade_fraction = objects->distance_fade ? FADE_FRACTION : 1e-6f;
 	uniforms.impostor_factor = pass == PASS_CAMERA && objects->impostors_enabled ? objects->impostor_factor : 0.0f;
 	uniforms.debug[1] = pass == PASS_CAMERA && objects->impostors_enabled ? objects->plant_impostor_factor : 0.0f;
 	// (the far shadow map's plants as their impostors, from so far on:
@@ -6801,10 +6788,6 @@ void objects_draw(objects_t *objects, SDL_GPURenderPass *pass, const render_sett
 {
 	SDL_GPUTextureSamplerBinding variation_binding = { variation_texture, gpu.linear_repeat };
 	SDL_GPUTexture *cloud_shadows = clouds_shadow_texture();
-	// (the plants' depth before they are lit: render.plant_prepass)
-	bool plants_twice = settings->plant_prepass && objects->plant_pipeline != NULL && objects->plant_alpha_pipeline != NULL
-		&& objects->plant_depth_pipelines[0] != NULL && objects->plant_depth_pipelines[1] != NULL
-		&& objects->plant_shade_pipelines[0] != NULL && objects->plant_shade_pipelines[1] != NULL;
 
 	// (the plants' overdraw shown in their place, at the pass's end:
 	// objects_draw_plant_overdraw, with what is bound here)
@@ -6814,7 +6797,6 @@ void objects_draw(objects_t *objects, SDL_GPURenderPass *pass, const render_sett
 	objects->overdraw_near_shadow = near_shadow;
 	objects->overdraw_variation_texture = variation_texture;
 	objects->use_subgroups = settings->gpu_subgroups;
-	objects->distance_fade = settings->distance_fade;
 	// The buildings' look, as the settings have it now (live)
 	objects->look[0] = settings->roof_lightness;
 	objects->look[1] = settings->roof_fade;
@@ -6872,7 +6854,6 @@ void objects_draw(objects_t *objects, SDL_GPURenderPass *pass, const render_sett
 	bool plants_unlit = (objects->draw_skip & OBJECTS_SKIP_PLANT_LIGHT) != 0 && objects->plant_depth_pipelines[0] != NULL
 		&& objects->plant_depth_pipelines[1] != NULL;
 
-	plants_twice = plants_twice && plants && !plants_unlit;
 	if (objects->building_pipeline != NULL && others)
 	{
 		SDL_BindGPUGraphicsPipeline(pass, objects->building_pipeline);
@@ -6897,22 +6878,9 @@ void objects_draw(objects_t *objects, SDL_GPURenderPass *pass, const render_sett
 		lights_bind(pass);
 		objects->draw_call_count += draw_moss_shells(objects, pass, settings, time_seconds);
 	}
-	// The plants' depth first (the bark's, then the leaves'): in a wood
-	// every layer of leaves was lit in full and most of them drawn over;
-	// so only what shows is lit, below
-	if (plants_twice)
-	{
-		for (int cut_out = 0; cut_out < 2; cut_out++)
-		{
-			SDL_BindGPUGraphicsPipeline(pass, objects->plant_depth_pipelines[cut_out]);
-			lights_bind(pass);
-			objects->draw_call_count += draw_models(objects, pass, cut_out != 0, DRAW_PLANTS);
-		}
-	}
 	if (objects->plant_pipeline != NULL && plants)
 	{
-		SDL_BindGPUGraphicsPipeline(pass, plants_unlit ? objects->plant_depth_pipelines[0]
-			: plants_twice ? objects->plant_shade_pipelines[0] : objects->plant_pipeline);
+		SDL_BindGPUGraphicsPipeline(pass, plants_unlit ? objects->plant_depth_pipelines[0] : objects->plant_pipeline);
 		lights_bind(pass);
 		objects->draw_call_count += draw_models(objects, pass, false, DRAW_PLANTS);
 	}
@@ -6930,8 +6898,7 @@ void objects_draw(objects_t *objects, SDL_GPURenderPass *pass, const render_sett
 	}
 	if (objects->plant_alpha_pipeline != NULL && plants)
 	{
-		SDL_BindGPUGraphicsPipeline(pass, plants_unlit ? objects->plant_depth_pipelines[1]
-			: plants_twice ? objects->plant_shade_pipelines[1] : objects->plant_alpha_pipeline);
+		SDL_BindGPUGraphicsPipeline(pass, plants_unlit ? objects->plant_depth_pipelines[1] : objects->plant_alpha_pipeline);
 		lights_bind(pass);
 		objects->draw_call_count += draw_models(objects, pass, true, DRAW_PLANTS);
 	}

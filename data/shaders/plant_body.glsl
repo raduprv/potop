@@ -23,8 +23,7 @@
 // The winter's snow on the bark: on what faces up, in patches (the
 // foliage's is in its pictures).
 //
-// Fading out near the draw distance in a dither, highlighted, wet in the
-// rain: as object.frag.
+// Highlighted, wet in the rain: as object.frag.
 
 #include "shadows.glsl"
 layout(set = TEXTURE_SET, binding = 2) uniform sampler2D variation_texture;
@@ -79,16 +78,10 @@ layout(location = 10) centroid in vec4 sky_light;               // plant.vert's:
 layout(location = 0) out vec4 fragment_color;
 #include "scene_depth.glsl"
 
-// Three shaders of this: plant.frag, the whole of it; and, where the plants
-// are drawn twice (render.plant_prepass: under the crowns of a wood every
-// layer of leaves was lit in full, then drawn over), plant_depth.frag
+// Two shaders of this: plant.frag, the whole of it; and plant_depth.frag
 // (PLANT_DEPTH_ONLY: what is cut out and what is not, nothing else: the
-// depth alone is written) and plant_shade.frag (PLANT_SHADE_ONLY: drawn
-// where the depth is the one written, tested before it runs: only what
-// shows is lit)
-#ifdef PLANT_SHADE_ONLY
-layout(early_fragment_tests) in;
-#endif
+// depth alone is written; what the plants' lighting costs, the console's
+// render_skip plant_light)
 // And plant_overdraw.frag (PLANT_OVERDRAW; the console's plant_debug 14):
 // nothing cut away, each fragment a step of colour added over the scene
 // (overdraw_step): how many layers of the plants lie over each pixel
@@ -120,14 +113,6 @@ vec3 surroundings(vec3 direction)
 	return mix(ground_bounce, sky_color, direction.y * 0.5 + 0.5) * ambient_intensity * sky_light.a;
 }
 
-float dither_threshold()
-{
-	const float bayer[16] = float[16](0.0, 8.0, 2.0, 10.0, 12.0, 4.0, 14.0, 6.0, 3.0, 11.0, 1.0, 9.0, 15.0, 7.0, 13.0, 5.0);
-	ivec2 pixel = ivec2(gl_FragCoord.xy) & 3;
-
-	return (bayer[pixel.y * 4 + pixel.x] + 0.5) / 16.0;
-}
-
 float luminance(vec3 color)
 {
 	return dot(color, vec3(0.3, 0.59, 0.11));
@@ -136,12 +121,11 @@ float luminance(vec3 color)
 void main()
 {
 	scene_depth_write();
-	// The fade and the highlight, as object.frag has them
+	// The highlight, as object.frag has it
 	// (DRY_FADE added: no water anywhere near it, ground_water.glsl)
 	float dry = floor(fade / DRY_FADE);
 	float own_fade = fade - DRY_FADE * dry;
 	bool highlighted = own_fade > 1.5;
-	float drawn_fade = highlighted ? own_fade - 2.0 : own_fade;
 	bool cut_out = parameters.z > 0.5;
 	// What the foliage shows instead of itself (the console's plant_debug,
 	// scene_gusts.z; 0: itself), and what it takes from the cut out's branch
@@ -150,13 +134,6 @@ void main()
 	float debug_boosted_alpha = 0.0;
 	float debug_mip_level = 0.0;
 
-	// (left out, plant_parts.glsl: what fades in or out is drawn whole)
-	bool dithered = !plant_part_off(PLANT_PART_DITHER);
-
-	if (dithered && drawn_fade < 1.0 && drawn_fade < dither_threshold())
-	{
-		discard;
-	}
 	vec4 color = texture(color_texture, texture_uv);
 	vec3 normal = normalize(world_normal);
 	vec3 towards_eye = normalize(eye_position - world_position);

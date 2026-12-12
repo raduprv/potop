@@ -447,14 +447,12 @@ typedef struct
 	// shadow map) and the near map's still layer's take turns, a frame each,
 	// so no frame carries two of them (off: each whenever its clock says)
 	bool background_turns;
-	bool distance_fade;           // the objects, plants and impostors fade out, dithered, over the last fifth of their draw distance (off: drawn whole to its end)
 	bool leaf_shadow_quick;       // the leaves' shadow by one comparison of the far map, not four (coarser edges on the crowns; to compare)
 	bool impostor_shadow_quick;   // the same on the plants' impostors (to compare)
 	bool terrain_shadow_quick;    // the same on the ground, both maps (to compare)
 	float shadow_penumbra;        // the ground's shadow in the near map sharp where the thing casting it stands, softer the further from it: times the real sun's (1: a centimeter a meter; 0: off, as it was)
 	bool shadow_penumbra_quick;   // the soft shadows' reads halved where all round is lit or dark, by a guess (a small shadow's edge may step; to compare)
 	float near_shadow_cloud_cutoff; // the near shadow map is neither drawn nor read while the clouds let less than this much of the sun onto all of its square (0: never)
-	bool plant_prepass;           // the plants drawn twice: their depth alone, then lit only where they show (a wood's layers of leaves; the Debug tab, to compare)
 	bool gpu_subgroups;           // the compute shaders' subgroup variants where the device has Vulkan 1.1 (gpu.h; the Debug tab, to compare)
 	bool water_depth_write;
 	bool water_cull_back_faces;

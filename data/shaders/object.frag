@@ -25,10 +25,6 @@
 // low and lit from both sides. Mipmapping averages the alpha of leaves with
 // the empty space between them, so far trees would go bald; the alpha is
 // boosted with the mip level to keep their coverage.
-//
-// Near their draw distance objects fade out: a growing share of their
-// pixels is dropped in a fixed 4x4 pattern (ordered dither), which looks
-// like transparency at a distance without any sorting or blending.
 
 #include "shadows.glsl"
 layout(set = TEXTURE_SET, binding = 2) uniform sampler2D variation_texture;
@@ -196,15 +192,6 @@ float burn_since(int slot, out vec3 model_position)
 	return (front.w - reached) / max(timing.x, 1e-4);
 }
 
-// Threshold of the pixel in a 4x4 Bayer matrix, in (0, 1)
-float dither_threshold()
-{
-	const float bayer[16] = float[16](0.0, 8.0, 2.0, 10.0, 12.0, 4.0, 14.0, 6.0, 3.0, 11.0, 1.0, 9.0, 15.0, 7.0, 13.0, 5.0);
-	ivec2 pixel = ivec2(gl_FragCoord.xy) & 3;
-
-	return (bayer[pixel.y * 4 + pixel.x] + 0.5) / 16.0;
-}
-
 void main()
 {
 	scene_depth_write();
@@ -234,12 +221,6 @@ void main()
 	float dry = floor(unburnt_fade / DRY_FADE);
 	float own_fade = unburnt_fade - DRY_FADE * dry;
 	bool highlighted = own_fade > 1.5;
-	float drawn_fade = highlighted ? own_fade - 2.0 : own_fade;
-
-	if (drawn_fade < 1.0 && drawn_fade < dither_threshold())
-	{
-		discard;
-	}
 	// On fire: how long ago the front reached this point; crumbled away
 	// once its ash time is past (in a noise, bit by bit)
 	int burn_slot = int(burn_number) - 1;

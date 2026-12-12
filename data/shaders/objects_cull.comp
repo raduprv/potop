@@ -148,7 +148,7 @@ layout(std140, set = UNIFORM_SET, binding = 0) uniform cull_block
 	int capacity;                  // instances the pass's buffer holds
 	int highlight_slot;            // -1: none
 	int has_frustum;
-	float fade_fraction;
+	float not_used;
 	float impostor_factor;         // camera: an object whose radius over its distance, times this, is below 1 is drawn as its impostor (0: never)
 	float least_height;            // the far shadow map: things lower than this (m) left out (the sky's occlusion: no plant shading itself; 0 all)
 	int free_filter;               // the near shadow map: 0 all, 1 those standing still (in a grid cell), 2 only the loose ones (objects_shadow_layer_t)
@@ -292,8 +292,9 @@ bool hidden_by_terrain(vec3 corners[8], uint slot)
 	return nearest > farthest;
 }
 
-// Whether the pass draws the slot's object, its model and how faded it
-// is, and whether as its impostor (small on the camera's screen)
+// Whether the pass draws the slot's object, its model, its fade (1: the
+// instances' fade carries only what is added to it, below) and whether as
+// its impostor (small on the camera's screen)
 bool visible(uint slot, out uint model, out float fade, out bool impostor, out uint level)
 {
 	uint cell_word = slot_cells[slot];
@@ -368,7 +369,6 @@ bool visible(uint slot, out uint model, out float fade, out bool impostor, out u
 		{
 			return false;
 		}
-		fade = min((draw_distance - distance) / (fade_fraction * draw_distance), 1.0);
 		// Smaller on screen than a picture of its impostor: the impostor
 		// (not what tumbles: its pictures are taken upright)
 		if (impostor_factor > 0.0 && (cell_word & FLAG_TUMBLES) == 0u)

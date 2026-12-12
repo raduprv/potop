@@ -102,19 +102,10 @@ float crown_sun_at(vec3 position, vec3 towards_sun)
 	return exp(-leaf_light.w * through_crown);
 }
 
-float dither_threshold()
-{
-	const float bayer[16] = float[16](0.0, 8.0, 2.0, 10.0, 12.0, 4.0, 14.0, 6.0, 3.0, 11.0, 1.0, 9.0, 15.0, 7.0, 13.0, 5.0);
-	ivec2 pixel = ivec2(gl_FragCoord.xy) & 3;
-
-	return (bayer[pixel.y * 4 + pixel.x] + 0.5) / 16.0;
-}
-
 void main()
 {
 	scene_depth_write();
 	bool highlighted = fade > 1.5;
-	float drawn_fade = highlighted ? fade - 2.0 : fade;
 	vec2 points[3] = vec2[3](picture_point_0, picture_point_1, picture_point_2);
 	ivec2 frames[3] = ivec2[3](frames_01.xy, frames_01.zw, frame_2);
 	bool plant = leafy < 0.0;
@@ -131,11 +122,6 @@ void main()
 	vec4 normal_depth = vec4(0.0);
 	vec3 places[3];
 	float covered[3] = float[3](0.0, 0.0, 0.0);
-
-	if (drawn_fade < 1.0 && drawn_fade < dither_threshold())
-	{
-		discard;
-	}
 	for (int k = 0; k < 3; k++)
 	{
 		if (weights[k] <= 0.0 || abs(points[k].x) > 1.0 || abs(points[k].y) > 1.0)
