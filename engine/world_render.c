@@ -1126,6 +1126,8 @@ static void render_frame(world_t *world, camera_t *camera, const world_render_op
 		scene_uniforms_t scene;
 		grass_world_t grass_world;
 		SDL_GPURenderPass *pass;
+		// (water on screen: for its mirror and for the scene's copy)
+		bool water_in_view = false;
 
 		if (camera->underwater)
 		{
@@ -1348,8 +1350,13 @@ static void render_frame(world_t *world, camera_t *camera, const world_render_op
 		// itself, clouds and all). With what the scene has (its light, its
 		// weather, its shadow maps), by the mirrored camera; the ground's
 		// chunks found for that camera, then again for the scene's, below
+		// Only with the reflections on, and water in view to show it (as the
+		// scene's copy for the march, below: asked once a frame, here)
 		world->water_renderer.mirror_texture = NULL;
-		if (world->lit_render.water_mirror && !camera->underwater && !world->water_hidden && !skipped(world, WORLD_SKIP_WATER))
+		water_in_view = !world->water_hidden && !skipped(world, WORLD_SKIP_WATER) && !camera->underwater
+			&& (world->lit_render.water_reflections || world->lit_render.water_mirror)
+			&& water_renderer_visible(&world->water, &world->terrain, camera);
+		if (world->lit_render.water_mirror && world->lit_render.water_reflections && water_in_view)
 		{
 			float level = 0.0f;
 			float since = (float)(world->elapsed_seconds - world->water_mirror_elapsed);
@@ -1503,7 +1510,7 @@ static void render_frame(world_t *world, camera_t *camera, const world_render_op
 					|| terrain_renderer_wet_seen(&world->renderer, &world->terrain, camera, 200.0f, 15)
 					|| water_renderer_water_seen(&world->water, &world->terrain, camera, 200.0f));
 			bool capture = world->lit_render.water_reflections && !camera->underwater
-				&& (puddles || (!no_water && water_renderer_visible(&world->water, &world->terrain, camera)));
+				&& (puddles || water_in_view);
 			const clouds_t *mirrored_clouds = world->lit_render.volumetric_clouds && !world->clouds.failed ? &world->clouds : NULL;
 			bool drawn = false;
 
