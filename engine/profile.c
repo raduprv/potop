@@ -330,6 +330,73 @@ static struct
 	int capacity;
 } record;
 
+// A series on a clock, looked for under the frames' own scatter: the long
+// frames (longer than all but one in two hundred) laid over one another by
+// when they came in a period (folded), for every period of a range, and
+// the moment of the period into which the most of them fall found. A
+// series puts one long frame a period into the same moment; chance spreads
+// them over all the moments. The same done over a range of periods where
+// nothing is expected says how many chance alone gathers
+#define FOLD_MOMENT_SECONDS 0.005
+#define FOLD_PERIOD_STEP_SECONDS 0.0002
+#define FOLD_MOMENTS_MOST 1024
+
+typedef struct
+{
+	double period;
+	double moment;                 // seconds into the period
+	int long_frames;               // how many long frames fell in it
+} fold_found_t;
+
+static fold_found_t fold_frames(const recorded_frame_t *frames, int count, float long_milliseconds, double period_from, double period_to)
+{
+	fold_found_t found;
+	static int counts[FOLD_MOMENTS_MOST];
+
+	SDL_zero(found);
+	for (double period = period_from; period <= period_to; period += FOLD_PERIOD_STEP_SECONDS)
+	{
+		int moments = SDL_min((int)(period / FOLD_MOMENT_SECONDS), FOLD_MOMENTS_MOST);
+		double time = 0.0;
+		int last_moment = -1;
+
+		for (int m = 0; m < moments; m++)
+		{
+			counts[m] = 0;
+		}
+		for (int k = 0; k < count; k++)
+		{
+			// (a frame is told by when it ended: its length is known then)
+			time += (double)frames[k].milliseconds * 0.001;
+			if (frames[k].milliseconds > long_milliseconds)
+			{
+				int m = SDL_min((int)(SDL_fmod(time, period) / period * (double)moments), moments - 1);
+
+				// (long frames one after the other in a moment: one)
+				if (m != last_moment)
+				{
+					counts[m]++;
+				}
+				last_moment = m;
+			}
+			else
+			{
+				last_moment = -1;
+			}
+		}
+		for (int m = 0; m < moments; m++)
+		{
+			if (counts[m] > found.long_frames)
+			{
+				found.period = period;
+				found.moment = (double)m * period / (double)moments;
+				found.long_frames = counts[m];
+			}
+		}
+	}
+	return found;
+}
+
 bool frame_profile_quiet(void)
 {
 	return record.running || record.quiet;
@@ -729,6 +796,27 @@ static void record_tell(void)
 		{
 			SDL_Log("Stutter times:   %-13s %d", gap_names[bucket], gaps[bucket]);
 		}
+	}
+	// The series every three seconds, found or not under the scatter
+	{
+		float long_milliseconds;
+		fold_found_t series;
+		fold_found_t chance;
+
+		for (int k = 0; k < count; k++)
+		{
+			sorted[k] = record.frames[k].milliseconds;
+		}
+		SDL_qsort(sorted, (size_t)count, sizeof(float), compare_record_floats);
+		long_milliseconds = sorted[count - 1 - count / 200];
+		series = fold_frames(record.frames, count, long_milliseconds, 2.9, 3.1);
+		chance = fold_frames(record.frames, count, long_milliseconds, 3.4, 3.6);
+		SDL_Log("Stutter times: a series on a clock looked for under the scatter: the %d frames over %.2f ms (one in two hundred) laid over "
+			"one another by their moment in a period, each moment %.0f ms. For periods of 2.9 to 3.1 s the most fall %.2f s into a period of "
+			"%.4f s: %d of them in that one moment (a series would put about %.0f there, one for each period recorded)", count / 200,
+			(double)long_milliseconds, FOLD_MOMENT_SECONDS * 1000.0, series.moment, series.period, series.long_frames, time / series.period);
+		SDL_Log("Stutter times:   the same where no series is expected, periods of 3.4 to 3.6 s: %d in its fullest moment. A series is there "
+			"when the first number is well over this one", chance.long_frames);
 	}
 	SDL_free(sorted);
 	SDL_free(record.frames);
