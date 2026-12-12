@@ -1363,10 +1363,10 @@ static void render_frame(world_t *world, camera_t *camera, const world_render_op
 			camera_t mirror_camera;
 
 			world->water_mirror_elapsed = world->elapsed_seconds;
-			// (the level's own water on screen, not any water: a puddle or a
-			// brook in view with the lake behind the eye drew it for nothing)
+			// (its own water on screen, not any water: the chunks' test above
+			// holds for a lake behind the eye whose chunk reaches in front)
 			if (water_mirror_level(&world->water_mirror, &world->water, &world->terrain, camera->eye_position.x, camera->eye_position.z, since, &level)
-				&& water_renderer_level_seen(&world->water, &world->terrain, camera, level, WATER_MIRROR_LEAST_DEPTH_METERS)
+				&& water_mirror_seen(&world->water_mirror, camera)
 				&& water_mirror_camera(camera, level, &mirror_camera))
 			{
 				scene_uniforms_t mirror_scene = scene;

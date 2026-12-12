@@ -30,12 +30,20 @@ static const float EYE_OVER_METERS = 0.05f;
 // The most spots looked at (a square of them, the search's reach each way)
 #define SEARCH_SPOTS_MOST 4096
 
+// Where the plane's water was last found (find_level's spots at its
+// height): one mirror, one list
+static float level_spots_x[SEARCH_SPOTS_MOST];
+static float level_spots_z[SEARCH_SPOTS_MOST];
+static int level_spot_count;
+
 // The surface's height of the deep water nearest the eye, the water at
 // about that height averaged. False if there is none
 static bool find_level(const water_t *water, const terrain_t *terrain, float eye_x, float eye_z, float *level_out)
 {
 	// (each deep spot's level, kept: looked up once, gone over twice)
 	static float levels[SEARCH_SPOTS_MOST];
+	static float places_x[SEARCH_SPOTS_MOST];
+	static float places_z[SEARCH_SPOTS_MOST];
 	int steps = (int)(SEARCH_METERS / SEARCH_STEP_METERS);
 	float cell = SDL_max(water->cell_size_meters, 0.01f);
 	int level_count = 0;
@@ -64,6 +72,8 @@ static bool find_level(const water_t *water, const terrain_t *terrain, float eye
 				continue;
 			}
 			level = terrain_sample_height_meters(terrain, x, z) + depth;
+			places_x[level_count] = x;
+			places_z[level_count] = z;
 			levels[level_count++] = level;
 			if (distance_squared < nearest_squared)
 			{
@@ -76,12 +86,17 @@ static bool find_level(const water_t *water, const terrain_t *terrain, float eye
 	{
 		return false;
 	}
+	// (and where the plane's own water lies, for water_mirror_seen)
+	level_spot_count = 0;
 	for (int k = 0; k < level_count; k++)
 	{
 		if (SDL_fabsf(levels[k] - nearest_level) <= SAME_LEVEL_METERS)
 		{
 			sum += (double)levels[k];
 			count++;
+			level_spots_x[level_spot_count] = places_x[k];
+			level_spots_z[level_spot_count] = places_z[k];
+			level_spot_count++;
 		}
 	}
 	*level_out = count > 0 ? (float)(sum / (double)count) : nearest_level;
@@ -122,6 +137,28 @@ bool water_mirror_level(water_mirror_t *mirror, const water_t *water, const terr
 	mirror->level += (mirror->level_found - mirror->level) * SDL_min(FOLLOW_A_SECOND * seconds, 1.0f);
 	*level_out = mirror->level;
 	return true;
+}
+
+bool water_mirror_seen(const water_mirror_t *mirror, const camera_t *camera)
+{
+	frustum_t frustum = frustum_from_matrix(camera->view_projection);
+	float half = 0.5f * SEARCH_STEP_METERS;
+
+	if (!mirror->level_known)
+	{
+		return false;
+	}
+	for (int k = 0; k < level_spot_count; k++)
+	{
+		vec3_t box_minimum = vec3_make(level_spots_x[k] - half, mirror->level - 0.3f, level_spots_z[k] - half);
+		vec3_t box_maximum = vec3_make(level_spots_x[k] + half, mirror->level + 0.3f, level_spots_z[k] + half);
+
+		if (frustum_contains_box(&frustum, box_minimum, box_maximum))
+		{
+			return true;
+		}
+	}
+	return false;
 }
 
 bool water_mirror_camera(const camera_t *camera, float level, camera_t *mirrored_out)

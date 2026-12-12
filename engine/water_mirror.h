@@ -52,6 +52,12 @@ typedef struct
 bool water_mirror_level(water_mirror_t *mirror, const water_t *water, const terrain_t *terrain, float eye_x, float eye_z, float frame_seconds,
 	float *level_out);
 
+// Whether any of the plane's water is within the camera's view: the spots
+// the level's search last found at its height (one every few meters, out
+// to its reach), each a small flat box, against the view. Not told from
+// behind a hill. False: nothing on screen to show the mirror, not drawn
+bool water_mirror_seen(const water_mirror_t *mirror, const camera_t *camera);
+
 // The camera mirrored in the plane at that height: its eye under the
 // plane, its picture's left and right swapped (a mirrored view turns the
 // triangles' winding round: swapped back, the pipelines' culling holds),

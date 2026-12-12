@@ -421,55 +421,6 @@ bool water_renderer_visible(const water_t *water, const terrain_t *terrain, cons
 	return false;
 }
 
-bool water_renderer_level_seen(const water_t *water, const terrain_t *terrain, const camera_t *camera, float level, float least_depth_meters)
-{
-	frustum_t frustum = frustum_from_matrix(camera->view_projection);
-	float chunk_extent = (float)TERRAIN_CHUNK_SIZE * terrain->cell_size_meters;
-	int last = water->tiles_per_side - 1;
-
-	if (water_gpu_depth_texture(water) == NULL)
-	{
-		return false;
-	}
-	for (int chunk_y = 0; chunk_y < terrain->chunks_per_side; chunk_y++)
-	{
-		for (int chunk_x = 0; chunk_x < terrain->chunks_per_side; chunk_x++)
-		{
-			const terrain_chunk_t *chunk = &terrain->chunks[chunk_y * terrain->chunks_per_side + chunk_x];
-			int next_x = SDL_min(chunk_x + 1, last);
-			int next_y = SDL_min(chunk_y + 1, last);
-			int32_t deepest;
-			vec3_t box_minimum;
-			vec3_t box_maximum;
-
-			// (its ground reaches under the level, and water that deep in
-			// it or in the tiles its mesh reaches into)
-			if (chunk->minimum_height_meters > level || !chunk_has_water(water, chunk_x, chunk_y))
-			{
-				continue;
-			}
-			deepest = SDL_max(SDL_max(water->tile_max_depth[chunk_y * water->tiles_per_side + chunk_x],
-				water->tile_max_depth[chunk_y * water->tiles_per_side + next_x]),
-				SDL_max(water->tile_max_depth[next_y * water->tiles_per_side + chunk_x],
-				water->tile_max_depth[next_y * water->tiles_per_side + next_x]));
-			if ((float)deepest * TERRAIN_METERS_PER_HEIGHT_UNIT < least_depth_meters)
-			{
-				continue;
-			}
-			// (a thin slab at the level, not the chunk's whole height: a
-			// hillside over the lake behind the eye is not the lake)
-			box_minimum = vec3_make((float)chunk_x * chunk_extent, level - 0.5f, (float)chunk_y * chunk_extent);
-			box_maximum = vec3_make(box_minimum.x + chunk_extent + terrain->cell_size_meters, level + 0.5f,
-				box_minimum.z + chunk_extent + terrain->cell_size_meters);
-			if (camera_box_within_view_distance(camera, box_minimum, box_maximum) && frustum_contains_box(&frustum, box_minimum, box_maximum))
-			{
-				return true;
-			}
-		}
-	}
-	return false;
-}
-
 bool water_renderer_capture(water_renderer_t *renderer, SDL_GPUTexture *color_texture, SDL_GPUTexture *depth_texture, int width, int height)
 {
 	SDL_GPUCopyPass *copy;
