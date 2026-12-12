@@ -35,6 +35,7 @@ const console_command_t console_commands[] =
 	{ "hour", "[0..24]", "the time of day, or sets it (18.5: half past six in the evening)" },
 	{ "freeze", "", "stops the day at this hour, or lets it go on" },
 	{ "reload", "", "the models and textures written on disk since they were loaded (the converter, potop_plant), loaded again; the game does not look for them on its own" },
+	{ "objects_hold", "", "the objects drawn from the last cull, none found or sent each frame, or culled again (to see what the culling costs; leave the camera alone)" },
 	{ "stutter_hunt", "[seconds] [ms] | stop", "where the stutters come from: each part of the picture and of the background's work left out in turn, the frames much longer than the usual counted (stutter_hunt 20 1.5)" },
 	{ "stutter_times", "[seconds] [ms] | stop", "when the stutters come and what was going on in each: the frames recorded for some seconds, then each stutter told with the sections longer than usual and what happened in it (stutter_times 60 1.5)" },
 	{ "stutters", "[ms]", "the shortest frame logged as a stutter (stutters 15: only what is felt; 0: any frame half again the usual)" },

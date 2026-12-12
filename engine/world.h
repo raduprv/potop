@@ -407,6 +407,8 @@ typedef struct
 	} stutter_hunt;
 	// (the background's work the hunt leaves out, WORLD_HUNT_... bits)
 	uint32_t background_skip;
+	// (the console's objects_hold: the camera's objects not culled again)
+	bool objects_cull_held;
 	// Parts of the shaders' own work left out, to see what each costs (a
 	// mask for each group of shaders, WORLD_SHADER_...; the scene block's
 	// shader_skip, scene.glsl's shader_part_off; the console's shader_skip),
@@ -535,6 +537,7 @@ enum
 	WORLD_HUNT_NEAR_SHADOW,        // the near one
 	WORLD_HUNT_CLOUD_WORK,         // the clouds' dome's passes and their shadow map's rows (the dome stays as it was)
 	WORLD_HUNT_GRASS_SCATTER,      // the blades scattered again each frame (they stay as they were)
+	WORLD_HUNT_OBJECTS_CULL,       // the camera's objects culled each frame (drawn from the last cull: objects.h, cull_held)
 	WORLD_HUNT_COUNT
 };
 

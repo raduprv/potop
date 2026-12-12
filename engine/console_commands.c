@@ -1324,6 +1324,15 @@ void console_run_command(console_t *console, potop_t *potop, const char *line, c
 
 		SDL_Log(changed ? "reload: what changed on disk was loaded again" : "reload: no model or texture changed on disk");
 	}
+	else if (SDL_strcmp(command, "objects_hold") == 0)
+	{
+		// The camera's objects drawn from the last cull, nothing found or
+		// sent for them each frame (objects.h, cull_held): to see what of a
+		// frame's time is the culling's. The camera left alone meanwhile
+		potop->world.objects_cull_held = !potop->world.objects_cull_held;
+		SDL_Log(potop->world.objects_cull_held ? "objects_hold: the objects drawn as last culled; leave the camera alone (objects_hold again culls them)"
+			: "objects_hold: the objects culled each frame again");
+	}
 	else if (SDL_strcmp(command, "stutter_times") == 0)
 	{
 		// When the stutters come, with everything as it is, and what was

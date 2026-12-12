@@ -1310,6 +1310,7 @@ static void render_frame(world_t *world, camera_t *camera, const world_render_op
 			// times the scene's height: m[5] is over half the screen)
 			world->objects.lod_factor = 0.5f * camera->projection.m[5] * scene_pixels;
 
+			world->objects.cull_held = world->objects_cull_held || (world->background_skip & (1u << WORLD_HUNT_OBJECTS_CULL)) != 0u;
 			objects_prepare(&world->objects, camera);
 			frame_profile_end(FRAME_OBJECTS_CULL, cull_start);
 		}
@@ -1774,7 +1775,7 @@ static void costs_step(world_t *world)
 #define HUNT_SETTLE_SECONDS 1.5
 #define HUNT_PARTS (WORLD_SKIP_COUNT + WORLD_HUNT_COUNT)
 
-static const char *const hunt_names[WORLD_HUNT_COUNT] = { "far_shadow", "near_shadow", "cloud_work", "grass_scatter" };
+static const char *const hunt_names[WORLD_HUNT_COUNT] = { "far_shadow", "near_shadow", "cloud_work", "grass_scatter", "objects_cull" };
 
 static int compare_floats(const void *first, const void *second)
 {

@@ -674,6 +674,13 @@ typedef struct
 	float tips_last_month;
 	bool pbr_shading;                             // render.pbr_shading, for the frame being drawn
 	int drawn_instance_count;      // last frame
+	// The camera's objects held as they were last culled (the console's
+	// objects_hold, the stutter hunt): no cells found, nothing sent, the
+	// GPU draws from the instances and arguments it has. Only with the
+	// camera and the objects left alone: what moves or comes is not seen
+	bool cull_held;
+	bool camera_cull_made;         // the camera's pass was culled, its buffers hold what to draw
+	int camera_cull_bound;         // ... and how many it may draw at most
 	int draw_call_count;           // last frame
 	int shadow_draw_call_count;    // the shadow maps', all of the frame before's (what is counted now: shadow_draw_calls_counted)
 	int shadow_draw_calls_counted;

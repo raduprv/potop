@@ -6652,7 +6652,17 @@ void objects_prepare(objects_t *objects, const camera_t *camera)
 	objects->view_distance_meters = camera->view_distance_meters;
 	objects->view_center_x = camera->first_person ? camera->eye_position.x : camera->target_x;
 	objects->view_center_z = camera->first_person ? camera->eye_position.z : camera->target_z;
+	// Held (objects.h, cull_held): drawn from what the last cull left on
+	// the GPU, while the tables it was made with stand
+	if (objects->cull_held && objects->camera_cull_made && objects->gpu_tables_ready)
+	{
+		objects->prepared_pass = PASS_CAMERA;
+		objects->drawn_instance_count = objects->camera_cull_bound;
+		return;
+	}
 	cull_pass(objects, PASS_CAMERA, &frustum, camera->eye_position);
+	objects->camera_cull_made = objects->prepared_pass == PASS_CAMERA;
+	objects->camera_cull_bound = objects->drawn_instance_count;
 }
 
 // The moss under water's shells (prop_shell.vert): over every weathered
