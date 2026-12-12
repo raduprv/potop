@@ -580,7 +580,7 @@ void settings_set_defaults(settings_t *settings)
 	settings->render.water_reflections_half_size = false;
 	settings->render.water_mirror = false;
 	settings->render.water_mirror_impostors = false;
-	settings->render.water_mirror_grass = 1.0f;
+	settings->render.water_mirror_grass = 0.75f;
 	settings->render.puddles = true;
 	settings->render.gpu_subgroups = true;
 	// (tried in a wood: the same picture, 2 to 3% slower: the second pass of the vertices costs more than the lighting saved)

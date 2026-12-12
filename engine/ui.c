@@ -1618,7 +1618,7 @@ static const ui_setting_t ui_settings[] = {
 	{ TAB_WATER, "render", "water_mirror", "Big water mirrors the scene", 0, 0, 0, EFFECT_LIVE, NULL, NULL,
 		"The lake's or the sea's reflection from the scene drawn again for it, smaller, seen from under the water's plane: what is off the screen or hidden is mirrored too, nothing in front leaves its shape in it. The ground, the objects and the plants are in it. Other water keeps the reflections above" },
 	{ TAB_WATER, "render", "water_mirror_grass", "Mirror: grass color", 0, 2, 0.05f, EFFECT_LIVE, "%.2f", NULL,
-		"The big water's mirror has no blades of grass in it: where its ground is grass, the ground takes the blades' own color (their tint, the tips' yellow, the dry ones' straw) times this. 1: the blades' color as it is worked out; more or less: by eye, for what the light on the blades adds. 0: the ground left as it is" },
+		"The big water's mirror has no blades of grass in it: where its ground is grass, the ground takes the blades' own color (their tint, the tips' yellow, the dry ones' straw) times this. 1: the blades' color as it is worked out; less (0.75 unless set) or more: by eye, for what the light on the blades adds. 0: the ground left as it is" },
 	{ TAB_WATER, "render", "water_mirror_impostors", "Mirror: impostors only", 0, 0, 0, EFFECT_LIVE, NULL, NULL,
 		"In the big water's mirror every object and plant that has an impostor is drawn as it, however near: far fewer triangles for a reflection the ripples blur anyway. Off: by their levels of detail, as in the scene (coarser: the mirror is smaller)" },
 	{ TAB_WATER, "render", "terrain_from_gpu", "Terrain from the GPU", 0, 0, 0, EFFECT_LIVE, NULL, NULL,

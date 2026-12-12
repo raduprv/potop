@@ -127,10 +127,16 @@ const float RIPPLE_SLOPE_RANGE = 4.0;   // (water_renderer.c's)
 // (turned: the tile read along way, a unit vector; its slope turned back)
 // (size: across and along way, meters; stretched, a wave's slope along its
 // longer side as much less)
-void ripple_layer(vec2 position, vec2 size, vec2 way, vec2 drift, float steepness, inout vec2 slope, inout float variance)
+// (across_x, across_y: how the position changes from this pixel to the
+// next, across and down the screen, for the tile's level of detail: given,
+// not left to the read, which may then stand in a branch)
+void ripple_layer(vec2 position, vec2 across_x, vec2 across_y, vec2 size, vec2 way, vec2 drift, float steepness, inout vec2 slope,
+	inout float variance)
 {
 	vec2 along = vec2(way.x * position.x + way.y * position.y, -way.y * position.x + way.x * position.y);
-	vec4 texel = texture(ripple_texture, along / size + drift);
+	vec2 along_x = vec2(way.x * across_x.x + way.y * across_x.y, -way.y * across_x.x + way.x * across_x.y);
+	vec2 along_y = vec2(way.x * across_y.x + way.y * across_y.y, -way.y * across_y.x + way.x * across_y.y);
+	vec4 texel = textureGrad(ripple_texture, along / size + drift, along_x / size, along_y / size);
 	vec2 flatter = vec2(min(size.x, size.y)) / size;
 	vec2 mean = texel.rg * RIPPLE_SLOPE_RANGE * flatter;
 	vec2 squares = texel.ba * (RIPPLE_SLOPE_RANGE * RIPPLE_SLOPE_RANGE) * flatter * flatter;
@@ -146,22 +152,24 @@ void ripple_layer(vec2 position, vec2 size, vec2 way, vec2 drift, float steepnes
 // then the ripples, stretched a little (a few meters down to 3 cm); the
 // ripples stronger and weaker from place to place (a slow noise), so no
 // stretch of water is the same pattern over and over
-vec3 ripple_slope(vec2 position)
+vec3 ripple_slope(vec2 position, vec2 across_x, vec2 across_y)
 {
 	vec2 slope = vec2(0.0);
 	float variance = 0.0;
 	float patches = 0.55 + 0.9 * value_noise(position * 0.035 + vec2(time_seconds * 0.004, 0.0));
 
-	ripple_layer(position, vec2(46.0, 17.0), vec2(0.94, 0.342), vec2(0.61, 0.27) + time_seconds * vec2(0.004, 0.0015), 0.45, slope, variance);
+	ripple_layer(position, across_x, across_y, vec2(46.0, 17.0), vec2(0.94, 0.342), vec2(0.61, 0.27) + time_seconds * vec2(0.004, 0.0015), 0.45,
+		slope, variance);
 	{
 		vec2 small_slope = vec2(0.0);
 		float small_variance = 0.0;
 
-		ripple_layer(position, vec2(11.0, 6.5), vec2(1.0, 0.0), time_seconds * vec2(0.012, 0.005), 0.5, small_slope, small_variance);
-		ripple_layer(position, vec2(3.8, 2.6), vec2(-0.5, 0.866), vec2(0.37, 0.71) + time_seconds * vec2(-0.02, 0.03), 0.35, small_slope,
+		ripple_layer(position, across_x, across_y, vec2(11.0, 6.5), vec2(1.0, 0.0), time_seconds * vec2(0.012, 0.005), 0.5, small_slope,
 			small_variance);
-		ripple_layer(position, vec2(1.3, 1.0), vec2(-0.643, -0.766), vec2(0.83, 0.19) + time_seconds * vec2(0.036, -0.064), 0.25, small_slope,
-			small_variance);
+		ripple_layer(position, across_x, across_y, vec2(3.8, 2.6), vec2(-0.5, 0.866), vec2(0.37, 0.71) + time_seconds * vec2(-0.02, 0.03), 0.35,
+			small_slope, small_variance);
+		ripple_layer(position, across_x, across_y, vec2(1.3, 1.0), vec2(-0.643, -0.766), vec2(0.83, 0.19) + time_seconds * vec2(0.036, -0.064),
+			0.25, small_slope, small_variance);
 		slope += small_slope * patches;
 		variance += small_variance * patches * patches;
 	}
@@ -172,11 +180,13 @@ vec3 ripple_slope(vec2 position)
 // without end, so two copies are carried, each restarting every
 // FLOW_CYCLE_SECONDS, half a cycle apart; each fades out just before it
 // restarts, while the other is at its best. In still water there is
-// nothing to carry: the first copy alone, the plain pattern. (The second
+// nothing to carry: the plain pattern alone, not carried. (The second copy
 // is shifted, for the two not to pulse in place in a current: faded
 // between in a lake, the two patterns took turns every cycle, the same
-// ripples back every FLOW_CYCLE_SECONDS.) The fading comes in with the
-// current, over FLOW_STILL_SPEED to FLOW_RUNNING_SPEED (m/s)
+// ripples back every FLOW_CYCLE_SECONDS.) Between, from FLOW_STILL_SPEED
+// to FLOW_RUNNING_SPEED (m/s), the plain pattern and the carried one
+// together, by the speed: the copies' own fading is never cut short (a
+// copy shown while it restarted jumped, every cycle, in slow water)
 const float FLOW_CYCLE_SECONDS = 1.6;
 const float FLOW_STILL_SPEED = 0.02;
 const float FLOW_RUNNING_SPEED = 0.2;
@@ -186,6 +196,7 @@ struct flow_phases
 	vec2 offset_a;
 	vec2 offset_b;
 	float weight_a;
+	float running;             // 0 still water (the plain pattern), 1 a current (the carried copies)
 };
 
 flow_phases flow_phases_at(vec2 velocity)
@@ -198,13 +209,28 @@ flow_phases flow_phases_at(vec2 velocity)
 	// The second copy is shifted too, or the two would show the same
 	// pattern pulsing in place
 	phases.offset_b = velocity * (phase_b * FLOW_CYCLE_SECONDS) + vec2(3.7, 1.3);
-	phases.weight_a = mix(1.0, 1.0 - abs(1.0 - 2.0 * phase_a), smoothstep(FLOW_STILL_SPEED, FLOW_RUNNING_SPEED, length(velocity)));
+	phases.weight_a = 1.0 - abs(1.0 - 2.0 * phase_a);
+	phases.running = smoothstep(FLOW_STILL_SPEED, FLOW_RUNNING_SPEED, length(velocity));
 	return phases;
 }
 
 vec3 flowing_ripple_slope(vec2 position, flow_phases phases)
 {
-	return mix(ripple_slope(position - phases.offset_b), ripple_slope(position - phases.offset_a), phases.weight_a);
+	vec2 across_x = dFdx(position);
+	vec2 across_y = dFdy(position);
+
+	if (phases.running <= 0.0)
+	{
+		return ripple_slope(position, across_x, across_y);
+	}
+	vec3 carried = mix(ripple_slope(position - phases.offset_b, across_x, across_y), ripple_slope(position - phases.offset_a, across_x, across_y),
+		phases.weight_a);
+
+	if (phases.running >= 1.0)
+	{
+		return carried;
+	}
+	return mix(ripple_slope(position, across_x, across_y), carried, phases.running);
 }
 
 // See terrain.frag
