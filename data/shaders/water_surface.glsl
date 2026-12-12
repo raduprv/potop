@@ -450,7 +450,8 @@ void main()
 	// its plane's height: the scene drawn from under the plane, read at
 	// this pixel's own place (left and right swapped), bent a little by
 	// the ripples (less far off, where a ripple is under a pixel). It holds
-	// the sky too: all of the reflection there, and no march
+	// the land alone, premultiplied (nothing where the sky is: the sky above
+	// stays there, with its clouds); no march
 	float mirror_share = mirror.w > 0.0 ? 1.0 - smoothstep(mirror.w, 2.0 * mirror.w, abs(world_position.y - mirror.z)) : 0.0;
 
 	if (mirror_share > 0.0)
@@ -458,7 +459,9 @@ void main()
 		vec2 bend = (normal.xz - normalize(surface_normal).xz) * (MIRROR_RIPPLE_BEND * min(1.0, MIRROR_BEND_METERS / max(view_distance, 0.1)));
 		vec2 place = gl_FragCoord.xy * mirror.xy + bend;
 
-		reflection = mix(reflection, textureLod(mirror_texture, vec2(1.0 - place.x, place.y), 0.0).rgb, mirror_share);
+		vec4 mirrored = textureLod(mirror_texture, vec2(1.0 - place.x, place.y), 0.0);
+
+		reflection = reflection * (1.0 - clamp(mirrored.a, 0.0, 1.0) * mirror_share) + mirrored.rgb * mirror_share;
 	}
 	// (far water mirrors the sky alone: no march)
 	float near_enough = (1.0 - smoothstep(reflection_range.x - reflection_range.y, reflection_range.x, view_distance)) * (1.0 - mirror_share);

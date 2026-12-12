@@ -12,8 +12,10 @@
 // other water on the screen (puddles, a pond higher up, a stream down a
 // slope) keeps the march.
 //
-// For now only the ground and the sky are drawn into it (not the objects,
-// the plants, the grass, the actors): the first step, to be looked at.
+// For now only the ground is drawn into it (not the objects, the plants,
+// the grass, the actors): the first step, to be looked at. Never the sky:
+// the target is empty (alpha 0) where the land is not, and there the
+// surface mirrors the sky by itself, the volumetric clouds with it.
 
 #ifndef WATER_MIRROR_H
 #define WATER_MIRROR_H

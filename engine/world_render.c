@@ -1343,8 +1343,8 @@ static void render_frame(world_t *world, camera_t *camera, const world_render_op
 		}
 		trace_mark("grass");
 		// The big water's mirror (water_mirror.h), before the scene's own
-		// pass: the ground and the sky drawn from under the water's plane,
-		// smaller. With what the scene has (its light, its weather, its
+		// pass: the ground drawn from under the water's plane, smaller (not
+		// the sky: the surface mirrors that by itself, clouds and all). With what the scene has (its light, its weather, its
 		// shadow maps), by the mirrored camera; the ground's chunks found
 		// for that camera, then again for the scene's, below
 		world->water_renderer.mirror_texture = NULL;
@@ -1360,6 +1360,9 @@ static void render_frame(world_t *world, camera_t *camera, const world_render_op
 			{
 				scene_uniforms_t mirror_scene = scene;
 				brush_outline_t no_brush;
+				// (nothing where the land is not: the surface mirrors its own
+				// sky there, the volumetric clouds with it)
+				float nothing[4] = { 0.0f, 0.0f, 0.0f, 0.0f };
 				int mirror_width = 0;
 				int mirror_height = 0;
 				SDL_GPURenderPass *mirror_pass;
@@ -1372,7 +1375,7 @@ static void render_frame(world_t *world, camera_t *camera, const world_render_op
 				// (the scene's kind of target: its pipelines draw into it)
 				world->water_mirror.target.world_scene = true;
 				mirror_pass = render_target_begin(&world->water_mirror.target, pixel_width, pixel_height,
-					WATER_MIRROR_SCALE * world->lit_render.render_scale, clear_color, &mirror_width, &mirror_height);
+					WATER_MIRROR_SCALE * world->lit_render.render_scale, nothing, &mirror_width, &mirror_height);
 				if (mirror_pass != NULL)
 				{
 					SDL_GPUViewport mirror_viewport = { 0.0f, 0.0f, (float)mirror_width, (float)mirror_height, 0.0f, 1.0f };
@@ -1383,11 +1386,6 @@ static void render_frame(world_t *world, camera_t *camera, const world_render_op
 					{
 						terrain_renderer_draw(&world->renderer, mirror_pass, &world->terrain, &mirror_camera, &world->lit_render, &no_brush,
 							&world->shadow, &world->near_shadow);
-					}
-					if (!skipped(world, WORLD_SKIP_SKY))
-					{
-						sky_renderer_draw(&world->sky_renderer, mirror_pass, world->renderer.materials.variation_texture,
-							scene.fog_parameters[3] > 0.0f ? world->clouds.dome_texture : NULL);
 					}
 					render_target_end(&world->water_mirror.target, mirror_pass);
 					world->water_renderer.mirror_texture = world->water_mirror.target.color_texture;
