@@ -168,6 +168,12 @@ void main()
 	vec3 position = world_position + toward_eye.xyz * (0.5 - normal_depth.w) * 2.0 * toward_eye.w;
 	vec4 clip = world_to_clip(position);
 
+	// (the water's mirror, temporal_jitter.w 1: what is under the water's
+	// plane, its near plane, is not in it)
+	if (temporal_jitter.w > 0.5 && clip.z < 0.0)
+	{
+		discard;
+	}
 	gl_FragDepth = clamp(clip.z / clip.w, 0.0, 1.0);
 
 	vec3 albedo = pow(color, vec3(2.2));

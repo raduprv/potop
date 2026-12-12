@@ -219,7 +219,25 @@ void main()
 	{
 		float eye_distance = max(length(eye_position - center), 1e-3);
 		float near_distance = max(eye_distance - radius - 0.8 * radius * radius / eye_distance - 0.02, 0.05);
+		float along = near_distance / eye_distance;
 
-		gl_Position = world_to_clip(eye_position + (world_position - eye_position) * (near_distance / eye_distance));
+		// The water's mirror (temporal_jitter.w 1): its eye is under the
+		// water's plane, which is its near plane. Moved that far towards
+		// the eye, a near impostor's square went under the plane and was
+		// cut away, the whole of it from close by. No nearer the eye than
+		// where the rays to its two lower corners come up through the
+		// plane (clip z 0; z runs straight along a ray, before the divide).
+		// The same for all four corners: the square stays one, and what is
+		// laid over it is not bent
+		if (temporal_jitter.w > 0.5)
+		{
+			float eye_z = world_to_clip(eye_position).z;
+			float left_z = world_to_clip(center + (-wide * right - 1.1 * up) * radius).z;
+			float right_z = world_to_clip(center + (wide * right - 1.1 * up) * radius).z;
+			float lowest_z = min(left_z, right_z);
+
+			along = lowest_z > eye_z ? clamp(max(along, (1e-4 - eye_z) / (lowest_z - eye_z)), 0.0, 1.0) : 1.0;
+		}
+		gl_Position = world_to_clip(eye_position + (world_position - eye_position) * along);
 	}
 }
