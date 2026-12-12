@@ -59,147 +59,6 @@ typedef struct
 	float coarse[4];
 } grass_draw_uniforms_t;
 
-// The watch (render.debug_grass_watch): the blades are made anew each
-// frame from what the scatter is given and nothing else, so the same eye
-// over the same ground gives the same blades; when they come out otherwise
-// (all the blades' own leans and shades changed at once), something it was
-// given changed. Each frame, what it is given is held against the frame
-// before's and what differs told in the log: its numbers that have nothing
-// to do with where the eye is (the grid's spacing, the densities, the
-// map's, the look's, the mask's window, the buffer's size) whenever they
-// change; those that follow the eye (the rings' squares, the pyramid's
-// matrix) only while the eye is still. And the textures and buffers it
-// reads, by which they are (one made anew, another in its place); what is
-// in them it cannot see: if the grass changes and the log says nothing, it
-// is that.
-#define WATCH_LEVELS 16
-#define WATCH_RESOURCES 20
-
-typedef struct
-{
-	bool valid;
-	grass_scatter_uniforms_t uniforms;
-	float levels[WATCH_LEVELS][7];         // each ring's spacing, level, columns, ring radius, first x, first z, rows
-	int level_count;
-	const void *resources[WATCH_RESOURCES];
-	uint32_t blade_capacity;
-	bool use_subgroups;
-} grass_watch_t;
-
-static void watch_floats(const char *name, const float *now, const float *before, int count)
-{
-	if (SDL_memcmp(now, before, sizeof(float) * (size_t)count) == 0)
-	{
-		return;
-	}
-	for (int i = 0; i < count; i++)
-	{
-		if (SDL_memcmp(&now[i], &before[i], sizeof(float)) != 0)
-		{
-			SDL_Log("Grass watch: %s[%d] changed: %.9g -> %.9g", name, i, (double)before[i], (double)now[i]);
-		}
-	}
-}
-
-// (the scatter's block as the first ring was sent it, each ring's own
-// numbers, and what it reads)
-static void watch_scatter(grass_t *grass, const grass_scatter_uniforms_t *uniforms, const float levels[][7], int level_count,
-	const grass_world_t *world)
-{
-	static const char *const resource_names[WATCH_RESOURCES] =
-	{
-		"height_texture", "water_texture", "flow_texture", "soil_weight_texture", "normal_texture", "surface_texture", "material_texture",
-		"overlay_texture", "variation_texture", "material_color_array", "cloud_shadow_texture", "sky_occlusion_texture", "sky_layers_texture",
-		"sky_bounce_texture", "mask_buffer", "near_shadow_texture", "the depth pyramid's buffer", "blade_buffer", "-", "-"
-	};
-	const void *resources[WATCH_RESOURCES] =
-	{
-		world->height_texture, world->water_texture, world->flow_texture, world->soil_weight_texture, world->normal_texture,
-		world->surface_texture, world->material_texture, world->overlay_texture, world->variation_texture, world->material_color_array,
-		world->cloud_shadow_texture, world->sky_occlusion_texture, world->sky_layers_texture, world->sky_bounce_texture, world->mask_buffer,
-		// (not the far shadow map: it is drawn into a second texture and the
-		// two swapped, every few seconds)
-		world->near_shadow_texture,
-		world->occlusion != NULL && world->occlusion->ready ? (const void *)hiz_buffer(world->occlusion) : NULL, grass->blade_buffer, NULL, NULL
-	};
-	grass_watch_t *watch = grass->watch;
-	bool eye_still;
-
-	if (watch == NULL)
-	{
-		watch = SDL_calloc(1, sizeof(*watch));
-		grass->watch = watch;
-		if (watch == NULL)
-		{
-			return;
-		}
-	}
-	level_count = SDL_min(level_count, WATCH_LEVELS);
-	if (watch->valid)
-	{
-		eye_still = SDL_memcmp(uniforms->eye, watch->uniforms.eye, sizeof(uniforms->eye)) == 0
-			&& SDL_memcmp(uniforms->planes, watch->uniforms.planes, sizeof(uniforms->planes)) == 0;
-		// (whatever the eye does)
-		watch_floats("grid_origin (2: the fine grid's spacing, 3: the buffer's blades)", &uniforms->grid_origin[2], &watch->uniforms.grid_origin[2], 2);
-		watch_floats("map", uniforms->map, watch->uniforms.map, 4);
-		watch_floats("slopes", uniforms->slopes, watch->uniforms.slopes, 4);
-		watch_floats("terrain", uniforms->terrain, watch->uniforms.terrain, 4);
-		// (blade's 2 and 3 are the sun's way: it moves all day)
-		watch_floats("blade (height, width)", uniforms->blade, watch->uniforms.blade, 2);
-		watch_floats("material_patches", &uniforms->material_patches[0][0], &watch->uniforms.material_patches[0][0], MATERIAL_COUNT * 4);
-		watch_floats("look", uniforms->look, watch->uniforms.look, 4);
-		watch_floats("tint", uniforms->tint, watch->uniforms.tint, 4);
-		watch_floats("coarse", uniforms->coarse, watch->uniforms.coarse, 4);
-		watch_floats("mask_window", uniforms->mask_window, watch->uniforms.mask_window, 4);
-		watch_floats("density", uniforms->density, watch->uniforms.density, 4);
-		watch_floats("the eye's reach (eye[3])", &uniforms->eye[3], &watch->uniforms.eye[3], 1);
-		if (uniforms->control[1] != watch->uniforms.control[1] || uniforms->control[2] != watch->uniforms.control[2])
-		{
-			SDL_Log("Grass watch: control changed: the material map %d -> %d, the overlay %d -> %d", watch->uniforms.control[1],
-				uniforms->control[1], watch->uniforms.control[2], uniforms->control[2]);
-		}
-		if (grass->use_subgroups != watch->use_subgroups)
-		{
-			SDL_Log("Grass watch: the subgroups' shader %s", grass->use_subgroups ? "taken" : "left");
-		}
-		if (grass->blade_capacity != watch->blade_capacity)
-		{
-			SDL_Log("Grass watch: the blades' buffer %u -> %u blades", watch->blade_capacity, grass->blade_capacity);
-		}
-		for (int i = 0; i < WATCH_RESOURCES; i++)
-		{
-			if (resources[i] != watch->resources[i])
-			{
-				SDL_Log("Grass watch: %s is another (%p -> %p)", resource_names[i], watch->resources[i], resources[i]);
-			}
-		}
-		// (what follows the eye: only while it is still)
-		if (eye_still)
-		{
-			watch_floats("view_projection (the depth pyramid's)", uniforms->view_projection, watch->uniforms.view_projection, 16);
-			watch_floats("hiz_size", uniforms->hiz_size, watch->uniforms.hiz_size, 4);
-			if (level_count != watch->level_count)
-			{
-				SDL_Log("Grass watch: the rings %d -> %d (the eye still)", watch->level_count, level_count);
-			}
-			for (int level = 0; level < SDL_min(level_count, watch->level_count); level++)
-			{
-				char name[96];
-
-				SDL_snprintf(name, sizeof(name), "ring %d (spacing, level, columns, ring radius, first x, first z, rows; the eye still)", level);
-				watch_floats(name, levels[level], watch->levels[level], 7);
-			}
-		}
-	}
-	watch->valid = true;
-	watch->uniforms = *uniforms;
-	SDL_memcpy(watch->levels, levels, sizeof(float) * 7 * (size_t)level_count);
-	watch->level_count = level_count;
-	SDL_memcpy(watch->resources, resources, sizeof(resources));
-	watch->blade_capacity = grass->blade_capacity;
-	watch->use_subgroups = grass->use_subgroups;
-}
-
 bool grass_create(grass_t *grass)
 {
 	gpu_compute_layout_t layout;
@@ -270,8 +129,6 @@ void grass_destroy(grass_t *grass)
 {
 	SDL_GPUBuffer *buffers[4] = { grass->blade_buffer, grass->count_buffer, grass->argument_buffer, grass->no_occlusion_buffer };
 
-	SDL_free(grass->watch);
-	grass->watch = NULL;
 	for (int i = 0; i < 4; i++)
 	{
 		if (buffers[i] != NULL)
@@ -398,12 +255,12 @@ void grass_prepare(grass_t *grass, const camera_t *camera, const render_settings
 	float view_maximum_x;
 	float view_minimum_z;
 	float view_maximum_z;
-	float watched_levels[WATCH_LEVELS][7];
 
-	// (debugging, what the scatter costs: the blades of the last frame it
-	// ran kept as they are, drawn again; only the wind still moves them)
+	// (the stutters' hunt, what the scatter costs: the blades of the last
+	// frame it ran kept as they are, drawn again; only the wind still
+	// moves them)
 	grass->use_subgroups = render->gpu_subgroups;
-	if ((render->debug_grass_freeze || world->scatter_frozen) && grass->prepared && settings->grass)
+	if (world->scatter_frozen && grass->prepared && settings->grass)
 	{
 		return;
 	}
@@ -563,7 +420,6 @@ void grass_prepare(grass_t *grass, const camera_t *camera, const render_settings
 		level_count++;
 	}
 	grass->candidate_count = 0;
-	SDL_zero(watched_levels);
 	for (int level = 0; level < level_count; level++)
 	{
 		float level_spacing = level == 0 ? spacing : spacing * SDL_powf(2.0f, (float)level - 1.0f);
@@ -596,22 +452,8 @@ void grass_prepare(grass_t *grass, const camera_t *camera, const render_settings
 		uniforms.grid_origin[0] = first_x;
 		uniforms.grid_origin[1] = first_z;
 		uniforms.control[3] = (int32_t)rows;
-		if (level < WATCH_LEVELS)
-		{
-			watched_levels[level][0] = level_spacing;
-			watched_levels[level][1] = (float)level;
-			watched_levels[level][2] = (float)columns;
-			watched_levels[level][3] = ring_radius;
-			watched_levels[level][4] = first_x;
-			watched_levels[level][5] = first_z;
-			watched_levels[level][6] = (float)rows;
-		}
 		dispatch(grass, command_buffer, world, &uniforms, GRASS_SCATTER, threads);
 		grass->candidate_count += threads;
-	}
-	if (render->debug_grass_watch)
-	{
-		watch_scatter(grass, &uniforms, watched_levels, level_count, world);
 	}
 	dispatch(grass, command_buffer, world, &uniforms, GRASS_ARGUMENTS, 1);
 	{

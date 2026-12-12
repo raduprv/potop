@@ -265,8 +265,6 @@ static const setting_field_t setting_fields[] =
 	FIELD("render", "debug_terrain_cloud_shadow_off", SETTING_BOOL, render.debug_terrain_cloud_shadow_off),
 	FIELD("render", "debug_far_shadow_no_plants", SETTING_BOOL, render.debug_far_shadow_no_plants),
 	FIELD("render", "debug_far_shadow_every_seconds", SETTING_FLOAT, render.debug_far_shadow_every_seconds),
-	FIELD("render", "debug_grass_freeze", SETTING_BOOL, render.debug_grass_freeze),
-	FIELD("render", "debug_grass_watch", SETTING_BOOL, render.debug_grass_watch),
 	FIELD("render", "gpu_subgroups", SETTING_BOOL, render.gpu_subgroups),
 	FIELD("render", "plant_prepass", SETTING_BOOL, render.plant_prepass),
 	FIELD("render", "near_shadow_cloud_cutoff", SETTING_FLOAT, render.near_shadow_cloud_cutoff),

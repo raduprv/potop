@@ -48,10 +48,6 @@ typedef struct
 	bool failed;                           // the shaders did not load: no grass
 	uint32_t candidate_count;              // statistics: grid spots looked at, last frame
 	uint32_t blade_estimate;               // blades expected at most, last frame
-	// The watch (render.debug_grass_watch, grass.c's watch_scatter): what
-	// the scatter was given the frame before, to tell in the log what of
-	// it changed
-	void *watch;
 } grass_t;
 
 // What the grass needs of the world, as the renderers have it
@@ -95,7 +91,7 @@ typedef struct
 	const scene_uniforms_t *scene;
 	SDL_GPUTexture *far_shadow_texture;
 	SDL_GPUTexture *near_shadow_texture;
-	// (the stutters' hunt: the blades of the last frame kept, as render.debug_grass_freeze)
+	// (the stutters' hunt: the blades of the last frame kept, the scatter not run)
 	bool scatter_frozen;
 } grass_world_t;
 
