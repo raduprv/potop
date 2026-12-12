@@ -38,7 +38,7 @@ layout(std140, set = UNIFORM_SET, binding = 0) uniform scene_block
 	vec4 scene_wind;                // the plants' wind: xy where it blows (x, z), z how hard (0..1), w its clock (seconds)
 	vec4 scene_gusts;               // x: 2 pi over the gusts' spacing (per meter), y: how fast they roll (m/s), z: not used, w: how pale a gust's wave makes the grass
 	vec4 sky_bounce;                // the light the land round sends back (sky_occlusion.glsl): x how much, y 1 if it is there
-	vec4 temporal_jitter;           // xy: the buildings' shift this frame (clip space, times w: the temporal anti-aliasing's); z: 1 multisampled (alpha to coverage: scene_depth.glsl)
+	vec4 temporal_jitter;           // xy: the buildings' shift this frame (clip space, times w: the temporal anti-aliasing's); z: 1 multisampled (alpha to coverage: scene_depth.glsl); w: 1 the water's mirror (no marks in the alpha: scene_alpha)
 	mat4 view_projection_relative;  // as view_projection, from the eye: for world minus eye_position (world_to_clip)
 	mat4 inverse_view_projection_relative; // as inverse_view_projection, to the world minus eye_position (clip_to_eye)
 	vec4 leaf_light;                // the sun through the leaves (plant.frag, impostor.frag): x how much of it a leaf turned from the sun lets through, y the power of the glow seen looking towards the sun (lower: wider), z how much that glow, w how much of the sun a crown's own foliage takes on its way through it (plant.vert's crown_sun_at; 0: none)

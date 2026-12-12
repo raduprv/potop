@@ -45,7 +45,7 @@ typedef struct
 	float wind[4];                 // the plants' wind (objects_t.wind_uniform's first four)
 	float gusts[4];                // its gusts (wind_uniform's 4, 5), -, how pale a gust's wave makes the grass
 	float sky_bounce[4];           // the light the land round sends back: how much, 1 if it is there (sky_occlusion.h)
-	float temporal_jitter[4];      // xy: the buildings' shift this frame (clip space, times w: the temporal anti-aliasing's); z: 1 multisampled (alpha to coverage: scene_depth.glsl); w: -
+	float temporal_jitter[4];      // xy: the buildings' shift this frame (clip space, times w: the temporal anti-aliasing's); z: 1 multisampled (alpha to coverage: scene_depth.glsl); w: 1 the water's mirror (no marks in the alpha)
 	float view_projection_relative[16]; // camera_t's (depth 0..1): world minus eye_position onto the screen (scene.glsl world_to_clip)
 	float inverse_view_projection_relative[16]; // camera_t's (OpenGL style): back to world minus eye_position (scene.glsl clip_to_eye)
 	float leaf_light[4];           // the sun through the leaves (the render settings' leaf_through, leaf_glow_power, leaf_glow, crown_shade)

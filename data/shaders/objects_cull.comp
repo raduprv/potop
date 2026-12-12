@@ -153,7 +153,7 @@ layout(std140, set = UNIFORM_SET, binding = 0) uniform cull_block
 	float least_height;            // the far shadow map: things lower than this (m) left out (the sky's occlusion: no plant shading itself; 0 all)
 	int free_filter;               // the near shadow map: 0 all, 1 those standing still (in a grid cell), 2 only the loose ones (objects_shadow_layer_t)
 	mat4 view_projection;          // the camera's the pyramid was made with, depth 0..1 as drawn
-	vec4 hiz_size;                 // level 0's width and height, the level count, 1 if the pyramid is there
+	vec4 hiz_size;                 // level 0's width and height, the level count, 1 if the pyramid is there (below 0: the mirror's pass, as the camera's without it)
 	// Levels of detail: x the focal length times the scene's height in
 	// pixels (0: none, all at level 0); y not used; z the coarsest level
 	// first (the shadow maps: their objects at least so coarse); w the share of a shuffled foliage drawn at level 3 (halfway at 2)
@@ -557,7 +557,8 @@ void main()
 
 	if (mode == MODE_CLEAR)
 	{
-		if (gl_GlobalInvocationID.x == 0u && pass_kind == PASS_CAMERA)
+		// (not the mirror's pass, hiz_size.w below 0: it keeps none)
+		if (gl_GlobalInvocationID.x == 0u && pass_kind == PASS_CAMERA && hiz_size.w >= 0.0)
 		{
 			occlusion_count = 0u;
 		}

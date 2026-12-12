@@ -40,8 +40,10 @@ float alpha_cutout(float alpha, float threshold)
 
 // The alpha to write: with alpha to coverage the cut out edge's coverage
 // (alpha_cutout's; 1 for what is not cut out), else the pixel's mark (the
-// buildings' 0.25, for the temporal anti-aliasing: taa.frag)
+// buildings' 0.25, for the temporal anti-aliasing: taa.frag); no mark in
+// the water's mirror (temporal_jitter.w 1), whose alpha tells where
+// something was drawn
 float scene_alpha(float cut_alpha, float mark)
 {
-	return temporal_jitter.z > 0.5 ? cut_alpha : mark;
+	return temporal_jitter.z > 0.5 ? cut_alpha : (temporal_jitter.w > 0.5 ? 1.0 : mark);
 }

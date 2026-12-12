@@ -352,10 +352,10 @@ typedef struct
 	uint32_t update_capacity;          // entries
 	// What is drawn is chosen on the GPU a pass at a time (objects.c's
 	// pass_t), each into buffers of its own: the camera's, the far shadow
-	// map's, the near one's moving layer, the near one's still layer. The
-	// last keeps what was chosen while it is drawn a part a frame
-	// (objects_prepare_shadow_still)
-#define OBJECTS_PASSES 4
+	// map's, the near one's moving layer, the near one's still layer, the
+	// big water's mirror's. The still layer's keeps what was chosen while
+	// it is drawn a part a frame (objects_prepare_shadow_still)
+#define OBJECTS_PASSES 5
 	SDL_GPUBuffer *cell_visible_buffers[OBJECTS_PASSES];
 	uint32_t cell_visible_words;       // the staging's room (words)
 	uint32_t cell_words_used;          // the grid's cells' words now (the visible bits; the dry bits after them, then the ranges)
@@ -378,6 +378,10 @@ typedef struct
 	const hiz_t *occlusion;            // the terrain's depth pyramid (the game's), for the camera's pass
 	SDL_GPUComputePipeline *update_pipeline;
 	int prepared_pass;                 // the pass the instance buffer was last filled for, -1 none
+	// The big water's mirror's pass (objects_prepare_mirror)
+	bool mirror_prepared;              // chosen this frame: objects_draw_mirror has what to draw
+	int mirror_instance_bound;         // the most it may draw
+	float mirror_detail;               // its picture's size over the scene's (objects seen that much smaller)
 	float far_shadow_least_height;     // the far shadow map's pass leaves out what is lower (objects_prepare_sky_occlusion)
 	bool far_shadow_no_plants;         // the far shadow map's pass leaves out the plants (render.debug_far_shadow_no_plants)
 	// ...its plants as their impostors (their pictures from the sun's
@@ -1008,6 +1012,16 @@ void objects_update_thumbnails(objects_t *objects);
 // already pushed). variation_texture is the terrain's noise texture, used
 // for the cloud shadows.
 void objects_draw(objects_t *objects, SDL_GPURenderPass *pass, const render_settings_t *settings, const shadow_map_t *shadow,
+	const shadow_map_t *near_shadow, SDL_GPUTexture *variation_texture, float time_seconds);
+
+// The same for the big water's mirror (water_mirror.h): what the mirrored
+// camera sees chosen (after objects_prepare, before the mirror's pass;
+// detail: the mirror's picture's size over the scene's), then drawn into
+// its pass with the camera's pipelines; the camera's own stays prepared.
+// No occlusion culling, no highlight, no moss shells. Returns whether
+// there is anything to draw, and the draw calls made
+bool objects_prepare_mirror(objects_t *objects, const camera_t *mirrored, float detail);
+int objects_draw_mirror(objects_t *objects, SDL_GPURenderPass *pass, const render_settings_t *settings, const shadow_map_t *shadow,
 	const shadow_map_t *near_shadow, SDL_GPUTexture *variation_texture, float time_seconds);
 
 // The same for a shadow map: prepared before shadow_map_begin, rendered
