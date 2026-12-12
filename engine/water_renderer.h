@@ -106,12 +106,25 @@ typedef struct
 bool water_renderer_create(water_renderer_t *renderer);
 void water_renderer_destroy(water_renderer_t *renderer);
 
-// True if some water would be drawn this frame (worth capturing the
-// scene for)
-bool water_renderer_visible(const water_t *water, const terrain_t *terrain, const camera_t *camera);
-// Whether any chunk within reach_meters of the camera's eye holds water and
-// is in its view (what lies behind the eye does not count)
-bool water_renderer_water_seen(const water_t *water, const terrain_t *terrain, const camera_t *camera, float reach_meters);
+// The water within the camera's view, looked for once a frame: by the
+// chunks first (what holds water, in view, within the view distance), then
+// in those by blocks of a few cells, each holding water counted only if a
+// slab at its water's own height is in view (every cell read until some
+// water is found, and some near; then a few cells a block, in the chunks
+// that may hold deep water). A lake behind the eye is not
+// seen, though its chunk reaches in front. Not told from behind a hill
+typedef struct
+{
+	bool any;                      // some water in view (worth the scene's copy: something will mirror)
+	bool near;                     // some within near_meters of the eye (the puddles' pass has water to mirror in)
+	bool deep;                     // some at least deep_meters deep within deep_reach_meters (the big water's mirror has what to show)
+	float deep_level;              // the surface's height (m) of the nearest such, those at about its height averaged
+	int blocks;                    // the blocks with water found in view (not all there are: once enough is known, most are not looked at)
+	float microseconds;            // what the looking took
+} water_seen_t;
+
+void water_renderer_seen(const water_t *water, const terrain_t *terrain, const camera_t *camera, float near_meters, float deep_meters,
+	float deep_reach_meters, water_seen_t *seen_out);
 
 // Before the scene pass: the chunks with water in view found and their
 // origins sent up (a pass cannot send anything); water_renderer_draw draws

@@ -343,6 +343,10 @@ static void follow_far_shadow_square(world_t *world, const camera_t *camera)
 // The big water's mirror is drawn at this share of the scene's size (the
 // ripples bend it anyway)
 #define WATER_MIRROR_SCALE 0.5f
+// Deep water this far from the eye still gives the mirror its plane
+#define WATER_MIRROR_REACH_METERS 400.0f
+// The puddles' pass mirrors in water (and wet ground) this far from the eye
+#define PUDDLE_WATER_METERS 200.0f
 
 // Whether a part of the picture is left out (world.h's render_skip)
 static bool skipped(const world_t *world, int part)
@@ -1350,19 +1354,21 @@ static void render_frame(world_t *world, camera_t *camera, const world_render_op
 		// itself, clouds and all). With what the scene has (its light, its
 		// weather, its shadow maps), by the mirrored camera; the ground's
 		// chunks found for that camera, then again for the scene's, below
-		// Only with the reflections on, and water in view to show it (as the
-		// scene's copy for the march, below: asked once a frame, here)
+		// Only with the reflections on, and its water in view to show it.
+		// The water in view is looked for once a frame, here, for it, for
+		// the scene's copy and for the puddles' pass (below)
 		world->water_renderer.mirror_texture = NULL;
-		water_in_view = !world->water_hidden && !skipped(world, WORLD_SKIP_WATER) && !camera->underwater
-			&& (world->lit_render.water_reflections || world->lit_render.water_mirror)
-			&& water_renderer_visible(&world->water, &world->terrain, camera);
+		SDL_zero(world->water_seen);
+		if (world->lit_render.water_reflections && !camera->underwater)
+		{
+			water_renderer_seen(&world->water, &world->terrain, camera, PUDDLE_WATER_METERS, WATER_MIRROR_LEAST_DEPTH_METERS,
+				WATER_MIRROR_REACH_METERS, &world->water_seen);
+			trace_mark("the water in view looked for");
+		}
+		water_in_view = !world->water_hidden && !skipped(world, WORLD_SKIP_WATER) && world->water_seen.any;
 		world->water_mirror_state = WORLD_MIRROR_OFF;
 		world->water_mirror_draws = 0;
 		if (world->lit_render.water_mirror && world->lit_render.water_reflections)
-		{
-			world->water_mirror_state = WORLD_MIRROR_NO_WATER;
-		}
-		if (world->lit_render.water_mirror && world->lit_render.water_reflections && water_in_view)
 		{
 			float level = 0.0f;
 			float since = (float)(world->elapsed_seconds - world->water_mirror_elapsed);
@@ -1370,16 +1376,9 @@ static void render_frame(world_t *world, camera_t *camera, const world_render_op
 			bool wanted;
 
 			world->water_mirror_elapsed = world->elapsed_seconds;
-			// (its own water on screen, not any water: the chunks' test above
-			// holds for a lake behind the eye whose chunk reaches in front)
-			wanted = water_mirror_level(&world->water_mirror, &world->water, &world->terrain, camera->eye_position.x, camera->eye_position.z,
-				since, &level);
-			world->water_mirror_state = WORLD_MIRROR_NO_LEVEL;
-			if (wanted)
-			{
-				wanted = water_mirror_seen(&world->water_mirror, camera);
-				world->water_mirror_state = wanted ? WORLD_MIRROR_FAILED : WORLD_MIRROR_NOT_SEEN;
-			}
+			// (the plane: the deep water's in view; none, no mirror)
+			wanted = water_mirror_level(&world->water_mirror, water_in_view && world->water_seen.deep, world->water_seen.deep_level, since, &level);
+			world->water_mirror_state = !water_in_view ? WORLD_MIRROR_NO_WATER : (wanted ? WORLD_MIRROR_FAILED : WORLD_MIRROR_NO_DEEP);
 			if (wanted && water_mirror_camera(camera, level, &mirror_camera))
 			{
 				scene_uniforms_t mirror_scene = scene;
@@ -1523,12 +1522,17 @@ static void render_frame(world_t *world, camera_t *camera, const world_render_op
 			// eight tenths of the surface's wetness: 16 of its byte's 255) or
 			// water on it; on dry land far from any, the pass over the whole
 			// screen and the scene's copy for it found nothing to draw)
-			bool puddles = world->lit_render.puddles && !camera->underwater && !skipped(world, WORLD_SKIP_PUDDLES)
-				&& (scene.weather[1] > 0.05f
-					|| terrain_renderer_wet_seen(&world->renderer, &world->terrain, camera, 200.0f, 15)
-					|| water_renderer_water_seen(&world->water, &world->terrain, camera, 200.0f));
-			bool capture = world->lit_render.water_reflections && !camera->underwater
-				&& (puddles || water_in_view);
+			bool puddles = world->lit_render.puddles && !camera->underwater && !skipped(world, WORLD_SKIP_PUDDLES);
+			// (why: 1 the rain, 2 wet ground in view, 3 water in view; 0 not)
+			int puddles_why = !puddles ? 0 : (scene.weather[1] > 0.05f ? 1
+				: terrain_renderer_wet_seen(&world->renderer, &world->terrain, camera, PUDDLE_WATER_METERS, 15) ? 2
+				: world->water_seen.near ? 3 : 0);
+			bool capture;
+
+			puddles = puddles_why != 0;
+			capture = world->lit_render.water_reflections && !camera->underwater && (puddles || water_in_view);
+			world->puddles_why = puddles_why;
+			world->scene_copied = false;
 			const clouds_t *mirrored_clouds = world->lit_render.volumetric_clouds && !world->clouds.failed ? &world->clouds : NULL;
 			bool drawn = false;
 
@@ -1551,6 +1555,7 @@ static void render_frame(world_t *world, camera_t *camera, const world_render_op
 			{
 				water_renderer_capture(&world->water_renderer, world->scene_target.color_texture, world->scene_target.depth_texture,
 					world->scene_target.width, world->scene_target.height);
+				world->scene_copied = world->water_renderer.captured;
 				if (puddles && world->water_renderer.captured)
 				{
 					puddles_draw(&world->puddles, world->scene_target.color_texture, world->scene_target.width, world->scene_target.height,

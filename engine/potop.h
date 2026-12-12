@@ -363,11 +363,18 @@ typedef struct
 	int object_draw_calls;
 	int object_shadow_draw_calls;
 	// The big water's mirror in that frame: 0 off, 1 no water in view, 2 no
-	// deep water near, 3 its water not in view, 4 drawn, 5 wanted but not made; its plane's height
+	// deep water in view, 3 drawn, 4 wanted but not made; its plane's height
 	// (m) and the objects' draw calls made into it
 	int water_mirror_state;
 	float water_mirror_level;
 	int water_mirror_draws;
+	// The reflections in that frame: whether the scene was copied for them,
+	// the blocks of water found in view (0: none), and why the puddles'
+	// pass ran (0: it did not, 1 the rain, 2 wet ground in view, 3 water)
+	bool scene_copied;
+	int water_blocks_seen;
+	float water_seen_microseconds;     // what looking for the water in view took
+	int puddles_why;
 	int objects_drawn;
 	int objects_total;
 } potop_camera_info_t;

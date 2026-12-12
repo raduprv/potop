@@ -375,50 +375,172 @@ static bool chunk_seen(const water_t *water, const terrain_t *terrain, const cam
 	return camera_box_within_view_distance(camera, box_minimum, box_maximum) && frustum_contains_box(frustum, box_minimum, box_maximum);
 }
 
-bool water_renderer_water_seen(const water_t *water, const terrain_t *terrain, const camera_t *camera, float reach_meters)
+// The water's cells are gone over by blocks of this many a side
+#define SEEN_BLOCK_CELLS 8
+// ...every one of them, or one in so many each way (see below)
+#define SEEN_SPARSE_STEP 4
+// The most deep blocks whose level is kept
+#define SEEN_DEEP_MOST 4096
+// The deep water at about the nearest's height (within this) gives the
+// level: their average
+static const float SEEN_SAME_LEVEL_METERS = 0.2f;
+
+void water_renderer_seen(const water_t *water, const terrain_t *terrain, const camera_t *camera, float near_meters, float deep_meters,
+	float deep_reach_meters, water_seen_t *seen_out)
 {
+	// (each deep block's level, kept: found once, gone over again for the average)
+	static float deep_levels[SEEN_DEEP_MOST];
 	frustum_t frustum = frustum_from_matrix(camera->view_projection);
-	float x = camera->eye_position.x;
-	float z = camera->eye_position.z;
-	float chunk_meters = (float)TERRAIN_CHUNK_SIZE * terrain->cell_size_meters;
-	float reach = reach_meters + terrain->cell_size_meters;
-	int first_x = SDL_clamp((int)SDL_floorf((x - reach) / chunk_meters), 0, terrain->chunks_per_side - 1);
-	int last_x = SDL_clamp((int)SDL_floorf((x + reach) / chunk_meters), 0, terrain->chunks_per_side - 1);
-	int first_y = SDL_clamp((int)SDL_floorf((z - reach) / chunk_meters), 0, terrain->chunks_per_side - 1);
-	int last_y = SDL_clamp((int)SDL_floorf((z + reach) / chunk_meters), 0, terrain->chunks_per_side - 1);
+	float cell = terrain->cell_size_meters;
+	float chunk_extent = (float)TERRAIN_CHUNK_SIZE * cell;
+	float block_extent = (float)SEEN_BLOCK_CELLS * cell;
+	float eye_x = camera->eye_position.x;
+	float eye_z = camera->eye_position.z;
+	int32_t deep_units = (int32_t)SDL_ceilf(deep_meters * (float)TERRAIN_HEIGHT_UNITS_PER_METER);
+	int deep_count = 0;
+	float nearest_squared = 1e30f;
+	float nearest_level = 0.0f;
+	double sum = 0.0;
+	int count = 0;
+	uint64_t start = SDL_GetPerformanceCounter();
 
-	for (int chunk_y = first_y; chunk_y <= last_y; chunk_y++)
-	{
-		for (int chunk_x = first_x; chunk_x <= last_x; chunk_x++)
-		{
-			if (chunk_seen(water, terrain, camera, &frustum, chunk_x, chunk_y))
-			{
-				return true;
-			}
-		}
-	}
-	return false;
-}
-
-bool water_renderer_visible(const water_t *water, const terrain_t *terrain, const camera_t *camera)
-{
-	frustum_t frustum = frustum_from_matrix(camera->view_projection);
-
+	SDL_zerop(seen_out);
 	if (water_gpu_depth_texture(water) == NULL)
 	{
-		return false;
+		return;
 	}
 	for (int chunk_y = 0; chunk_y < terrain->chunks_per_side; chunk_y++)
 	{
 		for (int chunk_x = 0; chunk_x < terrain->chunks_per_side; chunk_x++)
 		{
-			if (chunk_seen(water, terrain, camera, &frustum, chunk_x, chunk_y))
+			const terrain_chunk_t *chunk;
+			float chunk_first_x = (float)chunk_x * chunk_extent;
+			float chunk_first_z = (float)chunk_y * chunk_extent;
+			float outside_x = SDL_max(SDL_max(chunk_first_x - eye_x, eye_x - (chunk_first_x + chunk_extent)), 0.0f);
+			float outside_z = SDL_max(SDL_max(chunk_first_z - eye_z, eye_z - (chunk_first_z + chunk_extent)), 0.0f);
+			float outside_squared = outside_x * outside_x + outside_z * outside_z;
+			float low;
+			float high;
+			// Every cell of its blocks is read only while that can still
+			// tell something new: no water found yet, or none near yet and
+			// the chunk is near. After that only a chunk that may hold deep
+			// water within its reach is looked at, a few cells a block (the
+			// deep water's level is all that is still wanted of it: reading
+			// every cell of every chunk of a lake in view was a millisecond)
+			bool all_cells = !seen_out->any || (!seen_out->near && outside_squared <= near_meters * near_meters);
+			int32_t step = all_cells ? 1 : SEEN_SPARSE_STEP;
+
+			if (!all_cells && (outside_squared > deep_reach_meters * deep_reach_meters
+				|| water->tile_max_depth[chunk_y * water->tiles_per_side + chunk_x] < deep_units))
 			{
-				return true;
+				continue;
+			}
+			if (!chunk_seen(water, terrain, camera, &frustum, chunk_x, chunk_y))
+			{
+				continue;
+			}
+			chunk = &terrain->chunks[chunk_y * terrain->chunks_per_side + chunk_x];
+			low = chunk->minimum_height_meters - 1.0f;
+			high = chunk->maximum_height_meters + (float)water->tile_max_depth[chunk_y * water->tiles_per_side + chunk_x] * TERRAIN_METERS_PER_HEIGHT_UNIT
+				+ 1.0f;
+			for (int block_y = 0; block_y < TERRAIN_CHUNK_SIZE / SEEN_BLOCK_CELLS; block_y++)
+			{
+				for (int block_x = 0; block_x < TERRAIN_CHUNK_SIZE / SEEN_BLOCK_CELLS; block_x++)
+				{
+					int32_t first_x = chunk_x * TERRAIN_CHUNK_SIZE + block_x * SEEN_BLOCK_CELLS;
+					int32_t first_y = chunk_y * TERRAIN_CHUNK_SIZE + block_y * SEEN_BLOCK_CELLS;
+					// (a cell lies round its sample, and the water's mesh
+					// reaches a cell past the block's last)
+					vec3_t box_minimum = vec3_make(((float)first_x - 1.0f) * cell, low, ((float)first_y - 1.0f) * cell);
+					vec3_t box_maximum = vec3_make(box_minimum.x + block_extent + 2.0f * cell, high, box_minimum.z + block_extent + 2.0f * cell);
+					int32_t deepest = 0;
+					int32_t deepest_surface = 0;
+					int32_t lowest_surface = INT32_MAX;
+					int32_t highest_surface = INT32_MIN;
+					float center_x;
+					float center_z;
+					float distance_squared;
+
+					// (the block's column in view at all, by the chunk's heights)
+					if (!frustum_contains_box(&frustum, box_minimum, box_maximum))
+					{
+						continue;
+					}
+					for (int32_t y = first_y + step / 2; y < first_y + SEEN_BLOCK_CELLS && y < water->size; y += step)
+					{
+						const int32_t *depths = &water->depth[y * water->size];
+						const int32_t *heights = &terrain->heights[y * water->size];
+
+						for (int32_t x = first_x + step / 2; x < first_x + SEEN_BLOCK_CELLS && x < water->size; x += step)
+						{
+							if (depths[x] > 0)
+							{
+								int32_t surface = heights[x] + depths[x];
+
+								lowest_surface = SDL_min(lowest_surface, surface);
+								highest_surface = SDL_max(highest_surface, surface);
+								if (depths[x] > deepest)
+								{
+									deepest = depths[x];
+									deepest_surface = surface;
+								}
+							}
+						}
+					}
+					if (deepest <= 0)
+					{
+						continue;
+					}
+					// (its water itself in view: a slab from its lowest
+					// surface to its highest)
+					box_minimum.y = (float)lowest_surface * TERRAIN_METERS_PER_HEIGHT_UNIT - 0.1f;
+					box_maximum.y = (float)highest_surface * TERRAIN_METERS_PER_HEIGHT_UNIT + 0.1f;
+					if (!frustum_contains_box(&frustum, box_minimum, box_maximum))
+					{
+						continue;
+					}
+					center_x = ((float)first_x + 0.5f * (float)SEEN_BLOCK_CELLS) * cell;
+					center_z = ((float)first_y + 0.5f * (float)SEEN_BLOCK_CELLS) * cell;
+					distance_squared = (center_x - eye_x) * (center_x - eye_x) + (center_z - eye_z) * (center_z - eye_z);
+					seen_out->any = true;
+					seen_out->blocks++;
+					if (distance_squared <= (near_meters + block_extent) * (near_meters + block_extent))
+					{
+						seen_out->near = true;
+					}
+					if (deepest >= deep_units && distance_squared <= (deep_reach_meters + block_extent) * (deep_reach_meters + block_extent))
+					{
+						float level = (float)deepest_surface * TERRAIN_METERS_PER_HEIGHT_UNIT;
+
+						if (deep_count < SEEN_DEEP_MOST)
+						{
+							deep_levels[deep_count++] = level;
+						}
+						if (distance_squared < nearest_squared)
+						{
+							nearest_squared = distance_squared;
+							nearest_level = level;
+						}
+					}
+				}
 			}
 		}
 	}
-	return false;
+	seen_out->microseconds = 1e6f * (float)(SDL_GetPerformanceCounter() - start) / (float)SDL_GetPerformanceFrequency();
+	if (deep_count == 0)
+	{
+		return;
+	}
+	for (int k = 0; k < deep_count; k++)
+	{
+		if (SDL_fabsf(deep_levels[k] - nearest_level) <= SEEN_SAME_LEVEL_METERS)
+		{
+			sum += (double)deep_levels[k];
+			count++;
+		}
+	}
+	seen_out->deep = true;
+	seen_out->deep_level = count > 0 ? (float)(sum / (double)count) : nearest_level;
 }
 
 bool water_renderer_capture(water_renderer_t *renderer, SDL_GPUTexture *color_texture, SDL_GPUTexture *depth_texture, int width, int height)

@@ -432,6 +432,10 @@ void potop_camera_get(const potop_t *potop, potop_camera_info_t *info_out)
 	info_out->water_mirror_state = potop->world.water_mirror_state;
 	info_out->water_mirror_level = potop->world.water_mirror.level;
 	info_out->water_mirror_draws = potop->world.water_mirror_draws;
+	info_out->scene_copied = potop->world.scene_copied;
+	info_out->water_blocks_seen = potop->world.water_seen.blocks;
+	info_out->water_seen_microseconds = potop->world.water_seen.microseconds;
+	info_out->puddles_why = potop->world.puddles_why;
 	info_out->objects_drawn = potop->world.objects.drawn_instance_count;
 	info_out->objects_total = potop->world.objects.instance_count;
 	info_out->push_x = potop->world.physics.walker_push_x;

@@ -140,7 +140,11 @@ void game_update_debug(game_t *game, potop_t *potop, bool toggle, float seconds)
 	SDL_snprintf(line, sizeof(line), "Objects: %d draw calls, the shadow maps' %d (%d of %d in the cells seen)", camera.object_draw_calls,
 		camera.object_shadow_draw_calls, camera.objects_drawn, camera.objects_total);
 	potop_debug_line(potop, line);
-	if (camera.water_mirror_state == 4)
+	SDL_snprintf(line, sizeof(line), "Reflections: scene %s, water in view %s (%.0f us), puddles' %s", camera.scene_copied ? "copied" : "not copied",
+		camera.water_blocks_seen > 0 ? "yes" : "no", camera.water_seen_microseconds, camera.puddles_why == 1 ? "on (rain)" : camera.puddles_why == 2 ? "on (wet ground in view)"
+		: camera.puddles_why == 3 ? "on (water in view)" : "off");
+	potop_debug_line(potop, line);
+	if (camera.water_mirror_state == 3)
 	{
 		SDL_snprintf(line, sizeof(line), "Water mirror: drawn (plane at %.2f m, %d object draws)", camera.water_mirror_level,
 			camera.water_mirror_draws);
@@ -149,8 +153,7 @@ void game_update_debug(game_t *game, potop_t *potop, bool toggle, float seconds)
 	{
 		SDL_snprintf(line, sizeof(line), "Water mirror: %s", camera.water_mirror_state == 0 ? "off"
 			: camera.water_mirror_state == 1 ? "not drawn (no water in view)"
-			: camera.water_mirror_state == 2 ? "not drawn (no deep water near)"
-			: camera.water_mirror_state == 3 ? "not drawn (its water not in view)" : "NOT DRAWN (could not be made)");
+			: camera.water_mirror_state == 2 ? "not drawn (no deep water in view)" : "NOT DRAWN (could not be made)");
 	}
 	potop_debug_line(potop, line);
 	SDL_snprintf(line, sizeof(line), "Going: %s", camera.gait == POTOP_GAIT_CRAWL ? "crawling" : camera.gait == POTOP_GAIT_RUN ? "running"

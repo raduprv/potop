@@ -8,7 +8,7 @@
 // screen and not hidden: a branch between the eye and the water leaves its
 // shape in the reflection behind it, what is above the screen's top is not
 // mirrored at all. This picture has neither fault. But it is of one plane:
-// the water chosen is the deep water nearest the eye (water_mirror_level);
+// the water chosen is the deep water in view nearest the eye (water_mirror_level);
 // other water on the screen (puddles, a pond higher up, a stream down a
 // slope) keeps the march.
 //
@@ -42,21 +42,14 @@ typedef struct
 	// little by little (a level that jumps makes the whole reflection jump)
 	bool level_known;
 	float level_found;
-	float look_seconds;            // since it was last looked for
 	float lost_seconds;            // since deep water was last found
 } water_mirror_t;
 
-// The height of the plane to mirror in: that of the deep water nearest
-// (eye_x, eye_z), followed over the frames. False while there is none
-// near (nothing to mirror: the march does it all)
-bool water_mirror_level(water_mirror_t *mirror, const water_t *water, const terrain_t *terrain, float eye_x, float eye_z, float frame_seconds,
-	float *level_out);
-
-// Whether any of the plane's water is within the camera's view: the spots
-// the level's search last found at its height (one every few meters, out
-// to its reach), each a small flat box, against the view. Not told from
-// behind a hill. False: nothing on screen to show the mirror, not drawn
-bool water_mirror_seen(const water_mirror_t *mirror, const camera_t *camera);
+// The height of the plane to mirror in: that of the deep water in the
+// camera's view (found, found_level: water_renderer_seen's, this frame),
+// followed over the frames. False with none in view (nothing to show the
+// mirror: not drawn, the march does it all)
+bool water_mirror_level(water_mirror_t *mirror, bool found, float found_level, float frame_seconds, float *level_out);
 
 // The camera mirrored in the plane at that height: its eye under the
 // plane, its picture's left and right swapped (a mirrored view turns the

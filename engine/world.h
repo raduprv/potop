@@ -99,15 +99,13 @@ enum
 };
 
 // The big water's mirror this frame: off (the setting, or the reflections'),
-// no water in view at all, no deep water near the eye to take a level
-// from, that level's water not in the camera's view, drawn, wanted but not made
-// (no camera for it, no target)
+// no water in view, water in view but none deep enough near enough, drawn,
+// wanted but not made (no camera for it, no target)
 typedef enum
 {
 	WORLD_MIRROR_OFF = 0,
 	WORLD_MIRROR_NO_WATER,
-	WORLD_MIRROR_NO_LEVEL,
-	WORLD_MIRROR_NOT_SEEN,
+	WORLD_MIRROR_NO_DEEP,
 	WORLD_MIRROR_DRAWN,
 	WORLD_MIRROR_FAILED
 } world_mirror_state_t;
@@ -167,6 +165,13 @@ typedef struct
 	// lines), and the objects' draw calls made into it
 	int water_mirror_state;
 	int water_mirror_draws;
+	// The water found in the camera's view this frame (water_renderer_seen;
+	// only looked for with the reflections on), whether the scene was
+	// copied for the reflections, and why the puddles' pass ran (0: it did
+	// not, 1 the rain, 2 wet ground in view, 3 water in view)
+	water_seen_t water_seen;
+	bool scene_copied;
+	int puddles_why;
 	shadow_map_t shadow;
 	shadow_map_t near_shadow;      // the fine cascade around the camera's target
 	double last_near_shadow_render_seconds;
