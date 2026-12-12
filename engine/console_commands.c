@@ -1339,6 +1339,32 @@ void console_run_command(console_t *console, potop_t *potop, const char *line, c
 		SDL_Log(potop->world_held ? "world_hold: the world stands, only its picture drawn each frame (world_hold again lets it go)"
 			: "world_hold: the world goes on");
 	}
+	else if (SDL_strcmp(command, "check_hiz") == 0)
+	{
+		// The occlusion culling looked at from outside: the camera's
+		// objects held as this frame culls them, the boxes it hid (red)
+		// and let be drawn (green) shown, the camera's view drawn where it
+		// was; the eye then free to go and see what is drawn behind a hill
+		// (world.h, hiz_check). Again: all back as it was
+		if (potop->world.hiz_check == 0)
+		{
+			potop->world.hiz_check = 1;
+			potop->world.objects_cull_held = false;
+			potop->world.objects.occlusion_shown = true;
+			potop->world.objects.occlusion_all_shown = true;
+			potop->world.objects.occlusion_depth_shown = false;
+			SDL_Log("check_hiz: the objects held as culled from here, the view's outline in yellow, the boxes the occlusion hid in red, those it let be drawn in green%s; fly off and look (check_hiz again ends it)",
+				potop->world.objects.no_terrain_occlusion ? " (the OCCLUSION CULLING IS OFF: objects occlusion on)" : "");
+		}
+		else
+		{
+			potop->world.hiz_check = 0;
+			potop->world.objects_cull_held = false;
+			potop->world.objects.occlusion_shown = false;
+			potop->world.objects.occlusion_all_shown = false;
+			SDL_Log("check_hiz: off, the objects culled each frame again");
+		}
+	}
 	else if (SDL_strcmp(command, "objects_hold") == 0)
 	{
 		// The camera's objects drawn from the last cull, nothing found or

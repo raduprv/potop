@@ -35,6 +35,7 @@ const console_command_t console_commands[] =
 	{ "hour", "[0..24]", "the time of day, or sets it (18.5: half past six in the evening)" },
 	{ "freeze", "", "stops the day at this hour, or lets it go on" },
 	{ "reload", "", "the models and textures written on disk since they were loaded (the converter, potop_plant), loaded again; the game does not look for them on its own" },
+	{ "check_hiz", "", "the occlusion culling seen from outside: holds the camera's objects as culled from where the eye is, draws that view's outline (yellow), the boxes the last frame's depth hid (red) and those it let be drawn (green); then fly off and look at what is drawn behind a hill; again: off" },
 	{ "seen_boxes", "", "draws the boxes that told water and ground for a puddle were in view (the reflections' tests, F3): the nearest water's blue, the puddle ground's orange, through whatever hides them; again: off" },
 	{ "world_hold", "", "the world stands and only its picture is drawn each frame: no actors, physics, water steps, erosion, water read back, weapons, particles, or lets it go on (to tell the picture's own stutters)" },
 	{ "objects_hold", "", "the objects drawn from the last cull, none found or sent each frame, or culled again (to see what the culling costs; leave the camera alone)" },

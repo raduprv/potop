@@ -1500,16 +1500,104 @@ static int seen_box_lines(const navmesh_overlay_t *overlay, hud_world_shape_t *s
 	return count;
 }
 
+// A line from one point of the world to another, in pieces (a piece with
+// an end behind the eye is left out: in one piece, the whole line was),
+// never hidden
+static int overlay_straight_line(const navmesh_overlay_t *overlay, hud_world_shape_t *shapes, int count, int most, vec3_t from, vec3_t to,
+	int pieces, const uint8_t color[4], float thickness)
+{
+	for (int k = 0; k < pieces && count < most; k++)
+	{
+		hud_world_shape_t *shape = &shapes[count];
+		float a = (float)k / (float)pieces;
+		float b = (float)(k + 1) / (float)pieces;
+		float depth;
+
+		if (!overlay_point(overlay, from.x + (to.x - from.x) * a, from.y + (to.y - from.y) * a, from.z + (to.z - from.z) * a, &shape->points[0],
+				&depth)
+			|| !overlay_point(overlay, from.x + (to.x - from.x) * b, from.y + (to.y - from.y) * b, from.z + (to.z - from.z) * b,
+				&shape->points[2], &depth))
+		{
+			continue;
+		}
+		shape->count = 2;
+		SDL_memcpy(shape->color, color, 4);
+		shape->thickness = thickness;
+		shape->depth = 0.0f;
+		shape->label[0] = '\0';
+		count++;
+	}
+	return count;
+}
+
+// The console's check_hiz: the view the objects are held as culled for,
+// its outline from the eye out to CHECK_HIZ_METERS (its four edges, a
+// frame across them every so often)
+#define CHECK_HIZ_METERS 400.0f
+#define CHECK_HIZ_FRAMES 4
+#define CHECK_HIZ_PIECES 24
+#define CHECK_HIZ_SHAPES (4 * CHECK_HIZ_PIECES + CHECK_HIZ_FRAMES * 4 * 8)
+
+static int hiz_check_lines(const potop_t *potop, const navmesh_overlay_t *overlay, hud_world_shape_t *shapes, int count, int most)
+{
+	static const uint8_t color[4] = { 255, 230, 40, 255 };
+	static const float corner_x[4] = { -1.0f, 1.0f, 1.0f, -1.0f };
+	static const float corner_y[4] = { -1.0f, -1.0f, 1.0f, 1.0f };
+	const camera_t *held = &potop->world.hiz_check_camera;
+	vec3_t eye = held->eye_position;
+	vec3_t ways[4];
+
+	// (each corner's ray: from the eye through the corner on the far plane)
+	for (int c = 0; c < 4; c++)
+	{
+		vec4_t far_corner = mat4_transform(held->inverse_view_projection, (vec4_t){ corner_x[c], corner_y[c], 1.0f, 1.0f });
+		vec3_t way;
+		float length;
+
+		if (SDL_fabsf(far_corner.w) < 1e-12f)
+		{
+			return count;
+		}
+		way = vec3_make(far_corner.x / far_corner.w - eye.x, far_corner.y / far_corner.w - eye.y, far_corner.z / far_corner.w - eye.z);
+		length = SDL_sqrtf(way.x * way.x + way.y * way.y + way.z * way.z);
+		if (length < 1e-6f)
+		{
+			return count;
+		}
+		ways[c] = vec3_make(way.x / length, way.y / length, way.z / length);
+	}
+	for (int c = 0; c < 4; c++)
+	{
+		count = overlay_straight_line(overlay, shapes, count, most, eye, vec3_make(eye.x + ways[c].x * CHECK_HIZ_METERS,
+			eye.y + ways[c].y * CHECK_HIZ_METERS, eye.z + ways[c].z * CHECK_HIZ_METERS), CHECK_HIZ_PIECES, color, 2.5f);
+	}
+	for (int f = 1; f <= CHECK_HIZ_FRAMES; f++)
+	{
+		// (nearer ones closer together: 1/16, 1/4, 9/16, all of the way)
+		float along = CHECK_HIZ_METERS * (float)(f * f) / (float)(CHECK_HIZ_FRAMES * CHECK_HIZ_FRAMES);
+
+		for (int c = 0; c < 4; c++)
+		{
+			int next = (c + 1) % 4;
+
+			count = overlay_straight_line(overlay, shapes, count, most, vec3_make(eye.x + ways[c].x * along, eye.y + ways[c].y * along,
+				eye.z + ways[c].z * along), vec3_make(eye.x + ways[next].x * along, eye.y + ways[next].y * along, eye.z + ways[next].z * along),
+				8, color, 1.5f);
+		}
+	}
+	return count;
+}
+
 static void fill_seen_overlay(potop_t *potop, hud_view_t *view)
 {
-	static hud_world_shape_t shapes[24];
+	static hud_world_shape_t shapes[24 + CHECK_HIZ_SHAPES];
 	static const uint8_t water_color[4] = { 40, 200, 255, 255 };
 	static const uint8_t wet_color[4] = { 255, 160, 20, 255 };
 	navmesh_overlay_t overlay;
 	int count = 0;
 
 	// (the navigation mesh's overlay has the shapes when it is shown)
-	if (!potop->seen_boxes || !potop->ui_ready || potop->navmesh_overlay_class >= 0)
+	if ((!potop->seen_boxes && potop->world.hiz_check < 2) || !potop->ui_ready || potop->navmesh_overlay_class >= 0)
 	{
 		return;
 	}
@@ -1519,13 +1607,17 @@ static void fill_seen_overlay(potop_t *potop, hud_view_t *view)
 	overlay.height = (float)potop->backend.height;
 	overlay.shapes = shapes;
 	overlay.count = 0;
-	if (potop->world.water_seen.any)
+	if (potop->seen_boxes && potop->world.water_seen.any)
 	{
 		count = seen_box_lines(&overlay, shapes, count, 24, potop->world.water_seen.block_box, water_color, "water");
 	}
-	if (potop->world.puddles_why == 2)
+	if (potop->seen_boxes && potop->world.puddles_why == 2)
 	{
 		count = seen_box_lines(&overlay, shapes, count, 24, potop->world.wet_seen.box, wet_color, "puddle");
+	}
+	if (potop->world.hiz_check >= 2)
+	{
+		count = hiz_check_lines(potop, &overlay, shapes, count, 24 + CHECK_HIZ_SHAPES);
 	}
 	view->world_shapes = shapes;
 	view->world_shape_count = count;

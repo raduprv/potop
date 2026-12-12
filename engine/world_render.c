@@ -1346,6 +1346,18 @@ static void render_frame(world_t *world, camera_t *camera, const world_render_op
 			// times the scene's height: m[5] is over half the screen)
 			world->objects.lod_factor = 0.5f * camera->projection.m[5] * scene_pixels;
 
+			// (the console's check_hiz: this frame's cull kept, with its
+			// camera, then held from the next frame on)
+			if (world->hiz_check == 1)
+			{
+				world->hiz_check_camera = *camera;
+				world->hiz_check = 2;
+			}
+			else if (world->hiz_check == 2)
+			{
+				world->objects_cull_held = true;
+				world->hiz_check = 3;
+			}
 			world->objects.cull_held = world->objects_cull_held || (world->background_skip & (1u << WORLD_HUNT_OBJECTS_CULL)) != 0u;
 			objects_prepare(&world->objects, camera);
 			frame_profile_end(FRAME_OBJECTS_CULL, cull_start);

@@ -440,6 +440,14 @@ typedef struct
 	uint32_t background_skip;
 	// (the console's objects_hold: the camera's objects not culled again)
 	bool objects_cull_held;
+	// The console's check_hiz: the camera's objects held as culled, with
+	// the boxes the occlusion culling hid and let be drawn shown, and the
+	// camera they were culled for kept, for its view to be drawn while the
+	// eye goes elsewhere to look. 0: off; 1: asked, this frame's cull is
+	// the one to keep (made with the boxes kept); 2: held from the next
+	// frame on; 3: held
+	int hiz_check;
+	camera_t hiz_check_camera;
 	// Parts of the shaders' own work left out, to see what each costs (a
 	// mask for each group of shaders, WORLD_SHADER_...; the scene block's
 	// shader_skip, scene.glsl's shader_part_off; the console's shader_skip),
