@@ -1809,8 +1809,17 @@ static const char *hunt_step_name(int step)
 	return step - 1 < WORLD_SKIP_COUNT ? skip_names[step - 1] : hunt_names[step - 1 - WORLD_SKIP_COUNT];
 }
 
+// The stutters that come on a clock (found with stutter_times: one every
+// three seconds, a frame or two long): two of them this far apart, give or
+// take the slack, are counted as beats of that series. Stutters nearer each
+// other than a moment are one
+#define HUNT_SERIES_SECONDS 3.0
+#define HUNT_SERIES_SLACK_SECONDS 0.035
+#define HUNT_SAME_SECONDS 0.1
+#define HUNT_TIMES_MOST 512
+
 // The step's frames counted: its usual frame (the median), those much
-// longer, the longest
+// longer, the longest, and the beats of the series
 static void hunt_count(world_t *world)
 {
 	int step = world->stutter_hunt.step;
@@ -1820,20 +1829,51 @@ static void hunt_count(world_t *world)
 	double worst = 0.0;
 	double usual;
 	int stutters = 0;
+	int beats = 0;
+	// (when each stutter was, those a moment apart taken as one, for the
+	// series: as many as a step can hold on its clock, and some)
+	double times[HUNT_TIMES_MOST];
+	int time_count = 0;
+	float *sorted = SDL_malloc(sizeof(float) * (size_t)SDL_max(count, 1));
 
+	if (sorted == NULL)
+	{
+		return;
+	}
+	for (int k = 0; k < count; k++)
+	{
+		sorted[k] = frames[k];
+		worst = SDL_max(worst, (double)frames[k]);
+	}
+	SDL_qsort(sorted, (size_t)count, sizeof(float), compare_floats);
+	usual = count > 0 ? (double)sorted[count / 2] : 0.0;
+	SDL_free(sorted);
 	for (int k = 0; k < count; k++)
 	{
 		seconds += (double)frames[k] * 0.001;
-		worst = SDL_max(worst, (double)frames[k]);
-	}
-	// (sorted in place: nothing of their order is looked at after)
-	SDL_qsort(frames, (size_t)count, sizeof(float), compare_floats);
-	usual = count > 0 ? (double)frames[count / 2] : 0.0;
-	for (int k = count - 1; k >= 0 && (double)frames[k] > usual + world->stutter_hunt.over_milliseconds; k--)
-	{
+		if ((double)frames[k] <= usual + world->stutter_hunt.over_milliseconds)
+		{
+			continue;
+		}
 		stutters++;
+		if (time_count < HUNT_TIMES_MOST && (time_count == 0 || seconds - times[time_count - 1] > HUNT_SAME_SECONDS))
+		{
+			times[time_count++] = seconds;
+		}
+	}
+	// The series: a stutter with another one its period before or after
+	for (int k = 0; k < time_count; k++)
+	{
+		bool paired = false;
+
+		for (int other = 0; other < time_count && !paired; other++)
+		{
+			paired = SDL_fabs(SDL_fabs(times[other] - times[k]) - HUNT_SERIES_SECONDS) <= HUNT_SERIES_SLACK_SECONDS;
+		}
+		beats += paired ? 1 : 0;
 	}
 	world->stutter_hunt.told[step].frames = count;
+	world->stutter_hunt.told[step].beats = beats;
 	world->stutter_hunt.told[step].stutters = stutters;
 	world->stutter_hunt.told[step].usual = usual;
 	world->stutter_hunt.told[step].worst = worst;
@@ -1868,16 +1908,23 @@ static void hunt_end(world_t *world, int steps_done)
 	whole = wholes > 0 ? whole / (double)wholes : 0.0;
 	SDL_Log("Stutter hunt: a stutter is a frame %.1f ms longer than its step's usual one; each step %.0f s, a part left out in each",
 		world->stutter_hunt.over_milliseconds, world->stutter_hunt.seconds_each);
-	SDL_Log("Stutter hunt:   %-17s %9s %8s %9s %10s %9s", "left out", "usual ms", "frames", "stutters", "a second", "worst ms");
+	SDL_Log("Stutter hunt: \"3 s beats\": the stutters with another one %.0f s before or after, those of the series on that clock (about %.0f "
+		"in a step while it goes on)", HUNT_SERIES_SECONDS, world->stutter_hunt.seconds_each / HUNT_SERIES_SECONDS);
+	SDL_Log("Stutter hunt:   %-17s %9s %8s %9s %10s %9s %10s", "left out", "usual ms", "frames", "stutters", "a second", "worst ms", "3 s beats");
 	for (int step = 0; step < steps_done; step++)
 	{
 		double a_second = world->stutter_hunt.told[step].seconds > 0.0
 			? (double)world->stutter_hunt.told[step].stutters / world->stutter_hunt.told[step].seconds : 0.0;
 		bool a_part = step >= 1 && step <= HUNT_PARTS;
 
-		SDL_Log("Stutter hunt:   %-17s %9.2f %8d %9d %10.2f %9.1f%s", a_part ? hunt_step_name(step) : (step == 0 ? "(nothing)" : "(nothing, again)"),
+		// (the series gone: next to none of the beats the first step had)
+		bool series_gone = a_part && world->stutter_hunt.told[0].beats >= 3
+			&& world->stutter_hunt.told[step].beats * 4 <= world->stutter_hunt.told[0].beats;
+
+		SDL_Log("Stutter hunt:   %-17s %9.2f %8d %9d %10.2f %9.1f %10d%s%s", a_part ? hunt_step_name(step) : (step == 0 ? "(nothing)" : "(nothing, again)"),
 			world->stutter_hunt.told[step].usual, world->stutter_hunt.told[step].frames, world->stutter_hunt.told[step].stutters, a_second,
-			world->stutter_hunt.told[step].worst, a_part && whole > 0.0 && a_second < 0.5 * whole ? "   <-- fewer than half" : "");
+			world->stutter_hunt.told[step].worst, world->stutter_hunt.told[step].beats,
+			a_part && whole > 0.0 && a_second < 0.5 * whole ? "   <-- fewer than half" : "", series_gone ? "   <-- the 3 s series gone" : "");
 	}
 	if (steps_done <= HUNT_PARTS + 1)
 	{

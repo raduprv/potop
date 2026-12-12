@@ -400,6 +400,7 @@ typedef struct
 		{
 			int frames;
 			int stutters;
+			int beats;                     // stutters with another three seconds before or after (a series on that clock)
 			double usual;
 			double worst;
 			double seconds;
