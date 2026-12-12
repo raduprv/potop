@@ -49,6 +49,12 @@ struct potop_s
 	input_state_t input;
 	bool mouse_free;               // Tab on foot: the pointer is out for the HUD
 	bool player_held;              // potop_player_set_held
+	// The console's world_hold: only the picture each frame. No actors, no
+	// simulation steps (the physics, the water, the erosion), no water
+	// read back from the GPU, no weapons, particles, impostors or
+	// textures streamed: the world drawn as it stands, to tell what of the
+	// stutters is the picture's own
+	bool world_held;
 	int look_pick_instance;        // Alt: the object named last (-2: Alt not held)
 	console_t console;             // ` (or ~): the log and the commands
 	bool map_loaded;               // the console loaded a map: the game is told at the next frame

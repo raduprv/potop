@@ -1620,23 +1620,32 @@ void potop_frame_end(potop_t *potop)
 	potop_update_steps(potop, seconds);
 	player_update_light(&potop->session.player, &potop->world, camera);
 	frame_profile_end(FRAME_PLAYER, section_start);
-	// The world: the actors, the fixed steps, the weapon and its shots
-	section_start = SDL_GetPerformanceCounter();
-	world_update_actors(&potop->world, seconds);
-	frame_profile_end(FRAME_ACTORS, section_start);
-	world_simulate(&potop->world, seconds, camera->first_person ? camera->walker_x : camera->target_x,
-		camera->first_person ? camera->walker_z : camera->target_z, false, NULL, NULL);
-	section_start = SDL_GetPerformanceCounter();
-	player_update_weapons(&potop->session.player, &potop->session, &potop->world, camera, seconds);
+	if (potop->world_held)
 	{
-		// (the player's middle, for the proximity fuses and the blasts)
-		float player[3] = { camera->eye_position.x, camera->eye_position.y - 0.7f, camera->eye_position.z };
-
-		explosives_update(&potop->session.explosives, &potop->session, &potop->world, player, seconds);
-		potop_update_areas(potop);
+		// (potop_engine.h, world_held: the picture alone; the settings
+		// still followed, to switch its parts on and off meanwhile)
+		world_refresh_settings(&potop->world);
 	}
-	frame_profile_end(FRAME_WEAPONS, section_start);
-	world_end_frame(&potop->world, camera, seconds, false, false);
+	else
+	{
+		// The world: the actors, the fixed steps, the weapon and its shots
+		section_start = SDL_GetPerformanceCounter();
+		world_update_actors(&potop->world, seconds);
+		frame_profile_end(FRAME_ACTORS, section_start);
+		world_simulate(&potop->world, seconds, camera->first_person ? camera->walker_x : camera->target_x,
+			camera->first_person ? camera->walker_z : camera->target_z, false, NULL, NULL);
+		section_start = SDL_GetPerformanceCounter();
+		player_update_weapons(&potop->session.player, &potop->session, &potop->world, camera, seconds);
+		{
+			// (the player's middle, for the proximity fuses and the blasts)
+			float player[3] = { camera->eye_position.x, camera->eye_position.y - 0.7f, camera->eye_position.z };
+
+			explosives_update(&potop->session.explosives, &potop->session, &potop->world, player, seconds);
+			potop_update_areas(potop);
+		}
+		frame_profile_end(FRAME_WEAPONS, section_start);
+		world_end_frame(&potop->world, camera, seconds, false, false);
+	}
 	trace_mark("the game, the HUD, the player, the actors, the weapons");
 	// A test without the picture: what was recorded (the water's steps,
 	// uploads) sent, nothing drawn
@@ -1699,7 +1708,10 @@ void potop_frame_end(potop_t *potop)
 	trace_mark("the frame submitted, acquired, presented");
 	// (the sky's occlusion, just worked out: on the CPU too, for the light)
 	section_start = SDL_GetPerformanceCounter();
-	sky_occlusion_between_frames(&potop->world.sky_occlusion);
+	if (!potop->world_held)
+	{
+		sky_occlusion_between_frames(&potop->world.sky_occlusion);
+	}
 	frame_profile_end(FRAME_SKY_OCCLUSION, section_start);
 	// The interface's size or font changed (the settings' Apply): the HUD's
 	// backend made again

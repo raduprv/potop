@@ -1324,6 +1324,15 @@ void console_run_command(console_t *console, potop_t *potop, const char *line, c
 
 		SDL_Log(changed ? "reload: what changed on disk was loaded again" : "reload: no model or texture changed on disk");
 	}
+	else if (SDL_strcmp(command, "world_hold") == 0)
+	{
+		// Only the picture each frame: no actors, simulation, weapons,
+		// particles, water read back, impostors or textures streamed
+		// (potop_engine.h, world_held)
+		potop->world_held = !potop->world_held;
+		SDL_Log(potop->world_held ? "world_hold: the world stands, only its picture drawn each frame (world_hold again lets it go)"
+			: "world_hold: the world goes on");
+	}
 	else if (SDL_strcmp(command, "objects_hold") == 0)
 	{
 		// The camera's objects drawn from the last cull, nothing found or
