@@ -186,23 +186,32 @@ typedef struct
 	// surface texture's green byte; 255: not known, taken for wet): whether
 	// puddles may lie anywhere in sight (terrain_renderer_wet_seen)
 	uint8_t *chunk_wetness_most;
-	// The same for each of a chunk's blocks of 8 cells a side, 64 a chunk
-	// (a chunk is too wide to tell wet ground in view from wet
-	// ground behind the eye)
-	uint8_t *chunk_wetness_blocks;
+	// Where each chunk's ground may hold a puddle of its own wetness, by
+	// blocks of 8 cells a side (the bounds of those cells in each), and
+	// whether that is known for the chunk as it is now (terrain_renderer.c's
+	// find_puddle_blocks: found when asked for, a chunk a frame)
+	uint8_t *chunk_puddle_blocks;
+	uint8_t *chunk_puddle_state;
 	// A baked map's whole terrain at once (a load): its normals made from
 	// the heights on the GPU (terrain_normals.comp)
 	SDL_GPUComputePipeline *normals_pipeline;
 } terrain_renderer_t;
 
-// Whether ground as wet as least (a byte, as the surface texture has it)
-// or wetter, or not known, lies within reach_meters of the camera's eye and
-// in its view: by the chunks first, then by a chunk's blocks of 8 cells a
-// side, each wet one's ground (its cells' own heights) against the view.
-// Wet ground behind the eye, in a chunk reaching in front, does not count
+// Whether ground that may hold a puddle of its own wetness (not the
+// rain's: that is everywhere) lies within reach_meters of the camera's eye
+// and in its view. By the chunks first (one with a texel as wet as least, a
+// byte as the surface texture has it, and in view), then by a chunk's
+// blocks of 8 cells a side: the bounds of the cells that may hold one
+// (wet, nearly flat, hollow or under a patch of the noise enough: as
+// puddles.glsl tells, a little generously), that ground itself against the
+// view. Wet ground that can show no puddle, or lies behind the eye in a
+// chunk reaching in front, does not count. A chunk's blocks are found when
+// first asked for and again after its ground or wetness changed, a chunk a
+// call; one not found yet is taken for wet
 // seen_out: the block that told (the first found, not the nearest), for
-// the debug lines: its middle, how far across the ground from the eye (m),
-// its wettest texel (255: not known). All 0 when not told by a block
+// the debug lines: its cells' middle, how far across the ground from the
+// eye (m), its chunk's wettest texel. Its place 0 when told by a chunk
+// whose blocks are not found yet
 typedef struct
 {
 	float x;
@@ -212,8 +221,8 @@ typedef struct
 	float box[6];                      // the box that was in view: its least x, y, z, its most
 } terrain_wet_seen_t;
 
-bool terrain_renderer_wet_seen(const terrain_renderer_t *renderer, const terrain_t *terrain, const camera_t *camera, float reach_meters, int least,
-	terrain_wet_seen_t *seen_out);
+bool terrain_renderer_wet_seen(terrain_renderer_t *renderer, const terrain_t *terrain, const water_t *water, const soil_settings_t *soil_settings,
+	const camera_t *camera, float reach_meters, int least, terrain_wet_seen_t *seen_out);
 
 // The material map's bases worked out where the terrain asks for it
 // (material_map_update by the renderer's rules): before every upload, and

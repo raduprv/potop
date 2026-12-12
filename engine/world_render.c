@@ -1532,7 +1532,8 @@ static void render_frame(world_t *world, camera_t *camera, const world_render_op
 			{
 				uint64_t wet_start = SDL_GetPerformanceCounter();
 
-				puddles_why = terrain_renderer_wet_seen(&world->renderer, &world->terrain, camera, PUDDLE_WATER_METERS, 15, &world->wet_seen) ? 2
+				puddles_why = terrain_renderer_wet_seen(&world->renderer, &world->terrain, &world->water, world->soils, camera, PUDDLE_WATER_METERS, 15,
+					&world->wet_seen) ? 2
 					: (world->water_seen.near ? 3 : 0);
 				world->wet_seen_microseconds = 1e6f * (float)(SDL_GetPerformanceCounter() - wet_start) / (float)SDL_GetPerformanceFrequency();
 			}

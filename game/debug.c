@@ -154,8 +154,15 @@ void game_update_debug(game_t *game, potop_t *potop, bool toggle, float seconds)
 	potop_debug_line(potop, line);
 	if (camera.puddles_why == 2)
 	{
-		SDL_snprintf(line, sizeof(line), "  puddles' pass: on, wet ground %.0f m off at %.0f, %.0f, wetness %d of 255 (%.0f us)",
-			camera.wet_block_distance, camera.wet_block_x, camera.wet_block_z, camera.wet_block_wetness, camera.wet_seen_microseconds);
+		if (camera.wet_block_x == 0.0f && camera.wet_block_z == 0.0f)
+		{
+			SDL_snprintf(line, sizeof(line), "  puddles' pass: on, a wet chunk not looked into yet (%.0f us)", camera.wet_seen_microseconds);
+		}
+		else
+		{
+			SDL_snprintf(line, sizeof(line), "  puddles' pass: on, ground for a puddle %.0f m off at %.0f, %.0f (%.0f us)",
+				camera.wet_block_distance, camera.wet_block_x, camera.wet_block_z, camera.wet_seen_microseconds);
+		}
 	}
 	else
 	{

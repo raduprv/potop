@@ -379,6 +379,8 @@ static bool chunk_seen(const water_t *water, const terrain_t *terrain, const cam
 #define SEEN_BLOCK_CELLS 8
 // ...every one of them, or one in so many each way (see below)
 #define SEEN_SPARSE_STEP 4
+// Water thinner than this (m) is not seen: the surface fades out below it
+static const float SEEN_LEAST_METERS = 0.002f;
 // The most deep blocks whose level is kept
 #define SEEN_DEEP_MOST 4096
 // The deep water at about the nearest's height (within this) gives the
@@ -397,6 +399,8 @@ void water_renderer_seen(const water_t *water, const terrain_t *terrain, const c
 	float eye_x = camera->eye_position.x;
 	float eye_z = camera->eye_position.z;
 	int32_t deep_units = (int32_t)SDL_ceilf(deep_meters * (float)TERRAIN_HEIGHT_UNITS_PER_METER);
+	// (thinner, the surface is not drawn: its alpha, water_surface.glsl)
+	int32_t least_units = (int32_t)SDL_ceilf(SEEN_LEAST_METERS * (float)TERRAIN_HEIGHT_UNITS_PER_METER);
 	int deep_count = 0;
 	float nearest_squared = 1e30f;
 	float nearest_level = 0.0f;
@@ -457,6 +461,10 @@ void water_renderer_seen(const water_t *water, const terrain_t *terrain, const c
 					int32_t deepest_surface = 0;
 					int32_t lowest_surface = INT32_MAX;
 					int32_t highest_surface = INT32_MIN;
+					int32_t wet_first_x = INT32_MAX;
+					int32_t wet_last_x = INT32_MIN;
+					int32_t wet_first_y = INT32_MAX;
+					int32_t wet_last_y = INT32_MIN;
 					float center_x;
 					float center_z;
 					float distance_squared;
@@ -473,9 +481,14 @@ void water_renderer_seen(const water_t *water, const terrain_t *terrain, const c
 
 						for (int32_t x = first_x + step / 2; x < first_x + SEEN_BLOCK_CELLS && x < water->size; x += step)
 						{
-							if (depths[x] > 0)
+							if (depths[x] >= least_units)
 							{
 								int32_t surface = heights[x] + depths[x];
+
+								wet_first_x = SDL_min(wet_first_x, x);
+								wet_last_x = SDL_max(wet_last_x, x);
+								wet_first_y = SDL_min(wet_first_y, y);
+								wet_last_y = SDL_max(wet_last_y, y);
 
 								lowest_surface = SDL_min(lowest_surface, surface);
 								highest_surface = SDL_max(highest_surface, surface);
@@ -492,15 +505,21 @@ void water_renderer_seen(const water_t *water, const terrain_t *terrain, const c
 						continue;
 					}
 					// (its water itself in view: a slab from its lowest
-					// surface to its highest)
-					box_minimum.y = (float)lowest_surface * TERRAIN_METERS_PER_HEIGHT_UNIT - 0.1f;
-					box_maximum.y = (float)highest_surface * TERRAIN_METERS_PER_HEIGHT_UNIT + 0.1f;
+					// surface to its highest, over its wet cells alone and
+					// what the surface's mesh reaches round them: a cell,
+					// or as far as the cells not read go. The block's whole
+					// square, with water in a corner of it, was in view
+					// where no water was)
+					box_minimum = vec3_make((float)(wet_first_x - step) * cell, (float)lowest_surface * TERRAIN_METERS_PER_HEIGHT_UNIT - 0.1f,
+						(float)(wet_first_y - step) * cell);
+					box_maximum = vec3_make((float)(wet_last_x + step) * cell, (float)highest_surface * TERRAIN_METERS_PER_HEIGHT_UNIT + 0.1f,
+						(float)(wet_last_y + step) * cell);
 					if (!frustum_contains_box(&frustum, box_minimum, box_maximum))
 					{
 						continue;
 					}
-					center_x = ((float)first_x + 0.5f * (float)SEEN_BLOCK_CELLS) * cell;
-					center_z = ((float)first_y + 0.5f * (float)SEEN_BLOCK_CELLS) * cell;
+					center_x = 0.5f * (float)(wet_first_x + wet_last_x) * cell;
+					center_z = 0.5f * (float)(wet_first_y + wet_last_y) * cell;
 					distance_squared = (center_x - eye_x) * (center_x - eye_x) + (center_z - eye_z) * (center_z - eye_z);
 					// (the nearest block of those looked at, for the debug lines)
 					if (!seen_out->any || distance_squared < seen_out->block_distance * seen_out->block_distance)

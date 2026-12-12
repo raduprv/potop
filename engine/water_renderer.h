@@ -109,7 +109,7 @@ void water_renderer_destroy(water_renderer_t *renderer);
 // The water within the camera's view, looked for once a frame: by the
 // chunks first (what holds water, in view, within the view distance), then
 // in those by blocks of a few cells, each holding water counted only if a
-// slab at its water's own height is in view (every cell read until some
+// slab at its water's own height, over its wet cells alone, is in view (every cell read until some
 // water is found, and some near; then a few cells a block, in the chunks
 // that may hold deep water). A lake behind the eye is not
 // seen, though its chunk reaches in front. Not told from behind a hill

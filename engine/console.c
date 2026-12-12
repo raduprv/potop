@@ -35,7 +35,7 @@ const console_command_t console_commands[] =
 	{ "hour", "[0..24]", "the time of day, or sets it (18.5: half past six in the evening)" },
 	{ "freeze", "", "stops the day at this hour, or lets it go on" },
 	{ "reload", "", "the models and textures written on disk since they were loaded (the converter, potop_plant), loaded again; the game does not look for them on its own" },
-	{ "seen_boxes", "", "draws the boxes that told water and wet ground were in view (the reflections' tests, F3): the nearest water's blue, the wet ground's orange, through whatever hides them; again: off" },
+	{ "seen_boxes", "", "draws the boxes that told water and ground for a puddle were in view (the reflections' tests, F3): the nearest water's blue, the puddle ground's orange, through whatever hides them; again: off" },
 	{ "world_hold", "", "the world stands and only its picture is drawn each frame: no actors, physics, water steps, erosion, water read back, weapons, particles, or lets it go on (to tell the picture's own stutters)" },
 	{ "objects_hold", "", "the objects drawn from the last cull, none found or sent each frame, or culled again (to see what the culling costs; leave the camera alone)" },
 	{ "stutter_hunt", "[seconds] [ms] | stop", "where the stutters come from: each part of the picture and of the background's work left out in turn, the frames much longer than the usual counted (stutter_hunt 20 1.5)" },

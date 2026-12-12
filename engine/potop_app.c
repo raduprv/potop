@@ -1525,7 +1525,7 @@ static void fill_seen_overlay(potop_t *potop, hud_view_t *view)
 	}
 	if (potop->world.puddles_why == 2)
 	{
-		count = seen_box_lines(&overlay, shapes, count, 24, potop->world.wet_seen.box, wet_color, "wet");
+		count = seen_box_lines(&overlay, shapes, count, 24, potop->world.wet_seen.box, wet_color, "puddle");
 	}
 	view->world_shapes = shapes;
 	view->world_shape_count = count;
