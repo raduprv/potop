@@ -374,6 +374,7 @@ typedef struct
 	bool scene_copied;
 	int water_blocks_seen;
 	float water_seen_microseconds;     // what looking for the water in view took
+	float wet_seen_microseconds;       // ...and for wet ground in view (0: not looked for)
 	int puddles_why;
 	int objects_drawn;
 	int objects_total;

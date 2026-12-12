@@ -18,6 +18,10 @@
 
 // One chunk's data, prepared for upload (see terrain_renderer_upload)
 #define NORMAL_REGION_SIZE (TERRAIN_CHUNK_SIZE + 2 * TERRAIN_NORMAL_REACH_LIMIT)
+// A chunk's wetness is also kept by blocks of this many cells a side
+// (terrain_renderer_wet_seen), so many of them a chunk
+#define WETNESS_BLOCK_CELLS 8
+#define WETNESS_BLOCKS ((TERRAIN_CHUNK_SIZE / WETNESS_BLOCK_CELLS) * (TERRAIN_CHUNK_SIZE / WETNESS_BLOCK_CELLS))
 
 struct terrain_upload_slot_s
 {
@@ -401,6 +405,7 @@ void terrain_renderer_destroy(terrain_renderer_t *renderer)
 	SDL_free(renderer->bare_shown);
 	SDL_free(renderer->chunk_bare_ready);
 	SDL_free(renderer->chunk_wetness_most);
+	SDL_free(renderer->chunk_wetness_blocks);
 	if (renderer->normals_pipeline != NULL)
 	{
 		SDL_ReleaseGPUComputePipeline(gpu.device, renderer->normals_pipeline);
@@ -502,11 +507,17 @@ static void ensure_map_textures(terrain_renderer_t *renderer, int size, float ce
 	renderer->bare_shown = SDL_calloc((size_t)size * (size_t)size * 2, 1);
 	renderer->chunk_bare_ready = SDL_calloc((size_t)chunks_per_side * (size_t)chunks_per_side, sizeof(bool));
 	SDL_free(renderer->chunk_wetness_most);
+	SDL_free(renderer->chunk_wetness_blocks);
 	renderer->chunk_wetness_most = SDL_malloc((size_t)chunks_per_side * (size_t)chunks_per_side);
 	if (renderer->chunk_wetness_most != NULL)
 	{
 		// (not known until each is sent up)
 		SDL_memset(renderer->chunk_wetness_most, 255, (size_t)chunks_per_side * (size_t)chunks_per_side);
+	}
+	renderer->chunk_wetness_blocks = SDL_malloc((size_t)chunks_per_side * (size_t)chunks_per_side * WETNESS_BLOCKS);
+	if (renderer->chunk_wetness_blocks != NULL)
+	{
+		SDL_memset(renderer->chunk_wetness_blocks, 255, (size_t)chunks_per_side * (size_t)chunks_per_side * WETNESS_BLOCKS);
 	}
 
 	release_texture(&renderer->normal_texture);
@@ -689,14 +700,34 @@ static void fill_wetness(struct terrain_upload_slot_s *slot, const terrain_t *te
 	}
 }
 
+// The wettest texel of each block of a chunk (WETNESS_BLOCK_CELLS a side),
+// from the chunk's wetness as it goes up: its first byte, the next row
+// row_bytes on, the next texel texel_bytes on
+static void note_block_wetness(uint8_t *blocks, const uint8_t *wetness, size_t row_bytes, size_t texel_bytes)
+{
+	SDL_memset(blocks, 0, WETNESS_BLOCKS);
+	for (int y = 0; y < TERRAIN_CHUNK_SIZE; y++)
+	{
+		const uint8_t *row = wetness + (size_t)y * row_bytes;
+		uint8_t *block_row = blocks + (y / WETNESS_BLOCK_CELLS) * (TERRAIN_CHUNK_SIZE / WETNESS_BLOCK_CELLS);
+
+		for (int x = 0; x < TERRAIN_CHUNK_SIZE; x++)
+		{
+			block_row[x / WETNESS_BLOCK_CELLS] = SDL_max(block_row[x / WETNESS_BLOCK_CELLS], row[(size_t)x * texel_bytes]);
+		}
+	}
+}
+
 bool terrain_renderer_wet_seen(const terrain_renderer_t *renderer, const terrain_t *terrain, const camera_t *camera, float reach_meters, int least)
 {
 	frustum_t frustum = frustum_from_matrix(camera->view_projection);
 	float x = camera->eye_position.x;
 	float z = camera->eye_position.z;
-	float chunk_meters = (float)TERRAIN_CHUNK_SIZE * terrain->cell_size_meters;
+	float cell = terrain->cell_size_meters;
+	float chunk_meters = (float)TERRAIN_CHUNK_SIZE * cell;
+	float block_meters = (float)WETNESS_BLOCK_CELLS * cell;
 	// (a cell more: the texture is read between texels)
-	float reach = reach_meters + terrain->cell_size_meters;
+	float reach = reach_meters + cell;
 	int first_x = SDL_clamp((int)SDL_floorf((x - reach) / chunk_meters), 0, terrain->chunks_per_side - 1);
 	int last_x = SDL_clamp((int)SDL_floorf((x + reach) / chunk_meters), 0, terrain->chunks_per_side - 1);
 	int first_y = SDL_clamp((int)SDL_floorf((z - reach) / chunk_meters), 0, terrain->chunks_per_side - 1);
@@ -712,13 +743,56 @@ bool terrain_renderer_wet_seen(const terrain_renderer_t *renderer, const terrain
 		{
 			const terrain_chunk_t *chunk = &terrain->chunks[chunk_y * terrain->chunks_per_side + chunk_x];
 			vec3_t box_minimum = vec3_make((float)chunk_x * chunk_meters, chunk->minimum_height_meters - 1.0f, (float)chunk_y * chunk_meters);
-			vec3_t box_maximum = vec3_make(box_minimum.x + chunk_meters + terrain->cell_size_meters, chunk->maximum_height_meters + 1.0f,
-				box_minimum.z + chunk_meters + terrain->cell_size_meters);
+			vec3_t box_maximum = vec3_make(box_minimum.x + chunk_meters + cell, chunk->maximum_height_meters + 1.0f,
+				box_minimum.z + chunk_meters + cell);
+			const uint8_t *blocks;
 
-			if (renderer->chunk_wetness_most[chunk_y * terrain->chunks_per_side + chunk_x] >= least
-				&& frustum_contains_box(&frustum, box_minimum, box_maximum))
+			if (renderer->chunk_wetness_most[chunk_y * terrain->chunks_per_side + chunk_x] < least
+				|| !frustum_contains_box(&frustum, box_minimum, box_maximum))
+			{
+				continue;
+			}
+			if (renderer->chunk_wetness_blocks == NULL)
 			{
 				return true;
+			}
+			// The chunk is tens of meters wide: wet ground behind the eye
+			// in a chunk reaching in front is not wet ground in view. By
+			// its blocks: a wet one, within reach, the ground it covers
+			// (its cells' own heights) in view
+			blocks = &renderer->chunk_wetness_blocks[(size_t)(chunk_y * terrain->chunks_per_side + chunk_x) * WETNESS_BLOCKS];
+			for (int block = 0; block < WETNESS_BLOCKS; block++)
+			{
+				int32_t first_cell_x = chunk_x * TERRAIN_CHUNK_SIZE + (block % (TERRAIN_CHUNK_SIZE / WETNESS_BLOCK_CELLS)) * WETNESS_BLOCK_CELLS;
+				int32_t first_cell_y = chunk_y * TERRAIN_CHUNK_SIZE + (block / (TERRAIN_CHUNK_SIZE / WETNESS_BLOCK_CELLS)) * WETNESS_BLOCK_CELLS;
+				float center_x = ((float)first_cell_x + 0.5f * (float)WETNESS_BLOCK_CELLS) * cell;
+				float center_z = ((float)first_cell_y + 0.5f * (float)WETNESS_BLOCK_CELLS) * cell;
+				int32_t lowest = INT32_MAX;
+				int32_t highest = INT32_MIN;
+
+				if (blocks[block] < least
+					|| (center_x - x) * (center_x - x) + (center_z - z) * (center_z - z) > (reach + block_meters) * (reach + block_meters))
+				{
+					continue;
+				}
+				for (int32_t cell_y = first_cell_y; cell_y <= first_cell_y + WETNESS_BLOCK_CELLS && cell_y < terrain->size; cell_y++)
+				{
+					const int32_t *heights = &terrain->heights[(size_t)cell_y * (size_t)terrain->size];
+
+					for (int32_t cell_x = first_cell_x; cell_x <= first_cell_x + WETNESS_BLOCK_CELLS && cell_x < terrain->size; cell_x++)
+					{
+						lowest = SDL_min(lowest, heights[cell_x]);
+						highest = SDL_max(highest, heights[cell_x]);
+					}
+				}
+				box_minimum = vec3_make(((float)first_cell_x - 1.0f) * cell, (float)lowest * TERRAIN_METERS_PER_HEIGHT_UNIT - 0.1f,
+					((float)first_cell_y - 1.0f) * cell);
+				box_maximum = vec3_make(box_minimum.x + block_meters + 2.0f * cell, (float)highest * TERRAIN_METERS_PER_HEIGHT_UNIT + 0.1f,
+					box_minimum.z + block_meters + 2.0f * cell);
+				if (frustum_contains_box(&frustum, box_minimum, box_maximum))
+				{
+					return true;
+				}
 			}
 		}
 	}
@@ -1173,6 +1247,11 @@ static bool upload_baked_whole(terrain_renderer_t *renderer, terrain_t *terrain,
 				}
 			}
 			renderer->chunk_wetness_most[chunk_y * terrain->chunks_per_side + chunk_x] = most;
+			if (renderer->chunk_wetness_blocks != NULL)
+			{
+				note_block_wetness(&renderer->chunk_wetness_blocks[(size_t)(chunk_y * terrain->chunks_per_side + chunk_x) * WETNESS_BLOCKS],
+					&surface[(size_t)(chunk_x * TERRAIN_CHUNK_SIZE) * 4 + 1], (size_t)size * 4, 4);
+			}
 		}
 		gpu_upload_texture(renderer->height_texture, 0, 0, 0, (uint32_t)(chunk_y * TERRAIN_CHUNK_SIZE), (uint32_t)size, TERRAIN_CHUNK_SIZE,
 			heights, (size_t)size * TERRAIN_CHUNK_SIZE * sizeof(float));
@@ -1436,6 +1515,11 @@ bool terrain_renderer_upload(terrain_renderer_t *renderer, terrain_t *terrain, w
 			if (renderer->chunk_wetness_most != NULL)
 			{
 				renderer->chunk_wetness_most[slot->chunk_y * terrain->chunks_per_side + slot->chunk_x] = slot->wetness_most;
+			}
+			if (renderer->chunk_wetness_blocks != NULL)
+			{
+				note_block_wetness(&renderer->chunk_wetness_blocks[(size_t)(slot->chunk_y * terrain->chunks_per_side + slot->chunk_x) * WETNESS_BLOCKS],
+					slot->wetness, TERRAIN_CHUNK_SIZE, 1);
 			}
 			if (!from_gpu)
 			{

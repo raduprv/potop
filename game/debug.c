@@ -140,9 +140,11 @@ void game_update_debug(game_t *game, potop_t *potop, bool toggle, float seconds)
 	SDL_snprintf(line, sizeof(line), "Objects: %d draw calls, the shadow maps' %d (%d of %d in the cells seen)", camera.object_draw_calls,
 		camera.object_shadow_draw_calls, camera.objects_drawn, camera.objects_total);
 	potop_debug_line(potop, line);
-	SDL_snprintf(line, sizeof(line), "Reflections: scene %s, water in view %s (%.0f us), puddles' %s", camera.scene_copied ? "copied" : "not copied",
-		camera.water_blocks_seen > 0 ? "yes" : "no", camera.water_seen_microseconds, camera.puddles_why == 1 ? "on (rain)" : camera.puddles_why == 2 ? "on (wet ground in view)"
-		: camera.puddles_why == 3 ? "on (water in view)" : "off");
+	SDL_snprintf(line, sizeof(line), "Reflections: scene %s; water seen: %s (%.0f us)", camera.scene_copied ? "copied" : "not copied",
+		camera.water_blocks_seen > 0 ? "yes" : "no", camera.water_seen_microseconds);
+	potop_debug_line(potop, line);
+	SDL_snprintf(line, sizeof(line), "  puddles' pass: %s (wet ground looked for in %.0f us)", camera.puddles_why == 1 ? "on, rain"
+		: camera.puddles_why == 2 ? "on, wet ground seen" : camera.puddles_why == 3 ? "on, water seen" : "off", camera.wet_seen_microseconds);
 	potop_debug_line(potop, line);
 	if (camera.water_mirror_state == 3)
 	{

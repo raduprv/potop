@@ -1524,9 +1524,17 @@ static void render_frame(world_t *world, camera_t *camera, const world_render_op
 			// screen and the scene's copy for it found nothing to draw)
 			bool puddles = world->lit_render.puddles && !camera->underwater && !skipped(world, WORLD_SKIP_PUDDLES);
 			// (why: 1 the rain, 2 wet ground in view, 3 water in view; 0 not)
-			int puddles_why = !puddles ? 0 : (scene.weather[1] > 0.05f ? 1
-				: terrain_renderer_wet_seen(&world->renderer, &world->terrain, camera, PUDDLE_WATER_METERS, 15) ? 2
-				: world->water_seen.near ? 3 : 0);
+			int puddles_why = !puddles ? 0 : (scene.weather[1] > 0.05f ? 1 : 0);
+
+			world->wet_seen_microseconds = 0.0f;
+			if (puddles && puddles_why == 0)
+			{
+				uint64_t wet_start = SDL_GetPerformanceCounter();
+
+				puddles_why = terrain_renderer_wet_seen(&world->renderer, &world->terrain, camera, PUDDLE_WATER_METERS, 15) ? 2
+					: (world->water_seen.near ? 3 : 0);
+				world->wet_seen_microseconds = 1e6f * (float)(SDL_GetPerformanceCounter() - wet_start) / (float)SDL_GetPerformanceFrequency();
+			}
 			bool capture;
 
 			puddles = puddles_why != 0;

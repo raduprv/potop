@@ -172,6 +172,7 @@ typedef struct
 	water_seen_t water_seen;
 	bool scene_copied;
 	int puddles_why;
+	float wet_seen_microseconds;       // what looking for wet ground in view took (0: not looked for)
 	shadow_map_t shadow;
 	shadow_map_t near_shadow;      // the fine cascade around the camera's target
 	double last_near_shadow_render_seconds;

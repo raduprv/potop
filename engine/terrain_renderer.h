@@ -186,15 +186,20 @@ typedef struct
 	// surface texture's green byte; 255: not known, taken for wet): whether
 	// puddles may lie anywhere in sight (terrain_renderer_wet_seen)
 	uint8_t *chunk_wetness_most;
+	// The same for each of a chunk's blocks of 8 cells a side, 64 a chunk
+	// (a chunk is too wide to tell wet ground in view from wet
+	// ground behind the eye)
+	uint8_t *chunk_wetness_blocks;
 	// A baked map's whole terrain at once (a load): its normals made from
 	// the heights on the GPU (terrain_normals.comp)
 	SDL_GPUComputePipeline *normals_pipeline;
 } terrain_renderer_t;
 
-// Whether any chunk within reach_meters of the camera's eye and in its view
-// (some of its box in the frustum: what lies behind the eye does not count)
-// has a texel of its surface as wet as least (a byte, as the surface
-// texture has it) or wetter, or is not known
+// Whether ground as wet as least (a byte, as the surface texture has it)
+// or wetter, or not known, lies within reach_meters of the camera's eye and
+// in its view: by the chunks first, then by a chunk's blocks of 8 cells a
+// side, each wet one's ground (its cells' own heights) against the view.
+// Wet ground behind the eye, in a chunk reaching in front, does not count
 bool terrain_renderer_wet_seen(const terrain_renderer_t *renderer, const terrain_t *terrain, const camera_t *camera, float reach_meters, int least);
 
 // The material map's bases worked out where the terrain asks for it
