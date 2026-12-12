@@ -436,6 +436,14 @@ void potop_camera_get(const potop_t *potop, potop_camera_info_t *info_out)
 	info_out->water_blocks_seen = potop->world.water_seen.blocks;
 	info_out->water_seen_microseconds = potop->world.water_seen.microseconds;
 	info_out->wet_seen_microseconds = potop->world.wet_seen_microseconds;
+	info_out->water_block_x = potop->world.water_seen.block_x;
+	info_out->water_block_z = potop->world.water_seen.block_z;
+	info_out->water_block_distance = potop->world.water_seen.block_distance;
+	info_out->water_block_depth = potop->world.water_seen.block_depth;
+	info_out->wet_block_x = potop->world.wet_seen.x;
+	info_out->wet_block_z = potop->world.wet_seen.z;
+	info_out->wet_block_distance = potop->world.wet_seen.distance;
+	info_out->wet_block_wetness = potop->world.wet_seen.wetness;
 	info_out->puddles_why = potop->world.puddles_why;
 	info_out->objects_drawn = potop->world.objects.drawn_instance_count;
 	info_out->objects_total = potop->world.objects.instance_count;

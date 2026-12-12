@@ -375,6 +375,17 @@ typedef struct
 	int water_blocks_seen;
 	float water_seen_microseconds;     // what looking for the water in view took
 	float wet_seen_microseconds;       // ...and for wet ground in view (0: not looked for)
+	// Where: the nearest block of water found (its middle, how far across
+	// the ground, its deepest water, m) and the wet block that told (its
+	// wettest texel of 255)
+	float water_block_x;
+	float water_block_z;
+	float water_block_distance;
+	float water_block_depth;
+	float wet_block_x;
+	float wet_block_z;
+	float wet_block_distance;
+	int wet_block_wetness;
 	int puddles_why;
 	int objects_drawn;
 	int objects_total;

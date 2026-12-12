@@ -502,6 +502,14 @@ void water_renderer_seen(const water_t *water, const terrain_t *terrain, const c
 					center_x = ((float)first_x + 0.5f * (float)SEEN_BLOCK_CELLS) * cell;
 					center_z = ((float)first_y + 0.5f * (float)SEEN_BLOCK_CELLS) * cell;
 					distance_squared = (center_x - eye_x) * (center_x - eye_x) + (center_z - eye_z) * (center_z - eye_z);
+					// (the nearest block of those looked at, for the debug lines)
+					if (!seen_out->any || distance_squared < seen_out->block_distance * seen_out->block_distance)
+					{
+						seen_out->block_x = center_x;
+						seen_out->block_z = center_z;
+						seen_out->block_distance = SDL_sqrtf(distance_squared);
+						seen_out->block_depth = (float)deepest * TERRAIN_METERS_PER_HEIGHT_UNIT;
+					}
 					seen_out->any = true;
 					seen_out->blocks++;
 					if (distance_squared <= (near_meters + block_extent) * (near_meters + block_extent))

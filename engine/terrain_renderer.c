@@ -718,7 +718,8 @@ static void note_block_wetness(uint8_t *blocks, const uint8_t *wetness, size_t r
 	}
 }
 
-bool terrain_renderer_wet_seen(const terrain_renderer_t *renderer, const terrain_t *terrain, const camera_t *camera, float reach_meters, int least)
+bool terrain_renderer_wet_seen(const terrain_renderer_t *renderer, const terrain_t *terrain, const camera_t *camera, float reach_meters, int least,
+	terrain_wet_seen_t *seen_out)
 {
 	frustum_t frustum = frustum_from_matrix(camera->view_projection);
 	float x = camera->eye_position.x;
@@ -733,6 +734,7 @@ bool terrain_renderer_wet_seen(const terrain_renderer_t *renderer, const terrain
 	int first_y = SDL_clamp((int)SDL_floorf((z - reach) / chunk_meters), 0, terrain->chunks_per_side - 1);
 	int last_y = SDL_clamp((int)SDL_floorf((z + reach) / chunk_meters), 0, terrain->chunks_per_side - 1);
 
+	SDL_zerop(seen_out);
 	if (renderer->chunk_wetness_most == NULL)
 	{
 		return true;
@@ -791,6 +793,10 @@ bool terrain_renderer_wet_seen(const terrain_renderer_t *renderer, const terrain
 					box_minimum.z + block_meters + 2.0f * cell);
 				if (frustum_contains_box(&frustum, box_minimum, box_maximum))
 				{
+					seen_out->x = center_x;
+					seen_out->z = center_z;
+					seen_out->distance = SDL_sqrtf((center_x - x) * (center_x - x) + (center_z - z) * (center_z - z));
+					seen_out->wetness = blocks[block];
 					return true;
 				}
 			}

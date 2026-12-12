@@ -200,7 +200,19 @@ typedef struct
 // in its view: by the chunks first, then by a chunk's blocks of 8 cells a
 // side, each wet one's ground (its cells' own heights) against the view.
 // Wet ground behind the eye, in a chunk reaching in front, does not count
-bool terrain_renderer_wet_seen(const terrain_renderer_t *renderer, const terrain_t *terrain, const camera_t *camera, float reach_meters, int least);
+// seen_out: the block that told (the first found, not the nearest), for
+// the debug lines: its middle, how far across the ground from the eye (m),
+// its wettest texel (255: not known). All 0 when not told by a block
+typedef struct
+{
+	float x;
+	float z;
+	float distance;
+	int wetness;
+} terrain_wet_seen_t;
+
+bool terrain_renderer_wet_seen(const terrain_renderer_t *renderer, const terrain_t *terrain, const camera_t *camera, float reach_meters, int least,
+	terrain_wet_seen_t *seen_out);
 
 // The material map's bases worked out where the terrain asks for it
 // (material_map_update by the renderer's rules): before every upload, and

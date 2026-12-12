@@ -121,6 +121,13 @@ typedef struct
 	float deep_level;              // the surface's height (m) of the nearest such, those at about its height averaged
 	int blocks;                    // the blocks with water found in view (not all there are: once enough is known, most are not looked at)
 	float microseconds;            // what the looking took
+	// The nearest block of water found, of those looked at (for the debug
+	// lines: where to go and look): its middle, how far across the ground
+	// from the eye (m), its deepest water (m)
+	float block_x;
+	float block_z;
+	float block_distance;
+	float block_depth;
 } water_seen_t;
 
 void water_renderer_seen(const water_t *water, const terrain_t *terrain, const camera_t *camera, float near_meters, float deep_meters,
