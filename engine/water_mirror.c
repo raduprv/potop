@@ -38,6 +38,7 @@ static bool find_level(const water_t *water, const terrain_t *terrain, float eye
 	// (each deep spot's level, kept: looked up once, gone over twice)
 	static float levels[SEARCH_SPOTS_MOST];
 	int steps = (int)(SEARCH_METERS / SEARCH_STEP_METERS);
+	float cell = SDL_max(water->cell_size_meters, 0.01f);
 	int level_count = 0;
 	float nearest_squared = 1e30f;
 	float nearest_level = 0.0f;
@@ -48,8 +49,10 @@ static bool find_level(const water_t *water, const terrain_t *terrain, float eye
 	{
 		for (int i = -steps; i <= steps; i++)
 		{
-			float x = eye_x + (float)i * SEARCH_STEP_METERS;
-			float z = eye_z + (float)j * SEARCH_STEP_METERS;
+			// (at a cell's own place: the water's depth is a cell's, the
+			// ground's height under it is taken there, not beside it)
+			float x = SDL_roundf((eye_x + (float)i * SEARCH_STEP_METERS) / cell) * cell;
+			float z = SDL_roundf((eye_z + (float)j * SEARCH_STEP_METERS) / cell) * cell;
 			float distance_squared = (x - eye_x) * (x - eye_x) + (z - eye_z) * (z - eye_z);
 			float depth = 0.0f;
 			float flow_x = 0.0f;
