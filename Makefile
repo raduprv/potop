@@ -292,6 +292,12 @@ tools/house_editor: tools/house_editor.c tools/house_preview.c tools/house_previ
 	$(CC) $(filter-out -fopenmp -MMD -MP,$(CFLAGS)) -O2 -Wno-format-truncation -Itools -o $@ tools/house_editor.c tools/house_preview.c tools/house_grow.c \
 		tools/house_textures.c tools/house_atlas.c engine/module_file.c $(PLANT_EDITOR_GAME_OBJECTS) $(filter-out -fopenmp,$(LDFLAGS)) $(SDL_LIBS) -lm -lpthread -lgomp
 
+# The stutter probe: frames timed over bare Vulkan, nothing of the engine's
+# or of SDL's GPU interface in between (it needs the Vulkan headers, the
+# libvulkan-dev package, and its two shaders from make shaders)
+tools/vulkan_stutter: tools/vulkan_stutter.c
+	$(CC) $(filter-out -fopenmp -MMD -MP,$(CFLAGS)) -o $@ tools/vulkan_stutter.c $(filter-out -fopenmp,$(LDFLAGS)) $(SDL_LIBS) -lm
+
 # cgltf (third party, MIT): for the tools only
 build/cgltf_implementation.o: tools/cgltf_implementation.c third_party/cgltf.h | build
 	$(CC) $(filter-out -MMD -MP,$(CFLAGS)) -w -c -o $@ $<
