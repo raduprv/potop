@@ -55,6 +55,10 @@ struct potop_s
 	// textures streamed: the world drawn as it stands, to tell what of the
 	// stutters is the picture's own
 	bool world_held;
+	// The console's seen_boxes: the boxes that told water and wet ground
+	// were in view (water_renderer_seen, terrain_renderer_wet_seen) drawn
+	// over the scene, through whatever hides them
+	bool seen_boxes;
 	int look_pick_instance;        // Alt: the object named last (-2: Alt not held)
 	console_t console;             // ` (or ~): the log and the commands
 	bool map_loaded;               // the console loaded a map: the game is told at the next frame

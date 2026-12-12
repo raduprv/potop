@@ -797,6 +797,12 @@ bool terrain_renderer_wet_seen(const terrain_renderer_t *renderer, const terrain
 					seen_out->z = center_z;
 					seen_out->distance = SDL_sqrtf((center_x - x) * (center_x - x) + (center_z - z) * (center_z - z));
 					seen_out->wetness = blocks[block];
+					seen_out->box[0] = box_minimum.x;
+					seen_out->box[1] = box_minimum.y;
+					seen_out->box[2] = box_minimum.z;
+					seen_out->box[3] = box_maximum.x;
+					seen_out->box[4] = box_maximum.y;
+					seen_out->box[5] = box_maximum.z;
 					return true;
 				}
 			}

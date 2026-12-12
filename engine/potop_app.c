@@ -1463,6 +1463,74 @@ static void fill_navmesh_overlay(potop_t *potop, hud_view_t *view)
 	view->world_shape_count = overlay.count;
 }
 
+// The console's seen_boxes: a box's twelve edges as lines over the scene,
+// never hidden (depth 0), its name at its first corner
+static int seen_box_lines(const navmesh_overlay_t *overlay, hud_world_shape_t *shapes, int count, int most, const float box[6],
+	const uint8_t color[4], const char *label)
+{
+	static const uint8_t edges[12][2] = { { 0, 1 }, { 1, 3 }, { 3, 2 }, { 2, 0 }, { 4, 5 }, { 5, 7 }, { 7, 6 }, { 6, 4 }, { 0, 4 }, { 1, 5 }, { 2, 6 },
+		{ 3, 7 } };
+	bool labelled = false;
+
+	for (int e = 0; e < 12 && count < most; e++)
+	{
+		hud_world_shape_t *shape = &shapes[count];
+		float depth;
+		int a = edges[e][0];
+		int b = edges[e][1];
+
+		// (a corner: bit 0 its x, bit 1 its z, bit 2 its y, least or most)
+		if (!overlay_point(overlay, box[(a & 1) != 0 ? 3 : 0], box[(a & 4) != 0 ? 4 : 1], box[(a & 2) != 0 ? 5 : 2], &shape->points[0], &depth)
+			|| !overlay_point(overlay, box[(b & 1) != 0 ? 3 : 0], box[(b & 4) != 0 ? 4 : 1], box[(b & 2) != 0 ? 5 : 2], &shape->points[2], &depth))
+		{
+			continue;
+		}
+		shape->count = 2;
+		SDL_memcpy(shape->color, color, 4);
+		shape->thickness = 2.5f;
+		shape->depth = 0.0f;
+		shape->label[0] = '\0';
+		if (!labelled)
+		{
+			SDL_strlcpy(shape->label, label, sizeof(shape->label));
+			labelled = true;
+		}
+		count++;
+	}
+	return count;
+}
+
+static void fill_seen_overlay(potop_t *potop, hud_view_t *view)
+{
+	static hud_world_shape_t shapes[24];
+	static const uint8_t water_color[4] = { 40, 200, 255, 255 };
+	static const uint8_t wet_color[4] = { 255, 160, 20, 255 };
+	navmesh_overlay_t overlay;
+	int count = 0;
+
+	// (the navigation mesh's overlay has the shapes when it is shown)
+	if (!potop->seen_boxes || !potop->ui_ready || potop->navmesh_overlay_class >= 0)
+	{
+		return;
+	}
+	overlay.camera = &potop->camera;
+	overlay.terrain = &potop->world.terrain;
+	overlay.width = (float)potop->backend.width;
+	overlay.height = (float)potop->backend.height;
+	overlay.shapes = shapes;
+	overlay.count = 0;
+	if (potop->world.water_seen.any)
+	{
+		count = seen_box_lines(&overlay, shapes, count, 24, potop->world.water_seen.block_box, water_color, "water");
+	}
+	if (potop->world.puddles_why == 2)
+	{
+		count = seen_box_lines(&overlay, shapes, count, 24, potop->world.wet_seen.box, wet_color, "wet");
+	}
+	view->world_shapes = shapes;
+	view->world_shape_count = count;
+}
+
 void potop_frame_end(potop_t *potop)
 {
 	float seconds = potop->frame_seconds;
@@ -1571,6 +1639,7 @@ void potop_frame_end(potop_t *potop)
 	// The HUD laid out (what the game said this frame), what it asks
 	fill_hud_view(potop, &view);
 	fill_navmesh_overlay(potop, &view);
+	fill_seen_overlay(potop, &view);
 	hud_update(&potop->hud, potop->ui_ready ? &potop->backend : NULL, potop->style.colors, &view, potop->world.elapsed_seconds);
 	if (potop->ui_ready)
 	{

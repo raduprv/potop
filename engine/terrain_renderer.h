@@ -209,6 +209,7 @@ typedef struct
 	float z;
 	float distance;
 	int wetness;
+	float box[6];                      // the box that was in view: its least x, y, z, its most
 } terrain_wet_seen_t;
 
 bool terrain_renderer_wet_seen(const terrain_renderer_t *renderer, const terrain_t *terrain, const camera_t *camera, float reach_meters, int least,

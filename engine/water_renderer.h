@@ -128,6 +128,7 @@ typedef struct
 	float block_z;
 	float block_distance;
 	float block_depth;
+	float block_box[6];            // the box that was in view: its least x, y, z, its most (the console's seen_boxes draws it)
 } water_seen_t;
 
 void water_renderer_seen(const water_t *water, const terrain_t *terrain, const camera_t *camera, float near_meters, float deep_meters,

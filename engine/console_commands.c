@@ -1324,6 +1324,12 @@ void console_run_command(console_t *console, potop_t *potop, const char *line, c
 
 		SDL_Log(changed ? "reload: what changed on disk was loaded again" : "reload: no model or texture changed on disk");
 	}
+	else if (SDL_strcmp(command, "seen_boxes") == 0)
+	{
+		potop->seen_boxes = !potop->seen_boxes;
+		SDL_Log(potop->seen_boxes ? "seen_boxes: the nearest water found in view boxed in blue, the wet ground that told in orange (through what hides them)"
+			: "seen_boxes: off");
+	}
 	else if (SDL_strcmp(command, "world_hold") == 0)
 	{
 		// Only the picture each frame: no actors, simulation, weapons,

@@ -509,6 +509,12 @@ void water_renderer_seen(const water_t *water, const terrain_t *terrain, const c
 						seen_out->block_z = center_z;
 						seen_out->block_distance = SDL_sqrtf(distance_squared);
 						seen_out->block_depth = (float)deepest * TERRAIN_METERS_PER_HEIGHT_UNIT;
+						seen_out->block_box[0] = box_minimum.x;
+						seen_out->block_box[1] = box_minimum.y;
+						seen_out->block_box[2] = box_minimum.z;
+						seen_out->block_box[3] = box_maximum.x;
+						seen_out->block_box[4] = box_maximum.y;
+						seen_out->block_box[5] = box_maximum.z;
 					}
 					seen_out->any = true;
 					seen_out->blocks++;
