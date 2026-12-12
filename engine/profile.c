@@ -355,6 +355,13 @@ static void record_tell(void)
 	float *sorted = SDL_malloc(sizeof(float) * (size_t)SDL_max(count, 1));
 	float usual_sections[FRAME_SECTION_COUNT];
 	double counter_share[FRAME_COUNTER_COUNT];
+	double counter_window_share[FRAME_COUNTER_COUNT];
+	double usual_work;
+	// (the stutters whose frames before held one at work longer than usual,
+	// and where that one's time was)
+	int worked_stutters = 0;
+	double work_extra[FRAME_SECTION_COUNT];
+	double work_other = 0.0;
 	// (summed over the stutters: how much longer each section was in them,
 	// in how many it was the one longest over its usual; in how many each
 	// seldom thing happened, in the frame or the two before)
@@ -398,6 +405,7 @@ static void record_tell(void)
 		usual_sections[section] = sorted[count / 2];
 		section_extra[section] = 0.0;
 		section_led[section] = 0;
+		work_extra[section] = 0.0;
 	}
 	for (int counter = 0; counter < FRAME_COUNTER_COUNT; counter++)
 	{
@@ -409,7 +417,32 @@ static void record_tell(void)
 		}
 		counter_share[counter] = (double)with / (double)count;
 		counter_near[counter] = 0;
+		// (and of all the frames, how many have it in the frames before
+		// them as a stutter is looked at: what chance alone would give.
+		// Counted, not worked out from how often it happens: a thing that
+		// comes on a clock is in nearly every frame's)
+		{
+			int last_with = -1000000;
+			int near = 0;
+
+			for (int k = 0; k < count; k++)
+			{
+				if (record.frames[k].counters[counter] != 0)
+				{
+					last_with = k;
+				}
+				near += k - last_with <= RECORD_FRAMES_BEFORE ? 1 : 0;
+			}
+			counter_window_share[counter] = (double)near / (double)count;
+		}
 	}
+	// The time the frame was at work: all of it but the wait for the GPU
+	for (int k = 0; k < count; k++)
+	{
+		sorted[k] = record.frames[k].milliseconds - record.frames[k].sections[FRAME_ACQUIRE];
+	}
+	SDL_qsort(sorted, (size_t)count, sizeof(float), compare_record_floats);
+	usual_work = (double)sorted[count / 2];
 	SDL_zeroa(gaps);
 	SDL_Log("Stutter times: each stutter: when (s), how much longer (ms); the sections longer than they usually are, by how much (\"other\": "
 		"what no section measures); what happened in it or in the %d frames before that happens seldom (-3: three frames before)", RECORD_FRAMES_BEFORE);
@@ -483,6 +516,81 @@ static void record_tell(void)
 				length += (size_t)SDL_snprintf(line + length, sizeof(line) - length, " other +%.1f,", other);
 			}
 		}
+		// The frame at work the longest over its usual, this one or one of
+		// those before: a frame held up on the CPU waits the less for the
+		// GPU and is no longer itself, but the GPU has nothing to do
+		// meanwhile and the pictures after it are late. Where its time was
+		{
+			double most_work = 0.0;
+			int worked = -1;
+
+			for (int ago = 0; ago <= RECORD_FRAMES_BEFORE && k - ago >= 0; ago++)
+			{
+				const recorded_frame_t *before = &record.frames[k - ago];
+				double work = (double)before->milliseconds - (double)before->sections[FRAME_ACQUIRE] - usual_work;
+
+				if (work > most_work)
+				{
+					most_work = work;
+					worked = ago;
+				}
+			}
+			if (worked >= 0 && most_work >= 0.5)
+			{
+				const recorded_frame_t *before = &record.frames[k - worked];
+				double measured = 0.0;
+
+				worked_stutters++;
+				if (length < sizeof(line))
+				{
+					length += (size_t)SDL_snprintf(line + length, sizeof(line) - length, " | at work +%.1f (-%d):", most_work, worked);
+				}
+				for (int section = 0; section < FRAME_SECTION_COUNT; section++)
+				{
+					double extra = (double)before->sections[section] - (double)usual_sections[section];
+
+					if (section == FRAME_ACQUIRE || section == FRAME_RENDER || section == FRAME_UPDATE)
+					{
+						continue;
+					}
+					if (!section_nested(section))
+					{
+						measured += extra;
+					}
+					work_extra[section] += extra;
+					if (extra >= RECORD_SECTION_EXTRA && length < sizeof(line))
+					{
+						length += (size_t)SDL_snprintf(line + length, sizeof(line) - length, " %s +%.1f,", section_name((frame_section_t)section), extra);
+					}
+				}
+				// (the drawing but what is inside it and the wait)
+				{
+					double drawing = (double)before->sections[FRAME_RENDER] - (double)usual_sections[FRAME_RENDER]
+						- ((double)before->sections[FRAME_ACQUIRE] - (double)usual_sections[FRAME_ACQUIRE]);
+
+					for (int section = 0; section < FRAME_SECTION_COUNT; section++)
+					{
+						if (section == FRAME_OBJECTS_FOLLOW || section == FRAME_NAVIGATION || section == FRAME_TERRAIN_UPLOAD
+							|| section == FRAME_SHADOWS || section == FRAME_OBJECTS_CULL)
+						{
+							drawing -= (double)before->sections[section] - (double)usual_sections[section];
+						}
+					}
+					measured += (double)before->sections[FRAME_RENDER] - (double)usual_sections[FRAME_RENDER]
+						- ((double)before->sections[FRAME_ACQUIRE] - (double)usual_sections[FRAME_ACQUIRE]);
+					work_extra[FRAME_RENDER] += drawing;
+					if (drawing >= RECORD_SECTION_EXTRA && length < sizeof(line))
+					{
+						length += (size_t)SDL_snprintf(line + length, sizeof(line) - length, " the rest of render +%.1f,", drawing);
+					}
+				}
+				work_other += most_work - measured;
+				if (most_work - measured >= RECORD_SECTION_EXTRA && length < sizeof(line))
+				{
+					length += (size_t)SDL_snprintf(line + length, sizeof(line) - length, " other +%.1f,", most_work - measured);
+				}
+			}
+		}
 		if (length < sizeof(line))
 		{
 			length += (size_t)SDL_snprintf(line + length, sizeof(line) - length, " |");
@@ -533,6 +641,17 @@ static void record_tell(void)
 			}
 		}
 		SDL_Log("Stutter times:   %-22s %+7.1f ms (%3.0f%%), led %d", "other (not measured)", other_extra, 100.0 * other_extra / longer_sum, other_led);
+		SDL_Log("Stutter times: %d of the stutters had a frame at work (not waiting for the GPU) half a millisecond or more over the usual "
+			"%.2f ms, itself or among the %d before. Where those frames' extra time was:", worked_stutters, usual_work, RECORD_FRAMES_BEFORE);
+		for (int section = 0; section < FRAME_SECTION_COUNT; section++)
+		{
+			if (section != FRAME_ACQUIRE && section != FRAME_UPDATE && SDL_fabs(work_extra[section]) >= 1.0)
+			{
+				SDL_Log("Stutter times:   %-22s %+7.1f ms%s", section == FRAME_RENDER ? "the rest of render" : section_name((frame_section_t)section),
+					work_extra[section], section_nested(section) ? "  (inside another)" : "");
+			}
+		}
+		SDL_Log("Stutter times:   %-22s %+7.1f ms", "other (not measured)", work_other);
 		SDL_Log("Stutter times: what happens seldom, and in how many of the %d stutters it had happened (that frame or the %d before); by "
 			"chance alone it would be in the last number of them:", stutters, RECORD_FRAMES_BEFORE);
 		for (int counter = 0; counter < FRAME_COUNTER_COUNT; counter++)
@@ -541,7 +660,7 @@ static void record_tell(void)
 			{
 				SDL_Log("Stutter times:   %-28s in %3d stutters (it happens in %.2f%% of the frames; by chance %.1f)",
 					counter_name((frame_counter_t)counter), counter_near[counter], 100.0 * counter_share[counter],
-					(1.0 - SDL_pow(1.0 - counter_share[counter], (double)(RECORD_FRAMES_BEFORE + 1))) * (double)stutters);
+					counter_window_share[counter] * (double)stutters);
 			}
 		}
 		SDL_Log("Stutter times: how long after the stutter before:");
