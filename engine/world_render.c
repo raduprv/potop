@@ -1839,6 +1839,84 @@ static void hunt_count(world_t *world)
 	world->stutter_hunt.told[step].seconds = seconds;
 }
 
+// When the stutters of the frames kept came (in their order still), told:
+// each one's time and how much longer than the usual frame it was, and
+// how far apart they came
+static void hunt_tell_times(world_t *world)
+{
+	static const double gap_limits[] = { 0.05, 0.2, 0.4, 0.6, 0.9, 1.1, 1.9, 2.1, 5.0 };
+	static const char *const gap_names[] = { "under 0.05 s", "0.05 to 0.2", "0.2 to 0.4", "0.4 to 0.6", "0.6 to 0.9", "0.9 to 1.1", "1.1 to 1.9",
+		"1.9 to 2.1", "2.1 to 5", "over 5" };
+	int gaps[SDL_arraysize(gap_names)];
+	int count = world->stutter_hunt.frame_count;
+	const float *frames = world->stutter_hunt.frames;
+	float *sorted = SDL_malloc(sizeof(float) * (size_t)SDL_max(count, 1));
+	double usual;
+	double time = 0.0;
+	double last = -1.0;
+	double longer_sum = 0.0;
+	int stutters = 0;
+	char line[512];
+	size_t used = 0;
+
+	if (sorted == NULL || count == 0)
+	{
+		SDL_free(sorted);
+		return;
+	}
+	SDL_memcpy(sorted, frames, sizeof(float) * (size_t)count);
+	SDL_qsort(sorted, (size_t)count, sizeof(float), compare_floats);
+	usual = (double)sorted[count / 2];
+	SDL_zeroa(gaps);
+	SDL_Log("Stutter times: %d frames, the usual one %.2f ms (a tenth of them under %.2f, a tenth over %.2f, one in a hundred over %.2f); "
+		"a stutter is %.1f ms longer. Each below: when (s), how much longer (ms)", count, usual, (double)sorted[count / 10],
+		(double)sorted[count - 1 - count / 10], (double)sorted[count - 1 - count / 100], world->stutter_hunt.over_milliseconds);
+	line[0] = '\0';
+	for (int k = 0; k < count; k++)
+	{
+		time += (double)frames[k] * 0.001;
+		if ((double)frames[k] <= usual + world->stutter_hunt.over_milliseconds)
+		{
+			continue;
+		}
+		if (last >= 0.0)
+		{
+			int bucket = 0;
+
+			while (bucket < (int)SDL_arraysize(gap_limits) && time - last >= gap_limits[bucket])
+			{
+				bucket++;
+			}
+			gaps[bucket]++;
+		}
+		last = time;
+		stutters++;
+		longer_sum += (double)frames[k] - usual;
+		used += (size_t)SDL_snprintf(&line[used], sizeof(line) - used, " %.2f +%.1f;", time, (double)frames[k] - usual);
+		// (some to a line, and no more than a few hundred in all)
+		if (used > sizeof(line) - 24 || stutters % 10 == 0)
+		{
+			if (stutters <= 400)
+			{
+				SDL_Log("Stutter times:  %s", line);
+			}
+			used = 0;
+			line[0] = '\0';
+		}
+	}
+	if (used > 0 && stutters <= 400)
+	{
+		SDL_Log("Stutter times:  %s", line);
+	}
+	SDL_Log("Stutter times: %d stutters in %.1f s (%.2f a second), %.1f ms longer on average. How long after the one before:", stutters, time,
+		(double)stutters / SDL_max(time, 1e-3), stutters > 0 ? longer_sum / (double)stutters : 0.0);
+	for (int bucket = 0; bucket < (int)SDL_arraysize(gap_names); bucket++)
+	{
+		SDL_Log("Stutter times:   %-13s %d", gap_names[bucket], gaps[bucket]);
+	}
+	SDL_free(sorted);
+}
+
 // What the hunt found up to the step before this one, told; and what it
 // changed put back
 static void hunt_end(world_t *world, int steps_done)
@@ -1850,9 +1928,17 @@ static void hunt_end(world_t *world, int steps_done)
 	world->render_skip = world->stutter_hunt.skip_before;
 	world->background_skip = 0u;
 	frame_profile_set_stutter_floor(world->stutter_hunt.stutter_floor_before);
+	if (world->stutter_hunt.times_only)
+	{
+		hunt_tell_times(world);
+	}
 	SDL_free(world->stutter_hunt.frames);
 	world->stutter_hunt.frames = NULL;
 	world->stutter_hunt.running = false;
+	if (world->stutter_hunt.times_only)
+	{
+		return;
+	}
 	// (the stutters a second with everything: the first step's and, if it
 	// got there, the last one's)
 	for (int step = 0; step < steps_done; step++)
@@ -1914,6 +2000,32 @@ void world_stutter_hunt(world_t *world, double seconds_each, double over_millise
 		(double)(HUNT_PARTS + 2) * (world->stutter_hunt.seconds_each + HUNT_SETTLE_SECONDS) / 60.0);
 }
 
+void world_stutter_times(world_t *world, double seconds, double over_milliseconds)
+{
+	if (world->stutter_hunt.running || world->render_costs.running || world->shader_profile.running)
+	{
+		return;
+	}
+	SDL_zero(world->stutter_hunt);
+	world->stutter_hunt.times_only = true;
+	world->stutter_hunt.seconds_each = SDL_clamp(seconds > 0.0 ? seconds : 60.0, 2.0, 600.0);
+	world->stutter_hunt.over_milliseconds = over_milliseconds > 0.0 ? over_milliseconds : 1.5;
+	world->stutter_hunt.frame_capacity = (int)(world->stutter_hunt.seconds_each * 4000.0);
+	world->stutter_hunt.frames = SDL_malloc(sizeof(float) * (size_t)world->stutter_hunt.frame_capacity);
+	if (world->stutter_hunt.frames == NULL)
+	{
+		return;
+	}
+	world->stutter_hunt.running = true;
+	world->stutter_hunt.skip_before = world->render_skip;
+	world->stutter_hunt.far_shadow_was_off = world->far_shadow_off;
+	world->stutter_hunt.near_shadow_was_off = world->near_shadow_off;
+	world->stutter_hunt.stutter_floor_before = frame_profile_set_stutter_floor(1e9);
+	world->stutter_hunt.last_counter = SDL_GetPerformanceCounter();
+	world->stutter_hunt.step_began = world->stutter_hunt.last_counter;
+	SDL_Log("Stutter times: %.0f s with everything as it is; leave the camera alone", world->stutter_hunt.seconds_each);
+}
+
 void world_stutter_hunt_stop(world_t *world)
 {
 	if (world->stutter_hunt.running)
@@ -1944,6 +2056,11 @@ static void hunt_step(world_t *world)
 	}
 	if (since < HUNT_SETTLE_SECONDS + world->stutter_hunt.seconds_each)
 	{
+		return;
+	}
+	if (world->stutter_hunt.times_only)
+	{
+		hunt_end(world, 1);
 		return;
 	}
 	hunt_count(world);

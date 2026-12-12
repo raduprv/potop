@@ -1316,6 +1316,13 @@ void console_run_command(console_t *console, potop_t *potop, const char *line, c
 		// each, 300 if not told; the frame rate must be unlimited)
 		world_render_costs(&potop->world, has_first ? SDL_atoi(first) : 0);
 	}
+	else if (SDL_strcmp(command, "stutter_times") == 0)
+	{
+		// When the stutters come, with everything as it is: each one's
+		// time and length, and how far apart they came ("stutter_times 60
+		// 1.5"; "stutter_hunt stop" ends it early)
+		world_stutter_times(&potop->world, has_first ? SDL_atof(first) : 0.0, has_second ? SDL_atof(second) : 0.0);
+	}
 	else if (SDL_strcmp(command, "stutter_hunt") == 0)
 	{
 		// Where the stutters come from: some seconds with everything, then
