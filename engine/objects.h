@@ -535,6 +535,8 @@ typedef struct
 	bool occlusion_all_shown;          // those it let be drawn too (green)
 	SDL_GPUBuffer *occlusion_debug_buffer;
 	SDL_GPUGraphicsPipeline *occlusion_debug_pipeline;
+	SDL_GPUGraphicsPipeline *occlusion_boxes_pipeline;   // the boxes in the world (occlusion_boxes.vert)
+	bool occlusion_in_world;           // the console's check_hiz: the boxes drawn where they stand, not their outlines on the screen
 	bool near_shadow_dirty;
 	// ...the two set by the year going on (objects_update_seasons), for
 	// who counts why the shadows are drawn again

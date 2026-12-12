@@ -125,10 +125,12 @@ layout(std430, set = READWRITE_SET, binding = 2) buffer argument_buffer { uint a
 // ranges again
 layout(std430, set = READWRITE_SET, binding = 3) buffer decision_buffer { float decisions[]; };
 // The occlusion culling seen (objects_t.occlusion_shown): the boxes the
-// camera's pass hid, three vec4s each: the box's outline on screen (0..1
+// camera's pass hid, seven vec4s each: the box's outline on screen (0..1
 // from the top left: x, y the least, z, w the most); the pyramid's texels
 // read for it (the same); its nearest depth, the farthest of the texels,
-// the level read, the slot. occlusion_debug.frag draws them
+// the level read, 1 hidden; then the box in the world, a corner and its
+// three sides from there. occlusion_debug.frag draws them on the screen,
+// occlusion_boxes.vert in the world
 layout(std430, set = READWRITE_SET, binding = 4) buffer occlusion_buffer
 {
 	uint occlusion_count;
@@ -166,8 +168,11 @@ layout(std140, set = UNIFORM_SET, binding = 0) uniform cull_block
 	ivec4 hiz_levels[16];          // the pyramid's levels (hiz_level_table): where each starts in hiz_depths, its width, its height
 };
 
-// The most boxes kept (objects.c's OCCLUSION_DEBUG_RECORDS)
+// The most boxes kept (objects.c's OCCLUSION_DEBUG_RECORDS), vec4s each
+// (objects.c's OCCLUSION_DEBUG_BYTES, occlusion_debug.frag's and
+// occlusion_boxes.vert's)
 const uint OCCLUSION_RECORDS = 4096u;
+const uint OCCLUSION_VECTORS = 7u;
 
 vec4 unpack_rotation(uvec2 packed)
 {
@@ -277,7 +282,7 @@ bool hidden_by_terrain(vec3 corners[8], uint slot)
 
 		if (record < OCCLUSION_RECORDS)
 		{
-			occlusion_records[3u * record] = vec4(screen_minimum, screen_maximum);
+			occlusion_records[OCCLUSION_VECTORS * record] = vec4(screen_minimum, screen_maximum);
 			// (the texels read, where they lie: from 2^level level 0's texels
 			// each, the last of a row or column to its end)
 			ivec2 read_last = min(last, first + 4);
@@ -285,8 +290,14 @@ bool hidden_by_terrain(vec3 corners[8], uint slot)
 			vec2 read_maximum = vec2((read_last + 1) << int(level)) / hiz_size.xy;
 
 			read_maximum = vec2(read_last.x == size.x - 1 ? 1.0 : read_maximum.x, read_last.y == size.y - 1 ? 1.0 : read_maximum.y);
-			occlusion_records[3u * record + 1u] = vec4(read_minimum, read_maximum);
-			occlusion_records[3u * record + 2u] = vec4(nearest, farthest, level, nearest > farthest ? 1.0 : 0.0);
+			occlusion_records[OCCLUSION_VECTORS * record + 1u] = vec4(read_minimum, read_maximum);
+			occlusion_records[OCCLUSION_VECTORS * record + 2u] = vec4(nearest, farthest, level, nearest > farthest ? 1.0 : 0.0);
+			// (the box where it stands: a corner and its three sides from
+			// there, for occlusion_boxes.vert)
+			occlusion_records[OCCLUSION_VECTORS * record + 3u] = vec4(corners[0], 0.0);
+			occlusion_records[OCCLUSION_VECTORS * record + 4u] = vec4(corners[1] - corners[0], 0.0);
+			occlusion_records[OCCLUSION_VECTORS * record + 5u] = vec4(corners[2] - corners[0], 0.0);
+			occlusion_records[OCCLUSION_VECTORS * record + 6u] = vec4(corners[4] - corners[0], 0.0);
 		}
 	}
 	return nearest > farthest;

@@ -69,9 +69,10 @@ void main()
 
 	for (uint i = 0u; i < count; i++)
 	{
-		vec4 box = occlusion_records[3u * i];
-		vec4 texels = occlusion_records[3u * i + 1u];
-		bool hidden = occlusion_records[3u * i + 2u].w > 0.5;
+		// (seven vec4s a record: objects_cull.comp's)
+		vec4 box = occlusion_records[7u * i];
+		vec4 texels = occlusion_records[7u * i + 1u];
+		bool hidden = occlusion_records[7u * i + 2u].w > 0.5;
 
 		if (hidden && all(greaterThanEqual(screen_uv, box.xy)) && all(lessThanEqual(screen_uv, box.zw)))
 		{

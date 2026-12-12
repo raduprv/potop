@@ -29,11 +29,11 @@
 #define BUILDING_LICHEN 0.6f
 // The occlusion culling's debug view: the boxes the camera's culling hid
 // (objects_cull.comp's occlusion_buffer, occlusion_debug.frag): a count
-// (and three words unused), then three vec4s each, at most this many
+// (and three words unused), then seven vec4s each, at most this many
 #define OCCLUSION_DEBUG_RECORDS 4096
 // How deep a thatch's relief goes (m)
 #define THATCH_RELIEF_METERS 0.08f
-#define OCCLUSION_DEBUG_BYTES (16 + OCCLUSION_DEBUG_RECORDS * 48)
+#define OCCLUSION_DEBUG_BYTES (16 + OCCLUSION_DEBUG_RECORDS * 112)
 
 // ---------------------------------------------------------------------------
 // GPU slots (see objects_t)
@@ -390,6 +390,38 @@ static SDL_GPUGraphicsPipeline *create_occlusion_debug_pipeline(void)
 	return pipeline;
 }
 
+// The occlusion culling's boxes in the world (occlusion_boxes.vert,
+// occlusion_boxes.frag: the console's check_hiz): lines over the scene,
+// through whatever stands in front, the vertex shader reading the boxes
+static SDL_GPUGraphicsPipeline *create_occlusion_boxes_pipeline(void)
+{
+	SDL_GPUShader *vertex = gpu_load_shader("occlusion_boxes.vert", 0, 1, 2);
+	SDL_GPUShader *fragment = gpu_load_shader("occlusion_boxes.frag", 0, 0, 0);
+	SDL_GPUGraphicsPipeline *pipeline = NULL;
+
+	if (vertex != NULL && fragment != NULL)
+	{
+		gpu_pipeline_info_t info;
+
+		SDL_zero(info);
+		info.vertex_shader = vertex;
+		info.fragment_shader = fragment;
+		info.primitive = SDL_GPU_PRIMITIVETYPE_LINELIST;
+		info.cull = SDL_GPU_CULLMODE_NONE;
+		info.blend = GPU_BLEND_ALPHA;
+		pipeline = gpu_make_pipeline(&info, "occlusion boxes");
+	}
+	if (vertex != NULL)
+	{
+		SDL_ReleaseGPUShader(gpu.device, vertex);
+	}
+	if (fragment != NULL)
+	{
+		SDL_ReleaseGPUShader(gpu.device, fragment);
+	}
+	return pipeline;
+}
+
 // The props' pipeline (prop.vert, prop.frag): the objects' vertices; NULL
 // if it cannot be made (the props are drawn as other objects then). Or
 // (shell) the moss's shells' (prop_shell.vert, prop_shell.frag: a block of
@@ -666,6 +698,7 @@ static bool create_pipelines(objects_t *objects)
 		objects->occlusion_debug_buffer = gpu_create_buffer(SDL_GPU_BUFFERUSAGE_COMPUTE_STORAGE_READ | SDL_GPU_BUFFERUSAGE_COMPUTE_STORAGE_WRITE
 			| SDL_GPU_BUFFERUSAGE_GRAPHICS_STORAGE_READ, OCCLUSION_DEBUG_BYTES);
 		objects->occlusion_debug_pipeline = create_occlusion_debug_pipeline();
+		objects->occlusion_boxes_pipeline = create_occlusion_boxes_pipeline();
 		ok = objects->cull_pipeline != NULL && objects->update_pipeline != NULL && objects->occlusion_debug_buffer != NULL;
 	}
 	return ok;
@@ -1587,6 +1620,10 @@ void objects_destroy(objects_t *objects)
 		if (objects->occlusion_debug_pipeline != NULL)
 		{
 			SDL_ReleaseGPUGraphicsPipeline(gpu.device, objects->occlusion_debug_pipeline);
+		}
+		if (objects->occlusion_boxes_pipeline != NULL)
+		{
+			SDL_ReleaseGPUGraphicsPipeline(gpu.device, objects->occlusion_boxes_pipeline);
 		}
 	}
 	if (objects->pipeline != NULL)
@@ -7868,6 +7905,22 @@ void objects_draw_occlusion_debug(objects_t *objects, SDL_GPURenderPass *pass, f
 	if (!objects->occlusion_shown || pass == NULL || objects->occlusion_debug_pipeline == NULL || objects->occlusion == NULL
 		|| hiz_buffer(objects->occlusion) == NULL || gpu.command_buffer == NULL)
 	{
+		return;
+	}
+	// (the console's check_hiz: the boxes where they stand, for an eye gone
+	// elsewhere; their outlines on the screen are the held camera's)
+	if (objects->occlusion_in_world)
+	{
+		float limits[4] = { (float)OCCLUSION_DEBUG_RECORDS, 0.0f, 0.0f, 0.0f };
+
+		if (objects->occlusion_boxes_pipeline == NULL)
+		{
+			return;
+		}
+		SDL_BindGPUGraphicsPipeline(pass, objects->occlusion_boxes_pipeline);
+		SDL_BindGPUVertexStorageBuffers(pass, 0, &objects->occlusion_debug_buffer, 1);
+		SDL_PushGPUVertexUniformData(gpu.command_buffer, 1, limits, sizeof(limits));
+		SDL_DrawGPUPrimitives(pass, 24, OCCLUSION_DEBUG_RECORDS, 0, 0);
 		return;
 	}
 	buffers[0] = objects->occlusion_debug_buffer;
