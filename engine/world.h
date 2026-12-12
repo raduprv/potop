@@ -314,7 +314,6 @@ typedef struct
 	double day_hour;               // the time of day, 0..24 (daylight.h; the console's hour and freeze)
 	double moon_age_days;          // days since the last new moon (the console's moon)
 	bool day_frozen;
-	double reload_check_seconds;   // when the object files were last looked at (objects_reload_changed)
 	daylight_t daylight;           // what the hour does, this frame
 	render_settings_t lit_render;  // the render settings with this hour's sun and sky: what the frame is drawn with
 	float sky_time_scale;          // how fast it goes (1: as the game's)

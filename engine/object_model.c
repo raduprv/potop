@@ -1011,6 +1011,27 @@ static SDL_GPUTexture *referenced_texture(object_texture_cache_t *cache, const o
 	return cached_texture_named(cache, name, false, (info->kind & OBJECT_TEXTURE_DATA) != 0, false);
 }
 
+bool object_texture_cache_file_changed(const object_texture_cache_t *cache, int index)
+{
+	const object_texture_entry_t *entry;
+	SDL_Time now = 0;
+	SDL_Time written;
+
+	if (index < 0 || index >= cache->count)
+	{
+		return false;
+	}
+	entry = &cache->entries[index];
+	if (entry->file_time == 0)
+	{
+		return false;
+	}
+	written = data_file_time(entry->path);
+	SDL_GetCurrentTime(&now);
+	// (as object_texture_cache_reload_changed takes it)
+	return written != 0 && written != entry->file_time && now - written >= SDL_NS_PER_SECOND / 2;
+}
+
 int object_texture_cache_reload_changed(object_texture_cache_t *cache, SDL_GPUTexture **old_out, SDL_GPUTexture **new_out, int max)
 {
 	SDL_Time now = 0;
