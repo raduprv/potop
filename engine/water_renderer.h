@@ -109,6 +109,10 @@ void water_renderer_destroy(water_renderer_t *renderer);
 // True if some water would be drawn this frame (worth capturing the
 // scene for)
 bool water_renderer_visible(const water_t *water, const terrain_t *terrain, const camera_t *camera);
+// True if water at least so deep, lying at that height, is within the
+// camera's view (by the terrain's chunks, a thin slab at the level: not
+// told from behind a hill): the big water's mirror has something to show
+bool water_renderer_level_seen(const water_t *water, const terrain_t *terrain, const camera_t *camera, float level, float least_depth_meters);
 // Whether any chunk within reach_meters of the camera's eye holds water and
 // is in its view (what lies behind the eye does not count)
 bool water_renderer_water_seen(const water_t *water, const terrain_t *terrain, const camera_t *camera, float reach_meters);

@@ -27,6 +27,9 @@
 #include "terrain.h"
 #include "water.h"
 
+// Water at least this deep is big water: its level is the mirror's plane
+#define WATER_MIRROR_LEAST_DEPTH_METERS 0.4f
+
 typedef struct
 {
 	// The picture: the scene's own kind of target (so the scene's pipelines

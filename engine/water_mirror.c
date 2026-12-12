@@ -7,11 +7,10 @@
 #include "math3d.h"
 
 // The deep water looked for this far round the eye, a spot every so many
-// meters, this often; water at least this deep counts
+// meters, this often (water at least WATER_MIRROR_LEAST_DEPTH_METERS deep counts)
 static const float SEARCH_METERS = 150.0f;
 static const float SEARCH_STEP_METERS = 5.0f;
 static const float SEARCH_EVERY_SECONDS = 0.25f;
-static const float DEEP_METERS = 0.4f;
 // The water at about the nearest's height (within this) gives the plane's:
 // their average
 static const float SAME_LEVEL_METERS = 0.2f;
@@ -60,7 +59,7 @@ static bool find_level(const water_t *water, const terrain_t *terrain, float eye
 			float level;
 
 			if (distance_squared > SEARCH_METERS * SEARCH_METERS || level_count >= SEARCH_SPOTS_MOST
-				|| !water_sample(water, x, z, &depth, &flow_x, &flow_z) || depth < DEEP_METERS)
+				|| !water_sample(water, x, z, &depth, &flow_x, &flow_z) || depth < WATER_MIRROR_LEAST_DEPTH_METERS)
 			{
 				continue;
 			}
