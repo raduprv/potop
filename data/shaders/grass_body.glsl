@@ -130,7 +130,7 @@ layout(std140, set = UNIFORM_SET, binding = 1) uniform grass_block
 	vec4 hiz_size;             // level 0's width and height, the level count, 1 if it is there
 	vec4 look;                 // the blades' color: the grass material's first layer, its macro repeats per meter, the variation's strength, its hue's
 	vec4 tint;                 // rgb: multiplies the ground's grass color; w: the share of dry blades
-	vec4 coarse;               // x: from how far off (m) a blade is one triangle (0: never); y: how much wider then; z: what is left out (settings.h, grass_debug)
+	vec4 coarse;               // x: from how far off (m) a blade is one triangle (0: never); y: how much wider then
 	vec4 mask_window;          // the grass mask's (grass_mask.h): its first texel x, z, texels per meter, its side (0: none)
 	vec4 density;              // the full radius (m), how many times denser nearest the eye, out to how far (m), the falloff past the full radius
 	ivec4 hiz_levels[16];      // the pyramid's levels (hiz_level_table): where each starts in hiz_depths, its width, its height
@@ -460,10 +460,6 @@ float hash_1d(vec2 position)
 	return float(pcg(bits.x ^ pcg(bits.y)) >> 8u) * (1.0 / 16777216.0);
 }
 
-// (settings.h, grass_debug 64: a blade colored by what sets its height,
-// red its thinning, green its clump, blue the ground's amount)
-vec3 debug_height_color;
-
 // How far under the water the blade stands (0: dry, 1: all of it): grown
 // green as water weed there, its color's spare byte (grass.vert)
 float blade_submerged = 0.0;
@@ -477,16 +473,6 @@ vec3 blade_color(vec3 root, vec4 surface)
 	vec3 ground = textureLod(material_color_array, vec3(root.xz * look.y, look.x), 3.0).rgb;
 	vec3 color = pow(ground, vec3(2.2)) * tint.rgb;
 
-	// (settings.h, grass_debug 32: all one color, to tell a darker patch
-	// from a sparser one)
-	if ((int(coarse.z + 0.5) & 64) != 0)
-	{
-		return debug_height_color;
-	}
-	if ((int(coarse.z + 0.5) & 32) != 0)
-	{
-		return pow(textureLod(material_color_array, vec3(vec2(0.5), look.x), 12.0).rgb, vec3(2.2)) * tint.rgb;
-	}
 	float large = textureLod(variation_texture, root.xz * terrain.w, 0.0).r;
 	float small = textureLod(variation_texture, root.xz * terrain.w * 3.83 + 0.61, 0.0).r;
 	float amount = (large - 0.5) * 0.7 + (small - 0.5) * 0.3;
@@ -652,8 +638,7 @@ void main()
 	// is below 4^-(level-1)), and a ring's edge changes nothing
 	// (of the fine grid, as dense as nearest the eye: all of it there,
 	// 1 / near_density of it out to the full radius, then falling off)
-	int debug_flags = int(coarse.z + 0.5);
-	float kept = (debug_flags & 8) != 0 ? 1.0 : horizontal < density.x
+	float kept = horizontal < density.x
 		? (1.0 + (density.y - 1.0) * (1.0 - smoothstep(0.0, density.z, horizontal))) / density.y
 		: pow(density.x / horizontal, density.w) / density.y;
 	float threshold;
@@ -700,7 +685,7 @@ void main()
 	// high threshold's ramp is short, at the disc's edge or near the eye)
 	float most_kept = min(min(stretch, GRASS_MOST_STRETCH) / density.y, 1.0);
 	float top = threshold < most_kept ? most_kept : 1.0;
-	float thinning = (debug_flags & 8) != 0 ? 1.0 : clamp((kept - threshold) / max(min(0.4 * threshold, max(top - threshold, 0.03 * top)), 1e-6), 0.0, 1.0);
+	float thinning = clamp((kept - threshold) / max(min(0.4 * threshold, max(top - threshold, 0.03 * top)), 1e-6), 0.0, 1.0);
 
 	// Out of view (as tall as a blade gets): the cheap test before the
 	// ground's look
@@ -710,7 +695,7 @@ void main()
 	}
 	// Behind a house, a hill (what the frame before drew), as tall as a
 	// blade gets and as far as it leans
-	if ((debug_flags & 1) == 0 && hidden_by_pyramid(vec3(world_xz.x, y, world_xz.y), vec3(world_xz.x, y + 1.6 * blade.x, world_xz.y), blade.x + 0.1))
+	if (hidden_by_pyramid(vec3(world_xz.x, y, world_xz.y), vec3(world_xz.x, y + 1.6 * blade.x, world_xz.y), blade.x + 0.1))
 	{
 		return;
 	}
@@ -718,14 +703,6 @@ void main()
 	float cleared;
 	float amount = grass_amount(world_xz, y, silt, cleared);
 
-	if ((debug_flags & 2) != 0)
-	{
-		amount = 1.0;
-	}
-	if ((debug_flags & 4) != 0)
-	{
-		cleared = 0.0;
-	}
 
 	// Fewer where less grows (none where the ground hardly shows grass),
 	// the edges ragged; fewer towards what stands (the mask)
@@ -742,12 +719,6 @@ void main()
 	// ground through)
 	float clump = (0.65 + 0.7 * value_noise(world_xz * 0.9)) * (1.0 + 0.6 * smoothstep(0.3, 0.7, value_noise(world_xz * 0.17 + 7.3)));
 	float height = blade.x * (0.6 + 0.8 * more.x) * (0.55 + 0.45 * amount) * clump * thinning * (0.4 + 0.6 * grass_edge);
-	debug_height_color = vec3(thinning, clamp((clump - 0.65) / 1.5, 0.0, 1.0), amount);
-	// (settings.h, grass_debug 128: every blade as tall as the setting)
-	if ((debug_flags & 128) != 0)
-	{
-		height = blade.x;
-	}
 	float distance = length(vec3(world_xz.x, y, world_xz.y) - eye.xyz);
 	// Wider far away, so the thinned out blades still cover the ground
 	// (as fast as they thin out: 1.2 at a falloff of 2, more past it)
@@ -772,7 +743,7 @@ void main()
 		float speed = length(flow);
 		vec2 random_direction = vec2(cos(more.z * 6.2831853), sin(more.z * 6.2831853));
 
-		if (depth > height + WEED_DEPTH_METERS && (debug_flags & 16) == 0)
+		if (depth > height + WEED_DEPTH_METERS)
 		{
 			return;
 		}
@@ -790,11 +761,6 @@ void main()
 		{
 			flatten = random_direction * silt * 0.8 * (1.0 - blade_submerged);
 		}
-	}
-	// (settings.h, grass_debug 256: none laid down, by water or silt)
-	if ((debug_flags & 256) != 0)
-	{
-		flatten = vec2(0.0);
 	}
 	vec3 root = vec3(world_xz.x, y, world_xz.y);
 	// (grass.vert's own hash of it, the same)
