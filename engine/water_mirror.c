@@ -28,51 +28,58 @@ static const float CUT_UNDER_METERS = 0.05f;
 // The eye at least this far over the plane
 static const float EYE_OVER_METERS = 0.05f;
 
+// The most spots looked at (a square of them, the search's reach each way)
+#define SEARCH_SPOTS_MOST 4096
+
 // The surface's height of the deep water nearest the eye, the water at
 // about that height averaged. False if there is none
 static bool find_level(const water_t *water, const terrain_t *terrain, float eye_x, float eye_z, float *level_out)
 {
+	// (each deep spot's level, kept: looked up once, gone over twice)
+	static float levels[SEARCH_SPOTS_MOST];
 	int steps = (int)(SEARCH_METERS / SEARCH_STEP_METERS);
+	int level_count = 0;
 	float nearest_squared = 1e30f;
 	float nearest_level = 0.0f;
 	double sum = 0.0;
 	int count = 0;
 
-	for (int pass = 0; pass < 2; pass++)
+	for (int j = -steps; j <= steps; j++)
 	{
-		for (int j = -steps; j <= steps; j++)
+		for (int i = -steps; i <= steps; i++)
 		{
-			for (int i = -steps; i <= steps; i++)
-			{
-				float x = eye_x + (float)i * SEARCH_STEP_METERS;
-				float z = eye_z + (float)j * SEARCH_STEP_METERS;
-				float distance_squared = (x - eye_x) * (x - eye_x) + (z - eye_z) * (z - eye_z);
-				float depth = 0.0f;
-				float level;
+			float x = eye_x + (float)i * SEARCH_STEP_METERS;
+			float z = eye_z + (float)j * SEARCH_STEP_METERS;
+			float distance_squared = (x - eye_x) * (x - eye_x) + (z - eye_z) * (z - eye_z);
+			float depth = 0.0f;
+			float flow_x = 0.0f;
+			float flow_z = 0.0f;
+			float level;
 
-				if (distance_squared > SEARCH_METERS * SEARCH_METERS || !water_sample(water, x, z, &depth, NULL, NULL) || depth < DEEP_METERS)
-				{
-					continue;
-				}
-				level = terrain_sample_height_meters(terrain, x, z) + depth;
-				if (pass == 0)
-				{
-					if (distance_squared < nearest_squared)
-					{
-						nearest_squared = distance_squared;
-						nearest_level = level;
-					}
-				}
-				else if (SDL_fabsf(level - nearest_level) <= SAME_LEVEL_METERS)
-				{
-					sum += (double)level;
-					count++;
-				}
+			if (distance_squared > SEARCH_METERS * SEARCH_METERS || level_count >= SEARCH_SPOTS_MOST
+				|| !water_sample(water, x, z, &depth, &flow_x, &flow_z) || depth < DEEP_METERS)
+			{
+				continue;
+			}
+			level = terrain_sample_height_meters(terrain, x, z) + depth;
+			levels[level_count++] = level;
+			if (distance_squared < nearest_squared)
+			{
+				nearest_squared = distance_squared;
+				nearest_level = level;
 			}
 		}
-		if (pass == 0 && nearest_squared > 1e29f)
+	}
+	if (level_count == 0)
+	{
+		return false;
+	}
+	for (int k = 0; k < level_count; k++)
+	{
+		if (SDL_fabsf(levels[k] - nearest_level) <= SAME_LEVEL_METERS)
 		{
-			return false;
+			sum += (double)levels[k];
+			count++;
 		}
 	}
 	*level_out = count > 0 ? (float)(sum / (double)count) : nearest_level;
