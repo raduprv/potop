@@ -171,9 +171,15 @@ vec3 ripple_slope(vec2 position)
 // Flow map: a pattern carried downstream by the current would stretch
 // without end, so two copies are carried, each restarting every
 // FLOW_CYCLE_SECONDS, half a cycle apart; each fades out just before it
-// restarts, while the other is at its best. In still water both copies
-// lie on each other and it is the plain pattern.
+// restarts, while the other is at its best. In still water there is
+// nothing to carry: the first copy alone, the plain pattern. (The second
+// is shifted, for the two not to pulse in place in a current: faded
+// between in a lake, the two patterns took turns every cycle, the same
+// ripples back every FLOW_CYCLE_SECONDS.) The fading comes in with the
+// current, over FLOW_STILL_SPEED to FLOW_RUNNING_SPEED (m/s)
 const float FLOW_CYCLE_SECONDS = 1.6;
+const float FLOW_STILL_SPEED = 0.02;
+const float FLOW_RUNNING_SPEED = 0.2;
 
 struct flow_phases
 {
@@ -192,7 +198,7 @@ flow_phases flow_phases_at(vec2 velocity)
 	// The second copy is shifted too, or the two would show the same
 	// pattern pulsing in place
 	phases.offset_b = velocity * (phase_b * FLOW_CYCLE_SECONDS) + vec2(3.7, 1.3);
-	phases.weight_a = 1.0 - abs(1.0 - 2.0 * phase_a);
+	phases.weight_a = mix(1.0, 1.0 - abs(1.0 - 2.0 * phase_a), smoothstep(FLOW_STILL_SPEED, FLOW_RUNNING_SPEED, length(velocity)));
 	return phases;
 }
 
