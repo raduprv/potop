@@ -675,8 +675,6 @@ typedef struct
 	bool pbr_shading;                             // render.pbr_shading, for the frame being drawn
 	int drawn_instance_count;      // last frame
 	int draw_call_count;           // last frame
-	int reload_model_next;         // the next model and texture whose file objects_files_changed_some looks at
-	int reload_texture_next;
 	int shadow_draw_call_count;    // the shadow maps', all of the frame before's (what is counted now: shadow_draw_calls_counted)
 	int shadow_draw_calls_counted;
 	// One object can be highlighted (picking, selection): its index, valid
@@ -746,14 +744,10 @@ void objects_destroy(objects_t *objects);
 // Models and textures written on disk since they were loaded (the
 // converter or potop_tree run while the game is open) are loaded again and
 // drawn from now on, wherever they stand. Their collision shapes stay as
-// they were until the game starts again. True if anything changed. Cheap
-// enough for about once a second (a look at each file's time)
+// they were until the game starts again. True if anything changed. Every
+// file's time is looked at: a few milliseconds, so only when asked for
+// (the console's "reload"), not on its own while the game runs
 bool objects_reload_changed(objects_t *objects);
-// A few of the models' and the textures' files looked at, the next ones
-// each frame, all of them once a second: whether any was written since it
-// was loaded (then objects_reload_changed loads it again). Looked at all
-// together once a second, they held that frame up by a few milliseconds
-bool objects_files_changed_some(objects_t *objects, float frame_seconds);
 
 // A model made while the game runs (object_model_make) on one of the
 // procedural types (object_types.h): the type whose model is named key,

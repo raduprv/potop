@@ -346,10 +346,6 @@ bool object_model_file_changed(const object_model_t *model);
 // the models to be pointed at the new one, then released by the caller.
 // Returns how many
 int object_texture_cache_reload_changed(object_texture_cache_t *cache, SDL_GPUTexture **old_out, SDL_GPUTexture **new_out, int max);
-// Whether the file of one of its textures (by its place in the cache) was
-// written since it was loaded: what object_texture_cache_reload_changed
-// would load again, told of one file alone
-bool object_texture_cache_file_changed(const object_texture_cache_t *cache, int index);
 
 // Takes a texture out of the cache and releases it (nothing if it is not
 // in it)

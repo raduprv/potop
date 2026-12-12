@@ -546,6 +546,12 @@ enum
 // and what it had told, by world_stutter_hunt_stop
 void world_stutter_hunt(world_t *world, double seconds_each, double over_milliseconds);
 void world_stutter_hunt_stop(world_t *world);
+// The models and textures written on disk since they were loaded (the
+// converter, potop_plant, potop_tree run while the game is open), loaded
+// again (objects_reload_changed). Only when asked for (the console's
+// "reload"): looking at every file's time on its own, while the game ran,
+// made a frame longer each time. True if anything changed
+bool world_reload_changed_files(world_t *world);
 
 // The skippable parts' names (WORLD_SKIP_...), and their costs measured
 // from now on: frames_each frames with each left out in turn (after some to

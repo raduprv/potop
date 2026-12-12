@@ -1390,39 +1390,6 @@ int objects_procedural_type(objects_t *objects, const char *key, const float *ve
 	return free_type;
 }
 
-// Over how long all the models' and the textures' files are looked at once
-#define RELOAD_LOOK_SECONDS 1.0f
-
-bool objects_files_changed_some(objects_t *objects, float frame_seconds)
-{
-	float share = SDL_clamp(frame_seconds / RELOAD_LOOK_SECONDS, 0.0f, 1.0f);
-	bool changed = false;
-
-	if (objects->model_count > 0)
-	{
-		int looked = SDL_clamp((int)SDL_ceilf((float)objects->model_count * share), 1, objects->model_count);
-
-		for (int n = 0; n < looked; n++)
-		{
-			objects->reload_model_next = objects->reload_model_next < objects->model_count ? objects->reload_model_next : 0;
-			changed = object_model_file_changed(&objects->models[objects->reload_model_next]) || changed;
-			objects->reload_model_next++;
-		}
-	}
-	if (objects->textures.count > 0)
-	{
-		int looked = SDL_clamp((int)SDL_ceilf((float)objects->textures.count * share), 1, objects->textures.count);
-
-		for (int n = 0; n < looked; n++)
-		{
-			objects->reload_texture_next = objects->reload_texture_next < objects->textures.count ? objects->reload_texture_next : 0;
-			changed = object_texture_cache_file_changed(&objects->textures, objects->reload_texture_next) || changed;
-			objects->reload_texture_next++;
-		}
-	}
-	return changed;
-}
-
 bool objects_reload_changed(objects_t *objects)
 {
 	SDL_GPUTexture *old_textures[16];

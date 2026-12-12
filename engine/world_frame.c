@@ -40,27 +40,34 @@ void world_begin_frame(world_t *world, double frame_seconds)
 	rain_update(&world->rain, (float)frame_seconds);
 	rain_dim_light(&world->rain, &world->settings->render, &world->lit_render);
 	trace_mark("the light");
-	// Models and textures written while the game runs (the converter,
-	// potop_plant) show at once
-	// (their files looked at a few each frame; all of them at once, every
-	// second, was a frame a few milliseconds longer every second)
-	if (objects_files_changed_some(&world->objects, (float)frame_seconds))
-	{
-		// (a type's collision data being built from a model on the
-		// physics' thread: not let go under it)
-		if (physics_reads_models(&world->physics))
-		{
-			physics_wait(&world->physics);
-		}
-		if (objects_reload_changed(&world->objects))
-		{
-			world->terrain.shadow_dirty = true;
-		}
-	}
-	trace_mark("models changed on disk");
 	// The ground under the buildings (what stands changed, or the map)
 	ground_footprints_update(&world->ground_footprints, &world->terrain, &world->objects, (float)frame_seconds);
 	trace_mark("the ground under the buildings");
+}
+
+#define RELOAD_PASSES_MOST 64
+
+bool world_reload_changed_files(world_t *world)
+{
+	bool changed = false;
+
+	// (a type's collision data being built from a model on the physics'
+	// thread: not let go under it)
+	if (physics_reads_models(&world->physics))
+	{
+		physics_wait(&world->physics);
+	}
+	// (it takes a few textures at a time: again until nothing is left, but
+	// not for ever over a file that keeps counting as changed)
+	for (int pass = 0; pass < RELOAD_PASSES_MOST && objects_reload_changed(&world->objects); pass++)
+	{
+		changed = true;
+	}
+	if (changed)
+	{
+		world->terrain.shadow_dirty = true;
+	}
+	return changed;
 }
 
 

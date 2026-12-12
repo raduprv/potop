@@ -1316,6 +1316,14 @@ void console_run_command(console_t *console, potop_t *potop, const char *line, c
 		// each, 300 if not told; the frame rate must be unlimited)
 		world_render_costs(&potop->world, has_first ? SDL_atoi(first) : 0);
 	}
+	else if (SDL_strcmp(command, "reload") == 0)
+	{
+		// The models and textures written on disk since they were loaded,
+		// loaded again (the game does not look for them on its own)
+		bool changed = world_reload_changed_files(&potop->world);
+
+		SDL_Log(changed ? "reload: what changed on disk was loaded again" : "reload: no model or texture changed on disk");
+	}
 	else if (SDL_strcmp(command, "stutter_times") == 0)
 	{
 		// When the stutters come, with everything as it is, and what was
