@@ -1400,7 +1400,7 @@ static void render_frame(world_t *world, camera_t *camera, const world_render_op
 				terrain_renderer_prepare_draw(&world->renderer, &world->terrain, &mirror_camera, &world->lit_render);
 				// (what the mirrored camera sees of the objects and the
 				// plants, chosen on the GPU before the mirror's pass)
-				objects_prepare_mirror(&world->objects, &mirror_camera, WATER_MIRROR_SCALE);
+				objects_prepare_mirror(&world->objects, &mirror_camera, WATER_MIRROR_SCALE, world->lit_render.water_mirror_impostors);
 				// (the scene's kind of target: its pipelines draw into it)
 				world->water_mirror.target.world_scene = true;
 				mirror_pass = render_target_begin(&world->water_mirror.target, pixel_width, pixel_height,

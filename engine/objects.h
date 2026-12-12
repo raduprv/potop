@@ -382,6 +382,7 @@ typedef struct
 	bool mirror_prepared;              // chosen this frame: objects_draw_mirror has what to draw
 	int mirror_instance_bound;         // the most it may draw
 	float mirror_detail;               // its picture's size over the scene's (objects seen that much smaller)
+	bool mirror_impostors_only;        // whatever has an impostor drawn as it there, however near (render.water_mirror_impostors)
 	float far_shadow_least_height;     // the far shadow map's pass leaves out what is lower (objects_prepare_sky_occlusion)
 	bool far_shadow_no_plants;         // the far shadow map's pass leaves out the plants (render.debug_far_shadow_no_plants)
 	// ...its plants as their impostors (their pictures from the sun's
@@ -1016,11 +1017,12 @@ void objects_draw(objects_t *objects, SDL_GPURenderPass *pass, const render_sett
 
 // The same for the big water's mirror (water_mirror.h): what the mirrored
 // camera sees chosen (after objects_prepare, before the mirror's pass;
-// detail: the mirror's picture's size over the scene's), then drawn into
+// detail: the mirror's picture's size over the scene's; impostors_only:
+// whatever has an impostor as it, however near), then drawn into
 // its pass with the camera's pipelines; the camera's own stays prepared.
 // No occlusion culling, no highlight, no moss shells. Returns whether
 // there is anything to draw, and the draw calls made
-bool objects_prepare_mirror(objects_t *objects, const camera_t *mirrored, float detail);
+bool objects_prepare_mirror(objects_t *objects, const camera_t *mirrored, float detail, bool impostors_only);
 int objects_draw_mirror(objects_t *objects, SDL_GPURenderPass *pass, const render_settings_t *settings, const shadow_map_t *shadow,
 	const shadow_map_t *near_shadow, SDL_GPUTexture *variation_texture, float time_seconds);
 

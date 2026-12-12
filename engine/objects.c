@@ -5608,6 +5608,14 @@ static void cull_pass(objects_t *objects, pass_t pass, const frustum_t *frustum,
 	}
 	// (objects.impostor_least_meters: however small, a mesh up to there)
 	uniforms.least[0] = SDL_max(objects->impostor_least_meters, 0.0f);
+	// (the mirror's, impostors only: whatever has one as it, from the eye
+	// on; what has none keeps its mesh)
+	if (pass == PASS_MIRROR && objects->mirror_impostors_only && objects->impostors_enabled)
+	{
+		uniforms.impostor_factor = 1e-6f;
+		uniforms.debug[1] = 1e-6f;
+		uniforms.least[0] = 0.0f;
+	}
 	if (pass == PASS_CAMERA && objects->occlusion->ready && !objects->no_terrain_occlusion)
 	{
 		// The matrix the pyramid was made with (last frame's camera), as
@@ -6905,7 +6913,7 @@ void objects_draw(objects_t *objects, SDL_GPURenderPass *pass, const render_sett
 	}
 }
 
-bool objects_prepare_mirror(objects_t *objects, const camera_t *mirrored, float detail)
+bool objects_prepare_mirror(objects_t *objects, const camera_t *mirrored, float detail, bool impostors_only)
 {
 	frustum_t frustum = frustum_from_matrix(mirrored->view_projection);
 	int prepared = objects->prepared_pass;
@@ -6917,6 +6925,7 @@ bool objects_prepare_mirror(objects_t *objects, const camera_t *mirrored, float 
 		return false;
 	}
 	objects->mirror_detail = detail;
+	objects->mirror_impostors_only = impostors_only;
 	cull_pass(objects, PASS_MIRROR, &frustum, mirrored->eye_position);
 	objects->mirror_prepared = objects->prepared_pass == PASS_MIRROR;
 	// (the camera's stays the pass prepared: its draw comes later)
