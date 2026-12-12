@@ -1352,6 +1352,8 @@ static void render_frame(world_t *world, camera_t *camera, const world_render_op
 			{
 				world->hiz_check_camera = *camera;
 				world->hiz_check = 2;
+				SDL_Log("check_hiz: the view kept, its eye at %.1f, %.1f, %.1f", camera->eye_position.x, camera->eye_position.y,
+					camera->eye_position.z);
 			}
 			else if (world->hiz_check == 2)
 			{

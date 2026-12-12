@@ -140,6 +140,16 @@ void game_update_debug(game_t *game, potop_t *potop, bool toggle, float seconds)
 	SDL_snprintf(line, sizeof(line), "Objects: %d draw calls, the shadow maps' %d (%d of %d in the cells seen)", camera.object_draw_calls,
 		camera.object_shadow_draw_calls, camera.objects_drawn, camera.objects_total);
 	potop_debug_line(potop, line);
+	if (camera.hiz_check)
+	{
+		float away_x = camera.hiz_check_eye[0] - camera.eye_x;
+		float away_y = camera.hiz_check_eye[1] - camera.eye_y;
+		float away_z = camera.hiz_check_eye[2] - camera.eye_z;
+
+		SDL_snprintf(line, sizeof(line), "check_hiz: the view kept is from %.1f, %.1f, %.1f (%.1f m from the eye now)", camera.hiz_check_eye[0],
+			camera.hiz_check_eye[1], camera.hiz_check_eye[2], SDL_sqrtf(away_x * away_x + away_y * away_y + away_z * away_z));
+		potop_debug_line(potop, line);
+	}
 	SDL_snprintf(line, sizeof(line), "Reflections: scene %s", camera.scene_copied ? "copied" : "not copied");
 	potop_debug_line(potop, line);
 	if (camera.water_blocks_seen > 0)

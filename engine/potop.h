@@ -367,6 +367,10 @@ typedef struct
 	// (m) and the objects' draw calls made into it
 	int water_mirror_state;
 	float water_mirror_level;
+	// The console's check_hiz: on (the objects held as culled), and the eye
+	// of the view kept
+	bool hiz_check;
+	float hiz_check_eye[3];
 	int water_mirror_draws;
 	// The reflections in that frame: whether the scene was copied for them,
 	// the blocks of water found in view (0: none), and why the puddles'
