@@ -6,6 +6,7 @@
 
 #include "file_io.h"
 #include "object_model.h"
+#include "profile.h"
 #include "stb_image.h"
 
 typedef struct
@@ -549,6 +550,13 @@ void ui_backend_set_scene_depth(ui_backend_t *backend, SDL_GPUTexture *depth_tex
 	backend->scene_depth = depth_texture;
 }
 
+static bool hidden_while_recording = false;
+
+void ui_backend_hide_while_recording(bool hide)
+{
+	hidden_while_recording = hide;
+}
+
 void ui_backend_render(ui_backend_t *backend, int pixel_width, int pixel_height)
 {
 	static const struct nk_draw_vertex_layout_element vertex_layout[] = {
@@ -576,6 +584,12 @@ void ui_backend_render(ui_backend_t *backend, int pixel_width, int pixel_height)
 	config.shape_AA = NK_ANTI_ALIASING_ON;
 	config.line_AA = NK_ANTI_ALIASING_ON;
 
+	// (ui_backend.h, ui_backend_hide_while_recording)
+	if (hidden_while_recording && frame_profile_quiet())
+	{
+		nk_clear(context);
+		return;
+	}
 	nk_buffer_clear(&backend->commands);
 	nk_buffer_clear(&backend->vertices);
 	nk_buffer_clear(&backend->elements);

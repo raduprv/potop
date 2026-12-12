@@ -1354,6 +1354,8 @@ void console_run_command(console_t *console, potop_t *potop, const char *line, c
 		}
 		else
 		{
+			// (the interface not drawn meanwhile: out of what is measured)
+			ui_backend_hide_while_recording(true);
 			frame_profile_record(has_first ? SDL_atof(first) : 0.0, has_second ? SDL_atof(second) : 0.0);
 		}
 	}
@@ -1371,6 +1373,7 @@ void console_run_command(console_t *console, potop_t *potop, const char *line, c
 		}
 		else
 		{
+			ui_backend_hide_while_recording(true);
 			world_stutter_hunt(&potop->world, has_first ? SDL_atof(first) : 0.0, has_second ? SDL_atof(second) : 0.0);
 		}
 	}

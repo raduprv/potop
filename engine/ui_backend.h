@@ -96,6 +96,13 @@ void ui_backend_update_capture(ui_backend_t *backend);
 // the next frame.
 void ui_backend_render(ui_backend_t *backend, int pixel_width, int pixel_height);
 
+// The interface not drawn at all while the stutters are recorded or hunted
+// (profile.h's frame_profile_quiet; the console's stutter_times and
+// stutter_hunt ask for it): nothing of it made into triangles, sent or
+// drawn, to keep it out of what is measured. It is still laid out and
+// still takes the keys ("stutter_hunt stop" typed blind works)
+void ui_backend_hide_while_recording(bool hide);
+
 // Loads a PNG (relative to the data directory) as an image the interface
 // can draw. Returns false if it cannot be read; the image is then empty.
 bool ui_backend_load_image(const char *path, struct nk_image *image_out);
