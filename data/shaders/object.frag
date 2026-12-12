@@ -74,8 +74,6 @@ layout(location = 3) in vec4 shadow_position;
 layout(location = 4) in vec4 near_shadow_position;
 layout(location = 5) flat in float fade;
 layout(location = 6) in vec4 world_tangent;
-// 1 where this part goes away at the next level of detail (object.vert)
-layout(location = 7) flat in float level_drops;
 // Its emissive groups put out (object_format.h, OBJECT_FILE_EMISSIVE_GROUPS):
 // a vertex's group the whole part of its U, group g's bit g - 1
 layout(location = 8) flat in uvec2 emissive_off;
@@ -228,17 +226,13 @@ void main()
 		// (a room's light, where the sky's is not: lights.glsl)
 		local_light_sky_seen = sky_here;
 	}
-	// A highlighted object comes with 2 added to its fade (see objects.h),
-	// and 4 times how much (of 255) of what its next level of detail leaves
-	// out is gone (objects_cull.comp)
+	// A highlighted object comes with 2 added to its fade (see objects.h)
 	// (DRY_FADE added: no water anywhere near it, ground_water.glsl)
 	// (and BURN_FADE times its fire's slot + 1: burning.h)
 	float burn_number = floor(fade / BURN_FADE);
 	float unburnt_fade = fade - BURN_FADE * burn_number;
 	float dry = floor(unburnt_fade / DRY_FADE);
-	float packed_fade = unburnt_fade - DRY_FADE * dry;
-	float level_steps = floor(packed_fade / 4.0);
-	float own_fade = packed_fade - 4.0 * level_steps;
+	float own_fade = unburnt_fade - DRY_FADE * dry;
 	bool highlighted = own_fade > 1.5;
 	float drawn_fade = highlighted ? own_fade - 2.0 : own_fade;
 
@@ -266,12 +260,6 @@ void main()
 				discard;
 			}
 		}
-	}
-	// Nearing the next level of detail, what it leaves out (the finest
-	// branches) thins out in a dither, so it does not pop away
-	if (level_drops > 0.5 && level_steps > 0.0 && 1.0 - level_steps / 255.0 < dither_threshold())
-	{
-		discard;
 	}
 	vec4 color = texture(color_texture, texture_uv);
 	vec3 normal = normalize(world_normal);

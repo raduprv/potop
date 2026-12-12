@@ -27,7 +27,6 @@ layout(location = 3) out vec4 shadow_position;
 layout(location = 4) out vec4 near_shadow_position;
 layout(location = 5) flat out float fade;
 layout(location = 6) out vec4 world_tangent;
-layout(location = 7) flat out float level_drops;
 layout(location = 8) flat out uvec2 emissive_off;
 
 vec3 rotate(vec4 rotation, vec3 vector)
@@ -61,7 +60,6 @@ bool there()
 void main()
 {
 	fade = 1.0;
-	level_drops = 0.0;
 	emissive_off = uvec2(0u);
 	texture_uv = model_uv;
 	world_tangent = vec4(0.0, 0.0, 0.0, 1.0);

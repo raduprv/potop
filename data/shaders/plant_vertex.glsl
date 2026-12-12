@@ -66,7 +66,7 @@ layout(std140, set = UNIFORM_SET, binding = 1) uniform wind_block
 	vec4 wind;                     // xy: where it blows towards (x, z); z: how hard (0..1); w: time (seconds)
 	vec4 gusts;                    // x: 2 pi over the gusts' spacing (per meter); y: how fast they roll (m/s)
 	vec4 plant;                    // x: its top's lean in a gale (meters at size 1); y: its leaves' shaking (meters); z: its lowest point; w: its height
-	vec4 cut_out;                  // x: 1 for a cut out material (the leaves shake); y: the deepest branch level the next level of detail keeps (0: it keeps all); z: its stiffness (0..1); w: 2 for its fruit (each shakes as one)
+	vec4 cut_out;                  // x: 1 for a cut out material (the leaves shake); y: not used; z: its stiffness (0..1); w: 2 for its fruit (each shakes as one)
 	vec4 season;                   // plant.glsl
 	vec4 snow;                     // plant.glsl (z: how many month_cells; below 0: by the snow)
 	vec4 month_cells[PLANT_MONTH_CELLS];   // plant.glsl
@@ -80,9 +80,6 @@ layout(location = 3) out vec4 shadow_position;
 layout(location = 4) out vec4 near_shadow_position;
 layout(location = 5) flat out float fade;
 layout(location = 6) out vec4 world_tangent;
-// 1 where this vertex's branch goes away at the next level of detail: a
-// plant's bark carries its branch's level in the tangent's size
-layout(location = 7) flat out float level_drops;
 layout(location = 8) out vec4 plant_info;               // plant_data, as given
 layout(location = 9) out float turned;                  // how far its card has turned in the autumn (0..1)
 layout(location = 11) out float haze;                   // how much the haze hides it (scene.glsl's haze_amount, per vertex: it changes slowly over a blade, a card, a picture)
@@ -256,7 +253,6 @@ void main()
 			shadow_position = vec4(0.0);
 			near_shadow_position = vec4(0.0);
 			fade = 1.0;
-			level_drops = 0.0;
 			return;
 		}
 	}
@@ -273,7 +269,6 @@ void main()
 		shadow_position = vec4(0.0);
 		near_shadow_position = vec4(0.0);
 		fade = 1.0;
-		level_drops = 0.0;
 		return;
 	}
 #ifdef WRECK_SKIN
@@ -317,7 +312,6 @@ void main()
 		texture_uv = model_uv;
 	}
 	fade = instance_fade;
-	level_drops = cut_out.y > 0.0 && cut_out.x < 0.5 && abs(model_tangent.w) > cut_out.y + 0.5 ? 1.0 : 0.0;
 	// A small offset along the normal keeps lit faces from shadowing
 	// themselves, as on the terrain. (The leaves take the far map alone,
 	// plant.frag: their crown's own shadow from it, broad and soft, the

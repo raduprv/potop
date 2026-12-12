@@ -20,7 +20,6 @@ layout(location = 3) out vec4 shadow_position;
 layout(location = 4) out vec4 near_shadow_position;
 layout(location = 5) flat out float fade;
 layout(location = 6) out vec4 world_tangent;
-layout(location = 7) flat out float level_drops;   // object.frag: no levels of detail here
 layout(location = 8) flat out uvec2 emissive_off;   // object.frag: no emissive groups here
 
 void main()
@@ -39,7 +38,6 @@ void main()
 	world_tangent = vec4(rotate(actor_rotation, skin_direction(row_0, row_1, row_2, model_tangent.xyz)), model_tangent.w);
 	texture_uv = model_uv;
 	fade = actor_highlight.x > 0.5 ? 3.0 : 1.0;
-	level_drops = 0.0;
 	emissive_off = uvec2(0u);
 	shadow_position = light_view_projection * vec4(world_position + turned_normal * 0.05, 1.0);
 	near_shadow_position = near_light_view_projection * vec4(world_position + turned_normal * 0.05, 1.0);

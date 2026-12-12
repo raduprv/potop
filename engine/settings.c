@@ -355,7 +355,6 @@ static const setting_field_t setting_fields[] =
 	FIELD("objects", "lod", SETTING_BOOL, objects.lod),
 	FIELD("objects", "lod_distance_scale", SETTING_FLOAT, objects.lod_distance_scale),
 	FIELD("objects", "lod_foliage_kept", SETTING_FLOAT, objects.lod_foliage_kept),
-	FIELD("objects", "lod_fade", SETTING_BOOL, objects.lod_fade),
 	FIELD("objects", "impostor_least_meters", SETTING_FLOAT, objects.impostor_least_meters),
 	FIELD("objects", "lod_full_detail_meters", SETTING_FLOAT, objects.lod_full_detail_meters),
 	FIELD("objects", "prop_lod_pixels", SETTING_FLOAT, objects.prop_lod_pixels),
@@ -658,7 +657,6 @@ void settings_set_defaults(settings_t *settings)
 	settings->objects.lod = true;
 	settings->objects.lod_distance_scale = 1.0f;
 	settings->objects.lod_foliage_kept = 1.0f;
-	settings->objects.lod_fade = false;
 	settings->objects.impostor_least_meters = 0.0f;
 	settings->objects.lod_full_detail_meters = 0.0f;
 	settings->objects.prop_lod_pixels = 0.5f;

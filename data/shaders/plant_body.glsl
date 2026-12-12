@@ -23,8 +23,8 @@
 // The winter's snow on the bark: on what faces up, in patches (the
 // foliage's is in its pictures).
 //
-// Fading out near the draw distance and towards the next level of detail
-// in a dither, highlighted, wet in the rain: as object.frag.
+// Fading out near the draw distance in a dither, highlighted, wet in the
+// rain: as object.frag.
 
 #include "shadows.glsl"
 layout(set = TEXTURE_SET, binding = 2) uniform sampler2D variation_texture;
@@ -69,7 +69,6 @@ layout(location = 3) centroid in vec4 shadow_position;
 layout(location = 4) centroid in vec4 near_shadow_position;
 layout(location = 5) flat in float fade;
 layout(location = 6) centroid in vec4 world_tangent;
-layout(location = 7) flat in float level_drops;
 layout(location = 8) centroid in vec4 plant_info;              // along, height, its own number, out in the crown or thickness
 layout(location = 9) centroid in float turned;
 layout(location = 11) centroid in float haze;                    // plant.vert's haze_amount
@@ -137,12 +136,10 @@ float luminance(vec3 color)
 void main()
 {
 	scene_depth_write();
-	// The fade, the highlight and the level of detail, as object.frag has them
+	// The fade and the highlight, as object.frag has them
 	// (DRY_FADE added: no water anywhere near it, ground_water.glsl)
 	float dry = floor(fade / DRY_FADE);
-	float packed_fade = fade - DRY_FADE * dry;
-	float level_steps = floor(packed_fade / 4.0);
-	float own_fade = packed_fade - 4.0 * level_steps;
+	float own_fade = fade - DRY_FADE * dry;
 	bool highlighted = own_fade > 1.5;
 	float drawn_fade = highlighted ? own_fade - 2.0 : own_fade;
 	bool cut_out = parameters.z > 0.5;
@@ -153,15 +150,10 @@ void main()
 	float debug_boosted_alpha = 0.0;
 	float debug_mip_level = 0.0;
 
-	// (left out, plant_parts.glsl: what fades in or out is drawn whole, and
-	// so is what a level of detail drops)
+	// (left out, plant_parts.glsl: what fades in or out is drawn whole)
 	bool dithered = !plant_part_off(PLANT_PART_DITHER);
 
 	if (dithered && drawn_fade < 1.0 && drawn_fade < dither_threshold())
-	{
-		discard;
-	}
-	if (dithered && level_drops > 0.5 && level_steps > 0.0 && 1.0 - level_steps / 255.0 < dither_threshold())
 	{
 		discard;
 	}

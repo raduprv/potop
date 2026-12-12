@@ -78,14 +78,10 @@ typedef struct
 	int index_offset;              // first index of the material
 	int index_count;
 	// Levels of detail (object_format.h, OBJECT_MATERIAL_LODS): the first
-	// lod_index_count[k] indices draw it at level k + 1. lod_keep_level[k]:
-	// the deepest branch level left at level k + 1 (a plant's bark: its
-	// vertices carry their branch's level in the tangent's size), so that
-	// what goes away there can fade out before (0: not known)
+	// lod_index_count[k] indices draw it at level k + 1
 	bool lods;
 	bool shuffled;                 // OBJECT_MATERIAL_SHUFFLED: any first part (whole cards) is the whole thinned out
 	int lod_index_count[3];
-	int lod_keep_level[3];
 	// OBJECT_MATERIAL_LOD_MESHES: the levels are meshes of their own, here
 	// (their first indices; else the material's own index_offset)
 	bool lod_meshes;

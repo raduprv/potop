@@ -2498,8 +2498,8 @@ static void add_tube(plant_t *plant, const branch_t *branch, int sides, float ba
 		}
 	}
 	// The bark's vertices carry their branch's level in the tangent's size
-	// (its sign is the bitangent's): the game fades a level out before its
-	// level of detail drops it (object_model.h, lod_keep_level)
+	// (its sign is the bitangent's; the game no longer reads it: it faded a
+	// level out before its level of detail dropped it)
 	if (material == MATERIAL_BARK)
 	{
 		float level = plant->mesh.bark_level == BARK_LEVEL_STALK ? 9.0f : (float)(plant->mesh.bark_level > 0 ? plant->mesh.bark_level : 1);

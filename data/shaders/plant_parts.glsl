@@ -17,7 +17,7 @@ const int PLANT_PART_SURROUNDINGS = 7;      // the sky's and the ground's light
 const int PLANT_PART_LEAF_THROUGH = 8;      // the sun through the leaves
 const int PLANT_PART_LEAF_COLOUR = 9;       // the leaves' own shades, the new growth and the autumn
 const int PLANT_PART_HAZE = 10;             // the haze of the distance
-const int PLANT_PART_DITHER = 16;           // the fade's dither: what fades and what a level of detail drops drawn whole (more pixels, not fewer)
+const int PLANT_PART_DITHER = 16;           // the fade's dither: what fades drawn whole (more pixels, not fewer)
 // (the vertices')
 const int PLANT_PART_WIND = 11;             // the wind
 const int PLANT_PART_SKY_LIGHT = 12;        // the sky seen and the light the land sends back, both

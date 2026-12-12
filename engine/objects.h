@@ -403,7 +403,6 @@ typedef struct
 	uint8_t *draw_classes;
 	int draw_class_capacity;
 	int *draw_levels;                  // the level of detail each is drawn at (objects_cull.comp)
-	float *draw_drop_levels;           // the deepest branch level the next level keeps (0: none; object.vert)
 	int draw_count;
 	// The shadows' shared buffers: every model's vertices and indices (but
 	// the plants', which the shadows draw each with its own wind) in one
@@ -445,7 +444,6 @@ typedef struct
 	float lod_distance_scale;
 	float lod_foliage_kept;            // of a shuffled foliage, the share drawn at level 3 (halfway there at 2)
 	float impostor_least_meters;       // nothing drawn as its impostor nearer than this (objects.impostor_least_meters; 0: by its size alone)
-	bool lod_fade;                     // what the next level leaves out fades before it (objects.lod_fade); or it comes at once
 	float lod_full_detail_meters;      // nothing leaves its full detail nearer than this (objects.lod_full_detail_meters; 0: by its size alone)
 	float prop_lod_pixels;             // objects.prop_lod_pixels
 	bool gpu_tables_ready;             // types, models and draws are up

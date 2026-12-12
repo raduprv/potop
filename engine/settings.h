@@ -651,12 +651,9 @@ typedef struct
 	bool lod;
 	float lod_distance_scale;
 	float lod_foliage_kept;
-	// lod_fade: what the next level leaves out goes little by little over
-	// the last of the way to it (off: all at once, one change a level);
 	// lod_full_detail_meters: whatever its size, nothing leaves its full
 	// detail nearer than this, and its later levels follow as far apart as
 	// a taller thing's (0: by its size on screen alone)
-	bool lod_fade;
 	// Nothing, however small, is drawn as its impostor nearer than this (0:
 	// by its size on screen alone, impostor_pixels)
 	float impostor_least_meters;

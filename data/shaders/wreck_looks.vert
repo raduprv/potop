@@ -41,7 +41,6 @@ layout(location = 3) out vec4 shadow_position;
 layout(location = 4) out vec4 near_shadow_position;
 layout(location = 5) flat out float fade;
 layout(location = 6) out vec4 world_tangent;
-layout(location = 7) flat out float level_drops;
 layout(location = 8) flat out uvec2 emissive_off;
 
 vec3 rotate(vec4 rotation, vec3 vector)
@@ -89,7 +88,6 @@ void main()
 	// (along u: across; the bitangent, normal cross tangent, is up)
 	world_tangent = dot(world_normal, face) > 0.5 ? vec4(across, 1.0) : vec4(0.0, 0.0, 0.0, 1.0);
 	fade = 1.0;
-	level_drops = 0.0;
 	emissive_off = uvec2(0u);
 	shadow_position = light_view_projection * vec4(world_position + world_normal * 0.05, 1.0);
 	near_shadow_position = near_light_view_projection * vec4(world_position + world_normal * 0.05, 1.0);

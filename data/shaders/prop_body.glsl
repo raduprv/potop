@@ -452,16 +452,12 @@ void main()
 		// (a room's light, where the sky's is not: lights.glsl)
 		local_light_sky_seen = sky_here;
 	}
-	// A highlighted object comes with 2 added to its fade (see objects.h),
-	// and 4 times how much (of 255) of what its next level of detail leaves
-	// out is gone (objects_cull.comp)
+	// A highlighted object comes with 2 added to its fade (see objects.h)
 	// (DRY_FADE added: no water anywhere near it, ground_water.glsl)
 	// (a fire's slot on top: a prop's fire is not drawn yet, taken off)
 	float unburnt_fade = fade - BURN_FADE * floor(fade / BURN_FADE);
 	float dry = floor(unburnt_fade / DRY_FADE);
-	float packed_fade = unburnt_fade - DRY_FADE * dry;
-	float level_steps = floor(packed_fade / 4.0);
-	float own_fade = packed_fade - 4.0 * level_steps;
+	float own_fade = unburnt_fade - DRY_FADE * dry;
 	bool highlighted = own_fade > 1.5;
 	float drawn_fade = highlighted ? own_fade - 2.0 : own_fade;
 

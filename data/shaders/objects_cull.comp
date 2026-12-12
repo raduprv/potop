@@ -119,8 +119,7 @@ layout(std430, set = READWRITE_SET, binding = 0) buffer count_buffer { uint coun
 layout(std430, set = READWRITE_SET, binding = 1) buffer instance_buffer { float instances[]; };
 layout(std430, set = READWRITE_SET, binding = 2) buffer argument_buffer { uint arguments[]; };
 // Per slot, two each: COUNT's decision, its fade (below 0: not drawn;
-// IMPOSTOR added: drawn as its impostor); its level of detail, and how much
-// of what the next level leaves out is still there (1 .. 0 as it nears it).
+// IMPOSTOR added: drawn as its impostor); its level of detail.
 // Then, after the slots (from 2 * slot_count), per object looked at: its
 // slot as COUNT found it (ORDER_NONE: none), so SCATTER need not search the
 // ranges again
@@ -156,8 +155,7 @@ layout(std140, set = UNIFORM_SET, binding = 0) uniform cull_block
 	mat4 view_projection;          // the camera's the pyramid was made with, depth 0..1 as drawn
 	vec4 hiz_size;                 // level 0's width and height, the level count, 1 if the pyramid is there
 	// Levels of detail: x the focal length times the scene's height in
-	// pixels (0: none, all at level 0); y the share of the distance to the
-	// next level over which what it leaves out fades; z the coarsest level
+	// pixels (0: none, all at level 0); y not used; z the coarsest level
 	// first (the shadow maps: their objects at least so coarse); w the share of a shuffled foliage drawn at level 3 (halfway at 2)
 	vec4 lod;
 	vec4 lod_pixels;               // a model's height on screen (pixels) below which it is drawn at levels 1, 2, 3; w: a prop's levels' error (pixels, objects.prop_lod_pixels)
@@ -296,7 +294,7 @@ bool hidden_by_terrain(vec3 corners[8], uint slot)
 
 // Whether the pass draws the slot's object, its model and how faded it
 // is, and whether as its impostor (small on the camera's screen)
-bool visible(uint slot, out uint model, out float fade, out bool impostor, out uint level, out float level_fade)
+bool visible(uint slot, out uint model, out float fade, out bool impostor, out uint level)
 {
 	uint cell_word = slot_cells[slot];
 	uint cell = cell_word & CELL_NONE;
@@ -311,7 +309,6 @@ bool visible(uint slot, out uint model, out float fade, out bool impostor, out u
 	fade = 1.0;
 	impostor = false;
 	level = 0u;
-	level_fade = 1.0;
 	if (model == MODEL_NONE)
 	{
 		return false;
@@ -398,8 +395,7 @@ bool visible(uint slot, out uint model, out float fade, out bool impostor, out u
 		impostor = impostor_radius > 0.0 && length(placement.xyz - eye.xyz) >= debug.z - 1.0;
 	}
 	// Its level of detail: the smaller it is on screen, the coarser (the
-	// shadow maps at least lod.z); near the next level, what that one
-	// leaves out fades (level_fade)
+	// shadow maps at least lod.z)
 	if (models[MODEL_WORDS * model + 2u].x > 0.5)
 	{
 		level = uint(lod.z);
@@ -434,14 +430,6 @@ bool visible(uint slot, out uint model, out float fade, out bool impostor, out u
 					seen += pixels < lod_pixels[k] ? 1u : 0u;
 				}
 				level = max(level, seen);
-				// (lod.y 0: no fade, the next level all at once)
-				if (level < 3u && lod.y > 0.0)
-				{
-					// Where the next level starts (meters), and how far before it
-					float next = height * lod.x / max(lod_pixels[level], 1.0);
-
-					level_fade = clamp((next - distance) / max(lod.y * next, 0.01), 0.0, 1.0);
-				}
 			}
 		}
 	}
@@ -589,17 +577,16 @@ void main()
 
 			decisions[2u * uint(slot_count) + item] = uintBitsToFloat(slot);
 			uint level;
-			float level_fade;
 
 			if (slot == ORDER_NONE)
 			{
 				continue;
 			}
-			if (visible(slot, model, fade, impostor, level, level_fade))
+			if (visible(slot, model, fade, impostor, level))
 			{
 				count_add(3u * (impostor ? LOD_LEVELS * uint(model_count) + model : level * uint(model_count) + model));
 				decisions[2u * slot] = fade + (impostor ? IMPOSTOR : 0.0);
-				decisions[2u * slot + 1u] = float(level) + 0.5 * level_fade;
+				decisions[2u * slot + 1u] = float(level);
 			}
 			else
 			{
@@ -704,11 +691,7 @@ void main()
 			}
 			model = records[slot * RECORD_WORDS + 6u] & 0xFFFFu;
 			vec4 look = models[MODEL_WORDS * model + 5u];
-			// What the next level of detail leaves out, faded: 4 times how
-			// much of it is gone (0 .. 255) added to the fade (object.frag)
-			float level_value = decisions[2u * slot + 1u];
-			uint level = uint(floor(level_value));
-			float level_gone = round((1.0 - clamp((level_value - float(level)) * 2.0, 0.0, 1.0)) * 255.0);
+			uint level = uint(decisions[2u * slot + 1u] + 0.5);
 			uint drawn_model = model;
 			bool as_impostor = fade >= IMPOSTOR;
 
@@ -716,7 +699,6 @@ void main()
 			{
 				fade -= IMPOSTOR;
 				model += LOD_LEVELS * uint(model_count);
-				level_gone = 0.0;
 			}
 			else
 			{
@@ -747,7 +729,7 @@ void main()
 			uint cell = cell_word & CELL_NONE;
 			bool dry = water.y != 0 && cell != CELL_NONE && (cell_word & FLAG_STRAY) == 0u && model < LOD_LEVELS * uint(model_count)
 				&& (cell_words[uint(water.x) + (cell >> 5)] & (1u << (cell & 31u))) != 0u;
-			instances[base + 8u] = fade + (int(slot) == highlight_slot ? 2.0 : 0.0) + 4.0 * level_gone + (dry ? DRY_FADE : 0.0)
+			instances[base + 8u] = fade + (int(slot) == highlight_slot ? 2.0 : 0.0) + (dry ? DRY_FADE : 0.0)
 				+ (as_impostor ? 0.0 : BURN_FADE * float(records[record + 7u] & 0xFFu));
 			instances[base + 9u] = uintBitsToFloat(records[record + 8u]);
 			instances[base + 10u] = uintBitsToFloat(records[record + 9u]);

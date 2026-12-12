@@ -2172,26 +2172,14 @@ static bool load_pobj(object_model_t *model, const char *relative_path, object_t
 				}
 				material->lod_index_offset[k] = (int)next;
 				material->lod_index_count[k] = (int)count;
-				material->lod_keep_level[k] = 0;
 				next += count;
 			}
 		}
 		for (int k = 0; k < 3 && !material->lod_meshes; k++)
 		{
 			uint32_t kept = material->lods ? SDL_min(source->lod_index_count[k], source->index_count) : source->index_count;
-			int deepest = 0;
 
 			material->lod_index_count[k] = (int)(kept - kept % 3u);
-			// The deepest branch left (the bark's tangents carry it; a cut out
-			// material's tangent size is its shade, not a level)
-			for (uint32_t i = 0; material->lods && !material->alpha_tested && i < kept; i++)
-			{
-				const float *tangent = &tangents[indices[source->index_offset + i] * 4];
-				int level = (int)SDL_lroundf(SDL_fabsf(tangent[3]));
-
-				deepest = SDL_max(deepest, level);
-			}
-			material->lod_keep_level[k] = deepest;
 		}
 		model->lods = model->lods || material->lods;
 		// A collision shape alone: no textures (it is never drawn)
