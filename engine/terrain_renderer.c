@@ -27,6 +27,9 @@
 #define PUDDLE_BLOCKS ((TERRAIN_CHUNK_SIZE / PUDDLE_BLOCK_CELLS) * (TERRAIN_CHUNK_SIZE / PUDDLE_BLOCK_CELLS))
 #define PUDDLE_BLOCK_BYTES 4
 #define PUDDLE_BLOCK_NONE 255
+// A block with fewer cells that may hold a puddle counts for none (a small
+// puddle may go without its reflection)
+#define PUDDLE_BLOCK_LEAST_CELLS 3
 // A chunk's blocks: never found, found for its ground as it is, found
 // before its ground or its wetness changed (still used, found again when
 // its turn comes)
@@ -783,11 +786,13 @@ static float variation_red_at(const terrain_renderer_t *renderer, float u, float
 
 // Where a chunk's ground may hold a puddle of its own wetness, by blocks:
 // puddles.glsl's puddle_amount for each cell, without the rain (the soil's
-// wetness alone), a little generously: the cell nearly flat by its wide
-// normal, and its hollow and the patches' wide noise reaching the level its
-// wetness asks (the patches' fine noise taken at its most: it changes
-// within a cell). Wet ground that can show no puddle (a slope, a rise, a
-// dry patch of the noise) is none of the puddles' pass's business
+// wetness alone): the cell nearly flat by its wide normal, and its hollow
+// and the patches' wide noise reaching the level its wetness asks (the
+// patches' fine noise, which changes within a cell, taken at its middle).
+// Not generously: a block counts only with PUDDLE_BLOCK_LEAST_CELLS such
+// cells. A small puddle, or one the fine noise alone makes, may go without
+// its reflection: better than the pass over the whole screen for wet
+// ground that shows none (a slope, a rise, a dry patch of the noise)
 static void find_puddle_blocks(terrain_renderer_t *renderer, const terrain_t *terrain, const water_t *water, const soil_settings_t *soil_settings,
 	int chunk_x, int chunk_y)
 {
@@ -796,7 +801,9 @@ static void find_puddle_blocks(terrain_renderer_t *renderer, const terrain_t *te
 	const uint8_t *baked = terrain->baked ? terrain->baked_surface[chunk] : NULL;
 	int reach = SDL_max(renderer->material_normal_cells, 1);
 	float cell = terrain->cell_size_meters;
+	uint8_t counts[PUDDLE_BLOCKS];
 
+	SDL_zeroa(counts);
 	for (int block = 0; block < PUDDLE_BLOCKS; block++)
 	{
 		blocks[block * PUDDLE_BLOCK_BYTES] = PUDDLE_BLOCK_NONE;
@@ -846,7 +853,7 @@ static void find_puddle_blocks(terrain_renderer_t *renderer, const terrain_t *te
 			}
 			// (tilt_flat: none of it from 0.07 on)
 			wide_normal_at(terrain, reach, cell_x, cell_y, &middle_x, &middle_z);
-			if (middle_x * middle_x + middle_z * middle_z >= 0.075f * 0.075f)
+			if (middle_x * middle_x + middle_z * middle_z >= 0.07f * 0.07f)
 			{
 				continue;
 			}
@@ -855,18 +862,25 @@ static void find_puddle_blocks(terrain_renderer_t *renderer, const terrain_t *te
 			wide_normal_at(terrain, reach, cell_x, cell_y - 2, &unused, &back_z);
 			wide_normal_at(terrain, reach, cell_x, cell_y + 2, &unused, &front_z);
 			hollow = SDL_clamp(-(right_x - left_x + front_z - back_z) / (4.0f * cell) * 6.0f, 0.0f, 1.0f);
-			// (the wide noise as it is here, a little more for what lies
-			// between the cells; the fine noise at its most)
-			patches = variation_red_at(renderer, (float)cell_x * cell / 9.0f, (float)cell_y * cell / 9.0f) + 0.08f + 0.4f;
+			// (the wide noise as it is here; the fine noise at its middle)
+			patches = variation_red_at(renderer, (float)cell_x * cell / 9.0f, (float)cell_y * cell / 9.0f) + 0.4f * 0.5f;
 			if (0.6f * hollow + 0.55f * patches <= 1.2f - 0.8f * wet)
 			{
 				continue;
 			}
 			bounds = &blocks[((y / PUDDLE_BLOCK_CELLS) * (TERRAIN_CHUNK_SIZE / PUDDLE_BLOCK_CELLS) + x / PUDDLE_BLOCK_CELLS) * PUDDLE_BLOCK_BYTES];
+			counts[(y / PUDDLE_BLOCK_CELLS) * (TERRAIN_CHUNK_SIZE / PUDDLE_BLOCK_CELLS) + x / PUDDLE_BLOCK_CELLS]++;
 			bounds[0] = (uint8_t)SDL_min((int)bounds[0], x);
 			bounds[1] = (uint8_t)SDL_max((int)bounds[1], x);
 			bounds[2] = (uint8_t)SDL_min((int)bounds[2], y);
 			bounds[3] = (uint8_t)SDL_max((int)bounds[3], y);
+		}
+	}
+	for (int block = 0; block < PUDDLE_BLOCKS; block++)
+	{
+		if (counts[block] < PUDDLE_BLOCK_LEAST_CELLS)
+		{
+			blocks[block * PUDDLE_BLOCK_BYTES] = PUDDLE_BLOCK_NONE;
 		}
 	}
 }

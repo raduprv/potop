@@ -203,8 +203,9 @@ typedef struct
 // byte as the surface texture has it, and in view), then by a chunk's
 // blocks of 8 cells a side: the bounds of the cells that may hold one
 // (wet, nearly flat, hollow or under a patch of the noise enough: as
-// puddles.glsl tells, a little generously), that ground itself against the
-// view. Wet ground that can show no puddle, or lies behind the eye in a
+// puddles.glsl tells, not generously: a few such cells at least, and a
+// small puddle may go without its reflection), that ground itself against
+// the view. Wet ground that can show no puddle, or lies behind the eye in a
 // chunk reaching in front, does not count. A chunk's blocks are found when
 // first asked for and again after its ground or wetness changed, a chunk a
 // call; one not found yet is taken for wet
