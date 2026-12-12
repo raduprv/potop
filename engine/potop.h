@@ -362,6 +362,12 @@ typedef struct
 	// handed, of how many there are
 	int object_draw_calls;
 	int object_shadow_draw_calls;
+	// The big water's mirror in that frame: 0 off, 1 no water in view, 2 no
+	// deep water near, 3 its water not in view, 4 drawn, 5 wanted but not made; its plane's height
+	// (m) and the objects' draw calls made into it
+	int water_mirror_state;
+	float water_mirror_level;
+	int water_mirror_draws;
 	int objects_drawn;
 	int objects_total;
 } potop_camera_info_t;

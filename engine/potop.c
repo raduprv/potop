@@ -429,6 +429,9 @@ void potop_camera_get(const potop_t *potop, potop_camera_info_t *info_out)
 	info_out->near_shadow_sun = potop->world.near_shadow_sun;
 	info_out->object_draw_calls = potop->world.objects.draw_call_count;
 	info_out->object_shadow_draw_calls = potop->world.objects.shadow_draw_call_count;
+	info_out->water_mirror_state = potop->world.water_mirror_state;
+	info_out->water_mirror_level = potop->world.water_mirror.level;
+	info_out->water_mirror_draws = potop->world.water_mirror_draws;
 	info_out->objects_drawn = potop->world.objects.drawn_instance_count;
 	info_out->objects_total = potop->world.objects.instance_count;
 	info_out->push_x = potop->world.physics.walker_push_x;

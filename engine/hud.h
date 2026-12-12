@@ -149,6 +149,7 @@ typedef struct
 	// The game's debug window (F3 in the game): its lines, as the game
 	// gave them this frame
 	bool debug_open;
+	float debug_width;                 // the debug window's lines' width (the widest since it was opened)
 	char debug_lines[HUD_DEBUG_LINES][HUD_DEBUG_LINE_LENGTH];
 	int debug_line_count;
 	dialog_t *dialog;              // the view's (Escape closes it)

@@ -140,6 +140,19 @@ void game_update_debug(game_t *game, potop_t *potop, bool toggle, float seconds)
 	SDL_snprintf(line, sizeof(line), "Objects: %d draw calls, the shadow maps' %d (%d of %d in the cells seen)", camera.object_draw_calls,
 		camera.object_shadow_draw_calls, camera.objects_drawn, camera.objects_total);
 	potop_debug_line(potop, line);
+	if (camera.water_mirror_state == 4)
+	{
+		SDL_snprintf(line, sizeof(line), "Water mirror: drawn (plane at %.2f m, %d object draws)", camera.water_mirror_level,
+			camera.water_mirror_draws);
+	}
+	else
+	{
+		SDL_snprintf(line, sizeof(line), "Water mirror: %s", camera.water_mirror_state == 0 ? "off"
+			: camera.water_mirror_state == 1 ? "not drawn (no water in view)"
+			: camera.water_mirror_state == 2 ? "not drawn (no deep water near)"
+			: camera.water_mirror_state == 3 ? "not drawn (its water not in view)" : "NOT DRAWN (could not be made)");
+	}
+	potop_debug_line(potop, line);
 	SDL_snprintf(line, sizeof(line), "Going: %s", camera.gait == POTOP_GAIT_CRAWL ? "crawling" : camera.gait == POTOP_GAIT_RUN ? "running"
 		: camera.gait == POTOP_GAIT_WALK ? "walking" : (camera.crawling ? "lying low" : "standing"));
 	potop_debug_line(potop, line);

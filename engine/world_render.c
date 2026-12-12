@@ -1356,18 +1356,31 @@ static void render_frame(world_t *world, camera_t *camera, const world_render_op
 		water_in_view = !world->water_hidden && !skipped(world, WORLD_SKIP_WATER) && !camera->underwater
 			&& (world->lit_render.water_reflections || world->lit_render.water_mirror)
 			&& water_renderer_visible(&world->water, &world->terrain, camera);
+		world->water_mirror_state = WORLD_MIRROR_OFF;
+		world->water_mirror_draws = 0;
+		if (world->lit_render.water_mirror && world->lit_render.water_reflections)
+		{
+			world->water_mirror_state = WORLD_MIRROR_NO_WATER;
+		}
 		if (world->lit_render.water_mirror && world->lit_render.water_reflections && water_in_view)
 		{
 			float level = 0.0f;
 			float since = (float)(world->elapsed_seconds - world->water_mirror_elapsed);
 			camera_t mirror_camera;
+			bool wanted;
 
 			world->water_mirror_elapsed = world->elapsed_seconds;
 			// (its own water on screen, not any water: the chunks' test above
 			// holds for a lake behind the eye whose chunk reaches in front)
-			if (water_mirror_level(&world->water_mirror, &world->water, &world->terrain, camera->eye_position.x, camera->eye_position.z, since, &level)
-				&& water_mirror_seen(&world->water_mirror, camera)
-				&& water_mirror_camera(camera, level, &mirror_camera))
+			wanted = water_mirror_level(&world->water_mirror, &world->water, &world->terrain, camera->eye_position.x, camera->eye_position.z,
+				since, &level);
+			world->water_mirror_state = WORLD_MIRROR_NO_LEVEL;
+			if (wanted)
+			{
+				wanted = water_mirror_seen(&world->water_mirror, camera);
+				world->water_mirror_state = wanted ? WORLD_MIRROR_FAILED : WORLD_MIRROR_NOT_SEEN;
+			}
+			if (wanted && water_mirror_camera(camera, level, &mirror_camera))
 			{
 				scene_uniforms_t mirror_scene = scene;
 				brush_outline_t no_brush;
@@ -1409,6 +1422,8 @@ static void render_frame(world_t *world, camera_t *camera, const world_render_op
 					render_target_end(&world->water_mirror.target, mirror_pass);
 					world->water_renderer.mirror_texture = world->water_mirror.target.color_texture;
 					world->water_renderer.mirror_level = level;
+					world->water_mirror_state = WORLD_MIRROR_DRAWN;
+					world->water_mirror_draws = mirror_draws;
 				}
 				{
 					char mirror_drawn[64];

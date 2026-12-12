@@ -1189,12 +1189,17 @@ static void debug_window(hud_t *hud)
 	if (!hud->debug_open || hud->debug_line_count == 0)
 	{
 		nk_window_show(context, DEBUG_WINDOW, NK_HIDDEN);
+		hud->debug_width = 0.0f;
 		return;
 	}
 	for (int i = 0; i < hud->debug_line_count; i++)
 	{
 		width = SDL_max(width, font->width(font->userdata, font->height, hud->debug_lines[i], nk_strlen(hud->debug_lines[i])));
 	}
+	// (as wide as its widest line since it was opened, never narrower: a
+	// number gaining or losing a digit made the window twitch)
+	hud->debug_width = SDL_max(hud->debug_width, width);
+	width = hud->debug_width;
 	bounds = nk_rect(8.0f, 8.0f, width + 24.0f, (float)hud->debug_line_count * row + 16.0f);
 	nk_window_show(context, DEBUG_WINDOW, NK_SHOWN);
 	background.a = (nk_byte)((float)background.a * 0.75f);
