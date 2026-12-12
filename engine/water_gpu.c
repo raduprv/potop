@@ -448,6 +448,7 @@ void water_gpu_release(water_t *water)
 			}
 			if (state->downloads[i].transfer != NULL)
 			{
+				frame_profile_count(FRAME_GPU_RELEASED, 1);
 				SDL_ReleaseGPUTransferBuffer(gpu.device, state->downloads[i].transfer);
 			}
 		}
@@ -731,6 +732,7 @@ static bool create_resources(water_t *water)
 		info.usage = SDL_GPU_TRANSFERBUFFERUSAGE_DOWNLOAD;
 		info.size = control_words * 4 + DOWNLOAD_BUDGET_TILES * DOWNLOAD_TILE_BYTES + DOWNLOAD_TERRAIN_TILES * DOWNLOAD_TERRAIN_BYTES;
 		state->downloads[i].transfer = SDL_CreateGPUTransferBuffer(gpu.device, &info);
+		frame_profile_count(FRAME_GPU_TRANSFERS_MADE, 1);
 		state->downloads[i].capacity = info.size;
 		state->downloads[i].tiles = SDL_calloc(DOWNLOAD_BUDGET_TILES + DOWNLOAD_TERRAIN_TILES, sizeof(int32_t));
 		ok = state->downloads[i].transfer != NULL && state->downloads[i].tiles != NULL;
@@ -2151,12 +2153,14 @@ void water_gpu_sync(water_t *water, const terrain_t *terrain)
 	info.usage = SDL_GPU_TRANSFERBUFFERUSAGE_DOWNLOAD;
 	info.size = statistics_bytes(state) + SYNC_BATCH_TILES * DOWNLOAD_TILE_BYTES;
 	transfer = SDL_CreateGPUTransferBuffer(gpu.device, &info);
+	frame_profile_count(FRAME_GPU_TRANSFERS_MADE, 1);
 	tiles = SDL_malloc(sizeof(int32_t) * SYNC_BATCH_TILES);
 	if (transfer == NULL || tiles == NULL)
 	{
 		SDL_LogError(SDL_LOG_CATEGORY_APPLICATION, "Water: cannot copy the water back: %s", SDL_GetError());
 		if (transfer != NULL)
 		{
+			frame_profile_count(FRAME_GPU_RELEASED, 1);
 			SDL_ReleaseGPUTransferBuffer(gpu.device, transfer);
 		}
 		SDL_free(tiles);
@@ -2199,6 +2203,7 @@ void water_gpu_sync(water_t *water, const terrain_t *terrain)
 		}
 		apply_download(water, &download);
 	}
+	frame_profile_count(FRAME_GPU_RELEASED, 1);
 	SDL_ReleaseGPUTransferBuffer(gpu.device, transfer);
 	SDL_free(tiles);
 }

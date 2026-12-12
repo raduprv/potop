@@ -154,6 +154,13 @@ typedef enum
 	FRAME_FAR_NEXT_BEGUN,          // the far map's next one begun (the terrain drawn into it)
 	FRAME_FAR_NEXT_FIRST_DRAW,     // ... the number of the first of its draws made this frame (the console's farshadow tells them by number)
 	FRAME_FAR_NEXT_DRAWS,          // ... how many of its draws were made this frame
+	// What is asked of the GPU's memory while the game runs (SDL's Vulkan
+	// backend moves whole blocks of it about, over the frames after, when a
+	// new thing finds no hole of its size: its defragmenting)
+	FRAME_GPU_TEXTURES_MADE,       // textures made
+	FRAME_GPU_BUFFERS_MADE,        // buffers made
+	FRAME_GPU_TRANSFERS_MADE,      // transfer buffers made (uploads, downloads)
+	FRAME_GPU_RELEASED,            // any of the three let go
 	FRAME_COUNTER_COUNT
 } frame_counter_t;
 

@@ -1,6 +1,7 @@
 // Offscreen scene target. See render_target.h.
 
 #include "render_target.h"
+#include "profile.h"
 
 #include <SDL3/SDL.h>
 
@@ -42,6 +43,7 @@ static SDL_GPUTexture *create_multisampled(SDL_GPUTextureFormat format, int widt
 	info.num_levels = 1;
 	info.sample_count = gpu.scene_sample_count;
 	texture = SDL_CreateGPUTexture(gpu.device, &info);
+	frame_profile_count(FRAME_GPU_TEXTURES_MADE, 1);
 	gpu_vram_track_texture(texture, &info);
 	return texture;
 }

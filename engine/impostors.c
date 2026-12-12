@@ -14,6 +14,7 @@
 #include <SDL3/SDL.h>
 
 #include "miniz.h"
+#include "profile.h"
 
 // The largest atlas's bytes (the baker's targets and download)
 #define ATLAS_BYTES ((size_t)IMPOSTOR_BAKE_WIDTH * IMPOSTOR_BAKE_HEIGHT * 4)
@@ -176,6 +177,7 @@ bool impostor_baker_create(impostor_baker_t *baker)
 	download_info.usage = SDL_GPU_TRANSFERBUFFERUSAGE_DOWNLOAD;
 	download_info.size = (uint32_t)(ATLAS_BYTES * 2);
 	baker->download = SDL_CreateGPUTransferBuffer(gpu.device, &download_info);
+	frame_profile_count(FRAME_GPU_TRANSFERS_MADE, 1);
 	if (baker->bake_pipeline == NULL || baker->plant_bake_pipeline == NULL || baker->color_target == NULL || baker->depth_target == NULL
 		|| baker->download == NULL)
 	{
@@ -208,6 +210,7 @@ void impostor_baker_destroy(impostor_baker_t *baker)
 		}
 		if (baker->download != NULL)
 		{
+			frame_profile_count(FRAME_GPU_RELEASED, 1);
 			SDL_ReleaseGPUTransferBuffer(gpu.device, baker->download);
 		}
 	}

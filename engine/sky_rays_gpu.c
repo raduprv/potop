@@ -1,6 +1,7 @@
 #include "sky_rays_gpu.h"
 
 #include "gpu.h"
+#include "profile.h"
 
 // (a buffer of nothing cannot be made: a scene with no objects)
 #define SKY_RAYS_LEAST_BYTES 64
@@ -80,6 +81,7 @@ static void drop_pending(sky_rays_gpu_t *rays)
 	}
 	if (rays->download != NULL)
 	{
+		frame_profile_count(FRAME_GPU_RELEASED, 1);
 		SDL_ReleaseGPUTransferBuffer(gpu.device, rays->download);
 		rays->download = NULL;
 	}
@@ -252,6 +254,7 @@ sky_rays_gpu_state_t sky_rays_gpu_step(sky_rays_gpu_t *rays, int most_points, fl
 		info.usage = SDL_GPU_TRANSFERBUFFERUSAGE_DOWNLOAD;
 		info.size = (uint32_t)((size_t)rays->query_count * sizeof(float) * SKY_RAYS_RESULT_FLOATS);
 		rays->download = SDL_CreateGPUTransferBuffer(gpu.device, &info);
+		frame_profile_count(FRAME_GPU_TRANSFERS_MADE, 1);
 		if (rays->download == NULL)
 		{
 			gpu_submit_work(NULL);

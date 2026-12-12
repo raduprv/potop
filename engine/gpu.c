@@ -298,11 +298,13 @@ void gpu_destroy(void)
 	SDL_ReleaseGPUSampler(gpu.device, gpu.shadow_compare);
 	if (gpu.transfer_small != NULL)
 	{
+		frame_profile_count(FRAME_GPU_RELEASED, 1);
 		SDL_ReleaseGPUTransferBuffer(gpu.device, gpu.transfer_small);
 		gpu.transfer_small = NULL;
 	}
 	if (gpu.transfer != NULL)
 	{
+		frame_profile_count(FRAME_GPU_RELEASED, 1);
 		SDL_ReleaseGPUTransferBuffer(gpu.device, gpu.transfer);
 	}
 	if (gpu.own_final_texture != NULL)
@@ -428,6 +430,7 @@ SDL_GPUTexture *gpu_create_texture(SDL_GPUTextureType type, SDL_GPUTextureFormat
 	info.num_levels = levels == 0 ? gpu_mip_count(info.width, info.height) : levels;
 	info.sample_count = SDL_GPU_SAMPLECOUNT_1;
 	texture = SDL_CreateGPUTexture(gpu.device, &info);
+	frame_profile_count(FRAME_GPU_TEXTURES_MADE, 1);
 	if (texture == NULL)
 	{
 		SDL_LogError(SDL_LOG_CATEGORY_RENDER, "GPU: texture %ux%u (format %d): %s", info.width, info.height, (int)format, SDL_GetError());
@@ -445,6 +448,7 @@ SDL_GPUBuffer *gpu_create_buffer(SDL_GPUBufferUsageFlags usage, uint32_t size)
 	info.usage = usage;
 	info.size = SDL_max(size, 16u);
 	buffer = SDL_CreateGPUBuffer(gpu.device, &info);
+	frame_profile_count(FRAME_GPU_BUFFERS_MADE, 1);
 	if (buffer == NULL)
 	{
 		SDL_LogError(SDL_LOG_CATEGORY_RENDER, "GPU: buffer of %u bytes: %s", size, SDL_GetError());
@@ -602,6 +606,7 @@ static void record_uploads(SDL_GPUCommandBuffer *command_buffer)
 				info.usage = SDL_GPU_TRANSFERBUFFERUSAGE_UPLOAD;
 				info.size = STAGING_START_BYTES;
 				gpu.transfer_small = SDL_CreateGPUTransferBuffer(gpu.device, &info);
+				frame_profile_count(FRAME_GPU_TRANSFERS_MADE, 1);
 			}
 			transfer = gpu.transfer_small;
 		}
@@ -613,12 +618,14 @@ static void record_uploads(SDL_GPUCommandBuffer *command_buffer)
 
 				if (gpu.transfer != NULL)
 				{
+					frame_profile_count(FRAME_GPU_RELEASED, 1);
 					SDL_ReleaseGPUTransferBuffer(gpu.device, gpu.transfer);
 				}
 				SDL_zero(info);
 				info.usage = SDL_GPU_TRANSFERBUFFERUSAGE_UPLOAD;
 				info.size = (uint32_t)SDL_max(gpu.staging_capacity, (size_t)STAGING_START_BYTES);
 				gpu.transfer = SDL_CreateGPUTransferBuffer(gpu.device, &info);
+				frame_profile_count(FRAME_GPU_TRANSFERS_MADE, 1);
 				gpu.transfer_capacity = gpu.transfer != NULL ? info.size : 0;
 				// (it is mapped cycled at every flush that needs it: its size
 				// is what each of those may ask the driver to back anew)
@@ -886,6 +893,7 @@ void gpu_end_frame(uint8_t **pixels_out, uint32_t *width_out, uint32_t *height_o
 			info.usage = SDL_GPU_TRANSFERBUFFERUSAGE_DOWNLOAD;
 			info.size = gpu.final_width * gpu.final_height * 4;
 			download = SDL_CreateGPUTransferBuffer(gpu.device, &info);
+			frame_profile_count(FRAME_GPU_TRANSFERS_MADE, 1);
 			if (download != NULL)
 			{
 				SDL_GPUCopyPass *copy_pass = SDL_BeginGPUCopyPass(gpu.command_buffer);
@@ -937,6 +945,7 @@ void gpu_end_frame(uint8_t **pixels_out, uint32_t *width_out, uint32_t *height_o
 			SDL_UnmapGPUTransferBuffer(gpu.device, download);
 		}
 	}
+	frame_profile_count(FRAME_GPU_RELEASED, 1);
 	SDL_ReleaseGPUTransferBuffer(gpu.device, download);
 }
 
@@ -1284,12 +1293,14 @@ void gpu_vram_name(void *texture_or_buffer, const char *name)
 void gpu_release_texture(SDL_GPUTexture *texture)
 {
 	vram_forget(texture);
+	frame_profile_count(FRAME_GPU_RELEASED, 1);
 	SDL_ReleaseGPUTexture(gpu.device, texture);
 }
 
 void gpu_release_buffer(SDL_GPUBuffer *buffer)
 {
 	vram_forget(buffer);
+	frame_profile_count(FRAME_GPU_RELEASED, 1);
 	SDL_ReleaseGPUBuffer(gpu.device, buffer);
 }
 

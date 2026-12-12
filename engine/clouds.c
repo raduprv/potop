@@ -415,6 +415,7 @@ void clouds_destroy(clouds_t *clouds)
 		release_texture(&clouds->shadow_texture);
 		if (clouds->shadow_download != NULL)
 		{
+			frame_profile_count(FRAME_GPU_RELEASED, 1);
 			SDL_ReleaseGPUTransferBuffer(gpu.device, clouds->shadow_download);
 		}
 		if (clouds->shadow_pipeline != NULL)
@@ -721,6 +722,7 @@ static void send_for_shadow(clouds_t *clouds)
 		info.usage = SDL_GPU_TRANSFERBUFFERUSAGE_DOWNLOAD;
 		info.size = SHADOW_MAP_SIZE * SHADOW_MAP_SIZE * 4 * sizeof(uint16_t);
 		clouds->shadow_download = SDL_CreateGPUTransferBuffer(gpu.device, &info);
+		frame_profile_count(FRAME_GPU_TRANSFERS_MADE, 1);
 		if (clouds->shadow_download == NULL)
 		{
 			return;

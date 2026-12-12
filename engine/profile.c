@@ -75,7 +75,8 @@ static const char *counter_name(frame_counter_t counter)
 		"near shadow for objects", "near shadow for the seasons", "near shadow for the ground", "near shadow for erosion",
 		"near shadow for the camera", "near shadow for the far map", "near shadow for the light", "near shadow for something else",
 		"near still layer begun", "near still layer draws", "near still layer plant draws", "near still layer taken",
-		"far map begun", "far map first draw", "far map draws" };
+		"far map begun", "far map first draw", "far map draws",
+		"GPU textures made", "GPU buffers made", "GPU transfer buffers made", "GPU things let go" };
 
 	return names[counter];
 }
@@ -305,6 +306,9 @@ double frame_profile_set_stutter_floor(double milliseconds)
 // usual (ms)
 #define RECORD_SECTION_EXTRA 0.3
 #define RECORD_LINES_MOST 200
+// What every frame does some of (the uploads): told beside a stutter when a
+// frame did more of it than all but one in a hundred do
+#define RECORD_BUSY_COUNT 2
 
 typedef struct
 {
@@ -368,6 +372,13 @@ static void record_tell(void)
 	double section_extra[FRAME_SECTION_COUNT];
 	int section_led[FRAME_SECTION_COUNT];
 	int counter_near[FRAME_COUNTER_COUNT];
+	// (what every frame does some of: how much all but one frame in a
+	// hundred stay under, in how many stutters a frame did more, how many
+	// of all the frames have such a one before them)
+	static const frame_counter_t busy[RECORD_BUSY_COUNT] = { FRAME_UPLOAD_FLUSHES, FRAME_UPLOAD_KILOBYTES };
+	int busy_most[RECORD_BUSY_COUNT];
+	int busy_near[RECORD_BUSY_COUNT];
+	double busy_window_share[RECORD_BUSY_COUNT];
 	double other_extra = 0.0;
 	int other_led = 0;
 	double usual;
@@ -435,6 +446,28 @@ static void record_tell(void)
 			}
 			counter_window_share[counter] = (double)near / (double)count;
 		}
+	}
+	for (int b = 0; b < RECORD_BUSY_COUNT; b++)
+	{
+		int last_over = -1000000;
+		int near = 0;
+
+		for (int k = 0; k < count; k++)
+		{
+			sorted[k] = (float)record.frames[k].counters[busy[b]];
+		}
+		SDL_qsort(sorted, (size_t)count, sizeof(float), compare_record_floats);
+		busy_most[b] = (int)sorted[count - 1 - count / 100];
+		busy_near[b] = 0;
+		for (int k = 0; k < count; k++)
+		{
+			if ((int)record.frames[k].counters[busy[b]] > busy_most[b])
+			{
+				last_over = k;
+			}
+			near += k - last_over <= RECORD_FRAMES_BEFORE ? 1 : 0;
+		}
+		busy_window_share[b] = (double)near / (double)count;
 	}
 	// The time the frame was at work: all of it but the wait for the GPU
 	for (int k = 0; k < count; k++)
@@ -621,6 +654,27 @@ static void record_tell(void)
 			}
 			counter_near[counter] += near ? 1 : 0;
 		}
+		for (int b = 0; b < RECORD_BUSY_COUNT; b++)
+		{
+			bool near = false;
+
+			for (int ago = 0; ago <= RECORD_FRAMES_BEFORE && k - ago >= 0 && !near; ago++)
+			{
+				int value = record.frames[k - ago].counters[busy[b]];
+
+				if (value <= busy_most[b])
+				{
+					continue;
+				}
+				near = true;
+				if (length < sizeof(line))
+				{
+					length += (size_t)SDL_snprintf(line + length, sizeof(line) - length, ago == 0 ? " %s %d (seldom over %d)," : " %s %d (seldom over %d) (-%d),",
+						counter_name(busy[b]), value, busy_most[b], ago);
+				}
+			}
+			busy_near[b] += near ? 1 : 0;
+		}
 		if (stutters <= RECORD_LINES_MOST)
 		{
 			SDL_Log("Stutter times: %s", line);
@@ -662,6 +716,13 @@ static void record_tell(void)
 					counter_name((frame_counter_t)counter), counter_near[counter], 100.0 * counter_share[counter],
 					counter_window_share[counter] * (double)stutters);
 			}
+		}
+		SDL_Log("Stutter times: what every frame does some of, and in how many of the %d stutters a frame did more than all but one in a hundred do "
+			"(that frame or the %d before); by chance alone it would be in the last number of them:", stutters, RECORD_FRAMES_BEFORE);
+		for (int b = 0; b < RECORD_BUSY_COUNT; b++)
+		{
+			SDL_Log("Stutter times:   %-28s over %d in %3d stutters (by chance %.1f)", counter_name(busy[b]), busy_most[b], busy_near[b],
+				busy_window_share[b] * (double)stutters);
 		}
 		SDL_Log("Stutter times: how long after the stutter before:");
 		for (int bucket = 0; bucket < (int)SDL_arraysize(gap_names); bucket++)

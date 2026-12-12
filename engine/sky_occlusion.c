@@ -5,6 +5,7 @@
 #include <SDL3/SDL.h>
 
 #include "math3d.h"
+#include "profile.h"
 
 // Each direction's depth map is at most this big (texels per side)
 static const int LARGEST_VIEW = 8192;
@@ -1290,6 +1291,7 @@ static uint8_t *download_bytes(SDL_GPUTexture *texture, int width, int height, i
 	info.usage = SDL_GPU_TRANSFERBUFFERUSAGE_DOWNLOAD;
 	info.size = (uint32_t)size;
 	download = SDL_CreateGPUTransferBuffer(gpu.device, &info);
+	frame_profile_count(FRAME_GPU_TRANSFERS_MADE, 1);
 	if (download == NULL)
 	{
 		return NULL;
@@ -1327,6 +1329,7 @@ static uint8_t *download_bytes(SDL_GPUTexture *texture, int width, int height, i
 			SDL_UnmapGPUTransferBuffer(gpu.device, download);
 		}
 	}
+	frame_profile_count(FRAME_GPU_RELEASED, 1);
 	SDL_ReleaseGPUTransferBuffer(gpu.device, download);
 	return bytes;
 }
