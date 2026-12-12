@@ -259,7 +259,6 @@ static const setting_field_t setting_fields[] =
 	FIELD("render", "fog_distance_meters", SETTING_FLOAT, render.fog_distance_meters),
 	FIELD("render", "fog_always", SETTING_BOOL, render.fog_always),
 	FIELD("render", "fireflies", SETTING_FLOAT, render.fireflies),
-	FIELD("render", "water_depth_test", SETTING_BOOL, render.water_depth_test),
 	FIELD("render", "debug_far_shadow_off", SETTING_BOOL, render.debug_far_shadow_off),
 	FIELD("render", "debug_near_shadow_off", SETTING_BOOL, render.debug_near_shadow_off),
 	FIELD("render", "debug_terrain_cloud_shadow_off", SETTING_BOOL, render.debug_terrain_cloud_shadow_off),
@@ -273,9 +272,6 @@ static const setting_field_t setting_fields[] =
 	FIELD("render", "impostor_shadow_quick", SETTING_BOOL, render.impostor_shadow_quick),
 	FIELD("render", "leaf_shadow_quick", SETTING_BOOL, render.leaf_shadow_quick),
 	FIELD("render", "background_turns", SETTING_BOOL, render.background_turns),
-	FIELD("render", "debug_water_ripples", SETTING_INT, render.debug_water_ripples),
-	FIELD("render", "water_depth_write", SETTING_BOOL, render.water_depth_write),
-	FIELD("render", "water_cull_back_faces", SETTING_BOOL, render.water_cull_back_faces),
 	FIELD("render", "underwater_visibility_meters", SETTING_FLOAT, render.underwater_visibility_meters),
 	FIELD("render", "underwater_brightness", SETTING_FLOAT, render.underwater_brightness),
 
@@ -749,9 +745,6 @@ void settings_set_defaults(settings_t *settings)
 	settings->render.fog_distance_meters = 600.0f;
 	settings->render.fog_always = false;
 	settings->render.fireflies = 0.5f;
-	settings->render.water_depth_test = true;
-	settings->render.water_depth_write = false;
-	settings->render.water_cull_back_faces = true;
 	settings->render.underwater_visibility_meters = 60.0f;
 	settings->render.underwater_brightness = 1.5f;
 

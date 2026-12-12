@@ -604,13 +604,11 @@ void water_renderer_draw(water_renderer_t *renderer, SDL_GPURenderPass *pass, co
 	{
 		return;
 	}
-	// Transparent surface over the already drawn terrain: test depth so
-	// hills hide the water behind them, but do not write it (each of these
-	// can be switched in the settings, for debugging). From under water the
+	// The surface over the already drawn terrain: its depth tested, so
+	// hills hide the water behind them, and written. From under water the
 	// surface above is seen from its back.
-	bits |= settings->water_depth_test ? 1 : 0;
-	bits |= settings->water_depth_write ? 2 : 0;
-	bits |= settings->water_cull_back_faces && !camera->underwater ? 4 : 0;
+	bits |= 1 | 2;
+	bits |= !camera->underwater ? 4 : 0;
 	bits |= terrain_renderer->wireframe ? 8 : 0;
 	bits |= renderer->drawing_split ? 16 : 0;
 	pipeline = water_pipeline(renderer, bits);
@@ -691,7 +689,6 @@ void water_renderer_draw(water_renderer_t *renderer, SDL_GPURenderPass *pass, co
 
 		SDL_BindGPUFragmentSamplers(pass, 11, &ripples, 1);
 		uniforms.ice[1] = SDL_clamp(settings->water_choppiness, 0.0f, 4.0f);
-		uniforms.ice[2] = (float)settings->debug_water_ripples;
 	}
 	SDL_PushGPUFragmentUniformData(gpu.command_buffer, 1, &uniforms, sizeof(uniforms));
 

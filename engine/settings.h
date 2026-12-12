@@ -418,7 +418,6 @@ typedef struct
 	// Debugging how the water is drawn: hidden by what stands in front of
 	// it (depth test), hiding what is drawn after it (depth write), and its
 	// faces turned away from the camera skipped (back face culling)
-	bool water_depth_test;
 	bool debug_far_shadow_off;     // the far shadow map neither drawn nor used (the Debug tab: where the frame's time goes)
 	bool debug_near_shadow_off;    // ... the near one
 	bool debug_terrain_cloud_shadow_off; // no shadow of the clouds on the ground (the terrain alone; to see what it costs and does)
@@ -437,7 +436,6 @@ typedef struct
 	// sun did (to see what drawing it costs; 0: only when it must be)
 	float debug_far_shadow_every_seconds;
 	bool debug_far_shadow_no_plants; // the far shadow map drawn without the plants (trees, bushes, grass, crops: the Debug tab)
-	int32_t debug_water_ripples;   // the water's ripples shown in colors (the Debug tab): 0 off, 1 slope, 2 normal, 3 variance, 4 glint alone
 	// The far shadow map's parts, the clouds' (their dome's passes, their
 	// shadow map) and the near map's still layer's take turns, a frame each,
 	// so no frame carries two of them (off: each whenever its clock says)
@@ -449,8 +447,6 @@ typedef struct
 	bool shadow_penumbra_quick;   // the soft shadows' reads halved where all round is lit or dark, by a guess (a small shadow's edge may step; to compare)
 	float near_shadow_cloud_cutoff; // the near shadow map is neither drawn nor read while the clouds let less than this much of the sun onto all of its square (0: never)
 	bool gpu_subgroups;           // the compute shaders' subgroup variants where the device has Vulkan 1.1 (gpu.h; the Debug tab, to compare)
-	bool water_depth_write;
-	bool water_cull_back_faces;
 } render_settings_t;
 
 typedef struct
