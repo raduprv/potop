@@ -205,6 +205,7 @@ void world_destroy(world_t *world)
 		cloud_paint_destroy(&world->cloud_paint);
 		post_destroy(&world->post);
 		render_target_destroy(&world->scene_target);
+		water_mirror_destroy(&world->water_mirror);
 		sky_renderer_destroy(&world->sky_renderer);
 		rain_destroy(&world->rain);
 		fog_destroy(&world->fog);

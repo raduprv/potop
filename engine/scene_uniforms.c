@@ -13,6 +13,17 @@ static float srgb_to_linear(float value)
 	return SDL_powf(value, 2.2f);
 }
 
+void scene_uniforms_set_camera(scene_uniforms_t *scene, const camera_t *camera)
+{
+	gpu_clip_matrix(camera->view_projection.m, scene->view_projection);
+	gpu_clip_matrix(camera->view_projection_relative.m, scene->view_projection_relative);
+	SDL_memcpy(scene->inverse_view_projection_relative, camera->inverse_view_projection_relative.m, sizeof(scene->inverse_view_projection_relative));
+	SDL_memcpy(scene->inverse_view_projection, camera->inverse_view_projection.m, sizeof(scene->inverse_view_projection));
+	scene->eye_position[0] = camera->eye_position.x;
+	scene->eye_position[1] = camera->eye_position.y;
+	scene->eye_position[2] = camera->eye_position.z;
+}
+
 void scene_uniforms_fill(scene_uniforms_t *scene, const camera_t *camera, const terrain_t *terrain, const render_settings_t *settings,
 	const shadow_map_t *far_shadow, const shadow_map_t *near_shadow, float time_seconds)
 {

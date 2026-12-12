@@ -177,6 +177,7 @@ typedef struct
 	bool water_reflections;       // the water mirrors the land and the trees (on screen) and the volumetric clouds; off: the sky alone
 	bool puddles;                 // the ground holds puddles after rain (and the thin water on it): flat, dark, mirroring the scene (puddles.h)
 	bool water_reflections_half_size; // the reflections marched for a quarter of the pixels, apart (faster, a little softer)
+	bool water_mirror;            // the big water mirrors the scene drawn again for it, from under its plane (water_mirror.h); other water, and all of it with this off, what the march finds on the screen
 	float water_choppiness;       // how steep the small ripples over the waves are (0: a mirror between the waves)
 	float water_refraction;       // how far the ripples bend what is seen under the water (with the reflections: the scene's copy); 0: not at all
 	float water_reflection_meters; // the land mirrored out to this far from the eye (times the scope's zoom); beyond, the sky alone (0: everywhere)

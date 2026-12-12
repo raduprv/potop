@@ -55,6 +55,7 @@
 #include "terrain_renderer.h"
 #include "water.h"
 #include "water_ice.h"
+#include "water_mirror.h"
 #include "water_renderer.h"
 #include "waterfalls.h"
 #include "areas.h"
@@ -144,6 +145,10 @@ typedef struct
 	erosion_t erosion;
 	terrain_renderer_t renderer;
 	water_renderer_t water_renderer;
+	// The big water's mirror (render.water_mirror), and the world's clock
+	// when its plane was last followed
+	water_mirror_t water_mirror;
+	double water_mirror_elapsed;
 	shadow_map_t shadow;
 	shadow_map_t near_shadow;      // the fine cascade around the camera's target
 	double last_near_shadow_render_seconds;

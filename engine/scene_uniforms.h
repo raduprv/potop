@@ -63,6 +63,11 @@ void scene_uniforms_fill(scene_uniforms_t *scene, const camera_t *camera, const 
 // drawn), eye_position
 void scene_uniforms_set_look(scene_uniforms_t *scene, mat4_t projection, const float eye[3], const float target[3]);
 
+// The camera's own part of a filled scene set again for another camera
+// (the water's mirror, water_mirror.h): its matrices and its eye; the rest
+// (the light, the weather, the maps) stays
+void scene_uniforms_set_camera(scene_uniforms_t *scene, const camera_t *camera);
+
 // Pushed to uniform slot 0 of both stages (every lit shader reads it there)
 void scene_uniforms_push(const scene_uniforms_t *scene);
 

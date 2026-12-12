@@ -117,6 +117,7 @@ static const setting_field_t setting_fields[] =
 	FIELD("render", "water_clarity_meters", SETTING_FLOAT, render.water_clarity_meters),
 	FIELD("render", "water_reflections", SETTING_BOOL, render.water_reflections),
 	FIELD("render", "water_reflections_half_size", SETTING_BOOL, render.water_reflections_half_size),
+	FIELD("render", "water_mirror", SETTING_BOOL, render.water_mirror),
 	FIELD("render", "puddles", SETTING_BOOL, render.puddles),
 	FIELD("render", "water_refraction", SETTING_FLOAT, render.water_refraction),
 	FIELD("render", "water_choppiness", SETTING_FLOAT, render.water_choppiness),
@@ -575,6 +576,7 @@ void settings_set_defaults(settings_t *settings)
 	settings->render.water_refraction = 1.0f;
 	settings->render.water_choppiness = 1.0f;
 	settings->render.water_reflections_half_size = false;
+	settings->render.water_mirror = false;
 	settings->render.puddles = true;
 	settings->render.gpu_subgroups = true;
 	// (tried in a wood: the same picture, 2 to 3% slower: the second pass of the vertices costs more than the lighting saved)

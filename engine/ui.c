@@ -1615,6 +1615,8 @@ static const ui_setting_t ui_settings[] = {
 		"The water mirrors what is on screen (the land, the trees) and the volumetric clouds (off: the sky alone)" },
 	{ TAB_WATER, "render", "water_reflections_half_size", "Reflections at half size", 0, 0, 0, EFFECT_LIVE, NULL, NULL,
 		"The reflections found for a quarter of the pixels and spread over the rest (faster, a little softer; off: every pixel)" },
+	{ TAB_WATER, "render", "water_mirror", "Big water mirrors the scene", 0, 0, 0, EFFECT_LIVE, NULL, NULL,
+		"The lake's or the sea's reflection from the scene drawn again for it, smaller, seen from under the water's plane: what is off the screen or hidden is mirrored too, nothing in front leaves its shape in it. For now only the ground and the sky are in it. Other water keeps the reflections above" },
 	{ TAB_WATER, "render", "terrain_from_gpu", "Terrain from the GPU", 0, 0, 0, EFFECT_LIVE, NULL, NULL,
 		"The ground's heights, normals and surface made on the GPU from the simulation (off: by the CPU from its copy, slower; to compare)" },
 	{ TAB_WATER, "render", "underwater_visibility_meters", "Underwater sight", 5, 300, 1, EFFECT_LIVE, "%.0f m", NULL,

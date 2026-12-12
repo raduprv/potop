@@ -41,6 +41,7 @@ layout(set = TEXTURE_SET, binding = 10) uniform sampler2D sky_layers_texture;   
 #define SKY_OCCLUSION_NO_GROUND
 #include "sky_occlusion.glsl"
 layout(set = TEXTURE_SET, binding = 11) uniform sampler2D ripple_texture;        // RGBA16 SNORM: the small ripples' slopes, their squares (water_renderer.c)
+layout(set = TEXTURE_SET, binding = 12) uniform sampler2D mirror_texture;        // the big water's mirror (water_mirror.h): the scene mirrored in its plane, left and right swapped
 #define LIGHT_BINDING 12
 // (no room's light here: lights.glsl)
 #define LOCAL_LIGHT_NO_INDOOR
@@ -65,6 +66,7 @@ layout(std140, set = UNIFORM_SET, binding = 1) uniform water_block
 	vec4 depth_to_distance;         // x, y: the scene's depth to the distance along the view, y / (depth - x); zw: 1 / its size
 	vec4 ice_parameters;            // x 1: the ice is bound; y: the small ripples' choppiness; z: not used
 	vec4 reflection_range;          // x: the land mirrored out to this far from the eye (m), y: fading out over the last this much; beyond, the sky alone; z: the refraction (0: none)
+	vec4 mirror;                    // the big water's mirror: xy 1 / the size of the scene drawn into, z its plane's height (m), w how far from it the surface still takes it whole (m; 0: no mirror)
 };
 
 #ifdef WATER_SPLIT_REFLECTIONS
@@ -444,8 +446,22 @@ void main()
 	vec3 reflected = reflect(-view_direction, normal);
 	vec3 reflection = sky_reflection(reflected) * sky_share;
 
+	// The big water's mirror (water_mirror.h), where the surface lies at
+	// its plane's height: the scene drawn from under the plane, read at
+	// this pixel's own place (left and right swapped), bent a little by
+	// the ripples (less far off, where a ripple is under a pixel). It holds
+	// the sky too: all of the reflection there, and no march
+	float mirror_share = mirror.w > 0.0 ? 1.0 - smoothstep(mirror.w, 2.0 * mirror.w, abs(world_position.y - mirror.z)) : 0.0;
+
+	if (mirror_share > 0.0)
+	{
+		vec2 bend = (normal.xz - normalize(surface_normal).xz) * (MIRROR_RIPPLE_BEND * min(1.0, MIRROR_BEND_METERS / max(view_distance, 0.1)));
+		vec2 place = gl_FragCoord.xy * mirror.xy + bend;
+
+		reflection = mix(reflection, textureLod(mirror_texture, vec2(1.0 - place.x, place.y), 0.0).rgb, mirror_share);
+	}
 	// (far water mirrors the sky alone: no march)
-	float near_enough = 1.0 - smoothstep(reflection_range.x - reflection_range.y, reflection_range.x, view_distance);
+	float near_enough = (1.0 - smoothstep(reflection_range.x - reflection_range.y, reflection_range.x, view_distance)) * (1.0 - mirror_share);
 
 	if (reflections != 0 && fresnel > 0.03 && near_enough > 0.0)
 	{

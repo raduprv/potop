@@ -84,6 +84,12 @@ typedef struct
 	// moves smoothly at any frame rate. The game sets it each frame.
 	float step_blend;
 	// The scene so far, for the reflections (water_renderer_capture)
+	// The big water's mirror, this frame (water_mirror.h; NULL: none): the
+	// scene mirrored in the plane at mirror_level, left and right swapped
+	SDL_GPUTexture *mirror_texture;
+	float mirror_level;
+	int mirror_scene_width;        // the size of the scene the water is drawn into (the mirror is read by the pixel's place in it)
+	int mirror_scene_height;
 	SDL_GPUTexture *scene_color;
 	SDL_GPUTexture *scene_depth;
 	int scene_width;

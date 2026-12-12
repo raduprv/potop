@@ -28,11 +28,16 @@ typedef struct
 	// The scene's depth (0..1) back to the distance along the view:
 	// distance = y / (depth - x); z, w: 1 / the copy's size
 	float depth_to_distance[4];
-	float ice[4];                  // x 1: the ice is bound (water_ice.h); y: the ripples' choppiness; z: the ripples in colors (Debug)
+	float ice[4];                  // x 1: the ice is bound (water_ice.h); y: the ripples' choppiness
 	// The land and the trees mirrored out to x meters from the eye (the
 	// scope's zoom farther), fading out over the last y; beyond, the sky
 	// alone (no march: far water is a few pixels of shimmer)
 	float reflection_range[4];
+	// The big water's mirror (water_mirror.h): x, y 1 / the size of the
+	// scene the water is drawn into, z its plane's height (m), w how far
+	// from that height the surface still takes it whole (m; twice as far,
+	// not at all; 0: no mirror bound)
+	float mirror[4];
 } water_uniforms_t;
 
 // OpenGL's perspective (math3d.h), its depth taken to 0..1
@@ -44,6 +49,10 @@ static void depth_to_distance(const water_renderer_t *renderer, const camera_t *
 	out[2] = 1.0f / (float)SDL_max(renderer->scene_width, 1);
 	out[3] = 1.0f / (float)SDL_max(renderer->scene_height, 1);
 }
+
+// The surface within this of the mirror's plane takes the mirror whole
+// (its waves ride about it); by twice this, none of it
+#define MIRROR_LEVEL_METERS 0.3f
 
 static float srgb_to_linear(float value)
 {
@@ -74,7 +83,7 @@ static SDL_GPUGraphicsPipeline *water_pipeline(water_renderer_t *renderer, int b
 		return renderer->pipelines[bits];
 	}
 	vertex = gpu_load_shader("water.vert", 3, 0, 2);
-	fragment = gpu_load_shader((bits & 16) != 0 ? "water_split.frag" : "water.frag", 12, LIGHTS_STORAGE_BUFFERS, 2);
+	fragment = gpu_load_shader((bits & 16) != 0 ? "water_split.frag" : "water.frag", 13, LIGHTS_STORAGE_BUFFERS, 2);
 	if (vertex != NULL && fragment != NULL)
 	{
 		SDL_zero(info);
@@ -689,6 +698,17 @@ void water_renderer_draw(water_renderer_t *renderer, SDL_GPURenderPass *pass, co
 
 		SDL_BindGPUFragmentSamplers(pass, 11, &ripples, 1);
 		uniforms.ice[1] = SDL_clamp(settings->water_choppiness, 0.0f, 4.0f);
+	}
+	{
+		// (no mirror: the scene's copy or a stand in, never read)
+		SDL_GPUTextureSamplerBinding mirror = { renderer->mirror_texture != NULL ? renderer->mirror_texture
+			: terrain_renderer->materials.variation_texture, gpu.linear_clamp };
+
+		SDL_BindGPUFragmentSamplers(pass, 12, &mirror, 1);
+		uniforms.mirror[0] = 1.0f / (float)SDL_max(renderer->mirror_scene_width, 1);
+		uniforms.mirror[1] = 1.0f / (float)SDL_max(renderer->mirror_scene_height, 1);
+		uniforms.mirror[2] = renderer->mirror_level;
+		uniforms.mirror[3] = renderer->mirror_texture != NULL ? MIRROR_LEVEL_METERS : 0.0f;
 	}
 	SDL_PushGPUFragmentUniformData(gpu.command_buffer, 1, &uniforms, sizeof(uniforms));
 

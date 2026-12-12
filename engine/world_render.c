@@ -340,6 +340,10 @@ static void follow_far_shadow_square(world_t *world, const camera_t *camera)
 }
 #define MOON_EARTHSHINE 0.015f
 
+// The big water's mirror is drawn at this share of the scene's size (the
+// ripples bend it anyway)
+#define WATER_MIRROR_SCALE 0.5f
+
 // Whether a part of the picture is left out (world.h's render_skip)
 static bool skipped(const world_t *world, int part)
 {
@@ -1338,6 +1342,60 @@ static void render_frame(world_t *world, camera_t *camera, const world_render_op
 			world->grass.prepared = false;
 		}
 		trace_mark("grass");
+		// The big water's mirror (water_mirror.h), before the scene's own
+		// pass: the ground and the sky drawn from under the water's plane,
+		// smaller. With what the scene has (its light, its weather, its
+		// shadow maps), by the mirrored camera; the ground's chunks found
+		// for that camera, then again for the scene's, below
+		world->water_renderer.mirror_texture = NULL;
+		if (world->lit_render.water_mirror && !camera->underwater && !world->water_hidden && !skipped(world, WORLD_SKIP_WATER))
+		{
+			float level = 0.0f;
+			float since = (float)(world->elapsed_seconds - world->water_mirror_elapsed);
+			camera_t mirror_camera;
+
+			world->water_mirror_elapsed = world->elapsed_seconds;
+			if (water_mirror_level(&world->water_mirror, &world->water, &world->terrain, camera->eye_position.x, camera->eye_position.z, since, &level)
+				&& water_mirror_camera(camera, level, &mirror_camera))
+			{
+				scene_uniforms_t mirror_scene = scene;
+				brush_outline_t no_brush;
+				int mirror_width = 0;
+				int mirror_height = 0;
+				SDL_GPURenderPass *mirror_pass;
+
+				SDL_zero(no_brush);
+				scene_uniforms_set_camera(&mirror_scene, &mirror_camera);
+				mirror_scene.temporal_jitter[0] = 0.0f;
+				mirror_scene.temporal_jitter[1] = 0.0f;
+				terrain_renderer_prepare_draw(&world->renderer, &world->terrain, &mirror_camera, &world->lit_render);
+				// (the scene's kind of target: its pipelines draw into it)
+				world->water_mirror.target.world_scene = true;
+				mirror_pass = render_target_begin(&world->water_mirror.target, pixel_width, pixel_height,
+					WATER_MIRROR_SCALE * world->lit_render.render_scale, clear_color, &mirror_width, &mirror_height);
+				if (mirror_pass != NULL)
+				{
+					SDL_GPUViewport mirror_viewport = { 0.0f, 0.0f, (float)mirror_width, (float)mirror_height, 0.0f, 1.0f };
+
+					SDL_SetGPUViewport(mirror_pass, &mirror_viewport);
+					scene_uniforms_push(&mirror_scene);
+					if (!skipped(world, WORLD_SKIP_TERRAIN))
+					{
+						terrain_renderer_draw(&world->renderer, mirror_pass, &world->terrain, &mirror_camera, &world->lit_render, &no_brush,
+							&world->shadow, &world->near_shadow);
+					}
+					if (!skipped(world, WORLD_SKIP_SKY))
+					{
+						sky_renderer_draw(&world->sky_renderer, mirror_pass, world->renderer.materials.variation_texture,
+							scene.fog_parameters[3] > 0.0f ? world->clouds.dome_texture : NULL);
+					}
+					render_target_end(&world->water_mirror.target, mirror_pass);
+					world->water_renderer.mirror_texture = world->water_mirror.target.color_texture;
+					world->water_renderer.mirror_level = level;
+				}
+				trace_mark("the water's mirror drawn");
+			}
+		}
 		terrain_renderer_prepare_draw(&world->renderer, &world->terrain, camera, &world->lit_render);
 		water_renderer_prepare(&world->water_renderer, &world->water, &world->terrain, camera, &world->lit_render);
 		// (what changed outside the steps: a building put up from the
@@ -1365,6 +1423,9 @@ static void render_frame(world_t *world, camera_t *camera, const world_render_op
 		{
 			return;
 		}
+		// (the water reads its mirror by a pixel's place in this target)
+		world->water_renderer.mirror_scene_width = scene_width;
+		world->water_renderer.mirror_scene_height = scene_height;
 		gpu_timer_begin(&world->gpu_timer, GPU_PASS_OBJECTS);
 		objects_draw(&world->objects, pass, &world->lit_render, &world->shadow, &world->near_shadow,
 			world->renderer.materials.variation_texture, (float)world->elapsed_seconds);
