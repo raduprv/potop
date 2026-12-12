@@ -11,11 +11,12 @@
 #define REFLECTION_REFINE 4
 // How much of the ripples' bend the march follows (see main)
 #define SSR_RIPPLE_SHARE 0.35
-// The big water's mirror (water_surface.glsl): how far the ripples' slope
-// moves where it is read (a share of the screen for a slope of 1, near
-// the eye), and the distance past which that shrinks with the distance
-#define MIRROR_RIPPLE_BEND 0.08
-#define MIRROR_BEND_METERS 12.0
+// The big water's mirror (water_surface.glsl): how far along its bent
+// ray a pixel's reflection is taken to lie (m), for where the ripples
+// move its reading of the mirror. What is mirrored is at every distance;
+// one distance for all: the far shore wobbles as the march's did, the
+// stone at the water's edge a little more than it should
+#define MIRROR_REFLECTED_METERS 40.0
 
 // A point to the copy of the scene: its place there (0..1), and its
 // distance along the view (negative: behind the eye)

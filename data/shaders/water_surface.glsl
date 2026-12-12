@@ -448,17 +448,28 @@ void main()
 
 	// The big water's mirror (water_mirror.h), where the surface lies at
 	// its plane's height: the scene drawn from under the plane, read at
-	// this pixel's own place (left and right swapped), bent a little by
-	// the ripples (less far off, where a ripple is under a pixel). It holds
-	// the land alone, premultiplied (nothing where the sky is: the sky above
-	// stays there, with its clouds); no march
+	// this pixel's own place (left and right swapped), moved as the ripples
+	// bend the reflected ray: by the march's own ray (the same share of the
+	// bend, the same turn upwards), from where a point along it, mirrored
+	// in the plane, falls on the screen, against the same for the plane's
+	// own ray. It holds the land alone, premultiplied (nothing where the
+	// sky is: the sky above stays there, with its clouds); no march
 	float mirror_share = mirror.w > 0.0 ? 1.0 - smoothstep(mirror.w, 2.0 * mirror.w, abs(world_position.y - mirror.z)) : 0.0;
 
 	if (mirror_share > 0.0)
 	{
-		vec2 bend = (normal.xz - normalize(surface_normal).xz) * (MIRROR_RIPPLE_BEND * min(1.0, MIRROR_BEND_METERS / max(view_distance, 0.1)));
-		vec2 place = gl_FragCoord.xy * mirror.xy + bend;
+		vec3 calm_normal = normalize(mix(normalize(surface_normal), normal, SSR_RIPPLE_SHARE));
+		vec3 bent = reflect(-view_direction, calm_normal);
+		vec3 level = reflect(-view_direction, vec3(0.0, 1.0, 0.0));
 
+		bent = normalize(vec3(bent.x, max(abs(bent.y), 0.005), bent.z));
+
+		vec3 bent_point = world_position + bent * MIRROR_REFLECTED_METERS;
+		vec3 level_point = world_position + level * MIRROR_REFLECTED_METERS;
+		vec3 bent_place = screen_place(vec3(bent_point.x, 2.0 * mirror.z - bent_point.y, bent_point.z));
+		vec3 level_place = screen_place(vec3(level_point.x, 2.0 * mirror.z - level_point.y, level_point.z));
+		vec2 moved = bent_place.z > 0.0 && level_place.z > 0.0 ? clamp(bent_place.xy - level_place.xy, vec2(-0.25), vec2(0.25)) : vec2(0.0);
+		vec2 place = gl_FragCoord.xy * mirror.xy + moved;
 		vec4 mirrored = textureLod(mirror_texture, vec2(1.0 - place.x, place.y), 0.0);
 
 		reflection = reflection * (1.0 - clamp(mirrored.a, 0.0, 1.0) * mirror_share) + mirrored.rgb * mirror_share;
