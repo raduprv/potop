@@ -292,6 +292,321 @@ double frame_profile_set_stutter_floor(double milliseconds)
 	return before;
 }
 
+// --- The frames recorded (profile.h, frame_profile_record) --------------------
+
+// What happens in fewer of the frames than this is told beside a stutter
+// (what every other frame does says nothing)
+#define RECORD_SELDOM_SHARE 0.05
+// A section is told beside a stutter when it was this much longer than its
+// usual (ms)
+#define RECORD_SECTION_EXTRA 0.3
+#define RECORD_LINES_MOST 200
+
+typedef struct
+{
+	float milliseconds;
+	float sections[FRAME_SECTION_COUNT];
+	uint16_t counters[FRAME_COUNTER_COUNT];
+} recorded_frame_t;
+
+static struct
+{
+	bool running;
+	bool quiet;                    // asked for apart from a recording (frame_profile_set_quiet)
+	double seconds;
+	double over_milliseconds;
+	double elapsed;
+	double settle;
+	recorded_frame_t *frames;
+	int count;
+	int capacity;
+} record;
+
+bool frame_profile_quiet(void)
+{
+	return record.running || record.quiet;
+}
+
+void frame_profile_set_quiet(bool quiet)
+{
+	record.quiet = quiet;
+}
+
+static int compare_record_floats(const void *first, const void *second)
+{
+	float a = *(const float *)first;
+	float b = *(const float *)second;
+
+	return a < b ? -1 : (a > b ? 1 : 0);
+}
+
+// The recording told and let go
+static void record_tell(void)
+{
+	static const double gap_limits[] = { 0.05, 0.2, 0.4, 0.6, 0.9, 1.1, 1.9, 2.1, 5.0 };
+	static const char *const gap_names[] = { "under 0.05 s", "0.05 to 0.2", "0.2 to 0.4", "0.4 to 0.6", "0.6 to 0.9", "0.9 to 1.1", "1.1 to 1.9",
+		"1.9 to 2.1", "2.1 to 5", "over 5" };
+	int gaps[SDL_arraysize(gap_names)];
+	int count = record.count;
+	float *sorted = SDL_malloc(sizeof(float) * (size_t)SDL_max(count, 1));
+	float usual_sections[FRAME_SECTION_COUNT];
+	double counter_share[FRAME_COUNTER_COUNT];
+	// (summed over the stutters: how much longer each section was in them,
+	// in how many it was the one longest over its usual; in how many each
+	// seldom thing happened, in the frame or the two before)
+	double section_extra[FRAME_SECTION_COUNT];
+	int section_led[FRAME_SECTION_COUNT];
+	int counter_near[FRAME_COUNTER_COUNT];
+	double other_extra = 0.0;
+	int other_led = 0;
+	double usual;
+	double time = 0.0;
+	double last = -1.0;
+	double longer_sum = 0.0;
+	int stutters = 0;
+
+	record.running = false;
+	if (sorted == NULL || count < 100)
+	{
+		SDL_Log("Stutter times: too few frames recorded (%d)", count);
+		SDL_free(sorted);
+		SDL_free(record.frames);
+		record.frames = NULL;
+		return;
+	}
+	for (int k = 0; k < count; k++)
+	{
+		sorted[k] = record.frames[k].milliseconds;
+	}
+	SDL_qsort(sorted, (size_t)count, sizeof(float), compare_record_floats);
+	usual = (double)sorted[count / 2];
+	SDL_Log("Stutter times: %d frames, the usual one %.2f ms (a tenth of them under %.2f, a tenth over %.2f, one in a hundred over %.2f); "
+		"a stutter is %.1f ms longer", count, usual, (double)sorted[count / 10], (double)sorted[count - 1 - count / 10],
+		(double)sorted[count - 1 - count / 100], record.over_milliseconds);
+	// Each section's usual length, and how often each thing counted happens
+	for (int section = 0; section < FRAME_SECTION_COUNT; section++)
+	{
+		for (int k = 0; k < count; k++)
+		{
+			sorted[k] = record.frames[k].sections[section];
+		}
+		SDL_qsort(sorted, (size_t)count, sizeof(float), compare_record_floats);
+		usual_sections[section] = sorted[count / 2];
+		section_extra[section] = 0.0;
+		section_led[section] = 0;
+	}
+	for (int counter = 0; counter < FRAME_COUNTER_COUNT; counter++)
+	{
+		int with = 0;
+
+		for (int k = 0; k < count; k++)
+		{
+			with += record.frames[k].counters[counter] != 0 ? 1 : 0;
+		}
+		counter_share[counter] = (double)with / (double)count;
+		counter_near[counter] = 0;
+	}
+	SDL_zeroa(gaps);
+	SDL_Log("Stutter times: each stutter: when (s), how much longer (ms); the sections longer than they usually are, by how much (\"other\": "
+		"what no section measures); what happened in it that happens seldom (-1, -2: in the frame before, two before)");
+	for (int k = 0; k < count; k++)
+	{
+		const recorded_frame_t *frame = &record.frames[k];
+		char line[1024];
+		size_t length = 0;
+		double longer = (double)frame->milliseconds - usual;
+		double accounted = 0.0;
+		double most = 0.0;
+		int leader = -1;
+
+		time += (double)frame->milliseconds * 0.001;
+		if (longer <= record.over_milliseconds)
+		{
+			continue;
+		}
+		if (last >= 0.0)
+		{
+			int bucket = 0;
+
+			while (bucket < (int)SDL_arraysize(gap_limits) && time - last >= gap_limits[bucket])
+			{
+				bucket++;
+			}
+			gaps[bucket]++;
+		}
+		last = time;
+		stutters++;
+		longer_sum += longer;
+		length += (size_t)SDL_snprintf(line + length, sizeof(line) - length, "%7.2f +%.1f:", time, longer);
+		for (int section = 0; section < FRAME_SECTION_COUNT; section++)
+		{
+			double extra = (double)frame->sections[section] - (double)usual_sections[section];
+
+			if (!section_nested(section))
+			{
+				accounted += extra;
+				if (extra > most)
+				{
+					most = extra;
+					leader = section;
+				}
+			}
+			section_extra[section] += extra;
+			if (extra >= RECORD_SECTION_EXTRA && length < sizeof(line))
+			{
+				length += (size_t)SDL_snprintf(line + length, sizeof(line) - length, " %s +%.1f,", section_name((frame_section_t)section), extra);
+			}
+		}
+		// (what the sections do not measure: between them, or outside the game)
+		{
+			double other = longer - accounted;
+
+			other_extra += other;
+			if (other > most)
+			{
+				leader = -1;
+				other_led++;
+			}
+			else if (leader >= 0)
+			{
+				section_led[leader]++;
+			}
+			if (other >= RECORD_SECTION_EXTRA && length < sizeof(line))
+			{
+				length += (size_t)SDL_snprintf(line + length, sizeof(line) - length, " other +%.1f,", other);
+			}
+		}
+		if (length < sizeof(line))
+		{
+			length += (size_t)SDL_snprintf(line + length, sizeof(line) - length, " |");
+		}
+		for (int counter = 0; counter < FRAME_COUNTER_COUNT; counter++)
+		{
+			bool near = false;
+
+			if (counter_share[counter] <= 0.0 || counter_share[counter] > RECORD_SELDOM_SHARE)
+			{
+				continue;
+			}
+			for (int ago = 0; ago <= 2 && k - ago >= 0; ago++)
+			{
+				int value = record.frames[k - ago].counters[counter];
+
+				if (value == 0)
+				{
+					continue;
+				}
+				near = true;
+				if (length < sizeof(line))
+				{
+					length += (size_t)SDL_snprintf(line + length, sizeof(line) - length, ago == 0 ? " %s %d," : " %s %d (-%d),",
+						counter_name((frame_counter_t)counter), value, ago);
+				}
+			}
+			counter_near[counter] += near ? 1 : 0;
+		}
+		if (stutters <= RECORD_LINES_MOST)
+		{
+			SDL_Log("Stutter times: %s", line);
+		}
+	}
+	SDL_Log("Stutter times: %d stutters in %.1f s (%.2f a second), %.1f ms longer on average", stutters, time,
+		(double)stutters / SDL_max(time, 1e-3), stutters > 0 ? longer_sum / (double)stutters : 0.0);
+	if (stutters > 0)
+	{
+		SDL_Log("Stutter times: where the stutters' extra time was, of %.1f ms in all (a section inside another is in both); and in how many "
+			"stutters each was the one longest over its usual:", longer_sum);
+		for (int section = 0; section < FRAME_SECTION_COUNT; section++)
+		{
+			if (section_extra[section] >= 0.02 * longer_sum || section_led[section] > 0)
+			{
+				SDL_Log("Stutter times:   %-22s %+7.1f ms (%3.0f%%), led %d%s", section_name((frame_section_t)section), section_extra[section],
+					100.0 * section_extra[section] / longer_sum, section_led[section], section_nested(section) ? "  (inside another)" : "");
+			}
+		}
+		SDL_Log("Stutter times:   %-22s %+7.1f ms (%3.0f%%), led %d", "other (not measured)", other_extra, 100.0 * other_extra / longer_sum, other_led);
+		SDL_Log("Stutter times: what happens seldom, and in how many of the %d stutters it had happened (that frame or the two before); by "
+			"chance alone it would be in the last number of them:", stutters);
+		for (int counter = 0; counter < FRAME_COUNTER_COUNT; counter++)
+		{
+			if (counter_share[counter] > 0.0 && counter_share[counter] <= RECORD_SELDOM_SHARE)
+			{
+				SDL_Log("Stutter times:   %-28s in %3d stutters (it happens in %.2f%% of the frames; by chance %.1f)",
+					counter_name((frame_counter_t)counter), counter_near[counter], 100.0 * counter_share[counter],
+					3.0 * counter_share[counter] * (double)stutters);
+			}
+		}
+		SDL_Log("Stutter times: how long after the stutter before:");
+		for (int bucket = 0; bucket < (int)SDL_arraysize(gap_names); bucket++)
+		{
+			SDL_Log("Stutter times:   %-13s %d", gap_names[bucket], gaps[bucket]);
+		}
+	}
+	SDL_free(sorted);
+	SDL_free(record.frames);
+	record.frames = NULL;
+}
+
+void frame_profile_record(double seconds, double over_milliseconds)
+{
+	if (record.running)
+	{
+		return;
+	}
+	record.seconds = SDL_clamp(seconds > 0.0 ? seconds : 60.0, 2.0, 600.0);
+	record.over_milliseconds = over_milliseconds > 0.0 ? over_milliseconds : 1.5;
+	// (as many frames as there can be at a thousand a second)
+	record.capacity = (int)(record.seconds * 1000.0);
+	record.frames = SDL_malloc(sizeof(recorded_frame_t) * (size_t)record.capacity);
+	if (record.frames == NULL)
+	{
+		return;
+	}
+	record.count = 0;
+	record.elapsed = 0.0;
+	// (the line below is written, and the frame it holds up let by)
+	record.settle = 0.5;
+	SDL_Log("Stutter times: %.0f s recorded as it is, nothing written to the terminal meanwhile; leave the camera alone", record.seconds);
+	record.running = true;
+}
+
+void frame_profile_record_stop(void)
+{
+	if (record.running)
+	{
+		record_tell();
+	}
+}
+
+// The frame just done kept; all told when the time is up
+static void record_frame(double milliseconds, double frequency)
+{
+	if (record.settle > 0.0)
+	{
+		record.settle -= milliseconds * 0.001;
+		return;
+	}
+	record.elapsed += milliseconds * 0.001;
+	if (record.count < record.capacity)
+	{
+		recorded_frame_t *frame = &record.frames[record.count++];
+
+		frame->milliseconds = (float)milliseconds;
+		for (int section = 0; section < FRAME_SECTION_COUNT; section++)
+		{
+			frame->sections[section] = (float)(1000.0 * (double)frame_profile.ticks[section] / frequency);
+		}
+		for (int counter = 0; counter < FRAME_COUNTER_COUNT; counter++)
+		{
+			frame->counters[counter] = (uint16_t)SDL_clamp(frame_profile.counters[counter], 0, 65535);
+		}
+	}
+	if (record.elapsed >= record.seconds || record.count >= record.capacity)
+	{
+		record_tell();
+	}
+}
+
 void frame_profile_finish(void)
 {
 	uint64_t now = SDL_GetPerformanceCounter();
@@ -312,7 +627,13 @@ void frame_profile_finish(void)
 		// (however long: a stall of a quarter of a second was left out
 		// once, as a window dragged or a map loading; so were the ones
 		// that mattered most)
-		if (frame_profile.usual_milliseconds > 0.0 && milliseconds >= stutter_floor_milliseconds
+		if (record.running)
+		{
+			record_frame(milliseconds, frequency);
+		}
+		// (none told while the terminal is left alone: their lines are
+		// written to it)
+		if (!frame_profile_quiet() && frame_profile.usual_milliseconds > 0.0 && milliseconds >= stutter_floor_milliseconds
 			&& milliseconds > frame_profile.usual_milliseconds * SPIKE_FACTOR
 			&& milliseconds > frame_profile.usual_milliseconds + SPIKE_EXTRA_MILLISECONDS)
 		{

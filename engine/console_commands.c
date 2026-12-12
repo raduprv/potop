@@ -1318,10 +1318,18 @@ void console_run_command(console_t *console, potop_t *potop, const char *line, c
 	}
 	else if (SDL_strcmp(command, "stutter_times") == 0)
 	{
-		// When the stutters come, with everything as it is: each one's
-		// time and length, and how far apart they came ("stutter_times 60
-		// 1.5"; "stutter_hunt stop" ends it early)
-		world_stutter_times(&potop->world, has_first ? SDL_atof(first) : 0.0, has_second ? SDL_atof(second) : 0.0);
+		// When the stutters come, with everything as it is, and what was
+		// going on in each: the frames recorded with where their time went
+		// and what was counted in them (profile.h; "stutter_times 60 1.5";
+		// "stutter_times stop" ends it now)
+		if (has_first && SDL_strcmp(first, "stop") == 0)
+		{
+			frame_profile_record_stop();
+		}
+		else
+		{
+			frame_profile_record(has_first ? SDL_atof(first) : 0.0, has_second ? SDL_atof(second) : 0.0);
+		}
 	}
 	else if (SDL_strcmp(command, "stutter_hunt") == 0)
 	{

@@ -386,7 +386,6 @@ typedef struct
 	struct
 	{
 		bool running;
-		bool times_only;               // nothing left out, one step: when its stutters came (world_stutter_times)
 		int step;                      // 0: everything; 1 .. the parts: that part out; then everything again
 		double seconds_each;
 		double over_milliseconds;      // a stutter: a frame this much longer than its step's median
@@ -398,7 +397,6 @@ typedef struct
 		uint32_t skip_before;
 		bool far_shadow_was_off;
 		bool near_shadow_was_off;
-		double stutter_floor_before;
 		struct
 		{
 			int frames;
@@ -549,10 +547,6 @@ enum
 // and what it had told, by world_stutter_hunt_stop
 void world_stutter_hunt(world_t *world, double seconds_each, double over_milliseconds);
 void world_stutter_hunt_stop(world_t *world);
-// When the stutters come: seconds with everything as it is, then each
-// stutter's time and length told in the log, and how far apart they came
-// (every half second: something on a clock; any time: not). (0: 60 s, 1.5 ms)
-void world_stutter_times(world_t *world, double seconds, double over_milliseconds);
 
 // The skippable parts' names (WORLD_SKIP_...), and their costs measured
 // from now on: frames_each frames with each left out in turn (after some to

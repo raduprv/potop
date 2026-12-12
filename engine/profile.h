@@ -224,6 +224,22 @@ void frame_profile_finish(void);
 // usual length has it). The console's stutters; returns what it was
 double frame_profile_set_stutter_floor(double milliseconds);
 
+// The frames recorded for some seconds, each with where its time went and
+// what was counted in it; then every frame over_milliseconds longer than
+// the usual one told in the log: when, how much longer, which sections
+// were longer than they usually are, what happened in it or in the two
+// before that happens seldom; and all of them summed up, by section and
+// by what happened. (The console's stutter_times.) No stutters' lines
+// are written meanwhile, and nothing to the terminal (frame_profile_quiet)
+void frame_profile_record(double seconds, double over_milliseconds);
+// (ended now, what it has told)
+void frame_profile_record_stop(void);
+// Whether the terminal is to be left alone now (a recording, or asked:
+// frame_profile_set_quiet): writing to it holds the frame up, and what is
+// measured is the frames. The console's own lines are kept as ever
+bool frame_profile_quiet(void);
+void frame_profile_set_quiet(bool quiet);
+
 // The slowest frame (milliseconds) since the last call
 double frame_profile_take_worst(void);
 

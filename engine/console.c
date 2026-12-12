@@ -4,6 +4,7 @@
 
 #include <stdio.h>
 #include <unistd.h>
+#include "profile.h"
 #include "settings.h"
 
 #include <stdarg.h>
@@ -34,7 +35,7 @@ const console_command_t console_commands[] =
 	{ "hour", "[0..24]", "the time of day, or sets it (18.5: half past six in the evening)" },
 	{ "freeze", "", "stops the day at this hour, or lets it go on" },
 	{ "stutter_hunt", "[seconds] [ms] | stop", "where the stutters come from: each part of the picture and of the background's work left out in turn, the frames much longer than the usual counted (stutter_hunt 20 1.5)" },
-	{ "stutter_times", "[seconds] [ms]", "when the stutters come: each one's time and length over some seconds, and how far apart they came (stutter_times 60 1.5)" },
+	{ "stutter_times", "[seconds] [ms] | stop", "when the stutters come and what was going on in each: the frames recorded for some seconds, then each stutter told with the sections longer than usual and what happened in it (stutter_times 60 1.5)" },
 	{ "stutters", "[ms]", "the shortest frame logged as a stutter (stutters 15: only what is felt; 0: any frame half again the usual)" },
 	{ "thread", "[on|off]", "the physics step's middle part (Box3D's step, the breakable buildings' breaking) on a thread of its own, the frames going on meanwhile (on, the default), or where the simulation calls it (off)" },
 	{ "busy", "[ms]", "the physics taken for busy that many milliseconds after each step, as if the step ran on another thread (the walker then goes by the planes and the ground asked ahead for it, rays find nothing, the physics goes slower); 0: never" },
@@ -176,17 +177,22 @@ static void SDLCALL log_output(void *userdata, int category, SDL_LogPriority pri
 		add_message(console, priority, message);
 		return;
 	}
-	if (console->terminal)
+	// (the frames are being measured: writing to the terminal holds them
+	// up. The console's own lines, below, are kept)
+	if (!frame_profile_quiet())
 	{
-		static const char *names[SDL_LOG_PRIORITY_COUNT] = { "", "TRACE", "VERBOSE", "DEBUG", "INFO", "WARN", "ERROR", "CRITICAL" };
-		double seconds = (double)SDL_GetTicksNS() * 1e-9;
+		if (console->terminal)
+		{
+			static const char *names[SDL_LOG_PRIORITY_COUNT] = { "", "TRACE", "VERBOSE", "DEBUG", "INFO", "WARN", "ERROR", "CRITICAL" };
+			double seconds = (double)SDL_GetTicksNS() * 1e-9;
 
-		fprintf(stderr, "[%9.3f] %s%s: %s%s\n", seconds, color != NULL ? color : "",
-			priority > 0 && priority < SDL_LOG_PRIORITY_COUNT ? names[priority] : "", message, color != NULL ? "\033[0m" : "");
-	}
-	else if (console->previous_output != NULL)
-	{
-		console->previous_output(console->previous_userdata, category, priority, message);
+			fprintf(stderr, "[%9.3f] %s%s: %s%s\n", seconds, color != NULL ? color : "",
+				priority > 0 && priority < SDL_LOG_PRIORITY_COUNT ? names[priority] : "", message, color != NULL ? "\033[0m" : "");
+		}
+		else if (console->previous_output != NULL)
+		{
+			console->previous_output(console->previous_userdata, category, priority, message);
+		}
 	}
 	if (category != CONSOLE_LOG_TERMINAL_ONLY)
 	{
