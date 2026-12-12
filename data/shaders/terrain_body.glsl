@@ -65,6 +65,8 @@ layout(std140, set = UNIFORM_SET, binding = 1) uniform terrain_block
 	int cloud_shadow_off;                   // 1: no shadow of the clouds on the ground (render.debug_terrain_cloud_shadow_off, to see what it costs and does)
 	vec4 macro_averages[MATERIAL_COUNT];    // each material's macro texture's average (its smallest level: rgb as held; a its luminance)
 	vec4 grass_green;                       // rock_weathering's green: the grass texture's average, linear, times 0.8; w: 1 puddles
+	vec4 mirror_grass;                      // the water's mirror, which has no blades: the ground's color where it is grass times rgb (the blades' own color over the ground's); w: 1 there is grass on it
+	vec4 mirror_grass_dry;                  // ...plus rgb (the dry blades' share of straw)
 };
 #include "clouds.glsl"
 #define SKY_OCCLUSION_NO_GROUND
@@ -861,6 +863,28 @@ void main()
 	// gusts' sheen
 	apply_decals(world_position, normal, albedo, shading_normal, roughness);
 
+	// The water's mirror (temporal_jitter.w 1) has the ground without its
+	// blades: where it is grass, the ground in the blades' color (as
+	// grass_body.glsl's blade_color and grass.vert have a blade's on
+	// average: the tint, the tip's yellow, the dry ones' straw), or the
+	// mirrored bank is another green than the bank
+	if (temporal_jitter.w > 0.5 && mirror_grass.w > 0.5)
+	{
+#ifdef MATERIAL_MAP
+		float mirrored_grass = 0.0;
+		float mirrored_all = 0.0;
+
+		for (int k = 0; k < MATERIAL_SLOTS; k++)
+		{
+			mirrored_grass += slot_ids[k] == MATERIAL_GRASS ? slot_weights[k] : 0.0;
+			mirrored_all += slot_weights[k];
+		}
+		mirrored_grass /= max(mirrored_all, 1e-4);
+#else
+		float mirrored_grass = clamp(weights[MATERIAL_GRASS], 0.0, 1.0);
+#endif
+		albedo = mix(albedo, albedo * mirror_grass.rgb + mirror_grass_dry.rgb, clamp(mirrored_grass, 0.0, 1.0));
+	}
 	// A gust rolling over grass: a paler wave (grass.vert's), as far as
 	// this is grass
 	if (scene_gusts.w > 0.0)

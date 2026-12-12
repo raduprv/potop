@@ -191,6 +191,11 @@ typedef struct
 	// whether that is known for the chunk as it is now (terrain_renderer.c's
 	// find_puddle_blocks: found when asked for, a chunk a frame)
 	uint8_t *chunk_puddle_blocks;
+	// The water's mirror has no blades of grass in it: its ground, where
+	// it is grass, in the blades' color (the world sets these before the
+	// mirror's draw; terrain_body.glsl's mirror_grass, mirror_grass_dry)
+	float mirror_grass[4];
+	float mirror_grass_dry[4];
 	uint8_t *chunk_puddle_state;
 	// A baked map's whole terrain at once (a load): its normals made from
 	// the heights on the GPU (terrain_normals.comp)

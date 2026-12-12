@@ -354,6 +354,32 @@ static bool skipped(const world_t *world, int part)
 	return (world->render_skip & (1u << part)) != 0;
 }
 
+// The mirror has no blades of grass: its ground, where it is grass, takes
+// a blade's color on average over the ground's own. As grass_body.glsl's
+// blade_color and grass.vert make a blade's: the ground's grass color
+// times the tint; lighter and yellower up to the tip (a quarter more red,
+// a fifth more green, less blue, by up to as much as its height: about a
+// third of that on average), darker at the root (0.8 to 1: 0.9); a share
+// of them dry, mixed 0.65 towards straw. Times render.water_mirror_grass,
+// to set by eye what the light on the blades adds
+static void mirror_grass_color(world_t *world)
+{
+	const objects_settings_t *settings = &world->settings->objects;
+	static const float tip[3] = { 1.075f, 1.06f, 0.955f };
+	static const float straw[3] = { 0.32f, 0.26f, 0.12f };
+	float dry = SDL_clamp(settings->grass_dry_share, 0.0f, 1.0f);
+	float gain = SDL_clamp(world->lit_render.water_mirror_grass, 0.0f, 4.0f);
+	bool grass = settings->grass && !world->grass_hidden && !skipped(world, WORLD_SKIP_GRASS);
+
+	for (int c = 0; c < 3; c++)
+	{
+		world->renderer.mirror_grass[c] = settings->grass_tint[c] * tip[c] * 0.9f * (1.0f - 0.65f * dry) * gain;
+		world->renderer.mirror_grass_dry[c] = straw[c] * tip[c] * 0.9f * 0.65f * dry * gain;
+	}
+	world->renderer.mirror_grass[3] = grass && gain > 0.0f ? 1.0f : 0.0f;
+	world->renderer.mirror_grass_dry[3] = 0.0f;
+}
+
 // Whether the near shadow map is off: by hand (the World window, the
 // debug setting) or under the clouds (near_shadow_clouded)
 static bool near_shadow_is_off(const world_t *world)
@@ -1398,6 +1424,7 @@ static void render_frame(world_t *world, camera_t *camera, const world_render_op
 				// (the pixels' alpha 1 wherever something is drawn: no marks)
 				mirror_scene.temporal_jitter[3] = 1.0f;
 				terrain_renderer_prepare_draw(&world->renderer, &world->terrain, &mirror_camera, &world->lit_render);
+				mirror_grass_color(world);
 				// (what the mirrored camera sees of the objects and the
 				// plants, chosen on the GPU before the mirror's pass)
 				objects_prepare_mirror(&world->objects, &mirror_camera, WATER_MIRROR_SCALE, world->lit_render.water_mirror_impostors);

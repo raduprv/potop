@@ -89,6 +89,8 @@ typedef struct
 	int32_t padding;
 	float macro_averages[MATERIAL_COUNT][4];   // each material's macro texture's average (rgb as the texture holds it; a: its luminance)
 	float grass_green[4];                      // rock_weathering's green: the grass's own texture's average, linear, times 0.8; w: 1 puddles (puddles.glsl)
+	float mirror_grass[4];                     // the water's mirror: the ground's color where it is grass times rgb; w: 1 there is grass on it
+	float mirror_grass_dry[4];                 // ...plus rgb
 } terrain_fragment_uniforms_t;
 
 // The per chunk block of terrain.vert (chunk_block), std140
@@ -2187,6 +2189,8 @@ void terrain_renderer_draw(terrain_renderer_t *renderer, SDL_GPURenderPass *pass
 		}
 	}
 	fragment.grass_green[3] = settings->puddles ? 1.0f : 0.0f;
+	SDL_memcpy(fragment.mirror_grass, renderer->mirror_grass, sizeof(fragment.mirror_grass));
+	SDL_memcpy(fragment.mirror_grass_dry, renderer->mirror_grass_dry, sizeof(fragment.mirror_grass_dry));
 	fragment.brush_line[0] = brush->start_x;
 	fragment.brush_line[1] = brush->start_z;
 	fragment.brush_line[2] = brush->end_x;
