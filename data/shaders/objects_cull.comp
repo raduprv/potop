@@ -265,8 +265,8 @@ bool own_box_in_view(uint model, vec4 placement, vec4 rotation)
 // last number 2; no outline on the screen
 void keep_unjudged(vec3 corners[8])
 {
-	// (object_boxes: none past debug.w meters of the eye)
-	if (debug.x > 1.5 && (debug.x < 2.5 || distance(corners[0], eye.xyz) < debug.w))
+	// (object_boxes: none whose middle is past debug.w meters of the eye)
+	if (debug.x > 1.5 && (debug.x < 2.5 || distance(0.5 * (corners[0] + corners[7]), eye.xyz) < debug.w))
 	{
 		uint record = atomicAdd(occlusion_count, 1u);
 
@@ -367,7 +367,7 @@ bool hidden_by_terrain(vec3 corners[8], uint slot)
 	// (debug.x 3: only what is drawn, the console's object_boxes)
 	// (and none past debug.w meters of the eye)
 	if ((nearest > farthest && debug.x > 0.5 && debug.x < 2.5)
-		|| (nearest <= farthest && debug.x > 1.5 && (debug.x < 2.5 || distance(corners[0], eye.xyz) < debug.w)))
+		|| (nearest <= farthest && debug.x > 1.5 && (debug.x < 2.5 || distance(0.5 * (corners[0] + corners[7]), eye.xyz) < debug.w)))
 	{
 		uint record = atomicAdd(occlusion_count, 1u);
 
