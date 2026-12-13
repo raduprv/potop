@@ -1534,9 +1534,10 @@ static int overlay_straight_line(const navmesh_overlay_t *overlay, hud_world_sha
 // its outline from the eye out to CHECK_HIZ_METERS (its four edges, a
 // frame across them every so often)
 #define CHECK_HIZ_METERS 400.0f
-#define CHECK_HIZ_FRAMES 4
+#define CHECK_HIZ_FRAMES 8
 #define CHECK_HIZ_PIECES 24
-#define CHECK_HIZ_SHAPES (4 * CHECK_HIZ_PIECES + CHECK_HIZ_FRAMES * 4 * 8)
+// (its edges, its frames, the cross at its eye)
+#define CHECK_HIZ_SHAPES (4 * CHECK_HIZ_PIECES + CHECK_HIZ_FRAMES * 4 * 8 + 3 * 2)
 
 static int hiz_check_lines(const potop_t *potop, const navmesh_overlay_t *overlay, hud_world_shape_t *shapes, int count, int most)
 {
@@ -1571,10 +1572,29 @@ static int hiz_check_lines(const potop_t *potop, const navmesh_overlay_t *overla
 		count = overlay_straight_line(overlay, shapes, count, most, eye, vec3_make(eye.x + ways[c].x * CHECK_HIZ_METERS,
 			eye.y + ways[c].y * CHECK_HIZ_METERS, eye.z + ways[c].z * CHECK_HIZ_METERS), CHECK_HIZ_PIECES, color, 2.5f);
 	}
+	// Where it is from: a red cross at its eye, named. From inside the view,
+	// looking the way it looks, its edges run along the screen's corners
+	// however far one has gone: without the eye marked, it seemed to follow
+	{
+		static const uint8_t eye_color[4] = { 255, 60, 40, 255 };
+		int first = count;
+
+		count = overlay_straight_line(overlay, shapes, count, most, vec3_make(eye.x - 1.0f, eye.y, eye.z), vec3_make(eye.x + 1.0f, eye.y, eye.z),
+			2, eye_color, 4.0f);
+		count = overlay_straight_line(overlay, shapes, count, most, vec3_make(eye.x, eye.y - 1.0f, eye.z), vec3_make(eye.x, eye.y + 1.0f, eye.z),
+			2, eye_color, 4.0f);
+		count = overlay_straight_line(overlay, shapes, count, most, vec3_make(eye.x, eye.y, eye.z - 1.0f), vec3_make(eye.x, eye.y, eye.z + 1.0f),
+			2, eye_color, 4.0f);
+		if (count > first)
+		{
+			SDL_strlcpy(shapes[first].label, "held eye", sizeof(shapes[first].label));
+		}
+	}
 	for (int f = 1; f <= CHECK_HIZ_FRAMES; f++)
 	{
-		// (nearer ones closer together: 1/16, 1/4, 9/16, all of the way)
-		float along = CHECK_HIZ_METERS * (float)(f * f) / (float)(CHECK_HIZ_FRAMES * CHECK_HIZ_FRAMES);
+		// (nearer ones closer together: each twice as far as the one before,
+		// the last all of the way: 3, 6, 12, 25, 50, 100, 200, 400 m)
+		float along = CHECK_HIZ_METERS / (float)(1 << (CHECK_HIZ_FRAMES - f));
 
 		for (int c = 0; c < 4; c++)
 		{
