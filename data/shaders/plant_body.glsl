@@ -117,6 +117,12 @@ void main()
 	float own_fade = fade - DRY_FADE * dry;
 	bool highlighted = own_fade > 1.5;
 	bool cut_out = parameters.z > 0.5;
+	// In the water's mirror (temporal_jitter.w 1: a third of the scene's
+	// size, crumpled by the ripples) a plant is drawn plainly: its bark
+	// without its maps and its moss, the sun's shadow from the far map by
+	// one comparison, nothing of the water about it, no lamps (found by
+	// the screen's tiles, which are not the mirror's)
+	bool in_mirror = temporal_jitter.w > 0.5;
 
 	vec4 color = texture(color_texture, texture_uv);
 	vec3 normal = normalize(world_normal);
@@ -248,7 +254,7 @@ void main()
 		// occlusion, roughness and metal says of it (object.frag's, as far
 		// as a trunk needs: the cracks darker in the sky's light, the sun's
 		// shine by how rough it is)
-		if (more.x > 0.5 && !plant_part_off(PLANT_PART_BARK_MAPS))
+		if (more.x > 0.5 && !in_mirror && !plant_part_off(PLANT_PART_BARK_MAPS))
 		{
 			vec3 tangent = world_tangent.xyz - normal * dot(normal, world_tangent.xyz);
 			vec4 orm = texture(orm_texture, texture_uv);
@@ -271,7 +277,7 @@ void main()
 		albedo = pow(color.rgb, vec3(2.2));
 		// Moss on the north side, the more the thicker the branch and the
 		// lower down, in patches
-		if (parameters.x > 0.0 && !plant_part_off(PLANT_PART_MOSS_SNOW))
+		if (parameters.x > 0.0 && !in_mirror && !plant_part_off(PLANT_PART_MOSS_SNOW))
 		{
 			vec2 north = aurora.xy;
 			float facing = dot(normalize(normal.xz + vec2(1e-5)), north) * length(normal.xz);
@@ -305,7 +311,7 @@ void main()
 	float wet = snow_cover ? 0.0 : weather.y * (0.35 + 0.65 * clamp(normal.y, 0.0, 1.0));
 	// The water there now (ground_water.glsl): wet under it
 	int water_kind = cut_out ? WATER_FOLIAGE : WATER_BARK;
-	bool no_water = plant_part_off(PLANT_PART_WATER);
+	bool no_water = in_mirror || plant_part_off(PLANT_PART_WATER);
 	water_at_t water = water_at(world_position, dry > 0.5 || no_water);
 
 	apply_water_wet(water, water_kind, wet);
@@ -330,11 +336,18 @@ void main()
 	}
 	if (shadowed > 0.01 && !plant_part_off(PLANT_PART_SHADOWS))
 	{
-		shadowed *= cut_out ? mix(1.0, sun_visibility_far_taps(shadow_position, shadow_quick.x > 0.5), 0.7) : sun_visibility(shadow_position, near_shadow_position);
+		if (cut_out)
+		{
+			shadowed *= mix(1.0, sun_visibility_far_taps(shadow_position, in_mirror || shadow_quick.x > 0.5), 0.7);
+		}
+		else
+		{
+			shadowed *= in_mirror ? sun_visibility_far_taps(shadow_position, true) : sun_visibility(shadow_position, near_shadow_position);
+		}
 	}
 	// What shines through is yellower than what it lights
 	vec3 around = (plant_part_off(PLANT_PART_SURROUNDINGS) ? vec3(0.0) : surroundings(normal)) + sky_light.rgb;
-	vec3 lamps = plant_part_off(PLANT_PART_LIGHTS) ? vec3(0.0) : local_light(world_position, normal, cut_out ? 0.4 : 0.0);
+	vec3 lamps = in_mirror || plant_part_off(PLANT_PART_LIGHTS) ? vec3(0.0) : local_light(world_position, normal, cut_out ? 0.4 : 0.0);
 
 	// (a leaf's sun: what its own crown leaves of it, plant.vert)
 	shadowed *= cut_out ? crown_sun : 1.0;

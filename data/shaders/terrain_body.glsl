@@ -644,6 +644,13 @@ void main()
 	position_ddx = dFdx(world_position);
 	position_ddy = dFdy(world_position);
 	scene_depth_write();
+	// In the water's mirror (temporal_jitter.w 1: a third of the scene's
+	// size, crumpled by the ripples) the ground is drawn plainly: its
+	// broad textures alone, the sun's shadow from the far map by one
+	// comparison, no puddles of its own, no relief on its rock, no light
+	// sent back by the land round, no decals and no lamps (those two are
+	// found by the screen's tiles, which are not the mirror's)
+	bool in_mirror = temporal_jitter.w > 0.5;
 	// (the two debug overlays' line widths: worked out only while they show)
 	vec2 tile_edge_width = vec2(0.0);
 	vec2 navigation_edge_width = vec2(0.0);
@@ -728,7 +735,7 @@ void main()
 	{
 		rock_about = rock_about || (slot_ids[k] == MATERIAL_ROCK && slot_weights[k] > 0.0);
 	}
-	float relief_height = rock_about ? rock_relief_height(world_position, normal) : 0.5;
+	float relief_height = rock_about && !in_mirror ? rock_relief_height(world_position, normal) : 0.5;
 
 	terrain_slot_layer(slot_ids, slot_weights, 4, surface.b);
 	terrain_slot_layer(slot_ids, slot_weights, 5, clamp(surface.r * (0.8 + 0.6 * detail_noise), 0.0, 1.0));
@@ -811,7 +818,7 @@ void main()
 	vec3 sample_normals[3];
 	float variant_noise = 0.5;
 	float view_distance = length(world_position - eye_position);
-	float detail_weight = 1.0 - smoothstep(detail_fade.x, detail_fade.y, view_distance);
+	float detail_weight = in_mirror ? 0.0 : 1.0 - smoothstep(detail_fade.x, detail_fade.y, view_distance);
 	float pixel_meters = max(length(position_ddx), length(position_ddy));
 
 #ifdef MATERIAL_MAP
@@ -898,9 +905,12 @@ void main()
 	// A rock face's big relief: gullies, buttresses, ledges
 	if (rock_amount > 0.0)
 	{
-		float cavity;
+		float cavity = 1.0;
 
-		shading_normal = rock_relief(world_position, normal, shading_normal, rock_shift, rock_amount / max(total, 1e-4), cavity);
+		if (!in_mirror)
+		{
+			shading_normal = rock_relief(world_position, normal, shading_normal, rock_shift, rock_amount / max(total, 1e-4), cavity);
+		}
 		albedo *= cavity;
 		albedo = rock_weathering(albedo, world_position, normal, shading_normal, relief_height, rock_amount / max(total, 1e-4));
 	}
@@ -947,7 +957,10 @@ void main()
 
 	// The decals (a crater's scorch, mud, a bullet's mark), under the
 	// gusts' sheen
-	apply_decals(world_position, normal, albedo, shading_normal, roughness);
+	if (!in_mirror)
+	{
+		apply_decals(world_position, normal, albedo, shading_normal, roughness);
+	}
 
 	// The water's mirror (temporal_jitter.w 1) has the ground without its
 	// blades: where it is grass, the ground in the blades' color (as
@@ -1007,7 +1020,7 @@ void main()
 	{
 		// (under the simulation's water it is one whole, whatever the
 		// ground says: its seven reads not made)
-		float puddle = surface.a >= 0.999 ? 1.0 : puddle_amount(world_position.xz, surface, sky_raw);
+		float puddle = surface.a >= 0.999 ? 1.0 : (in_mirror ? surface.a : puddle_amount(world_position.xz, surface, sky_raw));
 
 		if (puddle > 0.0)
 		{
@@ -1024,7 +1037,13 @@ void main()
 	// maps say: they are not looked up)
 	// (where the clouds keep the sun off, nothing of the shadow maps is
 	// seen: not looked up)
-	float sun_light = facing_sun > 0.0 && clouds > 0.01 ? sun_visibility_taps(shadow_position, near_shadow_position, shadow_quick.z > 0.5) * clouds : 0.0;
+	float sun_light = 0.0;
+
+	if (facing_sun > 0.0 && clouds > 0.01)
+	{
+		sun_light = (in_mirror ? sun_visibility_far_taps(shadow_position, true)
+			: sun_visibility_taps(shadow_position, near_shadow_position, shadow_quick.z > 0.5)) * clouds;
+	}
 	float diffuse = facing_sun * sun_light;
 	vec3 ground_bounce = ground_bounce_color(1.0);
 	float sky_share = sky_seen(sky_raw);
@@ -1034,8 +1053,8 @@ void main()
 	// (the sky's light of the colour it comes in: green under leaves)
 	vec3 sky_tint = sky_occlusion.y > 0.5 ? sky_light_hue(sky_ground) : vec3(1.0);
 	vec3 ambient = mix(ground_bounce, sky_color, shading_normal.y * 0.5 + 0.5) * ambient_intensity * sky_share * sky_tint
-		+ bounce_light(world_position, shading_normal, 1.0 - sky_raw);
-	vec3 lit = albedo * (sun_color * diffuse + ambient + local_light(world_position, shading_normal, 0.0));
+		+ (in_mirror ? vec3(0.0) : bounce_light(world_position, shading_normal, 1.0 - sky_raw));
+	vec3 lit = albedo * (sun_color * diffuse + ambient + (in_mirror ? vec3(0.0) : local_light(world_position, shading_normal, 0.0)));
 
 	// The sun's highlight (GGX, Schlick's Fresnel off a dielectric: 4% head
 	// on), and the sky mirrored at grazing angles by smooth (wet) ground
