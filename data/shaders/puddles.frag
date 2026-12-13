@@ -10,7 +10,9 @@
 // (puddles.glsl, as the terrain found it) gets the water's march from the
 // flat surface: what it finds, blended over by Fresnel, the puddle and how
 // sure the march is. Elsewhere, and where nothing is found, the terrain's
-// own (its mirrored sky) stays.
+// own (its mirrored sky) stays. The thin water at the big water's edge, at
+// its mirror's plane, takes that mirror instead of the march: the lake's
+// own reflection up to the shore, not another one beside it.
 
 layout(set = TEXTURE_SET, binding = 0) uniform sampler2D scene_color_texture;   // the copy of the scene
 layout(set = TEXTURE_SET, binding = 1) uniform sampler2D scene_depth_texture;   // and its depth
@@ -20,11 +22,12 @@ layout(set = TEXTURE_SET, binding = 4) uniform sampler2D sky_occlusion_texture; 
 layout(set = TEXTURE_SET, binding = 5) uniform sampler2D normal_texture;        // the terrain's normals
 layout(set = TEXTURE_SET, binding = 6) uniform sampler2D surface_texture;       // the terrain's surface: silt, wetness, bedrock, water on it
 layout(set = TEXTURE_SET, binding = 7) uniform sampler2D variation_texture;     // tileable cloudy noise
+layout(set = TEXTURE_SET, binding = 8) uniform sampler2D mirror_texture;        // the big water's mirror (water_mirror.h): the scene mirrored in its plane, left and right swapped, premultiplied
 
 layout(std140, set = UNIFORM_SET, binding = 1) uniform puddles_block
 {
 	vec4 depth_to_distance;        // x, y: the copy's depth to the distance along the view, y / (depth - x); z, w: 1 / its size
-	vec4 puddle_flags;             // x: 1 if the water's depth is bound
+	vec4 puddle_flags;             // x: 1 if the water's depth is bound; y: 1 if the big water's mirror is; z: its plane's height (m)
 };
 
 #include "water_ssr.glsl"
@@ -69,11 +72,14 @@ void main()
 	}
 	vec2 uv = (position.xz / ground_map.y + 0.5) / ground_map.x;
 
+	float water_here = 0.0;
+
 	if (puddle_flags.x > 0.5)
 	{
 		ivec2 cell = clamp(ivec2(floor(position.xz / ground_map.y + 0.5)), ivec2(0), ivec2(int(ground_map.x) - 1));
 
-		if (texelFetch(ground_water_texture, cell, 0).x > 0.05)
+		water_here = texelFetch(ground_water_texture, cell, 0).x;
+		if (water_here > 0.05)
 		{
 			return;
 		}
@@ -87,7 +93,22 @@ void main()
 	vec3 view = from_eye / distance_eye;
 	vec3 direction = reflect(view, vec3(0.0, 1.0, 0.0));
 	float jitter = fract(52.9829189 * fract(dot(gl_FragCoord.xy, vec2(0.06711056, 0.00583715))) + time_seconds * 0.618034);
-	vec4 found = screen_reflection(position + vec3(0.0, 0.02, 0.0), direction, jitter);
+	vec4 found;
+
+	// The simulation's thin water lying at the big water's mirror's plane
+	// (its shore): flat, it mirrors what the mirror holds at this very
+	// pixel (as water_surface.glsl reads it: left and right swapped;
+	// nothing where the land is not: the terrain's own sky stays). No march
+	if (puddle_flags.y > 0.5 && water_here > 0.004 && abs(position.y - puddle_flags.z) < 0.3)
+	{
+		vec4 mirrored = textureLod(mirror_texture, vec2(1.0 - gl_FragCoord.x * depth_to_distance.z, gl_FragCoord.y * depth_to_distance.w), 0.0);
+
+		found = vec4(mirrored.rgb / max(mirrored.a, 1e-3), clamp(mirrored.a, 0.0, 1.0));
+	}
+	else
+	{
+		found = screen_reflection(position + vec3(0.0, 0.02, 0.0), direction, jitter);
+	}
 	float fresnel = 0.02 + 0.98 * pow(1.0 - max(-view.y, 0.0), 5.0);
 
 	fragment_color = vec4(found.rgb, found.a * fresnel * puddle * (1.0 - smoothstep(0.7 * PUDDLE_REACH, PUDDLE_REACH, distance_eye)));

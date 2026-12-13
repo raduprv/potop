@@ -29,9 +29,11 @@ void puddles_destroy(puddles_t *puddles);
 
 // Over color_texture (the scene's, width x height), from the copy of it
 // and its depth (water_renderer_capture's); the ground's textures the
-// terrain renderer's, the water's depth (NULL: none)
+// terrain renderer's, the water's depth (NULL: none). The big water's
+// mirror, if drawn this frame (NULL: not), and its plane's height: the thin
+// water at that height, the lake's edge, mirrors by it and not by the march
 void puddles_draw(puddles_t *puddles, SDL_GPUTexture *color_texture, int width, int height, SDL_GPUTexture *scene_color,
 	SDL_GPUTexture *scene_depth, const scene_uniforms_t *scene, const camera_t *camera, const terrain_renderer_t *terrain_renderer,
-	SDL_GPUTexture *water_depth_texture);
+	SDL_GPUTexture *water_depth_texture, SDL_GPUTexture *mirror_texture, float mirror_level);
 
 #endif

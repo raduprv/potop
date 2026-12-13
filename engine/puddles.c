@@ -8,7 +8,7 @@
 typedef struct
 {
 	float depth_to_distance[4];    // x, y: the copy's depth to the distance along the view, y / (depth - x); z, w: 1 / its size
-	float flags[4];                // x: 1 if the water's depth is bound
+	float flags[4];                // x: 1 if the water's depth is bound; y: 1 if the big water's mirror is; z: its plane's height (m)
 } puddles_uniforms_t;
 
 static void create(puddles_t *puddles)
@@ -19,7 +19,7 @@ static void create(puddles_t *puddles)
 	SDL_zero(info);
 	// (the clouds' full screen triangle)
 	info.vertex_shader = gpu_load_shader("clouds.vert", 0, 0, 1);
-	info.fragment_shader = gpu_load_shader("puddles.frag", 8, 0, 2);
+	info.fragment_shader = gpu_load_shader("puddles.frag", 9, 0, 2);
 	info.cull = SDL_GPU_CULLMODE_NONE;
 	info.no_depth = true;
 	info.blend = GPU_BLEND_ALPHA;
@@ -53,7 +53,7 @@ void puddles_destroy(puddles_t *puddles)
 
 void puddles_draw(puddles_t *puddles, SDL_GPUTexture *color_texture, int width, int height, SDL_GPUTexture *scene_color,
 	SDL_GPUTexture *scene_depth, const scene_uniforms_t *scene, const camera_t *camera, const terrain_renderer_t *terrain_renderer,
-	SDL_GPUTexture *water_depth_texture)
+	SDL_GPUTexture *water_depth_texture, SDL_GPUTexture *mirror_texture, float mirror_level)
 {
 	SDL_GPUColorTargetInfo color;
 	SDL_GPURenderPass *pass;
@@ -77,10 +77,14 @@ void puddles_draw(puddles_t *puddles, SDL_GPUTexture *color_texture, int width, 
 	uniforms.depth_to_distance[2] = 1.0f / (float)width;
 	uniforms.depth_to_distance[3] = 1.0f / (float)height;
 	uniforms.flags[0] = water_depth_texture != NULL ? 1.0f : 0.0f;
+	// (the thin water at the big water's edge mirrors by it: only where the
+	// water's depth tells it is there)
+	uniforms.flags[1] = mirror_texture != NULL && water_depth_texture != NULL ? 1.0f : 0.0f;
+	uniforms.flags[2] = mirror_level;
 	{
 		// (the stand-ins for what is not there are never read: the scene's
 		// sky_occlusion.y, the flag above)
-		SDL_GPUTextureSamplerBinding textures[8] =
+		SDL_GPUTextureSamplerBinding textures[9] =
 		{
 			{ scene_color, gpu.linear_clamp },
 			{ scene_depth, gpu.nearest_clamp },
@@ -90,6 +94,7 @@ void puddles_draw(puddles_t *puddles, SDL_GPUTexture *color_texture, int width, 
 			{ terrain_renderer->normal_texture, gpu.linear_clamp },
 			{ terrain_renderer->surface_texture, gpu.linear_clamp },
 			{ variation, gpu.linear_repeat },
+			{ mirror_texture != NULL ? mirror_texture : scene_color, gpu.linear_clamp },
 		};
 		SDL_GPUViewport viewport = { 0.0f, 0.0f, (float)width, (float)height, 0.0f, 1.0f };
 
@@ -107,7 +112,7 @@ void puddles_draw(puddles_t *puddles, SDL_GPUTexture *color_texture, int width, 
 		SDL_PushGPUVertexUniformData(gpu.command_buffer, 0, scene, sizeof(*scene));
 		SDL_PushGPUFragmentUniformData(gpu.command_buffer, 0, scene, sizeof(*scene));
 		SDL_PushGPUFragmentUniformData(gpu.command_buffer, 1, &uniforms, sizeof(uniforms));
-		SDL_BindGPUFragmentSamplers(pass, 0, textures, 8);
+		SDL_BindGPUFragmentSamplers(pass, 0, textures, 9);
 		SDL_DrawGPUPrimitives(pass, 3, 1, 0, 0);
 		SDL_EndGPURenderPass(pass);
 	}

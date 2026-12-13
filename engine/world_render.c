@@ -1616,7 +1616,7 @@ static void render_frame(world_t *world, camera_t *camera, const world_render_op
 				{
 					puddles_draw(&world->puddles, world->scene_target.color_texture, world->scene_target.width, world->scene_target.height,
 						world->water_renderer.scene_color, world->water_renderer.scene_depth, &scene, camera, &world->renderer,
-						water_gpu_depth_texture(&world->water));
+						water_gpu_depth_texture(&world->water), world->water_renderer.mirror_texture, world->water_renderer.mirror_level);
 				}
 				// The reflections at half size: the water in passes of its own
 				if (world->lit_render.water_reflections_half_size && !no_water)
