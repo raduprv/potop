@@ -888,7 +888,7 @@ static void find_puddle_blocks(terrain_renderer_t *renderer, const terrain_t *te
 }
 
 bool terrain_renderer_wet_seen(terrain_renderer_t *renderer, const terrain_t *terrain, const water_t *water, const soil_settings_t *soil_settings,
-	const camera_t *camera, float reach_meters, int least, terrain_wet_seen_t *seen_out)
+	const camera_t *camera, float reach_meters, int least, const hiz_t *occlusion, terrain_wet_seen_t *seen_out)
 {
 	frustum_t frustum = frustum_from_matrix(camera->view_projection);
 	float x = camera->eye_position.x;
@@ -976,7 +976,10 @@ bool terrain_renderer_wet_seen(terrain_renderer_t *renderer, const terrain_t *te
 					((float)first_cell_y - 1.0f) * cell);
 				box_maximum = vec3_make(((float)last_cell_x + 1.0f) * cell, (float)highest * TERRAIN_METERS_PER_HEIGHT_UNIT + 0.1f,
 					((float)last_cell_y + 1.0f) * cell);
-				if (frustum_contains_box(&frustum, box_minimum, box_maximum))
+				// (and not behind a hill, a wood, a house: by the depth
+				// pyramid's level read back, hiz_read_hidden; NULL: not asked)
+				if (frustum_contains_box(&frustum, box_minimum, box_maximum)
+					&& (occlusion == NULL || !hiz_read_hidden(occlusion, box_minimum, box_maximum)))
 				{
 					seen_out->x = center_x;
 					seen_out->z = center_z;

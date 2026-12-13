@@ -24,6 +24,7 @@
 
 #include "camera.h"
 #include "gpu.h"
+#include "hiz.h"
 #include "materials.h"
 #include "settings.h"
 #include "shadow_map.h"
@@ -228,7 +229,7 @@ typedef struct
 } terrain_wet_seen_t;
 
 bool terrain_renderer_wet_seen(terrain_renderer_t *renderer, const terrain_t *terrain, const water_t *water, const soil_settings_t *soil_settings,
-	const camera_t *camera, float reach_meters, int least, terrain_wet_seen_t *seen_out);
+	const camera_t *camera, float reach_meters, int least, const hiz_t *occlusion, terrain_wet_seen_t *seen_out);
 
 // The material map's bases worked out where the terrain asks for it
 // (material_map_update by the renderer's rules): before every upload, and
