@@ -658,7 +658,25 @@ void main()
 			depth += flock_density(on_sheet + sun_direction.xz * (middle - base_distance), height) * FLOCK_EXTINCTION * FLOCK_SHADOW * through;
 		}
 	}
-	imageStore(shadow_image, texel, vec4(1.0 - exp(-depth)));
+	// The haze between the land and the cloud along that ray takes the
+	// shadow away as it takes the cloud away for the eye (cloud_haze: a
+	// cloud the haze hides is not drawn, the sun's disc shines where it
+	// is, and the land under it lay dark for no cloud to be seen). From
+	// land at height 0 to the layer's base, over the clouds' planet
+	float haze_depth = 0.0;
+	float haze_scale = max(fog_parameters.x, 10.0);
+	float haze_step = base_distance / 8.0;
+
+	for (int k = 0; k < 8; k++)
+	{
+		float along = (float(k) + 0.5) * haze_step;
+		float height = sqrt(CLOUD_PLANET_RADIUS * CLOUD_PLANET_RADIUS + along * along + 2.0 * CLOUD_PLANET_RADIUS * along * max(sine, 0.0))
+			- CLOUD_PLANET_RADIUS;
+
+		haze_depth += exp(-height / haze_scale);
+	}
+	haze_depth *= haze_step * fog_density;
+	imageStore(shadow_image, texel, vec4((1.0 - exp(-depth)) * exp(-haze_depth * haze_depth)));
 }
 #else
 void store(ivec2 texel, vec4 result)
