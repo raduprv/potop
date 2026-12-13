@@ -130,7 +130,7 @@ layout(std140, set = UNIFORM_SET, binding = 1) uniform grass_block
 	vec4 hiz_size;             // level 0's width and height, the level count, 1 if it is there
 	vec4 look;                 // the blades' color: the grass material's first layer, its macro repeats per meter, the variation's strength, its hue's
 	vec4 tint;                 // rgb: multiplies the ground's grass color; w: the share of dry blades
-	vec4 coarse;               // x: from how far off (m) a blade is one triangle (0: never); y: how much wider then
+	vec4 coarse;               // x: from how far off (m) a blade is one triangle (0: never); y: how much wider then; z: how much of their widening the thinned out blades keep (1 all; objects.grass_far_width); w: how much taller they grow with the distance, the power of it over the full radius (0: not; objects.grass_far_height)
 	vec4 mask_window;          // the grass mask's (grass_mask.h): its first texel x, z, texels per meter, its side (0: none)
 	vec4 density;              // the full radius (m), how many times denser nearest the eye, out to how far (m), the falloff past the full radius
 	ivec4 hiz_levels[16];      // the pyramid's levels (hiz_level_table): where each starts in hiz_depths, its width, its height
@@ -722,8 +722,15 @@ void main()
 	float distance = length(vec3(world_xz.x, y, world_xz.y) - eye.xyz);
 	// Wider far away, so the thinned out blades still cover the ground
 	// (as fast as they thin out: 1.2 at a falloff of 2, more past it)
-	float widen = min(pow(max(horizontal / density.x, 1.0), 0.6 * density.w), 16.0);
+	// (as much of that as coarse.z says: less, narrower, the ground between
+	// them; and taller with the distance, by its power coarse.w, four times
+	// at most: a blade thirty centimeters tall is a pixel or two two
+	// hundred meters off, and a meadow there showed as flat green)
+	float past_full = max(horizontal / density.x, 1.0);
+	float widen = min(pow(past_full, 0.6 * density.w * coarse.z), 16.0);
 	float width = blade.y * (0.75 + 0.5 * more.y) * widen;
+
+	height *= min(pow(past_full, coarse.w), 4.0);
 
 	// They shrink into the ground over the last fifth of the distance
 	height *= 1.0 - smoothstep(0.8 * eye.w, eye.w, distance);

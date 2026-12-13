@@ -20,7 +20,7 @@
 // fine grid shows; farther, they thin out with the square of the distance
 #define GRASS_FULL_SHARE 0.25f
 #define GRASS_FULL_MINIMUM_METERS 6.0f
-#define GRASS_FULL_MAXIMUM_METERS 20.0f
+#define GRASS_FULL_MAXIMUM_METERS 60.0f
 // The blades a frame may write at most, whatever the settings ask
 #define GRASS_MAXIMUM_BLADES (4u * 1024u * 1024u)
 // Blades bow this far (radians) in a gale
@@ -160,9 +160,10 @@ void grass_destroy(grass_t *grass)
 }
 
 // Out to where every blade of the fine grid shows
-static float full_radius_of(float distance)
+// (most: objects.grass_full_meters)
+static float full_radius_of(float distance, float most)
 {
-	return SDL_clamp(distance * GRASS_FULL_SHARE, GRASS_FULL_MINIMUM_METERS, GRASS_FULL_MAXIMUM_METERS);
+	return SDL_clamp(distance * GRASS_FULL_SHARE, GRASS_FULL_MINIMUM_METERS, SDL_clamp(most, GRASS_FULL_MINIMUM_METERS, GRASS_FULL_MAXIMUM_METERS));
 }
 
 static void dispatch(grass_t *grass, SDL_GPUCommandBuffer *command_buffer, const grass_world_t *world, grass_scatter_uniforms_t *uniforms,
@@ -243,7 +244,7 @@ void grass_prepare(grass_t *grass, const camera_t *camera, const render_settings
 	// the fine grid holds the share kept (it is 1 / near_density at most
 	// past near_meters) and each coarser ring its own share (grass_body.glsl)
 	float spacing = 1.0f / SDL_sqrtf(density * near_density);
-	float full_radius = full_radius_of(distance);
+	float full_radius = full_radius_of(distance, settings->grass_full_meters);
 	float ring_radius = full_radius / SDL_sqrtf(near_density);
 	grass_scatter_uniforms_t uniforms;
 	frustum_t frustum = frustum_from_matrix(camera->view_projection);
@@ -347,6 +348,8 @@ void grass_prepare(grass_t *grass, const camera_t *camera, const render_settings
 	uniforms.tint[3] = SDL_clamp(settings->grass_dry_share, 0.0f, 1.0f);
 	uniforms.coarse[0] = SDL_max(settings->grass_coarse_meters, 0.0f);
 	uniforms.coarse[1] = SDL_clamp(settings->grass_coarse_width, 0.5f, 3.0f);
+	uniforms.coarse[2] = SDL_clamp(settings->grass_far_width, 0.0f, 1.0f);
+	uniforms.coarse[3] = SDL_clamp(settings->grass_far_height, 0.0f, 0.6f);
 	uniforms.density[0] = full_radius;
 	uniforms.density[1] = near_density;
 	uniforms.density[2] = near_meters;

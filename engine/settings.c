@@ -371,6 +371,9 @@ static const setting_field_t setting_fields[] =
 	FIELD("objects", "grass_coarse_meters", SETTING_FLOAT, objects.grass_coarse_meters),
 	FIELD("objects", "effects_meters", SETTING_FLOAT, objects.effects_meters),
 	FIELD("objects", "grass_coarse_width", SETTING_FLOAT, objects.grass_coarse_width),
+	FIELD("objects", "grass_full_meters", SETTING_FLOAT, objects.grass_full_meters),
+	FIELD("objects", "grass_far_width", SETTING_FLOAT, objects.grass_far_width),
+	FIELD("objects", "grass_far_height", SETTING_FLOAT, objects.grass_far_height),
 	FIELD("objects", "brush_fill_seconds", SETTING_FLOAT, objects.brush_fill_seconds),
 
 	FIELD("physics", "enabled", SETTING_BOOL, physics.enabled),
@@ -678,6 +681,9 @@ void settings_set_defaults(settings_t *settings)
 	settings->objects.grass_coarse_meters = 18.0f;
 	settings->objects.effects_meters = 150.0f;
 	settings->objects.grass_coarse_width = 1.3f;
+	settings->objects.grass_full_meters = 20.0f;
+	settings->objects.grass_far_width = 1.0f;
+	settings->objects.grass_far_height = 0.0f;
 	settings->objects.brush_fill_seconds = 0.6f;
 	settings->render.render_scale = 1.0f;
 	settings->render.taa = true;
@@ -1106,6 +1112,7 @@ static bool is_cost(const char *full_key)
 	static const char *const costs[] =
 	{
 		"objects.grass_distance_meters", "objects.grass_density", "objects.grass_near_density", "objects.grass_near_meters",
+		"objects.grass_full_meters",
 		"objects.draw_distance_scale", "camera.view_distance_meters", "render.fog_mode", "render.fog_quality", "render.fireflies",
 	};
 

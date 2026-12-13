@@ -679,7 +679,7 @@ typedef struct
 	float grass_distance_meters;
 	float grass_density;
 	// Nearest the eye grass_near_density times as dense, back to
-	// grass_density by grass_near_meters; past the full disc (6 to 20 m)
+	// grass_density by grass_near_meters; past the full disc (grass_full_meters)
 	// the share kept falls with the distance to the power grass_falloff (2:
 	// as the blades widen, covering the ground alike; more: sparser far)
 	float grass_near_density;
@@ -693,6 +693,17 @@ typedef struct
 	// grass_coarse_width times as wide (cheaper: its segments are not seen)
 	float grass_coarse_meters;
 	float grass_coarse_width;
+	// The far grass: the full disc out to grass_full_meters at most (a
+	// quarter of the grass's distance, no more than this: past it the
+	// blades thin out, so a wider disc is denser far off, and costs more
+	// blades); how much of their widening the thinned out blades keep
+	// (grass_far_width: 1 all of it, covering the ground alike; less:
+	// narrower, the ground showing between them); and how much taller they
+	// grow with the distance (grass_far_height: the power of the distance
+	// over the full disc's; 0 not at all)
+	float grass_full_meters;
+	float grass_far_width;
+	float grass_far_height;
 	// The particle effects buildings carry (a forge's fire, a chimney's
 	// smoke: object_effects.h) play within this many meters of the eye (0:
 	// nowhere)
