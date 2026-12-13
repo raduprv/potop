@@ -137,8 +137,8 @@ const float MIRROR_FAR_SHARE = 1.0;
 // centimeters a second, right for their size: a broad wave runs faster, and
 // at their old pace, under 0.2 m/s, the far water, where they alone show,
 // stood still)
-const float RIPPLE_SWELL_SPEED = 0.6;
-const float RIPPLE_WAVES_SPEED = 0.4;
+const float RIPPLE_SWELL_SPEED = 0.78;
+const float RIPPLE_WAVES_SPEED = 0.52;
 
 // One layer: its slope added to slope, how much the slopes under the
 // texel read differ (their variance: the levels of detail average the
@@ -655,6 +655,19 @@ void main()
 		if (bent_clip.w <= 0.0 || bent_distance < surface_distance || any(lessThan(bent_uv, vec2(0.0))) || any(greaterThan(bent_uv, vec2(1.0))))
 		{
 			bent_uv = screen_uv;
+			bent_distance = depth_to_distance.y / (textureLod(scene_depth_texture, bent_uv, 0.0).r - depth_to_distance.x);
+		}
+		// At a low look what the copy holds behind this pixel is not what
+		// lies under the water here but what the straight look meets under
+		// it, far beyond (30 cm deep, three degrees down: six meters on):
+		// the stones of the bottom showed through far water as if it were
+		// a film. The water is as thick as that look goes through it, not
+		// as it is deep: so much more opaque (looking down, the same)
+		{
+			float low_look = 1.0 - smoothstep(0.15, 0.5, view_direction.y);
+			float thickness = mix(water_depth, max(bent_distance - surface_distance, water_depth), low_look);
+
+			blend = max(blend, (1.0 - exp(-thickness * opacity_per_meter)) * smoothstep(0.002, 0.04, water_depth));
 		}
 		color = mix(textureLod(scene_color_texture, bent_uv, 0.0).rgb, color, blend);
 		fragment_color = vec4(color, 1.0);
