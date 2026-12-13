@@ -5664,6 +5664,7 @@ static void cull_pass(objects_t *objects, pass_t pass, const frustum_t *frustum,
 		uniforms.hiz_size[2] = (float)objects->occlusion->level_count;
 		hiz_level_table(objects->occlusion, uniforms.hiz_levels);
 		uniforms.hiz_size[3] = 1.0f;
+		uniforms.debug[3] = objects->occlusion_drawn_meters;
 		uniforms.debug[0] = !objects->occlusion_shown ? 0.0f : (objects->occlusion_drawn_only ? 3.0f : (objects->occlusion_all_shown ? 2.0f : 1.0f));
 	}
 	else if (pass == PASS_MIRROR)

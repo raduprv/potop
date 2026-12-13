@@ -1380,15 +1380,26 @@ void console_run_command(console_t *console, potop_t *potop, const char *line, c
 		}
 		else
 		{
-			bool shown = !potop->world.objects.occlusion_drawn_only;
+			// ("object_boxes 120": within 120 m of the eye; 50 if not told)
+			bool shown = has_first || !potop->world.objects.occlusion_drawn_only;
+			float meters = has_first ? SDL_max((float)SDL_atof(first), 1.0f) : 50.0f;
+
+			potop->world.objects.occlusion_drawn_meters = meters;
 
 			potop->world.objects.occlusion_drawn_only = shown;
 			potop->world.objects.occlusion_shown = shown;
 			potop->world.objects.occlusion_all_shown = shown;
 			potop->world.objects.occlusion_in_world = shown;
 			potop->world.objects.occlusion_depth_shown = false;
-			SDL_Log(shown ? "object_boxes: the boxes of the objects drawn, green those the occlusion judged, blue those it did not%s"
-				: "object_boxes: off%s", shown && potop->world.objects.no_terrain_occlusion ? " (the OCCLUSION CULLING IS OFF: none to show; objects occlusion on)" : "");
+			if (shown)
+			{
+				SDL_Log("object_boxes: the boxes of the objects drawn within %.0f m, green those the occlusion judged, blue those it did not%s", meters,
+					potop->world.objects.no_terrain_occlusion ? " (the OCCLUSION CULLING IS OFF: none to show; objects occlusion on)" : "");
+			}
+			else
+			{
+				SDL_Log("object_boxes: off");
+			}
 		}
 	}
 	else if (SDL_strcmp(command, "objects_hold") == 0)
