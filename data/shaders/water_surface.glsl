@@ -120,6 +120,19 @@ float value_noise(vec2 position)
 // steepness times the tile's: spread 1): three sizes of the tile, a few
 // centimeters to a meter across, each drifting its own way and slowly
 const float RIPPLE_SLOPE_RANGE = 4.0;   // (water_renderer.c's)
+// Far from the eye the small ripples are under a pixel and gone (the tile's
+// levels of detail), and with the same swell as near the water lies flat, a
+// sheet of resin under what it mirrors. As on real water, what shows far
+// away is the swell: the two broad layers grow with the distance (from
+// RIPPLE_FAR_FROM to RIPPLE_FAR_TO, m; by these times at the far end), and
+// the big water's mirror, which near follows a share of the ripples' bend
+// (SSR_RIPPLE_SHARE: all of it breaks it into stripes at the eye's feet),
+// follows more of it (MIRROR_FAR_SHARE at the far end)
+const float RIPPLE_FAR_FROM = 15.0;
+const float RIPPLE_FAR_TO = 120.0;
+const float RIPPLE_FAR_SWELL = 1.6;     // the broadest layer (46 m)
+const float RIPPLE_FAR_WAVES = 1.3;     // the next (11 m)
+const float MIRROR_FAR_SHARE = 1.0;
 
 // One layer: its slope added to slope, how much the slopes under the
 // texel read differ (their variance: the levels of detail average the
@@ -152,20 +165,21 @@ void ripple_layer(vec2 position, vec2 across_x, vec2 across_y, vec2 size, vec2 w
 // then the ripples, stretched a little (a few meters down to 3 cm); the
 // ripples stronger and weaker from place to place (a slow noise), so no
 // stretch of water is the same pattern over and over
-vec3 ripple_slope(vec2 position, vec2 across_x, vec2 across_y)
+// (afar: 0 near the eye, 1 far from it, above)
+vec3 ripple_slope(vec2 position, vec2 across_x, vec2 across_y, float afar)
 {
 	vec2 slope = vec2(0.0);
 	float variance = 0.0;
 	float patches = 0.55 + 0.9 * value_noise(position * 0.035 + vec2(time_seconds * 0.004, 0.0));
 
-	ripple_layer(position, across_x, across_y, vec2(46.0, 17.0), vec2(0.94, 0.342), vec2(0.61, 0.27) + time_seconds * vec2(0.004, 0.0015), 0.45,
-		slope, variance);
+	ripple_layer(position, across_x, across_y, vec2(46.0, 17.0), vec2(0.94, 0.342), vec2(0.61, 0.27) + time_seconds * vec2(0.004, 0.0015),
+		0.45 * mix(1.0, RIPPLE_FAR_SWELL, afar), slope, variance);
 	{
 		vec2 small_slope = vec2(0.0);
 		float small_variance = 0.0;
 
-		ripple_layer(position, across_x, across_y, vec2(11.0, 6.5), vec2(1.0, 0.0), time_seconds * vec2(0.012, 0.005), 0.5, small_slope,
-			small_variance);
+		ripple_layer(position, across_x, across_y, vec2(11.0, 6.5), vec2(1.0, 0.0), time_seconds * vec2(0.012, 0.005),
+			0.5 * mix(1.0, RIPPLE_FAR_WAVES, afar), small_slope, small_variance);
 		ripple_layer(position, across_x, across_y, vec2(3.8, 2.6), vec2(-0.5, 0.866), vec2(0.37, 0.71) + time_seconds * vec2(-0.02, 0.03), 0.35,
 			small_slope, small_variance);
 		ripple_layer(position, across_x, across_y, vec2(1.3, 1.0), vec2(-0.643, -0.766), vec2(0.83, 0.19) + time_seconds * vec2(0.036, -0.064),
@@ -214,23 +228,23 @@ flow_phases flow_phases_at(vec2 velocity)
 	return phases;
 }
 
-vec3 flowing_ripple_slope(vec2 position, flow_phases phases)
+vec3 flowing_ripple_slope(vec2 position, flow_phases phases, float afar)
 {
 	vec2 across_x = dFdx(position);
 	vec2 across_y = dFdy(position);
 
 	if (phases.running <= 0.0)
 	{
-		return ripple_slope(position, across_x, across_y);
+		return ripple_slope(position, across_x, across_y, afar);
 	}
-	vec3 carried = mix(ripple_slope(position - phases.offset_b, across_x, across_y), ripple_slope(position - phases.offset_a, across_x, across_y),
-		phases.weight_a);
+	vec3 carried = mix(ripple_slope(position - phases.offset_b, across_x, across_y, afar),
+		ripple_slope(position - phases.offset_a, across_x, across_y, afar), phases.weight_a);
 
 	if (phases.running >= 1.0)
 	{
 		return carried;
 	}
-	return mix(ripple_slope(position, across_x, across_y), carried, phases.running);
+	return mix(ripple_slope(position, across_x, across_y, afar), carried, phases.running);
 }
 
 // See terrain.frag
@@ -397,7 +411,8 @@ void main()
 	float current = length(flow_velocity);
 	float ripple_strength = 0.18 * ice_parameters.y * (1.0 + min(current, 2.0) * 0.8) * min(water_depth * 4.0, 1.0)
 		* (1.0 - smoothstep(300.0, 1200.0, view_distance));
-	vec3 ripple = flowing_ripple_slope(world_position.xz, phases);
+	float ripple_afar = smoothstep(RIPPLE_FAR_FROM, RIPPLE_FAR_TO, view_distance);
+	vec3 ripple = flowing_ripple_slope(world_position.xz, phases, ripple_afar);
 	vec3 normal = normalize(normalize(surface_normal) + vec3(-ripple.x, 0.0, -ripple.y) * ripple_strength);
 	// How much the normal varies under this pixel: the ripples' own (the
 	// tile's levels of detail) and the change from pixel to pixel (the
@@ -490,7 +505,7 @@ void main()
 
 	if (mirror_share > 0.0)
 	{
-		vec3 calm_normal = normalize(mix(normalize(surface_normal), normal, SSR_RIPPLE_SHARE));
+		vec3 calm_normal = normalize(mix(normalize(surface_normal), normal, mix(SSR_RIPPLE_SHARE, MIRROR_FAR_SHARE, ripple_afar)));
 		vec3 bent = reflect(-view_direction, calm_normal);
 		vec3 level = reflect(-view_direction, vec3(0.0, 1.0, 0.0));
 
