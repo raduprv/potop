@@ -255,6 +255,58 @@ bool own_box_in_view(uint model, vec4 placement, vec4 rotation)
 		{
 			return false;
 		}
+		// What is left of telling two such shapes apart: a plane along
+		// one of the box's sides and one of the view's edges (its four from
+		// the eye, the two ways of its far end) with all of the box on one
+		// side of it and all of the view on the other. A box beside the eye
+		// and askew to the view is outside none of the planes above, and
+		// the view, twenty kilometers long, outside none of its faces.
+		// (From the eye: the numbers small)
+		vec3 axes[3] = vec3[3](vec3(1.0, 0.0, 0.0) + 2.0 * cross(rotation.xyz, cross(rotation.xyz, vec3(1.0, 0.0, 0.0)) + rotation.w * vec3(1.0, 0.0, 0.0)),
+			vec3(0.0, 1.0, 0.0) + 2.0 * cross(rotation.xyz, cross(rotation.xyz, vec3(0.0, 1.0, 0.0)) + rotation.w * vec3(0.0, 1.0, 0.0)),
+			vec3(0.0, 0.0, 1.0) + 2.0 * cross(rotation.xyz, cross(rotation.xyz, vec3(0.0, 0.0, 1.0)) + rotation.w * vec3(0.0, 0.0, 1.0)));
+		vec3 half_size = 0.5 * (most - least) * placement.w;
+		vec3 middle = 0.5 * (corners[0] + corners[7]) - eye.xyz;
+		vec3 far_corners[4];
+		vec3 edges[6];
+
+		for (int point = 0; point < 4; point++)
+		{
+			far_corners[point] = view_corners[point].xyz - eye.xyz;
+			edges[point] = normalize(far_corners[point]);
+		}
+		edges[4] = normalize(far_corners[1] - far_corners[0]);
+		edges[5] = normalize(far_corners[2] - far_corners[0]);
+		for (int axis = 0; axis < 3; axis++)
+		{
+			for (int edge = 0; edge < 6; edge++)
+			{
+				vec3 across_both = cross(axes[axis], edges[edge]);
+
+				// (the two along each other: no plane of theirs)
+				if (dot(across_both, across_both) < 1e-6)
+				{
+					continue;
+				}
+				float reach = dot(half_size, abs(vec3(dot(across_both, axes[0]), dot(across_both, axes[1]), dot(across_both, axes[2]))));
+				float at = dot(across_both, middle);
+				// (the eye itself at 0)
+				float view_least = 0.0;
+				float view_most = 0.0;
+
+				for (int point = 0; point < 4; point++)
+				{
+					float along = dot(across_both, far_corners[point]);
+
+					view_least = min(view_least, along);
+					view_most = max(view_most, along);
+				}
+				if (view_least > at + reach || view_most < at - reach)
+				{
+					return false;
+				}
+			}
+		}
 	}
 	return true;
 }
