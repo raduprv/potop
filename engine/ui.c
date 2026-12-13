@@ -1600,7 +1600,7 @@ static const ui_setting_t ui_settings[] = {
 	{ TAB_GROUND, "render", "detail_fade_end_meters", "Detail to", 20, 2000, 10, EFFECT_LIVE, "%.0f m", NULL, NULL },
 	HEADING(TAB_GROUND, "Textures"),
 	{ TAB_GROUND, "render", "texture_size", "Texture size", 0, 0, 0, EFFECT_RENDER, NULL, "256|512|1024|2048", NULL },
-	{ TAB_GROUND, "render", "anisotropy", "Anisotropy", 1, 16, 1, EFFECT_RENDER, "%.0f", NULL, "Sharpness of the objects' textures seen at a slant (a roof's tiles; the ground's are not filtered so: it does not show there and costs much)" },
+	{ TAB_GROUND, "render", "anisotropy", "Anisotropy", 1, 16, 1, EFFECT_RENDER, "%.0f", NULL, "Sharpness of the textures seen at a slant (the bare ground, a roof's tiles); on the ground 4 costs near a tenth of the frame rate" },
 	HEADING(TAB_GROUND, "Material map"),
 	{ TAB_GROUND, "render", "material_map", "Material map", 0, 0, 0, EFFECT_LIVE, NULL, NULL,
 		"The ground shows the material map: the materials worked out once, the covers under the trees, the snow and the petals (off: worked out per pixel, as before)" },

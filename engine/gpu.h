@@ -125,7 +125,7 @@ typedef struct
 
 	// Samplers everyone uses
 	SDL_GPUSampler *linear_repeat;      // trilinear, anisotropic (textures of things)
-	SDL_GPUSampler *linear_repeat_plain; // trilinear, not anisotropic (the ground's: it does not show there, and costs a tenth of a frame)
+	SDL_GPUSampler *linear_repeat_plain; // trilinear, not anisotropic (the ground's broad maps: variation, cloud shadows)
 	SDL_GPUSampler *linear_clamp;
 	SDL_GPUSampler *nearest_clamp;      // exact texels (maps of the world, integer textures)
 	SDL_GPUSampler *shadow_compare;     // depth comparison, 2x2 filtered

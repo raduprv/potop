@@ -1469,8 +1469,10 @@ static void render_frame(world_t *world, camera_t *camera, const world_render_op
 						world->renderer.materials.variation_texture, (float)world->elapsed_seconds);
 					if (!skipped(world, WORLD_SKIP_TERRAIN))
 					{
+						world->renderer.plain_textures = true;
 						terrain_renderer_draw(&world->renderer, mirror_pass, &world->terrain, &mirror_camera, &world->lit_render, &no_brush,
 							&world->shadow, &world->near_shadow);
+						world->renderer.plain_textures = false;
 					}
 					render_target_end(&world->water_mirror.target, mirror_pass);
 					world->water_renderer.mirror_texture = world->water_mirror.target.color_texture;

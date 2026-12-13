@@ -197,6 +197,7 @@ typedef struct
 	// mirror's draw; terrain_body.glsl's mirror_grass, mirror_grass_dry)
 	float mirror_grass[4];
 	float mirror_grass_dry[4];
+	bool plain_textures;       // set around a draw that needs no anisotropic filter (the water's mirror)
 	uint8_t *chunk_puddle_state;
 	// A baked map's whole terrain at once (a load): its normals made from
 	// the heights on the GPU (terrain_normals.comp)

@@ -2128,17 +2128,17 @@ void terrain_renderer_draw(terrain_renderer_t *renderer, SDL_GPURenderPass *pass
 	SDL_GPUBufferBinding index_binding = { renderer->index_buffer, 0 };
 	SDL_GPUTextureSamplerBinding height_binding = { renderer->height_texture, gpu.nearest_clamp };
 	SDL_GPUTexture *cloud_shadows = clouds_shadow_texture();
+	SDL_GPUSampler *materials_sampler = renderer->plain_textures ? gpu.linear_repeat_plain : gpu.linear_repeat;
 	SDL_GPUTextureSamplerBinding fragment_textures[14] =
 	{
-		// (the ground's textures without the anisotropic filter: looked at
-		// along the ground it took the most reads there are, under the
-		// water too, a tenth of the frame by a lake, and does not show on
-		// earth, grass and rock as it does on a roof's tiles)
+		// (the materials by the anisotropic filter: bare ground looked at along
+		// itself is a smear without it, three meters away already; not in the
+		// water's mirror; the broad maps never)
 		{ materials->variation_texture, gpu.linear_repeat_plain },
 		{ renderer->soil_weight_texture, gpu.linear_clamp },
 		{ renderer->normal_texture, gpu.linear_clamp },
-		{ materials->color_height_array, gpu.linear_repeat_plain },
-		{ materials->normal_array, gpu.linear_repeat_plain },
+		{ materials->color_height_array, materials_sampler },
+		{ materials->normal_array, materials_sampler },
 		{ renderer->surface_texture, gpu.linear_clamp },
 		{ renderer->tile_texture != NULL ? renderer->tile_texture : renderer->empty_integer_texture, gpu.nearest_clamp },
 		{ renderer->navigation_texture != NULL ? renderer->navigation_texture : renderer->empty_integer_texture, gpu.nearest_clamp },
