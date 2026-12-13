@@ -352,6 +352,42 @@ Still to do, in the order agreed:
   shadow buffers, impostor baking, the editors' previews): one job, done
   and measured on a phone. 8 bit normals may band on buildings.
 
+## Rendering cost (Dec 2026: open after the culling, mirror and terrain passes)
+
+Measured with gpu_costs at two fixed views (a lake, 7 to 7.7 ms a frame; a
+house in grass, 3.5 ms), 2560 x 1440. The cost follows the pixels under
+expensive shaders, not what is in the scene: water, bare ground, leaves.
+
+- The ground by a lake is still about 1.4 ms (0.2 at the house). Not told
+  apart yet: its shadows (try terrain_shadow_quick and the penumbra's quick
+  one: 8 to 20 reads a pixel near the eye), the rock's path (the sides'
+  projections, relief, weathering: 60 to 90 reads a pixel) and the lake's
+  bed, which is shaded whole under its water.
+- The lake's bed under deep water: a plain path for it. The ground's shader
+  knows there is water over it (surface.a) but not how deep; the cull reads
+  the water's depth for the objects already (objects.underwater_hide_meters).
+- The ambient occlusion: 0.7 ms in any scene, the largest part at the house.
+- The objects in the water's mirror (houses, stones, fences) are still drawn
+  by their whole shader (prop_body.glsl, object.frag); the ground and the
+  plants are drawn plainly there. Read the shader first.
+- The material map's lookup is moved about by four noises a pixel
+  (soil_warped_position, shared with the grass): two would do, the borders
+  between materials a little smoother. The CPU's copy in material_map.c is
+  the bake's own and need not follow.
+- Two materials or more about a pixel: three noises each for the jitter and
+  the patches; one could be shared.
+- No lamps and no decals in the water's mirror: they are found by the
+  screen's tiles, which are not the mirror's. Lamps mirrored at night want
+  another way to find them.
+- The scene's copy is made whenever water is in view, even with the
+  refraction 0, the mirror on and nothing to march (nobody reads it then).
+- A benchmark command: a list of saved views visited in turn, a table of
+  milliseconds a view; gpu_costs from memory at slightly different angles
+  cannot be compared.
+- Not run by anyone but Radu: every change of Dec 12 and 13 (the frustum's
+  exact test, the boxes' shrink, the water's occlusion, the mirror at a
+  third, the far water's swell) was compiled and validated only.
+
 ## Performance notes
 
 - GPU times per pass go up when the simulation keeps the frame CPU bound:
