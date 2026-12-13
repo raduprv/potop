@@ -7945,7 +7945,8 @@ void objects_draw_occlusion_debug(objects_t *objects, SDL_GPURenderPass *pass, f
 		SDL_BindGPUGraphicsPipeline(pass, objects->occlusion_boxes_pipeline);
 		SDL_BindGPUVertexStorageBuffers(pass, 0, &objects->occlusion_debug_buffer, 1);
 		SDL_PushGPUVertexUniformData(gpu.command_buffer, 1, limits, sizeof(limits));
-		SDL_DrawGPUPrimitives(pass, 24, OCCLUSION_DEBUG_RECORDS, 0, 0);
+		// (a box's twelve edges and the line from its object's origin)
+		SDL_DrawGPUPrimitives(pass, 26, OCCLUSION_DEBUG_RECORDS, 0, 0);
 		return;
 	}
 	buffers[0] = objects->occlusion_debug_buffer;
