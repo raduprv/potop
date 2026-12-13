@@ -342,7 +342,9 @@ static void follow_far_shadow_square(world_t *world, const camera_t *camera)
 
 // The big water's mirror is drawn at this share of the scene's size (the
 // ripples bend it anyway)
-#define WATER_MIRROR_SCALE 0.5f
+// (a third: the ripples crumple what it shows, and nobody tells it from
+// half; the objects in it take their levels of detail by it too)
+#define WATER_MIRROR_SCALE (1.0f / 3.0f)
 // Deep water this far from the eye still gives the mirror its plane
 #define WATER_MIRROR_REACH_METERS 400.0f
 // The puddles' pass mirrors in water (and wet ground) this far from the eye
