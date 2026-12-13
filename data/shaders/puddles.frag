@@ -38,7 +38,7 @@ layout(location = 0) out vec4 fragment_color;
 
 // Farther than this nothing is looked for (the march's reach, a puddle's
 // pixels too few)
-const float PUDDLE_REACH = 200.0;
+const float PUDDLE_REACH = 50.0;
 
 // The ground's height between the cells (R32F is not filtered everywhere):
 // the four round it in one gather (as grass_body.glsl)

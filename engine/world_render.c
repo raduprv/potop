@@ -346,7 +346,7 @@ static void follow_far_shadow_square(world_t *world, const camera_t *camera)
 // Deep water this far from the eye still gives the mirror its plane
 #define WATER_MIRROR_REACH_METERS 400.0f
 // The puddles' pass mirrors in water (and wet ground) this far from the eye
-#define PUDDLE_WATER_METERS 200.0f
+#define PUDDLE_WATER_METERS 50.0f
 
 // Whether a part of the picture is left out (world.h's render_skip)
 static bool skipped(const world_t *world, int part)
@@ -1563,7 +1563,7 @@ static void render_frame(world_t *world, camera_t *camera, const world_render_op
 			bool no_water = world->water_hidden || skipped(world, WORLD_SKIP_WATER);
 			// (and only where one may lie: wet from the rain, or in the view
 			// and within the puddles' reach of the eye (puddles.frag's
-			// PUDDLE_REACH, 200 m: a pond behind the eye does not count)
+			// PUDDLE_REACH, 50 m: a pond behind the eye does not count)
 			// ground wet enough for one (puddles.glsl: over a twentieth, of
 			// eight tenths of the surface's wetness: 16 of its byte's 255) or
 			// water on it; on dry land far from any, the pass over the whole
