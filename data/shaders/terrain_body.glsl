@@ -663,7 +663,9 @@ void main()
 	vec3 normal = normalize(vec3(encoded_normals.x, sqrt(max(1.0 - dot(encoded_normals.xy, encoded_normals.xy), 0.0)), encoded_normals.y));
 	vec3 smooth_normal = normalize(vec3(encoded_normals.z, sqrt(max(1.0 - dot(encoded_normals.zw, encoded_normals.zw), 0.0)), encoded_normals.w));
 	vec2 grid_position = world_position.xz / cell_size;
+#ifndef MATERIAL_MAP
 	vec4 soil = soil_weights(grid_position);
+#endif
 	float slope = 1.0 - smooth_normal.y;                // 0 flat .. 1 vertical
 	vec2 sun_horizontal = normalize(sun_direction.xz + vec2(1e-5));
 	// Positive on slopes facing the sun, negative on shady ones; grows with
@@ -671,12 +673,18 @@ void main()
 	float sun_facing = dot(smooth_normal.xz, sun_horizontal);
 	float detail_noise = value_noise(world_position.xz * 0.11);
 	float broad_noise = value_noise(world_position.xz * 0.013);
+#ifndef MATERIAL_MAP
 	// A rock face's relief here (gullies hold snow longer)
 	float relief_height = soil.w > 0.01 || slope > 0.3 ? rock_relief_height(world_position, normal) : 0.5;
 	float weights[MATERIAL_COUNT];
+#endif
 
 	if (debug_view == 1)
 	{
+#ifdef MATERIAL_MAP
+		// (the soils decide nothing here but this view: read for it alone)
+		vec4 soil = soil_weights(grid_position);
+#endif
 		vec3 lit = debug_soil_color(soil) * (0.35 + 0.65 * max(dot(normal, sun_direction), 0.0));
 
 		fragment_color = vec4(lit, 1.0);
@@ -690,11 +698,39 @@ void main()
 	float slot_weights[MATERIAL_SLOTS];
 
 	terrain_map_slots(material_map_texture, grid_position, float(map_size), slot_ids, slot_weights);
+	// A rock face's relief here (gullies hold snow longer): read where
+	// there is rock about (the map's cells, the bedrock laid bare) or the
+	// ground is steep. (The soils' weights told that once: five reads, four
+	// of them noise, for this alone)
+	bool rock_about = surface.b > 0.01 || slope > 0.3;
+
+	[[unroll]] for (int k = 0; k < 4; k++)
+	{
+		rock_about = rock_about || (slot_ids[k] == MATERIAL_ROCK && slot_weights[k] > 0.0);
+	}
+	float relief_height = rock_about ? rock_relief_height(world_position, normal) : 0.5;
+
 	terrain_slot_layer(slot_ids, slot_weights, 4, surface.b);
 	terrain_slot_layer(slot_ids, slot_weights, 5, clamp(surface.r * (0.8 + 0.6 * detail_noise), 0.0, 1.0));
 	terrain_slot_layer(slot_ids, slot_weights, 6, terrain_snow_line_amount(world_position, slope, sun_facing, broad_noise, relief_height,
 		vec3(snow_height_fraction, snow_aspect_shift, max_height)));
-	terrain_slots_jitter(slot_ids, slot_weights, world_position.xz);
+	// One material alone here (most of the ground): it is all that shows,
+	// whatever its borders' noises say: none of them read (three a material)
+	int materials_here = 0;
+	int only_material = -1;
+
+	[[unroll]] for (int k = 0; k < MATERIAL_SLOTS; k++)
+	{
+		if (slot_weights[k] > 0.001)
+		{
+			materials_here++;
+			only_material = slot_ids[k];
+		}
+	}
+	if (materials_here > 1)
+	{
+		terrain_slots_jitter(slot_ids, slot_weights, world_position.xz);
+	}
 #else
 	terrain_material_weights(world_position, soil, surface, slope, sun_facing, detail_noise, broad_noise, variation_large, variation_small,
 		relief_height, slope_ranges, vec3(snow_height_fraction, snow_aspect_shift, max_height), weights);
@@ -759,7 +795,15 @@ void main()
 	float pixel_meters = max(length(position_ddx), length(position_ddy));
 
 #ifdef MATERIAL_MAP
-	terrain_slot_patches(slot_ids, slot_weights, world_position.xz, pixel_meters, material_patches, chosen, contributions);
+	if (materials_here == 1)
+	{
+		chosen = int[3](only_material, -1, -1);
+		contributions = float[3](1.0, 0.0, 0.0);
+	}
+	else
+	{
+		terrain_slot_patches(slot_ids, slot_weights, world_position.xz, pixel_meters, material_patches, chosen, contributions);
+	}
 #else
 	terrain_material_patches(weights, world_position.xz, pixel_meters, material_patches, chosen, contributions);
 #endif
@@ -779,8 +823,16 @@ void main()
 	// How far a soaked material shows its wet texture: under water at once,
 	// else as it soaks (clay soaks slowly), in patches as it dries (its
 	// edges first)
-	float wet_show = max(surface.a, smoothstep(0.35, 0.7, surface.g + (value_noise(world_position.xz * 0.6) - 0.5) * 0.25
-		+ (detail_noise - 0.5) * 0.15));
+	// (its noise read only where it can tell: not under water, not on
+	// ground too dry or too wet for it to matter)
+	float wet_level = surface.g + (detail_noise - 0.5) * 0.15;
+	float wet_show = surface.a;
+
+	if (surface.a < 0.999 && wet_level > 0.225)
+	{
+		wet_show = max(surface.a, smoothstep(0.35, 0.7, wet_level
+			+ (wet_level < 0.825 ? (value_noise(world_position.xz * 0.6) - 0.5) * 0.25 : 0.0)));
+	}
 
 	for (int k = 0; k < 3; k++)
 	{
@@ -919,7 +971,9 @@ void main()
 	// soft
 	if (grass_green.w > 0.5)
 	{
-		float puddle = puddle_amount(world_position.xz, surface, sky_raw);
+		// (under the simulation's water it is one whole, whatever the
+		// ground says: its seven reads not made)
+		float puddle = surface.a >= 0.999 ? 1.0 : puddle_amount(world_position.xz, surface, sky_raw);
 
 		if (puddle > 0.0)
 		{
