@@ -123,7 +123,16 @@ const float RIPPLE_SLOPE_RANGE = 4.0;   // (water_renderer.c's)
 // How much of the slopes a pixel no longer shows (their spread under it)
 // scatters the big water's mirror, as grain (0: none, the far water a
 // clean sheet)
-const float MIRROR_GRAIN = 1.0;
+const float MIRROR_GRAIN = 0.3;
+
+// Four numbers 0..1 by chance for a place on the screen, no pattern to them
+vec4 screen_chance(vec2 place)
+{
+	vec4 folded = fract(vec4(place.xyxy) * vec4(0.1031, 0.1030, 0.0973, 0.1099));
+
+	folded += dot(folded, folded.wzxy + 33.33);
+	return fract((folded.xxyz + folded.yzzw) * folded.zywx);
+}
 
 // One layer: its slope added to slope, how much the slopes under the
 // texel read differ (their variance: the levels of detail average the
@@ -500,11 +509,14 @@ void main()
 		// the mirror would lie flat and clean, a sheet of resin) still
 		// scatter what it mirrors: the normal turned by a slope drawn by
 		// chance, as wide as the slopes under the pixel differ (their
-		// variance), another at every pixel and every frame. Grain, as the
-		// march's; none where the ripples themselves show
+		// variance), another at every pixel and every frame. Grain; little
+		// where the ripples themselves show
 		{
-			vec2 chance = vec2(fract(52.9829189 * fract(dot(gl_FragCoord.xy, vec2(0.06711056, 0.00583715))) + time_seconds * 0.618034),
-				fract(52.9829189 * fract(dot(gl_FragCoord.yx + 17.0, vec2(0.06711056, 0.00583715))) + time_seconds * 0.754878)) * 2.0 - 1.0;
+			// (white noise, two numbers twice: summed, most of them small.
+			// A pattern of dots laid over the screen, as the march's start
+			// is jittered by, showed here as a grid)
+			vec4 dice = screen_chance(gl_FragCoord.xy + fract(time_seconds * vec2(7.31, 5.17)) * vec2(1931.0, 2473.0));
+			vec2 chance = dice.xy + dice.zw - 1.0;
 			vec2 unseen = chance * sqrt(max(ripple.z, 0.0)) * ripple_strength * MIRROR_GRAIN;
 
 			calm_normal = normalize(calm_normal + vec3(-unseen.x, 0.0, -unseen.y));
