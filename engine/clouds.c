@@ -18,6 +18,8 @@
 // Clouds are marched no farther than this (by then the haze has them; the
 // layer's top reaches the horizon about 35 km away, see CLOUD_PLANET_RADIUS)
 #define MAXIMUM_DISTANCE_METERS 80000.0f
+// The planet the clouds' layer is curved over (common.glsl, CLOUD_PLANET_RADIUS)
+#define CLOUD_PLANET_RADIUS_METERS 200000.0f
 // The dome's format, and its size (texels a side) when render.cloud_dome_size
 // is 0: about this many times the screen's height (2048 at 1440 pixels,
 // about 0.07 degrees a texel under the clouds: two pixels)
@@ -758,9 +760,17 @@ float clouds_sun_through(const clouds_t *clouds, const float cloud_parameters[4]
 	{
 		return 1.0f;
 	}
-	// (as cloud_light, terrain.frag: up to the clouds' base towards the sun,
-	// the wind's shift off; the map over 25 km, repeating)
-	climb = SDL_max(cloud_motion[2] - position[1], 0.0f) / SDL_max(towards_sun[1], 0.05f);
+	// (as cloud_light, clouds.glsl: up to the clouds' base towards the sun
+	// over the clouds' planet, cloud_ray_distance in common.glsl; the wind's
+	// shift off; the map over 25 km, repeating)
+	{
+		float radius = CLOUD_PLANET_RADIUS_METERS + position[1];
+		float rise = SDL_max(cloud_motion[2] - position[1], 0.0f);
+		float across = rise * (2.0f * radius + rise);
+		float down = radius * SDL_max(towards_sun[1], 0.0f);
+
+		climb = across / (down + SDL_sqrtf(down * down + across));
+	}
 	on_sheet_x = position[0] + towards_sun[0] * climb - cloud_motion[0];
 	on_sheet_z = position[2] + towards_sun[2] * climb - cloud_motion[1];
 	texel_x = (int)SDL_floorf(on_sheet_x / CLOUD_WEATHER_METERS * (float)SHADOW_MAP_SIZE);

@@ -30,6 +30,22 @@
 // and leave a clear band above the horizon)
 #define CLOUD_PLANET_RADIUS 200000.0
 
+// How far along a ray that leaves a point ground_height meters up, rising
+// at the sine of its slope (0 level), the ray is height meters up over that
+// planet (meters; 0 if the point is that high already): where the sun's ray
+// through a point of the land meets the clouds. Over flat ground that is
+// the rise over the sine, which runs off to nothing as the sun sets; here
+// the layer comes down to meet the ray, as it does for the eye
+float cloud_ray_distance(float ground_height, float height, float sine)
+{
+	float radius = CLOUD_PLANET_RADIUS + ground_height;
+	float rise = max(height - ground_height, 0.0);
+	float across = rise * (2.0 * radius + rise);
+	float down = radius * max(sine, 0.0);
+
+	return across / (down + sqrt(down * down + across));
+}
+
 // How much of a cut out leaf picture's texel is thin green tissue (lets the
 // sun through), not wood (a twig picture's stem, its bark: opaque): its
 // green over its red and blue, of its green (linear color). The conifers'

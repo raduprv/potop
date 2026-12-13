@@ -64,19 +64,6 @@ layout(location = 0) out vec4 fragment_color;
 // cells' neighbors bleed in
 #define IMPOSTOR_MAXIMUM_LOD 3.0
 
-float cloud_light(vec3 position, vec3 towards_sun)
-{
-	if (cloud_parameters.z <= 0.0)
-	{
-		return 1.0;
-	}
-	float climb = max(cloud_motion.z - position.y, 0.0) / max(towards_sun.y, 0.05);
-	vec2 on_sheet = position.xz + towards_sun.xz * climb - cloud_motion.xy;
-	float cloud = cloud_shade(on_sheet);
-
-	return 1.0 - cloud * cloud_parameters.z;
-}
-
 vec3 surroundings(vec3 direction)
 {
 	vec3 ground_bounce = ground_bounce_color(1.0);

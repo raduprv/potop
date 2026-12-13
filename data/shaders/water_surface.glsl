@@ -257,20 +257,6 @@ vec3 flowing_ripple_slope(vec2 position, flow_phases phases, float afar)
 	return mix(ripple_slope(position, across_x, across_y, afar), carried, phases.running);
 }
 
-// See terrain.frag
-float cloud_light(vec3 position, vec3 towards_sun)
-{
-	if (cloud_parameters.z <= 0.0)
-	{
-		return 1.0;
-	}
-	float climb = max(cloud_motion.z - position.y, 0.0) / max(towards_sun.y, 0.05);
-	vec2 on_sheet = position.xz + towards_sun.xz * climb - cloud_motion.xy;
-	float cloud = cloud_shade(on_sheet);
-
-	return 1.0 - cloud * cloud_parameters.z;
-}
-
 // ---------------------------------------------------------------------------
 // Reflections
 

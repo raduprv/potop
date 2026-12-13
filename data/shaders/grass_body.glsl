@@ -488,19 +488,6 @@ vec3 blade_color(vec3 root, vec4 surface)
 	return color;
 }
 
-// How much of the sun the clouds over a point leave it (as object.frag's)
-float cloud_light(vec3 position, vec3 towards_sun)
-{
-	if (cloud_parameters.z <= 0.0)
-	{
-		return 1.0;
-	}
-	float climb = max(cloud_motion.z - position.y, 0.0) / max(towards_sun.y, 0.05);
-	vec2 on_sheet = position.xz + towards_sun.xz * climb - cloud_motion.xy;
-
-	return 1.0 - cloud_shade(on_sheet) * cloud_parameters.z;
-}
-
 // Light (rgb, 0 and up) into four bytes: three and a shared exponent
 uint pack_shared_exponent(vec3 light)
 {

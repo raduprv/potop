@@ -53,4 +53,21 @@ float cloud_shade(vec2 on_sheet)
 	}
 	return cloud_cover(on_sheet, 0.0);
 }
+
+// Fraction of sunlight getting through the moving clouds. The point is
+// traced towards the sun up to the clouds' base (cloud_motion.z meters, over
+// the planet the clouds are drawn on: cloud_ray_distance), so cloud shadows
+// land where they really would on slopes instead of straight below the
+// cloud, and with a low sun under the clouds that are seen to hide it
+float cloud_light(vec3 position, vec3 towards_sun)
+{
+	if (cloud_parameters.z <= 0.0)
+	{
+		return 1.0;
+	}
+	float climb = cloud_ray_distance(position.y, cloud_motion.z, towards_sun.y);
+	vec2 on_sheet = position.xz + towards_sun.xz * climb - cloud_motion.xy;
+
+	return 1.0 - cloud_shade(on_sheet) * cloud_parameters.z;
+}
 #endif

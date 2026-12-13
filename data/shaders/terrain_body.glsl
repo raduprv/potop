@@ -132,23 +132,6 @@ vec4 soil_weights(vec2 grid_position)
 	return weights / max(weights.x + weights.y + weights.z + weights.w, 1e-3);
 }
 
-// Fraction of sunlight getting through the moving clouds. The cloud layer
-// is a flat sheet at cloud_motion.z meters; the point is traced towards the
-// sun up to that sheet, so cloud shadows land where they really would on
-// slopes instead of straight below the cloud.
-float cloud_light(vec3 position, vec3 towards_sun)
-{
-	if (cloud_parameters.z <= 0.0)
-	{
-		return 1.0;
-	}
-	float climb = max(cloud_motion.z - position.y, 0.0) / max(towards_sun.y, 0.05);
-	vec2 on_sheet = position.xz + towards_sun.xz * climb - cloud_motion.xy;
-	float cloud = cloud_shade(on_sheet);
-
-	return 1.0 - cloud * cloud_parameters.z;
-}
-
 // ---------------------------------------------------------------------------
 // Material sampling with variants and triplanar projection.
 
