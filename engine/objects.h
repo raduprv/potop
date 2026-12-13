@@ -451,6 +451,18 @@ typedef struct
 	float prop_lod_pixels;             // objects.prop_lod_pixels
 	float cull_shrink;                 // objects.cull_shrink
 	float occlusion_shrink;            // objects.occlusion_shrink
+	// What lies wholly under the water is not drawn farther than this from
+	// the eye (m; objects.underwater_hide_meters; 0: all is): the cull asks
+	// the ground's heights and the water on it (the terrain renderer's
+	// R32F, the water's RG32F; the world gives them before objects_prepare,
+	// with whether the eye is under the water) and, for the mirror's pass,
+	// its plane's height (before objects_prepare_mirror)
+	float underwater_hide_meters;
+	SDL_GPUTexture *ground_height_texture;
+	SDL_GPUTexture *ground_water_texture;
+	SDL_GPUTexture *no_water_texture;  // (1 x 1, bound in their stead)
+	bool eye_under_water;
+	float mirror_plane_height;
 	bool gpu_tables_ready;             // types, models and draws are up
 	// Slots: the instance in each (-1: free), the free ones, the changed ones
 	int *slot_instance;

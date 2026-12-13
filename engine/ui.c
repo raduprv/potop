@@ -1706,6 +1706,8 @@ static const ui_setting_t ui_settings[] = {
 		"An object is drawn when its box, made this much smaller (a share of its size), is in view: one with only a twig's tip at the screen's edge is left out (0: the whole box; higher: fewer drawn, and they come into view already a little inside the screen)" },
 	{ TAB_OBJECTS, "objects", "occlusion_shrink", "Occlusion box smaller by", 0.0f, 0.5f, 0.01f, EFFECT_LIVE, "%.2f", NULL,
 		"An object is hidden by the occlusion culling when its box, made this much smaller (a share of its size), is behind what is in front: one with only an edge of it showing past a hill or a house is left out (0: the whole box; higher: more hidden, and they come out from behind things already a little in the open)" },
+	{ TAB_OBJECTS, "objects", "underwater_hide_meters", "Under water hidden from", 0.0f, 200.0f, 5.0f, EFFECT_LIVE, "%.0f m", NULL,
+		"An object lying wholly under the water is not drawn farther than this from the eye: seen at a low look the water is opaque there and hides it (0: drawn at any distance; with the eye under the water all are drawn)" },
 	HEADING(TAB_OBJECTS, "Grass"),
 	{ TAB_OBJECTS, "objects", "grass", "Grass blades", 0, 0, 0, EFFECT_LIVE, NULL, NULL,
 		"Blades of grass made on the graphics card every frame, on the ground that shows grass" },

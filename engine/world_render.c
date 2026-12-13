@@ -1363,6 +1363,11 @@ static void render_frame(world_t *world, camera_t *camera, const world_render_op
 				world->hiz_check = 3;
 			}
 			world->objects.cull_held = world->objects_cull_held || (world->background_skip & (1u << WORLD_HUNT_OBJECTS_CULL)) != 0u;
+			// (what lies wholly under the water, far off, is not drawn: the
+			// cull asks the ground's heights and the water on it)
+			world->objects.ground_height_texture = world->renderer.height_texture;
+			world->objects.ground_water_texture = water_gpu_depth_texture(&world->water);
+			world->objects.eye_under_water = camera->underwater;
 			objects_prepare(&world->objects, camera);
 			frame_profile_end(FRAME_OBJECTS_CULL, cull_start);
 		}
@@ -1448,6 +1453,7 @@ static void render_frame(world_t *world, camera_t *camera, const world_render_op
 				mirror_grass_color(world);
 				// (what the mirrored camera sees of the objects and the
 				// plants, chosen on the GPU before the mirror's pass)
+				world->objects.mirror_plane_height = level;
 				objects_prepare_mirror(&world->objects, &mirror_camera, WATER_MIRROR_SCALE, world->lit_render.water_mirror_impostors);
 				// (the scene's kind of target: its pipelines draw into it)
 				world->water_mirror.target.world_scene = true;

@@ -356,6 +356,7 @@ static const setting_field_t setting_fields[] =
 	FIELD("objects", "prop_lod_pixels", SETTING_FLOAT, objects.prop_lod_pixels),
 	FIELD("objects", "cull_shrink", SETTING_FLOAT, objects.cull_shrink),
 	FIELD("objects", "occlusion_shrink", SETTING_FLOAT, objects.occlusion_shrink),
+	FIELD("objects", "underwater_hide_meters", SETTING_FLOAT, objects.underwater_hide_meters),
 	FIELD("objects", "grass", SETTING_BOOL, objects.grass),
 	FIELD("objects", "grass_mask", SETTING_BOOL, objects.grass_mask),
 	FIELD("objects", "grass_distance_meters", SETTING_FLOAT, objects.grass_distance_meters),
@@ -660,6 +661,7 @@ void settings_set_defaults(settings_t *settings)
 	settings->objects.prop_lod_pixels = 0.5f;
 	settings->objects.cull_shrink = 0.1f;
 	settings->objects.occlusion_shrink = 0.3f;
+	settings->objects.underwater_hide_meters = 20.0f;
 	settings->objects.grass = true;
 	settings->objects.grass_mask = true;
 	settings->objects.grass_distance_meters = 50.0f;

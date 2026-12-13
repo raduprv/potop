@@ -85,33 +85,39 @@ layout(local_size_x = 256) in;
 // fractions); drawn model (low 16 bits, MODEL_NONE: an empty slot) and
 // type (high 16 bits); flags (none now); its emissive groups put
 // out (two words: object_format.h, OBJECT_FILE_EMISSIVE_GROUPS)
-layout(std430, set = READONLY_SET, binding = 0) readonly buffer record_buffer { uint records[]; };
+// The ground's heights and the water on it (the terrain renderer's R32F,
+// the water's RG32F: a texel a cell of the map), for what lies wholly under
+// the water (visible). In the read-only set before its buffers: SDL_GPU's
+// order (the buffers' bindings start after the samplers')
+layout(set = TEXTURE_SET, binding = 0) uniform sampler2D ground_height_texture;
+layout(set = TEXTURE_SET, binding = 1) uniform sampler2D ground_water_texture;
+layout(std430, set = READONLY_SET, binding = 2) readonly buffer record_buffer { uint records[]; };
 // Per slot: its grid cell (CELL_NONE) and FLAG_TUMBLES
-layout(std430, set = READONLY_SET, binding = 1) readonly buffer slot_cell_buffer { uint slot_cells[]; };
+layout(std430, set = READONLY_SET, binding = 3) readonly buffer slot_cell_buffer { uint slot_cells[]; };
 // Per type: draw distance (m), shadow (SHADOW_), its model, the share of its objects there now (its season: objects_update_seasons)
-layout(std430, set = READONLY_SET, binding = 2) readonly buffer type_buffer { vec4 types[]; };
+layout(std430, set = READONLY_SET, binding = 4) readonly buffer type_buffer { vec4 types[]; };
 // Per model, four each: horizontal radius, lowest and highest point (y),
 // the farthest any point is from the origin; its impostor's bounding sphere
 // (center, radius; radius 0: it has none, see impostors.h); 1 if it has
 // levels of detail, and its height; its box across (least x and z, most x
 // and z)
-layout(std430, set = READONLY_SET, binding = 3) readonly buffer model_buffer { vec4 models[]; };
+layout(std430, set = READONLY_SET, binding = 5) readonly buffer model_buffer { vec4 models[]; };
 // Per draw (a material of a model at a level of detail): its count's place
 // (level * model_count + model, see LOD_LEVELS), index count, first index,
 // unused
-layout(std430, set = READONLY_SET, binding = 4) readonly buffer draw_buffer { uvec4 draws[]; };
+layout(std430, set = READONLY_SET, binding = 6) readonly buffer draw_buffer { uvec4 draws[]; };
 // The pass's visible grid cells, a bit each; from work.w on, the pass's
 // ranges of the order, two words each: where it starts in the order, and in
 // the work (the objects looked at, one after the other). (One buffer: SDL_GPU
 // allows 8 read-only storage buffers a stage)
-layout(std430, set = READONLY_SET, binding = 5) readonly buffer cell_buffer { uint cell_words[]; };
+layout(std430, set = READONLY_SET, binding = 7) readonly buffer cell_buffer { uint cell_words[]; };
 // The depth pyramid of the frame before (see hiz.h): the camera's pass
 // leaves out what a mountain or a house hid. Every level, one after the
 // other, row by row
-layout(std430, set = READONLY_SET, binding = 6) readonly buffer hiz_buffer { float hiz_depths[]; };
+layout(std430, set = READONLY_SET, binding = 8) readonly buffer hiz_buffer { float hiz_depths[]; };
 // The order: per instance (in the list's order), its slot (ORDER_NONE:
 // none), then the strays' slots
-layout(std430, set = READONLY_SET, binding = 7) readonly buffer order_buffer { uint order_slots[]; };
+layout(std430, set = READONLY_SET, binding = 9) readonly buffer order_buffer { uint order_slots[]; };
 
 // Per model, then per model's impostor (model_count + model): the count,
 // the next free place, the first place
@@ -167,6 +173,7 @@ layout(std140, set = UNIFORM_SET, binding = 0) uniform cull_block
 	ivec4 water;                   // x: where the cells' dry bits start in cell_words, y: 1 if they are there (the camera's pass); z: 1 the far map leaves out the plants
 	ivec4 hiz_levels[16];          // the pyramid's levels (hiz_level_table): where each starts in hiz_depths, its width, its height
 	vec4 view_corners[4];          // the camera's view's four corners on its far plane (the world's; w: 1 they are given: the camera's pass)
+	vec4 under_water;              // x: an object wholly under the water farther than this from the eye (m) is not drawn (the camera's pass; 0: all are); y: the map's cell (m); z: its cells a side; w: the mirror's plane's height (m; the mirror's pass: what lies wholly under it is not drawn)
 };
 
 // The most boxes kept (objects.c's OCCLUSION_DEBUG_RECORDS), vec4s each
@@ -528,6 +535,37 @@ bool visible(uint slot, out uint model, out float fade, out bool impostor, out u
 		if (distance >= draw_distance || (pass_kind == PASS_NEAR_SHADOW && (int(type_data.y) & 7) == SHADOW_NONE))
 		{
 			return false;
+		}
+		// Wholly under the water. In the mirror: under its plane, where
+		// nothing is drawn (cut away pixel by pixel till now). In the
+		// camera's view, far from the eye: the water seen at a low look is
+		// opaque (water_surface.glsl) and what lies on a lake's bed does
+		// not show; near, it does. Its top: its model's, or, loose (turned
+		// any way), as high as it reaches any way. Not asked in a cell with
+		// no water near (the dry bits)
+		if (pass_kind == PASS_CAMERA && (hiz_size.w < 0.0 || (under_water.x > 0.0 && distance > under_water.x)))
+		{
+			vec4 model_size = models[MODEL_WORDS * model];
+			float top = placement.y + ((cell_word & FLAG_TUMBLES) != 0u ? max(model_size.x, model_size.w) : model_size.z) * placement.w;
+
+			if (hiz_size.w < 0.0)
+			{
+				if (top < under_water.w - 0.05)
+				{
+					return false;
+				}
+			}
+			else if (!(water.y != 0 && cell != CELL_NONE && (cell_word & FLAG_STRAY) == 0u
+				&& (cell_words[uint(water.x) + (cell >> 5)] & (1u << (cell & 31u))) != 0u))
+			{
+				ivec2 at = clamp(ivec2(floor(placement.xz / under_water.y + 0.5)), ivec2(0), ivec2(int(under_water.z) - 1));
+				float water_depth = texelFetch(ground_water_texture, at, 0).x;
+
+				if (water_depth > 0.1 && top < texelFetch(ground_height_texture, at, 0).x + water_depth - 0.1)
+				{
+					return false;
+				}
+			}
 		}
 		// Smaller on screen than a picture of its impostor: the impostor
 		// (not what tumbles: its pictures are taken upright)

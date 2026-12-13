@@ -687,7 +687,8 @@ static bool create_pipelines(objects_t *objects)
 	}
 	if (ok)
 	{
-		gpu_compute_layout_t cull_layout = { 0, 8, 5, 1, 256, 0, 0 };
+		// (two samplers: the ground's heights and the water on it)
+		gpu_compute_layout_t cull_layout = { 2, 8, 5, 1, 256, 0, 0 };
 		gpu_compute_layout_t update_layout = { 0, 1, 2, 1, 256, 0, 0 };
 
 		create_plant_pipelines(objects);
@@ -699,6 +700,8 @@ static bool create_pipelines(objects_t *objects)
 		objects->update_pipeline = gpu_load_compute("objects_update.comp", &update_layout);
 		// (the debug view's: the culling always has a buffer to bind; the
 		// view itself may be missing)
+		// (bound where the ground's heights or the water are not there: never read)
+		objects->no_water_texture = gpu_create_texture(SDL_GPU_TEXTURETYPE_2D, SDL_GPU_TEXTUREFORMAT_R32_FLOAT, 1, 1, 1, 1, SDL_GPU_TEXTUREUSAGE_SAMPLER);
 		objects->occlusion_debug_buffer = gpu_create_buffer(SDL_GPU_BUFFERUSAGE_COMPUTE_STORAGE_READ | SDL_GPU_BUFFERUSAGE_COMPUTE_STORAGE_WRITE
 			| SDL_GPU_BUFFERUSAGE_GRAPHICS_STORAGE_READ, OCCLUSION_DEBUG_BYTES);
 		objects->occlusion_debug_pipeline = create_occlusion_debug_pipeline();
@@ -745,6 +748,7 @@ bool objects_create(objects_t *objects, const terrain_t *terrain, const settings
 	objects->prop_lod_pixels = settings->objects.prop_lod_pixels;
 	objects->cull_shrink = settings->objects.cull_shrink;
 	objects->occlusion_shrink = settings->objects.occlusion_shrink;
+	objects->underwater_hide_meters = settings->objects.underwater_hide_meters;
 	if (objects->impostor_pipeline != NULL)
 	{
 		impostor_baker_create(&objects->impostor_baker);
@@ -1622,6 +1626,10 @@ void objects_destroy(objects_t *objects)
 		if (objects->occlusion_debug_buffer != NULL)
 		{
 			gpu_release_buffer(objects->occlusion_debug_buffer);
+		}
+		if (objects->no_water_texture != NULL)
+		{
+			gpu_release_texture(objects->no_water_texture);
 		}
 		if (objects->occlusion_debug_pipeline != NULL)
 		{
@@ -3692,9 +3700,10 @@ typedef struct
 	int32_t water[4];                  // where the cells' dry bits start in the cells' buffer (words), 1 if they are there
 	int32_t hiz_levels[HIZ_MAX_LEVELS][4]; // the pyramid's levels (hiz_level_table)
 	float view_corners[4][4];          // the camera's view's four corners on its far plane (the world's; w: 1 given: the camera's pass)
+	float under_water[4];              // x: what lies wholly under the water farther than this (m) is not drawn (0: all is); y: the map's cell (m); z: its cells a side; w: the mirror's plane's height (m)
 } cull_uniforms_t;
 
-SDL_COMPILE_TIME_ASSERT(cull_uniforms_size, sizeof(cull_uniforms_t) == 336 + 16 * HIZ_MAX_LEVELS + 64);
+SDL_COMPILE_TIME_ASSERT(cull_uniforms_size, sizeof(cull_uniforms_t) == 336 + 16 * HIZ_MAX_LEVELS + 64 + 16);
 
 // Levels of detail (objects_cull.comp): each model's objects counted per
 // level, its impostors after; a model's four vec4s in the model table
@@ -4557,6 +4566,18 @@ static void dispatch_cull(objects_t *objects, SDL_GPUCommandBuffer *command_buff
 	}
 	SDL_BindGPUComputePipeline(compute, objects->use_subgroups && objects->cull_subgroups_pipeline != NULL ? objects->cull_subgroups_pipeline
 		: objects->cull_pipeline);
+	{
+		// (the ground's heights and the water on it: for what lies wholly
+		// under the water; without either, something never read)
+		bool given = objects->ground_height_texture != NULL && objects->ground_water_texture != NULL;
+		SDL_GPUTextureSamplerBinding ground[2] =
+		{
+			{ given ? objects->ground_height_texture : objects->no_water_texture, gpu.nearest_clamp },
+			{ given ? objects->ground_water_texture : objects->no_water_texture, gpu.nearest_clamp },
+		};
+
+		SDL_BindGPUComputeSamplers(compute, 0, ground, 2);
+	}
 	SDL_BindGPUComputeStorageBuffers(compute, 0, read_only, 8);
 	uniforms->mode = mode;
 	SDL_PushGPUComputeUniformData(command_buffer, 0, uniforms, sizeof(*uniforms));
@@ -5655,6 +5676,17 @@ static void cull_pass(objects_t *objects, pass_t pass, const frustum_t *frustum,
 	// (the camera's view alone: a shadow's or the mirror's box whole)
 	uniforms.least[2] = pass == PASS_CAMERA ? SDL_clamp(objects->cull_shrink, 0.0f, 0.5f) : 0.0f;
 	uniforms.least[3] = pass == PASS_CAMERA ? SDL_clamp(objects->occlusion_shrink, 0.0f, 0.8f) : 0.0f;
+	// What lies wholly under the water: not drawn far from the eye (the
+	// camera's pass, the eye out of the water, the ground's heights and the
+	// water's given), nor under the mirror's plane (its pass)
+	if (pass == PASS_CAMERA && !objects->eye_under_water && objects->underwater_hide_meters > 0.0f && objects->dry_water != NULL
+		&& objects->ground_height_texture != NULL && objects->ground_water_texture != NULL && objects->no_water_texture != NULL)
+	{
+		uniforms.under_water[0] = objects->underwater_hide_meters;
+		uniforms.under_water[1] = objects->dry_water->cell_size_meters;
+		uniforms.under_water[2] = (float)objects->dry_water->size;
+	}
+	uniforms.under_water[3] = objects->mirror_plane_height;
 	// (the mirror's, impostors only: whatever has one as it, from the eye
 	// on; what has none keeps its mesh)
 	if (pass == PASS_MIRROR && objects->mirror_impostors_only && objects->impostors_enabled)

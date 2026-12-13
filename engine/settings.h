@@ -662,6 +662,9 @@ typedef struct
 	// box, this much smaller, is behind what was drawn the frame before
 	// (one with only an edge of it past a hill is not drawn; 0: the whole)
 	float occlusion_shrink;
+	// What lies wholly under the water is not drawn farther than this from
+	// the eye (m): the water hides it there (0: drawn at any distance)
+	float underwater_hide_meters;
 	// Grass blades made on the GPU (grass.h): out to grass_distance_meters
 	// from the eye; grass_density blades a square meter near the eye
 	// (farther they thin out, wider); their height and width (meters, give
