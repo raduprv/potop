@@ -591,6 +591,7 @@ bool visible(uint slot, out uint model, out float fade, out bool impostor, out u
 	model_data = models[MODEL_WORDS * model];
 	{
 		bool tumbles = (cell_word & FLAG_TUMBLES) != 0u;
+		bool moves = (cell_word & FLAG_SPINS) != 0u;
 		float reach = (tumbles ? max(model_data.x, model_data.w) : model_data.x) * placement.w;
 		float bottom = tumbles ? placement.y - reach : placement.y + model_data.y * placement.w;
 		float top = tumbles ? placement.y + reach : placement.y + model_data.z * placement.w;
@@ -605,8 +606,10 @@ bool visible(uint slot, out uint model, out float fade, out bool impostor, out u
 		// The box above is a square as wide as the model's farthest reach,
 		// upright round where it stands: a tree a few meters behind the eye
 		// has a corner of it in view. What stands still is asked again by
-		// its own box, turned as it stands (a little larger: a plant sways)
-		if (has_frustum != 0 && !tumbles && !own_box_in_view(model, placement, unpack_rotation(uvec2(records[base + 4u], records[base + 5u]))))
+		// its own box, turned as it stands: a loose one at rest too (its
+		// turn is the record's, what it is drawn by; one on the move keeps
+		// the box round its sphere)
+		if (has_frustum != 0 && !moves && !own_box_in_view(model, placement, unpack_rotation(uvec2(records[base + 4u], records[base + 5u]))))
 		{
 			return false;
 		}
@@ -615,10 +618,10 @@ bool visible(uint slot, out uint model, out float fade, out bool impostor, out u
 			return true;
 		}
 		// The occlusion test's box: the model's own, turned and scaled as it
-		// stands (what tumbles: the box round its sphere, as above)
+		// stands (what is on the move: the box round its sphere, as above)
 		vec3 corners[8];
 
-		if (tumbles)
+		if (moves)
 		{
 			for (int corner = 0; corner < 8; corner++)
 			{
