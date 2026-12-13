@@ -65,6 +65,8 @@ static void set_compiled_defaults(object_types_t *types)
 	defaults->spawn_water_maximum_meters = 0.02f;
 	defaults->spawn_near_meters = 10.0f;
 	defaults->spawn_near_count = 1.0f;
+	defaults->spawn_layer = -1;
+	defaults->spawn_crown_meters = -1.0f;
 	SDL_strlcpy(types->default_category, "misc", sizeof(types->default_category));
 }
 
@@ -639,6 +641,25 @@ static bool apply_key(object_types_t *types, object_type_t *type, bool in_defaul
 	if (SDL_strcmp(key, "spawn_near_count") == 0)
 	{
 		return parse_float(value, &type->spawn_near_count);
+	}
+	if (SDL_strcmp(key, "spawn_layer") == 0)
+	{
+		float layer = 0.0f;
+
+		if (!parse_float(value, &layer))
+		{
+			return false;
+		}
+		type->spawn_layer = (int)layer;
+		return true;
+	}
+	if (SDL_strcmp(key, "spawn_crown_meters") == 0)
+	{
+		return parse_float(value, &type->spawn_crown_meters);
+	}
+	if (SDL_strcmp(key, "spawn_shade") == 0)
+	{
+		return parse_float(value, &type->spawn_shade);
 	}
 	return false;
 }

@@ -23,6 +23,28 @@
 #define NEAR_WATER_DEPTH_METERS 0.1f
 // Distances to water are kept up to this far
 #define WATER_DISTANCE_LIMIT_METERS 1000.0f
+// The crowns are kept in buckets this big
+#define CANOPY_BUCKET_METERS 8.0f
+// Spawned things without a footprint (grass, flowers) still keep this much
+// room: none grows in a rock, a trunk, another's stem
+#define SMALLEST_FOOTPRINT_METERS 0.15f
+// A crown by its model: this much of its widest reach (crowns touch a
+// little, as in a wood)
+#define TREE_CROWN_SHARE 0.42f
+#define BUSH_CROWN_SHARE 0.5f
+// Its shade reaches this far out of a crown, of the crown's room
+#define SHADE_REACH 2.2f
+#define POPULATE_LAYERS 4
+
+// A crown placed: where, how far its room reaches, its layer
+typedef struct
+{
+	float x;
+	float z;
+	float crown;
+	int layer;
+	int next;                      // the next in its bucket, -1 none
+} canopy_entry_t;
 
 typedef struct
 {
@@ -45,6 +67,13 @@ typedef struct
 	char patch_names[MAXIMUM_PATCHES][OBJECT_CATEGORY_NAME_LENGTH];
 	field_t patches[MAXIMUM_PATCHES]; // 0..1, inside a patch above one half
 	int patch_count;
+	// The crowns placed so far, in buckets
+	canopy_entry_t *canopy;
+	int canopy_count;
+	int canopy_capacity;
+	int *canopy_heads;             // per bucket, -1 empty
+	int canopy_size;               // buckets per side
+	float largest_crown;
 } populate_context_t;
 
 static float smoothstep_range(float edge_low, float edge_high, float value)
@@ -519,6 +548,145 @@ static bool on_shelf(const terrain_t *terrain, float x, float z)
 	return rock >= 3;
 }
 
+// --- Layers and crowns -------------------------------------------------------
+
+// Its layer: as objects.ini says, else by its category (big rocks first,
+// then the trees, the bushes, the dead wood and the small stones, the grass
+// and the flowers last)
+static int type_layer(const objects_t *objects, const object_type_t *type)
+{
+	const char *category = type->category >= 0 ? objects->types.categories[type->category] : "";
+
+	if (type->spawn_layer >= 0)
+	{
+		return SDL_min(type->spawn_layer, POPULATE_LAYERS - 1);
+	}
+	if (SDL_strcmp(category, "rocks") == 0)
+	{
+		return type->footprint_meters >= 0.8f ? 0 : 2;
+	}
+	if (SDL_strcmp(category, "trees") == 0)
+	{
+		return 1;
+	}
+	if (SDL_strcmp(category, "bushes") == 0 || SDL_strcmp(category, "dead wood") == 0 || SDL_strcmp(category, "cacti") == 0)
+	{
+		return 2;
+	}
+	return 3;
+}
+
+// Its crown's room at that scale (meters): as objects.ini says, else by its
+// model for the trees and the bushes; 0 none
+static float type_crown(const objects_t *objects, const object_type_t *type, float scale)
+{
+	const char *category = type->category >= 0 ? objects->types.categories[type->category] : "";
+	float reach;
+
+	if (type->spawn_crown_meters >= 0.0f)
+	{
+		return type->spawn_crown_meters * scale;
+	}
+	if (type->model < 0)
+	{
+		return 0.0f;
+	}
+	reach = objects->models[type->model].horizontal_radius * scale;
+	if (SDL_strcmp(category, "trees") == 0)
+	{
+		return TREE_CROWN_SHARE * reach;
+	}
+	if (SDL_strcmp(category, "bushes") == 0)
+	{
+		return BUSH_CROWN_SHARE * reach;
+	}
+	return 0.0f;
+}
+
+static int canopy_bucket(const populate_context_t *context, float x, float z)
+{
+	int i = SDL_clamp((int)(x / CANOPY_BUCKET_METERS), 0, context->canopy_size - 1);
+	int j = SDL_clamp((int)(z / CANOPY_BUCKET_METERS), 0, context->canopy_size - 1);
+
+	return j * context->canopy_size + i;
+}
+
+static void canopy_add(populate_context_t *context, float x, float z, float crown, int layer)
+{
+	int bucket;
+
+	if (crown <= 0.0f || context->canopy_heads == NULL)
+	{
+		return;
+	}
+	if (context->canopy_count == context->canopy_capacity)
+	{
+		int capacity = SDL_max(1024, context->canopy_capacity * 2);
+		canopy_entry_t *grown = SDL_realloc(context->canopy, (size_t)capacity * sizeof(canopy_entry_t));
+
+		if (grown == NULL)
+		{
+			return;
+		}
+		context->canopy = grown;
+		context->canopy_capacity = capacity;
+	}
+	bucket = canopy_bucket(context, x, z);
+	context->canopy[context->canopy_count] = (canopy_entry_t){ x, z, crown, layer, context->canopy_heads[bucket] };
+	context->canopy_heads[bucket] = context->canopy_count++;
+	context->largest_crown = SDL_max(context->largest_crown, crown);
+}
+
+// Whether a crown this big fits there: none of its layer's closer than the
+// two together. shade_out (if asked): how deep in the trees' shade the spot
+// is (0 in the open .. 1 under a crown)
+static bool canopy_check(const populate_context_t *context, float x, float z, float crown, int layer, float *shade_out)
+{
+	float reach = SDL_max(crown, context->largest_crown * SHADE_REACH) + context->largest_crown;
+	int first_i = SDL_max((int)((x - reach) / CANOPY_BUCKET_METERS), 0);
+	int last_i = SDL_min((int)((x + reach) / CANOPY_BUCKET_METERS), context->canopy_size - 1);
+	int first_j = SDL_max((int)((z - reach) / CANOPY_BUCKET_METERS), 0);
+	int last_j = SDL_min((int)((z + reach) / CANOPY_BUCKET_METERS), context->canopy_size - 1);
+	float shade = 0.0f;
+
+	if (context->canopy_heads == NULL)
+	{
+		if (shade_out != NULL)
+		{
+			*shade_out = 0.0f;
+		}
+		return true;
+	}
+	for (int j = first_j; j <= last_j; j++)
+	{
+		for (int i = first_i; i <= last_i; i++)
+		{
+			for (int e = context->canopy_heads[j * context->canopy_size + i]; e >= 0; e = context->canopy[e].next)
+			{
+				const canopy_entry_t *entry = &context->canopy[e];
+				float dx = entry->x - x;
+				float dz = entry->z - z;
+				float distance = SDL_sqrtf(dx * dx + dz * dz);
+
+				if (crown > 0.0f && entry->layer == layer && distance < crown + entry->crown)
+				{
+					return false;
+				}
+				// (the trees' shade)
+				if (entry->layer == 1)
+				{
+					shade = SDL_max(shade, 1.0f - smoothstep_range(entry->crown, entry->crown * SHADE_REACH, distance));
+				}
+			}
+		}
+	}
+	if (shade_out != NULL)
+	{
+		*shade_out = shade;
+	}
+	return true;
+}
+
 // How much more (or less) likely the type is at the spot than on average;
 // 0 if it cannot grow there at all
 static float placement_factor(populate_context_t *context, const object_type_t *type, const field_t *patch, float x, float z)
@@ -608,6 +776,12 @@ void populate_map_categories(objects_t *objects, const terrain_t *terrain, const
 		SDL_LogError(SDL_LOG_CATEGORY_APPLICATION, "Out of memory populating the map");
 		goto done;
 	}
+	context.canopy_size = SDL_max(1, (int)SDL_ceilf(context.map_meters / CANOPY_BUCKET_METERS));
+	context.canopy_heads = SDL_malloc((size_t)context.canopy_size * (size_t)context.canopy_size * sizeof(int));
+	if (context.canopy_heads != NULL)
+	{
+		SDL_memset(context.canopy_heads, 0xff, (size_t)context.canopy_size * (size_t)context.canopy_size * sizeof(int));
+	}
 	// The distances to water and the neighbor counts, if a type asks
 	context.near_size = context.valley.size;
 	for (int t = 0; t < objects->types.type_count; t++)
@@ -644,11 +818,17 @@ void populate_map_categories(objects_t *objects, const terrain_t *terrain, const
 		{
 			occupancy_mark(&context, instance->x, instance->z, footprint);
 		}
+		// (its crown: the trees standing keep theirs, and their shade)
+		canopy_add(&context, instance->x, instance->z, type_crown(objects, type, instance->scale), type_layer(objects, type));
 		near_count_add(&context, type->category, instance->x, instance->z);
 	}
 
-	for (int t = 0; t < objects->types.type_count; t++)
+	// Layer by layer, each in objects.ini's order within it: what comes
+	// first keeps its room from what comes after
+	for (int pass = 0; pass < POPULATE_LAYERS * objects->types.type_count; pass++)
 	{
+		int layer = pass / SDL_max(objects->types.type_count, 1);
+		int t = pass % SDL_max(objects->types.type_count, 1);
 		const object_type_t *type = &objects->types.types[t];
 		float spacing = type->spawn_spacing_meters;
 		int cells = (int)SDL_ceilf(context.map_meters / spacing);
@@ -657,10 +837,11 @@ void populate_map_categories(objects_t *objects, const terrain_t *terrain, const
 		// rejected before anything is looked up
 		float best_factor = (1.0f + type->spawn_clustering) * (1.0f + SDL_fabsf(type->spawn_valley_preference)) * (type->spawn_water_near_meters > 0.0f ? 2.0f : 1.0f);
 		best_factor = SDL_max(best_factor, type->spawn_shelves * (type->spawn_water_near_meters > 0.0f ? 2.0f : 1.0f));
+		best_factor *= 1.0f + SDL_fabsf(type->spawn_shade);
 		const field_t *patch = NULL;
 		int placed = 0;
 
-		if (base_probability <= 0.0f || type->model < 0 || !category_wanted(type, category_mask))
+		if (base_probability <= 0.0f || type->model < 0 || !category_wanted(type, category_mask) || type_layer(objects, type) != layer)
 		{
 			continue;
 		}
@@ -679,6 +860,9 @@ void populate_map_categories(objects_t *objects, const terrain_t *terrain, const
 				float yaw;
 				float scale;
 				float footprint;
+				float crown;
+				float shade;
+				float factor;
 
 				random_seed(&random, cell_seed(terrain->seed + variation * 0x6F4A7C15u, t, i, j));
 				chance = random_float(&random);
@@ -692,7 +876,10 @@ void populate_map_categories(objects_t *objects, const terrain_t *terrain, const
 				{
 					continue;
 				}
-				if (chance >= base_probability * placement_factor(&context, type, patch, x, z))
+				factor = placement_factor(&context, type, patch, x, z);
+				// (a type that minds the shade: told after the crowns are
+				// looked up)
+				if (chance >= base_probability * factor * (1.0f + SDL_fabsf(type->spawn_shade)))
 				{
 					continue;
 				}
@@ -701,17 +888,25 @@ void populate_map_categories(objects_t *objects, const terrain_t *terrain, const
 					continue;
 				}
 				objects_random_placement(objects, t, random_float(&random), random_float(&random), &yaw, &scale);
-				footprint = type->footprint_meters * scale;
+				footprint = SDL_max(type->footprint_meters * scale, SMALLEST_FOOTPRINT_METERS);
 				if (!occupancy_free(&context, x, z, footprint))
+				{
+					continue;
+				}
+				// Its crown's room among its layer's, and the trees' shade
+				crown = type_crown(objects, type, scale);
+				if (!canopy_check(&context, x, z, crown, layer, &shade))
+				{
+					continue;
+				}
+				if (type->spawn_shade != 0.0f && chance >= base_probability * factor * SDL_max(0.0f, 1.0f + type->spawn_shade * (2.0f * shade - 1.0f)))
 				{
 					continue;
 				}
 				if (objects_add(objects, terrain, t, x, z, yaw, scale, 0))
 				{
-					if (footprint > 0.0f)
-					{
-						occupancy_mark(&context, x, z, footprint);
-					}
+					occupancy_mark(&context, x, z, footprint);
+					canopy_add(&context, x, z, crown, layer);
 					near_count_add(&context, type->category, x, z);
 					placed++;
 				}
@@ -726,6 +921,8 @@ void populate_map_categories(objects_t *objects, const terrain_t *terrain, const
 
 done:
 	SDL_free(context.occupied);
+	SDL_free(context.canopy);
+	SDL_free(context.canopy_heads);
 	SDL_free(context.valley.values);
 	SDL_free(context.water_distance.values);
 	for (int c = 0; c < OBJECT_CATEGORIES_MAX; c++)

@@ -813,6 +813,50 @@ void console_run_command(console_t *console, potop_t *potop, const char *line, c
 		}
 		SDL_Log("objects impostors [all|auto|show|hide], objects occlusion [on|off|show|depth|all|hide], objects relief [on|off]");
 	}
+	else if (SDL_strcmp(command, "regrow") == 0)
+	{
+		// What populate_map spawns (objects.ini's spawn_per_hectare), taken
+		// away and grown again; the layouts' and the placed things stay
+		const object_types_t *types = &potop->world.objects.types;
+		int rock_category = object_types_find_category(types, "rocks");
+		uint32_t rock_mask = rock_category >= 0 && rock_category < 32 ? 1u << rock_category : 0u;
+		uint32_t mask = UINT32_MAX;
+		int before = potop->world.objects.instance_count;
+
+		if (has_first && SDL_strcmp(first, "plants") == 0)
+		{
+			mask = ~rock_mask;
+		}
+		else if (has_first && SDL_strcmp(first, "rocks") == 0)
+		{
+			mask = rock_mask;
+		}
+		else if (has_first && SDL_strcmp(first, "all") != 0)
+		{
+			// (a category's name may have a space, dead wood: the rest of
+			// the line after it)
+			char name[192];
+			const char *rest = after_first;
+			int category;
+
+			while (*rest == ' ' || *rest == '\t')
+			{
+				rest++;
+			}
+			SDL_snprintf(name, sizeof(name), "%s%s%s", first, *rest != '\0' ? " " : "", rest);
+			category = object_types_find_category(types, name);
+
+			if (category < 0 || category >= 32)
+			{
+				SDL_Log("regrow: no category '%s'", name);
+				return;
+			}
+			mask = 1u << category;
+		}
+		physics_wait(&potop->world.physics);
+		world_regrow_categories(&potop->world, mask);
+		SDL_Log("Regrown: %d objects on the map (%d before)", potop->world.objects.instance_count, before);
+	}
 	else if (SDL_strcmp(command, "aurora") == 0)
 	{
 		// The game's say (aurora_set): on (with a strength) or off

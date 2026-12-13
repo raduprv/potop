@@ -247,6 +247,17 @@ typedef struct
 	// sketch maps' shelves, the rock's pockets) this much more likely than
 	// on average, whatever its patch and valley say (0: as anywhere else)
 	float spawn_shelves;
+	// Layers: what grows first keeps its room from what comes after (0 big
+	// rocks, 1 trees, 2 bushes, dead wood, small rocks, 3 grass, flowers;
+	// -1: by its category, see populate.c)
+	int spawn_layer;
+	// Its crown's room, meters: no other of its layer's crowns closer than
+	// the two together (trees in each other); -1: by its model, for trees
+	// and bushes; 0: none
+	float spawn_crown_meters;
+	// Shade: 1 grows under the trees' crowns (ferns, mushrooms), -1 only out
+	// of them (dandelions, sunflowers), 0 either
+	float spawn_shade;
 	// One of the OBJECT_PROCEDURAL_TYPES (its model made while the game
 	// runs): not in the editor's browser, not populated
 	bool procedural;
