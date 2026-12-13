@@ -409,6 +409,10 @@ static SDL_GPUGraphicsPipeline *create_occlusion_boxes_pipeline(void)
 		info.primitive = SDL_GPU_PRIMITIVETYPE_LINELIST;
 		info.cull = SDL_GPU_CULLMODE_NONE;
 		info.blend = GPU_BLEND_ALPHA;
+		// (hidden by what is in front of them, as their objects are: there
+		// are far too many to see them all through the hills)
+		info.depth_test = true;
+		info.depth_write = false;
 		pipeline = gpu_make_pipeline(&info, "occlusion boxes");
 	}
 	if (vertex != NULL)
