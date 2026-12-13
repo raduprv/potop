@@ -7,7 +7,8 @@
 // console's check_hiz: objects_draw_occlusion_debug): each box the camera's
 // culling looked at (objects_cull.comp's occlusion_buffer), its twelve
 // edges as lines; an instance a record, two vertices an edge. Red: hidden
-// by the last frame's depth; green: let be drawn. Drawn for the eye as it
+// by the last frame's depth; green: let be drawn; blue: in view and not
+// judged (reaching behind the eye, or too wide on the screen), drawn. Drawn for the eye as it
 // is now, the boxes those of the cull that was held.
 
 layout(std430, set = TEXTURE_SET, binding = 0) readonly buffer occlusion_buffer
@@ -46,10 +47,11 @@ void main()
 	vec3 corner = occlusion_records[RECORD_VECTORS * record + 3u].xyz;
 	vec3 sides[3] = vec3[3](occlusion_records[RECORD_VECTORS * record + 4u].xyz, occlusion_records[RECORD_VECTORS * record + 5u].xyz,
 		occlusion_records[RECORD_VECTORS * record + 6u].xyz);
-	bool hidden = occlusion_records[RECORD_VECTORS * record + 2u].w > 0.5;
+	float judged = occlusion_records[RECORD_VECTORS * record + 2u].w;
 	vec3 point = corner + ((start & 1) != 0 ? sides[others[side].x] : vec3(0.0)) + ((start & 2) != 0 ? sides[others[side].y] : vec3(0.0))
 		+ ((gl_VertexIndex & 1) != 0 ? sides[side] : vec3(0.0));
 
-	line_color = hidden ? vec4(1.0, 0.15, 0.1, 0.95) : vec4(0.2, 1.0, 0.3, 0.6);
+	// (1 hidden, 0 let be drawn, 2 in view and not judged)
+	line_color = judged > 1.5 ? vec4(0.25, 0.55, 1.0, 0.95) : (judged > 0.5 ? vec4(1.0, 0.15, 0.1, 0.95) : vec4(0.2, 1.0, 0.3, 0.6));
 	gl_Position = world_to_clip(point);
 }

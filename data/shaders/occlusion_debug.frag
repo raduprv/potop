@@ -74,6 +74,12 @@ void main()
 		vec4 texels = occlusion_records[7u * i + 1u];
 		bool hidden = occlusion_records[7u * i + 2u].w > 0.5;
 
+		// (a box not judged, kept for check_hiz: no outline on the screen)
+		if (occlusion_records[7u * i + 2u].w > 1.5)
+		{
+			continue;
+		}
+
 		if (hidden && all(greaterThanEqual(screen_uv, box.xy)) && all(lessThanEqual(screen_uv, box.zw)))
 		{
 			color = vec4(mix(color.rgb, vec3(1.0, 0.0, 0.0), 0.3), max(color.a, 0.2));

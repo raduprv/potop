@@ -1354,7 +1354,7 @@ void console_run_command(console_t *console, potop_t *potop, const char *line, c
 			potop->world.objects.occlusion_all_shown = true;
 			potop->world.objects.occlusion_depth_shown = false;
 			potop->world.objects.occlusion_in_world = true;
-			SDL_Log("check_hiz: the objects held as culled from here, the view's outline in yellow, the boxes the occlusion hid in red, those it let be drawn in green%s; fly off and look (check_hiz again ends it)",
+			SDL_Log("check_hiz: the objects held as culled from here, the view's outline in yellow, the boxes the occlusion hid in red, those it let be drawn in green, those in view it did not judge (drawn) in blue%s; fly off and look (check_hiz again ends it)",
 				potop->world.objects.no_terrain_occlusion ? " (the OCCLUSION CULLING IS OFF: objects occlusion on)" : "");
 		}
 		else
