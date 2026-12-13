@@ -548,7 +548,7 @@ void settings_set_defaults(settings_t *settings)
 	// (one part of the coloured light to eight of the sky's own)
 	settings->render.sky_occlusion_colour = 1.0f / 9.0f;
 	settings->render.texture_size = 512;
-	settings->render.anisotropy = 8.0f;
+	settings->render.anisotropy = 4.0f;
 	settings->render.object_texture_halvings = 0;
 	settings->render.texture_streaming = true;
 	settings->render.texture_full_meters = 12.0f;

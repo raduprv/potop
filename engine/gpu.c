@@ -177,6 +177,8 @@ bool gpu_create(SDL_Window *window, bool vsync, float anisotropy)
 	gpu.maximum_anisotropy = SDL_clamp(anisotropy, 1.0f, 16.0f);
 	gpu.linear_repeat = make_sampler(SDL_GPU_FILTER_LINEAR, SDL_GPU_SAMPLERMIPMAPMODE_LINEAR, SDL_GPU_SAMPLERADDRESSMODE_REPEAT,
 		gpu.maximum_anisotropy, false);
+	gpu.linear_repeat_plain = make_sampler(SDL_GPU_FILTER_LINEAR, SDL_GPU_SAMPLERMIPMAPMODE_LINEAR, SDL_GPU_SAMPLERADDRESSMODE_REPEAT, 1.0f,
+		false);
 	gpu.linear_clamp = make_sampler(SDL_GPU_FILTER_LINEAR, SDL_GPU_SAMPLERMIPMAPMODE_LINEAR, SDL_GPU_SAMPLERADDRESSMODE_CLAMP_TO_EDGE, 1.0f,
 		false);
 	gpu.nearest_clamp = make_sampler(SDL_GPU_FILTER_NEAREST, SDL_GPU_SAMPLERMIPMAPMODE_NEAREST, SDL_GPU_SAMPLERADDRESSMODE_CLAMP_TO_EDGE,
@@ -186,7 +188,7 @@ bool gpu_create(SDL_Window *window, bool vsync, float anisotropy)
 
 	SDL_Log("GPU: %s, window format %d, depth format %d%s", SDL_GetGPUDeviceDriver(gpu.device), (int)gpu.swapchain_format,
 		(int)gpu.depth_format, debug ? ", validation on" : "");
-	return gpu.linear_repeat != NULL && gpu.linear_clamp != NULL && gpu.nearest_clamp != NULL && gpu.shadow_compare != NULL;
+	return gpu.linear_repeat != NULL && gpu.linear_repeat_plain != NULL && gpu.linear_clamp != NULL && gpu.nearest_clamp != NULL && gpu.shadow_compare != NULL;
 }
 
 void gpu_set_anisotropy(float anisotropy)
@@ -289,6 +291,7 @@ void gpu_destroy(void)
 	gpu_submit_work(NULL);
 	SDL_WaitForGPUIdle(gpu.device);
 	SDL_ReleaseGPUSampler(gpu.device, gpu.linear_repeat);
+	SDL_ReleaseGPUSampler(gpu.device, gpu.linear_repeat_plain);
 	if (gpu.linear_repeat_biased != NULL)
 	{
 		SDL_ReleaseGPUSampler(gpu.device, gpu.linear_repeat_biased);
