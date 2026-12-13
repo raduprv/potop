@@ -1403,8 +1403,8 @@ static void render_frame(world_t *world, camera_t *camera, const world_render_op
 		hiz_read_update(&world->hiz);
 		if (world->lit_render.water_reflections && !camera->underwater)
 		{
-			// (the deep water asked of the pyramid, with the objects'
-			// occlusion culling on: off, neither)
+			// (the water asked of the pyramid, with the objects' occlusion
+			// culling on: off, neither)
 			water_renderer_seen(&world->water, &world->terrain, camera, PUDDLE_WATER_METERS, WATER_MIRROR_LEAST_DEPTH_METERS,
 				WATER_MIRROR_REACH_METERS, world->objects.no_terrain_occlusion ? NULL : &world->hiz, &world->water_seen);
 			trace_mark("the water in view looked for");
@@ -1422,8 +1422,8 @@ static void render_frame(world_t *world, camera_t *camera, const world_render_op
 			world->water_mirror_elapsed = world->elapsed_seconds;
 			// (the plane: the deep water's in view; none, no mirror)
 			wanted = water_mirror_level(&world->water_mirror, water_in_view && world->water_seen.deep, world->water_seen.deep_level, since, &level);
-			world->water_mirror_state = !water_in_view ? WORLD_MIRROR_NO_WATER : (wanted ? WORLD_MIRROR_FAILED
-				: (world->water_seen.deep_hidden > 0 && !world->water_seen.deep ? WORLD_MIRROR_HIDDEN : WORLD_MIRROR_NO_DEEP));
+			world->water_mirror_state = !water_in_view ? (world->water_seen.hidden > 0 ? WORLD_MIRROR_HIDDEN : WORLD_MIRROR_NO_WATER)
+				: (wanted ? WORLD_MIRROR_FAILED : WORLD_MIRROR_NO_DEEP);
 			if (wanted && water_mirror_camera(camera, level, &mirror_camera))
 			{
 				scene_uniforms_t mirror_scene = scene;

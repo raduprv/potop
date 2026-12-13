@@ -377,6 +377,7 @@ typedef struct
 	// pass ran (0: it did not, 1 the rain, 2 wet ground in view, 3 water)
 	bool scene_copied;
 	int water_blocks_seen;
+	int water_hidden;                  // the chunks' and blocks' water within the view's bounds hidden by what is in front
 	float water_seen_microseconds;     // what looking for the water in view took
 	float wet_seen_microseconds;       // ...and for wet ground in view (0: not looked for)
 	// Where: the nearest block of water found (its middle, how far across

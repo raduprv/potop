@@ -113,17 +113,19 @@ void water_renderer_destroy(water_renderer_t *renderer);
 // slab at its water's own height, over its wet cells alone, is in view (every cell read until some
 // water is found, and some near; then a few cells a block, in the chunks
 // that may hold deep water). A lake behind the eye is not
-// seen, though its chunk reaches in front. The deep water alone is told
-// from behind a hill or a wood: a block of it hidden, whole, by what was
+// seen, though its chunk reaches in front. Nor is water behind a hill, a
+// wood, a house: a chunk's water, then a block's, hidden whole by what was
 // drawn a few frames ago (occlusion: the depth pyramid's level read back,
-// hiz_read_hidden; NULL: not asked) is not deep water in view
+// hiz_read_hidden; NULL: not asked) is not water in view. (While all of it
+// is hidden every cell of the chunks not hidden whole is read: no water
+// found yet)
 typedef struct
 {
 	bool any;                      // some water in view (worth the scene's copy: something will mirror)
 	bool near;                     // some within near_meters of the eye (the puddles' pass has water to mirror in)
 	bool deep;                     // some at least deep_meters deep within deep_reach_meters (the big water's mirror has what to show)
 	float deep_level;              // the surface's height (m) of the nearest such, those at about its height averaged
-	int deep_hidden;               // the blocks of such water in view that were hidden by what is in front
+	int hidden;                    // the chunks' and blocks' water within the view's bounds that was hidden by what is in front
 	int blocks;                    // the blocks with water found in view (not all there are: once enough is known, most are not looked at)
 	float microseconds;            // what the looking took
 	// The nearest block of water found, of those looked at (for the debug

@@ -438,6 +438,7 @@ void potop_camera_get(const potop_t *potop, potop_camera_info_t *info_out)
 	info_out->hiz_check_eye[2] = potop->world.hiz_check_camera.eye_position.z;
 	info_out->scene_copied = potop->world.scene_copied;
 	info_out->water_blocks_seen = potop->world.water_seen.blocks;
+	info_out->water_hidden = potop->world.water_seen.hidden;
 	info_out->water_seen_microseconds = potop->world.water_seen.microseconds;
 	info_out->wet_seen_microseconds = potop->world.wet_seen_microseconds;
 	info_out->water_block_x = potop->world.water_seen.block_x;

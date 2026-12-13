@@ -159,7 +159,8 @@ void game_update_debug(game_t *game, potop_t *potop, bool toggle, float seconds)
 	}
 	else
 	{
-		SDL_snprintf(line, sizeof(line), "  water seen: none (%.0f us)", camera.water_seen_microseconds);
+		SDL_snprintf(line, sizeof(line), "  water seen: none%s (%.0f us)", camera.water_hidden > 0 ? ", some hidden by what is in front" : "",
+			camera.water_seen_microseconds);
 	}
 	potop_debug_line(potop, line);
 	if (camera.puddles_why == 2)
@@ -190,7 +191,7 @@ void game_update_debug(game_t *game, potop_t *potop, bool toggle, float seconds)
 		SDL_snprintf(line, sizeof(line), "Water mirror: %s", camera.water_mirror_state == 0 ? "off"
 			: camera.water_mirror_state == 1 ? "not drawn (no water in view)"
 			: camera.water_mirror_state == 2 ? "not drawn (no deep water in view)"
-			: camera.water_mirror_state == 5 ? "not drawn (the deep water in view is hidden by what is in front)" : "NOT DRAWN (could not be made)");
+			: camera.water_mirror_state == 5 ? "not drawn (the water is hidden by what is in front)" : "NOT DRAWN (could not be made)");
 	}
 	potop_debug_line(potop, line);
 	SDL_snprintf(line, sizeof(line), "Going: %s", camera.gait == POTOP_GAIT_CRAWL ? "crawling" : camera.gait == POTOP_GAIT_RUN ? "running"

@@ -447,6 +447,14 @@ void water_renderer_seen(const water_t *water, const terrain_t *terrain, const c
 			low = chunk->minimum_height_meters - 1.0f;
 			high = chunk->maximum_height_meters + (float)water->tile_max_depth[chunk_y * water->tiles_per_side + chunk_x] * TERRAIN_METERS_PER_HEIGHT_UNIT
 				+ 1.0f;
+			// (all the water the chunk can hold hidden: a lake behind a
+			// hill, told without reading a cell of it)
+			if (occlusion != NULL && hiz_read_hidden(occlusion, vec3_make(chunk_first_x - cell, low, chunk_first_z - cell),
+				vec3_make(chunk_first_x + chunk_extent + cell, high, chunk_first_z + chunk_extent + cell)))
+			{
+				seen_out->hidden++;
+				continue;
+			}
 			for (int block_y = 0; block_y < TERRAIN_CHUNK_SIZE / SEEN_BLOCK_CELLS; block_y++)
 			{
 				for (int block_x = 0; block_x < TERRAIN_CHUNK_SIZE / SEEN_BLOCK_CELLS; block_x++)
@@ -518,6 +526,12 @@ void water_renderer_seen(const water_t *water, const terrain_t *terrain, const c
 					{
 						continue;
 					}
+					// (behind a hill, a wood, a house: not water in view)
+					if (occlusion != NULL && hiz_read_hidden(occlusion, box_minimum, box_maximum))
+					{
+						seen_out->hidden++;
+						continue;
+					}
 					center_x = 0.5f * (float)(wet_first_x + wet_last_x) * cell;
 					center_z = 0.5f * (float)(wet_first_y + wet_last_y) * cell;
 					distance_squared = (center_x - eye_x) * (center_x - eye_x) + (center_z - eye_z) * (center_z - eye_z);
@@ -545,12 +559,6 @@ void water_renderer_seen(const water_t *water, const terrain_t *terrain, const c
 					{
 						float level = (float)deepest_surface * TERRAIN_METERS_PER_HEIGHT_UNIT;
 
-						// (behind a hill, a wood, a house: no mirror for it)
-						if (occlusion != NULL && hiz_read_hidden(occlusion, box_minimum, box_maximum))
-						{
-							seen_out->deep_hidden++;
-							continue;
-						}
 						if (deep_count < SEEN_DEEP_MOST)
 						{
 							deep_levels[deep_count++] = level;
