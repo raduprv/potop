@@ -378,6 +378,10 @@ typedef struct
 	const hiz_t *occlusion;            // the terrain's depth pyramid (the game's), for the camera's pass
 	SDL_GPUComputePipeline *update_pipeline;
 	int prepared_pass;                 // the pass the instance buffer was last filled for, -1 none
+	// The camera's view's four corners on its far plane (the world's; w 1),
+	// for the cull to tell a box beside or behind the eye (objects_prepare)
+	float view_corners[4][4];
+	bool view_corners_given;
 	// The big water's mirror's pass (objects_prepare_mirror)
 	bool mirror_prepared;              // chosen this frame: objects_draw_mirror has what to draw
 	int mirror_instance_bound;         // the most it may draw

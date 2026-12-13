@@ -166,6 +166,7 @@ layout(std140, set = UNIFORM_SET, binding = 0) uniform cull_block
 	ivec4 work;                    // x: the objects looked at, y: the ranges, z: where the strays start in the order, w: where the ranges start in cell_words
 	ivec4 water;                   // x: where the cells' dry bits start in cell_words, y: 1 if they are there (the camera's pass); z: 1 the far map leaves out the plants
 	ivec4 hiz_levels[16];          // the pyramid's levels (hiz_level_table): where each starts in hiz_depths, its width, its height
+	vec4 view_corners[4];          // the camera's view's four corners on its far plane (the world's; w: 1 they are given: the camera's pass)
 };
 
 // The most boxes kept (objects.c's OCCLUSION_DEBUG_RECORDS), vec4s each
@@ -191,6 +192,66 @@ bool box_visible(vec3 minimum, vec3 maximum)
 			planes[i].z >= 0.0 ? maximum.z : minimum.z);
 
 		if (dot(planes[i].xyz, corner) + planes[i].w < 0.0)
+		{
+			return false;
+		}
+	}
+	return true;
+}
+
+// Whether a model's own box, turned and scaled as it stands, is in the
+// pass's view. Two ways it is not: all of it is outside one of the view's
+// planes; or (the camera's pass, view_corners given) all of the view (its
+// eye and its four far corners) is outside one of the box's faces, which
+// is what a box beside or behind the eye is: it lies across the planes
+// where they meet, outside none of them. The box a little larger than the
+// model's: what sways in the wind reaches past it
+bool own_box_in_view(uint model, vec4 placement, vec4 rotation)
+{
+	vec4 model_data = models[MODEL_WORDS * model];
+	vec4 across = models[MODEL_WORDS * model + 3u];
+	float margin = (0.3 + 0.05 * (model_data.z - model_data.y) * placement.w) / max(placement.w, 1e-6);
+	vec3 least = vec3(across.x, model_data.y, across.y) - margin;
+	vec3 most = vec3(across.z, model_data.z, across.w) + margin;
+	vec3 corners[8];
+
+	rotation /= max(length(rotation), 1e-6);
+	for (int corner = 0; corner < 8; corner++)
+	{
+		vec3 local = vec3((corner & 1) != 0 ? most.x : least.x, (corner & 2) != 0 ? most.y : least.y, (corner & 4) != 0 ? most.z : least.z)
+			* placement.w;
+
+		corners[corner] = placement.xyz + local + 2.0 * cross(rotation.xyz, cross(rotation.xyz, local) + rotation.w * local);
+	}
+	for (int i = 0; i < 6; i++)
+	{
+		bool outside = true;
+
+		for (int corner = 0; corner < 8 && outside; corner++)
+		{
+			outside = dot(planes[i].xyz, corners[corner]) + planes[i].w < 0.0;
+		}
+		if (outside)
+		{
+			return false;
+		}
+	}
+	if (view_corners[0].w > 0.5)
+	{
+		// The view's five points in the box's own axes (turned back)
+		vec4 back = vec4(-rotation.xyz, rotation.w);
+		vec3 lowest = vec3(1e30);
+		vec3 highest = vec3(-1e30);
+
+		for (int point = 0; point < 5; point++)
+		{
+			vec3 offset = (point == 0 ? eye.xyz : view_corners[point - 1].xyz) - placement.xyz;
+			vec3 local = (offset + 2.0 * cross(back.xyz, cross(back.xyz, offset) + back.w * offset)) / max(placement.w, 1e-6);
+
+			lowest = min(lowest, local);
+			highest = max(highest, local);
+		}
+		if (any(greaterThan(lowest, most)) || any(lessThan(highest, least)))
 		{
 			return false;
 		}
@@ -455,6 +516,14 @@ bool visible(uint slot, out uint model, out float fade, out bool impostor, out u
 		vec3 box_maximum = vec3(placement.x + reach, top, placement.z + reach);
 
 		if (!box_visible(box_minimum, box_maximum))
+		{
+			return false;
+		}
+		// The box above is a square as wide as the model's farthest reach,
+		// upright round where it stands: a tree a few meters behind the eye
+		// has a corner of it in view. What stands still is asked again by
+		// its own box, turned as it stands (a little larger: a plant sways)
+		if (has_frustum != 0 && !tumbles && !own_box_in_view(model, placement, unpack_rotation(uvec2(records[base + 4u], records[base + 5u]))))
 		{
 			return false;
 		}

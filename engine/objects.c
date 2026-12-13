@@ -3685,9 +3685,10 @@ typedef struct
 	int32_t work[4];                   // objects to look at (the ranges' total), the ranges, where the strays start in the order, where the ranges start in the cells' buffer (words)
 	int32_t water[4];                  // where the cells' dry bits start in the cells' buffer (words), 1 if they are there
 	int32_t hiz_levels[HIZ_MAX_LEVELS][4]; // the pyramid's levels (hiz_level_table)
+	float view_corners[4][4];          // the camera's view's four corners on its far plane (the world's; w: 1 given: the camera's pass)
 } cull_uniforms_t;
 
-SDL_COMPILE_TIME_ASSERT(cull_uniforms_size, sizeof(cull_uniforms_t) == 336 + 16 * HIZ_MAX_LEVELS);
+SDL_COMPILE_TIME_ASSERT(cull_uniforms_size, sizeof(cull_uniforms_t) == 336 + 16 * HIZ_MAX_LEVELS + 64);
 
 // Levels of detail (objects_cull.comp): each model's objects counted per
 // level, its impostors after; a model's four vec4s in the model table
@@ -5672,6 +5673,12 @@ static void cull_pass(objects_t *objects, pass_t pass, const frustum_t *frustum,
 		uniforms.hiz_size[3] = -1.0f;
 	}
 
+	// (the camera's view's far corners, for a box beside or behind the eye:
+	// objects_cull.comp's own_box_in_view)
+	if (pass == PASS_CAMERA && objects->view_corners_given)
+	{
+		SDL_memcpy(uniforms.view_corners, objects->view_corners, sizeof(uniforms.view_corners));
+	}
 	gpu_flush_uploads();
 	command_buffer = gpu_commands();
 	if (command_buffer == NULL)
@@ -6667,6 +6674,23 @@ void objects_prepare(objects_t *objects, const camera_t *camera)
 		objects->prepared_pass = PASS_CAMERA;
 		objects->drawn_instance_count = objects->camera_cull_bound;
 		return;
+	}
+	// (the view's four corners on its far plane, for the cull)
+	objects->view_corners_given = true;
+	for (int corner = 0; corner < 4; corner++)
+	{
+		vec4_t far_corner = mat4_transform(camera->inverse_view_projection,
+			(vec4_t){ (corner & 1) != 0 ? 1.0f : -1.0f, (corner & 2) != 0 ? 1.0f : -1.0f, 1.0f, 1.0f });
+
+		if (SDL_fabsf(far_corner.w) < 1e-12f)
+		{
+			objects->view_corners_given = false;
+			break;
+		}
+		objects->view_corners[corner][0] = far_corner.x / far_corner.w;
+		objects->view_corners[corner][1] = far_corner.y / far_corner.w;
+		objects->view_corners[corner][2] = far_corner.z / far_corner.w;
+		objects->view_corners[corner][3] = 1.0f;
 	}
 	cull_pass(objects, PASS_CAMERA, &frustum, camera->eye_position);
 	objects->camera_cull_made = objects->prepared_pass == PASS_CAMERA;
