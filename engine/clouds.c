@@ -364,8 +364,7 @@ static bool create(clouds_t *clouds)
 		}
 		clouds->dome_usage = usage;
 		SDL_zero(layout);
-		layout.samplers = 7;
-		layout.readonly_storage_buffers = 1;
+		layout.samplers = 4;
 		layout.readwrite_storage_textures = 1;
 		layout.uniform_buffers = 2;
 		layout.threads_x = 64;
@@ -772,7 +771,7 @@ float clouds_sun_through(const clouds_t *clouds, const float cloud_parameters[4]
 }
 
 SDL_GPURenderPass *clouds_draw(clouds_t *clouds, SDL_GPUTexture *color_texture, SDL_GPUTexture *depth_texture, uint32_t width,
-	uint32_t height, SDL_GPUTexture *variation_texture, const scene_uniforms_t *scene, const render_settings_t *settings,
+	uint32_t height, const scene_uniforms_t *scene, const render_settings_t *settings,
 	const cloud_paint_t *paint, clouds_work_t work)
 {
 	SDL_GPURenderPass *pass;
@@ -781,7 +780,6 @@ SDL_GPURenderPass *clouds_draw(clouds_t *clouds, SDL_GPUTexture *color_texture, 
 	// (in turns: three frames' passes may be owed at each of theirs)
 	bool work_turn = work != CLOUDS_WORK_NOT_NOW;
 	bool in_parts = work != CLOUDS_WORK_EVERY_FRAME;
-	bool field = settings->cloud_field;
 	int most_passes = in_parts ? 3 * DOME_MAXIMUM_PASSES : DOME_MAXIMUM_PASSES;
 	struct
 	{
@@ -844,11 +842,9 @@ SDL_GPURenderPass *clouds_draw(clouds_t *clouds, SDL_GPUTexture *color_texture, 
 		}
 	}
 
-	// (the clouds as a field or as stamps, switched: the dome and the
-	// shadows anew)
-	if (clouds->field != field || clouds->field_debug != settings->cloud_field_debug)
+	// (other parts of the clouds left out: the dome and the shadows anew)
+	if (clouds->field_debug != settings->cloud_field_debug)
 	{
-		clouds->field = field;
 		clouds->field_debug = settings->cloud_field_debug;
 		clouds->dome_valid = false;
 		clouds->shadow_rows_made = 0;
@@ -865,12 +861,11 @@ SDL_GPURenderPass *clouds_draw(clouds_t *clouds, SDL_GPUTexture *color_texture, 
 	uniforms.detail_scale = 1.0f / DETAIL_TILE_METERS;
 	uniforms.maximum_distance = MAXIMUM_DISTANCE_METERS;
 	uniforms.frame = (float)(clouds->frame++ & 1023u);
-	// The noises only roughen the surfaces of the cloud map's shapes: as
-	// lumpy upwards as across
+	// The noises as lumpy upwards as across
 	uniforms.vertical_factors[0] = uniforms.shape_scale;
 	uniforms.vertical_factors[1] = uniforms.detail_scale;
-	uniforms.vertical_factors[2] = field ? 1.0f : 0.0f;
-	uniforms.vertical_factors[3] = field ? (float)settings->cloud_field_debug : 0.0f;
+	uniforms.vertical_factors[2] = 0.0f;
+	uniforms.vertical_factors[3] = (float)settings->cloud_field_debug;
 	uniforms.look[0] = clamp_float(settings->cloud_towers, 0.0f, 1.0f);
 	uniforms.look[1] = clamp_float(settings->cloud_base_darkness, 0.0f, 1.0f);
 	uniforms.look[2] = clouds->dome_half ? 1.0f : 0.0f;
@@ -891,15 +886,11 @@ SDL_GPURenderPass *clouds_draw(clouds_t *clouds, SDL_GPUTexture *color_texture, 
 	if (passes > 0)
 	{
 		SDL_GPUStorageTextureReadWriteBinding dome;
-		SDL_GPUTextureSamplerBinding textures[7] =
+		SDL_GPUTextureSamplerBinding textures[4] =
 		{
-			{ variation_texture, gpu.linear_repeat },
 			{ clouds->shape_texture, gpu.linear_repeat },
 			{ clouds->detail_texture, gpu.linear_repeat },
-			// (the stamps' map, or the field in its place: clouds_dome.glsl)
-			{ field ? clouds->weather.field_texture : clouds->weather.map_texture, field ? gpu.linear_repeat : gpu.nearest_clamp },
-			{ clouds->weather.atlas_texture, gpu.linear_clamp },
-			{ clouds->weather.density_atlas_texture, gpu.linear_clamp },
+			{ clouds->weather.field_texture, gpu.linear_repeat },
 			{ clouds->flock_texture, gpu.linear_repeat },
 		};
 		uint32_t cells = clouds->dome_size / (uint32_t)uniforms.dome[1];
@@ -913,8 +904,7 @@ SDL_GPURenderPass *clouds_draw(clouds_t *clouds, SDL_GPUTexture *color_texture, 
 			return NULL;
 		}
 		SDL_BindGPUComputePipeline(compute, clouds->dome_pipeline);
-		SDL_BindGPUComputeSamplers(compute, 0, textures, 7);
-		SDL_BindGPUComputeStorageBuffers(compute, 0, &clouds->weather.stamp_buffer, 1);
+		SDL_BindGPUComputeSamplers(compute, 0, textures, 4);
 		SDL_PushGPUComputeUniformData(gpu.command_buffer, 0, scene, sizeof(*scene));
 		frame_profile_count(uniforms.dome[1] == 4.0f ? FRAME_CLOUD_PASSES : FRAME_CLOUD_WHOLE_DOMES, passes);
 		for (int32_t p = 0; p < passes; p++)
@@ -948,15 +938,11 @@ SDL_GPURenderPass *clouds_draw(clouds_t *clouds, SDL_GPUTexture *color_texture, 
 		uniforms.planet[2] = (float)first_row;
 		uniforms.planet[3] = (float)rows;
 		SDL_GPUStorageTextureReadWriteBinding shadow;
-		SDL_GPUTextureSamplerBinding textures[7] =
+		SDL_GPUTextureSamplerBinding textures[4] =
 		{
-			{ variation_texture, gpu.linear_repeat },
 			{ clouds->shape_texture, gpu.linear_repeat },
 			{ clouds->detail_texture, gpu.linear_repeat },
-			// (the stamps' map, or the field in its place: clouds_dome.glsl)
-			{ field ? clouds->weather.field_texture : clouds->weather.map_texture, field ? gpu.linear_repeat : gpu.nearest_clamp },
-			{ clouds->weather.atlas_texture, gpu.linear_clamp },
-			{ clouds->weather.density_atlas_texture, gpu.linear_clamp },
+			{ clouds->weather.field_texture, gpu.linear_repeat },
 			{ clouds->flock_texture, gpu.linear_repeat },
 		};
 		SDL_GPUComputePass *compute;
@@ -967,8 +953,7 @@ SDL_GPURenderPass *clouds_draw(clouds_t *clouds, SDL_GPUTexture *color_texture, 
 		if (compute != NULL)
 		{
 			SDL_BindGPUComputePipeline(compute, clouds->shadow_pipeline);
-			SDL_BindGPUComputeSamplers(compute, 0, textures, 7);
-			SDL_BindGPUComputeStorageBuffers(compute, 0, &clouds->weather.stamp_buffer, 1);
+			SDL_BindGPUComputeSamplers(compute, 0, textures, 4);
 			SDL_PushGPUComputeUniformData(gpu.command_buffer, 0, scene, sizeof(*scene));
 			SDL_PushGPUComputeUniformData(gpu.command_buffer, 1, &uniforms, sizeof(uniforms));
 			SDL_DispatchGPUCompute(compute, (SHADOW_MAP_SIZE * rows + 63) / 64, 1, 1);

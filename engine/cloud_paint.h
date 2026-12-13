@@ -40,7 +40,7 @@ typedef struct
 {
 	uint8_t values[CLOUD_PAINT_SIZE * CLOUD_PAINT_SIZE * 4];   // RGBA: coverage, density, kind, flocks
 	uint32_t revision;              // grows with every change
-	uint32_t stamp_revision;        // grows with every change of what places the big clouds (not the flocks)
+	uint32_t placing_revision;        // grows with every change of what places the big clouds (not the flocks)
 	uint64_t changed_ticks;         // when it last changed (ms)
 	// The window's picture of it
 	SDL_GPUTexture *texture;

@@ -1670,7 +1670,7 @@ void console_run_command(console_t *console, potop_t *potop, const char *line, c
 			potop->world.cloud_paint.revision++;
 			if (channel != CLOUD_PAINT_FLOCKS)
 			{
-				potop->world.cloud_paint.stamp_revision++;
+				potop->world.cloud_paint.placing_revision++;
 			}
 			potop->world.cloud_paint.changed_ticks = SDL_GetTicks();
 			SDL_Log("The whole sky's %s at %.2f", channels[channel], (double)byte / 255.0);

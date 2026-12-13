@@ -1272,7 +1272,7 @@ static bool read_sky_and_objects(map_file_reader_t *reader, terrain_t *terrain, 
 			&& mz_zip_reader_extract_to_mem(&reader->zip, (mz_uint)index, sky->values, sizeof(sky->values), 0))
 		{
 			sky->revision++;
-			sky->stamp_revision++;
+			sky->placing_revision++;
 			sky->changed_ticks = SDL_GetTicks();
 		}
 		else

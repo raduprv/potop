@@ -10,9 +10,10 @@
 // well above the highest mountain), so they do not depend on what is in
 // front of them: the composite hides them behind the land.
 //
-// Where the clouds are comes from the flat cloud field (clouds.glsl) that
-// casts the shadows on the land. Their shape: a 3D noise of broad billows
-// (Perlin-Worley and Worley octaves), eaten at the edges by a finer one;
+// Where the clouds are comes from the field (cloud_weather.h): how much
+// cloud there is over each patch of the sky and how high. Their shape: a 3D
+// noise of broad billows (Perlin-Worley and Worley octaves) where it stands
+// above a level the field lowers, eaten at the edges by a finer one;
 // rounded at the bottom, thinning to the top. The march takes long steps
 // through the clear air with the shape alone, and short ones with the
 // detail once it is in a cloud. The light: Beer-Lambert absorption towards
@@ -21,23 +22,13 @@
 
 layout(local_size_x = 64) in;
 
-layout(set = TEXTURE_SET, binding = 0) uniform sampler2D variation_texture;
-layout(set = TEXTURE_SET, binding = 1) uniform sampler3D shape_texture;
-layout(set = TEXTURE_SET, binding = 2) uniform sampler3D detail_texture;
-layout(set = TEXTURE_SET, binding = 3) uniform sampler2D stamp_map;
-layout(set = TEXTURE_SET, binding = 4) uniform sampler3D atlas_texture;
-// The clouds of real density (cloud_weather.h), each at its own size
-layout(set = TEXTURE_SET, binding = 5) uniform sampler3D density_atlas;
+layout(set = TEXTURE_SET, binding = 0) uniform sampler3D shape_texture;
+layout(set = TEXTURE_SET, binding = 1) uniform sampler3D detail_texture;
+// The field (cloud_weather.h, field_texture; filtered and repeating)
+layout(set = TEXTURE_SET, binding = 2) uniform sampler2D field_map;
 // Where the flocks are (the sky window's paint, over the cloud map: 0 none,
 // 1 all the Amount setting gives)
-layout(set = TEXTURE_SET, binding = 6) uniform sampler2D flock_map;
-// The density shapes' table (DENSITY_TABLE_VEC4S: two vec4 each, atlas
-// texel origin x, z, size x, z; size y), then the clouds' stamps
-// (cloud_weather.c): x, z, width, base (meters); cosine, sine of the turn,
-// shape, kind (0: a shape of the blob atlas; else a density shape, as dense
-// as its size says, mirrored if negative)
-layout(std430, set = READONLY_SET, binding = 7) readonly buffer stamp_buffer { vec4 stamps[]; };
-#define DENSITY_TABLE_VEC4S 128u
+layout(set = TEXTURE_SET, binding = 3) uniform sampler2D flock_map;
 
 #if defined(CLOUD_SHADOW_MAP)
 // The clouds' shadows: how much of the sun each patch of the cloud map
@@ -49,18 +40,10 @@ layout(set = READWRITE_SET, binding = 0, rgba16f) uniform image2D dome_image;
 layout(set = READWRITE_SET, binding = 0, rgba16f) uniform writeonly image2D dome_image;
 #endif
 
-// The cover's texture level for the point being marched: far away a pixel
-// spans many of its texels, which would sparkle at level 0
-float cover_level = 0.0;
-#define CLOUDS_LOD_VARIABLE cover_level
-#include "clouds.glsl"
 #include "clouds_volume.glsl"
 
 // The detail is not worth reading this far away (a few pixels a cloud)
 #define DETAIL_DISTANCE 7000.0
-
-// 0 near, 1 where the shape noise is too fine to draw (see main)
-float far_blend = 0.0;
 
 float remap(float value, float old_low, float old_high, float new_low, float new_high)
 {
@@ -72,41 +55,12 @@ float remap(float value, float old_low, float old_high, float new_low, float new
 // clouds white; a hard cap would leave a ring around the sun)
 #define PHASE_KNEE 1.5
 #define PHASE_LIMIT 2.5
-// The cloud map and its atlas of shapes (cloud_weather.h)
+// The cloud map's side (cloud_weather.h)
 #define WEATHER_METERS 25000.0
-#define WEATHER_MAP_SIZE 512.0
-#define SHAPE_TEXELS 64.0
-#define SHAPE_REACH_UP 0.75
-#define ATLAS_COLUMNS 8.0
-#define ATLAS_ROWS 10.0
-#define SHAPE_DISTANCE_RANGE 0.1
-// How far the billows push a cloud's surface in and out (a share of its
-// width, at most BILLOW_MAXIMUM_METERS), and over how much the density rises
-// from the surface (meters)
-#define BILLOW_SHARE 0.05
-#define BILLOW_MAXIMUM_METERS 300.0
-// The billows' and the fine detail's noise tiles across a cloud's width
-#define BILLOW_TILES 2.0
-#define DETAIL_TILES 10.0
+// Over how much the density rises from a cloud's surface (meters): what is
+// seen, and the light's way to the sun (smoother, so the shading has no
+// steps); field_density tells the two apart by it
 #define EDGE_METERS 25.0
-// The clouds of real density are this much thicker than the shapes of the
-// blob atlas at the same setting: their insides are not all at full
-// density, and a real cumulus is opaque within a few tens of meters
-#define REAL_DENSITY_SCALE 4.0
-// How much of the low density at their edges the carving may eat (of the
-// densest), and the carving noises' tiles (meters: the billows' a few of a
-// big cloud's texels, the fine noise's smaller still)
-#define REAL_EROSION 0.6
-// The density over which a cloud goes from clear to full beyond the carved
-// threshold (of the densest): small, a sharp surface
-#define REAL_EDGE_BAND 0.25
-// A cloud's life (of its length): it forms until LIFE_FORMING, dissolves
-// from LIFE_FADING to LIFE_GONE, then is clear sky until it forms again
-#define LIFE_FORMING 0.2
-#define LIFE_FADING 0.7
-#define LIFE_GONE 0.9
-#define REAL_BILLOW_METERS 180.0
-#define REAL_DETAIL_METERS 45.0
 #define LIGHT_EDGE_METERS 120.0
 
 // Where the light's steps start (0..1; set by march)
@@ -122,125 +76,7 @@ float soft_limit(float value)
 	return PHASE_KNEE + (PHASE_LIMIT - PHASE_KNEE) * (1.0 - exp(-(value - PHASE_KNEE) / (PHASE_LIMIT - PHASE_KNEE)));
 }
 
-// A density shape's density (0..1) at a point of its stamp: local across
-// (x, z; of the stamp's width, -0.5..0.5 over its longest side) and up (of
-// its width)
-float shape_density(uint shape, vec2 local, float up)
-{
-	vec4 placed = stamps[shape * 2u];
-	float size_up = stamps[shape * 2u + 1u].x;
-	float across = max(placed.z, placed.w);
-	vec3 size = vec3(placed.z, size_up, placed.w);
-	// Its texels, from its corner
-	vec3 texel = vec3(local.x * across + placed.z * 0.5, up * across, local.y * across + placed.w * 0.5);
-
-	if (any(lessThan(texel, vec3(0.0))) || any(greaterThanEqual(texel, size)))
-	{
-		return 0.0;
-	}
-	// Half a texel inside its box: its neighbors in the atlas do not bleed in
-	texel = clamp(texel, vec3(0.5), size - 0.5);
-	return textureLod(density_atlas, (vec3(placed.x, 0.0, placed.y) + texel) / vec3(textureSize(density_atlas, 0)), 0.0).r;
-}
-
-// How far inside the nearest cloud of the cloud map a point is (meters,
-// negative outside; see cloud_weather.h): the stamps over its patch of the
-// map, each looked up in its shape's distance field. width_out: that
-// cloud's width (meters); local_out: where in that cloud the point is (its
-// widths, the cloud turned with it, plus the cloud's own offset, so each
-// one gets other billows). density_out: the density of the clouds of real
-// density there (the densest), 0 if none
-float inside_clouds(vec2 on_sheet, float height_meters, out float width_out, out vec3 local_out, out float density_out,
-	out float density_scale_out, out float presence_out)
-{
-	ivec2 map_patch = ivec2(fract(on_sheet * (1.0 / WEATHER_METERS)) * WEATHER_MAP_SIZE);
-	uvec4 stamps_here = uvec4(round(texelFetch(stamp_map, map_patch, 0) * 65535.0));
-	float inside = -1e6;
-
-	width_out = 0.0;
-	local_out = vec3(0.0);
-	density_out = 0.0;
-	density_scale_out = 1.0;
-	presence_out = 1.0;
-	for (int k = 0; k < 8; k++)
-	{
-		// (the patch's next four, in the map's lower half: read only where
-		// its first four are all taken, cloud_weather.c's make_map)
-		if (k == 4)
-		{
-			stamps_here = uvec4(round(texelFetch(stamp_map, map_patch + ivec2(0, int(WEATHER_MAP_SIZE)), 0) * 65535.0));
-		}
-		uint stamp = stamps_here[k & 3];
-
-		if (stamp == 0u)
-		{
-			break;
-		}
-		vec4 placed = stamps[DENSITY_TABLE_VEC4S + (stamp - 1u) * 3u];
-		vec4 turned = stamps[DENSITY_TABLE_VEC4S + (stamp - 1u) * 3u + 1u];
-		vec2 offset = on_sheet - placed.xy;
-
-		offset -= round(offset * (1.0 / WEATHER_METERS)) * WEATHER_METERS;
-		vec2 local = vec2(offset.x * turned.x + offset.y * turned.y, -offset.x * turned.y + offset.y * turned.x) / placed.z;
-		float up = (height_meters - placed.w) / placed.z;
-
-		if (turned.w != 0.0)
-		{
-			// Of real density: as it is (mirrored by the sign)
-			if (up >= 0.0 && abs(local.x) < 0.5 && abs(local.y) < 0.5)
-			{
-				float here = shape_density(uint(turned.z), vec2(local.x * sign(turned.w), local.y), up);
-
-				// How far through its life it is: forming from its densest
-				// cores, whole, then dissolving from its thin edges inwards
-				// (here: how present it is, 0..1; see cloud_density)
-				vec4 life = stamps[DENSITY_TABLE_VEC4S + (stamp - 1u) * 3u + 2u];
-				float present = 1.0;
-
-				if (life.y > 0.0)
-				{
-					float age = fract(sky_time_seconds / life.y + life.x);
-
-					present = smoothstep(0.0, LIFE_FORMING, age) * (1.0 - smoothstep(LIFE_FADING, LIFE_GONE, age));
-				}
-				// Below what it lets through it is not there yet (or no more)
-				here *= step(1e-3, present);
-				if (here > density_out)
-				{
-					density_out = here;
-					presence_out = present;
-					density_scale_out = abs(turned.w);
-					width_out = placed.z;
-					local_out = vec3(local.x, up, local.y) + vec3(float(stamp) * 0.371, float(stamp) * 0.113, float(stamp) * 0.537);
-				}
-			}
-			continue;
-		}
-		if (abs(local.x) >= 0.5 || abs(local.y) >= 0.5 || up < 0.0 || up >= SHAPE_REACH_UP)
-		{
-			continue;
-		}
-		// Into the shape's cell of the atlas (kept half a texel inside it,
-		// so its neighbors do not bleed in)
-		float shape = turned.z;
-		vec2 cell = vec2(mod(shape, ATLAS_COLUMNS), floor(shape / ATLAS_COLUMNS));
-		vec2 within = clamp(local + 0.5, vec2(0.5 / SHAPE_TEXELS), vec2(1.0 - 0.5 / SHAPE_TEXELS));
-		vec3 coordinates = vec3((cell.x + within.x) / ATLAS_COLUMNS, up / SHAPE_REACH_UP, (cell.y + within.y) / ATLAS_ROWS);
-		float meters = (textureLod(atlas_texture, coordinates, 0.0).r - 0.5) * 2.0 * SHAPE_DISTANCE_RANGE * placed.z;
-
-		if (meters > inside)
-		{
-			inside = meters;
-			width_out = placed.z;
-			local_out = vec3(local.x, up, local.y) + vec3(float(stamp) * 0.371, float(stamp) * 0.113, float(stamp) * 0.537);
-		}
-	}
-	return inside;
-}
-
-// The clouds as a field (render.cloud_field; vertical_factors.z 1): no
-// stamps, no shapes, no boxes. stamp_map is then the field (cloud_weather.h,
-// field_texture, filtered and repeating): how much of a heap there is over
+// The clouds: the field says how much of a heap there is over
 // a patch of the sky and how high its top (it stands on the layer's
 // bottom), how much of a sheet (all at one height). The clouds
 // themselves are the shape noise where it stands above a level that the
@@ -255,10 +91,10 @@ float inside_clouds(vec2 on_sheet, float height_meters, out float width_out, out
 // middle is all cloud, a smooth lens; higher, the noise's hollows cut
 // into it, heaps and gaps
 #define FIELD_FULL_LEVEL 0.58
-// A sheet's thickness, of the layer's (cloud_weather.h's CLOUD_FIELD_SHEET_SHARE)
+// A sheet's thickness, of the layer's
 #define FIELD_SHEET_SHARE 0.16
 // The sheets' foot, of the layer's thickness: one deck, the same all over
-// the sky, the heaps standing through it. (Each stamp's own height,
+// the sky, the heaps standing through it. (Each sheet at a height of its own,
 // weighed where they overlap, made a sheet climb from one's to the
 // next's: a patch of it tilted, a blade seen from the side)
 #define FIELD_SHEET_FOOT 0.42
@@ -278,7 +114,7 @@ float field_lumps(vec3 place)
 
 float field_density(vec2 on_sheet, float height_meters, bool detailed, float edge_meters)
 {
-	vec4 field = textureLod(stamp_map, on_sheet * (1.0 / WEATHER_METERS), 0.0);
+	vec4 field = textureLod(field_map, on_sheet * (1.0 / WEATHER_METERS), 0.0);
 
 	if (max(field.r, field.b) <= 0.004)
 	{
@@ -370,85 +206,8 @@ float field_density(vec2 on_sheet, float height_meters, bool detailed, float edg
 	return cloud;
 }
 
-// Cloud density at a point (0 outside the layer); detail: the fine noise
-// too. The clouds' shapes come from the cloud map; the billows noise
-// pushes their surfaces in and out (by a share of each cloud's width) into
-// heaped lumps, the density rises over edge_meters from the surface
-// (EDGE_METERS for what is seen; LIGHT_EDGE_METERS for the light's way to
-// the sun, smoother, so the shading has no steps), and the fine noise
-// frays the thin edge.
-float density_on_sheet(vec2 on_sheet, float height_meters, bool detailed, float edge_meters)
-{
-	float width;
-	vec3 local;
-	float real_density;
-	float density_scale;
-	float presence;
-
-	if (vertical_factors.z > 0.5)
-	{
-		return field_density(on_sheet, height_meters, detailed, edge_meters);
-	}
-	float inside = inside_clouds(on_sheet, height_meters, width, local, real_density, density_scale, presence);
-	float billow_meters = clamp(width * BILLOW_SHARE, 15.0, BILLOW_MAXIMUM_METERS);
-
-	if (real_density > 0.0)
-	{
-		// A cloud of real density: its own lumps down to its texels (a few
-		// meters to a few tens). Under that, near, the noise carves smaller
-		// ones into its edges: where the density is low, the billows and the
-		// fine noise eat it, so the edge is a crisp lumpy surface instead of
-		// a blur a texel wide. Far away (and on the light's way) the same
-		// carving on average, without the noise
-		float erosion = 0.5;
-
-		if (detailed)
-		{
-			// In meters, not of the cloud's width: a big cloud's texels are
-			// big, and it needs the small lumps as much as a small one
-			vec4 lumps = textureLod(shape_texture, local * (width / REAL_BILLOW_METERS), 0.0);
-			vec3 detail = textureLod(detail_texture, local * (width / REAL_DETAIL_METERS) + vec3(0.0, sky_time_seconds * 0.002, 0.0), 0.0).rgb;
-			float billows = lumps.g * 0.625 + lumps.b * 0.25 + lumps.a * 0.125;
-			float fine = detail.r * 0.625 + detail.g * 0.25 + detail.b * 0.125;
-
-			erosion = mix(1.0 - (billows * 0.7 + fine * 0.3), 0.5, far_blend);
-		}
-		// Rising over a narrow band of the density above the carved
-		// threshold: the surface is where the density crosses it (smooth,
-		// between the texels), not the texels' blur
-		// Forming or dissolving, the threshold is higher: only the densest
-		// parts are there (none at all at the ends of its life)
-		float low = mix(1.0, erosion * REAL_EROSION, presence);
-
-		// (each cloud as dense as its stamp says: white and puffy .. heavy)
-		return clamp(remap(real_density, low, low + REAL_EDGE_BAND, 0.0, 1.0), 0.0, 1.0) * REAL_DENSITY_SCALE * density_scale;
-	}
-	if (inside < -billow_meters)
-	{
-		return 0.0;
-	}
-	float height = height_meters / thickness;
-	// The noises in the cloud's own frame, sized to it: a small cloud gets
-	// small billows, a storm cloud big ones, and they travel with it
-	vec4 shape = textureLod(shape_texture, local * BILLOW_TILES, 0.0);
-	float billows = shape.g * 0.625 + shape.b * 0.25 + shape.a * 0.125;
-	// Far away the billows are smaller than a pixel: the plain outline
-	billows = mix(billows, 0.5, far_blend);
-	float surface = inside + (billows - 0.55) * 2.0 * billow_meters;
-	float cloud = clamp(surface / edge_meters, 0.0, 1.0);
-
-	if (detailed && cloud > 0.0 && cloud < 1.0)
-	{
-		vec3 detail = textureLod(detail_texture, local * DETAIL_TILES + vec3(0.0, sky_time_seconds * 0.002, 0.0), 0.0).rgb;
-		float fine = detail.r * 0.625 + detail.g * 0.25 + detail.b * 0.125;
-		// Wispy at the bottom, billowing at the top
-		float erosion = mix(fine, 1.0 - fine, clamp(height * 4.0, 0.0, 1.0));
-
-		cloud = clamp(remap(cloud, erosion * 0.2, 1.0, 0.0, 1.0), 0.0, 1.0);
-	}
-	return cloud;
-}
-
+// Cloud density at a point (0 outside the layer); detailed: the fine noise
+// too
 float cloud_density(vec3 point, bool detailed, float edge_meters)
 {
 	float height_meters = curved_height(point) - base_height;
@@ -457,7 +216,7 @@ float cloud_density(vec3 point, bool detailed, float edge_meters)
 	{
 		return 0.0;
 	}
-	return density_on_sheet(point.xz - cloud_motion.xy, height_meters, detailed, edge_meters);
+	return field_density(point.xz - cloud_motion.xy, height_meters, detailed, edge_meters);
 }
 
 float henyey_greenstein(float cosine, float g)
@@ -474,8 +233,8 @@ float henyey_greenstein(float cosine, float g)
 float depth_towards_sun(vec3 point)
 {
 	float total = 0.0;
-	// The first steps short (about a texel of a cloud of real density: its
-	// lumps shade each other), each twice the last
+	// The first steps short (a cloud's lumps shade each other), each twice
+	// the last
 	float step_length = clamp(thickness * 0.012, 8.0, 40.0);
 	vec3 position = point + sun_direction * step_length * (light_jitter - 0.5);
 
@@ -572,7 +331,6 @@ vec4 march_heaps(vec3 direction, float jitter)
 		// A thick layer hides the sky from its bottom (storm clouds' dark bases)
 		float base_shade = 1.0 - look.y;
 		bool inside = false;
-		float cover_texels_per_meter = float(textureSize(variation_texture, 0).x) * cloud_parameters.w;
 		int clear_streak = 0;
 
 		for (int i = 0; i < 384 && distance < leave; i++)
@@ -580,11 +338,6 @@ vec4 march_heaps(vec3 direction, float jitter)
 			float grow = 1.0 + distance / 1500.0;
 			float step_length = (inside ? fine_length : fine_length * 3.0) * grow;
 			vec3 point = eye_position + direction * distance;
-
-			// A dome texel spans about 2 / its size radians; along a
-			// grazing ray it stretches over the layer
-			cover_level = log2(max(distance * 2.5 / dome.x / max(abs(direction.y), 0.15) * cover_texels_per_meter, 1.0));
-			far_blend = smoothstep(4000.0, 12000.0, distance);
 
 			if (!inside)
 			{
@@ -878,7 +631,7 @@ void main()
 	{
 		float height = (float(k) + 0.5) * step_meters;
 
-		depth += density_on_sheet(on_sheet + across * height, height, false, LIGHT_EDGE_METERS) * step_meters;
+		depth += field_density(on_sheet + across * height, height, false, LIGHT_EDGE_METERS) * step_meters;
 	}
 	// (the ray's length through the layer, not the layer's thickness)
 	depth *= density / sun_up;

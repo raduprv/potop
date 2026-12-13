@@ -14,7 +14,7 @@ void cloud_paint_reset(cloud_paint_t *paint)
 		paint->values[t * 4 + 3] = 0;
 	}
 	paint->revision++;
-	paint->stamp_revision++;
+	paint->placing_revision++;
 	paint->changed_ticks = SDL_GetTicks();
 }
 
@@ -70,7 +70,7 @@ void cloud_paint_brush(cloud_paint_t *paint, cloud_paint_channel_t channel, floa
 		paint->revision++;
 		if (channel != CLOUD_PAINT_FLOCKS)
 		{
-			paint->stamp_revision++;
+			paint->placing_revision++;
 		}
 		paint->changed_ticks = SDL_GetTicks();
 	}

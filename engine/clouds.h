@@ -1,8 +1,8 @@
 // Volumetric clouds, drawn over the finished scene when
 // render.volumetric_clouds is on; otherwise the sky keeps its
-// flat cloud sheet (cheap, for weak devices). Either way the clouds stand
-// where the flat cloud field says (the one whose shadows cross the land),
-// and the water reflects the flat sheet.
+// flat cloud sheet (cheap, for weak devices). Where they are: a field over
+// a map of the sky, how much cloud and how high (cloud_weather.h); the same
+// field casts their shadows on the land.
 //
 // The 3D noise the shape is made of is computed on the CPU the first time
 // it is needed (about half a second, on all cores): a 128^3 texture of the
@@ -49,8 +49,7 @@ typedef struct
 	SDL_GPUTexture *shadow_texture;      // the clouds' shadows on the land (see clouds_shadow_texture)
 	uint64_t shadow_ticks;               // when it was last made (ns)
 	bool shadow_ready;
-	bool field;                          // drawn as a field now (render.cloud_field), not as stamps
-	int32_t field_debug;                 // with these debug bits (render.cloud_field_debug)
+	int32_t field_debug;                 // the debug bits it was last drawn with (render.cloud_field_debug)
 	uint32_t shadow_rows_made;           // of the shadow map being made in parts: its rows done (0: none under way)
 	// The shadow map read back for the CPU (clouds_sun_through): sent for
 	// when it is made, read a few frames on (the frame's own command buffer
@@ -103,7 +102,7 @@ typedef enum
 // and returns its own, which the caller ends). scene: the uniforms pushed
 // for the scene in this command buffer. paint: the painted sky (may be NULL).
 SDL_GPURenderPass *clouds_draw(clouds_t *clouds, SDL_GPUTexture *color_texture, SDL_GPUTexture *depth_texture, uint32_t width,
-	uint32_t height, SDL_GPUTexture *variation_texture, const scene_uniforms_t *scene, const render_settings_t *settings,
+	uint32_t height, const scene_uniforms_t *scene, const render_settings_t *settings,
 	const cloud_paint_t *paint, clouds_work_t work);
 
 // The dome is to be marched anew (the clouds were not drawn for a while)

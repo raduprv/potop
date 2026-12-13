@@ -224,14 +224,11 @@ typedef struct
 	int32_t cloud_steps;
 	float cloud_size;             // the billows' size (1: a 1.4 km noise tile)
 	int32_t cloud_field_debug;    // the field's parts left out, to tell what makes a shape (bits: 1 no sheets, 2 no heaps, 4 no noise, 8 no fine noise, 16 every heap as tall as the layer)
-	bool cloud_field;             // the volumetric clouds as a field (a map of how much cloud there is, the noise for their shapes), not as stamps each with a shape of its own
 	float cloud_towers;           // 0 a flat layer .. 1 towers up to the top of the layer where the cover is thick
 	float cloud_base_darkness;    // 0 .. 1: how much a thick layer darkens its bottom
 	int32_t cloud_dome_size;      // texels a side of the clouds' dome (0: from the screen's height)
 	float cloud_refresh_seconds;  // the dome is marched all over again in this long (when the eye is still)
 	float cloud_memory_seconds;   // how long what a dome texel held lingers in it (smooth .. trails behind moving clouds)
-	float cloud_density_variation; // 0 .. 1: how much the clouds differ in density (white and puffy .. heavy and dark)
-	float cloud_lifetime_minutes; // a cloud forms, lives and dissolves over about this long (0: they stay)
 	// Flocks: a thin layer of small white clouds high up (altocumulus,
 	// cirrocumulus), all procedural, only where the sky window painted
 	// them (cloud_paint.h)

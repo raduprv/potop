@@ -21,8 +21,8 @@ scene instead (`clouds.c`, `data/shaders/clouds_*`): a layer from
 `cloud_height_meters` (at least 400 m, well above every mountain) up
 `cloud_thickness_meters`, with `cloud_steps` setting the step inside clouds
 (clear air is crossed in steps three times longer; far away all steps
-grow). Where the clouds are is still the flat cloud field, so the shadows
-on the land lie under them; their shape is a 3D noise of broad billows
+grow). Where the clouds are is a field over a map of the sky (below);
+their shape is a 3D noise of broad billows
 eaten at the edges by a finer one, computed once (then kept in the
 preference directory's cache). The light: absorption towards the eye and
 towards the sun (four steps), dark edges facing away from the sun, silver
@@ -59,28 +59,20 @@ the billows' size (`cloud_size`), how tall the thick parts grow
 times (three octaves of ever fainter, ever more even light), so thick
 clouds stay bright inside instead of turning black.
 
-The clouds' shapes come from an atlas made at start (`cloud_weather.c`):
-thirty shapes grown out of blobs the way real clouds heap up (lumps, smaller
-lumps bulging from them, and smaller still)
-(fair weather puffs, cauliflowers, towers, storm clouds with an anvil
-downwind, flat sheets), each kept as a small 3D distance field. They are
-stamped over a map of the sky 25 km a side (it repeats, and the wind
-carries it), turned and scaled at random, as many as the coverage says, as
-far apart as the spread, as tall as the towers allow; the shader only
-roughens their surfaces into billows. Their shadows on the land are their
-own: twice a second a compute pass looks up through the layer over every
-patch of the cloud map (512 a side, about 50 m each) and keeps how much of
-the sun gets through; the land, the water, the objects and the people read
-it where their way to the sun meets the clouds' base. Without the
-volumetric clouds the flat field's shadows stay.
-
-Clouds → Variety makes the clouds differ in how dense they are,
-the same shapes white and puffy or heavy and dark (up to four times either
-way; fair weather puffs lighter). Lifetime (`cloud_lifetime_minutes`, 15
-unless set, 0 for still clouds) makes each one live: it forms from its
-densest cores, grows whole, then dissolves from its thin edges inwards and
-leaves clear sky for a while before forming again, each at its own pace;
-it is all in the shader, from the clock, with the shadows following.
+Where the clouds are is a field (`cloud_weather.c`) over a map of the sky
+25 km a side (it repeats, and the wind carries it): for each patch of it
+how much of a heap there is and how high its top, and how much of a flat
+sheet. The places are scattered at random, as many as the coverage says, as
+far apart as the spread, as tall as the towers allow (fair weather puffs,
+heaps, towers; flat sheets as the sky fills), each a soft round patch of
+the field. No cloud has a shape of its own: the clouds are the shape noise
+where it stands above a level the field lowers, so their outlines and
+their lumps are the noise's. Their shadows on the land are their own:
+twice a second a compute pass looks up through the layer over every patch
+of the cloud map (512 a side, about 50 m each) and keeps how much of the
+sun gets through; the land, the water, the objects and the people read it
+where their way to the sun meets the clouds' base. Without the volumetric
+clouds the flat field's shadows stay.
 
 The Sky button opens the clouds' map seen from above, centered on you (the
 red dot; the line is the wind), to paint the sky with the mouse: Coverage
@@ -115,7 +107,8 @@ light dappling of shadow on the land. Clouds → Flocks:
 
 Only where the sky is painted for them: none at all costs nothing.
 
-`tools/cloud_bake` grows clouds instead of drawing them: a small
+`tools/cloud_bake` (a tool of its own now: the game does not use what it
+makes) grows clouds instead of drawing them: a small
 simulated atmosphere (air as a fluid on a grid, carrying heat, vapor and
 cloud water) over unevenly warmed ground; the warm patches send up
 thermals, the rising air cools, condenses into cloud at its dew point and
@@ -205,18 +198,8 @@ hundred KB). A file holding a field of clouds (many small ones apart, like
 Houdini's Cumulus_Cloud_1) is cut into its clouds with `--split`: each piece
 that touches no other is a cloud of its own, the crumbs dropped.
 
-The game loads `cumulus_1.cloud` ... `cumulus_64.cloud` into an atlas of
-their own, each at its own size (side by side in rows), compressed to BC4
-on the GPU (half a byte a texel; a byte where the GPU has no BC4 in 3D):
-the 22 shipped (the ten EmberGen cumulus, Houdini's congestus, eleven small
-ones cut out of its cumulus field) take about 45 MB. When there are any,
-every cumulus stamp of the sky uses them instead of the shapes made of
-blobs: one picked at random (for fair weather puffs the flatter of two, for
-towers the taller), smaller or bigger with its kind, turned and mirrored at
-random; only overcast sheets keep the old shapes. They are marched as they
-are, lit the same way (the shade towards the sun from short steps first,
-so their lumps shade each other); near, their thin parts frayed a little by
-the fine noise.
+The game no longer reads these files: its clouds were once such shapes
+stamped over the sky, and are now the field above alone.
 
 Since nothing on the map reaches the clouds, they are marched not for every
 pixel but for every direction around the eye, into a dome (an octahedral

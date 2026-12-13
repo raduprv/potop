@@ -1661,8 +1661,7 @@ static void render_frame(world_t *world, camera_t *camera, const world_render_op
 
 			render_target_pause(&world->scene_target, pass);
 			cloud_pass = clouds_draw(&world->clouds, world->scene_target.color_texture, world->scene_target.depth_texture,
-				(uint32_t)world->scene_target.width, (uint32_t)world->scene_target.height, world->renderer.materials.variation_texture,
-				&scene, &world->lit_render, &world->cloud_paint, world->clouds_work);
+				(uint32_t)world->scene_target.width, (uint32_t)world->scene_target.height, &scene, &world->lit_render, &world->cloud_paint, world->clouds_work);
 			if (cloud_pass != NULL)
 			{
 				render_target_pause(&world->scene_target, cloud_pass);
