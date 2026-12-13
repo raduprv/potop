@@ -107,7 +107,8 @@ typedef enum
 	WORLD_MIRROR_NO_WATER,
 	WORLD_MIRROR_NO_DEEP,
 	WORLD_MIRROR_DRAWN,
-	WORLD_MIRROR_FAILED
+	WORLD_MIRROR_FAILED,
+	WORLD_MIRROR_HIDDEN            // deep water in view, all of it behind what is in front
 } world_mirror_state_t;
 
 typedef struct

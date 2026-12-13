@@ -34,6 +34,7 @@
 #include "camera.h"
 #include "clouds.h"
 #include "gpu.h"
+#include "hiz.h"
 #include "settings.h"
 #include "shadow_map.h"
 #include "terrain.h"
@@ -112,13 +113,17 @@ void water_renderer_destroy(water_renderer_t *renderer);
 // slab at its water's own height, over its wet cells alone, is in view (every cell read until some
 // water is found, and some near; then a few cells a block, in the chunks
 // that may hold deep water). A lake behind the eye is not
-// seen, though its chunk reaches in front. Not told from behind a hill
+// seen, though its chunk reaches in front. The deep water alone is told
+// from behind a hill or a wood: a block of it hidden, whole, by what was
+// drawn a few frames ago (occlusion: the depth pyramid's level read back,
+// hiz_read_hidden; NULL: not asked) is not deep water in view
 typedef struct
 {
 	bool any;                      // some water in view (worth the scene's copy: something will mirror)
 	bool near;                     // some within near_meters of the eye (the puddles' pass has water to mirror in)
 	bool deep;                     // some at least deep_meters deep within deep_reach_meters (the big water's mirror has what to show)
 	float deep_level;              // the surface's height (m) of the nearest such, those at about its height averaged
+	int deep_hidden;               // the blocks of such water in view that were hidden by what is in front
 	int blocks;                    // the blocks with water found in view (not all there are: once enough is known, most are not looked at)
 	float microseconds;            // what the looking took
 	// The nearest block of water found, of those looked at (for the debug
@@ -132,7 +137,7 @@ typedef struct
 } water_seen_t;
 
 void water_renderer_seen(const water_t *water, const terrain_t *terrain, const camera_t *camera, float near_meters, float deep_meters,
-	float deep_reach_meters, water_seen_t *seen_out);
+	float deep_reach_meters, const hiz_t *occlusion, water_seen_t *seen_out);
 
 // Before the scene pass: the chunks with water in view found and their
 // origins sent up (a pass cannot send anything); water_renderer_draw draws

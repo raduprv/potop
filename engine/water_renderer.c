@@ -388,7 +388,7 @@ static const float SEEN_LEAST_METERS = 0.002f;
 static const float SEEN_SAME_LEVEL_METERS = 0.2f;
 
 void water_renderer_seen(const water_t *water, const terrain_t *terrain, const camera_t *camera, float near_meters, float deep_meters,
-	float deep_reach_meters, water_seen_t *seen_out)
+	float deep_reach_meters, const hiz_t *occlusion, water_seen_t *seen_out)
 {
 	// (each deep block's level, kept: found once, gone over again for the average)
 	static float deep_levels[SEEN_DEEP_MOST];
@@ -545,6 +545,12 @@ void water_renderer_seen(const water_t *water, const terrain_t *terrain, const c
 					{
 						float level = (float)deepest_surface * TERRAIN_METERS_PER_HEIGHT_UNIT;
 
+						// (behind a hill, a wood, a house: no mirror for it)
+						if (occlusion != NULL && hiz_read_hidden(occlusion, box_minimum, box_maximum))
+						{
+							seen_out->deep_hidden++;
+							continue;
+						}
 						if (deep_count < SEEN_DEEP_MOST)
 						{
 							deep_levels[deep_count++] = level;

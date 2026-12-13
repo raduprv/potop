@@ -40,8 +40,30 @@
 #include <stdint.h>
 
 #include "gpu.h"
+#include "math3d.h"
 
 #define HIZ_MAX_LEVELS 16
+
+// One of the pyramid's levels read back for the CPU (hiz_read_hidden: what
+// is not an object and wants to know whether it is behind a hill, the
+// water's mirror): sent for each frame it is built, taken so many frames
+// later, when it is surely there (the frames in flight are fewer)
+#define HIZ_READ_FRAMES 4
+#define HIZ_READ_SLOTS (HIZ_READ_FRAMES + 1)
+
+typedef struct
+{
+	SDL_GPUTransferBuffer *transfer;
+	uint32_t capacity;                        // bytes
+	bool sent;                                // holds a level, sent for at frame
+	uint64_t frame;
+	uint32_t level;
+	uint32_t width;                           // the level's
+	uint32_t height;
+	uint32_t base_width;                      // level 0's then
+	uint32_t base_height;
+	float view_projection[16];                // the camera's it was built with
+} hiz_read_slot_t;
 
 typedef struct
 {
@@ -55,6 +77,19 @@ typedef struct
 	uint32_t level_count;
 	bool ready;                               // built (last frame), for view_projection
 	float view_projection[16];                // the camera's when it was built (as camera_t has it)
+	// The level read back (above)
+	hiz_read_slot_t read_slots[HIZ_READ_SLOTS];
+	uint64_t read_frame;                      // counted by hiz_read_update
+	float *read_depths;                       // the level last taken, row by row
+	uint32_t read_capacity;                   // floats
+	uint32_t read_level;
+	uint32_t read_width;
+	uint32_t read_height;
+	uint32_t read_base_width;
+	uint32_t read_base_height;
+	mat4_t read_clip;                         // its camera's matrix, as the shaders draw with it (depth 0..1)
+	bool read_ready;                          // one taken, and not long ago
+	uint32_t read_age;                        // frames since
 } hiz_t;
 
 bool hiz_create(hiz_t *hiz);
@@ -73,5 +108,16 @@ void hiz_build(hiz_t *hiz, SDL_GPUTexture *depth_texture, uint32_t width, uint32
 void hiz_level_table(const hiz_t *hiz, int32_t table[HIZ_MAX_LEVELS][4]);
 
 SDL_GPUBuffer *hiz_buffer(const hiz_t *hiz);
+
+// Once a frame, before hiz_build: the level sent for HIZ_READ_FRAMES ago
+// taken, if there is one
+void hiz_read_update(hiz_t *hiz);
+
+// Whether a box of the world (upright, along its axes) was hidden, whole,
+// by what was drawn in the frame the level last taken is of: its nearest
+// corner farther than the farthest depth over its outline. False whenever
+// that cannot be told: no level taken, a corner behind that frame's eye,
+// the outline reaching out of that frame's view
+bool hiz_read_hidden(const hiz_t *hiz, vec3_t minimum, vec3_t maximum);
 
 #endif
