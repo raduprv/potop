@@ -162,7 +162,7 @@ layout(std140, set = UNIFORM_SET, binding = 0) uniform cull_block
 	vec4 lod;
 	vec4 lod_pixels;               // a model's height on screen (pixels) below which it is drawn at levels 1, 2, 3; w: a prop's levels' error (pixels, objects.prop_lod_pixels)
 	vec4 debug;                    // x: 1 the camera's pass keeps the boxes it hid (occlusion_buffer); y: impostor_factor for the plants' (their pictures larger); z: the far shadow map's plants as impostors from z - 1 meters on (0: none); w: with x 3 (only the drawn kept), none past so many meters of the eye
-	vec4 least;                    // x: no impostor nearer than this (m; objects.impostor_least_meters); y: the least height (m) a model's level of detail is judged by (objects.lod_full_detail_meters); z: the view asked of a model's box this much smaller, a share of its size (objects.cull_shrink)
+	vec4 least;                    // x: no impostor nearer than this (m; objects.impostor_least_meters); y: the least height (m) a model's level of detail is judged by (objects.lod_full_detail_meters); z: the view asked of a model's box this much smaller, a share of its size (objects.cull_shrink); w: the same for the occlusion (objects.occlusion_shrink)
 	ivec4 work;                    // x: the objects looked at, y: the ranges, z: where the strays start in the order, w: where the ranges start in cell_words
 	ivec4 water;                   // x: where the cells' dry bits start in cell_words, y: 1 if they are there (the camera's pass); z: 1 the far map leaves out the plants
 	ivec4 hiz_levels[16];          // the pyramid's levels (hiz_level_table): where each starts in hiz_depths, its width, its height
@@ -639,11 +639,19 @@ bool visible(uint slot, out uint model, out float fade, out bool impostor, out u
 			vec4 across = models[MODEL_WORDS * model + 3u];
 			vec4 rotation = unpack_rotation(uvec2(records[base + 4u], records[base + 5u]));
 
+			// (smaller about its middle by least.w of its size,
+			// objects.occlusion_shrink: one with only an edge of it past
+			// what is in front is hidden)
+			vec3 whole_least = vec3(across.x, model_data.y, across.y);
+			vec3 whole_most = vec3(across.z, model_data.z, across.w);
+			vec3 box_least = whole_least + 0.5 * least.w * (whole_most - whole_least);
+			vec3 box_most = whole_most - 0.5 * least.w * (whole_most - whole_least);
+
 			rotation /= max(length(rotation), 1e-6);
 			for (int corner = 0; corner < 8; corner++)
 			{
-				vec3 local = vec3((corner & 1) != 0 ? across.z : across.x, (corner & 2) != 0 ? model_data.z : model_data.y,
-					(corner & 4) != 0 ? across.w : across.y) * placement.w;
+				vec3 local = vec3((corner & 1) != 0 ? box_most.x : box_least.x, (corner & 2) != 0 ? box_most.y : box_least.y,
+					(corner & 4) != 0 ? box_most.z : box_least.z) * placement.w;
 
 				corners[corner] = placement.xyz + local + 2.0 * cross(rotation.xyz, cross(rotation.xyz, local) + rotation.w * local);
 			}

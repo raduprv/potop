@@ -330,6 +330,8 @@ static const ui_setting_t ui_settings[] = {
 		"Rocks and walls made by potop_prop switch to a simpler level once it would be off by less than this on screen (lower: finer, the simpler ones only farther away)", false },
 	{ TAB_OBJECTS, "objects", "cull_shrink", "Culling box smaller by", 0.0f, 0.3f, 0.01f, EFFECT_LIVE, "%.2f", NULL,
 		"An object is drawn when its box, made this much smaller (a share of its size), is in view: one with only a twig's tip at the screen's edge is left out (0: the whole box; higher: fewer drawn, and they come into view already a little inside the screen)", false },
+	{ TAB_OBJECTS, "objects", "occlusion_shrink", "Occlusion box smaller by", 0.0f, 0.5f, 0.01f, EFFECT_LIVE, "%.2f", NULL,
+		"An object is hidden by the occlusion culling when its box, made this much smaller (a share of its size), is behind what is in front: one with only an edge of it showing past a hill or a house is left out (0: the whole box; higher: more hidden, and they come out from behind things already a little in the open)", false },
 	HEADING(TAB_OBJECTS, "Grass"),
 	{ TAB_OBJECTS, "objects", "grass", "Grass blades", 0, 0, 0, EFFECT_LIVE, NULL, NULL,
 		"Blades of grass made on the graphics card every frame, on the ground that shows grass", false },
