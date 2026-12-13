@@ -128,11 +128,17 @@ const float RIPPLE_SLOPE_RANGE = 4.0;   // (water_renderer.c's)
 // the big water's mirror, which near follows a share of the ripples' bend
 // (SSR_RIPPLE_SHARE: all of it breaks it into stripes at the eye's feet),
 // follows more of it (MIRROR_FAR_SHARE at the far end)
-const float RIPPLE_FAR_FROM = 15.0;
-const float RIPPLE_FAR_TO = 120.0;
+const float RIPPLE_FAR_FROM = 5.0;
+const float RIPPLE_FAR_TO = 40.0;
 const float RIPPLE_FAR_SWELL = 1.6;     // the broadest layer (46 m)
 const float RIPPLE_FAR_WAVES = 1.3;     // the next (11 m)
 const float MIRROR_FAR_SHARE = 1.0;
+// How fast the two broad layers drift (m/s; the small ones a few
+// centimeters a second, right for their size: a broad wave runs faster, and
+// at their old pace, under 0.2 m/s, the far water, where they alone show,
+// stood still)
+const float RIPPLE_SWELL_SPEED = 0.6;
+const float RIPPLE_WAVES_SPEED = 0.4;
 
 // One layer: its slope added to slope, how much the slopes under the
 // texel read differ (their variance: the levels of detail average the
@@ -172,14 +178,18 @@ vec3 ripple_slope(vec2 position, vec2 across_x, vec2 across_y, float afar)
 	float variance = 0.0;
 	float patches = 0.55 + 0.9 * value_noise(position * 0.035 + vec2(time_seconds * 0.004, 0.0));
 
-	ripple_layer(position, across_x, across_y, vec2(46.0, 17.0), vec2(0.94, 0.342), vec2(0.61, 0.27) + time_seconds * vec2(0.004, 0.0015),
-		0.45 * mix(1.0, RIPPLE_FAR_SWELL, afar), slope, variance);
+	// (the drifts as before, in tiles a second: the two broad layers' by
+	// their speeds, along the ways they went)
+	ripple_layer(position, across_x, across_y, vec2(46.0, 17.0), vec2(0.94, 0.342),
+		vec2(0.61, 0.27) + time_seconds * RIPPLE_SWELL_SPEED * vec2(0.936, 0.351) / 46.0, 0.45 * mix(1.0, RIPPLE_FAR_SWELL, afar),
+		slope, variance);
 	{
 		vec2 small_slope = vec2(0.0);
 		float small_variance = 0.0;
 
-		ripple_layer(position, across_x, across_y, vec2(11.0, 6.5), vec2(1.0, 0.0), time_seconds * vec2(0.012, 0.005),
-			0.5 * mix(1.0, RIPPLE_FAR_WAVES, afar), small_slope, small_variance);
+		ripple_layer(position, across_x, across_y, vec2(11.0, 6.5), vec2(1.0, 0.0),
+			time_seconds * RIPPLE_WAVES_SPEED * vec2(0.923, 0.385) / 11.0, 0.5 * mix(1.0, RIPPLE_FAR_WAVES, afar), small_slope,
+			small_variance);
 		ripple_layer(position, across_x, across_y, vec2(3.8, 2.6), vec2(-0.5, 0.866), vec2(0.37, 0.71) + time_seconds * vec2(-0.02, 0.03), 0.35,
 			small_slope, small_variance);
 		ripple_layer(position, across_x, across_y, vec2(1.3, 1.0), vec2(-0.643, -0.766), vec2(0.83, 0.19) + time_seconds * vec2(0.036, -0.064),
