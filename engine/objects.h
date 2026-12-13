@@ -537,6 +537,7 @@ typedef struct
 	bool age_overridden;               // every building as old as age_override, whatever its type's (console: objects age 0..1|off)
 	float age_override;                //   (0 new .. 1 the oldest)
 	bool occlusion_all_shown;          // those it let be drawn too (green)
+	bool occlusion_drawn_only;         // the console's object_boxes: only the boxes of what is drawn (none of the hidden)
 	SDL_GPUBuffer *occlusion_debug_buffer;
 	SDL_GPUGraphicsPipeline *occlusion_debug_pipeline;
 	SDL_GPUGraphicsPipeline *occlusion_boxes_pipeline;   // the boxes in the world (occlusion_boxes.vert)

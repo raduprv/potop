@@ -1352,6 +1352,7 @@ void console_run_command(console_t *console, potop_t *potop, const char *line, c
 			potop->world.objects_cull_held = false;
 			potop->world.objects.occlusion_shown = true;
 			potop->world.objects.occlusion_all_shown = true;
+			potop->world.objects.occlusion_drawn_only = false;
 			potop->world.objects.occlusion_depth_shown = false;
 			potop->world.objects.occlusion_in_world = true;
 			SDL_Log("check_hiz: the objects held as culled from here, the view's outline in yellow, the boxes the occlusion hid in red, those it let be drawn in green, those in view it did not judge (drawn) in blue%s; fly off and look (check_hiz again ends it)",
@@ -1365,6 +1366,29 @@ void console_run_command(console_t *console, potop_t *potop, const char *line, c
 			potop->world.objects.occlusion_all_shown = false;
 			potop->world.objects.occlusion_in_world = false;
 			SDL_Log("check_hiz: off, the objects culled each frame again");
+		}
+	}
+	else if (SDL_strcmp(command, "object_boxes") == 0)
+	{
+		// The boxes of the objects the camera's cull lets be drawn, each
+		// frame, where they stand: green those the occlusion judged, blue
+		// those it did not (objects_cull.comp; the first 4096 the cull
+		// comes upon, and only with the occlusion culling on)
+		if (potop->world.hiz_check != 0)
+		{
+			SDL_Log("object_boxes: check_hiz is on (check_hiz again ends it)");
+		}
+		else
+		{
+			bool shown = !potop->world.objects.occlusion_drawn_only;
+
+			potop->world.objects.occlusion_drawn_only = shown;
+			potop->world.objects.occlusion_shown = shown;
+			potop->world.objects.occlusion_all_shown = shown;
+			potop->world.objects.occlusion_in_world = shown;
+			potop->world.objects.occlusion_depth_shown = false;
+			SDL_Log(shown ? "object_boxes: the boxes of the objects drawn, green those the occlusion judged, blue those it did not%s"
+				: "object_boxes: off%s", shown && potop->world.objects.no_terrain_occlusion ? " (the OCCLUSION CULLING IS OFF: none to show; objects occlusion on)" : "");
 		}
 	}
 	else if (SDL_strcmp(command, "objects_hold") == 0)

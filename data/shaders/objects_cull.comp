@@ -204,13 +204,13 @@ bool box_visible(vec3 minimum, vec3 maximum)
 // planes; or (the camera's pass, view_corners given) all of the view (its
 // eye and its four far corners) is outside one of the box's faces, which
 // is what a box beside or behind the eye is: it lies across the planes
-// where they meet, outside none of them. The box a little larger than the
-// model's: what sways in the wind reaches past it
+// where they meet, outside none of them. The box 0.3 m larger than the
+// model's each way: what sways in the wind reaches past it
 bool own_box_in_view(uint model, vec4 placement, vec4 rotation)
 {
 	vec4 model_data = models[MODEL_WORDS * model];
 	vec4 across = models[MODEL_WORDS * model + 3u];
-	float margin = (0.3 + 0.05 * (model_data.z - model_data.y) * placement.w) / max(placement.w, 1e-6);
+	float margin = 0.3 / max(placement.w, 1e-6);
 	vec3 least = vec3(across.x, model_data.y, across.y) - margin;
 	vec3 most = vec3(across.z, model_data.z, across.w) + margin;
 	vec3 corners[8];
@@ -363,7 +363,8 @@ bool hidden_by_terrain(vec3 corners[8], uint slot)
 	}
 	// Kept for the debug view: what was hidden, where, against what (and,
 	// asked for, what was not)
-	if ((nearest > farthest && debug.x > 0.5) || debug.x > 1.5)
+	// (debug.x 3: only what is drawn, the console's object_boxes)
+	if ((nearest > farthest && debug.x > 0.5 && debug.x < 2.5) || (nearest <= farthest && debug.x > 1.5))
 	{
 		uint record = atomicAdd(occlusion_count, 1u);
 
