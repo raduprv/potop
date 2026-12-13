@@ -1751,7 +1751,10 @@ static void render_frame(world_t *world, camera_t *camera, const world_render_op
 		{
 			options->draw_in_scene(options->user, pass, scene_width, scene_height);
 		}
-		// The occlusion culling seen, over everything (objects.h)
+		// The occlusion culling seen, over everything (objects.h). (The
+		// scene's uniforms again: what the application drew pushed its own
+		// in their place, the weapon's view, and the boxes were drawn by it)
+		scene_uniforms_push(&scene);
 		objects_draw_occlusion_debug(&world->objects, pass, camera->near_distance, camera->far_distance);
 		gpu_timer_begin(&world->gpu_timer, GPU_PASS_UPSCALE);
 		render_target_end(&world->scene_target, pass);
