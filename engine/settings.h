@@ -654,6 +654,10 @@ typedef struct
 	// how far off it is from the full one is less than this on screen
 	// (pixels; lower: finer, farther away)
 	float prop_lod_pixels;
+	// The camera's view asked of an object's box this much smaller (a
+	// share of its size, about its middle): one with only a twig's tip in
+	// a corner of the screen is not drawn (0: the whole box)
+	float cull_shrink;
 	// Grass blades made on the GPU (grass.h): out to grass_distance_meters
 	// from the eye; grass_density blades a square meter near the eye
 	// (farther they thin out, wider); their height and width (meters, give

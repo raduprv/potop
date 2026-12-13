@@ -113,6 +113,7 @@ void world_follow_settings(world_t *world)
 	world->objects.impostor_least_meters = world->settings->objects.impostor_least_meters;
 	world->objects.lod_full_detail_meters = world->settings->objects.lod_full_detail_meters;
 	world->objects.prop_lod_pixels = world->settings->objects.prop_lod_pixels;
+	world->objects.cull_shrink = world->settings->objects.cull_shrink;
 	world->objects.textures.streaming = world->settings->render.texture_streaming;
 	world->objects.texture_full_meters = world->settings->render.texture_full_meters;
 	// The shadows follow the light: at once when it is moved by hand, in

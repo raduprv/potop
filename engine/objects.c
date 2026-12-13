@@ -743,6 +743,7 @@ bool objects_create(objects_t *objects, const terrain_t *terrain, const settings
 	objects->impostor_least_meters = settings->objects.impostor_least_meters;
 	objects->lod_full_detail_meters = settings->objects.lod_full_detail_meters;
 	objects->prop_lod_pixels = settings->objects.prop_lod_pixels;
+	objects->cull_shrink = settings->objects.cull_shrink;
 	if (objects->impostor_pipeline != NULL)
 	{
 		impostor_baker_create(&objects->impostor_baker);
@@ -3685,7 +3686,7 @@ typedef struct
 	float lod[4];
 	float lod_pixels[4];
 	float debug[4];                    // x: 1 the camera's culling keeps the boxes it hid (objects_t.occlusion_shown); y: impostor_factor for the plants'; z: the far shadow map's plants as impostors from z - 1 meters on
-	float least[4];                    // x: no impostor nearer than this (m); y: the least height (m) a level of detail is judged by
+	float least[4];                    // x: no impostor nearer than this (m); y: the least height (m) a level of detail is judged by; z: the view asked of a box this much smaller (objects.cull_shrink)
 	int32_t work[4];                   // objects to look at (the ranges' total), the ranges, where the strays start in the order, where the ranges start in the cells' buffer (words)
 	int32_t water[4];                  // where the cells' dry bits start in the cells' buffer (words), 1 if they are there
 	int32_t hiz_levels[HIZ_MAX_LEVELS][4]; // the pyramid's levels (hiz_level_table)
@@ -5650,6 +5651,8 @@ static void cull_pass(objects_t *objects, pass_t pass, const frustum_t *frustum,
 	}
 	// (objects.impostor_least_meters: however small, a mesh up to there)
 	uniforms.least[0] = SDL_max(objects->impostor_least_meters, 0.0f);
+	// (the camera's view alone: a shadow's or the mirror's box whole)
+	uniforms.least[2] = pass == PASS_CAMERA ? SDL_clamp(objects->cull_shrink, 0.0f, 0.5f) : 0.0f;
 	// (the mirror's, impostors only: whatever has one as it, from the eye
 	// on; what has none keeps its mesh)
 	if (pass == PASS_MIRROR && objects->mirror_impostors_only && objects->impostors_enabled)
