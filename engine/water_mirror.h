@@ -33,7 +33,7 @@
 typedef struct
 {
 	// The picture: the scene's own kind of target (so the scene's pipelines
-	// draw into it), half the scene's size
+	// draw into it), a third of the scene's size
 	render_target_t target;
 	// This frame's picture is there, of a plane at this height (m)
 	bool drawn;
