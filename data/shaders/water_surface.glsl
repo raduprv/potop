@@ -120,6 +120,10 @@ float value_noise(vec2 position)
 // steepness times the tile's: spread 1): three sizes of the tile, a few
 // centimeters to a meter across, each drifting its own way and slowly
 const float RIPPLE_SLOPE_RANGE = 4.0;   // (water_renderer.c's)
+// How much of the slopes a pixel no longer shows (their spread under it)
+// scatters the big water's mirror, as grain (0: none, the far water a
+// clean sheet)
+const float MIRROR_GRAIN = 1.0;
 
 // One layer: its slope added to slope, how much the slopes under the
 // texel read differ (their variance: the levels of detail average the
@@ -491,6 +495,20 @@ void main()
 	if (mirror_share > 0.0)
 	{
 		vec3 calm_normal = normalize(mix(normalize(surface_normal), normal, SSR_RIPPLE_SHARE));
+		// The ripples too small for this pixel (far away, at a grazing
+		// look: the tile's levels of detail average their slopes away, and
+		// the mirror would lie flat and clean, a sheet of resin) still
+		// scatter what it mirrors: the normal turned by a slope drawn by
+		// chance, as wide as the slopes under the pixel differ (their
+		// variance), another at every pixel and every frame. Grain, as the
+		// march's; none where the ripples themselves show
+		{
+			vec2 chance = vec2(fract(52.9829189 * fract(dot(gl_FragCoord.xy, vec2(0.06711056, 0.00583715))) + time_seconds * 0.618034),
+				fract(52.9829189 * fract(dot(gl_FragCoord.yx + 17.0, vec2(0.06711056, 0.00583715))) + time_seconds * 0.754878)) * 2.0 - 1.0;
+			vec2 unseen = chance * sqrt(max(ripple.z, 0.0)) * ripple_strength * MIRROR_GRAIN;
+
+			calm_normal = normalize(calm_normal + vec3(-unseen.x, 0.0, -unseen.y));
+		}
 		vec3 bent = reflect(-view_direction, calm_normal);
 		vec3 level = reflect(-view_direction, vec3(0.0, 1.0, 0.0));
 
