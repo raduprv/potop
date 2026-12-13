@@ -361,6 +361,14 @@ void terrain_slot_patches(int ids[MATERIAL_SLOTS], float weights[MATERIAL_SLOTS]
 }
 #endif
 
+// The snow line's height (m) where the ground faces the sun so, out of any
+// gully (down one it lies up to 0.06 of max_height lower:
+// terrain_snow_line_amount): to tell whether a spot is anywhere near it
+float terrain_snow_line(float sun_facing, vec3 snow_parameters)
+{
+	return (snow_parameters.x + snow_parameters.y * sun_facing) * snow_parameters.z;
+}
+
 // Snow by its line: the line drops on shady slopes and rises on sunny ones,
 // and snow does not stick to near vertical faces; down a gully it lies
 // lower, and on steeper ground (it drifts in and is shaded there).

@@ -644,8 +644,18 @@ void main()
 	position_ddx = dFdx(world_position);
 	position_ddy = dFdy(world_position);
 	scene_depth_write();
-	vec2 tile_edge_width = fwidth((world_position.xz / cell_size + 0.5) / 64.0) * 1.2;
-	vec2 navigation_edge_width = fwidth(world_position.xz / max(navigation_cell_meters.x, 0.001)) * 1.2;
+	// (the two debug overlays' line widths: worked out only while they show)
+	vec2 tile_edge_width = vec2(0.0);
+	vec2 navigation_edge_width = vec2(0.0);
+
+	if (tile_overlay != 0)
+	{
+		tile_edge_width = fwidth((world_position.xz / cell_size + 0.5) / 64.0) * 1.2;
+	}
+	if (navigation_overlay != 0)
+	{
+		navigation_edge_width = fwidth(world_position.xz / max(navigation_cell_meters.x, 0.001)) * 1.2;
+	}
 
 	// Global variation and clouds are sampled here, before any branch, so
 	// the implicit derivatives texture() needs are well defined
@@ -671,8 +681,18 @@ void main()
 	// Positive on slopes facing the sun, negative on shady ones; grows with
 	// steepness because the horizontal part of the normal does
 	float sun_facing = dot(smooth_normal.xz, sun_horizontal);
+#ifdef MATERIAL_MAP
+	// By the map these two noises tell only the silt's patches and the wet
+	// look's (the first: read where there is silt or the ground is wet
+	// enough for it to matter) and the snow line's waver (the second: read
+	// within its reach of the line); elsewhere not read, their middle
+	float detail_noise = surface.r > 0.0 || surface.g > 0.14 ? value_noise(world_position.xz * 0.11) : 0.5;
+	float broad_noise = abs(world_position.y - terrain_snow_line(sun_facing, vec3(snow_height_fraction, snow_aspect_shift, max_height))) < 7.5
+		+ 0.06 * max_height ? value_noise(world_position.xz * 0.013) : 0.5;
+#else
 	float detail_noise = value_noise(world_position.xz * 0.11);
 	float broad_noise = value_noise(world_position.xz * 0.013);
+#endif
 #ifndef MATERIAL_MAP
 	// A rock face's relief here (gullies hold snow longer)
 	float relief_height = soil.w > 0.01 || slope > 0.3 ? rock_relief_height(world_position, normal) : 0.5;
@@ -789,7 +809,7 @@ void main()
 	float contributions[3];
 	vec4 samples[3];
 	vec3 sample_normals[3];
-	float variant_noise = value_noise(world_position.xz * 0.02);
+	float variant_noise = 0.5;
 	float view_distance = length(world_position - eye_position);
 	float detail_weight = 1.0 - smoothstep(detail_fade.x, detail_fade.y, view_distance);
 	float pixel_meters = max(length(position_ddx), length(position_ddy));
@@ -807,6 +827,20 @@ void main()
 #else
 	terrain_material_patches(weights, world_position.xz, pixel_meters, material_patches, chosen, contributions);
 #endif
+	// Which of a material's variants shows where: a noise read only if one
+	// of those here, or an overlay's, has more than one
+	{
+		bool variants = material_layers[MATERIAL_SNOW].y > 1 || material_layers[MATERIAL_PETALS].y > 1;
+
+		for (int k = 0; k < 3; k++)
+		{
+			variants = variants || (chosen[k] >= 0 && material_layers[chosen[k]].y > 1);
+		}
+		if (variants)
+		{
+			variant_noise = value_noise(world_position.xz * 0.02);
+		}
+	}
 	for (int k = 0; k < 3; k++)
 	{
 		samples[k] = vec4(0.0);
