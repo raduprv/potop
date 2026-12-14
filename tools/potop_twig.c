@@ -89,6 +89,10 @@
 //   sedge_leaf, sedge_spikes  a pond sedge's leaf (long, narrow, keeled,
 //            gray-green) and its spikes (dark slim male ones at the top,
 //            fat green-brown female ones under them, for crossed cards)
+//   echinacea_head, echinacea_under  a purple coneflower's head from above
+//            (pink-purple rays, notched, round an orange-brown cone) and
+//            from below (save it as NAME_under.png); its leaves: the
+//            rudbeckia's
 //
 // It is drawn three times as big and averaged down (the edges smooth), then
 // the color spread out under the clear background (no dark halos when the
@@ -3735,7 +3739,10 @@ static void draw_rudbeckia_blade(canvas_t *canvas, float bx, float by, float ang
 }
 
 
-static void draw_rudbeckia(canvas_t *canvas, random_t *random, int part)
+// echinacea: a purple coneflower's (Echinacea purpurea) instead: its rays
+// pink-purple, longer, their tips notched deeper; its cone orange-brown,
+// its florets' spines orange at their tips
+static void draw_rudbeckia(canvas_t *canvas, random_t *random, int part, bool echinacea)
 {
 	float s = canvas->scale;
 	float noise_x = random_range(random, 0.0f, 500.0f);
@@ -3751,21 +3758,21 @@ static void draw_rudbeckia(canvas_t *canvas, random_t *random, int part)
 	{
 		// The head, its middle the picture's
 		const float radius = 0.47f;
-		float eye = radius * random_range(random, 0.29f, 0.33f);
-		int ray_count = 11 + (int)(random_float(random) * 4.0f);
+		float eye = radius * (echinacea ? random_range(random, 0.33f, 0.37f) : random_range(random, 0.29f, 0.33f));
+		int ray_count = (echinacea ? 14 : 11) + (int)(random_float(random) * 4.0f);
 		float ray_angle[RUDBECKIA_MAX_RAYS];
 		float ray_length[RUDBECKIA_MAX_RAYS];
 		float ray_width[RUDBECKIA_MAX_RAYS];
 		float ray_tone[RUDBECKIA_MAX_RAYS];
 		float ray_notch[RUDBECKIA_MAX_RAYS];
 		int order[RUDBECKIA_MAX_RAYS];
-		const float gold[3] = { 0.99f, 0.74f, 0.07f };
-		const float orange[3] = { 0.94f, 0.60f, 0.04f };
-		const float under_gold[3] = { 0.86f, 0.66f, 0.18f };
+		const float gold[3] = { echinacea ? 0.88f : 0.99f, echinacea ? 0.44f : 0.74f, echinacea ? 0.66f : 0.07f };
+		const float orange[3] = { echinacea ? 0.72f : 0.94f, echinacea ? 0.24f : 0.60f, echinacea ? 0.46f : 0.04f };
+		const float under_gold[3] = { echinacea ? 0.78f : 0.86f, echinacea ? 0.50f : 0.66f, echinacea ? 0.64f : 0.18f };
 		const float bract[3] = { 0.22f, 0.36f, 0.12f };
-		const float floret_dark[3] = { 0.13f, 0.065f, 0.03f };
-		const float floret_brown[3] = { 0.30f, 0.16f, 0.06f };
-		const float pollen[3] = { 0.85f, 0.62f, 0.12f };
+		const float floret_dark[3] = { echinacea ? 0.40f : 0.13f, echinacea ? 0.16f : 0.065f, echinacea ? 0.05f : 0.03f };
+		const float floret_brown[3] = { echinacea ? 0.70f : 0.30f, echinacea ? 0.34f : 0.16f, echinacea ? 0.08f : 0.06f };
+		const float pollen[3] = { echinacea ? 0.98f : 0.85f, echinacea ? 0.58f : 0.62f, echinacea ? 0.12f : 0.12f };
 		float turn = random_range(random, 0.0f, 2.0f * PI_F);
 		// (the florets: c of the spiral, each this far from the next)
 		float spacing = eye * 0.075f;
@@ -3778,7 +3785,7 @@ static void draw_rudbeckia(canvas_t *canvas, random_t *random, int part)
 			ray_width[i] = PI_F * radius * 0.5f / (float)ray_count * random_range(random, 0.9f, 1.15f)
 				* (random_float(random) < 0.2f ? random_range(random, 0.55f, 0.75f) : 1.0f);
 			ray_tone[i] = random_range(random, 0.9f, 1.08f);
-			ray_notch[i] = random_range(random, 0.0f, 0.012f);
+			ray_notch[i] = echinacea ? random_range(random, 0.015f, 0.03f) : random_range(random, 0.0f, 0.012f);
 			order[i] = i;
 		}
 		// (drawn in a muddled order: each over some, under others)
@@ -8381,13 +8388,13 @@ int main(int argument_count, char **arguments)
 	}
 	if (kind == NULL || path == NULL || width < 16 || width > 4096)
 	{
-		fprintf(stderr, "Usage: potop_twig [--width W] [--seed N] pine|pine_brush|pine_rosette|pine_needles|spruce|juniper|juniper_spread|juniper_awl|bald_cypress|thuja|cranberry|cranberry_leaves|blueberry_leaves|berry_skin|blueberry_skin|fern|fern_lobed|corn_leaf|corn_cob|corn_ear|corn_tassel|tomato_leaf|tomato_skin|tomato_skin_orange|tomato_skin_green|cabbage_leaf|cabbage_heart|cotton_leaf|cotton_leaf_old|cotton_lint|cotton_bur|cotton_boll_green|stump_end|stump_end_rotten|wood_rotten|rudbeckia_head|rudbeckia_under|rudbeckia_leaf|yarrow_head|yarrow_under|yarrow_leaf|valerian_head|valerian_under|valerian_leaf|henbane_flower|henbane_under|henbane_leaf|belladonna_flower|belladonna_under|belladonna_leaf|belladonna_berry|mullein_flower|mullein_under|mullein_leaf|cattail_leaf|cattail_spike|cattail_male|water_lily_flower|water_lily_under|water_lily_pad|lotus_flower|lotus_under|lotus_leaf|reed_leaf|reed_plume|horsetail_branch|yellow_flag_flower|yellow_flag_under|yellow_flag_leaf|sedge_leaf|sedge_spikes OUT.png\n");
+		fprintf(stderr, "Usage: potop_twig [--width W] [--seed N] pine|pine_brush|pine_rosette|pine_needles|spruce|juniper|juniper_spread|juniper_awl|bald_cypress|thuja|cranberry|cranberry_leaves|blueberry_leaves|berry_skin|blueberry_skin|fern|fern_lobed|corn_leaf|corn_cob|corn_ear|corn_tassel|tomato_leaf|tomato_skin|tomato_skin_orange|tomato_skin_green|cabbage_leaf|cabbage_heart|cotton_leaf|cotton_leaf_old|cotton_lint|cotton_bur|cotton_boll_green|stump_end|stump_end_rotten|wood_rotten|rudbeckia_head|rudbeckia_under|rudbeckia_leaf|yarrow_head|yarrow_under|yarrow_leaf|valerian_head|valerian_under|valerian_leaf|henbane_flower|henbane_under|henbane_leaf|belladonna_flower|belladonna_under|belladonna_leaf|belladonna_berry|mullein_flower|mullein_under|mullein_leaf|cattail_leaf|cattail_spike|cattail_male|water_lily_flower|water_lily_under|water_lily_pad|lotus_flower|lotus_under|lotus_leaf|reed_leaf|reed_plume|horsetail_branch|yellow_flag_flower|yellow_flag_under|yellow_flag_leaf|sedge_leaf|sedge_spikes|echinacea_head|echinacea_under OUT.png\n");
 		return 1;
 	}
 	// (as tall as the kind's twig is: the pine's branch tip square,
 	// the juniper's twig twice as tall as wide)
 	canvas.tall = strcmp(kind, "sedge_leaf") == 0 ? 10.0f : strcmp(kind, "sedge_spikes") == 0 ? 3.0f : strcmp(kind, "yellow_flag_leaf") == 0 ? 10.0f : strncmp(kind, "yellow_flag", 11) == 0 ? 1.0f : strcmp(kind, "horsetail_branch") == 0 ? 8.0f : strcmp(kind, "reed_leaf") == 0 ? 10.0f : strcmp(kind, "reed_plume") == 0 ? 2.2f : strncmp(kind, "lotus", 5) == 0 || strncmp(kind, "water_lily", 10) == 0 ? 1.0f : strcmp(kind, "cattail_leaf") == 0 ? 10.0f : strcmp(kind, "cattail_spike") == 0 ? 2.0f : strcmp(kind, "cattail_male") == 0 ? 5.0f : strcmp(kind, "mullein_leaf") == 0 ? 2.2f : strncmp(kind, "mullein", 7) == 0 ? 1.0f : strcmp(kind, "belladonna_berry") == 0 ? 0.5f : strcmp(kind, "belladonna_leaf") == 0 ? 2.0f : strncmp(kind, "belladonna", 10) == 0 ? 1.0f
-		: strcmp(kind, "henbane_leaf") == 0 ? 1.8f : strncmp(kind, "henbane", 7) == 0 ? 1.0f : strcmp(kind, "valerian_leaf") == 0 ? 2.0f : strncmp(kind, "valerian", 8) == 0 ? 1.0f : strcmp(kind, "yarrow_leaf") == 0 ? 3.5f : strncmp(kind, "yarrow", 6) == 0 ? 1.0f : strcmp(kind, "rudbeckia_leaf") == 0 ? 2.2f : strncmp(kind, "rudbeckia", 9) == 0 ? 1.0f : strncmp(kind, "stump_end", 9) == 0 || strcmp(kind, "wood_rotten") == 0 || strncmp(kind, "cotton_leaf", 11) == 0 || strcmp(kind, "cotton_lint") == 0 || strcmp(kind, "cotton_bur") == 0 ? 1.0f : strcmp(kind, "cotton_boll_green") == 0 ? 0.5f : strncmp(kind, "cabbage_", 8) == 0 ? 1.25f : strcmp(kind, "corn_leaf") == 0 ? 6.0f : strcmp(kind, "corn_cob") == 0 || strcmp(kind, "corn_ear") == 0 ? 3.0f : strcmp(kind, "corn_tassel") == 0 ? 1.5f : strcmp(kind, "tomato_leaf") == 0 ? 1.6f : strcmp(kind, "pine") == 0 ? 1.75f : (strcmp(kind, "pine_needles") == 0 ? 4.5f : (strcmp(kind, "berry_skin") == 0 || strcmp(kind, "blueberry_skin") == 0 || strncmp(kind, "tomato_skin", 11) == 0 ? 0.5f : 2.0f));
+		: strcmp(kind, "henbane_leaf") == 0 ? 1.8f : strncmp(kind, "henbane", 7) == 0 ? 1.0f : strcmp(kind, "valerian_leaf") == 0 ? 2.0f : strncmp(kind, "valerian", 8) == 0 ? 1.0f : strcmp(kind, "yarrow_leaf") == 0 ? 3.5f : strncmp(kind, "yarrow", 6) == 0 ? 1.0f : strcmp(kind, "rudbeckia_leaf") == 0 ? 2.2f : strncmp(kind, "rudbeckia", 9) == 0 || strncmp(kind, "echinacea", 9) == 0 ? 1.0f : strncmp(kind, "stump_end", 9) == 0 || strcmp(kind, "wood_rotten") == 0 || strncmp(kind, "cotton_leaf", 11) == 0 || strcmp(kind, "cotton_lint") == 0 || strcmp(kind, "cotton_bur") == 0 ? 1.0f : strcmp(kind, "cotton_boll_green") == 0 ? 0.5f : strncmp(kind, "cabbage_", 8) == 0 ? 1.25f : strcmp(kind, "corn_leaf") == 0 ? 6.0f : strcmp(kind, "corn_cob") == 0 || strcmp(kind, "corn_ear") == 0 ? 3.0f : strcmp(kind, "corn_tassel") == 0 ? 1.5f : strcmp(kind, "tomato_leaf") == 0 ? 1.6f : strcmp(kind, "pine") == 0 ? 1.75f : (strcmp(kind, "pine_needles") == 0 ? 4.5f : (strcmp(kind, "berry_skin") == 0 || strcmp(kind, "blueberry_skin") == 0 || strncmp(kind, "tomato_skin", 11) == 0 ? 0.5f : 2.0f));
 	canvas.width = width * SUPERSAMPLE;
 	canvas.height = (int)lroundf((float)width * canvas.tall) * SUPERSAMPLE;
 	canvas.scale = (float)canvas.width;
@@ -8556,11 +8563,15 @@ int main(int argument_count, char **arguments)
 	}
 	else if (strcmp(kind, "rudbeckia_head") == 0 || strcmp(kind, "rudbeckia_under") == 0 || strcmp(kind, "rudbeckia_leaf") == 0)
 	{
-		draw_rudbeckia(&canvas, &random, strcmp(kind, "rudbeckia_head") == 0 ? 0 : (strcmp(kind, "rudbeckia_under") == 0 ? 1 : 2));
+		draw_rudbeckia(&canvas, &random, strcmp(kind, "rudbeckia_head") == 0 ? 0 : (strcmp(kind, "rudbeckia_under") == 0 ? 1 : 2), false);
+	}
+	else if (strcmp(kind, "echinacea_head") == 0 || strcmp(kind, "echinacea_under") == 0)
+	{
+		draw_rudbeckia(&canvas, &random, strcmp(kind, "echinacea_head") == 0 ? 0 : 1, true);
 	}
 	else
 	{
-		fprintf(stderr, "potop_twig: no kind '%s' (pine, pine_brush, pine_rosette, pine_needles, spruce, juniper, juniper_spread, juniper_awl, bald_cypress, thuja, cranberry, cranberry_leaves, blueberry_leaves, berry_skin, blueberry_skin, fern, fern_lobed, corn_leaf, corn_cob, corn_ear, corn_tassel, tomato_leaf, tomato_skin, tomato_skin_orange, tomato_skin_green, cabbage_leaf, cabbage_heart, cotton_leaf, cotton_leaf_old, cotton_lint, cotton_bur, cotton_boll_green, stump_end, stump_end_rotten, wood_rotten, rudbeckia_head, rudbeckia_under, rudbeckia_leaf, yarrow_head, yarrow_under, yarrow_leaf, valerian_head, valerian_under, valerian_leaf, henbane_flower, henbane_under, henbane_leaf, belladonna_flower, belladonna_under, belladonna_leaf, belladonna_berry, mullein_flower, mullein_under, mullein_leaf, cattail_leaf, cattail_spike, cattail_male, water_lily_flower, water_lily_under, water_lily_pad, lotus_flower, lotus_under, lotus_leaf, reed_leaf, reed_plume, horsetail_branch, yellow_flag_flower, yellow_flag_under, yellow_flag_leaf, sedge_leaf, sedge_spikes)\n", kind);
+		fprintf(stderr, "potop_twig: no kind '%s' (pine, pine_brush, pine_rosette, pine_needles, spruce, juniper, juniper_spread, juniper_awl, bald_cypress, thuja, cranberry, cranberry_leaves, blueberry_leaves, berry_skin, blueberry_skin, fern, fern_lobed, corn_leaf, corn_cob, corn_ear, corn_tassel, tomato_leaf, tomato_skin, tomato_skin_orange, tomato_skin_green, cabbage_leaf, cabbage_heart, cotton_leaf, cotton_leaf_old, cotton_lint, cotton_bur, cotton_boll_green, stump_end, stump_end_rotten, wood_rotten, rudbeckia_head, rudbeckia_under, rudbeckia_leaf, yarrow_head, yarrow_under, yarrow_leaf, valerian_head, valerian_under, valerian_leaf, henbane_flower, henbane_under, henbane_leaf, belladonna_flower, belladonna_under, belladonna_leaf, belladonna_berry, mullein_flower, mullein_under, mullein_leaf, cattail_leaf, cattail_spike, cattail_male, water_lily_flower, water_lily_under, water_lily_pad, lotus_flower, lotus_under, lotus_leaf, reed_leaf, reed_plume, horsetail_branch, yellow_flag_flower, yellow_flag_under, yellow_flag_leaf, sedge_leaf, sedge_spikes, echinacea_head, echinacea_under)\n", kind);
 		free(canvas.pixels);
 		return 1;
 	}

@@ -103,3 +103,6 @@ tools/potop_twig --width 96 yellow_flag_leaf plant_plans/twigs/yellow_flag_leaf.
 # A pond sedge's leaf and its spikes
 tools/potop_twig --width 96 sedge_leaf plant_plans/twigs/sedge_leaf.png
 tools/potop_twig --width 192 sedge_spikes plant_plans/twigs/sedge_spikes.png
+# A purple coneflower's head (from above, from below beside it; its leaves the rudbeckia's)
+tools/potop_twig --width 512 echinacea_head plant_plans/twigs/echinacea_head.png
+tools/potop_twig --width 512 echinacea_under plant_plans/twigs/echinacea_head_under.png
