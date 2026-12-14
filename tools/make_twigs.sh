@@ -58,3 +58,7 @@ for kind in stump_end stump_end_rotten wood_rotten; do tools/potop_twig --width 
 tools/potop_twig --width 512 rudbeckia_head plant_plans/twigs/rudbeckia_head.png
 tools/potop_twig --width 512 rudbeckia_under plant_plans/twigs/rudbeckia_head_under.png
 tools/potop_twig --width 256 rudbeckia_leaf plant_plans/twigs/rudbeckia_leaf.png
+# A yarrow's head (from above, from below beside it) and its leaf
+tools/potop_twig --width 512 yarrow_head plant_plans/twigs/yarrow_head.png
+tools/potop_twig --width 512 yarrow_under plant_plans/twigs/yarrow_head_under.png
+tools/potop_twig --width 256 yarrow_leaf plant_plans/twigs/yarrow_leaf.png
