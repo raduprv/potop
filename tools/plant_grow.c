@@ -2364,6 +2364,10 @@ typedef struct
 	// its stems meet it along it
 	vec3 rhizome_from;
 	vec3 rhizome_to;
+	// Leaves lying flat so far (a water lily's pads): each a few millimeters
+	// over the last, in turn, so that where they overlap none fights another
+	// for the same depth
+	int flat_leaves;
 	cell_place_t mushroom_place;
 	float mushroom_crop[4];             // what of its texture went in the atlas: x, y, width, height (0..1 of it)
 } plant_t;
@@ -5906,6 +5910,13 @@ static void add_water_stem(plant_t *plant, vec3 top, float depth, float radius)
 
 #define PELTATE_SEGMENTS 16
 
+// How far over the water (or the ground) a leaf lying flat goes: the next
+// of eight layers 4 mm apart
+static float flat_leaf_lift(plant_t *plant)
+{
+	return 0.006f + 0.004f * (float)(plant->flat_leaves++ % 8);
+}
+
 static void place_round(const cell_place_t *place, float x, float y, float *u_out, float *v_out);
 
 // A round leaf held by its middle (herb leaf_peltate): from its foot near
@@ -5935,19 +5946,24 @@ static void herb_peltate_leaf(plant_t *plant, const plant_herb_t *herb, vec3 out
 	if (floating)
 	{
 		// (out on the water, its middle a leaf's width or so off the foot)
-		top = add(foot, add(scale(out, radius * random_between(0.8f, 1.6f)), v3(0.0f, 0.01f, 0.0f)));
+		top = add(foot, add(scale(out, radius * random_between(1.5f, 2.2f)), v3(0.0f, flat_leaf_lift(plant), 0.0f)));
 		axis = v3(0.0f, 1.0f, 0.0f);
 		depth *= 0.15f;
 	}
 	else
 	{
-		float rise = fminf(fmaxf((herb->petiole_rise > 0.0f ? herb->petiole_rise : 75.0f) + random_between(-10.0f, 10.0f), 20.0f), 89.0f) * PI_F / 180.0f;
-		vec3 direction = normalized(add(scale(out, cosf(rise)), v3(0.0f, sinf(rise), 0.0f)));
-		float length = fmaxf(herb->petiole, 0.05f) * size / fmaxf(plant->leaf_size, 0.001f) * random_between(0.45f, 1.0f);
+		// (its middle out from the foot one and a half to two of its
+		// widths' halves: its neighbors round the foot, and the plant's
+		// stalks up the middle, clear of it; its stalk straight to there)
+		float height = fmaxf(herb->petiole, 0.05f) * size / fmaxf(plant->leaf_size, 0.001f) * random_between(0.45f, 1.0f);
+		vec3 target = add(foot, add(scale(out, radius * random_between(1.5f, 2.0f)), v3(0.0f, height, 0.0f)));
+		vec3 direction = normalized(sub(target, foot));
+		float length = sqrtf(dot(sub(target, foot), sub(target, foot)));
 		float stalk_radius = herb->petiole_thickness > 0.0f ? herb->petiole_thickness * size / fmaxf(plant->leaf_size, 0.001f) : 0.008f * size;
 		float tip = random_between(5.0f, 22.0f) * PI_F / 180.0f;
 
 		top = add_petiole(plant, foot, direction, length, fmaxf(0.001f, stalk_radius));
+		(void)target;
 		axis = normalized(add(scale(v3(0.0f, 1.0f, 0.0f), cosf(tip)), scale(out, sinf(tip))));
 	}
 	first = normalized(cross(axis, fabsf(axis.x) < 0.9f ? v3(1.0f, 0.0f, 0.0f) : v3(0.0f, 0.0f, 1.0f)));
@@ -6011,6 +6027,13 @@ static void herb_leaf(plant_t *plant, const plant_herb_t *herb, float azimuth, f
 	{
 		herb_peltate_leaf(plant, herb, out, size);
 		return;
+	}
+	// (lying flat: level, on a layer of its own)
+	if (rise < 3.0f * PI_F / 180.0f && arch <= 0.0f)
+	{
+		rise = 0.0f;
+		heading = out;
+		point.y = flat_leaf_lift(plant);
 	}
 	// (round a head: out of its foot, under it, cupping it)
 	if (herb->ball > 0.0f)
