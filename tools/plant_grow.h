@@ -326,7 +326,8 @@ typedef struct
 	// Fruit up each stalk, out of its side where a leaf leaves it (a maize's
 	// cobs): this many (the recipe's fruit pictures, fruit_size, fruit_stalk:
 	// its shank), the top one this far up it (0..1; 0: 0.55), each under it
-	// a little lower, standing this many degrees out from the stalk (0: 25);
+	// a little lower, standing this many degrees out from the stalk (0: 25;
+	// past 90 hanging down: a nettle's flower strings, up to 150);
 	// stalk_fruit_top 1: one more on the stalk's top, upright; each in its
 	// husk: stalk_fruit_husks of the leaf pictures round it from its foot,
 	// past its tip, their tops bent away from it (0: none)

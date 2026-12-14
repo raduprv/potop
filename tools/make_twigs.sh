@@ -114,3 +114,8 @@ tools/potop_twig --width 256 poppy_leaf plant_plans/twigs/poppy_leaf.png
 tools/potop_twig --width 256 cornflower_head plant_plans/twigs/cornflower_head.png
 tools/potop_twig --width 256 cornflower_under plant_plans/twigs/cornflower_head_under.png
 tools/potop_twig --width 128 cornflower_leaf plant_plans/twigs/cornflower_leaf.png
+# A stinging nettle's leaf; a greater plantain's leaf and its spike
+tools/potop_twig --width 256 nettle_leaf plant_plans/twigs/nettle_leaf.png
+tools/potop_twig --width 128 nettle_flowers plant_plans/twigs/nettle_flowers.png
+tools/potop_twig --width 256 plantain_leaf plant_plans/twigs/plantain_leaf.png
+tools/potop_twig --width 96 plantain_spike plant_plans/twigs/plantain_spike.png

@@ -6818,7 +6818,7 @@ static void grow_herb_once(plant_t *plant)
 				int point = (int)(fminf(fmaxf(at, 0.0f), 1.0f) * (float)(stalk.count - 1) + 0.5f);
 				float azimuth = turn + (float)f * PI_F + random_between(-0.4f, 0.4f);
 				float lean = on_top ? random_between(0.0f, 6.0f) * PI_F / 180.0f
-					: fminf(fmaxf((herb->stalk_fruit_lean > 0.0f ? herb->stalk_fruit_lean : 25.0f) + random_between(-5.0f, 5.0f), 0.0f), 85.0f) * PI_F / 180.0f;
+					: fminf(fmaxf((herb->stalk_fruit_lean > 0.0f ? herb->stalk_fruit_lean : 25.0f) + random_between(-5.0f, 5.0f), 0.0f), 150.0f) * PI_F / 180.0f;
 				vec3 way = stalk.directions[point];
 				vec3 out = normalized(sub(v3(cosf(azimuth), 0.0f, sinf(azimuth)), scale(way, dot(v3(cosf(azimuth), 0.0f, sinf(azimuth)), way))));
 				vec3 axis = normalized(add(scale(way, cosf(lean)), scale(out, sinf(lean))));
