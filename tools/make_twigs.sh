@@ -91,3 +91,6 @@ tools/potop_twig --width 512 water_lily_pad plant_plans/twigs/water_lily_pad.png
 tools/potop_twig --width 512 lotus_flower plant_plans/twigs/lotus_flower.png
 tools/potop_twig --width 512 lotus_under plant_plans/twigs/lotus_flower_under.png
 tools/potop_twig --width 512 lotus_leaf plant_plans/twigs/lotus_leaf.png
+# A common reed's leaf and its plume
+tools/potop_twig --width 128 reed_leaf plant_plans/twigs/reed_leaf.png
+tools/potop_twig --width 384 reed_plume plant_plans/twigs/reed_plume.png
