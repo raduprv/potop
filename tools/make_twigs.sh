@@ -70,3 +70,8 @@ tools/potop_twig --width 384 valerian_leaf plant_plans/twigs/valerian_leaf.png
 tools/potop_twig --width 512 henbane_flower plant_plans/twigs/henbane_flower.png
 tools/potop_twig --width 512 henbane_under plant_plans/twigs/henbane_flower_under.png
 tools/potop_twig --width 384 henbane_leaf plant_plans/twigs/henbane_leaf.png
+# A deadly nightshade's bell (inside, outside beside it), its leaf and its berry
+tools/potop_twig --width 512 belladonna_flower plant_plans/twigs/belladonna_flower.png
+tools/potop_twig --width 512 belladonna_under plant_plans/twigs/belladonna_flower_under.png
+tools/potop_twig --width 384 belladonna_leaf plant_plans/twigs/belladonna_leaf.png
+tools/potop_twig --width 256 belladonna_berry plant_plans/twigs/belladonna_berry.png

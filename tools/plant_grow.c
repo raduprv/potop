@@ -5714,6 +5714,8 @@ static const struct { const char *name; size_t offset; bool whole; } herb_fields
 	{ "head_branch_from", offsetof(plant_herb_t, head_branch_from), false },
 	{ "head_branch_length", offsetof(plant_herb_t, head_branch_length), false },
 	{ "head_branch_lean", offsetof(plant_herb_t, head_branch_lean), false },
+	{ "head_droop", offsetof(plant_herb_t, head_droop), false },
+	{ "head_fruit", offsetof(plant_herb_t, head_fruit), false },
 	{ "head_shape", offsetof(plant_herb_t, head_shape), true },
 	{ "head_tilt", offsetof(plant_herb_t, head_tilt), false },
 	{ "head_tilt_minimum", offsetof(plant_herb_t, head_tilt_minimum), false },
@@ -6711,11 +6713,38 @@ static void grow_herb(plant_t *plant)
 				branch_t branch;
 				vec3 tip = add_traced_stalk(plant, stalk.points[point], heading, branch_length, fmaxf(herb->stalk_thickness, 0.0005f) * 0.55f, bend, &branch);
 				float size = plant->height * fmaxf(herb->head_size, 0.01f) * random_between(0.7f, 0.9f);
-				// (a bell facing on as its branch goes, out from the stalk;
-				// a disc as the herb's heads face)
+				// (a bell facing on as its branch goes, out from the stalk,
+				// turned down by head_droop; a disc as the herb's heads face)
 				vec3 on_way = normalized(branch.directions[branch.count - 1]);
 
-				if (disc_head)
+				if (herb->head_droop > 0.0f)
+				{
+					// (turned down in the plane of its way and the way down)
+					float droop = fminf(herb->head_droop, 180.0f) * PI_F / 180.0f;
+					vec3 down = v3(0.0f, -1.0f, 0.0f);
+					vec3 aside = sub(down, scale(on_way, dot(down, on_way)));
+
+					aside = dot(aside, aside) > 1e-6f ? normalized(aside) : v3(1.0f, 0.0f, 0.0f);
+					on_way = normalized(add(scale(on_way, cosf(droop)), scale(aside, sinf(droop))));
+				}
+				// A fruit in the flower's stead: hanging from the branch's tip
+				if (herb->head_fruit > 0.0f && plant->fruit_count > 0 && random_unit() < herb->head_fruit)
+				{
+					const cell_place_t *place = &plant->fruits[random_index(plant->fruit_count)];
+					float fruit_size = random_between(0.9f, 1.1f);
+					float fruit_length = plant->fruit_length * fruit_size;
+					float fruit_width = (plant->fruit_width > 0.0f ? plant->fruit_width : plant->fruit_length * place->aspect) * fruit_size;
+					size_t first_vertex = plant->mesh.vertex_count;
+
+					add_fruit_body(plant, tip, normalized(add(v3(0.0f, -1.0f, 0.0f), scale(on_way, 0.3f))), fruit_length, fruit_width, true, false, place);
+					plant->fruits_grown++;
+					// (held fast to its branch: swaying with it, not shaking)
+					for (size_t i = first_vertex; i < plant->mesh.vertex_count; i++)
+					{
+						plant->mesh.plant_vertices[i].along = 0.0f;
+					}
+				}
+				else if (disc_head)
 				{
 					add_flower_disc(plant, herb, tip, size, random_index(plant->head_count), herb->head_shape == PLANT_HEAD_BELL ? &on_way : NULL);
 				}
@@ -11464,9 +11493,11 @@ bool plant_grow(const plant_recipe_t *recipe, const plant_atlas_t *atlas, plant_
 	if (kind.shape != SHAPE_TREE)
 	{
 		// Twigs are for trees; fruit too, but for the herbs' fruit up their
-		// stalks (plant_herb_t's stalk_fruits)
+		// stalks (plant_herb_t's stalk_fruits) or on their heads' branches
+		// (head_fruit)
 		plant.twig_count = 0;
-		if (!shape_is_dead_wood(kind.shape) && (!recipe->herb.given || (recipe->herb.stalk_fruits <= 0 && recipe->herb.stalk_fruit_top == 0)))
+		if (!shape_is_dead_wood(kind.shape)
+			&& (!recipe->herb.given || (recipe->herb.stalk_fruits <= 0 && recipe->herb.stalk_fruit_top == 0 && recipe->herb.head_fruit <= 0.0f)))
 		{
 			plant.fruit_count = 0;
 		}

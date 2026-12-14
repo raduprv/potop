@@ -50,6 +50,12 @@
 //            dark purple throat), from below (save it as NAME_under.png: the
 //            corolla's pale back, the green hairy calyx), its leaf (coarse
 //            pointed lobes, gray-green, hairy)
+//   belladonna_flower, belladonna_under, belladonna_leaf, belladonna_berry
+//            a deadly nightshade's: its bell from inside (purple-brown lobes,
+//            a yellow-green throat veined purple), from outside (save it as
+//            NAME_under.png: the purple back, a big green five-lobed calyx),
+//            its leaf (oval, whole, pointed) and its berry's skin (glossy
+//            black, the green star of sepals at its top)
 //
 // It is drawn three times as big and averaged down (the edges smooth), then
 // the color spread out under the clear background (no dark halos when the
@@ -2111,6 +2117,7 @@ static void draw_tomato_skin(canvas_t *canvas, random_t *random, float ripeness)
 	const float red[3] = { 0.78f, 0.1f, 0.05f };
 	const float orange[3] = { 0.92f, 0.45f, 0.1f };
 	const float green[3] = { 0.42f, 0.62f, 0.2f };
+	const float black[3] = { 0.06f, 0.045f, 0.07f };
 	const float sepal_dark[3] = { 0.16f, 0.3f, 0.08f };
 	const float sepal_light[3] = { 0.34f, 0.52f, 0.18f };
 	float seed = random_range(random, 0.0f, 100.0f);
@@ -2130,15 +2137,16 @@ static void draw_tomato_skin(canvas_t *canvas, random_t *random, float ripeness)
 			// (the sepals: a star round the top, each a point reaching down
 			// to about a fifth of the way)
 			float sepal_wave = powf(fabsf(cosf((u + sepal_turn) * (float)sepals * PI_F)), 6.0f);
-			float sepal_reach = 0.04f + 0.17f * sepal_wave;
+			float sepal_reach = ripeness < 0.0f ? 0.05f + 0.3f * sepal_wave : 0.04f + 0.17f * sepal_wave;
 			float sepal = 1.0f - smooth_step(sepal_reach - 0.01f, sepal_reach + 0.005f, v);
 			// (green round the stalk, wider the less ripe)
-			float shoulder = smooth_step(0.15f + 0.6f * (1.0f - ripeness), 0.0f, v) * (1.0f - ripeness * 0.85f);
+			float shoulder = ripeness < 0.0f ? 0.0f : smooth_step(0.15f + 0.6f * (1.0f - ripeness), 0.0f, v) * (1.0f - ripeness * 0.85f);
 			float *pixel = &canvas->pixels[((size_t)y * (size_t)width + (size_t)x) * 4];
 
 			for (int k = 0; k < 3; k++)
 			{
-				float body = ripeness < 0.5f ? mixf(green[k], orange[k], ripeness * 2.0f) : mixf(orange[k], red[k], (ripeness - 0.5f) * 2.0f);
+				// (below 0: a belladonna's berry, glossy black, a little purple)
+				float body = ripeness < 0.0f ? black[k] : ripeness < 0.5f ? mixf(green[k], orange[k], ripeness * 2.0f) : mixf(orange[k], red[k], (ripeness - 0.5f) * 2.0f);
 				float value = body * (0.94f + 0.12f * marble);
 
 				value = mixf(value, green[k], clampf(shoulder, 0.0f, 1.0f));
@@ -4249,12 +4257,22 @@ static void draw_yarrow(canvas_t *canvas, random_t *random, int part, bool valer
 // middle, five pointed teeth. Its leaf: big, oblong, cut into a few pairs
 // of coarse pointed lobes, gray-green, sticky with hairs, its veins pale,
 // out to the lobes' points
-static void draw_henbane(canvas_t *canvas, random_t *random, int part)
+// (belladonna: a deadly nightshade's instead: its bell's lobes a dull
+// purple-brown, inside it paler, a yellowish green netted with purple
+// down in its throat; outside purple-brown, its calyx a big green star;
+// its leaf oval, whole, pointed)
+static void draw_henbane(canvas_t *canvas, random_t *random, int part, bool belladonna)
 {
 	float s = canvas->scale;
 	float noise_x = random_range(random, 0.0f, 500.0f);
 	float noise_y = random_range(random, 0.0f, 500.0f);
 
+	if (part == 2 && belladonna)
+	{
+		draw_rudbeckia_blade(canvas, 0.5f, canvas->tall - 0.02f, 0.0f, canvas->tall - 0.06f, random_range(random, 0.36f, 0.42f), random_range(random, 0.38f, 0.45f),
+			0, random_range(random, -0.03f, 0.03f), noise_x, noise_y);
+		return;
+	}
 	if (part == 2)
 	{
 		float tall = canvas->tall;
@@ -4335,10 +4353,10 @@ static void draw_henbane(canvas_t *canvas, random_t *random, int part)
 	{
 		const float radius = 0.47f;
 		float turn = random_range(random, 0.0f, 2.0f * PI_F);
-		const float cream[3] = { 0.90f, 0.84f, 0.56f };
-		const float cream_back[3] = { 0.86f, 0.84f, 0.62f };
-		const float vein_color[3] = { 0.40f, 0.12f, 0.30f };
-		const float throat[3] = { 0.16f, 0.04f, 0.10f };
+		const float cream[3] = { belladonna ? 0.40f : 0.90f, belladonna ? 0.20f : 0.84f, belladonna ? 0.26f : 0.56f };
+		const float cream_back[3] = { belladonna ? 0.36f : 0.86f, belladonna ? 0.20f : 0.84f, belladonna ? 0.24f : 0.62f };
+		const float vein_color[3] = { belladonna ? 0.30f : 0.40f, belladonna ? 0.08f : 0.12f, belladonna ? 0.20f : 0.30f };
+		const float throat[3] = { belladonna ? 0.62f : 0.16f, belladonna ? 0.58f : 0.04f, belladonna ? 0.30f : 0.10f };
 		const float calyx[3] = { 0.30f, 0.42f, 0.20f };
 		const float anther[3] = { 0.62f, 0.45f, 0.62f };
 
@@ -4373,7 +4391,8 @@ static void draw_henbane(canvas_t *canvas, random_t *random, int part)
 					float net = fmaxf(fmaxf(rays, branch * smooth_step(0.35f, 0.6f, out) * 0.85f), cross * 0.6f * smooth_step(0.25f, 0.4f, out));
 					// (denser, darker in; out at the rim the cream through)
 					float strength = 0.95f - 0.55f * smooth_step(0.3f, 0.95f, out);
-					float throat_share = 1.0f - smooth_step(0.18f, 0.36f, out + wobble * 0.15f);
+					float throat_share = belladonna ? 0.85f * (1.0f - smooth_step(0.25f, 0.65f, out + wobble * 0.15f))
+						: 1.0f - smooth_step(0.18f, 0.36f, out + wobble * 0.15f);
 
 					for (int k = 0; k < 3; k++)
 					{
@@ -4381,8 +4400,17 @@ static void draw_henbane(canvas_t *canvas, random_t *random, int part)
 						{
 							float c = cream[k] * (0.92f + 0.12f * value_noise(noise_x + dx * 80.0f, noise_y + dy * 80.0f));
 
-							c = mixf(c, vein_color[k], net * strength);
-							c = mixf(c, throat[k], throat_share);
+							if (belladonna)
+							{
+								// (the throat pale, its veins over it)
+								c = mixf(c, throat[k], throat_share);
+								c = mixf(c, vein_color[k], net * strength * (0.3f + 0.6f * throat_share));
+							}
+							else
+							{
+								c = mixf(c, vein_color[k], net * strength);
+								c = mixf(c, throat[k], throat_share);
+							}
 							c *= 1.0f - 0.12f * smooth_step(0.85f, 1.0f, out / (edge / radius));
 							color[k] = c;
 						}
@@ -4414,7 +4442,7 @@ static void draw_henbane(canvas_t *canvas, random_t *random, int part)
 					{
 						// The calyx: a hairy green star of five teeth
 						float tooth = fabsf(cosf(2.5f * (angle + 0.63f)));
-						float calyx_edge = radius * (0.28f + 0.2f * powf(tooth, 6.0f));
+						float calyx_edge = radius * (belladonna ? 0.3f + 0.42f * powf(tooth, 3.0f) : 0.28f + 0.2f * powf(tooth, 6.0f));
 						float calyx_coverage = clampf((calyx_edge - r) * s + 0.5f, 0.0f, 1.0f);
 						float hairs = smooth_step(0.7f, 0.9f, value_noise(noise_x + dx * 600.0f, noise_y + dy * 600.0f));
 
@@ -6902,12 +6930,13 @@ int main(int argument_count, char **arguments)
 	}
 	if (kind == NULL || path == NULL || width < 16 || width > 4096)
 	{
-		fprintf(stderr, "Usage: potop_twig [--width W] [--seed N] pine|pine_brush|pine_rosette|pine_needles|spruce|juniper|juniper_spread|juniper_awl|bald_cypress|thuja|cranberry|cranberry_leaves|blueberry_leaves|berry_skin|blueberry_skin|fern|fern_lobed|corn_leaf|corn_cob|corn_ear|corn_tassel|tomato_leaf|tomato_skin|tomato_skin_orange|tomato_skin_green|cabbage_leaf|cabbage_heart|cotton_leaf|cotton_leaf_old|cotton_lint|cotton_bur|cotton_boll_green|stump_end|stump_end_rotten|wood_rotten|rudbeckia_head|rudbeckia_under|rudbeckia_leaf|yarrow_head|yarrow_under|yarrow_leaf|valerian_head|valerian_under|valerian_leaf|henbane_flower|henbane_under|henbane_leaf OUT.png\n");
+		fprintf(stderr, "Usage: potop_twig [--width W] [--seed N] pine|pine_brush|pine_rosette|pine_needles|spruce|juniper|juniper_spread|juniper_awl|bald_cypress|thuja|cranberry|cranberry_leaves|blueberry_leaves|berry_skin|blueberry_skin|fern|fern_lobed|corn_leaf|corn_cob|corn_ear|corn_tassel|tomato_leaf|tomato_skin|tomato_skin_orange|tomato_skin_green|cabbage_leaf|cabbage_heart|cotton_leaf|cotton_leaf_old|cotton_lint|cotton_bur|cotton_boll_green|stump_end|stump_end_rotten|wood_rotten|rudbeckia_head|rudbeckia_under|rudbeckia_leaf|yarrow_head|yarrow_under|yarrow_leaf|valerian_head|valerian_under|valerian_leaf|henbane_flower|henbane_under|henbane_leaf|belladonna_flower|belladonna_under|belladonna_leaf|belladonna_berry OUT.png\n");
 		return 1;
 	}
 	// (as tall as the kind's twig is: the pine's branch tip square,
 	// the juniper's twig twice as tall as wide)
-	canvas.tall = strcmp(kind, "henbane_leaf") == 0 ? 1.8f : strncmp(kind, "henbane", 7) == 0 ? 1.0f : strcmp(kind, "valerian_leaf") == 0 ? 2.0f : strncmp(kind, "valerian", 8) == 0 ? 1.0f : strcmp(kind, "yarrow_leaf") == 0 ? 3.5f : strncmp(kind, "yarrow", 6) == 0 ? 1.0f : strcmp(kind, "rudbeckia_leaf") == 0 ? 2.2f : strncmp(kind, "rudbeckia", 9) == 0 ? 1.0f : strncmp(kind, "stump_end", 9) == 0 || strcmp(kind, "wood_rotten") == 0 || strncmp(kind, "cotton_leaf", 11) == 0 || strcmp(kind, "cotton_lint") == 0 || strcmp(kind, "cotton_bur") == 0 ? 1.0f : strcmp(kind, "cotton_boll_green") == 0 ? 0.5f : strncmp(kind, "cabbage_", 8) == 0 ? 1.25f : strcmp(kind, "corn_leaf") == 0 ? 6.0f : strcmp(kind, "corn_cob") == 0 || strcmp(kind, "corn_ear") == 0 ? 3.0f : strcmp(kind, "corn_tassel") == 0 ? 1.5f : strcmp(kind, "tomato_leaf") == 0 ? 1.6f : strcmp(kind, "pine") == 0 ? 1.75f : (strcmp(kind, "pine_needles") == 0 ? 4.5f : (strcmp(kind, "berry_skin") == 0 || strcmp(kind, "blueberry_skin") == 0 || strncmp(kind, "tomato_skin", 11) == 0 ? 0.5f : 2.0f));
+	canvas.tall = strcmp(kind, "belladonna_berry") == 0 ? 0.5f : strcmp(kind, "belladonna_leaf") == 0 ? 2.0f : strncmp(kind, "belladonna", 10) == 0 ? 1.0f
+		: strcmp(kind, "henbane_leaf") == 0 ? 1.8f : strncmp(kind, "henbane", 7) == 0 ? 1.0f : strcmp(kind, "valerian_leaf") == 0 ? 2.0f : strncmp(kind, "valerian", 8) == 0 ? 1.0f : strcmp(kind, "yarrow_leaf") == 0 ? 3.5f : strncmp(kind, "yarrow", 6) == 0 ? 1.0f : strcmp(kind, "rudbeckia_leaf") == 0 ? 2.2f : strncmp(kind, "rudbeckia", 9) == 0 ? 1.0f : strncmp(kind, "stump_end", 9) == 0 || strcmp(kind, "wood_rotten") == 0 || strncmp(kind, "cotton_leaf", 11) == 0 || strcmp(kind, "cotton_lint") == 0 || strcmp(kind, "cotton_bur") == 0 ? 1.0f : strcmp(kind, "cotton_boll_green") == 0 ? 0.5f : strncmp(kind, "cabbage_", 8) == 0 ? 1.25f : strcmp(kind, "corn_leaf") == 0 ? 6.0f : strcmp(kind, "corn_cob") == 0 || strcmp(kind, "corn_ear") == 0 ? 3.0f : strcmp(kind, "corn_tassel") == 0 ? 1.5f : strcmp(kind, "tomato_leaf") == 0 ? 1.6f : strcmp(kind, "pine") == 0 ? 1.75f : (strcmp(kind, "pine_needles") == 0 ? 4.5f : (strcmp(kind, "berry_skin") == 0 || strcmp(kind, "blueberry_skin") == 0 || strncmp(kind, "tomato_skin", 11) == 0 ? 0.5f : 2.0f));
 	canvas.width = width * SUPERSAMPLE;
 	canvas.height = (int)lroundf((float)width * canvas.tall) * SUPERSAMPLE;
 	canvas.scale = (float)canvas.width;
@@ -7028,7 +7057,15 @@ int main(int argument_count, char **arguments)
 	}
 	else if (strcmp(kind, "henbane_flower") == 0 || strcmp(kind, "henbane_under") == 0 || strcmp(kind, "henbane_leaf") == 0)
 	{
-		draw_henbane(&canvas, &random, strcmp(kind, "henbane_flower") == 0 ? 0 : (strcmp(kind, "henbane_under") == 0 ? 1 : 2));
+		draw_henbane(&canvas, &random, strcmp(kind, "henbane_flower") == 0 ? 0 : (strcmp(kind, "henbane_under") == 0 ? 1 : 2), false);
+	}
+	else if (strcmp(kind, "belladonna_flower") == 0 || strcmp(kind, "belladonna_under") == 0 || strcmp(kind, "belladonna_leaf") == 0)
+	{
+		draw_henbane(&canvas, &random, strcmp(kind, "belladonna_flower") == 0 ? 0 : (strcmp(kind, "belladonna_under") == 0 ? 1 : 2), true);
+	}
+	else if (strcmp(kind, "belladonna_berry") == 0)
+	{
+		draw_tomato_skin(&canvas, &random, -1.0f);
 	}
 	else if (strcmp(kind, "valerian_head") == 0 || strcmp(kind, "valerian_under") == 0 || strcmp(kind, "valerian_leaf") == 0)
 	{
@@ -7040,7 +7077,7 @@ int main(int argument_count, char **arguments)
 	}
 	else
 	{
-		fprintf(stderr, "potop_twig: no kind '%s' (pine, pine_brush, pine_rosette, pine_needles, spruce, juniper, juniper_spread, juniper_awl, bald_cypress, thuja, cranberry, cranberry_leaves, blueberry_leaves, berry_skin, blueberry_skin, fern, fern_lobed, corn_leaf, corn_cob, corn_ear, corn_tassel, tomato_leaf, tomato_skin, tomato_skin_orange, tomato_skin_green, cabbage_leaf, cabbage_heart, cotton_leaf, cotton_leaf_old, cotton_lint, cotton_bur, cotton_boll_green, stump_end, stump_end_rotten, wood_rotten, rudbeckia_head, rudbeckia_under, rudbeckia_leaf, yarrow_head, yarrow_under, yarrow_leaf, valerian_head, valerian_under, valerian_leaf, henbane_flower, henbane_under, henbane_leaf)\n", kind);
+		fprintf(stderr, "potop_twig: no kind '%s' (pine, pine_brush, pine_rosette, pine_needles, spruce, juniper, juniper_spread, juniper_awl, bald_cypress, thuja, cranberry, cranberry_leaves, blueberry_leaves, berry_skin, blueberry_skin, fern, fern_lobed, corn_leaf, corn_cob, corn_ear, corn_tassel, tomato_leaf, tomato_skin, tomato_skin_orange, tomato_skin_green, cabbage_leaf, cabbage_heart, cotton_leaf, cotton_leaf_old, cotton_lint, cotton_bur, cotton_boll_green, stump_end, stump_end_rotten, wood_rotten, rudbeckia_head, rudbeckia_under, rudbeckia_leaf, yarrow_head, yarrow_under, yarrow_leaf, valerian_head, valerian_under, valerian_leaf, henbane_flower, henbane_under, henbane_leaf, belladonna_flower, belladonna_under, belladonna_leaf, belladonna_berry)\n", kind);
 		free(canvas.pixels);
 		return 1;
 	}
