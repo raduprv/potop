@@ -5962,8 +5962,10 @@ static void add_flower_bell(plant_t *plant, const plant_herb_t *herb, const cell
 	float u;
 	float v;
 
-	// (it sways with the stalk it is on: its tip's, the caller's)
-	plant->mesh.plant_along = 1.0f;
+	// (it sways with the stalk it is on: its number the stalk's, the
+	// caller's; not shaking on its own as a leaf at a card's tip, the
+	// stalk under it does not: plant_vertex.glsl's along)
+	plant->mesh.plant_along = 0.0f;
 	plant->mesh.plant_extra = 0.0f;
 	place_round(place, 0.0f, 0.0f, &u, &v);
 	inside_middle = add_vertex(&plant->mesh, add(top, scale(axis, depth * 0.02f)), axis, first, second, u, v);
@@ -6060,8 +6062,10 @@ static void add_flower_disc(plant_t *plant, const plant_herb_t *herb, vec3 top, 
 	uint32_t middle[HEAD_SEGMENTS + 1];
 
 	reach = depth > sphere ? PI_F - reach : reach;
-	// (it sways with the stalk it is on: its tip's, the caller's)
-	plant->mesh.plant_along = 1.0f;
+	// (it sways with the stalk it is on: its number the stalk's, the
+	// caller's; not shaking on its own as a leaf at a card's tip, the
+	// stalk under it does not: plant_vertex.glsl's along)
+	plant->mesh.plant_along = 0.0f;
 	plant->mesh.plant_extra = 0.0f;
 	// The disc: its middle, a ring halfway, its rim (cut out: the petals)
 	{
