@@ -5388,7 +5388,8 @@ static void add_head_out(plant_t *plant, vec3 foot, float size, float lean_degre
 // (its random number)
 static void add_stalk_ring(plant_t *plant, const branch_t *stalk, int point, float thickness, float stalk_random)
 {
-	const int sides = 12;
+	// (round a thin stalk, a horsetail's, half as many: as round to see)
+	const int sides = stalk->radii[point] < 0.003f ? 6 : 12;
 	vec3 center = stalk->points[point];
 	vec3 heading = stalk->directions[point];
 	vec3 side = perpendicular(heading);
@@ -5723,6 +5724,11 @@ static const struct { const char *name; size_t offset; bool whole; } herb_fields
 	{ "clumps", offsetof(plant_herb_t, clumps), true },
 	{ "stems_down", offsetof(plant_herb_t, stems_down), false },
 	{ "leaf_peltate", offsetof(plant_herb_t, leaf_peltate), true },
+	{ "whorls", offsetof(plant_herb_t, whorls), true },
+	{ "whorl_branches", offsetof(plant_herb_t, whorl_branches), true },
+	{ "whorl_from", offsetof(plant_herb_t, whorl_from), false },
+	{ "whorl_length", offsetof(plant_herb_t, whorl_length), false },
+	{ "whorl_lean", offsetof(plant_herb_t, whorl_lean), false },
 	{ "clump_spread", offsetof(plant_herb_t, clump_spread), false },
 	{ "runners", offsetof(plant_herb_t, runners), true },
 	{ "runner_length", offsetof(plant_herb_t, runner_length), false },
@@ -6934,6 +6940,48 @@ static void grow_herb_once(plant_t *plant)
 			else
 			{
 				add_head_around(plant, at, size);
+			}
+		}
+		// Whorls of thin branches up it (a horsetail's), a sheath at each
+		// node
+		if (herb->whorls > 0 && plant->leaf_count > 0)
+		{
+			int whorls = herb->whorls > 40 ? 40 : herb->whorls;
+			int per_whorl = herb->whorl_branches > 0 ? (herb->whorl_branches > 24 ? 24 : herb->whorl_branches) : 10;
+			float from = herb->whorl_from > 0.0f ? fminf(herb->whorl_from, 0.95f) : 0.15f;
+			float reach = herb->whorl_length > 0.0f ? herb->whorl_length : 0.12f;
+			float lean = fminf(fmaxf(herb->whorl_lean > 0.0f ? herb->whorl_lean : 45.0f, 5.0f), 120.0f) * PI_F / 180.0f;
+
+			for (int w = 0; w < whorls; w++)
+			{
+				float share = ((float)w + 0.5f) / (float)whorls;
+				float t = from + (0.97f - from) * share;
+				int point = (int)(fminf(fmaxf(t, 0.0f), 1.0f) * (float)(stalk.count - 1) + 0.5f);
+				vec3 way = normalized(stalk.directions[point]);
+				float length = reach * (1.0f - 0.65f * share) * random_between(0.85f, 1.1f);
+				float turn = random_between(0.0f, 2.0f * PI_F);
+				vec3 flat = perpendicular(way);
+				vec3 other = normalized(cross(way, flat));
+
+				add_stalk_ring(plant, &stalk, point, fmaxf(herb->stalk_thickness, 0.0005f) * 0.8f, stalk_random);
+				for (int b = 0; b < per_whorl; b++)
+				{
+					const cell_place_t *place = &plant->leaves[random_index(plant->leaf_count)];
+					float azimuth = turn + 2.0f * PI_F * (float)b / (float)per_whorl + random_between(-0.15f, 0.15f);
+					vec3 out = add(scale(flat, cosf(azimuth)), scale(other, sinf(azimuth)));
+					float tilt = lean * random_between(0.85f, 1.15f);
+					vec3 heading = normalized(add(scale(way, cosf(tilt)), scale(out, sinf(tilt))));
+					vec3 across = normalized(cross(heading, way));
+					vec3 points[3];
+
+					points[0] = add(stalk.points[point], scale(out, stalk.radii[point]));
+					points[1] = add(points[0], scale(heading, length * 0.5f));
+					// (its outer half bending down a little, more for the
+					// long low ones)
+					points[2] = add(points[1], scale(normalized(add(heading, v3(0.0f, -0.35f - 0.3f * (1.0f - share), 0.0f))), length * 0.5f));
+					add_folded_strip(&plant->mesh, points, 3, dot(across, across) > 1e-6f ? across : flat, length * place->aspect,
+						frond_normal(out), place, 0.0f);
+				}
 			}
 		}
 		// Branches out of its top part, a head on each: in pairs facing

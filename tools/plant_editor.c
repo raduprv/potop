@@ -759,6 +759,17 @@ static void herb_section(struct nk_context *context, plant_recipe_t *recipe, int
 		nk_property_float(context, "  their radius (mm; 0: by the leaf)", 0.0f, &millimeters, 30.0f, 0.25f, 0.1f);
 		shown.petiole_thickness = millimeters / 1000.0f;
 	}
+	nk_property_int(context, "Whorls of branches up the stalks (0: none)", 0, &shown.whorls, 40, 1, 0.2f);
+	if (shown.whorls > 0)
+	{
+		float centimeters = shown.whorl_length * 100.0f;
+
+		nk_property_int(context, "  branches in each (0: 10)", 0, &shown.whorl_branches, 24, 1, 0.2f);
+		nk_property_float(context, "  from (of the stalk; 0: 0.15)", 0.0f, &shown.whorl_from, 0.95f, 0.01f, 0.005f);
+		nk_property_float(context, "  the lowest ones long (cm; 0: 12)", 0.0f, &centimeters, 100.0f, 0.5f, 0.2f);
+		shown.whorl_length = centimeters / 100.0f;
+		nk_property_float(context, "  out from the stalk (degrees; 0: 45)", 0.0f, &shown.whorl_lean, 120.0f, 1.0f, 0.5f);
+	}
 	{
 		nk_bool peltate = shown.leaf_peltate != 0;
 

@@ -94,3 +94,5 @@ tools/potop_twig --width 512 lotus_leaf plant_plans/twigs/lotus_leaf.png
 # A common reed's leaf and its plume
 tools/potop_twig --width 128 reed_leaf plant_plans/twigs/reed_leaf.png
 tools/potop_twig --width 384 reed_plume plant_plans/twigs/reed_plume.png
+# A field horsetail's branch (its whorls')
+tools/potop_twig --width 64 horsetail_branch plant_plans/twigs/horsetail_branch.png

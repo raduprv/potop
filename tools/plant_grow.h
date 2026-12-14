@@ -252,6 +252,17 @@ typedef struct
 	// foot 1.5..2 of the leaf's half widths), a quarter of them lying flat
 	// on the water instead
 	int leaf_peltate;
+	// Whorls up the stalks (a horsetail's): at this many nodes from
+	// whorl_from (of the stalk; 0: 0.15) to near the top, a ring of
+	// whorl_branches thin branches (0: 10) out and up whorl_lean degrees
+	// from the stalk (0: 45), whorl_length long (meters; 0: 0.12) at the
+	// lowest, shorter up it, their tips bending down a little: each a strip
+	// of the leaf picture; a ring (the node's sheath) at each
+	int whorls;
+	int whorl_branches;
+	float whorl_from;
+	float whorl_length;
+	float whorl_lean;
 	// Runners: stems along the ground out of its foot, forking, leaves (or
 	// sprigs: a picture of a leafy twig) up along them (creeping plants:
 	// lingonberry, creeping juniper, ivy, thyme)
