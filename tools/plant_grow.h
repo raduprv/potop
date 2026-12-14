@@ -327,7 +327,7 @@ typedef struct
 	// cobs): this many (the recipe's fruit pictures, fruit_size, fruit_stalk:
 	// its shank), the top one this far up it (0..1; 0: 0.55), each under it
 	// a little lower, standing this many degrees out from the stalk (0: 25;
-	// past 90 hanging down: a nettle's flower strings, up to 150);
+	// past 90 hanging down: a nettle's flower strings, up to 175);
 	// stalk_fruit_top 1: one more on the stalk's top, upright; each in its
 	// husk: stalk_fruit_husks of the leaf pictures round it from its foot,
 	// past its tip, their tops bent away from it (0: none)
@@ -336,6 +336,9 @@ typedef struct
 	float stalk_fruit_lean;
 	int stalk_fruit_top;
 	int stalk_fruit_husks;
+	// 1: the stalk fruit in opposite pairs, both of a pair at one height, each
+	// pair turned a quarter from the one over it (a nettle's flower sprays)
+	int stalk_fruit_pairs;
 	// The leaves up the stalks: stalk_leaf_spread each its own size, rise
 	// and arch, give or take (0: much alike, as before .. 1: a third of its
 	// size, 20 degrees, half its arch); stalk_leaf_flop their arch more

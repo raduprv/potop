@@ -849,7 +849,13 @@ static void herb_section(struct nk_context *context, plant_recipe_t *recipe, int
 	if (shown.stalk_fruits > 0)
 	{
 		nk_property_float(context, "    the top one at (of it; 0: 0.55)", 0.0f, &shown.stalk_fruits_at, 1.0f, 0.02f, 0.01f);
-		nk_property_float(context, "    out from it (degrees; 0: 25)", 0.0f, &shown.stalk_fruit_lean, 85.0f, 1.0f, 0.5f);
+		nk_property_float(context, "    out from it (degrees; 0: 25)", 0.0f, &shown.stalk_fruit_lean, 175.0f, 1.0f, 0.5f);
+		{
+			nk_bool pairs = shown.stalk_fruit_pairs != 0 ? nk_true : nk_false;
+
+			nk_checkbox_label(context, "    in opposite pairs", &pairs);
+			shown.stalk_fruit_pairs = pairs != nk_false ? 1 : 0;
+		}
 	}
 	{
 		nk_bool top = shown.stalk_fruit_top != 0 ? nk_true : nk_false;

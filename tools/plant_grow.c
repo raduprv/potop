@@ -5782,6 +5782,7 @@ static const struct { const char *name; size_t offset; bool whole; } herb_fields
 	{ "leaf_fold", offsetof(plant_herb_t, leaf_fold), false },
 	{ "stalk_fruits", offsetof(plant_herb_t, stalk_fruits), true },
 	{ "stalk_fruits_at", offsetof(plant_herb_t, stalk_fruits_at), false },
+	{ "stalk_fruit_pairs", offsetof(plant_herb_t, stalk_fruit_pairs), true },
 	{ "stalk_fruit_lean", offsetof(plant_herb_t, stalk_fruit_lean), false },
 	{ "stalk_fruit_top", offsetof(plant_herb_t, stalk_fruit_top), true },
 	{ "stalk_fruit_husks", offsetof(plant_herb_t, stalk_fruit_husks), true },
@@ -6814,11 +6815,15 @@ static void grow_herb_once(plant_t *plant)
 			{
 				const cell_place_t *place = &plant->fruits[random_index(plant->fruit_count)];
 				bool on_top = f < 0;
-				float at = on_top ? 1.0f : (herb->stalk_fruits_at > 0.0f ? herb->stalk_fruits_at : 0.55f) - 0.1f * (float)f + random_between(-0.02f, 0.02f);
+				// (in pairs: both of one at one height, opposite, each
+				// pair a quarter round from the last)
+				int level = herb->stalk_fruit_pairs && f >= 0 ? f / 2 : f;
+				float at = on_top ? 1.0f : (herb->stalk_fruits_at > 0.0f ? herb->stalk_fruits_at : 0.55f) - 0.1f * (float)level + random_between(-0.02f, 0.02f);
 				int point = (int)(fminf(fmaxf(at, 0.0f), 1.0f) * (float)(stalk.count - 1) + 0.5f);
-				float azimuth = turn + (float)f * PI_F + random_between(-0.4f, 0.4f);
+				float azimuth = turn + (herb->stalk_fruit_pairs && f >= 0 ? (float)(f & 1) * PI_F + (float)level * 0.5f * PI_F : (float)f * PI_F)
+					+ random_between(-0.4f, 0.4f);
 				float lean = on_top ? random_between(0.0f, 6.0f) * PI_F / 180.0f
-					: fminf(fmaxf((herb->stalk_fruit_lean > 0.0f ? herb->stalk_fruit_lean : 25.0f) + random_between(-5.0f, 5.0f), 0.0f), 150.0f) * PI_F / 180.0f;
+					: fminf(fmaxf((herb->stalk_fruit_lean > 0.0f ? herb->stalk_fruit_lean : 25.0f) + random_between(-5.0f, 5.0f), 0.0f), 175.0f) * PI_F / 180.0f;
 				vec3 way = stalk.directions[point];
 				vec3 out = normalized(sub(v3(cosf(azimuth), 0.0f, sinf(azimuth)), scale(way, dot(v3(cosf(azimuth), 0.0f, sinf(azimuth)), way))));
 				vec3 axis = normalized(add(scale(way, cosf(lean)), scale(out, sinf(lean))));
