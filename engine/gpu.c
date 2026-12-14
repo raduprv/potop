@@ -678,7 +678,7 @@ static void record_uploads(SDL_GPUCommandBuffer *command_buffer)
 				destination.d = SDL_max(upload->depth, 1u);
 				SDL_UploadToGPUTexture(copy_pass, &source, &destination, false);
 			}
-			else
+			else if (upload->buffer != NULL)
 			{
 				SDL_GPUTransferBufferLocation source;
 				SDL_GPUBufferRegion destination;
@@ -1293,8 +1293,44 @@ void gpu_vram_name(void *texture_or_buffer, const char *name)
 	SDL_UnlockSpinlock(&vram_lock);
 }
 
+// What is still waiting to go up into a texture or buffer being released
+// goes nowhere: left in the list, the next flush would copy into a
+// texture already gone (SDL frees it once no command buffer holds it, and
+// the waiting uploads are in none yet); its mipmaps as well
+static void forget_uploads(const SDL_GPUTexture *texture, const SDL_GPUBuffer *buffer)
+{
+	for (int i = 0; i < gpu.pending_count; i++)
+	{
+		gpu_pending_upload_t *upload = &gpu.pending[i];
+
+		if ((texture != NULL && upload->texture == texture) || (buffer != NULL && upload->texture == NULL && upload->buffer == buffer))
+		{
+			upload->texture = NULL;
+			upload->buffer = NULL;
+		}
+	}
+	if (texture != NULL)
+	{
+		int kept = 0;
+
+		for (int i = 0; i < gpu.mipmap_count; i++)
+		{
+			if (gpu.mipmap_requests[i] != texture)
+			{
+				gpu.mipmap_requests[kept++] = gpu.mipmap_requests[i];
+			}
+		}
+		gpu.mipmap_count = kept;
+	}
+}
+
 void gpu_release_texture(SDL_GPUTexture *texture)
 {
+	if (texture == NULL)
+	{
+		return;
+	}
+	forget_uploads(texture, NULL);
 	vram_forget(texture);
 	frame_profile_count(FRAME_GPU_RELEASED, 1);
 	SDL_ReleaseGPUTexture(gpu.device, texture);
@@ -1302,6 +1338,11 @@ void gpu_release_texture(SDL_GPUTexture *texture)
 
 void gpu_release_buffer(SDL_GPUBuffer *buffer)
 {
+	if (buffer == NULL)
+	{
+		return;
+	}
+	forget_uploads(NULL, buffer);
 	vram_forget(buffer);
 	frame_profile_count(FRAME_GPU_RELEASED, 1);
 	SDL_ReleaseGPUBuffer(gpu.device, buffer);

@@ -281,7 +281,7 @@ static void release_buffer(SDL_GPUBuffer **buffer)
 {
 	if (*buffer != NULL)
 	{
-		SDL_ReleaseGPUBuffer(gpu.device, *buffer);
+		gpu_release_buffer(*buffer);
 		*buffer = NULL;
 	}
 }
@@ -290,7 +290,7 @@ static void release_texture(SDL_GPUTexture **texture)
 {
 	if (*texture != NULL)
 	{
-		SDL_ReleaseGPUTexture(gpu.device, *texture);
+		gpu_release_texture(*texture);
 		*texture = NULL;
 	}
 }
