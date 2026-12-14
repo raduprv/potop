@@ -96,3 +96,7 @@ tools/potop_twig --width 128 reed_leaf plant_plans/twigs/reed_leaf.png
 tools/potop_twig --width 384 reed_plume plant_plans/twigs/reed_plume.png
 # A field horsetail's branch (its whorls')
 tools/potop_twig --width 64 horsetail_branch plant_plans/twigs/horsetail_branch.png
+# A yellow flag iris's flower (from above, from below beside it) and its leaf
+tools/potop_twig --width 512 yellow_flag_flower plant_plans/twigs/yellow_flag_flower.png
+tools/potop_twig --width 512 yellow_flag_under plant_plans/twigs/yellow_flag_flower_under.png
+tools/potop_twig --width 96 yellow_flag_leaf plant_plans/twigs/yellow_flag_leaf.png
