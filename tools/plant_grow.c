@@ -6021,6 +6021,7 @@ static void herb_leaf(plant_t *plant, const plant_herb_t *herb, float azimuth, f
 	vec3 heading = normalized(add(scale(out, cosf(rise)), v3(0.0f, sinf(rise), 0.0f)));
 	vec3 points[9];
 	bool cupped = herb->leaf_cup > 0.0f || herb->leaf_ruffle > 0.0f;
+	bool flat = false;
 	int count = cupped ? 9 : 6;
 
 	if (herb->leaf_peltate)
@@ -6028,12 +6029,13 @@ static void herb_leaf(plant_t *plant, const plant_herb_t *herb, float azimuth, f
 		herb_peltate_leaf(plant, herb, out, size);
 		return;
 	}
-	// (lying flat: level, on a layer of its own)
+	// (lying flat: level, on a layer of its own, lit straight from above)
 	if (rise < 3.0f * PI_F / 180.0f && arch <= 0.0f)
 	{
 		rise = 0.0f;
 		heading = out;
 		point.y = flat_leaf_lift(plant);
+		flat = true;
 	}
 	// (round a head: out of its foot, under it, cupping it)
 	if (herb->ball > 0.0f)
@@ -6092,11 +6094,11 @@ static void herb_leaf(plant_t *plant, const plant_herb_t *herb, float azimuth, f
 	}
 	if (cupped)
 	{
-		add_cupped_leaf(&plant->mesh, points, count, across, size * place->aspect, low_normal(add(out, v3(0.0f, 0.3f, 0.0f))), place,
-			herb->leaf_cup, herb->leaf_ruffle);
+		add_cupped_leaf(&plant->mesh, points, count, across, size * place->aspect,
+			flat ? v3(0.0f, 1.0f, 0.0f) : low_normal(add(out, v3(0.0f, 0.3f, 0.0f))), place, herb->leaf_cup, herb->leaf_ruffle);
 		return;
 	}
-	add_folded_strip(&plant->mesh, points, 6, across, size * place->aspect, low_normal(add(out, v3(0.0f, 0.3f, 0.0f))), place,
+	add_folded_strip(&plant->mesh, points, 6, across, size * place->aspect, flat ? v3(0.0f, 1.0f, 0.0f) : low_normal(add(out, v3(0.0f, 0.3f, 0.0f))), place,
 		fmaxf(herb->leaf_fold, 0.0f));
 }
 
