@@ -5937,8 +5937,8 @@ static vec3 herb_head_axis(const plant_herb_t *herb)
 
 static void facing_triangle(mesh_t *mesh, int material, uint32_t a, uint32_t b, uint32_t c, vec3 facing);
 
-#define BELL_ROWS 4
-#define BELL_SIDES 14
+#define BELL_ROWS 2
+#define BELL_SIDES 12
 
 // A bell flower on the stalk's top (a henbane's, a bellflower's): from a
 // narrow throat its wall rising, widening, flaring out at its rim; the

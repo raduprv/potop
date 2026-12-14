@@ -4295,9 +4295,9 @@ static void draw_henbane(canvas_t *canvas, random_t *random, int part)
 				lobe_phase = t * (float)lobes + (side > 0.0f ? lobe_shift : 0.0f);
 				lobe = lobe_phase - floorf(lobe_phase);
 				// (0 at a lobe's point, out to the side, most in the bay
-				// between two)
-				width *= 1.0f - 0.48f * smooth_step(0.06f, 0.25f, t) * (1.0f - smooth_step(0.85f, 0.97f, t))
-					* powf(fabsf(2.0f * lobe - 1.0f), 0.7f);
+				// between two; its sides bulging, round)
+				width *= 1.0f - 0.5f * smooth_step(0.06f, 0.25f, t) * (1.0f - smooth_step(0.85f, 0.97f, t))
+					* powf(fabsf(2.0f * lobe - 1.0f), 1.15f);
 				across = side / fmaxf(width, 1e-5f);
 				coverage = clampf((width - fabsf(side)) * s + 0.5f, 0.0f, 1.0f);
 				if (coverage <= 0.0f)
