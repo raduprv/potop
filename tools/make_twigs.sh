@@ -106,3 +106,11 @@ tools/potop_twig --width 192 sedge_spikes plant_plans/twigs/sedge_spikes.png
 # A purple coneflower's head (from above, from below beside it; its leaves the rudbeckia's)
 tools/potop_twig --width 512 echinacea_head plant_plans/twigs/echinacea_head.png
 tools/potop_twig --width 512 echinacea_under plant_plans/twigs/echinacea_head_under.png
+# A corn poppy's flower (from above, from below beside it) and its leaf
+tools/potop_twig --width 512 poppy_flower plant_plans/twigs/poppy_flower.png
+tools/potop_twig --width 512 poppy_under plant_plans/twigs/poppy_flower_under.png
+tools/potop_twig --width 256 poppy_leaf plant_plans/twigs/poppy_leaf.png
+# A cornflower's head (from above, from below beside it) and its leaf
+tools/potop_twig --width 256 cornflower_head plant_plans/twigs/cornflower_head.png
+tools/potop_twig --width 256 cornflower_under plant_plans/twigs/cornflower_head_under.png
+tools/potop_twig --width 128 cornflower_leaf plant_plans/twigs/cornflower_leaf.png
