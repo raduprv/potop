@@ -5326,6 +5326,31 @@ static void add_head_around(plant_t *plant, vec3 top, float size)
 	add_picture(&plant->mesh, base, up, other, size, low_normal(top), place);
 }
 
+// A herb's head on its stalk's top (two cards crossed), on along the way
+// the stalk goes there; lit as a fern's fronds (frond_normal): mostly up,
+// not dark on the plant's far side
+static void add_head_on(plant_t *plant, vec3 top, vec3 way, float size)
+{
+	const cell_place_t *place;
+	vec3 along = normalized(way);
+	vec3 flat = v3(cosf(random_between(0.0f, PI_F)), 0.0f, sinf(random_between(0.0f, PI_F)));
+	vec3 side = sub(flat, scale(along, dot(flat, along)));
+	vec3 other;
+	vec3 base;
+	vec3 normal = frond_normal(top);
+
+	if (plant->head_count == 0)
+	{
+		return;
+	}
+	side = dot(side, side) > 1e-6f ? normalized(side) : v3(1.0f, 0.0f, 0.0f);
+	other = normalized(cross(along, side));
+	base = sub(top, scale(along, size * 0.1f));
+	place = &plant->heads[random_index(plant->head_count)];
+	add_picture(&plant->mesh, base, along, side, size, normal, place);
+	add_picture(&plant->mesh, base, along, other, size, normal, place);
+}
+
 // A head out of a stalk's side (a plume of a panicle): two cards crossed,
 // their foot on the stalk, leaning out this far
 static void add_head_out(plant_t *plant, vec3 foot, float size, float lean_degrees)
@@ -6611,6 +6636,14 @@ static void grow_herb(plant_t *plant)
 				float length = plant->fruit_length * size;
 				float width = (plant->fruit_width > 0.0f ? plant->fruit_width : plant->fruit_length * place->aspect) * size;
 				vec3 foot = on_top ? stalk.points[point] : add(stalk.points[point], scale(out, stalk.radii[point]));
+
+				// (a rod round the stalk, a cattail's spike: on it, along it,
+				// the stalk through its middle)
+				if (plant->fruit_shape == FRUIT_ROD && !on_top)
+				{
+					axis = normalized(way);
+					foot = stalk.points[point];
+				}
 				size_t first_vertex = plant->mesh.vertex_count;
 
 				if (plant->fruit_stalk > 0.0f)
@@ -6681,7 +6714,7 @@ static void grow_herb(plant_t *plant)
 			}
 			else if (h == 0)
 			{
-				add_head(plant, at, size);
+				add_head_on(plant, at, stalk.directions[stalk.count - 1], size);
 			}
 			else if (disc_head)
 			{
