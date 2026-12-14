@@ -854,11 +854,11 @@ static void herb_section(struct nk_context *context, plant_recipe_t *recipe, int
 	}
 	nk_property_float(context, "  flower size (of its height)", 0.01f, &shown.head_size, 1.0f, 0.01f, 0.005f);
 	{
-		static const char *const shapes[3] = { "cards crossed", "disc on a cup", "disc" };
+		static const char *const shapes[4] = { "cards crossed", "disc on a cup", "disc", "bell" };
 
 		nk_layout_row_dynamic(context, ROW, 2);
 		label(context, "  the top head");
-		shown.head_shape = nk_combo(context, shapes, 3, shown.head_shape < 0 || shown.head_shape > 2 ? 0 : shown.head_shape, (int)ROW,
+		shown.head_shape = nk_combo(context, shapes, 4, shown.head_shape < 0 || shown.head_shape > 3 ? 0 : shown.head_shape, (int)ROW,
 			nk_vec2(200.0f, 120.0f));
 		nk_layout_row_dynamic(context, ROW, 1);
 	}

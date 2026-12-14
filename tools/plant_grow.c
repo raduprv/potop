@@ -5935,6 +5935,85 @@ static vec3 herb_head_axis(const plant_herb_t *herb)
 	return normalized(v3(cosf(turn) * sinf(tilt), cosf(tilt), sinf(turn) * sinf(tilt)));
 }
 
+static void facing_triangle(mesh_t *mesh, int material, uint32_t a, uint32_t b, uint32_t c, vec3 facing);
+
+#define BELL_ROWS 4
+#define BELL_SIDES 14
+
+// A bell flower on the stalk's top (a henbane's, a bellflower's): from a
+// narrow throat its wall rising, widening, flaring out at its rim; the
+// picture inside it (its middle the throat, its rim the picture's edge),
+// the one from below outside it, a hair out
+static void add_flower_bell(plant_t *plant, const plant_herb_t *herb, const cell_place_t *place, const cell_place_t *under, vec3 top, float size,
+	vec3 axis)
+{
+	vec3 first = normalized(cross(axis, fabsf(axis.x) < 0.9f ? v3(1.0f, 0.0f, 0.0f) : v3(0.0f, 0.0f, 1.0f)));
+	vec3 second = cross(axis, first);
+	float radius = size * 0.5f;
+	float depth = radius * (herb->cup_depth > 0.0f ? fminf(herb->cup_depth, 2.5f) : 1.0f);
+	float throat = 0.16f;
+	// (its rim round the picture's circle, not inside it: the petals' tips
+	// not cut off by the polygon's edges)
+	float cover = 1.0f / cosf(PI_F / (float)BELL_SIDES);
+	uint32_t inside[BELL_ROWS + 1][BELL_SIDES + 1];
+	uint32_t outside[BELL_ROWS + 1][BELL_SIDES + 1];
+	uint32_t inside_middle;
+	uint32_t outside_foot;
+	float u;
+	float v;
+
+	plant->mesh.plant_along = 1.0f;
+	plant->mesh.plant_random = hash_unit((uint32_t)plant->mesh.vertex_count * 2654435761u + 31u);
+	plant->mesh.plant_extra = 0.0f;
+	place_round(place, 0.0f, 0.0f, &u, &v);
+	inside_middle = add_vertex(&plant->mesh, add(top, scale(axis, depth * 0.02f)), axis, first, second, u, v);
+	place_round(under, 0.0f, 0.0f, &u, &v);
+	outside_foot = add_vertex(&plant->mesh, top, scale(axis, -1.0f), first, second, u, v);
+	for (int r = 0; r <= BELL_ROWS; r++)
+	{
+		// (out along the picture: its throat, then the wall up to the rim)
+		float share = (throat + (1.0f - throat) * (float)r / (float)BELL_ROWS) * (r == BELL_ROWS ? cover : 1.0f);
+		float up = (float)r / (float)BELL_ROWS;
+		// (the wall: rising steeply, then widening, flaring at the rim)
+		float out_reach = radius * (throat + (1.0f - throat) * powf(up, 1.7f)) * (r == BELL_ROWS ? cover : 1.0f);
+		float height = depth * sinf(up * PI_F * 0.5f) * (1.0f - 0.12f * powf(up, 6.0f));
+		float out_slope = radius * (1.0f - throat) * 1.7f * powf(fmaxf(up, 0.01f), 0.7f);
+		float height_slope = depth * PI_F * 0.5f * cosf(up * PI_F * 0.5f);
+
+		for (int k = 0; k <= BELL_SIDES; k++)
+		{
+			float angle = 2.0f * PI_F * (float)k / (float)BELL_SIDES;
+			vec3 out = add(scale(first, cosf(angle)), scale(second, sinf(angle)));
+			// (the wall's normal, in: up out of the bell; out: away from it)
+			vec3 in_normal = normalized(add(scale(out, -height_slope), scale(axis, out_slope)));
+			vec3 point = add(top, add(scale(out, out_reach), scale(axis, height)));
+
+			place_round(place, cosf(angle) * share, sinf(angle) * share, &u, &v);
+			inside[r][k] = add_vertex(&plant->mesh, point, in_normal, first, second, u, v);
+			// (from outside its left is the other side: mirrored)
+			place_round(under, cosf(angle) * share, -sinf(angle) * share, &u, &v);
+			outside[r][k] = add_vertex(&plant->mesh, add(point, scale(in_normal, -radius * 0.02f)), scale(in_normal, -1.0f), first, second, u, v);
+		}
+	}
+	for (int k = 0; k < BELL_SIDES; k++)
+	{
+		vec3 out = add(scale(first, cosf(2.0f * PI_F * ((float)k + 0.5f) / (float)BELL_SIDES)), scale(second, sinf(2.0f * PI_F * ((float)k + 0.5f) / (float)BELL_SIDES)));
+
+		facing_triangle(&plant->mesh, MATERIAL_FOLIAGE, inside_middle, inside[0][k], inside[0][k + 1], axis);
+		facing_triangle(&plant->mesh, MATERIAL_FRUIT, outside_foot, outside[0][k], outside[0][k + 1], add(scale(axis, -1.0f), out));
+		for (int r = 0; r < BELL_ROWS; r++)
+		{
+			vec3 in_way = add(axis, scale(out, -0.5f));
+			vec3 out_way = add(scale(axis, -0.3f), out);
+
+			facing_triangle(&plant->mesh, MATERIAL_FOLIAGE, inside[r][k], inside[r][k + 1], inside[r + 1][k + 1], in_way);
+			facing_triangle(&plant->mesh, MATERIAL_FOLIAGE, inside[r][k], inside[r + 1][k + 1], inside[r + 1][k], in_way);
+			facing_triangle(&plant->mesh, MATERIAL_FRUIT, outside[r][k], outside[r][k + 1], outside[r + 1][k + 1], out_way);
+			facing_triangle(&plant->mesh, MATERIAL_FRUIT, outside[r][k], outside[r + 1][k + 1], outside[r + 1][k], out_way);
+		}
+	}
+}
+
 static void add_flower_disc(plant_t *plant, const plant_herb_t *herb, vec3 top, float size, int head, const vec3 *axis_given)
 {
 	const cell_place_t *place = &plant->heads[head];
@@ -5948,6 +6027,12 @@ static void add_flower_disc(plant_t *plant, const plant_herb_t *herb, vec3 top, 
 	vec3 first = normalized(cross(axis, fabsf(axis.x) < 0.9f ? v3(1.0f, 0.0f, 0.0f) : v3(0.0f, 0.0f, 1.0f)));
 	vec3 second = cross(axis, first);
 	float radius = size * 0.5f;
+
+	if (herb->head_shape == PLANT_HEAD_BELL)
+	{
+		add_flower_bell(plant, herb, place, plant->head_has_under[head] ? &plant->heads_under[head] : under, top, size, axis);
+		return;
+	}
 	float cup_radius = radius * fminf(fmaxf(herb->cup_size, 0.05f), 1.0f);
 	float depth = cup_radius * fminf(fmaxf(herb->cup_depth, 0.05f), 2.0f);
 	// (the sphere the cup is of: its radius, how far round from its foot)

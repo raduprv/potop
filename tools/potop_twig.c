@@ -4234,6 +4234,204 @@ static void draw_yarrow(canvas_t *canvas, random_t *random, int part, bool valer
 	}
 }
 
+// --- Henbane ----------------------------------------------------------------------------
+
+// A henbane (Hyoscyamus niger): part 0 its flower from above, 1 from below,
+// 2 a leaf. Its flower: a shallow funnel of five broad round lobes, a
+// dull creamy yellow netted all over with purple veins, the net denser and
+// darker in to its throat, deep purple near black. From below: the
+// corolla's back paler, its veins faint, the green hairy calyx in its
+// middle, five pointed teeth. Its leaf: big, oblong, cut into a few pairs
+// of coarse pointed lobes, gray-green, sticky with hairs, its veins pale,
+// out to the lobes' points
+static void draw_henbane(canvas_t *canvas, random_t *random, int part)
+{
+	float s = canvas->scale;
+	float noise_x = random_range(random, 0.0f, 500.0f);
+	float noise_y = random_range(random, 0.0f, 500.0f);
+
+	if (part == 2)
+	{
+		float tall = canvas->tall;
+		float foot_y = tall - 0.02f;
+		float tip_y = 0.04f;
+		float length = foot_y - tip_y;
+		int lobes = 4 + (int)(random_float(random) * 2.0f);
+		float half_width = random_range(random, 0.4f, 0.46f);
+		float lobe_shift = random_range(random, 0.0f, 0.3f);
+		const float blade[3] = { 0.33f, 0.43f, 0.25f };
+		const float vein_color[3] = { 0.56f, 0.62f, 0.44f };
+		const float hair[3] = { 0.70f, 0.74f, 0.62f };
+
+		for (int y = 0; y < canvas->height; y++)
+		{
+			for (int x = 0; x < canvas->width; x++)
+			{
+				float *pixel = &canvas->pixels[((size_t)y * (size_t)canvas->width + (size_t)x) * 4];
+				float px = ((float)x + 0.5f) / s;
+				float py = ((float)y + 0.5f) / s;
+				float t = (foot_y - py) / length;
+				float side = px - 0.5f;
+				float width;
+				float lobe_phase;
+				float lobe;
+				float across;
+				float coverage;
+				float color[3];
+
+				if (t < 0.0f || t > 1.0f)
+				{
+					continue;
+				}
+				// (oblong: narrowing to its foot, clasping wings there; a point)
+				width = half_width * powf(sinf(PI_F * fminf(t * 0.95f + 0.05f, 1.0f)), 0.6f) * (1.0f - 0.25f * t);
+				// (the lobes: each a point leaning to the tip, deep bays
+				// between them, on each side at its own places)
+				lobe_phase = t * (float)lobes + (side > 0.0f ? lobe_shift : 0.0f);
+				lobe = lobe_phase - floorf(lobe_phase);
+				// (0 at a lobe's point, out to the side, most in the bay
+				// between two)
+				width *= 1.0f - 0.48f * smooth_step(0.06f, 0.25f, t) * (1.0f - smooth_step(0.85f, 0.97f, t))
+					* powf(fabsf(2.0f * lobe - 1.0f), 0.7f);
+				across = side / fmaxf(width, 1e-5f);
+				coverage = clampf((width - fabsf(side)) * s + 0.5f, 0.0f, 1.0f);
+				if (coverage <= 0.0f)
+				{
+					continue;
+				}
+				{
+					// The veins: the midrib, one out to each lobe's point
+					float midrib = 1.0f - smooth_step(0.012f, 0.04f, fabsf(across));
+					float out_phase = (t - fabsf(side) * 0.35f) * (float)lobes + (side > 0.0f ? lobe_shift : 0.0f) - 0.5f;
+					float vein = (1.0f - smooth_step(0.0f, 0.05f, fabsf(out_phase - roundf(out_phase)))) * smooth_step(0.05f, 0.15f, fabsf(across)) * 0.8f;
+					float fine = (1.0f - smooth_step(0.0f, 0.12f, fabsf(fractal_noise(noise_x + px * 18.0f, noise_y + py * 18.0f, 3) - 0.5f) * 4.0f)) * 0.25f;
+					float hairs = smooth_step(0.7f, 0.88f, value_noise(noise_x + px * 1000.0f, noise_y + py * 1000.0f));
+					float mottle = fractal_noise(noise_x + px * 25.0f, noise_y + py * 25.0f, 3);
+
+					for (int k = 0; k < 3; k++)
+					{
+						float c = blade[k] * (0.85f + 0.3f * mottle);
+
+						c = mixf(c, vein_color[k], fmaxf(fmaxf(midrib, vein), fine));
+						c *= 1.0f - 0.15f * smooth_step(0.8f, 1.0f, fabsf(across));
+						c = mixf(c, hair[k], hairs * 0.4f + 0.15f * smooth_step(0.85f, 1.0f, fabsf(across)));
+						color[k] = c;
+					}
+				}
+				for (int k = 0; k < 3; k++)
+				{
+					pixel[k] = color[k] * coverage + pixel[k] * (1.0f - coverage);
+				}
+				pixel[3] = coverage + pixel[3] * (1.0f - coverage);
+			}
+		}
+		return;
+	}
+	{
+		const float radius = 0.47f;
+		float turn = random_range(random, 0.0f, 2.0f * PI_F);
+		const float cream[3] = { 0.90f, 0.84f, 0.56f };
+		const float cream_back[3] = { 0.86f, 0.84f, 0.62f };
+		const float vein_color[3] = { 0.40f, 0.12f, 0.30f };
+		const float throat[3] = { 0.16f, 0.04f, 0.10f };
+		const float calyx[3] = { 0.30f, 0.42f, 0.20f };
+		const float anther[3] = { 0.62f, 0.45f, 0.62f };
+
+		for (int y = 0; y < canvas->height; y++)
+		{
+			for (int x = 0; x < canvas->width; x++)
+			{
+				float *pixel = &canvas->pixels[((size_t)y * (size_t)canvas->width + (size_t)x) * 4];
+				float dx = ((float)x + 0.5f) / s - 0.5f;
+				float dy = ((float)y + 0.5f) / s - 0.5f;
+				float r = sqrtf(dx * dx + dy * dy);
+				float angle = atan2f(dy, dx) - turn;
+				// (five broad round lobes, shallow bays between them)
+				float lobe = fabsf(cosf(2.5f * angle));
+				float edge = radius * (0.84f + 0.16f * powf(lobe, 0.45f)) * (1.0f + 0.03f * (value_noise(noise_x + angle * 3.0f, noise_y) - 0.5f));
+				float coverage = clampf((edge - r) * s + 0.5f, 0.0f, 1.0f);
+				float out = r / radius;
+				float color[3];
+
+				if (coverage <= 0.0f)
+				{
+					continue;
+				}
+				{
+					// The veins: many out from the throat, branching, joined
+					// across by a finer net
+					float wobble = (fractal_noise(noise_x + dx * 10.0f, noise_y + dy * 10.0f, 3) - 0.5f) * 0.18f;
+					float rays = 1.0f - smooth_step(0.05f, 0.3f + 0.15f * out, fabsf(sinf((angle + wobble) * 16.0f)));
+					float branch = 1.0f - smooth_step(0.04f, 0.22f, fabsf(sinf((angle + wobble * 1.3f) * 32.0f)));
+					// (the net across: rings wavering between the veins)
+					float cross = 1.0f - smooth_step(0.05f, 0.25f, fabsf(sinf((out + wobble * 0.3f) * 55.0f + sinf(angle * 16.0f) * 1.5f)));
+					float net = fmaxf(fmaxf(rays, branch * smooth_step(0.35f, 0.6f, out) * 0.85f), cross * 0.6f * smooth_step(0.25f, 0.4f, out));
+					// (denser, darker in; out at the rim the cream through)
+					float strength = 0.95f - 0.55f * smooth_step(0.3f, 0.95f, out);
+					float throat_share = 1.0f - smooth_step(0.18f, 0.36f, out + wobble * 0.15f);
+
+					for (int k = 0; k < 3; k++)
+					{
+						if (part == 0)
+						{
+							float c = cream[k] * (0.92f + 0.12f * value_noise(noise_x + dx * 80.0f, noise_y + dy * 80.0f));
+
+							c = mixf(c, vein_color[k], net * strength);
+							c = mixf(c, throat[k], throat_share);
+							c *= 1.0f - 0.12f * smooth_step(0.85f, 1.0f, out / (edge / radius));
+							color[k] = c;
+						}
+						else
+						{
+							float c = cream_back[k] * (0.92f + 0.1f * value_noise(noise_x + dx * 80.0f, noise_y + dy * 80.0f));
+
+							c = mixf(c, vein_color[k] * 1.4f, net * strength * 0.3f);
+							color[k] = c;
+						}
+					}
+					// (the anthers round the throat, pale violet)
+					if (part == 0)
+					{
+						for (int n = 0; n < 5; n++)
+						{
+							float a = turn + 2.0f * PI_F * ((float)n + 0.5f) / 5.0f;
+							float ax = cosf(a) * radius * 0.2f - dx;
+							float ay = sinf(a) * radius * 0.2f - dy;
+							float dot_coverage = clampf((radius * 0.025f - sqrtf(ax * ax + ay * ay)) * s + 0.5f, 0.0f, 1.0f) * 0.8f;
+
+							for (int k = 0; k < 3; k++)
+							{
+								color[k] = mixf(color[k], anther[k], dot_coverage);
+							}
+						}
+					}
+					else
+					{
+						// The calyx: a hairy green star of five teeth
+						float tooth = fabsf(cosf(2.5f * (angle + 0.63f)));
+						float calyx_edge = radius * (0.28f + 0.2f * powf(tooth, 6.0f));
+						float calyx_coverage = clampf((calyx_edge - r) * s + 0.5f, 0.0f, 1.0f);
+						float hairs = smooth_step(0.7f, 0.9f, value_noise(noise_x + dx * 600.0f, noise_y + dy * 600.0f));
+
+						for (int k = 0; k < 3; k++)
+						{
+							float g = calyx[k] * (0.85f + 0.25f * out / 0.5f);
+
+							g = mixf(g, 0.7f, hairs * 0.3f);
+							color[k] = mixf(color[k], g, calyx_coverage);
+						}
+					}
+				}
+				for (int k = 0; k < 3; k++)
+				{
+					pixel[k] = color[k] * coverage + pixel[k] * (1.0f - coverage);
+				}
+				pixel[3] = coverage + pixel[3] * (1.0f - coverage);
+			}
+		}
+	}
+}
+
 // --- Ferns ------------------------------------------------------------------------------
 
 // A leaf's color and how it is marked
@@ -6699,12 +6897,12 @@ int main(int argument_count, char **arguments)
 	}
 	if (kind == NULL || path == NULL || width < 16 || width > 4096)
 	{
-		fprintf(stderr, "Usage: potop_twig [--width W] [--seed N] pine|pine_brush|pine_rosette|pine_needles|spruce|juniper|juniper_spread|juniper_awl|bald_cypress|thuja|cranberry|cranberry_leaves|blueberry_leaves|berry_skin|blueberry_skin|fern|fern_lobed|corn_leaf|corn_cob|corn_ear|corn_tassel|tomato_leaf|tomato_skin|tomato_skin_orange|tomato_skin_green|cabbage_leaf|cabbage_heart|cotton_leaf|cotton_leaf_old|cotton_lint|cotton_bur|cotton_boll_green|stump_end|stump_end_rotten|wood_rotten|rudbeckia_head|rudbeckia_under|rudbeckia_leaf|yarrow_head|yarrow_under|yarrow_leaf|valerian_head|valerian_under|valerian_leaf OUT.png\n");
+		fprintf(stderr, "Usage: potop_twig [--width W] [--seed N] pine|pine_brush|pine_rosette|pine_needles|spruce|juniper|juniper_spread|juniper_awl|bald_cypress|thuja|cranberry|cranberry_leaves|blueberry_leaves|berry_skin|blueberry_skin|fern|fern_lobed|corn_leaf|corn_cob|corn_ear|corn_tassel|tomato_leaf|tomato_skin|tomato_skin_orange|tomato_skin_green|cabbage_leaf|cabbage_heart|cotton_leaf|cotton_leaf_old|cotton_lint|cotton_bur|cotton_boll_green|stump_end|stump_end_rotten|wood_rotten|rudbeckia_head|rudbeckia_under|rudbeckia_leaf|yarrow_head|yarrow_under|yarrow_leaf|valerian_head|valerian_under|valerian_leaf|henbane_flower|henbane_under|henbane_leaf OUT.png\n");
 		return 1;
 	}
 	// (as tall as the kind's twig is: the pine's branch tip square,
 	// the juniper's twig twice as tall as wide)
-	canvas.tall = strcmp(kind, "valerian_leaf") == 0 ? 2.0f : strncmp(kind, "valerian", 8) == 0 ? 1.0f : strcmp(kind, "yarrow_leaf") == 0 ? 3.5f : strncmp(kind, "yarrow", 6) == 0 ? 1.0f : strcmp(kind, "rudbeckia_leaf") == 0 ? 2.2f : strncmp(kind, "rudbeckia", 9) == 0 ? 1.0f : strncmp(kind, "stump_end", 9) == 0 || strcmp(kind, "wood_rotten") == 0 || strncmp(kind, "cotton_leaf", 11) == 0 || strcmp(kind, "cotton_lint") == 0 || strcmp(kind, "cotton_bur") == 0 ? 1.0f : strcmp(kind, "cotton_boll_green") == 0 ? 0.5f : strncmp(kind, "cabbage_", 8) == 0 ? 1.25f : strcmp(kind, "corn_leaf") == 0 ? 6.0f : strcmp(kind, "corn_cob") == 0 || strcmp(kind, "corn_ear") == 0 ? 3.0f : strcmp(kind, "corn_tassel") == 0 ? 1.5f : strcmp(kind, "tomato_leaf") == 0 ? 1.6f : strcmp(kind, "pine") == 0 ? 1.75f : (strcmp(kind, "pine_needles") == 0 ? 4.5f : (strcmp(kind, "berry_skin") == 0 || strcmp(kind, "blueberry_skin") == 0 || strncmp(kind, "tomato_skin", 11) == 0 ? 0.5f : 2.0f));
+	canvas.tall = strcmp(kind, "henbane_leaf") == 0 ? 1.8f : strncmp(kind, "henbane", 7) == 0 ? 1.0f : strcmp(kind, "valerian_leaf") == 0 ? 2.0f : strncmp(kind, "valerian", 8) == 0 ? 1.0f : strcmp(kind, "yarrow_leaf") == 0 ? 3.5f : strncmp(kind, "yarrow", 6) == 0 ? 1.0f : strcmp(kind, "rudbeckia_leaf") == 0 ? 2.2f : strncmp(kind, "rudbeckia", 9) == 0 ? 1.0f : strncmp(kind, "stump_end", 9) == 0 || strcmp(kind, "wood_rotten") == 0 || strncmp(kind, "cotton_leaf", 11) == 0 || strcmp(kind, "cotton_lint") == 0 || strcmp(kind, "cotton_bur") == 0 ? 1.0f : strcmp(kind, "cotton_boll_green") == 0 ? 0.5f : strncmp(kind, "cabbage_", 8) == 0 ? 1.25f : strcmp(kind, "corn_leaf") == 0 ? 6.0f : strcmp(kind, "corn_cob") == 0 || strcmp(kind, "corn_ear") == 0 ? 3.0f : strcmp(kind, "corn_tassel") == 0 ? 1.5f : strcmp(kind, "tomato_leaf") == 0 ? 1.6f : strcmp(kind, "pine") == 0 ? 1.75f : (strcmp(kind, "pine_needles") == 0 ? 4.5f : (strcmp(kind, "berry_skin") == 0 || strcmp(kind, "blueberry_skin") == 0 || strncmp(kind, "tomato_skin", 11) == 0 ? 0.5f : 2.0f));
 	canvas.width = width * SUPERSAMPLE;
 	canvas.height = (int)lroundf((float)width * canvas.tall) * SUPERSAMPLE;
 	canvas.scale = (float)canvas.width;
@@ -6823,6 +7021,10 @@ int main(int argument_count, char **arguments)
 	{
 		draw_yarrow(&canvas, &random, strcmp(kind, "yarrow_head") == 0 ? 0 : (strcmp(kind, "yarrow_under") == 0 ? 1 : 2), false);
 	}
+	else if (strcmp(kind, "henbane_flower") == 0 || strcmp(kind, "henbane_under") == 0 || strcmp(kind, "henbane_leaf") == 0)
+	{
+		draw_henbane(&canvas, &random, strcmp(kind, "henbane_flower") == 0 ? 0 : (strcmp(kind, "henbane_under") == 0 ? 1 : 2));
+	}
 	else if (strcmp(kind, "valerian_head") == 0 || strcmp(kind, "valerian_under") == 0 || strcmp(kind, "valerian_leaf") == 0)
 	{
 		draw_yarrow(&canvas, &random, strcmp(kind, "valerian_head") == 0 ? 0 : (strcmp(kind, "valerian_under") == 0 ? 1 : 2), true);
@@ -6833,7 +7035,7 @@ int main(int argument_count, char **arguments)
 	}
 	else
 	{
-		fprintf(stderr, "potop_twig: no kind '%s' (pine, pine_brush, pine_rosette, pine_needles, spruce, juniper, juniper_spread, juniper_awl, bald_cypress, thuja, cranberry, cranberry_leaves, blueberry_leaves, berry_skin, blueberry_skin, fern, fern_lobed, corn_leaf, corn_cob, corn_ear, corn_tassel, tomato_leaf, tomato_skin, tomato_skin_orange, tomato_skin_green, cabbage_leaf, cabbage_heart, cotton_leaf, cotton_leaf_old, cotton_lint, cotton_bur, cotton_boll_green, stump_end, stump_end_rotten, wood_rotten, rudbeckia_head, rudbeckia_under, rudbeckia_leaf, yarrow_head, yarrow_under, yarrow_leaf, valerian_head, valerian_under, valerian_leaf)\n", kind);
+		fprintf(stderr, "potop_twig: no kind '%s' (pine, pine_brush, pine_rosette, pine_needles, spruce, juniper, juniper_spread, juniper_awl, bald_cypress, thuja, cranberry, cranberry_leaves, blueberry_leaves, berry_skin, blueberry_skin, fern, fern_lobed, corn_leaf, corn_cob, corn_ear, corn_tassel, tomato_leaf, tomato_skin, tomato_skin_orange, tomato_skin_green, cabbage_leaf, cabbage_heart, cotton_leaf, cotton_leaf_old, cotton_lint, cotton_bur, cotton_boll_green, stump_end, stump_end_rotten, wood_rotten, rudbeckia_head, rudbeckia_under, rudbeckia_leaf, yarrow_head, yarrow_under, yarrow_leaf, valerian_head, valerian_under, valerian_leaf, henbane_flower, henbane_under, henbane_leaf)\n", kind);
 		free(canvas.pixels);
 		return 1;
 	}

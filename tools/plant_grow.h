@@ -338,6 +338,7 @@ typedef struct
 #define PLANT_HEAD_CROSSED 0
 #define PLANT_HEAD_CUP 1
 #define PLANT_HEAD_FLAT 2
+#define PLANT_HEAD_BELL 3                 // a bell: the picture inside it, its throat the picture's middle, the one from below outside (cup_depth: how deep, of its rim's radius)
 
 // Small plants' shapes: the kind's own (the numbers it grows by when the
 // recipe gives none), the presets (burdock, plantain...: the kind, the
