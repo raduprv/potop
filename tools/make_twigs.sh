@@ -54,3 +54,7 @@ for seed in 1 2 3; do tools/potop_twig --width 512 --seed $seed cotton_leaf plan
 tools/potop_twig --width 512 --seed 4 cotton_leaf_old plant_plans/twigs/cotton_leaf_old.png
 for kind in cotton_lint cotton_bur cotton_boll_green; do tools/potop_twig --width 256 $kind plant_plans/twigs/$kind.png; done
 for kind in stump_end stump_end_rotten wood_rotten; do tools/potop_twig --width 512 $kind plant_plans/twigs/$kind.png; done
+# A black-eyed Susan's head (from above, from below beside it) and its leaf
+tools/potop_twig --width 512 rudbeckia_head plant_plans/twigs/rudbeckia_head.png
+tools/potop_twig --width 512 rudbeckia_under plant_plans/twigs/rudbeckia_head_under.png
+tools/potop_twig --width 256 rudbeckia_leaf plant_plans/twigs/rudbeckia_leaf.png

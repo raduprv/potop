@@ -32,6 +32,11 @@
 //            thin branches out of its foot arching over, pale straw
 //            spikelets along them all (half again as tall as wide; no stem
 //            under it: it sits right on the stalk)
+//   rudbeckia_head, rudbeckia_under, rudbeckia_leaf  a black-eyed Susan's
+//            head from above (golden oblong rays round a dark brown dome
+//            of florets), from below (save it as NAME_under.png beside the
+//            head's: paler rays, a ring of green bracts), its leaf (lance
+//            shaped, dark green, hairy, a few shallow teeth)
 //
 // It is drawn three times as big and averaged down (the edges smooth), then
 // the color spread out under the clear background (no dark halos when the
@@ -3573,6 +3578,350 @@ static void draw_bald_cypress(canvas_t *canvas, random_t *random)
 	draw_cypress_branchlet(canvas, random, bx, by, atan2f(bx - cx, -(by - cy)), random_range(random, 0.2f, 0.26f), green, young);
 }
 
+// --- Black-eyed Susans ------------------------------------------------------------------
+
+// A black-eyed Susan (Rudbeckia hirta): part 0 its head from above, 1 from
+// below, 2 a leaf. Its head: a dark dome of florets (the eye), brown going
+// black, packed in spirals, the outer ring of them open and yellow with
+// pollen; round it a dozen or more golden rays, orange at their feet, long
+// straps with fine veins along them, each notched at its tip, overlapping
+// a little, a few turned (narrower). From below: the rays paler and duller,
+// a ring of narrow hairy green bracts over them, the green under the dome
+// in the middle. Its leaf: lance-shaped, dark green, rough with white
+// hairs, a few shallow teeth, a midrib and curving side veins
+#define RUDBECKIA_MAX_RAYS 24
+
+// One of a black-eyed Susan's leaf blades from (bx, by) heading at angle
+// (radians, 0 up the picture), length long, half_width at its widest
+// (widest: how far out along it): narrow at its foot, tapering to a point
+// (teeth below 0: round at its tip, no teeth),
+// a few shallow teeth leaning to its tip, its midrib bowed by bend; dark
+// green, rough with white hairs, side veins curving up to its rim,
+// puckered between them. Drawn over what is there
+static void draw_rudbeckia_blade(canvas_t *canvas, float bx, float by, float angle, float length, float half_width, float widest, int teeth,
+	float bend, float noise_x, float noise_y)
+{
+	float s = canvas->scale;
+	float along_x = sinf(angle);
+	float along_y = -cosf(angle);
+	float reach = (length + half_width) * s + 2.0f;
+	int left = (int)fmaxf(floorf(bx * s - reach), 0.0f);
+	int right = (int)fminf(ceilf(bx * s + reach), (float)canvas->width - 1.0f);
+	int top = (int)fmaxf(floorf(by * s - reach), 0.0f);
+	int bottom = (int)fminf(ceilf(by * s + reach), (float)canvas->height - 1.0f);
+	const float blade[3] = { 0.19f, 0.32f, 0.10f };
+	const float vein_color[3] = { 0.34f, 0.46f, 0.20f };
+	const float hair[3] = { 0.62f, 0.68f, 0.55f };
+
+	for (int y = top; y <= bottom; y++)
+	{
+		for (int x = left; x <= right; x++)
+		{
+			float *pixel = &canvas->pixels[((size_t)y * (size_t)canvas->width + (size_t)x) * 4];
+			float px = ((float)x + 0.5f) / s - bx;
+			float py = ((float)y + 0.5f) / s - by;
+			float along = px * along_x + py * along_y;
+			float side_off = px * -along_y + py * along_x;
+			float t = along / length;
+			float middle;
+			float width;
+			float across;
+			float coverage;
+			float color[3];
+
+			if (t < -0.02f || t > 1.0f)
+			{
+				continue;
+			}
+			// (its midrib bowed a little)
+			middle = bend * sinf(PI_F * fmaxf(t, 0.0f));
+			width = t < widest ? half_width * (0.18f + 0.82f * sinf(0.5f * PI_F * fmaxf(t, 0.0f) / widest))
+				: half_width * powf(fmaxf((1.0f - t) / (1.0f - widest), 0.0f), teeth < 0 ? 0.45f : 0.85f);
+			if (teeth > 0)
+			{
+				float tooth_phase = t * (float)teeth * 2.0f;
+				float tooth = tooth_phase - floorf(tooth_phase);
+
+				width *= 1.0f - 0.07f * smooth_step(0.15f, 0.4f, t) * (1.0f - smooth_step(0.85f, 0.98f, t)) * tooth * tooth;
+			}
+			across = (side_off - middle) / fmaxf(width, 1e-5f);
+			coverage = clampf((width - fabsf(side_off - middle)) * s + 0.5f, 0.0f, 1.0f) * clampf((t + 0.02f) * s * length + 0.5f, 0.0f, 1.0f);
+			if (coverage <= 0.0f)
+			{
+				continue;
+			}
+			{
+				float wx = ((float)x + 0.5f) / s;
+				float wy = ((float)y + 0.5f) / s;
+				float midrib = 1.0f - smooth_step(0.015f, 0.05f, fabsf(across));
+				float side_phase = (t - fabsf(across) * 0.28f) * 9.0f;
+				float side = (1.0f - smooth_step(0.0f, 0.09f, fabsf(side_phase - roundf(side_phase)))) * smooth_step(0.08f, 0.2f, fabsf(across))
+					* (1.0f - smooth_step(0.75f, 0.95f, fabsf(across))) * 0.6f;
+				float hairs = smooth_step(0.72f, 0.9f, value_noise(noise_x + wx * 900.0f, noise_y + wy * 900.0f));
+				float mottle = fractal_noise(noise_x + wx * 30.0f, noise_y + wy * 30.0f, 3);
+				float pucker = 0.5f + 0.5f * cosf(side_phase * 2.0f * PI_F);
+
+				for (int k = 0; k < 3; k++)
+				{
+					float c = blade[k] * (0.85f + 0.3f * mottle) * (0.94f + 0.1f * pucker);
+
+					c = mixf(c, vein_color[k], fmaxf(midrib, side));
+					c *= 1.0f - 0.18f * smooth_step(0.75f, 1.0f, fabsf(across));
+					c = mixf(c, hair[k], hairs * 0.35f + 0.12f * smooth_step(0.85f, 1.0f, fabsf(across)));
+					color[k] = c;
+				}
+			}
+			for (int k = 0; k < 3; k++)
+			{
+				pixel[k] = color[k] * coverage + pixel[k] * (1.0f - coverage);
+			}
+			pixel[3] = coverage + pixel[3] * (1.0f - coverage);
+		}
+	}
+}
+
+
+static void draw_rudbeckia(canvas_t *canvas, random_t *random, int part)
+{
+	float s = canvas->scale;
+	float noise_x = random_range(random, 0.0f, 500.0f);
+	float noise_y = random_range(random, 0.0f, 500.0f);
+
+	if (part == 2)
+	{
+		// The leaf: its foot at the picture's bottom, its tip near its top
+		draw_rudbeckia_blade(canvas, 0.5f, canvas->tall - 0.03f, 0.0f, canvas->tall - 0.08f, random_range(random, 0.3f, 0.36f), random_range(random, 0.36f, 0.44f),
+			5 + (int)(random_float(random) * 4.0f), random_range(random, -0.05f, 0.05f), noise_x, noise_y);
+		return;
+	}
+	{
+		// The head, its middle the picture's
+		const float radius = 0.47f;
+		float eye = radius * random_range(random, 0.29f, 0.33f);
+		int ray_count = 11 + (int)(random_float(random) * 4.0f);
+		float ray_angle[RUDBECKIA_MAX_RAYS];
+		float ray_length[RUDBECKIA_MAX_RAYS];
+		float ray_width[RUDBECKIA_MAX_RAYS];
+		float ray_tone[RUDBECKIA_MAX_RAYS];
+		float ray_notch[RUDBECKIA_MAX_RAYS];
+		int order[RUDBECKIA_MAX_RAYS];
+		const float gold[3] = { 0.99f, 0.74f, 0.07f };
+		const float orange[3] = { 0.94f, 0.60f, 0.04f };
+		const float under_gold[3] = { 0.86f, 0.66f, 0.18f };
+		const float bract[3] = { 0.22f, 0.36f, 0.12f };
+		const float floret_dark[3] = { 0.13f, 0.065f, 0.03f };
+		const float floret_brown[3] = { 0.30f, 0.16f, 0.06f };
+		const float pollen[3] = { 0.85f, 0.62f, 0.12f };
+		float turn = random_range(random, 0.0f, 2.0f * PI_F);
+		// (the florets: c of the spiral, each this far from the next)
+		float spacing = eye * 0.075f;
+
+		for (int i = 0; i < ray_count; i++)
+		{
+			ray_angle[i] = turn + 2.0f * PI_F * ((float)i + random_range(random, -0.25f, 0.25f)) / (float)ray_count;
+			// (some drooping: seen shorter; some turned: seen narrower)
+			ray_length[i] = radius * (random_float(random) < 0.25f ? random_range(random, 0.72f, 0.86f) : random_range(random, 0.9f, 1.0f));
+			ray_width[i] = PI_F * radius * 0.5f / (float)ray_count * random_range(random, 0.9f, 1.15f)
+				* (random_float(random) < 0.2f ? random_range(random, 0.55f, 0.75f) : 1.0f);
+			ray_tone[i] = random_range(random, 0.9f, 1.08f);
+			ray_notch[i] = random_range(random, 0.0f, 0.012f);
+			order[i] = i;
+		}
+		// (drawn in a muddled order: each over some, under others)
+		for (int i = ray_count - 1; i > 0; i--)
+		{
+			int j = (int)(random_float(random) * (float)(i + 1)) % (i + 1);
+			int swap = order[i];
+
+			order[i] = order[j];
+			order[j] = swap;
+		}
+		for (int y = 0; y < canvas->height; y++)
+		{
+			for (int x = 0; x < canvas->width; x++)
+			{
+				float *pixel = &canvas->pixels[((size_t)y * (size_t)canvas->width + (size_t)x) * 4];
+				float dx = ((float)x + 0.5f) / s - 0.5f;
+				float dy = ((float)y + 0.5f) / s - 0.5f;
+				float r = sqrtf(dx * dx + dy * dy);
+				float color[3] = { 0.0f, 0.0f, 0.0f };
+				float alpha = 0.0f;
+
+				if (r > radius * 1.02f)
+				{
+					continue;
+				}
+				// The rays, each over what is under it
+				for (int n = 0; n < ray_count; n++)
+				{
+					int i = order[n];
+					float c = cosf(ray_angle[i]);
+					float sn = sinf(ray_angle[i]);
+					float along = dx * c + dy * sn;
+					float across = -dx * sn + dy * c;
+					float start = eye * 0.8f;
+					float t = (along - start) / (ray_length[i] - start);
+					float width;
+					float tip;
+					float coverage;
+					float lateral;
+
+					if (t < 0.0f || t > 1.05f)
+					{
+						continue;
+					}
+					// (an oblong: narrow at its foot, widest past its middle,
+					// round at its tip, maybe two shallow lobes there)
+					{
+						float foot = 0.3f + 0.7f * smooth_step(0.0f, 0.45f, t);
+						float end = fmaxf((t - 0.6f) / 0.4f, 0.0f);
+						float round = sqrtf(fmaxf(1.0f - end * end * end * end, 0.0f));
+
+						width = ray_width[i] * foot * fmaxf(round, 0.0f);
+					}
+					lateral = across / fmaxf(ray_width[i], 1e-5f);
+					tip = ray_length[i] - ray_notch[i] * radius * (1.0f - fabsf(cosf(lateral * PI_F)));
+					coverage = clampf((width - fabsf(across)) * s + 0.5f, 0.0f, 1.0f) * clampf((tip - along) * s + 0.5f, 0.0f, 1.0f);
+					if (coverage <= 0.0f)
+					{
+						continue;
+					}
+					{
+						// (fine veins along it, wavering a little; a crease down its middle)
+						float veins = 0.5f + 0.5f * cosf((lateral + 0.015f * sinf(t * 5.0f + (float)i)) * PI_F * 3.5f);
+						float crease = 1.0f - smooth_step(0.0f, 0.18f, fabsf(lateral));
+						float grain = fractal_noise(noise_x + across * 120.0f + (float)i * 13.0f, noise_y + along * 5.0f, 2);
+						// (orange at the foot, golden out along it, paler at the tip)
+						float foot = 1.0f - smooth_step(0.0f, 0.3f, t);
+
+						for (int k = 0; k < 3; k++)
+						{
+							float ray = part == 0 ? mixf(gold[k], orange[k], foot * 0.85f) : mixf(under_gold[k], under_gold[k] * 0.8f + bract[k] * 0.2f, foot);
+							float shaded = ray * ray_tone[i] * (1.0f - 0.06f * veins) * (1.0f - 0.1f * crease) * (0.96f + 0.06f * grain)
+								* (1.0f - 0.1f * smooth_step(0.7f, 1.0f, fabsf(across) / fmaxf(width, 1e-5f)));
+
+							// (shaded where the one over it lies)
+							color[k] = shaded * coverage + color[k] * (1.0f - coverage) * (1.0f - 0.2f * coverage);
+						}
+						alpha = coverage + alpha * (1.0f - coverage);
+					}
+				}
+				if (part == 0)
+				{
+					// The eye: a dome of florets in spirals, near black in
+					// its middle, browner out, the outer ring open with
+					// pollen; a shadow round it on the rays
+					float shadow = 1.0f - smooth_step(eye, eye * 1.35f, r);
+
+					for (int k = 0; k < 3; k++)
+					{
+						color[k] *= 1.0f - 0.35f * shadow * alpha;
+					}
+					if (r < eye * 1.02f)
+					{
+						float coverage = clampf((eye - r) * s + 0.5f, 0.0f, 1.0f);
+						float out = r / eye;
+						// (the nearest floret: n of them inside a circle
+						// through it, each a golden angle round)
+						float guess = (r / spacing) * (r / spacing);
+						float nearest = 1e9f;
+						float nearest_n = 0.0f;
+						float floret[3];
+
+						for (int n = (int)fmaxf(guess - 40.0f, 0.0f); n <= (int)(guess + 40.0f); n++)
+						{
+							float floret_r = spacing * sqrtf((float)n + 0.5f);
+							float floret_a = (float)n * 2.39996323f;
+							float fx = cosf(floret_a) * floret_r - dx;
+							float fy = sinf(floret_a) * floret_r - dy;
+							float distance = fx * fx + fy * fy;
+
+							if (distance < nearest)
+							{
+								nearest = distance;
+								nearest_n = (float)n;
+							}
+						}
+						nearest = sqrtf(nearest) / spacing;
+						{
+							float bump = 1.0f - smooth_step(0.15f, 0.62f, nearest);
+							// (each floret's top catching a little light)
+							float shine = (1.0f - smooth_step(0.0f, 0.22f, nearest)) * 0.6f;
+							float open = smooth_step(0.72f, 0.86f, out) * (hash_unit((int)nearest_n, 17) < 0.7f ? 1.0f : 0.0f);
+							float dots = open * (1.0f - smooth_step(0.12f, 0.3f, nearest));
+							// (the dome: its edge falling away, darker)
+							float dome = 1.0f - 0.45f * smooth_step(0.75f, 1.0f, out);
+
+							for (int k = 0; k < 3; k++)
+							{
+								floret[k] = mixf(floret_dark[k], floret_brown[k], smooth_step(0.2f, 0.9f, out) * (0.6f + 0.4f * hash_unit((int)nearest_n, 3)));
+								floret[k] *= (0.5f + 0.8f * bump) * dome;
+								floret[k] += shine * 0.08f * dome;
+								floret[k] = mixf(floret[k], pollen[k], dots * 0.9f);
+								color[k] = floret[k] * coverage + color[k] * (1.0f - coverage);
+							}
+							alpha = coverage + alpha * (1.0f - coverage);
+						}
+					}
+				}
+				else
+				{
+					// From below: the bracts, narrow and hairy, out over the
+					// rays' feet; the green under the dome
+					int bracts = 13;
+
+					for (int i = 0; i < bracts; i++)
+					{
+						float a = turn + 0.3f + 2.0f * PI_F * ((float)i + 0.3f * sinf((float)i * 7.1f)) / (float)bracts;
+						float c = cosf(a);
+						float sn = sinf(a);
+						float along = dx * c + dy * sn;
+						float across = -dx * sn + dy * c;
+						float length = eye * (1.6f + 0.4f * hash_unit(i, 5));
+						float t = along / length;
+						float width = eye * 0.16f * (1.0f - t) * smooth_step(-0.1f, 0.25f, t);
+						float coverage;
+
+						if (t < 0.0f || t > 1.0f)
+						{
+							continue;
+						}
+						coverage = clampf((width - fabsf(across)) * s + 0.5f, 0.0f, 1.0f);
+						if (coverage > 0.0f)
+						{
+							float hairs = smooth_step(0.7f, 0.9f, value_noise(noise_x + dx * 700.0f, noise_y + dy * 700.0f));
+
+							for (int k = 0; k < 3; k++)
+							{
+								float g = bract[k] * (0.9f + 0.25f * (1.0f - t)) * (1.0f - 0.25f * smooth_step(0.5f, 1.0f, fabsf(across) / fmaxf(width, 1e-5f)));
+
+								g = mixf(g, 0.65f, hairs * 0.3f);
+								color[k] = g * coverage + color[k] * (1.0f - coverage);
+							}
+							alpha = coverage + alpha * (1.0f - coverage);
+						}
+					}
+					if (r < eye * 0.7f)
+					{
+						float coverage = clampf((eye * 0.7f - r) * s + 0.5f, 0.0f, 1.0f);
+
+						for (int k = 0; k < 3; k++)
+						{
+							color[k] = bract[k] * (0.75f + 0.25f * r / eye) * coverage + color[k] * (1.0f - coverage);
+						}
+						alpha = coverage + alpha * (1.0f - coverage);
+					}
+				}
+				for (int k = 0; k < 3; k++)
+				{
+					pixel[k] = color[k];
+				}
+				pixel[3] = alpha;
+			}
+		}
+	}
+}
+
 // --- Ferns ------------------------------------------------------------------------------
 
 // A leaf's color and how it is marked
@@ -6038,12 +6387,12 @@ int main(int argument_count, char **arguments)
 	}
 	if (kind == NULL || path == NULL || width < 16 || width > 4096)
 	{
-		fprintf(stderr, "Usage: potop_twig [--width W] [--seed N] pine|pine_brush|pine_rosette|pine_needles|spruce|juniper|juniper_spread|juniper_awl|bald_cypress|thuja|cranberry|cranberry_leaves|blueberry_leaves|berry_skin|blueberry_skin|fern|fern_lobed|corn_leaf|corn_cob|corn_ear|corn_tassel|tomato_leaf|tomato_skin|tomato_skin_orange|tomato_skin_green|cabbage_leaf|cabbage_heart|cotton_leaf|cotton_leaf_old|cotton_lint|cotton_bur|cotton_boll_green|stump_end|stump_end_rotten|wood_rotten OUT.png\n");
+		fprintf(stderr, "Usage: potop_twig [--width W] [--seed N] pine|pine_brush|pine_rosette|pine_needles|spruce|juniper|juniper_spread|juniper_awl|bald_cypress|thuja|cranberry|cranberry_leaves|blueberry_leaves|berry_skin|blueberry_skin|fern|fern_lobed|corn_leaf|corn_cob|corn_ear|corn_tassel|tomato_leaf|tomato_skin|tomato_skin_orange|tomato_skin_green|cabbage_leaf|cabbage_heart|cotton_leaf|cotton_leaf_old|cotton_lint|cotton_bur|cotton_boll_green|stump_end|stump_end_rotten|wood_rotten|rudbeckia_head|rudbeckia_under|rudbeckia_leaf OUT.png\n");
 		return 1;
 	}
 	// (as tall as the kind's twig is: the pine's branch tip square,
 	// the juniper's twig twice as tall as wide)
-	canvas.tall = strncmp(kind, "stump_end", 9) == 0 || strcmp(kind, "wood_rotten") == 0 || strncmp(kind, "cotton_leaf", 11) == 0 || strcmp(kind, "cotton_lint") == 0 || strcmp(kind, "cotton_bur") == 0 ? 1.0f : strcmp(kind, "cotton_boll_green") == 0 ? 0.5f : strncmp(kind, "cabbage_", 8) == 0 ? 1.25f : strcmp(kind, "corn_leaf") == 0 ? 6.0f : strcmp(kind, "corn_cob") == 0 || strcmp(kind, "corn_ear") == 0 ? 3.0f : strcmp(kind, "corn_tassel") == 0 ? 1.5f : strcmp(kind, "tomato_leaf") == 0 ? 1.6f : strcmp(kind, "pine") == 0 ? 1.75f : (strcmp(kind, "pine_needles") == 0 ? 4.5f : (strcmp(kind, "berry_skin") == 0 || strcmp(kind, "blueberry_skin") == 0 || strncmp(kind, "tomato_skin", 11) == 0 ? 0.5f : 2.0f));
+	canvas.tall = strcmp(kind, "rudbeckia_leaf") == 0 ? 2.2f : strncmp(kind, "rudbeckia", 9) == 0 ? 1.0f : strncmp(kind, "stump_end", 9) == 0 || strcmp(kind, "wood_rotten") == 0 || strncmp(kind, "cotton_leaf", 11) == 0 || strcmp(kind, "cotton_lint") == 0 || strcmp(kind, "cotton_bur") == 0 ? 1.0f : strcmp(kind, "cotton_boll_green") == 0 ? 0.5f : strncmp(kind, "cabbage_", 8) == 0 ? 1.25f : strcmp(kind, "corn_leaf") == 0 ? 6.0f : strcmp(kind, "corn_cob") == 0 || strcmp(kind, "corn_ear") == 0 ? 3.0f : strcmp(kind, "corn_tassel") == 0 ? 1.5f : strcmp(kind, "tomato_leaf") == 0 ? 1.6f : strcmp(kind, "pine") == 0 ? 1.75f : (strcmp(kind, "pine_needles") == 0 ? 4.5f : (strcmp(kind, "berry_skin") == 0 || strcmp(kind, "blueberry_skin") == 0 || strncmp(kind, "tomato_skin", 11) == 0 ? 0.5f : 2.0f));
 	canvas.width = width * SUPERSAMPLE;
 	canvas.height = (int)lroundf((float)width * canvas.tall) * SUPERSAMPLE;
 	canvas.scale = (float)canvas.width;
@@ -6158,9 +6507,13 @@ int main(int argument_count, char **arguments)
 	{
 		draw_corn_tassel(&canvas, &random);
 	}
+	else if (strcmp(kind, "rudbeckia_head") == 0 || strcmp(kind, "rudbeckia_under") == 0 || strcmp(kind, "rudbeckia_leaf") == 0)
+	{
+		draw_rudbeckia(&canvas, &random, strcmp(kind, "rudbeckia_head") == 0 ? 0 : (strcmp(kind, "rudbeckia_under") == 0 ? 1 : 2));
+	}
 	else
 	{
-		fprintf(stderr, "potop_twig: no kind '%s' (pine, pine_brush, pine_rosette, pine_needles, spruce, juniper, juniper_spread, juniper_awl, bald_cypress, thuja, cranberry, cranberry_leaves, blueberry_leaves, berry_skin, blueberry_skin, fern, fern_lobed, corn_leaf, corn_cob, corn_ear, corn_tassel, tomato_leaf, tomato_skin, tomato_skin_orange, tomato_skin_green, cabbage_leaf, cabbage_heart, cotton_leaf, cotton_leaf_old, cotton_lint, cotton_bur, cotton_boll_green, stump_end, stump_end_rotten, wood_rotten)\n", kind);
+		fprintf(stderr, "potop_twig: no kind '%s' (pine, pine_brush, pine_rosette, pine_needles, spruce, juniper, juniper_spread, juniper_awl, bald_cypress, thuja, cranberry, cranberry_leaves, blueberry_leaves, berry_skin, blueberry_skin, fern, fern_lobed, corn_leaf, corn_cob, corn_ear, corn_tassel, tomato_leaf, tomato_skin, tomato_skin_orange, tomato_skin_green, cabbage_leaf, cabbage_heart, cotton_leaf, cotton_leaf_old, cotton_lint, cotton_bur, cotton_boll_green, stump_end, stump_end_rotten, wood_rotten, rudbeckia_head, rudbeckia_under, rudbeckia_leaf)\n", kind);
 		free(canvas.pixels);
 		return 1;
 	}
