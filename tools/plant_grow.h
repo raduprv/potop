@@ -246,6 +246,11 @@ typedef struct
 	// (meters; 0: none): its leaves' from their middles (a pad's, where the
 	// slit ends)
 	float stems_down;
+	// Round leaves held by their middles (peltate: a lotus's, nasturtium's):
+	// each a dish (leaf_cup: how deep) on top of its stalk (petiole, as long
+	// as that at the leaf size, give or take; petiole_rise its way up), a
+	// quarter of them lying flat on the water instead
+	int leaf_peltate;
 	// Runners: stems along the ground out of its foot, forking, leaves (or
 	// sprigs: a picture of a leafy twig) up along them (creeping plants:
 	// lingonberry, creeping juniper, ivy, thyme)

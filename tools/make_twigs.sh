@@ -87,3 +87,7 @@ tools/potop_twig --width 128 cattail_male plant_plans/twigs/cattail_male.png
 tools/potop_twig --width 512 water_lily_flower plant_plans/twigs/water_lily_flower.png
 tools/potop_twig --width 512 water_lily_under plant_plans/twigs/water_lily_flower_under.png
 tools/potop_twig --width 512 water_lily_pad plant_plans/twigs/water_lily_pad.png
+# A sacred lotus's flower (from above, from below beside it) and its leaf
+tools/potop_twig --width 512 lotus_flower plant_plans/twigs/lotus_flower.png
+tools/potop_twig --width 512 lotus_under plant_plans/twigs/lotus_flower_under.png
+tools/potop_twig --width 512 lotus_leaf plant_plans/twigs/lotus_leaf.png

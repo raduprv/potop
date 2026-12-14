@@ -2360,6 +2360,10 @@ typedef struct
 	plant_log_t log;
 	bool stump_wood;                    // the stump's wood inside: the branches' material with its own textures (else the second fruit picture)
 	float wood_meters;
+	// A water plant's rhizome on the bottom (herb stems_down), its ends:
+	// its stems meet it along it
+	vec3 rhizome_from;
+	vec3 rhizome_to;
 	cell_place_t mushroom_place;
 	float mushroom_crop[4];             // what of its texture went in the atlas: x, y, width, height (0..1 of it)
 } plant_t;
@@ -5714,6 +5718,7 @@ static const struct { const char *name; size_t offset; bool whole; } herb_fields
 	{ "petiole_thickness", offsetof(plant_herb_t, petiole_thickness), false },
 	{ "clumps", offsetof(plant_herb_t, clumps), true },
 	{ "stems_down", offsetof(plant_herb_t, stems_down), false },
+	{ "leaf_peltate", offsetof(plant_herb_t, leaf_peltate), true },
 	{ "clump_spread", offsetof(plant_herb_t, clump_spread), false },
 	{ "runners", offsetof(plant_herb_t, runners), true },
 	{ "runner_length", offsetof(plant_herb_t, runner_length), false },
@@ -5863,14 +5868,15 @@ static vec3 herb_leaf_across(const plant_herb_t *herb, vec3 heading, vec3 across
 	return roll != 0.0f ? normalized(rotated(across, heading, roll)) : across;
 }
 
-// A water plant's stem (herb stems_down): from top down to its rhizome,
-// near the plant's middle that far under it: hanging straight down from
+// A water plant's stem (herb stems_down): from top down to its rhizome
+// (somewhere along it, mostly towards its growing tip): hanging straight down from
 // top at first, drifting over to the rhizome lower down, a slow wave
 // along it
 static void add_water_stem(plant_t *plant, vec3 top, float depth, float radius)
 {
 	branch_t stem;
-	vec3 rhizome = v3(random_between(-0.08f, 0.08f), -depth * random_between(0.9f, 1.0f), random_between(-0.08f, 0.08f));
+	float on_rhizome = random_between(0.15f, 1.0f);
+	vec3 rhizome = add(add(scale(plant->rhizome_from, 1.0f - on_rhizome), scale(plant->rhizome_to, on_rhizome)), v3(0.0f, 0.01f, 0.0f));
 	float phase = random_between(0.0f, 2.0f * PI_F);
 	vec3 wave = v3(cosf(phase), 0.0f, sinf(phase));
 	const int count = 10;
@@ -5898,6 +5904,91 @@ static void add_water_stem(plant_t *plant, vec3 top, float depth, float radius)
 	add_tube(plant, &stem, 5, radius, MATERIAL_BARK);
 }
 
+#define PELTATE_SEGMENTS 16
+
+static void place_round(const cell_place_t *place, float x, float y, float *u_out, float *v_out);
+
+// A round leaf held by its middle (herb leaf_peltate): from its foot near
+// the plant's (its stem down to the rhizome from there, stems_down), up its
+// stalk, the leaf a shallow dish on top facing up (tipped out a little);
+// or (a quarter of them) lying flat on the water by the foot
+static void herb_peltate_leaf(plant_t *plant, const plant_herb_t *herb, vec3 out, float size)
+{
+	const cell_place_t *place = &plant->leaves[random_index(plant->leaf_count)];
+	vec3 foot = v3(random_between(-0.04f, 0.04f), 0.0f, random_between(-0.04f, 0.04f));
+	bool floating = random_unit() < 0.25f;
+	float radius = size * 0.5f;
+	float depth = fminf(fmaxf(herb->leaf_cup, 0.0f), 1.0f) * radius * 0.45f;
+	float cover = 1.0f / cosf(PI_F / (float)PELTATE_SEGMENTS);
+	vec3 top;
+	vec3 axis;
+	vec3 first;
+	vec3 second;
+	uint32_t centre;
+	uint32_t middle[PELTATE_SEGMENTS + 1];
+	uint32_t rim[PELTATE_SEGMENTS + 1];
+
+	if (herb->stems_down > 0.0f)
+	{
+		add_water_stem(plant, foot, herb->stems_down, 0.004f * size / fmaxf(plant->leaf_size, 0.001f) + 0.002f);
+	}
+	if (floating)
+	{
+		// (out on the water, its middle a leaf's width or so off the foot)
+		top = add(foot, add(scale(out, radius * random_between(0.8f, 1.6f)), v3(0.0f, 0.01f, 0.0f)));
+		axis = v3(0.0f, 1.0f, 0.0f);
+		depth *= 0.15f;
+	}
+	else
+	{
+		float rise = fminf(fmaxf((herb->petiole_rise > 0.0f ? herb->petiole_rise : 75.0f) + random_between(-10.0f, 10.0f), 20.0f), 89.0f) * PI_F / 180.0f;
+		vec3 direction = normalized(add(scale(out, cosf(rise)), v3(0.0f, sinf(rise), 0.0f)));
+		float length = fmaxf(herb->petiole, 0.05f) * size / fmaxf(plant->leaf_size, 0.001f) * random_between(0.45f, 1.0f);
+		float stalk_radius = herb->petiole_thickness > 0.0f ? herb->petiole_thickness * size / fmaxf(plant->leaf_size, 0.001f) : 0.008f * size;
+		float tip = random_between(5.0f, 22.0f) * PI_F / 180.0f;
+
+		top = add_petiole(plant, foot, direction, length, fmaxf(0.001f, stalk_radius));
+		axis = normalized(add(scale(v3(0.0f, 1.0f, 0.0f), cosf(tip)), scale(out, sinf(tip))));
+	}
+	first = normalized(cross(axis, fabsf(axis.x) < 0.9f ? v3(1.0f, 0.0f, 0.0f) : v3(0.0f, 0.0f, 1.0f)));
+	second = cross(axis, first);
+	plant->mesh.plant_along = 0.0f;
+	plant->mesh.plant_random = hash_unit((uint32_t)plant->mesh.vertex_count * 2654435761u + 23u);
+	plant->mesh.plant_extra = 0.0f;
+	{
+		float u;
+		float v;
+
+		place_round(place, 0.0f, 0.0f, &u, &v);
+		centre = add_vertex(&plant->mesh, top, axis, first, second, u, v);
+	}
+	for (int k = 0; k <= PELTATE_SEGMENTS; k++)
+	{
+		float angle = 2.0f * PI_F * (float)k / (float)PELTATE_SEGMENTS;
+		vec3 way = add(scale(first, cosf(angle)), scale(second, sinf(angle)));
+		// (its rim a little wavy: up and down round it)
+		float wave = depth * 0.25f * sinf(angle * 5.0f + (float)plant->mesh.vertex_count);
+		float slope = 2.0f * depth / fmaxf(radius, 0.001f);
+		float u;
+		float v;
+
+		plant->mesh.plant_along = 0.5f;
+		place_round(place, cosf(angle) * 0.5f, sinf(angle) * 0.5f, &u, &v);
+		middle[k] = add_vertex(&plant->mesh, add(top, add(scale(way, radius * 0.5f), scale(axis, depth * 0.25f))),
+			normalized(add(axis, scale(way, -slope * 0.5f))), first, second, u, v);
+		plant->mesh.plant_along = 1.0f;
+		place_round(place, cosf(angle) * cover, sinf(angle) * cover, &u, &v);
+		rim[k] = add_vertex(&plant->mesh, add(top, add(scale(way, radius * cover), scale(axis, depth + wave))),
+			normalized(add(axis, scale(way, -slope))), first, second, u, v);
+	}
+	for (int k = 0; k < PELTATE_SEGMENTS; k++)
+	{
+		add_triangle(&plant->mesh, MATERIAL_FOLIAGE, centre, middle[k], middle[k + 1]);
+		add_triangle(&plant->mesh, MATERIAL_FOLIAGE, middle[k], rim[k], rim[k + 1]);
+		add_triangle(&plant->mesh, MATERIAL_FOLIAGE, middle[k], rim[k + 1], middle[k + 1]);
+	}
+}
+
 // A leaf round the foot: up its stalk, then out along a bent strip
 static void herb_leaf(plant_t *plant, const plant_herb_t *herb, float azimuth, float outer)
 {
@@ -5916,6 +6007,11 @@ static void herb_leaf(plant_t *plant, const plant_herb_t *herb, float azimuth, f
 	bool cupped = herb->leaf_cup > 0.0f || herb->leaf_ruffle > 0.0f;
 	int count = cupped ? 9 : 6;
 
+	if (herb->leaf_peltate)
+	{
+		herb_peltate_leaf(plant, herb, out, size);
+		return;
+	}
 	// (round a head: out of its foot, under it, cupping it)
 	if (herb->ball > 0.0f)
 	{
@@ -6505,6 +6601,21 @@ static void grow_herb_once(plant_t *plant)
 	int stalk_maximum = herb->stalks_maximum < stalk_minimum ? stalk_minimum : herb->stalks_maximum;
 	int stalks = stalk_minimum + random_index(stalk_maximum - stalk_minimum + 1);
 
+	// A water plant's rhizome first: a thick crooked root along the bottom,
+	// under the plant's middle, its stems all from it
+	if (herb->stems_down > 0.0f)
+	{
+		float heading = random_between(0.0f, 2.0f * PI_F);
+		float length = 0.3f * random_between(0.8f, 1.2f);
+		vec3 way = v3(cosf(heading), 0.0f, sinf(heading));
+		branch_t rhizome;
+
+		plant->rhizome_from = v3(-way.x * length * 0.6f, -herb->stems_down, -way.z * length * 0.6f);
+		plant->rhizome_to = v3(way.x * length * 0.4f, -herb->stems_down + 0.02f, way.z * length * 0.4f);
+		trace_branch(&rhizome, plant->rhizome_from, normalized(sub(plant->rhizome_to, plant->rhizome_from)), length, 0.022f, 0.3f, 0.2f, 0.9f, length / 6.0f);
+		plant->rhizome_to = rhizome.points[rhizome.count - 1];
+		add_tube(plant, &rhizome, 7, 0.022f, MATERIAL_BARK);
+	}
 	for (int i = 0; i < count && plant->leaf_count > 0; i++)
 	{
 		float azimuth = (float)i * 2.0f * PI_F / (float)count + random_between(-0.25f, 0.25f);
