@@ -66,3 +66,7 @@ tools/potop_twig --width 256 yarrow_leaf plant_plans/twigs/yarrow_leaf.png
 tools/potop_twig --width 512 valerian_head plant_plans/twigs/valerian_head.png
 tools/potop_twig --width 512 valerian_under plant_plans/twigs/valerian_head_under.png
 tools/potop_twig --width 384 valerian_leaf plant_plans/twigs/valerian_leaf.png
+# A henbane's flower (from above, from below beside it) and its leaf
+tools/potop_twig --width 512 henbane_flower plant_plans/twigs/henbane_flower.png
+tools/potop_twig --width 512 henbane_under plant_plans/twigs/henbane_flower_under.png
+tools/potop_twig --width 384 henbane_leaf plant_plans/twigs/henbane_leaf.png

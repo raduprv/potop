@@ -45,6 +45,11 @@
 //   valerian_head, valerian_under, valerian_leaf  a valerian's: as the
 //            yarrow's, its flowers pale pink, its clusters looser; its leaf
 //            pinnate (pairs of narrow toothed leaflets, one at its tip)
+//   henbane_flower, henbane_under, henbane_leaf  a henbane's flower from
+//            above (five round lobes, cream netted with purple veins, a
+//            dark purple throat), from below (save it as NAME_under.png: the
+//            corolla's pale back, the green hairy calyx), its leaf (coarse
+//            pointed lobes, gray-green, hairy)
 //
 // It is drawn three times as big and averaged down (the edges smooth), then
 // the color spread out under the clear background (no dark halos when the
