@@ -75,3 +75,7 @@ tools/potop_twig --width 512 belladonna_flower plant_plans/twigs/belladonna_flow
 tools/potop_twig --width 512 belladonna_under plant_plans/twigs/belladonna_flower_under.png
 tools/potop_twig --width 384 belladonna_leaf plant_plans/twigs/belladonna_leaf.png
 tools/potop_twig --width 256 belladonna_berry plant_plans/twigs/belladonna_berry.png
+# A mullein's flower (from above, from below beside it) and its leaf
+tools/potop_twig --width 512 mullein_flower plant_plans/twigs/mullein_flower.png
+tools/potop_twig --width 512 mullein_under plant_plans/twigs/mullein_flower_under.png
+tools/potop_twig --width 384 mullein_leaf plant_plans/twigs/mullein_leaf.png

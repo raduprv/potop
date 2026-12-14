@@ -56,6 +56,11 @@
 //            NAME_under.png: the purple back, a big green five-lobed calyx),
 //            its leaf (oval, whole, pointed) and its berry's skin (glossy
 //            black, the green star of sepals at its top)
+//   mullein_flower, mullein_under, mullein_leaf  a mullein's flower from
+//            above (five round lemon-yellow petals, the woolly stamens, the
+//            orange anthers), from below (save it as NAME_under.png: the
+//            petals' paler backs, the small woolly calyx), its leaf (big,
+//            oblong, scalloped, gray-green felt, a broad pale midrib)
 //
 // It is drawn three times as big and averaged down (the edges smooth), then
 // the color spread out under the clear background (no dark halos when the
@@ -4465,6 +4470,254 @@ static void draw_henbane(canvas_t *canvas, random_t *random, int part, bool bell
 	}
 }
 
+// --- Mullein ----------------------------------------------------------------------------
+
+// A mullein (Verbascum thapsus): part 0 its flower from above, 1 from below,
+// 2 a leaf. Its flower: flat, five broad round petals (the lower three a
+// little bigger), a clear lemon yellow, a little deeper in its middle; its
+// five stamens there, the upper three furred with white-yellow wool, the
+// anthers orange, the green style between them. From below: the petals'
+// backs paler, a small woolly gray-green calyx of five pointed teeth. Its
+// leaf: big, oblong, a blunt point, its rim finely scalloped, gray-green
+// and thick with felt (a pale bloom over it, paler at its rim), its midrib
+// broad and pale, a net of sunk veins
+static void draw_mullein(canvas_t *canvas, random_t *random, int part)
+{
+	float s = canvas->scale;
+	float noise_x = random_range(random, 0.0f, 500.0f);
+	float noise_y = random_range(random, 0.0f, 500.0f);
+
+	if (part == 2)
+	{
+		float tall = canvas->tall;
+		float foot_y = tall - 0.02f;
+		float tip_y = 0.03f;
+		float length = foot_y - tip_y;
+		float half_width = random_range(random, 0.42f, 0.47f);
+		float widest = random_range(random, 0.4f, 0.5f);
+		int scallops = 22 + (int)(random_float(random) * 8.0f);
+		const float blade[3] = { 0.33f, 0.44f, 0.26f };
+		const float felt[3] = { 0.68f, 0.72f, 0.62f };
+		const float vein_color[3] = { 0.62f, 0.67f, 0.52f };
+
+		for (int y = 0; y < canvas->height; y++)
+		{
+			for (int x = 0; x < canvas->width; x++)
+			{
+				float *pixel = &canvas->pixels[((size_t)y * (size_t)canvas->width + (size_t)x) * 4];
+				float px = ((float)x + 0.5f) / s;
+				float py = ((float)y + 0.5f) / s;
+				float t = (foot_y - py) / length;
+				float side = px - 0.5f;
+				float width;
+				float across;
+				float coverage;
+				float color[3];
+
+				if (t < 0.0f || t > 1.0f)
+				{
+					continue;
+				}
+				// (oblong: narrowing slowly to its foot, a winged stalk; its
+				// widest at widest, a blunt point)
+				if (t < widest)
+				{
+					float a = t / widest;
+
+					width = half_width * (0.08f + 0.92f * powf(sinf(0.5f * PI_F * a), 0.8f));
+				}
+				else
+				{
+					float a = (t - widest) / (1.0f - widest);
+
+					width = half_width * powf(fmaxf(1.0f - a * a, 0.0f), 0.62f);
+				}
+				// (scalloped: shallow round bays along its rim)
+				{
+					float phase = t * (float)scallops + (side > 0.0f ? 0.37f : 0.0f);
+					float bay = phase - floorf(phase);
+
+					width *= 1.0f - 0.035f * (1.0f - sqrtf(fmaxf(1.0f - powf(2.0f * bay - 1.0f, 2.0f), 0.0f))) * smooth_step(0.08f, 0.2f, t);
+				}
+				across = side / fmaxf(width, 1e-5f);
+				coverage = clampf((width - fabsf(side)) * s + 0.5f, 0.0f, 1.0f);
+				if (coverage <= 0.0f)
+				{
+					continue;
+				}
+				{
+					// The veins: the broad midrib, side veins curving up to the
+					// tip, a net between them, all sunk into the felt
+					float midrib = 1.0f - smooth_step(0.025f, 0.07f, fabsf(across));
+					float rise = (t - powf(fabsf(across), 1.3f) * 0.22f) * 9.0f;
+					float side_vein = (1.0f - smooth_step(0.0f, 0.07f, fabsf(rise - roundf(rise)))) * smooth_step(0.06f, 0.16f, fabsf(across))
+						* (1.0f - smooth_step(0.75f, 0.95f, fabsf(across)));
+					float net = (1.0f - smooth_step(0.0f, 0.1f, fabsf(fractal_noise(noise_x + px * 22.0f, noise_y + py * 22.0f, 3) - 0.5f) * 4.0f)) * 0.3f;
+					float wool = value_noise(noise_x + px * 700.0f, noise_y + py * 700.0f);
+					float mottle = fractal_noise(noise_x + px * 18.0f, noise_y + py * 18.0f, 3);
+					// (the felt thicker towards its rim, lifting off it)
+					float bloom = 0.32f + 0.15f * mottle + 0.25f * smooth_step(0.75f, 1.0f, fabsf(across)) + 0.12f * (wool - 0.5f);
+
+					for (int k = 0; k < 3; k++)
+					{
+						float c = blade[k] * (0.85f + 0.3f * mottle);
+
+						c = mixf(c, felt[k], clampf(bloom, 0.0f, 1.0f));
+						// (the side veins sunk: a pale line in a darker groove)
+						c *= 1.0f - 0.2f * side_vein - 0.12f * net;
+						c = mixf(c, vein_color[k], fmaxf(midrib * 0.85f, side_vein * 0.35f));
+						color[k] = c;
+					}
+				}
+				for (int k = 0; k < 3; k++)
+				{
+					pixel[k] = color[k] * coverage + pixel[k] * (1.0f - coverage);
+				}
+				pixel[3] = coverage + pixel[3] * (1.0f - coverage);
+			}
+		}
+		return;
+	}
+	{
+		const float radius = 0.47f;
+		// (the flower's upper side, its three woolly stamens, towards the
+		// picture's top)
+		float turn = -0.5f * PI_F + random_range(random, -0.15f, 0.15f);
+		const float yellow[3] = { 0.98f, 0.84f, 0.18f };
+		const float deep[3] = { 0.96f, 0.70f, 0.10f };
+		const float back[3] = { 0.92f, 0.84f, 0.42f };
+		const float calyx[3] = { 0.48f, 0.54f, 0.38f };
+		const float wool[3] = { 0.98f, 0.95f, 0.78f };
+		const float anther[3] = { 0.92f, 0.45f, 0.08f };
+		const float style[3] = { 0.40f, 0.55f, 0.18f };
+		float petal_size[5];
+
+		for (int n = 0; n < 5; n++)
+		{
+			// (petal 0 at the top; the lower three, 2, 3 and 1/4 between,
+			// bigger)
+			float low = 0.5f - 0.5f * cosf(2.0f * PI_F * (float)n / 5.0f);
+
+			petal_size[n] = (0.86f + 0.14f * low) * random_range(random, 0.96f, 1.03f);
+		}
+		for (int y = 0; y < canvas->height; y++)
+		{
+			for (int x = 0; x < canvas->width; x++)
+			{
+				float *pixel = &canvas->pixels[((size_t)y * (size_t)canvas->width + (size_t)x) * 4];
+				float dx = ((float)x + 0.5f) / s - 0.5f;
+				float dy = ((float)y + 0.5f) / s - 0.5f;
+				float r = sqrtf(dx * dx + dy * dy);
+				float angle = atan2f(dy, dx) - turn;
+				float sector = angle * 5.0f / (2.0f * PI_F);
+				int petal = ((int)floorf(sector + 0.5f) % 5 + 5) % 5;
+				float in_petal = sector - roundf(sector);
+				// (each petal round: its edge out far across its middle,
+				// sharp narrow bays where two overlap)
+				float lobe = cosf(in_petal * PI_F);
+				float edge = radius * petal_size[petal] * (0.66f + 0.34f * powf(fmaxf(lobe, 0.0f), 0.3f))
+					* (1.0f + 0.025f * (value_noise(noise_x + angle * 4.0f, noise_y) - 0.5f));
+				float coverage = clampf((edge - r) * s + 0.5f, 0.0f, 1.0f);
+				float out = r / radius;
+				float color[3];
+
+				if (coverage <= 0.0f)
+				{
+					continue;
+				}
+				{
+					// Fine veins out along each petal, faint
+					float wobble = (fractal_noise(noise_x + dx * 9.0f, noise_y + dy * 9.0f, 3) - 0.5f) * 0.12f;
+					float veins = (1.0f - smooth_step(0.1f, 0.5f, fabsf(sinf((angle + wobble) * 30.0f)))) * smooth_step(0.15f, 0.4f, out) * 0.12f;
+					// (the line between two overlapping petals, a little
+					// shadow)
+					float seam = (1.0f - smooth_step(0.0f, 0.05f, fabsf(in_petal) > 0.45f ? 0.5f - fabsf(in_petal) : 1.0f)) * smooth_step(0.2f, 0.4f, out) * 0.25f;
+					float grain = value_noise(noise_x + dx * 90.0f, noise_y + dy * 90.0f);
+
+					for (int k = 0; k < 3; k++)
+					{
+						float c;
+
+						if (part == 0)
+						{
+							c = mixf(deep[k], yellow[k], smooth_step(0.1f, 0.45f, out));
+							c *= 0.95f + 0.08f * grain;
+							c *= 1.0f - veins - seam;
+							c *= 1.0f - 0.08f * smooth_step(0.85f, 1.0f, out / (edge / radius));
+						}
+						else
+						{
+							c = back[k] * (0.92f + 0.08f * grain) * (1.0f - 0.6f * veins - 0.5f * seam);
+						}
+						color[k] = c;
+					}
+				}
+				if (part == 0)
+				{
+					// The style in the middle, a green stub
+					float style_coverage = clampf((radius * 0.035f - r) * s + 0.5f, 0.0f, 1.0f);
+
+					// The stamens: three short ones up, furred, two longer
+					// ones down, bare; an orange anther at each one's end
+					for (int n = 0; n < 5; n++)
+					{
+						bool woolly = n == 0 || n == 1 || n == 4;
+						float a = turn + 2.0f * PI_F * (float)n / 5.0f + (n == 2 ? 0.25f : (n == 3 ? -0.25f : 0.0f));
+						float reach = radius * (woolly ? 0.2f : 0.28f);
+						float ax = cosf(a);
+						float ay = sinf(a);
+						// (along the filament from the middle, how far)
+						float u = dx * ax + dy * ay;
+						float v = -dx * ay + dy * ax;
+						float on_filament = u > radius * 0.03f && u < reach ? 1.0f : 0.0f;
+						float filament_width = woolly ? radius * (0.07f + 0.03f * value_noise(noise_x + u * 400.0f, noise_y + (float)n * 7.0f)) : radius * 0.012f;
+						float filament = on_filament * clampf((filament_width - fabsf(v)) * s + 0.5f, 0.0f, 1.0f);
+						float hx = dx - ax * reach;
+						float hy = dy - ay * reach;
+						float anther_coverage = clampf((radius * 0.045f - sqrtf(hx * hx * 0.6f + hy * hy * 0.6f + 0.0f)) * s + 0.5f, 0.0f, 1.0f);
+
+						if (woolly)
+						{
+							// (the wool: fine, fluffy, broken)
+							filament *= 0.55f + 0.45f * smooth_step(0.3f, 0.7f, value_noise(noise_x + dx * 900.0f, noise_y + dy * 900.0f));
+						}
+						for (int k = 0; k < 3; k++)
+						{
+							color[k] = mixf(color[k], woolly ? wool[k] : style[k] * 1.6f, filament * 0.9f);
+							color[k] = mixf(color[k], anther[k] * (0.85f + 0.2f * value_noise(noise_x + dx * 300.0f, noise_y + dy * 300.0f)), anther_coverage);
+						}
+					}
+					for (int k = 0; k < 3; k++)
+					{
+						color[k] = mixf(color[k], style[k], style_coverage);
+					}
+				}
+				else
+				{
+					// The calyx: small, woolly, gray-green, five pointed teeth
+					float tooth = fabsf(cosf(2.5f * (angle + 0.63f)));
+					float calyx_edge = radius * (0.17f + 0.13f * powf(tooth, 4.0f));
+					float calyx_coverage = clampf((calyx_edge - r) * s + 0.5f, 0.0f, 1.0f);
+					float hairs = smooth_step(0.55f, 0.85f, value_noise(noise_x + dx * 600.0f, noise_y + dy * 600.0f));
+
+					for (int k = 0; k < 3; k++)
+					{
+						float g = calyx[k] * (0.85f + 0.3f * out / 0.3f);
+
+						g = mixf(g, 0.78f, hairs * 0.4f);
+						color[k] = mixf(color[k], g, calyx_coverage);
+					}
+				}
+				for (int k = 0; k < 3; k++)
+				{
+					pixel[k] = color[k] * coverage + pixel[k] * (1.0f - coverage);
+				}
+				pixel[3] = coverage + pixel[3] * (1.0f - coverage);
+			}
+		}
+	}
+}
+
 // --- Ferns ------------------------------------------------------------------------------
 
 // A leaf's color and how it is marked
@@ -6930,12 +7183,12 @@ int main(int argument_count, char **arguments)
 	}
 	if (kind == NULL || path == NULL || width < 16 || width > 4096)
 	{
-		fprintf(stderr, "Usage: potop_twig [--width W] [--seed N] pine|pine_brush|pine_rosette|pine_needles|spruce|juniper|juniper_spread|juniper_awl|bald_cypress|thuja|cranberry|cranberry_leaves|blueberry_leaves|berry_skin|blueberry_skin|fern|fern_lobed|corn_leaf|corn_cob|corn_ear|corn_tassel|tomato_leaf|tomato_skin|tomato_skin_orange|tomato_skin_green|cabbage_leaf|cabbage_heart|cotton_leaf|cotton_leaf_old|cotton_lint|cotton_bur|cotton_boll_green|stump_end|stump_end_rotten|wood_rotten|rudbeckia_head|rudbeckia_under|rudbeckia_leaf|yarrow_head|yarrow_under|yarrow_leaf|valerian_head|valerian_under|valerian_leaf|henbane_flower|henbane_under|henbane_leaf|belladonna_flower|belladonna_under|belladonna_leaf|belladonna_berry OUT.png\n");
+		fprintf(stderr, "Usage: potop_twig [--width W] [--seed N] pine|pine_brush|pine_rosette|pine_needles|spruce|juniper|juniper_spread|juniper_awl|bald_cypress|thuja|cranberry|cranberry_leaves|blueberry_leaves|berry_skin|blueberry_skin|fern|fern_lobed|corn_leaf|corn_cob|corn_ear|corn_tassel|tomato_leaf|tomato_skin|tomato_skin_orange|tomato_skin_green|cabbage_leaf|cabbage_heart|cotton_leaf|cotton_leaf_old|cotton_lint|cotton_bur|cotton_boll_green|stump_end|stump_end_rotten|wood_rotten|rudbeckia_head|rudbeckia_under|rudbeckia_leaf|yarrow_head|yarrow_under|yarrow_leaf|valerian_head|valerian_under|valerian_leaf|henbane_flower|henbane_under|henbane_leaf|belladonna_flower|belladonna_under|belladonna_leaf|belladonna_berry|mullein_flower|mullein_under|mullein_leaf OUT.png\n");
 		return 1;
 	}
 	// (as tall as the kind's twig is: the pine's branch tip square,
 	// the juniper's twig twice as tall as wide)
-	canvas.tall = strcmp(kind, "belladonna_berry") == 0 ? 0.5f : strcmp(kind, "belladonna_leaf") == 0 ? 2.0f : strncmp(kind, "belladonna", 10) == 0 ? 1.0f
+	canvas.tall = strcmp(kind, "mullein_leaf") == 0 ? 2.2f : strncmp(kind, "mullein", 7) == 0 ? 1.0f : strcmp(kind, "belladonna_berry") == 0 ? 0.5f : strcmp(kind, "belladonna_leaf") == 0 ? 2.0f : strncmp(kind, "belladonna", 10) == 0 ? 1.0f
 		: strcmp(kind, "henbane_leaf") == 0 ? 1.8f : strncmp(kind, "henbane", 7) == 0 ? 1.0f : strcmp(kind, "valerian_leaf") == 0 ? 2.0f : strncmp(kind, "valerian", 8) == 0 ? 1.0f : strcmp(kind, "yarrow_leaf") == 0 ? 3.5f : strncmp(kind, "yarrow", 6) == 0 ? 1.0f : strcmp(kind, "rudbeckia_leaf") == 0 ? 2.2f : strncmp(kind, "rudbeckia", 9) == 0 ? 1.0f : strncmp(kind, "stump_end", 9) == 0 || strcmp(kind, "wood_rotten") == 0 || strncmp(kind, "cotton_leaf", 11) == 0 || strcmp(kind, "cotton_lint") == 0 || strcmp(kind, "cotton_bur") == 0 ? 1.0f : strcmp(kind, "cotton_boll_green") == 0 ? 0.5f : strncmp(kind, "cabbage_", 8) == 0 ? 1.25f : strcmp(kind, "corn_leaf") == 0 ? 6.0f : strcmp(kind, "corn_cob") == 0 || strcmp(kind, "corn_ear") == 0 ? 3.0f : strcmp(kind, "corn_tassel") == 0 ? 1.5f : strcmp(kind, "tomato_leaf") == 0 ? 1.6f : strcmp(kind, "pine") == 0 ? 1.75f : (strcmp(kind, "pine_needles") == 0 ? 4.5f : (strcmp(kind, "berry_skin") == 0 || strcmp(kind, "blueberry_skin") == 0 || strncmp(kind, "tomato_skin", 11) == 0 ? 0.5f : 2.0f));
 	canvas.width = width * SUPERSAMPLE;
 	canvas.height = (int)lroundf((float)width * canvas.tall) * SUPERSAMPLE;
@@ -7063,6 +7316,10 @@ int main(int argument_count, char **arguments)
 	{
 		draw_henbane(&canvas, &random, strcmp(kind, "belladonna_flower") == 0 ? 0 : (strcmp(kind, "belladonna_under") == 0 ? 1 : 2), true);
 	}
+	else if (strcmp(kind, "mullein_flower") == 0 || strcmp(kind, "mullein_under") == 0 || strcmp(kind, "mullein_leaf") == 0)
+	{
+		draw_mullein(&canvas, &random, strcmp(kind, "mullein_flower") == 0 ? 0 : (strcmp(kind, "mullein_under") == 0 ? 1 : 2));
+	}
 	else if (strcmp(kind, "belladonna_berry") == 0)
 	{
 		draw_tomato_skin(&canvas, &random, -1.0f);
@@ -7077,7 +7334,7 @@ int main(int argument_count, char **arguments)
 	}
 	else
 	{
-		fprintf(stderr, "potop_twig: no kind '%s' (pine, pine_brush, pine_rosette, pine_needles, spruce, juniper, juniper_spread, juniper_awl, bald_cypress, thuja, cranberry, cranberry_leaves, blueberry_leaves, berry_skin, blueberry_skin, fern, fern_lobed, corn_leaf, corn_cob, corn_ear, corn_tassel, tomato_leaf, tomato_skin, tomato_skin_orange, tomato_skin_green, cabbage_leaf, cabbage_heart, cotton_leaf, cotton_leaf_old, cotton_lint, cotton_bur, cotton_boll_green, stump_end, stump_end_rotten, wood_rotten, rudbeckia_head, rudbeckia_under, rudbeckia_leaf, yarrow_head, yarrow_under, yarrow_leaf, valerian_head, valerian_under, valerian_leaf, henbane_flower, henbane_under, henbane_leaf, belladonna_flower, belladonna_under, belladonna_leaf, belladonna_berry)\n", kind);
+		fprintf(stderr, "potop_twig: no kind '%s' (pine, pine_brush, pine_rosette, pine_needles, spruce, juniper, juniper_spread, juniper_awl, bald_cypress, thuja, cranberry, cranberry_leaves, blueberry_leaves, berry_skin, blueberry_skin, fern, fern_lobed, corn_leaf, corn_cob, corn_ear, corn_tassel, tomato_leaf, tomato_skin, tomato_skin_orange, tomato_skin_green, cabbage_leaf, cabbage_heart, cotton_leaf, cotton_leaf_old, cotton_lint, cotton_bur, cotton_boll_green, stump_end, stump_end_rotten, wood_rotten, rudbeckia_head, rudbeckia_under, rudbeckia_leaf, yarrow_head, yarrow_under, yarrow_leaf, valerian_head, valerian_under, valerian_leaf, henbane_flower, henbane_under, henbane_leaf, belladonna_flower, belladonna_under, belladonna_leaf, belladonna_berry, mullein_flower, mullein_under, mullein_leaf)\n", kind);
 		free(canvas.pixels);
 		return 1;
 	}

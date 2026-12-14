@@ -6674,6 +6674,30 @@ static void grow_herb(plant_t *plant)
 			{
 				add_head(plant, at, size);
 			}
+			else if (disc_head)
+			{
+				// A disc (or a bell) on the stalk as it grew, round it in a
+				// spiral (each the golden angle on from the one over it),
+				// facing out from it, head_lean degrees from its way (0: 60)
+				// (between the stalk's points: as many heads as it has points
+				// or more)
+				float along_stalk = fminf(fmaxf(t, 0.0f), 1.0f) * (float)(stalk.count - 1);
+				int point = (int)fminf(floorf(along_stalk), (float)(stalk.count > 1 ? stalk.count - 2 : 0));
+				int next = stalk.count > 1 ? point + 1 : point;
+				float between = fminf(fmaxf(along_stalk - (float)point, 0.0f), 1.0f);
+				vec3 on_stalk = add(scale(stalk.points[point], 1.0f - between), scale(stalk.points[next], between));
+				vec3 way = normalized(add(scale(stalk.directions[point], 1.0f - between), scale(stalk.directions[next], between)));
+				float azimuth = stalk_random * 37.0f + 2.39996f * (float)h + random_between(-0.25f, 0.25f);
+				vec3 flat_out = v3(cosf(azimuth), 0.0f, sinf(azimuth));
+				vec3 out = sub(flat_out, scale(way, dot(flat_out, way)));
+				float lean = fminf(fmaxf(herb->head_lean > 0.0f ? herb->head_lean : 60.0f, 0.0f), 120.0f) * PI_F / 180.0f * random_between(0.9f, 1.1f);
+				vec3 facing;
+
+				out = dot(out, out) > 1e-6f ? normalized(out) : v3(1.0f, 0.0f, 0.0f);
+				facing = normalized(add(scale(way, cosf(lean)), scale(out, sinf(lean))));
+				add_flower_disc(plant, herb, add(on_stalk, scale(out, fmaxf(herb->stalk_thickness, 0.0005f) * 1.2f)), size * random_between(0.85f, 1.05f),
+					random_index(plant->head_count), &facing);
+			}
 			else if (herb->head_lean > 0.0f)
 			{
 				// (on the stalk as it grew, not the line from its foot to its top)

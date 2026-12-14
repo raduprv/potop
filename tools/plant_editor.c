@@ -843,7 +843,7 @@ static void herb_section(struct nk_context *context, plant_recipe_t *recipe, int
 	nk_property_float(context, "  heads along its top (0..1)", 0.0f, &shown.head_spike, 1.0f, 0.02f, 0.01f);
 	if (shown.heads > 1)
 	{
-		nk_property_float(context, "    the lower ones lean out (degrees)", 0.0f, &shown.head_lean, 85.0f, 1.0f, 0.5f);
+		nk_property_float(context, "    the lower ones lean out (degrees)", 0.0f, &shown.head_lean, 120.0f, 1.0f, 0.5f);
 	}
 	nk_property_int(context, "  branches with a head each", 0, &shown.head_branches, 16, 1, 0.2f);
 	if (shown.head_branches > 0)
