@@ -5962,8 +5962,8 @@ static void add_flower_bell(plant_t *plant, const plant_herb_t *herb, const cell
 	float u;
 	float v;
 
+	// (it sways with the stalk it is on: its tip's, the caller's)
 	plant->mesh.plant_along = 1.0f;
-	plant->mesh.plant_random = hash_unit((uint32_t)plant->mesh.vertex_count * 2654435761u + 31u);
 	plant->mesh.plant_extra = 0.0f;
 	place_round(place, 0.0f, 0.0f, &u, &v);
 	inside_middle = add_vertex(&plant->mesh, add(top, scale(axis, depth * 0.02f)), axis, first, second, u, v);
@@ -6060,8 +6060,8 @@ static void add_flower_disc(plant_t *plant, const plant_herb_t *herb, vec3 top, 
 	uint32_t middle[HEAD_SEGMENTS + 1];
 
 	reach = depth > sphere ? PI_F - reach : reach;
+	// (it sways with the stalk it is on: its tip's, the caller's)
 	plant->mesh.plant_along = 1.0f;
-	plant->mesh.plant_random = hash_unit((uint32_t)plant->mesh.vertex_count * 2654435761u + 29u);
 	plant->mesh.plant_extra = 0.0f;
 	// The disc: its middle, a ring halfway, its rim (cut out: the petals)
 	{
@@ -6536,6 +6536,7 @@ static void grow_herb(plant_t *plant)
 			}
 			add_tube(plant, &stalk, 6, fmaxf(herb->stalk_thickness, 0.0005f), MATERIAL_BARK);
 			top = stalk.points[stalk.count - 1];
+			stalk_random = plant->mesh.plant_random;
 		}
 		else
 		{
@@ -6653,10 +6654,15 @@ static void grow_herb(plant_t *plant)
 
 			float size = plant->height * fmaxf(herb->head_size, 0.01f) * (heads > 1 ? 0.75f + 0.5f * (1.0f - t) : 1.0f);
 
-			// (the top one on the stalk's top, a disc or cards; the others round it)
+			// (the top one on the stalk's top, a disc or cards; the others round
+			// it; swaying with the stalk; a bell facing on as the stalk goes)
+			plant->mesh.plant_random = stalk_random;
 			if (h == 0 && disc_head)
 			{
-				add_flower_disc(plant, herb, at, size, random_index(plant->head_count), axis_first ? &axis : NULL);
+				vec3 on_way = normalized(stalk.directions[stalk.count - 1]);
+
+				add_flower_disc(plant, herb, at, size, random_index(plant->head_count),
+					axis_first ? &axis : (herb->head_shape == PLANT_HEAD_BELL ? &on_way : NULL));
 			}
 			else if (h == 0)
 			{
@@ -6701,10 +6707,13 @@ static void grow_herb(plant_t *plant)
 				branch_t branch;
 				vec3 tip = add_traced_stalk(plant, stalk.points[point], heading, branch_length, fmaxf(herb->stalk_thickness, 0.0005f) * 0.55f, bend, &branch);
 				float size = plant->height * fmaxf(herb->head_size, 0.01f) * random_between(0.7f, 0.9f);
+				// (a bell facing on as its branch goes, out from the stalk;
+				// a disc as the herb's heads face)
+				vec3 on_way = normalized(branch.directions[branch.count - 1]);
 
 				if (disc_head)
 				{
-					add_flower_disc(plant, herb, tip, size, random_index(plant->head_count), NULL);
+					add_flower_disc(plant, herb, tip, size, random_index(plant->head_count), herb->head_shape == PLANT_HEAD_BELL ? &on_way : NULL);
 				}
 				else
 				{
