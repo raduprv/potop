@@ -5709,6 +5709,7 @@ static const struct { const char *name; size_t offset; bool whole; } herb_fields
 	{ "heads", offsetof(plant_herb_t, heads), true },
 	{ "head_spike", offsetof(plant_herb_t, head_spike), false },
 	{ "head_lean", offsetof(plant_herb_t, head_lean), false },
+	{ "stalk_arch", offsetof(plant_herb_t, stalk_arch), false },
 	{ "head_branches", offsetof(plant_herb_t, head_branches), true },
 	{ "head_branch_from", offsetof(plant_herb_t, head_branch_from), false },
 	{ "head_branch_length", offsetof(plant_herb_t, head_branch_length), false },
@@ -6358,6 +6359,9 @@ static void grow_herb(plant_t *plant)
 
 		grow_runner(plant, herb, v3(cosf(place) * reach, 0.0f, sinf(place) * reach), azimuth, length, forks, (float)herb->runner_leaves);
 	}
+	// (the stalks arching over: their ways out spread round from here)
+	float stalks_turn = random_between(0.0f, 2.0f * PI_F);
+
 	for (int s = 0; s < stalks; s++)
 	{
 		// One out of the very middle; several a little apart round it (as
@@ -6380,20 +6384,54 @@ static void grow_herb(plant_t *plant)
 		vec3 axis = v3(0.0f, 1.0f, 0.0f);
 		vec3 top;
 		int heads = herb->heads < 1 ? 1 : herb->heads;
+		// Arching over: each its own way out round the plant (spread evenly,
+		// a little at random), leaning that way from its foot, bending
+		// further over it up the stalk
+		float arch = fminf(fmaxf(herb->stalk_arch, 0.0f), 1.0f);
+		vec3 arch_out = v3(1.0f, 0.0f, 0.0f);
+
+		if (arch > 0.0f)
+		{
+			float azimuth = stalks_turn + 2.0f * PI_F * ((float)s + random_between(-0.3f, 0.3f)) / (float)stalks;
+			float lean = fminf(fmaxf(herb->stalk_lean, 0.0f), 80.0f) * PI_F / 180.0f * random_between(0.5f, 1.0f);
+
+			arch_out = v3(cosf(azimuth), 0.0f, sinf(azimuth));
+			direction = normalized(add(v3(0.0f, cosf(lean), 0.0f), scale(arch_out, sinf(lean))));
+			base = add(base, scale(arch_out, apart));
+		}
 
 		if (axis_first)
 		{
 			axis = herb_head_axis(herb);
 		}
-		if (disc_head && herb->head_neck > 0.0f)
+		if ((disc_head && herb->head_neck > 0.0f) || arch > 0.0f)
 		{
 			// Its top part bending over into the disc's tilt (finer, to bend
 			// smoothly): each piece's heading turned further towards it
-			float neck = fminf(herb->head_neck, 0.5f);
+			float neck = disc_head ? fminf(herb->head_neck, 0.5f) : 0.0f;
 			int start;
 
-			trace_branch(&stalk, base, direction, length, fmaxf(herb->stalk_thickness, 0.0005f), 0.7f, bend, 0.4f, length / 20.0f);
-			start = (int)((float)(stalk.count - 1) * (1.0f - neck));
+			trace_branch(&stalk, base, direction, length, fmaxf(herb->stalk_thickness, 0.0005f), 0.7f, bend * (arch > 0.0f ? 0.4f : 1.0f), 0.4f, length / 20.0f);
+			// (arched: each piece turned out further, the more up it, so it
+			// curves over smoothly)
+			if (arch > 0.0f)
+			{
+				vec3 before = stalk.points[0];
+
+				for (int i = 1; i < stalk.count; i++)
+				{
+					float share = (float)i / (float)(stalk.count - 1);
+					float over = arch * 1.35f * powf(share, 1.5f);
+					vec3 grown = stalk.points[i];
+					float piece = sqrtf(dot(sub(grown, before), sub(grown, before)));
+					vec3 heading = normalized(add(scale(normalized(sub(grown, before)), cosf(over)), scale(arch_out, sinf(over))));
+
+					before = grown;
+					stalk.directions[i] = heading;
+					stalk.points[i] = add(stalk.points[i - 1], scale(heading, piece));
+				}
+			}
+			start = neck > 0.0f ? (int)((float)(stalk.count - 1) * (1.0f - neck)) : stalk.count;
 			start = start < 1 ? 1 : start;
 			{
 				vec3 before = stalk.points[start - 1];

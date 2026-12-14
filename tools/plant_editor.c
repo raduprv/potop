@@ -838,6 +838,7 @@ static void herb_section(struct nk_context *context, plant_recipe_t *recipe, int
 	{
 		nk_property_int(context, "    husk leaves round each", 0, &shown.stalk_fruit_husks, 6, 1, 0.2f);
 	}
+	nk_property_float(context, "  stalks arch over (0..1)", 0.0f, &shown.stalk_arch, 1.0f, 0.02f, 0.01f);
 	nk_property_int(context, "  heads on each", 1, &shown.heads, 40, 1, 0.2f);
 	nk_property_float(context, "  heads along its top (0..1)", 0.0f, &shown.head_spike, 1.0f, 0.02f, 0.01f);
 	if (shown.heads > 1)

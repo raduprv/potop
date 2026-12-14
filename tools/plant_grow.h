@@ -251,6 +251,7 @@ typedef struct
 	int stalks_maximum;
 	float stalk_height;                // of its height
 	float stalk_lean;                  // degrees, at random
+	float stalk_arch;                  // the stalks arching over, out away from each other, more up them (0: as they lean .. 1: their tops near level)
 	float stalk_thickness;             // meters (their radius)
 	int stalk_leaves;                  // leaves up each stalk
 	float stalk_leaves_from;           // from this much up it (0..1; 0 and 0: 0.1 to 0.6)
