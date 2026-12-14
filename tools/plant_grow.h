@@ -55,7 +55,8 @@ typedef enum
 	PLANT_FRUIT_SPINDLE,               // cones
 	PLANT_FRUIT_POD,                   // flat, bent a little
 	PLANT_FRUIT_CARD,                  // two crossed cards
-	PLANT_FRUIT_BOLL                   // cotton bolls: open ones (the first picture the lint, the second the dry valves), closed ones (the third their skin)
+	PLANT_FRUIT_BOLL,                  // cotton bolls: open ones (the first picture the lint, the second the dry valves), closed ones (the third their skin)
+	PLANT_FRUIT_ROD                    // a cylinder, its ends round (a cattail's spike)
 } plant_fruit_shape_t;
 
 // How fruit grows (PLANT_FRUIT_KINDS: as the kind's own)

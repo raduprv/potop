@@ -79,3 +79,7 @@ tools/potop_twig --width 256 belladonna_berry plant_plans/twigs/belladonna_berry
 tools/potop_twig --width 512 mullein_flower plant_plans/twigs/mullein_flower.png
 tools/potop_twig --width 512 mullein_under plant_plans/twigs/mullein_flower_under.png
 tools/potop_twig --width 384 mullein_leaf plant_plans/twigs/mullein_leaf.png
+# A cattail's leaf, its brown spike's skin and its male spike
+tools/potop_twig --width 128 cattail_leaf plant_plans/twigs/cattail_leaf.png
+tools/potop_twig --width 256 cattail_spike plant_plans/twigs/cattail_spike.png
+tools/potop_twig --width 128 cattail_male plant_plans/twigs/cattail_male.png

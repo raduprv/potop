@@ -1630,7 +1630,7 @@ static void panel(editor_t *editor)
 	// The fruit
 	if (tree && nk_tree_push_id(context, NK_TREE_TAB, "Fruit", recipe->fruit.count > 0 ? NK_MAXIMIZED : NK_MINIMIZED, 5))
 	{
-		static const char *const shapes[] = { "sphere", "spindle", "pod", "card", "boll" };
+		static const char *const shapes[] = { "sphere", "spindle", "pod", "card", "boll", "rod" };
 		static const char *const hangs[] = { "the kind's", "down", "up", "out" };
 		static const char *const zones[] = { "the kind's", "outer", "top", "all" };
 		int hang = recipe->fruit_hang + 1;
@@ -1639,7 +1639,7 @@ static void panel(editor_t *editor)
 
 		nk_layout_row_dynamic(context, ROW, 2);
 		label(context, "Shape");
-		shape = nk_combo(context, shapes, 5, shape, (int)ROW, nk_vec2(200.0f, 200.0f));
+		shape = nk_combo(context, shapes, 6, shape, (int)ROW, nk_vec2(200.0f, 200.0f));
 		recipe->fruit_shape = (plant_fruit_shape_t)shape;
 		label(context, "Hangs");
 		hang = nk_combo(context, hangs, 4, hang, (int)ROW, nk_vec2(200.0f, 200.0f));

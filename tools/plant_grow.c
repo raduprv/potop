@@ -120,6 +120,7 @@ typedef plant_fruit_shape_t fruit_shape_t;
 #define FRUIT_POD PLANT_FRUIT_POD
 #define FRUIT_CARD PLANT_FRUIT_CARD
 #define FRUIT_BOLL PLANT_FRUIT_BOLL
+#define FRUIT_ROD PLANT_FRUIT_ROD
 
 typedef enum
 {
@@ -2800,6 +2801,13 @@ static float fruit_profile(fruit_shape_t shape, float s)
 			return powf(fmaxf(sinf(PI_F * powf(s, 0.8f)), 0.0f), 0.75f);
 		case FRUIT_POD:
 			return powf(fmaxf(sinf(PI_F * s), 0.0f), 0.4f);
+		case FRUIT_ROD:
+		{
+			// As thick all along, a round cap at each end (its last 7%)
+			float from_end = fminf(s, 1.0f - s) / 0.07f;
+
+			return from_end < 1.0f ? sqrtf(fmaxf(1.0f - (1.0f - from_end) * (1.0f - from_end), 0.0f)) : 1.0f;
+		}
 		case FRUIT_SPHERE:
 		default:
 			return sqrtf(fmaxf(1.0f - middle * middle, 0.0f));
@@ -3025,8 +3033,8 @@ static void add_fruit_body(plant_t *plant, vec3 foot, vec3 axis, float length, f
 {
 	// Small things, but round: about a hundred triangles each (a berry of
 	// a few dozen looked a lumpy pentagon)
-	const int rings = plant->fruit_shape == FRUIT_SPHERE ? 7 : 8;
-	const int sides = plant->fruit_shape == FRUIT_SPHERE ? 8 : (width < 0.03f ? 5 : 6);
+	const int rings = plant->fruit_shape == FRUIT_SPHERE ? 7 : (plant->fruit_shape == FRUIT_ROD ? 12 : 8);
+	const int sides = plant->fruit_shape == FRUIT_SPHERE || plant->fruit_shape == FRUIT_ROD ? 8 : (width < 0.03f ? 5 : 6);
 	vec3 side = perpendicular(axis);
 	vec3 other = rotated(side, axis, 0.5f * PI_F);
 	float flat = plant->fruit_shape == FRUIT_POD ? 0.3f : 1.0f;
@@ -3061,8 +3069,9 @@ static void add_fruit_body(plant_t *plant, vec3 foot, vec3 axis, float length, f
 	for (int i = 0; i <= rings; i++)
 	{
 		// (a sphere's rings evenly round it, not evenly up it: as many
-		// near its poles as round its middle)
-		float s_value = plant->fruit_shape == FRUIT_SPHERE ? 0.5f - 0.5f * cosf(PI_F * (float)i / (float)rings) : (float)i / (float)rings;
+		// near its poles as round its middle; a rod's crowded to its ends,
+		// round them)
+		float s_value = plant->fruit_shape == FRUIT_SPHERE || plant->fruit_shape == FRUIT_ROD ? 0.5f - 0.5f * cosf(PI_F * (float)i / (float)rings) : (float)i / (float)rings;
 		float radius = 0.5f * width * fruit_profile(plant->fruit_shape, s_value);
 		float slope = 0.5f * width * (fruit_profile(plant->fruit_shape, fminf(s_value + 0.02f, 1.0f))
 			- fruit_profile(plant->fruit_shape, fmaxf(s_value - 0.02f, 0.0f))) / (0.04f * length);
@@ -10550,7 +10559,7 @@ void plant_pictures_remove(plant_pictures_t *pictures, int index)
 	pictures->count--;
 }
 
-static const char *const fruit_shape_names[] = { "sphere", "spindle", "pod", "card", "boll" };
+static const char *const fruit_shape_names[] = { "sphere", "spindle", "pod", "card", "boll", "rod" };
 static const char *const fruit_hang_names[] = { "down", "up", "out" };
 static const char *const fruit_zone_names[] = { "outer", "top", "all" };
 
@@ -10745,7 +10754,7 @@ bool plant_recipe_load(plant_recipe_t *recipe, const char *path)
 		else if (strcmp(key, "loose_leaves") == 0) { recipe->loose_leaves = strtof(value, NULL); }
 		else if (strcmp(key, "fruit_shape") == 0)
 		{
-			int index = name_index(fruit_shape_names, 5, value);
+			int index = name_index(fruit_shape_names, 6, value);
 
 			recipe->fruit_shape = index >= 0 ? (plant_fruit_shape_t)index : PLANT_FRUIT_SPHERE;
 		}
@@ -11027,7 +11036,7 @@ bool plant_recipe_save(const plant_recipe_t *recipe, const char *path)
 			(double)recipe->autumn_colors[1][2]);
 	}
 	fprintf(file, "\nfruit_shape = %s\nfruit_size = %g, %g\nfruit_hang = %s\nfruit_zone = %s\nfruit_stalk = %g\n",
-		fruit_shape_names[recipe->fruit_shape >= 0 && recipe->fruit_shape < 5 ? recipe->fruit_shape : 0], (double)recipe->fruit_length,
+		fruit_shape_names[recipe->fruit_shape >= 0 && recipe->fruit_shape < 6 ? recipe->fruit_shape : 0], (double)recipe->fruit_length,
 		(double)recipe->fruit_width, recipe->fruit_hang >= 0 && recipe->fruit_hang < 3 ? fruit_hang_names[recipe->fruit_hang] : "kind",
 		recipe->fruit_zone >= 0 && recipe->fruit_zone < 3 ? fruit_zone_names[recipe->fruit_zone] : "kind", (double)recipe->fruit_stalk);
 	fprintf(file, "fruit_cluster = %d, %d\nfruit_per_branch = %g\n", recipe->cluster_minimum, recipe->cluster_maximum,
@@ -11486,7 +11495,7 @@ bool plant_grow(const plant_recipe_t *recipe, const plant_atlas_t *atlas, plant_
 	plant.branch_flat = fminf(fmaxf(recipe->branch_flat, 0.0f), 1.0f);
 	plant.twig_gap = recipe->twig_gap > 0.0f ? fmaxf(recipe->twig_gap, 0.02f) : 0.0f;
 	plant.loose_leaves = fminf(fmaxf(recipe->loose_leaves, 0.0f), 100.0f);
-	plant.fruit_shape = recipe->fruit_shape >= PLANT_FRUIT_SPHERE && recipe->fruit_shape <= PLANT_FRUIT_BOLL ? recipe->fruit_shape
+	plant.fruit_shape = recipe->fruit_shape >= PLANT_FRUIT_SPHERE && recipe->fruit_shape <= PLANT_FRUIT_ROD ? recipe->fruit_shape
 		: PLANT_FRUIT_SPHERE;
 	plant.fruit_length = fminf(fmaxf(recipe->fruit_length, 0.002f), 2.0f);
 	plant.fruit_width = recipe->fruit_width > 0.0f ? fminf(fmaxf(recipe->fruit_width, 0.002f), 2.0f) : 0.0f;
