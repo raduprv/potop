@@ -3981,8 +3981,8 @@ static void paint_yarrow_floret(canvas_t *canvas, float cx, float cy, float radi
 	int bottom = (int)fminf(ceilf((cy + radius) * s), (float)canvas->height - 1.0f);
 	const float white[3] = { 0.95f, 0.94f, 0.90f };
 	const float back_white[3] = { 0.80f, 0.82f, 0.72f };
-	const float cream[3] = { 0.90f, 0.84f, 0.58f };
-	const float dots[3] = { 0.62f, 0.52f, 0.30f };
+	const float cream[3] = { 0.96f, 0.82f, 0.32f };
+	const float dots[3] = { 0.82f, 0.60f, 0.12f };
 
 	for (int y = top; y <= bottom; y++)
 	{
@@ -4007,7 +4007,7 @@ static void paint_yarrow_floret(canvas_t *canvas, float cx, float cy, float radi
 			for (int k = 0; k < 3; k++)
 			{
 				float petal = (back ? back_white[k] : white[k]) * tone * (1.0f - 0.12f * smooth_step(0.6f, 1.0f, r / edge)) * (0.94f + 0.06f * lobe);
-				float middle = 1.0f - smooth_step(0.3f, 0.42f, r);
+				float middle = 1.0f - smooth_step(0.34f, 0.47f, r);
 
 				color[k] = back ? petal : mixf(petal, cream[k] * (0.85f + 0.3f * hash_unit((int)(px * 9000.0f), (int)(py * 9000.0f))), middle);
 				color[k] = back ? color[k] : mixf(color[k], dots[k], middle * smooth_step(0.75f, 0.95f, hash_unit((int)(px * s * 0.7f), (int)(py * s * 0.7f))) * 0.6f);
