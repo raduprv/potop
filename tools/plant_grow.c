@@ -5712,6 +5712,8 @@ static const struct { const char *name; size_t offset; bool whole; } herb_fields
 	{ "petiole", offsetof(plant_herb_t, petiole), false },
 	{ "petiole_rise", offsetof(plant_herb_t, petiole_rise), false },
 	{ "petiole_thickness", offsetof(plant_herb_t, petiole_thickness), false },
+	{ "clumps", offsetof(plant_herb_t, clumps), true },
+	{ "clump_spread", offsetof(plant_herb_t, clump_spread), false },
 	{ "runners", offsetof(plant_herb_t, runners), true },
 	{ "runner_length", offsetof(plant_herb_t, runner_length), false },
 	{ "runner_forks", offsetof(plant_herb_t, runner_forks), true },
@@ -6453,7 +6455,7 @@ static void add_cabbage_head(plant_t *plant, const plant_herb_t *herb)
 	}
 }
 
-static void grow_herb(plant_t *plant)
+static void grow_herb_once(plant_t *plant)
 {
 	const plant_herb_t *herb = &plant->herb;
 	int count = herb->leaves > 2 ? herb->leaves + random_index(3) - 1 : herb->leaves;
@@ -6821,6 +6823,87 @@ static void grow_herb(plant_t *plant)
 			}
 		}
 	}
+}
+
+// A herb: once, or (herb clumps) grown again round the first one, each
+// further one smaller, moved out to its place once grown (its vertices,
+// its stalks' bones)
+static void grow_herb(plant_t *plant)
+{
+	const int clumps = plant->herb.clumps > 1 ? (plant->herb.clumps < 64 ? plant->herb.clumps : 64) : 1;
+	const float spread = plant->herb.clump_spread > 0.0f ? plant->herb.clump_spread : 0.5f;
+	const float height = plant->height;
+	const float leaf_size = plant->leaf_size;
+	float placed_x[64];
+	float placed_z[64];
+
+	for (int c = 0; c < clumps; c++)
+	{
+		size_t first_vertex = plant->mesh.vertex_count;
+		size_t first_bone = plant->mesh.bone_count;
+		float x = 0.0f;
+		float z = 0.0f;
+
+		if (c > 0)
+		{
+			// Somewhere in the patch, not on top of one already there (the
+			// farthest from them of a few tries)
+			float best = -1.0f;
+
+			for (int attempt = 0; attempt < 8; attempt++)
+			{
+				float angle = random_between(0.0f, 2.0f * PI_F);
+				float reach = spread * sqrtf(random_between(0.05f, 1.0f));
+				float try_x = cosf(angle) * reach;
+				float try_z = sinf(angle) * reach;
+				float nearest = 1e9f;
+
+				for (int other = 0; other < c; other++)
+				{
+					float dx = try_x - placed_x[other];
+					float dz = try_z - placed_z[other];
+
+					nearest = fminf(nearest, dx * dx + dz * dz);
+				}
+				if (nearest > best)
+				{
+					best = nearest;
+					x = try_x;
+					z = try_z;
+				}
+			}
+			plant->height = height * random_between(0.65f, 0.95f);
+			plant->leaf_size = leaf_size * (plant->height / height);
+		}
+		placed_x[c] = x;
+		placed_z[c] = z;
+		grow_herb_once(plant);
+		if (c == 0)
+		{
+			continue;
+		}
+		for (size_t v = first_vertex; v < plant->mesh.vertex_count; v++)
+		{
+			object_file_vertex_t *vertex = &plant->mesh.vertices[v];
+
+			vertex->position[0] += x;
+			vertex->position[2] += z;
+			plant->mesh.minimum.x = fminf(plant->mesh.minimum.x, vertex->position[0]);
+			plant->mesh.minimum.z = fminf(plant->mesh.minimum.z, vertex->position[2]);
+			plant->mesh.maximum.x = fmaxf(plant->mesh.maximum.x, vertex->position[0]);
+			plant->mesh.maximum.z = fmaxf(plant->mesh.maximum.z, vertex->position[2]);
+		}
+		for (size_t b = first_bone; b < plant->mesh.bone_count; b++)
+		{
+			for (int i = 0; i < plant->mesh.bones[b].count; i++)
+			{
+				plant->mesh.bones[b].points[i][0] += x;
+				plant->mesh.bones[b].points[i][2] += z;
+			}
+		}
+	}
+	plant->height = height;
+	plant->leaf_size = leaf_size;
 }
 
 // ---------------------------------------------------------------------------

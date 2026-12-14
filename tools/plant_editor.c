@@ -759,6 +759,11 @@ static void herb_section(struct nk_context *context, plant_recipe_t *recipe, int
 		nk_property_float(context, "  their radius (mm; 0: by the leaf)", 0.0f, &millimeters, 30.0f, 0.25f, 0.1f);
 		shown.petiole_thickness = millimeters / 1000.0f;
 	}
+	nk_property_int(context, "Clumps (a patch; 0, 1: one)", 0, &shown.clumps, 64, 1, 0.2f);
+	if (shown.clumps > 1)
+	{
+		nk_property_float(context, "  spread out (m; 0: 0.5)", 0.0f, &shown.clump_spread, 5.0f, 0.02f, 0.01f);
+	}
 	nk_property_int(context, "Runners along the ground", 0, &shown.runners, 30, 1, 0.2f);
 	if (shown.runners > 0)
 	{

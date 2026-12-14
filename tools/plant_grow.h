@@ -236,6 +236,11 @@ typedef struct
 	float petiole;                     // a stalk under each leaf (meters at the leaf size; 0: none)
 	float petiole_rise;                // its degrees up from level
 	float petiole_thickness;           // its radius at its foot (meters at the leaf size; 0: 0.008 of the leaf's size), thinner to the leaf
+	// Clumps: the whole herb grown this many times (0, 1: once), each a
+	// little smaller than the first, round it within clump_spread (a patch:
+	// cattails, reeds); its stalks' count picked for each anew
+	int clumps;
+	float clump_spread;                // meters out from the first one (0: 0.5)
 	// Runners: stems along the ground out of its foot, forking, leaves (or
 	// sprigs: a picture of a leafy twig) up along them (creeping plants:
 	// lingonberry, creeping juniper, ivy, thyme)
