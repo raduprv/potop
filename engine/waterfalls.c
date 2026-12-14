@@ -22,7 +22,7 @@ static const float SEGMENT_METERS = 2.0f;
 static const float PLAY_METERS = 250.0f;
 static const float STOP_METERS = 320.0f;
 // An active map's: looked for every this often, this far around
-static const double SEARCH_SECONDS = 3.0;
+static const double SEARCH_SECONDS = 7.0;
 static const float SEARCH_METERS = 400.0f;
 static const int MOST_STEPS_DOWN = 4000;
 

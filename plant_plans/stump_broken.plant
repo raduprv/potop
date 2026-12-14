@@ -4,13 +4,13 @@
 ; setting to the kind.
 
 kind = stump
-seed = 3
-height = 0.95
+seed = 239648
+height = 1.35
 output = data/objects/stump_broken.pobj
 atlas = 
 
-bark = data/textures/bark_dead.png | data/textures/bark_dead_normal.png | data/textures/bark_dead_arm.png
-bark_meters = 1.4
+bark = data/textures/bark_oak.png | data/textures/bark_dead_normal.png | data/textures/bark_oak_arm.png
+bark_meters = 1.1
 wood = data/textures/rotten_wood.png | data/textures/rotten_wood_normal.png | data/textures/rotten_wood_arm.png
 wood_meters = 0.5
 stalk_color = 0.32, 0.25, 0.19
@@ -82,13 +82,13 @@ stem_net = 0
 stem_bands = 0.15
 stump_sawn = 0
 stump_radius = 0.32
-stump_flare = 0.45
-stump_roots = 5
-stump_root_reach = 1.6
-stump_jagged = 0.6
-stump_hollow = 0.6
-stump_furrows = 0.9
-stump_lean = 6
+stump_flare = 0.4
+stump_roots = 0
+stump_root_reach = 3
+stump_jagged = 0.32
+stump_hollow = 0.46
+stump_furrows = 0.0499999
+stump_lean = 0
 stump_slant = 0
 stems = -1
 fork_height = -1

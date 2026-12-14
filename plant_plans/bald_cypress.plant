@@ -4,7 +4,7 @@
 ; setting to the kind.
 
 kind = bald_cypress
-seed = 1
+seed = 501766
 height = 0
 output = data/objects/bald_cypress.pobj
 atlas = 
@@ -107,3 +107,4 @@ fruit_cluster = 1, 1
 fruit_per_branch = 1
 fruit_bunch = 0
 fruit_tip = 0
+fruit_open = 0.6
