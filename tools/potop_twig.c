@@ -5118,9 +5118,9 @@ static void draw_lotus(canvas_t *canvas, random_t *random, int part)
 
 	if (part == 2)
 	{
-		const float green[3] = { 0.26f, 0.42f, 0.30f };
-		const float waxy[3] = { 0.52f, 0.64f, 0.56f };
-		const float vein_color[3] = { 0.48f, 0.60f, 0.40f };
+		const float green[3] = { 0.20f, 0.42f, 0.17f };
+		const float waxy[3] = { 0.40f, 0.58f, 0.38f };
+		const float vein_color[3] = { 0.42f, 0.60f, 0.30f };
 		const float radius = 0.48f;
 
 		for (int y = 0; y < canvas->height; y++)
@@ -5150,7 +5150,7 @@ static void draw_lotus(canvas_t *canvas, random_t *random, int part)
 						+ (1.0f - smooth_step(0.0f, 0.15f, fabsf(sinf((angle + wobble) * 40.0f)))) * smooth_step(0.7f, 0.85f, out) * 0.6f;
 					float veins = fminf(main_veins + forks * 0.7f, 1.0f) * smooth_step(0.06f, 0.14f, out) * 0.55f;
 					float mottle = fractal_noise(noise_x + dx * 8.0f, noise_y + dy * 8.0f, 4);
-					float bloom = 0.3f + 0.25f * fractal_noise(noise_x + 30.0f + dx * 3.0f, noise_y + dy * 3.0f, 3);
+					float bloom = 0.12f + 0.2f * fractal_noise(noise_x + 30.0f + dx * 3.0f, noise_y + dy * 3.0f, 3);
 					float spot = 1.0f - smooth_step(0.03f, 0.09f, r);
 					float rim = smooth_step(0.9f, 0.99f, out) * 0.4f;
 
