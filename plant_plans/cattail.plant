@@ -106,11 +106,7 @@ herb_stalk_leaves_from = 0.02
 herb_stalk_leaves_to = 0.2
 herb_stalk_leaf_size = 1
 herb_stalk_leaf_taper = 0.8
-<<<<<<< Updated upstream
-herb_stalk_leaf_rise = 75
-=======
 herb_stalk_leaf_rise = 87
->>>>>>> Stashed changes
 herb_stalk_leaf_arch = 0.15
 herb_stalk_petiole = 0
 herb_stalk_petiole_rise = 0
