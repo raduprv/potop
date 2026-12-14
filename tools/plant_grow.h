@@ -270,6 +270,10 @@ typedef struct
 	int heads;                         // on each stalk: 1 on its top; more: up its top part
 	float head_spike;                  // how much of the stalk's top they are along (0..1)
 	float head_lean;                   // the ones under the top one stand out from the stalk this many degrees (0: upright round it)
+	int head_branches;                 // branches out of the stalk's top part, each with a head of its own (a valerian's, an elder's): 0 none
+	float head_branch_from;            // they start this far up the stalk (0..1; 0: 0.8)
+	float head_branch_length;          // each this long, of the stalk's length (0: 0.2)
+	float head_branch_lean;            // each leaning out this many degrees from the stalk (0: 35)
 	// The head on top: PLANT_HEAD_CROSSED (two cards crossed), _CUP (the
 	// flower seen from above on a disc, a cup of a sphere under it with the
 	// flower seen from below: name_under.png beside its picture), _FLAT

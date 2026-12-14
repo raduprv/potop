@@ -42,6 +42,9 @@
 //            below (save it as NAME_under.png: the green stalks branching
 //            out to the clusters), its leaf (a long narrow feather cut into
 //            fine segments)
+//   valerian_head, valerian_under, valerian_leaf  a valerian's: as the
+//            yarrow's, its flowers pale pink, its clusters looser; its leaf
+//            pinnate (pairs of narrow toothed leaflets, one at its tip)
 //
 // It is drawn three times as big and averaged down (the edges smooth), then
 // the color spread out under the clear background (no dark halos when the
@@ -3972,17 +3975,18 @@ static void paint_capsule(canvas_t *canvas, float ax, float ay, float ra, float 
 // One of a yarrow's tiny flowers seen from above (or its back, from below):
 // five broad rays round, each a little notched, round a cream middle of
 // minute disc florets
-static void paint_yarrow_floret(canvas_t *canvas, float cx, float cy, float radius, float turn, float tone, bool back)
+// (pink: a valerian's, pale pink with a rosy throat)
+static void paint_yarrow_floret(canvas_t *canvas, float cx, float cy, float radius, float turn, float tone, bool back, bool pink)
 {
 	float s = canvas->scale;
 	int left = (int)fmaxf(floorf((cx - radius) * s), 0.0f);
 	int right = (int)fminf(ceilf((cx + radius) * s), (float)canvas->width - 1.0f);
 	int top = (int)fmaxf(floorf((cy - radius) * s), 0.0f);
 	int bottom = (int)fminf(ceilf((cy + radius) * s), (float)canvas->height - 1.0f);
-	const float white[3] = { 0.95f, 0.94f, 0.90f };
-	const float back_white[3] = { 0.80f, 0.82f, 0.72f };
-	const float cream[3] = { 0.96f, 0.82f, 0.32f };
-	const float dots[3] = { 0.82f, 0.60f, 0.12f };
+	const float white[3] = { pink ? 0.97f : 0.95f, pink ? 0.88f : 0.94f, pink ? 0.90f : 0.90f };
+	const float back_white[3] = { pink ? 0.86f : 0.80f, pink ? 0.78f : 0.82f, pink ? 0.76f : 0.72f };
+	const float cream[3] = { pink ? 0.90f : 0.96f, pink ? 0.60f : 0.82f, pink ? 0.70f : 0.32f };
+	const float dots[3] = { pink ? 0.62f : 0.82f, pink ? 0.32f : 0.60f, pink ? 0.45f : 0.12f };
 
 	for (int y = top; y <= bottom; y++)
 	{
@@ -4029,8 +4033,36 @@ static void paint_yarrow_floret(canvas_t *canvas, float cx, float cy, float radi
 // leaflets cut again into fine thread-like segments, gray-green
 #define YARROW_MAX_CLUSTERS 40
 
-static void draw_yarrow(canvas_t *canvas, random_t *random, int part)
+static void draw_yarrow(canvas_t *canvas, random_t *random, int part, bool valerian)
 {
+	if (part == 2 && valerian)
+	{
+		// A valerian's leaf: a rachis up the picture, pairs of lance-shaped
+		// toothed leaflets off it leaning to its tip, one at its tip
+		float foot_y = canvas->tall - 0.02f;
+		float tip_y = 0.04f;
+		float length = foot_y - tip_y;
+		int pairs = 6 + (int)(random_float(random) * 4.0f);
+		float noise_x = random_range(random, 0.0f, 500.0f);
+		float noise_y = random_range(random, 0.0f, 500.0f);
+		const float rachis[3] = { 0.26f, 0.38f, 0.16f };
+
+		paint_capsule(canvas, 0.5f, foot_y, 0.012f, 0.5f, tip_y + 0.2f, 0.006f, rachis);
+		for (int i = 0; i < pairs; i++)
+		{
+			float t = 0.12f + 0.78f * (float)i / (float)pairs;
+			float y = foot_y - length * t;
+			float leaflet = (0.42f - 0.1f * t) * random_range(random, 0.9f, 1.1f);
+
+			for (int side = -1; side <= 1; side += 2)
+			{
+				draw_rudbeckia_blade(canvas, 0.5f, y, (float)side * random_range(random, 0.85f, 1.05f), leaflet, leaflet * 0.13f, 0.4f,
+					4 + (int)(random_float(random) * 3.0f), random_range(random, -0.02f, 0.02f), noise_x + (float)i * 3.0f + (float)side, noise_y);
+			}
+		}
+		draw_rudbeckia_blade(canvas, 0.5f, tip_y + 0.36f, 0.0f, 0.34f, 0.05f, 0.4f, 5, 0.0f, noise_x + 50.0f, noise_y);
+		return;
+	}
 	if (part == 2)
 	{
 		// The leaf: a rachis up the picture, bowed a little, leaflets in
@@ -4106,6 +4138,8 @@ static void draw_yarrow(canvas_t *canvas, random_t *random, int part)
 		// The head: clusters packed in a circle (none too close to the
 		// next), each a tight dome of tiny flowers
 		const float radius = 0.46f;
+		// (a valerian's clusters looser, rounder, its flowers smaller)
+		float spacing = valerian ? 0.95f : 0.82f;
 		float cluster_x[YARROW_MAX_CLUSTERS];
 		float cluster_y[YARROW_MAX_CLUSTERS];
 		float cluster_r[YARROW_MAX_CLUSTERS];
@@ -4126,7 +4160,7 @@ static void draw_yarrow(canvas_t *canvas, random_t *random, int part)
 				float dx = cluster_x[c] - x;
 				float dy = cluster_y[c] - y;
 
-				if (sqrtf(dx * dx + dy * dy) < (cluster_r[c] + size) * 0.82f)
+				if (sqrtf(dx * dx + dy * dy) < (cluster_r[c] + size) * spacing)
 				{
 					fits = false;
 					break;
@@ -4193,7 +4227,8 @@ static void draw_yarrow(canvas_t *canvas, random_t *random, int part)
 				// (the dome: the outer ones a little darker)
 				float tone = (1.0f - 0.12f * r / cluster_r[c]) * random_range(random, 0.94f, 1.04f);
 
-				paint_yarrow_floret(canvas, x, y, floret_radius * random_range(random, 0.85f, 1.1f), random_range(random, 0.0f, 2.0f * PI_F), tone, part == 1);
+				paint_yarrow_floret(canvas, x, y, floret_radius * random_range(random, 0.85f, 1.1f), random_range(random, 0.0f, 2.0f * PI_F), tone, part == 1,
+					valerian);
 			}
 		}
 	}
@@ -6664,12 +6699,12 @@ int main(int argument_count, char **arguments)
 	}
 	if (kind == NULL || path == NULL || width < 16 || width > 4096)
 	{
-		fprintf(stderr, "Usage: potop_twig [--width W] [--seed N] pine|pine_brush|pine_rosette|pine_needles|spruce|juniper|juniper_spread|juniper_awl|bald_cypress|thuja|cranberry|cranberry_leaves|blueberry_leaves|berry_skin|blueberry_skin|fern|fern_lobed|corn_leaf|corn_cob|corn_ear|corn_tassel|tomato_leaf|tomato_skin|tomato_skin_orange|tomato_skin_green|cabbage_leaf|cabbage_heart|cotton_leaf|cotton_leaf_old|cotton_lint|cotton_bur|cotton_boll_green|stump_end|stump_end_rotten|wood_rotten|rudbeckia_head|rudbeckia_under|rudbeckia_leaf|yarrow_head|yarrow_under|yarrow_leaf OUT.png\n");
+		fprintf(stderr, "Usage: potop_twig [--width W] [--seed N] pine|pine_brush|pine_rosette|pine_needles|spruce|juniper|juniper_spread|juniper_awl|bald_cypress|thuja|cranberry|cranberry_leaves|blueberry_leaves|berry_skin|blueberry_skin|fern|fern_lobed|corn_leaf|corn_cob|corn_ear|corn_tassel|tomato_leaf|tomato_skin|tomato_skin_orange|tomato_skin_green|cabbage_leaf|cabbage_heart|cotton_leaf|cotton_leaf_old|cotton_lint|cotton_bur|cotton_boll_green|stump_end|stump_end_rotten|wood_rotten|rudbeckia_head|rudbeckia_under|rudbeckia_leaf|yarrow_head|yarrow_under|yarrow_leaf|valerian_head|valerian_under|valerian_leaf OUT.png\n");
 		return 1;
 	}
 	// (as tall as the kind's twig is: the pine's branch tip square,
 	// the juniper's twig twice as tall as wide)
-	canvas.tall = strcmp(kind, "yarrow_leaf") == 0 ? 3.5f : strncmp(kind, "yarrow", 6) == 0 ? 1.0f : strcmp(kind, "rudbeckia_leaf") == 0 ? 2.2f : strncmp(kind, "rudbeckia", 9) == 0 ? 1.0f : strncmp(kind, "stump_end", 9) == 0 || strcmp(kind, "wood_rotten") == 0 || strncmp(kind, "cotton_leaf", 11) == 0 || strcmp(kind, "cotton_lint") == 0 || strcmp(kind, "cotton_bur") == 0 ? 1.0f : strcmp(kind, "cotton_boll_green") == 0 ? 0.5f : strncmp(kind, "cabbage_", 8) == 0 ? 1.25f : strcmp(kind, "corn_leaf") == 0 ? 6.0f : strcmp(kind, "corn_cob") == 0 || strcmp(kind, "corn_ear") == 0 ? 3.0f : strcmp(kind, "corn_tassel") == 0 ? 1.5f : strcmp(kind, "tomato_leaf") == 0 ? 1.6f : strcmp(kind, "pine") == 0 ? 1.75f : (strcmp(kind, "pine_needles") == 0 ? 4.5f : (strcmp(kind, "berry_skin") == 0 || strcmp(kind, "blueberry_skin") == 0 || strncmp(kind, "tomato_skin", 11) == 0 ? 0.5f : 2.0f));
+	canvas.tall = strcmp(kind, "valerian_leaf") == 0 ? 2.0f : strncmp(kind, "valerian", 8) == 0 ? 1.0f : strcmp(kind, "yarrow_leaf") == 0 ? 3.5f : strncmp(kind, "yarrow", 6) == 0 ? 1.0f : strcmp(kind, "rudbeckia_leaf") == 0 ? 2.2f : strncmp(kind, "rudbeckia", 9) == 0 ? 1.0f : strncmp(kind, "stump_end", 9) == 0 || strcmp(kind, "wood_rotten") == 0 || strncmp(kind, "cotton_leaf", 11) == 0 || strcmp(kind, "cotton_lint") == 0 || strcmp(kind, "cotton_bur") == 0 ? 1.0f : strcmp(kind, "cotton_boll_green") == 0 ? 0.5f : strncmp(kind, "cabbage_", 8) == 0 ? 1.25f : strcmp(kind, "corn_leaf") == 0 ? 6.0f : strcmp(kind, "corn_cob") == 0 || strcmp(kind, "corn_ear") == 0 ? 3.0f : strcmp(kind, "corn_tassel") == 0 ? 1.5f : strcmp(kind, "tomato_leaf") == 0 ? 1.6f : strcmp(kind, "pine") == 0 ? 1.75f : (strcmp(kind, "pine_needles") == 0 ? 4.5f : (strcmp(kind, "berry_skin") == 0 || strcmp(kind, "blueberry_skin") == 0 || strncmp(kind, "tomato_skin", 11) == 0 ? 0.5f : 2.0f));
 	canvas.width = width * SUPERSAMPLE;
 	canvas.height = (int)lroundf((float)width * canvas.tall) * SUPERSAMPLE;
 	canvas.scale = (float)canvas.width;
@@ -6786,7 +6821,11 @@ int main(int argument_count, char **arguments)
 	}
 	else if (strcmp(kind, "yarrow_head") == 0 || strcmp(kind, "yarrow_under") == 0 || strcmp(kind, "yarrow_leaf") == 0)
 	{
-		draw_yarrow(&canvas, &random, strcmp(kind, "yarrow_head") == 0 ? 0 : (strcmp(kind, "yarrow_under") == 0 ? 1 : 2));
+		draw_yarrow(&canvas, &random, strcmp(kind, "yarrow_head") == 0 ? 0 : (strcmp(kind, "yarrow_under") == 0 ? 1 : 2), false);
+	}
+	else if (strcmp(kind, "valerian_head") == 0 || strcmp(kind, "valerian_under") == 0 || strcmp(kind, "valerian_leaf") == 0)
+	{
+		draw_yarrow(&canvas, &random, strcmp(kind, "valerian_head") == 0 ? 0 : (strcmp(kind, "valerian_under") == 0 ? 1 : 2), true);
 	}
 	else if (strcmp(kind, "rudbeckia_head") == 0 || strcmp(kind, "rudbeckia_under") == 0 || strcmp(kind, "rudbeckia_leaf") == 0)
 	{
@@ -6794,7 +6833,7 @@ int main(int argument_count, char **arguments)
 	}
 	else
 	{
-		fprintf(stderr, "potop_twig: no kind '%s' (pine, pine_brush, pine_rosette, pine_needles, spruce, juniper, juniper_spread, juniper_awl, bald_cypress, thuja, cranberry, cranberry_leaves, blueberry_leaves, berry_skin, blueberry_skin, fern, fern_lobed, corn_leaf, corn_cob, corn_ear, corn_tassel, tomato_leaf, tomato_skin, tomato_skin_orange, tomato_skin_green, cabbage_leaf, cabbage_heart, cotton_leaf, cotton_leaf_old, cotton_lint, cotton_bur, cotton_boll_green, stump_end, stump_end_rotten, wood_rotten, rudbeckia_head, rudbeckia_under, rudbeckia_leaf, yarrow_head, yarrow_under, yarrow_leaf)\n", kind);
+		fprintf(stderr, "potop_twig: no kind '%s' (pine, pine_brush, pine_rosette, pine_needles, spruce, juniper, juniper_spread, juniper_awl, bald_cypress, thuja, cranberry, cranberry_leaves, blueberry_leaves, berry_skin, blueberry_skin, fern, fern_lobed, corn_leaf, corn_cob, corn_ear, corn_tassel, tomato_leaf, tomato_skin, tomato_skin_orange, tomato_skin_green, cabbage_leaf, cabbage_heart, cotton_leaf, cotton_leaf_old, cotton_lint, cotton_bur, cotton_boll_green, stump_end, stump_end_rotten, wood_rotten, rudbeckia_head, rudbeckia_under, rudbeckia_leaf, yarrow_head, yarrow_under, yarrow_leaf, valerian_head, valerian_under, valerian_leaf)\n", kind);
 		free(canvas.pixels);
 		return 1;
 	}

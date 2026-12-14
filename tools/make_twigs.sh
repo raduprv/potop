@@ -62,3 +62,7 @@ tools/potop_twig --width 256 rudbeckia_leaf plant_plans/twigs/rudbeckia_leaf.png
 tools/potop_twig --width 512 yarrow_head plant_plans/twigs/yarrow_head.png
 tools/potop_twig --width 512 yarrow_under plant_plans/twigs/yarrow_head_under.png
 tools/potop_twig --width 256 yarrow_leaf plant_plans/twigs/yarrow_leaf.png
+# A valerian's head (from above, from below beside it) and its leaf
+tools/potop_twig --width 512 valerian_head plant_plans/twigs/valerian_head.png
+tools/potop_twig --width 512 valerian_under plant_plans/twigs/valerian_head_under.png
+tools/potop_twig --width 384 valerian_leaf plant_plans/twigs/valerian_leaf.png
