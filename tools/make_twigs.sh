@@ -100,3 +100,6 @@ tools/potop_twig --width 64 horsetail_branch plant_plans/twigs/horsetail_branch.
 tools/potop_twig --width 512 yellow_flag_flower plant_plans/twigs/yellow_flag_flower.png
 tools/potop_twig --width 512 yellow_flag_under plant_plans/twigs/yellow_flag_flower_under.png
 tools/potop_twig --width 96 yellow_flag_leaf plant_plans/twigs/yellow_flag_leaf.png
+# A pond sedge's leaf and its spikes
+tools/potop_twig --width 96 sedge_leaf plant_plans/twigs/sedge_leaf.png
+tools/potop_twig --width 192 sedge_spikes plant_plans/twigs/sedge_spikes.png
