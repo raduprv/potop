@@ -5713,6 +5713,7 @@ static const struct { const char *name; size_t offset; bool whole; } herb_fields
 	{ "petiole_rise", offsetof(plant_herb_t, petiole_rise), false },
 	{ "petiole_thickness", offsetof(plant_herb_t, petiole_thickness), false },
 	{ "clumps", offsetof(plant_herb_t, clumps), true },
+	{ "stems_down", offsetof(plant_herb_t, stems_down), false },
 	{ "clump_spread", offsetof(plant_herb_t, clump_spread), false },
 	{ "runners", offsetof(plant_herb_t, runners), true },
 	{ "runner_length", offsetof(plant_herb_t, runner_length), false },
@@ -5862,6 +5863,41 @@ static vec3 herb_leaf_across(const plant_herb_t *herb, vec3 heading, vec3 across
 	return roll != 0.0f ? normalized(rotated(across, heading, roll)) : across;
 }
 
+// A water plant's stem (herb stems_down): from top down to its rhizome,
+// near the plant's middle that far under it: hanging straight down from
+// top at first, drifting over to the rhizome lower down, a slow wave
+// along it
+static void add_water_stem(plant_t *plant, vec3 top, float depth, float radius)
+{
+	branch_t stem;
+	vec3 rhizome = v3(random_between(-0.08f, 0.08f), -depth * random_between(0.9f, 1.0f), random_between(-0.08f, 0.08f));
+	float phase = random_between(0.0f, 2.0f * PI_F);
+	vec3 wave = v3(cosf(phase), 0.0f, sinf(phase));
+	const int count = 10;
+
+	stem.count = count;
+	stem.length = 0.0f;
+	for (int i = 0; i < count; i++)
+	{
+		float t = (float)i / (float)(count - 1);
+		float drift = powf(t, 1.6f);
+		float sway = sinf(PI_F * t) * depth * 0.06f;
+
+		stem.points[i] = v3(top.x + (rhizome.x - top.x) * drift + wave.x * sway, top.y + (rhizome.y - top.y) * t,
+			top.z + (rhizome.z - top.z) * drift + wave.z * sway);
+		stem.radii[i] = radius;
+	}
+	for (int i = 0; i < count; i++)
+	{
+		vec3 from = stem.points[i > 0 ? i - 1 : 0];
+		vec3 to = stem.points[i + 1 < count ? i + 1 : count - 1];
+
+		stem.directions[i] = normalized(sub(to, from));
+		stem.length += i > 0 ? sqrtf(dot(sub(stem.points[i], stem.points[i - 1]), sub(stem.points[i], stem.points[i - 1]))) : 0.0f;
+	}
+	add_tube(plant, &stem, 5, radius, MATERIAL_BARK);
+}
+
 // A leaf round the foot: up its stalk, then out along a bent strip
 static void herb_leaf(plant_t *plant, const plant_herb_t *herb, float azimuth, float outer)
 {
@@ -5902,6 +5938,12 @@ static void herb_leaf(plant_t *plant, const plant_herb_t *herb, float azimuth, f
 		points[k] = point;
 		point = add(point, scale(heading, size / (float)(count - 1)));
 		heading = normalized(add(heading, v3(0.0f, -arch * 5.0f / (float)(count - 1), 0.0f)));
+	}
+	if (herb->stems_down > 0.0f)
+	{
+		vec3 middle = scale(add(points[(count - 1) / 2], points[count / 2]), 0.5f);
+
+		add_water_stem(plant, sub(middle, v3(0.0f, 0.004f, 0.0f)), herb->stems_down, 0.0025f * size / fmaxf(plant->leaf_size, 0.001f) + 0.001f);
 	}
 	// (round a head: kept outside it, hugging it, as far out as each is up
 	// it, flaring out over it)
@@ -6584,6 +6626,10 @@ static void grow_herb_once(plant_t *plant)
 		{
 			top = add_traced_stalk(plant, base, direction, length, fmaxf(herb->stalk_thickness, 0.0005f), bend, &stalk);
 			stalk_random = plant->mesh.plant_random;
+		}
+		if (herb->stems_down > 0.0f)
+		{
+			add_water_stem(plant, base, herb->stems_down, fmaxf(herb->stalk_thickness, 0.0005f));
 		}
 
 		// Its leaves up it: between from and to, one after the other (round

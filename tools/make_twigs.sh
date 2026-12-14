@@ -83,3 +83,7 @@ tools/potop_twig --width 384 mullein_leaf plant_plans/twigs/mullein_leaf.png
 tools/potop_twig --width 128 cattail_leaf plant_plans/twigs/cattail_leaf.png
 tools/potop_twig --width 256 cattail_spike plant_plans/twigs/cattail_spike.png
 tools/potop_twig --width 128 cattail_male plant_plans/twigs/cattail_male.png
+# A white water lily's flower (from above, from below beside it) and its pad
+tools/potop_twig --width 512 water_lily_flower plant_plans/twigs/water_lily_flower.png
+tools/potop_twig --width 512 water_lily_under plant_plans/twigs/water_lily_flower_under.png
+tools/potop_twig --width 512 water_lily_pad plant_plans/twigs/water_lily_pad.png

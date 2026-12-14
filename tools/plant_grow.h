@@ -241,6 +241,11 @@ typedef struct
 	// cattails, reeds); its stalks' count picked for each anew
 	int clumps;
 	float clump_spread;                // meters out from the first one (0: 0.5)
+	// A water plant's (lilies'): each leaf's and each stalk's stem on down
+	// from its foot, under the water, to a rhizome this far under it
+	// (meters; 0: none): its leaves' from their middles (a pad's, where the
+	// slit ends)
+	float stems_down;
 	// Runners: stems along the ground out of its foot, forking, leaves (or
 	// sprigs: a picture of a leafy twig) up along them (creeping plants:
 	// lingonberry, creeping juniper, ivy, thyme)

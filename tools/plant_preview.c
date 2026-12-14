@@ -116,6 +116,27 @@ static void release_texture(SDL_GPUTexture **texture)
 	}
 }
 
+// The ground's corners at this height (a water plant's, its stems down
+// under the water: the ground as far down as they go, the water's level
+// at the plant's foot)
+static void ground_vertices(float vertices[4][8], float level)
+{
+	static const float corners[4][2] = { { -1.0f, -1.0f }, { 1.0f, -1.0f }, { 1.0f, 1.0f }, { -1.0f, 1.0f } };
+
+	for (int i = 0; i < 4; i++)
+	{
+		vertices[i][0] = corners[i][0] * GROUND_HALF_WIDTH;
+		vertices[i][1] = level;
+		vertices[i][2] = corners[i][1] * GROUND_HALF_WIDTH;
+		vertices[i][3] = 0.0f;
+		vertices[i][4] = 1.0f;
+		vertices[i][5] = 0.0f;
+		// A tile a meter, the lines on the meters
+		vertices[i][6] = vertices[i][0];
+		vertices[i][7] = vertices[i][2];
+	}
+}
+
 // The ground: a square, its texture earth with a lighter line every meter
 // (and a darker one every five)
 static bool make_ground(plant_preview_t *preview)
@@ -124,7 +145,6 @@ static bool make_ground(plant_preview_t *preview)
 	float tangents[4][4];
 	static const uint32_t indices[6] = { 0, 2, 1, 0, 3, 2 };
 	uint8_t *pixels = SDL_malloc(GROUND_TEXTURE_SIZE * GROUND_TEXTURE_SIZE * 4);
-	static const float corners[4][2] = { { -1.0f, -1.0f }, { 1.0f, -1.0f }, { 1.0f, 1.0f }, { -1.0f, 1.0f } };
 
 	if (pixels == NULL)
 	{
@@ -146,17 +166,9 @@ static bool make_ground(plant_preview_t *preview)
 	}
 	preview->ground_texture = object_texture_upload(pixels, GROUND_TEXTURE_SIZE, GROUND_TEXTURE_SIZE);
 	SDL_free(pixels);
+	ground_vertices(vertices, 0.0f);
 	for (int i = 0; i < 4; i++)
 	{
-		vertices[i][0] = corners[i][0] * GROUND_HALF_WIDTH;
-		vertices[i][1] = 0.0f;
-		vertices[i][2] = corners[i][1] * GROUND_HALF_WIDTH;
-		vertices[i][3] = 0.0f;
-		vertices[i][4] = 1.0f;
-		vertices[i][5] = 0.0f;
-		// A tile a meter, the lines on the meters
-		vertices[i][6] = vertices[i][0];
-		vertices[i][7] = vertices[i][2];
 		tangents[i][0] = 1.0f;
 		tangents[i][1] = 0.0f;
 		tangents[i][2] = 0.0f;
@@ -395,6 +407,14 @@ void plant_preview_set_mesh(plant_preview_t *preview, const plant_mesh_t *mesh)
 		gpu_upload_buffer(preview->index_buffer, 0, indices, sizeof(uint32_t) * SDL_max(index_total, 1));
 		SDL_memcpy(preview->minimum, mesh->minimum, sizeof(preview->minimum));
 		SDL_memcpy(preview->maximum, mesh->maximum, sizeof(preview->maximum));
+		{
+			// (a water plant, its stems well under its foot: the ground
+			// down where they end)
+			float ground[4][8];
+
+			ground_vertices(ground, mesh->minimum[1] < -0.2f ? mesh->minimum[1] : 0.0f);
+			gpu_upload_buffer(preview->ground_vertex_buffer, 0, ground, sizeof(ground));
+		}
 		preview->month_cell_count = SDL_min(mesh->month_cell_count, PLANT_MAX_MONTH_CELLS);
 		SDL_memcpy(preview->month_cells, mesh->month_cells, sizeof(object_file_month_cell_t) * (size_t)preview->month_cell_count);
 		preview->horizontal_radius = 0.0f;
