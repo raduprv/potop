@@ -7004,7 +7004,12 @@ static void grow_herb_once(plant_t *plant)
 			{
 				int pair = b / 2;
 				int pairs = (branches + 1) / 2;
-				float t = from + (0.97f - from) * (pairs > 1 ? (float)pair / (float)(pairs - 1) : 0.0f) + random_between(-0.01f, 0.01f);
+				// (under the heads along the top, if there are: a branch
+				// out of one of those heads looked like a stalk out of a
+				// flower)
+				float spike_from = heads > 1 ? 1.0f - fminf(fmaxf(herb->head_spike, 0.0f), 1.0f) - 0.03f : 0.97f;
+				float last = spike_from > from + 0.05f ? spike_from : 0.97f;
+				float t = from + (last - from) * (pairs > 1 ? (float)pair / (float)(pairs - 1) : 0.0f) + random_between(-0.01f, 0.01f);
 				int point = (int)(fminf(fmaxf(t, 0.0f), 1.0f) * (float)(stalk.count - 1) + 0.5f);
 				float azimuth = turn + (float)pair * 0.5f * PI_F + (float)(b % 2) * PI_F + random_between(-0.3f, 0.3f);
 				vec3 way = stalk.directions[point];
