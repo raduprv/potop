@@ -6527,6 +6527,132 @@ static bark_point_t maple_bark_sample(float meters, uint32_t seed, float x, floa
 	return point;
 }
 
+// The distance from (u, v) to the nearest point of a lattice (in tile
+// units, wrapping), and that point's own numbers
+static float nearest_lattice(float u, float v, float step_u, float step_v, bool staggered, int *cell_x, int *cell_y)
+{
+	float row = floorf(v / step_v + 0.5f);
+	float shift = staggered && ((int)row & 1) ? 0.5f * step_u : 0.0f;
+	float column = floorf((u - shift) / step_u + 0.5f);
+	float du = u - (column * step_u + shift);
+	float dv = v - row * step_v;
+
+	*cell_x = (int)column;
+	*cell_y = (int)row;
+	return sqrtf(du * du + dv * dv);
+}
+
+// An areole's spines round (du, dv) from it (tile units): count thin
+// straight spines out from it, length long, each its own way a little;
+// how much of a spine is there
+static float areole_spines(float du, float dv, int count, float length, float width, uint32_t seed, int cell_x, int cell_y)
+{
+	float r = sqrtf(du * du + dv * dv);
+	float angle = atan2f(dv, du);
+	float best = 0.0f;
+
+	if (r > length || r < 1e-5f)
+	{
+		return 0.0f;
+	}
+	for (int i = 0; i < count; i++)
+	{
+		float way = 6.2831853f * ((float)i + 0.4f * hash_unit(cell_x * 31 + i, cell_y, seed)) / (float)count;
+		float own_length = length * (0.6f + 0.4f * hash_unit(cell_x, cell_y * 17 + i, seed + 1u));
+		float off = fabsf(sinf(angle - way)) * r;
+
+		if (cosf(angle - way) > 0.0f && r < own_length)
+		{
+			best = fmaxf(best, (1.0f - smooth_step(width * 0.5f, width, off)) * (1.0f - 0.5f * r / own_length));
+		}
+	}
+	return best;
+}
+
+// A ribbed cactus's skin (a saguaro's, a barrel's, an organ pipe's): the
+// picture one rib across (copacator puts one round each rib, its crest up
+// the picture's middle), its own length up: waxy green, darker down into
+// the valleys either side, paler and a little yellower on the crest; up the
+// crest the areoles, felted gray-white pads, a straight spine cluster out
+// of each, pale tan, the middle spine longer and darker
+static bark_point_t cactus_ribbed_sample(float meters, uint32_t seed, float x, float y)
+{
+	float u = x / meters;
+	float v = y / meters;
+	bark_point_t point;
+	float across = fabsf(u - 0.5f) * 2.0f;
+	int cell_x;
+	int cell_y;
+	float areole_distance = nearest_lattice(u - 0.5f, v, 1.0f, 0.25f, false, &cell_x, &cell_y);
+	float du = u - 0.5f;
+	float dv = v - (float)cell_y * 0.25f;
+	float felt = 1.0f - smooth_step(0.035f, 0.05f, areole_distance);
+	float spines = areole_spines(du, dv, 9, 0.16f, 0.006f, seed, cell_x, cell_y);
+	float middle_spine = areole_spines(du, dv, 1, 0.22f, 0.009f, seed + 5u, cell_x, cell_y + 7);
+	float mottle = tiling_fractal(u, v, 8, 4, 0.6f, seed + 2u);
+	float streaks = tiling_fractal(u * 0.25f, v, 16, 3, 0.55f, seed + 3u);
+	float grit = tiling_fractal(u, v, 64, 2, 0.6f, seed + 4u);
+	const float green[3] = { 0.34f, 0.44f, 0.29f };
+	const float valley[3] = { 0.20f, 0.28f, 0.18f };
+	const float crest[3] = { 0.48f, 0.54f, 0.38f };
+	const float felt_color[3] = { 0.78f, 0.76f, 0.70f };
+	const float spine_color[3] = { 0.80f, 0.72f, 0.54f };
+	const float dark_spine[3] = { 0.40f, 0.30f, 0.22f };
+
+	for (int k = 0; k < 3; k++)
+	{
+		float c = mix_float(crest[k], green[k], smooth_step(0.0f, 0.5f, across));
+
+		c = mix_float(c, valley[k], smooth_step(0.6f, 1.0f, across));
+		c *= (1.0f + 0.1f * mottle) * (1.0f + 0.05f * streaks) * (1.0f + 0.04f * grit);
+		c = mix_float(c, felt_color[k] * (0.9f + 0.15f * grit), felt);
+		c = mix_float(c, spine_color[k], spines);
+		c = mix_float(c, dark_spine[k], middle_spine);
+		point.color[k] = c;
+	}
+	point.height = 0.002f * (1.0f - across * across) + 0.0015f * felt + 0.001f * fmaxf(spines, middle_spine) + 0.0002f * grit;
+	point.roughness = clamp_unit(0.45f + 0.1f * mottle + 0.35f * felt + 0.2f * spines);
+	return point;
+}
+
+// A prickly pear's pad (Opuntia): smooth, a fresh yellowish green, a
+// little blotchy, the areoles in staggered rows across it, each a small
+// brownish tuft of glochids, a short pale spine or two out of some
+static bark_point_t cactus_pad_sample(float meters, uint32_t seed, float x, float y)
+{
+	float u = x / meters;
+	float v = y / meters;
+	bark_point_t point;
+	int cell_x;
+	int cell_y;
+	float distance = nearest_lattice(u, v, 0.25f, 0.2f, true, &cell_x, &cell_y);
+	float shift = (cell_y & 1) ? 0.125f : 0.0f;
+	float du = u - ((float)cell_x * 0.25f + shift);
+	float dv = v - (float)cell_y * 0.2f;
+	float tuft = 1.0f - smooth_step(0.018f, 0.03f, distance);
+	float ring = (1.0f - smooth_step(0.03f, 0.05f, distance)) * (1.0f - tuft);
+	float spines = hash_unit(cell_x, cell_y, seed + 9u) > 0.4f ? areole_spines(du, dv, 2, 0.09f, 0.004f, seed, cell_x, cell_y) : 0.0f;
+	float mottle = tiling_fractal(u, v, 6, 4, 0.6f, seed + 2u);
+	float grit = tiling_fractal(u, v, 64, 2, 0.6f, seed + 4u);
+	const float green[3] = { 0.38f, 0.52f, 0.24f };
+	const float tuft_color[3] = { 0.52f, 0.40f, 0.22f };
+	const float spine_color[3] = { 0.86f, 0.82f, 0.68f };
+
+	for (int k = 0; k < 3; k++)
+	{
+		float c = green[k] * (1.0f + 0.14f * mottle) * (1.0f + 0.04f * grit);
+
+		// (a faint purplish ring round each areole)
+		c = mix_float(c, c * 0.85f + (k == 0 ? 0.06f : 0.0f), ring * 0.5f);
+		c = mix_float(c, tuft_color[k] * (0.85f + 0.3f * grit), tuft);
+		c = mix_float(c, spine_color[k], spines);
+		point.color[k] = c;
+	}
+	point.height = 0.0008f * tuft + 0.0006f * spines + 0.0003f * mottle;
+	point.roughness = clamp_unit(0.42f + 0.08f * mottle + 0.4f * tuft);
+	return point;
+}
+
 typedef bark_point_t (*bark_sampler_t)(float meters, uint32_t seed, float x, float y);
 
 // A bark's picture from its sampler: four samples a pixel, then its
@@ -7690,6 +7816,8 @@ int main(int argument_count, char **arguments)
 			{ "bark_oak", 1.0f, { 0.40f, 0.36f, 0.31f } },
 			{ "bark_maple", 1.0f, { 0.58f, 0.55f, 0.50f } },
 			{ "rotten_wood", 0.5f, { 0.42f, 0.25f, 0.14f } },
+			{ "cactus_ribbed", 0.1f, { 0.30f, 0.42f, 0.25f } },
+			{ "cactus_pad", 0.25f, { 0.40f, 0.52f, 0.26f } },
 		};
 		bool known = false;
 
@@ -7710,7 +7838,7 @@ int main(int argument_count, char **arguments)
 		}
 		if (!known)
 		{
-			fprintf(stderr, "potop_texture: no kind '%s' (sand, clay, mud, grass, rock, canyon, granite, stone, dirt, relief, wet_sand, wet_dirt, needles, leaves, trampled, petals, snow, drystone, coursed, weatherboard, timber, planks, old_timber, batten, smithy, terracotta, slate, bark_cypress, bark_pine, bark_thuja, bark_dead, bark_oak, bark_maple, rotten_wood)\n", kind);
+			fprintf(stderr, "potop_texture: no kind '%s' (sand, clay, mud, grass, rock, canyon, granite, stone, dirt, relief, wet_sand, wet_dirt, needles, leaves, trampled, petals, snow, drystone, coursed, weatherboard, timber, planks, old_timber, batten, smithy, terracotta, slate, bark_cypress, bark_pine, bark_thuja, bark_dead, bark_oak, bark_maple, rotten_wood, cactus_ribbed, cactus_pad)\n", kind);
 			return 1;
 		}
 	}
@@ -7861,6 +7989,14 @@ int main(int argument_count, char **arguments)
 	{
 		ok = make_bark_sampled(&settings, &field, maple_bark_sample, 0.002f, 0.15f);
 	}
+	else if (strcmp(kind, "cactus_ribbed") == 0)
+	{
+		ok = make_bark_sampled(&settings, &field, cactus_ribbed_sample, 0.002f, 0.12f);
+	}
+	else if (strcmp(kind, "cactus_pad") == 0)
+	{
+		ok = make_bark_sampled(&settings, &field, cactus_pad_sample, 0.002f, 0.1f);
+	}
 	else if (strcmp(kind, "rotten_wood") == 0)
 	{
 		ok = make_rotten_wood(&settings, &field);
@@ -7874,7 +8010,7 @@ int main(int argument_count, char **arguments)
 			|| strcmp(kind, "timber") == 0 || strcmp(kind, "planks") == 0
 			|| strcmp(kind, "old_timber") == 0 || strcmp(kind, "batten") == 0
 			|| strcmp(kind, "smithy") == 0 || strcmp(kind, "terracotta") == 0 || strcmp(kind, "slate") == 0 || strncmp(kind, "bark_", 5) == 0
-			|| strcmp(kind, "rotten_wood") == 0;
+			|| strcmp(kind, "rotten_wood") == 0 || strncmp(kind, "cactus_", 7) == 0;
 
 		ok = ok && write_field(&field, data_directory, name, settings.write_height || drystone || strcmp(kind, "relief") == 0,
 			strcmp(kind, "relief") != 0 && !drystone, drystone);

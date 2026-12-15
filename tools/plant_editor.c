@@ -1610,6 +1610,79 @@ static void panel(editor_t *editor)
 		label(context, "(bark: the recipe's; fruit pictures: its end, the wood inside)");
 		nk_tree_pop(context);
 	}
+	// Cacti
+	if (kind >= 0 && plant_kind_is_cactus(kind) && nk_tree_push_id(context, NK_TREE_TAB, "Cactus", NK_MAXIMIZED, 12))
+	{
+		plant_cactus_t *cactus = &recipe->cactus;
+		static const char *const forms[] = { "columns", "a barrel", "pads", "joints" };
+		float centimeters;
+
+		cactus->given = true;
+		nk_layout_row_dynamic(context, ROW, 2);
+		label(context, "Its form");
+		cactus->form = nk_combo(context, forms, 4, cactus->form >= 0 && cactus->form <= 3 ? cactus->form : 0, (int)ROW, nk_vec2(200.0f, 140.0f));
+		nk_layout_row_dynamic(context, ROW, 1);
+		nk_property_int(context, "Out of its foot (0: 1)", 0, &cactus->stems, 40, 1, 0.2f);
+		nk_property_float(context, "  they lean out (degrees; 0: 8)", 0.0f, &cactus->stem_lean, 60.0f, 1.0f, 0.5f);
+		if (cactus->form == PLANT_CACTUS_COLUMNS || cactus->form == PLANT_CACTUS_BARREL || cactus->form == PLANT_CACTUS_JOINTS)
+		{
+			if (cactus->form != PLANT_CACTUS_JOINTS)
+			{
+				centimeters = cactus->radius * 100.0f;
+				nk_property_float(context, "Radius (cm; 0: 15)", 0.0f, &centimeters, 150.0f, 0.5f, 0.2f);
+				cactus->radius = centimeters / 100.0f;
+			}
+			nk_property_int(context, "Ribs (0: 12)", 0, &cactus->ribs, 48, 1, 0.2f);
+			nk_property_float(context, "  how deep (of the radius; 0: 0.12)", 0.0f, &cactus->rib_depth, 0.5f, 0.01f, 0.005f);
+		}
+		if (cactus->form == PLANT_CACTUS_COLUMNS)
+		{
+			nk_property_int(context, "Arms (out, then up)", 0, &cactus->arms, 12, 1, 0.2f);
+			if (cactus->arms > 0)
+			{
+				nk_property_float(context, "  the lowest at (of its height; 0: 0.35)", 0.0f, &cactus->arm_from, 0.9f, 0.01f, 0.005f);
+				nk_property_float(context, "  up from the elbow (of its height; 0: 0.35)", 0.0f, &cactus->arm_length, 1.0f, 0.01f, 0.005f);
+				nk_property_float(context, "  their radius (of its; 0: 0.7)", 0.0f, &cactus->arm_radius, 1.0f, 0.01f, 0.005f);
+			}
+		}
+		if (cactus->form == PLANT_CACTUS_PADS || cactus->form == PLANT_CACTUS_JOINTS)
+		{
+			nk_property_int(context, "Levels (each on the last; 0: 3)", 0, &cactus->levels, 8, 1, 0.2f);
+			nk_property_int(context, "  out of each, at most (0: 3)", 0, &cactus->children, 6, 1, 0.2f);
+			centimeters = cactus->segment_length * 100.0f;
+			nk_property_float(context, "  each long (cm; 0: 30)", 0.0f, &centimeters, 150.0f, 0.5f, 0.2f);
+			cactus->segment_length = centimeters / 100.0f;
+			centimeters = cactus->segment_width * 100.0f;
+			nk_property_float(context, cactus->form == PLANT_CACTUS_PADS ? "  each wide (cm; 0: 20)" : "  each's radius (cm; 0: 3)", 0.0f, &centimeters, 100.0f,
+				0.2f, 0.1f);
+			cactus->segment_width = centimeters / 100.0f;
+			if (cactus->form == PLANT_CACTUS_PADS)
+			{
+				centimeters = cactus->segment_thickness * 100.0f;
+				nk_property_float(context, "  each thick (cm; 0: 3)", 0.0f, &centimeters, 20.0f, 0.1f, 0.05f);
+				cactus->segment_thickness = centimeters / 100.0f;
+			}
+		}
+		centimeters = cactus->spine_size * 100.0f;
+		nk_property_float(context, "Spine cards across (cm; 0: none)", 0.0f, &centimeters, 30.0f, 0.2f, 0.1f);
+		cactus->spine_size = centimeters / 100.0f;
+		if (cactus->spine_size > 0.0f)
+		{
+			centimeters = cactus->spine_spacing * 100.0f;
+			nk_property_float(context, "  apart up the crests (cm; 0: 5)", 0.0f, &centimeters, 50.0f, 0.2f, 0.1f);
+			cactus->spine_spacing = centimeters / 100.0f;
+		}
+		nk_property_int(context, "Flowers (the head pictures)", 0, &cactus->flowers, 60, 1, 0.2f);
+		centimeters = cactus->flower_size * 100.0f;
+		nk_property_float(context, "  across (cm; 0: 6)", 0.0f, &centimeters, 40.0f, 0.2f, 0.1f);
+		cactus->flower_size = centimeters / 100.0f;
+		nk_property_int(context, "Fruit (the fruit pictures)", 0, &cactus->fruits, 60, 1, 0.2f);
+		centimeters = cactus->fruit_size * 100.0f;
+		nk_property_float(context, "  long (cm; 0: 5)", 0.0f, &centimeters, 30.0f, 0.2f, 0.1f);
+		cactus->fruit_size = centimeters / 100.0f;
+		label(context, "(skin: the bark; spines: the leaf pictures)");
+		nk_tree_pop(context);
+	}
 	// Logs
 	if (kind >= 0 && plant_kind_is_log(kind) && nk_tree_push_id(context, NK_TREE_TAB, "Log", NK_MAXIMIZED, 11))
 	{

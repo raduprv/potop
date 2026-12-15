@@ -131,7 +131,8 @@ typedef enum
 	SHAPE_FLOWER,
 	SHAPE_MUSHROOM,
 	SHAPE_STUMP,
-	SHAPE_LOG
+	SHAPE_LOG,
+	SHAPE_CACTUS
 } shape_t;
 
 // Dead wood (stumps, logs): still, no leaves, its pictures its fruit
@@ -566,6 +567,9 @@ static const plant_kind_t kinds[] =
 	{ .name = "stump", .shape = SHAPE_STUMP, .atlas = "small_plants", .height_meters = 0.45f, .leaf_size = 0.5f, .parts = 1, .moss = 0.6f },
 	// Logs: fallen trunks, as the recipe shapes them (see grow_log)
 	{ .name = "log", .shape = SHAPE_LOG, .atlas = "small_plants", .height_meters = 0.45f, .leaf_size = 0.5f, .parts = 1, .moss = 0.7f },
+	// Cacti: ribbed columns, barrels, pads or joints, as the recipe shapes
+	// them (see grow_cactus)
+	{ .name = "cactus", .shape = SHAPE_CACTUS, .atlas = "small_plants", .height_meters = 1.0f, .leaf_size = 0.05f, .parts = 1 },
 };
 
 // ---------------------------------------------------------------------------
@@ -2358,6 +2362,7 @@ typedef struct
 	plant_mushroom_t mushroom;
 	plant_stump_t stump;
 	plant_log_t log;
+	plant_cactus_t cactus;
 	bool stump_wood;                    // the stump's wood inside: the branches' material with its own textures (else the second fruit picture)
 	float wood_meters;
 	// A water plant's rhizome on the bottom (herb stems_down), its ends:
@@ -9037,6 +9042,599 @@ static void log_save(FILE *file, const plant_log_t *log)
 	}
 }
 
+static const struct
+{
+	const char *name;
+	size_t offset;
+	bool whole;
+} cactus_fields[] =
+{
+	{ "form", offsetof(plant_cactus_t, form), true },
+	{ "stems", offsetof(plant_cactus_t, stems), true },
+	{ "stem_lean", offsetof(plant_cactus_t, stem_lean), false },
+	{ "radius", offsetof(plant_cactus_t, radius), false },
+	{ "ribs", offsetof(plant_cactus_t, ribs), true },
+	{ "rib_depth", offsetof(plant_cactus_t, rib_depth), false },
+	{ "arms", offsetof(plant_cactus_t, arms), true },
+	{ "arm_from", offsetof(plant_cactus_t, arm_from), false },
+	{ "arm_length", offsetof(plant_cactus_t, arm_length), false },
+	{ "arm_radius", offsetof(plant_cactus_t, arm_radius), false },
+	{ "levels", offsetof(plant_cactus_t, levels), true },
+	{ "children", offsetof(plant_cactus_t, children), true },
+	{ "segment_length", offsetof(plant_cactus_t, segment_length), false },
+	{ "segment_width", offsetof(plant_cactus_t, segment_width), false },
+	{ "segment_thickness", offsetof(plant_cactus_t, segment_thickness), false },
+	{ "spine_size", offsetof(plant_cactus_t, spine_size), false },
+	{ "spine_spacing", offsetof(plant_cactus_t, spine_spacing), false },
+	{ "flowers", offsetof(plant_cactus_t, flowers), true },
+	{ "flower_size", offsetof(plant_cactus_t, flower_size), false },
+	{ "fruits", offsetof(plant_cactus_t, fruits), true },
+	{ "fruit_size", offsetof(plant_cactus_t, fruit_size), false },
+};
+
+bool plant_cactus_set(plant_cactus_t *cactus, const char *key, const char *value)
+{
+	for (size_t f = 0; f < sizeof(cactus_fields) / sizeof(cactus_fields[0]); f++)
+	{
+		if (strcmp(cactus_fields[f].name, key) == 0)
+		{
+			char *target = (char *)cactus + cactus_fields[f].offset;
+
+			if (cactus_fields[f].whole)
+			{
+				*(int *)(void *)target = (int)strtol(value, NULL, 10);
+			}
+			else
+			{
+				*(float *)(void *)target = strtof(value, NULL);
+			}
+			cactus->given = true;
+			return true;
+		}
+	}
+	return false;
+}
+
+static void cactus_save(FILE *file, const plant_cactus_t *cactus)
+{
+	if (!cactus->given)
+	{
+		return;
+	}
+	for (size_t f = 0; f < sizeof(cactus_fields) / sizeof(cactus_fields[0]); f++)
+	{
+		const char *source = (const char *)cactus + cactus_fields[f].offset;
+
+		if (cactus_fields[f].whole)
+		{
+			fprintf(file, "cactus_%s = %d\n", cactus_fields[f].name, *(const int *)(const void *)source);
+		}
+		else
+		{
+			fprintf(file, "cactus_%s = %g\n", cactus_fields[f].name, (double)*(const float *)(const void *)source);
+		}
+	}
+}
+
+#define CACTUS_MAX_RINGS 96
+#define CACTUS_MAX_SIDES 96
+#define CACTUS_MAX_SPOTS 256
+
+// Where a cactus's flowers and fruit may go: a point on it and the way
+// out of it there
+typedef struct
+{
+	vec3 points[CACTUS_MAX_SPOTS];
+	vec3 ways[CACTUS_MAX_SPOTS];
+	int count;
+} cactus_spots_t;
+
+static void cactus_spot(cactus_spots_t *spots, vec3 point, vec3 way)
+{
+	if (spots->count < CACTUS_MAX_SPOTS)
+	{
+		spots->points[spots->count] = point;
+		spots->ways[spots->count] = normalized(way);
+		spots->count++;
+	}
+	else
+	{
+		// (full: one of them, at random, given up for it)
+		int index = random_index(CACTUS_MAX_SPOTS);
+
+		spots->points[index] = point;
+		spots->ways[index] = normalized(way);
+	}
+}
+
+// A ribbed body along a path (a column, a barrel, an arm, a joint): round
+// each point its ring, the ribs out and the valleys in between; its foot and
+// its top closed where their radii are none (a point there). Its skin the
+// bark (one rib across the picture, the crest its middle, the length
+// bark_meters up it); spine cards on the crests every spine_spacing; the
+// crests near its top, its top's way, the flowers' spots
+static void cactus_body(plant_t *plant, const vec3 *points, const float *radii, int count, int ribs, float rib_depth, cactus_spots_t *top_spots)
+{
+	const plant_cactus_t *cactus = &plant->cactus;
+	static vec3 grid[CACTUS_MAX_RINGS][CACTUS_MAX_SIDES + 1];
+	static vec3 sides_out[CACTUS_MAX_RINGS][CACTUS_MAX_SIDES + 1];
+	static uint32_t indices[CACTUS_MAX_RINGS][CACTUS_MAX_SIDES + 1];
+	vec3 directions[CACTUS_MAX_RINGS];
+	vec3 side;
+	float along[CACTUS_MAX_RINGS];
+	// (many ribs: a crest and a valley each, sharp as a saguaro's are; few:
+	// rounded, four sides each)
+	int per_rib = ribs >= 12 && radii[count / 2 > 0 ? count / 2 : 0] < 0.15f ? 2 : 4;
+	int sides = ribs * per_rib;
+	float spine_size = cactus->spine_size;
+	float spine_spacing = cactus->spine_spacing > 0.0f ? cactus->spine_spacing : 0.05f;
+	float next_spines[CACTUS_MAX_SIDES];
+
+	count = count < CACTUS_MAX_RINGS ? count : CACTUS_MAX_RINGS;
+	if (sides > CACTUS_MAX_SIDES)
+	{
+		per_rib = CACTUS_MAX_SIDES / ribs > 0 ? CACTUS_MAX_SIDES / ribs : 1;
+		sides = ribs * per_rib;
+	}
+	if (count < 2)
+	{
+		return;
+	}
+	for (int i = 0; i < count; i++)
+	{
+		vec3 from = points[i > 0 ? i - 1 : 0];
+		vec3 to = points[i + 1 < count ? i + 1 : count - 1];
+
+		directions[i] = normalized(sub(to, from));
+		along[i] = i == 0 ? 0.0f : along[i - 1] + sqrtf(dot(sub(points[i], points[i - 1]), sub(points[i], points[i - 1])));
+	}
+	// The ribs' rings, their sides carried along the path (no twist); the
+	// ribs wandering a little round it as they go up, not ruled straight
+	side = perpendicular(directions[0]);
+	{
+		float wander_phase = random_between(0.0f, 2.0f * PI_F);
+		float wander = 0.35f / (float)ribs;
+
+		for (int i = 0; i < count; i++)
+		{
+			vec3 other;
+			float twist = wander * sinf(along[i] * 1.7f + wander_phase) + 0.5f * wander * sinf(along[i] * 4.1f + 2.0f * wander_phase);
+
+			side = normalized(sub(side, scale(directions[i], dot(side, directions[i]))));
+			other = cross(directions[i], side);
+			for (int k = 0; k <= sides; k++)
+			{
+				float angle = 2.0f * PI_F * (float)k / (float)sides + twist * 2.0f * PI_F;
+			// (a rib's crest at every fourth side, its valley halfway)
+				float rib = 0.5f - 0.5f * cosf((angle - twist * 2.0f * PI_F) * (float)ribs);
+				// (the crests sharper, the valleys wider: pleats, not a
+				// wave)
+				float pleat = powf(rib, 0.6f);
+				float radius = radii[i] * (1.0f - rib_depth * pleat);
+				vec3 out = add(scale(side, cosf(angle)), scale(other, sinf(angle)));
+
+				sides_out[i][k] = out;
+				grid[i][k] = add(points[i], scale(out, radius));
+			}
+		}
+	}
+	plant->mesh.plant_along = 0.0f;
+	plant->mesh.plant_extra = 0.0f;
+	for (int i = 0; i < count; i++)
+	{
+		for (int k = 0; k <= sides; k++)
+		{
+			int left = k > 0 ? k - 1 : sides - 1;
+			int right = k < sides ? k + 1 : 1;
+			vec3 around = sub(grid[i][right], grid[i][left]);
+			vec3 up = sub(grid[i + 1 < count ? i + 1 : i][k], grid[i > 0 ? i - 1 : i][k]);
+			vec3 normal = cross(around, up);
+
+			// (at a closed end the ring is a point: the way out of the
+			// path there, and along it at the very ends)
+			if (dot(normal, normal) < 1e-12f || radii[i] < 1e-4f)
+			{
+				normal = i == 0 ? scale(directions[0], -1.0f) : (i == count - 1 ? directions[count - 1] : sides_out[i][k]);
+			}
+			normal = normalized(normal);
+			if (dot(normal, sides_out[i][k]) < 0.0f && radii[i] >= 1e-4f)
+			{
+				normal = scale(normal, -1.0f);
+			}
+			indices[i][k] = add_vertex(&plant->mesh, grid[i][k], normal, normalized(around), directions[i], (float)ribs * (float)k / (float)sides + 0.5f,
+				along[i] / plant->bark_meters);
+		}
+	}
+	for (int i = 0; i + 1 < count; i++)
+	{
+		for (int k = 0; k < sides; k++)
+		{
+			vec3 out = sides_out[i][k];
+
+			if (radii[i] >= 1e-4f || radii[i + 1] >= 1e-4f)
+			{
+				facing_triangle(&plant->mesh, MATERIAL_TRUNK, indices[i][k], indices[i][k + 1], indices[i + 1][k + 1], out);
+				facing_triangle(&plant->mesh, MATERIAL_TRUNK, indices[i][k], indices[i + 1][k + 1], indices[i + 1][k], out);
+			}
+		}
+	}
+	// The spine clusters: cards flat on the crests, a little out
+	for (int k = 0; k < sides; k++)
+	{
+		next_spines[k] = random_between(0.0f, spine_spacing);
+	}
+	if (spine_size > 0.0f && plant->leaf_count > 0)
+	{
+		for (int i = 1; i + 1 < count; i++)
+		{
+			for (int k = 0; k < sides; k += per_rib)
+			{
+				vec3 out;
+				vec3 across;
+				const cell_place_t *place;
+
+				if (along[i] < next_spines[k] || radii[i] < spine_size * 0.5f)
+				{
+					continue;
+				}
+				next_spines[k] = along[i] + spine_spacing * random_between(0.85f, 1.15f);
+				out = normalized(sub(grid[i][k], points[i]));
+				across = normalized(cross(out, directions[i]));
+				place = &plant->leaves[random_index(plant->leaf_count)];
+				add_picture(&plant->mesh, add(grid[i][k], add(scale(out, spine_size * 0.15f), scale(directions[i], -spine_size * 0.5f))), directions[i], across,
+					spine_size, out, place);
+			}
+		}
+	}
+	// Its top's flower spots: round the crests near its top, facing out
+	// and up
+	if (top_spots != NULL)
+	{
+		for (int i = count - 1; i >= 0 && along[count - 1] - along[i] < fmaxf(radii[0], 0.04f) * 1.2f; i--)
+		{
+			for (int k = 0; k < sides; k += per_rib)
+			{
+				if (radii[i] > 1e-4f)
+				{
+					cactus_spot(top_spots, grid[i][k], add(sides_out[i][k], scale(directions[count - 1], 1.2f)));
+				}
+			}
+		}
+	}
+}
+
+// A column's (or an arm's) rings: from foot up its path, a little round at
+// its foot, its top a dome
+static int cactus_column_rings(vec3 foot, vec3 way, float length, float radius, float bend, vec3 *points, float *radii)
+{
+	// (a ring every radius: its girth changes up it)
+	int body = (int)fminf(fmaxf(length / fmaxf(radius, 0.01f), 4.0f), 48.0f);
+	const int dome = 6;
+	vec3 sway = scale(perpendicular(way), bend * length);
+	int count = 0;
+	float bulge_phase = random_between(0.0f, 2.0f * PI_F);
+
+	for (int i = 0; i <= body; i++)
+	{
+		float t = (float)i / (float)body;
+		vec3 point = add(add(foot, scale(way, (length - radius) * t)), scale(sway, t * t));
+
+		points[count] = point;
+		// (a little narrower at the foot, where it sits; fullest a third up,
+		// narrowing slowly to its top; a slow swell and pinch along it,
+		// the wet years and the dry)
+		radii[count] = radius * (0.86f + 0.14f * smooth_step(0.0f, 0.12f, t)) * (1.04f - 0.14f * smooth_step(0.3f, 1.0f, t))
+			* (1.0f + 0.035f * sinf(t * length * 2.3f + bulge_phase));
+		count++;
+	}
+	{
+		vec3 top = points[count - 1];
+		vec3 top_way = normalized(add(way, scale(sway, 2.0f / fmaxf(length, 0.01f))));
+		float top_radius = radii[count - 1];
+
+		for (int i = 1; i <= dome; i++)
+		{
+			float angle = 0.5f * PI_F * (float)i / (float)dome;
+
+			// (a blunt dome, a little pointed)
+			points[count] = add(top, scale(top_way, top_radius * powf(sinf(angle), 0.8f) * 1.05f));
+			radii[count] = i == dome ? 0.0f : top_radius * cosf(angle);
+			count++;
+		}
+	}
+	return count;
+}
+
+// A pad (a prickly pear's): a flattened oval from foot along way, its
+// faces across normal; its skin the bark laid flat over both faces. Its
+// rim's top half, the next pads' and the flowers' spots
+static void cactus_pad(plant_t *plant, vec3 foot, vec3 way, vec3 normal, float length, float width, float thickness, int level, cactus_spots_t *spots)
+{
+	const plant_cactus_t *cactus = &plant->cactus;
+	const int around = 14;
+	const int across_rows = 4;
+	vec3 side = normalized(cross(normal, way));
+	vec3 middle = add(foot, scale(way, length * 0.5f));
+	float half_length = length * 0.5f;
+	float half_width = width * 0.5f;
+	float half_thickness = thickness * 0.5f;
+	uint32_t rows[7][19];
+	int levels = cactus->levels > 0 ? cactus->levels : 3;
+	int children_most = cactus->children > 0 ? cactus->children : 3;
+
+	plant->mesh.plant_along = 0.0f;
+	plant->mesh.plant_extra = 0.0f;
+	for (int r = 0; r <= across_rows; r++)
+	{
+		// (from one face's middle over the rim to the other's)
+		float lift = -0.5f * PI_F + PI_F * (float)r / (float)across_rows;
+
+		for (int k = 0; k <= around; k++)
+		{
+			float angle = 2.0f * PI_F * (float)k / (float)around;
+			// (an egg: its foot narrower, its top round)
+			float narrow = 1.0f - 0.25f * smooth_step(0.0f, 1.0f, -cosf(angle));
+			float x = sinf(angle) * cosf(lift) * half_width * narrow;
+			float y = cosf(angle) * cosf(lift) * half_length;
+			float z = sinf(lift) * half_thickness;
+			vec3 point = add(middle, add(add(scale(side, x), scale(way, y)), scale(normal, z)));
+			vec3 out = normalized(add(add(scale(side, x / (half_width * half_width * narrow)), scale(way, y / (half_length * half_length))),
+				scale(normal, z / (half_thickness * half_thickness))));
+
+			rows[r][k] = add_vertex(&plant->mesh, point, out, side, way, x / plant->bark_meters, y / plant->bark_meters);
+		}
+	}
+	for (int r = 0; r < across_rows; r++)
+	{
+		for (int k = 0; k < around; k++)
+		{
+			vec3 out = add(scale(normal, sinf(-0.5f * PI_F + PI_F * ((float)r + 0.5f) / (float)across_rows)),
+				add(scale(side, sinf(2.0f * PI_F * ((float)k + 0.5f) / (float)around)), scale(way, cosf(2.0f * PI_F * ((float)k + 0.5f) / (float)around))));
+
+			facing_triangle(&plant->mesh, MATERIAL_TRUNK, rows[r][k], rows[r][k + 1], rows[r + 1][k + 1], out);
+			facing_triangle(&plant->mesh, MATERIAL_TRUNK, rows[r][k], rows[r + 1][k + 1], rows[r + 1][k], out);
+		}
+	}
+	// Its rim's top: the flowers' and fruit's spots (on the last pads), or
+	// the next pads
+	if (level + 1 >= levels)
+	{
+		for (int n = 0; n < 5; n++)
+		{
+			float angle = random_between(-1.0f, 1.0f);
+			vec3 rim_way = normalized(add(scale(way, cosf(angle)), scale(side, sinf(angle))));
+
+			cactus_spot(spots, add(middle, add(scale(way, cosf(angle) * half_length * 0.97f), scale(side, sinf(angle) * half_width * 0.97f))),
+				add(rim_way, v3(0.0f, 0.6f, 0.0f)));
+		}
+		return;
+	}
+	{
+		int children = 1 + random_index(children_most);
+
+		for (int c = 0; c < children; c++)
+		{
+			float angle = random_between(-1.2f, 1.2f);
+			vec3 attach = add(middle, add(scale(way, cosf(angle) * half_length * 0.9f), scale(side, sinf(angle) * half_width * 0.9f)));
+			vec3 child_way = normalized(add(add(scale(way, cosf(angle)), scale(side, sinf(angle))), v3(0.0f, 0.35f, 0.0f)));
+			float turn = random_between(-1.2f, 1.2f);
+			vec3 child_side = normalized(cross(child_way, normal));
+			vec3 child_normal = normalized(add(scale(normalized(sub(normal, scale(child_way, dot(normal, child_way)))), cosf(turn)), scale(child_side, sinf(turn))));
+			float shrink = random_between(0.75f, 1.0f);
+
+			cactus_pad(plant, sub(attach, scale(child_way, length * shrink * 0.06f)), child_way, child_normal, length * shrink, width * shrink, thickness * shrink,
+				level + 1, spots);
+		}
+	}
+}
+
+// A joint (a cholla's) and the ones out of its tip, levels deep
+static void cactus_joint(plant_t *plant, vec3 foot, vec3 way, float length, float radius, int level, cactus_spots_t *spots)
+{
+	const plant_cactus_t *cactus = &plant->cactus;
+	int levels = cactus->levels > 0 ? cactus->levels : 3;
+	int children_most = cactus->children > 0 ? cactus->children : 3;
+	int ribs = cactus->ribs > 0 ? cactus->ribs : 8;
+	vec3 points[12];
+	float radii[12];
+	int count = 0;
+
+	// (round at both ends: a sausage, its foot sunk in its parent's tip)
+	for (int i = 0; i <= 6; i++)
+	{
+		float t = (float)i / 6.0f;
+		float end = fminf(t, 1.0f - t) / 0.17f;
+
+		points[count] = add(foot, scale(way, length * t));
+		radii[count] = i == 0 || i == 6 ? 0.0f : radius * sqrtf(fminf(fmaxf(end * (2.0f - fminf(end, 1.0f)), 0.0f), 1.0f));
+		count++;
+	}
+	cactus_body(plant, points, radii, count, ribs, cactus->rib_depth > 0.0f ? cactus->rib_depth : 0.15f, NULL);
+	if (level + 1 >= levels)
+	{
+		cactus_spot(spots, add(foot, scale(way, length)), way);
+		return;
+	}
+	{
+		// (forking, low down at least in two: a little tree of joints)
+		int children = level < 2 ? 2 + random_index(children_most > 1 ? children_most - 1 : 1) : 1 + random_index(children_most);
+
+		for (int c = 0; c < children; c++)
+		{
+			float spread = random_between(0.35f, 0.9f);
+			float turn = random_between(0.0f, 2.0f * PI_F);
+			vec3 side = perpendicular(way);
+			vec3 other = cross(way, side);
+			vec3 out = add(scale(side, cosf(turn)), scale(other, sinf(turn)));
+			// (out and mostly up: a cholla's joints climb)
+			vec3 child_way = normalized(add(add(scale(way, cosf(spread)), scale(out, sinf(spread))), v3(0.0f, 0.25f, 0.0f)));
+
+			cactus_joint(plant, add(foot, scale(way, length * 0.92f)), child_way, length * random_between(0.75f, 1.0f), radius * random_between(0.85f, 1.0f),
+				level + 1, spots);
+		}
+	}
+}
+
+// A cactus (kind cactus): columns (and their arms), barrels, pads or joints
+// out of its foot; flowers and fruit on its spots
+static void grow_cactus(plant_t *plant)
+{
+	const plant_cactus_t *cactus = &plant->cactus;
+	int stems = cactus->stems > 0 ? cactus->stems : 1;
+	float lean = (cactus->stem_lean > 0.0f ? cactus->stem_lean : 8.0f) * PI_F / 180.0f;
+	float radius = cactus->radius > 0.0f ? cactus->radius : 0.15f;
+	int ribs = cactus->ribs > 0 ? cactus->ribs : 12;
+	float rib_depth = cactus->rib_depth > 0.0f ? fminf(cactus->rib_depth, 0.5f) : 0.12f;
+	static cactus_spots_t spots;
+	static vec3 points[CACTUS_MAX_RINGS];
+	static float radii[CACTUS_MAX_RINGS];
+
+	spots.count = 0;
+	for (int s = 0; s < stems; s++)
+	{
+		float turn = random_between(0.0f, 2.0f * PI_F);
+		vec3 out = v3(cosf(turn), 0.0f, sinf(turn));
+		// (more than one: round the foot, leaning out from it)
+		float spread = stems > 1 ? random_between(0.4f, 1.0f) : 0.0f;
+		vec3 foot = scale(out, stems > 1 ? radius * 1.6f * spread * sqrtf((float)stems) * 0.5f : 0.0f);
+		vec3 way = normalized(add(v3(0.0f, 1.0f, 0.0f), scale(out, tanf(lean * (stems > 1 ? spread : random_between(0.0f, 0.5f))))));
+		float height = plant->height * (stems > 1 && s > 0 ? random_between(0.6f, 1.0f) : 1.0f);
+
+		switch (cactus->form)
+		{
+			case PLANT_CACTUS_BARREL:
+			{
+				// A barrel: fat, round-shouldered, its top a low dome
+				int count = 0;
+				const int rings = 14;
+				float own_radius = radius * (s > 0 ? random_between(0.6f, 1.0f) : 1.0f);
+				float own_height = fmaxf(height, own_radius * 0.8f);
+
+				for (int i = 0; i <= rings; i++)
+				{
+					float t = (float)i / (float)rings;
+					// (its shoulders round from 0.6 up, to a point on top)
+					float shoulder = smooth_step(0.0f, 1.0f, (t - 0.55f) / 0.45f);
+					float r = own_radius * (0.85f + 0.15f * sinf(PI_F * fminf(t / 0.6f, 1.0f) * 0.5f)) * sqrtf(fmaxf(1.0f - shoulder * shoulder, 0.0f));
+
+					points[count] = add(foot, scale(way, own_height * (t < 0.55f ? t : 0.55f + (t - 0.55f) * 0.7f)));
+					radii[count] = i == rings ? 0.0f : r;
+					count++;
+				}
+				cactus_body(plant, points, radii, count, ribs, rib_depth, &spots);
+				break;
+			}
+			case PLANT_CACTUS_PADS:
+			{
+				float length = cactus->segment_length > 0.0f ? cactus->segment_length : 0.3f;
+				float width = cactus->segment_width > 0.0f ? cactus->segment_width : 0.2f;
+				float thickness = cactus->segment_thickness > 0.0f ? cactus->segment_thickness : 0.03f;
+				vec3 normal = normalized(cross(way, perpendicular(way)));
+
+				// (its foot a little into the ground)
+				cactus_pad(plant, sub(foot, scale(way, length * 0.12f)), way, normal, length, width, thickness, 0, &spots);
+				break;
+			}
+			case PLANT_CACTUS_JOINTS:
+			{
+				float length = cactus->segment_length > 0.0f ? cactus->segment_length : 0.3f;
+				float joint_radius = cactus->segment_width > 0.0f ? cactus->segment_width : 0.03f;
+
+				// (the trunk: a thicker, longer joint)
+				cactus_joint(plant, sub(foot, v3(0.0f, length * 0.1f, 0.0f)), way, fmaxf(length * 1.4f, height * 0.35f), joint_radius * 1.3f, 0, &spots);
+				break;
+			}
+			default:
+			{
+				// A column; its arms out of its side, out, an elbow, up
+				int count = cactus_column_rings(foot, way, height, radius * (s > 0 ? random_between(0.8f, 1.0f) : 1.0f), random_between(-0.04f, 0.04f), points, radii);
+				int arms = s == 0 ? cactus->arms : 0;
+				float arm_from = cactus->arm_from > 0.0f ? cactus->arm_from : 0.35f;
+				float arm_length = (cactus->arm_length > 0.0f ? cactus->arm_length : 0.35f) * height;
+				float arm_radius = radius * (cactus->arm_radius > 0.0f ? cactus->arm_radius : 0.7f);
+
+				cactus_body(plant, points, radii, count, ribs, rib_depth, &spots);
+				for (int a = 0; a < arms; a++)
+				{
+					// (spread up the column, each in its own stretch of it)
+					float at = arm_from + (0.75f - arm_from) * ((float)a + random_between(0.1f, 0.9f)) / (float)arms;
+					float arm_turn = turn + 2.0f * PI_F * (float)a / (float)arms + random_between(-0.5f, 0.5f);
+					vec3 arm_out = v3(cosf(arm_turn), 0.0f, sinf(arm_turn));
+					vec3 start = add(foot, scale(way, height * at));
+					float elbow = radius * random_between(3.0f, 4.4f);
+					int arm_count = 0;
+					static vec3 arm_points[CACTUS_MAX_RINGS];
+					static float arm_radii[CACTUS_MAX_RINGS];
+					const int bend_rings = 7;
+
+					// (out of the column's middle, sagging a little at first,
+					// then round and up: a saguaro's elbow; thicker where it
+					// leaves the column)
+					for (int i = 0; i <= bend_rings; i++)
+					{
+						float t = (float)i / (float)bend_rings;
+						float angle = 0.5f * PI_F * t;
+						float sag = -0.35f * elbow * sinf(PI_F * fminf(t * 1.6f, 1.0f));
+
+						arm_points[arm_count] = add(start, add(scale(arm_out, elbow * sinf(angle)), v3(0.0f, elbow * (1.0f - cosf(angle)) * 0.9f + sag, 0.0f)));
+						arm_radii[arm_count] = arm_radius * (1.0f + 0.25f * (1.0f - smooth_step(0.0f, 0.5f, t)));
+						arm_count++;
+					}
+					{
+						vec3 rise_foot = arm_points[arm_count - 1];
+						int rise_count = cactus_column_rings(rise_foot, v3(0.0f, 1.0f, 0.0f), arm_length * random_between(0.7f, 1.1f), arm_radius, 0.0f,
+							arm_points + arm_count, arm_radii + arm_count);
+
+						// (its first ring the elbow's last again: dropped)
+						for (int i = arm_count; i + 1 < arm_count + rise_count; i++)
+						{
+							arm_points[i] = arm_points[i + 1];
+							arm_radii[i] = arm_radii[i + 1];
+						}
+						arm_count += rise_count - 1;
+					}
+					cactus_body(plant, arm_points, arm_radii, arm_count, ribs, rib_depth, &spots);
+				}
+				break;
+			}
+		}
+	}
+	// Flowers and fruit on its spots, none twice
+	{
+		int flowers = plant->head_count > 0 ? cactus->flowers : 0;
+		int fruits = plant->fruit_count > 0 ? cactus->fruits : 0;
+		float flower_size = cactus->flower_size > 0.0f ? cactus->flower_size : 0.06f;
+		float fruit_size = cactus->fruit_size > 0.0f ? cactus->fruit_size : 0.05f;
+		plant_herb_t flower_shape;
+
+		memset(&flower_shape, 0, sizeof(flower_shape));
+		flower_shape.head_shape = PLANT_HEAD_CUP;
+		flower_shape.cup_size = 0.35f;
+		flower_shape.cup_depth = 0.9f;
+		flower_shape.disc_curve = -0.35f;
+		for (int n = 0; n < flowers + fruits && spots.count > 0; n++)
+		{
+			int index = random_index(spots.count);
+			vec3 point = spots.points[index];
+			vec3 way = spots.ways[index];
+
+			spots.points[index] = spots.points[spots.count - 1];
+			spots.ways[index] = spots.ways[spots.count - 1];
+			spots.count--;
+			if (n < flowers)
+			{
+				add_flower_disc(plant, &flower_shape, point, flower_size * random_between(0.85f, 1.1f), random_index(plant->head_count), &way);
+			}
+			else
+			{
+				add_fruit_body(plant, sub(point, scale(way, fruit_size * 0.1f)), way, fruit_size * random_between(0.85f, 1.1f), fruit_size * 0.6f, false, false,
+					&plant->fruits[random_index(plant->fruit_count)]);
+				plant->fruits_grown++;
+			}
+		}
+	}
+}
+
 #define LOG_SIDES 48
 #define LOG_MAX_RINGS 160
 #define LOG_MAX_LIMBS 24
@@ -10772,6 +11370,7 @@ bool plant_kind_is_tree(int kind) { return kind_at(kind)->shape == SHAPE_TREE; }
 bool plant_kind_is_mushroom(int kind) { return kind_at(kind)->shape == SHAPE_MUSHROOM; }
 bool plant_kind_is_stump(int kind) { return shape_is_dead_wood(kind_at(kind)->shape); }
 bool plant_kind_is_log(int kind) { return kind_at(kind)->shape == SHAPE_LOG; }
+bool plant_kind_is_cactus(int kind) { return kind_at(kind)->shape == SHAPE_CACTUS; }
 float plant_kind_height(int kind) { return kind_at(kind)->height_meters; }
 float plant_kind_leaf_size(int kind) { return kind_at(kind)->leaf_size; }
 
@@ -11231,6 +11830,7 @@ bool plant_recipe_load(plant_recipe_t *recipe, const char *path)
 		else if (strncmp(key, "herb_", 5) == 0 && plant_herb_set(&recipe->herb, key + 5, value)) { }
 		else if (strncmp(key, "stump_", 6) == 0 && plant_stump_set(&recipe->stump, key + 6, value)) { }
 		else if (strncmp(key, "log_", 4) == 0 && plant_log_set(&recipe->log, key + 4, value)) { }
+		else if (strncmp(key, "cactus_", 7) == 0 && plant_cactus_set(&recipe->cactus, key + 7, value)) { }
 		else if (strcmp(key, "tip_lift") == 0) { recipe->tip_lift = strtof(value, NULL); }
 		else if (strcmp(key, "collar") == 0) { recipe->collar = strtof(value, NULL); }
 		else if (strcmp(key, "root_flare") == 0) { recipe->root_flare = strtof(value, NULL); }
@@ -11444,6 +12044,7 @@ bool plant_recipe_save(const plant_recipe_t *recipe, const char *path)
 	herb_save(file, &recipe->herb);
 	stump_save(file, &recipe->stump);
 	log_save(file, &recipe->log);
+	cactus_save(file, &recipe->cactus);
 	fprintf(file, "stems = %d\nfork_height = %g\nextra_stem_chance = %g\ngnarl = %g\nkinks = %g\n", recipe->stems,
 		(double)recipe->fork_height, (double)recipe->extra_stem_chance, (double)recipe->gnarl, (double)recipe->kinks);
 	fprintf(file, "lean_degrees = %g\nlean_length = %g\nstraighten = %g\nwind_side = %g\n", (double)recipe->lean_degrees,
@@ -11961,6 +12562,7 @@ bool plant_grow(const plant_recipe_t *recipe, const plant_atlas_t *atlas, plant_
 		// (head_fruit)
 		plant.twig_count = 0;
 		if (!shape_is_dead_wood(kind.shape)
+			&& kind.shape != SHAPE_CACTUS
 			&& (!recipe->herb.given || (recipe->herb.stalk_fruits <= 0 && recipe->herb.stalk_fruit_top == 0 && recipe->herb.head_fruit <= 0.0f)))
 		{
 			plant.fruit_count = 0;
@@ -11995,6 +12597,7 @@ bool plant_grow(const plant_recipe_t *recipe, const plant_atlas_t *atlas, plant_
 	plant.herb = recipe->herb;
 	plant.stump = recipe->stump;
 	plant.log = recipe->log;
+	plant.cactus = recipe->cactus;
 	plant.stump_wood = recipe->wood[0][0] != '\0';
 	plant.wood_meters = fmaxf(recipe->wood_meters, 0.05f);
 	switch (kind.shape)
@@ -12007,6 +12610,7 @@ bool plant_grow(const plant_recipe_t *recipe, const plant_atlas_t *atlas, plant_
 		case SHAPE_MUSHROOM: grow_mushroom(&plant); break;
 		case SHAPE_STUMP: grow_stump(&plant); break;
 		case SHAPE_LOG: grow_log(&plant); break;
+		case SHAPE_CACTUS: grow_cactus(&plant); break;
 	}
 	// The winter's snow baked in (whole boughs), before the levels of detail
 	// shuffle the foliage
@@ -12106,7 +12710,7 @@ bool plant_grow(const plant_recipe_t *recipe, const plant_atlas_t *atlas, plant_
 	mesh_out->bones = plant.mesh.bones;
 	mesh_out->bone_count = plant.mesh.bone_count;
 	mesh_out->tree = kind.shape == SHAPE_TREE;
-	mesh_out->still = kind.shape == SHAPE_MUSHROOM || shape_is_dead_wood(kind.shape);
+	mesh_out->still = kind.shape == SHAPE_MUSHROOM || kind.shape == SHAPE_CACTUS || shape_is_dead_wood(kind.shape);
 	for (int m = 0; m < MATERIAL_COUNT; m++)
 	{
 		mesh_out->lods[m] = plant.mesh.lods[m];

@@ -221,6 +221,43 @@ typedef struct
 // the key is none of them)
 bool plant_log_set(plant_log_t *log, const char *key, const char *value);
 
+// A cactus's shape (kind cactus): its skin the recipe's bark (cactus_ribbed:
+// one rib across the picture; cactus_pad: the pads'), the leaf pictures its
+// spine clusters (cards on the ribs' crests), its flowers the head
+// pictures, its fruit the fruit's
+#define PLANT_CACTUS_COLUMNS 0             // ribbed columns (a saguaro, an organ pipe, a hedgehog cactus's clump)
+#define PLANT_CACTUS_BARREL 1              // a ribbed barrel, round-topped (a barrel cactus)
+#define PLANT_CACTUS_PADS 2                // flat pads on pads (a prickly pear)
+#define PLANT_CACTUS_JOINTS 3              // branching ribbed joints (a cholla)
+typedef struct
+{
+	bool given;
+	int form;                          // PLANT_CACTUS_*
+	int stems;                         // columns, barrels or pads out of its foot (0: 1)
+	float stem_lean;                   // how far they lean out, degrees (0: 8)
+	float radius;                      // a column's or a barrel's, meters (0: 0.15)
+	int ribs;                          // (0: 12)
+	float rib_depth;                   // how deep between them, of the radius (0: 0.12)
+	int arms;                          // a column's arms: out, then up (a saguaro's)
+	float arm_from;                    // the lowest, of its height (0: 0.35)
+	float arm_length;                  // up from its elbow, of its height (0: 0.35)
+	float arm_radius;                  // of the column's (0: 0.7)
+	int levels;                        // pads on pads, joints on joints: how many deep (0: 3)
+	int children;                      // the most out of each (0: 3)
+	float segment_length;              // a pad's or a joint's, meters (0: 0.3)
+	float segment_width;               // a pad's width, a joint's radius, meters (0: 0.2, 0.03)
+	float segment_thickness;           // a pad's, meters (0: 0.03)
+	float spine_size;                  // the spine clusters' cards across, meters (0: none)
+	float spine_spacing;               // up a crest between them, meters (0: 0.05)
+	int flowers;                       // round its top or on its pads' rims
+	float flower_size;                 // meters (0: 0.06)
+	int fruits;                        // the same places (the fruit picture)
+	float fruit_size;                  // meters long (0: 0.05)
+} plant_cactus_t;
+
+// One of a cactus's values by its recipe key, without the "cactus_"
+bool plant_cactus_set(plant_cactus_t *cactus, const char *key, const char *value);
+
 // A small plant's shape (the kinds tuft, rosette, flower): its leaves round
 // its foot, its flower stalks out of its middle. Not given: the kind's own
 // (as it always grew). Burdock, plantain, foxglove...: plant_herb_preset
@@ -470,6 +507,7 @@ typedef struct
 	plant_herb_t herb;                 // a small plant's shape (tuft, rosette, flower)
 	plant_stump_t stump;               // a stump's shape
 	plant_log_t log;                   // a log's shape
+	plant_cactus_t cactus;             // a cactus's shape
 	// The trunk (trees; below 0: the kind's)
 	int stems;                         // trunks (-1: the kind's)
 	float fork_height;                 // they grow as one up to this much of the height, then part (0: apart from the ground)
@@ -558,6 +596,7 @@ int plant_kind_find(const char *name);       // its name or alias; -1 if none
 bool plant_kind_is_tree(int kind);
 bool plant_kind_is_stump(int kind);      // dead wood (a stump, a log): no leaves, its pictures its fruit
 bool plant_kind_is_log(int kind);        // made of the recipe's log shape (plant_log_t)
+bool plant_kind_is_cactus(int kind);     // made of the recipe's cactus shape (plant_cactus_t)
 bool plant_kind_is_mushroom(int kind);   // made of the recipe's mushroom shape (plant_mushroom_t); its leaf: its texture
 // What a kind does when the recipe leaves it to the kind (for a window to show)
 float plant_kind_height(int kind);
