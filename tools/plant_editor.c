@@ -1675,6 +1675,13 @@ static void panel(editor_t *editor)
 			centimeters = cactus->spine_spacing * 100.0f;
 			nk_property_float(context, "  apart up the crests (cm; 0: 5)", 0.0f, &centimeters, 50.0f, 0.2f, 0.1f);
 			cactus->spine_spacing = centimeters / 100.0f;
+			{
+				nk_bool standing = cactus->spines_standing != 0 ? nk_true : nk_false;
+
+				nk_checkbox_label(context, "  standing out (crossed)", &standing);
+				cactus->spines_standing = standing != nk_false ? 1 : 0;
+			}
+			nk_property_float(context, "  knobs up the crests (0..1)", 0.0f, &cactus->tubercles, 1.0f, 0.02f, 0.01f);
 		}
 		nk_property_int(context, "Flowers (the head pictures)", 0, &cactus->flowers, 60, 1, 0.2f);
 		if (cactus->form == PLANT_CACTUS_COLUMNS)

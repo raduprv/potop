@@ -250,6 +250,8 @@ typedef struct
 	float segment_thickness;           // a pad's, meters (0: 0.03)
 	float spine_size;                  // the spine clusters' cards across, meters (0: none)
 	float spine_spacing;               // up a crest between them, meters (0: 0.05)
+	int spines_standing;               // 1: the spine cards standing out of it (two crossed: a fuzzy outline, a cholla's), not flat on it
+	float tubercles;                   // the crests broken into knobs, one each spine_spacing, staggered rib to rib (0: smooth .. 1)
 	int flowers;                       // round its top or on its pads' rims
 	int flowers_along;                 // 1: columns' flowers out of their sides, from a third up (a hedgehog cactus's)
 	float flower_size;                 // meters (0: 0.06)

@@ -145,6 +145,7 @@ tools/potop_twig --width 192 thistle_leaf plant_plans/twigs/thistle_leaf.png
 # Cacti: spine clusters, flowers (from above, from below beside them), a prickly pear's fruit
 tools/potop_twig --width 128 cactus_spines plant_plans/twigs/cactus_spines.png
 tools/potop_twig --width 128 barrel_spines plant_plans/twigs/barrel_spines.png
+tools/potop_twig --width 128 cholla_spines plant_plans/twigs/cholla_spines.png
 tools/potop_twig --width 128 cactus_fruit plant_plans/twigs/cactus_fruit.png
 tools/potop_twig --width 256 opuntia_cactus_flower plant_plans/twigs/opuntia_flower.png
 tools/potop_twig --width 256 opuntia_cactus_under plant_plans/twigs/opuntia_flower_under.png

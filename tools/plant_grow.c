@@ -9067,6 +9067,8 @@ static const struct
 	{ "segment_thickness", offsetof(plant_cactus_t, segment_thickness), false },
 	{ "spine_size", offsetof(plant_cactus_t, spine_size), false },
 	{ "spine_spacing", offsetof(plant_cactus_t, spine_spacing), false },
+	{ "spines_standing", offsetof(plant_cactus_t, spines_standing), true },
+	{ "tubercles", offsetof(plant_cactus_t, tubercles), false },
 	{ "flowers", offsetof(plant_cactus_t, flowers), true },
 	{ "flowers_along", offsetof(plant_cactus_t, flowers_along), true },
 	{ "flower_size", offsetof(plant_cactus_t, flower_size), false },
@@ -9166,7 +9168,8 @@ static void cactus_body(plant_t *plant, const vec3 *points, const float *radii, 
 	float along[CACTUS_MAX_RINGS];
 	// (many ribs: a crest and a valley each, sharp as a saguaro's are; few:
 	// rounded, four sides each)
-	int per_rib = ribs >= 12 && radii[count / 2 > 0 ? count / 2 : 0] < 0.15f ? 2 : 4;
+	float tubercles = fminf(fmaxf(cactus->tubercles, 0.0f), 1.0f);
+	int per_rib = (ribs >= 12 && radii[count / 2 > 0 ? count / 2 : 0] < 0.15f) || tubercles > 0.0f ? 2 : 4;
 	int sides = ribs * per_rib;
 	float spine_size = cactus->spine_size;
 	float spine_spacing = cactus->spine_spacing > 0.0f ? cactus->spine_spacing : 0.05f;
@@ -9213,6 +9216,17 @@ static void cactus_body(plant_t *plant, const vec3 *points, const float *radii, 
 				// wave)
 				float pleat = powf(rib, 0.6f);
 				float radius = radii[i] * (1.0f - rib_depth * pleat);
+
+				// (knobs up each crest, every spine_spacing, rib to rib a
+				// half step apart: a cholla's tubercles, a spine cluster
+				// on each)
+				if (tubercles > 0.0f)
+				{
+					int rib_index = (int)floorf((float)k / (float)per_rib + 0.5f);
+					float knob = 0.5f + 0.5f * cosf(2.0f * PI_F * (along[i] / spine_spacing + 0.5f * (float)(rib_index & 1)));
+
+					radius *= 1.0f + tubercles * 0.6f * (1.0f - pleat) * (knob - 0.5f);
+				}
 				vec3 out = add(scale(side, cosf(angle)), scale(other, sinf(angle)));
 
 				sides_out[i][k] = out;
@@ -9263,7 +9277,9 @@ static void cactus_body(plant_t *plant, const vec3 *points, const float *radii, 
 	// The spine clusters: cards flat on the crests, a little out
 	for (int k = 0; k < sides; k++)
 	{
-		next_spines[k] = random_between(0.0f, spine_spacing);
+		// (on the knobs' tops, if it has knobs)
+		next_spines[k] = tubercles > 0.0f ? spine_spacing * (1.0f + 0.5f * (float)((int)floorf((float)k / (float)per_rib + 0.5f) & 1))
+			: random_between(0.0f, spine_spacing);
 	}
 	if (spine_size > 0.0f && plant->leaf_count > 0)
 	{
@@ -9279,12 +9295,24 @@ static void cactus_body(plant_t *plant, const vec3 *points, const float *radii, 
 				{
 					continue;
 				}
-				next_spines[k] = along[i] + spine_spacing * random_between(0.85f, 1.15f);
+				next_spines[k] = tubercles > 0.0f ? next_spines[k] + spine_spacing : along[i] + spine_spacing * random_between(0.85f, 1.15f);
 				out = normalized(sub(grid[i][k], points[i]));
 				across = normalized(cross(out, directions[i]));
 				place = &plant->leaves[random_index(plant->leaf_count)];
-				add_picture(&plant->mesh, add(grid[i][k], add(scale(out, spine_size * 0.15f), scale(directions[i], -spine_size * 0.5f))), directions[i], across,
-					spine_size, out, place);
+				if (cactus->spines_standing)
+				{
+					// (two cards crossed, standing out of it from their
+					// feet: the spines fan out from the picture's foot)
+					vec3 lit = normalized(add(out, v3(0.0f, 0.6f, 0.0f)));
+
+					add_picture(&plant->mesh, sub(grid[i][k], scale(out, spine_size * 0.05f)), out, directions[i], spine_size, lit, place);
+					add_picture(&plant->mesh, sub(grid[i][k], scale(out, spine_size * 0.05f)), out, across, spine_size, lit, place);
+				}
+				else
+				{
+					add_picture(&plant->mesh, add(grid[i][k], add(scale(out, spine_size * 0.15f), scale(directions[i], -spine_size * 0.5f))), directions[i], across,
+						spine_size, out, place);
+				}
 			}
 		}
 	}
@@ -9459,18 +9487,28 @@ static void cactus_joint(plant_t *plant, vec3 foot, vec3 way, float length, floa
 	int levels = cactus->levels > 0 ? cactus->levels : 3;
 	int children_most = cactus->children > 0 ? cactus->children : 3;
 	int ribs = cactus->ribs > 0 ? cactus->ribs : 8;
-	vec3 points[12];
-	float radii[12];
+	vec3 points[40];
+	float radii[40];
 	int count = 0;
+	// (knobbed: a ring each half knob, so the knobs show)
+	int rings = cactus->tubercles > 0.0f ? (int)fminf(fmaxf(length / ((cactus->spine_spacing > 0.0f ? cactus->spine_spacing : 0.05f) * 0.5f), 6.0f), 36.0f) : 6;
+	// (a little bowed, up: not a ruled tube)
+	vec3 bow = normalized(sub(v3(0.0f, 1.0f, 0.0f), scale(way, way.y)));
 
-	// (round at both ends: a sausage, its foot sunk in its parent's tip)
-	for (int i = 0; i <= 6; i++)
+	if (fabsf(way.y) > 0.98f)
 	{
-		float t = (float)i / 6.0f;
+		bow = perpendicular(way);
+	}
+	// (round at both ends, narrower where it joins: a sausage, its foot
+	// sunk in its parent)
+	for (int i = 0; i <= rings; i++)
+	{
+		float t = (float)i / (float)rings;
 		float end = fminf(t, 1.0f - t) / 0.17f;
 
-		points[count] = add(foot, scale(way, length * t));
-		radii[count] = i == 0 || i == 6 ? 0.0f : radius * sqrtf(fminf(fmaxf(end * (2.0f - fminf(end, 1.0f)), 0.0f), 1.0f));
+		points[count] = add(add(foot, scale(way, length * t)), scale(bow, length * 0.08f * sinf(PI_F * t)));
+		radii[count] = i == 0 || i == rings ? 0.0f
+			: radius * sqrtf(fminf(fmaxf(end * (2.0f - fminf(end, 1.0f)), 0.0f), 1.0f)) * (0.85f + 0.15f * sinf(PI_F * fminf(t * 1.5f, 1.0f)));
 		count++;
 	}
 	cactus_body(plant, points, radii, count, ribs, cactus->rib_depth > 0.0f ? cactus->rib_depth : 0.15f, NULL);
@@ -9483,18 +9521,22 @@ static void cactus_joint(plant_t *plant, vec3 foot, vec3 way, float length, floa
 		// (forking, low down at least in two: a little tree of joints)
 		int children = level < 2 ? 2 + random_index(children_most > 1 ? children_most - 1 : 1) : 1 + random_index(children_most);
 
+		float first_turn = random_between(0.0f, 2.0f * PI_F);
+
 		for (int c = 0; c < children; c++)
 		{
-			float spread = random_between(0.35f, 0.9f);
-			float turn = random_between(0.0f, 2.0f * PI_F);
+			// (out of its side near its tip, wide, each its own way round
+			// it, then a little up: a cholla spreads)
+			float spread = random_between(0.8f, 1.35f);
+			float turn = first_turn + 2.0f * PI_F * ((float)c + random_between(-0.2f, 0.2f)) / (float)children;
 			vec3 side = perpendicular(way);
 			vec3 other = cross(way, side);
 			vec3 out = add(scale(side, cosf(turn)), scale(other, sinf(turn)));
-			// (out and mostly up: a cholla's joints climb)
-			vec3 child_way = normalized(add(add(scale(way, cosf(spread)), scale(out, sinf(spread))), v3(0.0f, 0.25f, 0.0f)));
+			vec3 child_way = normalized(add(add(scale(way, cosf(spread)), scale(out, sinf(spread))), v3(0.0f, 0.35f, 0.0f)));
+			float at = c == 0 ? 0.92f : random_between(0.55f, 0.9f);
 
-			cactus_joint(plant, add(foot, scale(way, length * 0.92f)), child_way, length * random_between(0.75f, 1.0f), radius * random_between(0.85f, 1.0f),
-				level + 1, spots);
+			cactus_joint(plant, add(foot, add(scale(way, length * at), scale(out, radius * 0.3f))), child_way, length * random_between(0.7f, 1.0f),
+				radius * random_between(0.85f, 1.0f), level + 1, spots);
 		}
 	}
 }
