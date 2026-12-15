@@ -1624,6 +1624,10 @@ static void panel(editor_t *editor)
 		nk_layout_row_dynamic(context, ROW, 1);
 		nk_property_int(context, "Out of its foot (0: 1)", 0, &cactus->stems, 40, 1, 0.2f);
 		nk_property_float(context, "  they lean out (degrees; 0: 8)", 0.0f, &cactus->stem_lean, 60.0f, 1.0f, 0.5f);
+		if (cactus->form == PLANT_CACTUS_COLUMNS)
+		{
+			nk_property_float(context, "  bowing out, then up (0..1)", 0.0f, &cactus->stem_curve, 1.0f, 0.02f, 0.01f);
+		}
 		if (cactus->form == PLANT_CACTUS_COLUMNS || cactus->form == PLANT_CACTUS_BARREL || cactus->form == PLANT_CACTUS_JOINTS)
 		{
 			if (cactus->form != PLANT_CACTUS_JOINTS)
@@ -1673,6 +1677,13 @@ static void panel(editor_t *editor)
 			cactus->spine_spacing = centimeters / 100.0f;
 		}
 		nk_property_int(context, "Flowers (the head pictures)", 0, &cactus->flowers, 60, 1, 0.2f);
+		if (cactus->form == PLANT_CACTUS_COLUMNS)
+		{
+			nk_bool along = cactus->flowers_along != 0 ? nk_true : nk_false;
+
+			nk_checkbox_label(context, "  out of the sides, not the tops", &along);
+			cactus->flowers_along = along != nk_false ? 1 : 0;
+		}
 		centimeters = cactus->flower_size * 100.0f;
 		nk_property_float(context, "  across (cm; 0: 6)", 0.0f, &centimeters, 40.0f, 0.2f, 0.1f);
 		cactus->flower_size = centimeters / 100.0f;

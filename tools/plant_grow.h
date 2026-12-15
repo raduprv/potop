@@ -235,6 +235,7 @@ typedef struct
 	int form;                          // PLANT_CACTUS_*
 	int stems;                         // columns, barrels or pads out of its foot (0: 1)
 	float stem_lean;                   // how far they lean out, degrees (0: 8)
+	float stem_curve;                  // columns: bowing out from the foot, then up (an organ pipe's; 0: straight .. 1)
 	float radius;                      // a column's or a barrel's, meters (0: 0.15)
 	int ribs;                          // (0: 12)
 	float rib_depth;                   // how deep between them, of the radius (0: 0.12)
@@ -250,6 +251,7 @@ typedef struct
 	float spine_size;                  // the spine clusters' cards across, meters (0: none)
 	float spine_spacing;               // up a crest between them, meters (0: 0.05)
 	int flowers;                       // round its top or on its pads' rims
+	int flowers_along;                 // 1: columns' flowers out of their sides, from a third up (a hedgehog cactus's)
 	float flower_size;                 // meters (0: 0.06)
 	int fruits;                        // the same places (the fruit picture)
 	float fruit_size;                  // meters long (0: 0.05)

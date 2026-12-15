@@ -9052,6 +9052,7 @@ static const struct
 	{ "form", offsetof(plant_cactus_t, form), true },
 	{ "stems", offsetof(plant_cactus_t, stems), true },
 	{ "stem_lean", offsetof(plant_cactus_t, stem_lean), false },
+	{ "stem_curve", offsetof(plant_cactus_t, stem_curve), false },
 	{ "radius", offsetof(plant_cactus_t, radius), false },
 	{ "ribs", offsetof(plant_cactus_t, ribs), true },
 	{ "rib_depth", offsetof(plant_cactus_t, rib_depth), false },
@@ -9067,6 +9068,7 @@ static const struct
 	{ "spine_size", offsetof(plant_cactus_t, spine_size), false },
 	{ "spine_spacing", offsetof(plant_cactus_t, spine_spacing), false },
 	{ "flowers", offsetof(plant_cactus_t, flowers), true },
+	{ "flowers_along", offsetof(plant_cactus_t, flowers_along), true },
 	{ "flower_size", offsetof(plant_cactus_t, flower_size), false },
 	{ "fruits", offsetof(plant_cactus_t, fruits), true },
 	{ "fruit_size", offsetof(plant_cactus_t, fruit_size), false },
@@ -9286,9 +9288,23 @@ static void cactus_body(plant_t *plant, const vec3 *points, const float *radii, 
 			}
 		}
 	}
-	// Its top's flower spots: round the crests near its top, facing out
-	// and up
-	if (top_spots != NULL)
+	// Its flower spots: round the crests near its top, facing out and up;
+	// or (flowers_along) on its crests from a third up it
+	if (top_spots != NULL && cactus->flowers_along && along[count - 1] > 0.0f)
+	{
+		for (int i = 1; i < count; i += 2)
+		{
+			if (along[i] < along[count - 1] * 0.3f || radii[i] < 1e-4f)
+			{
+				continue;
+			}
+			for (int k = 0; k < sides; k += per_rib * 2)
+			{
+				cactus_spot(top_spots, grid[i][k], add(sides_out[i][k], scale(directions[i], 0.5f)));
+			}
+		}
+	}
+	else if (top_spots != NULL)
 	{
 		for (int i = count - 1; i >= 0 && along[count - 1] - along[i] < fmaxf(radii[0], 0.04f) * 1.2f; i--)
 		{
@@ -9305,7 +9321,7 @@ static void cactus_body(plant_t *plant, const vec3 *points, const float *radii, 
 
 // A column's (or an arm's) rings: from foot up its path, a little round at
 // its foot, its top a dome
-static int cactus_column_rings(vec3 foot, vec3 way, float length, float radius, float bend, vec3 *points, float *radii)
+static int cactus_column_rings(vec3 foot, vec3 way, float length, float radius, float bend, vec3 *points, float *radii, vec3 bow)
 {
 	// (a ring every radius: its girth changes up it)
 	int body = (int)fminf(fmaxf(length / fmaxf(radius, 0.01f), 4.0f), 48.0f);
@@ -9317,7 +9333,9 @@ static int cactus_column_rings(vec3 foot, vec3 way, float length, float radius, 
 	for (int i = 0; i <= body; i++)
 	{
 		float t = (float)i / (float)body;
-		vec3 point = add(add(foot, scale(way, (length - radius) * t)), scale(sway, t * t));
+		// (bowed: out from the foot over its lowest third, then on up)
+		float bowing = 1.0f - powf(1.0f - fminf(t / 0.35f, 1.0f), 2.0f);
+		vec3 point = add(add(add(foot, scale(way, (length - radius) * t)), scale(sway, t * t)), scale(bow, bowing));
 
 		points[count] = point;
 		// (a little narrower at the foot, where it sits; fullest a third up,
@@ -9556,7 +9574,12 @@ static void grow_cactus(plant_t *plant)
 			default:
 			{
 				// A column; its arms out of its side, out, an elbow, up
-				int count = cactus_column_rings(foot, way, height, radius * (s > 0 ? random_between(0.8f, 1.0f) : 1.0f), random_between(-0.04f, 0.04f), points, radii);
+				// (bowing out from the foot, then up: an organ pipe's)
+				float curve = fminf(fmaxf(cactus->stem_curve, 0.0f), 1.0f);
+				vec3 bow = scale(out, curve * height * 0.22f * (stems > 1 ? spread : 0.0f));
+				vec3 rise_way = curve > 0.0f ? normalized(add(scale(way, 1.0f - curve), scale(v3(0.0f, 1.0f, 0.0f), curve))) : way;
+				int count = cactus_column_rings(foot, rise_way, height, radius * (s > 0 ? random_between(0.8f, 1.0f) : 1.0f), random_between(-0.04f, 0.04f), points,
+					radii, bow);
 				int arms = s == 0 ? cactus->arms : 0;
 				float arm_from = cactus->arm_from > 0.0f ? cactus->arm_from : 0.35f;
 				float arm_length = (cactus->arm_length > 0.0f ? cactus->arm_length : 0.35f) * height;
@@ -9592,7 +9615,7 @@ static void grow_cactus(plant_t *plant)
 					{
 						vec3 rise_foot = arm_points[arm_count - 1];
 						int rise_count = cactus_column_rings(rise_foot, v3(0.0f, 1.0f, 0.0f), arm_length * random_between(0.7f, 1.1f), arm_radius, 0.0f,
-							arm_points + arm_count, arm_radii + arm_count);
+							arm_points + arm_count, arm_radii + arm_count, v3(0.0f, 0.0f, 0.0f));
 
 						// (its first ring the elbow's last again: dropped)
 						for (int i = arm_count; i + 1 < arm_count + rise_count; i++)
