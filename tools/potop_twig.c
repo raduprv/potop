@@ -103,8 +103,8 @@
 //            flower (four yellow petals) above and below, its leaf (rounded
 //            lobed leaflets, blue-green)
 //   clover_leaf, clover_white, clover_red  a clover's leaf (three leaflets,
-//            pale chevrons) and its heads (white, red: balls of florets,
-//            for crossed cards)
+//            pale chevrons) and its heads (white, red: florets in rings
+//            from the middle, for a ball head)
 //   burdock_head, burdock_under, burdock_leaf; thistle_head, thistle_under,
 //            thistle_leaf  a burdock's and a spear thistle's head (a cup
 //            head: the purple brush above, the ball of hooked or spiny
@@ -6693,32 +6693,44 @@ static void draw_meadow_small(canvas_t *canvas, random_t *random, int part)
 			}
 			else
 			{
-				// A clover's head: a ball of florets seen from the side and
-				// above (a crossed card): a round puff, its florets tiny
-				// tubes pointing out, the lowest browning (white) or all
-				// pink (red)
+				// A clover's head, for a ball head (its middle the ball's top,
+				// its edge the ball's foot): tiny tubular florets in rings
+				// out from the middle, each pointing out, darker between
+				// them; the white's lowest ones (out at the edge) browning,
+				// hanging; the red's deeper pink towards the top
 				bool red = part == 7;
-				const float floret[3] = { red ? 0.86f : 0.97f, red ? 0.46f : 0.96f, red ? 0.70f : 0.92f };
-				const float deep[3] = { red ? 0.62f : 0.80f, red ? 0.22f : 0.76f, red ? 0.48f : 0.66f };
-				const float old[3] = { 0.66f, 0.52f, 0.40f };
-				float bumps = value_noise(noise_x + angle * 9.0f, noise_y) * 0.06f;
-				float edge = 0.42f + bumps;
-				float tubes = smooth_step(0.4f, 0.75f, value_noise(noise_x + dx * 55.0f, noise_y + dy * 55.0f));
+				const float floret[3] = { red ? 0.88f : 0.97f, red ? 0.50f : 0.96f, red ? 0.74f : 0.92f };
+				const float deep[3] = { red ? 0.60f : 0.74f, red ? 0.20f : 0.72f, red ? 0.46f : 0.62f };
+				const float old[3] = { 0.62f, 0.50f, 0.38f };
+				float rings = r / 0.5f * 8.0f;
+				float ring = floorf(rings);
+				float in_ring = rings - ring;
+				float count = 6.0f + ring * 6.0f;
+				float sector = (angle + ring * 0.37f) * count / (2.0f * PI_F);
+				float in_sector = (sector - roundf(sector)) * 2.0f;
+				// (a floret: an oval along its ring's way out)
+				float shape = 1.0f - (in_sector * in_sector + powf(in_ring * 2.0f - 1.0f, 2.0f) * 0.7f);
+				// (each its own shade, its tip a little off its place: not
+				// a golf ball)
+				float own = value_noise(noise_x + ring * 13.0f + roundf(sector) * 1.7f, noise_y);
+				float lit = smooth_step(0.0f, 0.5f, shape + 0.25f * (value_noise(noise_x + dx * 70.0f, noise_y + dy * 70.0f) - 0.5f)) * (0.7f + 0.5f * own);
 
-				coverage = clampf((edge - r) * s + 0.5f, 0.0f, 1.0f) * (r > 0.36f ? 0.5f + 0.5f * tubes : 1.0f);
+				coverage = clampf((0.5f - r) * s + 0.5f, 0.0f, 1.0f);
 				if (coverage <= 0.0f)
 				{
 					continue;
 				}
 				for (int k = 0; k < 3; k++)
 				{
-					float c = mixf(deep[k], floret[k], 0.35f + 0.65f * tubes);
+					float c = mixf(deep[k] * 0.7f, floret[k], lit);
 
-					// (lit from above: the top paler, the bottom shaded)
-					c *= 0.8f + 0.25f * clampf(-dy / 0.45f + 0.3f, 0.0f, 1.0f);
-					if (!red)
+					if (red)
 					{
-						c = mixf(c, old[k], smooth_step(0.15f, 0.4f, dy) * 0.7f);
+						c = mixf(c, deep[k], (1.0f - smooth_step(0.0f, 0.25f, r)) * 0.5f);
+					}
+					else
+					{
+						c = mixf(c, old[k] * (0.6f + 0.4f * lit), smooth_step(0.34f, 0.44f, r));
 					}
 					color[k] = c;
 				}

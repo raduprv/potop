@@ -6224,6 +6224,75 @@ static void add_flower_bell(plant_t *plant, const plant_herb_t *herb, const cell
 	}
 }
 
+#define FLOWER_BALL_ROWS 5
+#define FLOWER_BALL_SIDES 10
+
+// A ball of florets on the stalk's top (a clover's head): a little
+// flattened, sitting on the stalk; the picture round it, its middle the
+// ball's top, out to its edge at the ball's foot (the florets seen from
+// above, pointing out all round)
+static void add_flower_ball(plant_t *plant, const cell_place_t *place, vec3 top, float size, vec3 axis)
+{
+	vec3 first = normalized(cross(axis, fabsf(axis.x) < 0.9f ? v3(1.0f, 0.0f, 0.0f) : v3(0.0f, 0.0f, 1.0f)));
+	vec3 second = cross(axis, first);
+	float radius = size * 0.5f;
+	vec3 middle = add(top, scale(axis, radius * 0.75f));
+	uint32_t rows[FLOWER_BALL_ROWS + 1][FLOWER_BALL_SIDES + 1];
+	uint32_t pole;
+	float u;
+	float v;
+
+	plant->mesh.plant_along = 0.0f;
+	plant->mesh.plant_extra = 0.0f;
+	place_round(place, 0.0f, 0.0f, &u, &v);
+	pole = add_vertex(&plant->mesh, add(middle, scale(axis, radius * 0.9f)), axis, first, second, u, v);
+	for (int r = 0; r <= FLOWER_BALL_ROWS; r++)
+	{
+		// (down from the top: the last row a little short of the foot,
+		// over the stalk)
+		float polar = PI_F * 0.92f * (float)(r + 1) / (float)(FLOWER_BALL_ROWS + 1);
+		float share = polar / PI_F;
+
+		for (int k = 0; k <= FLOWER_BALL_SIDES; k++)
+		{
+			float angle = 2.0f * PI_F * (float)k / (float)FLOWER_BALL_SIDES;
+			vec3 out = add(scale(first, cosf(angle)), scale(second, sinf(angle)));
+			// (lit as a fluffy ball, not a hard one: its normals mostly up,
+			// a little out; a hard ball's turned from the sun round its
+			// waist, past what the sky and the ground's bounce lit: a dark
+			// band all round it)
+			vec3 normal = normalized(add(scale(add(scale(out, sinf(polar)), scale(axis, cosf(polar))), 0.45f), axis));
+			vec3 point = add(middle, add(scale(out, sinf(polar) * radius), scale(axis, cosf(polar) * radius * 0.9f)));
+
+			// (its tangents its own: the picture's ways laid onto the ball
+			// there; the ball's own first and second do not lie on it
+			// round its sides, and its normal map lit a dark band there)
+			vec3 along_u = sub(first, scale(normal, dot(first, normal)));
+			vec3 along_v;
+
+			along_u = dot(along_u, along_u) > 1e-4f ? normalized(along_u) : normalized(sub(second, scale(normal, dot(second, normal))));
+			along_v = normalized(cross(normal, along_u));
+			if (dot(along_v, second) < 0.0f)
+			{
+				along_v = scale(along_v, -1.0f);
+			}
+			place_round(place, cosf(angle) * share, sinf(angle) * share, &u, &v);
+			rows[r][k] = add_vertex(&plant->mesh, point, normal, along_u, along_v, u, v);
+		}
+	}
+	for (int k = 0; k < FLOWER_BALL_SIDES; k++)
+	{
+		facing_triangle(&plant->mesh, MATERIAL_FRUIT, pole, rows[0][k], rows[0][k + 1], axis);
+		for (int r = 0; r < FLOWER_BALL_ROWS; r++)
+		{
+			vec3 out = add(scale(first, cosf(2.0f * PI_F * ((float)k + 0.5f) / (float)FLOWER_BALL_SIDES)), scale(second, sinf(2.0f * PI_F * ((float)k + 0.5f) / (float)FLOWER_BALL_SIDES)));
+
+			facing_triangle(&plant->mesh, MATERIAL_FRUIT, rows[r][k], rows[r][k + 1], rows[r + 1][k + 1], out);
+			facing_triangle(&plant->mesh, MATERIAL_FRUIT, rows[r][k], rows[r + 1][k + 1], rows[r + 1][k], out);
+		}
+	}
+}
+
 static void add_flower_disc(plant_t *plant, const plant_herb_t *herb, vec3 top, float size, int head, const vec3 *axis_given)
 {
 	const cell_place_t *place = &plant->heads[head];
@@ -6241,6 +6310,11 @@ static void add_flower_disc(plant_t *plant, const plant_herb_t *herb, vec3 top, 
 	if (herb->head_shape == PLANT_HEAD_BELL)
 	{
 		add_flower_bell(plant, herb, place, plant->head_has_under[head] ? &plant->heads_under[head] : under, top, size, axis);
+		return;
+	}
+	if (herb->head_shape == PLANT_HEAD_BALL)
+	{
+		add_flower_ball(plant, place, top, size, axis);
 		return;
 	}
 	float cup_radius = radius * fminf(fmaxf(herb->cup_size, 0.05f), 1.0f);
@@ -6905,7 +6979,7 @@ static void grow_herb_once(plant_t *plant)
 				vec3 on_way = normalized(stalk.directions[stalk.count - 1]);
 
 				add_flower_disc(plant, herb, at, size, random_index(plant->head_count),
-					axis_first ? &axis : (herb->head_shape == PLANT_HEAD_BELL ? &on_way : NULL));
+					axis_first ? &axis : (herb->head_shape == PLANT_HEAD_BELL || herb->head_shape == PLANT_HEAD_BALL ? &on_way : NULL));
 			}
 			else if (h == 0)
 			{
@@ -7054,7 +7128,8 @@ static void grow_herb_once(plant_t *plant)
 				}
 				else if (disc_head)
 				{
-					add_flower_disc(plant, herb, tip, size, random_index(plant->head_count), herb->head_shape == PLANT_HEAD_BELL ? &on_way : NULL);
+					add_flower_disc(plant, herb, tip, size, random_index(plant->head_count),
+						herb->head_shape == PLANT_HEAD_BELL || herb->head_shape == PLANT_HEAD_BALL ? &on_way : NULL);
 				}
 				else
 				{

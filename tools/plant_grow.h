@@ -372,6 +372,7 @@ typedef struct
 #define PLANT_HEAD_CROSSED 0
 #define PLANT_HEAD_CUP 1
 #define PLANT_HEAD_FLAT 2
+#define PLANT_HEAD_BALL 4                 // a ball on the stalk's top (a clover's head): the picture round it, its middle the ball's top, its edge the ball's foot
 #define PLANT_HEAD_BELL 3                 // a bell: the picture inside it, its throat the picture's middle, the one from below outside (cup_depth: how deep, of its rim's radius)
 
 // Small plants' shapes: the kind's own (the numbers it grows by when the
