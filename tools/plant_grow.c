@@ -9399,9 +9399,11 @@ static void cactus_pad(plant_t *plant, vec3 foot, vec3 way, vec3 normal, float l
 	// the next pads
 	if (level + 1 >= levels)
 	{
-		for (int n = 0; n < 5; n++)
+		// (three spots apart along its top: a flower and a fruit side by
+		// side, not one in the other)
+		for (int n = 0; n < 3; n++)
 		{
-			float angle = random_between(-1.0f, 1.0f);
+			float angle = (float)(n - 1) * 0.85f + random_between(-0.1f, 0.1f);
 			vec3 rim_way = normalized(add(scale(way, cosf(angle)), scale(side, sinf(angle))));
 
 			cactus_spot(spots, add(middle, add(scale(way, cosf(angle) * half_length * 0.97f), scale(side, sinf(angle) * half_width * 0.97f))),
@@ -9411,13 +9413,17 @@ static void cactus_pad(plant_t *plant, vec3 foot, vec3 way, vec3 normal, float l
 	}
 	{
 		int children = 1 + random_index(children_most);
+		// (spread along its rim, each in its own share of it, the first
+		// fork the widest: not one pad in another)
+		float reach = level == 0 ? 1.35f : 1.15f;
 
 		for (int c = 0; c < children; c++)
 		{
-			float angle = random_between(-1.2f, 1.2f);
+			float angle = children > 1 ? -reach + 2.0f * reach * ((float)c + random_between(0.3f, 0.7f)) / (float)children : random_between(-0.4f, 0.4f);
 			vec3 attach = add(middle, add(scale(way, cosf(angle) * half_length * 0.9f), scale(side, sinf(angle) * half_width * 0.9f)));
 			vec3 child_way = normalized(add(add(scale(way, cosf(angle)), scale(side, sinf(angle))), v3(0.0f, 0.35f, 0.0f)));
-			float turn = random_between(-1.2f, 1.2f);
+			// (its face turned from its parent's, but not across it)
+			float turn = random_between(-0.9f, 0.9f);
 			vec3 child_side = normalized(cross(child_way, normal));
 			vec3 child_normal = normalized(add(scale(normalized(sub(normal, scale(child_way, dot(normal, child_way)))), cosf(turn)), scale(child_side, sinf(turn))));
 			float shrink = random_between(0.75f, 1.0f);
@@ -9490,9 +9496,12 @@ static void grow_cactus(plant_t *plant)
 	static float radii[CACTUS_MAX_RINGS];
 
 	spots.count = 0;
+	float first_turn = random_between(0.0f, 2.0f * PI_F);
+
 	for (int s = 0; s < stems; s++)
 	{
-		float turn = random_between(0.0f, 2.0f * PI_F);
+		// (more than one: each its own way round the foot)
+		float turn = stems > 1 ? first_turn + 2.0f * PI_F * ((float)s + random_between(-0.2f, 0.2f)) / (float)stems : random_between(0.0f, 2.0f * PI_F);
 		vec3 out = v3(cosf(turn), 0.0f, sinf(turn));
 		// (more than one: round the foot, leaning out from it)
 		float spread = stems > 1 ? random_between(0.4f, 1.0f) : 0.0f;
