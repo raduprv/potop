@@ -344,6 +344,7 @@ typedef struct
 	float head_branch_from;            // they start this far up the stalk (0..1; 0: 0.8)
 	float head_branch_length;          // each this long, of the stalk's length (0: 0.2)
 	float head_branch_lean;            // each leaning out this many degrees from the stalk (0: 35)
+	int head_branches_spiral;          // one at a time up the stalk, each turned on round it (an agave's, a yucca's), not in facing pairs
 	float head_droop;                  // a bell on a branch turned down from its branch's way, degrees (0: on as the branch goes; 120: hanging, a belladonna's)
 	float head_fruit;                  // the share of the branches bearing a fruit (the recipe's fruit, hanging) in its flower's stead (0..1)
 	// The head on top: PLANT_HEAD_CROSSED (two cards crossed), _CUP (the

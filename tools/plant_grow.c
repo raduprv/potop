@@ -5792,6 +5792,7 @@ static const struct { const char *name; size_t offset; bool whole; } herb_fields
 	{ "head_branch_from", offsetof(plant_herb_t, head_branch_from), false },
 	{ "head_branch_length", offsetof(plant_herb_t, head_branch_length), false },
 	{ "head_branch_lean", offsetof(plant_herb_t, head_branch_lean), false },
+	{ "head_branches_spiral", offsetof(plant_herb_t, head_branches_spiral), true },
 	{ "head_droop", offsetof(plant_herb_t, head_droop), false },
 	{ "head_fruit", offsetof(plant_herb_t, head_fruit), false },
 	{ "head_shape", offsetof(plant_herb_t, head_shape), true },
@@ -7091,10 +7092,12 @@ static void grow_herb_once(plant_t *plant)
 		}
 		// Branches out of its top part, a head on each: in pairs facing
 		// each other (each pair turned a quarter from the one under it),
+		// or (spiral) one at a time, each turned on by the golden angle;
 		// leaning out, shorter up the stalk, their heads a little smaller
 		if (herb->head_branches > 0 && plant->head_count > 0)
 		{
-			int branches = herb->head_branches > 16 ? 16 : herb->head_branches;
+			int branches = herb->head_branches > 48 ? 48 : herb->head_branches;
+			bool spiral = herb->head_branches_spiral != 0;
 			float from = herb->head_branch_from > 0.0f ? fminf(herb->head_branch_from, 0.98f) : 0.8f;
 			float reach = herb->head_branch_length > 0.0f ? herb->head_branch_length : 0.2f;
 			float lean = fminf(fmaxf(herb->head_branch_lean > 0.0f ? herb->head_branch_lean : 35.0f, 0.0f), 85.0f) * PI_F / 180.0f;
@@ -7102,8 +7105,8 @@ static void grow_herb_once(plant_t *plant)
 
 			for (int b = 0; b < branches; b++)
 			{
-				int pair = b / 2;
-				int pairs = (branches + 1) / 2;
+				int pair = spiral ? b : b / 2;
+				int pairs = spiral ? branches : (branches + 1) / 2;
 				// (under the heads along the top, if there are: a branch
 				// out of one of those heads looked like a stalk out of a
 				// flower)
@@ -7111,7 +7114,14 @@ static void grow_herb_once(plant_t *plant)
 				float last = spike_from > from + 0.05f ? spike_from : 0.97f;
 				float t = from + (last - from) * (pairs > 1 ? (float)pair / (float)(pairs - 1) : 0.0f) + random_between(-0.01f, 0.01f);
 				int point = (int)(fminf(fmaxf(t, 0.0f), 1.0f) * (float)(stalk.count - 1) + 0.5f);
-				float azimuth = turn + (float)pair * 0.5f * PI_F + (float)(b % 2) * PI_F + random_between(-0.3f, 0.3f);
+				// (where along the stalk exactly, between its points: not
+				// all snapped to the few points it has, in tiers)
+				float exact = fminf(fmaxf(t, 0.0f), 1.0f) * (float)(stalk.count - 1);
+				int below = (int)exact < stalk.count - 1 ? (int)exact : stalk.count - 2;
+				vec3 foot = below >= 0 ? add(stalk.points[below], scale(sub(stalk.points[below + 1], stalk.points[below]), exact - (float)below))
+					: stalk.points[point];
+				float azimuth = spiral ? turn + (float)b * 2.39996f + random_between(-0.2f, 0.2f)
+					: turn + (float)pair * 0.5f * PI_F + (float)(b % 2) * PI_F + random_between(-0.3f, 0.3f);
 				vec3 way = stalk.directions[point];
 				vec3 flat_out = v3(cosf(azimuth), 0.0f, sinf(azimuth));
 				vec3 out = normalized(sub(flat_out, scale(way, dot(flat_out, way))));
@@ -7119,7 +7129,7 @@ static void grow_herb_once(plant_t *plant)
 				vec3 heading = normalized(add(scale(way, cosf(this_lean)), scale(out, sinf(this_lean))));
 				float branch_length = length * reach * (1.0f - 0.45f * (pairs > 1 ? (float)pair / (float)(pairs - 1) : 0.0f)) * random_between(0.85f, 1.15f);
 				branch_t branch;
-				vec3 tip = add_traced_stalk(plant, stalk.points[point], heading, branch_length, fmaxf(herb->stalk_thickness, 0.0005f) * 0.55f, bend, &branch);
+				vec3 tip = add_traced_stalk(plant, foot, heading, branch_length, fmaxf(herb->stalk_thickness, 0.0005f) * 0.55f, bend, &branch);
 				float size = plant->height * fmaxf(herb->head_size, 0.01f) * random_between(0.7f, 0.9f);
 				// (a bell facing on as its branch goes, out from the stalk,
 				// turned down by head_droop; a disc as the herb's heads face)

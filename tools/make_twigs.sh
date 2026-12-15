@@ -155,6 +155,9 @@ tools/potop_twig --width 256 bunchgrass_head plant_plans/twigs/bunchgrass_head.p
 # An agave's leaf and a cluster of its flowers
 tools/potop_twig --width 256 agave_leaf plant_plans/twigs/agave_leaf.png
 tools/potop_twig --width 256 agave_flowers plant_plans/twigs/agave_flowers.png
+# A yucca's leaf and a cluster of its bells
+tools/potop_twig --width 128 yucca_leaf plant_plans/twigs/yucca_leaf.png
+tools/potop_twig --width 256 yucca_flowers plant_plans/twigs/yucca_flowers.png
 tools/potop_twig --width 128 cactus_fruit plant_plans/twigs/cactus_fruit.png
 tools/potop_twig --width 256 opuntia_cactus_flower plant_plans/twigs/opuntia_flower.png
 tools/potop_twig --width 256 opuntia_cactus_under plant_plans/twigs/opuntia_flower_under.png

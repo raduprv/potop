@@ -874,12 +874,18 @@ static void herb_section(struct nk_context *context, plant_recipe_t *recipe, int
 	{
 		nk_property_float(context, "    the lower ones lean out (degrees)", 0.0f, &shown.head_lean, 120.0f, 1.0f, 0.5f);
 	}
-	nk_property_int(context, "  branches with a head each", 0, &shown.head_branches, 16, 1, 0.2f);
+	nk_property_int(context, "  branches with a head each", 0, &shown.head_branches, 48, 1, 0.2f);
 	if (shown.head_branches > 0)
 	{
 		nk_property_float(context, "    from up the stalk (0..1; 0: 0.8)", 0.0f, &shown.head_branch_from, 0.98f, 0.01f, 0.005f);
 		nk_property_float(context, "    long (of the stalk; 0: 0.2)", 0.0f, &shown.head_branch_length, 1.0f, 0.01f, 0.005f);
 		nk_property_float(context, "    lean out (degrees; 0: 35)", 0.0f, &shown.head_branch_lean, 85.0f, 1.0f, 0.5f);
+		{
+			nk_bool spiral = shown.head_branches_spiral != 0;
+
+			nk_checkbox_label(context, "    one at a time, spiralling up (not in pairs)", &spiral);
+			shown.head_branches_spiral = spiral ? 1 : 0;
+		}
 		nk_property_float(context, "    their heads turned down (degrees)", 0.0f, &shown.head_droop, 180.0f, 1.0f, 0.5f);
 		nk_property_float(context, "    a fruit instead (share)", 0.0f, &shown.head_fruit, 1.0f, 0.02f, 0.01f);
 	}
