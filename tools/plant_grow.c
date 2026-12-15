@@ -132,7 +132,8 @@ typedef enum
 	SHAPE_MUSHROOM,
 	SHAPE_STUMP,
 	SHAPE_LOG,
-	SHAPE_CACTUS
+	SHAPE_CACTUS,
+	SHAPE_PALM
 } shape_t;
 
 // Dead wood (stumps, logs): still, no leaves, its pictures its fruit
@@ -570,6 +571,9 @@ static const plant_kind_t kinds[] =
 	// Cacti: ribbed columns, barrels, pads or joints, as the recipe shapes
 	// them (see grow_cactus)
 	{ .name = "cactus", .shape = SHAPE_CACTUS, .atlas = "small_plants", .height_meters = 1.0f, .leaf_size = 0.05f, .parts = 1 },
+	// A palm: its trunk, its crown of fronds (the leaf pictures, the leaf
+	// size their length) (see grow_palm)
+	{ .name = "palm", .shape = SHAPE_PALM, .atlas = "broadleaved", .height_meters = 10.0f, .leaf_size = 4.0f, .parts = 1 },
 };
 
 // ---------------------------------------------------------------------------
@@ -2363,6 +2367,7 @@ typedef struct
 	plant_stump_t stump;
 	plant_log_t log;
 	plant_cactus_t cactus;
+	plant_palm_t palm;
 	bool stump_wood;                    // the stump's wood inside: the branches' material with its own textures (else the second fruit picture)
 	float wood_meters;
 	// A water plant's rhizome on the bottom (herb stems_down), its ends:
@@ -9672,6 +9677,209 @@ static void cactus_joint(plant_t *plant, vec3 foot, vec3 way, float length, floa
 	}
 }
 
+// ---------------------------------------------------------------------------
+// Palms (kind palm, plant_palm_t): a tall bare trunk, a crown of long
+// fronds on top, dead ones hanging under it, bunches of fruit
+
+static const struct
+{
+	const char *name;
+	size_t offset;
+	bool whole;
+} palm_fields[] =
+{
+	{ "trunks", offsetof(plant_palm_t, trunks), true },
+	{ "trunk_lean", offsetof(plant_palm_t, trunk_lean), false },
+	{ "trunk_curve", offsetof(plant_palm_t, trunk_curve), false },
+	{ "trunk_radius", offsetof(plant_palm_t, trunk_radius), false },
+	{ "fronds", offsetof(plant_palm_t, fronds), true },
+	{ "frond_length", offsetof(plant_palm_t, frond_length), false },
+	{ "frond_rise", offsetof(plant_palm_t, frond_rise), false },
+	{ "frond_droop", offsetof(plant_palm_t, frond_droop), false },
+	{ "frond_fold", offsetof(plant_palm_t, frond_fold), false },
+	{ "dead_fronds", offsetof(plant_palm_t, dead_fronds), true },
+	{ "fruit_bunches", offsetof(plant_palm_t, fruit_bunches), true },
+	{ "fruit_size", offsetof(plant_palm_t, fruit_size), false },
+};
+
+bool plant_palm_set(plant_palm_t *palm, const char *key, const char *value)
+{
+	for (size_t f = 0; f < sizeof(palm_fields) / sizeof(palm_fields[0]); f++)
+	{
+		if (strcmp(palm_fields[f].name, key) == 0)
+		{
+			char *target = (char *)palm + palm_fields[f].offset;
+
+			if (palm_fields[f].whole)
+			{
+				*(int *)(void *)target = (int)strtol(value, NULL, 10);
+			}
+			else
+			{
+				*(float *)(void *)target = strtof(value, NULL);
+			}
+			palm->given = true;
+			return true;
+		}
+	}
+	return false;
+}
+
+static void palm_save(FILE *file, const plant_palm_t *palm)
+{
+	if (!palm->given)
+	{
+		return;
+	}
+	for (size_t f = 0; f < sizeof(palm_fields) / sizeof(palm_fields[0]); f++)
+	{
+		const char *source = (const char *)palm + palm_fields[f].offset;
+
+		if (palm_fields[f].whole)
+		{
+			fprintf(file, "palm_%s = %d\n", palm_fields[f].name, *(const int *)(const void *)source);
+		}
+		else
+		{
+			fprintf(file, "palm_%s = %g\n", palm_fields[f].name, (double)*(const float *)(const void *)source);
+		}
+	}
+}
+
+#define PALM_FROND_POINTS 9
+
+// One frond out of the crown at foot: out that way (level), rising so
+// many radians, arching over by arch a piece, as long; a folded strip of a
+// leaf picture
+static void palm_frond(plant_t *plant, vec3 foot, vec3 out, float rise, float arch, float length, float fold, const cell_place_t *place)
+{
+	vec3 points[PALM_FROND_POINTS];
+	vec3 point = foot;
+	vec3 heading = normalized(add(scale(out, cosf(rise)), v3(0.0f, sinf(rise), 0.0f)));
+	vec3 across = v3(-out.z, 0.0f, out.x);
+
+	for (int k = 0; k < PALM_FROND_POINTS; k++)
+	{
+		points[k] = point;
+		point = add(point, scale(heading, length / (float)(PALM_FROND_POINTS - 1)));
+		// (bending down more out along it: the rachis stiff at its foot)
+		heading = normalized(add(heading, v3(0.0f, -arch * (0.4f + 1.2f * (float)k / (float)(PALM_FROND_POINTS - 1)), 0.0f)));
+	}
+	add_folded_strip(&plant->mesh, points, PALM_FROND_POINTS, across, length * place->aspect, frond_normal(out), place, fold);
+}
+
+// A palm: its trunks (the first the tallest, the others offshoots round
+// its foot), each with a crown of fronds on top: spiralling round (the
+// golden angle), the oldest lowest, longest, near level or drooping, the
+// youngest steep in the middle; on the tallest the dead fronds hanging
+// down under the crown and the bunches of fruit
+static void grow_palm(plant_t *plant)
+{
+	const plant_palm_t *palm = &plant->palm;
+	int trunks = palm->trunks > 1 ? (palm->trunks < 8 ? palm->trunks : 8) : 1;
+	float base_radius = palm->trunk_radius > 0.0f ? palm->trunk_radius : 0.25f;
+	float frond_length = palm->frond_length > 0.0f ? palm->frond_length : plant->leaf_size;
+	float rise_top = (palm->frond_rise > 0.0f ? palm->frond_rise : 70.0f) * PI_F / 180.0f;
+	float droop = palm->frond_droop > 0.0f ? fminf(palm->frond_droop, 1.0f) : 0.5f;
+	float fold = palm->frond_fold > 0.0f ? fminf(palm->frond_fold, 1.0f) : 0.25f;
+	float trunks_turn = random_between(0.0f, 2.0f * PI_F);
+
+	plant->trunk_reference = base_radius;
+	for (int t = 0; t < trunks; t++)
+	{
+		bool main = t == 0;
+		float share = main ? 1.0f : random_between(0.3f, 0.75f);
+		float azimuth = trunks_turn + 2.0f * PI_F * (float)t / (float)(trunks > 1 ? trunks - 1 : 1) + random_between(-0.4f, 0.4f);
+		vec3 away = v3(cosf(azimuth), 0.0f, sinf(azimuth));
+		float lean = ((palm->trunk_lean > 0.0f ? palm->trunk_lean : 4.0f) * (main ? 1.0f : 2.0f) + (main ? 0.0f : random_between(6.0f, 20.0f))) * PI_F / 180.0f;
+		vec3 direction = normalized(add(scale(v3(0.0f, 1.0f, 0.0f), cosf(lean)), scale(away, sinf(lean))));
+		float radius = base_radius * (main ? 1.0f : 0.5f + 0.3f * share);
+		float height = fmaxf(plant->height - frond_length * 0.3f, 0.5f) * share;
+		vec3 foot = main ? v3(0.0f, 0.0f, 0.0f) : scale(away, base_radius * 1.3f + radius);
+		float curve = fminf(fmaxf(palm->trunk_curve, 0.0f), 0.3f) * height * random_between(0.8f, 1.2f);
+		vec3 bow = normalized(add(away, scale(v3(-away.z, 0.0f, away.x), random_between(-0.6f, 0.6f))));
+		branch_t trunk;
+		vec3 top;
+		vec3 way;
+
+		trace_branch(&trunk, foot, direction, height, radius, 0.8f, 0.05f, 0.4f, height / 18.0f);
+		// Bowed: leaning out at its foot, righting itself up it; its very
+		// foot swelling (its roots' mass)
+		for (int i = 0; i < trunk.count; i++)
+		{
+			float along = trunk.count > 1 ? (float)i / (float)(trunk.count - 1) : 0.0f;
+
+			trunk.points[i] = add(trunk.points[i], scale(bow, curve * sinf(0.5f * PI_F * along)));
+			trunk.radii[i] *= 1.0f + 0.4f * (1.0f - smooth_step(0.0f, 0.06f, along));
+		}
+		for (int i = 0; i < trunk.count; i++)
+		{
+			int before = i > 0 ? i - 1 : 0;
+			int after = i < trunk.count - 1 ? i + 1 : trunk.count - 1;
+
+			trunk.directions[i] = normalized(sub(trunk.points[after], trunk.points[before]));
+		}
+		add_tube(plant, &trunk, 12, radius, MATERIAL_BARK);
+		top = trunk.points[trunk.count - 1];
+		way = trunk.directions[trunk.count - 1];
+
+		// The crown
+		if (plant->leaf_count > 0)
+		{
+			int fronds = (int)((float)(palm->fronds > 0 ? palm->fronds : 40) * (main ? 1.0f : 0.5f + 0.4f * share));
+			float length_here = frond_length * (main ? 1.0f : 0.6f + 0.4f * share);
+			float turn = random_between(0.0f, 2.0f * PI_F);
+
+			for (int f = 0; f < fronds; f++)
+			{
+				// (rank: 0 the oldest, lowest .. 1 the youngest, in the middle)
+				float rank = fronds > 1 ? (float)f / (float)(fronds - 1) : 1.0f;
+				float frond_azimuth = turn + (float)f * 2.39996f + random_between(-0.15f, 0.15f);
+				vec3 out = v3(cosf(frond_azimuth), 0.0f, sinf(frond_azimuth));
+				vec3 frond_foot = add(sub(top, scale(way, radius * 2.5f * (1.0f - rank))), scale(out, radius * 0.6f * (1.0f - rank)));
+				float rise = -30.0f * PI_F / 180.0f + (rise_top + 30.0f * PI_F / 180.0f) * powf(rank, 0.9f) + random_between(-0.12f, 0.12f);
+				float arch = droop * 0.14f * (0.35f + 1.4f * (1.0f - rank)) * random_between(0.8f, 1.2f);
+				float length = length_here * (0.65f + 0.4f * (1.0f - rank)) * random_between(0.9f, 1.1f);
+
+				palm_frond(plant, frond_foot, out, rise, arch, length, fold, &plant->leaves[random_index(plant->leaf_count)]);
+			}
+		}
+		if (!main)
+		{
+			continue;
+		}
+		// The dead fronds, hanging down against the trunk under the crown
+		for (int d = 0; d < palm->dead_fronds && plant->head_count > 0; d++)
+		{
+			float frond_azimuth = random_between(0.0f, 2.0f * PI_F);
+			vec3 out = v3(cosf(frond_azimuth), 0.0f, sinf(frond_azimuth));
+			vec3 frond_foot = add(sub(top, scale(way, radius * random_between(2.5f, 4.0f))), scale(out, radius * 0.8f));
+			float rise = random_between(-80.0f, -60.0f) * PI_F / 180.0f;
+
+			palm_frond(plant, frond_foot, out, rise, 0.01f, frond_length * random_between(0.6f, 0.85f), fold * 0.5f,
+				&plant->heads[random_index(plant->head_count)]);
+		}
+		// The bunches of fruit: out from among the lowest fronds, arching
+		// out and hanging (two cards crossed)
+		for (int b = 0; b < palm->fruit_bunches && plant->twig_count > 0; b++)
+		{
+			float bunch_azimuth = 2.0f * PI_F * ((float)b + random_between(-0.3f, 0.3f)) / (float)palm->fruit_bunches;
+			vec3 out = v3(cosf(bunch_azimuth), 0.0f, sinf(bunch_azimuth));
+			vec3 bunch_foot = add(sub(top, scale(way, radius * 1.8f)), scale(out, radius * 1.1f));
+			vec3 along = normalized(add(scale(out, 0.45f), v3(0.0f, -1.0f, 0.0f)));
+			const cell_place_t *place = &plant->twigs[random_index(plant->twig_count)];
+			float size = (palm->fruit_size > 0.0f ? palm->fruit_size : 0.8f) * random_between(0.85f, 1.15f);
+
+			for (int c = 0; c < 2; c++)
+			{
+				vec3 across = c == 0 ? v3(-out.z, 0.0f, out.x) : normalized(cross(along, v3(-out.z, 0.0f, out.x)));
+
+				add_picture(&plant->mesh, bunch_foot, along, across, size, normalized(add(out, v3(0.0f, 0.5f, 0.0f))), place);
+			}
+		}
+	}
+}
+
 // A cactus (kind cactus): columns (and their arms), barrels, pads or joints
 // out of its foot; flowers and fruit on its spots
 static void grow_cactus(plant_t *plant)
@@ -11576,6 +11784,7 @@ bool plant_kind_is_mushroom(int kind) { return kind_at(kind)->shape == SHAPE_MUS
 bool plant_kind_is_stump(int kind) { return shape_is_dead_wood(kind_at(kind)->shape); }
 bool plant_kind_is_log(int kind) { return kind_at(kind)->shape == SHAPE_LOG; }
 bool plant_kind_is_cactus(int kind) { return kind_at(kind)->shape == SHAPE_CACTUS; }
+bool plant_kind_is_palm(int kind) { return kind_at(kind)->shape == SHAPE_PALM; }
 float plant_kind_height(int kind) { return kind_at(kind)->height_meters; }
 float plant_kind_leaf_size(int kind) { return kind_at(kind)->leaf_size; }
 
@@ -11595,6 +11804,13 @@ void plant_kind_wind(int kind, float height, float leaf_size, float wind_out[3])
 		wind_out[0] = (bush ? 0.06f : 0.07f) * height;
 		wind_out[1] = 0.15f * leaf_size;
 		wind_out[2] = bush ? 0.6f : 0.35f;
+	}
+	else if (shape == SHAPE_PALM)
+	{
+		// (its trunk bends little; its fronds' tips shake)
+		wind_out[0] = 0.03f * height;
+		wind_out[1] = 0.05f;
+		wind_out[2] = 0.4f;
 	}
 	else if (shape == SHAPE_TUFT || shape == SHAPE_FLOWER || shape == SHAPE_ROSETTE || shape == SHAPE_FERN)
 	{
@@ -12036,6 +12252,7 @@ bool plant_recipe_load(plant_recipe_t *recipe, const char *path)
 		else if (strncmp(key, "stump_", 6) == 0 && plant_stump_set(&recipe->stump, key + 6, value)) { }
 		else if (strncmp(key, "log_", 4) == 0 && plant_log_set(&recipe->log, key + 4, value)) { }
 		else if (strncmp(key, "cactus_", 7) == 0 && plant_cactus_set(&recipe->cactus, key + 7, value)) { }
+		else if (strncmp(key, "palm_", 5) == 0 && plant_palm_set(&recipe->palm, key + 5, value)) { }
 		else if (strcmp(key, "tip_lift") == 0) { recipe->tip_lift = strtof(value, NULL); }
 		else if (strcmp(key, "collar") == 0) { recipe->collar = strtof(value, NULL); }
 		else if (strcmp(key, "root_flare") == 0) { recipe->root_flare = strtof(value, NULL); }
@@ -12250,6 +12467,7 @@ bool plant_recipe_save(const plant_recipe_t *recipe, const char *path)
 	stump_save(file, &recipe->stump);
 	log_save(file, &recipe->log);
 	cactus_save(file, &recipe->cactus);
+	palm_save(file, &recipe->palm);
 	fprintf(file, "stems = %d\nfork_height = %g\nextra_stem_chance = %g\ngnarl = %g\nkinks = %g\n", recipe->stems,
 		(double)recipe->fork_height, (double)recipe->extra_stem_chance, (double)recipe->gnarl, (double)recipe->kinks);
 	fprintf(file, "lean_degrees = %g\nlean_length = %g\nstraighten = %g\nwind_side = %g\n", (double)recipe->lean_degrees,
@@ -12781,10 +12999,13 @@ bool plant_grow(const plant_recipe_t *recipe, const plant_atlas_t *atlas, plant_
 	}
 	if (kind.shape != SHAPE_TREE)
 	{
-		// Twigs are for trees; fruit too, but for the herbs' fruit up their
-		// stalks (plant_herb_t's stalk_fruits) or on their heads' branches
-		// (head_fruit)
-		plant.twig_count = 0;
+		// Twigs are for trees (and a palm's bunches of fruit); fruit too,
+		// but for the herbs' fruit up their stalks (plant_herb_t's
+		// stalk_fruits) or on their heads' branches (head_fruit)
+		if (kind.shape != SHAPE_PALM)
+		{
+			plant.twig_count = 0;
+		}
 		if (!shape_is_dead_wood(kind.shape)
 			&& kind.shape != SHAPE_CACTUS
 			&& (!recipe->herb.given || (recipe->herb.stalk_fruits <= 0 && recipe->herb.stalk_fruit_top == 0 && recipe->herb.head_fruit <= 0.0f)))
@@ -12822,6 +13043,7 @@ bool plant_grow(const plant_recipe_t *recipe, const plant_atlas_t *atlas, plant_
 	plant.stump = recipe->stump;
 	plant.log = recipe->log;
 	plant.cactus = recipe->cactus;
+	plant.palm = recipe->palm;
 	plant.stump_wood = recipe->wood[0][0] != '\0';
 	plant.wood_meters = fmaxf(recipe->wood_meters, 0.05f);
 	switch (kind.shape)
@@ -12835,6 +13057,7 @@ bool plant_grow(const plant_recipe_t *recipe, const plant_atlas_t *atlas, plant_
 		case SHAPE_STUMP: grow_stump(&plant); break;
 		case SHAPE_LOG: grow_log(&plant); break;
 		case SHAPE_CACTUS: grow_cactus(&plant); break;
+		case SHAPE_PALM: grow_palm(&plant); break;
 	}
 	// The winter's snow baked in (whole boughs), before the levels of detail
 	// shuffle the foliage

@@ -6527,6 +6527,66 @@ static bark_point_t maple_bark_sample(float meters, uint32_t seed, float x, floa
 	return point;
 }
 
+// A date palm's trunk: the stubs of its old leaves' bases (boots) all over
+// it, in rows going round it, each row shifted half a stub from the last
+// (a diamond lattice up the trunk); each stub a broad wedge, bulging out,
+// its top a cut face (paler, the leaf's base sawn off), its rim ragged
+// with fibre; dark crevices between them full of brown fibre; gray brown,
+// weathered paler on the stubs' faces
+static bark_point_t date_palm_bark_sample(float meters, uint32_t seed, float x, float y)
+{
+	float u = x / meters;
+	float v = y / meters;
+	bark_point_t point;
+	// (whole numbers of them across and down the picture, an even number of
+	// rows: it tiles)
+	int across = (int)fmaxf(roundf(meters / 0.13f), 2.0f);
+	int rows = 2 * (int)fmaxf(roundf(meters / 0.2f), 1.0f);
+	float warp_u = 0.012f * (tiling_fractal(u, v, (int)fmaxf(roundf(meters / 0.06f), 8.0f), 3, 0.55f, seed + 1u) - 0.5f);
+	float warp_v = 0.012f * (tiling_fractal(u, v, (int)fmaxf(roundf(meters / 0.06f), 8.0f), 3, 0.55f, seed + 2u) - 0.5f);
+	float cell_u = (u + warp_u) * (float)across;
+	float cell_v = (v + warp_v) * (float)rows;
+	int row = (int)floorf(cell_v);
+	float in_v = cell_v - (float)row;
+	float shift = (row & 1) ? 0.5f : 0.0f;
+	int column = (int)floorf(cell_u - shift);
+	float in_u = cell_u - shift - (float)column;
+	int wrapped_row = ((row % rows) + rows) % rows;
+	int wrapped_column = ((column % across) + across) % across;
+	float own = hash_unit(wrapped_column, wrapped_row, seed + 3u);
+	float nudge_u = 0.12f * (hash_unit(wrapped_column, wrapped_row, seed + 8u) - 0.5f);
+	float nudge_v = 0.1f * (hash_unit(wrapped_column, wrapped_row, seed + 9u) - 0.5f);
+	// The stub: a wedge, wide at its top (the cut), narrowing down into
+	// the crevice under the row above's stubs (v down the picture: its top
+	// at in_v 0)
+	float half_width = 0.5f * (1.04f - 0.32f * in_v) * (0.9f + 0.15f * own);
+	float side = fabsf(in_u - 0.5f - nudge_u) / fmaxf(half_width, 0.05f);
+	float ragged = 0.12f * (stretched_noise(u, v, (int)fmaxf(roundf(meters / 0.004f), 32.0f), (int)fmaxf(roundf(meters / 0.02f), 8.0f), 2, seed + 4u) - 0.5f);
+	float inside = clamp_unit((1.0f - side) * 3.0f + ragged * 3.0f) * clamp_unit((0.97f + nudge_v - in_v) * 6.0f + ragged * 2.0f);
+	float cut = (1.0f - smooth_step(0.0f, 0.22f, in_v)) * inside;
+	float bulge = inside * (0.4f + 0.6f * sinf(PI_F * fminf(in_v / 0.92f, 1.0f)));
+	float fibres = stretched_noise(u, v, (int)fmaxf(roundf(meters / 0.003f), 32.0f), (int)fmaxf(roundf(meters / 0.04f), 8.0f), 2, seed + 5u);
+	float mesh = tiling_fractal(u, v, (int)fmaxf(roundf(meters / 0.008f), 16.0f), 3, 0.6f, seed + 6u);
+	float grit = tiling_fractal(u, v, (int)fmaxf(roundf(meters / 0.002f), 16.0f), 2, 0.6f, seed + 7u);
+	const float stub[3] = { 0.44f, 0.38f, 0.30f };
+	const float weathered[3] = { 0.58f, 0.54f, 0.47f };
+	const float cut_face[3] = { 0.66f, 0.58f, 0.44f };
+	const float crevice[3] = { 0.24f, 0.17f, 0.11f };
+	const float fibre[3] = { 0.46f, 0.34f, 0.21f };
+
+	for (int k = 0; k < 3; k++)
+	{
+		float face = mix_float(stub[k], weathered[k], 0.15f + 0.7f * own) * (0.9f + 0.18f * fibres) * (1.0f + 0.06f * grit);
+		float gap = mix_float(crevice[k], fibre[k], smooth_step(0.4f, 0.8f, mesh)) * (0.85f + 0.3f * fibres);
+		float color = mix_float(gap, face, inside);
+
+		point.color[k] = mix_float(color, cut_face[k] * (0.92f + 0.12f * grit), cut * 0.75f);
+	}
+	point.height = 0.02f * bulge + 0.002f * fibres * inside + 0.003f * mesh * (1.0f - inside) + 0.0005f * grit;
+	point.roughness = clamp_unit(0.85f + 0.1f * (1.0f - inside) - 0.1f * cut);
+	return point;
+}
+
 // A desert shrub's bark (creosote's, sagebrush's): thin gray stems, fine
 // long fibres and shallow fissures up them, the fissures darker, a little
 // brown in them; pale gray, weathered, in long patches; dark gray resin
@@ -7855,6 +7915,7 @@ int main(int argument_count, char **arguments)
 			{ "bark_oak", 1.0f, { 0.40f, 0.36f, 0.31f } },
 			{ "bark_maple", 1.0f, { 0.58f, 0.55f, 0.50f } },
 			{ "bark_shrub", 0.3f, { 0.46f, 0.44f, 0.41f } },
+			{ "bark_date_palm", 1.0f, { 0.42f, 0.36f, 0.28f } },
 			{ "rotten_wood", 0.5f, { 0.42f, 0.25f, 0.14f } },
 			{ "cactus_ribbed", 0.1f, { 0.30f, 0.42f, 0.25f } },
 			{ "cactus_pad", 0.25f, { 0.40f, 0.52f, 0.26f } },
@@ -7878,7 +7939,7 @@ int main(int argument_count, char **arguments)
 		}
 		if (!known)
 		{
-			fprintf(stderr, "potop_texture: no kind '%s' (sand, clay, mud, grass, rock, canyon, granite, stone, dirt, relief, wet_sand, wet_dirt, needles, leaves, trampled, petals, snow, drystone, coursed, weatherboard, timber, planks, old_timber, batten, smithy, terracotta, slate, bark_cypress, bark_pine, bark_thuja, bark_dead, bark_oak, bark_maple, bark_shrub, rotten_wood, cactus_ribbed, cactus_pad)\n", kind);
+			fprintf(stderr, "potop_texture: no kind '%s' (sand, clay, mud, grass, rock, canyon, granite, stone, dirt, relief, wet_sand, wet_dirt, needles, leaves, trampled, petals, snow, drystone, coursed, weatherboard, timber, planks, old_timber, batten, smithy, terracotta, slate, bark_cypress, bark_pine, bark_thuja, bark_dead, bark_oak, bark_maple, bark_shrub, bark_date_palm, rotten_wood, cactus_ribbed, cactus_pad)\n", kind);
 			return 1;
 		}
 	}
@@ -8028,6 +8089,10 @@ int main(int argument_count, char **arguments)
 	else if (strcmp(kind, "bark_maple") == 0)
 	{
 		ok = make_bark_sampled(&settings, &field, maple_bark_sample, 0.002f, 0.15f);
+	}
+	else if (strcmp(kind, "bark_date_palm") == 0)
+	{
+		ok = make_bark_sampled(&settings, &field, date_palm_bark_sample, 0.0f, 0.0f);
 	}
 	else if (strcmp(kind, "bark_shrub") == 0)
 	{

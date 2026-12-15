@@ -161,6 +161,11 @@ tools/potop_twig --width 256 yucca_flowers plant_plans/twigs/yucca_flowers.png
 # An ocotillo's leaf tuft and its flower spike
 tools/potop_twig --width 96 ocotillo_leaves plant_plans/twigs/ocotillo_leaves.png
 tools/potop_twig --width 128 ocotillo_flowers plant_plans/twigs/ocotillo_flowers.png
+# A date palm's frond (green and dead) and a bunch of its dates
+tools/potop_twig --width 512 date_palm_frond plant_plans/twigs/date_palm_frond.png
+tools/potop_twig --width 512 --seed 2 date_palm_frond plant_plans/twigs/date_palm_frond_2.png
+tools/potop_twig --width 256 date_palm_frond_dead plant_plans/twigs/date_palm_frond_dead.png
+tools/potop_twig --width 256 date_cluster plant_plans/twigs/date_cluster.png
 tools/potop_twig --width 128 cactus_fruit plant_plans/twigs/cactus_fruit.png
 tools/potop_twig --width 256 opuntia_cactus_flower plant_plans/twigs/opuntia_flower.png
 tools/potop_twig --width 256 opuntia_cactus_under plant_plans/twigs/opuntia_flower_under.png

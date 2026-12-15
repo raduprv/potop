@@ -1592,6 +1592,11 @@ static void panel(editor_t *editor)
 			pictures_section(editor, context, "Twigs", 1, PICK_TWIGS);
 			pictures_section(editor, context, "Fruit", 3, PICK_FRUIT);
 		}
+		else if (kind >= 0 && plant_kind_is_palm(kind))
+		{
+			pictures_section(editor, context, "Dead fronds (head pictures)", 2, PICK_HEADS);
+			pictures_section(editor, context, "Bunches of fruit (twig pictures)", 1, PICK_TWIGS);
+		}
 		else if (!mushroom)
 		{
 			pictures_section(editor, context, "Heads (flowers)", 2, PICK_HEADS);
@@ -1718,6 +1723,31 @@ static void panel(editor_t *editor)
 		nk_property_float(context, "  long (cm; 0: 5)", 0.0f, &centimeters, 30.0f, 0.2f, 0.1f);
 		cactus->fruit_size = centimeters / 100.0f;
 		label(context, "(skin: the bark; spines: the leaf pictures)");
+		nk_tree_pop(context);
+	}
+	// Palms
+	if (kind >= 0 && plant_kind_is_palm(kind) && nk_tree_push_id(context, NK_TREE_TAB, "Palm", NK_MAXIMIZED, 13))
+	{
+		plant_palm_t *palm = &recipe->palm;
+		float centimeters;
+
+		palm->given = true;
+		nk_layout_row_dynamic(context, ROW, 1);
+		nk_property_int(context, "Trunks (0: 1; the others offshoots)", 0, &palm->trunks, 8, 1, 0.2f);
+		nk_property_float(context, "  leaning (degrees; 0: 4)", 0.0f, &palm->trunk_lean, 45.0f, 0.5f, 0.25f);
+		nk_property_float(context, "  bowing (of its height; 0: straight)", 0.0f, &palm->trunk_curve, 0.3f, 0.005f, 0.002f);
+		centimeters = palm->trunk_radius * 100.0f;
+		nk_property_float(context, "  radius at its foot (cm; 0: 25)", 0.0f, &centimeters, 100.0f, 0.5f, 0.25f);
+		palm->trunk_radius = centimeters / 100.0f;
+		nk_property_int(context, "Fronds (0: 40)", 0, &palm->fronds, 120, 1, 0.2f);
+		nk_property_float(context, "  long (m; 0: the leaf size)", 0.0f, &palm->frond_length, 12.0f, 0.05f, 0.02f);
+		nk_property_float(context, "  the youngest rise (degrees; 0: 70)", 0.0f, &palm->frond_rise, 90.0f, 1.0f, 0.5f);
+		nk_property_float(context, "  arching over (0..1; 0: 0.5)", 0.0f, &palm->frond_droop, 1.0f, 0.02f, 0.01f);
+		nk_property_float(context, "  folded, a V (0..1; 0: 0.25)", 0.0f, &palm->frond_fold, 1.0f, 0.02f, 0.01f);
+		nk_property_int(context, "Dead fronds hanging (head pictures)", 0, &palm->dead_fronds, 60, 1, 0.2f);
+		nk_property_int(context, "Bunches of fruit (twig pictures)", 0, &palm->fruit_bunches, 16, 1, 0.2f);
+		nk_property_float(context, "  long (m; 0: 0.8)", 0.0f, &palm->fruit_size, 3.0f, 0.02f, 0.01f);
+		label(context, "(trunk: the bark; fronds: the leaf pictures)");
 		nk_tree_pop(context);
 	}
 	// Logs

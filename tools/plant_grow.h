@@ -259,6 +259,30 @@ typedef struct
 	float fruit_size;                  // meters long (0: 0.05)
 } plant_cactus_t;
 
+// A palm's shape (kind palm): its trunk the recipe's bark (bark_date_palm:
+// its old leaves' stubs), its fronds the leaf pictures (bent strips,
+// folded), its dead fronds hanging under the crown the head pictures, its
+// bunches of fruit (dates) the twig pictures (cards hanging)
+typedef struct
+{
+	bool given;
+	int trunks;                        // out of its foot (0: 1); the others younger, shorter, leaning out (offshoots)
+	float trunk_lean;                  // degrees, the main one's (0: 4); the others' twice as much and more
+	float trunk_curve;                 // bowing to one side up it, of its height (0: straight .. 0.1)
+	float trunk_radius;                // at its foot, meters (0: 0.25); its top 0.8 of it, its very foot swelling
+	int fronds;                        // in the crown (0: 40)
+	float frond_length;                // meters (0: the leaf size)
+	float frond_rise;                  // the youngest's degrees up from level (0: 70); the oldest down to -30
+	float frond_droop;                 // how far they arch over (0..1; 0: 0.5)
+	float frond_fold;                  // folded along the rachis, a V (0: 0.25)
+	int dead_fronds;                   // hanging down under the crown (the head pictures)
+	int fruit_bunches;                 // hanging from among the lowest fronds (the twig pictures)
+	float fruit_size;                  // a bunch's length, meters (0: 0.8)
+} plant_palm_t;
+
+// One of a palm's values by its recipe key, without the "palm_"
+bool plant_palm_set(plant_palm_t *palm, const char *key, const char *value);
+
 // One of a cactus's values by its recipe key, without the "cactus_"
 bool plant_cactus_set(plant_cactus_t *cactus, const char *key, const char *value);
 
@@ -516,6 +540,7 @@ typedef struct
 	plant_stump_t stump;               // a stump's shape
 	plant_log_t log;                   // a log's shape
 	plant_cactus_t cactus;             // a cactus's shape
+	plant_palm_t palm;                 // a palm's shape
 	// The trunk (trees; below 0: the kind's)
 	int stems;                         // trunks (-1: the kind's)
 	float fork_height;                 // they grow as one up to this much of the height, then part (0: apart from the ground)
@@ -605,6 +630,7 @@ bool plant_kind_is_tree(int kind);
 bool plant_kind_is_stump(int kind);      // dead wood (a stump, a log): no leaves, its pictures its fruit
 bool plant_kind_is_log(int kind);        // made of the recipe's log shape (plant_log_t)
 bool plant_kind_is_cactus(int kind);     // made of the recipe's cactus shape (plant_cactus_t)
+bool plant_kind_is_palm(int kind);       // made of the recipe's palm shape (plant_palm_t)
 bool plant_kind_is_mushroom(int kind);   // made of the recipe's mushroom shape (plant_mushroom_t); its leaf: its texture
 // What a kind does when the recipe leaves it to the kind (for a window to show)
 float plant_kind_height(int kind);
