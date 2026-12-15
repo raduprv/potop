@@ -152,6 +152,9 @@ tools/potop_twig --width 128 creosote_bloom plant_plans/twigs/creosote_bloom.png
 # A desert bunchgrass's leaf and its head
 tools/potop_twig --width 32 bunchgrass_leaf plant_plans/twigs/bunchgrass_leaf.png
 tools/potop_twig --width 256 bunchgrass_head plant_plans/twigs/bunchgrass_head.png
+# An agave's leaf and a cluster of its flowers
+tools/potop_twig --width 256 agave_leaf plant_plans/twigs/agave_leaf.png
+tools/potop_twig --width 256 agave_flowers plant_plans/twigs/agave_flowers.png
 tools/potop_twig --width 128 cactus_fruit plant_plans/twigs/cactus_fruit.png
 tools/potop_twig --width 256 opuntia_cactus_flower plant_plans/twigs/opuntia_flower.png
 tools/potop_twig --width 256 opuntia_cactus_under plant_plans/twigs/opuntia_flower_under.png
