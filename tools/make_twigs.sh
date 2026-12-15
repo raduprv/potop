@@ -119,3 +119,26 @@ tools/potop_twig --width 256 nettle_leaf plant_plans/twigs/nettle_leaf.png
 tools/potop_twig --width 192 nettle_flowers plant_plans/twigs/nettle_flowers.png
 tools/potop_twig --width 256 plantain_leaf plant_plans/twigs/plantain_leaf.png
 tools/potop_twig --width 96 plantain_spike plant_plans/twigs/plantain_spike.png
+# An ox-eye daisy's and a chicory's heads (from above, from below beside them; their leaves the rudbeckia's)
+tools/potop_twig --width 256 daisy_head plant_plans/twigs/daisy_head.png
+tools/potop_twig --width 256 daisy_under plant_plans/twigs/daisy_head_under.png
+tools/potop_twig --width 256 chicory_head plant_plans/twigs/chicory_head.png
+tools/potop_twig --width 256 chicory_under plant_plans/twigs/chicory_head_under.png
+# A bellflower's bell (inside, outside beside it; its leaves the cornflower's)
+tools/potop_twig --width 256 campanula_flower plant_plans/twigs/campanula_flower.png
+tools/potop_twig --width 256 campanula_under plant_plans/twigs/campanula_flower_under.png
+# A greater celandine's flower (from above, from below beside it) and its leaf
+tools/potop_twig --width 256 celandine_flower plant_plans/twigs/celandine_flower.png
+tools/potop_twig --width 256 celandine_under plant_plans/twigs/celandine_flower_under.png
+tools/potop_twig --width 256 celandine_leaf plant_plans/twigs/celandine_leaf.png
+# A clover's leaf, a white and a red clover's heads
+tools/potop_twig --width 128 clover_leaf plant_plans/twigs/clover_leaf.png
+tools/potop_twig --width 128 clover_white plant_plans/twigs/clover_white.png
+tools/potop_twig --width 128 clover_red plant_plans/twigs/clover_red.png
+# A burdock's and a spear thistle's heads (the brush, the ball of bracts beside it) and leaves
+tools/potop_twig --width 256 burdock_head plant_plans/twigs/burdock_head.png
+tools/potop_twig --width 256 burdock_under plant_plans/twigs/burdock_head_under.png
+tools/potop_twig --width 384 burdock_leaf plant_plans/twigs/burdock_leaf.png
+tools/potop_twig --width 256 thistle_head plant_plans/twigs/thistle_head.png
+tools/potop_twig --width 256 thistle_under plant_plans/twigs/thistle_head_under.png
+tools/potop_twig --width 192 thistle_leaf plant_plans/twigs/thistle_leaf.png
