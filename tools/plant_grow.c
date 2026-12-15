@@ -9597,7 +9597,7 @@ static void grow_cactus(plant_t *plant)
 					int arm_count = 0;
 					static vec3 arm_points[CACTUS_MAX_RINGS];
 					static float arm_radii[CACTUS_MAX_RINGS];
-					const int bend_rings = 7;
+					const int bend_rings = 16;
 
 					// (out of the column's middle, sagging a little at first,
 					// then round and up: a saguaro's elbow; thicker where it
