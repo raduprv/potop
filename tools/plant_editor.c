@@ -1827,6 +1827,16 @@ static void panel(editor_t *editor)
 			kind_setting(context, "Sway: top's lean in a gale (m)", &recipe->sway, kind_wind[0], 0.0f, 5.0f, 0.01f, 1.0f);
 			kind_setting(context, "Flutter: leaf tips shake (m)", &recipe->flutter, kind_wind[1], 0.0f, 0.5f, 0.002f, 1.0f);
 			kind_setting(context, "Stiffness: still up to wind", &recipe->stiffness, kind_wind[2], 0.0f, 0.95f, 0.01f, 1.0f);
+			// (which are the kind's, not its own: the fields show too few
+			// digits to tell a small one of the kind's from a 0 set)
+			if (recipe->sway < 0.0f || recipe->flutter < 0.0f || recipe->stiffness < 0.0f)
+			{
+				char kinds[128];
+
+				SDL_snprintf(kinds, sizeof(kinds), "    the kind's:%s%s%s (set one to make it its own)", recipe->sway < 0.0f ? " sway" : "",
+					recipe->flutter < 0.0f ? " flutter" : "", recipe->stiffness < 0.0f ? " stiffness" : "");
+				label(context, kinds);
+			}
 			if (nk_button_label(context, "The kind's wind"))
 			{
 				recipe->sway = -1.0f;
