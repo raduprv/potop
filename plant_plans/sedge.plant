@@ -4,16 +4,15 @@
 ; setting to the kind.
 
 kind = flower
-seed = 337603
-height = 1.0
+seed = 380635
+height = 1
 output = data/objects/sedge.pobj
 atlas = 
 
 bark_meters = 1.5
-stalk_color = 0.40, 0.50, 0.26
+stalk_color = 0.4, 0.5, 0.26
 leaf = plant_plans/twigs/sedge_leaf.png
 head = plant_plans/twigs/sedge_spikes.png
-fruit = 
 
 leaf_size = 0.8
 leaves_per_branch = -1
@@ -87,6 +86,15 @@ herb_leaf_layers = 0.3
 herb_petiole = 0
 herb_petiole_rise = 0
 herb_petiole_thickness = 0
+herb_clumps = 11
+herb_stems_down = 0
+herb_leaf_peltate = 0
+herb_whorls = 0
+herb_whorl_branches = 0
+herb_whorl_from = 0
+herb_whorl_length = 0
+herb_whorl_lean = 0
+herb_clump_spread = 0.79
 herb_runners = 0
 herb_runner_length = 0
 herb_runner_forks = 0
@@ -179,5 +187,3 @@ fruit_per_branch = 1
 fruit_bunch = 0
 fruit_tip = 0
 fruit_open = 0.6
-herb_clumps = 4
-herb_clump_spread = 0.45
