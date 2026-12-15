@@ -5463,14 +5463,66 @@ static vec3 add_bent_stalk(plant_t *plant, vec3 base, vec3 direction, float leng
 	return branch.points[branch.count - 1];
 }
 
-// The same, its points kept (where its leaves go)
+// A herb's stalk made wavy (stalk_wave): snaking side to side up it, two
+// and a half to four bends of it, uneven (a second, quicker, smaller wave
+// on the first), more up it (its foot held), round two ways across it.
+// Only a stalk, not the short branches off its top
+static void wave_stalk(plant_t *plant, branch_t *branch_out, vec3 direction, float length)
+{
+	float wave = plant->herb.given && length > 0.3f * plant->height ? fminf(fmaxf(plant->herb.stalk_wave, 0.0f), 0.3f) : 0.0f;
+
+	if (wave > 0.0f && branch_out->count > 2)
+	{
+		vec3 side = perpendicular(direction);
+		vec3 other = normalized(cross(direction, side));
+		float turns = random_between(1.3f, 2.0f);
+		float quick = random_between(2.0f, 2.6f);
+		float phase = random_between(0.0f, 2.0f * PI_F);
+		float quick_phase = random_between(0.0f, 2.0f * PI_F);
+		float swing = random_between(0.0f, 2.0f * PI_F);
+		vec3 way = add(scale(side, cosf(swing)), scale(other, sinf(swing)));
+		vec3 aside = add(scale(side, -sinf(swing)), scale(other, cosf(swing)));
+
+		for (int i = 1; i < branch_out->count; i++)
+		{
+			float t = (float)i / (float)(branch_out->count - 1);
+			float angle = phase + t * turns * 2.0f * PI_F;
+			float quick_angle = quick_phase + t * turns * quick * 2.0f * PI_F;
+			float reach = wave * length * smooth_step(0.0f, 0.15f, t);
+			// (each about as far as reach either way: wave its share of the
+			// length, at its most)
+			float sway = 0.5f * ((sinf(angle) - sinf(phase)) + 0.2f * (sinf(quick_angle) - sinf(quick_phase)));
+			float lilt = 0.3f * (cosf(angle * 0.8f) - cosf(phase * 0.8f)) + 0.08f * (cosf(quick_angle * 0.9f) - cosf(quick_phase * 0.9f));
+
+			branch_out->points[i] = add(branch_out->points[i], add(scale(way, sway * reach), scale(aside, lilt * reach)));
+		}
+		for (int i = 0; i < branch_out->count; i++)
+		{
+			int before = i > 0 ? i - 1 : 0;
+			int after = i < branch_out->count - 1 ? i + 1 : branch_out->count - 1;
+
+			branch_out->directions[i] = normalized(sub(branch_out->points[after], branch_out->points[before]));
+		}
+	}
+}
+
+// A thin stalk as add_bent_stalk grows one, its points kept (where its
+// leaves go)
 static vec3 add_traced_stalk(plant_t *plant, vec3 base, vec3 direction, float length, float radius, float bend, branch_t *branch_out)
 {
 	// (its top this share of its foot: a herb's given, else 0.7)
 	float taper = plant->herb.given && plant->herb.stalk_taper > 0.0f ? fminf(plant->herb.stalk_taper, 1.0f) : 0.7f;
 
-	trace_branch(branch_out, base, direction, length, radius, taper, bend, 0.4f, length / 8.0f);
-	add_tube(plant, branch_out, 6, radius, MATERIAL_BARK);
+	// (finer when wavy: its bends smooth)
+	bool wavy = plant->herb.given && plant->herb.stalk_wave > 0.0f && length > 0.3f * plant->height;
+
+	trace_branch(branch_out, base, direction, length, radius, taper, bend, 0.4f, wavy ? length / 24.0f : length / 8.0f);
+	wave_stalk(plant, branch_out, direction, length);
+	// (unseen: a stalk, not the short branches off its top)
+	if (!(plant->herb.given && plant->herb.stalk_unseen && length > 0.3f * plant->height))
+	{
+		add_tube(plant, branch_out, 6, radius, MATERIAL_BARK);
+	}
 	return branch_out->points[branch_out->count - 1];
 }
 
@@ -5788,6 +5840,9 @@ static const struct { const char *name; size_t offset; bool whole; } herb_fields
 	{ "head_spike", offsetof(plant_herb_t, head_spike), false },
 	{ "head_lean", offsetof(plant_herb_t, head_lean), false },
 	{ "stalk_arch", offsetof(plant_herb_t, stalk_arch), false },
+	{ "stalk_wave", offsetof(plant_herb_t, stalk_wave), false },
+	{ "stalk_leaves_along", offsetof(plant_herb_t, stalk_leaves_along), true },
+	{ "stalk_unseen", offsetof(plant_herb_t, stalk_unseen), true },
 	{ "head_branches", offsetof(plant_herb_t, head_branches), true },
 	{ "head_branch_from", offsetof(plant_herb_t, head_branch_from), false },
 	{ "head_branch_length", offsetof(plant_herb_t, head_branch_length), false },
@@ -6824,7 +6879,8 @@ static void grow_herb_once(plant_t *plant)
 			float neck = disc_head ? fminf(herb->head_neck, 0.5f) : 0.0f;
 			int start;
 
-			trace_branch(&stalk, base, direction, length, fmaxf(herb->stalk_thickness, 0.0005f), 0.7f, bend * (arch > 0.0f ? 0.4f : 1.0f), 0.4f, length / 20.0f);
+			trace_branch(&stalk, base, direction, length, fmaxf(herb->stalk_thickness, 0.0005f), 0.7f, bend * (arch > 0.0f ? 0.4f : 1.0f), 0.4f,
+				herb->stalk_wave > 0.0f ? length / 24.0f : length / 20.0f);
 			// (arched: each piece turned out further, the more up it, so it
 			// curves over smoothly)
 			if (arch > 0.0f)
@@ -6844,6 +6900,7 @@ static void grow_herb_once(plant_t *plant)
 					stalk.points[i] = add(stalk.points[i - 1], scale(heading, piece));
 				}
 			}
+			wave_stalk(plant, &stalk, direction, length);
 			start = neck > 0.0f ? (int)((float)(stalk.count - 1) * (1.0f - neck)) : stalk.count;
 			start = start < 1 ? 1 : start;
 			{
@@ -6862,7 +6919,10 @@ static void grow_herb_once(plant_t *plant)
 					stalk.points[i] = add(stalk.points[i - 1], scale(heading, piece));
 				}
 			}
-			add_tube(plant, &stalk, 6, fmaxf(herb->stalk_thickness, 0.0005f), MATERIAL_BARK);
+			if (!herb->stalk_unseen)
+			{
+				add_tube(plant, &stalk, 6, fmaxf(herb->stalk_thickness, 0.0005f), MATERIAL_BARK);
+			}
 			top = stalk.points[stalk.count - 1];
 			stalk_random = plant->mesh.plant_random;
 		}
@@ -6899,7 +6959,47 @@ static void grow_herb_once(plant_t *plant)
 				float size = plant->leaf_size * (herb->stalk_leaf_size > 0.0f ? herb->stalk_leaf_size : 0.55f) * random_between(0.85f, 1.15f)
 					* (1.0f - fminf(fmaxf(herb->stalk_leaf_taper, 0.0f), 1.0f) * up);
 
-				if (size > plant->leaf_size * 0.03f)
+				if (size > plant->leaf_size * 0.03f && herb->stalk_leaves_along)
+				{
+					// Laid along it: two crossed, their feet on it, up it as it
+					// goes there
+					vec3 way = normalized(stalk.directions[point]);
+					vec3 flat_out = v3(cosf(azimuth), 0.0f, sinf(azimuth));
+					vec3 out = sub(flat_out, scale(way, dot(flat_out, way)));
+					const cell_place_t *place = &plant->leaves[random_index(plant->leaf_count)];
+
+					out = dot(out, out) > 1e-6f ? normalized(out) : perpendicular(way);
+					// (a strip along its points from there, as long as the
+					// picture: bending as it bends)
+					{
+						vec3 strip[12];
+						int count = 1;
+						float gone = 0.0f;
+
+						strip[0] = stalk.points[point];
+						for (int i = point + 1; i < stalk.count && count < 12; i++)
+						{
+							vec3 step = sub(stalk.points[i], stalk.points[i - 1]);
+							float piece = sqrtf(dot(step, step));
+
+							if (gone + piece >= size)
+							{
+								strip[count++] = add(stalk.points[i - 1], scale(step, (size - gone) / fmaxf(piece, 1e-6f)));
+								break;
+							}
+							strip[count++] = stalk.points[i];
+							gone += piece;
+						}
+						for (int c = 0; c < 2 && count > 1; c++)
+						{
+							vec3 across = c == 0 ? out : normalized(cross(way, out));
+							vec3 facing = normalized(add(cross(across, way), v3(0.0f, 0.5f, 0.0f)));
+
+							add_strip(&plant->mesh, strip, count, across, size * place->aspect, facing, place);
+						}
+					}
+				}
+				else if (size > plant->leaf_size * 0.03f)
 				{
 					stalk_leaf(plant, herb, stalk.points[point], azimuth, size, 1.0f - up);
 					if (herb->stalk_rings > 0.0f)

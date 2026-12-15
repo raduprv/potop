@@ -321,6 +321,7 @@ typedef struct
 	float stalk_height;                // of its height
 	float stalk_lean;                  // degrees, at random
 	float stalk_arch;                  // the stalks arching over, out away from each other, more up them (0: as they lean .. 1: their tops near level)
+	float stalk_wave;                  // the stalks wavy, swaying side to side up them, this share of their length (an ocotillo's whips; 0: straight)
 	float stalk_thickness;             // meters (their radius)
 	int stalk_leaves;                  // leaves up each stalk
 	float stalk_leaves_from;           // from this much up it (0..1; 0 and 0: 0.1 to 0.6)
@@ -333,6 +334,8 @@ typedef struct
 	float stalk_petiole_rise;          // its degrees up from level (0: 37)
 	float stalk_petiole_thickness;     // its radius at its foot (meters at the leaf size; 0: 0.006 of the leaf's size), thinner to the leaf
 	float stalk_leaf_droop;            // the lowest hang this many degrees lower than the topmost (their stalks half as much)
+	int stalk_unseen;                  // the stalks not drawn, only what is on them (their leaves laid along them, picturing them: an ocotillo's whips)
+	int stalk_leaves_along;            // the leaf pictures laid along the stalk, two crossed, sheathing it (a stretch of a leafy whip each: an ocotillo's)
 	int stalk_leaf_spiral;             // 1: round the stalk one after the other (the golden angle); 2: in two rows, each the other side
 	                                   // from the one under it (grasses, maize); 0: at random
 	float stalk_leaf_scatter;          // round it, give or take this many degrees from the spiral

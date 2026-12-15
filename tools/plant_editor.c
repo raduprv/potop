@@ -868,6 +868,19 @@ static void herb_section(struct nk_context *context, plant_recipe_t *recipe, int
 		nk_property_int(context, "    husk leaves round each", 0, &shown.stalk_fruit_husks, 6, 1, 0.2f);
 	}
 	nk_property_float(context, "  stalks arch over (0..1)", 0.0f, &shown.stalk_arch, 1.0f, 0.02f, 0.01f);
+	nk_property_float(context, "  stalks wavy (of their length)", 0.0f, &shown.stalk_wave, 0.3f, 0.005f, 0.002f);
+	{
+		nk_bool along = shown.stalk_leaves_along != 0;
+
+		nk_checkbox_label(context, "  stalk leaves laid along them (crossed)", &along);
+		shown.stalk_leaves_along = along ? 1 : 0;
+	}
+	{
+		nk_bool unseen = shown.stalk_unseen != 0;
+
+		nk_checkbox_label(context, "  stalks not drawn (only their leaves)", &unseen);
+		shown.stalk_unseen = unseen ? 1 : 0;
+	}
 	nk_property_int(context, "  heads on each", 1, &shown.heads, 40, 1, 0.2f);
 	nk_property_float(context, "  heads along its top (0..1)", 0.0f, &shown.head_spike, 1.0f, 0.02f, 0.01f);
 	if (shown.heads > 1)

@@ -128,9 +128,10 @@
 //   yucca_leaf, yucca_flowers  a yucca's leaf (a stiff narrow sword, a
 //            sharp brown tip, curly white threads peeling off its rims)
 //            and a cluster of its nodding creamy bells
-//   ocotillo_leaves, ocotillo_flowers  a node of an ocotillo's whip (a gray
-//            spine, a tuft of small green leaves under it) and its flower
-//            spike (a narrow raceme of scarlet tubes)
+//   ocotillo_leaves, ocotillo_flowers  a stretch of an ocotillo's leafy whip
+//            (gray spines, tufts of small green leaves crowding it), for
+//            cards laid along the whip; a small loose cluster of its
+//            scarlet tubes for its twigs' tips
 //   cactus_spines, barrel_spines  a cactus's spine cluster (an areole,
 //            spines round it; barrel: a long hooked red middle one), for
 //            cards on its crests
@@ -7858,86 +7859,110 @@ static void draw_yucca(canvas_t *canvas, random_t *random, int part)
 
 // --- Ocotillo --------------------------------------------------------------------------
 
-// An ocotillo's (Fouquieria splendens): part 0 a node of its whip, for the
-// leaf cards up it: a stout gray spine pointing out and up, a tuft of small
-// bright green leaves (rounded, narrowed to their feet) fanning out from
-// under it; part 1 its flower spike for the whip's tip: a narrow raceme of
-// scarlet tubes, on short red stalks, their lobes curled back at their
-// mouths, yellow stamens peeping out; buds at the top, the tubes longer
-// down it
+// An ocotillo's (Fouquieria splendens): part 0 a stretch of its leafy
+// whip, part 1 a cluster of its flowers (scarlet tubes, their lobes curled
+// back at their mouths, yellow stamens peeping out, buds at the top)
 static void draw_ocotillo(canvas_t *canvas, random_t *random, int part)
 {
 	if (part == 0)
 	{
+		// A stretch of a leafy whip, for cards laid along the whip: the
+		// whip up its middle, gray green, a stout gray spine every few
+		// centimetres, a tuft of small bright green leaves under each,
+		// crowding it all the way up
 		oval_leaf_paint_t leaf = {
-			.blade = { 0.30f, 0.48f, 0.14f }, .midrib = { 0.42f, 0.58f, 0.22f }, .rim = { 0.22f, 0.36f, 0.10f },
-			.young = { 0.42f, 0.58f, 0.18f }, .under = { 0.44f, 0.56f, 0.28f }, .mottle = 0.2f, .pointed = 0.0f, .veins = 0.15f,
+			.blade = { 0.38f, 0.52f, 0.20f }, .midrib = { 0.48f, 0.60f, 0.28f }, .rim = { 0.28f, 0.40f, 0.14f },
+			.young = { 0.42f, 0.58f, 0.18f }, .under = { 0.44f, 0.56f, 0.28f }, .mottle = 0.25f, .pointed = 0.0f, .veins = 0.1f,
 			.widest = 0.72f, .slender = 1.0f, .smooth = 1.0f, .matte = 0.3f, .stalk = 0.03f,
 		};
-		paint_t spine = { .dark = { 0.36f, 0.34f, 0.30f }, .light = { 0.66f, 0.63f, 0.56f }, .tip = { 0.30f, 0.26f, 0.22f }, .tip_from = 0.7f };
-		float fx = 0.5f;
-		float fy = canvas->tall - 0.03f;
-		int leaves = 5 + (int)(random_float(random) * 4.0f);
+		paint_t whip = { .dark = { 0.26f, 0.32f, 0.18f }, .light = { 0.50f, 0.58f, 0.36f }, .tip = { 0.50f, 0.58f, 0.36f }, .tip_from = 1.0f,
+			.rough = 0.4f };
+		paint_t spine = { .dark = { 0.40f, 0.38f, 0.34f }, .light = { 0.74f, 0.71f, 0.64f }, .tip = { 0.34f, 0.30f, 0.26f }, .tip_from = 0.7f };
+		float foot_y = canvas->tall - 0.02f;
+		float top_y = 0.03f;
+		int nodes = 20;
 
-		for (int i = 0; i < leaves; i++)
+		draw_segment(canvas, 0.5f, foot_y, 0.06f, 0.5f, top_y, 0.055f, 0.0f, 1.0f, &whip);
+		for (int n = 0; n < nodes; n++)
 		{
-			float share = ((float)i + random_range(random, 0.2f, 0.8f)) / (float)leaves;
-			float angle = (share - 0.5f) * 2.6f;
-			float length = random_range(random, 0.22f, 0.3f) * (1.0f - 0.25f * fabsf(share - 0.5f));
+			float y = foot_y - ((float)n + random_range(random, 0.2f, 0.8f)) / (float)nodes * (foot_y - top_y - 0.05f);
+			float side = (n & 1) ? 1.0f : -1.0f;
+			float sx = 0.5f + side * 0.04f;
+			int leaves = 6 + (int)(random_float(random) * 4.0f);
 
-			queue_oval_leaf(canvas, fx, fy - 0.04f, angle, length, length * 0.32f, random_range(random, -0.2f, 0.2f), random_range(random, 0.5f, 1.0f),
-				random_range(random, 0.0f, 0.4f), random_range(random, 0.9f, 1.1f), 0.0f, &leaf, 0.0f);
+			for (int i = 0; i < leaves; i++)
+			{
+				float angle = side * random_range(random, 0.3f, 1.5f) + random_range(random, -0.3f, 0.3f);
+				float length = random_range(random, 0.2f, 0.3f);
+
+				queue_oval_leaf(canvas, sx, y + 0.02f, angle, length, length * 0.34f, random_range(random, -0.2f, 0.2f), random_range(random, 0.5f, 1.0f),
+					random_range(random, 0.0f, 0.4f), random_range(random, 0.85f, 1.1f), 0.0f, &leaf, 0.0f);
+			}
+			// (the ones on the far side of the whip, a few, peeping past it)
+			for (int i = 0; i < 3; i++)
+			{
+				float angle = -side * random_range(random, 0.4f, 1.2f);
+				float length = random_range(random, 0.18f, 0.25f);
+
+				queue_oval_leaf(canvas, 0.5f - side * 0.03f, y + 0.03f, angle, length, length * 0.34f, 0.0f, random_range(random, 0.4f, 0.8f), 0.2f,
+					random_range(random, 0.75f, 0.9f), 0.0f, &leaf, 0.0f);
+			}
 		}
 		flush_oval_leaves(canvas, NULL);
-		// (the spine over them, out of the whip above the tuft)
-		draw_segment(canvas, fx, fy - 0.06f, 0.04f, fx + random_range(random, -0.06f, 0.06f), fy - 0.72f, 0.005f, 0.0f, 1.0f, &spine);
+		for (int n = 0; n < nodes; n++)
+		{
+			float y = foot_y - ((float)n + 0.5f) / (float)nodes * (foot_y - top_y - 0.05f);
+			float side = (n & 1) ? 1.0f : -1.0f;
+
+			draw_segment(canvas, 0.5f + side * 0.03f, y, 0.028f, 0.5f + side * random_range(random, 0.14f, 0.22f), y - random_range(random, 0.08f, 0.14f), 0.004f,
+				0.0f, 1.0f, &spine);
+		}
 		return;
 	}
 	{
+		// A small loose cluster of its flowers at a twig's tip: a short
+		// red axis, scarlet tubes out of it, buds at the top
 		paint_t axis = { .dark = { 0.40f, 0.14f, 0.10f }, .light = { 0.70f, 0.30f, 0.20f }, .tip = { 0.70f, 0.30f, 0.20f }, .tip_from = 1.0f };
 		paint_t stamen = { .dark = { 0.80f, 0.66f, 0.20f }, .light = { 0.98f, 0.88f, 0.40f }, .tip = { 0.98f, 0.88f, 0.40f }, .tip_from = 1.0f };
 		float tall = canvas->tall;
 		float foot_y = tall - 0.02f;
-		float top_y = 0.03f;
-		int flowers = 26;
+		float top_y = 0.06f;
+		int flowers = 12;
 
-		draw_curve(canvas, 0.5f, foot_y, 0.5f + random_range(random, -0.03f, 0.03f), (foot_y + top_y) * 0.5f, 0.5f, top_y, 0.022f, 0.01f, &axis);
+		draw_curve(canvas, 0.5f, foot_y, 0.5f + random_range(random, -0.05f, 0.05f), (foot_y + top_y) * 0.5f, 0.5f, top_y, 0.025f, 0.012f, &axis);
 		for (int i = 0; i < flowers; i++)
 		{
-			// (from the top down: buds up there, open tubes lower, drawn
-			// over them)
 			float share = ((float)i + random_range(random, 0.0f, 0.6f)) / (float)flowers;
-			float y = top_y + 0.04f + share * (foot_y - top_y - 0.12f);
+			float y = top_y + 0.04f + share * (foot_y - top_y - 0.1f);
 			float side = (i & 1) ? 1.0f : -1.0f;
-			float open = smooth_step(0.1f, 0.45f, share);
-			float angle = side * random_range(random, 0.35f, 0.85f);
-			float pedicel = 0.04f + 0.03f * open;
+			float open = smooth_step(0.05f, 0.35f, share);
+			float angle = side * random_range(random, 0.5f, 1.1f);
+			float pedicel = 0.05f + 0.04f * open;
 			float bx = 0.5f + sinf(angle) * pedicel;
 			float by = y - cosf(angle) * pedicel;
-			float length = mixf(0.08f, random_range(random, 0.2f, 0.26f), open);
-			float heading = angle * random_range(random, 0.9f, 1.2f) + side * 0.15f;
+			float length = mixf(0.1f, random_range(random, 0.28f, 0.36f), open);
+			float heading = angle * random_range(random, 0.8f, 1.1f);
 			float tx = bx + sinf(heading) * length;
 			float ty = by - cosf(heading) * length;
 			float shade = random_range(random, 0.85f, 1.1f);
-			paint_t tube = { .dark = { 0.55f * shade, 0.08f, 0.06f }, .light = { 0.95f * shade, 0.24f, 0.12f }, .tip = { 0.98f, 0.42f, 0.18f },
+			paint_t tube = { .dark = { 0.55f * shade, 0.10f, 0.06f }, .light = { 0.97f * shade, 0.30f, 0.14f }, .tip = { 0.99f, 0.46f, 0.20f },
 				.tip_from = 0.75f };
 
-			if (tx < 0.04f || tx > 0.96f)
+			if (tx < 0.05f || tx > 0.95f)
 			{
 				continue;
 			}
-			draw_segment(canvas, 0.5f, y, 0.008f, bx, by, 0.006f, 0.0f, 1.0f, &axis);
-			draw_segment(canvas, bx, by, 0.022f, tx, ty, 0.03f + 0.01f * open, 0.0f, 1.0f, &tube);
+			draw_segment(canvas, 0.5f, y, 0.01f, bx, by, 0.008f, 0.0f, 1.0f, &axis);
+			draw_segment(canvas, bx, by, 0.028f, tx, ty, 0.04f + 0.01f * open, 0.0f, 1.0f, &tube);
 			if (open > 0.5f)
 			{
-				// (its lobes curled back at its mouth; the stamens out past them)
 				for (int k = -1; k <= 1; k += 2)
 				{
 					float lobe = heading + (float)k * 1.4f;
 
-					draw_segment(canvas, tx, ty, 0.016f, tx + sinf(lobe) * 0.035f, ty - cosf(lobe) * 0.035f, 0.008f, 0.0f, 1.0f, &tube);
+					draw_segment(canvas, tx, ty, 0.02f, tx + sinf(lobe) * 0.05f, ty - cosf(lobe) * 0.05f, 0.01f, 0.0f, 1.0f, &tube);
 				}
-				draw_segment(canvas, tx, ty, 0.004f, tx + sinf(heading) * 0.06f, ty - cosf(heading) * 0.06f, 0.003f, 0.0f, 1.0f, &stamen);
+				draw_segment(canvas, tx, ty, 0.005f, tx + sinf(heading) * 0.08f, ty - cosf(heading) * 0.08f, 0.004f, 0.0f, 1.0f, &stamen);
 			}
 		}
 	}
@@ -10552,7 +10577,7 @@ int main(int argument_count, char **arguments)
 	// (as tall as the kind's twig is: the pine's branch tip square,
 	// the juniper's twig twice as tall as wide)
 	canvas.tall = strcmp(kind, "cactus_fruit") == 0 ? 1.4f : strstr(kind, "cactus") != NULL || strcmp(kind, "barrel_spines") == 0 ? 1.0f : strcmp(kind, "burdock_leaf") == 0 ? 1.3f : strcmp(kind, "thistle_leaf") == 0 ? 2.6f : strncmp(kind, "burdock", 7) == 0 || strncmp(kind, "thistle", 7) == 0 ? 1.0f : strcmp(kind, "celandine_leaf") == 0 ? 1.6f : strcmp(kind, "clover_leaf") == 0 ? 1.8f : strncmp(kind, "campanula", 9) == 0 || strncmp(kind, "celandine", 9) == 0 || strncmp(kind, "clover", 6) == 0 ? 1.0f : strcmp(kind, "nettle_flowers") == 0 ? 1.6f : strcmp(kind, "nettle_leaf") == 0 ? 1.7f : strcmp(kind, "plantain_leaf") == 0 ? 2.0f : strcmp(kind, "plantain_spike") == 0 ? 6.0f : strcmp(kind, "poppy_leaf") == 0 ? 2.4f : strcmp(kind, "cornflower_leaf") == 0 ? 5.0f : strncmp(kind, "poppy", 5) == 0 || strncmp(kind, "cornflower", 10) == 0 ? 1.0f : strcmp(kind, "sedge_leaf") == 0 ? 10.0f : strcmp(kind, "sedge_spikes") == 0 ? 3.0f : strcmp(kind, "yellow_flag_leaf") == 0 ? 10.0f : strncmp(kind, "yellow_flag", 11) == 0 ? 1.0f : strcmp(kind, "horsetail_branch") == 0 ? 8.0f : strcmp(kind, "reed_leaf") == 0 ? 10.0f : strcmp(kind, "reed_plume") == 0 ? 2.2f : strncmp(kind, "lotus", 5) == 0 || strncmp(kind, "water_lily", 10) == 0 ? 1.0f : strcmp(kind, "cattail_leaf") == 0 ? 10.0f : strcmp(kind, "cattail_spike") == 0 ? 2.0f : strcmp(kind, "cattail_male") == 0 ? 5.0f : strcmp(kind, "mullein_leaf") == 0 ? 2.2f : strncmp(kind, "mullein", 7) == 0 ? 1.0f : strcmp(kind, "belladonna_berry") == 0 ? 0.5f : strcmp(kind, "belladonna_leaf") == 0 ? 2.0f : strncmp(kind, "belladonna", 10) == 0 ? 1.0f
-		: strcmp(kind, "ocotillo_leaves") == 0 ? 0.8f : strcmp(kind, "ocotillo_flowers") == 0 ? 2.4f : strcmp(kind, "yucca_leaf") == 0 ? 9.0f : strcmp(kind, "yucca_flowers") == 0 ? 0.8f : strcmp(kind, "agave_leaf") == 0 ? 4.2f : strcmp(kind, "agave_flowers") == 0 ? 0.8f : strcmp(kind, "bunchgrass_leaf") == 0 ? 30.0f : strcmp(kind, "bunchgrass_head") == 0 ? 2.2f : strcmp(kind, "creosote_leaf") == 0 || strcmp(kind, "creosote_bloom") == 0 ? 1.0f : strcmp(kind, "henbane_leaf") == 0 ? 1.8f : strncmp(kind, "henbane", 7) == 0 ? 1.0f : strcmp(kind, "valerian_leaf") == 0 ? 2.0f : strncmp(kind, "valerian", 8) == 0 ? 1.0f : strcmp(kind, "yarrow_leaf") == 0 ? 3.5f : strncmp(kind, "yarrow", 6) == 0 ? 1.0f : strcmp(kind, "rudbeckia_leaf") == 0 ? 2.2f : strncmp(kind, "rudbeckia", 9) == 0 || strncmp(kind, "echinacea", 9) == 0 || strncmp(kind, "daisy", 5) == 0 || strncmp(kind, "chicory", 7) == 0 ? 1.0f : strncmp(kind, "stump_end", 9) == 0 || strcmp(kind, "wood_rotten") == 0 || strncmp(kind, "cotton_leaf", 11) == 0 || strcmp(kind, "cotton_lint") == 0 || strcmp(kind, "cotton_bur") == 0 ? 1.0f : strcmp(kind, "cotton_boll_green") == 0 ? 0.5f : strncmp(kind, "cabbage_", 8) == 0 ? 1.25f : strcmp(kind, "corn_leaf") == 0 ? 6.0f : strcmp(kind, "corn_cob") == 0 || strcmp(kind, "corn_ear") == 0 ? 3.0f : strcmp(kind, "corn_tassel") == 0 ? 1.5f : strcmp(kind, "tomato_leaf") == 0 ? 1.6f : strcmp(kind, "pine") == 0 ? 1.75f : (strcmp(kind, "pine_needles") == 0 ? 4.5f : (strcmp(kind, "berry_skin") == 0 || strcmp(kind, "blueberry_skin") == 0 || strncmp(kind, "tomato_skin", 11) == 0 ? 0.5f : 2.0f));
+		: strcmp(kind, "ocotillo_leaves") == 0 ? 3.0f : strcmp(kind, "ocotillo_flowers") == 0 ? 1.3f : strcmp(kind, "yucca_leaf") == 0 ? 9.0f : strcmp(kind, "yucca_flowers") == 0 ? 0.8f : strcmp(kind, "agave_leaf") == 0 ? 4.2f : strcmp(kind, "agave_flowers") == 0 ? 0.8f : strcmp(kind, "bunchgrass_leaf") == 0 ? 30.0f : strcmp(kind, "bunchgrass_head") == 0 ? 2.2f : strcmp(kind, "creosote_leaf") == 0 || strcmp(kind, "creosote_bloom") == 0 ? 1.0f : strcmp(kind, "henbane_leaf") == 0 ? 1.8f : strncmp(kind, "henbane", 7) == 0 ? 1.0f : strcmp(kind, "valerian_leaf") == 0 ? 2.0f : strncmp(kind, "valerian", 8) == 0 ? 1.0f : strcmp(kind, "yarrow_leaf") == 0 ? 3.5f : strncmp(kind, "yarrow", 6) == 0 ? 1.0f : strcmp(kind, "rudbeckia_leaf") == 0 ? 2.2f : strncmp(kind, "rudbeckia", 9) == 0 || strncmp(kind, "echinacea", 9) == 0 || strncmp(kind, "daisy", 5) == 0 || strncmp(kind, "chicory", 7) == 0 ? 1.0f : strncmp(kind, "stump_end", 9) == 0 || strcmp(kind, "wood_rotten") == 0 || strncmp(kind, "cotton_leaf", 11) == 0 || strcmp(kind, "cotton_lint") == 0 || strcmp(kind, "cotton_bur") == 0 ? 1.0f : strcmp(kind, "cotton_boll_green") == 0 ? 0.5f : strncmp(kind, "cabbage_", 8) == 0 ? 1.25f : strcmp(kind, "corn_leaf") == 0 ? 6.0f : strcmp(kind, "corn_cob") == 0 || strcmp(kind, "corn_ear") == 0 ? 3.0f : strcmp(kind, "corn_tassel") == 0 ? 1.5f : strcmp(kind, "tomato_leaf") == 0 ? 1.6f : strcmp(kind, "pine") == 0 ? 1.75f : (strcmp(kind, "pine_needles") == 0 ? 4.5f : (strcmp(kind, "berry_skin") == 0 || strcmp(kind, "blueberry_skin") == 0 || strncmp(kind, "tomato_skin", 11) == 0 ? 0.5f : 2.0f));
 	canvas.width = width * SUPERSAMPLE;
 	canvas.height = (int)lroundf((float)width * canvas.tall) * SUPERSAMPLE;
 	canvas.scale = (float)canvas.width;
