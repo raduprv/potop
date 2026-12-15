@@ -2467,6 +2467,10 @@ static void add_tube(plant_t *plant, const branch_t *branch, int sides, float ba
 {
 	float circumference = 2.0f * PI_F * base_radius;
 	int around_repeats = (int)(circumference / plant->bark_meters + 0.5f);
+	// A thin one: the bark not squeezed round it whole (stripes, hundreds
+	// of times narrower than they are long), but as wide a strip of it as
+	// it is round, there and back (mirrored half way, no seam)
+	float mirrored_share = circumference / plant->bark_meters < 0.5f ? circumference / plant->bark_meters : 0.0f;
 	vec3 side = perpendicular(branch->directions[0]);
 	uint32_t first = (uint32_t)plant->mesh.vertex_count;
 	float along = 0.0f;
@@ -2506,6 +2510,16 @@ static void add_tube(plant_t *plant, const branch_t *branch, int sides, float ba
 
 				normal = normalized(sub(scale(out, here), scale(round_way, slope)));
 				radius *= here;
+			}
+			if (mirrored_share > 0.0f)
+			{
+				float round_share = (float)k / (float)sides;
+				// (the way back: the bark mirrored, its tangent too)
+				vec3 tangent = round_share > 0.5f ? scale(cross(heading, normal), -1.0f) : cross(heading, normal);
+
+				add_vertex(&plant->mesh, add(branch->points[i], scale(out, radius)), normal, tangent, heading,
+					mirrored_share * fminf(round_share, 1.0f - round_share), along / plant->bark_meters);
+				continue;
 			}
 			add_vertex(&plant->mesh, add(branch->points[i], scale(out, radius)), normal, cross(heading, normal), heading,
 				(float)around_repeats * (float)k / (float)sides, along / plant->bark_meters);
@@ -2699,6 +2713,11 @@ static void trace_shaped_branch(branch_t *branch, vec3 start, vec3 direction, fl
 		{
 			// Kept to its bent path
 			heading = normalized(add(scale(heading, 0.4f), scale(lean_heading(shape, shape->u0 + (shape->u1 - shape->u0) * t), 0.6f)));
+			// A short crooked stem (a bush's) still wobbles about it
+			if (gnarl > 0.0f && length < 3.0f)
+			{
+				heading = normalized(add(heading, scale(wander, gnarl * 0.6f / sqrtf((float)segments))));
+			}
 		}
 		else if (shape != NULL && shape->trunk && gnarl > 0.0f)
 		{
@@ -4876,7 +4895,7 @@ static void grow(plant_t *plant, int level, vec3 start, vec3 direction, float le
 	const plant_kind_t *kind = plant->kind;
 	branch_t branch;
 	// Fewer sides on the thin ones (they are a few pixels wide anyway)
-	int sides = level == 0 ? 12 : (radius < 0.012f ? 3 : (radius < 0.03f ? 4 : (level == 1 ? 7 : 5)));
+	int sides = level == 0 ? (radius < 0.03f ? 6 : 12) : (radius < 0.012f ? 3 : (radius < 0.03f ? 4 : (level == 1 ? 7 : 5)));
 	bool finest = level >= kind->levels || level >= MAX_LEVELS;
 	float reach = level > 0 && level <= MAX_LEVELS ? kind->reach[level - 1] : 0.0f;
 	branch_shape_t shape;
@@ -4936,8 +4955,9 @@ static void grow(plant_t *plant, int level, vec3 start, vec3 direction, float le
 		return;
 	}
 	// Short thin branches need fewer segments
+	// (a short stem, a bush's: its points closer, so its crooks show)
 	trace_shaped_branch(&branch, start, direction, length, radius, level == 0 ? plant->trunk_taper : kind->taper, kind->bend, reach,
-		level == 0 ? 0.5f : (finest && fabsf(reach) > 0.5f ? fmaxf(0.15f, length / 14.0f) : fmaxf(0.3f, length / 8.0f)), &shape);
+		level == 0 ? fminf(0.5f, fmaxf(0.08f, length / 10.0f)) : (finest && fabsf(reach) > 0.5f ? fmaxf(0.15f, length / 14.0f) : fmaxf(0.3f, length / 8.0f)), &shape);
 	if (level == 0)
 	{
 		plant->trunk_end = branch.points[branch.count - 1];
@@ -5218,7 +5238,8 @@ static void grow_tree(plant_t *plant)
 	plant->downwind = trunk.lean_toward;
 	plant->crown_center = v3(0.0f, plant->height * crown_start, 0.0f);
 	plant->crown_center_set = false;
-	plant->kinked_trunk = false;
+	// A bush's stems turn at the branches out of them, as its branches do
+	plant->kinked_trunk = plant->height < 3.0f;
 	plant->trunk_taper = stem_taper;
 	plant->trunk_children = 1.0f;
 	plant->stem_crown_start = crown_start;
@@ -12415,6 +12436,25 @@ bool plant_grow(const plant_recipe_t *recipe, const plant_atlas_t *atlas, plant_
 	if (recipe->leaves_per_branch >= 0)
 	{
 		kind.leaves_per_branch = recipe->leaves_per_branch < 200 ? recipe->leaves_per_branch : 200;
+	}
+	// More levels than the kind has: the new ones as the last of its own,
+	// a little shorter (a bush's wood down to its fine shoots, no twig
+	// pictures needed)
+	for (int k = kind.levels; k < recipe->branch_levels && k < MAX_LEVELS && kind.shape == SHAPE_TREE; k++)
+	{
+		if (kind.length_ratio[k] <= 0.0f)
+		{
+			kind.length_ratio[k] = kind.length_ratio[k - 1] * 0.8f;
+		}
+		if (kind.down_degrees[k] <= 0.0f)
+		{
+			kind.down_degrees[k] = kind.down_degrees[k - 1];
+		}
+		if (kind.reach[k] == 0.0f)
+		{
+			kind.reach[k] = kind.reach[k - 1];
+		}
+		kind.levels = k + 1;
 	}
 	for (int k = 0; k < recipe->branch_levels && k < kind.levels; k++)
 	{

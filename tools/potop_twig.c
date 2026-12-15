@@ -112,6 +112,12 @@
 //            heart-shaped; thistle: lobed, spine-tipped)
 //   cholla_spines  a cholla's spine tuft (long straw-gold spines fanning
 //            up from the picture's foot, for standing crossed cards)
+//   creosote  a creosote bush's twig (a grey zigzag stem, dark bands at
+//            its nodes; small olive V-shaped leaf pairs, yellow flowers
+//            and fuzzy white seed balls at the tips)
+//   creosote_leaf, creosote_bloom  a creosote's leafy shoot tip for single
+//            leaf cards on a bush grown down to its fine shoots (bloom: a
+//            flower or a seed ball at its tip too)
 //   cactus_spines, barrel_spines  a cactus's spine cluster (an areole,
 //            spines round it; barrel: a long hooked red middle one), for
 //            cards on its crests
@@ -7095,6 +7101,242 @@ static void draw_cholla_spines(canvas_t *canvas, random_t *random)
 	}
 }
 
+// --- Creosote bush ---------------------------------------------------------------------
+
+// A creosote bush's twig: a thin grey zigzag stem, dark bands at its
+// swollen nodes, short side shoots out of some; at each node a pair of
+// small resinous olive leaves, each two leaflets joined at the foot and
+// parted like a V; a few small yellow five petalled flowers near the tips
+// and a fuzzy white seed ball or two
+static void creosote_leaf_pair(canvas_t *canvas, random_t *random, float x, float y, float heading, float size, float young,
+	const oval_leaf_paint_t *paint)
+{
+	for (int side = -1; side <= 1; side += 2)
+	{
+		float out = heading + (float)side * random_range(random, 0.75f, 1.15f);
+		float part = random_range(random, 0.22f, 0.34f);
+		float length = size * random_range(random, 0.8f, 1.1f);
+		float seen = random_range(random, 0.55f, 1.0f);
+		float brightness = random_range(random, 0.85f, 1.1f);
+
+		queue_oval_leaf(canvas, x, y, out - part, length, length * 0.3f, random_range(random, -0.2f, 0.2f), seen, young, brightness, 0.0f, paint,
+			0.0f);
+		queue_oval_leaf(canvas, x, y, out + part, length * random_range(random, 0.9f, 1.05f), length * 0.3f, random_range(random, -0.2f, 0.2f), seen,
+			young, brightness, 0.0f, paint, 0.0f);
+	}
+}
+
+// A zigzag shoot from (x, y) heading at angle (0 up), nodes pieces each
+// piece_length long, radius ra at its foot down to rb; a leaf pair at
+// each node. The tip's place and heading are handed back
+static void creosote_shoot(canvas_t *canvas, canvas_t *wood, random_t *random, float x, float y, float angle, int nodes, float piece_length,
+	float ra, float rb, float leaf_size, const paint_t *stem, const paint_t *band, const oval_leaf_paint_t *paint, float *tip_x, float *tip_y,
+	float *tip_angle)
+{
+	float zig = random_float(random) < 0.5f ? -1.0f : 1.0f;
+
+	for (int i = 0; i < nodes; i++)
+	{
+		float t0 = (float)i / (float)nodes;
+		float t1 = (float)(i + 1) / (float)nodes;
+		float r0 = mixf(ra, rb, t0);
+		float r1 = mixf(ra, rb, t1);
+		float heading = angle + zig * random_range(random, 0.1f, 0.22f);
+		float length = piece_length * random_range(random, 0.85f, 1.15f) * (1.0f - 0.3f * t0);
+		float nx = x + sinf(heading) * length;
+		float ny = y - cosf(heading) * length;
+		float cx = (x + nx) * 0.5f + cosf(heading) * zig * length * 0.05f;
+		float cy = (y + ny) * 0.5f + sinf(heading) * zig * length * 0.05f;
+
+		draw_curve(wood, x, y, cx, cy, nx, ny, r0, r1, stem);
+		// (the node: swollen, a dark band round it)
+		draw_segment(wood, nx + sinf(heading) * r1 * 0.6f, ny - cosf(heading) * r1 * 0.6f, r1 * 1.2f, nx - sinf(heading) * r1 * 0.6f,
+			ny + cosf(heading) * r1 * 0.6f, r1 * 1.2f, 0.4f, 0.6f, band);
+		creosote_leaf_pair(canvas, random, nx, ny, heading - zig * 0.15f, leaf_size * (1.0f - 0.25f * t1), t1 * t1 * 0.8f, paint);
+		x = nx;
+		y = ny;
+		angle = heading - zig * random_range(random, 0.05f, 0.15f);
+		zig = -zig;
+	}
+	*tip_x = x;
+	*tip_y = y;
+	*tip_angle = angle;
+}
+
+// A small yellow flower at (x, y), facing the viewer a little turned:
+// five petals, twisted a little (pinwheel), round a green middle
+static void draw_creosote_flower(canvas_t *canvas, random_t *random, float x, float y, float size)
+{
+	oval_leaf_paint_t petal = {
+		.blade = { 0.95f, 0.78f, 0.12f }, .midrib = { 0.98f, 0.86f, 0.30f }, .rim = { 0.85f, 0.62f, 0.06f },
+		.young = { 0.98f, 0.84f, 0.22f }, .under = { 0.92f, 0.80f, 0.30f }, .mottle = 0.1f, .pointed = 0.0f, .veins = 0.1f,
+		.widest = 0.7f, .slender = 1.0f, .smooth = 1.0f, .matte = 1.0f, .stalk = 0.001f,
+	};
+	paint_t middle = { .dark = { 0.42f, 0.46f, 0.14f }, .light = { 0.66f, 0.66f, 0.24f }, .tip = { 0.66f, 0.66f, 0.24f }, .tip_from = 1.0f };
+	float turn = random_range(random, 0.0f, 2.0f * PI_F);
+	float squash = random_range(random, 0.7f, 1.0f);
+
+	for (int i = 0; i < 5; i++)
+	{
+		float angle = turn + (float)i * 2.0f * PI_F / 5.0f;
+
+		draw_oval_leaf(canvas, x, y, angle + 0.25f, size * (0.8f + 0.2f * squash * fabsf(cosf(angle))), size * 0.42f, 0.1f, squash, 0.0f,
+			random_range(random, 0.92f, 1.05f), 0.0f, &petal);
+	}
+	draw_segment(canvas, x, y - size * 0.12f, size * 0.22f, x, y + size * 0.12f, size * 0.22f, 0.0f, 1.0f, &middle);
+}
+
+// A fuzzy seed ball at (x, y): a pale core, white silky hairs all round
+static void draw_creosote_seed(canvas_t *canvas, random_t *random, float x, float y, float radius)
+{
+	paint_t core = { .dark = { 0.55f, 0.50f, 0.40f }, .light = { 0.82f, 0.78f, 0.68f }, .tip = { 0.82f, 0.78f, 0.68f }, .tip_from = 1.0f };
+	paint_t hair = { .dark = { 0.80f, 0.79f, 0.74f }, .light = { 0.98f, 0.97f, 0.93f }, .tip = { 0.98f, 0.97f, 0.93f }, .tip_from = 1.0f };
+
+	draw_segment(canvas, x, y - radius * 0.3f, radius * 0.65f, x, y + radius * 0.3f, radius * 0.65f, 0.0f, 1.0f, &core);
+	for (int i = 0; i < 70; i++)
+	{
+		float angle = random_range(random, 0.0f, 2.0f * PI_F);
+		float from = radius * random_range(random, 0.2f, 0.6f);
+		float to = radius * random_range(random, 0.9f, 1.3f);
+
+		draw_segment(canvas, x + sinf(angle) * from, y - cosf(angle) * from, radius * 0.05f, x + sinf(angle) * to, y - cosf(angle) * to,
+			radius * 0.02f, 0.0f, 1.0f, &hair);
+	}
+}
+
+static void draw_creosote(canvas_t *canvas, random_t *random)
+{
+	oval_leaf_paint_t leaf = {
+		.blade = { 0.31f, 0.35f, 0.12f }, .midrib = { 0.42f, 0.44f, 0.18f }, .rim = { 0.22f, 0.25f, 0.08f },
+		.young = { 0.36f, 0.42f, 0.12f }, .under = { 0.38f, 0.42f, 0.22f }, .mottle = 0.25f, .pointed = 0.5f, .veins = 0.05f,
+		.widest = 0.6f, .slender = 1.0f, .smooth = 1.0f, .matte = 0.0f, .stalk = 0.02f,
+	};
+	paint_t stem = { .dark = { 0.26f, 0.24f, 0.21f }, .light = { 0.56f, 0.53f, 0.47f }, .tip = { 0.34f, 0.36f, 0.20f }, .tip_from = 0.75f,
+		.rough = 0.5f, .bumps = 0.2f };
+	paint_t band = { .dark = { 0.18f, 0.16f, 0.14f }, .light = { 0.36f, 0.33f, 0.29f }, .tip = { 0.24f, 0.22f, 0.19f }, .tip_from = 1.0f };
+	canvas_t wood = *canvas;
+	float tips[8][3];
+	int tip_count = 0;
+	float x;
+	float y;
+	float angle;
+
+	wood.pixels = calloc((size_t)canvas->width * (size_t)canvas->height * 4, sizeof(float));
+	if (wood.pixels == NULL)
+	{
+		return;
+	}
+	// The stem, up the middle, zigzag; side shoots out of some of its nodes
+	{
+		float sx = 0.5f;
+		float sy = canvas->tall - 0.03f;
+		float heading = random_range(random, -0.08f, 0.08f);
+		int nodes = 6;
+		float piece = (canvas->tall - 0.25f) / (float)nodes;
+		float side = random_float(random) < 0.5f ? -1.0f : 1.0f;
+
+		for (int i = 0; i < nodes; i++)
+		{
+			float t = (float)i / (float)nodes;
+
+			creosote_shoot(canvas, &wood, random, sx, sy, heading, 1, piece, mixf(0.013f, 0.005f, t), mixf(0.013f, 0.005f, t + 1.0f / nodes),
+				0.1f, &stem, &band, &leaf, &x, &y, &angle);
+			sx = x;
+			sy = y;
+			// (kept near upright: the shoots fan both ways off it)
+			heading = angle * 0.4f;
+			if (i >= 1 && tip_count < 7)
+			{
+				float out = heading + side * random_range(random, 0.35f, 0.55f);
+				int shoot_nodes = 3 + (int)(random_float(random) * 2.0f) + (i < 3 ? 1 : 0);
+
+				creosote_shoot(canvas, &wood, random, sx, sy, out, shoot_nodes, piece * 0.5f, mixf(0.009f, 0.005f, t), 0.0035f, 0.09f, &stem, &band,
+					&leaf, &x, &y, &angle);
+				tips[tip_count][0] = x;
+				tips[tip_count][1] = y;
+				tips[tip_count][2] = angle;
+				tip_count++;
+				side = -side;
+			}
+		}
+		tips[tip_count][0] = sx;
+		tips[tip_count][1] = sy;
+		tips[tip_count][2] = heading;
+		tip_count++;
+	}
+	// (the tips crowded with young leaves)
+	for (int i = 0; i < tip_count; i++)
+	{
+		for (int k = 0; k < 2; k++)
+		{
+			creosote_leaf_pair(canvas, random, tips[i][0] + sinf(tips[i][2]) * 0.012f * (float)(k + 1),
+				tips[i][1] - cosf(tips[i][2]) * 0.012f * (float)(k + 1), tips[i][2] + random_range(random, -0.6f, 0.6f), 0.075f, 0.8f, &leaf);
+		}
+	}
+	flush_oval_leaves(canvas, &wood);
+	free(wood.pixels);
+	// Flowers and a seed ball or two, at the tips, past the last leaves
+	for (int i = 0; i < tip_count; i++)
+	{
+		float fx = tips[i][0] + sinf(tips[i][2]) * 0.035f;
+		float fy = tips[i][1] - cosf(tips[i][2]) * 0.035f;
+
+		if (random_float(random) < 0.3f)
+		{
+			draw_creosote_seed(canvas, random, fx, fy, random_range(random, 0.03f, 0.04f));
+		}
+		else if (random_float(random) < 0.75f)
+		{
+			draw_creosote_flower(canvas, random, fx, fy, random_range(random, 0.032f, 0.04f));
+		}
+	}
+}
+
+// A creosote bush's leafy shoot tip, for single leaf cards on real wood: a
+// short grey stem up from the picture's foot, three nodes, a pair of V
+// leaves at each, crowded towards the tip; bloom: a yellow flower or a
+// fuzzy seed ball at the tip too
+static void draw_creosote_leaf(canvas_t *canvas, random_t *random, bool bloom)
+{
+	oval_leaf_paint_t leaf = {
+		.blade = { 0.31f, 0.35f, 0.12f }, .midrib = { 0.42f, 0.44f, 0.18f }, .rim = { 0.22f, 0.25f, 0.08f },
+		.young = { 0.36f, 0.42f, 0.12f }, .under = { 0.38f, 0.42f, 0.22f }, .mottle = 0.25f, .pointed = 0.5f, .veins = 0.05f,
+		.widest = 0.6f, .slender = 1.0f, .smooth = 1.0f, .matte = 0.0f, .stalk = 0.02f,
+	};
+	paint_t stem = { .dark = { 0.26f, 0.24f, 0.21f }, .light = { 0.56f, 0.53f, 0.47f }, .tip = { 0.34f, 0.36f, 0.20f }, .tip_from = 0.6f,
+		.rough = 0.3f };
+	paint_t band = { .dark = { 0.18f, 0.16f, 0.14f }, .light = { 0.36f, 0.33f, 0.29f }, .tip = { 0.24f, 0.22f, 0.19f }, .tip_from = 1.0f };
+	canvas_t wood = *canvas;
+	float x;
+	float y;
+	float angle;
+
+	wood.pixels = calloc((size_t)canvas->width * (size_t)canvas->height * 4, sizeof(float));
+	if (wood.pixels == NULL)
+	{
+		return;
+	}
+	creosote_shoot(canvas, &wood, random, 0.5f, canvas->tall - 0.02f, random_range(random, -0.1f, 0.1f), 3, (canvas->tall - 0.45f) / 3.0f,
+		0.022f, 0.012f, 0.3f, &stem, &band, &leaf, &x, &y, &angle);
+	creosote_leaf_pair(canvas, random, x, y, angle, 0.24f, 0.9f, &leaf);
+	flush_oval_leaves(canvas, &wood);
+	free(wood.pixels);
+	if (bloom)
+	{
+		float fx = x + sinf(angle) * 0.08f;
+		float fy = y - cosf(angle) * 0.08f;
+
+		if (random_float(random) < 0.35f)
+		{
+			draw_creosote_seed(canvas, random, fx, fy, 0.08f);
+		}
+		else
+		{
+			draw_creosote_flower(canvas, random, fx, fy, 0.12f);
+		}
+	}
+}
+
 // A cactus's flower (a cup head: from above, part 0; from below, 1): rings
 // of glossy petals, variant 0 a prickly pear's (broad, lemon yellow, a
 // green stigma in a crowd of yellow stamens), 1 a saguaro's (waxy white,
@@ -9698,13 +9940,13 @@ int main(int argument_count, char **arguments)
 	}
 	if (kind == NULL || path == NULL || width < 16 || width > 4096)
 	{
-		fprintf(stderr, "Usage: potop_twig [--width W] [--seed N] pine|pine_brush|pine_rosette|pine_needles|spruce|juniper|juniper_spread|juniper_awl|bald_cypress|thuja|cranberry|cranberry_leaves|blueberry_leaves|berry_skin|blueberry_skin|fern|fern_lobed|corn_leaf|corn_cob|corn_ear|corn_tassel|tomato_leaf|tomato_skin|tomato_skin_orange|tomato_skin_green|cabbage_leaf|cabbage_heart|cotton_leaf|cotton_leaf_old|cotton_lint|cotton_bur|cotton_boll_green|stump_end|stump_end_rotten|wood_rotten|rudbeckia_head|rudbeckia_under|rudbeckia_leaf|yarrow_head|yarrow_under|yarrow_leaf|valerian_head|valerian_under|valerian_leaf|henbane_flower|henbane_under|henbane_leaf|belladonna_flower|belladonna_under|belladonna_leaf|belladonna_berry|mullein_flower|mullein_under|mullein_leaf|cattail_leaf|cattail_spike|cattail_male|water_lily_flower|water_lily_under|water_lily_pad|lotus_flower|lotus_under|lotus_leaf|reed_leaf|reed_plume|horsetail_branch|yellow_flag_flower|yellow_flag_under|yellow_flag_leaf|sedge_leaf|sedge_spikes|echinacea_head|echinacea_under|poppy_flower|poppy_under|poppy_leaf|cornflower_head|cornflower_under|cornflower_leaf|nettle_leaf|nettle_flowers|plantain_leaf|plantain_spike|daisy_head|daisy_under|chicory_head|chicory_under|campanula_flower|campanula_under|celandine_flower|celandine_under|celandine_leaf|clover_leaf|clover_white|clover_red|burdock_head|burdock_under|burdock_leaf|thistle_head|thistle_under|thistle_leaf|cactus_spines|barrel_spines|cholla_spines|cactus_fruit|opuntia_cactus_flower|opuntia_cactus_under|saguaro_cactus_flower|saguaro_cactus_under|barrel_cactus_flower|barrel_cactus_under|hedgehog_cactus_flower|hedgehog_cactus_under OUT.png\n");
+		fprintf(stderr, "Usage: potop_twig [--width W] [--seed N] pine|pine_brush|pine_rosette|pine_needles|spruce|juniper|juniper_spread|juniper_awl|bald_cypress|thuja|cranberry|cranberry_leaves|blueberry_leaves|berry_skin|blueberry_skin|fern|fern_lobed|corn_leaf|corn_cob|corn_ear|corn_tassel|tomato_leaf|tomato_skin|tomato_skin_orange|tomato_skin_green|cabbage_leaf|cabbage_heart|cotton_leaf|cotton_leaf_old|cotton_lint|cotton_bur|cotton_boll_green|stump_end|stump_end_rotten|wood_rotten|rudbeckia_head|rudbeckia_under|rudbeckia_leaf|yarrow_head|yarrow_under|yarrow_leaf|valerian_head|valerian_under|valerian_leaf|henbane_flower|henbane_under|henbane_leaf|belladonna_flower|belladonna_under|belladonna_leaf|belladonna_berry|mullein_flower|mullein_under|mullein_leaf|cattail_leaf|cattail_spike|cattail_male|water_lily_flower|water_lily_under|water_lily_pad|lotus_flower|lotus_under|lotus_leaf|reed_leaf|reed_plume|horsetail_branch|yellow_flag_flower|yellow_flag_under|yellow_flag_leaf|sedge_leaf|sedge_spikes|echinacea_head|echinacea_under|poppy_flower|poppy_under|poppy_leaf|cornflower_head|cornflower_under|cornflower_leaf|nettle_leaf|nettle_flowers|plantain_leaf|plantain_spike|daisy_head|daisy_under|chicory_head|chicory_under|campanula_flower|campanula_under|celandine_flower|celandine_under|celandine_leaf|clover_leaf|clover_white|clover_red|burdock_head|burdock_under|burdock_leaf|thistle_head|thistle_under|thistle_leaf|cactus_spines|barrel_spines|cholla_spines|creosote|creosote_leaf|creosote_bloom|cactus_fruit|opuntia_cactus_flower|opuntia_cactus_under|saguaro_cactus_flower|saguaro_cactus_under|barrel_cactus_flower|barrel_cactus_under|hedgehog_cactus_flower|hedgehog_cactus_under OUT.png\n");
 		return 1;
 	}
 	// (as tall as the kind's twig is: the pine's branch tip square,
 	// the juniper's twig twice as tall as wide)
 	canvas.tall = strcmp(kind, "cactus_fruit") == 0 ? 1.4f : strstr(kind, "cactus") != NULL || strcmp(kind, "barrel_spines") == 0 ? 1.0f : strcmp(kind, "burdock_leaf") == 0 ? 1.3f : strcmp(kind, "thistle_leaf") == 0 ? 2.6f : strncmp(kind, "burdock", 7) == 0 || strncmp(kind, "thistle", 7) == 0 ? 1.0f : strcmp(kind, "celandine_leaf") == 0 ? 1.6f : strcmp(kind, "clover_leaf") == 0 ? 1.8f : strncmp(kind, "campanula", 9) == 0 || strncmp(kind, "celandine", 9) == 0 || strncmp(kind, "clover", 6) == 0 ? 1.0f : strcmp(kind, "nettle_flowers") == 0 ? 1.6f : strcmp(kind, "nettle_leaf") == 0 ? 1.7f : strcmp(kind, "plantain_leaf") == 0 ? 2.0f : strcmp(kind, "plantain_spike") == 0 ? 6.0f : strcmp(kind, "poppy_leaf") == 0 ? 2.4f : strcmp(kind, "cornflower_leaf") == 0 ? 5.0f : strncmp(kind, "poppy", 5) == 0 || strncmp(kind, "cornflower", 10) == 0 ? 1.0f : strcmp(kind, "sedge_leaf") == 0 ? 10.0f : strcmp(kind, "sedge_spikes") == 0 ? 3.0f : strcmp(kind, "yellow_flag_leaf") == 0 ? 10.0f : strncmp(kind, "yellow_flag", 11) == 0 ? 1.0f : strcmp(kind, "horsetail_branch") == 0 ? 8.0f : strcmp(kind, "reed_leaf") == 0 ? 10.0f : strcmp(kind, "reed_plume") == 0 ? 2.2f : strncmp(kind, "lotus", 5) == 0 || strncmp(kind, "water_lily", 10) == 0 ? 1.0f : strcmp(kind, "cattail_leaf") == 0 ? 10.0f : strcmp(kind, "cattail_spike") == 0 ? 2.0f : strcmp(kind, "cattail_male") == 0 ? 5.0f : strcmp(kind, "mullein_leaf") == 0 ? 2.2f : strncmp(kind, "mullein", 7) == 0 ? 1.0f : strcmp(kind, "belladonna_berry") == 0 ? 0.5f : strcmp(kind, "belladonna_leaf") == 0 ? 2.0f : strncmp(kind, "belladonna", 10) == 0 ? 1.0f
-		: strcmp(kind, "henbane_leaf") == 0 ? 1.8f : strncmp(kind, "henbane", 7) == 0 ? 1.0f : strcmp(kind, "valerian_leaf") == 0 ? 2.0f : strncmp(kind, "valerian", 8) == 0 ? 1.0f : strcmp(kind, "yarrow_leaf") == 0 ? 3.5f : strncmp(kind, "yarrow", 6) == 0 ? 1.0f : strcmp(kind, "rudbeckia_leaf") == 0 ? 2.2f : strncmp(kind, "rudbeckia", 9) == 0 || strncmp(kind, "echinacea", 9) == 0 || strncmp(kind, "daisy", 5) == 0 || strncmp(kind, "chicory", 7) == 0 ? 1.0f : strncmp(kind, "stump_end", 9) == 0 || strcmp(kind, "wood_rotten") == 0 || strncmp(kind, "cotton_leaf", 11) == 0 || strcmp(kind, "cotton_lint") == 0 || strcmp(kind, "cotton_bur") == 0 ? 1.0f : strcmp(kind, "cotton_boll_green") == 0 ? 0.5f : strncmp(kind, "cabbage_", 8) == 0 ? 1.25f : strcmp(kind, "corn_leaf") == 0 ? 6.0f : strcmp(kind, "corn_cob") == 0 || strcmp(kind, "corn_ear") == 0 ? 3.0f : strcmp(kind, "corn_tassel") == 0 ? 1.5f : strcmp(kind, "tomato_leaf") == 0 ? 1.6f : strcmp(kind, "pine") == 0 ? 1.75f : (strcmp(kind, "pine_needles") == 0 ? 4.5f : (strcmp(kind, "berry_skin") == 0 || strcmp(kind, "blueberry_skin") == 0 || strncmp(kind, "tomato_skin", 11) == 0 ? 0.5f : 2.0f));
+		: strcmp(kind, "creosote_leaf") == 0 || strcmp(kind, "creosote_bloom") == 0 ? 1.0f : strcmp(kind, "henbane_leaf") == 0 ? 1.8f : strncmp(kind, "henbane", 7) == 0 ? 1.0f : strcmp(kind, "valerian_leaf") == 0 ? 2.0f : strncmp(kind, "valerian", 8) == 0 ? 1.0f : strcmp(kind, "yarrow_leaf") == 0 ? 3.5f : strncmp(kind, "yarrow", 6) == 0 ? 1.0f : strcmp(kind, "rudbeckia_leaf") == 0 ? 2.2f : strncmp(kind, "rudbeckia", 9) == 0 || strncmp(kind, "echinacea", 9) == 0 || strncmp(kind, "daisy", 5) == 0 || strncmp(kind, "chicory", 7) == 0 ? 1.0f : strncmp(kind, "stump_end", 9) == 0 || strcmp(kind, "wood_rotten") == 0 || strncmp(kind, "cotton_leaf", 11) == 0 || strcmp(kind, "cotton_lint") == 0 || strcmp(kind, "cotton_bur") == 0 ? 1.0f : strcmp(kind, "cotton_boll_green") == 0 ? 0.5f : strncmp(kind, "cabbage_", 8) == 0 ? 1.25f : strcmp(kind, "corn_leaf") == 0 ? 6.0f : strcmp(kind, "corn_cob") == 0 || strcmp(kind, "corn_ear") == 0 ? 3.0f : strcmp(kind, "corn_tassel") == 0 ? 1.5f : strcmp(kind, "tomato_leaf") == 0 ? 1.6f : strcmp(kind, "pine") == 0 ? 1.75f : (strcmp(kind, "pine_needles") == 0 ? 4.5f : (strcmp(kind, "berry_skin") == 0 || strcmp(kind, "blueberry_skin") == 0 || strncmp(kind, "tomato_skin", 11) == 0 ? 0.5f : 2.0f));
 	canvas.width = width * SUPERSAMPLE;
 	canvas.height = (int)lroundf((float)width * canvas.tall) * SUPERSAMPLE;
 	canvas.scale = (float)canvas.width;
@@ -9849,6 +10091,14 @@ int main(int argument_count, char **arguments)
 	{
 		draw_cholla_spines(&canvas, &random);
 	}
+	else if (strcmp(kind, "creosote") == 0)
+	{
+		draw_creosote(&canvas, &random);
+	}
+	else if (strcmp(kind, "creosote_leaf") == 0 || strcmp(kind, "creosote_bloom") == 0)
+	{
+		draw_creosote_leaf(&canvas, &random, kind[9] == 'b');
+	}
 	else if (strcmp(kind, "cactus_fruit") == 0)
 	{
 		draw_cactus_fruit(&canvas, &random);
@@ -9933,7 +10183,7 @@ int main(int argument_count, char **arguments)
 	}
 	else
 	{
-		fprintf(stderr, "potop_twig: no kind '%s' (pine, pine_brush, pine_rosette, pine_needles, spruce, juniper, juniper_spread, juniper_awl, bald_cypress, thuja, cranberry, cranberry_leaves, blueberry_leaves, berry_skin, blueberry_skin, fern, fern_lobed, corn_leaf, corn_cob, corn_ear, corn_tassel, tomato_leaf, tomato_skin, tomato_skin_orange, tomato_skin_green, cabbage_leaf, cabbage_heart, cotton_leaf, cotton_leaf_old, cotton_lint, cotton_bur, cotton_boll_green, stump_end, stump_end_rotten, wood_rotten, rudbeckia_head, rudbeckia_under, rudbeckia_leaf, yarrow_head, yarrow_under, yarrow_leaf, valerian_head, valerian_under, valerian_leaf, henbane_flower, henbane_under, henbane_leaf, belladonna_flower, belladonna_under, belladonna_leaf, belladonna_berry, mullein_flower, mullein_under, mullein_leaf, cattail_leaf, cattail_spike, cattail_male, water_lily_flower, water_lily_under, water_lily_pad, lotus_flower, lotus_under, lotus_leaf, reed_leaf, reed_plume, horsetail_branch, yellow_flag_flower, yellow_flag_under, yellow_flag_leaf, sedge_leaf, sedge_spikes, echinacea_head, echinacea_under, poppy_flower, poppy_under, poppy_leaf, cornflower_head, cornflower_under, cornflower_leaf, nettle_leaf, nettle_flowers, plantain_leaf, plantain_spike, daisy_head, daisy_under, chicory_head, chicory_under, campanula_flower, campanula_under, celandine_flower, celandine_under, celandine_leaf, clover_leaf, clover_white, clover_red, burdock_head, burdock_under, burdock_leaf, thistle_head, thistle_under, thistle_leaf, cactus_spines, barrel_spines, cholla_spines, cactus_fruit, opuntia_cactus_flower, opuntia_cactus_under, saguaro_cactus_flower, saguaro_cactus_under, barrel_cactus_flower, barrel_cactus_under, hedgehog_cactus_flower, hedgehog_cactus_under)\n", kind);
+		fprintf(stderr, "potop_twig: no kind '%s' (pine, pine_brush, pine_rosette, pine_needles, spruce, juniper, juniper_spread, juniper_awl, bald_cypress, thuja, cranberry, cranberry_leaves, blueberry_leaves, berry_skin, blueberry_skin, fern, fern_lobed, corn_leaf, corn_cob, corn_ear, corn_tassel, tomato_leaf, tomato_skin, tomato_skin_orange, tomato_skin_green, cabbage_leaf, cabbage_heart, cotton_leaf, cotton_leaf_old, cotton_lint, cotton_bur, cotton_boll_green, stump_end, stump_end_rotten, wood_rotten, rudbeckia_head, rudbeckia_under, rudbeckia_leaf, yarrow_head, yarrow_under, yarrow_leaf, valerian_head, valerian_under, valerian_leaf, henbane_flower, henbane_under, henbane_leaf, belladonna_flower, belladonna_under, belladonna_leaf, belladonna_berry, mullein_flower, mullein_under, mullein_leaf, cattail_leaf, cattail_spike, cattail_male, water_lily_flower, water_lily_under, water_lily_pad, lotus_flower, lotus_under, lotus_leaf, reed_leaf, reed_plume, horsetail_branch, yellow_flag_flower, yellow_flag_under, yellow_flag_leaf, sedge_leaf, sedge_spikes, echinacea_head, echinacea_under, poppy_flower, poppy_under, poppy_leaf, cornflower_head, cornflower_under, cornflower_leaf, nettle_leaf, nettle_flowers, plantain_leaf, plantain_spike, daisy_head, daisy_under, chicory_head, chicory_under, campanula_flower, campanula_under, celandine_flower, celandine_under, celandine_leaf, clover_leaf, clover_white, clover_red, burdock_head, burdock_under, burdock_leaf, thistle_head, thistle_under, thistle_leaf, cactus_spines, barrel_spines, cholla_spines, creosote, creosote_leaf, creosote_bloom, cactus_fruit, opuntia_cactus_flower, opuntia_cactus_under, saguaro_cactus_flower, saguaro_cactus_under, barrel_cactus_flower, barrel_cactus_under, hedgehog_cactus_flower, hedgehog_cactus_under)\n", kind);
 		free(canvas.pixels);
 		return 1;
 	}

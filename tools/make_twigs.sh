@@ -146,6 +146,9 @@ tools/potop_twig --width 192 thistle_leaf plant_plans/twigs/thistle_leaf.png
 tools/potop_twig --width 128 cactus_spines plant_plans/twigs/cactus_spines.png
 tools/potop_twig --width 128 barrel_spines plant_plans/twigs/barrel_spines.png
 tools/potop_twig --width 128 cholla_spines plant_plans/twigs/cholla_spines.png
+tools/potop_twig --width 256 creosote plant_plans/twigs/creosote.png
+tools/potop_twig --width 128 creosote_leaf plant_plans/twigs/creosote_leaf.png
+tools/potop_twig --width 128 creosote_bloom plant_plans/twigs/creosote_bloom.png
 tools/potop_twig --width 128 cactus_fruit plant_plans/twigs/cactus_fruit.png
 tools/potop_twig --width 256 opuntia_cactus_flower plant_plans/twigs/opuntia_flower.png
 tools/potop_twig --width 256 opuntia_cactus_under plant_plans/twigs/opuntia_flower_under.png

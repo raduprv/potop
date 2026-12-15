@@ -72,6 +72,8 @@ make_texture --seed 1 --meters 0.5 rotten_wood rotten_wood
 make_texture --seed 1 --meters 1 bark_oak bark_oak
 # A sycamore maple's: smooth pale gray, flaking in plates to buff under them
 make_texture --seed 1 --meters 1 bark_maple bark_maple
+# A desert shrub's (creosote, sagebrush): thin gray stems, fine fibres and shallow dark fissures up them
+make_texture --seed 1 --meters 0.3 bark_shrub bark_shrub
 # Cacti: a ribbed one's skin (one rib across, its areoles up the crest) and a prickly pear's pad
 make_texture --seed 1 --meters 0.1 cactus_ribbed cactus_ribbed
 make_texture --seed 1 --meters 0.25 cactus_pad cactus_pad

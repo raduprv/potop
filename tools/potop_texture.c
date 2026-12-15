@@ -6527,6 +6527,45 @@ static bark_point_t maple_bark_sample(float meters, uint32_t seed, float x, floa
 	return point;
 }
 
+// A desert shrub's bark (creosote's, sagebrush's): thin gray stems, fine
+// long fibres and shallow fissures up them, the fissures darker, a little
+// brown in them; pale gray, weathered, in long patches; dark gray resin
+// stained ones here and there; no plates, no lenticels
+static bark_point_t shrub_bark_sample(float meters, uint32_t seed, float x, float y)
+{
+	float u = x / meters;
+	float v = y / meters;
+	bark_point_t point;
+	float warp = 0.01f * tiling_fractal(u, v, (int)fmaxf(roundf(meters / 0.05f), 8.0f), 3, 0.55f, seed + 1u);
+	float fibres = stretched_noise(u + warp, v, (int)fmaxf(roundf(meters / 0.0025f), 32.0f), (int)fmaxf(roundf(meters / 0.03f), 8.0f), 2, seed + 2u);
+	float fissure_noise = stretched_noise(u + 2.0f * warp, v, (int)fmaxf(roundf(meters / 0.006f), 16.0f), (int)fmaxf(roundf(meters / 0.08f), 4.0f), 2,
+		seed + 3u);
+	float fissure = smooth_step(0.66f, 0.82f, fissure_noise);
+	float grit = tiling_fractal(u, v, (int)fmaxf(roundf(meters / 0.002f), 16.0f), 2, 0.6f, seed + 4u);
+	float mottle = tiling_fractal(u, v, (int)fmaxf(roundf(meters / 0.02f), 16.0f), 4, 0.62f, seed + 5u);
+	// (weathered paler and resin stained darker, each in long patches)
+	float patches = stretched_noise(u, v, (int)fmaxf(roundf(meters / 0.03f), 8.0f), (int)fmaxf(roundf(meters / 0.15f), 4.0f), 3, seed + 6u);
+	float weathered = smooth_step(0.55f, 0.75f, patches);
+	float stained = 1.0f - smooth_step(0.2f, 0.35f, patches);
+	const float gray[3] = { 0.57f, 0.55f, 0.51f };
+	const float pale[3] = { 0.70f, 0.68f, 0.64f };
+	const float resin[3] = { 0.34f, 0.32f, 0.29f };
+	const float fissure_color[3] = { 0.22f, 0.18f, 0.14f };
+
+	for (int k = 0; k < 3; k++)
+	{
+		float color = gray[k] * (1.0f + 0.3f * (fibres - 0.5f)) * (1.0f + 0.08f * mottle) * (1.0f + 0.06f * grit);
+
+		color = mix_float(color, pale[k] * (1.0f + 0.06f * mottle), weathered * 0.7f);
+		color = mix_float(color, resin[k] * (1.0f + 0.1f * mottle), stained * 0.45f);
+		color = mix_float(color, fissure_color[k], fissure * 0.7f);
+		point.color[k] = color;
+	}
+	point.height = 0.0006f * (1.0f - fissure) + 0.00015f * fibres + 0.0001f * grit;
+	point.roughness = clamp_unit(0.8f + 0.1f * fissure - 0.1f * stained);
+	return point;
+}
+
 // The distance from (u, v) to the nearest point of a lattice (in tile
 // units, wrapping), and that point's own numbers
 static float nearest_lattice(float u, float v, float step_u, float step_v, bool staggered, int *cell_x, int *cell_y)
@@ -7815,6 +7854,7 @@ int main(int argument_count, char **arguments)
 			{ "bark_dead", 1.0f, { 0.40f, 0.30f, 0.21f } },
 			{ "bark_oak", 1.0f, { 0.40f, 0.36f, 0.31f } },
 			{ "bark_maple", 1.0f, { 0.58f, 0.55f, 0.50f } },
+			{ "bark_shrub", 0.3f, { 0.46f, 0.44f, 0.41f } },
 			{ "rotten_wood", 0.5f, { 0.42f, 0.25f, 0.14f } },
 			{ "cactus_ribbed", 0.1f, { 0.30f, 0.42f, 0.25f } },
 			{ "cactus_pad", 0.25f, { 0.40f, 0.52f, 0.26f } },
@@ -7838,7 +7878,7 @@ int main(int argument_count, char **arguments)
 		}
 		if (!known)
 		{
-			fprintf(stderr, "potop_texture: no kind '%s' (sand, clay, mud, grass, rock, canyon, granite, stone, dirt, relief, wet_sand, wet_dirt, needles, leaves, trampled, petals, snow, drystone, coursed, weatherboard, timber, planks, old_timber, batten, smithy, terracotta, slate, bark_cypress, bark_pine, bark_thuja, bark_dead, bark_oak, bark_maple, rotten_wood, cactus_ribbed, cactus_pad)\n", kind);
+			fprintf(stderr, "potop_texture: no kind '%s' (sand, clay, mud, grass, rock, canyon, granite, stone, dirt, relief, wet_sand, wet_dirt, needles, leaves, trampled, petals, snow, drystone, coursed, weatherboard, timber, planks, old_timber, batten, smithy, terracotta, slate, bark_cypress, bark_pine, bark_thuja, bark_dead, bark_oak, bark_maple, bark_shrub, rotten_wood, cactus_ribbed, cactus_pad)\n", kind);
 			return 1;
 		}
 	}
@@ -7988,6 +8028,10 @@ int main(int argument_count, char **arguments)
 	else if (strcmp(kind, "bark_maple") == 0)
 	{
 		ok = make_bark_sampled(&settings, &field, maple_bark_sample, 0.002f, 0.15f);
+	}
+	else if (strcmp(kind, "bark_shrub") == 0)
+	{
+		ok = make_bark_sampled(&settings, &field, shrub_bark_sample, 0.002f, 0.1f);
 	}
 	else if (strcmp(kind, "cactus_ribbed") == 0)
 	{
