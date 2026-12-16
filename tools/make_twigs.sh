@@ -149,6 +149,9 @@ tools/potop_twig --width 128 cholla_spines plant_plans/twigs/cholla_spines.png
 tools/potop_twig --width 256 creosote plant_plans/twigs/creosote.png
 tools/potop_twig --width 128 creosote_leaf plant_plans/twigs/creosote_leaf.png
 tools/potop_twig --width 128 creosote_bloom plant_plans/twigs/creosote_bloom.png
+# A sagebrush's leafy shoot tip, and one in bloom
+tools/potop_twig --width 128 sagebrush_leaf plant_plans/twigs/sagebrush_leaf.png
+tools/potop_twig --width 128 sagebrush_bloom plant_plans/twigs/sagebrush_bloom.png
 # A desert bunchgrass's leaf and its head
 tools/potop_twig --width 32 bunchgrass_leaf plant_plans/twigs/bunchgrass_leaf.png
 tools/potop_twig --width 256 bunchgrass_head plant_plans/twigs/bunchgrass_head.png
