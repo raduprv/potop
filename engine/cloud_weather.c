@@ -156,7 +156,7 @@ static int32_t place_patches(const render_settings_t *settings, const cloud_pain
 			{
 				float x = ((float)cell_x + random_unit(&random)) * cell_meters;
 				float z = ((float)cell_z + random_unit(&random)) * cell_meters;
-				float cluster = cluster_field(x, z, 6, 4242u) * 0.7f + cluster_field(x, z, 17, 777u) * 0.3f;
+				float cluster = cluster_field(x, z, 12, 4242u) * 0.7f + cluster_field(x, z, 34, 777u) * 0.3f;
 				// The painted sky: twice as many clouds .. none (see cloud_paint.h)
 				float more = painted(paint, CLOUD_PAINT_COVERAGE, x, z) * 2.0f;
 				float chance = clamp_float(SDL_min(coverage * more, 1.0f) * 1.5f + (cluster - 0.5f) * 1.2f * SDL_min(more, 1.0f), 0.0f, 1.0f)

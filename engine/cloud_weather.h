@@ -19,11 +19,14 @@
 #include "gpu.h"
 #include "settings.h"
 
-// The map's side (meters; the wind's offset wraps at a multiple of it, see
-// terrain_renderer_cloud_uniforms)
-#define CLOUD_WEATHER_METERS 25000.0f
+// The map's side (meters; CLOUD_MAP_METERS in common.glsl is the shaders'.
+// The wind's offset wraps at a multiple of it, see
+// terrain_renderer_cloud_uniforms). Twice as far as the clouds are seen at
+// their farthest (render.cloud_view_kilometers), so that no cloud and its
+// copy a map away are in the sky together
+#define CLOUD_WEATHER_METERS 50000.0f
 // The field's texels a side
-#define CLOUD_FIELD_SIZE 1024
+#define CLOUD_FIELD_SIZE 2048
 
 typedef struct
 {

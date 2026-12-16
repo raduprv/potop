@@ -29,7 +29,7 @@ towards the sun (four steps), dark edges facing away from the sun, silver
 linings around it (held back so they do not burn white), the sky's light
 from above. The layer is a shell around a planet of 200 km radius
 (`CLOUD_PLANET_RADIUS`, `common.glsl`), so the clouds come down to the
-horizon and fade into its haze, as in the real sky: a layer at 1000 m meets
+horizon, as in the real sky: a layer at 1000 m meets
 the horizon about 20 km away (the Earth's 6371 km would put it at 110 km,
 too far to march; 40 km, as it was, at 9 km, the clouds heaped up there).
 They are marched up to 80 km away. Clouds → Horizon drop
@@ -41,12 +41,10 @@ stopping at it.
 
 The haze (Graphics → Haze, `fog_density`) is densest at height 0 and thins
 upwards, e times every Haze height (`fog_height_meters`, 1000 m): mountain
-tops and clouds are seen through less of it. For the land it goes along
-the straight way to the eye; for the clouds along the ray over the curved
-ground, which stays low for a long way towards the horizon. Hidden clouds
-fade out to the sky behind them (hazy at the horizon itself) instead of
-being painted the haze's color, so they never stand out as patches of
-another blue.
+tops are seen through less of it. It is the land's alone: the volumetric
+clouds fade out by their own distance (Seen to, below), to the sky behind
+them (hazy at the horizon itself) instead of being painted the haze's
+color, so they never stand out as patches of another blue.
 
 Clouds → Type picks a kind of clouds, which sets the values
 below it (`cloud_type` in the ini: 1 small fair weather puffs, 2 medium
@@ -60,7 +58,7 @@ times (three octaves of ever fainter, ever more even light), so thick
 clouds stay bright inside instead of turning black.
 
 Where the clouds are is a field (`cloud_weather.c`) over a map of the sky
-25 km a side (it repeats, and the wind carries it): for each patch of it
+50 km a side (it repeats, and the wind carries it): for each patch of it
 how much of a heap there is and how high its top, and how much of a flat
 sheet. The places are scattered at random, as many as the coverage says, as
 far apart as the spread, as tall as the towers allow (fair weather puffs,
@@ -69,10 +67,16 @@ the field. No cloud has a shape of its own: the clouds are the shape noise
 where it stands above a level the field lowers, so their outlines and
 their lumps are the noise's. Their shadows on the land are their own:
 twice a second a compute pass looks up through the layer over every patch
-of the cloud map (512 a side, about 50 m each) and keeps how much of the
+of the cloud map (1024 a side, about 50 m each) and keeps how much of the
 sun gets through; the land, the water, the objects and the people read it
 where their way to the sun meets the clouds' base. Without the volumetric
 clouds the flat field's shadows stay.
+
+The clouds are seen as far as Clouds → Seen to says (`cloud_view_kilometers`,
+25): whole to half that distance, fading out into the sky from there, and a
+cloud that far along the sun's ray casts as much less of a shadow. The
+land's haze does not hide them. No farther than half the map, so that a
+cloud and its copy a map away are never in the sky together.
 
 The Sky button opens the clouds' map seen from above, centered on you (the
 red dot; the line is the wind), to paint the sky with the mouse: Coverage

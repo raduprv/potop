@@ -29,6 +29,9 @@
 // a base at 1000 m; the Earth's would put it at 110 km, too far to march,
 // and leave a clear band above the horizon)
 #define CLOUD_PLANET_RADIUS 200000.0
+// The cloud map's side (meters; cloud_weather.h, CLOUD_WEATHER_METERS): where
+// the clouds are and their shadows on the land, repeating
+#define CLOUD_MAP_METERS 50000.0
 
 // How far along a ray that leaves a point ground_height meters up, rising
 // at the sine of its slope (0 level), the ray is height meters up over that

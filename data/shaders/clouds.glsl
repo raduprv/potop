@@ -44,12 +44,12 @@ float cloud_cover(vec2 on_sheet, float blur)
 #ifdef CLOUD_SHADOW_TEXTURE
 // How much of the sun the clouds over a point of the sheet take away: the
 // volumetric clouds' own shadow map (clouds.c: their columns looked through,
-// over the cloud map's 25 km, repeating), or the flat sheet without them
+// over the cloud map, repeating), or the flat sheet without them
 float cloud_shade(vec2 on_sheet)
 {
 	if (cloud_shadow_ready > 0.5)
 	{
-		return textureLod(cloud_shadow_texture, on_sheet * (1.0 / 25000.0), 0.0).r;
+		return textureLod(cloud_shadow_texture, on_sheet * (1.0 / CLOUD_MAP_METERS), 0.0).r;
 	}
 	return cloud_cover(on_sheet, 0.0);
 }

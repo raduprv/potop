@@ -55,8 +55,6 @@ float remap(float value, float old_low, float old_high, float new_low, float new
 // clouds white; a hard cap would leave a ring around the sun)
 #define PHASE_KNEE 1.5
 #define PHASE_LIMIT 2.5
-// The cloud map's side (cloud_weather.h)
-#define WEATHER_METERS 25000.0
 // Over how much the density rises from a cloud's surface (meters): what is
 // seen, and the light's way to the sun (smoother, so the shading has no
 // steps); field_density tells the two apart by it
@@ -114,7 +112,7 @@ float field_lumps(vec3 place)
 
 float field_density(vec2 on_sheet, float height_meters, bool detailed, float edge_meters)
 {
-	vec4 field = textureLod(field_map, on_sheet * (1.0 / WEATHER_METERS), 0.0);
+	vec4 field = textureLod(field_map, on_sheet * (1.0 / CLOUD_MAP_METERS), 0.0);
 
 	if (max(field.r, field.b) <= 0.004)
 	{
@@ -247,32 +245,20 @@ float depth_towards_sun(vec3 point)
 	return total * density;
 }
 
-// How much of a cloud first_hit meters along a direction the haze hides
-// (0..1): as the land's (haze_amount, scene.glsl), the haze thinning
-// upwards, but along the ray over the curved ground, which stays low for a
-// long way towards the horizon. A hidden cloud is not painted the haze's
-// color: it fades out, and the sky behind it (hazy towards the horizon
-// itself) shows through, so it never stands out as a patch of another blue
-float cloud_haze(vec3 direction, float first_hit)
+// How much of a cloud first_hit meters away is left out (0..1): whole to
+// half as far as the clouds are seen (vertical_factors.z, meters;
+// render.cloud_view_kilometers), gone at that distance. Not by the land's
+// haze: that hid the clouds long before the layer comes down to the
+// horizon, or not at all, as it was set for the land; and what comes down
+// to the horizon is every cloud of tens of kilometers in a narrow band, a
+// flock of specks. A cloud left out is not painted another color: it fades
+// out and the sky behind it shows through. The shadow map leaves out the
+// same (its main)
+float cloud_fade(float first_hit)
 {
-	float scale = max(fog_parameters.x, 10.0);
-	float step_length = first_hit / 8.0;
-	float depth = 0.0;
-
-	for (int i = 0; i < 8; i++)
-	{
-		vec3 point = eye_position + direction * ((float(i) + 0.5) * step_length);
-
-		// (no denser than at the ground: under the horizon, where the
-		// planet is let down, the way goes below it)
-		depth += exp(-clamp(curved_height(point), 0.0, 100000.0) / scale);
-	}
-	depth *= step_length * fog_density;
-	return clamp(1.0 - exp(-depth * depth), 0.0, 1.0);
+	return smoothstep(0.5 * vertical_factors.z, vertical_factors.z, first_hit);
 }
 
-// The haze in front of what march_heaps and march_flocks found (set by
-// them; see march: it is applied after the two are put together)
 float heaps_haze = 0.0;
 float flocks_haze = 0.0;
 
@@ -398,9 +384,9 @@ vec4 march_heaps(vec3 direction, float jitter)
 		{
 			return result;
 		}
-		// Far clouds fade into the haze (see cloud_haze)
+		// Far clouds fade out (see cloud_fade)
 		result = vec4(light, 1.0 - transmittance);
-		heaps_haze = cloud_haze(direction, first_hit);
+		heaps_haze = cloud_fade(first_hit);
 	}
 	return result;
 }
@@ -442,7 +428,7 @@ float flock_density(vec2 on_sheet, float height_in_layer)
 	// A light touch of the brush is already most of them (the brush fades
 	// to nothing at its edge: taken as it is, a stroke left a few strays
 	// in the middle of a patch of clear sky)
-	float painted = min(textureLod(flock_map, on_sheet * (1.0 / WEATHER_METERS), 0.0).r * 2.5, 1.0);
+	float painted = min(textureLod(flock_map, on_sheet * (1.0 / CLOUD_MAP_METERS), 0.0).r * 2.5, 1.0);
 	float amount = flock.w * painted;
 
 	if (amount <= 0.002)
@@ -558,8 +544,8 @@ vec4 march_flocks(vec3 direction, float jitter)
 	{
 		return vec4(0.0);
 	}
-	// Into the haze, as the big clouds
-	flocks_haze = cloud_haze(direction, first_hit);
+	// Fading out afar, as the big clouds
+	flocks_haze = cloud_fade(first_hit);
 	return vec4(light, 1.0 - transmittance);
 }
 
@@ -622,7 +608,7 @@ void main()
 	{
 		return;
 	}
-	vec2 on_sheet = (vec2(texel) + 0.5) / float(size) * WEATHER_METERS;
+	vec2 on_sheet = (vec2(texel) + 0.5) / float(size) * CLOUD_MAP_METERS;
 	float step_meters = thickness / float(SHADOW_STEPS);
 	float depth = 0.0;
 	float sine = sun_direction.y;
@@ -658,25 +644,10 @@ void main()
 			depth += flock_density(on_sheet + sun_direction.xz * (middle - base_distance), height) * FLOCK_EXTINCTION * FLOCK_SHADOW * through;
 		}
 	}
-	// The haze between the land and the cloud along that ray takes the
-	// shadow away as it takes the cloud away for the eye (cloud_haze: a
-	// cloud the haze hides is not drawn, the sun's disc shines where it
-	// is, and the land under it lay dark for no cloud to be seen). From
-	// land at height 0 to the layer's base, over the clouds' planet
-	float haze_depth = 0.0;
-	float haze_scale = max(fog_parameters.x, 10.0);
-	float haze_step = base_distance / 8.0;
-
-	for (int k = 0; k < 8; k++)
-	{
-		float along = (float(k) + 0.5) * haze_step;
-		float height = sqrt(CLOUD_PLANET_RADIUS * CLOUD_PLANET_RADIUS + along * along + 2.0 * CLOUD_PLANET_RADIUS * along * max(sine, 0.0))
-			- CLOUD_PLANET_RADIUS;
-
-		haze_depth += exp(-height / haze_scale);
-	}
-	haze_depth *= haze_step * fog_density;
-	imageStore(shadow_image, texel, vec4((1.0 - exp(-depth)) * exp(-haze_depth * haze_depth)));
+	// A cloud too far along that ray to be seen from the land casts no
+	// shadow on it (cloud_fade: the cloud is not drawn, the sun's disc
+	// shines where it is, and the land lay dark for no cloud to be seen)
+	imageStore(shadow_image, texel, vec4((1.0 - exp(-depth)) * (1.0 - cloud_fade(base_distance))));
 }
 #else
 void store(ivec2 texel, vec4 result)

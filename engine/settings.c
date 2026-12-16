@@ -149,6 +149,7 @@ static const setting_field_t setting_fields[] =
 	FIELD("render", "cloud_height_meters", SETTING_FLOAT, render.cloud_height_meters),
 	FIELD("render", "volumetric_clouds", SETTING_BOOL, render.volumetric_clouds),
 	FIELD("render", "cloud_thickness_meters", SETTING_FLOAT, render.cloud_thickness_meters),
+	FIELD("render", "cloud_view_kilometers", SETTING_FLOAT, render.cloud_view_kilometers),
 	FIELD("render", "cloud_density", SETTING_FLOAT, render.cloud_density),
 	FIELD("render", "cloud_steps", SETTING_INT, render.cloud_steps),
 	FIELD("render", "cloud_size", SETTING_FLOAT, render.cloud_size),
@@ -616,6 +617,7 @@ void settings_set_defaults(settings_t *settings)
 	settings->render.volumetric_clouds = true;
 	settings->render.cloud_steps = 64;
 	settings->render.cloud_dome_size = 0;
+	settings->render.cloud_view_kilometers = 25.0f;
 	settings->render.cloud_refresh_seconds = 0.1f;
 	settings->render.cloud_memory_seconds = 0.3f;
 	settings->render.cloud_horizon_drop_meters = 1000.0f;

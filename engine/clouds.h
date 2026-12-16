@@ -109,7 +109,7 @@ SDL_GPURenderPass *clouds_draw(clouds_t *clouds, SDL_GPUTexture *color_texture, 
 void clouds_forget(clouds_t *clouds);
 
 // The volumetric clouds' shadow map, for every shader that shades with the
-// clouds (cloud_shade in clouds.glsl): over the cloud map's 25 km, how much
+// clouds (cloud_shade in clouds.glsl): over the cloud map, how much
 // of the sun the clouds above each patch take away (r). Made by
 // clouds_draw now and then (a frame old when the land reads it); NULL until
 // it is there or with the volumetric clouds off: then the flat sheet's

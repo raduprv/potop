@@ -220,6 +220,7 @@ typedef struct
 	bool volumetric_clouds;
 	bool pbr_shading;            // objects and actors lit physically (normal maps, roughness, metal); off: plain diffuse, as before
 	float cloud_thickness_meters;
+	float cloud_view_kilometers;  // the volumetric clouds are seen this far: whole to half of it, fading out from there (and cast shadows as far)
 	float cloud_density;
 	int32_t cloud_steps;
 	float cloud_size;             // the billows' size (1: a 1.4 km noise tile)

@@ -15,8 +15,9 @@
 // The noise, computed once and kept in the preference directory (change
 // the name when the noise changes)
 #define NOISE_CACHE_NAME "cache/cloud_noise_4.bin"
-// Clouds are marched no farther than this (by then the haze has them; the
-// layer's top reaches the horizon about 35 km away, see CLOUD_PLANET_RADIUS)
+// Clouds are marched no farther than this, nor than they are seen
+// (render.cloud_view_kilometers; the layer's top reaches the horizon about
+// 35 km away, see CLOUD_PLANET_RADIUS)
 #define MAXIMUM_DISTANCE_METERS 80000.0f
 // The planet the clouds' layer is curved over (common.glsl, CLOUD_PLANET_RADIUS)
 #define CLOUD_PLANET_RADIUS_METERS 200000.0f
@@ -43,10 +44,13 @@
 #define DOME_MAXIMUM_PASSES 4
 // The shadow map made in so many parts, rows of it, one each frame the
 // clouds have for their work (clouds_draw's work_turn)
-#define SHADOW_MAP_PARTS 8
-// The clouds' shadow map: texels a side over the cloud map, and how often it
-// is made again (the clouds change slowly: wind moves the map, not them)
-#define SHADOW_MAP_SIZE 512
+#define SHADOW_MAP_PARTS 32
+// The clouds' shadow map: texels a side over the cloud map (about 50 m
+// each), and how often it is made again (the clouds change slowly: wind
+// moves the map, not them). The CPU's copy keeps every other texel of every
+// other row (clouds_sun_through asks for a point's light, not for an edge)
+#define SHADOW_MAP_SIZE 1024
+#define SHADOW_READ_SIZE (SHADOW_MAP_SIZE / 2)
 #define SHADOW_REFRESH_SECONDS 0.5
 // The flocks: at a trend of 1 they go from none to all in this long (the
 // sky's clock), and their layer is this thick for the size of each (at
@@ -687,17 +691,20 @@ static void read_shadow(clouds_t *clouds)
 	clouds->shadow_download_pending = false;
 	if (clouds->shadow_read == NULL)
 	{
-		clouds->shadow_read = SDL_malloc(sizeof(float) * SHADOW_MAP_SIZE * SHADOW_MAP_SIZE);
+		clouds->shadow_read = SDL_malloc(sizeof(float) * SHADOW_READ_SIZE * SHADOW_READ_SIZE);
 	}
 	mapped = clouds->shadow_read != NULL ? SDL_MapGPUTransferBuffer(gpu.device, clouds->shadow_download, false) : NULL;
 	if (mapped == NULL)
 	{
 		return;
 	}
-	for (int i = 0; i < SHADOW_MAP_SIZE * SHADOW_MAP_SIZE; i++)
+	for (int row = 0; row < SHADOW_READ_SIZE; row++)
 	{
-		// (rgba, 16 bits each: the red)
-		clouds->shadow_read[i] = half_to_float(mapped[4 * i]);
+		for (int column = 0; column < SHADOW_READ_SIZE; column++)
+		{
+			// (rgba, 16 bits each: the red)
+			clouds->shadow_read[row * SHADOW_READ_SIZE + column] = half_to_float(mapped[4 * ((row * 2) * SHADOW_MAP_SIZE + column * 2)]);
+		}
 	}
 	SDL_UnmapGPUTransferBuffer(gpu.device, clouds->shadow_download);
 	clouds->shadow_read_ready = true;
@@ -762,7 +769,7 @@ float clouds_sun_through(const clouds_t *clouds, const float cloud_parameters[4]
 	}
 	// (as cloud_light, clouds.glsl: up to the clouds' base towards the sun
 	// over the clouds' planet, cloud_ray_distance in common.glsl; the wind's
-	// shift off; the map over 25 km, repeating)
+	// shift off; the map repeating)
 	{
 		float radius = CLOUD_PLANET_RADIUS_METERS + position[1];
 		float rise = SDL_max(cloud_motion[2] - position[1], 0.0f);
@@ -773,11 +780,11 @@ float clouds_sun_through(const clouds_t *clouds, const float cloud_parameters[4]
 	}
 	on_sheet_x = position[0] + towards_sun[0] * climb - cloud_motion[0];
 	on_sheet_z = position[2] + towards_sun[2] * climb - cloud_motion[1];
-	texel_x = (int)SDL_floorf(on_sheet_x / CLOUD_WEATHER_METERS * (float)SHADOW_MAP_SIZE);
-	texel_z = (int)SDL_floorf(on_sheet_z / CLOUD_WEATHER_METERS * (float)SHADOW_MAP_SIZE);
-	texel_x = ((texel_x % SHADOW_MAP_SIZE) + SHADOW_MAP_SIZE) % SHADOW_MAP_SIZE;
-	texel_z = ((texel_z % SHADOW_MAP_SIZE) + SHADOW_MAP_SIZE) % SHADOW_MAP_SIZE;
-	return 1.0f - clamp_float(clouds->shadow_read[texel_z * SHADOW_MAP_SIZE + texel_x], 0.0f, 1.0f) * cloud_parameters[2];
+	texel_x = (int)SDL_floorf(on_sheet_x / CLOUD_WEATHER_METERS * (float)SHADOW_READ_SIZE);
+	texel_z = (int)SDL_floorf(on_sheet_z / CLOUD_WEATHER_METERS * (float)SHADOW_READ_SIZE);
+	texel_x = ((texel_x % SHADOW_READ_SIZE) + SHADOW_READ_SIZE) % SHADOW_READ_SIZE;
+	texel_z = ((texel_z % SHADOW_READ_SIZE) + SHADOW_READ_SIZE) % SHADOW_READ_SIZE;
+	return 1.0f - clamp_float(clouds->shadow_read[texel_z * SHADOW_READ_SIZE + texel_x], 0.0f, 1.0f) * cloud_parameters[2];
 }
 
 SDL_GPURenderPass *clouds_draw(clouds_t *clouds, SDL_GPUTexture *color_texture, SDL_GPUTexture *depth_texture, uint32_t width,
@@ -809,6 +816,9 @@ SDL_GPURenderPass *clouds_draw(clouds_t *clouds, SDL_GPUTexture *color_texture, 
 		float flock_wind[4];
 		float planet[4];
 	} uniforms;
+	// (no farther than half the cloud map: a cloud and its copy a map away
+	// would be in the sky together)
+	float view_meters = clamp_float(settings->cloud_view_kilometers, 1.0f, CLOUD_WEATHER_METERS * 0.0005f) * 1000.0f;
 
 	if (clouds->composite_pipeline == NULL && !clouds->failed)
 	{
@@ -869,12 +879,12 @@ SDL_GPURenderPass *clouds_draw(clouds_t *clouds, SDL_GPUTexture *color_texture, 
 	uniforms.steps = (float)SDL_clamp(settings->cloud_steps, CLOUD_MINIMUM_STEPS, 256);
 	uniforms.shape_scale = 1.0f / (SHAPE_TILE_METERS * clamp_float(settings->cloud_size, 0.25f, 8.0f));
 	uniforms.detail_scale = 1.0f / DETAIL_TILE_METERS;
-	uniforms.maximum_distance = MAXIMUM_DISTANCE_METERS;
+	uniforms.maximum_distance = SDL_min(MAXIMUM_DISTANCE_METERS, view_meters);
 	uniforms.frame = (float)(clouds->frame++ & 1023u);
 	// The noises as lumpy upwards as across
 	uniforms.vertical_factors[0] = uniforms.shape_scale;
 	uniforms.vertical_factors[1] = uniforms.detail_scale;
-	uniforms.vertical_factors[2] = 0.0f;
+	uniforms.vertical_factors[2] = view_meters;
 	uniforms.vertical_factors[3] = (float)settings->cloud_field_debug;
 	uniforms.look[0] = clamp_float(settings->cloud_towers, 0.0f, 1.0f);
 	uniforms.look[1] = clamp_float(settings->cloud_base_darkness, 0.0f, 1.0f);

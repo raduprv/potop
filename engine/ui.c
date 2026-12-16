@@ -1553,6 +1553,8 @@ static const ui_setting_t ui_settings[] = {
 	{ TAB_CLOUDS, "render", "cloud_tiling_meters", "Spread", 300, 8000, 50, EFFECT_LIVE, "%.0f m", NULL, "How broad the clouds are and how far apart" },
 	{ TAB_CLOUDS, "render", "cloud_height_meters", "Height", CLOUD_MINIMUM_HEIGHT_METERS, 3000, 10, EFFECT_LIVE, "%.0f m", NULL, "Bottom of the clouds" },
 	{ TAB_CLOUDS, "render", "cloud_thickness_meters", "Thickness", 50, 2000, 10, EFFECT_LIVE, "%.0f m", NULL, "Volumetric clouds only" },
+	{ TAB_CLOUDS, "render", "cloud_view_kilometers", "Seen to", 5, 25, 1, EFFECT_LIVE, "%.0f km", NULL,
+		"Volumetric clouds are whole to half this far and fade out from there; their shadows too. Not by the haze" },
 	{ TAB_CLOUDS, "render", "cloud_density", "Density", 0.1f, 5, 0.05f, EFFECT_LIVE, NULL, NULL, "Volumetric clouds only" },
 	{ TAB_CLOUDS, "render", "cloud_size", "Size", 0.5f, 4, 0.05f, EFFECT_LIVE, NULL, NULL, "Volumetric clouds: size of the billows" },
 	{ TAB_CLOUDS, "render", "cloud_towers", "Towers", 0, 1, 0.01f, EFFECT_LIVE, NULL, NULL, "Volumetric clouds: how tall the thick parts grow" },
