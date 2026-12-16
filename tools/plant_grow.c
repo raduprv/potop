@@ -2541,15 +2541,19 @@ static void add_tube(plant_t *plant, const branch_t *branch, int sides, float ba
 			}
 			if (mirrored_share > 0.0f || mirrored_here)
 			{
-				float round_share = (float)k / (float)sides;
+				// (turning back at a corner, the middle one: with an odd
+				// count of sides, halfway round fell inside a face, both its
+				// corners the same U, the bark smeared down it in streaks)
+				int middle = sides / 2;
+				float out_share = k <= middle ? (float)k / (float)middle : (float)(sides - k) / (float)(sides - middle);
 				// (the way back: the bark mirrored, its tangent too)
-				vec3 tangent = round_share > 0.5f ? scale(cross(heading, normal), -1.0f) : cross(heading, normal);
+				vec3 tangent = k > middle ? scale(cross(heading, normal), -1.0f) : cross(heading, normal);
 				// (a branch's: as wide as it is round here, so not squeezed
 				// where it has thinned)
 				float share = mirrored_here ? 2.0f * PI_F * branch->radii[i] / plant->bark_meters : mirrored_share;
 
 				add_vertex(&plant->mesh, add(branch->points[i], scale(out, radius)), normal, tangent, heading,
-					share * fminf(round_share, 1.0f - round_share), along / plant->bark_meters);
+					0.5f * share * out_share, along / plant->bark_meters);
 				continue;
 			}
 			add_vertex(&plant->mesh, add(branch->points[i], scale(out, radius)), normal, cross(heading, normal), heading,
