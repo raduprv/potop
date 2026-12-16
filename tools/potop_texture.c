@@ -6529,6 +6529,80 @@ static bark_point_t maple_bark_sample(float meters, uint32_t seed, float x, floa
 	return point;
 }
 
+// A beech's bark (Fagus sylvatica): smooth, thin, silver gray, an elephant's
+// skin: gently mottled paler and darker, a faint sheen; fine wrinkles across
+// it in bands; here and there a dark "eye", the chevron a fallen branch
+// left (its point up); green algae in patches, crusty pale lichen in small
+// spots; short faint lenticels across it
+static bark_point_t beech_bark_sample(float meters, uint32_t seed, float x, float y)
+{
+	float u = x / meters;
+	float v = y / meters;
+	bark_point_t point;
+	// (mottled, the patches drawn out a little up it)
+	float mottle = 0.6f * tiling_fractal(u, v, (int)fmaxf(roundf(meters / 0.12f), 4.0f), 4, 0.5f, seed + 1u)
+		+ 0.4f * stretched_noise(u, v, (int)fmaxf(roundf(meters / 0.03f), 8.0f), (int)fmaxf(roundf(meters / 0.15f), 2.0f), 3, seed + 12u);
+	float fine = tiling_fractal(u, v, (int)fmaxf(roundf(meters / 0.004f), 16.0f), 3, 0.6f, seed + 2u);
+	// (the wrinkles: fine ridges across, in bands up it)
+	float band = smooth_step(0.5f, 0.62f, stretched_noise(u, v, (int)fmaxf(roundf(meters / 0.12f), 2.0f), (int)fmaxf(roundf(meters / 0.06f), 4.0f), 2,
+		seed + 3u));
+	float wrinkle_wave = stretched_noise(u, v, (int)fmaxf(roundf(meters / 0.05f), 4.0f), (int)fmaxf(roundf(meters / 0.004f), 16.0f), 2, seed + 4u);
+	float wrinkle = band * smooth_step(0.55f, 0.7f, wrinkle_wave);
+	float lenticel = smooth_step(0.66f, 0.72f, stretched_noise(u, v, (int)fmaxf(roundf(meters / 0.01f), 8.0f), (int)fmaxf(roundf(meters / 0.002f), 32.0f), 1,
+		seed + 5u));
+	float algae = smooth_step(0.4f, 0.52f, tiling_fractal(u, v, (int)fmaxf(roundf(meters / 0.15f), 2.0f), 4, 0.6f, seed + 6u));
+	float lichen = smooth_step(0.54f, 0.58f, tiling_fractal(u, v, (int)fmaxf(roundf(meters / 0.03f), 8.0f), 3, 0.6f, seed + 7u));
+	float eye = 0.0f;
+	const float silver[3] = { 0.60f, 0.60f, 0.57f };
+	const float dark[3] = { 0.40f, 0.40f, 0.38f };
+	const float green[3] = { 0.36f, 0.44f, 0.26f };
+	const float lichen_color[3] = { 0.78f, 0.80f, 0.72f };
+	const float eye_color[3] = { 0.16f, 0.15f, 0.14f };
+
+	// The eyes: a few to a picture, each in its cell of a coarse grid, a
+	// chevron (an upturned V, its arms out and down), dark, a little sunk
+	{
+		int cells = (int)fmaxf(roundf(meters / 0.35f), 1.0f);
+		float cu = u * (float)cells;
+		float cv = v * (float)cells;
+		int cx = (int)floorf(cu);
+		int cy = (int)floorf(cv);
+		int wx = ((cx % cells) + cells) % cells;
+		int wy = ((cy % cells) + cells) % cells;
+
+		if (hash_unit(wx, wy, seed + 8u) < 0.5f)
+		{
+			float ex = 0.25f + 0.5f * hash_unit(wx, wy, seed + 9u);
+			float ey = 0.25f + 0.5f * hash_unit(wx, wy, seed + 10u);
+			float width = (0.06f + 0.08f * hash_unit(wx, wy, seed + 11u)) / meters * (float)cells;
+			float du = (cu - (float)cx - ex) / width;
+			float dv = (cv - (float)cy - ey) / width;
+			// (the chevron: its arms' line, v = 0.45 |u|, its point up; picture
+			// v runs down)
+			// (its arms drooping more out along them, thick at the middle,
+			// thinning out; a dark swollen oval where the branch was)
+			float arm = fabsf(dv - 0.35f * fabsf(du) - 0.3f * du * du);
+			float thick = 0.09f * (1.0f - 0.75f * smooth_step(0.0f, 1.0f, fabsf(du)));
+			float along = 1.0f - smooth_step(0.7f, 1.0f, fabsf(du));
+			float scar = (1.0f - smooth_step(0.08f, 0.2f, sqrtf(du * du * 1.6f + (dv - 0.02f) * (dv - 0.02f) * 3.0f)));
+
+			eye = fmaxf((1.0f - smooth_step(thick * 0.5f, thick, arm)) * along * (0.6f + 0.4f * fine), scar);
+		}
+	}
+	for (int k = 0; k < 3; k++)
+	{
+		float color = mix_float(dark[k], silver[k], 0.55f + 0.45f * mottle) * (0.97f + 0.05f * fine);
+
+		color = mix_float(color, green[k] * (0.9f + 0.2f * fine), algae * 0.55f);
+		color = mix_float(color, lichen_color[k] * (0.9f + 0.15f * fine), lichen * 0.7f);
+		color *= 1.0f - 0.18f * wrinkle - 0.15f * lenticel;
+		point.color[k] = mix_float(color, eye_color[k], eye * 0.85f);
+	}
+	point.height = 0.0006f * mottle + 0.0002f * fine - 0.0004f * wrinkle - 0.0002f * lenticel - 0.0008f * eye + 0.0003f * lichen;
+	point.roughness = clamp_unit(0.62f + 0.1f * algae + 0.15f * lichen + 0.1f * eye - 0.05f * mottle);
+	return point;
+}
+
 // Weathered dead wood (a desert shrub's or tree's, long dead): its bark
 // gone, the wood bleached silver gray by the sun; fine grain along it,
 // wavering; long dry checks (cracks) along the grain, dark, brown in their
@@ -7955,6 +8029,7 @@ int main(int argument_count, char **arguments)
 			{ "bark_shrub", 0.3f, { 0.46f, 0.44f, 0.41f } },
 			{ "bark_date_palm", 1.0f, { 0.42f, 0.36f, 0.28f } },
 			{ "deadwood", 0.4f, { 0.62f, 0.60f, 0.56f } },
+			{ "bark_beech", 1.0f, { 0.56f, 0.56f, 0.53f } },
 			{ "rotten_wood", 0.5f, { 0.42f, 0.25f, 0.14f } },
 			{ "cactus_ribbed", 0.1f, { 0.30f, 0.42f, 0.25f } },
 			{ "cactus_pad", 0.25f, { 0.40f, 0.52f, 0.26f } },
@@ -7978,7 +8053,7 @@ int main(int argument_count, char **arguments)
 		}
 		if (!known)
 		{
-			fprintf(stderr, "potop_texture: no kind '%s' (sand, clay, red_earth, mud, grass, rock, canyon, granite, stone, dirt, relief, wet_sand, wet_dirt, needles, leaves, trampled, petals, snow, drystone, coursed, weatherboard, timber, planks, old_timber, batten, smithy, terracotta, slate, bark_cypress, bark_pine, bark_thuja, bark_dead, bark_oak, bark_maple, bark_shrub, bark_date_palm, deadwood, rotten_wood, cactus_ribbed, cactus_pad)\n", kind);
+			fprintf(stderr, "potop_texture: no kind '%s' (sand, clay, red_earth, mud, grass, rock, canyon, granite, stone, dirt, relief, wet_sand, wet_dirt, needles, leaves, trampled, petals, snow, drystone, coursed, weatherboard, timber, planks, old_timber, batten, smithy, terracotta, slate, bark_cypress, bark_pine, bark_thuja, bark_dead, bark_oak, bark_maple, bark_shrub, bark_date_palm, bark_beech, deadwood, rotten_wood, cactus_ribbed, cactus_pad)\n", kind);
 			return 1;
 		}
 	}
@@ -8133,6 +8208,10 @@ int main(int argument_count, char **arguments)
 	else if (strcmp(kind, "bark_maple") == 0)
 	{
 		ok = make_bark_sampled(&settings, &field, maple_bark_sample, 0.002f, 0.15f);
+	}
+	else if (strcmp(kind, "bark_beech") == 0)
+	{
+		ok = make_bark_sampled(&settings, &field, beech_bark_sample, 0.0f, 0.0f);
 	}
 	else if (strcmp(kind, "deadwood") == 0)
 	{

@@ -80,6 +80,8 @@ make_texture --seed 1 --meters 0.3 bark_shrub bark_shrub
 make_texture --seed 1 --meters 0.8 bark_date_palm bark_date_palm
 # Dead wood, long dead: bark gone, bleached silver gray, checked along its grain
 make_texture --seed 1 --meters 0.4 deadwood deadwood
+# A beech's bark: smooth silver gray, mottled, its eyes (the chevrons fallen branches left), algae and lichen
+make_texture --seed 1 --meters 1 bark_beech bark_beech
 # Cacti: a ribbed one's skin (one rib across, its areoles up the crest) and a prickly pear's pad
 make_texture --seed 1 --meters 0.1 cactus_ribbed cactus_ribbed
 make_texture --seed 1 --meters 0.25 cactus_pad cactus_pad

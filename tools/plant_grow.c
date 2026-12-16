@@ -310,6 +310,21 @@ static const plant_kind_t kinds[] =
 		.moss = 0.25f, .tips = 0.25f, .autumn_colors = { { 0.95f, 0.78f, 0.18f }, { 0.85f, 0.62f, 0.10f } }, .autumn = 1.0f, .falls = true,
 		.snow_sag = 0.040f,
 	},
+	// A beech: a tall straight smooth trunk, flaring at its foot; its
+	// branches up and out, then spreading level; its twigs flat sprays
+	// layered to the light; a dense oval crown; copper brown in the autumn
+	{
+		.name = "beech", .shape = SHAPE_TREE, .atlas = "broadleaved", .height_meters = 18.0f, .stems = 1, .stem_lean_degrees = 2.0f,
+		.levels = 3, .trunk_radius_ratio = 0.022f, .taper = 0.35f, .bend = 0.12f, .crown_start = 0.32f,
+		.children = { 10, 7, 6 }, .length_ratio = { 0.5f, 0.5f, 0.45f }, .down_degrees = { 42.0f, 50.0f, 55.0f },
+		.down_spread_degrees = 12.0f, .reach = { 0.05f, -0.02f, -0.08f }, .child_radius_ratio = 0.55f, .crown = CROWN_ROUND,
+		.child_start = 0.15f, .leaves_per_branch = 10, .leaf_size = 0.09f,
+		.twig_scale = 1.3f, .side_twigs = 0.0f, .tip_twig = false, .twig_flat = 0.6f,
+		.droop = 0.02f, .tip_lift = 0.0f, .collar = 0.45f, .root_flare = 0.6f, .leaves_from = 0.0f,
+		.fork_height = 0.45f, .extra_stem_chance = 0.05f, .gnarl = 0.15f, .kinks = 0.25f, .lean_length = 0.3f, .straighten = 0.9f,
+		.moss = 0.35f, .tips = 0.2f, .autumn_colors = { { 0.70f, 0.38f, 0.12f }, { 0.56f, 0.28f, 0.10f } }, .autumn = 1.0f, .falls = true,
+		.snow_sag = 0.030f,
+	},
 	{
 		.name = "willow", .shape = SHAPE_TREE, .atlas = "broadleaved", .height_meters = 10.0f, .stems = 1, .stem_lean_degrees = 6.0f,
 		.levels = 3, .trunk_radius_ratio = 0.035f, .taper = 0.4f, .bend = 0.2f, .crown_start = 0.28f,

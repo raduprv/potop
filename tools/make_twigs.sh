@@ -40,6 +40,10 @@ done
 for seed in 1 2; do
 	tools/potop_twig --width 256 --seed $seed blueberry_skin plant_plans/twigs/blueberry_skin_$seed.png
 done
+# A beech's twigs (flat sprays)
+for seed in 1 2 3; do
+	tools/potop_twig --width 256 --seed $seed beech plant_plans/twigs/beech_$seed.png
+done
 tools/potop_twig --width 256 corn_leaf plant_plans/twigs/corn_leaf.png
 tools/potop_twig --width 256 corn_cob plant_plans/twigs/corn_cob.png
 tools/potop_twig --width 256 corn_ear plant_plans/twigs/corn_ear.png
