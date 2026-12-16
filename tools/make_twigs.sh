@@ -44,6 +44,10 @@ done
 for seed in 1 2 3; do
 	tools/potop_twig --width 256 --seed $seed linden plant_plans/twigs/linden_$seed.png
 done
+# A hornbeam's twigs (pointed toothed pleated leaves one by one)
+for seed in 1 2 3; do
+	tools/potop_twig --width 256 --seed $seed hornbeam plant_plans/twigs/hornbeam_$seed.png
+done
 # A poplar's twigs (a linden's, glossy)
 for seed in 1 2 3; do
 	tools/potop_twig --width 256 --seed $seed poplar plant_plans/twigs/poplar_$seed.png

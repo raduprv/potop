@@ -6721,6 +6721,71 @@ static float unit_stretched(float u, float v, int across, int down, int octaves,
 	return clamp_unit(0.5f + 0.5f * stretched_noise(u, v, across, down, octaves, seed));
 }
 
+// A hornbeam's bark: smooth, silver gray, the trunk fluted (broad low
+// ridges up it, like sinews); over it a faint net of darker streaks drawn
+// out up it, a snake's skin; paler and greener patches, small lichens,
+// a few dark lenticels across
+static bark_point_t hornbeam_bark_sample(float meters, uint32_t seed, float x, float y)
+{
+	float u = x / meters;
+	float v = y / meters;
+	bark_point_t point;
+	// (the flutes: broad, wandering up it)
+	float warp = 0.03f * tiling_fractal(u, v, (int)fmaxf(roundf(meters / 0.4f), 2.0f), 3, 0.5f, seed + 1u);
+	int flutes = (int)fmaxf(roundf(meters / 0.12f), 3.0f);
+	// (uneven: some broad, some narrow, fading in and out up it)
+	float flute = unit_stretched(u + warp, v, flutes, (int)fmaxf(roundf(meters / 0.6f), 1.0f), 2, seed + 15u);
+	// (the net: long thin cells up it, their edges darker streaks)
+	int net_x;
+	int net_y;
+	float net_edge = tall_cells(u + warp * 0.5f, v, (int)fmaxf(roundf(meters / 0.025f), 4.0f), (int)fmaxf(roundf(meters / 0.12f), 2.0f), 0.9f, meters,
+		seed + 2u, &net_x, &net_y);
+	// (soft, broken here and there, some cells' edges hardly there)
+	float net_break = smooth_step(0.35f, 0.65f, unit_fractal(u, v, (int)fmaxf(roundf(meters / 0.03f), 8.0f), 2, 0.5f, seed + 14u));
+	float net = (1.0f - smooth_step(0.0f, 0.004f, net_edge)) * hash_unit(net_x, net_y, seed + 3u) * net_break;
+	float streaks = unit_stretched(u, v, (int)fmaxf(roundf(meters / 0.01f), 8.0f), (int)fmaxf(roundf(meters / 0.15f), 2.0f), 3, seed + 4u);
+	float mottle = unit_fractal(u, v, (int)fmaxf(roundf(meters / 0.06f), 4.0f), 4, 0.6f, seed + 5u);
+	float patch = unit_fractal(u, v, (int)fmaxf(roundf(meters / 0.25f), 2.0f), 3, 0.55f, seed + 6u);
+	float grit = unit_fractal(u, v, (int)fmaxf(roundf(meters / 0.002f), 16.0f), 2, 0.6f, seed + 7u);
+	// (lichens: small pale crusts, ragged)
+	cells_t lichen_cell = tiling_cells(u, v, (int)fmaxf(roundf(meters / 0.04f), 8.0f), 0.9f, seed + 8u);
+	float lichen = 0.0f;
+	// (lenticels: short dark dashes across)
+	cells_t dash_cell = tiling_cells(u, v, (int)fmaxf(roundf(meters / 0.03f), 8.0f), 0.9f, seed + 9u);
+	float dash = 0.0f;
+	const float gray[3] = { 0.41f, 0.41f, 0.39f };
+	const float pale[3] = { 0.49f, 0.49f, 0.47f };
+	const float green[3] = { 0.37f, 0.41f, 0.32f };
+	const float streak_color[3] = { 0.30f, 0.29f, 0.28f };
+	const float lichen_color[3] = { 0.54f, 0.55f, 0.51f };
+
+	if (hash_unit(lichen_cell.cell_x, lichen_cell.cell_y, seed + 10u) < 0.03f + 0.08f * patch)
+	{
+		float radius = 0.1f + 0.25f * hash_unit(lichen_cell.cell_x, lichen_cell.cell_y, seed + 11u);
+		float ragged = 0.8f * (unit_fractal(u, v, (int)fmaxf(roundf(meters / 0.006f), 16.0f), 3, 0.6f, seed + 12u) - 0.5f);
+
+		lichen = smooth_step(0.0f, 0.04f, radius * (1.0f + ragged) - lichen_cell.nearest);
+	}
+	if (hash_unit(dash_cell.cell_x, dash_cell.cell_y, seed + 13u) < 0.04f)
+	{
+		dash = (1.0f - smooth_step(0.0f, 0.06f, fabsf(dash_cell.from_y))) * (1.0f - smooth_step(0.05f, 0.25f, fabsf(dash_cell.from_x)));
+	}
+	for (int k = 0; k < 3; k++)
+	{
+		float color = mix_float(gray[k], pale[k], smooth_step(0.4f, 0.8f, patch) * 0.7f);
+
+		color = mix_float(color, green[k], smooth_step(0.55f, 0.9f, mottle) * 0.35f);
+		color *= 0.95f + 0.06f * flute + 0.1f * (mottle - 0.5f) + 0.05f * (grit - 0.5f);
+		color = mix_float(color, streak_color[k], net * 0.45f + smooth_step(0.6f, 0.85f, streaks) * 0.25f);
+		color = mix_float(color, lichen_color[k] * (0.92f + 0.12f * grit), lichen * 0.4f);
+		color = mix_float(color, streak_color[k] * 0.7f, dash * 0.35f);
+		point.color[k] = color;
+	}
+	point.height = 0.004f * flute - 0.0003f * net + 0.0002f * grit + 0.0003f * lichen - 0.0003f * dash;
+	point.roughness = clamp_unit(0.7f + 0.1f * lichen + 0.05f * grit);
+	return point;
+}
+
 // A beech's bark (Fagus sylvatica, F. grandifolia): smooth and thin, an even
 // gray, close to neutral, but finely speckled all over (paler and darker
 // grains, a millimeter or two: as sandpaper); faintly grained up it. What
@@ -8386,6 +8451,7 @@ int main(int argument_count, char **arguments)
 			{ "bark_chestnut", 1.0f, { 0.40f, 0.36f, 0.31f } },
 			{ "bark_linden", 1.0f, { 0.54f, 0.51f, 0.44f } },
 			{ "bark_poplar", 1.0f, { 0.50f, 0.49f, 0.46f } },
+			{ "bark_hornbeam", 1.0f, { 0.50f, 0.50f, 0.48f } },
 			{ "bark_maple", 1.0f, { 0.58f, 0.55f, 0.50f } },
 			{ "bark_shrub", 0.3f, { 0.46f, 0.44f, 0.41f } },
 			{ "bark_date_palm", 1.0f, { 0.42f, 0.36f, 0.28f } },
@@ -8414,7 +8480,7 @@ int main(int argument_count, char **arguments)
 		}
 		if (!known)
 		{
-			fprintf(stderr, "potop_texture: no kind '%s' (sand, clay, red_earth, mud, grass, rock, canyon, granite, stone, dirt, relief, wet_sand, wet_dirt, needles, leaves, trampled, petals, snow, drystone, coursed, weatherboard, timber, planks, old_timber, batten, smithy, terracotta, slate, bark_cypress, bark_pine, bark_thuja, bark_dead, bark_oak, bark_chestnut, bark_linden, bark_poplar, bark_maple, bark_shrub, bark_date_palm, bark_beech, deadwood, rotten_wood, cactus_ribbed, cactus_pad)\n", kind);
+			fprintf(stderr, "potop_texture: no kind '%s' (sand, clay, red_earth, mud, grass, rock, canyon, granite, stone, dirt, relief, wet_sand, wet_dirt, needles, leaves, trampled, petals, snow, drystone, coursed, weatherboard, timber, planks, old_timber, batten, smithy, terracotta, slate, bark_cypress, bark_pine, bark_thuja, bark_dead, bark_oak, bark_chestnut, bark_linden, bark_poplar, bark_hornbeam, bark_maple, bark_shrub, bark_date_palm, bark_beech, deadwood, rotten_wood, cactus_ribbed, cactus_pad)\n", kind);
 			return 1;
 		}
 	}
@@ -8575,6 +8641,10 @@ int main(int argument_count, char **arguments)
 	else if (strcmp(kind, "bark_linden") == 0)
 	{
 		ok = make_bark_sampled(&settings, &field, linden_bark_sample, 0.004f, 0.3f);
+	}
+	else if (strcmp(kind, "bark_hornbeam") == 0)
+	{
+		ok = make_bark_sampled(&settings, &field, hornbeam_bark_sample, 0.004f, 0.3f);
 	}
 	else if (strcmp(kind, "bark_poplar") == 0)
 	{

@@ -1,0 +1,13 @@
+kind = beech
+seed = 1
+height = 15
+output = data/objects/hornbeam.pobj
+bark = data/textures/bark_hornbeam.png | data/textures/bark_hornbeam_normal.png | data/textures/bark_hornbeam_arm.png
+bark_meters = 1
+twig = plant_plans/twigs/hornbeam_1.png
+twig = plant_plans/twigs/hornbeam_2.png
+twig = plant_plans/twigs/hornbeam_3.png
+twig_scale = 2.0
+twig_share = 1
+leader_children = 0.4
+crown_start = 0.25
