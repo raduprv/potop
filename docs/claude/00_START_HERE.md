@@ -15,6 +15,9 @@ Files here:
   levels, recipes, the special buildings (church, mills, workshops).
 - `03_audit_ideas.md`: optimization candidates and eye candy worth adding,
   with where in the code they would go. Unverified ideas, not decisions.
+- `05_vulkan_plan.md`: the move from SDL_GPU to Vulkan as proposed to Radu
+  (Dec 17 2026): what was decided, the layer's shape, the stages, the
+  rules for the mechanical moves. A proposal until he has cut it.
 - `../../side_projects/damage/DESIGN.md`: the destruction model (links,
   pieces, the support pass) as agreed with Radu, its steps, and the soft
   renderer made to look at it without lavapipe.

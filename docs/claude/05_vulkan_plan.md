@@ -1,0 +1,318 @@
+# From SDL_GPU to Vulkan: the plan
+
+Status: a proposal (17 Dec 2026). No engine code has been written for it.
+Radu reads it and cuts what he does not want; after that it is the contract
+both Claude sessions work from. Sections 1 and 2 are settled with Radu; the
+rest is Claude's design and may change.
+
+## 1. Why, and what was decided
+
+Radu's reasons, in his order:
+
+- SDL_GPU's share of the main thread goes away, and the main thread is
+  wanted for the game (physics that already falls behind at a wreck,
+  animals, villagers with a day's routine).
+- Things SDL_GPU cannot do at all: hardware ray tracing, DLSS and its like,
+  a table of all the textures bound once (bindless), draws counted by the
+  GPU.
+- Less traffic over the bus and through the cache every frame.
+
+Decided:
+
+- **Vulkan 1.3 is the least.** On Nvidia that is the GTX 750 and later
+  (Maxwell, 2014); the GTX 600 and most of the 700 series stay at 1.2 for
+  good. Runs on whatever has 1.3: Linux, Windows, Android where a device
+  has it, Macs through a layer as a bonus.
+- **An engine, not a game.** It scales down by content (small maps, little
+  physics) and by what the card says it can do, asked at start. Nothing
+  above 1.3's required features is assumed.
+- **Ray tracing is optional** and never the only way. Its first use keeps
+  the sky occlusion's baked texture up to date (section 9); a card without
+  it reads the texture as baked. "No ray tracing, no feature" is right only
+  for features that do not exist today (lamps' shadows, true reflections).
+- **DLSS and its like come last.**
+- **SDL_GPU is gone at the end.** SDL stays for the window, input and
+  sound. The tools move last and are no priority.
+- **One thread records the frame**, as now. The layer must not rule out a
+  render thread later, but none is planned.
+- **The memory allocator is VMA** (one C++ file with a C interface).
+- **The picture need not match pixel for pixel**, where there is a reason
+  and Radu is told. Except in stage 1 (section 10), where any difference is
+  a bug by definition.
+- **Who does what:** Opus the bulk, mechanical moves; Claude (Fable) the
+  layer's design, the Vulkan core, two reference conversions, the review of
+  every diff, and the design of what comes after.
+
+## 2. What is there now (counted on a8139e1)
+
+| | |
+|---|---|
+| SDL_GPU calls in `engine/` | 814, in 34 files |
+| ... in `tools/` | 137, in 8 files |
+| ... in `side_projects/wrecking_ball/wb_render.c` | 262 (its own renderer) |
+| ... in `editor/` | 2 |
+| distinct SDL_GPU functions used | 75 |
+| `SDL_GPUTexture *` written in `engine/` | 430 times |
+| shaders | 36 vertex, 44 fragment, 41 compute (and the compute's subgroup variants) |
+| pipelines made through `gpu_make_pipeline` | 50 call sites |
+| compute pipelines through `gpu_load_compute` | 43 call sites |
+
+Most called in the engine: `SDL_BindGPUFragmentSamplers` (55 sites), the
+pipeline bind (47), the uniform pushes (36 fragment, 30 vertex, 29
+compute).
+
+What already helps:
+
+- **`engine/gpu.c` (1529 lines) already wraps** the device, the frame,
+  the window's picture, uploads through a staging area, texture and buffer
+  creation (with the VRAM table), shader and pipeline creation and the
+  shared samplers. Only what happens *inside a pass* is raw SDL_GPU.
+- **The objects are already drawn GPU driven** (`objects.h`, objects_t):
+  a compute pass culls and groups by model, and every material of every
+  model is one indirect draw. What is left on the CPU is the loop over
+  those draws (a bind of the material's textures and a push for each) and
+  the grid cells' visibility.
+- **Shaders are GLSL compiled to SPIR-V** for Vulkan already.
+
+What SDL does quietly, that becomes ours:
+
+- descriptor sets made and written for every draw; uniform data copied
+  into its ring for every push;
+- image layout changes and barriers;
+- a resource released while the GPU still uses it kept alive until it is
+  safe;
+- "cycling" a buffer or texture written twice in a frame;
+- the swapchain, its recreation on a resize, frames in flight.
+
+What SDL lacks and Vulkan gives for free: **timer queries**.
+`gpu_timer.h` does nothing today ("SDL_GPU has no timer queries"); the
+console's gpu_costs measures by leaving parts out and reading the frame
+rate. With timestamp queries each pass reports its own milliseconds.
+
+## 3. The shape of the layer
+
+The layer is `gpu.h`, grown: everything a renderer needs, and no SDL_GPU or
+Vulkan type in it. Two implementations behind it while the move lasts
+(`gpu_sdl.c`, `gpu_vulkan.c`), one at the end.
+
+### 3.1 Handles
+
+Opaque pointers: `gpu_texture_t`, `gpu_buffer_t`, `gpu_sampler_t`,
+`gpu_pipeline_t`, `gpu_compute_t`, `gpu_group_t`, `gpu_pass_t`. A handle
+is stable for the resource's life: what is behind it may be replaced (a
+texture grown by the streaming, a target remade on a resize) without the
+holder knowing.
+
+### 3.2 Three levels of resources
+
+Resources are grouped by how often they change, and each group is bound
+once at its level:
+
+| Level | Holds | Bound |
+|---|---|---|
+| scene | the scene's block; the shadow maps, the clouds' shadow, the sky occlusion, the ground and water maps, the dome | once a pass |
+| material | a thing's own textures (color, normal, the ARM map) | once a material, or once a frame where the card has the big table |
+| draw | what one renderer needs beside those (its buffers, a picture of its own) and a small block of numbers | once a renderer's run of draws; the numbers at every draw |
+
+A **group** (`gpu_group_t`) is made once from a layout and a list of
+handles, and bound by its handle. It is not rebuilt each frame. Changing
+what a slot of it holds is allowed and rare.
+
+A **material** is a handle. On a card with the big table it is an index
+into one array of every texture, bound once, and many materials go into
+one draw. On a card without, it is a small group of its own, bound when the
+material changes: as today, but made beforehand. A renderer is written the
+same for both.
+
+The **draw's numbers** are a block of at most 128 bytes (Vulkan's
+guaranteed push constant size) made of vec4 and mat4 only, so that its
+layout is the same whether it travels as a push constant or, on SDL_GPU
+meanwhile, as a pushed uniform block. A renderer needing more keeps a
+uniform block in its draw group.
+
+### 3.3 Passes
+
+`gpu_pass_begin` takes the color targets and the depth target, each with
+what is loaded and what is kept, and returns the pass. Compute passes are
+begun without declaring what they write (SDL's rule, not Vulkan's).
+Stating load and store for every target costs nothing on a desktop card
+and is what a phone's tiled GPU needs.
+
+Image layouts are not the renderers' business. Each texture has a resting
+layout by its kind (read by shaders; written by compute; a target). A pass
+moves its targets to what it needs at its start and back at its end. This
+is not the fewest transitions possible; it is never wrong, and transitions
+are cheap. Tightening it is a later optimization, with the timers to say
+whether it matters.
+
+### 3.4 Frames, memory, lifetime
+
+- Two frames in flight. Each has its own arena: uniform data, staging for
+  uploads, and a list of what to destroy when its work is done.
+- **Deferred destruction:** `gpu_release_*` puts the resource on the
+  current frame's list; it is destroyed when that frame's fence has
+  passed. The streaming's swap of a small texture for a bigger one and the
+  targets' resize go through the same list.
+- **Uploads** stay as they are in `gpu.h` (copied at once into staging,
+  on the GPU at the next flush).
+- **Readbacks** become one small interface (ask, poll, map) in place of
+  the transfer buffers and fences spread over the renderers (transfer
+  buffers are made at 10 places in the engine today, fences waited for at
+  10).
+- **Memory** through VMA; the VRAM table in `gpu.c` stays and gets the
+  real sizes.
+- **Cycling** disappears as a notion: a resource written and read in one
+  frame is either two resources or correct by the pass order. Each use of
+  it today is looked at when its file is moved.
+
+### 3.5 Pipelines and shaders
+
+`gpu_make_pipeline` and `gpu_load_compute` stay, with the groups' layouts
+added to what they are given. Today the C side tells SDL how many samplers
+and buffers a shader has and nothing checks it. The layouts will be checked
+against the SPIR-V at load in debug builds (SPIRV-Reflect, one C file): a
+slot bound as the wrong kind stops at start with the shader's name, not as
+a wrong picture.
+
+In the shaders, a resource names its level: `SCENE_SET`, `MATERIAL_SET`,
+`DRAW_SET` in place of `TEXTURE_SET` and `UNIFORM_SET`, with bindings
+counted from a per-shader base (`MATERIAL_FIRST + 0`). Built for SDL_GPU,
+the three are the stage's one set and the bases are the running count,
+which is what SDL wants; built for Vulkan they are sets 0, 1 and 2 and the
+bases are 0. So a shader's source is moved once, in stage 1, and is tested
+on SDL_GPU before Vulkan exists. Only object-like macros, as now.
+
+## 4. A frame
+
+The order of the passes does not change (world_render.c, render_frame):
+
+1. uploads; the objects' culling (compute) for each pass that needs it;
+2. the shadow maps (far in parts, near still and moving layers);
+3. the big water's mirror, when there is water in view;
+4. the scene: objects, wrecks, grass, actors, the land, the sky;
+5. ambient occlusion, the depth pyramid (hiz), the scene's copy, puddles,
+   the water;
+6. the clouds' dome (its part of this frame) and their composite; fog;
+   lights' cores; particles; rain;
+7. the temporal pass, post, the interface, present.
+
+The background work spread over frames (far shadow parts, the clouds'
+dome and shadow map, the sky occlusion's steps, the water's simulation)
+keeps its scheduling.
+
+What changes is inside: the scene's group is bound once in 4, not
+re-bound by each renderer; a renderer binds its draw group and loops over
+materials.
+
+## 5. After the move: drawing with fewer calls
+
+Not part of the move, and each step measurable on its own:
+
+1. **One call a pipeline for the objects.** With the big texture table
+   and `drawIndirectCount`, the loop over (model, material) draws becomes
+   one multi draw a pipeline class (there are eight). The material comes
+   from a per-draw record the shader reads by the draw's index. Without
+   either feature the loop stays, as today.
+2. **The same for the far and near shadow passes**, which draw the same
+   lists.
+3. **The grid cells' visibility on the GPU**, if the timers show the
+   CPU's part of it still matters.
+
+## 6. What the card is asked at start
+
+| Feature | Used for | Without it |
+|---|---|---|
+| big texture table (descriptor indexing, update after bind, enough slots) | materials as indices | a group a material |
+| drawIndirectCount, multiDrawIndirect | section 5 | the loop over draws |
+| ray query and acceleration structures | sky occlusion kept up to date; later lamps' shadows | the baked texture; no such shadows |
+| BC texture formats | all compressed textures today | ASTC (phones): a second set of baked files, not done until someone wants a phone |
+| timestamp queries | per pass costs | no costs shown |
+
+The log says at start which of these the card has, in one line each.
+
+## 7. Checking
+
+- **Stage 1 (the move, SDL_GPU underneath):** one file a commit. After
+  each, the picture is the same: a fixed view's screenshot compared with
+  the one before (Radu's machine, and the headless lavapipe runs for what
+  they cover). A counter script prints the SDL_GPU calls left outside
+  `gpu_sdl.c`; it starts at 814 for the engine and ends at 0.
+- **The Vulkan core:** written and tested by Claude in the sandbox on
+  lavapipe with the validation layers on, including synchronization
+  validation, through small programs (a triangle, a compute pass, an
+  upload and a readback, a resize, a texture swapped behind its handle).
+  Nothing of it reaches Radu before those run clean.
+- **Stage 2 (the engine on Vulkan):** a start option picks the backend.
+  The same view on both, compared; differences listed with their reasons.
+  Validation clean on Radu's card as well, since lavapipe forgives things
+  real drivers do not and the other way round.
+- **Costs:** the timers' numbers per pass, before and after, in fixed
+  views Radu picks (not a hilltop looking at the sky: a village up close,
+  a forest walked through, a wreck coming down).
+
+## 8. Stages, and what Radu gets at each
+
+| Stage | Who | What | Radu sees |
+|---|---|---|---|
+| 0 | Claude | `gpu.h` grown (types, groups, passes) on SDL_GPU; two reference moves: `sky_renderer.c` (small) and the objects' draw path (the worst) | the same game; this document updated with what the two moves taught |
+| 1 | Opus, Claude reviews | every engine file moved, small leaves first, `objects.c` and `water_gpu.c` last; shaders' sets renamed as their file is moved | the same game after every commit; the counter going down |
+| 2 | Claude | `gpu_vulkan.c` on lavapipe, then the engine started on it | the game on Vulkan by an option; per pass costs for the first time |
+| 3 | Claude | SDL_GPU backend removed from the game (kept while the tools need it) | one backend |
+| 4 | both | section 5; then ray tracing for the sky occlusion; then the tools; DLSS last | each on its own, with numbers |
+
+Stage 1 is where the volume is and where nothing should be seen. Stage 2
+is where things can look different.
+
+## 9. Ray tracing's first use
+
+The sky occlusion stays a baked texture that every card reads with the
+same shader. With ray query, the GPU recomputes parts of that texture in
+the background, some hundreds or thousands of texels a frame, where
+something changed or round the eye: a boulder that rolled away, a wreck
+that came down, rooms. Gathered in the texture, not on the screen, it has
+no noise and needs no temporal filter. The map's bake uses the same rays.
+The compute bake that walks a BVH by hand and the CPU's refresh can then
+go; the CPU's BVH stays for the picking ray and for bullets.
+
+## 10. Rules for the mechanical moves (Opus)
+
+- One file a commit. The message says which file and how many calls it
+  had.
+- **No change in what is drawn.** Not a fix, not a cleanup, not a better
+  order. A difference in the picture means the move is wrong. Something
+  that looks like a bug is written down for Claude and left as it is.
+- No SDL_GPU type or call outside `gpu_sdl.c` in a moved file. No new
+  function in `gpu.h`: if a file needs something the layer lacks, stop and
+  say what.
+- A draw's block is vec4 and mat4 only, 128 bytes at most; otherwise it
+  goes in the draw group as a uniform block and the reason in a comment.
+- Groups are made where the pipeline is made or where the resource is
+  loaded, never in a draw function.
+- The house style as everywhere: tabs, Allman braces, snake_case, long
+  names, English comments that say why, no function-like macros in C.
+- Shaders are compiled by Radu (`make shaders`); SPIR-V is never
+  committed.
+
+## 11. Open, for Radu
+
+1. **Windows:** who runs it there, and when? Nothing in the plan waits on
+   it, but "runs on Windows" is not true until someone has.
+2. **The fixed views for costs** (section 7): three places on his map he
+   considers typical or heavy, as `goto` and `look` lines.
+3. **wrecking_ball's renderer** (262 calls, its own): moved with the
+   tools, or left on SDL_GPU for good as a side project?
+
+## 12. Risks
+
+- **The layer copies SDL's habits.** Then Vulkan underneath is no faster.
+  The two reference moves in stage 0 are there to find this before Opus
+  repeats it 30 times.
+- **Stage 1 drags.** 814 calls is weeks of small commits. The game works
+  throughout, so it can stop and resume at any file.
+- **Lavapipe is not a card.** It will pass things that fail on Nvidia,
+  and it is slow. It tests the layer's logic, not the game.
+- **Two backends alive for long.** Every feature added meanwhile is
+  written against the layer only; nothing new calls SDL_GPU.
+- **Android and Macs are promised by nobody.** The layer keeps their door
+  open (explicit passes, formats chosen by the layer, features asked);
+  no work is planned for either.
