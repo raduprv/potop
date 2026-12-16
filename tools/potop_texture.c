@@ -6462,6 +6462,97 @@ static bark_point_t oak_bark_sample(float meters, uint32_t seed, float x, float 
 	return point;
 }
 
+// A linden's bark: many narrow ridges close together up the trunk, wavy,
+// parting and joining round narrow furrows; the ridges flat topped, broken
+// across into short flaky lengths; gray beige, pinkish tan where flakes
+// came off, the furrows dark; yellow green algae over much of it, white
+// lichen in small spots
+static bark_point_t linden_bark_sample(float meters, uint32_t seed, float x, float y)
+{
+	float u = x / meters;
+	float v = y / meters;
+	bark_point_t point;
+	// (the net bent: its lines wander)
+	float warp = 0.035f * tiling_fractal(u, v, (int)fmaxf(roundf(meters / 0.3f), 2.0f), 3, 0.55f, seed + 1u)
+		+ 0.008f * tiling_fractal(u, v, (int)fmaxf(roundf(meters / 0.08f), 4.0f), 2, 0.5f, seed + 19u);
+	// The furrows: round long cells drawn out up the trunk (their edges a
+	// net of long diamonds), and finer, shallower ones splitting the ridges
+	int big_x;
+	int big_y;
+	int fine_x;
+	int fine_y;
+	float big_edge = tall_cells(u + warp, v, (int)fmaxf(roundf(meters / 0.035f), 4.0f), (int)fmaxf(roundf(meters / 0.16f), 2.0f), 0.9f, meters, seed + 2u,
+		&big_x, &big_y);
+	float fine_edge = tall_cells(u + warp * 0.6f, v, (int)fmaxf(roundf(meters / 0.017f), 4.0f), (int)fmaxf(roundf(meters / 0.1f), 2.0f), 0.9f, meters, seed + 3u,
+		&fine_x, &fine_y);
+	// (their edges ragged, torn: a few millimeters)
+	float wobble = 0.002f * tiling_fractal(u, v, (int)fmaxf(roundf(meters / 0.012f), 16.0f), 3, 0.65f, seed + 4u)
+		+ 0.0015f * staggered_noise(u, v, (int)fmaxf(roundf(meters / 0.004f), 16.0f), (int)fmaxf(roundf(meters / 0.02f), 16.0f), 2, seed + 16u);
+	float big_distance = big_edge + wobble;
+	// (the fine ones only on some ridges)
+	float fine_distance = fine_edge + wobble + 0.003f + (hash_unit(fine_x, fine_y, seed + 18u) < 0.6f ? 1.0f : 0.0f);
+	float edge = fminf(big_distance, fine_distance);
+	float deep_share = big_distance < fine_distance ? 1.0f : 0.45f;
+	float furrow_half = 0.0055f + 0.002f * tiling_fractal(u, v, (int)fmaxf(roundf(meters / 0.05f), 8.0f), 2, 0.5f, seed + 5u);
+	float on_ridge = smooth_step(furrow_half * 0.7f, furrow_half * 1.1f, edge);
+	float furrow_floor = (1.0f - smooth_step(0.0f, furrow_half * 0.5f, edge)) * deep_share;
+	// Cracks across the ridges: short, here and there
+	// (many: the ridges broken into short lengths, a few centimeters)
+	float across_noise = stretched_noise(u, v, (int)fmaxf(roundf(meters / 0.05f), 4.0f), (int)fmaxf(roundf(meters / 0.018f), 8.0f), 2, seed + 6u);
+	float crack_patch = smooth_step(0.0f, 0.25f, tiling_fractal(u, v, (int)fmaxf(roundf(meters / 0.06f), 8.0f), 2, 0.5f, seed + 7u));
+	float cross_crack = (1.0f - smooth_step(0.0f, 0.06f, fabsf(across_noise) + 0.03f * wobble / 0.002f)) * crack_patch * on_ridge;
+	// Texture over all
+	float grit = tiling_fractal(u, v, (int)fmaxf(roundf(meters / 0.003f), 16.0f), 2, 0.6f, seed + 8u);
+	float mottle = tiling_fractal(u, v, (int)fmaxf(roundf(meters / 0.02f), 16.0f), 4, 0.62f, seed + 9u);
+	float blotch = tiling_fractal(u, v, (int)fmaxf(roundf(meters / 0.15f), 4.0f), 4, 0.6f, seed + 10u);
+	float fibers = staggered_noise(u, v, (int)fmaxf(roundf(meters / 0.003f), 16.0f), (int)fmaxf(roundf(meters / 0.03f), 16.0f), 2, seed + 11u);
+	int flake_x;
+	int flake_y;
+	float flake_edge = long_cells(u + warp, v, (int)fmaxf(roundf(meters / 0.02f), 8.0f), (int)fmaxf(roundf(meters / 0.05f), 8.0f), 0.85f, seed + 12u,
+		&flake_x, &flake_y) * meters;
+	float flake_id = hash_unit(flake_x, flake_y, seed + 13u);
+	float flake_line = (1.0f - smooth_step(0.0f, 0.0006f, flake_edge)) * on_ridge * 0.4f;
+	// (the ridges' tops rough: lumps and pits)
+	float lumps = tiling_fractal(u, v, (int)fmaxf(roundf(meters / 0.008f), 16.0f), 3, 0.6f, seed + 17u);
+	// Lichen and algae: patches on the ridges
+	float lichen_patch = tiling_fractal(u, v, (int)fmaxf(roundf(meters / 0.08f), 4.0f), 4, 0.6f, seed + 14u);
+	// (the lichen small white spots; the algae over much of it, in the
+	// furrows' shoulders most)
+	float lichen = smooth_step(0.5f, 0.58f, lichen_patch + 0.35f * grit) * on_ridge;
+	float algae = smooth_step(-0.1f, 0.5f, tiling_fractal(u, v, (int)fmaxf(roundf(meters / 0.2f), 2.0f), 4, 0.6f, seed + 15u) + 0.35f * mottle + 0.2f * grit);
+	// (where flakes came off: pinkish tan, fresh)
+	float fresh = smooth_step(0.88f, 0.92f, flake_id) * on_ridge * smooth_step(0.0f, 0.3f, lumps + 0.2f);
+	const float gray[3] = { 0.68f, 0.64f, 0.56f };
+	const float brown_gray[3] = { 0.64f, 0.55f, 0.46f };
+	const float wall[3] = { 0.30f, 0.25f, 0.20f };
+	const float deep[3] = { 0.10f, 0.08f, 0.06f };
+	const float lichen_color[3] = { 0.82f, 0.82f, 0.78f };
+	const float algae_color[3] = { 0.52f, 0.55f, 0.30f };
+	const float fresh_color[3] = { 0.66f, 0.50f, 0.42f };
+
+	for (int k = 0; k < 3; k++)
+	{
+		float face = mix_float(gray[k], brown_gray[k], smooth_step(-0.3f, 0.5f, blotch) * 0.8f) * (1.0f + 0.14f * mottle) * (0.93f + 0.14f * flake_id)
+			* (1.0f - 0.25f * flake_line) * (1.0f + 0.15f * grit) * (1.0f + 0.18f * lumps) * (0.9f + 0.18f * fibers)
+			// (rounded off towards the furrows: darker down their shoulders)
+			// (flat topped: dark only right at their edges)
+			* (0.65f + 0.35f * smooth_step(furrow_half, furrow_half + 0.005f, edge));
+		float sides = wall[k] * (0.8f + 0.3f * fibers) * (1.0f + 0.2f * mottle);
+		float color = mix_float(sides, face, on_ridge);
+
+		color = mix_float(color, deep[k], furrow_floor * 0.85f);
+		color *= 1.0f - 0.55f * cross_crack;
+		color = mix_float(color, fresh_color[k] * (0.9f + 0.2f * grit), fresh * 0.5f);
+		color = mix_float(color, algae_color[k] * (0.85f + 0.3f * mottle), algae * 0.42f * (0.4f + 0.6f * on_ridge));
+		color = mix_float(color, lichen_color[k] * (0.9f + 0.2f * grit), lichen * 0.8f);
+		point.color[k] = color;
+	}
+	point.height = on_ridge * (0.007f + 0.0015f * smooth_step(0.0f, 0.006f, edge - furrow_half) + 0.0008f * flake_id - 0.0005f * flake_line + 0.0006f * lumps)
+		- 0.006f * furrow_floor - 0.0015f * cross_crack + 0.0008f * fibers * (1.0f - on_ridge) + 0.0003f * grit + 0.0004f * mottle + 0.0004f * lichen;
+	point.roughness = clamp_unit(0.86f + 0.06f * (1.0f - on_ridge) - 0.04f * lichen);
+	return point;
+}
+
 // A sycamore maple's bark (Acer pseudoplatanus): smooth, pale gray, flaking
 // off in thin irregular plates a few centimeters across; where one has come
 // away the younger bark under it, lower, smoother, a pinkish buff, paler or
@@ -7030,24 +7121,6 @@ static bark_point_t cactus_pad_sample(float meters, uint32_t seed, float x, floa
 }
 
 typedef bark_point_t (*bark_sampler_t)(float meters, uint32_t seed, float x, float y);
-
-// A picture's colors grayer (gray: 0 as they were, 1 all gray), toward
-// tint, as light as they were times lighter
-static void gray_colors(field_t *field, float gray, const float tint[3], float lighter)
-{
-	size_t count = (size_t)field->size * (size_t)field->size;
-
-	for (size_t i = 0; i < count; i++)
-	{
-		float *color = &field->color[i * 3];
-		float light = 0.3f * color[0] + 0.59f * color[1] + 0.11f * color[2];
-
-		for (int k = 0; k < 3; k++)
-		{
-			color[k] = fminf(mix_float(color[k], light * tint[k] / 0.5f, gray) * lighter, 1.0f);
-		}
-	}
-}
 
 // A picture's colors all lighter (or darker) by factor
 static void scale_colors(field_t *field, float factor)
@@ -8221,7 +8294,7 @@ int main(int argument_count, char **arguments)
 			{ "bark_dead", 1.0f, { 0.40f, 0.30f, 0.21f } },
 			{ "bark_oak", 1.0f, { 0.56f, 0.50f, 0.44f } },
 			{ "bark_chestnut", 1.0f, { 0.40f, 0.36f, 0.31f } },
-			{ "bark_linden", 1.0f, { 0.52f, 0.51f, 0.49f } },
+			{ "bark_linden", 1.0f, { 0.54f, 0.51f, 0.44f } },
 			{ "bark_maple", 1.0f, { 0.58f, 0.55f, 0.50f } },
 			{ "bark_shrub", 0.3f, { 0.46f, 0.44f, 0.41f } },
 			{ "bark_date_palm", 1.0f, { 0.42f, 0.36f, 0.28f } },
@@ -8410,14 +8483,7 @@ int main(int argument_count, char **arguments)
 	}
 	else if (strcmp(kind, "bark_linden") == 0)
 	{
-		// (a linden's: an oak's ridges and furrows, gray, lighter)
-		const float linden_gray[3] = { 0.49f, 0.5f, 0.5f };
-
-		ok = make_bark_sampled(&settings, &field, oak_bark_sample, 0.008f, 0.3f);
-		if (ok)
-		{
-			gray_colors(&field, 0.8f, linden_gray, 1.45f);
-		}
+		ok = make_bark_sampled(&settings, &field, linden_bark_sample, 0.004f, 0.3f);
 	}
 	else if (strcmp(kind, "bark_chestnut") == 0)
 	{
