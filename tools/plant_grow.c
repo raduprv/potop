@@ -2346,6 +2346,7 @@ typedef struct
 	float twig_arch;                    // curved twigs: their sides bent down this much of their width (0: a little)
 	float twig_density;                 // trees with twigs: twigs a meter along the branches (0: the kind's)
 	float twig_size;                    // trees with twigs: every twig this long, meters (0: as long as the branch it stands for)
+	float twig_floor;                   // ... but never shorter than this (the finest branches' length, the tree's middling one's)
 	float branch_flat;                  // trees: branches out of lying ones only to their sides, level (0: all round them; 1: flat)
 	float twig_gap;                     // trees with twigs: no bare stretch longer than this on a branch (meters; 0: any)
 	float fruit_bunch;                  // 0: a cluster's stalks from one point, fanned; above: packed on a short hanging stalk
@@ -3780,12 +3781,17 @@ static void add_twig_one(plant_t *plant, vec3 start, vec3 direction, float lengt
 // A twig from start along direction, length long before the kind's
 // twig_scale (a side twig, a filling one, one at a branch's tip): with
 // --twig-size that size instead (a little more or less), whatever
-// length it was to have
+// length it was to have; never shorter than the plant's twig_floor
 static void add_twig(plant_t *plant, vec3 start, vec3 direction, float length)
 {
 	if (plant->twig_size > 0.0f)
 	{
 		length = plant->twig_size * random_between(0.9f, 1.1f) / plant->kind->twig_scale;
+	}
+	else if (length < plant->twig_floor)
+	{
+		// (a short branch's: the leaves the size of the others')
+		length = plant->twig_floor * random_between(0.9f, 1.1f);
 	}
 	add_twig_one(plant, start, direction, length);
 }
@@ -13056,6 +13062,21 @@ bool plant_grow(const plant_recipe_t *recipe, const plant_atlas_t *atlas, plant_
 	random_state = recipe->seed * 2654435761u + 0x9e3779b9u;
 	random_state = random_state != 0 ? random_state : 1u;
 	plant.height = recipe->height > 0.0f ? recipe->height : kind.height_meters * random_between(0.85f, 1.15f);
+	// A twig is a picture of so many leaves of the leaf's own size: on the
+	// short branches (the crown's top, near a branch's tip) not shrunk to
+	// fit them, they would show leaves a fraction of the others'. As long
+	// as a middling finest branch, then, at least: the trunk's height down
+	// the levels' length ratios (three quarters: the crown's outline and
+	// the branches' own tips make them shorter than that, most of them)
+	{
+		float floor_length = plant.height;
+
+		for (int k = 0; k < kind.levels && k < MAX_LEVELS; k++)
+		{
+			floor_length *= kind.length_ratio[k];
+		}
+		plant.twig_floor = floor_length * 0.75f;
+	}
 	plant.leaf_size = recipe->leaf_size > 0.0f ? recipe->leaf_size : kind.leaf_size;
 	plant.frond_angle = recipe->frond_angle >= 0.0f ? fminf(recipe->frond_angle, 89.0f) : 58.0f;
 	plant.frond_droop = recipe->frond_droop >= 0.0f ? fminf(recipe->frond_droop, 3.0f) : 0.7f;

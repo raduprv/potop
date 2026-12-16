@@ -7,4 +7,4 @@ bark_meters = 1
 twig = plant_plans/twigs/beech_1.png
 twig = plant_plans/twigs/beech_2.png
 twig = plant_plans/twigs/beech_3.png
-twig_scale = 2.2
+twig_scale = 1.4
