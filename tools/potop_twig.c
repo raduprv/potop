@@ -3269,13 +3269,16 @@ static void chestnut_shoot(canvas_t *canvas, canvas_t *wood, random_t *random, f
 		draw_curve(wood, px[i], py[i], px[i] + sinf(way) * length / (float)pieces * 0.5f, py[i] - cosf(way) * length / (float)pieces * 0.5f,
 			px[i + 1], py[i + 1], mixf(ra, rb, (float)i / (float)pieces), mixf(ra, rb, (float)(i + 1) / (float)pieces), stem);
 	}
-	if (lone)
+	// (lone leaves up it, their pairs behind: two on a long one, by turns
+	// each side, one on a short one)
+	for (int i = 0; i < (lone ? 2 : 1); i++)
 	{
-		int at = pieces / 2;
-		float way = angle + bend * 0.5f;
+		int at = lone ? (i == 0 ? 2 : 4) : 3;
+		float way = angle + bend * (float)at / (float)pieces;
+		float side = i == 0 ? lone_side : -lone_side;
 
-		chestnut_leaf(canvas, wood, random, px[at], py[at], way + lone_side * random_range(random, 0.85f, 1.05f), leaflet * random_range(random, 0.5f, 0.6f),
-			lone_side * random_range(random, 0.1f, 0.25f), leaflet * random_range(random, 0.92f, 1.0f), stalk, leaf);
+		chestnut_leaf(canvas, wood, random, px[at], py[at], way + side * random_range(random, 0.85f, 1.05f), leaflet * random_range(random, 0.45f, 0.55f),
+			side * random_range(random, 0.1f, 0.25f), leaflet * random_range(random, 0.92f, 1.0f), stalk, leaf);
 	}
 	for (int side = -1; side <= 1; side += 2)
 	{
@@ -3306,7 +3309,7 @@ static void draw_chestnut_twig(canvas_t *canvas, random_t *random)
 		.rough = 0.1f, .bumps = 0.05f };
 	canvas_t wood = *canvas;
 	float foot_y = canvas->tall - 0.03f;
-	float leaflet = random_range(random, 0.19f, 0.21f);
+	float leaflet = random_range(random, 0.21f, 0.23f);
 	float main_length = foot_y - leaflet * 1.5f - 0.05f;
 	float main_bend = random_range(random, 0.1f, 0.22f) * (random_float(random) < 0.5f ? -1.0f : 1.0f);
 	float main_angle = -main_bend * 0.5f;
@@ -3320,7 +3323,7 @@ static void draw_chestnut_twig(canvas_t *canvas, random_t *random)
 	// The two side shoots, off the main one, one each side, under it
 	for (int i = 0; i < 2; i++)
 	{
-		float along = i == 0 ? random_range(random, 0.22f, 0.3f) : random_range(random, 0.45f, 0.55f);
+		float along = i == 0 ? random_range(random, 0.1f, 0.16f) : random_range(random, 0.32f, 0.4f);
 		float side = i == 0 ? first_side : -first_side;
 		float way_there = main_angle + main_bend * along;
 		float sx = 0.5f;
@@ -3335,7 +3338,7 @@ static void draw_chestnut_twig(canvas_t *canvas, random_t *random)
 		}
 		{
 			float shoot_angle = way_there + side * random_range(random, 0.55f, 0.75f);
-			float shoot_length = main_length * random_range(random, 0.38f, 0.46f);
+			float shoot_length = main_length * random_range(random, 0.42f, 0.5f);
 			float shoot_bend = -side * random_range(random, 0.2f, 0.4f);
 
 			// (its tip not out near the picture's side: its leaves would
@@ -3344,10 +3347,10 @@ static void draw_chestnut_twig(canvas_t *canvas, random_t *random)
 			{
 				shoot_angle = way_there + (shoot_angle - way_there) * 0.8f;
 			}
-			chestnut_shoot(canvas, &wood, random, sx, sy, shoot_angle, shoot_length, shoot_bend, 0.014f, 0.01f, true, leaflet * 0.95f, &stem, &stalk, &leaf);
+			chestnut_shoot(canvas, &wood, random, sx, sy, shoot_angle, shoot_length, shoot_bend, 0.013f, 0.009f, i == 0, leaflet * 0.95f, &stem, &stalk, &leaf);
 		}
 	}
-	chestnut_shoot(canvas, &wood, random, 0.5f, foot_y, main_angle, main_length, main_bend, 0.024f, 0.014f, true, leaflet, &stem, &stalk, &leaf);
+	chestnut_shoot(canvas, &wood, random, 0.5f, foot_y, main_angle, main_length, main_bend, 0.02f, 0.012f, true, leaflet, &stem, &stalk, &leaf);
 	flush_oval_leaves(canvas, &wood);
 	free(wood.pixels);
 }
