@@ -2498,6 +2498,11 @@ static void add_tube(plant_t *plant, const branch_t *branch, int sides, float ba
 	uint32_t first = (uint32_t)plant->mesh.vertex_count;
 	float along = 0.0f;
 
+	// A tree's branch (not its trunk, nor a stalk): mirrored so too, at
+	// every ring as wide as it is round there; the bark tiled whole round
+	// it at its foot was squeezed across, five times over, where it thins
+	bool mirrored_here = material == MATERIAL_BARK && plant->kind->shape == SHAPE_TREE && plant->mesh.bark_level != BARK_LEVEL_STALK;
+
 	around_repeats = around_repeats < 1 ? 1 : around_repeats;
 	// For the seasons and the moss: one number per branch, how thick it is
 	// (of the trunk's foot), and along it
@@ -2534,14 +2539,17 @@ static void add_tube(plant_t *plant, const branch_t *branch, int sides, float ba
 				normal = normalized(sub(scale(out, here), scale(round_way, slope)));
 				radius *= here;
 			}
-			if (mirrored_share > 0.0f)
+			if (mirrored_share > 0.0f || mirrored_here)
 			{
 				float round_share = (float)k / (float)sides;
 				// (the way back: the bark mirrored, its tangent too)
 				vec3 tangent = round_share > 0.5f ? scale(cross(heading, normal), -1.0f) : cross(heading, normal);
+				// (a branch's: as wide as it is round here, so not squeezed
+				// where it has thinned)
+				float share = mirrored_here ? 2.0f * PI_F * branch->radii[i] / plant->bark_meters : mirrored_share;
 
 				add_vertex(&plant->mesh, add(branch->points[i], scale(out, radius)), normal, tangent, heading,
-					mirrored_share * fminf(round_share, 1.0f - round_share), along / plant->bark_meters);
+					share * fminf(round_share, 1.0f - round_share), along / plant->bark_meters);
 				continue;
 			}
 			add_vertex(&plant->mesh, add(branch->points[i], scale(out, radius)), normal, cross(heading, normal), heading,
