@@ -141,6 +141,46 @@ layout is the same whether it travels as a push constant or, on SDL_GPU
 meanwhile, as a pushed uniform block. A renderer needing more keeps a
 uniform block in its draw group.
 
+### 3.2.1 The scene's group while SDL_GPU is underneath
+
+Found when the objects' draw path was read (17 Dec 2026), before any of
+it was moved. The textures every lit shader reads do not sit at the same
+slots from one shader to the next, nor in a row: far shadow 0, near
+shadow 1, the flat clouds' field 2, then in the objects' shaders the
+material's color at 3, the clouds' shadow at 4, the material's maps at 5
+to 7, the ground and sky occlusion maps from 8 (`GROUND_BINDING`), the
+lights' buffers after them (`LIGHT_BINDING`: 13 for objects, 16 for the
+land, 12 for water, 6 for impostors, 3 for grass). The land's shader holds
+16 textures already and binds only the shared ones it reads; SDL_GPU wants
+a stage's textures numbered in one row with none left out.
+
+So the scene's group cannot be "the same nine textures at slots 0 to 8 in
+every shader" under SDL_GPU: the land would need 18 slots. And numbering
+the shaders anew to make each group a row changes every lit shader and
+every place that binds them at once, which is the opposite of one file a
+commit.
+
+What is done instead:
+
+- The scene's group has **named entries** (far shadow, near shadow, flat
+  clouds' field, clouds' shadow, ground height, ground water, sky
+  occlusion, sky layers, sky bounce, lights, clusters ...), filled once a
+  pass by whoever owns each.
+- Under SDL_GPU each pipeline says, when it is made, **at which slot each
+  entry sits in its shaders, or that it does not read it**. Binding the
+  scene's group for a pipeline binds the entries it reads at those slots.
+  The shaders' numbers stay as they are, and their SPIR-V byte for byte.
+- In a shader an entry is named, not numbered: `binding = SCENE_CLOUD_SHADOW`.
+  Built for SDL_GPU the name is the slot that shader has always used
+  (defined in the shader); built for Vulkan it is the entry's fixed place
+  in set 0, the same everywhere, and the group is bound once a pass.
+- A material's group and a draw's group may likewise have gaps under
+  SDL_GPU (the objects' material is slots 3, 5, 6, 7): each of their
+  entries carries its slot.
+
+`gpu_group_first_slots` (a group as one row from a first slot) stays for
+the groups that are a row, as the sky's is.
+
 ### 3.3 Passes
 
 `gpu_pass_begin` takes the color targets and the depth target, each with
@@ -286,9 +326,9 @@ is where things can look different.
   `sky_renderer.c` and `sky.frag` moved (its SPIR-V is byte for byte what it
   was); `tests/gpu/group_test.c` passes on lavapipe. 742 calls left in 32
   files.
-- Next: the objects' draw path, which needs the rest of the pass's
-  functions (vertex and index buffers, the draw's numbers, indirect draws)
-  and settles what the scene's group holds.
+- Next: the scene's group with named entries (3.2.1), then the objects'
+  draw path on it, which also needs the rest of the pass's functions
+  (vertex and index buffers, the draw's numbers, indirect draws).
 
 ## 9. Ray tracing's first use
 
