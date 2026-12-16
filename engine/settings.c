@@ -617,7 +617,7 @@ void settings_set_defaults(settings_t *settings)
 	settings->render.volumetric_clouds = true;
 	settings->render.cloud_steps = 64;
 	settings->render.cloud_dome_size = 0;
-	settings->render.cloud_view_kilometers = 25.0f;
+	settings->render.cloud_view_kilometers = 10.0f;
 	settings->render.cloud_refresh_seconds = 0.1f;
 	settings->render.cloud_memory_seconds = 0.3f;
 	settings->render.cloud_horizon_drop_meters = 1000.0f;

@@ -1569,7 +1569,7 @@ static const ui_setting_t ui_settings[] = {
 	HEADING(TAB_CLOUDS, "Quality"),
 	{ TAB_CLOUDS, "render", "volumetric_clouds", "Volumetric", 0, 0, 0, EFFECT_LIVE, NULL, NULL, "Real 3D clouds (off: a flat sheet, for weak devices)" },
 	{ TAB_CLOUDS, "render", "cloud_steps", "Quality", CLOUD_MINIMUM_STEPS, 192, 8, EFFECT_LIVE, "%.0f steps", NULL, "Volumetric clouds: steps along each ray (cost)" },
-	{ TAB_CLOUDS, "render", "cloud_dome_size", "Sharpness", 0, 0, 0, EFFECT_LIVE, NULL, "0:Auto|1024:1024|1536:1536|2048:2048|3072:3072",
+	{ TAB_CLOUDS, "render", "cloud_dome_size", "Sharpness", 0, 0, 0, EFFECT_LIVE, NULL, "0:Auto|1024:1024|1536:1536|2048:2048|3072:3072|4096:4096",
 		"Volumetric clouds: texels a side of the sky they are drawn into (memory and cost; Auto: from the screen)" },
 	{ TAB_CLOUDS, "render", "cloud_refresh_seconds", "Refresh", 0.02f, 1, 0.01f, EFFECT_LIVE, "%.2f s", NULL,
 		"Volumetric clouds: the sky is drawn all over again in this long (longer: cheaper, moving clouds step)" },

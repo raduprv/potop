@@ -73,7 +73,7 @@ where their way to the sun meets the clouds' base. Without the volumetric
 clouds the flat field's shadows stay.
 
 The clouds are seen as far as Clouds → Seen to says (`cloud_view_kilometers`,
-25): whole to half that distance, fading out into the sky from there, and a
+10; to 25): whole to half that distance, fading out into the sky from there, and a
 cloud that far along the sun's ray casts as much less of a shadow. The
 land's haze does not hide them. No farther than half the map, so that a
 cloud and its copy a map away are never in the sky together.
