@@ -76,6 +76,8 @@ make_texture --seed 1 --meters 1 bark_maple bark_maple
 make_texture --seed 1 --meters 0.3 bark_shrub bark_shrub
 # A date palm's trunk: its old leaves' stubs in rows round it, fibre between them
 make_texture --seed 1 --meters 0.8 bark_date_palm bark_date_palm
+# Dead wood, long dead: bark gone, bleached silver gray, checked along its grain
+make_texture --seed 1 --meters 0.4 deadwood deadwood
 # Cacti: a ribbed one's skin (one rib across, its areoles up the crest) and a prickly pear's pad
 make_texture --seed 1 --meters 0.1 cactus_ribbed cactus_ribbed
 make_texture --seed 1 --meters 0.25 cactus_pad cactus_pad

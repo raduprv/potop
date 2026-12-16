@@ -6527,6 +6527,41 @@ static bark_point_t maple_bark_sample(float meters, uint32_t seed, float x, floa
 	return point;
 }
 
+// Weathered dead wood (a desert shrub's or tree's, long dead): its bark
+// gone, the wood bleached silver gray by the sun; fine grain along it,
+// wavering; long dry checks (cracks) along the grain, dark, brown in their
+// depths; a few patches of bark still clinging, dark and flaking
+static bark_point_t deadwood_sample(float meters, uint32_t seed, float x, float y)
+{
+	float u = x / meters;
+	float v = y / meters;
+	bark_point_t point;
+	float warp = 0.004f * (tiling_fractal(u, v, (int)fmaxf(roundf(meters / 0.06f), 8.0f), 3, 0.55f, seed + 1u) - 0.5f);
+	float grain = stretched_noise(u + warp, v, (int)fmaxf(roundf(meters / 0.0015f), 32.0f), (int)fmaxf(roundf(meters / 0.05f), 4.0f), 2, seed + 2u);
+	float coarse_grain = stretched_noise(u + warp, v, (int)fmaxf(roundf(meters / 0.006f), 16.0f), (int)fmaxf(roundf(meters / 0.15f), 2.0f), 2, seed + 3u);
+	float check_noise = stretched_noise(u + 1.5f * warp, v, (int)fmaxf(roundf(meters / 0.008f), 16.0f), (int)fmaxf(roundf(meters / 0.25f), 2.0f), 2, seed + 4u);
+	float check = smooth_step(0.55f, 0.6f, check_noise);
+	float bark_noise = tiling_fractal(u, v, (int)fmaxf(roundf(meters / 0.04f), 8.0f), 4, 0.6f, seed + 5u);
+	float bark = smooth_step(0.56f, 0.59f, bark_noise);
+	float grit = tiling_fractal(u, v, (int)fmaxf(roundf(meters / 0.002f), 16.0f), 2, 0.6f, seed + 6u);
+	float mottle = tiling_fractal(u, v, (int)fmaxf(roundf(meters / 0.03f), 8.0f), 4, 0.6f, seed + 7u);
+	const float silver[3] = { 0.76f, 0.74f, 0.70f };
+	const float warm[3] = { 0.72f, 0.66f, 0.57f };
+	const float crack[3] = { 0.18f, 0.14f, 0.10f };
+	const float old_bark[3] = { 0.24f, 0.21f, 0.18f };
+
+	for (int k = 0; k < 3; k++)
+	{
+		float color = mix_float(silver[k], warm[k], 0.3f + 0.5f * mottle) * (0.9f + 0.14f * grain) * (0.94f + 0.1f * coarse_grain) * (0.96f + 0.06f * grit);
+
+		color = mix_float(color, old_bark[k] * (0.85f + 0.3f * grit), bark * 0.9f);
+		point.color[k] = mix_float(color, crack[k], check * 0.85f);
+	}
+	point.height = 0.0008f * (1.0f - check) + 0.0003f * grain + 0.0002f * coarse_grain + 0.0006f * bark;
+	point.roughness = clamp_unit(0.75f + 0.15f * check + 0.1f * bark - 0.05f * grain);
+	return point;
+}
+
 // A date palm's trunk: the stubs of its old leaves' bases (boots) all over
 // it, in rows going round it, each row shifted half a stub from the last
 // (a diamond lattice up the trunk); each stub a broad wedge, bulging out,
@@ -7916,6 +7951,7 @@ int main(int argument_count, char **arguments)
 			{ "bark_maple", 1.0f, { 0.58f, 0.55f, 0.50f } },
 			{ "bark_shrub", 0.3f, { 0.46f, 0.44f, 0.41f } },
 			{ "bark_date_palm", 1.0f, { 0.42f, 0.36f, 0.28f } },
+			{ "deadwood", 0.4f, { 0.62f, 0.60f, 0.56f } },
 			{ "rotten_wood", 0.5f, { 0.42f, 0.25f, 0.14f } },
 			{ "cactus_ribbed", 0.1f, { 0.30f, 0.42f, 0.25f } },
 			{ "cactus_pad", 0.25f, { 0.40f, 0.52f, 0.26f } },
@@ -7939,7 +7975,7 @@ int main(int argument_count, char **arguments)
 		}
 		if (!known)
 		{
-			fprintf(stderr, "potop_texture: no kind '%s' (sand, clay, mud, grass, rock, canyon, granite, stone, dirt, relief, wet_sand, wet_dirt, needles, leaves, trampled, petals, snow, drystone, coursed, weatherboard, timber, planks, old_timber, batten, smithy, terracotta, slate, bark_cypress, bark_pine, bark_thuja, bark_dead, bark_oak, bark_maple, bark_shrub, bark_date_palm, rotten_wood, cactus_ribbed, cactus_pad)\n", kind);
+			fprintf(stderr, "potop_texture: no kind '%s' (sand, clay, mud, grass, rock, canyon, granite, stone, dirt, relief, wet_sand, wet_dirt, needles, leaves, trampled, petals, snow, drystone, coursed, weatherboard, timber, planks, old_timber, batten, smithy, terracotta, slate, bark_cypress, bark_pine, bark_thuja, bark_dead, bark_oak, bark_maple, bark_shrub, bark_date_palm, deadwood, rotten_wood, cactus_ribbed, cactus_pad)\n", kind);
 			return 1;
 		}
 	}
@@ -8089,6 +8125,10 @@ int main(int argument_count, char **arguments)
 	else if (strcmp(kind, "bark_maple") == 0)
 	{
 		ok = make_bark_sampled(&settings, &field, maple_bark_sample, 0.002f, 0.15f);
+	}
+	else if (strcmp(kind, "deadwood") == 0)
+	{
+		ok = make_bark_sampled(&settings, &field, deadwood_sample, 0.0f, 0.0f);
 	}
 	else if (strcmp(kind, "bark_date_palm") == 0)
 	{

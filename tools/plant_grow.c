@@ -12985,12 +12985,15 @@ bool plant_grow(const plant_recipe_t *recipe, const plant_atlas_t *atlas, plant_
 	plant.fruit_bunch = fminf(fmaxf(recipe->fruit_bunch, 0.0f), 1.0f);
 	plant.fruit_tip = fminf(fmaxf(recipe->fruit_tip, 0.0f), 1.0f);
 	plant.fruit_open = fminf(fmaxf(recipe->fruit_open, 0.0f), 1.0f);
-	if (recipe->leaves.count == 0 && recipe->twigs.count == 0 && kind.shape != SHAPE_MUSHROOM && !shape_is_dead_wood(kind.shape))
+	// (a bare tree or bush, dead: no leaves wanted, none given)
+	bool bare = kind.shape == SHAPE_TREE && kind.leaves_per_branch == 0 && recipe->leaves.count == 0 && recipe->twigs.count == 0;
+
+	if (recipe->leaves.count == 0 && recipe->twigs.count == 0 && kind.shape != SHAPE_MUSHROOM && !shape_is_dead_wood(kind.shape) && !bare)
 	{
-		plant_error("A plant needs leaves (or twigs, for trees)\n");
+		plant_error("A plant needs leaves (or twigs, for trees; or leaves per branch 0, a bare one)\n");
 		return false;
 	}
-	if ((kind.shape != SHAPE_MUSHROOM && !shape_is_dead_wood(kind.shape) && !find_places(&atlas->atlas, &recipe->leaves, plant.leaves, &plant.leaf_count))
+	if ((kind.shape != SHAPE_MUSHROOM && !shape_is_dead_wood(kind.shape) && !bare && !find_places(&atlas->atlas, &recipe->leaves, plant.leaves, &plant.leaf_count))
 		|| !find_places(&atlas->atlas, &recipe->twigs, plant.twigs, &plant.twig_count)
 		|| !find_places(&atlas->atlas, &recipe->heads, plant.heads, &plant.head_count)
 		|| !find_under_places(&atlas->atlas, &recipe->heads, &plant)
