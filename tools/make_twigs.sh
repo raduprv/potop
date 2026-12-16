@@ -164,6 +164,8 @@ tools/potop_twig --width 128 ocotillo_flowers plant_plans/twigs/ocotillo_flowers
 # A date palm's frond (green and dead) and a bunch of its dates
 tools/potop_twig --width 512 date_palm_frond plant_plans/twigs/date_palm_frond.png
 tools/potop_twig --width 512 --seed 2 date_palm_frond plant_plans/twigs/date_palm_frond_2.png
+tools/potop_twig --width 512 date_palm_frond_yellow plant_plans/twigs/date_palm_frond_yellow.png
+tools/potop_twig --width 512 --seed 2 date_palm_frond_yellow plant_plans/twigs/date_palm_frond_yellow_2.png
 tools/potop_twig --width 256 date_palm_frond_dead plant_plans/twigs/date_palm_frond_dead.png
 tools/potop_twig --width 256 date_cluster plant_plans/twigs/date_cluster.png
 tools/potop_twig --width 128 cactus_fruit plant_plans/twigs/cactus_fruit.png

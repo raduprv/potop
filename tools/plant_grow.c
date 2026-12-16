@@ -9695,6 +9695,7 @@ static const struct
 	{ "fronds", offsetof(plant_palm_t, fronds), true },
 	{ "frond_length", offsetof(plant_palm_t, frond_length), false },
 	{ "frond_rise", offsetof(plant_palm_t, frond_rise), false },
+	{ "frond_rise_lowest", offsetof(plant_palm_t, frond_rise_lowest), false },
 	{ "frond_droop", offsetof(plant_palm_t, frond_droop), false },
 	{ "frond_fold", offsetof(plant_palm_t, frond_fold), false },
 	{ "dead_fronds", offsetof(plant_palm_t, dead_fronds), true },
@@ -9780,6 +9781,7 @@ static void grow_palm(plant_t *plant)
 	float base_radius = palm->trunk_radius > 0.0f ? palm->trunk_radius : 0.25f;
 	float frond_length = palm->frond_length > 0.0f ? palm->frond_length : plant->leaf_size;
 	float rise_top = (palm->frond_rise > 0.0f ? palm->frond_rise : 70.0f) * PI_F / 180.0f;
+	float rise_lowest = (palm->frond_rise_lowest != 0.0f ? palm->frond_rise_lowest : -30.0f) * PI_F / 180.0f;
 	float droop = palm->frond_droop > 0.0f ? fminf(palm->frond_droop, 1.0f) : 0.5f;
 	float fold = palm->frond_fold > 0.0f ? fminf(palm->frond_fold, 1.0f) : 0.25f;
 	float trunks_turn = random_between(0.0f, 2.0f * PI_F);
@@ -9810,7 +9812,7 @@ static void grow_palm(plant_t *plant)
 			float along = trunk.count > 1 ? (float)i / (float)(trunk.count - 1) : 0.0f;
 
 			trunk.points[i] = add(trunk.points[i], scale(bow, curve * sinf(0.5f * PI_F * along)));
-			trunk.radii[i] *= 1.0f + 0.4f * (1.0f - smooth_step(0.0f, 0.06f, along));
+			trunk.radii[i] *= 1.0f + 0.3f * (1.0f - smooth_step(0.0f, fminf(0.4f / fmaxf(height, 0.5f), 0.5f), along));
 		}
 		for (int i = 0; i < trunk.count; i++)
 		{
@@ -9837,7 +9839,7 @@ static void grow_palm(plant_t *plant)
 				float frond_azimuth = turn + (float)f * 2.39996f + random_between(-0.15f, 0.15f);
 				vec3 out = v3(cosf(frond_azimuth), 0.0f, sinf(frond_azimuth));
 				vec3 frond_foot = add(sub(top, scale(way, radius * 2.5f * (1.0f - rank))), scale(out, radius * 0.6f * (1.0f - rank)));
-				float rise = -30.0f * PI_F / 180.0f + (rise_top + 30.0f * PI_F / 180.0f) * powf(rank, 0.9f) + random_between(-0.12f, 0.12f);
+				float rise = rise_lowest + (rise_top - rise_lowest) * powf(rank, 0.9f) + random_between(-0.12f, 0.12f);
 				float arch = droop * 0.14f * (0.35f + 1.4f * (1.0f - rank)) * random_between(0.8f, 1.2f);
 				float length = length_here * (0.65f + 0.4f * (1.0f - rank)) * random_between(0.9f, 1.1f);
 

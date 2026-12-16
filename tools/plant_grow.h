@@ -272,7 +272,8 @@ typedef struct
 	float trunk_radius;                // at its foot, meters (0: 0.25); its top 0.8 of it, its very foot swelling
 	int fronds;                        // in the crown (0: 40)
 	float frond_length;                // meters (0: the leaf size)
-	float frond_rise;                  // the youngest's degrees up from level (0: 70); the oldest down to -30
+	float frond_rise;                  // the youngest's degrees up from level (0: 70)
+	float frond_rise_lowest;           // the oldest's (0: -30; a young palm's all up: 30 or so)
 	float frond_droop;                 // how far they arch over (0..1; 0: 0.5)
 	float frond_fold;                  // folded along the rachis, a V (0: 0.25)
 	int dead_fronds;                   // hanging down under the crown (the head pictures)

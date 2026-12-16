@@ -1742,6 +1742,7 @@ static void panel(editor_t *editor)
 		nk_property_int(context, "Fronds (0: 40)", 0, &palm->fronds, 120, 1, 0.2f);
 		nk_property_float(context, "  long (m; 0: the leaf size)", 0.0f, &palm->frond_length, 12.0f, 0.05f, 0.02f);
 		nk_property_float(context, "  the youngest rise (degrees; 0: 70)", 0.0f, &palm->frond_rise, 90.0f, 1.0f, 0.5f);
+		nk_property_float(context, "  the oldest rise (degrees; 0: -30)", -80.0f, &palm->frond_rise_lowest, 80.0f, 1.0f, 0.5f);
 		nk_property_float(context, "  arching over (0..1; 0: 0.5)", 0.0f, &palm->frond_droop, 1.0f, 0.02f, 0.01f);
 		nk_property_float(context, "  folded, a V (0..1; 0: 0.25)", 0.0f, &palm->frond_fold, 1.0f, 0.02f, 0.01f);
 		nk_property_int(context, "Dead fronds hanging (head pictures)", 0, &palm->dead_fronds, 60, 1, 0.2f);
