@@ -41,6 +41,8 @@ make_texture --seed 1 --meters 3 mud mud_01
 
 # Bare earth, dry and soaked
 make_texture --seed 1 --meters 2 dirt dirt_01
+# Red earth (the US Southwest's): between the desert and the woods
+make_texture --seed 1 --meters 2 red_earth red_earth_01
 make_texture --seed 1 --meters 2 wet_dirt wet_dirt_01
 
 # Grass

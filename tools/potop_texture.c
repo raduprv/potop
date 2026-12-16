@@ -18,6 +18,8 @@
 //           fractures, chipped, its minerals speckled, stained in streaks,
 //           dark in its cracks (a cliff's, the bare rock's)
 //   dirt    bare earth: crumbs and clods, small stones, bits of dead plants
+//   red_earth  dirt's, red brown: the US Southwest's red soil, between the
+//           desert and the woods
 //   mud     clay soaked (materials.ini's wet_texture for clay): smooth, its
 //           cracks closed where the clay of the same seed has them, ripple
 //           marks, drops' pits, puddles
@@ -7926,6 +7928,7 @@ int main(int argument_count, char **arguments)
 			{ "mud", 3.0f, { 0.50f, 0.41f, 0.31f } },
 			{ "grass", 2.0f, { 0.30f, 0.42f, 0.16f } },
 			{ "dirt", 2.0f, { 0.38f, 0.29f, 0.21f } },
+			{ "red_earth", 2.0f, { 0.52f, 0.30f, 0.22f } },
 			{ "wet_sand", 2.0f, { 0.78f, 0.66f, 0.48f } },
 			{ "wet_dirt", 2.0f, { 0.38f, 0.29f, 0.21f } },
 			{ "needles", 2.0f, { 0.32f, 0.23f, 0.15f } },
@@ -7975,7 +7978,7 @@ int main(int argument_count, char **arguments)
 		}
 		if (!known)
 		{
-			fprintf(stderr, "potop_texture: no kind '%s' (sand, clay, mud, grass, rock, canyon, granite, stone, dirt, relief, wet_sand, wet_dirt, needles, leaves, trampled, petals, snow, drystone, coursed, weatherboard, timber, planks, old_timber, batten, smithy, terracotta, slate, bark_cypress, bark_pine, bark_thuja, bark_dead, bark_oak, bark_maple, bark_shrub, bark_date_palm, deadwood, rotten_wood, cactus_ribbed, cactus_pad)\n", kind);
+			fprintf(stderr, "potop_texture: no kind '%s' (sand, clay, red_earth, mud, grass, rock, canyon, granite, stone, dirt, relief, wet_sand, wet_dirt, needles, leaves, trampled, petals, snow, drystone, coursed, weatherboard, timber, planks, old_timber, batten, smithy, terracotta, slate, bark_cypress, bark_pine, bark_thuja, bark_dead, bark_oak, bark_maple, bark_shrub, bark_date_palm, deadwood, rotten_wood, cactus_ribbed, cactus_pad)\n", kind);
 			return 1;
 		}
 	}
@@ -8008,6 +8011,11 @@ int main(int argument_count, char **arguments)
 	else if (strcmp(kind, "clay") == 0)
 	{
 		ok = make_clay(&settings, &field);
+	}
+	else if (strcmp(kind, "red_earth") == 0)
+	{
+		// (bare earth's crumbs and clods, small stones: its own red brown)
+		ok = make_dirt(&settings, &field);
 	}
 	else if (strcmp(kind, "rock") == 0)
 	{
