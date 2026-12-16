@@ -74,6 +74,8 @@ make_texture --seed 1 --meters 0.5 rotten_wood rotten_wood
 make_texture --seed 1 --meters 1 bark_oak bark_oak
 # A horse chestnut's: an oak's, darker
 make_texture --seed 2 --meters 1 bark_chestnut bark_chestnut
+# A linden's: an oak's, gray, lighter
+make_texture --seed 3 --meters 1 bark_linden bark_linden
 # A sycamore maple's: smooth pale gray, flaking in plates to buff under them
 make_texture --seed 1 --meters 1 bark_maple bark_maple
 # A desert shrub's (creosote, sagebrush): thin gray stems, fine fibres and shallow dark fissures up them

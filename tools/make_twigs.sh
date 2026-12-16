@@ -40,6 +40,14 @@ done
 for seed in 1 2; do
 	tools/potop_twig --width 256 --seed $seed blueberry_skin plant_plans/twigs/blueberry_skin_$seed.png
 done
+# A linden's twigs (heart leaves one by one, a few yellower)
+for seed in 1 2 3; do
+	tools/potop_twig --width 256 --seed $seed linden plant_plans/twigs/linden_$seed.png
+done
+# A poplar's twigs (a linden's, glossy)
+for seed in 1 2 3; do
+	tools/potop_twig --width 256 --seed $seed poplar plant_plans/twigs/poplar_$seed.png
+done
 # A horse chestnut's twigs (leaves in pairs, hands of toothed leaflets)
 for seed in 1 2 3; do
 	tools/potop_twig --width 256 --seed $seed chestnut plant_plans/twigs/chestnut_$seed.png
