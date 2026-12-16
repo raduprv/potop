@@ -40,6 +40,10 @@ done
 for seed in 1 2; do
 	tools/potop_twig --width 256 --seed $seed blueberry_skin plant_plans/twigs/blueberry_skin_$seed.png
 done
+# An oak's twigs (lobed leaves crowded at the years' ends, acorns)
+for seed in 1 2 3; do
+	tools/potop_twig --width 256 --seed $seed oak plant_plans/twigs/oak_$seed.png
+done
 # A beech's twigs (flat sprays)
 for seed in 1 2 3; do
 	tools/potop_twig --width 256 --seed $seed beech plant_plans/twigs/beech_$seed.png

@@ -112,6 +112,8 @@
 //            heart-shaped; thistle: lobed, spine-tipped)
 //   cholla_spines  a cholla's spine tuft (long straw-gold spines fanning
 //            up from the picture's foot, for standing crossed cards)
+//   oak      an oak's twig: stout zigzag years, lobed leaves crowded at
+//            their ends, round buds at the tips, now and then acorns
 //   beech    a beech's twig: a flat spray, a zigzag shoot, oval pointed
 //            leaves alternately left and right, straight parallel veins,
 //            long slender buds
@@ -1589,6 +1591,8 @@ typedef struct
 	float matte;                   // 0: glossy (lingonberry); 1: dull, a faint grey bloom over it, no sheen
 	float stalk;                   // its stalk's length, of the leaf's (0: 0.1)
 	float net;                     // a fine pale net of veins between the side veins (0: none, a faint dark one)
+	float lobes;                   // round lobes each side, narrow bays between them (0: none; an oak's 4 .. 6)
+	float lobe_depth;              // how far in the bays reach, of the half width (an oak's 0.45)
 } oval_leaf_paint_t;
 
 // What lies under a thing about to be drawn, darkened round it (not
@@ -1604,6 +1608,182 @@ static void darken_under(float *pixel, float outside, float reach, float strengt
 	{
 		pixel[k] *= 1.0f - amount;
 	}
+}
+
+// A post oak's leaf, its rim traced off a photograph: along its blade (0 at
+// the stalk, 1 at the tip) and out from its midrib (to its right), both of
+// the blade's length. A long wedge from the stalk, a small lobe each side
+// past a third, a big broad one each side past half (the four a rough
+// cross), a broad round ended lobe at the tip; the bays between them round
+static const float POST_OAK_OUTLINE[][2] = {
+	{ 1.000f, -0.018f },
+	{ 0.987f, -0.042f },
+	{ 0.953f, -0.079f },
+	{ 0.887f, -0.125f },
+	{ 0.835f, -0.121f },
+	{ 0.755f, -0.088f },
+	{ 0.730f, -0.087f },
+	{ 0.722f, -0.094f },
+	{ 0.721f, -0.116f },
+	{ 0.785f, -0.246f },
+	{ 0.794f, -0.275f },
+	{ 0.797f, -0.311f },
+	{ 0.782f, -0.329f },
+	{ 0.651f, -0.325f },
+	{ 0.613f, -0.347f },
+	{ 0.612f, -0.357f },
+	{ 0.558f, -0.356f },
+	{ 0.558f, -0.347f },
+	{ 0.524f, -0.316f },
+	{ 0.524f, -0.307f },
+	{ 0.506f, -0.299f },
+	{ 0.502f, -0.269f },
+	{ 0.509f, -0.220f },
+	{ 0.496f, -0.154f },
+	{ 0.475f, -0.109f },
+	{ 0.439f, -0.072f },
+	{ 0.407f, -0.069f },
+	{ 0.379f, -0.087f },
+	{ 0.380f, -0.110f },
+	{ 0.394f, -0.162f },
+	{ 0.395f, -0.200f },
+	{ 0.382f, -0.216f },
+	{ 0.359f, -0.215f },
+	{ 0.304f, -0.180f },
+	{ 0.235f, -0.110f },
+	{ 0.155f, -0.086f },
+	{ 0.111f, -0.080f },
+	{ 0.037f, -0.043f },
+	{ 0.001f, -0.010f },
+	{ 0.001f, 0.008f },
+	{ 0.063f, 0.065f },
+	{ 0.231f, 0.129f },
+	{ 0.291f, 0.199f },
+	{ 0.346f, 0.226f },
+	{ 0.363f, 0.225f },
+	{ 0.380f, 0.204f },
+	{ 0.377f, 0.168f },
+	{ 0.351f, 0.130f },
+	{ 0.346f, 0.099f },
+	{ 0.375f, 0.081f },
+	{ 0.396f, 0.081f },
+	{ 0.408f, 0.087f },
+	{ 0.444f, 0.121f },
+	{ 0.464f, 0.153f },
+	{ 0.471f, 0.187f },
+	{ 0.475f, 0.295f },
+	{ 0.530f, 0.335f },
+	{ 0.530f, 0.345f },
+	{ 0.559f, 0.345f },
+	{ 0.560f, 0.335f },
+	{ 0.598f, 0.309f },
+	{ 0.621f, 0.309f },
+	{ 0.662f, 0.319f },
+	{ 0.673f, 0.316f },
+	{ 0.676f, 0.306f },
+	{ 0.713f, 0.307f },
+	{ 0.742f, 0.291f },
+	{ 0.750f, 0.272f },
+	{ 0.748f, 0.249f },
+	{ 0.732f, 0.196f },
+	{ 0.708f, 0.147f },
+	{ 0.686f, 0.118f },
+	{ 0.686f, 0.099f },
+	{ 0.691f, 0.093f },
+	{ 0.729f, 0.092f },
+	{ 0.780f, 0.119f },
+	{ 0.821f, 0.133f },
+	{ 0.873f, 0.123f },
+	{ 0.934f, 0.095f },
+	{ 0.986f, 0.042f },
+	{ 0.977f, 0.038f },
+	{ 0.977f, 0.009f },
+	{ 0.999f, 0.005f }
+};
+
+// A post oak's leaf's veins: from the midrib (at along) out to each lobe's
+// end (along, out), as above
+static const float POST_OAK_VEINS[][3] = {
+	{ 0.30f, 0.39f, 0.22f },
+	{ 0.29f, 0.40f, -0.21f },
+	{ 0.43f, 0.62f, 0.32f },
+	{ 0.40f, 0.62f, -0.33f },
+	{ 0.62f, 0.80f, 0.14f },
+	{ 0.60f, 0.79f, -0.14f },
+};
+
+// How far a point is from a line from (x0, y0) to (x1, y1), and how far
+// along it the nearest point of it is (0 .. 1)
+static float distance_to_segment(float x, float y, float x0, float y0, float x1, float y1, float *along)
+{
+	float dx = x1 - x0;
+	float dy = y1 - y0;
+	float share = clampf(((x - x0) * dx + (y - y0) * dy) / fmaxf(dx * dx + dy * dy, 1e-9f), 0.0f, 1.0f);
+	float ex = x - (x0 + share * dx);
+	float ey = y - (y0 + share * dy);
+
+	*along = share;
+	return sqrtf(ex * ex + ey * ey);
+}
+
+// A lobed leaf (a post oak's): how far inside its rim a point is
+// (negative: outside), at b along its blade and out from its midrib (both
+// of the blade's length; on its right or its left), its widest half_width
+// of that too. Its rim the photograph's, each leaf its own: mirrored or
+// not, a little wider or narrower, its lobes a little moved. Its own
+// random: own. Also: how far from the nearest side vein, and how far along
+// it
+static float lobed_leaf_inside(const oval_leaf_paint_t *paint, float widest, float b, float out, bool right, float half_width, float own,
+	float *vein_distance, float *vein_along)
+{
+	const int corners = (int)(sizeof(POST_OAK_OUTLINE) / sizeof(POST_OAK_OUTLINE[0]));
+	const int veins = (int)(sizeof(POST_OAK_VEINS) / sizeof(POST_OAK_VEINS[0]));
+	// (the outline's widest is 0.35 of its length: as wide as asked)
+	float widen = half_width / 0.35f;
+	float side = right ? 1.0f : -1.0f;
+	float x;
+	float y;
+	float nearest = 1.0f;
+	bool inside = false;
+
+	(void)paint;
+	(void)widest;
+	// (half of them mirrored; its lobes a little moved along, by a wave)
+	if (own < 0.5f)
+	{
+		side = -side;
+	}
+	x = b + 0.025f * sinf(b * 9.0f + own * 40.0f);
+	y = side * out / (widen * (0.92f + 0.16f * hash_unit((int)(own * 1000.0f), right ? 3 : 5)));
+	for (int i = 0, j = corners - 1; i < corners; j = i++)
+	{
+		float xi = POST_OAK_OUTLINE[i][0];
+		float yi = POST_OAK_OUTLINE[i][1];
+		float xj = POST_OAK_OUTLINE[j][0];
+		float yj = POST_OAK_OUTLINE[j][1];
+		float along;
+
+		if ((yi > y) != (yj > y) && x < (xj - xi) * (y - yi) / (yj - yi) + xi)
+		{
+			inside = !inside;
+		}
+		nearest = fminf(nearest, distance_to_segment(x, y, xi, yi, xj, yj, &along));
+	}
+	*vein_distance = 1.0f;
+	*vein_along = 0.0f;
+	for (int i = 0; i < veins; i++)
+	{
+		float along;
+		float distance = distance_to_segment(x, y, POST_OAK_VEINS[i][0], 0.0f, POST_OAK_VEINS[i][1], POST_OAK_VEINS[i][2], &along);
+
+		if (distance < *vein_distance)
+		{
+			*vein_distance = distance;
+			*vein_along = along;
+		}
+	}
+	// (in the blade's lengths again, as wide as it was widened)
+	return (inside ? nearest : -nearest) * fminf(widen, 1.0f);
 }
 
 // An oval leaf from (bx, by) heading at angle (radians, 0 up the picture,
@@ -1690,9 +1870,23 @@ static void draw_oval_leaf_part(canvas_t *canvas, float bx, float by, float angl
 					: mixf(sqrtf(fmaxf(1.0f - (1.0f - e) * (1.0f - e), 0.0f)), powf(sinf(e * PI_F * 0.5f), 1.1f), paint->pointed);
 
 				width = fmaxf(width_seen * round, half_width * 0.07f);
+				// (lobed: the rim where its outline says, not just an egg;
+				// as a width here, so the rest goes on as for any)
+				if (paint->lobes > 0.0f)
+				{
+					float blade_length = length * (1.0f - stalk);
+					float vein_distance;
+					float vein_along;
+					float inside = lobed_leaf_inside(paint, widest, b, fabsf(v) / blade_length, v > 0.0f, width_seen / blade_length,
+						hash_unit((int)(bx * 977.0f), (int)(by * 613.0f)), &vein_distance, &vein_along);
+
+					// (the midrib's thin strip on to the tip lobe, not out past it)
+					width = fmaxf(fabsf(v) + inside * blade_length, half_width * 0.07f * (1.0f - smooth_step(0.8f, 0.9f, b)));
+					round = width / width_seen;
+				}
 				// (past its middle, where the blade has run out: a tiny
 				// point, tapering to nothing; a smooth leaf's red brown)
-				if (b > 0.5f && width_seen * round < half_width * 0.06f)
+				if (paint->lobes <= 0.0f && b > 0.5f && width_seen * round < half_width * 0.06f)
 				{
 					width = half_width * 0.06f * clampf((1.0f - b) / 0.025f, 0.0f, 1.0f);
 					tip_point = 1.0f;
@@ -1716,6 +1910,9 @@ static void draw_oval_leaf_part(canvas_t *canvas, float bx, float by, float angl
 			}
 			across = fabsf(v) / fmaxf(width, 1e-5f);
 			{
+				// (a lobed leaf's: across of its egg, not of its rim, so its
+				// marks don't follow round the lobes' rims)
+				float shape_across = paint->lobes > 0.0f ? clampf(fabsf(v) / fmaxf(width_seen, 1e-5f), 0.0f, 1.0f) : across;
 				// Its own marks, scaled with it: the grain, the side veins
 				// sunk in (darker lines, the fields between them a little
 				// raised, paler), the fine net between those, one half a
@@ -1730,15 +1927,29 @@ static void draw_oval_leaf_part(canvas_t *canvas, float bx, float by, float angl
 				float blotch = fractal_noise(lu * 7.0f + seed * 2.0f, lv * 7.0f, 3);
 				float wobble = (fractal_noise(lu * 9.0f + seed, lv * 9.0f, 2) - 0.5f) * 1.2f;
 				float vein_phase = (lu - fabsf(lv) * 1.6f) * 26.0f + wobble;
-				float vein_line = smooth_step(mixf(0.86f, 0.955f, paint->smooth), mixf(0.98f, 0.985f, paint->smooth), fabsf(sinf(vein_phase)))
+				float lobe_vein = -1.0f;
+
+				// (a lobed leaf's: a vein out along each finger's middle)
+				if (paint->lobes > 0.0f && t >= stalk)
+				{
+					float blade_length = length * (1.0f - stalk);
+					float vein_distance;
+					float vein_along;
+
+					lobed_leaf_inside(paint, widest, (t - stalk) / (1.0f - stalk), fabsf(v) / blade_length, v > 0.0f, width_seen / blade_length,
+						hash_unit((int)(bx * 977.0f), (int)(by * 613.0f)), &vein_distance, &vein_along);
+					lobe_vein = 0.6f * (1.0f - smooth_step(0.003f, 0.008f, vein_distance * (1.0f + vein_along))) * (1.0f - smooth_step(0.75f, 0.95f, vein_along))
+						* smooth_step(0.0f, 0.1f, vein_along);
+				}
+				float vein_line = lobe_vein >= 0.0f ? lobe_vein : smooth_step(mixf(0.86f, 0.955f, paint->smooth), mixf(0.98f, 0.985f, paint->smooth), fabsf(sinf(vein_phase)))
 					* clampf((0.85f - across) / 0.3f, 0.0f, 1.0f);
 				float vein_field = 0.5f + 0.5f * cosf(vein_phase * 2.0f);
 				float net = 1.0f - fabsf(2.0f * fractal_noise(lu * 34.0f + seed, lv * 34.0f, 2) - 1.0f);
 				// (the fine net: veins off the side veins, wandering, joining)
 				float fine = 1.0f - fabsf(2.0f * fractal_noise(lu * 20.0f + seed * 3.0f, lv * 20.0f + wobble * 0.3f, 2) - 1.0f);
-				float net_line = smooth_step(0.945f, 0.985f, fine) * clampf((0.9f - across) / 0.2f, 0.0f, 1.0f) * paint->net;
+				float net_line = smooth_step(0.945f, 0.985f, fine) * clampf((0.9f - shape_across) / 0.2f, 0.0f, 1.0f) * paint->net;
 				float half = v > 0.0f ? half_tone : -half_tone;
-				float inner_rim = clampf(1.0f - fabsf(across - 0.86f) / 0.05f, 0.0f, 1.0f);
+				float inner_rim = paint->lobes > 0.0f ? 0.0f : clampf(1.0f - fabsf(across - 0.86f) / 0.05f, 0.0f, 1.0f);
 
 				for (int k = 0; k < 3; k++)
 				{
@@ -1748,15 +1959,19 @@ static void draw_oval_leaf_part(canvas_t *canvas, float bx, float by, float angl
 					if (t >= stalk)
 					{
 						// (a smooth leaf's midrib a sharp line, thinning to the tip)
-						float rib = mixf(clampf(1.0f - across / 0.06f, 0.0f, 1.0f),
-							1.0f - smooth_step(0.025f, 0.045f, fabsf(v_rib) / half_width / mixf(1.0f, 0.4f, t)), paint->smooth)
+						// (a lobed leaf's thinner)
+						float rib_width = paint->lobes > 0.0f ? 0.5f : 1.0f;
+						float rib = mixf(clampf(1.0f - shape_across / (0.06f * rib_width), 0.0f, 1.0f),
+							1.0f - smooth_step(0.025f * rib_width, 0.045f * rib_width, fabsf(v_rib) / half_width / mixf(1.0f, 0.4f, t)), paint->smooth)
 							* clampf((0.97f - t) / 0.2f, 0.0f, 1.0f);
-						float fold = clampf(1.0f - fabsf(across - 0.12f) / 0.08f, 0.0f, 1.0f) * 0.2f;
+						// (no fold along a lobed leaf's midrib: a dark band each
+						// side of it, too wide on so wide a leaf)
+						float fold = paint->lobes > 0.0f ? 0.0f : clampf(1.0f - fabsf(shape_across - 0.12f) / 0.08f, 0.0f, 1.0f) * 0.2f;
 						// (round across: its middle raised, its sides curving
 						// down to the rolled rim, darker)
 						float round_across = mixf(0.88f, 0.94f, paint->smooth) + mixf(0.22f, 0.1f, paint->smooth) * (1.0f - 0.5f * paint->matte)
-							* sqrtf(fmaxf(1.0f - across * across, 0.0f));
-						float shade = round_across * (1.0f + half * smooth_step(0.05f, 0.5f, across) + (lu - 0.5f) * 0.1f
+							* (paint->lobes > 0.0f ? 0.9f : sqrtf(fmaxf(1.0f - shape_across * shape_across, 0.0f)));
+						float shade = round_across * (1.0f + half * smooth_step(0.05f, 0.5f, shape_across) + (lu - 0.5f) * 0.1f
 							+ (grain - 0.5f) * paint->mottle * 0.5f + (blotch - 0.5f) * paint->mottle * 0.8f
 							- vein_line * 0.06f * (1.0f - paint->veins) + (vein_field - 0.5f) * 0.03f * (1.0f - paint->smooth)
 							- smooth_step(0.93f, 1.0f, net) * (0.04f + 0.08f * paint->veins) * (1.0f - paint->net) - fold);
@@ -1764,7 +1979,7 @@ static void draw_oval_leaf_part(canvas_t *canvas, float bx, float by, float angl
 						// (its waxy sheen: a paler, greyer patch on its paler
 						// half, off the midrib, broken up; its own, not a
 						// light's)
-						float sheen = (v * half_tone > 0.0f ? 1.0f : 0.25f) * smooth_step(0.08f, 0.25f, across) * (1.0f - smooth_step(0.55f, 0.8f, across))
+						float sheen = (v * half_tone > 0.0f ? 1.0f : 0.25f) * smooth_step(0.08f, 0.25f, shape_across) * (1.0f - smooth_step(0.55f, 0.8f, shape_across))
 							* smooth_step(0.2f, 0.4f, lu) * (1.0f - smooth_step(0.75f, 0.95f, lu)) * smooth_step(0.35f, 0.65f, blotch);
 
 						color[k] = base * shade;
@@ -1777,8 +1992,12 @@ static void draw_oval_leaf_part(canvas_t *canvas, float bx, float by, float angl
 						// (a smooth leaf's rim not rolled: no pale line inside
 						// it, just a thin darker edge)
 						color[k] = mixf(color[k], paint->midrib[k] * 1.15f, inner_rim * 0.35f * (1.0f - paint->smooth));
-						color[k] = mixf(color[k], paint->rim[k], smooth_step(mixf(0.92f, 0.96f, paint->smooth), 1.0f, across)
-							* mixf(0.85f, 0.6f, paint->matte));
+						// (a lobed leaf's: a thin dark edge, as thin all round,
+						// not wider out on its lobes)
+						float rim_edge = paint->lobes > 0.0f ? 1.0f - smooth_step(0.0f, half_width * 0.05f, width - fabsf(v))
+							: smooth_step(mixf(0.92f, 0.96f, paint->smooth), 1.0f, across);
+
+						color[k] = mixf(color[k], paint->rim[k], rim_edge * mixf(0.85f, 0.6f, paint->matte));
 						// (the bloom: a little grey over all of it, evened out)
 						color[k] = mixf(color[k], (color[k] + 0.30f) * 0.5f * (0.9f + 0.2f * blotch), paint->matte * 0.18f);
 						{
@@ -2955,6 +3174,95 @@ static void draw_beech_twig(canvas_t *canvas, random_t *random)
 	}
 	beech_shoot(canvas, &wood, random, 0.5f, canvas->tall - 0.03f, random_range(random, -0.1f, 0.1f), 7, canvas->tall - 0.3f, 0.022f, 0.008f, 0.42f,
 		&stem, &leaf, 0);
+	flush_oval_leaves(canvas, &wood);
+	free(wood.pixels);
+}
+
+// --- Oak -------------------------------------------------------------------------------
+
+// An oak's twig (a white oak's leaves): a shoot, not quite straight, a
+// leaf to one side and the next to the other, five each side and one at
+// its tip, all about as big; each leaf deep lobed, the lobes round ended
+// fingers slanting forward, the bays between them narrow; on short stalks
+static void draw_oak_twig(canvas_t *canvas, random_t *random)
+{
+	oval_leaf_paint_t leaf = {
+		.blade = { 0.22f, 0.34f, 0.11f }, .midrib = { 0.46f, 0.52f, 0.26f }, .rim = { 0.16f, 0.26f, 0.08f },
+		.young = { 0.32f, 0.46f, 0.15f }, .under = { 0.48f, 0.54f, 0.36f }, .mottle = 0.25f, .pointed = 0.0f, .veins = 0.5f,
+		.widest = 0.68f, .slender = 1.0f, .smooth = 0.55f, .matte = 0.5f, .stalk = 0.08f, .net = 0.1f, .lobes = 2.5f, .lobe_depth = 0.62f,
+	};
+	paint_t stem = { .dark = { 0.24f, 0.19f, 0.14f }, .light = { 0.48f, 0.40f, 0.32f }, .tip = { 0.42f, 0.34f, 0.24f }, .tip_from = 0.6f,
+		.rough = 0.45f, .bumps = 0.4f };
+	canvas_t wood = *canvas;
+	const int pieces = 8;
+	const int side_leaves = 5;
+	float foot_y = canvas->tall - 0.03f;
+	float shoot_length;
+	// (its bend: a slow S, its own)
+	float bend = random_range(random, 0.04f, 0.07f) * (random_float(random) < 0.5f ? -1.0f : 1.0f);
+	float bend_phase = random_range(random, 0.0f, 1.0f);
+	float leaf_size = random_range(random, 0.42f, 0.45f);
+	float first_side = random_float(random) < 0.5f ? -1.0f : 1.0f;
+
+	// (room left above for the leaf at its tip, whole)
+	shoot_length = foot_y - leaf_size - 0.02f;
+
+	wood.pixels = calloc((size_t)canvas->width * (size_t)canvas->height * 4, sizeof(float));
+	if (wood.pixels == NULL)
+	{
+		return;
+	}
+	// The shoot: pieces of a smooth curve
+	for (int i = 0; i < pieces; i++)
+	{
+		float s0 = (float)i / (float)pieces;
+		float s1 = (float)(i + 1) / (float)pieces;
+		float sm = (s0 + s1) * 0.5f;
+		float x0 = 0.5f + bend * sinf(PI_F * (1.4f * s0 + bend_phase));
+		float x1 = 0.5f + bend * sinf(PI_F * (1.4f * s1 + bend_phase));
+		float xm = 0.5f + bend * sinf(PI_F * (1.4f * sm + bend_phase));
+
+		draw_curve(&wood, x0, foot_y - s0 * shoot_length, 2.0f * xm - 0.5f * (x0 + x1), foot_y - sm * shoot_length, x1, foot_y - s1 * shoot_length,
+			mixf(0.022f, 0.008f, s0), mixf(0.022f, 0.008f, s1), &stem);
+	}
+	// The leaves: five each side by turns, from a quarter way up, and one
+	// at the tip
+	for (int i = 0; i <= side_leaves * 2; i++)
+	{
+		bool tip = i == side_leaves * 2;
+		float along = tip ? 1.0f : mixf(0.1f, 0.88f, (float)i / (float)(side_leaves * 2 - 1)) + random_range(random, -0.02f, 0.02f);
+		float x = 0.5f + bend * sinf(PI_F * (1.4f * along + bend_phase));
+		float y = foot_y - along * shoot_length;
+		// (the shoot's way there)
+		float slope = bend * PI_F * 1.4f * cosf(PI_F * (1.4f * along + bend_phase)) / shoot_length;
+		float heading = atanf(slope);
+		float side = (i % 2 == 0 ? first_side : -first_side);
+		// (out to the side and forward; the upper ones more forward)
+		float angle = tip ? heading + random_range(random, -0.1f, 0.1f) : heading + side * (random_range(random, 0.95f, 1.15f) - 0.3f * along);
+		float size = leaf_size * random_range(random, 0.92f, 1.06f) * (tip ? 0.95f : 1.0f);
+
+		// (kept on the picture)
+		if (!tip)
+		{
+			float reach_x = x + sinf(angle) * size;
+
+			if (reach_x < 0.04f || reach_x > 0.96f)
+			{
+				float room = (reach_x < 0.04f ? x - 0.04f : 0.96f - x) / size;
+
+				angle = heading + side * asinf(clampf(room, 0.2f, 1.0f));
+			}
+		}
+		queue_oval_leaf(canvas, x, y, angle, size, size * random_range(random, 0.33f, 0.36f), random_range(random, -0.1f, 0.1f),
+			random_range(random, 0.75f, 1.0f), 0.0f, random_range(random, 0.9f, 1.05f), random_float(random) < 0.08f ? 1.0f : 0.0f, &leaf, 0.0f);
+	}
+	// (round buds at the tip, round the last leaf's stalk)
+	for (int i = 0; i < 3; i++)
+	{
+		float x = 0.5f + bend * sinf(PI_F * (1.4f + bend_phase));
+
+		draw_bud(&wood, x, foot_y - shoot_length, random_range(random, -0.6f, 0.6f), random_range(random, 0.03f, 0.04f), random_range(random, 0.85f, 1.05f));
+	}
 	flush_oval_leaves(canvas, &wood);
 	free(wood.pixels);
 }
@@ -10875,7 +11183,7 @@ int main(int argument_count, char **arguments)
 	}
 	if (kind == NULL || path == NULL || width < 16 || width > 4096)
 	{
-		fprintf(stderr, "Usage: potop_twig [--width W] [--seed N] pine|pine_brush|pine_rosette|pine_needles|spruce|juniper|juniper_spread|juniper_awl|bald_cypress|thuja|cranberry|cranberry_leaves|blueberry_leaves|berry_skin|blueberry_skin|fern|fern_lobed|corn_leaf|corn_cob|corn_ear|corn_tassel|tomato_leaf|tomato_skin|tomato_skin_orange|tomato_skin_green|cabbage_leaf|cabbage_heart|cotton_leaf|cotton_leaf_old|cotton_lint|cotton_bur|cotton_boll_green|stump_end|stump_end_rotten|wood_rotten|rudbeckia_head|rudbeckia_under|rudbeckia_leaf|yarrow_head|yarrow_under|yarrow_leaf|valerian_head|valerian_under|valerian_leaf|henbane_flower|henbane_under|henbane_leaf|belladonna_flower|belladonna_under|belladonna_leaf|belladonna_berry|mullein_flower|mullein_under|mullein_leaf|cattail_leaf|cattail_spike|cattail_male|water_lily_flower|water_lily_under|water_lily_pad|lotus_flower|lotus_under|lotus_leaf|reed_leaf|reed_plume|horsetail_branch|yellow_flag_flower|yellow_flag_under|yellow_flag_leaf|sedge_leaf|sedge_spikes|echinacea_head|echinacea_under|poppy_flower|poppy_under|poppy_leaf|cornflower_head|cornflower_under|cornflower_leaf|nettle_leaf|nettle_flowers|plantain_leaf|plantain_spike|daisy_head|daisy_under|chicory_head|chicory_under|campanula_flower|campanula_under|celandine_flower|celandine_under|celandine_leaf|clover_leaf|clover_white|clover_red|burdock_head|burdock_under|burdock_leaf|thistle_head|thistle_under|thistle_leaf|cactus_spines|barrel_spines|cholla_spines|beech|creosote|creosote_leaf|creosote_bloom|sagebrush_leaf|sagebrush_bloom|bunchgrass_leaf|bunchgrass_head|agave_leaf|agave_flowers|yucca_leaf|yucca_flowers|ocotillo_leaves|ocotillo_flowers|date_palm_frond|date_palm_frond_dead|date_palm_frond_yellow|date_cluster|cactus_fruit|opuntia_cactus_flower|opuntia_cactus_under|saguaro_cactus_flower|saguaro_cactus_under|barrel_cactus_flower|barrel_cactus_under|hedgehog_cactus_flower|hedgehog_cactus_under OUT.png\n");
+		fprintf(stderr, "Usage: potop_twig [--width W] [--seed N] pine|pine_brush|pine_rosette|pine_needles|spruce|juniper|juniper_spread|juniper_awl|bald_cypress|thuja|cranberry|cranberry_leaves|blueberry_leaves|berry_skin|blueberry_skin|fern|fern_lobed|corn_leaf|corn_cob|corn_ear|corn_tassel|tomato_leaf|tomato_skin|tomato_skin_orange|tomato_skin_green|cabbage_leaf|cabbage_heart|cotton_leaf|cotton_leaf_old|cotton_lint|cotton_bur|cotton_boll_green|stump_end|stump_end_rotten|wood_rotten|rudbeckia_head|rudbeckia_under|rudbeckia_leaf|yarrow_head|yarrow_under|yarrow_leaf|valerian_head|valerian_under|valerian_leaf|henbane_flower|henbane_under|henbane_leaf|belladonna_flower|belladonna_under|belladonna_leaf|belladonna_berry|mullein_flower|mullein_under|mullein_leaf|cattail_leaf|cattail_spike|cattail_male|water_lily_flower|water_lily_under|water_lily_pad|lotus_flower|lotus_under|lotus_leaf|reed_leaf|reed_plume|horsetail_branch|yellow_flag_flower|yellow_flag_under|yellow_flag_leaf|sedge_leaf|sedge_spikes|echinacea_head|echinacea_under|poppy_flower|poppy_under|poppy_leaf|cornflower_head|cornflower_under|cornflower_leaf|nettle_leaf|nettle_flowers|plantain_leaf|plantain_spike|daisy_head|daisy_under|chicory_head|chicory_under|campanula_flower|campanula_under|celandine_flower|celandine_under|celandine_leaf|clover_leaf|clover_white|clover_red|burdock_head|burdock_under|burdock_leaf|thistle_head|thistle_under|thistle_leaf|cactus_spines|barrel_spines|cholla_spines|beech|oak|creosote|creosote_leaf|creosote_bloom|sagebrush_leaf|sagebrush_bloom|bunchgrass_leaf|bunchgrass_head|agave_leaf|agave_flowers|yucca_leaf|yucca_flowers|ocotillo_leaves|ocotillo_flowers|date_palm_frond|date_palm_frond_dead|date_palm_frond_yellow|date_cluster|cactus_fruit|opuntia_cactus_flower|opuntia_cactus_under|saguaro_cactus_flower|saguaro_cactus_under|barrel_cactus_flower|barrel_cactus_under|hedgehog_cactus_flower|hedgehog_cactus_under OUT.png\n");
 		return 1;
 	}
 	// (as tall as the kind's twig is: the pine's branch tip square,
@@ -11030,6 +11338,10 @@ int main(int argument_count, char **arguments)
 	{
 		draw_beech_twig(&canvas, &random);
 	}
+	else if (strcmp(kind, "oak") == 0)
+	{
+		draw_oak_twig(&canvas, &random);
+	}
 	else if (strcmp(kind, "creosote") == 0)
 	{
 		draw_creosote(&canvas, &random);
@@ -11150,7 +11462,7 @@ int main(int argument_count, char **arguments)
 	}
 	else
 	{
-		fprintf(stderr, "potop_twig: no kind '%s' (pine, pine_brush, pine_rosette, pine_needles, spruce, juniper, juniper_spread, juniper_awl, bald_cypress, thuja, cranberry, cranberry_leaves, blueberry_leaves, berry_skin, blueberry_skin, fern, fern_lobed, corn_leaf, corn_cob, corn_ear, corn_tassel, tomato_leaf, tomato_skin, tomato_skin_orange, tomato_skin_green, cabbage_leaf, cabbage_heart, cotton_leaf, cotton_leaf_old, cotton_lint, cotton_bur, cotton_boll_green, stump_end, stump_end_rotten, wood_rotten, rudbeckia_head, rudbeckia_under, rudbeckia_leaf, yarrow_head, yarrow_under, yarrow_leaf, valerian_head, valerian_under, valerian_leaf, henbane_flower, henbane_under, henbane_leaf, belladonna_flower, belladonna_under, belladonna_leaf, belladonna_berry, mullein_flower, mullein_under, mullein_leaf, cattail_leaf, cattail_spike, cattail_male, water_lily_flower, water_lily_under, water_lily_pad, lotus_flower, lotus_under, lotus_leaf, reed_leaf, reed_plume, horsetail_branch, yellow_flag_flower, yellow_flag_under, yellow_flag_leaf, sedge_leaf, sedge_spikes, echinacea_head, echinacea_under, poppy_flower, poppy_under, poppy_leaf, cornflower_head, cornflower_under, cornflower_leaf, nettle_leaf, nettle_flowers, plantain_leaf, plantain_spike, daisy_head, daisy_under, chicory_head, chicory_under, campanula_flower, campanula_under, celandine_flower, celandine_under, celandine_leaf, clover_leaf, clover_white, clover_red, burdock_head, burdock_under, burdock_leaf, thistle_head, thistle_under, thistle_leaf, cactus_spines, barrel_spines, cholla_spines, beech, creosote, creosote_leaf, creosote_bloom, sagebrush_leaf, sagebrush_bloom, bunchgrass_leaf, bunchgrass_head, agave_leaf, agave_flowers, yucca_leaf, yucca_flowers, ocotillo_leaves, ocotillo_flowers, date_palm_frond, date_palm_frond_dead, date_palm_frond_yellow, date_cluster, cactus_fruit, opuntia_cactus_flower, opuntia_cactus_under, saguaro_cactus_flower, saguaro_cactus_under, barrel_cactus_flower, barrel_cactus_under, hedgehog_cactus_flower, hedgehog_cactus_under)\n", kind);
+		fprintf(stderr, "potop_twig: no kind '%s' (pine, pine_brush, pine_rosette, pine_needles, spruce, juniper, juniper_spread, juniper_awl, bald_cypress, thuja, cranberry, cranberry_leaves, blueberry_leaves, berry_skin, blueberry_skin, fern, fern_lobed, corn_leaf, corn_cob, corn_ear, corn_tassel, tomato_leaf, tomato_skin, tomato_skin_orange, tomato_skin_green, cabbage_leaf, cabbage_heart, cotton_leaf, cotton_leaf_old, cotton_lint, cotton_bur, cotton_boll_green, stump_end, stump_end_rotten, wood_rotten, rudbeckia_head, rudbeckia_under, rudbeckia_leaf, yarrow_head, yarrow_under, yarrow_leaf, valerian_head, valerian_under, valerian_leaf, henbane_flower, henbane_under, henbane_leaf, belladonna_flower, belladonna_under, belladonna_leaf, belladonna_berry, mullein_flower, mullein_under, mullein_leaf, cattail_leaf, cattail_spike, cattail_male, water_lily_flower, water_lily_under, water_lily_pad, lotus_flower, lotus_under, lotus_leaf, reed_leaf, reed_plume, horsetail_branch, yellow_flag_flower, yellow_flag_under, yellow_flag_leaf, sedge_leaf, sedge_spikes, echinacea_head, echinacea_under, poppy_flower, poppy_under, poppy_leaf, cornflower_head, cornflower_under, cornflower_leaf, nettle_leaf, nettle_flowers, plantain_leaf, plantain_spike, daisy_head, daisy_under, chicory_head, chicory_under, campanula_flower, campanula_under, celandine_flower, celandine_under, celandine_leaf, clover_leaf, clover_white, clover_red, burdock_head, burdock_under, burdock_leaf, thistle_head, thistle_under, thistle_leaf, cactus_spines, barrel_spines, cholla_spines, beech, oak, creosote, creosote_leaf, creosote_bloom, sagebrush_leaf, sagebrush_bloom, bunchgrass_leaf, bunchgrass_head, agave_leaf, agave_flowers, yucca_leaf, yucca_flowers, ocotillo_leaves, ocotillo_flowers, date_palm_frond, date_palm_frond_dead, date_palm_frond_yellow, date_cluster, cactus_fruit, opuntia_cactus_flower, opuntia_cactus_under, saguaro_cactus_flower, saguaro_cactus_under, barrel_cactus_flower, barrel_cactus_under, hedgehog_cactus_flower, hedgehog_cactus_under)\n", kind);
 		free(canvas.pixels);
 		return 1;
 	}

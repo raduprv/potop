@@ -1,0 +1,15 @@
+kind = oak
+seed = 1
+height = 12
+output = data/objects/oak.pobj
+bark = data/textures/bark_oak.png | data/textures/bark_oak_normal.png | data/textures/bark_oak_arm.png
+bark_meters = 1.2
+twig = plant_plans/twigs/oak_1.png
+twig = plant_plans/twigs/oak_2.png
+twig = plant_plans/twigs/oak_3.png
+twig_scale = 1.8
+twig_share = 1
+leader_children = 0.4
+crown_start = 0.25
+branch_length = 1.3, 1.1, 1
+trunk_thickness = 0.04
