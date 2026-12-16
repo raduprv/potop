@@ -227,26 +227,23 @@ float henyey_greenstein(float cosine, float g)
 }
 
 // The cloud between a point and the sun (optical depth: extinction times
-// meters). The steps grow away from the point, each read at a jittered
-// place of its own length (light_jitter, the march's own), so the few of
-// them do not leave bands of shade; over the frames the jitter averages
-// out. (All read at their ends, shifted together by less than the first:
-// the far ones, hundreds of meters long, stood still, and with a low sun
-// another cloud's shade came in upright bands)
+// meters). The steps grow away from the point and start at a jittered
+// place (light_jitter, the march's own), so the few of them do not leave
+// bands of shade; over the frames the jitter averages out. (Each step
+// jittered over its own length, the far ones over hundreds of meters, was
+// tried: more than the dome's blend averages out, a grain that stayed)
 float depth_towards_sun(vec3 point)
 {
 	float total = 0.0;
 	// The first steps short (a cloud's lumps shade each other), each twice
 	// the last
 	float step_length = clamp(thickness * 0.012, 8.0, 40.0);
-	float reached = 0.0;
+	vec3 position = point + sun_direction * step_length * (light_jitter - 0.5);
 
 	for (int i = 0; i < 6; i++)
 	{
-		float within = fract(light_jitter + float(i) * 0.6180339887);
-
-		total += cloud_density(point + sun_direction * (reached + step_length * within), false, LIGHT_EDGE_METERS) * step_length;
-		reached += step_length;
+		position += sun_direction * step_length;
+		total += cloud_density(position, false, LIGHT_EDGE_METERS) * step_length;
 		step_length *= 2.0;
 	}
 	return total * density;
