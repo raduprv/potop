@@ -6672,11 +6672,11 @@ static bark_point_t beech_bark_sample(float meters, uint32_t seed, float x, floa
 	float dark = 0.0f;
 	float light = 0.0f;
 	float relief = 0.0f;
-	const float gray[3] = { 0.55f, 0.54f, 0.52f };
-	const float green_color[3] = { 0.60f, 0.66f, 0.52f };
-	const float lichen_pale[3] = { 0.72f, 0.73f, 0.68f };
-	const float lichen_greenish[3] = { 0.66f, 0.69f, 0.60f };
-	const float lichen_fruit[3] = { 0.30f, 0.28f, 0.24f };
+	const float gray[3] = { 0.42f, 0.42f, 0.41f };
+	const float green_color[3] = { 0.47f, 0.52f, 0.41f };
+	const float lichen_pale[3] = { 0.57f, 0.58f, 0.54f };
+	const float lichen_greenish[3] = { 0.52f, 0.55f, 0.47f };
+	const float lichen_fruit[3] = { 0.24f, 0.22f, 0.19f };
 
 	{
 		int cells = (int)fmaxf(roundf(meters / 0.035f), 8.0f);

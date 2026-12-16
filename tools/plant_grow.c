@@ -2348,6 +2348,8 @@ typedef struct
 	float twig_size;                    // trees with twigs: every twig this long, meters (0: as long as the branch it stands for)
 	float twig_floor;                   // ... but never shorter than this (the finest branches' length, the tree's middling one's)
 	float branch_flat;                  // trees: branches out of lying ones only to their sides, level (0: all round them; 1: flat)
+	float leader_children;              // trees: the leading branch, and those out of it: this share of the branches others have (1: as many)
+	float children_share;               // ... the share of the one growing now (1 but on the leader)
 	float twig_gap;                     // trees with twigs: no bare stretch longer than this on a branch (meters; 0: any)
 	float fruit_bunch;                  // 0: a cluster's stalks from one point, fanned; above: packed on a short hanging stalk
 	float fruit_tip;                    // 0: fruit anywhere on a finest branch's outer part; 1: at its tip
@@ -4926,6 +4928,12 @@ static void grow(plant_t *plant, int level, vec3 start, vec3 direction, float le
 	float reach = level > 0 && level <= MAX_LEVELS ? kind->reach[level - 1] : 0.0f;
 	branch_shape_t shape;
 	int count = finest ? 0 : (level == 0 ? (int)((float)kind->children[0] * plant->trunk_children + 0.5f) : kind->children[level]);
+
+	// (on the leader, and out of it: fewer, at least one)
+	if (level > 0 && !finest && plant->children_share < 1.0f && count > 0)
+	{
+		count = (int)fmaxf(roundf((float)count * plant->children_share), 1.0f);
+	}
 	float child_t[MAX_KINKS];
 	float child_azimuth[MAX_KINKS];
 	vec3 child_axis[MAX_KINKS];
@@ -5152,7 +5160,9 @@ static void grow(plant_t *plant, int level, vec3 start, vec3 direction, float le
 
 		// (its collared foot a little down in the trunk, bent a little)
 		way = normalized(add(way, scale(random_direction(), 0.25f)));
+		plant->children_share = plant->leader_children;
 		grow(plant, 1, sub(end, scale(way, end_radius * 1.5f)), way, leader_length, end_radius * 0.9f, NULL);
+		plant->children_share = 1.0f;
 	}
 }
 
@@ -12001,6 +12011,7 @@ void plant_recipe_defaults(plant_recipe_t *recipe)
 	recipe->snow_sag = -1.0f;
 	recipe->sway = -1.0f;
 	recipe->flutter = -1.0f;
+	recipe->leader_children = 1.0f;
 	recipe->stiffness = -1.0f;
 }
 
@@ -12222,6 +12233,7 @@ bool plant_recipe_load(plant_recipe_t *recipe, const char *path)
 		else if (strcmp(key, "twig_share") == 0) { recipe->twig_share = strtof(value, NULL); }
 		else if (strcmp(key, "twig_gap") == 0) { recipe->twig_gap = strtof(value, NULL); }
 		else if (strcmp(key, "branch_flat") == 0) { recipe->branch_flat = strtof(value, NULL); }
+		else if (strcmp(key, "leader_children") == 0) { recipe->leader_children = strtof(value, NULL); }
 		else if (strcmp(key, "twig_size") == 0) { recipe->twig_size = strtof(value, NULL); }
 		else if (strcmp(key, "twig_density") == 0) { recipe->twig_density = strtof(value, NULL); }
 		else if (strcmp(key, "twig_arch") == 0) { recipe->twig_arch = strtof(value, NULL); }
@@ -12452,6 +12464,10 @@ bool plant_recipe_save(const plant_recipe_t *recipe, const char *path)
 	if (recipe->branch_flat > 0.0f)
 	{
 		fprintf(file, "branch_flat = %g\n", (double)recipe->branch_flat);
+	}
+	if (recipe->leader_children != 1.0f)
+	{
+		fprintf(file, "leader_children = %g\n", (double)recipe->leader_children);
 	}
 	if (recipe->twig_size > 0.0f)
 	{
@@ -12990,6 +13006,8 @@ bool plant_grow(const plant_recipe_t *recipe, const plant_atlas_t *atlas, plant_
 	plant.twig_density = recipe->twig_density > 0.0f ? fminf(recipe->twig_density, 200.0f) : 0.0f;
 	plant.twig_size = recipe->twig_size > 0.0f ? fminf(fmaxf(recipe->twig_size, 0.01f), 5.0f) : 0.0f;
 	plant.branch_flat = fminf(fmaxf(recipe->branch_flat, 0.0f), 1.0f);
+	plant.leader_children = fminf(fmaxf(recipe->leader_children, 0.0f), 1.0f);
+	plant.children_share = 1.0f;
 	plant.twig_gap = recipe->twig_gap > 0.0f ? fmaxf(recipe->twig_gap, 0.02f) : 0.0f;
 	plant.loose_leaves = fminf(fmaxf(recipe->loose_leaves, 0.0f), 100.0f);
 	plant.fruit_shape = recipe->fruit_shape >= PLANT_FRUIT_SPHERE && recipe->fruit_shape <= PLANT_FRUIT_ROD ? recipe->fruit_shape

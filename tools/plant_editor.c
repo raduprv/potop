@@ -1329,6 +1329,7 @@ static void panel(editor_t *editor)
 			nk_property_float(context, "Twigs per meter (0: the kind's)", 0.0f, &recipe->twig_density, 200.0f, 0.5f, 0.1f);
 			nk_property_float(context, "Longest bare stretch (m; 0: any)", 0.0f, &recipe->twig_gap, 2.0f, 0.01f, 0.005f);
 			nk_property_float(context, "Branches flat (off lying ones)", 0.0f, &recipe->branch_flat, 1.0f, 0.05f, 0.01f);
+			nk_property_float(context, "Leader's branches (share)", 0.0f, &recipe->leader_children, 1.0f, 0.05f, 0.01f);
 			{
 				// (one card each, arched, instead of two crossed)
 				nk_bool curved = recipe->curved_twigs ? nk_true : nk_false;
