@@ -7031,6 +7031,17 @@ static bark_point_t cactus_pad_sample(float meters, uint32_t seed, float x, floa
 
 typedef bark_point_t (*bark_sampler_t)(float meters, uint32_t seed, float x, float y);
 
+// A picture's colors all lighter (or darker) by factor
+static void scale_colors(field_t *field, float factor)
+{
+	size_t count = (size_t)field->size * (size_t)field->size * 3;
+
+	for (size_t i = 0; i < count; i++)
+	{
+		field->color[i] = fminf(field->color[i] * factor, 1.0f);
+	}
+}
+
 // A bark's picture from its sampler: four samples a pixel, then its
 // hollows shaded, sharpened
 static bool make_bark_sampled(const texture_settings_t *settings, field_t *field, bark_sampler_t sample, float hollow_meters, float hollow_strength)
@@ -8190,7 +8201,8 @@ int main(int argument_count, char **arguments)
 			{ "bark_pine", 1.0f, { 0.45f, 0.37f, 0.36f } },
 			{ "bark_thuja", 0.6f, { 0.54f, 0.43f, 0.35f } },
 			{ "bark_dead", 1.0f, { 0.40f, 0.30f, 0.21f } },
-			{ "bark_oak", 1.0f, { 0.40f, 0.36f, 0.31f } },
+			{ "bark_oak", 1.0f, { 0.56f, 0.50f, 0.44f } },
+			{ "bark_chestnut", 1.0f, { 0.40f, 0.36f, 0.31f } },
 			{ "bark_maple", 1.0f, { 0.58f, 0.55f, 0.50f } },
 			{ "bark_shrub", 0.3f, { 0.46f, 0.44f, 0.41f } },
 			{ "bark_date_palm", 1.0f, { 0.42f, 0.36f, 0.28f } },
@@ -8219,7 +8231,7 @@ int main(int argument_count, char **arguments)
 		}
 		if (!known)
 		{
-			fprintf(stderr, "potop_texture: no kind '%s' (sand, clay, red_earth, mud, grass, rock, canyon, granite, stone, dirt, relief, wet_sand, wet_dirt, needles, leaves, trampled, petals, snow, drystone, coursed, weatherboard, timber, planks, old_timber, batten, smithy, terracotta, slate, bark_cypress, bark_pine, bark_thuja, bark_dead, bark_oak, bark_maple, bark_shrub, bark_date_palm, bark_beech, deadwood, rotten_wood, cactus_ribbed, cactus_pad)\n", kind);
+			fprintf(stderr, "potop_texture: no kind '%s' (sand, clay, red_earth, mud, grass, rock, canyon, granite, stone, dirt, relief, wet_sand, wet_dirt, needles, leaves, trampled, petals, snow, drystone, coursed, weatherboard, timber, planks, old_timber, batten, smithy, terracotta, slate, bark_cypress, bark_pine, bark_thuja, bark_dead, bark_oak, bark_chestnut, bark_maple, bark_shrub, bark_date_palm, bark_beech, deadwood, rotten_wood, cactus_ribbed, cactus_pad)\n", kind);
 			return 1;
 		}
 	}
@@ -8368,6 +8380,16 @@ int main(int argument_count, char **arguments)
 		ok = make_bark_dead(&settings, &field);
 	}
 	else if (strcmp(kind, "bark_oak") == 0)
+	{
+		// (an oak's a little lighter than a horse chestnut's, the same
+		// ridges)
+		ok = make_bark_sampled(&settings, &field, oak_bark_sample, 0.008f, 0.3f);
+		if (ok)
+		{
+			scale_colors(&field, 1.45f);
+		}
+	}
+	else if (strcmp(kind, "bark_chestnut") == 0)
 	{
 		ok = make_bark_sampled(&settings, &field, oak_bark_sample, 0.008f, 0.3f);
 	}

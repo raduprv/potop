@@ -40,6 +40,10 @@ done
 for seed in 1 2; do
 	tools/potop_twig --width 256 --seed $seed blueberry_skin plant_plans/twigs/blueberry_skin_$seed.png
 done
+# A horse chestnut's twigs (leaves in pairs, hands of toothed leaflets)
+for seed in 1 2 3; do
+	tools/potop_twig --width 256 --seed $seed chestnut plant_plans/twigs/chestnut_$seed.png
+done
 # An oak's twigs (lobed leaves crowded at the years' ends, acorns)
 for seed in 1 2 3; do
 	tools/potop_twig --width 256 --seed $seed oak plant_plans/twigs/oak_$seed.png
