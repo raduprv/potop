@@ -6540,158 +6540,232 @@ static float unit_stretched(float u, float v, int across, int down, int octaves,
 	return clamp_unit(0.5f + 0.5f * stretched_noise(u, v, across, down, octaves, seed));
 }
 
-// A beech's bark (Fagus sylvatica): smooth and thin, silver gray, an
-// elephant's skin, but never plain: its gray warmer and cooler in broad
-// patches, finer mottling over that, a fine grain under it all; faint dark
-// streaks down it where the rain ran; short dark lenticels across it,
-// scattered; fine wrinkles across it in bands. Green gray algae in blotches;
-// lichen crusts: small roundish patches, paler, some greener, a thin dark
-// line round each, some written over with the script lichen's black
-// squiggles. Rarely an "eye", where a branch fell off long ago: a dark
-// wrinkled oval, its two short arms out and drooping, thinning out, their
-// edges broken
+// A beech's bark (Fagus sylvatica, F. grandifolia): smooth and thin, an even
+// gray, close to neutral, but finely speckled all over (paler and darker
+// grains, a millimeter or two: as sandpaper); faintly grained up it. What
+// marks it are the folds across it: long shallow ridges round the trunk,
+// gently bowed, a few to tens of centimeters long, some in twos and threes
+// close together, each a pale lip over a dark crease; now and then one
+// closed into a long ellipse (the "eye" round an old branch); short dark
+// slits across it; small dark knobs. A few pale green flecks of algae and
+// lichen
+
+// One feature's mark at (dx, dy) meters from its middle (dy down the
+// picture): its darkness out, its lightness (the lit lip) out, its relief
+// (meters) back
+static float beech_feature(uint32_t kind_hash, uint32_t seed, int cell_x, int cell_y, float dx, float dy, float *dark_out, float *light_out)
+{
+	float kind = hash_unit(cell_x, cell_y, kind_hash);
+	float size = hash_unit(cell_x, cell_y, seed + 31u);
+	float shape = hash_unit(cell_x, cell_y, seed + 32u) - 0.5f;
+	float height = 0.0f;
+
+	*dark_out = 0.0f;
+	*light_out = 0.0f;
+	if (kind < 0.36f)
+	{
+		// A fold: lines across, bowed, tapering out at their ends
+		float half_length = 0.06f + 0.24f * size * size;
+		float along = dx / half_length;
+		int lines = 1 + (int)(hash_unit(cell_x, cell_y, seed + 33u) * 2.99f);
+		float spacing = 0.006f + 0.004f * hash_unit(cell_x, cell_y, seed + 34u);
+
+		if (fabsf(along) >= 1.0f)
+		{
+			return 0.0f;
+		}
+		for (int k = 0; k < lines; k++)
+		{
+			float curve = shape * 0.035f * along * along + 0.004f * sinf(along * 3.0f + (float)k);
+			float across = dy - curve - (float)k * spacing;
+			// (uneven: wider and narrower along it, broken here and there)
+			float wobble = 0.5f + 0.5f * sinf(dx * 90.0f + (float)k * 2.1f + shape * 7.0f) * sinf(dx * 37.0f + size * 5.0f);
+			float taper = (1.0f - along * along) * smooth_step(0.15f, 0.45f, wobble + 0.25f);
+			float width = 0.0022f * (0.4f + 0.6f * taper) * (0.7f + 0.6f * wobble);
+			// (above the crease, the lip catches the light; in it, dark)
+			float crease = (1.0f - smooth_step(0.0f, width, fabsf(across - width * 0.6f))) * taper;
+			// (the lip a soft swell over it, a centimeter or so)
+			float lip = (1.0f - smooth_step(0.0f, width * 3.5f, fabsf(across + width * 2.2f))) * taper;
+			float shadow = (1.0f - smooth_step(0.0f, width * 3.0f, fabsf(across - width * 3.0f))) * taper;
+
+			*dark_out = fmaxf(*dark_out, shadow * 0.25f);
+
+			*dark_out = fmaxf(*dark_out, crease * (k == 0 ? 1.0f : 0.75f));
+			*light_out = fmaxf(*light_out, lip * 0.6f);
+			height += 0.0008f * lip - 0.0008f * crease;
+		}
+		return height;
+	}
+	if (kind < 0.4f)
+	{
+		// An eye: a long ellipse, its lower rim a crease, its upper a lip;
+		// a dark scar in the middle of some
+		float radius_x = 0.08f + 0.12f * size;
+		float radius_y = radius_x * (0.1f + 0.08f * hash_unit(cell_x, cell_y, seed + 35u));
+		float ring = sqrtf((dx / radius_x) * (dx / radius_x) + (dy / radius_y) * (dy / radius_y));
+		float distance = (ring - 1.0f) * radius_y;
+		float width = 0.0025f;
+		float lower = dy > 0.0f ? 1.0f : 0.35f;
+
+		*dark_out = (1.0f - smooth_step(0.0f, width, fabsf(distance))) * lower;
+		*light_out = (1.0f - smooth_step(0.0f, width * 1.4f, fabsf(distance + width))) * (1.0f - lower) * 0.8f;
+		if (shape > 0.1f)
+		{
+			float scar = 1.0f - smooth_step(0.6f, 1.0f, sqrtf(dx * dx / (0.012f * 0.012f) + dy * dy / (0.006f * 0.006f)));
+
+			*dark_out = fmaxf(*dark_out, scar * 0.8f);
+		}
+		return 0.0006f * *light_out - 0.0006f * *dark_out;
+	}
+	if (kind < 0.6f)
+	{
+		// A slit: short, dark, across, a pale lip over it
+		float half_length = 0.012f + 0.03f * size;
+		float thick = 0.0015f + 0.0025f * hash_unit(cell_x, cell_y, seed + 36u);
+		float along = dx / half_length;
+		float taper = fabsf(along) < 1.0f ? sqrtf(1.0f - along * along) : 0.0f;
+
+		*dark_out = (1.0f - smooth_step(thick * taper * 0.6f, thick * taper + 0.0005f, fabsf(dy))) * (taper > 0.0f ? 1.0f : 0.0f);
+		*light_out = (1.0f - smooth_step(0.0f, 0.002f, fabsf(dy + thick + 0.0015f))) * taper * 0.6f;
+		return -0.001f * *dark_out + 0.0004f * *light_out;
+	}
+	if (kind < 0.68f)
+	{
+		// A knob: a small dark swelling, lit above
+		float knob = sqrtf(dx * dx / (0.01f * 0.01f) + dy * dy / (0.007f * 0.007f)) / (0.7f + 0.6f * size);
+
+		*dark_out = (1.0f - smooth_step(0.6f, 1.0f, knob)) * 0.85f;
+		*light_out = (1.0f - smooth_step(0.0f, 0.4f, fabsf(knob - 1.0f))) * (dy < 0.0f ? 0.6f : 0.0f);
+		return 0.0015f * (1.0f - smooth_step(0.0f, 1.0f, knob));
+	}
+	return 0.0f;
+}
+
 static bark_point_t beech_bark_sample(float meters, uint32_t seed, float x, float y)
 {
 	float u = x / meters;
 	float v = y / meters;
 	bark_point_t point;
-	// The gray's variation: broad, middling, fine
-	float broad = unit_fractal(u, v, (int)fmaxf(roundf(meters / 0.3f), 2.0f), 4, 0.5f, seed + 1u);
-	float middling = unit_fractal(u, v, (int)fmaxf(roundf(meters / 0.05f), 4.0f), 3, 0.55f, seed + 2u);
-	float grain = unit_fractal(u, v, (int)fmaxf(roundf(meters / 0.002f), 32.0f), 2, 0.6f, seed + 3u);
-	float hue = unit_fractal(u, v, (int)fmaxf(roundf(meters / 0.2f), 2.0f), 3, 0.5f, seed + 4u);
-	float streak = unit_stretched(u, v, (int)fmaxf(roundf(meters / 0.015f), 8.0f), (int)fmaxf(roundf(meters / 0.3f), 2.0f), 3, seed + 5u);
-	float run = smooth_step(0.68f, 0.82f, streak);
-	// Lenticels: short dashes across it
-	float lenticel = smooth_step(0.84f, 0.9f, unit_stretched(u, v, (int)fmaxf(roundf(meters / 0.01f), 8.0f), (int)fmaxf(roundf(meters / 0.0012f), 32.0f),
-		1, seed + 6u));
-	// Wrinkles: fine ridges across, in bands
-	float band = smooth_step(0.62f, 0.72f, unit_stretched(u, v, (int)fmaxf(roundf(meters / 0.15f), 2.0f), (int)fmaxf(roundf(meters / 0.05f), 4.0f), 2,
-		seed + 7u));
-	float wrinkle = band * smooth_step(0.6f, 0.75f, unit_stretched(u, v, (int)fmaxf(roundf(meters / 0.04f), 4.0f), (int)fmaxf(roundf(meters / 0.003f),
-		16.0f), 2, seed + 8u));
-	// Algae: blotches, their edges broken
-	float algae = smooth_step(0.55f, 0.68f, broad * 0.8f + middling * 0.2f);
+	float broad = unit_fractal(u, v, (int)fmaxf(roundf(meters / 0.3f), 2.0f), 3, 0.5f, seed + 1u);
+	float grained = unit_stretched(u, v, (int)fmaxf(roundf(meters / 0.004f), 32.0f), (int)fmaxf(roundf(meters / 0.05f), 4.0f), 2, seed + 2u);
+	float green_noise = unit_fractal(u, v, (int)fmaxf(roundf(meters / 0.02f), 8.0f), 3, 0.6f, seed + 3u);
+	float green = smooth_step(0.78f, 0.84f, green_noise) * smooth_step(0.5f, 0.65f, broad);
+	cells_t speck = tiling_cells(u, v, (int)fmaxf(roundf(meters / 0.0016f), 64.0f), 0.9f, seed + 4u);
+	float speck_tone = hash_unit(speck.cell_x, speck.cell_y, seed + 5u) - 0.5f;
+	float speck_shape = 1.0f - smooth_step(0.25f, 0.5f, speck.nearest);
+	float blotch = unit_fractal(u, v, (int)fmaxf(roundf(meters / 0.04f), 8.0f), 3, 0.55f, seed + 6u);
+	// Runs: streaks down it, a centimeter or three wide, darker (where the
+	// rain runs) and a few paler
+	float run_noise = unit_stretched(u, v, (int)fmaxf(roundf(meters / 0.025f), 8.0f), (int)fmaxf(roundf(meters / 0.4f), 2.0f), 3, seed + 7u);
+	float run_dark = smooth_step(0.62f, 0.8f, run_noise);
+	float run_pale = smooth_step(0.38f, 0.22f, run_noise);
+	// Tone patches a hand or two across, some a little greener, some warmer
+	float patch = unit_fractal(u, v, (int)fmaxf(roundf(meters / 0.12f), 4.0f), 3, 0.5f, seed + 8u);
+	float tint = unit_fractal(u, v, (int)fmaxf(roundf(meters / 0.2f), 2.0f), 2, 0.5f, seed + 9u);
+	// Small lichens: pale crusts, a few millimeters to two centimeters,
+	// ragged; some greener, some with a darker middle (their fruit)
 	float lichen = 0.0f;
-	float lichen_rim = 0.0f;
-	float script = 0.0f;
 	float lichen_green = 0.0f;
-	float eye = 0.0f;
-	float broken_shade = 0.5f;
-	const float cool[3] = { 0.63f, 0.63f, 0.61f };
-	const float warm[3] = { 0.67f, 0.64f, 0.59f };
-	const float algae_color[3] = { 0.40f, 0.46f, 0.35f };
-	const float lichen_pale[3] = { 0.76f, 0.77f, 0.72f };
-	const float lichen_greenish[3] = { 0.66f, 0.70f, 0.58f };
-	const float rim_color[3] = { 0.30f, 0.30f, 0.28f };
-	const float ink[3] = { 0.12f, 0.12f, 0.12f };
-	const float eye_color[3] = { 0.36f, 0.33f, 0.30f };
+	float lichen_middle = 0.0f;
+	// Scuffs and pits: tiny pale scratches, darker pits
+	float scuff = 0.0f;
+	float dark = 0.0f;
+	float light = 0.0f;
+	float relief = 0.0f;
+	const float gray[3] = { 0.55f, 0.54f, 0.52f };
+	const float green_color[3] = { 0.60f, 0.66f, 0.52f };
+	const float lichen_pale[3] = { 0.72f, 0.73f, 0.68f };
+	const float lichen_greenish[3] = { 0.66f, 0.69f, 0.60f };
+	const float lichen_fruit[3] = { 0.30f, 0.28f, 0.24f };
 
-	// Lichen crusts: a few to every patch of cells, each roundish, its edge
-	// wandering
 	{
-		int cells = (int)fmaxf(roundf(meters / 0.1f), 4.0f);
-		cells_t cell = tiling_cells(u, v, cells, 0.9f, seed + 9u);
-		float chance = hash_unit(cell.cell_x, cell.cell_y, seed + 10u);
+		int cells = (int)fmaxf(roundf(meters / 0.035f), 8.0f);
+		cells_t cell = tiling_cells(u, v, cells, 0.9f, seed + 10u);
+		float chance = hash_unit(cell.cell_x, cell.cell_y, seed + 11u);
 
-		// (fewer, and gathered where the bark is damper: the algae's)
-		if (chance < 0.06f + 0.22f * algae)
+		// (more of them in the darker, damper streaks and patches)
+		if (chance < 0.04f + 0.2f * run_dark + 0.1f * (1.0f - patch))
 		{
-			float radius = 0.1f + 0.35f * powf(hash_unit(cell.cell_x, cell.cell_y, seed + 11u), 1.5f);
-			float wander = 0.3f * radius * (unit_fractal(u, v, cells * 5, 3, 0.6f, seed + 12u) - 0.5f) / 0.25f;
-			float edge = radius + wander - cell.nearest;
+			float radius = 0.08f + 0.32f * powf(hash_unit(cell.cell_x, cell.cell_y, seed + 12u), 2.0f);
+			float ragged = 0.9f * (unit_fractal(u, v, cells * 6, 3, 0.65f, seed + 13u) - 0.5f) + 0.5f * (unit_fractal(u, v, cells * 2, 2, 0.6f, seed + 19u) - 0.5f);
+			float edge = radius * (1.0f + ragged) - cell.nearest;
 
 			lichen = smooth_step(0.0f, 0.03f, edge);
-			lichen_rim = (1.0f - smooth_step(0.0f, 0.025f, fabsf(edge))) * 0.8f;
-			lichen_green = hash_unit(cell.cell_x, cell.cell_y, seed + 13u) < 0.4f ? 1.0f : 0.0f;
-			if (hash_unit(cell.cell_x, cell.cell_y, seed + 14u) < 0.35f)
+			lichen_green = hash_unit(cell.cell_x, cell.cell_y, seed + 14u) * 0.5f;
+			if (hash_unit(cell.cell_x, cell.cell_y, seed + 15u) < 0.3f)
 			{
-				// (script lichen: short black squiggles, mostly along it)
-				float squiggle = unit_stretched(u, v, (int)fmaxf(roundf(meters / 0.004f), 32.0f), (int)fmaxf(roundf(meters / 0.012f), 16.0f), 2,
-					seed + 15u);
-
-				script = lichen * (1.0f - smooth_step(0.015f, 0.04f, fabsf(squiggle - 0.5f))) * smooth_step(0.4f, 0.55f, middling);
+				lichen_middle = lichen * (1.0f - smooth_step(0.0f, radius * 0.4f, cell.nearest));
 			}
 		}
 	}
-	// Big lichen crusts too: white gray, ragged, a hand or two across
 	{
-		int cells = (int)fmaxf(roundf(meters / 0.3f), 2.0f);
-		cells_t cell = tiling_cells(u, v, cells, 0.9f, seed + 21u);
+		cells_t mark = tiling_cells(u, v, (int)fmaxf(roundf(meters / 0.012f), 16.0f), 0.9f, seed + 16u);
+		float which = hash_unit(mark.cell_x, mark.cell_y, seed + 17u);
 
-		if (hash_unit(cell.cell_x, cell.cell_y, seed + 22u) < 0.35f)
+		if (which < 0.04f)
 		{
-			float radius = 0.2f + 0.25f * hash_unit(cell.cell_x, cell.cell_y, seed + 23u);
-			float ragged = 0.18f * (unit_fractal(u, v, cells * 8, 4, 0.6f, seed + 24u) - 0.5f) / 0.25f;
-			float edge = radius + ragged * radius - cell.nearest;
-			float patch = smooth_step(0.0f, 0.02f, edge);
+			// (a pit: small, dark)
+			scuff = -(1.0f - smooth_step(0.05f, 0.14f, mark.nearest));
+		}
+		else if (which < 0.07f)
+		{
+			// (a scratch: short, pale, slanting)
+			float slant = hash_unit(mark.cell_x, mark.cell_y, seed + 18u) * 2.0f - 1.0f;
+			float across = fabsf(mark.from_y - slant * mark.from_x);
 
-			if (patch > lichen)
+			scuff = (1.0f - smooth_step(0.03f, 0.07f, across)) * (1.0f - smooth_step(0.3f, 0.45f, fabsf(mark.from_x)));
+		}
+	}
+	// The features: in a grid of cells a quarter meter across (tiling: the
+	// cells' numbers wrapped), each reaching into its neighbours
+	{
+		float cell_meters = 0.25f;
+		int cells_x = (int)fmaxf(roundf(meters / cell_meters), 1.0f);
+		int cells_y = cells_x;
+		float size_x = meters / (float)cells_x;
+		float size_y = meters / (float)cells_y;
+		int at_x = (int)floorf(x / size_x);
+		int at_y = (int)floorf(y / size_y);
+
+		for (int j = at_y - 1; j <= at_y + 1; j++)
+		{
+			for (int i = at_x - 2; i <= at_x + 2; i++)
 			{
-				lichen = patch;
-				lichen_green = 0.0f;
-				lichen_rim = fmaxf(lichen_rim, (1.0f - smooth_step(0.0f, 0.015f, fabsf(edge))) * 0.6f);
+				int wrapped_x = ((i % cells_x) + cells_x) % cells_x;
+				int wrapped_y = ((j % cells_y) + cells_y) % cells_y;
+
+				// (two features to a cell, each its own)
+				for (int f = 0; f < 2; f++)
+				{
+					uint32_t feature_seed = seed + 100u * (uint32_t)(f + 1);
+					float middle_x = ((float)i + 0.15f + 0.7f * hash_unit(wrapped_x, wrapped_y, feature_seed + 1u)) * size_x;
+					float middle_y = ((float)j + 0.15f + 0.7f * hash_unit(wrapped_x, wrapped_y, feature_seed + 2u)) * size_y;
+					float feature_dark;
+					float feature_light;
+
+					relief += beech_feature(feature_seed + 3u, feature_seed, wrapped_x, wrapped_y, x - middle_x, y - middle_y, &feature_dark, &feature_light);
+					dark = fmaxf(dark, feature_dark);
+					light = fmaxf(light, feature_light);
+				}
 			}
-		}
-	}
-	// Specks: tiny dark dots all over
-	{
-		cells_t speck = tiling_cells(u, v, (int)fmaxf(roundf(meters / 0.008f), 32.0f), 0.9f, seed + 25u);
-
-		if (hash_unit(speck.cell_x, speck.cell_y, seed + 26u) < 0.07f)
-		{
-			float size = 0.05f + 0.12f * hash_unit(speck.cell_x, speck.cell_y, seed + 27u);
-
-			lenticel = fmaxf(lenticel, 0.7f * (1.0f - smooth_step(size, size + 0.08f, speck.nearest)));
-		}
-	}
-	// The eyes: in a coarse grid's cells, a few of them
-	{
-		int cells = (int)fmaxf(roundf(meters / 0.5f), 1.0f);
-		float cu = u * (float)cells;
-		float cv = v * (float)cells;
-		int cx = (int)floorf(cu);
-		int cy = (int)floorf(cv);
-		int wx = ((cx % cells) + cells) % cells;
-		int wy = ((cy % cells) + cells) % cells;
-
-		if (hash_unit(wx, wy, seed + 16u) < 0.5f)
-		{
-			float ex = 0.3f + 0.4f * hash_unit(wx, wy, seed + 17u);
-			float ey = 0.3f + 0.4f * hash_unit(wx, wy, seed + 18u);
-			// (in meters, from its middle; v down the picture)
-			float du = (cu - (float)cx - ex) * meters / (float)cells;
-			float dv = (cv - (float)cy - ey) * meters / (float)cells;
-			float span = 0.022f + 0.02f * hash_unit(wx, wy, seed + 19u);
-			float side = fabsf(du) / span;
-			// (the arms: down from the middle as they go out, more out along)
-			float arm_line = dv - span * (0.12f * side + 0.22f * side * side);
-			float arm_half = 0.007f * (1.0f - 0.7f * smooth_step(0.0f, 1.0f, side)) + 0.0015f;
-			float broken = unit_fractal(u, v, (int)fmaxf(roundf(meters / 0.006f), 16.0f), 2, 0.55f, seed + 20u);
-			float arm = (1.0f - smooth_step(arm_half * 0.85f + 0.004f * (broken - 0.5f), arm_half * 1.1f + 0.004f * (broken - 0.5f), fabsf(arm_line)))
-				* (1.0f - smooth_step(0.8f, 1.0f, side));
-			float scar_distance = sqrtf(du * du / (0.018f * 0.018f) + (dv - 0.004f) * (dv - 0.004f) / (0.013f * 0.013f));
-			float scar = 1.0f - smooth_step(0.7f, 1.1f, scar_distance + 0.3f * (broken - 0.5f));
-
-			eye = fmaxf(arm * 0.9f, scar);
-			broken_shade = broken;
 		}
 	}
 	for (int k = 0; k < 3; k++)
 	{
-		float color = mix_float(cool[k], warm[k], hue) * (0.9f + 0.16f * broad) * (0.94f + 0.12f * middling) * (0.96f + 0.08f * grain);
+		float color = gray[k] * (0.94f + 0.12f * broad) * (0.93f + 0.14f * blotch) * (0.97f + 0.06f * grained) * (1.0f + 0.32f * speck_tone * speck_shape);
 
-		color *= 1.0f - 0.08f * run;
-		color = mix_float(color, algae_color[k] * (0.9f + 0.2f * middling), algae * 0.45f);
-		color = mix_float(color, (lichen_green > 0.5f ? lichen_greenish[k] : lichen_pale[k]) * (0.92f + 0.12f * grain), lichen * 0.42f);
-		color = mix_float(color, rim_color[k], lichen_rim * 0.35f);
-		color = mix_float(color, ink[k], script * 0.9f);
-		color *= 1.0f - 0.14f * wrinkle - 0.25f * lenticel;
-		point.color[k] = mix_float(color, eye_color[k] * (0.85f + 0.3f * broken_shade), eye * 0.7f);
+		color *= (0.92f + 0.16f * patch) * (1.0f - 0.12f * run_dark + 0.08f * run_pale);
+		// (greener and warmer by turns, slightly)
+		color *= k == 1 ? 1.0f + 0.03f * (tint - 0.5f) : (k == 0 ? 1.0f + 0.03f * (0.5f - tint) : 1.0f);
+		color = mix_float(color, green_color[k] * (0.95f + 0.1f * green_noise), green * 0.5f);
+		color = mix_float(color, mix_float(lichen_pale[k], lichen_greenish[k], lichen_green) * (0.93f + 0.1f * speck_shape), lichen * 0.45f);
+		color = mix_float(color, lichen_fruit[k], lichen_middle * 0.6f);
+		color *= 1.0f + 0.18f * fmaxf(scuff, 0.0f) - 0.35f * fmaxf(-scuff, 0.0f);
+		color *= 1.0f + 0.22f * light;
+		point.color[k] = color * (1.0f - 0.45f * dark);
 	}
-	point.height = 0.0006f * broad + 0.0003f * middling + 0.00015f * grain - 0.0003f * wrinkle - 0.0002f * lenticel + 0.0003f * lichen
-		+ 0.0002f * lichen_rim - 0.0006f * eye + 0.0006f * (1.0f - smooth_step(0.0f, 0.3f, eye)) * eye * 4.0f;
-	point.roughness = clamp_unit(0.6f + 0.1f * algae + 0.2f * lichen + 0.15f * eye - 0.05f * broad);
+	point.height = relief + 0.0003f * lichen - 0.0004f * fmaxf(-scuff, 0.0f) + 0.00015f * speck_tone * speck_shape + 0.0002f * grained + 0.0004f * broad;
+	point.roughness = clamp_unit(0.7f + 0.08f * speck_shape - 0.05f * light + 0.1f * dark);
 	return point;
 }
 
