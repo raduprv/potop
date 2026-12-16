@@ -3180,10 +3180,82 @@ static void draw_beech_twig(canvas_t *canvas, random_t *random)
 
 // --- Oak -------------------------------------------------------------------------------
 
-// An oak's twig (a white oak's leaves): a shoot, not quite straight, a
-// leaf to one side and the next to the other, five each side and one at
-// its tip, all about as big; each leaf deep lobed, the lobes round ended
-// fingers slanting forward, the bays between them narrow; on short stalks
+// An oak's shoot: from (x, y) heading at angle (0 up), length long,
+// bending by bend (radians, over all of it), radius ra at its foot rb at
+// its tip; side_leaves leaves along it by turns, from start of the way on,
+// and one at its tip, each about leaf_size long, kept on the picture
+static void oak_shoot(canvas_t *canvas, canvas_t *wood, random_t *random, float x, float y, float angle, float length, float bend, float ra, float rb,
+	int side_leaves, float start, float leaf_size, const paint_t *stem, const oval_leaf_paint_t *leaf)
+{
+	const int pieces = 8;
+	float px[9];
+	float py[9];
+	float heading[9];
+	float first_side = random_float(random) < 0.5f ? -1.0f : 1.0f;
+
+	// The shoot: its points, the way turning evenly along it
+	px[0] = x;
+	py[0] = y;
+	heading[0] = angle;
+	for (int i = 1; i <= pieces; i++)
+	{
+		float way = angle + bend * ((float)i - 0.5f) / (float)pieces;
+
+		px[i] = px[i - 1] + sinf(way) * length / (float)pieces;
+		py[i] = py[i - 1] - cosf(way) * length / (float)pieces;
+		heading[i] = angle + bend * (float)i / (float)pieces;
+	}
+	for (int i = 0; i < pieces; i++)
+	{
+		float s0 = (float)i / (float)pieces;
+		float s1 = (float)(i + 1) / (float)pieces;
+		// (through the middle of the turn: smooth from piece to piece)
+		float mx = px[i] + sinf(heading[i]) * length / (float)pieces * 0.5f;
+		float my = py[i] - cosf(heading[i]) * length / (float)pieces * 0.5f;
+
+		draw_curve(wood, px[i], py[i], mx, my, px[i + 1], py[i + 1], mixf(ra, rb, s0), mixf(ra, rb, s1), stem);
+	}
+	// The leaves: by turns each side, and one at the tip
+	for (int i = 0; i <= side_leaves * 2; i++)
+	{
+		bool tip = i == side_leaves * 2;
+		float along = tip ? 1.0f : mixf(start, 0.9f, (float)i / (float)(side_leaves * 2 - 1 > 0 ? side_leaves * 2 - 1 : 1)) + random_range(random, -0.02f, 0.02f);
+		float place = along * (float)pieces;
+		int at = (int)fminf(place, (float)pieces - 0.001f);
+		float within = place - (float)at;
+		float lx = mixf(px[at], px[at + 1], within);
+		float ly = mixf(py[at], py[at + 1], within);
+		float way = angle + bend * along;
+		float side = i % 2 == 0 ? first_side : -first_side;
+		float leaf_angle = tip ? way + random_range(random, -0.1f, 0.1f) : way + side * (random_range(random, 0.9f, 1.15f) - 0.3f * along);
+		float size = leaf_size * random_range(random, 0.88f, 1.08f);
+		float reach_x = lx + sinf(leaf_angle) * size;
+		float reach_y = ly - cosf(leaf_angle) * size;
+
+		// (kept on the picture: turned toward the shoot's way, or smaller)
+		for (int turn = 0; turn < 6 && (reach_x < 0.04f || reach_x > 0.96f || reach_y < 0.03f); turn++)
+		{
+			leaf_angle = mixf(leaf_angle, way, 0.35f);
+			size *= 0.93f;
+			reach_x = lx + sinf(leaf_angle) * size;
+			reach_y = ly - cosf(leaf_angle) * size;
+		}
+		queue_oval_leaf(canvas, lx, ly, leaf_angle, size, size * random_range(random, 0.33f, 0.36f), random_range(random, -0.1f, 0.1f),
+			random_range(random, 0.75f, 1.0f), 0.0f, random_range(random, 0.9f, 1.05f), random_float(random) < 0.08f ? 1.0f : 0.0f, leaf, 0.0f);
+	}
+	// (round buds at its tip)
+	for (int i = 0; i < 2; i++)
+	{
+		draw_bud(wood, px[pieces], py[pieces], heading[pieces] + random_range(random, -0.6f, 0.6f), random_range(random, 0.025f, 0.035f),
+			random_range(random, 0.85f, 1.05f));
+	}
+}
+
+// An oak's twig (a post oak's leaves): a main shoot, gently curved, and
+// two side shoots off it, one each side; along each, leaves by turns each
+// side and one at its tip, about as big as each other. Each leaf's rim a
+// post oak's (traced off a photograph), its own: mirrored or not, a little
+// wider or narrower, its lobes moved a little; on short stalks
 static void draw_oak_twig(canvas_t *canvas, random_t *random)
 {
 	oval_leaf_paint_t leaf = {
@@ -3194,75 +3266,40 @@ static void draw_oak_twig(canvas_t *canvas, random_t *random)
 	paint_t stem = { .dark = { 0.24f, 0.19f, 0.14f }, .light = { 0.48f, 0.40f, 0.32f }, .tip = { 0.42f, 0.34f, 0.24f }, .tip_from = 0.6f,
 		.rough = 0.45f, .bumps = 0.4f };
 	canvas_t wood = *canvas;
-	const int pieces = 8;
-	const int side_leaves = 5;
 	float foot_y = canvas->tall - 0.03f;
-	float shoot_length;
-	// (its bend: a slow S, its own)
-	float bend = random_range(random, 0.04f, 0.07f) * (random_float(random) < 0.5f ? -1.0f : 1.0f);
-	float bend_phase = random_range(random, 0.0f, 1.0f);
-	float leaf_size = random_range(random, 0.42f, 0.45f);
+	float leaf_size = random_range(random, 0.27f, 0.3f);
+	float main_length = foot_y - leaf_size - 0.06f;
+	float main_bend = random_range(random, 0.12f, 0.25f) * (random_float(random) < 0.5f ? -1.0f : 1.0f);
+	float main_angle = -main_bend * 0.5f;
 	float first_side = random_float(random) < 0.5f ? -1.0f : 1.0f;
-
-	// (room left above for the leaf at its tip, whole)
-	shoot_length = foot_y - leaf_size - 0.02f;
 
 	wood.pixels = calloc((size_t)canvas->width * (size_t)canvas->height * 4, sizeof(float));
 	if (wood.pixels == NULL)
 	{
 		return;
 	}
-	// The shoot: pieces of a smooth curve
-	for (int i = 0; i < pieces; i++)
+	// The two side shoots, off the main one's lower half and above it, one
+	// each side; drawn first, under it
+	for (int i = 0; i < 2; i++)
 	{
-		float s0 = (float)i / (float)pieces;
-		float s1 = (float)(i + 1) / (float)pieces;
-		float sm = (s0 + s1) * 0.5f;
-		float x0 = 0.5f + bend * sinf(PI_F * (1.4f * s0 + bend_phase));
-		float x1 = 0.5f + bend * sinf(PI_F * (1.4f * s1 + bend_phase));
-		float xm = 0.5f + bend * sinf(PI_F * (1.4f * sm + bend_phase));
+		float along = i == 0 ? random_range(random, 0.2f, 0.28f) : random_range(random, 0.42f, 0.5f);
+		float side = i == 0 ? first_side : -first_side;
+		// (where on the main shoot: the way it turns, followed)
+		float way_there = main_angle + main_bend * along;
+		float sx = 0.5f;
+		float sy = foot_y;
 
-		draw_curve(&wood, x0, foot_y - s0 * shoot_length, 2.0f * xm - 0.5f * (x0 + x1), foot_y - sm * shoot_length, x1, foot_y - s1 * shoot_length,
-			mixf(0.022f, 0.008f, s0), mixf(0.022f, 0.008f, s1), &stem);
-	}
-	// The leaves: five each side by turns, from a quarter way up, and one
-	// at the tip
-	for (int i = 0; i <= side_leaves * 2; i++)
-	{
-		bool tip = i == side_leaves * 2;
-		float along = tip ? 1.0f : mixf(0.1f, 0.88f, (float)i / (float)(side_leaves * 2 - 1)) + random_range(random, -0.02f, 0.02f);
-		float x = 0.5f + bend * sinf(PI_F * (1.4f * along + bend_phase));
-		float y = foot_y - along * shoot_length;
-		// (the shoot's way there)
-		float slope = bend * PI_F * 1.4f * cosf(PI_F * (1.4f * along + bend_phase)) / shoot_length;
-		float heading = atanf(slope);
-		float side = (i % 2 == 0 ? first_side : -first_side);
-		// (out to the side and forward; the upper ones more forward)
-		float angle = tip ? heading + random_range(random, -0.1f, 0.1f) : heading + side * (random_range(random, 0.95f, 1.15f) - 0.3f * along);
-		float size = leaf_size * random_range(random, 0.92f, 1.06f) * (tip ? 0.95f : 1.0f);
-
-		// (kept on the picture)
-		if (!tip)
+		for (int k = 0; k < 16; k++)
 		{
-			float reach_x = x + sinf(angle) * size;
+			float step_way = main_angle + main_bend * ((float)k + 0.5f) / 16.0f * along;
 
-			if (reach_x < 0.04f || reach_x > 0.96f)
-			{
-				float room = (reach_x < 0.04f ? x - 0.04f : 0.96f - x) / size;
-
-				angle = heading + side * asinf(clampf(room, 0.2f, 1.0f));
-			}
+			sx += sinf(step_way) * main_length * along / 16.0f;
+			sy -= cosf(step_way) * main_length * along / 16.0f;
 		}
-		queue_oval_leaf(canvas, x, y, angle, size, size * random_range(random, 0.33f, 0.36f), random_range(random, -0.1f, 0.1f),
-			random_range(random, 0.75f, 1.0f), 0.0f, random_range(random, 0.9f, 1.05f), random_float(random) < 0.08f ? 1.0f : 0.0f, &leaf, 0.0f);
+		oak_shoot(canvas, &wood, random, sx, sy, way_there + side * random_range(random, 0.5f, 0.7f), main_length * random_range(random, 0.42f, 0.5f),
+			-side * random_range(random, 0.25f, 0.45f), 0.012f, 0.006f, 3, 0.25f, leaf_size * 0.95f, &stem, &leaf);
 	}
-	// (round buds at the tip, round the last leaf's stalk)
-	for (int i = 0; i < 3; i++)
-	{
-		float x = 0.5f + bend * sinf(PI_F * (1.4f + bend_phase));
-
-		draw_bud(&wood, x, foot_y - shoot_length, random_range(random, -0.6f, 0.6f), random_range(random, 0.03f, 0.04f), random_range(random, 0.85f, 1.05f));
-	}
+	oak_shoot(canvas, &wood, random, 0.5f, foot_y, main_angle, main_length, main_bend, 0.02f, 0.008f, 4, 0.45f, leaf_size, &stem, &leaf);
 	flush_oval_leaves(canvas, &wood);
 	free(wood.pixels);
 }
