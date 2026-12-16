@@ -2359,6 +2359,8 @@ typedef struct
 	float stem_crown_start;             // a stem's first branches, of its length (a forked one starts higher)
 	float trunk_u0;                     // which part of the whole trunk a stem is (forked: the part above the fork)
 	float trunk_u1;
+	float stem_along;                   // a stem past a fork: its bark this far up (m) at its foot, on from the trunk's
+	float trunk_along;                  // the last trunk tube's length (m), as its bark ran
 	bool kinked_trunk;
 	bool crown_center_set;
 	float trunk_taper;                  // a stem's radius at its top, of its foot's
@@ -2496,7 +2498,9 @@ static void add_tube(plant_t *plant, const branch_t *branch, int sides, float ba
 	float mirrored_share = circumference / plant->bark_meters < 0.5f ? circumference / plant->bark_meters : 0.0f;
 	vec3 side = perpendicular(branch->directions[0]);
 	uint32_t first = (uint32_t)plant->mesh.vertex_count;
-	float along = 0.0f;
+	// (a stem past a fork: its bark on from the trunk's, no break across
+	// where they meet)
+	float along = material == MATERIAL_TRUNK ? plant->stem_along : 0.0f;
 
 	// A tree's branch (not its trunk, nor a stalk): mirrored so too, at
 	// every ring as wide as it is round there; the bark tiled whole round
@@ -2585,6 +2589,10 @@ static void add_tube(plant_t *plant, const branch_t *branch, int sides, float ba
 			add_triangle(&plant->mesh, material, a, b, c);
 			add_triangle(&plant->mesh, material, b, d, c);
 		}
+	}
+	if (material == MATERIAL_TRUNK)
+	{
+		plant->trunk_along = along;
 	}
 	// The branch kept as it is, for its wood (plant_write_wreck)
 	if (plant->mesh.bone_count == plant->mesh.bone_capacity)
@@ -5307,10 +5315,16 @@ static void grow_tree(plant_t *plant)
 		plant->trunk_children = fmaxf(fork - crown_start, 0.0f) / fmaxf(1.0f - crown_start, 0.05f);
 		grow(plant, 0, start, trunk.lean_radians > 0.0f ? lean_heading(&trunk, 0.0f) : v3(0.0f, 1.0f, 0.0f), plant->height * fork,
 			trunk_radius, &base);
-		start = sub(plant->trunk_end, scale(plant->trunk_end_direction, trunk_radius * top_radius * 0.6f));
+		// (their feet a little down in it: not so far down they lean out
+		// past its side by its top, a step)
+		start = sub(plant->trunk_end, scale(plant->trunk_end_direction, trunk_radius * top_radius * 0.3f));
 		fork_direction = plant->trunk_end_direction;
-		trunk_radius *= top_radius * 1.05f / sqrtf((float)stems);
-		trunk.flare = 0.15f;
+		plant->stem_along = fmaxf(plant->trunk_along - trunk_radius * top_radius * 0.3f, 0.0f);
+		// (each as thick as fills the trunk's top between them, but their
+		// feet inside it: no ring of their feet out of it below its top;
+		// no flare at their feet, for the same)
+		trunk_radius *= top_radius * 1.15f / sqrtf((float)stems);
+		trunk.flare = 0.0f;
 		trunk.u0 = fork;
 		plant->trunk_u0 = fork;
 		plant->trunk_u1 = 1.0f;
@@ -5347,8 +5361,10 @@ static void grow_tree(plant_t *plant)
 			stem.part = v3(0.0f, 0.0f, 0.0f);
 		}
 		// Forked: each a little out of the middle, so the two grow out of one
-		grow(plant, 0, fork > 0.0f ? add(start, scale(out, trunk_radius * 0.45f)) : start, direction, stem_height, trunk_radius, &stem);
+		// (each a little out of the middle, so the two grow out of one)
+		grow(plant, 0, fork > 0.0f ? add(start, scale(out, trunk_radius * 0.12f)) : start, direction, stem_height, trunk_radius, &stem);
 	}
+	plant->stem_along = 0.0f;
 	if (kind->knees > 0.0f)
 	{
 		add_knees(plant, plant->trunk_reference);
