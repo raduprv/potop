@@ -42,9 +42,6 @@ layout(set = READWRITE_SET, binding = 0, rgba16f) uniform writeonly image2D dome
 
 #include "clouds_volume.glsl"
 
-// The detail is not worth reading this far away (a few pixels a cloud)
-#define DETAIL_DISTANCE 7000.0
-
 float remap(float value, float old_low, float old_high, float new_low, float new_high)
 {
 	return new_low + (value - old_low) / max(old_high - old_low, 1e-4) * (new_high - new_low);
@@ -55,13 +52,24 @@ float remap(float value, float old_low, float old_high, float new_low, float new
 // clouds white; a hard cap would leave a ring around the sun)
 #define PHASE_KNEE 1.5
 #define PHASE_LIMIT 2.5
-// Over how much the density rises from a cloud's surface (meters): what is
-// seen, and the light's way to the sun (smoother, so the shading has no
-// steps); field_density tells the two apart by it
-#define EDGE_METERS 25.0
 // The march's steps grow with the distance to this many times at most
 #define STEP_GROWTH_MOST 6.0
-#define LIGHT_EDGE_METERS 120.0
+// What a cloud's shape is asked for (field_density):
+//   SHAPE_PROBE  the march feeling for a cloud through clear air: the broad
+//                noise alone (one read), never less cloud than SHAPE_SEEN
+//                has, so no cloud is stepped past;
+//   SHAPE_LIGHT  the light's way to the sun and the shadow map: the broad
+//                noise alone, as much cloud as SHAPE_SEEN has on average,
+//                with a softer surface (the shading has no steps);
+//   SHAPE_SEEN   what is drawn: the smaller lumps and the fine noise too,
+//                as far as they show (seen_lumps, seen_fine)
+#define SHAPE_PROBE 0
+#define SHAPE_LIGHT 1
+#define SHAPE_SEEN 2
+// How much of the smaller lumps and of the fine noise is drawn where the
+// march is (1 near .. 0 too far to show; set by march_heaps)
+float seen_lumps = 1.0;
+float seen_fine = 1.0;
 
 // Where the light's steps start (0..1; set by march)
 float light_jitter = 0.5;
@@ -84,8 +92,24 @@ float soft_limit(float value)
 // the middle of one, and between, its lumps for an outline. Up a cloud:
 // round at the bottom, thinning to the top. The fine noise frays the edge.
 // Every step costs the same, whatever the sky holds
-#define FIELD_EDGE 4.0
+// The density is full this share of the way from the level to the
+// noise's top, upside down: higher, a harder surface. (At 4 with the
+// broad noise alone the density rose over 35 m and more: clouds out of
+// focus, a texture enlarged)
+#define FIELD_EDGE 6.0
 #define FIELD_LIGHT_EDGE 2.0
+// The broad noise alone gives lumps hundreds of meters across, smooth
+// between: the same noise read again FIELD_LUMPS_FINER times finer bites
+// into it by up to FIELD_LUMPS_BITE (of the noise's range), and the fine
+// noise by FIELD_FINE_BITE more: lumps on the lumps, a surface with
+// something to see from a kilometer away
+#define FIELD_LUMPS_FINER 4.03
+#define FIELD_LUMPS_BITE 0.22
+#define FIELD_FINE_BITE 0.06
+// (their bites' means: the smaller lumps' hollows lie between 0 and two
+// thirds, a third on average; the fine noise's between 0 and 1)
+#define FIELD_LUMPS_MEAN (FIELD_LUMPS_BITE * 0.33)
+#define FIELD_FINE_MEAN (FIELD_FINE_BITE * 0.5)
 // The noise's level a cloud's middle is cut at (the lumps' values lie
 // between a third and one, two thirds on average): lower, a cloud's
 // middle is all cloud, a smooth lens; higher, the noise's hollows cut
@@ -112,7 +136,7 @@ float field_lumps(vec3 place)
 	return clamp(remap(shape.r, billows - 1.0, 1.0, 0.0, 1.0), 0.0, 1.0);
 }
 
-float field_density(vec2 on_sheet, float height_meters, bool detailed, float edge_meters)
+float field_density(vec2 on_sheet, float height_meters, int shape)
 {
 	vec4 field = textureLod(field_map, on_sheet * (1.0 / CLOUD_MAP_METERS), 0.0);
 
@@ -140,11 +164,9 @@ float field_density(vec2 on_sheet, float height_meters, bool detailed, float edg
 	float up = height_meters / thickness;
 	bool plain = (field_debug & 4) != 0;
 	vec3 place = vec3(on_sheet.x, height_meters, on_sheet.y);
-	float edge = edge_meters > EDGE_METERS ? FIELD_LIGHT_EDGE : FIELD_EDGE;
+	float edge = shape == SHAPE_LIGHT ? FIELD_LIGHT_EDGE : FIELD_EDGE;
+	bool fine = shape == SHAPE_SEEN && seen_fine > 0.0 && (field_debug & 8) == 0;
 	float cloud = 0.0;
-	// (how far up its cloud the point is, 0 its foot .. 1 its top: for the
-	// fine noise)
-	float height = 0.5;
 
 	// The heaps: on the layer's bottom, round there, thinning to the top;
 	// the noise where the point is cuts them, its lumps their outline
@@ -158,8 +180,43 @@ float field_density(vec2 on_sheet, float height_meters, bool detailed, float edg
 
 			if (amount > 0.0)
 			{
-				cloud = clamp(remap(plain ? 0.75 : field_lumps(place), mix(1.0, FIELD_FULL_LEVEL, amount), 1.0, 0.0, 1.0) * edge, 0.0, 1.0);
-				height = heap_height;
+				float level = mix(1.0, FIELD_FULL_LEVEL, amount);
+				// (the noise's value the density is full at)
+				float full = level + (1.0 - level) / edge;
+				float lumps = plain ? 0.75 : field_lumps(place);
+
+				if (!plain && shape != SHAPE_LIGHT)
+				{
+					// (the most the point may have: the probe's)
+					lumps += FIELD_LUMPS_MEAN + FIELD_FINE_MEAN;
+					// The smaller lumps and the fine noise only where they
+					// can change the answer: not in clear air, not deep
+					// inside
+					if (shape == SHAPE_SEEN && lumps > level && lumps - FIELD_LUMPS_BITE * 0.67 - FIELD_FINE_BITE < full)
+					{
+						float hollow = FIELD_LUMPS_BITE * 0.33;
+						float frayed = FIELD_FINE_BITE * 0.5;
+
+						if (seen_lumps > 0.0)
+						{
+							hollow = FIELD_LUMPS_BITE * mix(0.33, 1.0 - field_lumps(place * FIELD_LUMPS_FINER + vec3(311.0, 97.0, 523.0)), seen_lumps);
+						}
+						if (fine && lumps - hollow > level && lumps - hollow - FIELD_FINE_BITE < full)
+						{
+							vec3 detail = textureLod(detail_texture, place * detail_scale + vec3(0.0, sky_time_seconds * 0.002, 0.0), 0.0).rgb;
+							float grain = detail.r * 0.625 + detail.g * 0.25 + detail.b * 0.125;
+
+							// (wispy at the bottom, billowing at the top)
+							frayed = FIELD_FINE_BITE * mix(0.5, mix(grain, 1.0 - grain, clamp(heap_height * 4.0, 0.0, 1.0)), seen_fine);
+						}
+						lumps -= hollow + frayed;
+					}
+					else if (shape == SHAPE_SEEN)
+					{
+						lumps -= FIELD_LUMPS_MEAN + FIELD_FINE_MEAN;
+					}
+				}
+				cloud = clamp((lumps - level) / (1.0 - level) * edge, 0.0, 1.0);
 			}
 		}
 	}
@@ -186,29 +243,24 @@ float field_density(vec2 on_sheet, float height_meters, bool detailed, float edg
 				float across = away / reach;
 				float sheet = body * (1.0 - across * across);
 
-				if (sheet > cloud)
+				// (the fine noise frays a sheet's thin rim)
+				if (fine && sheet < 1.0)
 				{
-					cloud = sheet;
-					height = 0.5;
+					vec3 detail = textureLod(detail_texture, place * detail_scale + vec3(0.0, sky_time_seconds * 0.002, 0.0), 0.0).rgb;
+					float grain = detail.r * 0.625 + detail.g * 0.25 + detail.b * 0.125;
+
+					sheet = clamp(remap(sheet, (1.0 - grain) * 0.35 * seen_fine, 1.0, 0.0, 1.0), 0.0, 1.0);
 				}
+				cloud = max(cloud, sheet);
 			}
 		}
-	}
-	if (detailed && cloud > 0.0 && cloud < 1.0 && (field_debug & 8) == 0)
-	{
-		vec3 detail = textureLod(detail_texture, place * detail_scale + vec3(0.0, sky_time_seconds * 0.002, 0.0), 0.0).rgb;
-		float fine = detail.r * 0.625 + detail.g * 0.25 + detail.b * 0.125;
-		// Wispy at the bottom, billowing at the top
-		float erosion = mix(fine, 1.0 - fine, clamp(height * 4.0, 0.0, 1.0));
-
-		cloud = clamp(remap(cloud, erosion * 0.35, 1.0, 0.0, 1.0), 0.0, 1.0);
 	}
 	return cloud;
 }
 
-// Cloud density at a point (0 outside the layer); detailed: the fine noise
-// too
-float cloud_density(vec3 point, bool detailed, float edge_meters)
+// Cloud density at a point (0 outside the layer); shape: SHAPE_PROBE,
+// SHAPE_LIGHT or SHAPE_SEEN
+float cloud_density(vec3 point, int shape)
 {
 	float height_meters = curved_height(point) - base_height;
 
@@ -216,7 +268,7 @@ float cloud_density(vec3 point, bool detailed, float edge_meters)
 	{
 		return 0.0;
 	}
-	return field_density(point.xz - cloud_motion.xy, height_meters, detailed, edge_meters);
+	return field_density(point.xz - cloud_motion.xy, height_meters, shape);
 }
 
 float henyey_greenstein(float cosine, float g)
@@ -243,7 +295,7 @@ float depth_towards_sun(vec3 point)
 	for (int i = 0; i < 6; i++)
 	{
 		position += sun_direction * step_length;
-		total += cloud_density(position, false, LIGHT_EDGE_METERS) * step_length;
+		total += cloud_density(position, SHAPE_LIGHT) * step_length;
 		step_length *= 2.0;
 	}
 	return total * density;
@@ -337,7 +389,7 @@ vec4 march_heaps(vec3 direction, float jitter)
 			if (!inside)
 			{
 				// Probing the clear air with the shape alone
-				if (cloud_density(point, false, EDGE_METERS) > 0.0)
+				if (cloud_density(point, SHAPE_PROBE) > 0.0)
 				{
 					inside = true;
 					clear_streak = 0;
@@ -350,7 +402,11 @@ vec4 march_heaps(vec3 direction, float jitter)
 				continue;
 			}
 			{
-				float sample_density = cloud_density(point, distance < DETAIL_DISTANCE, EDGE_METERS);
+				// (the smaller lumps to 14 km, the fine noise to 7: a few
+				// pixels a cloud from there; both fade, neither pops)
+				seen_lumps = 1.0 - smoothstep(6000.0, 14000.0, distance);
+				seen_fine = 1.0 - smoothstep(3500.0, 7000.0, distance);
+				float sample_density = cloud_density(point, SHAPE_SEEN);
 
 				if (sample_density <= 0.0)
 				{
@@ -633,7 +689,7 @@ void main()
 		float end = cloud_ray_distance(0.0, base_height + height + 0.5 * step_meters, sine);
 
 		// (the ray's length through the step, not the step's height)
-		depth += field_density(on_sheet + sun_direction.xz * (middle - base_distance), height, false, LIGHT_EDGE_METERS) * (end - reached);
+		depth += field_density(on_sheet + sun_direction.xz * (middle - base_distance), height, SHAPE_LIGHT) * (end - reached);
 		reached = end;
 	}
 	depth *= density;
