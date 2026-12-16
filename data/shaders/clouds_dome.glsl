@@ -59,6 +59,8 @@ float remap(float value, float old_low, float old_high, float new_low, float new
 // seen, and the light's way to the sun (smoother, so the shading has no
 // steps); field_density tells the two apart by it
 #define EDGE_METERS 25.0
+// The march's steps grow with the distance to this many times at most
+#define STEP_GROWTH_MOST 6.0
 #define LIGHT_EDGE_METERS 120.0
 
 // Where the light's steps start (0..1; set by march)
@@ -225,21 +227,26 @@ float henyey_greenstein(float cosine, float g)
 }
 
 // The cloud between a point and the sun (optical depth: extinction times
-// meters). The steps grow away from the point and start at a jittered
-// place (light_jitter, the march's own), so the few of them do not leave
-// bands of shade; over the frames the jitter averages out
+// meters). The steps grow away from the point, each read at a jittered
+// place of its own length (light_jitter, the march's own), so the few of
+// them do not leave bands of shade; over the frames the jitter averages
+// out. (All read at their ends, shifted together by less than the first:
+// the far ones, hundreds of meters long, stood still, and with a low sun
+// another cloud's shade came in upright bands)
 float depth_towards_sun(vec3 point)
 {
 	float total = 0.0;
 	// The first steps short (a cloud's lumps shade each other), each twice
 	// the last
 	float step_length = clamp(thickness * 0.012, 8.0, 40.0);
-	vec3 position = point + sun_direction * step_length * (light_jitter - 0.5);
+	float reached = 0.0;
 
 	for (int i = 0; i < 6; i++)
 	{
-		position += sun_direction * step_length;
-		total += cloud_density(position, false, LIGHT_EDGE_METERS) * step_length;
+		float within = fract(light_jitter + float(i) * 0.6180339887);
+
+		total += cloud_density(point + sun_direction * (reached + step_length * within), false, LIGHT_EDGE_METERS) * step_length;
+		reached += step_length;
 		step_length *= 2.0;
 	}
 	return total * density;
@@ -286,9 +293,14 @@ vec4 march_heaps(vec3 direction, float jitter)
 
 	{
 		// Short steps inside clouds, three times longer through clear air;
-		// both grow with the distance (far clouds are small on screen)
+		// both grow with the distance (far clouds are small on screen), to
+		// STEP_GROWTH_MOST times: clouds are seen as far as they are told
+		// to be, not as far as the haze lets them, and steps grown without
+		// end (half a kilometer through clear air 20 km away) stepped over
+		// the small ones and the thin ends of the others, here in one frame
+		// and not in the next: ragged, blurred outlines
 		float fine_length = 700.0 / steps;
-		float distance = enter + fine_length * 3.0 * (1.0 + enter / 1500.0) * jitter;
+		float distance = enter + fine_length * 3.0 * min(1.0 + enter / 1500.0, STEP_GROWTH_MOST) * jitter;
 
 		light_jitter = fract(jitter * 7.31 + 0.37);
 		float transmittance = 1.0;
@@ -319,9 +331,9 @@ vec4 march_heaps(vec3 direction, float jitter)
 		bool inside = false;
 		int clear_streak = 0;
 
-		for (int i = 0; i < 384 && distance < leave; i++)
+		for (int i = 0; i < 768 && distance < leave; i++)
 		{
-			float grow = 1.0 + distance / 1500.0;
+			float grow = min(1.0 + distance / 1500.0, STEP_GROWTH_MOST);
 			float step_length = (inside ? fine_length : fine_length * 3.0) * grow;
 			vec3 point = eye_position + direction * distance;
 
@@ -332,8 +344,9 @@ vec4 march_heaps(vec3 direction, float jitter)
 				{
 					inside = true;
 					clear_streak = 0;
-					// Back to where the cloud may begin
-					distance = max(distance - fine_length * 2.0 * grow, enter);
+					// Back to where the cloud may begin: the whole step that
+					// found it
+					distance = max(distance - fine_length * 3.0 * grow, enter);
 					continue;
 				}
 				distance += step_length;
