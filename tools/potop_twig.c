@@ -8071,9 +8071,10 @@ static void draw_date_palm_frond(canvas_t *canvas, random_t *random, bool dead)
 			{
 				float blue = random_float(random);
 
-				pinna = (paint_t){ .dark = { 0.24f * shade, 0.34f * shade, mixf(0.22f, 0.30f, blue) * shade },
-					.light = { 0.50f * shade, mixf(0.62f, 0.64f, blue) * shade, mixf(0.44f, 0.56f, blue) * shade },
-					.tip = { 0.44f, 0.50f, 0.36f }, .tip_from = 0.85f };
+				// (gray olive green: a little bluer on some, never teal)
+				pinna = (paint_t){ .dark = { 0.20f * shade, 0.25f * shade, mixf(0.13f, 0.17f, blue) * shade },
+					.light = { 0.42f * shade, 0.48f * shade, mixf(0.30f, 0.37f, blue) * shade },
+					.tip = { 0.42f, 0.44f, 0.30f }, .tip_from = 0.85f };
 			}
 			// (narrow, widest near its foot, pointed: a folded leaflet seen
 			// from above, its fold a light line along it)
