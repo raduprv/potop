@@ -32,8 +32,8 @@
 #define DOME_MINIMUM_SIZE 512
 #define DOME_MAXIMUM_SIZE 4096
 // With the eye this far under the clouds (or less) the dome holds the upper
-// half of the sky only (DOME_BAND in clouds_volume.glsl: the curved layer
-// is seen down to about sqrt(2 * height / radius) under the horizon)
+// half of the sky only (DOME_BAND in dome_mapping.glsl: the curved layer,
+// as far as the clouds are seen, comes down to a little under the horizon)
 #define DOME_HALF_MAXIMUM_EYE_METERS 600.0f
 // The share of each march in what a texel ends up holding while the eye
 // moves (coarse: less of the old view lingers). Still, it comes from the
