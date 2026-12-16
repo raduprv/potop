@@ -5,11 +5,11 @@
 
 // Sky fragment shader: the dome's color in the direction of the pixel.
 
-layout(set = TEXTURE_SET, binding = 0) uniform sampler2D variation_texture;
-layout(set = TEXTURE_SET, binding = 1) uniform sampler2D dome_texture;  // the volumetric clouds (fog_parameters.w)
+layout(set = DRAW_SET, binding = DRAW_FIRST + 0) uniform sampler2D variation_texture;
+layout(set = DRAW_SET, binding = DRAW_FIRST + 1) uniform sampler2D dome_texture;  // the volumetric clouds (fog_parameters.w)
 // The moon's map, longitude by latitude (the near side in the middle):
 // rgb its color (sRGB), a its height
-layout(set = TEXTURE_SET, binding = 2) uniform sampler2D moon_texture;
+layout(set = DRAW_SET, binding = DRAW_FIRST + 2) uniform sampler2D moon_texture;
 #include "clouds.glsl"
 // The flat clouds, unless the volumetric ones are drawn over the sky
 #define SKY_FLAT_CLOUDS (1.0 - volumetric_clouds)

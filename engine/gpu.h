@@ -303,6 +303,77 @@ typedef struct
 
 SDL_GPUGraphicsPipeline *gpu_make_pipeline(const gpu_pipeline_info_t *info, const char *name);
 
+// ---------------------------------------------------------------------------
+// Drawing inside a pass, without SDL_GPU's names (docs/claude/05_vulkan_plan.md:
+// the renderers are moved onto these one file at a time, and then the
+// GPU underneath changed from SDL_GPU to Vulkan without touching them).
+// While SDL_GPU is underneath, the types are SDL_GPU's own under other
+// names, so a file that has moved and one that has not hand each other
+// textures and passes as they are. Formats, compare operations and the
+// like keep SDL_GPU's constants for good: a vocabulary, not a dependency.
+
+typedef SDL_GPUTexture gpu_texture_t;
+typedef SDL_GPUBuffer gpu_buffer_t;
+typedef SDL_GPUSampler gpu_sampler_t;
+typedef SDL_GPUShader gpu_shader_t;
+typedef SDL_GPUGraphicsPipeline gpu_pipeline_t;
+typedef SDL_GPURenderPass gpu_render_pass_t;
+
+// What a pass draws with is bound in groups, by how often it changes:
+//   the scene's     what every lit shader reads (the shadow maps, the
+//                   clouds' shadow, the sky's occlusion ...): once a pass;
+//   a material's    a thing's own textures: once a material (or, where
+//                   the card keeps every texture in one table, never);
+//   a draw's        what one renderer needs beside those: once a run of
+//                   its draws.
+// A group is made once, where its pipeline is made or its resources are
+// loaded, and bound by its handle; it is not put together again each
+// frame. What one of its slots holds may be changed (a texture made again
+// at another size, one borrowed from elsewhere that became another): by
+// gpu_group_set_*, at the time it changes, not at every draw.
+typedef enum
+{
+	GPU_LEVEL_SCENE = 0,
+	GPU_LEVEL_MATERIAL,
+	GPU_LEVEL_DRAW,
+	GPU_LEVEL_COUNT
+} gpu_level_t;
+
+typedef enum
+{
+	GPU_STAGE_VERTEX = 0,
+	GPU_STAGE_FRAGMENT,
+	GPU_STAGE_COUNT
+} gpu_stage_t;
+
+// The most textures, and the most buffers, a group holds for one stage
+#define GPU_GROUP_SLOTS 16
+
+typedef struct gpu_group_t gpu_group_t;
+
+// An empty group (NULL: out of memory). name: for the log
+gpu_group_t *gpu_group_create(gpu_level_t level, const char *name);
+void gpu_group_release(gpu_group_t *group);
+// Where the group's textures (and its buffers) start among a stage's, as
+// its shaders number them: their X_FIRST (common.glsl), 0 unless set. Only
+// SDL_GPU needs it, which numbers a stage's textures in one row; under
+// Vulkan each level is a set of its own, counted from 0
+void gpu_group_first_slots(gpu_group_t *group, gpu_stage_t stage, uint32_t first_texture, uint32_t first_buffer);
+// Slot (from 0, within the group) of a stage: a texture with the sampler
+// it is read through; a storage buffer the shaders read
+void gpu_group_set_texture(gpu_group_t *group, gpu_stage_t stage, uint32_t slot, gpu_texture_t *texture, gpu_sampler_t *sampler);
+void gpu_group_set_buffer(gpu_group_t *group, gpu_stage_t stage, uint32_t slot, gpu_buffer_t *buffer);
+// For the draws that follow in the pass. False, and nothing bound, if a
+// slot up to the last one set holds nothing: do not draw then
+bool gpu_group_bind(gpu_render_pass_t *pass, const gpu_group_t *group);
+
+void gpu_pass_pipeline(gpu_render_pass_t *pass, gpu_pipeline_t *pipeline);
+// Vertices straight from their index (no buffers), or from the buffers bound
+void gpu_draw(gpu_render_pass_t *pass, uint32_t vertex_count, uint32_t instance_count, uint32_t first_vertex, uint32_t first_instance);
+
+void gpu_release_shader(gpu_shader_t *shader);
+void gpu_release_pipeline(gpu_pipeline_t *pipeline);
+
 // OpenGL style clip space (depth -1..1, what math3d makes) to SDL_GPU's
 // (depth 0..1): for matrices that place vertices on the screen or in a
 // shadow map. Matrices only used to look things up keep OpenGL's

@@ -1527,3 +1527,155 @@ void gpu_vram_log(int most)
 	}
 	SDL_free(groups);
 }
+
+// ---------------------------------------------------------------------------
+// Groups, and drawing inside a pass (gpu.h). With SDL_GPU underneath a
+// group is the lists SDL_GPU is given at every bind, kept ready
+
+struct gpu_group_t
+{
+	gpu_level_t level;
+	char name[32];
+	uint32_t first_texture[GPU_STAGE_COUNT];
+	uint32_t first_buffer[GPU_STAGE_COUNT];
+	uint32_t texture_count[GPU_STAGE_COUNT];
+	uint32_t buffer_count[GPU_STAGE_COUNT];
+	SDL_GPUTextureSamplerBinding textures[GPU_STAGE_COUNT][GPU_GROUP_SLOTS];
+	SDL_GPUBuffer *buffers[GPU_STAGE_COUNT][GPU_GROUP_SLOTS];
+};
+
+gpu_group_t *gpu_group_create(gpu_level_t level, const char *name)
+{
+	gpu_group_t *group = SDL_calloc(1, sizeof(*group));
+
+	if (group == NULL)
+	{
+		return NULL;
+	}
+	group->level = level;
+	SDL_strlcpy(group->name, name != NULL ? name : "", sizeof(group->name));
+	return group;
+}
+
+void gpu_group_release(gpu_group_t *group)
+{
+	// (it owns nothing it holds)
+	SDL_free(group);
+}
+
+void gpu_group_first_slots(gpu_group_t *group, gpu_stage_t stage, uint32_t first_texture, uint32_t first_buffer)
+{
+	if (group == NULL || stage >= GPU_STAGE_COUNT)
+	{
+		return;
+	}
+	group->first_texture[stage] = first_texture;
+	group->first_buffer[stage] = first_buffer;
+}
+
+void gpu_group_set_texture(gpu_group_t *group, gpu_stage_t stage, uint32_t slot, gpu_texture_t *texture, gpu_sampler_t *sampler)
+{
+	if (group == NULL || stage >= GPU_STAGE_COUNT || slot >= GPU_GROUP_SLOTS)
+	{
+		SDL_assert(group == NULL || (stage < GPU_STAGE_COUNT && slot < GPU_GROUP_SLOTS));
+		return;
+	}
+	group->textures[stage][slot].texture = texture;
+	group->textures[stage][slot].sampler = sampler;
+	group->texture_count[stage] = SDL_max(group->texture_count[stage], slot + 1);
+}
+
+void gpu_group_set_buffer(gpu_group_t *group, gpu_stage_t stage, uint32_t slot, gpu_buffer_t *buffer)
+{
+	if (group == NULL || stage >= GPU_STAGE_COUNT || slot >= GPU_GROUP_SLOTS)
+	{
+		SDL_assert(group == NULL || (stage < GPU_STAGE_COUNT && slot < GPU_GROUP_SLOTS));
+		return;
+	}
+	group->buffers[stage][slot] = buffer;
+	group->buffer_count[stage] = SDL_max(group->buffer_count[stage], slot + 1);
+}
+
+// Whether every slot up to the last one set holds something (SDL_GPU binds
+// what it is given: an empty slot is a crash in the driver, not an error)
+static bool group_whole(const gpu_group_t *group)
+{
+	for (int stage = 0; stage < GPU_STAGE_COUNT; stage++)
+	{
+		for (uint32_t slot = 0; slot < group->texture_count[stage]; slot++)
+		{
+			if (group->textures[stage][slot].texture == NULL || group->textures[stage][slot].sampler == NULL)
+			{
+				return false;
+			}
+		}
+		for (uint32_t slot = 0; slot < group->buffer_count[stage]; slot++)
+		{
+			if (group->buffers[stage][slot] == NULL)
+			{
+				return false;
+			}
+		}
+	}
+	return true;
+}
+
+bool gpu_group_bind(gpu_render_pass_t *pass, const gpu_group_t *group)
+{
+	if (pass == NULL || group == NULL)
+	{
+		return false;
+	}
+	if (!group_whole(group))
+	{
+		SDL_LogError(SDL_LOG_CATEGORY_RENDER, "GPU: the group \"%s\" has an empty slot; not bound", group->name);
+		SDL_assert(false);
+		return false;
+	}
+	if (group->texture_count[GPU_STAGE_VERTEX] > 0)
+	{
+		SDL_BindGPUVertexSamplers(pass, group->first_texture[GPU_STAGE_VERTEX], group->textures[GPU_STAGE_VERTEX], group->texture_count[GPU_STAGE_VERTEX]);
+	}
+	if (group->texture_count[GPU_STAGE_FRAGMENT] > 0)
+	{
+		SDL_BindGPUFragmentSamplers(pass, group->first_texture[GPU_STAGE_FRAGMENT], group->textures[GPU_STAGE_FRAGMENT],
+			group->texture_count[GPU_STAGE_FRAGMENT]);
+	}
+	if (group->buffer_count[GPU_STAGE_VERTEX] > 0)
+	{
+		SDL_BindGPUVertexStorageBuffers(pass, group->first_buffer[GPU_STAGE_VERTEX], (SDL_GPUBuffer *const *)group->buffers[GPU_STAGE_VERTEX],
+			group->buffer_count[GPU_STAGE_VERTEX]);
+	}
+	if (group->buffer_count[GPU_STAGE_FRAGMENT] > 0)
+	{
+		SDL_BindGPUFragmentStorageBuffers(pass, group->first_buffer[GPU_STAGE_FRAGMENT], (SDL_GPUBuffer *const *)group->buffers[GPU_STAGE_FRAGMENT],
+			group->buffer_count[GPU_STAGE_FRAGMENT]);
+	}
+	return true;
+}
+
+void gpu_pass_pipeline(gpu_render_pass_t *pass, gpu_pipeline_t *pipeline)
+{
+	SDL_BindGPUGraphicsPipeline(pass, pipeline);
+}
+
+void gpu_draw(gpu_render_pass_t *pass, uint32_t vertex_count, uint32_t instance_count, uint32_t first_vertex, uint32_t first_instance)
+{
+	SDL_DrawGPUPrimitives(pass, vertex_count, instance_count, first_vertex, first_instance);
+}
+
+void gpu_release_shader(gpu_shader_t *shader)
+{
+	if (shader != NULL && gpu.device != NULL)
+	{
+		SDL_ReleaseGPUShader(gpu.device, shader);
+	}
+}
+
+void gpu_release_pipeline(gpu_pipeline_t *pipeline)
+{
+	if (pipeline != NULL && gpu.device != NULL)
+	{
+		SDL_ReleaseGPUGraphicsPipeline(gpu.device, pipeline);
+	}
+}

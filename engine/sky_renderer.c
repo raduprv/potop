@@ -11,7 +11,7 @@
 // if the file is not there
 #define MOON_MAP "textures/moon.png"
 
-static SDL_GPUTexture *load_moon(void)
+static gpu_texture_t *load_moon(void)
 {
 	size_t size = 0;
 	void *data = file_io_load_data_file(MOON_MAP, &size);
@@ -20,7 +20,7 @@ static SDL_GPUTexture *load_moon(void)
 	int channels = 0;
 	uint8_t *pixels = data != NULL ? stbi_load_from_memory(data, (int)size, &width, &height, &channels, 4) : NULL;
 	static uint8_t gray[4] = { 150, 150, 150, 128 };
-	SDL_GPUTexture *texture;
+	gpu_texture_t *texture;
 
 	SDL_free(data);
 	if (pixels == NULL)
@@ -60,17 +60,18 @@ bool sky_renderer_create(sky_renderer_t *renderer)
 	pipeline.depth_write = false;
 	pipeline.multisampled = true;
 	renderer->pipeline = gpu_make_pipeline(&pipeline, "sky");
-	SDL_ReleaseGPUShader(gpu.device, pipeline.vertex_shader);
-	SDL_ReleaseGPUShader(gpu.device, pipeline.fragment_shader);
-	return renderer->pipeline != NULL;
+	gpu_release_shader(pipeline.vertex_shader);
+	gpu_release_shader(pipeline.fragment_shader);
+	// (its textures are set at the first draw: two of the three are handed
+	// to it there)
+	renderer->group = gpu_group_create(GPU_LEVEL_DRAW, "sky");
+	return renderer->pipeline != NULL && renderer->group != NULL;
 }
 
 void sky_renderer_destroy(sky_renderer_t *renderer)
 {
-	if (renderer->pipeline != NULL)
-	{
-		SDL_ReleaseGPUGraphicsPipeline(gpu.device, renderer->pipeline);
-	}
+	gpu_release_pipeline(renderer->pipeline);
+	gpu_group_release(renderer->group);
 	if (renderer->moon_texture != NULL)
 	{
 		gpu_release_texture(renderer->moon_texture);
@@ -98,20 +99,30 @@ float sky_horizon_drop(const camera_t *camera, const terrain_t *terrain, const r
 	return SDL_min(height / SDL_sqrtf(height * height + haze_distance * haze_distance), 0.5f);
 }
 
-void sky_renderer_draw(sky_renderer_t *renderer, SDL_GPURenderPass *pass, SDL_GPUTexture *variation_texture, SDL_GPUTexture *dome_texture)
+void sky_renderer_draw(sky_renderer_t *renderer, gpu_render_pass_t *pass, gpu_texture_t *variation_texture, gpu_texture_t *dome_texture)
 {
-	SDL_GPUTextureSamplerBinding samplers[3] =
-	{
-		{ variation_texture, gpu.linear_repeat },
-		{ dome_texture != NULL ? dome_texture : variation_texture, gpu.linear_clamp },
-		{ renderer->moon_texture != NULL ? renderer->moon_texture : variation_texture, gpu.linear_repeat },
-	};
-
-	if (pass == NULL || renderer->pipeline == NULL)
+	if (pass == NULL || renderer->pipeline == NULL || renderer->group == NULL || variation_texture == NULL)
 	{
 		return;
 	}
-	SDL_BindGPUGraphicsPipeline(pass, renderer->pipeline);
-	SDL_BindGPUFragmentSamplers(pass, 0, samplers, 3);
-	SDL_DrawGPUPrimitives(pass, 3, 1, 0, 0);
+	// (no dome, no moon map: the flat clouds' field in their slots, which
+	// the shader then does not read)
+	if (dome_texture == NULL)
+	{
+		dome_texture = variation_texture;
+	}
+	if (renderer->variation_texture != variation_texture || renderer->dome_texture != dome_texture)
+	{
+		renderer->variation_texture = variation_texture;
+		renderer->dome_texture = dome_texture;
+		gpu_group_set_texture(renderer->group, GPU_STAGE_FRAGMENT, 0, variation_texture, gpu.linear_repeat);
+		gpu_group_set_texture(renderer->group, GPU_STAGE_FRAGMENT, 1, dome_texture, gpu.linear_clamp);
+		gpu_group_set_texture(renderer->group, GPU_STAGE_FRAGMENT, 2, renderer->moon_texture != NULL ? renderer->moon_texture : variation_texture,
+			gpu.linear_repeat);
+	}
+	gpu_pass_pipeline(pass, renderer->pipeline);
+	if (gpu_group_bind(pass, renderer->group))
+	{
+		gpu_draw(pass, 3, 1, 0, 0);
+	}
 }

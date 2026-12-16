@@ -97,11 +97,22 @@ Vulkan type in it. Two implementations behind it while the move lasts
 
 ### 3.1 Handles
 
-Opaque pointers: `gpu_texture_t`, `gpu_buffer_t`, `gpu_sampler_t`,
-`gpu_pipeline_t`, `gpu_compute_t`, `gpu_group_t`, `gpu_pass_t`. A handle
-is stable for the resource's life: what is behind it may be replaced (a
-texture grown by the streaming, a target remade on a resize) without the
-holder knowing.
+`gpu_texture_t`, `gpu_buffer_t`, `gpu_sampler_t`, `gpu_shader_t`,
+`gpu_pipeline_t`, `gpu_render_pass_t`, `gpu_group_t`. While SDL_GPU is
+underneath they are SDL_GPU's own types under other names (typedefs), so a
+file that has moved and one that has not hand each other textures and
+passes as they are, and the move can go one file at a time. Under Vulkan
+they become the layer's own structures.
+
+SDL_GPU's constants (texture formats, compare operations, cull modes)
+stay as the layer's vocabulary for good: the Vulkan backend translates
+them by a table. Renaming hundreds of constants would buy nothing.
+
+A resource that is replaced (a texture grown by the streaming, a target
+remade on a resize, a borrowed texture that became another) is told to
+the groups that hold it, by `gpu_group_set_texture`, when it changes. There
+is no hidden indirection behind a handle: simpler, and the same call
+under Vulkan rewrites the one descriptor.
 
 ### 3.2 Three levels of resources
 
@@ -235,8 +246,11 @@ The log says at start which of these the card has, in one line each.
 - **Stage 1 (the move, SDL_GPU underneath):** one file a commit. After
   each, the picture is the same: a fixed view's screenshot compared with
   the one before (Radu's machine, and the headless lavapipe runs for what
-  they cover). A counter script prints the SDL_GPU calls left outside
-  `gpu_sdl.c`; it starts at 814 for the engine and ends at 0.
+  they cover). `tools/count_sdl_gpu.sh` prints the SDL_GPU calls left
+  outside `engine/gpu.c`, by file: 748 before the first move, 0 at the
+  end. `tests/gpu/run.sh` runs the layer's own tests without the engine
+  (on lavapipe here); the same tests must pass unchanged on the Vulkan
+  backend.
 - **The Vulkan core:** written and tested by Claude in the sandbox on
   lavapipe with the validation layers on, including synchronization
   validation, through small programs (a triangle, a compute pass, an
@@ -264,6 +278,17 @@ The log says at start which of these the card has, in one line each.
 
 Stage 1 is where the volume is and where nothing should be seen. Stage 2
 is where things can look different.
+
+### Where stage 0 stands
+
+- Done (17 Dec 2026): groups, the pass's pipeline and plain draw, shader
+  and pipeline release in `gpu.h`; the levels' set names in `common.glsl`;
+  `sky_renderer.c` and `sky.frag` moved (its SPIR-V is byte for byte what it
+  was); `tests/gpu/group_test.c` passes on lavapipe. 742 calls left in 32
+  files.
+- Next: the objects' draw path, which needs the rest of the pass's
+  functions (vertex and index buffers, the draw's numbers, indirect draws)
+  and settles what the scene's group holds.
 
 ## 9. Ray tracing's first use
 
