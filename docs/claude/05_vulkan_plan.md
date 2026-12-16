@@ -246,9 +246,11 @@ The log says at start which of these the card has, in one line each.
   The same view on both, compared; differences listed with their reasons.
   Validation clean on Radu's card as well, since lavapipe forgives things
   real drivers do not and the other way round.
-- **Costs:** the timers' numbers per pass, before and after, in fixed
-  views Radu picks (not a hilltop looking at the sky: a village up close,
-  a forest walked through, a wreck coming down).
+- **Costs:** measured by Radu on his machine, where he chooses (a place
+  by the water he uses often; the map changes as the vegetation is made).
+  With the timers, per pass. A hilltop looking at the sky says nothing
+  about a village up close, a forest walked through or a wreck coming
+  down.
 
 ## 8. Stages, and what Radu gets at each
 
@@ -293,14 +295,14 @@ go; the CPU's BVH stays for the picking ray and for bullets.
 - Shaders are compiled by Radu (`make shaders`); SPIR-V is never
   committed.
 
-## 11. Open, for Radu
+## 11. Answered by Radu (17 Dec 2026)
 
-1. **Windows:** who runs it there, and when? Nothing in the plan waits on
-   it, but "runs on Windows" is not true until someone has.
-2. **The fixed views for costs** (section 7): three places on his map he
-   considers typical or heavy, as `goto` and `look` lines.
-3. **wrecking_ball's renderer** (262 calls, its own): moved with the
-   tools, or left on SDL_GPU for good as a side project?
+1. **Windows:** not known yet who runs it there; decided when it comes up.
+2. **Costs are measured by Radu, not by Claude.** The map changes all the
+   time while the vegetation is being made, so there are no fixed views to
+   pin down; he has a place by the water where he measures often.
+3. **wrecking_ball's renderer** (262 calls, its own): decided at the end,
+   after the tools have moved.
 
 ## 12. Risks
 
