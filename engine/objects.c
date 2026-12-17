@@ -929,6 +929,8 @@ static void release_tables_keeping(objects_t *objects, bool keep_pool)
 	SDL_free(objects->draw_materials);
 	SDL_free(objects->draw_classes);
 	SDL_free(objects->draw_levels);
+	SDL_free(objects->draw_flags);
+	objects->draw_flags = NULL;
 	objects->draw_models = NULL;
 	objects->draw_materials = NULL;
 	objects->draw_classes = NULL;
@@ -3789,6 +3791,10 @@ static const float lod_base_pixels[3] = { 300.0f, 120.0f, 50.0f };
 // ...casting no shadow (OBJECT_MATERIAL_NO_SHADOW): none of it drawn in the
 // shadow passes (objects_cull.comp gives it no instances there)
 #define DRAW_NO_SHADOW 0x800u
+// (the CPU's own, not looked at by the culling: a draw of the camera's
+// buildings' calls, one a material; a draw of the shadows' one call)
+#define DRAW_BUILDING_BATCH 0x1000u
+#define DRAW_SHADOW_BATCH 0x2000u
 // How far apart the trees are in the autumn (plant.glsl)
 
 // Shortest distance from a point to a box, squared
@@ -3903,9 +3909,12 @@ static bool build_pool(objects_t *objects, uint32_t *bases)
 	{
 		return false;
 	}
+	// (the tangents of all of them, for the camera to draw any of them
+	// from here; the weathering the buildings' part alone)
+	objects->pool_tangent_buffer = gpu_create_buffer(SDL_GPU_BUFFERUSAGE_VERTEX, (uint32_t)(sizeof(float) * 4 * vertex_total));
+	objects->pool_tangents_all = objects->pool_tangent_buffer != NULL;
 	if (building_vertex_total > 0)
 	{
-		objects->pool_tangent_buffer = gpu_create_buffer(SDL_GPU_BUFFERUSAGE_VERTEX, (uint32_t)(sizeof(float) * 4 * building_vertex_total));
 		objects->pool_weathering_buffer = gpu_create_buffer(SDL_GPU_BUFFERUSAGE_VERTEX, (uint32_t)(sizeof(float) * 4 * building_vertex_total));
 	}
 	// (the models' own uploads first: they may still be waiting)
@@ -3929,14 +3938,20 @@ static bool build_pool(objects_t *objects, uint32_t *bases)
 		{
 			continue;
 		}
-		for (int k = 0; k < (model_pooled_building(model) && objects->pool_weathering_buffer != NULL ? 4 : 2); k++)
+		for (int k = 0; k < 4; k++)
 		{
+			// (its tangents if it has any, its weathering if it is a
+			// building's)
+			if (sources[k] == NULL || targets[k] == NULL || (k == 3 && !model_pooled_building(model)))
+			{
+				continue;
+			}
 			gpu_copy_buffer(sources[k], 0, targets[k], strides[k] * firsts[k], strides[k] * counts[k]);
 		}
 	}
-	SDL_Log("Objects: the shared buffers: %.1f MB of vertices (%.1f MB of the buildings' with their tangents and weathering), %.1f MB of indices",
-		(double)((size_t)OBJECT_MODEL_VERTEX_BYTES * vertex_total) / 1048576.0, (double)(64 * building_vertex_total) / 1048576.0,
-		(double)(sizeof(uint32_t) * index_total) / 1048576.0);
+	SDL_Log("Objects: the shared buffers: %.1f MB of vertices, %.1f MB of their tangents, %.1f MB of the buildings' weathering, %.1f MB of indices",
+		(double)((size_t)OBJECT_MODEL_VERTEX_BYTES * vertex_total) / 1048576.0, (double)(16 * vertex_total) / 1048576.0,
+		(double)(16 * building_vertex_total) / 1048576.0, (double)(sizeof(uint32_t) * index_total) / 1048576.0);
 	return true;
 }
 
@@ -4144,7 +4159,9 @@ static bool upload_tables(objects_t *objects)
 	objects->draw_models = SDL_calloc((size_t)SDL_max(draw_count, 1), sizeof(int));
 	objects->draw_materials = SDL_calloc((size_t)SDL_max(draw_count, 1), sizeof(int));
 	objects->draw_levels = SDL_calloc((size_t)SDL_max(draw_count, 1), sizeof(int));
-	ok = ok && draws != NULL && objects->draw_models != NULL && objects->draw_materials != NULL && objects->draw_levels != NULL;
+	objects->draw_flags = SDL_calloc((size_t)SDL_max(draw_count, 1), sizeof(uint32_t));
+	ok = ok && draws != NULL && objects->draw_models != NULL && objects->draw_materials != NULL && objects->draw_levels != NULL
+		&& objects->draw_flags != NULL;
 	// (the shadows' shared buffers: each model's first index and vertex there)
 	uint32_t *pool_bases = SDL_calloc((size_t)model_count * 2, sizeof(uint32_t));
 	bool pooled = false;
@@ -4348,10 +4365,23 @@ static bool upload_tables(objects_t *objects)
 					// (its own mesh at that level, or the first part of its own)
 					draws[4 * objects->draw_count + 2] = (uint32_t)(level > 0 && material->lod_meshes ? material->lod_index_offset[level - 1]
 						: material->index_offset);
+					// Its arguments of the shared buffers: in the shadows for
+					// every material of a model that is in them; for the
+					// camera where its tangents are there too (and, a
+					// building's material, its weathering). Of those, the
+					// ones that go in a call of many: the shadows' opaque
+					// ones, the camera's buildings'
+					bool in_pool = pooled && model_pooled(model) && material->texture != NULL;
+					bool shadow_batched = pooled && draw_batched_in_shadows(model, material);
+					bool building = building_material(objects, model, material);
+					bool building_pooled = model_pooled_building(model) && objects->pool_weathering_buffer != NULL;
+					bool building_batched = shadow_batched && building_pooled && building;
+					bool camera_pooled = in_pool && objects->pool_tangent_buffer != NULL && objects->pool_tangents_all && model->tangent_buffer != NULL
+						&& (!building || building_pooled);
+
 					draws[4 * objects->draw_count + 3] = (uint32_t)level | (material->shuffled ? DRAW_SHUFFLED : 0u)
-						| (pooled && draw_batched_in_shadows(model, material) ? DRAW_POOLED : 0u)
-						| (pooled && draw_batched_in_shadows(model, material) && model_pooled_building(model) && objects->pool_weathering_buffer != NULL
-							&& building_material(objects, model, material) ? DRAW_POOLED_CAMERA : 0u)
+						| (in_pool ? DRAW_POOLED : 0u) | (camera_pooled ? DRAW_POOLED_CAMERA : 0u)
+						| (shadow_batched ? DRAW_SHADOW_BATCH : 0u) | (building_batched ? DRAW_BUILDING_BATCH : 0u)
 						| (material->no_shadow ? DRAW_NO_SHADOW : 0u);
 					objects->draw_models[objects->draw_count] = m;
 					objects->draw_materials[objects->draw_count] = k;
@@ -4376,7 +4406,7 @@ static bool upload_tables(objects_t *objects)
 					sorted[d].model = objects->draw_models[d];
 					sorted[d].material = objects->draw_materials[d];
 					sorted[d].level = objects->draw_levels[d];
-					sorted[d].group = (draws[4 * d + 3] & DRAW_POOLED_CAMERA) != 0u ? 0 : ((draws[4 * d + 3] & DRAW_POOLED) != 0u ? 1 : 2);
+					sorted[d].group = (draws[4 * d + 3] & DRAW_BUILDING_BATCH) != 0u ? 0 : ((draws[4 * d + 3] & DRAW_SHADOW_BATCH) != 0u ? 1 : 2);
 					sorted[d].order = d;
 				}
 				SDL_qsort_r(sorted, (size_t)material_draws, sizeof(table_draw_t), compare_table_draws, objects);
@@ -4414,7 +4444,7 @@ static bool upload_tables(objects_t *objects)
 				// (no room to sort them: none batched, each drawn as it was)
 				for (int d = 0; d < material_draws; d++)
 				{
-					draws[4 * d + 3] &= ~(DRAW_POOLED | DRAW_POOLED_CAMERA);
+					draws[4 * d + 3] &= ~(DRAW_POOLED | DRAW_POOLED_CAMERA | DRAW_BUILDING_BATCH | DRAW_SHADOW_BATCH);
 				}
 			}
 			SDL_free(sorted);
@@ -4437,6 +4467,12 @@ static bool upload_tables(objects_t *objects)
 		}
 		objects->impostor_draw_count = objects->draw_count - objects->impostor_first_draw;
 		objects->draw_table_stamp++;
+		// (each draw's flags kept: draw_models binds the shared buffers or
+		// the model's own by them)
+		for (int d = 0; d < objects->draw_count; d++)
+		{
+			objects->draw_flags[d] = draws[4 * d + 3];
+		}
 		// Each model's sway and flutter in the wind: from the type it is the
 		// model of (the first, if several)
 		SDL_free(objects->model_wind);
@@ -6577,6 +6613,18 @@ static bool bind_material(const objects_t *objects, gpu_render_pass_t *pass, int
 	return gpu_group_bind_mapped(pass, material_group(objects, objects->draw_models[draw], objects->draw_materials[draw], sampler), map);
 }
 
+// Whether a draw's arguments, in the pass prepared, are of the shared
+// buffers (objects.h; the culling writes them so by the draw's flags): it
+// is then drawn with those bound, not its model's own
+#define BOUND_POOL -2
+static bool draw_from_pool(const objects_t *objects, int draw)
+{
+	uint32_t flag = camera_drawn(objects->prepared_pass) ? DRAW_POOLED_CAMERA : DRAW_POOLED;
+
+	return objects->draw_flags != NULL && (objects->draw_flags[draw] & flag) != 0u && objects->pool_vertex_buffer != NULL
+		&& objects->pool_index_buffer != NULL;
+}
+
 static int draw_models(const objects_t *objects, gpu_render_pass_t *pass, bool alpha_pass, draw_kind_t kind)
 {
 	int draw_calls = 0;
@@ -6757,7 +6805,24 @@ static int draw_models(const objects_t *objects, gpu_render_pass_t *pass, bool a
 			}
 			continue;
 		}
-		if (bound_model != objects->draw_models[d])
+		// (its arguments are of the shared buffers, for this pass: those
+		// bound, once for all such draws; or of its model's own)
+		if (draw_from_pool(objects, d))
+		{
+			if (bound_model != BOUND_POOL)
+			{
+				gpu_buffer_t *vertex_buffers[4] =
+				{
+					objects->pool_vertex_buffer, objects->instance_buffers[objects->prepared_pass], objects->pool_tangent_buffer,
+					objects->pool_weathering_buffer,
+				};
+
+				gpu_pass_vertex_buffers(pass, 0, vertex_buffers, buildings ? 4 : (camera_drawn(objects->prepared_pass) ? 3 : 2));
+				gpu_pass_index_buffer(pass, objects->pool_index_buffer, SDL_GPU_INDEXELEMENTSIZE_32BIT);
+				bound_model = BOUND_POOL;
+			}
+		}
+		else if (bound_model != objects->draw_models[d])
 		{
 			gpu_buffer_t *vertex_buffers[4] =
 			{
@@ -7013,14 +7078,22 @@ static int draw_moss_shells(const objects_t *objects, gpu_render_pass_t *pass, c
 			continue;
 		}
 		{
-			gpu_buffer_t *vertex_buffers[3] = { model->vertex_buffer, objects->instance_buffers[objects->prepared_pass], model->tangent_buffer };
+			// (of the shared buffers or its model's own, as its arguments
+			// are: draw_from_pool)
+			bool from_pool = draw_from_pool(objects, d);
+			gpu_buffer_t *vertex_buffers[3] =
+			{
+				from_pool ? objects->pool_vertex_buffer : model->vertex_buffer, objects->instance_buffers[objects->prepared_pass],
+				from_pool ? objects->pool_tangent_buffer : model->tangent_buffer,
+			};
 
 			if (!bind_material(objects, pass, d, gpu.linear_repeat, &material_map))
 			{
 				continue;
 			}
 			gpu_pass_vertex_buffers(pass, 0, vertex_buffers, 3);
-			gpu_pass_index_buffer(pass, model->index_buffer, model->index_size);
+			gpu_pass_index_buffer(pass, from_pool ? objects->pool_index_buffer : model->index_buffer,
+				from_pool ? SDL_GPU_INDEXELEMENTSIZE_32BIT : model->index_size);
 		}
 		prop_material_uniforms(objects, model, material, &material_uniforms);
 		gpu_push_block(GPU_STAGE_FRAGMENT, GPU_BLOCK_DRAW, &material_uniforms, sizeof(material_uniforms));

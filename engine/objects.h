@@ -441,6 +441,7 @@ typedef struct
 	uint8_t *draw_classes;
 	int draw_class_capacity;
 	int *draw_levels;                  // the level of detail each is drawn at (objects_cull.comp)
+	uint32_t *draw_flags;              // objects.c's DRAW_ flags of each: whether its arguments are of the shared buffers, by the pass
 	int draw_count;
 	// The shadows' shared buffers: every model's vertices and indices (but
 	// the plants', which the shadows draw each with its own wind) in one
@@ -457,8 +458,13 @@ typedef struct
 	// first in the table (building_batch_count of them), sorted by material,
 	// so that the draws of one material (its textures, its look) in every
 	// building go in one call (DRAW_POOLED_CAMERA)
+	// (the tangents of every model in the shared buffers, not the
+	// buildings' alone, where pool_tangents_all: every draw of those models
+	// is then drawn from the shared buffers by the camera too, with no
+	// buffers bound a model, DRAW_POOLED_CAMERA)
 	gpu_buffer_t *pool_tangent_buffer;
 	gpu_buffer_t *pool_weathering_buffer;
+	bool pool_tangents_all;
 	// The shared buffers kept when only procedural models came (they are
 	// never in them): each model's first index and vertex there as they
 	// were made, for the tables made again without copying them anew

@@ -658,8 +658,17 @@ Steps, each one testable alone:
      records are made again when a setting they hold changes
      (draw_record_inputs), and only those that changed are sent up. The
      moss's shells still push theirs a layer.
-   - 3c: every model's geometry in the shared buffers (the plants'
-     too; the 16-bit indices widened).
+   - 3c: every model's geometry in the shared buffers. *The first part
+     done, not yet seen running in the game by me:* the shared buffers
+     hold the tangents of every model in them (not the buildings'
+     alone), and every draw of such a model has its arguments of the
+     shared buffers, in the shadows and for the camera
+     (`DRAW_POOLED`, `DRAW_POOLED_CAMERA`; kept by the CPU in
+     `draw_flags`): `draw_models` binds the shared buffers once for
+     them, a model's own only for those not in the pool. On both
+     backends. Still to do: the plants (pools of their own: their
+     vertices, tangents and plant data), which is where the memory
+     goes: to be weighed first.
    - 3d: the table's draws sorted by pipeline, one indirect call each;
      the draws of what is not in view cost an empty draw on the card.
      The models' near-first order between themselves goes (to be
