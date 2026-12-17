@@ -34,17 +34,17 @@ typedef struct
 typedef struct
 {
 	char path[ACTOR_MODEL_PATH_LENGTH]; // relative to data/
-	SDL_GPUBuffer *vertex_buffer;      // actor_file_vertex_t, as in the file
-	SDL_GPUBuffer *tangent_buffer;     // float[4] per vertex (from the file, or made from the UVs)
-	SDL_GPUBuffer *index_buffer;
+	gpu_buffer_t *vertex_buffer;      // actor_file_vertex_t, as in the file
+	gpu_buffer_t *tangent_buffer;     // float[4] per vertex (from the file, or made from the UVs)
+	gpu_buffer_t *index_buffer;
 	SDL_GPUIndexElementSize index_size;
 	int index_count;
-	SDL_GPUTexture *texture;
+	gpu_texture_t *texture;
 	// The shading maps (version 2 files); NULL: the neutral ones
 	// (object_default_texture)
-	SDL_GPUTexture *normal_texture;
-	SDL_GPUTexture *orm_texture;
-	SDL_GPUTexture *emissive_texture;
+	gpu_texture_t *normal_texture;
+	gpu_texture_t *orm_texture;
+	gpu_texture_t *emissive_texture;
 	bool shaded;                       // any of the maps: lit physically (render.pbr_shading), else the plain diffuse light
 	bool alpha_tested;
 	vec3_t bounds_minimum;             // bind pose, game axes, meters

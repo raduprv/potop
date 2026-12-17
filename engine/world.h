@@ -61,6 +61,7 @@
 #include "areas.h"
 #include "noises.h"
 #include "camera.h"
+#include "gpu.h"
 
 // The groups of shaders whose work can be left out a part at a time
 // (world_t's shader_skip; the scene block's shader_skip has room for four),
@@ -562,7 +563,7 @@ typedef struct
 	bool capture;                  // the frame goes to a screenshot (post_draw)
 	// Called in the scene's pass after everything of the world, before the
 	// exposure and tone (the weapon in hand); may be NULL
-	void (*draw_in_scene)(void *user, SDL_GPURenderPass *pass, int scene_width, int scene_height);
+	void (*draw_in_scene)(void *user, gpu_render_pass_t *pass, int scene_width, int scene_height);
 	void *user;
 } world_render_options_t;
 

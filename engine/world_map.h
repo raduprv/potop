@@ -16,10 +16,11 @@
 #include "objects.h"
 #include "terrain.h"
 #include "water.h"
+#include "gpu.h"
 
 typedef struct
 {
-	SDL_GPUTexture *texture;
+	gpu_texture_t *texture;
 	int width;
 	int height;
 	bool from_artist;

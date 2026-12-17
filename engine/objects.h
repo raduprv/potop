@@ -35,6 +35,7 @@
 #include "shadow_map.h"
 #include "terrain.h"
 #include "water.h"
+#include "gpu.h"
 
 // Side of the grid cells objects are sorted into
 #define OBJECTS_GRID_CELL_METERS 32.0f

@@ -34,7 +34,7 @@ typedef struct
 	// the middle of one) and how high its top (g, of the layer's thickness;
 	// it stands on the layer's bottom); how much of a sheet (b; all at one
 	// height, the shader's). Filtered and repeating
-	SDL_GPUTexture *field_texture;
+	gpu_texture_t *field_texture;
 	int32_t patch_count;
 	float made_for[5];          // the settings it was made for
 	bool made;

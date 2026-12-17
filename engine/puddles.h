@@ -7,6 +7,7 @@
 
 #include <SDL3/SDL.h>
 #include <stdbool.h>
+#include "gpu.h"
 
 // Puddles: after rain the ground holds water in its hollows (and the thin
 // water the simulation leaves on it is one as it is). Where they are is

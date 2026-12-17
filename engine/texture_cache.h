@@ -71,10 +71,10 @@ void texture_cache_name(const char *relative_path, char *name_out, size_t name_o
 
 // A texture (2D, or a 2D array with layer_count > 1) to hold them: BC7
 // where the GPU reads it, else RGBA8
-SDL_GPUTexture *texture_cache_create(uint32_t width, uint32_t height, uint32_t layer_count, uint32_t level_count);
+gpu_texture_t *texture_cache_create(uint32_t width, uint32_t height, uint32_t layer_count, uint32_t level_count);
 // The same, a 2D array whatever its layers (one too: a shader's sampler
 // of arrays wants an array)
-SDL_GPUTexture *texture_cache_create_array(uint32_t width, uint32_t height, uint32_t layer_count, uint32_t level_count);
+gpu_texture_t *texture_cache_create_array(uint32_t width, uint32_t height, uint32_t layer_count, uint32_t level_count);
 // A layer's smallest level's first texel (its blocks, every level: as
 // texture_cache_upload_layer takes them), decoded: what a shader's
 // textureLod at the last level reads, its average (RGBA8)
@@ -97,13 +97,13 @@ void texture_cache_level_mean(const uint8_t *level_blocks, uint32_t level_width,
 #define TEXTURE_CACHE_LEAST_HALVED_SIDE 64u
 void texture_cache_set_halvings(int halvings);
 uint32_t texture_cache_levels_left_out(uint32_t width, uint32_t height, uint32_t level_count);
-SDL_GPUTexture *texture_cache_create_image(const uint8_t *blocks, uint32_t width, uint32_t height, uint32_t level_count);
+gpu_texture_t *texture_cache_create_image(const uint8_t *blocks, uint32_t width, uint32_t height, uint32_t level_count);
 // The most of its largest levels a picture can go without (down to
 // TEXTURE_CACHE_LEAST_HALVED_SIDE, in whole blocks; never fewer than
 // texture_cache_levels_left_out), and the texture made without left_out of
 // them (blocks: every level, as above)
 uint32_t texture_cache_levels_most_left_out(uint32_t width, uint32_t height, uint32_t level_count);
-SDL_GPUTexture *texture_cache_create_image_without(const uint8_t *blocks, uint32_t width, uint32_t height, uint32_t level_count,
+gpu_texture_t *texture_cache_create_image_without(const uint8_t *blocks, uint32_t width, uint32_t height, uint32_t level_count,
 	uint32_t left_out);
 // Where a cached picture's blocks are: its file (relative to data/) and
 // how far into it they start (the largest level first, each of
@@ -112,11 +112,11 @@ SDL_GPUTexture *texture_cache_create_image_without(const uint8_t *blocks, uint32
 void texture_cache_image_file(const char *name, char *relative_path_out, size_t relative_path_out_size, uint32_t *blocks_offset_out);
 // Levels of a texture's layer from first_level on (its level in the
 // texture; width x height: that level's size; blocks: from that level on)
-void texture_cache_upload_levels(SDL_GPUTexture *texture, uint32_t layer, uint32_t first_level, uint32_t width, uint32_t height,
+void texture_cache_upload_levels(gpu_texture_t *texture, uint32_t layer, uint32_t first_level, uint32_t width, uint32_t height,
 	uint32_t level_count, const uint8_t *blocks);
 
 // One layer's blocks (every level) up into it (decoded where it is RGBA8)
-void texture_cache_upload_layer(SDL_GPUTexture *texture, uint32_t layer, uint32_t width, uint32_t height, uint32_t level_count,
+void texture_cache_upload_layer(gpu_texture_t *texture, uint32_t layer, uint32_t width, uint32_t height, uint32_t level_count,
 	const uint8_t *blocks);
 
 #endif

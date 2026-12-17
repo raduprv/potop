@@ -37,6 +37,7 @@
 #include "journal.h"
 #include "markers.h"
 #include "ui_backend.h"
+#include "gpu.h"
 
 #define HUD_NAMEPLATES_MAX 16
 #define HUD_NOTICES_MAX 6
@@ -119,7 +120,7 @@ typedef struct
 	const hud_world_shape_t *world_shapes;
 	int world_shape_count;
 	// The world map's picture (NULL: none) and how many meters it spans
-	SDL_GPUTexture *map_texture;
+	gpu_texture_t *map_texture;
 	int map_texture_width;
 	int map_texture_height;
 	float map_extent_meters;

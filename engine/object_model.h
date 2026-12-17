@@ -36,12 +36,12 @@
 
 typedef struct
 {
-	SDL_GPUTexture *texture;       // RGBA8, mipmapped, owned by the texture cache: the base color (sRGB)
+	gpu_texture_t *texture;       // RGBA8, mipmapped, owned by the texture cache: the base color (sRGB)
 	// What the physically based shading takes (see object_format.h); a
 	// shared neutral one (object_default_texture) where the model has none
-	SDL_GPUTexture *normal_texture;
-	SDL_GPUTexture *orm_texture;   // occlusion, roughness, metal
-	SDL_GPUTexture *emissive_texture;
+	gpu_texture_t *normal_texture;
+	gpu_texture_t *orm_texture;   // occlusion, roughness, metal
+	gpu_texture_t *emissive_texture;
 	// It has maps of its own (.pobj): lit physically when render.pbr_shading
 	// is on. Without (.e3d), the plain diffuse light, which costs less and
 	// looks the same with the neutral maps
@@ -109,23 +109,23 @@ static const int OBJECT_PLANT_VERTEX_FLOATS = 8;
 typedef struct
 {
 	char name[OBJECT_MODEL_NAME_LENGTH]; // file path relative to data/
-	SDL_GPUBuffer *vertex_buffer;  // object_vertex_t: position, normal, uv (8 floats)
-	SDL_GPUBuffer *tangent_buffer; // float[4] per vertex: along the texture's U, w the bitangent's sign
+	gpu_buffer_t *vertex_buffer;  // object_vertex_t: position, normal, uv (8 floats)
+	gpu_buffer_t *tangent_buffer; // float[4] per vertex: along the texture's U, w the bitangent's sign
 	// A plant's: float[8] per vertex (OBJECT_PLANT_VERTEX_FLOATS): what it
 	// is on the plant (object_file_plant_vertex_t), where its baked snow
 	// takes it (object_file_snow_vertex_t; 0 without); NULL: not a plant
-	SDL_GPUBuffer *plant_buffer;
+	gpu_buffer_t *plant_buffer;
 	// A building's (any OBJECT_MATERIAL_AGED material): float[4] per vertex,
 	// its weathering (object_file_weathering_vertex_t; open, no edge, no
 	// shelter where the file has none); NULL: none aged
-	SDL_GPUBuffer *weathering_buffer;
+	gpu_buffer_t *weathering_buffer;
 	// Its type's age (objects.ini, set by objects.c): how weathered its aged
 	// materials look, how much that differs from one to the next, how high
 	// the dirt splashes up its walls (meters)
 	float age;
 	float age_random;
 	float dirt_meters;
-	SDL_GPUBuffer *index_buffer;
+	gpu_buffer_t *index_buffer;
 	SDL_GPUIndexElementSize index_size; // 16 or 32 bit
 	// How many vertices and indices its buffers hold (the objects' shared
 	// buffers copy them, objects.c)
@@ -193,7 +193,7 @@ typedef struct
 typedef struct
 {
 	char path[OBJECT_MODEL_NAME_LENGTH + 128];
-	SDL_GPUTexture *texture;
+	gpu_texture_t *texture;
 	SDL_Time file_time;            // when its file was written (0: not a file of its own, a .pobj's)
 	bool data;                     // values, not colors (normals, orm): its alpha is data too (a height), never bled into
 	// Streaming (object_texture_cache_stream). Where its compressed levels
@@ -230,8 +230,8 @@ typedef struct
 	// Textures changed for whole ones outside the stream (asked for by
 	// name while small: object_texture_cache_get), for whoever points the
 	// models at textures to take (object_texture_cache_take_change)
-	SDL_GPUTexture **changed_old;
-	SDL_GPUTexture **changed_new;
+	gpu_texture_t **changed_old;
+	gpu_texture_t **changed_new;
 	int changed_count;
 	int changed_capacity;
 } object_texture_cache_t;
@@ -244,7 +244,7 @@ void object_texture_cache_destroy(object_texture_cache_t *cache);
 // color, so mipmaps do not grow dark fringes; the upload makes a mipmapped
 // RGBA8 texture of the pixels (NULL if the GPU refuses)
 void object_texture_bleed_transparent_colors(uint8_t *pixels, int width, int height);
-SDL_GPUTexture *object_texture_upload(const uint8_t *pixels, int width, int height);
+gpu_texture_t *object_texture_upload(const uint8_t *pixels, int width, int height);
 
 // A texture whose pixels come packed inside a model's or an actor's file
 // (zlib'd RGBA8), kept like the ones of files of their own: compressed
@@ -257,8 +257,8 @@ SDL_GPUTexture *object_texture_upload(const uint8_t *pixels, int width, int heig
 // compressed and saved, or as object_texture_upload where its size is not
 // in whole blocks)
 uint32_t object_texture_packed_key(const uint8_t *packed, size_t packed_size, int width, int height, texture_cache_kind_t kind);
-SDL_GPUTexture *object_texture_kept(const char *name, uint32_t key, int width, int height);
-SDL_GPUTexture *object_texture_upload_kept(const char *name, uint32_t key, const uint8_t *pixels, int width, int height,
+gpu_texture_t *object_texture_kept(const char *name, uint32_t key, int width, int height);
+gpu_texture_t *object_texture_upload_kept(const char *name, uint32_t key, const uint8_t *pixels, int width, int height,
 	texture_cache_kind_t kind);
 
 // Streaming: a texture's largest levels are on the GPU only while
@@ -282,20 +282,20 @@ SDL_GPUTexture *object_texture_upload_kept(const char *name, uint32_t key, const
 // A change made outside the stream (see changed_old), the oldest first:
 // false when there is none left. The caller's as the stream's: everything
 // pointed at the new texture, the old one released
-bool object_texture_cache_take_change(object_texture_cache_t *cache, SDL_GPUTexture **old_out, SDL_GPUTexture **new_out);
+bool object_texture_cache_take_change(object_texture_cache_t *cache, gpu_texture_t **old_out, gpu_texture_t **new_out);
 // A texture of the cache's about to be kept outside the models by its
 // pointer (not asked for by name: a model's own, found through it): never
 // changed from now on, and whole; the texture to keep (another, if it had
 // to be made whole: see changed_old), the same if it is not the cache's
-SDL_GPUTexture *object_texture_cache_pin(object_texture_cache_t *cache, SDL_GPUTexture *texture);
+gpu_texture_t *object_texture_cache_pin(object_texture_cache_t *cache, gpu_texture_t *texture);
 // The entries whose path has text in it, a line each to the log: its size,
 // how many of its levels are left out, what is wanted of it, whether it is
 // streamed or why not (the console's "textures <text>")
 void object_texture_cache_log(const object_texture_cache_t *cache, const char *text);
 void object_texture_cache_want_none(object_texture_cache_t *cache);
-void object_texture_cache_want(object_texture_cache_t *cache, SDL_GPUTexture *texture, uint32_t left_out);
-bool object_texture_cache_whole(object_texture_cache_t *cache, SDL_GPUTexture *texture);
-bool object_texture_cache_stream(object_texture_cache_t *cache, double seconds, SDL_GPUTexture **old_out, SDL_GPUTexture **new_out);
+void object_texture_cache_want(object_texture_cache_t *cache, gpu_texture_t *texture, uint32_t left_out);
+bool object_texture_cache_whole(object_texture_cache_t *cache, gpu_texture_t *texture);
+bool object_texture_cache_stream(object_texture_cache_t *cache, double seconds, gpu_texture_t **old_out, gpu_texture_t **new_out);
 // How many are streamed, how many of those whole, and the megabytes on the
 // GPU against what they would be whole (the console's)
 void object_texture_cache_stream_statistics(const object_texture_cache_t *cache, int *streamed_out, int *whole_out, double *megabytes_out,
@@ -324,13 +324,13 @@ bool object_model_make(object_model_t *model, const char *name, const float *ver
 // The mean of a part of a cache's texture (texture_cache_level_mean: the
 // colour, then how much of it is there), from a small level of its
 // compressed levels, read from its file; false if it has none
-bool object_texture_cache_mean(object_texture_cache_t *cache, SDL_GPUTexture *texture, const float uv_minimum[2], const float uv_maximum[2],
+bool object_texture_cache_mean(object_texture_cache_t *cache, gpu_texture_t *texture, const float uv_minimum[2], const float uv_maximum[2],
 	float mean_out[4]);
 
 // The texture at the path (relative to data/), from the cache, loaded on
 // its first use; data: values, not colors (a normal map, an orm map). NULL
 // if it cannot be loaded.
-SDL_GPUTexture *object_texture_cache_get(object_texture_cache_t *cache, const char *relative_path, bool data);
+gpu_texture_t *object_texture_cache_get(object_texture_cache_t *cache, const char *relative_path, bool data);
 
 // Reloading what changed on disk (objects_reload_changed): true if the
 // model's file was written since it was loaded (and a moment ago, so it is
@@ -341,11 +341,11 @@ bool object_model_file_changed(const object_model_t *model);
 // anew in place, the old one handed out (old_out, new_out, up to max) for
 // the models to be pointed at the new one, then released by the caller.
 // Returns how many
-int object_texture_cache_reload_changed(object_texture_cache_t *cache, SDL_GPUTexture **old_out, SDL_GPUTexture **new_out, int max);
+int object_texture_cache_reload_changed(object_texture_cache_t *cache, gpu_texture_t **old_out, gpu_texture_t **new_out, int max);
 
 // Takes a texture out of the cache and releases it (nothing if it is not
 // in it)
-void object_texture_cache_drop(object_texture_cache_t *cache, SDL_GPUTexture *texture);
+void object_texture_cache_drop(object_texture_cache_t *cache, gpu_texture_t *texture);
 
 // The neutral maps for what a model does not have: a flat normal, no
 // occlusion, rough and not metal and reflecting nothing (its alpha 0: the
@@ -360,12 +360,12 @@ typedef enum
 	OBJECT_DEFAULT_COUNT
 } object_default_texture_t;
 
-SDL_GPUTexture *object_default_texture(object_default_texture_t which);
+gpu_texture_t *object_default_texture(object_default_texture_t which);
 void object_default_textures_release(void);
 
 // A texture of a single color (RGBA8, 4x4), for a material's factor alone;
 // NULL if the GPU refuses
-SDL_GPUTexture *object_texture_solid(const uint8_t color[4]);
+gpu_texture_t *object_texture_solid(const uint8_t color[4]);
 
 // Tangents from texture coordinates (summed over the triangles, made square
 // to the normals; w the bitangent's sign), for vertices of any layout:

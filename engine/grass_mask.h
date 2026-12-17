@@ -53,7 +53,7 @@ typedef struct
 
 typedef struct
 {
-	SDL_GPUBuffer *buffer;         // the texels, as the scatter reads them (uint words, four texels each)
+	gpu_buffer_t *buffer;         // the texels, as the scatter reads them (uint words, four texels each)
 	uint8_t *texels;               // the same on the CPU, wrapped round
 	int32_t origin_x;              // the window's first texel (texel coordinates: meters times the texels per meter)
 	int32_t origin_z;

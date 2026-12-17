@@ -58,6 +58,7 @@
 #include "navigation.h"
 #include "terrain.h"
 #include "water.h"
+#include "gpu.h"
 
 #define ACTOR_TYPES_MAX 64
 #define ACTOR_TYPE_NAME_LENGTH 48

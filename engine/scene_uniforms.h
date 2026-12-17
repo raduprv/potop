@@ -9,6 +9,7 @@
 #include "settings.h"
 #include "shadow_map.h"
 #include "terrain.h"
+#include "gpu.h"
 
 // std140, as scene_block in scene.glsl: vec3 + float pairs share 16 bytes
 typedef struct
@@ -73,28 +74,28 @@ void scene_uniforms_push(const scene_uniforms_t *scene);
 
 // The ground's heights (R32F) and the water on it (RG32F: depth) the
 // objects' shaders read (ground_water.glsl); NULL: none (stand ins are bound)
-void scene_ground_set(SDL_GPUTexture *height_texture, SDL_GPUTexture *water_texture);
+void scene_ground_set(gpu_texture_t *height_texture, gpu_texture_t *water_texture);
 // Bound to fragment sampler slots first .. first + 4 (the sky's below)
-void scene_ground_bind(SDL_GPURenderPass *pass, uint32_t first);
+void scene_ground_bind(gpu_render_pass_t *pass, uint32_t first);
 // The same five into the scene's group (scene_group.h), and the sky's three
 // for the vertex stage (sky_vertex.glsl): for the renderers that bind the
 // group
 void scene_ground_fill_scene_group(gpu_group_t *scene);
 // The sky's occlusion (sky_occlusion.h; NULL: none), its layers and its
 // bounce texture, the third, fourth and fifth of them
-void scene_ground_set_sky_occlusion(SDL_GPUTexture *sky_occlusion_texture, SDL_GPUTexture *layers_texture, SDL_GPUTexture *bounce_texture);
+void scene_ground_set_sky_occlusion(gpu_texture_t *sky_occlusion_texture, gpu_texture_t *layers_texture, gpu_texture_t *bounce_texture);
 // The ground's heights, the sky's occlusion, its layers and its bounce
 // texture alone at first and the next three (the impostors' shader)
-void scene_ground_bind_sky(SDL_GPURenderPass *pass, uint32_t first);
+void scene_ground_bind_sky(gpu_render_pass_t *pass, uint32_t first);
 // The sky's occlusion and its layers as vertex samplers at first and the
 // next (the particles' shader)
-void scene_ground_bind_sky_vertex(SDL_GPURenderPass *pass, uint32_t first);
+void scene_ground_bind_sky_vertex(gpu_render_pass_t *pass, uint32_t first);
 // The sky's occlusion, its layers, its bounce texture and the far shadow map
 // as vertex samplers at first and the next three (sky_vertex.glsl)
-void scene_ground_bind_sky_vertex4(SDL_GPURenderPass *pass, uint32_t first, SDL_GPUTexture *far_shadow);
+void scene_ground_bind_sky_vertex4(gpu_render_pass_t *pass, uint32_t first, gpu_texture_t *far_shadow);
 // The ground's heights, the sky's occlusion and its layers for a compute
 // shader at first and the next two (the fog's)
-void scene_ground_bind_sky_compute(SDL_GPUComputePass *compute, uint32_t first);
+void scene_ground_bind_sky_compute(gpu_compute_pass_t *compute, uint32_t first);
 // Whether the ground and the water are there (scene_uniforms_t.ground_map's
 // z)
 bool scene_ground_ready(void);

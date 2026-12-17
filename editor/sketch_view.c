@@ -63,7 +63,7 @@ void sketch_view_destroy(sketch_view_t *view)
 {
 	if (view->texture != NULL)
 	{
-		SDL_ReleaseGPUTexture(gpu.device, view->texture);
+		gpu_release_texture(view->texture);
 	}
 	SDL_free(view->land);
 	SDL_free(view->heights);

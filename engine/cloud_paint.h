@@ -23,6 +23,7 @@
 #include <stdint.h>
 
 #include <SDL3/SDL.h>
+#include "gpu.h"
 
 #define CLOUD_PAINT_SIZE 256
 #define CLOUD_PAINT_NEUTRAL 128
@@ -43,7 +44,7 @@ typedef struct
 	uint32_t placing_revision;        // grows with every change of what places the big clouds (not the flocks)
 	uint64_t changed_ticks;         // when it last changed (ms)
 	// The window's picture of it
-	SDL_GPUTexture *texture;
+	gpu_texture_t *texture;
 	int32_t shown_channel;          // what the picture shows (-1: not drawn yet)
 	uint32_t shown_revision;
 	int32_t shown_offset[2];        // the patch at the picture's corner
@@ -67,7 +68,7 @@ float cloud_paint_sample(const cloud_paint_t *paint, cloud_paint_channel_t chann
 // paint, the channel shown or the center's patch changed (uploaded with the
 // frame's other uploads). corner_out: the map's u, v at the picture's top
 // left corner. NULL until made
-SDL_GPUTexture *cloud_paint_picture(cloud_paint_t *paint, cloud_paint_channel_t channel, float center_u, float center_v, float corner_out[2]);
+gpu_texture_t *cloud_paint_picture(cloud_paint_t *paint, cloud_paint_channel_t channel, float center_u, float center_v, float corner_out[2]);
 
 void cloud_paint_destroy(cloud_paint_t *paint);
 
