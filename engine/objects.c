@@ -900,8 +900,10 @@ static void release_tables(objects_t *objects)
 static void release_tables_keeping(objects_t *objects, bool keep_pool)
 {
 	gpu_buffer_t **buffers[] = { &objects->type_buffer, &objects->model_buffer, &objects->draw_buffer, &objects->pool_vertex_buffer,
-		&objects->pool_index_buffer, &objects->pool_tangent_buffer, &objects->pool_weathering_buffer };
-	size_t kept = keep_pool && objects->pool_vertex_buffer != NULL && objects->pool_kept_bases != NULL ? 4 : 0;
+		&objects->pool_index_buffer, &objects->pool_tangent_buffer, &objects->pool_weathering_buffer, &objects->plant_pool_vertex_buffer,
+		&objects->plant_pool_tangent_buffer, &objects->plant_pool_data_buffer, &objects->plant_pool_index_buffer };
+	// (the shared buffers, the plants' with them: the last eight)
+	size_t kept = keep_pool && objects->pool_vertex_buffer != NULL && objects->pool_kept_bases != NULL ? 8 : 0;
 
 	objects->pool_kept = kept > 0;
 	for (size_t i = 0; i < SDL_arraysize(buffers) - kept; i++)
@@ -1639,7 +1641,8 @@ void objects_destroy(objects_t *objects)
 	{
 		gpu_buffer_t *buffers[] = { objects->record_buffer, objects->slot_cell_buffer, objects->type_buffer, objects->model_buffer,
 			objects->draw_buffer, objects->update_buffer, objects->pool_vertex_buffer, objects->pool_index_buffer, objects->pool_tangent_buffer,
-			objects->pool_weathering_buffer, objects->order_buffer };
+			objects->pool_weathering_buffer, objects->plant_pool_vertex_buffer, objects->plant_pool_tangent_buffer, objects->plant_pool_data_buffer,
+			objects->plant_pool_index_buffer, objects->order_buffer };
 
 		for (size_t i = 0; i < SDL_arraysize(buffers); i++)
 		{
@@ -3840,6 +3843,13 @@ static bool model_pooled(const object_model_t *model)
 		&& model->plant_buffer == NULL && model->vertex_total > 0 && model->index_total > 0;
 }
 
+// Whether a plant's model goes in the plants' shared buffers (objects.h)
+static bool model_plant_pooled(const object_model_t *model)
+{
+	return model->vertex_buffer != NULL && model->index_buffer != NULL && model->index_size == SDL_GPU_INDEXELEMENTSIZE_32BIT
+		&& model->plant_buffer != NULL && model->tangent_buffer != NULL && model->vertex_total > 0 && model->index_total > 0;
+}
+
 // Whether a pooled model is a building's (its tangents and weathering in
 // the shared buffers too, for the camera)
 static bool model_pooled_building(const object_model_t *model)
@@ -3852,6 +3862,78 @@ static bool model_pooled_building(const object_model_t *model)
 static bool draw_batched_in_shadows(const object_model_t *model, const object_material_t *material)
 {
 	return model_pooled(model) && !material->alpha_tested && !material->deciduous && material->texture != NULL;
+}
+
+// The plants' shared buffers made (objects.h): every plant's vertices,
+// tangents, plant data and indices copied in on the GPU, each model's
+// first index and vertex there into bases, as build_pool's. None made, and
+// the plants drawn each from its own buffers, if the GPU refused
+static void build_plant_pool(objects_t *objects, uint32_t *bases)
+{
+	const uint32_t plant_bytes = (uint32_t)sizeof(float) * 8;   // object_file_plant_vertex_t and its snow
+	uint64_t vertex_total = 0;
+	uint64_t index_total = 0;
+
+	objects->plant_pool_models = 0;
+	for (int m = 0; m < objects->model_count; m++)
+	{
+		const object_model_t *model = &objects->models[m];
+
+		if (!model_plant_pooled(model))
+		{
+			continue;
+		}
+		bases[2 * m] = (uint32_t)index_total;
+		bases[2 * m + 1] = (uint32_t)vertex_total;
+		index_total += model->index_total;
+		vertex_total += model->vertex_total;
+	}
+	if (vertex_total == 0 || (size_t)OBJECT_MODEL_VERTEX_BYTES * vertex_total > 0x7FFFFFFFu || sizeof(uint32_t) * index_total > 0x7FFFFFFFu)
+	{
+		return;
+	}
+	objects->plant_pool_vertex_buffer = gpu_create_buffer(SDL_GPU_BUFFERUSAGE_VERTEX, (uint32_t)((size_t)OBJECT_MODEL_VERTEX_BYTES * vertex_total));
+	objects->plant_pool_tangent_buffer = gpu_create_buffer(SDL_GPU_BUFFERUSAGE_VERTEX, (uint32_t)(sizeof(float) * 4 * vertex_total));
+	objects->plant_pool_data_buffer = gpu_create_buffer(SDL_GPU_BUFFERUSAGE_VERTEX, (uint32_t)(plant_bytes * vertex_total));
+	objects->plant_pool_index_buffer = gpu_create_buffer(SDL_GPU_BUFFERUSAGE_INDEX, (uint32_t)(sizeof(uint32_t) * index_total));
+	if (objects->plant_pool_vertex_buffer == NULL || objects->plant_pool_tangent_buffer == NULL || objects->plant_pool_data_buffer == NULL
+		|| objects->plant_pool_index_buffer == NULL || gpu_commands() == NULL)
+	{
+		gpu_buffer_t **buffers[] = { &objects->plant_pool_vertex_buffer, &objects->plant_pool_tangent_buffer, &objects->plant_pool_data_buffer,
+			&objects->plant_pool_index_buffer };
+
+		for (size_t i = 0; i < SDL_arraysize(buffers); i++)
+		{
+			if (*buffers[i] != NULL)
+			{
+				gpu_release_buffer(*buffers[i]);
+				*buffers[i] = NULL;
+			}
+		}
+		return;
+	}
+	for (int m = 0; m < objects->model_count; m++)
+	{
+		const object_model_t *model = &objects->models[m];
+
+		if (!model_plant_pooled(model))
+		{
+			continue;
+		}
+		gpu_copy_buffer(model->vertex_buffer, 0, objects->plant_pool_vertex_buffer, (uint32_t)OBJECT_MODEL_VERTEX_BYTES * bases[2 * m + 1],
+			(uint32_t)OBJECT_MODEL_VERTEX_BYTES * model->vertex_total);
+		gpu_copy_buffer(model->tangent_buffer, 0, objects->plant_pool_tangent_buffer, (uint32_t)sizeof(float) * 4 * bases[2 * m + 1],
+			(uint32_t)sizeof(float) * 4 * model->vertex_total);
+		gpu_copy_buffer(model->plant_buffer, 0, objects->plant_pool_data_buffer, plant_bytes * bases[2 * m + 1], plant_bytes * model->vertex_total);
+		gpu_copy_buffer(model->index_buffer, 0, objects->plant_pool_index_buffer, (uint32_t)sizeof(uint32_t) * bases[2 * m],
+			(uint32_t)sizeof(uint32_t) * model->index_total);
+	}
+	objects->plant_pool_models = objects->model_count;
+	SDL_Log("Objects: the plants' shared buffers: %.1f MB of vertices, %.1f MB of their tangents, %.1f MB of plant data, %.1f MB of indices "
+		"(%.1f MB in all, beside the models' own of as much)",
+		(double)((size_t)OBJECT_MODEL_VERTEX_BYTES * vertex_total) / 1048576.0, (double)(16 * vertex_total) / 1048576.0,
+		(double)(plant_bytes * vertex_total) / 1048576.0, (double)(sizeof(uint32_t) * index_total) / 1048576.0,
+		(double)(((size_t)OBJECT_MODEL_VERTEX_BYTES + 16 + plant_bytes) * vertex_total + sizeof(uint32_t) * index_total) / 1048576.0);
 }
 
 // The shadows' shared buffers made (again): every pooled model's vertices
@@ -3952,6 +4034,7 @@ static bool build_pool(objects_t *objects, uint32_t *bases)
 	SDL_Log("Objects: the shared buffers: %.1f MB of vertices, %.1f MB of their tangents, %.1f MB of the buildings' weathering, %.1f MB of indices",
 		(double)((size_t)OBJECT_MODEL_VERTEX_BYTES * vertex_total) / 1048576.0, (double)(16 * vertex_total) / 1048576.0,
 		(double)(16 * building_vertex_total) / 1048576.0, (double)(sizeof(uint32_t) * index_total) / 1048576.0);
+	build_plant_pool(objects, bases);
 	return true;
 }
 
@@ -4193,7 +4276,10 @@ static bool upload_tables(objects_t *objects)
 		if (!pooled)
 		{
 			gpu_buffer_t **buffers[] = { &objects->pool_vertex_buffer, &objects->pool_index_buffer, &objects->pool_tangent_buffer,
-				&objects->pool_weathering_buffer };
+				&objects->pool_weathering_buffer, &objects->plant_pool_vertex_buffer, &objects->plant_pool_tangent_buffer,
+				&objects->plant_pool_data_buffer, &objects->plant_pool_index_buffer };
+
+			objects->plant_pool_models = 0;
 
 			for (size_t i = 0; i < SDL_arraysize(buffers); i++)
 			{
@@ -4371,6 +4457,10 @@ static bool upload_tables(objects_t *objects)
 					// building's material, its weathering). Of those, the
 					// ones that go in a call of many: the shadows' opaque
 					// ones, the camera's buildings'
+					// (a plant's: of the plants' shared buffers, if it was there
+					// when they were made)
+					bool plant_pooled = pooled && m < objects->plant_pool_models && objects->plant_pool_vertex_buffer != NULL
+						&& model_plant_pooled(model) && material->texture != NULL;
 					bool in_pool = pooled && model_pooled(model) && material->texture != NULL;
 					bool shadow_batched = pooled && draw_batched_in_shadows(model, material);
 					bool building = building_material(objects, model, material);
@@ -4380,7 +4470,7 @@ static bool upload_tables(objects_t *objects)
 						&& (!building || building_pooled);
 
 					draws[4 * objects->draw_count + 3] = (uint32_t)level | (material->shuffled ? DRAW_SHUFFLED : 0u)
-						| (in_pool ? DRAW_POOLED : 0u) | (camera_pooled ? DRAW_POOLED_CAMERA : 0u)
+						| (in_pool || plant_pooled ? DRAW_POOLED : 0u) | (camera_pooled || plant_pooled ? DRAW_POOLED_CAMERA : 0u)
 						| (shadow_batched ? DRAW_SHADOW_BATCH : 0u) | (building_batched ? DRAW_BUILDING_BATCH : 0u)
 						| (material->no_shadow ? DRAW_NO_SHADOW : 0u);
 					objects->draw_models[objects->draw_count] = m;
@@ -6617,6 +6707,7 @@ static bool bind_material(const objects_t *objects, gpu_render_pass_t *pass, int
 // buffers (objects.h; the culling writes them so by the draw's flags): it
 // is then drawn with those bound, not its model's own
 #define BOUND_POOL -2
+#define BOUND_PLANT_POOL -3
 static bool draw_from_pool(const objects_t *objects, int draw)
 {
 	uint32_t flag = camera_drawn(objects->prepared_pass) ? DRAW_POOLED_CAMERA : DRAW_POOLED;
@@ -6809,7 +6900,19 @@ static int draw_models(const objects_t *objects, gpu_render_pass_t *pass, bool a
 		// bound, once for all such draws; or of its model's own)
 		if (draw_from_pool(objects, d))
 		{
-			if (bound_model != BOUND_POOL)
+			if (plants && bound_model != BOUND_PLANT_POOL)
+			{
+				gpu_buffer_t *vertex_buffers[4] =
+				{
+					objects->plant_pool_vertex_buffer, objects->instance_buffers[objects->prepared_pass], objects->plant_pool_tangent_buffer,
+					objects->plant_pool_data_buffer,
+				};
+
+				gpu_pass_vertex_buffers(pass, 0, vertex_buffers, 4);
+				gpu_pass_index_buffer(pass, objects->plant_pool_index_buffer, SDL_GPU_INDEXELEMENTSIZE_32BIT);
+				bound_model = BOUND_PLANT_POOL;
+			}
+			else if (!plants && bound_model != BOUND_POOL)
 			{
 				gpu_buffer_t *vertex_buffers[4] =
 				{

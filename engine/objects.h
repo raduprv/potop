@@ -465,6 +465,19 @@ typedef struct
 	gpu_buffer_t *pool_tangent_buffer;
 	gpu_buffer_t *pool_weathering_buffer;
 	bool pool_tangents_all;
+	// The plants' shared buffers, of their own (a plant's vertices have
+	// their plant data beside them, which the others have not): their
+	// vertices, tangents, plant data and indices, a plant's draws drawn
+	// from them as the others' are from theirs. The models that were there
+	// when they were made (plant_pool_models: a plant come since is drawn
+	// from its own buffers). The models keep their own buffers besides
+	// (the impostors' baker, the breakable trees draw from those): the
+	// plants' geometry is on the card twice
+	gpu_buffer_t *plant_pool_vertex_buffer;
+	gpu_buffer_t *plant_pool_tangent_buffer;
+	gpu_buffer_t *plant_pool_data_buffer;
+	gpu_buffer_t *plant_pool_index_buffer;
+	int plant_pool_models;
 	// The shared buffers kept when only procedural models came (they are
 	// never in them): each model's first index and vertex there as they
 	// were made, for the tables made again without copying them anew
