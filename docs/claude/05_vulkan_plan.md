@@ -706,14 +706,19 @@ Steps, each one testable alone:
      the environment, not yet seen running by anyone; the CPU's walk
      still runs beside it (for the instance buffer's size and the
      models in view), so nothing is saved yet: this is to prove the
-     card's choice against the CPU's.* A new mode of objects_cull.comp, a
-     thread a cell of the pass's reach (distance, far plane, frustum,
-     the cell's runs of one type trimmed by their draw distance), then
-     the cells' counts summed into where each one's objects start, the
-     camera's by steps of distance; COUNT and SCATTER dispatched by a
-     count the card wrote (gpu_compute_dispatch_indirect). The cells'
-     tables (first object, heights, draw distance, runs) go up when the
-     objects are sorted into cells, not every frame;
+     card's choice against the CPU's.* As it is now (the third
+     shape of it): MODE_CELLS, in MODE_CLEAR's place (as many dispatches
+     as the CPU's way has), a thread a cell of the pass's reach, the
+     camera's in rings round the eye's cell so that the near cells' come
+     first; a cell in view adds its objects as units of at most 8 to a
+     list (an atomic count), with no ranges to sum; COUNT and SCATTER go
+     through the units. Why not otherwise, measured by Radu on the RTX
+     4060 Ti: two dispatches and a copy more cost 0.065 ms a pass; one
+     work group going through every cell of the box cost 0.07 to 0.15 ms
+     (a work group's 256 threads are few: what is as long as the box has
+     cells must not be one group's). The cells' tables (first object,
+     heights, draw distance, runs) go up when the grid changes, not
+     every frame;
    - *the dry cells* (no water near: the camera's). *Done, not yet seen
      running by me:* a bit a cell of the whole grid kept from frame to
      frame (`cell_dry_bits`), the rows of the camera's reach asked of

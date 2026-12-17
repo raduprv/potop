@@ -3747,11 +3747,12 @@ static void tell_draw(const char *kind, const char *name, int level, int triangl
 #define CULL_COUNT 2
 #define CULL_OFFSETS 3
 #define CULL_SCATTER 4
-// (the cells chosen on the card: objects_cull.comp's MODE_CELLS, MODE_RANGES)
-#define CULL_RANGES 7
+// (the cells chosen on the card: objects_cull.comp's MODE_CELLS, its
+// cells' table, its cell_work's first words and its units' size)
+#define CULL_CELLS 6
 #define CELL_TABLE_WORDS 6
 #define CELL_WORK_HEADER 8
-#define CELL_WORK_WORDS 3
+#define UNIT_OBJECTS 8
 #define RECORD_WORDS 10
 // A record's word 7: flags (objects_cull.comp's); 8 and 9: the emissive groups put out
 #define UPDATE_WORDS 12
@@ -6175,6 +6176,8 @@ static void cull_pass(objects_t *objects, pass_t pass, const frustum_t *frustum,
 	// bound either way: a few words of it where the CPU chose the cells)
 	bool on_card = objects->cells_on_card;
 	int box[4] = { 0, 0, 0, 0 };
+	int center_i = clamp_int(floor_to_int(eye.x / OBJECTS_GRID_CELL_METERS), 0, SDL_max(objects->grid_size - 1, 0));
+	int center_j = clamp_int(floor_to_int(eye.z / OBJECTS_GRID_CELL_METERS), 0, SDL_max(objects->grid_size - 1, 0));
 
 	SDL_zeroa(uniforms.cells);
 	SDL_zeroa(uniforms.grid);
@@ -6187,15 +6190,28 @@ static void cull_pass(objects_t *objects, pass_t pass, const frustum_t *frustum,
 		pass_cell_box(objects, pass, eye, box);
 		on_card = box[2] > 0 && box[3] > 0 && upload_cell_table(objects, pass);
 	}
+	// (a word a cell of the box, then room for the units: every object
+	// there is in units of UNIT_OBJECTS, a cell's last one not full)
+	uint32_t cells_in_box = on_card ? (uint32_t)(box[2] * box[3]) : 0u;
+	uint32_t unit_room = on_card ? ((uint32_t)objects->instance_count + (uint32_t)objects->stray_count) / UNIT_OBJECTS + cells_in_box + 16u : 0u;
+
 	{
-		uint32_t cells_in_box = on_card ? (uint32_t)(box[2] * box[3]) : 0u;
-		uint32_t needed = (uint32_t)sizeof(uint32_t) * (CELL_WORK_HEADER + CELL_WORK_WORDS * cells_in_box + 2u * (cells_in_box + 2u));
+		uint32_t needed = (uint32_t)sizeof(uint32_t) * (CELL_WORK_HEADER + cells_in_box + 2u * unit_room);
+		gpu_buffer_t *before = objects->cell_work_buffers[pass];
 
 		objects->cell_work_buffers[pass] = grow_buffer(objects->cell_work_buffers[pass],
 			SDL_GPU_BUFFERUSAGE_COMPUTE_STORAGE_READ | SDL_GPU_BUFFERUSAGE_COMPUTE_STORAGE_WRITE, &objects->cell_work_capacity_bytes[pass], needed);
 		if (objects->cell_work_buffers[pass] == NULL)
 		{
 			return;
+		}
+		// (another buffer: no units in it yet; after that the culling
+		// itself sets the count back, objects_cull.comp's MODE_OFFSETS)
+		if (objects->cell_work_buffers[pass] != before)
+		{
+			const uint32_t none[CELL_WORK_HEADER] = { 0 };
+
+			gpu_upload_buffer(objects->cell_work_buffers[pass], 0, none, sizeof(none));
 		}
 	}
 	if (on_card)
@@ -6205,6 +6221,9 @@ static void cull_pass(objects_t *objects, pass_t pass, const frustum_t *frustum,
 
 		uniforms.cells[0] = 1;
 		uniforms.cells[1] = objects->sorted_count;
+		uniforms.cells[2] = (int32_t)unit_room;
+		// (the eye's cell: the cells are gone through in rings round it)
+		uniforms.cells[3] = (center_j << 16) | center_i;
 		uniforms.grid[0] = objects->grid_size;
 		uniforms.grid[1] = words;
 		uniforms.grid[2] = words + CELL_TABLE_WORDS * (cell_count + 1);
@@ -6228,13 +6247,18 @@ static void cull_pass(objects_t *objects, pass_t pass, const frustum_t *frustum,
 	{
 		gpu_timer_mark_begin(GPU_PASS_CULL_TESTS);
 	}
-	// (the cells chosen on the card: one work group, which clears the
-	// counts too. COUNT and SCATTER go through every object looked at
-	// whatever the work groups they are given: the CPU's own count of them
-	// while its walk still runs beside)
+	// (the cells chosen on the card, in the clearing's place, which it
+	// does too: a thread a cell of the box, the far shadow map's as they
+	// come, the others' in rings round the eye's cell, as many rings as
+	// reach the box's farthest side. COUNT and SCATTER go through every
+	// unit whatever the work groups they are given: the CPU's own count of
+	// the objects while its walk still runs beside)
 	if (on_card)
 	{
-		dispatch_cull(objects, pass, &uniforms, CULL_RANGES, 1, NULL);
+		int rings = SDL_max(SDL_max(center_i - box[0], box[0] + box[2] - 1 - center_i), SDL_max(center_j - box[1], box[1] + box[3] - 1 - center_j));
+		uint32_t threads = pass == PASS_FAR_SHADOW ? cells_in_box : (uint32_t)((2 * SDL_max(rings, 0) + 1) * (2 * SDL_max(rings, 0) + 1));
+
+		dispatch_cull(objects, pass, &uniforms, CULL_CELLS, (threads + 255u) / 256u, NULL);
 	}
 	else
 	{

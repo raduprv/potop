@@ -39,17 +39,19 @@
 layout(local_size_x = 256) in;
 
 // With the cells chosen on the card (cells.x 1; objects.c, cells on the
-// card), a mode before those, the CPU walking no cell for the pass:
-//   MODE_RANGES   one work group, in MODE_CLEAR's place (it clears what
-//                 that one does): each cell of the pass's reach (box),
-//                 whether it is in view and its objects to look at
-//                 (choose_cell, into cell_work); then the cells in view
-//                 put together, the camera's nearest first, as the ranges
-//                 of the order that COUNT and SCATTER look at
-//                 (slot_of_work), and their total. Those two go through
-//                 every object looked at whatever the work groups they are
-//                 given: the CPU need not know the total
-#define MODE_RANGES 7
+// card), the CPU walks no cell for the pass:
+//   MODE_CELLS    in MODE_CLEAR's place (it clears what that one does),
+//                 one thread per cell of the pass's reach, the camera's
+//                 in rings round the eye's cell, nearest first: whether
+//                 the cell is in view (choose_cell), and its objects to
+//                 look at, as units of at most UNIT_OBJECTS of them each,
+//                 into cell_work; the loose objects and the order's tail
+//                 as units too
+// COUNT and SCATTER then go through the units (each thread a unit, its
+// objects one after another) instead of the CPU's ranges; OFFSETS, between
+// them, keeps how many units there were and sets the count back for the
+// pass's next time
+#define MODE_CELLS 6
 #define MODE_CLEAR 1
 #define MODE_COUNT 2
 #define MODE_OFFSETS 3
@@ -173,18 +175,14 @@ layout(std430, set = READWRITE_SET, binding = 4) buffer occlusion_buffer
 // float's bits, which order as it does; all ones: none), the camera's
 // passes: MODE_COUNT's, for MODE_OFFSETS to order the draws by
 layout(std430, set = READWRITE_SET, binding = 5) buffer nearest_buffer { uint nearest[]; };
-// The cells chosen on the card (cells.x 1): eight words (the ranges' count,
-// the objects to look at, the work groups for them and 1, 1: a dispatch's
-// arguments); then three a cell of the box (its first object in the order,
-// how many to look at, CELL_IN_VIEW and its step of distance); then the
-// ranges, two words each (the first object in the order, the first of the
-// objects looked at): a cell's in view, the loose objects', the tail's
+// The cells chosen on the card (cells.x 1): eight words (the units so far,
+// and, kept by OFFSETS for SCATTER, how many there were); then a word a
+// cell of the box, CELL_IN_VIEW if it is in view; then the units, two
+// words each: the first of its objects in the order, how many
 layout(std430, set = READWRITE_SET, binding = 6) buffer cell_work_buffer { uint cell_work[]; };
 #define CELL_WORK_HEADER 8u
-#define CELL_WORK_WORDS 3u
 #define CELL_IN_VIEW 0x80000000u
-#define CELL_STEPS 64u
-#define CELL_STEP_METERS 8.0
+#define UNIT_OBJECTS 8u
 // A cell's words in cell_words, from grid.y on (objects.c's upload): its
 // first object in the order, one past its last, its lowest and highest
 // points, the farthest any of its types is drawn, its first run; a run's,
@@ -222,7 +220,7 @@ layout(std140, set = UNIFORM_SET, binding = 0) uniform cull_block
 	ivec4 water;                   // x: where the cells' dry bits start in cell_words, y: 1 if they are there (the camera's pass); z: 1 the far map leaves out the plants
 	ivec4 hiz_levels[16];          // the pyramid's levels (hiz_level_table): where each starts in hiz_depths, its width, its height
 	vec4 view_corners[4];          // the camera's view's four corners on its far plane (the world's; w: 1 they are given: the camera's pass)
-	ivec4 cells;                   // x: 1 the cells are chosen on the card (MODE_CELLS, MODE_RANGES); y: how many objects are sorted into cells
+	ivec4 cells;                   // x: 1 the cells are chosen on the card (MODE_CELLS); y: how many objects are sorted into cells; z: how many units cell_work has room for; w: the eye's cell, its row times 65536 plus its column
 	ivec4 grid;                    // x: the grid's cells a side; y: where the cells' table starts in cell_words; z: where the runs' does; w: 1 if the runs are there
 	ivec4 box;                     // the pass's reach in cells: x, y its first column and row, z its columns, w its rows
 	ivec4 extra_ranges;            // the loose objects' range of the order (x, y: one past its last), the tail's (z, w)
@@ -276,7 +274,7 @@ bool cell_in_view(uint cell)
 	{
 		return false;
 	}
-	return (cell_work[CELL_WORK_HEADER + CELL_WORK_WORDS * uint(row * box.z + column) + 2u] & CELL_IN_VIEW) != 0u;
+	return (cell_work[CELL_WORK_HEADER + uint(row * box.z + column)] & CELL_IN_VIEW) != 0u;
 }
 
 // Whether a model's own box, turned and scaled as it stands, is in the
@@ -772,40 +770,34 @@ bool visible(uint slot, out uint model, out float fade, out bool impostor, out u
 }
 
 // The slot of the work's object number 'item' (ORDER_NONE: none to look at)
-// The ranges' count, and a range's two words (its first object in the
-// order, the first of the objects looked at that is its own): the CPU's in
-// cell_words, or the card's own in cell_work
-uint range_count()
+// An object of the order as the culling takes it: its slot, or none (an
+// empty place, or a stray where the sort left it: the tail has it)
+uint slot_at(uint order)
 {
-	return cells.x != 0 ? cell_work[0] : uint(work.y);
-}
+	uint slot = order_slots[order];
 
-uint range_word(uint range, uint which)
-{
-	if (cells.x != 0)
+	if (slot == ORDER_NONE)
 	{
-		return cell_work[CELL_WORK_HEADER + CELL_WORK_WORDS * uint(box.z * box.w) + 2u * range + which];
+		return ORDER_NONE;
 	}
-	return cell_words[uint(work.w) + 2u * range + which];
-}
-
-// How many objects are looked at
-uint work_total()
-{
-	return cells.x != 0 ? cell_work[1] : uint(work.x);
+	if (order < uint(work.z) && (slot_cells[slot] & FLAG_STRAY) != 0u)
+	{
+		return ORDER_NONE;
+	}
+	return slot;
 }
 
 uint slot_of_work(uint item)
 {
 	// The last range starting at or before it
 	uint low = 0u;
-	uint high = range_count();
+	uint high = uint(work.y);
 
 	while (high - low > 1u)
 	{
 		uint middle = (low + high) >> 1u;
 
-		if (range_word(middle, 1u) <= item)
+		if (cell_words[uint(work.w) + 2u * middle + 1u] <= item)
 		{
 			low = middle;
 		}
@@ -814,27 +806,61 @@ uint slot_of_work(uint item)
 			high = middle;
 		}
 	}
-	uint order = range_word(low, 0u) + (item - range_word(low, 1u));
-	uint slot = order_slots[order];
-
-	if (slot == ORDER_NONE)
-	{
-		return ORDER_NONE;
-	}
-	// (a stray where the sort left it: the tail has it)
-	if (order < uint(work.z) && (slot_cells[slot] & FLAG_STRAY) != 0u)
-	{
-		return ORDER_NONE;
-	}
-	return slot;
+	return slot_at(cell_words[uint(work.w) + 2u * low] + (item - cell_words[uint(work.w) + 2u * low + 1u]));
 }
 
 shared uint offset_sums[256];
 // (MODE_OFFSETS: the draws by class and step, DRAW_CLASSES * ORDER_STEPS)
 shared uint order_bins[256];
-// (MODE_RANGES: the cells in view by step of distance)
-shared uint cell_bins[64];
-shared uint cell_ranges;
+
+// What COUNT and SCATTER go through, a thread each: the CPU's objects to
+// look at, one each; or the card's units (MODE_CELLS), some objects of the
+// order each. How many (scattering: as OFFSETS kept it), how many objects
+// one has, and the slot of one of them
+uint units_first()
+{
+	return CELL_WORK_HEADER + uint(box.z * box.w);
+}
+
+uint unit_total(bool scattering)
+{
+	return cells.x != 0 ? min(cell_work[scattering ? 1 : 0], uint(cells.z)) : uint(work.x);
+}
+
+uint unit_objects(uint unit)
+{
+	return cells.x != 0 ? cell_work[units_first() + 2u * unit + 1u] : 1u;
+}
+
+uint unit_slot(uint unit, uint which)
+{
+	return cells.x != 0 ? slot_at(cell_work[units_first() + 2u * unit] + which) : slot_of_work(unit);
+}
+
+// Some objects of the order to look at, as units of at most UNIT_OBJECTS
+// (MODE_CELLS: a cell's, the loose ones, the tail)
+void add_units(uint first, uint count)
+{
+	uint units = (count + UNIT_OBJECTS - 1u) / UNIT_OBJECTS;
+
+	if (units == 0u)
+	{
+		return;
+	}
+	uint place = atomicAdd(cell_work[0], units);
+
+	// (no room: left out; the CPU gives it room for every object there is)
+	if (place + units > uint(cells.z))
+	{
+		return;
+	}
+	for (uint unit = 0u; unit < units; unit++)
+	{
+		cell_work[units_first() + 2u * (place + unit)] = first + unit * UNIT_OBJECTS;
+		cell_work[units_first() + 2u * (place + unit) + 1u] = min(count - unit * UNIT_OBJECTS, UNIT_OBJECTS);
+	}
+}
+
 
 // counts[index] += 1 for each thread, its old value back. With subgroups
 // (Vulkan 1.1, gpu.h), the threads adding to the same count gathered: per
@@ -869,23 +895,19 @@ uint count_add(uint index)
 #endif
 }
 
-// A cell of the pass's reach (the k-th of the box), for MODE_RANGES:
-// whether it is in view, how many of its objects are to be looked at (its
-// runs of one type trimmed by their draw distance), its step of distance
-void choose_cell(uint k)
+// A cell of the pass's reach (column i, row j of the grid), for MODE_CELLS:
+// whether it is in view, and its objects to look at (its runs of one type
+// trimmed by their draw distance) as units
+void choose_cell(int i, int j)
 {
-	int i = box.x + int(k % uint(box.z));
-	int j = box.y + int(k / uint(box.z));
 	uint cell = uint(j * grid.x + i);
 	uint entry = uint(grid.y) + CELL_TABLE_WORDS * cell;
 	uint first = cell_words[entry];
 	uint last = cell_words[entry + 1u];
-	uint word = CELL_WORK_HEADER + CELL_WORK_WORDS * k;
+	uint word = CELL_WORK_HEADER + uint((j - box.y) * box.z + (i - box.x));
 	float cell_distance = 0.0;
 
-	cell_work[word] = first;
-	cell_work[word + 1u] = 0u;
-	cell_work[word + 2u] = 0u;
+	cell_work[word] = 0u;
 	if (first == last)
 	{
 		return;
@@ -944,137 +966,85 @@ void choose_cell(uint k)
 	}
 	// (those added since the sort are in the tail)
 	last = min(last, uint(cells.y));
-	cell_work[word + 1u] = last > first ? last - first : 0u;
-	cell_work[word + 2u] = CELL_IN_VIEW | (pass_kind == PASS_CAMERA ? min(uint(cell_distance / CELL_STEP_METERS), CELL_STEPS - 1u) : 0u);
+	cell_work[word] = CELL_IN_VIEW;
+	if (last > first)
+	{
+		add_units(first, last - first);
+	}
 }
 
 void main()
 {
 	uint stride = gl_NumWorkGroups.x * 256u;
 
-	if (mode == MODE_RANGES)
+	if (mode == MODE_CELLS)
 	{
-		// (one work group)
-		uint thread = gl_LocalInvocationID.x;
-		uint cell_total = uint(box.z * box.w);
-		uint ranges = CELL_WORK_HEADER + CELL_WORK_WORDS * cell_total;
+		uint k = gl_GlobalInvocationID.x;
 
-		// Each cell of the box first (a thread its share of them), and what
-		// MODE_CLEAR does, which is not dispatched then: one dispatch less
-		for (uint k = thread; k < cell_total; k += 256u)
-		{
-			choose_cell(k);
-		}
-		if (thread == 0u && pass_kind == PASS_CAMERA && hiz_size.w >= 0.0)
+		// (what MODE_CLEAR does, which is not dispatched then)
+		if (k == 0u && pass_kind == PASS_CAMERA && hiz_size.w >= 0.0)
 		{
 			occlusion_count = 0u;
 		}
-		for (uint m = thread; m < (LOD_LEVELS + 1u) * uint(model_count); m += 256u)
+		for (uint m = k; m < (LOD_LEVELS + 1u) * uint(model_count); m += stride)
 		{
 			counts[3u * m] = 0u;
 		}
-		for (uint m = thread; m < uint(model_count); m += 256u)
+		for (uint m = k; m < uint(model_count); m += stride)
 		{
 			nearest[m] = 0xFFFFFFFFu;
 		}
-		// How many cells with objects to look at at each step of distance,
-		// then where each step's start among the ranges
-		if (thread < CELL_STEPS)
-		{
-			cell_bins[thread] = 0u;
-		}
-		memoryBarrierBuffer();
-		barrier();
-		for (uint k = thread; k < cell_total; k += 256u)
-		{
-			uint word = CELL_WORK_HEADER + CELL_WORK_WORDS * k;
-
-			if (cell_work[word + 1u] > 0u)
-			{
-				atomicAdd(cell_bins[cell_work[word + 2u] & (CELL_STEPS - 1u)], 1u);
-			}
-		}
-		barrier();
-		if (thread == 0u)
-		{
-			uint start = 0u;
-
-			for (uint step = 0u; step < CELL_STEPS; step++)
-			{
-				uint count = cell_bins[step];
-
-				cell_bins[step] = start;
-				start += count;
-			}
-			cell_ranges = start;
-		}
-		barrier();
-		// Each such cell into the next place of its step: its first object,
-		// and (until summed below) how many
-		for (uint k = thread; k < cell_total; k += 256u)
-		{
-			uint word = CELL_WORK_HEADER + CELL_WORK_WORDS * k;
-
-			if (cell_work[word + 1u] > 0u)
-			{
-				uint place = atomicAdd(cell_bins[cell_work[word + 2u] & (CELL_STEPS - 1u)], 1u);
-
-				cell_work[ranges + 2u * place] = cell_work[word];
-				cell_work[ranges + 2u * place + 1u] = cell_work[word + 1u];
-			}
-		}
-		// (after the cells': the loose objects, then the order's tail, those
+		// (the loose objects, after the cells; then the order's tail: those
 		// added since the sort and the strays)
-		if (thread == 0u)
+		if (k == 0u)
 		{
-			cell_work[ranges + 2u * cell_ranges] = uint(extra_ranges.x);
-			cell_work[ranges + 2u * cell_ranges + 1u] = uint(max(extra_ranges.y - extra_ranges.x, 0));
-			cell_work[ranges + 2u * cell_ranges + 2u] = uint(extra_ranges.z);
-			cell_work[ranges + 2u * cell_ranges + 3u] = uint(max(extra_ranges.w - extra_ranges.z, 0));
+			add_units(uint(extra_ranges.x), uint(max(extra_ranges.y - extra_ranges.x, 0)));
+			add_units(uint(extra_ranges.z), uint(max(extra_ranges.w - extra_ranges.z, 0)));
 		}
-		memoryBarrierBuffer();
-		barrier();
-		// Each range's count turned into the first of the objects looked at
-		// that is its own: the sums before it (each thread a run of the
-		// ranges, then the runs' starts, as MODE_OFFSETS has the counts')
-		uint range_total = cell_ranges + 2u;
-		uint chunk = (range_total + 255u) / 256u;
-		uint first = min(thread * chunk, range_total);
-		uint last = min(first + chunk, range_total);
-		uint sum = 0u;
-
-		for (uint range = first; range < last; range++)
+		if (pass_kind == PASS_FAR_SHADOW)
 		{
-			sum += cell_work[ranges + 2u * range + 1u];
+			// (no eye: the box's cells as they come)
+			if (k < uint(box.z * box.w))
+			{
+				choose_cell(box.x + int(k % uint(box.z)), box.y + int(k / uint(box.z)));
+			}
 		}
-		offset_sums[thread] = sum;
-		barrier();
-		for (uint reach = 1u; reach < 256u; reach <<= 1u)
+		else
 		{
-			uint before = thread >= reach ? offset_sums[thread - reach] : 0u;
+			// The k-th cell of the rings round the eye's cell (ring 0 the
+			// cell itself, ring r the 8 r cells at r cells from it): the
+			// threads start about in their order, and so do the units, the
+			// near cells' first; a model's instances then come out roughly
+			// front to back, as the CPU's ranges had them
+			int ring = int(ceil((sqrt(float(k) + 1.0) - 1.0) * 0.5));
 
-			barrier();
-			offset_sums[thread] += before;
-			barrier();
-		}
-		uint running = offset_sums[thread] - sum;
+			// (the root is not exact for large k: set right)
+			while (uint((2 * ring + 1) * (2 * ring + 1)) <= k)
+			{
+				ring++;
+			}
+			while (ring > 0 && uint((2 * ring - 1) * (2 * ring - 1)) > k)
+			{
+				ring--;
+			}
+			ivec2 offset = ivec2(0);
 
-		for (uint range = first; range < last; range++)
-		{
-			uint count = cell_work[ranges + 2u * range + 1u];
+			if (ring > 0)
+			{
+				int along = int(k) - (2 * ring - 1) * (2 * ring - 1);
+				int side = along / (2 * ring);
+				int step = along % (2 * ring);
 
-			cell_work[ranges + 2u * range + 1u] = running;
-			running += count;
-		}
-		if (thread == 255u)
-		{
-			uint total = offset_sums[255];
+				offset = side == 0 ? ivec2(ring, -ring + 1 + step) : (side == 1 ? ivec2(ring - 1 - step, ring)
+					: (side == 2 ? ivec2(-ring, ring - 1 - step) : ivec2(-ring + 1 + step, -ring)));
+			}
+			int i = (cells.w & 0xFFFF) + offset.x;
+			int j = (cells.w >> 16) + offset.y;
 
-			cell_work[0] = range_total;
-			cell_work[1] = total;
-			cell_work[2] = max((total + 255u) / 256u, 1u);
-			cell_work[3] = 1u;
-			cell_work[4] = 1u;
+			if (i >= box.x && j >= box.y && i < box.x + box.z && j < box.y + box.w)
+			{
+				choose_cell(i, j);
+			}
 		}
 	}
 	else if (mode == MODE_CLEAR)
@@ -1095,14 +1065,20 @@ void main()
 	}
 	else if (mode == MODE_COUNT)
 	{
-		for (uint item = gl_GlobalInvocationID.x; item < work_total(); item += stride)
+		for (uint item = gl_GlobalInvocationID.x; item < unit_total(false); item += stride)
+		for (uint which = 0u, objects = unit_objects(item); which < objects; which++)
 		{
-			uint slot = slot_of_work(item);
+			uint slot = unit_slot(item, which);
 			uint model;
 			float fade;
 			bool impostor;
 
-			decisions[2u * uint(slot_count) + item] = uintBitsToFloat(slot);
+			// (the CPU's objects: the slot kept for SCATTER, which need not
+			// search the ranges again; a unit's are found again there)
+			if (cells.x == 0)
+			{
+				decisions[2u * uint(slot_count) + item] = uintBitsToFloat(slot);
+			}
 			uint level;
 
 			if (slot == ORDER_NONE)
@@ -1135,6 +1111,14 @@ void main()
 		// (one work group: the CPU dispatches one)
 		uint thread = gl_LocalInvocationID.x;
 		uint entry_count = (LOD_LEVELS + 1u) * uint(model_count);
+
+		// (the cells chosen on the card: how many units COUNT went through
+		// kept for SCATTER, and none for the pass's next MODE_CELLS)
+		if (cells.x != 0 && thread == 0u)
+		{
+			cell_work[1] = cell_work[0];
+			cell_work[0] = 0u;
+		}
 		uint chunk = (entry_count + 255u) / 256u;
 		uint first = min(thread * chunk, entry_count);
 		uint last = min(first + chunk, entry_count);
@@ -1278,9 +1262,10 @@ void main()
 	}
 	else if (mode == MODE_SCATTER)
 	{
-		for (uint item = gl_GlobalInvocationID.x; item < work_total(); item += stride)
+		for (uint item = gl_GlobalInvocationID.x; item < unit_total(true); item += stride)
+		for (uint which = 0u, objects = unit_objects(item); which < objects; which++)
 		{
-			uint slot = floatBitsToUint(decisions[2u * uint(slot_count) + item]);
+			uint slot = cells.x != 0 ? unit_slot(item, which) : floatBitsToUint(decisions[2u * uint(slot_count) + item]);
 			uint model;
 			float fade;
 			uint place;
