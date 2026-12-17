@@ -61,7 +61,7 @@ static float srgb_to_linear(float value)
 
 // Bits: 1 depth test, 2 depth write, 4 cull back faces, 8 wireframe, 16
 // the reflections apart (two more color targets)
-static SDL_GPUGraphicsPipeline *water_pipeline(water_renderer_t *renderer, int bits)
+static gpu_pipeline_t *water_pipeline(water_renderer_t *renderer, int bits)
 {
 	// The chunk grid's vertices, and each drawn chunk's origin (per instance)
 	static const SDL_GPUVertexBufferDescription chunk_buffers[2] =
@@ -74,8 +74,8 @@ static SDL_GPUGraphicsPipeline *water_pipeline(water_renderer_t *renderer, int b
 		{ 0, 0, SDL_GPU_VERTEXELEMENTFORMAT_FLOAT2, 0 },
 		{ 1, 1, SDL_GPU_VERTEXELEMENTFORMAT_INT2, 0 },
 	};
-	SDL_GPUShader *vertex;
-	SDL_GPUShader *fragment;
+	gpu_shader_t *vertex;
+	gpu_shader_t *fragment;
 	gpu_pipeline_info_t info;
 
 	if (renderer->pipelines[bits] != NULL || renderer->pipeline_failed[bits])
@@ -105,8 +105,8 @@ static SDL_GPUGraphicsPipeline *water_pipeline(water_renderer_t *renderer, int b
 		}
 		renderer->pipelines[bits] = gpu_make_pipeline(&info, (bits & 16) != 0 ? "water, reflections apart" : "water");
 	}
-	SDL_ReleaseGPUShader(gpu.device, vertex);
-	SDL_ReleaseGPUShader(gpu.device, fragment);
+	gpu_release_shader(vertex);
+	gpu_release_shader(fragment);
 	renderer->pipeline_failed[bits] = renderer->pipelines[bits] == NULL;
 	return renderer->pipelines[bits];
 }
@@ -141,7 +141,7 @@ static float ripple_random(uint32_t index, uint32_t seed)
 // lattice (diamonds); waves have none. Its slopes (in heights a tile)
 // scaled so their spread is 1, with the levels of detail averaged here
 // (SNORM cannot be blitted everywhere)
-static SDL_GPUTexture *make_ripple_texture(void)
+static gpu_texture_t *make_ripple_texture(void)
 {
 	enum { WAVE_COUNT = 96 };
 	float wave_x[WAVE_COUNT];
@@ -152,7 +152,7 @@ static SDL_GPUTexture *make_ripple_texture(void)
 	float *height = SDL_malloc(sizeof(float) * RIPPLE_SIZE * RIPPLE_SIZE);
 	float *slope = SDL_malloc(sizeof(float) * 4 * RIPPLE_SIZE * RIPPLE_SIZE);
 	int16_t *texels = SDL_malloc(sizeof(int16_t) * 4 * RIPPLE_SIZE * RIPPLE_SIZE);
-	SDL_GPUTexture *texture = NULL;
+	gpu_texture_t *texture = NULL;
 	double squared_sum = 0.0;
 	float scale;
 
@@ -289,7 +289,7 @@ static void release_capture(water_renderer_t *renderer)
 
 static void release_split_textures(water_renderer_t *renderer)
 {
-	SDL_GPUTexture **textures[4] = { &renderer->ray_texture, &renderer->sky_texture, &renderer->seen_texture, &renderer->distance_texture };
+	gpu_texture_t **textures[4] = { &renderer->ray_texture, &renderer->sky_texture, &renderer->seen_texture, &renderer->distance_texture };
 
 	for (int i = 0; i < 4; i++)
 	{
@@ -321,7 +321,7 @@ void water_renderer_destroy(water_renderer_t *renderer)
 	{
 		if (renderer->pipelines[i] != NULL)
 		{
-			SDL_ReleaseGPUGraphicsPipeline(gpu.device, renderer->pipelines[i]);
+			gpu_release_pipeline(renderer->pipelines[i]);
 		}
 	}
 	if (renderer->ripple_texture != NULL)
@@ -330,11 +330,11 @@ void water_renderer_destroy(water_renderer_t *renderer)
 	}
 	if (renderer->march_pipeline != NULL)
 	{
-		SDL_ReleaseGPUComputePipeline(gpu.device, renderer->march_pipeline);
+		gpu_release_compute_pipeline(renderer->march_pipeline);
 	}
 	if (renderer->apply_pipeline != NULL)
 	{
-		SDL_ReleaseGPUGraphicsPipeline(gpu.device, renderer->apply_pipeline);
+		gpu_release_pipeline(renderer->apply_pipeline);
 	}
 	SDL_zerop(renderer);
 }
@@ -590,9 +590,9 @@ void water_renderer_seen(const water_t *water, const terrain_t *terrain, const c
 	seen_out->deep_level = count > 0 ? (float)(sum / (double)count) : nearest_level;
 }
 
-bool water_renderer_capture(water_renderer_t *renderer, SDL_GPUTexture *color_texture, SDL_GPUTexture *depth_texture, int width, int height)
+bool water_renderer_capture(water_renderer_t *renderer, gpu_texture_t *color_texture, gpu_texture_t *depth_texture, int width, int height)
 {
-	SDL_GPUCopyPass *copy;
+	gpu_copy_pass_t *copy;
 	SDL_GPUTextureLocation source;
 	SDL_GPUTextureLocation destination;
 
@@ -617,7 +617,7 @@ bool water_renderer_capture(water_renderer_t *renderer, SDL_GPUTexture *color_te
 		renderer->scene_width = width;
 		renderer->scene_height = height;
 	}
-	copy = SDL_BeginGPUCopyPass(gpu.command_buffer);
+	copy = (gpu.command_buffer != NULL ? gpu_copy_begin() : NULL);
 	if (copy == NULL)
 	{
 		return false;
@@ -626,11 +626,11 @@ bool water_renderer_capture(water_renderer_t *renderer, SDL_GPUTexture *color_te
 	SDL_zero(destination);
 	source.texture = color_texture;
 	destination.texture = renderer->scene_color;
-	SDL_CopyGPUTextureToTexture(copy, &source, &destination, (uint32_t)width, (uint32_t)height, 1, false);
+	gpu_copy_texture_at(copy, &source, &destination, (uint32_t)width, (uint32_t)height);
 	source.texture = depth_texture;
 	destination.texture = renderer->scene_depth;
-	SDL_CopyGPUTextureToTexture(copy, &source, &destination, (uint32_t)width, (uint32_t)height, 1, false);
-	SDL_EndGPUCopyPass(copy);
+	gpu_copy_texture_at(copy, &source, &destination, (uint32_t)width, (uint32_t)height);
+	gpu_copy_end(copy);
 	renderer->captured = true;
 	return true;
 }
@@ -745,29 +745,29 @@ void water_renderer_prepare(water_renderer_t *renderer, const water_t *water, co
 	}
 }
 
-void water_renderer_draw(water_renderer_t *renderer, SDL_GPURenderPass *pass, const water_t *water, const terrain_t *terrain,
+void water_renderer_draw(water_renderer_t *renderer, gpu_render_pass_t *pass, const water_t *water, const terrain_t *terrain,
 	const terrain_renderer_t *terrain_renderer, const camera_t *camera, const render_settings_t *settings,
 	const shadow_map_t *shadow, const shadow_map_t *near_shadow, const clouds_t *clouds)
 {
 	water_uniforms_t uniforms;
-	SDL_GPUGraphicsPipeline *pipeline;
-	SDL_GPUBufferBinding vertex_binding = { terrain_renderer->vertex_buffer, 0 };
-	SDL_GPUBufferBinding index_binding = { terrain_renderer->index_buffer, 0 };
-	SDL_GPUTextureSamplerBinding vertex_textures[3] =
+	gpu_pipeline_t *pipeline;
+	gpu_buffer_binding_t vertex_binding = { terrain_renderer->vertex_buffer, 0 };
+	gpu_buffer_binding_t index_binding = { terrain_renderer->index_buffer, 0 };
+	gpu_sampled_texture_t vertex_textures[3] =
 	{
 		{ terrain_renderer->height_texture, gpu.nearest_clamp },
 		{ water_gpu_depth_texture(water), gpu.nearest_clamp },
 		{ water_gpu_flow_texture(water), gpu.nearest_clamp },
 	};
-	SDL_GPUTexture *cloud_shadows = clouds_shadow_texture();
-	SDL_GPUTextureSamplerBinding fragment_textures[3] =
+	gpu_texture_t *cloud_shadows = clouds_shadow_texture();
+	gpu_sampled_texture_t fragment_textures[3] =
 	{
 		{ terrain_renderer->materials.variation_texture, gpu.linear_repeat },
 		{ terrain_renderer->tile_texture != NULL ? terrain_renderer->tile_texture : terrain_renderer->empty_integer_texture, gpu.nearest_clamp },
 		{ cloud_shadows != NULL ? cloud_shadows : terrain_renderer->materials.variation_texture, gpu.linear_repeat },
 	};
 	bool reflections = renderer->captured && settings->water_reflections;
-	SDL_GPUTextureSamplerBinding reflection_textures[3] =
+	gpu_sampled_texture_t reflection_textures[3] =
 	{
 		{ reflections ? renderer->scene_color : terrain_renderer->materials.variation_texture, gpu.linear_clamp },
 		{ reflections ? renderer->scene_depth : terrain_renderer->materials.variation_texture, gpu.nearest_clamp },
@@ -833,26 +833,26 @@ void water_renderer_draw(water_renderer_t *renderer, SDL_GPURenderPass *pass, co
 	// (gpu_clip_matrix): depth = x + y / distance
 	depth_to_distance(renderer, camera, uniforms.depth_to_distance);
 
-	SDL_BindGPUGraphicsPipeline(pass, pipeline);
+	gpu_pass_pipeline(pass, pipeline);
 	lights_bind(pass);
-	SDL_BindGPUVertexBuffers(pass, 0, &vertex_binding, 1);
-	SDL_BindGPUIndexBuffer(pass, &index_binding, SDL_GPU_INDEXELEMENTSIZE_16BIT);
-	SDL_BindGPUVertexSamplers(pass, 0, vertex_textures, 3);
+	gpu_pass_vertex_bindings(pass, 0, &vertex_binding, 1);
+	gpu_pass_index_binding(pass, &index_binding, SDL_GPU_INDEXELEMENTSIZE_16BIT);
+	gpu_pass_textures(pass, GPU_STAGE_VERTEX, 0, vertex_textures, 3);
 	shadow_map_bind_for_shading(pass, shadow, near_shadow);
-	SDL_BindGPUFragmentSamplers(pass, 2, fragment_textures, 3);
-	SDL_BindGPUFragmentSamplers(pass, 5, reflection_textures, 3);
+	gpu_pass_textures(pass, GPU_STAGE_FRAGMENT, 2, fragment_textures, 3);
+	gpu_pass_textures(pass, GPU_STAGE_FRAGMENT, 5, reflection_textures, 3);
 	{
 		// (none: anything stands in, not read)
-		SDL_GPUTextureSamplerBinding ice = { renderer->ice_texture != NULL ? renderer->ice_texture : terrain_renderer->materials.variation_texture,
+		gpu_sampled_texture_t ice = { renderer->ice_texture != NULL ? renderer->ice_texture : terrain_renderer->materials.variation_texture,
 			gpu.linear_clamp };
 
-		SDL_BindGPUFragmentSamplers(pass, 8, &ice, 1);
+		gpu_pass_textures(pass, GPU_STAGE_FRAGMENT, 8, &ice, 1);
 		uniforms.ice[0] = renderer->ice_texture != NULL ? 1.0f : 0.0f;
 	}
 	{
 		// The sky's occlusion (none: anything stands in, not read: scene
 		// sky_occlusion.y 0)
-		SDL_GPUTextureSamplerBinding sky[2] =
+		gpu_sampled_texture_t sky[2] =
 		{
 			{ terrain_renderer->sky_occlusion_texture != NULL ? terrain_renderer->sky_occlusion_texture : terrain_renderer->materials.variation_texture,
 				gpu.linear_clamp },
@@ -860,31 +860,31 @@ void water_renderer_draw(water_renderer_t *renderer, SDL_GPURenderPass *pass, co
 				gpu.linear_clamp },
 		};
 
-		SDL_BindGPUFragmentSamplers(pass, 9, sky, 2);
+		gpu_pass_textures(pass, GPU_STAGE_FRAGMENT, 9, sky, 2);
 	}
 	{
-		SDL_GPUTextureSamplerBinding ripples = { renderer->ripple_texture, gpu.linear_repeat };
+		gpu_sampled_texture_t ripples = { renderer->ripple_texture, gpu.linear_repeat };
 
-		SDL_BindGPUFragmentSamplers(pass, 11, &ripples, 1);
+		gpu_pass_textures(pass, GPU_STAGE_FRAGMENT, 11, &ripples, 1);
 		uniforms.ice[1] = SDL_clamp(settings->water_choppiness, 0.0f, 4.0f);
 	}
 	{
 		// (no mirror: the scene's copy or a stand in, never read)
-		SDL_GPUTextureSamplerBinding mirror = { renderer->mirror_texture != NULL ? renderer->mirror_texture
+		gpu_sampled_texture_t mirror = { renderer->mirror_texture != NULL ? renderer->mirror_texture
 			: terrain_renderer->materials.variation_texture, gpu.linear_clamp };
 
-		SDL_BindGPUFragmentSamplers(pass, 12, &mirror, 1);
+		gpu_pass_textures(pass, GPU_STAGE_FRAGMENT, 12, &mirror, 1);
 		uniforms.mirror[0] = 1.0f / (float)SDL_max(renderer->mirror_scene_width, 1);
 		uniforms.mirror[1] = 1.0f / (float)SDL_max(renderer->mirror_scene_height, 1);
 		uniforms.mirror[2] = renderer->mirror_level;
 		uniforms.mirror[3] = renderer->mirror_texture != NULL ? MIRROR_LEVEL_METERS : 0.0f;
 	}
-	SDL_PushGPUFragmentUniformData(gpu.command_buffer, 1, &uniforms, sizeof(uniforms));
+	gpu_push_block(GPU_STAGE_FRAGMENT, 1, &uniforms, sizeof(uniforms));
 
 	// The chunks with water in view (water_renderer_prepare), all in one draw
 	if (renderer->instance_count > 0 && renderer->instance_buffer != NULL)
 	{
-		SDL_GPUBufferBinding instance_binding = { renderer->instance_buffer, 0 };
+		gpu_buffer_binding_t instance_binding = { renderer->instance_buffer, 0 };
 
 		for (int level = 0; level < TERRAIN_LOD_LEVEL_COUNT; level++)
 		{
@@ -895,10 +895,10 @@ void water_renderer_draw(water_renderer_t *renderer, SDL_GPURenderPass *pass, co
 			// (its vertices' spacing: a bank vertex looks that far for the
 			// water its triangles reach)
 			uniforms.step[1] = 1 << level;
-			SDL_PushGPUVertexUniformData(gpu.command_buffer, 1, &uniforms, sizeof(uniforms));
+			gpu_push_block(GPU_STAGE_VERTEX, 1, &uniforms, sizeof(uniforms));
 			instance_binding.offset = (uint32_t)(sizeof(int32_t) * 2 * (size_t)renderer->level_first[level]);
-			SDL_BindGPUVertexBuffers(pass, 1, &instance_binding, 1);
-			SDL_DrawGPUIndexedPrimitives(pass, (uint32_t)terrain_renderer->lod_index_count[level], (uint32_t)renderer->level_count[level],
+			gpu_pass_vertex_bindings(pass, 1, &instance_binding, 1);
+			gpu_draw_indexed(pass, (uint32_t)terrain_renderer->lod_index_count[level], (uint32_t)renderer->level_count[level],
 				(uint32_t)terrain_renderer->lod_index_offset[level], 0, 0);
 		}
 		renderer->drawn_chunk_count += renderer->instance_count;
@@ -937,11 +937,11 @@ static bool make_split(water_renderer_t *renderer, int width, int height)
 		}
 		if (info.vertex_shader != NULL)
 		{
-			SDL_ReleaseGPUShader(gpu.device, info.vertex_shader);
+			gpu_release_shader(info.vertex_shader);
 		}
 		if (info.fragment_shader != NULL)
 		{
-			SDL_ReleaseGPUShader(gpu.device, info.fragment_shader);
+			gpu_release_shader(info.fragment_shader);
 		}
 		if (renderer->march_pipeline == NULL || renderer->apply_pipeline == NULL)
 		{
@@ -976,14 +976,14 @@ static bool make_split(water_renderer_t *renderer, int width, int height)
 	return true;
 }
 
-bool water_renderer_draw_split(water_renderer_t *renderer, SDL_GPUTexture *color_texture, SDL_GPUTexture *depth_texture, int width,
+bool water_renderer_draw_split(water_renderer_t *renderer, gpu_texture_t *color_texture, gpu_texture_t *depth_texture, int width,
 	int height, const scene_uniforms_t *scene, const water_t *water, const terrain_t *terrain,
 	const terrain_renderer_t *terrain_renderer, const camera_t *camera, const render_settings_t *settings,
 	const shadow_map_t *shadow, const shadow_map_t *near_shadow, const clouds_t *clouds)
 {
 	SDL_GPUColorTargetInfo colors[3];
 	SDL_GPUDepthStencilTargetInfo depth;
-	SDL_GPURenderPass *pass;
+	gpu_render_pass_t *pass;
 	float uniforms[4];
 
 	if (gpu.command_buffer == NULL || !renderer->captured || !settings->water_reflections || !make_split(renderer, width, height))
@@ -1007,7 +1007,7 @@ bool water_renderer_draw_split(water_renderer_t *renderer, SDL_GPUTexture *color
 	depth.store_op = SDL_GPU_STOREOP_STORE;
 	depth.stencil_load_op = SDL_GPU_LOADOP_DONT_CARE;
 	depth.stencil_store_op = SDL_GPU_STOREOP_DONT_CARE;
-	pass = SDL_BeginGPURenderPass(gpu.command_buffer, colors, 3, &depth);
+	pass = (gpu.command_buffer != NULL ? gpu_pass_begin_described(colors, 3, &depth) : NULL);
 	if (pass == NULL)
 	{
 		return false;
@@ -1015,19 +1015,19 @@ bool water_renderer_draw_split(water_renderer_t *renderer, SDL_GPUTexture *color
 	{
 		SDL_GPUViewport viewport = { 0.0f, 0.0f, (float)width, (float)height, 0.0f, 1.0f };
 
-		SDL_SetGPUViewport(pass, &viewport);
+		gpu_pass_viewport_of(pass, &viewport);
 	}
 	scene_uniforms_push(scene);
 	depth_to_distance(renderer, camera, uniforms);
 	renderer->drawing_split = true;
 	water_renderer_draw(renderer, pass, water, terrain, terrain_renderer, camera, settings, shadow, near_shadow, clouds);
 	renderer->drawing_split = false;
-	SDL_EndGPURenderPass(pass);
+	gpu_pass_end(pass);
 
 	// The march, at half size
 	{
 		SDL_GPUStorageTextureReadWriteBinding targets[2];
-		SDL_GPUTextureSamplerBinding samplers[4] =
+		gpu_sampled_texture_t samplers[4] =
 		{
 			{ renderer->ray_texture, gpu.nearest_clamp },
 			{ renderer->sky_texture, gpu.nearest_clamp },
@@ -1035,28 +1035,28 @@ bool water_renderer_draw_split(water_renderer_t *renderer, SDL_GPUTexture *color
 			{ renderer->scene_depth, gpu.nearest_clamp },
 		};
 		uint32_t texels = (uint32_t)(((width + 1) / 2) * ((height + 1) / 2));
-		SDL_GPUComputePass *compute;
+		gpu_compute_pass_t *compute;
 
 		SDL_zeroa(targets);
 		targets[0].texture = renderer->seen_texture;
 		targets[1].texture = renderer->distance_texture;
-		compute = SDL_BeginGPUComputePass(gpu.command_buffer, targets, 2, NULL, 0);
+		compute = (gpu.command_buffer != NULL ? gpu_compute_begin_described(targets, 2, NULL, 0) : NULL);
 		if (compute == NULL)
 		{
 			return true;
 		}
-		SDL_BindGPUComputePipeline(compute, renderer->march_pipeline);
-		SDL_BindGPUComputeSamplers(compute, 0, samplers, 4);
-		SDL_PushGPUComputeUniformData(gpu.command_buffer, 0, scene, sizeof(*scene));
-		SDL_PushGPUComputeUniformData(gpu.command_buffer, 1, uniforms, sizeof(uniforms));
-		SDL_DispatchGPUCompute(compute, (texels + 63) / 64, 1, 1);
-		SDL_EndGPUComputePass(compute);
+		gpu_compute_pipeline(compute, renderer->march_pipeline);
+		gpu_compute_textures(compute, 0, samplers, 4);
+		gpu_compute_push_block(0, scene, sizeof(*scene));
+		gpu_compute_push_block(1, uniforms, sizeof(uniforms));
+		gpu_compute_dispatch(compute, (texels + 63) / 64, 1, 1);
+		gpu_compute_end(compute);
 	}
 
 	// What it found, in the sky's place
 	{
 		SDL_GPUColorTargetInfo color;
-		SDL_GPUTextureSamplerBinding samplers[4] =
+		gpu_sampled_texture_t samplers[4] =
 		{
 			{ renderer->ray_texture, gpu.nearest_clamp },
 			{ renderer->sky_texture, gpu.nearest_clamp },
@@ -1068,16 +1068,16 @@ bool water_renderer_draw_split(water_renderer_t *renderer, SDL_GPUTexture *color
 		color.texture = color_texture;
 		color.load_op = SDL_GPU_LOADOP_LOAD;
 		color.store_op = SDL_GPU_STOREOP_STORE;
-		pass = SDL_BeginGPURenderPass(gpu.command_buffer, &color, 1, NULL);
+		pass = (gpu.command_buffer != NULL ? gpu_pass_begin_described(&color, 1, NULL) : NULL);
 		if (pass == NULL)
 		{
 			return true;
 		}
 		scene_uniforms_push(scene);
-		SDL_BindGPUGraphicsPipeline(pass, renderer->apply_pipeline);
-		SDL_BindGPUFragmentSamplers(pass, 0, samplers, 4);
-		SDL_DrawGPUPrimitives(pass, 3, 1, 0, 0);
-		SDL_EndGPURenderPass(pass);
+		gpu_pass_pipeline(pass, renderer->apply_pipeline);
+		gpu_pass_textures(pass, GPU_STAGE_FRAGMENT, 0, samplers, 4);
+		gpu_draw(pass, 3, 1, 0, 0);
+		gpu_pass_end(pass);
 	}
 	return true;
 }

@@ -47,16 +47,16 @@ typedef struct
 	// Pipelines by the debug settings (depth test, depth write, back face
 	// culling, wireframe: one bit each), made when first wanted
 	// (bit 16: the reflections apart, water_split.frag)
-	SDL_GPUGraphicsPipeline *pipelines[32];
+	gpu_pipeline_t *pipelines[32];
 	bool pipeline_failed[32];
 	// The reflections at half size (see above)
-	SDL_GPUComputePipeline *march_pipeline;
-	SDL_GPUGraphicsPipeline *apply_pipeline;
+	gpu_compute_pipeline_t *march_pipeline;
+	gpu_pipeline_t *apply_pipeline;
 	bool split_failed;             // their shaders did not load: every pixel marches its own
-	SDL_GPUTexture *ray_texture;   // full size, RGBA16F: the ray's direction, its weight
-	SDL_GPUTexture *sky_texture;   // full size, RGBA16F: the sky mirrored, the distance along the view
-	SDL_GPUTexture *seen_texture;  // half size, RGBA16F: what the march found, how sure
-	SDL_GPUTexture *distance_texture; // half size, R32F: the marched pixel's distance
+	gpu_texture_t *ray_texture;   // full size, RGBA16F: the ray's direction, its weight
+	gpu_texture_t *sky_texture;   // full size, RGBA16F: the sky mirrored, the distance along the view
+	gpu_texture_t *seen_texture;  // half size, RGBA16F: what the march found, how sure
+	gpu_texture_t *distance_texture; // half size, R32F: the marched pixel's distance
 	int split_width;
 	int split_height;
 	bool drawing_split;            // water_renderer_draw draws with the split pipelines
@@ -65,7 +65,7 @@ typedef struct
 	// the per instance vertex buffer, a run of it a level of detail (the
 	// terrain's distances), a draw a run (water_renderer_prepare, before
 	// the scene pass)
-	SDL_GPUBuffer *instance_buffer;
+	gpu_buffer_t *instance_buffer;
 	int32_t *instance_staging;
 	int instance_capacity;
 	int instance_count;
@@ -87,21 +87,21 @@ typedef struct
 	// The scene so far, for the reflections (water_renderer_capture)
 	// The big water's mirror, this frame (water_mirror.h; NULL: none): the
 	// scene mirrored in the plane at mirror_level, left and right swapped
-	SDL_GPUTexture *mirror_texture;
+	gpu_texture_t *mirror_texture;
 	float mirror_level;
 	int mirror_scene_width;        // the size of the scene the water is drawn into (the mirror is read by the pixel's place in it)
 	int mirror_scene_height;
-	SDL_GPUTexture *scene_color;
-	SDL_GPUTexture *scene_depth;
+	gpu_texture_t *scene_color;
+	gpu_texture_t *scene_depth;
 	int scene_width;
 	int scene_height;
 	bool captured;                 // this frame's copy is there (the draw uses it, then forgets it)
 	// The ice on the water (water_ice.h; NULL: none). The game sets it each frame
-	SDL_GPUTexture *ice_texture;
+	gpu_texture_t *ice_texture;
 	// The small ripples' slopes and their squares (made here at the start,
 	// RGBA16 SNORM, its own levels of detail): one tile of steep crested
 	// ripples, repeated
-	SDL_GPUTexture *ripple_texture;
+	gpu_texture_t *ripple_texture;
 } water_renderer_t;
 
 bool water_renderer_create(water_renderer_t *renderer);
@@ -149,13 +149,13 @@ void water_renderer_prepare(water_renderer_t *renderer, const water_t *water, co
 
 // Copies the scene's color and depth for the reflections, between render
 // passes (paused). False if it could not (the water then mirrors the sky)
-bool water_renderer_capture(water_renderer_t *renderer, SDL_GPUTexture *color_texture, SDL_GPUTexture *depth_texture, int width, int height);
+bool water_renderer_capture(water_renderer_t *renderer, gpu_texture_t *color_texture, gpu_texture_t *depth_texture, int width, int height);
 
 // Draws the water over the chunks the terrain renderer found visible this
 // frame, in the scene's pass (its scene block pushed), after the terrain.
 // clouds: their dome mirrored where the reflections find no land (NULL:
 // the volumetric clouds are not drawn)
-void water_renderer_draw(water_renderer_t *renderer, SDL_GPURenderPass *pass, const water_t *water, const terrain_t *terrain,
+void water_renderer_draw(water_renderer_t *renderer, gpu_render_pass_t *pass, const water_t *water, const terrain_t *terrain,
 	const terrain_renderer_t *terrain_renderer, const camera_t *camera, const render_settings_t *settings,
 	const shadow_map_t *shadow, const shadow_map_t *near_shadow, const clouds_t *clouds);
 
@@ -163,7 +163,7 @@ void water_renderer_draw(water_renderer_t *renderer, SDL_GPURenderPass *pass, co
 // scene's pass is paused and its copy captured: its own pass over the
 // scene's color and depth, the march, the reflections added. False if it
 // could not (nothing drawn: draw it the usual way)
-bool water_renderer_draw_split(water_renderer_t *renderer, SDL_GPUTexture *color_texture, SDL_GPUTexture *depth_texture, int width,
+bool water_renderer_draw_split(water_renderer_t *renderer, gpu_texture_t *color_texture, gpu_texture_t *depth_texture, int width,
 	int height, const scene_uniforms_t *scene, const water_t *water, const terrain_t *terrain,
 	const terrain_renderer_t *terrain_renderer, const camera_t *camera, const render_settings_t *settings,
 	const shadow_map_t *shadow, const shadow_map_t *near_shadow, const clouds_t *clouds);
