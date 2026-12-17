@@ -22,8 +22,8 @@
 
 typedef struct
 {
-	SDL_GPUComputePipeline *pipeline;
-	SDL_GPUTexture *texture;       // RG16F, one texel per cell
+	gpu_compute_pipeline_t *pipeline;
+	gpu_texture_t *texture;       // RG16F, one texel per cell
 	int size;
 	bool cleared;                  // the texture holds amounts (not garbage)
 	float pending_seconds;         // not worked in yet (it runs a few times a second)
@@ -42,10 +42,10 @@ typedef struct
 // What it goes by
 typedef struct
 {
-	SDL_GPUTexture *material_texture;  // the material map (terrain_renderer_t)
-	SDL_GPUTexture *normal_texture;    // the terrain's normals (the material normal's slope)
-	SDL_GPUTexture *water_texture;     // RG32F: the water's depth (water_gpu_depth_texture; NULL: none)
-	SDL_GPUTexture *sky_texture;       // R8: how much sky each cell sees (sky_occlusion_t; NULL: not yet, all of it)
+	gpu_texture_t *material_texture;  // the material map (terrain_renderer_t)
+	gpu_texture_t *normal_texture;    // the terrain's normals (the material normal's slope)
+	gpu_texture_t *water_texture;     // RG32F: the water's depth (water_gpu_depth_texture; NULL: none)
+	gpu_texture_t *sky_texture;       // R8: how much sky each cell sees (sky_occlusion_t; NULL: not yet, all of it)
 	int map_size;
 	float cell_size_meters;
 	float seconds;                 // game time since the last call

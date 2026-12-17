@@ -49,7 +49,7 @@ void ground_overlay_destroy(ground_overlay_t *overlay)
 {
 	if (overlay->pipeline != NULL)
 	{
-		SDL_ReleaseGPUComputePipeline(gpu.device, overlay->pipeline);
+		gpu_release_compute_pipeline(overlay->pipeline);
 	}
 	if (overlay->texture != NULL)
 	{
@@ -63,7 +63,7 @@ void ground_overlay_update(ground_overlay_t *overlay, const ground_overlay_input
 	overlay_uniforms_t uniforms;
 	SDL_GPUStorageTextureReadWriteBinding target;
 	SDL_GPUCommandBuffer *command_buffer;
-	SDL_GPUComputePass *pass;
+	gpu_compute_pass_t *pass;
 	bool reset = inputs->reset;
 
 	if (overlay->pipeline == NULL || inputs->material_texture == NULL || inputs->normal_texture == NULL || inputs->map_size <= 0)
@@ -138,13 +138,13 @@ void ground_overlay_update(ground_overlay_t *overlay, const ground_overlay_input
 	}
 	SDL_zero(target);
 	target.texture = overlay->texture;
-	pass = SDL_BeginGPUComputePass(command_buffer, &target, 1, NULL, 0);
+	pass = gpu_compute_begin_described(&target, 1, NULL, 0);
 	if (pass == NULL)
 	{
 		return;
 	}
 	{
-		SDL_GPUTextureSamplerBinding samplers[4] =
+		gpu_sampled_texture_t samplers[4] =
 		{
 			{ inputs->material_texture, gpu.nearest_clamp },
 			{ inputs->normal_texture, gpu.nearest_clamp },
@@ -154,17 +154,17 @@ void ground_overlay_update(ground_overlay_t *overlay, const ground_overlay_input
 			{ inputs->sky_texture != NULL ? inputs->sky_texture : inputs->material_texture, gpu.linear_clamp },
 		};
 
-		SDL_BindGPUComputePipeline(pass, overlay->pipeline);
-		SDL_BindGPUComputeSamplers(pass, 0, samplers, 4);
+		gpu_compute_pipeline(pass, overlay->pipeline);
+		gpu_compute_textures(pass, 0, samplers, 4);
 	}
 	if (inputs->water_texture == NULL)
 	{
 		uniforms.no_water = 1;
 	}
 	uniforms.sky[0] = inputs->sky_texture == NULL ? 1.0f : 0.0f;
-	SDL_PushGPUComputeUniformData(command_buffer, 0, &uniforms, sizeof(uniforms));
-	SDL_DispatchGPUCompute(pass, (uint32_t)(((int64_t)inputs->map_size * inputs->map_size + 255) / 256), 1, 1);
-	SDL_EndGPUComputePass(pass);
+	gpu_compute_push_block(0, &uniforms, sizeof(uniforms));
+	gpu_compute_dispatch(pass, (uint32_t)(((int64_t)inputs->map_size * inputs->map_size + 255) / 256), 1, 1);
+	gpu_compute_end(pass);
 	overlay->cleared = true;
 	overlay->holds_any = uniforms.snowfall > 0.0f || uniforms.winter > 0.0f || uniforms.bloom > 0.0f || (!uniforms.reset && overlay->holds_any);
 	overlay->pass_count++;
