@@ -51,29 +51,29 @@ typedef enum
 
 typedef struct
 {
-	SDL_GPUGraphicsPipeline *pipeline;
-	SDL_GPUGraphicsPipeline *wireframe_pipeline;
+	gpu_pipeline_t *pipeline;
+	gpu_pipeline_t *wireframe_pipeline;
 	// The same, the materials from the material map (terrain_map.frag)
-	SDL_GPUGraphicsPipeline *map_pipeline;
-	SDL_GPUGraphicsPipeline *map_wireframe_pipeline;
-	SDL_GPUBuffer *vertex_buffer;  // the chunk grid: cell offsets (x, y), floats
-	SDL_GPUBuffer *index_buffer;   // 16 bit, every level of detail one after the other
+	gpu_pipeline_t *map_pipeline;
+	gpu_pipeline_t *map_wireframe_pipeline;
+	gpu_buffer_t *vertex_buffer;  // the chunk grid: cell offsets (x, y), floats
+	gpu_buffer_t *index_buffer;   // 16 bit, every level of detail one after the other
 	int index_count;               // full detail grid, at the start of the buffer
 	int lod_index_offset[TERRAIN_LOD_LEVEL_COUNT]; // in indices
 	int lod_index_count[TERRAIN_LOD_LEVEL_COUNT];
 
-	SDL_GPUTexture *height_texture;  // R32F, meters
+	gpu_texture_t *height_texture;  // R32F, meters
 	// RGBA8, filtered: silt cover, ground wetness, bare bedrock (0..1 each)
-	SDL_GPUTexture *surface_texture;
+	gpu_texture_t *surface_texture;
 	// R8UI, one texel per water tile: terrain_tile_overlay_t, for the overlay
-	SDL_GPUTexture *tile_texture;
+	gpu_texture_t *tile_texture;
 	int tile_texture_size;
 	uint8_t *tile_staging;
 	int texture_map_size;          // size the textures were created for
 	// RGBA8, filtered, one texel per soil_cells_per_texel cells: blurred
 	// soil weights (sand, earth, clay, rock), so the shader needs a single
 	// lookup instead of a few dozen for soft borders between soils
-	SDL_GPUTexture *soil_weight_texture;
+	gpu_texture_t *soil_weight_texture;
 	int soil_cells_per_texel;
 	uint16_t *soil_box_counts;     // per texel and soil: cells of that soil
 	uint8_t *soil_weight_staging;
@@ -81,17 +81,17 @@ typedef struct
 	// RGBA8, filtered: per cell surface normal (x, z in rg) and the wider
 	// "material" normal that decides grass, dirt and rock (x, z in ba).
 	// Per pixel normals keep the lighting detail on far, coarse chunks.
-	SDL_GPUTexture *normal_texture;
+	gpu_texture_t *normal_texture;
 	// RGBA8, one texel per cell: the material map (material_map.h), read
 	// exactly (its bytes are material ids)
-	SDL_GPUTexture *material_texture;
+	gpu_texture_t *material_texture;
 	uint8_t *material_staging;     // one chunk's
 	// What settles on it (ground_overlay.h: snow, petals), set from outside
 	// before drawing (NULL: nothing)
-	SDL_GPUTexture *overlay_texture;
-	SDL_GPUTexture *sky_occlusion_texture; // the sky's light on the ground: the sky it sees and its colour (sky_occlusion.h; NULL: none, set every frame)
-	SDL_GPUTexture *sky_layers_texture;    // and in the air (its layers; NULL with it)
-	SDL_GPUTexture *sky_bounce_texture;    // and the light the land round sends back (NULL with it)
+	gpu_texture_t *overlay_texture;
+	gpu_texture_t *sky_occlusion_texture; // the sky's light on the ground: the sky it sees and its colour (sky_occlusion.h; NULL: none, set every frame)
+	gpu_texture_t *sky_layers_texture;    // and in the air (its layers; NULL with it)
+	gpu_texture_t *sky_bounce_texture;    // and the light the land round sends back (NULL with it)
 	float material_sun_azimuth_degrees; // the noon sun the bake goes by
 	int material_normal_cells;     // reach of the material normal
 	float material_normal_meters;  // from the settings
@@ -140,7 +140,7 @@ typedef struct
 	// The visible chunks' origins (cells, two int32 each), by level of
 	// detail then near to far: the per instance vertex buffer (one draw per
 	// level, instead of one per chunk), and where each level's run starts
-	SDL_GPUBuffer *instance_buffer;
+	gpu_buffer_t *instance_buffer;
 	int32_t *instance_staging;
 	int instance_capacity;
 	int level_first[TERRAIN_LOD_LEVEL_COUNT];
@@ -155,7 +155,7 @@ typedef struct
 	int *hole_index_counts;
 	int *hole_index_offsets;
 	int hole_chunk_slots;
-	SDL_GPUBuffer *hole_index_buffer;
+	gpu_buffer_t *hole_index_buffer;
 	bool holes_changed;
 	int *holed_instances;          // this frame: the full detail chunks drawn with holes, their instances' places (after the rest)
 	int *holed_chunks;             //   and which chunks
@@ -165,14 +165,14 @@ typedef struct
 	int triangles_drawn;           // last frame
 
 	// 1x1 stand-ins while the overlays have nothing (the shader binds them anyway)
-	SDL_GPUTexture *empty_integer_texture;
+	gpu_texture_t *empty_integer_texture;
 
 	bool wireframe;
 	bool tile_overlay;             // tint the water tiles by state
 	// The navigation overlay (F8): R8UI, one texel per navigation cell,
 	// navigation_overlay_t (see navigation.h)
 	bool navigation_overlay;
-	SDL_GPUTexture *navigation_texture;
+	gpu_texture_t *navigation_texture;
 	int navigation_texture_size;
 	float navigation_cell_meters;
 	terrain_debug_view_t debug_view;
@@ -201,7 +201,7 @@ typedef struct
 	uint8_t *chunk_puddle_state;
 	// A baked map's whole terrain at once (a load): its normals made from
 	// the heights on the GPU (terrain_normals.comp)
-	SDL_GPUComputePipeline *normals_pipeline;
+	gpu_compute_pipeline_t *normals_pipeline;
 } terrain_renderer_t;
 
 // Whether ground that may hold a puddle of its own wetness (not the
@@ -306,7 +306,7 @@ void terrain_renderer_prepare_draw(terrain_renderer_t *renderer, const terrain_t
 
 // Draws the visible chunks into the scene pass (the scene's uniforms are
 // already pushed): one instanced draw per level of detail
-void terrain_renderer_draw(terrain_renderer_t *renderer, SDL_GPURenderPass *pass, const terrain_t *terrain, const camera_t *camera,
+void terrain_renderer_draw(terrain_renderer_t *renderer, gpu_render_pass_t *pass, const terrain_t *terrain, const camera_t *camera,
 	const render_settings_t *settings, const brush_outline_t *brush, const shadow_map_t *shadow, const shadow_map_t *near_shadow);
 
 #endif

@@ -214,7 +214,7 @@ bool terrain_renderer_create(terrain_renderer_t *renderer, const render_settings
 	renderer->pipeline = gpu_make_pipeline(&pipeline, "terrain");
 	pipeline.fill = SDL_GPU_FILLMODE_LINE;
 	renderer->wireframe_pipeline = gpu_make_pipeline(&pipeline, "terrain wireframe");
-	SDL_ReleaseGPUShader(gpu.device, pipeline.fragment_shader);
+	gpu_release_shader(pipeline.fragment_shader);
 	pipeline.fragment_shader = gpu_load_shader("terrain_map.frag", 16, LIGHTS_STORAGE_BUFFERS, 2);
 	pipeline.fill = SDL_GPU_FILLMODE_FILL;
 	renderer->map_pipeline = gpu_make_pipeline(&pipeline, "terrain from the material map");
@@ -226,8 +226,8 @@ bool terrain_renderer_create(terrain_renderer_t *renderer, const render_settings
 
 		renderer->normals_pipeline = gpu_load_compute("terrain_normals.comp", &layout);
 	}
-	SDL_ReleaseGPUShader(gpu.device, pipeline.vertex_shader);
-	SDL_ReleaseGPUShader(gpu.device, pipeline.fragment_shader);
+	gpu_release_shader(pipeline.vertex_shader);
+	gpu_release_shader(pipeline.fragment_shader);
 	if (renderer->pipeline == NULL)
 	{
 		return false;
@@ -403,7 +403,7 @@ static void upload_holes(terrain_renderer_t *renderer)
 void terrain_renderer_destroy(terrain_renderer_t *renderer)
 {
 	release_holes(renderer);
-	SDL_GPUTexture *textures[] = { renderer->height_texture, renderer->surface_texture, renderer->tile_texture, renderer->navigation_texture,
+	gpu_texture_t *textures[] = { renderer->height_texture, renderer->surface_texture, renderer->tile_texture, renderer->navigation_texture,
 		renderer->soil_weight_texture, renderer->normal_texture, renderer->empty_integer_texture, renderer->material_texture };
 
 	materials_destroy(&renderer->materials);
@@ -425,7 +425,7 @@ void terrain_renderer_destroy(terrain_renderer_t *renderer)
 	SDL_free(renderer->chunk_puddle_state);
 	if (renderer->normals_pipeline != NULL)
 	{
-		SDL_ReleaseGPUComputePipeline(gpu.device, renderer->normals_pipeline);
+		gpu_release_compute_pipeline(renderer->normals_pipeline);
 	}
 	if (renderer->vertex_buffer != NULL)
 	{
@@ -442,19 +442,19 @@ void terrain_renderer_destroy(terrain_renderer_t *renderer)
 	SDL_free(renderer->instance_staging);
 	if (renderer->pipeline != NULL)
 	{
-		SDL_ReleaseGPUGraphicsPipeline(gpu.device, renderer->pipeline);
+		gpu_release_pipeline(renderer->pipeline);
 	}
 	if (renderer->wireframe_pipeline != NULL)
 	{
-		SDL_ReleaseGPUGraphicsPipeline(gpu.device, renderer->wireframe_pipeline);
+		gpu_release_pipeline(renderer->wireframe_pipeline);
 	}
 	if (renderer->map_pipeline != NULL)
 	{
-		SDL_ReleaseGPUGraphicsPipeline(gpu.device, renderer->map_pipeline);
+		gpu_release_pipeline(renderer->map_pipeline);
 	}
 	if (renderer->map_wireframe_pipeline != NULL)
 	{
-		SDL_ReleaseGPUGraphicsPipeline(gpu.device, renderer->map_wireframe_pipeline);
+		gpu_release_pipeline(renderer->map_wireframe_pipeline);
 	}
 	SDL_free(renderer->upload_slots);
 	SDL_free(renderer->chunk_needs_soil_blur);
@@ -473,12 +473,12 @@ void terrain_renderer_destroy(terrain_renderer_t *renderer)
 
 // A texture over the whole map (or one per tile): filtering is the
 // sampler's business (heights and integer textures are read exactly)
-static SDL_GPUTexture *create_map_texture(SDL_GPUTextureFormat format, int size)
+static gpu_texture_t *create_map_texture(SDL_GPUTextureFormat format, int size)
 {
 	return gpu_create_texture(SDL_GPU_TEXTURETYPE_2D, format, (uint32_t)size, (uint32_t)size, 1, 1, SDL_GPU_TEXTUREUSAGE_SAMPLER);
 }
 
-static void release_texture(SDL_GPUTexture **texture)
+static void release_texture(gpu_texture_t **texture)
 {
 	if (*texture != NULL)
 	{
@@ -1463,8 +1463,8 @@ static bool upload_baked_whole(terrain_renderer_t *renderer, terrain_t *terrain,
 	{
 		SDL_GPUCommandBuffer *command_buffer = gpu_commands();
 		SDL_GPUStorageTextureReadWriteBinding target;
-		SDL_GPUTextureSamplerBinding sampler;
-		SDL_GPUComputePass *pass;
+		gpu_sampled_texture_t sampler;
+		gpu_compute_pass_t *pass;
 		struct
 		{
 			int32_t map_size;
@@ -1479,18 +1479,18 @@ static bool upload_baked_whole(terrain_renderer_t *renderer, terrain_t *terrain,
 		}
 		SDL_zero(target);
 		target.texture = renderer->normal_texture;
-		pass = SDL_BeginGPUComputePass(command_buffer, &target, 1, NULL, 0);
+		pass = gpu_compute_begin_described(&target, 1, NULL, 0);
 		if (pass == NULL)
 		{
 			return false;
 		}
 		sampler.texture = renderer->height_texture;
 		sampler.sampler = gpu.nearest_clamp;
-		SDL_BindGPUComputePipeline(pass, renderer->normals_pipeline);
-		SDL_BindGPUComputeSamplers(pass, 0, &sampler, 1);
-		SDL_PushGPUComputeUniformData(command_buffer, 0, &uniforms, sizeof(uniforms));
-		SDL_DispatchGPUCompute(pass, (uint32_t)((size + 255) / 256), (uint32_t)size, 1);
-		SDL_EndGPUComputePass(pass);
+		gpu_compute_pipeline(pass, renderer->normals_pipeline);
+		gpu_compute_textures(pass, 0, &sampler, 1);
+		gpu_compute_push_block(0, &uniforms, sizeof(uniforms));
+		gpu_compute_dispatch(pass, (uint32_t)((size + 255) / 256), (uint32_t)size, 1);
+		gpu_compute_end(pass);
 	}
 
 	// The soils: every chunk counted (each its own texels), then blurred
@@ -2117,19 +2117,19 @@ void terrain_renderer_prepare_draw(terrain_renderer_t *renderer, const terrain_t
 	renderer->instances_ready = true;
 }
 
-void terrain_renderer_draw(terrain_renderer_t *renderer, SDL_GPURenderPass *pass, const terrain_t *terrain, const camera_t *camera,
+void terrain_renderer_draw(terrain_renderer_t *renderer, gpu_render_pass_t *pass, const terrain_t *terrain, const camera_t *camera,
 	const render_settings_t *settings, const brush_outline_t *brush, const shadow_map_t *shadow, const shadow_map_t *near_shadow)
 {
 	const material_set_t *materials = &renderer->materials;
 	float lod_base = lod_base_distance(terrain, settings);
 	terrain_fragment_uniforms_t fragment;
 	terrain_chunk_uniforms_t chunk;
-	SDL_GPUBufferBinding vertex_binding = { renderer->vertex_buffer, 0 };
-	SDL_GPUBufferBinding index_binding = { renderer->index_buffer, 0 };
-	SDL_GPUTextureSamplerBinding height_binding = { renderer->height_texture, gpu.nearest_clamp };
-	SDL_GPUTexture *cloud_shadows = clouds_shadow_texture();
-	SDL_GPUSampler *materials_sampler = renderer->plain_textures ? gpu.linear_repeat_plain : gpu.linear_repeat;
-	SDL_GPUTextureSamplerBinding fragment_textures[14] =
+	gpu_buffer_binding_t vertex_binding = { renderer->vertex_buffer, 0 };
+	gpu_buffer_binding_t index_binding = { renderer->index_buffer, 0 };
+	gpu_sampled_texture_t height_binding = { renderer->height_texture, gpu.nearest_clamp };
+	gpu_texture_t *cloud_shadows = clouds_shadow_texture();
+	gpu_sampler_t *materials_sampler = renderer->plain_textures ? gpu.linear_repeat_plain : gpu.linear_repeat;
+	gpu_sampled_texture_t fragment_textures[14] =
 	{
 		// (the materials by the anisotropic filter: bare ground looked at along
 		// itself is a smear without it, three meters away already; not in the
@@ -2228,18 +2228,18 @@ void terrain_renderer_draw(terrain_renderer_t *renderer, SDL_GPURenderPass *pass
 
 	{
 		bool map = settings->material_map && renderer->map_pipeline != NULL;
-		SDL_GPUGraphicsPipeline *solid = map ? renderer->map_pipeline : renderer->pipeline;
-		SDL_GPUGraphicsPipeline *lines = map ? renderer->map_wireframe_pipeline : renderer->wireframe_pipeline;
+		gpu_pipeline_t *solid = map ? renderer->map_pipeline : renderer->pipeline;
+		gpu_pipeline_t *lines = map ? renderer->map_wireframe_pipeline : renderer->wireframe_pipeline;
 
-		SDL_BindGPUGraphicsPipeline(pass, renderer->wireframe && lines != NULL ? lines : solid);
+		gpu_pass_pipeline(pass, renderer->wireframe && lines != NULL ? lines : solid);
 	}
 	lights_bind(pass);
-	SDL_PushGPUFragmentUniformData(gpu.command_buffer, 1, &fragment, sizeof(fragment));
-	SDL_BindGPUVertexBuffers(pass, 0, &vertex_binding, 1);
-	SDL_BindGPUIndexBuffer(pass, &index_binding, SDL_GPU_INDEXELEMENTSIZE_16BIT);
-	SDL_BindGPUVertexSamplers(pass, 0, &height_binding, 1);
+	gpu_push_block(GPU_STAGE_FRAGMENT, 1, &fragment, sizeof(fragment));
+	gpu_pass_vertex_bindings(pass, 0, &vertex_binding, 1);
+	gpu_pass_index_binding(pass, &index_binding, SDL_GPU_INDEXELEMENTSIZE_16BIT);
+	gpu_pass_textures(pass, GPU_STAGE_VERTEX, 0, &height_binding, 1);
 	shadow_map_bind_for_shading(pass, shadow, near_shadow);
-	SDL_BindGPUFragmentSamplers(pass, 2, fragment_textures, 14);
+	gpu_pass_textures(pass, GPU_STAGE_FRAGMENT, 2, fragment_textures, 14);
 
 	SDL_zero(chunk);
 	chunk.map_size = terrain->size;
@@ -2261,7 +2261,7 @@ void terrain_renderer_draw(terrain_renderer_t *renderer, SDL_GPURenderPass *pass
 		float morph_end = lod_base * (float)(1 << level);
 		float morph_start = 0.7f * morph_end;
 		bool morphs = lod_base > 0.0f && level < TERRAIN_LOD_LEVEL_COUNT - 1;
-		SDL_GPUBufferBinding instance_binding = { renderer->instance_buffer, (uint32_t)(sizeof(int32_t) * 2 * (size_t)renderer->level_first[level]) };
+		gpu_buffer_binding_t instance_binding = { renderer->instance_buffer, (uint32_t)(sizeof(int32_t) * 2 * (size_t)renderer->level_first[level]) };
 
 		if (count == 0)
 		{
@@ -2270,9 +2270,9 @@ void terrain_renderer_draw(terrain_renderer_t *renderer, SDL_GPURenderPass *pass
 		chunk.lod_step = 1 << level;
 		chunk.lod_morph_range[0] = morphs ? morph_start : 1e30f;
 		chunk.lod_morph_range[1] = morphs ? 1.0f / (morph_end - morph_start) : 0.0f;
-		SDL_PushGPUVertexUniformData(gpu.command_buffer, 1, &chunk, sizeof(chunk));
-		SDL_BindGPUVertexBuffers(pass, 1, &instance_binding, 1);
-		SDL_DrawGPUIndexedPrimitives(pass, (uint32_t)renderer->lod_index_count[level], (uint32_t)count, (uint32_t)renderer->lod_index_offset[level], 0, 0);
+		gpu_push_block(GPU_STAGE_VERTEX, 1, &chunk, sizeof(chunk));
+		gpu_pass_vertex_bindings(pass, 1, &instance_binding, 1);
+		gpu_draw_indexed(pass, (uint32_t)renderer->lod_index_count[level], (uint32_t)count, (uint32_t)renderer->lod_index_offset[level], 0, 0);
 		renderer->chunks_per_lod_level[level] += count;
 		renderer->triangles_drawn += count * renderer->lod_index_count[level] / 3;
 	}
@@ -2280,26 +2280,26 @@ void terrain_renderer_draw(terrain_renderer_t *renderer, SDL_GPURenderPass *pass
 	// each, its quads but the hidden ones
 	if (renderer->holed_count > 0 && renderer->hole_index_buffer != NULL)
 	{
-		SDL_GPUBufferBinding hole_binding = { renderer->hole_index_buffer, 0 };
+		gpu_buffer_binding_t hole_binding = { renderer->hole_index_buffer, 0 };
 		float morph_end = lod_base;
 		bool morphs = lod_base > 0.0f && TERRAIN_LOD_LEVEL_COUNT > 1;
 
 		chunk.lod_step = 1;
 		chunk.lod_morph_range[0] = morphs ? 0.7f * morph_end : 1e30f;
 		chunk.lod_morph_range[1] = morphs ? 1.0f / (morph_end - 0.7f * morph_end) : 0.0f;
-		SDL_PushGPUVertexUniformData(gpu.command_buffer, 1, &chunk, sizeof(chunk));
-		SDL_BindGPUIndexBuffer(pass, &hole_binding, SDL_GPU_INDEXELEMENTSIZE_16BIT);
+		gpu_push_block(GPU_STAGE_VERTEX, 1, &chunk, sizeof(chunk));
+		gpu_pass_index_binding(pass, &hole_binding, SDL_GPU_INDEXELEMENTSIZE_16BIT);
 		for (int i = 0; i < renderer->holed_count; i++)
 		{
 			int chunk_index = renderer->holed_chunks[i];
-			SDL_GPUBufferBinding instance_binding = { renderer->instance_buffer, (uint32_t)(sizeof(int32_t) * 2 * (size_t)renderer->holed_instances[i]) };
+			gpu_buffer_binding_t instance_binding = { renderer->instance_buffer, (uint32_t)(sizeof(int32_t) * 2 * (size_t)renderer->holed_instances[i]) };
 
-			SDL_BindGPUVertexBuffers(pass, 1, &instance_binding, 1);
-			SDL_DrawGPUIndexedPrimitives(pass, (uint32_t)renderer->hole_index_counts[chunk_index], 1, (uint32_t)renderer->hole_index_offsets[chunk_index], 0, 0);
+			gpu_pass_vertex_bindings(pass, 1, &instance_binding, 1);
+			gpu_draw_indexed(pass, (uint32_t)renderer->hole_index_counts[chunk_index], 1, (uint32_t)renderer->hole_index_offsets[chunk_index], 0, 0);
 			renderer->chunks_per_lod_level[0]++;
 			renderer->triangles_drawn += renderer->hole_index_counts[chunk_index] / 3;
 		}
-		SDL_BindGPUIndexBuffer(pass, &index_binding, SDL_GPU_INDEXELEMENTSIZE_16BIT);
+		gpu_pass_index_binding(pass, &index_binding, SDL_GPU_INDEXELEMENTSIZE_16BIT);
 	}
 	renderer->instances_ready = false;
 }
