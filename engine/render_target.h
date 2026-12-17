@@ -27,36 +27,37 @@ typedef struct
 	// The world's scene (set before the first begin): multisampled as
 	// render.msaa asks; else (the tools' previews) never
 	bool world_scene;
-	SDL_GPUTexture *color_texture;
-	SDL_GPUTexture *depth_texture;
+	gpu_texture_t *color_texture;
+	gpu_texture_t *depth_texture;
 	int width;
 	int height;
 	// Multisampled: the targets of its first part, and the depth values
 	// resolved (made with the size; none without multisampling)
-	SDL_GPUTexture *multisampled_color_texture;
-	SDL_GPUTexture *multisampled_depth_value_texture;
-	SDL_GPUTexture *multisampled_depth_texture;
-	SDL_GPUTexture *depth_value_texture;
+	gpu_texture_t *multisampled_color_texture;
+	gpu_texture_t *multisampled_depth_value_texture;
+	gpu_texture_t *multisampled_depth_texture;
+	gpu_texture_t *depth_value_texture;
 	uint32_t samples;
 	bool multisampled_open;        // the pass open is the multisampled one
-	SDL_GPUGraphicsPipeline *depth_copy_pipeline;
+	gpu_pipeline_t *depth_copy_pipeline;
+	gpu_group_t *depth_copy_group;
 	bool depth_copy_tried;
 } render_target_t;
 
 // Sizes the target for this frame's window and scale, and opens the
 // scene's pass on it, cleared to clear_color (linear light) and
 // the far depth. Returns NULL if there is nothing to draw into.
-SDL_GPURenderPass *render_target_begin(render_target_t *target, int window_width, int window_height, float render_scale,
+gpu_render_pass_t *render_target_begin(render_target_t *target, int window_width, int window_height, float render_scale,
 	const float clear_color[4], int *scene_width_out, int *scene_height_out);
 
 // Ends the pass for something between draws that cannot happen inside one
 // (the depth pyramid), and opens it again where it stopped: the color and
 // the depth drawn so far kept, the viewport set again
-void render_target_pause(render_target_t *target, SDL_GPURenderPass *pass);
-SDL_GPURenderPass *render_target_resume(render_target_t *target);
+void render_target_pause(render_target_t *target, gpu_render_pass_t *pass);
+gpu_render_pass_t *render_target_resume(render_target_t *target);
 
 // Ends the pass (post_draw then makes the picture of it)
-void render_target_end(render_target_t *target, SDL_GPURenderPass *pass);
+void render_target_end(render_target_t *target, gpu_render_pass_t *pass);
 
 void render_target_destroy(render_target_t *target);
 

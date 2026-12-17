@@ -367,6 +367,46 @@ void gpu_group_set_buffer(gpu_group_t *group, gpu_stage_t stage, uint32_t slot, 
 // slot up to the last one set holds nothing: do not draw then
 bool gpu_group_bind(gpu_render_pass_t *pass, const gpu_group_t *group);
 
+// A render pass, recorded where the frame's or the work's commands are
+// (gpu_commands): its color targets and its depth, each with what it
+// starts from (SDL_GPU_LOADOP_LOAD: what the texture holds, _CLEAR, or
+// _DONT_CARE: all of it drawn over) and whether what was drawn is kept
+// (SDL_GPU_STOREOP_STORE, _DONT_CARE: nobody reads it after the pass, or
+// _RESOLVE for a multisampled color: its samples averaged into
+// resolve_texture and not kept). Said by who opens the pass, every time:
+// nothing is kept or cleared by default. The viewport starts as the whole
+// first target. NULL: nothing to draw into, nothing to end
+typedef struct
+{
+	gpu_texture_t *texture;
+	uint32_t level;
+	uint32_t layer;
+	SDL_GPULoadOp load;
+	SDL_GPUStoreOp store;
+	float clear[4];
+	gpu_texture_t *resolve_texture;
+} gpu_color_target_t;
+
+typedef struct
+{
+	gpu_texture_t *texture;
+	SDL_GPULoadOp load;
+	SDL_GPUStoreOp store;
+	float clear;
+} gpu_depth_target_t;
+
+#define GPU_PASS_COLORS_MOST 4
+
+gpu_render_pass_t *gpu_pass_begin(const gpu_color_target_t *colors, uint32_t color_count, const gpu_depth_target_t *depth);
+void gpu_pass_end(gpu_render_pass_t *pass);
+// (depths 0 to 1)
+void gpu_pass_viewport(gpu_render_pass_t *pass, float x, float y, float width, float height);
+void gpu_pass_scissor(gpu_render_pass_t *pass, int x, int y, int width, int height);
+
+// A render target of the scene's samples a pixel (gpu.scene_sample_count;
+// gpu_create_texture makes plain ones)
+gpu_texture_t *gpu_create_multisampled_texture(SDL_GPUTextureFormat format, uint32_t width, uint32_t height, SDL_GPUTextureUsageFlags usage);
+
 // A group whose slots are not a row from a first one in some pipeline's
 // shaders: where each of its slots sits there, stage by stage, or
 // GPU_SLOT_NONE for one those shaders do not read. Kept with the pipeline

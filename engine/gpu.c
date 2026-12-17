@@ -1654,6 +1654,94 @@ bool gpu_group_bind(gpu_render_pass_t *pass, const gpu_group_t *group)
 	return true;
 }
 
+gpu_render_pass_t *gpu_pass_begin(const gpu_color_target_t *colors, uint32_t color_count, const gpu_depth_target_t *depth)
+{
+	SDL_GPUColorTargetInfo color_infos[GPU_PASS_COLORS_MOST];
+	SDL_GPUDepthStencilTargetInfo depth_info;
+	SDL_GPUCommandBuffer *commands = gpu_commands();
+
+	if (commands == NULL || color_count > GPU_PASS_COLORS_MOST || (color_count == 0 && depth == NULL))
+	{
+		SDL_assert(commands == NULL);
+		return NULL;
+	}
+	SDL_zeroa(color_infos);
+	for (uint32_t i = 0; i < color_count; i++)
+	{
+		if (colors[i].texture == NULL)
+		{
+			return NULL;
+		}
+		color_infos[i].texture = colors[i].texture;
+		color_infos[i].mip_level = colors[i].level;
+		color_infos[i].layer_or_depth_plane = colors[i].layer;
+		color_infos[i].clear_color.r = colors[i].clear[0];
+		color_infos[i].clear_color.g = colors[i].clear[1];
+		color_infos[i].clear_color.b = colors[i].clear[2];
+		color_infos[i].clear_color.a = colors[i].clear[3];
+		color_infos[i].load_op = colors[i].load;
+		color_infos[i].store_op = colors[i].store;
+		color_infos[i].resolve_texture = colors[i].resolve_texture;
+	}
+	if (depth != NULL)
+	{
+		if (depth->texture == NULL)
+		{
+			return NULL;
+		}
+		SDL_zero(depth_info);
+		depth_info.texture = depth->texture;
+		depth_info.clear_depth = depth->clear;
+		depth_info.load_op = depth->load;
+		depth_info.store_op = depth->store;
+		depth_info.stencil_load_op = SDL_GPU_LOADOP_DONT_CARE;
+		depth_info.stencil_store_op = SDL_GPU_STOREOP_DONT_CARE;
+	}
+	return SDL_BeginGPURenderPass(commands, color_infos, color_count, depth != NULL ? &depth_info : NULL);
+}
+
+void gpu_pass_end(gpu_render_pass_t *pass)
+{
+	if (pass != NULL)
+	{
+		SDL_EndGPURenderPass(pass);
+	}
+}
+
+void gpu_pass_viewport(gpu_render_pass_t *pass, float x, float y, float width, float height)
+{
+	SDL_GPUViewport viewport = { x, y, width, height, 0.0f, 1.0f };
+
+	SDL_SetGPUViewport(pass, &viewport);
+}
+
+void gpu_pass_scissor(gpu_render_pass_t *pass, int x, int y, int width, int height)
+{
+	SDL_Rect rectangle = { x, y, width, height };
+
+	SDL_SetGPUScissor(pass, &rectangle);
+}
+
+gpu_texture_t *gpu_create_multisampled_texture(SDL_GPUTextureFormat format, uint32_t width, uint32_t height, SDL_GPUTextureUsageFlags usage)
+{
+	SDL_GPUTextureCreateInfo info;
+	SDL_GPUTexture *texture;
+
+	SDL_zero(info);
+	info.type = SDL_GPU_TEXTURETYPE_2D;
+	info.format = format;
+	info.usage = usage;
+	info.width = width;
+	info.height = height;
+	info.layer_count_or_depth = 1;
+	info.num_levels = 1;
+	info.sample_count = gpu.scene_sample_count;
+	texture = SDL_CreateGPUTexture(gpu.device, &info);
+	frame_profile_count(FRAME_GPU_TEXTURES_MADE, 1);
+	gpu_vram_track_texture(texture, &info);
+	return texture;
+}
+
 void gpu_group_map_clear(gpu_group_map_t *map)
 {
 	SDL_memset(map->texture, GPU_SLOT_NONE, sizeof(map->texture));

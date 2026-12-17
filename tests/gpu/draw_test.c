@@ -64,7 +64,7 @@ int main(void)
 	const float tint[4] = { 0.5f, 1.0f, 1.0f, 1.0f };
 	SDL_GPUVertexBufferDescription vertex_buffer = { 0, sizeof(float) * 2, SDL_GPU_VERTEXINPUTRATE_VERTEX, 0 };
 	SDL_GPUVertexAttribute vertex_attribute = { 0, 0, SDL_GPU_VERTEXELEMENTFORMAT_FLOAT2, 0 };
-	SDL_GPUColorTargetInfo color;
+	gpu_color_target_t color;
 	gpu_pipeline_info_t info;
 	gpu_pipeline_t *pipeline;
 	gpu_group_t *material;
@@ -128,9 +128,9 @@ int main(void)
 	between.sampler = gpu.nearest_clamp;
 	SDL_zero(color);
 	color.texture = target;
-	color.load_op = SDL_GPU_LOADOP_CLEAR;
-	color.store_op = SDL_GPU_STOREOP_STORE;
-	pass = SDL_BeginGPURenderPass(gpu_commands(), &color, 1, NULL);
+	color.load = SDL_GPU_LOADOP_CLEAR;
+	color.store = SDL_GPU_STOREOP_STORE;
+	pass = gpu_pass_begin(&color, 1, NULL);
 	gpu_pass_pipeline(pass, pipeline);
 	SDL_BindGPUFragmentSamplers(pass, 1, &between, 1);
 	failed = !gpu_group_bind_mapped(pass, material, &material_map);
@@ -139,14 +139,18 @@ int main(void)
 	gpu_push_block(GPU_STAGE_VERTEX, GPU_BLOCK_DRAW, shift, sizeof(shift));
 	gpu_push_block(GPU_STAGE_FRAGMENT, GPU_BLOCK_DRAW, tint, sizeof(tint));
 	gpu_draw_indexed_indirect(pass, argument, 0, 1);
-	SDL_EndGPURenderPass(pass);
+	gpu_pass_end(pass);
 	read_texels(target, left, right);
 	printf("left:  %3d %3d %3d %3d (expected 100 150 100 255)\n", left[0], left[1], left[2], left[3]);
 	printf("right: %3d %3d %3d %3d (expected   0   0   0   0)\n", right[0], right[1], right[2], right[3]);
 	failed |= left[0] != 100 || left[1] != 150 || left[2] != 100 || left[3] != 255;
 	failed |= right[0] != 0 || right[1] != 0 || right[2] != 0 || right[3] != 0;
-	// The same quad by gpu_draw_indexed, not moved: the right half
-	pass = SDL_BeginGPURenderPass(gpu_commands(), &color, 1, NULL);
+	// The same quad by gpu_draw_indexed, not moved: the right half, in a
+	// pass that keeps what the first one drew, through a viewport set to
+	// the whole target
+	color.load = SDL_GPU_LOADOP_LOAD;
+	pass = gpu_pass_begin(&color, 1, NULL);
+	gpu_pass_viewport(pass, 0.0f, 0.0f, 8.0f, 8.0f);
 	gpu_pass_pipeline(pass, pipeline);
 	SDL_BindGPUFragmentSamplers(pass, 1, &between, 1);
 	failed |= !gpu_group_bind_mapped(pass, material, &material_map);
@@ -159,20 +163,21 @@ int main(void)
 	}
 	gpu_push_block(GPU_STAGE_FRAGMENT, GPU_BLOCK_DRAW, tint, sizeof(tint));
 	gpu_draw_indexed(pass, 6, 1, 0, 0, 0);
-	SDL_EndGPURenderPass(pass);
+	gpu_pass_end(pass);
 	read_texels(target, left, right);
-	printf("not moved, right: %3d %3d %3d %3d (expected 100 150 100 255), left alpha %d (expected 0)\n", right[0], right[1], right[2], right[3], left[3]);
-	failed |= right[0] != 100 || right[1] != 150 || right[2] != 100 || right[3] != 255 || left[3] != 0;
+	printf("not moved, right: %3d %3d %3d %3d (expected 100 150 100 255), the left kept: alpha %d (expected 255)\n", right[0], right[1], right[2], right[3],
+		left[3]);
+	failed |= right[0] != 100 || right[1] != 150 || right[2] != 100 || right[3] != 255 || left[3] != 255;
 	// A map asking for a slot the group does not hold must not bind
 	gpu_group_map_texture(&material_map, GPU_STAGE_FRAGMENT, 2, 3);
 	SDL_SetHint(SDL_HINT_ASSERT, "ignore");
-	pass = SDL_BeginGPURenderPass(gpu_commands(), &color, 1, NULL);
+	pass = gpu_pass_begin(&color, 1, NULL);
 	if (gpu_group_bind_mapped(pass, material, &material_map))
 	{
 		printf("a map asking for an empty slot was bound\n");
 		failed = 1;
 	}
-	SDL_EndGPURenderPass(pass);
+	gpu_pass_end(pass);
 	gpu_submit_work(NULL);
 	gpu_group_release(material);
 	gpu_release_pipeline(pipeline);

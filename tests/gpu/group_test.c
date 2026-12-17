@@ -19,7 +19,7 @@ static gpu_texture_t *one_texel(uint8_t r, uint8_t g, uint8_t b, uint8_t a)
 
 static int draw_and_read(gpu_texture_t *target, gpu_pipeline_t *pipeline, gpu_group_t *group, gpu_texture_t *scene_texture, uint8_t out[4])
 {
-	SDL_GPUColorTargetInfo color;
+	gpu_color_target_t color;
 	SDL_GPUTextureSamplerBinding scene = { scene_texture, gpu.nearest_clamp };
 	SDL_GPUTransferBufferCreateInfo transfer_info;
 	SDL_GPUTransferBuffer *transfer;
@@ -33,9 +33,9 @@ static int draw_and_read(gpu_texture_t *target, gpu_pipeline_t *pipeline, gpu_gr
 	gpu_flush_uploads();
 	SDL_zero(color);
 	color.texture = target;
-	color.load_op = SDL_GPU_LOADOP_CLEAR;
-	color.store_op = SDL_GPU_STOREOP_STORE;
-	pass = SDL_BeginGPURenderPass(gpu_commands(), &color, 1, NULL);
+	color.load = SDL_GPU_LOADOP_CLEAR;
+	color.store = SDL_GPU_STOREOP_STORE;
+	pass = gpu_pass_begin(&color, 1, NULL);
 	if (pass == NULL)
 	{
 		return 0;
@@ -44,12 +44,12 @@ static int draw_and_read(gpu_texture_t *target, gpu_pipeline_t *pipeline, gpu_gr
 	SDL_BindGPUFragmentSamplers(pass, 0, &scene, 1);
 	if (!gpu_group_bind(pass, group))
 	{
-		SDL_EndGPURenderPass(pass);
+		gpu_pass_end(pass);
 		gpu_submit_work(NULL);
 		return 0;
 	}
 	gpu_draw(pass, 3, 1, 0, 0);
-	SDL_EndGPURenderPass(pass);
+	gpu_pass_end(pass);
 	SDL_zero(transfer_info);
 	transfer_info.usage = SDL_GPU_TRANSFERBUFFERUSAGE_DOWNLOAD;
 	transfer_info.size = 8 * 8 * 4;
