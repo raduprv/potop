@@ -6738,13 +6738,13 @@ static bark_point_t hornbeam_bark_sample(float meters, uint32_t seed, float x, f
 	// (the net: long thin cells up it, their edges darker streaks)
 	int net_x;
 	int net_y;
-	float net_edge = tall_cells(u + warp * 0.5f, v, (int)fmaxf(roundf(meters / 0.04f), 4.0f), (int)fmaxf(roundf(meters / 0.2f), 2.0f), 0.9f, meters,
+	float net_edge = tall_cells(u + warp * 0.5f, v, (int)fmaxf(roundf(meters / 0.07f), 4.0f), (int)fmaxf(roundf(meters / 0.28f), 2.0f), 1.0f, meters,
 		seed + 2u, &net_x, &net_y);
 	// (soft, broken here and there, some cells' edges hardly there)
 	float net_break = smooth_step(0.35f, 0.65f, unit_fractal(u, v, (int)fmaxf(roundf(meters / 0.03f), 8.0f), 2, 0.5f, seed + 14u));
 	// (wide soft dark bands along the cells' edges: what reads from afar;
 	// a thin darker line in their middle)
-	float net = (1.0f - smooth_step(0.0f, 0.008f, net_edge)) * (0.4f + 0.6f * hash_unit(net_x, net_y, seed + 3u)) * net_break;
+	float net = (1.0f - smooth_step(0.0f, 0.01f, net_edge)) * (0.4f + 0.6f * hash_unit(net_x, net_y, seed + 3u)) * net_break;
 	float net_line = (1.0f - smooth_step(0.0f, 0.0015f, net_edge)) * net_break;
 	// (each cell a little lighter or darker than the next)
 	float cell_tone = hash_unit(net_x, net_y, seed + 16u) - 0.5f;
@@ -6761,11 +6761,12 @@ static bark_point_t hornbeam_bark_sample(float meters, uint32_t seed, float x, f
 	// (lenticels: short dark dashes across)
 	cells_t dash_cell = tiling_cells(u, v, (int)fmaxf(roundf(meters / 0.03f), 8.0f), 0.9f, seed + 9u);
 	float dash = 0.0f;
-	const float gray[3] = { 0.41f, 0.41f, 0.39f };
-	const float pale[3] = { 0.49f, 0.49f, 0.47f };
-	const float green[3] = { 0.37f, 0.41f, 0.32f };
-	const float streak_color[3] = { 0.30f, 0.29f, 0.28f };
-	const float lichen_color[3] = { 0.54f, 0.55f, 0.51f };
+	// (warm taupe, the strands between silver gray)
+	const float gray[3] = { 0.42f, 0.39f, 0.36f };
+	const float pale[3] = { 0.54f, 0.54f, 0.53f };
+	const float green[3] = { 0.36f, 0.38f, 0.31f };
+	const float streak_color[3] = { 0.31f, 0.28f, 0.26f };
+	const float lichen_color[3] = { 0.60f, 0.61f, 0.60f };
 
 	if (hash_unit(lichen_cell.cell_x, lichen_cell.cell_y, seed + 10u) < 0.03f + 0.08f * patch)
 	{
@@ -6774,23 +6775,31 @@ static bark_point_t hornbeam_bark_sample(float meters, uint32_t seed, float x, f
 
 		lichen = smooth_step(0.0f, 0.04f, radius * (1.0f + ragged) - lichen_cell.nearest);
 	}
-	if (hash_unit(dash_cell.cell_x, dash_cell.cell_y, seed + 13u) < 0.04f)
+	// (in rows across the trunk: a row's cells lit by a hash of their row)
+	if (hash_unit(0, dash_cell.cell_y, seed + 20u) < 0.12f && hash_unit(dash_cell.cell_x, dash_cell.cell_y, seed + 13u) < 0.45f)
 	{
-		dash = (1.0f - smooth_step(0.0f, 0.06f, fabsf(dash_cell.from_y))) * (1.0f - smooth_step(0.05f, 0.25f, fabsf(dash_cell.from_x)));
+		dash = (1.0f - smooth_step(0.02f, 0.1f, fabsf(dash_cell.from_y) + 0.05f * grit)) * (1.0f - smooth_step(0.05f, 0.3f, fabsf(dash_cell.from_x)));
 	}
 	for (int k = 0; k < 3; k++)
 	{
 		// (big pale and dark patches, a hand or two across: what reads
 		// from afar, with the flutes and the runs)
-		float color = mix_float(gray[k], pale[k], smooth_step(0.35f, 0.75f, patch) * 1.2f);
+		// (the net's long diamonds: each strand silvery or taupe, as it
+		// falls, the two woven up it; big patches over them)
+		// (soft: toward the middle tone near a strand's edges, and fading
+		// along it, so the strands melt into each other)
+		float edge_soft = smooth_step(0.0f, 0.025f, net_edge);
+		float along_fade = 0.6f + 0.4f * mottle;
+		float silver = clamp_unit(0.5f + 1.45f * cell_tone * edge_soft * along_fade + 0.6f * (patch - 0.5f));
+		float color = mix_float(gray[k], pale[k], silver);
 
-		color = mix_float(color, green[k] * 0.85f, smooth_step(0.5f, 0.85f, mottle) * smooth_step(0.6f, 0.3f, patch) * 0.6f);
-		// (the flutes' hollows darker, their crowns lighter)
-		color *= 0.72f + 0.45f * flute + 0.16f * (mottle - 0.5f) + 0.05f * (grit - 0.5f) + 0.12f * cell_tone;
-		color = mix_float(color, streak_color[k], net * 0.45f + net_line * 0.35f + smooth_step(0.6f, 0.85f, streaks) * 0.2f);
-		color = mix_float(color, streak_color[k] * 0.75f, smooth_step(0.55f, 0.85f, runs) * 0.6f);
+		color = mix_float(color, green[k] * 0.85f, smooth_step(0.55f, 0.85f, mottle) * smooth_step(0.6f, 0.3f, patch) * 0.4f);
+		// (the flutes faint; the grain fine, pale specks in it)
+		color *= 0.9f + 0.14f * flute + 0.12f * (mottle - 0.5f) + 0.12f * (grit - 0.5f);
+		color = mix_float(color, streak_color[k], net * 0.25f + net_line * 0.1f + smooth_step(0.65f, 0.85f, streaks) * 0.15f);
+		color = mix_float(color, streak_color[k] * 0.8f, smooth_step(0.6f, 0.85f, runs) * 0.4f);
 		color = mix_float(color, lichen_color[k] * (0.92f + 0.12f * grit), lichen * 0.4f);
-		color = mix_float(color, streak_color[k] * 0.7f, dash * 0.35f);
+		color = mix_float(color, streak_color[k] * 0.75f, dash * 0.35f);
 		point.color[k] = color;
 	}
 	point.height = 0.006f * flute - 0.0005f * net + 0.0002f * grit + 0.0003f * lichen - 0.0003f * dash;
