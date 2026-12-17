@@ -1,0 +1,14 @@
+kind = beech
+seed = 1
+height = 16
+output = data/objects/maple.pobj
+bark = data/textures/bark_maple.png | data/textures/bark_maple_normal.png | data/textures/bark_maple_arm.png
+bark_meters = 1
+twig = plant_plans/twigs/maple_1.png
+twig = plant_plans/twigs/maple_2.png
+twig = plant_plans/twigs/maple_3.png
+twig_scale = 2.2
+twig_share = 1
+leader_children = 0.4
+crown_start = 0.25
+trunk_thickness = 0.035
