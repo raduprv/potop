@@ -89,6 +89,11 @@ void scene_ground_release(void)
 		gpu_release_texture(ground_stand_in);
 		ground_stand_in = NULL;
 	}
+	if (sky_stand_in != NULL)
+	{
+		gpu_release_texture(sky_stand_in);
+		sky_stand_in = NULL;
+	}
 }
 
 void scene_ground_fill_scene_group(gpu_group_t *scene)
