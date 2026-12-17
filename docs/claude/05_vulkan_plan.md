@@ -698,5 +698,28 @@ Steps, each one testable alone:
        drawn a part a frame or the draws are told to the log.
      The arguments in the table's order are still written: the moss's
      shells and the draws of no class read them.
-4. `find_cells` in compute; what the CPU still wants to know (textures
-   to stream) read back a frame late.
+4. **`find_cells` in compute.** What the CPU's walk of the cells makes
+   for a pass, and where each part is to go (designed 2026-12-17, to be
+   agreed before it is written):
+   - *the cells in view and the objects to look at* (the ranges, near
+     cells first for the camera): a new mode of objects_cull.comp, a
+     thread a cell of the pass's reach (distance, far plane, frustum,
+     the cell's runs of one type trimmed by their draw distance), then
+     the cells' counts summed into where each one's objects start, the
+     camera's by steps of distance; COUNT and SCATTER dispatched by a
+     count the card wrote (gpu_compute_dispatch_indirect). The cells'
+     tables (first object, heights, draw distance, runs) go up when the
+     objects are sorted into cells, not every frame;
+   - *the dry cells* (no water near: the camera's): a bitmap of the
+     whole grid kept on the card, a slice of the grid asked of the
+     water again each frame, not the cells in view at every pass;
+   - *how many instances may come out* (the instance buffer's size):
+     no longer counted cell by cell: every object on the map has room,
+     or the card's own count read back a frame late (to be chosen by
+     how many objects a map has);
+   - *which models are in view and how near* (the textures' streaming,
+     the impostors' making, the draws in no class): the CPU's walk kept
+     for those alone, the camera's, once every few frames; the draws in
+     no class made whenever their model is on the map at all.
+   With it go cull_pass's walk, cell_dry and classify_draws from every
+   frame.
