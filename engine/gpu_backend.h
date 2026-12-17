@@ -113,6 +113,9 @@ Uint32 backend_table_take(SDL_GPUDevice *device, Uint32 count);
 bool backend_table_write(SDL_GPUDevice *device, Uint32 slot, SDL_GPUTexture *texture, SDL_GPUSampler *sampler);
 void backend_table_give_back(SDL_GPUDevice *device, Uint32 first, Uint32 count);
 void backend_push_draw_word(SDL_GPURenderPass *render_pass, Uint32 word);
+// The draws' records: a buffer every vertex and fragment shader can read
+// beside the table (common.glsl, draw_records), by the draw's number
+void backend_table_records(SDL_GPUDevice *device, SDL_GPUBuffer *buffer);
 void backend_write_timestamp(SDL_GPUCommandBuffer *command_buffer, Uint32 slot);
 
 #else
@@ -529,6 +532,12 @@ static inline void backend_table_give_back(SDL_GPUDevice *device, Uint32 first, 
 	(void)device;
 	(void)first;
 	(void)count;
+}
+
+static inline void backend_table_records(SDL_GPUDevice *device, SDL_GPUBuffer *buffer)
+{
+	(void)device;
+	(void)buffer;
 }
 
 static inline void backend_push_draw_word(SDL_GPURenderPass *render_pass, Uint32 word)

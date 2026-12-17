@@ -60,6 +60,7 @@ typedef struct
 
 static table_held_t *table_held;
 static uint32_t table_held_end;        // one past the last slot ever taken
+static uint64_t table_changes;         // how many times a slot's texture or sampler was released
 
 static void table_forget(const SDL_GPUTexture *texture, const SDL_GPUSampler *sampler)
 {
@@ -69,6 +70,7 @@ static void table_forget(const SDL_GPUTexture *texture, const SDL_GPUSampler *sa
 		{
 			table_held[slot].texture = NULL;
 			table_held[slot].sampler = NULL;
+			table_changes++;
 		}
 	}
 }
@@ -1980,6 +1982,19 @@ uint32_t gpu_table_add(gpu_texture_t *texture, gpu_sampler_t *sampler)
 void gpu_table_remove(uint32_t slot)
 {
 	gpu_table_give_back(slot, 1);
+}
+
+void gpu_table_records(gpu_buffer_t *buffer)
+{
+	if (gpu.device != NULL && buffer != NULL)
+	{
+		backend_table_records(gpu.device, buffer);
+	}
+}
+
+uint64_t gpu_table_changes(void)
+{
+	return table_changes;
 }
 
 void gpu_pass_draw_word(gpu_render_pass_t *pass, uint32_t word)

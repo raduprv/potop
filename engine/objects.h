@@ -242,6 +242,20 @@ typedef struct
 	// the material's four slots in the table, told to its draws as their
 	// word (GPU_TABLE_NONE: not in the table yet); as many as the groups
 	uint32_t *material_slots;
+	// The draws' records there (gpu.h, gpu_table_records; common.glsl,
+	// draw_records): DRAW_RECORD_WORDS words a draw of the table, read by
+	// the shaders by the draw's number; a record's first word its
+	// material's first slot (GPU_TABLE_NONE: none, the draw left out).
+	// Made again (refresh_draw_records) when the draws' table is
+	// (draw_table_stamp), when a texture or a sampler of the table's was
+	// released, and for another bias of the buildings' sampler
+	gpu_buffer_t *draw_record_buffer;
+	uint32_t *draw_record_staging;
+	int draw_record_capacity;          // in draws
+	uint64_t draw_record_changes;      // gpu_table_changes() when they were made
+	uint32_t draw_record_stamp;        // draw_table_stamp when they were made
+	gpu_sampler_t *draw_record_sampler;
+	uint32_t draw_table_stamp;         // counts the draws' table's makings
 	gpu_group_t *impostor_group;
 	gpu_group_t *impostor_shadow_group;
 	gpu_group_t *occlusion_debug_group;

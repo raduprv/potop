@@ -429,8 +429,18 @@ void gpu_timestamp(uint32_t slot);
 // still holds that texture with that sampler; no longer once either has
 // been released (the slot is then not to be read: its owner takes new
 // ones). gpu_table_add and gpu_table_remove: one slot taken and put,
-// given back. gpu_pass_draw_word: the number the pass's next draws'
-// shaders read as draw_word (common.glsl), a material's first slot
+// given back.
+//
+// The draws' records, beside the table: one buffer of words (made with
+// SDL_GPU_BUFFERUSAGE_GRAPHICS_STORAGE_READ) that every shader compiled
+// for the table reads by the draw's number (common.glsl, draw_records): a
+// draw's material and whatever else is its own, with nothing pushed or
+// bound for it. gpu_table_records names the buffer (another one waits for
+// what was sent to run: a rare thing). gpu_pass_draw_word: the number of
+// the first draw of the pass's next call; a call of many draws
+// (gpu_draw_indexed_indirect) gives each its own, counted from it.
+// gpu_table_changes: counts up whenever a slot's texture or sampler is
+// released, for who keeps slots in records to know to look at them again
 #define GPU_TABLE_NONE 0xFFFFFFFFu
 bool gpu_table_available(void);
 uint32_t gpu_table_take(uint32_t count);
@@ -439,7 +449,9 @@ void gpu_table_give_back(uint32_t first, uint32_t count);
 bool gpu_table_holds(uint32_t slot, const gpu_texture_t *texture, const gpu_sampler_t *sampler);
 uint32_t gpu_table_add(gpu_texture_t *texture, gpu_sampler_t *sampler);
 void gpu_table_remove(uint32_t slot);
+void gpu_table_records(gpu_buffer_t *buffer);
 void gpu_pass_draw_word(gpu_render_pass_t *pass, uint32_t word);
+uint64_t gpu_table_changes(void);
 
 // Until everything sent to the GPU has run (before releasing what it may
 // still use, or to time something)

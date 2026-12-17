@@ -67,6 +67,7 @@ bool there()
 
 void main()
 {
+	pass_draw_number();
 	if (shape.y > 0.5)
 	{
 		int cell = plant_cell_of(plant_snow.w);

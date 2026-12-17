@@ -224,6 +224,7 @@ vec3 wind_offset(float clock, vec3 position)
 
 void main()
 {
+	pass_draw_number();
 	// The autumn: how far this card has turned, and whether it has fallen
 	{
 		float tree_autumn = plant_autumn_of(season, instance_placement.xyz);

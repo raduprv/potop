@@ -82,6 +82,7 @@ vec3 wind_offset(float clock)
 
 void main()
 {
+	pass_draw_number();
 	vec3 turned = rotate(instance_rotation, model_position);
 	vec3 turned_normal = rotate(instance_rotation, model_normal);
 

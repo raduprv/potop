@@ -48,7 +48,7 @@
 #define UNIFORM_SLOTS 4
 // The texture table: how many textures it holds, and its set in a graphics
 // pipeline (after the two stages' own four)
-#define TABLE_SLOTS 16384
+#define TABLE_SLOTS 65536
 #define TABLE_SET 4
 #define SAMPLER_SLOTS 16
 #define STORAGE_TEXTURE_SLOTS 8
@@ -862,11 +862,13 @@ static bool create_logical_device(void)
 	float priority = 1.0f;
 	VkDeviceQueueCreateInfo queue = { .sType = VK_STRUCTURE_TYPE_DEVICE_QUEUE_CREATE_INFO, NULL, 0, vk->queue_family, 1, &priority };
 	VkPhysicalDeviceFeatures supported;
-	VkPhysicalDeviceVulkan12Features supported_12 = { .sType = VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_VULKAN_1_2_FEATURES };
+	VkPhysicalDeviceVulkan11Features supported_11 = { .sType = VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_VULKAN_1_1_FEATURES };
+	VkPhysicalDeviceVulkan12Features supported_12 = { .sType = VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_VULKAN_1_2_FEATURES, &supported_11 };
+	VkPhysicalDeviceVulkan11Features features_11 = { .sType = VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_VULKAN_1_1_FEATURES };
 	VkPhysicalDeviceFeatures2 supported_2 = { .sType = VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_FEATURES_2, &supported_12 };
 	VkPhysicalDeviceVulkan12Properties properties_12 = { .sType = VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_VULKAN_1_2_PROPERTIES };
 	VkPhysicalDeviceProperties2 properties_2 = { .sType = VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_PROPERTIES_2, &properties_12 };
-	VkPhysicalDeviceVulkan12Features features_12 = { .sType = VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_VULKAN_1_2_FEATURES };
+	VkPhysicalDeviceVulkan12Features features_12 = { .sType = VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_VULKAN_1_2_FEATURES, &features_11 };
 	VkPhysicalDeviceVulkan13Features features_13 = { .sType = VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_VULKAN_1_3_FEATURES, &features_12 };
 	VkPhysicalDeviceFeatures2 features = { .sType = VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_FEATURES_2, &features_13 };
 	VkDeviceCreateInfo info = { .sType = VK_STRUCTURE_TYPE_DEVICE_CREATE_INFO, &features };
@@ -901,6 +903,9 @@ static bool create_logical_device(void)
 		&& supported_12.runtimeDescriptorArray && supported_12.shaderSampledImageArrayNonUniformIndexing
 		&& supported_12.descriptorBindingPartiallyBound && supported_12.descriptorBindingSampledImageUpdateAfterBind
 		&& supported_12.descriptorBindingUpdateUnusedWhilePending
+		// (and the draws' records beside it, read by the draw's number)
+		&& supported_12.descriptorBindingStorageBufferUpdateAfterBind && supported_11.shaderDrawParameters
+		&& properties_12.maxDescriptorSetUpdateAfterBindStorageBuffers >= 1
 		&& properties_12.maxPerStageDescriptorUpdateAfterBindSamplers >= TABLE_SLOTS
 		&& properties_12.maxPerStageDescriptorUpdateAfterBindSampledImages >= TABLE_SLOTS
 		&& properties_12.maxDescriptorSetUpdateAfterBindSamplers >= TABLE_SLOTS
@@ -914,6 +919,8 @@ static bool create_logical_device(void)
 		features_12.descriptorBindingPartiallyBound = VK_TRUE;
 		features_12.descriptorBindingSampledImageUpdateAfterBind = VK_TRUE;
 		features_12.descriptorBindingUpdateUnusedWhilePending = VK_TRUE;
+		features_12.descriptorBindingStorageBufferUpdateAfterBind = VK_TRUE;
+		features_11.shaderDrawParameters = VK_TRUE;
 	}
 	vkEnumerateDeviceExtensionProperties(vk->physical, NULL, &found_count, NULL);
 	found = SDL_calloc(SDL_max(found_count, 1u), sizeof(*found));
@@ -972,17 +979,24 @@ static bool create_uniform_layouts(void)
 // the engine then draws as it did, by textures bound for each draw)
 static void create_table(void)
 {
-	VkDescriptorSetLayoutBinding binding = { 0, VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER, TABLE_SLOTS,
-		VK_SHADER_STAGE_VERTEX_BIT | VK_SHADER_STAGE_FRAGMENT_BIT, NULL };
-	VkDescriptorBindingFlags flags = VK_DESCRIPTOR_BINDING_PARTIALLY_BOUND_BIT | VK_DESCRIPTOR_BINDING_UPDATE_AFTER_BIND_BIT
-		| VK_DESCRIPTOR_BINDING_UPDATE_UNUSED_WHILE_PENDING_BIT;
+	// (the textures, and the draws' records: backend_table_records)
+	VkDescriptorSetLayoutBinding bindings[2] =
+	{
+		{ 0, VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER, TABLE_SLOTS, VK_SHADER_STAGE_VERTEX_BIT | VK_SHADER_STAGE_FRAGMENT_BIT, NULL },
+		{ 1, VK_DESCRIPTOR_TYPE_STORAGE_BUFFER, 1, VK_SHADER_STAGE_VERTEX_BIT | VK_SHADER_STAGE_FRAGMENT_BIT, NULL },
+	};
+	VkDescriptorBindingFlags flags[2] =
+	{
+		VK_DESCRIPTOR_BINDING_PARTIALLY_BOUND_BIT | VK_DESCRIPTOR_BINDING_UPDATE_AFTER_BIND_BIT | VK_DESCRIPTOR_BINDING_UPDATE_UNUSED_WHILE_PENDING_BIT,
+		VK_DESCRIPTOR_BINDING_PARTIALLY_BOUND_BIT | VK_DESCRIPTOR_BINDING_UPDATE_AFTER_BIND_BIT,
+	};
 	VkDescriptorSetLayoutBindingFlagsCreateInfo binding_flags = { .sType = VK_STRUCTURE_TYPE_DESCRIPTOR_SET_LAYOUT_BINDING_FLAGS_CREATE_INFO,
-		NULL, 1, &flags };
+		NULL, 2, flags };
 	VkDescriptorSetLayoutCreateInfo layout = { .sType = VK_STRUCTURE_TYPE_DESCRIPTOR_SET_LAYOUT_CREATE_INFO, &binding_flags,
-		VK_DESCRIPTOR_SET_LAYOUT_CREATE_UPDATE_AFTER_BIND_POOL_BIT, 1, &binding };
-	VkDescriptorPoolSize pool_size = { VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER, TABLE_SLOTS };
+		VK_DESCRIPTOR_SET_LAYOUT_CREATE_UPDATE_AFTER_BIND_POOL_BIT, 2, bindings };
+	VkDescriptorPoolSize pool_sizes[2] = { { VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER, TABLE_SLOTS }, { VK_DESCRIPTOR_TYPE_STORAGE_BUFFER, 1 } };
 	VkDescriptorPoolCreateInfo pool = { .sType = VK_STRUCTURE_TYPE_DESCRIPTOR_POOL_CREATE_INFO, NULL,
-		VK_DESCRIPTOR_POOL_CREATE_UPDATE_AFTER_BIND_BIT, 1, 1, &pool_size };
+		VK_DESCRIPTOR_POOL_CREATE_UPDATE_AFTER_BIND_BIT, 1, 2, pool_sizes };
 	VkDescriptorSetAllocateInfo allocate = { .sType = VK_STRUCTURE_TYPE_DESCRIPTOR_SET_ALLOCATE_INFO };
 
 	if (!vk->table_wanted || vkCreateDescriptorSetLayout(vk->device, &layout, NULL, &vk->table_layout) != VK_SUCCESS)
@@ -1086,6 +1100,26 @@ void backend_table_give_back(SDL_GPUDevice *device, Uint32 first, Uint32 count)
 			device->table_free_after[slot] = device->sequence_counter;
 		}
 	}
+}
+
+void backend_table_records(SDL_GPUDevice *device, SDL_GPUBuffer *buffer)
+{
+	VkDescriptorBufferInfo info = { buffer != NULL ? buffer->buffer : VK_NULL_HANDLE, 0, VK_WHOLE_SIZE };
+	VkWriteDescriptorSet write = { .sType = VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET };
+
+	if (!device->table_available || buffer == NULL)
+	{
+		return;
+	}
+	// (what was sent and has not run yet reads the one before: let it run.
+	// Another buffer is a rare thing: more draws than there was room for)
+	vkDeviceWaitIdle(device->device);
+	write.dstSet = device->table_set;
+	write.dstBinding = 1;
+	write.descriptorCount = 1;
+	write.descriptorType = VK_DESCRIPTOR_TYPE_STORAGE_BUFFER;
+	write.pBufferInfo = &info;
+	vkUpdateDescriptorSets(device->device, 1, &write, 0, NULL);
 }
 
 void backend_push_draw_word(SDL_GPURenderPass *render_pass, Uint32 word)

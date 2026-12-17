@@ -156,10 +156,14 @@ SUBGROUP_BINARIES = $(SUBGROUP_SHADERS:%=data/shaders/spirv/%.subgroups.spv)
 # The objects' fragment shaders a second time, reading their materials'
 # textures from the texture table (common.glsl, MATERIAL_TABLE): what the
 # engine's own Vulkan backend draws the objects with
-TABLE_SHADERS = object.frag object_shadow.frag plant.frag plant_depth.frag prop.frag prop_shell.frag building.frag
+TABLE_SHADERS = object.frag object_shadow.frag plant.frag plant_depth.frag prop.frag prop_shell.frag building.frag \
+	object.vert object_shadow.vert plant.vert plant_shadow.vert prop.vert prop_shell.vert building.vert
 TABLE_BINARIES = $(TABLE_SHADERS:%=data/shaders/spirv/%.table.spv)
 
 shaders: $(SHADER_BINARIES) $(SUBGROUP_BINARIES) $(TABLE_BINARIES)
+
+data/shaders/spirv/%.vert.table.spv: data/shaders/%.vert $(SHADER_INCLUDES) | data/shaders/spirv
+	$(GLSLANG) -V --quiet -DVERTEX_SHADER -DMATERIAL_TABLE $(SHADER_DEFINES) -Idata/shaders -o $@ $<
 
 data/shaders/spirv/%.frag.table.spv: data/shaders/%.frag $(SHADER_INCLUDES) | data/shaders/spirv
 	$(GLSLANG) -V --quiet -DFRAGMENT_SHADER -DMATERIAL_TABLE $(SHADER_DEFINES) -Idata/shaders -o $@ $<

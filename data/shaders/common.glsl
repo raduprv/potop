@@ -41,18 +41,47 @@
 #define TABLE_SET 4
 
 // A shader compiled a second time with MATERIAL_TABLE (the Makefile's
-// TABLE_SHADERS, <name>.table.spv) reads its material's textures from the
-// table, with none bound for the draw: they are side by side there from
-// the slot the draw's word tells (gpu_pass_draw_word), in the order color,
-// normal, occlusion-roughness-metal, emissive. The same slot for the whole
-// draw: read as it is, with no nonuniformEXT
+// TABLE_SHADERS, <name>.table.spv) is drawn with nothing bound or pushed
+// for its material: what is a draw's own is in the draws' records
+// (gpu.h, gpu_table_records), DRAW_RECORD_WORDS words a draw, read by the
+// draw's number: the word told for the call (gpu_pass_draw_word) and the
+// draw's place in the call. The vertex shader's main calls
+// pass_draw_number() for the fragment shader to know it too. A record's
+// first word: the first of its material's slots in the texture table,
+// side by side in the order color, normal, occlusion-roughness-metal,
+// emissive
 #ifdef MATERIAL_TABLE
 #extension GL_EXT_nonuniform_qualifier : require
+#ifdef VERTEX_SHADER
+#extension GL_ARB_shader_draw_parameters : require
+#endif
+#define DRAW_RECORD_WORDS 4u
 layout(set = TABLE_SET, binding = 0) uniform sampler2D table_textures[];
+layout(std430, set = TABLE_SET, binding = 1) readonly buffer draw_record_buffer
+{
+	uint draw_records[];
+};
 layout(push_constant) uniform draw_word_block
 {
 	uint draw_word;
 };
+#ifdef VERTEX_SHADER
+layout(location = 15) flat out uint draw_number;
+void pass_draw_number()
+{
+	draw_number = draw_word + uint(gl_DrawIDARB);
+}
+#endif
+#ifdef FRAGMENT_SHADER
+layout(location = 15) flat in uint draw_number;
+#define material_first_slot draw_records[DRAW_RECORD_WORDS * draw_number]
+#endif
+#else
+#ifdef VERTEX_SHADER
+void pass_draw_number()
+{
+}
+#endif
 #endif
 
 #ifdef VULKAN_SETS

@@ -23,6 +23,7 @@ vec3 rotate(vec4 rotation, vec3 vector)
 
 void main()
 {
+	pass_draw_number();
 	texture_uv = model_uv;
 	gl_Position = light_view_projection * vec4(instance_placement.xyz + rotate(instance_rotation, model_position) * instance_placement.w, 1.0);
 }

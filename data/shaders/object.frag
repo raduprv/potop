@@ -29,10 +29,10 @@
 #include "shadows.glsl"
 layout(set = TEXTURE_SET, binding = 2) uniform sampler2D variation_texture;
 #ifdef MATERIAL_TABLE
-#define color_texture table_textures[draw_word]
-#define normal_texture table_textures[draw_word + 1u]
-#define orm_texture table_textures[draw_word + 2u]
-#define emissive_texture table_textures[draw_word + 3u]
+#define color_texture table_textures[nonuniformEXT(material_first_slot)]
+#define normal_texture table_textures[nonuniformEXT(material_first_slot + 1u)]
+#define orm_texture table_textures[nonuniformEXT(material_first_slot + 2u)]
+#define emissive_texture table_textures[nonuniformEXT(material_first_slot + 3u)]
 #else
 layout(set = TEXTURE_SET, binding = 3) uniform sampler2D color_texture;
 #endif

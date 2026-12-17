@@ -636,6 +636,25 @@ Steps, each one testable alone:
    loaded again) is forgotten by the layer; the material takes new
    slots at its next draw and the old ones wait for the frames in
    flight.
-3. The draws by `...IndirectCount`, a pipeline's worth at a time.
+3. **The draws in one call a pipeline.** In parts:
+   - *3a, done, not yet seen running in the game by me:* **the draws'
+     records** (`gpu_table_records`; common.glsl, `draw_records`): a
+     buffer beside the table, four words a draw of the objects' table,
+     read by the draw's number (the call's word and `gl_DrawID`; the
+     vertex shaders, compiled for the table too, pass it on). A record's
+     first word is the material's first slot: a call of many draws now
+     has a material a draw. Made again (`refresh_draw_records`) when the
+     draws' table is, and when the table forgot a texture or a sampler
+     (`gpu_table_changes`). Every loaded model's materials are in the
+     table (65536 slots), not only those in view.
+   - 3b: what is still pushed a draw into its record, a family at a
+     time: the plain objects' (wind, season, shading), the props', the
+     buildings', the plants' (`push_plant_uniforms`).
+   - 3c: every model's geometry in the shared buffers (the plants'
+     too; the 16-bit indices widened).
+   - 3d: the table's draws sorted by pipeline, one indirect call each;
+     the draws of what is not in view cost an empty draw on the card.
+     The models' near-first order between themselves goes (to be
+     measured with gpu_times; a sort on the card if it costs).
 4. `find_cells` in compute; what the CPU still wants to know (textures
    to stream) read back a frame late.
