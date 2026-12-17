@@ -157,11 +157,11 @@ static bool make_levels(post_t *post, int scene_width, int scene_height)
 	return true;
 }
 
-static SDL_GPUGraphicsPipeline *make_pipeline(const char *fragment_name, uint32_t samplers, SDL_GPUTextureFormat format, const char *name)
+static gpu_pipeline_t *make_pipeline(const char *fragment_name, uint32_t samplers, SDL_GPUTextureFormat format, const char *name)
 {
-	SDL_GPUShader *vertex = gpu_load_shader("post.vert", 0, 0, 0);
-	SDL_GPUShader *fragment = gpu_load_shader(fragment_name, samplers, 0, 1);
-	SDL_GPUGraphicsPipeline *pipeline = NULL;
+	gpu_shader_t *vertex = gpu_load_shader("post.vert", 0, 0, 0);
+	gpu_shader_t *fragment = gpu_load_shader(fragment_name, samplers, 0, 1);
+	gpu_pipeline_t *pipeline = NULL;
 	gpu_pipeline_info_t info;
 
 	if (vertex != NULL && fragment != NULL)
@@ -175,8 +175,8 @@ static SDL_GPUGraphicsPipeline *make_pipeline(const char *fragment_name, uint32_
 		info.no_depth = true;
 		pipeline = gpu_make_pipeline(&info, name);
 	}
-	SDL_ReleaseGPUShader(gpu.device, vertex);
-	SDL_ReleaseGPUShader(gpu.device, fragment);
+	gpu_release_shader(vertex);
+	gpu_release_shader(fragment);
 	return pipeline;
 }
 
@@ -235,54 +235,54 @@ void post_destroy(post_t *post)
 	}
 	if (post->temporal_pipeline != NULL)
 	{
-		SDL_ReleaseGPUGraphicsPipeline(gpu.device, post->temporal_pipeline);
+		gpu_release_pipeline(post->temporal_pipeline);
 	}
 	if (post->down_pipeline != NULL)
 	{
-		SDL_ReleaseGPUGraphicsPipeline(gpu.device, post->down_pipeline);
+		gpu_release_pipeline(post->down_pipeline);
 	}
 	if (post->up_pipeline != NULL)
 	{
-		SDL_ReleaseGPUGraphicsPipeline(gpu.device, post->up_pipeline);
+		gpu_release_pipeline(post->up_pipeline);
 	}
 	if (post->final_pipeline != NULL)
 	{
-		SDL_ReleaseGPUGraphicsPipeline(gpu.device, post->final_pipeline);
+		gpu_release_pipeline(post->final_pipeline);
 	}
 	if (post->window_pipeline != NULL)
 	{
-		SDL_ReleaseGPUGraphicsPipeline(gpu.device, post->window_pipeline);
+		gpu_release_pipeline(post->window_pipeline);
 	}
 	if (post->exposure_pipeline != NULL)
 	{
-		SDL_ReleaseGPUComputePipeline(gpu.device, post->exposure_pipeline);
+		gpu_release_compute_pipeline(post->exposure_pipeline);
 	}
 	SDL_zerop(post);
 }
 
 // One full screen triangle into target, from the samplers given
-static bool draw_into(SDL_GPUTexture *target, uint32_t width, uint32_t height, SDL_GPUGraphicsPipeline *pipeline,
-	const SDL_GPUTextureSamplerBinding *samplers, uint32_t sampler_count, const void *uniforms, uint32_t uniform_size)
+static bool draw_into(gpu_texture_t *target, uint32_t width, uint32_t height, gpu_pipeline_t *pipeline,
+	const gpu_sampled_texture_t *samplers, uint32_t sampler_count, const void *uniforms, uint32_t uniform_size)
 {
 	SDL_GPUColorTargetInfo color;
-	SDL_GPURenderPass *pass;
+	gpu_render_pass_t *pass;
 	SDL_GPUViewport viewport = { 0.0f, 0.0f, (float)width, (float)height, 0.0f, 1.0f };
 
 	SDL_zero(color);
 	color.texture = target;
 	color.load_op = SDL_GPU_LOADOP_DONT_CARE;
 	color.store_op = SDL_GPU_STOREOP_STORE;
-	pass = SDL_BeginGPURenderPass(gpu.command_buffer, &color, 1, NULL);
+	pass = (gpu.command_buffer != NULL ? gpu_pass_begin_described(&color, 1, NULL) : NULL);
 	if (pass == NULL)
 	{
 		return false;
 	}
-	SDL_SetGPUViewport(pass, &viewport);
-	SDL_BindGPUGraphicsPipeline(pass, pipeline);
-	SDL_BindGPUFragmentSamplers(pass, 0, samplers, sampler_count);
-	SDL_PushGPUFragmentUniformData(gpu.command_buffer, 0, uniforms, uniform_size);
-	SDL_DrawGPUPrimitives(pass, 3, 1, 0, 0);
-	SDL_EndGPURenderPass(pass);
+	gpu_pass_viewport_of(pass, &viewport);
+	gpu_pass_pipeline(pass, pipeline);
+	gpu_pass_textures(pass, GPU_STAGE_FRAGMENT, 0, samplers, sampler_count);
+	gpu_push_block(GPU_STAGE_FRAGMENT, 0, uniforms, uniform_size);
+	gpu_draw(pass, 3, 1, 0, 0);
+	gpu_pass_end(pass);
 	return true;
 }
 
@@ -291,7 +291,7 @@ void post_temporal_reset(post_t *post)
 	post->history_valid = false;
 }
 
-SDL_GPUTexture *post_temporal(post_t *post, SDL_GPUTexture *scene_texture, SDL_GPUTexture *depth_texture, int scene_width, int scene_height,
+gpu_texture_t *post_temporal(post_t *post, gpu_texture_t *scene_texture, gpu_texture_t *depth_texture, int scene_width, int scene_height,
 	const float reprojection[16], float history_weight, float still_depth, float sharpness)
 {
 	// (std140: taa.frag's temporal_block)
@@ -301,7 +301,7 @@ SDL_GPUTexture *post_temporal(post_t *post, SDL_GPUTexture *scene_texture, SDL_G
 		float texel[4];
 		float parameters[4];
 	} uniforms;
-	SDL_GPUTextureSamplerBinding samplers[3];
+	gpu_sampled_texture_t samplers[3];
 	int written;
 
 	if (post->temporal_pipeline == NULL || gpu.command_buffer == NULL || scene_texture == NULL || depth_texture == NULL)
@@ -355,9 +355,9 @@ SDL_GPUTexture *post_temporal(post_t *post, SDL_GPUTexture *scene_texture, SDL_G
 }
 
 // The bloom's levels down, and (if wanted) back up. False if there are none
-static bool bloom(post_t *post, SDL_GPUTexture *scene_texture, int scene_width, int scene_height, bool up)
+static bool bloom(post_t *post, gpu_texture_t *scene_texture, int scene_width, int scene_height, bool up)
 {
-	SDL_GPUTexture *source = scene_texture;
+	gpu_texture_t *source = scene_texture;
 	uint32_t source_width = (uint32_t)scene_width;
 	uint32_t source_height = (uint32_t)scene_height;
 
@@ -372,7 +372,7 @@ static bool bloom(post_t *post, SDL_GPUTexture *scene_texture, int scene_width, 
 	}
 	for (int i = 0; i < post->level_count; i++)
 	{
-		SDL_GPUTextureSamplerBinding sampler = { source, gpu.linear_clamp };
+		gpu_sampled_texture_t sampler = { source, gpu.linear_clamp };
 		float uniforms[4] = { 1.0f / (float)source_width, 1.0f / (float)source_height, i == 0 ? 1.0f : 0.0f, 0.0f };
 
 		if (!draw_into(post->down[i], post->level_width[i], post->level_height[i], post->down_pipeline, &sampler, 1, uniforms,
@@ -391,8 +391,8 @@ static bool bloom(post_t *post, SDL_GPUTexture *scene_texture, int scene_width, 
 	// The smallest level summed up is itself
 	for (int i = post->level_count - 2; i >= 0; i--)
 	{
-		SDL_GPUTexture *below = i == post->level_count - 2 ? post->down[i + 1] : post->up[i + 1];
-		SDL_GPUTextureSamplerBinding samplers[2] = { { post->down[i], gpu.linear_clamp }, { below, gpu.linear_clamp } };
+		gpu_texture_t *below = i == post->level_count - 2 ? post->down[i + 1] : post->up[i + 1];
+		gpu_sampled_texture_t samplers[2] = { { post->down[i], gpu.linear_clamp }, { below, gpu.linear_clamp } };
 		float uniforms[4] = { 1.0f / (float)post->level_width[i + 1], 1.0f / (float)post->level_height[i + 1], 1.0f, 0.0f };
 
 		if (!draw_into(post->up[i], post->level_width[i], post->level_height[i], post->up_pipeline, samplers, 2, uniforms,
@@ -408,11 +408,11 @@ static bool bloom(post_t *post, SDL_GPUTexture *scene_texture, int scene_width, 
 static bool expose(post_t *post, const render_settings_t *settings, float adaptation, bool from_picture)
 {
 	SDL_GPUStorageTextureReadWriteBinding destination;
-	SDL_GPUComputePass *pass;
+	gpu_compute_pass_t *pass;
 	int previous = post->exposure_index;
 	int next = 1 - previous;
 	int smallest = post->level_count - 1;
-	SDL_GPUTextureSamplerBinding samplers[2] =
+	gpu_sampled_texture_t samplers[2] =
 	{
 		{ from_picture && smallest >= 0 ? post->down[smallest] : post->exposure[previous], gpu.nearest_clamp },
 		{ post->exposure[previous], gpu.nearest_clamp },
@@ -442,28 +442,28 @@ static bool expose(post_t *post, const render_settings_t *settings, float adapta
 	uniforms.maximum_exposure = MAXIMUM_EXPOSURE;
 	SDL_zero(destination);
 	destination.texture = post->exposure[next];
-	pass = SDL_BeginGPUComputePass(gpu.command_buffer, &destination, 1, NULL, 0);
+	pass = (gpu.command_buffer != NULL ? gpu_compute_begin_described(&destination, 1, NULL, 0) : NULL);
 	if (pass == NULL)
 	{
 		return false;
 	}
-	SDL_BindGPUComputePipeline(pass, post->exposure_pipeline);
-	SDL_BindGPUComputeSamplers(pass, 0, samplers, 2);
-	SDL_PushGPUComputeUniformData(gpu.command_buffer, 0, &uniforms, sizeof(uniforms));
-	SDL_DispatchGPUCompute(pass, 1, 1, 1);
-	SDL_EndGPUComputePass(pass);
+	gpu_compute_pipeline(pass, post->exposure_pipeline);
+	gpu_compute_textures(pass, 0, samplers, 2);
+	gpu_compute_push_block(0, &uniforms, sizeof(uniforms));
+	gpu_compute_dispatch(pass, 1, 1, 1);
+	gpu_compute_end(pass);
 	post->exposure_index = next;
 	return true;
 }
 
-void post_draw(post_t *post, SDL_GPUTexture *scene_texture, int scene_width, int scene_height, const render_settings_t *settings,
+void post_draw(post_t *post, gpu_texture_t *scene_texture, int scene_width, int scene_height, const render_settings_t *settings,
 	double now_seconds, bool instant)
 {
 	bool hdr = settings->hdr && !post->failed;
 	bool bloomed = false;
 	float elapsed = post->last_seconds > 0.0 ? (float)SDL_clamp(now_seconds - post->last_seconds, 0.0, 1.0) : 0.0f;
 	float adaptation;
-	SDL_GPUTextureSamplerBinding samplers[4];
+	gpu_sampled_texture_t samplers[4];
 	int preset = SDL_clamp(settings->color_grade, 0, 2);
 	struct
 	{
@@ -477,7 +477,7 @@ void post_draw(post_t *post, SDL_GPUTexture *scene_texture, int scene_width, int
 		float padding;
 	} uniforms;
 
-	SDL_GPUGraphicsPipeline *final_pipeline;
+	gpu_pipeline_t *final_pipeline;
 
 	post->last_seconds = now_seconds;
 	if (gpu.command_buffer == NULL || scene_texture == NULL || post->final_pipeline == NULL)
@@ -529,7 +529,7 @@ void post_draw(post_t *post, SDL_GPUTexture *scene_texture, int scene_width, int
 		// (into its part of the picture, the rest black for the interface
 		// to draw over)
 		SDL_GPUColorTargetInfo color;
-		SDL_GPURenderPass *pass;
+		gpu_render_pass_t *pass;
 		SDL_GPUViewport viewport = { (float)gpu.scene_x, (float)gpu.scene_y, (float)gpu.scene_width, (float)gpu.scene_height, 0.0f, 1.0f };
 		SDL_Rect scissor = { gpu.scene_x, gpu.scene_y, gpu.scene_width, gpu.scene_height };
 
@@ -537,16 +537,16 @@ void post_draw(post_t *post, SDL_GPUTexture *scene_texture, int scene_width, int
 		color.texture = gpu.final_texture;
 		color.load_op = SDL_GPU_LOADOP_CLEAR;
 		color.store_op = SDL_GPU_STOREOP_STORE;
-		pass = SDL_BeginGPURenderPass(gpu.command_buffer, &color, 1, NULL);
+		pass = (gpu.command_buffer != NULL ? gpu_pass_begin_described(&color, 1, NULL) : NULL);
 		if (pass != NULL)
 		{
-			SDL_SetGPUViewport(pass, &viewport);
-			SDL_SetGPUScissor(pass, &scissor);
-			SDL_BindGPUGraphicsPipeline(pass, final_pipeline);
-			SDL_BindGPUFragmentSamplers(pass, 0, samplers, 4);
-			SDL_PushGPUFragmentUniformData(gpu.command_buffer, 0, &uniforms, sizeof(uniforms));
-			SDL_DrawGPUPrimitives(pass, 3, 1, 0, 0);
-			SDL_EndGPURenderPass(pass);
+			gpu_pass_viewport_of(pass, &viewport);
+			gpu_pass_scissor_of(pass, &scissor);
+			gpu_pass_pipeline(pass, final_pipeline);
+			gpu_pass_textures(pass, GPU_STAGE_FRAGMENT, 0, samplers, 4);
+			gpu_push_block(GPU_STAGE_FRAGMENT, 0, &uniforms, sizeof(uniforms));
+			gpu_draw(pass, 3, 1, 0, 0);
+			gpu_pass_end(pass);
 		}
 		return;
 	}

@@ -35,32 +35,32 @@
 
 typedef struct
 {
-	SDL_GPUGraphicsPipeline *down_pipeline;
-	SDL_GPUGraphicsPipeline *up_pipeline;
-	SDL_GPUGraphicsPipeline *final_pipeline;
-	SDL_GPUGraphicsPipeline *window_pipeline;   // the same into the window's picture straight (its format; NULL: the same as ours)
-	SDL_GPUComputePipeline *exposure_pipeline;
+	gpu_pipeline_t *down_pipeline;
+	gpu_pipeline_t *up_pipeline;
+	gpu_pipeline_t *final_pipeline;
+	gpu_pipeline_t *window_pipeline;   // the same into the window's picture straight (its format; NULL: the same as ours)
+	gpu_compute_pipeline_t *exposure_pipeline;
 	// The bloom's levels, half the scene and smaller: going down, and
 	// summed back up
-	SDL_GPUTexture *down[POST_BLOOM_LEVELS];
-	SDL_GPUTexture *up[POST_BLOOM_LEVELS];
+	gpu_texture_t *down[POST_BLOOM_LEVELS];
+	gpu_texture_t *up[POST_BLOOM_LEVELS];
 	uint32_t level_width[POST_BLOOM_LEVELS];
 	uint32_t level_height[POST_BLOOM_LEVELS];
 	int level_count;
 	int scene_width;
 	int scene_height;
 	// The exposure, 1 x 1: this frame's is written from last frame's
-	SDL_GPUTexture *exposure[2];
+	gpu_texture_t *exposure[2];
 	// The color grading's table (32^3) and the preset it was made for (-1: none yet)
-	SDL_GPUTexture *grade_texture;
+	gpu_texture_t *grade_texture;
 	int grade_preset;
 	int exposure_index;
 	double last_seconds;
 	// The temporal anti-aliasing (post_temporal): its pass, the two
 	// histories (written in turn: last frame's read, this frame's written),
 	// their size, whether the one read holds anything yet
-	SDL_GPUGraphicsPipeline *temporal_pipeline;
-	SDL_GPUTexture *history[2];
+	gpu_pipeline_t *temporal_pipeline;
+	gpu_texture_t *history[2];
 	int history_index;
 	int history_width;
 	int history_height;
@@ -82,11 +82,11 @@ void post_destroy(post_t *post);
 // Returns the picture to make the frame from (the scene's own texture if
 // it cannot). post_temporal_reset forgets the history (it is off, the view
 // jumped)
-SDL_GPUTexture *post_temporal(post_t *post, SDL_GPUTexture *scene_texture, SDL_GPUTexture *depth_texture, int scene_width, int scene_height,
+gpu_texture_t *post_temporal(post_t *post, gpu_texture_t *scene_texture, gpu_texture_t *depth_texture, int scene_width, int scene_height,
 	const float reprojection[16], float history_weight, float still_depth, float sharpness);
 void post_temporal_reset(post_t *post);
 
-void post_draw(post_t *post, SDL_GPUTexture *scene_texture, int scene_width, int scene_height, const render_settings_t *settings,
+void post_draw(post_t *post, gpu_texture_t *scene_texture, int scene_width, int scene_height, const render_settings_t *settings,
 	double now_seconds, bool instant);
 
 #endif
