@@ -1258,17 +1258,10 @@ void objects_update_impostors(objects_t *objects)
 	{
 		impostor_t *impostor = &objects->impostors[m];
 		bool wanted = wants_impostor(objects, m);
-		int month_index = season_month_index(objects->month);
-
-		// (a plant's of another month: its foliage's pictures are not
-		// those of now)
+		// (a plant's pictures are of no month, the seasons taken out: what
+		// is held stays; impostor_t.month_index only tells a plant's)
 		bool held = impostor->albedo_blocks != NULL || impostor->in_array;
 
-		if (wanted && held && impostor->month_index >= 0 && impostor->month_index != month_index)
-		{
-			impostor_release(impostor);
-		}
-		held = impostor->albedo_blocks != NULL || impostor->in_array;
 		if (wanted && !held)
 		{
 			// Baked only of textures that are whole (streamed, they may
