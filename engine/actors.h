@@ -472,9 +472,9 @@ typedef struct
 	// Actors were added, removed or moved: the shadow maps must be redrawn
 	bool shadow_dirty;
 
-	SDL_GPUGraphicsPipeline *pipeline;          // back faces culled
-	SDL_GPUGraphicsPipeline *two_sided_pipeline; // cut out textures (fur, feathers)
-	SDL_GPUGraphicsPipeline *shadow_pipeline;
+	gpu_pipeline_t *pipeline;          // back faces culled
+	gpu_pipeline_t *two_sided_pipeline; // cut out textures (fur, feathers)
+	gpu_pipeline_t *shadow_pipeline;
 	int drawn_count;                   // last frame
 	// Path finding tells the log what it does, per actor (debugging);
 	// object type names come from here when set
@@ -625,12 +625,12 @@ const char *actors_cycle_actions(actors_t *actors, int step);
 bool actors_any_near(const actors_t *actors, float x, float z, float radius);
 
 // In the scene's pass (its scene block already pushed)
-void actors_draw(actors_t *actors, SDL_GPURenderPass *pass, const camera_t *camera, const shadow_map_t *shadow,
-	const shadow_map_t *near_shadow, SDL_GPUTexture *variation_texture, float time_seconds);
+void actors_draw(actors_t *actors, gpu_render_pass_t *pass, const camera_t *camera, const shadow_map_t *shadow,
+	const shadow_map_t *near_shadow, gpu_texture_t *variation_texture, float time_seconds);
 // Every actor the map's square holds marked as moving (the near map's
 // moving layer: shadow_map_mark_moving), by the box it is drawn within
 void actors_mark_shadow(const actors_t *actors, shadow_map_t *shadow);
 // Into a shadow map's pass (between shadow_map_begin and shadow_map_end)
-void actors_render_shadow(actors_t *actors, SDL_GPURenderPass *pass, const shadow_map_t *shadow);
+void actors_render_shadow(actors_t *actors, gpu_render_pass_t *pass, const shadow_map_t *shadow);
 
 #endif

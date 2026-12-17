@@ -605,10 +605,10 @@ static bool create_pipelines(actors_t *actors)
 		{ 4, 0, SDL_GPU_VERTEXELEMENTFORMAT_UBYTE4_NORM, offsetof(actor_file_vertex_t, weights) },
 		{ 5, 1, SDL_GPU_VERTEXELEMENTFORMAT_FLOAT4, 0 },
 	};
-	SDL_GPUShader *vertex = gpu_load_shader("actor.vert", 0, 0, 2);
-	SDL_GPUShader *fragment = gpu_load_shader("object.frag", OBJECT_FRAGMENT_SAMPLERS, LIGHTS_STORAGE_BUFFERS, 2);
-	SDL_GPUShader *shadow_vertex = gpu_load_shader("actor_shadow.vert", 0, 0, 2);
-	SDL_GPUShader *shadow_fragment = gpu_load_shader("object_shadow.frag", 1, 0, 2);
+	gpu_shader_t *vertex = gpu_load_shader("actor.vert", 0, 0, 2);
+	gpu_shader_t *fragment = gpu_load_shader("object.frag", OBJECT_FRAGMENT_SAMPLERS, LIGHTS_STORAGE_BUFFERS, 2);
+	gpu_shader_t *shadow_vertex = gpu_load_shader("actor_shadow.vert", 0, 0, 2);
+	gpu_shader_t *shadow_fragment = gpu_load_shader("object_shadow.frag", 1, 0, 2);
 	gpu_pipeline_info_t info;
 	bool ok = vertex != NULL && fragment != NULL && shadow_vertex != NULL && shadow_fragment != NULL;
 
@@ -639,10 +639,10 @@ static bool create_pipelines(actors_t *actors)
 		actors->shadow_pipeline = gpu_make_pipeline(&info, "actor shadows");
 		ok = actors->pipeline != NULL && actors->two_sided_pipeline != NULL && actors->shadow_pipeline != NULL;
 	}
-	SDL_ReleaseGPUShader(gpu.device, vertex);
-	SDL_ReleaseGPUShader(gpu.device, fragment);
-	SDL_ReleaseGPUShader(gpu.device, shadow_vertex);
-	SDL_ReleaseGPUShader(gpu.device, shadow_fragment);
+	gpu_release_shader(vertex);
+	gpu_release_shader(fragment);
+	gpu_release_shader(shadow_vertex);
+	gpu_release_shader(shadow_fragment);
 	return ok;
 }
 
@@ -676,15 +676,15 @@ void actors_destroy(actors_t *actors)
 	}
 	if (actors->pipeline != NULL)
 	{
-		SDL_ReleaseGPUGraphicsPipeline(gpu.device, actors->pipeline);
+		gpu_release_pipeline(actors->pipeline);
 	}
 	if (actors->two_sided_pipeline != NULL)
 	{
-		SDL_ReleaseGPUGraphicsPipeline(gpu.device, actors->two_sided_pipeline);
+		gpu_release_pipeline(actors->two_sided_pipeline);
 	}
 	if (actors->shadow_pipeline != NULL)
 	{
-		SDL_ReleaseGPUGraphicsPipeline(gpu.device, actors->shadow_pipeline);
+		gpu_release_pipeline(actors->shadow_pipeline);
 	}
 	SDL_free(actors->actors);
 	SDL_zerop(actors);
@@ -5609,16 +5609,16 @@ static void ensure_pose(actors_t *actors, actor_t *actor)
 	actor->pose_frame = actors->pose_clock;
 }
 
-static void draw_actor(actors_t *actors, SDL_GPURenderPass *pass, actor_t *actor, uint32_t color_sampler_slot,
+static void draw_actor(actors_t *actors, gpu_render_pass_t *pass, actor_t *actor, uint32_t color_sampler_slot,
 	const float highlight_parameters[4])
 {
 	const actor_model_t *model = &actors->models[actors->types[actor->type].model];
 	int bone_count = SDL_min(model->bone_count, ACTOR_MAX_BONES_DRAWN);
 	actor_uniforms_t uniforms;
 	actor_material_uniforms_t material;
-	SDL_GPUBufferBinding vertex_binding = { model->vertex_buffer, 0 };
-	SDL_GPUBufferBinding index_binding = { model->index_buffer, 0 };
-	SDL_GPUTextureSamplerBinding texture_binding = { model->texture, gpu.linear_repeat };
+	gpu_buffer_binding_t vertex_binding = { model->vertex_buffer, 0 };
+	gpu_buffer_binding_t index_binding = { model->index_buffer, 0 };
+	gpu_sampled_texture_t texture_binding = { model->texture, gpu.linear_repeat };
 
 	ensure_pose(actors, actor);
 
@@ -5630,45 +5630,45 @@ static void draw_actor(actors_t *actors, SDL_GPURenderPass *pass, actor_t *actor
 	uniforms.highlight[0] = actor->id == actors->highlight_id ? 1.0f : 0.0f;
 	uniforms.highlight[1] = uniforms.highlight[2] = uniforms.highlight[3] = 0.0f;
 	SDL_memcpy(uniforms.bone_rows, actor->bone_rows, sizeof(float) * 12 * (size_t)bone_count);
-	SDL_PushGPUVertexUniformData(gpu.command_buffer, 1, &uniforms,
+	gpu_push_block(GPU_STAGE_VERTEX, 1, &uniforms,
 		(uint32_t)(offsetof(actor_uniforms_t, bone_rows) + sizeof(float) * 12 * (size_t)SDL_max(bone_count, 1)));
 	SDL_zero(material);
 	SDL_memcpy(material.highlight_parameters, highlight_parameters, sizeof(material.highlight_parameters));
 	material.alpha_tested = model->alpha_tested ? 1 : 0;
 	material.pbr = actors->pbr_shading && model->shaded ? 1 : 0;
-	SDL_PushGPUFragmentUniformData(gpu.command_buffer, 1, &material, sizeof(material));
-	SDL_BindGPUIndexBuffer(pass, &index_binding, model->index_size);
-	SDL_BindGPUFragmentSamplers(pass, color_sampler_slot, &texture_binding, 1);
+	gpu_push_block(GPU_STAGE_FRAGMENT, 1, &material, sizeof(material));
+	gpu_pass_index_binding(pass, &index_binding, model->index_size);
+	gpu_pass_textures(pass, GPU_STAGE_FRAGMENT, color_sampler_slot, &texture_binding, 1);
 	if (color_sampler_slot == 3)
 	{
 		// The camera's pass: the tangents and the shading maps too
-		SDL_GPUBufferBinding vertex_bindings[2] = { { model->vertex_buffer, 0 }, { model->tangent_buffer, 0 } };
-		SDL_GPUTextureSamplerBinding maps[3] =
+		gpu_buffer_binding_t vertex_bindings[2] = { { model->vertex_buffer, 0 }, { model->tangent_buffer, 0 } };
+		gpu_sampled_texture_t maps[3] =
 		{
 			{ model->normal_texture != NULL ? model->normal_texture : object_default_texture(OBJECT_DEFAULT_NORMAL), gpu.linear_repeat },
 			{ model->orm_texture != NULL ? model->orm_texture : object_default_texture(OBJECT_DEFAULT_ORM), gpu.linear_repeat },
 			{ model->emissive_texture != NULL ? model->emissive_texture : object_default_texture(OBJECT_DEFAULT_EMISSIVE), gpu.linear_repeat },
 		};
 
-		SDL_BindGPUVertexBuffers(pass, 0, vertex_bindings, 2);
-		SDL_BindGPUFragmentSamplers(pass, 5, maps, 3);
+		gpu_pass_vertex_bindings(pass, 0, vertex_bindings, 2);
+		gpu_pass_textures(pass, GPU_STAGE_FRAGMENT, 5, maps, 3);
 	}
 	else
 	{
-		SDL_BindGPUVertexBuffers(pass, 0, &vertex_binding, 1);
+		gpu_pass_vertex_bindings(pass, 0, &vertex_binding, 1);
 	}
-	SDL_DrawGPUIndexedPrimitives(pass, (uint32_t)model->index_count, 1, 0, 0, 0);
+	gpu_draw_indexed(pass, (uint32_t)model->index_count, 1, 0, 0, 0);
 }
 
-void actors_draw(actors_t *actors, SDL_GPURenderPass *pass, const camera_t *camera, const shadow_map_t *shadow,
-	const shadow_map_t *near_shadow, SDL_GPUTexture *variation_texture, float time_seconds)
+void actors_draw(actors_t *actors, gpu_render_pass_t *pass, const camera_t *camera, const shadow_map_t *shadow,
+	const shadow_map_t *near_shadow, gpu_texture_t *variation_texture, float time_seconds)
 {
 	frustum_t frustum;
 	float highlight_parameters[4] = { actors->highlight_color[0], actors->highlight_color[1], actors->highlight_color[2], time_seconds };
-	SDL_GPUTextureSamplerBinding variation_binding = { variation_texture, gpu.linear_repeat };
-	SDL_GPUTexture *cloud_shadows = clouds_shadow_texture();
-	SDL_GPUTextureSamplerBinding cloud_shadow_binding = { cloud_shadows != NULL ? cloud_shadows : variation_texture, gpu.linear_repeat };
-	SDL_GPUGraphicsPipeline *bound = NULL;
+	gpu_sampled_texture_t variation_binding = { variation_texture, gpu.linear_repeat };
+	gpu_texture_t *cloud_shadows = clouds_shadow_texture();
+	gpu_sampled_texture_t cloud_shadow_binding = { cloud_shadows != NULL ? cloud_shadows : variation_texture, gpu.linear_repeat };
+	gpu_pipeline_t *bound = NULL;
 
 	actors->drawn_count = 0;
 	if (actors->count == 0)
@@ -5677,8 +5677,8 @@ void actors_draw(actors_t *actors, SDL_GPURenderPass *pass, const camera_t *came
 	}
 	frustum = frustum_from_matrix(camera->view_projection);
 	shadow_map_bind_for_shading(pass, shadow, near_shadow);
-	SDL_BindGPUFragmentSamplers(pass, 2, &variation_binding, 1);
-	SDL_BindGPUFragmentSamplers(pass, 4, &cloud_shadow_binding, 1);
+	gpu_pass_textures(pass, GPU_STAGE_FRAGMENT, 2, &variation_binding, 1);
+	gpu_pass_textures(pass, GPU_STAGE_FRAGMENT, 4, &cloud_shadow_binding, 1);
 	scene_ground_bind(pass, 8);
 	actors->pose_eye = camera->eye_position;
 	actors->pose_eye_known = true;
@@ -5687,7 +5687,7 @@ void actors_draw(actors_t *actors, SDL_GPURenderPass *pass, const camera_t *came
 		actor_t *actor = &actors->actors[i];
 		vec3_t minimum;
 		vec3_t maximum;
-		SDL_GPUGraphicsPipeline *wanted;
+		gpu_pipeline_t *wanted;
 
 		actor_bounds(actors, actor, &minimum, &maximum);
 		if (!frustum_contains_box(&frustum, minimum, maximum))
@@ -5698,7 +5698,7 @@ void actors_draw(actors_t *actors, SDL_GPURenderPass *pass, const camera_t *came
 		wanted = actors->models[actors->types[actor->type].model].alpha_tested ? actors->two_sided_pipeline : actors->pipeline;
 		if (wanted != bound)
 		{
-			SDL_BindGPUGraphicsPipeline(pass, wanted);
+			gpu_pass_pipeline(pass, wanted);
 			lights_bind(pass);
 			bound = wanted;
 		}
@@ -5726,7 +5726,7 @@ void actors_mark_shadow(const actors_t *actors, shadow_map_t *shadow)
 	}
 }
 
-void actors_render_shadow(actors_t *actors, SDL_GPURenderPass *pass, const shadow_map_t *shadow)
+void actors_render_shadow(actors_t *actors, gpu_render_pass_t *pass, const shadow_map_t *shadow)
 {
 	frustum_t frustum;
 	static const float no_highlight[4] = { 0.0f, 0.0f, 0.0f, 0.0f };
@@ -5737,7 +5737,7 @@ void actors_render_shadow(actors_t *actors, SDL_GPURenderPass *pass, const shado
 		return;
 	}
 	frustum = frustum_from_matrix(shadow->light_view_projection);
-	SDL_BindGPUGraphicsPipeline(pass, actors->shadow_pipeline);
+	gpu_pass_pipeline(pass, actors->shadow_pipeline);
 	for (int i = 0; i < actors->count; i++)
 	{
 		actor_t *actor = &actors->actors[i];
