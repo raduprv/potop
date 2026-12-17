@@ -53,7 +53,7 @@
 typedef struct
 {
 	// The valley map (RG32F: the top's height in meters, how much fog 0..1)
-	SDL_GPUTexture *valley_texture;
+	gpu_texture_t *valley_texture;
 	float *valley;                         // its texels on the CPU
 	int valley_size;                       // texels a side
 	double next_valley_seconds;            // when it is made again
@@ -74,28 +74,28 @@ typedef struct
 	float valley_made_height;
 	// The noise that tears its top into wisps (R8 3D, FOG_NOISE_SIZE a side:
 	// a lattice of chance numbers the shaders blend, fog.glsl's fog_noise)
-	SDL_GPUTexture *noise_texture;
+	gpu_texture_t *noise_texture;
 	// The froxels (RGBA16F 3D): the light and the density in each (two,
 	// in turn: this frame's is built on the frame before's, the same place
 	// in the world), and gathered towards the eye
-	SDL_GPUTexture *scatter_textures[2];
-	SDL_GPUTexture *integrated_texture;
+	gpu_texture_t *scatter_textures[2];
+	gpu_texture_t *integrated_texture;
 	bool history_valid;                    // the frame before's froxels can be taken
 	float previous_view_projection[16];    // where they were (OpenGL style)
 	float previous_eye[3];
 	int grid[3];                           // their size: across, down, slices (0: none yet)
 	// The sun's rays (half the screen's size, R16F): how much of its glow
 	// each place lets through, and that gathered towards the sun
-	SDL_GPUTexture *rays_mask_texture;
-	SDL_GPUTexture *rays_texture;
+	gpu_texture_t *rays_mask_texture;
+	gpu_texture_t *rays_texture;
 	uint32_t rays_size[2];
-	SDL_GPUComputePipeline *rays_mask_pipeline;
-	SDL_GPUComputePipeline *rays_pipeline;
-	SDL_GPUComputePipeline *rays_wide_pipeline;    // the third pass (fog_rays_wide.comp)
-	SDL_GPUComputePipeline *inject_pipeline;
-	SDL_GPUComputePipeline *integrate_pipeline;
-	SDL_GPUGraphicsPipeline *apply_pipeline;
-	SDL_GPUGraphicsPipeline *simple_pipeline;
+	gpu_compute_pipeline_t *rays_mask_pipeline;
+	gpu_compute_pipeline_t *rays_pipeline;
+	gpu_compute_pipeline_t *rays_wide_pipeline;    // the third pass (fog_rays_wide.comp)
+	gpu_compute_pipeline_t *inject_pipeline;
+	gpu_compute_pipeline_t *integrate_pipeline;
+	gpu_pipeline_t *apply_pipeline;
+	gpu_pipeline_t *simple_pipeline;
 	uint32_t frame;
 	bool created;
 	bool failed;
@@ -118,8 +118,8 @@ void fog_update(fog_t *fog, const terrain_t *terrain, const water_t *water, cons
 // Draws the fog over the scene's color, by its depth (a pass of its own,
 // ended here); the scene's block is the frame's. wind: meters per second
 // (x, z)
-void fog_draw(fog_t *fog, SDL_GPUTexture *color_texture, SDL_GPUTexture *depth_texture, uint32_t width, uint32_t height,
-	const scene_uniforms_t *scene, const render_settings_t *settings, SDL_GPUTexture *far_shadow, SDL_GPUTexture *near_shadow,
+void fog_draw(fog_t *fog, gpu_texture_t *color_texture, gpu_texture_t *depth_texture, uint32_t width, uint32_t height,
+	const scene_uniforms_t *scene, const render_settings_t *settings, gpu_texture_t *far_shadow, gpu_texture_t *near_shadow,
 	float hour, const float wind[2], double seconds, float map_extent_meters);
 
 #endif

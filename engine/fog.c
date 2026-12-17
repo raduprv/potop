@@ -47,7 +47,7 @@ static float halton(uint32_t index, uint32_t base)
 	return result;
 }
 
-static void release_texture(SDL_GPUTexture **texture)
+static void release_texture(gpu_texture_t **texture)
 {
 	if (*texture != NULL)
 	{
@@ -56,10 +56,10 @@ static void release_texture(SDL_GPUTexture **texture)
 	}
 }
 
-static SDL_GPUGraphicsPipeline *make_apply(const char *fragment_name, const char *name)
+static gpu_pipeline_t *make_apply(const char *fragment_name, const char *name)
 {
 	gpu_pipeline_info_t info;
-	SDL_GPUGraphicsPipeline *pipeline = NULL;
+	gpu_pipeline_t *pipeline = NULL;
 
 	SDL_zero(info);
 	// (the clouds' full screen triangle)
@@ -74,11 +74,11 @@ static SDL_GPUGraphicsPipeline *make_apply(const char *fragment_name, const char
 	}
 	if (info.vertex_shader != NULL)
 	{
-		SDL_ReleaseGPUShader(gpu.device, info.vertex_shader);
+		gpu_release_shader(info.vertex_shader);
 	}
 	if (info.fragment_shader != NULL)
 	{
-		SDL_ReleaseGPUShader(gpu.device, info.fragment_shader);
+		gpu_release_shader(info.fragment_shader);
 	}
 	return pipeline;
 }
@@ -148,31 +148,31 @@ void fog_destroy(fog_t *fog)
 	{
 		if (fog->rays_mask_pipeline != NULL)
 		{
-			SDL_ReleaseGPUComputePipeline(gpu.device, fog->rays_mask_pipeline);
+			gpu_release_compute_pipeline(fog->rays_mask_pipeline);
 		}
 		if (fog->rays_wide_pipeline != NULL)
 		{
-			SDL_ReleaseGPUComputePipeline(gpu.device, fog->rays_wide_pipeline);
+			gpu_release_compute_pipeline(fog->rays_wide_pipeline);
 		}
 		if (fog->rays_pipeline != NULL)
 		{
-			SDL_ReleaseGPUComputePipeline(gpu.device, fog->rays_pipeline);
+			gpu_release_compute_pipeline(fog->rays_pipeline);
 		}
 		if (fog->inject_pipeline != NULL)
 		{
-			SDL_ReleaseGPUComputePipeline(gpu.device, fog->inject_pipeline);
+			gpu_release_compute_pipeline(fog->inject_pipeline);
 		}
 		if (fog->integrate_pipeline != NULL)
 		{
-			SDL_ReleaseGPUComputePipeline(gpu.device, fog->integrate_pipeline);
+			gpu_release_compute_pipeline(fog->integrate_pipeline);
 		}
 		if (fog->apply_pipeline != NULL)
 		{
-			SDL_ReleaseGPUGraphicsPipeline(gpu.device, fog->apply_pipeline);
+			gpu_release_pipeline(fog->apply_pipeline);
 		}
 		if (fog->simple_pipeline != NULL)
 		{
-			SDL_ReleaseGPUGraphicsPipeline(gpu.device, fog->simple_pipeline);
+			gpu_release_pipeline(fog->simple_pipeline);
 		}
 		release_texture(&fog->noise_texture);
 		release_texture(&fog->valley_texture);
@@ -456,27 +456,27 @@ static bool make_rays(fog_t *fog, uint32_t width, uint32_t height)
 }
 
 // Runs one of the rays' passes: reading source, writing target
-static void run_rays_pass(fog_t *fog, SDL_GPUComputePipeline *pipeline, SDL_GPUTexture *source, SDL_GPUSampler *sampler,
-	SDL_GPUTexture *target_texture, const scene_uniforms_t *scene, const fog_uniforms_t *uniforms)
+static void run_rays_pass(fog_t *fog, gpu_compute_pipeline_t *pipeline, gpu_texture_t *source, gpu_sampler_t *sampler,
+	gpu_texture_t *target_texture, const scene_uniforms_t *scene, const fog_uniforms_t *uniforms)
 {
 	SDL_GPUStorageTextureReadWriteBinding target;
-	SDL_GPUTextureSamplerBinding binding = { source, sampler };
-	SDL_GPUComputePass *compute;
+	gpu_sampled_texture_t binding = { source, sampler };
+	gpu_compute_pass_t *compute;
 	uint32_t texels = fog->rays_size[0] * fog->rays_size[1];
 
 	SDL_zero(target);
 	target.texture = target_texture;
-	compute = SDL_BeginGPUComputePass(gpu.command_buffer, &target, 1, NULL, 0);
+	compute = (gpu.command_buffer != NULL ? gpu_compute_begin_described(&target, 1, NULL, 0) : NULL);
 	if (compute == NULL)
 	{
 		return;
 	}
-	SDL_BindGPUComputePipeline(compute, pipeline);
-	SDL_BindGPUComputeSamplers(compute, 0, &binding, 1);
-	SDL_PushGPUComputeUniformData(gpu.command_buffer, 0, scene, sizeof(*scene));
-	SDL_PushGPUComputeUniformData(gpu.command_buffer, 1, uniforms, sizeof(*uniforms));
-	SDL_DispatchGPUCompute(compute, (texels + 63) / 64, 1, 1);
-	SDL_EndGPUComputePass(compute);
+	gpu_compute_pipeline(compute, pipeline);
+	gpu_compute_textures(compute, 0, &binding, 1);
+	gpu_compute_push_block(0, scene, sizeof(*scene));
+	gpu_compute_push_block(1, uniforms, sizeof(*uniforms));
+	gpu_compute_dispatch(compute, (texels + 63) / 64, 1, 1);
+	gpu_compute_end(compute);
 }
 
 // The froxels at this quality (made again when it changes)
@@ -513,15 +513,15 @@ static bool make_grid(fog_t *fog, int quality)
 	return true;
 }
 
-void fog_draw(fog_t *fog, SDL_GPUTexture *color_texture, SDL_GPUTexture *depth_texture, uint32_t width, uint32_t height,
-	const scene_uniforms_t *scene, const render_settings_t *settings, SDL_GPUTexture *far_shadow, SDL_GPUTexture *near_shadow,
+void fog_draw(fog_t *fog, gpu_texture_t *color_texture, gpu_texture_t *depth_texture, uint32_t width, uint32_t height,
+	const scene_uniforms_t *scene, const render_settings_t *settings, gpu_texture_t *far_shadow, gpu_texture_t *near_shadow,
 	float hour, const float wind[2], double seconds, float map_extent_meters)
 {
 	fog_uniforms_t uniforms;
 	bool volumetric = settings->fog_mode == FOG_MODE_VOLUMETRIC;
 	float amount = fog_amount_at_hour(settings, hour);
 	float farthest = SDL_max(settings->fog_distance_meters, 20.0f);
-	SDL_GPURenderPass *pass;
+	gpu_render_pass_t *pass;
 
 	if (settings->fog_mode == FOG_MODE_OFF || fog->failed || !fog->created || !fog->valley_ready || amount <= 0.0f
 		|| gpu.command_buffer == NULL || scene->underwater_color[3] > 0.5f)
@@ -645,49 +645,49 @@ void fog_draw(fog_t *fog, SDL_GPUTexture *color_texture, SDL_GPUTexture *depth_t
 	if (volumetric)
 	{
 		int current = (int)(fog->frame & 1u);
-		SDL_GPUTexture *history = fog->scatter_textures[current ^ 1];
+		gpu_texture_t *history = fog->scatter_textures[current ^ 1];
 		uint32_t froxels = (uint32_t)(fog->grid[0] * fog->grid[1] * fog->grid[2]);
 		uint32_t columns = (uint32_t)(fog->grid[0] * fog->grid[1]);
 		SDL_GPUStorageTextureReadWriteBinding target;
-		SDL_GPUComputePass *compute;
-		SDL_GPUTextureSamplerBinding inject_samplers[4] =
+		gpu_compute_pass_t *compute;
+		gpu_sampled_texture_t inject_samplers[4] =
 		{
 			{ far_shadow, gpu.shadow_compare },
 			{ near_shadow, gpu.shadow_compare },
 			{ fog->valley_texture, gpu.linear_clamp },
 			{ history, gpu.linear_clamp },
 		};
-		SDL_GPUTextureSamplerBinding scatter = { fog->scatter_textures[current], gpu.nearest_clamp };
-		SDL_GPUTextureSamplerBinding noise = { fog->noise_texture, gpu.linear_repeat };
+		gpu_sampled_texture_t scatter = { fog->scatter_textures[current], gpu.nearest_clamp };
+		gpu_sampled_texture_t noise = { fog->noise_texture, gpu.linear_repeat };
 
 		SDL_zero(target);
 		target.texture = fog->scatter_textures[current];
-		compute = SDL_BeginGPUComputePass(gpu.command_buffer, &target, 1, NULL, 0);
+		compute = (gpu.command_buffer != NULL ? gpu_compute_begin_described(&target, 1, NULL, 0) : NULL);
 		if (compute == NULL)
 		{
 			return;
 		}
-		SDL_BindGPUComputePipeline(compute, fog->inject_pipeline);
-		SDL_BindGPUComputeSamplers(compute, 0, inject_samplers, 4);
+		gpu_compute_pipeline(compute, fog->inject_pipeline);
+		gpu_compute_textures(compute, 0, inject_samplers, 4);
 		scene_ground_bind_sky_compute(compute, 4);
-		SDL_BindGPUComputeSamplers(compute, 7, &noise, 1);
-		SDL_PushGPUComputeUniformData(gpu.command_buffer, 0, scene, sizeof(*scene));
-		SDL_PushGPUComputeUniformData(gpu.command_buffer, 1, &uniforms, sizeof(uniforms));
-		SDL_DispatchGPUCompute(compute, (froxels + 63) / 64, 1, 1);
-		SDL_EndGPUComputePass(compute);
+		gpu_compute_textures(compute, 7, &noise, 1);
+		gpu_compute_push_block(0, scene, sizeof(*scene));
+		gpu_compute_push_block(1, &uniforms, sizeof(uniforms));
+		gpu_compute_dispatch(compute, (froxels + 63) / 64, 1, 1);
+		gpu_compute_end(compute);
 		SDL_zero(target);
 		target.texture = fog->integrated_texture;
-		compute = SDL_BeginGPUComputePass(gpu.command_buffer, &target, 1, NULL, 0);
+		compute = (gpu.command_buffer != NULL ? gpu_compute_begin_described(&target, 1, NULL, 0) : NULL);
 		if (compute == NULL)
 		{
 			return;
 		}
-		SDL_BindGPUComputePipeline(compute, fog->integrate_pipeline);
-		SDL_BindGPUComputeSamplers(compute, 0, &scatter, 1);
-		SDL_PushGPUComputeUniformData(gpu.command_buffer, 0, scene, sizeof(*scene));
-		SDL_PushGPUComputeUniformData(gpu.command_buffer, 1, &uniforms, sizeof(uniforms));
-		SDL_DispatchGPUCompute(compute, (columns + 63) / 64, 1, 1);
-		SDL_EndGPUComputePass(compute);
+		gpu_compute_pipeline(compute, fog->integrate_pipeline);
+		gpu_compute_textures(compute, 0, &scatter, 1);
+		gpu_compute_push_block(0, scene, sizeof(*scene));
+		gpu_compute_push_block(1, &uniforms, sizeof(uniforms));
+		gpu_compute_dispatch(compute, (columns + 63) / 64, 1, 1);
+		gpu_compute_end(compute);
 		fog->history_valid = true;
 	}
 	else
@@ -696,7 +696,7 @@ void fog_draw(fog_t *fog, SDL_GPUTexture *color_texture, SDL_GPUTexture *depth_t
 	}
 	{
 		SDL_GPUColorTargetInfo color;
-		SDL_GPUTextureSamplerBinding textures[6] =
+		gpu_sampled_texture_t textures[6] =
 		{
 			{ volumetric ? fog->integrated_texture : fog->valley_texture, gpu.linear_clamp },
 			{ depth_texture, gpu.nearest_clamp },
@@ -713,18 +713,18 @@ void fog_draw(fog_t *fog, SDL_GPUTexture *color_texture, SDL_GPUTexture *depth_t
 		color.texture = color_texture;
 		color.load_op = SDL_GPU_LOADOP_LOAD;
 		color.store_op = SDL_GPU_STOREOP_STORE;
-		pass = SDL_BeginGPURenderPass(gpu.command_buffer, &color, 1, NULL);
+		pass = (gpu.command_buffer != NULL ? gpu_pass_begin_described(&color, 1, NULL) : NULL);
 		if (pass == NULL)
 		{
 			return;
 		}
-		SDL_SetGPUViewport(pass, &viewport);
-		SDL_BindGPUGraphicsPipeline(pass, volumetric ? fog->apply_pipeline : fog->simple_pipeline);
-		SDL_PushGPUVertexUniformData(gpu.command_buffer, 0, scene, sizeof(*scene));
-		SDL_PushGPUFragmentUniformData(gpu.command_buffer, 0, scene, sizeof(*scene));
-		SDL_PushGPUFragmentUniformData(gpu.command_buffer, 1, &uniforms, sizeof(uniforms));
-		SDL_BindGPUFragmentSamplers(pass, 0, textures, 6);
-		SDL_DrawGPUPrimitives(pass, 3, 1, 0, 0);
-		SDL_EndGPURenderPass(pass);
+		gpu_pass_viewport_of(pass, &viewport);
+		gpu_pass_pipeline(pass, volumetric ? fog->apply_pipeline : fog->simple_pipeline);
+		gpu_push_block(GPU_STAGE_VERTEX, 0, scene, sizeof(*scene));
+		gpu_push_block(GPU_STAGE_FRAGMENT, 0, scene, sizeof(*scene));
+		gpu_push_block(GPU_STAGE_FRAGMENT, 1, &uniforms, sizeof(uniforms));
+		gpu_pass_textures(pass, GPU_STAGE_FRAGMENT, 0, textures, 6);
+		gpu_draw(pass, 3, 1, 0, 0);
+		gpu_pass_end(pass);
 	}
 }
