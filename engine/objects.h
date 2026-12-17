@@ -209,12 +209,12 @@ typedef struct
 	// times the scene's height in pixels, over a picture's (0: none)
 	float impostor_factor;
 	float plant_impostor_factor;   // the same for the plants' (objects.plant_impostor_pixels)
-	SDL_GPUGraphicsPipeline *impostor_pipeline;
-	SDL_GPUGraphicsPipeline *impostor_shadow_pipeline;   // their shadows in the far shadow map (impostor_shadow.vert)
+	gpu_pipeline_t *impostor_pipeline;
+	gpu_pipeline_t *impostor_shadow_pipeline;   // their shadows in the far shadow map (impostor_shadow.vert)
 	// Every impostor's atlases, a layer each, in arrays by kind (0: the
 	// hemisphere's grid, 1: a plant's), albedo then normal: all of them
 	// drawn in one call (draw_impostors)
-	SDL_GPUTexture *impostor_arrays[2][2];
+	gpu_texture_t *impostor_arrays[2][2];
 	// The editor's object in hand (its id; 0 none): no body while carried
 	// (physics_drop_body; made again where it is put down)
 	uint32_t carried_id;
@@ -224,10 +224,10 @@ typedef struct
 	// model (NULL: not made yet, or could not be), made a few a frame once
 	// wanted (objects_update_thumbnails)
 	bool thumbnails_wanted;
-	SDL_GPUTexture **thumbnails;
+	gpu_texture_t **thumbnails;
 	int thumbnail_capacity;
 	int thumbnails_made;           // models looked at so far (they are made in order)
-	SDL_GPUBuffer *impostor_index_buffer;  // a square: two triangles
+	gpu_buffer_t *impostor_index_buffer;  // a square: two triangles
 	// The groups of resources its draws bind (gpu.h). A material's four
 	// textures: two groups a material of every model there is room for
 	// (model_capacity; OBJECT_MODEL_MAX_MATERIALS a model), with the plain
@@ -353,13 +353,13 @@ typedef struct
 	// box against the frustum) and writes them, grouped by model, into the
 	// pass's instance buffer, with the indirect draw arguments of every
 	// material.
-	SDL_GPUBuffer *record_buffer;      // per slot: 8 words
-	SDL_GPUBuffer *slot_cell_buffer;   // per slot: grid cell and flags
+	gpu_buffer_t *record_buffer;      // per slot: 8 words
+	gpu_buffer_t *slot_cell_buffer;   // per slot: grid cell and flags
 	uint32_t slot_capacity;            // slots the two hold
-	SDL_GPUBuffer *type_buffer;
-	SDL_GPUBuffer *model_buffer;
-	SDL_GPUBuffer *draw_buffer;
-	SDL_GPUBuffer *update_buffer;
+	gpu_buffer_t *type_buffer;
+	gpu_buffer_t *model_buffer;
+	gpu_buffer_t *draw_buffer;
+	gpu_buffer_t *update_buffer;
 	uint32_t update_capacity;          // entries
 	// What is drawn is chosen on the GPU a pass at a time (objects.c's
 	// pass_t), each into buffers of its own: the camera's, the far shadow
@@ -367,27 +367,27 @@ typedef struct
 	// big water's mirror's. The still layer's keeps what was chosen while
 	// it is drawn a part a frame (objects_prepare_shadow_still)
 #define OBJECTS_PASSES 5
-	SDL_GPUBuffer *cell_visible_buffers[OBJECTS_PASSES];
+	gpu_buffer_t *cell_visible_buffers[OBJECTS_PASSES];
 	uint32_t cell_visible_words;       // the staging's room (words)
 	uint32_t cell_words_used;          // the grid's cells' words now (the visible bits; the dry bits after them, then the ranges)
 	// The water (objects_follow_water's, this frame): the camera's pass
 	// marks the cells with no water anywhere near (by its tiles) dry, and
 	// their objects' pixels skip the water (ground_water.glsl)
 	const water_t *dry_water;
-	SDL_GPUBuffer *count_buffers[OBJECTS_PASSES];
-	SDL_GPUBuffer *instance_buffers[OBJECTS_PASSES];
+	gpu_buffer_t *count_buffers[OBJECTS_PASSES];
+	gpu_buffer_t *instance_buffers[OBJECTS_PASSES];
 	uint32_t instance_capacity_per_pass[OBJECTS_PASSES];
 	// Per slot, what the counting decided (its fade, below 0: not drawn), so
 	// that the writing draws exactly what was counted
-	SDL_GPUBuffer *decision_buffers[OBJECTS_PASSES];
+	gpu_buffer_t *decision_buffers[OBJECTS_PASSES];
 	uint32_t decision_capacity[OBJECTS_PASSES];     // floats (two per slot, one per object looked at)
-	SDL_GPUBuffer *argument_storage[OBJECTS_PASSES];
-	SDL_GPUBuffer *argument_buffers[OBJECTS_PASSES];   // copies of the above, for the indirect draws
-	SDL_GPUComputePipeline *cull_pipeline;
-	SDL_GPUComputePipeline *cull_subgroups_pipeline; // its subgroup variant (gpu.vulkan_11; NULL: none)
+	gpu_buffer_t *argument_storage[OBJECTS_PASSES];
+	gpu_buffer_t *argument_buffers[OBJECTS_PASSES];   // copies of the above, for the indirect draws
+	gpu_compute_pipeline_t *cull_pipeline;
+	gpu_compute_pipeline_t *cull_subgroups_pipeline; // its subgroup variant (gpu.vulkan_11; NULL: none)
 	bool use_subgroups;                // render.gpu_subgroups (taken at the draw: the next frame's culling)
 	const hiz_t *occlusion;            // the terrain's depth pyramid (the game's), for the camera's pass
-	SDL_GPUComputePipeline *update_pipeline;
+	gpu_compute_pipeline_t *update_pipeline;
 	int prepared_pass;                 // the pass the instance buffer was last filled for, -1 none
 	// The camera's view's four corners on its far plane (the world's; w 1),
 	// for the cull to tell a box beside or behind the eye (objects_prepare)
@@ -424,8 +424,8 @@ typedef struct
 	// is drawn by one indirect call of many draws, not one call each. The
 	// draws that can (shadow_batch_count of them) come first in the table;
 	// the culling writes their arguments into these buffers (DRAW_POOLED)
-	SDL_GPUBuffer *pool_vertex_buffer;
-	SDL_GPUBuffer *pool_index_buffer;
+	gpu_buffer_t *pool_vertex_buffer;
+	gpu_buffer_t *pool_index_buffer;
 	int shadow_batch_count;
 	bool draws_told;                   // the draws' batching told in the log (once)
 	// The camera's: the buildings' models first in those, their tangents and
@@ -433,8 +433,8 @@ typedef struct
 	// first in the table (building_batch_count of them), sorted by material,
 	// so that the draws of one material (its textures, its look) in every
 	// building go in one call (DRAW_POOLED_CAMERA)
-	SDL_GPUBuffer *pool_tangent_buffer;
-	SDL_GPUBuffer *pool_weathering_buffer;
+	gpu_buffer_t *pool_tangent_buffer;
+	gpu_buffer_t *pool_weathering_buffer;
 	// The shared buffers kept when only procedural models came (they are
 	// never in them): each model's first index and vertex there as they
 	// were made, for the tables made again without copying them anew
@@ -469,9 +469,9 @@ typedef struct
 	// with whether the eye is under the water) and, for the mirror's pass,
 	// its plane's height (before objects_prepare_mirror)
 	float underwater_hide_meters;
-	SDL_GPUTexture *ground_height_texture;
-	SDL_GPUTexture *ground_water_texture;
-	SDL_GPUTexture *no_water_texture;  // (1 x 1, bound in their stead)
+	gpu_texture_t *ground_height_texture;
+	gpu_texture_t *ground_water_texture;
+	gpu_texture_t *no_water_texture;  // (1 x 1, bound in their stead)
 	bool eye_under_water;
 	float mirror_plane_height;
 	bool gpu_tables_ready;             // types, models and draws are up
@@ -493,7 +493,7 @@ typedef struct
 	// since and the strays) when that changes. Each pass's ranges of it to
 	// look at (the visible cells' objects within their draw distance, the
 	// loose ones, the tail): the GPU looks at those, not at every slot
-	SDL_GPUBuffer *order_buffer;
+	gpu_buffer_t *order_buffer;
 	uint32_t order_capacity_bytes;
 	uint32_t *order_staging;
 	uint32_t order_staging_capacity;   // entries
@@ -564,9 +564,9 @@ typedef struct
 	bool occlusion_all_shown;          // those it let be drawn too (green)
 	bool occlusion_drawn_only;         // the console's object_boxes: only the boxes of what is drawn (none of the hidden)
 	float occlusion_drawn_meters;      // and of those, the ones within so far of the eye
-	SDL_GPUBuffer *occlusion_debug_buffer;
-	SDL_GPUGraphicsPipeline *occlusion_debug_pipeline;
-	SDL_GPUGraphicsPipeline *occlusion_boxes_pipeline;   // the boxes in the world (occlusion_boxes.vert)
+	gpu_buffer_t *occlusion_debug_buffer;
+	gpu_pipeline_t *occlusion_debug_pipeline;
+	gpu_pipeline_t *occlusion_boxes_pipeline;   // the boxes in the world (occlusion_boxes.vert)
 	bool occlusion_in_world;           // the console's check_hiz: the boxes drawn where they stand, not their outlines on the screen
 	bool near_shadow_dirty;
 	// ...the two set by the year going on (objects_update_seasons), for
@@ -650,24 +650,24 @@ typedef struct
 	// Counts the times the GPU's tables were let go (objects_shadow_still_serial)
 	uint32_t tables_serial;
 
-	SDL_GPUGraphicsPipeline *pipeline;            // opaque materials, back faces culled
-	SDL_GPUGraphicsPipeline *alpha_pipeline;      // alpha tested, two sided
-	SDL_GPUGraphicsPipeline *alpha_culled_pipeline; // alpha tested, one sided (a building's details: its windows, seen from inside, were drawn for nothing)
-	SDL_GPUGraphicsPipeline *shadow_pipeline;
-	SDL_GPUGraphicsPipeline *shadow_alpha_pipeline;
+	gpu_pipeline_t *pipeline;            // opaque materials, back faces culled
+	gpu_pipeline_t *alpha_pipeline;      // alpha tested, two sided
+	gpu_pipeline_t *alpha_culled_pipeline; // alpha tested, one sided (a building's details: its windows, seen from inside, were drawn for nothing)
+	gpu_pipeline_t *shadow_pipeline;
+	gpu_pipeline_t *shadow_alpha_pipeline;
 	// The plants' (object_format.h, OBJECT_FILE_PLANT: plant.vert, plant.frag)
-	SDL_GPUGraphicsPipeline *plant_pipeline;
-	SDL_GPUGraphicsPipeline *plant_alpha_pipeline;
-	SDL_GPUGraphicsPipeline *plant_shadow_pipeline;
+	gpu_pipeline_t *plant_pipeline;
+	gpu_pipeline_t *plant_alpha_pipeline;
+	gpu_pipeline_t *plant_shadow_pipeline;
 	// The plants' depth alone, cut out and not lit (plant_depth.frag; what
 	// their lighting costs, OBJECTS_SKIP_PLANT_LIGHT): [0] the bark's, [1]
 	// the cut out leaves'. NULL: not made
-	SDL_GPUGraphicsPipeline *plant_depth_pipelines[2];
+	gpu_pipeline_t *plant_depth_pipelines[2];
 	// The props' (triplanar or weathered materials, object_format.h:
 	// prop.vert, prop.frag); their shadows are the others'
-	SDL_GPUGraphicsPipeline *prop_pipeline;
-	SDL_GPUGraphicsPipeline *building_pipeline;  // the buildings' aged materials' (building.vert, building.frag); NULL: drawn as the others
-	SDL_GPUGraphicsPipeline *prop_shell_pipeline;   // the moss under water's shells (prop_shell.vert, prop_shell.frag; NULL: none)
+	gpu_pipeline_t *prop_pipeline;
+	gpu_pipeline_t *building_pipeline;  // the buildings' aged materials' (building.vert, building.frag); NULL: drawn as the others
+	gpu_pipeline_t *prop_shell_pipeline;   // the moss under water's shells (prop_shell.vert, prop_shell.frag; NULL: none)
 	// The year in the plants, as they are drawn (render.month, season.h):
 	// the month (1 .. 13), and the snow's months
 	float month;
@@ -999,7 +999,7 @@ int objects_instance_model(const objects_t *objects, const object_instance_t *in
 // plant or has no such material
 bool objects_bind_plant_material(const objects_t *objects, gpu_render_pass_t *pass, int type, bool cut_out, bool camera);
 // That material's picture (NULL: none)
-SDL_GPUTexture *objects_plant_material_texture(objects_t *objects, int type, bool cut_out);
+gpu_texture_t *objects_plant_material_texture(objects_t *objects, int type, bool cut_out);
 
 // Recomputes the drawn rotation of an object that is not free: its yaw,
 // tipped over by its flatten amount
@@ -1046,7 +1046,7 @@ void objects_update_thumbnails(objects_t *objects);
 // already pushed). variation_texture is the terrain's noise texture, used
 // for the cloud shadows.
 void objects_draw(objects_t *objects, gpu_render_pass_t *pass, const render_settings_t *settings, const shadow_map_t *shadow,
-	const shadow_map_t *near_shadow, SDL_GPUTexture *variation_texture, float time_seconds);
+	const shadow_map_t *near_shadow, gpu_texture_t *variation_texture, float time_seconds);
 
 // The same for the big water's mirror (water_mirror.h): what the mirrored
 // camera sees chosen (after objects_prepare, before the mirror's pass;
@@ -1057,7 +1057,7 @@ void objects_draw(objects_t *objects, gpu_render_pass_t *pass, const render_sett
 // there is anything to draw, and the draw calls made
 bool objects_prepare_mirror(objects_t *objects, const camera_t *mirrored, float detail, bool impostors_only);
 int objects_draw_mirror(objects_t *objects, gpu_render_pass_t *pass, const render_settings_t *settings, const shadow_map_t *shadow,
-	const shadow_map_t *near_shadow, SDL_GPUTexture *variation_texture, float time_seconds);
+	const shadow_map_t *near_shadow, gpu_texture_t *variation_texture, float time_seconds);
 
 // The same for a shadow map: prepared before shadow_map_begin, rendered
 // in its pass. Without a camera: the far map, every object that casts

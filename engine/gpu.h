@@ -415,6 +415,47 @@ void gpu_draw_indexed(gpu_render_pass_t *pass, uint32_t index_count, uint32_t in
 // from an offset in bytes: written by a compute pass, not read on the CPU
 void gpu_draw_indexed_indirect(gpu_render_pass_t *pass, gpu_buffer_t *arguments, uint32_t offset, uint32_t draw_count);
 
+// A compute pass, recorded where the frame's or the work's commands are
+// (gpu_commands). What it writes, storage textures (a level and a layer
+// each) and buffers, is said when it begins, in the shader's order of
+// them (READWRITE_SET); what it reads is given after its pipeline, each
+// kind from a first slot: textures with their samplers, storage textures
+// read as they are, buffers. Its block of numbers is pushed like a
+// draw's. No groups: a compute pass has resources of its own and there
+// are a few tens of them a frame, not thousands.
+// NULL from the begin: nothing to end, nothing recorded
+typedef SDL_GPUComputePipeline gpu_compute_pipeline_t;
+typedef SDL_GPUComputePass gpu_compute_pass_t;
+typedef SDL_GPUTextureSamplerBinding gpu_sampled_texture_t;
+
+typedef struct
+{
+	gpu_texture_t *texture;
+	uint32_t level;
+	uint32_t layer;
+} gpu_written_texture_t;
+
+#define GPU_COMPUTE_WRITTEN_MOST 8
+
+gpu_compute_pass_t *gpu_compute_begin(const gpu_written_texture_t *written_textures, uint32_t written_texture_count,
+	gpu_buffer_t *const *written_buffers, uint32_t written_buffer_count);
+void gpu_compute_pipeline(gpu_compute_pass_t *pass, gpu_compute_pipeline_t *pipeline);
+void gpu_compute_textures(gpu_compute_pass_t *pass, uint32_t first_slot, const gpu_sampled_texture_t *textures, uint32_t count);
+void gpu_compute_read_textures(gpu_compute_pass_t *pass, uint32_t first_slot, gpu_texture_t *const *textures, uint32_t count);
+void gpu_compute_read_buffers(gpu_compute_pass_t *pass, uint32_t first_slot, gpu_buffer_t *const *buffers, uint32_t count);
+void gpu_compute_push_block(uint32_t block, const void *data, uint32_t size);
+void gpu_compute_dispatch(gpu_compute_pass_t *pass, uint32_t groups_x, uint32_t groups_y, uint32_t groups_z);
+void gpu_compute_end(gpu_compute_pass_t *pass);
+void gpu_release_compute_pipeline(gpu_compute_pipeline_t *pipeline);
+
+// Bytes from a buffer into another, a level of a layer of a texture into
+// another's (the same format, the sizes in texels of that level), on the
+// GPU: recorded where the frame's or the work's commands are, not inside a
+// render or a compute pass. false: not recorded
+bool gpu_copy_buffer(gpu_buffer_t *source, uint32_t source_offset, gpu_buffer_t *destination, uint32_t destination_offset, uint32_t size);
+bool gpu_copy_texture(gpu_texture_t *source, uint32_t source_level, uint32_t source_layer, gpu_texture_t *destination,
+	uint32_t destination_level, uint32_t destination_layer, uint32_t width, uint32_t height);
+
 void gpu_release_shader(gpu_shader_t *shader);
 void gpu_release_pipeline(gpu_pipeline_t *pipeline);
 

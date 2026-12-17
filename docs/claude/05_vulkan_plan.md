@@ -350,10 +350,22 @@ is where things can look different.
   block is larger than 128 bytes): what goes in push constants and what
   in a uniform block is the Vulkan backend's to sort out, behind the same
   call or a second one. To settle before stage 1 starts.
-- Next: compute and copy passes in the layer (the objects' cull is the
-  reference), explicit passes with load and store (3.3), then the rules
-  in section 10 read once more against what the two moves needed, and
-  stage 1 can start.
+- Done (17 Dec 2026): compute passes (`gpu_compute_begin` with what is
+  written, then the pipeline, what is read by lists, the block, the
+  dispatch) and copies on the GPU (`gpu_copy_buffer`, `gpu_copy_texture`:
+  no pass of their own to hold), with `tests/gpu/compute_test.c`;
+  `objects.c` has no SDL_GPU call left (its cull, its update, its pools'
+  and impostor arrays' copies) and no SDL_GPU type but the vertex
+  layouts' descriptions. 615 calls left in 31 files.
+- What the first slow build taught (20 to 30% of the frame rate on Radu's
+  machine, gone with the fix): binds are what costs on the CPU. A move
+  must leave the number of SDL_GPU binds a draw as it was: a material's
+  color and its maps were bound apart, each when it changed, and stay so
+  (two maps over the one group). And nothing in the layer's bind may walk
+  more than the slots in use.
+- Next: explicit render passes with load and store (3.3), readbacks, then
+  the rules in section 10 read once more against what the two moves
+  needed, and stage 1 can start.
 
 ## 9. Ray tracing's first use
 

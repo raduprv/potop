@@ -1,0 +1,23 @@
+#version 450
+#extension GL_GOOGLE_include_directive : require
+#include "common.glsl"
+// Each word of the output: the input's word times the block's factor, plus
+// the red of a texture's texel (0..255)
+layout(local_size_x = 64) in;
+layout(set = READONLY_SET, binding = 0) uniform sampler2D added_texture;
+layout(std430, set = READONLY_SET, binding = 1) readonly buffer input_buffer { uint inputs[]; };
+layout(std430, set = READWRITE_SET, binding = 0) buffer output_buffer { uint outputs[]; };
+layout(std140, set = UNIFORM_SET, binding = 0) uniform compute_block
+{
+	ivec4 numbers; // x: how many words, y: the factor
+};
+void main()
+{
+	uint word = gl_GlobalInvocationID.x;
+
+	if (word >= uint(numbers.x))
+	{
+		return;
+	}
+	outputs[word] = inputs[word] * uint(numbers.y) + uint(texelFetch(added_texture, ivec2(0), 0).r * 255.0 + 0.5);
+}

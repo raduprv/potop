@@ -343,11 +343,11 @@ static const SDL_GPUVertexAttribute building_vertex_attributes[11] =
 // The buildings' pipeline (building.vert, building.frag: the props' shaders
 // with BUILDING); NULL if it cannot be made (their aged materials are drawn
 // as other objects then)
-static SDL_GPUGraphicsPipeline *create_building_pipeline(void)
+static gpu_pipeline_t *create_building_pipeline(void)
 {
-	SDL_GPUShader *vertex = gpu_load_shader("building.vert", 0, 0, 1);
-	SDL_GPUShader *fragment = gpu_load_shader("building.frag", OBJECT_FRAGMENT_SAMPLERS, LIGHTS_STORAGE_BUFFERS, 2);
-	SDL_GPUGraphicsPipeline *pipeline = NULL;
+	gpu_shader_t *vertex = gpu_load_shader("building.vert", 0, 0, 1);
+	gpu_shader_t *fragment = gpu_load_shader("building.frag", OBJECT_FRAGMENT_SAMPLERS, LIGHTS_STORAGE_BUFFERS, 2);
+	gpu_pipeline_t *pipeline = NULL;
 
 	if (vertex != NULL && fragment != NULL)
 	{
@@ -386,11 +386,11 @@ static SDL_GPUGraphicsPipeline *create_building_pipeline(void)
 // triangle over the scene (post.vert), blended over it, no depth test; its
 // fragment shader reads the hidden boxes and the pyramid (two storage
 // buffers)
-static SDL_GPUGraphicsPipeline *create_occlusion_debug_pipeline(void)
+static gpu_pipeline_t *create_occlusion_debug_pipeline(void)
 {
-	SDL_GPUShader *vertex = gpu_load_shader("post.vert", 0, 0, 0);
-	SDL_GPUShader *fragment = gpu_load_shader("occlusion_debug.frag", 0, 2, 1);
-	SDL_GPUGraphicsPipeline *pipeline = NULL;
+	gpu_shader_t *vertex = gpu_load_shader("post.vert", 0, 0, 0);
+	gpu_shader_t *fragment = gpu_load_shader("occlusion_debug.frag", 0, 2, 1);
+	gpu_pipeline_t *pipeline = NULL;
 
 	if (vertex != NULL && fragment != NULL)
 	{
@@ -417,11 +417,11 @@ static SDL_GPUGraphicsPipeline *create_occlusion_debug_pipeline(void)
 // The occlusion culling's boxes in the world (occlusion_boxes.vert,
 // occlusion_boxes.frag: the console's check_hiz): lines over the scene,
 // through whatever stands in front, the vertex shader reading the boxes
-static SDL_GPUGraphicsPipeline *create_occlusion_boxes_pipeline(void)
+static gpu_pipeline_t *create_occlusion_boxes_pipeline(void)
 {
-	SDL_GPUShader *vertex = gpu_load_shader("occlusion_boxes.vert", 0, 1, 2);
-	SDL_GPUShader *fragment = gpu_load_shader("occlusion_boxes.frag", 0, 0, 0);
-	SDL_GPUGraphicsPipeline *pipeline = NULL;
+	gpu_shader_t *vertex = gpu_load_shader("occlusion_boxes.vert", 0, 1, 2);
+	gpu_shader_t *fragment = gpu_load_shader("occlusion_boxes.frag", 0, 0, 0);
+	gpu_pipeline_t *pipeline = NULL;
 
 	if (vertex != NULL && fragment != NULL)
 	{
@@ -454,11 +454,11 @@ static SDL_GPUGraphicsPipeline *create_occlusion_boxes_pipeline(void)
 // if it cannot be made (the props are drawn as other objects then). Or
 // (shell) the moss's shells' (prop_shell.vert, prop_shell.frag: a block of
 // their own for the vertices)
-static SDL_GPUGraphicsPipeline *create_prop_pipeline(bool shell)
+static gpu_pipeline_t *create_prop_pipeline(bool shell)
 {
-	SDL_GPUShader *vertex = gpu_load_shader(shell ? "prop_shell.vert" : "prop.vert", 0, 0, shell ? 2 : 1);
-	SDL_GPUShader *fragment = gpu_load_shader(shell ? "prop_shell.frag" : "prop.frag", OBJECT_FRAGMENT_SAMPLERS, LIGHTS_STORAGE_BUFFERS, 2);
-	SDL_GPUGraphicsPipeline *pipeline = NULL;
+	gpu_shader_t *vertex = gpu_load_shader(shell ? "prop_shell.vert" : "prop.vert", 0, 0, shell ? 2 : 1);
+	gpu_shader_t *fragment = gpu_load_shader(shell ? "prop_shell.frag" : "prop.frag", OBJECT_FRAGMENT_SAMPLERS, LIGHTS_STORAGE_BUFFERS, 2);
+	gpu_pipeline_t *pipeline = NULL;
 
 	if (vertex != NULL && fragment != NULL)
 	{
@@ -498,10 +498,10 @@ static SDL_GPUGraphicsPipeline *create_prop_pipeline(bool shell)
 // if they cannot be made (the plants are not drawn then)
 static bool create_plant_pipelines(objects_t *objects)
 {
-	SDL_GPUShader *vertex = gpu_load_shader("plant.vert", 4, 0, 2);
-	SDL_GPUShader *fragment = gpu_load_shader("plant.frag", OBJECT_FRAGMENT_SAMPLERS, LIGHTS_STORAGE_BUFFERS, 2);
-	SDL_GPUShader *shadow_vertex = gpu_load_shader("plant_shadow.vert", 0, 0, 2);
-	SDL_GPUShader *shadow_fragment = gpu_load_shader("object_shadow.frag", 1, 0, 2);
+	gpu_shader_t *vertex = gpu_load_shader("plant.vert", 4, 0, 2);
+	gpu_shader_t *fragment = gpu_load_shader("plant.frag", OBJECT_FRAGMENT_SAMPLERS, LIGHTS_STORAGE_BUFFERS, 2);
+	gpu_shader_t *shadow_vertex = gpu_load_shader("plant_shadow.vert", 0, 0, 2);
+	gpu_shader_t *shadow_fragment = gpu_load_shader("object_shadow.frag", 1, 0, 2);
 	gpu_pipeline_info_t info;
 	bool ok = vertex != NULL && fragment != NULL && shadow_vertex != NULL && shadow_fragment != NULL;
 
@@ -536,7 +536,7 @@ static bool create_plant_pipelines(objects_t *objects)
 	// render_skip plant_light: what their lighting costs)
 	if (ok)
 	{
-		SDL_GPUShader *depth_fragment = gpu_load_shader("plant_depth.frag", OBJECT_FRAGMENT_SAMPLERS, LIGHTS_STORAGE_BUFFERS, 2);
+		gpu_shader_t *depth_fragment = gpu_load_shader("plant_depth.frag", OBJECT_FRAGMENT_SAMPLERS, LIGHTS_STORAGE_BUFFERS, 2);
 
 		for (int cut_out = 0; cut_out < 2 && depth_fragment != NULL; cut_out++)
 		{
@@ -561,7 +561,7 @@ static bool create_plant_pipelines(objects_t *objects)
 		}
 	}
 
-	SDL_GPUShader *shaders[4] = { vertex, fragment, shadow_vertex, shadow_fragment };
+	gpu_shader_t *shaders[4] = { vertex, fragment, shadow_vertex, shadow_fragment };
 
 	for (int i = 0; i < 4; i++)
 	{
@@ -579,10 +579,10 @@ static bool create_plant_pipelines(objects_t *objects)
 
 static bool create_pipelines(objects_t *objects)
 {
-	SDL_GPUShader *vertex = gpu_load_shader("object.vert", 0, 0, 2);
-	SDL_GPUShader *fragment = gpu_load_shader("object.frag", OBJECT_FRAGMENT_SAMPLERS, LIGHTS_STORAGE_BUFFERS, 2);
-	SDL_GPUShader *shadow_vertex = gpu_load_shader("object_shadow.vert", 0, 0, 1);
-	SDL_GPUShader *shadow_fragment = gpu_load_shader("object_shadow.frag", 1, 0, 2);
+	gpu_shader_t *vertex = gpu_load_shader("object.vert", 0, 0, 2);
+	gpu_shader_t *fragment = gpu_load_shader("object.frag", OBJECT_FRAGMENT_SAMPLERS, LIGHTS_STORAGE_BUFFERS, 2);
+	gpu_shader_t *shadow_vertex = gpu_load_shader("object_shadow.vert", 0, 0, 1);
+	gpu_shader_t *shadow_fragment = gpu_load_shader("object_shadow.frag", 1, 0, 2);
 	gpu_pipeline_info_t info;
 	bool ok = vertex != NULL && fragment != NULL && shadow_vertex != NULL && shadow_fragment != NULL;
 
@@ -639,8 +639,8 @@ static bool create_pipelines(objects_t *objects)
 			{ 4, 0, SDL_GPU_VERTEXELEMENTFORMAT_FLOAT2, sizeof(float) * 13 },
 		};
 		static const uint16_t square[6] = { 0, 1, 2, 2, 1, 3 };
-		SDL_GPUShader *impostor_vertex = gpu_load_shader("impostor.vert", 4, 0, 2);
-		SDL_GPUShader *impostor_fragment = gpu_load_shader("impostor.frag", IMPOSTOR_FRAGMENT_SAMPLERS, LIGHTS_STORAGE_BUFFERS, 2);
+		gpu_shader_t *impostor_vertex = gpu_load_shader("impostor.vert", 4, 0, 2);
+		gpu_shader_t *impostor_fragment = gpu_load_shader("impostor.frag", IMPOSTOR_FRAGMENT_SAMPLERS, LIGHTS_STORAGE_BUFFERS, 2);
 
 		if (impostor_vertex != NULL && impostor_fragment != NULL)
 		{
@@ -661,8 +661,8 @@ static bool create_pipelines(objects_t *objects)
 		// Their shadows in the far shadow map: the same instances, the
 		// depth alone
 		{
-			SDL_GPUShader *shadow_vertex = gpu_load_shader("impostor_shadow.vert", 0, 0, 1);
-			SDL_GPUShader *shadow_fragment = gpu_load_shader("impostor_shadow.frag", 2, 0, 0);
+			gpu_shader_t *shadow_vertex = gpu_load_shader("impostor_shadow.vert", 0, 0, 1);
+			gpu_shader_t *shadow_fragment = gpu_load_shader("impostor_shadow.frag", 2, 0, 0);
 
 			if (shadow_vertex != NULL && shadow_fragment != NULL)
 			{
@@ -851,7 +851,7 @@ static void release_tables(objects_t *objects)
 // which are never in them, came since)
 static void release_tables_keeping(objects_t *objects, bool keep_pool)
 {
-	SDL_GPUBuffer **buffers[] = { &objects->type_buffer, &objects->model_buffer, &objects->draw_buffer, &objects->pool_vertex_buffer,
+	gpu_buffer_t **buffers[] = { &objects->type_buffer, &objects->model_buffer, &objects->draw_buffer, &objects->pool_vertex_buffer,
 		&objects->pool_index_buffer, &objects->pool_tangent_buffer, &objects->pool_weathering_buffer };
 	size_t kept = keep_pool && objects->pool_vertex_buffer != NULL && objects->pool_kept_bases != NULL ? 4 : 0;
 
@@ -866,7 +866,7 @@ static void release_tables_keeping(objects_t *objects, bool keep_pool)
 	}
 	for (int p = 0; p < OBJECTS_PASSES; p++)
 	{
-		SDL_GPUBuffer **pass_buffers[] = { &objects->count_buffers[p], &objects->argument_storage[p], &objects->argument_buffers[p] };
+		gpu_buffer_t **pass_buffers[] = { &objects->count_buffers[p], &objects->argument_storage[p], &objects->argument_buffers[p] };
 
 		for (size_t k = 0; k < SDL_arraysize(pass_buffers); k++)
 		{
@@ -895,9 +895,9 @@ static void release_tables_keeping(objects_t *objects, bool keep_pool)
 	objects->tables_serial++;
 }
 
-static void swap_material_texture(object_material_t *material, SDL_GPUTexture *old_texture, SDL_GPUTexture *new_texture)
+static void swap_material_texture(object_material_t *material, gpu_texture_t *old_texture, gpu_texture_t *new_texture)
 {
-	SDL_GPUTexture **slots[4] = { &material->texture, &material->normal_texture, &material->orm_texture, &material->emissive_texture };
+	gpu_texture_t **slots[4] = { &material->texture, &material->normal_texture, &material->orm_texture, &material->emissive_texture };
 
 	for (int i = 0; i < 4; i++)
 	{
@@ -936,12 +936,10 @@ static bool wants_impostor(const objects_t *objects, int model)
 // (none drawn then)
 static bool build_impostor_arrays(objects_t *objects)
 {
-	SDL_GPUTexture *arrays[2][2] = { { NULL, NULL }, { NULL, NULL } };
+	gpu_texture_t *arrays[2][2] = { { NULL, NULL }, { NULL, NULL } };
 	int counts[2] = { 0, 0 };
 	int sizes[2][2] = { { IMPOSTOR_ATLAS_PIXELS, IMPOSTOR_ATLAS_PIXELS },
 		{ IMPOSTOR_PLANT_AZIMUTHS * IMPOSTOR_PLANT_CELL_PIXELS, IMPOSTOR_PLANT_ELEVATIONS * IMPOSTOR_PLANT_CELL_PIXELS } };
-	SDL_GPUCommandBuffer *command_buffer;
-	SDL_GPUCopyPass *copy;
 	bool ok = true;
 
 	for (int m = 0; m < objects->impostor_capacity; m++)
@@ -966,16 +964,6 @@ static bool build_impostor_arrays(objects_t *objects)
 	// (the newly made's atlases and their mipmaps are still on their way up)
 	gpu_flush_uploads();
 	gpu_submit_work(NULL);
-	command_buffer = ok ? SDL_AcquireGPUCommandBuffer(gpu.device) : NULL;
-	copy = command_buffer != NULL ? SDL_BeginGPUCopyPass(command_buffer) : NULL;
-	if (copy == NULL)
-	{
-		if (command_buffer != NULL)
-		{
-			SDL_CancelGPUCommandBuffer(command_buffer);
-		}
-		ok = false;
-	}
 	counts[0] = 0;
 	counts[1] = 0;
 	for (int m = 0; m < objects->impostor_capacity && ok; m++)
@@ -991,33 +979,19 @@ static bool build_impostor_arrays(objects_t *objects)
 		for (int k = 0; k < 2; k++)
 		{
 			// (a newly made's: its blocks sent up below, none copied)
-			SDL_GPUTexture *from = impostor->albedo_blocks != NULL ? NULL : objects->impostor_arrays[kind][k];
+			gpu_texture_t *from = impostor->albedo_blocks != NULL ? NULL : objects->impostor_arrays[kind][k];
 			int copied_levels = SDL_min(levels, IMPOSTOR_ATLAS_LEVELS);
 
-			for (int level = 0; level < copied_levels && from != NULL; level++)
+			for (int level = 0; level < copied_levels && from != NULL && ok; level++)
 			{
-				SDL_GPUTextureLocation source;
-				SDL_GPUTextureLocation destination;
-
-				SDL_zero(source);
-				source.texture = from;
-				source.mip_level = (uint32_t)level;
-				source.layer = impostor->albedo_blocks != NULL ? 0u : (uint32_t)impostor->layer;
-				SDL_zero(destination);
-				destination.texture = arrays[kind][k];
-				destination.mip_level = (uint32_t)level;
-				destination.layer = (uint32_t)counts[kind];
-				SDL_CopyGPUTextureToTexture(copy, &source, &destination, SDL_max((uint32_t)sizes[kind][0] >> level, 1u),
-					SDL_max((uint32_t)sizes[kind][1] >> level, 1u), 1, false);
+				ok = gpu_copy_texture(from, (uint32_t)level, (uint32_t)impostor->layer, arrays[kind][k], (uint32_t)level, (uint32_t)counts[kind],
+					SDL_max((uint32_t)sizes[kind][0] >> level, 1u), SDL_max((uint32_t)sizes[kind][1] >> level, 1u));
 			}
 		}
 		impostor->layer = counts[kind]++;
 	}
-	if (ok)
-	{
-		SDL_EndGPUCopyPass(copy);
-		ok = SDL_SubmitGPUCommandBuffer(command_buffer);
-	}
+	// (the copies sent before the old arrays are let go below)
+	gpu_submit_work(NULL);
 	// The newly made's atlases: their blocks up into their layers
 	for (int m = 0; m < objects->impostor_capacity && ok; m++)
 	{
@@ -1086,7 +1060,7 @@ static bool model_textures_whole(objects_t *objects, int m)
 	for (int k = 0; k < model->material_count; k++)
 	{
 		const object_material_t *material = &model->materials[k];
-		SDL_GPUTexture *textures[4] = { material->texture, material->normal_texture, material->orm_texture, material->emissive_texture };
+		gpu_texture_t *textures[4] = { material->texture, material->normal_texture, material->orm_texture, material->emissive_texture };
 
 		for (int t = 0; t < 4; t++)
 		{
@@ -1133,8 +1107,8 @@ static void want_model_whole(objects_t *objects, int m, uint8_t reason, bool wan
 void objects_stream_textures(objects_t *objects)
 {
 	double seconds = (double)SDL_GetTicksNS() * 1e-9;
-	SDL_GPUTexture *old_texture = NULL;
-	SDL_GPUTexture *new_texture = NULL;
+	gpu_texture_t *old_texture = NULL;
+	gpu_texture_t *new_texture = NULL;
 
 	if (gpu.device == NULL || gpu.command_buffer != NULL || objects->model_count <= 0)
 	{
@@ -1324,13 +1298,13 @@ void objects_update_thumbnails(objects_t *objects)
 	}
 	if (objects->thumbnail_capacity < objects->model_count)
 	{
-		SDL_GPUTexture **grown = SDL_realloc(objects->thumbnails, sizeof(SDL_GPUTexture *) * (size_t)objects->model_count);
+		gpu_texture_t **grown = SDL_realloc(objects->thumbnails, sizeof(gpu_texture_t *) * (size_t)objects->model_count);
 
 		if (grown == NULL)
 		{
 			return;
 		}
-		SDL_memset(grown + objects->thumbnail_capacity, 0, sizeof(SDL_GPUTexture *) * (size_t)(objects->model_count - objects->thumbnail_capacity));
+		SDL_memset(grown + objects->thumbnail_capacity, 0, sizeof(gpu_texture_t *) * (size_t)(objects->model_count - objects->thumbnail_capacity));
 		objects->thumbnails = grown;
 		objects->thumbnail_capacity = objects->model_count;
 	}
@@ -1422,8 +1396,8 @@ int objects_procedural_type(objects_t *objects, const char *key, const float *ve
 
 bool objects_reload_changed(objects_t *objects)
 {
-	SDL_GPUTexture *old_textures[16];
-	SDL_GPUTexture *new_textures[16];
+	gpu_texture_t *old_textures[16];
+	gpu_texture_t *new_textures[16];
 	int swapped = object_texture_cache_reload_changed(&objects->textures, old_textures, new_textures, (int)SDL_arraysize(old_textures));
 	bool models_changed = false;
 
@@ -1473,7 +1447,7 @@ bool objects_reload_changed(objects_t *objects)
 			for (int k = 0; k < model->material_count; k++)
 			{
 				object_material_t *material = &model->materials[k];
-				SDL_GPUTexture *textures[4] = { material->texture, material->normal_texture, material->orm_texture, material->emissive_texture };
+				gpu_texture_t *textures[4] = { material->texture, material->normal_texture, material->orm_texture, material->emissive_texture };
 
 				for (int t = 0; t < 4; t++)
 				{
@@ -1615,7 +1589,7 @@ void objects_destroy(objects_t *objects)
 	}
 	if (gpu.device != NULL)
 	{
-		SDL_GPUBuffer *buffers[] = { objects->record_buffer, objects->slot_cell_buffer, objects->type_buffer, objects->model_buffer,
+		gpu_buffer_t *buffers[] = { objects->record_buffer, objects->slot_cell_buffer, objects->type_buffer, objects->model_buffer,
 			objects->draw_buffer, objects->update_buffer, objects->pool_vertex_buffer, objects->pool_index_buffer, objects->pool_tangent_buffer,
 			objects->pool_weathering_buffer, objects->order_buffer };
 
@@ -1628,7 +1602,7 @@ void objects_destroy(objects_t *objects)
 		}
 		for (int i = 0; i < OBJECTS_PASSES; i++)
 		{
-			SDL_GPUBuffer *pass_buffers[] = { objects->cell_visible_buffers[i], objects->count_buffers[i], objects->instance_buffers[i],
+			gpu_buffer_t *pass_buffers[] = { objects->cell_visible_buffers[i], objects->count_buffers[i], objects->instance_buffers[i],
 				objects->argument_storage[i], objects->argument_buffers[i], objects->decision_buffers[i] };
 
 			for (size_t k = 0; k < SDL_arraysize(pass_buffers); k++)
@@ -1641,15 +1615,15 @@ void objects_destroy(objects_t *objects)
 		}
 		if (objects->cull_subgroups_pipeline != NULL)
 		{
-			SDL_ReleaseGPUComputePipeline(gpu.device, objects->cull_subgroups_pipeline);
+			gpu_release_compute_pipeline(objects->cull_subgroups_pipeline);
 		}
 		if (objects->cull_pipeline != NULL)
 		{
-			SDL_ReleaseGPUComputePipeline(gpu.device, objects->cull_pipeline);
+			gpu_release_compute_pipeline(objects->cull_pipeline);
 		}
 		if (objects->update_pipeline != NULL)
 		{
-			SDL_ReleaseGPUComputePipeline(gpu.device, objects->update_pipeline);
+			gpu_release_compute_pipeline(objects->update_pipeline);
 		}
 		if (objects->occlusion_debug_buffer != NULL)
 		{
@@ -1698,7 +1672,7 @@ void objects_destroy(objects_t *objects)
 		gpu_release_pipeline(objects->shadow_pipeline);
 	}
 	{
-		SDL_GPUGraphicsPipeline *plant_pipelines[5] = { objects->plant_pipeline, objects->plant_alpha_pipeline, objects->plant_shadow_pipeline,
+		gpu_pipeline_t *plant_pipelines[5] = { objects->plant_pipeline, objects->plant_alpha_pipeline, objects->plant_shadow_pipeline,
 			objects->plant_depth_pipelines[0], objects->plant_depth_pipelines[1] };
 
 		for (int i = 0; i < 5; i++)
@@ -3772,7 +3746,7 @@ static float distance_to_box_squared(vec3_t point, vec3_t box_minimum, vec3_t bo
 	return dx * dx + dy * dy + dz * dz;
 }
 
-static SDL_GPUBuffer *grow_buffer(SDL_GPUBuffer *buffer, SDL_GPUBufferUsageFlags usage, uint32_t *capacity_bytes, uint32_t needed_bytes)
+static gpu_buffer_t *grow_buffer(gpu_buffer_t *buffer, SDL_GPUBufferUsageFlags usage, uint32_t *capacity_bytes, uint32_t needed_bytes)
 {
 	uint32_t capacity;
 
@@ -3828,8 +3802,6 @@ static bool build_pool(objects_t *objects, uint32_t *bases)
 	uint64_t vertex_total = 0;
 	uint64_t index_total = 0;
 	uint64_t building_vertex_total = 0;
-	SDL_GPUCommandBuffer *command_buffer;
-	SDL_GPUCopyPass *copy;
 
 	// (the buildings' models first: their tangents and weathering then make
 	// buffers of their own as long as their part, the same vertex numbers)
@@ -3883,13 +3855,7 @@ static bool build_pool(objects_t *objects, uint32_t *bases)
 	}
 	// (the models' own uploads first: they may still be waiting)
 	gpu_flush_uploads();
-	command_buffer = gpu_commands();
-	if (command_buffer == NULL)
-	{
-		return false;
-	}
-	copy = SDL_BeginGPUCopyPass(command_buffer);
-	if (copy == NULL)
+	if (gpu_commands() == NULL)
 	{
 		return false;
 	}
@@ -3898,8 +3864,8 @@ static bool build_pool(objects_t *objects, uint32_t *bases)
 		const object_model_t *model = &objects->models[m];
 		// (what each buffer of it takes: the vertices, the indices; a
 		// building's tangents and weathering)
-		SDL_GPUBuffer *sources[4] = { model->vertex_buffer, model->index_buffer, model->tangent_buffer, model->weathering_buffer };
-		SDL_GPUBuffer *targets[4] = { objects->pool_vertex_buffer, objects->pool_index_buffer, objects->pool_tangent_buffer, objects->pool_weathering_buffer };
+		gpu_buffer_t *sources[4] = { model->vertex_buffer, model->index_buffer, model->tangent_buffer, model->weathering_buffer };
+		gpu_buffer_t *targets[4] = { objects->pool_vertex_buffer, objects->pool_index_buffer, objects->pool_tangent_buffer, objects->pool_weathering_buffer };
 		uint32_t strides[4] = { (uint32_t)OBJECT_MODEL_VERTEX_BYTES, (uint32_t)sizeof(uint32_t), (uint32_t)sizeof(float) * 4, (uint32_t)sizeof(float) * 4 };
 		uint32_t firsts[4] = { bases[2 * m + 1], bases[2 * m], bases[2 * m + 1], bases[2 * m + 1] };
 		uint32_t counts[4] = { model->vertex_total, model->index_total, model->vertex_total, model->vertex_total };
@@ -3910,13 +3876,9 @@ static bool build_pool(objects_t *objects, uint32_t *bases)
 		}
 		for (int k = 0; k < (model_pooled_building(model) && objects->pool_weathering_buffer != NULL ? 4 : 2); k++)
 		{
-			SDL_GPUBufferLocation source = { sources[k], 0 };
-			SDL_GPUBufferLocation destination = { targets[k], strides[k] * firsts[k] };
-
-			SDL_CopyGPUBufferToBuffer(copy, &source, &destination, strides[k] * counts[k], false);
+			gpu_copy_buffer(sources[k], 0, targets[k], strides[k] * firsts[k], strides[k] * counts[k]);
 		}
 	}
-	SDL_EndGPUCopyPass(copy);
 	SDL_Log("Objects: the shared buffers: %.1f MB of vertices (%.1f MB of the buildings' with their tangents and weathering), %.1f MB of indices",
 		(double)((size_t)OBJECT_MODEL_VERTEX_BYTES * vertex_total) / 1048576.0, (double)(64 * building_vertex_total) / 1048576.0,
 		(double)(sizeof(uint32_t) * index_total) / 1048576.0);
@@ -3932,8 +3894,6 @@ static bool append_to_pool(objects_t *objects, uint32_t *bases, int first_model)
 {
 	uint32_t vertices_used = objects->pool_building_vertices_used;
 	uint32_t indices_used = objects->pool_indices_used;
-	SDL_GPUCommandBuffer *command_buffer;
-	SDL_GPUCopyPass *copy;
 	bool any = false;
 
 	if (objects->pool_tangent_buffer == NULL || objects->pool_weathering_buffer == NULL)
@@ -3967,17 +3927,15 @@ static bool append_to_pool(objects_t *objects, uint32_t *bases, int first_model)
 	}
 	// (the models' own uploads first: they may still be waiting)
 	gpu_flush_uploads();
-	command_buffer = gpu_commands();
-	copy = command_buffer != NULL ? SDL_BeginGPUCopyPass(command_buffer) : NULL;
-	if (copy == NULL)
+	if (gpu_commands() == NULL)
 	{
 		return false;
 	}
 	for (int m = first_model; m < objects->model_count; m++)
 	{
 		const object_model_t *model = &objects->models[m];
-		SDL_GPUBuffer *sources[4] = { model->vertex_buffer, model->index_buffer, model->tangent_buffer, model->weathering_buffer };
-		SDL_GPUBuffer *targets[4] = { objects->pool_vertex_buffer, objects->pool_index_buffer, objects->pool_tangent_buffer, objects->pool_weathering_buffer };
+		gpu_buffer_t *sources[4] = { model->vertex_buffer, model->index_buffer, model->tangent_buffer, model->weathering_buffer };
+		gpu_buffer_t *targets[4] = { objects->pool_vertex_buffer, objects->pool_index_buffer, objects->pool_tangent_buffer, objects->pool_weathering_buffer };
 		uint32_t strides[4] = { (uint32_t)OBJECT_MODEL_VERTEX_BYTES, (uint32_t)sizeof(uint32_t), (uint32_t)sizeof(float) * 4, (uint32_t)sizeof(float) * 4 };
 		uint32_t firsts[4] = { bases[2 * m + 1], bases[2 * m], bases[2 * m + 1], bases[2 * m + 1] };
 		uint32_t counts[4] = { model->vertex_total, model->index_total, model->vertex_total, model->vertex_total };
@@ -3988,13 +3946,9 @@ static bool append_to_pool(objects_t *objects, uint32_t *bases, int first_model)
 		}
 		for (int k = 0; k < 4; k++)
 		{
-			SDL_GPUBufferLocation source = { sources[k], 0 };
-			SDL_GPUBufferLocation destination = { targets[k], strides[k] * firsts[k] };
-
-			SDL_CopyGPUBufferToBuffer(copy, &source, &destination, strides[k] * counts[k], false);
+			gpu_copy_buffer(sources[k], 0, targets[k], strides[k] * firsts[k], strides[k] * counts[k]);
 		}
 	}
-	SDL_EndGPUCopyPass(copy);
 	objects->pool_building_vertices_used = vertices_used;
 	objects->pool_indices_used = indices_used;
 	return true;
@@ -4166,7 +4120,7 @@ static bool upload_tables(objects_t *objects)
 		}
 		if (!pooled)
 		{
-			SDL_GPUBuffer **buffers[] = { &objects->pool_vertex_buffer, &objects->pool_index_buffer, &objects->pool_tangent_buffer,
+			gpu_buffer_t **buffers[] = { &objects->pool_vertex_buffer, &objects->pool_index_buffer, &objects->pool_tangent_buffer,
 				&objects->pool_weathering_buffer };
 
 			for (size_t i = 0; i < SDL_arraysize(buffers); i++)
@@ -4579,46 +4533,39 @@ static void pack_slot(const objects_t *objects, int slot, uint32_t *out)
 	}
 }
 
-static void dispatch_cull(objects_t *objects, SDL_GPUCommandBuffer *command_buffer, pass_t pass, cull_uniforms_t *uniforms, int mode,
-	uint32_t groups)
+static void dispatch_cull(objects_t *objects, pass_t pass, cull_uniforms_t *uniforms, int mode, uint32_t groups)
 {
-	SDL_GPUStorageBufferReadWriteBinding read_write[5];
+	gpu_buffer_t *written[5] = { objects->count_buffers[pass], objects->instance_buffers[pass], objects->argument_storage[pass],
+		objects->decision_buffers[pass], objects->occlusion_debug_buffer };
 	// (SDL_GPU allows 8 read-only storage buffers a stage: the pass's ranges
 	// are in its visible cells' buffer, after the bits)
-	SDL_GPUBuffer *read_only[8] = { objects->record_buffer, objects->slot_cell_buffer, objects->type_buffer, objects->model_buffer,
+	gpu_buffer_t *read_only[8] = { objects->record_buffer, objects->slot_cell_buffer, objects->type_buffer, objects->model_buffer,
 		objects->draw_buffer, objects->cell_visible_buffers[pass], hiz_buffer(objects->occlusion), objects->order_buffer };
-	SDL_GPUComputePass *compute;
+	gpu_compute_pass_t *compute = gpu_compute_begin(NULL, 0, written, 5);
 
-	SDL_zeroa(read_write);
-	read_write[0].buffer = objects->count_buffers[pass];
-	read_write[1].buffer = objects->instance_buffers[pass];
-	read_write[2].buffer = objects->argument_storage[pass];
-	read_write[3].buffer = objects->decision_buffers[pass];
-	read_write[4].buffer = objects->occlusion_debug_buffer;
-	compute = SDL_BeginGPUComputePass(command_buffer, NULL, 0, read_write, 5);
 	if (compute == NULL)
 	{
 		return;
 	}
-	SDL_BindGPUComputePipeline(compute, objects->use_subgroups && objects->cull_subgroups_pipeline != NULL ? objects->cull_subgroups_pipeline
+	gpu_compute_pipeline(compute, objects->use_subgroups && objects->cull_subgroups_pipeline != NULL ? objects->cull_subgroups_pipeline
 		: objects->cull_pipeline);
 	{
 		// (the ground's heights and the water on it: for what lies wholly
 		// under the water; without either, something never read)
 		bool given = objects->ground_height_texture != NULL && objects->ground_water_texture != NULL;
-		SDL_GPUTextureSamplerBinding ground[2] =
+		gpu_sampled_texture_t ground[2] =
 		{
 			{ given ? objects->ground_height_texture : objects->no_water_texture, gpu.nearest_clamp },
 			{ given ? objects->ground_water_texture : objects->no_water_texture, gpu.nearest_clamp },
 		};
 
-		SDL_BindGPUComputeSamplers(compute, 0, ground, 2);
+		gpu_compute_textures(compute, 0, ground, 2);
 	}
-	SDL_BindGPUComputeStorageBuffers(compute, 0, read_only, 8);
+	gpu_compute_read_buffers(compute, 0, read_only, 8);
 	uniforms->mode = mode;
-	SDL_PushGPUComputeUniformData(command_buffer, 0, uniforms, sizeof(*uniforms));
-	SDL_DispatchGPUCompute(compute, SDL_clamp(groups, 1u, (uint32_t)MAXIMUM_GROUPS), 1, 1);
-	SDL_EndGPUComputePass(compute);
+	gpu_compute_push_block(0, uniforms, sizeof(*uniforms));
+	gpu_compute_dispatch(compute, SDL_clamp(groups, 1u, (uint32_t)MAXIMUM_GROUPS), 1, 1);
+	gpu_compute_end(compute);
 }
 
 // The slots of the objects that changed go up (in batches), and the
@@ -4804,9 +4751,8 @@ static bool flush_slots(objects_t *objects)
 	for (int first = 0; first < objects->dirty_count; first += UPDATE_BATCH)
 	{
 		int count = SDL_min(UPDATE_BATCH, objects->dirty_count - first);
-		SDL_GPUCommandBuffer *command_buffer;
-		SDL_GPUStorageBufferReadWriteBinding read_write[2];
-		SDL_GPUComputePass *compute;
+		gpu_buffer_t *written[2] = { objects->record_buffer, objects->slot_cell_buffer };
+		gpu_compute_pass_t *compute;
 		int32_t uniforms[4] = { count, 0, 0, 0 };
 
 		for (int i = 0; i < count; i++)
@@ -4818,24 +4764,16 @@ static bool flush_slots(objects_t *objects)
 		}
 		gpu_upload_buffer(objects->update_buffer, 0, objects->update_staging, sizeof(uint32_t) * UPDATE_WORDS * (size_t)count);
 		gpu_flush_uploads();
-		command_buffer = gpu_commands();
-		if (command_buffer == NULL)
-		{
-			return false;
-		}
-		SDL_zeroa(read_write);
-		read_write[0].buffer = objects->record_buffer;
-		read_write[1].buffer = objects->slot_cell_buffer;
-		compute = SDL_BeginGPUComputePass(command_buffer, NULL, 0, read_write, 2);
+		compute = gpu_compute_begin(NULL, 0, written, 2);
 		if (compute == NULL)
 		{
 			return false;
 		}
-		SDL_BindGPUComputePipeline(compute, objects->update_pipeline);
-		SDL_BindGPUComputeStorageBuffers(compute, 0, &objects->update_buffer, 1);
-		SDL_PushGPUComputeUniformData(command_buffer, 0, uniforms, sizeof(uniforms));
-		SDL_DispatchGPUCompute(compute, (uint32_t)(count + 255) / 256, 1, 1);
-		SDL_EndGPUComputePass(compute);
+		gpu_compute_pipeline(compute, objects->update_pipeline);
+		gpu_compute_read_buffers(compute, 0, &objects->update_buffer, 1);
+		gpu_compute_push_block(0, uniforms, sizeof(uniforms));
+		gpu_compute_dispatch(compute, (uint32_t)(count + 255) / 256, 1, 1);
+		gpu_compute_end(compute);
 	}
 	objects->dirty_count = 0;
 	return true;
@@ -5568,7 +5506,6 @@ static void cull_pass(objects_t *objects, pass_t pass, const frustum_t *frustum,
 	uint32_t work_count = 0;
 	uint32_t range_count = 0;
 	uint32_t work_groups;
-	SDL_GPUCommandBuffer *command_buffer;
 
 	objects->prepared_pass = -1;
 	if (objects->cull_pipeline == NULL || gpu.device == NULL || objects->occlusion == NULL || hiz_buffer(objects->occlusion) == NULL)
@@ -5758,30 +5695,19 @@ static void cull_pass(objects_t *objects, pass_t pass, const frustum_t *frustum,
 		SDL_memcpy(uniforms.view_corners, objects->view_corners, sizeof(uniforms.view_corners));
 	}
 	gpu_flush_uploads();
-	command_buffer = gpu_commands();
-	if (command_buffer == NULL)
+	if (gpu_commands() == NULL)
 	{
 		return;
 	}
 	// One thread per object in the pass's ranges (not per slot: most are
 	// in cells nobody sees); more than the dispatch allows loop
 	work_groups = (work_count + 255u) / 256u;
-	dispatch_cull(objects, command_buffer, pass, &uniforms, CULL_CLEAR, ((uint32_t)objects->model_count + 255) / 256);
-	dispatch_cull(objects, command_buffer, pass, &uniforms, CULL_COUNT, work_groups);
-	dispatch_cull(objects, command_buffer, pass, &uniforms, CULL_OFFSETS, 1);
-	dispatch_cull(objects, command_buffer, pass, &uniforms, CULL_SCATTER, work_groups);
-	{
-		SDL_GPUCopyPass *copy = SDL_BeginGPUCopyPass(command_buffer);
-		SDL_GPUBufferLocation source = { objects->argument_storage[pass], 0 };
-		SDL_GPUBufferLocation destination = { objects->argument_buffers[pass], 0 };
-
-		if (copy != NULL)
-		{
-			SDL_CopyGPUBufferToBuffer(copy, &source, &destination,
-				(uint32_t)(sizeof(uint32_t) * DRAW_ARGUMENT_WORDS * (size_t)SDL_max(objects->draw_count, 1)), false);
-			SDL_EndGPUCopyPass(copy);
-		}
-	}
+	dispatch_cull(objects, pass, &uniforms, CULL_CLEAR, ((uint32_t)objects->model_count + 255) / 256);
+	dispatch_cull(objects, pass, &uniforms, CULL_COUNT, work_groups);
+	dispatch_cull(objects, pass, &uniforms, CULL_OFFSETS, 1);
+	dispatch_cull(objects, pass, &uniforms, CULL_SCATTER, work_groups);
+	gpu_copy_buffer(objects->argument_storage[pass], 0, objects->argument_buffers[pass], 0,
+		(uint32_t)(sizeof(uint32_t) * DRAW_ARGUMENT_WORDS * (size_t)SDL_max(objects->draw_count, 1)));
 	objects->prepared_pass = (int)pass;
 	if (pass == PASS_CAMERA)
 	{
@@ -6931,7 +6857,7 @@ static const object_material_t *plant_material(const objects_t *objects, int typ
 	return material;
 }
 
-SDL_GPUTexture *objects_plant_material_texture(objects_t *objects, int type, bool cut_out)
+gpu_texture_t *objects_plant_material_texture(objects_t *objects, int type, bool cut_out)
 {
 	int model_index;
 	const object_material_t *material = plant_material(objects, type, cut_out, &model_index);
@@ -6967,7 +6893,7 @@ bool objects_bind_plant_material(const objects_t *objects, gpu_render_pass_t *pa
 }
 
 void objects_draw(objects_t *objects, gpu_render_pass_t *pass, const render_settings_t *settings, const shadow_map_t *shadow,
-	const shadow_map_t *near_shadow, SDL_GPUTexture *variation_texture, float time_seconds)
+	const shadow_map_t *near_shadow, gpu_texture_t *variation_texture, float time_seconds)
 {
 	gpu_texture_t *cloud_shadows = clouds_shadow_texture();
 	gpu_group_t *scene;
@@ -7108,7 +7034,7 @@ bool objects_prepare_mirror(objects_t *objects, const camera_t *mirrored, float 
 }
 
 int objects_draw_mirror(objects_t *objects, gpu_render_pass_t *pass, const render_settings_t *settings, const shadow_map_t *shadow,
-	const shadow_map_t *near_shadow, SDL_GPUTexture *variation_texture, float time_seconds)
+	const shadow_map_t *near_shadow, gpu_texture_t *variation_texture, float time_seconds)
 {
 	int prepared = objects->prepared_pass;
 	int draw_calls = objects->draw_call_count;

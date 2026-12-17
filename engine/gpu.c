@@ -1826,6 +1826,120 @@ void gpu_draw_indexed_indirect(gpu_render_pass_t *pass, gpu_buffer_t *arguments,
 	SDL_DrawGPUIndexedPrimitivesIndirect(pass, arguments, offset, draw_count);
 }
 
+gpu_compute_pass_t *gpu_compute_begin(const gpu_written_texture_t *written_textures, uint32_t written_texture_count,
+	gpu_buffer_t *const *written_buffers, uint32_t written_buffer_count)
+{
+	SDL_GPUStorageTextureReadWriteBinding textures[GPU_COMPUTE_WRITTEN_MOST];
+	SDL_GPUStorageBufferReadWriteBinding buffers[GPU_COMPUTE_WRITTEN_MOST];
+	SDL_GPUCommandBuffer *commands = gpu_commands();
+
+	if (commands == NULL || written_texture_count > GPU_COMPUTE_WRITTEN_MOST || written_buffer_count > GPU_COMPUTE_WRITTEN_MOST)
+	{
+		SDL_assert(commands == NULL);
+		return NULL;
+	}
+	SDL_zeroa(textures);
+	SDL_zeroa(buffers);
+	for (uint32_t i = 0; i < written_texture_count; i++)
+	{
+		textures[i].texture = written_textures[i].texture;
+		textures[i].mip_level = written_textures[i].level;
+		textures[i].layer = written_textures[i].layer;
+	}
+	for (uint32_t i = 0; i < written_buffer_count; i++)
+	{
+		buffers[i].buffer = written_buffers[i];
+	}
+	return SDL_BeginGPUComputePass(commands, textures, written_texture_count, buffers, written_buffer_count);
+}
+
+void gpu_compute_pipeline(gpu_compute_pass_t *pass, gpu_compute_pipeline_t *pipeline)
+{
+	SDL_BindGPUComputePipeline(pass, pipeline);
+}
+
+void gpu_compute_textures(gpu_compute_pass_t *pass, uint32_t first_slot, const gpu_sampled_texture_t *textures, uint32_t count)
+{
+	SDL_BindGPUComputeSamplers(pass, first_slot, textures, count);
+}
+
+void gpu_compute_read_textures(gpu_compute_pass_t *pass, uint32_t first_slot, gpu_texture_t *const *textures, uint32_t count)
+{
+	SDL_BindGPUComputeStorageTextures(pass, first_slot, (SDL_GPUTexture *const *)textures, count);
+}
+
+void gpu_compute_read_buffers(gpu_compute_pass_t *pass, uint32_t first_slot, gpu_buffer_t *const *buffers, uint32_t count)
+{
+	SDL_BindGPUComputeStorageBuffers(pass, first_slot, (SDL_GPUBuffer *const *)buffers, count);
+}
+
+void gpu_compute_push_block(uint32_t block, const void *data, uint32_t size)
+{
+	SDL_PushGPUComputeUniformData(gpu_commands(), block, data, size);
+}
+
+void gpu_compute_dispatch(gpu_compute_pass_t *pass, uint32_t groups_x, uint32_t groups_y, uint32_t groups_z)
+{
+	SDL_DispatchGPUCompute(pass, groups_x, groups_y, groups_z);
+}
+
+void gpu_compute_end(gpu_compute_pass_t *pass)
+{
+	if (pass != NULL)
+	{
+		SDL_EndGPUComputePass(pass);
+	}
+}
+
+void gpu_release_compute_pipeline(gpu_compute_pipeline_t *pipeline)
+{
+	if (pipeline != NULL && gpu.device != NULL)
+	{
+		SDL_ReleaseGPUComputePipeline(gpu.device, pipeline);
+	}
+}
+
+bool gpu_copy_buffer(gpu_buffer_t *source, uint32_t source_offset, gpu_buffer_t *destination, uint32_t destination_offset, uint32_t size)
+{
+	SDL_GPUBufferLocation from = { source, source_offset };
+	SDL_GPUBufferLocation to = { destination, destination_offset };
+	SDL_GPUCommandBuffer *commands = gpu_commands();
+	SDL_GPUCopyPass *copy = commands != NULL && source != NULL && destination != NULL ? SDL_BeginGPUCopyPass(commands) : NULL;
+
+	if (copy == NULL)
+	{
+		return false;
+	}
+	SDL_CopyGPUBufferToBuffer(copy, &from, &to, size, false);
+	SDL_EndGPUCopyPass(copy);
+	return true;
+}
+
+bool gpu_copy_texture(gpu_texture_t *source, uint32_t source_level, uint32_t source_layer, gpu_texture_t *destination,
+	uint32_t destination_level, uint32_t destination_layer, uint32_t width, uint32_t height)
+{
+	SDL_GPUTextureLocation from;
+	SDL_GPUTextureLocation to;
+	SDL_GPUCommandBuffer *commands = gpu_commands();
+	SDL_GPUCopyPass *copy = commands != NULL && source != NULL && destination != NULL ? SDL_BeginGPUCopyPass(commands) : NULL;
+
+	if (copy == NULL)
+	{
+		return false;
+	}
+	SDL_zero(from);
+	from.texture = source;
+	from.mip_level = source_level;
+	from.layer = source_layer;
+	SDL_zero(to);
+	to.texture = destination;
+	to.mip_level = destination_level;
+	to.layer = destination_layer;
+	SDL_CopyGPUTextureToTexture(copy, &from, &to, width, height, 1, false);
+	SDL_EndGPUCopyPass(copy);
+	return true;
+}
+
 void gpu_release_shader(gpu_shader_t *shader)
 {
 	if (shader != NULL && gpu.device != NULL)
