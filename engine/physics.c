@@ -4777,6 +4777,8 @@ static void step_follow(physics_t *physics, objects_t *objects, terrain_t *terra
 			{
 				remember_moved(physics, slot);
 			}
+			float place_before[3] = { instance->x, instance->y, instance->z };
+
 			instance->x = move->transform.p.x;
 			instance->y = move->transform.p.y;
 			instance->z = move->transform.p.z;
@@ -4806,11 +4808,18 @@ static void step_follow(physics_t *physics, objects_t *objects, terrain_t *terra
 
 				if (dx * dx + dy * dy + dz * dz > moved_meters * moved_meters || SDL_fabsf(same) < turned_cosine)
 				{
+					// (where its shadow is now: where it was last asked
+					// for; never asked, or a body of before in its place,
+					// meters off: where it stood before this step)
+					if (dx * dx + dy * dy + dz * dz < 2.0f * 2.0f)
+					{
+						SDL_memcpy(place_before, body->shadow_pose, sizeof(place_before));
+					}
+					objects_note_body_moved(objects, body->instance, place_before);
 					body->shadow_pose[0] = instance->x;
 					body->shadow_pose[1] = instance->y;
 					body->shadow_pose[2] = instance->z;
 					SDL_memcpy(&body->shadow_pose[3], instance->rotation, sizeof(float) * 4);
-					objects_note_body_moved(objects, body->instance);
 				}
 			}
 			// (moving, or come to rest where it is now: the navigation

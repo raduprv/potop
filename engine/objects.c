@@ -9204,45 +9204,42 @@ void objects_note_moved(objects_t *objects, int k)
 	objects->marked_shadows = true;
 }
 
-void objects_note_body_moved(objects_t *objects, int k)
+void objects_note_body_moved(objects_t *objects, int k, const float place_before[3])
 {
 	const object_instance_t *instance;
 	const object_model_t *model;
 	int model_index;
 	vec3_t far_corner;
-	vec3_t center;
 	float reach;
 
-	objects->moving_shadows = true;
 	if (k < 0 || k >= objects->instance_count)
 	{
+		objects->moving_shadows = true;
 		return;
 	}
 	instance = &objects->instances[k];
 	model_index = objects_instance_model(objects, instance);
-	if (model_index < 0 || model_index >= objects->model_count)
+	if (model_index < 0 || model_index >= objects->model_count || objects->moved_box_count >= OBJECTS_MOVED_BOXES_MAX)
 	{
+		// (too many: the whole moving layer instead)
+		objects->moving_shadows = true;
 		return;
 	}
-	// (however it is turned: within its farthest corner's reach of where
-	// it stands, as objects_note_moved's)
+	// However it is turned: within its farthest corner's reach of where it
+	// stands (as objects_note_moved's); one box round where its shadow was
+	// and where it is now, so that the old one is cleared with the still
+	// layer copied back there
 	model = &objects->models[model_index];
 	far_corner = vec3_make(SDL_max(SDL_fabsf(model->bounds_minimum.x), SDL_fabsf(model->bounds_maximum.x)),
 		SDL_max(SDL_fabsf(model->bounds_minimum.y), SDL_fabsf(model->bounds_maximum.y)),
 		SDL_max(SDL_fabsf(model->bounds_minimum.z), SDL_fabsf(model->bounds_maximum.z)));
 	reach = SDL_sqrtf(vec3_dot(far_corner, far_corner)) * instance->scale + 0.05f;
-	center = vec3_make(instance->x, instance->y, instance->z);
-	if (!objects->moving_box_known)
-	{
-		objects->moving_box_minimum = vec3_make(center.x - reach, center.y - reach, center.z - reach);
-		objects->moving_box_maximum = vec3_make(center.x + reach, center.y + reach, center.z + reach);
-		objects->moving_box_known = true;
-		return;
-	}
-	objects->moving_box_minimum = vec3_make(SDL_min(objects->moving_box_minimum.x, center.x - reach),
-		SDL_min(objects->moving_box_minimum.y, center.y - reach), SDL_min(objects->moving_box_minimum.z, center.z - reach));
-	objects->moving_box_maximum = vec3_make(SDL_max(objects->moving_box_maximum.x, center.x + reach),
-		SDL_max(objects->moving_box_maximum.y, center.y + reach), SDL_max(objects->moving_box_maximum.z, center.z + reach));
+	objects->moved_boxes[2 * objects->moved_box_count] = vec3_make(SDL_min(instance->x, place_before[0]) - reach,
+		SDL_min(instance->y, place_before[1]) - reach, SDL_min(instance->z, place_before[2]) - reach);
+	objects->moved_boxes[2 * objects->moved_box_count + 1] = vec3_make(SDL_max(instance->x, place_before[0]) + reach,
+		SDL_max(instance->y, place_before[1]) + reach, SDL_max(instance->z, place_before[2]) + reach);
+	objects->moved_box_count++;
+	objects->marked_shadows = true;
 }
 
 void objects_moved_shadows_on_map(objects_t *objects, const shadow_map_t *shadow)
@@ -9260,13 +9257,6 @@ void objects_moved_shadows_on_map(objects_t *objects, const shadow_map_t *shadow
 	}
 	objects->moved_box_count = kept;
 	objects->marked_shadows = kept > 0;
-	// (set with no box, by who does not tell where: taken as on the map)
-	if (objects->moving_shadows && objects->moving_box_known
-		&& !shadow_map_box_on_map(shadow, objects->moving_box_minimum, objects->moving_box_maximum))
-	{
-		objects->moving_shadows = false;
-	}
-	objects->moving_box_known = false;
 }
 
 void objects_mark_moved_shadows(objects_t *objects, shadow_map_t *shadow)

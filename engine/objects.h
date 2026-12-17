@@ -697,12 +697,6 @@ typedef struct
 	// each, the least and the most corner), not the whole layer copied again
 	bool marked_shadows;
 	vec3_t moved_boxes[2 * OBJECTS_MOVED_BOXES_MAX];
-	// The box round every body the physics moved since the moving layer
-	// last asked (objects_note_body_moved; moving_shadows is set with it):
-	// off the near shadow map, the layer is not drawn again for them
-	bool moving_box_known;
-	vec3_t moving_box_minimum;
-	vec3_t moving_box_maximum;
 	int moved_box_count;
 	double spin_seconds;               // the clock the turning ones turn by (objects_update_spin)
 	bool any_spins;                    // some instance turns: its slot goes up every frame
@@ -1021,13 +1015,14 @@ void objects_note_moved(objects_t *objects, int k);
 void objects_note_replaced(objects_t *objects, int k);
 // The boxes kept marked on the near map (shadow_map_mark_moving), and let go
 void objects_mark_moved_shadows(objects_t *objects, shadow_map_t *shadow);
-// A body the physics moved (object k, at its new place): its shadow moves
-// in the near map's moving layer, if it is on that map
-void objects_note_body_moved(objects_t *objects, int k);
+// A body the physics moved (object k, at its new place; place_before:
+// where its shadow was last drawn): marked as objects_note_moved's are, a
+// box round both places, so that the moving layer is drawn again only
+// round it (the whole layer if they are too many)
+void objects_note_body_moved(objects_t *objects, int k, const float place_before[3]);
 // What moved, against the near shadow map, before its moving layer is
-// decided on: the marked objects' boxes that are off the map forgotten,
-// and moving_shadows taken back if every body the physics moved is off it
-// (marked_shadows, moving_shadows tell what is left)
+// decided on: the marked boxes that are off the map forgotten
+// (marked_shadows tells whether any is left)
 void objects_moved_shadows_on_map(objects_t *objects, const shadow_map_t *shadow);
 
 // Modules (module_format.h, object_modules.c). Placing a module's type

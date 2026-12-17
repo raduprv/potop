@@ -1376,7 +1376,7 @@ void console_run_command(console_t *console, potop_t *potop, const char *line, c
 			}
 			SDL_Log("  %-14s %6.3f (of the parts timed: not the whole frame)", "together", total);
 			// (why the near shadow map's moving layer was drawn: world.h)
-			SDL_Log("  near: moving was drawn in %d frames: %d for the still layer, %d for bodies the physics moved, %d for marked objects, "
+			SDL_Log("  near: moving was drawn in %d frames: %d for the still layer, %d whole for too much moving, %d for what moved (bodies, doors, spinning parts), "
 				"%d for actors, %d for breakable buildings' pieces", potop->world.moving_shadow_frames, potop->world.moving_shadow_why[0],
 				potop->world.moving_shadow_why[1], potop->world.moving_shadow_why[2], potop->world.moving_shadow_why[3],
 				potop->world.moving_shadow_why[4]);
