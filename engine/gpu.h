@@ -496,6 +496,34 @@ bool gpu_copy_buffer(gpu_buffer_t *source, uint32_t source_offset, gpu_buffer_t 
 bool gpu_copy_texture(gpu_texture_t *source, uint32_t source_level, uint32_t source_layer, gpu_texture_t *destination,
 	uint32_t destination_level, uint32_t destination_layer, uint32_t width, uint32_t height);
 
+// Reading back from the GPU: a block of memory the CPU can read, into
+// which copies of a texture's texels or a buffer's bytes are recorded
+// (where the frame's or the work's commands are, not inside a pass), each
+// at an offset in bytes. The bytes are there once those commands have run:
+// who reads either waits for the fence of the work it submitted
+// (gpu_submit_work) or reads some frames after the frame it recorded in
+// (the engine's readers count eight). Mapped before that, it holds what
+// it held before, or a part of each.
+typedef SDL_GPUTransferBuffer gpu_readback_t;
+typedef SDL_GPUFence gpu_fence_t;
+
+gpu_readback_t *gpu_readback_create(uint32_t size);
+void gpu_readback_release(gpu_readback_t *readback);
+// (a texture's: a rectangle of a level of a layer, rows from the top, in
+// the texture's own format)
+bool gpu_readback_texture(gpu_readback_t *readback, uint32_t offset, gpu_texture_t *texture, uint32_t level, uint32_t layer, uint32_t x,
+	uint32_t y, uint32_t width, uint32_t height);
+bool gpu_readback_buffer(gpu_readback_t *readback, uint32_t offset, gpu_buffer_t *buffer, uint32_t buffer_offset, uint32_t size);
+// Its bytes, until the unmap (NULL: could not be mapped; nothing to unmap)
+const void *gpu_readback_map(gpu_readback_t *readback);
+void gpu_readback_unmap(gpu_readback_t *readback);
+
+// The fence gpu_submit_work gave: whether that work has run, waiting until
+// it has, letting the fence go (always, once)
+bool gpu_fence_done(gpu_fence_t *fence);
+void gpu_fence_wait(gpu_fence_t *fence);
+void gpu_fence_release(gpu_fence_t *fence);
+
 void gpu_release_shader(gpu_shader_t *shader);
 void gpu_release_pipeline(gpu_pipeline_t *pipeline);
 

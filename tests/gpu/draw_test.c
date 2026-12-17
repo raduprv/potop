@@ -18,39 +18,19 @@ static gpu_texture_t *one_texel(uint8_t r, uint8_t g, uint8_t b)
 
 static void read_texels(gpu_texture_t *target, uint8_t left[4], uint8_t right[4])
 {
-	SDL_GPUTransferBufferCreateInfo transfer_info;
-	SDL_GPUTransferBuffer *transfer;
-	SDL_GPUTextureRegion region;
-	SDL_GPUTextureTransferInfo destination;
-	SDL_GPUCopyPass *copy;
-	SDL_GPUFence *fence = NULL;
+	gpu_readback_t *readback = gpu_readback_create(8 * 8 * 4);
+	gpu_fence_t *fence = NULL;
 	const uint8_t *mapped;
 
-	SDL_zero(transfer_info);
-	transfer_info.usage = SDL_GPU_TRANSFERBUFFERUSAGE_DOWNLOAD;
-	transfer_info.size = 8 * 8 * 4;
-	transfer = SDL_CreateGPUTransferBuffer(gpu.device, &transfer_info);
-	SDL_zero(region);
-	region.texture = target;
-	region.w = 8;
-	region.h = 8;
-	region.d = 1;
-	SDL_zero(destination);
-	destination.transfer_buffer = transfer;
-	copy = SDL_BeginGPUCopyPass(gpu_commands());
-	SDL_DownloadFromGPUTexture(copy, &region, &destination);
-	SDL_EndGPUCopyPass(copy);
+	gpu_readback_texture(readback, 0, target, 0, 0, 0, 0, 8, 8);
 	gpu_submit_work(&fence);
-	if (fence != NULL)
-	{
-		SDL_WaitForGPUFences(gpu.device, true, &fence, 1);
-		SDL_ReleaseGPUFence(gpu.device, fence);
-	}
-	mapped = SDL_MapGPUTransferBuffer(gpu.device, transfer, false);
+	gpu_fence_wait(fence);
+	gpu_fence_release(fence);
+	mapped = gpu_readback_map(readback);
 	SDL_memcpy(left, mapped + (4 * 8 + 1) * 4, 4);
 	SDL_memcpy(right, mapped + (4 * 8 + 6) * 4, 4);
-	SDL_UnmapGPUTransferBuffer(gpu.device, transfer);
-	SDL_ReleaseGPUTransferBuffer(gpu.device, transfer);
+	gpu_readback_unmap(readback);
+	gpu_readback_release(readback);
 }
 
 int main(void)

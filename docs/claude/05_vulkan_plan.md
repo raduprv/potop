@@ -363,9 +363,20 @@ is where things can look different.
   color and its maps were bound apart, each when it changed, and stay so
   (two maps over the one group). And nothing in the layer's bind may walk
   more than the slots in use.
-- Next: explicit render passes with load and store (3.3), readbacks, then
-  the rules in section 10 read once more against what the two moves
-  needed, and stage 1 can start.
+- Done (17 Dec 2026): render passes opened by the layer with every
+  target's load and store said (`gpu_pass_begin`, the viewport, the
+  scissor, multisampled targets), `render_target.c` moved (the scene's
+  pass, its pause and resume, the multisampled path); readbacks and
+  fences (`gpu_readback_*`, `gpu_fence_*`), the clouds' shadow map read
+  back through them. Radu saw the scene's pass right with and without
+  multisampling. The layer's tests use the layer for their passes and
+  readbacks.
+- The layer now has every kind of call the engine makes: groups, render
+  passes, draws, compute passes, copies, readbacks. What is left in the
+  other files is more of the same.
+- Left of stage 0: section 10's rules read once more against what the
+  moves needed; `group_test.c` still reads back with SDL_GPU itself (the
+  tests must run on the Vulkan backend unchanged).
 
 ## 9. Ray tracing's first use
 

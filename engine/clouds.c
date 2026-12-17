@@ -418,11 +418,7 @@ void clouds_destroy(clouds_t *clouds)
 			shadow_for_shading = NULL;
 		}
 		release_texture(&clouds->shadow_texture);
-		if (clouds->shadow_download != NULL)
-		{
-			frame_profile_count(FRAME_GPU_RELEASED, 1);
-			SDL_ReleaseGPUTransferBuffer(gpu.device, clouds->shadow_download);
-		}
+		gpu_readback_release(clouds->shadow_download);
 		if (clouds->shadow_pipeline != NULL)
 		{
 			SDL_ReleaseGPUComputePipeline(gpu.device, clouds->shadow_pipeline);
@@ -693,7 +689,7 @@ static void read_shadow(clouds_t *clouds)
 	{
 		clouds->shadow_read = SDL_malloc(sizeof(float) * SHADOW_READ_SIZE * SHADOW_READ_SIZE);
 	}
-	mapped = clouds->shadow_read != NULL ? SDL_MapGPUTransferBuffer(gpu.device, clouds->shadow_download, false) : NULL;
+	mapped = clouds->shadow_read != NULL ? gpu_readback_map(clouds->shadow_download) : NULL;
 	if (mapped == NULL)
 	{
 		return;
@@ -706,7 +702,7 @@ static void read_shadow(clouds_t *clouds)
 			clouds->shadow_read[row * SHADOW_READ_SIZE + column] = half_to_float(mapped[4 * ((row * 2) * SHADOW_MAP_SIZE + column * 2)]);
 		}
 	}
-	SDL_UnmapGPUTransferBuffer(gpu.device, clouds->shadow_download);
+	gpu_readback_unmap(clouds->shadow_download);
 	clouds->shadow_read_ready = true;
 }
 
@@ -714,42 +710,22 @@ static void read_shadow(clouds_t *clouds)
 // the pass that makes it), unless the one before is still on its way
 static void send_for_shadow(clouds_t *clouds)
 {
-	SDL_GPUCopyPass *copy;
-	SDL_GPUTextureRegion source;
-	SDL_GPUTextureTransferInfo destination;
-
 	if (clouds->shadow_download_pending)
 	{
 		return;
 	}
 	if (clouds->shadow_download == NULL)
 	{
-		SDL_GPUTransferBufferCreateInfo info;
-
-		SDL_zero(info);
-		info.usage = SDL_GPU_TRANSFERBUFFERUSAGE_DOWNLOAD;
-		info.size = SHADOW_MAP_SIZE * SHADOW_MAP_SIZE * 4 * sizeof(uint16_t);
-		clouds->shadow_download = SDL_CreateGPUTransferBuffer(gpu.device, &info);
-		frame_profile_count(FRAME_GPU_TRANSFERS_MADE, 1);
+		clouds->shadow_download = gpu_readback_create(SHADOW_MAP_SIZE * SHADOW_MAP_SIZE * 4 * sizeof(uint16_t));
 		if (clouds->shadow_download == NULL)
 		{
 			return;
 		}
 	}
-	copy = SDL_BeginGPUCopyPass(gpu.command_buffer);
-	if (copy == NULL)
+	if (!gpu_readback_texture(clouds->shadow_download, 0, clouds->shadow_texture, 0, 0, 0, 0, SHADOW_MAP_SIZE, SHADOW_MAP_SIZE))
 	{
 		return;
 	}
-	SDL_zero(source);
-	source.texture = clouds->shadow_texture;
-	source.w = SHADOW_MAP_SIZE;
-	source.h = SHADOW_MAP_SIZE;
-	source.d = 1;
-	SDL_zero(destination);
-	destination.transfer_buffer = clouds->shadow_download;
-	SDL_DownloadFromGPUTexture(copy, &source, &destination);
-	SDL_EndGPUCopyPass(copy);
 	clouds->shadow_download_pending = true;
 	clouds->shadow_download_frame = clouds->frame;
 }

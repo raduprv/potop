@@ -18,14 +18,8 @@ int main(void)
 	gpu_texture_t *added;
 	gpu_texture_t *added_copy;
 	gpu_sampled_texture_t sampled;
-	SDL_GPUTransferBufferCreateInfo transfer_info;
-	SDL_GPUTransferBuffer *transfer;
-	SDL_GPUBufferRegion region;
-	SDL_GPUTransferBufferLocation destination;
-	SDL_GPUTextureRegion texture_region;
-	SDL_GPUTextureTransferInfo texture_destination;
-	SDL_GPUCopyPass *copy;
-	SDL_GPUFence *fence = NULL;
+	gpu_readback_t *readback;
+	gpu_fence_t *fence = NULL;
 	uint32_t words[WORDS];
 	const uint32_t *mapped;
 	const uint8_t texel[4] = { 7, 0, 0, 255 };
@@ -75,35 +69,16 @@ int main(void)
 	// texture's texel into the other texture
 	failed |= !gpu_copy_buffer(output, sizeof(uint32_t) * 50, copied, 0, sizeof(uint32_t) * 50);
 	failed |= !gpu_copy_texture(added, 0, 0, added_copy, 0, 0, 1, 1);
-	// (read back with SDL_GPU itself: the layer's readbacks come later)
-	SDL_zero(transfer_info);
-	transfer_info.usage = SDL_GPU_TRANSFERBUFFERUSAGE_DOWNLOAD;
-	transfer_info.size = sizeof(words) + 4;
-	transfer = SDL_CreateGPUTransferBuffer(gpu.device, &transfer_info);
-	SDL_zero(region);
-	region.buffer = copied;
-	region.size = sizeof(words);
-	SDL_zero(destination);
-	destination.transfer_buffer = transfer;
-	SDL_zero(texture_region);
-	texture_region.texture = added_copy;
-	texture_region.w = 1;
-	texture_region.h = 1;
-	texture_region.d = 1;
-	SDL_zero(texture_destination);
-	texture_destination.transfer_buffer = transfer;
-	texture_destination.offset = sizeof(words);
-	copy = SDL_BeginGPUCopyPass(gpu_commands());
-	SDL_DownloadFromGPUBuffer(copy, &region, &destination);
-	SDL_DownloadFromGPUTexture(copy, &texture_region, &texture_destination);
-	SDL_EndGPUCopyPass(copy);
+	// Both read back into one block: the words, then the texel; a fence
+	// asked whether it is done only after the wait
+	readback = gpu_readback_create(sizeof(words) + 4);
+	failed |= !gpu_readback_buffer(readback, 0, copied, 0, sizeof(words));
+	failed |= !gpu_readback_texture(readback, sizeof(words), added_copy, 0, 0, 0, 0, 1, 1);
 	gpu_submit_work(&fence);
-	if (fence != NULL)
-	{
-		SDL_WaitForGPUFences(gpu.device, true, &fence, 1);
-		SDL_ReleaseGPUFence(gpu.device, fence);
-	}
-	mapped = SDL_MapGPUTransferBuffer(gpu.device, transfer, false);
+	gpu_fence_wait(fence);
+	failed |= !gpu_fence_done(fence);
+	gpu_fence_release(fence);
+	mapped = gpu_readback_map(readback);
 	for (uint32_t i = 0; i < WORDS; i++)
 	{
 		// (word 50 + i of the output, then what the buffer was: zero)
@@ -119,8 +94,8 @@ int main(void)
 	printf("copied words 0, 49, 50: %u %u %u (expected 157 304 0)\n", mapped[0], mapped[49], mapped[50]);
 	printf("copied texel's red: %u (expected 7)\n", ((const uint8_t *)mapped)[sizeof(words)]);
 	failed |= ((const uint8_t *)mapped)[sizeof(words)] != 7;
-	SDL_UnmapGPUTransferBuffer(gpu.device, transfer);
-	SDL_ReleaseGPUTransferBuffer(gpu.device, transfer);
+	gpu_readback_unmap(readback);
+	gpu_readback_release(readback);
 	gpu_release_compute_pipeline(pipeline);
 	gpu_release_buffer(input);
 	gpu_release_buffer(output);

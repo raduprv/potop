@@ -54,7 +54,7 @@ typedef struct
 	// The shadow map read back for the CPU (clouds_sun_through): sent for
 	// when it is made, read a few frames on (the frame's own command buffer
 	// gives no fence to wait by; it is long there by then)
-	SDL_GPUTransferBuffer *shadow_download;
+	gpu_readback_t *shadow_download;
 	float *shadow_read;                  // each texel: how much of the sun the clouds take away (as the texture's r)
 	bool shadow_read_ready;
 	bool shadow_download_pending;

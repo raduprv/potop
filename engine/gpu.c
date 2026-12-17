@@ -2028,6 +2028,111 @@ bool gpu_copy_texture(gpu_texture_t *source, uint32_t source_level, uint32_t sou
 	return true;
 }
 
+gpu_readback_t *gpu_readback_create(uint32_t size)
+{
+	SDL_GPUTransferBufferCreateInfo info;
+	SDL_GPUTransferBuffer *readback;
+
+	if (gpu.device == NULL || size == 0)
+	{
+		return NULL;
+	}
+	SDL_zero(info);
+	info.usage = SDL_GPU_TRANSFERBUFFERUSAGE_DOWNLOAD;
+	info.size = size;
+	readback = SDL_CreateGPUTransferBuffer(gpu.device, &info);
+	frame_profile_count(FRAME_GPU_TRANSFERS_MADE, 1);
+	return readback;
+}
+
+void gpu_readback_release(gpu_readback_t *readback)
+{
+	if (readback != NULL && gpu.device != NULL)
+	{
+		frame_profile_count(FRAME_GPU_RELEASED, 1);
+		SDL_ReleaseGPUTransferBuffer(gpu.device, readback);
+	}
+}
+
+bool gpu_readback_texture(gpu_readback_t *readback, uint32_t offset, gpu_texture_t *texture, uint32_t level, uint32_t layer, uint32_t x,
+	uint32_t y, uint32_t width, uint32_t height)
+{
+	SDL_GPUTextureRegion source;
+	SDL_GPUTextureTransferInfo destination;
+	SDL_GPUCommandBuffer *commands = gpu_commands();
+	SDL_GPUCopyPass *copy = commands != NULL && readback != NULL && texture != NULL ? SDL_BeginGPUCopyPass(commands) : NULL;
+
+	if (copy == NULL)
+	{
+		return false;
+	}
+	SDL_zero(source);
+	source.texture = texture;
+	source.mip_level = level;
+	source.layer = layer;
+	source.x = x;
+	source.y = y;
+	source.w = width;
+	source.h = height;
+	source.d = 1;
+	SDL_zero(destination);
+	destination.transfer_buffer = readback;
+	destination.offset = offset;
+	SDL_DownloadFromGPUTexture(copy, &source, &destination);
+	SDL_EndGPUCopyPass(copy);
+	return true;
+}
+
+bool gpu_readback_buffer(gpu_readback_t *readback, uint32_t offset, gpu_buffer_t *buffer, uint32_t buffer_offset, uint32_t size)
+{
+	SDL_GPUBufferRegion source = { buffer, buffer_offset, size };
+	SDL_GPUTransferBufferLocation destination = { readback, offset };
+	SDL_GPUCommandBuffer *commands = gpu_commands();
+	SDL_GPUCopyPass *copy = commands != NULL && readback != NULL && buffer != NULL ? SDL_BeginGPUCopyPass(commands) : NULL;
+
+	if (copy == NULL)
+	{
+		return false;
+	}
+	SDL_DownloadFromGPUBuffer(copy, &source, &destination);
+	SDL_EndGPUCopyPass(copy);
+	return true;
+}
+
+const void *gpu_readback_map(gpu_readback_t *readback)
+{
+	return readback != NULL && gpu.device != NULL ? SDL_MapGPUTransferBuffer(gpu.device, readback, false) : NULL;
+}
+
+void gpu_readback_unmap(gpu_readback_t *readback)
+{
+	if (readback != NULL && gpu.device != NULL)
+	{
+		SDL_UnmapGPUTransferBuffer(gpu.device, readback);
+	}
+}
+
+bool gpu_fence_done(gpu_fence_t *fence)
+{
+	return fence == NULL || gpu.device == NULL || SDL_QueryGPUFence(gpu.device, fence);
+}
+
+void gpu_fence_wait(gpu_fence_t *fence)
+{
+	if (fence != NULL && gpu.device != NULL)
+	{
+		SDL_WaitForGPUFences(gpu.device, true, &fence, 1);
+	}
+}
+
+void gpu_fence_release(gpu_fence_t *fence)
+{
+	if (fence != NULL && gpu.device != NULL)
+	{
+		SDL_ReleaseGPUFence(gpu.device, fence);
+	}
+}
+
 void gpu_release_shader(gpu_shader_t *shader)
 {
 	if (shader != NULL && gpu.device != NULL)
