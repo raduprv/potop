@@ -1374,7 +1374,7 @@ void console_run_command(console_t *console, potop_t *potop, const char *line, c
 				total += milliseconds;
 				SDL_Log("  %-13s %6.3f", gpu_timer_pass_name((gpu_pass_t)pass), milliseconds);
 			}
-			SDL_Log("  %-13s %6.3f (of the parts timed; the depth pyramid and the ambient occlusion are inside the water's, the grass's drawing inside the objects', and counted twice: not the whole frame)", "together", total);
+			SDL_Log("  %-13s %6.3f (of the parts timed; the depth pyramid and the ambient occlusion are inside the water's and counted twice: not the whole frame)", "together", total);
 			gpu_timer_reset(timer);
 		}
 	}

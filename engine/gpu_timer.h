@@ -33,7 +33,7 @@ typedef enum
 	GPU_PASS_HIZ,                  // the depth pyramid (inside the water's part of the frame: counted there too)
 	GPU_PASS_AMBIENT,              // the ambient occlusion (inside the water's part too: it is drawn there, water or none)
 	GPU_PASS_GRASS_SCATTER,        // the grass's blades placed (grass_scatter.comp; before the scene, in no other part)
-	GPU_PASS_GRASS_DRAW,           // the grass drawn (inside the objects' part: counted there too)
+	GPU_PASS_GRASS_DRAW,           // the grass drawn (between the objects and the actors: its time is taken out of the objects' part)
 	GPU_PASS_COUNT
 } gpu_pass_t;
 

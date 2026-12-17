@@ -38,6 +38,12 @@ void gpu_timer_begin_frame(gpu_timer_t *timer)
 		return;
 	}
 	// (the frame of some frames ago, whose commands have run by now)
+	// (the grass is drawn between the objects and the actors, inside the
+	// objects' marks: its time taken out of theirs, each told alone)
+	uint64_t grass_begun = nanoseconds[begin_slot(GPU_PASS_GRASS_DRAW)];
+	uint64_t grass_ended = nanoseconds[end_slot(GPU_PASS_GRASS_DRAW)];
+	double grass_milliseconds = grass_begun != 0 && grass_ended > grass_begun ? (double)(grass_ended - grass_begun) * 1e-6 : 0.0;
+
 	for (int pass = 0; pass < GPU_PASS_COUNT; pass++)
 	{
 		uint64_t begun = nanoseconds[begin_slot((gpu_pass_t)pass)];
@@ -47,6 +53,10 @@ void gpu_timer_begin_frame(gpu_timer_t *timer)
 		{
 			double milliseconds = (double)(ended - begun) * 1e-6;
 
+			if (pass == GPU_PASS_OBJECTS)
+			{
+				milliseconds = SDL_max(milliseconds - grass_milliseconds, 0.0);
+			}
 			timer->milliseconds_sum[pass] += milliseconds;
 			timer->recent_milliseconds_sum[pass] += milliseconds;
 		}
