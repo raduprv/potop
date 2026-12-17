@@ -94,7 +94,8 @@ int main(void)
 		return 0;
 	}
 	SDL_zero(info);
-	info.vertex_shader = gpu_load_shader("table_test.vert", 0, 0, 0);
+	// (its one storage buffer: the draws' order, common.glsl)
+	info.vertex_shader = gpu_load_shader("table_test.vert", 0, 1, 0);
 	info.fragment_shader = gpu_load_shader("table_test.frag", 0, 0, 0);
 	info.cull = SDL_GPU_CULLMODE_NONE;
 	info.no_depth = true;
@@ -195,6 +196,37 @@ int main(void)
 		printf("a released texture's slot no longer held, the others still: %s\n", held ? "yes" : "NO");
 		failed |= !held;
 		gpu_table_give_back(run, 4);
+	}
+	// A call whose draws are in an order of their own (as the culling puts
+	// the objects'): the call's first draw takes the second record, its
+	// second the first, by the order buffer bound for the vertex shader
+	{
+		const uint32_t order_words[4] = { 0, 0, FIRST_RECORD + 1, FIRST_RECORD };
+		uint32_t words[2 * RECORD_WORDS] = { 0 };
+		gpu_buffer_t *order = gpu_create_buffer(SDL_GPU_BUFFERUSAGE_GRAPHICS_STORAGE_READ, sizeof(order_words));
+		gpu_color_target_t color;
+		gpu_render_pass_t *pass;
+
+		words[0] = blue_slot;
+		words[RECORD_WORDS] = green_slot;
+		gpu_upload_buffer(records, sizeof(uint32_t) * RECORD_WORDS * FIRST_RECORD, words, sizeof(words));
+		gpu_upload_buffer(order, 0, order_words, sizeof(order_words));
+		gpu_flush_uploads();
+		SDL_zero(color);
+		color.texture = target;
+		color.load = SDL_GPU_LOADOP_CLEAR;
+		color.store = SDL_GPU_STOREOP_STORE;
+		pass = gpu_pass_begin(&color, 1, NULL);
+		gpu_pass_pipeline(pass, pipeline);
+		gpu_pass_storage_buffers(pass, GPU_STAGE_VERTEX, 0, &order, 1);
+		gpu_pass_draw_word(pass, 0x80000000u | 2u);
+		gpu_draw_indirect(pass, arguments, 0, 2);
+		gpu_pass_end(pass);
+		read_texels(target, left, right);
+		printf("by the order buffer, left:  %3d %3d %3d (expected   0 150   0)\n", left[0], left[1], left[2]);
+		printf("by the order buffer, right: %3d %3d %3d (expected   0   0 100)\n", right[0], right[1], right[2]);
+		failed |= left[0] != 0 || left[1] != 150 || left[2] != 0 || right[0] != 0 || right[1] != 0 || right[2] != 100;
+		gpu_release_buffer(order);
 	}
 	gpu_table_remove(again_slot);
 	gpu_table_remove(green_slot);

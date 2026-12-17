@@ -670,7 +670,8 @@ Steps, each one testable alone:
      vertices, tangents and plant data), which is where the memory
      goes: to be weighed first.
    - 3d: one call a pipeline, the draws put in order on the card.
-     *The call itself done* (`gpu_draw_indexed_indirect_count`,
+     *All of it written, not yet seen running in the game by anyone*
+     (the call: `gpu_draw_indexed_indirect_count`,
      `gpu_draws_counted`; tests/gpu/draw_test). The rest, as designed
      (agreed with Radu: the near-first order between models is kept,
      made on the card, not dropped):

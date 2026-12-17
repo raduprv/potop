@@ -68,11 +68,30 @@ layout(push_constant) uniform draw_word_block
 {
 	uint draw_word;
 };
+// (a call whose draws the card put in order, objects_cull.comp's
+// MODE_OFFSETS: the word's top bit set, the rest where the call's draws'
+// numbers start in the pass's order buffer, bound as the vertex stage's
+// first storage buffer: DRAW_ORDER_BINDING, the count of the shader's
+// samplers, 0 unless it says so before this file is included)
 #ifdef VERTEX_SHADER
+#ifndef DRAW_ORDER_BINDING
+#define DRAW_ORDER_BINDING 0
+#endif
+layout(std430, set = TEXTURE_SET, binding = DRAW_ORDER_BINDING) readonly buffer draw_order_buffer
+{
+	uint draw_order_words[];
+};
 layout(location = 15) flat out uint draw_number;
 void pass_draw_number()
 {
-	draw_number = draw_word + uint(gl_DrawIDARB);
+	if ((draw_word & 0x80000000u) != 0u)
+	{
+		draw_number = draw_order_words[(draw_word & 0x7FFFFFFFu) + uint(gl_DrawIDARB)];
+	}
+	else
+	{
+		draw_number = draw_word + uint(gl_DrawIDARB);
+	}
 }
 #endif
 #ifdef FRAGMENT_SHADER

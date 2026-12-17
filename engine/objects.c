@@ -269,7 +269,8 @@ static gpu_shader_t *load_material_shader(const char *name, uint32_t samplers, u
 		return gpu_load_shader(name, samplers, storage_buffers, uniform_buffers);
 	}
 	SDL_snprintf(table_name, sizeof(table_name), "%s.table", name);
-	return gpu_load_shader(table_name, samplers, storage_buffers, uniform_buffers);
+	// (a vertex shader's: the draws' order buffer besides, common.glsl)
+	return gpu_load_shader(table_name, samplers, storage_buffers + (SDL_strstr(name, ".vert") != NULL ? 1u : 0u), uniform_buffers);
 }
 
 // Loads the models of all types (and their damaged and destroyed looks),
@@ -763,7 +764,7 @@ static bool create_pipelines(objects_t *objects)
 	if (ok)
 	{
 		// (two samplers: the ground's heights and the water on it)
-		gpu_compute_layout_t cull_layout = { 2, 8, 5, 1, 256, 0, 0 };
+		gpu_compute_layout_t cull_layout = { 2, 8, 6, 1, 256, 0, 0 };
 		gpu_compute_layout_t update_layout = { 0, 1, 2, 1, 256, 0, 0 };
 
 		create_plant_pipelines(objects);
@@ -899,7 +900,7 @@ static void release_tables(objects_t *objects)
 // which are never in them, came since)
 static void release_tables_keeping(objects_t *objects, bool keep_pool)
 {
-	gpu_buffer_t **buffers[] = { &objects->type_buffer, &objects->model_buffer, &objects->draw_buffer, &objects->pool_vertex_buffer,
+	gpu_buffer_t **buffers[] = { &objects->nearest_buffer, &objects->type_buffer, &objects->model_buffer, &objects->draw_buffer, &objects->pool_vertex_buffer,
 		&objects->pool_index_buffer, &objects->pool_tangent_buffer, &objects->pool_weathering_buffer, &objects->plant_pool_vertex_buffer,
 		&objects->plant_pool_tangent_buffer, &objects->plant_pool_data_buffer, &objects->plant_pool_index_buffer };
 	// (the shared buffers, the plants' with them: the last eight)
@@ -1642,7 +1643,7 @@ void objects_destroy(objects_t *objects)
 		gpu_buffer_t *buffers[] = { objects->record_buffer, objects->slot_cell_buffer, objects->type_buffer, objects->model_buffer,
 			objects->draw_buffer, objects->update_buffer, objects->pool_vertex_buffer, objects->pool_index_buffer, objects->pool_tangent_buffer,
 			objects->pool_weathering_buffer, objects->plant_pool_vertex_buffer, objects->plant_pool_tangent_buffer, objects->plant_pool_data_buffer,
-			objects->plant_pool_index_buffer, objects->order_buffer };
+			objects->plant_pool_index_buffer, objects->order_buffer, objects->nearest_buffer };
 
 		for (size_t i = 0; i < SDL_arraysize(buffers); i++)
 		{
@@ -3771,10 +3772,11 @@ typedef struct
 	int32_t water[4];                  // where the cells' dry bits start in the cells' buffer (words), 1 if they are there
 	int32_t hiz_levels[HIZ_MAX_LEVELS][4]; // the pyramid's levels (hiz_level_table)
 	float view_corners[4][4];          // the camera's view's four corners on its far plane (the world's; w: 1 given: the camera's pass)
+	int32_t class_first[8];            // where each class's draws start among the ordered ones (the pass's kind's)
 	float under_water[4];              // x: what lies wholly under the water farther than this (m) is not drawn (0: all is); y: the map's cell (m); z: its cells a side; w: the mirror's plane's height (m)
 } cull_uniforms_t;
 
-SDL_COMPILE_TIME_ASSERT(cull_uniforms_size, sizeof(cull_uniforms_t) == 336 + 16 * HIZ_MAX_LEVELS + 64 + 16);
+SDL_COMPILE_TIME_ASSERT(cull_uniforms_size, sizeof(cull_uniforms_t) == 336 + 16 * HIZ_MAX_LEVELS + 64 + 32 + 16);
 
 // Levels of detail (objects_cull.comp): each model's objects counted per
 // level, its impostors after; a model's four vec4s in the model table
@@ -3798,6 +3800,29 @@ static const float lod_base_pixels[3] = { 300.0f, 120.0f, 50.0f };
 // buildings' calls, one a material; a draw of the shadows' one call)
 #define DRAW_BUILDING_BATCH 0x1000u
 #define DRAW_SHADOW_BATCH 0x2000u
+// A draw's class (objects.h, class_first; objects_cull.comp): the call it
+// is drawn in with the texture table, one a pipeline; for the camera in
+// bits 16 to 19 of its flags, for the shadow maps in bits 20 to 23. A
+// draw not of the shared buffers is in none, and drawn alone
+#define DRAW_CLASSES 8
+#define DRAW_IN_NO_CLASS 15u
+#define DRAW_CLASS_CAMERA_SHIFT 16
+#define DRAW_CLASS_SHADOW_SHIFT 20
+// (the top bit of a call's word: its draws' numbers are in the pass's
+// order buffer from the rest of the word on, common.glsl)
+#define DRAW_WORD_ORDERED 0x80000000u
+
+// The bytes of a pass's arguments: every draw's in the table's order, the
+// same again put in order by class, the classes' counts, and which draw is
+// at each ordered place (objects_cull.comp, MODE_OFFSETS)
+static uint32_t argument_bytes(int draw_count)
+{
+	size_t draws = (size_t)SDL_max(draw_count, 1);
+
+	return (uint32_t)(sizeof(uint32_t) * (2 * DRAW_ARGUMENT_WORDS * draws + DRAW_CLASSES + draws));
+}
+
+static void assign_draw_classes(objects_t *objects, uint32_t *draws);
 // How far apart the trees are in the autumn (plant.glsl)
 
 // Shortest distance from a point to a box, squared
@@ -4557,6 +4582,7 @@ static bool upload_tables(objects_t *objects)
 		}
 		objects->impostor_draw_count = objects->draw_count - objects->impostor_first_draw;
 		objects->draw_table_stamp++;
+		assign_draw_classes(objects, draws);
 		// (each draw's flags kept: draw_models binds the shared buffers or
 		// the model's own by them)
 		for (int d = 0; d < objects->draw_count; d++)
@@ -4590,6 +4616,14 @@ static bool upload_tables(objects_t *objects)
 			(uint32_t)(sizeof(uint32_t) * 4 * (size_t)SDL_max(draw_count, 1)));
 		ok = objects->type_buffer != NULL && objects->model_buffer != NULL && objects->draw_buffer != NULL;
 	}
+	if (ok)
+	{
+		// (each model's nearest instance: the culling's own, one pass's
+		// after another's)
+		objects->nearest_buffer = gpu_create_buffer(SDL_GPU_BUFFERUSAGE_COMPUTE_STORAGE_READ | SDL_GPU_BUFFERUSAGE_COMPUTE_STORAGE_WRITE,
+			(uint32_t)(sizeof(uint32_t) * (size_t)SDL_max(model_count, 1)));
+		ok = objects->nearest_buffer != NULL;
+	}
 	for (int p = 0; p < OBJECTS_PASSES && ok; p++)
 	{
 		// Per model at each level of detail, then per model's impostor:
@@ -4597,11 +4631,12 @@ static bool upload_tables(objects_t *objects)
 		objects->count_buffers[p] = gpu_create_buffer(SDL_GPU_BUFFERUSAGE_COMPUTE_STORAGE_READ | SDL_GPU_BUFFERUSAGE_COMPUTE_STORAGE_WRITE,
 			(uint32_t)(sizeof(uint32_t) * 3 * (LOD_LEVELS + 1) * (size_t)model_count));
 		objects->argument_storage[p] = gpu_create_buffer(SDL_GPU_BUFFERUSAGE_COMPUTE_STORAGE_READ | SDL_GPU_BUFFERUSAGE_COMPUTE_STORAGE_WRITE,
-			(uint32_t)(sizeof(uint32_t) * DRAW_ARGUMENT_WORDS * (size_t)SDL_max(draw_count, 1)));
+			argument_bytes(draw_count));
 		// Only the indirect draws read this one (see particles.h on why the
-		// arguments are written elsewhere and copied)
-		objects->argument_buffers[p] = gpu_create_buffer(SDL_GPU_BUFFERUSAGE_INDIRECT,
-			(uint32_t)(sizeof(uint32_t) * DRAW_ARGUMENT_WORDS * (size_t)SDL_max(draw_count, 1)));
+		// arguments are written elsewhere and copied), and with the texture
+		// table the vertex shaders, the draws' order in it
+		objects->argument_buffers[p] = gpu_create_buffer(
+			SDL_GPU_BUFFERUSAGE_INDIRECT | (gpu_table_available() ? SDL_GPU_BUFFERUSAGE_GRAPHICS_STORAGE_READ : 0), argument_bytes(draw_count));
 		ok = objects->count_buffers[p] != NULL && objects->argument_storage[p] != NULL && objects->argument_buffers[p] != NULL;
 	}
 	if (ok)
@@ -4717,13 +4752,13 @@ static void pack_slot(const objects_t *objects, int slot, uint32_t *out)
 
 static void dispatch_cull(objects_t *objects, pass_t pass, cull_uniforms_t *uniforms, int mode, uint32_t groups)
 {
-	gpu_buffer_t *written[5] = { objects->count_buffers[pass], objects->instance_buffers[pass], objects->argument_storage[pass],
-		objects->decision_buffers[pass], objects->occlusion_debug_buffer };
+	gpu_buffer_t *written[6] = { objects->count_buffers[pass], objects->instance_buffers[pass], objects->argument_storage[pass],
+		objects->decision_buffers[pass], objects->occlusion_debug_buffer, objects->nearest_buffer };
 	// (SDL_GPU allows 8 read-only storage buffers a stage: the pass's ranges
 	// are in its visible cells' buffer, after the bits)
 	gpu_buffer_t *read_only[8] = { objects->record_buffer, objects->slot_cell_buffer, objects->type_buffer, objects->model_buffer,
 		objects->draw_buffer, objects->cell_visible_buffers[pass], hiz_buffer(objects->occlusion), objects->order_buffer };
-	gpu_compute_pass_t *compute = gpu_compute_begin(NULL, 0, written, 5);
+	gpu_compute_pass_t *compute = gpu_compute_begin(NULL, 0, written, 6);
 
 	if (compute == NULL)
 	{
@@ -5831,6 +5866,10 @@ static void cull_pass(objects_t *objects, pass_t pass, const frustum_t *frustum,
 	uniforms.water[2] = pass == PASS_FAR_SHADOW && objects->far_shadow_no_plants ? 1 : 0;
 	uniforms.model_count = objects->model_count;
 	uniforms.draw_count = objects->draw_count;
+	for (int c = 0; c < DRAW_CLASSES; c++)
+	{
+		uniforms.class_first[c] = objects->class_first[pass_kind(pass) == PASS_CAMERA ? 0 : 1][c];
+	}
 	uniforms.capacity = (int32_t)objects->instance_capacity_per_pass[pass];
 	uniforms.highlight_slot = objects->highlight_valid && objects->highlight_generation == objects->generation
 		&& objects->highlight_instance >= 0 && objects->highlight_instance < objects->instance_count && pass == PASS_CAMERA
@@ -5943,8 +5982,7 @@ static void cull_pass(objects_t *objects, pass_t pass, const frustum_t *frustum,
 	}
 	dispatch_cull(objects, pass, &uniforms, CULL_OFFSETS, 1);
 	dispatch_cull(objects, pass, &uniforms, CULL_SCATTER, work_groups);
-	gpu_copy_buffer(objects->argument_storage[pass], 0, objects->argument_buffers[pass], 0,
-		(uint32_t)(sizeof(uint32_t) * DRAW_ARGUMENT_WORDS * (size_t)SDL_max(objects->draw_count, 1)));
+	gpu_copy_buffer(objects->argument_storage[pass], 0, objects->argument_buffers[pass], 0, argument_bytes(objects->draw_count));
 	if (pass == PASS_CAMERA)
 	{
 		gpu_timer_mark_end(GPU_PASS_CULL_ORDER);
@@ -6703,6 +6741,74 @@ static bool bind_material(const objects_t *objects, gpu_render_pass_t *pass, int
 	return gpu_group_bind_mapped(pass, material_group(objects, objects->draw_models[draw], objects->draw_materials[draw], sampler), map);
 }
 
+// The class of the camera's draws of a kind (which draw_models call draws
+// them), and of a shadow map's
+static uint32_t camera_class(bool alpha_tested, bool plants, draw_kind_t kind)
+{
+	if (plants)
+	{
+		return alpha_tested ? 6u : 3u;
+	}
+	if (!alpha_tested)
+	{
+		return kind == DRAW_BUILDINGS ? 0u : (kind == DRAW_OTHERS ? 1u : (kind == DRAW_PROPS ? 2u : DRAW_IN_NO_CLASS));
+	}
+	return kind == DRAW_OTHERS ? 4u : (kind == DRAW_CUT_OUT_ONE_SIDED ? 5u : DRAW_IN_NO_CLASS);
+}
+
+static uint32_t shadow_class(bool alpha_tested, bool plants)
+{
+	return (alpha_tested ? 1u : 0u) | (plants ? 2u : 0u);
+}
+
+// Every draw's classes into its flags (the table's fourth words, before
+// they go up), and where each class's draws start among the ordered ones:
+// a draw whose arguments are of the shared buffers for the camera has the
+// camera's class of its kind, one of them in the shadows the shadows'
+static void assign_draw_classes(objects_t *objects, uint32_t *draws)
+{
+	SDL_zeroa(objects->class_first);
+	SDL_zeroa(objects->class_most);
+	for (int d = 0; d < objects->draw_count; d++)
+	{
+		uint32_t camera = DRAW_IN_NO_CLASS;
+		uint32_t shadow = DRAW_IN_NO_CLASS;
+
+		if (objects->draw_materials[d] >= 0)
+		{
+			const object_model_t *model = &objects->models[objects->draw_models[d]];
+			const object_material_t *material = &model->materials[objects->draw_materials[d]];
+			bool plants = model->plant_buffer != NULL;
+
+			if ((draws[4 * d + 3] & DRAW_POOLED_CAMERA) != 0u)
+			{
+				camera = camera_class(material->alpha_tested, plants, plants ? DRAW_PLANTS : camera_draw_kind(objects, model, material));
+			}
+			if ((draws[4 * d + 3] & DRAW_POOLED) != 0u)
+			{
+				shadow = shadow_class(material->alpha_tested, plants);
+			}
+		}
+		draws[4 * d + 3] = (draws[4 * d + 3] & 0xFFFFu) | (camera << DRAW_CLASS_CAMERA_SHIFT) | (shadow << DRAW_CLASS_SHADOW_SHIFT);
+		if (camera < DRAW_CLASSES)
+		{
+			objects->class_most[0][camera]++;
+		}
+		if (shadow < DRAW_CLASSES)
+		{
+			objects->class_most[1][shadow]++;
+		}
+	}
+	for (int k = 0; k < 2; k++)
+	{
+		for (int c = 1; c < DRAW_CLASSES; c++)
+		{
+			objects->class_first[k][c] = objects->class_first[k][c - 1] + objects->class_most[k][c - 1];
+		}
+	}
+	objects->classes_ready = true;
+}
+
 // Whether a draw's arguments, in the pass prepared, are of the shared
 // buffers (objects.h; the culling writes them so by the draw's flags): it
 // is then drawn with those bound, not its model's own
@@ -6757,12 +6863,48 @@ static int draw_models(const objects_t *objects, gpu_render_pass_t *pass, bool a
 			gpu_push_block(GPU_STAGE_FRAGMENT, GPU_BLOCK_DRAW, &material_uniforms, sizeof(material_uniforms));
 		}
 	}
+	// With the texture table, every draw of the call's class in one call
+	// (objects.h, class_first): the culling put those that have instances
+	// together, the camera's nearest models first, and counted them. Not
+	// while the draws are made a part a frame or told to the log: those go
+	// one by one, below
+	bool classed = table && objects->classes_ready && objects->draw_flags != NULL && !draw_window.on && !draw_window.tell
+		&& objects->argument_buffers[objects->prepared_pass] != NULL;
+	int class_shift = camera_drawn(objects->prepared_pass) ? DRAW_CLASS_CAMERA_SHIFT : DRAW_CLASS_SHADOW_SHIFT;
+
+	if (classed)
+	{
+		int of = camera_drawn(objects->prepared_pass) ? 0 : 1;
+		uint32_t drawn_class = of == 0 ? camera_class(alpha_pass, plants, kind) : shadow_class(alpha_pass, plants);
+		gpu_buffer_t *arguments = objects->argument_buffers[objects->prepared_pass];
+		gpu_buffer_t *vertex_buffers[4] =
+		{
+			plants ? objects->plant_pool_vertex_buffer : objects->pool_vertex_buffer, objects->instance_buffers[objects->prepared_pass],
+			plants ? objects->plant_pool_tangent_buffer : objects->pool_tangent_buffer,
+			plants ? objects->plant_pool_data_buffer : objects->pool_weathering_buffer,
+		};
+		gpu_buffer_t *index_buffer = plants ? objects->plant_pool_index_buffer : objects->pool_index_buffer;
+
+		if (drawn_class < DRAW_CLASSES && objects->class_most[of][drawn_class] > 0 && vertex_buffers[0] != NULL && index_buffer != NULL)
+		{
+			uint32_t first = (uint32_t)objects->class_first[of][drawn_class];
+			uint32_t draws = (uint32_t)SDL_max(objects->draw_count, 1);
+
+			gpu_pass_vertex_buffers(pass, 0, vertex_buffers, plants || buildings ? 4 : (camera_drawn(objects->prepared_pass) ? 3 : 2));
+			gpu_pass_index_buffer(pass, index_buffer, SDL_GPU_INDEXELEMENTSIZE_32BIT);
+			gpu_pass_storage_buffers(pass, GPU_STAGE_VERTEX, 0, &arguments, 1);
+			gpu_pass_draw_word(pass, DRAW_WORD_ORDERED | (2u * DRAW_ARGUMENT_WORDS * draws + DRAW_CLASSES + first));
+			gpu_draw_indexed_indirect_count(pass, arguments, (uint32_t)sizeof(uint32_t) * DRAW_ARGUMENT_WORDS * (draws + first), arguments,
+				(uint32_t)sizeof(uint32_t) * (2u * DRAW_ARGUMENT_WORDS * draws + drawn_class), (uint32_t)objects->class_most[of][drawn_class]);
+			draw_calls++;
+		}
+	}
 	// The shadows: every opaque material of every pooled model in one call,
 	// from the shared buffers (objects.h; the ones whose objects are out of
 	// the map's view have no instances: nothing drawn of them)
 	int first_draw = 0;
 
-	if (objects->prepared_pass > PASS_CAMERA && !camera_drawn(objects->prepared_pass) && !plants && !alpha_pass
+	if (!classed && objects->prepared_pass > PASS_CAMERA && !camera_drawn(objects->prepared_pass) && !plants && !alpha_pass
 		&& objects->shadow_batch_count > 0 && objects->pool_vertex_buffer != NULL && objects->pool_index_buffer != NULL)
 	{
 		// (those of the batches the window wants: one run of them)
@@ -6809,7 +6951,7 @@ static int draw_models(const objects_t *objects, gpu_render_pass_t *pass, bool a
 	// The camera's buildings: each material (its textures, its look) of
 	// every pooled building in one call, from the shared buffers (objects.h;
 	// a model's own look comes with its instances)
-	if (camera_drawn(objects->prepared_pass) && buildings && !alpha_pass && objects->building_batch_count > 0 && objects->pool_vertex_buffer != NULL
+	if (!classed && camera_drawn(objects->prepared_pass) && buildings && !alpha_pass && objects->building_batch_count > 0 && objects->pool_vertex_buffer != NULL
 		&& objects->pool_index_buffer != NULL && objects->pool_tangent_buffer != NULL && objects->pool_weathering_buffer != NULL)
 	{
 		gpu_buffer_t *vertex_buffers[4] =
@@ -6864,6 +7006,11 @@ static int draw_models(const objects_t *objects, gpu_render_pass_t *pass, bool a
 		int d = ordered ? objects->draw_order[n] : n;
 
 		if (d < first_draw || (classes != NULL && classes[d] != wanted_class))
+		{
+			continue;
+		}
+		// (drawn above, in its class's one call)
+		if (classed && ((objects->draw_flags[d] >> class_shift) & 15u) < DRAW_CLASSES)
 		{
 			continue;
 		}

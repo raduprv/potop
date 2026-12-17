@@ -79,6 +79,20 @@ layout(local_size_x = 256) in;
 #define DRAW_POOLED 0x200u            // drawn from the shared buffers in the shadows (objects.c)
 #define DRAW_POOLED_CAMERA 0x400u     // ...and by the camera (a building's)
 #define DRAW_NO_SHADOW 0x800u         // casting no shadow (a window's glass): no instances in the shadow passes
+// A draw's class (objects.c, draw classes): the call it is drawn in, one a
+// pipeline; for the camera in bits 16 to 19 of its fourth word, for the
+// shadow maps in bits 20 to 23 (DRAW_CLASS_NONE: in none, drawn alone).
+// MODE_OFFSETS puts the draws that have instances together by class, the
+// camera's nearest models first, by ORDER_STEPS steps of ORDER_STEP_METERS:
+// after the arguments in the table's order (draw_count of them), the same
+// in that order (each class's from class_first on, counted from there);
+// then how many each class got (DRAW_CLASSES words: the counted calls'
+// counts); then which draw is at each place (draw_count words: the vertex
+// shaders', common.glsl's draw_order_words)
+#define DRAW_CLASSES 8u
+#define DRAW_CLASS_NONE 15u
+#define ORDER_STEPS 32u
+#define ORDER_STEP_METERS 8.0
 
 
 // A slot: x, y (origin), z, size; the rotation (four signed 16 bit
@@ -143,6 +157,10 @@ layout(std430, set = READWRITE_SET, binding = 4) buffer occlusion_buffer
 	uint occlusion_unused[3];
 	vec4 occlusion_records[];
 };
+// Per model: how far its nearest instance drawn is from the eye (the
+// float's bits, which order as it does; all ones: none), the camera's
+// passes: MODE_COUNT's, for MODE_OFFSETS to order the draws by
+layout(std430, set = READWRITE_SET, binding = 5) buffer nearest_buffer { uint nearest[]; };
 
 layout(std140, set = UNIFORM_SET, binding = 0) uniform cull_block
 {
@@ -173,6 +191,7 @@ layout(std140, set = UNIFORM_SET, binding = 0) uniform cull_block
 	ivec4 water;                   // x: where the cells' dry bits start in cell_words, y: 1 if they are there (the camera's pass); z: 1 the far map leaves out the plants
 	ivec4 hiz_levels[16];          // the pyramid's levels (hiz_level_table): where each starts in hiz_depths, its width, its height
 	vec4 view_corners[4];          // the camera's view's four corners on its far plane (the world's; w: 1 they are given: the camera's pass)
+	ivec4 class_first[2];          // where each class's draws start among the ordered ones (DRAW_CLASSES of them, the pass's kind's)
 	vec4 under_water;              // x: an object wholly under the water farther than this from the eye (m) is not drawn (the camera's pass; 0: all are); y: the map's cell (m); z: its cells a side; w: the mirror's plane's height (m; the mirror's pass: what lies wholly under it is not drawn)
 };
 
@@ -734,6 +753,8 @@ uint slot_of_work(uint item)
 }
 
 shared uint offset_sums[256];
+// (MODE_OFFSETS: the draws by class and step, DRAW_CLASSES * ORDER_STEPS)
+shared uint order_bins[256];
 
 // counts[index] += 1 for each thread, its old value back. With subgroups
 // (Vulkan 1.1, gpu.h), the threads adding to the same count gathered: per
@@ -783,6 +804,10 @@ void main()
 		{
 			counts[3u * m] = 0u;
 		}
+		for (uint m = gl_GlobalInvocationID.x; m < uint(model_count); m += stride)
+		{
+			nearest[m] = 0xFFFFFFFFu;
+		}
 	}
 	else if (mode == MODE_COUNT)
 	{
@@ -803,6 +828,15 @@ void main()
 			if (visible(slot, model, fade, impostor, level))
 			{
 				count_add(3u * (impostor ? LOD_LEVELS * uint(model_count) + model : level * uint(model_count) + model));
+				// (the camera's: its model's nearest so far, for the draws'
+				// order; an impostor's draw is in no class)
+				if (pass_kind == PASS_CAMERA && !impostor)
+				{
+					vec3 place = vec3(uintBitsToFloat(records[slot * RECORD_WORDS]), uintBitsToFloat(records[slot * RECORD_WORDS + 1u]),
+						uintBitsToFloat(records[slot * RECORD_WORDS + 2u]));
+
+					atomicMin(nearest[model], floatBitsToUint(distance(place, eye.xyz)));
+				}
 				decisions[2u * slot] = fade + (impostor ? IMPOSTOR : 0.0);
 				decisions[2u * slot + 1u] = float(level);
 			}
@@ -884,6 +918,77 @@ void main()
 
 				arguments[word + 2u] = draw.z + floatBitsToUint(pool.x);
 				arguments[word + 3u] = floatBitsToUint(pool.y);
+			}
+		}
+		// The draws that have instances together by class, nearest models
+		// first (see DRAW_CLASSES): how many of each class at each step of
+		// distance, then where each such run starts, then each draw into
+		// the next place of its run
+		uint ordered = uint(draw_count) * DRAW_ARGUMENT_WORDS;
+		uint class_counts = 2u * ordered;
+		uint order_words = class_counts + DRAW_CLASSES;
+
+		order_bins[thread] = 0u;
+		// (no place holds a draw until one is put there: where the card
+		// cannot count its calls, every place of a class is drawn)
+		for (int p = int(thread); p < draw_count; p += 256)
+		{
+			arguments[ordered + uint(p) * DRAW_ARGUMENT_WORDS + 1u] = 0u;
+		}
+		barrier();
+		for (int d = int(thread); d < draw_count; d += 256)
+		{
+			uvec4 draw = draws[d];
+			uint draw_class = pass_kind == PASS_CAMERA ? (draw.w >> 16u) & 15u : (draw.w >> 20u) & 15u;
+
+			if (draw_class < DRAW_CLASSES && arguments[uint(d) * DRAW_ARGUMENT_WORDS + 1u] > 0u)
+			{
+				uint near = nearest[draw.x % uint(model_count)];
+				uint step = pass_kind != PASS_CAMERA || near == 0xFFFFFFFFu ? ORDER_STEPS - 1u
+					: min(uint(uintBitsToFloat(near) / ORDER_STEP_METERS), ORDER_STEPS - 1u);
+
+				atomicAdd(order_bins[draw_class * ORDER_STEPS + step], 1u);
+			}
+		}
+		barrier();
+		if (thread < DRAW_CLASSES)
+		{
+			uint start = uint(class_first[thread >> 2u][thread & 3u]);
+			uint first_place = start;
+
+			for (uint step = 0u; step < ORDER_STEPS; step++)
+			{
+				uint count = order_bins[thread * ORDER_STEPS + step];
+
+				order_bins[thread * ORDER_STEPS + step] = start;
+				start += count;
+			}
+			arguments[class_counts + thread] = start - first_place;
+		}
+		barrier();
+		for (int d = int(thread); d < draw_count; d += 256)
+		{
+			uvec4 draw = draws[d];
+			uint draw_class = pass_kind == PASS_CAMERA ? (draw.w >> 16u) & 15u : (draw.w >> 20u) & 15u;
+			uint word = uint(d) * DRAW_ARGUMENT_WORDS;
+
+			if (draw_class < DRAW_CLASSES && arguments[word + 1u] > 0u)
+			{
+				uint near = nearest[draw.x % uint(model_count)];
+				uint step = pass_kind != PASS_CAMERA || near == 0xFFFFFFFFu ? ORDER_STEPS - 1u
+					: min(uint(uintBitsToFloat(near) / ORDER_STEP_METERS), ORDER_STEPS - 1u);
+				uint place = atomicAdd(order_bins[draw_class * ORDER_STEPS + step], 1u);
+
+				// (a place past the table's end: never, the classes' runs
+				// are as long as their draws are many)
+				if (place < uint(draw_count))
+				{
+					for (uint k = 0u; k < DRAW_ARGUMENT_WORDS; k++)
+					{
+						arguments[ordered + place * DRAW_ARGUMENT_WORDS + k] = arguments[word + k];
+					}
+					arguments[order_words + place] = uint(d);
+				}
 			}
 		}
 	}

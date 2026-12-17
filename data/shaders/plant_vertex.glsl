@@ -1,5 +1,7 @@
 // plant.vert's body (and wreck_plant.vert's, with WRECK_SKIN): see below
 
+// (the sky's four textures first: the draws' order buffer after them)
+#define DRAW_ORDER_BINDING 4
 #include "common.glsl"
 #include "scene.glsl"
 #include "plant.glsl"

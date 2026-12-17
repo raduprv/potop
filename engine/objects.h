@@ -518,6 +518,17 @@ typedef struct
 	bool eye_under_water;
 	float mirror_plane_height;
 	bool gpu_tables_ready;             // types, models and draws are up
+	// The draws' classes (objects.c, draw classes; objects_cull.comp): the
+	// call each draw of the shared buffers is drawn in, one a pipeline,
+	// the culling putting a class's draws that have instances together
+	// and in order. For the camera (0) and for the shadow maps (1): where
+	// each class's draws start among the ordered ones, and how many it
+	// has at most
+	int class_first[2][8];
+	int class_most[2][8];
+	bool classes_ready;
+	// (each model's nearest instance, the culling's own: objects_cull.comp)
+	gpu_buffer_t *nearest_buffer;
 	// Slots: the instance in each (-1: free), the free ones, the changed ones
 	int *slot_instance;
 	int slot_count;                    // slots in use or freed: 0 .. slot_count - 1
