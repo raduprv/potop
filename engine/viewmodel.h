@@ -18,17 +18,18 @@
 #include "camera.h"
 #include "settings.h"
 #include "weapons.h"
+#include "gpu.h"
 
 typedef struct
 {
-	SDL_GPUGraphicsPipeline *pipeline;
-	SDL_GPUBuffer *rifle_buffer;
+	gpu_pipeline_t *pipeline;
+	gpu_buffer_t *rifle_buffer;
 	uint32_t rifle_vertex_count;
-	SDL_GPUBuffer *scoped_buffer;      // the rifle with a scope ("procedural:scoped_rifle")
+	gpu_buffer_t *scoped_buffer;      // the rifle with a scope ("procedural:scoped_rifle")
 	uint32_t scoped_vertex_count;
-	SDL_GPUBuffer *scope_view_buffer;  // looking through the scope: black round it, the reticle
+	gpu_buffer_t *scope_view_buffer;  // looking through the scope: black round it, the reticle
 	uint32_t scope_view_vertex_count;
-	SDL_GPUBuffer *crosshair_buffer;
+	gpu_buffer_t *crosshair_buffer;
 	uint32_t crosshair_vertex_count;
 	float bob_phase;
 	bool created;
@@ -53,7 +54,7 @@ void viewmodel_muzzle_position(const viewmodel_t *viewmodel, const weapons_t *we
 // linear color times its strength
 void viewmodel_set_carried_light(viewmodel_t *viewmodel, const float position[3], const float light[3]);
 
-void viewmodel_draw(viewmodel_t *viewmodel, SDL_GPURenderPass *pass, const weapons_t *weapons, const camera_t *camera,
+void viewmodel_draw(viewmodel_t *viewmodel, gpu_render_pass_t *pass, const weapons_t *weapons, const camera_t *camera,
 	const render_settings_t *lit, float aspect_ratio, float walking_speed, float seconds);
 
 #endif

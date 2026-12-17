@@ -256,10 +256,10 @@ static void build_crosshair(mesh_builder_t *mesh)
 	}
 }
 
-static SDL_GPUBuffer *upload(const mesh_builder_t *mesh)
+static gpu_buffer_t *upload(const mesh_builder_t *mesh)
 {
 	uint32_t bytes = (uint32_t)(sizeof(viewmodel_vertex_t) * mesh->count);
-	SDL_GPUBuffer *buffer = mesh->count > 0 ? gpu_create_buffer(SDL_GPU_BUFFERUSAGE_VERTEX, bytes) : NULL;
+	gpu_buffer_t *buffer = mesh->count > 0 ? gpu_create_buffer(SDL_GPU_BUFFERUSAGE_VERTEX, bytes) : NULL;
 
 	if (buffer != NULL)
 	{
@@ -277,8 +277,8 @@ bool viewmodel_create(viewmodel_t *viewmodel)
 		{ 1, 0, SDL_GPU_VERTEXELEMENTFORMAT_FLOAT3, sizeof(float) * 3 },
 		{ 2, 0, SDL_GPU_VERTEXELEMENTFORMAT_FLOAT3, sizeof(float) * 6 },
 	};
-	SDL_GPUShader *vertex = gpu_load_shader("viewmodel.vert", 0, 0, 1);
-	SDL_GPUShader *fragment = gpu_load_shader("viewmodel.frag", 0, 0, 1);
+	gpu_shader_t *vertex = gpu_load_shader("viewmodel.vert", 0, 0, 1);
+	gpu_shader_t *fragment = gpu_load_shader("viewmodel.frag", 0, 0, 1);
 	mesh_builder_t rifle = { NULL, 0, 0 };
 	mesh_builder_t scoped = { NULL, 0, 0 };
 	mesh_builder_t scope_view = { NULL, 0, 0 };
@@ -303,11 +303,11 @@ bool viewmodel_create(viewmodel_t *viewmodel)
 	}
 	if (vertex != NULL)
 	{
-		SDL_ReleaseGPUShader(gpu.device, vertex);
+		gpu_release_shader(vertex);
 	}
 	if (fragment != NULL)
 	{
-		SDL_ReleaseGPUShader(gpu.device, fragment);
+		gpu_release_shader(fragment);
 	}
 	build_rifle(&rifle);
 	build_scoped_rifle(&scoped);
@@ -335,7 +335,7 @@ void viewmodel_destroy(viewmodel_t *viewmodel)
 	{
 		if (viewmodel->pipeline != NULL)
 		{
-			SDL_ReleaseGPUGraphicsPipeline(gpu.device, viewmodel->pipeline);
+			gpu_release_pipeline(viewmodel->pipeline);
 		}
 		if (viewmodel->rifle_buffer != NULL)
 		{
@@ -447,7 +447,7 @@ void viewmodel_set_carried_light(viewmodel_t *viewmodel, const float position[3]
 	}
 }
 
-void viewmodel_draw(viewmodel_t *viewmodel, SDL_GPURenderPass *pass, const weapons_t *weapons, const camera_t *camera,
+void viewmodel_draw(viewmodel_t *viewmodel, gpu_render_pass_t *pass, const weapons_t *weapons, const camera_t *camera,
 	const render_settings_t *lit, float aspect_ratio, float walking_speed, float seconds)
 {
 	vertex_uniforms_t vertex;
@@ -455,7 +455,7 @@ void viewmodel_draw(viewmodel_t *viewmodel, SDL_GPURenderPass *pass, const weapo
 	vec3_t sun = terrain_renderer_sun_direction(lit);
 	vec4_t sun_view;
 	vec4_t up_view;
-	SDL_GPUBufferBinding binding;
+	gpu_buffer_binding_t binding;
 
 	if (!viewmodel->created || pass == NULL || !weapons_in_hand(weapons))
 	{
@@ -513,33 +513,33 @@ void viewmodel_draw(viewmodel_t *viewmodel, SDL_GPURenderPass *pass, const weapo
 		fragment.flash_position[1] = at.y;
 		fragment.flash_position[2] = at.z;
 	}
-	SDL_BindGPUGraphicsPipeline(pass, viewmodel->pipeline);
+	gpu_pass_pipeline(pass, viewmodel->pipeline);
 	binding.offset = 0;
 	if (weapons_through_scope(weapons))
 	{
 		// Through the scope: its view, not the rifle
 		vertex.parameters[1] = 1.0f;
 		fragment.sun_direction[3] = 1.0f;
-		SDL_PushGPUVertexUniformData(gpu.command_buffer, 0, &vertex, sizeof(vertex));
-		SDL_PushGPUFragmentUniformData(gpu.command_buffer, 0, &fragment, sizeof(fragment));
+		gpu_push_block(GPU_STAGE_VERTEX, 0, &vertex, sizeof(vertex));
+		gpu_push_block(GPU_STAGE_FRAGMENT, 0, &fragment, sizeof(fragment));
 		binding.buffer = viewmodel->scope_view_buffer;
-		SDL_BindGPUVertexBuffers(pass, 0, &binding, 1);
-		SDL_DrawGPUPrimitives(pass, viewmodel->scope_view_vertex_count, 1, 0, 0);
+		gpu_pass_vertex_bindings(pass, 0, &binding, 1);
+		gpu_draw(pass, viewmodel->scope_view_vertex_count, 1, 0, 0);
 		return;
 	}
-	SDL_PushGPUVertexUniformData(gpu.command_buffer, 0, &vertex, sizeof(vertex));
-	SDL_PushGPUFragmentUniformData(gpu.command_buffer, 0, &fragment, sizeof(fragment));
+	gpu_push_block(GPU_STAGE_VERTEX, 0, &vertex, sizeof(vertex));
+	gpu_push_block(GPU_STAGE_FRAGMENT, 0, &fragment, sizeof(fragment));
 	if (weapons_scoped(weapons))
 	{
 		binding.buffer = viewmodel->scoped_buffer;
-		SDL_BindGPUVertexBuffers(pass, 0, &binding, 1);
-		SDL_DrawGPUPrimitives(pass, viewmodel->scoped_vertex_count, 1, 0, 0);
+		gpu_pass_vertex_bindings(pass, 0, &binding, 1);
+		gpu_draw(pass, viewmodel->scoped_vertex_count, 1, 0, 0);
 	}
 	else
 	{
 		binding.buffer = viewmodel->rifle_buffer;
-		SDL_BindGPUVertexBuffers(pass, 0, &binding, 1);
-		SDL_DrawGPUPrimitives(pass, viewmodel->rifle_vertex_count, 1, 0, 0);
+		gpu_pass_vertex_bindings(pass, 0, &binding, 1);
+		gpu_draw(pass, viewmodel->rifle_vertex_count, 1, 0, 0);
 	}
 	// The crosshair (while the weapon is up, not aimed), as bright as what
 	// the light makes white (the exposure follows the light)
@@ -551,10 +551,10 @@ void viewmodel_draw(viewmodel_t *viewmodel, SDL_GPURenderPass *pass, const weapo
 		{
 			fragment.sun_light[k] = (fragment.sun_light[k] * SDL_max(sun.y, 0.0f) + fragment.sky_light[k]) * 0.9f + 0.02f;
 		}
-		SDL_PushGPUVertexUniformData(gpu.command_buffer, 0, &vertex, sizeof(vertex));
-		SDL_PushGPUFragmentUniformData(gpu.command_buffer, 0, &fragment, sizeof(fragment));
+		gpu_push_block(GPU_STAGE_VERTEX, 0, &vertex, sizeof(vertex));
+		gpu_push_block(GPU_STAGE_FRAGMENT, 0, &fragment, sizeof(fragment));
 		binding.buffer = viewmodel->crosshair_buffer;
-		SDL_BindGPUVertexBuffers(pass, 0, &binding, 1);
-		SDL_DrawGPUPrimitives(pass, viewmodel->crosshair_vertex_count, 1, 0, 0);
+		gpu_pass_vertex_bindings(pass, 0, &binding, 1);
+		gpu_draw(pass, viewmodel->crosshair_vertex_count, 1, 0, 0);
 	}
 }
