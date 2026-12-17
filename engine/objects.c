@@ -1627,7 +1627,7 @@ void objects_destroy(objects_t *objects)
 	SDL_free(objects->dirty_slots);
 	SDL_free(objects->update_staging);
 	SDL_free(objects->cell_visible_staging);
-	SDL_free(objects->cell_dry_memo);
+	SDL_free(objects->cell_dry_bits);
 	SDL_free(objects->model_wind);
 	SDL_free(objects->model_used);
 	SDL_free(objects->window_types);
@@ -5212,27 +5212,59 @@ static bool cell_dry(const objects_t *objects, int i, int j)
 	return true;
 }
 
-// cell_dry, asked once a frame of a cell: the camera's pass and the mirror's
-// after it see mostly the same cells, and the water's tiles are walked for
-// each (the largest single cost of find_cells in a profile). The answer is
-// kept with the frame's stamp (the camera's pass begins a new one)
-static bool cell_dry_this_frame(objects_t *objects, int cell, int i, int j)
+// The cells' dry bits (objects.h, cell_dry_bits) asked of the water again
+// for some rows of the camera's reach, rows first_j to last_j of the grid,
+// columns first_i to last_i: so many a frame that all of them are asked
+// within DRY_REFRESH_FRAMES frames. Once a frame, by the camera's pass
+#define DRY_REFRESH_FRAMES 8
+static void refresh_dry_cells(objects_t *objects, int first_i, int first_j, int last_i, int last_j)
 {
-	uint32_t kept;
-	bool dry;
+	int cell_count = objects->grid_size * objects->grid_size;
+	int rows = last_j - first_j + 1;
+	int rows_now = (rows + DRY_REFRESH_FRAMES - 1) / DRY_REFRESH_FRAMES;
 
-	if (objects->cell_dry_memo == NULL)
+	if (objects->cell_dry_bits == NULL || objects->cell_dry_cells != cell_count)
 	{
-		return cell_dry(objects, i, j);
+		uint32_t *grown = SDL_realloc(objects->cell_dry_bits, sizeof(uint32_t) * (size_t)((cell_count + 31) / 32 + 1));
+
+		if (grown == NULL)
+		{
+			return;
+		}
+		// (none dry until asked: an object in one is drawn with the water's
+		// part of its shader, which is only slower)
+		SDL_memset(grown, 0, sizeof(uint32_t) * (size_t)((cell_count + 31) / 32 + 1));
+		objects->cell_dry_bits = grown;
+		objects->cell_dry_cells = cell_count;
+		objects->cell_dry_row = first_j;
 	}
-	kept = objects->cell_dry_memo[cell];
-	if ((kept >> 1) == objects->cell_dry_stamp)
+	if (rows <= 0)
 	{
-		return (kept & 1u) != 0;
+		return;
 	}
-	dry = cell_dry(objects, i, j);
-	objects->cell_dry_memo[cell] = (objects->cell_dry_stamp << 1) | (dry ? 1u : 0u);
-	return dry;
+	for (int n = 0; n < rows_now; n++)
+	{
+		int j;
+
+		if (objects->cell_dry_row < first_j || objects->cell_dry_row > last_j)
+		{
+			objects->cell_dry_row = first_j;
+		}
+		j = objects->cell_dry_row++;
+		for (int i = first_i; i <= last_i; i++)
+		{
+			int cell = j * objects->grid_size + i;
+
+			if (cell_dry(objects, i, j))
+			{
+				objects->cell_dry_bits[cell >> 5] |= 1u << (cell & 31);
+			}
+			else
+			{
+				objects->cell_dry_bits[cell >> 5] &= ~(1u << (cell & 31));
+			}
+		}
+	}
 }
 
 // The pass's visible cells (a bit each, for the GPU) and the ranges of the
@@ -5329,24 +5361,6 @@ static uint32_t find_cells(objects_t *objects, pass_t pass, const frustum_t *fru
 			objects->cell_visible_capacity_bytes[p] = 0;
 		}
 	}
-	// (cell_dry_this_frame's answers: a new frame's with the camera's pass)
-	if (objects->cell_dry_memo == NULL || objects->cell_dry_memo_cells != cell_count)
-	{
-		uint32_t *grown = SDL_realloc(objects->cell_dry_memo, sizeof(uint32_t) * (size_t)SDL_max(cell_count, 1));
-
-		if (grown != NULL)
-		{
-			SDL_memset(grown, 0, sizeof(uint32_t) * (size_t)SDL_max(cell_count, 1));
-			objects->cell_dry_memo = grown;
-			objects->cell_dry_memo_cells = cell_count;
-			objects->cell_dry_stamp = 0;
-		}
-	}
-	if (pass == PASS_CAMERA)
-	{
-		// (31 bits: 1 and on, 0 being what the cleared memo holds)
-		objects->cell_dry_stamp = (objects->cell_dry_stamp % 0x7FFFFFFEu) + 1u;
-	}
 	// (the camera's: each model's nearest visible cell, for the draws' order;
 	// the mirror's pass, after it in the frame, leaves those as they are)
 	bool distances_kept = pass == PASS_MIRROR && objects->model_distance_valid;
@@ -5440,6 +5454,27 @@ static uint32_t find_cells(objects_t *objects, pass_t pass, const frustum_t *fru
 	// By blocks of cells first: one with nothing in it, too far for
 	// anything of its to be drawn, or out of view is thrown out whole (on
 	// a big map walking every cell, for every pass, was most of this)
+	// The dry cells (the camera's kind of pass): every cell's bit as it is
+	// kept, some rows of the camera's reach asked of the water again first
+	// (once a frame); or all of them dry, on a map with no water
+	if (pass_kind(pass) == PASS_CAMERA)
+	{
+		if (all_dry)
+		{
+			SDL_memset(&objects->cell_visible_staging[words], 0xFF, sizeof(uint32_t) * words);
+		}
+		else
+		{
+			if (pass == PASS_CAMERA)
+			{
+				refresh_dry_cells(objects, first_i, first_j, last_i, last_j);
+			}
+			if (objects->cell_dry_bits != NULL && objects->cell_dry_cells == cell_count)
+			{
+				SDL_memcpy(&objects->cell_visible_staging[words], objects->cell_dry_bits, sizeof(uint32_t) * words);
+			}
+		}
+	}
 	bool by_blocks = update_block_bounds(objects);
 	int blocks_per_side = (objects->grid_size + OBJECTS_GRID_BLOCK_CELLS - 1) / OBJECTS_GRID_BLOCK_CELLS;
 
@@ -5549,10 +5584,6 @@ static uint32_t find_cells(objects_t *objects, pass_t pass, const frustum_t *fru
 			}
 			bound += (uint32_t)(last - first);
 			objects->cell_visible_staging[cell >> 5] |= 1u << (cell & 31);
-			if (pass_kind(pass) == PASS_CAMERA && (all_dry || cell_dry_this_frame(objects, cell, i, j)))
-			{
-				objects->cell_visible_staging[words + (uint32_t)(cell >> 5)] |= 1u << (cell & 31);
-			}
 			// (the cells hold what was sorted: those added since are in the
 			// tail; the camera's kept to go up nearest first, below)
 			if (sorting_cells)

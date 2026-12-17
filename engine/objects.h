@@ -547,11 +547,15 @@ typedef struct
 	uint32_t slot_map_generation;      // generation slot_instance was built for
 	uint32_t *update_staging;
 	uint32_t *cell_visible_staging;
-	// Whether no water is near a cell, as found this frame (the frame's
-	// stamp over the answer's bit: cell_dry_this_frame in objects.c)
-	uint32_t *cell_dry_memo;
-	int cell_dry_memo_cells;
-	uint32_t cell_dry_stamp;
+	// Whether no water is near a cell (cell_dry in objects.c): a bit a
+	// cell of the whole grid, kept from frame to frame. The cells within
+	// the camera's reach are asked of the water again a few rows a frame
+	// (refresh_dry_cells: all of them within DRY_REFRESH_FRAMES frames),
+	// not every cell in view at every pass; a cell the water has just
+	// reached is told dry for that long at most
+	uint32_t *cell_dry_bits;
+	int cell_dry_cells;                // the grid's cells they were made for
+	int cell_dry_row;                  // the next row to ask again
 	// The culling's order (objects_cull.comp): per instance, in the list's
 	// order, its slot (ORDER_NONE: none, or a stray where the sort left it),
 	// then the strays' slots; up whole after a sort, its tail (those added

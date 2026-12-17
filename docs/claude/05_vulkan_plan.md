@@ -710,13 +710,16 @@ Steps, each one testable alone:
      count the card wrote (gpu_compute_dispatch_indirect). The cells'
      tables (first object, heights, draw distance, runs) go up when the
      objects are sorted into cells, not every frame;
-   - *the dry cells* (no water near: the camera's): a bitmap of the
-     whole grid kept on the card, a slice of the grid asked of the
-     water again each frame, not the cells in view at every pass;
+   - *the dry cells* (no water near: the camera's). *Done, not yet seen
+     running by me:* a bit a cell of the whole grid kept from frame to
+     frame (`cell_dry_bits`), the rows of the camera's reach asked of
+     the water again a few a frame (all within 8 frames), and the whole
+     bitmap sent with the pass's cells; a cell the water has just
+     reached is told dry for 8 frames at most (agreed);
    - *how many instances may come out* (the instance buffer's size):
-     no longer counted cell by cell: every object on the map has room,
-     or the card's own count read back a frame late (to be chosen by
-     how many objects a map has);
+     no longer counted cell by cell: the card's own count read back a
+     frame late (agreed: a frame of objects missing at a sharp turn is
+     accepted);
    - *which models are in view and how near* (the textures' streaming,
      the impostors' making, the draws in no class): the CPU's walk kept
      for those alone, the camera's, once every few frames; the draws in
