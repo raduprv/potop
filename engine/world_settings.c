@@ -27,6 +27,13 @@ static const float SNOW_WINTER_MELT_SHARE = 0.15f;
 // start with, times how far into the winter (as from the snow before)
 static const float SNOW_START_SHARE = 0.5f;
 
+// The seasons are taken out of the engine (to be made again another way).
+// What they drove stays as code and is not called: the snow gathering on
+// things below, the snow and the petals on the ground and the ice on the
+// water (world_render.c). The month the rest still asks about
+static const float MONTH_WITHOUT_SEASONS = 7.0f;
+static const bool SNOW_FOLLOWS_THE_WEATHER = false;
+
 static void update_snow_amount(world_t *world)
 {
 	objects_t *objects = &world->objects;
@@ -86,7 +93,10 @@ void world_follow_settings(world_t *world)
 	world->objects.lod_enabled = world->settings->objects.lod;
 	// The month (season.h): the shadows follow the foliage and the snow
 	{
-		float month = season_month_wrapped(world->settings->render.month);
+		// (the seasons are taken out, to be made again another way: the
+		// month what still asks about it gets is one of the summer's,
+		// whatever the settings say)
+		float month = MONTH_WITHOUT_SEASONS;
 		float snow_first = SDL_clamp(SDL_roundf(world->settings->render.snow_first_month), 1.0f, 12.0f);
 		float snow_last = SDL_clamp(SDL_roundf(world->settings->render.snow_last_month), 1.0f, 12.0f);
 
@@ -106,7 +116,12 @@ void world_follow_settings(world_t *world)
 			world->objects.near_shadow_dirty = true;
 		}
 	}
-	update_snow_amount(world);
+	// (the snow on things: its code kept, not called while nothing says
+	// when it snows)
+	if (SNOW_FOLLOWS_THE_WEATHER)
+	{
+		update_snow_amount(world);
+	}
 	objects_update_seasons(&world->objects);
 	world->objects.lod_distance_scale = world->settings->objects.lod_distance_scale;
 	world->objects.lod_foliage_kept = world->settings->objects.lod_foliage_kept;

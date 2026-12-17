@@ -9,10 +9,7 @@
 
 // A plant's vertex shader (tools/potop_plant's trees, bushes and small
 // plants; object_format.h, OBJECT_FILE_PLANT): object.vert's, with what
-// each vertex is on the plant (plant_data) handed on to plant.frag, and the
-// autumn (plant.glsl): how far each card of the foliage has turned, and
-// the cards fallen are not drawn (their four corners are put out of view,
-// so they cost nothing past this).
+// each vertex is on the plant (plant_data) handed on to plant.frag.
 //
 // As object.vert:
 //
@@ -30,9 +27,10 @@
 // stiffness (a bush stands still in a breeze); the leaves (cut out
 // materials) shake fast besides, each card from its foot.
 //
-// The winter's snow (plant.glsl): the branches sag under it; or, where it
-// was baked in, each vertex goes where the snow on things takes it, and the
-// snow lying on the boughs grows from nothing (none: not drawn).
+// The seasons are not drawn (taken out of the engine, to be made again
+// another way): a plant is its own pictures all year, and the snow baked
+// into its model, lying on its boughs, is never there (plant.glsl,
+// plant_snow_lying: those vertices are put out of view).
 //
 // WRECK_SKIN (wreck_plant.vert): a breakable tree's own mesh while it
 // stands (side_projects/common/wreck_skin.h, engine/wreck_looks.c), drawn
@@ -40,7 +38,7 @@
 // (turned, scaled, from its foot), each riding the piece that holds it (a
 // piece's place: its body's, from the pieces' buffer, as wreck_skin.vert
 // has them); the one instance is the tree's foot, turn and size, for the
-// wind, the seasons and the sky, which go as they went on the plant.
+// wind and the sky, which go as they went on the plant.
 
 layout(location = 0) in vec3 model_position;
 layout(location = 1) in vec3 model_normal;
@@ -67,10 +65,6 @@ layout(std140, set = UNIFORM_SET, binding = 1) uniform wind_block
 	vec4 gusts;                    // x: 2 pi over the gusts' spacing (per meter); y: how fast they roll (m/s)
 	vec4 plant;                    // x: its top's lean in a gale (meters at size 1); y: its leaves' shaking (meters); z: its lowest point; w: its height
 	vec4 cut_out;                  // x: 1 for a cut out material (the leaves shake); y: not used; z: its stiffness (0..1); w: 2 for its fruit (each shakes as one)
-	vec4 season;                   // plant.glsl
-	vec4 snow;                     // plant.glsl (z: how many month_cells; below 0: by the snow)
-	vec4 month_cells[PLANT_MONTH_CELLS];   // plant.glsl
-	vec4 month_offsets[PLANT_MONTH_CELLS];
 };
 
 layout(location = 0) out vec3 world_position;
@@ -225,36 +219,17 @@ vec3 wind_offset(float clock, vec3 position)
 void main()
 {
 	pass_draw_number();
-	// The autumn: how far this card has turned, and whether it has fallen
-	{
-		float tree_autumn = plant_autumn_of(season, instance_placement.xyz);
-
-		plant_info = plant_data;
-		turned = cut_out.x > 0.5 ? plant_card_turned(season, tree_autumn, plant_data) : 0.0;
+	plant_info = plant_data;
+	// (no autumn: no card of the foliage turned)
+	turned = 0.0;
 #ifdef WRECK_SKIN
-		bool gone = !there();
+	bool gone = !there();
 #else
-		bool gone = false;
+	bool gone = false;
 #endif
-		if (gone || (cut_out.x > 0.5 && plant_card_fallen(season, tree_autumn, plant_data)))
-		{
-			// Out of view, all four corners: nothing of it is drawn
-			gl_Position = vec4(2.0, 2.0, 2.0, 1.0);
-			world_position = vec3(0.0);
-			world_normal = vec3(0.0, 1.0, 0.0);
-		sky_light = vec4(0.0, 0.0, 0.0, 1.0);
-			sky_light = vec4(0.0, 0.0, 0.0, 1.0);
-			world_tangent = vec4(1.0, 0.0, 0.0, 1.0);
-			crown_depth = 1.0;
-			texture_uv = vec2(0.0);
-			shadow_position = vec4(0.0);
-			near_shadow_position = vec4(0.0);
-			fade = 1.0;
-			return;
-		}
-	}
-	// (the snow lying on it: not there without snow)
-	if (plant_snow_lying(plant_snow.w) && snow.x < PLANT_SNOW_SHOWN)
+	// (its piece gone, or the snow baked in lying on it, which is never
+	// there: out of view, all its corners, nothing of it drawn)
+	if (gone || plant_snow_lying(plant_snow.w))
 	{
 		gl_Position = vec4(2.0, 2.0, 2.0, 1.0);
 		world_position = vec3(0.0);
@@ -269,10 +244,9 @@ void main()
 		return;
 	}
 #ifdef WRECK_SKIN
-	// (back into the plant's own frame, for the snow's sag and the wind;
-	// then where its piece is)
-	vec3 own = rotate(vec4(-instance_rotation.xyz, instance_rotation.w), model_position) / max(instance_placement.w, 1e-4);
-	vec3 position = (plant_part_off(PLANT_PART_SNOW_SAG) ? own : plant_sagged(snow, plant.w, own)) + plant_snow.xyz * snow.x;
+	// (back into the plant's own frame, for the wind; then where its piece
+	// is)
+	vec3 position = rotate(vec4(-instance_rotation.xyz, instance_rotation.w), model_position) / max(instance_placement.w, 1e-4);
 	vec3 turned = rotate(instance_rotation, position) * instance_placement.w;
 	vec4 piece_place = model_piece == 0xfffffffeu ? vec4(0.0) : pieces[model_piece * 2u];
 	vec4 piece_turn = model_piece == 0xfffffffeu ? vec4(0.0, 0.0, 0.0, 1.0) : pieces[model_piece * 2u + 1u];
@@ -286,7 +260,7 @@ void main()
 	world_tangent = vec4(rotate(piece_turn, model_tangent.xyz), model_tangent.w);
 	crown_depth = abs(model_tangent.w);
 #else
-	vec3 position = (plant_part_off(PLANT_PART_SNOW_SAG) ? model_position : plant_sagged(snow, plant.w, model_position)) + plant_snow.xyz * snow.x;
+	vec3 position = model_position;
 	vec3 turned = rotate(instance_rotation, position);
 	vec3 turned_normal = rotate(instance_rotation, model_normal);
 
@@ -298,16 +272,7 @@ void main()
 	world_tangent = vec4(rotate(instance_rotation, model_tangent.xyz), model_tangent.w);
 	crown_depth = abs(model_tangent.w);
 #endif
-	if (cut_out.x > 0.5)
-	{
-		int cell = plant_cell_of(plant_snow.w);
-
-		texture_uv = plant_month_uv(model_uv, cell, month_offsets[clamp(cell, 0, PLANT_MONTH_CELLS - 1)], int(snow.z), snow.x, plant_data.z);
-	}
-	else
-	{
-		texture_uv = model_uv;
-	}
+	texture_uv = model_uv;
 	fade = instance_fade;
 	// A small offset along the normal keeps lit faces from shadowing
 	// themselves, as on the terrain. (The leaves take the far map alone,

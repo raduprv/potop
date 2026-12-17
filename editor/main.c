@@ -4021,13 +4021,8 @@ static void update_interface(testbed_t *game, double frame_seconds)
 	view.map_settings = &game->potop->world.map_settings;
 	view.raining = &game->potop->world.water.raining;
 	view.rainbow_on = &game->potop->world.rain.rainbow_on;
-	view.month = &game->potop->settings.render.month;
-	view.snow_first_month = &game->potop->settings.render.snow_first_month;
-	view.snow_last_month = &game->potop->settings.render.snow_last_month;
-	view.tips_first_month = &game->potop->settings.render.tips_first_month;
-	view.tips_last_month = &game->potop->settings.render.tips_last_month;
-	view.bloom_first_month = &game->potop->settings.render.bloom_first_month;
-	view.bloom_last_month = &game->potop->settings.render.bloom_last_month;
+	// (the seasons taken out: no month, no months of snow, new growth or
+	// petals to set; the window leaves out what it is not given)
 	view.impostors_tinted = &game->potop->settings.objects.show_impostors;
 
 	view.near_shadow_off = &game->potop->world.near_shadow_off;

@@ -2,9 +2,9 @@
 
 #include "common.glsl"
 
-// Shadow map pass for the plants (plant.vert): object_shadow.vert's, and
-// the foliage fallen in the autumn casts no shadow, the branches sag under
-// the winter's snow (plant.glsl). WRECK_SKIN (wreck_plant_shadow.vert): a
+// Shadow map pass for the plants (plant.vert): object_shadow.vert's (no
+// seasons: plant_vertex.glsl; the snow baked into the model casts none).
+// WRECK_SKIN (wreck_plant_shadow.vert): a
 // breakable tree's own mesh while it stands, as plant_vertex.glsl's.
 
 #include "shadow_pass.glsl"
@@ -26,14 +26,6 @@ layout(std430, set = TEXTURE_SET, binding = 0) readonly buffer pieces_block
 };
 #endif
 
-layout(std140, set = UNIFORM_SET, binding = 1) uniform plant_shadow_block
-{
-	vec4 season;                   // plant.glsl (z 0: the bark, which never falls)
-	vec4 snow;                     // plant.glsl
-	vec4 shape;                    // x: the plant's height (meters, the model's); y: 1 for the foliage
-	vec4 month_cells[PLANT_MONTH_CELLS];   // plant.glsl
-	vec4 month_offsets[PLANT_MONTH_CELLS];
-};
 
 layout(location = 0) out vec2 texture_uv;
 
@@ -68,41 +60,25 @@ bool there()
 void main()
 {
 	pass_draw_number();
-	if (shape.y > 0.5)
-	{
-		int cell = plant_cell_of(plant_snow.w);
-
-		texture_uv = plant_month_uv(model_uv, cell, month_offsets[clamp(cell, 0, PLANT_MONTH_CELLS - 1)], int(snow.z), snow.x, plant_data.z);
-	}
-	else
-	{
-		texture_uv = model_uv;
-	}
+	texture_uv = model_uv;
 #ifdef WRECK_SKIN
 	bool gone = !there();
 #else
 	bool gone = false;
 #endif
-	if (gone || plant_card_fallen(season, plant_autumn_of(season, instance_placement.xyz), plant_data))
-	{
-		gl_Position = vec4(2.0, 2.0, 2.0, 1.0);
-		return;
-	}
-	if (plant_snow_lying(plant_snow.w) && snow.x < PLANT_SNOW_SHOWN)
+	// (its piece gone, or the snow baked in lying on it, never there)
+	if (gone || plant_snow_lying(plant_snow.w))
 	{
 		gl_Position = vec4(2.0, 2.0, 2.0, 1.0);
 		return;
 	}
 #ifdef WRECK_SKIN
-	vec3 own = rotate(vec4(-instance_rotation.xyz, instance_rotation.w), model_position) / max(instance_placement.w, 1e-4);
-	vec3 position = plant_sagged(snow, shape.x, own) + plant_snow.xyz * snow.x;
+	vec3 position = rotate(vec4(-instance_rotation.xyz, instance_rotation.w), model_position) / max(instance_placement.w, 1e-4);
 	vec4 piece_place = model_piece == 0xfffffffeu ? vec4(0.0) : pieces[model_piece * 2u];
 	vec4 piece_turn = model_piece == 0xfffffffeu ? vec4(0.0, 0.0, 0.0, 1.0) : pieces[model_piece * 2u + 1u];
 
 	gl_Position = light_view_projection * vec4(piece_place.xyz + rotate(piece_turn, rotate(instance_rotation, position) * instance_placement.w), 1.0);
 #else
-	vec3 position = plant_sagged(snow, shape.x, model_position) + plant_snow.xyz * snow.x;
-
-	gl_Position = light_view_projection * vec4(instance_placement.xyz + rotate(instance_rotation, position) * instance_placement.w, 1.0);
+	gl_Position = light_view_projection * vec4(instance_placement.xyz + rotate(instance_rotation, model_position) * instance_placement.w, 1.0);
 #endif
 }

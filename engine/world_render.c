@@ -206,6 +206,16 @@ static void grass_world_of(const world_t *world, const scene_uniforms_t *scene, 
 	}
 }
 
+// How far into the winter it is (0 none .. 1 its middle), for what the
+// winter drove: the snow and the ice on the ground and the water, the rain
+// falling as snow. The seasons are taken out of the engine (to be made
+// again another way): never winter, and that code is kept and gets none
+static float winter_now(const world_t *world)
+{
+	(void)world;
+	return 0.0f;
+}
+
 // Snow and petals on the ground (ground_overlay.h): the weather, the season
 static void update_ground_overlay(world_t *world, const scene_uniforms_t *scene)
 {
@@ -230,12 +240,12 @@ static void update_ground_overlay(world_t *world, const scene_uniforms_t *scene)
 	inputs.map_size = world->terrain.size;
 	inputs.cell_size_meters = world->terrain.cell_size_meters;
 	inputs.seconds = (float)SDL_max(world->elapsed_seconds - world->ground_overlay_seconds, 0.0);
-	inputs.winter = season_snow(month, world->objects.snow_first_month, world->objects.snow_last_month);
+	inputs.winter = winter_now(world);
 	// (as rain_draw has it: snow as soon as the snow's months have begun)
 	inputs.snowfall = rain_intensity(&world->rain, &world->settings->render)
 		* SDL_min(4.0f * inputs.winter, 1.0f);
-	inputs.bloom = season_snow(month, SDL_clamp(SDL_roundf(world->settings->render.bloom_first_month), 1.0f, 12.0f),
-		SDL_clamp(SDL_roundf(world->settings->render.bloom_last_month), 1.0f, 12.0f));
+	// (no month of blooming: no petals)
+	inputs.bloom = 0.0f;
 	inputs.sun_x = scene->sun_direction[0];
 	inputs.sun_z = scene->sun_direction[2];
 	inputs.sun_height = scene->sun_direction[1];
@@ -274,7 +284,7 @@ static void update_ice(world_t *world)
 	inputs.height_texture = world->renderer.height_texture;
 	inputs.map_size = world->terrain.size;
 	inputs.seconds = (float)SDL_max(world->elapsed_seconds - world->ice_seconds, 0.0);
-	inputs.winter = season_snow(month, world->objects.snow_first_month, world->objects.snow_last_month);
+	inputs.winter = winter_now(world);
 	inputs.snowfall = rain_intensity(&world->rain, &world->settings->render) * SDL_min(4.0f * inputs.winter, 1.0f);
 	inputs.reset = SDL_min(month_jump, 12.0f - month_jump) > 0.25f;
 	// Cold enough, all of the water held still: the ice over all of it
@@ -1234,10 +1244,10 @@ static void render_frame(world_t *world, camera_t *camera, const world_render_op
 		// The rain (rain.h): how hard, how wet things are, its clock
 		// (snow does not wet things nor ring the water)
 		scene.weather[0] = camera->underwater ? 0.0f : rain_intensity(&world->rain, &world->settings->render)
-			* (1.0f - SDL_min(4.0f * season_snow(world->objects.month, world->objects.snow_first_month, world->objects.snow_last_month), 1.0f));
+			* (1.0f - SDL_min(4.0f * winter_now(world), 1.0f));
 		// (snow does not wet things: as much of the wetness as falls as rain)
 		scene.weather[1] = world->rain.wetness
-			* (1.0f - SDL_min(4.0f * season_snow(world->objects.month, world->objects.snow_first_month, world->objects.snow_last_month), 1.0f));
+			* (1.0f - SDL_min(4.0f * winter_now(world), 1.0f));
 		scene.weather[3] = world->objects.snow_amount;
 		// (what lies under water takes no snow: ground_water.glsl)
 		scene_ground_set(world->renderer.height_texture, water_gpu_depth_texture(&world->water));
@@ -1759,7 +1769,7 @@ static void render_frame(world_t *world, camera_t *camera, const world_render_op
 			rain_world.screen_height = (float)world->scene_target.height;
 			// What falls: snow as soon as the snow's months have begun (a
 			// week or so of sleet), rain again as they end
-			rain_world.snow = SDL_min(4.0f * season_snow(world->objects.month, world->objects.snow_first_month, world->objects.snow_last_month), 1.0f);
+			rain_world.snow = SDL_min(4.0f * winter_now(world), 1.0f);
 			rain_draw(&world->rain, pass, camera, &world->lit_render, &rain_world, world->daylight.sun_elevation_degrees);
 		}
 		trace_mark("rain");

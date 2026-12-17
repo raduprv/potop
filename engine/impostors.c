@@ -9,7 +9,7 @@
 // objects.c's PLANT_AUTUMN_SPREAD: how far apart the trees are in their autumn
 #define IMPOSTOR_PLANT_AUTUMN_SPREAD 0.12f
 // Raise when a plant's pictures are made differently: only theirs are baked again
-#define IMPOSTOR_PLANT_BAKE_VERSION 4
+#define IMPOSTOR_PLANT_BAKE_VERSION 5
 
 #include <SDL3/SDL.h>
 
@@ -41,7 +41,8 @@ static picture_layout_t layout_for(const object_model_t *model, float month)
 
 	layout.plant = model->plant_buffer != NULL;
 	layout.thumbnail = false;
-	layout.month_index = layout.plant ? season_month_index(month) : -1;
+	// (the seasons taken out: a plant's pictures are of no month, one set)
+	layout.month_index = layout.plant ? 0 : -1;
 	layout.month = month;
 	layout.grid_x = layout.plant ? IMPOSTOR_PLANT_AZIMUTHS : IMPOSTOR_GRID;
 	layout.grid_y = layout.plant ? IMPOSTOR_PLANT_ELEVATIONS : IMPOSTOR_GRID;
@@ -522,17 +523,8 @@ static bool bake(impostor_baker_t *baker, const object_model_t *model, const pic
 				vertex_uniforms.frame[1] = y;
 				vertex_uniforms.frame[2] = layout->thumbnail ? 2 : (layout->plant ? 1 : 0);
 				SDL_memcpy(vertex_uniforms.sphere, sphere, sizeof(vertex_uniforms.sphere));
-				// A plant's month cells (objects.c's plant_month_cells,
-				// the snow aside): each moved to that month's picture
-				if (layout->plant)
-				{
-					for (int c = 0; c < model->month_cell_count && c < PLANT_MONTH_CELLS; c++)
-					{
-						vertex_uniforms.month_offsets[c][0] = model->month_cells[c].month_offsets[layout->month_index][0];
-						vertex_uniforms.month_offsets[c][1] = model->month_cells[c].month_offsets[layout->month_index][1];
-						vertex_uniforms.frame[3] = c + 1;
-					}
-				}
+				// (the seasons taken out: a plant's own pictures, none moved
+				// to a month's, as the plants themselves are drawn)
 				gpu_pass_viewport_of(pass, &viewport);
 				for (int k = 0; k < model->material_count; k++)
 				{
@@ -547,22 +539,8 @@ static bool bake(impostor_baker_t *baker, const object_model_t *model, const pic
 					{
 						continue;
 					}
-					// A plant's material in the month baked: how far into
-					// its autumn, how much it turns, whether it falls
-					// (objects.c's season for plant.vert)
-					if (layout->plant)
-					{
-						float first = material->autumn_first_month >= 1.0f ? material->autumn_first_month : 10.0f;
-						float last = material->autumn_last_month >= 1.0f ? material->autumn_last_month : 11.0f;
-						float leaves = material->leaves_month >= 1.0f ? material->leaves_month : 4.0f;
-
-						vertex_uniforms.season[0] = season_autumn(layout->month, first, last, leaves);
-						vertex_uniforms.season[1] = IMPOSTOR_PLANT_AUTUMN_SPREAD;
-						vertex_uniforms.season[2] = material->alpha_tested ? material->autumn : 0.0f;
-						vertex_uniforms.season[3] = material->alpha_tested ? material->falls : 0.0f;
-						SDL_memcpy(fragment_uniforms.autumn_color_a, material->autumn_colors[0], sizeof(float) * 3);
-						SDL_memcpy(fragment_uniforms.autumn_color_b, material->autumn_colors[1], sizeof(float) * 3);
-					}
+					// (no autumn in the picture: the season left at none, nothing
+					// turns or falls)
 					gpu_push_block(GPU_STAGE_VERTEX, 0, &vertex_uniforms,
 						layout->plant ? sizeof(vertex_uniforms) : sizeof(int32_t) * 4 + sizeof(float) * 4);
 					gpu_pass_textures(pass, GPU_STAGE_FRAGMENT, 0, &texture_binding, 1);
