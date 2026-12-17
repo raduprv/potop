@@ -54,9 +54,9 @@ void water_gpu_brush(struct water_s *water, float center_x, float center_z, floa
 // (the terrain renderer's), and what decides the surface
 typedef struct
 {
-	SDL_GPUTexture *height_texture;        // R32F, compute storage write
-	SDL_GPUTexture *normal_texture;        // RGBA8, compute storage write
-	SDL_GPUTexture *surface_texture;       // RGBA8, compute storage read and write
+	gpu_texture_t *height_texture;        // R32F, compute storage write
+	gpu_texture_t *normal_texture;        // RGBA8, compute storage write
+	gpu_texture_t *surface_texture;       // RGBA8, compute storage read and write
 	int normal_reach;                      // the material normal's reach, cells
 	float bare_units;                      // the bare rock shows through this much soil
 	float silt_visible_units;              // silt shows from...
@@ -95,11 +95,11 @@ void water_gpu_sync(struct water_s *water, const terrain_t *terrain);
 // The textures the renderer draws the water from (NULL until the first
 // step): R32F depth (meters), RGBA16F flow velocity (m/s, x and z),
 // sediment concentration, busiest pipe's speed
-SDL_GPUTexture *water_gpu_depth_texture(const struct water_s *water);
+gpu_texture_t *water_gpu_depth_texture(const struct water_s *water);
 
 // Each frame: the ice (water_ice.h; NULL: none), the water under it held
 // still where it is thick enough
-void water_gpu_set_ice(struct water_s *water, SDL_GPUTexture *ice_texture);
-SDL_GPUTexture *water_gpu_flow_texture(const struct water_s *water);
+void water_gpu_set_ice(struct water_s *water, gpu_texture_t *ice_texture);
+gpu_texture_t *water_gpu_flow_texture(const struct water_s *water);
 
 #endif

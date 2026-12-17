@@ -218,9 +218,9 @@ SDL_COMPILE_TIME_ASSERT(water_gpu_parameters_size, sizeof(water_gpu_parameters_t
 
 typedef struct
 {
-	SDL_GPUTransferBuffer *transfer;
+	gpu_readback_t *transfer;
 	uint32_t capacity;
-	SDL_GPUFence *fence;
+	gpu_fence_t *fence;
 	uint64_t sequence;             // order of asking
 	uint32_t serial;               // the CPU's edit serial when asked
 	uint32_t generation;           // clears since the start, when asked
@@ -274,7 +274,7 @@ typedef struct water_gpu_s
 	// Steps recorded since the last submit, and the fence of the last
 	// submit made for that (runs without frames: the tests, the warmup)
 	int32_t steps_since_submit;
-	SDL_GPUFence *step_fence;
+	gpu_fence_t *step_fence;
 	bool stepped_since_render;         // the depth texture's previous step moves on
 	// The last statistics copied back showed no tile changed nor asking for
 	// anything (a map with no water moving): they are then copied only
@@ -287,27 +287,27 @@ typedef struct water_gpu_s
 	// The GPU's side
 	bool ready;
 	bool failed;
-	SDL_GPUBuffer *buffers[BUFFER_COUNT];
-	SDL_GPUBuffer *obstacle_buffer;
-	SDL_GPUBuffer *soil_buffer;
-	SDL_GPUBuffer *command_buffer;
-	SDL_GPUBuffer *argument_buffer;    // indirect dispatch arguments
-	SDL_GPUTexture *depth_texture;
-	SDL_GPUTexture *flow_texture;
+	gpu_buffer_t *buffers[BUFFER_COUNT];
+	gpu_buffer_t *obstacle_buffer;
+	gpu_buffer_t *soil_buffer;
+	gpu_buffer_t *command_buffer;
+	gpu_buffer_t *argument_buffer;    // indirect dispatch arguments
+	gpu_texture_t *depth_texture;
+	gpu_texture_t *flow_texture;
 	// The ice that holds the water still (water_gpu_set_ice; NULL: none),
 	// and what stands in for it without (all clear)
-	SDL_GPUTexture *ice_texture;
-	SDL_GPUTexture *ice_stand_in;
-	SDL_GPUComputePipeline *control_pipeline;
-	SDL_GPUComputePipeline *tiles_pipeline;
-	SDL_GPUComputePipeline *fluxes_pipeline;
-	SDL_GPUComputePipeline *update_list_pipeline;
-	SDL_GPUComputePipeline *depths_pipeline;
-	SDL_GPUComputePipeline *finish_pipeline;
-	SDL_GPUComputePipeline *sources_pipeline;
-	SDL_GPUComputePipeline *cells_pipeline;
-	SDL_GPUComputePipeline *render_pipeline;
-	SDL_GPUComputePipeline *ground_pipeline;   // the terrain's textures (water_ground.comp)
+	gpu_texture_t *ice_texture;
+	gpu_texture_t *ice_stand_in;
+	gpu_compute_pipeline_t *control_pipeline;
+	gpu_compute_pipeline_t *tiles_pipeline;
+	gpu_compute_pipeline_t *fluxes_pipeline;
+	gpu_compute_pipeline_t *update_list_pipeline;
+	gpu_compute_pipeline_t *depths_pipeline;
+	gpu_compute_pipeline_t *finish_pipeline;
+	gpu_compute_pipeline_t *sources_pipeline;
+	gpu_compute_pipeline_t *cells_pipeline;
+	gpu_compute_pipeline_t *render_pipeline;
+	gpu_compute_pipeline_t *ground_pipeline;   // the terrain's textures (water_ground.comp)
 	// Where the terrain's textures go, and the tiles asked to be drawn
 	// again (one request each)
 	water_ground_targets_t ground;
@@ -316,8 +316,8 @@ typedef struct water_gpu_s
 	bool ground_live;                      // they are drawn from here now
 	uint8_t *ground_requested;
 	uint64_t ground_ticks;                 // the last pass (its fade)
-	SDL_GPUComputePipeline *erode_pipeline;
-	SDL_GPUComputePipeline *collapse_pipeline;
+	gpu_compute_pipeline_t *erode_pipeline;
+	gpu_compute_pipeline_t *collapse_pipeline;
 	water_gpu_parameters_t parameters;
 	uint8_t *scratch;              // one tile packed for the GPU
 } water_gpu_t;
@@ -430,33 +430,32 @@ void water_gpu_release(water_t *water)
 	}
 	if (state->ready && gpu.device != NULL)
 	{
-		SDL_GPUComputePipeline *pipelines[] = { state->control_pipeline, state->tiles_pipeline, state->fluxes_pipeline,
+		gpu_compute_pipeline_t *pipelines[] = { state->control_pipeline, state->tiles_pipeline, state->fluxes_pipeline,
 			state->update_list_pipeline, state->depths_pipeline, state->finish_pipeline, state->sources_pipeline, state->cells_pipeline,
 			state->render_pipeline, state->erode_pipeline, state->collapse_pipeline, state->ground_pipeline };
 
 		gpu_submit_work(NULL);
-		SDL_WaitForGPUIdle(gpu.device);
+		gpu_wait_idle();
 		if (state->step_fence != NULL)
 		{
-			SDL_ReleaseGPUFence(gpu.device, state->step_fence);
+			gpu_fence_release(state->step_fence);
 		}
 		for (int i = 0; i < DOWNLOAD_SLOTS; i++)
 		{
 			if (state->downloads[i].fence != NULL)
 			{
-				SDL_ReleaseGPUFence(gpu.device, state->downloads[i].fence);
+				gpu_fence_release(state->downloads[i].fence);
 			}
 			if (state->downloads[i].transfer != NULL)
 			{
-				frame_profile_count(FRAME_GPU_RELEASED, 1);
-				SDL_ReleaseGPUTransferBuffer(gpu.device, state->downloads[i].transfer);
+				gpu_readback_release(state->downloads[i].transfer);
 			}
 		}
 		for (size_t i = 0; i < SDL_arraysize(pipelines); i++)
 		{
 			if (pipelines[i] != NULL)
 			{
-				SDL_ReleaseGPUComputePipeline(gpu.device, pipelines[i]);
+				gpu_release_compute_pipeline(pipelines[i]);
 			}
 		}
 	}
@@ -731,8 +730,7 @@ static bool create_resources(water_t *water)
 		SDL_zero(info);
 		info.usage = SDL_GPU_TRANSFERBUFFERUSAGE_DOWNLOAD;
 		info.size = control_words * 4 + DOWNLOAD_BUDGET_TILES * DOWNLOAD_TILE_BYTES + DOWNLOAD_TERRAIN_TILES * DOWNLOAD_TERRAIN_BYTES;
-		state->downloads[i].transfer = SDL_CreateGPUTransferBuffer(gpu.device, &info);
-		frame_profile_count(FRAME_GPU_TRANSFERS_MADE, 1);
+		state->downloads[i].transfer = gpu_readback_create(info.size);
 		state->downloads[i].capacity = info.size;
 		state->downloads[i].tiles = SDL_calloc(DOWNLOAD_BUDGET_TILES + DOWNLOAD_TERRAIN_TILES, sizeof(int32_t));
 		ok = state->downloads[i].transfer != NULL && state->downloads[i].tiles != NULL;
@@ -800,8 +798,8 @@ static bool create_baked_resources(water_t *water)
 	// with water go up)
 	SDL_GPUTextureUsageFlags clearable = SDL_GPU_TEXTUREUSAGE_SAMPLER | SDL_GPU_TEXTUREUSAGE_COLOR_TARGET;
 
-	state->baked_clearable = SDL_GPUTextureSupportsFormat(gpu.device, SDL_GPU_TEXTUREFORMAT_R32G32_FLOAT, SDL_GPU_TEXTURETYPE_2D, clearable)
-		&& SDL_GPUTextureSupportsFormat(gpu.device, SDL_GPU_TEXTUREFORMAT_R16G16B16A16_FLOAT, SDL_GPU_TEXTURETYPE_2D, clearable);
+	state->baked_clearable = gpu_format_supported(SDL_GPU_TEXTUREFORMAT_R32G32_FLOAT, SDL_GPU_TEXTURETYPE_2D, clearable)
+		&& gpu_format_supported(SDL_GPU_TEXTUREFORMAT_R16G16B16A16_FLOAT, SDL_GPU_TEXTURETYPE_2D, clearable);
 	state->depth_texture = gpu_create_texture(SDL_GPU_TEXTURETYPE_2D, SDL_GPU_TEXTUREFORMAT_R32G32_FLOAT, (uint32_t)water->size,
 		(uint32_t)water->size, 1, 1, state->baked_clearable ? clearable : SDL_GPU_TEXTUREUSAGE_SAMPLER);
 	state->flow_texture = gpu_create_texture(SDL_GPU_TEXTURETYPE_2D, SDL_GPU_TEXTUREFORMAT_R16G16B16A16_FLOAT, (uint32_t)water->size,
@@ -903,7 +901,7 @@ static bool clear_baked_textures(water_t *water)
 	water_gpu_t *state = water->gpu;
 	SDL_GPUCommandBuffer *command_buffer;
 	SDL_GPUColorTargetInfo targets[2];
-	SDL_GPURenderPass *pass;
+	gpu_render_pass_t *pass;
 
 	if (!state->baked_clearable || (command_buffer = gpu_commands()) == NULL)
 	{
@@ -917,12 +915,12 @@ static bool clear_baked_textures(water_t *water)
 		targets[i].load_op = SDL_GPU_LOADOP_CLEAR;
 		targets[i].store_op = SDL_GPU_STOREOP_STORE;
 	}
-	pass = SDL_BeginGPURenderPass(command_buffer, targets, 2, NULL);
+	pass = gpu_pass_begin_described(targets, 2, NULL);
 	if (pass == NULL)
 	{
 		return false;
 	}
-	SDL_EndGPURenderPass(pass);
+	gpu_pass_end(pass);
 	return true;
 }
 
@@ -1033,18 +1031,18 @@ static bool ensure_resources(water_t *water)
 // One kernel, in a compute pass of its own (passes are what orders their
 // reads and writes). groups 0 with indirect_word: the group count is in
 // the control buffer at that word.
-static void dispatch(water_t *water, SDL_GPUComputePipeline *pipeline, int32_t mode, uint32_t groups, int32_t indirect_word)
+static void dispatch(water_t *water, gpu_compute_pipeline_t *pipeline, int32_t mode, uint32_t groups, int32_t indirect_word)
 {
 	water_gpu_t *state = water->gpu;
 	SDL_GPUStorageBufferReadWriteBinding buffers[BUFFER_COUNT];
 	SDL_GPUStorageTextureReadWriteBinding textures[3];
-	SDL_GPUBuffer *read_only[3] = { state->obstacle_buffer, state->soil_buffer, state->command_buffer };
+	gpu_buffer_t *read_only[3] = { state->obstacle_buffer, state->soil_buffer, state->command_buffer };
 	bool render = pipeline == state->render_pipeline;
 	bool ground = pipeline != NULL && pipeline == state->ground_pipeline;
 	uint32_t texture_count = render ? 2 : (ground ? 3 : 0);
 	bool control = pipeline == state->control_pipeline;
 	SDL_GPUCommandBuffer *command_buffer;
-	SDL_GPUComputePass *pass;
+	gpu_compute_pass_t *pass;
 
 	gpu_flush_uploads();
 	command_buffer = gpu_commands();
@@ -1071,34 +1069,34 @@ static void dispatch(water_t *water, SDL_GPUComputePipeline *pipeline, int32_t m
 		textures[1].texture = state->ground.normal_texture;
 		textures[2].texture = state->ground.surface_texture;
 	}
-	pass = SDL_BeginGPUComputePass(command_buffer, texture_count > 0 ? textures : NULL, texture_count, buffers, control ? 2 : BUFFER_COUNT);
+	pass = gpu_compute_begin_described(texture_count > 0 ? textures : NULL, texture_count, buffers, control ? 2 : BUFFER_COUNT);
 	if (pass == NULL)
 	{
 		return;
 	}
-	SDL_BindGPUComputePipeline(pass, pipeline);
+	gpu_compute_pipeline(pass, pipeline);
 	if (!control)
 	{
-		SDL_BindGPUComputeStorageBuffers(pass, 0, read_only, 3);
+		gpu_compute_read_buffers(pass, 0, read_only, 3);
 	}
 	if (pipeline == state->fluxes_pipeline)
 	{
-		SDL_GPUTextureSamplerBinding ice = { state->ice_texture != NULL ? state->ice_texture : state->ice_stand_in, gpu.nearest_clamp };
+		gpu_sampled_texture_t ice = { state->ice_texture != NULL ? state->ice_texture : state->ice_stand_in, gpu.nearest_clamp };
 
-		SDL_BindGPUComputeSamplers(pass, 0, &ice, 1);
+		gpu_compute_textures(pass, 0, &ice, 1);
 		state->parameters.ice[0] = state->ice_texture != NULL ? 1 : 0;
 	}
 	state->parameters.mode = mode;
-	SDL_PushGPUComputeUniformData(command_buffer, 0, &state->parameters, sizeof(state->parameters));
+	gpu_compute_push_block(0, &state->parameters, sizeof(state->parameters));
 	if (indirect_word >= 0)
 	{
-		SDL_DispatchGPUComputeIndirect(pass, state->argument_buffer, (uint32_t)indirect_word * 4);
+		gpu_compute_dispatch_indirect(pass, state->argument_buffer, (uint32_t)indirect_word * 4);
 	}
 	else if (groups > 0)
 	{
-		SDL_DispatchGPUCompute(pass, groups, 1, 1);
+		gpu_compute_dispatch(pass, groups, 1, 1);
 	}
-	SDL_EndGPUComputePass(pass);
+	gpu_compute_end(pass);
 }
 
 static uint32_t tile_thread_groups(const water_gpu_t *state)
@@ -1121,7 +1119,7 @@ static void fill_grid_parameters(water_t *water)
 // ---------------------------------------------------------------------------
 // The CPU's changes going up
 
-static void upload_tile_array(water_t *water, SDL_GPUBuffer *buffer, const void *source, size_t element_size, int32_t tile)
+static void upload_tile_array(water_t *water, gpu_buffer_t *buffer, const void *source, size_t element_size, int32_t tile)
 {
 	pack_tile(water, source, element_size, tile, water->gpu->scratch);
 	gpu_upload_buffer(buffer, tile_offset(tile, element_size), water->gpu->scratch, TILE_CELLS * element_size);
@@ -1468,13 +1466,13 @@ void water_gpu_step(water_t *water, const terrain_t *terrain, const water_settin
 	state->steps_since_submit++;
 	if (state->steps_since_submit >= 8 && gpu.command_buffer == NULL)
 	{
-		SDL_GPUFence *fence = NULL;
+		gpu_fence_t *fence = NULL;
 
 		gpu_submit_work(&fence);
 		if (state->step_fence != NULL)
 		{
-			SDL_WaitForGPUFences(gpu.device, true, &state->step_fence, 1);
-			SDL_ReleaseGPUFence(gpu.device, state->step_fence);
+			gpu_fence_wait(state->step_fence);
+			gpu_fence_release(state->step_fence);
 		}
 		state->step_fence = fence;
 		state->steps_since_submit = 0;
@@ -1765,7 +1763,7 @@ static int32_t apply_terrain_tile(water_t *water, const uint8_t *data, int32_t t
 static void apply_download(water_t *water, download_t *download)
 {
 	water_gpu_t *state = water->gpu;
-	const uint8_t *mapped = SDL_MapGPUTransferBuffer(gpu.device, download->transfer, false);
+	const uint8_t *mapped = gpu_readback_map(download->transfer);
 	bool current = download->generation == state->generation;
 	size_t offset = 0;
 	int32_t ground_change = 0;
@@ -1809,7 +1807,7 @@ static void apply_download(water_t *water, download_t *download)
 			offset += DOWNLOAD_TILE_BYTES;
 		}
 	}
-	SDL_UnmapGPUTransferBuffer(gpu.device, download->transfer);
+	gpu_readback_unmap(download->transfer);
 	// Erosion is slow and gradual: the near shadows follow only once the
 	// ground has changed noticeably (the far map never: it does not show
 	// centimeters). What counts is the largest change of each copy (about
@@ -1846,15 +1844,15 @@ void water_gpu_poll(water_t *water)
 				oldest = &state->downloads[i];
 			}
 		}
-		if (oldest == NULL || !SDL_QueryGPUFence(gpu.device, oldest->fence))
+		if (oldest == NULL || !gpu_fence_done(oldest->fence))
 		{
 			return;
 		}
 		// Done already, so this does not wait: it lets SDL clean up the
 		// finished command buffers, which it otherwise does only when a
 		// frame is submitted (runs without frames would pile them up)
-		SDL_WaitForGPUFences(gpu.device, true, &oldest->fence, 1);
-		SDL_ReleaseGPUFence(gpu.device, oldest->fence);
+		gpu_fence_wait(oldest->fence);
+		gpu_fence_release(oldest->fence);
 		oldest->fence = NULL;
 		oldest->busy = false;
 		apply_download(water, oldest);
@@ -1863,11 +1861,11 @@ void water_gpu_poll(water_t *water)
 
 // Records the copies of the statistics and of count tiles into a transfer
 // buffer, and clears what the GPU counted since the last copy
-static void record_download(water_t *water, SDL_GPUTransferBuffer *transfer, bool statistics, const int32_t *tiles, int32_t count)
+static void record_download(water_t *water, gpu_readback_t *transfer, bool statistics, const int32_t *tiles, int32_t count)
 {
 	water_gpu_t *state = water->gpu;
 	SDL_GPUCommandBuffer *command_buffer;
-	SDL_GPUCopyPass *copy_pass;
+	gpu_copy_pass_t *copy_pass;
 	uint32_t offset = 0;
 
 	gpu_flush_uploads();
@@ -1876,13 +1874,13 @@ static void record_download(water_t *water, SDL_GPUTransferBuffer *transfer, boo
 	{
 		return;
 	}
-	copy_pass = SDL_BeginGPUCopyPass(command_buffer);
+	copy_pass = gpu_copy_begin();
 #define COPY(buffer_, source_offset, size_) \
 	do \
 	{ \
 		SDL_GPUBufferRegion source = { (buffer_), (source_offset), (size_) }; \
 		SDL_GPUTransferBufferLocation destination = { transfer, offset }; \
-		SDL_DownloadFromGPUBuffer(copy_pass, &source, &destination); \
+		gpu_copy_read_buffer(copy_pass, &source, &destination); \
 		offset += (size_); \
 	} \
 	while (0)
@@ -1907,7 +1905,7 @@ static void record_download(water_t *water, SDL_GPUTransferBuffer *transfer, boo
 		}
 	}
 #undef COPY
-	SDL_EndGPUCopyPass(copy_pass);
+	gpu_copy_end(copy_pass);
 	if (statistics)
 	{
 		fill_grid_parameters(water);
@@ -1988,7 +1986,7 @@ void water_gpu_end_frame(water_t *water, const terrain_t *terrain, float focus_x
 {
 	water_gpu_t *state = water->gpu;
 	download_t *slot = NULL;
-	SDL_GPUFence *fence = NULL;
+	gpu_fence_t *fence = NULL;
 
 	if (water->baked)
 	{
@@ -2067,7 +2065,7 @@ void water_gpu_end_frame(water_t *water, const terrain_t *terrain, float focus_x
 					oldest = &state->downloads[i];
 				}
 			}
-			SDL_WaitForGPUFences(gpu.device, true, &oldest->fence, 1);
+			gpu_fence_wait(oldest->fence);
 			frame_profile_end(FRAME_COPY_WAIT, wait_start);
 			water_gpu_poll(water);
 		}
@@ -2118,7 +2116,7 @@ void water_gpu_end_frame(water_t *water, const terrain_t *terrain, float focus_x
 void water_gpu_sync(water_t *water, const terrain_t *terrain)
 {
 	water_gpu_t *state = water->gpu;
-	SDL_GPUTransferBuffer *transfer;
+	gpu_readback_t *transfer;
 	SDL_GPUTransferBufferCreateInfo info;
 	int32_t *tiles;
 
@@ -2129,13 +2127,13 @@ void water_gpu_sync(water_t *water, const terrain_t *terrain)
 	send_changes(water, terrain);
 	// Whatever is in flight lands first
 	{
-		SDL_GPUFence *fence = NULL;
+		gpu_fence_t *fence = NULL;
 
 		gpu_submit_work(&fence);
 		if (fence != NULL)
 		{
-			SDL_WaitForGPUFences(gpu.device, true, &fence, 1);
-			SDL_ReleaseGPUFence(gpu.device, fence);
+			gpu_fence_wait(fence);
+			gpu_fence_release(fence);
 		}
 		// With nothing new to submit there is no fence above: wait for
 		// the copies themselves, or their counters would be lost
@@ -2143,7 +2141,7 @@ void water_gpu_sync(water_t *water, const terrain_t *terrain)
 		{
 			if (state->downloads[i].busy)
 			{
-				SDL_WaitForGPUFences(gpu.device, true, &state->downloads[i].fence, 1);
+				gpu_fence_wait(state->downloads[i].fence);
 			}
 		}
 		water_gpu_poll(water);
@@ -2152,16 +2150,14 @@ void water_gpu_sync(water_t *water, const terrain_t *terrain)
 	SDL_zero(info);
 	info.usage = SDL_GPU_TRANSFERBUFFERUSAGE_DOWNLOAD;
 	info.size = statistics_bytes(state) + SYNC_BATCH_TILES * DOWNLOAD_TILE_BYTES;
-	transfer = SDL_CreateGPUTransferBuffer(gpu.device, &info);
-	frame_profile_count(FRAME_GPU_TRANSFERS_MADE, 1);
+	transfer = gpu_readback_create(info.size);
 	tiles = SDL_malloc(sizeof(int32_t) * SYNC_BATCH_TILES);
 	if (transfer == NULL || tiles == NULL)
 	{
 		SDL_LogError(SDL_LOG_CATEGORY_APPLICATION, "Water: cannot copy the water back: %s", SDL_GetError());
 		if (transfer != NULL)
 		{
-			frame_profile_count(FRAME_GPU_RELEASED, 1);
-			SDL_ReleaseGPUTransferBuffer(gpu.device, transfer);
+			gpu_readback_release(transfer);
 		}
 		SDL_free(tiles);
 		return;
@@ -2170,7 +2166,7 @@ void water_gpu_sync(water_t *water, const terrain_t *terrain)
 	for (int32_t first = 0; first < 2 * state->tile_count; first += SYNC_BATCH_TILES)
 	{
 		download_t download;
-		SDL_GPUFence *fence = NULL;
+		gpu_fence_t *fence = NULL;
 
 		SDL_zero(download);
 		download.transfer = transfer;
@@ -2198,17 +2194,16 @@ void water_gpu_sync(water_t *water, const terrain_t *terrain)
 		gpu_submit_work(&fence);
 		if (fence != NULL)
 		{
-			SDL_WaitForGPUFences(gpu.device, true, &fence, 1);
-			SDL_ReleaseGPUFence(gpu.device, fence);
+			gpu_fence_wait(fence);
+			gpu_fence_release(fence);
 		}
 		apply_download(water, &download);
 	}
-	frame_profile_count(FRAME_GPU_RELEASED, 1);
-	SDL_ReleaseGPUTransferBuffer(gpu.device, transfer);
+	gpu_readback_release(transfer);
 	SDL_free(tiles);
 }
 
-void water_gpu_set_ice(water_t *water, SDL_GPUTexture *ice_texture)
+void water_gpu_set_ice(water_t *water, gpu_texture_t *ice_texture)
 {
 	if (water->gpu != NULL)
 	{
@@ -2216,12 +2211,12 @@ void water_gpu_set_ice(water_t *water, SDL_GPUTexture *ice_texture)
 	}
 }
 
-SDL_GPUTexture *water_gpu_depth_texture(const water_t *water)
+gpu_texture_t *water_gpu_depth_texture(const water_t *water)
 {
 	return water->gpu != NULL ? water->gpu->depth_texture : NULL;
 }
 
-SDL_GPUTexture *water_gpu_flow_texture(const water_t *water)
+gpu_texture_t *water_gpu_flow_texture(const water_t *water)
 {
 	return water->gpu != NULL ? water->gpu->flow_texture : NULL;
 }
