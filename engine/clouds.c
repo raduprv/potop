@@ -4,6 +4,7 @@
 #include "file_io.h"
 #include "math3d.h"
 
+#include "gpu_timer.h"
 #include "profile.h"
 #include <SDL3/SDL.h>
 
@@ -914,6 +915,7 @@ gpu_render_pass_t *clouds_draw(clouds_t *clouds, gpu_texture_t *color_texture, g
 
 		SDL_zero(dome);
 		dome.texture = clouds->dome_texture;
+		gpu_timer_mark_begin(GPU_PASS_CLOUDS_DOME);
 		compute = (gpu.command_buffer != NULL ? gpu_compute_begin_described(&dome, 1, NULL, 0) : NULL);
 		if (compute == NULL)
 		{
@@ -937,6 +939,7 @@ gpu_render_pass_t *clouds_draw(clouds_t *clouds, gpu_texture_t *color_texture, g
 			gpu_compute_dispatch(compute, (cells * cells + 63) / 64, 1, 1);
 		}
 		gpu_compute_end(compute);
+		gpu_timer_mark_end(GPU_PASS_CLOUDS_DOME);
 	}
 
 	// The shadows on the land, now and then (their columns of the layer,
@@ -968,12 +971,14 @@ gpu_render_pass_t *clouds_draw(clouds_t *clouds, gpu_texture_t *color_texture, g
 		compute = (gpu.command_buffer != NULL ? gpu_compute_begin_described(&shadow, 1, NULL, 0) : NULL);
 		if (compute != NULL)
 		{
+			gpu_timer_mark_begin(GPU_PASS_CLOUDS_SHADOW);
 			gpu_compute_pipeline(compute, clouds->shadow_pipeline);
 			gpu_compute_textures(compute, 0, textures, 4);
 			gpu_compute_push_block(0, scene, sizeof(*scene));
 			gpu_compute_push_block(1, &uniforms, sizeof(uniforms));
 			gpu_compute_dispatch(compute, (SHADOW_MAP_SIZE * rows + 63) / 64, 1, 1);
 			gpu_compute_end(compute);
+			gpu_timer_mark_end(GPU_PASS_CLOUDS_SHADOW);
 			clouds->shadow_rows_made = first_row + rows;
 			// (the last rows: the map is whole again)
 			if (clouds->shadow_rows_made >= (uint32_t)SHADOW_MAP_SIZE)
@@ -1003,6 +1008,8 @@ gpu_render_pass_t *clouds_draw(clouds_t *clouds, gpu_texture_t *color_texture, g
 		color.texture = color_texture;
 		color.load_op = SDL_GPU_LOADOP_LOAD;
 		color.store_op = SDL_GPU_STOREOP_STORE;
+		// (ended by who ends the pass given back: world_render.c)
+		gpu_timer_mark_begin(GPU_PASS_CLOUDS_DRAW);
 		pass = (gpu.command_buffer != NULL ? gpu_pass_begin_described(&color, 1, NULL) : NULL);
 		if (pass == NULL)
 		{

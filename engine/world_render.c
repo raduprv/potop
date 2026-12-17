@@ -1688,6 +1688,7 @@ static void render_frame(world_t *world, camera_t *camera, const world_render_op
 			if (cloud_pass != NULL)
 			{
 				render_target_pause(&world->scene_target, cloud_pass);
+				gpu_timer_end(&world->gpu_timer, GPU_PASS_CLOUDS_DRAW);
 			}
 			pass = render_target_resume(&world->scene_target);
 			if (pass == NULL)
