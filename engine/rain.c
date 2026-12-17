@@ -54,11 +54,11 @@ typedef struct
 	float map[4];                  // cells per side, cell size (m), the splashes' half width, a splash's life (s)
 } rain_uniforms_t;
 
-static SDL_GPUGraphicsPipeline *make_pipeline(const char *vertex_name, uint32_t vertex_samplers, uint32_t vertex_uniforms,
+static gpu_pipeline_t *make_pipeline(const char *vertex_name, uint32_t vertex_samplers, uint32_t vertex_uniforms,
 	const char *fragment_name, uint32_t fragment_uniforms, const char *name)
 {
 	gpu_pipeline_info_t info;
-	SDL_GPUGraphicsPipeline *pipeline = NULL;
+	gpu_pipeline_t *pipeline = NULL;
 
 	SDL_zero(info);
 	info.vertex_shader = gpu_load_shader(vertex_name, vertex_samplers, 0, vertex_uniforms);
@@ -73,11 +73,11 @@ static SDL_GPUGraphicsPipeline *make_pipeline(const char *vertex_name, uint32_t 
 	}
 	if (info.vertex_shader != NULL)
 	{
-		SDL_ReleaseGPUShader(gpu.device, info.vertex_shader);
+		gpu_release_shader(info.vertex_shader);
 	}
 	if (info.fragment_shader != NULL)
 	{
-		SDL_ReleaseGPUShader(gpu.device, info.fragment_shader);
+		gpu_release_shader(info.fragment_shader);
 	}
 	return pipeline;
 }
@@ -95,13 +95,13 @@ bool rain_create(rain_t *rain)
 
 void rain_destroy(rain_t *rain)
 {
-	SDL_GPUGraphicsPipeline *pipelines[4] = { rain->drop_pipeline, rain->splash_pipeline, rain->rainbow_pipeline, rain->snow_pipeline };
+	gpu_pipeline_t *pipelines[4] = { rain->drop_pipeline, rain->splash_pipeline, rain->rainbow_pipeline, rain->snow_pipeline };
 
 	for (int i = 0; i < 4; i++)
 	{
 		if (pipelines[i] != NULL)
 		{
-			SDL_ReleaseGPUGraphicsPipeline(gpu.device, pipelines[i]);
+			gpu_release_pipeline(pipelines[i]);
 		}
 	}
 	SDL_zerop(rain);
@@ -171,7 +171,7 @@ void rain_dim_light(const rain_t *rain, const render_settings_t *settings, rende
 	}
 }
 
-void rain_draw(rain_t *rain, SDL_GPURenderPass *pass, const camera_t *camera, const render_settings_t *settings,
+void rain_draw(rain_t *rain, gpu_render_pass_t *pass, const camera_t *camera, const render_settings_t *settings,
 	const rain_world_t *world, float sun_elevation_degrees)
 {
 	float intensity = rain_intensity(rain, settings);
@@ -189,14 +189,14 @@ void rain_draw(rain_t *rain, SDL_GPURenderPass *pass, const camera_t *camera, co
 	{
 		float uniforms[4] = { rainbow, 0.0f, 0.0f, 0.0f };
 
-		SDL_BindGPUGraphicsPipeline(pass, rain->rainbow_pipeline);
-		SDL_PushGPUFragmentUniformData(gpu.command_buffer, 1, uniforms, sizeof(uniforms));
-		SDL_DrawGPUPrimitives(pass, 3, 1, 0, 0);
+		gpu_pass_pipeline(pass, rain->rainbow_pipeline);
+		gpu_push_block(GPU_STAGE_FRAGMENT, 1, uniforms, sizeof(uniforms));
+		gpu_draw(pass, 3, 1, 0, 0);
 	}
 	if (intensity > 0.0f && world->height_texture != NULL && world->water_texture != NULL)
 	{
 		rain_uniforms_t uniforms;
-		SDL_GPUTextureSamplerBinding samplers[2] =
+		gpu_sampled_texture_t samplers[2] =
 		{
 			{ world->height_texture, gpu.nearest_clamp },
 			{ world->water_texture, gpu.nearest_clamp },
@@ -226,17 +226,17 @@ void rain_draw(rain_t *rain, SDL_GPURenderPass *pass, const camera_t *camera, co
 		uniforms.map[3] = RAIN_SPLASH_SECONDS;
 		if (splashes > 0 && rain->splash_pipeline != NULL)
 		{
-			SDL_BindGPUGraphicsPipeline(pass, rain->splash_pipeline);
-			SDL_BindGPUVertexSamplers(pass, 0, samplers, 2);
-			SDL_PushGPUVertexUniformData(gpu.command_buffer, 1, &uniforms, sizeof(uniforms));
-			SDL_DrawGPUPrimitives(pass, 6, splashes, 0, 0);
+			gpu_pass_pipeline(pass, rain->splash_pipeline);
+			gpu_pass_textures(pass, GPU_STAGE_VERTEX, 0, samplers, 2);
+			gpu_push_block(GPU_STAGE_VERTEX, 1, &uniforms, sizeof(uniforms));
+			gpu_draw(pass, 6, splashes, 0, 0);
 		}
 		if (drops > 0 && rain->drop_pipeline != NULL)
 		{
-			SDL_BindGPUGraphicsPipeline(pass, rain->drop_pipeline);
-			SDL_BindGPUVertexSamplers(pass, 0, samplers, 2);
-			SDL_PushGPUVertexUniformData(gpu.command_buffer, 1, &uniforms, sizeof(uniforms));
-			SDL_DrawGPUPrimitives(pass, 6, drops, 0, 0);
+			gpu_pass_pipeline(pass, rain->drop_pipeline);
+			gpu_pass_textures(pass, GPU_STAGE_VERTEX, 0, samplers, 2);
+			gpu_push_block(GPU_STAGE_VERTEX, 1, &uniforms, sizeof(uniforms));
+			gpu_draw(pass, 6, drops, 0, 0);
 		}
 		if (flakes > 0 && rain->snow_pipeline != NULL)
 		{
@@ -247,10 +247,10 @@ void rain_draw(rain_t *rain, SDL_GPURenderPass *pass, const camera_t *camera, co
 			snow_uniforms.fall[1] = world->wind[1] * SNOW_WIND_DRIFT;
 			snow_uniforms.fall[2] = SNOW_FALL_SPEED;
 			snow_uniforms.look[0] = SNOW_FLAKE_METERS;
-			SDL_BindGPUGraphicsPipeline(pass, rain->snow_pipeline);
-			SDL_BindGPUVertexSamplers(pass, 0, samplers, 2);
-			SDL_PushGPUVertexUniformData(gpu.command_buffer, 1, &snow_uniforms, sizeof(snow_uniforms));
-			SDL_DrawGPUPrimitives(pass, 6, flakes, 0, 0);
+			gpu_pass_pipeline(pass, rain->snow_pipeline);
+			gpu_pass_textures(pass, GPU_STAGE_VERTEX, 0, samplers, 2);
+			gpu_push_block(GPU_STAGE_VERTEX, 1, &snow_uniforms, sizeof(snow_uniforms));
+			gpu_draw(pass, 6, flakes, 0, 0);
 		}
 	}
 }

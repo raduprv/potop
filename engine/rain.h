@@ -44,18 +44,18 @@ typedef struct
 	bool rainbow_on;
 	float rainbow_strength;        // the game's (1: a good one)
 	float rainbow_shown;           // 0..1, eased towards rainbow_on
-	SDL_GPUGraphicsPipeline *drop_pipeline;
-	SDL_GPUGraphicsPipeline *splash_pipeline;
-	SDL_GPUGraphicsPipeline *rainbow_pipeline;
-	SDL_GPUGraphicsPipeline *snow_pipeline;
+	gpu_pipeline_t *drop_pipeline;
+	gpu_pipeline_t *splash_pipeline;
+	gpu_pipeline_t *rainbow_pipeline;
+	gpu_pipeline_t *snow_pipeline;
 } rain_t;
 
 // What the drawing needs of the world: the ground (meters) and the water
 // on it (meters, the last two steps), as the renderers have them
 typedef struct
 {
-	SDL_GPUTexture *height_texture;    // R32F
-	SDL_GPUTexture *water_texture;     // RG32F (water_gpu_depth_texture)
+	gpu_texture_t *height_texture;    // R32F
+	gpu_texture_t *water_texture;     // RG32F (water_gpu_depth_texture)
 	int map_size;                      // cells per side
 	float cell_size_meters;
 	float wind[2];                     // the clouds' wind, meters per second (x, z)
@@ -84,7 +84,7 @@ void rain_dim_light(const rain_t *rain, const render_settings_t *settings, rende
 
 // In the scene's pass, after everything else (the volumetric clouds too),
 // with the scene's block pushed: the rainbow, then the drops and splashes
-void rain_draw(rain_t *rain, SDL_GPURenderPass *pass, const camera_t *camera, const render_settings_t *settings,
+void rain_draw(rain_t *rain, gpu_render_pass_t *pass, const camera_t *camera, const render_settings_t *settings,
 	const rain_world_t *world, float sun_elevation_degrees);
 
 #endif
