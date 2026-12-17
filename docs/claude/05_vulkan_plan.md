@@ -374,9 +374,10 @@ is where things can look different.
 - The layer now has every kind of call the engine makes: groups, render
   passes, draws, compute passes, copies, readbacks. What is left in the
   other files is more of the same.
-- Left of stage 0: section 10's rules read once more against what the
-  moves needed; `group_test.c` still reads back with SDL_GPU itself (the
-  tests must run on the Vulkan backend unchanged).
+- Stage 0 is done (17 Dec 2026): section 10's rules are what the moves
+  needed, the layer's three tests make no SDL_GPU call but the binds of
+  what their shaders read beside a group. Stage 1 can start; the order
+  of files is Opus's, smallest first.
 
 ## 9. Ray tracing's first use
 
@@ -391,35 +392,92 @@ go; the CPU's BVH stays for the picking ray and for bullets.
 
 ## 10. Rules for the mechanical moves (Opus)
 
+Read against what stage 0's moves needed (17 Dec 2026). The files to copy
+from: `sky_renderer.c` (a small renderer: one group, one draw),
+`objects.c` (everything: the scene's group, materials, buffers, blocks,
+indirect draws, compute, copies), `render_target.c` (passes),
+`clouds.c`'s `send_for_shadow` and `read_shadow` (a readback).
+
+What a move is:
+
 - One file a commit. The message says which file and how many calls it
-  had.
+  had (`tools/count_sdl_gpu.sh` before and after).
+- **Compiled before it is committed** (Radu's rule): the file itself with
+  the flags in `00_START_HERE.md`, and the whole build where it can be
+  made.
 - **No change in what is drawn.** Not a fix, not a cleanup, not a better
   order. A difference in the picture means the move is wrong. Something
   that looks like a bug is written down for Claude and left as it is.
-- No SDL_GPU type or call outside `gpu_sdl.c` in a moved file. No new
-  function in `gpu.h`: if a file needs something the layer lacks, stop and
-  say what.
-- A draw's block is vec4 and mat4 only, 128 bytes at most; otherwise it
-  goes in the draw group as a uniform block and the reason in a comment.
+- **No change in what it costs.** Binds are what costs on the CPU: a move
+  leaves the number of SDL_GPU binds a draw as the file had it. Where the
+  file bound a part of a material only when that part changed, the move
+  does too (two maps over the one group: `material_color_map` and
+  `material_maps_map` in `objects.c`). The first build of the objects'
+  move bound a material's four textures together and cost Radu 20 to 30%
+  of his frame rate.
+- No shader changes but the set names (`SCENE_SET`, `MATERIAL_SET`,
+  `DRAW_SET` in place of `TEXTURE_SET`) and never a binding number: the
+  SPIR-V of a touched shader stays byte for byte what it was (`cmp`).
+  `tools/check_shader_bindings.py` after `make shaders` stays at zero.
+
+What a moved file looks like:
+
+- No SDL_GPU **call** in it. Handles by the layer's names
+  (`gpu_texture_t`, `gpu_buffer_t`, `gpu_sampler_t`, `gpu_pipeline_t`,
+  `gpu_compute_pipeline_t`, `gpu_render_pass_t`, `gpu_readback_t`,
+  `gpu_fence_t`). SDL_GPU's constants (formats, usages, load and store
+  operations, compare operations) and the structs a pipeline is described
+  with (`SDL_GPUVertexAttribute`, `SDL_GPUVertexBufferDescription`) stay:
+  they are the layer's vocabulary until stage 3.
+- No new function in `gpu.h`: if a file needs something the layer lacks,
+  stop and say what.
+- A stage's block of numbers goes up by `gpu_push_block` (a render pass's
+  stages) or `gpu_compute_push_block`, as large as the shader has it, at
+  the slot it had (`GPU_BLOCK_SCENE` 0, `GPU_BLOCK_DRAW` 1). The blocks
+  themselves are not touched: what becomes push constants and what a
+  uniform block is the Vulkan backend's to sort behind the same call
+  (128 bytes and under: push constants; larger: a slice of the frame's
+  uniform arena).
 - Groups are made where the pipeline is made or where the resource is
   loaded, never anew at every draw. The one exception so far is the
   objects' materials (models are loaded, made and loaded again in many
   places): `material_group` in `objects.c` makes a material's group the
   first time it is drawn and keeps it in a table beside the models.
 - A group that holds something another module may replace (a streamed
-  texture, a shadow map made again) is filled again before it is bound:
-  `gpu_group_set_texture` with what is there already costs a compare.
-  Nobody hunts for the places that replace a texture.
-- The scene's group is filled by who owns each part
+  texture, a shadow map made again, a target made again at another size)
+  is filled again before it is bound: `gpu_group_set_texture` with what
+  is there already costs a compare. Nobody hunts for the places that
+  replace a texture.
+- A group whose slots are a row in the shaders from some first slot:
+  `gpu_group_first_slots` once and `gpu_group_bind`. With gaps, or at
+  other numbers in another family of shaders: a static
+  `gpu_group_map_t`, written once through `gpu_group_map_texture` /
+  `gpu_group_map_buffer`, and `gpu_group_bind_mapped`.
+- A bind that returns false: the draw is skipped (the layer has said why
+  in the log). Never draw after a refused bind.
+- The scene's group (`scene_group.h`) is filled by who owns each part
   (`shadow_map_fill_scene_group`, `scene_ground_fill_scene_group`,
   `lights_fill_scene_group`) and bound once, before the renderer's first
   pipeline: under SDL_GPU what is bound stays through the pass's
   pipelines (read in its Vulkan backend: binding a pipeline only marks
   the sets to be written again), so `lights_bind` after every pipeline
-  goes. A renderer's maps (`gpu_group_map_t`) are static, built once.
+  goes. The old binders (`shadow_map_bind_for_shading`,
+  `scene_ground_bind`, `lights_bind`) stay until the last file that calls
+  them is moved.
 - Under SDL_GPU, binding more than a pipeline's shaders read is harmless
   (the objects bind the vertex stage's sky textures for all eight
   pipelines, two of which read them): leave it as the file had it.
+- A render pass: `gpu_pass_begin` with every target's load and store as
+  the file had them, `gpu_pass_end`. A pass handed in by the caller is
+  used as it is.
+- A compute pass: what it writes at `gpu_compute_begin`, in the shader's
+  order; what it reads by lists after the pipeline. No groups.
+- Copies on the GPU and readbacks have no pass of their own to hold
+  (`gpu_copy_buffer`, `gpu_copy_texture`, `gpu_readback_texture`,
+  `gpu_readback_buffer`): one call a copy, where the file's copy pass
+  was. A file that acquired a command buffer of its own records where the
+  work's commands are (`gpu_commands`) and submits with
+  `gpu_submit_work`; its fence by `gpu_fence_*`.
 - The house style as everywhere: tabs, Allman braces, snake_case, long
   names, English comments that say why, no function-like macros in C.
 - Shaders are compiled by Radu (`make shaders`); SPIR-V is never
