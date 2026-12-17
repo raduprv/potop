@@ -30,11 +30,11 @@ static void create(puddles_t *puddles)
 	}
 	if (info.vertex_shader != NULL)
 	{
-		SDL_ReleaseGPUShader(gpu.device, info.vertex_shader);
+		gpu_release_shader(info.vertex_shader);
 	}
 	if (info.fragment_shader != NULL)
 	{
-		SDL_ReleaseGPUShader(gpu.device, info.fragment_shader);
+		gpu_release_shader(info.fragment_shader);
 	}
 	if (puddles->pipeline == NULL)
 	{
@@ -46,19 +46,19 @@ void puddles_destroy(puddles_t *puddles)
 {
 	if (puddles->pipeline != NULL)
 	{
-		SDL_ReleaseGPUGraphicsPipeline(gpu.device, puddles->pipeline);
+		gpu_release_pipeline(puddles->pipeline);
 	}
 	SDL_zerop(puddles);
 }
 
-void puddles_draw(puddles_t *puddles, SDL_GPUTexture *color_texture, int width, int height, SDL_GPUTexture *scene_color,
-	SDL_GPUTexture *scene_depth, const scene_uniforms_t *scene, const camera_t *camera, const terrain_renderer_t *terrain_renderer,
-	SDL_GPUTexture *water_depth_texture, SDL_GPUTexture *mirror_texture, float mirror_level)
+void puddles_draw(puddles_t *puddles, gpu_texture_t *color_texture, int width, int height, gpu_texture_t *scene_color,
+	gpu_texture_t *scene_depth, const scene_uniforms_t *scene, const camera_t *camera, const terrain_renderer_t *terrain_renderer,
+	gpu_texture_t *water_depth_texture, gpu_texture_t *mirror_texture, float mirror_level)
 {
 	SDL_GPUColorTargetInfo color;
-	SDL_GPURenderPass *pass;
+	gpu_render_pass_t *pass;
 	puddles_uniforms_t uniforms;
-	SDL_GPUTexture *variation = terrain_renderer->materials.variation_texture;
+	gpu_texture_t *variation = terrain_renderer->materials.variation_texture;
 
 	if (!puddles->tried)
 	{
@@ -84,7 +84,7 @@ void puddles_draw(puddles_t *puddles, SDL_GPUTexture *color_texture, int width, 
 	{
 		// (the stand-ins for what is not there are never read: the scene's
 		// sky_occlusion.y, the flag above)
-		SDL_GPUTextureSamplerBinding textures[9] =
+		gpu_sampled_texture_t textures[9] =
 		{
 			{ scene_color, gpu.linear_clamp },
 			{ scene_depth, gpu.nearest_clamp },
@@ -102,18 +102,18 @@ void puddles_draw(puddles_t *puddles, SDL_GPUTexture *color_texture, int width, 
 		color.texture = color_texture;
 		color.load_op = SDL_GPU_LOADOP_LOAD;
 		color.store_op = SDL_GPU_STOREOP_STORE;
-		pass = SDL_BeginGPURenderPass(gpu.command_buffer, &color, 1, NULL);
+		pass = gpu_pass_begin_described(&color, 1, NULL);
 		if (pass == NULL)
 		{
 			return;
 		}
-		SDL_SetGPUViewport(pass, &viewport);
-		SDL_BindGPUGraphicsPipeline(pass, puddles->pipeline);
-		SDL_PushGPUVertexUniformData(gpu.command_buffer, 0, scene, sizeof(*scene));
-		SDL_PushGPUFragmentUniformData(gpu.command_buffer, 0, scene, sizeof(*scene));
-		SDL_PushGPUFragmentUniformData(gpu.command_buffer, 1, &uniforms, sizeof(uniforms));
-		SDL_BindGPUFragmentSamplers(pass, 0, textures, 9);
-		SDL_DrawGPUPrimitives(pass, 3, 1, 0, 0);
-		SDL_EndGPURenderPass(pass);
+		gpu_pass_viewport_of(pass, &viewport);
+		gpu_pass_pipeline(pass, puddles->pipeline);
+		gpu_push_block(GPU_STAGE_VERTEX, 0, scene, sizeof(*scene));
+		gpu_push_block(GPU_STAGE_FRAGMENT, 0, scene, sizeof(*scene));
+		gpu_push_block(GPU_STAGE_FRAGMENT, 1, &uniforms, sizeof(uniforms));
+		gpu_pass_textures(pass, GPU_STAGE_FRAGMENT, 0, textures, 9);
+		gpu_draw(pass, 3, 1, 0, 0);
+		gpu_pass_end(pass);
 	}
 }
