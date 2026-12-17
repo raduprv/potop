@@ -65,7 +65,9 @@ float value_noise(vec2 position)
 
 void main()
 {
-	uint index = gl_GlobalInvocationID.x;
+	// (a row of 4096 groups after another: a 4096 map's cells are 65536
+	// groups, one more than Vulkan lets a dispatch have along one axis)
+	uint index = gl_GlobalInvocationID.x + gl_GlobalInvocationID.y * (4096u * 256u);
 
 	if (index >= uint(map_size) * uint(map_size))
 	{

@@ -163,7 +163,14 @@ void ground_overlay_update(ground_overlay_t *overlay, const ground_overlay_input
 	}
 	uniforms.sky[0] = inputs->sky_texture == NULL ? 1.0f : 0.0f;
 	gpu_compute_push_block(0, &uniforms, sizeof(uniforms));
-	gpu_compute_dispatch(pass, (uint32_t)(((int64_t)inputs->map_size * inputs->map_size + 255) / 256), 1, 1);
+	{
+		// A thread a cell, in rows of 4096 groups (the shader's index goes
+		// by that: no more than 65535 groups along an axis in Vulkan, and a
+		// 4096 map's cells are 65536)
+		uint32_t groups = (uint32_t)(((int64_t)inputs->map_size * inputs->map_size + 255) / 256);
+
+		gpu_compute_dispatch(pass, SDL_min(groups, 4096u), (groups + 4095u) / 4096u, 1);
+	}
 	gpu_compute_end(pass);
 	overlay->cleared = true;
 	overlay->holds_any = uniforms.snowfall > 0.0f || uniforms.winter > 0.0f || uniforms.bloom > 0.0f || (!uniforms.reset && overlay->holds_any);
