@@ -3748,7 +3748,6 @@ static void tell_draw(const char *kind, const char *name, int level, int triangl
 #define CULL_OFFSETS 3
 #define CULL_SCATTER 4
 // (the cells chosen on the card: objects_cull.comp's MODE_CELLS, MODE_RANGES)
-#define CULL_CELLS 6
 #define CULL_RANGES 7
 #define CELL_TABLE_WORDS 6
 #define CELL_WORK_HEADER 8
@@ -6175,7 +6174,6 @@ static void cull_pass(objects_t *objects, pass_t pass, const frustum_t *frustum,
 	// table as it is now, room for what the card finds. (Its buffer is
 	// bound either way: a few words of it where the CPU chose the cells)
 	bool on_card = objects->cells_on_card;
-	gpu_buffer_t *counted = NULL;
 	int box[4] = { 0, 0, 0, 0 };
 
 	SDL_zeroa(uniforms.cells);
@@ -6198,11 +6196,6 @@ static void cull_pass(objects_t *objects, pass_t pass, const frustum_t *frustum,
 		if (objects->cell_work_buffers[pass] == NULL)
 		{
 			return;
-		}
-		if (on_card && objects->dispatch_buffers[pass] == NULL)
-		{
-			objects->dispatch_buffers[pass] = gpu_create_buffer(SDL_GPU_BUFFERUSAGE_INDIRECT, (uint32_t)sizeof(uint32_t) * 3);
-			on_card = objects->dispatch_buffers[pass] != NULL;
 		}
 	}
 	if (on_card)
@@ -6228,7 +6221,6 @@ static void cull_pass(objects_t *objects, pass_t pass, const frustum_t *frustum,
 		uniforms.view_reach[2] = pass_kind(pass) == PASS_CAMERA ? objects->view_distance_meters : 0.0f;
 		// (the dry bits are the table's first words)
 		uniforms.water[0] = 0;
-		counted = objects->dispatch_buffers[pass];
 	}
 	// (the camera's: the card's time for the tests and for the ordering,
 	// each told by the console's gpu_times)
@@ -6236,22 +6228,26 @@ static void cull_pass(objects_t *objects, pass_t pass, const frustum_t *frustum,
 	{
 		gpu_timer_mark_begin(GPU_PASS_CULL_TESTS);
 	}
+	// (the cells chosen on the card: one work group, which clears the
+	// counts too. COUNT and SCATTER go through every object looked at
+	// whatever the work groups they are given: the CPU's own count of them
+	// while its walk still runs beside)
 	if (on_card)
 	{
-		dispatch_cull(objects, pass, &uniforms, CULL_CELLS, ((uint32_t)(box[2] * box[3]) + 255u) / 256u, NULL);
 		dispatch_cull(objects, pass, &uniforms, CULL_RANGES, 1, NULL);
-		// (the dispatches' arguments: the work groups the card counted)
-		gpu_copy_buffer(objects->cell_work_buffers[pass], (uint32_t)sizeof(uint32_t) * 2, counted, 0, (uint32_t)sizeof(uint32_t) * 3);
 	}
-	dispatch_cull(objects, pass, &uniforms, CULL_CLEAR, ((uint32_t)objects->model_count + 255) / 256, NULL);
-	dispatch_cull(objects, pass, &uniforms, CULL_COUNT, work_groups, counted);
+	else
+	{
+		dispatch_cull(objects, pass, &uniforms, CULL_CLEAR, ((uint32_t)objects->model_count + 255) / 256, NULL);
+	}
+	dispatch_cull(objects, pass, &uniforms, CULL_COUNT, work_groups, NULL);
 	if (pass == PASS_CAMERA)
 	{
 		gpu_timer_mark_end(GPU_PASS_CULL_TESTS);
 		gpu_timer_mark_begin(GPU_PASS_CULL_ORDER);
 	}
 	dispatch_cull(objects, pass, &uniforms, CULL_OFFSETS, 1, NULL);
-	dispatch_cull(objects, pass, &uniforms, CULL_SCATTER, work_groups, counted);
+	dispatch_cull(objects, pass, &uniforms, CULL_SCATTER, work_groups, NULL);
 	gpu_copy_buffer(objects->argument_storage[pass], 0, objects->argument_buffers[pass], 0, argument_bytes(objects->draw_count));
 	if (pass == PASS_CAMERA)
 	{

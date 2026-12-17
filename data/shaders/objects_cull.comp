@@ -39,16 +39,16 @@
 layout(local_size_x = 256) in;
 
 // With the cells chosen on the card (cells.x 1; objects.c, cells on the
-// card), two modes before those, the CPU walking no cell for the pass:
-//   MODE_CELLS    one thread per cell of the pass's reach (box): whether
-//                 it is in view, its objects to look at (its runs of one
-//                 type trimmed by their draw distance), its step of
-//                 distance, into cell_work
-//   MODE_RANGES   one work group: the cells in view put together, the
-//                 camera's nearest first, as the ranges of the order that
-//                 COUNT and SCATTER look at (slot_of_work), their total,
-//                 and how many work groups that is (the dispatches' count)
-#define MODE_CELLS 6
+// card), a mode before those, the CPU walking no cell for the pass:
+//   MODE_RANGES   one work group, in MODE_CLEAR's place (it clears what
+//                 that one does): each cell of the pass's reach (box),
+//                 whether it is in view and its objects to look at
+//                 (choose_cell, into cell_work); then the cells in view
+//                 put together, the camera's nearest first, as the ranges
+//                 of the order that COUNT and SCATTER look at
+//                 (slot_of_work), and their total. Those two go through
+//                 every object looked at whatever the work groups they are
+//                 given: the CPU need not know the total
 #define MODE_RANGES 7
 #define MODE_CLEAR 1
 #define MODE_COUNT 2
@@ -262,7 +262,7 @@ bool box_visible(vec3 minimum, vec3 maximum)
 }
 
 // Whether a grid cell is in the pass's view: the CPU's bit of it, or what
-// MODE_CELLS found (a cell outside the pass's reach is not)
+// choose_cell found (a cell outside the pass's reach is not)
 bool cell_in_view(uint cell)
 {
 	if (cells.x == 0)
@@ -869,104 +869,121 @@ uint count_add(uint index)
 #endif
 }
 
+// A cell of the pass's reach (the k-th of the box), for MODE_RANGES:
+// whether it is in view, how many of its objects are to be looked at (its
+// runs of one type trimmed by their draw distance), its step of distance
+void choose_cell(uint k)
+{
+	int i = box.x + int(k % uint(box.z));
+	int j = box.y + int(k / uint(box.z));
+	uint cell = uint(j * grid.x + i);
+	uint entry = uint(grid.y) + CELL_TABLE_WORDS * cell;
+	uint first = cell_words[entry];
+	uint last = cell_words[entry + 1u];
+	uint word = CELL_WORK_HEADER + CELL_WORK_WORDS * k;
+	float cell_distance = 0.0;
+
+	cell_work[word] = first;
+	cell_work[word + 1u] = 0u;
+	cell_work[word + 2u] = 0u;
+	if (first == last)
+	{
+		return;
+	}
+	// (objects reach over the cell's edge by their radius)
+	vec3 minimum = vec3(float(i) * GRID_CELL_METERS - GRID_CELL_REACH, uintBitsToFloat(cell_words[entry + 2u]),
+		float(j) * GRID_CELL_METERS - GRID_CELL_REACH);
+	vec3 maximum = vec3(float(i + 1) * GRID_CELL_METERS + GRID_CELL_REACH, uintBitsToFloat(cell_words[entry + 3u]),
+		float(j + 1) * GRID_CELL_METERS + GRID_CELL_REACH);
+
+	// (past the view's distance, the camera's passes)
+	if (pass_kind == PASS_CAMERA && view_reach.z > 0.0)
+	{
+		vec2 outside = max(max(minimum.xz - view_reach.xy, view_reach.xy - maximum.xz), vec2(0.0));
+
+		if (dot(outside, outside) > view_reach.z * view_reach.z)
+		{
+			return;
+		}
+	}
+	// (farther than any of its types is drawn; not the far shadow
+	// map's, which has no distance)
+	if (pass_kind != PASS_FAR_SHADOW)
+	{
+		float farthest_drawn = uintBitsToFloat(cell_words[entry + 4u]) * eye.w;
+		vec3 nearest_point = clamp(eye.xyz, minimum, maximum);
+		vec3 away = eye.xyz - nearest_point;
+		float distance_squared = dot(away, away);
+
+		if (distance_squared > farthest_drawn * farthest_drawn)
+		{
+			return;
+		}
+		cell_distance = sqrt(distance_squared);
+	}
+	if (!box_visible(minimum, maximum))
+	{
+		return;
+	}
+	// Its objects drawn less far than the cell is are not looked at:
+	// by its runs of one type, the farthest drawn first
+	if (pass_kind != PASS_FAR_SHADOW && grid.w != 0)
+	{
+		uint run_last = cell_words[entry + CELL_TABLE_WORDS + 5u];
+		uint trimmed = last;
+
+		for (uint run = cell_words[entry + 5u]; run < run_last; run++)
+		{
+			if (uintBitsToFloat(cell_words[uint(grid.z) + 2u * run]) * eye.w < cell_distance)
+			{
+				trimmed = cell_words[uint(grid.z) + 2u * run + 1u];
+				break;
+			}
+		}
+		last = trimmed;
+	}
+	// (those added since the sort are in the tail)
+	last = min(last, uint(cells.y));
+	cell_work[word + 1u] = last > first ? last - first : 0u;
+	cell_work[word + 2u] = CELL_IN_VIEW | (pass_kind == PASS_CAMERA ? min(uint(cell_distance / CELL_STEP_METERS), CELL_STEPS - 1u) : 0u);
+}
+
 void main()
 {
 	uint stride = gl_NumWorkGroups.x * 256u;
 
-	if (mode == MODE_CELLS)
-	{
-		uint k = gl_GlobalInvocationID.x;
-
-		if (k >= uint(box.z * box.w))
-		{
-			return;
-		}
-		int i = box.x + int(k % uint(box.z));
-		int j = box.y + int(k / uint(box.z));
-		uint cell = uint(j * grid.x + i);
-		uint entry = uint(grid.y) + CELL_TABLE_WORDS * cell;
-		uint first = cell_words[entry];
-		uint last = cell_words[entry + 1u];
-		uint word = CELL_WORK_HEADER + CELL_WORK_WORDS * k;
-		float cell_distance = 0.0;
-
-		cell_work[word] = first;
-		cell_work[word + 1u] = 0u;
-		cell_work[word + 2u] = 0u;
-		if (first == last)
-		{
-			return;
-		}
-		// (objects reach over the cell's edge by their radius)
-		vec3 minimum = vec3(float(i) * GRID_CELL_METERS - GRID_CELL_REACH, uintBitsToFloat(cell_words[entry + 2u]),
-			float(j) * GRID_CELL_METERS - GRID_CELL_REACH);
-		vec3 maximum = vec3(float(i + 1) * GRID_CELL_METERS + GRID_CELL_REACH, uintBitsToFloat(cell_words[entry + 3u]),
-			float(j + 1) * GRID_CELL_METERS + GRID_CELL_REACH);
-
-		// (past the view's distance, the camera's passes)
-		if (pass_kind == PASS_CAMERA && view_reach.z > 0.0)
-		{
-			vec2 outside = max(max(minimum.xz - view_reach.xy, view_reach.xy - maximum.xz), vec2(0.0));
-
-			if (dot(outside, outside) > view_reach.z * view_reach.z)
-			{
-				return;
-			}
-		}
-		// (farther than any of its types is drawn; not the far shadow
-		// map's, which has no distance)
-		if (pass_kind != PASS_FAR_SHADOW)
-		{
-			float farthest_drawn = uintBitsToFloat(cell_words[entry + 4u]) * eye.w;
-			vec3 nearest_point = clamp(eye.xyz, minimum, maximum);
-			vec3 away = eye.xyz - nearest_point;
-			float distance_squared = dot(away, away);
-
-			if (distance_squared > farthest_drawn * farthest_drawn)
-			{
-				return;
-			}
-			cell_distance = sqrt(distance_squared);
-		}
-		if (!box_visible(minimum, maximum))
-		{
-			return;
-		}
-		// Its objects drawn less far than the cell is are not looked at:
-		// by its runs of one type, the farthest drawn first
-		if (pass_kind != PASS_FAR_SHADOW && grid.w != 0)
-		{
-			uint run_last = cell_words[entry + CELL_TABLE_WORDS + 5u];
-			uint trimmed = last;
-
-			for (uint run = cell_words[entry + 5u]; run < run_last; run++)
-			{
-				if (uintBitsToFloat(cell_words[uint(grid.z) + 2u * run]) * eye.w < cell_distance)
-				{
-					trimmed = cell_words[uint(grid.z) + 2u * run + 1u];
-					break;
-				}
-			}
-			last = trimmed;
-		}
-		// (those added since the sort are in the tail)
-		last = min(last, uint(cells.y));
-		cell_work[word + 1u] = last > first ? last - first : 0u;
-		cell_work[word + 2u] = CELL_IN_VIEW | (pass_kind == PASS_CAMERA ? min(uint(cell_distance / CELL_STEP_METERS), CELL_STEPS - 1u) : 0u);
-	}
-	else if (mode == MODE_RANGES)
+	if (mode == MODE_RANGES)
 	{
 		// (one work group)
 		uint thread = gl_LocalInvocationID.x;
 		uint cell_total = uint(box.z * box.w);
 		uint ranges = CELL_WORK_HEADER + CELL_WORK_WORDS * cell_total;
 
+		// Each cell of the box first (a thread its share of them), and what
+		// MODE_CLEAR does, which is not dispatched then: one dispatch less
+		for (uint k = thread; k < cell_total; k += 256u)
+		{
+			choose_cell(k);
+		}
+		if (thread == 0u && pass_kind == PASS_CAMERA && hiz_size.w >= 0.0)
+		{
+			occlusion_count = 0u;
+		}
+		for (uint m = thread; m < (LOD_LEVELS + 1u) * uint(model_count); m += 256u)
+		{
+			counts[3u * m] = 0u;
+		}
+		for (uint m = thread; m < uint(model_count); m += 256u)
+		{
+			nearest[m] = 0xFFFFFFFFu;
+		}
 		// How many cells with objects to look at at each step of distance,
 		// then where each step's start among the ranges
 		if (thread < CELL_STEPS)
 		{
 			cell_bins[thread] = 0u;
 		}
+		memoryBarrierBuffer();
 		barrier();
 		for (uint k = thread; k < cell_total; k += 256u)
 		{
