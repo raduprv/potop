@@ -365,6 +365,13 @@ typedef struct
 	float water_quiet_seconds;     // since the player last touched terrain or water
 	double last_shadow_render_seconds;
 	double last_moving_shadow_render_seconds; // the near map's moving layer
+	// How many frames the moving layer was drawn in since the console's
+	// gpu_times last told, and for what (a frame may count for several):
+	// the still layer begun or taken, a body the physics moved, an object
+	// marked as moved (a door, a part that spins), an actor (come, gone or
+	// moving near), a breakable building's pieces
+	int moving_shadow_frames;
+	int moving_shadow_why[5];
 	double last_wreck_shadow_render_seconds;  // ... drawn whole for the breakable buildings' pieces
 	// The far shadow map follows the light (the sun, at night the moon):
 	// drawn again once it has turned more than render.far_shadow_turn_degrees from

@@ -971,6 +971,12 @@ static void render_frame(world_t *world, camera_t *camera, const world_render_op
 			gpu_render_pass_t *pass;
 
 			gpu_timer_begin(&world->gpu_timer, GPU_PASS_NEAR_MOVING);
+			world->moving_shadow_frames++;
+			world->moving_shadow_why[0] += still_again || still_taken ? 1 : 0;
+			world->moving_shadow_why[1] += world->objects.moving_shadows ? 1 : 0;
+			world->moving_shadow_why[2] += world->objects.marked_shadows ? 1 : 0;
+			world->moving_shadow_why[3] += world->actors.shadow_dirty || actors_moved ? 1 : 0;
+			world->moving_shadow_why[4] += wrecks_moved ? 1 : 0;
 			// The still layer copied in again only round what moves: the
 			// actors, the objects moved without the physics (marked);
 			// anything else that moved (a loose object falling, floating) is
