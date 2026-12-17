@@ -45,6 +45,7 @@ typedef struct
 	gpu_buffer_t *argument_buffer;        // a copy of those, for the indirect draw
 	gpu_buffer_t *no_occlusion_buffer;    // bound in the pyramid's place where there is none (a float)
 	bool prepared;                         // grass_prepare filled them for this frame
+	bool counts_cleared;                   // the count buffer's counts were set to zero once (the shader does it after each frame's arguments)
 	bool failed;                           // the shaders did not load: no grass
 	uint32_t candidate_count;              // statistics: grid spots looked at, last frame
 	uint32_t blade_estimate;               // blades expected at most, last frame

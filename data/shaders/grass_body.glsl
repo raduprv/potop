@@ -27,9 +27,12 @@
 // blades on the coarser grids have the lower thresholds, so a ring's
 // coarse grid holds every blade that can show there.
 //
-//   MODE_CLEAR     one thread: the count back to zero
-//   MODE_SCATTER   one thread per spot of the level's grid
-//   MODE_ARGUMENTS one thread: the draw's arguments
+//   MODE_CLEAR     one thread: the count back to zero (once, for a new
+//                  count buffer: MODE_ARGUMENTS does it from then on)
+//   MODE_SCATTER   one thread per spot of every level's grid, the levels
+//                  one after the other in one dispatch (levels)
+//   MODE_ARGUMENTS one thread: the draw's arguments, and the counts back
+//                  to zero for the next frame's blades
 //
 // Where grass grows is worked out as terrain.frag works out where it shows
 // the grass material (soil, slope, sun, silt, bare rock, cliffs, snow),
@@ -63,6 +66,7 @@
 
 layout(local_size_x = 256) in;
 
+#define GRASS_LEVELS 10
 #define MODE_CLEAR 1
 #define MODE_SCATTER 2
 #define MODE_ARGUMENTS 3
@@ -118,13 +122,13 @@ layout(std140, set = UNIFORM_SET, binding = 1) uniform grass_block
 {
 	vec4 planes[6];            // the view's frustum (inside: dot(plane.xyz, p) + plane.w >= 0)
 	vec4 eye;                  // xyz; w: how far the grass goes (meters)
-	vec4 grid;                 // this level's spacing (m), its level, its spots across (its rows: control.w), the rings' first radius (m)
-	vec4 grid_origin;          // x, z of its first spot's cell (meters); z: the finest spacing; w: blades the buffer holds
+	vec4 grid;                 // w: the rings' first radius (m); the rest unused
+	vec4 grid_origin;          // z: the finest spacing; w: blades the buffer holds; the rest unused
 	vec4 map;                  // cells per side, cell size (m), the soils' blend (cells), unused
 	vec4 slopes;               // grass from, grass to, cliff from, cliff to (terrain.frag's slope_ranges)
 	vec4 terrain;              // snow line (of the highest ground), its shift with the sun, the highest ground (m), 1 / the variation's tiling (m)
 	vec4 blade;                // a blade's height (m), its width (m), the sun's x, z (towards it)
-	ivec4 control;             // mode, the material map (1: read it), the overlay (1: read it), this level's rows (grid.z its columns)
+	ivec4 control;             // mode, the material map (1: read it), the overlay (1: read it), unused
 	vec4 material_patches[MATERIAL_COUNT]; // terrain.frag's: repeats per meter, strength, edge (meters)
 	mat4 hiz_view_projection;  // the camera's the pyramid was made with (depth 0..1)
 	vec4 hiz_size;             // level 0's width and height, the level count, 1 if it is there
@@ -134,6 +138,7 @@ layout(std140, set = UNIFORM_SET, binding = 1) uniform grass_block
 	vec4 mask_window;          // the grass mask's (grass_mask.h): its first texel x, z, texels per meter, its side (0: none)
 	vec4 density;              // the full radius (m), how many times denser nearest the eye, out to how far (m), the falloff past the full radius
 	ivec4 hiz_levels[16];      // the pyramid's levels (hiz_level_table): where each starts in hiz_depths, its width, its height
+	vec4 levels[GRASS_LEVELS]; // each level's grid in this dispatch: x, z of its first spot's cell (meters), its spots across, its rows (0: not in it)
 };
 
 // --- Noise, as terrain.frag's ------------------------------------------------
@@ -554,23 +559,40 @@ void main()
 			counts[9] = far_count;
 			counts[10] = 0u;
 			counts[11] = uint(grid_origin.w) - far_count;
+			// (the arguments are made: the next frame's blades from none)
+			counts[0] = 0u;
+			counts[5] = 0u;
+			counts[6] = 0u;
 		}
 		return;
 	}
-	uint side = uint(grid.z);
+	// The thread's level and its spot there: the levels' grids one after
+	// the other
 	uint index = gl_GlobalInvocationID.x;
+	uint level = 0u;
+	uint side = 0u;
 
-	if (index >= side * uint(control.w))
+	for (; level < uint(GRASS_LEVELS); level++)
+	{
+		uint spots = uint(levels[level].z) * uint(levels[level].w);
+
+		side = uint(levels[level].z);
+		if (index < spots)
+		{
+			break;
+		}
+		index -= spots;
+	}
+	if (level >= uint(GRASS_LEVELS))
 	{
 		return;
 	}
-	float spacing = grid.x;
-	uint level = uint(grid.y);
+	float spacing = level == 0u ? grid_origin.z : grid_origin.z * exp2(float(level) - 1.0);
 	float full_radius = grid.w;
 	// The spot on the finest grid: a coarser level looks at every
 	// 2^(level - 1)-th of its spots, the same blades (nested grids)
 	int step = level == 0u ? 1 : (1 << (level - 1u));
-	ivec2 spot = (ivec2(floor(grid_origin.xy / spacing + 0.5)) + ivec2(index % side, index / side)) * step;
+	ivec2 spot = (ivec2(floor(levels[level].xy / spacing + 0.5)) + ivec2(index % side, index / side)) * step;
 	float inner = level == 0u ? 0.0 : full_radius * exp2(float(level) - 1.0);
 	float outer = level == 0u ? full_radius : full_radius * exp2(float(level));
 

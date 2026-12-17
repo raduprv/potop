@@ -47,9 +47,12 @@ typedef struct
 	float mask_window[4];                  // the grass mask's (grass_mask_window)
 	float density[4];                      // the full radius (m), how much denser nearest the eye, out to how far (m), the falloff past the full radius
 	int32_t hiz_levels[HIZ_MAX_LEVELS][4]; // the pyramid's levels (hiz_level_table)
+	float levels[GRASS_MAXIMUM_LEVELS][4]; // each level's grid in the dispatch: its first spot's x, z, its columns, its rows (0: not in it)
 } grass_scatter_uniforms_t;
 
-SDL_COMPILE_TIME_ASSERT(grass_scatter_uniforms_size, sizeof(grass_scatter_uniforms_t) == 224 + 16 * MATERIAL_COUNT + 160 + 16 * HIZ_MAX_LEVELS);
+SDL_COMPILE_TIME_ASSERT(grass_scatter_uniforms_size,
+	sizeof(grass_scatter_uniforms_t) == 224 + 16 * MATERIAL_COUNT + 160 + 16 * HIZ_MAX_LEVELS + 16 * GRASS_MAXIMUM_LEVELS);
+SDL_COMPILE_TIME_ASSERT(grass_hiz_levels_as_the_shader, HIZ_MAX_LEVELS == 16);
 
 // grass.vert's block (std140, vertex slot 1)
 typedef struct
@@ -374,7 +377,14 @@ void grass_prepare(grass_t *grass, const camera_t *camera, const render_settings
 	{
 		return;
 	}
-	dispatch(grass, command_buffer, world, &uniforms, GRASS_CLEAR, 1);
+	// (the counts back to zero: the shader's own doing after it has made
+	// the arguments, grass_body.glsl; here for a count buffer nothing has
+	// cleared yet)
+	if (!grass->counts_cleared)
+	{
+		dispatch(grass, command_buffer, world, &uniforms, GRASS_CLEAR, 1);
+		grass->counts_cleared = true;
+	}
 	// What the view can reach: every spot a blade can be seen at is within
 	// distance (across) and between the lowest ground and the highest (up
 	// and down), so within reach of the eye, so in the view's pyramid cut
@@ -421,7 +431,14 @@ void grass_prepare(grass_t *grass, const camera_t *camera, const render_settings
 	{
 		level_count++;
 	}
+	// All the levels in one dispatch, their grids one after the other (a
+	// dispatch a level cost the card more than the levels' work did); in
+	// more than one only where they are more than a dispatch takes
+	uint32_t batch_threads = 0;
+
 	grass->candidate_count = 0;
+	uniforms.grid[3] = ring_radius;
+	SDL_zeroa(uniforms.levels);
 	for (int level = 0; level < level_count; level++)
 	{
 		float level_spacing = level == 0 ? spacing : spacing * SDL_powf(2.0f, (float)level - 1.0f);
@@ -432,6 +449,7 @@ void grass_prepare(grass_t *grass, const camera_t *camera, const render_settings
 		float last_x = SDL_min(camera->eye_position.x + outer, view_maximum_x);
 		float last_z = SDL_min(camera->eye_position.z + outer, view_maximum_z);
 		uint32_t largest_side = (uint32_t)SDL_sqrtf((float)GRASS_MAXIMUM_GROUPS * (float)GRASS_THREADS);
+		const uint32_t most_threads = GRASS_MAXIMUM_GROUPS * (uint32_t)GRASS_THREADS;
 		uint32_t columns;
 		uint32_t rows;
 		uint32_t threads;
@@ -447,15 +465,22 @@ void grass_prepare(grass_t *grass, const camera_t *camera, const render_settings
 		columns = SDL_min(columns, largest_side);
 		rows = SDL_min(rows, largest_side);
 		threads = columns * rows;
-		uniforms.grid[0] = level_spacing;
-		uniforms.grid[1] = (float)level;
-		uniforms.grid[2] = (float)columns;
-		uniforms.grid[3] = ring_radius;
-		uniforms.grid_origin[0] = first_x;
-		uniforms.grid_origin[1] = first_z;
-		uniforms.control[3] = (int32_t)rows;
-		dispatch(grass, command_buffer, world, &uniforms, GRASS_SCATTER, threads);
+		if (batch_threads > 0 && threads > most_threads - batch_threads)
+		{
+			dispatch(grass, command_buffer, world, &uniforms, GRASS_SCATTER, batch_threads);
+			SDL_zeroa(uniforms.levels);
+			batch_threads = 0;
+		}
+		uniforms.levels[level][0] = first_x;
+		uniforms.levels[level][1] = first_z;
+		uniforms.levels[level][2] = (float)columns;
+		uniforms.levels[level][3] = (float)rows;
+		batch_threads += threads;
 		grass->candidate_count += threads;
+	}
+	if (batch_threads > 0)
+	{
+		dispatch(grass, command_buffer, world, &uniforms, GRASS_SCATTER, batch_threads);
 	}
 	dispatch(grass, command_buffer, world, &uniforms, GRASS_ARGUMENTS, 1);
 	{
