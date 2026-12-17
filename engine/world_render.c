@@ -1398,7 +1398,9 @@ static void render_frame(world_t *world, camera_t *camera, const world_render_op
 		// (the editor's grass layer hidden: not made either, not only not drawn)
 		if (!world->grass_hidden && !skipped(world, WORLD_SKIP_GRASS))
 		{
+			gpu_timer_begin(&world->gpu_timer, GPU_PASS_GRASS_SCATTER);
 			grass_prepare(&world->grass, camera, &world->lit_render, &world->settings->objects, &grass_world);
+			gpu_timer_end(&world->gpu_timer, GPU_PASS_GRASS_SCATTER);
 		}
 		else
 		{
@@ -1543,7 +1545,9 @@ static void render_frame(world_t *world, camera_t *camera, const world_render_op
 		}
 		if (!world->grass_hidden && !skipped(world, WORLD_SKIP_GRASS))
 		{
+			gpu_timer_begin(&world->gpu_timer, GPU_PASS_GRASS_DRAW);
 			grass_draw(&world->grass, pass, &world->lit_render, &world->settings->objects, &grass_world);
+			gpu_timer_end(&world->gpu_timer, GPU_PASS_GRASS_DRAW);
 		}
 		trace_mark("grass drawn");
 		world->actors.pbr_shading = world->lit_render.pbr_shading;
