@@ -1827,8 +1827,10 @@ static void render_frame(world_t *world, camera_t *camera, const world_render_op
 
 					still_depth = f * (still_meters - n) / (still_meters * (f - n));
 				}
+				gpu_timer_begin(&world->gpu_timer, GPU_PASS_TAA);
 				picture = post_temporal(&world->post, world->scene_target.color_texture, world->scene_target.depth_texture, world->scene_target.width,
 					world->scene_target.height, reprojection.m, world->lit_render.taa_history_weight, still_depth, world->lit_render.taa_sharpness);
+				gpu_timer_end(&world->gpu_timer, GPU_PASS_TAA);
 				world->temporal_previous_view_projection = world->temporal_view_projection;
 				world->temporal_previous_eye = world->temporal_eye;
 				world->temporal_previous_valid = true;

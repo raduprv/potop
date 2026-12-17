@@ -24,7 +24,7 @@ typedef enum
 	GPU_PASS_OBJECTS,
 	GPU_PASS_SKY,
 	GPU_PASS_WATER,
-	GPU_PASS_UPSCALE,
+	GPU_PASS_UPSCALE,              // the post processing: exposure, bloom, tone, the picture drawn at the window's size (told as "post")
 	// (from here on: told by the console's gpu_times, not in the editor's
 	// status line, which has room for the ones above)
 	GPU_PASS_CULL_TESTS,           // the camera's objects: cleared, each tested and counted (objects_cull.comp)
@@ -34,6 +34,7 @@ typedef enum
 	GPU_PASS_AMBIENT,              // the ambient occlusion found, at half size (it and the two below are inside the water's marks, water or none: taken out of the water's)
 	GPU_PASS_AMBIENT_HISTORY,      // ...its averaging with the frames before (half size)
 	GPU_PASS_AMBIENT_APPLY,        // ...and its laying over the scene, with the contact shadows (full size)
+	GPU_PASS_TAA,                  // the temporal anti-aliasing (inside the post's marks: taken out of the post's)
 	GPU_PASS_CLOUDS_DOME,          // the volumetric clouds: their dome's part of the frame made (compute)
 	GPU_PASS_CLOUDS_SHADOW,        // ...their shadows' map's part (compute)
 	GPU_PASS_CLOUDS_DRAW,          // ...and the dome laid over the scene
