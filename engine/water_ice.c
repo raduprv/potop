@@ -61,7 +61,7 @@ void water_ice_destroy(water_ice_t *ice)
 	water_ice_release(ice);
 	if (ice->pipeline != NULL)
 	{
-		SDL_ReleaseGPUComputePipeline(gpu.device, ice->pipeline);
+		gpu_release_compute_pipeline(ice->pipeline);
 	}
 	SDL_zerop(ice);
 }
@@ -71,7 +71,7 @@ void water_ice_clear(water_ice_t *ice)
 	ice->cleared = false;
 }
 
-SDL_GPUTexture *water_ice_texture(const water_ice_t *ice)
+gpu_texture_t *water_ice_texture(const water_ice_t *ice)
 {
 	return ice->texture != NULL && ice->cleared && !ice->resting ? ice->texture : NULL;
 }
@@ -81,7 +81,7 @@ void water_ice_update(water_ice_t *ice, const water_ice_inputs_t *inputs)
 	ice_uniforms_t uniforms;
 	SDL_GPUStorageTextureReadWriteBinding target;
 	SDL_GPUCommandBuffer *command_buffer;
-	SDL_GPUComputePass *pass;
+	gpu_compute_pass_t *pass;
 	bool reset = inputs->reset;
 	static float clock = 0.0f;
 
@@ -154,25 +154,25 @@ void water_ice_update(water_ice_t *ice, const water_ice_inputs_t *inputs)
 	}
 	SDL_zero(target);
 	target.texture = ice->texture;
-	pass = SDL_BeginGPUComputePass(command_buffer, &target, 1, NULL, 0);
+	pass = gpu_compute_begin_described(&target, 1, NULL, 0);
 	if (pass == NULL)
 	{
 		return;
 	}
 	{
-		SDL_GPUTextureSamplerBinding samplers[3] =
+		gpu_sampled_texture_t samplers[3] =
 		{
 			{ inputs->water_texture, gpu.nearest_clamp },
 			{ inputs->flow_texture, gpu.nearest_clamp },
 			{ inputs->height_texture, gpu.nearest_clamp },
 		};
 
-		SDL_BindGPUComputePipeline(pass, ice->pipeline);
-		SDL_BindGPUComputeSamplers(pass, 0, samplers, 3);
+		gpu_compute_pipeline(pass, ice->pipeline);
+		gpu_compute_textures(pass, 0, samplers, 3);
 	}
-	SDL_PushGPUComputeUniformData(command_buffer, 0, &uniforms, sizeof(uniforms));
-	SDL_DispatchGPUCompute(pass, (uint32_t)(((int64_t)inputs->map_size * inputs->map_size + 255) / 256), 1, 1);
-	SDL_EndGPUComputePass(pass);
+	gpu_compute_push_block(0, &uniforms, sizeof(uniforms));
+	gpu_compute_dispatch(pass, (uint32_t)(((int64_t)inputs->map_size * inputs->map_size + 255) / 256), 1, 1);
+	gpu_compute_end(pass);
 	ice->cleared = true;
 	ice->holds_any = uniforms.winter > 0.0f || uniforms.snowfall > 0.0f || uniforms.frozen > 0.0f || (!uniforms.reset && ice->holds_any);
 	ice->pass_count++;

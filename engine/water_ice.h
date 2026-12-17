@@ -24,8 +24,8 @@ static const float WATER_ICE_HOLDS_WINTER = 0.35f;
 
 typedef struct
 {
-	SDL_GPUComputePipeline *pipeline;
-	SDL_GPUTexture *texture;       // RG16F, one texel per cell (NULL: none yet, or let go)
+	gpu_compute_pipeline_t *pipeline;
+	gpu_texture_t *texture;       // RG16F, one texel per cell (NULL: none yet, or let go)
 	int size;
 	bool cleared;                  // the texture holds ice (not garbage)
 	float pending_seconds;         // not worked in yet (it runs a few times a second)
@@ -44,9 +44,9 @@ typedef struct
 // What it goes by
 typedef struct
 {
-	SDL_GPUTexture *water_texture; // RG32F: the water's depth (water_gpu_depth_texture)
-	SDL_GPUTexture *flow_texture;  // RGBA16F: its velocity (water_gpu_flow_texture)
-	SDL_GPUTexture *height_texture; // R32F: the ground (m)
+	gpu_texture_t *water_texture; // RG32F: the water's depth (water_gpu_depth_texture)
+	gpu_texture_t *flow_texture;  // RGBA16F: its velocity (water_gpu_flow_texture)
+	gpu_texture_t *height_texture; // R32F: the ground (m)
 	int map_size;
 	float seconds;                 // game time since the last call
 	float winter;                  // how cold (0: it melts .. 1: deep winter)
@@ -70,6 +70,6 @@ void water_ice_release(water_ice_t *ice);
 
 // The texture to draw and to hold the water by: NULL while there is none
 // (resting, off)
-SDL_GPUTexture *water_ice_texture(const water_ice_t *ice);
+gpu_texture_t *water_ice_texture(const water_ice_t *ice);
 
 #endif
