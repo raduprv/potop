@@ -403,12 +403,41 @@ void gpu_pass_end(gpu_render_pass_t *pass);
 void gpu_pass_viewport(gpu_render_pass_t *pass, float x, float y, float width, float height);
 void gpu_pass_scissor(gpu_render_pass_t *pass, int x, int y, int width, int height);
 
+// Until everything sent to the GPU has run (before releasing what it may
+// still use, or to time something)
+void gpu_wait_idle(void);
+// The backend's name ("vulkan"), for the logs
+const char *gpu_driver_name(void);
+
 // Whether the device can make textures of a format, of a type, for a use
 bool gpu_format_supported(SDL_GPUTextureFormat format, SDL_GPUTextureType type, SDL_GPUTextureUsageFlags usage);
 
 // A render target of the scene's samples a pixel (gpu.scene_sample_count;
 // gpu_create_texture makes plain ones)
 gpu_texture_t *gpu_create_multisampled_texture(SDL_GPUTextureFormat format, uint32_t width, uint32_t height, SDL_GPUTextureUsageFlags usage);
+
+// The plain way, for a renderer that draws a few times a frame (a pass
+// over the screen, a debug view): what its shaders read given slot by
+// slot, with no group to keep; a pass described with SDL_GPU's own
+// structs, which like its constants are the layer's vocabulary until the
+// Vulkan backend is the only one. What is bound this way stays bound
+// through the pass's pipelines until bound over. A renderer that draws
+// hundreds of times a frame keeps groups instead (the objects): under
+// Vulkan a group is a set written once, a plain bind a set written at the
+// draw.
+typedef SDL_GPUBufferBinding gpu_buffer_binding_t;
+
+gpu_render_pass_t *gpu_pass_begin_described(const SDL_GPUColorTargetInfo *colors, uint32_t color_count, const SDL_GPUDepthStencilTargetInfo *depth);
+void gpu_pass_viewport_of(gpu_render_pass_t *pass, const SDL_GPUViewport *viewport);
+void gpu_pass_scissor_of(gpu_render_pass_t *pass, const SDL_Rect *rectangle);
+void gpu_pass_textures(gpu_render_pass_t *pass, gpu_stage_t stage, uint32_t first_slot, const SDL_GPUTextureSamplerBinding *textures, uint32_t count);
+void gpu_pass_storage_buffers(gpu_render_pass_t *pass, gpu_stage_t stage, uint32_t first_slot, gpu_buffer_t *const *buffers, uint32_t count);
+// (vertex and index buffers from an offset in bytes)
+void gpu_pass_vertex_bindings(gpu_render_pass_t *pass, uint32_t first_slot, const gpu_buffer_binding_t *bindings, uint32_t count);
+void gpu_pass_index_binding(gpu_render_pass_t *pass, const gpu_buffer_binding_t *binding, SDL_GPUIndexElementSize index_size);
+// draw_count draws whose arguments (vertex count, instance count, first
+// vertex, first instance: four words each) are in a buffer
+void gpu_draw_indirect(gpu_render_pass_t *pass, gpu_buffer_t *arguments, uint32_t offset, uint32_t draw_count);
 
 // A group whose slots are not a row from a first one in some pipeline's
 // shaders: where each of its slots sits there, stage by stage, or
@@ -482,7 +511,13 @@ typedef struct
 
 gpu_compute_pass_t *gpu_compute_begin(const gpu_written_texture_t *written_textures, uint32_t written_texture_count,
 	gpu_buffer_t *const *written_buffers, uint32_t written_buffer_count);
+// (what it writes described with SDL_GPU's own structs: see the plain way
+// above)
+gpu_compute_pass_t *gpu_compute_begin_described(const SDL_GPUStorageTextureReadWriteBinding *written_textures, uint32_t written_texture_count,
+	const SDL_GPUStorageBufferReadWriteBinding *written_buffers, uint32_t written_buffer_count);
 void gpu_compute_pipeline(gpu_compute_pass_t *pass, gpu_compute_pipeline_t *pipeline);
+// (its three counts of groups read from a buffer, at an offset in bytes)
+void gpu_compute_dispatch_indirect(gpu_compute_pass_t *pass, gpu_buffer_t *arguments, uint32_t offset);
 void gpu_compute_textures(gpu_compute_pass_t *pass, uint32_t first_slot, const gpu_sampled_texture_t *textures, uint32_t count);
 void gpu_compute_read_textures(gpu_compute_pass_t *pass, uint32_t first_slot, gpu_texture_t *const *textures, uint32_t count);
 void gpu_compute_read_buffers(gpu_compute_pass_t *pass, uint32_t first_slot, gpu_buffer_t *const *buffers, uint32_t count);

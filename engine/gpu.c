@@ -1747,6 +1747,89 @@ gpu_texture_t *gpu_create_multisampled_texture(SDL_GPUTextureFormat format, uint
 	return texture;
 }
 
+gpu_render_pass_t *gpu_pass_begin_described(const SDL_GPUColorTargetInfo *colors, uint32_t color_count, const SDL_GPUDepthStencilTargetInfo *depth)
+{
+	SDL_GPUCommandBuffer *commands = gpu_commands();
+
+	return commands != NULL ? SDL_BeginGPURenderPass(commands, colors, color_count, depth) : NULL;
+}
+
+void gpu_pass_viewport_of(gpu_render_pass_t *pass, const SDL_GPUViewport *viewport)
+{
+	SDL_SetGPUViewport(pass, viewport);
+}
+
+void gpu_pass_scissor_of(gpu_render_pass_t *pass, const SDL_Rect *rectangle)
+{
+	SDL_SetGPUScissor(pass, rectangle);
+}
+
+void gpu_pass_textures(gpu_render_pass_t *pass, gpu_stage_t stage, uint32_t first_slot, const SDL_GPUTextureSamplerBinding *textures, uint32_t count)
+{
+	if (stage == GPU_STAGE_VERTEX)
+	{
+		SDL_BindGPUVertexSamplers(pass, first_slot, textures, count);
+	}
+	else
+	{
+		SDL_BindGPUFragmentSamplers(pass, first_slot, textures, count);
+	}
+}
+
+void gpu_pass_storage_buffers(gpu_render_pass_t *pass, gpu_stage_t stage, uint32_t first_slot, gpu_buffer_t *const *buffers, uint32_t count)
+{
+	if (stage == GPU_STAGE_VERTEX)
+	{
+		SDL_BindGPUVertexStorageBuffers(pass, first_slot, (SDL_GPUBuffer *const *)buffers, count);
+	}
+	else
+	{
+		SDL_BindGPUFragmentStorageBuffers(pass, first_slot, (SDL_GPUBuffer *const *)buffers, count);
+	}
+}
+
+void gpu_pass_vertex_bindings(gpu_render_pass_t *pass, uint32_t first_slot, const gpu_buffer_binding_t *bindings, uint32_t count)
+{
+	SDL_BindGPUVertexBuffers(pass, first_slot, bindings, count);
+}
+
+void gpu_pass_index_binding(gpu_render_pass_t *pass, const gpu_buffer_binding_t *binding, SDL_GPUIndexElementSize index_size)
+{
+	SDL_BindGPUIndexBuffer(pass, binding, index_size);
+}
+
+void gpu_draw_indirect(gpu_render_pass_t *pass, gpu_buffer_t *arguments, uint32_t offset, uint32_t draw_count)
+{
+	SDL_DrawGPUPrimitivesIndirect(pass, arguments, offset, draw_count);
+}
+
+gpu_compute_pass_t *gpu_compute_begin_described(const SDL_GPUStorageTextureReadWriteBinding *written_textures, uint32_t written_texture_count,
+	const SDL_GPUStorageBufferReadWriteBinding *written_buffers, uint32_t written_buffer_count)
+{
+	SDL_GPUCommandBuffer *commands = gpu_commands();
+
+	return commands != NULL ? SDL_BeginGPUComputePass(commands, written_textures, written_texture_count, written_buffers, written_buffer_count)
+		: NULL;
+}
+
+void gpu_compute_dispatch_indirect(gpu_compute_pass_t *pass, gpu_buffer_t *arguments, uint32_t offset)
+{
+	SDL_DispatchGPUComputeIndirect(pass, arguments, offset);
+}
+
+void gpu_wait_idle(void)
+{
+	if (gpu.device != NULL)
+	{
+		SDL_WaitForGPUIdle(gpu.device);
+	}
+}
+
+const char *gpu_driver_name(void)
+{
+	return gpu.device != NULL ? SDL_GetGPUDeviceDriver(gpu.device) : "none";
+}
+
 void gpu_group_map_clear(gpu_group_map_t *map)
 {
 	SDL_memset(map->texture, GPU_SLOT_NONE, sizeof(map->texture));
