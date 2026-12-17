@@ -54,7 +54,7 @@ typedef struct
 	// the strongest of the three, sky_occlusion.glsl). BC1, sRGB (see
 	// ground_size below; NULL: none yet). While it is being worked out on
 	// the GPU, and until its bytes are fetched, R8
-	SDL_GPUTexture *texture;
+	gpu_texture_t *texture;
 	int map_size;
 	// The air above the ground: SKY_OCCLUSION_LAYERS layers that follow it
 	// (sky_occlusion_layer_heights above it), layer_size texels per side
@@ -62,13 +62,13 @@ typedef struct
 	// lowest; layer_size x layer_size; map_file_sky_layer_size. The map
 	// file and sky_occlusion_download/upload keep them one under the other,
 	// R8, as before)
-	SDL_GPUTexture *layers_texture;
+	gpu_texture_t *layers_texture;
 	int layer_size;
 	// The light the land round sends back: per texel of the ground (about a
 	// meter, bounce_size per side; map_file_sky_bounce_size) the way to what
 	// blocks its sky, on the whole, and how far (RGBA8: rgb the way * 0.5 +
 	// 0.5, a sqrt(distance / SKY_OCCLUSION_BOUNCE_FARTHEST), 0: nothing)
-	SDL_GPUTexture *bounce_texture;
+	gpu_texture_t *bounce_texture;
 	int bounce_size;
 	bool ready;                        // worked out (or loaded) for this map
 	// The ground's texture is ground_size texels a side
@@ -107,12 +107,12 @@ typedef struct
 	// squared; a summed-area table): a box's average at once
 	uint32_t *cell_sums;
 	bool requested;                    // to be worked out when the terrain's textures are there
-	SDL_GPUComputePipeline *accumulate_pipeline;
-	SDL_GPUComputePipeline *finish_pipeline;
-	SDL_GPUComputePipeline *finish_layers_pipeline;  // the layers' end: all four into one RGBA8 texel
-	SDL_GPUComputePipeline *layers_pipeline;
-	SDL_GPUComputePipeline *bounce_pipeline;
-	SDL_GPUComputePipeline *bounce_finish_pipeline;
+	gpu_compute_pipeline_t *accumulate_pipeline;
+	gpu_compute_pipeline_t *finish_pipeline;
+	gpu_compute_pipeline_t *finish_layers_pipeline;  // the layers' end: all four into one RGBA8 texel
+	gpu_compute_pipeline_t *layers_pipeline;
+	gpu_compute_pipeline_t *bounce_pipeline;
+	gpu_compute_pipeline_t *bounce_finish_pipeline;
 	bool failed;                       // the shaders did not load, or no R8 storage: none
 	bool log_pending;                  // just worked out: its numbers to the log (sky_occlusion_log, between frames)
 	bool given_up;                     // no room on the GPU for working it out (until asked again, or a new map)
@@ -123,14 +123,14 @@ typedef struct
 	float directions[SKY_OCCLUSION_MOST_DIRECTIONS][4];
 	int direction_count;
 	int directions_done;
-	SDL_GPUTexture *sum_texture;
-	SDL_GPUTexture *weight_texture;    // the cosines' sums (R32F)
-	SDL_GPUTexture *next_texture;      // the result, until it is done
-	SDL_GPUTexture *layer_sum_texture;
-	SDL_GPUTexture *layer_weight_texture;
-	SDL_GPUTexture *next_layers_texture;
-	SDL_GPUTexture *bounce_sums_texture;   // R32F, five sums one under the other
-	SDL_GPUTexture *next_bounce_texture;
+	gpu_texture_t *sum_texture;
+	gpu_texture_t *weight_texture;    // the cosines' sums (R32F)
+	gpu_texture_t *next_texture;      // the result, until it is done
+	gpu_texture_t *layer_sum_texture;
+	gpu_texture_t *layer_weight_texture;
+	gpu_texture_t *next_layers_texture;
+	gpu_texture_t *bounce_sums_texture;   // R32F, five sums one under the other
+	gpu_texture_t *next_bounce_texture;
 	shadow_map_t view;
 	uint64_t start_counter;
 	// A part of it being worked out again while the game runs
@@ -150,7 +150,7 @@ void sky_occlusion_forget(sky_occlusion_t *occlusion, bool request);
 // result. The terrain's textures must be up (height_texture; its chunk
 // buffers draw it). True while it is working on it
 bool sky_occlusion_step(sky_occlusion_t *occlusion, const terrain_t *terrain, objects_t *objects, const render_settings_t *settings,
-	SDL_GPUTexture *height_texture, SDL_GPUBuffer *chunk_vertex_buffer, SDL_GPUBuffer *chunk_index_buffer, int chunk_index_count);
+	gpu_texture_t *height_texture, gpu_buffer_t *chunk_vertex_buffer, gpu_buffer_t *chunk_index_buffer, int chunk_index_count);
 
 // From a saved map: the ground's ground_size x ground_size bytes
 // (map_file_sky_ground_size of map_size), its light's blocks with the
@@ -198,13 +198,13 @@ bool sky_occlusion_refresh_start(sky_occlusion_t *occlusion, const terrain_t *te
 // done the same is worked out on the CPU and how the two differ told in the
 // log (the GPU's is what is taken)
 bool sky_occlusion_refresh_start_gpu(sky_occlusion_t *occlusion, const terrain_t *terrain, const objects_t *objects,
-	const render_settings_t *settings, SDL_GPUTexture *height_texture, float x, float z, float half_side_meters, int points_a_frame, bool compare);
+	const render_settings_t *settings, gpu_texture_t *height_texture, float x, float z, float half_side_meters, int points_a_frame, bool compare);
 // The whole map so, a square of 256 m after the other, each taken as it is
 // done (objects and settings must stay until the end: the world's, the
 // settings' own). Told in the log as it goes; sky_occlusion_refresh_stop
 // gives it up (the squares done stay)
 bool sky_occlusion_refresh_whole(sky_occlusion_t *occlusion, const terrain_t *terrain, const objects_t *objects,
-	const render_settings_t *settings, SDL_GPUTexture *height_texture, int points_a_frame);
+	const render_settings_t *settings, gpu_texture_t *height_texture, int points_a_frame);
 // For looking into what the rays do at one place: the ground's texel point
 // is in, and point itself, each worked out here and now with everything
 // told in the log (what a ray straight up goes through, how many rays each

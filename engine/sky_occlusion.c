@@ -62,7 +62,7 @@ typedef struct
 	int32_t padding[2];
 } finish_uniforms_t;
 
-static void release_texture(SDL_GPUTexture **texture)
+static void release_texture(gpu_texture_t **texture)
 {
 	if (*texture != NULL && gpu.device != NULL)
 	{
@@ -85,7 +85,7 @@ bool sky_occlusion_create(sky_occlusion_t *occlusion)
 		occlusion->failed = true;
 		return false;
 	}
-	if (!SDL_GPUTextureSupportsFormat(gpu.device, SDL_GPU_TEXTUREFORMAT_R8_UNORM, SDL_GPU_TEXTURETYPE_2D,
+	if (!gpu_format_supported(SDL_GPU_TEXTUREFORMAT_R8_UNORM, SDL_GPU_TEXTURETYPE_2D,
 		SDL_GPU_TEXTUREUSAGE_SAMPLER | SDL_GPU_TEXTUREUSAGE_COMPUTE_STORAGE_WRITE))
 	{
 		SDL_LogWarn(SDL_LOG_CATEGORY_RENDER, "Sky occlusion: the GPU cannot write R8 textures from compute shaders; none");
@@ -142,27 +142,27 @@ void sky_occlusion_destroy(sky_occlusion_t *occlusion)
 	{
 		if (occlusion->layers_pipeline != NULL)
 		{
-			SDL_ReleaseGPUComputePipeline(gpu.device, occlusion->layers_pipeline);
+			gpu_release_compute_pipeline(occlusion->layers_pipeline);
 		}
 		if (occlusion->bounce_pipeline != NULL)
 		{
-			SDL_ReleaseGPUComputePipeline(gpu.device, occlusion->bounce_pipeline);
+			gpu_release_compute_pipeline(occlusion->bounce_pipeline);
 		}
 		if (occlusion->bounce_finish_pipeline != NULL)
 		{
-			SDL_ReleaseGPUComputePipeline(gpu.device, occlusion->bounce_finish_pipeline);
+			gpu_release_compute_pipeline(occlusion->bounce_finish_pipeline);
 		}
 		if (occlusion->accumulate_pipeline != NULL)
 		{
-			SDL_ReleaseGPUComputePipeline(gpu.device, occlusion->accumulate_pipeline);
+			gpu_release_compute_pipeline(occlusion->accumulate_pipeline);
 		}
 		if (occlusion->finish_pipeline != NULL)
 		{
-			SDL_ReleaseGPUComputePipeline(gpu.device, occlusion->finish_pipeline);
+			gpu_release_compute_pipeline(occlusion->finish_pipeline);
 		}
 		if (occlusion->finish_layers_pipeline != NULL)
 		{
-			SDL_ReleaseGPUComputePipeline(gpu.device, occlusion->finish_layers_pipeline);
+			gpu_release_compute_pipeline(occlusion->finish_layers_pipeline);
 		}
 	}
 	SDL_zerop(occlusion);
@@ -227,7 +227,7 @@ static int view_size_for(const terrain_t *terrain, const render_settings_t *sett
 	return clamp_int((int)SDL_ceilf(extent / SDL_max(settings->sky_occlusion_texel_meters, 0.05f)), 256, LARGEST_VIEW);
 }
 
-static SDL_GPUTexture *create_layers_texture(int layer_size);
+static gpu_texture_t *create_layers_texture(int layer_size);
 
 static bool start_working(sky_occlusion_t *occlusion, const terrain_t *terrain, const render_settings_t *settings)
 {
@@ -284,15 +284,14 @@ static bool start_working(sky_occlusion_t *occlusion, const terrain_t *terrain, 
 
 // One direction: its depth map, then every cell's share
 static void do_direction(sky_occlusion_t *occlusion, const terrain_t *terrain, objects_t *objects, int prepared_pass,
-	SDL_GPUTexture *height_texture, SDL_GPUBuffer *chunk_vertex_buffer, SDL_GPUBuffer *chunk_index_buffer, int chunk_index_count)
+	gpu_texture_t *height_texture, gpu_buffer_t *chunk_vertex_buffer, gpu_buffer_t *chunk_index_buffer, int chunk_index_count)
 {
 	const float *direction = occlusion->directions[occlusion->directions_done];
 	vec3_t towards = vec3_make(direction[0], direction[1], direction[2]);
-	SDL_GPURenderPass *pass;
-	SDL_GPUCommandBuffer *command_buffer;
-	SDL_GPUComputePass *compute;
+	gpu_render_pass_t *pass;
+	gpu_compute_pass_t *compute;
 	SDL_GPUStorageTextureReadWriteBinding targets[2];
-	SDL_GPUTextureSamplerBinding samplers[2];
+	gpu_sampled_texture_t samplers[2];
 	accumulate_uniforms_t uniforms;
 	float extent = (float)terrain->size * terrain->cell_size_meters;
 
@@ -309,11 +308,10 @@ static void do_direction(sky_occlusion_t *occlusion, const terrain_t *terrain, o
 	objects_render_shadow(objects, pass);
 	shadow_map_end(&occlusion->view, pass);
 
-	command_buffer = gpu_commands();
 	SDL_zero(targets);
 	targets[0].texture = occlusion->sum_texture;
 	targets[1].texture = occlusion->weight_texture;
-	compute = SDL_BeginGPUComputePass(command_buffer, targets, 2, NULL, 0);
+	compute = gpu_compute_begin_described(targets, 2, NULL, 0);
 	if (compute == NULL)
 	{
 		return;
@@ -331,11 +329,11 @@ static void do_direction(sky_occlusion_t *occlusion, const terrain_t *terrain, o
 	// (off the ground by a texel and a half of the depth map: no acne)
 	uniforms.lift = 1.5f * extent / (float)occlusion->view.size + 0.05f;
 	uniforms.ground_size = map_file_sky_ground_size(terrain->size);
-	SDL_BindGPUComputePipeline(compute, occlusion->accumulate_pipeline);
-	SDL_BindGPUComputeSamplers(compute, 0, samplers, 2);
-	SDL_PushGPUComputeUniformData(command_buffer, 0, &uniforms, sizeof(uniforms));
-	SDL_DispatchGPUCompute(compute, (uint32_t)((uniforms.ground_size + 255) / 256), (uint32_t)uniforms.ground_size, 1);
-	SDL_EndGPUComputePass(compute);
+	gpu_compute_pipeline(compute, occlusion->accumulate_pipeline);
+	gpu_compute_textures(compute, 0, samplers, 2);
+	gpu_compute_push_block(0, &uniforms, sizeof(uniforms));
+	gpu_compute_dispatch(compute, (uint32_t)((uniforms.ground_size + 255) / 256), (uint32_t)uniforms.ground_size, 1);
+	gpu_compute_end(compute);
 
 	// The layers in the air, from the same depth map
 	{
@@ -344,7 +342,7 @@ static void do_direction(sky_occlusion_t *occlusion, const terrain_t *terrain, o
 
 		targets[0].texture = occlusion->layer_sum_texture;
 		targets[1].texture = occlusion->layer_weight_texture;
-		compute = SDL_BeginGPUComputePass(command_buffer, targets, 2, NULL, 0);
+		compute = gpu_compute_begin_described(targets, 2, NULL, 0);
 		if (compute != NULL)
 		{
 			SDL_zero(layers);
@@ -355,11 +353,11 @@ static void do_direction(sky_occlusion_t *occlusion, const terrain_t *terrain, o
 			layers.cell_size = terrain->cell_size_meters;
 			layers.lift = uniforms.lift;
 			layers.layer_size = layer_size;
-			SDL_BindGPUComputePipeline(compute, occlusion->layers_pipeline);
-			SDL_BindGPUComputeSamplers(compute, 0, samplers, 2);
-			SDL_PushGPUComputeUniformData(command_buffer, 0, &layers, sizeof(layers));
-			SDL_DispatchGPUCompute(compute, (uint32_t)((layer_size + 255) / 256), (uint32_t)(layer_size * SKY_OCCLUSION_LAYERS), 1);
-			SDL_EndGPUComputePass(compute);
+			gpu_compute_pipeline(compute, occlusion->layers_pipeline);
+			gpu_compute_textures(compute, 0, samplers, 2);
+			gpu_compute_push_block(0, &layers, sizeof(layers));
+			gpu_compute_dispatch(compute, (uint32_t)((layer_size + 255) / 256), (uint32_t)(layer_size * SKY_OCCLUSION_LAYERS), 1);
+			gpu_compute_end(compute);
 		}
 	}
 	// What blocks the sky, which way and how far (the light it sends back)
@@ -369,7 +367,7 @@ static void do_direction(sky_occlusion_t *occlusion, const terrain_t *terrain, o
 
 		SDL_zero(targets);
 		targets[0].texture = occlusion->bounce_sums_texture;
-		compute = SDL_BeginGPUComputePass(command_buffer, targets, 1, NULL, 0);
+		compute = gpu_compute_begin_described(targets, 1, NULL, 0);
 		if (compute != NULL)
 		{
 			SDL_zero(bounce);
@@ -380,29 +378,29 @@ static void do_direction(sky_occlusion_t *occlusion, const terrain_t *terrain, o
 			bounce.lift = uniforms.lift;
 			bounce.bounce_size = bounce_size;
 			bounce.depth_range = occlusion->view.depth_far - occlusion->view.depth_near;
-			SDL_BindGPUComputePipeline(compute, occlusion->bounce_pipeline);
-			SDL_BindGPUComputeSamplers(compute, 0, samplers, 2);
-			SDL_PushGPUComputeUniformData(command_buffer, 0, &bounce, sizeof(bounce));
-			SDL_DispatchGPUCompute(compute, (uint32_t)((bounce_size + 255) / 256), (uint32_t)bounce_size, 1);
-			SDL_EndGPUComputePass(compute);
+			gpu_compute_pipeline(compute, occlusion->bounce_pipeline);
+			gpu_compute_textures(compute, 0, samplers, 2);
+			gpu_compute_push_block(0, &bounce, sizeof(bounce));
+			gpu_compute_dispatch(compute, (uint32_t)((bounce_size + 255) / 256), (uint32_t)bounce_size, 1);
+			gpu_compute_end(compute);
 		}
 	}
 	occlusion->directions_done++;
 }
 
 // sum / weight into result (width x height)
-static bool divide(SDL_GPUCommandBuffer *command_buffer, SDL_GPUComputePipeline *pipeline, SDL_GPUTexture *sum, SDL_GPUTexture *weight,
-	SDL_GPUTexture *result, int width, int height)
+static bool divide(SDL_GPUCommandBuffer *command_buffer, gpu_compute_pipeline_t *pipeline, gpu_texture_t *sum, gpu_texture_t *weight,
+	gpu_texture_t *result, int width, int height)
 {
 	SDL_GPUStorageTextureReadWriteBinding targets[3];
-	SDL_GPUComputePass *compute;
+	gpu_compute_pass_t *compute;
 	finish_uniforms_t uniforms;
 
 	SDL_zero(targets);
 	targets[0].texture = sum;
 	targets[1].texture = weight;
 	targets[2].texture = result;
-	compute = SDL_BeginGPUComputePass(command_buffer, targets, 3, NULL, 0);
+	compute = gpu_compute_begin_described(targets, 3, NULL, 0);
 	if (compute == NULL)
 	{
 		return false;
@@ -410,14 +408,14 @@ static bool divide(SDL_GPUCommandBuffer *command_buffer, SDL_GPUComputePipeline 
 	SDL_zero(uniforms);
 	uniforms.width = width;
 	uniforms.height = height;
-	SDL_BindGPUComputePipeline(compute, pipeline);
-	SDL_PushGPUComputeUniformData(command_buffer, 0, &uniforms, sizeof(uniforms));
-	SDL_DispatchGPUCompute(compute, (uint32_t)((width + 255) / 256), (uint32_t)height, 1);
-	SDL_EndGPUComputePass(compute);
+	gpu_compute_pipeline(compute, pipeline);
+	gpu_compute_push_block(0, &uniforms, sizeof(uniforms));
+	gpu_compute_dispatch(compute, (uint32_t)((width + 255) / 256), (uint32_t)height, 1);
+	gpu_compute_end(compute);
 	return true;
 }
 
-static void finish(sky_occlusion_t *occlusion, const terrain_t *terrain, SDL_GPUTexture *height_texture)
+static void finish(sky_occlusion_t *occlusion, const terrain_t *terrain, gpu_texture_t *height_texture)
 {
 	SDL_GPUCommandBuffer *command_buffer = gpu_commands();
 	int layer_size = map_file_sky_layer_size(terrain->size, terrain->cell_size_meters);
@@ -428,22 +426,22 @@ static void finish(sky_occlusion_t *occlusion, const terrain_t *terrain, SDL_GPU
 	(void)height_texture;
 	{
 		SDL_GPUStorageTextureReadWriteBinding targets[2];
-		SDL_GPUComputePass *compute;
+		gpu_compute_pass_t *compute;
 		bounce_finish_uniforms_t uniforms;
 
 		SDL_zero(targets);
 		targets[0].texture = occlusion->bounce_sums_texture;
 		targets[1].texture = occlusion->next_bounce_texture;
-		compute = SDL_BeginGPUComputePass(command_buffer, targets, 2, NULL, 0);
+		compute = gpu_compute_begin_described(targets, 2, NULL, 0);
 		if (compute != NULL)
 		{
 			SDL_zero(uniforms);
 			uniforms.bounce_size = bounce_size;
 			uniforms.farthest = SKY_OCCLUSION_BOUNCE_FARTHEST;
-			SDL_BindGPUComputePipeline(compute, occlusion->bounce_finish_pipeline);
-			SDL_PushGPUComputeUniformData(command_buffer, 0, &uniforms, sizeof(uniforms));
-			SDL_DispatchGPUCompute(compute, (uint32_t)((bounce_size + 255) / 256), (uint32_t)bounce_size, 1);
-			SDL_EndGPUComputePass(compute);
+			gpu_compute_pipeline(compute, occlusion->bounce_finish_pipeline);
+			gpu_compute_push_block(0, &uniforms, sizeof(uniforms));
+			gpu_compute_dispatch(compute, (uint32_t)((bounce_size + 255) / 256), (uint32_t)bounce_size, 1);
+			gpu_compute_end(compute);
 			bounced = true;
 		}
 	}
@@ -483,7 +481,7 @@ static void finish(sky_occlusion_t *occlusion, const terrain_t *terrain, SDL_GPU
 #define SKY_OCCLUSION_PROGRESS_FRAMES 1000
 
 bool sky_occlusion_step(sky_occlusion_t *occlusion, const terrain_t *terrain, objects_t *objects, const render_settings_t *settings,
-	SDL_GPUTexture *height_texture, SDL_GPUBuffer *chunk_vertex_buffer, SDL_GPUBuffer *chunk_index_buffer, int chunk_index_count)
+	gpu_texture_t *height_texture, gpu_buffer_t *chunk_vertex_buffer, gpu_buffer_t *chunk_index_buffer, int chunk_index_count)
 {
 	int per_frame = SDL_clamp(settings->sky_occlusion_directions_per_frame, 1, 32);
 	int prepared_pass;
@@ -533,9 +531,9 @@ bool sky_occlusion_step(sky_occlusion_t *occlusion, const terrain_t *terrain, ob
 
 // An R8 (texel_bytes 1) or RGBA8 (4) texture, SAMPLER and
 // COMPUTE_STORAGE_WRITE, with these bytes
-static SDL_GPUTexture *upload_bytes(int width, int height, int texel_bytes, const uint8_t *bytes)
+static gpu_texture_t *upload_bytes(int width, int height, int texel_bytes, const uint8_t *bytes)
 {
-	SDL_GPUTexture *texture = gpu_create_texture(SDL_GPU_TEXTURETYPE_2D,
+	gpu_texture_t *texture = gpu_create_texture(SDL_GPU_TEXTURETYPE_2D,
 		texel_bytes == 4 ? SDL_GPU_TEXTUREFORMAT_R8G8B8A8_UNORM : SDL_GPU_TEXTUREFORMAT_R8_UNORM, (uint32_t)width, (uint32_t)height, 1, 1,
 		SDL_GPU_TEXTUREUSAGE_SAMPLER | SDL_GPU_TEXTUREUSAGE_COMPUTE_STORAGE_WRITE);
 
@@ -548,7 +546,7 @@ static SDL_GPUTexture *upload_bytes(int width, int height, int texel_bytes, cons
 
 // The layers' texture: the four layers in one texel (written by the bake,
 // or uploaded)
-static SDL_GPUTexture *create_layers_texture(int layer_size)
+static gpu_texture_t *create_layers_texture(int layer_size)
 {
 	return gpu_create_texture(SDL_GPU_TEXTURETYPE_2D, SDL_GPU_TEXTUREFORMAT_R8G8B8A8_UNORM, (uint32_t)layer_size, (uint32_t)layer_size, 1, 1,
 		SDL_GPU_TEXTUREUSAGE_SAMPLER | SDL_GPU_TEXTUREUSAGE_COMPUTE_STORAGE_WRITE);
@@ -910,15 +908,15 @@ static void make_ground_levels(sky_occlusion_t *occlusion, int x, int y, int wid
 // (NULL: none, grey ones made of the bytes). blocks_out: the blocks, kept on
 // the CPU for the parts worked out again and for saving (SDL_free them;
 // NULL without BC1)
-static SDL_GPUTexture *upload_ground(int size, const uint8_t *bytes, const uint8_t *light, bool *compressed_out, uint8_t **blocks_out)
+static gpu_texture_t *upload_ground(int size, const uint8_t *bytes, const uint8_t *light, bool *compressed_out, uint8_t **blocks_out)
 {
 	bool compressed = size >= 4 && size % 4 == 0
-		&& SDL_GPUTextureSupportsFormat(gpu.device, SDL_GPU_TEXTUREFORMAT_BC1_RGBA_UNORM_SRGB, SDL_GPU_TEXTURETYPE_2D, SDL_GPU_TEXTUREUSAGE_SAMPLER);
+		&& gpu_format_supported(SDL_GPU_TEXTUREFORMAT_BC1_RGBA_UNORM_SRGB, SDL_GPU_TEXTURETYPE_2D, SDL_GPU_TEXTUREUSAGE_SAMPLER);
 	int blocks_across = size / 4;
 	size_t block_bytes = (size_t)blocks_across * (size_t)blocks_across * 8;
 	uint8_t *blocks = compressed ? SDL_malloc(block_bytes) : NULL;
 	const uint8_t *srgb = srgb_bytes();
-	SDL_GPUTexture *texture;
+	gpu_texture_t *texture;
 
 	*compressed_out = blocks != NULL;
 	*blocks_out = NULL;
@@ -997,7 +995,7 @@ static bool take_ground(sky_occlusion_t *occlusion, uint8_t *ground, int ground_
 	int per_cell = map_size > 0 ? ground_size / map_size : 0;
 	bool compressed = false;
 	uint8_t *blocks = NULL;
-	SDL_GPUTexture *texture = ground != NULL && per_cell >= 1 && per_cell * map_size == ground_size
+	gpu_texture_t *texture = ground != NULL && per_cell >= 1 && per_cell * map_size == ground_size
 		? upload_ground(ground_size, ground, light, &compressed, &blocks) : NULL;
 
 	if (texture == NULL)
@@ -1271,16 +1269,16 @@ bool sky_occlusion_upload(sky_occlusion_t *occlusion, int map_size, int ground_s
 
 // An R8 (texel_bytes 1) or RGBA8 (4) texture's bytes (SDL_free them),
 // waiting for the GPU; NULL if it fails
-static uint8_t *download_bytes(SDL_GPUTexture *texture, int width, int height, int texel_bytes)
+static uint8_t *download_bytes(gpu_texture_t *texture, int width, int height, int texel_bytes)
 {
 	size_t size = (size_t)width * (size_t)height * (size_t)texel_bytes;
-	SDL_GPUTransferBuffer *download;
+	gpu_readback_t *download;
 	SDL_GPUTransferBufferCreateInfo info;
 	SDL_GPUCommandBuffer *command_buffer;
-	SDL_GPUCopyPass *copy_pass;
+	gpu_copy_pass_t *copy_pass;
 	SDL_GPUTextureRegion source;
 	SDL_GPUTextureTransferInfo destination;
-	SDL_GPUFence *fence = NULL;
+	gpu_fence_t *fence = NULL;
 	uint8_t *bytes = NULL;
 
 	if (texture == NULL || size == 0 || gpu.device == NULL)
@@ -1290,15 +1288,14 @@ static uint8_t *download_bytes(SDL_GPUTexture *texture, int width, int height, i
 	SDL_zero(info);
 	info.usage = SDL_GPU_TRANSFERBUFFERUSAGE_DOWNLOAD;
 	info.size = (uint32_t)size;
-	download = SDL_CreateGPUTransferBuffer(gpu.device, &info);
-	frame_profile_count(FRAME_GPU_TRANSFERS_MADE, 1);
+	download = gpu_readback_create(info.size);
 	if (download == NULL)
 	{
 		return NULL;
 	}
 	gpu_flush_uploads();
 	command_buffer = gpu_commands();
-	copy_pass = command_buffer != NULL ? SDL_BeginGPUCopyPass(command_buffer) : NULL;
+	copy_pass = command_buffer != NULL ? gpu_copy_begin() : NULL;
 	if (copy_pass != NULL)
 	{
 		SDL_zero(source);
@@ -1308,17 +1305,17 @@ static uint8_t *download_bytes(SDL_GPUTexture *texture, int width, int height, i
 		source.d = 1;
 		SDL_zero(destination);
 		destination.transfer_buffer = download;
-		SDL_DownloadFromGPUTexture(copy_pass, &source, &destination);
-		SDL_EndGPUCopyPass(copy_pass);
+		gpu_copy_read_texture(copy_pass, &source, &destination);
+		gpu_copy_end(copy_pass);
 		gpu_submit_work(&fence);
 	}
 	if (fence != NULL)
 	{
-		void *mapped;
+		const void *mapped;
 
-		SDL_WaitForGPUFences(gpu.device, true, &fence, 1);
-		SDL_ReleaseGPUFence(gpu.device, fence);
-		mapped = SDL_MapGPUTransferBuffer(gpu.device, download, false);
+		gpu_fence_wait(fence);
+		gpu_fence_release(fence);
+		mapped = gpu_readback_map(download);
 		bytes = mapped != NULL ? SDL_malloc(size) : NULL;
 		if (bytes != NULL)
 		{
@@ -1326,11 +1323,11 @@ static uint8_t *download_bytes(SDL_GPUTexture *texture, int width, int height, i
 		}
 		if (mapped != NULL)
 		{
-			SDL_UnmapGPUTransferBuffer(gpu.device, download);
+			gpu_readback_unmap(download);
 		}
 	}
 	frame_profile_count(FRAME_GPU_RELEASED, 1);
-	SDL_ReleaseGPUTransferBuffer(gpu.device, download);
+	gpu_readback_release(download);
 	return bytes;
 }
 
