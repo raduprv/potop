@@ -27,11 +27,23 @@
 
 #include "shadows.glsl"
 layout(set = TEXTURE_SET, binding = 2) uniform sampler2D variation_texture;
+#ifdef MATERIAL_TABLE
+#define color_texture table_textures[draw_word]
+#define normal_texture table_textures[draw_word + 1u]
+#define orm_texture table_textures[draw_word + 2u]
+#else
 layout(set = TEXTURE_SET, binding = 3) uniform sampler2D color_texture;
+#endif
 layout(set = TEXTURE_SET, binding = 4) uniform sampler2D cloud_shadow_texture;  // the volumetric clouds' shadows (clouds.glsl)
+#ifndef MATERIAL_TABLE
 layout(set = TEXTURE_SET, binding = 5) uniform sampler2D normal_texture;        // tangent space, XYZ * 0.5 + 0.5
+#endif
+#ifndef MATERIAL_TABLE
 layout(set = TEXTURE_SET, binding = 6) uniform sampler2D orm_texture;           // the bark's occlusion, roughness, metal; alpha: how much it reflects at all (0: none of its own). The foliage takes none
+#endif
+#ifndef MATERIAL_TABLE
 layout(set = TEXTURE_SET, binding = 7) uniform sampler2D unused_emissive_texture;
+#endif
 #define CLOUD_SHADOW_TEXTURE
 #include "underwater.glsl"
 

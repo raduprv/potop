@@ -621,11 +621,21 @@ is taken out.
 Steps, each one testable alone:
 
 1. **The texture table** in the backend and the layer (`gpu_table_*`,
-   `TABLE_SET` in common.glsl), `tests/gpu/table_test`. *Done*: nothing
-   in the game reads it yet. 4096 slots, graphics pipelines only.
-2. The objects' materials in the table, their slots in a buffer the
-   shader reads by the draw's number; the draws still one by one, the
-   binds a material gone.
+   `TABLE_SET` in common.glsl), `tests/gpu/table_test`. *Done.* 16384
+   slots, graphics pipelines only; `POTOP_NO_TABLE=1` in the environment
+   turns it off (the objects then drawn by groups bound, as on SDL_GPU).
+2. **The objects' materials in the table.** *Done, not yet seen running
+   in the game by me.* A material's four textures side by side in the
+   table (`material_slots` in objects.c), its first slot told to its
+   draws as their word (`gpu_pass_draw_word`: a push constant); the
+   seven fragment shaders compiled a second time with `MATERIAL_TABLE`
+   (`<name>.frag.table.spv`, the Makefile's `TABLE_SHADERS`), where the
+   textures' names are the table's entries. The draws still one by one,
+   the blocks pushed as before; no group bound a material, so no set
+   written a material. A texture released (streamed in sharper, a model
+   loaded again) is forgotten by the layer; the material takes new
+   slots at its next draw and the old ones wait for the frames in
+   flight.
 3. The draws by `...IndirectCount`, a pipeline's worth at a time.
 4. `find_cells` in compute; what the CPU still wants to know (textures
    to stream) read back a frame late.

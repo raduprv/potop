@@ -101,12 +101,18 @@ bool backend_window_supports_present_mode(SDL_GPUDevice *device, SDL_Window *win
 bool backend_timestamps_begin_frame(SDL_GPUCommandBuffer *command_buffer, Uint64 *nanoseconds, Uint32 slot_count);
 // Not SDL_GPU's either: the texture table, one set of every texture put in
 // it, bound with every graphics pipeline (set 4), a shader reading the one
-// whose slot it is given. backend_table_add gives the slot (UINT32_MAX:
-// no table here, or it is full); a slot taken out is given again only once
-// the commands that may read it have run
+// whose slot it is given. backend_table_take gives the first of so many slots side by
+// side (UINT32_MAX: no table here, or no such room), backend_table_write
+// puts a texture in one taken; a slot given back is given out again only
+// once the commands that may read it have run. backend_table_slots: how
+// many there are (0: no table). backend_push_draw_word: a number the next
+// draws' shaders read (common.glsl, draw_word), with nothing else changed
 bool backend_table_available(SDL_GPUDevice *device);
-Uint32 backend_table_add(SDL_GPUDevice *device, SDL_GPUTexture *texture, SDL_GPUSampler *sampler);
-void backend_table_remove(SDL_GPUDevice *device, Uint32 slot);
+Uint32 backend_table_slots(SDL_GPUDevice *device);
+Uint32 backend_table_take(SDL_GPUDevice *device, Uint32 count);
+bool backend_table_write(SDL_GPUDevice *device, Uint32 slot, SDL_GPUTexture *texture, SDL_GPUSampler *sampler);
+void backend_table_give_back(SDL_GPUDevice *device, Uint32 first, Uint32 count);
+void backend_push_draw_word(SDL_GPURenderPass *render_pass, Uint32 word);
 void backend_write_timestamp(SDL_GPUCommandBuffer *command_buffer, Uint32 slot);
 
 #else
@@ -496,18 +502,39 @@ static inline bool backend_table_available(SDL_GPUDevice *device)
 	return false;
 }
 
-static inline Uint32 backend_table_add(SDL_GPUDevice *device, SDL_GPUTexture *texture, SDL_GPUSampler *sampler)
+static inline Uint32 backend_table_slots(SDL_GPUDevice *device)
 {
 	(void)device;
-	(void)texture;
-	(void)sampler;
+	return 0;
+}
+
+static inline Uint32 backend_table_take(SDL_GPUDevice *device, Uint32 count)
+{
+	(void)device;
+	(void)count;
 	return SDL_MAX_UINT32;
 }
 
-static inline void backend_table_remove(SDL_GPUDevice *device, Uint32 slot)
+static inline bool backend_table_write(SDL_GPUDevice *device, Uint32 slot, SDL_GPUTexture *texture, SDL_GPUSampler *sampler)
 {
 	(void)device;
 	(void)slot;
+	(void)texture;
+	(void)sampler;
+	return false;
+}
+
+static inline void backend_table_give_back(SDL_GPUDevice *device, Uint32 first, Uint32 count)
+{
+	(void)device;
+	(void)first;
+	(void)count;
+}
+
+static inline void backend_push_draw_word(SDL_GPURenderPass *render_pass, Uint32 word)
+{
+	(void)render_pass;
+	(void)word;
 }
 
 #endif

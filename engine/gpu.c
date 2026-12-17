@@ -49,6 +49,30 @@ static SDL_GPUSampler *make_sampler(SDL_GPUFilter filter, SDL_GPUSamplerMipmapMo
 	return make_sampler_biased(filter, mipmap_mode, address_mode, anisotropy, compare, 0.0f);
 }
 
+// The texture table's slots as the layer knows them (gpu.h, gpu_table_*):
+// what each holds, forgotten when either is released (its slot is then
+// not to be read)
+typedef struct
+{
+	const SDL_GPUTexture *texture;
+	const SDL_GPUSampler *sampler;
+} table_held_t;
+
+static table_held_t *table_held;
+static uint32_t table_held_end;        // one past the last slot ever taken
+
+static void table_forget(const SDL_GPUTexture *texture, const SDL_GPUSampler *sampler)
+{
+	for (uint32_t slot = 0; slot < table_held_end; slot++)
+	{
+		if ((texture != NULL && table_held[slot].texture == texture) || (sampler != NULL && table_held[slot].sampler == sampler))
+		{
+			table_held[slot].texture = NULL;
+			table_held[slot].sampler = NULL;
+		}
+	}
+}
+
 SDL_GPUSampler *gpu_biased_sampler(float bias)
 {
 	if (gpu.device == NULL || SDL_fabsf(bias) < 0.01f)
@@ -67,6 +91,7 @@ SDL_GPUSampler *gpu_biased_sampler(float bias)
 		// (the old one let go once the GPU is done with it)
 		if (gpu.linear_repeat_biased != NULL)
 		{
+			table_forget(NULL, gpu.linear_repeat_biased);
 			backend_release_sampler(gpu.device, gpu.linear_repeat_biased);
 		}
 		gpu.linear_repeat_biased = fresh;
@@ -293,6 +318,9 @@ void gpu_destroy(void)
 	}
 	gpu_submit_work(NULL);
 	backend_wait_for_idle(gpu.device);
+	SDL_free(table_held);
+	table_held = NULL;
+	table_held_end = 0;
 	backend_release_sampler(gpu.device, gpu.linear_repeat);
 	backend_release_sampler(gpu.device, gpu.linear_repeat_plain);
 	if (gpu.linear_repeat_biased != NULL)
@@ -1381,6 +1409,7 @@ void gpu_release_texture(SDL_GPUTexture *texture)
 	}
 	forget_uploads(texture, NULL);
 	vram_forget(texture);
+	table_forget(texture, NULL);
 	frame_profile_count(FRAME_GPU_RELEASED, 1);
 	backend_release_texture(gpu.device, texture);
 }
@@ -1877,21 +1906,85 @@ bool gpu_table_available(void)
 	return gpu.device != NULL && backend_table_available(gpu.device);
 }
 
-uint32_t gpu_table_add(gpu_texture_t *texture, gpu_sampler_t *sampler)
+uint32_t gpu_table_take(uint32_t count)
 {
-	if (gpu.device == NULL || texture == NULL || sampler == NULL)
+	uint32_t slots;
+	uint32_t first;
+
+	if (gpu.device == NULL)
 	{
 		return GPU_TABLE_NONE;
 	}
-	return backend_table_add(gpu.device, texture, sampler);
+	slots = backend_table_slots(gpu.device);
+	if (slots > 0 && table_held == NULL)
+	{
+		table_held = SDL_calloc(slots, sizeof(*table_held));
+	}
+	if (table_held == NULL)
+	{
+		return GPU_TABLE_NONE;
+	}
+	first = backend_table_take(gpu.device, count);
+	if (first == SDL_MAX_UINT32)
+	{
+		return GPU_TABLE_NONE;
+	}
+	SDL_memset(table_held + first, 0, sizeof(*table_held) * count);
+	table_held_end = SDL_max(table_held_end, first + count);
+	return first;
+}
+
+bool gpu_table_put(uint32_t slot, gpu_texture_t *texture, gpu_sampler_t *sampler)
+{
+	if (gpu.device == NULL || table_held == NULL || slot >= table_held_end || texture == NULL || sampler == NULL
+		|| !backend_table_write(gpu.device, slot, texture, sampler))
+	{
+		return false;
+	}
+	table_held[slot].texture = texture;
+	table_held[slot].sampler = sampler;
+	return true;
+}
+
+void gpu_table_give_back(uint32_t first, uint32_t count)
+{
+	if (gpu.device == NULL || table_held == NULL || first == GPU_TABLE_NONE)
+	{
+		return;
+	}
+	for (uint32_t slot = first; slot < table_held_end && slot - first < count; slot++)
+	{
+		table_held[slot].texture = NULL;
+		table_held[slot].sampler = NULL;
+	}
+	backend_table_give_back(gpu.device, first, count);
+}
+
+bool gpu_table_holds(uint32_t slot, const gpu_texture_t *texture, const gpu_sampler_t *sampler)
+{
+	return table_held != NULL && slot < table_held_end && texture != NULL && table_held[slot].texture == texture && table_held[slot].sampler == sampler;
+}
+
+uint32_t gpu_table_add(gpu_texture_t *texture, gpu_sampler_t *sampler)
+{
+	uint32_t slot = gpu_table_take(1);
+
+	if (slot != GPU_TABLE_NONE && !gpu_table_put(slot, texture, sampler))
+	{
+		gpu_table_give_back(slot, 1);
+		slot = GPU_TABLE_NONE;
+	}
+	return slot;
 }
 
 void gpu_table_remove(uint32_t slot)
 {
-	if (gpu.device != NULL && slot != GPU_TABLE_NONE)
-	{
-		backend_table_remove(gpu.device, slot);
-	}
+	gpu_table_give_back(slot, 1);
+}
+
+void gpu_pass_draw_word(gpu_render_pass_t *pass, uint32_t word)
+{
+	backend_push_draw_word(pass, word);
 }
 
 void gpu_timestamp(uint32_t slot)

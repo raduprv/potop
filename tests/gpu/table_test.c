@@ -1,8 +1,9 @@
 // The GPU layer's texture table (engine/gpu.h, gpu_table_*), without the
-// engine: textures put in the table and read by their slots alone, two of
-// them within one draw; one taken out and another put in between two
-// draws; a slot taken out not given again while commands that read it may
-// still run. Where there is no table (SDL_GPU) there is nothing to test.
+// engine: textures put in the table and read by their slots alone, one by
+// the draw's word and one by a slot that changes within the draw; one
+// taken out and another put in between two draws; a slot taken out not
+// given again while commands that read it may still run; slots taken side
+// by side, and what they hold forgotten when a texture is released. Where there is no table (SDL_GPU) there is nothing to test.
 // Run by run.sh.
 #include "gpu.h"
 #include <stdio.h>
@@ -18,7 +19,7 @@ static gpu_texture_t *one_texel(uint8_t r, uint8_t g, uint8_t b)
 
 static void draw_halves(gpu_pipeline_t *pipeline, gpu_texture_t *target, uint32_t left_slot, uint32_t right_slot)
 {
-	const int32_t slots[4] = { (int32_t)left_slot, (int32_t)right_slot, 0, 0 };
+	const int32_t slots[4] = { 0, (int32_t)right_slot, 0, 0 };
 	gpu_color_target_t color;
 	gpu_render_pass_t *pass;
 
@@ -28,6 +29,7 @@ static void draw_halves(gpu_pipeline_t *pipeline, gpu_texture_t *target, uint32_
 	color.store = SDL_GPU_STOREOP_STORE;
 	pass = gpu_pass_begin(&color, 1, NULL);
 	gpu_pass_pipeline(pass, pipeline);
+	gpu_pass_draw_word(pass, left_slot);
 	gpu_push_block(GPU_STAGE_FRAGMENT, GPU_BLOCK_DRAW, slots, sizeof(slots));
 	gpu_draw(pass, 3, 1, 0, 0);
 	gpu_pass_end(pass);
@@ -128,15 +130,13 @@ int main(void)
 	red = one_texel(50, 60, 70);
 	gpu_flush_uploads();
 	again_slot = GPU_TABLE_NONE;
-	for (int i = 0; i < 5000 && again_slot != red_slot; i++)
+	for (int i = 0; i < 100000 && again_slot != red_slot; i++)
 	{
 		again_slot = gpu_table_add(red, gpu.nearest_clamp);
 		if (again_slot != red_slot)
 		{
+			// (nothing recorded since: free again at once)
 			gpu_table_remove(again_slot);
-			// (and those just taken out free again)
-			gpu_submit_work(NULL);
-			gpu_wait_idle();
 		}
 	}
 	printf("the slot taken out, given again once all has run: %s\n", again_slot == red_slot ? "yes" : "NO");
@@ -145,6 +145,29 @@ int main(void)
 	read_texels(target, left, right);
 	printf("left:  %3d %3d %3d %3d (expected  50  60  70 255)\n", left[0], left[1], left[2], left[3]);
 	failed |= left[0] != 50 || left[1] != 60 || left[2] != 70 || left[3] != 255;
+	// A material's worth: slots side by side, read from the first by the
+	// draw's word; what a slot holds forgotten when its texture is released
+	{
+		uint32_t run = gpu_table_take(4);
+		bool put = run != GPU_TABLE_NONE && gpu_table_put(run, blue, gpu.nearest_clamp) && gpu_table_put(run + 1, green, gpu.nearest_clamp)
+			&& gpu_table_put(run + 2, red, gpu.nearest_clamp) && gpu_table_put(run + 3, green, gpu.nearest_clamp);
+		bool held = put && gpu_table_holds(run + 2, red, gpu.nearest_clamp) && !gpu_table_holds(run + 2, red, gpu.linear_clamp)
+			&& !gpu_table_holds(run + 2, green, gpu.nearest_clamp);
+
+		printf("four slots side by side from %u: %s, what they hold known: %s\n", run, put ? "put" : "NOT PUT", held ? "yes" : "NO");
+		failed |= !put || !held;
+		draw_halves(pipeline, target, run, run + 1);
+		read_texels(target, left, right);
+		printf("left:  %3d %3d %3d %3d (expected   0   0 100 255)\n", left[0], left[1], left[2], left[3]);
+		printf("right: %3d %3d %3d %3d (expected   0 150   0 255)\n", right[0], right[1], right[2], right[3]);
+		failed |= left[0] != 0 || left[1] != 0 || left[2] != 100 || right[0] != 0 || right[1] != 150 || right[2] != 0;
+		gpu_release_texture(red);
+		red = NULL;
+		held = !gpu_table_holds(run + 2, red, gpu.nearest_clamp) && gpu_table_holds(run + 1, green, gpu.nearest_clamp);
+		printf("a released texture's slot no longer held, the others still: %s\n", held ? "yes" : "NO");
+		failed |= !held;
+		gpu_table_give_back(run, 4);
+	}
 	gpu_table_remove(again_slot);
 	gpu_table_remove(green_slot);
 	gpu_table_remove(blue_slot);

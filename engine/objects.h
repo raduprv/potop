@@ -237,6 +237,11 @@ typedef struct
 	// map. The occlusion's debug views' buffers
 	gpu_group_t **material_groups;
 	int material_group_models;
+	// The same where there is a texture table (gpu.h, gpu_table_*: the
+	// engine's own Vulkan backend): instead of a group bound, the first of
+	// the material's four slots in the table, told to its draws as their
+	// word (GPU_TABLE_NONE: not in the table yet); as many as the groups
+	uint32_t *material_slots;
 	gpu_group_t *impostor_group;
 	gpu_group_t *impostor_shadow_group;
 	gpu_group_t *occlusion_debug_group;

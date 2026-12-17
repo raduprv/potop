@@ -40,6 +40,21 @@
 //   ... texture(table_textures[nonuniformEXT(slot)], uv)
 #define TABLE_SET 4
 
+// A shader compiled a second time with MATERIAL_TABLE (the Makefile's
+// TABLE_SHADERS, <name>.table.spv) reads its material's textures from the
+// table, with none bound for the draw: they are side by side there from
+// the slot the draw's word tells (gpu_pass_draw_word), in the order color,
+// normal, occlusion-roughness-metal, emissive. The same slot for the whole
+// draw: read as it is, with no nonuniformEXT
+#ifdef MATERIAL_TABLE
+#extension GL_EXT_nonuniform_qualifier : require
+layout(set = TABLE_SET, binding = 0) uniform sampler2D table_textures[];
+layout(push_constant) uniform draw_word_block
+{
+	uint draw_word;
+};
+#endif
+
 #ifdef VULKAN_SETS
 #define SCENE_SET 0
 #define MATERIAL_SET 1

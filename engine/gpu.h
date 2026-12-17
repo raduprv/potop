@@ -419,15 +419,27 @@ void gpu_timestamp(uint32_t slot);
 // The texture table (the engine's own Vulkan backend alone): every texture
 // put in it can be read by any vertex or fragment shader, by the slot it
 // was given (common.glsl, TABLE_SET), with nothing bound for it by the
-// draw: a draw's material becomes a few numbers. gpu_table_add gives the
-// slot, GPU_TABLE_NONE where there is no table or it is full; a texture
-// is taken out (gpu_table_remove) before it is released, and one that
-// changes (streamed in sharper) is added again and the old slot taken
-// out: a slot is never written while commands that read it may still run
+// draw: a draw's material becomes a number. gpu_table_take gives the first
+// of so many slots side by side (a material's textures: one number tells
+// them all), GPU_TABLE_NONE where there is no table or no such room;
+// gpu_table_put puts a texture in one of them, once: a slot is never
+// written again while commands that read it may still run, so what
+// changes (a texture streamed in sharper) takes new slots and gives the
+// old ones back (gpu_table_give_back). gpu_table_holds: whether the slot
+// still holds that texture with that sampler; no longer once either has
+// been released (the slot is then not to be read: its owner takes new
+// ones). gpu_table_add and gpu_table_remove: one slot taken and put,
+// given back. gpu_pass_draw_word: the number the pass's next draws'
+// shaders read as draw_word (common.glsl), a material's first slot
 #define GPU_TABLE_NONE 0xFFFFFFFFu
 bool gpu_table_available(void);
+uint32_t gpu_table_take(uint32_t count);
+bool gpu_table_put(uint32_t slot, gpu_texture_t *texture, gpu_sampler_t *sampler);
+void gpu_table_give_back(uint32_t first, uint32_t count);
+bool gpu_table_holds(uint32_t slot, const gpu_texture_t *texture, const gpu_sampler_t *sampler);
 uint32_t gpu_table_add(gpu_texture_t *texture, gpu_sampler_t *sampler);
 void gpu_table_remove(uint32_t slot);
+void gpu_pass_draw_word(gpu_render_pass_t *pass, uint32_t word);
 
 // Until everything sent to the GPU has run (before releasing what it may
 // still use, or to time something)

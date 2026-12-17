@@ -7,7 +7,11 @@
 // they do. As in object.frag, the alpha is boosted with the mip level, or
 // thin twigs would vanish from the shadow once the texture is minified.
 
+#ifdef MATERIAL_TABLE
+#define color_texture table_textures[draw_word]
+#else
 layout(set = TEXTURE_SET, binding = 0) uniform sampler2D color_texture;
+#endif
 
 layout(std140, set = UNIFORM_SET, binding = 1) uniform material_block
 {

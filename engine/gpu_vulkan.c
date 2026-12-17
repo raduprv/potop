@@ -48,7 +48,7 @@
 #define UNIFORM_SLOTS 4
 // The texture table: how many textures it holds, and its set in a graphics
 // pipeline (after the two stages' own four)
-#define TABLE_SLOTS 4096
+#define TABLE_SLOTS 16384
 #define TABLE_SET 4
 #define SAMPLER_SLOTS 16
 #define STORAGE_TEXTURE_SLOTS 8
@@ -897,7 +897,8 @@ static bool create_logical_device(void)
 	// draw, written while bound, its unused slots left empty
 	vkGetPhysicalDeviceFeatures2(vk->physical, &supported_2);
 	vkGetPhysicalDeviceProperties2(vk->physical, &properties_2);
-	vk->table_wanted = supported_12.runtimeDescriptorArray && supported_12.shaderSampledImageArrayNonUniformIndexing
+	vk->table_wanted = SDL_getenv("POTOP_NO_TABLE") == NULL && supported.shaderSampledImageArrayDynamicIndexing
+		&& supported_12.runtimeDescriptorArray && supported_12.shaderSampledImageArrayNonUniformIndexing
 		&& supported_12.descriptorBindingPartiallyBound && supported_12.descriptorBindingSampledImageUpdateAfterBind
 		&& supported_12.descriptorBindingUpdateUnusedWhilePending
 		&& properties_12.maxPerStageDescriptorUpdateAfterBindSamplers >= TABLE_SLOTS
@@ -906,6 +907,7 @@ static bool create_logical_device(void)
 		&& properties_12.maxDescriptorSetUpdateAfterBindSampledImages >= TABLE_SLOTS;
 	if (vk->table_wanted)
 	{
+		features.features.shaderSampledImageArrayDynamicIndexing = VK_TRUE;
 		features_12.descriptorIndexing = VK_TRUE;
 		features_12.runtimeDescriptorArray = VK_TRUE;
 		features_12.shaderSampledImageArrayNonUniformIndexing = VK_TRUE;
@@ -1004,48 +1006,96 @@ bool backend_table_available(SDL_GPUDevice *device)
 	return device->table_available;
 }
 
-Uint32 backend_table_add(SDL_GPUDevice *device, SDL_GPUTexture *texture, SDL_GPUSampler *sampler)
+Uint32 backend_table_slots(SDL_GPUDevice *device)
 {
-	VkDescriptorImageInfo image = { sampler->sampler, texture->view, VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL };
-	VkWriteDescriptorSet write = { .sType = VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET };
-	uint64_t oldest;
+	return device->table_available ? TABLE_SLOTS : 0;
+}
 
-	// (only what rests readable by a shader: a slot is read with no pass
-	// told of it, nothing moves its texture there)
-	if (!device->table_available || texture->resting != VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL)
+Uint32 backend_table_take(SDL_GPUDevice *device, Uint32 count)
+{
+	uint64_t oldest;
+	uint32_t run = 0;
+
+	if (!device->table_available || count == 0 || count > TABLE_SLOTS)
 	{
 		return SDL_MAX_UINT32;
 	}
 	oldest = oldest_sequence_in_use();
-	for (uint32_t tried = 0; tried < TABLE_SLOTS; tried++)
+	// (from where the last ones were taken on, then from the table's start:
+	// a run does not go round its end)
+	for (int round = 0; round < 2; round++)
 	{
-		uint32_t slot = (device->table_rover + tried) % TABLE_SLOTS;
+		uint32_t first = round == 0 ? device->table_rover : 0;
+		uint32_t last = round == 0 ? TABLE_SLOTS : SDL_min(device->table_rover + count - 1, (uint32_t)TABLE_SLOTS);
 
-		// (one taken out stays empty while what was recorded with it runs)
-		if (device->table_used[slot] || device->table_free_after[slot] >= oldest)
+		run = 0;
+		for (uint32_t slot = first; slot < last; slot++)
 		{
-			continue;
+			// (one given back stays empty while what was recorded with it
+			// runs)
+			if (device->table_used[slot] || device->table_free_after[slot] >= oldest)
+			{
+				run = 0;
+				continue;
+			}
+			if (++run == count)
+			{
+				uint32_t taken = slot + 1 - count;
+
+				SDL_memset(device->table_used + taken, 1, count);
+				device->table_rover = (slot + 1) % TABLE_SLOTS;
+				return taken;
+			}
 		}
-		device->table_used[slot] = 1;
-		device->table_rover = (slot + 1) % TABLE_SLOTS;
-		write.dstSet = device->table_set;
-		write.dstBinding = 0;
-		write.dstArrayElement = slot;
-		write.descriptorCount = 1;
-		write.descriptorType = VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER;
-		write.pImageInfo = &image;
-		vkUpdateDescriptorSets(device->device, 1, &write, 0, NULL);
-		return slot;
 	}
 	return SDL_MAX_UINT32;
 }
 
-void backend_table_remove(SDL_GPUDevice *device, Uint32 slot)
+bool backend_table_write(SDL_GPUDevice *device, Uint32 slot, SDL_GPUTexture *texture, SDL_GPUSampler *sampler)
 {
-	if (device->table_available && slot < TABLE_SLOTS && device->table_used[slot])
+	VkDescriptorImageInfo image = { sampler->sampler, texture->view, VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL };
+	VkWriteDescriptorSet write = { .sType = VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET };
+
+	// (only what rests readable by a shader: a slot is read with no pass
+	// told of it, nothing moves its texture there)
+	if (!device->table_available || slot >= TABLE_SLOTS || !device->table_used[slot] || texture->resting != VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL)
 	{
-		device->table_used[slot] = 0;
-		device->table_free_after[slot] = device->sequence_counter;
+		return false;
+	}
+	write.dstSet = device->table_set;
+	write.dstBinding = 0;
+	write.dstArrayElement = slot;
+	write.descriptorCount = 1;
+	write.descriptorType = VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER;
+	write.pImageInfo = &image;
+	vkUpdateDescriptorSets(device->device, 1, &write, 0, NULL);
+	return true;
+}
+
+void backend_table_give_back(SDL_GPUDevice *device, Uint32 first, Uint32 count)
+{
+	if (!device->table_available)
+	{
+		return;
+	}
+	for (uint32_t slot = first; slot < TABLE_SLOTS && slot - first < count; slot++)
+	{
+		if (device->table_used[slot])
+		{
+			device->table_used[slot] = 0;
+			device->table_free_after[slot] = device->sequence_counter;
+		}
+	}
+}
+
+void backend_push_draw_word(SDL_GPURenderPass *render_pass, Uint32 word)
+{
+	SDL_GPUCommandBuffer *command_buffer = (SDL_GPUCommandBuffer *)render_pass;
+
+	if (command_buffer->graphics_pipeline != NULL)
+	{
+		vkCmdPushConstants(command_buffer->commands, command_buffer->graphics_pipeline->layout, VK_SHADER_STAGE_VERTEX_BIT | VK_SHADER_STAGE_FRAGMENT_BIT,
+			0, sizeof(word), &word);
 	}
 }
 
@@ -2556,6 +2606,8 @@ SDL_GPUGraphicsPipeline *backend_create_graphics_pipeline(SDL_GPUDevice *device,
 	SDL_GPUGraphicsPipeline *pipeline = SDL_calloc(1, sizeof(*pipeline));
 	const SDL_GPUShader *shaders[2] = { createinfo->vertex_shader, createinfo->fragment_shader };
 	VkDescriptorSetLayout set_layouts[TABLE_SET + 1];
+	// (the draw's word: backend_push_draw_word)
+	VkPushConstantRange draw_word = { VK_SHADER_STAGE_VERTEX_BIT | VK_SHADER_STAGE_FRAGMENT_BIT, 0, sizeof(uint32_t) };
 	VkPipelineLayoutCreateInfo layout_info = { .sType = VK_STRUCTURE_TYPE_PIPELINE_LAYOUT_CREATE_INFO };
 	VkPipelineShaderStageCreateInfo stages[2];
 	VkVertexInputBindingDescription vertex_bindings[VERTEX_BUFFERS_MOST];
@@ -2613,6 +2665,8 @@ SDL_GPUGraphicsPipeline *backend_create_graphics_pipeline(SDL_GPUDevice *device,
 	set_layouts[TABLE_SET] = device->table_layout;
 	layout_info.setLayoutCount = device->table_available ? TABLE_SET + 1 : 4;
 	layout_info.pSetLayouts = set_layouts;
+	layout_info.pushConstantRangeCount = 1;
+	layout_info.pPushConstantRanges = &draw_word;
 	if (vkCreatePipelineLayout(device->device, &layout_info, NULL, &pipeline->layout) != VK_SUCCESS)
 	{
 		SDL_free(pipeline);

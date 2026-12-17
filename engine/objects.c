@@ -20,6 +20,9 @@
 // Floats per instance in the instance buffer: x, y, z, scale, rotation
 // (quaternion x, y, z, w), fade
 #define INSTANCE_FLOATS 16
+// A material's textures in the texture table, side by side: color, normal,
+// occlusion-roughness-metal, emissive (common.glsl, MATERIAL_TABLE)
+#define MATERIAL_TABLE_TEXTURES 4
 // Floating objects can rise this far above the ground in a cell's bounds
 #define FLOATING_HEADROOM_METERS 20.0f
 // Floating objects sit this far above the water surface, so the water does
@@ -209,10 +212,21 @@ static void grow_material_groups(objects_t *objects)
 {
 	size_t groups_a_model = (size_t)OBJECT_MODEL_MAX_MATERIALS * 2;
 	gpu_group_t **grown;
+	uint32_t *grown_slots;
 
 	if (objects->material_group_models >= objects->model_capacity)
 	{
 		return;
+	}
+	grown_slots = SDL_realloc(objects->material_slots, sizeof(uint32_t) * groups_a_model * (size_t)objects->model_capacity);
+	if (grown_slots == NULL)
+	{
+		return;
+	}
+	objects->material_slots = grown_slots;
+	for (size_t i = groups_a_model * (size_t)objects->material_group_models; i < groups_a_model * (size_t)objects->model_capacity; i++)
+	{
+		grown_slots[i] = GPU_TABLE_NONE;
 	}
 	grown = SDL_realloc(objects->material_groups, sizeof(gpu_group_t *) * groups_a_model * (size_t)objects->model_capacity);
 	if (grown == NULL)
@@ -223,6 +237,21 @@ static void grow_material_groups(objects_t *objects)
 		sizeof(gpu_group_t *) * groups_a_model * (size_t)(objects->model_capacity - objects->material_group_models));
 	objects->material_groups = grown;
 	objects->material_group_models = objects->model_capacity;
+}
+
+// A fragment shader that reads a material's textures: the one compiled to
+// read them from the texture table where there is one (the Makefile's
+// TABLE_SHADERS), drawn by draw_models and draw_moss_shells alone
+static gpu_shader_t *load_material_fragment(const char *name, uint32_t samplers, uint32_t storage_buffers, uint32_t uniform_buffers)
+{
+	char table_name[96];
+
+	if (!gpu_table_available())
+	{
+		return gpu_load_shader(name, samplers, storage_buffers, uniform_buffers);
+	}
+	SDL_snprintf(table_name, sizeof(table_name), "%s.table", name);
+	return gpu_load_shader(table_name, samplers, storage_buffers, uniform_buffers);
 }
 
 // Loads the models of all types (and their damaged and destroyed looks),
@@ -347,7 +376,7 @@ static const SDL_GPUVertexAttribute building_vertex_attributes[11] =
 static gpu_pipeline_t *create_building_pipeline(void)
 {
 	gpu_shader_t *vertex = gpu_load_shader("building.vert", 0, 0, 1);
-	gpu_shader_t *fragment = gpu_load_shader("building.frag", OBJECT_FRAGMENT_SAMPLERS, LIGHTS_STORAGE_BUFFERS, 2);
+	gpu_shader_t *fragment = load_material_fragment("building.frag", OBJECT_FRAGMENT_SAMPLERS, LIGHTS_STORAGE_BUFFERS, 2);
 	gpu_pipeline_t *pipeline = NULL;
 
 	if (vertex != NULL && fragment != NULL)
@@ -458,7 +487,7 @@ static gpu_pipeline_t *create_occlusion_boxes_pipeline(void)
 static gpu_pipeline_t *create_prop_pipeline(bool shell)
 {
 	gpu_shader_t *vertex = gpu_load_shader(shell ? "prop_shell.vert" : "prop.vert", 0, 0, shell ? 2 : 1);
-	gpu_shader_t *fragment = gpu_load_shader(shell ? "prop_shell.frag" : "prop.frag", OBJECT_FRAGMENT_SAMPLERS, LIGHTS_STORAGE_BUFFERS, 2);
+	gpu_shader_t *fragment = load_material_fragment(shell ? "prop_shell.frag" : "prop.frag", OBJECT_FRAGMENT_SAMPLERS, LIGHTS_STORAGE_BUFFERS, 2);
 	gpu_pipeline_t *pipeline = NULL;
 
 	if (vertex != NULL && fragment != NULL)
@@ -500,9 +529,9 @@ static gpu_pipeline_t *create_prop_pipeline(bool shell)
 static bool create_plant_pipelines(objects_t *objects)
 {
 	gpu_shader_t *vertex = gpu_load_shader("plant.vert", 4, 0, 2);
-	gpu_shader_t *fragment = gpu_load_shader("plant.frag", OBJECT_FRAGMENT_SAMPLERS, LIGHTS_STORAGE_BUFFERS, 2);
+	gpu_shader_t *fragment = load_material_fragment("plant.frag", OBJECT_FRAGMENT_SAMPLERS, LIGHTS_STORAGE_BUFFERS, 2);
 	gpu_shader_t *shadow_vertex = gpu_load_shader("plant_shadow.vert", 0, 0, 2);
-	gpu_shader_t *shadow_fragment = gpu_load_shader("object_shadow.frag", 1, 0, 2);
+	gpu_shader_t *shadow_fragment = load_material_fragment("object_shadow.frag", 1, 0, 2);
 	gpu_pipeline_info_t info;
 	bool ok = vertex != NULL && fragment != NULL && shadow_vertex != NULL && shadow_fragment != NULL;
 
@@ -537,7 +566,7 @@ static bool create_plant_pipelines(objects_t *objects)
 	// render_skip plant_light: what their lighting costs)
 	if (ok)
 	{
-		gpu_shader_t *depth_fragment = gpu_load_shader("plant_depth.frag", OBJECT_FRAGMENT_SAMPLERS, LIGHTS_STORAGE_BUFFERS, 2);
+		gpu_shader_t *depth_fragment = load_material_fragment("plant_depth.frag", OBJECT_FRAGMENT_SAMPLERS, LIGHTS_STORAGE_BUFFERS, 2);
 
 		for (int cut_out = 0; cut_out < 2 && depth_fragment != NULL; cut_out++)
 		{
@@ -581,9 +610,9 @@ static bool create_plant_pipelines(objects_t *objects)
 static bool create_pipelines(objects_t *objects)
 {
 	gpu_shader_t *vertex = gpu_load_shader("object.vert", 0, 0, 2);
-	gpu_shader_t *fragment = gpu_load_shader("object.frag", OBJECT_FRAGMENT_SAMPLERS, LIGHTS_STORAGE_BUFFERS, 2);
+	gpu_shader_t *fragment = load_material_fragment("object.frag", OBJECT_FRAGMENT_SAMPLERS, LIGHTS_STORAGE_BUFFERS, 2);
 	gpu_shader_t *shadow_vertex = gpu_load_shader("object_shadow.vert", 0, 0, 1);
-	gpu_shader_t *shadow_fragment = gpu_load_shader("object_shadow.frag", 1, 0, 2);
+	gpu_shader_t *shadow_fragment = load_material_fragment("object_shadow.frag", 1, 0, 2);
 	gpu_pipeline_info_t info;
 	bool ok = vertex != NULL && fragment != NULL && shadow_vertex != NULL && shadow_fragment != NULL;
 
@@ -1729,8 +1758,13 @@ void objects_destroy(objects_t *objects)
 	for (size_t i = 0; i < (size_t)objects->material_group_models * OBJECT_MODEL_MAX_MATERIALS * 2; i++)
 	{
 		gpu_group_release(objects->material_groups[i]);
+		if (objects->material_slots != NULL && objects->material_slots[i] != GPU_TABLE_NONE)
+		{
+			gpu_table_give_back(objects->material_slots[i], MATERIAL_TABLE_TEXTURES);
+		}
 	}
 	SDL_free(objects->material_groups);
+	SDL_free(objects->material_slots);
 	gpu_group_release(objects->impostor_group);
 	gpu_group_release(objects->impostor_shadow_group);
 	gpu_group_release(objects->occlusion_debug_group);
@@ -6455,10 +6489,94 @@ static gpu_group_t *material_group(const objects_t *objects, int model_index, in
 	return *held;
 }
 
+// The same material in the texture table, where there is one (objects.h,
+// material_slots): the first of its four slots, side by side in the order
+// the shaders read them (common.glsl, MATERIAL_TABLE). Put there at the
+// first asking, and again in new slots when one of its textures is no
+// longer the one the table holds (the streaming's, a model loaded again, a
+// sampler made for another bias): four compares at every asking, as the
+// group's. GPU_TABLE_NONE: no table, or no room left in it
+static uint32_t material_slots(const objects_t *objects, int model_index, int material_index, gpu_sampler_t *sampler)
+{
+	static bool told_full;
+	const object_material_t *material;
+	gpu_texture_t *textures[MATERIAL_TABLE_TEXTURES];
+	uint32_t *held;
+	bool holds = true;
+
+	if (objects->material_slots == NULL || model_index < 0 || model_index >= objects->material_group_models || model_index >= objects->model_count
+		|| material_index < 0 || material_index >= OBJECT_MODEL_MAX_MATERIALS)
+	{
+		return GPU_TABLE_NONE;
+	}
+	material = &objects->models[model_index].materials[material_index];
+	if (material->texture == NULL)
+	{
+		return GPU_TABLE_NONE;
+	}
+	textures[0] = material->texture;
+	textures[1] = material->normal_texture != NULL ? material->normal_texture : object_default_texture(OBJECT_DEFAULT_NORMAL);
+	textures[2] = material->orm_texture != NULL ? material->orm_texture : object_default_texture(OBJECT_DEFAULT_ORM);
+	textures[3] = material->emissive_texture != NULL ? material->emissive_texture : object_default_texture(OBJECT_DEFAULT_EMISSIVE);
+	held = &objects->material_slots[((size_t)model_index * OBJECT_MODEL_MAX_MATERIALS + (size_t)material_index) * 2 + (sampler != gpu.linear_repeat ? 1 : 0)];
+	if (*held != GPU_TABLE_NONE)
+	{
+		for (uint32_t i = 0; i < MATERIAL_TABLE_TEXTURES; i++)
+		{
+			holds = holds && gpu_table_holds(*held + i, textures[i], sampler);
+		}
+		if (holds)
+		{
+			return *held;
+		}
+		// (the draws recorded with the old slots still read them: given
+		// out again only once those have run)
+		gpu_table_give_back(*held, MATERIAL_TABLE_TEXTURES);
+	}
+	*held = gpu_table_take(MATERIAL_TABLE_TEXTURES);
+	for (uint32_t i = 0; *held != GPU_TABLE_NONE && i < MATERIAL_TABLE_TEXTURES; i++)
+	{
+		if (!gpu_table_put(*held + i, textures[i], sampler))
+		{
+			gpu_table_give_back(*held, MATERIAL_TABLE_TEXTURES);
+			*held = GPU_TABLE_NONE;
+		}
+	}
+	if (*held == GPU_TABLE_NONE && !told_full)
+	{
+		told_full = true;
+		SDL_LogError(SDL_LOG_CATEGORY_RENDER, "Objects: no room in the texture table for the textures of %s; not drawn (told once)",
+			objects->models[model_index].name);
+	}
+	return *held;
+}
+
+// A material for the pass's next draws: its slots told as the draws' word
+// where there is a texture table, its group bound by the map otherwise.
+// False: neither could be, and the draw is left out
+static bool bind_material(const objects_t *objects, gpu_render_pass_t *pass, int model_index, int material_index, gpu_sampler_t *sampler,
+	const gpu_group_map_t *map)
+{
+	if (gpu_table_available())
+	{
+		uint32_t slots = material_slots(objects, model_index, material_index, sampler);
+
+		if (slots == GPU_TABLE_NONE)
+		{
+			return false;
+		}
+		gpu_pass_draw_word(pass, slots);
+		return true;
+	}
+	return gpu_group_bind_mapped(pass, material_group(objects, model_index, material_index, sampler), map);
+}
+
 static int draw_models(const objects_t *objects, gpu_render_pass_t *pass, bool alpha_pass, draw_kind_t kind)
 {
 	int draw_calls = 0;
 	int bound_model = -1;
+	bool table = gpu_table_available();
+	uint32_t bound_slots = GPU_TABLE_NONE;
 	bool plants = kind == DRAW_PLANTS;
 	bool props = kind == DRAW_PROPS;
 	bool buildings = kind == DRAW_BUILDINGS;
@@ -6506,8 +6624,7 @@ static int draw_models(const objects_t *objects, gpu_render_pass_t *pass, bool a
 		gpu_buffer_t *vertex_buffers[2] = { objects->pool_vertex_buffer, objects->instance_buffers[objects->prepared_pass] };
 		// (opaque: the texture is not looked at, but one is bound: the first
 		// draw's material's)
-		bool bound = gpu_group_bind_mapped(pass, material_group(objects, objects->draw_models[0], objects->draw_materials[0], gpu.linear_repeat),
-			&material_shadow_map);
+		bool bound = bind_material(objects, pass, objects->draw_models[0], objects->draw_materials[0], gpu.linear_repeat, &material_shadow_map);
 
 		gpu_pass_vertex_buffers(pass, 0, vertex_buffers, 2);
 		gpu_pass_index_buffer(pass, objects->pool_index_buffer, SDL_GPU_INDEXELEMENTSIZE_32BIT);
@@ -6551,7 +6668,7 @@ static int draw_models(const objects_t *objects, gpu_render_pass_t *pass, bool a
 			}
 			building_material_uniforms(objects, model, material, &material_uniforms);
 			gpu_push_block(GPU_STAGE_FRAGMENT, GPU_BLOCK_DRAW, &material_uniforms, sizeof(material_uniforms));
-			if (gpu_group_bind_mapped(pass, material_group(objects, objects->draw_models[d], objects->draw_materials[d], sampler), &material_map))
+			if (bind_material(objects, pass, objects->draw_models[d], objects->draw_materials[d], sampler, &material_map))
 			{
 				gpu_draw_indexed_indirect(pass, objects->argument_buffers[objects->prepared_pass],
 					(uint32_t)(sizeof(uint32_t) * DRAW_ARGUMENT_WORDS * (size_t)d), (uint32_t)(end - d));
@@ -6696,7 +6813,23 @@ static int draw_models(const objects_t *objects, gpu_render_pass_t *pass, bool a
 		bool maps_changed = camera_drawn(objects->prepared_pass)
 			&& (maps[0] != bound_maps[0] || maps[1] != bound_maps[1] || maps[2] != bound_maps[2] || sampler != bound_sampler);
 
-		if (color_changed || maps_changed)
+		if (table)
+		{
+			// (the texture table's: nothing bound, the material's slots told
+			// where they are not the ones told last)
+			uint32_t slots = material_slots(objects, objects->draw_models[d], objects->draw_materials[d], sampler);
+
+			if (slots == GPU_TABLE_NONE)
+			{
+				continue;
+			}
+			if (slots != bound_slots)
+			{
+				gpu_pass_draw_word(pass, slots);
+				bound_slots = slots;
+			}
+		}
+		else if (color_changed || maps_changed)
 		{
 			gpu_group_t *group = material_group(objects, objects->draw_models[d], objects->draw_materials[d], sampler);
 			const gpu_group_map_t *map = !camera_drawn(objects->prepared_pass) ? &material_shadow_map
@@ -6850,7 +6983,7 @@ static int draw_moss_shells(const objects_t *objects, gpu_render_pass_t *pass, c
 		{
 			gpu_buffer_t *vertex_buffers[3] = { model->vertex_buffer, objects->instance_buffers[objects->prepared_pass], model->tangent_buffer };
 
-			if (!gpu_group_bind_mapped(pass, material_group(objects, objects->draw_models[d], objects->draw_materials[d], gpu.linear_repeat), &material_map))
+			if (!bind_material(objects, pass, objects->draw_models[d], objects->draw_materials[d], gpu.linear_repeat, &material_map))
 			{
 				continue;
 			}
