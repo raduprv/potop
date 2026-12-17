@@ -484,6 +484,17 @@ typedef struct
 	bool pool_kept;
 	uint32_t *pool_kept_bases;
 	int pool_kept_model_count;
+	// The shared buffers made anew copy a model's geometry from the ones
+	// before, not from the model's own buffers, where it was in those
+	// (model_in_pool: 1 from when its geometry was copied in, 0 again when
+	// the model is loaded anew): the buffers before are kept, with their
+	// bases, from when the tables are let go until the new ones are made
+	// (the four shared ones, then the plants' four, as the fields above)
+	gpu_buffer_t *old_pool_buffers[8];
+	uint32_t *old_pool_bases;
+	int old_pool_model_count;
+	uint8_t *model_in_pool;
+	int model_in_pool_capacity;
 	// Room left in them for buildings' models that come later (a broken
 	// building's piece of a new size): after the buildings' vertices, and at
 	// the end of the indices. One that fits is copied in alone, the rest

@@ -886,6 +886,103 @@ bool objects_resize_map(objects_t *objects, const terrain_t *terrain)
 		&& objects->grid_draw_distance != NULL;
 }
 
+// The shared buffers put aside (objects.h, old_pool_buffers) for the ones
+// made anew to copy from, with their models' bases; let go outright if
+// some are aside already (none made since: those are the ones the bases
+// kept there tell of)
+static void retire_pool(objects_t *objects)
+{
+	gpu_buffer_t **buffers[8] = { &objects->pool_vertex_buffer, &objects->pool_index_buffer, &objects->pool_tangent_buffer,
+		&objects->pool_weathering_buffer, &objects->plant_pool_vertex_buffer, &objects->plant_pool_tangent_buffer,
+		&objects->plant_pool_data_buffer, &objects->plant_pool_index_buffer };
+	bool aside = false;
+
+	for (int i = 0; i < 8; i++)
+	{
+		aside = aside || objects->old_pool_buffers[i] != NULL;
+	}
+	for (int i = 0; i < 8; i++)
+	{
+		if (*buffers[i] == NULL)
+		{
+			continue;
+		}
+		if (aside || objects->pool_kept_bases == NULL)
+		{
+			gpu_release_buffer(*buffers[i]);
+		}
+		else
+		{
+			objects->old_pool_buffers[i] = *buffers[i];
+		}
+		*buffers[i] = NULL;
+	}
+	if (!aside && objects->pool_kept_bases != NULL)
+	{
+		SDL_free(objects->old_pool_bases);
+		objects->old_pool_bases = objects->pool_kept_bases;
+		objects->old_pool_model_count = objects->pool_kept_model_count;
+		objects->pool_kept_bases = NULL;
+		objects->pool_kept_model_count = 0;
+	}
+	objects->plant_pool_models = 0;
+}
+
+// The buffers put aside let go (the new ones have copied from them, or
+// none could be made)
+static void release_old_pool(objects_t *objects)
+{
+	for (int i = 0; i < 8; i++)
+	{
+		if (objects->old_pool_buffers[i] != NULL)
+		{
+			gpu_release_buffer(objects->old_pool_buffers[i]);
+			objects->old_pool_buffers[i] = NULL;
+		}
+	}
+	SDL_free(objects->old_pool_bases);
+	objects->old_pool_bases = NULL;
+	objects->old_pool_model_count = 0;
+}
+
+// Whether a model's geometry is in the shared buffers (objects.h,
+// model_in_pool), and that told of it
+static bool model_in_pool(const objects_t *objects, int model)
+{
+	return model >= 0 && model < objects->model_in_pool_capacity && objects->model_in_pool[model] != 0;
+}
+
+static void set_model_in_pool(objects_t *objects, int model, bool in_pool)
+{
+	if (model < 0)
+	{
+		return;
+	}
+	if (model >= objects->model_in_pool_capacity)
+	{
+		int capacity = SDL_max(objects->model_count, model + 1) + 64;
+		uint8_t *grown = in_pool ? SDL_realloc(objects->model_in_pool, (size_t)capacity) : NULL;
+
+		if (grown == NULL)
+		{
+			return;
+		}
+		SDL_memset(grown + objects->model_in_pool_capacity, 0, (size_t)(capacity - objects->model_in_pool_capacity));
+		objects->model_in_pool = grown;
+		objects->model_in_pool_capacity = capacity;
+	}
+	objects->model_in_pool[model] = in_pool ? 1 : 0;
+}
+
+// Whether the shared buffers made anew take a model's geometry from the
+// ones put aside: it was in them, and they and its bases there are kept
+// (plants: the plants' four)
+static bool model_from_old_pool(const objects_t *objects, int model, bool plants)
+{
+	return model_in_pool(objects, model) && objects->old_pool_bases != NULL && model < objects->old_pool_model_count
+		&& objects->old_pool_buffers[plants ? 4 : 0] != NULL && objects->old_pool_buffers[plants ? 7 : 1] != NULL;
+}
+
 // The tables built from the models (upload_tables): let go, to be built
 // again before the next draw
 static void release_tables_keeping(objects_t *objects, bool keep_pool);
@@ -900,14 +997,16 @@ static void release_tables(objects_t *objects)
 // which are never in them, came since)
 static void release_tables_keeping(objects_t *objects, bool keep_pool)
 {
-	gpu_buffer_t **buffers[] = { &objects->nearest_buffer, &objects->type_buffer, &objects->model_buffer, &objects->draw_buffer, &objects->pool_vertex_buffer,
-		&objects->pool_index_buffer, &objects->pool_tangent_buffer, &objects->pool_weathering_buffer, &objects->plant_pool_vertex_buffer,
-		&objects->plant_pool_tangent_buffer, &objects->plant_pool_data_buffer, &objects->plant_pool_index_buffer };
-	// (the shared buffers, the plants' with them: the last eight)
-	size_t kept = keep_pool && objects->pool_vertex_buffer != NULL && objects->pool_kept_bases != NULL ? 8 : 0;
+	gpu_buffer_t **buffers[] = { &objects->nearest_buffer, &objects->type_buffer, &objects->model_buffer, &objects->draw_buffer };
 
-	objects->pool_kept = kept > 0;
-	for (size_t i = 0; i < SDL_arraysize(buffers) - kept; i++)
+	// (the shared buffers, the plants' with them: kept as they are, or put
+	// aside for the ones made anew to copy from)
+	objects->pool_kept = keep_pool && objects->pool_vertex_buffer != NULL && objects->pool_kept_bases != NULL;
+	if (!objects->pool_kept)
+	{
+		retire_pool(objects);
+	}
+	for (size_t i = 0; i < SDL_arraysize(buffers); i++)
 	{
 		if (*buffers[i] != NULL)
 		{
@@ -1524,6 +1623,8 @@ bool objects_reload_changed(objects_t *objects)
 		SDL_zero(model->bvh);
 		object_model_destroy(model);
 		*model = fresh;
+		// (another model's geometry now: not the one in the shared buffers)
+		set_model_in_pool(objects, m, false);
 		models_changed = true;
 		// Its pictures, taken again
 		if (m < objects->impostor_capacity)
@@ -1616,6 +1717,11 @@ void objects_destroy(objects_t *objects)
 	SDL_free(objects->type_rank);
 	SDL_free(objects->pool_kept_bases);
 	objects->pool_kept_bases = NULL;
+	SDL_free(objects->old_pool_bases);
+	objects->old_pool_bases = NULL;
+	SDL_free(objects->model_in_pool);
+	objects->model_in_pool = NULL;
+	objects->model_in_pool_capacity = 0;
 	SDL_free(objects->follow_cell_bits);
 	SDL_free(objects->floating);
 	SDL_free(objects->draw_models);
@@ -1647,6 +1753,7 @@ void objects_destroy(objects_t *objects)
 			objects->pool_weathering_buffer, objects->plant_pool_vertex_buffer, objects->plant_pool_tangent_buffer, objects->plant_pool_data_buffer,
 			objects->plant_pool_index_buffer, objects->order_buffer, objects->nearest_buffer, objects->cell_table_buffer };
 
+		release_old_pool(objects);
 		for (int p = 0; p < OBJECTS_PASSES; p++)
 		{
 			if (objects->cell_work_buffers[p] != NULL)
@@ -3929,6 +4036,7 @@ static void build_plant_pool(objects_t *objects, uint32_t *bases)
 	const uint32_t plant_bytes = (uint32_t)sizeof(float) * 8;   // object_file_plant_vertex_t and its snow
 	uint64_t vertex_total = 0;
 	uint64_t index_total = 0;
+	int from_old_count = 0;
 
 	objects->plant_pool_models = 0;
 	for (int m = 0; m < objects->model_count; m++)
@@ -3976,20 +4084,45 @@ static void build_plant_pool(objects_t *objects, uint32_t *bases)
 		{
 			continue;
 		}
-		gpu_copy_buffer(model->vertex_buffer, 0, objects->plant_pool_vertex_buffer, (uint32_t)OBJECT_MODEL_VERTEX_BYTES * bases[2 * m + 1],
-			(uint32_t)OBJECT_MODEL_VERTEX_BYTES * model->vertex_total);
-		gpu_copy_buffer(model->tangent_buffer, 0, objects->plant_pool_tangent_buffer, (uint32_t)sizeof(float) * 4 * bases[2 * m + 1],
-			(uint32_t)sizeof(float) * 4 * model->vertex_total);
-		gpu_copy_buffer(model->plant_buffer, 0, objects->plant_pool_data_buffer, plant_bytes * bases[2 * m + 1], plant_bytes * model->vertex_total);
-		gpu_copy_buffer(model->index_buffer, 0, objects->plant_pool_index_buffer, (uint32_t)sizeof(uint32_t) * bases[2 * m],
-			(uint32_t)sizeof(uint32_t) * model->index_total);
+		// (from the buffers put aside where it was in them, at its bases
+		// there; else from its own)
+		bool from_old = model_from_old_pool(objects, m, true);
+		gpu_buffer_t *sources[4] =
+		{
+			from_old ? objects->old_pool_buffers[4] : model->vertex_buffer, from_old ? objects->old_pool_buffers[5] : model->tangent_buffer,
+			from_old ? objects->old_pool_buffers[6] : model->plant_buffer, from_old ? objects->old_pool_buffers[7] : model->index_buffer,
+		};
+		gpu_buffer_t *targets[4] = { objects->plant_pool_vertex_buffer, objects->plant_pool_tangent_buffer, objects->plant_pool_data_buffer,
+			objects->plant_pool_index_buffer };
+		uint32_t strides[4] = { (uint32_t)OBJECT_MODEL_VERTEX_BYTES, (uint32_t)sizeof(float) * 4, plant_bytes, (uint32_t)sizeof(uint32_t) };
+		uint32_t counts[4] = { model->vertex_total, model->vertex_total, model->vertex_total, model->index_total };
+		bool copied = true;
+
+		for (int k = 0; k < 4; k++)
+		{
+			uint32_t first = bases[2 * m + (k == 3 ? 0 : 1)];
+			uint32_t old_first = from_old ? objects->old_pool_bases[2 * m + (k == 3 ? 0 : 1)] : 0u;
+
+			if (sources[k] == NULL)
+			{
+				copied = false;
+				continue;
+			}
+			gpu_copy_buffer(sources[k], strides[k] * old_first, targets[k], strides[k] * first, strides[k] * counts[k]);
+		}
+		if (!copied)
+		{
+			SDL_LogError(SDL_LOG_CATEGORY_APPLICATION, "Objects: the plant '%s' has no geometry to put in the shared buffers", model->name);
+		}
+		set_model_in_pool(objects, m, copied);
+		from_old_count += from_old ? 1 : 0;
 	}
 	objects->plant_pool_models = objects->model_count;
 	SDL_Log("Objects: the plants' shared buffers: %.1f MB of vertices, %.1f MB of their tangents, %.1f MB of plant data, %.1f MB of indices "
-		"(%.1f MB in all, beside the models' own of as much)",
+		"(%.1f MB in all; %d models' copied from the buffers before)",
 		(double)((size_t)OBJECT_MODEL_VERTEX_BYTES * vertex_total) / 1048576.0, (double)(16 * vertex_total) / 1048576.0,
 		(double)(plant_bytes * vertex_total) / 1048576.0, (double)(sizeof(uint32_t) * index_total) / 1048576.0,
-		(double)(((size_t)OBJECT_MODEL_VERTEX_BYTES + 16 + plant_bytes) * vertex_total + sizeof(uint32_t) * index_total) / 1048576.0);
+		(double)(((size_t)OBJECT_MODEL_VERTEX_BYTES + 16 + plant_bytes) * vertex_total + sizeof(uint32_t) * index_total) / 1048576.0, from_old_count);
 }
 
 // The shadows' shared buffers made (again): every pooled model's vertices
@@ -4001,6 +4134,7 @@ static bool build_pool(objects_t *objects, uint32_t *bases)
 	uint64_t vertex_total = 0;
 	uint64_t index_total = 0;
 	uint64_t building_vertex_total = 0;
+	int from_old_count = 0;
 
 	// (the buildings' models first: their tangents and weathering then make
 	// buffers of their own as long as their part, the same vertex numbers)
@@ -4066,11 +4200,19 @@ static bool build_pool(objects_t *objects, uint32_t *bases)
 		const object_model_t *model = &objects->models[m];
 		// (what each buffer of it takes: the vertices, the indices; a
 		// building's tangents and weathering)
-		gpu_buffer_t *sources[4] = { model->vertex_buffer, model->index_buffer, model->tangent_buffer, model->weathering_buffer };
+		// (from the buffers put aside where it was in them, at its bases
+		// there; else from its own)
+		bool from_old = model_from_old_pool(objects, m, false);
+		gpu_buffer_t *sources[4] =
+		{
+			from_old ? objects->old_pool_buffers[0] : model->vertex_buffer, from_old ? objects->old_pool_buffers[1] : model->index_buffer,
+			from_old ? objects->old_pool_buffers[2] : model->tangent_buffer, from_old ? objects->old_pool_buffers[3] : model->weathering_buffer,
+		};
 		gpu_buffer_t *targets[4] = { objects->pool_vertex_buffer, objects->pool_index_buffer, objects->pool_tangent_buffer, objects->pool_weathering_buffer };
 		uint32_t strides[4] = { (uint32_t)OBJECT_MODEL_VERTEX_BYTES, (uint32_t)sizeof(uint32_t), (uint32_t)sizeof(float) * 4, (uint32_t)sizeof(float) * 4 };
 		uint32_t firsts[4] = { bases[2 * m + 1], bases[2 * m], bases[2 * m + 1], bases[2 * m + 1] };
 		uint32_t counts[4] = { model->vertex_total, model->index_total, model->vertex_total, model->vertex_total };
+		bool copied = true;
 
 		if (!model_pooled(model))
 		{
@@ -4078,18 +4220,34 @@ static bool build_pool(objects_t *objects, uint32_t *bases)
 		}
 		for (int k = 0; k < 4; k++)
 		{
+			uint32_t old_first = from_old ? objects->old_pool_bases[2 * m + (k == 1 ? 0 : 1)] : 0u;
+
 			// (its tangents if it has any, its weathering if it is a
 			// building's)
-			if (sources[k] == NULL || targets[k] == NULL || (k == 3 && !model_pooled_building(model)))
+			if ((k == 2 && !model->tangents) || (k == 3 && !model_pooled_building(model)) || targets[k] == NULL)
 			{
 				continue;
 			}
-			gpu_copy_buffer(sources[k], 0, targets[k], strides[k] * firsts[k], strides[k] * counts[k]);
+			if (sources[k] == NULL)
+			{
+				copied = false;
+				continue;
+			}
+			gpu_copy_buffer(sources[k], strides[k] * old_first, targets[k], strides[k] * firsts[k], strides[k] * counts[k]);
 		}
+		if (!copied)
+		{
+			SDL_LogError(SDL_LOG_CATEGORY_APPLICATION, "Objects: the model '%s' has no geometry to put in the shared buffers", model->name);
+		}
+		// (all of it there: with the tangents of every model, and its
+		// weathering if it is a building's)
+		set_model_in_pool(objects, m, copied && objects->pool_tangents_all && (!model_pooled_building(model) || objects->pool_weathering_buffer != NULL));
+		from_old_count += from_old ? 1 : 0;
 	}
-	SDL_Log("Objects: the shared buffers: %.1f MB of vertices, %.1f MB of their tangents, %.1f MB of the buildings' weathering, %.1f MB of indices",
+	SDL_Log("Objects: the shared buffers: %.1f MB of vertices, %.1f MB of their tangents, %.1f MB of the buildings' weathering, %.1f MB of indices "
+		"(%d models' copied from the buffers before)",
 		(double)((size_t)OBJECT_MODEL_VERTEX_BYTES * vertex_total) / 1048576.0, (double)(16 * vertex_total) / 1048576.0,
-		(double)(16 * building_vertex_total) / 1048576.0, (double)(sizeof(uint32_t) * index_total) / 1048576.0);
+		(double)(16 * building_vertex_total) / 1048576.0, (double)(sizeof(uint32_t) * index_total) / 1048576.0, from_old_count);
 	build_plant_pool(objects, bases);
 	return true;
 }
@@ -4157,6 +4315,7 @@ static bool append_to_pool(objects_t *objects, uint32_t *bases, int first_model)
 		{
 			gpu_copy_buffer(sources[k], 0, targets[k], strides[k] * firsts[k], strides[k] * counts[k]);
 		}
+		set_model_in_pool(objects, m, true);
 	}
 	objects->pool_building_vertices_used = vertices_used;
 	objects->pool_indices_used = indices_used;
@@ -4329,22 +4488,11 @@ static bool upload_tables(objects_t *objects)
 				pooled = false;
 			}
 		}
+		// (no room left: put aside, for the ones made anew just below to
+		// copy from)
 		if (!pooled)
 		{
-			gpu_buffer_t **buffers[] = { &objects->pool_vertex_buffer, &objects->pool_index_buffer, &objects->pool_tangent_buffer,
-				&objects->pool_weathering_buffer, &objects->plant_pool_vertex_buffer, &objects->plant_pool_tangent_buffer,
-				&objects->plant_pool_data_buffer, &objects->plant_pool_index_buffer };
-
-			objects->plant_pool_models = 0;
-
-			for (size_t i = 0; i < SDL_arraysize(buffers); i++)
-			{
-				if (*buffers[i] != NULL)
-				{
-					gpu_release_buffer(*buffers[i]);
-					*buffers[i] = NULL;
-				}
-			}
+			retire_pool(objects);
 		}
 	}
 	if (ok && pool_bases != NULL && !pooled)
@@ -4363,6 +4511,26 @@ static bool upload_tables(objects_t *objects)
 		}
 	}
 	objects->pool_kept = false;
+	// The buffers put aside have been copied from (or none could be made):
+	// let go; and no model told to be in the shared buffers that is not in
+	// the ones there are now
+	release_old_pool(objects);
+	for (int m = 0; m < objects->model_in_pool_capacity && m < objects->model_count; m++)
+	{
+		const object_model_t *model = &objects->models[m];
+		bool there = pooled && (model->plant ? m < objects->plant_pool_models && objects->plant_pool_vertex_buffer != NULL && model_plant_pooled(model)
+			: objects->pool_vertex_buffer != NULL && model_pooled(model));
+
+		if (objects->model_in_pool[m] != 0 && !there)
+		{
+			objects->model_in_pool[m] = 0;
+			if (model->vertex_buffer == NULL)
+			{
+				SDL_LogError(SDL_LOG_CATEGORY_APPLICATION, "Objects: the geometry of '%s' was in the shared buffers alone, and those could not be made again",
+					model->name);
+			}
+		}
+	}
 
 	if (!pooled && ok)
 	{
