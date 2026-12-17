@@ -794,7 +794,7 @@ static void log_render_diagnostics(testbed_t *game)
 
 	if (game->potop->world.gpu_timer.available)
 	{
-		for (int pass = 0; pass < GPU_PASS_COUNT; pass++)
+		for (int pass = 0; pass < GPU_PASS_STATUS_COUNT; pass++)
 		{
 			char entry[64];
 			double milliseconds = gpu_timer_average(&game->potop->world.gpu_timer, (gpu_pass_t)pass);
@@ -2654,7 +2654,7 @@ static void fill_diagnostics(testbed_t *game, double frames, double water_cubic_
 		double total = 0.0;
 
 		text[0] = '\0';
-		for (int pass = 0; pass < GPU_PASS_COUNT; pass++)
+		for (int pass = 0; pass < GPU_PASS_STATUS_COUNT; pass++)
 		{
 			char entry[48];
 			// Over the last half second, like the rest of the window
@@ -2784,7 +2784,7 @@ static void update_title(testbed_t *game, double frame_seconds)
 			{
 				double gpu_total = 0.0;
 
-				for (int pass = 0; pass < GPU_PASS_COUNT; pass++)
+				for (int pass = 0; pass < GPU_PASS_STATUS_COUNT; pass++)
 				{
 					gpu_total += gpu_timer_recent_average(&game->potop->world.gpu_timer, (gpu_pass_t)pass);
 				}

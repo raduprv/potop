@@ -1454,7 +1454,9 @@ static void render_frame(world_t *world, camera_t *camera, const world_render_op
 				// (what the mirrored camera sees of the objects and the
 				// plants, chosen on the GPU before the mirror's pass)
 				world->objects.mirror_plane_height = level;
+				gpu_timer_begin(&world->gpu_timer, GPU_PASS_CULL_MIRROR);
 				objects_prepare_mirror(&world->objects, &mirror_camera, WATER_MIRROR_SCALE, world->lit_render.water_mirror_impostors);
+				gpu_timer_end(&world->gpu_timer, GPU_PASS_CULL_MIRROR);
 				// (the scene's kind of target: its pipelines draw into it)
 				world->water_mirror.target.world_scene = true;
 				mirror_pass = render_target_begin(&world->water_mirror.target, pixel_width, pixel_height,
@@ -1614,8 +1616,10 @@ static void render_frame(world_t *world, camera_t *camera, const world_render_op
 					(uint32_t)world->scene_target.width, (uint32_t)world->scene_target.height, &scene, &world->settings->render,
 					shadows ? world->shadow.depth_texture : NULL, shadows ? world->near_shadow.depth_texture : NULL, world->sun_through_clouds);
 			}
+			gpu_timer_begin(&world->gpu_timer, GPU_PASS_HIZ);
 			hiz_build(&world->hiz, world->scene_target.depth_texture, (uint32_t)world->scene_target.width,
 				(uint32_t)world->scene_target.height, camera->view_projection.m);
+			gpu_timer_end(&world->gpu_timer, GPU_PASS_HIZ);
 			trace_mark("sky drawn, depth pyramid");
 			if (capture)
 			{

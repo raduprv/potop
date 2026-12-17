@@ -53,6 +53,22 @@ void gpu_timer_begin_frame(gpu_timer_t *timer)
 	}
 }
 
+void gpu_timer_mark_begin(gpu_pass_t pass)
+{
+	if (pass >= 0 && pass < GPU_PASS_COUNT)
+	{
+		gpu_timestamp(begin_slot(pass));
+	}
+}
+
+void gpu_timer_mark_end(gpu_pass_t pass)
+{
+	if (pass >= 0 && pass < GPU_PASS_COUNT)
+	{
+		gpu_timestamp(end_slot(pass));
+	}
+}
+
 void gpu_timer_begin(gpu_timer_t *timer, gpu_pass_t pass)
 {
 	if (timer->available && pass >= 0 && pass < GPU_PASS_COUNT)
@@ -93,7 +109,8 @@ void gpu_timer_reset_recent(gpu_timer_t *timer)
 
 const char *gpu_timer_pass_name(gpu_pass_t pass)
 {
-	static const char *names[GPU_PASS_COUNT] = { "shadow", "near shadow", "terrain", "objects", "sky", "water", "upscale" };
+	static const char *names[GPU_PASS_COUNT] = { "shadow", "near shadow", "terrain", "objects", "sky", "water", "upscale", "cull: tests",
+		"cull: order", "cull: mirror", "depth pyramid" };
 
 	return (pass >= 0 && pass < GPU_PASS_COUNT) ? names[pass] : "?";
 }

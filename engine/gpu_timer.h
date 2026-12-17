@@ -25,8 +25,16 @@ typedef enum
 	GPU_PASS_SKY,
 	GPU_PASS_WATER,
 	GPU_PASS_UPSCALE,
+	// (from here on: told by the console's gpu_times, not in the editor's
+	// status line, which has room for the ones above)
+	GPU_PASS_CULL_TESTS,           // the camera's objects: cleared, each tested and counted (objects_cull.comp)
+	GPU_PASS_CULL_ORDER,           // ...then put in their draws' order: the offsets, the scatter, the arguments' copy
+	GPU_PASS_CULL_MIRROR,          // the water mirror's objects, all of the above
+	GPU_PASS_HIZ,                  // the depth pyramid (inside the water's part of the frame: counted there too)
 	GPU_PASS_COUNT
 } gpu_pass_t;
+
+#define GPU_PASS_STATUS_COUNT GPU_PASS_CULL_TESTS
 
 // Frames between issuing a query and reading it back
 #define GPU_TIMER_LATENCY 4
@@ -49,9 +57,14 @@ void gpu_timer_destroy(gpu_timer_t *timer);
 // At the start of a frame: collects the results of the oldest frame.
 void gpu_timer_begin_frame(gpu_timer_t *timer);
 
-// Around one pass; passes must not nest.
+// Around one part, once a frame each (a second time in a frame is not
+// taken). A part inside another is counted in both.
 void gpu_timer_begin(gpu_timer_t *timer, gpu_pass_t pass);
 void gpu_timer_end(gpu_timer_t *timer, gpu_pass_t pass);
+// The same for who has no timer at hand (a renderer marking its own
+// parts): nothing marked where there is no clock or no frame
+void gpu_timer_mark_begin(gpu_pass_t pass);
+void gpu_timer_mark_end(gpu_pass_t pass);
 
 // Average milliseconds per frame of a pass since the last reset (a pass that
 // runs only now and then, like the shadow map, is averaged over all frames).

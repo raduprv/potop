@@ -1372,9 +1372,9 @@ void console_run_command(console_t *console, potop_t *potop, const char *line, c
 				double milliseconds = gpu_timer_average(timer, (gpu_pass_t)pass);
 
 				total += milliseconds;
-				SDL_Log("  %-12s %6.3f", gpu_timer_pass_name((gpu_pass_t)pass), milliseconds);
+				SDL_Log("  %-13s %6.3f", gpu_timer_pass_name((gpu_pass_t)pass), milliseconds);
 			}
-			SDL_Log("  %-12s %6.3f (of the parts timed: not the whole frame)", "together", total);
+			SDL_Log("  %-13s %6.3f (of the parts timed, the depth pyramid counted twice: not the whole frame)", "together", total);
 			gpu_timer_reset(timer);
 		}
 	}

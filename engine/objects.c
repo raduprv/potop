@@ -8,6 +8,7 @@
 #include "profile.h"
 #include "clouds.h"
 #include "gpu.h"
+#include "gpu_timer.h"
 #include "season.h"
 #include "scene_group.h"
 #include "scene_uniforms.h"
@@ -5744,12 +5745,27 @@ static void cull_pass(objects_t *objects, pass_t pass, const frustum_t *frustum,
 	// One thread per object in the pass's ranges (not per slot: most are
 	// in cells nobody sees); more than the dispatch allows loop
 	work_groups = (work_count + 255u) / 256u;
+	// (the camera's: the card's time for the tests and for the ordering,
+	// each told by the console's gpu_times)
+	if (pass == PASS_CAMERA)
+	{
+		gpu_timer_mark_begin(GPU_PASS_CULL_TESTS);
+	}
 	dispatch_cull(objects, pass, &uniforms, CULL_CLEAR, ((uint32_t)objects->model_count + 255) / 256);
 	dispatch_cull(objects, pass, &uniforms, CULL_COUNT, work_groups);
+	if (pass == PASS_CAMERA)
+	{
+		gpu_timer_mark_end(GPU_PASS_CULL_TESTS);
+		gpu_timer_mark_begin(GPU_PASS_CULL_ORDER);
+	}
 	dispatch_cull(objects, pass, &uniforms, CULL_OFFSETS, 1);
 	dispatch_cull(objects, pass, &uniforms, CULL_SCATTER, work_groups);
 	gpu_copy_buffer(objects->argument_storage[pass], 0, objects->argument_buffers[pass], 0,
 		(uint32_t)(sizeof(uint32_t) * DRAW_ARGUMENT_WORDS * (size_t)SDL_max(objects->draw_count, 1)));
+	if (pass == PASS_CAMERA)
+	{
+		gpu_timer_mark_end(GPU_PASS_CULL_ORDER);
+	}
 	objects->prepared_pass = (int)pass;
 	if (pass == PASS_CAMERA)
 	{
