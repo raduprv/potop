@@ -112,7 +112,7 @@ int main(void)
 	color.store = SDL_GPU_STOREOP_STORE;
 	pass = gpu_pass_begin(&color, 1, NULL);
 	gpu_pass_pipeline(pass, pipeline);
-	SDL_BindGPUFragmentSamplers(pass, 1, &between, 1);
+	gpu_pass_textures(pass, GPU_STAGE_FRAGMENT, 1, &between, 1);
 	failed = !gpu_group_bind_mapped(pass, material, &material_map);
 	gpu_pass_vertex_buffers(pass, 0, &vertex, 1);
 	gpu_pass_index_buffer(pass, index, SDL_GPU_INDEXELEMENTSIZE_16BIT);
@@ -132,7 +132,7 @@ int main(void)
 	pass = gpu_pass_begin(&color, 1, NULL);
 	gpu_pass_viewport(pass, 0.0f, 0.0f, 8.0f, 8.0f);
 	gpu_pass_pipeline(pass, pipeline);
-	SDL_BindGPUFragmentSamplers(pass, 1, &between, 1);
+	gpu_pass_textures(pass, GPU_STAGE_FRAGMENT, 1, &between, 1);
 	failed |= !gpu_group_bind_mapped(pass, material, &material_map);
 	gpu_pass_vertex_buffers(pass, 0, &vertex, 1);
 	gpu_pass_index_buffer(pass, index, SDL_GPU_INDEXELEMENTSIZE_16BIT);

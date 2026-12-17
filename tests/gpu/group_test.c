@@ -37,7 +37,7 @@ static int draw_and_read(gpu_texture_t *target, gpu_pipeline_t *pipeline, gpu_gr
 		return 0;
 	}
 	gpu_pass_pipeline(pass, pipeline);
-	SDL_BindGPUFragmentSamplers(pass, 0, &scene, 1);
+	gpu_pass_textures(pass, GPU_STAGE_FRAGMENT, 0, &scene, 1);
 	if (!gpu_group_bind(pass, group))
 	{
 		gpu_pass_end(pass);
@@ -77,7 +77,7 @@ int main(void)
 		printf("no device: %s\n", SDL_GetError());
 		return 2;
 	}
-	printf("driver: %s\n", SDL_GetGPUDeviceDriver(gpu.device));
+	printf("driver: %s\n", gpu_driver_name());
 	SDL_zero(info);
 	info.vertex_shader = gpu_load_shader("group_test.vert", 0, 0, 0);
 	info.fragment_shader = gpu_load_shader("group_test.frag", 4, 0, 0);

@@ -67,6 +67,17 @@ endif
 endif
 
 CFLAGS += -std=c11 -Wall -Wextra -Wno-unused-parameter -g -MMD -MP
+
+# What the GPU layer (engine/gpu.c) stands on: SDL_GPU (sdl, the default),
+# or the engine's own Vulkan backend (make GPU_BACKEND=vulkan:
+# engine/gpu_vulkan.c, which needs the Vulkan headers and loader,
+# libvulkan-dev). The two files that differ are built again when it changes
+GPU_BACKEND ?= sdl
+ifeq ($(GPU_BACKEND),vulkan)
+	CFLAGS += -DGPU_BACKEND_VULKAN
+	LDLIBS += -lvulkan
+endif
+GPU_BACKEND_STAMP = build/gpu_backend.$(GPU_BACKEND)
 CFLAGS += -Iengine -Iside_projects/common -Ithird_party -Ithird_party/box3d/include $(SDL_CFLAGS)
 LDLIBS += $(SDL_LIBS) -lm -lpthread
 LDFLAGS += -Wl,-rpath,$(SDL_LIBRARY_DIRECTORY)
@@ -172,6 +183,12 @@ $(EDITOR): $(EDITOR_OBJECTS) $(ENGINE_LIBRARY)
 
 build/%.o: engine/%.c | build
 	$(CC) $(CFLAGS) -c -o $@ $<
+
+$(GPU_BACKEND_STAMP): | build
+	@rm -f build/gpu_backend.*
+	@touch $@
+
+build/gpu.o build/gpu_vulkan.o: $(GPU_BACKEND_STAMP)
 
 build/editor/%.o: editor/%.c | build
 	@mkdir -p build/editor

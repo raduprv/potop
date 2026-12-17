@@ -412,6 +412,43 @@ is where things can look different.
 - Not checked here: the picture and the frame rate. Compiled and linked
   (game, editor, tools); the layer's tests pass on lavapipe.
 
+### Where stage 2 stands
+
+- Done (17 Dec 2026): `engine/gpu_backend.h`, the seam under `gpu.c`: one
+  function for each of the 73 SDL_GPU functions it calls, with SDL's own
+  arguments. Built as before they are inline calls of SDL_GPU; built with
+  `make GPU_BACKEND=vulkan` they are `engine/gpu_vulkan.c`'s.
+- Done (17 Dec 2026): `engine/gpu_vulkan.c`, the engine's own backend on
+  Vulkan 1.3 (dynamic rendering, synchronization2), with SDL_GPU's
+  meaning for every call: the sets by stage, slots bound one by one and
+  written into a set at the draw after a change, pushed blocks in
+  uniform memory of the command buffer's own read by offsets, the
+  flipped viewport, textures resting in one layout and moved around each
+  use, transfer buffers that turn to another buffer when mapped anew
+  while in use, release when the commands that may use a thing have run,
+  its own memory blocks, the window's swapchain with the frames in
+  flight counted. SDL_GPU's handle types are completed by the backend's
+  own structs (SDL only names them), so nothing above the seam changes.
+- Checked here: the layer's five tests (`tests/gpu/run.sh`, with
+  `GPU_BACKEND=vulkan POTOP_GPU_DEBUG=1`) give the same numbers on both
+  backends on lavapipe, with nothing from Vulkan's validation layer:
+  groups, draws from buffers, indirect draws, pushed blocks past a chunk,
+  depth, array layers, mipmaps, a storage buffer, a multisampled resolve,
+  compute, copies, readbacks, a window with frames shown, a screenshot,
+  the picture drawn straight, a resize. The game and the editor link on
+  it (nothing of SDL_GPU left in them but a format's size).
+- **Not checked: the game itself on it.** Not run here; Radu runs it
+  (`make GPU_BACKEND=vulkan`, then `POTOP_GPU_DEBUG=1 ./potop` for the
+  validation layer's words; a plain `make` goes back to SDL_GPU). The
+  tools and the side projects still call SDL_GPU themselves and are not
+  for this build.
+- Known to be plain, to do once the game runs right on it: a barrier
+  over everything at every pass's start and end (right, and more waiting
+  than needed); groups still bound slot by slot through the plain way
+  (a group should be a set written once); a set written at every change
+  with no reuse; `gpu_timer.h`'s timestamps; no thread may call the
+  layer but the one that made the device (as `gpu.c` itself).
+
 ## 9. Ray tracing's first use
 
 The sky occlusion stays a baked texture that every card reads with the
