@@ -195,6 +195,7 @@ typedef struct uniform_chunk_t
 {
 	VkBuffer buffer;
 	allocation_t allocation;
+	uint8_t *mapped;
 	uint32_t used;
 	VkDescriptorSet sets[UNIFORM_SLOTS + 1];
 	struct uniform_chunk_t *next;
@@ -289,6 +290,7 @@ struct SDL_GPUDevice
 	VkDescriptorSetLayout uniform_layouts[UNIFORM_SLOTS + 1];
 	VkDescriptorPool uniform_pool;
 	uniform_chunk_t *free_chunks;
+	uint32_t uniform_alignment;        // a pushed block's place is a multiple of it (a power of two)
 	upload_chunk_t *free_upload_chunks;
 	SDL_GPUTexture *nothing_texture;   // in the slots nothing was bound to
 	SDL_GPUSampler *nothing_sampler;
@@ -826,6 +828,7 @@ static bool choose_physical_device(void)
 		return false;
 	}
 	vkGetPhysicalDeviceMemoryProperties(vk->physical, &vk->memory_properties);
+	vk->uniform_alignment = (uint32_t)SDL_max(vk->properties.limits.minUniformBufferOffsetAlignment, (VkDeviceSize)16);
 	return true;
 }
 
@@ -2158,6 +2161,7 @@ static uniform_chunk_t *chunk_take(SDL_GPUCommandBuffer *command_buffer)
 			SDL_free(chunk);
 			return NULL;
 		}
+		chunk->mapped = allocation_mapped(&chunk->allocation);
 	}
 	chunk->used = 0;
 	chunk->next = command_buffer->chunks;
@@ -2197,12 +2201,13 @@ static VkDescriptorSet chunk_set(uniform_chunk_t *chunk, uint32_t count)
 static void place_block(SDL_GPUCommandBuffer *command_buffer, stage_t stage, uint32_t slot, const void *data, uint32_t size)
 {
 	uniform_chunk_t *chunk = command_buffer->chunks;
-	uint32_t alignment = (uint32_t)SDL_max(vk->properties.limits.minUniformBufferOffsetAlignment, (VkDeviceSize)16);
 
-	SDL_memcpy((uint8_t *)allocation_mapped(&chunk->allocation) + chunk->used, data, size);
+	// (called for every draw that has numbers of its own: nothing here but
+	// the copy)
+	SDL_memcpy(chunk->mapped + chunk->used, data, size);
 	command_buffer->uniform_size[stage][slot] = size;
 	command_buffer->uniform_offset[stage][slot] = chunk->used;
-	chunk->used += (size + alignment - 1) / alignment * alignment;
+	chunk->used += (size + vk->uniform_alignment - 1) & ~(vk->uniform_alignment - 1);
 }
 
 static void push_block(SDL_GPUCommandBuffer *command_buffer, stage_t stage, uint32_t slot, const void *data, uint32_t length)
@@ -2233,7 +2238,7 @@ static void push_block(SDL_GPUCommandBuffer *command_buffer, stage_t stage, uint
 				if (full != NULL && size > 0 && !(other_stage == (int)stage && other == slot))
 				{
 					place_block(command_buffer, (stage_t)other_stage, other,
-						(const uint8_t *)allocation_mapped(&full->allocation) + command_buffer->uniform_offset[other_stage][other], size);
+						full->mapped + command_buffer->uniform_offset[other_stage][other], size);
 				}
 			}
 			command_buffer->uniforms_changed[other_stage] = true;
