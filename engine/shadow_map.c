@@ -44,8 +44,8 @@ bool shadow_map_create(shadow_map_t *shadow, int size)
 	pipeline.depth_bias_slope = 2.0f;
 	pipeline.depth_only = true;
 	shadow->terrain_pipeline = gpu_make_pipeline(&pipeline, "terrain shadow");
-	SDL_ReleaseGPUShader(gpu.device, pipeline.vertex_shader);
-	SDL_ReleaseGPUShader(gpu.device, pipeline.fragment_shader);
+	gpu_release_shader(pipeline.vertex_shader);
+	gpu_release_shader(pipeline.fragment_shader);
 	if (shadow->depth_texture == NULL || shadow->terrain_pipeline == NULL)
 	{
 		shadow_map_destroy(shadow);
@@ -76,7 +76,7 @@ void shadow_map_destroy(shadow_map_t *shadow)
 	}
 	if (shadow->terrain_pipeline != NULL)
 	{
-		SDL_ReleaseGPUGraphicsPipeline(gpu.device, shadow->terrain_pipeline);
+		gpu_release_pipeline(shadow->terrain_pipeline);
 	}
 	SDL_zerop(shadow);
 }
@@ -254,10 +254,10 @@ void shadow_map_update_near_projection(shadow_map_t *near_shadow, const shadow_m
 
 // A pass into target (the map's depth or its still layer), cleared or
 // loaded as it is, the light's matrix pushed
-static SDL_GPURenderPass *begin_into(shadow_map_t *shadow, SDL_GPUTexture *target, bool clear)
+static gpu_render_pass_t *begin_into(shadow_map_t *shadow, gpu_texture_t *target, bool clear)
 {
 	SDL_GPUDepthStencilTargetInfo depth;
-	SDL_GPURenderPass *pass;
+	gpu_render_pass_t *pass;
 	float light_view_projection[16];
 
 	SDL_zero(depth);
@@ -267,13 +267,13 @@ static SDL_GPURenderPass *begin_into(shadow_map_t *shadow, SDL_GPUTexture *targe
 	depth.store_op = SDL_GPU_STOREOP_STORE;
 	depth.stencil_load_op = SDL_GPU_LOADOP_DONT_CARE;
 	depth.stencil_store_op = SDL_GPU_STOREOP_DONT_CARE;
-	pass = SDL_BeginGPURenderPass(gpu.command_buffer, NULL, 0, &depth);
+	pass = (gpu.command_buffer != NULL ? gpu_pass_begin_described(NULL, 0, &depth) : NULL);
 	gpu_clip_matrix(shadow->light_view_projection.m, light_view_projection);
-	SDL_PushGPUVertexUniformData(gpu.command_buffer, 0, light_view_projection, sizeof(light_view_projection));
+	gpu_push_block(GPU_STAGE_VERTEX, 0, light_view_projection, sizeof(light_view_projection));
 	return pass;
 }
 
-SDL_GPURenderPass *shadow_map_begin(shadow_map_t *shadow)
+gpu_render_pass_t *shadow_map_begin(shadow_map_t *shadow)
 {
 	if (shadow->size <= 0 || gpu.command_buffer == NULL)
 	{
@@ -284,7 +284,7 @@ SDL_GPURenderPass *shadow_map_begin(shadow_map_t *shadow)
 	return begin_into(shadow, shadow->depth_texture, true);
 }
 
-SDL_GPURenderPass *shadow_map_begin_still(shadow_map_t *shadow)
+gpu_render_pass_t *shadow_map_begin_still(shadow_map_t *shadow)
 {
 	if (shadow->size <= 0 || gpu.command_buffer == NULL)
 	{
@@ -304,7 +304,7 @@ SDL_GPURenderPass *shadow_map_begin_still(shadow_map_t *shadow)
 	return begin_into(shadow, shadow->still_texture, true);
 }
 
-SDL_GPURenderPass *shadow_map_begin_next_still(shadow_map_t *shadow, const shadow_map_t *view, bool clear)
+gpu_render_pass_t *shadow_map_begin_next_still(shadow_map_t *shadow, const shadow_map_t *view, bool clear)
 {
 	shadow_map_t seen = *view;
 
@@ -327,7 +327,7 @@ SDL_GPURenderPass *shadow_map_begin_next_still(shadow_map_t *shadow, const shado
 	return begin_into(&seen, shadow->next_still_texture, clear);
 }
 
-SDL_GPURenderPass *shadow_map_begin_next_map(shadow_map_t *shadow, const shadow_map_t *view, bool clear)
+gpu_render_pass_t *shadow_map_begin_next_map(shadow_map_t *shadow, const shadow_map_t *view, bool clear)
 {
 	shadow_map_t seen = *view;
 
@@ -352,7 +352,7 @@ SDL_GPURenderPass *shadow_map_begin_next_map(shadow_map_t *shadow, const shadow_
 
 void shadow_map_take_next_map(shadow_map_t *shadow, const shadow_map_t *view)
 {
-	SDL_GPUTexture *was = shadow->depth_texture;
+	gpu_texture_t *was = shadow->depth_texture;
 
 	if (shadow->next_depth_texture == NULL)
 	{
@@ -371,7 +371,7 @@ void shadow_map_take_next_map(shadow_map_t *shadow, const shadow_map_t *view)
 
 void shadow_map_take_next_still(shadow_map_t *shadow, const shadow_map_t *view)
 {
-	SDL_GPUTexture *was = shadow->still_texture;
+	gpu_texture_t *was = shadow->still_texture;
 
 	if (shadow->next_still_texture == NULL)
 	{
@@ -439,7 +439,7 @@ void shadow_map_mark_moving(shadow_map_t *shadow, vec3_t minimum, vec3_t maximum
 }
 
 // The still layer copied into the map over a rectangle
-static void copy_still(SDL_GPUCopyPass *copy, const shadow_map_t *shadow, const shadow_rectangle_t *rectangle)
+static void copy_still(gpu_copy_pass_t *copy, const shadow_map_t *shadow, const shadow_rectangle_t *rectangle)
 {
 	SDL_GPUTextureLocation source;
 	SDL_GPUTextureLocation destination;
@@ -452,12 +452,12 @@ static void copy_still(SDL_GPUCopyPass *copy, const shadow_map_t *shadow, const 
 	destination.texture = shadow->depth_texture;
 	destination.x = rectangle->x;
 	destination.y = rectangle->y;
-	SDL_CopyGPUTextureToTexture(copy, &source, &destination, rectangle->width, rectangle->height, 1, false);
+	gpu_copy_texture_at(copy, &source, &destination, rectangle->width, rectangle->height);
 }
 
-SDL_GPURenderPass *shadow_map_begin_moving(shadow_map_t *shadow, bool whole)
+gpu_render_pass_t *shadow_map_begin_moving(shadow_map_t *shadow, bool whole)
 {
-	SDL_GPURenderPass *pass = NULL;
+	gpu_render_pass_t *pass = NULL;
 
 	if (shadow->size <= 0 || gpu.command_buffer == NULL)
 	{
@@ -474,10 +474,10 @@ SDL_GPURenderPass *shadow_map_begin_moving(shadow_map_t *shadow, bool whole)
 	}
 	else
 	{
-		SDL_GPUCopyPass *copy = SDL_BeginGPUCopyPass(gpu.command_buffer);
+		gpu_copy_pass_t *copy = (gpu.command_buffer != NULL ? gpu_copy_begin() : NULL);
 		// (Direct3D 12 copies a depth texture only whole)
 		bool partial = !whole && !shadow->marked_overflow && shadow->drawn_known
-			&& SDL_strcmp(SDL_GetGPUDeviceDriver(gpu.device), "direct3d12") != 0;
+			&& SDL_strcmp(gpu_driver_name(), "direct3d12") != 0;
 
 		if (partial)
 		{
@@ -498,7 +498,7 @@ SDL_GPURenderPass *shadow_map_begin_moving(shadow_map_t *shadow, bool whole)
 			// (a copy on the GPU: a few hundred microseconds for a big map)
 			copy_still(copy, shadow, &all);
 		}
-		SDL_EndGPUCopyPass(copy);
+		gpu_copy_end(copy);
 		pass = begin_into(shadow, shadow->depth_texture, false);
 	}
 	// This frame's marks are the last time's for the next
@@ -515,7 +515,7 @@ SDL_GPURenderPass *shadow_map_begin_moving(shadow_map_t *shadow, bool whole)
 // instance a chunk (shadow.vert finds its origin from the run's first and
 // its instance); the far map and the sky's occlusion, unculled, are one
 // draw, the near map's few rows a draw or so each
-static void draw_chunk_run(SDL_GPURenderPass *pass, const terrain_t *terrain, int first, int count, int chunk_index_count, int first_index)
+static void draw_chunk_run(gpu_render_pass_t *pass, const terrain_t *terrain, int first, int count, int chunk_index_count, int first_index)
 {
 	struct
 	{
@@ -539,26 +539,26 @@ static void draw_chunk_run(SDL_GPURenderPass *pass, const terrain_t *terrain, in
 	run.padding[0] = 0.0f;
 	run.padding[1] = 0.0f;
 	run.padding[2] = 0.0f;
-	SDL_PushGPUVertexUniformData(gpu.command_buffer, 1, &run, sizeof(run));
-	SDL_DrawGPUIndexedPrimitives(pass, (uint32_t)chunk_index_count, (uint32_t)count, (uint32_t)first_index, 0, 0);
+	gpu_push_block(GPU_STAGE_VERTEX, 1, &run, sizeof(run));
+	gpu_draw_indexed(pass, (uint32_t)chunk_index_count, (uint32_t)count, (uint32_t)first_index, 0, 0);
 }
 
-void shadow_map_render_terrain(shadow_map_t *shadow, SDL_GPURenderPass *pass, const terrain_t *terrain, SDL_GPUBuffer *chunk_vertex_buffer,
-	SDL_GPUBuffer *chunk_index_buffer, int chunk_index_count, int first_index, SDL_GPUTexture *height_texture, bool cull)
+void shadow_map_render_terrain(shadow_map_t *shadow, gpu_render_pass_t *pass, const terrain_t *terrain, gpu_buffer_t *chunk_vertex_buffer,
+	gpu_buffer_t *chunk_index_buffer, int chunk_index_count, int first_index, gpu_texture_t *height_texture, bool cull)
 {
 	shadow_map_render_terrain_part(shadow, pass, terrain, chunk_vertex_buffer, chunk_index_buffer, chunk_index_count, first_index, height_texture,
 		cull, 0, terrain->chunks_per_side * terrain->chunks_per_side);
 }
 
-void shadow_map_render_terrain_part(shadow_map_t *shadow, SDL_GPURenderPass *pass, const terrain_t *terrain, SDL_GPUBuffer *chunk_vertex_buffer,
-	SDL_GPUBuffer *chunk_index_buffer, int chunk_index_count, int first_index, SDL_GPUTexture *height_texture, bool cull, int first_chunk,
+void shadow_map_render_terrain_part(shadow_map_t *shadow, gpu_render_pass_t *pass, const terrain_t *terrain, gpu_buffer_t *chunk_vertex_buffer,
+	gpu_buffer_t *chunk_index_buffer, int chunk_index_count, int first_index, gpu_texture_t *height_texture, bool cull, int first_chunk,
 	int chunks)
 {
 	frustum_t frustum = frustum_from_matrix(shadow->light_view_projection);
 	float chunk_extent = (float)TERRAIN_CHUNK_SIZE * terrain->cell_size_meters;
-	SDL_GPUBufferBinding vertex_binding = { chunk_vertex_buffer, 0 };
-	SDL_GPUBufferBinding index_binding = { chunk_index_buffer, 0 };
-	SDL_GPUTextureSamplerBinding height_binding = { height_texture, gpu.nearest_clamp };
+	gpu_buffer_binding_t vertex_binding = { chunk_vertex_buffer, 0 };
+	gpu_buffer_binding_t index_binding = { chunk_index_buffer, 0 };
+	gpu_sampled_texture_t height_binding = { height_texture, gpu.nearest_clamp };
 	int chunk_count = terrain->chunks_per_side * terrain->chunks_per_side;
 	int run_first = 0;
 	int run_count = 0;
@@ -574,10 +574,10 @@ void shadow_map_render_terrain_part(shadow_map_t *shadow, SDL_GPURenderPass *pas
 	{
 		return;
 	}
-	SDL_BindGPUGraphicsPipeline(pass, shadow->terrain_pipeline);
-	SDL_BindGPUVertexBuffers(pass, 0, &vertex_binding, 1);
-	SDL_BindGPUIndexBuffer(pass, &index_binding, SDL_GPU_INDEXELEMENTSIZE_16BIT);
-	SDL_BindGPUVertexSamplers(pass, 0, &height_binding, 1);
+	gpu_pass_pipeline(pass, shadow->terrain_pipeline);
+	gpu_pass_vertex_bindings(pass, 0, &vertex_binding, 1);
+	gpu_pass_index_binding(pass, &index_binding, SDL_GPU_INDEXELEMENTSIZE_16BIT);
+	gpu_pass_textures(pass, GPU_STAGE_VERTEX, 0, &height_binding, 1);
 	if (!cull)
 	{
 		draw_chunk_run(pass, terrain, first_chunk, last_chunk - first_chunk, chunk_index_count, first_index);
@@ -606,26 +606,26 @@ void shadow_map_render_terrain_part(shadow_map_t *shadow, SDL_GPURenderPass *pas
 	draw_chunk_run(pass, terrain, run_first, run_count, chunk_index_count, first_index);
 }
 
-void shadow_map_end(shadow_map_t *shadow, SDL_GPURenderPass *pass)
+void shadow_map_end(shadow_map_t *shadow, gpu_render_pass_t *pass)
 {
 	if (pass != NULL)
 	{
-		SDL_EndGPURenderPass(pass);
+		gpu_pass_end(pass);
 	}
 	shadow->needs_render = false;
 }
 
-void shadow_map_bind_for_shading(SDL_GPURenderPass *pass, const shadow_map_t *far_shadow, const shadow_map_t *near_shadow)
+void shadow_map_bind_for_shading(gpu_render_pass_t *pass, const shadow_map_t *far_shadow, const shadow_map_t *near_shadow)
 {
 	bool near_used = near_shadow != NULL && near_shadow->size > 0 && far_shadow->size > 0;
-	SDL_GPUTextureSamplerBinding maps[2] =
+	gpu_sampled_texture_t maps[2] =
 	{
 		{ far_shadow->depth_texture, gpu.shadow_compare },
 		// (the near one's depths as they are: shadows.glsl compares them itself)
 		{ near_used ? near_shadow->depth_texture : far_shadow->depth_texture, gpu.nearest_clamp },
 	};
 
-	SDL_BindGPUFragmentSamplers(pass, 0, maps, 2);
+	gpu_pass_textures(pass, GPU_STAGE_FRAGMENT, 0, maps, 2);
 }
 
 void shadow_map_fill_scene_group(gpu_group_t *scene, const shadow_map_t *far_shadow, const shadow_map_t *near_shadow)
