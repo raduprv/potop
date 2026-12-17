@@ -119,8 +119,8 @@ static const SDL_GPUVertexAttribute plant_bake_vertex_attributes[6] =
 
 bool impostor_baker_create(impostor_baker_t *baker)
 {
-	SDL_GPUShader *vertex;
-	SDL_GPUShader *fragment;
+	gpu_shader_t *vertex;
+	gpu_shader_t *fragment;
 	SDL_GPUTransferBufferCreateInfo download_info;
 
 	SDL_zerop(baker);
@@ -147,7 +147,7 @@ bool impostor_baker_create(impostor_baker_t *baker)
 		info.color_format = SDL_GPU_TEXTUREFORMAT_R8G8B8A8_UNORM;
 		baker->bake_pipeline = gpu_make_pipeline(&info, "impostor baking");
 		{
-			SDL_GPUShader *plant_vertex = gpu_load_shader("impostor_bake_plant.vert", 0, 0, 1);
+			gpu_shader_t *plant_vertex = gpu_load_shader("impostor_bake_plant.vert", 0, 0, 1);
 
 			if (plant_vertex != NULL)
 			{
@@ -157,17 +157,17 @@ bool impostor_baker_create(impostor_baker_t *baker)
 				info.vertex_attributes = plant_bake_vertex_attributes;
 				info.vertex_attribute_count = 6;
 				baker->plant_bake_pipeline = gpu_make_pipeline(&info, "impostor baking (plants)");
-				SDL_ReleaseGPUShader(gpu.device, plant_vertex);
+				gpu_release_shader(plant_vertex);
 			}
 		}
 	}
 	if (vertex != NULL)
 	{
-		SDL_ReleaseGPUShader(gpu.device, vertex);
+		gpu_release_shader(vertex);
 	}
 	if (fragment != NULL)
 	{
-		SDL_ReleaseGPUShader(gpu.device, fragment);
+		gpu_release_shader(fragment);
 	}
 	baker->color_target = gpu_create_texture(SDL_GPU_TEXTURETYPE_2D, SDL_GPU_TEXTUREFORMAT_R8G8B8A8_UNORM, IMPOSTOR_BAKE_WIDTH,
 		IMPOSTOR_BAKE_HEIGHT, 1, 1, SDL_GPU_TEXTUREUSAGE_COLOR_TARGET | SDL_GPU_TEXTUREUSAGE_SAMPLER);
@@ -176,8 +176,7 @@ bool impostor_baker_create(impostor_baker_t *baker)
 	SDL_zero(download_info);
 	download_info.usage = SDL_GPU_TRANSFERBUFFERUSAGE_DOWNLOAD;
 	download_info.size = (uint32_t)(ATLAS_BYTES * 2);
-	baker->download = SDL_CreateGPUTransferBuffer(gpu.device, &download_info);
-	frame_profile_count(FRAME_GPU_TRANSFERS_MADE, 1);
+	baker->download = gpu_readback_create(download_info.size);
 	if (baker->bake_pipeline == NULL || baker->plant_bake_pipeline == NULL || baker->color_target == NULL || baker->depth_target == NULL
 		|| baker->download == NULL)
 	{
@@ -194,11 +193,11 @@ void impostor_baker_destroy(impostor_baker_t *baker)
 	{
 		if (baker->bake_pipeline != NULL)
 		{
-			SDL_ReleaseGPUGraphicsPipeline(gpu.device, baker->bake_pipeline);
+			gpu_release_pipeline(baker->bake_pipeline);
 		}
 		if (baker->plant_bake_pipeline != NULL)
 		{
-			SDL_ReleaseGPUGraphicsPipeline(gpu.device, baker->plant_bake_pipeline);
+			gpu_release_pipeline(baker->plant_bake_pipeline);
 		}
 		if (baker->color_target != NULL)
 		{
@@ -210,8 +209,7 @@ void impostor_baker_destroy(impostor_baker_t *baker)
 		}
 		if (baker->download != NULL)
 		{
-			frame_profile_count(FRAME_GPU_RELEASED, 1);
-			SDL_ReleaseGPUTransferBuffer(gpu.device, baker->download);
+			gpu_readback_release(baker->download);
 		}
 	}
 	SDL_zerop(baker);
@@ -457,15 +455,15 @@ static void cache_save(const char *path, uint64_t key, const picture_layout_t *l
 // depth), straight from the GPU
 static bool bake(impostor_baker_t *baker, const object_model_t *model, const picture_layout_t *layout, const float sphere[4], uint8_t *atlases_out)
 {
-	SDL_GPUCommandBuffer *command_buffer;
-	SDL_GPUFence *fence;
-	uint8_t *mapped;
+	gpu_fence_t *fence = NULL;
+	const uint8_t *mapped;
 
 	// The model's buffers may still be on their way up
 	gpu_flush_uploads();
 	gpu_submit_work(NULL);
-	command_buffer = SDL_AcquireGPUCommandBuffer(gpu.device);
-	if (command_buffer == NULL)
+	// (between frames: bake_wanted's callers; the work's commands, sent
+	// below with their fence)
+	if (gpu_commands() == NULL)
 	{
 		return false;
 	}
@@ -473,9 +471,9 @@ static bool bake(impostor_baker_t *baker, const object_model_t *model, const pic
 	{
 		SDL_GPUColorTargetInfo color;
 		SDL_GPUDepthStencilTargetInfo depth;
-		SDL_GPURenderPass *pass;
-		SDL_GPUBufferBinding vertex_bindings[2] = { { model->vertex_buffer, 0 }, { model->tangent_buffer, 0 } };
-		SDL_GPUBufferBinding index_binding = { model->index_buffer, 0 };
+		gpu_render_pass_t *pass;
+		gpu_buffer_binding_t vertex_bindings[2] = { { model->vertex_buffer, 0 }, { model->tangent_buffer, 0 } };
+		gpu_buffer_binding_t index_binding = { model->index_buffer, 0 };
 
 		SDL_zero(color);
 		color.texture = baker->color_target;
@@ -493,25 +491,24 @@ static bool bake(impostor_baker_t *baker, const object_model_t *model, const pic
 		depth.store_op = SDL_GPU_STOREOP_DONT_CARE;
 		depth.stencil_load_op = SDL_GPU_LOADOP_DONT_CARE;
 		depth.stencil_store_op = SDL_GPU_STOREOP_DONT_CARE;
-		pass = SDL_BeginGPURenderPass(command_buffer, &color, 1, &depth);
+		pass = gpu_pass_begin_described(&color, 1, &depth);
 		if (pass == NULL)
 		{
-			SDL_CancelGPUCommandBuffer(command_buffer);
 			return false;
 		}
 		if (layout->plant)
 		{
-			SDL_GPUBufferBinding plant_bindings[3] = { { model->vertex_buffer, 0 }, { model->tangent_buffer, 0 }, { model->plant_buffer, 0 } };
+			gpu_buffer_binding_t plant_bindings[3] = { { model->vertex_buffer, 0 }, { model->tangent_buffer, 0 }, { model->plant_buffer, 0 } };
 
-			SDL_BindGPUGraphicsPipeline(pass, baker->plant_bake_pipeline);
-			SDL_BindGPUVertexBuffers(pass, 0, plant_bindings, 3);
+			gpu_pass_pipeline(pass, baker->plant_bake_pipeline);
+			gpu_pass_vertex_bindings(pass, 0, plant_bindings, 3);
 		}
 		else
 		{
-			SDL_BindGPUGraphicsPipeline(pass, baker->bake_pipeline);
-			SDL_BindGPUVertexBuffers(pass, 0, vertex_bindings, 2);
+			gpu_pass_pipeline(pass, baker->bake_pipeline);
+			gpu_pass_vertex_bindings(pass, 0, vertex_bindings, 2);
 		}
-		SDL_BindGPUIndexBuffer(pass, &index_binding, model->index_size);
+		gpu_pass_index_binding(pass, &index_binding, model->index_size);
 		for (int y = 0; y < layout->grid_y; y++)
 		{
 			for (int x = 0; x < layout->grid_x; x++)
@@ -536,11 +533,11 @@ static bool bake(impostor_baker_t *baker, const object_model_t *model, const pic
 						vertex_uniforms.frame[3] = c + 1;
 					}
 				}
-				SDL_SetGPUViewport(pass, &viewport);
+				gpu_pass_viewport_of(pass, &viewport);
 				for (int k = 0; k < model->material_count; k++)
 				{
 					const object_material_t *material = &model->materials[k];
-					SDL_GPUTextureSamplerBinding texture_binding = { material->texture, gpu.linear_repeat };
+					gpu_sampled_texture_t texture_binding = { material->texture, gpu.linear_repeat };
 					bake_fragment_uniforms_t fragment_uniforms = { material->alpha_tested ? 1 : 0, material->lighting_normals ? 1 : 0, mode,
 						layout->plant ? 1 : 0, { material->tips, 0.0f, 0.0f, 0.0f }, { 0.0f, 0.0f, 0.0f, 0.0f }, { 0.0f, 0.0f, 0.0f, 0.0f } };
 
@@ -566,17 +563,17 @@ static bool bake(impostor_baker_t *baker, const object_model_t *model, const pic
 						SDL_memcpy(fragment_uniforms.autumn_color_a, material->autumn_colors[0], sizeof(float) * 3);
 						SDL_memcpy(fragment_uniforms.autumn_color_b, material->autumn_colors[1], sizeof(float) * 3);
 					}
-					SDL_PushGPUVertexUniformData(command_buffer, 0, &vertex_uniforms,
+					gpu_push_block(GPU_STAGE_VERTEX, 0, &vertex_uniforms,
 						layout->plant ? sizeof(vertex_uniforms) : sizeof(int32_t) * 4 + sizeof(float) * 4);
-					SDL_BindGPUFragmentSamplers(pass, 0, &texture_binding, 1);
-					SDL_PushGPUFragmentUniformData(command_buffer, 0, &fragment_uniforms, sizeof(fragment_uniforms));
-					SDL_DrawGPUIndexedPrimitives(pass, (uint32_t)material->index_count, 1, (uint32_t)material->index_offset, 0, 0);
+					gpu_pass_textures(pass, GPU_STAGE_FRAGMENT, 0, &texture_binding, 1);
+					gpu_push_block(GPU_STAGE_FRAGMENT, 0, &fragment_uniforms, sizeof(fragment_uniforms));
+					gpu_draw_indexed(pass, (uint32_t)material->index_count, 1, (uint32_t)material->index_offset, 0, 0);
 				}
 			}
 		}
-		SDL_EndGPURenderPass(pass);
+		gpu_pass_end(pass);
 		{
-			SDL_GPUCopyPass *copy = SDL_BeginGPUCopyPass(command_buffer);
+			gpu_copy_pass_t *copy = gpu_copy_begin();
 			SDL_GPUTextureRegion source;
 			SDL_GPUTextureTransferInfo destination;
 
@@ -588,24 +585,24 @@ static bool bake(impostor_baker_t *baker, const object_model_t *model, const pic
 			SDL_zero(destination);
 			destination.transfer_buffer = baker->download;
 			destination.offset = (uint32_t)(layout->atlas_bytes * (size_t)mode);
-			SDL_DownloadFromGPUTexture(copy, &source, &destination);
-			SDL_EndGPUCopyPass(copy);
+			gpu_copy_read_texture(copy, &source, &destination);
+			gpu_copy_end(copy);
 		}
 	}
-	fence = SDL_SubmitGPUCommandBufferAndAcquireFence(command_buffer);
+	gpu_submit_work(&fence);
 	if (fence == NULL)
 	{
 		return false;
 	}
-	SDL_WaitForGPUFences(gpu.device, true, &fence, 1);
-	SDL_ReleaseGPUFence(gpu.device, fence);
-	mapped = SDL_MapGPUTransferBuffer(gpu.device, baker->download, false);
+	gpu_fence_wait(fence);
+	gpu_fence_release(fence);
+	mapped = gpu_readback_map(baker->download);
 	if (mapped == NULL)
 	{
 		return false;
 	}
 	SDL_memcpy(atlases_out, mapped, layout->atlas_bytes * 2);
-	SDL_UnmapGPUTransferBuffer(gpu.device, baker->download);
+	gpu_readback_unmap(baker->download);
 	return true;
 }
 

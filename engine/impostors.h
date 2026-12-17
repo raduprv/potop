@@ -79,11 +79,11 @@ typedef struct
 
 typedef struct
 {
-	SDL_GPUGraphicsPipeline *bake_pipeline;
-	SDL_GPUGraphicsPipeline *plant_bake_pipeline; // a plant's: its plant data too (impostor_bake_plant.vert)
-	SDL_GPUTexture *color_target;  // a whole atlas, baked into
-	SDL_GPUTexture *depth_target;
-	SDL_GPUTransferBuffer *download;
+	gpu_pipeline_t *bake_pipeline;
+	gpu_pipeline_t *plant_bake_pipeline; // a plant's: its plant data too (impostor_bake_plant.vert)
+	gpu_texture_t *color_target;  // a whole atlas, baked into
+	gpu_texture_t *depth_target;
+	gpu_readback_t *download;
 	// Statistics, since created
 	int baked;
 	int loaded;                    // from the cache
