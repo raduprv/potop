@@ -19,6 +19,11 @@
 //     every use
 //   - what is released is destroyed when the commands that may use it have
 //     run
+//   - a transfer buffer for uploads is memory of the CPU's; what a copy
+//     takes of it goes at once into the command buffer's own upload memory,
+//     so that it may be mapped and written anew straight away (what
+//     SDL_GPU's cycling is for) at the cost of the bytes copied and no
+//     more
 //
 // SDL_GPU's handle types (SDL_GPUTexture, SDL_GPUBuffer, ...) are only
 // named by SDL's header; their bodies below are this backend's, and none of
@@ -37,6 +42,7 @@
 // (as large a share of a block: its own allocation)
 #define MEMORY_DEDICATED_BYTES (8u * 1024u * 1024u)
 #define UNIFORM_CHUNK_BYTES (1024u * 1024u)
+#define UPLOAD_CHUNK_BYTES (4u * 1024u * 1024u)
 // What a shader may read of a pushed block (SDL_GPU's own limit)
 #define UNIFORM_RANGE_BYTES 4096u
 #define UNIFORM_SLOTS 4
@@ -105,6 +111,7 @@ struct SDL_GPUTexture
 	VkImageLayout resting;
 	allocation_t allocation;
 	bool of_swapchain;
+	SDL_GPUTextureFormat described_format;
 };
 
 struct SDL_GPUBuffer
@@ -119,23 +126,27 @@ struct SDL_GPUSampler
 	VkSampler sampler;
 };
 
-// A transfer buffer: memory the CPU reads and writes. Mapped to be written
-// anew while commands not yet run still read what it held, it turns to
-// another buffer of its own (SDL_GPU's cycling)
-typedef struct
-{
-	VkBuffer buffer;
-	allocation_t allocation;
-	uint64_t last_sequence;        // the last command buffer that used it
-} transfer_slot_t;
-
+// A transfer buffer: memory the CPU reads and writes. For uploads, plain
+// memory (its bytes copied into the command buffer's upload memory when a
+// copy is recorded); for downloads, a buffer the GPU copies into
 struct SDL_GPUTransferBuffer
 {
 	uint32_t size;
-	transfer_slot_t *slots;
-	int slot_count;
-	int current;
+	uint8_t *upload_bytes;         // uploads: the memory mapped
+	VkBuffer buffer;               // downloads
+	allocation_t allocation;
 };
+
+// The uploads' memory: chunks handed to a command buffer one at a time
+// (one of its own size for an upload larger than a chunk)
+typedef struct upload_chunk_t
+{
+	VkBuffer buffer;
+	allocation_t allocation;
+	uint32_t size;
+	uint32_t used;
+	struct upload_chunk_t *next;
+} upload_chunk_t;
 
 struct SDL_GPUShader
 {
@@ -207,6 +218,10 @@ struct SDL_GPUCommandBuffer
 	int descriptor_pool_count;
 	int descriptor_pool_used;      // the one sets are taken from now
 	uniform_chunk_t *chunks;       // the newest first
+	upload_chunk_t *upload_chunks; // the newest first
+	// A buffer was written (by a compute pass, a copy) and nothing has
+	// waited for that yet: whoever reads one next does first
+	bool buffers_written;
 	// The window's picture this frame draws into (asked for once)
 	bool presents;
 	uint32_t swapchain_image;
@@ -274,6 +289,7 @@ struct SDL_GPUDevice
 	VkDescriptorSetLayout uniform_layouts[UNIFORM_SLOTS + 1];
 	VkDescriptorPool uniform_pool;
 	uniform_chunk_t *free_chunks;
+	upload_chunk_t *free_upload_chunks;
 	SDL_GPUTexture *nothing_texture;   // in the slots nothing was bound to
 	SDL_GPUSampler *nothing_sampler;
 	SDL_GPUBuffer *nothing_buffer;
@@ -626,18 +642,6 @@ static uint64_t oldest_sequence_in_use(void)
 		}
 	}
 	return oldest;
-}
-
-static bool sequence_in_use(uint64_t sequence)
-{
-	for (int i = 0; sequence != 0 && i < COMMAND_BUFFERS_MOST; i++)
-	{
-		if (vk->command_buffers[i].sequence == sequence)
-		{
-			return true;
-		}
-	}
-	return false;
 }
 
 static void doom(void (*destroy)(void *object), void *object)
@@ -1078,7 +1082,9 @@ static void layout_use(VkImageLayout layout, VkPipelineStageFlags2 *stages, VkAc
 	switch (layout)
 	{
 		case VK_IMAGE_LAYOUT_UNDEFINED:
-			*stages = VK_PIPELINE_STAGE_2_NONE;
+			// (the stage a frame waits for the window's picture at: a
+			// picture just had is moved out of this layout after that wait)
+			*stages = VK_PIPELINE_STAGE_2_COLOR_ATTACHMENT_OUTPUT_BIT;
 			*access = 0;
 			break;
 		case VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL:
@@ -1102,7 +1108,7 @@ static void layout_use(VkImageLayout layout, VkPipelineStageFlags2 *stages, VkAc
 			*access = VK_ACCESS_2_TRANSFER_WRITE_BIT;
 			break;
 		case VK_IMAGE_LAYOUT_PRESENT_SRC_KHR:
-			*stages = VK_PIPELINE_STAGE_2_NONE;
+			*stages = VK_PIPELINE_STAGE_2_COLOR_ATTACHMENT_OUTPUT_BIT;
 			*access = 0;
 			break;
 		default:
@@ -1118,10 +1124,8 @@ static void texture_move(SDL_GPUCommandBuffer *command_buffer, SDL_GPUTexture *t
 	VkImageMemoryBarrier2 barrier = { .sType = VK_STRUCTURE_TYPE_IMAGE_MEMORY_BARRIER_2 };
 	VkDependencyInfo dependency = { .sType = VK_STRUCTURE_TYPE_DEPENDENCY_INFO };
 
-	if (from == to)
-	{
-		return;
-	}
+	// (from a layout to the same: what was done to it before waited for,
+	// as a target drawn into by one pass after another)
 	layout_use(from, &barrier.srcStageMask, &barrier.srcAccessMask);
 	layout_use(to, &barrier.dstStageMask, &barrier.dstAccessMask);
 	barrier.oldLayout = from;
@@ -1139,9 +1143,13 @@ static void texture_move(SDL_GPUCommandBuffer *command_buffer, SDL_GPUTexture *t
 	vkCmdPipelineBarrier2(command_buffer->commands, &dependency);
 }
 
-// Everything recorded so far done before what follows (between two uses of
-// a buffer, or of a texture that stays in its layout)
-static void memory_barrier(SDL_GPUCommandBuffer *command_buffer)
+// The buffers written so far are whole before what follows reads or writes
+// one. Asked by everything that may read a buffer; costs a barrier only
+// when something wrote one since the last (a compute pass, a copy): the
+// draws of a frame's render passes, one after another, wait for nothing.
+// Textures need none of this: each is moved between layouts around its
+// uses, which waits for what was done to it
+static void wait_for_buffers(SDL_GPUCommandBuffer *command_buffer)
 {
 	VkMemoryBarrier2 barrier = { .sType = VK_STRUCTURE_TYPE_MEMORY_BARRIER_2 };
 	VkDependencyInfo dependency = { .sType = VK_STRUCTURE_TYPE_DEPENDENCY_INFO };
@@ -1150,6 +1158,11 @@ static void memory_barrier(SDL_GPUCommandBuffer *command_buffer)
 	barrier.srcAccessMask = VK_ACCESS_2_MEMORY_WRITE_BIT;
 	barrier.dstStageMask = VK_PIPELINE_STAGE_2_ALL_COMMANDS_BIT;
 	barrier.dstAccessMask = VK_ACCESS_2_MEMORY_READ_BIT | VK_ACCESS_2_MEMORY_WRITE_BIT;
+	if (!command_buffer->buffers_written)
+	{
+		return;
+	}
+	command_buffer->buffers_written = false;
 	dependency.memoryBarrierCount = 1;
 	dependency.pMemoryBarriers = &barrier;
 	vkCmdPipelineBarrier2(command_buffer->commands, &dependency);
@@ -1241,6 +1254,7 @@ SDL_GPUTexture *backend_create_texture(SDL_GPUDevice *device, const SDL_GPUTextu
 		return NULL;
 	}
 	texture->format = vulkan_format(createinfo->format);
+	texture->described_format = createinfo->format;
 	texture->aspect = format_aspect(texture->format);
 	texture->type = createinfo->type;
 	texture->usage = createinfo->usage;
@@ -1404,35 +1418,27 @@ void backend_release_buffer(SDL_GPUDevice *device, SDL_GPUBuffer *buffer)
 
 // Transfer buffers
 
-static bool transfer_add_slot(SDL_GPUTransferBuffer *transfer)
-{
-	transfer_slot_t *slots = SDL_realloc(transfer->slots, sizeof(transfer_slot_t) * (size_t)(transfer->slot_count + 1));
-
-	if (slots == NULL)
-	{
-		return false;
-	}
-	transfer->slots = slots;
-	SDL_zero(slots[transfer->slot_count]);
-	if (!make_buffer(transfer->size, VK_BUFFER_USAGE_TRANSFER_SRC_BIT | VK_BUFFER_USAGE_TRANSFER_DST_BIT, true, &slots[transfer->slot_count].buffer,
-		&slots[transfer->slot_count].allocation))
-	{
-		return false;
-	}
-	transfer->slot_count++;
-	return true;
-}
-
 SDL_GPUTransferBuffer *backend_create_transfer_buffer(SDL_GPUDevice *device, const SDL_GPUTransferBufferCreateInfo *createinfo)
 {
 	SDL_GPUTransferBuffer *transfer = SDL_calloc(1, sizeof(*transfer));
+	bool made;
 
 	if (transfer == NULL)
 	{
 		return NULL;
 	}
 	transfer->size = createinfo->size;
-	if (!transfer_add_slot(transfer))
+	if (createinfo->usage == SDL_GPU_TRANSFERBUFFERUSAGE_UPLOAD)
+	{
+		transfer->upload_bytes = SDL_malloc(SDL_max(createinfo->size, 4u));
+		made = transfer->upload_bytes != NULL;
+	}
+	else
+	{
+		made = make_buffer(transfer->size, VK_BUFFER_USAGE_TRANSFER_SRC_BIT | VK_BUFFER_USAGE_TRANSFER_DST_BIT, true, &transfer->buffer,
+			&transfer->allocation);
+	}
+	if (!made)
 	{
 		SDL_free(transfer);
 		SDL_SetError("Vulkan: no transfer buffer of %u bytes", createinfo->size);
@@ -1445,12 +1451,12 @@ static void destroy_transfer(void *object)
 {
 	SDL_GPUTransferBuffer *transfer = object;
 
-	for (int i = 0; i < transfer->slot_count; i++)
+	if (transfer->buffer != VK_NULL_HANDLE)
 	{
-		vkDestroyBuffer(vk->device, transfer->slots[i].buffer, NULL);
-		memory_free(&transfer->slots[i].allocation);
+		vkDestroyBuffer(vk->device, transfer->buffer, NULL);
+		memory_free(&transfer->allocation);
 	}
-	SDL_free(transfer->slots);
+	SDL_free(transfer->upload_bytes);
 	SDL_free(transfer);
 }
 
@@ -1461,27 +1467,9 @@ void backend_release_transfer_buffer(SDL_GPUDevice *device, SDL_GPUTransferBuffe
 
 void *backend_map_transfer_buffer(SDL_GPUDevice *device, SDL_GPUTransferBuffer *transfer_buffer, bool cycle)
 {
-	if (cycle && sequence_in_use(transfer_buffer->slots[transfer_buffer->current].last_sequence))
-	{
-		int free_slot = -1;
-
-		for (int i = 0; i < transfer_buffer->slot_count && free_slot < 0; i++)
-		{
-			if (!sequence_in_use(transfer_buffer->slots[i].last_sequence))
-			{
-				free_slot = i;
-			}
-		}
-		if (free_slot < 0 && transfer_add_slot(transfer_buffer))
-		{
-			free_slot = transfer_buffer->slot_count - 1;
-		}
-		if (free_slot >= 0)
-		{
-			transfer_buffer->current = free_slot;
-		}
-	}
-	return allocation_mapped(&transfer_buffer->slots[transfer_buffer->current].allocation);
+	// (an upload's: nothing recorded reads this memory, so it is free to be
+	// written again whether cycled or not)
+	return transfer_buffer->upload_bytes != NULL ? (void *)transfer_buffer->upload_bytes : allocation_mapped(&transfer_buffer->allocation);
 }
 
 void backend_unmap_transfer_buffer(SDL_GPUDevice *device, SDL_GPUTransferBuffer *transfer_buffer)
@@ -1602,6 +1590,25 @@ static void collect_finished(void)
 			chunk->next = vk->free_chunks;
 			vk->free_chunks = chunk;
 		}
+		while (command_buffer->upload_chunks != NULL)
+		{
+			upload_chunk_t *chunk = command_buffer->upload_chunks;
+
+			command_buffer->upload_chunks = chunk->next;
+			if (chunk->size == UPLOAD_CHUNK_BYTES)
+			{
+				chunk->used = 0;
+				chunk->next = vk->free_upload_chunks;
+				vk->free_upload_chunks = chunk;
+			}
+			else
+			{
+				// (one made for a large upload: not kept)
+				vkDestroyBuffer(vk->device, chunk->buffer, NULL);
+				memory_free(&chunk->allocation);
+				SDL_free(chunk);
+			}
+		}
 		fence_drop(command_buffer->fence);
 		command_buffer->fence = NULL;
 		command_buffer->submitted = false;
@@ -1655,6 +1662,7 @@ SDL_GPUCommandBuffer *backend_acquire_command_buffer(SDL_GPUDevice *device)
 	command_buffer->graphics_pipeline = NULL;
 	command_buffer->compute_pipeline = NULL;
 	command_buffer->pass_texture_count = 0;
+	command_buffer->buffers_written = false;
 	SDL_zeroa(command_buffer->uniform_size);
 	SDL_zeroa(command_buffer->uniform_offset);
 	return command_buffer;
@@ -1677,7 +1685,7 @@ static SDL_GPUCommandBuffer *setup_commands(void)
 static bool submit(SDL_GPUCommandBuffer *command_buffer, VkSemaphore wait, VkSemaphore signal)
 {
 	VkSubmitInfo info = { .sType = VK_STRUCTURE_TYPE_SUBMIT_INFO };
-	VkPipelineStageFlags wait_stage = VK_PIPELINE_STAGE_ALL_COMMANDS_BIT;
+	VkPipelineStageFlags wait_stage = VK_PIPELINE_STAGE_COLOR_ATTACHMENT_OUTPUT_BIT;
 	VkResult result;
 
 	vkEndCommandBuffer(command_buffer->commands);
@@ -1926,6 +1934,7 @@ static bool create_swapchain(void)
 		SDL_zerop(texture);
 		texture->image = images[i];
 		texture->format = chosen.format;
+		texture->described_format = sdl_format(chosen.format);
 		texture->aspect = VK_IMAGE_ASPECT_COLOR_BIT;
 		texture->type = SDL_GPU_TEXTURETYPE_2D;
 		texture->usage = SDL_GPU_TEXTUREUSAGE_COLOR_TARGET;
@@ -2776,7 +2785,7 @@ SDL_GPURenderPass *backend_begin_render_pass(SDL_GPUCommandBuffer *command_buffe
 		return NULL;
 	}
 	reset_bindings(command_buffer);
-	memory_barrier(command_buffer);
+	wait_for_buffers(command_buffer);
 	for (uint32_t i = 0; i < num_color_targets; i++)
 	{
 		const SDL_GPUColorTargetInfo *target = &color_target_infos[i];
@@ -2993,7 +3002,7 @@ SDL_GPUComputePass *backend_begin_compute_pass(SDL_GPUCommandBuffer *command_buf
 		return NULL;
 	}
 	reset_bindings(command_buffer);
-	memory_barrier(command_buffer);
+	wait_for_buffers(command_buffer);
 	// What it writes: the textures out of their resting layouts for the
 	// pass, in the order its shader has them
 	for (uint32_t i = 0; i < num_storage_texture_bindings; i++)
@@ -3138,7 +3147,7 @@ void backend_end_compute_pass(SDL_GPUComputePass *compute_pass)
 	SDL_GPUCommandBuffer *command_buffer = (SDL_GPUCommandBuffer *)compute_pass;
 
 	pass_textures_rest(command_buffer, VK_IMAGE_LAYOUT_GENERAL);
-	memory_barrier(command_buffer);
+	command_buffer->buffers_written = command_buffer->buffers_written || command_buffer->written_buffer_count > 0;
 	command_buffer->compute_pipeline = NULL;
 }
 
@@ -3146,13 +3155,11 @@ void backend_end_compute_pass(SDL_GPUComputePass *compute_pass)
 
 SDL_GPUCopyPass *backend_begin_copy_pass(SDL_GPUCommandBuffer *command_buffer)
 {
-	memory_barrier(command_buffer);
 	return (SDL_GPUCopyPass *)command_buffer;
 }
 
 void backend_end_copy_pass(SDL_GPUCopyPass *copy_pass)
 {
-	memory_barrier((SDL_GPUCommandBuffer *)copy_pass);
 }
 
 static void fill_layers(VkImageSubresourceLayers *layers, const SDL_GPUTexture *texture, uint32_t level, uint32_t layer)
@@ -3164,12 +3171,50 @@ static void fill_layers(VkImageSubresourceLayers *layers, const SDL_GPUTexture *
 	layers->layerCount = 1;
 }
 
-static transfer_slot_t *transfer_used(SDL_GPUCommandBuffer *command_buffer, SDL_GPUTransferBuffer *transfer)
+// An upload's bytes into the command buffer's upload memory: the buffer
+// and the place in it the copy is then recorded from
+static bool upload_place(SDL_GPUCommandBuffer *command_buffer, const SDL_GPUTransferBuffer *transfer, uint32_t offset, uint32_t size,
+	VkBuffer *buffer_out, VkDeviceSize *offset_out)
 {
-	transfer_slot_t *slot = &transfer->slots[transfer->current];
+	upload_chunk_t *chunk = command_buffer->upload_chunks;
+	uint32_t at;
 
-	slot->last_sequence = command_buffer->sequence;
-	return slot;
+	if (transfer->upload_bytes == NULL || offset >= transfer->size)
+	{
+		return false;
+	}
+	size = SDL_min(size, transfer->size - offset);
+	// (a place that suits any format's texel)
+	at = chunk != NULL ? (chunk->used + 15u) & ~15u : 0;
+	if (chunk == NULL || at + size > chunk->size)
+	{
+		uint32_t chunk_size = SDL_max(size, UPLOAD_CHUNK_BYTES);
+
+		chunk = chunk_size == UPLOAD_CHUNK_BYTES ? vk->free_upload_chunks : NULL;
+		if (chunk != NULL)
+		{
+			vk->free_upload_chunks = chunk->next;
+		}
+		else
+		{
+			chunk = SDL_calloc(1, sizeof(*chunk));
+			if (chunk == NULL || !make_buffer(chunk_size, VK_BUFFER_USAGE_TRANSFER_SRC_BIT, true, &chunk->buffer, &chunk->allocation))
+			{
+				SDL_free(chunk);
+				return false;
+			}
+			chunk->size = chunk_size;
+		}
+		chunk->used = 0;
+		chunk->next = command_buffer->upload_chunks;
+		command_buffer->upload_chunks = chunk;
+		at = 0;
+	}
+	SDL_memcpy((uint8_t *)allocation_mapped(&chunk->allocation) + at, transfer->upload_bytes + offset, size);
+	chunk->used = at + size;
+	*buffer_out = chunk->buffer;
+	*offset_out = at;
+	return true;
 }
 
 void backend_upload_to_texture(SDL_GPUCopyPass *copy_pass, const SDL_GPUTextureTransferInfo *source, const SDL_GPUTextureRegion *destination, bool cycle)
@@ -3178,8 +3223,17 @@ void backend_upload_to_texture(SDL_GPUCopyPass *copy_pass, const SDL_GPUTextureT
 	SDL_GPUTexture *texture = destination->texture;
 	VkBufferImageCopy region;
 
+	VkBuffer buffer;
+	uint32_t depth = texture->type == SDL_GPU_TEXTURETYPE_3D ? SDL_max(destination->d, 1u) : 1;
+
 	SDL_zero(region);
-	region.bufferOffset = source->offset;
+	// (its bytes: rows of pixels_per_row texels where the source says so)
+	if (!upload_place(command_buffer, source->transfer_buffer, source->offset, SDL_CalculateGPUTextureFormatSize(texture->described_format,
+			source->pixels_per_row != 0 ? source->pixels_per_row : destination->w, source->rows_per_layer != 0 ? source->rows_per_layer : destination->h,
+			depth), &buffer, &region.bufferOffset))
+	{
+		return;
+	}
 	region.bufferRowLength = source->pixels_per_row;
 	region.bufferImageHeight = source->rows_per_layer;
 	fill_layers(&region.imageSubresource, texture, destination->mip_level, destination->layer);
@@ -3188,19 +3242,26 @@ void backend_upload_to_texture(SDL_GPUCopyPass *copy_pass, const SDL_GPUTextureT
 	region.imageOffset.z = texture->type == SDL_GPU_TEXTURETYPE_3D ? (int32_t)destination->z : 0;
 	region.imageExtent.width = destination->w;
 	region.imageExtent.height = destination->h;
-	region.imageExtent.depth = texture->type == SDL_GPU_TEXTURETYPE_3D ? SDL_max(destination->d, 1u) : 1;
+	region.imageExtent.depth = depth;
 	texture_move(command_buffer, texture, destination->mip_level, 1, destination->layer, 1, texture->resting, VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL);
-	vkCmdCopyBufferToImage(command_buffer->commands, transfer_used(command_buffer, source->transfer_buffer)->buffer, texture->image,
-		VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL, 1, &region);
+	vkCmdCopyBufferToImage(command_buffer->commands, buffer, texture->image, VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL, 1, &region);
 	texture_move(command_buffer, texture, destination->mip_level, 1, destination->layer, 1, VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL, texture->resting);
 }
 
 void backend_upload_to_buffer(SDL_GPUCopyPass *copy_pass, const SDL_GPUTransferBufferLocation *source, const SDL_GPUBufferRegion *destination, bool cycle)
 {
 	SDL_GPUCommandBuffer *command_buffer = (SDL_GPUCommandBuffer *)copy_pass;
-	VkBufferCopy region = { source->offset, destination->offset, destination->size };
+	VkBufferCopy region = { 0, destination->offset, destination->size };
+	VkBuffer buffer;
 
-	vkCmdCopyBuffer(command_buffer->commands, transfer_used(command_buffer, source->transfer_buffer)->buffer, destination->buffer->buffer, 1, &region);
+	if (!upload_place(command_buffer, source->transfer_buffer, source->offset, destination->size, &buffer, &region.srcOffset))
+	{
+		return;
+	}
+	// (after whatever wrote this buffer before: a compute pass, a copy)
+	wait_for_buffers(command_buffer);
+	vkCmdCopyBuffer(command_buffer->commands, buffer, destination->buffer->buffer, 1, &region);
+	command_buffer->buffers_written = true;
 }
 
 void backend_download_from_texture(SDL_GPUCopyPass *copy_pass, const SDL_GPUTextureRegion *source, const SDL_GPUTextureTransferInfo *destination)
@@ -3221,8 +3282,8 @@ void backend_download_from_texture(SDL_GPUCopyPass *copy_pass, const SDL_GPUText
 	region.imageExtent.height = source->h;
 	region.imageExtent.depth = texture->type == SDL_GPU_TEXTURETYPE_3D ? SDL_max(source->d, 1u) : 1;
 	texture_move(command_buffer, texture, source->mip_level, 1, source->layer, 1, texture->resting, VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL);
-	vkCmdCopyImageToBuffer(command_buffer->commands, texture->image, VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL,
-		transfer_used(command_buffer, destination->transfer_buffer)->buffer, 1, &region);
+	vkCmdCopyImageToBuffer(command_buffer->commands, texture->image, VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL, destination->transfer_buffer->buffer, 1,
+		&region);
 	texture_move(command_buffer, texture, source->mip_level, 1, source->layer, 1, VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL, texture->resting);
 }
 
@@ -3231,7 +3292,8 @@ void backend_download_from_buffer(SDL_GPUCopyPass *copy_pass, const SDL_GPUBuffe
 	SDL_GPUCommandBuffer *command_buffer = (SDL_GPUCommandBuffer *)copy_pass;
 	VkBufferCopy region = { source->offset, destination->offset, source->size };
 
-	vkCmdCopyBuffer(command_buffer->commands, source->buffer->buffer, transfer_used(command_buffer, destination->transfer_buffer)->buffer, 1, &region);
+	wait_for_buffers(command_buffer);
+	vkCmdCopyBuffer(command_buffer->commands, source->buffer->buffer, destination->transfer_buffer->buffer, 1, &region);
 }
 
 void backend_copy_texture_to_texture(SDL_GPUCopyPass *copy_pass, const SDL_GPUTextureLocation *source, const SDL_GPUTextureLocation *destination, Uint32 w,
@@ -3270,7 +3332,9 @@ void backend_copy_buffer_to_buffer(SDL_GPUCopyPass *copy_pass, const SDL_GPUBuff
 	SDL_GPUCommandBuffer *command_buffer = (SDL_GPUCommandBuffer *)copy_pass;
 	VkBufferCopy region = { source->offset, destination->offset, size };
 
+	wait_for_buffers(command_buffer);
 	vkCmdCopyBuffer(command_buffer->commands, source->buffer->buffer, destination->buffer->buffer, 1, &region);
+	command_buffer->buffers_written = true;
 }
 
 // A part of a level of a layer scaled into another texture's
@@ -3294,7 +3358,6 @@ static void blit(SDL_GPUCommandBuffer *command_buffer, SDL_GPUTexture *from, uin
 
 void backend_generate_mipmaps_for_texture(SDL_GPUCommandBuffer *command_buffer, SDL_GPUTexture *texture)
 {
-	memory_barrier(command_buffer);
 	for (uint32_t layer = 0; layer < texture->layers; layer++)
 	{
 		for (uint32_t level = 1; level < texture->levels; level++)
@@ -3307,7 +3370,6 @@ void backend_generate_mipmaps_for_texture(SDL_GPUCommandBuffer *command_buffer, 
 			blit(command_buffer, texture, level - 1, layer, from_corners, texture, level, layer, to_corners, VK_FILTER_LINEAR);
 		}
 	}
-	memory_barrier(command_buffer);
 }
 
 void backend_blit_texture(SDL_GPUCommandBuffer *command_buffer, const SDL_GPUBlitInfo *info)
@@ -3317,11 +3379,9 @@ void backend_blit_texture(SDL_GPUCommandBuffer *command_buffer, const SDL_GPUBli
 	int32_t to_corners[6] = { (int32_t)info->destination.x, (int32_t)info->destination.y, 0, (int32_t)(info->destination.x + info->destination.w),
 		(int32_t)(info->destination.y + info->destination.h), 1 };
 
-	memory_barrier(command_buffer);
 	blit(command_buffer, info->source.texture, info->source.mip_level, info->source.layer_or_depth_plane, from_corners, info->destination.texture,
 		info->destination.mip_level, info->destination.layer_or_depth_plane, to_corners,
 		info->filter == SDL_GPU_FILTER_LINEAR ? VK_FILTER_LINEAR : VK_FILTER_NEAREST);
-	memory_barrier(command_buffer);
 }
 
 // The end
@@ -3354,6 +3414,15 @@ void backend_destroy_device(SDL_GPUDevice *device)
 			{
 				vkDestroyCommandPool(device->device, command_buffer->pool, NULL);
 			}
+		}
+		while (device->free_upload_chunks != NULL)
+		{
+			upload_chunk_t *chunk = device->free_upload_chunks;
+
+			device->free_upload_chunks = chunk->next;
+			vkDestroyBuffer(device->device, chunk->buffer, NULL);
+			memory_free(&chunk->allocation);
+			SDL_free(chunk);
 		}
 		while (device->free_chunks != NULL)
 		{

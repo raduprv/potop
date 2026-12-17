@@ -442,9 +442,19 @@ is where things can look different.
   validation layer's words; a plain `make` goes back to SDL_GPU). The
   tools and the side projects still call SDL_GPU themselves and are not
   for this build.
-- Known to be plain, to do once the game runs right on it: a barrier
-  over everything at every pass's start and end (right, and more waiting
-  than needed); groups still bound slot by slot through the plain way
+- 17 Dec 2026: **the game runs on it on Radu's RTX 4060 Ti**, at the
+  first try, at SDL_GPU's speed or a little under; the validation layer's
+  one word was a texture the engine never released (the layer now names
+  and releases leftovers at exit).
+- Then: uploads' transfer buffers are plain memory, their bytes copied
+  into the command buffer's own upload memory when a copy is recorded
+  (cycling made a whole new 4 or 64 MB buffer at every flush of a command
+  buffer still being recorded: the console's regrow went from seconds to
+  twenty); a wait for the buffers written only when one was, and none
+  between render passes. The five tests pass under the validation layer
+  with its synchronization checks on, with nothing said.
+- Known to be plain, to do with numbers from Radu's machine: groups still
+  bound slot by slot through the plain way
   (a group should be a set written once); a set written at every change
   with no reuse; `gpu_timer.h`'s timestamps; no thread may call the
   layer but the one that made the device (as `gpu.c` itself).

@@ -14,7 +14,9 @@ glslang=${GLSLANG:-glslangValidator}
 : "${VK_ICD_FILENAMES:=/usr/share/vulkan/icd.d/lvp_icd.json}"
 export VK_ICD_FILENAMES
 # GPU_BACKEND=vulkan: on the engine's own backend (engine/gpu_vulkan.c);
-# POTOP_GPU_DEBUG=1 beside it: under Vulkan's validation layer
+# POTOP_GPU_DEBUG=1 beside it: under Vulkan's validation layer (and with
+# VK_LAYER_ENABLES=VK_VALIDATION_FEATURE_ENABLE_SYNCHRONIZATION_VALIDATION_EXT
+# its check of every wait between a write and what reads it)
 backend_flags=""
 backend_libraries=""
 if [ "$GPU_BACKEND" = "vulkan" ]
