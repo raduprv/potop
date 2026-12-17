@@ -110,7 +110,7 @@ void gpu_timer_reset_recent(gpu_timer_t *timer)
 const char *gpu_timer_pass_name(gpu_pass_t pass)
 {
 	static const char *names[GPU_PASS_COUNT] = { "shadow", "near shadow", "terrain", "objects", "sky", "water", "upscale", "cull: tests",
-		"cull: order", "cull: mirror", "depth pyramid" };
+		"cull: order", "cull: mirror", "depth pyramid", "ambient occl." };
 
 	return (pass >= 0 && pass < GPU_PASS_COUNT) ? names[pass] : "?";
 }

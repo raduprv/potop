@@ -31,6 +31,7 @@ typedef enum
 	GPU_PASS_CULL_ORDER,           // ...then put in their draws' order: the offsets, the scatter, the arguments' copy
 	GPU_PASS_CULL_MIRROR,          // the water mirror's objects, all of the above
 	GPU_PASS_HIZ,                  // the depth pyramid (inside the water's part of the frame: counted there too)
+	GPU_PASS_AMBIENT,              // the ambient occlusion (inside the water's part too: it is drawn there, water or none)
 	GPU_PASS_COUNT
 } gpu_pass_t;
 
