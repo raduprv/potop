@@ -202,7 +202,7 @@ static bool upload_skin(wreck_looks_t *looks, wreck_looks_skin_t *gpu_skin, cons
 			const objects_t *objects = looks->objects;
 			int model_index = gpu_skin->plant_type < objects->types.type_count ? objects->types.types[gpu_skin->plant_type].model : -1;
 
-			if (model_index < 0 || model_index >= objects->model_count || objects->models[model_index].plant_buffer == NULL)
+			if (model_index < 0 || model_index >= objects->model_count || !objects->models[model_index].plant)
 			{
 				gpu_skin->plant_type = -1;
 			}

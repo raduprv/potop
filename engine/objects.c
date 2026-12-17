@@ -969,7 +969,7 @@ static bool wants_impostor(const objects_t *objects, int model)
 {
 	// The plants only if asked (objects.plant_impostors): theirs are still,
 	// in no season, where their levels of detail sway and turn
-	if (!objects->plant_impostors && model >= 0 && model < objects->model_count && objects->models[model].plant_buffer != NULL)
+	if (!objects->plant_impostors && model >= 0 && model < objects->model_count && objects->models[model].plant)
 	{
 		return false;
 	}
@@ -3895,22 +3895,22 @@ static bool has_impostor(const objects_t *objects, int model)
 // its own wind and season)
 static bool model_pooled(const object_model_t *model)
 {
-	return model->vertex_buffer != NULL && model->index_buffer != NULL && model->index_size == SDL_GPU_INDEXELEMENTSIZE_32BIT
-		&& model->plant_buffer == NULL && model->vertex_total > 0 && model->index_total > 0;
+	return model->geometry && model->index_size == SDL_GPU_INDEXELEMENTSIZE_32BIT
+		&& !model->plant && model->vertex_total > 0 && model->index_total > 0;
 }
 
 // Whether a plant's model goes in the plants' shared buffers (objects.h)
 static bool model_plant_pooled(const object_model_t *model)
 {
-	return model->vertex_buffer != NULL && model->index_buffer != NULL && model->index_size == SDL_GPU_INDEXELEMENTSIZE_32BIT
-		&& model->plant_buffer != NULL && model->tangent_buffer != NULL && model->vertex_total > 0 && model->index_total > 0;
+	return model->geometry && model->index_size == SDL_GPU_INDEXELEMENTSIZE_32BIT
+		&& model->plant && model->tangents && model->vertex_total > 0 && model->index_total > 0;
 }
 
 // Whether a pooled model is a building's (its tangents and weathering in
 // the shared buffers too, for the camera)
 static bool model_pooled_building(const object_model_t *model)
 {
-	return model_pooled(model) && model->tangent_buffer != NULL && model->weathering_buffer != NULL;
+	return model_pooled(model) && model->tangents && model->weathering;
 }
 
 // Whether a draw of the table can go in the shadows' one call: an opaque
@@ -6438,7 +6438,7 @@ typedef enum
 // A material the buildings' pipeline draws (for the camera)
 static bool building_material(const objects_t *objects, const object_model_t *model, const object_material_t *material)
 {
-	return objects->building_pipeline != NULL && material->aged && model->weathering_buffer != NULL && !material->alpha_tested;
+	return objects->building_pipeline != NULL && material->aged && model->weathering && !material->alpha_tested;
 }
 
 // A material the props' pipeline draws (for the camera)
@@ -6454,7 +6454,7 @@ static bool prop_material(const objects_t *objects, const object_model_t *model,
 // weathering buffer)
 static bool building_detail(draw_kind_t kind, const object_model_t *model)
 {
-	return kind == DRAW_CUT_OUT_ONE_SIDED || (kind == DRAW_OTHERS && model->weathering_buffer != NULL);
+	return kind == DRAW_CUT_OUT_ONE_SIDED || (kind == DRAW_OTHERS && model->weathering);
 }
 
 // The wind's block (object.vert, plant.vert's first four): the model's
@@ -6521,7 +6521,7 @@ static draw_kind_t camera_draw_kind(const objects_t *objects, const object_model
 	{
 		return DRAW_BUILDINGS;
 	}
-	if (material->alpha_tested && !material->double_sided && model->weathering_buffer != NULL && objects->alpha_culled_pipeline != NULL)
+	if (material->alpha_tested && !material->double_sided && model->weathering && objects->alpha_culled_pipeline != NULL)
 	{
 		return DRAW_CUT_OUT_ONE_SIDED;
 	}
@@ -6823,7 +6823,7 @@ static void classify_draws(objects_t *objects)
 	{
 		const object_model_t *model = &objects->models[objects->draw_models[d]];
 		const object_material_t *material;
-		bool plants = model->plant_buffer != NULL;
+		bool plants = model->plant;
 
 		objects->draw_classes[d] = DRAW_CLASS_NONE;
 		if (objects->draw_materials[d] < 0 || !model_on_map(objects, objects->draw_models[d]))
@@ -7062,7 +7062,7 @@ static void refresh_draw_records(objects_t *objects)
 		{
 			const object_model_t *model = &objects->models[objects->draw_models[d]];
 			const object_material_t *material = &model->materials[objects->draw_materials[d]];
-			draw_kind_t kind = model->plant_buffer != NULL ? DRAW_PLANTS : camera_draw_kind(objects, model, material);
+			draw_kind_t kind = model->plant ? DRAW_PLANTS : camera_draw_kind(objects, model, material);
 
 			slots = material_slots(objects, objects->draw_models[d], objects->draw_materials[d],
 				kind == DRAW_BUILDINGS || building_detail(kind, model) ? sharp : gpu.linear_repeat);
@@ -7222,7 +7222,7 @@ static void assign_draw_classes(objects_t *objects, uint32_t *draws)
 		{
 			const object_model_t *model = &objects->models[objects->draw_models[d]];
 			const object_material_t *material = &model->materials[objects->draw_materials[d]];
-			bool plants = model->plant_buffer != NULL;
+			bool plants = model->plant;
 
 			if ((draws[4 * d + 3] & DRAW_POOLED_CAMERA) != 0u)
 			{
@@ -7490,7 +7490,7 @@ static int draw_models(const objects_t *objects, gpu_render_pass_t *pass, bool a
 			continue;
 		}
 		material = &model->materials[objects->draw_materials[d]];
-		if (material->alpha_tested != alpha_pass || material->texture == NULL || (model->plant_buffer != NULL) != plants)
+		if (material->alpha_tested != alpha_pass || material->texture == NULL || model->plant != plants)
 		{
 			continue;
 		}
@@ -7797,7 +7797,7 @@ static int draw_moss_shells(const objects_t *objects, gpu_render_pass_t *pass, c
 		}
 		model = &objects->models[objects->draw_models[d]];
 		material = &model->materials[objects->draw_materials[d]];
-		if (material->alpha_tested || material->texture == NULL || model->plant_buffer != NULL || !material->weathered
+		if (material->alpha_tested || material->texture == NULL || model->plant || !material->weathered
 			|| !prop_material(objects, model, material))
 		{
 			continue;
@@ -7852,7 +7852,7 @@ static const object_material_t *plant_material(const objects_t *objects, int typ
 		return NULL;
 	}
 	model_index = objects->types.types[type].model;
-	if (model_index < 0 || model_index >= objects->model_count || objects->models[model_index].plant_buffer == NULL)
+	if (model_index < 0 || model_index >= objects->model_count || !objects->models[model_index].plant)
 	{
 		return NULL;
 	}

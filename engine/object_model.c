@@ -2810,6 +2810,16 @@ static void set_ray_materials(object_model_t *model, object_texture_cache_t *cac
 	}
 }
 
+// What the model was made with (object_model.h), by the buffers it has
+// just been given
+static void note_buffers(object_model_t *model)
+{
+	model->geometry = model->vertex_buffer != NULL && model->index_buffer != NULL;
+	model->tangents = model->tangent_buffer != NULL;
+	model->plant = model->plant_buffer != NULL;
+	model->weathering = model->weathering_buffer != NULL;
+}
+
 bool object_model_load(object_model_t *model, const char *relative_path, object_texture_cache_t *cache)
 {
 	bool loaded;
@@ -2822,6 +2832,7 @@ bool object_model_load(object_model_t *model, const char *relative_path, object_
 	if (loaded)
 	{
 		set_ray_materials(model, cache);
+		note_buffers(model);
 	}
 	return loaded;
 }
@@ -2955,6 +2966,7 @@ bool object_model_make(object_model_t *model, const char *name, const float *ver
 		model->bounds_maximum = vec3_make(SDL_max(model->bounds_maximum.x, at[0]), SDL_max(model->bounds_maximum.y, at[1]), SDL_max(model->bounds_maximum.z, at[2]));
 		model->horizontal_radius = SDL_max(model->horizontal_radius, SDL_sqrtf(at[0] * at[0] + at[2] * at[2]));
 	}
+	note_buffers(model);
 	return true;
 }
 

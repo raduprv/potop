@@ -127,6 +127,14 @@ typedef struct
 	float dirt_meters;
 	gpu_buffer_t *index_buffer;
 	SDL_GPUIndexElementSize index_size; // 16 or 32 bit
+	// What it was made with, told apart from the buffers themselves: who
+	// holds a model's geometry elsewhere (the objects' shared buffers,
+	// objects.c) may let its own buffers go, and it is still a plant, a
+	// building's. Set when it is loaded or made
+	bool geometry;                 // vertices and indices
+	bool tangents;
+	bool plant;                    // a plant's data a vertex (plant_buffer)
+	bool weathering;               // a building's weathering a vertex (weathering_buffer)
 	// How many vertices and indices its buffers hold (the objects' shared
 	// buffers copy them, objects.c)
 	uint32_t vertex_total;

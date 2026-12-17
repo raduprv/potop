@@ -39,7 +39,7 @@ static picture_layout_t layout_for(const object_model_t *model, float month)
 {
 	picture_layout_t layout;
 
-	layout.plant = model->plant_buffer != NULL;
+	layout.plant = model->plant;
 	layout.thumbnail = false;
 	// (the seasons taken out: a plant's pictures are of no month, one set)
 	layout.month_index = layout.plant ? 0 : -1;
@@ -299,7 +299,7 @@ bool impostor_worth_one(const object_model_t *model)
 		// (the impostors' bake knows texture coordinates only: a building's
 		// triplanar stone has them too, near enough from afar; a prop's
 		// rocks have none)
-		if (model->materials[k].triplanar && model->weathering_buffer == NULL)
+		if (model->materials[k].triplanar && !model->weathering)
 		{
 			return false;
 		}
