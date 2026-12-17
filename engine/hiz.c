@@ -22,8 +22,8 @@ bool hiz_create(hiz_t *hiz)
 	// No samplers; level 0 as a storage image, the pyramid buffer read and written
 	gpu_compute_layout_t layout = { 0, 0, 1, 1, 64, 1, 0 };
 	gpu_pipeline_info_t info;
-	SDL_GPUShader *vertex;
-	SDL_GPUShader *fragment;
+	gpu_shader_t *vertex;
+	gpu_shader_t *fragment;
 
 	SDL_zerop(hiz);
 	if (gpu.device == NULL)
@@ -45,11 +45,11 @@ bool hiz_create(hiz_t *hiz)
 	}
 	if (vertex != NULL)
 	{
-		SDL_ReleaseGPUShader(gpu.device, vertex);
+		gpu_release_shader(vertex);
 	}
 	if (fragment != NULL)
 	{
-		SDL_ReleaseGPUShader(gpu.device, fragment);
+		gpu_release_shader(fragment);
 	}
 	// A small buffer from the start: the culling always has one to bind
 	hiz->buffer_capacity = 256;
@@ -68,7 +68,7 @@ void hiz_destroy(hiz_t *hiz)
 		{
 			if (hiz->read_slots[slot].transfer != NULL)
 			{
-				SDL_ReleaseGPUTransferBuffer(gpu.device, hiz->read_slots[slot].transfer);
+				gpu_readback_release(hiz->read_slots[slot].transfer);
 			}
 		}
 		release_levels(hiz);
@@ -78,11 +78,11 @@ void hiz_destroy(hiz_t *hiz)
 		}
 		if (hiz->build_pipeline != NULL)
 		{
-			SDL_ReleaseGPUComputePipeline(gpu.device, hiz->build_pipeline);
+			gpu_release_compute_pipeline(hiz->build_pipeline);
 		}
 		if (hiz->first_pipeline != NULL)
 		{
-			SDL_ReleaseGPUGraphicsPipeline(gpu.device, hiz->first_pipeline);
+			gpu_release_pipeline(hiz->first_pipeline);
 		}
 	}
 	SDL_zerop(hiz);
@@ -114,7 +114,7 @@ static bool resize(hiz_t *hiz, uint32_t width, uint32_t height)
 	}
 	if (bytes > hiz->buffer_capacity)
 	{
-		SDL_GPUBuffer *buffer = gpu_create_buffer(SDL_GPU_BUFFERUSAGE_COMPUTE_STORAGE_READ | SDL_GPU_BUFFERUSAGE_COMPUTE_STORAGE_WRITE
+		gpu_buffer_t *buffer = gpu_create_buffer(SDL_GPU_BUFFERUSAGE_COMPUTE_STORAGE_READ | SDL_GPU_BUFFERUSAGE_COMPUTE_STORAGE_WRITE
 			| SDL_GPU_BUFFERUSAGE_GRAPHICS_STORAGE_READ, bytes);
 
 		if (buffer == NULL)
@@ -145,7 +145,7 @@ static void send_for_read(hiz_t *hiz, const float view_projection[16])
 	int32_t table[HIZ_MAX_LEVELS][4];
 	uint32_t level = 0;
 	uint32_t bytes;
-	SDL_GPUCopyPass *copy;
+	gpu_copy_pass_t *copy;
 	SDL_GPUBufferRegion source;
 	SDL_GPUTransferBufferLocation destination;
 
@@ -166,20 +166,19 @@ static void send_for_read(hiz_t *hiz, const float view_projection[16])
 
 		if (slot->transfer != NULL)
 		{
-			SDL_ReleaseGPUTransferBuffer(gpu.device, slot->transfer);
+			gpu_readback_release(slot->transfer);
 		}
 		SDL_zero(info);
 		info.usage = SDL_GPU_TRANSFERBUFFERUSAGE_DOWNLOAD;
 		info.size = bytes;
-		slot->transfer = SDL_CreateGPUTransferBuffer(gpu.device, &info);
-		frame_profile_count(FRAME_GPU_TRANSFERS_MADE, 1);
+		slot->transfer = gpu_readback_create(info.size);
 		slot->capacity = slot->transfer != NULL ? bytes : 0;
 		if (slot->transfer == NULL)
 		{
 			return;
 		}
 	}
-	copy = SDL_BeginGPUCopyPass(gpu.command_buffer);
+	copy = (gpu.command_buffer != NULL ? gpu_copy_begin() : NULL);
 	if (copy == NULL)
 	{
 		return;
@@ -190,8 +189,8 @@ static void send_for_read(hiz_t *hiz, const float view_projection[16])
 	source.size = bytes;
 	SDL_zero(destination);
 	destination.transfer_buffer = slot->transfer;
-	SDL_DownloadFromGPUBuffer(copy, &source, &destination);
-	SDL_EndGPUCopyPass(copy);
+	gpu_copy_read_buffer(copy, &source, &destination);
+	gpu_copy_end(copy);
 	slot->sent = true;
 	slot->frame = hiz->read_frame;
 	slot->level = level;
@@ -240,13 +239,13 @@ void hiz_read_update(hiz_t *hiz)
 		hiz->read_depths = depths;
 		hiz->read_capacity = texels;
 	}
-	mapped = SDL_MapGPUTransferBuffer(gpu.device, slot->transfer, false);
+	mapped = gpu_readback_map(slot->transfer);
 	if (mapped == NULL)
 	{
 		return;
 	}
 	SDL_memcpy(hiz->read_depths, mapped, sizeof(float) * texels);
-	SDL_UnmapGPUTransferBuffer(gpu.device, slot->transfer);
+	gpu_readback_unmap(slot->transfer);
 	hiz->read_level = slot->level;
 	hiz->read_width = slot->width;
 	hiz->read_height = slot->height;
@@ -330,7 +329,7 @@ bool hiz_read_hidden(const hiz_t *hiz, vec3_t minimum, vec3_t maximum)
 	return nearest > farthest;
 }
 
-void hiz_build(hiz_t *hiz, SDL_GPUTexture *depth_texture, uint32_t width, uint32_t height, const float view_projection[16])
+void hiz_build(hiz_t *hiz, gpu_texture_t *depth_texture, uint32_t width, uint32_t height, const float view_projection[16])
 {
 	uint32_t base_width = SDL_max((width + 1) / 2, 1u);
 	uint32_t base_height = SDL_max((height + 1) / 2, 1u);
@@ -348,24 +347,24 @@ void hiz_build(hiz_t *hiz, SDL_GPUTexture *depth_texture, uint32_t width, uint32
 	// shader: it samples the depth safely)
 	{
 		SDL_GPUColorTargetInfo target;
-		SDL_GPURenderPass *pass;
-		SDL_GPUTextureSamplerBinding sampler = { depth_texture, gpu.nearest_clamp };
+		gpu_render_pass_t *pass;
+		gpu_sampled_texture_t sampler = { depth_texture, gpu.nearest_clamp };
 		int32_t uniforms[4] = { (int32_t)width, (int32_t)height, (int32_t)base_width, (int32_t)base_height };
 
 		SDL_zero(target);
 		target.texture = hiz->first_level;
 		target.load_op = SDL_GPU_LOADOP_DONT_CARE;
 		target.store_op = SDL_GPU_STOREOP_STORE;
-		pass = SDL_BeginGPURenderPass(command_buffer, &target, 1, NULL);
+		pass = gpu_pass_begin_described(&target, 1, NULL);
 		if (pass == NULL)
 		{
 			return;
 		}
-		SDL_BindGPUGraphicsPipeline(pass, hiz->first_pipeline);
-		SDL_BindGPUFragmentSamplers(pass, 0, &sampler, 1);
-		SDL_PushGPUFragmentUniformData(command_buffer, 0, uniforms, sizeof(uniforms));
-		SDL_DrawGPUPrimitives(pass, 3, 1, 0, 0);
-		SDL_EndGPURenderPass(pass);
+		gpu_pass_pipeline(pass, hiz->first_pipeline);
+		gpu_pass_textures(pass, GPU_STAGE_FRAGMENT, 0, &sampler, 1);
+		gpu_push_block(GPU_STAGE_FRAGMENT, 0, uniforms, sizeof(uniforms));
+		gpu_draw(pass, 3, 1, 0, 0);
+		gpu_pass_end(pass);
 	}
 	// Level 0 into the buffer (and level 1 from the image), then two levels
 	// at a time from the last one made, a compute pass each (so that each
@@ -382,23 +381,23 @@ void hiz_build(hiz_t *hiz, SDL_GPUTexture *depth_texture, uint32_t width, uint32
 			uint32_t source = from_image ? 0 : level - 1;
 			bool has_second = level + 1 < hiz->level_count;
 			SDL_GPUStorageBufferReadWriteBinding destination;
-			SDL_GPUComputePass *pass;
+			gpu_compute_pass_t *pass;
 			int32_t uniforms[12] = { table[source][1], table[source][2], table[level][1], table[level][2],
 				has_second ? table[level + 1][1] : 0, has_second ? table[level + 1][2] : 0, from_image ? 0 : 1, 0,
 				table[source][0], table[level][0], has_second ? table[level + 1][0] : 0, 0 };
 
 			SDL_zero(destination);
 			destination.buffer = hiz->buffer;
-			pass = SDL_BeginGPUComputePass(command_buffer, NULL, 0, &destination, 1);
+			pass = gpu_compute_begin_described(NULL, 0, &destination, 1);
 			if (pass == NULL)
 			{
 				return;
 			}
-			SDL_BindGPUComputePipeline(pass, hiz->build_pipeline);
-			SDL_BindGPUComputeStorageTextures(pass, 0, &hiz->first_level, 1);
-			SDL_PushGPUComputeUniformData(command_buffer, 0, uniforms, sizeof(uniforms));
-			SDL_DispatchGPUCompute(pass, ((uint32_t)table[level][1] * (uint32_t)table[level][2] + 63) / 64, 1, 1);
-			SDL_EndGPUComputePass(pass);
+			gpu_compute_pipeline(pass, hiz->build_pipeline);
+			gpu_compute_read_textures(pass, 0, &hiz->first_level, 1);
+			gpu_compute_push_block(0, uniforms, sizeof(uniforms));
+			gpu_compute_dispatch(pass, ((uint32_t)table[level][1] * (uint32_t)table[level][2] + 63) / 64, 1, 1);
+			gpu_compute_end(pass);
 			level += has_second ? 2 : 1;
 		}
 	}
@@ -424,7 +423,7 @@ void hiz_level_table(const hiz_t *hiz, int32_t table[HIZ_MAX_LEVELS][4])
 	}
 }
 
-SDL_GPUBuffer *hiz_buffer(const hiz_t *hiz)
+gpu_buffer_t *hiz_buffer(const hiz_t *hiz)
 {
 	return hiz->buffer;
 }
