@@ -8,6 +8,8 @@
 
 gpu_t gpu;
 
+static void vram_release_left(void);
+
 // The staging area and transfer buffer start this big and grow when a
 // frame (or the first upload of a big map) asks for more
 #define STAGING_START_BYTES (4u * 1024u * 1024u)
@@ -318,6 +320,7 @@ void gpu_destroy(void)
 	SDL_free(gpu.staging);
 	SDL_free(gpu.pending);
 	SDL_free(gpu.mipmap_requests);
+	vram_release_left();
 	if (gpu.window != NULL)
 	{
 		backend_release_window_from_device(gpu.device, gpu.window);
@@ -1322,6 +1325,51 @@ static void forget_uploads(const SDL_GPUTexture *texture, const SDL_GPUBuffer *b
 			}
 		}
 		gpu.mipmap_count = kept;
+	}
+}
+
+// What nobody released by the time the device goes: said (each is a leak of
+// whoever made it) and released here, so that the device is left with
+// nothing of its own. SDL_GPU lets go of them by itself; Vulkan asks
+static void vram_release_left(void)
+{
+	int left = 0;
+
+	for (int i = 0; i < vram_capacity; i++)
+	{
+		vram_entry_t *entry = &vram_entries[i];
+
+		if (entry->resource == NULL || entry->resource == VRAM_GONE)
+		{
+			continue;
+		}
+		if (left < 16)
+		{
+			if (entry->buffer)
+			{
+				SDL_LogWarn(SDL_LOG_CATEGORY_RENDER, "GPU: a buffer never released: %s, %llu bytes", entry->name[0] != '\0' ? entry->name : "(no name)",
+					(unsigned long long)entry->bytes);
+			}
+			else
+			{
+				SDL_LogWarn(SDL_LOG_CATEGORY_RENDER, "GPU: a texture never released: %s, %u x %u, %u layers, format %d, usage 0x%x",
+					entry->name[0] != '\0' ? entry->name : "(no name)", entry->width, entry->height, entry->layers, (int)entry->format, entry->usage);
+			}
+		}
+		left++;
+		if (entry->buffer)
+		{
+			backend_release_buffer(gpu.device, entry->resource);
+		}
+		else
+		{
+			backend_release_texture(gpu.device, entry->resource);
+		}
+		entry->resource = VRAM_GONE;
+	}
+	if (left > 16)
+	{
+		SDL_LogWarn(SDL_LOG_CATEGORY_RENDER, "GPU: ... and %d more never released", left - 16);
 	}
 }
 
