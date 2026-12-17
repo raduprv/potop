@@ -39,14 +39,15 @@
 
 #include "scene_uniforms.h"
 #include "settings.h"
+#include "gpu.h"
 
 typedef struct
 {
-	SDL_GPUGraphicsPipeline *occlusion_pipeline;   // step 1, into occlusion_texture
-	SDL_GPUGraphicsPipeline *temporal_pipeline;    // step 1b, into history_textures[history_written]
-	SDL_GPUGraphicsPipeline *apply_pipeline;       // step 2, over the scene's color
-	SDL_GPUTexture *occlusion_texture;             // half size, R16G16 float: the occlusion (1 open), the distance from the eye (m; below 0: the sky)
-	SDL_GPUTexture *history_textures[2];           // the same, averaged over the frames: written in turn, the other read
+	gpu_pipeline_t *occlusion_pipeline;   // step 1, into occlusion_texture
+	gpu_pipeline_t *temporal_pipeline;    // step 1b, into history_textures[history_written]
+	gpu_pipeline_t *apply_pipeline;       // step 2, over the scene's color
+	gpu_texture_t *occlusion_texture;             // half size, R16G16 float: the occlusion (1 open), the distance from the eye (m; below 0: the sky)
+	gpu_texture_t *history_textures[2];           // the same, averaged over the frames: written in turn, the other read
 	int history_written;                           // the one written last
 	bool history_valid;                            // the other one holds last frame's
 	float previous_view_projection[16];            // last frame's scene view_projection_relative and eye
@@ -65,8 +66,8 @@ void ambient_occlusion_destroy(ambient_occlusion_t *occlusion);
 // sun_through_clouds: how much of the sun the clouds leave round the eye
 // (0..1; 1 without them): the sun's share of the light there, which the
 // contact shadows take from, is that much
-void ambient_occlusion_draw(ambient_occlusion_t *occlusion, SDL_GPUTexture *color_texture, SDL_GPUTexture *depth_texture, uint32_t width,
-	uint32_t height, const scene_uniforms_t *scene, const render_settings_t *settings, SDL_GPUTexture *far_shadow, SDL_GPUTexture *near_shadow,
+void ambient_occlusion_draw(ambient_occlusion_t *occlusion, gpu_texture_t *color_texture, gpu_texture_t *depth_texture, uint32_t width,
+	uint32_t height, const scene_uniforms_t *scene, const render_settings_t *settings, gpu_texture_t *far_shadow, gpu_texture_t *near_shadow,
 	float sun_through_clouds);
 
 #endif

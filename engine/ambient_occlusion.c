@@ -28,11 +28,11 @@ typedef struct
 // The eye moved more than this in a frame (a jump): no history
 #define OCCLUSION_HISTORY_JUMP_METERS 4.0f
 
-static SDL_GPUGraphicsPipeline *make_pass(const char *fragment_name, uint32_t samplers, SDL_GPUTextureFormat format, gpu_blend_t blend,
+static gpu_pipeline_t *make_pass(const char *fragment_name, uint32_t samplers, SDL_GPUTextureFormat format, gpu_blend_t blend,
 	const char *name)
 {
 	gpu_pipeline_info_t info;
-	SDL_GPUGraphicsPipeline *pipeline = NULL;
+	gpu_pipeline_t *pipeline = NULL;
 
 	SDL_zero(info);
 	// (the clouds' full screen triangle)
@@ -48,11 +48,11 @@ static SDL_GPUGraphicsPipeline *make_pass(const char *fragment_name, uint32_t sa
 	}
 	if (info.vertex_shader != NULL)
 	{
-		SDL_ReleaseGPUShader(gpu.device, info.vertex_shader);
+		gpu_release_shader(info.vertex_shader);
 	}
 	if (info.fragment_shader != NULL)
 	{
-		SDL_ReleaseGPUShader(gpu.device, info.fragment_shader);
+		gpu_release_shader(info.fragment_shader);
 	}
 	return pipeline;
 }
@@ -75,15 +75,15 @@ void ambient_occlusion_destroy(ambient_occlusion_t *occlusion)
 {
 	if (occlusion->occlusion_pipeline != NULL)
 	{
-		SDL_ReleaseGPUGraphicsPipeline(gpu.device, occlusion->occlusion_pipeline);
+		gpu_release_pipeline(occlusion->occlusion_pipeline);
 	}
 	if (occlusion->apply_pipeline != NULL)
 	{
-		SDL_ReleaseGPUGraphicsPipeline(gpu.device, occlusion->apply_pipeline);
+		gpu_release_pipeline(occlusion->apply_pipeline);
 	}
 	if (occlusion->temporal_pipeline != NULL)
 	{
-		SDL_ReleaseGPUGraphicsPipeline(gpu.device, occlusion->temporal_pipeline);
+		gpu_release_pipeline(occlusion->temporal_pipeline);
 	}
 	if (occlusion->occlusion_texture != NULL)
 	{
@@ -105,7 +105,7 @@ static bool ensure_target(ambient_occlusion_t *occlusion, uint32_t width, uint32
 {
 	uint32_t half_width = SDL_max((width + 1) / 2, 1u);
 	uint32_t half_height = SDL_max((height + 1) / 2, 1u);
-	SDL_GPUTexture **textures[3] = { &occlusion->occlusion_texture, &occlusion->history_textures[0], &occlusion->history_textures[1] };
+	gpu_texture_t **textures[3] = { &occlusion->occlusion_texture, &occlusion->history_textures[0], &occlusion->history_textures[1] };
 	bool made = true;
 
 	if (occlusion->history_textures[1] != NULL && occlusion->width == half_width && occlusion->height == half_height)
@@ -129,35 +129,35 @@ static bool ensure_target(ambient_occlusion_t *occlusion, uint32_t width, uint32
 }
 
 // A half size pass into a target, with the scene's block and one of its own
-static bool half_pass(ambient_occlusion_t *occlusion, SDL_GPUTexture *target, SDL_GPUGraphicsPipeline *pipeline,
-	const scene_uniforms_t *scene, const void *uniforms, uint32_t uniforms_size, const SDL_GPUTextureSamplerBinding *textures, uint32_t texture_count)
+static bool half_pass(ambient_occlusion_t *occlusion, gpu_texture_t *target, gpu_pipeline_t *pipeline,
+	const scene_uniforms_t *scene, const void *uniforms, uint32_t uniforms_size, const gpu_sampled_texture_t *textures, uint32_t texture_count)
 {
 	SDL_GPUViewport viewport = { 0.0f, 0.0f, (float)occlusion->width, (float)occlusion->height, 0.0f, 1.0f };
 	SDL_GPUColorTargetInfo color;
-	SDL_GPURenderPass *pass;
+	gpu_render_pass_t *pass;
 
 	SDL_zero(color);
 	color.texture = target;
 	color.load_op = SDL_GPU_LOADOP_DONT_CARE;
 	color.store_op = SDL_GPU_STOREOP_STORE;
-	pass = SDL_BeginGPURenderPass(gpu.command_buffer, &color, 1, NULL);
+	pass = (gpu.command_buffer != NULL ? gpu_pass_begin_described(&color, 1, NULL) : NULL);
 	if (pass == NULL)
 	{
 		return false;
 	}
-	SDL_SetGPUViewport(pass, &viewport);
-	SDL_BindGPUGraphicsPipeline(pass, pipeline);
-	SDL_PushGPUVertexUniformData(gpu.command_buffer, 0, scene, sizeof(*scene));
-	SDL_PushGPUFragmentUniformData(gpu.command_buffer, 0, scene, sizeof(*scene));
-	SDL_PushGPUFragmentUniformData(gpu.command_buffer, 1, uniforms, uniforms_size);
-	SDL_BindGPUFragmentSamplers(pass, 0, textures, texture_count);
-	SDL_DrawGPUPrimitives(pass, 3, 1, 0, 0);
-	SDL_EndGPURenderPass(pass);
+	gpu_pass_viewport_of(pass, &viewport);
+	gpu_pass_pipeline(pass, pipeline);
+	gpu_push_block(GPU_STAGE_VERTEX, 0, scene, sizeof(*scene));
+	gpu_push_block(GPU_STAGE_FRAGMENT, 0, scene, sizeof(*scene));
+	gpu_push_block(GPU_STAGE_FRAGMENT, 1, uniforms, uniforms_size);
+	gpu_pass_textures(pass, GPU_STAGE_FRAGMENT, 0, textures, texture_count);
+	gpu_draw(pass, 3, 1, 0, 0);
+	gpu_pass_end(pass);
 	return true;
 }
 
-void ambient_occlusion_draw(ambient_occlusion_t *occlusion, SDL_GPUTexture *color_texture, SDL_GPUTexture *depth_texture, uint32_t width,
-	uint32_t height, const scene_uniforms_t *scene, const render_settings_t *settings, SDL_GPUTexture *far_shadow, SDL_GPUTexture *near_shadow,
+void ambient_occlusion_draw(ambient_occlusion_t *occlusion, gpu_texture_t *color_texture, gpu_texture_t *depth_texture, uint32_t width,
+	uint32_t height, const scene_uniforms_t *scene, const render_settings_t *settings, gpu_texture_t *far_shadow, gpu_texture_t *near_shadow,
 	float sun_through_clouds)
 {
 	occlusion_uniforms_t uniforms;
@@ -167,7 +167,7 @@ void ambient_occlusion_draw(ambient_occlusion_t *occlusion, SDL_GPUTexture *colo
 	float eye_moved[3];
 	int written;
 	SDL_GPUColorTargetInfo color;
-	SDL_GPURenderPass *pass;
+	gpu_render_pass_t *pass;
 
 	if (!occlusion->tried)
 	{
@@ -207,7 +207,7 @@ void ambient_occlusion_draw(ambient_occlusion_t *occlusion, SDL_GPUTexture *colo
 
 	// 1. The occlusion at half size
 	{
-		SDL_GPUTextureSamplerBinding textures[1] = { { depth_texture, gpu.nearest_clamp } };
+		gpu_sampled_texture_t textures[1] = { { depth_texture, gpu.nearest_clamp } };
 
 		if (!half_pass(occlusion, occlusion->occlusion_texture, occlusion->occlusion_pipeline, scene, &uniforms,
 			sizeof(uniforms), textures, 1))
@@ -219,7 +219,7 @@ void ambient_occlusion_draw(ambient_occlusion_t *occlusion, SDL_GPUTexture *colo
 	// frame's; without one, this frame's alone goes in)
 	written = 1 - occlusion->history_written;
 	{
-		SDL_GPUTextureSamplerBinding textures[3] =
+		gpu_sampled_texture_t textures[3] =
 		{
 			{ depth_texture, gpu.nearest_clamp },
 			{ occlusion->occlusion_texture, gpu.nearest_clamp },
@@ -250,7 +250,7 @@ void ambient_occlusion_draw(ambient_occlusion_t *occlusion, SDL_GPUTexture *colo
 	// 2. Over the scene's color (without shadow maps the depth stands in
 	// for them, never read: the sun reaches everywhere then)
 	{
-		SDL_GPUTextureSamplerBinding textures[4] =
+		gpu_sampled_texture_t textures[4] =
 		{
 			{ shadows ? far_shadow : depth_texture, gpu.shadow_compare },
 			{ shadows ? near_shadow : depth_texture, gpu.shadow_compare },
@@ -263,18 +263,18 @@ void ambient_occlusion_draw(ambient_occlusion_t *occlusion, SDL_GPUTexture *colo
 		color.texture = color_texture;
 		color.load_op = SDL_GPU_LOADOP_LOAD;
 		color.store_op = SDL_GPU_STOREOP_STORE;
-		pass = SDL_BeginGPURenderPass(gpu.command_buffer, &color, 1, NULL);
+		pass = (gpu.command_buffer != NULL ? gpu_pass_begin_described(&color, 1, NULL) : NULL);
 		if (pass == NULL)
 		{
 			return;
 		}
-		SDL_SetGPUViewport(pass, &viewport);
-		SDL_BindGPUGraphicsPipeline(pass, occlusion->apply_pipeline);
-		SDL_PushGPUVertexUniformData(gpu.command_buffer, 0, scene, sizeof(*scene));
-		SDL_PushGPUFragmentUniformData(gpu.command_buffer, 0, scene, sizeof(*scene));
-		SDL_PushGPUFragmentUniformData(gpu.command_buffer, 1, &uniforms, sizeof(uniforms));
-		SDL_BindGPUFragmentSamplers(pass, 0, textures, 4);
-		SDL_DrawGPUPrimitives(pass, 3, 1, 0, 0);
-		SDL_EndGPURenderPass(pass);
+		gpu_pass_viewport_of(pass, &viewport);
+		gpu_pass_pipeline(pass, occlusion->apply_pipeline);
+		gpu_push_block(GPU_STAGE_VERTEX, 0, scene, sizeof(*scene));
+		gpu_push_block(GPU_STAGE_FRAGMENT, 0, scene, sizeof(*scene));
+		gpu_push_block(GPU_STAGE_FRAGMENT, 1, &uniforms, sizeof(uniforms));
+		gpu_pass_textures(pass, GPU_STAGE_FRAGMENT, 0, textures, 4);
+		gpu_draw(pass, 3, 1, 0, 0);
+		gpu_pass_end(pass);
 	}
 }
