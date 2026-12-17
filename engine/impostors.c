@@ -304,7 +304,7 @@ bool impostor_worth_one(const object_model_t *model)
 			return false;
 		}
 	}
-	if (triangles < IMPOSTOR_MINIMUM_TRIANGLES || model->vertex_buffer == NULL || model->tangent_buffer == NULL)
+	if (triangles < IMPOSTOR_MINIMUM_TRIANGLES || !model->geometry || !model->tangents)
 	{
 		return false;
 	}
@@ -473,8 +473,20 @@ static bool bake(impostor_baker_t *baker, const object_model_t *model, const pic
 		SDL_GPUColorTargetInfo color;
 		SDL_GPUDepthStencilTargetInfo depth;
 		gpu_render_pass_t *pass;
-		gpu_buffer_binding_t vertex_bindings[2] = { { model->vertex_buffer, 0 }, { model->tangent_buffer, 0 } };
-		gpu_buffer_binding_t index_binding = { model->index_buffer, 0 };
+		// (from where the caller says its geometry is, or its own buffers)
+		const impostor_geometry_t *geometry = baker->geometry;
+		gpu_buffer_binding_t vertex_bindings[2] =
+		{
+			{ geometry != NULL ? geometry->vertex_buffer : model->vertex_buffer, geometry != NULL ? geometry->vertex_offset : 0 },
+			{ geometry != NULL ? geometry->tangent_buffer : model->tangent_buffer, geometry != NULL ? geometry->tangent_offset : 0 },
+		};
+		gpu_buffer_binding_t index_binding = { geometry != NULL ? geometry->index_buffer : model->index_buffer,
+			geometry != NULL ? geometry->index_offset : 0 };
+
+		if (vertex_bindings[0].buffer == NULL || vertex_bindings[1].buffer == NULL || index_binding.buffer == NULL)
+		{
+			return false;
+		}
 
 		SDL_zero(color);
 		color.texture = baker->color_target;
@@ -499,7 +511,8 @@ static bool bake(impostor_baker_t *baker, const object_model_t *model, const pic
 		}
 		if (layout->plant)
 		{
-			gpu_buffer_binding_t plant_bindings[3] = { { model->vertex_buffer, 0 }, { model->tangent_buffer, 0 }, { model->plant_buffer, 0 } };
+			gpu_buffer_binding_t plant_bindings[3] = { vertex_bindings[0], vertex_bindings[1],
+				{ geometry != NULL ? geometry->plant_buffer : model->plant_buffer, geometry != NULL ? geometry->plant_offset : 0 } };
 
 			gpu_pass_pipeline(pass, baker->plant_bake_pipeline);
 			gpu_pass_vertex_bindings(pass, 0, plant_bindings, 3);
@@ -509,7 +522,7 @@ static bool bake(impostor_baker_t *baker, const object_model_t *model, const pic
 			gpu_pass_pipeline(pass, baker->bake_pipeline);
 			gpu_pass_vertex_bindings(pass, 0, vertex_bindings, 2);
 		}
-		gpu_pass_index_binding(pass, &index_binding, model->index_size);
+		gpu_pass_index_binding(pass, &index_binding, geometry != NULL ? SDL_GPU_INDEXELEMENTSIZE_32BIT : model->index_size);
 		for (int y = 0; y < layout->grid_y; y++)
 		{
 			for (int x = 0; x < layout->grid_x; x++)

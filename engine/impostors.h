@@ -77,8 +77,26 @@ typedef struct
 	int layer;
 } impostor_t;
 
+// Where a model's geometry is on the card when not in its own buffers (the
+// objects' shared ones): each buffer and the byte its part starts at
+// there; its indices 32 bit, counted from its own first vertex
 typedef struct
 {
+	gpu_buffer_t *vertex_buffer;
+	uint32_t vertex_offset;
+	gpu_buffer_t *tangent_buffer;
+	uint32_t tangent_offset;
+	gpu_buffer_t *plant_buffer;    // a plant's
+	uint32_t plant_offset;
+	gpu_buffer_t *index_buffer;
+	uint32_t index_offset;
+} impostor_geometry_t;
+
+typedef struct
+{
+	// The model's geometry for the next picture made (impostor_make,
+	// impostor_make_thumbnail), set by the caller; NULL: its own buffers
+	const impostor_geometry_t *geometry;
 	gpu_pipeline_t *bake_pipeline;
 	gpu_pipeline_t *plant_bake_pipeline; // a plant's: its plant data too (impostor_bake_plant.vert)
 	gpu_texture_t *color_target;  // a whole atlas, baked into

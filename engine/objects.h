@@ -471,8 +471,8 @@ typedef struct
 	// from them as the others' are from theirs. The models that were there
 	// when they were made (plant_pool_models: a plant come since is drawn
 	// from its own buffers). The models keep their own buffers besides
-	// (the impostors' baker, the breakable trees draw from those): the
-	// plants' geometry is on the card twice
+	// until the tables are made: let go there where every draw of theirs
+	// is made from the shared buffers (upload_tables)
 	gpu_buffer_t *plant_pool_vertex_buffer;
 	gpu_buffer_t *plant_pool_tangent_buffer;
 	gpu_buffer_t *plant_pool_data_buffer;

@@ -315,6 +315,10 @@ void object_texture_cache_stream_statistics(const object_texture_cache_t *cache,
 bool object_model_load(object_model_t *model, const char *relative_path, object_texture_cache_t *cache);
 // Frees the model's buffers; the textures belong to the cache
 void object_model_destroy(object_model_t *model);
+// Its buffers on the card let go, the model kept (what it was made with
+// stays told: geometry, tangents, plant, weathering): for who holds its
+// geometry elsewhere and draws it from there (the objects' shared buffers)
+void object_model_release_buffers(object_model_t *model);
 
 // A model made while the game runs (a breakable building's piece: objects.h,
 // objects_procedural_type), from its vertices (OBJECT_MODEL_VERTEX_BYTES

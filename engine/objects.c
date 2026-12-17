@@ -945,6 +945,9 @@ static void release_old_pool(objects_t *objects)
 	objects->old_pool_model_count = 0;
 }
 
+// (while the tables are made: in them, but a draw of its is still made
+// from its own buffers)
+#define MODEL_IN_POOL_AND_OWN 2
 // Whether a model's geometry is in the shared buffers (objects.h,
 // model_in_pool), and that told of it
 static bool model_in_pool(const objects_t *objects, int model)
@@ -981,6 +984,70 @@ static bool model_from_old_pool(const objects_t *objects, int model, bool plants
 {
 	return model_in_pool(objects, model) && objects->old_pool_bases != NULL && model < objects->old_pool_model_count
 		&& objects->old_pool_buffers[plants ? 4 : 0] != NULL && objects->old_pool_buffers[plants ? 7 : 1] != NULL;
+}
+
+// Where a model's geometry is in the shared buffers, for the impostors'
+// baker (impostors.h), its own buffers let go: in the ones there are, or,
+// the tables let go and not made again yet, in the ones put aside. False:
+// in neither
+static bool model_card_geometry(const objects_t *objects, int m, impostor_geometry_t *geometry)
+{
+	const object_model_t *model = &objects->models[m];
+	bool plants = model->plant;
+	gpu_buffer_t *buffers[4] = { NULL, NULL, NULL, NULL };   // vertices, tangents, a plant's data, indices
+	const uint32_t *bases = NULL;
+
+	if (!model_in_pool(objects, m))
+	{
+		return false;
+	}
+	if (objects->pool_kept_bases != NULL && m < objects->pool_kept_model_count
+		&& (plants ? objects->plant_pool_vertex_buffer != NULL && m < objects->plant_pool_models : objects->pool_vertex_buffer != NULL))
+	{
+		bases = objects->pool_kept_bases;
+		buffers[0] = plants ? objects->plant_pool_vertex_buffer : objects->pool_vertex_buffer;
+		buffers[1] = plants ? objects->plant_pool_tangent_buffer : objects->pool_tangent_buffer;
+		buffers[2] = plants ? objects->plant_pool_data_buffer : NULL;
+		buffers[3] = plants ? objects->plant_pool_index_buffer : objects->pool_index_buffer;
+	}
+	else if (model_from_old_pool(objects, m, plants))
+	{
+		bases = objects->old_pool_bases;
+		buffers[0] = objects->old_pool_buffers[plants ? 4 : 0];
+		buffers[1] = objects->old_pool_buffers[plants ? 5 : 2];
+		buffers[2] = plants ? objects->old_pool_buffers[6] : NULL;
+		buffers[3] = objects->old_pool_buffers[plants ? 7 : 1];
+	}
+	if (bases == NULL || buffers[0] == NULL || buffers[1] == NULL || buffers[3] == NULL || (plants && buffers[2] == NULL))
+	{
+		return false;
+	}
+	geometry->vertex_buffer = buffers[0];
+	geometry->vertex_offset = (uint32_t)OBJECT_MODEL_VERTEX_BYTES * bases[2 * m + 1];
+	geometry->tangent_buffer = buffers[1];
+	geometry->tangent_offset = (uint32_t)sizeof(float) * 4 * bases[2 * m + 1];
+	geometry->plant_buffer = buffers[2];
+	geometry->plant_offset = (uint32_t)sizeof(float) * 8 * bases[2 * m + 1];
+	geometry->index_buffer = buffers[3];
+	geometry->index_offset = (uint32_t)sizeof(uint32_t) * bases[2 * m];
+	return true;
+}
+
+// The baker told where a model's geometry is (its own buffers, or the
+// shared ones if those are let go). False: nowhere now
+static bool baker_takes_model(objects_t *objects, int m, impostor_geometry_t *geometry)
+{
+	objects->impostor_baker.geometry = NULL;
+	if (objects->models[m].vertex_buffer != NULL)
+	{
+		return true;
+	}
+	if (!model_card_geometry(objects, m, geometry))
+	{
+		return false;
+	}
+	objects->impostor_baker.geometry = geometry;
+	return true;
 }
 
 // The tables built from the models (upload_tables): let go, to be built
@@ -1394,7 +1461,20 @@ void objects_update_impostors(objects_t *objects)
 				objects->impostors_pending = true;
 				continue;
 			}
-			if (impostor_make(&objects->impostor_baker, impostor, &objects->models[m], &objects->textures, objects->month, whole))
+			// (its geometry in the shared buffers alone, and those between
+			// two makings of them: tried again)
+			impostor_geometry_t geometry;
+			bool taken = baker_takes_model(objects, m, &geometry);
+
+			if (!taken)
+			{
+				objects->impostors_pending = true;
+				continue;
+			}
+			bool made_now = impostor_make(&objects->impostor_baker, impostor, &objects->models[m], &objects->textures, objects->month, whole);
+
+			objects->impostor_baker.geometry = NULL;
+			if (made_now)
 			{
 				made++;
 			}
@@ -1468,18 +1548,21 @@ void objects_update_thumbnails(objects_t *objects)
 		int m = objects->thumbnails_made;
 
 		// (of its textures whole: asked for, and it waits for them)
-		if (objects->thumbnails[m] == NULL && objects->models[m].vertex_buffer != NULL && !model_textures_whole(objects, m))
+		if (objects->thumbnails[m] == NULL && objects->models[m].geometry && !model_textures_whole(objects, m))
 		{
 			want_model_whole(objects, m, 2u, true);
 			break;
 		}
 		want_model_whole(objects, m, 2u, false);
 		objects->thumbnails_made++;
-		if (objects->thumbnails[m] == NULL && objects->models[m].vertex_buffer != NULL
+		impostor_geometry_t geometry;
+
+		if (objects->thumbnails[m] == NULL && objects->models[m].geometry && baker_takes_model(objects, m, &geometry)
 			&& impostor_make_thumbnail(&objects->impostor_baker, &objects->models[m], objects->month, picture))
 		{
 			objects->thumbnails[m] = object_texture_upload(picture, IMPOSTOR_THUMBNAIL_PIXELS, IMPOSTOR_THUMBNAIL_PIXELS);
 		}
+		objects->impostor_baker.geometry = NULL;
 		made++;
 	}
 	SDL_free(picture);
@@ -4690,13 +4773,21 @@ static bool upload_tables(objects_t *objects)
 					bool building = building_material(objects, model, material);
 					bool building_pooled = model_pooled_building(model) && objects->pool_weathering_buffer != NULL;
 					bool building_batched = shadow_batched && building_pooled && building;
-					bool camera_pooled = in_pool && objects->pool_tangent_buffer != NULL && objects->pool_tangents_all && model->tangent_buffer != NULL
+					bool camera_pooled = in_pool && objects->pool_tangent_buffer != NULL && objects->pool_tangents_all && model->tangents
 						&& (!building || building_pooled);
 
 					draws[4 * objects->draw_count + 3] = (uint32_t)level | (material->shuffled ? DRAW_SHUFFLED : 0u)
 						| (in_pool || plant_pooled ? DRAW_POOLED : 0u) | (camera_pooled || plant_pooled ? DRAW_POOLED_CAMERA : 0u)
 						| (shadow_batched ? DRAW_SHADOW_BATCH : 0u) | (building_batched ? DRAW_BUILDING_BATCH : 0u)
 						| (material->no_shadow ? DRAW_NO_SHADOW : 0u);
+					// (a draw of its that is not made from the shared
+					// buffers, by the shadows or by the camera: its own
+					// buffers are still drawn from, and stay)
+					if (material->texture != NULL && !((in_pool && camera_pooled) || plant_pooled) && m < objects->model_in_pool_capacity
+						&& objects->model_in_pool[m] != 0)
+					{
+						objects->model_in_pool[m] = MODEL_IN_POOL_AND_OWN;
+					}
 					objects->draw_models[objects->draw_count] = m;
 					objects->draw_materials[objects->draw_count] = k;
 					objects->draw_levels[objects->draw_count] = level;
@@ -4706,6 +4797,38 @@ static bool upload_tables(objects_t *objects)
 		}
 		SDL_free(model_whole);
 		SDL_free(model_scale);
+		// The models' own buffers let go where the shared ones hold all
+		// that is drawn of them: their geometry on the card once, not twice
+		// (the impostors' baker takes it from the shared buffers then)
+		{
+			int let_go = 0;
+			uint64_t bytes = 0;
+
+			for (int m = 0; m < objects->model_in_pool_capacity && m < objects->model_count; m++)
+			{
+				object_model_t *model = &objects->models[m];
+
+				if (objects->model_in_pool[m] == MODEL_IN_POOL_AND_OWN)
+				{
+					objects->model_in_pool[m] = 1;
+					continue;
+				}
+				if (objects->model_in_pool[m] == 0 || model->vertex_buffer == NULL)
+				{
+					continue;
+				}
+				bytes += (uint64_t)model->vertex_total * ((uint64_t)OBJECT_MODEL_VERTEX_BYTES + (model->tangent_buffer != NULL ? 16u : 0u)
+					+ (model->plant_buffer != NULL ? 32u : 0u) + (model->weathering_buffer != NULL ? 16u : 0u))
+					+ (uint64_t)model->index_total * sizeof(uint32_t);
+				object_model_release_buffers(model);
+				let_go++;
+			}
+			if (let_go > 0)
+			{
+				SDL_Log("Objects: %d models' own buffers let go (%.1f MB): their geometry is in the shared buffers alone", let_go,
+					(double)bytes / 1048576.0);
+			}
+		}
 		// The camera's buildings' draws first (by material), the rest of the
 		// shadows' one call next, the others after them (as they came)
 		{
@@ -7666,6 +7789,12 @@ static int draw_models(const objects_t *objects, gpu_render_pass_t *pass, bool a
 		{
 			continue;
 		}
+		// (its geometry in the shared buffers alone, and this draw not of
+		// those: nothing to draw it from)
+		if (model->vertex_buffer == NULL && !draw_from_pool(objects, d))
+		{
+			continue;
+		}
 		// (the still shadows a part a frame: not this one now)
 		if (!draw_wanted())
 		{
@@ -7974,6 +8103,11 @@ static int draw_moss_shells(const objects_t *objects, gpu_render_pass_t *pass, c
 			// (of the shared buffers or its model's own, as its arguments
 			// are: draw_from_pool)
 			bool from_pool = draw_from_pool(objects, d);
+
+			if (!from_pool && model->vertex_buffer == NULL)
+			{
+				continue;
+			}
 			gpu_buffer_t *vertex_buffers[3] =
 			{
 				from_pool ? objects->pool_vertex_buffer : model->vertex_buffer, objects->instance_buffers[objects->prepared_pass],

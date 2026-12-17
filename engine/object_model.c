@@ -2970,6 +2970,20 @@ bool object_model_make(object_model_t *model, const char *name, const float *ver
 	return true;
 }
 
+void object_model_release_buffers(object_model_t *model)
+{
+	gpu_buffer_t **buffers[5] = { &model->vertex_buffer, &model->index_buffer, &model->tangent_buffer, &model->plant_buffer, &model->weathering_buffer };
+
+	for (int i = 0; i < 5; i++)
+	{
+		if (*buffers[i] != NULL)
+		{
+			gpu_release_buffer(*buffers[i]);
+			*buffers[i] = NULL;
+		}
+	}
+}
+
 void object_model_destroy(object_model_t *model)
 {
 	SDL_free(model->collision_positions);
