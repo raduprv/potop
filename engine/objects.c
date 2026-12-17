@@ -6171,6 +6171,13 @@ static void cull_pass(objects_t *objects, pass_t pass, const frustum_t *frustum,
 	// One thread per object in the pass's ranges (not per slot: most are
 	// in cells nobody sees); more than the dispatch allows loop
 	work_groups = (work_count + 255u) / 256u;
+	// (the cells chosen on the card: its units' items are more than the
+	// objects, a cell's last unit not being full; about a thread an item
+	// then, and whatever is over is gone through all the same)
+	if (objects->cells_on_card)
+	{
+		work_groups = (2u * work_count + 4096u + 255u) / 256u;
+	}
 	// The cells chosen on the card: the pass's reach in cells, the cells'
 	// table as it is now, room for what the card finds. (Its buffer is
 	// bound either way: a few words of it where the CPU chose the cells)

@@ -47,8 +47,8 @@ layout(local_size_x = 256) in;
 //                 look at, as units of at most UNIT_OBJECTS of them each,
 //                 into cell_work; the loose objects and the order's tail
 //                 as units too
-// COUNT and SCATTER then go through the units (each thread a unit, its
-// objects one after another) instead of the CPU's ranges; OFFSETS, between
+// COUNT and SCATTER then go through the units' items (a thread an object)
+// instead of the CPU's ranges; OFFSETS, between
 // them, keeps how many units there were and sets the count back for the
 // pass's next time
 #define MODE_CELLS 6
@@ -813,28 +813,32 @@ shared uint offset_sums[256];
 // (MODE_OFFSETS: the draws by class and step, DRAW_CLASSES * ORDER_STEPS)
 shared uint order_bins[256];
 
-// What COUNT and SCATTER go through, a thread each: the CPU's objects to
-// look at, one each; or the card's units (MODE_CELLS), some objects of the
-// order each. How many (scattering: as OFFSETS kept it), how many objects
-// one has, and the slot of one of them
+// What COUNT and SCATTER go through, a thread an item: the CPU's objects
+// to look at; or the card's units (MODE_CELLS), each UNIT_OBJECTS items of
+// which only as many as the unit has objects are one (a thread an object
+// either way: a thread going through a whole unit was slower, the
+// camera's tests being long). How many items (scattering: as OFFSETS kept
+// the units), and an item's slot (none: an item past its unit's objects)
 uint units_first()
 {
 	return CELL_WORK_HEADER + uint(box.z * box.w);
 }
 
-uint unit_total(bool scattering)
+uint item_total(bool scattering)
 {
-	return cells.x != 0 ? min(cell_work[scattering ? 1 : 0], uint(cells.z)) : uint(work.x);
+	return cells.x != 0 ? min(cell_work[scattering ? 1 : 0], uint(cells.z)) * UNIT_OBJECTS : uint(work.x);
 }
 
-uint unit_objects(uint unit)
+uint item_slot(uint item)
 {
-	return cells.x != 0 ? cell_work[units_first() + 2u * unit + 1u] : 1u;
-}
+	if (cells.x == 0)
+	{
+		return slot_of_work(item);
+	}
+	uint unit = units_first() + 2u * (item / UNIT_OBJECTS);
+	uint which = item % UNIT_OBJECTS;
 
-uint unit_slot(uint unit, uint which)
-{
-	return cells.x != 0 ? slot_at(cell_work[units_first() + 2u * unit] + which) : slot_of_work(unit);
+	return which < cell_work[unit + 1u] ? slot_at(cell_work[unit] + which) : ORDER_NONE;
 }
 
 // Some objects of the order to look at, as units of at most UNIT_OBJECTS
@@ -1065,16 +1069,15 @@ void main()
 	}
 	else if (mode == MODE_COUNT)
 	{
-		for (uint item = gl_GlobalInvocationID.x; item < unit_total(false); item += stride)
-		for (uint which = 0u, objects = unit_objects(item); which < objects; which++)
+		for (uint item = gl_GlobalInvocationID.x; item < item_total(false); item += stride)
 		{
-			uint slot = unit_slot(item, which);
+			uint slot = item_slot(item);
 			uint model;
 			float fade;
 			bool impostor;
 
 			// (the CPU's objects: the slot kept for SCATTER, which need not
-			// search the ranges again; a unit's are found again there)
+			// search the ranges again; a unit's item is found again there)
 			if (cells.x == 0)
 			{
 				decisions[2u * uint(slot_count) + item] = uintBitsToFloat(slot);
@@ -1262,10 +1265,9 @@ void main()
 	}
 	else if (mode == MODE_SCATTER)
 	{
-		for (uint item = gl_GlobalInvocationID.x; item < unit_total(true); item += stride)
-		for (uint which = 0u, objects = unit_objects(item); which < objects; which++)
+		for (uint item = gl_GlobalInvocationID.x; item < item_total(true); item += stride)
 		{
-			uint slot = cells.x != 0 ? unit_slot(item, which) : floatBitsToUint(decisions[2u * uint(slot_count) + item]);
+			uint slot = cells.x != 0 ? item_slot(item) : floatBitsToUint(decisions[2u * uint(slot_count) + item]);
 			uint model;
 			float fade;
 			uint place;
