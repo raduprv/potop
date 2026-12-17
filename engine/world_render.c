@@ -792,6 +792,10 @@ static void render_frame(world_t *world, camera_t *camera, const world_render_op
 		bool still_again = (moved || changed) && !(spread && world->near_still_drawing) && (!spread || near_turn);
 		bool moving_again;
 
+		// (the still layer: begun, or its part of this frame where it is
+		// spread over several; the moving one timed apart, below)
+		gpu_timer_begin(&world->gpu_timer, GPU_PASS_NEAR_SHADOW);
+
 		if (!spread)
 		{
 			world->near_still_drawing = false;
@@ -873,10 +877,6 @@ static void render_frame(world_t *world, camera_t *camera, const world_render_op
 		moving_again = still_again || still_taken || world->objects.moving_shadows || world->objects.marked_shadows
 			|| world->actors.shadow_dirty || actors_moved || wrecks_moved;
 
-		if (still_again || moving_again)
-		{
-			gpu_timer_begin(&world->gpu_timer, GPU_PASS_NEAR_SHADOW);
-		}
 		if (still_again)
 		{
 			gpu_render_pass_t *pass;
@@ -965,10 +965,12 @@ static void render_frame(world_t *world, camera_t *camera, const world_render_op
 				}
 			}
 		}
+		gpu_timer_end(&world->gpu_timer, GPU_PASS_NEAR_SHADOW);
 		if (moving_again)
 		{
 			gpu_render_pass_t *pass;
 
+			gpu_timer_begin(&world->gpu_timer, GPU_PASS_NEAR_MOVING);
 			// The still layer copied in again only round what moves: the
 			// actors, the objects moved without the physics (marked);
 			// anything else that moved (a loose object falling, floating) is
@@ -999,10 +1001,7 @@ static void render_frame(world_t *world, camera_t *camera, const world_render_op
 				}
 				gpu_pass_end(pass);
 			}
-		}
-		if (still_again || moving_again)
-		{
-			gpu_timer_end(&world->gpu_timer, GPU_PASS_NEAR_SHADOW);
+			gpu_timer_end(&world->gpu_timer, GPU_PASS_NEAR_MOVING);
 		}
 	}
 	// The far map's part of this frame (see far_spread, above)

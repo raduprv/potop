@@ -19,7 +19,7 @@
 typedef enum
 {
 	GPU_PASS_SHADOW = 0,           // the far shadow map: drawn whole, or its part of the frame
-	GPU_PASS_NEAR_SHADOW,
+	GPU_PASS_NEAR_SHADOW,          // the near shadow map's still layer: drawn whole, or its part of the frame
 	GPU_PASS_TERRAIN,
 	GPU_PASS_OBJECTS,
 	GPU_PASS_SKY,
@@ -34,6 +34,7 @@ typedef enum
 	GPU_PASS_AMBIENT,              // the ambient occlusion found, at half size (it and the two below are inside the water's marks, water or none: taken out of the water's)
 	GPU_PASS_AMBIENT_HISTORY,      // ...its averaging with the frames before (half size)
 	GPU_PASS_AMBIENT_APPLY,        // ...and its laying over the scene, with the contact shadows (full size)
+	GPU_PASS_NEAR_MOVING,          // the near shadow map's moving layer: its objects chosen, the still layer copied under them, they drawn
 	GPU_PASS_TAA,                  // the temporal anti-aliasing (inside the post's marks: taken out of the post's)
 	GPU_PASS_CLOUDS_DOME,          // the volumetric clouds: their dome's part of the frame made (compute)
 	GPU_PASS_CLOUDS_SHADOW,        // ...their shadows' map's part (compute)
