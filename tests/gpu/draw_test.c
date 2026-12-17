@@ -122,8 +122,8 @@ int main(void)
 	gpu_group_set_texture(material, GPU_STAGE_FRAGMENT, 0, red, gpu.nearest_clamp);
 	gpu_group_set_texture(material, GPU_STAGE_FRAGMENT, 1, green, gpu.nearest_clamp);
 	gpu_group_map_clear(&material_map);
-	material_map.texture[GPU_STAGE_FRAGMENT][0] = 0;
-	material_map.texture[GPU_STAGE_FRAGMENT][1] = 2;
+	gpu_group_map_texture(&material_map, GPU_STAGE_FRAGMENT, 0, 0);
+	gpu_group_map_texture(&material_map, GPU_STAGE_FRAGMENT, 1, 2);
 	between.texture = blue;
 	between.sampler = gpu.nearest_clamp;
 	SDL_zero(color);
@@ -164,7 +164,7 @@ int main(void)
 	printf("not moved, right: %3d %3d %3d %3d (expected 100 150 100 255), left alpha %d (expected 0)\n", right[0], right[1], right[2], right[3], left[3]);
 	failed |= right[0] != 100 || right[1] != 150 || right[2] != 100 || right[3] != 255 || left[3] != 0;
 	// A map asking for a slot the group does not hold must not bind
-	material_map.texture[GPU_STAGE_FRAGMENT][2] = 3;
+	gpu_group_map_texture(&material_map, GPU_STAGE_FRAGMENT, 2, 3);
 	SDL_SetHint(SDL_HINT_ASSERT, "ignore");
 	pass = SDL_BeginGPURenderPass(gpu_commands(), &color, 1, NULL);
 	if (gpu_group_bind_mapped(pass, material, &material_map))

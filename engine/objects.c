@@ -6397,9 +6397,13 @@ static void classify_draws(objects_t *objects)
 // the ground's from 8, the vertex stage's four from 0 (the plants' and the
 // impostors'), the lights' buffers. A material's four textures for the
 // camera: its color 3, its maps 5 to 7 (the impostors' four atlases sit at
-// the same); for a shadow map its color alone, at 0
+// the same), and each of the two parts alone, for a draw whose material
+// differs from the one before in one of them only (many models share their
+// maps, or their color); for a shadow map its color alone, at 0
 static gpu_group_map_t scene_map;
 static gpu_group_map_t material_map;
+static gpu_group_map_t material_color_map;
+static gpu_group_map_t material_maps_map;
 static gpu_group_map_t material_shadow_map;
 static bool group_maps_made;
 
@@ -6417,12 +6421,18 @@ static void make_group_maps(void)
 	scene_group_map_sky_vertex(&scene_map, 0);
 	scene_group_map_lights(&scene_map);
 	gpu_group_map_clear(&material_map);
-	material_map.texture[GPU_STAGE_FRAGMENT][0] = 3;
-	material_map.texture[GPU_STAGE_FRAGMENT][1] = 5;
-	material_map.texture[GPU_STAGE_FRAGMENT][2] = 6;
-	material_map.texture[GPU_STAGE_FRAGMENT][3] = 7;
+	gpu_group_map_texture(&material_map, GPU_STAGE_FRAGMENT, 0, 3);
+	gpu_group_map_texture(&material_map, GPU_STAGE_FRAGMENT, 1, 5);
+	gpu_group_map_texture(&material_map, GPU_STAGE_FRAGMENT, 2, 6);
+	gpu_group_map_texture(&material_map, GPU_STAGE_FRAGMENT, 3, 7);
+	gpu_group_map_clear(&material_color_map);
+	gpu_group_map_texture(&material_color_map, GPU_STAGE_FRAGMENT, 0, 3);
+	gpu_group_map_clear(&material_maps_map);
+	gpu_group_map_texture(&material_maps_map, GPU_STAGE_FRAGMENT, 1, 5);
+	gpu_group_map_texture(&material_maps_map, GPU_STAGE_FRAGMENT, 2, 6);
+	gpu_group_map_texture(&material_maps_map, GPU_STAGE_FRAGMENT, 3, 7);
 	gpu_group_map_clear(&material_shadow_map);
-	material_shadow_map.texture[GPU_STAGE_FRAGMENT][0] = 0;
+	gpu_group_map_texture(&material_shadow_map, GPU_STAGE_FRAGMENT, 0, 0);
 	group_maps_made = true;
 }
 
@@ -6695,13 +6705,20 @@ static int draw_models(const objects_t *objects, gpu_render_pass_t *pass, bool a
 			maps[1] = material->orm_texture != NULL ? material->orm_texture : object_default_texture(OBJECT_DEFAULT_ORM);
 			maps[2] = material->emissive_texture != NULL ? material->emissive_texture : object_default_texture(OBJECT_DEFAULT_EMISSIVE);
 		}
-		// The material's group, unless the one bound holds the same already
-		// (models sharing an atlas)
-		if (material->texture != bound_texture || sampler != bound_sampler || maps[0] != bound_maps[0] || maps[1] != bound_maps[1]
-			|| maps[2] != bound_maps[2])
+		// The material's group, the part of it that what is bound does not
+		// hold already (models sharing an atlas, or the neutral maps): its
+		// color, its maps
+		bool color_changed = material->texture != bound_texture || sampler != bound_sampler;
+		bool maps_changed = camera_drawn(objects->prepared_pass)
+			&& (maps[0] != bound_maps[0] || maps[1] != bound_maps[1] || maps[2] != bound_maps[2] || sampler != bound_sampler);
+
+		if (color_changed || maps_changed)
 		{
-			if (!gpu_group_bind_mapped(pass, material_group(objects, objects->draw_models[d], objects->draw_materials[d], sampler),
-				camera_drawn(objects->prepared_pass) ? &material_map : &material_shadow_map))
+			gpu_group_t *group = material_group(objects, objects->draw_models[d], objects->draw_materials[d], sampler);
+			const gpu_group_map_t *map = !camera_drawn(objects->prepared_pass) ? &material_shadow_map
+				: (color_changed && maps_changed ? &material_map : (color_changed ? &material_color_map : &material_maps_map));
+
+			if (!gpu_group_bind_mapped(pass, group, map))
 			{
 				continue;
 			}

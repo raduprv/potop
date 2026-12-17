@@ -380,10 +380,17 @@ typedef struct
 {
 	int8_t texture[GPU_STAGE_COUNT][GPU_GROUP_SLOTS];
 	int8_t buffer[GPU_STAGE_COUNT][GPU_GROUP_SLOTS];
+	// One past the last slot the map places, a stage: a bind looks no
+	// further (kept by the two functions below: write a map through them)
+	uint8_t texture_count[GPU_STAGE_COUNT];
+	uint8_t buffer_count[GPU_STAGE_COUNT];
 } gpu_group_map_t;
 
 // Every slot GPU_SLOT_NONE: the start of a map
 void gpu_group_map_clear(gpu_group_map_t *map);
+// A group's slot at a slot of the shaders
+void gpu_group_map_texture(gpu_group_map_t *map, gpu_stage_t stage, uint32_t slot, uint32_t shader_slot);
+void gpu_group_map_buffer(gpu_group_map_t *map, gpu_stage_t stage, uint32_t slot, uint32_t shader_slot);
 // As gpu_group_bind, each slot where the map says (the slots it leaves
 // out may be empty in the group)
 bool gpu_group_bind_mapped(gpu_render_pass_t *pass, const gpu_group_t *group, const gpu_group_map_t *map);

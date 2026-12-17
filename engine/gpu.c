@@ -1656,9 +1656,36 @@ bool gpu_group_bind(gpu_render_pass_t *pass, const gpu_group_t *group)
 
 void gpu_group_map_clear(gpu_group_map_t *map)
 {
-	SDL_memset(map, GPU_SLOT_NONE, sizeof(*map));
+	SDL_memset(map->texture, GPU_SLOT_NONE, sizeof(map->texture));
+	SDL_memset(map->buffer, GPU_SLOT_NONE, sizeof(map->buffer));
+	SDL_zeroa(map->texture_count);
+	SDL_zeroa(map->buffer_count);
 }
 
+void gpu_group_map_texture(gpu_group_map_t *map, gpu_stage_t stage, uint32_t slot, uint32_t shader_slot)
+{
+	if (stage >= GPU_STAGE_COUNT || slot >= GPU_GROUP_SLOTS || shader_slot > 127)
+	{
+		SDL_assert(false);
+		return;
+	}
+	map->texture[stage][slot] = (int8_t)shader_slot;
+	map->texture_count[stage] = (uint8_t)SDL_max((uint32_t)map->texture_count[stage], slot + 1);
+}
+
+void gpu_group_map_buffer(gpu_group_map_t *map, gpu_stage_t stage, uint32_t slot, uint32_t shader_slot)
+{
+	if (stage >= GPU_STAGE_COUNT || slot >= GPU_GROUP_SLOTS || shader_slot > 127)
+	{
+		SDL_assert(false);
+		return;
+	}
+	map->buffer[stage][slot] = (int8_t)shader_slot;
+	map->buffer_count[stage] = (uint8_t)SDL_max((uint32_t)map->buffer_count[stage], slot + 1);
+}
+
+// (called for every material drawn: it looks only at the slots the map
+// places, a material's color alone being one)
 bool gpu_group_bind_mapped(gpu_render_pass_t *pass, const gpu_group_t *group, const gpu_group_map_t *map)
 {
 	if (pass == NULL || group == NULL || map == NULL)
@@ -1668,13 +1695,21 @@ bool gpu_group_bind_mapped(gpu_render_pass_t *pass, const gpu_group_t *group, co
 	// (first whether all it asks for is there: nothing bound by halves)
 	for (int stage = 0; stage < GPU_STAGE_COUNT; stage++)
 	{
-		for (uint32_t slot = 0; slot < GPU_GROUP_SLOTS; slot++)
+		for (uint32_t slot = 0; slot < map->texture_count[stage]; slot++)
 		{
-			if ((map->texture[stage][slot] >= 0 && (slot >= group->texture_count[stage] || group->textures[stage][slot].texture == NULL
-					|| group->textures[stage][slot].sampler == NULL))
-				|| (map->buffer[stage][slot] >= 0 && (slot >= group->buffer_count[stage] || group->buffers[stage][slot] == NULL)))
+			if (map->texture[stage][slot] >= 0 && (slot >= group->texture_count[stage] || group->textures[stage][slot].texture == NULL
+				|| group->textures[stage][slot].sampler == NULL))
 			{
-				SDL_LogError(SDL_LOG_CATEGORY_RENDER, "GPU: the group \"%s\" has nothing in slot %u that its pipeline reads; not bound", group->name, slot);
+				SDL_LogError(SDL_LOG_CATEGORY_RENDER, "GPU: the group \"%s\" has no texture in slot %u that its pipeline reads; not bound", group->name, slot);
+				SDL_assert(false);
+				return false;
+			}
+		}
+		for (uint32_t slot = 0; slot < map->buffer_count[stage]; slot++)
+		{
+			if (map->buffer[stage][slot] >= 0 && (slot >= group->buffer_count[stage] || group->buffers[stage][slot] == NULL))
+			{
+				SDL_LogError(SDL_LOG_CATEGORY_RENDER, "GPU: the group \"%s\" has no buffer in slot %u that its pipeline reads; not bound", group->name, slot);
 				SDL_assert(false);
 				return false;
 			}
@@ -1684,7 +1719,7 @@ bool gpu_group_bind_mapped(gpu_render_pass_t *pass, const gpu_group_t *group, co
 	{
 		// Runs of slots that follow each other in the group and in the
 		// shaders go in one call
-		for (uint32_t slot = 0; slot < group->texture_count[stage];)
+		for (uint32_t slot = 0; slot < map->texture_count[stage];)
 		{
 			uint32_t run = 1;
 
@@ -1693,7 +1728,7 @@ bool gpu_group_bind_mapped(gpu_render_pass_t *pass, const gpu_group_t *group, co
 				slot++;
 				continue;
 			}
-			while (slot + run < group->texture_count[stage] && map->texture[stage][slot + run] == map->texture[stage][slot] + (int8_t)run)
+			while (slot + run < map->texture_count[stage] && map->texture[stage][slot + run] == map->texture[stage][slot] + (int8_t)run)
 			{
 				run++;
 			}
@@ -1707,7 +1742,7 @@ bool gpu_group_bind_mapped(gpu_render_pass_t *pass, const gpu_group_t *group, co
 			}
 			slot += run;
 		}
-		for (uint32_t slot = 0; slot < group->buffer_count[stage];)
+		for (uint32_t slot = 0; slot < map->buffer_count[stage];)
 		{
 			uint32_t run = 1;
 
@@ -1716,7 +1751,7 @@ bool gpu_group_bind_mapped(gpu_render_pass_t *pass, const gpu_group_t *group, co
 				slot++;
 				continue;
 			}
-			while (slot + run < group->buffer_count[stage] && map->buffer[stage][slot + run] == map->buffer[stage][slot] + (int8_t)run)
+			while (slot + run < map->buffer_count[stage] && map->buffer[stage][slot + run] == map->buffer[stage][slot] + (int8_t)run)
 			{
 				run++;
 			}
