@@ -81,6 +81,8 @@ void scene_ground_bind(gpu_render_pass_t *pass, uint32_t first);
 // for the vertex stage (sky_vertex.glsl): for the renderers that bind the
 // group
 void scene_ground_fill_scene_group(gpu_group_t *scene);
+// Its stand-in for a ground not given yet let go (before the GPU is)
+void scene_ground_release(void);
 // The sky's occlusion (sky_occlusion.h; NULL: none), its layers and its
 // bounce texture, the third, fourth and fifth of them
 void scene_ground_set_sky_occlusion(gpu_texture_t *sky_occlusion_texture, gpu_texture_t *layers_texture, gpu_texture_t *bounce_texture);

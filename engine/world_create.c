@@ -202,6 +202,7 @@ void world_destroy(world_t *world)
 		objects_destroy(&world->objects);
 		object_default_textures_release();
 		scene_group_release();
+		scene_ground_release();
 		hiz_destroy(&world->hiz);
 		clouds_destroy(&world->clouds);
 		cloud_paint_destroy(&world->cloud_paint);

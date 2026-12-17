@@ -82,6 +82,15 @@ void scene_ground_bind(gpu_render_pass_t *pass, uint32_t first)
 	}
 }
 
+void scene_ground_release(void)
+{
+	if (ground_stand_in != NULL)
+	{
+		gpu_release_texture(ground_stand_in);
+		ground_stand_in = NULL;
+	}
+}
+
 void scene_ground_fill_scene_group(gpu_group_t *scene)
 {
 	if (ground_stand_in == NULL)
