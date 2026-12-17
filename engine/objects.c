@@ -9155,6 +9155,32 @@ void objects_note_replaced(objects_t *objects, int k)
 	}
 }
 
+// A box of what moved, for the near shadow map's moving layer: into the
+// list, or, the list full, into the one box round all that did not fit
+static void add_moved_box(objects_t *objects, vec3_t minimum, vec3_t maximum)
+{
+	objects->marked_shadows = true;
+	objects->moved_told++;
+	if (objects->moved_box_count < OBJECTS_MOVED_BOXES_MAX)
+	{
+		objects->moved_boxes[2 * objects->moved_box_count] = minimum;
+		objects->moved_boxes[2 * objects->moved_box_count + 1] = maximum;
+		objects->moved_box_count++;
+		return;
+	}
+	if (!objects->moved_overflow)
+	{
+		objects->moved_overflow = true;
+		objects->moved_overflow_minimum = minimum;
+		objects->moved_overflow_maximum = maximum;
+		return;
+	}
+	objects->moved_overflow_minimum = vec3_make(SDL_min(objects->moved_overflow_minimum.x, minimum.x),
+		SDL_min(objects->moved_overflow_minimum.y, minimum.y), SDL_min(objects->moved_overflow_minimum.z, minimum.z));
+	objects->moved_overflow_maximum = vec3_make(SDL_max(objects->moved_overflow_maximum.x, maximum.x),
+		SDL_max(objects->moved_overflow_maximum.y, maximum.y), SDL_max(objects->moved_overflow_maximum.z, maximum.z));
+}
+
 void objects_note_moved(objects_t *objects, int k)
 {
 	const object_instance_t *instance;
@@ -9176,12 +9202,6 @@ void objects_note_moved(objects_t *objects, int k)
 	{
 		return;
 	}
-	if (objects->moved_box_count >= OBJECTS_MOVED_BOXES_MAX)
-	{
-		// (too many: the whole moving layer instead)
-		objects->moving_shadows = true;
-		return;
-	}
 	model = &objects->models[model_index];
 	// Whichever way it is turned round its model's origin: within its
 	// farthest corner's reach of it (a turning one's origin is its hub,
@@ -9198,10 +9218,8 @@ void objects_note_moved(objects_t *objects, int k)
 		spin_rotate(instance->rotation, type->spin_pivot, pivot);
 		center = vec3_make(center.x + pivot[0] * instance->scale, center.y + pivot[1] * instance->scale, center.z + pivot[2] * instance->scale);
 	}
-	objects->moved_boxes[2 * objects->moved_box_count] = vec3_make(center.x - reach, center.y - reach, center.z - reach);
-	objects->moved_boxes[2 * objects->moved_box_count + 1] = vec3_make(center.x + reach, center.y + reach, center.z + reach);
-	objects->moved_box_count++;
-	objects->marked_shadows = true;
+	add_moved_box(objects, vec3_make(center.x - reach, center.y - reach, center.z - reach),
+		vec3_make(center.x + reach, center.y + reach, center.z + reach));
 }
 
 void objects_note_body_moved(objects_t *objects, int k, const float place_before[3])
@@ -9214,15 +9232,13 @@ void objects_note_body_moved(objects_t *objects, int k, const float place_before
 
 	if (k < 0 || k >= objects->instance_count)
 	{
-		objects->moving_shadows = true;
 		return;
 	}
 	instance = &objects->instances[k];
 	model_index = objects_instance_model(objects, instance);
-	if (model_index < 0 || model_index >= objects->model_count || objects->moved_box_count >= OBJECTS_MOVED_BOXES_MAX)
+	// (no model: nothing of it is drawn, no shadow to move)
+	if (model_index < 0 || model_index >= objects->model_count)
 	{
-		// (too many: the whole moving layer instead)
-		objects->moving_shadows = true;
 		return;
 	}
 	// However it is turned: within its farthest corner's reach of where it
@@ -9234,12 +9250,9 @@ void objects_note_body_moved(objects_t *objects, int k, const float place_before
 		SDL_max(SDL_fabsf(model->bounds_minimum.y), SDL_fabsf(model->bounds_maximum.y)),
 		SDL_max(SDL_fabsf(model->bounds_minimum.z), SDL_fabsf(model->bounds_maximum.z)));
 	reach = SDL_sqrtf(vec3_dot(far_corner, far_corner)) * instance->scale + 0.05f;
-	objects->moved_boxes[2 * objects->moved_box_count] = vec3_make(SDL_min(instance->x, place_before[0]) - reach,
-		SDL_min(instance->y, place_before[1]) - reach, SDL_min(instance->z, place_before[2]) - reach);
-	objects->moved_boxes[2 * objects->moved_box_count + 1] = vec3_make(SDL_max(instance->x, place_before[0]) + reach,
-		SDL_max(instance->y, place_before[1]) + reach, SDL_max(instance->z, place_before[2]) + reach);
-	objects->moved_box_count++;
-	objects->marked_shadows = true;
+	add_moved_box(objects, vec3_make(SDL_min(instance->x, place_before[0]) - reach, SDL_min(instance->y, place_before[1]) - reach,
+		SDL_min(instance->z, place_before[2]) - reach), vec3_make(SDL_max(instance->x, place_before[0]) + reach,
+		SDL_max(instance->y, place_before[1]) + reach, SDL_max(instance->z, place_before[2]) + reach));
 }
 
 void objects_moved_shadows_on_map(objects_t *objects, const shadow_map_t *shadow)
@@ -9257,6 +9270,13 @@ void objects_moved_shadows_on_map(objects_t *objects, const shadow_map_t *shadow
 	}
 	objects->moved_box_count = kept;
 	objects->marked_shadows = kept > 0;
+	// (more moved than the list holds: the whole layer, if their one box
+	// touches the map)
+	if (objects->moved_overflow && shadow_map_box_on_map(shadow, objects->moved_overflow_minimum, objects->moved_overflow_maximum))
+	{
+		objects->moving_shadows = true;
+	}
+	objects->moved_overflow = false;
 }
 
 void objects_mark_moved_shadows(objects_t *objects, shadow_map_t *shadow)

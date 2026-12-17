@@ -1380,6 +1380,9 @@ void console_run_command(console_t *console, potop_t *potop, const char *line, c
 				"%d for actors, %d for breakable buildings' pieces", potop->world.moving_shadow_frames, potop->world.moving_shadow_why[0],
 				potop->world.moving_shadow_why[1], potop->world.moving_shadow_why[2], potop->world.moving_shadow_why[3],
 				potop->world.moving_shadow_why[4]);
+			SDL_Log("  %.1f things a frame told as moved, anywhere on the land (bodies, doors, spinning parts)",
+				(double)potop->world.objects.moved_told / (double)SDL_max(timer->frame_count, 1));
+			potop->world.objects.moved_told = 0;
 			potop->world.moving_shadow_frames = 0;
 			SDL_zeroa(potop->world.moving_shadow_why);
 			gpu_timer_reset(timer);

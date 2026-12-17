@@ -91,7 +91,7 @@
 // (OBJECT_STATE_FREE), one turned into another type in its place
 // Objects moved without the physics, a frame, followed by the near map's
 // moving layer round each (objects_note_moved); more: the whole layer
-#define OBJECTS_MOVED_BOXES_MAX 64
+#define OBJECTS_MOVED_BOXES_MAX 1024
 
 // What objects_t's draw_skip leaves out of the camera's picture
 #define OBJECTS_SKIP_OTHERS 1u       // buildings, props, all that is no plant
@@ -697,6 +697,12 @@ typedef struct
 	// each, the least and the most corner), not the whole layer copied again
 	bool marked_shadows;
 	vec3_t moved_boxes[2 * OBJECTS_MOVED_BOXES_MAX];
+	// (those over the list's room: one box round them all; the whole
+	// moving layer is asked for them only if it touches the map)
+	uint32_t moved_told;               // how many were told as moved, since the console's gpu_times last asked
+	bool moved_overflow;
+	vec3_t moved_overflow_minimum;
+	vec3_t moved_overflow_maximum;
 	int moved_box_count;
 	double spin_seconds;               // the clock the turning ones turn by (objects_update_spin)
 	bool any_spins;                    // some instance turns: its slot goes up every frame
