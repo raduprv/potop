@@ -17,22 +17,17 @@ void ui_loading_frame(ui_backend_t *backend, const char *title, const char *what
 	SDL_PumpEvents();
 	if (gpu_begin_frame() && gpu_final_target() != NULL)
 	{
-		SDL_GPUColorTargetInfo target;
-		SDL_GPURenderPass *pass;
+		gpu_color_target_t target;
 
 		SDL_zero(target);
 		target.texture = gpu.final_texture;
-		target.clear_color.r = 0.05f;
-		target.clear_color.g = 0.07f;
-		target.clear_color.b = 0.10f;
-		target.clear_color.a = 1.0f;
-		target.load_op = SDL_GPU_LOADOP_CLEAR;
-		target.store_op = SDL_GPU_STOREOP_STORE;
-		pass = SDL_BeginGPURenderPass(gpu.command_buffer, &target, 1, NULL);
-		if (pass != NULL)
-		{
-			SDL_EndGPURenderPass(pass);
-		}
+		target.clear[0] = 0.05f;
+		target.clear[1] = 0.07f;
+		target.clear[2] = 0.10f;
+		target.clear[3] = 1.0f;
+		target.load = SDL_GPU_LOADOP_CLEAR;
+		target.store = SDL_GPU_STOREOP_STORE;
+		gpu_pass_end(gpu_pass_begin(&target, 1, NULL));
 		// (the input frame sizes it to the window)
 		ui_backend_input_begin(backend);
 		ui_backend_input_end(backend);

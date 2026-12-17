@@ -1722,6 +1722,11 @@ void gpu_pass_scissor(gpu_render_pass_t *pass, int x, int y, int width, int heig
 	SDL_SetGPUScissor(pass, &rectangle);
 }
 
+bool gpu_format_supported(SDL_GPUTextureFormat format, SDL_GPUTextureType type, SDL_GPUTextureUsageFlags usage)
+{
+	return gpu.device != NULL && SDL_GPUTextureSupportsFormat(gpu.device, format, type, usage);
+}
+
 gpu_texture_t *gpu_create_multisampled_texture(SDL_GPUTextureFormat format, uint32_t width, uint32_t height, SDL_GPUTextureUsageFlags usage)
 {
 	SDL_GPUTextureCreateInfo info;

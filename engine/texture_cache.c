@@ -575,8 +575,7 @@ void texture_cache_save(const char *name, uint32_t key, uint32_t width, uint32_t
 
 static bool bc7_native(void)
 {
-	return SDL_GPUTextureSupportsFormat(gpu.device, SDL_GPU_TEXTUREFORMAT_BC7_RGBA_UNORM, SDL_GPU_TEXTURETYPE_2D_ARRAY,
-		SDL_GPU_TEXTUREUSAGE_SAMPLER);
+	return gpu_format_supported(SDL_GPU_TEXTUREFORMAT_BC7_RGBA_UNORM, SDL_GPU_TEXTURETYPE_2D_ARRAY, SDL_GPU_TEXTUREUSAGE_SAMPLER);
 }
 
 SDL_GPUTexture *texture_cache_create(uint32_t width, uint32_t height, uint32_t layer_count, uint32_t level_count)

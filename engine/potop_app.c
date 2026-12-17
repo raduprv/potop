@@ -67,7 +67,7 @@ static bool create_window(potop_t *potop, const potop_options_t *options)
 	}
 	potop->gpu_ready = true;
 	if (render->shadow_depth_16_bit
-		&& SDL_GPUTextureSupportsFormat(gpu.device, SDL_GPU_TEXTUREFORMAT_D16_UNORM, SDL_GPU_TEXTURETYPE_2D,
+		&& gpu_format_supported(SDL_GPU_TEXTUREFORMAT_D16_UNORM, SDL_GPU_TEXTURETYPE_2D,
 			SDL_GPU_TEXTUREUSAGE_DEPTH_STENCIL_TARGET | SDL_GPU_TEXTUREUSAGE_SAMPLER))
 	{
 		gpu.shadow_depth_format = SDL_GPU_TEXTUREFORMAT_D16_UNORM;

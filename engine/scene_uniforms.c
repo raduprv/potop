@@ -87,7 +87,7 @@ void scene_uniforms_fill(scene_uniforms_t *scene, const camera_t *camera, const 
 
 void scene_uniforms_push(const scene_uniforms_t *scene)
 {
-	SDL_PushGPUVertexUniformData(gpu.command_buffer, 0, scene, sizeof(*scene));
-	SDL_PushGPUFragmentUniformData(gpu.command_buffer, 0, scene, sizeof(*scene));
+	gpu_push_block(GPU_STAGE_VERTEX, GPU_BLOCK_SCENE, scene, sizeof(*scene));
+	gpu_push_block(GPU_STAGE_FRAGMENT, GPU_BLOCK_SCENE, scene, sizeof(*scene));
 }
 

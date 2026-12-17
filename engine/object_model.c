@@ -491,8 +491,7 @@ static SDL_GPUTexture *load_plant_atlas(const uint8_t *data, size_t size, const 
 		SDL_LogError(SDL_LOG_CATEGORY_APPLICATION, "The plant atlas '%s' is truncated", relative_path);
 		return NULL;
 	}
-	native = SDL_GPUTextureSupportsFormat(gpu.device, SDL_GPU_TEXTUREFORMAT_BC7_RGBA_UNORM, SDL_GPU_TEXTURETYPE_2D,
-		SDL_GPU_TEXTUREUSAGE_SAMPLER);
+	native = gpu_format_supported(SDL_GPU_TEXTUREFORMAT_BC7_RGBA_UNORM, SDL_GPU_TEXTURETYPE_2D, SDL_GPU_TEXTUREUSAGE_SAMPLER);
 	// (its levels as the texture cache's are, the largest first: up with
 	// the largest left out as the settings have it)
 	texture = create_from_file_blocks(data + offset, header->width, header->height, header->level_count, relative_path, (uint32_t)offset);

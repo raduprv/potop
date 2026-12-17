@@ -403,6 +403,9 @@ void gpu_pass_end(gpu_render_pass_t *pass);
 void gpu_pass_viewport(gpu_render_pass_t *pass, float x, float y, float width, float height);
 void gpu_pass_scissor(gpu_render_pass_t *pass, int x, int y, int width, int height);
 
+// Whether the device can make textures of a format, of a type, for a use
+bool gpu_format_supported(SDL_GPUTextureFormat format, SDL_GPUTextureType type, SDL_GPUTextureUsageFlags usage);
+
 // A render target of the scene's samples a pixel (gpu.scene_sample_count;
 // gpu_create_texture makes plain ones)
 gpu_texture_t *gpu_create_multisampled_texture(SDL_GPUTextureFormat format, uint32_t width, uint32_t height, SDL_GPUTextureUsageFlags usage);
