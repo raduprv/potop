@@ -416,6 +416,19 @@ void gpu_pass_scissor(gpu_render_pass_t *pass, int x, int y, int width, int heig
 bool gpu_timestamps_begin_frame(uint64_t nanoseconds[GPU_TIMESTAMP_SLOTS]);
 void gpu_timestamp(uint32_t slot);
 
+// The texture table (the engine's own Vulkan backend alone): every texture
+// put in it can be read by any vertex or fragment shader, by the slot it
+// was given (common.glsl, TABLE_SET), with nothing bound for it by the
+// draw: a draw's material becomes a few numbers. gpu_table_add gives the
+// slot, GPU_TABLE_NONE where there is no table or it is full; a texture
+// is taken out (gpu_table_remove) before it is released, and one that
+// changes (streamed in sharper) is added again and the old slot taken
+// out: a slot is never written while commands that read it may still run
+#define GPU_TABLE_NONE 0xFFFFFFFFu
+bool gpu_table_available(void);
+uint32_t gpu_table_add(gpu_texture_t *texture, gpu_sampler_t *sampler);
+void gpu_table_remove(uint32_t slot);
+
 // Until everything sent to the GPU has run (before releasing what it may
 // still use, or to time something)
 void gpu_wait_idle(void);

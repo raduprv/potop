@@ -99,6 +99,14 @@ bool backend_window_supports_present_mode(SDL_GPUDevice *device, SDL_Window *win
 // the backend or the card has no such clock. backend_write_timestamp
 // marks a slot, once a frame
 bool backend_timestamps_begin_frame(SDL_GPUCommandBuffer *command_buffer, Uint64 *nanoseconds, Uint32 slot_count);
+// Not SDL_GPU's either: the texture table, one set of every texture put in
+// it, bound with every graphics pipeline (set 4), a shader reading the one
+// whose slot it is given. backend_table_add gives the slot (UINT32_MAX:
+// no table here, or it is full); a slot taken out is given again only once
+// the commands that may read it have run
+bool backend_table_available(SDL_GPUDevice *device);
+Uint32 backend_table_add(SDL_GPUDevice *device, SDL_GPUTexture *texture, SDL_GPUSampler *sampler);
+void backend_table_remove(SDL_GPUDevice *device, Uint32 slot);
 void backend_write_timestamp(SDL_GPUCommandBuffer *command_buffer, Uint32 slot);
 
 #else
@@ -479,6 +487,26 @@ static inline bool backend_timestamps_begin_frame(SDL_GPUCommandBuffer *command_
 static inline void backend_write_timestamp(SDL_GPUCommandBuffer *command_buffer, Uint32 slot)
 {
 	(void)command_buffer;
+	(void)slot;
+}
+
+static inline bool backend_table_available(SDL_GPUDevice *device)
+{
+	(void)device;
+	return false;
+}
+
+static inline Uint32 backend_table_add(SDL_GPUDevice *device, SDL_GPUTexture *texture, SDL_GPUSampler *sampler)
+{
+	(void)device;
+	(void)texture;
+	(void)sampler;
+	return SDL_MAX_UINT32;
+}
+
+static inline void backend_table_remove(SDL_GPUDevice *device, Uint32 slot)
+{
+	(void)device;
 	(void)slot;
 }
 

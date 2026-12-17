@@ -1,6 +1,6 @@
 #!/bin/sh
 # Builds and runs the GPU layer's own tests (group_test.c, draw_test.c,
-# compute_test.c, target_test.c, window_test.c),
+# compute_test.c, target_test.c, window_test.c, table_test.c),
 # without the engine: gpu.c and the two files it needs, the tests' shaders
 # compiled into a scratch directory. Headless: under xvfb-run when there is
 # no display, on the software Vulkan (lavapipe) unless VK_ICD_FILENAMES
@@ -25,7 +25,7 @@ then
 	backend_libraries="-lvulkan"
 fi
 status=0
-for name in group_test draw_test compute_test target_test window_test
+for name in group_test draw_test compute_test target_test window_test table_test
 do
 	for kind in vert frag comp
 	do

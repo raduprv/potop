@@ -32,6 +32,14 @@
 #define UNIFORM_SET 2
 #endif
 
+// The texture table (gpu.h, gpu_table_*; the engine's own Vulkan backend
+// alone): every texture put in it, read by a number the shader is given,
+// in a vertex or a fragment shader:
+//   #extension GL_EXT_nonuniform_qualifier : require
+//   layout(set = TABLE_SET, binding = 0) uniform sampler2D table_textures[];
+//   ... texture(table_textures[nonuniformEXT(slot)], uv)
+#define TABLE_SET 4
+
 #ifdef VULKAN_SETS
 #define SCENE_SET 0
 #define MATERIAL_SET 1

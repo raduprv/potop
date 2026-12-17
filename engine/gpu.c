@@ -1872,6 +1872,28 @@ bool gpu_timestamps_begin_frame(uint64_t nanoseconds[GPU_TIMESTAMP_SLOTS])
 	return gpu.device != NULL && gpu.command_buffer != NULL && backend_timestamps_begin_frame(gpu.command_buffer, nanoseconds, GPU_TIMESTAMP_SLOTS);
 }
 
+bool gpu_table_available(void)
+{
+	return gpu.device != NULL && backend_table_available(gpu.device);
+}
+
+uint32_t gpu_table_add(gpu_texture_t *texture, gpu_sampler_t *sampler)
+{
+	if (gpu.device == NULL || texture == NULL || sampler == NULL)
+	{
+		return GPU_TABLE_NONE;
+	}
+	return backend_table_add(gpu.device, texture, sampler);
+}
+
+void gpu_table_remove(uint32_t slot)
+{
+	if (gpu.device != NULL && slot != GPU_TABLE_NONE)
+	{
+		backend_table_remove(gpu.device, slot);
+	}
+}
+
 void gpu_timestamp(uint32_t slot)
 {
 	if (gpu.command_buffer != NULL && slot < GPU_TIMESTAMP_SLOTS)

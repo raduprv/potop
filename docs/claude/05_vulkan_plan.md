@@ -607,3 +607,25 @@ What a moved file looks like:
 - **Android and Macs are promised by nobody.** The layer keeps their door
   open (explicit passes, formats chosen by the layer, features asked);
   no work is planned for either.
+
+## Stage 3: the objects drawn without the CPU knowing which
+
+Where it goes (agreed 2026-12-17): the objects' materials read from a
+texture table by a number, their draws compacted on the card
+(`vkCmdDrawIndexedIndirectCount`), then the cells' choice (`find_cells`)
+moved into compute. The CPU then neither picks cells nor binds a
+material a draw; ray tracing needs the same table (a ray may hit any
+material). Own backend only: SDL_GPU keeps drawing the old way until it
+is taken out.
+
+Steps, each one testable alone:
+
+1. **The texture table** in the backend and the layer (`gpu_table_*`,
+   `TABLE_SET` in common.glsl), `tests/gpu/table_test`. *Done*: nothing
+   in the game reads it yet. 4096 slots, graphics pipelines only.
+2. The objects' materials in the table, their slots in a buffer the
+   shader reads by the draw's number; the draws still one by one, the
+   binds a material gone.
+3. The draws by `...IndirectCount`, a pipeline's worth at a time.
+4. `find_cells` in compute; what the CPU still wants to know (textures
+   to stream) read back a frame late.
