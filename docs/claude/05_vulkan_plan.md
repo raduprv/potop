@@ -453,6 +453,21 @@ is where things can look different.
   twenty); a wait for the buffers written only when one was, and none
   between render passes. The five tests pass under the validation layer
   with its synchronization checks on, with nothing said.
+- Then, from Radu's perf reports: downloads into cached CPU memory (the
+  water's readback compared every frame was 6% of the CPU in `memcmp`,
+  read from uncached memory), a pushed block copied once and placed by a
+  mask.
+- **Measured (17 Dec 2026, Radu's machine, the same place, 30 seconds of
+  `make profile` each, the frame rate about the same): 34.8 billion
+  cycles on SDL_GPU, 20.8 on this backend: 40% less CPU for the same
+  frames.** The engine's own work agrees between the two runs (cull_pass
+  2.6 against 2.4 billion, draw_models 0.93 against 0.99), so the two
+  are the same scene. One pair of runs, the camera's angle a little
+  different. On SDL_GPU a fifth of the cycles were SDL's own Vulkan code
+  (binding vertex buffers 7%, fragment samplers 5.5%); here the
+  backend's own is about 4.5% (`write_read_set`, `push_block`). The game
+  is bound by the card, not the CPU, so the frame rate does not move:
+  what is won is CPU time for the rest of the game.
 - Known to be plain, to do with numbers from Radu's machine: groups still
   bound slot by slot through the plain way
   (a group should be a set written once); a set written at every change
