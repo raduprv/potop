@@ -556,6 +556,19 @@ bool gpu_readback_buffer(gpu_readback_t *readback, uint32_t offset, gpu_buffer_t
 const void *gpu_readback_map(gpu_readback_t *readback);
 void gpu_readback_unmap(gpu_readback_t *readback);
 
+// The plain way (see the passes'): several copies and readbacks in a row,
+// described with SDL_GPU's structs (a rectangle of a texture at an offset
+// in it, a part of a buffer)
+typedef SDL_GPUCopyPass gpu_copy_pass_t;
+
+gpu_copy_pass_t *gpu_copy_begin(void);
+void gpu_copy_texture_at(gpu_copy_pass_t *copy, const SDL_GPUTextureLocation *source, const SDL_GPUTextureLocation *destination, uint32_t width,
+	uint32_t height);
+void gpu_copy_buffer_at(gpu_copy_pass_t *copy, const SDL_GPUBufferLocation *source, const SDL_GPUBufferLocation *destination, uint32_t size);
+void gpu_copy_read_texture(gpu_copy_pass_t *copy, const SDL_GPUTextureRegion *source, const SDL_GPUTextureTransferInfo *destination);
+void gpu_copy_read_buffer(gpu_copy_pass_t *copy, const SDL_GPUBufferRegion *source, const SDL_GPUTransferBufferLocation *destination);
+void gpu_copy_end(gpu_copy_pass_t *copy);
+
 // The fence gpu_submit_work gave: whether that work has run, waiting until
 // it has, letting the fence go (always, once)
 bool gpu_fence_done(gpu_fence_t *fence);
