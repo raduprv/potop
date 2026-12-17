@@ -756,11 +756,31 @@ float clouds_sun_through(const clouds_t *clouds, const float cloud_parameters[4]
 	}
 	on_sheet_x = position[0] + towards_sun[0] * climb - cloud_motion[0];
 	on_sheet_z = position[2] + towards_sun[2] * climb - cloud_motion[1];
-	texel_x = (int)SDL_floorf(on_sheet_x / CLOUD_WEATHER_METERS * (float)SHADOW_READ_SIZE);
-	texel_z = (int)SDL_floorf(on_sheet_z / CLOUD_WEATHER_METERS * (float)SHADOW_READ_SIZE);
-	texel_x = ((texel_x % SHADOW_READ_SIZE) + SHADOW_READ_SIZE) % SHADOW_READ_SIZE;
-	texel_z = ((texel_z % SHADOW_READ_SIZE) + SHADOW_READ_SIZE) % SHADOW_READ_SIZE;
-	return 1.0f - clamp_float(clouds->shadow_read[texel_z * SHADOW_READ_SIZE + texel_x], 0.0f, 1.0f) * cloud_parameters[2];
+	// Between the four texels around the point, as the shaders' sampler
+	// reads the texture: a texel of this copy is near a hundred meters of
+	// the map, and its nearest alone made the value jump as a cloud's edge
+	// went by
+	{
+		float at_x = on_sheet_x / CLOUD_WEATHER_METERS * (float)SHADOW_READ_SIZE - 0.5f;
+		float at_z = on_sheet_z / CLOUD_WEATHER_METERS * (float)SHADOW_READ_SIZE - 0.5f;
+		float part_x = at_x - SDL_floorf(at_x);
+		float part_z = at_z - SDL_floorf(at_z);
+		int next_x;
+		int next_z;
+		float taken;
+
+		texel_x = (int)SDL_floorf(at_x);
+		texel_z = (int)SDL_floorf(at_z);
+		texel_x = ((texel_x % SHADOW_READ_SIZE) + SHADOW_READ_SIZE) % SHADOW_READ_SIZE;
+		texel_z = ((texel_z % SHADOW_READ_SIZE) + SHADOW_READ_SIZE) % SHADOW_READ_SIZE;
+		next_x = (texel_x + 1) % SHADOW_READ_SIZE;
+		next_z = (texel_z + 1) % SHADOW_READ_SIZE;
+		taken = (clouds->shadow_read[texel_z * SHADOW_READ_SIZE + texel_x] * (1.0f - part_x)
+				+ clouds->shadow_read[texel_z * SHADOW_READ_SIZE + next_x] * part_x) * (1.0f - part_z)
+			+ (clouds->shadow_read[next_z * SHADOW_READ_SIZE + texel_x] * (1.0f - part_x)
+				+ clouds->shadow_read[next_z * SHADOW_READ_SIZE + next_x] * part_x) * part_z;
+		return 1.0f - clamp_float(taken, 0.0f, 1.0f) * cloud_parameters[2];
+	}
 }
 
 SDL_GPURenderPass *clouds_draw(clouds_t *clouds, SDL_GPUTexture *color_texture, SDL_GPUTexture *depth_texture, uint32_t width,
