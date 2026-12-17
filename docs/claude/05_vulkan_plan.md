@@ -468,10 +468,16 @@ is where things can look different.
   backend's own is about 4.5% (`write_read_set`, `push_block`). The game
   is bound by the card, not the CPU, so the frame rate does not move:
   what is won is CPU time for the rest of the game.
+- The card's clock (17 Dec 2026): `gpu_timestamps_begin_frame` and
+  `gpu_timestamp` in the layer (timestamp queries, a set a frame, read
+  seven frames later), `gpu_timer.h` measures by them the parts of the
+  frame it always named, and the console's `gpu_times` tells them. More
+  parts are a new name in `gpu_pass_t` and a begin and an end round
+  them in `world_render.c`.
 - Known to be plain, to do with numbers from Radu's machine: groups still
   bound slot by slot through the plain way
   (a group should be a set written once); a set written at every change
-  with no reuse; `gpu_timer.h`'s timestamps; no thread may call the
+  with no reuse; no thread may call the
   layer but the one that made the device (as `gpu.c` itself).
 
 ## 9. Ray tracing's first use

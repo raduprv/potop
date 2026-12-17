@@ -1866,6 +1866,20 @@ void gpu_compute_dispatch_indirect(gpu_compute_pass_t *pass, gpu_buffer_t *argum
 	backend_dispatch_compute_indirect(pass, arguments, offset);
 }
 
+bool gpu_timestamps_begin_frame(uint64_t nanoseconds[GPU_TIMESTAMP_SLOTS])
+{
+	SDL_memset(nanoseconds, 0, sizeof(uint64_t) * GPU_TIMESTAMP_SLOTS);
+	return gpu.device != NULL && gpu.command_buffer != NULL && backend_timestamps_begin_frame(gpu.command_buffer, nanoseconds, GPU_TIMESTAMP_SLOTS);
+}
+
+void gpu_timestamp(uint32_t slot)
+{
+	if (gpu.command_buffer != NULL && slot < GPU_TIMESTAMP_SLOTS)
+	{
+		backend_write_timestamp(gpu.command_buffer, slot);
+	}
+}
+
 void gpu_wait_idle(void)
 {
 	if (gpu.device != NULL)

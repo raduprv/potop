@@ -54,6 +54,10 @@
 #define DESCRIPTOR_POOL_SETS 512
 #define COMMAND_BUFFERS_MOST 64
 #define SWAPCHAIN_IMAGES_MOST 8
+#define TIMESTAMP_SLOTS 64
+// (a set is read when its turn comes again: seven frames after it was
+// marked, by when its commands have run)
+#define TIMESTAMP_FRAMES 8
 
 typedef enum
 {
@@ -295,6 +299,12 @@ struct SDL_GPUDevice
 	SDL_GPUTexture *nothing_texture;   // in the slots nothing was bound to
 	SDL_GPUSampler *nothing_sampler;
 	SDL_GPUBuffer *nothing_buffer;
+	// The card's clock: a set of timestamp queries a frame, in turns
+	VkQueryPool timestamp_pool;        // none: no such clock
+	uint32_t timestamp_bits;           // how many bits of a timestamp count
+	uint32_t timestamp_frame;          // the set being marked
+	uint64_t timestamp_sequence;       // the command buffer it was begun in
+	uint64_t timestamp_marked[TIMESTAMP_FRAMES];
 	SDL_GPUFence **free_fences;
 	int free_fence_count;
 	int free_fence_capacity;
@@ -818,6 +828,7 @@ static bool choose_physical_device(void)
 				vk->physical = devices[i];
 				vk->queue_family = family;
 				vk->properties = properties;
+				vk->timestamp_bits = families[family].timestampValidBits;
 			}
 			break;
 		}
@@ -939,6 +950,17 @@ SDL_GPUDevice *backend_create_device(SDL_GPUShaderFormat format_flags, bool debu
 	{
 		backend_destroy_device(vk);
 		return NULL;
+	}
+	if (vk->timestamp_bits > 0 && vk->properties.limits.timestampPeriod > 0.0f)
+	{
+		VkQueryPoolCreateInfo pool = { .sType = VK_STRUCTURE_TYPE_QUERY_POOL_CREATE_INFO };
+
+		pool.queryType = VK_QUERY_TYPE_TIMESTAMP;
+		pool.queryCount = TIMESTAMP_SLOTS * TIMESTAMP_FRAMES;
+		if (vkCreateQueryPool(vk->device, &pool, NULL, &vk->timestamp_pool) != VK_SUCCESS)
+		{
+			vk->timestamp_pool = VK_NULL_HANDLE;
+		}
 	}
 	// What a slot nothing was bound to reads: a texel, a few bytes
 	{
@@ -3408,6 +3430,59 @@ void backend_blit_texture(SDL_GPUCommandBuffer *command_buffer, const SDL_GPUBli
 		info->filter == SDL_GPU_FILTER_LINEAR ? VK_FILTER_LINEAR : VK_FILTER_NEAREST);
 }
 
+// The card's clock
+
+bool backend_timestamps_begin_frame(SDL_GPUCommandBuffer *command_buffer, Uint64 *nanoseconds, Uint32 slot_count)
+{
+	uint32_t next = (vk->timestamp_frame + 1) % TIMESTAMP_FRAMES;
+	uint32_t count = SDL_min(slot_count, (uint32_t)TIMESTAMP_SLOTS);
+
+	if (vk->timestamp_pool == VK_NULL_HANDLE)
+	{
+		return false;
+	}
+	// The set whose turn it is again: read (what of it is there), then
+	// begun anew for this frame
+	if (vk->timestamp_marked[next] != 0)
+	{
+		// (a query's value, then whether it is there)
+		uint64_t results[TIMESTAMP_SLOTS][2];
+		uint64_t mask = vk->timestamp_bits >= 64 ? UINT64_MAX : ((uint64_t)1 << vk->timestamp_bits) - 1;
+
+		SDL_zeroa(results);
+		vkGetQueryPoolResults(vk->device, vk->timestamp_pool, next * TIMESTAMP_SLOTS, TIMESTAMP_SLOTS, sizeof(results), results, sizeof(results[0]),
+			VK_QUERY_RESULT_64_BIT | VK_QUERY_RESULT_WITH_AVAILABILITY_BIT);
+		for (uint32_t i = 0; i < count; i++)
+		{
+			if ((vk->timestamp_marked[next] & ((uint64_t)1 << i)) != 0 && results[i][1] != 0)
+			{
+				nanoseconds[i] = (uint64_t)((double)(results[i][0] & mask) * (double)vk->properties.limits.timestampPeriod);
+			}
+		}
+	}
+	vkCmdResetQueryPool(command_buffer->commands, vk->timestamp_pool, next * TIMESTAMP_SLOTS, TIMESTAMP_SLOTS);
+	vk->timestamp_marked[next] = 0;
+	vk->timestamp_frame = next;
+	vk->timestamp_sequence = command_buffer->sequence;
+	return true;
+}
+
+void backend_write_timestamp(SDL_GPUCommandBuffer *command_buffer, Uint32 slot)
+{
+	uint64_t bit = (uint64_t)1 << (slot & 63u);
+
+	// (in the command buffer the set was begun in, a slot once: a query is
+	// written once between two resets)
+	if (vk->timestamp_pool == VK_NULL_HANDLE || slot >= TIMESTAMP_SLOTS || command_buffer->sequence != vk->timestamp_sequence
+		|| (vk->timestamp_marked[vk->timestamp_frame] & bit) != 0)
+	{
+		return;
+	}
+	vk->timestamp_marked[vk->timestamp_frame] |= bit;
+	vkCmdWriteTimestamp2(command_buffer->commands, VK_PIPELINE_STAGE_2_ALL_COMMANDS_BIT, vk->timestamp_pool,
+		vk->timestamp_frame * TIMESTAMP_SLOTS + slot);
+}
+
 // The end
 
 void backend_destroy_device(SDL_GPUDevice *device)
@@ -3472,6 +3547,10 @@ void backend_destroy_device(SDL_GPUDevice *device)
 			{
 				vkDestroyDescriptorSetLayout(device->device, device->uniform_layouts[i], NULL);
 			}
+		}
+		if (device->timestamp_pool != VK_NULL_HANDLE)
+		{
+			vkDestroyQueryPool(device->device, device->timestamp_pool, NULL);
 		}
 		if (device->uniform_pool != VK_NULL_HANDLE)
 		{

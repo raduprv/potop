@@ -91,6 +91,16 @@ bool backend_wait_for_fences(SDL_GPUDevice *device, bool wait_all, SDL_GPUFence 
 bool backend_wait_for_idle(SDL_GPUDevice *device);
 bool backend_window_supports_present_mode(SDL_GPUDevice *device, SDL_Window *window, SDL_GPUPresentMode present_mode);
 
+// Not SDL_GPU's (it has none): moments marked in the commands recorded,
+// read back some frames later as times on the card's own clock. A set of
+// slots a frame. backend_timestamps_begin_frame begins the frame's set in
+// the frame's command buffer and gives the oldest set's times in
+// nanoseconds (0: a slot not marked that frame, or not there yet); false:
+// the backend or the card has no such clock. backend_write_timestamp
+// marks a slot, once a frame
+bool backend_timestamps_begin_frame(SDL_GPUCommandBuffer *command_buffer, Uint64 *nanoseconds, Uint32 slot_count);
+void backend_write_timestamp(SDL_GPUCommandBuffer *command_buffer, Uint32 slot);
+
 #else
 
 static inline SDL_GPUCommandBuffer *backend_acquire_command_buffer(SDL_GPUDevice *device)
@@ -456,6 +466,20 @@ static inline bool backend_wait_for_idle(SDL_GPUDevice *device)
 static inline bool backend_window_supports_present_mode(SDL_GPUDevice *device, SDL_Window *window, SDL_GPUPresentMode present_mode)
 {
 	return SDL_WindowSupportsGPUPresentMode(device, window, present_mode);
+}
+
+static inline bool backend_timestamps_begin_frame(SDL_GPUCommandBuffer *command_buffer, Uint64 *nanoseconds, Uint32 slot_count)
+{
+	(void)command_buffer;
+	(void)nanoseconds;
+	(void)slot_count;
+	return false;
+}
+
+static inline void backend_write_timestamp(SDL_GPUCommandBuffer *command_buffer, Uint32 slot)
+{
+	(void)command_buffer;
+	(void)slot;
 }
 
 #endif

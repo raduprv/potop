@@ -15,22 +15,58 @@ void gpu_timer_destroy(gpu_timer_t *timer)
 	SDL_zerop(timer);
 }
 
+// A pass's two marks among the frame's timestamps (gpu.h)
+static uint32_t begin_slot(gpu_pass_t pass)
+{
+	return 2u * (uint32_t)pass;
+}
+
+static uint32_t end_slot(gpu_pass_t pass)
+{
+	return 2u * (uint32_t)pass + 1u;
+}
+
 void gpu_timer_begin_frame(gpu_timer_t *timer)
 {
+	uint64_t nanoseconds[GPU_TIMESTAMP_SLOTS];
+
+	timer->available = gpu_timestamps_begin_frame(nanoseconds);
 	timer->frame_count++;
 	timer->recent_frame_count++;
+	if (!timer->available)
+	{
+		return;
+	}
+	// (the frame of some frames ago, whose commands have run by now)
+	for (int pass = 0; pass < GPU_PASS_COUNT; pass++)
+	{
+		uint64_t begun = nanoseconds[begin_slot((gpu_pass_t)pass)];
+		uint64_t ended = nanoseconds[end_slot((gpu_pass_t)pass)];
+
+		if (begun != 0 && ended > begun)
+		{
+			double milliseconds = (double)(ended - begun) * 1e-6;
+
+			timer->milliseconds_sum[pass] += milliseconds;
+			timer->recent_milliseconds_sum[pass] += milliseconds;
+		}
+	}
 }
 
 void gpu_timer_begin(gpu_timer_t *timer, gpu_pass_t pass)
 {
-	(void)timer;
-	(void)pass;
+	if (timer->available && pass >= 0 && pass < GPU_PASS_COUNT)
+	{
+		gpu_timestamp(begin_slot(pass));
+	}
 }
 
 void gpu_timer_end(gpu_timer_t *timer, gpu_pass_t pass)
 {
-	(void)timer;
-	(void)pass;
+	if (timer->available && pass >= 0 && pass < GPU_PASS_COUNT)
+	{
+		gpu_timestamp(end_slot(pass));
+	}
 }
 
 double gpu_timer_average(const gpu_timer_t *timer, gpu_pass_t pass)

@@ -403,6 +403,19 @@ void gpu_pass_end(gpu_render_pass_t *pass);
 void gpu_pass_viewport(gpu_render_pass_t *pass, float x, float y, float width, float height);
 void gpu_pass_scissor(gpu_render_pass_t *pass, int x, int y, int width, int height);
 
+// Moments marked in the frame's commands, read back as times on the card's
+// own clock (the engine's own Vulkan backend alone: SDL_GPU has no such
+// thing). gpu_timestamps_begin_frame, once a frame before any mark: begins
+// the frame's set and gives the times of the set marked some frames ago,
+// in nanoseconds, a slot each (0: not marked that frame, or not there
+// yet); false: no such clock here. gpu_timestamp marks a slot where the
+// commands are now, inside a pass or between passes; a slot once a frame.
+// The difference between two slots is the card's time for what was
+// recorded between them (gpu_timer.h keeps those by pass)
+#define GPU_TIMESTAMP_SLOTS 64
+bool gpu_timestamps_begin_frame(uint64_t nanoseconds[GPU_TIMESTAMP_SLOTS]);
+void gpu_timestamp(uint32_t slot);
+
 // Until everything sent to the GPU has run (before releasing what it may
 // still use, or to time something)
 void gpu_wait_idle(void);

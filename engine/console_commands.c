@@ -1353,6 +1353,31 @@ void console_run_command(console_t *console, potop_t *potop, const char *line, c
 			SDL_Log("render_only: %-11s %s", world_render_skip_name(part), (potop->world.render_skip & (1u << part)) != 0 ? "LEFT OUT" : "drawn");
 		}
 	}
+	else if (SDL_strcmp(command, "gpu_times") == 0)
+	{
+		// The card's own time for each part of the frame (gpu_timer.h), a
+		// mean of the frames since this was last asked
+		gpu_timer_t *timer = &potop->world.gpu_timer;
+		double total = 0.0;
+
+		if (!timer->available)
+		{
+			SDL_Log("gpu_times: no timers on this backend (SDL_GPU has none: make GPU_BACKEND=vulkan)");
+		}
+		else
+		{
+			SDL_Log("gpu_times: the card's milliseconds a frame, over the last %d frames", timer->frame_count);
+			for (int pass = 0; pass < GPU_PASS_COUNT; pass++)
+			{
+				double milliseconds = gpu_timer_average(timer, (gpu_pass_t)pass);
+
+				total += milliseconds;
+				SDL_Log("  %-12s %6.3f", gpu_timer_pass_name((gpu_pass_t)pass), milliseconds);
+			}
+			SDL_Log("  %-12s %6.3f (of the parts timed: not the whole frame)", "together", total);
+			gpu_timer_reset(timer);
+		}
+	}
 	else if (SDL_strcmp(command, "gpu_costs") == 0)
 	{
 		// What each part of the picture costs: the frame's time with each

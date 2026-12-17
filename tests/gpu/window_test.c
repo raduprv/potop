@@ -6,6 +6,12 @@
 #include "gpu.h"
 #include <stdio.h>
 
+// The card's clock (the engine's own backend alone): a mark before each
+// frame's pass and one after it, read back some frames later
+static bool clock_there;
+static int timed_frames;
+static uint64_t longest_nanoseconds;
+
 static bool frame(float red, float green, float blue, uint8_t **pixels_out, uint32_t *width_out, uint32_t *height_out)
 {
 	gpu_color_target_t color;
@@ -14,6 +20,14 @@ static bool frame(float red, float green, float blue, uint8_t **pixels_out, uint
 	gpu.capture_next = pixels_out != NULL;
 	if (gpu_begin_frame())
 	{
+		uint64_t nanoseconds[GPU_TIMESTAMP_SLOTS];
+
+		clock_there = gpu_timestamps_begin_frame(nanoseconds);
+		if (nanoseconds[0] != 0 && nanoseconds[1] >= nanoseconds[0])
+		{
+			timed_frames++;
+			longest_nanoseconds = SDL_max(longest_nanoseconds, nanoseconds[1] - nanoseconds[0]);
+		}
 		SDL_zero(color);
 		color.texture = gpu_final_target();
 		color.load = SDL_GPU_LOADOP_CLEAR;
@@ -24,7 +38,11 @@ static bool frame(float red, float green, float blue, uint8_t **pixels_out, uint
 		color.clear[3] = 1.0f;
 		if (color.texture != NULL)
 		{
+			gpu_timestamp(0);
 			gpu_pass_end(gpu_pass_begin(&color, 1, NULL));
+			gpu_timestamp(1);
+			// (a slot marked twice in a frame: the second is not taken)
+			gpu_timestamp(1);
 			drawn = true;
 		}
 	}
@@ -97,6 +115,16 @@ int main(void)
 	printf("after the resize: %d frames of 4, the picture %u x %u\n", drawn, width, height);
 	failed |= drawn != 4 || pixels == NULL;
 	SDL_free(pixels);
+	// (13 frames: those of 7 and more frames ago have been read)
+	if (clock_there)
+	{
+		printf("the card's clock: %d frames timed, the longest pass %.3f ms\n", timed_frames, (double)longest_nanoseconds * 1e-6);
+		failed |= timed_frames < 3;
+	}
+	else
+	{
+		printf("the card's clock: none on this backend\n");
+	}
 	gpu_destroy();
 	SDL_DestroyWindow(window);
 	SDL_Quit();
