@@ -379,6 +379,39 @@ is where things can look different.
   what their shaders read beside a group. Stage 1 can start; the order
   of files is Opus's, smallest first.
 
+### Where stage 1 stands
+
+- Done (17 Dec 2026, by Claude, at Radu's word): **no SDL_GPU call is
+  left outside `engine/gpu.c` in the engine, the editor and the game**
+  (592 calls in 30 files that morning). Still to move: the tools (137
+  calls, `cloud_bake.c`, the previews) and `side_projects/wrecking_ball`
+  (262), which Radu and Opus are working in.
+- How: **the plain way** (`gpu.h`), decided for it. A renderer that draws
+  a few times a frame keeps giving its resources slot by slot
+  (`gpu_pass_textures`, `gpu_pass_storage_buffers`,
+  `gpu_pass_vertex_bindings`), opens its passes described with SDL_GPU's
+  structs (`gpu_pass_begin_described`, `gpu_compute_begin_described`) and
+  copies and reads back in a row (`gpu_copy_begin` ...). Each is one
+  SDL_GPU call, so the move was a rename, call for call, with nothing to
+  get wrong in the picture or the cost. Groups stay for who draws
+  hundreds of times a frame: the objects now, the land, the grass, the
+  wrecks and the actors when their turn comes (stage 4, measured).
+- What that costs the Vulkan backend (stage 2): it has to do for the
+  plain way what SDL_GPU does now: keep what is bound slot by slot and
+  write a set at the draw when it changed. A few tens of draws a frame
+  go that way; the thousands go by groups.
+- A pass the old code began on the frame's own command buffer is begun
+  only inside a frame, as before (`gpu.command_buffer != NULL ? ... :
+  NULL` at 21 places): the layer's begin would otherwise record it with
+  the work between frames. To tidy when the Vulkan backend makes the
+  frame's and the work's passes two calls.
+- The scene's group (3.2.1) is used by the objects alone so far; the
+  other lit renderers still bind the shadows, the ground and the lights
+  slot by slot (`shadow_map_bind_for_shading`, `scene_ground_bind`,
+  `lights_bind`, now on the plain way).
+- Not checked here: the picture and the frame rate. Compiled and linked
+  (game, editor, tools); the layer's tests pass on lavapipe.
+
 ## 9. Ray tracing's first use
 
 The sky occlusion stays a baked texture that every card reads with the
