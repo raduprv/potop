@@ -47,6 +47,20 @@ layout(set = TEXTURE_SET, binding = 7) uniform sampler2D unused_emissive_texture
 #define CLOUD_SHADOW_TEXTURE
 #include "underwater.glsl"
 
+// (compiled for the texture table, common.glsl's MATERIAL_TABLE: the
+// highlight alone pushed, once for all the plants' draws; the material's
+// own, parameters and more, from its draw's record's words 9 to 16, read
+// in main; no autumn's colors, nothing turns)
+#ifdef MATERIAL_TABLE
+layout(std140, set = UNIFORM_SET, binding = 1) uniform plant_material_block
+{
+	vec4 highlight_parameters;
+};
+const vec4 autumn_color_a = vec4(0.0);
+const vec4 autumn_color_b = vec4(0.0);
+vec4 parameters;
+vec4 more;
+#else
 layout(std140, set = UNIFORM_SET, binding = 1) uniform plant_material_block
 {
 	vec4 highlight_parameters;            // the highlight's color (sRGB 0..1), time (seconds, for the pulse)
@@ -55,6 +69,7 @@ layout(std140, set = UNIFORM_SET, binding = 1) uniform plant_material_block
 	vec4 parameters;                      // x: the moss (bark), y: the lighter tips (foliage), z: 1 cut out (foliage), w: 1 lit by its normals (cards)
 	vec4 more;                            // x: 1 the bark physically based (render.pbr_shading, and it has maps of its own): its normal map, and its occlusion and shine by orm_texture; y: the snow on the bark (0..1); z: 1 the snow lying on its boughs (OBJECT_FILE_SNOW)
 };
+#endif
 #define CLOUDS_EXPLICIT_LOD
 #include "clouds.glsl"
 #define GROUND_BINDING 8
@@ -109,6 +124,10 @@ float luminance(vec3 color)
 
 void main()
 {
+#ifdef MATERIAL_TABLE
+	parameters = draw_record_vec4(9u);
+	more = draw_record_vec4(13u);
+#endif
 	scene_depth_write();
 	// The highlight, as object.frag has it
 	// (DRY_FADE added: no water anywhere near it, ground_water.glsl)

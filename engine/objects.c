@@ -24,7 +24,11 @@
 // occlusion-roughness-metal, emissive (common.glsl, MATERIAL_TABLE)
 #define MATERIAL_TABLE_TEXTURES 4
 // A draw's record's words (common.glsl, DRAW_RECORD_WORDS)
-#define DRAW_RECORD_WORDS 4
+#define DRAW_RECORD_WORDS 24
+// A plant's draw's own words in its record: plant.vert's plant and
+// cut_out, plant.frag's parameters and more (four words each)
+#define DRAW_RECORD_PLANT_VERTEX 1
+#define DRAW_RECORD_PLANT_FRAGMENT 9
 // Floating objects can rise this far above the ground in a cell's bounds
 #define FLOATING_HEADROOM_METERS 20.0f
 // Floating objects sit this far above the water surface, so the water does
@@ -6400,6 +6404,8 @@ static bool draw_recorded(const objects_t *objects, int draw)
 static void refresh_draw_records(objects_t *objects)
 {
 	gpu_sampler_t *sharp;
+	int first_changed = -1;
+	int last_changed = -1;
 
 	if (!gpu_table_available() || objects->draw_count <= 0 || objects->draw_models == NULL || objects->draw_materials == NULL)
 	{
@@ -6410,7 +6416,7 @@ static void refresh_draw_records(objects_t *objects)
 	sharp = gpu_biased_sampler(objects->texture_bias);
 	if (objects->draw_record_buffer != NULL && objects->draw_record_capacity >= objects->draw_count
 		&& objects->draw_record_changes == gpu_table_changes() && objects->draw_record_stamp == objects->draw_table_stamp
-		&& objects->draw_record_sampler == sharp)
+		&& objects->draw_record_sampler == sharp && objects->draw_record_pbr == objects->pbr_shading)
 	{
 		return;
 	}
@@ -6438,11 +6444,17 @@ static void refresh_draw_records(objects_t *objects)
 		objects->draw_record_buffer = buffer;
 		objects->draw_record_capacity = capacity;
 		gpu_table_records(buffer);
+		// (all of them up, below: nothing of the new buffer is as it was)
+		SDL_memset(staging, 0xFF, sizeof(uint32_t) * DRAW_RECORD_WORDS * (size_t)capacity);
+		first_changed = 0;
+		last_changed = capacity - 1;
 	}
-	SDL_memset(objects->draw_record_staging, 0, sizeof(uint32_t) * DRAW_RECORD_WORDS * (size_t)objects->draw_record_capacity);
 	for (int d = 0; d < objects->draw_record_capacity; d++)
 	{
+		uint32_t record[DRAW_RECORD_WORDS];
 		uint32_t slots = GPU_TABLE_NONE;
+
+		SDL_zeroa(record);
 
 		if (d < objects->draw_count && objects->draw_materials[d] >= 0 && objects->draw_models[d] >= 0 && objects->draw_models[d] < objects->model_count)
 		{
@@ -6452,11 +6464,40 @@ static void refresh_draw_records(objects_t *objects)
 
 			slots = material_slots(objects, objects->draw_models[d], objects->draw_materials[d],
 				kind == DRAW_BUILDINGS || building_detail(kind, model) ? sharp : gpu.linear_repeat);
+			// A plant's own: what its shaders took from the blocks pushed
+			// for each draw (push_plant_uniforms), all of it the model's and
+			// the material's
+			if (kind == DRAW_PLANTS)
+			{
+				float wind_uniforms[16];
+				float fragment_words[8] =
+				{
+					material->moss, 0.0f, material->alpha_tested ? 1.0f : 0.0f, material->lighting_normals ? 1.0f : 0.0f,
+					objects->pbr_shading && material->shaded ? 1.0f : 0.0f, 0.0f, material->snow_cover ? 1.0f : 0.0f, 0.0f,
+				};
+
+				wind_block(objects, objects->draw_models[d], material, material->fruit ? 2.0f : 0.0f, wind_uniforms);
+				SDL_memcpy(&record[DRAW_RECORD_PLANT_VERTEX], &wind_uniforms[8], sizeof(float) * 8);
+				SDL_memcpy(&record[DRAW_RECORD_PLANT_FRAGMENT], fragment_words, sizeof(fragment_words));
+			}
 		}
-		objects->draw_record_staging[DRAW_RECORD_WORDS * (size_t)d] = slots;
+		record[0] = slots;
+		// (only what is another goes up: a texture streamed in changes a
+		// few records of thousands)
+		if (SDL_memcmp(&objects->draw_record_staging[DRAW_RECORD_WORDS * (size_t)d], record, sizeof(record)) != 0)
+		{
+			SDL_memcpy(&objects->draw_record_staging[DRAW_RECORD_WORDS * (size_t)d], record, sizeof(record));
+			first_changed = first_changed < 0 ? d : first_changed;
+			last_changed = d;
+		}
 	}
-	gpu_upload_buffer(objects->draw_record_buffer, 0, objects->draw_record_staging,
-		sizeof(uint32_t) * DRAW_RECORD_WORDS * (size_t)objects->draw_record_capacity);
+	if (first_changed >= 0)
+	{
+		gpu_upload_buffer(objects->draw_record_buffer, (uint32_t)(sizeof(uint32_t) * DRAW_RECORD_WORDS * (size_t)first_changed),
+			&objects->draw_record_staging[DRAW_RECORD_WORDS * (size_t)first_changed],
+			sizeof(uint32_t) * DRAW_RECORD_WORDS * (size_t)(last_changed - first_changed + 1));
+	}
+	objects->draw_record_pbr = objects->pbr_shading;
 	// (the sampler asked again: making the slots cannot have changed it,
 	// but what was released while they were made is counted from here)
 	objects->draw_record_changes = gpu_table_changes();
@@ -6588,6 +6629,14 @@ static int draw_models(const objects_t *objects, gpu_render_pass_t *pass, bool a
 		}
 		first_draw = count;
 	}
+	// The plants' with the texture table: what every plant's draw shares,
+	// once (the wind for plant.vert, the highlight for plant.frag); what
+	// is a draw's own is in its record
+	if (table && plants && camera_drawn(objects->prepared_pass))
+	{
+		gpu_push_block(GPU_STAGE_VERTEX, GPU_BLOCK_DRAW, objects->wind_uniform, sizeof(float) * 8);
+		gpu_push_block(GPU_STAGE_FRAGMENT, GPU_BLOCK_DRAW, objects->highlight_uniform, sizeof(float) * 4);
+	}
 	// (the camera's: nearest models first, objects_draw's order)
 	bool ordered = camera_drawn(objects->prepared_pass) && objects->draw_order_ready;
 	// What is bound now (models sharing an atlas, a set's props: not bound
@@ -6649,7 +6698,12 @@ static int draw_models(const objects_t *objects, gpu_render_pass_t *pass, bool a
 			gpu_pass_index_buffer(pass, model->index_buffer, model->index_size);
 			bound_model = objects->draw_models[d];
 		}
-		if (plants && camera_drawn(objects->prepared_pass))
+		if (plants && camera_drawn(objects->prepared_pass) && table)
+		{
+			// (the texture table's: the draw's record holds what is its
+			// own, the wind and the highlight pushed once, above)
+		}
+		else if (plants && camera_drawn(objects->prepared_pass))
 		{
 			// plant.vert's block and plant.frag's
 			push_plant_uniforms(objects, objects->draw_models[d], material, true);

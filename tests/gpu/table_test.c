@@ -20,7 +20,7 @@ static gpu_texture_t *one_texel(uint8_t r, uint8_t g, uint8_t b)
 
 // The records' buffer and the call's arguments (two draws of a quad), made
 // by main
-#define RECORD_WORDS 4
+#define RECORD_WORDS 24
 #define FIRST_RECORD 3
 static gpu_buffer_t *records;
 static gpu_buffer_t *arguments;
@@ -29,10 +29,12 @@ static gpu_buffer_t *arguments;
 // and the right half's, in the records from FIRST_RECORD on
 static void draw_halves(gpu_pipeline_t *pipeline, gpu_texture_t *target, uint32_t left_slot, uint32_t right_slot)
 {
-	uint32_t words[2 * RECORD_WORDS] = { left_slot, 0, 0, 0, right_slot, 0, 0, 0 };
+	uint32_t words[2 * RECORD_WORDS] = { 0 };
 	gpu_color_target_t color;
 	gpu_render_pass_t *pass;
 
+	words[0] = left_slot;
+	words[RECORD_WORDS] = right_slot;
 	gpu_upload_buffer(records, sizeof(uint32_t) * RECORD_WORDS * FIRST_RECORD, words, sizeof(words));
 	gpu_flush_uploads();
 	SDL_zero(color);

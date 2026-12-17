@@ -647,9 +647,13 @@ Steps, each one testable alone:
      draws' table is, and when the table forgot a texture or a sampler
      (`gpu_table_changes`). Every loaded model's materials are in the
      table (65536 slots), not only those in view.
-   - 3b: what is still pushed a draw into its record, a family at a
-     time: the plain objects' (wind, season, shading), the props', the
-     buildings', the plants' (`push_plant_uniforms`).
+   - 3b: what is still pushed a draw into its record (24 words a draw
+     now), a family at a time. *The plants' done, not yet seen running
+     in the game by me* (the seasons taken out first, which left their
+     blocks small): the wind and the highlight pushed once for all the
+     plants' draws, the model's and the material's own in the record
+     (words 1 to 16), only the records that changed sent up. Still to
+     do: the plain objects' (wind, shading), the props', the buildings'.
    - 3c: every model's geometry in the shared buffers (the plants'
      too; the 16-bit indices widened).
    - 3d: the table's draws sorted by pipeline, one indirect call each;

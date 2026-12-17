@@ -59,6 +59,18 @@ layout(std430, set = TEXTURE_SET, binding = 4) readonly buffer pieces_block
 };
 #endif
 
+// (compiled for the texture table, common.glsl's MATERIAL_TABLE: the wind
+// alone pushed, once for all the plants' draws; what is the draw's own,
+// plant and cut_out, from its record's words 1 to 8, read in main)
+#ifdef MATERIAL_TABLE
+layout(std140, set = UNIFORM_SET, binding = 1) uniform wind_block
+{
+	vec4 wind;
+	vec4 gusts;
+};
+vec4 plant;
+vec4 cut_out;
+#else
 layout(std140, set = UNIFORM_SET, binding = 1) uniform wind_block
 {
 	vec4 wind;                     // xy: where it blows towards (x, z); z: how hard (0..1); w: time (seconds)
@@ -66,6 +78,7 @@ layout(std140, set = UNIFORM_SET, binding = 1) uniform wind_block
 	vec4 plant;                    // x: its top's lean in a gale (meters at size 1); y: its leaves' shaking (meters); z: its lowest point; w: its height
 	vec4 cut_out;                  // x: 1 for a cut out material (the leaves shake); y: not used; z: its stiffness (0..1); w: 2 for its fruit (each shakes as one)
 };
+#endif
 
 layout(location = 0) out vec3 world_position;
 layout(location = 1) out vec3 world_normal;
@@ -219,6 +232,10 @@ vec3 wind_offset(float clock, vec3 position)
 void main()
 {
 	pass_draw_number();
+#ifdef MATERIAL_TABLE
+	plant = draw_record_vec4(1u);
+	cut_out = draw_record_vec4(5u);
+#endif
 	plant_info = plant_data;
 	// (no autumn: no card of the foliage turned)
 	turned = 0.0;

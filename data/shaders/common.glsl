@@ -49,13 +49,15 @@
 // pass_draw_number() for the fragment shader to know it too. A record's
 // first word: the first of its material's slots in the texture table,
 // side by side in the order color, normal, occlusion-roughness-metal,
-// emissive
+// emissive. The words after it are the draw's kind's own (a plant's:
+// plant_vertex.glsl, plant_body.glsl), read four at a time by
+// draw_record_vec4 (after pass_draw_number, in a vertex shader)
 #ifdef MATERIAL_TABLE
 #extension GL_EXT_nonuniform_qualifier : require
 #ifdef VERTEX_SHADER
 #extension GL_ARB_shader_draw_parameters : require
 #endif
-#define DRAW_RECORD_WORDS 4u
+#define DRAW_RECORD_WORDS 24u
 layout(set = TABLE_SET, binding = 0) uniform sampler2D table_textures[];
 layout(std430, set = TABLE_SET, binding = 1) readonly buffer draw_record_buffer
 {
@@ -76,6 +78,13 @@ void pass_draw_number()
 layout(location = 15) flat in uint draw_number;
 #define material_first_slot draw_records[DRAW_RECORD_WORDS * draw_number]
 #endif
+vec4 draw_record_vec4(uint word)
+{
+	uint first = DRAW_RECORD_WORDS * draw_number + word;
+
+	return vec4(uintBitsToFloat(draw_records[first]), uintBitsToFloat(draw_records[first + 1u]), uintBitsToFloat(draw_records[first + 2u]),
+		uintBitsToFloat(draw_records[first + 3u]));
+}
 #else
 #ifdef VERTEX_SHADER
 void pass_draw_number()
