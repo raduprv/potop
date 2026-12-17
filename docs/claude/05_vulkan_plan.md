@@ -669,9 +669,33 @@ Steps, each one testable alone:
      backends. Still to do: the plants (pools of their own: their
      vertices, tangents and plant data), which is where the memory
      goes: to be weighed first.
-   - 3d: the table's draws sorted by pipeline, one indirect call each;
-     the draws of what is not in view cost an empty draw on the card.
-     The models' near-first order between themselves goes (to be
-     measured with gpu_times; a sort on the card if it costs).
+   - 3d: one call a pipeline, the draws put in order on the card.
+     *The call itself done* (`gpu_draw_indexed_indirect_count`,
+     `gpu_draws_counted`; tests/gpu/draw_test). The rest, as designed
+     (agreed with Radu: the near-first order between models is kept,
+     made on the card, not dropped):
+     - a draw's class for the camera and for the shadows (the pipeline
+       it is drawn with: the camera's seven calls of draw_models, the
+       shadows' four), told to the culling in the draws' table's flags;
+       a class's draws have a fixed run of places in a second, ordered
+       arguments buffer (the CPU knows each class's first place and how
+       many it has at most);
+     - the culling's COUNT keeps each model's nearest visible instance
+       (an atomic least, a buffer a model); OFFSETS, after the
+       arguments, puts every draw that has instances into its class's
+       run by steps of that distance (a histogram of class x step, its
+       sums, a scatter: as the CPU orders the cells), writes which draw
+       is at each place (the order buffer) and how many each class got
+       (the counts, for the counted call);
+     - the vertex shaders compiled for the table take the draw's number
+       from the order buffer at the call's word plus gl_DrawID (a vertex
+       storage buffer of the pass), not the sum itself;
+     - draw_models, with the table: a class a call (the shared buffers
+       bound, the call's word its class's first place), then one by one
+       only the draws that are in no class (not in the shared buffers),
+       and everything one by one when the near map's still layer is
+       drawn a part a frame or the draws are told to the log.
+     The arguments in the table's order are still written: the moss's
+     shells and the draws of no class read them.
 4. `find_cells` in compute; what the CPU still wants to know (textures
    to stream) read back a frame late.

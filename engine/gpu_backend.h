@@ -113,6 +113,13 @@ Uint32 backend_table_take(SDL_GPUDevice *device, Uint32 count);
 bool backend_table_write(SDL_GPUDevice *device, Uint32 slot, SDL_GPUTexture *texture, SDL_GPUSampler *sampler);
 void backend_table_give_back(SDL_GPUDevice *device, Uint32 first, Uint32 count);
 void backend_push_draw_word(SDL_GPURenderPass *render_pass, Uint32 word);
+// A call of as many draws as a word of a buffer on the card says (at most
+// most_draws; the arguments past the count are to draw nothing: where the
+// card cannot count, all most_draws are made). backend_draws_counted:
+// whether there is such a call at all (the engine's own backend alone)
+bool backend_draws_counted(SDL_GPUDevice *device);
+void backend_draw_indexed_primitives_indirect_count(SDL_GPURenderPass *render_pass, SDL_GPUBuffer *buffer, Uint32 offset, SDL_GPUBuffer *count_buffer,
+	Uint32 count_offset, Uint32 most_draws);
 // The draws' records: a buffer every vertex and fragment shader can read
 // beside the table (common.glsl, draw_records), by the draw's number
 void backend_table_records(SDL_GPUDevice *device, SDL_GPUBuffer *buffer);
@@ -532,6 +539,22 @@ static inline void backend_table_give_back(SDL_GPUDevice *device, Uint32 first, 
 	(void)device;
 	(void)first;
 	(void)count;
+}
+
+static inline bool backend_draws_counted(SDL_GPUDevice *device)
+{
+	(void)device;
+	return false;
+}
+
+static inline void backend_draw_indexed_primitives_indirect_count(SDL_GPURenderPass *render_pass, SDL_GPUBuffer *buffer, Uint32 offset,
+	SDL_GPUBuffer *count_buffer, Uint32 count_offset, Uint32 most_draws)
+{
+	// (SDL_GPU has no such call: all of them, those past the count drawing
+	// nothing)
+	(void)count_buffer;
+	(void)count_offset;
+	SDL_DrawGPUIndexedPrimitivesIndirect(render_pass, buffer, offset, most_draws);
 }
 
 static inline void backend_table_records(SDL_GPUDevice *device, SDL_GPUBuffer *buffer)

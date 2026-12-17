@@ -148,6 +148,49 @@ int main(void)
 	printf("not moved, right: %3d %3d %3d %3d (expected 100 150 100 255), the left kept: alpha %d (expected 255)\n", right[0], right[1], right[2], right[3],
 		left[3]);
 	failed |= right[0] != 100 || right[1] != 150 || right[2] != 100 || right[3] != 255 || left[3] != 255;
+	// The same again by a call the card counts: three sets of arguments,
+	// the count says one; the two past it would cover the left half
+	{
+		const uint32_t counted[15] = { 6, 1, 0, 0, 0, 6, 1, 0, 0, 0, 6, 1, 0, 0, 0 };
+		const uint32_t one = 1;
+		const float no_shift[4] = { 0.0f, 0.0f, 0.0f, 0.0f };
+		const float left_shift[4] = { -1.0f, 0.0f, 0.0f, 0.0f };
+		gpu_buffer_t *counted_arguments = gpu_create_buffer(SDL_GPU_BUFFERUSAGE_INDIRECT, sizeof(counted));
+		gpu_buffer_t *count = gpu_create_buffer(SDL_GPU_BUFFERUSAGE_INDIRECT, sizeof(one));
+
+		gpu_upload_buffer(counted_arguments, 0, counted, sizeof(counted));
+		gpu_upload_buffer(count, 0, &one, sizeof(one));
+		gpu_flush_uploads();
+		color.load = SDL_GPU_LOADOP_CLEAR;
+		pass = gpu_pass_begin(&color, 1, NULL);
+		gpu_pass_pipeline(pass, pipeline);
+		gpu_pass_textures(pass, GPU_STAGE_FRAGMENT, 1, &between, 1);
+		failed |= !gpu_group_bind_mapped(pass, material, &material_map);
+		gpu_pass_vertex_buffers(pass, 0, &vertex, 1);
+		gpu_pass_index_buffer(pass, index, SDL_GPU_INDEXELEMENTSIZE_16BIT);
+		// (where the card counts: one draw, the right half; where it does
+		// not, all three are made, and the test tells no more than that)
+		gpu_push_block(GPU_STAGE_VERTEX, GPU_BLOCK_DRAW, gpu_draws_counted() ? no_shift : left_shift, sizeof(no_shift));
+		gpu_push_block(GPU_STAGE_FRAGMENT, GPU_BLOCK_DRAW, tint, sizeof(tint));
+		gpu_draw_indexed_indirect_count(pass, counted_arguments, 0, count, 0, 3);
+		gpu_pass_end(pass);
+		read_texels(target, left, right);
+		if (gpu_draws_counted())
+		{
+			printf("counted by the card, right: %3d %3d %3d %3d (expected 100 150 100 255), left: alpha %d (expected 0)\n", right[0], right[1], right[2],
+				right[3], left[3]);
+			failed |= right[0] != 100 || right[1] != 150 || right[2] != 100 || right[3] != 255 || left[3] != 0;
+		}
+		else
+		{
+			printf("no call counted by the card here: all the draws made, left: %3d %3d %3d %3d (expected 100 150 100 255)\n", left[0], left[1],
+				left[2], left[3]);
+			failed |= left[0] != 100 || left[1] != 150 || left[2] != 100 || left[3] != 255;
+		}
+		color.load = SDL_GPU_LOADOP_LOAD;
+		gpu_release_buffer(counted_arguments);
+		gpu_release_buffer(count);
+	}
 	// A map asking for a slot the group does not hold must not bind
 	gpu_group_map_texture(&material_map, GPU_STAGE_FRAGMENT, 2, 3);
 	SDL_SetHint(SDL_HINT_ASSERT, "ignore");

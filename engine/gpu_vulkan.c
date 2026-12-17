@@ -305,6 +305,7 @@ struct SDL_GPUDevice
 	SDL_GPUBuffer *nothing_buffer;
 	// The texture table: one set of TABLE_SLOTS textures, each written when
 	// put in, read by the shaders by its slot
+	bool indirect_count;               // draws counted by the card (vkCmdDrawIndexedIndirectCount)
 	bool table_wanted;                 // the card can: the device made with what it takes
 	bool table_available;
 	VkDescriptorSetLayout table_layout;
@@ -910,6 +911,9 @@ static bool create_logical_device(void)
 		&& properties_12.maxPerStageDescriptorUpdateAfterBindSampledImages >= TABLE_SLOTS
 		&& properties_12.maxDescriptorSetUpdateAfterBindSamplers >= TABLE_SLOTS
 		&& properties_12.maxDescriptorSetUpdateAfterBindSampledImages >= TABLE_SLOTS;
+	// (a call of as many draws as a buffer on the card says)
+	vk->indirect_count = supported_12.drawIndirectCount && supported.multiDrawIndirect;
+	features_12.drawIndirectCount = vk->indirect_count ? VK_TRUE : VK_FALSE;
 	if (vk->table_wanted)
 	{
 		features.features.shaderSampledImageArrayDynamicIndexing = VK_TRUE;
@@ -3258,6 +3262,30 @@ void backend_draw_indexed_primitives_indirect(SDL_GPURenderPass *render_pass, SD
 
 	flush_graphics(command_buffer);
 	vkCmdDrawIndexedIndirect(command_buffer->commands, buffer->buffer, offset, draw_count, sizeof(VkDrawIndexedIndirectCommand));
+}
+
+bool backend_draws_counted(SDL_GPUDevice *device)
+{
+	return device->indirect_count;
+}
+
+void backend_draw_indexed_primitives_indirect_count(SDL_GPURenderPass *render_pass, SDL_GPUBuffer *buffer, Uint32 offset, SDL_GPUBuffer *count_buffer,
+	Uint32 count_offset, Uint32 most_draws)
+{
+	SDL_GPUCommandBuffer *command_buffer = (SDL_GPUCommandBuffer *)render_pass;
+
+	flush_graphics(command_buffer);
+	if (vk->indirect_count)
+	{
+		vkCmdDrawIndexedIndirectCount(command_buffer->commands, buffer->buffer, offset, count_buffer->buffer, count_offset, most_draws,
+			sizeof(VkDrawIndexedIndirectCommand));
+	}
+	else
+	{
+		// (a card that cannot: all of them, those past the count drawing
+		// nothing, as the caller left them)
+		vkCmdDrawIndexedIndirect(command_buffer->commands, buffer->buffer, offset, most_draws, sizeof(VkDrawIndexedIndirectCommand));
+	}
 }
 
 // Compute passes

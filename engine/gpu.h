@@ -536,6 +536,15 @@ void gpu_draw_indexed(gpu_render_pass_t *pass, uint32_t index_count, uint32_t in
 // index, vertex offset, first instance: five words each) are in a buffer
 // from an offset in bytes: written by a compute pass, not read on the CPU
 void gpu_draw_indexed_indirect(gpu_render_pass_t *pass, gpu_buffer_t *arguments, uint32_t offset, uint32_t draw_count);
+// The same, of as many draws as the word at count_offset of a buffer on
+// the card says (made with SDL_GPU_BUFFERUSAGE_INDIRECT; a compute pass
+// wrote it), at most most_draws: for draws put together on the card, the
+// CPU never knowing how many. The arguments past the count are to draw
+// nothing (no instances): where the card or the backend cannot count
+// (gpu_draws_counted false), all most_draws are made
+bool gpu_draws_counted(void);
+void gpu_draw_indexed_indirect_count(gpu_render_pass_t *pass, gpu_buffer_t *arguments, uint32_t offset, gpu_buffer_t *count_buffer,
+	uint32_t count_offset, uint32_t most_draws);
 
 // A compute pass, recorded where the frame's or the work's commands are
 // (gpu_commands). What it writes, storage textures (a level and a layer

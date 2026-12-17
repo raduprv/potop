@@ -2195,6 +2195,17 @@ void gpu_draw_indexed_indirect(gpu_render_pass_t *pass, gpu_buffer_t *arguments,
 	backend_draw_indexed_primitives_indirect(pass, arguments, offset, draw_count);
 }
 
+bool gpu_draws_counted(void)
+{
+	return gpu.device != NULL && backend_draws_counted(gpu.device);
+}
+
+void gpu_draw_indexed_indirect_count(gpu_render_pass_t *pass, gpu_buffer_t *arguments, uint32_t offset, gpu_buffer_t *count_buffer,
+	uint32_t count_offset, uint32_t most_draws)
+{
+	backend_draw_indexed_primitives_indirect_count(pass, arguments, offset, count_buffer, count_offset, most_draws);
+}
+
 gpu_compute_pass_t *gpu_compute_begin(const gpu_written_texture_t *written_textures, uint32_t written_texture_count,
 	gpu_buffer_t *const *written_buffers, uint32_t written_buffer_count)
 {
