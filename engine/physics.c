@@ -4792,8 +4792,27 @@ static void step_follow(physics_t *physics, objects_t *objects, terrain_t *terra
 			instance->rotation[1] = move->transform.q.v.y;
 			instance->rotation[2] = move->transform.q.v.z;
 			instance->rotation[3] = move->transform.q.s;
-			// (its shadow moves with it, if it is on the near shadow map)
-			objects_note_body_moved(objects, body->instance);
+			// Its shadow moves with it, if it is on the near shadow map:
+			// once it has gone half a centimeter, or turned half a degree,
+			// from where its shadow was last asked for (awake is not moving)
+			{
+				const float moved_meters = 0.005f;
+				const float turned_cosine = 0.99999f;   // of half the angle: about half a degree
+				float dx = instance->x - body->shadow_pose[0];
+				float dy = instance->y - body->shadow_pose[1];
+				float dz = instance->z - body->shadow_pose[2];
+				float same = instance->rotation[0] * body->shadow_pose[3] + instance->rotation[1] * body->shadow_pose[4]
+					+ instance->rotation[2] * body->shadow_pose[5] + instance->rotation[3] * body->shadow_pose[6];
+
+				if (dx * dx + dy * dy + dz * dz > moved_meters * moved_meters || SDL_fabsf(same) < turned_cosine)
+				{
+					body->shadow_pose[0] = instance->x;
+					body->shadow_pose[1] = instance->y;
+					body->shadow_pose[2] = instance->z;
+					SDL_memcpy(&body->shadow_pose[3], instance->rotation, sizeof(float) * 4);
+					objects_note_body_moved(objects, body->instance);
+				}
+			}
 			// (moving, or come to rest where it is now: the navigation
 			// goes by where things stand)
 			objects_set_awake(objects, body->instance, !move->fellAsleep);

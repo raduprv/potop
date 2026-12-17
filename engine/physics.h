@@ -136,6 +136,11 @@ typedef struct
 	float pose_previous[7];
 	float pose_current[7];
 	bool pose_known;
+	// Where it was when its shadow was last asked to be drawn again: a
+	// body awake but lying still (a boulder in the water, pushed and
+	// going nowhere) does not ask again until it has gone or turned a
+	// little from there
+	float shadow_pose[7];
 	// What the water did to it the last time it was looked at (for the
 	// inspector)
 	float water_submerged;         // fraction under water
