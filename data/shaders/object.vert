@@ -27,6 +27,18 @@ layout(location = 5) in float instance_fade;             // 1 = fully there, 0 =
 layout(location = 6) in vec4 model_tangent;              // along the texture's U; w: the bitangent's sign
 layout(location = 7) in uvec2 instance_emissive_off;     // its emissive groups put out (object_format.h, OBJECT_FILE_EMISSIVE_GROUPS)
 
+// (compiled for the texture table, common.glsl's MATERIAL_TABLE: the wind
+// alone pushed, once for all the draws; what is the draw's own, plant and
+// cut_out, from its record's words 1 to 8, read in main)
+#ifdef MATERIAL_TABLE
+layout(std140, set = UNIFORM_SET, binding = 1) uniform wind_block
+{
+	vec4 wind;
+	vec4 gusts;
+};
+vec4 plant;
+vec4 cut_out;
+#else
 layout(std140, set = UNIFORM_SET, binding = 1) uniform wind_block
 {
 	vec4 wind;                     // xy: where it blows towards (x, z); z: how hard (0..1); w: time (seconds)
@@ -34,6 +46,7 @@ layout(std140, set = UNIFORM_SET, binding = 1) uniform wind_block
 	vec4 plant;                    // x: its top's lean in a gale (meters at size 1); y: its leaves' shaking (meters); z: its lowest point; w: its height
 	vec4 cut_out;                  // x: 1 for a cut out material (the leaves shake); y: not used; w: 1 for a building's details (shifted with it, the temporal anti-aliasing's)
 };
+#endif
 
 layout(location = 0) out vec3 world_position;
 layout(location = 1) out vec3 world_normal;
@@ -83,6 +96,10 @@ vec3 wind_offset(float clock)
 void main()
 {
 	pass_draw_number();
+#ifdef MATERIAL_TABLE
+	plant = draw_record_vec4(1u);
+	cut_out = draw_record_vec4(5u);
+#endif
 	vec3 turned = rotate(instance_rotation, model_position);
 	vec3 turned_normal = rotate(instance_rotation, model_normal);
 

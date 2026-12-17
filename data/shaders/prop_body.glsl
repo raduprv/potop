@@ -52,6 +52,31 @@ layout(set = TEXTURE_SET, binding = 7) uniform sampler2D emissive_texture;      
 #define CLOUD_SHADOW_TEXTURE
 #include "underwater.glsl"
 
+// (compiled for the texture table, common.glsl's MATERIAL_TABLE: the block
+// is pushed once for all the draws, and what is a draw's own, from pbr to
+// relief_parameters, comes from its record's words 9 to 24, read in main;
+// the block's own of those are not looked at)
+#ifdef MATERIAL_TABLE
+layout(std140, set = UNIFORM_SET, binding = 1) uniform material_block
+{
+	vec4 highlight_parameters;            // the highlight's color (sRGB 0..1), time (seconds, for the pulse)
+	int alpha_tested;
+	int pushed_pbr;                              // 1: physically based (see above)
+	int pushed_lighting_normals;                 // 1: the normals light the face, the same from either side (plant cards)
+	int pushed_triplanar;                        // 1: triplanar (see above)
+	vec4 pushed_weathering_parameters;           // x: meters a repeat (triplanar), y: how much lichen grows (0..1; below 0: not weathered), z: the snow (0..1), w: how much moss (0..1)
+	vec4 pushed_show_parameters;                 // x: 0 as it is; the weathering as gray: 1 its crevices, 2 its edges, 3 its sky (tools/prop_editor)
+	vec4 pushed_relief_parameters;               // a building's thatch: x 1 its texture's relief marched into (parallax), y how deep it goes (m)
+	vec4 look_roof;                       // the buildings' look (settings): each roof's lightness, fading, warmth; its weathered patches
+	vec4 look_more;                       // x the roofs' runs down the slope, y their mended stretches, z how much old wood dulls out of the sky
+};
+int pbr;
+int lighting_normals;
+int triplanar;
+vec4 weathering_parameters;
+vec4 show_parameters;
+vec4 relief_parameters;
+#else
 layout(std140, set = UNIFORM_SET, binding = 1) uniform material_block
 {
 	vec4 highlight_parameters;            // the highlight's color (sRGB 0..1), time (seconds, for the pulse)
@@ -65,6 +90,7 @@ layout(std140, set = UNIFORM_SET, binding = 1) uniform material_block
 	vec4 look_roof;                       // the buildings' look (settings): each roof's lightness, fading, warmth; its weathered patches
 	vec4 look_more;                       // x the roofs' runs down the slope, y their mended stretches, z how much old wood dulls out of the sky
 };
+#endif
 #define CLOUDS_EXPLICIT_LOD
 #include "clouds.glsl"
 #define GROUND_BINDING 8
@@ -406,6 +432,18 @@ vec2 parallax_uv(vec2 uv, float depth_meters)
 
 void main()
 {
+#ifdef MATERIAL_TABLE
+	{
+		vec4 switches = draw_record_vec4(9u);
+
+		pbr = int(switches.x);
+		lighting_normals = int(switches.y);
+		triplanar = int(switches.z);
+		weathering_parameters = draw_record_vec4(13u);
+		show_parameters = draw_record_vec4(17u);
+		relief_parameters = draw_record_vec4(21u);
+	}
+#endif
 		scene_depth_write();
 	surface_uv = texture_uv;
 #ifdef BUILDING

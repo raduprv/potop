@@ -647,13 +647,17 @@ Steps, each one testable alone:
      draws' table is, and when the table forgot a texture or a sampler
      (`gpu_table_changes`). Every loaded model's materials are in the
      table (65536 slots), not only those in view.
-   - 3b: what is still pushed a draw into its record (24 words a draw
-     now), a family at a time. *The plants' done, not yet seen running
-     in the game by me* (the seasons taken out first, which left their
-     blocks small): the wind and the highlight pushed once for all the
-     plants' draws, the model's and the material's own in the record
-     (words 1 to 16), only the records that changed sent up. Still to
-     do: the plain objects' (wind, shading), the props', the buildings'.
+   - *3b, done, the plants' seen running by Radu, the others' not yet
+     seen by anyone:* **nothing pushed a draw.** What a draw's shaders
+     took from the blocks pushed for it is in its record (32 words a
+     draw): the wind's own (the model's lean and shake), and for the
+     fragment shaders the plants' material, the others' switches,
+     weathering, show and relief. What a call's draws share is pushed
+     once a call of draw_models: the wind, and the plants' highlight or
+     the others' block (highlight, the buildings' look, the fires). The
+     records are made again when a setting they hold changes
+     (draw_record_inputs), and only those that changed are sent up. The
+     moss's shells still push theirs a layer.
    - 3c: every model's geometry in the shared buffers (the plants'
      too; the 16-bit indices widened).
    - 3d: the table's draws sorted by pipeline, one indirect call each;

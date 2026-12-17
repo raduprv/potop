@@ -24,11 +24,20 @@
 // occlusion-roughness-metal, emissive (common.glsl, MATERIAL_TABLE)
 #define MATERIAL_TABLE_TEXTURES 4
 // A draw's record's words (common.glsl, DRAW_RECORD_WORDS)
-#define DRAW_RECORD_WORDS 24
+#define DRAW_RECORD_WORDS 32
 // A plant's draw's own words in its record: plant.vert's plant and
 // cut_out, plant.frag's parameters and more (four words each)
 #define DRAW_RECORD_PLANT_VERTEX 1
 #define DRAW_RECORD_PLANT_FRAGMENT 9
+// Any other draw's: object.vert's plant and cut_out (the wind); then what
+// object.frag and prop_body.glsl took from the block pushed for each draw:
+// the switches (pbr, lighting normals, triplanar), the weathering (the
+// plain objects' season), the show, the relief (four words each)
+#define DRAW_RECORD_WIND 1
+#define DRAW_RECORD_SWITCHES 9
+#define DRAW_RECORD_WEATHERING 13
+#define DRAW_RECORD_SHOW 17
+#define DRAW_RECORD_RELIEF 21
 // Floating objects can rise this far above the ground in a cell's bounds
 #define FLOATING_HEADROOM_METERS 20.0f
 // Floating objects sit this far above the water surface, so the water does
@@ -6406,6 +6415,12 @@ static void refresh_draw_records(objects_t *objects)
 	gpu_sampler_t *sharp;
 	int first_changed = -1;
 	int last_changed = -1;
+	// (what the records hold of the settings: objects.h)
+	float inputs[5] =
+	{
+		objects->pbr_shading ? 1.0f : 0.0f, objects->age_overridden ? 1.0f : 0.0f, objects->age_override, objects->relief_off ? 1.0f : 0.0f,
+		objects->snow_amount,
+	};
 
 	if (!gpu_table_available() || objects->draw_count <= 0 || objects->draw_models == NULL || objects->draw_materials == NULL)
 	{
@@ -6416,7 +6431,7 @@ static void refresh_draw_records(objects_t *objects)
 	sharp = gpu_biased_sampler(objects->texture_bias);
 	if (objects->draw_record_buffer != NULL && objects->draw_record_capacity >= objects->draw_count
 		&& objects->draw_record_changes == gpu_table_changes() && objects->draw_record_stamp == objects->draw_table_stamp
-		&& objects->draw_record_sampler == sharp && objects->draw_record_pbr == objects->pbr_shading)
+		&& objects->draw_record_sampler == sharp && SDL_memcmp(objects->draw_record_inputs, inputs, sizeof(inputs)) == 0)
 	{
 		return;
 	}
@@ -6480,6 +6495,45 @@ static void refresh_draw_records(objects_t *objects)
 				SDL_memcpy(&record[DRAW_RECORD_PLANT_VERTEX], &wind_uniforms[8], sizeof(float) * 8);
 				SDL_memcpy(&record[DRAW_RECORD_PLANT_FRAGMENT], fragment_words, sizeof(fragment_words));
 			}
+			else
+			{
+				// Any other's: as draw_models pushed them for each draw,
+				// by its kind (the camera's values: a shadow map's shader
+				// reads none of them)
+				float wind_uniforms[16];
+				float switches[4];
+				material_uniforms_t uniforms;
+
+				SDL_zero(uniforms);
+				if (kind == DRAW_PROPS)
+				{
+					prop_material_uniforms(objects, model, material, &uniforms);
+				}
+				else if (kind == DRAW_BUILDINGS)
+				{
+					building_material_uniforms(objects, model, material, &uniforms);
+				}
+				else
+				{
+					uniforms.pbr = objects->pbr_shading && material->shaded ? 1 : 0;
+					uniforms.lighting_normals = material->lighting_normals ? 1 : 0;
+					if (material->deciduous)
+					{
+						deciduous_season(objects->month, uniforms.weathering);
+					}
+					uniforms.weathering[3] = building_detail(kind, model) ? 1.0f : 0.0f;
+				}
+				switches[0] = (float)uniforms.pbr;
+				switches[1] = (float)uniforms.lighting_normals;
+				switches[2] = (float)uniforms.triplanar;
+				switches[3] = 0.0f;
+				wind_block(objects, objects->draw_models[d], material, building_detail(kind, model) ? 1.0f : (material->fruit ? 2.0f : 0.0f), wind_uniforms);
+				SDL_memcpy(&record[DRAW_RECORD_WIND], &wind_uniforms[8], sizeof(float) * 8);
+				SDL_memcpy(&record[DRAW_RECORD_SWITCHES], switches, sizeof(switches));
+				SDL_memcpy(&record[DRAW_RECORD_WEATHERING], uniforms.weathering, sizeof(uniforms.weathering));
+				SDL_memcpy(&record[DRAW_RECORD_SHOW], uniforms.show, sizeof(uniforms.show));
+				SDL_memcpy(&record[DRAW_RECORD_RELIEF], uniforms.relief, sizeof(uniforms.relief));
+			}
 		}
 		record[0] = slots;
 		// (only what is another goes up: a texture streamed in changes a
@@ -6497,7 +6551,7 @@ static void refresh_draw_records(objects_t *objects)
 			&objects->draw_record_staging[DRAW_RECORD_WORDS * (size_t)first_changed],
 			sizeof(uint32_t) * DRAW_RECORD_WORDS * (size_t)(last_changed - first_changed + 1));
 	}
-	objects->draw_record_pbr = objects->pbr_shading;
+	SDL_memcpy(objects->draw_record_inputs, inputs, sizeof(inputs));
 	// (the sampler asked again: making the slots cannot have changed it,
 	// but what was released while they were made is counted from here)
 	objects->draw_record_changes = gpu_table_changes();
@@ -6542,6 +6596,28 @@ static int draw_models(const objects_t *objects, gpu_render_pass_t *pass, bool a
 	// own; pushed again only where that changes from one draw to the next
 	material_uniforms.pbr = -1;
 	material_uniforms.lighting_normals = -1;
+	// With the texture table: what every draw of the call shares, once
+	// (the wind for the vertex shaders; for the fragment shaders the
+	// plants' highlight, the others' block: the highlight, the buildings'
+	// look, the fires, whether it is the cut out pass); what is a draw's
+	// own is in its record
+	if (table)
+	{
+		if (camera_drawn(objects->prepared_pass))
+		{
+			gpu_push_block(GPU_STAGE_VERTEX, GPU_BLOCK_DRAW, objects->wind_uniform, sizeof(float) * 8);
+		}
+		if (plants && camera_drawn(objects->prepared_pass))
+		{
+			gpu_push_block(GPU_STAGE_FRAGMENT, GPU_BLOCK_DRAW, objects->highlight_uniform, sizeof(float) * 4);
+		}
+		else
+		{
+			material_uniforms.pbr = 0;
+			material_uniforms.lighting_normals = 0;
+			gpu_push_block(GPU_STAGE_FRAGMENT, GPU_BLOCK_DRAW, &material_uniforms, sizeof(material_uniforms));
+		}
+	}
 	// The shadows: every opaque material of every pooled model in one call,
 	// from the shared buffers (objects.h; the ones whose objects are out of
 	// the map's view have no instances: nothing drawn of them)
@@ -6617,8 +6693,11 @@ static int draw_models(const objects_t *objects, gpu_render_pass_t *pass, bool a
 			{
 				end++;
 			}
-			building_material_uniforms(objects, model, material, &material_uniforms);
-			gpu_push_block(GPU_STAGE_FRAGMENT, GPU_BLOCK_DRAW, &material_uniforms, sizeof(material_uniforms));
+			if (!table)
+			{
+				building_material_uniforms(objects, model, material, &material_uniforms);
+				gpu_push_block(GPU_STAGE_FRAGMENT, GPU_BLOCK_DRAW, &material_uniforms, sizeof(material_uniforms));
+			}
 			if (bind_material(objects, pass, d, sampler, &material_map))
 			{
 				gpu_draw_indexed_indirect(pass, objects->argument_buffers[objects->prepared_pass],
@@ -6628,14 +6707,6 @@ static int draw_models(const objects_t *objects, gpu_render_pass_t *pass, bool a
 			d = end;
 		}
 		first_draw = count;
-	}
-	// The plants' with the texture table: what every plant's draw shares,
-	// once (the wind for plant.vert, the highlight for plant.frag); what
-	// is a draw's own is in its record
-	if (table && plants && camera_drawn(objects->prepared_pass))
-	{
-		gpu_push_block(GPU_STAGE_VERTEX, GPU_BLOCK_DRAW, objects->wind_uniform, sizeof(float) * 8);
-		gpu_push_block(GPU_STAGE_FRAGMENT, GPU_BLOCK_DRAW, objects->highlight_uniform, sizeof(float) * 4);
 	}
 	// (the camera's: nearest models first, objects_draw's order)
 	bool ordered = camera_drawn(objects->prepared_pass) && objects->draw_order_ready;
@@ -6698,10 +6769,10 @@ static int draw_models(const objects_t *objects, gpu_render_pass_t *pass, bool a
 			gpu_pass_index_buffer(pass, model->index_buffer, model->index_size);
 			bound_model = objects->draw_models[d];
 		}
-		if (plants && camera_drawn(objects->prepared_pass) && table)
+		if (table)
 		{
 			// (the texture table's: the draw's record holds what is its
-			// own, the wind and the highlight pushed once, above)
+			// own, what the call's draws share was pushed once, above)
 		}
 		else if (plants && camera_drawn(objects->prepared_pass))
 		{
@@ -6749,7 +6820,7 @@ static int draw_models(const objects_t *objects, gpu_render_pass_t *pass, bool a
 		{
 			push_plant_uniforms(objects, objects->draw_models[d], material, false);
 		}
-		if (camera_drawn(objects->prepared_pass) && !props && !plants)
+		if (camera_drawn(objects->prepared_pass) && !props && !plants && !table)
 		{
 			// The wind (object.vert): this model's, for this material
 			float wind_uniforms[16];

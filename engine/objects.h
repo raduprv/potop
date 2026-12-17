@@ -255,7 +255,10 @@ typedef struct
 	uint64_t draw_record_changes;      // gpu_table_changes() when they were made
 	uint32_t draw_record_stamp;        // draw_table_stamp when they were made
 	gpu_sampler_t *draw_record_sampler;
-	bool draw_record_pbr;              // pbr_shading when they were made (a plant's record holds it)
+	// (what the records hold of the settings, as it was when they were
+	// made: pbr_shading, the buildings' forced age, their relief off, the
+	// snow on things)
+	float draw_record_inputs[5];
 	uint32_t draw_table_stamp;         // counts the draws' table's makings
 	gpu_group_t *impostor_group;
 	gpu_group_t *impostor_shadow_group;

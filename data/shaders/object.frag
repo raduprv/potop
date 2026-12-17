@@ -49,6 +49,33 @@ layout(set = TEXTURE_SET, binding = 7) uniform sampler2D emissive_texture;      
 #define CLOUD_SHADOW_TEXTURE
 #include "underwater.glsl"
 
+// (compiled for the texture table, common.glsl's MATERIAL_TABLE: the block
+// is pushed once for all the draws, and what is a draw's own, pbr,
+// lighting_normals and deciduous, comes from its record's words 9 to 16,
+// read in main; the block's own of those are not looked at)
+#ifdef MATERIAL_TABLE
+layout(std140, set = UNIFORM_SET, binding = 1) uniform material_block
+{
+	vec4 highlight_parameters;            // the highlight's color (sRGB 0..1), time (seconds, for the pulse)
+	int alpha_tested;
+	int pushed_pbr;                              // 1: physically based (see above)
+	int pushed_lighting_normals;                 // 1: the normals light the face, the same from either side (plant cards)
+	int material_padding;
+	vec4 pushed_deciduous;                       // a climber dropping its leaves (OBJECT_MATERIAL_DECIDUOUS): x how red, y how many gone, z 1 if it is one; w 1: a building's detail (its pixels marked for the temporal anti-aliasing)
+	vec4 material_show;                   // (prop.frag's: unused here)
+	vec4 material_relief;
+	vec4 material_look[2];
+	// The fires (burning.h), OBJECT_BURN_SLOTS of 4 each: the object's
+	// origin and 1 / its size; its turn undone (quaternion); where it was
+	// lit (model space, turned so that its longest side lies along X: the
+	// grain) and how far the front has gone (model meters);
+	// the front's speed, char, burn and ash seconds
+	vec4 burns[32];
+};
+int pbr;
+int lighting_normals;
+vec4 deciduous;
+#else
 layout(std140, set = UNIFORM_SET, binding = 1) uniform material_block
 {
 	vec4 highlight_parameters;            // the highlight's color (sRGB 0..1), time (seconds, for the pulse)
@@ -67,6 +94,7 @@ layout(std140, set = UNIFORM_SET, binding = 1) uniform material_block
 	// the front's speed, char, burn and ash seconds
 	vec4 burns[32];
 };
+#endif
 #define OBJECT_BURN_SLOTS 8
 #define CLOUDS_EXPLICIT_LOD
 #include "clouds.glsl"
@@ -193,6 +221,15 @@ float burn_since(int slot, out vec3 model_position)
 
 void main()
 {
+#ifdef MATERIAL_TABLE
+	{
+		vec4 switches = draw_record_vec4(9u);
+
+		pbr = int(switches.x);
+		lighting_normals = int(switches.y);
+		deciduous = draw_record_vec4(13u);
+	}
+#endif
 	scene_depth_write();
 	// The sky the land round leaves it (sky_occlusion.glsl), looked up a
 	// little out from its face: the occlusion was drawn with this very

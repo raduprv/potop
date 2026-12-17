@@ -50,14 +50,15 @@
 // first word: the first of its material's slots in the texture table,
 // side by side in the order color, normal, occlusion-roughness-metal,
 // emissive. The words after it are the draw's kind's own (a plant's:
-// plant_vertex.glsl, plant_body.glsl), read four at a time by
-// draw_record_vec4 (after pass_draw_number, in a vertex shader)
+// plant_vertex.glsl, plant_body.glsl; the others': object.vert,
+// object.frag, prop_body.glsl), read four at a time by draw_record_vec4
+// (after pass_draw_number, in a vertex shader)
 #ifdef MATERIAL_TABLE
 #extension GL_EXT_nonuniform_qualifier : require
 #ifdef VERTEX_SHADER
 #extension GL_ARB_shader_draw_parameters : require
 #endif
-#define DRAW_RECORD_WORDS 24u
+#define DRAW_RECORD_WORDS 32u
 layout(set = TABLE_SET, binding = 0) uniform sampler2D table_textures[];
 layout(std430, set = TABLE_SET, binding = 1) readonly buffer draw_record_buffer
 {
