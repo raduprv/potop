@@ -488,6 +488,11 @@ typedef struct
 	uint32_t slot_map_generation;      // generation slot_instance was built for
 	uint32_t *update_staging;
 	uint32_t *cell_visible_staging;
+	// Whether no water is near a cell, as found this frame (the frame's
+	// stamp over the answer's bit: cell_dry_this_frame in objects.c)
+	uint32_t *cell_dry_memo;
+	int cell_dry_memo_cells;
+	uint32_t cell_dry_stamp;
 	// The culling's order (objects_cull.comp): per instance, in the list's
 	// order, its slot (ORDER_NONE: none, or a stray where the sort left it),
 	// then the strays' slots; up whole after a sort, its tail (those added

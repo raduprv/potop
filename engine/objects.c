@@ -1576,6 +1576,7 @@ void objects_destroy(objects_t *objects)
 	SDL_free(objects->dirty_slots);
 	SDL_free(objects->update_staging);
 	SDL_free(objects->cell_visible_staging);
+	SDL_free(objects->cell_dry_memo);
 	SDL_free(objects->model_wind);
 	SDL_free(objects->model_used);
 	SDL_free(objects->window_types);
@@ -4992,6 +4993,29 @@ static bool cell_dry(const objects_t *objects, int i, int j)
 	return true;
 }
 
+// cell_dry, asked once a frame of a cell: the camera's pass and the mirror's
+// after it see mostly the same cells, and the water's tiles are walked for
+// each (the largest single cost of find_cells in a profile). The answer is
+// kept with the frame's stamp (the camera's pass begins a new one)
+static bool cell_dry_this_frame(objects_t *objects, int cell, int i, int j)
+{
+	uint32_t kept;
+	bool dry;
+
+	if (objects->cell_dry_memo == NULL)
+	{
+		return cell_dry(objects, i, j);
+	}
+	kept = objects->cell_dry_memo[cell];
+	if ((kept >> 1) == objects->cell_dry_stamp)
+	{
+		return (kept & 1u) != 0;
+	}
+	dry = cell_dry(objects, i, j);
+	objects->cell_dry_memo[cell] = (objects->cell_dry_stamp << 1) | (dry ? 1u : 0u);
+	return dry;
+}
+
 // The pass's visible cells (a bit each, for the GPU) and the ranges of the
 // order it looks at (work_out: their total, range_count_out: how many);
 // returns how many objects it may draw at most
@@ -5085,6 +5109,24 @@ static uint32_t find_cells(objects_t *objects, pass_t pass, const frustum_t *fru
 			objects->cell_visible_buffers[p] = NULL;
 			objects->cell_visible_capacity_bytes[p] = 0;
 		}
+	}
+	// (cell_dry_this_frame's answers: a new frame's with the camera's pass)
+	if (objects->cell_dry_memo == NULL || objects->cell_dry_memo_cells != cell_count)
+	{
+		uint32_t *grown = SDL_realloc(objects->cell_dry_memo, sizeof(uint32_t) * (size_t)SDL_max(cell_count, 1));
+
+		if (grown != NULL)
+		{
+			SDL_memset(grown, 0, sizeof(uint32_t) * (size_t)SDL_max(cell_count, 1));
+			objects->cell_dry_memo = grown;
+			objects->cell_dry_memo_cells = cell_count;
+			objects->cell_dry_stamp = 0;
+		}
+	}
+	if (pass == PASS_CAMERA)
+	{
+		// (31 bits: 1 and on, 0 being what the cleared memo holds)
+		objects->cell_dry_stamp = (objects->cell_dry_stamp % 0x7FFFFFFEu) + 1u;
 	}
 	// (the camera's: each model's nearest visible cell, for the draws' order;
 	// the mirror's pass, after it in the frame, leaves those as they are)
@@ -5288,7 +5330,7 @@ static uint32_t find_cells(objects_t *objects, pass_t pass, const frustum_t *fru
 			}
 			bound += (uint32_t)(last - first);
 			objects->cell_visible_staging[cell >> 5] |= 1u << (cell & 31);
-			if (pass_kind(pass) == PASS_CAMERA && (all_dry || cell_dry(objects, i, j)))
+			if (pass_kind(pass) == PASS_CAMERA && (all_dry || cell_dry_this_frame(objects, cell, i, j)))
 			{
 				objects->cell_visible_staging[words + (uint32_t)(cell >> 5)] |= 1u << (cell & 31);
 			}
