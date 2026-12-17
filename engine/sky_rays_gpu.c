@@ -6,7 +6,7 @@
 // (a buffer of nothing cannot be made: a scene with no objects)
 #define SKY_RAYS_LEAST_BYTES 64
 
-static void release_buffer(SDL_GPUBuffer **buffer)
+static void release_buffer(gpu_buffer_t **buffer)
 {
 	if (*buffer != NULL)
 	{
@@ -16,10 +16,10 @@ static void release_buffer(SDL_GPUBuffer **buffer)
 }
 
 // A buffer the shader reads, with data in it (size bytes; none: zeros)
-static SDL_GPUBuffer *make_filled(const void *data, size_t size, const char *name)
+static gpu_buffer_t *make_filled(const void *data, size_t size, const char *name)
 {
 	static const uint8_t nothing[SKY_RAYS_LEAST_BYTES];
-	SDL_GPUBuffer *buffer;
+	gpu_buffer_t *buffer;
 
 	if (size > 0xfffffff0u)
 	{
@@ -75,14 +75,14 @@ static void drop_pending(sky_rays_gpu_t *rays)
 {
 	if (rays->fence != NULL)
 	{
-		SDL_WaitForGPUFences(gpu.device, true, &rays->fence, 1);
-		SDL_ReleaseGPUFence(gpu.device, rays->fence);
+		gpu_fence_wait(rays->fence);
+		gpu_fence_release(rays->fence);
 		rays->fence = NULL;
 	}
 	if (rays->download != NULL)
 	{
 		frame_profile_count(FRAME_GPU_RELEASED, 1);
-		SDL_ReleaseGPUTransferBuffer(gpu.device, rays->download);
+		gpu_readback_release(rays->download);
 		rays->download = NULL;
 	}
 	rays->query_count = 0;
@@ -111,7 +111,7 @@ void sky_rays_gpu_destroy(sky_rays_gpu_t *rays)
 	sky_rays_gpu_forget(rays);
 	if (rays->pipeline != NULL && gpu.device != NULL)
 	{
-		SDL_ReleaseGPUComputePipeline(gpu.device, rays->pipeline);
+		gpu_release_compute_pipeline(rays->pipeline);
 	}
 	rays->pipeline = NULL;
 }
@@ -187,20 +187,20 @@ sky_rays_gpu_state_t sky_rays_gpu_step(sky_rays_gpu_t *rays, int most_points, fl
 	{
 		const void *mapped;
 
-		if (!SDL_QueryGPUFence(gpu.device, rays->fence))
+		if (!gpu_fence_done(rays->fence))
 		{
 			return SKY_RAYS_GPU_WORKING;
 		}
-		SDL_ReleaseGPUFence(gpu.device, rays->fence);
+		gpu_fence_release(rays->fence);
 		rays->fence = NULL;
-		mapped = SDL_MapGPUTransferBuffer(gpu.device, rays->download, false);
+		mapped = gpu_readback_map(rays->download);
 		if (mapped == NULL)
 		{
 			drop_pending(rays);
 			return SKY_RAYS_GPU_FAILED;
 		}
 		SDL_memcpy(results, mapped, (size_t)rays->query_count * sizeof(float) * SKY_RAYS_RESULT_FLOATS);
-		SDL_UnmapGPUTransferBuffer(gpu.device, rays->download);
+		gpu_readback_unmap(rays->download);
 		drop_pending(rays);
 		return SKY_RAYS_GPU_DONE;
 	}
@@ -213,14 +213,14 @@ sky_rays_gpu_state_t sky_rays_gpu_step(sky_rays_gpu_t *rays, int most_points, fl
 	}
 	{
 		SDL_GPUStorageBufferReadWriteBinding target;
-		SDL_GPUTextureSamplerBinding sampler;
-		SDL_GPUComputePass *pass;
+		gpu_sampled_texture_t sampler;
+		gpu_compute_pass_t *pass;
 		sky_rays_uniforms_t uniforms = rays->uniforms;
 		int count = SDL_min(SDL_max(most_points, 64), rays->query_count - rays->next_query);
 
 		SDL_zero(target);
 		target.buffer = rays->results;
-		pass = SDL_BeginGPUComputePass(commands, NULL, 0, &target, 1);
+		pass = gpu_compute_begin_described(NULL, 0, &target, 1);
 		if (pass == NULL)
 		{
 			return SKY_RAYS_GPU_FAILED;
@@ -230,12 +230,12 @@ sky_rays_gpu_state_t sky_rays_gpu_step(sky_rays_gpu_t *rays, int most_points, fl
 		sampler.sampler = gpu.nearest_clamp;
 		uniforms.first_query = rays->next_query;
 		uniforms.query_count = count;
-		SDL_BindGPUComputePipeline(pass, rays->pipeline);
-		SDL_BindGPUComputeSamplers(pass, 0, &sampler, 1);
-		SDL_BindGPUComputeStorageBuffers(pass, 0, rays->buffers, SKY_RAYS_BUFFERS);
-		SDL_PushGPUComputeUniformData(commands, 0, &uniforms, sizeof(uniforms));
-		SDL_DispatchGPUCompute(pass, (uint32_t)((count + 63) / 64), 1, 1);
-		SDL_EndGPUComputePass(pass);
+		gpu_compute_pipeline(pass, rays->pipeline);
+		gpu_compute_textures(pass, 0, &sampler, 1);
+		gpu_compute_read_buffers(pass, 0, rays->buffers, SKY_RAYS_BUFFERS);
+		gpu_compute_push_block(0, &uniforms, sizeof(uniforms));
+		gpu_compute_dispatch(pass, (uint32_t)((count + 63) / 64), 1, 1);
+		gpu_compute_end(pass);
 		rays->next_query += count;
 	}
 	if (rays->next_query < rays->query_count)
@@ -246,29 +246,28 @@ sky_rays_gpu_state_t sky_rays_gpu_step(sky_rays_gpu_t *rays, int most_points, fl
 	// The last of them: all sent for
 	{
 		SDL_GPUTransferBufferCreateInfo info;
-		SDL_GPUCopyPass *copy;
+		gpu_copy_pass_t *copy;
 		SDL_GPUBufferRegion source;
 		SDL_GPUTransferBufferLocation destination;
 
 		SDL_zero(info);
 		info.usage = SDL_GPU_TRANSFERBUFFERUSAGE_DOWNLOAD;
 		info.size = (uint32_t)((size_t)rays->query_count * sizeof(float) * SKY_RAYS_RESULT_FLOATS);
-		rays->download = SDL_CreateGPUTransferBuffer(gpu.device, &info);
-		frame_profile_count(FRAME_GPU_TRANSFERS_MADE, 1);
+		rays->download = gpu_readback_create(info.size);
 		if (rays->download == NULL)
 		{
 			gpu_submit_work(NULL);
 			drop_pending(rays);
 			return SKY_RAYS_GPU_FAILED;
 		}
-		copy = SDL_BeginGPUCopyPass(commands);
+		copy = gpu_copy_begin();
 		SDL_zero(source);
 		source.buffer = rays->results;
 		source.size = info.size;
 		SDL_zero(destination);
 		destination.transfer_buffer = rays->download;
-		SDL_DownloadFromGPUBuffer(copy, &source, &destination);
-		SDL_EndGPUCopyPass(copy);
+		gpu_copy_read_buffer(copy, &source, &destination);
+		gpu_copy_end(copy);
 		gpu_submit_work(&rays->fence);
 		if (rays->fence == NULL)
 		{

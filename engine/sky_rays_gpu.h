@@ -16,6 +16,7 @@
 #include <SDL3/SDL.h>
 
 #include "sky_rays_pack.h"
+#include "gpu.h"
 
 // The read only buffers, in the shader's order
 enum
@@ -40,13 +41,13 @@ typedef enum
 
 typedef struct
 {
-	SDL_GPUComputePipeline *pipeline;
+	gpu_compute_pipeline_t *pipeline;
 	bool failed;                       // the shader could not be loaded: not tried again
-	SDL_GPUBuffer *buffers[SKY_RAYS_BUFFERS];
-	SDL_GPUBuffer *results;
-	SDL_GPUTransferBuffer *download;
-	SDL_GPUFence *fence;               // the list's last points are on their way back
-	SDL_GPUTexture *height_texture;    // the terrain's (not its own)
+	gpu_buffer_t *buffers[SKY_RAYS_BUFFERS];
+	gpu_buffer_t *results;
+	gpu_readback_t *download;
+	gpu_fence_t *fence;               // the list's last points are on their way back
+	gpu_texture_t *height_texture;    // the terrain's (not its own)
 	sky_rays_uniforms_t uniforms;
 	int query_count;
 	int next_query;
@@ -68,7 +69,7 @@ typedef struct
 	size_t grid_word_count;
 	const float *directions;
 	sky_rays_uniforms_t uniforms;
-	SDL_GPUTexture *height_texture;
+	gpu_texture_t *height_texture;
 } sky_rays_scene_t;
 
 bool sky_rays_gpu_scene(sky_rays_gpu_t *rays, const sky_rays_scene_t *scene);
