@@ -1630,11 +1630,10 @@ static void render_frame(world_t *world, camera_t *camera, const world_render_op
 			{
 				bool shadows = world->lit_render.shadow_strength > 0.0f;
 
-				gpu_timer_begin(&world->gpu_timer, GPU_PASS_AMBIENT);
+				// (its three passes each timed: ambient_occlusion_draw's marks)
 				ambient_occlusion_draw(&world->ambient_occlusion, world->scene_target.color_texture, world->scene_target.depth_texture,
 					(uint32_t)world->scene_target.width, (uint32_t)world->scene_target.height, &scene, &world->settings->render,
 					shadows ? world->shadow.depth_texture : NULL, shadows ? world->near_shadow.depth_texture : NULL, world->sun_through_clouds);
-				gpu_timer_end(&world->gpu_timer, GPU_PASS_AMBIENT);
 			}
 			gpu_timer_begin(&world->gpu_timer, GPU_PASS_HIZ);
 			hiz_build(&world->hiz, world->scene_target.depth_texture, (uint32_t)world->scene_target.width,

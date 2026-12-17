@@ -3,6 +3,7 @@
 #include "ambient_occlusion.h"
 
 #include "gpu.h"
+#include "gpu_timer.h"
 
 // The shaders' own block (the same in both)
 typedef struct
@@ -209,11 +210,13 @@ void ambient_occlusion_draw(ambient_occlusion_t *occlusion, gpu_texture_t *color
 	{
 		gpu_sampled_texture_t textures[1] = { { depth_texture, gpu.nearest_clamp } };
 
+		gpu_timer_mark_begin(GPU_PASS_AMBIENT);
 		if (!half_pass(occlusion, occlusion->occlusion_texture, occlusion->occlusion_pipeline, scene, &uniforms,
 			sizeof(uniforms), textures, 1))
 		{
 			return;
 		}
+		gpu_timer_mark_end(GPU_PASS_AMBIENT);
 	}
 	// 1b. Averaged with its history (the other history texture: last
 	// frame's; without one, this frame's alone goes in)
@@ -236,11 +239,13 @@ void ambient_occlusion_draw(ambient_occlusion_t *occlusion, gpu_texture_t *color
 		temporal.history[1] = occlusion->history_valid ? 1.0f : 0.0f;
 		temporal.history[2] = 0.0f;
 		temporal.history[3] = 0.0f;
+		gpu_timer_mark_begin(GPU_PASS_AMBIENT_HISTORY);
 		if (!half_pass(occlusion, occlusion->history_textures[written], occlusion->temporal_pipeline,
 			scene, &temporal, sizeof(temporal), textures, 3))
 		{
 			return;
 		}
+		gpu_timer_mark_end(GPU_PASS_AMBIENT_HISTORY);
 	}
 	occlusion->history_written = written;
 	occlusion->history_valid = true;
@@ -263,6 +268,7 @@ void ambient_occlusion_draw(ambient_occlusion_t *occlusion, gpu_texture_t *color
 		color.texture = color_texture;
 		color.load_op = SDL_GPU_LOADOP_LOAD;
 		color.store_op = SDL_GPU_STOREOP_STORE;
+		gpu_timer_mark_begin(GPU_PASS_AMBIENT_APPLY);
 		pass = (gpu.command_buffer != NULL ? gpu_pass_begin_described(&color, 1, NULL) : NULL);
 		if (pass == NULL)
 		{
@@ -276,5 +282,6 @@ void ambient_occlusion_draw(ambient_occlusion_t *occlusion, gpu_texture_t *color
 		gpu_pass_textures(pass, GPU_STAGE_FRAGMENT, 0, textures, 4);
 		gpu_draw(pass, 3, 1, 0, 0);
 		gpu_pass_end(pass);
+		gpu_timer_mark_end(GPU_PASS_AMBIENT_APPLY);
 	}
 }

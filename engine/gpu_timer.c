@@ -38,25 +38,28 @@ void gpu_timer_begin_frame(gpu_timer_t *timer)
 		return;
 	}
 	// (the frame of some frames ago, whose commands have run by now)
-	// (the grass is drawn between the objects and the actors, inside the
-	// objects' marks: its time taken out of theirs, each told alone)
-	uint64_t grass_begun = nanoseconds[begin_slot(GPU_PASS_GRASS_DRAW)];
-	uint64_t grass_ended = nanoseconds[end_slot(GPU_PASS_GRASS_DRAW)];
-	double grass_milliseconds = grass_begun != 0 && grass_ended > grass_begun ? (double)(grass_ended - grass_begun) * 1e-6 : 0.0;
+	// Each part's own time first: some are marked inside another's marks
+	// (the grass drawn between the objects and the actors; the ambient
+	// occlusion and the depth pyramid in the water's part of the frame),
+	// and their time is taken out of that one's, each told alone
+	double part_milliseconds[GPU_PASS_COUNT];
 
 	for (int pass = 0; pass < GPU_PASS_COUNT; pass++)
 	{
 		uint64_t begun = nanoseconds[begin_slot((gpu_pass_t)pass)];
 		uint64_t ended = nanoseconds[end_slot((gpu_pass_t)pass)];
 
-		if (begun != 0 && ended > begun)
+		part_milliseconds[pass] = begun != 0 && ended > begun ? (double)(ended - begun) * 1e-6 : 0.0;
+	}
+	part_milliseconds[GPU_PASS_OBJECTS] = SDL_max(part_milliseconds[GPU_PASS_OBJECTS] - part_milliseconds[GPU_PASS_GRASS_DRAW], 0.0);
+	part_milliseconds[GPU_PASS_WATER] = SDL_max(part_milliseconds[GPU_PASS_WATER] - part_milliseconds[GPU_PASS_AMBIENT]
+		- part_milliseconds[GPU_PASS_AMBIENT_HISTORY] - part_milliseconds[GPU_PASS_AMBIENT_APPLY] - part_milliseconds[GPU_PASS_HIZ], 0.0);
+	for (int pass = 0; pass < GPU_PASS_COUNT; pass++)
+	{
+		if (part_milliseconds[pass] > 0.0)
 		{
-			double milliseconds = (double)(ended - begun) * 1e-6;
+			double milliseconds = part_milliseconds[pass];
 
-			if (pass == GPU_PASS_OBJECTS)
-			{
-				milliseconds = SDL_max(milliseconds - grass_milliseconds, 0.0);
-			}
 			timer->milliseconds_sum[pass] += milliseconds;
 			timer->recent_milliseconds_sum[pass] += milliseconds;
 		}
@@ -120,7 +123,7 @@ void gpu_timer_reset_recent(gpu_timer_t *timer)
 const char *gpu_timer_pass_name(gpu_pass_t pass)
 {
 	static const char *names[GPU_PASS_COUNT] = { "shadow", "near shadow", "terrain", "objects", "sky", "water", "upscale", "cull: tests",
-		"cull: order", "cull: mirror", "depth pyramid", "ambient occl.", "grass: place", "grass: draw" };
+		"cull: order", "cull: mirror", "depth pyramid", "ao: find", "ao: history", "ao: apply", "grass: place", "grass: draw" };
 
 	return (pass >= 0 && pass < GPU_PASS_COUNT) ? names[pass] : "?";
 }

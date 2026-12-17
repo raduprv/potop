@@ -30,8 +30,10 @@ typedef enum
 	GPU_PASS_CULL_TESTS,           // the camera's objects: cleared, each tested and counted (objects_cull.comp)
 	GPU_PASS_CULL_ORDER,           // ...then put in their draws' order: the offsets, the scatter, the arguments' copy
 	GPU_PASS_CULL_MIRROR,          // the water mirror's objects, all of the above
-	GPU_PASS_HIZ,                  // the depth pyramid (inside the water's part of the frame: counted there too)
-	GPU_PASS_AMBIENT,              // the ambient occlusion (inside the water's part too: it is drawn there, water or none)
+	GPU_PASS_HIZ,                  // the depth pyramid (inside the water's marks: its time is taken out of the water's)
+	GPU_PASS_AMBIENT,              // the ambient occlusion found, at half size (it and the two below are inside the water's marks, water or none: taken out of the water's)
+	GPU_PASS_AMBIENT_HISTORY,      // ...its averaging with the frames before (half size)
+	GPU_PASS_AMBIENT_APPLY,        // ...and its laying over the scene, with the contact shadows (full size)
 	GPU_PASS_GRASS_SCATTER,        // the grass's blades placed (grass_scatter.comp; before the scene, in no other part)
 	GPU_PASS_GRASS_DRAW,           // the grass drawn (between the objects and the actors: its time is taken out of the objects' part)
 	GPU_PASS_COUNT
