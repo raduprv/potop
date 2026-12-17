@@ -702,7 +702,11 @@ Steps, each one testable alone:
    for a pass, and where each part is to go (designed 2026-12-17, to be
    agreed before it is written):
    - *the cells in view and the objects to look at* (the ranges, near
-     cells first for the camera): a new mode of objects_cull.comp, a
+     cells first for the camera). *Written, behind POTOP_GPU_CELLS=1 in
+     the environment, not yet seen running by anyone; the CPU's walk
+     still runs beside it (for the instance buffer's size and the
+     models in view), so nothing is saved yet: this is to prove the
+     card's choice against the CPU's.* A new mode of objects_cull.comp, a
      thread a cell of the pass's reach (distance, far plane, frustum,
      the cell's runs of one type trimmed by their draw distance), then
      the cells' counts summed into where each one's objects start, the

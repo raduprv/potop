@@ -535,6 +535,23 @@ typedef struct
 	bool classes_told;                 // told in the log (once)
 	// (each model's nearest instance, the culling's own: objects_cull.comp)
 	gpu_buffer_t *nearest_buffer;
+	// The cells chosen on the card (objects_cull.comp, MODE_CELLS and
+	// MODE_RANGES; POTOP_GPU_CELLS in the environment, while it is being
+	// proven against the CPU's walk): the cells' table on the card (the
+	// dry bits first, then each cell's first and last object, its heights,
+	// its types' farthest draw distance and its first run, then the runs),
+	// sent again when the grid changed (grid_stamp); a pass's cells and
+	// ranges as the card found them, and its dispatches' arguments
+	bool cells_on_card;
+	gpu_buffer_t *cell_table_buffer;
+	uint32_t cell_table_capacity_bytes;
+	uint32_t *cell_table_staging;
+	uint32_t cell_table_words;         // the staging's room
+	uint32_t grid_stamp;               // counts the changes of the cells' tables
+	uint32_t cell_table_stamp;         // grid_stamp as it was when the table went up
+	gpu_buffer_t *cell_work_buffers[OBJECTS_PASSES];
+	uint32_t cell_work_capacity_bytes[OBJECTS_PASSES];
+	gpu_buffer_t *dispatch_buffers[OBJECTS_PASSES];
 	// Slots: the instance in each (-1: free), the free ones, the changed ones
 	int *slot_instance;
 	int slot_count;                    // slots in use or freed: 0 .. slot_count - 1
