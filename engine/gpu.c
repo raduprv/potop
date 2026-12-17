@@ -1654,14 +1654,141 @@ bool gpu_group_bind(gpu_render_pass_t *pass, const gpu_group_t *group)
 	return true;
 }
 
+void gpu_group_map_clear(gpu_group_map_t *map)
+{
+	SDL_memset(map, GPU_SLOT_NONE, sizeof(*map));
+}
+
+bool gpu_group_bind_mapped(gpu_render_pass_t *pass, const gpu_group_t *group, const gpu_group_map_t *map)
+{
+	if (pass == NULL || group == NULL || map == NULL)
+	{
+		return false;
+	}
+	// (first whether all it asks for is there: nothing bound by halves)
+	for (int stage = 0; stage < GPU_STAGE_COUNT; stage++)
+	{
+		for (uint32_t slot = 0; slot < GPU_GROUP_SLOTS; slot++)
+		{
+			if ((map->texture[stage][slot] >= 0 && (slot >= group->texture_count[stage] || group->textures[stage][slot].texture == NULL
+					|| group->textures[stage][slot].sampler == NULL))
+				|| (map->buffer[stage][slot] >= 0 && (slot >= group->buffer_count[stage] || group->buffers[stage][slot] == NULL)))
+			{
+				SDL_LogError(SDL_LOG_CATEGORY_RENDER, "GPU: the group \"%s\" has nothing in slot %u that its pipeline reads; not bound", group->name, slot);
+				SDL_assert(false);
+				return false;
+			}
+		}
+	}
+	for (int stage = 0; stage < GPU_STAGE_COUNT; stage++)
+	{
+		// Runs of slots that follow each other in the group and in the
+		// shaders go in one call
+		for (uint32_t slot = 0; slot < group->texture_count[stage];)
+		{
+			uint32_t run = 1;
+
+			if (map->texture[stage][slot] < 0)
+			{
+				slot++;
+				continue;
+			}
+			while (slot + run < group->texture_count[stage] && map->texture[stage][slot + run] == map->texture[stage][slot] + (int8_t)run)
+			{
+				run++;
+			}
+			if (stage == GPU_STAGE_VERTEX)
+			{
+				SDL_BindGPUVertexSamplers(pass, (uint32_t)map->texture[stage][slot], &group->textures[stage][slot], run);
+			}
+			else
+			{
+				SDL_BindGPUFragmentSamplers(pass, (uint32_t)map->texture[stage][slot], &group->textures[stage][slot], run);
+			}
+			slot += run;
+		}
+		for (uint32_t slot = 0; slot < group->buffer_count[stage];)
+		{
+			uint32_t run = 1;
+
+			if (map->buffer[stage][slot] < 0)
+			{
+				slot++;
+				continue;
+			}
+			while (slot + run < group->buffer_count[stage] && map->buffer[stage][slot + run] == map->buffer[stage][slot] + (int8_t)run)
+			{
+				run++;
+			}
+			if (stage == GPU_STAGE_VERTEX)
+			{
+				SDL_BindGPUVertexStorageBuffers(pass, (uint32_t)map->buffer[stage][slot], (SDL_GPUBuffer *const *)&group->buffers[stage][slot], run);
+			}
+			else
+			{
+				SDL_BindGPUFragmentStorageBuffers(pass, (uint32_t)map->buffer[stage][slot], (SDL_GPUBuffer *const *)&group->buffers[stage][slot], run);
+			}
+			slot += run;
+		}
+	}
+	return true;
+}
+
 void gpu_pass_pipeline(gpu_render_pass_t *pass, gpu_pipeline_t *pipeline)
 {
 	SDL_BindGPUGraphicsPipeline(pass, pipeline);
 }
 
+void gpu_pass_vertex_buffers(gpu_render_pass_t *pass, uint32_t first_slot, gpu_buffer_t *const *buffers, uint32_t count)
+{
+	SDL_GPUBufferBinding bindings[8];
+
+	if (count > SDL_arraysize(bindings))
+	{
+		SDL_assert(false);
+		return;
+	}
+	for (uint32_t i = 0; i < count; i++)
+	{
+		bindings[i].buffer = buffers[i];
+		bindings[i].offset = 0;
+	}
+	SDL_BindGPUVertexBuffers(pass, first_slot, bindings, count);
+}
+
+void gpu_pass_index_buffer(gpu_render_pass_t *pass, gpu_buffer_t *buffer, SDL_GPUIndexElementSize index_size)
+{
+	SDL_GPUBufferBinding binding = { buffer, 0 };
+
+	SDL_BindGPUIndexBuffer(pass, &binding, index_size);
+}
+
+void gpu_push_block(gpu_stage_t stage, uint32_t block, const void *data, uint32_t size)
+{
+	if (stage == GPU_STAGE_VERTEX)
+	{
+		SDL_PushGPUVertexUniformData(gpu_commands(), block, data, size);
+	}
+	else
+	{
+		SDL_PushGPUFragmentUniformData(gpu_commands(), block, data, size);
+	}
+}
+
 void gpu_draw(gpu_render_pass_t *pass, uint32_t vertex_count, uint32_t instance_count, uint32_t first_vertex, uint32_t first_instance)
 {
 	SDL_DrawGPUPrimitives(pass, vertex_count, instance_count, first_vertex, first_instance);
+}
+
+void gpu_draw_indexed(gpu_render_pass_t *pass, uint32_t index_count, uint32_t instance_count, uint32_t first_index, int32_t vertex_offset,
+	uint32_t first_instance)
+{
+	SDL_DrawGPUIndexedPrimitives(pass, index_count, instance_count, first_index, vertex_offset, first_instance);
+}
+
+void gpu_draw_indexed_indirect(gpu_render_pass_t *pass, gpu_buffer_t *arguments, uint32_t offset, uint32_t draw_count)
+{
+	SDL_DrawGPUIndexedPrimitivesIndirect(pass, arguments, offset, draw_count);
 }
 
 void gpu_release_shader(gpu_shader_t *shader)

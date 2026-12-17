@@ -367,9 +367,46 @@ void gpu_group_set_buffer(gpu_group_t *group, gpu_stage_t stage, uint32_t slot, 
 // slot up to the last one set holds nothing: do not draw then
 bool gpu_group_bind(gpu_render_pass_t *pass, const gpu_group_t *group);
 
+// A group whose slots are not a row from a first one in some pipeline's
+// shaders: where each of its slots sits there, stage by stage, or
+// GPU_SLOT_NONE for one those shaders do not read. Kept with the pipeline
+// it describes (made once). Only SDL_GPU needs it, which numbers a
+// stage's textures in one row and the shaders' numbers grew by hand: the
+// material's color at 3, its maps at 5 to 7, the clouds' shadow between
+// them at 4. Under Vulkan a group is a set and the map is not looked at
+#define GPU_SLOT_NONE (-1)
+
+typedef struct
+{
+	int8_t texture[GPU_STAGE_COUNT][GPU_GROUP_SLOTS];
+	int8_t buffer[GPU_STAGE_COUNT][GPU_GROUP_SLOTS];
+} gpu_group_map_t;
+
+// Every slot GPU_SLOT_NONE: the start of a map
+void gpu_group_map_clear(gpu_group_map_t *map);
+// As gpu_group_bind, each slot where the map says (the slots it leaves
+// out may be empty in the group)
+bool gpu_group_bind_mapped(gpu_render_pass_t *pass, const gpu_group_t *group, const gpu_group_map_t *map);
+
 void gpu_pass_pipeline(gpu_render_pass_t *pass, gpu_pipeline_t *pipeline);
+// The vertex buffers from a first slot (each from its start), the index
+// buffer (from its start)
+void gpu_pass_vertex_buffers(gpu_render_pass_t *pass, uint32_t first_slot, gpu_buffer_t *const *buffers, uint32_t count);
+void gpu_pass_index_buffer(gpu_render_pass_t *pass, gpu_buffer_t *buffer, SDL_GPUIndexElementSize index_size);
+// A renderer's block of numbers for the draws that follow, for a stage:
+// the scene's is block 0 (scene.glsl), a renderer's own block 1. Copied at
+// once
+#define GPU_BLOCK_SCENE 0u
+#define GPU_BLOCK_DRAW 1u
+void gpu_push_block(gpu_stage_t stage, uint32_t block, const void *data, uint32_t size);
 // Vertices straight from their index (no buffers), or from the buffers bound
 void gpu_draw(gpu_render_pass_t *pass, uint32_t vertex_count, uint32_t instance_count, uint32_t first_vertex, uint32_t first_instance);
+void gpu_draw_indexed(gpu_render_pass_t *pass, uint32_t index_count, uint32_t instance_count, uint32_t first_index, int32_t vertex_offset,
+	uint32_t first_instance);
+// draw_count draws whose arguments (index count, instance count, first
+// index, vertex offset, first instance: five words each) are in a buffer
+// from an offset in bytes: written by a compute pass, not read on the CPU
+void gpu_draw_indexed_indirect(gpu_render_pass_t *pass, gpu_buffer_t *arguments, uint32_t offset, uint32_t draw_count);
 
 void gpu_release_shader(gpu_shader_t *shader);
 void gpu_release_pipeline(gpu_pipeline_t *pipeline);
