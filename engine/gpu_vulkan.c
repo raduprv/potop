@@ -241,8 +241,8 @@ struct SDL_GPUCommandBuffer
 	uint32_t written_buffer_count;
 	VkDescriptorSet written_set;
 	bool written_set_bound;
-	// The blocks pushed, kept to follow into a new chunk
-	uint8_t uniform_data[STAGE_COUNT][UNIFORM_SLOTS][UNIFORM_RANGE_BYTES];
+	// The blocks pushed: where each is in the newest chunk (they follow
+	// into a new one from there)
 	uint32_t uniform_size[STAGE_COUNT][UNIFORM_SLOTS];
 	uint32_t uniform_offset[STAGE_COUNT][UNIFORM_SLOTS];
 	bool uniforms_changed[STAGE_COUNT];
@@ -2178,13 +2178,14 @@ static VkDescriptorSet chunk_set(uniform_chunk_t *chunk, uint32_t count)
 	return chunk->sets[count];
 }
 
-static void place_block(SDL_GPUCommandBuffer *command_buffer, stage_t stage, uint32_t slot)
+// A block's bytes into the newest chunk
+static void place_block(SDL_GPUCommandBuffer *command_buffer, stage_t stage, uint32_t slot, const void *data, uint32_t size)
 {
 	uniform_chunk_t *chunk = command_buffer->chunks;
 	uint32_t alignment = (uint32_t)SDL_max(vk->properties.limits.minUniformBufferOffsetAlignment, (VkDeviceSize)16);
-	uint32_t size = command_buffer->uniform_size[stage][slot];
 
-	SDL_memcpy((uint8_t *)allocation_mapped(&chunk->allocation) + chunk->used, command_buffer->uniform_data[stage][slot], size);
+	SDL_memcpy((uint8_t *)allocation_mapped(&chunk->allocation) + chunk->used, data, size);
+	command_buffer->uniform_size[stage][slot] = size;
 	command_buffer->uniform_offset[stage][slot] = chunk->used;
 	chunk->used += (size + alignment - 1) / alignment * alignment;
 }
@@ -2196,31 +2197,34 @@ static void push_block(SDL_GPUCommandBuffer *command_buffer, stage_t stage, uint
 		SDL_LogError(SDL_LOG_CATEGORY_RENDER, "Vulkan: a pushed block in slot %u of %u bytes (4 slots, 4096 bytes at most)", slot, length);
 		return;
 	}
-	SDL_memcpy(command_buffer->uniform_data[stage][slot], data, length);
-	command_buffer->uniform_size[stage][slot] = length;
 	// (room for the block and for the whole range a shader may read past
 	// its start)
 	if (command_buffer->chunks == NULL || command_buffer->chunks->used + 2 * UNIFORM_RANGE_BYTES > UNIFORM_CHUNK_BYTES)
 	{
+		uniform_chunk_t *full = command_buffer->chunks;
+
 		if (chunk_take(command_buffer) == NULL)
 		{
 			return;
 		}
-		// The blocks pushed before follow into the new chunk: a stage's
-		// set reads all of its blocks from one
+		// The blocks pushed before follow into the new chunk, copied from
+		// the full one: a stage's set reads all of its blocks from one
 		for (int other_stage = 0; other_stage < STAGE_COUNT; other_stage++)
 		{
 			for (uint32_t other = 0; other < UNIFORM_SLOTS; other++)
 			{
-				if (command_buffer->uniform_size[other_stage][other] > 0 && !(other_stage == (int)stage && other == slot))
+				uint32_t size = command_buffer->uniform_size[other_stage][other];
+
+				if (full != NULL && size > 0 && !(other_stage == (int)stage && other == slot))
 				{
-					place_block(command_buffer, (stage_t)other_stage, other);
+					place_block(command_buffer, (stage_t)other_stage, other,
+						(const uint8_t *)allocation_mapped(&full->allocation) + command_buffer->uniform_offset[other_stage][other], size);
 				}
 			}
 			command_buffer->uniforms_changed[other_stage] = true;
 		}
 	}
-	place_block(command_buffer, stage, slot);
+	place_block(command_buffer, stage, slot, data, length);
 	command_buffer->uniforms_changed[stage] = true;
 }
 
