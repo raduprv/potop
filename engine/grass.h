@@ -32,18 +32,18 @@
 
 typedef struct
 {
-	SDL_GPUComputePipeline *scatter_pipeline;
-	SDL_GPUComputePipeline *map_scatter_pipeline; // the same from the material map (grass_map.comp)
+	gpu_compute_pipeline_t *scatter_pipeline;
+	gpu_compute_pipeline_t *map_scatter_pipeline; // the same from the material map (grass_map.comp)
 	// Their subgroup variants (gpu.vulkan_11; NULL: none)
-	SDL_GPUComputePipeline *scatter_subgroups_pipeline;
-	SDL_GPUComputePipeline *map_scatter_subgroups_pipeline;
+	gpu_compute_pipeline_t *scatter_subgroups_pipeline;
+	gpu_compute_pipeline_t *map_scatter_subgroups_pipeline;
 	bool use_subgroups;            // this frame's say (render.gpu_subgroups)
-	SDL_GPUGraphicsPipeline *pipeline;
-	SDL_GPUBuffer *blade_buffer;           // grass.vert's instances: 8 floats a blade
+	gpu_pipeline_t *pipeline;
+	gpu_buffer_t *blade_buffer;           // grass.vert's instances: 8 floats a blade
 	uint32_t blade_capacity;               // blades it holds
-	SDL_GPUBuffer *count_buffer;           // the count, then the draw's arguments
-	SDL_GPUBuffer *argument_buffer;        // a copy of those, for the indirect draw
-	SDL_GPUBuffer *no_occlusion_buffer;    // bound in the pyramid's place where there is none (a float)
+	gpu_buffer_t *count_buffer;           // the count, then the draw's arguments
+	gpu_buffer_t *argument_buffer;        // a copy of those, for the indirect draw
+	gpu_buffer_t *no_occlusion_buffer;    // bound in the pyramid's place where there is none (a float)
 	bool prepared;                         // grass_prepare filled them for this frame
 	bool failed;                           // the shaders did not load: no grass
 	uint32_t candidate_count;              // statistics: grid spots looked at, last frame
@@ -53,21 +53,21 @@ typedef struct
 // What the grass needs of the world, as the renderers have it
 typedef struct
 {
-	SDL_GPUTexture *height_texture;        // R32F, meters
-	SDL_GPUTexture *water_texture;         // RG32F (water_gpu_depth_texture)
-	SDL_GPUTexture *flow_texture;          // RGBA16F (water_gpu_flow_texture)
-	SDL_GPUTexture *soil_weight_texture;   // the terrain renderer's
-	SDL_GPUTexture *normal_texture;
-	SDL_GPUTexture *surface_texture;
-	SDL_GPUTexture *material_texture;      // RGBA8: the material map (material_map.h)
+	gpu_texture_t *height_texture;        // R32F, meters
+	gpu_texture_t *water_texture;         // RG32F (water_gpu_depth_texture)
+	gpu_texture_t *flow_texture;          // RGBA16F (water_gpu_flow_texture)
+	gpu_texture_t *soil_weight_texture;   // the terrain renderer's
+	gpu_texture_t *normal_texture;
+	gpu_texture_t *surface_texture;
+	gpu_texture_t *material_texture;      // RGBA8: the material map (material_map.h)
 	bool material_map;                     // read it (render.material_map)
-	SDL_GPUTexture *overlay_texture;       // RGBA16F: snow, petals (ground_overlay.h; NULL: none)
-	SDL_GPUTexture *variation_texture;
-	SDL_GPUTexture *material_color_array;
-	SDL_GPUTexture *cloud_shadow_texture;  // NULL: the variation texture stands in
-	SDL_GPUTexture *sky_occlusion_texture; // the sky's light on the ground (sky_occlusion.h; NULL: none)
-	SDL_GPUTexture *sky_layers_texture;    // its layers, the light the land round sends back (NULL with it)
-	SDL_GPUTexture *sky_bounce_texture;
+	gpu_texture_t *overlay_texture;       // RGBA16F: snow, petals (ground_overlay.h; NULL: none)
+	gpu_texture_t *variation_texture;
+	gpu_texture_t *material_color_array;
+	gpu_texture_t *cloud_shadow_texture;  // NULL: the variation texture stands in
+	gpu_texture_t *sky_occlusion_texture; // the sky's light on the ground (sky_occlusion.h; NULL: none)
+	gpu_texture_t *sky_layers_texture;    // its layers, the light the land round sends back (NULL with it)
+	gpu_texture_t *sky_bounce_texture;
 	int grass_layer;                       // the grass material's first layer in the arrays
 	float grass_macro_repeats_per_meter;
 	float soil_blend_cells;
@@ -80,7 +80,7 @@ typedef struct
 	// Where the blades thin away round what stands (grass_mask.h): its
 	// buffer, its window (grass_mask_window; side 0: none, the material
 	// map's no grass bit instead)
-	SDL_GPUBuffer *mask_buffer;
+	gpu_buffer_t *mask_buffer;
 	float mask_window[4];
 	// The depth pyramid of the frame before (hiz.h; NULL: none): a blade
 	// behind what was drawn then (a house, a hill) is left out
@@ -89,8 +89,8 @@ typedef struct
 	// the sun the shadow maps and the clouds leave it) wants the scene's
 	// block and the two shadow maps (the near one: the far one, unused)
 	const scene_uniforms_t *scene;
-	SDL_GPUTexture *far_shadow_texture;
-	SDL_GPUTexture *near_shadow_texture;
+	gpu_texture_t *far_shadow_texture;
+	gpu_texture_t *near_shadow_texture;
 	// (the stutters' hunt: the blades of the last frame kept, the scatter not run)
 	bool scatter_frozen;
 } grass_world_t;
@@ -103,7 +103,7 @@ void grass_prepare(grass_t *grass, const camera_t *camera, const render_settings
 	const grass_world_t *world);
 
 // Draws them, in the scene's pass (its block pushed)
-void grass_draw(grass_t *grass, SDL_GPURenderPass *pass, const render_settings_t *render, const objects_settings_t *settings,
+void grass_draw(grass_t *grass, gpu_render_pass_t *pass, const render_settings_t *render, const objects_settings_t *settings,
 	const grass_world_t *world);
 
 #endif

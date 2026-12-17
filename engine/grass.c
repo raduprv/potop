@@ -105,11 +105,11 @@ bool grass_create(grass_t *grass)
 	}
 	if (info.vertex_shader != NULL)
 	{
-		SDL_ReleaseGPUShader(gpu.device, info.vertex_shader);
+		gpu_release_shader(info.vertex_shader);
 	}
 	if (info.fragment_shader != NULL)
 	{
-		SDL_ReleaseGPUShader(gpu.device, info.fragment_shader);
+		gpu_release_shader(info.fragment_shader);
 	}
 	grass->count_buffer = gpu_create_buffer(SDL_GPU_BUFFERUSAGE_COMPUTE_STORAGE_READ | SDL_GPU_BUFFERUSAGE_COMPUTE_STORAGE_WRITE,
 		sizeof(uint32_t) * 16);
@@ -127,7 +127,7 @@ bool grass_create(grass_t *grass)
 
 void grass_destroy(grass_t *grass)
 {
-	SDL_GPUBuffer *buffers[4] = { grass->blade_buffer, grass->count_buffer, grass->argument_buffer, grass->no_occlusion_buffer };
+	gpu_buffer_t *buffers[4] = { grass->blade_buffer, grass->count_buffer, grass->argument_buffer, grass->no_occlusion_buffer };
 
 	for (int i = 0; i < 4; i++)
 	{
@@ -138,23 +138,23 @@ void grass_destroy(grass_t *grass)
 	}
 	if (grass->scatter_subgroups_pipeline != NULL)
 	{
-		SDL_ReleaseGPUComputePipeline(gpu.device, grass->scatter_subgroups_pipeline);
+		gpu_release_compute_pipeline(grass->scatter_subgroups_pipeline);
 	}
 	if (grass->map_scatter_subgroups_pipeline != NULL)
 	{
-		SDL_ReleaseGPUComputePipeline(gpu.device, grass->map_scatter_subgroups_pipeline);
+		gpu_release_compute_pipeline(grass->map_scatter_subgroups_pipeline);
 	}
 	if (grass->map_scatter_pipeline != NULL)
 	{
-		SDL_ReleaseGPUComputePipeline(gpu.device, grass->map_scatter_pipeline);
+		gpu_release_compute_pipeline(grass->map_scatter_pipeline);
 	}
 	if (grass->scatter_pipeline != NULL)
 	{
-		SDL_ReleaseGPUComputePipeline(gpu.device, grass->scatter_pipeline);
+		gpu_release_compute_pipeline(grass->scatter_pipeline);
 	}
 	if (grass->pipeline != NULL)
 	{
-		SDL_ReleaseGPUGraphicsPipeline(gpu.device, grass->pipeline);
+		gpu_release_pipeline(grass->pipeline);
 	}
 	SDL_zerop(grass);
 }
@@ -173,7 +173,7 @@ static void dispatch(grass_t *grass, SDL_GPUCommandBuffer *command_buffer, const
 	// (the shadow maps first: shadows.glsl's; the sky's occlusion, its
 	// layers, the bounce texture none: anything stands in, not read, the
 	// scene's sky_occlusion.y 0; the clouds' shadows none: the sheet's)
-	SDL_GPUTextureSamplerBinding samplers[16] =
+	gpu_sampled_texture_t samplers[16] =
 	{
 		{ world->far_shadow_texture, gpu.shadow_compare },
 		{ world->near_shadow_texture, gpu.shadow_compare },
@@ -192,41 +192,41 @@ static void dispatch(grass_t *grass, SDL_GPUCommandBuffer *command_buffer, const
 		{ world->sky_bounce_texture != NULL ? world->sky_bounce_texture : world->variation_texture, gpu.linear_clamp },
 		{ world->cloud_shadow_texture != NULL ? world->cloud_shadow_texture : world->variation_texture, gpu.linear_repeat },
 	};
-	SDL_GPUComputePass *compute;
+	gpu_compute_pass_t *compute;
 	uint32_t groups = (threads + GRASS_THREADS - 1) / GRASS_THREADS;
 
 	SDL_zeroa(read_write);
 	read_write[0].buffer = grass->blade_buffer;
 	read_write[1].buffer = grass->count_buffer;
-	compute = SDL_BeginGPUComputePass(command_buffer, NULL, 0, read_write, 2);
+	compute = gpu_compute_begin_described(NULL, 0, read_write, 2);
 	if (compute == NULL)
 	{
 		return;
 	}
 	{
 		bool subgroups = grass->use_subgroups && grass->scatter_subgroups_pipeline != NULL && grass->map_scatter_subgroups_pipeline != NULL;
-		SDL_GPUComputePipeline *plain = world->material_map && grass->map_scatter_pipeline != NULL ? grass->map_scatter_pipeline
+		gpu_compute_pipeline_t *plain = world->material_map && grass->map_scatter_pipeline != NULL ? grass->map_scatter_pipeline
 			: grass->scatter_pipeline;
-		SDL_GPUComputePipeline *grouped = world->material_map ? grass->map_scatter_subgroups_pipeline : grass->scatter_subgroups_pipeline;
+		gpu_compute_pipeline_t *grouped = world->material_map ? grass->map_scatter_subgroups_pipeline : grass->scatter_subgroups_pipeline;
 
-		SDL_BindGPUComputePipeline(compute, subgroups ? grouped : plain);
+		gpu_compute_pipeline(compute, subgroups ? grouped : plain);
 	}
-	SDL_BindGPUComputeSamplers(compute, 0, samplers, 16);
+	gpu_compute_textures(compute, 0, samplers, 16);
 	{
 		// (the pyramid, the mask: the placeholder where there is none)
-		SDL_GPUBuffer *read_only[2] =
+		gpu_buffer_t *read_only[2] =
 		{
 			world->occlusion != NULL && uniforms->hiz_size[3] > 0.5f ? hiz_buffer(world->occlusion) : grass->no_occlusion_buffer,
 			world->mask_buffer != NULL && uniforms->mask_window[3] > 0.5f ? world->mask_buffer : grass->no_occlusion_buffer,
 		};
 
-		SDL_BindGPUComputeStorageBuffers(compute, 0, read_only, 2);
+		gpu_compute_read_buffers(compute, 0, read_only, 2);
 	}
 	uniforms->control[0] = mode;
-	SDL_PushGPUComputeUniformData(command_buffer, 0, world->scene, sizeof(*world->scene));
-	SDL_PushGPUComputeUniformData(command_buffer, 1, uniforms, sizeof(*uniforms));
-	SDL_DispatchGPUCompute(compute, SDL_clamp(groups, 1u, GRASS_MAXIMUM_GROUPS), 1, 1);
-	SDL_EndGPUComputePass(compute);
+	gpu_compute_push_block(0, world->scene, sizeof(*world->scene));
+	gpu_compute_push_block(1, uniforms, sizeof(*uniforms));
+	gpu_compute_dispatch(compute, SDL_clamp(groups, 1u, GRASS_MAXIMUM_GROUPS), 1, 1);
+	gpu_compute_end(compute);
 }
 
 void grass_prepare(grass_t *grass, const camera_t *camera, const render_settings_t *render, const objects_settings_t *settings,
@@ -459,7 +459,7 @@ void grass_prepare(grass_t *grass, const camera_t *camera, const render_settings
 	}
 	dispatch(grass, command_buffer, world, &uniforms, GRASS_ARGUMENTS, 1);
 	{
-		SDL_GPUCopyPass *copy = SDL_BeginGPUCopyPass(command_buffer);
+		gpu_copy_pass_t *copy = gpu_copy_begin();
 		SDL_GPUBufferLocation source = { grass->count_buffer, sizeof(uint32_t) };
 		SDL_GPUBufferLocation destination = { grass->argument_buffer, 0 };
 
@@ -467,17 +467,17 @@ void grass_prepare(grass_t *grass, const camera_t *camera, const render_settings
 		{
 			return;
 		}
-		SDL_CopyGPUBufferToBuffer(copy, &source, &destination, sizeof(uint32_t) * 4, false);
+		gpu_copy_buffer_at(copy, &source, &destination, sizeof(uint32_t) * 4);
 		// (the far list's draw: counts 8 .. 11)
 		source.offset = sizeof(uint32_t) * 8;
 		destination.offset = sizeof(uint32_t) * 4;
-		SDL_CopyGPUBufferToBuffer(copy, &source, &destination, sizeof(uint32_t) * 4, false);
-		SDL_EndGPUCopyPass(copy);
+		gpu_copy_buffer_at(copy, &source, &destination, sizeof(uint32_t) * 4);
+		gpu_copy_end(copy);
 	}
 	grass->prepared = true;
 }
 
-void grass_draw(grass_t *grass, SDL_GPURenderPass *pass, const render_settings_t *render, const objects_settings_t *settings,
+void grass_draw(grass_t *grass, gpu_render_pass_t *pass, const render_settings_t *render, const objects_settings_t *settings,
 	const grass_world_t *world)
 {
 	grass_draw_uniforms_t uniforms;
@@ -497,26 +497,26 @@ void grass_draw(grass_t *grass, SDL_GPURenderPass *pass, const render_settings_t
 	uniforms.gusts[3] = render->grass_gust_sheen;
 	uniforms.coarse[0] = SDL_max(settings->grass_coarse_meters, 0.0f);
 	uniforms.coarse[1] = SDL_clamp(settings->grass_coarse_width, 0.5f, 3.0f);
-	SDL_BindGPUGraphicsPipeline(pass, grass->pipeline);
+	gpu_pass_pipeline(pass, grass->pipeline);
 	{
-		SDL_GPUBufferBinding blades = { grass->blade_buffer, 0 };
+		gpu_buffer_binding_t blades = { grass->blade_buffer, 0 };
 		// (the shadow maps: looked up a pixel at a time, grass.frag)
-		SDL_GPUTextureSamplerBinding fragment_samplers[3] =
+		gpu_sampled_texture_t fragment_samplers[3] =
 		{
 			{ world->far_shadow_texture, gpu.shadow_compare },
 			{ world->near_shadow_texture, gpu.shadow_compare },
 			{ world->variation_texture, gpu.linear_repeat },
 		};
 
-		SDL_BindGPUFragmentSamplers(pass, 0, fragment_samplers, 3);
+		gpu_pass_textures(pass, GPU_STAGE_FRAGMENT, 0, fragment_samplers, 3);
 		lights_bind(pass);
-		SDL_BindGPUVertexBuffers(pass, 0, &blades, 1);
+		gpu_pass_vertex_bindings(pass, 0, &blades, 1);
 	}
 	// The near blades (seven vertices each), then the far ones (three: one
 	// triangle, from the buffer's end, coarse.z)
-	SDL_PushGPUVertexUniformData(gpu.command_buffer, 1, &uniforms, sizeof(uniforms));
-	SDL_DrawGPUPrimitivesIndirect(pass, grass->argument_buffer, 0, 1);
+	gpu_push_block(GPU_STAGE_VERTEX, 1, &uniforms, sizeof(uniforms));
+	gpu_draw_indirect(pass, grass->argument_buffer, 0, 1);
 	uniforms.coarse[2] = 1.0f;
-	SDL_PushGPUVertexUniformData(gpu.command_buffer, 1, &uniforms, sizeof(uniforms));
-	SDL_DrawGPUPrimitivesIndirect(pass, grass->argument_buffer, sizeof(uint32_t) * 4, 1);
+	gpu_push_block(GPU_STAGE_VERTEX, 1, &uniforms, sizeof(uniforms));
+	gpu_draw_indirect(pass, grass->argument_buffer, sizeof(uint32_t) * 4, 1);
 }
