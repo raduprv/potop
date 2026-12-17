@@ -1009,6 +1009,9 @@ static void render_frame(world_t *world, camera_t *camera, const world_render_op
 	if (far_spread && !near_busy && far_turn)
 	{
 		float draw_seconds = world->settings->render.far_shadow_draw_seconds;
+
+		// (the far map drawn a part a frame: timed as the whole one above is)
+		gpu_timer_begin(&world->gpu_timer, GPU_PASS_SHADOW);
 		vec3_t light = terrain_renderer_sun_direction(&world->lit_render);
 
 		// (the objects' tables made again under it: from the start)
@@ -1156,6 +1159,7 @@ static void render_frame(world_t *world, camera_t *camera, const world_render_op
 				world->far_next_drawing = false;
 			}
 		}
+		gpu_timer_end(&world->gpu_timer, GPU_PASS_SHADOW);
 	}
 	frame_profile_end(FRAME_SHADOWS, section_start);
 	trace_mark("shadow maps");

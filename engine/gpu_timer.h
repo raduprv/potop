@@ -18,7 +18,7 @@
 
 typedef enum
 {
-	GPU_PASS_SHADOW = 0,
+	GPU_PASS_SHADOW = 0,           // the far shadow map: drawn whole, or its part of the frame
 	GPU_PASS_NEAR_SHADOW,
 	GPU_PASS_TERRAIN,
 	GPU_PASS_OBJECTS,
