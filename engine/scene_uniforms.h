@@ -76,6 +76,10 @@ void scene_uniforms_push(const scene_uniforms_t *scene);
 void scene_ground_set(SDL_GPUTexture *height_texture, SDL_GPUTexture *water_texture);
 // Bound to fragment sampler slots first .. first + 4 (the sky's below)
 void scene_ground_bind(SDL_GPURenderPass *pass, uint32_t first);
+// The same five into the scene's group (scene_group.h), and the sky's three
+// for the vertex stage (sky_vertex.glsl): for the renderers that bind the
+// group
+void scene_ground_fill_scene_group(gpu_group_t *scene);
 // The sky's occlusion (sky_occlusion.h; NULL: none), its layers and its
 // bounce texture, the third, fourth and fifth of them
 void scene_ground_set_sky_occlusion(SDL_GPUTexture *sky_occlusion_texture, SDL_GPUTexture *layers_texture, SDL_GPUTexture *bounce_texture);

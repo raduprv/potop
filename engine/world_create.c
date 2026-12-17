@@ -7,6 +7,7 @@
 
 #include "material_map.h"
 #include "object_model.h"
+#include "scene_group.h"
 #include "populate.h"
 #include "profile.h"
 #include "water_gpu.h"
@@ -200,6 +201,7 @@ void world_destroy(world_t *world)
 		SDL_free(world->navigation_overlay);
 		objects_destroy(&world->objects);
 		object_default_textures_release();
+		scene_group_release();
 		hiz_destroy(&world->hiz);
 		clouds_destroy(&world->clouds);
 		cloud_paint_destroy(&world->cloud_paint);

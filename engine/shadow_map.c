@@ -1,6 +1,7 @@
 // Sun shadows. See shadow_map.h.
 
 #include "shadow_map.h"
+#include "scene_group.h"
 
 #include <SDL3/SDL.h>
 
@@ -625,4 +626,14 @@ void shadow_map_bind_for_shading(SDL_GPURenderPass *pass, const shadow_map_t *fa
 	};
 
 	SDL_BindGPUFragmentSamplers(pass, 0, maps, 2);
+}
+
+void shadow_map_fill_scene_group(gpu_group_t *scene, const shadow_map_t *far_shadow, const shadow_map_t *near_shadow)
+{
+	bool near_used = near_shadow != NULL && near_shadow->size > 0 && far_shadow->size > 0;
+
+	gpu_group_set_texture(scene, GPU_STAGE_FRAGMENT, SCENE_TEXTURE_FAR_SHADOW, far_shadow->depth_texture, gpu.shadow_compare);
+	gpu_group_set_texture(scene, GPU_STAGE_FRAGMENT, SCENE_TEXTURE_NEAR_SHADOW, near_used ? near_shadow->depth_texture : far_shadow->depth_texture,
+		gpu.nearest_clamp);
+	gpu_group_set_texture(scene, GPU_STAGE_VERTEX, SCENE_VERTEX_TEXTURE_FAR_SHADOW, far_shadow->depth_texture, gpu.shadow_compare);
 }

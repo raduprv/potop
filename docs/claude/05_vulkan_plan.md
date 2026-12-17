@@ -149,8 +149,9 @@ slots from one shader to the next, nor in a row: far shadow 0, near
 shadow 1, the flat clouds' field 2, then in the objects' shaders the
 material's color at 3, the clouds' shadow at 4, the material's maps at 5
 to 7, the ground and sky occlusion maps from 8 (`GROUND_BINDING`), the
-lights' buffers after them (`LIGHT_BINDING`: 13 for objects, 16 for the
-land, 12 for water, 6 for impostors, 3 for grass). The land's shader holds
+lights' buffers after them (`LIGHT_BINDING`, the shader's count of
+textures: 13 for objects, 16 for the land, 13 for water, 8 for impostors,
+3 for grass). The land's shader holds
 16 textures already and binds only the shared ones it reads; SDL_GPU wants
 a stage's textures numbered in one row with none left out.
 
@@ -291,6 +292,13 @@ The log says at start which of these the card has, in one line each.
   end. `tests/gpu/run.sh` runs the layer's own tests without the engine
   (on lavapipe here); the same tests must pass unchanged on the Vulkan
   backend.
+- `tools/check_shader_bindings.py` (after `make shaders`): a binding of
+  a compiled shader held by two variables. It found the lights' buffers
+  on a texture's slot in `water.frag` and `impostor.frag` (17 Dec 2026):
+  numbers given by hand that were not moved when a texture went in before
+  them. Under Vulkan's sets the group's layout is checked against the
+  shader when the pipeline is made (3.5), which catches the rest: a
+  number that is free but not where the backend puts the resource.
 - **The Vulkan core:** written and tested by Claude in the sandbox on
   lavapipe with the validation layers on, including synchronization
   validation, through small programs (a triangle, a compute pass, an
@@ -326,9 +334,26 @@ is where things can look different.
   `sky_renderer.c` and `sky.frag` moved (its SPIR-V is byte for byte what it
   was); `tests/gpu/group_test.c` passes on lavapipe. 742 calls left in 32
   files.
-- Next: the scene's group with named entries (3.2.1), then the objects'
-  draw path on it, which also needs the rest of the pass's functions
-  (vertex and index buffers, the draw's numbers, indirect draws).
+- Done (17 Dec 2026): the rest of a render pass in `gpu.h` (vertex and
+  index buffers, `gpu_push_block`, indexed and indirect draws) and groups
+  bound by a map (`gpu_group_bind_mapped`), with `tests/gpu/draw_test.c`;
+  the scene's group (`scene_group.h`: its named slots, a group a view,
+  the maps' parts); the objects' whole render-pass side moved onto them
+  (`objects.c`: models, buildings' batches, shadows, impostors, moss
+  shells, the plants' material bound for the wrecks, the occlusion's
+  debug views). No shader changed for it. 646 calls left in 32 files;
+  what is left in `objects.c` is its compute and copy passes.
+- Not checked here: the picture. The game and the editor compile and link
+  here (`PKG_CONFIG_PATH=/home/claude/deps/sdl3-install/lib/pkgconfig make
+  -j2 all tools`, under a minute), nothing more; Radu looks.
+- `gpu_push_block` takes a block of any size for now (the objects' material
+  block is larger than 128 bytes): what goes in push constants and what
+  in a uniform block is the Vulkan backend's to sort out, behind the same
+  call or a second one. To settle before stage 1 starts.
+- Next: compute and copy passes in the layer (the objects' cull is the
+  reference), explicit passes with load and store (3.3), then the rules
+  in section 10 read once more against what the two moves needed, and
+  stage 1 can start.
 
 ## 9. Ray tracing's first use
 
@@ -354,7 +379,24 @@ go; the CPU's BVH stays for the picking ray and for bullets.
 - A draw's block is vec4 and mat4 only, 128 bytes at most; otherwise it
   goes in the draw group as a uniform block and the reason in a comment.
 - Groups are made where the pipeline is made or where the resource is
-  loaded, never in a draw function.
+  loaded, never anew at every draw. The one exception so far is the
+  objects' materials (models are loaded, made and loaded again in many
+  places): `material_group` in `objects.c` makes a material's group the
+  first time it is drawn and keeps it in a table beside the models.
+- A group that holds something another module may replace (a streamed
+  texture, a shadow map made again) is filled again before it is bound:
+  `gpu_group_set_texture` with what is there already costs a compare.
+  Nobody hunts for the places that replace a texture.
+- The scene's group is filled by who owns each part
+  (`shadow_map_fill_scene_group`, `scene_ground_fill_scene_group`,
+  `lights_fill_scene_group`) and bound once, before the renderer's first
+  pipeline: under SDL_GPU what is bound stays through the pass's
+  pipelines (read in its Vulkan backend: binding a pipeline only marks
+  the sets to be written again), so `lights_bind` after every pipeline
+  goes. A renderer's maps (`gpu_group_map_t`) are static, built once.
+- Under SDL_GPU, binding more than a pipeline's shaders read is harmless
+  (the objects bind the vertex stage's sky textures for all eight
+  pipelines, two of which read them): leave it as the file had it.
 - The house style as everywhere: tabs, Allman braces, snake_case, long
   names, English comments that say why, no function-like macros in C.
 - Shaders are compiled by Radu (`make shaders`); SPIR-V is never

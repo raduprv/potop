@@ -5,6 +5,7 @@
 #include "scene_uniforms.h"
 
 #include "gpu.h"
+#include "scene_group.h"
 
 static SDL_GPUTexture *ground_height_texture;
 static SDL_GPUTexture *ground_water_texture;
@@ -79,6 +80,30 @@ void scene_ground_bind(SDL_GPURenderPass *pass, uint32_t first)
 	{
 		SDL_BindGPUFragmentSamplers(pass, first, bindings, 5);
 	}
+}
+
+void scene_ground_fill_scene_group(gpu_group_t *scene)
+{
+	if (ground_stand_in == NULL)
+	{
+		float zero = 0.0f;
+
+		ground_stand_in = gpu_create_texture(SDL_GPU_TEXTURETYPE_2D, SDL_GPU_TEXTUREFORMAT_R32_FLOAT, 1, 1, 1, 1, SDL_GPU_TEXTUREUSAGE_SAMPLER);
+		if (ground_stand_in != NULL)
+		{
+			gpu_upload_texture(ground_stand_in, 0, 0, 0, 0, 1, 1, &zero, sizeof(zero));
+		}
+	}
+	gpu_group_set_texture(scene, GPU_STAGE_FRAGMENT, SCENE_TEXTURE_GROUND_HEIGHT, scene_ground_ready() ? ground_height_texture : ground_stand_in,
+		gpu.nearest_clamp);
+	gpu_group_set_texture(scene, GPU_STAGE_FRAGMENT, SCENE_TEXTURE_GROUND_WATER, scene_ground_ready() ? ground_water_texture : ground_stand_in,
+		gpu.nearest_clamp);
+	gpu_group_set_texture(scene, GPU_STAGE_FRAGMENT, SCENE_TEXTURE_SKY_OCCLUSION, sky_texture(ground_sky_occlusion), gpu.linear_clamp);
+	gpu_group_set_texture(scene, GPU_STAGE_FRAGMENT, SCENE_TEXTURE_SKY_LAYERS, sky_texture(ground_sky_layers), gpu.linear_clamp);
+	gpu_group_set_texture(scene, GPU_STAGE_FRAGMENT, SCENE_TEXTURE_SKY_BOUNCE, sky_texture(ground_sky_bounce), gpu.linear_clamp);
+	gpu_group_set_texture(scene, GPU_STAGE_VERTEX, SCENE_VERTEX_TEXTURE_SKY_OCCLUSION, sky_texture(ground_sky_occlusion), gpu.linear_clamp);
+	gpu_group_set_texture(scene, GPU_STAGE_VERTEX, SCENE_VERTEX_TEXTURE_SKY_LAYERS, sky_texture(ground_sky_layers), gpu.linear_clamp);
+	gpu_group_set_texture(scene, GPU_STAGE_VERTEX, SCENE_VERTEX_TEXTURE_SKY_BOUNCE, sky_texture(ground_sky_bounce), gpu.linear_clamp);
 }
 
 void scene_ground_bind_sky(SDL_GPURenderPass *pass, uint32_t first)

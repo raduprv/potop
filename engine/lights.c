@@ -4,6 +4,7 @@
 
 #include "decals.h"
 #include "lights.h"
+#include "scene_group.h"
 
 // What the light buffer starts with (std430, as light_buffer in lights.glsl):
 // the clusters' layout, then the lights three vec4 each
@@ -266,6 +267,14 @@ void lights_bind(SDL_GPURenderPass *pass)
 	buffers[0] = bound_lights->light_buffer;
 	buffers[1] = bound_lights->cluster_buffer;
 	SDL_BindGPUFragmentStorageBuffers(pass, 0, buffers, LIGHTS_STORAGE_BUFFERS);
+}
+
+void lights_fill_scene_group(gpu_group_t *scene)
+{
+	bool there = bound_lights != NULL && bound_lights->created;
+
+	gpu_group_set_buffer(scene, GPU_STAGE_FRAGMENT, SCENE_BUFFER_LIGHTS, there ? bound_lights->light_buffer : NULL);
+	gpu_group_set_buffer(scene, GPU_STAGE_FRAGMENT, SCENE_BUFFER_CLUSTERS, there ? bound_lights->cluster_buffer : NULL);
 }
 
 // How bright a flickering light is now (0..1 of its own), and a little

@@ -182,6 +182,9 @@ float lights_light_at(const lights_t *lights, const float point[3]);
 // Binds the two buffers for the fragment shader of a lit pipeline (after
 // the pipeline is bound): terrain, objects, actors, water
 void lights_bind(SDL_GPURenderPass *pass);
+// The same two into the scene's group (scene_group.h; none where no lights
+// are in use: the group then refuses to be bound)
+void lights_fill_scene_group(gpu_group_t *scene);
 
 // Draws the cores (in the scene's pass, after what they glow in front of)
 void lights_draw_cores(lights_t *lights, SDL_GPURenderPass *pass, const camera_t *camera);

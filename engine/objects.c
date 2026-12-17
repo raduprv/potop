@@ -9,6 +9,7 @@
 #include "clouds.h"
 #include "gpu.h"
 #include "season.h"
+#include "scene_group.h"
 #include "scene_uniforms.h"
 #include "terrain_renderer.h"
 
@@ -201,6 +202,28 @@ static void apply_type_ages(objects_t *objects)
 	}
 }
 
+// Room in the table of the materials' groups for every model there is room
+// for (objects.h, material_groups)
+static void grow_material_groups(objects_t *objects)
+{
+	size_t groups_a_model = (size_t)OBJECT_MODEL_MAX_MATERIALS * 2;
+	gpu_group_t **grown;
+
+	if (objects->material_group_models >= objects->model_capacity)
+	{
+		return;
+	}
+	grown = SDL_realloc(objects->material_groups, sizeof(gpu_group_t *) * groups_a_model * (size_t)objects->model_capacity);
+	if (grown == NULL)
+	{
+		return;
+	}
+	SDL_memset(grown + groups_a_model * (size_t)objects->material_group_models, 0,
+		sizeof(gpu_group_t *) * groups_a_model * (size_t)(objects->model_capacity - objects->material_group_models));
+	objects->material_groups = grown;
+	objects->material_group_models = objects->model_capacity;
+}
+
 // Loads the models of all types (and their damaged and destroyed looks),
 // sharing one model between types that use the same file
 static void load_models(objects_t *objects)
@@ -215,6 +238,7 @@ static void load_models(objects_t *objects)
 		return;
 	}
 	objects->model_capacity = (int)capacity;
+	grow_material_groups(objects);
 	// (the types' models all found anew: what was kept by type is stale)
 	objects->type_reaches_capacity = -1;
 	for (int t = 0; t < types->type_count; t++)
@@ -345,11 +369,11 @@ static SDL_GPUGraphicsPipeline *create_building_pipeline(void)
 	}
 	if (vertex != NULL)
 	{
-		SDL_ReleaseGPUShader(gpu.device, vertex);
+		gpu_release_shader(vertex);
 	}
 	if (fragment != NULL)
 	{
-		SDL_ReleaseGPUShader(gpu.device, fragment);
+		gpu_release_shader(fragment);
 	}
 	if (pipeline == NULL)
 	{
@@ -381,11 +405,11 @@ static SDL_GPUGraphicsPipeline *create_occlusion_debug_pipeline(void)
 	}
 	if (vertex != NULL)
 	{
-		SDL_ReleaseGPUShader(gpu.device, vertex);
+		gpu_release_shader(vertex);
 	}
 	if (fragment != NULL)
 	{
-		SDL_ReleaseGPUShader(gpu.device, fragment);
+		gpu_release_shader(fragment);
 	}
 	return pipeline;
 }
@@ -417,11 +441,11 @@ static SDL_GPUGraphicsPipeline *create_occlusion_boxes_pipeline(void)
 	}
 	if (vertex != NULL)
 	{
-		SDL_ReleaseGPUShader(gpu.device, vertex);
+		gpu_release_shader(vertex);
 	}
 	if (fragment != NULL)
 	{
-		SDL_ReleaseGPUShader(gpu.device, fragment);
+		gpu_release_shader(fragment);
 	}
 	return pipeline;
 }
@@ -456,11 +480,11 @@ static SDL_GPUGraphicsPipeline *create_prop_pipeline(bool shell)
 	}
 	if (vertex != NULL)
 	{
-		SDL_ReleaseGPUShader(gpu.device, vertex);
+		gpu_release_shader(vertex);
 	}
 	if (fragment != NULL)
 	{
-		SDL_ReleaseGPUShader(gpu.device, fragment);
+		gpu_release_shader(fragment);
 	}
 	if (pipeline == NULL)
 	{
@@ -533,7 +557,7 @@ static bool create_plant_pipelines(objects_t *objects)
 		}
 		if (depth_fragment != NULL)
 		{
-			SDL_ReleaseGPUShader(gpu.device, depth_fragment);
+			gpu_release_shader(depth_fragment);
 		}
 	}
 
@@ -543,7 +567,7 @@ static bool create_plant_pipelines(objects_t *objects)
 	{
 		if (shaders[i] != NULL)
 		{
-			SDL_ReleaseGPUShader(gpu.device, shaders[i]);
+			gpu_release_shader(shaders[i]);
 		}
 	}
 	if (!ok)
@@ -592,10 +616,10 @@ static bool create_pipelines(objects_t *objects)
 		objects->shadow_alpha_pipeline = objects->shadow_pipeline;
 		ok = objects->pipeline != NULL && objects->alpha_pipeline != NULL && objects->shadow_pipeline != NULL;
 	}
-	SDL_ReleaseGPUShader(gpu.device, vertex);
-	SDL_ReleaseGPUShader(gpu.device, fragment);
-	SDL_ReleaseGPUShader(gpu.device, shadow_vertex);
-	SDL_ReleaseGPUShader(gpu.device, shadow_fragment);
+	gpu_release_shader(vertex);
+	gpu_release_shader(fragment);
+	gpu_release_shader(shadow_vertex);
+	gpu_release_shader(shadow_fragment);
 	// The impostors (impostors.h): a square per instance, from the
 	// instance buffer alone (its corners from the vertex index)
 	if (ok)
@@ -659,21 +683,24 @@ static bool create_pipelines(objects_t *objects)
 			}
 			if (shadow_vertex != NULL)
 			{
-				SDL_ReleaseGPUShader(gpu.device, shadow_vertex);
+				gpu_release_shader(shadow_vertex);
 			}
 			if (shadow_fragment != NULL)
 			{
-				SDL_ReleaseGPUShader(gpu.device, shadow_fragment);
+				gpu_release_shader(shadow_fragment);
 			}
 		}
 		if (impostor_vertex != NULL)
 		{
-			SDL_ReleaseGPUShader(gpu.device, impostor_vertex);
+			gpu_release_shader(impostor_vertex);
 		}
 		if (impostor_fragment != NULL)
 		{
-			SDL_ReleaseGPUShader(gpu.device, impostor_fragment);
+			gpu_release_shader(impostor_fragment);
 		}
+		objects->impostor_group = gpu_group_create(GPU_LEVEL_MATERIAL, "impostors");
+		objects->impostor_shadow_group = gpu_group_create(GPU_LEVEL_MATERIAL, "impostors, shadow");
+		objects->occlusion_debug_group = gpu_group_create(GPU_LEVEL_DRAW, "occlusion debug");
 		objects->impostor_index_buffer = gpu_create_buffer(SDL_GPU_BUFFERUSAGE_INDEX, sizeof(square));
 		if (objects->impostor_index_buffer != NULL)
 		{
@@ -1374,6 +1401,7 @@ int objects_procedural_type(objects_t *objects, const char *key, const float *ve
 		SDL_memset(grown + objects->model_capacity, 0, sizeof(object_model_t) * 64);
 		objects->models = grown;
 		objects->model_capacity = capacity;
+		grow_material_groups(objects);
 	}
 	if (!object_model_make(&objects->models[objects->model_count], key, vertices, tangents, vertex_count, indices, index_count, material))
 	{
@@ -1633,41 +1661,41 @@ void objects_destroy(objects_t *objects)
 		}
 		if (objects->occlusion_debug_pipeline != NULL)
 		{
-			SDL_ReleaseGPUGraphicsPipeline(gpu.device, objects->occlusion_debug_pipeline);
+			gpu_release_pipeline(objects->occlusion_debug_pipeline);
 		}
 		if (objects->occlusion_boxes_pipeline != NULL)
 		{
-			SDL_ReleaseGPUGraphicsPipeline(gpu.device, objects->occlusion_boxes_pipeline);
+			gpu_release_pipeline(objects->occlusion_boxes_pipeline);
 		}
 	}
 	if (objects->pipeline != NULL)
 	{
-		SDL_ReleaseGPUGraphicsPipeline(gpu.device, objects->pipeline);
+		gpu_release_pipeline(objects->pipeline);
 	}
 	if (objects->alpha_culled_pipeline != NULL)
 	{
-		SDL_ReleaseGPUGraphicsPipeline(gpu.device, objects->alpha_culled_pipeline);
+		gpu_release_pipeline(objects->alpha_culled_pipeline);
 		objects->alpha_culled_pipeline = NULL;
 	}
 	if (objects->alpha_pipeline != NULL)
 	{
-		SDL_ReleaseGPUGraphicsPipeline(gpu.device, objects->alpha_pipeline);
+		gpu_release_pipeline(objects->alpha_pipeline);
 	}
 	if (objects->building_pipeline != NULL)
 	{
-		SDL_ReleaseGPUGraphicsPipeline(gpu.device, objects->building_pipeline);
+		gpu_release_pipeline(objects->building_pipeline);
 	}
 	if (objects->prop_pipeline != NULL)
 	{
-		SDL_ReleaseGPUGraphicsPipeline(gpu.device, objects->prop_pipeline);
+		gpu_release_pipeline(objects->prop_pipeline);
 	}
 	if (objects->prop_shell_pipeline != NULL)
 	{
-		SDL_ReleaseGPUGraphicsPipeline(gpu.device, objects->prop_shell_pipeline);
+		gpu_release_pipeline(objects->prop_shell_pipeline);
 	}
 	if (objects->shadow_pipeline != NULL)
 	{
-		SDL_ReleaseGPUGraphicsPipeline(gpu.device, objects->shadow_pipeline);
+		gpu_release_pipeline(objects->shadow_pipeline);
 	}
 	{
 		SDL_GPUGraphicsPipeline *plant_pipelines[5] = { objects->plant_pipeline, objects->plant_alpha_pipeline, objects->plant_shadow_pipeline,
@@ -1677,7 +1705,7 @@ void objects_destroy(objects_t *objects)
 		{
 			if (plant_pipelines[i] != NULL)
 			{
-				SDL_ReleaseGPUGraphicsPipeline(gpu.device, plant_pipelines[i]);
+				gpu_release_pipeline(plant_pipelines[i]);
 			}
 		}
 	}
@@ -1711,17 +1739,25 @@ void objects_destroy(objects_t *objects)
 		}
 		if (objects->impostor_pipeline != NULL)
 		{
-			SDL_ReleaseGPUGraphicsPipeline(gpu.device, objects->impostor_pipeline);
+			gpu_release_pipeline(objects->impostor_pipeline);
 		}
 		if (objects->impostor_shadow_pipeline != NULL)
 		{
-			SDL_ReleaseGPUGraphicsPipeline(gpu.device, objects->impostor_shadow_pipeline);
+			gpu_release_pipeline(objects->impostor_shadow_pipeline);
 		}
 		if (objects->impostor_index_buffer != NULL)
 		{
 			gpu_release_buffer(objects->impostor_index_buffer);
 		}
 	}
+	for (size_t i = 0; i < (size_t)objects->material_group_models * OBJECT_MODEL_MAX_MATERIALS * 2; i++)
+	{
+		gpu_group_release(objects->material_groups[i]);
+	}
+	SDL_free(objects->material_groups);
+	gpu_group_release(objects->impostor_group);
+	gpu_group_release(objects->impostor_shadow_group);
+	gpu_group_release(objects->occlusion_debug_group);
 	SDL_free(objects->thumbnails);
 
 	SDL_zerop(objects);
@@ -5969,7 +6005,7 @@ static void push_plant_uniforms(const objects_t *objects, int model_index, const
 			SDL_memcpy(&shadow_uniforms[12], month_cells, sizeof(float) * 4 * (size_t)SDL_fabsf(snow[2]));
 			SDL_memcpy(&shadow_uniforms[12 + PLANT_MONTH_CELLS * 4], month_offsets, sizeof(float) * 4 * (size_t)SDL_fabsf(snow[2]));
 		}
-		SDL_PushGPUVertexUniformData(gpu.command_buffer, 1, shadow_uniforms, sizeof(shadow_uniforms));
+		gpu_push_block(GPU_STAGE_VERTEX, GPU_BLOCK_DRAW, shadow_uniforms, sizeof(shadow_uniforms));
 		return;
 	}
 	// plant.frag's block: the material through the seasons
@@ -5990,7 +6026,7 @@ static void push_plant_uniforms(const objects_t *objects, int model_index, const
 		plant_uniforms[17] = plant_snow;
 		plant_uniforms[18] = material->snow_cover ? 1.0f : 0.0f;
 		plant_uniforms[19] = 0.0f;
-		SDL_PushGPUFragmentUniformData(gpu.command_buffer, 1, plant_uniforms, sizeof(plant_uniforms));
+		gpu_push_block(GPU_STAGE_FRAGMENT, GPU_BLOCK_DRAW, plant_uniforms, sizeof(plant_uniforms));
 	}
 	// The wind (plant.vert): this model's plant, for this material
 	{
@@ -6025,7 +6061,7 @@ static void push_plant_uniforms(const objects_t *objects, int model_index, const
 			SDL_memcpy(&plant_wind[24], month_cells, sizeof(float) * 4 * (size_t)SDL_fabsf(snow[2]));
 			SDL_memcpy(&plant_wind[24 + PLANT_MONTH_CELLS * 4], month_offsets, sizeof(float) * 4 * (size_t)SDL_fabsf(snow[2]));
 		}
-		SDL_PushGPUVertexUniformData(gpu.command_buffer, 1, plant_wind, sizeof(plant_wind));
+		gpu_push_block(GPU_STAGE_VERTEX, GPU_BLOCK_DRAW, plant_wind, sizeof(plant_wind));
 	}
 }
 
@@ -6355,7 +6391,77 @@ static void classify_draws(objects_t *objects)
 	}
 }
 
-static int draw_models(const objects_t *objects, SDL_GPURenderPass *pass, bool alpha_pass, draw_kind_t kind)
+// Where the groups its draws bind sit in the objects' shaders (gpu.h:
+// SDL_GPU's slots). The scene's (scene_group.h), in every lit shader of
+// theirs: the shadow maps 0 and 1, the variation 2, the clouds' shadows 4,
+// the ground's from 8, the vertex stage's four from 0 (the plants' and the
+// impostors'), the lights' buffers. A material's four textures for the
+// camera: its color 3, its maps 5 to 7 (the impostors' four atlases sit at
+// the same); for a shadow map its color alone, at 0
+static gpu_group_map_t scene_map;
+static gpu_group_map_t material_map;
+static gpu_group_map_t material_shadow_map;
+static bool group_maps_made;
+
+static void make_group_maps(void)
+{
+	if (group_maps_made)
+	{
+		return;
+	}
+	gpu_group_map_clear(&scene_map);
+	scene_group_map_shadows(&scene_map, 0);
+	scene_group_map_texture(&scene_map, SCENE_TEXTURE_VARIATION, 2);
+	scene_group_map_texture(&scene_map, SCENE_TEXTURE_CLOUD_SHADOW, 4);
+	scene_group_map_ground(&scene_map, 8);
+	scene_group_map_sky_vertex(&scene_map, 0);
+	scene_group_map_lights(&scene_map);
+	gpu_group_map_clear(&material_map);
+	material_map.texture[GPU_STAGE_FRAGMENT][0] = 3;
+	material_map.texture[GPU_STAGE_FRAGMENT][1] = 5;
+	material_map.texture[GPU_STAGE_FRAGMENT][2] = 6;
+	material_map.texture[GPU_STAGE_FRAGMENT][3] = 7;
+	gpu_group_map_clear(&material_shadow_map);
+	material_shadow_map.texture[GPU_STAGE_FRAGMENT][0] = 0;
+	group_maps_made = true;
+}
+
+// A model's material's group, holding its four textures as they are now
+// (the streaming changes them for larger or smaller ones: set again here
+// at every asking, which costs four compares) with a sampler: the plain
+// one (gpu.linear_repeat) or the buildings' sharper one, a group each.
+// Made at the first asking; NULL: none could be made
+static gpu_group_t *material_group(const objects_t *objects, int model_index, int material_index, gpu_sampler_t *sampler)
+{
+	const object_material_t *material;
+	gpu_group_t **held;
+
+	if (model_index < 0 || model_index >= objects->material_group_models || model_index >= objects->model_count || material_index < 0
+		|| material_index >= OBJECT_MODEL_MAX_MATERIALS)
+	{
+		return NULL;
+	}
+	material = &objects->models[model_index].materials[material_index];
+	held = &objects->material_groups[((size_t)model_index * OBJECT_MODEL_MAX_MATERIALS + (size_t)material_index) * 2 + (sampler != gpu.linear_repeat ? 1 : 0)];
+	if (*held == NULL)
+	{
+		*held = gpu_group_create(GPU_LEVEL_MATERIAL, objects->models[model_index].name);
+		if (*held == NULL)
+		{
+			return NULL;
+		}
+	}
+	gpu_group_set_texture(*held, GPU_STAGE_FRAGMENT, 0, material->texture, sampler);
+	gpu_group_set_texture(*held, GPU_STAGE_FRAGMENT, 1,
+		material->normal_texture != NULL ? material->normal_texture : object_default_texture(OBJECT_DEFAULT_NORMAL), sampler);
+	gpu_group_set_texture(*held, GPU_STAGE_FRAGMENT, 2, material->orm_texture != NULL ? material->orm_texture : object_default_texture(OBJECT_DEFAULT_ORM),
+		sampler);
+	gpu_group_set_texture(*held, GPU_STAGE_FRAGMENT, 3,
+		material->emissive_texture != NULL ? material->emissive_texture : object_default_texture(OBJECT_DEFAULT_EMISSIVE), sampler);
+	return *held;
+}
+
+static int draw_models(const objects_t *objects, gpu_render_pass_t *pass, bool alpha_pass, draw_kind_t kind)
 {
 	int draw_calls = 0;
 	int bound_model = -1;
@@ -6403,26 +6509,21 @@ static int draw_models(const objects_t *objects, SDL_GPURenderPass *pass, bool a
 					(level >= 1 && level <= 3 ? told_material->lod_index_count[level - 1] : told_material->index_count) / 3);
 			}
 		}
-		SDL_GPUBufferBinding vertex_bindings[2] =
-		{
-			{ objects->pool_vertex_buffer, 0 },
-			{ objects->instance_buffers[objects->prepared_pass], 0 },
-		};
-		SDL_GPUBufferBinding index_binding = { objects->pool_index_buffer, 0 };
-		const object_model_t *first_model = &objects->models[objects->draw_models[0]];
-		SDL_GPUTextureSamplerBinding texture_binding = { first_model->materials[objects->draw_materials[0]].texture, gpu.linear_repeat };
+		gpu_buffer_t *vertex_buffers[2] = { objects->pool_vertex_buffer, objects->instance_buffers[objects->prepared_pass] };
+		// (opaque: the texture is not looked at, but one is bound: the first
+		// draw's material's)
+		bool bound = gpu_group_bind_mapped(pass, material_group(objects, objects->draw_models[0], objects->draw_materials[0], gpu.linear_repeat),
+			&material_shadow_map);
 
-		SDL_BindGPUVertexBuffers(pass, 0, vertex_bindings, 2);
-		SDL_BindGPUIndexBuffer(pass, &index_binding, SDL_GPU_INDEXELEMENTSIZE_32BIT);
-		// (opaque: the texture is not looked at, but a sampler is bound)
-		SDL_BindGPUFragmentSamplers(pass, 0, &texture_binding, 1);
+		gpu_pass_vertex_buffers(pass, 0, vertex_buffers, 2);
+		gpu_pass_index_buffer(pass, objects->pool_index_buffer, SDL_GPU_INDEXELEMENTSIZE_32BIT);
 		material_uniforms.pbr = 0;
 		material_uniforms.lighting_normals = 0;
 		SDL_zeroa(material_uniforms.weathering);
-		SDL_PushGPUFragmentUniformData(gpu.command_buffer, 1, &material_uniforms, sizeof(material_uniforms));
-		if (batch_count > 0)
+		gpu_push_block(GPU_STAGE_FRAGMENT, GPU_BLOCK_DRAW, &material_uniforms, sizeof(material_uniforms));
+		if (batch_count > 0 && bound)
 		{
-			SDL_DrawGPUIndexedPrimitivesIndirect(pass, objects->argument_buffers[objects->prepared_pass],
+			gpu_draw_indexed_indirect(pass, objects->argument_buffers[objects->prepared_pass],
 				(uint32_t)(sizeof(uint32_t) * DRAW_ARGUMENT_WORDS * (size_t)batch_first), (uint32_t)batch_count);
 			draw_calls++;
 		}
@@ -6434,19 +6535,16 @@ static int draw_models(const objects_t *objects, SDL_GPURenderPass *pass, bool a
 	if (camera_drawn(objects->prepared_pass) && buildings && !alpha_pass && objects->building_batch_count > 0 && objects->pool_vertex_buffer != NULL
 		&& objects->pool_index_buffer != NULL && objects->pool_tangent_buffer != NULL && objects->pool_weathering_buffer != NULL)
 	{
-		SDL_GPUBufferBinding vertex_bindings[4] =
+		gpu_buffer_t *vertex_buffers[4] =
 		{
-			{ objects->pool_vertex_buffer, 0 },
-			{ objects->instance_buffers[objects->prepared_pass], 0 },
-			{ objects->pool_tangent_buffer, 0 },
-			{ objects->pool_weathering_buffer, 0 },
+			objects->pool_vertex_buffer, objects->instance_buffers[objects->prepared_pass], objects->pool_tangent_buffer,
+			objects->pool_weathering_buffer,
 		};
-		SDL_GPUBufferBinding index_binding = { objects->pool_index_buffer, 0 };
-		SDL_GPUSampler *sampler = gpu_biased_sampler(objects->texture_bias);
+		gpu_sampler_t *sampler = gpu_biased_sampler(objects->texture_bias);
 		int count = objects->building_batch_count;
 
-		SDL_BindGPUVertexBuffers(pass, 0, vertex_bindings, 4);
-		SDL_BindGPUIndexBuffer(pass, &index_binding, SDL_GPU_INDEXELEMENTSIZE_32BIT);
+		gpu_pass_vertex_buffers(pass, 0, vertex_buffers, 4);
+		gpu_pass_index_buffer(pass, objects->pool_index_buffer, SDL_GPU_INDEXELEMENTSIZE_32BIT);
 		for (int d = 0; d < count;)
 		{
 			const object_model_t *model = &objects->models[objects->draw_models[d]];
@@ -6457,23 +6555,14 @@ static int draw_models(const objects_t *objects, SDL_GPURenderPass *pass, bool a
 			{
 				end++;
 			}
+			building_material_uniforms(objects, model, material, &material_uniforms);
+			gpu_push_block(GPU_STAGE_FRAGMENT, GPU_BLOCK_DRAW, &material_uniforms, sizeof(material_uniforms));
+			if (gpu_group_bind_mapped(pass, material_group(objects, objects->draw_models[d], objects->draw_materials[d], sampler), &material_map))
 			{
-				SDL_GPUTextureSamplerBinding texture_binding = { material->texture, sampler };
-				SDL_GPUTextureSamplerBinding maps[3] =
-				{
-					{ material->normal_texture != NULL ? material->normal_texture : object_default_texture(OBJECT_DEFAULT_NORMAL), sampler },
-					{ material->orm_texture != NULL ? material->orm_texture : object_default_texture(OBJECT_DEFAULT_ORM), sampler },
-					{ material->emissive_texture != NULL ? material->emissive_texture : object_default_texture(OBJECT_DEFAULT_EMISSIVE), sampler },
-				};
-
-				building_material_uniforms(objects, model, material, &material_uniforms);
-				SDL_PushGPUFragmentUniformData(gpu.command_buffer, 1, &material_uniforms, sizeof(material_uniforms));
-				SDL_BindGPUFragmentSamplers(pass, 3, &texture_binding, 1);
-				SDL_BindGPUFragmentSamplers(pass, 5, maps, 3);
+				gpu_draw_indexed_indirect(pass, objects->argument_buffers[objects->prepared_pass],
+					(uint32_t)(sizeof(uint32_t) * DRAW_ARGUMENT_WORDS * (size_t)d), (uint32_t)(end - d));
+				draw_calls++;
 			}
-			SDL_DrawGPUIndexedPrimitivesIndirect(pass, objects->argument_buffers[objects->prepared_pass], (uint32_t)(sizeof(uint32_t) * DRAW_ARGUMENT_WORDS * (size_t)d),
-				(uint32_t)(end - d));
-			draw_calls++;
 			d = end;
 		}
 		first_draw = count;
@@ -6482,9 +6571,9 @@ static int draw_models(const objects_t *objects, SDL_GPURenderPass *pass, bool a
 	bool ordered = camera_drawn(objects->prepared_pass) && objects->draw_order_ready;
 	// What is bound now (models sharing an atlas, a set's props: not bound
 	// again; the batches above left theirs, so none known yet)
-	SDL_GPUTexture *bound_texture = NULL;
-	SDL_GPUSampler *bound_sampler = NULL;
-	SDL_GPUTexture *bound_maps[3] = { NULL, NULL, NULL };
+	gpu_texture_t *bound_texture = NULL;
+	gpu_sampler_t *bound_sampler = NULL;
+	gpu_texture_t *bound_maps[3] = { NULL, NULL, NULL };
 	// The draws of another kind left by their class, where those are known
 	// for all of them (the tests below tell the same, by the model)
 	const uint8_t *classes = objects->draw_class_capacity >= objects->draw_count ? objects->draw_classes : NULL;
@@ -6500,7 +6589,6 @@ static int draw_models(const objects_t *objects, SDL_GPURenderPass *pass, bool a
 		}
 		const object_model_t *model = &objects->models[objects->draw_models[d]];
 		const object_material_t *material;
-		SDL_GPUTextureSamplerBinding texture_binding;
 
 		// The impostors' draws: see draw_impostors; models no object shows
 		if (objects->draw_materials[d] < 0 || !model_on_map(objects, objects->draw_models[d]))
@@ -6530,17 +6618,14 @@ static int draw_models(const objects_t *objects, SDL_GPURenderPass *pass, bool a
 		}
 		if (bound_model != objects->draw_models[d])
 		{
-			SDL_GPUBufferBinding vertex_bindings[4] =
+			gpu_buffer_t *vertex_buffers[4] =
 			{
-				{ model->vertex_buffer, 0 },
-				{ objects->instance_buffers[objects->prepared_pass], 0 },
-				{ model->tangent_buffer, 0 },
-				{ buildings ? model->weathering_buffer : model->plant_buffer, 0 },
+				model->vertex_buffer, objects->instance_buffers[objects->prepared_pass], model->tangent_buffer,
+				buildings ? model->weathering_buffer : model->plant_buffer,
 			};
-			SDL_GPUBufferBinding index_binding = { model->index_buffer, 0 };
 
-			SDL_BindGPUVertexBuffers(pass, 0, vertex_bindings, plants || buildings ? 4 : (camera_drawn(objects->prepared_pass) ? 3 : 2));
-			SDL_BindGPUIndexBuffer(pass, &index_binding, model->index_size);
+			gpu_pass_vertex_buffers(pass, 0, vertex_buffers, plants || buildings ? 4 : (camera_drawn(objects->prepared_pass) ? 3 : 2));
+			gpu_pass_index_buffer(pass, model->index_buffer, model->index_size);
 			bound_model = objects->draw_models[d];
 		}
 		if (plants && camera_drawn(objects->prepared_pass))
@@ -6554,13 +6639,13 @@ static int draw_models(const objects_t *objects, SDL_GPURenderPass *pass, bool a
 		{
 			// prop.frag's block: every draw its own
 			prop_material_uniforms(objects, model, material, &material_uniforms);
-			SDL_PushGPUFragmentUniformData(gpu.command_buffer, 1, &material_uniforms, sizeof(material_uniforms));
+			gpu_push_block(GPU_STAGE_FRAGMENT, GPU_BLOCK_DRAW, &material_uniforms, sizeof(material_uniforms));
 		}
 		else if (buildings)
 		{
 			// building.frag's block: every draw its own
 			building_material_uniforms(objects, model, material, &material_uniforms);
-			SDL_PushGPUFragmentUniformData(gpu.command_buffer, 1, &material_uniforms, sizeof(material_uniforms));
+			gpu_push_block(GPU_STAGE_FRAGMENT, GPU_BLOCK_DRAW, &material_uniforms, sizeof(material_uniforms));
 		}
 		else
 		{
@@ -6581,7 +6666,7 @@ static int draw_models(const objects_t *objects, SDL_GPURenderPass *pass, bool a
 				material_uniforms.pbr = pbr;
 				material_uniforms.lighting_normals = lighting_normals;
 				SDL_memcpy(material_uniforms.weathering, season, sizeof(season));
-				SDL_PushGPUFragmentUniformData(gpu.command_buffer, 1, &material_uniforms, sizeof(material_uniforms));
+				gpu_push_block(GPU_STAGE_FRAGMENT, GPU_BLOCK_DRAW, &material_uniforms, sizeof(material_uniforms));
 			}
 		}
 		// (a shadow map's: plant_shadow.vert's block)
@@ -6596,38 +6681,36 @@ static int draw_models(const objects_t *objects, SDL_GPURenderPass *pass, bool a
 
 			wind_block(objects, objects->draw_models[d], material, building_detail(kind, model) ? 1.0f : (material->fruit ? 2.0f : 0.0f),
 				wind_uniforms);
-			SDL_PushGPUVertexUniformData(gpu.command_buffer, 1, wind_uniforms, sizeof(wind_uniforms));
+			gpu_push_block(GPU_STAGE_VERTEX, GPU_BLOCK_DRAW, wind_uniforms, sizeof(wind_uniforms));
 		}
 		// (a building's, under the TAA: sharper, its averaging softens them)
-		SDL_GPUSampler *sampler = camera_drawn(objects->prepared_pass) && (buildings || building_detail(kind, model))
+		gpu_sampler_t *sampler = camera_drawn(objects->prepared_pass) && (buildings || building_detail(kind, model))
 			? gpu_biased_sampler(objects->texture_bias) : gpu.linear_repeat;
+		// (a shadow map's draws read the color alone: the maps not looked at)
+		gpu_texture_t *maps[3] = { NULL, NULL, NULL };
 
-		texture_binding.texture = material->texture;
-		texture_binding.sampler = sampler;
-		if (texture_binding.texture != bound_texture || sampler != bound_sampler)
-		{
-			SDL_BindGPUFragmentSamplers(pass, camera_drawn(objects->prepared_pass) ? 3 : 0, &texture_binding, 1);
-			bound_texture = texture_binding.texture;
-		}
 		if (camera_drawn(objects->prepared_pass))
 		{
-			SDL_GPUTextureSamplerBinding maps[3] =
-			{
-				{ material->normal_texture != NULL ? material->normal_texture : object_default_texture(OBJECT_DEFAULT_NORMAL), sampler },
-				{ material->orm_texture != NULL ? material->orm_texture : object_default_texture(OBJECT_DEFAULT_ORM), sampler },
-				{ material->emissive_texture != NULL ? material->emissive_texture : object_default_texture(OBJECT_DEFAULT_EMISSIVE),
-					sampler },
-			};
-
-			if (maps[0].texture != bound_maps[0] || maps[1].texture != bound_maps[1] || maps[2].texture != bound_maps[2] || sampler != bound_sampler)
-			{
-				SDL_BindGPUFragmentSamplers(pass, 5, maps, 3);
-				bound_maps[0] = maps[0].texture;
-				bound_maps[1] = maps[1].texture;
-				bound_maps[2] = maps[2].texture;
-			}
+			maps[0] = material->normal_texture != NULL ? material->normal_texture : object_default_texture(OBJECT_DEFAULT_NORMAL);
+			maps[1] = material->orm_texture != NULL ? material->orm_texture : object_default_texture(OBJECT_DEFAULT_ORM);
+			maps[2] = material->emissive_texture != NULL ? material->emissive_texture : object_default_texture(OBJECT_DEFAULT_EMISSIVE);
 		}
-		bound_sampler = sampler;
+		// The material's group, unless the one bound holds the same already
+		// (models sharing an atlas)
+		if (material->texture != bound_texture || sampler != bound_sampler || maps[0] != bound_maps[0] || maps[1] != bound_maps[1]
+			|| maps[2] != bound_maps[2])
+		{
+			if (!gpu_group_bind_mapped(pass, material_group(objects, objects->draw_models[d], objects->draw_materials[d], sampler),
+				camera_drawn(objects->prepared_pass) ? &material_map : &material_shadow_map))
+			{
+				continue;
+			}
+			bound_texture = material->texture;
+			bound_sampler = sampler;
+			bound_maps[0] = maps[0];
+			bound_maps[1] = maps[1];
+			bound_maps[2] = maps[2];
+		}
 		// The same material's other levels right after it, in one call:
 		// all the same to the shaders
 		int run = 1;
@@ -6642,8 +6725,7 @@ static int draw_models(const objects_t *objects, SDL_GPURenderPass *pass, bool a
 			}
 			run++;
 		}
-		SDL_DrawGPUIndexedPrimitivesIndirect(pass,
-			objects->argument_buffers[objects->prepared_pass],
+		gpu_draw_indexed_indirect(pass, objects->argument_buffers[objects->prepared_pass],
 			(uint32_t)(sizeof(uint32_t) * DRAW_ARGUMENT_WORDS * (size_t)d), (uint32_t)run);
 		draw_calls++;
 		n += run - 1;
@@ -6652,43 +6734,41 @@ static int draw_models(const objects_t *objects, SDL_GPURenderPass *pass, bool a
 }
 
 // The impostors the camera's culling picked: a square each (see impostors.h)
-static int draw_impostors(const objects_t *objects, SDL_GPURenderPass *pass)
+static int draw_impostors(const objects_t *objects, gpu_render_pass_t *pass)
 {
-	SDL_GPUBufferBinding instance_binding = { objects->instance_buffers[objects->prepared_pass], 0 };
-	SDL_GPUBufferBinding index_binding = { objects->impostor_index_buffer, 0 };
-	SDL_GPUTexture *empty = objects->impostor_arrays[0][0] != NULL ? objects->impostor_arrays[0][0] : objects->impostor_arrays[1][0];
+	gpu_buffer_t *instance_buffer = objects->instance_buffers[objects->prepared_pass];
+	gpu_texture_t *empty = objects->impostor_arrays[0][0] != NULL ? objects->impostor_arrays[0][0] : objects->impostor_arrays[1][0];
 
 	if (objects->impostor_pipeline == NULL || objects->impostor_index_buffer == NULL || objects->impostor_draw_count <= 0 || empty == NULL)
 	{
 		return 0;
 	}
-	SDL_BindGPUGraphicsPipeline(pass, objects->impostor_pipeline);
-	lights_bind(pass);
+	gpu_pass_pipeline(pass, objects->impostor_pipeline);
 	{
 		// A tint to tell them from the models (rgb, how much)
 		float tint[4] = { 1.0f, 0.2f, 0.9f, objects->impostors_tinted ? 0.6f : 0.0f };
 
-		SDL_PushGPUFragmentUniformData(gpu.command_buffer, 1, tint, sizeof(tint));
+		gpu_push_block(GPU_STAGE_FRAGMENT, GPU_BLOCK_DRAW, tint, sizeof(tint));
 	}
 	// Every impostor's atlases, by kind (a kind with none: the other's
-	// arrays in its place, never read)
+	// arrays in its place, never read): where a material's four textures
+	// are (albedo 3, normal 5, the plants' 6 and 7)
+	gpu_group_set_texture(objects->impostor_group, GPU_STAGE_FRAGMENT, 0, objects->impostor_arrays[0][0] != NULL ? objects->impostor_arrays[0][0] : empty,
+		gpu.linear_clamp);
+	gpu_group_set_texture(objects->impostor_group, GPU_STAGE_FRAGMENT, 1, objects->impostor_arrays[0][1] != NULL ? objects->impostor_arrays[0][1] : empty,
+		gpu.linear_clamp);
+	gpu_group_set_texture(objects->impostor_group, GPU_STAGE_FRAGMENT, 2, objects->impostor_arrays[1][0] != NULL ? objects->impostor_arrays[1][0] : empty,
+		gpu.linear_clamp);
+	gpu_group_set_texture(objects->impostor_group, GPU_STAGE_FRAGMENT, 3, objects->impostor_arrays[1][1] != NULL ? objects->impostor_arrays[1][1] : empty,
+		gpu.linear_clamp);
+	if (!gpu_group_bind_mapped(pass, objects->impostor_group, &material_map))
 	{
-		SDL_GPUTextureSamplerBinding albedo = { objects->impostor_arrays[0][0] != NULL ? objects->impostor_arrays[0][0] : empty, gpu.linear_clamp };
-		SDL_GPUTextureSamplerBinding normal = { objects->impostor_arrays[0][1] != NULL ? objects->impostor_arrays[0][1] : empty, gpu.linear_clamp };
-		SDL_GPUTextureSamplerBinding plants[2] =
-		{
-			{ objects->impostor_arrays[1][0] != NULL ? objects->impostor_arrays[1][0] : empty, gpu.linear_clamp },
-			{ objects->impostor_arrays[1][1] != NULL ? objects->impostor_arrays[1][1] : empty, gpu.linear_clamp },
-		};
-
-		SDL_BindGPUFragmentSamplers(pass, 3, &albedo, 1);
-		SDL_BindGPUFragmentSamplers(pass, 5, &normal, 1);
-		SDL_BindGPUFragmentSamplers(pass, 6, plants, 2);
+		return 0;
 	}
-	SDL_BindGPUVertexBuffers(pass, 0, &instance_binding, 1);
-	SDL_BindGPUIndexBuffer(pass, &index_binding, SDL_GPU_INDEXELEMENTSIZE_16BIT);
+	gpu_pass_vertex_buffers(pass, 0, &instance_buffer, 1);
+	gpu_pass_index_buffer(pass, objects->impostor_index_buffer, SDL_GPU_INDEXELEMENTSIZE_16BIT);
 	// One call for them all: each model's instances know its layer
-	SDL_DrawGPUIndexedPrimitivesIndirect(pass, objects->argument_buffers[objects->prepared_pass],
+	gpu_draw_indexed_indirect(pass, objects->argument_buffers[objects->prepared_pass],
 		(uint32_t)(sizeof(uint32_t) * DRAW_ARGUMENT_WORDS * (size_t)objects->impostor_first_draw), (uint32_t)objects->impostor_draw_count);
 	return 1;
 }
@@ -6742,7 +6822,7 @@ void objects_prepare(objects_t *objects, const camera_t *camera)
 // The moss under water's shells (prop_shell.vert): over every weathered
 // prop drawn at its finest level of detail (the near ones; the shader puts
 // those past the shells' distance out of view), a draw a layer
-static int draw_moss_shells(const objects_t *objects, SDL_GPURenderPass *pass, const render_settings_t *settings, float time_seconds)
+static int draw_moss_shells(const objects_t *objects, gpu_render_pass_t *pass, const render_settings_t *settings, float time_seconds)
 {
 	int draw_calls = 0;
 	int layers = SDL_min(settings->moss_shells, 32);
@@ -6767,29 +6847,17 @@ static int draw_moss_shells(const objects_t *objects, SDL_GPURenderPass *pass, c
 			continue;
 		}
 		{
-			SDL_GPUBufferBinding vertex_bindings[3] =
-			{
-				{ model->vertex_buffer, 0 },
-				{ objects->instance_buffers[objects->prepared_pass], 0 },
-				{ model->tangent_buffer, 0 },
-			};
-			SDL_GPUBufferBinding index_binding = { model->index_buffer, 0 };
-			SDL_GPUTextureSamplerBinding texture_binding = { material->texture, gpu.linear_repeat };
-			SDL_GPUTextureSamplerBinding maps[3] =
-			{
-				{ material->normal_texture != NULL ? material->normal_texture : object_default_texture(OBJECT_DEFAULT_NORMAL), gpu.linear_repeat },
-				{ material->orm_texture != NULL ? material->orm_texture : object_default_texture(OBJECT_DEFAULT_ORM), gpu.linear_repeat },
-				{ material->emissive_texture != NULL ? material->emissive_texture : object_default_texture(OBJECT_DEFAULT_EMISSIVE),
-					gpu.linear_repeat },
-			};
+			gpu_buffer_t *vertex_buffers[3] = { model->vertex_buffer, objects->instance_buffers[objects->prepared_pass], model->tangent_buffer };
 
-			SDL_BindGPUVertexBuffers(pass, 0, vertex_bindings, 3);
-			SDL_BindGPUIndexBuffer(pass, &index_binding, model->index_size);
-			SDL_BindGPUFragmentSamplers(pass, 3, &texture_binding, 1);
-			SDL_BindGPUFragmentSamplers(pass, 5, maps, 3);
+			if (!gpu_group_bind_mapped(pass, material_group(objects, objects->draw_models[d], objects->draw_materials[d], gpu.linear_repeat), &material_map))
+			{
+				continue;
+			}
+			gpu_pass_vertex_buffers(pass, 0, vertex_buffers, 3);
+			gpu_pass_index_buffer(pass, model->index_buffer, model->index_size);
 		}
 		prop_material_uniforms(objects, model, material, &material_uniforms);
-		SDL_PushGPUFragmentUniformData(gpu.command_buffer, 1, &material_uniforms, sizeof(material_uniforms));
+		gpu_push_block(GPU_STAGE_FRAGMENT, GPU_BLOCK_DRAW, &material_uniforms, sizeof(material_uniforms));
 		for (int layer = 1; layer <= layers; layer++)
 		{
 			float shell[4] =
@@ -6798,8 +6866,8 @@ static int draw_moss_shells(const objects_t *objects, SDL_GPURenderPass *pass, c
 				SDL_fmodf(time_seconds, 3600.0f),
 			};
 
-			SDL_PushGPUVertexUniformData(gpu.command_buffer, 1, shell, sizeof(shell));
-			SDL_DrawGPUIndexedPrimitivesIndirect(pass, objects->argument_buffers[objects->prepared_pass],
+			gpu_push_block(GPU_STAGE_VERTEX, GPU_BLOCK_DRAW, shell, sizeof(shell));
+			gpu_draw_indexed_indirect(pass, objects->argument_buffers[objects->prepared_pass],
 				(uint32_t)(sizeof(uint32_t) * DRAW_ARGUMENT_WORDS * (size_t)d), 1);
 			draw_calls++;
 		}
@@ -6858,7 +6926,7 @@ SDL_GPUTexture *objects_plant_material_texture(objects_t *objects, int type, boo
 	return material != NULL ? object_texture_cache_pin(&objects->textures, material->texture) : NULL;
 }
 
-bool objects_bind_plant_material(const objects_t *objects, SDL_GPURenderPass *pass, int type, bool cut_out, bool camera)
+bool objects_bind_plant_material(const objects_t *objects, gpu_render_pass_t *pass, int type, bool cut_out, bool camera)
 {
 	int model_index = -1;
 	const object_material_t *material = plant_material(objects, type, cut_out, &model_index);
@@ -6874,33 +6942,18 @@ bool objects_bind_plant_material(const objects_t *objects, SDL_GPURenderPass *pa
 		objects->textures_whole_wanted[model_index] |= 4u;
 	}
 	push_plant_uniforms(objects, model_index, material, camera);
-	if (camera)
-	{
-		SDL_GPUTextureSamplerBinding color_binding = { material->texture, gpu.linear_repeat };
-		SDL_GPUTextureSamplerBinding maps[3] =
-		{
-			{ material->normal_texture != NULL ? material->normal_texture : object_default_texture(OBJECT_DEFAULT_NORMAL), gpu.linear_repeat },
-			{ material->orm_texture != NULL ? material->orm_texture : object_default_texture(OBJECT_DEFAULT_ORM), gpu.linear_repeat },
-			{ material->emissive_texture != NULL ? material->emissive_texture : object_default_texture(OBJECT_DEFAULT_EMISSIVE), gpu.linear_repeat },
-		};
-
-		SDL_BindGPUFragmentSamplers(pass, 3, &color_binding, 1);
-		SDL_BindGPUFragmentSamplers(pass, 5, maps, 3);
-	}
-	else
-	{
-		SDL_GPUTextureSamplerBinding color_binding = { material->texture, gpu.linear_repeat };
-
-		SDL_BindGPUFragmentSamplers(pass, 0, &color_binding, 1);
-	}
-	return true;
+	make_group_maps();
+	// (its color and its maps where the plants' shaders have them, or its
+	// color alone for a shadow map: see material_map)
+	return gpu_group_bind_mapped(pass, material_group(objects, model_index, (int)(material - objects->models[model_index].materials), gpu.linear_repeat),
+		camera ? &material_map : &material_shadow_map);
 }
 
-void objects_draw(objects_t *objects, SDL_GPURenderPass *pass, const render_settings_t *settings, const shadow_map_t *shadow,
+void objects_draw(objects_t *objects, gpu_render_pass_t *pass, const render_settings_t *settings, const shadow_map_t *shadow,
 	const shadow_map_t *near_shadow, SDL_GPUTexture *variation_texture, float time_seconds)
 {
-	SDL_GPUTextureSamplerBinding variation_binding = { variation_texture, gpu.linear_repeat };
-	SDL_GPUTexture *cloud_shadows = clouds_shadow_texture();
+	gpu_texture_t *cloud_shadows = clouds_shadow_texture();
+	gpu_group_t *scene;
 
 	objects->use_subgroups = settings->gpu_subgroups;
 	// The buildings' look, as the settings have it now (live)
@@ -6912,7 +6965,6 @@ void objects_draw(objects_t *objects, SDL_GPURenderPass *pass, const render_sett
 	objects->look[5] = settings->roof_mended;
 	objects->look[6] = settings->wood_dulled;
 	objects->look[7] = 0.0f;
-	SDL_GPUTextureSamplerBinding cloud_shadow_binding = { cloud_shadows != NULL ? cloud_shadows : variation_texture, gpu.linear_repeat };
 
 	objects->texture_bias = settings->taa ? SDL_clamp(settings->taa_mip_bias, -3.0f, 0.0f) : 0.0f;
 	objects->pbr_shading = settings->pbr_shading;
@@ -6943,12 +6995,22 @@ void objects_draw(objects_t *objects, SDL_GPURenderPass *pass, const render_sett
 		objects->wind_uniform[6] = 0.0f;
 		objects->wind_uniform[7] = 0.0f;
 	}
-	shadow_map_bind_for_shading(pass, shadow, near_shadow);
-	SDL_BindGPUFragmentSamplers(pass, 2, &variation_binding, 1);
-	SDL_BindGPUFragmentSamplers(pass, 4, &cloud_shadow_binding, 1);
-	scene_ground_bind(pass, 8);
-	// (the plants' and impostors' vertex shaders: sky_vertex.glsl)
-	scene_ground_bind_sky_vertex4(pass, 0, shadow != NULL ? shadow->depth_texture : NULL);
+	// What all of them read of the scene, bound once: it stays through the
+	// pipelines below (scene_group.h; the vertex stage's for the plants' and
+	// the impostors' shaders, sky_vertex.glsl)
+	make_group_maps();
+	grow_material_groups(objects);
+	scene = scene_group(objects->prepared_pass == PASS_MIRROR ? SCENE_VIEW_MIRROR : SCENE_VIEW_CAMERA);
+	shadow_map_fill_scene_group(scene, shadow, near_shadow);
+	gpu_group_set_texture(scene, GPU_STAGE_FRAGMENT, SCENE_TEXTURE_VARIATION, variation_texture, gpu.linear_repeat);
+	gpu_group_set_texture(scene, GPU_STAGE_FRAGMENT, SCENE_TEXTURE_CLOUD_SHADOW, cloud_shadows != NULL ? cloud_shadows : variation_texture,
+		gpu.linear_repeat);
+	scene_ground_fill_scene_group(scene);
+	lights_fill_scene_group(scene);
+	if (!gpu_group_bind_mapped(pass, scene, &scene_map))
+	{
+		return;
+	}
 	// Near first (by each model's nearest visible cell), and the big
 	// ones that hide most first of all: the buildings, then the rest
 	objects->draw_order_ready = order_draws(objects);
@@ -6963,51 +7025,43 @@ void objects_draw(objects_t *objects, SDL_GPURenderPass *pass, const render_sett
 
 	if (objects->building_pipeline != NULL && others)
 	{
-		SDL_BindGPUGraphicsPipeline(pass, objects->building_pipeline);
-		lights_bind(pass);
+		gpu_pass_pipeline(pass, objects->building_pipeline);
 		objects->draw_call_count += draw_models(objects, pass, false, DRAW_BUILDINGS);
 	}
 	if (others)
 	{
-		SDL_BindGPUGraphicsPipeline(pass, objects->pipeline);
-		lights_bind(pass);
+		gpu_pass_pipeline(pass, objects->pipeline);
 		objects->draw_call_count += draw_models(objects, pass, false, DRAW_OTHERS);
 	}
 	if (objects->prop_pipeline != NULL && others)
 	{
-		SDL_BindGPUGraphicsPipeline(pass, objects->prop_pipeline);
-		lights_bind(pass);
+		gpu_pass_pipeline(pass, objects->prop_pipeline);
 		objects->draw_call_count += draw_models(objects, pass, false, DRAW_PROPS);
 	}
 	// (not in the mirror: they are under the water)
 	if (objects->prop_shell_pipeline != NULL && objects->prepared_pass == PASS_CAMERA && others && settings->moss_shells > 0 && settings->moss_shell_distance_meters > 0.0f)
 	{
-		SDL_BindGPUGraphicsPipeline(pass, objects->prop_shell_pipeline);
-		lights_bind(pass);
+		gpu_pass_pipeline(pass, objects->prop_shell_pipeline);
 		objects->draw_call_count += draw_moss_shells(objects, pass, settings, time_seconds);
 	}
 	if (objects->plant_pipeline != NULL && plants)
 	{
-		SDL_BindGPUGraphicsPipeline(pass, plants_unlit ? objects->plant_depth_pipelines[0] : objects->plant_pipeline);
-		lights_bind(pass);
+		gpu_pass_pipeline(pass, plants_unlit ? objects->plant_depth_pipelines[0] : objects->plant_pipeline);
 		objects->draw_call_count += draw_models(objects, pass, false, DRAW_PLANTS);
 	}
 	if (others)
 	{
-		SDL_BindGPUGraphicsPipeline(pass, objects->alpha_pipeline);
-		lights_bind(pass);
+		gpu_pass_pipeline(pass, objects->alpha_pipeline);
 		objects->draw_call_count += draw_models(objects, pass, true, DRAW_OTHERS);
 	}
 	if (objects->alpha_culled_pipeline != NULL && others)
 	{
-		SDL_BindGPUGraphicsPipeline(pass, objects->alpha_culled_pipeline);
-		lights_bind(pass);
+		gpu_pass_pipeline(pass, objects->alpha_culled_pipeline);
 		objects->draw_call_count += draw_models(objects, pass, true, DRAW_CUT_OUT_ONE_SIDED);
 	}
 	if (objects->plant_alpha_pipeline != NULL && plants)
 	{
-		SDL_BindGPUGraphicsPipeline(pass, plants_unlit ? objects->plant_depth_pipelines[1] : objects->plant_alpha_pipeline);
-		lights_bind(pass);
+		gpu_pass_pipeline(pass, plants_unlit ? objects->plant_depth_pipelines[1] : objects->plant_alpha_pipeline);
 		objects->draw_call_count += draw_models(objects, pass, true, DRAW_PLANTS);
 	}
 	if ((objects->draw_skip & OBJECTS_SKIP_IMPOSTORS) == 0)
@@ -7036,7 +7090,7 @@ bool objects_prepare_mirror(objects_t *objects, const camera_t *mirrored, float 
 	return objects->mirror_prepared;
 }
 
-int objects_draw_mirror(objects_t *objects, SDL_GPURenderPass *pass, const render_settings_t *settings, const shadow_map_t *shadow,
+int objects_draw_mirror(objects_t *objects, gpu_render_pass_t *pass, const render_settings_t *settings, const shadow_map_t *shadow,
 	const shadow_map_t *near_shadow, SDL_GPUTexture *variation_texture, float time_seconds)
 {
 	int prepared = objects->prepared_pass;
@@ -7131,7 +7185,7 @@ uint32_t objects_shadow_still_serial(const objects_t *objects)
 	return objects->tables_serial;
 }
 
-int objects_render_shadow_still(objects_t *objects, SDL_GPURenderPass *pass, int first, int count)
+int objects_render_shadow_still(objects_t *objects, gpu_render_pass_t *pass, int first, int count)
 {
 	int total;
 
@@ -7169,7 +7223,7 @@ bool objects_prepare_shadow_far(objects_t *objects, const shadow_map_t *shadow)
 	return prepared;
 }
 
-int objects_render_shadow_far(objects_t *objects, SDL_GPURenderPass *pass, int first, int count)
+int objects_render_shadow_far(objects_t *objects, gpu_render_pass_t *pass, int first, int count)
 {
 	int total;
 
@@ -7203,7 +7257,7 @@ int objects_render_shadow_far(objects_t *objects, SDL_GPURenderPass *pass, int f
 	return total;
 }
 
-int objects_render_shadow_still_plants(objects_t *objects, SDL_GPURenderPass *pass)
+int objects_render_shadow_still_plants(objects_t *objects, gpu_render_pass_t *pass)
 {
 	int total;
 
@@ -7221,7 +7275,7 @@ int objects_render_shadow_still_plants(objects_t *objects, SDL_GPURenderPass *pa
 	return total;
 }
 
-void objects_render_shadow(objects_t *objects, SDL_GPURenderPass *pass)
+void objects_render_shadow(objects_t *objects, gpu_render_pass_t *pass)
 {
 	if (objects->prepared_pass <= PASS_CAMERA || camera_drawn(objects->prepared_pass))
 	{
@@ -7233,15 +7287,17 @@ void objects_render_shadow(objects_t *objects, SDL_GPURenderPass *pass)
 
 	refresh_models_used(objects);
 	classify_draws(objects);
+	make_group_maps();
+	grow_material_groups(objects);
 	if (draw_window.kinds != 2)
 	{
-		SDL_BindGPUGraphicsPipeline(pass, objects->shadow_pipeline);
+		gpu_pass_pipeline(pass, objects->shadow_pipeline);
 		draw_calls += draw_models(objects, pass, false, DRAW_OTHERS);
 		draw_calls += draw_models(objects, pass, true, DRAW_OTHERS);
 	}
 	if (objects->plant_shadow_pipeline != NULL && draw_window.kinds != 1)
 	{
-		SDL_BindGPUGraphicsPipeline(pass, objects->plant_shadow_pipeline);
+		gpu_pass_pipeline(pass, objects->plant_shadow_pipeline);
 		draw_calls += draw_models(objects, pass, false, DRAW_PLANTS);
 		draw_calls += draw_models(objects, pass, true, DRAW_PLANTS);
 	}
@@ -7249,14 +7305,8 @@ void objects_render_shadow(objects_t *objects, SDL_GPURenderPass *pass)
 	// sun's side, one call for them all
 	if (objects->prepared_pass == PASS_FAR_SHADOW && objects->far_shadow_impostors_drawn)
 	{
-		SDL_GPUBufferBinding instance_binding = { objects->instance_buffers[PASS_FAR_SHADOW], 0 };
-		SDL_GPUBufferBinding index_binding = { objects->impostor_index_buffer, 0 };
-		SDL_GPUTexture *plants = objects->impostor_arrays[1][0];
-		SDL_GPUTextureSamplerBinding atlases[2] =
-		{
-			{ objects->impostor_arrays[0][0] != NULL ? objects->impostor_arrays[0][0] : plants, gpu.linear_clamp },
-			{ plants, gpu.linear_clamp },
-		};
+		gpu_buffer_t *instance_buffer = objects->instance_buffers[PASS_FAR_SHADOW];
+		gpu_texture_t *plants = objects->impostor_arrays[1][0];
 		// (a draw a model, for the window: those wanted are next to each
 		// other)
 		int first_wanted = -1;
@@ -7273,13 +7323,20 @@ void objects_render_shadow(objects_t *objects, SDL_GPURenderPass *pass)
 		}
 		if (wanted > 0)
 		{
-			SDL_BindGPUGraphicsPipeline(pass, objects->impostor_shadow_pipeline);
-			SDL_BindGPUFragmentSamplers(pass, 0, atlases, 2);
-			SDL_BindGPUVertexBuffers(pass, 0, &instance_binding, 1);
-			SDL_BindGPUIndexBuffer(pass, &index_binding, SDL_GPU_INDEXELEMENTSIZE_16BIT);
-			SDL_DrawGPUIndexedPrimitivesIndirect(pass, objects->argument_buffers[PASS_FAR_SHADOW],
-				(uint32_t)(sizeof(uint32_t) * DRAW_ARGUMENT_WORDS * (size_t)(objects->impostor_first_draw + first_wanted)), (uint32_t)wanted);
-			draw_calls++;
+			// (impostor_shadow.frag's two atlases, 0 and 1: the hemisphere's
+			// grids', the plants' again where there are none, and the plants')
+			gpu_group_set_texture(objects->impostor_shadow_group, GPU_STAGE_FRAGMENT, 0,
+				objects->impostor_arrays[0][0] != NULL ? objects->impostor_arrays[0][0] : plants, gpu.linear_clamp);
+			gpu_group_set_texture(objects->impostor_shadow_group, GPU_STAGE_FRAGMENT, 1, plants, gpu.linear_clamp);
+			gpu_pass_pipeline(pass, objects->impostor_shadow_pipeline);
+			if (gpu_group_bind(pass, objects->impostor_shadow_group))
+			{
+				gpu_pass_vertex_buffers(pass, 0, &instance_buffer, 1);
+				gpu_pass_index_buffer(pass, objects->impostor_index_buffer, SDL_GPU_INDEXELEMENTSIZE_16BIT);
+				gpu_draw_indexed_indirect(pass, objects->argument_buffers[PASS_FAR_SHADOW],
+					(uint32_t)(sizeof(uint32_t) * DRAW_ARGUMENT_WORDS * (size_t)(objects->impostor_first_draw + first_wanted)), (uint32_t)wanted);
+				draw_calls++;
+			}
 		}
 	}
 	frame_profile_count(FRAME_SHADOW_DRAW_CALLS, draw_calls);
@@ -7963,9 +8020,8 @@ void objects_set_category_hidden(objects_t *objects, int category, bool hidden)
 	objects_update_seasons(objects);
 }
 
-void objects_draw_occlusion_debug(objects_t *objects, SDL_GPURenderPass *pass, float near_distance, float far_distance)
+void objects_draw_occlusion_debug(objects_t *objects, gpu_render_pass_t *pass, float near_distance, float far_distance)
 {
-	SDL_GPUBuffer *buffers[2];
 	float uniforms[8];
 
 	if (!objects->occlusion_shown || pass == NULL || objects->occlusion_debug_pipeline == NULL || objects->occlusion == NULL
@@ -7973,6 +8029,11 @@ void objects_draw_occlusion_debug(objects_t *objects, SDL_GPURenderPass *pass, f
 	{
 		return;
 	}
+	// The records for the boxes' vertex shader; the records and the pyramid
+	// for the screen's fragment shader
+	gpu_group_set_buffer(objects->occlusion_debug_group, GPU_STAGE_VERTEX, 0, objects->occlusion_debug_buffer);
+	gpu_group_set_buffer(objects->occlusion_debug_group, GPU_STAGE_FRAGMENT, 0, objects->occlusion_debug_buffer);
+	gpu_group_set_buffer(objects->occlusion_debug_group, GPU_STAGE_FRAGMENT, 1, hiz_buffer(objects->occlusion));
 	// (the console's check_hiz: the boxes where they stand, for an eye gone
 	// elsewhere; their outlines on the screen are the held camera's)
 	if (objects->occlusion_in_world)
@@ -7983,15 +8044,15 @@ void objects_draw_occlusion_debug(objects_t *objects, SDL_GPURenderPass *pass, f
 		{
 			return;
 		}
-		SDL_BindGPUGraphicsPipeline(pass, objects->occlusion_boxes_pipeline);
-		SDL_BindGPUVertexStorageBuffers(pass, 0, &objects->occlusion_debug_buffer, 1);
-		SDL_PushGPUVertexUniformData(gpu.command_buffer, 1, limits, sizeof(limits));
+		gpu_pass_pipeline(pass, objects->occlusion_boxes_pipeline);
+		gpu_push_block(GPU_STAGE_VERTEX, GPU_BLOCK_DRAW, limits, sizeof(limits));
 		// (a box's twelve edges and the line from its object's origin)
-		SDL_DrawGPUPrimitives(pass, 26, OCCLUSION_DEBUG_RECORDS, 0, 0);
+		if (gpu_group_bind(pass, objects->occlusion_debug_group))
+		{
+			gpu_draw(pass, 26, OCCLUSION_DEBUG_RECORDS, 0, 0);
+		}
 		return;
 	}
-	buffers[0] = objects->occlusion_debug_buffer;
-	buffers[1] = hiz_buffer(objects->occlusion);
 	// The pyramid's level 0 size, whether it is drawn, the records' limit;
 	// the camera's near and far (its depth made linear)
 	uniforms[0] = (float)objects->occlusion->width;
@@ -8002,10 +8063,13 @@ void objects_draw_occlusion_debug(objects_t *objects, SDL_GPURenderPass *pass, f
 	uniforms[5] = far_distance;
 	uniforms[6] = 0.0f;
 	uniforms[7] = 0.0f;
-	SDL_BindGPUGraphicsPipeline(pass, objects->occlusion_debug_pipeline);
-	SDL_BindGPUFragmentStorageBuffers(pass, 0, buffers, 2);
-	SDL_PushGPUFragmentUniformData(gpu.command_buffer, 0, uniforms, sizeof(uniforms));
-	SDL_DrawGPUPrimitives(pass, 3, 1, 0, 0);
+	gpu_pass_pipeline(pass, objects->occlusion_debug_pipeline);
+	// (in the scene's place: this shader has no scene block)
+	gpu_push_block(GPU_STAGE_FRAGMENT, GPU_BLOCK_SCENE, uniforms, sizeof(uniforms));
+	if (gpu_group_bind(pass, objects->occlusion_debug_group))
+	{
+		gpu_draw(pass, 3, 1, 0, 0);
+	}
 }
 
 // The instances within radius of (x, z), each to visit (index, user):

@@ -228,6 +228,17 @@ typedef struct
 	int thumbnail_capacity;
 	int thumbnails_made;           // models looked at so far (they are made in order)
 	SDL_GPUBuffer *impostor_index_buffer;  // a square: two triangles
+	// The groups of resources its draws bind (gpu.h). A material's four
+	// textures: two groups a material of every model there is room for
+	// (model_capacity; OBJECT_MODEL_MAX_MATERIALS a model), with the plain
+	// sampler and with the buildings' sharper one, each made when first
+	// drawn. The impostors' atlases, for the camera and for the far shadow
+	// map. The occlusion's debug views' buffers
+	gpu_group_t **material_groups;
+	int material_group_models;
+	gpu_group_t *impostor_group;
+	gpu_group_t *impostor_shadow_group;
+	gpu_group_t *occlusion_debug_group;
 
 	// The buildings' textures' level of detail bias this frame (the TAA's
 	// render.taa_mip_bias while it is on, else 0)
@@ -986,7 +997,7 @@ int objects_instance_model(const objects_t *objects, const object_instance_t *in
 // camera's plants (camera) or a shadow map's; its foliage (cut_out) or its
 // wood (the bark, else the first not cut out); false if the type is no
 // plant or has no such material
-bool objects_bind_plant_material(const objects_t *objects, SDL_GPURenderPass *pass, int type, bool cut_out, bool camera);
+bool objects_bind_plant_material(const objects_t *objects, gpu_render_pass_t *pass, int type, bool cut_out, bool camera);
 // That material's picture (NULL: none)
 SDL_GPUTexture *objects_plant_material_texture(objects_t *objects, int type, bool cut_out);
 
@@ -1034,7 +1045,7 @@ void objects_update_thumbnails(objects_t *objects);
 // Draws what objects_prepare found, in the scene's pass (its scene block
 // already pushed). variation_texture is the terrain's noise texture, used
 // for the cloud shadows.
-void objects_draw(objects_t *objects, SDL_GPURenderPass *pass, const render_settings_t *settings, const shadow_map_t *shadow,
+void objects_draw(objects_t *objects, gpu_render_pass_t *pass, const render_settings_t *settings, const shadow_map_t *shadow,
 	const shadow_map_t *near_shadow, SDL_GPUTexture *variation_texture, float time_seconds);
 
 // The same for the big water's mirror (water_mirror.h): what the mirrored
@@ -1045,7 +1056,7 @@ void objects_draw(objects_t *objects, SDL_GPURenderPass *pass, const render_sett
 // No occlusion culling, no highlight, no moss shells. Returns whether
 // there is anything to draw, and the draw calls made
 bool objects_prepare_mirror(objects_t *objects, const camera_t *mirrored, float detail, bool impostors_only);
-int objects_draw_mirror(objects_t *objects, SDL_GPURenderPass *pass, const render_settings_t *settings, const shadow_map_t *shadow,
+int objects_draw_mirror(objects_t *objects, gpu_render_pass_t *pass, const render_settings_t *settings, const shadow_map_t *shadow,
 	const shadow_map_t *near_shadow, SDL_GPUTexture *variation_texture, float time_seconds);
 
 // The same for a shadow map: prepared before shadow_map_begin, rendered
@@ -1063,7 +1074,7 @@ typedef enum
 	OBJECTS_SHADOW_LOOSE
 } objects_shadow_layer_t;
 void objects_prepare_shadow_layer(objects_t *objects, const shadow_map_t *shadow, const camera_t *camera, objects_shadow_layer_t layer);
-void objects_render_shadow(objects_t *objects, SDL_GPURenderPass *pass);
+void objects_render_shadow(objects_t *objects, gpu_render_pass_t *pass);
 // The near map's still layer drawn over several frames. Prepared once
 // (what is in the map's view chosen into buffers of its own, kept until
 // the next time; false: not now, the GPU's tables were just made: ask
@@ -1077,7 +1088,7 @@ void objects_render_shadow(objects_t *objects, SDL_GPURenderPass *pass);
 // prepared can no longer be drawn (the models' tables made again): begin
 // again
 bool objects_prepare_shadow_still(objects_t *objects, const shadow_map_t *shadow, const camera_t *camera);
-int objects_render_shadow_still(objects_t *objects, SDL_GPURenderPass *pass, int first, int count);
+int objects_render_shadow_still(objects_t *objects, gpu_render_pass_t *pass, int first, int count);
 // The far shadow map's, a part a frame too: objects_prepare_shadow_far
 // tells what is in it once (as objects_prepare_shadow with no camera;
 // false: not this frame); objects_render_shadow_far draws the draws from
@@ -1086,8 +1097,8 @@ int objects_render_shadow_still(objects_t *objects, SDL_GPURenderPass *pass, int
 // were told until it is prepared again; the objects' tables made again
 // meanwhile (objects_shadow_still_serial): from the start
 bool objects_prepare_shadow_far(objects_t *objects, const shadow_map_t *shadow);
-int objects_render_shadow_far(objects_t *objects, SDL_GPURenderPass *pass, int first, int count);
-int objects_render_shadow_still_plants(objects_t *objects, SDL_GPURenderPass *pass);
+int objects_render_shadow_far(objects_t *objects, gpu_render_pass_t *pass, int first, int count);
+int objects_render_shadow_still_plants(objects_t *objects, gpu_render_pass_t *pass);
 uint32_t objects_shadow_still_serial(const objects_t *objects);
 // The far map's objects for the sky's occlusion (sky_occlusion.h): only
 // those at least least_height meters tall (a fern does not shade itself)
@@ -1096,7 +1107,7 @@ void objects_prepare_sky_occlusion(objects_t *objects, const shadow_map_t *shado
 // drawn: the boxes the camera's culling hid, the pyramid's texels it read
 // for them, and with occlusion_depth_shown the pyramid's level 0 (near
 // and far: the camera's, for its depth made linear)
-void objects_draw_occlusion_debug(objects_t *objects, SDL_GPURenderPass *pass, float near_distance, float far_distance);
+void objects_draw_occlusion_debug(objects_t *objects, gpu_render_pass_t *pass, float near_distance, float far_distance);
 
 // The models' textures brought to what is drawn near (object_model.h's
 // streaming): every frame, outside one. Each model's textures are wanted by

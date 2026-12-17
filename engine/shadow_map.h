@@ -169,5 +169,8 @@ void shadow_map_take_next_still(shadow_map_t *shadow, const shadow_map_t *view);
 // which the shaders compare themselves (shadows.glsl's near_shadow_soft;
 // not for a shader with NEAR_SHADOW_COMPARED)
 void shadow_map_bind_for_shading(SDL_GPURenderPass *pass, const shadow_map_t *far_shadow, const shadow_map_t *near_shadow);
+// The same two into the scene's group (scene_group.h), the far one for the
+// vertex stage too (sky_vertex.glsl): for the renderers that bind the group
+void shadow_map_fill_scene_group(gpu_group_t *scene, const shadow_map_t *far_shadow, const shadow_map_t *near_shadow);
 
 #endif
