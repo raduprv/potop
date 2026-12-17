@@ -718,7 +718,7 @@ static void render_frame(world_t *world, camera_t *camera, const world_render_op
 		objects_prepare_shadow(&world->objects, &world->shadow, NULL);
 		world->objects.far_shadow_no_plants = false;
 		{
-			SDL_GPURenderPass *pass = shadow_map_begin(&world->shadow);
+			gpu_render_pass_t *pass = shadow_map_begin(&world->shadow);
 
 			if (pass != NULL)
 			{
@@ -807,7 +807,7 @@ static void render_frame(world_t *world, camera_t *camera, const world_render_op
 
 				if (!drawn)
 				{
-					SDL_GPURenderPass *pass = shadow_map_begin_next_still(&world->near_shadow, &world->near_still_view, false);
+					gpu_render_pass_t *pass = shadow_map_begin_next_still(&world->near_shadow, &world->near_still_view, false);
 
 					if (pass != NULL)
 					{
@@ -824,12 +824,12 @@ static void render_frame(world_t *world, camera_t *camera, const world_render_op
 						{
 							SDL_Rect strip = { 0, (int)world->near_still_plant_rows, (int)size, (int)(wanted_rows - world->near_still_plant_rows) };
 
-							SDL_SetGPUScissor(pass, &strip);
+							gpu_pass_scissor_of(pass, &strip);
 							frame_profile_count(FRAME_NEAR_STILL_PLANT_DRAWS, objects_render_shadow_still_plants(&world->objects, pass));
 							near_busy = true;
 							world->near_still_plant_rows = wanted_rows;
 						}
-						SDL_EndGPURenderPass(pass);
+						gpu_pass_end(pass);
 						frame_profile_count(FRAME_NEAR_STILL_DRAWS, SDL_min(count, SDL_max(world->near_still_draws_total - world->near_still_draws_made, 0)));
 						world->near_still_draws_made += count;
 					}
@@ -869,7 +869,7 @@ static void render_frame(world_t *world, camera_t *camera, const world_render_op
 		}
 		if (still_again)
 		{
-			SDL_GPURenderPass *pass;
+			gpu_render_pass_t *pass;
 
 			world->last_near_shadow_render_seconds = SDL_max(world->elapsed_seconds, 1e-6);
 			frame_profile_count(FRAME_NEAR_SHADOW_REDRAWS, 1);
@@ -920,7 +920,7 @@ static void render_frame(world_t *world, camera_t *camera, const world_render_op
 					{
 						shadow_map_render_terrain(&world->near_still_view, pass, &world->terrain, world->renderer.vertex_buffer,
 							world->renderer.index_buffer, world->renderer.index_count, 0, world->renderer.height_texture, true);
-						SDL_EndGPURenderPass(pass);
+						gpu_pass_end(pass);
 						world->near_still_drawing = true;
 						world->near_still_draws_made = 0;
 						world->near_still_draws_total = 0;
@@ -957,7 +957,7 @@ static void render_frame(world_t *world, camera_t *camera, const world_render_op
 		}
 		if (moving_again)
 		{
-			SDL_GPURenderPass *pass;
+			gpu_render_pass_t *pass;
 
 			// The still layer copied in again only round what moves: the
 			// actors, the objects moved without the physics (marked);
@@ -987,7 +987,7 @@ static void render_frame(world_t *world, camera_t *camera, const world_render_op
 				{
 					actors_render_shadow(&world->actors, pass, &world->near_shadow);
 				}
-				SDL_EndGPURenderPass(pass);
+				gpu_pass_end(pass);
 			}
 		}
 		if (still_again || moving_again)
@@ -1060,7 +1060,7 @@ static void render_frame(world_t *world, camera_t *camera, const world_render_op
 				}
 				if (kept)
 				{
-					SDL_GPURenderPass *pass = shadow_map_begin_next_map(&world->shadow, &world->far_next_view, true);
+					gpu_render_pass_t *pass = shadow_map_begin_next_map(&world->shadow, &world->far_next_view, true);
 
 					if (pass != NULL)
 					{
@@ -1072,7 +1072,7 @@ static void render_frame(world_t *world, camera_t *camera, const world_render_op
 							level++;
 						}
 						// (cleared; the terrain over the next frames)
-						SDL_EndGPURenderPass(pass);
+						gpu_pass_end(pass);
 						world->far_next_chunks_made = 0;
 						world->far_next_terrain_level = level;
 						world->far_next_drawing = true;
@@ -1101,7 +1101,7 @@ static void render_frame(world_t *world, camera_t *camera, const world_render_op
 			// (how many there are is known after the first part: a few)
 			int wanted = world->far_next_draws_total > 0 ? (int)SDL_ceil(SDL_max(share, 0.0) * (double)world->far_next_draws_total) : 4;
 			int count = SDL_max(wanted - world->far_next_draws_made, 1);
-			SDL_GPURenderPass *pass = shadow_map_begin_next_map(&world->shadow, &world->far_next_view, false);
+			gpu_render_pass_t *pass = shadow_map_begin_next_map(&world->shadow, &world->far_next_view, false);
 
 			if (pass != NULL && terrain_left)
 			{
@@ -1112,13 +1112,13 @@ static void render_frame(world_t *world, camera_t *camera, const world_render_op
 				shadow_map_render_terrain_part(&world->far_next_view, pass, &world->terrain, world->renderer.vertex_buffer,
 					world->renderer.index_buffer, world->renderer.lod_index_count[level], world->renderer.lod_index_offset[level],
 					world->renderer.height_texture, world->far_shadow_half_side > 0.0f, world->far_next_chunks_made, chunks);
-				SDL_EndGPURenderPass(pass);
+				gpu_pass_end(pass);
 				world->far_next_chunks_made += chunks;
 			}
 			else if (pass != NULL)
 			{
 				world->far_next_draws_total = objects_render_shadow_far(&world->objects, pass, world->far_next_draws_made, count);
-				SDL_EndGPURenderPass(pass);
+				gpu_pass_end(pass);
 				frame_profile_count(FRAME_FAR_NEXT_FIRST_DRAW, world->far_next_draws_made);
 				frame_profile_count(FRAME_FAR_NEXT_DRAWS, SDL_min(count, SDL_max(world->far_next_draws_total - world->far_next_draws_made, 0)));
 				world->far_next_draws_made += count;
@@ -1157,7 +1157,7 @@ static void render_frame(world_t *world, camera_t *camera, const world_render_op
 			SDL_powf(world->lit_render.sky_color[2], 2.2f), 1.0f };
 		scene_uniforms_t scene;
 		grass_world_t grass_world;
-		SDL_GPURenderPass *pass;
+		gpu_render_pass_t *pass;
 		// (water on screen: for its mirror and for the scene's copy)
 		bool water_in_view = false;
 
@@ -1440,7 +1440,7 @@ static void render_frame(world_t *world, camera_t *camera, const world_render_op
 				float nothing[4] = { 0.0f, 0.0f, 0.0f, 0.0f };
 				int mirror_width = 0;
 				int mirror_height = 0;
-				SDL_GPURenderPass *mirror_pass;
+				gpu_render_pass_t *mirror_pass;
 				int mirror_draws = 0;
 
 				SDL_zero(no_brush);
@@ -1463,7 +1463,7 @@ static void render_frame(world_t *world, camera_t *camera, const world_render_op
 				{
 					SDL_GPUViewport mirror_viewport = { 0.0f, 0.0f, (float)mirror_width, (float)mirror_height, 0.0f, 1.0f };
 
-					SDL_SetGPUViewport(mirror_pass, &mirror_viewport);
+					gpu_pass_viewport_of(mirror_pass, &mirror_viewport);
 					scene_uniforms_push(&mirror_scene);
 					mirror_draws = objects_draw_mirror(&world->objects, mirror_pass, &world->lit_render, &world->shadow, &world->near_shadow,
 						world->renderer.materials.variation_texture, (float)world->elapsed_seconds);
@@ -1508,7 +1508,7 @@ static void render_frame(world_t *world, camera_t *camera, const world_render_op
 		{
 			SDL_GPUViewport viewport = { 0.0f, 0.0f, (float)scene_width, (float)scene_height, 0.0f, 1.0f };
 
-			SDL_SetGPUViewport(pass, &viewport);
+			gpu_pass_viewport_of(pass, &viewport);
 			scene_uniforms_push(&scene);
 		}
 		if (pass == NULL)
@@ -1657,7 +1657,7 @@ static void render_frame(world_t *world, camera_t *camera, const world_render_op
 		// them where the eye looks through it
 		if (world->lit_render.volumetric_clouds && !world->clouds.failed && !camera->underwater && !skipped(world, WORLD_SKIP_CLOUDS))
 		{
-			SDL_GPURenderPass *cloud_pass;
+			gpu_render_pass_t *cloud_pass;
 
 			render_target_pause(&world->scene_target, pass);
 			cloud_pass = clouds_draw(&world->clouds, world->scene_target.color_texture, world->scene_target.depth_texture,
@@ -1775,7 +1775,7 @@ static void render_frame(world_t *world, camera_t *camera, const world_render_op
 		{
 			// The temporal anti-aliasing: the pixels averaged with where
 			// they were (the camera's motion), the weapon in hand held still
-			SDL_GPUTexture *picture = world->scene_target.color_texture;
+			gpu_texture_t *picture = world->scene_target.color_texture;
 
 			if (world->temporal_active)
 			{
