@@ -538,12 +538,16 @@ static bool block_take(memory_block_t *block, VkDeviceSize size, VkDeviceSize al
 	return false;
 }
 
-static bool memory_allocate(const VkMemoryRequirements *requirements, VkMemoryPropertyFlags wanted, bool for_textures, allocation_t *allocation)
+// (preferred: properties had where a memory type has them beside the
+// wanted ones)
+static bool memory_allocate(const VkMemoryRequirements *requirements, VkMemoryPropertyFlags wanted, VkMemoryPropertyFlags preferred, bool for_textures,
+	allocation_t *allocation)
 {
 	uint32_t memory_type;
 	memory_block_t *block;
 
-	if (!memory_type_for(requirements->memoryTypeBits, wanted, &memory_type))
+	if (!memory_type_for(requirements->memoryTypeBits, wanted | preferred, &memory_type)
+		&& !memory_type_for(requirements->memoryTypeBits, wanted, &memory_type))
 	{
 		return false;
 	}
@@ -1305,7 +1309,7 @@ SDL_GPUTexture *backend_create_texture(SDL_GPUDevice *device, const SDL_GPUTextu
 		return NULL;
 	}
 	vkGetImageMemoryRequirements(device->device, texture->image, &requirements);
-	if (!memory_allocate(&requirements, VK_MEMORY_PROPERTY_DEVICE_LOCAL_BIT, true, &texture->allocation)
+	if (!memory_allocate(&requirements, VK_MEMORY_PROPERTY_DEVICE_LOCAL_BIT, 0, true, &texture->allocation)
 		|| vkBindImageMemory(device->device, texture->image, texture->allocation.block->memory, texture->allocation.offset) != VK_SUCCESS)
 	{
 		destroy_texture(texture);
@@ -1350,7 +1354,18 @@ static void destroy_buffer(void *object)
 	SDL_free(buffer);
 }
 
-static bool make_buffer(VkDeviceSize size, VkBufferUsageFlags usage, bool host, VkBuffer *buffer_out, allocation_t *allocation)
+// Whose memory a buffer is in: the card's; the CPU's to write (uploads, the
+// pushed blocks: memory that is slow to read back); the CPU's to read
+// (downloads: cached memory where the card has it, as SDL_GPU asks for its
+// transfer buffers, or every byte read is a trip to uncached memory)
+typedef enum
+{
+	BUFFER_ON_CARD = 0,
+	BUFFER_WRITTEN_BY_CPU,
+	BUFFER_READ_BY_CPU
+} buffer_place_t;
+
+static bool make_buffer(VkDeviceSize size, VkBufferUsageFlags usage, buffer_place_t place, VkBuffer *buffer_out, allocation_t *allocation)
 {
 	VkBufferCreateInfo info = { .sType = VK_STRUCTURE_TYPE_BUFFER_CREATE_INFO };
 	VkMemoryRequirements requirements;
@@ -1363,8 +1378,8 @@ static bool make_buffer(VkDeviceSize size, VkBufferUsageFlags usage, bool host, 
 		return false;
 	}
 	vkGetBufferMemoryRequirements(vk->device, *buffer_out, &requirements);
-	if (!memory_allocate(&requirements, host ? VK_MEMORY_PROPERTY_HOST_VISIBLE_BIT | VK_MEMORY_PROPERTY_HOST_COHERENT_BIT
-			: VK_MEMORY_PROPERTY_DEVICE_LOCAL_BIT, false, allocation)
+	if (!memory_allocate(&requirements, place != BUFFER_ON_CARD ? VK_MEMORY_PROPERTY_HOST_VISIBLE_BIT | VK_MEMORY_PROPERTY_HOST_COHERENT_BIT
+			: VK_MEMORY_PROPERTY_DEVICE_LOCAL_BIT, place == BUFFER_READ_BY_CPU ? VK_MEMORY_PROPERTY_HOST_CACHED_BIT : 0, false, allocation)
 		|| vkBindBufferMemory(vk->device, *buffer_out, allocation->block->memory, allocation->offset) != VK_SUCCESS)
 	{
 		vkDestroyBuffer(vk->device, *buffer_out, NULL);
@@ -1402,7 +1417,7 @@ SDL_GPUBuffer *backend_create_buffer(SDL_GPUDevice *device, const SDL_GPUBufferC
 		usage |= VK_BUFFER_USAGE_STORAGE_BUFFER_BIT;
 	}
 	buffer->size = createinfo->size;
-	if (!make_buffer(createinfo->size, usage, false, &buffer->buffer, &buffer->allocation))
+	if (!make_buffer(createinfo->size, usage, BUFFER_ON_CARD, &buffer->buffer, &buffer->allocation))
 	{
 		SDL_free(buffer);
 		SDL_SetError("Vulkan: no buffer of %u bytes", createinfo->size);
@@ -1435,7 +1450,7 @@ SDL_GPUTransferBuffer *backend_create_transfer_buffer(SDL_GPUDevice *device, con
 	}
 	else
 	{
-		made = make_buffer(transfer->size, VK_BUFFER_USAGE_TRANSFER_SRC_BIT | VK_BUFFER_USAGE_TRANSFER_DST_BIT, true, &transfer->buffer,
+		made = make_buffer(transfer->size, VK_BUFFER_USAGE_TRANSFER_SRC_BIT | VK_BUFFER_USAGE_TRANSFER_DST_BIT, BUFFER_READ_BY_CPU, &transfer->buffer,
 			&transfer->allocation);
 	}
 	if (!made)
@@ -2138,7 +2153,7 @@ static uniform_chunk_t *chunk_take(SDL_GPUCommandBuffer *command_buffer)
 	else
 	{
 		chunk = SDL_calloc(1, sizeof(*chunk));
-		if (chunk == NULL || !make_buffer(UNIFORM_CHUNK_BYTES, VK_BUFFER_USAGE_UNIFORM_BUFFER_BIT, true, &chunk->buffer, &chunk->allocation))
+		if (chunk == NULL || !make_buffer(UNIFORM_CHUNK_BYTES, VK_BUFFER_USAGE_UNIFORM_BUFFER_BIT, BUFFER_WRITTEN_BY_CPU, &chunk->buffer, &chunk->allocation))
 		{
 			SDL_free(chunk);
 			return NULL;
@@ -3202,7 +3217,7 @@ static bool upload_place(SDL_GPUCommandBuffer *command_buffer, const SDL_GPUTran
 		else
 		{
 			chunk = SDL_calloc(1, sizeof(*chunk));
-			if (chunk == NULL || !make_buffer(chunk_size, VK_BUFFER_USAGE_TRANSFER_SRC_BIT, true, &chunk->buffer, &chunk->allocation))
+			if (chunk == NULL || !make_buffer(chunk_size, VK_BUFFER_USAGE_TRANSFER_SRC_BIT, BUFFER_WRITTEN_BY_CPU, &chunk->buffer, &chunk->allocation))
 			{
 				SDL_free(chunk);
 				return false;
