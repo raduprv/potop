@@ -122,6 +122,9 @@ gpu_render_pass_t *shadow_map_begin_still(shadow_map_t *shadow);
 // that moved since the last time must be marked (or the whole asked for);
 // what is drawn again where it was need not be
 void shadow_map_mark_moving(shadow_map_t *shadow, vec3_t minimum, vec3_t maximum);
+// Whether any of a box is on the map (what stands off it, and moves, has
+// no shadow there to draw again)
+bool shadow_map_box_on_map(const shadow_map_t *shadow, vec3_t minimum, vec3_t maximum);
 
 // The map the shading reads: the still layer copied in, ready for what
 // moves to be drawn over it (cleared instead if there is no still layer).

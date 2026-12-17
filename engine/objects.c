@@ -9204,6 +9204,71 @@ void objects_note_moved(objects_t *objects, int k)
 	objects->marked_shadows = true;
 }
 
+void objects_note_body_moved(objects_t *objects, int k)
+{
+	const object_instance_t *instance;
+	const object_model_t *model;
+	int model_index;
+	vec3_t far_corner;
+	vec3_t center;
+	float reach;
+
+	objects->moving_shadows = true;
+	if (k < 0 || k >= objects->instance_count)
+	{
+		return;
+	}
+	instance = &objects->instances[k];
+	model_index = objects_instance_model(objects, instance);
+	if (model_index < 0 || model_index >= objects->model_count)
+	{
+		return;
+	}
+	// (however it is turned: within its farthest corner's reach of where
+	// it stands, as objects_note_moved's)
+	model = &objects->models[model_index];
+	far_corner = vec3_make(SDL_max(SDL_fabsf(model->bounds_minimum.x), SDL_fabsf(model->bounds_maximum.x)),
+		SDL_max(SDL_fabsf(model->bounds_minimum.y), SDL_fabsf(model->bounds_maximum.y)),
+		SDL_max(SDL_fabsf(model->bounds_minimum.z), SDL_fabsf(model->bounds_maximum.z)));
+	reach = SDL_sqrtf(vec3_dot(far_corner, far_corner)) * instance->scale + 0.05f;
+	center = vec3_make(instance->x, instance->y, instance->z);
+	if (!objects->moving_box_known)
+	{
+		objects->moving_box_minimum = vec3_make(center.x - reach, center.y - reach, center.z - reach);
+		objects->moving_box_maximum = vec3_make(center.x + reach, center.y + reach, center.z + reach);
+		objects->moving_box_known = true;
+		return;
+	}
+	objects->moving_box_minimum = vec3_make(SDL_min(objects->moving_box_minimum.x, center.x - reach),
+		SDL_min(objects->moving_box_minimum.y, center.y - reach), SDL_min(objects->moving_box_minimum.z, center.z - reach));
+	objects->moving_box_maximum = vec3_make(SDL_max(objects->moving_box_maximum.x, center.x + reach),
+		SDL_max(objects->moving_box_maximum.y, center.y + reach), SDL_max(objects->moving_box_maximum.z, center.z + reach));
+}
+
+void objects_moved_shadows_on_map(objects_t *objects, const shadow_map_t *shadow)
+{
+	int kept = 0;
+
+	for (int i = 0; i < objects->moved_box_count; i++)
+	{
+		if (shadow_map_box_on_map(shadow, objects->moved_boxes[2 * i], objects->moved_boxes[2 * i + 1]))
+		{
+			objects->moved_boxes[2 * kept] = objects->moved_boxes[2 * i];
+			objects->moved_boxes[2 * kept + 1] = objects->moved_boxes[2 * i + 1];
+			kept++;
+		}
+	}
+	objects->moved_box_count = kept;
+	objects->marked_shadows = kept > 0;
+	// (set with no box, by who does not tell where: taken as on the map)
+	if (objects->moving_shadows && objects->moving_box_known
+		&& !shadow_map_box_on_map(shadow, objects->moving_box_minimum, objects->moving_box_maximum))
+	{
+		objects->moving_shadows = false;
+	}
+	objects->moving_box_known = false;
+}
+
 void objects_mark_moved_shadows(objects_t *objects, shadow_map_t *shadow)
 {
 	for (int i = 0; i < objects->moved_box_count; i++)

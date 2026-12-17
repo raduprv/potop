@@ -874,6 +874,15 @@ static void render_frame(world_t *world, camera_t *camera, const world_render_op
 				}
 			}
 		}
+		// (what moved off the map has no shadow on it: forgotten. A body
+		// that has just left it: the layer once more, without its shadow)
+		{
+			bool bodies_before = world->moving_bodies_on_near_map;
+
+			objects_moved_shadows_on_map(&world->objects, &world->near_shadow);
+			world->moving_bodies_on_near_map = world->objects.moving_shadows;
+			world->objects.moving_shadows = world->objects.moving_shadows || bodies_before;
+		}
 		moving_again = still_again || still_taken || world->objects.moving_shadows || world->objects.marked_shadows
 			|| world->actors.shadow_dirty || actors_moved || wrecks_moved;
 

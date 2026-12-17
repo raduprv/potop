@@ -370,6 +370,7 @@ typedef struct
 	// the still layer begun or taken, a body the physics moved, an object
 	// marked as moved (a door, a part that spins), an actor (come, gone or
 	// moving near), a breakable building's pieces
+	bool moving_bodies_on_near_map;    // a body the physics moved was on the near shadow map the last frame
 	int moving_shadow_frames;
 	int moving_shadow_why[5];
 	double last_wreck_shadow_render_seconds;  // ... drawn whole for the breakable buildings' pieces

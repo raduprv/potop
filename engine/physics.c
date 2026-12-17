@@ -4710,7 +4710,6 @@ static void step_follow(physics_t *physics, objects_t *objects, terrain_t *terra
 	{
 		b3BodyEvents events = b3World_GetBodyEvents(physics->world);
 
-		int own_moves = 0;
 
 		frame_profile_count(FRAME_BODY_MOVES, events.moveCount);
 		for (int e = 0; e < events.moveCount; e++)
@@ -4733,7 +4732,6 @@ static void step_follow(physics_t *physics, objects_t *objects, terrain_t *terra
 				continue;
 			}
 			instance = &objects->instances[body->instance];
-			own_moves++;
 			body->awake = !move->fellAsleep;
 			if (move->fellAsleep)
 			{
@@ -4794,6 +4792,8 @@ static void step_follow(physics_t *physics, objects_t *objects, terrain_t *terra
 			instance->rotation[1] = move->transform.q.v.y;
 			instance->rotation[2] = move->transform.q.v.z;
 			instance->rotation[3] = move->transform.q.s;
+			// (its shadow moves with it, if it is on the near shadow map)
+			objects_note_body_moved(objects, body->instance);
 			// (moving, or come to rest where it is now: the navigation
 			// goes by where things stand)
 			objects_set_awake(objects, body->instance, !move->fellAsleep);
@@ -4811,10 +4811,7 @@ static void step_follow(physics_t *physics, objects_t *objects, terrain_t *terra
 		// far one a log is a pixel of an already soft shadow); the
 		// breakable buildings' bodies and loose tiles are not ours (their
 		// shadows at their own pace: objects_t's wreck_shadows)
-		if (own_moves > 0)
-		{
-			objects->moving_shadows = true;
-		}
+		// (told body by body above, with where each is: objects_note_body_moved)
 	}
 	frame_profile_end(FRAME_PHYSICS_FOLLOW, section_start);
 	section_start = SDL_GetPerformanceCounter();

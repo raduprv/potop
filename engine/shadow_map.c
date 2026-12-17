@@ -390,16 +390,19 @@ void shadow_map_take_next_still(shadow_map_t *shadow, const shadow_map_t *view)
 	shadow->drawn_known = false;
 }
 
-void shadow_map_mark_moving(shadow_map_t *shadow, vec3_t minimum, vec3_t maximum)
+// A box's rectangle on the map, in texels (lowest, highest: its corners);
+// false: none of it on the map
+static bool box_rectangle(const shadow_map_t *shadow, vec3_t minimum, vec3_t maximum, float lowest[2], float highest[2])
 {
-	float lowest[2] = { 1e30f, 1e30f };
-	float highest[2] = { -1e30f, -1e30f };
 	float size = (float)shadow->size;
-	shadow_rectangle_t *rectangle;
 
+	lowest[0] = 1e30f;
+	lowest[1] = 1e30f;
+	highest[0] = -1e30f;
+	highest[1] = -1e30f;
 	if (shadow->size <= 0)
 	{
-		return;
+		return false;
 	}
 	// Its corners on the map (orthographic: the box's outline holds it)
 	for (int corner = 0; corner < 8; corner++)
@@ -422,7 +425,24 @@ void shadow_map_mark_moving(shadow_map_t *shadow, vec3_t minimum, vec3_t maximum
 	lowest[1] = SDL_max(SDL_floorf(lowest[1]) - 1.0f, 0.0f);
 	highest[0] = SDL_min(SDL_ceilf(highest[0]) + 1.0f, size);
 	highest[1] = SDL_min(SDL_ceilf(highest[1]) + 1.0f, size);
-	if (highest[0] <= lowest[0] || highest[1] <= lowest[1])
+	return highest[0] > lowest[0] && highest[1] > lowest[1];
+}
+
+bool shadow_map_box_on_map(const shadow_map_t *shadow, vec3_t minimum, vec3_t maximum)
+{
+	float lowest[2];
+	float highest[2];
+
+	return box_rectangle(shadow, minimum, maximum, lowest, highest);
+}
+
+void shadow_map_mark_moving(shadow_map_t *shadow, vec3_t minimum, vec3_t maximum)
+{
+	float lowest[2];
+	float highest[2];
+	shadow_rectangle_t *rectangle;
+
+	if (!box_rectangle(shadow, minimum, maximum, lowest, highest))
 	{
 		return;
 	}
