@@ -1653,9 +1653,9 @@ void objects_destroy(objects_t *objects)
 			{
 				gpu_release_buffer(objects->cell_work_buffers[p]);
 			}
-			if (objects->dispatch_buffers[p] != NULL)
+			if (objects->card_readbacks[p] != NULL)
 			{
-				gpu_release_buffer(objects->dispatch_buffers[p]);
+				gpu_readback_release(objects->card_readbacks[p]);
 			}
 		}
 
@@ -5308,7 +5308,9 @@ static void refresh_dry_cells(objects_t *objects, int first_i, int first_j, int 
 
 // The pass's visible cells (a bit each, for the GPU) and the ranges of the
 // order it looks at (work_out: their total, range_count_out: how many);
-// returns how many objects it may draw at most
+// returns how many objects it may draw at most.
+// marks_only (the cells are chosen on the card, objects.h): the models in
+// view and how near each is alone, nothing made for the card
 // A visible cell's range of the order, by how far it is (find_cells, the
 // camera's pass)
 typedef struct objects_near_cell_s
@@ -5370,7 +5372,8 @@ static bool beyond_view(const objects_t *objects, pass_t pass, vec3_t box_minimu
 	return outside_x * outside_x + outside_z * outside_z > objects->view_distance_meters * objects->view_distance_meters;
 }
 
-static uint32_t find_cells(objects_t *objects, pass_t pass, const frustum_t *frustum, vec3_t eye, uint32_t *work_out, uint32_t *range_count_out)
+static uint32_t find_cells(objects_t *objects, pass_t pass, const frustum_t *frustum, vec3_t eye, uint32_t *work_out, uint32_t *range_count_out,
+	bool marks_only)
 {
 	uint32_t work_total = 0;
 	uint32_t range_count = 0;
@@ -5428,7 +5431,7 @@ static uint32_t find_cells(objects_t *objects, pass_t pass, const frustum_t *fru
 		}
 	}
 	// (a map with no water anywhere: every cell is dry, none asked)
-	bool all_dry = pass_kind(pass) == PASS_CAMERA && water_all_dry(objects->dry_water);
+	bool all_dry = !marks_only && pass_kind(pass) == PASS_CAMERA && water_all_dry(objects->dry_water);
 	// (a type's models are marked for the nearest cell it is seen in: once
 	// it has been marked this near, the cells further off have nothing to
 	// add. The passes that keep no distance mark it once)
@@ -5460,7 +5463,7 @@ static uint32_t find_cells(objects_t *objects, pass_t pass, const frustum_t *fru
 	// (the camera's cells' ranges nearest first: each model's instances come
 	// out of the cull roughly front to back, the early depth test spares
 	// what is behind; the shadows' as they come)
-	bool sorting_cells = pass_kind(pass) == PASS_CAMERA;
+	bool sorting_cells = !marks_only && pass_kind(pass) == PASS_CAMERA;
 	int near_count = 0;
 	// (only the cells within the farthest any type is drawn, where the
 	// pass has a distance: the rest of a big map not walked at all)
@@ -5496,7 +5499,7 @@ static uint32_t find_cells(objects_t *objects, pass_t pass, const frustum_t *fru
 	// The dry cells (the camera's kind of pass): every cell's bit as it is
 	// kept, some rows of the camera's reach asked of the water again first
 	// (once a frame); or all of them dry, on a map with no water
-	if (pass_kind(pass) == PASS_CAMERA)
+	if (!marks_only && pass_kind(pass) == PASS_CAMERA)
 	{
 		if (all_dry)
 		{
@@ -5650,7 +5653,7 @@ static uint32_t find_cells(objects_t *objects, pass_t pass, const frustum_t *fru
 					add_order_range(objects, (uint32_t)first, (uint32_t)SDL_min(last, objects->sorted_count), &range_count, &work_total);
 				}
 			}
-			else
+			else if (!marks_only)
 			{
 				add_order_range(objects, (uint32_t)first, (uint32_t)SDL_min(last, objects->sorted_count), &range_count, &work_total);
 			}
@@ -5792,6 +5795,12 @@ static uint32_t find_cells(objects_t *objects, pass_t pass, const frustum_t *fru
 			bound += objects->types.types[objects->instances[k].type].shadow == OBJECT_SHADOW_ALL ? 1u : 0u;
 		}
 	}
+	if (marks_only)
+	{
+		*work_out = 0;
+		*range_count_out = 0;
+		return bound;
+	}
 	// The loose ones (after the cells), then the order's tail: those added
 	// since the sort and the strays
 	add_order_range(objects, (uint32_t)objects->grid_first[cell_count],
@@ -5929,11 +5938,16 @@ static bool upload_cell_table(objects_t *objects, pass_t pass)
 	}
 	if (pass == PASS_CAMERA || whole)
 	{
-		// (the dry bits as find_cells has just left them for the pass: all
-		// dry on a map with no water, else the bitmap kept)
-		if (objects->cell_visible_staging != NULL && objects->cell_visible_words >= words)
+		// (the dry bits: all dry on a map with no water, else the bitmap
+		// kept, cull_pass having asked the water for some rows of it again;
+		// none dry while there is none)
+		if (objects->water_all_dry_now)
 		{
-			SDL_memcpy(objects->cell_table_staging, &objects->cell_visible_staging[words], sizeof(uint32_t) * words);
+			SDL_memset(objects->cell_table_staging, 0xFF, sizeof(uint32_t) * words);
+		}
+		else if (objects->cell_dry_bits != NULL && objects->cell_dry_cells == cell_count)
+		{
+			SDL_memcpy(objects->cell_table_staging, objects->cell_dry_bits, sizeof(uint32_t) * words);
 		}
 		else
 		{
@@ -5944,22 +5958,67 @@ static bool upload_cell_table(objects_t *objects, pass_t pass)
 	return true;
 }
 
+// What the card told of the pass some frames ago (objects.h): how many
+// units of objects it went through, how many instances it wanted (none of
+// either until enough frames of them were recorded: the memory read holds
+// nothing before)
+#define CARD_TRUSTED_FRAMES 8
+#define CARD_FIRST_INSTANCES 65536u    // a pass's instance buffer until the card has told
+#define CELLS_WALK_FRAMES 8            // the camera's models in view: walked so often
+static void read_card_counts(objects_t *objects, pass_t pass, uint32_t entries)
+{
+	const uint32_t *mapped;
+
+	if (objects->card_readbacks[pass] == NULL)
+	{
+		objects->card_readbacks[pass] = gpu_readback_create((uint32_t)sizeof(uint32_t) * CELL_WORK_HEADER);
+		objects->card_frames[pass] = 0;
+		objects->card_units[pass] = 0;
+		objects->card_wanted[pass] = 0;
+	}
+	if (objects->card_readbacks[pass] == NULL || objects->card_frames[pass] < CARD_TRUSTED_FRAMES)
+	{
+		return;
+	}
+	mapped = gpu_readback_map(objects->card_readbacks[pass]);
+	if (mapped == NULL)
+	{
+		return;
+	}
+	// (no more of either than there are objects: whatever was read)
+	objects->card_units[pass] = SDL_min(mapped[1], entries);
+	objects->card_wanted[pass] = SDL_min(mapped[2], entries);
+	gpu_readback_unmap(objects->card_readbacks[pass]);
+}
+
+// How many of the map's objects cast far shadows (the far shadow map's
+// pass draws no more; it is rare)
+static uint32_t far_shadow_casters(const objects_t *objects)
+{
+	uint32_t casters = 0;
+
+	for (int k = 0; k < objects->instance_count; k++)
+	{
+		casters += objects->types.types[objects->instances[k].type].shadow == OBJECT_SHADOW_ALL ? 1u : 0u;
+	}
+	return casters;
+}
+
 // Fills the pass's instance buffer and draw arguments on the GPU
 static void cull_pass(objects_t *objects, pass_t pass, const frustum_t *frustum, vec3_t eye)
 {
-	// (the cells chosen on the card, while it is being proven: asked for in
-	// the environment)
-	static int cells_asked = -1;
+	// (the CPU's walk of the cells where the card would choose them, asked
+	// for in the environment: to measure the one against the other)
+	static int walk_asked = -1;
 
-	if (cells_asked < 0)
+	if (walk_asked < 0)
 	{
-		cells_asked = SDL_getenv("POTOP_GPU_CELLS") != NULL ? 1 : 0;
-		if (cells_asked)
+		walk_asked = SDL_getenv("POTOP_CPU_CELLS") != NULL ? 1 : 0;
+		if (walk_asked)
 		{
-			SDL_Log("Objects: the cells in view chosen on the card (POTOP_GPU_CELLS)");
+			SDL_Log("Objects: the cells in view chosen by the CPU's walk (POTOP_CPU_CELLS)");
 		}
 	}
-	objects->cells_on_card = cells_asked != 0;
 	cull_uniforms_t uniforms;
 	uint32_t bound;
 	uint32_t work_count = 0;
@@ -6000,10 +6059,98 @@ static void cull_pass(objects_t *objects, pass_t pass, const frustum_t *frustum,
 	{
 		return;
 	}
-	bound = find_cells(objects, pass, frustum, eye, &work_count, &range_count);
-	if (objects->cell_visible_buffers[pass] == NULL)
+	// The cells chosen on the card (objects.h, pass_on_card) where the
+	// draws go by the texture table: the pass's reach in cells, the cells'
+	// table as it is now (the camera's pass asks the water about some rows
+	// of its dry bits again first), room for what the card finds
+	uint32_t entries = (uint32_t)objects->instance_count + (uint32_t)objects->stray_count;
+	bool on_card = walk_asked == 0 && gpu_table_available() && objects->classes_ready && objects->grid_size > 0;
+	int box[4] = { 0, 0, 0, 0 };
+
+	if (on_card)
 	{
-		return;
+		pass_cell_box(objects, pass, eye, box);
+		if (pass == PASS_CAMERA)
+		{
+			objects->water_all_dry_now = water_all_dry(objects->dry_water);
+			if (!objects->water_all_dry_now)
+			{
+				refresh_dry_cells(objects, box[0], box[1], box[0] + box[2] - 1, box[1] + box[3] - 1);
+			}
+		}
+		on_card = box[2] > 0 && box[3] > 0 && upload_cell_table(objects, pass);
+	}
+	objects->pass_on_card[pass] = on_card;
+	// (a word a cell of the box, then room for the units: every object
+	// there is in units of UNIT_OBJECTS, a cell's last one not full. The
+	// buffer is bound either way: a few words of it where the CPU chose)
+	uint32_t cells_in_box = on_card ? (uint32_t)(box[2] * box[3]) : 0u;
+	uint32_t unit_room = on_card ? entries / UNIT_OBJECTS + cells_in_box + 16u : 0u;
+
+	{
+		uint32_t needed = (uint32_t)sizeof(uint32_t) * (CELL_WORK_HEADER + cells_in_box + 2u * unit_room);
+		gpu_buffer_t *before = objects->cell_work_buffers[pass];
+
+		objects->cell_work_buffers[pass] = grow_buffer(objects->cell_work_buffers[pass],
+			SDL_GPU_BUFFERUSAGE_COMPUTE_STORAGE_READ | SDL_GPU_BUFFERUSAGE_COMPUTE_STORAGE_WRITE, &objects->cell_work_capacity_bytes[pass], needed);
+		if (objects->cell_work_buffers[pass] == NULL)
+		{
+			return;
+		}
+		// (another buffer: no units in it yet; after that the culling
+		// itself sets the count back, objects_cull.comp's MODE_OFFSETS)
+		if (objects->cell_work_buffers[pass] != before)
+		{
+			const uint32_t none[CELL_WORK_HEADER] = { 0 };
+
+			gpu_upload_buffer(objects->cell_work_buffers[pass], 0, none, sizeof(none));
+		}
+	}
+	if (on_card)
+	{
+		read_card_counts(objects, pass, entries);
+		// (the camera's models in view and how near each is, for the
+		// textures wanted and the moss shells: walked every few frames, not
+		// for the card. No pass's draws are left out by such a late table)
+		if (pass == PASS_CAMERA
+			&& (!objects->camera_seen_valid || ++objects->camera_walk_frames >= CELLS_WALK_FRAMES
+				|| objects->model_in_view_capacity[PASS_CAMERA] < objects->model_count))
+		{
+			objects->camera_walk_frames = 0;
+			find_cells(objects, pass, frustum, eye, &work_count, &range_count, true);
+			objects->camera_seen_valid = objects->model_in_view_valid[PASS_CAMERA];
+		}
+		objects->model_in_view_valid[pass] = false;
+		// What the pass may draw at most: every far shadow's caster; or
+		// what the card last wanted and a quarter more, a first guess
+		// until it has told. The buffer only grows
+		if (pass == PASS_FAR_SHADOW)
+		{
+			bound = far_shadow_casters(objects);
+		}
+		else
+		{
+			uint32_t wanted = objects->card_wanted[pass];
+
+			bound = SDL_min(entries, SDL_max(CARD_FIRST_INSTANCES, wanted + wanted / 4u + 1024u));
+			if (objects->instance_buffers[pass] != NULL && wanted > objects->instance_capacity_per_pass[pass])
+			{
+				SDL_Log("Objects: pass %d wanted %u instances, its buffer held %u: the rest not drawn for some frames, the buffer grown",
+					(int)pass, wanted, objects->instance_capacity_per_pass[pass]);
+			}
+		}
+	}
+	else
+	{
+		if (pass == PASS_CAMERA)
+		{
+			objects->camera_seen_valid = false;
+		}
+		bound = find_cells(objects, pass, frustum, eye, &work_count, &range_count, false);
+		if (objects->cell_visible_buffers[pass] == NULL)
+		{
+			return;
+		}
 	}
 	{
 		uint32_t bytes = 0;
@@ -6022,10 +6169,9 @@ static void cull_pass(objects_t *objects, pass_t pass, const frustum_t *frustum,
 		}
 		// Two per slot: the fade, the level of detail; then one per object
 		// looked at: its slot (counting finds it, scattering reads it back)
-		// (with the cells chosen on the card the CPU does not know how many
-		// are looked at: room for every object there is)
-		uint32_t decision_words = (uint32_t)objects->slot_count * 2u
-			+ (objects->cells_on_card ? (uint32_t)objects->instance_count + (uint32_t)objects->stray_count : work_count);
+		// (with the cells chosen on the card that part is not used: the
+		// card's units tell)
+		uint32_t decision_words = (uint32_t)objects->slot_count * 2u + (on_card ? 0u : work_count);
 
 		if (objects->decision_buffers[pass] == NULL || objects->decision_capacity[pass] < decision_words)
 		{
@@ -6171,18 +6317,16 @@ static void cull_pass(objects_t *objects, pass_t pass, const frustum_t *frustum,
 	// One thread per object in the pass's ranges (not per slot: most are
 	// in cells nobody sees); more than the dispatch allows loop
 	work_groups = (work_count + 255u) / 256u;
-	// (the cells chosen on the card: its units' items are more than the
-	// objects, a cell's last unit not being full; about a thread an item
-	// then, and whatever is over is gone through all the same)
-	if (objects->cells_on_card)
+	// (the cells chosen on the card: a thread an item of its units, as
+	// many as it last told and an eighth more; a thread an object there is
+	// until it has. Whatever is over is gone through all the same)
+	if (on_card)
 	{
-		work_groups = (2u * work_count + 4096u + 255u) / 256u;
+		uint32_t items = objects->card_frames[pass] >= CARD_TRUSTED_FRAMES
+			? objects->card_units[pass] * UNIT_OBJECTS + objects->card_units[pass] : entries;
+
+		work_groups = (items + 4096u + 255u) / 256u;
 	}
-	// The cells chosen on the card: the pass's reach in cells, the cells'
-	// table as it is now, room for what the card finds. (Its buffer is
-	// bound either way: a few words of it where the CPU chose the cells)
-	bool on_card = objects->cells_on_card;
-	int box[4] = { 0, 0, 0, 0 };
 	int center_i = clamp_int(floor_to_int(eye.x / OBJECTS_GRID_CELL_METERS), 0, SDL_max(objects->grid_size - 1, 0));
 	int center_j = clamp_int(floor_to_int(eye.z / OBJECTS_GRID_CELL_METERS), 0, SDL_max(objects->grid_size - 1, 0));
 
@@ -6191,36 +6335,6 @@ static void cull_pass(objects_t *objects, pass_t pass, const frustum_t *frustum,
 	SDL_zeroa(uniforms.box);
 	SDL_zeroa(uniforms.extra_ranges);
 	SDL_zeroa(uniforms.view_reach);
-
-	if (on_card)
-	{
-		pass_cell_box(objects, pass, eye, box);
-		on_card = box[2] > 0 && box[3] > 0 && upload_cell_table(objects, pass);
-	}
-	// (a word a cell of the box, then room for the units: every object
-	// there is in units of UNIT_OBJECTS, a cell's last one not full)
-	uint32_t cells_in_box = on_card ? (uint32_t)(box[2] * box[3]) : 0u;
-	uint32_t unit_room = on_card ? ((uint32_t)objects->instance_count + (uint32_t)objects->stray_count) / UNIT_OBJECTS + cells_in_box + 16u : 0u;
-
-	{
-		uint32_t needed = (uint32_t)sizeof(uint32_t) * (CELL_WORK_HEADER + cells_in_box + 2u * unit_room);
-		gpu_buffer_t *before = objects->cell_work_buffers[pass];
-
-		objects->cell_work_buffers[pass] = grow_buffer(objects->cell_work_buffers[pass],
-			SDL_GPU_BUFFERUSAGE_COMPUTE_STORAGE_READ | SDL_GPU_BUFFERUSAGE_COMPUTE_STORAGE_WRITE, &objects->cell_work_capacity_bytes[pass], needed);
-		if (objects->cell_work_buffers[pass] == NULL)
-		{
-			return;
-		}
-		// (another buffer: no units in it yet; after that the culling
-		// itself sets the count back, objects_cull.comp's MODE_OFFSETS)
-		if (objects->cell_work_buffers[pass] != before)
-		{
-			const uint32_t none[CELL_WORK_HEADER] = { 0 };
-
-			gpu_upload_buffer(objects->cell_work_buffers[pass], 0, none, sizeof(none));
-		}
-	}
 	if (on_card)
 	{
 		int cell_count = objects->grid_size * objects->grid_size;
@@ -6258,8 +6372,7 @@ static void cull_pass(objects_t *objects, pass_t pass, const frustum_t *frustum,
 	// does too: a thread a cell of the box, the far shadow map's as they
 	// come, the others' in rings round the eye's cell, as many rings as
 	// reach the box's farthest side. COUNT and SCATTER go through every
-	// unit whatever the work groups they are given: the CPU's own count of
-	// the objects while its walk still runs beside)
+	// unit whatever the work groups they are given)
 	if (on_card)
 	{
 		int rings = SDL_max(SDL_max(center_i - box[0], box[0] + box[2] - 1 - center_i), SDL_max(center_j - box[1], box[1] + box[3] - 1 - center_j));
@@ -6283,6 +6396,19 @@ static void cull_pass(objects_t *objects, pass_t pass, const frustum_t *frustum,
 	if (pass == PASS_CAMERA)
 	{
 		gpu_timer_mark_end(GPU_PASS_CULL_ORDER);
+	}
+	// (what the card found, for the frames to come: objects.h)
+	if (on_card && objects->card_readbacks[pass] != NULL
+		&& gpu_readback_buffer(objects->card_readbacks[pass], 0, objects->cell_work_buffers[pass], 0, (uint32_t)sizeof(uint32_t) * CELL_WORK_HEADER)
+		&& objects->card_frames[pass] < CARD_TRUSTED_FRAMES)
+	{
+		objects->card_frames[pass]++;
+	}
+	// (the card's own count of what it drew, some frames ago, where it
+	// chose the cells: never none, which would leave the pass undrawn)
+	if (on_card && pass != PASS_FAR_SHADOW)
+	{
+		bound = SDL_max(objects->card_wanted[pass], 1u);
 	}
 	objects->prepared_pass = (int)pass;
 	if (pass == PASS_CAMERA)
@@ -7332,7 +7458,9 @@ static int draw_models(const objects_t *objects, gpu_render_pass_t *pass, bool a
 	gpu_texture_t *bound_maps[3] = { NULL, NULL, NULL };
 	// The draws of another kind left by their class, where those are known
 	// for all of them (the tests below tell the same, by the model)
-	const uint8_t *classes = objects->draw_class_capacity >= objects->draw_count ? objects->draw_classes : NULL;
+	// (not where the card chose the cells: nobody made them for the pass)
+	const uint8_t *classes = !objects->pass_on_card[objects->prepared_pass] && objects->draw_class_capacity >= objects->draw_count
+		? objects->draw_classes : NULL;
 	uint8_t wanted_class = draw_class(camera_drawn(objects->prepared_pass), alpha_pass, plants, kind);
 
 	// (with the classes' calls made above: only the draws in no class are
@@ -7659,6 +7787,14 @@ static int draw_moss_shells(const objects_t *objects, gpu_render_pass_t *pass, c
 		{
 			continue;
 		}
+		// (where the card chose the cells: by the camera's models in view
+		// as they were last walked, a few frames ago, objects.h. A prop
+		// that has just come into view gets its shells those frames late)
+		if (objects->camera_seen_valid && objects->draw_models[d] < objects->model_in_view_capacity[PASS_CAMERA]
+			&& objects->model_in_view[PASS_CAMERA][objects->draw_models[d]] == 0)
+		{
+			continue;
+		}
 		model = &objects->models[objects->draw_models[d]];
 		material = &model->materials[objects->draw_materials[d]];
 		if (material->alpha_tested || material->texture == NULL || model->plant_buffer != NULL || !material->weathered
@@ -7841,8 +7977,13 @@ void objects_draw(objects_t *objects, gpu_render_pass_t *pass, const render_sett
 	}
 	// Near first (by each model's nearest visible cell), and the big
 	// ones that hide most first of all: the buildings, then the rest
-	objects->draw_order_ready = order_draws(objects);
-	classify_draws(objects);
+	// (neither where the card chose the cells: it orders the draws, and
+	// draw_models tells a draw's kind by its model)
+	objects->draw_order_ready = !objects->pass_on_card[objects->prepared_pass] && order_draws(objects);
+	if (!objects->pass_on_card[objects->prepared_pass])
+	{
+		classify_draws(objects);
+	}
 	bool others = (objects->draw_skip & OBJECTS_SKIP_OTHERS) == 0;
 	bool plants = (objects->draw_skip & OBJECTS_SKIP_PLANTS) == 0;
 
@@ -8114,7 +8255,10 @@ void objects_render_shadow(objects_t *objects, gpu_render_pass_t *pass)
 	int draw_calls = 0;
 
 	refresh_models_used(objects);
-	classify_draws(objects);
+	if (!objects->pass_on_card[objects->prepared_pass])
+	{
+		classify_draws(objects);
+	}
 	make_group_maps();
 	grow_material_groups(objects);
 	if (draw_window.kinds != 2)

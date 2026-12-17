@@ -176,7 +176,8 @@ layout(std430, set = READWRITE_SET, binding = 4) buffer occlusion_buffer
 // passes: MODE_COUNT's, for MODE_OFFSETS to order the draws by
 layout(std430, set = READWRITE_SET, binding = 5) buffer nearest_buffer { uint nearest[]; };
 // The cells chosen on the card (cells.x 1): eight words (the units so far,
-// and, kept by OFFSETS for SCATTER, how many there were); then a word a
+// kept by OFFSETS for SCATTER how many there were, and how many instances
+// the pass wanted: the CPU reads those two back); then a word a
 // cell of the box, CELL_IN_VIEW if it is in view; then the units, two
 // words each: the first of its objects in the order, how many
 layout(std430, set = READWRITE_SET, binding = 6) buffer cell_work_buffer { uint cell_work[]; };
@@ -1157,6 +1158,13 @@ void main()
 			counts[3u * m + 1u] = min(total, room);
 			counts[3u * m + 2u] = min(total, room);
 			total += wanted;
+		}
+		// (the last thread's: all the pass wanted, whether it fitted or
+		// not; read back by the CPU, which sizes the next frames' buffer by
+		// it where the cells are chosen on the card)
+		if (cells.x != 0 && thread == 255u)
+		{
+			cell_work[2] = total;
 		}
 		// (the draws read any model's counts: all of them written first)
 		memoryBarrierBuffer();

@@ -699,15 +699,15 @@ Steps, each one testable alone:
      The arguments in the table's order are still written: the moss's
      shells and the draws of no class read them.
 4. **`find_cells` in compute.** What the CPU's walk of the cells makes
-   for a pass, and where each part is to go (designed 2026-12-17, to be
-   agreed before it is written):
+   for a pass, and where each part went (2026-12-17). *Written and the
+   default where the draws go by the texture table; the CPU's walk for
+   every pass is kept for SDL_GPU, POTOP_NO_TABLE and POTOP_CPU_CELLS=1
+   (to measure the one against the other). Measured by Radu with the
+   walk still beside it: 0.05 ms a frame more of the card over all the
+   passes; the walk taken out not yet seen running by anyone:*
    - *the cells in view and the objects to look at* (the ranges, near
-     cells first for the camera). *Written, behind POTOP_GPU_CELLS=1 in
-     the environment, not yet seen running by anyone; the CPU's walk
-     still runs beside it (for the instance buffer's size and the
-     models in view), so nothing is saved yet: this is to prove the
-     card's choice against the CPU's.* As it is now (the third
-     shape of it): MODE_CELLS, in MODE_CLEAR's place (as many dispatches
+     cells first for the camera). As it is (the fourth shape of it,
+     a thread an object again): MODE_CELLS, in MODE_CLEAR's place (as many dispatches
      as the CPU's way has), a thread a cell of the pass's reach, the
      camera's in rings round the eye's cell so that the near cells' come
      first; a cell in view adds its objects as units of at most 8 to a
@@ -726,12 +726,17 @@ Steps, each one testable alone:
      bitmap sent with the pass's cells; a cell the water has just
      reached is told dry for 8 frames at most (agreed);
    - *how many instances may come out* (the instance buffer's size):
-     no longer counted cell by cell: the card's own count read back a
-     frame late (agreed: a frame of objects missing at a sharp turn is
-     accepted);
+     no longer counted cell by cell: the card's own count (the cells'
+     work buffer's header) read back some frames late and a quarter
+     added; the buffer only grows, 65536 instances to begin with; what
+     a view wants over it is not drawn until it has grown, which the
+     log tells (agreed: objects missing for a frame at a sharp turn are
+     accepted). The far shadow map's as before: its casters counted;
    - *which models are in view and how near* (the textures' streaming,
-     the impostors' making, the draws in no class): the CPU's walk kept
-     for those alone, the camera's, once every few frames; the draws in
-     no class made whenever their model is on the map at all.
+     the moss's shells, the draws in no class): the CPU's walk kept
+     for the first two alone, the camera's, once every 8 frames (marks
+     only: nothing made for the card); the draws in no class made
+     whenever their model is on the map at all; order_draws and
+     classify_draws not called.
    With it go cull_pass's walk, cell_dry and classify_draws from every
    frame.

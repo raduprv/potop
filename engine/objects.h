@@ -535,14 +535,32 @@ typedef struct
 	bool classes_told;                 // told in the log (once)
 	// (each model's nearest instance, the culling's own: objects_cull.comp)
 	gpu_buffer_t *nearest_buffer;
-	// The cells chosen on the card (objects_cull.comp, MODE_CELLS and
-	// MODE_RANGES; POTOP_GPU_CELLS in the environment, while it is being
-	// proven against the CPU's walk): the cells' table on the card (the
-	// dry bits first, then each cell's first and last object, its heights,
-	// its types' farthest draw distance and its first run, then the runs),
-	// sent again when the grid changed (grid_stamp); a pass's cells and
-	// ranges as the card found them, and its dispatches' arguments
-	bool cells_on_card;
+	// The cells chosen on the card (objects_cull.comp, MODE_CELLS), where
+	// the draws go by the texture table (the CPU's walk of them, find_cells,
+	// otherwise, or with POTOP_CPU_CELLS in the environment): the cells'
+	// table on the card (the dry bits first, then each cell's first and
+	// last object, its heights, its types' farthest draw distance and its
+	// first run, then the runs), sent again when the grid changed
+	// (grid_stamp); a pass's cells and units of objects as the card found
+	// them (cell_work_buffers: its header's word 1 how many units, word 2
+	// how many instances the pass wanted).
+	// The CPU then does not know what a pass looks at or draws: those two
+	// numbers are read back some frames late (card_readbacks, trusted once
+	// card_frames of them were recorded) and size the next frames' work
+	// and the pass's instance buffer, which only grows: what a view wants
+	// over it is not drawn until it has (card_short tells the log).
+	// The camera's models in view and how near each is (model_in_view,
+	// model_distance: the textures wanted, the moss shells' draws) come
+	// from a walk of the cells every CELLS_WALK_FRAMES frames
+	// (camera_seen_valid: model_in_view[PASS_CAMERA] is such a late one)
+	bool pass_on_card[OBJECTS_PASSES];
+	gpu_readback_t *card_readbacks[OBJECTS_PASSES];
+	uint32_t card_frames[OBJECTS_PASSES];
+	uint32_t card_units[OBJECTS_PASSES];
+	uint32_t card_wanted[OBJECTS_PASSES];
+	int camera_walk_frames;
+	bool camera_seen_valid;
+	bool water_all_dry_now;            // as the camera's pass last found the water
 	gpu_buffer_t *cell_table_buffer;
 	uint32_t cell_table_capacity_bytes;
 	uint32_t *cell_table_staging;
@@ -551,7 +569,6 @@ typedef struct
 	uint32_t cell_table_stamp;         // grid_stamp as it was when the table went up
 	gpu_buffer_t *cell_work_buffers[OBJECTS_PASSES];
 	uint32_t cell_work_capacity_bytes[OBJECTS_PASSES];
-	gpu_buffer_t *dispatch_buffers[OBJECTS_PASSES];
 	// Slots: the instance in each (-1: free), the free ones, the changed ones
 	int *slot_instance;
 	int slot_count;                    // slots in use or freed: 0 .. slot_count - 1
