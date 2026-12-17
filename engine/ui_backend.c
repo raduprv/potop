@@ -129,8 +129,8 @@ bool ui_backend_create(ui_backend_t *backend, SDL_Window *window, const char *fo
 			{ 1, 0, SDL_GPU_VERTEXELEMENTFORMAT_FLOAT2, offsetof(ui_vertex_t, uv) },
 			{ 2, 0, SDL_GPU_VERTEXELEMENTFORMAT_UBYTE4_NORM, offsetof(ui_vertex_t, color) },
 		};
-		SDL_GPUShader *vertex = gpu_load_shader("ui.vert", 0, 0, 1);
-		SDL_GPUShader *fragment = gpu_load_shader("ui.frag", 1, 0, 0);
+		gpu_shader_t *vertex = gpu_load_shader("ui.vert", 0, 0, 1);
+		gpu_shader_t *fragment = gpu_load_shader("ui.frag", 1, 0, 0);
 		gpu_pipeline_info_t info;
 
 		if (vertex != NULL && fragment != NULL)
@@ -154,7 +154,7 @@ bool ui_backend_create(ui_backend_t *backend, SDL_Window *window, const char *fo
 				info.color_format = GPU_FINAL_FORMAT;
 			}
 		}
-		SDL_ReleaseGPUShader(gpu.device, fragment);
+		gpu_release_shader(fragment);
 		// (the same, hidden behind the scene: the world's names)
 		fragment = gpu_load_shader("ui_depth.frag", 2, 0, 1);
 		if (vertex != NULL && fragment != NULL)
@@ -168,8 +168,8 @@ bool ui_backend_create(ui_backend_t *backend, SDL_Window *window, const char *fo
 				info.color_format = GPU_FINAL_FORMAT;
 			}
 		}
-		SDL_ReleaseGPUShader(gpu.device, vertex);
-		SDL_ReleaseGPUShader(gpu.device, fragment);
+		gpu_release_shader(vertex);
+		gpu_release_shader(fragment);
 		if (backend->pipeline == NULL)
 		{
 			return false;
@@ -219,19 +219,19 @@ void ui_backend_destroy(ui_backend_t *backend)
 	}
 	if (backend->pipeline != NULL)
 	{
-		SDL_ReleaseGPUGraphicsPipeline(gpu.device, backend->pipeline);
+		gpu_release_pipeline(backend->pipeline);
 	}
 	if (backend->depth_pipeline != NULL)
 	{
-		SDL_ReleaseGPUGraphicsPipeline(gpu.device, backend->depth_pipeline);
+		gpu_release_pipeline(backend->depth_pipeline);
 	}
 	if (backend->window_pipeline != NULL)
 	{
-		SDL_ReleaseGPUGraphicsPipeline(gpu.device, backend->window_pipeline);
+		gpu_release_pipeline(backend->window_pipeline);
 	}
 	if (backend->window_depth_pipeline != NULL)
 	{
-		SDL_ReleaseGPUGraphicsPipeline(gpu.device, backend->window_depth_pipeline);
+		gpu_release_pipeline(backend->window_depth_pipeline);
 	}
 	if (backend->text_input_started)
 	{
@@ -514,7 +514,7 @@ void ui_backend_update_capture(ui_backend_t *backend)
 }
 
 // Grows a buffer the interface streams into (to the next power of two)
-static bool ensure_buffer(SDL_GPUBuffer **buffer, uint32_t *bytes, SDL_GPUBufferUsageFlags usage, size_t needed)
+static bool ensure_buffer(gpu_buffer_t **buffer, uint32_t *bytes, SDL_GPUBufferUsageFlags usage, size_t needed)
 {
 	uint32_t size = 64 * 1024;
 
@@ -545,7 +545,7 @@ nk_handle ui_backend_world_depth(float depth)
 	return nk_handle_id(1 + (int)(SDL_clamp(depth, 0.0f, 1.0f) * WORLD_DEPTH_STEPS));
 }
 
-void ui_backend_set_scene_depth(ui_backend_t *backend, SDL_GPUTexture *depth_texture)
+void ui_backend_set_scene_depth(ui_backend_t *backend, gpu_texture_t *depth_texture)
 {
 	backend->scene_depth = depth_texture;
 }
@@ -611,9 +611,9 @@ void ui_backend_render(ui_backend_t *backend, int pixel_width, int pixel_height)
 	gpu_flush_uploads();
 	{
 		SDL_GPUColorTargetInfo target;
-		SDL_GPURenderPass *pass;
-		SDL_GPUBufferBinding vertex_binding = { backend->vertex_buffer, 0 };
-		SDL_GPUBufferBinding index_binding = { backend->element_buffer, 0 };
+		gpu_render_pass_t *pass;
+		gpu_buffer_binding_t vertex_binding = { backend->vertex_buffer, 0 };
+		gpu_buffer_binding_t index_binding = { backend->element_buffer, 0 };
 		SDL_GPUViewport viewport = { 0.0f, 0.0f, (float)pixel_width, (float)pixel_height, 0.0f, 1.0f };
 		float uniforms[4] = { 2.0f / backend->width, 2.0f / backend->height, 0.0f, 0.0f };
 
@@ -621,7 +621,7 @@ void ui_backend_render(ui_backend_t *backend, int pixel_width, int pixel_height)
 		target.texture = gpu.final_texture;
 		target.load_op = SDL_GPU_LOADOP_LOAD;
 		target.store_op = SDL_GPU_STOREOP_STORE;
-		pass = SDL_BeginGPURenderPass(gpu.command_buffer, &target, 1, NULL);
+		pass = (gpu.command_buffer != NULL ? gpu_pass_begin_described(&target, 1, NULL) : NULL);
 		if (pass == NULL)
 		{
 			nk_clear(context);
@@ -629,21 +629,21 @@ void ui_backend_render(ui_backend_t *backend, int pixel_width, int pixel_height)
 		}
 		// (into the window's picture straight: those made for its format)
 		bool into_window = gpu.final_format != GPU_FINAL_FORMAT && backend->window_pipeline != NULL;
-		SDL_GPUGraphicsPipeline *plain_pipeline = into_window ? backend->window_pipeline : backend->pipeline;
-		SDL_GPUGraphicsPipeline *world_pipeline = into_window ? backend->window_depth_pipeline : backend->depth_pipeline;
-		SDL_GPUGraphicsPipeline *bound = plain_pipeline;
+		gpu_pipeline_t *plain_pipeline = into_window ? backend->window_pipeline : backend->pipeline;
+		gpu_pipeline_t *world_pipeline = into_window ? backend->window_depth_pipeline : backend->depth_pipeline;
+		gpu_pipeline_t *bound = plain_pipeline;
 
-		SDL_BindGPUGraphicsPipeline(pass, plain_pipeline);
-		SDL_SetGPUViewport(pass, &viewport);
-		SDL_PushGPUVertexUniformData(gpu.command_buffer, 0, uniforms, sizeof(uniforms));
-		SDL_BindGPUVertexBuffers(pass, 0, &vertex_binding, 1);
-		SDL_BindGPUIndexBuffer(pass, &index_binding, sizeof(nk_draw_index) == 2 ? SDL_GPU_INDEXELEMENTSIZE_16BIT : SDL_GPU_INDEXELEMENTSIZE_32BIT);
+		gpu_pass_pipeline(pass, plain_pipeline);
+		gpu_pass_viewport_of(pass, &viewport);
+		gpu_push_block(GPU_STAGE_VERTEX, 0, uniforms, sizeof(uniforms));
+		gpu_pass_vertex_bindings(pass, 0, &vertex_binding, 1);
+		gpu_pass_index_binding(pass, &index_binding, sizeof(nk_draw_index) == 2 ? SDL_GPU_INDEXELEMENTSIZE_16BIT : SDL_GPU_INDEXELEMENTSIZE_32BIT);
 		nk_draw_foreach(command, context, &backend->commands)
 		{
 			SDL_Rect clip;
 			int right;
 			int bottom;
-			SDL_GPUTextureSamplerBinding texture_binding;
+			gpu_sampled_texture_t texture_binding;
 
 			if (command->elem_count == 0)
 			{
@@ -659,36 +659,36 @@ void ui_backend_render(ui_backend_t *backend, int pixel_width, int pixel_height)
 			if (clip.w > 0 && clip.h > 0 && command->texture.ptr != NULL)
 			{
 				bool in_world = command->userdata.id != 0 && world_pipeline != NULL && backend->scene_depth != NULL;
-				SDL_GPUGraphicsPipeline *wanted = in_world ? world_pipeline : plain_pipeline;
+				gpu_pipeline_t *wanted = in_world ? world_pipeline : plain_pipeline;
 
 				if (wanted != bound)
 				{
-					SDL_BindGPUGraphicsPipeline(pass, wanted);
-					SDL_SetGPUViewport(pass, &viewport);
-					SDL_PushGPUVertexUniformData(gpu.command_buffer, 0, uniforms, sizeof(uniforms));
+					gpu_pass_pipeline(pass, wanted);
+					gpu_pass_viewport_of(pass, &viewport);
+					gpu_push_block(GPU_STAGE_VERTEX, 0, uniforms, sizeof(uniforms));
 					bound = wanted;
 				}
-				SDL_SetGPUScissor(pass, &clip);
+				gpu_pass_scissor_of(pass, &clip);
 				texture_binding.texture = command->texture.ptr;
 				texture_binding.sampler = gpu.linear_clamp;
 				if (in_world)
 				{
-					SDL_GPUTextureSamplerBinding bindings[2] = { texture_binding, { backend->scene_depth, gpu.nearest_clamp } };
+					gpu_sampled_texture_t bindings[2] = { texture_binding, { backend->scene_depth, gpu.nearest_clamp } };
 					float depth_uniforms[4] = { (float)(command->userdata.id - 1) / WORLD_DEPTH_STEPS, WORLD_DEPTH_BIAS, 1.0f / (float)pixel_width,
 						1.0f / (float)pixel_height };
 
-					SDL_BindGPUFragmentSamplers(pass, 0, bindings, 2);
-					SDL_PushGPUFragmentUniformData(gpu.command_buffer, 0, depth_uniforms, sizeof(depth_uniforms));
+					gpu_pass_textures(pass, GPU_STAGE_FRAGMENT, 0, bindings, 2);
+					gpu_push_block(GPU_STAGE_FRAGMENT, 0, depth_uniforms, sizeof(depth_uniforms));
 				}
 				else
 				{
-					SDL_BindGPUFragmentSamplers(pass, 0, &texture_binding, 1);
+					gpu_pass_textures(pass, GPU_STAGE_FRAGMENT, 0, &texture_binding, 1);
 				}
-				SDL_DrawGPUIndexedPrimitives(pass, command->elem_count, 1, (uint32_t)index_offset, 0, 0);
+				gpu_draw_indexed(pass, command->elem_count, 1, (uint32_t)index_offset, 0, 0);
 			}
 			index_offset += command->elem_count;
 		}
-		SDL_EndGPURenderPass(pass);
+		gpu_pass_end(pass);
 	}
 	nk_clear(context);
 }
@@ -701,7 +701,7 @@ bool ui_backend_load_image(const char *path, struct nk_image *image_out)
 	int width;
 	int height;
 	int channels;
-	SDL_GPUTexture *texture;
+	gpu_texture_t *texture;
 
 	SDL_zerop(image_out);
 	if (!file_io_data_file_exists(path))
@@ -736,7 +736,7 @@ bool ui_backend_load_image(const char *path, struct nk_image *image_out)
 
 void ui_backend_free_image(struct nk_image *image)
 {
-	SDL_GPUTexture *texture = image->handle.ptr;
+	gpu_texture_t *texture = image->handle.ptr;
 
 	if (texture != NULL)
 	{

@@ -43,20 +43,20 @@ typedef struct
 	float width;                   // the window, in interface units
 	float height;
 
-	SDL_GPUGraphicsPipeline *pipeline;
+	gpu_pipeline_t *pipeline;
 	// What is drawn in the world (commands whose user data is a depth:
 	// ui_backend_world_depth), hidden behind the scene: the scene's depth
 	// buffer for this frame (NULL: drawn as the rest)
-	SDL_GPUGraphicsPipeline *depth_pipeline;
+	gpu_pipeline_t *depth_pipeline;
 	// The two into the window's picture straight (its format; NULL: the same as ours)
-	SDL_GPUGraphicsPipeline *window_pipeline;
-	SDL_GPUGraphicsPipeline *window_depth_pipeline;
-	SDL_GPUTexture *scene_depth;
-	SDL_GPUBuffer *vertex_buffer;
-	SDL_GPUBuffer *element_buffer;
+	gpu_pipeline_t *window_pipeline;
+	gpu_pipeline_t *window_depth_pipeline;
+	gpu_texture_t *scene_depth;
+	gpu_buffer_t *vertex_buffer;
+	gpu_buffer_t *element_buffer;
 	uint32_t vertex_buffer_bytes;
 	uint32_t element_buffer_bytes;
-	SDL_GPUTexture *font_texture;  // images are SDL_GPUTexture pointers in their nk_handle
+	gpu_texture_t *font_texture;  // images are gpu_texture_t pointers in their nk_handle
 
 	// From the last layout (see above)
 	bool mouse_captured;
@@ -78,7 +78,7 @@ bool ui_backend_create(ui_backend_t *backend, SDL_Window *window, const char *fo
 nk_handle ui_backend_world_depth(float depth);
 // The scene's depth buffer, for this frame's world-drawn commands (NULL:
 // none; they are drawn as the rest)
-void ui_backend_set_scene_depth(ui_backend_t *backend, SDL_GPUTexture *depth_texture);
+void ui_backend_set_scene_depth(ui_backend_t *backend, gpu_texture_t *depth_texture);
 void ui_backend_destroy(ui_backend_t *backend);
 
 // Feeding the events of one frame: begin, every event, end. handle_event
