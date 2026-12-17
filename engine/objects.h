@@ -527,6 +527,12 @@ typedef struct
 	int class_first[2][8];
 	int class_most[2][8];
 	bool classes_ready;
+	// (the draws in no class, for the camera and for the shadow maps, as
+	// they come in the table: the ones draw_models still makes one by one)
+	int *unclassed[2];
+	int unclassed_count[2];
+	int unclassed_capacity;
+	bool classes_told;                 // told in the log (once)
 	// (each model's nearest instance, the culling's own: objects_cull.comp)
 	gpu_buffer_t *nearest_buffer;
 	// Slots: the instance in each (-1: free), the free ones, the changed ones

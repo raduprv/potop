@@ -934,6 +934,7 @@ static void release_tables_keeping(objects_t *objects, bool keep_pool)
 	SDL_free(objects->draw_levels);
 	SDL_free(objects->draw_flags);
 	objects->draw_flags = NULL;
+	objects->classes_ready = false;
 	objects->draw_models = NULL;
 	objects->draw_materials = NULL;
 	objects->draw_classes = NULL;
@@ -1786,6 +1787,8 @@ void objects_destroy(objects_t *objects)
 	}
 	SDL_free(objects->material_groups);
 	SDL_free(objects->material_slots);
+	SDL_free(objects->unclassed[0]);
+	SDL_free(objects->unclassed[1]);
 	if (objects->draw_record_buffer != NULL)
 	{
 		gpu_release_buffer(objects->draw_record_buffer);
@@ -6767,8 +6770,29 @@ static uint32_t shadow_class(bool alpha_tested, bool plants)
 // camera's class of its kind, one of them in the shadows the shadows'
 static void assign_draw_classes(objects_t *objects, uint32_t *draws)
 {
+	int classed_draws[2] = { 0, 0 };
+
 	SDL_zeroa(objects->class_first);
 	SDL_zeroa(objects->class_most);
+	SDL_zeroa(objects->unclassed_count);
+	objects->classes_ready = false;
+	if (objects->unclassed_capacity < objects->draw_count)
+	{
+		for (int k = 0; k < 2; k++)
+		{
+			int *grown = SDL_realloc(objects->unclassed[k], sizeof(int) * (size_t)objects->draw_count);
+
+			if (grown == NULL)
+			{
+				// (no room for the lists: every draw in no class, drawn one
+				// by one as without them)
+				objects->unclassed_capacity = 0;
+				return;
+			}
+			objects->unclassed[k] = grown;
+		}
+		objects->unclassed_capacity = objects->draw_count;
+	}
 	for (int d = 0; d < objects->draw_count; d++)
 	{
 		uint32_t camera = DRAW_IN_NO_CLASS;
@@ -6793,11 +6817,27 @@ static void assign_draw_classes(objects_t *objects, uint32_t *draws)
 		if (camera < DRAW_CLASSES)
 		{
 			objects->class_most[0][camera]++;
+			classed_draws[0]++;
+		}
+		else if (objects->draw_materials[d] >= 0)
+		{
+			objects->unclassed[0][objects->unclassed_count[0]++] = d;
 		}
 		if (shadow < DRAW_CLASSES)
 		{
 			objects->class_most[1][shadow]++;
+			classed_draws[1]++;
 		}
+		else if (objects->draw_materials[d] >= 0)
+		{
+			objects->unclassed[1][objects->unclassed_count[1]++] = d;
+		}
+	}
+	if (!objects->classes_told)
+	{
+		SDL_Log("Objects: of %d draws, %d go into the camera's seven calls and %d are made one by one; %d into a shadow map's four calls, %d one by one",
+			objects->draw_count, classed_draws[0], objects->unclassed_count[0], classed_draws[1], objects->unclassed_count[1]);
+		objects->classes_told = true;
 	}
 	for (int k = 0; k < 2; k++)
 	{
@@ -7001,9 +7041,14 @@ static int draw_models(const objects_t *objects, gpu_render_pass_t *pass, bool a
 	const uint8_t *classes = objects->draw_class_capacity >= objects->draw_count ? objects->draw_classes : NULL;
 	uint8_t wanted_class = draw_class(camera_drawn(objects->prepared_pass), alpha_pass, plants, kind);
 
-	for (int n = ordered ? 0 : first_draw; n < objects->draw_count; n++)
+	// (with the classes' calls made above: only the draws in no class are
+	// gone through, not the whole table for each call)
+	const int *sequence = classed ? objects->unclassed[camera_drawn(objects->prepared_pass) ? 0 : 1] : (ordered ? objects->draw_order : NULL);
+	int sequence_count = classed ? objects->unclassed_count[camera_drawn(objects->prepared_pass) ? 0 : 1] : objects->draw_count;
+
+	for (int n = sequence != NULL ? 0 : first_draw; n < sequence_count; n++)
 	{
-		int d = ordered ? objects->draw_order[n] : n;
+		int d = sequence != NULL ? sequence[n] : n;
 
 		if (d < first_draw || (classes != NULL && classes[d] != wanted_class))
 		{
@@ -7192,9 +7237,9 @@ static int draw_models(const objects_t *objects, gpu_render_pass_t *pass, bool a
 		// all the same to the shaders
 		int run = 1;
 
-		while (n + run < objects->draw_count)
+		while (n + run < sequence_count)
 		{
-			int next = ordered ? objects->draw_order[n + run] : n + run;
+			int next = sequence != NULL ? sequence[n + run] : n + run;
 
 			if (next != d + run || objects->draw_models[next] != objects->draw_models[d] || objects->draw_materials[next] != objects->draw_materials[d])
 			{
