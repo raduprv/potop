@@ -156,25 +156,25 @@ typedef struct
 	float time_seconds;
 	int emitted_last_frame;
 
-	SDL_GPUComputePipeline *emit_pipeline;
-	SDL_GPUComputePipeline *prepare_pipeline;
-	SDL_GPUComputePipeline *simulate_pipeline;
-	SDL_GPUGraphicsPipeline *draw_pipeline;
-	SDL_GPUBuffer *particle_buffer;    // the pool
-	SDL_GPUBuffer *state_buffer;       // counters, indirect arguments, free and living lists
+	gpu_compute_pipeline_t *emit_pipeline;
+	gpu_compute_pipeline_t *prepare_pipeline;
+	gpu_compute_pipeline_t *simulate_pipeline;
+	gpu_pipeline_t *draw_pipeline;
+	gpu_buffer_t *particle_buffer;    // the pool
+	gpu_buffer_t *state_buffer;       // counters, indirect arguments, free and living lists
 	// A copy of the state's indirect arguments, which the GPU reads them
 	// from (a buffer the shaders write is only seen right by them; the
 	// copy pass makes the arguments visible to indirect reads)
-	SDL_GPUBuffer *argument_buffer;
-	SDL_GPUBuffer *render_buffer;      // what is drawn of each living particle (instance attributes)
-	SDL_GPUBuffer *effect_buffer;      // the effects
-	SDL_GPUBuffer *emit_buffer;        // this frame's emit requests
-	SDL_GPUTexture *texture_array;
+	gpu_buffer_t *argument_buffer;
+	gpu_buffer_t *render_buffer;      // what is drawn of each living particle (instance attributes)
+	gpu_buffer_t *effect_buffer;      // the effects
+	gpu_buffer_t *emit_buffer;        // this frame's emit requests
+	gpu_texture_t *texture_array;
 	int texture_layer_count;
 	// The scene's depth so far, for the soft ones (particles_capture_depth);
 	// a blank one bound when there is none this frame
-	SDL_GPUTexture *scene_depth;
-	SDL_GPUTexture *blank_depth;
+	gpu_texture_t *scene_depth;
+	gpu_texture_t *blank_depth;
 	int depth_width;
 	int depth_height;
 	bool depth_captured;               // this frame's copy is there (the draw uses it, then forgets it)
@@ -211,19 +211,19 @@ uint32_t particles_nearest_emitter(const particles_t *particles, float x, float 
 // the ground (R32F, meters a cell), water_texture the water's depth on it
 // (R32F, may be 0); map_meters the map's side
 // The compute passes go into gpu_commands().
-void particles_update(particles_t *particles, float seconds, SDL_GPUTexture *height_texture, SDL_GPUTexture *water_texture, int map_cells,
+void particles_update(particles_t *particles, float seconds, gpu_texture_t *height_texture, gpu_texture_t *water_texture, int map_cells,
 	float cell_size_meters);
 
 // Copies the scene's depth so far (outside a render pass: between the
 // scene target's pause and resume), for the soft particles' fading where
 // they go into things. Without it they are drawn hard edged
-void particles_capture_depth(particles_t *particles, SDL_GPUTexture *depth_texture, int width, int height);
+void particles_capture_depth(particles_t *particles, gpu_texture_t *depth_texture, int width, int height);
 
 // Draws the living particles in the scene's pass (after everything else;
 // its scene block pushed)
 // target_height: the pixels the scene is drawn in (the thinnest particles
 // are widened to a pixel, dimmer, rather than lost between the pixels)
-void particles_draw(particles_t *particles, SDL_GPURenderPass *pass, const camera_t *camera, const render_settings_t *settings, int target_height);
+void particles_draw(particles_t *particles, gpu_render_pass_t *pass, const camera_t *camera, const render_settings_t *settings, int target_height);
 
 // Statistics: living particles is only known on the GPU; this is what
 // was asked for last frame

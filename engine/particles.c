@@ -682,8 +682,8 @@ static bool create_pipelines(particles_t *particles)
 		{ 3, 0, SDL_GPU_VERTEXELEMENTFORMAT_FLOAT4, sizeof(float) * 12 },
 		{ 4, 0, SDL_GPU_VERTEXELEMENTFORMAT_FLOAT4, sizeof(float) * 16 },
 	};
-	SDL_GPUShader *vertex;
-	SDL_GPUShader *fragment;
+	gpu_shader_t *vertex;
+	gpu_shader_t *fragment;
 	gpu_pipeline_info_t info;
 
 	particles->emit_pipeline = gpu_load_compute("particles_emit.comp", &layout);
@@ -711,8 +711,8 @@ static bool create_pipelines(particles_t *particles)
 		info.blend = GPU_BLEND_PREMULTIPLIED;
 		particles->draw_pipeline = gpu_make_pipeline(&info, "particles");
 	}
-	SDL_ReleaseGPUShader(gpu.device, vertex);
-	SDL_ReleaseGPUShader(gpu.device, fragment);
+	gpu_release_shader(vertex);
+	gpu_release_shader(fragment);
 	return particles->emit_pipeline != NULL && particles->prepare_pipeline != NULL && particles->simulate_pipeline != NULL
 		&& particles->draw_pipeline != NULL;
 }
@@ -764,20 +764,20 @@ bool particles_create(particles_t *particles, int capacity)
 
 void particles_destroy(particles_t *particles)
 {
-	SDL_GPUComputePipeline *computes[3] = { particles->emit_pipeline, particles->prepare_pipeline, particles->simulate_pipeline };
-	SDL_GPUBuffer *buffers[6] = { particles->argument_buffer, particles->particle_buffer, particles->state_buffer, particles->render_buffer, particles->effect_buffer,
+	gpu_compute_pipeline_t *computes[3] = { particles->emit_pipeline, particles->prepare_pipeline, particles->simulate_pipeline };
+	gpu_buffer_t *buffers[6] = { particles->argument_buffer, particles->particle_buffer, particles->state_buffer, particles->render_buffer, particles->effect_buffer,
 		particles->emit_buffer };
 
 	for (int i = 0; i < 3; i++)
 	{
 		if (computes[i] != NULL)
 		{
-			SDL_ReleaseGPUComputePipeline(gpu.device, computes[i]);
+			gpu_release_compute_pipeline(computes[i]);
 		}
 	}
 	if (particles->draw_pipeline != NULL)
 	{
-		SDL_ReleaseGPUGraphicsPipeline(gpu.device, particles->draw_pipeline);
+		gpu_release_pipeline(particles->draw_pipeline);
 	}
 	for (int i = 0; i < 6; i++)
 	{
@@ -1066,25 +1066,25 @@ static int gather_emits(particles_t *particles, float seconds, float *packed)
 
 // One compute pass: reads and writes are not synchronized within a pass,
 // so each step that needs the last one's results gets its own
-static SDL_GPUComputePass *begin_compute(const particles_t *particles, SDL_GPUCommandBuffer *command_buffer,
-	SDL_GPUComputePipeline *pipeline, const particle_pass_uniforms_t *uniforms)
+static gpu_compute_pass_t *begin_compute(const particles_t *particles, SDL_GPUCommandBuffer *command_buffer,
+	gpu_compute_pipeline_t *pipeline, const particle_pass_uniforms_t *uniforms)
 {
 	SDL_GPUStorageBufferReadWriteBinding read_write[3];
-	SDL_GPUBuffer *read_only[2] = { particles->effect_buffer, particles->emit_buffer };
-	SDL_GPUComputePass *pass;
+	gpu_buffer_t *read_only[2] = { particles->effect_buffer, particles->emit_buffer };
+	gpu_compute_pass_t *pass;
 
 	// Not cycled: the pool and the lists live on from frame to frame
 	SDL_zeroa(read_write);
 	read_write[0].buffer = particles->particle_buffer;
 	read_write[1].buffer = particles->state_buffer;
 	read_write[2].buffer = particles->render_buffer;
-	pass = SDL_BeginGPUComputePass(command_buffer, NULL, 0, read_write, 3);
+	pass = gpu_compute_begin_described(NULL, 0, read_write, 3);
 
 	if (pass != NULL)
 	{
-		SDL_BindGPUComputePipeline(pass, pipeline);
-		SDL_BindGPUComputeStorageBuffers(pass, 0, read_only, 2);
-		SDL_PushGPUComputeUniformData(command_buffer, 0, uniforms, sizeof(*uniforms));
+		gpu_compute_pipeline(pass, pipeline);
+		gpu_compute_read_buffers(pass, 0, read_only, 2);
+		gpu_compute_push_block(0, uniforms, sizeof(*uniforms));
 	}
 	return pass;
 }
@@ -1093,18 +1093,18 @@ static SDL_GPUComputePass *begin_compute(const particles_t *particles, SDL_GPUCo
 // argument buffer
 static void copy_arguments(const particles_t *particles, SDL_GPUCommandBuffer *command_buffer)
 {
-	SDL_GPUCopyPass *copy_pass = SDL_BeginGPUCopyPass(command_buffer);
+	gpu_copy_pass_t *copy_pass = gpu_copy_begin();
 	SDL_GPUBufferLocation source = { particles->state_buffer, (uint32_t)(sizeof(uint32_t) * STATE_LIST(0)) };
 	SDL_GPUBufferLocation destination = { particles->argument_buffer, (uint32_t)(sizeof(uint32_t) * STATE_LIST(0)) };
 
 	if (copy_pass != NULL)
 	{
-		SDL_CopyGPUBufferToBuffer(copy_pass, &source, &destination, (uint32_t)(sizeof(uint32_t) * (STATE_DRAW + 4 - STATE_LIST(0))), false);
-		SDL_EndGPUCopyPass(copy_pass);
+		gpu_copy_buffer_at(copy_pass, &source, &destination, (uint32_t)(sizeof(uint32_t) * (STATE_DRAW + 4 - STATE_LIST(0))));
+		gpu_copy_end(copy_pass);
 	}
 }
 
-void particles_update(particles_t *particles, float seconds, SDL_GPUTexture *height_texture, SDL_GPUTexture *water_texture, int map_cells,
+void particles_update(particles_t *particles, float seconds, gpu_texture_t *height_texture, gpu_texture_t *water_texture, int map_cells,
 	float cell_size_meters)
 {
 	float packed[PARTICLES_EMITS_MAX * EMIT_FLOATS];
@@ -1112,7 +1112,7 @@ void particles_update(particles_t *particles, float seconds, SDL_GPUTexture *hei
 	int list = particles->current_list;
 	particle_pass_uniforms_t uniforms;
 	SDL_GPUCommandBuffer *command_buffer;
-	SDL_GPUComputePass *pass;
+	gpu_compute_pass_t *pass;
 
 	if (!particles->created || height_texture == NULL)
 	{
@@ -1149,8 +1149,8 @@ void particles_update(particles_t *particles, float seconds, SDL_GPUTexture *hei
 		pass = begin_compute(particles, command_buffer, particles->emit_pipeline, &uniforms);
 		if (pass != NULL)
 		{
-			SDL_DispatchGPUCompute(pass, (uint32_t)((particles->emitted_last_frame + GROUP_SIZE - 1) / GROUP_SIZE), 1, 1);
-			SDL_EndGPUComputePass(pass);
+			gpu_compute_dispatch(pass, (uint32_t)((particles->emitted_last_frame + GROUP_SIZE - 1) / GROUP_SIZE), 1, 1);
+			gpu_compute_end(pass);
 		}
 	}
 
@@ -1158,8 +1158,8 @@ void particles_update(particles_t *particles, float seconds, SDL_GPUTexture *hei
 	pass = begin_compute(particles, command_buffer, particles->prepare_pipeline, &uniforms);
 	if (pass != NULL)
 	{
-		SDL_DispatchGPUCompute(pass, 1, 1, 1);
-		SDL_EndGPUComputePass(pass);
+		gpu_compute_dispatch(pass, 1, 1, 1);
+		gpu_compute_end(pass);
 	}
 	copy_arguments(particles, command_buffer);
 
@@ -1167,15 +1167,15 @@ void particles_update(particles_t *particles, float seconds, SDL_GPUTexture *hei
 	pass = begin_compute(particles, command_buffer, particles->simulate_pipeline, &uniforms);
 	if (pass != NULL)
 	{
-		SDL_GPUTextureSamplerBinding textures[2] =
+		gpu_sampled_texture_t textures[2] =
 		{
 			{ height_texture, gpu.nearest_clamp },
 			{ water_texture != NULL ? water_texture : height_texture, gpu.nearest_clamp },
 		};
 
-		SDL_BindGPUComputeSamplers(pass, 0, textures, 2);
-		SDL_DispatchGPUComputeIndirect(pass, particles->argument_buffer, (uint32_t)(sizeof(uint32_t) * (STATE_LIST(list) + 4)));
-		SDL_EndGPUComputePass(pass);
+		gpu_compute_textures(pass, 0, textures, 2);
+		gpu_compute_dispatch_indirect(pass, particles->argument_buffer, (uint32_t)(sizeof(uint32_t) * (STATE_LIST(list) + 4)));
+		gpu_compute_end(pass);
 	}
 	// The survivors' draw arguments
 	copy_arguments(particles, command_buffer);
@@ -1185,13 +1185,13 @@ void particles_update(particles_t *particles, float seconds, SDL_GPUTexture *hei
 	particles->current_list = 1 - list;
 }
 
-void particles_draw(particles_t *particles, SDL_GPURenderPass *pass, const camera_t *camera, const render_settings_t *settings, int target_height)
+void particles_draw(particles_t *particles, gpu_render_pass_t *pass, const camera_t *camera, const render_settings_t *settings, int target_height)
 {
 	const float *view = camera->view.m;
 	vec3_t sun = terrain_renderer_sun_direction(settings);
 	particle_draw_uniforms_t uniforms;
-	SDL_GPUBufferBinding vertex_binding = { particles->render_buffer, 0 };
-	SDL_GPUTextureSamplerBinding texture_bindings[2] =
+	gpu_buffer_binding_t vertex_binding = { particles->render_buffer, 0 };
+	gpu_sampled_texture_t texture_bindings[2] =
 	{
 		{ particles->texture_array, gpu.linear_clamp },
 		{ particles->depth_captured ? particles->scene_depth : particles->blank_depth, gpu.nearest_clamp },
@@ -1220,21 +1220,21 @@ void particles_draw(particles_t *particles, SDL_GPURenderPass *pass, const camer
 	uniforms.time_seconds = particles->time_seconds;
 	uniforms.has_depth = particles->depth_captured ? 1.0f : 0.0f;
 
-	SDL_BindGPUGraphicsPipeline(pass, particles->draw_pipeline);
-	SDL_PushGPUVertexUniformData(gpu.command_buffer, 1, &uniforms, sizeof(uniforms));
-	SDL_PushGPUFragmentUniformData(gpu.command_buffer, 1, &uniforms, sizeof(uniforms));
-	SDL_BindGPUVertexBuffers(pass, 0, &vertex_binding, 1);
-	SDL_BindGPUFragmentSamplers(pass, 0, texture_bindings, 2);
+	gpu_pass_pipeline(pass, particles->draw_pipeline);
+	gpu_push_block(GPU_STAGE_VERTEX, 1, &uniforms, sizeof(uniforms));
+	gpu_push_block(GPU_STAGE_FRAGMENT, 1, &uniforms, sizeof(uniforms));
+	gpu_pass_vertex_bindings(pass, 0, &vertex_binding, 1);
+	gpu_pass_textures(pass, GPU_STAGE_FRAGMENT, 0, texture_bindings, 2);
 	scene_ground_bind_sky_vertex(pass, 0);
 	// Slot by slot (the living list's order changes each frame: the alpha
 	// ones, unsorted, would flicker); the free slots draw nothing
-	SDL_DrawGPUPrimitivesIndirect(pass, particles->argument_buffer, (uint32_t)(sizeof(uint32_t) * STATE_DRAW), 1);
+	gpu_draw_indirect(pass, particles->argument_buffer, (uint32_t)(sizeof(uint32_t) * STATE_DRAW), 1);
 	particles->depth_captured = false;
 }
 
-void particles_capture_depth(particles_t *particles, SDL_GPUTexture *depth_texture, int width, int height)
+void particles_capture_depth(particles_t *particles, gpu_texture_t *depth_texture, int width, int height)
 {
-	SDL_GPUCopyPass *copy;
+	gpu_copy_pass_t *copy;
 	SDL_GPUTextureLocation source;
 	SDL_GPUTextureLocation destination;
 
@@ -1259,7 +1259,7 @@ void particles_capture_depth(particles_t *particles, SDL_GPUTexture *depth_textu
 			return;
 		}
 	}
-	copy = SDL_BeginGPUCopyPass(gpu.command_buffer);
+	copy = (gpu.command_buffer != NULL ? gpu_copy_begin() : NULL);
 	if (copy == NULL)
 	{
 		return;
@@ -1268,7 +1268,7 @@ void particles_capture_depth(particles_t *particles, SDL_GPUTexture *depth_textu
 	SDL_zero(destination);
 	source.texture = depth_texture;
 	destination.texture = particles->scene_depth;
-	SDL_CopyGPUTextureToTexture(copy, &source, &destination, (uint32_t)width, (uint32_t)height, 1, false);
-	SDL_EndGPUCopyPass(copy);
+	gpu_copy_texture_at(copy, &source, &destination, (uint32_t)width, (uint32_t)height);
+	gpu_copy_end(copy);
 	particles->depth_captured = true;
 }
