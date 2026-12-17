@@ -42,11 +42,11 @@
 typedef struct
 {
 	cloud_weather_t weather;             // where the clouds are and their shapes
-	SDL_GPUTexture *shape_texture;
-	SDL_GPUTexture *detail_texture;
-	SDL_GPUComputePipeline *dome_pipeline;
-	SDL_GPUComputePipeline *shadow_pipeline;
-	SDL_GPUTexture *shadow_texture;      // the clouds' shadows on the land (see clouds_shadow_texture)
+	gpu_texture_t *shape_texture;
+	gpu_texture_t *detail_texture;
+	gpu_compute_pipeline_t *dome_pipeline;
+	gpu_compute_pipeline_t *shadow_pipeline;
+	gpu_texture_t *shadow_texture;      // the clouds' shadows on the land (see clouds_shadow_texture)
 	uint64_t shadow_ticks;               // when it was last made (ns)
 	bool shadow_ready;
 	int32_t field_debug;                 // the debug bits it was last drawn with (render.cloud_field_debug)
@@ -59,8 +59,8 @@ typedef struct
 	bool shadow_read_ready;
 	bool shadow_download_pending;
 	uint32_t shadow_download_frame;      // the frame it was sent for
-	SDL_GPUGraphicsPipeline *composite_pipeline;
-	SDL_GPUTexture *dome_texture;
+	gpu_pipeline_t *composite_pipeline;
+	gpu_texture_t *dome_texture;
 	SDL_GPUTextureUsageFlags dome_usage;
 	uint32_t dome_size;                  // texels a side
 	bool dome_half;                      // it holds the upper half of the sky only (the eye is under the clouds)
@@ -77,7 +77,7 @@ typedef struct
 	// The flocks (settings.h, flock_*): where the sky window painted them,
 	// as a texture over the cloud map, and how far they have grown or
 	// dissolved (added to the Amount setting, on the sky's clock)
-	SDL_GPUTexture *flock_texture;
+	gpu_texture_t *flock_texture;
 	uint32_t flock_revision;             // the paint's revision in it
 	bool flock_uploaded;
 	bool flock_painted;                  // some of the map has them
@@ -101,7 +101,7 @@ typedef enum
 // Draws the clouds over the scene's color target (outside any pass: opens
 // and returns its own, which the caller ends). scene: the uniforms pushed
 // for the scene in this command buffer. paint: the painted sky (may be NULL).
-SDL_GPURenderPass *clouds_draw(clouds_t *clouds, SDL_GPUTexture *color_texture, SDL_GPUTexture *depth_texture, uint32_t width,
+gpu_render_pass_t *clouds_draw(clouds_t *clouds, gpu_texture_t *color_texture, gpu_texture_t *depth_texture, uint32_t width,
 	uint32_t height, const scene_uniforms_t *scene, const render_settings_t *settings,
 	const cloud_paint_t *paint, clouds_work_t work);
 
@@ -114,7 +114,7 @@ void clouds_forget(clouds_t *clouds);
 // clouds_draw now and then (a frame old when the land reads it); NULL until
 // it is there or with the volumetric clouds off: then the flat sheet's
 // shadows stay (the shaders are told by scene.cloud_shadow_ready)
-SDL_GPUTexture *clouds_shadow_texture(void);
+gpu_texture_t *clouds_shadow_texture(void);
 
 // How much of the sun's light the clouds let through to a point of the land
 // (0 none .. 1 all), as the shaders' cloud_light has it (the point traced

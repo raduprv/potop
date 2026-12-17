@@ -61,7 +61,7 @@
 #define FLOCK_MAXIMUM_THICKNESS 400.0f
 
 // The shadow map the land reads (see clouds_shadow_texture): one sky, so one
-static SDL_GPUTexture *shadow_for_shading = NULL;
+static gpu_texture_t *shadow_for_shading = NULL;
 // The eye moves when, seen from the nearest clouds, it shifts by more than
 // this (radians a frame; a dome texel is about 0.0016): then the whole dome
 // is marched each frame, coarsely. Jumps (meters): all of it, finely
@@ -362,7 +362,7 @@ static bool create(clouds_t *clouds)
 		SDL_GPUTextureUsageFlags usage = SDL_GPU_TEXTUREUSAGE_SAMPLER | SDL_GPU_TEXTUREUSAGE_COMPUTE_STORAGE_SIMULTANEOUS_READ_WRITE;
 		gpu_compute_layout_t layout;
 
-		clouds->dome_blends = SDL_GPUTextureSupportsFormat(gpu.device, DOME_FORMAT, SDL_GPU_TEXTURETYPE_2D, usage);
+		clouds->dome_blends = gpu_format_supported(DOME_FORMAT, SDL_GPU_TEXTURETYPE_2D, usage);
 		if (!clouds->dome_blends)
 		{
 			usage = SDL_GPU_TEXTUREUSAGE_SAMPLER | SDL_GPU_TEXTUREUSAGE_COMPUTE_STORAGE_WRITE;
@@ -386,8 +386,8 @@ static bool create(clouds_t *clouds)
 		info.no_depth = true;
 		info.blend = GPU_BLEND_PREMULTIPLIED;
 		clouds->composite_pipeline = gpu_make_pipeline(&info, "volumetric clouds");
-		SDL_ReleaseGPUShader(gpu.device, info.fragment_shader);
-		SDL_ReleaseGPUShader(gpu.device, info.vertex_shader);
+		gpu_release_shader(info.fragment_shader);
+		gpu_release_shader(info.vertex_shader);
 		ok = clouds->dome_pipeline != NULL && clouds->composite_pipeline != NULL && clouds->shadow_pipeline != NULL
 			&& clouds->shadow_texture != NULL;
 	}
@@ -399,7 +399,7 @@ static bool create(clouds_t *clouds)
 	return ok;
 }
 
-static void release_texture(SDL_GPUTexture **texture)
+static void release_texture(gpu_texture_t **texture)
 {
 	if (*texture != NULL)
 	{
@@ -421,7 +421,7 @@ void clouds_destroy(clouds_t *clouds)
 		gpu_readback_release(clouds->shadow_download);
 		if (clouds->shadow_pipeline != NULL)
 		{
-			SDL_ReleaseGPUComputePipeline(gpu.device, clouds->shadow_pipeline);
+			gpu_release_compute_pipeline(clouds->shadow_pipeline);
 		}
 		release_texture(&clouds->dome_texture);
 		release_texture(&clouds->flock_texture);
@@ -429,11 +429,11 @@ void clouds_destroy(clouds_t *clouds)
 		release_texture(&clouds->detail_texture);
 		if (clouds->dome_pipeline != NULL)
 		{
-			SDL_ReleaseGPUComputePipeline(gpu.device, clouds->dome_pipeline);
+			gpu_release_compute_pipeline(clouds->dome_pipeline);
 		}
 		if (clouds->composite_pipeline != NULL)
 		{
-			SDL_ReleaseGPUGraphicsPipeline(gpu.device, clouds->composite_pipeline);
+			gpu_release_pipeline(clouds->composite_pipeline);
 		}
 	}
 	SDL_free(clouds->shadow_read);
@@ -445,7 +445,7 @@ void clouds_forget(clouds_t *clouds)
 	clouds->dome_valid = false;
 }
 
-SDL_GPUTexture *clouds_shadow_texture(void)
+gpu_texture_t *clouds_shadow_texture(void)
 {
 	return shadow_for_shading;
 }
@@ -783,11 +783,11 @@ float clouds_sun_through(const clouds_t *clouds, const float cloud_parameters[4]
 	}
 }
 
-SDL_GPURenderPass *clouds_draw(clouds_t *clouds, SDL_GPUTexture *color_texture, SDL_GPUTexture *depth_texture, uint32_t width,
+gpu_render_pass_t *clouds_draw(clouds_t *clouds, gpu_texture_t *color_texture, gpu_texture_t *depth_texture, uint32_t width,
 	uint32_t height, const scene_uniforms_t *scene, const render_settings_t *settings,
 	const cloud_paint_t *paint, clouds_work_t work)
 {
-	SDL_GPURenderPass *pass;
+	gpu_render_pass_t *pass;
 	int32_t passes = 1;
 	bool shadows_due = false;
 	// (in turns: three frames' passes may be owed at each of theirs)
@@ -902,7 +902,7 @@ SDL_GPURenderPass *clouds_draw(clouds_t *clouds, SDL_GPUTexture *color_texture, 
 	if (passes > 0)
 	{
 		SDL_GPUStorageTextureReadWriteBinding dome;
-		SDL_GPUTextureSamplerBinding textures[4] =
+		gpu_sampled_texture_t textures[4] =
 		{
 			{ clouds->shape_texture, gpu.linear_repeat },
 			{ clouds->detail_texture, gpu.linear_repeat },
@@ -910,18 +910,18 @@ SDL_GPURenderPass *clouds_draw(clouds_t *clouds, SDL_GPUTexture *color_texture, 
 			{ clouds->flock_texture, gpu.linear_repeat },
 		};
 		uint32_t cells = clouds->dome_size / (uint32_t)uniforms.dome[1];
-		SDL_GPUComputePass *compute;
+		gpu_compute_pass_t *compute;
 
 		SDL_zero(dome);
 		dome.texture = clouds->dome_texture;
-		compute = SDL_BeginGPUComputePass(gpu.command_buffer, &dome, 1, NULL, 0);
+		compute = (gpu.command_buffer != NULL ? gpu_compute_begin_described(&dome, 1, NULL, 0) : NULL);
 		if (compute == NULL)
 		{
 			return NULL;
 		}
-		SDL_BindGPUComputePipeline(compute, clouds->dome_pipeline);
-		SDL_BindGPUComputeSamplers(compute, 0, textures, 4);
-		SDL_PushGPUComputeUniformData(gpu.command_buffer, 0, scene, sizeof(*scene));
+		gpu_compute_pipeline(compute, clouds->dome_pipeline);
+		gpu_compute_textures(compute, 0, textures, 4);
+		gpu_compute_push_block(0, scene, sizeof(*scene));
 		frame_profile_count(uniforms.dome[1] == 4.0f ? FRAME_CLOUD_PASSES : FRAME_CLOUD_WHOLE_DOMES, passes);
 		for (int32_t p = 0; p < passes; p++)
 		{
@@ -933,10 +933,10 @@ SDL_GPURenderPass *clouds_draw(clouds_t *clouds, SDL_GPUTexture *color_texture, 
 				uniforms.refresh[1] = (float)((clouds->pass_count >> 4) & 1023u);
 				clouds->pass_count++;
 			}
-			SDL_PushGPUComputeUniformData(gpu.command_buffer, 1, &uniforms, sizeof(uniforms));
-			SDL_DispatchGPUCompute(compute, (cells * cells + 63) / 64, 1, 1);
+			gpu_compute_push_block(1, &uniforms, sizeof(uniforms));
+			gpu_compute_dispatch(compute, (cells * cells + 63) / 64, 1, 1);
 		}
-		SDL_EndGPUComputePass(compute);
+		gpu_compute_end(compute);
 	}
 
 	// The shadows on the land, now and then (their columns of the layer,
@@ -954,26 +954,26 @@ SDL_GPURenderPass *clouds_draw(clouds_t *clouds, SDL_GPUTexture *color_texture, 
 		uniforms.planet[2] = (float)first_row;
 		uniforms.planet[3] = (float)rows;
 		SDL_GPUStorageTextureReadWriteBinding shadow;
-		SDL_GPUTextureSamplerBinding textures[4] =
+		gpu_sampled_texture_t textures[4] =
 		{
 			{ clouds->shape_texture, gpu.linear_repeat },
 			{ clouds->detail_texture, gpu.linear_repeat },
 			{ clouds->weather.field_texture, gpu.linear_repeat },
 			{ clouds->flock_texture, gpu.linear_repeat },
 		};
-		SDL_GPUComputePass *compute;
+		gpu_compute_pass_t *compute;
 
 		SDL_zero(shadow);
 		shadow.texture = clouds->shadow_texture;
-		compute = SDL_BeginGPUComputePass(gpu.command_buffer, &shadow, 1, NULL, 0);
+		compute = (gpu.command_buffer != NULL ? gpu_compute_begin_described(&shadow, 1, NULL, 0) : NULL);
 		if (compute != NULL)
 		{
-			SDL_BindGPUComputePipeline(compute, clouds->shadow_pipeline);
-			SDL_BindGPUComputeSamplers(compute, 0, textures, 4);
-			SDL_PushGPUComputeUniformData(gpu.command_buffer, 0, scene, sizeof(*scene));
-			SDL_PushGPUComputeUniformData(gpu.command_buffer, 1, &uniforms, sizeof(uniforms));
-			SDL_DispatchGPUCompute(compute, (SHADOW_MAP_SIZE * rows + 63) / 64, 1, 1);
-			SDL_EndGPUComputePass(compute);
+			gpu_compute_pipeline(compute, clouds->shadow_pipeline);
+			gpu_compute_textures(compute, 0, textures, 4);
+			gpu_compute_push_block(0, scene, sizeof(*scene));
+			gpu_compute_push_block(1, &uniforms, sizeof(uniforms));
+			gpu_compute_dispatch(compute, (SHADOW_MAP_SIZE * rows + 63) / 64, 1, 1);
+			gpu_compute_end(compute);
 			clouds->shadow_rows_made = first_row + rows;
 			// (the last rows: the map is whole again)
 			if (clouds->shadow_rows_made >= (uint32_t)SHADOW_MAP_SIZE)
@@ -993,7 +993,7 @@ SDL_GPURenderPass *clouds_draw(clouds_t *clouds, SDL_GPUTexture *color_texture, 
 	// Onto the scene
 	{
 		SDL_GPUColorTargetInfo color;
-		SDL_GPUTextureSamplerBinding textures[2] =
+		gpu_sampled_texture_t textures[2] =
 		{
 			{ clouds->dome_texture, gpu.linear_clamp },
 			{ depth_texture, gpu.nearest_clamp },
@@ -1003,7 +1003,7 @@ SDL_GPURenderPass *clouds_draw(clouds_t *clouds, SDL_GPUTexture *color_texture, 
 		color.texture = color_texture;
 		color.load_op = SDL_GPU_LOADOP_LOAD;
 		color.store_op = SDL_GPU_STOREOP_STORE;
-		pass = SDL_BeginGPURenderPass(gpu.command_buffer, &color, 1, NULL);
+		pass = (gpu.command_buffer != NULL ? gpu_pass_begin_described(&color, 1, NULL) : NULL);
 		if (pass == NULL)
 		{
 			return NULL;
@@ -1011,12 +1011,12 @@ SDL_GPURenderPass *clouds_draw(clouds_t *clouds, SDL_GPUTexture *color_texture, 
 		{
 			SDL_GPUViewport viewport = { 0.0f, 0.0f, (float)width, (float)height, 0.0f, 1.0f };
 
-			SDL_SetGPUViewport(pass, &viewport);
+			gpu_pass_viewport_of(pass, &viewport);
 		}
-		SDL_PushGPUFragmentUniformData(gpu.command_buffer, 1, &uniforms, sizeof(uniforms));
-		SDL_BindGPUGraphicsPipeline(pass, clouds->composite_pipeline);
-		SDL_BindGPUFragmentSamplers(pass, 0, textures, 2);
-		SDL_DrawGPUPrimitives(pass, 3, 1, 0, 0);
+		gpu_push_block(GPU_STAGE_FRAGMENT, 1, &uniforms, sizeof(uniforms));
+		gpu_pass_pipeline(pass, clouds->composite_pipeline);
+		gpu_pass_textures(pass, GPU_STAGE_FRAGMENT, 0, textures, 2);
+		gpu_draw(pass, 3, 1, 0, 0);
 	}
 	return pass;
 }
