@@ -172,8 +172,8 @@ bool lights_create(lights_t *lights)
 			{ 0, 0, SDL_GPU_VERTEXELEMENTFORMAT_FLOAT4, 0 },
 			{ 1, 0, SDL_GPU_VERTEXELEMENTFORMAT_FLOAT4, sizeof(float) * 4 },
 		};
-		SDL_GPUShader *vertex = gpu_load_shader("light_core.vert", 0, 0, 2);
-		SDL_GPUShader *fragment = gpu_load_shader("light_core.frag", 0, 0, 0);
+		gpu_shader_t *vertex = gpu_load_shader("light_core.vert", 0, 0, 2);
+		gpu_shader_t *fragment = gpu_load_shader("light_core.frag", 0, 0, 0);
 		gpu_pipeline_info_t info;
 
 		if (vertex != NULL && fragment != NULL)
@@ -194,11 +194,11 @@ bool lights_create(lights_t *lights)
 		}
 		if (vertex != NULL)
 		{
-			SDL_ReleaseGPUShader(gpu.device, vertex);
+			gpu_release_shader(vertex);
 		}
 		if (fragment != NULL)
 		{
-			SDL_ReleaseGPUShader(gpu.device, fragment);
+			gpu_release_shader(fragment);
 		}
 		// Without the cores the lights still light (the log says why)
 	}
@@ -244,7 +244,7 @@ void lights_destroy(lights_t *lights)
 	}
 	if (lights->core_pipeline != NULL)
 	{
-		SDL_ReleaseGPUGraphicsPipeline(gpu.device, lights->core_pipeline);
+		gpu_release_pipeline(lights->core_pipeline);
 	}
 	SDL_free(lights->lit_objects);
 	SDL_free(lights->window_objects);
@@ -256,9 +256,9 @@ void lights_destroy(lights_t *lights)
 	SDL_zerop(lights);
 }
 
-void lights_bind(SDL_GPURenderPass *pass)
+void lights_bind(gpu_render_pass_t *pass)
 {
-	SDL_GPUBuffer *buffers[LIGHTS_STORAGE_BUFFERS];
+	gpu_buffer_t *buffers[LIGHTS_STORAGE_BUFFERS];
 
 	if (pass == NULL || bound_lights == NULL || !bound_lights->created)
 	{
@@ -266,7 +266,7 @@ void lights_bind(SDL_GPURenderPass *pass)
 	}
 	buffers[0] = bound_lights->light_buffer;
 	buffers[1] = bound_lights->cluster_buffer;
-	SDL_BindGPUFragmentStorageBuffers(pass, 0, buffers, LIGHTS_STORAGE_BUFFERS);
+	gpu_pass_storage_buffers(pass, GPU_STAGE_FRAGMENT, 0, buffers, LIGHTS_STORAGE_BUFFERS);
 }
 
 void lights_fill_scene_group(gpu_group_t *scene)
@@ -1310,11 +1310,11 @@ float lights_light_at(const lights_t *lights, const float point[3])
 	return total;
 }
 
-void lights_draw_cores(lights_t *lights, SDL_GPURenderPass *pass, const camera_t *camera)
+void lights_draw_cores(lights_t *lights, gpu_render_pass_t *pass, const camera_t *camera)
 {
 	const float *view = camera->view.m;
 	core_uniforms_t uniforms;
-	SDL_GPUBufferBinding binding = { lights->core_buffer, 0 };
+	gpu_buffer_binding_t binding = { lights->core_buffer, 0 };
 
 	if (pass == NULL || !lights->created || lights->core_pipeline == NULL || lights->core_count == 0)
 	{
@@ -1327,8 +1327,8 @@ void lights_draw_cores(lights_t *lights, SDL_GPURenderPass *pass, const camera_t
 	uniforms.camera_up[0] = view[1];
 	uniforms.camera_up[1] = view[5];
 	uniforms.camera_up[2] = view[9];
-	SDL_BindGPUGraphicsPipeline(pass, lights->core_pipeline);
-	SDL_PushGPUVertexUniformData(gpu.command_buffer, 1, &uniforms, sizeof(uniforms));
-	SDL_BindGPUVertexBuffers(pass, 0, &binding, 1);
-	SDL_DrawGPUPrimitives(pass, 4, (uint32_t)lights->core_count, 0, 0);
+	gpu_pass_pipeline(pass, lights->core_pipeline);
+	gpu_push_block(GPU_STAGE_VERTEX, 1, &uniforms, sizeof(uniforms));
+	gpu_pass_vertex_bindings(pass, 0, &binding, 1);
+	gpu_draw(pass, 4, (uint32_t)lights->core_count, 0, 0);
 }

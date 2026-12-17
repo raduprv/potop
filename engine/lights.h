@@ -89,10 +89,10 @@ typedef struct
 typedef struct
 {
 	bool created;
-	SDL_GPUBuffer *light_buffer;       // header, then the lights (position and radius, color)
-	SDL_GPUBuffer *cluster_buffer;     // each cluster's first index and count, then the indices
-	SDL_GPUBuffer *core_buffer;        // the cores to draw: position and size, color
-	SDL_GPUGraphicsPipeline *core_pipeline;
+	gpu_buffer_t *light_buffer;       // header, then the lights (position and radius, color)
+	gpu_buffer_t *cluster_buffer;     // each cluster's first index and count, then the indices
+	gpu_buffer_t *core_buffer;        // the cores to draw: position and size, color
+	gpu_pipeline_t *core_pipeline;
 	int count;                         // lights this frame
 	int core_count;                    // cores this frame
 	int dropped;                       // gathered but past LIGHTS_MAX or out of index room
@@ -181,12 +181,12 @@ float lights_light_at(const lights_t *lights, const float point[3]);
 
 // Binds the two buffers for the fragment shader of a lit pipeline (after
 // the pipeline is bound): terrain, objects, actors, water
-void lights_bind(SDL_GPURenderPass *pass);
+void lights_bind(gpu_render_pass_t *pass);
 // The same two into the scene's group (scene_group.h; none where no lights
 // are in use: the group then refuses to be bound)
 void lights_fill_scene_group(gpu_group_t *scene);
 
 // Draws the cores (in the scene's pass, after what they glow in front of)
-void lights_draw_cores(lights_t *lights, SDL_GPURenderPass *pass, const camera_t *camera);
+void lights_draw_cores(lights_t *lights, gpu_render_pass_t *pass, const camera_t *camera);
 
 #endif
