@@ -174,6 +174,9 @@ bool sky_fill_start(sky_fill_t *fill, const sky_occlusion_t *occlusion, const te
 	gpu_vram_name(fill->results, "sky fill: what comes of the texels");
 	gpu_upload_buffer(fill->directions, 0, directions, (uint32_t)sizeof(directions));
 	fill->start_counter = SDL_GetPerformanceCounter();
+	fill->card_milliseconds = 0.0;
+	fill->told_in_frames = 0;
+	fill->told_texel_meters = texel_meters;
 	fill->working = true;
 	SDL_Log("Sky fill: %d x %d texels of the ground (%.2f m each, %.0f x %.0f m), %d a frame, %d rays each of %.0f m through the objects; "
 		"gpu_times' sky: fill is what %d texels cost",
@@ -282,10 +285,32 @@ static void put_results(sky_fill_t *fill, sky_occlusion_t *occlusion, const floa
 		sum / (double)SDL_max(texels, (size_t)1), risen, shut);
 	SDL_free(ground);
 	SDL_free(hue);
+	// (the card's clock tells of a frame some frames after it: its cost
+	// is told once those have come)
+	fill->told_texels = fill->point_count;
+	fill->told_frames = fill->frames;
+	fill->told_in_frames = 2 * GPU_TIMER_LATENCY + 2;
 }
 
-void sky_fill_between_frames(sky_fill_t *fill, sky_occlusion_t *occlusion)
+void sky_fill_between_frames(sky_fill_t *fill, sky_occlusion_t *occlusion, double card_sum)
 {
+	// What the card's clock added for it since last frame (the sum falls
+	// back to nothing when the console's gpu_times is asked)
+	if (fill->working || fill->told_in_frames > 0)
+	{
+		fill->card_milliseconds += card_sum >= fill->timer_seen ? card_sum - fill->timer_seen : card_sum;
+	}
+	fill->timer_seen = card_sum;
+	if (fill->told_in_frames > 0 && --fill->told_in_frames == 0 && fill->told_texels > 0)
+	{
+		double texel_microseconds = fill->card_milliseconds * 1000.0 / (double)fill->told_texels;
+		double texels_a_meter = 1.0 / (double)(fill->told_texel_meters * fill->told_texel_meters);
+
+		SDL_Log("Sky fill: the card's %.3f ms for the %d texels, %.3f ms a frame of the %d: %.3f microseconds a texel, %.2f a square meter "
+			"at these %.2f m texels (%.2f at 0.25 m)",
+			fill->card_milliseconds, fill->told_texels, fill->card_milliseconds / (double)SDL_max(fill->told_frames, 1), fill->told_frames,
+			texel_microseconds, texel_microseconds * texels_a_meter, (double)fill->told_texel_meters, texel_microseconds * 16.0);
+	}
 	if (!fill->working || gpu.device == NULL || fill->next_point < fill->point_count)
 	{
 		return;

@@ -45,6 +45,16 @@ typedef struct
 	float least_light;                 // the least a texel is let have (the console's sky_fill least)
 	int frames;                        // frames it took part in
 	uint64_t start_counter;
+	// What the card's clock said of it (gpu_timer.h's sky: fill, which
+	// comes some frames late): the sum as last seen, what was added
+	// since it started, and for how many frames after the end it is
+	// still listened for before the cost is told (0: not waiting)
+	double timer_seen;
+	double card_milliseconds;
+	int told_in_frames;
+	int told_texels;
+	int told_frames;
+	float told_texel_meters;
 } sky_fill_t;
 
 // The square of half_side_meters round (x, z) asked for: points_a_frame
@@ -59,8 +69,10 @@ bool sky_fill_start(sky_fill_t *fill, const sky_occlusion_t *occlusion, const te
 void sky_fill_step(sky_fill_t *fill, const sky_occlusion_t *occlusion, const terrain_t *terrain, const render_settings_t *settings,
 	gpu_texture_t *height_texture, gpu_buffer_t *parts);
 // Between frames: once every texel was asked, what came of them fetched
-// and put into the sky's occlusion
-void sky_fill_between_frames(sky_fill_t *fill, sky_occlusion_t *occlusion);
+// and put into the sky's occlusion; and, a few frames later, what it cost
+// the card told in the log (card_sum: the card's clock's sum for sky: fill
+// as it stands, gpu_timer_t's milliseconds_sum)
+void sky_fill_between_frames(sky_fill_t *fill, sky_occlusion_t *occlusion, double card_sum);
 // Given up (a new map), and the last of it freed
 void sky_fill_stop(sky_fill_t *fill);
 void sky_fill_destroy(sky_fill_t *fill);
