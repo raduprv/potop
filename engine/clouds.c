@@ -472,6 +472,8 @@ static void choose_refresh(clouds_t *clouds, const float eye[3], float base_heig
 	float elapsed = clouds->refresh_ticks != 0 ? SDL_min((float)(now - clouds->refresh_ticks) * 1e-9f, 0.25f) : 0.0f;
 	float refresh_seconds = SDL_max(settings->cloud_refresh_seconds, 0.01f);
 	float memory_seconds = SDL_max(settings->cloud_memory_seconds, 0.01f);
+	// (whole sixteenths, the console's: a quarter as many passes, each four times the work)
+	float passes_a_refresh = clouds->whole_sixteenths ? DOME_PASSES_A_REFRESH * 0.25f : DOME_PASSES_A_REFRESH;
 
 	float dx = eye[0] - clouds->dome_eye[0];
 	float dy = eye[1] - clouds->dome_eye[1];
@@ -497,7 +499,7 @@ static void choose_refresh(clouds_t *clouds, const float eye[3], float base_heig
 	// moving's test stays a frame's way)
 	if (!work_turn && clouds->dome_valid && moved <= DOME_JUMP_METERS)
 	{
-		clouds->passes_due = SDL_min(clouds->passes_due + elapsed * DOME_PASSES_A_REFRESH / refresh_seconds, (float)most_passes);
+		clouds->passes_due = SDL_min(clouds->passes_due + elapsed * passes_a_refresh / refresh_seconds, (float)most_passes);
 		*passes_out = 0;
 		dome_out[1] = 4.0f;
 		dome_out[3] = 0.0f;
@@ -525,7 +527,7 @@ static void choose_refresh(clouds_t *clouds, const float eye[3], float base_heig
 	{
 		// Each texel is marched once a refresh: what it held fades over the
 		// memory's time
-		clouds->passes_due = SDL_min(clouds->passes_due + elapsed * DOME_PASSES_A_REFRESH / refresh_seconds, (float)most_passes);
+		clouds->passes_due = SDL_min(clouds->passes_due + elapsed * passes_a_refresh / refresh_seconds, (float)most_passes);
 		*passes_out = (int32_t)clouds->passes_due;
 		clouds->passes_due -= (float)*passes_out;
 		dome_out[1] = 4.0f;
@@ -799,7 +801,7 @@ gpu_render_pass_t *clouds_draw(clouds_t *clouds, gpu_texture_t *color_texture, g
 	// (in turns: three frames' passes may be owed at each of theirs)
 	bool work_turn = work != CLOUDS_WORK_NOT_NOW;
 	bool in_parts = work != CLOUDS_WORK_EVERY_FRAME;
-	int most_passes = in_parts ? 3 * DOME_MAXIMUM_PASSES : DOME_MAXIMUM_PASSES;
+	int most_passes = (in_parts ? 3 * DOME_MAXIMUM_PASSES : DOME_MAXIMUM_PASSES) / (clouds->whole_sixteenths ? 4 : 1);
 	struct
 	{
 		float base_height;
@@ -932,7 +934,15 @@ gpu_render_pass_t *clouds_draw(clouds_t *clouds, gpu_texture_t *color_texture, g
 		frame_profile_count(uniforms.dome[1] == 4.0f ? FRAME_CLOUD_PASSES : FRAME_CLOUD_WHOLE_DOMES, passes);
 		for (int32_t p = 0; p < passes; p++)
 		{
-			if (uniforms.dome[1] == 4.0f)
+			if (uniforms.dome[1] == 4.0f && clouds->whole_sixteenths)
+			{
+				// (a whole sixteenth a pass, as it was: the console's cloud_pieces 16)
+				uniforms.dome[2] = (float)(clouds->pass_count & 15u);
+				uniforms.refresh[1] = (float)((clouds->pass_count >> 4) & 1023u);
+				uniforms.refresh[3] = 0.0f;
+				clouds->pass_count++;
+			}
+			else if (uniforms.dome[1] == 4.0f)
 			{
 				// Still: the next of the sixteen texels of each block, and its
 				// jitter (a new one each time round the sixteen)

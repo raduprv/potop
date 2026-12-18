@@ -1901,6 +1901,18 @@ void console_run_command(console_t *console, potop_t *potop, const char *line, c
 		potop->world.objects.far_shadow_tell = true;
 		SDL_Log("The far shadow map's draws: told when it is next begun (render.far_shadow_draw_seconds above 0)");
 	}
+	else if (SDL_strcmp(command, "cloud_pieces") == 0)
+	{
+		// The still dome's work a pass: a sixteenth of it (16, as it was)
+		// or a quarter of that (64), to time the two under the same sky
+		if (has_first)
+		{
+			potop->world.clouds.whole_sixteenths = SDL_atoi(first) == 16;
+			potop->world.clouds.pass_count = 0;
+		}
+		SDL_Log("cloud_pieces: the still dome is marched in %d pieces a refresh (cloud_pieces 16 | 64; gpu_times tells what a frame of theirs costs)",
+			potop->world.clouds.whole_sixteenths ? 16 : 64);
+	}
 	else if (SDL_strcmp(command, "stutters") == 0)
 	{
 		// The shortest frame told as a stutter (stutters 15; stutters 0:
