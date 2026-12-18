@@ -496,8 +496,8 @@ typedef struct
 	uint8_t *model_in_pool;
 	int model_in_pool_capacity;
 	// For the rays (ray_scene.c; a trial): a bottom structure a model whose
-	// geometry is in the shared buffers, at its coarsest level of detail,
-	// a part a material (the cut out ones not solid), made a few a call
+	// geometry is in the shared buffers (a plant at its coarsest level of
+	// detail, the others at their finest), a part a material (the cut out ones not solid), made a few a call
 	// (ray_bottom_tried: asked for once, made or not); the instances near
 	// the eye as objects_ray_instances last gathered them; how many
 	// structures there are and of how many triangles (each model's own

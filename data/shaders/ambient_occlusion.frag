@@ -245,7 +245,11 @@ void main()
 		// own coarseness there)
 		vec3 origin = eye_position + point + normal * (0.02 + 0.004 * distance_eye);
 		float near_radius = occlusion_parameters.x;
-		float reach = max(occlusion_quick.z, near_radius);
+		// (no farther than what it meets can hide anything: the radius
+		// alone, where the sky's share is none. A ray goes on through a
+		// leaf's holes, asked of every card on its way: its length is
+		// not free)
+		float reach = occlusion_quick.w > 0.0 ? max(occlusion_quick.z, near_radius) : near_radius;
 		float hidden = 0.0;
 		rayQueryEXT query;
 

@@ -9253,9 +9253,11 @@ typedef struct
 	uint32_t spare;
 } ray_part_record_t;
 
-// The level of detail the rays see a model at, where it has levels (the
-// coarsest; the finest of a model without): a soft shade does not tell a
-// crown's every twig, and a ray is asked of every leaf's card it meets
+// The level of detail the rays see a plant at, where it has levels (the
+// coarsest): a soft shade does not tell a crown's every twig, and a ray is
+// asked of every leaf's card it meets. Everything else at its finest: a
+// solid thing's triangles cost a ray nothing, and a coarser wall or roof
+// is not where the one drawn is (a pixel under it would be hidden by it)
 #define RAY_DETAIL_LEVEL 3
 
 // A model's bottom structure for the rays, made now if it was never asked
@@ -9335,7 +9337,7 @@ static gpu_ray_structure_t *model_ray_bottom(objects_t *objects, int m, int *mak
 	// levels whole): the nearest level to it that draws anything at all.
 	// What is cut out by its picture's alpha is not solid: the rays'
 	// shader looks at the picture where a ray meets it
-	for (int level = model->lods ? RAY_DETAIL_LEVEL : 0; level >= 0 && part_count == 0; level--)
+	for (int level = model->plant && model->lods ? RAY_DETAIL_LEVEL : 0; level >= 0 && part_count == 0; level--)
 	{
 		triangles = 0;
 		for (int i = 0; i < model->material_count && i < OBJECTS_RAY_PARTS_A_MODEL; i++)
