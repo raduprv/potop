@@ -230,6 +230,10 @@ void frame_profile_finish(void);
 // Stutters shorter than this are not told (0: all of them, as the frame's
 // usual length has it). The console's stutters; returns what it was
 double frame_profile_set_stutter_floor(double milliseconds);
+// Whether stutters are told in the log (1: told, 0: not, a negative number:
+// left as it is); returns how it is now. Not told until asked (the
+// console's stutters on)
+bool frame_profile_tell_stutters(int told);
 
 // The frames recorded for some seconds, each with where its time went and
 // what was counted in it; then every frame over_milliseconds longer than

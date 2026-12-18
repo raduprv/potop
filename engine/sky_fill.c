@@ -65,16 +65,11 @@ static void release_work(sky_fill_t *fill)
 		fill->directions = NULL;
 	}
 	fill->working = false;
-	if (fill->map_working)
-	{
-		fill->map_working = false;
-		fill->map_let_go = true;
-	}
 }
 
 void sky_fill_stop(sky_fill_t *fill)
 {
-	if ((fill->working || fill->map_working) && gpu.device != NULL)
+	if (fill->working && gpu.device != NULL)
 	{
 		// (what was recorded and not sent yet may still use the buffers)
 		gpu_submit_work(NULL);
@@ -108,7 +103,7 @@ bool sky_fill_start(sky_fill_t *fill, const sky_occlusion_t *occlusion, const te
 	int last_x;
 	int last_y;
 
-	if (fill->working || fill->map_working || !occlusion->ready || occlusion->ground_size <= 0 || occlusion->map_size <= 0 || sky_occlusion_refresh_busy(occlusion)
+	if (fill->working || !occlusion->ready || occlusion->ground_size <= 0 || occlusion->map_size <= 0 || sky_occlusion_refresh_busy(occlusion)
 		|| !load_pipeline(fill))
 	{
 		return false;
@@ -174,7 +169,9 @@ bool sky_fill_start(sky_fill_t *fill, const sky_occlusion_t *occlusion, const te
 // points a frame where none is told
 #define MAP_SQUARE_POINTS 256
 #define MAP_OBJECT_METERS 150.0f
-#define MAP_POINTS_A_FRAME 16384
+// (how often the rays' scene is made again for one square before it is
+// given up: each time a few more models' structures)
+#define MAP_SCENE_TRIES 400
 
 // Where the map's square now in turn lies: its points on the ground, its
 // texels of the layers, how many points in all
@@ -194,82 +191,6 @@ static void map_square_place(sky_fill_t *fill, const sky_occlusion_t *occlusion)
 	fill->map_layers[3] = SDL_min((fill->map_ground[3] + points_a_layer_texel - 1) / points_a_layer_texel, occlusion->layer_size - fill->map_layers[1]);
 	fill->point_count = fill->map_ground[2] * fill->map_ground[3] + fill->map_layers[2] * fill->map_layers[3] * SKY_OCCLUSION_LAYERS;
 	fill->next_point = 0;
-	fill->map_phase = 0;
-}
-
-bool sky_fill_map_start(sky_fill_t *fill, sky_occlusion_t *occlusion, const terrain_t *terrain, const render_settings_t *settings,
-	int points_a_frame)
-{
-	float directions[SKY_OCCLUSION_MOST_DIRECTIONS][4];
-	gpu_compute_layout_t layout;
-	float highest = -1e30f;
-	int most_points = MAP_SQUARE_POINTS * MAP_SQUARE_POINTS * 2;
-
-	if (fill->working || fill->map_working || !occlusion->ready || occlusion->ground_size <= 0 || occlusion->map_size <= 0
-		|| occlusion->layer_size <= 0 || occlusion->ground_size % occlusion->map_size != 0 || sky_occlusion_refresh_busy(occlusion)
-		|| !gpu_rays_available())
-	{
-		return false;
-	}
-	if (fill->map_pipeline == NULL)
-	{
-		SDL_zero(layout);
-		layout.samplers = 1;
-		layout.readonly_storage_buffers = 2;
-		layout.readwrite_storage_buffers = 1;
-		layout.uniform_buffers = 1;
-		layout.threads_x = 64;
-		fill->map_pipeline = gpu_load_compute("sky_bake.comp", &layout);
-		if (fill->map_pipeline == NULL)
-		{
-			SDL_LogError(SDL_LOG_CATEGORY_RENDER, "Sky fill: no sky_bake.comp (shaders not built?)");
-			return false;
-		}
-	}
-	for (int row = 0; row < terrain->size; row++)
-	{
-		for (int column = 0; column < terrain->size; column++)
-		{
-			highest = SDL_max(highest, terrain_height_meters_clamped(terrain, column, row));
-		}
-	}
-	fill->highest = highest;
-	SDL_zeroa(directions);
-	fill->direction_count = sky_occlusion_make_directions(directions, settings->sky_occlusion_directions, settings->sky_occlusion_lowest_degrees);
-	fill->directions = gpu_create_buffer(SDL_GPU_BUFFERUSAGE_COMPUTE_STORAGE_READ, (uint32_t)sizeof(directions));
-	fill->results = gpu_create_buffer(SDL_GPU_BUFFERUSAGE_COMPUTE_STORAGE_WRITE, (uint32_t)((size_t)most_points * sizeof(float) * 4));
-	if (fill->directions == NULL || fill->results == NULL)
-	{
-		release_work(fill);
-		return false;
-	}
-	gpu_vram_name(fill->directions, "sky fill: the sky's directions");
-	gpu_vram_name(fill->results, "sky fill: what comes of the points");
-	gpu_upload_buffer(fill->directions, 0, directions, (uint32_t)sizeof(directions));
-	fill->points_a_frame = points_a_frame > 0 ? SDL_clamp(points_a_frame, 64, most_points) : MAP_POINTS_A_FRAME;
-	fill->ray_meters = SKY_FILL_RAY_METERS;
-	if (fill->least_light <= 0.0f)
-	{
-		fill->least_light = SKY_FILL_LEAST_LIGHT;
-	}
-	fill->map_side = (occlusion->map_size + MAP_SQUARE_POINTS - 1) / MAP_SQUARE_POINTS;
-	fill->map_square = 0;
-	fill->map_points = 0.0;
-	fill->frames = 0;
-	fill->card_milliseconds = 0.0;
-	fill->told_in_frames = 0;
-	fill->map_start = SDL_GetPerformanceCounter();
-	fill->map_finished = false;
-	fill->map_let_go = false;
-	map_square_place(fill, occlusion);
-	// (the cells' sums once at the end, not after each square)
-	occlusion->sums_held = true;
-	fill->map_waited = 0;
-	fill->map_working = true;
-	SDL_Log("Sky fill: the whole map, %d squares of %d m: a point each meter on the ground and the layers in the air, %d rays each, "
-		"%d points a frame; the rays' scene is made round each square in its turn",
-		fill->map_side * fill->map_side, (int)((float)MAP_SQUARE_POINTS * terrain->cell_size_meters), fill->direction_count, fill->points_a_frame);
-	return true;
 }
 
 // The block's words every use here has the same
@@ -330,68 +251,6 @@ void sky_fill_step(sky_fill_t *fill, const sky_occlusion_t *occlusion, const ter
 	sky_fill_uniforms_t uniforms;
 	int count;
 
-	// (the whole map done or given up: the rays' scene is the eye's again)
-	if (fill->map_let_go)
-	{
-		fill->map_let_go = false;
-		scene->anchored = false;
-		scene->made = false;
-	}
-	if (fill->map_working)
-	{
-		float cell = terrain->cell_size_meters;
-		float middle_x = ((float)fill->map_ground[0] + 0.5f * (float)fill->map_ground[2]) * cell;
-		float middle_z = ((float)fill->map_ground[1] + 0.5f * (float)fill->map_ground[3]) * cell;
-		float reach = 0.5f * cell * SDL_sqrtf((float)(fill->map_ground[2] * fill->map_ground[2] + fill->map_ground[3] * fill->map_ground[3]))
-			+ MAP_OBJECT_METERS;
-
-		// The rays' scene round this square: asked for, and waited for
-		// until it is made there with every model's structure
-		scene->anchored = true;
-		scene->anchor[0] = middle_x;
-		scene->anchor[1] = middle_z;
-		scene->anchor_reach = reach;
-		if (fill->map_phase == 0 && scene->made && !scene->more_to_make && scene->made_round[0] == middle_x && scene->made_round[1] == middle_z
-			&& scene->made_reach == reach)
-		{
-			fill->map_phase = 1;
-			fill->map_waited = 0;
-		}
-		// (a scene that never comes: given up, not waited for for ever)
-		if (fill->map_phase == 0 && ++fill->map_waited > 3000)
-		{
-			SDL_LogError(SDL_LOG_CATEGORY_RENDER, "Sky fill: the rays' scene was not made round square %d of the map: given up there",
-				fill->map_square);
-			release_work(fill);
-			return;
-		}
-		if (fill->map_phase != 1 || fill->next_point >= fill->point_count || height_texture == NULL || parts == NULL)
-		{
-			return;
-		}
-		count = SDL_min(fill->points_a_frame, fill->point_count - fill->next_point);
-		common_uniforms(fill, terrain, settings, &uniforms);
-		uniforms.first_point = fill->next_point;
-		uniforms.point_count = count;
-		uniforms.rect_x = fill->map_ground[0];
-		uniforms.rect_y = fill->map_ground[1];
-		uniforms.rect_width = fill->map_ground[2];
-		uniforms.ground_size = fill->map_ground[2] * fill->map_ground[3];
-		uniforms.window[0] = (float)occlusion->map_size * cell / (float)occlusion->layer_size;
-		uniforms.window[1] = (float)fill->map_layers[0];
-		uniforms.window[2] = (float)fill->map_layers[1];
-		uniforms.window[3] = (float)fill->map_layers[2];
-		if (run_points(fill, fill->map_pipeline, &uniforms, height_texture, parts))
-		{
-			fill->next_point += count;
-			fill->frames++;
-			if (fill->next_point >= fill->point_count)
-			{
-				fill->map_phase = 2;
-			}
-		}
-		return;
-	}
 	if (!fill->working || fill->next_point >= fill->point_count || height_texture == NULL || parts == NULL || fill->pipeline == NULL
 		|| !scene->made)
 	{
@@ -414,7 +273,7 @@ void sky_fill_step(sky_fill_t *fill, const sky_occlusion_t *occlusion, const ter
 
 // What came of a square of the whole map put into the sky's occlusion: a
 // point on the ground into the texels round it, the layers' texels as
-// they are; then the next square, or the end
+// they are
 static void put_map_square(sky_fill_t *fill, sky_occlusion_t *occlusion, const float *results)
 {
 	int per_point = occlusion->ground_size / occlusion->map_size;
@@ -455,29 +314,184 @@ static void put_map_square(sky_fill_t *fill, sky_occlusion_t *occlusion, const f
 	SDL_free(ground);
 	SDL_free(hue);
 	SDL_free(layers);
-	fill->map_points += (double)fill->point_count;
-	fill->map_square++;
-	if (fill->map_square % 16 == 0 && fill->map_square < fill->map_side * fill->map_side)
+}
+
+bool sky_fill_map_now(sky_fill_t *fill, sky_occlusion_t *occlusion, const terrain_t *terrain, const render_settings_t *settings,
+	gpu_texture_t *height_texture, objects_t *objects, ray_scene_t *scene)
+{
+	float directions[SKY_OCCLUSION_MOST_DIRECTIONS][4];
+	gpu_compute_layout_t layout;
+	sky_fill_uniforms_t uniforms;
+	float highest = -1e30f;
+	float cell = terrain->cell_size_meters;
+	int most_points = MAP_SQUARE_POINTS * MAP_SQUARE_POINTS * 2;
+	uint64_t start = SDL_GetPerformanceCounter();
+	double frequency = (double)SDL_GetPerformanceFrequency();
+	double points = 0.0;
+	bool ok = true;
+	vec3_t nowhere = vec3_make(0.0f, 0.0f, 0.0f);
+
+	fill->map_asked = false;
+	if (fill->working || !occlusion->ready || occlusion->ground_size <= 0 || occlusion->map_size <= 0 || occlusion->layer_size <= 0
+		|| occlusion->ground_size % occlusion->map_size != 0 || sky_occlusion_refresh_busy(occlusion) || !gpu_rays_available()
+		|| height_texture == NULL || gpu.device == NULL)
 	{
-		SDL_Log("Sky fill: %d of the map's %d squares done, %.0f s", fill->map_square, fill->map_side * fill->map_side,
-			(double)(SDL_GetPerformanceCounter() - fill->map_start) / (double)SDL_GetPerformanceFrequency());
+		SDL_Log("Sky fill: the whole map cannot be made (no rays on this card, no sky occlusion worked out yet, or one being worked out)");
+		return false;
 	}
-	if (fill->map_square < fill->map_side * fill->map_side)
+	if (fill->map_pipeline == NULL)
 	{
+		SDL_zero(layout);
+		layout.samplers = 1;
+		layout.readonly_storage_buffers = 2;
+		layout.readwrite_storage_buffers = 1;
+		layout.uniform_buffers = 1;
+		layout.threads_x = 64;
+		fill->map_pipeline = gpu_load_compute("sky_bake.comp", &layout);
+		if (fill->map_pipeline == NULL)
+		{
+			SDL_LogError(SDL_LOG_CATEGORY_RENDER, "Sky fill: no sky_bake.comp (shaders not built?)");
+			return false;
+		}
+	}
+	for (int row = 0; row < terrain->size; row++)
+	{
+		for (int column = 0; column < terrain->size; column++)
+		{
+			highest = SDL_max(highest, terrain_height_meters_clamped(terrain, column, row));
+		}
+	}
+	fill->highest = highest;
+	SDL_zeroa(directions);
+	fill->direction_count = sky_occlusion_make_directions(directions, settings->sky_occlusion_directions, settings->sky_occlusion_lowest_degrees);
+	fill->directions = gpu_create_buffer(SDL_GPU_BUFFERUSAGE_COMPUTE_STORAGE_READ, (uint32_t)sizeof(directions));
+	fill->results = gpu_create_buffer(SDL_GPU_BUFFERUSAGE_COMPUTE_STORAGE_WRITE, (uint32_t)((size_t)most_points * sizeof(float) * 4));
+	if (fill->directions == NULL || fill->results == NULL)
+	{
+		release_work(fill);
+		return false;
+	}
+	gpu_vram_name(fill->directions, "sky fill: the sky's directions");
+	gpu_vram_name(fill->results, "sky fill: what comes of the points");
+	gpu_upload_buffer(fill->directions, 0, directions, (uint32_t)sizeof(directions));
+	fill->ray_meters = SKY_FILL_RAY_METERS;
+	if (fill->least_light <= 0.0f)
+	{
+		fill->least_light = SKY_FILL_LEAST_LIGHT;
+	}
+	fill->map_side = (occlusion->map_size + MAP_SQUARE_POINTS - 1) / MAP_SQUARE_POINTS;
+	SDL_Log("Sky fill: the whole map, %d squares of %d m: a point each meter on the ground and the layers in the air, %d rays each; "
+		"nothing is drawn until it is done",
+		fill->map_side * fill->map_side, (int)((float)MAP_SQUARE_POINTS * cell), fill->direction_count);
+	// (the cells' sums once at the end, not after each square)
+	occlusion->sums_held = true;
+	scene->on = true;
+	for (fill->map_square = 0; ok && fill->map_square < fill->map_side * fill->map_side; fill->map_square++)
+	{
+		gpu_readback_t *readback;
+		gpu_fence_t *fence = NULL;
+		const void *mapped;
+		float middle_x;
+		float middle_z;
+		float reach;
+		int tries = 0;
+
 		map_square_place(fill, occlusion);
-		return;
+		middle_x = ((float)fill->map_ground[0] + 0.5f * (float)fill->map_ground[2]) * cell;
+		middle_z = ((float)fill->map_ground[1] + 0.5f * (float)fill->map_ground[3]) * cell;
+		reach = 0.5f * cell * SDL_sqrtf((float)(fill->map_ground[2] * fill->map_ground[2] + fill->map_ground[3] * fill->map_ground[3]))
+			+ MAP_OBJECT_METERS;
+		// The rays' scene round this square, with every model's structure
+		scene->anchored = true;
+		scene->anchor[0] = middle_x;
+		scene->anchor[1] = middle_z;
+		scene->anchor_reach = reach;
+		do
+		{
+			ray_scene_update(scene, objects, terrain, nowhere);
+			tries++;
+			// (more models' structures to make: what was made so far sent
+			// on its way, not all kept for one go)
+			if (scene->more_to_make)
+			{
+				gpu_submit_work(NULL);
+			}
+		}
+		while (scene->on && (!scene->made || scene->more_to_make || scene->made_round[0] != middle_x || scene->made_round[1] != middle_z)
+			&& tries < MAP_SCENE_TRIES);
+		if (!scene->on || !scene->made || scene->more_to_make || scene->made_round[0] != middle_x || scene->made_round[1] != middle_z
+			|| objects->ray_part_buffer == NULL)
+		{
+			SDL_LogError(SDL_LOG_CATEGORY_RENDER, "Sky fill: the rays' scene could not be made round square %d of the map: given up there",
+				fill->map_square);
+			ok = false;
+			break;
+		}
+		// Its points, all at once; what comes of them fetched and put in
+		common_uniforms(fill, terrain, settings, &uniforms);
+		uniforms.first_point = 0;
+		uniforms.point_count = fill->point_count;
+		uniforms.rect_x = fill->map_ground[0];
+		uniforms.rect_y = fill->map_ground[1];
+		uniforms.rect_width = fill->map_ground[2];
+		uniforms.ground_size = fill->map_ground[2] * fill->map_ground[3];
+		uniforms.window[0] = (float)occlusion->map_size * cell / (float)occlusion->layer_size;
+		uniforms.window[1] = (float)fill->map_layers[0];
+		uniforms.window[2] = (float)fill->map_layers[1];
+		uniforms.window[3] = (float)fill->map_layers[2];
+		readback = gpu_readback_create((uint32_t)((size_t)fill->point_count * sizeof(float) * 4));
+		ok = readback != NULL && run_points(fill, fill->map_pipeline, &uniforms, height_texture, objects->ray_part_buffer)
+			&& gpu_readback_buffer(readback, 0, fill->results, 0, (uint32_t)((size_t)fill->point_count * sizeof(float) * 4));
+		gpu_submit_work(&fence);
+		if (fence != NULL)
+		{
+			gpu_fence_wait(fence);
+			gpu_fence_release(fence);
+		}
+		else
+		{
+			ok = false;
+		}
+		mapped = ok ? gpu_readback_map(readback) : NULL;
+		if (mapped != NULL)
+		{
+			put_map_square(fill, occlusion, mapped);
+			gpu_readback_unmap(readback);
+			points += (double)fill->point_count;
+		}
+		else
+		{
+			SDL_LogError(SDL_LOG_CATEGORY_RENDER, "Sky fill: what came of square %d of the map could not be had: given up there", fill->map_square);
+			ok = false;
+		}
+		if (readback != NULL)
+		{
+			gpu_readback_release(readback);
+		}
+		// (what was put in goes up to the card before the next square's)
+		gpu_flush_uploads();
+		gpu_submit_work(NULL);
+		if ((fill->map_square + 1) % 32 == 0)
+		{
+			SDL_Log("Sky fill: %d of the map's %d squares done, %.1f s", fill->map_square + 1, fill->map_side * fill->map_side,
+				(double)(SDL_GetPerformanceCounter() - start) / frequency);
+		}
 	}
-	// The end: the cells' sums, the scene back to the eye, the cost told
+	// The end: the cells' sums, the rays' scene the eye's again
 	occlusion->sums_held = false;
 	sky_occlusion_sum_cells(occlusion);
-	SDL_Log("Sky fill: the whole map done: %.0f points in %.1f s by the clock, %d frames of them; save the map to keep it",
-		fill->map_points, (double)(SDL_GetPerformanceCounter() - fill->map_start) / (double)SDL_GetPerformanceFrequency(), fill->frames);
-	fill->told_texels = (int)SDL_min(fill->map_points, 2.0e9);
-	fill->told_frames = fill->frames;
-	fill->told_texel_meters = 1.0f;
-	fill->told_in_frames = 2 * GPU_TIMER_LATENCY + 2;
-	fill->map_finished = true;
+	scene->anchored = false;
+	scene->made = false;
 	release_work(fill);
+	fill->map_finished = true;
+	{
+		double seconds = (double)(SDL_GetPerformanceCounter() - start) / frequency;
+
+		SDL_Log("Sky fill: the whole map %s: %.0f points in %.1f s by the clock (%.3f microseconds a point, the squares' scenes and the "
+			"putting in with it); save the map to keep it",
+			ok ? "done" : "given up half way", points, seconds, points > 0.0 ? seconds * 1.0e6 / points : 0.0);
+	}
+	return ok;
 }
 
 // What came of the texels put into the sky's occlusion: how much comes
@@ -528,15 +542,9 @@ static void put_results(sky_fill_t *fill, sky_occlusion_t *occlusion, const floa
 
 void sky_fill_between_frames(sky_fill_t *fill, sky_occlusion_t *occlusion, double card_sum)
 {
-	// (the whole map given up half way: the cells' sums of what there is)
-	if (!fill->map_working && occlusion->sums_held)
-	{
-		occlusion->sums_held = false;
-		sky_occlusion_sum_cells(occlusion);
-	}
 	// What the card's clock added for it since last frame (the sum falls
 	// back to nothing when the console's gpu_times is asked)
-	if (fill->working || fill->map_working || fill->told_in_frames > 0)
+	if (fill->working || fill->told_in_frames > 0)
 	{
 		fill->card_milliseconds += card_sum >= fill->timer_seen ? card_sum - fill->timer_seen : card_sum;
 	}
@@ -551,7 +559,7 @@ void sky_fill_between_frames(sky_fill_t *fill, sky_occlusion_t *occlusion, doubl
 			fill->card_milliseconds, fill->told_texels, fill->card_milliseconds / (double)SDL_max(fill->told_frames, 1), fill->told_frames,
 			texel_microseconds, texel_microseconds * texels_a_meter, (double)fill->told_texel_meters, texel_microseconds * 16.0);
 	}
-	if ((!fill->working && !(fill->map_working && fill->map_phase == 2)) || gpu.device == NULL || fill->next_point < fill->point_count)
+	if (!fill->working || gpu.device == NULL || fill->next_point < fill->point_count)
 	{
 		return;
 	}
@@ -570,30 +578,7 @@ void sky_fill_between_frames(sky_fill_t *fill, sky_occlusion_t *occlusion, doubl
 		if (mapped == NULL)
 		{
 			SDL_LogError(SDL_LOG_CATEGORY_RENDER, "Sky fill: what came of the texels could not be read");
-			occlusion->sums_held = false;
 			release_work(fill);
-			return;
-		}
-		if (fill->map_working)
-		{
-			// (the block it came back in is let go before the next square's)
-			float *copy = SDL_malloc((size_t)fill->point_count * sizeof(float) * 4);
-
-			if (copy != NULL)
-			{
-				SDL_memcpy(copy, mapped, (size_t)fill->point_count * sizeof(float) * 4);
-			}
-			gpu_readback_unmap(fill->download);
-			gpu_readback_release(fill->download);
-			fill->download = NULL;
-			if (copy == NULL)
-			{
-				occlusion->sums_held = false;
-				release_work(fill);
-				return;
-			}
-			put_map_square(fill, occlusion, copy);
-			SDL_free(copy);
 			return;
 		}
 		put_results(fill, occlusion, mapped);

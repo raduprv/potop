@@ -1894,6 +1894,12 @@ void potop_frame_end(potop_t *potop)
 		sky_occlusion_between_frames(&potop->world.sky_occlusion);
 		sky_fill_between_frames(&potop->world.sky_fill, &potop->world.sky_occlusion,
 			potop->world.gpu_timer.milliseconds_sum[GPU_PASS_SKY_FILL]);
+		// (the whole map's, asked for by the console: all of it now)
+		if (potop->world.sky_fill.map_asked)
+		{
+			sky_fill_map_now(&potop->world.sky_fill, &potop->world.sky_occlusion, &potop->world.terrain, &potop->settings.render,
+				potop->world.renderer.height_texture, &potop->world.objects, &potop->world.ray_scene);
+		}
 	}
 	frame_profile_end(FRAME_SKY_OCCLUSION, section_start);
 	// The interface's size or font changed (the settings' Apply): the HUD's

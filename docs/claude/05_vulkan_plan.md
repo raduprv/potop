@@ -892,7 +892,8 @@ number; a record a draw with its material's slots.
    it), the layers in the air, the whole map made this way (until then
    the window's light is another rule's than the coarse map's round it).
    **The whole map made this way written** (compiled; not seen running
-   by anyone): the console's `sky_fill map [points a frame]`, a square
+   by anyone): the console's `sky_fill map`, all of it between two
+   frames, nothing drawn until it is done (Radu's), a square
    of 256 m after the other, the rays' scene made round each in its turn
    (objects within 150 m of the square) and given back to the eye at
    the end; a point at each of the map's points on the ground (a meter

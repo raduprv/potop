@@ -1349,19 +1349,16 @@ void console_run_command(console_t *console, potop_t *potop, const char *line, c
 
 		if (has_first && SDL_strcmp(first, "map") == 0)
 		{
-			// ("sky_fill map", "sky_fill map 65536": the whole map's sky's
-			// light made this way, so many points a frame)
+			// ("sky_fill map": the whole map's sky's light made this way,
+			// at once: nothing is drawn until it is done)
 			if (!potop->world.ray_scene.on)
 			{
 				potop->world.ray_scene.on = true;
 				potop->world.ray_scene.reach_meters = potop->world.ray_scene.reach_meters > 0.0f ? potop->world.ray_scene.reach_meters : 150.0f;
 				potop->world.ray_scene.made = false;
 			}
-			if (!sky_fill_map_start(fill, &potop->world.sky_occlusion, &potop->world.terrain, &potop->settings.render,
-				has_second ? SDL_atoi(second) : 0))
-			{
-				SDL_Log("sky_fill: cannot start (no rays on this card, no sky occlusion worked out yet, or one being worked out)");
-			}
+			// (done between this frame and the next: potop_app.c)
+			fill->map_asked = true;
 		}
 		else if (has_second && SDL_strcmp(first, "least") == 0)
 		{
@@ -1885,16 +1882,22 @@ void console_run_command(console_t *console, potop_t *potop, const char *line, c
 	{
 		// The shortest frame told as a stutter (stutters 15; stutters 0:
 		// any the frame's usual length makes one)
-		if (has_first)
+		// ("stutters on", "stutters off": whether they are told at all;
+		// not until asked)
+		if (has_first && (SDL_strcmp(first, "on") == 0 || SDL_strcmp(first, "off") == 0))
+		{
+			frame_profile_tell_stutters(SDL_strcmp(first, "on") == 0 ? 1 : 0);
+		}
+		else if (has_first)
 		{
 			frame_profile_set_stutter_floor(SDL_atof(first));
 		}
-		else
 		{
 			double floor_milliseconds = frame_profile_set_stutter_floor(0.0);
 
 			frame_profile_set_stutter_floor(floor_milliseconds);
-			SDL_Log("Stutters: told from %.1f ms (stutters N sets it; 0: by the usual frame alone)", floor_milliseconds);
+			SDL_Log("Stutters: %s, from %.1f ms (stutters on, stutters off; stutters N sets the least; 0: by the usual frame alone)",
+				frame_profile_tell_stutters(-1) ? "told" : "not told", floor_milliseconds);
 		}
 	}
 	else if (SDL_strcmp(command, "profile") == 0)

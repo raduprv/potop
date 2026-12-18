@@ -284,6 +284,18 @@ static void log_spike(double milliseconds, double frequency)
 // A frame of 8 ms among ones of 4 misses a refresh of a fast display and is
 // not felt: what is, is the user's to say (the console's stutters)
 static double stutter_floor_milliseconds = 0.0;
+// Whether they are told in the log at all (the console's stutters on, off:
+// off until asked; counted either way)
+static bool stutters_told = false;
+
+bool frame_profile_tell_stutters(int told)
+{
+	if (told >= 0)
+	{
+		stutters_told = told != 0;
+	}
+	return stutters_told;
+}
 
 double frame_profile_set_stutter_floor(double milliseconds)
 {
@@ -914,7 +926,11 @@ void frame_profile_finish(void)
 			&& milliseconds > frame_profile.usual_milliseconds + SPIKE_EXTRA_MILLISECONDS)
 		{
 			frame_profile.spike_count++;
-			if (held_quiet(now))
+			if (!stutters_told)
+			{
+				// (counted, not told: the console's stutters on)
+			}
+			else if (held_quiet(now))
 			{
 				held.untold++;
 			}
