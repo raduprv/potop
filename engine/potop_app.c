@@ -1861,9 +1861,13 @@ void potop_frame_end(potop_t *potop)
 	{
 		// (the names over the actors hide behind what stands nearer)
 		ui_backend_set_scene_depth(&potop->backend, potop->world.scene_target.depth_texture);
+		gpu_timer_mark_begin(GPU_PASS_HUD);
 		ui_backend_render(&potop->backend, gpu.final_texture != NULL ? (int)gpu.final_width : pixel_width,
 			gpu.final_texture != NULL ? (int)gpu.final_height : pixel_height);
+		gpu_timer_mark_end(GPU_PASS_HUD);
 	}
+	// (the whole frame's end, as the card's clock has it: world_render.c)
+	gpu_timer_mark_end(GPU_PASS_FRAME);
 	frame_profile_end(FRAME_UI, section_start);
 	trace_mark("the HUD drawn");
 	{

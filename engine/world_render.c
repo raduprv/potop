@@ -458,6 +458,21 @@ static void render_frame(world_t *world, camera_t *camera, const world_render_op
 	int64_t chunks_before = world->renderer.uploaded_chunk_count;
 
 	gpu_timer_begin_frame(&world->gpu_timer);
+	// (the whole frame: ended by who shows it, after the interface)
+	gpu_timer_begin(&world->gpu_timer, GPU_PASS_FRAME);
+	// The card's rays, where it has them: the rays' scene and the fine
+	// window of the sky's light on from the first frame (Radu's; the
+	// console's rays off, sky_window off)
+	if (!world->rays_started)
+	{
+		world->rays_started = true;
+		if (gpu_rays_available() && gpu_table_available())
+		{
+			world->ray_scene.on = true;
+			world->ray_scene.reach_meters = world->ray_scene.reach_meters > 0.0f ? world->ray_scene.reach_meters : 150.0f;
+			world->sky_window.on = true;
+		}
+	}
 	terrain_update_chunk_bounds(&world->terrain);
 	frame_profile_end(FRAME_CHUNK_BOUNDS, section_start);
 	objects_follow_terrain(&world->objects, &world->terrain);
@@ -1419,12 +1434,14 @@ static void render_frame(world_t *world, camera_t *camera, const world_render_op
 		}
 		trace_mark("objects culled");
 		// The grass's blades in view, made anew (grass.h)
+		gpu_timer_begin(&world->gpu_timer, GPU_PASS_GROUND_WORK);
 		update_ground_overlay(world, &scene);
 		trace_mark("ground overlay (snow, petals)");
 		update_ice(world);
 		waterfalls_update(&world->waterfalls, &world->particles, &world->terrain, &world->water,
 			camera->first_person ? camera->walker_x : camera->target_x,
 			camera->first_person ? camera->walker_z : camera->target_z, world->elapsed_seconds, world->water_iced);
+		gpu_timer_end(&world->gpu_timer, GPU_PASS_GROUND_WORK);
 		trace_mark("ice, waterfalls");
 		grass_world_of(world, &scene, &grass_world);
 		// (what was drawn the frame before hides the blades behind it, as
@@ -1507,6 +1524,7 @@ static void render_frame(world_t *world, camera_t *camera, const world_render_op
 				gpu_timer_end(&world->gpu_timer, GPU_PASS_CULL_MIRROR);
 				// (the scene's kind of target: its pipelines draw into it)
 				world->water_mirror.target.world_scene = true;
+				gpu_timer_begin(&world->gpu_timer, GPU_PASS_MIRROR);
 				mirror_pass = render_target_begin(&world->water_mirror.target, pixel_width, pixel_height,
 					WATER_MIRROR_SCALE * world->lit_render.render_scale, nothing, &mirror_width, &mirror_height);
 				if (mirror_pass != NULL)
@@ -1536,8 +1554,10 @@ static void render_frame(world_t *world, camera_t *camera, const world_render_op
 					SDL_snprintf(mirror_drawn, sizeof(mirror_drawn), "the water's mirror drawn (%d object draws)", mirror_draws);
 					trace_mark(mirror_drawn);
 				}
+				gpu_timer_end(&world->gpu_timer, GPU_PASS_MIRROR);
 			}
 		}
+		gpu_timer_begin(&world->gpu_timer, GPU_PASS_UPLOADS);
 		terrain_renderer_prepare_draw(&world->renderer, &world->terrain, camera, &world->lit_render);
 		water_renderer_prepare(&world->water_renderer, &world->water, &world->terrain, camera, &world->lit_render);
 		// (what changed outside the steps: a building put up from the
@@ -1550,6 +1570,7 @@ static void render_frame(world_t *world, camera_t *camera, const world_render_op
 			wreck_looks_prepare(&world->wreck_looks, &world->wrecks);
 		}
 		gpu_flush_uploads();
+		gpu_timer_end(&world->gpu_timer, GPU_PASS_UPLOADS);
 		trace_mark("uploads flushed");
 		world->scene_target.world_scene = true;
 		pass = render_target_begin(&world->scene_target, pixel_width, pixel_height, world->lit_render.render_scale, clear_color,
@@ -1589,8 +1610,10 @@ static void render_frame(world_t *world, camera_t *camera, const world_render_op
 		world->actors.pbr_shading = world->lit_render.pbr_shading;
 		if (!world->actors_hidden && !skipped(world, WORLD_SKIP_ACTORS))
 		{
+			gpu_timer_begin(&world->gpu_timer, GPU_PASS_ACTORS);
 			actors_draw(&world->actors, pass, camera, &world->shadow, &world->near_shadow, world->renderer.materials.variation_texture,
 				(float)world->elapsed_seconds);
+			gpu_timer_end(&world->gpu_timer, GPU_PASS_ACTORS);
 		}
 		gpu_timer_end(&world->gpu_timer, GPU_PASS_OBJECTS);
 		trace_mark("actors drawn");
@@ -1752,6 +1775,7 @@ static void render_frame(world_t *world, camera_t *camera, const world_render_op
 		}
 		trace_mark("clouds");
 		// The valley fog over it all (fog.h: a pass of its own)
+		gpu_timer_begin(&world->gpu_timer, GPU_PASS_FOG);
 		if (world->lit_render.fog_mode != FOG_MODE_OFF && !camera->underwater && !skipped(world, WORLD_SKIP_FOG))
 		{
 			float wind_radians = world->lit_render.wind_direction_degrees * SDL_PI_F / 180.0f;
@@ -1773,7 +1797,9 @@ static void render_frame(world_t *world, camera_t *camera, const world_render_op
 			}
 			scene_uniforms_push(&scene);
 		}
+		gpu_timer_end(&world->gpu_timer, GPU_PASS_FOG);
 		trace_mark("fog");
+		gpu_timer_begin(&world->gpu_timer, GPU_PASS_PARTICLES);
 		if (!skipped(world, WORLD_SKIP_PARTICLES))
 		{
 			lights_draw_cores(&world->lights, pass, camera);
@@ -1830,12 +1856,15 @@ static void render_frame(world_t *world, camera_t *camera, const world_render_op
 			rain_world.snow = SDL_min(4.0f * winter_now(world), 1.0f);
 			rain_draw(&world->rain, pass, camera, &world->lit_render, &rain_world, world->daylight.sun_elevation_degrees);
 		}
+		gpu_timer_end(&world->gpu_timer, GPU_PASS_PARTICLES);
 		trace_mark("rain");
 		// What the application draws over everything of the world (the
 		// weapon in hand)
 		if (options->draw_in_scene != NULL)
 		{
+			gpu_timer_begin(&world->gpu_timer, GPU_PASS_IN_SCENE);
 			options->draw_in_scene(options->user, pass, scene_width, scene_height);
+			gpu_timer_end(&world->gpu_timer, GPU_PASS_IN_SCENE);
 		}
 		// The occlusion culling seen, over everything (objects.h). (The
 		// scene's uniforms again: what the application drew pushed its own

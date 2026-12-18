@@ -51,7 +51,8 @@ void gpu_timer_begin_frame(gpu_timer_t *timer)
 
 		part_milliseconds[pass] = begun != 0 && ended > begun ? (double)(ended - begun) * 1e-6 : 0.0;
 	}
-	part_milliseconds[GPU_PASS_OBJECTS] = SDL_max(part_milliseconds[GPU_PASS_OBJECTS] - part_milliseconds[GPU_PASS_GRASS_DRAW], 0.0);
+	part_milliseconds[GPU_PASS_OBJECTS] = SDL_max(part_milliseconds[GPU_PASS_OBJECTS] - part_milliseconds[GPU_PASS_GRASS_DRAW]
+		- part_milliseconds[GPU_PASS_ACTORS], 0.0);
 	part_milliseconds[GPU_PASS_WATER] = SDL_max(part_milliseconds[GPU_PASS_WATER] - part_milliseconds[GPU_PASS_AMBIENT]
 		- part_milliseconds[GPU_PASS_AMBIENT_HISTORY] - part_milliseconds[GPU_PASS_AMBIENT_APPLY] - part_milliseconds[GPU_PASS_HIZ], 0.0);
 	part_milliseconds[GPU_PASS_UPSCALE] = SDL_max(part_milliseconds[GPU_PASS_UPSCALE] - part_milliseconds[GPU_PASS_TAA], 0.0);
@@ -124,7 +125,8 @@ void gpu_timer_reset_recent(gpu_timer_t *timer)
 const char *gpu_timer_pass_name(gpu_pass_t pass)
 {
 	static const char *names[GPU_PASS_COUNT] = { "shadow", "near shadow", "terrain", "objects", "sky", "water", "post", "cull: tests",
-		"cull: order", "cull: mirror", "depth pyramid", "ao: find", "ao: history", "ao: apply", "near: moving", "taa", "clouds: dome", "clouds: shadow", "clouds: draw", "rays: build", "grass: place", "grass: draw", "sky: fill" };
+		"cull: order", "cull: mirror", "depth pyramid", "ao: find", "ao: history", "ao: apply", "near: moving", "taa", "clouds: dome", "clouds: shadow", "clouds: draw", "rays: build", "grass: place", "grass: draw", "sky: fill", "water mirror", "actors", "fog", "particles, rain", "game's own", "ground work", "uploads",
+		"hud", "whole frame" };
 
 	return (pass >= 0 && pass < GPU_PASS_COUNT) ? names[pass] : "?";
 }

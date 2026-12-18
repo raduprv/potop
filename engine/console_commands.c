@@ -1599,10 +1599,22 @@ void console_run_command(console_t *console, potop_t *potop, const char *line, c
 			{
 				double milliseconds = gpu_timer_average(timer, (gpu_pass_t)pass);
 
+				// (the whole frame is not a part: told after them)
+				if (pass == GPU_PASS_FRAME)
+				{
+					continue;
+				}
 				total += milliseconds;
-				SDL_Log("  %-14s %6.3f", gpu_timer_pass_name((gpu_pass_t)pass), milliseconds);
+				SDL_Log("  %-15s %6.3f", gpu_timer_pass_name((gpu_pass_t)pass), milliseconds);
 			}
-			SDL_Log("  %-14s %6.3f (of the parts timed: not the whole frame)", "together", total);
+			{
+				double frame = gpu_timer_average(timer, GPU_PASS_FRAME);
+
+				SDL_Log("  %-15s %6.3f (the parts timed)", "together", total);
+				SDL_Log("  %-15s %6.3f (from the world's picture begun to the interface drawn: %.3f of it in no part above; what the card "
+					"does before that, the water's steps and the particles' of the frame's update, is in neither)",
+					"whole frame", frame, SDL_max(frame - total, 0.0));
+			}
 			// (why the near shadow map's moving layer was drawn: world.h)
 			SDL_Log("  near: moving was drawn in %d frames: %d for the still layer, %d whole for too much moving, %d for what moved (bodies, doors, spinning parts), "
 				"%d for actors, %d for breakable buildings' pieces", potop->world.moving_shadow_frames, potop->world.moving_shadow_why[0],
