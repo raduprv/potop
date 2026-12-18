@@ -734,16 +734,16 @@ void main()
 	if (refresh.w > 0.5)
 	{
 		// A still dome's sixteenth in four goes, a frame's work a quarter
-		// of what it was: of each 2x2 of the blocks one block a go
-		// (refresh.z says which), so each go is spread over all the sky
-		uint half_cells = cells / 2u;
-		uint quarter = uint(refresh.z);
-
-		if (index >= half_cells * half_cells)
+		// of what it was: a band of the blocks' rows a go, from the block
+		// refresh.z up to refresh.w. (Neighbours together: one block of
+		// each 2x2 a go, all over the sky, was half as dear again a texel
+		// on Radu's card, the rays of a go twice as far apart)
+		index += uint(refresh.z);
+		if (index >= uint(refresh.w))
 		{
 			return;
 		}
-		cell = ivec2(index % half_cells, index / half_cells) * 2 + ivec2(quarter & 1u, quarter >> 1u);
+		cell = ivec2(index % cells, index / cells);
 	}
 
 	if (index >= cells * cells)

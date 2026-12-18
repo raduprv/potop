@@ -457,8 +457,8 @@ gpu_texture_t *clouds_shadow_texture(void)
 
 // How the dome is marched this frame, and how many times (passes_out).
 // Still: as many quarters of a sixteenth of it as the clock says are due
-// (each 4x4 block one texel, of each 2x2 of the blocks one block; the
-// shader picks which), the whole of it every
+// (each 4x4 block one texel, the shader picks which; a quarter of the
+// blocks' rows a pass), the whole of it every
 // cloud_refresh_seconds, maybe none this frame; moving: all of it coarsely;
 // after a jump or at first, all of it finely. The dome is seen from the eye
 // alone, so how far it may move before the clouds shift depends on how
@@ -547,7 +547,7 @@ static bool make_dome(clouds_t *clouds, int32_t asked_size, uint32_t screen_heig
 {
 	uint32_t size = asked_size > 0 ? (uint32_t)asked_size : (uint32_t)((float)screen_height * DOME_AUTO_PER_PIXEL);
 
-	// A multiple of 8 (the still refresh's blocks, two by two), in range
+	// A multiple of 8, in range
 	size = (uint32_t)SDL_clamp((int32_t)size, DOME_MINIMUM_SIZE, DOME_MAXIMUM_SIZE);
 	if (asked_size <= 0)
 	{
@@ -936,17 +936,19 @@ gpu_render_pass_t *clouds_draw(clouds_t *clouds, gpu_texture_t *color_texture, g
 			{
 				// Still: the next of the sixteen texels of each block, and its
 				// jitter (a new one each time round the sixteen)
-				// (a sixteenth in four passes: one block of each 2x2 of
-				// them a pass, in the order that leaves the widest gaps)
-				static const uint32_t quarter_order[4] = { 0u, 3u, 1u, 2u };
+				// (a sixteenth in four passes: a band of the blocks' rows
+				// each, its first block and the one after its last)
+				uint32_t quarter = clouds->pass_count & 3u;
+				uint32_t first = quarter * cells / 4u * cells;
+				uint32_t end = (quarter + 1u) * cells / 4u * cells;
 
-				uniforms.refresh[2] = (float)quarter_order[clouds->pass_count & 3u];
-				uniforms.refresh[3] = 1.0f;
+				uniforms.refresh[2] = (float)first;
+				uniforms.refresh[3] = (float)end;
 				uniforms.dome[2] = (float)((clouds->pass_count >> 2) & 15u);
 				uniforms.refresh[1] = (float)((clouds->pass_count >> 6) & 1023u);
 				clouds->pass_count++;
 				gpu_compute_push_block(1, &uniforms, sizeof(uniforms));
-				gpu_compute_dispatch(compute, ((cells / 2u) * (cells / 2u) + 63) / 64, 1, 1);
+				gpu_compute_dispatch(compute, (end - first + 63) / 64, 1, 1);
 				continue;
 			}
 			gpu_compute_push_block(1, &uniforms, sizeof(uniforms));
