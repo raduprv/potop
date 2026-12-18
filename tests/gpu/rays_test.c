@@ -50,10 +50,12 @@ int main(void)
 	// The triangle the rays are sent at: at z 0, from x -1 to nearly 0
 	// where the rays go (y 0.1)
 	const float triangle[9] = { -1.0f, -10.0f, 0.0f, -1.0f, 10.0f, 0.0f, 0.0f, 0.0f, 0.0f };
-	const uint32_t triangle_indices[3] = { 0, 1, 2 };
+	// (and the same one turned round: its other side to the rays)
+	const uint32_t triangle_indices[6] = { 0, 1, 2, 0, 2, 1 };
 	SDL_GPUVertexBufferDescription vertex_buffer = { 0, sizeof(float) * 2, SDL_GPU_VERTEXINPUTRATE_VERTEX, 0 };
 	SDL_GPUVertexAttribute vertex_attribute = { 0, 0, SDL_GPU_VERTEXELEMENTFORMAT_FLOAT2, 0 };
-	gpu_ray_instance_t instance = { { 1.0f, 0.0f, 0.0f, 0.0f, 0.0f, 1.0f, 0.0f, 0.0f, 0.0f, 0.0f, 1.0f, 0.0f }, NULL, 5 };
+	gpu_ray_instance_t instance = { { 1.0f, 0.0f, 0.0f, 0.0f, 0.0f, 1.0f, 0.0f, 0.0f, 0.0f, 0.0f, 1.0f, 0.0f }, NULL, 5, false };
+	gpu_ray_structure_t *turned;
 	gpu_pipeline_info_t info;
 	gpu_pipeline_t *pipeline;
 	gpu_texture_t *target;
@@ -110,10 +112,13 @@ int main(void)
 	{
 		const gpu_ray_part_t whole = { 0, 1, true };
 
+		const gpu_ray_part_t whole_turned = { sizeof(uint32_t) * 3, 1, true };
+
 		bottom = gpu_ray_bottom_create(triangle_vertex, 0, sizeof(float) * 3, 3, triangle_index, &whole, 1);
+		turned = gpu_ray_bottom_create(triangle_vertex, 0, sizeof(float) * 3, 3, triangle_index, &whole_turned, 1);
 	}
 	top = gpu_ray_top_create(4);
-	if (bottom == NULL || top == NULL)
+	if (bottom == NULL || turned == NULL || top == NULL)
 	{
 		printf("could not make the structures: %s\n", SDL_GetError());
 		return 1;
@@ -138,6 +143,30 @@ int main(void)
 	printf("moved to the right, right: %3d %3d %3d (expected 180 200   0)\n", right[0], right[1], right[2]);
 	failed |= left[0] != 0 || left[1] != 0 || left[2] != 50;
 	failed |= right[0] != 180 || right[1] != 200 || right[2] != 0;
+	// One sided (the test's rays ask for fronts alone; the instances above
+	// are met from both sides): the triangle as it is has its front to
+	// the rays ((v1 - v0) x (v2 - v0) points at where they come from), the
+	// one turned round its back
+	instance.transform[3] = 0.0f;
+	instance.number = 5;
+	instance.one_sided = true;
+	failed |= !gpu_ray_top_set(top, &instance, 1);
+	draw(target, pipeline, vertex, index);
+	read_texels(target, left, right);
+	printf("one sided, its front, left: %3d %3d %3d (expected 100 200   0)\n", left[0], left[1], left[2]);
+	failed |= left[0] != 100 || left[1] != 200 || left[2] != 0;
+	instance.bottom = turned;
+	failed |= !gpu_ray_top_set(top, &instance, 1);
+	draw(target, pipeline, vertex, index);
+	read_texels(target, left, right);
+	printf("one sided, its back, left:  %3d %3d %3d (expected   0   0  50)\n", left[0], left[1], left[2]);
+	failed |= left[0] != 0 || left[1] != 0 || left[2] != 50;
+	instance.one_sided = false;
+	failed |= !gpu_ray_top_set(top, &instance, 1);
+	draw(target, pipeline, vertex, index);
+	read_texels(target, left, right);
+	printf("its back, both sides, left: %3d %3d %3d (expected 100 200   0)\n", left[0], left[1], left[2]);
+	failed |= left[0] != 100 || left[1] != 200 || left[2] != 0;
 	// No instance at all: every ray a miss
 	failed |= !gpu_ray_top_set(top, NULL, 0);
 	draw(target, pipeline, vertex, index);
@@ -146,6 +175,7 @@ int main(void)
 	failed |= left[2] != 50 || left[1] != 0 || right[2] != 50 || right[1] != 0;
 	gpu_ray_structure_release(top);
 	gpu_ray_structure_release(bottom);
+	gpu_ray_structure_release(turned);
 	gpu_release_buffer(triangle_vertex);
 	gpu_release_buffer(triangle_index);
 	gpu_release_buffer(vertex);

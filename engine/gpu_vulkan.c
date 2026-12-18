@@ -4148,7 +4148,7 @@ bool backend_ray_top_set(SDL_GPUCommandBuffer *command_buffer, gpu_ray_structure
 			SDL_memcpy(staged[kept].transform.matrix, instances[i].transform, sizeof(float) * 12);
 			staged[kept].instanceCustomIndex = instances[i].number & 0xFFFFFFu;
 			staged[kept].mask = 0xFFu;
-			staged[kept].flags = VK_GEOMETRY_INSTANCE_TRIANGLE_FACING_CULL_DISABLE_BIT_KHR;
+			staged[kept].flags = instances[i].one_sided ? 0 : VK_GEOMETRY_INSTANCE_TRIANGLE_FACING_CULL_DISABLE_BIT_KHR;
 			staged[kept].accelerationStructureReference = instances[i].bottom->address;
 			kept++;
 		}

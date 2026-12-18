@@ -135,6 +135,12 @@ void ray_scene_update(ray_scene_t *scene, objects_t *objects, const terrain_t *t
 		SDL_memcpy(instances[count].transform, in_place, sizeof(in_place));
 		instances[count].bottom = scene->ground;
 		instances[count].number = GROUND_NUMBER;
+		// (met from above alone: its triangles are 2 m wide, and where the
+		// ground drawn dips under them, a furrow in the sand, a ray from
+		// a pixel there starts beneath them and would be stopped at once
+		// by the ground it stands on: dark streaks on bare sand, Radu's.
+		// Their fronts are up: make_ground's order)
+		instances[count].one_sided = true;
 		count++;
 	}
 	// A structure with room for them all and half as many again; another

@@ -9504,6 +9504,7 @@ static void add_ray_instance(objects_t *objects, int k, vec3_t eye, float reach_
 	// (its model's number: where its parts' records are, for the rays'
 	// shader to look at a cut out part's picture)
 	out->number = (uint32_t)m & 0xFFFFFFu;
+	out->one_sided = false;
 	(*count)++;
 }
 

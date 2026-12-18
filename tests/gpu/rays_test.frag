@@ -11,7 +11,7 @@ void main()
 	float x = gl_FragCoord.x / 8.0 * 2.0 - 1.0;
 	rayQueryEXT query;
 
-	rayQueryInitializeEXT(query, scene_rays, gl_RayFlagsTerminateOnFirstHitEXT | gl_RayFlagsOpaqueEXT, 0xFF, vec3(x, 0.1, -5.0), 0.0,
+	rayQueryInitializeEXT(query, scene_rays, gl_RayFlagsTerminateOnFirstHitEXT | gl_RayFlagsOpaqueEXT | gl_RayFlagsCullBackFacingTrianglesEXT, 0xFF, vec3(x, 0.1, -5.0), 0.0,
 		vec3(0.0, 0.0, 1.0), 100.0);
 	while (rayQueryProceedEXT(query))
 	{

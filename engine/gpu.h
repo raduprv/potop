@@ -565,6 +565,11 @@ typedef struct gpu_ray_instance
 	float transform[12];           // three rows of four: the model's place in the world
 	gpu_ray_structure_t *bottom;
 	uint32_t number;               // 24 bits: what a shader reads at a hit (rayQueryGetIntersectionInstanceCustomIndexEXT)
+	// Its triangles are there from their front alone, for a ray that
+	// asks so (gl_RayFlagsCullBackFacingTrianglesEXT; any other ray meets
+	// both sides, as it does every side of the other instances'): the
+	// front is the side (v1 - v0) x (v2 - v0) points to
+	bool one_sided;
 } gpu_ray_instance_t;
 bool gpu_rays_available(void);
 // (how many bytes of the card the structures there are take)

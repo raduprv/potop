@@ -252,7 +252,9 @@ void main()
 		// (a cut out part's triangle, a leaf's card: its picture says
 		// whether the ray met a leaf there or went through a hole. The
 		// solid parts' are taken as hit without asking)
-		rayQueryInitializeEXT(query, scene_rays, gl_RayFlagsNoneEXT, 0xFF, origin, 0.0, direction, reach);
+		// (fronts alone, of the instances that are one sided: the ground,
+		// not met from beneath. Every other is met from both sides)
+		rayQueryInitializeEXT(query, scene_rays, gl_RayFlagsCullBackFacingTrianglesEXT, 0xFF, origin, 0.0, direction, reach);
 		while (rayQueryProceedEXT(query))
 		{
 			if (rayQueryGetIntersectionTypeEXT(query, false) == gl_RayQueryCandidateIntersectionTriangleEXT
