@@ -65,6 +65,7 @@ typedef struct
 	bool available;
 	// Accumulated since the last reset
 	double milliseconds_sum[GPU_PASS_COUNT];
+	int frames_run[GPU_PASS_COUNT];    // the frames a part ran in at all (the parts that go now and then: what one going costs)
 	int frame_count;
 	// The same over the last moments only (the status line, cleared each
 	// time it is shown): the long average above follows a change slowly

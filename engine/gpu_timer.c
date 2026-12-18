@@ -63,6 +63,7 @@ void gpu_timer_begin_frame(gpu_timer_t *timer)
 			double milliseconds = part_milliseconds[pass];
 
 			timer->milliseconds_sum[pass] += milliseconds;
+			timer->frames_run[pass]++;
 			timer->recent_milliseconds_sum[pass] += milliseconds;
 		}
 	}
@@ -108,6 +109,7 @@ double gpu_timer_average(const gpu_timer_t *timer, gpu_pass_t pass)
 void gpu_timer_reset(gpu_timer_t *timer)
 {
 	SDL_zero(timer->milliseconds_sum);
+	SDL_zero(timer->frames_run);
 	timer->frame_count = 0;
 }
 

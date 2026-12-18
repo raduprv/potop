@@ -1605,7 +1605,16 @@ void console_run_command(console_t *console, potop_t *potop, const char *line, c
 					continue;
 				}
 				total += milliseconds;
-				SDL_Log("  %-15s %6.3f", gpu_timer_pass_name((gpu_pass_t)pass), milliseconds);
+				// (a part that ran in some of the frames alone: what it costs a frame it runs in)
+				if (timer->frames_run[pass] > 0 && timer->frames_run[pass] < timer->frame_count)
+				{
+					SDL_Log("  %-15s %6.3f   (in %d of the frames, %.3f in each of them)", gpu_timer_pass_name((gpu_pass_t)pass), milliseconds,
+						timer->frames_run[pass], timer->milliseconds_sum[pass] / (double)timer->frames_run[pass]);
+				}
+				else
+				{
+					SDL_Log("  %-15s %6.3f", gpu_timer_pass_name((gpu_pass_t)pass), milliseconds);
+				}
 			}
 			{
 				double frame = gpu_timer_average(timer, GPU_PASS_FRAME);
