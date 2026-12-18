@@ -2195,6 +2195,19 @@ void gpu_draw_indexed_indirect(gpu_render_pass_t *pass, gpu_buffer_t *arguments,
 	backend_draw_indexed_primitives_indirect(pass, arguments, offset, draw_count);
 }
 
+bool gpu_shading_rate_available(void)
+{
+	return gpu.device != NULL && backend_shading_rate_available(gpu.device);
+}
+
+void gpu_pass_shading_rate(gpu_render_pass_t *pass, uint32_t width, uint32_t height)
+{
+	if (pass != NULL)
+	{
+		backend_set_shading_rate(pass, width, height);
+	}
+}
+
 bool gpu_draws_counted(void)
 {
 	return gpu.device != NULL && backend_draws_counted(gpu.device);

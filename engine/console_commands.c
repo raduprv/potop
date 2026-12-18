@@ -1353,6 +1353,38 @@ void console_run_command(console_t *console, potop_t *potop, const char *line, c
 			SDL_Log("render_only: %-11s %s", world_render_skip_name(part), (potop->world.render_skip & (1u << part)) != 0 ? "LEFT OUT" : "drawn");
 		}
 	}
+	else if (SDL_strcmp(command, "shading_rate") == 0)
+	{
+		// A trial: the terrain's or the water's pixels shaded in blocks
+		// ("shading_rate terrain 2": 2 by 2; 1: each pixel; alone: as it is)
+		int block = has_second ? SDL_atoi(second) : 0;
+
+		if (!gpu_shading_rate_available())
+		{
+			SDL_Log("shading_rate: this card or backend has none (the engine's own backend: make GPU_BACKEND=vulkan)");
+		}
+		else if (has_second && block != 1 && block != 2 && block != 4)
+		{
+			SDL_Log("shading_rate: blocks of 1, 2 or 4 pixels a side");
+		}
+		else
+		{
+			if (has_second && SDL_strcmp(first, "terrain") == 0)
+			{
+				potop->world.terrain_shading_block = block;
+			}
+			else if (has_second && SDL_strcmp(first, "water") == 0)
+			{
+				potop->world.water_shading_block = block;
+			}
+			else if (has_first)
+			{
+				SDL_Log("shading_rate: terrain or water, then 1, 2 or 4");
+			}
+			SDL_Log("shading_rate: the terrain in blocks of %d, the water in blocks of %d", SDL_max(potop->world.terrain_shading_block, 1),
+				SDL_max(potop->world.water_shading_block, 1));
+		}
+	}
 	else if (SDL_strcmp(command, "gpu_times") == 0)
 	{
 		// The card's own time for each part of the frame (gpu_timer.h), a

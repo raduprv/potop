@@ -543,6 +543,13 @@ void gpu_draw_indexed_indirect(gpu_render_pass_t *pass, gpu_buffer_t *arguments,
 // nothing (no instances): where the card or the backend cannot count
 // (gpu_draws_counted false), all most_draws are made
 bool gpu_draws_counted(void);
+// The fragment shader run once for a block of width by height pixels (1,
+// 2 or 4 each) for the pass's next draws: their insides are shaded more
+// coarsely, their edges and depth stay a pixel's. Until set again or the
+// pass ends (every pass begins at 1 by 1). Nothing changes where the card
+// or the backend has no such thing (gpu_shading_rate_available false)
+bool gpu_shading_rate_available(void);
+void gpu_pass_shading_rate(gpu_render_pass_t *pass, uint32_t width, uint32_t height);
 void gpu_draw_indexed_indirect_count(gpu_render_pass_t *pass, gpu_buffer_t *arguments, uint32_t offset, gpu_buffer_t *count_buffer,
 	uint32_t count_offset, uint32_t most_draws);
 

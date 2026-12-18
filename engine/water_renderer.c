@@ -1012,6 +1012,10 @@ bool water_renderer_draw_split(water_renderer_t *renderer, gpu_texture_t *color_
 	{
 		return false;
 	}
+	if (renderer->shading_block > 1)
+	{
+		gpu_pass_shading_rate(pass, (uint32_t)renderer->shading_block, (uint32_t)renderer->shading_block);
+	}
 	{
 		SDL_GPUViewport viewport = { 0.0f, 0.0f, (float)width, (float)height, 0.0f, 1.0f };
 

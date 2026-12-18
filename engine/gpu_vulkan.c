@@ -306,6 +306,14 @@ struct SDL_GPUDevice
 	// The texture table: one set of TABLE_SLOTS textures, each written when
 	// put in, read by the shaders by its slot
 	bool indirect_count;               // draws counted by the card (vkCmdDrawIndexedIndirectCount)
+	// The fragment shader run once for a block of pixels
+	// (VK_KHR_fragment_shading_rate, a pipeline's rate set as it is drawn
+	// with): whether the card has it, its command, and which blocks it
+	// takes (a bit for each width and height of 1, 2 and 4: bit
+	// log2(width) * 3 + log2(height))
+	bool shading_rate;
+	PFN_vkCmdSetFragmentShadingRateKHR set_shading_rate;
+	uint32_t shading_rates;
 	// Pipelines made while the game runs (the driver compiles their shaders
 	// then: a wait, and its compiler's threads busy): how many frames have
 	// been shown, how many pipelines were made since the first few hundred
@@ -878,10 +886,12 @@ static bool create_logical_device(void)
 	VkPhysicalDeviceVulkan13Features features_13 = { .sType = VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_VULKAN_1_3_FEATURES, &features_12 };
 	VkPhysicalDeviceFeatures2 features = { .sType = VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_FEATURES_2, &features_13 };
 	VkDeviceCreateInfo info = { .sType = VK_STRUCTURE_TYPE_DEVICE_CREATE_INFO, &features };
-	const char *extensions[1] = { VK_KHR_SWAPCHAIN_EXTENSION_NAME };
+	const char *extensions[2] = { VK_KHR_SWAPCHAIN_EXTENSION_NAME, VK_KHR_FRAGMENT_SHADING_RATE_EXTENSION_NAME };
+	VkPhysicalDeviceFragmentShadingRateFeaturesKHR rate_features = { .sType = VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_FRAGMENT_SHADING_RATE_FEATURES_KHR };
 	VkExtensionProperties *found;
 	uint32_t found_count = 0;
 	bool swapchain = false;
+	bool rate_extension = false;
 	VkResult result;
 
 	vkGetPhysicalDeviceFeatures(vk->physical, &supported);
@@ -937,16 +947,67 @@ static bool create_logical_device(void)
 	for (uint32_t i = 0; i < found_count; i++)
 	{
 		swapchain = swapchain || SDL_strcmp(found[i].extensionName, VK_KHR_SWAPCHAIN_EXTENSION_NAME) == 0;
+		rate_extension = rate_extension || SDL_strcmp(found[i].extensionName, VK_KHR_FRAGMENT_SHADING_RATE_EXTENSION_NAME) == 0;
 	}
 	SDL_free(found);
+	// The shading rate a pipeline is drawn with, where the card has it
+	// (asked of the card apart, then turned on at the end of the chain)
+	vk->shading_rate = false;
+	if (rate_extension && swapchain && SDL_getenv("POTOP_NO_SHADING_RATE") == NULL)
+	{
+		VkPhysicalDeviceFragmentShadingRateFeaturesKHR rate_supported = { .sType = VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_FRAGMENT_SHADING_RATE_FEATURES_KHR };
+		VkPhysicalDeviceFeatures2 asked = { .sType = VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_FEATURES_2, &rate_supported };
+
+		vkGetPhysicalDeviceFeatures2(vk->physical, &asked);
+		vk->shading_rate = rate_supported.pipelineFragmentShadingRate == VK_TRUE;
+	}
+	if (vk->shading_rate)
+	{
+		rate_features.pipelineFragmentShadingRate = VK_TRUE;
+		features_11.pNext = &rate_features;
+	}
 	info.queueCreateInfoCount = 1;
 	info.pQueueCreateInfos = &queue;
-	info.enabledExtensionCount = swapchain ? 1 : 0;
+	info.enabledExtensionCount = swapchain ? (vk->shading_rate ? 2 : 1) : 0;
 	info.ppEnabledExtensionNames = extensions;
 	result = vkCreateDevice(vk->physical, &info, NULL, &vk->device);
 	if (result != VK_SUCCESS)
 	{
 		return fail("no device", result);
+	}
+	if (vk->shading_rate)
+	{
+		PFN_vkGetPhysicalDeviceFragmentShadingRatesKHR rates_of = (PFN_vkGetPhysicalDeviceFragmentShadingRatesKHR)vkGetInstanceProcAddr(vk->instance,
+			"vkGetPhysicalDeviceFragmentShadingRatesKHR");
+		VkPhysicalDeviceFragmentShadingRateKHR rates[32];
+		uint32_t rate_count = 32;
+
+		vk->set_shading_rate = (PFN_vkCmdSetFragmentShadingRateKHR)vkGetDeviceProcAddr(vk->device, "vkCmdSetFragmentShadingRateKHR");
+		vk->shading_rates = 1u;
+		for (uint32_t i = 0; i < 32; i++)
+		{
+			rates[i] = (VkPhysicalDeviceFragmentShadingRateKHR){ .sType = VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_FRAGMENT_SHADING_RATE_KHR };
+		}
+		if (rates_of != NULL && (rates_of(vk->physical, &rate_count, rates) == VK_SUCCESS || rate_count > 0))
+		{
+			for (uint32_t i = 0; i < rate_count && i < 32; i++)
+			{
+				uint32_t width = rates[i].fragmentSize.width;
+				uint32_t height = rates[i].fragmentSize.height;
+
+				if ((width == 1 || width == 2 || width == 4) && (height == 1 || height == 2 || height == 4)
+					&& (rates[i].sampleCounts & VK_SAMPLE_COUNT_1_BIT) != 0)
+				{
+					vk->shading_rates |= 1u << ((width == 4 ? 2u : width - 1u) * 3u + (height == 4 ? 2u : height - 1u));
+				}
+			}
+		}
+		if (vk->set_shading_rate == NULL)
+		{
+			vk->shading_rate = false;
+		}
+		SDL_Log("Vulkan: the shading rate can be set a pass (blocks of 2 x 2 %s, of 4 x 4 %s)",
+			(vk->shading_rates & (1u << 4)) != 0 ? "yes" : "no", (vk->shading_rates & (1u << 8)) != 0 ? "yes" : "no");
 	}
 	vkGetDeviceQueue(vk->device, vk->queue_family, 0, &vk->queue);
 	return true;
@@ -2679,8 +2740,11 @@ SDL_GPUGraphicsPipeline *backend_create_graphics_pipeline(SDL_GPUDevice *device,
 	VkPipelineDepthStencilStateCreateInfo depth = { .sType = VK_STRUCTURE_TYPE_PIPELINE_DEPTH_STENCIL_STATE_CREATE_INFO };
 	VkPipelineColorBlendAttachmentState blends[COLOR_TARGETS_MOST];
 	VkPipelineColorBlendStateCreateInfo blend = { .sType = VK_STRUCTURE_TYPE_PIPELINE_COLOR_BLEND_STATE_CREATE_INFO };
-	VkDynamicState dynamic_states[2] = { VK_DYNAMIC_STATE_VIEWPORT, VK_DYNAMIC_STATE_SCISSOR };
-	VkPipelineDynamicStateCreateInfo dynamic = { .sType = VK_STRUCTURE_TYPE_PIPELINE_DYNAMIC_STATE_CREATE_INFO, NULL, 0, 2, dynamic_states };
+	// (the shading rate too, where the card has it: set at each pass's
+	// start and by backend_set_shading_rate)
+	VkDynamicState dynamic_states[3] = { VK_DYNAMIC_STATE_VIEWPORT, VK_DYNAMIC_STATE_SCISSOR, VK_DYNAMIC_STATE_FRAGMENT_SHADING_RATE_KHR };
+	VkPipelineDynamicStateCreateInfo dynamic = { .sType = VK_STRUCTURE_TYPE_PIPELINE_DYNAMIC_STATE_CREATE_INFO, NULL, 0,
+		vk->shading_rate ? 3u : 2u, dynamic_states };
 	VkFormat color_formats[COLOR_TARGETS_MOST];
 	VkPipelineRenderingCreateInfo rendering = { .sType = VK_STRUCTURE_TYPE_PIPELINE_RENDERING_CREATE_INFO };
 	VkGraphicsPipelineCreateInfo info = { .sType = VK_STRUCTURE_TYPE_GRAPHICS_PIPELINE_CREATE_INFO, &rendering };
@@ -3149,6 +3213,8 @@ SDL_GPURenderPass *backend_begin_render_pass(SDL_GPUCommandBuffer *command_buffe
 	scissor.h = (int)height;
 	backend_set_viewport((SDL_GPURenderPass *)command_buffer, &viewport);
 	backend_set_scissor((SDL_GPURenderPass *)command_buffer, &scissor);
+	// (every pixel shaded, until a pass asks otherwise)
+	backend_set_shading_rate((SDL_GPURenderPass *)command_buffer, 1, 1);
 	return (SDL_GPURenderPass *)command_buffer;
 }
 
@@ -3159,6 +3225,38 @@ void backend_end_render_pass(SDL_GPURenderPass *render_pass)
 	vkCmdEndRendering(command_buffer->commands);
 	pass_textures_rest(command_buffer, VK_IMAGE_LAYOUT_UNDEFINED);
 	command_buffer->graphics_pipeline = NULL;
+}
+
+bool backend_shading_rate_available(SDL_GPUDevice *device)
+{
+	return device->shading_rate;
+}
+
+void backend_set_shading_rate(SDL_GPURenderPass *render_pass, Uint32 width, Uint32 height)
+{
+	SDL_GPUCommandBuffer *command_buffer = (SDL_GPUCommandBuffer *)render_pass;
+	// (the pipeline's rate alone: nothing a primitive or the target says)
+	VkFragmentShadingRateCombinerOpKHR combiners[2] = { VK_FRAGMENT_SHADING_RATE_COMBINER_OP_KEEP_KHR, VK_FRAGMENT_SHADING_RATE_COMBINER_OP_KEEP_KHR };
+	VkExtent2D block = { width >= 4 ? 4u : (width >= 2 ? 2u : 1u), height >= 4 ? 4u : (height >= 2 ? 2u : 1u) };
+
+	if (!vk->shading_rate)
+	{
+		return;
+	}
+	// (a block the card does not take: the next smaller that it does)
+	while ((vk->shading_rates & (1u << ((block.width == 4 ? 2u : block.width - 1u) * 3u + (block.height == 4 ? 2u : block.height - 1u)))) == 0u
+		&& (block.width > 1 || block.height > 1))
+	{
+		if (block.width >= block.height)
+		{
+			block.width /= 2;
+		}
+		else
+		{
+			block.height /= 2;
+		}
+	}
+	vk->set_shading_rate(command_buffer->commands, &block, combiners);
 }
 
 void backend_set_viewport(SDL_GPURenderPass *render_pass, const SDL_GPUViewport *viewport)

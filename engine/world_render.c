@@ -1576,8 +1576,17 @@ static void render_frame(world_t *world, camera_t *camera, const world_render_op
 		gpu_timer_begin(&world->gpu_timer, GPU_PASS_TERRAIN);
 		if (!skipped(world, WORLD_SKIP_TERRAIN))
 		{
+			// (the trial: world.h, terrain_shading_block)
+			if (world->terrain_shading_block > 1)
+			{
+				gpu_pass_shading_rate(pass, (uint32_t)world->terrain_shading_block, (uint32_t)world->terrain_shading_block);
+			}
 			terrain_renderer_draw(&world->renderer, pass, &world->terrain, camera, &world->lit_render, &options->brush, &world->shadow,
 				&world->near_shadow);
+			if (world->terrain_shading_block > 1)
+			{
+				gpu_pass_shading_rate(pass, 1, 1);
+			}
 		}
 		gpu_timer_end(&world->gpu_timer, GPU_PASS_TERRAIN);
 		trace_mark("terrain drawn");
@@ -1590,6 +1599,7 @@ static void render_frame(world_t *world, camera_t *camera, const world_render_op
 				scene.fog_parameters[3] > 0.0f ? world->clouds.dome_texture : NULL);
 			gpu_timer_end(&world->gpu_timer, GPU_PASS_SKY);
 		}
+		world->water_renderer.shading_block = world->water_shading_block;
 		gpu_timer_begin(&world->gpu_timer, GPU_PASS_WATER);
 		// A pause before the water: the depth so far (terrain, objects) into
 		// the pyramid the next frame's culling uses (hiz.h), and the
@@ -1675,8 +1685,16 @@ static void render_frame(world_t *world, camera_t *camera, const world_render_op
 			scene_uniforms_push(&scene);
 			if (!drawn && !no_water)
 			{
+				if (world->water_shading_block > 1)
+				{
+					gpu_pass_shading_rate(pass, (uint32_t)world->water_shading_block, (uint32_t)world->water_shading_block);
+				}
 				water_renderer_draw(&world->water_renderer, pass, &world->water, &world->terrain, &world->renderer, camera,
 					&world->lit_render, &world->shadow, &world->near_shadow, mirrored_clouds);
+				if (world->water_shading_block > 1)
+				{
+					gpu_pass_shading_rate(pass, 1, 1);
+				}
 			}
 		}
 		gpu_timer_end(&world->gpu_timer, GPU_PASS_WATER);

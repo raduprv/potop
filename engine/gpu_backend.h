@@ -118,6 +118,13 @@ void backend_push_draw_word(SDL_GPURenderPass *render_pass, Uint32 word);
 // card cannot count, all most_draws are made). backend_draws_counted:
 // whether there is such a call at all (the engine's own backend alone)
 bool backend_draws_counted(SDL_GPUDevice *device);
+// The fragment shader run once for a block of width by height pixels (1,
+// 2 or 4 each; depth and coverage stay a pixel's) for the pass's next
+// draws, until set again or the pass ends: every pass begins at 1 by 1.
+// Where the card has it (backend_shading_rate_available; the engine's own
+// backend alone), else nothing changes
+bool backend_shading_rate_available(SDL_GPUDevice *device);
+void backend_set_shading_rate(SDL_GPURenderPass *render_pass, Uint32 width, Uint32 height);
 void backend_draw_indexed_primitives_indirect_count(SDL_GPURenderPass *render_pass, SDL_GPUBuffer *buffer, Uint32 offset, SDL_GPUBuffer *count_buffer,
 	Uint32 count_offset, Uint32 most_draws);
 // The draws' records: a buffer every vertex and fragment shader can read
@@ -545,6 +552,19 @@ static inline bool backend_draws_counted(SDL_GPUDevice *device)
 {
 	(void)device;
 	return false;
+}
+
+static inline bool backend_shading_rate_available(SDL_GPUDevice *device)
+{
+	(void)device;
+	return false;
+}
+
+static inline void backend_set_shading_rate(SDL_GPURenderPass *render_pass, Uint32 width, Uint32 height)
+{
+	(void)render_pass;
+	(void)width;
+	(void)height;
 }
 
 static inline void backend_draw_indexed_primitives_indirect_count(SDL_GPURenderPass *render_pass, SDL_GPUBuffer *buffer, Uint32 offset,

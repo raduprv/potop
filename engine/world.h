@@ -406,6 +406,11 @@ typedef struct
 	// then with the next out, and so on: each part against the two frames
 	// with everything on either side of it (the frame's time drifts)
 	uint32_t render_skip;
+	// A trial (the console's shading_rate): the terrain's and the water's
+	// pixels shaded in blocks of so many a side (0 or 1: each pixel; 2, 4),
+	// gpu_pass_shading_rate; to see what it saves and how it looks
+	int terrain_shading_block;
+	int water_shading_block;
 	struct
 	{
 		bool running;
