@@ -164,8 +164,12 @@ void main()
 		// that way wholly, fading to none at the radius; what it hits
 		// farther hides the sky's share (occlusion_quick.w), less the
 		// farther it is. Nothing hit: open
-		float around = pattern(half_pixel, 0) * 2.0 * OCCLUSION_PI;
-		float outward = pattern(half_pixel, 1);
+		// (each pixel's two numbers moved on every frame by steps that
+		// never fall on themselves again, the golden ratio's and its
+		// square's: over the history's many frames a pixel's rays cover
+		// its half sphere evenly, not sixteen ways over and over)
+		float around = fract(pattern(half_pixel, 0) + occlusion_frame.x * 0.61803399) * 2.0 * OCCLUSION_PI;
+		float outward = fract(pattern(half_pixel, 1) + occlusion_frame.x * 0.75487767);
 		vec3 aside = normalize(abs(normal.y) < 0.99 ? cross(normal, vec3(0.0, 1.0, 0.0)) : cross(normal, vec3(1.0, 0.0, 0.0)));
 		vec3 other = cross(normal, aside);
 		float flat_part = sqrt(outward);

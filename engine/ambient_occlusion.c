@@ -203,7 +203,9 @@ void ambient_occlusion_draw(ambient_occlusion_t *occlusion, gpu_texture_t *color
 	uniforms.size[1] = (float)height;
 	uniforms.size[2] = (float)occlusion->width;
 	uniforms.size[3] = (float)occlusion->height;
-	uniforms.frame[0] = (float)(occlusion->frame & 15u);
+	// (the pattern's turn is its lowest four bits; the rays' variant goes
+	// on counting, for directions that do not come round again so soon)
+	uniforms.frame[0] = (float)(occlusion->frame & (occlusion->rays ? 1023u : 15u));
 	uniforms.frame[1] = occlusion->history_valid ? 1.0f : 0.0f;
 	uniforms.frame[2] = SDL_clamp(settings->contact_shadow_meters, 0.05f, 2.0f);
 	uniforms.frame[3] = shadows ? SDL_clamp(settings->contact_shadow_strength, 0.0f, 1.5f) : 0.0f;
@@ -253,7 +255,10 @@ void ambient_occlusion_draw(ambient_occlusion_t *occlusion, gpu_texture_t *color
 		temporal.eye_moved[2] = eye_moved[2];
 		temporal.eye_moved[3] = 0.0f;
 		SDL_memcpy(temporal.size, uniforms.size, sizeof(temporal.size));
-		temporal.history[0] = OCCLUSION_HISTORY_WEIGHT;
+		// (a ray a pixel tells hit or not: gathered over more frames than
+		// the search through the depth needs)
+		temporal.history[0] = occlusion->rays && occlusion->rays_pipeline != NULL ? SDL_clamp(occlusion->ray_history_weight, 0.5f, 0.99f)
+			: OCCLUSION_HISTORY_WEIGHT;
 		temporal.history[1] = occlusion->history_valid ? 1.0f : 0.0f;
 		temporal.history[2] = 0.0f;
 		temporal.history[3] = 0.0f;

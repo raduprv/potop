@@ -51,6 +51,7 @@ typedef struct
 	bool rays;
 	float ray_reach_meters;
 	float ray_far_share;
+	float ray_history_weight;          // the history's share each frame with the rays (the console's rays history)
 	gpu_pipeline_t *rays_pipeline;
 	bool rays_tried;
 	gpu_pipeline_t *temporal_pipeline;    // step 1b, into history_textures[history_written]

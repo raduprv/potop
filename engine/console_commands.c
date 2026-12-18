@@ -1390,6 +1390,7 @@ void console_run_command(console_t *console, potop_t *potop, const char *line, c
 				{
 					occlusion->ray_reach_meters = has_third ? (float)SDL_clamp(SDL_atof(third), 0.5, 2000.0) : 30.0f;
 					occlusion->ray_far_share = 0.0f;
+					occlusion->ray_history_weight = occlusion->ray_history_weight > 0.0f ? occlusion->ray_history_weight : 0.95f;
 					if (!scene->on)
 					{
 						scene->on = true;
@@ -1404,6 +1405,12 @@ void console_run_command(console_t *console, potop_t *potop, const char *line, c
 			else if (has_second && SDL_strcmp(first, "far") == 0)
 			{
 				potop->world.ambient_occlusion.ray_far_share = (float)SDL_clamp(SDL_atof(second), 0.0, 1.0);
+			}
+			else if (has_second && SDL_strcmp(first, "history") == 0)
+			{
+				// (how much of the frames before stays each frame: 0.875
+				// is the screen's own, about eight frames; 0.95 twenty)
+				potop->world.ambient_occlusion.ray_history_weight = (float)SDL_clamp(SDL_atof(second), 0.5, 0.99);
 			}
 			SDL_Log("rays: %s, within %.0f m of the eye: %d instances (the ground's patch of %d triangles one of them), room for %u",
 				scene->on ? "on" : "off", (double)scene->reach_meters, scene->instance_count, scene->ground_triangles, scene->top_room);
