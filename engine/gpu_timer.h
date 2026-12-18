@@ -39,6 +39,7 @@ typedef enum
 	GPU_PASS_CLOUDS_DOME,          // the volumetric clouds: their dome's part of the frame made (compute)
 	GPU_PASS_CLOUDS_SHADOW,        // ...their shadows' map's part (compute)
 	GPU_PASS_CLOUDS_DRAW,          // ...and the dome laid over the scene
+	GPU_PASS_RAYS_BUILD,           // the rays' structures made again (ray_scene.c; in the frames it is)
 	GPU_PASS_GRASS_SCATTER,        // the grass's blades placed (grass_scatter.comp; before the scene, in no other part)
 	GPU_PASS_GRASS_DRAW,           // the grass drawn (between the objects and the actors: its time is taken out of the objects' part)
 	GPU_PASS_COUNT

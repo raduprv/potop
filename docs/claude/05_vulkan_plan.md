@@ -782,7 +782,18 @@ number; a record a draw with its material's slots.
    structure: set 4, binding 2, read by the fragment shaders). With the
    rays on, every buffer's memory is such that its address can be
    taken, and vertex and index buffers can be built from.
-2. *The structure.* A bottom structure a model that is in, made once
+2. *The structure.* **A trial of it written** (18 Dec; compiled, not
+   seen running by anyone: the console's `rays on [meters]`, off until
+   then; `rays` tells what there is and how many MB, gpu_times'
+   `rays: build` what making it costs). Radu asked for everything in
+   it first, to see the worst: every model whose geometry is in the
+   shared buffers, at its finest detail, leaves as whole cards, and a
+   patch of the ground's heights (a vertex every 2 m), within 150 m of
+   the eye; made again when the eye changes cell, when the objects'
+   cells change, and every 120 frames (what moved is that late). Not in
+   it yet: the type's own word in objects.ini, objects laid down by a
+   flood or parts as they have turned, coarser levels of detail.
+   What it is to become: a bottom structure a model that is in, made once
    from its part of the shared buffers; one for each of the terrain's
    chunks near the eye, made again when its ground changes. A top one of
    the instances within so many meters of the eye, made again each frame

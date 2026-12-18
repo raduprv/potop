@@ -961,6 +961,20 @@ static void set_model_in_pool(objects_t *objects, int model, bool in_pool)
 	{
 		return;
 	}
+	// (another model's geometry: the rays' structure of the one before goes)
+	if (!in_pool && model < objects->ray_bottom_capacity)
+	{
+		if (objects->ray_bottoms[model] != NULL)
+		{
+			gpu_ray_structure_release(objects->ray_bottoms[model]);
+			objects->ray_bottoms[model] = NULL;
+			objects->ray_bottom_count--;
+			// (the scene's structure still tells of it: made again, which
+			// the cells' stamp asks for, ray_scene.c)
+			objects->grid_stamp++;
+		}
+		objects->ray_bottom_tried[model] = 0;
+	}
 	if (model >= objects->model_in_pool_capacity)
 	{
 		int capacity = SDL_max(objects->model_count, model + 1) + 64;
@@ -1837,6 +1851,7 @@ void objects_destroy(objects_t *objects)
 			objects->plant_pool_index_buffer, objects->order_buffer, objects->nearest_buffer, objects->cell_table_buffer };
 
 		release_old_pool(objects);
+		objects_ray_release(objects);
 		for (int p = 0; p < OBJECTS_PASSES; p++)
 		{
 			if (objects->cell_work_buffers[p] != NULL)
@@ -9220,6 +9235,221 @@ void objects_note_moved(objects_t *objects, int k)
 	objects->moved_told_others++;
 	add_moved_box(objects, vec3_make(center.x - reach, center.y - reach, center.z - reach),
 		vec3_make(center.x + reach, center.y + reach, center.z + reach));
+}
+
+// A model's bottom structure for the rays, made now if it was never asked
+// for and the call's count of makings allows (NULL: none, or not yet)
+#define RAY_BOTTOMS_A_CALL 24
+static gpu_ray_structure_t *model_ray_bottom(objects_t *objects, int m, int *makings_left, bool *more_to_make)
+{
+	const object_model_t *model = &objects->models[m];
+	impostor_geometry_t geometry;
+	int first_index = 0;
+	int last_index = 0;
+
+	if (m >= objects->ray_bottom_capacity)
+	{
+		int capacity = objects->model_count + 64;
+		gpu_ray_structure_t **bottoms = SDL_realloc(objects->ray_bottoms, sizeof(*bottoms) * (size_t)capacity);
+		uint8_t *tried = bottoms != NULL ? SDL_realloc(objects->ray_bottom_tried, (size_t)capacity) : NULL;
+
+		if (bottoms != NULL)
+		{
+			objects->ray_bottoms = bottoms;
+		}
+		if (tried == NULL)
+		{
+			return NULL;
+		}
+		objects->ray_bottom_tried = tried;
+		for (int i = objects->ray_bottom_capacity; i < capacity; i++)
+		{
+			objects->ray_bottoms[i] = NULL;
+			objects->ray_bottom_tried[i] = 0;
+		}
+		objects->ray_bottom_capacity = capacity;
+	}
+	if (objects->ray_bottoms[m] != NULL || objects->ray_bottom_tried[m] != 0)
+	{
+		return objects->ray_bottoms[m];
+	}
+	if (*makings_left <= 0)
+	{
+		*more_to_make = true;
+		return NULL;
+	}
+	// (its geometry in the shared buffers, as the impostors' baker takes
+	// it; a model not there yet is asked for again)
+	if (!model_card_geometry(objects, m, &geometry))
+	{
+		return NULL;
+	}
+	// Its finest detail: from its materials' first index to their last
+	// (a coarser level is the first part of each material's, or a mesh of
+	// its own after them)
+	for (int i = 0; i < model->material_count; i++)
+	{
+		const object_material_t *material = &model->materials[i];
+
+		if (material->index_count <= 0)
+		{
+			continue;
+		}
+		if (last_index == 0 || material->index_offset < first_index)
+		{
+			first_index = material->index_offset;
+		}
+		last_index = SDL_max(last_index, material->index_offset + material->index_count);
+	}
+	objects->ray_bottom_tried[m] = 1;
+	if (last_index - first_index < 3 || model->vertex_total == 0)
+	{
+		return NULL;
+	}
+	(*makings_left)--;
+	objects->ray_bottoms[m] = gpu_ray_bottom_create(geometry.vertex_buffer, geometry.vertex_offset, (uint32_t)OBJECT_MODEL_VERTEX_BYTES,
+		(uint32_t)model->vertex_total, geometry.index_buffer, geometry.index_offset + (uint32_t)sizeof(uint32_t) * (uint32_t)first_index,
+		(uint32_t)(last_index - first_index) / 3u);
+	if (objects->ray_bottoms[m] != NULL)
+	{
+		objects->ray_bottom_count++;
+		objects->ray_bottom_triangles += (uint64_t)(last_index - first_index) / 3u;
+	}
+	return objects->ray_bottoms[m];
+}
+
+// An object as an instance for the rays, if it has a model with a bottom
+// structure and stands within reach of the eye
+static void add_ray_instance(objects_t *objects, int k, vec3_t eye, float reach_meters, int *count, int *makings_left, bool *more_to_make)
+{
+	const object_instance_t *instance = &objects->instances[k];
+	int m = objects_instance_model(objects, instance);
+	float dx = instance->x - eye.x;
+	float dz = instance->z - eye.z;
+	gpu_ray_structure_t *bottom;
+	gpu_ray_instance_t *out;
+	float x = instance->rotation[0];
+	float y = instance->rotation[1];
+	float z = instance->rotation[2];
+	float w = instance->rotation[3];
+	float scale = instance->scale;
+
+	if (m < 0 || m >= objects->model_count || dx * dx + dz * dz > reach_meters * reach_meters)
+	{
+		return;
+	}
+	bottom = model_ray_bottom(objects, m, makings_left, more_to_make);
+	if (bottom == NULL)
+	{
+		return;
+	}
+	// (room for this one and the caller's one after the last)
+	if (*count + 2 > objects->ray_instance_capacity)
+	{
+		int capacity = objects->ray_instance_capacity * 2 + 4096;
+		gpu_ray_instance_t *grown = SDL_realloc(objects->ray_instances, sizeof(*grown) * (size_t)capacity);
+
+		if (grown == NULL)
+		{
+			return;
+		}
+		objects->ray_instances = grown;
+		objects->ray_instance_capacity = capacity;
+	}
+	// Where it stands, turned and scaled as it is drawn (not laid down by
+	// a flood, nor a module's part as it has turned: the trial's)
+	out = &objects->ray_instances[*count];
+	out->transform[0] = (1.0f - 2.0f * (y * y + z * z)) * scale;
+	out->transform[1] = (2.0f * (x * y - z * w)) * scale;
+	out->transform[2] = (2.0f * (x * z + y * w)) * scale;
+	out->transform[3] = instance->x;
+	out->transform[4] = (2.0f * (x * y + z * w)) * scale;
+	out->transform[5] = (1.0f - 2.0f * (x * x + z * z)) * scale;
+	out->transform[6] = (2.0f * (y * z - x * w)) * scale;
+	out->transform[7] = instance->y;
+	out->transform[8] = (2.0f * (x * z - y * w)) * scale;
+	out->transform[9] = (2.0f * (y * z + x * w)) * scale;
+	out->transform[10] = (1.0f - 2.0f * (x * x + y * y)) * scale;
+	out->transform[11] = instance->z;
+	out->bottom = bottom;
+	out->number = (uint32_t)k & 0xFFFFFFu;
+	(*count)++;
+}
+
+int objects_ray_instances(objects_t *objects, vec3_t eye, float reach_meters, gpu_ray_instance_t **instances_out, bool *more_to_make)
+{
+	int makings_left = RAY_BOTTOMS_A_CALL;
+	int count = 0;
+	int cell_count = objects->grid_size * objects->grid_size;
+
+	*more_to_make = false;
+	*instances_out = NULL;
+	if (!gpu_rays_available() || objects->grid_first == NULL || objects->grid_size <= 0 || objects->instance_count == 0)
+	{
+		return 0;
+	}
+	// (room for the caller's one even where no object is near)
+	if (objects->ray_instance_capacity < 2)
+	{
+		gpu_ray_instance_t *first = SDL_realloc(objects->ray_instances, sizeof(*first) * 4096);
+
+		if (first == NULL)
+		{
+			return 0;
+		}
+		objects->ray_instances = first;
+		objects->ray_instance_capacity = 4096;
+	}
+	// The cells the reach touches; then the free objects (after the last
+	// cell) and those added since the objects were last sorted
+	{
+		int first_i = clamp_int(floor_to_int((eye.x - reach_meters) / OBJECTS_GRID_CELL_METERS), 0, objects->grid_size - 1);
+		int first_j = clamp_int(floor_to_int((eye.z - reach_meters) / OBJECTS_GRID_CELL_METERS), 0, objects->grid_size - 1);
+		int last_i = clamp_int(floor_to_int((eye.x + reach_meters) / OBJECTS_GRID_CELL_METERS), 0, objects->grid_size - 1);
+		int last_j = clamp_int(floor_to_int((eye.z + reach_meters) / OBJECTS_GRID_CELL_METERS), 0, objects->grid_size - 1);
+
+		for (int j = first_j; j <= last_j; j++)
+		{
+			int first = objects->grid_first[j * objects->grid_size + first_i];
+			int last = SDL_min(objects->grid_first[j * objects->grid_size + last_i + 1], objects->instance_count);
+
+			for (int k = first; k < last; k++)
+			{
+				add_ray_instance(objects, k, eye, reach_meters, &count, &makings_left, more_to_make);
+			}
+		}
+	}
+	for (int k = objects->grid_first[cell_count]; k < objects->grid_first[cell_count + 1] && k < objects->instance_count; k++)
+	{
+		add_ray_instance(objects, k, eye, reach_meters, &count, &makings_left, more_to_make);
+	}
+	for (int k = SDL_max(objects->sorted_count, objects->grid_first[cell_count + 1]); k < objects->instance_count; k++)
+	{
+		add_ray_instance(objects, k, eye, reach_meters, &count, &makings_left, more_to_make);
+	}
+	*instances_out = objects->ray_instances;
+	return count;
+}
+
+void objects_ray_release(objects_t *objects)
+{
+	for (int m = 0; m < objects->ray_bottom_capacity; m++)
+	{
+		if (objects->ray_bottoms[m] != NULL)
+		{
+			gpu_ray_structure_release(objects->ray_bottoms[m]);
+		}
+	}
+	SDL_free(objects->ray_bottoms);
+	SDL_free(objects->ray_bottom_tried);
+	SDL_free(objects->ray_instances);
+	objects->ray_bottoms = NULL;
+	objects->ray_bottom_tried = NULL;
+	objects->ray_bottom_capacity = 0;
+	objects->ray_instances = NULL;
+	objects->ray_instance_capacity = 0;
+	objects->ray_bottom_count = 0;
+	objects->ray_bottom_triangles = 0;
 }
 
 void objects_note_body_moved(objects_t *objects, int k, const float place_before[3])

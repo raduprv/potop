@@ -1389,6 +1389,8 @@ static void render_frame(world_t *world, camera_t *camera, const world_render_op
 			world->objects.ground_height_texture = world->renderer.height_texture;
 			world->objects.ground_water_texture = water_gpu_depth_texture(&world->water);
 			world->objects.eye_under_water = camera->underwater;
+			// (the rays' structures, where they are on: ray_scene.h)
+			ray_scene_update(&world->ray_scene, &world->objects, &world->terrain, camera->eye_position);
 			objects_prepare(&world->objects, camera);
 			frame_profile_end(FRAME_OBJECTS_CULL, cull_start);
 		}

@@ -567,6 +567,8 @@ typedef struct gpu_ray_instance
 	uint32_t number;               // 24 bits: what a shader reads at a hit (rayQueryGetIntersectionInstanceCustomIndexEXT)
 } gpu_ray_instance_t;
 bool gpu_rays_available(void);
+// (how many bytes of the card the structures there are take)
+uint64_t gpu_ray_bytes(void);
 gpu_ray_structure_t *gpu_ray_bottom_create(gpu_buffer_t *vertices, uint32_t vertex_offset, uint32_t vertex_stride, uint32_t vertex_count,
 	gpu_buffer_t *indices, uint32_t index_offset, uint32_t triangle_count);
 gpu_ray_structure_t *gpu_ray_top_create(uint32_t most_instances);

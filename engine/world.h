@@ -36,6 +36,7 @@
 #include "ground_items.h"
 #include "ground_overlay.h"
 #include "hiz.h"
+#include "ray_scene.h"
 #include "layouts.h"
 #include "lights.h"
 #include "map_file.h"
@@ -248,6 +249,7 @@ typedef struct
 	rain_t rain;                   // the rain as it is seen, and the rainbow (rain.h)
 	fog_t fog;                     // the valley fog (fog.h)
 	puddles_t puddles;                   // what the puddles mirror (puddles.h)
+	ray_scene_t ray_scene;             // the scene as the rays see it (ray_scene.h; a trial, off until the console's rays)
 	ambient_occlusion_t ambient_occlusion; // the small scale ambient occlusion from the scene's depth (ambient_occlusion.h)
 	grass_t grass;                 // blades made on the GPU every frame (grass.h)
 	grass_mask_t grass_mask;       // where they thin away round the things that stand (grass_mask.h)

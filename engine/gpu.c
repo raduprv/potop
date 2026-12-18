@@ -2200,6 +2200,11 @@ bool gpu_rays_available(void)
 	return gpu.device != NULL && backend_rays_available(gpu.device);
 }
 
+uint64_t gpu_ray_bytes(void)
+{
+	return gpu.device != NULL ? backend_ray_bytes(gpu.device) : 0;
+}
+
 gpu_ray_structure_t *gpu_ray_bottom_create(gpu_buffer_t *vertices, uint32_t vertex_offset, uint32_t vertex_stride, uint32_t vertex_count,
 	gpu_buffer_t *indices, uint32_t index_offset, uint32_t triangle_count)
 {

@@ -124,6 +124,7 @@ bool backend_draws_counted(SDL_GPUDevice *device);
 struct gpu_ray_structure;
 struct gpu_ray_instance;
 bool backend_rays_available(SDL_GPUDevice *device);
+Uint64 backend_ray_bytes(SDL_GPUDevice *device);
 struct gpu_ray_structure *backend_ray_bottom_create(SDL_GPUCommandBuffer *command_buffer, SDL_GPUBuffer *vertices, Uint32 vertex_offset,
 	Uint32 vertex_stride, Uint32 vertex_count, SDL_GPUBuffer *indices, Uint32 index_offset, Uint32 triangle_count);
 struct gpu_ray_structure *backend_ray_top_create(SDL_GPUDevice *device, Uint32 most_instances);
@@ -579,6 +580,12 @@ static inline bool backend_rays_available(SDL_GPUDevice *device)
 {
 	(void)device;
 	return false;
+}
+
+static inline Uint64 backend_ray_bytes(SDL_GPUDevice *device)
+{
+	(void)device;
+	return 0;
 }
 
 static inline struct gpu_ray_structure *backend_ray_bottom_create(SDL_GPUCommandBuffer *command_buffer, SDL_GPUBuffer *vertices, Uint32 vertex_offset,

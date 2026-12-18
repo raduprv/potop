@@ -323,6 +323,7 @@ struct SDL_GPUDevice
 	// must be a multiple of
 	bool rays_wanted;
 	bool rays;
+	uint64_t ray_bytes;                // of the structures there are (their own buffers, not the scratch memory)
 	bool buffer_addresses;
 	uint32_t scratch_alignment;
 	PFN_vkCreateAccelerationStructureKHR create_structure;
@@ -3873,6 +3874,7 @@ struct gpu_ray_structure
 	VkBuffer buffer;
 	allocation_t allocation;
 	VkDeviceAddress address;           // a bottom one's: what an instance of it tells
+	VkDeviceSize bytes;
 	bool top;
 	// (a top one's: how many instances it was made for, their buffer on
 	// the card, and the scratch memory each building of it uses again)
@@ -3896,6 +3898,7 @@ static void destroy_ray_structure(void *object)
 	{
 		vkDestroyBuffer(vk->device, structure->buffer, NULL);
 		memory_free(&structure->allocation);
+		vk->ray_bytes -= SDL_min(vk->ray_bytes, structure->bytes);
 	}
 	if (structure->instance_buffer != VK_NULL_HANDLE)
 	{
@@ -3946,6 +3949,8 @@ static bool make_structure(gpu_ray_structure_t *structure, VkAccelerationStructu
 	info.buffer = structure->buffer;
 	info.size = size;
 	info.type = type;
+	vk->ray_bytes += size;
+	structure->bytes = size;
 	if (vk->create_structure(vk->device, &info, NULL, &structure->structure) != VK_SUCCESS)
 	{
 		structure->structure = VK_NULL_HANDLE;
@@ -3959,6 +3964,11 @@ static bool make_structure(gpu_ray_structure_t *structure, VkAccelerationStructu
 bool backend_rays_available(SDL_GPUDevice *device)
 {
 	return device->rays;
+}
+
+Uint64 backend_ray_bytes(SDL_GPUDevice *device)
+{
+	return device->ray_bytes;
 }
 
 gpu_ray_structure_t *backend_ray_bottom_create(SDL_GPUCommandBuffer *command_buffer, SDL_GPUBuffer *vertices, Uint32 vertex_offset,

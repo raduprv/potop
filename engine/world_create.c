@@ -213,6 +213,7 @@ void world_destroy(world_t *world)
 		rain_destroy(&world->rain);
 		fog_destroy(&world->fog);
 		ambient_occlusion_destroy(&world->ambient_occlusion);
+		ray_scene_destroy(&world->ray_scene);
 		puddles_destroy(&world->puddles);
 		grass_destroy(&world->grass);
 		grass_mask_destroy(&world->grass_mask);

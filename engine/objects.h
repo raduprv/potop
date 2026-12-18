@@ -495,6 +495,18 @@ typedef struct
 	int old_pool_model_count;
 	uint8_t *model_in_pool;
 	int model_in_pool_capacity;
+	// For the rays (ray_scene.c; a trial): a bottom structure a model whose
+	// geometry is in the shared buffers, at its finest detail, made a few
+	// a call (ray_bottom_tried: asked for once, made or not); the
+	// instances near the eye as objects_ray_instances last gathered them;
+	// how many structures there are and of how many triangles
+	gpu_ray_structure_t **ray_bottoms;
+	uint8_t *ray_bottom_tried;
+	int ray_bottom_capacity;
+	gpu_ray_instance_t *ray_instances;
+	int ray_instance_capacity;
+	int ray_bottom_count;
+	uint64_t ray_bottom_triangles;
 	// Room left in them for buildings' models that come later (a broken
 	// building's piece of a new size): after the buildings' vertices, and at
 	// the end of the indices. One that fits is copied in alone, the rest
@@ -1025,6 +1037,14 @@ void objects_note_moved(objects_t *objects, int k);
 void objects_note_replaced(objects_t *objects, int k);
 // The boxes kept marked on the near map (shadow_map_mark_moving), and let go
 void objects_mark_moved_shadows(objects_t *objects, shadow_map_t *shadow);
+// For the rays (a trial): the objects within reach_meters of the eye, each
+// as an instance of its model's bottom structure (made here, a few a
+// call: more_to_make tells that some are still to be), numbered by its
+// place among the objects. Returns how many; the array is the objects'
+// own, with room for one more after the last (the caller's ground).
+// objects_ray_release: the structures let go
+int objects_ray_instances(objects_t *objects, vec3_t eye, float reach_meters, gpu_ray_instance_t **instances_out, bool *more_to_make);
+void objects_ray_release(objects_t *objects);
 // A body the physics moved (object k, at its new place; place_before:
 // where its shadow was last drawn): marked as objects_note_moved's are, a
 // box round both places, so that the moving layer is drawn again only

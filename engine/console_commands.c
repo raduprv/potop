@@ -1353,6 +1353,40 @@ void console_run_command(console_t *console, potop_t *potop, const char *line, c
 			SDL_Log("render_only: %-11s %s", world_render_skip_name(part), (potop->world.render_skip & (1u << part)) != 0 ? "LEFT OUT" : "drawn");
 		}
 	}
+	else if (SDL_strcmp(command, "rays") == 0)
+	{
+		// A trial: the scene's structures for the rays made and kept, to
+		// see what they cost ("rays on", "rays on 200": within so many
+		// meters of the eye; "rays off"; alone: what there is)
+		ray_scene_t *scene = &potop->world.ray_scene;
+
+		if (!gpu_rays_available())
+		{
+			SDL_Log("rays: this card or backend has none (the engine's own backend: make GPU_BACKEND=vulkan)");
+		}
+		else
+		{
+			if (has_first && SDL_strcmp(first, "on") == 0)
+			{
+				double reach = has_second ? SDL_atof(second) : 150.0;
+
+				scene->on = true;
+				scene->reach_meters = (float)SDL_clamp(reach, 16.0, 2000.0);
+				scene->made = false;
+			}
+			else if (has_first && SDL_strcmp(first, "off") == 0)
+			{
+				scene->on = false;
+			}
+			SDL_Log("rays: %s, within %.0f m of the eye: %d instances (the ground's patch of %d triangles one of them), room for %u",
+				scene->on ? "on" : "off", (double)scene->reach_meters, scene->instance_count, scene->ground_triangles, scene->top_room);
+			SDL_Log("rays: %d models have a structure, of %.2f million triangles in all%s; every structure together: %.1f MB of the card",
+				potop->world.objects.ray_bottom_count, (double)potop->world.objects.ray_bottom_triangles / 1e6,
+				scene->more_to_make ? " (more are being made)" : "", (double)gpu_ray_bytes() / 1048576.0);
+			SDL_Log("rays: the scene's structure made again %d times since this was last asked (gpu_times: rays: build)", scene->makings);
+			scene->makings = 0;
+		}
+	}
 	else if (SDL_strcmp(command, "shading_rate") == 0)
 	{
 		// A trial: the terrain's or the water's pixels shaded in blocks
