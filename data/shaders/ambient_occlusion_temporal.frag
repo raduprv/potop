@@ -20,7 +20,7 @@ layout(std140, set = UNIFORM_SET, binding = 1) uniform temporal_block
 	mat4 previous_view_projection; // last frame's view_projection_relative (from last frame's eye)
 	vec4 eye_moved;                // this frame's eye minus last frame's
 	vec4 temporal_size;            // the scene's width and height, the half size target's
-	vec4 temporal_history;         // x: the history's weight, y: 1 if there is a history, z: 1 if a pixel without one takes its neighbors' mean (the rays' variant)
+	vec4 temporal_history;         // x: the history's weight, y: 1 if there is a history, z: 1 if a pixel without one takes its neighbors' mean (the rays' variant), w: how many pixels each way this frame's own is smoothed over before it joins the history (0: not; the rays' variant, the console's rays smooth)
 };
 
 layout(location = 0) in vec2 screen_point;
@@ -32,15 +32,19 @@ layout(location = 0) out vec4 fragment_color;
 // frame's own value is a ray's hit or miss (it would stay black or white
 // for as many frames as the history is long: specks, wherever the history
 // is lost as the eye moves)
-float neighbors_mean(ivec2 half_pixel, ivec2 half_size, vec2 current)
+// (the same mean is what smooths this frame's own, reach pixels each way,
+// before it joins the history: a ray a pixel is a grain the history alone
+// takes many frames to wear down, and loses wherever something moves, the
+// leaves; nine or twenty five rays' worth at once for as many reads)
+float neighbors_mean(ivec2 half_pixel, ivec2 half_size, vec2 current, int reach)
 {
 	float tolerance = 0.05 * current.y + 0.1;
 	float total = current.x;
 	float count = 1.0;
 
-	for (int y = -2; y <= 2; y++)
+	for (int y = -reach; y <= reach; y++)
 	{
-		for (int x = -2; x <= 2; x++)
+		for (int x = -reach; x <= reach; x++)
 		{
 			ivec2 at = half_pixel + ivec2(x, y);
 
@@ -75,12 +79,21 @@ void main()
 	}
 	// (no history, here or anywhere: see neighbors_mean)
 	bool gathers = temporal_history.z > 0.5;
+	int smooth_reach = int(temporal_history.w + 0.5);
+
+	if (smooth_reach > 0)
+	{
+		current.x = neighbors_mean(half_pixel, half_size, current, smooth_reach);
+		fragment_color.x = current.x;
+		// (smoothed already: what has no history starts from this)
+		gathers = gathers && smooth_reach < 2;
+	}
 
 	if (temporal_history.y < 0.5)
 	{
 		if (gathers)
 		{
-			fragment_color.x = neighbors_mean(half_pixel, half_size, current);
+			fragment_color.x = neighbors_mean(half_pixel, half_size, current, 2);
 		}
 		return;
 	}
@@ -95,7 +108,7 @@ void main()
 	{
 		if (gathers)
 		{
-			fragment_color.x = neighbors_mean(half_pixel, half_size, current);
+			fragment_color.x = neighbors_mean(half_pixel, half_size, current, 2);
 		}
 		return;
 	}
@@ -136,7 +149,7 @@ void main()
 	{
 		if (gathers)
 		{
-			fragment_color.x = neighbors_mean(half_pixel, half_size, current);
+			fragment_color.x = neighbors_mean(half_pixel, half_size, current, 2);
 		}
 		return;
 	}

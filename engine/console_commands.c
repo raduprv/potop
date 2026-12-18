@@ -1390,7 +1390,11 @@ void console_run_command(console_t *console, potop_t *potop, const char *line, c
 				{
 					occlusion->ray_reach_meters = has_third ? (float)SDL_clamp(SDL_atof(third), 0.5, 2000.0) : 30.0f;
 					occlusion->ray_far_share = 0.0f;
-					occlusion->ray_history_weight = occlusion->ray_history_weight > 0.0f ? occlusion->ray_history_weight : 0.95f;
+					if (occlusion->ray_history_weight <= 0.0f)
+					{
+						occlusion->ray_history_weight = 0.95f;
+						occlusion->ray_smooth_reach = 2;
+					}
 					if (!scene->on)
 					{
 						scene->on = true;
@@ -1405,6 +1409,13 @@ void console_run_command(console_t *console, potop_t *potop, const char *line, c
 			else if (has_second && SDL_strcmp(first, "far") == 0)
 			{
 				potop->world.ambient_occlusion.ray_far_share = (float)SDL_clamp(SDL_atof(second), 0.0, 1.0);
+			}
+			else if (has_second && SDL_strcmp(first, "smooth") == 0)
+			{
+				// ("rays smooth 2": this frame's rays smoothed over two
+				// half size pixels each way, five by five, before they
+				// join the history; 1 three by three, 0 not)
+				potop->world.ambient_occlusion.ray_smooth_reach = SDL_clamp(SDL_atoi(second), 0, 3);
 			}
 			else if (has_second && SDL_strcmp(first, "history") == 0)
 			{

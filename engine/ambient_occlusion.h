@@ -53,6 +53,7 @@ typedef struct
 	float ray_far_share;
 	gpu_buffer_t *ray_parts;           // the objects' parts' records (objects.h, ray_part_buffer; set by who draws): none, no rays
 	float ray_history_weight;          // the history's share each frame with the rays (the console's rays history)
+	int ray_smooth_reach;              // this frame's rays smoothed over so many half size pixels each way before the history (the console's rays smooth; 0: not)
 	gpu_pipeline_t *rays_pipeline;
 	bool rays_tried;
 	gpu_pipeline_t *temporal_pipeline;    // step 1b, into history_textures[history_written]

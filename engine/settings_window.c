@@ -506,6 +506,8 @@ static const ui_setting_t ui_settings[] = {
 	HEADING(TAB_DEBUG, "Leaves' light"),
 	{ TAB_DEBUG, "render", "crown_shade", "Crown's own shade", 0, 2.5f, 0.05f, EFFECT_LIVE, NULL, NULL,
 		"How much of the sun a crown's foliage takes on the way to a leaf: a lit side and a dark one, and what stops the sun let through the leaves (0: none)", false },
+	{ TAB_DEBUG, "render", "crown_depth_shade", "Deep in the crown darker", 0, 0, 0, EFFECT_LIVE, NULL, NULL,
+		"A leaf deep in its crown takes less light, by the depth its model carries: the crowns' own made up occlusion (off: none, to see them by the ambient occlusion alone, the rays'. The impostors keep it as they were baked)", false },
 	{ TAB_DEBUG, "render", "leaf_through", "Sun through a leaf", 0, 1.5f, 0.01f, EFFECT_LIVE, NULL, NULL,
 		"How much of the sun a leaf turned away from it lets through: the shaded side of a crown, the trees against the sun", false },
 	{ TAB_DEBUG, "render", "leaf_glow", "Glow against the sun", 0, 1.5f, 0.01f, EFFECT_LIVE, NULL, NULL,

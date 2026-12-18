@@ -252,9 +252,9 @@ void main()
 			through_back = plant_part_off(PLANT_PART_LEAF_THROUGH) ? 0.0 : leaf_light.x * max(-facing_sun, 0.0) * tissue;
 		}
 		// Deep in the crown (plant.vert's crown_depth: the tangent's size,
-		// tools/potop_plant)
+		// tools/potop_plant; left out by render.crown_depth_shade off)
 		{
-			shade = crown_depth > 1e-3 ? min(crown_depth, 1.5) : 1.0;
+			shade = crown_depth > 1e-3 && shadow_quick.w < 0.5 ? min(crown_depth, 1.5) : 1.0;
 		}
 		// The sun through the leaves, seen against it
 		if (!plant_part_off(PLANT_PART_LEAF_THROUGH))
