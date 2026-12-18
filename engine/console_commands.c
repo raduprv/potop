@@ -1371,7 +1371,17 @@ void console_run_command(console_t *console, potop_t *potop, const char *line, c
 		{
 			if (has_second && SDL_strcmp(first, "terrain") == 0)
 			{
+				// ("shading_rate terrain 2 123": the levels of detail 1, 2
+				// and 3 alone, 0 the finest, nearest the eye; none told: all)
 				potop->world.terrain_shading_block = block;
+				potop->world.terrain_shading_levels = 0u;
+				for (const char *digit = third; has_third && *digit != '\0'; digit++)
+				{
+					if (*digit >= '0' && *digit < '0' + TERRAIN_LOD_LEVEL_COUNT)
+					{
+						potop->world.terrain_shading_levels |= 1u << (*digit - '0');
+					}
+				}
 			}
 			else if (has_second && SDL_strcmp(first, "water") == 0)
 			{
@@ -1381,8 +1391,17 @@ void console_run_command(console_t *console, potop_t *potop, const char *line, c
 			{
 				SDL_Log("shading_rate: terrain or water, then 1, 2 or 4");
 			}
-			SDL_Log("shading_rate: the terrain in blocks of %d, the water in blocks of %d", SDL_max(potop->world.terrain_shading_block, 1),
+			SDL_Log("shading_rate: the terrain in blocks of %d (levels of detail: %s%s%s%s%s%s%s), the water in blocks of %d",
+				SDL_max(potop->world.terrain_shading_block, 1), potop->world.terrain_shading_levels == 0u ? "all" : "",
+				(potop->world.terrain_shading_levels & 1u) != 0u ? "0" : "", (potop->world.terrain_shading_levels & 2u) != 0u ? "1" : "",
+				(potop->world.terrain_shading_levels & 4u) != 0u ? "2" : "", (potop->world.terrain_shading_levels & 8u) != 0u ? "3" : "",
+				(potop->world.terrain_shading_levels & 16u) != 0u ? "4" : "", (potop->world.terrain_shading_levels & 32u) != 0u ? "5" : "",
 				SDL_max(potop->world.water_shading_block, 1));
+			// (how many chunks the last frame drew at each level)
+			SDL_Log("shading_rate: the terrain's chunks at each level of detail last frame: %d %d %d %d %d %d",
+				potop->world.renderer.chunks_per_lod_level[0], potop->world.renderer.chunks_per_lod_level[1],
+				potop->world.renderer.chunks_per_lod_level[2], potop->world.renderer.chunks_per_lod_level[3],
+				potop->world.renderer.chunks_per_lod_level[4], potop->world.renderer.chunks_per_lod_level[5]);
 		}
 	}
 	else if (SDL_strcmp(command, "gpu_times") == 0)

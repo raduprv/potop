@@ -410,6 +410,7 @@ typedef struct
 	// pixels shaded in blocks of so many a side (0 or 1: each pixel; 2, 4),
 	// gpu_pass_shading_rate; to see what it saves and how it looks
 	int terrain_shading_block;
+	uint32_t terrain_shading_levels;   // a bit a level of the terrain's detail it is for (0: all)
 	int water_shading_block;
 	struct
 	{

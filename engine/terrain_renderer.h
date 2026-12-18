@@ -59,6 +59,11 @@ typedef struct
 	gpu_buffer_t *vertex_buffer;  // the chunk grid: cell offsets (x, y), floats
 	gpu_buffer_t *index_buffer;   // 16 bit, every level of detail one after the other
 	int index_count;               // full detail grid, at the start of the buffer
+	// A trial (the console's shading_rate): the levels of detail whose bit
+	// is set are shaded in blocks of shading_block pixels a side
+	// (gpu_pass_shading_rate), the others each pixel
+	int shading_block;
+	uint32_t shading_levels;
 	int lod_index_offset[TERRAIN_LOD_LEVEL_COUNT]; // in indices
 	int lod_index_count[TERRAIN_LOD_LEVEL_COUNT];
 

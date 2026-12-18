@@ -2272,9 +2272,20 @@ void terrain_renderer_draw(terrain_renderer_t *renderer, gpu_render_pass_t *pass
 		chunk.lod_morph_range[1] = morphs ? 1.0f / (morph_end - morph_start) : 0.0f;
 		gpu_push_block(GPU_STAGE_VERTEX, 1, &chunk, sizeof(chunk));
 		gpu_pass_vertex_bindings(pass, 1, &instance_binding, 1);
+		// (the trial: this level's pixels in blocks, or each one)
+		if (renderer->shading_block > 1)
+		{
+			uint32_t block = (renderer->shading_levels & (1u << level)) != 0u ? (uint32_t)renderer->shading_block : 1u;
+
+			gpu_pass_shading_rate(pass, block, block);
+		}
 		gpu_draw_indexed(pass, (uint32_t)renderer->lod_index_count[level], (uint32_t)count, (uint32_t)renderer->lod_index_offset[level], 0, 0);
 		renderer->chunks_per_lod_level[level] += count;
 		renderer->triangles_drawn += count * renderer->lod_index_count[level] / 3;
+	}
+	if (renderer->shading_block > 1)
+	{
+		gpu_pass_shading_rate(pass, 1, 1);
 	}
 	// The full detail chunks with ground hidden under buildings: one draw
 	// each, its quads but the hidden ones

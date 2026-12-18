@@ -1576,17 +1576,12 @@ static void render_frame(world_t *world, camera_t *camera, const world_render_op
 		gpu_timer_begin(&world->gpu_timer, GPU_PASS_TERRAIN);
 		if (!skipped(world, WORLD_SKIP_TERRAIN))
 		{
-			// (the trial: world.h, terrain_shading_block)
-			if (world->terrain_shading_block > 1)
-			{
-				gpu_pass_shading_rate(pass, (uint32_t)world->terrain_shading_block, (uint32_t)world->terrain_shading_block);
-			}
+			// (the trial: world.h, terrain_shading_block; the levels of
+			// detail it is for, all of them if none was told)
+			world->renderer.shading_block = world->terrain_shading_block;
+			world->renderer.shading_levels = world->terrain_shading_levels != 0u ? world->terrain_shading_levels : 0xFFFFFFFFu;
 			terrain_renderer_draw(&world->renderer, pass, &world->terrain, camera, &world->lit_render, &options->brush, &world->shadow,
 				&world->near_shadow);
-			if (world->terrain_shading_block > 1)
-			{
-				gpu_pass_shading_rate(pass, 1, 1);
-			}
 		}
 		gpu_timer_end(&world->gpu_timer, GPU_PASS_TERRAIN);
 		trace_mark("terrain drawn");
