@@ -103,7 +103,7 @@ bool backend_timestamps_begin_frame(SDL_GPUCommandBuffer *command_buffer, Uint64
 // picture (gpu.h's gpu_occlusion_*). backend_occlusion_begin_frame begins
 // the frame's set in the frame's command buffer, outside any pass, and
 // gives an older set's answers; false: none here
-bool backend_occlusion_begin_frame(SDL_GPUCommandBuffer *command_buffer, bool *known, bool *shown, Uint32 slot_count);
+bool backend_occlusion_begin_frame(SDL_GPUCommandBuffer *command_buffer, bool *known, Uint32 *pixels, Uint32 slot_count);
 void backend_occlusion_begin(SDL_GPUCommandBuffer *command_buffer, Uint32 slot);
 void backend_occlusion_end(SDL_GPUCommandBuffer *command_buffer, Uint32 slot);
 // Not SDL_GPU's either: the texture table, one set of every texture put in
@@ -535,11 +535,11 @@ static inline void backend_write_timestamp(SDL_GPUCommandBuffer *command_buffer,
 	(void)slot;
 }
 
-static inline bool backend_occlusion_begin_frame(SDL_GPUCommandBuffer *command_buffer, bool *known, bool *shown, Uint32 slot_count)
+static inline bool backend_occlusion_begin_frame(SDL_GPUCommandBuffer *command_buffer, bool *known, Uint32 *pixels, Uint32 slot_count)
 {
 	(void)command_buffer;
 	(void)known;
-	(void)shown;
+	(void)pixels;
 	(void)slot_count;
 	return false;
 }

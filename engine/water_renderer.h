@@ -89,6 +89,7 @@ typedef struct
 	// scene mirrored in the plane at mirror_level, left and right swapped
 	gpu_texture_t *mirror_texture;
 	float mirror_level;
+	bool sky_alone;                // the surface with the sky's reflection alone: no march over the scene's copy (too few pixels of it to tell; world_render.c)
 	int shading_block;             // the water's pixels shaded in blocks of so many a side (world.h, water_shading_block)
 	int mirror_scene_width;        // the size of the scene the water is drawn into (the mirror is read by the pixel's place in it)
 	int mirror_scene_height;

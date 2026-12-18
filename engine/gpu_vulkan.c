@@ -363,6 +363,7 @@ struct SDL_GPUDevice
 	uint64_t occlusion_sequence;       // the command buffer it was begun in
 	uint32_t occlusion_begun[OCCLUSION_FRAMES];  // a bit a slot: begun in that set
 	uint32_t occlusion_ended[OCCLUSION_FRAMES];  // and ended
+	bool occlusion_precise;            // the card counts the pixels (or says only whether any)
 	SDL_GPUFence **free_fences;
 	int free_fence_count;
 	int free_fence_capacity;
@@ -938,6 +939,8 @@ static bool create_logical_device(void)
 	// textures)
 	features.features.independentBlend = supported.independentBlend;
 	features.features.samplerAnisotropy = supported.samplerAnisotropy;
+	features.features.occlusionQueryPrecise = supported.occlusionQueryPrecise;
+	vk->occlusion_precise = supported.occlusionQueryPrecise == VK_TRUE;
 	features.features.depthClamp = supported.depthClamp;
 	features.features.fillModeNonSolid = supported.fillModeNonSolid;
 	features.features.multiDrawIndirect = supported.multiDrawIndirect;
@@ -4344,7 +4347,7 @@ void backend_write_timestamp(SDL_GPUCommandBuffer *command_buffer, Uint32 slot)
 
 // Whether some draws reached the picture
 
-bool backend_occlusion_begin_frame(SDL_GPUCommandBuffer *command_buffer, bool *known, bool *shown, Uint32 slot_count)
+bool backend_occlusion_begin_frame(SDL_GPUCommandBuffer *command_buffer, bool *known, Uint32 *pixels, Uint32 slot_count)
 {
 	uint32_t next = (vk->occlusion_frame + 1) % OCCLUSION_FRAMES;
 	uint32_t count = SDL_min(slot_count, (uint32_t)OCCLUSION_SLOTS);
@@ -4368,7 +4371,8 @@ bool backend_occlusion_begin_frame(SDL_GPUCommandBuffer *command_buffer, bool *k
 			if ((vk->occlusion_ended[next] & (1u << i)) != 0 && results[i][1] != 0)
 			{
 				known[i] = true;
-				shown[i] = results[i][0] != 0;
+				// (counted, or whether any alone: then as many as can be)
+				pixels[i] = results[i][0] == 0 ? 0u : (vk->occlusion_precise ? (uint32_t)SDL_min(results[i][0], (uint64_t)UINT32_MAX) : UINT32_MAX);
 			}
 		}
 	}
@@ -4392,8 +4396,9 @@ void backend_occlusion_begin(SDL_GPUCommandBuffer *command_buffer, Uint32 slot)
 		return;
 	}
 	vk->occlusion_begun[vk->occlusion_frame] |= bit;
-	// (not a precise count: whether any, which every card answers)
-	vkCmdBeginQuery(command_buffer->commands, vk->occlusion_pool, vk->occlusion_frame * OCCLUSION_SLOTS + slot, 0);
+	// (the pixels counted where the card can; whether any, which every card answers)
+	vkCmdBeginQuery(command_buffer->commands, vk->occlusion_pool, vk->occlusion_frame * OCCLUSION_SLOTS + slot,
+		vk->occlusion_precise ? VK_QUERY_CONTROL_PRECISE_BIT : 0);
 }
 
 void backend_occlusion_end(SDL_GPUCommandBuffer *command_buffer, Uint32 slot)

@@ -196,7 +196,7 @@ int main(void)
 	// turn comes again (some frames after; a set a frame)
 	{
 		bool known[GPU_OCCLUSION_SLOTS];
-		bool shown[GPU_OCCLUSION_SLOTS];
+		uint32_t shown[GPU_OCCLUSION_SLOTS];
 		bool asked = false;
 
 		for (int frame = 0; frame < 8; frame++)
@@ -225,9 +225,9 @@ int main(void)
 		}
 		if (asked)
 		{
-			printf("asked of the card: the quad drawn known %d shown %d (expected 1 1), nothing drawn known %d shown %d (expected 1 0)\n", known[0],
-				shown[0], known[1], shown[1]);
-			failed |= !known[0] || !shown[0] || !known[1] || shown[1];
+			printf("asked of the card: the quad drawn known %d, %u pixels (expected 1, 32 or as many as can be), nothing drawn known %d, %u pixels "
+				"(expected 1, 0)\n", known[0], shown[0], known[1], shown[1]);
+			failed |= !known[0] || (shown[0] != 32u && shown[0] != UINT32_MAX) || !known[1] || shown[1] != 0u;
 		}
 		else
 		{

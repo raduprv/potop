@@ -192,7 +192,8 @@ void game_update_debug(game_t *game, potop_t *potop, bool toggle, float seconds)
 			: camera.water_mirror_state == 1 ? "not drawn (no water in view)"
 			: camera.water_mirror_state == 2 ? "not drawn (no deep water in view)"
 			: camera.water_mirror_state == 5 ? "not drawn (the water is hidden by what is in front)"
-			: camera.water_mirror_state == 6 ? "not drawn (no pixel of the water reached the picture)" : "NOT DRAWN (could not be made)");
+			: camera.water_mirror_state == 6 ? "not drawn (too few pixels of far water: the sky alone in it)"
+			: camera.water_mirror_state == 7 ? "not drawn (night)" : "NOT DRAWN (could not be made)");
 	}
 	potop_debug_line(potop, line);
 	SDL_snprintf(line, sizeof(line), "Going: %s", camera.gait == POTOP_GAIT_CRAWL ? "crawling" : camera.gait == POTOP_GAIT_RUN ? "running"

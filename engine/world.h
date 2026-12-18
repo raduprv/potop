@@ -113,7 +113,8 @@ typedef enum
 	WORLD_MIRROR_DRAWN,
 	WORLD_MIRROR_FAILED,
 	WORLD_MIRROR_HIDDEN,           // no water in view, some within the view's bounds behind what is in front
-	WORLD_MIRROR_NO_PIXEL          // water drawn, the card says none of it reached the picture for a while
+	WORLD_MIRROR_NO_PIXEL,         // far water drawn, the card says too little of it reached the picture: the sky alone in it
+	WORLD_MIRROR_NIGHT             // the sun down: the mirror left out (nothing of it would be seen)
 } world_mirror_state_t;
 
 typedef struct
@@ -256,7 +257,9 @@ typedef struct
 	ray_scene_t ray_scene;             // the scene as the rays see it (ray_scene.h; a trial, off until the console's rays)
 	sky_fill_t sky_fill;               // the sky's light on the ground by rays (sky_fill.h; a trial: the console's sky_fill)
 	sky_window_t sky_window;           // the fine window of it round the eye (sky_window.h; a trial: the console's sky_window)
-	double water_shown_seconds;        // when the card last said some of the water reached the picture, or could not say (world_render.c)
+	double water_shown_seconds;        // when the card last said enough of the water reached the picture, or could not say (world_render.c)
+	bool water_plenty;                 // enough of it by the last answers (the mirror and the reflections are worth their cost)
+	uint32_t water_pixels;             // the last answer (the console's gpu_times)
 	bool water_asked;                  // the card can be asked that (the frame's occlusion queries begun)
 	bool rays_started;                 // the rays' scene and that window turned on once, where the card has rays (the first frame)
 	ambient_occlusion_t ambient_occlusion; // the small scale ambient occlusion from the scene's depth (ambient_occlusion.h)

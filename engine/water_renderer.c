@@ -826,6 +826,12 @@ void water_renderer_draw(water_renderer_t *renderer, gpu_render_pass_t *pass, co
 
 		uniforms.reflection_range[0] = reach;
 		uniforms.reflection_range[1] = 0.2f * reach;
+		// (the sky alone: the scene's reflections reach nowhere)
+		if (renderer->sky_alone)
+		{
+			uniforms.reflection_range[0] = 0.0f;
+			uniforms.reflection_range[1] = 1e-3f;
+		}
 	}
 	uniforms.reflection_range[2] = reflections ? SDL_clamp(settings->water_refraction, 0.0f, 3.0f) : 0.0f;
 	uniforms.dome = settings->water_reflections && clouds != NULL && clouds->dome_texture != NULL ? (clouds->dome_half ? 2 : 1) : 0;

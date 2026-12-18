@@ -421,12 +421,13 @@ void gpu_timestamp(uint32_t slot);
 // frame. gpu_occlusion_begin_frame, once a frame before any pass: begins
 // the frame's set and gives the answers of a set of a few frames ago, a
 // slot each: known (the slot was asked that frame and its answer is
-// there) and shown (some pixel of its draws passed the depth test and was
-// not discarded); false: no such thing here. gpu_occlusion_begin and
+// there) and pixels (how many of its draws' passed the depth test and
+// were not discarded; UINT32_MAX for some, on a card that does not count
+// them); false: no such thing here. gpu_occlusion_begin and
 // gpu_occlusion_end round the draws asked about, both inside the same
 // render pass; a slot once a frame
 #define GPU_OCCLUSION_SLOTS 4
-bool gpu_occlusion_begin_frame(bool known[GPU_OCCLUSION_SLOTS], bool shown[GPU_OCCLUSION_SLOTS]);
+bool gpu_occlusion_begin_frame(bool known[GPU_OCCLUSION_SLOTS], uint32_t pixels[GPU_OCCLUSION_SLOTS]);
 void gpu_occlusion_begin(uint32_t slot);
 void gpu_occlusion_end(uint32_t slot);
 
