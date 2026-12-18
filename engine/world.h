@@ -38,6 +38,7 @@
 #include "hiz.h"
 #include "ray_scene.h"
 #include "sky_fill.h"
+#include "sky_window.h"
 #include "layouts.h"
 #include "lights.h"
 #include "map_file.h"
@@ -253,6 +254,7 @@ typedef struct
 	bool ray_occlusion;                // the console's rays ao: the ambient occlusion's first step by rays (ambient_occlusion.h)
 	ray_scene_t ray_scene;             // the scene as the rays see it (ray_scene.h; a trial, off until the console's rays)
 	sky_fill_t sky_fill;               // the sky's light on the ground by rays (sky_fill.h; a trial: the console's sky_fill)
+	sky_window_t sky_window;           // the fine window of it round the eye (sky_window.h; a trial: the console's sky_window)
 	ambient_occlusion_t ambient_occlusion; // the small scale ambient occlusion from the scene's depth (ambient_occlusion.h)
 	grass_t grass;                 // blades made on the GPU every frame (grass.h)
 	grass_mask_t grass_mask;       // where they thin away round the things that stand (grass_mask.h)

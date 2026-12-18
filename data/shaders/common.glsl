@@ -53,6 +53,13 @@
 // plant_vertex.glsl, plant_body.glsl; the others': object.vert,
 // object.frag, prop_body.glsl), read four at a time by draw_record_vec4
 // (after pass_draw_number, in a vertex shader)
+// (SKY_WINDOW: a shader that reads the fine window of the sky's light out
+// of the table, sky_occlusion.glsl; with MATERIAL_TABLE or alone, the
+// terrain's: <name>.window.spv)
+#if defined(SKY_WINDOW) && !defined(MATERIAL_TABLE)
+#extension GL_EXT_nonuniform_qualifier : require
+layout(set = TABLE_SET, binding = 0) uniform sampler2D table_textures[];
+#endif
 #ifdef MATERIAL_TABLE
 #extension GL_EXT_nonuniform_qualifier : require
 #ifdef VERTEX_SHADER

@@ -202,7 +202,14 @@ bool terrain_renderer_create(terrain_renderer_t *renderer, const render_settings
 
 	SDL_zero(pipeline);
 	pipeline.vertex_shader = gpu_load_shader("terrain.vert", 1, 0, 2);
-	pipeline.fragment_shader = gpu_load_shader("terrain.frag", 16, LIGHTS_STORAGE_BUFFERS, 2);
+	// (where there is a texture table, the engine's own backend, the ones
+	// compiled to read the fine window of the sky's light out of it:
+	// sky_window.h; the plain ones if those were not built)
+	pipeline.fragment_shader = gpu_table_available() ? gpu_load_shader("terrain.frag.window", 16, LIGHTS_STORAGE_BUFFERS, 2) : NULL;
+	if (pipeline.fragment_shader == NULL)
+	{
+		pipeline.fragment_shader = gpu_load_shader("terrain.frag", 16, LIGHTS_STORAGE_BUFFERS, 2);
+	}
 	pipeline.vertex_buffers = chunk_buffer_descriptions;
 	pipeline.vertex_buffer_count = 2;
 	pipeline.vertex_attributes = chunk_attributes;
@@ -215,7 +222,11 @@ bool terrain_renderer_create(terrain_renderer_t *renderer, const render_settings
 	pipeline.fill = SDL_GPU_FILLMODE_LINE;
 	renderer->wireframe_pipeline = gpu_make_pipeline(&pipeline, "terrain wireframe");
 	gpu_release_shader(pipeline.fragment_shader);
-	pipeline.fragment_shader = gpu_load_shader("terrain_map.frag", 16, LIGHTS_STORAGE_BUFFERS, 2);
+	pipeline.fragment_shader = gpu_table_available() ? gpu_load_shader("terrain_map.frag.window", 16, LIGHTS_STORAGE_BUFFERS, 2) : NULL;
+	if (pipeline.fragment_shader == NULL)
+	{
+		pipeline.fragment_shader = gpu_load_shader("terrain_map.frag", 16, LIGHTS_STORAGE_BUFFERS, 2);
+	}
 	pipeline.fill = SDL_GPU_FILLMODE_FILL;
 	renderer->map_pipeline = gpu_make_pipeline(&pipeline, "terrain from the material map");
 	pipeline.fill = SDL_GPU_FILLMODE_LINE;

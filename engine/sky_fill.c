@@ -6,35 +6,8 @@
 
 #include "gpu_timer.h"
 
-// sky_fill.comp's fill_block
-typedef struct
-{
-	int32_t first_point;
-	int32_t point_count;
-	int32_t direction_count;
-	int32_t map_size;
-	int32_t rect_x;
-	int32_t rect_y;
-	int32_t rect_width;
-	int32_t ground_size;
-	float cell_size;
-	float highest;
-	float terrain_step_cells;
-	float terrain_step_growth;
-	float ray_meters;
-	float leaf_light;
-	float reflected;
-	float least_light;
-	float plain_colour[4];
-} fill_uniforms_t;
-
 #define FILL_POINTS_A_FRAME 4096
-#define FILL_RAY_METERS 500.0f
-#define FILL_LEAST_LIGHT 0.08f
-// (as the sky's occlusion's own rays: sky_occlusion_refresh.c)
-#define FILL_TERRAIN_STEP_CELLS 0.5f
-#define FILL_TERRAIN_STEP_GROWTH 0.04f
-static const float FILL_PLAIN_COLOUR[3] = { 0.34f, 0.30f, 0.24f };
+const float SKY_FILL_PLAIN_COLOUR[3] = { 0.34f, 0.30f, 0.24f };
 
 static bool load_pipeline(sky_fill_t *fill)
 {
@@ -147,10 +120,10 @@ bool sky_fill_start(sky_fill_t *fill, const sky_occlusion_t *occlusion, const te
 	fill->point_count = fill->rect_width * fill->rect_height;
 	fill->next_point = 0;
 	fill->points_a_frame = points_a_frame > 0 ? SDL_clamp(points_a_frame, 64, 1 << 20) : FILL_POINTS_A_FRAME;
-	fill->ray_meters = ray_meters > 0.0f ? ray_meters : FILL_RAY_METERS;
+	fill->ray_meters = ray_meters > 0.0f ? ray_meters : SKY_FILL_RAY_METERS;
 	if (fill->least_light <= 0.0f)
 	{
-		fill->least_light = FILL_LEAST_LIGHT;
+		fill->least_light = SKY_FILL_LEAST_LIGHT;
 	}
 	fill->frames = 0;
 	// (the land's highest point: a ray above it has got away)
@@ -193,7 +166,7 @@ void sky_fill_step(sky_fill_t *fill, const sky_occlusion_t *occlusion, const ter
 	gpu_sampled_texture_t sampler;
 	gpu_compute_pass_t *pass;
 	gpu_buffer_t *read_buffers[2];
-	fill_uniforms_t uniforms;
+	sky_fill_uniforms_t uniforms;
 	int count;
 
 	if (!fill->working || fill->next_point >= fill->point_count || height_texture == NULL || parts == NULL || fill->pipeline == NULL)
@@ -226,13 +199,13 @@ void sky_fill_step(sky_fill_t *fill, const sky_occlusion_t *occlusion, const ter
 	uniforms.ground_size = occlusion->ground_size;
 	uniforms.cell_size = terrain->cell_size_meters;
 	uniforms.highest = fill->highest;
-	uniforms.terrain_step_cells = FILL_TERRAIN_STEP_CELLS;
-	uniforms.terrain_step_growth = FILL_TERRAIN_STEP_GROWTH;
+	uniforms.terrain_step_cells = SKY_FILL_TERRAIN_STEP_CELLS;
+	uniforms.terrain_step_growth = SKY_FILL_TERRAIN_STEP_GROWTH;
 	uniforms.ray_meters = fill->ray_meters;
 	uniforms.leaf_light = SDL_clamp(settings->sky_occlusion_leaf_light, 0.0f, 1.0f);
 	uniforms.reflected = SDL_clamp(settings->sky_occlusion_reflected, 0.0f, 1.0f);
 	uniforms.least_light = SDL_clamp(fill->least_light, 0.0f, 1.0f);
-	SDL_memcpy(uniforms.plain_colour, FILL_PLAIN_COLOUR, sizeof(FILL_PLAIN_COLOUR));
+	SDL_memcpy(uniforms.plain_colour, SKY_FILL_PLAIN_COLOUR, sizeof(SKY_FILL_PLAIN_COLOUR));
 	read_buffers[0] = fill->directions;
 	read_buffers[1] = parts;
 	gpu_compute_pipeline(pass, fill->pipeline);

@@ -868,6 +868,29 @@ number; a record a draw with its material's slots.
    look and the cost; the window, the picture reading it, the filling
    by itself, the layers, the whole map made this way and at 1 m come
    after, each when the one before is seen.
+   Measured on Radu's card (18 Dec, 64 rays a texel, a square of 258
+   m): 0.34 to 0.37 microseconds a texel, the same with the rays'
+   scene's objects within 150 m or 500 m: 5.5 a square meter at 0.25 m,
+   the whole map at 1 m in about six seconds.
+   **The window written** (compiled, the shaders valid; not seen
+   running by anyone): engine/sky_window.c, sky_window.comp. 256 m
+   across at 0.25 m (1024 texels, 4 MB), red, green and blue the light
+   on the ground, the fourth how much comes 0.35 m over it (Radu's: the
+   top of the small things, a terrace's floor), kept as square roots.
+   Wrapped round its size as the eye goes; a tile (eight texels) that
+   comes in is laid down from the coarse map, then worked out by rays,
+   the nearest first, 512 texels a frame unless told. The picture reads
+   it out of the texture table (sky_occlusion.glsl's sky_window_at; the
+   shaders compiled with SKY_WINDOW: the terrain's second ones,
+   <name>.window.spv, and the objects' table ones), whole to three
+   quarters of its half side, melting into the coarse map from there.
+   The console's `sky_window on [texels a frame] | off | again | least
+   <light> | rays <meters>`. Not reading it yet: the grass (its blades
+   take their sky's light when they are placed, in a compute shader),
+   the water, the particles, the fog, the impostors. Not yet: what
+   moved worked out again by itself (`sky_window again` does all of
+   it), the layers in the air, the whole map made this way (until then
+   the window's light is another rule's than the coarse map's round it).
 4. *The bounce: the white wall.* A ray a half size pixel into the half
    sphere before it; where it hits, that place's colour (its triangle's
    corners from the shared buffers, its material from the table) and the

@@ -22,11 +22,74 @@ vec4 sky_layer_values(vec2 spot)
 	return texture(sky_layers_texture, clamp(spot / (ground_map.x * ground_map.y), vec2(0.0), vec2(1.0)));
 }
 
+#ifdef SKY_WINDOW
+// The fine window round the eye (sky_window.h; the scene's sky_window) at
+// spot: the light on the ground there (red, green, blue) and how much
+// comes sky_window_more.z over the ground, worked out by rays a quarter of
+// a meter apart; share: how much it counts there (none outside it, all
+// inside, melting into the coarse map towards its edge)
+vec4 sky_window_at(vec2 spot, out float share)
+{
+	share = 0.0;
+	if (sky_window.z <= 0.0)
+	{
+		return vec4(0.0);
+	}
+	vec2 off = abs(spot - sky_window.xy);
+	float edge = max(off.x, off.y) / sky_window.z;
+
+	if (edge >= 1.0)
+	{
+		return vec4(0.0);
+	}
+	share = 1.0 - smoothstep(sky_window_more.y, 1.0, edge);
+	// (kept as square roots)
+	vec4 kept = textureLod(table_textures[int(sky_window.w)], spot * sky_window_more.x, 0.0);
+
+	return kept * kept;
+}
+#endif
+
 // The sky's light on the ground at spot (x, z: meters): the ground's
-// texture's texel (scene.glsl's sky_light_amount, sky_light_hue)
+// texture's texel (scene.glsl's sky_light_amount, sky_light_hue), or the
+// fine window's where it is. over, over_share: how much comes a little
+// over the ground (the window's fourth value) and how much that counts (0
+// where there is no window: not known)
+vec3 sky_ground_light_over(vec2 spot, out float over, out float over_share)
+{
+	vec2 coarse_at = (spot / ground_map.y + 0.5) / ground_map.x;
+
+	over = 0.0;
+	over_share = 0.0;
+#ifdef SKY_WINDOW
+	vec4 fine = sky_window_at(spot, over_share);
+
+	over = fine.a;
+	if (over_share >= 1.0)
+	{
+		return fine.rgb;
+	}
+	// (the coarse map is not read where the window is whole; read after
+	// that choice, its level is asked for by name: a pixel's own guess is
+	// not to be had inside one)
+#ifdef FRAGMENT_SHADER
+	vec3 coarse = textureLod(sky_occlusion_texture, coarse_at, textureQueryLod(sky_occlusion_texture, coarse_at).y).rgb;
+#else
+	vec3 coarse = textureLod(sky_occlusion_texture, coarse_at, 0.0).rgb;
+#endif
+
+	return mix(coarse, fine.rgb, over_share);
+#else
+	return texture(sky_occlusion_texture, coarse_at).rgb;
+#endif
+}
+
 vec3 sky_ground_light(vec2 spot)
 {
-	return texture(sky_occlusion_texture, (spot / ground_map.y + 0.5) / ground_map.x).rgb;
+	float over;
+	float over_share;
+
+	return sky_ground_light_over(spot, over, over_share);
 }
 
 // The colour of the sky's light at spot (x, z: meters), its strongest of
@@ -75,10 +138,12 @@ float sky_seen_raw_above(vec2 spot, float above, bool with_tint)
 	}
 	vec4 values = sky_layer_values(spot);
 	float below_value = 0.0;
+	float over = 0.0;
+	float over_share = 0.0;
 
 	if (with_tint || above <= SKY_LAYER_HEIGHTS[0])
 	{
-		vec3 ground_light = sky_ground_light(spot);
+		vec3 ground_light = sky_ground_light_over(spot, over, over_share);
 
 		below_value = sky_light_amount(ground_light);
 		if (with_tint)
@@ -88,6 +153,25 @@ float sky_seen_raw_above(vec2 spot, float above, bool with_tint)
 	}
 	float below_height = 0.0;
 	float seen = below_value;
+
+#ifdef SKY_WINDOW
+	// The fine window's value a little over the ground, between the
+	// ground's and the first layer's (where the window melts away, what
+	// lies between those two there anyway)
+	if (over_share > 0.0 && above <= SKY_LAYER_HEIGHTS[0])
+	{
+		float over_height = sky_window_more.z;
+		float over_value = mix(mix(below_value, values[0], over_height / SKY_LAYER_HEIGHTS[0]), over, over_share);
+
+		if (above <= over_height)
+		{
+			return mix(below_value, over_value, clamp(above / over_height, 0.0, 1.0));
+		}
+		below_value = over_value;
+		below_height = over_height;
+		seen = over_value;
+	}
+#endif
 
 	for (int layer = 0; layer < 4; layer++)
 	{

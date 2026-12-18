@@ -993,7 +993,12 @@ void main()
 	}
 
 	// (the sky it sees: less in hollows, under trees, round rocks)
+#ifdef SKY_WINDOW
+	// (the fine window of it round the eye, where it is: sky_occlusion.glsl)
+	vec3 sky_ground = sky_ground_light(world_position.xz);
+#else
 	vec3 sky_ground = texture(sky_occlusion_texture, (world_position.xz / cell_size + 0.5) / float(map_size)).rgb;
+#endif
 	float sky_raw = sky_light_amount(sky_ground);
 
 	// Puddles (puddles.glsl): flat, darker (the wet soil under the water),

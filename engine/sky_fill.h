@@ -21,6 +21,38 @@
 #include "sky_occlusion.h"
 #include "terrain.h"
 
+// sky_fill_body.glsl's fill_block (sky_fill.comp's and sky_window.comp's)
+typedef struct
+{
+	int32_t first_point;
+	int32_t point_count;
+	int32_t direction_count;
+	int32_t map_size;
+	int32_t rect_x;
+	int32_t rect_y;
+	int32_t rect_width;
+	int32_t ground_size;
+	float cell_size;
+	float highest;
+	float terrain_step_cells;
+	float terrain_step_growth;
+	float ray_meters;
+	float leaf_light;
+	float reflected;
+	float least_light;
+	float plain_colour[4];
+	float window[4];
+} sky_fill_uniforms_t;
+
+// What every use of those rays has the same: how long a ray is and the
+// least light where none is told, the land's march (as the sky's
+// occlusion's own rays: sky_occlusion_refresh.c), and the land's colour
+#define SKY_FILL_RAY_METERS 500.0f
+#define SKY_FILL_LEAST_LIGHT 0.08f
+#define SKY_FILL_TERRAIN_STEP_CELLS 0.5f
+#define SKY_FILL_TERRAIN_STEP_GROWTH 0.04f
+extern const float SKY_FILL_PLAIN_COLOUR[3];
+
 typedef struct
 {
 	gpu_compute_pipeline_t *pipeline;

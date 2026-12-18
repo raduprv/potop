@@ -1391,6 +1391,14 @@ static void render_frame(world_t *world, camera_t *camera, const world_render_op
 			world->objects.eye_under_water = camera->underwater;
 			// (the rays' structures, where they are on: ray_scene.h)
 			ray_scene_update(&world->ray_scene, &world->objects, &world->terrain, camera->eye_position);
+			// (the fine window of the sky's light round the eye, where it
+			// lies now and some more of it worked out: sky_window.h)
+			if (sky_window_place(&world->sky_window, &world->sky_occlusion, &world->terrain, camera->eye_position))
+			{
+				sky_window_step(&world->sky_window, &world->sky_occlusion, &world->terrain, &world->lit_render, world->renderer.height_texture,
+					world->ray_scene.on && world->ray_scene.made ? world->objects.ray_part_buffer : NULL);
+			}
+			sky_window_scene(&world->sky_window, &scene);
 			// (the sky's light on the ground by rays, some more of it: sky_fill.h)
 			if (world->ray_scene.on && world->ray_scene.made)
 			{

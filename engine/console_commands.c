@@ -1288,6 +1288,56 @@ void console_run_command(console_t *console, potop_t *potop, const char *line, c
 			SDL_Log("%s: cannot start (no sky occlusion worked out yet, or one being worked out)", command);
 		}
 	}
+	else if (SDL_strcmp(command, "sky_window") == 0)
+	{
+		// The fine window of the sky's light round the eye, a trial
+		// (sky_window.h): "sky_window on [texels a frame]", "sky_window
+		// off", "sky_window again" (all of it worked out anew),
+		// "sky_window least 0.08", "sky_window rays 500" (a ray's length);
+		// alone: how far it has got. Wants the rays' scene (turned on here
+		// if it is off)
+		sky_window_t *window = &potop->world.sky_window;
+
+		if (has_first && SDL_strcmp(first, "on") == 0)
+		{
+			window->on = true;
+			window->failed = false;
+			if (has_second)
+			{
+				window->texels_a_frame = SDL_clamp(SDL_atoi(second), 64, SKY_WINDOW_SIZE * SKY_WINDOW_SIZE);
+			}
+			if (!potop->world.ray_scene.on)
+			{
+				potop->world.ray_scene.on = true;
+				potop->world.ray_scene.reach_meters = potop->world.ray_scene.reach_meters > 0.0f ? potop->world.ray_scene.reach_meters : 150.0f;
+				potop->world.ray_scene.made = false;
+			}
+		}
+		else if (has_first && SDL_strcmp(first, "off") == 0)
+		{
+			window->on = false;
+		}
+		else if (has_first && SDL_strcmp(first, "again") == 0)
+		{
+			sky_window_again(window);
+		}
+		else if (has_second && SDL_strcmp(first, "least") == 0)
+		{
+			window->least_light = (float)SDL_clamp(SDL_atof(second), 0.001, 1.0);
+			sky_window_again(window);
+		}
+		else if (has_second && SDL_strcmp(first, "rays") == 0)
+		{
+			window->ray_meters = (float)SDL_clamp(SDL_atof(second), 1.0, 5000.0);
+			sky_window_again(window);
+		}
+		SDL_Log("sky_window: %s%s; %d of its %d tiles worked out by rays (%d texels a frame, 2 points each; rays of %.0f m, the rays' scene's "
+			"objects within %.0f m of the eye; no texel under %.3f of the sky's light)",
+			window->on ? "on" : "off", window->failed ? ", but it could not be made (no rays or no texture table here, or its shader not built)" : "",
+			window->worked_count, SKY_WINDOW_TILES * SKY_WINDOW_TILES, window->texels_a_frame > 0 ? window->texels_a_frame : 512,
+			(double)(window->ray_meters > 0.0f ? window->ray_meters : 500.0f), (double)potop->world.ray_scene.reach_meters,
+			(double)(window->least_light > 0.0f ? window->least_light : 0.08f));
+	}
 	else if (SDL_strcmp(command, "sky_fill") == 0)
 	{
 		// The sky's light on the ground round the eye by the card's own
