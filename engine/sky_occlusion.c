@@ -1193,7 +1193,7 @@ void sky_occlusion_patch(sky_occlusion_t *occlusion, int ground_x, int ground_y,
 			SDL_free(occlusion->cell_sums);
 			occlusion->cell_sums = cell_sums;
 		}
-		else
+		else if (!occlusion->sums_held)
 		{
 			make_cell_sums(occlusion);
 		}
@@ -1201,6 +1201,14 @@ void sky_occlusion_patch(sky_occlusion_t *occlusion, int ground_x, int ground_y,
 	else
 	{
 		SDL_free(cell_sums);
+	}
+}
+
+void sky_occlusion_sum_cells(sky_occlusion_t *occlusion)
+{
+	if (occlusion->cells_cpu != NULL)
+	{
+		make_cell_sums(occlusion);
 	}
 }
 

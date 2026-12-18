@@ -891,6 +891,15 @@ number; a record a draw with its material's slots.
    moved worked out again by itself (`sky_window again` does all of
    it), the layers in the air, the whole map made this way (until then
    the window's light is another rule's than the coarse map's round it).
+   **The whole map made this way written** (compiled; not seen running
+   by anyone): the console's `sky_fill map [points a frame]`, a square
+   of 256 m after the other, the rays' scene made round each in its turn
+   (objects within 150 m of the square) and given back to the eye at
+   the end; a point at each of the map's points on the ground (a meter
+   apart, kept in the 0.5 m texture's texels round it: the texture and
+   the map's file as they were) and the layers in the air (sky_bake.comp).
+   The fine window starts over when it is done. Saved with the map as
+   the old one was.
 4. *The bounce: the white wall.* A ray a half size pixel into the half
    sphere before it; where it hits, that place's colour (its triangle's
    corners from the shared buffers, its material from the table) and the

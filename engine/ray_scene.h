@@ -27,6 +27,15 @@ typedef struct
 {
 	bool on;
 	float reach_meters;                // of the eye: the objects and the ground that are in
+	// Made round another place than the eye, for who works a part of the
+	// map out by rays far from it (sky_fill.h's whole map): the place (x,
+	// z) and how far round it. made_reach, made_round: what it was last
+	// made with (the eye's or these)
+	bool anchored;
+	float anchor[2];
+	float anchor_reach;
+	float made_reach;
+	float made_round[2];
 	gpu_ray_structure_t *top;
 	uint32_t top_room;                 // instances it was made for
 	// The ground: its patch's vertices and indices on the card, its

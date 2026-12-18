@@ -17,6 +17,7 @@
 #include <stdint.h>
 
 #include "gpu.h"
+#include "ray_scene.h"
 #include "settings.h"
 #include "sky_occlusion.h"
 #include "terrain.h"
@@ -87,6 +88,24 @@ typedef struct
 	int told_texels;
 	int told_frames;
 	float told_texel_meters;
+	// The whole map, a square after the other (sky_fill_map_start): which
+	// square of how many a side, and where it is with it (0: the rays'
+	// scene asked for round the square; 1: its points being asked; 2:
+	// what came of them on its way back). The square's points on the
+	// ground (the map's own points) and its texels of the layers in the
+	// air; all the map's points asked so far, when it began
+	gpu_compute_pipeline_t *map_pipeline;
+	bool map_working;
+	bool map_finished;                 // just done: who draws lets the fine window start over (and clears this)
+	bool map_let_go;                   // the rays' scene to be given back to the eye
+	int map_square;
+	int map_side;
+	int map_phase;
+	int map_waited;                    // frames the rays' scene has been waited for round this square
+	int map_ground[4];                 // x, z, across, down
+	int map_layers[4];
+	double map_points;
+	uint64_t map_start;
 } sky_fill_t;
 
 // The square of half_side_meters round (x, z) asked for: points_a_frame
@@ -99,7 +118,15 @@ bool sky_fill_start(sky_fill_t *fill, const sky_occlusion_t *occlusion, const te
 // made: parts, the objects' parts' records, NULL: none yet): some more of
 // the texels (gpu_times' sky: fill)
 void sky_fill_step(sky_fill_t *fill, const sky_occlusion_t *occlusion, const terrain_t *terrain, const render_settings_t *settings,
-	gpu_texture_t *height_texture, gpu_buffer_t *parts);
+	gpu_texture_t *height_texture, gpu_buffer_t *parts, ray_scene_t *scene);
+// The whole map's sky's light made this way, in the place of what the
+// sky's occlusion had: its ground (a point at each of the map's points, a
+// meter apart, each kept in the texels round it) and its layers in the
+// air, a square of 256 m after the other, the rays' scene made round each
+// in its turn (the eye's again at the end), points_a_frame points a frame
+// (0: 16384). Told in the log as it goes. False if it cannot start
+bool sky_fill_map_start(sky_fill_t *fill, sky_occlusion_t *occlusion, const terrain_t *terrain, const render_settings_t *settings,
+	int points_a_frame);
 // Between frames: once every texel was asked, what came of them fetched
 // and put into the sky's occlusion; and, a few frames later, what it cost
 // the card told in the log (card_sum: the card's clock's sum for sky: fill

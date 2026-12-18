@@ -95,17 +95,28 @@ static void make_ground(ray_scene_t *scene, const terrain_t *terrain, float cent
 
 void ray_scene_update(ray_scene_t *scene, objects_t *objects, const terrain_t *terrain, vec3_t eye)
 {
-	int cell_i = (int)SDL_floorf(eye.x / OBJECTS_GRID_CELL_METERS);
-	int cell_j = (int)SDL_floorf(eye.z / OBJECTS_GRID_CELL_METERS);
-	bool moved = !scene->made || cell_i != scene->eye_cell[0] || cell_j != scene->eye_cell[1];
+	float reach = scene->anchored ? scene->anchor_reach : scene->reach_meters;
+	int cell_i;
+	int cell_j;
+	bool moved;
 	gpu_ray_instance_t *instances = NULL;
 	gpu_ray_instance_t ground_alone;
 	int count;
 
-	if (!scene->on || !gpu_rays_available() || scene->reach_meters <= 0.0f)
+	if (!scene->on || !gpu_rays_available() || reach <= 0.0f)
 	{
 		return;
 	}
+	// (round another place than the eye, while one is told: ray_scene.h)
+	if (scene->anchored)
+	{
+		eye.x = scene->anchor[0];
+		eye.z = scene->anchor[1];
+	}
+	cell_i = (int)SDL_floorf(eye.x / OBJECTS_GRID_CELL_METERS);
+	cell_j = (int)SDL_floorf(eye.z / OBJECTS_GRID_CELL_METERS);
+	moved = !scene->made || cell_i != scene->eye_cell[0] || cell_j != scene->eye_cell[1] || reach != scene->made_reach
+		|| (scene->anchored && (scene->made_round[0] != eye.x || scene->made_round[1] != eye.z));
 	scene->frames_since++;
 	// (the parts' records: their pictures' slots in the table as they are now)
 	objects_ray_parts_refresh(objects);
@@ -119,7 +130,7 @@ void ray_scene_update(ray_scene_t *scene, objects_t *objects, const terrain_t *t
 	{
 		make_ground(scene, terrain, ((float)cell_i + 0.5f) * OBJECTS_GRID_CELL_METERS, ((float)cell_j + 0.5f) * OBJECTS_GRID_CELL_METERS);
 	}
-	count = objects_ray_instances(objects, eye, scene->reach_meters, &instances, &scene->more_to_make);
+	count = objects_ray_instances(objects, eye, reach, &instances, &scene->more_to_make);
 	// (the records of the parts just made, before a ray can meet them)
 	objects_ray_parts_refresh(objects);
 	if (instances == NULL)
@@ -167,6 +178,9 @@ void ray_scene_update(ray_scene_t *scene, objects_t *objects, const terrain_t *t
 	if (gpu_ray_top_set(scene->top, instances, (uint32_t)count))
 	{
 		scene->made = true;
+		scene->made_reach = reach;
+		scene->made_round[0] = eye.x;
+		scene->made_round[1] = eye.z;
 		scene->eye_cell[0] = cell_i;
 		scene->eye_cell[1] = cell_j;
 		scene->grid_stamp = objects->grid_stamp;

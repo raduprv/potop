@@ -1395,15 +1395,24 @@ static void render_frame(world_t *world, camera_t *camera, const world_render_op
 			// lies now and some more of it worked out: sky_window.h)
 			if (sky_window_place(&world->sky_window, &world->sky_occlusion, &world->terrain, camera->eye_position))
 			{
+				// (no rays of its own while the rays' scene is made
+				// round the whole map's squares, away from the eye)
 				sky_window_step(&world->sky_window, &world->sky_occlusion, &world->terrain, &world->lit_render, world->renderer.height_texture,
-					world->ray_scene.on && world->ray_scene.made ? world->objects.ray_part_buffer : NULL);
+					world->ray_scene.on && world->ray_scene.made && !world->ray_scene.anchored ? world->objects.ray_part_buffer : NULL);
 			}
 			sky_window_scene(&world->sky_window, &scene);
-			// (the sky's light on the ground by rays, some more of it: sky_fill.h)
-			if (world->ray_scene.on && world->ray_scene.made)
+			// (the sky's light on the ground by rays, some more of it, a
+			// square's or the whole map's: sky_fill.h)
+			if (world->ray_scene.on)
 			{
 				sky_fill_step(&world->sky_fill, &world->sky_occlusion, &world->terrain, &world->lit_render, world->renderer.height_texture,
-					world->objects.ray_part_buffer);
+					world->objects.ray_part_buffer, &world->ray_scene);
+			}
+			// (the whole map just made anew: the fine window starts over on it)
+			if (world->sky_fill.map_finished)
+			{
+				world->sky_fill.map_finished = false;
+				sky_window_forget(&world->sky_window);
 			}
 			objects_prepare(&world->objects, camera);
 			frame_profile_end(FRAME_OBJECTS_CULL, cull_start);

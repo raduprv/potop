@@ -1,0 +1,57 @@
+#version 460
+#extension GL_GOOGLE_include_directive : require
+#extension GL_EXT_ray_query : require
+#include "common.glsl"
+
+// The whole map's sky's light by the card's own rays, a square of it
+// (sky_fill.h's sky_fill_map): one invocation is one point, its light
+// worked out by sky_fill_body.glsl's point_light. First the square's
+// points on the ground, one at each of the map's points (a meter apart),
+// row by row; then its texels of the layers in the air, each texel's four
+// heights one after the other, facing up (sky_occlusion.h).
+
+layout(local_size_x = 64) in;
+
+#define FILL_SAMPLERS 1
+#include "sky_fill_body.glsl"
+
+// What comes of each point: the light (red, green, blue) and how it was
+// come by (point_light)
+layout(std430, set = READWRITE_SET, binding = 0) buffer result_buffer { vec4 results[]; };
+
+// (sky_occlusion.c's sky_occlusion_layer_heights)
+const float LAYER_HEIGHTS[4] = float[4](2.0, 6.0, 15.0, 35.0);
+
+void main()
+{
+	int local = int(gl_GlobalInvocationID.x);
+
+	if (local >= point_count)
+	{
+		return;
+	}
+	int point = first_point + local;
+	// (the block's words here: rect_x, rect_y the square's first point of
+	// the map, rect_width its points across, ground_size how many points
+	// on the ground it has in all; window: x a layer's texel's side (m),
+	// y and z the square's first texel of the layers, w its texels across)
+	if (point < ground_size)
+	{
+		float x = float(rect_x + point % rect_width) * cell_size;
+		float z = float(rect_y + point / rect_width) * cell_size;
+		vec3 normal = normalize(vec3(terrain_height(x - cell_size, z) - terrain_height(x + cell_size, z), 2.0 * cell_size,
+			terrain_height(x, z - cell_size) - terrain_height(x, z + cell_size)));
+
+		results[point] = point_light(vec3(x, terrain_height(x, z), z) + normal * LIFT_METERS, normal);
+		return;
+	}
+	int in_layers = point - ground_size;
+	int texel = in_layers / 4;
+	int across = int(window.w);
+	float x = (window.y + float(texel % across) + 0.5) * window.x;
+	float z = (window.z + float(texel / across) + 0.5) * window.x;
+	// (the ground at the nearest of the map's points, as the bake's)
+	ivec2 nearest = clamp(ivec2(floor(vec2(x, z) / cell_size + 0.5)), ivec2(0), ivec2(map_size - 1));
+
+	results[point] = point_light(vec3(x, texelFetch(height_texture, nearest, 0).r + LAYER_HEIGHTS[in_layers % 4], z), vec3(0.0, 1.0, 0.0));
+}

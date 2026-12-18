@@ -103,6 +103,10 @@ typedef struct
 	// compressed
 	uint8_t *cells_cpu;
 	bool cpu_pending;
+	// (many parts put in one after the other, sky_occlusion_patch: the
+	// sums below made once at the end, sky_occlusion_sum_cells, not after
+	// each)
+	bool sums_held;
 	// Their sums over the rectangles from the map's corner ((map_size + 1)
 	// squared; a summed-area table): a box's average at once
 	uint32_t *cell_sums;
@@ -235,6 +239,10 @@ int sky_occlusion_make_directions(float directions[SKY_OCCLUSION_MOST_DIRECTIONS
 // from now on; NULL: summed here, which takes a while)
 void sky_occlusion_patch(sky_occlusion_t *occlusion, int ground_x, int ground_y, int ground_width, int ground_height, const uint8_t *ground,
 	const uint8_t *ground_hue, int layer_x, int layer_y, int layer_width, int layer_height, const uint8_t *layers, uint32_t *cell_sums);
+
+// The cells' sums made again of the cells as they are (after parts put in
+// with sums_held)
+void sky_occlusion_sum_cells(sky_occlusion_t *occlusion);
 
 // Between frames: what came out (how much sky the cells see: the least,
 // the mean, tenths), if it was just worked out

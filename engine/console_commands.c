@@ -1347,7 +1347,23 @@ void console_run_command(console_t *console, potop_t *potop, const char *line, c
 		// Wants the rays' scene (rays on)
 		sky_fill_t *fill = &potop->world.sky_fill;
 
-		if (has_second && SDL_strcmp(first, "least") == 0)
+		if (has_first && SDL_strcmp(first, "map") == 0)
+		{
+			// ("sky_fill map", "sky_fill map 65536": the whole map's sky's
+			// light made this way, so many points a frame)
+			if (!potop->world.ray_scene.on)
+			{
+				potop->world.ray_scene.on = true;
+				potop->world.ray_scene.reach_meters = potop->world.ray_scene.reach_meters > 0.0f ? potop->world.ray_scene.reach_meters : 150.0f;
+				potop->world.ray_scene.made = false;
+			}
+			if (!sky_fill_map_start(fill, &potop->world.sky_occlusion, &potop->world.terrain, &potop->settings.render,
+				has_second ? SDL_atoi(second) : 0))
+			{
+				SDL_Log("sky_fill: cannot start (no rays on this card, no sky occlusion worked out yet, or one being worked out)");
+			}
+		}
+		else if (has_second && SDL_strcmp(first, "least") == 0)
 		{
 			fill->least_light = (float)SDL_clamp(SDL_atof(second), 0.001, 1.0);
 			SDL_Log("sky_fill: no texel under %.3f of the sky's light from now on", (double)fill->least_light);
