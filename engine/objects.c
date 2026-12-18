@@ -9284,6 +9284,9 @@ static gpu_ray_structure_t *model_ray_bottom(objects_t *objects, int m, int *mak
 	{
 		return NULL;
 	}
+	// (a plant's is not solid: a ray's shader says of each triangle it
+	// meets whether it is there, its leaves being cards with holes; its
+	// trunk with them, the trial's)
 	// Its finest detail: from its materials' first index to their last
 	// (a coarser level is the first part of each material's, or a mesh of
 	// its own after them)
@@ -9309,7 +9312,7 @@ static gpu_ray_structure_t *model_ray_bottom(objects_t *objects, int m, int *mak
 	(*makings_left)--;
 	objects->ray_bottoms[m] = gpu_ray_bottom_create(geometry.vertex_buffer, geometry.vertex_offset, (uint32_t)OBJECT_MODEL_VERTEX_BYTES,
 		(uint32_t)model->vertex_total, geometry.index_buffer, geometry.index_offset + (uint32_t)sizeof(uint32_t) * (uint32_t)first_index,
-		(uint32_t)(last_index - first_index) / 3u);
+		(uint32_t)(last_index - first_index) / 3u, !model->plant);
 	if (objects->ray_bottoms[m] != NULL)
 	{
 		objects->ray_bottom_count++;

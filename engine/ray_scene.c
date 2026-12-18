@@ -85,7 +85,7 @@ static void make_ground(ray_scene_t *scene, const terrain_t *terrain, float cent
 	gpu_upload_buffer(scene->ground_vertices, 0, vertices, vertex_bytes);
 	SDL_free(vertices);
 	scene->ground = gpu_ray_bottom_create(scene->ground_vertices, 0, (uint32_t)sizeof(float) * 3u, (uint32_t)(side * side),
-		scene->ground_indices, 0, index_count / 3u);
+		scene->ground_indices, 0, index_count / 3u, true);
 	scene->ground_triangles = scene->ground != NULL ? (int)(index_count / 3u) : 0;
 }
 

@@ -126,7 +126,7 @@ struct gpu_ray_instance;
 bool backend_rays_available(SDL_GPUDevice *device);
 Uint64 backend_ray_bytes(SDL_GPUDevice *device);
 struct gpu_ray_structure *backend_ray_bottom_create(SDL_GPUCommandBuffer *command_buffer, SDL_GPUBuffer *vertices, Uint32 vertex_offset,
-	Uint32 vertex_stride, Uint32 vertex_count, SDL_GPUBuffer *indices, Uint32 index_offset, Uint32 triangle_count);
+	Uint32 vertex_stride, Uint32 vertex_count, SDL_GPUBuffer *indices, Uint32 index_offset, Uint32 triangle_count, bool solid);
 struct gpu_ray_structure *backend_ray_top_create(SDL_GPUDevice *device, Uint32 most_instances);
 bool backend_ray_top_set(SDL_GPUCommandBuffer *command_buffer, struct gpu_ray_structure *top, const struct gpu_ray_instance *instances, Uint32 count);
 void backend_ray_structure_release(SDL_GPUDevice *device, struct gpu_ray_structure *structure);
@@ -589,8 +589,9 @@ static inline Uint64 backend_ray_bytes(SDL_GPUDevice *device)
 }
 
 static inline struct gpu_ray_structure *backend_ray_bottom_create(SDL_GPUCommandBuffer *command_buffer, SDL_GPUBuffer *vertices, Uint32 vertex_offset,
-	Uint32 vertex_stride, Uint32 vertex_count, SDL_GPUBuffer *indices, Uint32 index_offset, Uint32 triangle_count)
+	Uint32 vertex_stride, Uint32 vertex_count, SDL_GPUBuffer *indices, Uint32 index_offset, Uint32 triangle_count, bool solid)
 {
+	(void)solid;
 	(void)command_buffer;
 	(void)vertices;
 	(void)vertex_offset;

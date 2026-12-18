@@ -3972,7 +3972,7 @@ Uint64 backend_ray_bytes(SDL_GPUDevice *device)
 }
 
 gpu_ray_structure_t *backend_ray_bottom_create(SDL_GPUCommandBuffer *command_buffer, SDL_GPUBuffer *vertices, Uint32 vertex_offset,
-	Uint32 vertex_stride, Uint32 vertex_count, SDL_GPUBuffer *indices, Uint32 index_offset, Uint32 triangle_count)
+	Uint32 vertex_stride, Uint32 vertex_count, SDL_GPUBuffer *indices, Uint32 index_offset, Uint32 triangle_count, bool solid)
 {
 	VkAccelerationStructureGeometryKHR geometry = { .sType = VK_STRUCTURE_TYPE_ACCELERATION_STRUCTURE_GEOMETRY_KHR };
 	VkAccelerationStructureBuildGeometryInfoKHR build = { .sType = VK_STRUCTURE_TYPE_ACCELERATION_STRUCTURE_BUILD_GEOMETRY_INFO_KHR };
@@ -3988,10 +3988,11 @@ gpu_ray_structure_t *backend_ray_bottom_create(SDL_GPUCommandBuffer *command_buf
 		return NULL;
 	}
 	// (a position three floats at the start of each vertex; 32 bit
-	// indices, counted from the first vertex; every triangle solid: a ray
-	// query stops at the first without a shader of ours asked)
+	// indices, counted from the first vertex; solid: a ray query takes a
+	// triangle of it as hit without asking; not solid: the shader is asked
+	// of each, and says whether it is there, a leaf's card)
 	geometry.geometryType = VK_GEOMETRY_TYPE_TRIANGLES_KHR;
-	geometry.flags = VK_GEOMETRY_OPAQUE_BIT_KHR;
+	geometry.flags = solid ? VK_GEOMETRY_OPAQUE_BIT_KHR : 0;
 	geometry.geometry.triangles.sType = VK_STRUCTURE_TYPE_ACCELERATION_STRUCTURE_GEOMETRY_TRIANGLES_DATA_KHR;
 	geometry.geometry.triangles.vertexFormat = VK_FORMAT_R32G32B32_SFLOAT;
 	geometry.geometry.triangles.vertexData.deviceAddress = buffer_address(vertices->buffer) + vertex_offset;

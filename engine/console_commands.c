@@ -1391,6 +1391,11 @@ void console_run_command(console_t *console, potop_t *potop, const char *line, c
 					occlusion->ray_reach_meters = has_third ? (float)SDL_clamp(SDL_atof(third), 0.5, 2000.0) : 30.0f;
 					occlusion->ray_far_share = 0.0f;
 					occlusion->ray_history_weight = occlusion->ray_history_weight > 0.0f ? occlusion->ray_history_weight : 0.95f;
+					if (occlusion->ray_leaf_near_meters <= 0.0f)
+					{
+						occlusion->ray_leaf_share = 0.35f;
+						occlusion->ray_leaf_near_meters = 0.15f;
+					}
 					if (!scene->on)
 					{
 						scene->on = true;
@@ -1405,6 +1410,17 @@ void console_run_command(console_t *console, potop_t *potop, const char *line, c
 			else if (has_second && SDL_strcmp(first, "far") == 0)
 			{
 				potop->world.ambient_occlusion.ray_far_share = (float)SDL_clamp(SDL_atof(second), 0.0, 1.0);
+			}
+			else if (has_second && SDL_strcmp(first, "leaves") == 0)
+			{
+				// ("rays leaves 0.35 0.15": the share of a plant's
+				// triangles a ray takes as there (1: solid, 0: no plant
+				// hides anything), and how near one is not counted, m)
+				potop->world.ambient_occlusion.ray_leaf_share = (float)SDL_clamp(SDL_atof(second), 0.0, 1.0);
+				if (has_third)
+				{
+					potop->world.ambient_occlusion.ray_leaf_near_meters = (float)SDL_clamp(SDL_atof(third), 0.001, 5.0);
+				}
 			}
 			else if (has_second && SDL_strcmp(first, "history") == 0)
 			{

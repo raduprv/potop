@@ -11,7 +11,8 @@ typedef struct
 	float parameters[4];           // x: radius (m), y: the distance it is gone at (m), z: strength, w: 1 if the shadow maps are bound
 	float size[4];                 // the scene's width and height, the half size target's
 	float frame[4];                // x: the frame (the pattern's turn), y: 1 if there is a history, z: the contact march's reach (m), w: the contact shadows' strength
-	float quick[4];                // x: 1 if it is put on the scene the quick way (render.ambient_occlusion_quick)
+	float quick[4];                // x: 1 if it is put on the scene the quick way (render.ambient_occlusion_quick); z, w: the rays' reach and far share
+	float leaves[4];               // the rays' variant: x the share of a plant's triangles taken as there, y how near one is not counted (m)
 } occlusion_uniforms_t;
 
 // Step 1b's own block
@@ -213,6 +214,10 @@ void ambient_occlusion_draw(ambient_occlusion_t *occlusion, gpu_texture_t *color
 	uniforms.quick[1] = SDL_clamp(sun_through_clouds, 0.0f, 1.0f);
 	uniforms.quick[2] = occlusion->ray_reach_meters;
 	uniforms.quick[3] = occlusion->ray_far_share;
+	uniforms.leaves[0] = occlusion->ray_leaf_share;
+	uniforms.leaves[1] = occlusion->ray_leaf_near_meters;
+	uniforms.leaves[2] = 0.0f;
+	uniforms.leaves[3] = 0.0f;
 	// (the trial: by rays, where asked for and there is a structure)
 	if (occlusion->rays && !occlusion->rays_tried && gpu_rays_available())
 	{

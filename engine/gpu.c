@@ -2206,7 +2206,7 @@ uint64_t gpu_ray_bytes(void)
 }
 
 gpu_ray_structure_t *gpu_ray_bottom_create(gpu_buffer_t *vertices, uint32_t vertex_offset, uint32_t vertex_stride, uint32_t vertex_count,
-	gpu_buffer_t *indices, uint32_t index_offset, uint32_t triangle_count)
+	gpu_buffer_t *indices, uint32_t index_offset, uint32_t triangle_count, bool solid)
 {
 	SDL_GPUCommandBuffer *commands = gpu_rays_available() ? gpu_commands() : NULL;
 
@@ -2216,7 +2216,7 @@ gpu_ray_structure_t *gpu_ray_bottom_create(gpu_buffer_t *vertices, uint32_t vert
 	}
 	// (the buffers' own uploads first: the building reads them)
 	gpu_flush_uploads();
-	return backend_ray_bottom_create(commands, vertices, vertex_offset, vertex_stride, vertex_count, indices, index_offset, triangle_count);
+	return backend_ray_bottom_create(commands, vertices, vertex_offset, vertex_stride, vertex_count, indices, index_offset, triangle_count, solid);
 }
 
 gpu_ray_structure_t *gpu_ray_top_create(uint32_t most_instances)

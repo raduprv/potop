@@ -107,7 +107,7 @@ int main(void)
 	gpu_upload_buffer(index, 0, indices, sizeof(indices));
 	gpu_upload_buffer(triangle_vertex, 0, triangle, sizeof(triangle));
 	gpu_upload_buffer(triangle_index, 0, triangle_indices, sizeof(triangle_indices));
-	bottom = gpu_ray_bottom_create(triangle_vertex, 0, sizeof(float) * 3, 3, triangle_index, 0, 1);
+	bottom = gpu_ray_bottom_create(triangle_vertex, 0, sizeof(float) * 3, 3, triangle_index, 0, 1, true);
 	top = gpu_ray_top_create(4);
 	if (bottom == NULL || top == NULL)
 	{

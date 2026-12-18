@@ -33,6 +33,7 @@ layout(std140, set = UNIFORM_SET, binding = 1) uniform occlusion_block
 	vec4 occlusion_size;           // the scene's width and height, the half size target's
 	vec4 occlusion_frame;          // x: the frame (0..15: the pattern's turn), y: 1 if there is a history
 	vec4 occlusion_quick;          // (ambient_occlusion_apply.frag's); the rays' variant: z how far a ray goes (m), w how much a far hit hides (0: none, the near ones alone)
+	vec4 occlusion_leaves;         // the rays' variant: x the share of a plant's triangles a ray takes as there (1: all, solid), y how near one is not counted (m)
 };
 
 layout(location = 0) in vec2 screen_point;
@@ -182,9 +183,28 @@ void main()
 		float hidden = 0.0;
 		rayQueryEXT query;
 
-		rayQueryInitializeEXT(query, scene_rays, gl_RayFlagsOpaqueEXT, 0xFF, origin, 0.0, direction, reach);
+		// (a plant's triangles are asked of here, one by one: a leaf's
+		// card is mostly holes, and stands still in the structure while
+		// the wind moves the one drawn. Each is there for a share of the
+		// rays, by a number of its own that changes every frame, and not
+		// at all nearer than the wind may have moved the pixel's own)
+		rayQueryInitializeEXT(query, scene_rays, gl_RayFlagsNoneEXT, 0xFF, origin, 0.0, direction, reach);
 		while (rayQueryProceedEXT(query))
 		{
+			if (rayQueryGetIntersectionTypeEXT(query, false) == gl_RayQueryCandidateIntersectionTriangleEXT)
+			{
+				uint seed = uint(rayQueryGetIntersectionPrimitiveIndexEXT(query, false)) * 2654435761u
+					^ uint(rayQueryGetIntersectionInstanceIdEXT(query, false)) * 2246822519u
+					^ uint(occlusion_frame.x) * 3266489917u ^ uint(half_pixel.x) * 668265263u ^ uint(half_pixel.y) * 374761393u;
+
+				seed ^= seed >> 15;
+				seed *= 2246822519u;
+				seed ^= seed >> 13;
+				if (float(seed >> 8) * (1.0 / 16777216.0) < occlusion_leaves.x && rayQueryGetIntersectionTEXT(query, false) > occlusion_leaves.y)
+				{
+					rayQueryConfirmIntersectionEXT(query);
+				}
+			}
 		}
 		if (rayQueryGetIntersectionTypeEXT(query, true) == gl_RayQueryCommittedIntersectionTriangleEXT)
 		{
