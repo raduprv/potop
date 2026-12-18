@@ -1064,8 +1064,9 @@ void trace_frame_begin(void)
 	// Every frame traced, and logged if it is a stutter (as log_spike's
 	// line, which tells the sections: this one the steps in the order
 	// done, the time in none of the sections among them)
-	if (!trace_active && frame_profile.usual_milliseconds > 0.0 && frame_profile.spikes_logged_this_second < SPIKES_LOGGED_PER_SECOND
-		&& !held_quiet(SDL_GetPerformanceCounter()))
+	// (not where stutters are not told at all: the console's stutters off)
+	if (stutters_told && !trace_active && frame_profile.usual_milliseconds > 0.0
+		&& frame_profile.spikes_logged_this_second < SPIKES_LOGGED_PER_SECOND && !held_quiet(SDL_GetPerformanceCounter()))
 	{
 		trace_begin_if_slow("Stutter, step by step (ms)",
 			SDL_max(SDL_max(frame_profile.usual_milliseconds * SPIKE_FACTOR, frame_profile.usual_milliseconds + SPIKE_EXTRA_MILLISECONDS),
