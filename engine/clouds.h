@@ -73,6 +73,7 @@ typedef struct
 	// 30 and at 400 frames a second)
 	uint64_t refresh_ticks;              // when the last frame was drawn (ns)
 	float passes_due;                    // sixteenths of the dome owed by the clock
+	bool whole_sixteenths;               // a pass a whole sixteenth of the dome, as it was (the console's cloud_pieces 16: to compare the two)
 	uint32_t pass_count;                 // quarters of sixteenths marched so far (which band of the blocks, which texel of each next)
 	// The flocks (settings.h, flock_*): where the sky window painted them,
 	// as a texture over the cloud map, and how far they have grown or
