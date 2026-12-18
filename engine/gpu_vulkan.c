@@ -51,6 +51,8 @@
 // pipeline (after the two stages' own four)
 #define TABLE_SLOTS 65536
 #define TABLE_SET 4
+// (and in a compute pipeline, where the rays are on: after its own three)
+#define COMPUTE_TABLE_SET 3
 #define SAMPLER_SLOTS 16
 #define STORAGE_TEXTURE_SLOTS 8
 #define STORAGE_BUFFER_SLOTS 8
@@ -1141,13 +1143,14 @@ static void create_table(void)
 {
 	// (the textures, and the draws' records: backend_table_records; where
 	// the rays are on, the scene's structure, read by the fragment
-	// shaders: backend_table_rays)
+	// shaders, and by the compute ones as their set COMPUTE_TABLE_SET:
+	// backend_table_rays)
 	uint32_t binding_count = vk->rays_wanted ? 3u : 2u;
 	VkDescriptorSetLayoutBinding bindings[3] =
 	{
 		{ 0, VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER, TABLE_SLOTS, VK_SHADER_STAGE_VERTEX_BIT | VK_SHADER_STAGE_FRAGMENT_BIT, NULL },
 		{ 1, VK_DESCRIPTOR_TYPE_STORAGE_BUFFER, 1, VK_SHADER_STAGE_VERTEX_BIT | VK_SHADER_STAGE_FRAGMENT_BIT, NULL },
-		{ 2, VK_DESCRIPTOR_TYPE_ACCELERATION_STRUCTURE_KHR, 1, VK_SHADER_STAGE_FRAGMENT_BIT, NULL },
+		{ 2, VK_DESCRIPTOR_TYPE_ACCELERATION_STRUCTURE_KHR, 1, VK_SHADER_STAGE_FRAGMENT_BIT | VK_SHADER_STAGE_COMPUTE_BIT, NULL },
 	};
 	VkDescriptorBindingFlags flags[3] =
 	{
@@ -3014,7 +3017,7 @@ SDL_GPUComputePipeline *backend_create_compute_pipeline(SDL_GPUDevice *device, c
 	VkShaderModuleCreateInfo module_info = { .sType = VK_STRUCTURE_TYPE_SHADER_MODULE_CREATE_INFO };
 	VkPipelineLayoutCreateInfo layout_info = { .sType = VK_STRUCTURE_TYPE_PIPELINE_LAYOUT_CREATE_INFO };
 	VkComputePipelineCreateInfo info = { .sType = VK_STRUCTURE_TYPE_COMPUTE_PIPELINE_CREATE_INFO };
-	VkDescriptorSetLayout set_layouts[3];
+	VkDescriptorSetLayout set_layouts[COMPUTE_TABLE_SET + 1];
 	VkShaderModule module = VK_NULL_HANDLE;
 	VkResult result;
 
@@ -3035,7 +3038,10 @@ SDL_GPUComputePipeline *backend_create_compute_pipeline(SDL_GPUDevice *device, c
 	set_layouts[2] = vk->uniform_layouts[pipeline->uniform_buffers];
 	module_info.codeSize = createinfo->code_size;
 	module_info.pCode = (const uint32_t *)createinfo->code;
-	layout_info.setLayoutCount = 3;
+	// (where the rays are on, the table's set after a compute shader's
+	// own three: the scene's structure, for one that sends rays)
+	set_layouts[COMPUTE_TABLE_SET] = device->table_layout;
+	layout_info.setLayoutCount = device->rays && device->table_available ? COMPUTE_TABLE_SET + 1 : 3;
 	layout_info.pSetLayouts = set_layouts;
 	if (pipeline->read_layout == VK_NULL_HANDLE || pipeline->write_layout == VK_NULL_HANDLE
 		|| vkCreateShaderModule(device->device, &module_info, NULL, &module) != VK_SUCCESS
@@ -3550,6 +3556,11 @@ void backend_bind_compute_pipeline(SDL_GPUComputePass *compute_pass, SDL_GPUComp
 	SDL_GPUCommandBuffer *command_buffer = (SDL_GPUCommandBuffer *)compute_pass;
 
 	vkCmdBindPipeline(command_buffer->commands, VK_PIPELINE_BIND_POINT_COMPUTE, compute_pipeline->pipeline);
+	if (vk->rays && vk->table_available)
+	{
+		vkCmdBindDescriptorSets(command_buffer->commands, VK_PIPELINE_BIND_POINT_COMPUTE, compute_pipeline->layout, COMPUTE_TABLE_SET, 1,
+			&vk->table_set, 0, NULL);
+	}
 	command_buffer->compute_pipeline = compute_pipeline;
 	command_buffer->resources_changed[STAGE_COMPUTE] = true;
 	command_buffer->uniforms_changed[STAGE_COMPUTE] = true;
@@ -4147,7 +4158,7 @@ bool backend_ray_top_set(SDL_GPUCommandBuffer *command_buffer, gpu_ray_structure
 			}
 			SDL_memcpy(staged[kept].transform.matrix, instances[i].transform, sizeof(float) * 12);
 			staged[kept].instanceCustomIndex = instances[i].number & 0xFFFFFFu;
-			staged[kept].mask = 0xFFu;
+			staged[kept].mask = instances[i].mask != 0 ? instances[i].mask : 0xFFu;
 			staged[kept].flags = instances[i].one_sided ? 0 : VK_GEOMETRY_INSTANCE_TRIANGLE_FACING_CULL_DISABLE_BIT_KHR;
 			staged[kept].accelerationStructureReference = instances[i].bottom->address;
 			kept++;

@@ -9250,8 +9250,43 @@ typedef struct
 	uint64_t indices;
 	uint64_t vertices;
 	uint32_t slot;
-	uint32_t spare;
+	uint32_t look;
 } ray_part_record_t;
+
+// A part's look for a ray that only asks what it met (sky_fill.comp): its
+// picture's mean colour, a byte each of red, green and blue from the low
+// end (linear), and above them what it is
+#define RAY_LOOK_LEAF 0x01000000u       // a plant's cut out part: light comes through it, of its colour
+#define RAY_LOOK_CLOSED 0x02000000u     // one sided and not cut out: met from behind, the ray began inside the thing
+#define RAY_LOOK_PLANT 0x04000000u      // a plant's (a point in its trunk is not taken up to its top)
+#define RAY_LOOK_UNKNOWN 0x08000000u    // its picture could not be read: no colour of its own
+
+static uint32_t ray_part_look(const object_model_t *model, const object_material_t *material)
+{
+	uint32_t look = 0;
+
+	for (int k = 0; k < 3; k++)
+	{
+		look |= (uint32_t)(SDL_clamp(material->ray_colour[k], 0.0f, 1.0f) * 255.0f + 0.5f) << (8 * k);
+	}
+	if (material->alpha_tested && (material->plant || model->plant))
+	{
+		look |= RAY_LOOK_LEAF;
+	}
+	if (!material->alpha_tested && !material->double_sided)
+	{
+		look |= RAY_LOOK_CLOSED;
+	}
+	if (material->plant || model->plant)
+	{
+		look |= RAY_LOOK_PLANT;
+	}
+	if (!material->ray_colour_known)
+	{
+		look |= RAY_LOOK_UNKNOWN;
+	}
+	return look;
+}
 
 // The level of detail the rays see a plant at, where it has levels (the
 // coarsest): a soft shade does not tell a crown's every twig, and a ray is
@@ -9269,6 +9304,7 @@ static gpu_ray_structure_t *model_ray_bottom(objects_t *objects, int m, int *mak
 	impostor_geometry_t geometry;
 	gpu_ray_part_t parts[OBJECTS_RAY_PARTS_A_MODEL];
 	int part_materials[OBJECTS_RAY_PARTS_A_MODEL];
+	uint32_t part_looks[OBJECTS_RAY_PARTS_A_MODEL];
 	uint32_t part_count = 0;
 	uint32_t triangles = 0;
 	uint64_t index_address;
@@ -9354,6 +9390,7 @@ static gpu_ray_structure_t *model_ray_bottom(objects_t *objects, int m, int *mak
 			parts[part_count].triangle_count = (uint32_t)index_count / 3u;
 			parts[part_count].solid = !material->alpha_tested || material->texture == NULL;
 			part_materials[part_count] = parts[part_count].solid ? -1 : i;
+			part_looks[part_count] = ray_part_look(model, material);
 			triangles += parts[part_count].triangle_count;
 			part_count++;
 		}
@@ -9387,6 +9424,7 @@ static gpu_ray_structure_t *model_ray_bottom(objects_t *objects, int m, int *mak
 		{
 			record->indices = index_address + parts[i].index_offset;
 			record->vertices = vertex_address;
+			record->look = part_looks[i];
 			objects->ray_part_materials[OBJECTS_RAY_PARTS_A_MODEL * (size_t)m + i] = (int8_t)part_materials[i];
 		}
 	}
@@ -9426,7 +9464,7 @@ void objects_ray_parts_refresh(objects_t *objects)
 	objects->ray_parts_dirty = false;
 	if (objects->ray_part_buffer == NULL || objects->ray_part_buffer_models < objects->ray_bottom_capacity)
 	{
-		gpu_buffer_t *buffer = gpu_create_buffer(SDL_GPU_BUFFERUSAGE_GRAPHICS_STORAGE_READ,
+		gpu_buffer_t *buffer = gpu_create_buffer(SDL_GPU_BUFFERUSAGE_GRAPHICS_STORAGE_READ | SDL_GPU_BUFFERUSAGE_COMPUTE_STORAGE_READ,
 			(uint32_t)(sizeof(ray_part_record_t) * OBJECTS_RAY_PARTS_A_MODEL * (size_t)objects->ray_bottom_capacity));
 
 		if (buffer == NULL)
@@ -9507,6 +9545,8 @@ static void add_ray_instance(objects_t *objects, int k, vec3_t eye, float reach_
 	// shader to look at a cut out part's picture)
 	out->number = (uint32_t)m & 0xFFFFFFu;
 	out->one_sided = false;
+	// (ray_scene.h's RAY_SCENE_OBJECTS)
+	out->mask = 0x02u;
 	(*count)++;
 }
 

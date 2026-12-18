@@ -823,6 +823,51 @@ number; a record a draw with its material's slots.
    0.3 to 0.5 ms now) and of the baked sky occlusion: a ray or two a
    half size pixel, the history and the laying over the scene as they
    are. The ray only asks whether it hit: no colours, no materials.
+   Where the trial stands (18 Dec, Radu's looking): a ray the radius
+   long and the far share (20 to 30 m, 0.5) could stand for both the
+   screen's occlusion and the sky's, at about the screen's cost, but: a
+   ray a pixel is noise that smoothing turns into blotches under trees;
+   past the structure's 150 m nothing is shaded, so far trees darken as
+   one comes to them; what moves is shaded where it was until the
+   structure is made again. It stays as a trial; its short rays may yet
+   take the place of the screen's occlusion and contact shadows. The
+   sky's share goes another way: 3b.
+3b. *The sky's light, Radu's hybrid* (18 Dec). No ray a pixel: the
+   sky's occlusion stays a map on the ground that the picture reads,
+   filled by the rays.
+   - The whole map's at 1 m (now 0.5 m), worked out once and kept with
+     the map; over it a fine window round the eye (0.25 m, about 100 m
+     across: 1 MB at 128 m), filled a little each frame, the picture
+     reading the fine one where it is filled and melting into the coarse
+     one. What is far, or not filled yet, reads the coarse one: both are
+     made the same way, so there is no edge to see.
+   - What is filled stays in memory (not on the disk), as far round as
+     the rate of filling makes worth it. Where something moved, that
+     part alone is made again (the boxes the near shadows are told of).
+   - A texel's rays: to each of the sky's directions, 500 m or so
+     through the objects, each bringing what it meets first and no
+     more: the sky's light, a leaf's colour times what a leaf lets
+     through, anything else's colour times what it sends back; their
+     mean, never under a least (a place no ray leaves is not black: what
+     stood there may go). Every triangle stops a ray: no shader asked on
+     the way, no texture read (the colours are the materials' pictures'
+     means, known since the models were loaded).
+   - A texel under a thing's skin starts from where it comes out above,
+     found by a ray straight up (turned down: rays from a column a meter
+     high, by mean or median: what is lower than the column would lose
+     its shade on the ground).
+   - Without rays on the card: the coarse map as it was kept, no window.
+   **Its first step written** (compiled; the layer's test sends a
+   compute shader's rays; not seen running in the game by anyone): the
+   console's `sky_fill <meters either way> [texels a frame] [ray
+   meters]` works a square of the ground's texels round the eye out by
+   sky_fill.comp and puts it where the sky's occlusion had its own (at
+   0.5 m, the layers in the air untouched: beside the rest of the map,
+   baked the old way, it will not match), `sky_fill least <light>`, and
+   gpu_times' `sky: fill` tells what a frame's texels cost. For the
+   look and the cost; the window, the picture reading it, the filling
+   by itself, the layers, the whole map made this way and at 1 m come
+   after, each when the one before is seen.
 4. *The bounce: the white wall.* A ray a half size pixel into the half
    sphere before it; where it hits, that place's colour (its triangle's
    corners from the shared buffers, its material from the table) and the

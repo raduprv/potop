@@ -19,6 +19,10 @@
 #include "objects.h"
 #include "terrain.h"
 
+// The kinds of instance, for a ray's mask: the ground's patch, the objects
+#define RAY_SCENE_GROUND 0x01u
+#define RAY_SCENE_OBJECTS 0x02u
+
 typedef struct
 {
 	bool on;

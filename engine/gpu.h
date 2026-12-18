@@ -570,6 +570,9 @@ typedef struct gpu_ray_instance
 	// both sides, as it does every side of the other instances'): the
 	// front is the side (v1 - v0) x (v2 - v0) points to
 	bool one_sided;
+	// The kinds it is of, a bit each: a ray meets it if its own mask has
+	// one of them (0: every kind, as 0xFF)
+	uint8_t mask;
 } gpu_ray_instance_t;
 bool gpu_rays_available(void);
 // (how many bytes of the card the structures there are take)
@@ -595,6 +598,7 @@ uint64_t gpu_buffer_address(gpu_buffer_t *buffer);
 gpu_ray_structure_t *gpu_ray_top_create(uint32_t most_instances);
 bool gpu_ray_top_set(gpu_ray_structure_t *top, const gpu_ray_instance_t *instances, uint32_t count);
 void gpu_ray_structure_release(gpu_ray_structure_t *structure);
+// (a compute shader reads it as set 3, binding 2: after its own three sets)
 void gpu_table_rays(gpu_ray_structure_t *top);
 // The fragment shader run once for a block of width by height pixels (1,
 // 2 or 4 each) for the pass's next draws: their insides are shaded more

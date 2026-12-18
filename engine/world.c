@@ -45,6 +45,7 @@ bool world_resize(world_t *world, int32_t size, float cell_size_meters, bool bak
 		(double)world->terrain.cell_size_meters, world->terrain.baked ? ", baked" : "", size, size, (double)cell_size_meters, baked ? ", baked" : "");
 	// (a part of the sky's occlusion being worked out again reads the terrain)
 	sky_occlusion_refresh_stop(&world->sky_occlusion);
+	sky_fill_stop(&world->sky_fill);
 	erosion_destroy(&world->erosion);
 	water_destroy(&world->water);
 	terrain_destroy(&world->terrain);

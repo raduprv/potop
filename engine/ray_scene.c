@@ -141,6 +141,7 @@ void ray_scene_update(ray_scene_t *scene, objects_t *objects, const terrain_t *t
 		// by the ground it stands on: dark streaks on bare sand, Radu's.
 		// Their fronts are up: make_ground's order)
 		instances[count].one_sided = true;
+		instances[count].mask = RAY_SCENE_GROUND;
 		count++;
 	}
 	// A structure with room for them all and half as many again; another

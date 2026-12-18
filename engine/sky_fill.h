@@ -1,0 +1,68 @@
+// The sky's light on the ground by the card's own rays (a trial of what
+// is to fill the fine window round the eye, and the whole map's coarse
+// one: docs/claude/05_vulkan_plan.md, stage 4): a square of the ground's
+// texels round a place, each worked out by data/shaders/sky_fill.comp (a
+// ray to each of the sky's directions, what it meets first and no more),
+// a few a frame, then put in the place of what the sky's occlusion had
+// there (sky_occlusion_patch: the ground's texture; the layers in the air
+// stay as they were).
+//
+// Wants the rays' scene made (ray_scene.h: the console's rays on) round
+// the eye: the objects a ray can meet are that scene's.
+
+#ifndef SKY_FILL_H
+#define SKY_FILL_H
+
+#include <stdbool.h>
+#include <stdint.h>
+
+#include "gpu.h"
+#include "settings.h"
+#include "sky_occlusion.h"
+#include "terrain.h"
+
+typedef struct
+{
+	gpu_compute_pipeline_t *pipeline;
+	bool failed;                       // the shader could not be loaded: not tried again
+	gpu_buffer_t *directions;
+	gpu_buffer_t *results;
+	gpu_readback_t *download;
+	gpu_fence_t *fence;                // the results are on their way back
+	bool working;
+	// The ground's texels worked out (whole blocks of four), and how far
+	// it has got
+	int rect_x;
+	int rect_y;
+	int rect_width;
+	int rect_height;
+	int point_count;
+	int next_point;
+	int points_a_frame;
+	int direction_count;
+	float highest;                     // the terrain's highest point (m)
+	float ray_meters;                  // how far a ray goes through the objects
+	float least_light;                 // the least a texel is let have (the console's sky_fill least)
+	int frames;                        // frames it took part in
+	uint64_t start_counter;
+} sky_fill_t;
+
+// The square of half_side_meters round (x, z) asked for: points_a_frame
+// texels each frame (0: 4096), rays of ray_meters through the objects (0:
+// 500). False if it cannot start: no rays on this card, no sky occlusion
+// worked out yet, one being worked out, no memory
+bool sky_fill_start(sky_fill_t *fill, const sky_occlusion_t *occlusion, const terrain_t *terrain, const render_settings_t *settings, float x, float z,
+	float half_side_meters, int points_a_frame, float ray_meters);
+// Inside a frame, after the rays' scene was seen to (and only while it is
+// made: parts, the objects' parts' records, NULL: none yet): some more of
+// the texels (gpu_times' sky: fill)
+void sky_fill_step(sky_fill_t *fill, const sky_occlusion_t *occlusion, const terrain_t *terrain, const render_settings_t *settings,
+	gpu_texture_t *height_texture, gpu_buffer_t *parts);
+// Between frames: once every texel was asked, what came of them fetched
+// and put into the sky's occlusion
+void sky_fill_between_frames(sky_fill_t *fill, sky_occlusion_t *occlusion);
+// Given up (a new map), and the last of it freed
+void sky_fill_stop(sky_fill_t *fill);
+void sky_fill_destroy(sky_fill_t *fill);
+
+#endif

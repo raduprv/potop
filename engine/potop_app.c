@@ -1892,6 +1892,7 @@ void potop_frame_end(potop_t *potop)
 	if (!potop->world_held)
 	{
 		sky_occlusion_between_frames(&potop->world.sky_occlusion);
+		sky_fill_between_frames(&potop->world.sky_fill, &potop->world.sky_occlusion);
 	}
 	frame_profile_end(FRAME_SKY_OCCLUSION, section_start);
 	// The interface's size or font changed (the settings' Apply): the HUD's

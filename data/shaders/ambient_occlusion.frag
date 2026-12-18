@@ -39,7 +39,7 @@ struct ray_part_t
 	ray_index_words indices;
 	ray_vertex_floats vertices;
 	uint slot;
-	uint spare;
+	uint look;
 };
 layout(std430, set = TEXTURE_SET, binding = 1) readonly buffer ray_part_buffer
 {

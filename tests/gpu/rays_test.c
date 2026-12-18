@@ -167,6 +167,43 @@ int main(void)
 	read_texels(target, left, right);
 	printf("its back, both sides, left: %3d %3d %3d (expected 100 200   0)\n", left[0], left[1], left[2]);
 	failed |= left[0] != 100 || left[1] != 200 || left[2] != 0;
+	// A compute shader's rays (the structure its set 3): the triangle on
+	// the left again, numbered 5; then met only by a ray of its kind
+	{
+		gpu_compute_layout_t layout = { 0, 0, 1, 0, 64, 0, 0 };
+		gpu_compute_pipeline_t *compute = gpu_load_compute("rays_test.comp", &layout);
+		gpu_buffer_t *words = gpu_create_buffer(SDL_GPU_BUFFERUSAGE_COMPUTE_STORAGE_WRITE, 256);
+		SDL_GPUStorageBufferReadWriteBinding output;
+		gpu_compute_pass_t *pass;
+		gpu_readback_t *readback = gpu_readback_create(sizeof(uint32_t) * 2);
+		gpu_fence_t *fence = NULL;
+		const uint32_t *mapped;
+
+		instance.bottom = bottom;
+		failed |= !gpu_ray_top_set(top, &instance, 1);
+		SDL_zero(output);
+		output.buffer = words;
+		pass = compute != NULL ? gpu_compute_begin(NULL, 0, &output, 1) : NULL;
+		if (pass == NULL)
+		{
+			printf("no compute pass for the rays\n");
+			return 1;
+		}
+		gpu_compute_pipeline(pass, compute);
+		gpu_compute_dispatch(pass, 1, 1, 1);
+		gpu_compute_end(pass);
+		failed |= !gpu_readback_buffer(readback, 0, words, 0, sizeof(uint32_t) * 2);
+		gpu_submit_work(&fence);
+		gpu_fence_wait(fence);
+		gpu_fence_release(fence);
+		mapped = gpu_readback_map(readback);
+		printf("a compute shader's rays, left: %u, right: %u (expected 6 and 0)\n", mapped[0], mapped[1]);
+		failed |= mapped[0] != 6 || mapped[1] != 0;
+		gpu_readback_unmap(readback);
+		gpu_readback_release(readback);
+		gpu_release_buffer(words);
+		gpu_release_compute_pipeline(compute);
+	}
 	// No instance at all: every ray a miss
 	failed |= !gpu_ray_top_set(top, NULL, 0);
 	draw(target, pipeline, vertex, index);

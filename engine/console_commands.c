@@ -1288,6 +1288,41 @@ void console_run_command(console_t *console, potop_t *potop, const char *line, c
 			SDL_Log("%s: cannot start (no sky occlusion worked out yet, or one being worked out)", command);
 		}
 	}
+	else if (SDL_strcmp(command, "sky_fill") == 0)
+	{
+		// The sky's light on the ground round the eye by the card's own
+		// rays, a trial (sky_fill.h): "sky_fill 32 4096 500": 32 m either
+		// way, 4096 texels a frame, rays of 500 m through the objects;
+		// "sky_fill least 0.08": the least light a texel is let have.
+		// Wants the rays' scene (rays on)
+		sky_fill_t *fill = &potop->world.sky_fill;
+
+		if (has_second && SDL_strcmp(first, "least") == 0)
+		{
+			fill->least_light = (float)SDL_clamp(SDL_atof(second), 0.001, 1.0);
+			SDL_Log("sky_fill: no texel under %.3f of the sky's light from now on", (double)fill->least_light);
+		}
+		else if (!potop->world.ray_scene.on)
+		{
+			SDL_Log("sky_fill: the rays' scene is off (rays on [meters] first: what a ray can meet is what is in it)");
+		}
+		else
+		{
+			float half_side = has_first ? (float)SDL_atof(first) : 32.0f;
+
+			if (!sky_fill_start(fill, &potop->world.sky_occlusion, &potop->world.terrain, &potop->settings.render,
+				potop->camera.eye_position.x, potop->camera.eye_position.z, half_side > 0.0f ? half_side : 32.0f,
+				has_second ? SDL_atoi(second) : 0, has_third ? (float)SDL_atof(third) : 0.0f))
+			{
+				SDL_Log("sky_fill: cannot start (no rays on this card, no sky occlusion worked out yet, or one being worked out)");
+			}
+			else if (half_side + potop->world.sky_fill.ray_meters > potop->world.ray_scene.reach_meters)
+			{
+				SDL_Log("sky_fill: the rays' scene holds the objects within %.0f m of the eye: farther ones are not met (rays on <meters> for more)",
+					(double)potop->world.ray_scene.reach_meters);
+			}
+		}
+	}
 	else if (SDL_strcmp(command, "sky_bake_rays") == 0)
 	{
 		// The whole map's sky occlusion by rays on the GPU, a square after

@@ -190,6 +190,7 @@ void world_destroy(world_t *world)
 	// (a part of the sky's occlusion being worked out again reads the
 	// objects' models and the terrain)
 	sky_occlusion_refresh_stop(&world->sky_occlusion);
+	sky_fill_stop(&world->sky_fill);
 	ground_footprints_destroy(&world->ground_footprints);
 	if (world->renderers_created)
 	{
@@ -213,6 +214,7 @@ void world_destroy(world_t *world)
 		rain_destroy(&world->rain);
 		fog_destroy(&world->fog);
 		ambient_occlusion_destroy(&world->ambient_occlusion);
+		sky_fill_destroy(&world->sky_fill);
 		ray_scene_destroy(&world->ray_scene);
 		puddles_destroy(&world->puddles);
 		grass_destroy(&world->grass);
