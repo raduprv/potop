@@ -382,11 +382,6 @@ typedef struct
 	// (plant.vert's crown_sun_at: the crown a ball, the light's way
 	// through it; 0: none)
 	float crown_shade;
-	// (plant.frag: a leaf deep in its crown takes less of the light from
-	// all around and of the sun let through, by the depth its model
-	// carries, tools/potop_plant; off: none, to see the crowns by the
-	// ambient occlusion alone)
-	bool crown_depth_shade;
 	float roof_lightness;
 	float roof_fade;
 	float roof_warmth;
