@@ -1040,7 +1040,7 @@ void objects_mark_moved_shadows(objects_t *objects, shadow_map_t *shadow);
 // For the rays (a trial): the objects within reach_meters of the eye, each
 // as an instance of its model's bottom structure (made here, a few a
 // call: more_to_make tells that some are still to be), numbered by its
-// place among the objects. Returns how many; the array is the objects'
+// place among the objects, the number's top bit (23) set for a plant. Returns how many; the array is the objects'
 // own, with room for one more after the last (the caller's ground).
 // objects_ray_release: the structures let go
 int objects_ray_instances(objects_t *objects, vec3_t eye, float reach_meters, gpu_ray_instance_t **instances_out, bool *more_to_make);

@@ -9284,9 +9284,6 @@ static gpu_ray_structure_t *model_ray_bottom(objects_t *objects, int m, int *mak
 	{
 		return NULL;
 	}
-	// (a plant's is not solid: a ray's shader says of each triangle it
-	// meets whether it is there, its leaves being cards with holes; its
-	// trunk with them, the trial's)
 	// Its finest detail: from its materials' first index to their last
 	// (a coarser level is the first part of each material's, or a mesh of
 	// its own after them)
@@ -9312,7 +9309,7 @@ static gpu_ray_structure_t *model_ray_bottom(objects_t *objects, int m, int *mak
 	(*makings_left)--;
 	objects->ray_bottoms[m] = gpu_ray_bottom_create(geometry.vertex_buffer, geometry.vertex_offset, (uint32_t)OBJECT_MODEL_VERTEX_BYTES,
 		(uint32_t)model->vertex_total, geometry.index_buffer, geometry.index_offset + (uint32_t)sizeof(uint32_t) * (uint32_t)first_index,
-		(uint32_t)(last_index - first_index) / 3u, !model->plant);
+		(uint32_t)(last_index - first_index) / 3u, true);
 	if (objects->ray_bottoms[m] != NULL)
 	{
 		objects->ray_bottom_count++;
@@ -9375,7 +9372,9 @@ static void add_ray_instance(objects_t *objects, int k, vec3_t eye, float reach_
 	out->transform[10] = (1.0f - 2.0f * (x * x + y * y)) * scale;
 	out->transform[11] = instance->z;
 	out->bottom = bottom;
-	out->number = (uint32_t)k & 0xFFFFFFu;
+	// (its place among the objects, and its top bit set for a plant: what
+	// a ray's shader makes of a hit, a leaf's card being mostly holes)
+	out->number = ((uint32_t)k & 0x7FFFFFu) | (objects->models[m].plant ? 0x800000u : 0u);
 	(*count)++;
 }
 
