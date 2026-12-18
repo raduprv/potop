@@ -969,6 +969,8 @@ static void set_model_in_pool(objects_t *objects, int model, bool in_pool)
 			gpu_ray_structure_release(objects->ray_bottoms[model]);
 			objects->ray_bottoms[model] = NULL;
 			objects->ray_bottom_count--;
+			objects->ray_bottom_triangles -= objects->ray_bottom_triangle_counts[model];
+			objects->ray_bottom_triangle_counts[model] = 0;
 			// (the scene's structure still tells of it: made again, which
 			// the cells' stamp asks for, ray_scene.c)
 			objects->grid_stamp++;
@@ -9237,6 +9239,25 @@ void objects_note_moved(objects_t *objects, int k)
 		vec3_make(center.x + reach, center.y + reach, center.z + reach));
 }
 
+// A part of a model's bottom structure as the rays' shader reads it
+// (ambient_occlusion.frag, ray_part_t: two addresses and two words, the
+// part's place OBJECTS_RAY_PARTS_A_MODEL times the model's number plus the
+// part's own): where its indices and the model's vertices are in the
+// card's memory, and its picture's slot in the texture table (GPU_TABLE_NONE:
+// none, taken as all there)
+typedef struct
+{
+	uint64_t indices;
+	uint64_t vertices;
+	uint32_t slot;
+	uint32_t spare;
+} ray_part_record_t;
+
+// The level of detail the rays see a model at, where it has levels (the
+// coarsest; the finest of a model without): a soft shade does not tell a
+// crown's every twig, and a ray is asked of every leaf's card it meets
+#define RAY_DETAIL_LEVEL 3
+
 // A model's bottom structure for the rays, made now if it was never asked
 // for and the call's count of makings allows (NULL: none, or not yet)
 #define RAY_BOTTOMS_A_CALL 24
@@ -9244,29 +9265,54 @@ static gpu_ray_structure_t *model_ray_bottom(objects_t *objects, int m, int *mak
 {
 	const object_model_t *model = &objects->models[m];
 	impostor_geometry_t geometry;
-	int first_index = 0;
-	int last_index = 0;
+	gpu_ray_part_t parts[OBJECTS_RAY_PARTS_A_MODEL];
+	int part_materials[OBJECTS_RAY_PARTS_A_MODEL];
+	uint32_t part_count = 0;
+	uint32_t triangles = 0;
+	uint64_t index_address;
+	uint64_t vertex_address;
 
 	if (m >= objects->ray_bottom_capacity)
 	{
 		int capacity = objects->model_count + 64;
 		gpu_ray_structure_t **bottoms = SDL_realloc(objects->ray_bottoms, sizeof(*bottoms) * (size_t)capacity);
 		uint8_t *tried = bottoms != NULL ? SDL_realloc(objects->ray_bottom_tried, (size_t)capacity) : NULL;
+		uint32_t *counts = tried != NULL ? SDL_realloc(objects->ray_bottom_triangle_counts, sizeof(*counts) * (size_t)capacity) : NULL;
+		void *records = counts != NULL ? SDL_realloc(objects->ray_part_staging,
+			sizeof(ray_part_record_t) * OBJECTS_RAY_PARTS_A_MODEL * (size_t)capacity) : NULL;
+		int8_t *materials = records != NULL ? SDL_realloc(objects->ray_part_materials, OBJECTS_RAY_PARTS_A_MODEL * (size_t)capacity) : NULL;
 
 		if (bottoms != NULL)
 		{
 			objects->ray_bottoms = bottoms;
 		}
-		if (tried == NULL)
+		if (tried != NULL)
+		{
+			objects->ray_bottom_tried = tried;
+		}
+		if (counts != NULL)
+		{
+			objects->ray_bottom_triangle_counts = counts;
+		}
+		if (records != NULL)
+		{
+			objects->ray_part_staging = records;
+		}
+		if (materials == NULL)
 		{
 			return NULL;
 		}
-		objects->ray_bottom_tried = tried;
+		objects->ray_part_materials = materials;
 		for (int i = objects->ray_bottom_capacity; i < capacity; i++)
 		{
 			objects->ray_bottoms[i] = NULL;
 			objects->ray_bottom_tried[i] = 0;
+			objects->ray_bottom_triangle_counts[i] = 0;
 		}
+		SDL_memset((ray_part_record_t *)objects->ray_part_staging + OBJECTS_RAY_PARTS_A_MODEL * (size_t)objects->ray_bottom_capacity, 0,
+			sizeof(ray_part_record_t) * OBJECTS_RAY_PARTS_A_MODEL * (size_t)(capacity - objects->ray_bottom_capacity));
+		SDL_memset(objects->ray_part_materials + OBJECTS_RAY_PARTS_A_MODEL * (size_t)objects->ray_bottom_capacity, -1,
+			OBJECTS_RAY_PARTS_A_MODEL * (size_t)(capacity - objects->ray_bottom_capacity));
 		objects->ray_bottom_capacity = capacity;
 	}
 	if (objects->ray_bottoms[m] != NULL || objects->ray_bottom_tried[m] != 0)
@@ -9284,38 +9330,121 @@ static gpu_ray_structure_t *model_ray_bottom(objects_t *objects, int m, int *mak
 	{
 		return NULL;
 	}
-	// Its finest detail: from its materials' first index to their last
-	// (a coarser level is the first part of each material's, or a mesh of
-	// its own after them)
-	for (int i = 0; i < model->material_count; i++)
+	// A part a material, as it is drawn at the rays' level of detail (the
+	// first part of its indices, or a mesh of its own; a material without
+	// levels whole): the nearest level to it that draws anything at all.
+	// What is cut out by its picture's alpha is not solid: the rays'
+	// shader looks at the picture where a ray meets it
+	for (int level = model->lods ? RAY_DETAIL_LEVEL : 0; level >= 0 && part_count == 0; level--)
 	{
-		const object_material_t *material = &model->materials[i];
+		triangles = 0;
+		for (int i = 0; i < model->material_count && i < OBJECTS_RAY_PARTS_A_MODEL; i++)
+		{
+			const object_material_t *material = &model->materials[i];
+			int index_count = level > 0 && material->lods ? material->lod_index_count[level - 1] : material->index_count;
+			int index_offset = level > 0 && material->lod_meshes ? material->lod_index_offset[level - 1] : material->index_offset;
 
-		if (material->index_count <= 0)
-		{
-			continue;
+			if (index_count < 3 || material->collision_only)
+			{
+				continue;
+			}
+			parts[part_count].index_offset = geometry.index_offset + (uint32_t)sizeof(uint32_t) * (uint32_t)index_offset;
+			parts[part_count].triangle_count = (uint32_t)index_count / 3u;
+			parts[part_count].solid = !material->alpha_tested || material->texture == NULL;
+			part_materials[part_count] = parts[part_count].solid ? -1 : i;
+			triangles += parts[part_count].triangle_count;
+			part_count++;
 		}
-		if (last_index == 0 || material->index_offset < first_index)
-		{
-			first_index = material->index_offset;
-		}
-		last_index = SDL_max(last_index, material->index_offset + material->index_count);
 	}
 	objects->ray_bottom_tried[m] = 1;
-	if (last_index - first_index < 3 || model->vertex_total == 0)
+	if (part_count == 0 || model->vertex_total == 0)
 	{
 		return NULL;
 	}
 	(*makings_left)--;
 	objects->ray_bottoms[m] = gpu_ray_bottom_create(geometry.vertex_buffer, geometry.vertex_offset, (uint32_t)OBJECT_MODEL_VERTEX_BYTES,
-		(uint32_t)model->vertex_total, geometry.index_buffer, geometry.index_offset + (uint32_t)sizeof(uint32_t) * (uint32_t)first_index,
-		(uint32_t)(last_index - first_index) / 3u, true);
-	if (objects->ray_bottoms[m] != NULL)
+		(uint32_t)model->vertex_total, geometry.index_buffer, parts, part_count);
+	if (objects->ray_bottoms[m] == NULL)
 	{
-		objects->ray_bottom_count++;
-		objects->ray_bottom_triangles += (uint64_t)(last_index - first_index) / 3u;
+		return NULL;
 	}
+	objects->ray_bottom_count++;
+	objects->ray_bottom_triangle_counts[m] = triangles;
+	objects->ray_bottom_triangles += triangles;
+	// Its parts' records (their pictures' slots: refresh_ray_parts)
+	index_address = gpu_buffer_address(geometry.index_buffer);
+	vertex_address = gpu_buffer_address(geometry.vertex_buffer) + geometry.vertex_offset;
+	for (uint32_t i = 0; i < OBJECTS_RAY_PARTS_A_MODEL; i++)
+	{
+		ray_part_record_t *record = (ray_part_record_t *)objects->ray_part_staging + OBJECTS_RAY_PARTS_A_MODEL * (size_t)m + i;
+
+		SDL_zerop(record);
+		record->slot = GPU_TABLE_NONE;
+		objects->ray_part_materials[OBJECTS_RAY_PARTS_A_MODEL * (size_t)m + i] = -1;
+		if (i < part_count)
+		{
+			record->indices = index_address + parts[i].index_offset;
+			record->vertices = vertex_address;
+			objects->ray_part_materials[OBJECTS_RAY_PARTS_A_MODEL * (size_t)m + i] = (int8_t)part_materials[i];
+		}
+	}
+	objects->ray_parts_dirty = true;
 	return objects->ray_bottoms[m];
+}
+
+void objects_ray_parts_refresh(objects_t *objects)
+{
+	ray_part_record_t *records = objects->ray_part_staging;
+	bool changed = objects->ray_parts_dirty;
+
+	if (records == NULL || objects->ray_bottom_capacity <= 0 || (!objects->ray_parts_dirty && objects->ray_part_changes == gpu_table_changes()))
+	{
+		return;
+	}
+	// (each cut out part's picture where it is in the table now: another
+	// slot once it was streamed in sharper, as the draws' records)
+	for (int m = 0; m < objects->ray_bottom_capacity && m < objects->model_count; m++)
+	{
+		if (objects->ray_bottoms[m] == NULL)
+		{
+			continue;
+		}
+		for (int i = 0; i < OBJECTS_RAY_PARTS_A_MODEL; i++)
+		{
+			size_t at = OBJECTS_RAY_PARTS_A_MODEL * (size_t)m + (size_t)i;
+			uint32_t slot = objects->ray_part_materials[at] >= 0 ? material_slots(objects, m, objects->ray_part_materials[at], gpu.linear_repeat)
+				: GPU_TABLE_NONE;
+
+			changed = changed || records[at].slot != slot;
+			records[at].slot = slot;
+		}
+	}
+	// (after the slots were asked for: asking may take new ones)
+	objects->ray_part_changes = gpu_table_changes();
+	objects->ray_parts_dirty = false;
+	if (objects->ray_part_buffer == NULL || objects->ray_part_buffer_models < objects->ray_bottom_capacity)
+	{
+		gpu_buffer_t *buffer = gpu_create_buffer(SDL_GPU_BUFFERUSAGE_GRAPHICS_STORAGE_READ,
+			(uint32_t)(sizeof(ray_part_record_t) * OBJECTS_RAY_PARTS_A_MODEL * (size_t)objects->ray_bottom_capacity));
+
+		if (buffer == NULL)
+		{
+			objects->ray_parts_dirty = true;
+			return;
+		}
+		if (objects->ray_part_buffer != NULL)
+		{
+			gpu_release_buffer(objects->ray_part_buffer);
+		}
+		objects->ray_part_buffer = buffer;
+		objects->ray_part_buffer_models = objects->ray_bottom_capacity;
+		changed = true;
+	}
+	if (changed)
+	{
+		gpu_upload_buffer(objects->ray_part_buffer, 0, records,
+			(uint32_t)(sizeof(ray_part_record_t) * OBJECTS_RAY_PARTS_A_MODEL * (size_t)objects->ray_bottom_capacity));
+	}
 }
 
 // An object as an instance for the rays, if it has a model with a bottom
@@ -9372,9 +9501,9 @@ static void add_ray_instance(objects_t *objects, int k, vec3_t eye, float reach_
 	out->transform[10] = (1.0f - 2.0f * (x * x + y * y)) * scale;
 	out->transform[11] = instance->z;
 	out->bottom = bottom;
-	// (its place among the objects, and its top bit set for a plant: what
-	// a ray's shader makes of a hit, a leaf's card being mostly holes)
-	out->number = ((uint32_t)k & 0x7FFFFFu) | (objects->models[m].plant ? 0x800000u : 0u);
+	// (its model's number: where its parts' records are, for the rays'
+	// shader to look at a cut out part's picture)
+	out->number = (uint32_t)m & 0xFFFFFFu;
 	(*count)++;
 }
 
@@ -9442,11 +9571,24 @@ void objects_ray_release(objects_t *objects)
 			gpu_ray_structure_release(objects->ray_bottoms[m]);
 		}
 	}
+	if (objects->ray_part_buffer != NULL)
+	{
+		gpu_release_buffer(objects->ray_part_buffer);
+	}
 	SDL_free(objects->ray_bottoms);
 	SDL_free(objects->ray_bottom_tried);
+	SDL_free(objects->ray_bottom_triangle_counts);
+	SDL_free(objects->ray_part_staging);
+	SDL_free(objects->ray_part_materials);
 	SDL_free(objects->ray_instances);
 	objects->ray_bottoms = NULL;
 	objects->ray_bottom_tried = NULL;
+	objects->ray_bottom_triangle_counts = NULL;
+	objects->ray_part_staging = NULL;
+	objects->ray_part_materials = NULL;
+	objects->ray_part_buffer = NULL;
+	objects->ray_part_buffer_models = 0;
+	objects->ray_parts_dirty = false;
 	objects->ray_bottom_capacity = 0;
 	objects->ray_instances = NULL;
 	objects->ray_instance_capacity = 0;

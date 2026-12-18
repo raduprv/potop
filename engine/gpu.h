@@ -569,10 +569,24 @@ typedef struct gpu_ray_instance
 bool gpu_rays_available(void);
 // (how many bytes of the card the structures there are take)
 uint64_t gpu_ray_bytes(void);
-// (solid: a ray takes its triangles as hit; not: a ray's shader is asked
-// of each it meets and confirms it or goes on, as for a leaf's card)
+// A bottom structure's parts (at most GPU_RAY_PARTS_MAX): each so many
+// triangles from a byte of the index buffer, a shader getting the part's
+// place at a hit (rayQueryGetIntersectionGeometryIndexEXT). Solid: a ray
+// takes its triangles as hit; not: a ray's shader is asked of each it
+// meets and confirms it or goes on, as for a leaf's card by its picture
+#define GPU_RAY_PARTS_MAX 16
+typedef struct gpu_ray_part
+{
+	uint32_t index_offset;
+	uint32_t triangle_count;
+	bool solid;
+} gpu_ray_part_t;
 gpu_ray_structure_t *gpu_ray_bottom_create(gpu_buffer_t *vertices, uint32_t vertex_offset, uint32_t vertex_stride, uint32_t vertex_count,
-	gpu_buffer_t *indices, uint32_t index_offset, uint32_t triangle_count, bool solid);
+	gpu_buffer_t *indices, const gpu_ray_part_t *parts, uint32_t part_count);
+// Where a vertex or an index buffer is in the card's memory, for a shader
+// to read it by (GLSL's buffer_reference; a ray's shader, what a triangle
+// it met holds): 0 where there are no rays. Its as long as the buffer
+uint64_t gpu_buffer_address(gpu_buffer_t *buffer);
 gpu_ray_structure_t *gpu_ray_top_create(uint32_t most_instances);
 bool gpu_ray_top_set(gpu_ray_structure_t *top, const gpu_ray_instance_t *instances, uint32_t count);
 void gpu_ray_structure_release(gpu_ray_structure_t *structure);

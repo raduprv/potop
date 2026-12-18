@@ -1647,6 +1647,7 @@ static void render_frame(world_t *world, camera_t *camera, const world_render_op
 				// (its three passes each timed: ambient_occlusion_draw's marks;
 				// by rays where asked for and the scene's structure is made)
 				world->ambient_occlusion.rays = world->ray_occlusion && world->ray_scene.on && world->ray_scene.made;
+				world->ambient_occlusion.ray_parts = world->objects.ray_part_buffer;
 				ambient_occlusion_draw(&world->ambient_occlusion, world->scene_target.color_texture, world->scene_target.depth_texture,
 					(uint32_t)world->scene_target.width, (uint32_t)world->scene_target.height, &scene, &world->settings->render,
 					shadows ? world->shadow.depth_texture : NULL, shadows ? world->near_shadow.depth_texture : NULL, world->sun_through_clouds);

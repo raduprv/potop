@@ -12,7 +12,6 @@ typedef struct
 	float size[4];                 // the scene's width and height, the half size target's
 	float frame[4];                // x: the frame (the pattern's turn), y: 1 if there is a history, z: the contact march's reach (m), w: the contact shadows' strength
 	float quick[4];                // x: 1 if it is put on the scene the quick way (render.ambient_occlusion_quick); z, w: the rays' reach and far share
-	float leaves[4];               // the rays' variant: x the share of a plant's triangles taken as there, y how near one is not counted (m)
 } occlusion_uniforms_t;
 
 // Step 1b's own block
@@ -30,8 +29,8 @@ typedef struct
 // The eye moved more than this in a frame (a jump): no history
 #define OCCLUSION_HISTORY_JUMP_METERS 4.0f
 
-static gpu_pipeline_t *make_pass(const char *fragment_name, uint32_t samplers, SDL_GPUTextureFormat format, gpu_blend_t blend,
-	const char *name)
+static gpu_pipeline_t *make_pass(const char *fragment_name, uint32_t samplers, uint32_t storage_buffers, SDL_GPUTextureFormat format,
+	gpu_blend_t blend, const char *name)
 {
 	gpu_pipeline_info_t info;
 	gpu_pipeline_t *pipeline = NULL;
@@ -39,7 +38,7 @@ static gpu_pipeline_t *make_pass(const char *fragment_name, uint32_t samplers, S
 	SDL_zero(info);
 	// (the clouds' full screen triangle)
 	info.vertex_shader = gpu_load_shader("clouds.vert", 0, 0, 1);
-	info.fragment_shader = gpu_load_shader(fragment_name, samplers, 0, 2);
+	info.fragment_shader = gpu_load_shader(fragment_name, samplers, storage_buffers, 2);
 	info.cull = SDL_GPU_CULLMODE_NONE;
 	info.no_depth = true;
 	info.blend = blend;
@@ -62,11 +61,11 @@ static gpu_pipeline_t *make_pass(const char *fragment_name, uint32_t samplers, S
 static void create(ambient_occlusion_t *occlusion)
 {
 	occlusion->tried = true;
-	occlusion->occlusion_pipeline = make_pass("ambient_occlusion.frag", 1, SDL_GPU_TEXTUREFORMAT_R16G16_FLOAT, GPU_BLEND_NONE,
+	occlusion->occlusion_pipeline = make_pass("ambient_occlusion.frag", 1, 0, SDL_GPU_TEXTUREFORMAT_R16G16_FLOAT, GPU_BLEND_NONE,
 		"ambient occlusion");
-	occlusion->temporal_pipeline = make_pass("ambient_occlusion_temporal.frag", 3, SDL_GPU_TEXTUREFORMAT_R16G16_FLOAT, GPU_BLEND_NONE,
+	occlusion->temporal_pipeline = make_pass("ambient_occlusion_temporal.frag", 3, 0, SDL_GPU_TEXTUREFORMAT_R16G16_FLOAT, GPU_BLEND_NONE,
 		"ambient occlusion (over the frames)");
-	occlusion->apply_pipeline = make_pass("ambient_occlusion_apply.frag", 4, 0, GPU_BLEND_MULTIPLY, "ambient occlusion (applied)");
+	occlusion->apply_pipeline = make_pass("ambient_occlusion_apply.frag", 4, 0, 0, GPU_BLEND_MULTIPLY, "ambient occlusion (applied)");
 	if (occlusion->occlusion_pipeline == NULL || occlusion->temporal_pipeline == NULL || occlusion->apply_pipeline == NULL)
 	{
 		SDL_LogWarn(SDL_LOG_CATEGORY_RENDER, "Ambient occlusion: its pipelines were refused (%s); none drawn", SDL_GetError());
@@ -136,7 +135,8 @@ static bool ensure_target(ambient_occlusion_t *occlusion, uint32_t width, uint32
 
 // A half size pass into a target, with the scene's block and one of its own
 static bool half_pass(ambient_occlusion_t *occlusion, gpu_texture_t *target, gpu_pipeline_t *pipeline,
-	const scene_uniforms_t *scene, const void *uniforms, uint32_t uniforms_size, const gpu_sampled_texture_t *textures, uint32_t texture_count)
+	const scene_uniforms_t *scene, const void *uniforms, uint32_t uniforms_size, const gpu_sampled_texture_t *textures, uint32_t texture_count,
+	gpu_buffer_t *storage_buffer)
 {
 	SDL_GPUViewport viewport = { 0.0f, 0.0f, (float)occlusion->width, (float)occlusion->height, 0.0f, 1.0f };
 	SDL_GPUColorTargetInfo color;
@@ -157,6 +157,10 @@ static bool half_pass(ambient_occlusion_t *occlusion, gpu_texture_t *target, gpu
 	gpu_push_block(GPU_STAGE_FRAGMENT, 0, scene, sizeof(*scene));
 	gpu_push_block(GPU_STAGE_FRAGMENT, 1, uniforms, uniforms_size);
 	gpu_pass_textures(pass, GPU_STAGE_FRAGMENT, 0, textures, texture_count);
+	if (storage_buffer != NULL)
+	{
+		gpu_pass_storage_buffers(pass, GPU_STAGE_FRAGMENT, 0, &storage_buffer, 1);
+	}
 	gpu_draw(pass, 3, 1, 0, 0);
 	gpu_pass_end(pass);
 	return true;
@@ -169,6 +173,7 @@ void ambient_occlusion_draw(ambient_occlusion_t *occlusion, gpu_texture_t *color
 	occlusion_uniforms_t uniforms;
 	temporal_uniforms_t temporal;
 	bool shadows = far_shadow != NULL && near_shadow != NULL;
+	bool by_rays;
 	uint64_t now = SDL_GetTicks();
 	float eye_moved[3];
 	int written;
@@ -214,30 +219,28 @@ void ambient_occlusion_draw(ambient_occlusion_t *occlusion, gpu_texture_t *color
 	uniforms.quick[1] = SDL_clamp(sun_through_clouds, 0.0f, 1.0f);
 	uniforms.quick[2] = occlusion->ray_reach_meters;
 	uniforms.quick[3] = occlusion->ray_far_share;
-	uniforms.leaves[0] = occlusion->ray_leaf_share;
-	uniforms.leaves[1] = occlusion->ray_leaf_near_meters;
-	uniforms.leaves[2] = 0.0f;
-	uniforms.leaves[3] = 0.0f;
 	// (the trial: by rays, where asked for and there is a structure)
 	if (occlusion->rays && !occlusion->rays_tried && gpu_rays_available())
 	{
 		occlusion->rays_tried = true;
-		occlusion->rays_pipeline = make_pass("ambient_occlusion.frag.rays", 1, SDL_GPU_TEXTUREFORMAT_R16G16_FLOAT, GPU_BLEND_NONE,
+		occlusion->rays_pipeline = make_pass("ambient_occlusion.frag.rays", 1, 1, SDL_GPU_TEXTUREFORMAT_R16G16_FLOAT, GPU_BLEND_NONE,
 			"ambient occlusion (rays)");
 		if (occlusion->rays_pipeline == NULL)
 		{
 			SDL_LogError(SDL_LOG_CATEGORY_APPLICATION, "Ambient occlusion: no pipeline for the rays (make shaders?)");
 		}
 	}
+	// (by rays: asked for, with its pipeline and the objects' parts' records)
+	by_rays = occlusion->rays && occlusion->rays_pipeline != NULL && occlusion->ray_parts != NULL;
 
 	// 1. The occlusion at half size
 	{
 		gpu_sampled_texture_t textures[1] = { { depth_texture, gpu.nearest_clamp } };
-		gpu_pipeline_t *first = occlusion->rays && occlusion->rays_pipeline != NULL ? occlusion->rays_pipeline : occlusion->occlusion_pipeline;
+		gpu_pipeline_t *first = by_rays ? occlusion->rays_pipeline : occlusion->occlusion_pipeline;
 
 		gpu_timer_mark_begin(GPU_PASS_AMBIENT);
 		if (!half_pass(occlusion, occlusion->occlusion_texture, first, scene, &uniforms,
-			sizeof(uniforms), textures, 1))
+			sizeof(uniforms), textures, 1, by_rays ? occlusion->ray_parts : NULL))
 		{
 			return;
 		}
@@ -262,14 +265,14 @@ void ambient_occlusion_draw(ambient_occlusion_t *occlusion, gpu_texture_t *color
 		SDL_memcpy(temporal.size, uniforms.size, sizeof(temporal.size));
 		// (a ray a pixel tells hit or not: gathered over more frames than
 		// the search through the depth needs)
-		temporal.history[0] = occlusion->rays && occlusion->rays_pipeline != NULL ? SDL_clamp(occlusion->ray_history_weight, 0.5f, 0.99f)
+		temporal.history[0] = by_rays ? SDL_clamp(occlusion->ray_history_weight, 0.5f, 0.99f)
 			: OCCLUSION_HISTORY_WEIGHT;
 		temporal.history[1] = occlusion->history_valid ? 1.0f : 0.0f;
-		temporal.history[2] = occlusion->rays && occlusion->rays_pipeline != NULL ? 1.0f : 0.0f;
+		temporal.history[2] = by_rays ? 1.0f : 0.0f;
 		temporal.history[3] = 0.0f;
 		gpu_timer_mark_begin(GPU_PASS_AMBIENT_HISTORY);
 		if (!half_pass(occlusion, occlusion->history_textures[written], occlusion->temporal_pipeline,
-			scene, &temporal, sizeof(temporal), textures, 3))
+			scene, &temporal, sizeof(temporal), textures, 3, NULL))
 		{
 			return;
 		}

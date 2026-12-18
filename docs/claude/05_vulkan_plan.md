@@ -792,7 +792,16 @@ number; a record a draw with its material's slots.
    the eye; made again when the eye changes cell, when the objects'
    cells change, and every 120 frames (what moved is that late). Not in
    it yet: the type's own word in objects.ini, objects laid down by a
-   flood or parts as they have turned, coarser levels of detail.
+   flood or parts as they have turned.
+   Since (18 Dec, Radu's): a model is in at its coarsest level of detail
+   (3), a part a material, and the cut out ones (leaves) not solid: the
+   rays' shader reads the picture where a ray meets a card and goes on
+   through a hole (the parts' records: objects.c, ray_part_record_t;
+   compiled, not seen running by anyone). What was tried before it and
+   taken out: whole cards (black crowns, squares under flowers), a share
+   of the cards let through by chance at the finest detail (0.45 ms
+   more among trees), a plant's hit hiding a share and none when near
+   (small plants lost their shade).
    What it is to become: a bottom structure a model that is in, made once
    from its part of the shared buffers; one for each of the terrain's
    chunks near the eye, made again when its ground changes. A top one of

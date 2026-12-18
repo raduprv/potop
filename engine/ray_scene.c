@@ -84,8 +84,12 @@ static void make_ground(ray_scene_t *scene, const terrain_t *terrain, float cent
 	}
 	gpu_upload_buffer(scene->ground_vertices, 0, vertices, vertex_bytes);
 	SDL_free(vertices);
-	scene->ground = gpu_ray_bottom_create(scene->ground_vertices, 0, (uint32_t)sizeof(float) * 3u, (uint32_t)(side * side),
-		scene->ground_indices, 0, index_count / 3u, true);
+	{
+		const gpu_ray_part_t whole = { 0, index_count / 3u, true };
+
+		scene->ground = gpu_ray_bottom_create(scene->ground_vertices, 0, (uint32_t)sizeof(float) * 3u, (uint32_t)(side * side),
+			scene->ground_indices, &whole, 1);
+	}
 	scene->ground_triangles = scene->ground != NULL ? (int)(index_count / 3u) : 0;
 }
 
@@ -103,6 +107,8 @@ void ray_scene_update(ray_scene_t *scene, objects_t *objects, const terrain_t *t
 		return;
 	}
 	scene->frames_since++;
+	// (the parts' records: their pictures' slots in the table as they are now)
+	objects_ray_parts_refresh(objects);
 	if (!moved && !scene->more_to_make && scene->grid_stamp == objects->grid_stamp && scene->frames_since < REMAKE_FRAMES)
 	{
 		return;
@@ -114,6 +120,8 @@ void ray_scene_update(ray_scene_t *scene, objects_t *objects, const terrain_t *t
 		make_ground(scene, terrain, ((float)cell_i + 0.5f) * OBJECTS_GRID_CELL_METERS, ((float)cell_j + 0.5f) * OBJECTS_GRID_CELL_METERS);
 	}
 	count = objects_ray_instances(objects, eye, scene->reach_meters, &instances, &scene->more_to_make);
+	// (the records of the parts just made, before a ray can meet them)
+	objects_ray_parts_refresh(objects);
 	if (instances == NULL)
 	{
 		instances = &ground_alone;

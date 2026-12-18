@@ -51,8 +51,7 @@ typedef struct
 	bool rays;
 	float ray_reach_meters;
 	float ray_far_share;
-	float ray_leaf_share;              // what a plant's triangle hides, of what a solid one would (the console's rays leaves)
-	float ray_leaf_near_meters;        // a plant's triangle nearer than this is not counted
+	gpu_buffer_t *ray_parts;           // the objects' parts' records (objects.h, ray_part_buffer; set by who draws): none, no rays
 	float ray_history_weight;          // the history's share each frame with the rays (the console's rays history)
 	gpu_pipeline_t *rays_pipeline;
 	bool rays_tried;

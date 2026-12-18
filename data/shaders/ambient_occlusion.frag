@@ -4,12 +4,47 @@
 // ambient_occlusion.frag.rays.spv; a trial, the console's rays ao)
 #ifdef OCCLUSION_RAYS
 #extension GL_EXT_ray_query : require
+#extension GL_EXT_buffer_reference : require
+#extension GL_EXT_nonuniform_qualifier : require
 #endif
 #include "common.glsl"
 #include "scene.glsl"
 #ifdef OCCLUSION_RAYS
 // (the scene's structure: where gpu_table_rays puts it)
 layout(set = 4, binding = 2) uniform accelerationStructureEXT scene_rays;
+// (the texture table: common.glsl, TABLE_SET)
+layout(set = 4, binding = 0) uniform sampler2D table_textures[];
+// What a ray needs of a triangle it met in a cut out part of a model (a
+// leaf's card): the part's indices and the model's vertices where they are
+// in the card's memory (eight floats a vertex, its last two the picture's
+// coordinates), and the picture's slot in the table. A model's parts side
+// by side, RAY_PARTS_A_MODEL a model, by the number its instance carries
+// (objects.c, ray_part_record_t and OBJECTS_RAY_PARTS_A_MODEL)
+#define RAY_PARTS_A_MODEL 16u
+#define RAY_VERTEX_FLOATS 8u
+#define RAY_NO_SLOT 0xFFFFFFFFu
+// (the picture is read where it is about this many texels wide: a soft
+// shade wants the leaf's shape, not its edge, and a small level is quick)
+#define RAY_PICTURE_LEVELS 9
+layout(buffer_reference, std430, buffer_reference_align = 4) readonly buffer ray_index_words
+{
+	uint words[];
+};
+layout(buffer_reference, std430, buffer_reference_align = 4) readonly buffer ray_vertex_floats
+{
+	float floats[];
+};
+struct ray_part_t
+{
+	ray_index_words indices;
+	ray_vertex_floats vertices;
+	uint slot;
+	uint spare;
+};
+layout(std430, set = TEXTURE_SET, binding = 1) readonly buffer ray_part_buffer
+{
+	ray_part_t ray_parts[];
+};
 #endif
 
 // Ambient occlusion, step 1 (ambient_occlusion.h): at half the scene's size,
@@ -33,7 +68,6 @@ layout(std140, set = UNIFORM_SET, binding = 1) uniform occlusion_block
 	vec4 occlusion_size;           // the scene's width and height, the half size target's
 	vec4 occlusion_frame;          // x: the frame (0..15: the pattern's turn), y: 1 if there is a history
 	vec4 occlusion_quick;          // (ambient_occlusion_apply.frag's); the rays' variant: z how far a ray goes (m), w how much a far hit hides (0: none, the near ones alone)
-	vec4 occlusion_leaves;         // the rays' variant: x the share a plant's triangle hides of what a solid one would (1: all), y how near one is not counted (m)
 };
 
 layout(location = 0) in vec2 screen_point;
@@ -101,6 +135,38 @@ float pattern(ivec2 pixel, int turn)
 
 	return (float(order[at.y * 4 + at.x]) + 0.5) / 16.0;
 }
+
+#ifdef OCCLUSION_RAYS
+// Whether the triangle a ray has come to (the query's candidate, of a cut
+// out part) is there where the ray meets it: its picture's alpha there,
+// as the part is drawn
+bool ray_card_there(rayQueryEXT query)
+{
+	uint part_number = uint(rayQueryGetIntersectionInstanceCustomIndexEXT(query, false)) * RAY_PARTS_A_MODEL
+		+ uint(rayQueryGetIntersectionGeometryIndexEXT(query, false));
+	uint slot = ray_parts[part_number].slot;
+
+	if (slot == RAY_NO_SLOT)
+	{
+		return true;
+	}
+	ray_index_words indices = ray_parts[part_number].indices;
+	ray_vertex_floats vertices = ray_parts[part_number].vertices;
+	uint first = 3u * uint(rayQueryGetIntersectionPrimitiveIndexEXT(query, false));
+	uint corner_0 = indices.words[first] * RAY_VERTEX_FLOATS + 6u;
+	uint corner_1 = indices.words[first + 1u] * RAY_VERTEX_FLOATS + 6u;
+	uint corner_2 = indices.words[first + 2u] * RAY_VERTEX_FLOATS + 6u;
+	vec2 weights = rayQueryGetIntersectionBarycentricsEXT(query, false);
+	vec2 uv = vec2(vertices.floats[corner_0], vertices.floats[corner_0 + 1u]) * (1.0 - weights.x - weights.y)
+		+ vec2(vertices.floats[corner_1], vertices.floats[corner_1 + 1u]) * weights.x
+		+ vec2(vertices.floats[corner_2], vertices.floats[corner_2 + 1u]) * weights.y;
+	float level = float(max(textureQueryLevels(table_textures[nonuniformEXT(slot)]) - RAY_PICTURE_LEVELS, 0));
+
+	// (a small level's alpha is spread thin: kept up as the plants' own
+	// shader does, plant_body.glsl)
+	return textureLod(table_textures[nonuniformEXT(slot)], uv, level).a * (1.0 + 0.25 * level) >= 0.5;
+}
+#endif
 
 void main()
 {
@@ -183,9 +249,17 @@ void main()
 		float hidden = 0.0;
 		rayQueryEXT query;
 
-		rayQueryInitializeEXT(query, scene_rays, gl_RayFlagsOpaqueEXT, 0xFF, origin, 0.0, direction, reach);
+		// (a cut out part's triangle, a leaf's card: its picture says
+		// whether the ray met a leaf there or went through a hole. The
+		// solid parts' are taken as hit without asking)
+		rayQueryInitializeEXT(query, scene_rays, gl_RayFlagsNoneEXT, 0xFF, origin, 0.0, direction, reach);
 		while (rayQueryProceedEXT(query))
 		{
+			if (rayQueryGetIntersectionTypeEXT(query, false) == gl_RayQueryCandidateIntersectionTriangleEXT
+				&& ray_card_there(query))
+			{
+				rayQueryConfirmIntersectionEXT(query);
+			}
 		}
 		if (rayQueryGetIntersectionTypeEXT(query, true) == gl_RayQueryCommittedIntersectionTriangleEXT)
 		{
@@ -194,18 +268,6 @@ void main()
 			float far_part = occlusion_quick.w * (1.0 - hit / reach);
 
 			hidden = max(near_part, far_part);
-			// A plant's (its instance's number says so: its top bit): a
-			// leaf's card is mostly holes, so it hides its share
-			// (occlusion_leaves.x); and one very near is the pixel's own
-			// card, which stands still in the structure while the wind
-			// moves the one drawn: not counted. (Every structure is solid:
-			// asking the shader of each of a plant's triangles a ray
-			// meets, to let a share of the rays through, cost more than
-			// the ray itself: 0.45 ms more among trees, Radu's card)
-			if ((uint(rayQueryGetIntersectionInstanceCustomIndexEXT(query, true)) & 0x800000u) != 0u)
-			{
-				hidden = hit > occlusion_leaves.y ? hidden * occlusion_leaves.x : 0.0;
-			}
 		}
 		fragment_color = vec4(1.0 - hidden, distance_eye, 0.0, 0.0);
 		return;

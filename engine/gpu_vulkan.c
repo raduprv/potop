@@ -3971,41 +3971,67 @@ Uint64 backend_ray_bytes(SDL_GPUDevice *device)
 	return device->ray_bytes;
 }
 
-gpu_ray_structure_t *backend_ray_bottom_create(SDL_GPUCommandBuffer *command_buffer, SDL_GPUBuffer *vertices, Uint32 vertex_offset,
-	Uint32 vertex_stride, Uint32 vertex_count, SDL_GPUBuffer *indices, Uint32 index_offset, Uint32 triangle_count, bool solid)
+Uint64 backend_buffer_address(SDL_GPUDevice *device, SDL_GPUBuffer *buffer)
 {
-	VkAccelerationStructureGeometryKHR geometry = { .sType = VK_STRUCTURE_TYPE_ACCELERATION_STRUCTURE_GEOMETRY_KHR };
+	return device->rays && buffer != NULL ? (Uint64)buffer_address(buffer->buffer) : 0;
+}
+
+gpu_ray_structure_t *backend_ray_bottom_create(SDL_GPUCommandBuffer *command_buffer, SDL_GPUBuffer *vertices, Uint32 vertex_offset,
+	Uint32 vertex_stride, Uint32 vertex_count, SDL_GPUBuffer *indices, const gpu_ray_part_t *parts, Uint32 part_count)
+{
+	VkAccelerationStructureGeometryKHR geometries[GPU_RAY_PARTS_MAX];
+	VkAccelerationStructureBuildRangeInfoKHR part_ranges[GPU_RAY_PARTS_MAX];
+	Uint32 triangle_counts[GPU_RAY_PARTS_MAX];
 	VkAccelerationStructureBuildGeometryInfoKHR build = { .sType = VK_STRUCTURE_TYPE_ACCELERATION_STRUCTURE_BUILD_GEOMETRY_INFO_KHR };
 	VkAccelerationStructureBuildSizesInfoKHR sizes = { .sType = VK_STRUCTURE_TYPE_ACCELERATION_STRUCTURE_BUILD_SIZES_INFO_KHR };
-	VkAccelerationStructureBuildRangeInfoKHR range = { triangle_count, 0, 0, 0 };
-	const VkAccelerationStructureBuildRangeInfoKHR *ranges = &range;
+	const VkAccelerationStructureBuildRangeInfoKHR *ranges = part_ranges;
 	gpu_ray_structure_t *structure;
 	SDL_GPUBuffer *scratch;
 	VkDeviceAddress scratch_address;
+	VkDeviceAddress vertex_address;
+	VkDeviceAddress index_address;
+	Uint32 triangle_total = 0;
 
-	if (!vk->rays || command_buffer == NULL || vertices == NULL || indices == NULL || vertex_count == 0 || triangle_count == 0)
+	if (!vk->rays || command_buffer == NULL || vertices == NULL || indices == NULL || vertex_count == 0 || parts == NULL || part_count == 0
+		|| part_count > GPU_RAY_PARTS_MAX)
 	{
 		return NULL;
 	}
+	vertex_address = buffer_address(vertices->buffer) + vertex_offset;
+	index_address = buffer_address(indices->buffer);
 	// (a position three floats at the start of each vertex; 32 bit
-	// indices, counted from the first vertex; solid: a ray query takes a
-	// triangle of it as hit without asking; not solid: the shader is asked
-	// of each, and says whether it is there, a leaf's card)
-	geometry.geometryType = VK_GEOMETRY_TYPE_TRIANGLES_KHR;
-	geometry.flags = solid ? VK_GEOMETRY_OPAQUE_BIT_KHR : 0;
-	geometry.geometry.triangles.sType = VK_STRUCTURE_TYPE_ACCELERATION_STRUCTURE_GEOMETRY_TRIANGLES_DATA_KHR;
-	geometry.geometry.triangles.vertexFormat = VK_FORMAT_R32G32B32_SFLOAT;
-	geometry.geometry.triangles.vertexData.deviceAddress = buffer_address(vertices->buffer) + vertex_offset;
-	geometry.geometry.triangles.vertexStride = vertex_stride;
-	geometry.geometry.triangles.maxVertex = vertex_count - 1;
-	geometry.geometry.triangles.indexType = VK_INDEX_TYPE_UINT32;
-	geometry.geometry.triangles.indexData.deviceAddress = buffer_address(indices->buffer) + index_offset;
+	// indices, counted from the first vertex. A part solid: a ray query
+	// takes a triangle of it as hit without asking; not solid: the shader
+	// is asked of each, and says whether it is there, a leaf's card)
+	SDL_zeroa(geometries);
+	for (Uint32 i = 0; i < part_count; i++)
+	{
+		VkAccelerationStructureGeometryKHR *geometry = &geometries[i];
+
+		if (parts[i].triangle_count == 0)
+		{
+			return NULL;
+		}
+		geometry->sType = VK_STRUCTURE_TYPE_ACCELERATION_STRUCTURE_GEOMETRY_KHR;
+		geometry->geometryType = VK_GEOMETRY_TYPE_TRIANGLES_KHR;
+		geometry->flags = parts[i].solid ? VK_GEOMETRY_OPAQUE_BIT_KHR : 0;
+		geometry->geometry.triangles.sType = VK_STRUCTURE_TYPE_ACCELERATION_STRUCTURE_GEOMETRY_TRIANGLES_DATA_KHR;
+		geometry->geometry.triangles.vertexFormat = VK_FORMAT_R32G32B32_SFLOAT;
+		geometry->geometry.triangles.vertexData.deviceAddress = vertex_address;
+		geometry->geometry.triangles.vertexStride = vertex_stride;
+		geometry->geometry.triangles.maxVertex = vertex_count - 1;
+		geometry->geometry.triangles.indexType = VK_INDEX_TYPE_UINT32;
+		geometry->geometry.triangles.indexData.deviceAddress = index_address + parts[i].index_offset;
+		part_ranges[i] = (VkAccelerationStructureBuildRangeInfoKHR){ parts[i].triangle_count, 0, 0, 0 };
+		triangle_counts[i] = parts[i].triangle_count;
+		triangle_total += parts[i].triangle_count;
+	}
 	build.type = VK_ACCELERATION_STRUCTURE_TYPE_BOTTOM_LEVEL_KHR;
 	build.flags = VK_BUILD_ACCELERATION_STRUCTURE_PREFER_FAST_TRACE_BIT_KHR;
 	build.mode = VK_BUILD_ACCELERATION_STRUCTURE_MODE_BUILD_KHR;
-	build.geometryCount = 1;
-	build.pGeometries = &geometry;
-	vk->structure_sizes(vk->device, VK_ACCELERATION_STRUCTURE_BUILD_TYPE_DEVICE_KHR, &build, &triangle_count, &sizes);
+	build.geometryCount = part_count;
+	build.pGeometries = geometries;
+	vk->structure_sizes(vk->device, VK_ACCELERATION_STRUCTURE_BUILD_TYPE_DEVICE_KHR, &build, triangle_counts, &sizes);
 	structure = SDL_calloc(1, sizeof(*structure));
 	scratch = SDL_calloc(1, sizeof(*scratch));
 	if (structure == NULL || scratch == NULL || !make_structure(structure, VK_ACCELERATION_STRUCTURE_TYPE_BOTTOM_LEVEL_KHR, sizes.accelerationStructureSize)
@@ -4016,7 +4042,7 @@ gpu_ray_structure_t *backend_ray_bottom_create(SDL_GPUCommandBuffer *command_buf
 		{
 			destroy_ray_structure(structure);
 		}
-		SDL_SetError("Vulkan: no acceleration structure of %u triangles", triangle_count);
+		SDL_SetError("Vulkan: no acceleration structure of %u triangles", triangle_total);
 		return NULL;
 	}
 	build.dstAccelerationStructure = structure->structure;
