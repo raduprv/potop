@@ -42,7 +42,11 @@
 #define DOME_WEIGHT_MOVING 0.7f
 // Sixteenths of the dome marched in one frame at most (a slow frame does
 // not try to catch up on all it owes)
-#define DOME_MAXIMUM_PASSES 4
+// (a pass: a quarter of a sixteenth of the dome, clouds_dome.glsl; no more
+// of them a frame than a quarter of the dome, as before the sixteenths
+// were quartered)
+#define DOME_MAXIMUM_PASSES 16
+#define DOME_PASSES_A_REFRESH 64.0f
 // The shadow map made in so many parts, rows of it, one each frame the
 // clouds have for their work (clouds_draw's work_turn)
 #define SHADOW_MAP_PARTS 32
@@ -452,8 +456,9 @@ gpu_texture_t *clouds_shadow_texture(void)
 }
 
 // How the dome is marched this frame, and how many times (passes_out).
-// Still: as many sixteenths of it as the clock says are due (each 4x4 block
-// one texel; the shader picks which), the whole of it every
+// Still: as many quarters of a sixteenth of it as the clock says are due
+// (each 4x4 block one texel, of each 2x2 of the blocks one block; the
+// shader picks which), the whole of it every
 // cloud_refresh_seconds, maybe none this frame; moving: all of it coarsely;
 // after a jump or at first, all of it finely. The dome is seen from the eye
 // alone, so how far it may move before the clouds shift depends on how
@@ -492,7 +497,7 @@ static void choose_refresh(clouds_t *clouds, const float eye[3], float base_heig
 	// moving's test stays a frame's way)
 	if (!work_turn && clouds->dome_valid && moved <= DOME_JUMP_METERS)
 	{
-		clouds->passes_due = SDL_min(clouds->passes_due + elapsed * 16.0f / refresh_seconds, (float)most_passes);
+		clouds->passes_due = SDL_min(clouds->passes_due + elapsed * DOME_PASSES_A_REFRESH / refresh_seconds, (float)most_passes);
 		*passes_out = 0;
 		dome_out[1] = 4.0f;
 		dome_out[3] = 0.0f;
@@ -520,7 +525,7 @@ static void choose_refresh(clouds_t *clouds, const float eye[3], float base_heig
 	{
 		// Each texel is marched once a refresh: what it held fades over the
 		// memory's time
-		clouds->passes_due = SDL_min(clouds->passes_due + elapsed * 16.0f / refresh_seconds, (float)most_passes);
+		clouds->passes_due = SDL_min(clouds->passes_due + elapsed * DOME_PASSES_A_REFRESH / refresh_seconds, (float)most_passes);
 		*passes_out = (int32_t)clouds->passes_due;
 		clouds->passes_due -= (float)*passes_out;
 		dome_out[1] = 4.0f;
@@ -542,13 +547,13 @@ static bool make_dome(clouds_t *clouds, int32_t asked_size, uint32_t screen_heig
 {
 	uint32_t size = asked_size > 0 ? (uint32_t)asked_size : (uint32_t)((float)screen_height * DOME_AUTO_PER_PIXEL);
 
-	// A multiple of 4 (the still refresh's blocks), in range
+	// A multiple of 8 (the still refresh's blocks, two by two), in range
 	size = (uint32_t)SDL_clamp((int32_t)size, DOME_MINIMUM_SIZE, DOME_MAXIMUM_SIZE);
 	if (asked_size <= 0)
 	{
 		size = (size + 255u) / 256u * 256u;
 	}
-	size &= ~3u;
+	size &= ~7u;
 	if (clouds->dome_texture != NULL && clouds->dome_size == size)
 	{
 		return true;
@@ -931,9 +936,18 @@ gpu_render_pass_t *clouds_draw(clouds_t *clouds, gpu_texture_t *color_texture, g
 			{
 				// Still: the next of the sixteen texels of each block, and its
 				// jitter (a new one each time round the sixteen)
-				uniforms.dome[2] = (float)(clouds->pass_count & 15u);
-				uniforms.refresh[1] = (float)((clouds->pass_count >> 4) & 1023u);
+				// (a sixteenth in four passes: one block of each 2x2 of
+				// them a pass, in the order that leaves the widest gaps)
+				static const uint32_t quarter_order[4] = { 0u, 3u, 1u, 2u };
+
+				uniforms.refresh[2] = (float)quarter_order[clouds->pass_count & 3u];
+				uniforms.refresh[3] = 1.0f;
+				uniforms.dome[2] = (float)((clouds->pass_count >> 2) & 15u);
+				uniforms.refresh[1] = (float)((clouds->pass_count >> 6) & 1023u);
 				clouds->pass_count++;
+				gpu_compute_push_block(1, &uniforms, sizeof(uniforms));
+				gpu_compute_dispatch(compute, ((cells / 2u) * (cells / 2u) + 63) / 64, 1, 1);
+				continue;
 			}
 			gpu_compute_push_block(1, &uniforms, sizeof(uniforms));
 			gpu_compute_dispatch(compute, (cells * cells + 63) / 64, 1, 1);

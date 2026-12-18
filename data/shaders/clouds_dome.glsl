@@ -731,6 +731,21 @@ void main()
 	uint index = gl_GlobalInvocationID.x;
 	ivec2 cell = ivec2(index % cells, index / cells);
 
+	if (refresh.w > 0.5)
+	{
+		// A still dome's sixteenth in four goes, a frame's work a quarter
+		// of what it was: of each 2x2 of the blocks one block a go
+		// (refresh.z says which), so each go is spread over all the sky
+		uint half_cells = cells / 2u;
+		uint quarter = uint(refresh.z);
+
+		if (index >= half_cells * half_cells)
+		{
+			return;
+		}
+		cell = ivec2(index % half_cells, index / half_cells) * 2 + ivec2(quarter & 1u, quarter >> 1u);
+	}
+
 	if (index >= cells * cells)
 	{
 		return;
