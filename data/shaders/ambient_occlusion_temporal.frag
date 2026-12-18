@@ -20,12 +20,46 @@ layout(std140, set = UNIFORM_SET, binding = 1) uniform temporal_block
 	mat4 previous_view_projection; // last frame's view_projection_relative (from last frame's eye)
 	vec4 eye_moved;                // this frame's eye minus last frame's
 	vec4 temporal_size;            // the scene's width and height, the half size target's
-	vec4 temporal_history;         // x: the history's weight, y: 1 if there is a history
+	vec4 temporal_history;         // x: the history's weight, y: 1 if there is a history, z: 1 if a pixel without one takes its neighbors' mean (the rays' variant)
 };
 
 layout(location = 0) in vec2 screen_point;
 
 layout(location = 0) out vec4 fragment_color;
+
+// This frame's occlusion round a pixel, of the neighbors about as far from
+// the eye as it is: what a pixel with no history starts from where one
+// frame's own value is a ray's hit or miss (it would stay black or white
+// for as many frames as the history is long: specks, wherever the history
+// is lost as the eye moves)
+float neighbors_mean(ivec2 half_pixel, ivec2 half_size, vec2 current)
+{
+	float tolerance = 0.05 * current.y + 0.1;
+	float total = current.x;
+	float count = 1.0;
+
+	for (int y = -2; y <= 2; y++)
+	{
+		for (int x = -2; x <= 2; x++)
+		{
+			ivec2 at = half_pixel + ivec2(x, y);
+
+			if ((x == 0 && y == 0) || at.x < 0 || at.y < 0 || at.x >= half_size.x || at.y >= half_size.y)
+			{
+				continue;
+			}
+			vec2 there = texelFetch(occlusion_texture, at, 0).rg;
+
+			if (there.y < 0.0 || abs(there.y - current.y) > tolerance)
+			{
+				continue;
+			}
+			total += there.x;
+			count += 1.0;
+		}
+	}
+	return total / count;
+}
 
 void main()
 {
@@ -35,8 +69,19 @@ void main()
 	vec2 current = texelFetch(occlusion_texture, half_pixel, 0).rg;
 
 	fragment_color = vec4(current, 0.0, 0.0);
-	if (current.y < 0.0 || temporal_history.y < 0.5)
+	if (current.y < 0.0)
 	{
+		return;
+	}
+	// (no history, here or anywhere: see neighbors_mean)
+	bool gathers = temporal_history.z > 0.5;
+
+	if (temporal_history.y < 0.5)
+	{
+		if (gathers)
+		{
+			fragment_color.x = neighbors_mean(half_pixel, half_size, current);
+		}
 		return;
 	}
 	ivec2 pixel = min(half_pixel * 2, size - 1);
@@ -48,6 +93,10 @@ void main()
 
 	if (previous.w <= 1e-5)
 	{
+		if (gathers)
+		{
+			fragment_color.x = neighbors_mean(half_pixel, half_size, current);
+		}
 		return;
 	}
 	vec2 previous_ndc = previous.xy / previous.w;
@@ -85,6 +134,10 @@ void main()
 	// (a sliver of a pixel held: too little to go by)
 	if (weights < 0.05)
 	{
+		if (gathers)
+		{
+			fragment_color.x = neighbors_mean(half_pixel, half_size, current);
+		}
 		return;
 	}
 	fragment_color = vec4(mix(current.x, total / weights, temporal_history.x), current.y, 0.0, 0.0);

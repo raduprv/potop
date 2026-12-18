@@ -265,7 +265,7 @@ void ambient_occlusion_draw(ambient_occlusion_t *occlusion, gpu_texture_t *color
 		temporal.history[0] = occlusion->rays && occlusion->rays_pipeline != NULL ? SDL_clamp(occlusion->ray_history_weight, 0.5f, 0.99f)
 			: OCCLUSION_HISTORY_WEIGHT;
 		temporal.history[1] = occlusion->history_valid ? 1.0f : 0.0f;
-		temporal.history[2] = 0.0f;
+		temporal.history[2] = occlusion->rays && occlusion->rays_pipeline != NULL ? 1.0f : 0.0f;
 		temporal.history[3] = 0.0f;
 		gpu_timer_mark_begin(GPU_PASS_AMBIENT_HISTORY);
 		if (!half_pass(occlusion, occlusion->history_textures[written], occlusion->temporal_pipeline,
