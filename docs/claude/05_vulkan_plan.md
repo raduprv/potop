@@ -798,7 +798,18 @@ number; a record a draw with its material's slots.
    chunks near the eye, made again when its ground changes. A top one of
    the instances within so many meters of the eye, made again each frame
    or when something in it moved.
-3. *The first use: what the sky and the near things hide, a pixel.* In
+3. *The first use: what the sky and the near things hide, a pixel.*
+   **A trial written** (18 Dec; compiled, not seen running by anyone:
+   the console's `rays ao on [meters]`, `rays far <share>`,
+   `rays ao off`): the screen's ambient occlusion's first pass by one
+   ray a half size pixel a frame instead (ambient_occlusion.frag.rays),
+   its history and its laying over the scene as they were. A hit within
+   the occlusion's radius hides wholly; a farther one the share asked
+   for (0 to begin with: the near ones alone, to set beside the screen's
+   own). The baked sky occlusion is not touched. Measured before it, on
+   Radu's card with every model and the ground within 150 m in: 93 MB of
+   structures, the scene's made again in 0.24 ms.
+   What it is to become: in
    the place of the screen's ambient occlusion's first pass (`ao: find`,
    0.3 to 0.5 ms now) and of the baked sky occlusion: a ray or two a
    half size pixel, the history and the laying over the scene as they

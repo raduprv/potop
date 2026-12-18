@@ -44,6 +44,15 @@
 typedef struct
 {
 	gpu_pipeline_t *occlusion_pipeline;   // step 1, into occlusion_texture
+	// A trial (the console's rays ao): step 1 by a ray a pixel through
+	// the scene's structure (ray_scene.h) instead, where there is one
+	// (rays: set by who draws, each frame); how far a ray goes and how
+	// much a far hit hides; its pipeline, made when first asked for
+	bool rays;
+	float ray_reach_meters;
+	float ray_far_share;
+	gpu_pipeline_t *rays_pipeline;
+	bool rays_tried;
 	gpu_pipeline_t *temporal_pipeline;    // step 1b, into history_textures[history_written]
 	gpu_pipeline_t *apply_pipeline;       // step 2, over the scene's color
 	gpu_texture_t *occlusion_texture;             // half size, R16G16 float: the occlusion (1 open), the distance from the eye (m; below 0: the sky)

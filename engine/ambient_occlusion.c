@@ -74,6 +74,10 @@ static void create(ambient_occlusion_t *occlusion)
 
 void ambient_occlusion_destroy(ambient_occlusion_t *occlusion)
 {
+	if (occlusion->rays_pipeline != NULL)
+	{
+		gpu_release_pipeline(occlusion->rays_pipeline);
+	}
 	if (occlusion->occlusion_pipeline != NULL)
 	{
 		gpu_release_pipeline(occlusion->occlusion_pipeline);
@@ -205,13 +209,27 @@ void ambient_occlusion_draw(ambient_occlusion_t *occlusion, gpu_texture_t *color
 	uniforms.frame[3] = shadows ? SDL_clamp(settings->contact_shadow_strength, 0.0f, 1.5f) : 0.0f;
 	uniforms.quick[0] = settings->ambient_occlusion_quick ? 1.0f : 0.0f;
 	uniforms.quick[1] = SDL_clamp(sun_through_clouds, 0.0f, 1.0f);
+	uniforms.quick[2] = occlusion->ray_reach_meters;
+	uniforms.quick[3] = occlusion->ray_far_share;
+	// (the trial: by rays, where asked for and there is a structure)
+	if (occlusion->rays && !occlusion->rays_tried && gpu_rays_available())
+	{
+		occlusion->rays_tried = true;
+		occlusion->rays_pipeline = make_pass("ambient_occlusion.frag.rays", 1, SDL_GPU_TEXTUREFORMAT_R16G16_FLOAT, GPU_BLEND_NONE,
+			"ambient occlusion (rays)");
+		if (occlusion->rays_pipeline == NULL)
+		{
+			SDL_LogError(SDL_LOG_CATEGORY_APPLICATION, "Ambient occlusion: no pipeline for the rays (make shaders?)");
+		}
+	}
 
 	// 1. The occlusion at half size
 	{
 		gpu_sampled_texture_t textures[1] = { { depth_texture, gpu.nearest_clamp } };
+		gpu_pipeline_t *first = occlusion->rays && occlusion->rays_pipeline != NULL ? occlusion->rays_pipeline : occlusion->occlusion_pipeline;
 
 		gpu_timer_mark_begin(GPU_PASS_AMBIENT);
-		if (!half_pass(occlusion, occlusion->occlusion_texture, occlusion->occlusion_pipeline, scene, &uniforms,
+		if (!half_pass(occlusion, occlusion->occlusion_texture, first, scene, &uniforms,
 			sizeof(uniforms), textures, 1))
 		{
 			return;

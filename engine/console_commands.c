@@ -1378,6 +1378,33 @@ void console_run_command(console_t *console, potop_t *potop, const char *line, c
 			{
 				scene->on = false;
 			}
+			else if (has_first && SDL_strcmp(first, "ao") == 0)
+			{
+				// ("rays ao on", "rays ao on 30": a ray so many meters
+				// long; "rays ao off"; "rays far 0.5": a far hit hiding
+				// so much)
+				ambient_occlusion_t *occlusion = &potop->world.ambient_occlusion;
+
+				potop->world.ray_occlusion = has_second && SDL_strcmp(second, "on") == 0;
+				if (potop->world.ray_occlusion)
+				{
+					occlusion->ray_reach_meters = has_third ? (float)SDL_clamp(SDL_atof(third), 0.5, 2000.0) : 30.0f;
+					occlusion->ray_far_share = 0.0f;
+					if (!scene->on)
+					{
+						scene->on = true;
+						scene->reach_meters = scene->reach_meters > 0.0f ? scene->reach_meters : 150.0f;
+						scene->made = false;
+					}
+				}
+				SDL_Log("rays: the ambient occlusion's first step %s (a ray of %.1f m; rays far <share>: how much a far hit hides, now %.2f)",
+					potop->world.ray_occlusion ? "by rays" : "from the depth, as it was", (double)occlusion->ray_reach_meters,
+					(double)occlusion->ray_far_share);
+			}
+			else if (has_second && SDL_strcmp(first, "far") == 0)
+			{
+				potop->world.ambient_occlusion.ray_far_share = (float)SDL_clamp(SDL_atof(second), 0.0, 1.0);
+			}
 			SDL_Log("rays: %s, within %.0f m of the eye: %d instances (the ground's patch of %d triangles one of them), room for %u",
 				scene->on ? "on" : "off", (double)scene->reach_meters, scene->instance_count, scene->ground_triangles, scene->top_room);
 			SDL_Log("rays: %d models have a structure, of %.2f million triangles in all%s; every structure together: %.1f MB of the card",

@@ -249,6 +249,7 @@ typedef struct
 	rain_t rain;                   // the rain as it is seen, and the rainbow (rain.h)
 	fog_t fog;                     // the valley fog (fog.h)
 	puddles_t puddles;                   // what the puddles mirror (puddles.h)
+	bool ray_occlusion;                // the console's rays ao: the ambient occlusion's first step by rays (ambient_occlusion.h)
 	ray_scene_t ray_scene;             // the scene as the rays see it (ray_scene.h; a trial, off until the console's rays)
 	ambient_occlusion_t ambient_occlusion; // the small scale ambient occlusion from the scene's depth (ambient_occlusion.h)
 	grass_t grass;                 // blades made on the GPU every frame (grass.h)

@@ -1,7 +1,16 @@
-#version 450
+#version 460
 #extension GL_GOOGLE_include_directive : require
+// (OCCLUSION_RAYS: the variant that asks the scene's structure by a ray,
+// ambient_occlusion.frag.rays.spv; a trial, the console's rays ao)
+#ifdef OCCLUSION_RAYS
+#extension GL_EXT_ray_query : require
+#endif
 #include "common.glsl"
 #include "scene.glsl"
+#ifdef OCCLUSION_RAYS
+// (the scene's structure: where gpu_table_rays puts it)
+layout(set = 4, binding = 2) uniform accelerationStructureEXT scene_rays;
+#endif
 
 // Ambient occlusion, step 1 (ambient_occlusion.h): at half the scene's size,
 // GTAO (Jimenez et al. 2016, "Practical Real-Time Strategies for Accurate
@@ -23,7 +32,7 @@ layout(std140, set = UNIFORM_SET, binding = 1) uniform occlusion_block
 	vec4 occlusion_parameters;     // x: radius (m), y: the distance it is gone at (m), z: strength, w: 1 if the shadow maps are bound
 	vec4 occlusion_size;           // the scene's width and height, the half size target's
 	vec4 occlusion_frame;          // x: the frame (0..15: the pattern's turn), y: 1 if there is a history
-	vec4 occlusion_quick;          // (ambient_occlusion_apply.frag's)
+	vec4 occlusion_quick;          // (ambient_occlusion_apply.frag's); the rays' variant: z how far a ray goes (m), w how much a far hit hides (0: none, the near ones alone)
 };
 
 layout(location = 0) in vec2 screen_point;
@@ -146,6 +155,45 @@ void main()
 	{
 		normal = -normal;
 	}
+#ifdef OCCLUSION_RAYS
+	{
+		// One ray a half size pixel a frame, into the half sphere over the
+		// surface, more often near its facing (by the cosine: what the
+		// light from all around weighs); the pattern's sixteen turns and
+		// the history gather them. What it hits within the radius hides
+		// that way wholly, fading to none at the radius; what it hits
+		// farther hides the sky's share (occlusion_quick.w), less the
+		// farther it is. Nothing hit: open
+		float around = pattern(half_pixel, 0) * 2.0 * OCCLUSION_PI;
+		float outward = pattern(half_pixel, 1);
+		vec3 aside = normalize(abs(normal.y) < 0.99 ? cross(normal, vec3(0.0, 1.0, 0.0)) : cross(normal, vec3(1.0, 0.0, 0.0)));
+		vec3 other = cross(normal, aside);
+		float flat_part = sqrt(outward);
+		vec3 direction = normalize(aside * (flat_part * cos(around)) + other * (flat_part * sin(around)) + normal * sqrt(1.0 - outward));
+		// (from a little off the surface, more so far away: the depth's
+		// own coarseness there)
+		vec3 origin = eye_position + point + normal * (0.02 + 0.004 * distance_eye);
+		float near_radius = occlusion_parameters.x;
+		float reach = max(occlusion_quick.z, near_radius);
+		float hidden = 0.0;
+		rayQueryEXT query;
+
+		rayQueryInitializeEXT(query, scene_rays, gl_RayFlagsOpaqueEXT, 0xFF, origin, 0.0, direction, reach);
+		while (rayQueryProceedEXT(query))
+		{
+		}
+		if (rayQueryGetIntersectionTypeEXT(query, true) == gl_RayQueryCommittedIntersectionTriangleEXT)
+		{
+			float hit = rayQueryGetIntersectionTEXT(query, true);
+			float near_part = 1.0 - smoothstep(OCCLUSION_FALLOFF_SHARE * near_radius, near_radius, hit);
+			float far_part = occlusion_quick.w * (1.0 - hit / reach);
+
+			hidden = max(near_part, far_part);
+		}
+		fragment_color = vec4(1.0 - hidden, distance_eye, 0.0, 0.0);
+		return;
+	}
+#endif
 	float radius = occlusion_parameters.x;
 	float radius_pixels = min(radius / pixel_meters, OCCLUSION_MAXIMUM_PIXELS);
 
