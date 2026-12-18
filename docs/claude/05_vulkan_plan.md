@@ -740,3 +740,62 @@ Steps, each one testable alone:
      classify_draws not called.
    With it go cull_pass's walk, cell_dry and classify_draws from every
    frame.
+
+## Stage 4: rays (talked over with Radu, 18 Dec 2026; nothing written yet)
+
+Where this differs from section 9, this is the later word: section 9 kept
+the sky's occlusion a baked texture that the rays refresh in the
+background. Radu has since asked for light that is not coarse as that
+texture is (a white wall taking the colour of what stands by it), and
+would rather have no sky occlusion at all where there are no rays than
+keep the bake. So: gathered on the screen, a pixel at a time, and the
+bake goes if he finds the picture holds without it (he is to look, with
+it switched off, in a wood, by day and towards evening).
+
+**Decided**
+- Rays are an option. Without them: no sky occlusion (pending the look
+  above); the screen's ambient occlusion and the shadow maps stay.
+- Not every object is in the rays' structure. A type says whether it is
+  (objects.ini, a field of its own): buildings by default, big rocks and
+  thick trunks; not foliage, small plants or the grass. That leaves out
+  the cut-out leaves (a ray would have to read their texture to know
+  whether it went through: the dear part) and the wind (the structure
+  holds a tree still).
+- Ray query, from the shaders there are (compute or fragment), not a ray
+  tracing pipeline: the same on the phones that have rays.
+
+**What is already there for it** (stage 3): every model's geometry in the
+shared buffers, its place known; every texture in one table read by a
+number; a record a draw with its material's slots.
+
+**Steps, each of use alone**
+1. *The backend.* Asked of the card and turned on where it has them:
+   acceleration structures, ray query, buffer addresses.
+   `gpu_rays_available()`. A test of the layer: a triangle, a ray that
+   hits it and one that does not (whether lavapipe has ray query is to
+   be checked; if not, this cannot be seen running here at all).
+2. *The structure.* A bottom structure a model that is in, made once
+   from its part of the shared buffers; one for each of the terrain's
+   chunks near the eye, made again when its ground changes. A top one of
+   the instances within so many meters of the eye, made again each frame
+   or when something in it moved.
+3. *The first use: what the sky and the near things hide, a pixel.* In
+   the place of the screen's ambient occlusion's first pass (`ao: find`,
+   0.3 to 0.5 ms now) and of the baked sky occlusion: a ray or two a
+   half size pixel, the history and the laying over the scene as they
+   are. The ray only asks whether it hit: no colours, no materials.
+4. *The bounce: the white wall.* A ray a half size pixel into the half
+   sphere before it; where it hits, that place's colour (its triangle's
+   corners from the shared buffers, its material from the table) and the
+   light on it (the sun through the shadow maps, the sky); gathered over
+   the frames and smoothed. The smoothing is the hard part.
+5. *The water's mirror by rays*, in the place of the scene drawn again
+   upside down.
+
+**Not known**
+- What any of it costs on Radu's card: nothing measured.
+- Whether the crowns left out are missed (under an oak the gathered
+  light is an open field's). If they are: a crown as one coarse shape
+  that a ray takes for partly solid, no texture read. Not before step 3
+  is seen.
+- How far from the eye the top structure reaches.
