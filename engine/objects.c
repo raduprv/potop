@@ -9160,7 +9160,6 @@ void objects_note_replaced(objects_t *objects, int k)
 static void add_moved_box(objects_t *objects, vec3_t minimum, vec3_t maximum)
 {
 	objects->marked_shadows = true;
-	objects->moved_told++;
 	if (objects->moved_box_count < OBJECTS_MOVED_BOXES_MAX)
 	{
 		objects->moved_boxes[2 * objects->moved_box_count] = minimum;
@@ -9218,6 +9217,7 @@ void objects_note_moved(objects_t *objects, int k)
 		spin_rotate(instance->rotation, type->spin_pivot, pivot);
 		center = vec3_make(center.x + pivot[0] * instance->scale, center.y + pivot[1] * instance->scale, center.z + pivot[2] * instance->scale);
 	}
+	objects->moved_told_others++;
 	add_moved_box(objects, vec3_make(center.x - reach, center.y - reach, center.z - reach),
 		vec3_make(center.x + reach, center.y + reach, center.z + reach));
 }
@@ -9250,6 +9250,7 @@ void objects_note_body_moved(objects_t *objects, int k, const float place_before
 		SDL_max(SDL_fabsf(model->bounds_minimum.y), SDL_fabsf(model->bounds_maximum.y)),
 		SDL_max(SDL_fabsf(model->bounds_minimum.z), SDL_fabsf(model->bounds_maximum.z)));
 	reach = SDL_sqrtf(vec3_dot(far_corner, far_corner)) * instance->scale + 0.05f;
+	objects->moved_told_bodies++;
 	add_moved_box(objects, vec3_make(SDL_min(instance->x, place_before[0]) - reach, SDL_min(instance->y, place_before[1]) - reach,
 		SDL_min(instance->z, place_before[2]) - reach), vec3_make(SDL_max(instance->x, place_before[0]) + reach,
 		SDL_max(instance->y, place_before[1]) + reach, SDL_max(instance->z, place_before[2]) + reach));

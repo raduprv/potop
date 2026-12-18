@@ -699,7 +699,11 @@ typedef struct
 	vec3_t moved_boxes[2 * OBJECTS_MOVED_BOXES_MAX];
 	// (those over the list's room: one box round them all; the whole
 	// moving layer is asked for them only if it touches the map)
-	uint32_t moved_told;               // how many were told as moved, since the console's gpu_times last asked
+	// How many were told as moved since the console's gpu_times last asked:
+	// bodies the physics moved (far enough for their shadow to), and the
+	// rest (doors, parts that spin, what the editor moved)
+	uint32_t moved_told_bodies;
+	uint32_t moved_told_others;
 	bool moved_overflow;
 	vec3_t moved_overflow_minimum;
 	vec3_t moved_overflow_maximum;
