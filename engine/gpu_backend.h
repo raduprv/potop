@@ -99,6 +99,13 @@ bool backend_window_supports_present_mode(SDL_GPUDevice *device, SDL_Window *win
 // the backend or the card has no such clock. backend_write_timestamp
 // marks a slot, once a frame
 bool backend_timestamps_begin_frame(SDL_GPUCommandBuffer *command_buffer, Uint64 *nanoseconds, Uint32 slot_count);
+// Not SDL_GPU's either: whether anything of some draws reached the
+// picture (gpu.h's gpu_occlusion_*). backend_occlusion_begin_frame begins
+// the frame's set in the frame's command buffer, outside any pass, and
+// gives an older set's answers; false: none here
+bool backend_occlusion_begin_frame(SDL_GPUCommandBuffer *command_buffer, bool *known, bool *shown, Uint32 slot_count);
+void backend_occlusion_begin(SDL_GPUCommandBuffer *command_buffer, Uint32 slot);
+void backend_occlusion_end(SDL_GPUCommandBuffer *command_buffer, Uint32 slot);
 // Not SDL_GPU's either: the texture table, one set of every texture put in
 // it, bound with every graphics pipeline (set 4), a shader reading the one
 // whose slot it is given. backend_table_take gives the first of so many slots side by
@@ -523,6 +530,27 @@ static inline bool backend_timestamps_begin_frame(SDL_GPUCommandBuffer *command_
 }
 
 static inline void backend_write_timestamp(SDL_GPUCommandBuffer *command_buffer, Uint32 slot)
+{
+	(void)command_buffer;
+	(void)slot;
+}
+
+static inline bool backend_occlusion_begin_frame(SDL_GPUCommandBuffer *command_buffer, bool *known, bool *shown, Uint32 slot_count)
+{
+	(void)command_buffer;
+	(void)known;
+	(void)shown;
+	(void)slot_count;
+	return false;
+}
+
+static inline void backend_occlusion_begin(SDL_GPUCommandBuffer *command_buffer, Uint32 slot)
+{
+	(void)command_buffer;
+	(void)slot;
+}
+
+static inline void backend_occlusion_end(SDL_GPUCommandBuffer *command_buffer, Uint32 slot)
 {
 	(void)command_buffer;
 	(void)slot;

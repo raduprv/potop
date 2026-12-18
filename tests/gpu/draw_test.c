@@ -191,6 +191,49 @@ int main(void)
 		gpu_release_buffer(counted_arguments);
 		gpu_release_buffer(count);
 	}
+	// The card asked whether a draw reached the picture: slot 0 round the
+	// quad drawn, slot 1 round nothing, the answers read when their set's
+	// turn comes again (some frames after; a set a frame)
+	{
+		bool known[GPU_OCCLUSION_SLOTS];
+		bool shown[GPU_OCCLUSION_SLOTS];
+		bool asked = false;
+
+		for (int frame = 0; frame < 8; frame++)
+		{
+			asked = gpu_occlusion_begin_frame(known, shown);
+			if (!asked || (known[0] && known[1]))
+			{
+				break;
+			}
+			pass = gpu_pass_begin(&color, 1, NULL);
+			gpu_pass_viewport(pass, 0.0f, 0.0f, 8.0f, 8.0f);
+			gpu_pass_pipeline(pass, pipeline);
+			gpu_pass_textures(pass, GPU_STAGE_FRAGMENT, 1, &between, 1);
+			failed |= !gpu_group_bind_mapped(pass, material, &material_map);
+			gpu_pass_vertex_buffers(pass, 0, &vertex, 1);
+			gpu_pass_index_buffer(pass, index, SDL_GPU_INDEXELEMENTSIZE_16BIT);
+			gpu_push_block(GPU_STAGE_VERTEX, GPU_BLOCK_DRAW, shift, sizeof(shift));
+			gpu_push_block(GPU_STAGE_FRAGMENT, GPU_BLOCK_DRAW, tint, sizeof(tint));
+			gpu_occlusion_begin(0);
+			gpu_draw_indexed(pass, 6, 1, 0, 0, 0);
+			gpu_occlusion_end(0);
+			gpu_occlusion_begin(1);
+			gpu_occlusion_end(1);
+			gpu_pass_end(pass);
+			read_texels(target, left, right);
+		}
+		if (asked)
+		{
+			printf("asked of the card: the quad drawn known %d shown %d (expected 1 1), nothing drawn known %d shown %d (expected 1 0)\n", known[0],
+				shown[0], known[1], shown[1]);
+			failed |= !known[0] || !shown[0] || !known[1] || shown[1];
+		}
+		else
+		{
+			printf("no occlusion queries on this backend\n");
+		}
+	}
 	// A map asking for a slot the group does not hold must not bind
 	gpu_group_map_texture(&material_map, GPU_STAGE_FRAGMENT, 2, 3);
 	SDL_SetHint(SDL_HINT_ASSERT, "ignore");

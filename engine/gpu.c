@@ -2002,6 +2002,35 @@ void gpu_pass_draw_word(gpu_render_pass_t *pass, uint32_t word)
 	backend_push_draw_word(pass, word);
 }
 
+bool gpu_occlusion_begin_frame(bool known[GPU_OCCLUSION_SLOTS], bool shown[GPU_OCCLUSION_SLOTS])
+{
+	SDL_memset(known, 0, sizeof(bool) * GPU_OCCLUSION_SLOTS);
+	SDL_memset(shown, 0, sizeof(bool) * GPU_OCCLUSION_SLOTS);
+	SDL_GPUCommandBuffer *commands = gpu.device != NULL ? gpu_commands() : NULL;
+
+	return commands != NULL && backend_occlusion_begin_frame(commands, known, shown, GPU_OCCLUSION_SLOTS);
+}
+
+void gpu_occlusion_begin(uint32_t slot)
+{
+	SDL_GPUCommandBuffer *commands = gpu.device != NULL ? gpu_commands() : NULL;
+
+	if (commands != NULL && slot < GPU_OCCLUSION_SLOTS)
+	{
+		backend_occlusion_begin(commands, slot);
+	}
+}
+
+void gpu_occlusion_end(uint32_t slot)
+{
+	SDL_GPUCommandBuffer *commands = gpu.device != NULL ? gpu_commands() : NULL;
+
+	if (commands != NULL && slot < GPU_OCCLUSION_SLOTS)
+	{
+		backend_occlusion_end(commands, slot);
+	}
+}
+
 void gpu_timestamp(uint32_t slot)
 {
 	if (gpu.command_buffer != NULL && slot < GPU_TIMESTAMP_SLOTS)

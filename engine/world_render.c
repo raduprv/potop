@@ -357,6 +357,11 @@ static void follow_far_shadow_square(world_t *world, const camera_t *camera)
 #define WATER_MIRROR_SCALE (1.0f / 3.0f)
 // Deep water this far from the eye still gives the mirror its plane
 #define WATER_MIRROR_REACH_METERS 400.0f
+// The water's draws asked of the card (gpu.h's occlusion slots), and how
+// long after none of them reached the picture the mirror is still drawn
+// (water seen now and then between trunks keeps its mirror)
+#define WATER_OCCLUSION_SLOT 0
+#define WATER_UNSHOWN_SECONDS 0.5
 // The puddles' pass mirrors in water (and wet ground) this far from the eye
 #define PUDDLE_WATER_METERS 50.0f
 
@@ -460,6 +465,22 @@ static void render_frame(world_t *world, camera_t *camera, const world_render_op
 	gpu_timer_begin_frame(&world->gpu_timer);
 	// (the whole frame: ended by who shows it, after the interface)
 	gpu_timer_begin(&world->gpu_timer, GPU_PASS_FRAME);
+	// Whether the water drawn a few frames ago reached the picture, by the
+	// card's own word (the water's mirror is not drawn for water behind
+	// trees and houses, which the boxes asked of the depth pyramid cannot
+	// tell). No answer for a frame (the water not drawn in it, the answer
+	// not there yet) counts as shown: the mirror is there the moment the
+	// water is drawn again
+	{
+		bool known[GPU_OCCLUSION_SLOTS];
+		bool shown[GPU_OCCLUSION_SLOTS];
+
+		world->water_asked = gpu_occlusion_begin_frame(known, shown);
+		if (!world->water_asked || !known[WATER_OCCLUSION_SLOT] || shown[WATER_OCCLUSION_SLOT])
+		{
+			world->water_shown_seconds = world->elapsed_seconds;
+		}
+	}
 	// The card's rays, where it has them: the rays' scene and the fine
 	// window of the sky's light on from the first frame (Radu's; the
 	// console's rays off, sky_window off)
@@ -1493,9 +1514,12 @@ static void render_frame(world_t *world, camera_t *camera, const world_render_op
 
 			world->water_mirror_elapsed = world->elapsed_seconds;
 			// (the plane: the deep water's in view; none, no mirror)
-			wanted = water_mirror_level(&world->water_mirror, water_in_view && world->water_seen.deep, world->water_seen.deep_level, since, &level);
+			bool water_shown = world->elapsed_seconds - world->water_shown_seconds < WATER_UNSHOWN_SECONDS;
+
+			wanted = water_mirror_level(&world->water_mirror, water_in_view && world->water_seen.deep && water_shown, world->water_seen.deep_level,
+				since, &level);
 			world->water_mirror_state = !water_in_view ? (world->water_seen.hidden > 0 ? WORLD_MIRROR_HIDDEN : WORLD_MIRROR_NO_WATER)
-				: (wanted ? WORLD_MIRROR_FAILED : WORLD_MIRROR_NO_DEEP);
+				: (wanted ? WORLD_MIRROR_FAILED : (world->water_seen.deep && !water_shown ? WORLD_MIRROR_NO_PIXEL : WORLD_MIRROR_NO_DEEP));
 			if (wanted && water_mirror_camera(camera, level, &mirror_camera))
 			{
 				scene_uniforms_t mirror_scene = scene;
@@ -1735,8 +1759,10 @@ static void render_frame(world_t *world, camera_t *camera, const world_render_op
 				{
 					gpu_pass_shading_rate(pass, (uint32_t)world->water_shading_block, (uint32_t)world->water_shading_block);
 				}
+				gpu_occlusion_begin(WATER_OCCLUSION_SLOT);
 				water_renderer_draw(&world->water_renderer, pass, &world->water, &world->terrain, &world->renderer, camera,
 					&world->lit_render, &world->shadow, &world->near_shadow, mirrored_clouds);
+				gpu_occlusion_end(WATER_OCCLUSION_SLOT);
 				if (world->water_shading_block > 1)
 				{
 					gpu_pass_shading_rate(pass, 1, 1);

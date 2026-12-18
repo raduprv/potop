@@ -416,6 +416,20 @@ void gpu_pass_scissor(gpu_render_pass_t *pass, int x, int y, int width, int heig
 bool gpu_timestamps_begin_frame(uint64_t nanoseconds[GPU_TIMESTAMP_SLOTS]);
 void gpu_timestamp(uint32_t slot);
 
+// Whether anything of some draws reached the picture: the card asked (an
+// occlusion query; the engine's own Vulkan backend alone). A few slots a
+// frame. gpu_occlusion_begin_frame, once a frame before any pass: begins
+// the frame's set and gives the answers of a set of a few frames ago, a
+// slot each: known (the slot was asked that frame and its answer is
+// there) and shown (some pixel of its draws passed the depth test and was
+// not discarded); false: no such thing here. gpu_occlusion_begin and
+// gpu_occlusion_end round the draws asked about, both inside the same
+// render pass; a slot once a frame
+#define GPU_OCCLUSION_SLOTS 4
+bool gpu_occlusion_begin_frame(bool known[GPU_OCCLUSION_SLOTS], bool shown[GPU_OCCLUSION_SLOTS]);
+void gpu_occlusion_begin(uint32_t slot);
+void gpu_occlusion_end(uint32_t slot);
+
 // The texture table (the engine's own Vulkan backend alone): every texture
 // put in it can be read by any vertex or fragment shader, by the slot it
 // was given (common.glsl, TABLE_SET), with nothing bound for it by the

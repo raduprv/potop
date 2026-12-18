@@ -65,6 +65,10 @@
 // (a set is read when its turn comes again: seven frames after it was
 // marked, by when its commands have run)
 #define TIMESTAMP_FRAMES 8
+// The occlusion queries: a few a frame, an answer read three frames after
+// it was asked (there by then, or the older answer stands)
+#define OCCLUSION_SLOTS 4
+#define OCCLUSION_FRAMES 4
 
 typedef enum
 {
@@ -352,6 +356,13 @@ struct SDL_GPUDevice
 	uint32_t timestamp_frame;          // the set being marked
 	uint64_t timestamp_sequence;       // the command buffer it was begun in
 	uint64_t timestamp_marked[TIMESTAMP_FRAMES];
+	// Whether some draws reached the picture: a set of occlusion queries a
+	// frame, in turns
+	VkQueryPool occlusion_pool;        // none: no such queries
+	uint32_t occlusion_frame;          // the set being asked
+	uint64_t occlusion_sequence;       // the command buffer it was begun in
+	uint32_t occlusion_begun[OCCLUSION_FRAMES];  // a bit a slot: begun in that set
+	uint32_t occlusion_ended[OCCLUSION_FRAMES];  // and ended
 	SDL_GPUFence **free_fences;
 	int free_fence_count;
 	int free_fence_capacity;
@@ -1337,6 +1348,16 @@ SDL_GPUDevice *backend_create_device(SDL_GPUShaderFormat format_flags, bool debu
 		if (vkCreateQueryPool(vk->device, &pool, NULL, &vk->timestamp_pool) != VK_SUCCESS)
 		{
 			vk->timestamp_pool = VK_NULL_HANDLE;
+		}
+	}
+	{
+		VkQueryPoolCreateInfo pool = { .sType = VK_STRUCTURE_TYPE_QUERY_POOL_CREATE_INFO };
+
+		pool.queryType = VK_QUERY_TYPE_OCCLUSION;
+		pool.queryCount = OCCLUSION_SLOTS * OCCLUSION_FRAMES;
+		if (vkCreateQueryPool(vk->device, &pool, NULL, &vk->occlusion_pool) != VK_SUCCESS)
+		{
+			vk->occlusion_pool = VK_NULL_HANDLE;
 		}
 	}
 	// What a slot nothing was bound to reads: a texel, a few bytes
@@ -4321,6 +4342,74 @@ void backend_write_timestamp(SDL_GPUCommandBuffer *command_buffer, Uint32 slot)
 		vk->timestamp_frame * TIMESTAMP_SLOTS + slot);
 }
 
+// Whether some draws reached the picture
+
+bool backend_occlusion_begin_frame(SDL_GPUCommandBuffer *command_buffer, bool *known, bool *shown, Uint32 slot_count)
+{
+	uint32_t next = (vk->occlusion_frame + 1) % OCCLUSION_FRAMES;
+	uint32_t count = SDL_min(slot_count, (uint32_t)OCCLUSION_SLOTS);
+
+	if (vk->occlusion_pool == VK_NULL_HANDLE)
+	{
+		return false;
+	}
+	// The set whose turn it is again: read (what of it is there), then
+	// begun anew for this frame
+	if (vk->occlusion_ended[next] != 0)
+	{
+		// (a query's count, then whether it is there)
+		uint64_t results[OCCLUSION_SLOTS][2];
+
+		SDL_zeroa(results);
+		vkGetQueryPoolResults(vk->device, vk->occlusion_pool, next * OCCLUSION_SLOTS, OCCLUSION_SLOTS, sizeof(results), results, sizeof(results[0]),
+			VK_QUERY_RESULT_64_BIT | VK_QUERY_RESULT_WITH_AVAILABILITY_BIT);
+		for (uint32_t i = 0; i < count; i++)
+		{
+			if ((vk->occlusion_ended[next] & (1u << i)) != 0 && results[i][1] != 0)
+			{
+				known[i] = true;
+				shown[i] = results[i][0] != 0;
+			}
+		}
+	}
+	vkCmdResetQueryPool(command_buffer->commands, vk->occlusion_pool, next * OCCLUSION_SLOTS, OCCLUSION_SLOTS);
+	vk->occlusion_begun[next] = 0;
+	vk->occlusion_ended[next] = 0;
+	vk->occlusion_frame = next;
+	vk->occlusion_sequence = command_buffer->sequence;
+	return true;
+}
+
+void backend_occlusion_begin(SDL_GPUCommandBuffer *command_buffer, Uint32 slot)
+{
+	uint32_t bit = 1u << (slot & 31u);
+
+	// (in the command buffer the set was begun in, a slot once: a query is
+	// asked once between two resets)
+	if (vk->occlusion_pool == VK_NULL_HANDLE || slot >= OCCLUSION_SLOTS || command_buffer->sequence != vk->occlusion_sequence
+		|| (vk->occlusion_begun[vk->occlusion_frame] & bit) != 0)
+	{
+		return;
+	}
+	vk->occlusion_begun[vk->occlusion_frame] |= bit;
+	// (not a precise count: whether any, which every card answers)
+	vkCmdBeginQuery(command_buffer->commands, vk->occlusion_pool, vk->occlusion_frame * OCCLUSION_SLOTS + slot, 0);
+}
+
+void backend_occlusion_end(SDL_GPUCommandBuffer *command_buffer, Uint32 slot)
+{
+	uint32_t bit = 1u << (slot & 31u);
+
+	// (what was begun, once)
+	if (vk->occlusion_pool == VK_NULL_HANDLE || slot >= OCCLUSION_SLOTS || command_buffer->sequence != vk->occlusion_sequence
+		|| (vk->occlusion_begun[vk->occlusion_frame] & bit) == 0 || (vk->occlusion_ended[vk->occlusion_frame] & bit) != 0)
+	{
+		return;
+	}
+	vk->occlusion_ended[vk->occlusion_frame] |= bit;
+	vkCmdEndQuery(command_buffer->commands, vk->occlusion_pool, vk->occlusion_frame * OCCLUSION_SLOTS + slot);
+}
+
 // The end
 
 void backend_destroy_device(SDL_GPUDevice *device)
@@ -4389,6 +4478,10 @@ void backend_destroy_device(SDL_GPUDevice *device)
 		if (device->timestamp_pool != VK_NULL_HANDLE)
 		{
 			vkDestroyQueryPool(device->device, device->timestamp_pool, NULL);
+		}
+		if (device->occlusion_pool != VK_NULL_HANDLE)
+		{
+			vkDestroyQueryPool(device->device, device->occlusion_pool, NULL);
 		}
 		if (device->table_pool != VK_NULL_HANDLE)
 		{
