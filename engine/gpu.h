@@ -543,6 +543,36 @@ void gpu_draw_indexed_indirect(gpu_render_pass_t *pass, gpu_buffer_t *arguments,
 // nothing (no instances): where the card or the backend cannot count
 // (gpu_draws_counted false), all most_draws are made
 bool gpu_draws_counted(void);
+// Rays: what a ray from a fragment shader hits (GLSL's rayQueryEXT, the
+// scene's structure at set 4, binding 2: common.glsl's scene_rays), where
+// the card and the backend have them (gpu_rays_available; the engine's own
+// backend with the texture table, on a card with acceleration structures
+// and ray query). A bottom structure holds a model's triangles: positions
+// three floats at the start of each vertex of a vertex buffer, 32 bit
+// indices counted from its first vertex, both made with
+// SDL_GPU_BUFFERUSAGE_VERTEX or _INDEX; it is built once, by a command
+// recorded where the frame's commands are (not inside a pass), after
+// whatever wrote those buffers. A top structure holds instances of bottom
+// ones, each placed by three rows of a matrix (its fourth 0 0 0 1) and
+// carrying a number a shader gets back at a hit; made once for at most so
+// many, then set as often as the scene changes (a command too). The top
+// one the shaders read is told once: gpu_table_rays. All NULL or false
+// where there are no rays
+struct gpu_ray_structure;
+typedef struct gpu_ray_structure gpu_ray_structure_t;
+typedef struct gpu_ray_instance
+{
+	float transform[12];           // three rows of four: the model's place in the world
+	gpu_ray_structure_t *bottom;
+	uint32_t number;               // 24 bits: what a shader reads at a hit (rayQueryGetIntersectionInstanceCustomIndexEXT)
+} gpu_ray_instance_t;
+bool gpu_rays_available(void);
+gpu_ray_structure_t *gpu_ray_bottom_create(gpu_buffer_t *vertices, uint32_t vertex_offset, uint32_t vertex_stride, uint32_t vertex_count,
+	gpu_buffer_t *indices, uint32_t index_offset, uint32_t triangle_count);
+gpu_ray_structure_t *gpu_ray_top_create(uint32_t most_instances);
+bool gpu_ray_top_set(gpu_ray_structure_t *top, const gpu_ray_instance_t *instances, uint32_t count);
+void gpu_ray_structure_release(gpu_ray_structure_t *structure);
+void gpu_table_rays(gpu_ray_structure_t *top);
 // The fragment shader run once for a block of width by height pixels (1,
 // 2 or 4 each) for the pass's next draws: their insides are shaded more
 // coarsely, their edges and depth stay a pixel's. Until set again or the

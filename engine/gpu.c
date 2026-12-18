@@ -2195,6 +2195,53 @@ void gpu_draw_indexed_indirect(gpu_render_pass_t *pass, gpu_buffer_t *arguments,
 	backend_draw_indexed_primitives_indirect(pass, arguments, offset, draw_count);
 }
 
+bool gpu_rays_available(void)
+{
+	return gpu.device != NULL && backend_rays_available(gpu.device);
+}
+
+gpu_ray_structure_t *gpu_ray_bottom_create(gpu_buffer_t *vertices, uint32_t vertex_offset, uint32_t vertex_stride, uint32_t vertex_count,
+	gpu_buffer_t *indices, uint32_t index_offset, uint32_t triangle_count)
+{
+	SDL_GPUCommandBuffer *commands = gpu_rays_available() ? gpu_commands() : NULL;
+
+	if (commands == NULL)
+	{
+		return NULL;
+	}
+	// (the buffers' own uploads first: the building reads them)
+	gpu_flush_uploads();
+	return backend_ray_bottom_create(commands, vertices, vertex_offset, vertex_stride, vertex_count, indices, index_offset, triangle_count);
+}
+
+gpu_ray_structure_t *gpu_ray_top_create(uint32_t most_instances)
+{
+	return gpu_rays_available() ? backend_ray_top_create(gpu.device, most_instances) : NULL;
+}
+
+bool gpu_ray_top_set(gpu_ray_structure_t *top, const gpu_ray_instance_t *instances, uint32_t count)
+{
+	SDL_GPUCommandBuffer *commands = gpu_rays_available() && top != NULL ? gpu_commands() : NULL;
+
+	return commands != NULL && backend_ray_top_set(commands, top, instances, count);
+}
+
+void gpu_ray_structure_release(gpu_ray_structure_t *structure)
+{
+	if (gpu.device != NULL && structure != NULL)
+	{
+		backend_ray_structure_release(gpu.device, structure);
+	}
+}
+
+void gpu_table_rays(gpu_ray_structure_t *top)
+{
+	if (gpu.device != NULL && top != NULL)
+	{
+		backend_table_rays(gpu.device, top);
+	}
+}
+
 bool gpu_shading_rate_available(void)
 {
 	return gpu.device != NULL && backend_shading_rate_available(gpu.device);

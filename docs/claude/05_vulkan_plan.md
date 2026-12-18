@@ -769,11 +769,19 @@ shared buffers, its place known; every texture in one table read by a
 number; a record a draw with its material's slots.
 
 **Steps, each of use alone**
-1. *The backend.* Asked of the card and turned on where it has them:
-   acceleration structures, ray query, buffer addresses.
-   `gpu_rays_available()`. A test of the layer: a triangle, a ray that
-   hits it and one that does not (whether lavapipe has ray query is to
-   be checked; if not, this cannot be seen running here at all).
+1. *The backend.* **Done** (18 Dec; tests/gpu/rays_test.c passes on
+   lavapipe under the validation layer and its check of the waits; not
+   yet run on Radu's card, where nothing uses it yet). Asked of the card
+   and turned on where it has them: acceleration structures (their
+   descriptor written while bound), ray query, buffer addresses;
+   POTOP_NO_RAYS in the environment leaves them out.
+   `gpu_rays_available()`, `gpu_ray_bottom_create` (a model's
+   triangles, from a part of a vertex and an index buffer),
+   `gpu_ray_top_create` and `gpu_ray_top_set` (instances of those, set
+   as often as the scene changes), `gpu_table_rays` (the scene's
+   structure: set 4, binding 2, read by the fragment shaders). With the
+   rays on, every buffer's memory is such that its address can be
+   taken, and vertex and index buffers can be built from.
 2. *The structure.* A bottom structure a model that is in, made once
    from its part of the shared buffers; one for each of the terrain's
    chunks near the eye, made again when its ground changes. A top one of

@@ -118,6 +118,18 @@ void backend_push_draw_word(SDL_GPURenderPass *render_pass, Uint32 word);
 // card cannot count, all most_draws are made). backend_draws_counted:
 // whether there is such a call at all (the engine's own backend alone)
 bool backend_draws_counted(SDL_GPUDevice *device);
+// Rays (gpu.h's gpu_rays_available and what follows it there, where the
+// structures and the instance are told; the engine's own backend alone).
+// The buildings are recorded into the command buffer given
+struct gpu_ray_structure;
+struct gpu_ray_instance;
+bool backend_rays_available(SDL_GPUDevice *device);
+struct gpu_ray_structure *backend_ray_bottom_create(SDL_GPUCommandBuffer *command_buffer, SDL_GPUBuffer *vertices, Uint32 vertex_offset,
+	Uint32 vertex_stride, Uint32 vertex_count, SDL_GPUBuffer *indices, Uint32 index_offset, Uint32 triangle_count);
+struct gpu_ray_structure *backend_ray_top_create(SDL_GPUDevice *device, Uint32 most_instances);
+bool backend_ray_top_set(SDL_GPUCommandBuffer *command_buffer, struct gpu_ray_structure *top, const struct gpu_ray_instance *instances, Uint32 count);
+void backend_ray_structure_release(SDL_GPUDevice *device, struct gpu_ray_structure *structure);
+void backend_table_rays(SDL_GPUDevice *device, struct gpu_ray_structure *top);
 // The fragment shader run once for a block of width by height pixels (1,
 // 2 or 4 each; depth and coverage stay a pixel's) for the pass's next
 // draws, until set again or the pass ends: every pass begins at 1 by 1.
@@ -558,6 +570,58 @@ static inline bool backend_shading_rate_available(SDL_GPUDevice *device)
 {
 	(void)device;
 	return false;
+}
+
+struct gpu_ray_structure;
+struct gpu_ray_instance;
+
+static inline bool backend_rays_available(SDL_GPUDevice *device)
+{
+	(void)device;
+	return false;
+}
+
+static inline struct gpu_ray_structure *backend_ray_bottom_create(SDL_GPUCommandBuffer *command_buffer, SDL_GPUBuffer *vertices, Uint32 vertex_offset,
+	Uint32 vertex_stride, Uint32 vertex_count, SDL_GPUBuffer *indices, Uint32 index_offset, Uint32 triangle_count)
+{
+	(void)command_buffer;
+	(void)vertices;
+	(void)vertex_offset;
+	(void)vertex_stride;
+	(void)vertex_count;
+	(void)indices;
+	(void)index_offset;
+	(void)triangle_count;
+	return NULL;
+}
+
+static inline struct gpu_ray_structure *backend_ray_top_create(SDL_GPUDevice *device, Uint32 most_instances)
+{
+	(void)device;
+	(void)most_instances;
+	return NULL;
+}
+
+static inline bool backend_ray_top_set(SDL_GPUCommandBuffer *command_buffer, struct gpu_ray_structure *top, const struct gpu_ray_instance *instances,
+	Uint32 count)
+{
+	(void)command_buffer;
+	(void)top;
+	(void)instances;
+	(void)count;
+	return false;
+}
+
+static inline void backend_ray_structure_release(SDL_GPUDevice *device, struct gpu_ray_structure *structure)
+{
+	(void)device;
+	(void)structure;
+}
+
+static inline void backend_table_rays(SDL_GPUDevice *device, struct gpu_ray_structure *top)
+{
+	(void)device;
+	(void)top;
 }
 
 static inline void backend_set_shading_rate(SDL_GPURenderPass *render_pass, Uint32 width, Uint32 height)

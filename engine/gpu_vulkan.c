@@ -34,6 +34,7 @@
 #ifdef GPU_BACKEND_VULKAN
 
 #include "gpu_backend.h"
+#include "gpu.h"
 
 #include <SDL3/SDL_vulkan.h>
 #include <vulkan/vulkan.h>
@@ -314,6 +315,21 @@ struct SDL_GPUDevice
 	bool shading_rate;
 	PFN_vkCmdSetFragmentShadingRateKHR set_shading_rate;
 	uint32_t shading_rates;
+	// Rays (VK_KHR_acceleration_structure, VK_KHR_ray_query): whether the
+	// card has them and the table takes the scene's structure (rays; asked
+	// for at the device's making: rays_wanted); buffers made so that their
+	// address can be taken, which the structures are built from
+	// (buffer_addresses); the commands; what a scratch buffer's address
+	// must be a multiple of
+	bool rays_wanted;
+	bool rays;
+	bool buffer_addresses;
+	uint32_t scratch_alignment;
+	PFN_vkCreateAccelerationStructureKHR create_structure;
+	PFN_vkDestroyAccelerationStructureKHR destroy_structure;
+	PFN_vkGetAccelerationStructureBuildSizesKHR structure_sizes;
+	PFN_vkCmdBuildAccelerationStructuresKHR build_structures;
+	PFN_vkGetAccelerationStructureDeviceAddressKHR structure_address;
 	// Pipelines made while the game runs (the driver compiles their shaders
 	// then: a wait, and its compiler's threads busy): how many frames have
 	// been shown, how many pipelines were made since the first few hundred
@@ -495,7 +511,11 @@ static bool memory_type_for(uint32_t allowed, VkMemoryPropertyFlags wanted, uint
 
 static memory_block_t *block_create(VkDeviceSize size, uint32_t memory_type, bool for_textures, bool dedicated)
 {
-	VkMemoryAllocateInfo info = { .sType = VK_STRUCTURE_TYPE_MEMORY_ALLOCATE_INFO, NULL, size, memory_type };
+	// (buffers' memory such that a buffer's address can be taken, where
+	// the rays are on: their structures are built from addresses)
+	VkMemoryAllocateFlagsInfo flags = { .sType = VK_STRUCTURE_TYPE_MEMORY_ALLOCATE_FLAGS_INFO, NULL, VK_MEMORY_ALLOCATE_DEVICE_ADDRESS_BIT, 0 };
+	VkMemoryAllocateInfo info = { .sType = VK_STRUCTURE_TYPE_MEMORY_ALLOCATE_INFO, vk->buffer_addresses && !for_textures ? &flags : NULL,
+		size, memory_type };
 	memory_block_t *block = SDL_calloc(1, sizeof(*block));
 
 	if (block == NULL)
@@ -886,8 +906,13 @@ static bool create_logical_device(void)
 	VkPhysicalDeviceVulkan13Features features_13 = { .sType = VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_VULKAN_1_3_FEATURES, &features_12 };
 	VkPhysicalDeviceFeatures2 features = { .sType = VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_FEATURES_2, &features_13 };
 	VkDeviceCreateInfo info = { .sType = VK_STRUCTURE_TYPE_DEVICE_CREATE_INFO, &features };
-	const char *extensions[2] = { VK_KHR_SWAPCHAIN_EXTENSION_NAME, VK_KHR_FRAGMENT_SHADING_RATE_EXTENSION_NAME };
+	const char *extensions[5];
+	uint32_t extension_count = 0;
 	VkPhysicalDeviceFragmentShadingRateFeaturesKHR rate_features = { .sType = VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_FRAGMENT_SHADING_RATE_FEATURES_KHR };
+	VkPhysicalDeviceAccelerationStructureFeaturesKHR structure_features = { .sType = VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_ACCELERATION_STRUCTURE_FEATURES_KHR };
+	VkPhysicalDeviceRayQueryFeaturesKHR query_features = { .sType = VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_RAY_QUERY_FEATURES_KHR };
+	// (the rays' three extensions: all there)
+	int ray_extensions = 0;
 	VkExtensionProperties *found;
 	uint32_t found_count = 0;
 	bool swapchain = false;
@@ -948,6 +973,9 @@ static bool create_logical_device(void)
 	{
 		swapchain = swapchain || SDL_strcmp(found[i].extensionName, VK_KHR_SWAPCHAIN_EXTENSION_NAME) == 0;
 		rate_extension = rate_extension || SDL_strcmp(found[i].extensionName, VK_KHR_FRAGMENT_SHADING_RATE_EXTENSION_NAME) == 0;
+		ray_extensions += SDL_strcmp(found[i].extensionName, VK_KHR_ACCELERATION_STRUCTURE_EXTENSION_NAME) == 0
+			|| SDL_strcmp(found[i].extensionName, VK_KHR_RAY_QUERY_EXTENSION_NAME) == 0
+			|| SDL_strcmp(found[i].extensionName, VK_KHR_DEFERRED_HOST_OPERATIONS_EXTENSION_NAME) == 0 ? 1 : 0;
 	}
 	SDL_free(found);
 	// The shading rate a pipeline is drawn with, where the card has it
@@ -966,14 +994,75 @@ static bool create_logical_device(void)
 		rate_features.pipelineFragmentShadingRate = VK_TRUE;
 		features_11.pNext = &rate_features;
 	}
+	// The rays, where the card has all it takes and the texture table is
+	// there to hold the scene's structure: acceleration structures (their
+	// descriptor written while bound, as the table's others), ray query,
+	// buffers' addresses
+	vk->rays_wanted = false;
+	if (ray_extensions == 3 && vk->table_wanted && SDL_getenv("POTOP_NO_RAYS") == NULL)
+	{
+		VkPhysicalDeviceRayQueryFeaturesKHR query_supported = { .sType = VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_RAY_QUERY_FEATURES_KHR };
+		VkPhysicalDeviceAccelerationStructureFeaturesKHR structure_supported =
+			{ .sType = VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_ACCELERATION_STRUCTURE_FEATURES_KHR, &query_supported };
+		VkPhysicalDeviceFeatures2 asked = { .sType = VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_FEATURES_2, &structure_supported };
+		VkPhysicalDeviceAccelerationStructurePropertiesKHR structure_properties =
+			{ .sType = VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_ACCELERATION_STRUCTURE_PROPERTIES_KHR };
+		VkPhysicalDeviceProperties2 asked_properties = { .sType = VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_PROPERTIES_2, &structure_properties };
+
+		vkGetPhysicalDeviceFeatures2(vk->physical, &asked);
+		vkGetPhysicalDeviceProperties2(vk->physical, &asked_properties);
+		vk->rays_wanted = structure_supported.accelerationStructure == VK_TRUE
+			&& structure_supported.descriptorBindingAccelerationStructureUpdateAfterBind == VK_TRUE && query_supported.rayQuery == VK_TRUE
+			&& supported_12.bufferDeviceAddress == VK_TRUE;
+		vk->scratch_alignment = SDL_max(structure_properties.minAccelerationStructureScratchOffsetAlignment, 1u);
+	}
+	vk->buffer_addresses = vk->rays_wanted;
+	if (vk->rays_wanted)
+	{
+		features_12.bufferDeviceAddress = VK_TRUE;
+		structure_features.accelerationStructure = VK_TRUE;
+		structure_features.descriptorBindingAccelerationStructureUpdateAfterBind = VK_TRUE;
+		query_features.rayQuery = VK_TRUE;
+		query_features.pNext = features_11.pNext;
+		structure_features.pNext = &query_features;
+		features_11.pNext = &structure_features;
+	}
+	if (swapchain)
+	{
+		extensions[extension_count++] = VK_KHR_SWAPCHAIN_EXTENSION_NAME;
+		if (vk->shading_rate)
+		{
+			extensions[extension_count++] = VK_KHR_FRAGMENT_SHADING_RATE_EXTENSION_NAME;
+		}
+	}
+	if (vk->rays_wanted)
+	{
+		extensions[extension_count++] = VK_KHR_ACCELERATION_STRUCTURE_EXTENSION_NAME;
+		extensions[extension_count++] = VK_KHR_RAY_QUERY_EXTENSION_NAME;
+		extensions[extension_count++] = VK_KHR_DEFERRED_HOST_OPERATIONS_EXTENSION_NAME;
+	}
 	info.queueCreateInfoCount = 1;
 	info.pQueueCreateInfos = &queue;
-	info.enabledExtensionCount = swapchain ? (vk->shading_rate ? 2 : 1) : 0;
+	info.enabledExtensionCount = extension_count;
 	info.ppEnabledExtensionNames = extensions;
 	result = vkCreateDevice(vk->physical, &info, NULL, &vk->device);
 	if (result != VK_SUCCESS)
 	{
 		return fail("no device", result);
+	}
+	if (vk->rays_wanted)
+	{
+		vk->create_structure = (PFN_vkCreateAccelerationStructureKHR)vkGetDeviceProcAddr(vk->device, "vkCreateAccelerationStructureKHR");
+		vk->destroy_structure = (PFN_vkDestroyAccelerationStructureKHR)vkGetDeviceProcAddr(vk->device, "vkDestroyAccelerationStructureKHR");
+		vk->structure_sizes = (PFN_vkGetAccelerationStructureBuildSizesKHR)vkGetDeviceProcAddr(vk->device, "vkGetAccelerationStructureBuildSizesKHR");
+		vk->build_structures = (PFN_vkCmdBuildAccelerationStructuresKHR)vkGetDeviceProcAddr(vk->device, "vkCmdBuildAccelerationStructuresKHR");
+		vk->structure_address = (PFN_vkGetAccelerationStructureDeviceAddressKHR)vkGetDeviceProcAddr(vk->device,
+			"vkGetAccelerationStructureDeviceAddressKHR");
+		if (vk->create_structure == NULL || vk->destroy_structure == NULL || vk->structure_sizes == NULL || vk->build_structures == NULL
+			|| vk->structure_address == NULL)
+		{
+			vk->rays_wanted = false;
+		}
 	}
 	if (vk->shading_rate)
 	{
@@ -1049,24 +1138,30 @@ static bool create_uniform_layouts(void)
 // the engine then draws as it did, by textures bound for each draw)
 static void create_table(void)
 {
-	// (the textures, and the draws' records: backend_table_records)
-	VkDescriptorSetLayoutBinding bindings[2] =
+	// (the textures, and the draws' records: backend_table_records; where
+	// the rays are on, the scene's structure, read by the fragment
+	// shaders: backend_table_rays)
+	uint32_t binding_count = vk->rays_wanted ? 3u : 2u;
+	VkDescriptorSetLayoutBinding bindings[3] =
 	{
 		{ 0, VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER, TABLE_SLOTS, VK_SHADER_STAGE_VERTEX_BIT | VK_SHADER_STAGE_FRAGMENT_BIT, NULL },
 		{ 1, VK_DESCRIPTOR_TYPE_STORAGE_BUFFER, 1, VK_SHADER_STAGE_VERTEX_BIT | VK_SHADER_STAGE_FRAGMENT_BIT, NULL },
+		{ 2, VK_DESCRIPTOR_TYPE_ACCELERATION_STRUCTURE_KHR, 1, VK_SHADER_STAGE_FRAGMENT_BIT, NULL },
 	};
-	VkDescriptorBindingFlags flags[2] =
+	VkDescriptorBindingFlags flags[3] =
 	{
 		VK_DESCRIPTOR_BINDING_PARTIALLY_BOUND_BIT | VK_DESCRIPTOR_BINDING_UPDATE_AFTER_BIND_BIT | VK_DESCRIPTOR_BINDING_UPDATE_UNUSED_WHILE_PENDING_BIT,
 		VK_DESCRIPTOR_BINDING_PARTIALLY_BOUND_BIT | VK_DESCRIPTOR_BINDING_UPDATE_AFTER_BIND_BIT,
+		VK_DESCRIPTOR_BINDING_PARTIALLY_BOUND_BIT | VK_DESCRIPTOR_BINDING_UPDATE_AFTER_BIND_BIT,
 	};
 	VkDescriptorSetLayoutBindingFlagsCreateInfo binding_flags = { .sType = VK_STRUCTURE_TYPE_DESCRIPTOR_SET_LAYOUT_BINDING_FLAGS_CREATE_INFO,
-		NULL, 2, flags };
+		NULL, binding_count, flags };
 	VkDescriptorSetLayoutCreateInfo layout = { .sType = VK_STRUCTURE_TYPE_DESCRIPTOR_SET_LAYOUT_CREATE_INFO, &binding_flags,
-		VK_DESCRIPTOR_SET_LAYOUT_CREATE_UPDATE_AFTER_BIND_POOL_BIT, 2, bindings };
-	VkDescriptorPoolSize pool_sizes[2] = { { VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER, TABLE_SLOTS }, { VK_DESCRIPTOR_TYPE_STORAGE_BUFFER, 1 } };
+		VK_DESCRIPTOR_SET_LAYOUT_CREATE_UPDATE_AFTER_BIND_POOL_BIT, binding_count, bindings };
+	VkDescriptorPoolSize pool_sizes[3] = { { VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER, TABLE_SLOTS }, { VK_DESCRIPTOR_TYPE_STORAGE_BUFFER, 1 },
+		{ VK_DESCRIPTOR_TYPE_ACCELERATION_STRUCTURE_KHR, 1 } };
 	VkDescriptorPoolCreateInfo pool = { .sType = VK_STRUCTURE_TYPE_DESCRIPTOR_POOL_CREATE_INFO, NULL,
-		VK_DESCRIPTOR_POOL_CREATE_UPDATE_AFTER_BIND_BIT, 1, 2, pool_sizes };
+		VK_DESCRIPTOR_POOL_CREATE_UPDATE_AFTER_BIND_BIT, 1, binding_count, pool_sizes };
 	VkDescriptorSetAllocateInfo allocate = { .sType = VK_STRUCTURE_TYPE_DESCRIPTOR_SET_ALLOCATE_INFO };
 
 	if (!vk->table_wanted || vkCreateDescriptorSetLayout(vk->device, &layout, NULL, &vk->table_layout) != VK_SUCCESS)
@@ -1083,6 +1178,7 @@ static void create_table(void)
 	allocate.descriptorSetCount = 1;
 	allocate.pSetLayouts = &vk->table_layout;
 	vk->table_available = vkAllocateDescriptorSets(vk->device, &allocate, &vk->table_set) == VK_SUCCESS;
+	vk->rays = vk->rays_wanted && vk->table_available;
 }
 
 bool backend_table_available(SDL_GPUDevice *device)
@@ -1257,8 +1353,8 @@ SDL_GPUDevice *backend_create_device(SDL_GPUShaderFormat format_flags, bool debu
 		}
 	}
 	create_table();
-	SDL_Log("Vulkan: %s (the engine's own backend%s%s)", vk->properties.deviceName, vk->debug ? ", validated" : "",
-		vk->table_available ? "" : ", no texture table");
+	SDL_Log("Vulkan: %s (the engine's own backend%s%s%s)", vk->properties.deviceName, vk->debug ? ", validated" : "",
+		vk->table_available ? "" : ", no texture table", vk->rays ? ", rays" : "");
 	return vk;
 }
 
@@ -1719,6 +1815,11 @@ SDL_GPUBuffer *backend_create_buffer(SDL_GPUDevice *device, const SDL_GPUBufferC
 			| SDL_GPU_BUFFERUSAGE_COMPUTE_STORAGE_WRITE)) != 0)
 	{
 		usage |= VK_BUFFER_USAGE_STORAGE_BUFFER_BIT;
+	}
+	// (vertices and indices the rays' structures can be built from)
+	if (vk->buffer_addresses && (createinfo->usage & (SDL_GPU_BUFFERUSAGE_VERTEX | SDL_GPU_BUFFERUSAGE_INDEX)) != 0)
+	{
+		usage |= VK_BUFFER_USAGE_SHADER_DEVICE_ADDRESS_BIT | VK_BUFFER_USAGE_ACCELERATION_STRUCTURE_BUILD_INPUT_READ_ONLY_BIT_KHR;
 	}
 	buffer->size = createinfo->size;
 	if (!make_buffer(createinfo->size, usage, BUFFER_ON_CARD, &buffer->buffer, &buffer->allocation))
@@ -3760,6 +3861,316 @@ void backend_copy_buffer_to_buffer(SDL_GPUCopyPass *copy_pass, const SDL_GPUBuff
 	wait_for_buffers(command_buffer);
 	vkCmdCopyBuffer(command_buffer->commands, source->buffer->buffer, destination->buffer->buffer, 1, &region);
 	command_buffer->buffers_written = true;
+}
+
+// Rays: acceleration structures. A bottom one of a model's triangles, a
+// top one of instances of those (the scene's: backend_table_rays puts it
+// where the fragment shaders' ray queries read it). Each is built by a
+// command, so in the order of everything else a command buffer holds
+struct gpu_ray_structure
+{
+	VkAccelerationStructureKHR structure;
+	VkBuffer buffer;
+	allocation_t allocation;
+	VkDeviceAddress address;           // a bottom one's: what an instance of it tells
+	bool top;
+	// (a top one's: how many instances it was made for, their buffer on
+	// the card, and the scratch memory each building of it uses again)
+	uint32_t most_instances;
+	VkBuffer instance_buffer;
+	allocation_t instance_allocation;
+	VkBuffer scratch_buffer;
+	allocation_t scratch_allocation;
+	VkDeviceAddress scratch_address;
+};
+
+static void destroy_ray_structure(void *object)
+{
+	gpu_ray_structure_t *structure = object;
+
+	if (structure->structure != VK_NULL_HANDLE)
+	{
+		vk->destroy_structure(vk->device, structure->structure, NULL);
+	}
+	if (structure->buffer != VK_NULL_HANDLE)
+	{
+		vkDestroyBuffer(vk->device, structure->buffer, NULL);
+		memory_free(&structure->allocation);
+	}
+	if (structure->instance_buffer != VK_NULL_HANDLE)
+	{
+		vkDestroyBuffer(vk->device, structure->instance_buffer, NULL);
+		memory_free(&structure->instance_allocation);
+	}
+	if (structure->scratch_buffer != VK_NULL_HANDLE)
+	{
+		vkDestroyBuffer(vk->device, structure->scratch_buffer, NULL);
+		memory_free(&structure->scratch_allocation);
+	}
+	SDL_free(structure);
+}
+
+static VkDeviceAddress buffer_address(VkBuffer buffer)
+{
+	VkBufferDeviceAddressInfo info = { .sType = VK_STRUCTURE_TYPE_BUFFER_DEVICE_ADDRESS_INFO, NULL, buffer };
+
+	return vkGetBufferDeviceAddress(vk->device, &info);
+}
+
+// Scratch memory for a building: a buffer, and an address in it that is
+// the multiple the card asks for
+static bool make_scratch(VkDeviceSize size, VkBuffer *buffer, allocation_t *allocation, VkDeviceAddress *address)
+{
+	VkDeviceSize alignment = vk->scratch_alignment;
+
+	if (!make_buffer(size + alignment, VK_BUFFER_USAGE_STORAGE_BUFFER_BIT | VK_BUFFER_USAGE_SHADER_DEVICE_ADDRESS_BIT, BUFFER_ON_CARD, buffer,
+		allocation))
+	{
+		return false;
+	}
+	*address = (buffer_address(*buffer) + alignment - 1) / alignment * alignment;
+	return true;
+}
+
+// The structure itself, of a kind and a size, in a buffer of its own
+static bool make_structure(gpu_ray_structure_t *structure, VkAccelerationStructureTypeKHR type, VkDeviceSize size)
+{
+	VkAccelerationStructureCreateInfoKHR info = { .sType = VK_STRUCTURE_TYPE_ACCELERATION_STRUCTURE_CREATE_INFO_KHR };
+	VkAccelerationStructureDeviceAddressInfoKHR address = { .sType = VK_STRUCTURE_TYPE_ACCELERATION_STRUCTURE_DEVICE_ADDRESS_INFO_KHR };
+
+	if (!make_buffer(size, VK_BUFFER_USAGE_ACCELERATION_STRUCTURE_STORAGE_BIT_KHR | VK_BUFFER_USAGE_SHADER_DEVICE_ADDRESS_BIT, BUFFER_ON_CARD,
+		&structure->buffer, &structure->allocation))
+	{
+		return false;
+	}
+	info.buffer = structure->buffer;
+	info.size = size;
+	info.type = type;
+	if (vk->create_structure(vk->device, &info, NULL, &structure->structure) != VK_SUCCESS)
+	{
+		structure->structure = VK_NULL_HANDLE;
+		return false;
+	}
+	address.accelerationStructure = structure->structure;
+	structure->address = vk->structure_address(vk->device, &address);
+	return true;
+}
+
+bool backend_rays_available(SDL_GPUDevice *device)
+{
+	return device->rays;
+}
+
+gpu_ray_structure_t *backend_ray_bottom_create(SDL_GPUCommandBuffer *command_buffer, SDL_GPUBuffer *vertices, Uint32 vertex_offset,
+	Uint32 vertex_stride, Uint32 vertex_count, SDL_GPUBuffer *indices, Uint32 index_offset, Uint32 triangle_count)
+{
+	VkAccelerationStructureGeometryKHR geometry = { .sType = VK_STRUCTURE_TYPE_ACCELERATION_STRUCTURE_GEOMETRY_KHR };
+	VkAccelerationStructureBuildGeometryInfoKHR build = { .sType = VK_STRUCTURE_TYPE_ACCELERATION_STRUCTURE_BUILD_GEOMETRY_INFO_KHR };
+	VkAccelerationStructureBuildSizesInfoKHR sizes = { .sType = VK_STRUCTURE_TYPE_ACCELERATION_STRUCTURE_BUILD_SIZES_INFO_KHR };
+	VkAccelerationStructureBuildRangeInfoKHR range = { triangle_count, 0, 0, 0 };
+	const VkAccelerationStructureBuildRangeInfoKHR *ranges = &range;
+	gpu_ray_structure_t *structure;
+	SDL_GPUBuffer *scratch;
+	VkDeviceAddress scratch_address;
+
+	if (!vk->rays || command_buffer == NULL || vertices == NULL || indices == NULL || vertex_count == 0 || triangle_count == 0)
+	{
+		return NULL;
+	}
+	// (a position three floats at the start of each vertex; 32 bit
+	// indices, counted from the first vertex; every triangle solid: a ray
+	// query stops at the first without a shader of ours asked)
+	geometry.geometryType = VK_GEOMETRY_TYPE_TRIANGLES_KHR;
+	geometry.flags = VK_GEOMETRY_OPAQUE_BIT_KHR;
+	geometry.geometry.triangles.sType = VK_STRUCTURE_TYPE_ACCELERATION_STRUCTURE_GEOMETRY_TRIANGLES_DATA_KHR;
+	geometry.geometry.triangles.vertexFormat = VK_FORMAT_R32G32B32_SFLOAT;
+	geometry.geometry.triangles.vertexData.deviceAddress = buffer_address(vertices->buffer) + vertex_offset;
+	geometry.geometry.triangles.vertexStride = vertex_stride;
+	geometry.geometry.triangles.maxVertex = vertex_count - 1;
+	geometry.geometry.triangles.indexType = VK_INDEX_TYPE_UINT32;
+	geometry.geometry.triangles.indexData.deviceAddress = buffer_address(indices->buffer) + index_offset;
+	build.type = VK_ACCELERATION_STRUCTURE_TYPE_BOTTOM_LEVEL_KHR;
+	build.flags = VK_BUILD_ACCELERATION_STRUCTURE_PREFER_FAST_TRACE_BIT_KHR;
+	build.mode = VK_BUILD_ACCELERATION_STRUCTURE_MODE_BUILD_KHR;
+	build.geometryCount = 1;
+	build.pGeometries = &geometry;
+	vk->structure_sizes(vk->device, VK_ACCELERATION_STRUCTURE_BUILD_TYPE_DEVICE_KHR, &build, &triangle_count, &sizes);
+	structure = SDL_calloc(1, sizeof(*structure));
+	scratch = SDL_calloc(1, sizeof(*scratch));
+	if (structure == NULL || scratch == NULL || !make_structure(structure, VK_ACCELERATION_STRUCTURE_TYPE_BOTTOM_LEVEL_KHR, sizes.accelerationStructureSize)
+		|| !make_scratch(sizes.buildScratchSize, &scratch->buffer, &scratch->allocation, &scratch_address))
+	{
+		SDL_free(scratch);
+		if (structure != NULL)
+		{
+			destroy_ray_structure(structure);
+		}
+		SDL_SetError("Vulkan: no acceleration structure of %u triangles", triangle_count);
+		return NULL;
+	}
+	build.dstAccelerationStructure = structure->structure;
+	build.scratchData.deviceAddress = scratch_address;
+	// (after whatever wrote the vertices and the indices; what reads the
+	// structure waits for this in its turn)
+	wait_for_buffers(command_buffer);
+	vk->build_structures(command_buffer->commands, 1, &build, &ranges);
+	command_buffer->buffers_written = true;
+	// (the scratch memory: gone once the building has run)
+	doom(destroy_buffer, scratch);
+	return structure;
+}
+
+// A top structure's one geometry: its instances, in its buffer
+static void top_geometry(const gpu_ray_structure_t *top, VkAccelerationStructureGeometryKHR *geometry,
+	VkAccelerationStructureBuildGeometryInfoKHR *build)
+{
+	geometry->geometryType = VK_GEOMETRY_TYPE_INSTANCES_KHR;
+	geometry->geometry.instances.sType = VK_STRUCTURE_TYPE_ACCELERATION_STRUCTURE_GEOMETRY_INSTANCES_DATA_KHR;
+	geometry->geometry.instances.arrayOfPointers = VK_FALSE;
+	geometry->geometry.instances.data.deviceAddress = top->instance_buffer != VK_NULL_HANDLE ? buffer_address(top->instance_buffer) : 0;
+	build->type = VK_ACCELERATION_STRUCTURE_TYPE_TOP_LEVEL_KHR;
+	build->flags = VK_BUILD_ACCELERATION_STRUCTURE_PREFER_FAST_BUILD_BIT_KHR;
+	build->mode = VK_BUILD_ACCELERATION_STRUCTURE_MODE_BUILD_KHR;
+	build->geometryCount = 1;
+	build->pGeometries = geometry;
+}
+
+gpu_ray_structure_t *backend_ray_top_create(SDL_GPUDevice *device, Uint32 most_instances)
+{
+	VkAccelerationStructureGeometryKHR geometry = { .sType = VK_STRUCTURE_TYPE_ACCELERATION_STRUCTURE_GEOMETRY_KHR };
+	VkAccelerationStructureBuildGeometryInfoKHR build = { .sType = VK_STRUCTURE_TYPE_ACCELERATION_STRUCTURE_BUILD_GEOMETRY_INFO_KHR };
+	VkAccelerationStructureBuildSizesInfoKHR sizes = { .sType = VK_STRUCTURE_TYPE_ACCELERATION_STRUCTURE_BUILD_SIZES_INFO_KHR };
+	gpu_ray_structure_t *top;
+
+	if (!device->rays || most_instances == 0)
+	{
+		return NULL;
+	}
+	top = SDL_calloc(1, sizeof(*top));
+	if (top == NULL)
+	{
+		return NULL;
+	}
+	top->top = true;
+	top->most_instances = most_instances;
+	if (make_buffer((VkDeviceSize)sizeof(VkAccelerationStructureInstanceKHR) * most_instances, VK_BUFFER_USAGE_TRANSFER_DST_BIT
+			| VK_BUFFER_USAGE_SHADER_DEVICE_ADDRESS_BIT | VK_BUFFER_USAGE_ACCELERATION_STRUCTURE_BUILD_INPUT_READ_ONLY_BIT_KHR, BUFFER_ON_CARD,
+			&top->instance_buffer, &top->instance_allocation))
+	{
+		top_geometry(top, &geometry, &build);
+		vk->structure_sizes(vk->device, VK_ACCELERATION_STRUCTURE_BUILD_TYPE_DEVICE_KHR, &build, &most_instances, &sizes);
+		if (make_structure(top, VK_ACCELERATION_STRUCTURE_TYPE_TOP_LEVEL_KHR, sizes.accelerationStructureSize)
+			&& make_scratch(sizes.buildScratchSize, &top->scratch_buffer, &top->scratch_allocation, &top->scratch_address))
+		{
+			return top;
+		}
+	}
+	else
+	{
+		top->instance_buffer = VK_NULL_HANDLE;
+	}
+	destroy_ray_structure(top);
+	SDL_SetError("Vulkan: no acceleration structure of %u instances", most_instances);
+	return NULL;
+}
+
+bool backend_ray_top_set(SDL_GPUCommandBuffer *command_buffer, gpu_ray_structure_t *top, const gpu_ray_instance_t *instances, Uint32 count)
+{
+	VkAccelerationStructureGeometryKHR geometry = { .sType = VK_STRUCTURE_TYPE_ACCELERATION_STRUCTURE_GEOMETRY_KHR };
+	VkAccelerationStructureBuildGeometryInfoKHR build = { .sType = VK_STRUCTURE_TYPE_ACCELERATION_STRUCTURE_BUILD_GEOMETRY_INFO_KHR };
+	VkAccelerationStructureBuildRangeInfoKHR range = { 0, 0, 0, 0 };
+	const VkAccelerationStructureBuildRangeInfoKHR *ranges = &range;
+	uint32_t kept = 0;
+
+	if (!vk->rays || command_buffer == NULL || top == NULL || !top->top || count > top->most_instances || (count > 0 && instances == NULL))
+	{
+		return false;
+	}
+	if (count > 0)
+	{
+		// The instances as the card reads them, through the command
+		// buffer's upload memory into the structure's buffer: in the order
+		// of the buildings before it, which may still read that buffer
+		VkAccelerationStructureInstanceKHR *staged = SDL_calloc(count, sizeof(*staged));
+		SDL_GPUTransferBuffer staging;
+		VkBuffer upload_buffer = VK_NULL_HANDLE;
+		VkDeviceSize upload_offset = 0;
+		VkBufferCopy region;
+
+		if (staged == NULL)
+		{
+			return false;
+		}
+		for (uint32_t i = 0; i < count; i++)
+		{
+			// (an instance of nothing is left out)
+			if (instances[i].bottom == NULL || instances[i].bottom->top)
+			{
+				continue;
+			}
+			SDL_memcpy(staged[kept].transform.matrix, instances[i].transform, sizeof(float) * 12);
+			staged[kept].instanceCustomIndex = instances[i].number & 0xFFFFFFu;
+			staged[kept].mask = 0xFFu;
+			staged[kept].flags = VK_GEOMETRY_INSTANCE_TRIANGLE_FACING_CULL_DISABLE_BIT_KHR;
+			staged[kept].accelerationStructureReference = instances[i].bottom->address;
+			kept++;
+		}
+		SDL_zero(staging);
+		staging.size = (uint32_t)sizeof(*staged) * SDL_max(kept, 1u);
+		staging.upload_bytes = (uint8_t *)staged;
+		if (kept > 0 && !upload_place(command_buffer, &staging, 0, staging.size, &upload_buffer, &upload_offset))
+		{
+			SDL_free(staged);
+			return false;
+		}
+		SDL_free(staged);
+		if (kept > 0)
+		{
+			region.srcOffset = upload_offset;
+			region.dstOffset = 0;
+			region.size = (VkDeviceSize)sizeof(VkAccelerationStructureInstanceKHR) * kept;
+			wait_for_buffers(command_buffer);
+			vkCmdCopyBuffer(command_buffer->commands, upload_buffer, top->instance_buffer, 1, &region);
+			command_buffer->buffers_written = true;
+		}
+	}
+	top_geometry(top, &geometry, &build);
+	build.dstAccelerationStructure = top->structure;
+	build.scratchData.deviceAddress = top->scratch_address;
+	range.primitiveCount = kept;
+	// (after the instances' copy, the bottom structures' buildings and
+	// whatever read this one as it was)
+	command_buffer->buffers_written = true;
+	wait_for_buffers(command_buffer);
+	vk->build_structures(command_buffer->commands, 1, &build, &ranges);
+	command_buffer->buffers_written = true;
+	return true;
+}
+
+void backend_ray_structure_release(SDL_GPUDevice *device, gpu_ray_structure_t *structure)
+{
+	doom(destroy_ray_structure, structure);
+}
+
+void backend_table_rays(SDL_GPUDevice *device, gpu_ray_structure_t *top)
+{
+	VkWriteDescriptorSetAccelerationStructureKHR structures = { .sType = VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET_ACCELERATION_STRUCTURE_KHR };
+	VkWriteDescriptorSet write = { .sType = VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET, &structures };
+
+	if (!device->rays || top == NULL || !top->top)
+	{
+		return;
+	}
+	// (what was sent and has not run yet reads the one before: let it run.
+	// Another structure is a rare thing: the same one is built again)
+	vkDeviceWaitIdle(device->device);
+	structures.accelerationStructureCount = 1;
+	structures.pAccelerationStructures = &top->structure;
+	write.dstSet = device->table_set;
+	write.dstBinding = 2;
+	write.descriptorCount = 1;
+	write.descriptorType = VK_DESCRIPTOR_TYPE_ACCELERATION_STRUCTURE_KHR;
+	vkUpdateDescriptorSets(device->device, 1, &write, 0, NULL);
 }
 
 // A part of a level of a layer scaled into another texture's
