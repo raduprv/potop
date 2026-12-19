@@ -11358,6 +11358,9 @@ static bool write_pobj(const char *path, const mesh_t *mesh, const references_t 
 		// (its levels' own meshes after its own)
 		if (mesh->lod_meshes)
 		{
+			// (not shuffled: the game would thin each level's foliage out
+			// again, from its first cards, as the old way's whole one)
+			material.flags &= ~OBJECT_MATERIAL_SHUFFLED;
 			material.flags |= OBJECT_MATERIAL_LODS | OBJECT_MATERIAL_LOD_MESHES;
 			for (int k = 0; k < 3; k++)
 			{
