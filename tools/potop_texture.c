@@ -6721,6 +6721,72 @@ static float unit_stretched(float u, float v, int across, int down, int octaves,
 	return clamp_unit(0.5f + 0.5f * stretched_noise(u, v, across, down, octaves, seed));
 }
 
+// A (silver) birch's bark: chalk white, a little warm or gray here and
+// there; across it dark lenticels, thin horizontal dashes a centimeter to
+// a hand long; in patches black rough fissured blotches, drawn out up it,
+// broken; here and there the white peeling off in thin strips across,
+// cream to pinkish under them, a shade along each strip's lifted edge
+static bark_point_t birch_bark_sample(float meters, uint32_t seed, float x, float y)
+{
+	float u = x / meters;
+	float v = y / meters;
+	bark_point_t point;
+	float patch = unit_fractal(u, v, (int)fmaxf(roundf(meters / 0.2f), 2.0f), 4, 0.55f, seed + 1u);
+	float mottle = unit_fractal(u, v, (int)fmaxf(roundf(meters / 0.04f), 4.0f), 3, 0.6f, seed + 2u);
+	float grain = unit_fractal(u, v, (int)fmaxf(roundf(meters / 0.002f), 32.0f), 2, 0.6f, seed + 3u);
+	// (faint bands across: the bark's grain runs round the trunk)
+	float bands = unit_stretched(u, v, (int)fmaxf(roundf(meters / 0.3f), 2.0f), (int)fmaxf(roundf(meters / 0.006f), 16.0f), 2, seed + 4u);
+	// Lenticels: thin dark dashes across, of many lengths
+	cells_t dash_cell = tiling_cells(u, v, (int)fmaxf(roundf(meters / 0.03f), 8.0f), 0.95f, seed + 5u);
+	float dash = 0.0f;
+	// Black blotches: rough, fissured, drawn out up it
+	float blotch_noise = unit_fractal(u, v, (int)fmaxf(roundf(meters / 0.12f), 4.0f), 4, 0.6f, seed + 6u);
+	float blotch = smooth_step(0.68f, 0.72f, blotch_noise + 0.15f * (patch - 0.5f) + 0.05f * (grain - 0.5f) + 0.04f * (mottle - 0.5f));
+	float fissure = unit_stretched(u, v, (int)fmaxf(roundf(meters / 0.006f), 16.0f), (int)fmaxf(roundf(meters / 0.05f), 4.0f), 2, seed + 7u);
+	// Peeling strips: bands across, some lifted (the white gone, cream
+	// under), a shade at their lower edge
+	float strip_noise = unit_stretched(u, v, (int)fmaxf(roundf(meters / 0.08f), 4.0f), (int)fmaxf(roundf(meters / 0.02f), 8.0f), 2, seed + 8u);
+	float strip_patch = smooth_step(0.55f, 0.75f, unit_fractal(u, v, (int)fmaxf(roundf(meters / 0.15f), 2.0f), 3, 0.5f, seed + 9u));
+	float peeled = smooth_step(0.62f, 0.66f, strip_noise) * strip_patch;
+	float lifted_edge = (smooth_step(0.58f, 0.62f, strip_noise) - peeled) * strip_patch;
+	const float white[3] = { 0.80f, 0.79f, 0.76f };
+	const float warm[3] = { 0.80f, 0.76f, 0.70f };
+	const float gray[3] = { 0.66f, 0.66f, 0.64f };
+	const float dark[3] = { 0.16f, 0.14f, 0.13f };
+	const float black[3] = { 0.09f, 0.08f, 0.08f };
+	const float under[3] = { 0.78f, 0.66f, 0.56f };
+
+	// (more in some patches than others)
+	if (hash_unit(dash_cell.cell_x, dash_cell.cell_y, seed + 10u) < 0.15f + 0.3f * mottle)
+	{
+		float half_length = 0.15f + 0.75f * powf(hash_unit(dash_cell.cell_x, dash_cell.cell_y, seed + 11u), 2.0f);
+		float thick = 0.02f + 0.05f * hash_unit(dash_cell.cell_x, dash_cell.cell_y, seed + 12u);
+		float along = fabsf(dash_cell.from_x) / half_length;
+		// (thicker in the middle, to a point at each end)
+		float local = thick * sqrtf(fmaxf(1.0f - along * along, 0.0f));
+
+		// (ragged, not ruled; some fainter)
+		dash = (1.0f - smooth_step(local * 0.5f, local * 1.1f, fabsf(dash_cell.from_y) + 0.02f * (grain - 0.5f))) * (along < 1.0f ? 1.0f : 0.0f)
+			* (0.5f + 0.5f * hash_unit(dash_cell.cell_x, dash_cell.cell_y, seed + 13u));
+	}
+	for (int k = 0; k < 3; k++)
+	{
+		float color = mix_float(white[k], warm[k], smooth_step(0.5f, 0.85f, patch) * 0.6f);
+
+		color = mix_float(color, gray[k], smooth_step(0.55f, 0.9f, mottle) * 0.5f);
+		color *= 0.96f + 0.05f * (bands - 0.5f) + 0.05f * (grain - 0.5f);
+		color = mix_float(color, under[k] * (0.95f + 0.1f * grain), peeled * 0.8f);
+		color = mix_float(color, dark[k], lifted_edge * 0.35f);
+		color = mix_float(color, dark[k] * (0.9f + 0.2f * grain), dash * 0.85f);
+		color = mix_float(color, mix_float(black[k], dark[k] * 1.4f, smooth_step(0.4f, 0.7f, fissure)), blotch);
+		point.color[k] = color;
+	}
+	point.height = 0.0006f * (1.0f - blotch) - 0.001f * blotch * (1.0f - smooth_step(0.3f, 0.7f, fissure)) + 0.00015f * dash + 0.0003f * lifted_edge
+		- 0.0002f * peeled + 0.0001f * grain;
+	point.roughness = clamp_unit(0.55f + 0.3f * blotch + 0.1f * peeled + 0.05f * grain);
+	return point;
+}
+
 // A hornbeam's bark, modelled as relief first: a smooth skin, warm taupe,
 // and under it sinews down the trunk, each on its own (they run side by
 // side, never crossing): a low narrow rise, silver gray along it, a faint
@@ -8501,6 +8567,7 @@ int main(int argument_count, char **arguments)
 			{ "bark_linden", 1.0f, { 0.54f, 0.51f, 0.44f } },
 			{ "bark_poplar", 1.0f, { 0.50f, 0.49f, 0.46f } },
 			{ "bark_hornbeam", 1.0f, { 0.50f, 0.50f, 0.48f } },
+			{ "bark_birch", 1.0f, { 0.74f, 0.73f, 0.70f } },
 			{ "bark_maple", 1.0f, { 0.58f, 0.55f, 0.50f } },
 			{ "bark_shrub", 0.3f, { 0.46f, 0.44f, 0.41f } },
 			{ "bark_date_palm", 1.0f, { 0.42f, 0.36f, 0.28f } },
@@ -8529,7 +8596,7 @@ int main(int argument_count, char **arguments)
 		}
 		if (!known)
 		{
-			fprintf(stderr, "potop_texture: no kind '%s' (sand, clay, red_earth, mud, grass, rock, canyon, granite, stone, dirt, relief, wet_sand, wet_dirt, needles, leaves, trampled, petals, snow, drystone, coursed, weatherboard, timber, planks, old_timber, batten, smithy, terracotta, slate, bark_cypress, bark_pine, bark_thuja, bark_dead, bark_oak, bark_chestnut, bark_linden, bark_poplar, bark_hornbeam, bark_maple, bark_shrub, bark_date_palm, bark_beech, deadwood, rotten_wood, cactus_ribbed, cactus_pad)\n", kind);
+			fprintf(stderr, "potop_texture: no kind '%s' (sand, clay, red_earth, mud, grass, rock, canyon, granite, stone, dirt, relief, wet_sand, wet_dirt, needles, leaves, trampled, petals, snow, drystone, coursed, weatherboard, timber, planks, old_timber, batten, smithy, terracotta, slate, bark_cypress, bark_pine, bark_thuja, bark_dead, bark_oak, bark_chestnut, bark_linden, bark_poplar, bark_hornbeam, bark_birch, bark_maple, bark_shrub, bark_date_palm, bark_beech, deadwood, rotten_wood, cactus_ribbed, cactus_pad)\n", kind);
 			return 1;
 		}
 	}
@@ -8690,6 +8757,10 @@ int main(int argument_count, char **arguments)
 	else if (strcmp(kind, "bark_linden") == 0)
 	{
 		ok = make_bark_sampled(&settings, &field, linden_bark_sample, 0.004f, 0.3f);
+	}
+	else if (strcmp(kind, "bark_birch") == 0)
+	{
+		ok = make_bark_sampled(&settings, &field, birch_bark_sample, 0.002f, 0.2f);
 	}
 	else if (strcmp(kind, "bark_hornbeam") == 0)
 	{

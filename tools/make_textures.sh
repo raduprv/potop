@@ -80,6 +80,8 @@ make_texture --seed 3 --meters 1 bark_linden bark_linden
 make_texture --seed 4 --meters 1.5 bark_poplar bark_poplar
 # A hornbeam's: smooth silver gray, fluted, a faint net of streaks
 make_texture --seed 5 --meters 1 bark_hornbeam bark_hornbeam
+# A (silver) birch's: chalk white, dark dashes across, black blotches, peeling strips
+make_texture --seed 6 --meters 1 bark_birch bark_birch
 # A sycamore maple's: smooth pale gray, flaking in plates to buff under them
 make_texture --seed 1 --meters 1 bark_maple bark_maple
 # A desert shrub's (creosote, sagebrush): thin gray stems, fine fibres and shallow dark fissures up them

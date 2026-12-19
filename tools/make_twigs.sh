@@ -44,6 +44,10 @@ done
 for seed in 1 2 3; do
 	tools/potop_twig --width 256 --seed $seed linden plant_plans/twigs/linden_$seed.png
 done
+# A birch's twigs (small toothed triangle leaves on thin dark shoots)
+for seed in 1 2 3; do
+	tools/potop_twig --width 256 --seed $seed birch plant_plans/twigs/birch_$seed.png
+done
 # A maple's twigs (five lobed leaves in pairs)
 for seed in 1 2 3; do
 	tools/potop_twig --width 256 --seed $seed maple plant_plans/twigs/maple_$seed.png
