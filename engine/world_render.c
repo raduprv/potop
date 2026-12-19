@@ -365,7 +365,7 @@ static void follow_far_shadow_square(world_t *world, const camera_t *camera)
 // near shadow map's moving layer drawn again for it; its shadow moves
 // when the layer is next drawn for something else, the still layer's
 // refresh at the latest)
-#define NEAR_MOVING_SHADOW_METERS 50.0f
+#define NEAR_MOVING_SHADOW_METERS 200.0f
 #define WATER_UNSHOWN_SECONDS 0.5
 // (Radu's: far water of fewer pixels than this has the sky alone in it)
 #define WATER_PLENTY_PIXELS 10000u
