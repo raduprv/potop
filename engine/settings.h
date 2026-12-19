@@ -646,6 +646,9 @@ typedef struct
 	// discard: the depth tested before the shader), so each pixel's leaves
 	// lit once, not once a leaf over it (without multisampling alone)
 	bool leaves_prepass;
+	// leaves_before_bark: without the prepass, the leaves drawn before the
+	// plants' bark (the bark they hide left out before it is shaded)
+	bool leaves_before_bark;
 	// lod_full_detail_meters: whatever its size, nothing leaves its full
 	// detail nearer than this, and its later levels follow as far apart as
 	// a taller thing's (0: by its size on screen alone)

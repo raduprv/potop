@@ -350,6 +350,7 @@ static const setting_field_t setting_fields[] =
 	FIELD("objects", "lod_distance_scale", SETTING_FLOAT, objects.lod_distance_scale),
 	FIELD("objects", "lod_foliage_kept", SETTING_FLOAT, objects.lod_foliage_kept),
 	FIELD("objects", "leaves_prepass", SETTING_BOOL, objects.leaves_prepass),
+	FIELD("objects", "leaves_before_bark", SETTING_BOOL, objects.leaves_before_bark),
 	FIELD("objects", "impostor_least_meters", SETTING_FLOAT, objects.impostor_least_meters),
 	FIELD("objects", "lod_full_detail_meters", SETTING_FLOAT, objects.lod_full_detail_meters),
 	FIELD("objects", "prop_lod_pixels", SETTING_FLOAT, objects.prop_lod_pixels),
