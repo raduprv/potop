@@ -261,11 +261,10 @@ static void put_objects(potop_t *potop, const potop_options_t *options)
 
 // One type alone (--single): count of it scattered over the whole flat
 // ground, the same each time (a fixed seed), each turned and sized as it
-// falls within its type's sizes, none nearer another than both their
-// reaches (as big as they are); none within a few meters of the middle,
-// where the player stands. A count too big for the ground: as many as fit
+// falls within its type's sizes; as many as asked, wherever they fall
+// (crowns may meet); none within a few meters of the middle, where the
+// player stands
 #define SINGLE_MAP_CELLS 1024
-#define SINGLE_TRIES_PER_OBJECT 30
 #define SINGLE_CLEAR_MIDDLE_METERS 3.0f
 
 static uint32_t single_random_state = 0x9e3779b9u;
@@ -286,102 +285,32 @@ static void place_single(potop_t *potop, const char *type_name, int count)
 	int type = object_types_find(types, type_name);
 	float map_meters = (float)potop->world.terrain.size * potop->world.terrain.cell_size_meters;
 	float middle = map_meters * 0.5f;
-	float reach;
-	float cell_meters;
-	int grid_size;
-	int *grid;
-	float *placed_x;
-	float *placed_z;
-	float *placed_reach;
 	int placed = 0;
-	int tries = 0;
 
 	if (type < 0 || types->types[type].model < 0)
 	{
 		SDL_LogError(SDL_LOG_CATEGORY_APPLICATION, "--single: no type '%s' with a model in objects.ini", type_name);
 		return;
 	}
-	count = SDL_max(count, 1);
-	// (the model's reach at its biggest: no two nearer than their two)
-	reach = SDL_max(objects->models[types->types[type].model].horizontal_radius * types->types[type].scale_maximum, 0.05f);
-	// (a grid of cells a reach and a half across, each holding the one
-	// placed there, if any: the neighbors to check, near ones only)
-	cell_meters = reach * 2.0f;
-	grid_size = SDL_max((int)SDL_ceilf(map_meters / cell_meters), 1);
-	grid = SDL_malloc(sizeof(int) * (size_t)grid_size * (size_t)grid_size);
-	placed_x = SDL_malloc(sizeof(float) * (size_t)count);
-	placed_z = SDL_malloc(sizeof(float) * (size_t)count);
-	placed_reach = SDL_malloc(sizeof(float) * (size_t)count);
-	if (grid == NULL || placed_x == NULL || placed_z == NULL || placed_reach == NULL)
-	{
-		SDL_free(grid);
-		SDL_free(placed_x);
-		SDL_free(placed_z);
-		SDL_free(placed_reach);
-		return;
-	}
-	for (int i = 0; i < grid_size * grid_size; i++)
-	{
-		grid[i] = -1;
-	}
 	single_random_state = 0x9e3779b9u;
-	while (placed < count && tries < count * SINGLE_TRIES_PER_OBJECT)
+	while (placed < count)
 	{
 		float scale = types->types[type].scale_minimum + (types->types[type].scale_maximum - types->types[type].scale_minimum) * single_random();
-		float own_reach = reach * scale / SDL_max(types->types[type].scale_maximum, 1e-3f);
-		float x = own_reach + (map_meters - 2.0f * own_reach) * single_random();
-		float z = own_reach + (map_meters - 2.0f * own_reach) * single_random();
+		float x = map_meters * single_random();
+		float z = map_meters * single_random();
 		float yaw = single_random() * 2.0f * SDL_PI_F;
-		int cell_x = SDL_clamp((int)(x / cell_meters), 0, grid_size - 1);
-		int cell_z = SDL_clamp((int)(z / cell_meters), 0, grid_size - 1);
-		bool clear = true;
 
-		tries++;
-		if (SDL_fabsf(x - middle) < own_reach + SINGLE_CLEAR_MIDDLE_METERS && SDL_fabsf(z - middle) < own_reach + SINGLE_CLEAR_MIDDLE_METERS)
+		if (SDL_fabsf(x - middle) < SINGLE_CLEAR_MIDDLE_METERS && SDL_fabsf(z - middle) < SINGLE_CLEAR_MIDDLE_METERS)
 		{
 			continue;
 		}
-		// (each cell holds one at most, its reach under a cell: the ring of
-		// cells round it holds all that could touch it)
-		for (int j = cell_z - 1; j <= cell_z + 1 && clear; j++)
+		if (!objects_add(objects, &potop->world.terrain, type, x, z, yaw, scale, 0))
 		{
-			for (int i = cell_x - 1; i <= cell_x + 1 && clear; i++)
-			{
-				int other;
-
-				if (i < 0 || j < 0 || i >= grid_size || j >= grid_size)
-				{
-					continue;
-				}
-				other = grid[j * grid_size + i];
-				if (other >= 0)
-				{
-					float dx = placed_x[other] - x;
-					float dz = placed_z[other] - z;
-					float apart = placed_reach[other] + own_reach;
-
-					clear = dx * dx + dz * dz >= apart * apart;
-				}
-			}
+			break;
 		}
-		if (!clear || grid[cell_z * grid_size + cell_x] >= 0)
-		{
-			continue;
-		}
-		if (objects_add(objects, &potop->world.terrain, type, x, z, yaw, scale, 0))
-		{
-			grid[cell_z * grid_size + cell_x] = placed;
-			placed_x[placed] = x;
-			placed_z[placed] = z;
-			placed_reach[placed] = own_reach;
-			placed++;
-		}
+		placed++;
 	}
-	SDL_Log("Single: %d of '%s' on %.0f m a side (%d asked; reach %.1f m)", placed, type_name, map_meters, count, reach);
-	SDL_free(grid);
-	SDL_free(placed_x);
-	SDL_free(placed_z);
-	SDL_free(placed_reach);
+	SDL_Log("Single: %d of '%s' on %.0f m a side (%d asked)", placed, type_name, map_meters, count);
 }
 
 static float place_house_gallery(potop_t *potop, const char *category_name)

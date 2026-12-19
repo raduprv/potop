@@ -67,8 +67,8 @@ typedef struct
 	const char *houses;            // not NULL: instead of a map, small flat ground with every object type of
 	                               //   this category on it in rows ("": buildings, else fable)
 	const char *single;            // not NULL: instead of a map, flat ground 1024 cells a side (the settings'
-	                               //   cell size) with single_count of this one type on it, scattered, none
-	                               //   in another, the player in the middle (to measure one model alone)
+	                               //   cell size) with single_count of this one type on it, scattered
+	                               //   (as many as asked), the player in the middle (to measure one model alone)
 	int single_count;
 	// Settings set over the files' ("render.day_length_minutes=24"), in turn
 	const char *settings_set[POTOP_OPTIONS_SETTINGS_MAX];

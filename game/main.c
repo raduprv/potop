@@ -12,7 +12,7 @@
 // category "buildings", or "fable", or the one named) in rows
 // --single TYPE COUNT: no map, flat ground 1024 cells a side (the
 // settings' cell size) with COUNT of the one object type on it, scattered
-// (the same each time: a fixed seed), none in another, the player in the
+// (the same each time: a fixed seed), as many as asked, the player in the
 // middle: one model alone, to measure and tune it
 // --put: with --houses, objects of the type put down at the points too (a
 // test's trunks and stones)
