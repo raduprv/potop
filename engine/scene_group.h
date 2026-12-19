@@ -50,6 +50,8 @@ typedef enum
 	SCENE_VERTEX_TEXTURE_SKY_LAYERS,
 	SCENE_VERTEX_TEXTURE_SKY_BOUNCE,
 	SCENE_VERTEX_TEXTURE_FAR_SHADOW,       // compared
+	SCENE_VERTEX_TEXTURE_CLOUD_SHADOW,     // the volumetric clouds' shadows (the variation where there are none): the plants' (plant_vertex.glsl)
+	SCENE_VERTEX_TEXTURE_VARIATION,        // the flat clouds' field (clouds.glsl without the volumetric ones)
 	SCENE_VERTEX_TEXTURE_COUNT
 } scene_vertex_texture_t;
 
@@ -68,7 +70,8 @@ void scene_group_release(void);
 // A renderer's map, a part at a time (start from gpu_group_map_clear):
 // the two shadow maps from first (shadows.glsl), one texture at a slot,
 // the ground's five from first (ground.glsl's GROUND_BINDING), the vertex
-// stage's four from first (SKY_VERTEX_BINDING), the lights' two buffers
+// stage's six from first (SKY_VERTEX_BINDING: the impostors' shaders read
+// the first four), the lights' two buffers
 // (always the stage's first two buffers: LIGHT_BINDING is the shader's
 // count of textures)
 void scene_group_map_shadows(gpu_group_map_t *map, int first);

@@ -547,7 +547,7 @@ static gpu_pipeline_t *create_prop_pipeline(bool shell)
 // if they cannot be made (the plants are not drawn then)
 static bool create_plant_pipelines(objects_t *objects)
 {
-	gpu_shader_t *vertex = load_material_shader("plant.vert", 4, 0, 2);
+	gpu_shader_t *vertex = load_material_shader("plant.vert", 6, 0, 2);
 	gpu_shader_t *fragment = load_material_shader("plant.frag", OBJECT_FRAGMENT_SAMPLERS, LIGHTS_STORAGE_BUFFERS, 2);
 	gpu_shader_t *bark_fragment = load_material_shader("plant_bark.frag", OBJECT_FRAGMENT_SAMPLERS, LIGHTS_STORAGE_BUFFERS, 2);
 	gpu_shader_t *shadow_vertex = load_material_shader("plant_shadow.vert", 0, 0, 2);
@@ -8359,6 +8359,10 @@ void objects_draw(objects_t *objects, gpu_render_pass_t *pass, const render_sett
 	gpu_group_set_texture(scene, GPU_STAGE_FRAGMENT, SCENE_TEXTURE_VARIATION, variation_texture, gpu.linear_repeat);
 	gpu_group_set_texture(scene, GPU_STAGE_FRAGMENT, SCENE_TEXTURE_CLOUD_SHADOW, cloud_shadows != NULL ? cloud_shadows : variation_texture,
 		gpu.linear_repeat);
+	// (the plants' vertices: the clouds' shadow there, plant_vertex.glsl)
+	gpu_group_set_texture(scene, GPU_STAGE_VERTEX, SCENE_VERTEX_TEXTURE_CLOUD_SHADOW, cloud_shadows != NULL ? cloud_shadows : variation_texture,
+		gpu.linear_repeat);
+	gpu_group_set_texture(scene, GPU_STAGE_VERTEX, SCENE_VERTEX_TEXTURE_VARIATION, variation_texture, gpu.linear_repeat);
 	scene_ground_fill_scene_group(scene);
 	lights_fill_scene_group(scene);
 	if (!gpu_group_bind_mapped(pass, scene, &scene_map))

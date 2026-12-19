@@ -1,13 +1,27 @@
 // plant.vert's body (and wreck_plant.vert's, with WRECK_SKIN): see below
 
-// (the sky's four textures first: the draws' order buffer after them)
+// (the sky's four textures first, and the clouds' two (not a breakable
+// tree's): the draws' order buffer after them)
+#ifdef WRECK_SKIN
 #define DRAW_ORDER_BINDING 4
+#else
+#define DRAW_ORDER_BINDING 6
+#endif
 #include "common.glsl"
 #include "scene.glsl"
 #include "plant.glsl"
 #include "plant_parts.glsl"
 #define SKY_VERTEX_BINDING 0
 #include "sky_vertex.glsl"
+#ifndef WRECK_SKIN
+// The clouds' shadow, a vertex's (it changes over tens of meters: not a
+// pixel's), and the far map's on a leaf (plant_body.glsl's sun_reach)
+layout(set = TEXTURE_SET, binding = SKY_VERTEX_BINDING + 4) uniform sampler2D cloud_shadow_texture;
+layout(set = TEXTURE_SET, binding = SKY_VERTEX_BINDING + 5) uniform sampler2D variation_texture;
+#define CLOUD_SHADOW_TEXTURE
+#define CLOUDS_EXPLICIT_LOD
+#include "clouds.glsl"
+#endif
 
 // A plant's vertex shader (tools/potop_plant's trees, bushes and small
 // plants; object_format.h, OBJECT_FILE_PLANT): object.vert's, with what
@@ -101,7 +115,11 @@ layout(location = 12) out float crown_sun;
 // vertices of opposite signs (a piece of foliage twisted round) it passes
 // through nothing: a dark band over the leaf with a thin light line in it
 layout(location = 13) out float crown_depth;
-layout(location = 10) out vec4 sky_light;              // the light the land round sends back (rgb), the sky seen (a): sky_vertex.glsl
+layout(location = 10) out vec4 sky_light;
+// The sun past the clouds (x) and, on a leaf, past the far shadow map (y,
+// by one comparison: 1 on the wood), a vertex's; x below 0: none worked out
+// here (a breakable tree's: plant_body.glsl looks them up a pixel)
+layout(location = 7) out vec2 sun_reach;              // the light the land round sends back (rgb), the sky seen (a): sky_vertex.glsl
 
 // How much foliage the sun's light goes through: a crown's radius of it
 // takes e to the minus leaf_light.w of the sun (scene.glsl; the settings'
@@ -259,6 +277,7 @@ void main()
 		texture_uv = vec2(0.0);
 		shadow_position = vec4(0.0);
 		near_shadow_position = vec4(0.0);
+		sun_reach = vec2(1.0);
 		fade = 1.0;
 		return;
 	}
@@ -308,6 +327,26 @@ void main()
 
 	shadow_position = light_view_projection * vec4(looked_up, 1.0);
 	near_shadow_position = near_light_view_projection * vec4(world_position + turned_normal * 0.05, 1.0);
+#ifdef WRECK_SKIN
+	sun_reach = vec2(-1.0);
+#else
+	{
+		float past_clouds = plant_part_off(PLANT_PART_CLOUDS) ? 1.0 : cloud_light(world_position, sun_direction);
+		float past_far_map = 1.0;
+
+		if (cut_out.x > 0.5 && !plant_part_off(PLANT_PART_SHADOWS) && shadow_strength > 0.0 && shadow_texel_size > 0.0)
+		{
+			vec3 far_position = shadow_position.xyz / shadow_position.w * 0.5 + 0.5;
+
+			far_position.y = 1.0 - far_position.y;
+			if (far_position.x >= 0.0 && far_position.x <= 1.0 && far_position.y >= 0.0 && far_position.y <= 1.0 && far_position.z <= 1.0)
+			{
+				past_far_map = mix(1.0, textureLod(shadow_texture, far_position, 0.0), shadow_strength);
+			}
+		}
+		sun_reach = vec2(past_clouds, past_far_map);
+	}
+#endif
 	haze = plant_part_off(PLANT_PART_HAZE) ? 0.0 : clamp(haze_amount(world_position), 0.0, 1.0);
 	gl_Position = world_to_clip(world_position);
 }
