@@ -1006,8 +1006,12 @@ static void render_frame(world_t *world, camera_t *camera, const world_render_op
 					world->near_shadow.needs_render = true;
 					world->last_near_shadow_render_seconds = 0.0;
 				}
-				// (the map in use is as it was: its moving layer too)
+				// (the map in use is as it was: its moving layer too, not
+				// drawn again for the still one's beginning; it was, whole,
+				// in every frame a spread still layer began)
 				still_again = false;
+				moving_again = still_taken || world->objects.moving_shadows || world->objects.marked_shadows || world->actors.shadow_dirty
+					|| actors_moved || wrecks_moved;
 			}
 			else
 			{
