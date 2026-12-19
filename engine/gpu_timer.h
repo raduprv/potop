@@ -53,6 +53,8 @@ typedef enum
 	GPU_PASS_PLANT_BARK,           // the plants' opaque parts drawn: trunks, branches (inside the objects' marks: taken out of the objects')
 	GPU_PASS_PLANT_LEAVES,         // ...their cut-out parts: the leaves' cards (the same)
 	GPU_PASS_IMPOSTORS,            // the far objects' pictures drawn (the same)
+	GPU_PASS_RESOLVE,              // the scene's pass ended before the water: with multisampling its samples resolved and the depth copied (inside the water's marks: taken out of the water's)
+	GPU_PASS_PUDDLES,              // the scene copied for the reflections and the puddles drawn over it (the same)
 	GPU_PASS_HUD,                  // the interface drawn over the picture
 	GPU_PASS_FRAME,                // the whole frame, from its first command of the world's picture to the last before it is shown (not a part: what the others are parts of)
 	GPU_PASS_COUNT

@@ -1626,6 +1626,14 @@ void console_run_command(console_t *console, potop_t *potop, const char *line, c
 			}
 			SDL_Log("  the water's pixels in the picture, the card's last answer: %u (%s)", potop->world.water_pixels,
 				potop->world.water_plenty ? "enough for the mirror" : "too few: the sky alone in it, where it is far");
+			// (why the scene was copied and the puddles drawn, the last frame)
+			{
+				static const char *const puddles_why[] = { "none", "the rain", "wet ground in view", "water in view" };
+				int why = SDL_clamp(potop->world.puddles_why, 0, 3);
+
+				SDL_Log("  the scene copied for the water and the puddles, the last frame: %s (%s)", potop->world.scene_copied ? "yes" : "no",
+					puddles_why[why]);
+			}
 			// (why the near shadow map's moving layer was drawn: world.h)
 			SDL_Log("  near: moving was drawn in %d frames: %d for the still layer, %d whole for too much moving, %d for what moved (bodies, doors, spinning parts), "
 				"%d for actors, %d for breakable buildings' pieces", potop->world.moving_shadow_frames, potop->world.moving_shadow_why[0],

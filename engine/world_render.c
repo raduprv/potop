@@ -1732,7 +1732,9 @@ static void render_frame(world_t *world, camera_t *camera, const world_render_op
 			const clouds_t *mirrored_clouds = world->lit_render.volumetric_clouds && !world->clouds.failed ? &world->clouds : NULL;
 			bool drawn = false;
 
+			gpu_timer_begin(&world->gpu_timer, GPU_PASS_RESOLVE);
 			render_target_pause(&world->scene_target, pass);
+			gpu_timer_end(&world->gpu_timer, GPU_PASS_RESOLVE);
 			// (the ambient occlusion and the contact shadows (one pass) over
 			// what is drawn so far: before the water, which takes the scene's
 			// color as it is for its reflections)
@@ -1755,6 +1757,7 @@ static void render_frame(world_t *world, camera_t *camera, const world_render_op
 			trace_mark("sky drawn, depth pyramid");
 			if (capture)
 			{
+				gpu_timer_begin(&world->gpu_timer, GPU_PASS_PUDDLES);
 				water_renderer_capture(&world->water_renderer, world->scene_target.color_texture, world->scene_target.depth_texture,
 					world->scene_target.width, world->scene_target.height);
 				world->scene_copied = world->water_renderer.captured;
@@ -1764,6 +1767,7 @@ static void render_frame(world_t *world, camera_t *camera, const world_render_op
 						world->water_renderer.scene_color, world->water_renderer.scene_depth, &scene, camera, &world->renderer,
 						water_gpu_depth_texture(&world->water), world->water_renderer.mirror_texture, world->water_renderer.mirror_level);
 				}
+				gpu_timer_end(&world->gpu_timer, GPU_PASS_PUDDLES);
 				// The reflections at half size: the water in passes of its own
 				if (world->lit_render.water_reflections_half_size && !no_water)
 				{
