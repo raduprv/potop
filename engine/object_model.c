@@ -2059,6 +2059,17 @@ static bool load_pobj(object_model_t *model, const char *relative_path, object_t
 			}
 		}
 	}
+	if (header->version >= 13u && (header->flags & OBJECT_FILE_LOD_METERS) != 0)
+	{
+		const object_file_lod_meters_t *lod_meters;
+
+		TAKE(lod_meters, sizeof(object_file_lod_meters_t));
+		for (int k = 0; k < 3; k++)
+		{
+			model->lod_meters[k] = SDL_max(lod_meters->level_meters[k], 0.0f);
+		}
+		model->impostor_meters = SDL_max(lod_meters->impostor_meters, 0.0f);
+	}
 	vertices = SDL_malloc(sizeof(object_vertex_t) * header->vertex_count);
 	indices = SDL_malloc(sizeof(uint32_t) * header->index_count);
 	tangents = SDL_malloc(sizeof(float) * 4 * header->vertex_count);

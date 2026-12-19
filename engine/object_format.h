@@ -45,10 +45,10 @@
 #include <stdint.h>
 
 #define OBJECT_FILE_MAGIC "POBJ"
-// 12: places on it for the creatures and people (OBJECT_FILE_SPOTS, object_file_spot_t); 11: a footprint's cover (object_file_footprint_t.cover); 10: where it covers the ground (OBJECT_FILE_FOOTPRINT, object_file_footprint_t); 9: particle effects on it (OBJECT_FILE_EFFECTS, object_file_effect_t); 8: emissive groups (OBJECT_FILE_EMISSIVE_GROUPS, object_file_emissive_group_t); 7: a building's weathering baked in (OBJECT_FILE_WEATHERING, object_file_weathering_vertex_t); 6: a plant's snow baked in
+// 13: its levels of detail's distances (OBJECT_FILE_LOD_METERS, object_file_lod_meters_t); 12: places on it for the creatures and people (OBJECT_FILE_SPOTS, object_file_spot_t); 11: a footprint's cover (object_file_footprint_t.cover); 10: where it covers the ground (OBJECT_FILE_FOOTPRINT, object_file_footprint_t); 9: particle effects on it (OBJECT_FILE_EFFECTS, object_file_effect_t); 8: emissive groups (OBJECT_FILE_EMISSIVE_GROUPS, object_file_emissive_group_t); 7: a building's weathering baked in (OBJECT_FILE_WEATHERING, object_file_weathering_vertex_t); 6: a plant's snow baked in
 // (OBJECT_FILE_SNOW, object_file_snow_vertex_t); 5: a plant's months (object_file_plant_material_t, object_file_month_cell_t); 3 and 4:
 // plants before those (read as plain objects now); 2: textures may be references (OBJECT_TEXTURE_REFERENCE); 1 to 6 are read too
-#define OBJECT_FILE_VERSION 12u
+#define OBJECT_FILE_VERSION 13u
 #define OBJECT_FILE_PLANT_MATERIAL_V4_BYTES 72u          // a version 4 plant material (18 floats), skipped
 #define OBJECT_FILE_PLANT_MATERIAL_V3_BYTES 56u          // a version 3 plant material (14 floats), skipped
 #define OBJECT_FILE_OLDEST_VERSION 1u
@@ -113,6 +113,13 @@
 #define OBJECT_FILE_SPOTS 128u
 #define OBJECT_FILE_MAX_SPOTS 32
 #define OBJECT_FILE_SPOT_LINKS 4
+// Its levels of detail and its picture by distance (version 13; a plant
+// whose recipe says so, tools/potop_plant): the meters from which each of
+// its levels of detail is drawn, and from which its impostor
+// (object_file_lod_meters_t, after the spots), exactly, whatever the
+// game's own settings for the distance. A level's 0: by the game's
+// settings, as without it; the impostor's 0 too
+#define OBJECT_FILE_LOD_METERS 256u
 
 // material flags
 #define OBJECT_MATERIAL_ALPHA_TESTED 1u   // cut out: base color alpha below alpha_cutoff is not there
@@ -390,6 +397,13 @@ typedef struct
 	int32_t links[OBJECT_FILE_SPOT_LINKS]; // the spots it leads to straight (indices; -1: none), both ways
 	uint32_t flags;                       // none yet: 0
 } object_file_spot_t;
+
+// OBJECT_FILE_LOD_METERS
+typedef struct
+{
+	float level_meters[3];                // level of detail 1, 2, 3 from this far on (meters; 0: by the game's settings)
+	float impostor_meters;                // its impostor from this far on (meters; 0: by the game's settings)
+} object_file_lod_meters_t;
 
 // A particle effect on the object (OBJECT_FILE_EFFECTS)
 typedef struct

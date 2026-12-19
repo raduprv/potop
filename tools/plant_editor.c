@@ -22,7 +22,7 @@
 // For the tests: --screenshot FILE [--frames N] draws N frames (30), writes
 // what was on screen and leaves; --save saves (as the button) first;
 // --month M (1 .. 12.99) the month it is seen in, --detail N its level of
-// detail.
+// detail (the old way), --lod N its own level of detail shown (0: whole).
 
 // (realpath: POSIX)
 #define _DEFAULT_SOURCE
@@ -103,6 +103,11 @@ typedef struct
 	float wind;
 	float ambient;
 	int detail;                     // the level of detail shown (plant_view_t)
+	// Its levels of detail of their own (a recipe's lod1 ..): which is shown
+	// (0 the whole plant), or by the eye's distance; which is in the preview
+	int lod_shown;
+	bool lod_by_distance;
+	int lod_uploaded;
 	float month;                    // the month shown (render.month, season.h; the snow's months: settings)
 	float foliage_kept;
 	bool turning;
@@ -528,6 +533,7 @@ static void grow_if_changed(editor_t *editor)
 	plant_mesh_free(&editor->mesh);
 	editor->mesh_ok = plant_grow(&editor->recipe, editor->atlas, &editor->mesh);
 	plant_preview_set_mesh(&editor->preview, editor->mesh_ok ? &editor->mesh : NULL);
+	editor->lod_uploaded = 0;
 	if (editor->mesh_ok)
 	{
 		if (editor->message_is_error)
@@ -1131,6 +1137,173 @@ static void pictures_section(editor_t *editor, struct nk_context *context, const
 		ask_file(editor, pick, list, 0, false, true);
 	}
 	nk_layout_row_end(context);
+}
+
+// The level of detail of its own to show: the one picked, or by the eye's
+// distance as the game has them (each from its distance on); 0 the whole
+// plant (none of their own: always)
+static int lod_wanted(const editor_t *editor)
+{
+	int level = 0;
+
+	if (!editor->mesh_ok || editor->mesh.lod_mesh_count == 0)
+	{
+		return 0;
+	}
+	if (!editor->lod_by_distance)
+	{
+		return SDL_clamp(editor->lod_shown, 0, editor->mesh.lod_mesh_count);
+	}
+	for (int k = 0; k < editor->mesh.lod_mesh_count; k++)
+	{
+		level += editor->distance >= editor->mesh.lod_meshes[k].distance_meters ? 1 : 0;
+	}
+	return level;
+}
+
+// The preview's mesh: the level of detail wanted (lod_wanted), sent up
+// when it changes
+static void show_lod(editor_t *editor)
+{
+	int level = lod_wanted(editor);
+	plant_mesh_t shown;
+
+	if (!editor->mesh_ok || level == editor->lod_uploaded)
+	{
+		return;
+	}
+	shown = editor->mesh;
+	if (level > 0)
+	{
+		shown.vertices = editor->mesh.lod_meshes[level - 1].vertices;
+		shown.plant_vertices = editor->mesh.lod_meshes[level - 1].plant_vertices;
+		shown.vertex_count = editor->mesh.lod_meshes[level - 1].vertex_count;
+		shown.snow_vertices = NULL;
+		for (int m = 0; m < PLANT_MATERIAL_COUNT; m++)
+		{
+			shown.indices[m] = editor->mesh.lod_meshes[level - 1].indices[m];
+			shown.index_count[m] = editor->mesh.lod_meshes[level - 1].index_count[m];
+			shown.lods[m] = false;
+		}
+	}
+	plant_preview_set_mesh(&editor->preview, &shown);
+	editor->lod_uploaded = level;
+}
+
+// A level's triangles: the wood's, and the foliage's cards (0: the whole plant)
+static void lod_counts(const editor_t *editor, int level, size_t *wood_out, size_t *cards_out)
+{
+	const size_t *counts = level > 0 ? editor->mesh.lod_meshes[level - 1].index_count : editor->mesh.index_count;
+
+	*wood_out = (counts[PLANT_MATERIAL_TRUNK] + counts[PLANT_MATERIAL_BARK]) / 3;
+	*cards_out = counts[PLANT_MATERIAL_FOLIAGE] / 6;
+}
+
+// The levels of detail of their own (trees): how many, each one's settings,
+// which is shown, what each draws; the impostor's distance
+static void lod_section(editor_t *editor, struct nk_context *context)
+{
+	plant_recipe_t *recipe = &editor->recipe;
+	int count = recipe->lod_count;
+	int shown = lod_wanted(editor);
+	char text[160];
+
+	nk_layout_row_dynamic(context, ROW, 1);
+	label(context, "  Its own levels, each from its distance (meters, exactly)");
+	nk_property_int(context, "Levels of its own (0: the old way)", 0, &count, PLANT_LOD_LEVELS, 1, 0.2f);
+	// (a new one: as the one before it, a little farther)
+	for (int k = recipe->lod_count; k < count; k++)
+	{
+		if (k > 0)
+		{
+			recipe->lods[k] = recipe->lods[k - 1];
+			recipe->lods[k].distance_meters = recipe->lods[k - 1].distance_meters + 30.0f;
+		}
+		else
+		{
+			plant_lod_defaults(&recipe->lods[0]);
+			recipe->lods[0].distance_meters = 30.0f;
+		}
+	}
+	recipe->lod_count = count;
+	nk_property_float(context, "Picture (impostor) from (m; 0: game's)", 0.0f, &recipe->impostor_meters, 2000.0f, 5.0f, 1.0f);
+	if (count == 0)
+	{
+		return;
+	}
+	// Which is shown
+	{
+		nk_bool by_distance = editor->lod_by_distance ? nk_true : nk_false;
+
+		nk_checkbox_label(context, "By the camera's distance", &by_distance);
+		editor->lod_by_distance = by_distance != 0;
+	}
+	nk_layout_row_dynamic(context, ROW, count + 1);
+	for (int k = 0; k <= count; k++)
+	{
+		char name[16];
+
+		SDL_snprintf(name, sizeof(name), k == 0 ? "Whole" : "LOD %d", k);
+		// (the one clicked: not the one shown already)
+		if (nk_option_label(context, name, shown == k) && k != shown && !editor->lod_by_distance)
+		{
+			editor->lod_shown = k;
+		}
+	}
+	nk_layout_row_dynamic(context, ROW, 1);
+	if (editor->lod_by_distance)
+	{
+		SDL_snprintf(text, sizeof(text), "  camera %.0f m: %s%s", (double)editor->distance, shown == 0 ? "the whole plant" : "level",
+			shown == 0 ? "" : (shown == 1 ? " 1" : (shown == 2 ? " 2" : " 3")));
+		label(context, text);
+		if (recipe->impostor_meters > 0.0f && editor->distance >= recipe->impostor_meters)
+		{
+			label(context, "  (the game draws its picture from here: not shown here)");
+		}
+	}
+	// What each draws
+	if (editor->mesh_ok)
+	{
+		for (int k = 0; k <= editor->mesh.lod_mesh_count; k++)
+		{
+			size_t wood;
+			size_t cards;
+
+			lod_counts(editor, k, &wood, &cards);
+			if (k == 0)
+			{
+				SDL_snprintf(text, sizeof(text), "  whole: %zu wood triangles, %zu cards", wood, cards);
+			}
+			else
+			{
+				SDL_snprintf(text, sizeof(text), "  LOD %d: %zu wood triangles, %zu cards", k, wood, cards);
+			}
+			label(context, text);
+		}
+	}
+	// The one picked: its settings (by distance: the one shown)
+	{
+		int level = shown > 0 ? shown : (editor->lod_shown > 0 ? editor->lod_shown : 1);
+		plant_lod_t *lod = &recipe->lods[SDL_clamp(level, 1, count) - 1];
+		float least = level > 1 ? recipe->lods[level - 2].distance_meters : 0.0f;
+
+		SDL_snprintf(text, sizeof(text), "  LOD %d's settings:", SDL_clamp(level, 1, count));
+		label(context, text);
+		nk_property_float(context, "From distance (m)", least, &lod->distance_meters, 2000.0f, 1.0f, 0.5f);
+		nk_property_int(context, "Branch levels kept (0: trunk)", 0, &lod->branch_levels, 9, 1, 0.2f);
+		nk_property_float(context, "Thinnest branch kept (radius, m)", 0.0f, &lod->thinnest_meters, 0.5f, 0.002f, 0.001f);
+		nk_property_int(context, "Sides at most (0: as grown)", 0, &lod->sides, 16, 1, 0.2f);
+		nk_property_float(context, "Rings along (share)", 0.05f, &lod->segments, 1.0f, 0.05f, 0.01f);
+		nk_property_float(context, "Foliage kept (share)", 0.0f, &lod->foliage, 1.0f, 0.05f, 0.01f);
+		nk_property_float(context, "Cards larger (times)", 0.5f, &lod->card_scale, 3.0f, 0.05f, 0.01f);
+		if (level > 1 && nk_button_label(context, "Copy from the level before"))
+		{
+			float distance = lod->distance_meters;
+
+			*lod = recipe->lods[level - 2];
+			lod->distance_meters = distance;
+		}
+	}
 }
 
 static void panel(editor_t *editor)
@@ -1835,6 +2008,12 @@ static void panel(editor_t *editor)
 		nk_tree_pop(context);
 	}
 	// The view
+	// Its levels of detail (trees)
+	if (tree && nk_tree_push_id(context, NK_TREE_TAB, "Levels of detail", recipe->lod_count > 0 ? NK_MAXIMIZED : NK_MINIMIZED, 14))
+	{
+		lod_section(editor, context);
+		nk_tree_pop(context);
+	}
 	if (nk_tree_push_id(context, NK_TREE_TAB, "View", NK_MINIMIZED, 6))
 	{
 		nk_layout_row_dynamic(context, ROW, 1);
@@ -1978,13 +2157,14 @@ static void view_of(const editor_t *editor, int width, int height, plant_view_t 
 		view->stiffness = plant_wind[2];
 	}
 	view->ambient = editor->ambient;
-	view->detail = editor->detail;
+	// (its own levels: each its own mesh, shown whole)
+	view->detail = editor->mesh_ok && editor->mesh.lod_mesh_count > 0 ? 0 : editor->detail;
 	view->month = editor->month;
 	view->snow_first_month = SDL_roundf(editor->settings.render.snow_first_month);
 	view->snow_last_month = SDL_roundf(editor->settings.render.snow_last_month);
 	view->tips_first_month = SDL_roundf(editor->settings.render.tips_first_month);
 	view->tips_last_month = SDL_roundf(editor->settings.render.tips_last_month);
-	view->foliage_kept = editor->foliage_kept;
+	view->foliage_kept = editor->mesh_ok && editor->mesh.lod_mesh_count > 0 ? 1.0f : editor->foliage_kept;
 	view->time_seconds = (float)((double)SDL_GetTicks() / 1000.0);
 }
 
@@ -2058,6 +2238,13 @@ int main(int argument_count, char **arguments)
 			int detail = SDL_atoi(arguments[++i]);
 
 			editor.detail = SDL_clamp(detail, 0, 3);
+		}
+		else if (strcmp(arguments[i], "--lod") == 0 && i + 1 < argument_count)
+		{
+			// (its own levels of detail: which one shown, 0 the whole plant)
+			int level = SDL_atoi(arguments[++i]);
+
+			editor.lod_shown = SDL_clamp(level, 0, PLANT_LOD_LEVELS);
 		}
 		else if (strcmp(arguments[i], "--foliage-kept") == 0 && i + 1 < argument_count)
 		{
@@ -2217,6 +2404,7 @@ int main(int argument_count, char **arguments)
 		panel(&editor);
 		ui_backend_update_capture(&editor.ui);
 		grow_if_changed(&editor);
+		show_lod(&editor);
 		if (save_first)
 		{
 			save_first = false;

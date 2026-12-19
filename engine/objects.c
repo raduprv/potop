@@ -4026,7 +4026,7 @@ SDL_COMPILE_TIME_ASSERT(cull_uniforms_size, sizeof(cull_uniforms_t) == 336 + 16 
 // Levels of detail (objects_cull.comp): each model's objects counted per
 // level, its impostors after; a model's four vec4s in the model table
 #define LOD_LEVELS 4
-#define MODEL_FLOATS 24
+#define MODEL_FLOATS 28
 // A model's height on screen (pixels) below which it is drawn at levels 1,
 // 2 and 3 (objects.lod_distance_scale moves them)
 static const float lod_base_pixels[3] = { 300.0f, 120.0f, 50.0f };
@@ -4720,6 +4720,13 @@ static bool upload_tables(objects_t *objects)
 				{
 					models[MODEL_FLOATS * m + 8] = 2.0f;
 					SDL_memcpy(&models[MODEL_FLOATS * m + 9], model->lod_errors, sizeof(float) * 3);
+					// (a plant's whose recipe gave each level its distance:
+					// 3 and the meters, exactly, whatever the settings)
+					if (model->lod_meters[0] > 0.0f)
+					{
+						models[MODEL_FLOATS * m + 8] = 3.0f;
+						SDL_memcpy(&models[MODEL_FLOATS * m + 9], model->lod_meters, sizeof(float) * 3);
+					}
 					break;
 				}
 			}
@@ -4730,7 +4737,7 @@ static bool upload_tables(objects_t *objects)
 				// (by height: the height on screen it is judged by; a
 				// generated house's or a prop's own levels: each one's error
 				// in meters, the same: farther before it is small enough)
-				for (int k = 0; k < (models[MODEL_FLOATS * m + 8] > 1.5f ? 3 : 1); k++)
+				for (int k = 0; k < (models[MODEL_FLOATS * m + 8] > 2.5f ? 0 : (models[MODEL_FLOATS * m + 8] > 1.5f ? 3 : 1)); k++)
 				{
 					models[MODEL_FLOATS * m + 9 + k] *= scale > 0.0f ? SDL_clamp(scale, 0.1f, 20.0f) : 1.0f;
 				}
@@ -4764,6 +4771,9 @@ static bool upload_tables(objects_t *objects)
 			models[MODEL_FLOATS * m + 21] = model->age_random;
 			models[MODEL_FLOATS * m + 22] = model->lichen > 0.0f ? model->lichen : BUILDING_LICHEN;
 			models[MODEL_FLOATS * m + 23] = model->moss > 0.0f ? model->moss : BUILDING_MOSS;
+			// Its impostor from so many meters on, exactly (its recipe's;
+			// 0: by the settings, objects_cull.comp)
+			models[MODEL_FLOATS * m + 24] = model->impostor_meters;
 			// Each material at each of the model's levels of detail (one if it
 			// has none), of that level's count (level * model_count + m)
 			for (int level = 0; level < (model->lods && !whole ? LOD_LEVELS : 1); level++)

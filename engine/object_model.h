@@ -174,6 +174,10 @@ typedef struct
 	float moss;                    // its weathered materials': how much moss, lichen grow (0..1, object_format.h)
 	float lichen;
 	float lod_errors[3];           // its levels' own meshes: how far off each is (meters at size 1, object_format.h)
+	// Its levels of detail and its impostor by distance (OBJECT_FILE_LOD_METERS:
+	// meters, exactly; 0: by the game's settings)
+	float lod_meters[3];
+	float impostor_meters;
 	// The shape on the CPU side, for collision shapes (game axes, meters):
 	// x, y, z per vertex, three indices per triangle. The solid materials'
 	// triangles first (collision_index_count of them: physics, navigation,

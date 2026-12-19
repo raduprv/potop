@@ -88,7 +88,7 @@ layout(local_size_x = 256) in;
 // a model are counted and written per level (level * model_count + model),
 // its impostors after all of them (LOD_LEVELS * model_count + model)
 #define LOD_LEVELS 4u
-#define MODEL_WORDS 6u
+#define MODEL_WORDS 7u
 #define DRAW_SHUFFLED 0x100u
 #define DRAW_POOLED 0x200u            // drawn from the shared buffers in the shadows (objects.c)
 #define DRAW_POOLED_CAMERA 0x400u     // ...and by the camera (a building's)
@@ -127,8 +127,10 @@ layout(std430, set = READONLY_SET, binding = 4) readonly buffer type_buffer { ve
 // Per model, four each: horizontal radius, lowest and highest point (y),
 // the farthest any point is from the origin; its impostor's bounding sphere
 // (center, radius; radius 0: it has none, see impostors.h); 1 if it has
-// levels of detail, and its height; its box across (least x and z, most x
-// and z)
+// levels of detail, and its height (3: a plant's own levels, from so many
+// meters on each); its box across (least x and z, most x and z); its
+// shared buffers' places, its impostor's layer and look; a building's
+// look; its impostor from so many meters on (x; 0: by the settings)
 layout(std430, set = READONLY_SET, binding = 5) readonly buffer model_buffer { vec4 models[]; };
 // Per draw (a material of a model at a level of detail): its count's place
 // (level * model_count + model, see LOD_LEVELS), index count, first index,
@@ -649,6 +651,14 @@ bool visible(uint slot, out uint model, out float fade, out bool impostor, out u
 
 			// (and none nearer than least_impostor_meters, however small)
 			impostor = impostor_radius > 0.0 && impostor_radius * factor < distance && distance >= least.x;
+			// (its recipe's own distance, where it gave one: from there on,
+			// exactly)
+			float own_meters = models[MODEL_WORDS * model + 6u].x;
+
+			if (own_meters > 0.0)
+			{
+				impostor = impostor_radius > 0.0 && distance >= own_meters;
+			}
 		}
 	}
 	// The far shadow map: a plant as its impostor (its picture from the
@@ -675,7 +685,17 @@ bool visible(uint slot, out uint model, out float fade, out bool impostor, out u
 			float distance = max(length(placement.xyz - eye.xyz), 0.01);
 			uint seen = 0u;
 
-			if (levels.x > 1.5)
+			if (levels.x > 2.5)
+			{
+				// A plant's whose recipe gave its levels their distances:
+				// each from so many meters on (levels.yzw), exactly
+				for (int k = 0; k < 3; k++)
+				{
+					seen += distance >= levels[k + 1] ? 1u : 0u;
+				}
+				level = max(level, seen);
+			}
+			else if (levels.x > 1.5)
 			{
 				// A prop's: each level once how far off it is (meters,
 				// levels.yzw) is less than lod_pixels.w on screen

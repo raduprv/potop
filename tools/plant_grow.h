@@ -36,6 +36,7 @@
 #define PLANT_MAX_PICTURES 16            // of each sort (leaves, twigs, heads, fruit)
 #define PLANT_PATH_LENGTH 512
 #define PLANT_MAX_LEVELS 3
+#define PLANT_LOD_LEVELS 3
 #define PLANT_MAX_MONTH_CELLS 32         // a plant's pictures with months of their own
 
 // The materials of a plant's object, in this order
@@ -449,6 +450,20 @@ typedef struct
 // recipe gives none), the presets (burdock, plantain...: the kind, the
 // leaf size, the height and the shape), one value by its recipe key
 // (leaves, leaf_rise ...: as a recipe names them without "herb_")
+// A recipe's level of detail of its own (lod1 .. lod3): the tree grown
+// again from its seed with less of it, drawn from distance_meters on
+typedef struct
+{
+	float distance_meters;             // from this far on (meters)
+	int branch_levels;                 // the branches' levels kept (0: the trunk alone; 1: and its branches ...)
+	float thinnest_meters;             // no branch thinner than this at its foot (radius, meters; 0: all)
+	int sides;                         // at most this many sides round a branch or the trunk (0: as many as grown)
+	float segments;                    // this share of the rings along each (0..1; 1: all)
+	float foliage;                     // this share of the foliage's cards kept (0..1), the same ones at every level
+	float card_scale;                  // those kept this much larger, from their foot (1: as grown)
+} plant_lod_t;
+
+void plant_lod_defaults(plant_lod_t *lod);    // a level of its own as grown (all of it kept)
 void plant_herb_kind_defaults(int kind, plant_herb_t *herb_out);
 int plant_herb_preset_count(void);
 const char *plant_herb_preset_name(int preset);
@@ -566,6 +581,14 @@ typedef struct
 	int autumn_last_month;
 	int leaves_month;
 	float snow_sag;                    // how far the branches sag under the winter's snow (of the height, at the crown's edge; below 0: the kind's)
+	// Levels of detail of their own (trees): each a mesh grown as the whole
+	// tree is, with less of it, from its distance on (meters, exactly: the
+	// game's own distance setting does not move it). None given: the old
+	// way, its finest branches left out and its foliage thinned by the
+	// game's settings
+	plant_lod_t lods[PLANT_LOD_LEVELS];
+	int lod_count;                     // how many of lods are given (in order: lod1, lod2, lod3)
+	float impostor_meters;             // drawn as its picture from this far on (meters; 0: by the game's settings)
 } plant_recipe_t;
 
 // A small plant's preset: its kind, its leaf size, its height and its
@@ -617,6 +640,20 @@ typedef struct
 	// Its wood, branch by branch, in the order grown (on the heap)
 	plant_bone_t *bones;
 	size_t bone_count;
+	// Its levels of detail of their own (a recipe's lod1 .. lod3), each its
+	// own vertices and triangles (on the heap; lod_mesh_count 0: none, the
+	// old way above); written after the whole plant (OBJECT_MATERIAL_LOD_MESHES)
+	int lod_mesh_count;
+	struct
+	{
+		object_file_vertex_t *vertices;
+		object_file_plant_vertex_t *plant_vertices;
+		size_t vertex_count;
+		uint32_t *indices[PLANT_MATERIAL_COUNT];
+		size_t index_count[PLANT_MATERIAL_COUNT];
+		float distance_meters;
+	} lod_meshes[PLANT_LOD_LEVELS];
+	float impostor_meters;             // drawn as its picture from this far on (0: by the game's settings)
 } plant_mesh_t;
 
 typedef struct plant_atlas plant_atlas_t;
