@@ -2031,6 +2031,35 @@ void gpu_occlusion_end(uint32_t slot)
 	}
 }
 
+bool gpu_statistics_begin_frame(bool known[GPU_STATISTICS_SLOTS], uint64_t counts[GPU_STATISTICS_SLOTS][GPU_STATISTIC_COUNT])
+{
+	SDL_memset(known, 0, sizeof(bool) * GPU_STATISTICS_SLOTS);
+	SDL_memset(counts, 0, sizeof(uint64_t) * GPU_STATISTICS_SLOTS * GPU_STATISTIC_COUNT);
+	SDL_GPUCommandBuffer *commands = gpu.device != NULL ? gpu_commands() : NULL;
+
+	return commands != NULL && backend_statistics_begin_frame(commands, known, &counts[0][0], GPU_STATISTICS_SLOTS, GPU_STATISTIC_COUNT);
+}
+
+void gpu_statistics_begin(uint32_t slot)
+{
+	SDL_GPUCommandBuffer *commands = gpu.device != NULL ? gpu_commands() : NULL;
+
+	if (commands != NULL && slot < GPU_STATISTICS_SLOTS)
+	{
+		backend_statistics_begin(commands, slot);
+	}
+}
+
+void gpu_statistics_end(uint32_t slot)
+{
+	SDL_GPUCommandBuffer *commands = gpu.device != NULL ? gpu_commands() : NULL;
+
+	if (commands != NULL && slot < GPU_STATISTICS_SLOTS)
+	{
+		backend_statistics_end(commands, slot);
+	}
+}
+
 void gpu_timestamp(uint32_t slot)
 {
 	if (gpu.command_buffer != NULL && slot < GPU_TIMESTAMP_SLOTS)

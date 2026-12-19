@@ -8358,11 +8358,13 @@ void objects_draw(objects_t *objects, gpu_render_pass_t *pass, const render_sett
 		if (timed)
 		{
 			gpu_timer_mark_begin(GPU_PASS_PLANT_BARK);
+			gpu_timer_count_begin(GPU_PASS_PLANT_BARK);
 		}
 		gpu_pass_pipeline(pass, plants_unlit ? objects->plant_depth_pipelines[0] : objects->plant_pipeline);
 		objects->draw_call_count += draw_models(objects, pass, false, DRAW_PLANTS);
 		if (timed)
 		{
+			gpu_timer_count_end(GPU_PASS_PLANT_BARK);
 			gpu_timer_mark_end(GPU_PASS_PLANT_BARK);
 		}
 	}
@@ -8381,11 +8383,13 @@ void objects_draw(objects_t *objects, gpu_render_pass_t *pass, const render_sett
 		if (timed)
 		{
 			gpu_timer_mark_begin(GPU_PASS_PLANT_LEAVES);
+			gpu_timer_count_begin(GPU_PASS_PLANT_LEAVES);
 		}
 		gpu_pass_pipeline(pass, plants_unlit ? objects->plant_depth_pipelines[1] : objects->plant_alpha_pipeline);
 		objects->draw_call_count += draw_models(objects, pass, true, DRAW_PLANTS);
 		if (timed)
 		{
+			gpu_timer_count_end(GPU_PASS_PLANT_LEAVES);
 			gpu_timer_mark_end(GPU_PASS_PLANT_LEAVES);
 		}
 	}
@@ -8394,10 +8398,12 @@ void objects_draw(objects_t *objects, gpu_render_pass_t *pass, const render_sett
 		if (timed)
 		{
 			gpu_timer_mark_begin(GPU_PASS_IMPOSTORS);
+			gpu_timer_count_begin(GPU_PASS_IMPOSTORS);
 		}
 		objects->draw_call_count += draw_impostors(objects, pass);
 		if (timed)
 		{
+			gpu_timer_count_end(GPU_PASS_IMPOSTORS);
 			gpu_timer_mark_end(GPU_PASS_IMPOSTORS);
 		}
 	}

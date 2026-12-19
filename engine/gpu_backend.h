@@ -106,6 +106,12 @@ bool backend_timestamps_begin_frame(SDL_GPUCommandBuffer *command_buffer, Uint64
 bool backend_occlusion_begin_frame(SDL_GPUCommandBuffer *command_buffer, bool *known, Uint32 *pixels, Uint32 slot_count);
 void backend_occlusion_begin(SDL_GPUCommandBuffer *command_buffer, Uint32 slot);
 void backend_occlusion_end(SDL_GPUCommandBuffer *command_buffer, Uint32 slot);
+// Not SDL_GPU's either: what the card did for some draws, counted (gpu.h's
+// gpu_statistics_*): as the occlusion's, a slot's counts statistic_count
+// in a row in counts
+bool backend_statistics_begin_frame(SDL_GPUCommandBuffer *command_buffer, bool *known, Uint64 *counts, Uint32 slot_count, Uint32 statistic_count);
+void backend_statistics_begin(SDL_GPUCommandBuffer *command_buffer, Uint32 slot);
+void backend_statistics_end(SDL_GPUCommandBuffer *command_buffer, Uint32 slot);
 // Not SDL_GPU's either: the texture table, one set of every texture put in
 // it, bound with every graphics pipeline (set 4), a shader reading the one
 // whose slot it is given. backend_table_take gives the first of so many slots side by
@@ -551,6 +557,29 @@ static inline void backend_occlusion_begin(SDL_GPUCommandBuffer *command_buffer,
 }
 
 static inline void backend_occlusion_end(SDL_GPUCommandBuffer *command_buffer, Uint32 slot)
+{
+	(void)command_buffer;
+	(void)slot;
+}
+
+static inline bool backend_statistics_begin_frame(SDL_GPUCommandBuffer *command_buffer, bool *known, Uint64 *counts, Uint32 slot_count,
+	Uint32 statistic_count)
+{
+	(void)command_buffer;
+	(void)known;
+	(void)counts;
+	(void)slot_count;
+	(void)statistic_count;
+	return false;
+}
+
+static inline void backend_statistics_begin(SDL_GPUCommandBuffer *command_buffer, Uint32 slot)
+{
+	(void)command_buffer;
+	(void)slot;
+}
+
+static inline void backend_statistics_end(SDL_GPUCommandBuffer *command_buffer, Uint32 slot)
 {
 	(void)command_buffer;
 	(void)slot;

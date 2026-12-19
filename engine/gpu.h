@@ -431,6 +431,28 @@ bool gpu_occlusion_begin_frame(bool known[GPU_OCCLUSION_SLOTS], uint32_t pixels[
 void gpu_occlusion_begin(uint32_t slot);
 void gpu_occlusion_end(uint32_t slot);
 
+// What the card did for some draws, counted by it (a pipeline statistics
+// query; the engine's own Vulkan backend alone, where the card has them):
+// the triangles given, the vertices shaded, the triangles past the
+// clipping, the fragments shaded. As the occlusion's above:
+// gpu_statistics_begin_frame once a frame before any pass, giving the
+// counts of a set of a few frames ago (known: the slot was asked that
+// frame and its answer is there); gpu_statistics_begin and
+// gpu_statistics_end round the draws, both inside the same render pass,
+// a slot once a frame, one slot open at a time
+#define GPU_STATISTICS_SLOTS 4
+typedef enum
+{
+	GPU_STATISTIC_TRIANGLES = 0,       // the triangles given (the input assembly's)
+	GPU_STATISTIC_VERTICES,            // the vertex shader run
+	GPU_STATISTIC_CLIPPED,             // the triangles past the clipping and the culling
+	GPU_STATISTIC_FRAGMENTS,           // the fragment shader run
+	GPU_STATISTIC_COUNT
+} gpu_statistic_t;
+bool gpu_statistics_begin_frame(bool known[GPU_STATISTICS_SLOTS], uint64_t counts[GPU_STATISTICS_SLOTS][GPU_STATISTIC_COUNT]);
+void gpu_statistics_begin(uint32_t slot);
+void gpu_statistics_end(uint32_t slot);
+
 // The texture table (the engine's own Vulkan backend alone): every texture
 // put in it can be read by any vertex or fragment shader, by the slot it
 // was given (common.glsl, TABLE_SET), with nothing bound for it by the

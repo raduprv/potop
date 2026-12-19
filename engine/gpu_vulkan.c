@@ -70,6 +70,12 @@
 // it was asked (there by then, or the older answer stands)
 #define OCCLUSION_SLOTS 4
 #define OCCLUSION_FRAMES 4
+#define STATISTICS_SLOTS 4
+#define STATISTICS_FRAMES 4
+// (the counts asked, in the order the card gives them: by their bits)
+#define STATISTICS_COUNTED 4
+#define STATISTICS_FLAGS (VK_QUERY_PIPELINE_STATISTIC_INPUT_ASSEMBLY_PRIMITIVES_BIT | VK_QUERY_PIPELINE_STATISTIC_VERTEX_SHADER_INVOCATIONS_BIT \
+	| VK_QUERY_PIPELINE_STATISTIC_CLIPPING_PRIMITIVES_BIT | VK_QUERY_PIPELINE_STATISTIC_FRAGMENT_SHADER_INVOCATIONS_BIT)
 
 typedef enum
 {
@@ -365,6 +371,13 @@ struct SDL_GPUDevice
 	uint32_t occlusion_begun[OCCLUSION_FRAMES];  // a bit a slot: begun in that set
 	uint32_t occlusion_ended[OCCLUSION_FRAMES];  // and ended
 	bool occlusion_precise;            // the card counts the pixels (or says only whether any)
+	// What the card did for some draws, counted: a set of queries a frame, in turns
+	VkQueryPool statistics_pool;       // none: the card has no such counts
+	bool statistics_supported;         // the feature (pipelineStatisticsQuery)
+	uint32_t statistics_frame;         // the set being asked
+	uint64_t statistics_sequence;      // the command buffer it was begun in
+	uint32_t statistics_begun[STATISTICS_FRAMES];  // a bit a slot: begun in that set
+	uint32_t statistics_ended[STATISTICS_FRAMES];  // and ended
 	SDL_GPUFence **free_fences;
 	int free_fence_count;
 	int free_fence_capacity;
@@ -942,6 +955,8 @@ static bool create_logical_device(void)
 	features.features.samplerAnisotropy = supported.samplerAnisotropy;
 	features.features.occlusionQueryPrecise = supported.occlusionQueryPrecise;
 	vk->occlusion_precise = supported.occlusionQueryPrecise == VK_TRUE;
+	features.features.pipelineStatisticsQuery = supported.pipelineStatisticsQuery;
+	vk->statistics_supported = supported.pipelineStatisticsQuery == VK_TRUE;
 	features.features.depthClamp = supported.depthClamp;
 	features.features.fillModeNonSolid = supported.fillModeNonSolid;
 	features.features.multiDrawIndirect = supported.multiDrawIndirect;
@@ -1362,6 +1377,18 @@ SDL_GPUDevice *backend_create_device(SDL_GPUShaderFormat format_flags, bool debu
 		if (vkCreateQueryPool(vk->device, &pool, NULL, &vk->occlusion_pool) != VK_SUCCESS)
 		{
 			vk->occlusion_pool = VK_NULL_HANDLE;
+		}
+	}
+	if (vk->statistics_supported)
+	{
+		VkQueryPoolCreateInfo pool = { .sType = VK_STRUCTURE_TYPE_QUERY_POOL_CREATE_INFO };
+
+		pool.queryType = VK_QUERY_TYPE_PIPELINE_STATISTICS;
+		pool.queryCount = STATISTICS_SLOTS * STATISTICS_FRAMES;
+		pool.pipelineStatistics = STATISTICS_FLAGS;
+		if (vkCreateQueryPool(vk->device, &pool, NULL, &vk->statistics_pool) != VK_SUCCESS)
+		{
+			vk->statistics_pool = VK_NULL_HANDLE;
 		}
 	}
 	// What a slot nothing was bound to reads: a texel, a few bytes
@@ -4422,6 +4449,79 @@ void backend_occlusion_end(SDL_GPUCommandBuffer *command_buffer, Uint32 slot)
 	vkCmdEndQuery(command_buffer->commands, vk->occlusion_pool, vk->occlusion_frame * OCCLUSION_SLOTS + slot);
 }
 
+// What the card did for some draws, counted
+
+bool backend_statistics_begin_frame(SDL_GPUCommandBuffer *command_buffer, bool *known, Uint64 *counts, Uint32 slot_count, Uint32 statistic_count)
+{
+	uint32_t next = (vk->statistics_frame + 1) % STATISTICS_FRAMES;
+	uint32_t count = SDL_min(slot_count, (uint32_t)STATISTICS_SLOTS);
+	uint32_t statistics = SDL_min(statistic_count, (uint32_t)STATISTICS_COUNTED);
+
+	if (vk->statistics_pool == VK_NULL_HANDLE)
+	{
+		return false;
+	}
+	// The set whose turn it is again: read (what of it is there), then
+	// begun anew for this frame
+	if (vk->statistics_ended[next] != 0)
+	{
+		// (a query's counts, then whether they are there)
+		uint64_t results[STATISTICS_SLOTS][STATISTICS_COUNTED + 1];
+
+		SDL_zeroa(results);
+		vkGetQueryPoolResults(vk->device, vk->statistics_pool, next * STATISTICS_SLOTS, STATISTICS_SLOTS, sizeof(results), results,
+			sizeof(results[0]), VK_QUERY_RESULT_64_BIT | VK_QUERY_RESULT_WITH_AVAILABILITY_BIT);
+		for (uint32_t i = 0; i < count; i++)
+		{
+			if ((vk->statistics_ended[next] & (1u << i)) != 0 && results[i][STATISTICS_COUNTED] != 0)
+			{
+				known[i] = true;
+				for (uint32_t j = 0; j < statistics; j++)
+				{
+					counts[i * statistic_count + j] = results[i][j];
+				}
+			}
+		}
+	}
+	vkCmdResetQueryPool(command_buffer->commands, vk->statistics_pool, next * STATISTICS_SLOTS, STATISTICS_SLOTS);
+	vk->statistics_begun[next] = 0;
+	vk->statistics_ended[next] = 0;
+	vk->statistics_frame = next;
+	vk->statistics_sequence = command_buffer->sequence;
+	return true;
+}
+
+void backend_statistics_begin(SDL_GPUCommandBuffer *command_buffer, Uint32 slot)
+{
+	uint32_t bit = 1u << (slot & 31u);
+	uint32_t frame = vk->statistics_frame;
+
+	// (in the command buffer the set was begun in, a slot once, and one
+	// open at a time: the card counts one query of a kind at once)
+	if (vk->statistics_pool == VK_NULL_HANDLE || slot >= STATISTICS_SLOTS || command_buffer->sequence != vk->statistics_sequence
+		|| (vk->statistics_begun[frame] & bit) != 0 || vk->statistics_begun[frame] != vk->statistics_ended[frame])
+	{
+		return;
+	}
+	vk->statistics_begun[frame] |= bit;
+	vkCmdBeginQuery(command_buffer->commands, vk->statistics_pool, frame * STATISTICS_SLOTS + slot, 0);
+}
+
+void backend_statistics_end(SDL_GPUCommandBuffer *command_buffer, Uint32 slot)
+{
+	uint32_t bit = 1u << (slot & 31u);
+	uint32_t frame = vk->statistics_frame;
+
+	// (what was begun, once)
+	if (vk->statistics_pool == VK_NULL_HANDLE || slot >= STATISTICS_SLOTS || command_buffer->sequence != vk->statistics_sequence
+		|| (vk->statistics_begun[frame] & bit) == 0 || (vk->statistics_ended[frame] & bit) != 0)
+	{
+		return;
+	}
+	vk->statistics_ended[frame] |= bit;
+	vkCmdEndQuery(command_buffer->commands, vk->statistics_pool, frame * STATISTICS_SLOTS + slot);
+}
+
 // The end
 
 void backend_destroy_device(SDL_GPUDevice *device)
@@ -4494,6 +4594,10 @@ void backend_destroy_device(SDL_GPUDevice *device)
 		if (device->occlusion_pool != VK_NULL_HANDLE)
 		{
 			vkDestroyQueryPool(device->device, device->occlusion_pool, NULL);
+		}
+		if (device->statistics_pool != VK_NULL_HANDLE)
+		{
+			vkDestroyQueryPool(device->device, device->statistics_pool, NULL);
 		}
 		if (device->table_pool != VK_NULL_HANDLE)
 		{

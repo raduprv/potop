@@ -1606,7 +1606,20 @@ void console_run_command(console_t *console, potop_t *potop, const char *line, c
 				}
 				total += milliseconds;
 				// (a part that ran in some of the frames alone: what it costs a frame it runs in)
-				if (timer->frames_run[pass] > 0 && timer->frames_run[pass] < timer->frame_count)
+				if (gpu_timer_statistics_slot((gpu_pass_t)pass) >= 0 && gpu_timer_count_average(timer, (gpu_pass_t)pass, GPU_STATISTIC_TRIANGLES) > 0.0)
+				{
+					// (what the card did for it, counted, a frame: in millions;
+					// the fragments as many times the scene's pixels)
+					double screen = (double)SDL_max(potop->world.scene_target.width * potop->world.scene_target.height, 1);
+					double fragments = gpu_timer_count_average(timer, (gpu_pass_t)pass, GPU_STATISTIC_FRAGMENTS);
+
+					SDL_Log("  %-15s %6.3f   %.2f M triangles (%.2f M past the clipping), %.2f M vertices, %.2f M fragments (%.2fx the screen)",
+						gpu_timer_pass_name((gpu_pass_t)pass), milliseconds,
+						gpu_timer_count_average(timer, (gpu_pass_t)pass, GPU_STATISTIC_TRIANGLES) * 1e-6,
+						gpu_timer_count_average(timer, (gpu_pass_t)pass, GPU_STATISTIC_CLIPPED) * 1e-6,
+						gpu_timer_count_average(timer, (gpu_pass_t)pass, GPU_STATISTIC_VERTICES) * 1e-6, fragments * 1e-6, fragments / screen);
+				}
+				else if (timer->frames_run[pass] > 0 && timer->frames_run[pass] < timer->frame_count)
 				{
 					SDL_Log("  %-15s %6.3f   (in %d of the frames, %.3f in each of them)", gpu_timer_pass_name((gpu_pass_t)pass), milliseconds,
 						timer->frames_run[pass], timer->milliseconds_sum[pass] / (double)timer->frames_run[pass]);

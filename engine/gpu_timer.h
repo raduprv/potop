@@ -76,6 +76,12 @@ typedef struct
 	// time it is shown): the long average above follows a change slowly
 	double recent_milliseconds_sum[GPU_PASS_COUNT];
 	int recent_frame_count;
+	// What the card did in some of the parts, counted (gpu.h's
+	// gpu_statistics_*): summed over the frames whose counts came back,
+	// since the last reset
+	bool statistics_available;
+	uint64_t statistics_sum[GPU_STATISTICS_SLOTS][GPU_STATISTIC_COUNT];
+	int statistics_frames[GPU_STATISTICS_SLOTS];
 } gpu_timer_t;
 
 void gpu_timer_create(gpu_timer_t *timer);
@@ -103,5 +109,14 @@ double gpu_timer_recent_average(const gpu_timer_t *timer, gpu_pass_t pass);
 void gpu_timer_reset_recent(gpu_timer_t *timer);
 
 const char *gpu_timer_pass_name(gpu_pass_t pass);
+
+// The parts whose work is counted too, each its statistics slot (gpu.h):
+// -1 for the others. gpu_timer_count_begin and gpu_timer_count_end round
+// such a part (inside its render pass, one open at a time); a part's
+// counts a frame, averaged over the frames counted (0: none yet)
+int gpu_timer_statistics_slot(gpu_pass_t pass);
+void gpu_timer_count_begin(gpu_pass_t pass);
+void gpu_timer_count_end(gpu_pass_t pass);
+double gpu_timer_count_average(const gpu_timer_t *timer, gpu_pass_t pass, gpu_statistic_t statistic);
 
 #endif

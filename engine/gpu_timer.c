@@ -29,7 +29,22 @@ static uint32_t end_slot(gpu_pass_t pass)
 void gpu_timer_begin_frame(gpu_timer_t *timer)
 {
 	uint64_t nanoseconds[GPU_TIMESTAMP_SLOTS];
+	bool counted[GPU_STATISTICS_SLOTS];
+	uint64_t counts[GPU_STATISTICS_SLOTS][GPU_STATISTIC_COUNT];
 
+	// (the counts first: their set is begun outside any pass, as the clock's)
+	timer->statistics_available = gpu_statistics_begin_frame(counted, counts);
+	for (int slot = 0; slot < GPU_STATISTICS_SLOTS && timer->statistics_available; slot++)
+	{
+		if (counted[slot])
+		{
+			for (int statistic = 0; statistic < GPU_STATISTIC_COUNT; statistic++)
+			{
+				timer->statistics_sum[slot][statistic] += counts[slot][statistic];
+			}
+			timer->statistics_frames[slot]++;
+		}
+	}
 	timer->available = gpu_timestamps_begin_frame(nanoseconds);
 	timer->frame_count++;
 	timer->recent_frame_count++;
@@ -112,6 +127,8 @@ void gpu_timer_reset(gpu_timer_t *timer)
 {
 	SDL_zero(timer->milliseconds_sum);
 	SDL_zero(timer->frames_run);
+	SDL_zero(timer->statistics_sum);
+	SDL_zero(timer->statistics_frames);
 	timer->frame_count = 0;
 }
 
@@ -133,4 +150,50 @@ const char *gpu_timer_pass_name(gpu_pass_t pass)
 		"plants: bark", "plants: leaves", "impostors", "scene: resolve", "copy, puddles", "hud", "whole frame" };
 
 	return (pass >= 0 && pass < GPU_PASS_COUNT) ? names[pass] : "?";
+}
+
+int gpu_timer_statistics_slot(gpu_pass_t pass)
+{
+	switch (pass)
+	{
+	case GPU_PASS_PLANT_BARK:
+		return 0;
+	case GPU_PASS_PLANT_LEAVES:
+		return 1;
+	case GPU_PASS_IMPOSTORS:
+		return 2;
+	default:
+		return -1;
+	}
+}
+
+void gpu_timer_count_begin(gpu_pass_t pass)
+{
+	int slot = gpu_timer_statistics_slot(pass);
+
+	if (slot >= 0)
+	{
+		gpu_statistics_begin((uint32_t)slot);
+	}
+}
+
+void gpu_timer_count_end(gpu_pass_t pass)
+{
+	int slot = gpu_timer_statistics_slot(pass);
+
+	if (slot >= 0)
+	{
+		gpu_statistics_end((uint32_t)slot);
+	}
+}
+
+double gpu_timer_count_average(const gpu_timer_t *timer, gpu_pass_t pass, gpu_statistic_t statistic)
+{
+	int slot = gpu_timer_statistics_slot(pass);
+
+	if (slot < 0 || statistic < 0 || statistic >= GPU_STATISTIC_COUNT || timer->statistics_frames[slot] == 0)
+	{
+		return 0.0;
+	}
+	return (double)timer->statistics_sum[slot][statistic] / (double)timer->statistics_frames[slot];
 }
