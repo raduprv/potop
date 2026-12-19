@@ -1844,6 +1844,82 @@ static void drop_collision_only_materials(object_model_t *model)
 	model->material_count = kept;
 }
 
+// A test of whether the order a plant's leaves are drawn in matters (the
+// environment's POTOP_SORT_FOLIAGE=x,y,z: the way to the eye, in the
+// model's own frame): each cut out material's own quads sorted the nearest
+// first as seen from far that way (its old levels of detail, the first
+// share of a shuffled foliage, no longer spread over the tree then). Not
+// set: nothing done
+typedef struct
+{
+	float nearness;
+	uint32_t quad;
+} foliage_order_t;
+
+static int compare_foliage_order(const void *a, const void *b)
+{
+	const foliage_order_t *first = a;
+	const foliage_order_t *second = b;
+
+	return first->nearness > second->nearness ? -1 : (first->nearness < second->nearness ? 1 : (int)first->quad - (int)second->quad);
+}
+
+static void sort_foliage_for_test(const object_model_t *model, const object_vertex_t *vertices, uint32_t *indices)
+{
+	const char *way = SDL_getenv("POTOP_SORT_FOLIAGE");
+	float x = 0.0f;
+	float y = 0.0f;
+	float z = 0.0f;
+
+	if (way == NULL || SDL_sscanf(way, "%f,%f,%f", &x, &y, &z) != 3)
+	{
+		return;
+	}
+	for (int m = 0; m < model->material_count; m++)
+	{
+		const object_material_t *material = &model->materials[m];
+		uint32_t quads = (uint32_t)material->index_count / 6u;
+		uint32_t *own = &indices[material->index_offset];
+		foliage_order_t *order;
+		uint32_t *sorted;
+
+		if (!material->alpha_tested || quads == 0)
+		{
+			continue;
+		}
+		order = SDL_malloc(sizeof(foliage_order_t) * quads);
+		sorted = SDL_malloc(sizeof(uint32_t) * quads * 6u);
+		if (order == NULL || sorted == NULL)
+		{
+			SDL_free(order);
+			SDL_free(sorted);
+			return;
+		}
+		for (uint32_t q = 0; q < quads; q++)
+		{
+			float nearness = 0.0f;
+
+			for (int k = 0; k < 6; k++)
+			{
+				const float *p = vertices[own[q * 6u + (uint32_t)k]].position;
+
+				nearness += (p[0] * x + p[1] * y + p[2] * z) / 6.0f;
+			}
+			order[q].nearness = nearness;
+			order[q].quad = q;
+		}
+		SDL_qsort(order, quads, sizeof(foliage_order_t), compare_foliage_order);
+		for (uint32_t q = 0; q < quads; q++)
+		{
+			SDL_memcpy(&sorted[q * 6u], &own[order[q].quad * 6u], 6u * sizeof(uint32_t));
+		}
+		SDL_memcpy(own, sorted, quads * 6u * sizeof(uint32_t));
+		SDL_free(order);
+		SDL_free(sorted);
+	}
+	SDL_Log("Model '%s': its leaves sorted the nearest first from %g,%g,%g (a test)", model->name, (double)x, (double)y, (double)z);
+}
+
 static bool load_pobj(object_model_t *model, const char *relative_path, object_texture_cache_t *cache)
 {
 	size_t file_size = 0;
@@ -2381,6 +2457,11 @@ static bool load_pobj(object_model_t *model, const char *relative_path, object_t
 	}
 	build_ray_tree(model);
 	drop_collision_only_materials(model);
+	// (a test: POTOP_SORT_FOLIAGE)
+	if (plant_vertices != NULL)
+	{
+		sort_foliage_for_test(model, vertices, indices);
+	}
 
 	// GPU buffers (32 bit indices: such models are seldom small)
 	model->index_size = SDL_GPU_INDEXELEMENTSIZE_32BIT;
