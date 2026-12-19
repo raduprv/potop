@@ -1,7 +1,7 @@
 // The game's application: the engine started, then a frame at a time the
 // player's input, the game's rules, the engine's frame (potop.h)
 //
-//     potop [--map NAME | --new] [--seed N] [--width W --height H] [--houses [CATEGORY]]
+//     potop [--map NAME | --new] [--seed N] [--width W --height H] [--houses [CATEGORY]] [--single TYPE COUNT]
 //           [--put TYPE X,Z[;X,Z...]]... [--take X,Z@SECONDS[;...]] [--push X,Z,IX,IZ@SECONDS] [--set SECTION.KEY=VALUE]... [--hour H]
 //           [--sim SECONDS [--sim-step S]] [--trace FILE]
 //           [--walk_test TYPE X,Z[;X,Z...] [--walk_from X,Z] [--walk_run] [--walk_effort stroll|errand] [--walk_chase SPEED[,PAUSE]]]
@@ -10,6 +10,10 @@
 // and nothing else is asked (--new, --seed, --houses, --sim: a new one)
 // --houses: no map, small flat ground with every house (objects.ini's
 // category "buildings", or "fable", or the one named) in rows
+// --single TYPE COUNT: no map, flat ground 1024 cells a side (the
+// settings' cell size) with COUNT of the one object type on it, scattered
+// (the same each time: a fixed seed), none in another, the player in the
+// middle: one model alone, to measure and tune it
 // --put: with --houses, objects of the type put down at the points too (a
 // test's trunks and stones)
 // --take: with --sim, the object nearest each point (within a meter) taken
@@ -76,6 +80,17 @@ static void read_command_line(potop_options_t *options, int argument_count, char
 		if (value == NULL)
 		{
 			break;
+		}
+		// (a type and how many: two values)
+		if (SDL_strcmp(argument, "--single") == 0)
+		{
+			if (i + 2 < argument_count)
+			{
+				options->single = value;
+				options->single_count = SDL_atoi(arguments[i + 2]);
+				i += 2;
+			}
+			continue;
 		}
 		if (SDL_strcmp(argument, "--map") == 0)
 		{
