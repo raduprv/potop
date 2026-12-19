@@ -578,6 +578,24 @@ static bool create_plant_pipelines(objects_t *objects)
 		info.alpha_to_coverage = true;
 		info.cull = SDL_GPU_CULLMODE_NONE;
 		objects->plant_alpha_pipeline = gpu_make_pipeline(&info, "plants (alpha tested)");
+		// (the leaves lit after their depth: only where it is equal, the
+		// depth tested before the shader, nothing written to it, nothing
+		// discarded; without multisampling alone)
+		{
+			gpu_shader_t *lit_fragment = load_material_shader("plant_leaves_lit.frag", OBJECT_FRAGMENT_SAMPLERS, LIGHTS_STORAGE_BUFFERS, 2);
+
+			if (lit_fragment != NULL)
+			{
+				gpu_pipeline_info_t lit = info;
+
+				lit.fragment_shader = lit_fragment;
+				lit.alpha_to_coverage = false;
+				lit.depth_write = false;
+				lit.depth_compare = SDL_GPU_COMPAREOP_EQUAL;
+				objects->plant_leaves_lit_pipeline = gpu_make_pipeline(&lit, "plants' leaves (lit after their depth)");
+				gpu_release_shader(lit_fragment);
+			}
+		}
 		info.vertex_shader = shadow_vertex;
 		info.fragment_shader = shadow_fragment;
 		info.vertex_attributes = plant_shadow_vertex_attributes;
@@ -826,6 +844,7 @@ bool objects_create(objects_t *objects, const terrain_t *terrain, const settings
 	objects->lod_enabled = settings->objects.lod;
 	objects->lod_distance_scale = settings->objects.lod_distance_scale;
 	objects->lod_foliage_kept = settings->objects.lod_foliage_kept;
+	objects->leaves_prepass = settings->objects.leaves_prepass;
 	objects->impostor_least_meters = settings->objects.impostor_least_meters;
 	objects->lod_full_detail_meters = settings->objects.lod_full_detail_meters;
 	objects->prop_lod_pixels = settings->objects.prop_lod_pixels;
@@ -1952,10 +1971,10 @@ void objects_destroy(objects_t *objects)
 		gpu_release_pipeline(objects->shadow_pipeline);
 	}
 	{
-		gpu_pipeline_t *plant_pipelines[5] = { objects->plant_pipeline, objects->plant_alpha_pipeline, objects->plant_shadow_pipeline,
-			objects->plant_depth_pipelines[0], objects->plant_depth_pipelines[1] };
+		gpu_pipeline_t *plant_pipelines[6] = { objects->plant_pipeline, objects->plant_alpha_pipeline, objects->plant_shadow_pipeline,
+			objects->plant_depth_pipelines[0], objects->plant_depth_pipelines[1], objects->plant_leaves_lit_pipeline };
 
-		for (int i = 0; i < 5; i++)
+		for (int i = 0; i < 6; i++)
 		{
 			if (plant_pipelines[i] != NULL)
 			{
@@ -8388,6 +8407,21 @@ void objects_draw(objects_t *objects, gpu_render_pass_t *pass, const render_sett
 		gpu_pass_pipeline(pass, objects->alpha_culled_pipeline);
 		objects->draw_call_count += draw_models(objects, pass, true, DRAW_CUT_OUT_ONE_SIDED);
 	}
+	// The leaves' depth first, alone (objects.leaves_prepass: the camera's,
+	// without multisampling): then they are lit only where they are the
+	// nearest, each pixel once, not once a leaf over it
+	bool leaves_prepass = objects->leaves_prepass && timed && plants && !plants_unlit && gpu.scene_samples <= 1
+		&& objects->plant_depth_pipelines[1] != NULL && objects->plant_leaves_lit_pipeline != NULL && objects->plant_alpha_pipeline != NULL;
+
+	if (leaves_prepass)
+	{
+		gpu_timer_mark_begin(GPU_PASS_PLANT_LEAVES_DEPTH);
+		gpu_timer_count_begin(GPU_PASS_PLANT_LEAVES_DEPTH);
+		gpu_pass_pipeline(pass, objects->plant_depth_pipelines[1]);
+		objects->draw_call_count += draw_models(objects, pass, true, DRAW_PLANTS);
+		gpu_timer_count_end(GPU_PASS_PLANT_LEAVES_DEPTH);
+		gpu_timer_mark_end(GPU_PASS_PLANT_LEAVES_DEPTH);
+	}
 	if (objects->plant_alpha_pipeline != NULL && plants)
 	{
 		if (timed)
@@ -8395,7 +8429,8 @@ void objects_draw(objects_t *objects, gpu_render_pass_t *pass, const render_sett
 			gpu_timer_mark_begin(GPU_PASS_PLANT_LEAVES);
 			gpu_timer_count_begin(GPU_PASS_PLANT_LEAVES);
 		}
-		gpu_pass_pipeline(pass, plants_unlit ? objects->plant_depth_pipelines[1] : objects->plant_alpha_pipeline);
+		gpu_pass_pipeline(pass, plants_unlit ? objects->plant_depth_pipelines[1]
+			: (leaves_prepass ? objects->plant_leaves_lit_pipeline : objects->plant_alpha_pipeline));
 		objects->draw_call_count += draw_models(objects, pass, true, DRAW_PLANTS);
 		if (timed)
 		{

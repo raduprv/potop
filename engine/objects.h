@@ -537,6 +537,7 @@ typedef struct
 	float lod_factor;
 	float lod_distance_scale;
 	float lod_foliage_kept;            // of a shuffled foliage, the share drawn at level 3 (halfway there at 2)
+	bool leaves_prepass;               // the leaves' depth first, then lit where nearest (objects.leaves_prepass)
 	float impostor_least_meters;       // nothing drawn as its impostor nearer than this (objects.impostor_least_meters; 0: by its size alone)
 	float lod_full_detail_meters;      // nothing leaves its full detail nearer than this (objects.lod_full_detail_meters; 0: by its size alone)
 	float prop_lod_pixels;             // objects.prop_lod_pixels
@@ -813,6 +814,7 @@ typedef struct
 	// their lighting costs, OBJECTS_SKIP_PLANT_LIGHT): [0] the bark's, [1]
 	// the cut out leaves'. NULL: not made
 	gpu_pipeline_t *plant_depth_pipelines[2];
+	gpu_pipeline_t *plant_leaves_lit_pipeline;  // after the leaves' depth: lit where they are the nearest (plant_leaves_lit.frag)
 	// The props' (triplanar or weathered materials, object_format.h:
 	// prop.vert, prop.frag); their shadows are the others'
 	gpu_pipeline_t *prop_pipeline;

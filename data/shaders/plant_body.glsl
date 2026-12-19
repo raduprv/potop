@@ -112,7 +112,7 @@ layout(location = 0) out vec4 fragment_color;
 // (PLANT_DEPTH_ONLY: what is cut out and what is not, nothing else: the
 // depth alone is written; what the plants' lighting costs, the console's
 // render_skip plant_light)
-#ifdef PLANT_BARK
+#if defined(PLANT_BARK) || defined(PLANT_LEAVES_LIT)
 layout(early_fragment_tests) in;
 #endif
 
@@ -187,10 +187,12 @@ void main()
 		// plant data's last): where thin, the needles show through it
 		float thick = clamp(plant_info.w * 1.6, 0.0, 1.0);
 
+#ifndef PLANT_LEAVES_LIT
 		if (under < 0.25 + 0.2 * grain || fine > 0.25 + 2.2 * thick)
 		{
 			discard;
 		}
+#endif
 #ifdef PLANT_DEPTH_ONLY
 		fragment_color = vec4(0.0, 0.0, 0.0, 1.0);
 		return;
@@ -218,7 +220,13 @@ void main()
 		vec2 texel_ddy = dFdy(texel_position);
 		float mip_level = max(0.0, 0.5 * log2(max(dot(texel_ddx, texel_ddx), dot(texel_ddy, texel_ddy))));
 
+#ifdef PLANT_LEAVES_LIT
+		// (cut out already, by the leaves' depth drawn first: only where
+		// they are the nearest is it drawn now)
+		cut_alpha = 1.0;
+#else
 		cut_alpha = alpha_cutout(color.a * (1.0 + 0.25 * mip_level), 0.5);
+#endif
 #ifdef PLANT_DEPTH_ONLY
 		// (its coverage, for the samples' depths)
 		fragment_color = vec4(0.0, 0.0, 0.0, cut_alpha);

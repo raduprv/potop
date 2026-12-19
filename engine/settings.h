@@ -641,6 +641,11 @@ typedef struct
 	bool lod;
 	float lod_distance_scale;
 	float lod_foliage_kept;
+	// leaves_prepass: the plants' leaves drawn twice, their depth alone
+	// first (cut out, unlit), then lit where they are the nearest (no
+	// discard: the depth tested before the shader), so each pixel's leaves
+	// lit once, not once a leaf over it (without multisampling alone)
+	bool leaves_prepass;
 	// lod_full_detail_meters: whatever its size, nothing leaves its full
 	// detail nearer than this, and its later levels follow as far apart as
 	// a taller thing's (0: by its size on screen alone)

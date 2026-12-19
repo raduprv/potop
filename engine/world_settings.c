@@ -125,6 +125,7 @@ void world_follow_settings(world_t *world)
 	objects_update_seasons(&world->objects);
 	world->objects.lod_distance_scale = world->settings->objects.lod_distance_scale;
 	world->objects.lod_foliage_kept = world->settings->objects.lod_foliage_kept;
+	world->objects.leaves_prepass = world->settings->objects.leaves_prepass;
 	world->objects.impostor_least_meters = world->settings->objects.impostor_least_meters;
 	world->objects.lod_full_detail_meters = world->settings->objects.lod_full_detail_meters;
 	world->objects.prop_lod_pixels = world->settings->objects.prop_lod_pixels;

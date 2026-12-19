@@ -68,6 +68,7 @@ void gpu_timer_begin_frame(gpu_timer_t *timer)
 	}
 	part_milliseconds[GPU_PASS_OBJECTS] = SDL_max(part_milliseconds[GPU_PASS_OBJECTS] - part_milliseconds[GPU_PASS_GRASS_DRAW]
 		- part_milliseconds[GPU_PASS_ACTORS] - part_milliseconds[GPU_PASS_PLANT_BARK] - part_milliseconds[GPU_PASS_PLANT_LEAVES]
+		- part_milliseconds[GPU_PASS_PLANT_LEAVES_DEPTH]
 		- part_milliseconds[GPU_PASS_IMPOSTORS], 0.0);
 	part_milliseconds[GPU_PASS_WATER] = SDL_max(part_milliseconds[GPU_PASS_WATER] - part_milliseconds[GPU_PASS_AMBIENT]
 		- part_milliseconds[GPU_PASS_AMBIENT_HISTORY] - part_milliseconds[GPU_PASS_AMBIENT_APPLY] - part_milliseconds[GPU_PASS_HIZ]
@@ -147,7 +148,7 @@ const char *gpu_timer_pass_name(gpu_pass_t pass)
 {
 	static const char *names[GPU_PASS_COUNT] = { "shadow", "near shadow", "terrain", "objects", "sky", "water", "post", "cull: tests",
 		"cull: order", "cull: mirror", "depth pyramid", "ao: find", "ao: history", "ao: apply", "near: moving", "taa", "clouds: dome", "clouds: shadow", "clouds: draw", "rays: build", "grass: place", "grass: draw", "sky: fill", "water mirror", "actors", "fog", "particles, rain", "game's own", "ground work", "uploads",
-		"plants: bark", "plants: leaves", "impostors", "scene: resolve", "copy, puddles", "hud", "whole frame" };
+		"plants: bark", "plants: leaves", "leaves: depth", "impostors", "scene: resolve", "copy, puddles", "hud", "whole frame" };
 
 	return (pass >= 0 && pass < GPU_PASS_COUNT) ? names[pass] : "?";
 }
@@ -162,6 +163,8 @@ int gpu_timer_statistics_slot(gpu_pass_t pass)
 		return 1;
 	case GPU_PASS_IMPOSTORS:
 		return 2;
+	case GPU_PASS_PLANT_LEAVES_DEPTH:
+		return 3;
 	default:
 		return -1;
 	}

@@ -52,6 +52,7 @@ typedef enum
 	GPU_PASS_UPLOADS,              // before the scene: the terrain's and the water's of this frame sent up, with every upload waiting
 	GPU_PASS_PLANT_BARK,           // the plants' opaque parts drawn: trunks, branches (inside the objects' marks: taken out of the objects')
 	GPU_PASS_PLANT_LEAVES,         // ...their cut-out parts: the leaves' cards (the same)
+	GPU_PASS_PLANT_LEAVES_DEPTH,   // ...the leaves' depth alone first, objects.leaves_prepass (the same)
 	GPU_PASS_IMPOSTORS,            // the far objects' pictures drawn (the same)
 	GPU_PASS_RESOLVE,              // the scene's pass ended before the water: with multisampling its samples resolved and the depth copied (inside the water's marks: taken out of the water's)
 	GPU_PASS_PUDDLES,              // the scene copied for the reflections and the puddles drawn over it (the same)
