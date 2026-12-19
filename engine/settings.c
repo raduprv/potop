@@ -658,6 +658,7 @@ void settings_set_defaults(settings_t *settings)
 	settings->objects.lod = true;
 	settings->objects.lod_distance_scale = 1.0f;
 	settings->objects.lod_foliage_kept = 1.0f;
+	settings->objects.leaves_before_bark = true;
 	settings->objects.impostor_least_meters = 0.0f;
 	settings->objects.lod_full_detail_meters = 0.0f;
 	settings->objects.prop_lod_pixels = 0.5f;
