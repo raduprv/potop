@@ -1211,19 +1211,27 @@ static void lod_section(editor_t *editor, struct nk_context *context)
 	nk_layout_row_dynamic(context, ROW, 1);
 	label(context, "  Its own levels, each from its distance (meters, exactly)");
 	nk_property_int(context, "Levels of its own (0: the old way)", 0, &count, PLANT_LOD_LEVELS, 1, 0.2f);
-	// (a new one: as the one before it, a little farther)
+	// (a new one: already less than the one before, to start from; shown)
 	for (int k = recipe->lod_count; k < count; k++)
 	{
-		if (k > 0)
-		{
-			recipe->lods[k] = recipe->lods[k - 1];
-			recipe->lods[k].distance_meters = recipe->lods[k - 1].distance_meters + 30.0f;
-		}
-		else
-		{
-			plant_lod_defaults(&recipe->lods[0]);
-			recipe->lods[0].distance_meters = 30.0f;
-		}
+		static const float distances[PLANT_LOD_LEVELS] = { 30.0f, 70.0f, 120.0f };
+		static const int levels[PLANT_LOD_LEVELS] = { 3, 2, 1 };
+		static const float thinnest[PLANT_LOD_LEVELS] = { 0.01f, 0.03f, 0.06f };
+		static const int sides[PLANT_LOD_LEVELS] = { 6, 4, 3 };
+		static const float segments[PLANT_LOD_LEVELS] = { 0.6f, 0.4f, 0.3f };
+		static const float foliage[PLANT_LOD_LEVELS] = { 0.7f, 0.45f, 0.25f };
+		static const float card_scale[PLANT_LOD_LEVELS] = { 1.2f, 1.45f, 1.8f };
+		plant_lod_t *lod = &recipe->lods[k];
+
+		plant_lod_defaults(lod);
+		lod->distance_meters = k > 0 ? fmaxf(distances[k], recipe->lods[k - 1].distance_meters + 10.0f) : distances[k];
+		lod->branch_levels = levels[k];
+		lod->thinnest_meters = thinnest[k];
+		lod->sides = sides[k];
+		lod->segments = segments[k];
+		lod->foliage = foliage[k];
+		lod->card_scale = card_scale[k];
+		editor->lod_shown = k + 1;
 	}
 	recipe->lod_count = count;
 	nk_property_float(context, "Picture (impostor) from (m; 0: game's)", 0.0f, &recipe->impostor_meters, 2000.0f, 5.0f, 1.0f);
@@ -1281,9 +1289,15 @@ static void lod_section(editor_t *editor, struct nk_context *context)
 			label(context, text);
 		}
 	}
-	// The one picked: its settings (by distance: the one shown)
+	// The one shown: its settings (the whole plant shown: none, a level
+	// is picked to set it, so what is set is what is seen)
+	if (shown == 0)
 	{
-		int level = shown > 0 ? shown : (editor->lod_shown > 0 ? editor->lod_shown : 1);
+		label(context, "  (pick a level to set it: what is set is what is shown)");
+	}
+	else
+	{
+		int level = shown;
 		plant_lod_t *lod = &recipe->lods[SDL_clamp(level, 1, count) - 1];
 		float least = level > 1 ? recipe->lods[level - 2].distance_meters : 0.0f;
 
