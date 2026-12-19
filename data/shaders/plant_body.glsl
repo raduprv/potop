@@ -343,7 +343,10 @@ void main()
 	float wet = snow_cover ? 0.0 : weather.y * (0.35 + 0.65 * clamp(normal.y, 0.0, 1.0));
 	// The water there now (ground_water.glsl): wet under it
 	int water_kind = cut_out ? WATER_FOLIAGE : WATER_BARK;
-	bool no_water = in_mirror || plant_part_off(PLANT_PART_WATER);
+	// (the leaves none: in the water they are seldom, and its four reads
+	// a leaf were paid by every one of them near any water; the bark, the
+	// trunks a flood stands round, as before)
+	bool no_water = in_mirror || cut_out || plant_part_off(PLANT_PART_WATER);
 	water_at_t water = water_at(world_position, dry > 0.5 || no_water);
 
 	apply_water_wet(water, water_kind, wet);
@@ -428,7 +431,9 @@ void main()
 	{
 		lit = mix(lit, sky_color, haze);
 	}
-	if (!no_water)
+	// (seen through the water, the leaves too: the eye's water, no read of
+	// the ground's)
+	if (!in_mirror && !plant_part_off(PLANT_PART_WATER))
 	{
 		lit = apply_underwater(lit, world_position, length(world_position - eye_position), sun_color * diffuse * shadowed);
 	}
