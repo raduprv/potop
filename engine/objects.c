@@ -9673,13 +9673,18 @@ void objects_note_body_moved(objects_t *objects, int k, const float place_before
 		SDL_max(instance->y, place_before[1]) + reach, SDL_max(instance->z, place_before[2]) + reach));
 }
 
-void objects_moved_shadows_on_map(objects_t *objects, const shadow_map_t *shadow)
+void objects_moved_shadows_on_map(objects_t *objects, const shadow_map_t *shadow, float eye_x, float eye_z, float most_meters)
 {
 	int kept = 0;
 
 	for (int i = 0; i < objects->moved_box_count; i++)
 	{
-		if (shadow_map_box_on_map(shadow, objects->moved_boxes[2 * i], objects->moved_boxes[2 * i + 1]))
+		// (how far the box is from the eye, over the ground: none inside it)
+		float outside_x = SDL_max(SDL_max(objects->moved_boxes[2 * i].x - eye_x, eye_x - objects->moved_boxes[2 * i + 1].x), 0.0f);
+		float outside_z = SDL_max(SDL_max(objects->moved_boxes[2 * i].z - eye_z, eye_z - objects->moved_boxes[2 * i + 1].z), 0.0f);
+
+		if (outside_x * outside_x + outside_z * outside_z <= most_meters * most_meters
+			&& shadow_map_box_on_map(shadow, objects->moved_boxes[2 * i], objects->moved_boxes[2 * i + 1]))
 		{
 			objects->moved_boxes[2 * kept] = objects->moved_boxes[2 * i];
 			objects->moved_boxes[2 * kept + 1] = objects->moved_boxes[2 * i + 1];

@@ -361,10 +361,15 @@ static void follow_far_shadow_square(world_t *world, const camera_t *camera)
 // long after none of them reached the picture the mirror is still drawn
 // (water seen now and then between trunks keeps its mirror)
 #define WATER_OCCLUSION_SLOT 0
+// (Radu's: what moves farther from the eye than this does not have the
+// near shadow map's moving layer drawn again for it; its shadow moves
+// when the layer is next drawn for something else, the still layer's
+// refresh at the latest)
+#define NEAR_MOVING_SHADOW_METERS 50.0f
 #define WATER_UNSHOWN_SECONDS 0.5
 // (Radu's: far water of fewer pixels than this has the sky alone in it)
-#define WATER_PLENTY_PIXELS 200u
-#define WATER_FEW_PIXELS 150u
+#define WATER_PLENTY_PIXELS 10000u
+#define WATER_FEW_PIXELS 7500u
 // (Radu's: night for the mirror, the sun this far under the horizon)
 #define WATER_MIRROR_NIGHT_SUN_DEGREES -15.0f
 // The puddles' pass mirrors in water (and wet ground) this far from the eye
@@ -924,7 +929,8 @@ static void render_frame(world_t *world, camera_t *camera, const world_render_op
 			}
 		}
 		// (what moved off the map has no shadow on it: forgotten)
-		objects_moved_shadows_on_map(&world->objects, &world->near_shadow);
+		objects_moved_shadows_on_map(&world->objects, &world->near_shadow, camera->eye_position.x, camera->eye_position.z,
+			NEAR_MOVING_SHADOW_METERS);
 		moving_again = still_again || still_taken || world->objects.moving_shadows || world->objects.marked_shadows
 			|| world->actors.shadow_dirty || actors_moved || wrecks_moved;
 

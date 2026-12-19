@@ -1071,8 +1071,10 @@ void objects_ray_release(objects_t *objects);
 void objects_note_body_moved(objects_t *objects, int k, const float place_before[3]);
 // What moved, against the near shadow map, before its moving layer is
 // decided on: the marked boxes that are off the map forgotten
-// (marked_shadows tells whether any is left)
-void objects_moved_shadows_on_map(objects_t *objects, const shadow_map_t *shadow);
+// (marked_shadows tells whether any is left), and those farther from the
+// eye than most_meters with them (too far for the layer to be drawn
+// again for them alone)
+void objects_moved_shadows_on_map(objects_t *objects, const shadow_map_t *shadow, float eye_x, float eye_z, float most_meters);
 
 // Modules (module_format.h, object_modules.c). Placing a module's type
 // places its parts with it (objects_add); removing any of it removes all of
