@@ -13124,6 +13124,67 @@ static void grow_from_seed(plant_t *plant, const plant_recipe_t *recipe)
 	}
 }
 
+// A test of whether the order the foliage is drawn in matters (the
+// environment's POTOP_SORT_FOLIAGE=x,y,z: the way to the eye): its quads
+// sorted the nearest first, by their middles, as seen from far that way.
+// Not set: nothing done
+typedef struct
+{
+	float nearness;
+	uint32_t quad;
+} foliage_order_t;
+
+static int compare_foliage_order(const void *a, const void *b)
+{
+	const foliage_order_t *first = a;
+	const foliage_order_t *second = b;
+
+	return first->nearness > second->nearness ? -1 : (first->nearness < second->nearness ? 1 : (int)first->quad - (int)second->quad);
+}
+
+static void sort_foliage_for_test(mesh_t *mesh)
+{
+	const char *way = getenv("POTOP_SORT_FOLIAGE");
+	float x = 0.0f;
+	float y = 0.0f;
+	float z = 0.0f;
+	size_t quads = mesh->index_count[MATERIAL_FOLIAGE] / 6;
+	foliage_order_t *order;
+	uint32_t *sorted;
+
+	if (way == NULL || sscanf(way, "%f,%f,%f", &x, &y, &z) != 3 || quads == 0)
+	{
+		return;
+	}
+	order = checked_realloc(NULL, sizeof(foliage_order_t) * quads);
+	sorted = checked_realloc(NULL, sizeof(uint32_t) * quads * 6);
+	for (size_t q = 0; q < quads; q++)
+	{
+		float middle[3] = { 0.0f, 0.0f, 0.0f };
+
+		for (int k = 0; k < 6; k++)
+		{
+			const float *p = mesh->vertices[mesh->indices[MATERIAL_FOLIAGE][q * 6 + k]].position;
+
+			middle[0] += p[0] / 6.0f;
+			middle[1] += p[1] / 6.0f;
+			middle[2] += p[2] / 6.0f;
+		}
+		order[q].nearness = middle[0] * x + middle[1] * y + middle[2] * z;
+		order[q].quad = (uint32_t)q;
+	}
+	qsort(order, quads, sizeof(foliage_order_t), compare_foliage_order);
+	for (size_t q = 0; q < quads; q++)
+	{
+		memcpy(&sorted[q * 6], &mesh->indices[MATERIAL_FOLIAGE][order[q].quad * 6], 6 * sizeof(uint32_t));
+	}
+	memcpy(mesh->indices[MATERIAL_FOLIAGE], sorted, quads * 6 * sizeof(uint32_t));
+	mesh->shuffled[MATERIAL_FOLIAGE] = false;
+	fprintf(stderr, "potop_plant: the foliage sorted nearest first from %g,%g,%g (a test)\n", (double)x, (double)y, (double)z);
+	free(order);
+	free(sorted);
+}
+
 // A level of detail of its own (a recipe's lod1 .., level 0 ..): the tree
 // grown again from before (as it was before it grew) at that level
 // (lod_tube: its wood), then of it: the bark's branches up to the level's
@@ -13801,6 +13862,10 @@ bool plant_grow(const plant_recipe_t *recipe, const plant_atlas_t *atlas, plant_
 	{
 		shade_crown(&plant.mesh);
 		finish_lods(&plant.mesh);
+		// (a test: the environment's POTOP_SORT_FOLIAGE=x,y,z sorts the
+		// whole tree's foliage nearest first as seen from that way; its old
+		// levels of detail no longer the shuffled share then)
+		sort_foliage_for_test(&plant.mesh);
 	}
 	else if (plant.mesh.index_count[MATERIAL_FRUIT] > 0 && kind.shape != SHAPE_MUSHROOM && !shape_is_dead_wood(kind.shape))
 	{

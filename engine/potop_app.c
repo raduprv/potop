@@ -278,7 +278,7 @@ static float single_random(void)
 	return (float)(single_random_state >> 8) / 16777216.0f;
 }
 
-static void place_single(potop_t *potop, const char *type_name, int count)
+static void place_single(potop_t *potop, const char *type_name, int count, bool still)
 {
 	objects_t *objects = &potop->world.objects;
 	const object_types_t *types = &objects->types;
@@ -299,6 +299,8 @@ static void place_single(potop_t *potop, const char *type_name, int count)
 		float x = map_meters * single_random();
 		float z = map_meters * single_random();
 		float yaw = single_random() * 2.0f * SDL_PI_F;
+
+		yaw = still ? 0.0f : yaw;
 
 		if (SDL_fabsf(x - middle) < SINGLE_CLEAR_MIDDLE_METERS && SDL_fabsf(z - middle) < SINGLE_CLEAR_MIDDLE_METERS)
 		{
@@ -576,7 +578,7 @@ bool potop_start(potop_t *potop, const potop_options_t *options)
 	}
 	else if (options->single != NULL)
 	{
-		place_single(potop, options->single, options->single_count);
+		place_single(potop, options->single, options->single_count, options->single_still);
 		world_populate(&potop->world, false);
 	}
 	else if (map != NULL)

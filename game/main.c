@@ -13,7 +13,9 @@
 // --single TYPE COUNT: no map, flat ground 1024 cells a side (the
 // settings' cell size) with COUNT of the one object type on it, scattered
 // (the same each time: a fixed seed), as many as asked, the player in the
-// middle: one model alone, to measure and tune it
+// middle: one model alone, to measure and tune it; --single-still with
+// it: none turned at random (all the same way, a test of what depends on
+// the way it is seen from)
 // --put: with --houses, objects of the type put down at the points too (a
 // test's trunks and stones)
 // --take: with --sim, the object nearest each point (within a meter) taken
@@ -82,6 +84,12 @@ static void read_command_line(potop_options_t *options, int argument_count, char
 			break;
 		}
 		// (a type and how many: two values)
+		if (SDL_strcmp(argument, "--single-still") == 0)
+		{
+			// (as --single, each turned the same: none turned at random)
+			options->single_still = true;
+			continue;
+		}
 		if (SDL_strcmp(argument, "--single") == 0)
 		{
 			if (i + 2 < argument_count)
