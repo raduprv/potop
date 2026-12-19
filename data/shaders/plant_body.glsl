@@ -280,9 +280,16 @@ void main()
 			shade = crown_depth > 1e-3 ? min(crown_depth, 1.5) : 1.0;
 		}
 		// The sun through the leaves, seen against it
+		// (the power only where it is something: the sun behind the leaf,
+		// green tissue to let it through)
 		if (!plant_part_off(PLANT_PART_LEAF_THROUGH))
 		{
-			through = pow(max(dot(-towards_eye, sun_direction), 0.0), leaf_light.y) * leaf_light.z * tissue;
+			float against_sun = dot(-towards_eye, sun_direction);
+
+			if (against_sun > 0.0 && tissue > 0.0)
+			{
+				through = pow(against_sun, leaf_light.y) * leaf_light.z * tissue;
+			}
 		}
 	}
 	else
