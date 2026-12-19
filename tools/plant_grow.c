@@ -2428,6 +2428,7 @@ typedef struct
 	// numbered by the vertices so far comes out as the whole plant's
 	const plant_lod_t *lod;
 	bool tube_whole;                    // add_tube: this one as the whole plant has it, whatever the level (its layout read after: a knee's top)
+	int tube_parent;                    // the branch the tubes now added grow out of: its bone's index + 1 (0: none)
 } plant_t;
 
 // A branch as it was grown: its points, and its radius at each
@@ -2520,9 +2521,9 @@ static void add_tube(plant_t *plant, const branch_t *branch, int sides, float ba
 
 // A tube at a level of detail of its own (plant->lod): the whole plant's,
 // with at most the level's sides round it and its share of the rings along
-// it (the first and the last kept), or none of it where it is thinner at
-// its foot than the level keeps (never the trunk's); then padding up to as
-// many vertices as the whole plant's has there (dropped after: lod_compact),
+// it (the first and the last kept; which are kept at all: grow_lod, after);
+// then padding up to as many vertices as the whole plant's has there
+// (dropped after: grow_lod),
 // so that what is numbered by the vertices so far (each branch's and
 // card's own number for the seasons) comes out the same. Its bark runs on
 // as the whole one's (along the same points)
@@ -2530,14 +2531,13 @@ static void lod_tube(plant_t *plant, const branch_t *branch, int sides, float ba
 {
 	const plant_lod_t *lod = plant->lod;
 	size_t whole_end = plant->mesh.vertex_count + (size_t)branch->count * (size_t)(sides + 1);
-	bool dropped = material != MATERIAL_TRUNK && lod->thinnest_meters > 0.0f && base_radius < lod->thinnest_meters;
 	float along = material == MATERIAL_TRUNK ? plant->stem_along : 0.0f;
 
 	for (int i = 1; i < branch->count; i++)
 	{
 		along += sqrtf(dot(sub(branch->points[i], branch->points[i - 1]), sub(branch->points[i], branch->points[i - 1])));
 	}
-	if (!dropped && branch->count >= 2)
+	if (branch->count >= 2)
 	{
 		static branch_t fewer;
 		int lod_sides = lod->sides > 0 && lod->sides < sides ? lod->sides : sides;
@@ -2731,6 +2731,9 @@ static void add_tube(plant_t *plant, const branch_t *branch, int sides, float ba
 		bone->trunk = material == MATERIAL_TRUNK;
 		bone->first_vertex = first;
 		bone->vertex_end = (uint32_t)plant->mesh.vertex_count;
+		bone->parent = plant->tube_parent - 1;
+		bone->level = plant->mesh.bark_level;
+		bone->radius = base_radius;
 	}
 }
 
@@ -5059,7 +5062,22 @@ static void fill_bare(plant_t *plant, const branch_t *branch, int level, const f
 }
 
 // trunk: a trunk's (level 0) lean, its part of the whole trunk, its flare
+static void grow_branch_and_children(plant_t *plant, int level, vec3 start, vec3 direction, float length, float radius,
+	const branch_shape_t *trunk);
+
+// A branch and all that grows out of it (grow_branch_and_children); the
+// tubes added in it are its tube's children (plant->tube_parent), and the
+// one it grows out of is so again after
 static void grow(plant_t *plant, int level, vec3 start, vec3 direction, float length, float radius, const branch_shape_t *trunk)
+{
+	int parent = plant->tube_parent;
+
+	grow_branch_and_children(plant, level, start, direction, length, radius, trunk);
+	plant->tube_parent = parent;
+}
+
+static void grow_branch_and_children(plant_t *plant, int level, vec3 start, vec3 direction, float length, float radius,
+	const branch_shape_t *trunk)
 {
 	const plant_kind_t *kind = plant->kind;
 	branch_t branch;
@@ -5185,6 +5203,8 @@ static void grow(plant_t *plant, int level, vec3 start, vec3 direction, float le
 		add_tube(plant, &branch, sides, radius, level == 0 ? MATERIAL_TRUNK : MATERIAL_BARK);
 	}
 	plant->tube_buttress = false;
+	// (what is added from here on grows out of it)
+	plant->tube_parent = (int)plant->mesh.bone_count;
 	if (level == 0 && kind->dead_branches > 0.0f)
 	{
 		add_dead_branches(plant, &branch);
@@ -13111,69 +13131,139 @@ static void grow_lod(const plant_t *before, const plant_recipe_t *recipe, int le
 	grow_from_seed(&grown, recipe);
 	free(grown.boughs);
 	grown.boughs = NULL;
-	// The bark's branches up to the level's levels; the fruit's stalks at
-	// the first level alone
+	// The wood: a branch kept where it is of a level kept and no thinner
+	// than the level keeps, or where anything grows out of it that is kept
+	// (cut from the tips in: never a piece in the air); the trunk always;
+	// a fruit's stalks at the first level alone. Its bark's triangles
+	// those of its vertices (each branch's own, in order)
 	{
-		size_t kept = 0;
+		bool *kept_bones = checked_realloc(NULL, sizeof(bool) * (mesh->bone_count > 0 ? mesh->bone_count : 1));
+		int32_t *vertex_bones = checked_realloc(NULL, sizeof(int32_t) * (mesh->vertex_count > 0 ? mesh->vertex_count : 1));
 
-		for (size_t t = 0; t < mesh->index_count[MATERIAL_BARK] / 3; t++)
+		for (size_t b = 0; b < mesh->bone_count; b++)
 		{
-			uint8_t branch_level = mesh->bark_levels != NULL ? mesh->bark_levels[t] : 1;
-			bool keep = branch_level == BARK_LEVEL_STALK ? level == 0 : (int)branch_level <= lod->branch_levels;
+			const plant_bone_t *bone = &mesh->bones[b];
 
-			if (keep)
+			if (bone->trunk && bone->level == 0)
 			{
-				memmove(&mesh->indices[MATERIAL_BARK][kept * 3], &mesh->indices[MATERIAL_BARK][t * 3], 3 * sizeof(uint32_t));
-				kept++;
+				kept_bones[b] = true;
+			}
+			else if (bone->level == BARK_LEVEL_STALK)
+			{
+				kept_bones[b] = level == 0;
+			}
+			else
+			{
+				kept_bones[b] = (int)bone->level <= lod->branch_levels && bone->radius >= lod->thinnest_meters;
 			}
 		}
-		mesh->index_count[MATERIAL_BARK] = kept * 3;
+		// (children come after their branch: from the last back, a kept
+		// one keeps its branch)
+		for (size_t b = mesh->bone_count; b-- > 0;)
+		{
+			int parent = mesh->bones[b].parent;
+
+			if (kept_bones[b] && parent >= 0 && (size_t)parent < b)
+			{
+				kept_bones[parent] = true;
+			}
+		}
+		for (size_t v = 0; v < mesh->vertex_count; v++)
+		{
+			vertex_bones[v] = -1;
+		}
+		for (size_t b = 0; b < mesh->bone_count; b++)
+		{
+			for (uint32_t v = mesh->bones[b].first_vertex; v < mesh->bones[b].vertex_end && v < mesh->vertex_count; v++)
+			{
+				vertex_bones[v] = (int32_t)b;
+			}
+		}
+		for (int m = 0; m < MATERIAL_COUNT; m++)
+		{
+			size_t kept = 0;
+
+			if (m != MATERIAL_BARK && m != MATERIAL_TRUNK)
+			{
+				continue;
+			}
+			for (size_t t = 0; t < mesh->index_count[m] / 3; t++)
+			{
+				uint32_t v = mesh->indices[m][t * 3];
+				int32_t bone = v < mesh->vertex_count ? vertex_bones[v] : -1;
+
+				if (bone < 0 || kept_bones[bone])
+				{
+					memmove(&mesh->indices[m][kept * 3], &mesh->indices[m][t * 3], 3 * sizeof(uint32_t));
+					kept++;
+				}
+			}
+			mesh->index_count[m] = kept * 3;
+		}
+		free(kept_bones);
+		free(vertex_bones);
 	}
 	if (level > 0)
 	{
 		mesh->index_count[MATERIAL_FRUIT] = 0;
 	}
 	mesh->index_count[MATERIAL_SNOW] = 0;
-	// The foliage's cards: whole ones (a curved twig is many quads, one
-	// card: a quad starts a new one when it uses no vertex up to the highest
-	// so far, as finish_lods tells them), each kept by its own number
+	// The foliage's cards: whole twigs (a curved twig is many quads, one
+	// card: a quad starts a new one when it uses no vertex up to the
+	// highest so far, as finish_lods tells them; a twig's crossed cards
+	// one), the level's share of them kept: the most open first, those
+	// the whole tree's crown lights the most (shade_crown: how much sky
+	// they see, and how far out they are), so what goes is inside the crown,
+	// where they lie over one another, its outline kept. The same order at
+	// every level: a farther level's are some of a nearer one's. Each kept
+	// one larger from its foot (card_scale), where the whole tree has it
 	{
+		typedef struct
+		{
+			size_t first_quad;
+			size_t end_quad;
+			float openness;
+			uint32_t order;
+		} lod_card_t;
 		size_t quads = mesh->index_count[MATERIAL_FOLIAGE] / 6;
 		uint32_t *indices = mesh->indices[MATERIAL_FOLIAGE];
 		float share = fminf(fmaxf(lod->foliage, 0.0f), 1.0f);
+		lod_card_t *cards = checked_realloc(NULL, sizeof(lod_card_t) * (quads > 0 ? quads : 1));
+		uint32_t *by_openness = checked_realloc(NULL, sizeof(uint32_t) * (quads > 0 ? quads : 1));
+		bool *keep = checked_realloc(NULL, sizeof(bool) * (quads > 0 ? quads : 1));
+		uint32_t *kept_indices = checked_realloc(NULL, sizeof(uint32_t) * (quads > 0 ? quads * 6 : 1));
+		size_t card_count = 0;
 		size_t kept = 0;
-		size_t card = 0;
 		uint32_t highest = 0;
 		size_t quad = 0;
 
 		while (quad < quads)
 		{
-			// (this card's quads: up to the next that starts a new one)
-			size_t first = quad;
-			uint32_t highest_vertex = 0;
+			lod_card_t *card = &cards[card_count];
+			float openness_sum = 0.0f;
+			int counted = 0;
 
+			card->first_quad = quad;
 			do
 			{
 				for (int k = 0; k < 6; k++)
 				{
 					uint32_t v = indices[quad * 6 + k];
 
-					highest_vertex = v > highest_vertex ? v : highest_vertex;
+					highest = (quad == card->first_quad && k == 0 && card_count == 0) || v > highest ? v : highest;
 				}
-				highest = quad == 0 || highest_vertex > highest ? highest_vertex : highest;
 				quad++;
 				if (quad < quads)
 				{
 					uint32_t next_lowest = indices[quad * 6];
+					// (a new card, unless of the same twig: its cards crossed)
+					uint32_t group = mesh->foliage_groups != NULL ? mesh->foliage_groups[(quad - 1) * 2] : FOLIAGE_NO_GROUP;
+					uint32_t next_group = mesh->foliage_groups != NULL ? mesh->foliage_groups[quad * 2] : FOLIAGE_NO_GROUP;
 
 					for (int k = 1; k < 6; k++)
 					{
 						next_lowest = indices[quad * 6 + k] < next_lowest ? indices[quad * 6 + k] : next_lowest;
 					}
-					// (a new card, unless of the same twig: its cards crossed)
-					uint32_t group = mesh->foliage_groups != NULL ? mesh->foliage_groups[(quad - 1) * 2] : FOLIAGE_NO_GROUP;
-					uint32_t next_group = mesh->foliage_groups != NULL ? mesh->foliage_groups[quad * 2] : FOLIAGE_NO_GROUP;
-
 					if (next_lowest > highest && (group == FOLIAGE_NO_GROUP || next_group != group))
 					{
 						break;
@@ -13181,58 +13271,119 @@ static void grow_lod(const plant_t *before, const plant_recipe_t *recipe, int le
 				}
 			}
 			while (quad < quads);
-			if (hash_unit((uint32_t)card * 2654435761u + 0x51ed27u) < share)
+			card->end_quad = quad;
+			// How open: the whole tree's shade on it (its tangent's size,
+			// as lit, over this one's, as grown), and how far out
+			for (size_t i = card->first_quad * 6; i < card->end_quad * 6; i++)
 			{
-				size_t unit_at = kept * 6;
-				size_t unit_end;
+				uint32_t v = indices[i];
 
-				memmove(&indices[kept * 6], &indices[first * 6], (quad - first) * 6 * sizeof(uint32_t));
-				kept += quad - first;
-				unit_end = kept * 6;
-				// Where the whole plant has it (lit in its crown), larger
-				// from its foot (its vertices nearest the branch: the least
-				// along it)
-				// (only the card's own vertices: those its quads use; the
-				// twig's wood between them is the level's own)
-				if (highest_vertex < mesh_out->vertex_count && highest_vertex < mesh->vertex_count)
+				if (v < mesh_out->vertex_count && v < mesh->vertex_count && fabsf(mesh->vertices[v].tangent[3]) > 1e-6f)
 				{
-					float card_scale = lod->card_scale > 0.0f ? lod->card_scale : 1.0f;
-					float least_along = 2.0f;
-					vec3 foot = v3(0.0f, 0.0f, 0.0f);
-					int feet = 0;
-
-					for (size_t i = unit_at; i < unit_end; i++)
-					{
-						least_along = fminf(least_along, mesh_out->plant_vertices[indices[i]].along);
-					}
-					for (size_t i = unit_at; i < unit_end; i++)
-					{
-						uint32_t v = indices[i];
-
-						if (mesh_out->plant_vertices[v].along <= least_along + 0.02f)
-						{
-							foot = add(foot, v3(mesh_out->vertices[v].position[0], mesh_out->vertices[v].position[1], mesh_out->vertices[v].position[2]));
-							feet++;
-						}
-					}
-					foot = scale(foot, 1.0f / (float)(feet > 0 ? feet : 1));
-					// (a vertex used by many of its quads: the same each time)
-					for (size_t i = unit_at; i < unit_end; i++)
-					{
-						uint32_t v = indices[i];
-
-						for (int k = 0; k < 3; k++)
-						{
-							float from_foot = mesh_out->vertices[v].position[k] - (k == 0 ? foot.x : (k == 1 ? foot.y : foot.z));
-
-							mesh->vertices[v].position[k] = (k == 0 ? foot.x : (k == 1 ? foot.y : foot.z)) + from_foot * card_scale;
-						}
-					}
+					openness_sum += mesh_out->vertices[v].tangent[3] / mesh->vertices[v].tangent[3] + 0.25f * mesh_out->plant_vertices[v].extra;
+					counted++;
 				}
 			}
-			card++;
+			card->openness = counted > 0 ? openness_sum / (float)counted : 0.0f;
+			card->order = (uint32_t)card_count;
+			by_openness[card_count] = (uint32_t)card_count;
+			card_count++;
 		}
+		// The most open first (insertion by halves: a sort, stable, the
+		// cards' order breaking ties)
+		for (size_t width = 1; width < card_count; width *= 2)
+		{
+			uint32_t *merged = checked_realloc(NULL, sizeof(uint32_t) * card_count);
+
+			for (size_t from = 0; from < card_count; from += 2 * width)
+			{
+				size_t middle = from + width < card_count ? from + width : card_count;
+				size_t end = from + 2 * width < card_count ? from + 2 * width : card_count;
+				size_t left = from;
+				size_t right = middle;
+				size_t at = from;
+
+				while (left < middle || right < end)
+				{
+					bool take_left = right >= end || (left < middle && cards[by_openness[left]].openness >= cards[by_openness[right]].openness);
+
+					merged[at++] = take_left ? by_openness[left++] : by_openness[right++];
+				}
+			}
+			memcpy(by_openness, merged, sizeof(uint32_t) * card_count);
+			free(merged);
+		}
+		{
+			size_t keep_count = (size_t)lroundf((float)card_count * share);
+
+			for (size_t c = 0; c < card_count; c++)
+			{
+				keep[by_openness[c]] = c < keep_count;
+			}
+		}
+		for (size_t c = 0; c < card_count; c++)
+		{
+			size_t unit_at = kept * 6;
+			size_t unit_end;
+
+			if (!keep[c])
+			{
+				continue;
+			}
+			memcpy(&kept_indices[kept * 6], &indices[cards[c].first_quad * 6], (cards[c].end_quad - cards[c].first_quad) * 6 * sizeof(uint32_t));
+			kept += cards[c].end_quad - cards[c].first_quad;
+			unit_end = kept * 6;
+			// Where the whole tree has it (lit in its crown), larger from
+			// its foot (its vertices nearest the branch: the least along
+			// it); only the card's own vertices, those its quads use
+			{
+				float card_scale = lod->card_scale > 0.0f ? lod->card_scale : 1.0f;
+				float least_along = 2.0f;
+				vec3 foot = v3(0.0f, 0.0f, 0.0f);
+				int feet = 0;
+				bool inside = true;
+
+				for (size_t i = unit_at; i < unit_end; i++)
+				{
+					inside = inside && kept_indices[i] < mesh_out->vertex_count && kept_indices[i] < mesh->vertex_count;
+				}
+				if (!inside)
+				{
+					continue;
+				}
+				for (size_t i = unit_at; i < unit_end; i++)
+				{
+					least_along = fminf(least_along, mesh_out->plant_vertices[kept_indices[i]].along);
+				}
+				for (size_t i = unit_at; i < unit_end; i++)
+				{
+					uint32_t v = kept_indices[i];
+
+					if (mesh_out->plant_vertices[v].along <= least_along + 0.02f)
+					{
+						foot = add(foot, v3(mesh_out->vertices[v].position[0], mesh_out->vertices[v].position[1], mesh_out->vertices[v].position[2]));
+						feet++;
+					}
+				}
+				foot = scale(foot, 1.0f / (float)(feet > 0 ? feet : 1));
+				// (a vertex used by many of its quads: the same each time)
+				for (size_t i = unit_at; i < unit_end; i++)
+				{
+					uint32_t v = kept_indices[i];
+					const float *whole = mesh_out->vertices[v].position;
+
+					mesh->vertices[v].position[0] = foot.x + (whole[0] - foot.x) * card_scale;
+					mesh->vertices[v].position[1] = foot.y + (whole[1] - foot.y) * card_scale;
+					mesh->vertices[v].position[2] = foot.z + (whole[2] - foot.z) * card_scale;
+				}
+			}
+		}
+		memcpy(indices, kept_indices, kept * 6 * sizeof(uint32_t));
 		mesh->index_count[MATERIAL_FOLIAGE] = kept * 6;
+		free(cards);
+		free(by_openness);
+		free(keep);
+		free(kept_indices);
 	}
 	// Only the vertices used, numbered anew; the foliage's and the fruit's
 	// the whole plant's (lit in its crown; the foliage's places as just

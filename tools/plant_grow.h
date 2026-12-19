@@ -608,6 +608,9 @@ typedef struct
 	bool trunk;                        // the trunk's material (the trunk, its knees, a bush's stems)
 	uint32_t first_vertex;             // its bark's
 	uint32_t vertex_end;
+	int parent;                        // the branch it grows out of (its index here; -1: none, a stem or a knee)
+	uint8_t level;                     // its level (0 the trunk; 255 a fruit's stalk)
+	float radius;                      // at its foot
 } plant_bone_t;
 
 // The plant as grown: its vertices, and the triangles of each material
