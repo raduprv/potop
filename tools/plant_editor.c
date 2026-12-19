@@ -1530,6 +1530,7 @@ static void panel(editor_t *editor)
 				if (recipe->curved_twigs)
 				{
 					nk_property_float(context, "Twig arch (of its width; 0: a little)", 0.0f, &recipe->twig_arch, 1.0f, 0.02f, 0.005f);
+					nk_property_float(context, "Twig roll (degrees either way)", 0.0f, &recipe->twig_roll_degrees, 90.0f, 1.0f, 0.5f);
 				}
 			}
 			{

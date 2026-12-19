@@ -506,6 +506,7 @@ typedef struct
 	float twig_meters;                 // trees: a finest branch longer than this has twigs one after the other along it (0: one; -1: the kind's)
 	float twig_share;                  // trees with twigs and leaves: the share of the finest branches that are twigs (0.7)
 	float twig_arch;                   // curved twigs: their sides bent down this much of their width (0: a little, 0.1 .. 0.18)
+	float twig_roll_degrees;           // curved twigs: each turned round its own line at random up to this much either way (0: face up)
 	float twig_density;                // trees with twigs: twigs a meter along the branches, finest and others (0: the kind's)
 	float twig_size;                   // trees with twigs: every twig this long, meters, a little more or less (0: as long as the branch it stands for)
 	float branch_flat;                 // trees: branches out of lying ones only out to their sides, level (0: all round them; 1: flat)

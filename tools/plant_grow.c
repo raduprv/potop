@@ -2365,6 +2365,7 @@ typedef struct
 	float fruit_per_branch;
 	bool no_top_leader;                 // the trunk ends at its top (--top-leader 0)
 	float twig_arch;                    // curved twigs: their sides bent down this much of their width (0: a little)
+	float twig_roll;                    // curved twigs: each turned round its own line up to this much either way (radians; 0: none)
 	float twig_density;                 // trees with twigs: twigs a meter along the branches (0: the kind's)
 	float twig_size;                    // trees with twigs: every twig this long, meters (0: as long as the branch it stands for)
 	float twig_floor;                   // ... but never shorter than this (the finest branches' length, the tree's middling one's)
@@ -3608,7 +3609,7 @@ typedef struct
 static twig_follow_t twig_follow;
 
 static void add_curved_twig(mesh_t *mesh, vec3 base, vec3 along_unit, vec3 across_unit, float length, vec3 normal,
-	const cell_place_t *place, float twig_arch)
+	const cell_place_t *place, float twig_arch, float twig_roll)
 {
 	float width = length * place->aspect;
 	vec3 up_face = normalized(cross(along_unit, across_unit));
@@ -3626,6 +3627,15 @@ static void add_curved_twig(mesh_t *mesh, vec3 base, vec3 along_unit, vec3 acros
 	{
 		up_face = scale(up_face, -1.0f);
 		across_unit = scale(across_unit, -1.0f);
+	}
+	// (turned round its own line a little, each its own way: not all of
+	// them square to the same look; none asked, no random number taken)
+	if (twig_roll > 0.0f)
+	{
+		float roll = random_between(-twig_roll, twig_roll);
+
+		up_face = rotated(up_face, along_unit, roll);
+		across_unit = rotated(across_unit, along_unit, roll);
 	}
 	mesh->plant_random = hash_unit((uint32_t)mesh->vertex_count * 2654435761u + 17u);
 	mesh->plant_extra = 0.0f;
@@ -3903,7 +3913,7 @@ static void add_twig_cards(plant_t *plant, vec3 start, vec3 direction, float len
 		vec3 other_face = cross(direction, other);
 
 		add_curved_twig(&plant->mesh, start, direction, fabsf(side_face.y) >= fabsf(other_face.y) ? side : other, length, normal, place,
-			plant->twig_arch);
+			plant->twig_arch, plant->twig_roll);
 	}
 	else if (plant->twig_density > 0.0f)
 	{
@@ -12502,6 +12512,7 @@ bool plant_recipe_load(plant_recipe_t *recipe, const char *path)
 		else if (strcmp(key, "twig_size") == 0) { recipe->twig_size = strtof(value, NULL); }
 		else if (strcmp(key, "twig_density") == 0) { recipe->twig_density = strtof(value, NULL); }
 		else if (strcmp(key, "twig_arch") == 0) { recipe->twig_arch = strtof(value, NULL); }
+		else if (strcmp(key, "twig_roll_degrees") == 0) { recipe->twig_roll_degrees = fmaxf(strtof(value, NULL), 0.0f); }
 		else if (strcmp(key, "loose_leaves") == 0) { recipe->loose_leaves = strtof(value, NULL); }
 		else if (strcmp(key, "fruit_shape") == 0)
 		{
@@ -12753,6 +12764,10 @@ bool plant_recipe_save(const plant_recipe_t *recipe, const char *path)
 	if (recipe->twig_density > 0.0f)
 	{
 		fprintf(file, "twig_density = %g\n", (double)recipe->twig_density);
+	}
+	if (recipe->twig_roll_degrees > 0.0f)
+	{
+		fprintf(file, "twig_roll_degrees = %g\n", (double)recipe->twig_roll_degrees);
 	}
 	if (recipe->twig_arch > 0.0f)
 	{
@@ -13676,6 +13691,7 @@ bool plant_grow(const plant_recipe_t *recipe, const plant_atlas_t *atlas, plant_
 	plant.twig_share = fminf(fmaxf(recipe->twig_share, 0.0f), 1.0f);
 	plant.no_top_leader = recipe->no_top_leader;
 	plant.twig_arch = recipe->twig_arch > 0.0f ? fminf(recipe->twig_arch, 1.0f) : 0.0f;
+	plant.twig_roll = fminf(fmaxf(recipe->twig_roll_degrees, 0.0f), 90.0f) * PI_F / 180.0f;
 	plant.twig_density = recipe->twig_density > 0.0f ? fminf(recipe->twig_density, 200.0f) : 0.0f;
 	plant.twig_size = recipe->twig_size > 0.0f ? fminf(fmaxf(recipe->twig_size, 0.01f), 5.0f) : 0.0f;
 	plant.branch_flat = fminf(fmaxf(recipe->branch_flat, 0.0f), 1.0f);
