@@ -410,3 +410,20 @@ while iterating). `--soot`, `--stones`, `--smear` switch the layers.
   do not leave bright orange islands inside it.
 - Soot should rise: streaks upward from a few places, not random blotches.
 - Then the field stones (now rounded rectangles in the courses).
+
+## Next (talked over on 19 Dec, nothing written yet)
+
+- **A compute queue of its own** (Vulkan backend): the work with no deadline in a frame taken out of the frame's
+  commands. First the clouds' dome (two domes: one written, one read), then the sky's fine window, then the grass's
+  scatter (a wider frustum, the blades' list doubled: the draw reads the last one finished). Measured on Radu's card:
+  a dome pass costs some 0.2 ms beside its texels (cloud_pieces 16 against 64), the grass's scatter 0.11 ms at the
+  least density; why is not known.
+- **Shadows at night** (there are none now), two ways sharing the baking:
+  - with rays: a ray a pixel to each light that reaches it, on the rays' scene;
+  - without: a small 3D texture a light, how lit each point round it is, baked once with rays where the map is made
+    and read in the game. The light's reach from its strength (quadratic falloff: a few meters), the volume lower
+    than wide. Some 14 to 110 KB a light.
+- **The sun's colour at dawn and dusk** by its angle and the haze.
+- The water's scene copy and the puddles asked of the card too (occlusion queries), if the mirror's turns out well.
+- The near shadow map's moving layer: what moves behind the eye (a windmill) still has it drawn every frame when it
+  is on the map; a shorter distance outside the frustum, or its shadow's box against the frustum.
