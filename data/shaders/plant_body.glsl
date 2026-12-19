@@ -105,10 +105,16 @@ layout(location = 10) centroid in vec4 sky_light;               // plant.vert's:
 layout(location = 0) out vec4 fragment_color;
 #include "scene_depth.glsl"
 
-// Two shaders of this: plant.frag, the whole of it; and plant_depth.frag
+// Three shaders of this: plant.frag, the whole of it; plant_bark.frag
+// (PLANT_BARK: the wood alone, nothing cut out and nothing discarded, so
+// the card tests the depth before the shader runs and what is hidden
+// behind what was drawn costs nothing); and plant_depth.frag
 // (PLANT_DEPTH_ONLY: what is cut out and what is not, nothing else: the
 // depth alone is written; what the plants' lighting costs, the console's
 // render_skip plant_light)
+#ifdef PLANT_BARK
+layout(early_fragment_tests) in;
+#endif
 
 vec3 surroundings(vec3 direction)
 {
@@ -134,7 +140,11 @@ void main()
 	float dry = floor(fade / DRY_FADE);
 	float own_fade = fade - DRY_FADE * dry;
 	bool highlighted = own_fade > 1.5;
+#ifdef PLANT_BARK
+	const bool cut_out = false;
+#else
 	bool cut_out = parameters.z > 0.5;
+#endif
 	// In the water's mirror (temporal_jitter.w 1: a third of the scene's
 	// size, crumpled by the ripples) a plant is drawn plainly: its bark
 	// without its maps and its moss, the sun's shadow from the far map by
@@ -158,8 +168,13 @@ void main()
 	// (the cut out edge's coverage: alpha_cutout)
 	float cut_alpha = 1.0;
 
+#ifdef PLANT_BARK
+	const bool snow_cover = false;
+#else
 	bool snow_cover = more.z > 0.5;
+#endif
 
+#ifndef PLANT_BARK
 	if (snow_cover)
 	{
 		// The snow lying on its boughs: its edge ragged where the bough's
@@ -263,6 +278,7 @@ void main()
 		}
 	}
 	else
+#endif
 	{
 #ifdef PLANT_DEPTH_ONLY
 		fragment_color = vec4(0.0, 0.0, 0.0, 1.0);
@@ -314,16 +330,6 @@ void main()
 			albedo = mix(albedo, moss, clamp(amount * 1.1, 0.0, 0.7));
 		}
 		diffuse = max(dot(normal, sun_direction), 0.0);
-	}
-	// The snow on the bark: on what faces up, in patches
-	if (more.y > 0.0 && !cut_out && !snow_cover && !plant_part_off(PLANT_PART_MOSS_SNOW))
-	{
-		float patches = textureLod(variation_texture, world_position.xz * 0.53 + world_position.y * 0.31, 0.0).r;
-		float cover = clamp(more.y * 1.6 * smoothstep(0.3, 0.8, normal.y) - (1.0 - patches) * 0.6, 0.0, 1.0)
-			* (1.0 - smoothstep(0.0, 0.03, under_water_depth(world_position)));
-		vec3 snow = vec3(0.85, 0.88, 0.92) * (0.75 + 0.25 * clamp(luminance(albedo) * 6.0, 0.0, 1.0));
-
-		albedo = mix(albedo, snow, smoothstep(0.05, 0.45, cover));
 	}
 	// Wet in the rain (rain.h): darker, the more it faces up, and shinier
 	float wet = snow_cover ? 0.0 : weather.y * (0.35 + 0.65 * clamp(normal.y, 0.0, 1.0));

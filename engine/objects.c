@@ -549,10 +549,11 @@ static bool create_plant_pipelines(objects_t *objects)
 {
 	gpu_shader_t *vertex = load_material_shader("plant.vert", 4, 0, 2);
 	gpu_shader_t *fragment = load_material_shader("plant.frag", OBJECT_FRAGMENT_SAMPLERS, LIGHTS_STORAGE_BUFFERS, 2);
+	gpu_shader_t *bark_fragment = load_material_shader("plant_bark.frag", OBJECT_FRAGMENT_SAMPLERS, LIGHTS_STORAGE_BUFFERS, 2);
 	gpu_shader_t *shadow_vertex = load_material_shader("plant_shadow.vert", 0, 0, 2);
 	gpu_shader_t *shadow_fragment = load_material_shader("object_shadow.frag", 1, 0, 2);
 	gpu_pipeline_info_t info;
-	bool ok = vertex != NULL && fragment != NULL && shadow_vertex != NULL && shadow_fragment != NULL;
+	bool ok = vertex != NULL && fragment != NULL && bark_fragment != NULL && shadow_vertex != NULL && shadow_fragment != NULL;
 
 	if (ok)
 	{
@@ -567,8 +568,14 @@ static bool create_plant_pipelines(objects_t *objects)
 		info.depth_test = true;
 		info.depth_write = true;
 		info.multisampled = true;
-		info.alpha_to_coverage = true;
+		// (the wood: its own shader, which discards nothing, and no alpha
+		// to coverage, so the depth is tested before it runs; the snow
+		// lying on the boughs is drawn with the cut out ones)
+		info.fragment_shader = bark_fragment;
+		info.alpha_to_coverage = false;
 		objects->plant_pipeline = gpu_make_pipeline(&info, "plants");
+		info.fragment_shader = fragment;
+		info.alpha_to_coverage = true;
 		info.cull = SDL_GPU_CULLMODE_NONE;
 		objects->plant_alpha_pipeline = gpu_make_pipeline(&info, "plants (alpha tested)");
 		info.vertex_shader = shadow_vertex;
@@ -610,9 +617,9 @@ static bool create_plant_pipelines(objects_t *objects)
 		}
 	}
 
-	gpu_shader_t *shaders[4] = { vertex, fragment, shadow_vertex, shadow_fragment };
+	gpu_shader_t *shaders[5] = { vertex, fragment, bark_fragment, shadow_vertex, shadow_fragment };
 
-	for (int i = 0; i < 4; i++)
+	for (int i = 0; i < 5; i++)
 	{
 		if (shaders[i] != NULL)
 		{
@@ -7100,6 +7107,14 @@ static bool order_draws(objects_t *objects)
 
 // What draw_models asks for, as one number: alpha tested, a plant's, and
 // for the camera's pass which pipeline's (a plant's: its own, no kind)
+// Whether the camera's (and the mirror's) draws take a material with the
+// cut out ones: the snow lying on a plant's boughs too, whose ragged edge
+// discards (the plants' wood is drawn by a shader that discards nothing)
+static bool camera_cut_out(const object_material_t *material)
+{
+	return material->alpha_tested || material->snow_cover;
+}
+
 static uint8_t draw_class(bool camera, bool alpha_tested, bool plants, draw_kind_t kind)
 {
 	return (uint8_t)((alpha_tested ? 1u : 0u) | (plants ? 2u : 0u) | (camera && !plants ? (uint32_t)kind << 2 : 0u));
@@ -7143,7 +7158,7 @@ static void classify_draws(objects_t *objects)
 		{
 			continue;
 		}
-		objects->draw_classes[d] = draw_class(camera, material->alpha_tested, plants,
+		objects->draw_classes[d] = draw_class(camera, camera ? camera_cut_out(material) : material->alpha_tested, plants,
 			camera && !plants ? camera_draw_kind(objects, model, material) : DRAW_OTHERS);
 	}
 }
@@ -7534,7 +7549,7 @@ static void assign_draw_classes(objects_t *objects, uint32_t *draws)
 
 			if ((draws[4 * d + 3] & DRAW_POOLED_CAMERA) != 0u)
 			{
-				camera = camera_class(material->alpha_tested, plants, plants ? DRAW_PLANTS : camera_draw_kind(objects, model, material));
+				camera = camera_class(camera_cut_out(material), plants, plants ? DRAW_PLANTS : camera_draw_kind(objects, model, material));
 			}
 			if ((draws[4 * d + 3] & DRAW_POOLED) != 0u)
 			{
@@ -7798,7 +7813,8 @@ static int draw_models(const objects_t *objects, gpu_render_pass_t *pass, bool a
 			continue;
 		}
 		material = &model->materials[objects->draw_materials[d]];
-		if (material->alpha_tested != alpha_pass || material->texture == NULL || model->plant != plants)
+		if ((camera_drawn(objects->prepared_pass) ? camera_cut_out(material) : material->alpha_tested) != alpha_pass
+			|| material->texture == NULL || model->plant != plants)
 		{
 			continue;
 		}
