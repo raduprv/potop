@@ -50,6 +50,9 @@ typedef enum
 	GPU_PASS_IN_SCENE,             // what the game itself draws in the scene (the world's draw_in_scene)
 	GPU_PASS_GROUND_WORK,          // before the scene: the ground's overlay, the ice, the waterfalls
 	GPU_PASS_UPLOADS,              // before the scene: the terrain's and the water's of this frame sent up, with every upload waiting
+	GPU_PASS_PLANT_BARK,           // the plants' opaque parts drawn: trunks, branches (inside the objects' marks: taken out of the objects')
+	GPU_PASS_PLANT_LEAVES,         // ...their cut-out parts: the leaves' cards (the same)
+	GPU_PASS_IMPOSTORS,            // the far objects' pictures drawn (the same)
 	GPU_PASS_HUD,                  // the interface drawn over the picture
 	GPU_PASS_FRAME,                // the whole frame, from its first command of the world's picture to the last before it is shown (not a part: what the others are parts of)
 	GPU_PASS_COUNT

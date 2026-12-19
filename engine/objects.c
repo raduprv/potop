@@ -8332,10 +8332,23 @@ void objects_draw(objects_t *objects, gpu_render_pass_t *pass, const render_sett
 		gpu_pass_pipeline(pass, objects->prop_shell_pipeline);
 		objects->draw_call_count += draw_moss_shells(objects, pass, settings, time_seconds);
 	}
+	// (the camera's: the card's time for the plants' bark, their leaves
+	// and the impostors, each told by the console's gpu_times apart from
+	// the rest of the objects)
+	bool timed = objects->prepared_pass == PASS_CAMERA;
+
 	if (objects->plant_pipeline != NULL && plants)
 	{
+		if (timed)
+		{
+			gpu_timer_mark_begin(GPU_PASS_PLANT_BARK);
+		}
 		gpu_pass_pipeline(pass, plants_unlit ? objects->plant_depth_pipelines[0] : objects->plant_pipeline);
 		objects->draw_call_count += draw_models(objects, pass, false, DRAW_PLANTS);
+		if (timed)
+		{
+			gpu_timer_mark_end(GPU_PASS_PLANT_BARK);
+		}
 	}
 	if (others)
 	{
@@ -8349,12 +8362,28 @@ void objects_draw(objects_t *objects, gpu_render_pass_t *pass, const render_sett
 	}
 	if (objects->plant_alpha_pipeline != NULL && plants)
 	{
+		if (timed)
+		{
+			gpu_timer_mark_begin(GPU_PASS_PLANT_LEAVES);
+		}
 		gpu_pass_pipeline(pass, plants_unlit ? objects->plant_depth_pipelines[1] : objects->plant_alpha_pipeline);
 		objects->draw_call_count += draw_models(objects, pass, true, DRAW_PLANTS);
+		if (timed)
+		{
+			gpu_timer_mark_end(GPU_PASS_PLANT_LEAVES);
+		}
 	}
 	if ((objects->draw_skip & OBJECTS_SKIP_IMPOSTORS) == 0)
 	{
+		if (timed)
+		{
+			gpu_timer_mark_begin(GPU_PASS_IMPOSTORS);
+		}
 		objects->draw_call_count += draw_impostors(objects, pass);
+		if (timed)
+		{
+			gpu_timer_mark_end(GPU_PASS_IMPOSTORS);
+		}
 	}
 }
 

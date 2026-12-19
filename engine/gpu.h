@@ -412,7 +412,7 @@ void gpu_pass_scissor(gpu_render_pass_t *pass, int x, int y, int width, int heig
 // commands are now, inside a pass or between passes; a slot once a frame.
 // The difference between two slots is the card's time for what was
 // recorded between them (gpu_timer.h keeps those by pass)
-#define GPU_TIMESTAMP_SLOTS 64
+#define GPU_TIMESTAMP_SLOTS 128
 bool gpu_timestamps_begin_frame(uint64_t nanoseconds[GPU_TIMESTAMP_SLOTS]);
 void gpu_timestamp(uint32_t slot);
 
