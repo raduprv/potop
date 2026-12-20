@@ -3675,11 +3675,13 @@ static bool grow_tor(const prop_recipe_t *recipe, prop_mesh_t *mesh)
 					{
 						float thickness = tor->heights[k + 1] - tor->heights[k];
 
-						// (by geology: to where the plane would be along under
-						// the hill, less its thickness here: never drifting)
-						if (geology && k > 0)
+						// (to where the plane would be, flat, or by geology along
+						// under the hill, less where the one below is here:
+						// the planes don't drift off, every sheet's ups and
+						// downs adding up up the tor)
+						if (k > 0)
 						{
-							thickness = tor->heights[k + 1] + tor_hill(&hill, x, z) - hill.top - height;
+							thickness = tor->heights[k + 1] - height + (geology ? tor_hill(&hill, x, z) - hill.top : 0.0f);
 						}
 						if (k > 0)
 						{
