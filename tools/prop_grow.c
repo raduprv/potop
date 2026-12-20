@@ -4847,6 +4847,7 @@ static bool grow_slab_boulder(const prop_recipe_t *recipe, tor_t *tor, prop_mesh
 	int sides;
 	float start;
 	float lean;
+	int spall_count;
 	bool ok;
 	double since;
 
@@ -4891,6 +4892,28 @@ static bool grow_slab_boulder(const prop_recipe_t *recipe, tor_t *tor, prop_mesh
 		// (through the point at its reach, at its middle height)
 		facet[3] = normal.x * cosf(angle) * reach + normal.y * (foot + thick * 0.5f) + normal.z * sinf(angle) * reach;
 	}
+	// (standing, taller than wide: its head split off by one steep joint
+	// (a slanted head) or two from about opposite sides (a blunt point),
+	// 30 to 55 degrees off flat, through its axis near its top)
+	if (thick > least * 1.2f)
+	{
+		int heads = random_unit(&random) < 0.65f ? 1 : 2;
+		float angle = random_between(&random, 0.0f, 2.0f * PROP_PI);
+
+		for (int k = 0; k < heads; k++)
+		{
+			float slope = random_between(&random, 0.52f, 0.96f);
+			float side = angle + (k == 0 ? 0.0f : PROP_PI + random_between(&random, -0.6f, 0.6f));
+			vec_t normal = vec(cosf(side) * sinf(slope), cosf(slope), sinf(side) * sinf(slope));
+			float through = foot + thick * (heads == 1 ? random_between(&random, 0.85f, 0.95f) : random_between(&random, 0.9f, 0.98f));
+			float *facet = tor->facets[tor->facet_count++];
+
+			facet[0] = normal.x;
+			facet[1] = normal.y;
+			facet[2] = normal.z;
+			facet[3] = normal.y * through;
+		}
+	}
 	// (a corner or two broken off its top: a plane slanting down outward)
 	for (int k = (int)(random_unit(&random) * 2.99f); k > 0; k--)
 	{
@@ -4906,24 +4929,53 @@ static bool grow_slab_boulder(const prop_recipe_t *recipe, tor_t *tor, prop_mesh
 		facet[3] = normal.x * cosf(angle) * reach + normal.y * (foot + thick) + normal.z * sinf(angle) * reach;
 	}
 	// (spalls: by its top's edges and on its sides, shallow)
-	tor->spall_count = 2 + (int)(random_unit(&random) * 2.99f);
-	for (int k = 0; k < tor->spall_count; k++)
+	spall_count = 2 + (int)(random_unit(&random) * 2.99f);
+	for (int k = 0; k < spall_count; k++)
 	{
 		float angle = random_between(&random, 0.0f, 2.0f * PROP_PI);
-		float radius = least * random_between(&random, 1.2f, 2.5f);
-		float depth = least * random_between(&random, 0.04f, 0.09f);
+		// (standing: shallower, on its long sides a deep dish showed as a
+		// scoop)
+		bool upright = thick > least * 1.2f;
+		float radius = least * (upright ? random_between(&random, 0.8f, 1.5f) : random_between(&random, 1.2f, 2.5f));
+		float depth = least * (upright ? random_between(&random, 0.02f, 0.035f) : random_between(&random, 0.04f, 0.09f));
 		float reach = hypotf(half_length * cosf(angle), half_width * sinf(angle)) * random_between(&random, 0.85f, 1.0f);
 		// (lying: by its top's edges; standing, taller than wide: anywhere
 		// up its sides, facing out, not cupping its top)
 		bool standing = thick > least * 1.2f;
 		float height = foot + thick * (standing ? random_between(&random, 0.15f, 0.85f) : random_between(&random, 0.55f, 1.0f));
 		vec_t outward = normalized(vec(cosf(angle), standing ? random_between(&random, -0.1f, 0.25f) : random_between(&random, 0.2f, 0.9f), sinf(angle)));
-		vec_t middle = add(vec(cosf(angle) * reach, height, sinf(angle) * reach), scale(outward, radius - depth));
+		vec_t middle;
 
+		// (standing: from its real surface there, found out from its axis
+		// (its sides lean: a reach by its outline alone was deep in it near
+		// its foot, the dish a scoop))
+		if (standing)
+		{
+			float inside = 0.0f;
+			float outside = 3.0f * maximum_of(half_length, half_width) + 1.0f;
+
+			tor->spall_count = k;
+			for (int i = 0; i < 30; i++)
+			{
+				float half = 0.5f * (inside + outside);
+
+				if (tor_mass_distance(tor, vec(cosf(angle) * half, height, sinf(angle) * half)) < 0.0f)
+				{
+					inside = half;
+				}
+				else
+				{
+					outside = half;
+				}
+			}
+			reach = inside;
+		}
+		middle = add(vec(cosf(angle) * reach, height, sinf(angle) * reach), scale(outward, radius - depth));
 		tor->spalls[k][0] = middle.x;
 		tor->spalls[k][1] = middle.y;
 		tor->spalls[k][2] = middle.z;
 		tor->spalls[k][3] = radius;
+		tor->spall_count = k + 1;
 	}
 	{
 		// (its bounds: room for its sides' lean, up and down from its
