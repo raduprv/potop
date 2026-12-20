@@ -2592,7 +2592,8 @@ static bool grow_ledge(const prop_recipe_t *recipe, prop_mesh_t *mesh)
 // stones on top. One stack or a few side by side.
 
 #define TOR_MAX_SLABS 64
-#define TOR_MAX_CORNERS 16
+#define TOR_MAX_CORNERS 32
+#define TOR_HARMONICS 6
 #define TOR_MAX_STACKS 4
 
 typedef struct
@@ -2703,8 +2704,10 @@ static float polygon_reach(const float corners[][2], int count, float x, float z
 	return inside;
 }
 
-// A stack's shape: an ellipse, turned, that its slabs' outlines are cut
-// from, shrinking up the stack, its middle wandering
+// A stack's shape: round its middle, its reach along each direction an
+// ellipse's times waves of 1 to TOR_HARMONICS lobes (no ellipse, no
+// polygon: lumpy, dented, lopsided), the waves drifting up the stack (the
+// outline changes slab to slab), shrinking up it
 typedef struct
 {
 	float half_x;
@@ -2712,24 +2715,53 @@ typedef struct
 	float turn;
 	float scale;                         // how much of it the slab now on top is
 	float center[2];
+	float amplitudes[TOR_HARMONICS];
+	float phases[TOR_HARMONICS];
 } tor_stack_t;
 
-// The ellipse's reach along a direction (x, z), from its middle
-static float tor_stack_reach(const tor_stack_t *stack, float dx, float dz)
+static void tor_stack_waves(tor_stack_t *stack, float irregular, random_t *random)
 {
-	float u = dx * cosf(stack->turn) + dz * sinf(stack->turn);
-	float v = -dx * sinf(stack->turn) + dz * cosf(stack->turn);
-
-	return 1.0f / sqrtf((u * u) / (stack->half_x * stack->half_x) + (v * v) / (stack->half_z * stack->half_z));
+	for (int k = 0; k < TOR_HARMONICS; k++)
+	{
+		// (the fewer lobes, the bigger)
+		stack->amplitudes[k] = irregular * random_between(random, 0.4f, 1.0f) * 0.32f / (1.0f + 0.3f * (float)k);
+		stack->phases[k] = random_between(random, 0.0f, 2.0f * PROP_PI);
+	}
 }
 
-// A slab's outline: its own corners, each at the stack's reach (now) less
-// a little (irregular); none past the one below's edge (but now and then
+// Up a slab: the waves drift
+static void tor_stack_drift(tor_stack_t *stack, random_t *random)
+{
+	for (int k = 0; k < TOR_HARMONICS; k++)
+	{
+		stack->phases[k] += random_between(random, -0.35f, 0.35f) / (1.0f + 0.5f * (float)k);
+		stack->amplitudes[k] *= random_between(random, 0.85f, 1.15f);
+	}
+}
+
+// Its reach along a direction (an angle), from its middle
+static float tor_stack_reach(const tor_stack_t *stack, float angle)
+{
+	float dx = cosf(angle);
+	float dz = sinf(angle);
+	float u = dx * cosf(stack->turn) + dz * sinf(stack->turn);
+	float v = -dx * sinf(stack->turn) + dz * cosf(stack->turn);
+	float wave = 1.0f;
+
+	for (int k = 0; k < TOR_HARMONICS; k++)
+	{
+		wave += stack->amplitudes[k] * cosf((float)(k + 1) * angle + stack->phases[k]);
+	}
+	return maximum_of(wave, 0.3f) / sqrtf((u * u) / (stack->half_x * stack->half_x) + (v * v) / (stack->half_z * stack->half_z));
+}
+
+// A slab's outline: many corners at the stack's reach (now), each a little
+// in or out (irregular); none past the one below's edge (but now and then
 // by a little)
 static void tor_slab_outline(tor_slab_t *slab, const tor_stack_t *stack, const tor_slab_t *below, float irregular, float over,
 	random_t *random)
 {
-	int count = 8 + (int)(random_unit(random) * 7.0f);
+	int count = 18 + (int)(random_unit(random) * 11.0f);
 
 	count = count > TOR_MAX_CORNERS ? TOR_MAX_CORNERS : count;
 	slab->corner_count = count;
@@ -2738,10 +2770,10 @@ static void tor_slab_outline(tor_slab_t *slab, const tor_stack_t *stack, const t
 	slab->reach = 0.0f;
 	for (int c = 0; c < count; c++)
 	{
-		float angle = ((float)c + random_between(random, -0.35f, 0.35f)) * 2.0f * PROP_PI / (float)count;
+		float angle = ((float)c + random_between(random, -0.4f, 0.4f)) * 2.0f * PROP_PI / (float)count;
 		float dx = cosf(angle);
 		float dz = sinf(angle);
-		float out = tor_stack_reach(stack, dx, dz) * stack->scale * (1.0f - irregular * random_unit(random) * 0.35f);
+		float out = tor_stack_reach(stack, angle) * stack->scale * (1.0f + irregular * random_between(random, -0.08f, 0.05f));
 
 		if (below != NULL)
 		{
@@ -2768,13 +2800,27 @@ static void tor_slab_above(tor_slab_t *slab, tor_stack_t *stack, const tor_slab_
 	float center_x;
 	float center_z;
 
+	tor_stack_drift(stack, random);
 	if (chance < 0.1f)
 	{
 		over = random_between(random, 1.02f, 1.07f);
 	}
-	else if (chance < 0.35f)
+	else if (chance < 0.4f)
 	{
+		// (a step: smaller, its middle moved, a lobe of its own)
+		int lobe = (int)(random_unit(random) * (float)TOR_HARMONICS) % TOR_HARMONICS;
+		float angle = random_between(random, 0.0f, 2.0f * PROP_PI);
+		float out = below->reach * random_between(random, 0.05f, 0.25f);
+		float moved_x = stack->center[0] + cosf(angle) * out;
+		float moved_z = stack->center[1] + sinf(angle) * out;
+
 		stack->scale *= random_between(random, shrink, 0.93f);
+		stack->phases[lobe] = random_between(random, 0.0f, 2.0f * PROP_PI);
+		if (polygon_distance(below->corners, below->corner_count, moved_x, moved_z) < -0.5f)
+		{
+			stack->center[0] = moved_x;
+			stack->center[1] = moved_z;
+		}
 	}
 	else
 	{
@@ -2836,7 +2882,21 @@ static bool grow_tor(const prop_recipe_t *recipe, prop_mesh_t *mesh)
 		stack.scale = 1.0f;
 		stack.center[0] = base_x;
 		stack.center[1] = base_z;
+		tor_stack_waves(&stack, irregular, &random);
 		tor_slab_outline(slab, &stack, NULL, irregular, 1.0f, &random);
+		// (the base: sprawling; the stack on it a shape of its own, smaller,
+		// off its middle)
+		{
+			float angle = random_between(&random, 0.0f, 2.0f * PROP_PI);
+			float out = tor_stack_reach(&stack, angle) * random_between(&random, 0.1f, 0.3f);
+
+			stack.half_x *= random_between(&random, 0.7f, 0.92f);
+			stack.half_z *= random_between(&random, 0.7f, 0.92f);
+			stack.turn = random_between(&random, 0.0f, PROP_PI);
+			stack.center[0] += cosf(angle) * out;
+			stack.center[1] += sinf(angle) * out;
+			tor_stack_waves(&stack, irregular, &random);
+		}
 		// (the lowest: into the ground; its top where the first slab's is)
 		slab->bottom = -maximum_of(recipe->sink, 0.0f) - 0.3f;
 		slab->top = random_between(&random, thin, thick);
@@ -4670,9 +4730,9 @@ static const preset_t presets[] =
 	{ "low_outcrop", "triangles=4000 kind=ledge style=gray_sandstone length=7 height=2.2 width=5 beds=4 bed_variety=0.6 bed_steps=0.25 "
 		"undercut=0.2 overhang=0 taper=1.6 laminae=0.5 rounding=0.4 wander=0.7 lumps=0.3 lump_size=1.5 grain=0.4 joints=2 joint_width=0.2 "
 		"slumps=8 blocks=3 ragged_top=0.5 layer_tilt=5 sink=0.25 resolution=170 moss=0.7 lichen=0.3 texture_meters=3" },
-	{ "tor", "triangles=6000 kind=tor style=granite length=7 height=5 width=5 stacks=1 slab_thin=0.3 slab_thick=1.0 shrink=0.8 irregular=0.6 "
+	{ "tor", "triangles=6000 kind=tor style=granite length=9 height=4.5 width=7 stacks=1 slab_thin=0.3 slab_thick=1.0 shrink=0.8 irregular=0.6 "
 		"bevel=0.07 cap_stones=2 grain=0.4 sink=0.3 resolution=160 moss=0.5 lichen=0.5 texture_meters=3" },
-	{ "tor_stacks", "triangles=8000 kind=tor style=granite length=12 height=5 width=6 stacks=3 slab_thin=0.3 slab_thick=1.0 shrink=0.82 "
+	{ "tor_stacks", "triangles=8000 kind=tor style=granite length=14 height=5 width=8 stacks=3 slab_thin=0.3 slab_thick=1.0 shrink=0.82 "
 		"irregular=0.6 bevel=0.07 cap_stones=3 grain=0.4 sink=0.3 resolution=200 moss=0.5 lichen=0.5 texture_meters=3" },
 	{ "dry_wall", "triangles=6000 kind=wall style=granite wall_length=4 wall_height=1.1 wall_thickness=0.6 stone_size=0.4 batter=0.25 ruin=0.15 "
 		"boxiness=0.8 lumps=0.12 grain=0.5 facets=2 facet_depth=0.15 sink=0.05 resolution=9 moss=0.7 lichen=0.6" },
