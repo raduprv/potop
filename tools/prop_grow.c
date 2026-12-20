@@ -3105,6 +3105,13 @@ struct tor
 	float (*offsets)[6];                 // each face in from its joint (meters): -a, +a, -b, +b, below, above
 	float rounding;                      // every edge worn round by so much (meters; at most, if roundings)
 	float *roundings;                    // each cell's own (NULL: all rounding)
+	unsigned char *bare;                 // each cell's faces in the open (bit by face): lumpy
+	float lumps;                         // their lumps, at most (meters)
+	float crack_chance;                  // a crack in a face in the open: how likely
+	float crack_width;                   // its mouth (meters)
+	float crack_depth;                   // how far in (meters)
+	float crack_apart;                   // the lines they're on, this far apart (meters)
+	float lump_length;                   // over how far
 	float apart;                         // no kept cell nearer than this, past the cells round a point (meters)
 	float edge_noise;                    // its edges' fine wandering (meters)
 	float low[3];
@@ -3192,17 +3199,31 @@ static int tor_cell(const tor_t *tor, int sheet, int a, int b)
 	return tor->firsts[sheet] + a + (tor->counts[sheet][0] - 1) * b;
 }
 
+// A number 0..1 from a few others (each cell's own, each joint's own)
+static float tor_chance(int a, int b, int c, uint32_t seed)
+{
+	return (float)(hash_cell(a, b, c, seed) >> 8) / 16777216.0f;
+}
+
 // A cell's distance: a box between its joints, each face in by its
 // offset, its edges round
-static float tor_cell_distance(const tor_t *tor, vec_t p, const float across[2], float below, float above, int sheet, int a, int b)
+static float tor_cell_distance(const tor_t *tor, vec_t p, const float across[2], float below, float above, float lump, int sheet, int a, int b)
 {
 	int cell = tor_cell(tor, sheet, a, b);
-	const float *offsets = tor->offsets[cell];
+	const float *worn = tor->offsets[cell];
+	float offsets[6];
 	int index[2] = { a, b };
 	float q[3];
 	float outside = 0.0f;
 	float r = tor->roundings != NULL ? tor->roundings[cell] : tor->rounding;
+	float distance;
 
+	// (its faces in the open lumpy, the same lumps whichever block's face:
+	// side by side faces as flush as they were)
+	for (int f = 0; f < 6; f++)
+	{
+		offsets[f] = worn[f] + ((tor->bare[cell] >> f) & 1 ? lump : 0.0f);
+	}
 	for (int s = 0; s < 2; s++)
 	{
 		const float *planes = tor->planes[sheet][s];
@@ -3216,7 +3237,54 @@ static float tor_cell_distance(const tor_t *tor, vec_t p, const float across[2],
 
 		outside += m * m;
 	}
-	return sqrtf(outside) + minimum_of(maximum_of(maximum_of(q[0], q[1]), q[2]) + r, 0.0f) - r;
+	distance = sqrtf(outside) + minimum_of(maximum_of(maximum_of(q[0], q[1]), q[2]) + r, 0.0f) - r;
+	// Cracks into its upright faces in the open, near them only: each a V
+	// (open at the face, shut at its depth), from the block's top down
+	// some way, leaning a little, wandering
+	if (tor->crack_chance > 0.0f && distance < tor->crack_depth && distance > -tor->crack_depth)
+	{
+		for (int f = 0; f < 4; f++)
+		{
+			int s = f / 2;
+			int other = 1 - s;
+			const float *planes = tor->planes[sheet][s];
+			const float *others = tor->planes[sheet][other];
+			float in;
+			float along;
+			float low;
+			float half;
+			float crack;
+
+			int line;
+			float middle;
+
+			if (!((tor->bare[cell] >> f) & 1))
+			{
+				continue;
+			}
+			in = (f % 2) == 0 ? across[s] - planes[index[s]] - offsets[f] : planes[index[s] + 1] - offsets[f] - across[s];
+			if (in > tor->crack_depth || in < -tor->crack_depth)
+			{
+				continue;
+			}
+			// (along lines across the face the same in every sheet, as
+			// minor joints going on up through the tor: the nearest one,
+			// cracked in this sheet's block or not)
+			line = (int)floorf(across[other] / tor->crack_apart + 0.5f);
+			middle = ((float)line + lerp(-0.3f, 0.3f, tor_chance(line, other, 11, tor->seed + 37u))) * tor->crack_apart;
+			if (middle < others[index[other]] + tor->crack_width * 2.0f || middle > others[index[other] + 1] - tor->crack_width * 2.0f
+				|| tor_chance(line * 4 + f, sheet, 7, tor->seed + 37u) >= tor->crack_chance)
+			{
+				continue;
+			}
+			along = across[other] - middle + tor->crack_width * 0.8f * noise3(scale(p, 2.0f), tor->seed + 41u + (uint32_t)f);
+			low = lerp(above, below, lerp(0.5f, 1.0f, tor_chance(line * 4 + f, sheet, 10, tor->seed + 37u)));
+			half = tor->crack_width * 0.5f * clamp_float(1.0f - in / tor->crack_depth, 0.0f, 1.0f) * clamp_float((p.y - low) / (tor->crack_width * 2.0f), 0.0f, 1.0f);
+			crack = maximum_of(fabsf(along) - half, maximum_of(in - tor->crack_depth, low - p.y));
+			distance = maximum_of(distance, -crack);
+		}
+	}
+	return distance;
 }
 
 static float tor_distance(const tor_t *tor, vec_t p, float give_up)
@@ -3226,6 +3294,7 @@ static float tor_distance(const tor_t *tor, vec_t p, float give_up)
 	float box = 0.0f;
 	float coordinates[3] = { p.x, p.y, p.z };
 	float heights[TOR_MAX_SHEETS + 1];
+	float lump;
 	int sheet;
 
 	// (off its bounds: that far at least)
@@ -3245,6 +3314,7 @@ static float tor_distance(const tor_t *tor, vec_t p, float give_up)
 	}
 	tor_upright(tor, p, across);
 	tor_sheet_heights(tor, p.x, p.z, heights);
+	lump = tor->lumps > 0.0f ? tor->lumps * fractal3(scale(p, 1.0f / tor->lump_length), 2, tor->seed + 9u) : 0.0f;
 	sheet = 0;
 	while (sheet + 2 < tor->sheet_planes && heights[sheet + 1] <= p.y)
 	{
@@ -3279,7 +3349,7 @@ static float tor_distance(const tor_t *tor, vec_t p, float give_up)
 					{
 						continue;
 					}
-					best = minimum_of(best, tor_cell_distance(tor, p, across, heights[y], heights[y + 1], y, a, b));
+					best = minimum_of(best, tor_cell_distance(tor, p, across, heights[y], heights[y + 1], lump, y, a, b));
 				}
 			}
 		}
@@ -3306,11 +3376,6 @@ static void tor_place(const tor_t *tor, float a, float b, float *x, float *z)
 	*z = (b * tor->normals[0][0] - a * tor->normals[1][0]) / determinant;
 }
 
-// A number 0..1 from a few others (each cell's own, each joint's own)
-static float tor_chance(int a, int b, int c, uint32_t seed)
-{
-	return (float)(hash_cell(a, b, c, seed) >> 8) / 16777216.0f;
-}
 
 // How much of a cell's area (a0..a1 by b0..b1, across the upright sets)
 // kept cells of another sheet cover
@@ -3720,13 +3785,22 @@ static bool grow_tor(const prop_recipe_t *recipe, prop_mesh_t *mesh)
 	}
 	tor->kept = calloc((size_t)tor->cell_count, 1);
 	tor->offsets = calloc((size_t)tor->cell_count, sizeof(tor->offsets[0]));
+	tor->bare = calloc((size_t)tor->cell_count, 1);
+	tor->lumps = clamp_float(recipe->face_lumps, 0.0f, 1.0f) * 0.15f;
+	tor->lump_length = 1.2f;
+	// (cracks no narrower than two cells: the grid would lose them)
+	tor->crack_chance = clamp_float(recipe->cracks, 0.0f, 1.0f);
+	tor->crack_width = maximum_of(recipe->crack_width, cell * 2.0f);
+	tor->crack_depth = maximum_of(recipe->crack_depth, tor->crack_width);
+	tor->crack_apart = spacing * 0.45f;
 	if (geology)
 	{
 		tor->roundings = calloc((size_t)tor->cell_count, sizeof(float));
 		tor->rounding = clamp_float(recipe->bevel, 0.0f, 0.5f) * 1.5f;
 	}
-	if (tor->kept == NULL || tor->offsets == NULL || (geology && tor->roundings == NULL))
+	if (tor->kept == NULL || tor->offsets == NULL || tor->bare == NULL || (geology && tor->roundings == NULL))
 	{
+		free(tor->bare);
 		free(tor->roundings);
 		free(tor->kept);
 		free(tor->offsets);
@@ -3842,13 +3916,15 @@ static bool grow_tor(const prop_recipe_t *recipe, prop_mesh_t *mesh)
 						int first = here < other ? here : other;
 						int second = here < other ? other : here;
 
-						offsets[f] = tor_chance(first, second, 1, tor->seed + 17u) < open * 0.5f ? min_step : 0.0f;
+						offsets[f] = tor_chance(first, second, 1, tor->seed + 17u) < open * 0.25f ? min_step : 0.0f;
 					}
 					else
 					{
 						// (a sheet worn back about as much all along a side;
 						// now and then a block a step more or less)
-						float step_more = tor_chance(here, f, 3, tor->seed + 23u) < 0.2f ? (tor_chance(here, f, 4, tor->seed + 23u) < 0.5f ? -1.0f : 1.0f) : 0.0f;
+						float step_more = tor_chance(here, f, 3, tor->seed + 23u) < 0.1f ? (tor_chance(here, f, 4, tor->seed + 23u) < 0.5f ? -1.0f : 1.0f) : 0.0f;
+
+						tor->bare[here] |= (unsigned char)(1u << f);
 
 						offsets[f] = maximum_of(roundf(wear * lerp(0.6f, 1.4f, tor_chance(y, f, 2, tor->seed + 19u)) / min_step) + step_more, 0.0f) * min_step;
 					}
@@ -3868,6 +3944,10 @@ static bool grow_tor(const prop_recipe_t *recipe, prop_mesh_t *mesh)
 				}
 				offsets[4] = 0.0f;
 				offsets[5] = 0.0f;
+				if (y + 1 == sheets)
+				{
+					tor->bare[here] |= (unsigned char)(1u << 5);
+				}
 				if (y + 1 < sheets)
 				{
 					float covered = tor_covered(tor, y + 1, tor->planes[y][0][a], tor->planes[y][0][a + 1], tor->planes[y][1][b], tor->planes[y][1][b + 1]);
@@ -3879,6 +3959,7 @@ static bool grow_tor(const prop_recipe_t *recipe, prop_mesh_t *mesh)
 					else if (covered < 0.001f)
 					{
 						offsets[5] = roundf(wear * 0.5f * lerp(0.6f, 1.4f, tor_chance(here, 5, 2, tor->seed + 19u)) / min_step) * min_step;
+						tor->bare[here] |= (unsigned char)(1u << 5);
 					}
 				}
 			}
@@ -3898,7 +3979,7 @@ static bool grow_tor(const prop_recipe_t *recipe, prop_mesh_t *mesh)
 				}
 			}
 		}
-		tor->apart = maximum_of(smallest - tor->wave * 2.0f - tor->rounding - min_step, cell);
+		tor->apart = maximum_of(smallest - tor->wave * 2.0f - tor->rounding - tor->lumps - min_step, cell);
 	}
 	// Its bounds: the kept cells' corners
 	tor->low[0] = tor->low[1] = tor->low[2] = 1e9f;
@@ -3946,7 +4027,7 @@ static bool grow_tor(const prop_recipe_t *recipe, prop_mesh_t *mesh)
 	}
 	for (int k = 0; k < 3; k++)
 	{
-		float pad = tor->wave * 2.0f + tor->rounding + tor->edge_noise + min_step + 0.1f;
+		float pad = tor->wave * 2.0f + tor->rounding + tor->edge_noise + tor->lumps + min_step + 0.1f;
 
 		tor->low[k] -= pad;
 		tor->high[k] += pad;
@@ -3961,6 +4042,7 @@ static bool grow_tor(const prop_recipe_t *recipe, prop_mesh_t *mesh)
 			free(tor->kept);
 			free(tor->offsets);
 			free(tor->roundings);
+			free(tor->bare);
 			free(tor->table);
 			free(tor);
 			prop_error("No memory");
@@ -4033,6 +4115,7 @@ static bool grow_tor(const prop_recipe_t *recipe, prop_mesh_t *mesh)
 	free(tor->kept);
 	free(tor->offsets);
 	free(tor->roundings);
+	free(tor->bare);
 	free(tor->table);
 	free(tor);
 	return ok;
@@ -5748,6 +5831,7 @@ static const field_t fields[] =
 	{ "geology", FIELD_INT, offsetof(prop_recipe_t, geology) },
 	{ "overburden", FIELD_FLOAT, offsetof(prop_recipe_t, overburden) },
 	{ "dome", FIELD_FLOAT, offsetof(prop_recipe_t, dome) },
+	{ "face_lumps", FIELD_FLOAT, offsetof(prop_recipe_t, face_lumps) },
 	{ "crack_depth", FIELD_FLOAT, offsetof(prop_recipe_t, crack_depth) },
 	{ "taper", FIELD_FLOAT, offsetof(prop_recipe_t, taper) },
 	{ "ragged_top", FIELD_FLOAT, offsetof(prop_recipe_t, ragged_top) },
@@ -5907,6 +5991,7 @@ static void base_defaults(prop_recipe_t *recipe)
 	recipe->sheet_wave = 0.6f;
 	recipe->overburden = 4.0f;
 	recipe->dome = 0.2f;
+	recipe->face_lumps = 0.5f;
 	recipe->crack_depth = 0.25f;
 	recipe->laminae = 0.5f;
 	recipe->break_flatness = 0.8f;

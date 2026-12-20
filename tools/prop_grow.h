@@ -168,7 +168,7 @@ typedef struct
 	float profile;                         // the slabs' sides: bulging here, undercut there (0: straight up .. 1: a third of a slab deep)
 	float chips;                           // chips off the slabs' edges: about how many a meter and a half of edge (0..4)
 	float chip_size;                       // a chip's, at most (meters)
-	float cracks;                          // cracks into the slabs' sides, worn open (not through): about how many a meter and a half of edge (0..4)
+	float cracks;                          // tor: how many of the blocks' faces in the open have a crack (0..1)
 	float crack_width;                     // their mouths' (meters)
 	float crack_depth;                     // how far in (meters)
 	float juts;                            // (no longer used: recipes that have it still read)
@@ -183,6 +183,7 @@ typedef struct
 	int geology;                           // 0: its shape from length, width, shrink; 1: grown as a tor grows (rotted under a hill, washed out)
 	float overburden;                      // by geology: how much rock was once over its top (meters)
 	float dome;                            // by geology: the hill domed over it (0: flat .. 1)
+	float face_lumps;                      // the blocks' faces in the open lumpy (0: flat .. 1: by 15 cm)
 
 	int variants;                          // made with the next seeds too, as name_1.pobj .. name_N.pobj (potop_prop --all)
 } prop_recipe_t;

@@ -788,6 +788,10 @@ static void panel(editor_t *editor)
 			slider(context, "Full height out to (share)", &recipe->shrink, 0.3f, 1.0f, 0.01f);
 			slider(context, "Shape irregular", &recipe->irregular, 0.0f, 1.0f, 0.01f);
 			slider(context, "Edges round (m)", &recipe->bevel, 0.0f, 0.5f, 0.005f);
+			slider(context, "Faces lumpy", &recipe->face_lumps, 0.0f, 1.0f, 0.01f);
+			slider(context, "Cracks (faces with one)", &recipe->cracks, 0.0f, 1.0f, 0.01f);
+			slider(context, "Cracks' mouths (m)", &recipe->crack_width, 0.01f, 0.5f, 0.005f);
+			slider(context, "Cracks' depth (m)", &recipe->crack_depth, 0.02f, 2.0f, 0.01f);
 			slider(context, "Edges' fine wandering", &recipe->grain, 0.0f, 1.0f, 0.02f);
 			whole(context, "Stones on top", &recipe->cap_stones, 0, 16);
 		}
