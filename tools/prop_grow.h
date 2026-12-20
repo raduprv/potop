@@ -159,7 +159,7 @@ typedef struct
 	int stacks;                            // stacks side by side (1..4)
 	float slab_thin;                       // a slab's thickness: from (meters)
 	float slab_thick;                      // to (meters; thinner up high)
-	float shrink;                          // a slab is this much of the one below at least (.. 1; now and then a little more)
+	float shrink;                          // a stack's top slab about this much of its foot (narrower evenly up it, in steps)
 	float irregular;                       // their outlines' corners in and out (0..1)
 	float bevel;                           // every edge worn round by so much (meters)
 	int cap_stones;                        // angular stones on top

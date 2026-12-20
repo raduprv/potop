@@ -3287,6 +3287,7 @@ typedef struct
 	float half_z;
 	float turn;
 	float scale;                         // how much of it the slab now on top is
+	float taper;                         // how much smaller at its top than at its foot (0..1 of it)
 	float center[2];
 	float amplitudes[TOR_HARMONICS];
 	float phases[TOR_HARMONICS];
@@ -3368,7 +3369,7 @@ static void tor_slab_outline(tor_slab_t *slab, const tor_stack_t *stack, const t
 // and drifts. Where flush meets stepped, a jog at the corner (not a
 // slanting edge from nothing to the step: a sliver too thin again).
 static void tor_slab_above(tor_slab_t *slab, tor_stack_t *stack, const tor_slab_t *below, float shrink, float irregular, float thickness,
-	float min_step, random_t *random)
+	float min_step, float up, random_t *random)
 {
 	float steps[TOR_MAX_CORNERS];
 	int count = below->corner_count;
@@ -3385,7 +3386,6 @@ static void tor_slab_above(tor_slab_t *slab, tor_stack_t *stack, const tor_slab_
 		float moved_x = stack->center[0] + cosf(angle) * out;
 		float moved_z = stack->center[1] + sinf(angle) * out;
 
-		stack->scale *= random_between(random, shrink, 0.93f);
 		stack->phases[lobe] = random_between(random, 0.0f, 2.0f * PROP_PI);
 		if (polygon_distance(below->corners, below->corner_count, moved_x, moved_z) < -0.5f)
 		{
@@ -3393,10 +3393,11 @@ static void tor_slab_above(tor_slab_t *slab, tor_stack_t *stack, const tor_slab_
 			stack->center[1] = moved_z;
 		}
 	}
-	else
-	{
-		stack->scale *= random_between(random, 0.97f, 1.0f);
-	}
+	// Narrower the higher, evenly on the whole (the steps come where the
+	// narrowing has gathered to min_step: a stair of them up it, not one
+	// jump from a wide foot to a pillar), now and then a little more
+	(void)shrink;
+	stack->scale = minimum_of(stack->scale, maximum_of(1.0f - stack->taper * powf(up, 1.2f), 0.2f) * random_between(random, 0.97f, 1.0f));
 	// Each corner's step in, along its ray from the slab below's middle
 	// (the whole stack's slabs on the same rays: its outline stays one
 	// the rays cross once, never crossing itself): to where the ray leaves
@@ -3660,6 +3661,8 @@ static bool grow_tor(const prop_recipe_t *recipe, prop_mesh_t *mesh)
 		stack.half_z = half_width * random_between(&random, 0.8f, 1.0f);
 		stack.turn = random_between(&random, -0.2f, 0.2f);
 		stack.scale = 1.0f;
+		// (its top about shrink of its foot, each stack its own)
+		stack.taper = clamp_float((1.0f - shrink) * random_between(&random, 0.8f, 1.2f), 0.0f, 0.8f);
 		stack.center[0] = base_x;
 		stack.center[1] = base_z;
 		tor_stack_waves(&stack, irregular, &random);
@@ -3670,8 +3673,8 @@ static bool grow_tor(const prop_recipe_t *recipe, prop_mesh_t *mesh)
 			float angle = random_between(&random, 0.0f, 2.0f * PROP_PI);
 			float out = tor_stack_reach(&stack, angle) * random_between(&random, 0.1f, 0.3f);
 
-			stack.half_x *= random_between(&random, 0.7f, 0.92f);
-			stack.half_z *= random_between(&random, 0.7f, 0.92f);
+			stack.half_x *= random_between(&random, 0.82f, 0.95f);
+			stack.half_z *= random_between(&random, 0.82f, 0.95f);
 			stack.turn = random_between(&random, 0.0f, PROP_PI);
 			stack.center[0] += cosf(angle) * out;
 			stack.center[1] += sinf(angle) * out;
@@ -3696,7 +3699,7 @@ static bool grow_tor(const prop_recipe_t *recipe, prop_mesh_t *mesh)
 				break;
 			}
 			tor_slab_above(&tor->slabs[tor->slab_count], &stack, &tor->slabs[tor->slab_count - 1], shrink, irregular, thickness, min_step,
-				&random);
+				(top + thickness * 0.5f) / height, &random);
 			top = tor->slabs[tor->slab_count].top;
 			tor->slab_count++;
 		}

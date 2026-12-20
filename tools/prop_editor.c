@@ -772,7 +772,7 @@ static void panel(editor_t *editor)
 			whole(context, "Stacks", &recipe->stacks, 1, 4);
 			slider(context, "Slabs: thinnest (m)", &recipe->slab_thin, 0.15f, 3.0f, 0.01f);
 			slider(context, "Slabs: thickest (m)", &recipe->slab_thick, 0.15f, 4.0f, 0.01f);
-			slider(context, "Each at least this of the one below", &recipe->shrink, 0.3f, 1.0f, 0.01f);
+			slider(context, "Its top: this much of its foot", &recipe->shrink, 0.3f, 1.0f, 0.01f);
 			slider(context, "Outlines irregular", &recipe->irregular, 0.0f, 1.0f, 0.01f);
 			slider(context, "Bevel (m)", &recipe->bevel, 0.0f, 0.5f, 0.005f);
 			slider(context, "Edges' fine wandering", &recipe->grain, 0.0f, 1.0f, 0.02f);
