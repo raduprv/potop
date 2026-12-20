@@ -3164,6 +3164,7 @@ struct tor
 	// changing slowly along it, its middle going this way and that)
 	int crack_count;
 	tor_crack_t cracks[16];              // their stops and parents: cracks before them
+	bool pillows;                        // the cracks the edges of pillows (in its distance), not sculpted
 	float blend;                         // the dents' edges smoothed over this far (meters)
 	float lumps_large;                   // its lumps' (meters): large, middle, small
 	float lumps_middle;
@@ -3342,6 +3343,8 @@ static float tor_cell_distance(const tor_t *tor, vec_t p, const float across[2],
 }
 
 // Only its shape: the lump, pressed in, lumpy
+static float tor_crack_across(const tor_t *tor, const tor_crack_t *crack, vec_t p);
+
 static float tor_mass_distance(const tor_t *tor, vec_t p)
 {
 	float dx = p.x - tor->blob_center[0];
@@ -3363,6 +3366,32 @@ static float tor_mass_distance(const tor_t *tor, vec_t p)
 		float h = clamp_float(0.5f + 0.5f * (best - plane) / tor->blend, 0.0f, 1.0f);
 
 		best = lerp(plane, best, h) + tor->blend * h * (1.0f - h);
+	}
+	// (its cracks as the edges of pillows: each block between them (by
+	// which side of each crack it is on) out or in by its own, its edges
+	// round down into the cracks, a groove between two blocks; near its
+	// surface only)
+	if (tor->pillows && tor->crack_count > 0 && fabsf(best) < 1.0f)
+	{
+		const float radius = 0.25f;
+		uint32_t sides = 0;
+		float nearest = 1e9f;
+		float out;
+		float t;
+
+		for (int c = 0; c < tor->crack_count; c++)
+		{
+			float across = tor_crack_across(tor, &tor->cracks[c], p);
+
+			if (across > 0.0f)
+			{
+				sides |= 1u << c;
+			}
+			nearest = minimum_of(nearest, fabsf(across));
+		}
+		out = lerp(-0.15f, 0.1f, (float)(hash_cell((int)sides, 7, 3, tor->seed + 81u) >> 8) / 16777216.0f);
+		t = clamp_float(nearest / radius, 0.0f, 1.0f);
+		best += radius * (1.0f - t) * (1.0f - t) - out;
 	}
 	// (lumps: large, middle, small; everywhere: a jump in the distance is
 	// a hole in its mesh)
@@ -3515,7 +3544,7 @@ static bool tor_sculpt(const tor_t *tor, prop_mesh_t *mesh)
 	tor_edges_t edges;
 	bool ok = true;
 
-	if (tor == NULL || !tor->shape_only || tor->crack_count == 0)
+	if (tor == NULL || !tor->shape_only || tor->crack_count == 0 || tor->pillows)
 	{
 		return true;
 	}
@@ -4087,6 +4116,7 @@ static bool grow_tor_mass(const prop_recipe_t *recipe, tor_t *tor, prop_mesh_t *
 		float upright_turn = random_between(&random, 0.0f, 2.0f * PROP_PI);
 
 		tor->crack_count = uprights + lying;
+		tor->pillows = true;
 		for (int c = 0; c < uprights; c++)
 		{
 			tilts[c] = PROP_PI * 0.5f;
