@@ -375,28 +375,22 @@ void main()
 	// where it worked them out)
 	bool reach_given = sun_reach.x >= 0.0;
 	float shadowed = sun_reaches ? 1.0 : 0.0;
-	// (what comes through a leaf from behind: the sun's, all its shadow, not
-	// the share the leaf's face takes; a leaf the hill hides gets none)
-	float behind = 1.0;
 
 	if (sun_reaches && !plant_part_off(PLANT_PART_CLOUDS))
 	{
 		shadowed = reach_given ? sun_reach.x : cloud_light(world_position, sun_direction);
 	}
-	behind = shadowed;
 	if (shadowed > 0.01 && !plant_part_off(PLANT_PART_SHADOWS))
 	{
 		if (cut_out)
 		{
 			float far_map = reach_given ? sun_reach.y : sun_visibility_far_taps(shadow_position, in_mirror || shadow_quick.x > 0.5);
 
-			behind = shadowed * far_map;
 			shadowed *= mix(1.0, far_map, 0.7);
 		}
 		else
 		{
 			shadowed *= in_mirror ? sun_visibility_far_taps(shadow_position, true) : sun_visibility(shadow_position, near_shadow_position);
-			behind = shadowed;
 		}
 	}
 	// What shines through is yellower than what it lights
@@ -405,11 +399,10 @@ void main()
 
 	// (a leaf's sun: what its own crown leaves of it, plant.vert)
 	shadowed *= cut_out ? crown_sun : 1.0;
-	behind *= cut_out ? crown_sun : 1.0;
 	// (what comes through from behind takes the crown's whole shade, as the
 	// glow does, not the half of it the sun on a leaf's face takes: at
 	// half, the more was let through the less of the crown's depth showed)
-	vec3 lit = albedo * (sun_color * (diffuse * sun_shade * shadowed + (through + through_back) * shade * vec3(1.1, 1.15, 0.7) * behind)
+	vec3 lit = albedo * (sun_color * (diffuse * sun_shade + (through + through_back) * shade * vec3(1.1, 1.15, 0.7)) * shadowed
 		+ (around + lamps) * shade * bark_occlusion);
 
 	if (bark_reflecting > 0.0 && !plant_part_off(PLANT_PART_BARK_SHINE))
