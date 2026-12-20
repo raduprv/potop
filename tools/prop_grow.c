@@ -2644,11 +2644,9 @@ typedef struct
 	float chip_depths[TOR_MAX_CHIPS][4];     // each plane this far in from the point
 	float chip_reach[TOR_MAX_CHIPS];         // nothing of it farther from the point than this, in the slab
 	// Cracks into its sides, worn open: a V groove from the surface in, its
-	// mouth crack_widths wide, crack_depths deep; up and down its side
-	// (between crack_lows and crack_highs) or along it (a parting: at
-	// crack_lows' height, crack_highs long)
+	// mouth crack_widths wide, crack_depths deep, up and down its side
+	// (between crack_lows and crack_highs)
 	int crack_count;
-	bool crack_along[TOR_MAX_CRACKS];
 	float crack_points[TOR_MAX_CRACKS][3];   // on its edge
 	float crack_outward[TOR_MAX_CRACKS][2];  // (x, z)
 	float crack_widths[TOR_MAX_CRACKS];
@@ -2771,22 +2769,13 @@ static float tor_distance(const tor_t *tor, vec_t p, float give_up)
 			float across;
 			float crack;
 
-			if (in > slab->crack_depths[c] + 0.1f || fabsf(sideways) > slab->crack_highs[c] + width + 0.3f)
+			if (in > slab->crack_depths[c] + 0.1f || fabsf(sideways) > width + 0.3f)
 			{
 				continue;
 			}
 			// (V: open at the surface, shut at its depth; shut too toward its
 			// ends, no square ends; wandering a little)
 			half = width * 0.5f * clamp_float(1.0f - in / slab->crack_depths[c], 0.0f, 1.0f);
-			if (slab->crack_along[c])
-			{
-				float end = clamp_float(fabsf(sideways) / (slab->crack_highs[c] * 0.5f), 0.0f, 1.0f);
-
-				half *= 1.0f - end * end;
-				across = p.y - slab->crack_lows[c] + width * 0.6f * noise3(vec(p.x * 1.5f, 0.3f, p.z * 1.5f), tor->seed + 51u + (uint32_t)c);
-				crack = fabsf(across) - half;
-			}
-			else
 			{
 				float length = maximum_of(slab->crack_highs[c] - slab->crack_lows[c], 0.05f);
 				float end = clamp_float((slab->crack_highs[c] - p.y) / length, 0.0f, 1.0f);
@@ -3032,9 +3021,8 @@ static void tor_slab_chips(tor_slab_t *slab, const prop_recipe_t *recipe, random
 }
 
 // Cracks into a slab's sides, worn open, short of going through: up and
-// down its side (from its top down some way, or all of it), now and then
-// along it (a parting in a thick one); cracks: about how many a meter and
-// a half of edge
+// down its side (from its top down some way, or all of it); cracks: about
+// how many a meter and a half of edge
 static void tor_slab_cracks(tor_slab_t *slab, const prop_recipe_t *recipe, random_t *random)
 {
 	float perimeter = 0.0f;
@@ -3056,10 +3044,8 @@ static void tor_slab_cracks(tor_slab_t *slab, const prop_recipe_t *recipe, rando
 		float dx = cosf(angle);
 		float dz = sinf(angle);
 		float edge = polygon_reach(slab->corners, slab->corner_count, slab->center[0], slab->center[1], dx, dz, slab->reach * 3.0f);
-		bool along = thickness > 0.6f && random_unit(random) < 0.3f;
 		int n = slab->crack_count;
 
-		slab->crack_along[n] = along;
 		slab->crack_points[n][0] = slab->center[0] + dx * edge;
 		slab->crack_points[n][1] = (slab->top + slab->bottom) * 0.5f;
 		slab->crack_points[n][2] = slab->center[1] + dz * edge;
@@ -3067,16 +3053,8 @@ static void tor_slab_cracks(tor_slab_t *slab, const prop_recipe_t *recipe, rando
 		slab->crack_outward[n][1] = dz;
 		slab->crack_widths[n] = width * random_between(random, 0.5f, 1.2f);
 		slab->crack_depths[n] = depth * random_between(random, 0.5f, 1.2f);
-		if (along)
-		{
-			slab->crack_lows[n] = slab->bottom + thickness * random_between(random, 0.3f, 0.7f);
-			slab->crack_highs[n] = random_between(random, 0.5f, 2.0f);
-		}
-		else
-		{
-			slab->crack_highs[n] = slab->top + 0.1f;
-			slab->crack_lows[n] = random_unit(random) < 0.5f ? slab->bottom - 0.1f : slab->top - thickness * random_between(random, 0.3f, 0.8f);
-		}
+		slab->crack_highs[n] = slab->top + 0.1f;
+		slab->crack_lows[n] = random_unit(random) < 0.5f ? slab->bottom - 0.1f : slab->top - thickness * random_between(random, 0.3f, 0.8f);
 		slab->crack_count++;
 	}
 }
