@@ -4148,12 +4148,255 @@ static float tor_field_distance(const tor_field_t *field, vec_t p)
 		+ sqrtf(off) * field->step;
 }
 
+// A pile of blocks, for weathering: lying sheets one on another (each its
+// own thickness), each sheet cut into blocks by upright joints along two
+// ways (each sheet's shifted its own, so the joints of two sheets don't
+// meet); the joints a little wavy
+typedef struct tor_blocks
+{
+	int sheet_count;
+	float sheets[33];          // the sheets' bounds, low to high
+	float shifts[32][2];       // each sheet's upright joints shifted along each way
+	int cut_count[2];
+	float cuts[2][40];         // the upright joints along each way, low to high
+	float turn;
+	uint32_t seed;
+} tor_blocks_t;
+
+// The nearest of sorted bounds to a value: its index (of the span the value
+// is in) and how far to its nearer bound
+static int tor_blocks_span(const float *bounds, int count, float value, float *apart)
+{
+	int span = 0;
+
+	while (span + 2 < count && value > bounds[span + 1])
+	{
+		span++;
+	}
+	*apart = minimum_of(fabsf(value - bounds[span]), fabsf(bounds[span + 1] - value));
+	return span;
+}
+
+// Which block a point is in (its id), how far it is to its nearest joint
+// and the block's middle
+static uint32_t tor_blocks_at(const tor_blocks_t *blocks, vec_t p, float *apart, vec_t *middle)
+{
+	float wave_y = 0.25f * fractal3(scale(p, 1.0f / 2.5f), 2, blocks->seed + 3u);
+	float wave_u = 0.30f * fractal3(scale(p, 1.0f / 2.5f), 2, blocks->seed + 5u);
+	float wave_v = 0.30f * fractal3(scale(p, 1.0f / 2.5f), 2, blocks->seed + 7u);
+	float u = p.x * cosf(blocks->turn) + p.z * sinf(blocks->turn);
+	float v = -p.x * sinf(blocks->turn) + p.z * cosf(blocks->turn);
+	float apart_y;
+	float apart_u;
+	float apart_v;
+	int sheet = tor_blocks_span(blocks->sheets, blocks->sheet_count + 1, p.y + wave_y, &apart_y);
+	int along_u = tor_blocks_span(blocks->cuts[0], blocks->cut_count[0], u + blocks->shifts[sheet][0] + wave_u, &apart_u);
+	int along_v = tor_blocks_span(blocks->cuts[1], blocks->cut_count[1], v + blocks->shifts[sheet][1] + wave_v, &apart_v);
+
+	float middle_u = 0.5f * (blocks->cuts[0][along_u] + blocks->cuts[0][along_u + 1]) - blocks->shifts[sheet][0];
+	float middle_v = 0.5f * (blocks->cuts[1][along_v] + blocks->cuts[1][along_v + 1]) - blocks->shifts[sheet][1];
+
+	*apart = minimum_of(minimum_of(apart_y, apart_u), apart_v);
+	*middle = vec(middle_u * cosf(blocks->turn) - middle_v * sinf(blocks->turn), 0.5f * (blocks->sheets[sheet] + blocks->sheets[sheet + 1]),
+		middle_u * sinf(blocks->turn) + middle_v * cosf(blocks->turn));
+	return (uint32_t)sheet * 4096u + (uint32_t)along_u * 64u + (uint32_t)along_v;
+}
+
+// Blocks loose after weathering (not held by the ground through others)
+// dropped straight down until they rest on something, lowest first; crumbs
+// (too small) gone
+static bool tor_settle(tor_field_t *field, unsigned char *solid, int ground)
+{
+	size_t count = (size_t)field->counts[0] * (size_t)field->counts[1] * (size_t)field->counts[2];
+	size_t layer = (size_t)field->counts[0];
+	size_t sheet = (size_t)field->counts[0] * (size_t)field->counts[1];
+	int32_t *labels = malloc(count * sizeof(int32_t));
+	uint32_t *stack = malloc(count * sizeof(uint32_t));
+	uint32_t *members = malloc(count * sizeof(uint32_t));
+	int part_count = 0;
+	int part_capacity = 256;
+	int *part_low = malloc((size_t)part_capacity * sizeof(int));
+	size_t *part_size = malloc((size_t)part_capacity * sizeof(size_t));
+	size_t *part_first = NULL;
+	int *order = NULL;
+	bool ok = labels != NULL && stack != NULL && members != NULL && part_low != NULL && part_size != NULL;
+
+	// (the parts: voxels of rock joined face to face)
+	for (size_t at = 0; at < count && ok; at++)
+	{
+		labels[at] = -1;
+	}
+	for (size_t start = 0; start < count && ok; start++)
+	{
+		size_t top = 0;
+
+		if (!solid[start] || labels[start] >= 0)
+		{
+			continue;
+		}
+		if (part_count == part_capacity)
+		{
+			int *more_low;
+			size_t *more_size;
+
+			part_capacity *= 2;
+			more_low = realloc(part_low, (size_t)part_capacity * sizeof(int));
+			if (more_low != NULL)
+			{
+				part_low = more_low;
+			}
+			more_size = realloc(part_size, (size_t)part_capacity * sizeof(size_t));
+			if (more_size != NULL)
+			{
+				part_size = more_size;
+			}
+			if (more_low == NULL || more_size == NULL)
+			{
+				ok = false;
+				break;
+			}
+		}
+		part_low[part_count] = field->counts[1];
+		part_size[part_count] = 0;
+		labels[start] = part_count;
+		stack[top++] = (uint32_t)start;
+		while (top > 0)
+		{
+			size_t at = stack[--top];
+			int x = (int)(at % layer);
+			int y = (int)((at / layer) % (size_t)field->counts[1]);
+			int z = (int)(at / sheet);
+			int ns[6][3] = { { x - 1, y, z }, { x + 1, y, z }, { x, y - 1, z }, { x, y + 1, z }, { x, y, z - 1 }, { x, y, z + 1 } };
+
+			part_size[part_count]++;
+			part_low[part_count] = y < part_low[part_count] ? y : part_low[part_count];
+			for (int n = 0; n < 6; n++)
+			{
+				size_t next;
+
+				if (ns[n][0] < 0 || ns[n][1] < 0 || ns[n][2] < 0 || ns[n][0] >= field->counts[0] || ns[n][1] >= field->counts[1] || ns[n][2] >= field->counts[2])
+				{
+					continue;
+				}
+				next = tor_voxel(field, ns[n][0], ns[n][1], ns[n][2]);
+				if (solid[next] && labels[next] < 0)
+				{
+					labels[next] = part_count;
+					stack[top++] = (uint32_t)next;
+				}
+			}
+		}
+		part_count++;
+	}
+	if (ok)
+	{
+		part_first = calloc((size_t)part_count + 1, sizeof(size_t));
+		order = malloc((size_t)(part_count > 0 ? part_count : 1) * sizeof(int));
+		ok = part_first != NULL && order != NULL;
+	}
+	if (ok)
+	{
+		// (each part's voxels together, by a count sort)
+		for (int k = 0; k < part_count; k++)
+		{
+			part_first[k + 1] = part_first[k] + part_size[k];
+		}
+		for (int k = 0; k < part_count; k++)
+		{
+			part_size[k] = 0;
+		}
+		for (size_t at = 0; at < count; at++)
+		{
+			if (labels[at] >= 0)
+			{
+				members[part_first[labels[at]] + part_size[labels[at]]++] = (uint32_t)at;
+			}
+		}
+		// (lowest first: a simple insertion sort, the parts few)
+		for (int k = 0; k < part_count; k++)
+		{
+			int i = k;
+
+			order[k] = k;
+			while (i > 0 && part_low[order[i - 1]] > part_low[k])
+			{
+				order[i] = order[i - 1];
+				i--;
+			}
+			order[i] = k;
+		}
+		for (int o = 0; o < part_count; o++)
+		{
+			int part = order[o];
+			int drop = field->counts[1];
+
+			if (part_low[part] <= ground)
+			{
+				continue;
+			}
+			// (crumbs: gone)
+			if (part_size[part] < 300)
+			{
+				for (size_t m = part_first[part]; m < part_first[part + 1]; m++)
+				{
+					solid[members[m]] = 0;
+					labels[members[m]] = -1;
+				}
+				continue;
+			}
+			// (how far it can fall: the least free run under any of its
+			// voxels, down to rock not its own or the ground)
+			for (size_t m = part_first[part]; m < part_first[part + 1] && drop > 0; m++)
+			{
+				size_t at = members[m];
+				int y = (int)((at / layer) % (size_t)field->counts[1]);
+				int run = 0;
+
+				while (y - run - 1 > ground && run < drop)
+				{
+					size_t below = at - (size_t)(run + 1) * layer;
+
+					if (solid[below] && labels[below] != part)
+					{
+						break;
+					}
+					run++;
+				}
+				drop = run < drop ? run : drop;
+			}
+			if (drop <= 0)
+			{
+				continue;
+			}
+			for (size_t m = part_first[part]; m < part_first[part + 1]; m++)
+			{
+				solid[members[m]] = 0;
+				labels[members[m]] = -1;
+			}
+			for (size_t m = part_first[part]; m < part_first[part + 1]; m++)
+			{
+				members[m] -= (uint32_t)((size_t)drop * layer);
+				solid[members[m]] = 1;
+				labels[members[m]] = part;
+			}
+		}
+	}
+	free(labels);
+	free(stack);
+	free(members);
+	free(part_low);
+	free(part_size);
+	free(part_first);
+	free(order);
+	return ok;
+}
+
 // Weathered: the lump (as it is, its cracks not in it) on voxels, worn away
 // step by step; the field its smoothed distance
-static bool tor_weather(tor_t *tor, int across_count)
+static bool tor_weather(tor_t *tor, int across_count, bool in_blocks)
 {
 	const int radius = 3;                // the air it sees: within so many voxels
-	const int steps = 70;
+	const int steps = in_blocks ? 220 : 70;
 	const float wear = 0.22f;            // a step's, of a voxel's life, by air over hardness
 	const float joint_weakness = 0.4f;   // along a joint, this hard
 	tor_field_t *field = &tor->field;
@@ -4167,6 +4410,7 @@ static bool tor_weather(tor_t *tor, int across_count)
 	bool pillows = tor->pillows;
 	float cap = tor->cap;
 	bool ok = true;
+	tor_blocks_t blocks;
 
 	// The voxels: over its bounds, across_count along its longest side
 	field->step = maximum_of(maximum_of(tor->high[0] - tor->low[0], tor->high[2] - tor->low[2]), tor->high[1] - tor->low[1]) / (float)across_count;
@@ -4207,6 +4451,40 @@ static bool tor_weather(tor_t *tor, int across_count)
 			}
 		}
 	}
+	// (in blocks: the sheets, the upright joints, each sheet's shift)
+	memset(&blocks, 0, sizeof(blocks));
+	if (in_blocks)
+	{
+		random_t random;
+		float reach = maximum_of(maximum_of(fabsf(tor->low[0]), tor->high[0]), maximum_of(fabsf(tor->low[2]), tor->high[2])) * 1.5f;
+
+		random_seed(&random, tor->seed * 4099u + 17u);
+		blocks.seed = tor->seed + 211u;
+		blocks.turn = tor->blob_turn + random_between(&random, -0.15f, 0.15f);
+		blocks.sheets[0] = tor->low[1] - 1.0f;
+		blocks.sheets[1] = -0.3f;
+		blocks.sheet_count = 1;
+		while (blocks.sheet_count < 32 && blocks.sheets[blocks.sheet_count] < tor->high[1])
+		{
+			blocks.sheets[blocks.sheet_count + 1] = blocks.sheets[blocks.sheet_count] + random_between(&random, 0.9f, 1.9f);
+			blocks.sheet_count++;
+		}
+		for (int k = 0; k < blocks.sheet_count; k++)
+		{
+			blocks.shifts[k][0] = random_between(&random, 0.0f, 2.0f);
+			blocks.shifts[k][1] = random_between(&random, 0.0f, 2.0f);
+		}
+		for (int way = 0; way < 2; way++)
+		{
+			blocks.cuts[way][0] = -reach;
+			blocks.cut_count[way] = 1;
+			while (blocks.cut_count[way] < 40 && blocks.cuts[way][blocks.cut_count[way] - 1] < reach + 2.0f)
+			{
+				blocks.cuts[way][blocks.cut_count[way]] = blocks.cuts[way][blocks.cut_count[way] - 1] + random_between(&random, 1.2f, 2.7f);
+				blocks.cut_count[way]++;
+			}
+		}
+	}
 	// The rock to start with: the lump, its top cut, no pillows; each voxel's
 	// hardness: its sheet's (by which side of each lying crack), a little
 	// each place its own, weak along any crack
@@ -4223,8 +4501,30 @@ static bool tor_weather(tor_t *tor, int across_count)
 				float nearest = 1e9f;
 				float h;
 
-				if (tor_mass_distance(tor, p) >= 0.0f)
+				if (!in_blocks && tor_mass_distance(tor, p) >= 0.0f)
 				{
+					continue;
+				}
+				// (in blocks: whole blocks, each kept if its middle is in the
+				// lump, some (above the ground) gone; its joints open, a few
+				// voxels wide; each block its own hardness)
+				if (in_blocks)
+				{
+					float apart;
+					vec_t middle;
+					uint32_t block = tor_blocks_at(&blocks, p, &apart, &middle);
+
+					// (none under the ground: it lies on soil)
+					if (p.y < -0.3f || apart < field->step * 1.2f || tor_mass_distance(tor, middle) >= 0.0f
+						|| (hash_cell((int)block, 29, 31, tor->seed + 101u) >> 8) < (uint32_t)(0.2f * 16777216.0f))
+					{
+						continue;
+					}
+					solid[at] = 1;
+					life[at] = 1.0f;
+					h = lerp(0.55f, 1.5f, (float)(hash_cell((int)block, 19, 23, tor->seed + 97u) >> 8) / 16777216.0f);
+					h *= 1.0f + 0.25f * fractal3(scale(p, 1.0f / 0.8f), 2, tor->seed + 93u);
+					hard[at] = maximum_of(h, 0.05f);
 					continue;
 				}
 				solid[at] = 1;
@@ -4308,13 +4608,47 @@ static bool tor_weather(tor_t *tor, int across_count)
 					air++;
 				}
 			}
-			life[at] -= wear * (float)air / (float)offset_count / hard[at];
+			// (in blocks: only what sees more air than a flat face wears,
+			// corners most: they go round, its faces stay; as a flow by its
+			// curvature)
+			if (in_blocks)
+			{
+				life[at] -= wear * maximum_of((float)air / (float)offset_count - 0.5f, 0.0f) * 2.0f / hard[at];
+			}
+			else
+			{
+				life[at] -= wear * (float)air / (float)offset_count / hard[at];
+			}
 		}
 		for (size_t s = 0; s < surface_count; s++)
 		{
 			if (life[surface[s]] <= 0.0f)
 			{
 				solid[surface[s]] = 0;
+			}
+		}
+	}
+	// (in blocks: the loose ones fallen till they rest)
+	if (in_blocks && ok)
+	{
+		ok = tor_settle(field, solid, (int)floorf((-0.3f - field->origin[1]) / field->step));
+	}
+	// (under the ground: the rock as it is at the ground, straight down; not
+	// the lump's foot as it was, wider than what weathering left)
+	{
+		int ground = (int)floorf((-0.3f - field->origin[1]) / field->step);
+
+		if (ground >= 0 && ground < field->counts[1])
+		{
+			for (int z = 0; z < field->counts[2]; z++)
+			{
+				for (int y = 0; y < ground; y++)
+				{
+					for (int x = 0; x < field->counts[0]; x++)
+					{
+						solid[tor_voxel(field, x, y, z)] = solid[tor_voxel(field, x, ground, z)];
+					}
+				}
 			}
 		}
 	}
@@ -4663,15 +4997,30 @@ static bool grow_tor_mass(const prop_recipe_t *recipe, tor_t *tor, prop_mesh_t *
 	}
 	// (shape_only 2: weathered on voxels, from its lump and its cracks; 3:
 	// the same with no cracks, its hardness only its own place by place)
-	if (recipe->shape_only == 3)
+	if (recipe->shape_only == 3 || recipe->shape_only == 4)
 	{
 		tor->crack_count = 0;
 	}
-	if ((recipe->shape_only == 2 && tor->crack_count > 0) || recipe->shape_only == 3)
+	// (4: a pile of blocks, weathered round: the lump a dome, room round it
+	// for whole blocks)
+	if (recipe->shape_only == 4)
+	{
+		tor->cap = 0.0f;
+		tor->blob_radii[1] = height * 0.75f;
+		tor->blob_center[1] = height * 0.25f;
+		tor->blob_power = 2.0f;
+		for (int k = 0; k < 3; k += 2)
+		{
+			tor->low[k] -= 1.0f;
+			tor->high[k] += 1.0f;
+		}
+		tor->high[1] += 1.0f;
+	}
+	if ((recipe->shape_only == 2 && tor->crack_count > 0) || recipe->shape_only == 3 || recipe->shape_only == 4)
 	{
 		double since = seconds_now();
 
-		if (!tor_weather(tor, 220))
+		if (!tor_weather(tor, recipe->shape_only == 4 ? 170 : 220, recipe->shape_only == 4))
 		{
 			free(tor);
 			prop_error("No memory");
