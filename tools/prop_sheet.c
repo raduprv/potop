@@ -666,7 +666,7 @@ static void render_view(prop_sheet_t *sheet, const prop_sheet_settings_t *settin
 		float aspect = (float)width / (float)height;
 		// (far enough that its bounding sphere fits, either way across)
 		// (its bounding sphere is loose round a rock: a little closer)
-		float distance = radius / sinf(fminf(half_view, atanf(tanf(half_view) * aspect))) * 0.8f;
+		float distance = radius / sinf(fminf(half_view, atanf(tanf(half_view) * aspect))) * 0.95f;
 		float eye[3] = {
 			center[0] + sinf(yaw) * cosf(pitch) * distance,
 			center[1] + sinf(pitch) * distance,

@@ -12,7 +12,7 @@
 //   --preset NAME              start from a preset: boulder, river_stone, slab, crag, holed_rock, split_rock,
 //                              pebbles, dry_wall, ruined_wall, well, rail_fence, picket_fence, wine_barrel, water_barrel,
 //                              lying_barrel, broken_barrel, tub, bucket, sandstone_ledge, passage_ledge, low_ledge,
-//                              outcrop, low_outcrop
+//                              outcrop, low_outcrop, tor, tor_stacks
 //   --seed N                   which one (1)
 //   --set KEY=VALUE            any of the recipe's settings (as in a recipe: length=2.5, moss=0.8...)
 //   --save-recipe FILE         writes the recipe the options make (and the prop too)

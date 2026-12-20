@@ -51,6 +51,7 @@ typedef enum
 	PROP_KIND_FENCE,
 	PROP_KIND_BARREL,
 	PROP_KIND_LEDGE,
+	PROP_KIND_TOR,
 	PROP_KIND_COUNT
 } prop_kind_t;
 
@@ -148,6 +149,16 @@ typedef struct
 	int slumps;                            // blocks fallen at its foot (a third big, the rest rubble)
 	int break_faces;                       // 0; 1: its +Z side a joint's face; 2: both long sides (to stand two face to face: a passage)
 	float break_flatness;                  // those faces: 0 worn as the rest .. 1 flat
+
+	// tor: slabs stacked, flat on top and below, irregular round their edges
+	// (its size: length, height, width above; grain: its edges' fine wandering)
+	int stacks;                            // stacks side by side (1..4)
+	float slab_thin;                       // a slab's thickness: from (meters)
+	float slab_thick;                      // to (meters; thinner up high)
+	float shrink;                          // a slab is this much of the one below at least (.. 1; now and then a little more)
+	float irregular;                       // their outlines' corners in and out (0..1)
+	float bevel;                           // every edge worn round by so much (meters)
+	int cap_stones;                        // angular stones on top
 
 	int variants;                          // made with the next seeds too, as name_1.pobj .. name_N.pobj (potop_prop --all)
 } prop_recipe_t;

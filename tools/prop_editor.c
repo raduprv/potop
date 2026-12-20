@@ -620,7 +620,7 @@ static void panel(editor_t *editor)
 		nk_layout_row_dynamic(context, ROW, 2);
 		label(context, recipe->preset[0] != '\0' ? recipe->preset : "(no preset)");
 		{
-			static const char *const kinds[PROP_KIND_COUNT] = { "rock", "wall", "fence", "barrel", "ledge" };
+			static const char *const kinds[PROP_KIND_COUNT] = { "rock", "wall", "fence", "barrel", "ledge", "tor" };
 			int kind = (int)recipe->kind;
 
 			kind = nk_combo(context, kinds, PROP_KIND_COUNT, kind, (int)ROW, nk_vec2(200.0f, 120.0f));
@@ -763,6 +763,20 @@ static void panel(editor_t *editor)
 			{
 				slider(context, "Heap's radius (m)", &recipe->spread, 0.01f, 20.0f, 0.02f);
 			}
+		}
+		else if (recipe->kind == PROP_KIND_TOR)
+		{
+			slider(context, "Length (m)", &recipe->length, 0.5f, 40.0f, 0.05f);
+			slider(context, "Height (m)", &recipe->height, 0.3f, 20.0f, 0.05f);
+			slider(context, "Width (m)", &recipe->width, 0.5f, 20.0f, 0.05f);
+			whole(context, "Stacks", &recipe->stacks, 1, 4);
+			slider(context, "Slabs: thinnest (m)", &recipe->slab_thin, 0.15f, 3.0f, 0.01f);
+			slider(context, "Slabs: thickest (m)", &recipe->slab_thick, 0.15f, 4.0f, 0.01f);
+			slider(context, "Each at least this of the one below", &recipe->shrink, 0.3f, 1.0f, 0.01f);
+			slider(context, "Outlines irregular", &recipe->irregular, 0.0f, 1.0f, 0.01f);
+			slider(context, "Edges worn (m)", &recipe->bevel, 0.0f, 0.5f, 0.005f);
+			slider(context, "Edges' fine wandering", &recipe->grain, 0.0f, 1.0f, 0.02f);
+			whole(context, "Stones on top", &recipe->cap_stones, 0, 16);
 		}
 		else if (recipe->kind == PROP_KIND_LEDGE)
 		{

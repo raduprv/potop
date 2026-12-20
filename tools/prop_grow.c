@@ -255,16 +255,20 @@ typedef struct
 } stone_t;
 
 typedef struct ledge ledge_t;
+typedef struct tor tor_t;
 
 typedef struct
 {
 	stone_t *stones;
 	int count;
 	const ledge_t *ledge;                // a ledge's mass of layered rock besides (NULL: none)
+	const tor_t *tor;                    // a tor's slabs besides (NULL: none)
 } scene_t;
 
 static float ledge_distance(const ledge_t *ledge, vec_t p);
 static void ledge_bounds(const ledge_t *ledge, vec_t *low, vec_t *high);
+static float tor_distance(const tor_t *tor, vec_t p, float give_up);
+static void tor_bounds(const tor_t *tor, vec_t *low, vec_t *high);
 
 static float segment_distance(vec_t p, vec_t a, vec_t b)
 {
@@ -329,6 +333,11 @@ static float stone_distance(const stone_t *stone, vec_t p)
 static float scene_distance(const scene_t *scene, vec_t p, float give_up)
 {
 	float best = scene->ledge != NULL ? ledge_distance(scene->ledge, p) : 1e9f;
+
+	if (scene->tor != NULL)
+	{
+		best = minimum_of(best, tor_distance(scene->tor, p, give_up));
+	}
 
 	for (int s = 0; s < scene->count; s++)
 	{
@@ -642,6 +651,10 @@ static bool grid_fill(grid_t *grid, const scene_t *scene, int resolution, float 
 	if (scene->ledge != NULL)
 	{
 		ledge_bounds(scene->ledge, &low, &high);
+	}
+	if (scene->tor != NULL)
+	{
+		tor_bounds(scene->tor, &low, &high);
 	}
 	for (int s = 0; s < scene->count; s++)
 	{
@@ -2495,7 +2508,7 @@ static bool grow_ledge(const prop_recipe_t *recipe, prop_mesh_t *mesh)
 {
 	random_t random;
 	ledge_t ledge;
-	scene_t scene = { NULL, 0, &ledge };
+	scene_t scene = { NULL, 0, &ledge, NULL };
 	int count = recipe->slumps < 0 ? 0 : (recipe->slumps > 48 ? 48 : recipe->slumps);
 	prop_recipe_t block = *recipe;
 	float average_bed;
@@ -2573,12 +2586,359 @@ static bool grow_ledge(const prop_recipe_t *recipe, prop_mesh_t *mesh)
 }
 
 // ---------------------------------------------------------------------------
+// Tors: slabs of rock stacked, flat on top and below, their edges
+// irregular, worn only a little (one bevel, all alike); each smaller than
+// the one it lies on, or as big (now and then a little bigger); angular
+// stones on top. One stack or a few side by side.
+
+#define TOR_MAX_SLABS 64
+#define TOR_MAX_CORNERS 16
+#define TOR_MAX_STACKS 4
+
+typedef struct
+{
+	int corner_count;
+	float corners[TOR_MAX_CORNERS][2];   // its outline (x, z), counter clockwise
+	float center[2];                     // what it was made round (inside it)
+	float reach;                         // from the center, at most
+	float bottom;
+	float top;
+} tor_slab_t;
+
+struct tor
+{
+	int slab_count;
+	tor_slab_t slabs[TOR_MAX_SLABS];
+	float bevel;
+	float edge_noise;                    // its edges' fine wandering (meters)
+	float low[3];
+	float high[3];
+	uint32_t seed;
+};
+
+// A polygon's signed distance (x, z), less than 0 inside
+static float polygon_distance(const float corners[][2], int count, float x, float z)
+{
+	float best = (x - corners[0][0]) * (x - corners[0][0]) + (z - corners[0][1]) * (z - corners[0][1]);
+	float sign = 1.0f;
+
+	for (int i = 0, j = count - 1; i < count; j = i, i++)
+	{
+		float ex = corners[j][0] - corners[i][0];
+		float ez = corners[j][1] - corners[i][1];
+		float wx = x - corners[i][0];
+		float wz = z - corners[i][1];
+		float t = clamp_float((wx * ex + wz * ez) / maximum_of(ex * ex + ez * ez, 1e-12f), 0.0f, 1.0f);
+		float bx = wx - ex * t;
+		float bz = wz - ez * t;
+		bool c1 = z >= corners[i][1];
+		bool c2 = z < corners[j][1];
+		bool c3 = ex * wz > ez * wx;
+
+		best = minimum_of(best, bx * bx + bz * bz);
+		if ((c1 && c2 && c3) || (!c1 && !c2 && !c3))
+		{
+			sign = -sign;
+		}
+	}
+	return sign * sqrtf(best);
+}
+
+static float tor_distance(const tor_t *tor, vec_t p, float give_up)
+{
+	float best = 1e9f;
+	float noise = tor->edge_noise > 0.0f ? tor->edge_noise * fractal3(scale(p, 1.0f / 0.35f), 2, tor->seed + 3u) : 0.0f;
+
+	for (int s = 0; s < tor->slab_count; s++)
+	{
+		const tor_slab_t *slab = &tor->slabs[s];
+		float half = (slab->top - slab->bottom) * 0.5f;
+		float up = fabsf(p.y - (slab->bottom + half)) - half;
+		float around = hypotf(p.x - slab->center[0], p.z - slab->center[1]) - slab->reach;
+		float across;
+		float qx;
+		float qy;
+		float distance;
+
+		// (far from it: its bounds are enough)
+		if (maximum_of(up, around) > minimum_of(best, give_up))
+		{
+			best = minimum_of(best, maximum_of(maximum_of(up, around), 0.0f) + 0.0f);
+			continue;
+		}
+		across = polygon_distance(slab->corners, slab->corner_count, p.x, p.z) + noise;
+		qx = across + tor->bevel;
+		qy = up + tor->bevel;
+		distance = hypotf(maximum_of(qx, 0.0f), maximum_of(qy, 0.0f)) + minimum_of(maximum_of(qx, qy), 0.0f) - tor->bevel;
+		best = minimum_of(best, distance);
+	}
+	return best;
+}
+
+static void tor_bounds(const tor_t *tor, vec_t *low, vec_t *high)
+{
+	*low = vec(minimum_of(low->x, tor->low[0]), minimum_of(low->y, tor->low[1]), minimum_of(low->z, tor->low[2]));
+	*high = vec(maximum_of(high->x, tor->high[0]), maximum_of(high->y, tor->high[1]), maximum_of(high->z, tor->high[2]));
+}
+
+// How far from a point inside a polygon its edge is, along a direction
+static float polygon_reach(const float corners[][2], int count, float x, float z, float dx, float dz, float most)
+{
+	float inside = 0.0f;
+	float outside = most;
+
+	for (int step = 0; step < 14; step++)
+	{
+		float middle = (inside + outside) * 0.5f;
+
+		if (polygon_distance(corners, count, x + dx * middle, z + dz * middle) < 0.0f)
+		{
+			inside = middle;
+		}
+		else
+		{
+			outside = middle;
+		}
+	}
+	return inside;
+}
+
+// A stack's shape: an ellipse, turned, that its slabs' outlines are cut
+// from, shrinking up the stack, its middle wandering
+typedef struct
+{
+	float half_x;
+	float half_z;
+	float turn;
+	float scale;                         // how much of it the slab now on top is
+	float center[2];
+} tor_stack_t;
+
+// The ellipse's reach along a direction (x, z), from its middle
+static float tor_stack_reach(const tor_stack_t *stack, float dx, float dz)
+{
+	float u = dx * cosf(stack->turn) + dz * sinf(stack->turn);
+	float v = -dx * sinf(stack->turn) + dz * cosf(stack->turn);
+
+	return 1.0f / sqrtf((u * u) / (stack->half_x * stack->half_x) + (v * v) / (stack->half_z * stack->half_z));
+}
+
+// A slab's outline: its own corners, each at the stack's reach (now) less
+// a little (irregular); none past the one below's edge (but now and then
+// by a little)
+static void tor_slab_outline(tor_slab_t *slab, const tor_stack_t *stack, const tor_slab_t *below, float irregular, float over,
+	random_t *random)
+{
+	int count = 8 + (int)(random_unit(random) * 7.0f);
+
+	count = count > TOR_MAX_CORNERS ? TOR_MAX_CORNERS : count;
+	slab->corner_count = count;
+	slab->center[0] = stack->center[0];
+	slab->center[1] = stack->center[1];
+	slab->reach = 0.0f;
+	for (int c = 0; c < count; c++)
+	{
+		float angle = ((float)c + random_between(random, -0.35f, 0.35f)) * 2.0f * PROP_PI / (float)count;
+		float dx = cosf(angle);
+		float dz = sinf(angle);
+		float out = tor_stack_reach(stack, dx, dz) * stack->scale * (1.0f - irregular * random_unit(random) * 0.35f);
+
+		if (below != NULL)
+		{
+			out = minimum_of(out, polygon_reach(below->corners, below->corner_count, slab->center[0], slab->center[1], dx, dz,
+				below->reach * 3.0f) * over);
+		}
+		slab->corners[c][0] = slab->center[0] + dx * out;
+		slab->corners[c][1] = slab->center[1] + dz * out;
+		slab->reach = maximum_of(slab->reach, out);
+	}
+	slab->reach += 0.05f;
+}
+
+// The next slab up: mostly as big as the one below, now and then a step
+// smaller (to shrink at least), now and then a little bigger; its middle
+// moved a little (kept over the one below)
+static void tor_slab_above(tor_slab_t *slab, tor_stack_t *stack, const tor_slab_t *below, float shrink, float irregular, float thickness,
+	random_t *random)
+{
+	float chance = random_unit(random);
+	float over = 1.0f;
+	float shift;
+	float shift_angle = random_between(random, 0.0f, 2.0f * PROP_PI);
+	float center_x;
+	float center_z;
+
+	if (chance < 0.1f)
+	{
+		over = random_between(random, 1.02f, 1.07f);
+	}
+	else if (chance < 0.35f)
+	{
+		stack->scale *= random_between(random, shrink, 0.93f);
+	}
+	else
+	{
+		stack->scale *= random_between(random, 0.97f, 1.0f);
+	}
+	shift = below->reach * random_between(random, 0.0f, 0.08f);
+	center_x = stack->center[0] + cosf(shift_angle) * shift;
+	center_z = stack->center[1] + sinf(shift_angle) * shift;
+	if (polygon_distance(below->corners, below->corner_count, center_x, center_z) < -0.3f)
+	{
+		stack->center[0] = center_x;
+		stack->center[1] = center_z;
+	}
+	tor_slab_outline(slab, stack, below, irregular, over, random);
+	slab->bottom = below->top;
+	slab->top = below->top + thickness;
+}
+
+static bool grow_tor(const prop_recipe_t *recipe, prop_mesh_t *mesh)
+{
+	random_t random;
+	tor_t *tor = calloc(1, sizeof(tor_t));
+	scene_t scene = { NULL, 0, NULL, NULL };
+	int stacks = recipe->stacks < 1 ? 1 : (recipe->stacks > TOR_MAX_STACKS ? TOR_MAX_STACKS : recipe->stacks);
+	int caps = recipe->cap_stones < 0 ? 0 : (recipe->cap_stones > 16 ? 16 : recipe->cap_stones);
+	float thin = maximum_of(recipe->slab_thin, 0.15f);
+	float thick = maximum_of(recipe->slab_thick, thin);
+	float irregular = clamp_float(recipe->irregular, 0.0f, 1.0f);
+	float shrink = clamp_float(recipe->shrink, 0.3f, 1.0f);
+	float half_length = maximum_of(recipe->length, 0.5f) * 0.5f;
+	float half_width = maximum_of(recipe->width, 0.5f) * 0.5f;
+	prop_recipe_t cap = *recipe;
+	bool ok;
+
+	if (tor == NULL)
+	{
+		prop_error("No memory");
+		return false;
+	}
+	random_seed(&random, recipe->seed);
+	tor->seed = random_next(&random);
+	tor->bevel = clamp_float(recipe->bevel, 0.0f, 0.5f);
+	tor->edge_noise = clamp_float(recipe->grain, 0.0f, 1.0f) * 0.05f;
+	// The stacks: side by side along its length, the first the biggest
+	// and the tallest
+	for (int k = 0; k < stacks && tor->slab_count < TOR_MAX_SLABS; k++)
+	{
+		float share = stacks == 1 ? 1.0f : (k == 0 ? random_between(&random, 0.45f, 0.6f) : random_between(&random, 0.25f, 0.45f));
+		float base_x = stacks == 1 ? 0.0f : random_between(&random, -1.0f, 1.0f) * half_length * (1.0f - share);
+		float base_z = stacks == 1 ? 0.0f : random_between(&random, -1.0f, 1.0f) * half_width * 0.4f;
+		float height = maximum_of(recipe->height, 0.3f) * (k == 0 ? 1.0f : random_between(&random, 0.45f, 0.85f));
+		tor_slab_t *slab = &tor->slabs[tor->slab_count];
+		float top = 0.0f;
+		tor_stack_t stack;
+
+		stack.half_x = half_length * (stacks == 1 ? 1.0f : share * 1.3f);
+		stack.half_z = half_width * random_between(&random, 0.8f, 1.0f);
+		stack.turn = random_between(&random, -0.2f, 0.2f);
+		stack.scale = 1.0f;
+		stack.center[0] = base_x;
+		stack.center[1] = base_z;
+		tor_slab_outline(slab, &stack, NULL, irregular, 1.0f, &random);
+		// (the lowest: into the ground; its top where the first slab's is)
+		slab->bottom = -maximum_of(recipe->sink, 0.0f) - 0.3f;
+		slab->top = random_between(&random, thin, thick);
+		top = slab->top;
+		tor->slab_count++;
+		while (top < height && tor->slab_count < TOR_MAX_SLABS)
+		{
+			float up = top / height;
+			float thickness = random_between(&random, thin, thick) * lerp(1.0f, 0.7f, up);
+
+			thickness = maximum_of(thickness, thin);
+			if (top + thickness > height + thin * 0.5f)
+			{
+				break;
+			}
+			tor_slab_above(&tor->slabs[tor->slab_count], &stack, &tor->slabs[tor->slab_count - 1], shrink, irregular, thickness, &random);
+			top = tor->slabs[tor->slab_count].top;
+			tor->slab_count++;
+		}
+	}
+	// Its bounds
+	tor->low[0] = tor->low[1] = tor->low[2] = 1e9f;
+	tor->high[0] = tor->high[1] = tor->high[2] = -1e9f;
+	for (int s = 0; s < tor->slab_count; s++)
+	{
+		const tor_slab_t *slab = &tor->slabs[s];
+
+		tor->low[0] = minimum_of(tor->low[0], slab->center[0] - slab->reach - 0.1f);
+		tor->high[0] = maximum_of(tor->high[0], slab->center[0] + slab->reach + 0.1f);
+		tor->low[2] = minimum_of(tor->low[2], slab->center[1] - slab->reach - 0.1f);
+		tor->high[2] = maximum_of(tor->high[2], slab->center[1] + slab->reach + 0.1f);
+		tor->low[1] = minimum_of(tor->low[1], slab->bottom - 0.1f);
+		tor->high[1] = maximum_of(tor->high[1], slab->top + 0.1f);
+	}
+	// The stones on top: angular (flat faces, a little bevel), on the
+	// stacks' top slabs
+	if (caps > 0)
+	{
+		scene.stones = calloc((size_t)caps, sizeof(stone_t));
+		if (scene.stones == NULL)
+		{
+			free(tor);
+			prop_error("No memory");
+			return false;
+		}
+	}
+	cap.boxiness = 0.55f;
+	cap.lumps = 0.04f;
+	cap.lump_size = 1.0f;
+	cap.facets = 7;
+	cap.facet_depth = 0.35f;
+	cap.flat_bottom = 0.6f;
+	cap.layers = 0.0f;
+	cap.holes = 0;
+	for (int c = 0; c < caps; c++)
+	{
+		// (a top slab: the highest of its stack; the tallest stack's most)
+		int pick = -1;
+		float best = -1e9f;
+
+		for (int s = 0; s < tor->slab_count; s++)
+		{
+			bool topmost = s == tor->slab_count - 1 || tor->slabs[s + 1].bottom < tor->slabs[s].top - 0.01f;
+			float score = tor->slabs[s].top + random_between(&random, 0.0f, 1.5f);
+
+			if (topmost && score > best)
+			{
+				best = score;
+				pick = s;
+			}
+		}
+		if (pick >= 0)
+		{
+			const tor_slab_t *slab = &tor->slabs[pick];
+			float size = maximum_of(slab->reach * random_between(&random, 0.18f, 0.35f), thin * 0.8f);
+			vec_t half = vec(size * random_between(&random, 0.9f, 1.3f), size * random_between(&random, 0.5f, 0.8f),
+				size * random_between(&random, 0.7f, 1.1f));
+			float angle = random_between(&random, 0.0f, 2.0f * PROP_PI);
+			float out = random_between(&random, 0.0f, 0.5f) * slab->reach;
+			stone_t *stone = &scene.stones[scene.count];
+
+			stone_make(stone, &cap, half, &random, 1.0f);
+			stone->center = vec(slab->center[0] + cosf(angle) * out, slab->top + half.y * 0.55f, slab->center[1] + sinf(angle) * out);
+			stone_turn(stone, random_between(&random, 0.0f, 2.0f * PROP_PI), random_between(&random, -0.15f, 0.15f),
+				random_between(&random, -0.15f, 0.15f));
+			scene.count++;
+		}
+	}
+	scene.tor = tor;
+	ok = carve(&scene, recipe, 0.0f, mesh);
+	free(scene.stones);
+	free(tor);
+	return ok;
+}
+
+// ---------------------------------------------------------------------------
 // Rocks and walls
 
 static bool grow_rock(const prop_recipe_t *recipe, prop_mesh_t *mesh)
 {
 	random_t random;
-	scene_t scene = { NULL, 0, NULL };
+	scene_t scene = { NULL, 0, NULL, NULL };
 	int count = recipe->stones < 1 ? 1 : (recipe->stones > 64 ? 64 : recipe->stones);
 	vec_t half = vec(maximum_of(recipe->length, 0.02f) * 0.5f, maximum_of(recipe->height, 0.02f) * 0.5f, maximum_of(recipe->width, 0.02f) * 0.5f);
 	bool ok;
@@ -2658,7 +3018,7 @@ static void wall_line(const prop_recipe_t *recipe, float along, vec_t *point_out
 static bool grow_wall(const prop_recipe_t *recipe, prop_mesh_t *mesh)
 {
 	random_t random;
-	scene_t scene = { NULL, 0, NULL };
+	scene_t scene = { NULL, 0, NULL, NULL };
 	bool ring = recipe->ring_radius > 0.05f;
 	float total = ring ? 2.0f * PROP_PI * recipe->ring_radius : maximum_of(recipe->wall_length, 0.2f);
 	float height = maximum_of(recipe->wall_height, 0.1f);
@@ -4143,7 +4503,7 @@ bool prop_wood_template(const char *path)
 // ---------------------------------------------------------------------------
 // Recipes
 
-static const char *const kind_names[PROP_KIND_COUNT] = { "rock", "wall", "fence", "barrel", "ledge" };
+static const char *const kind_names[PROP_KIND_COUNT] = { "rock", "wall", "fence", "barrel", "ledge", "tor" };
 
 const char *prop_kind_name(prop_kind_t kind)
 {
@@ -4254,6 +4614,13 @@ static const field_t fields[] =
 	{ "joints", FIELD_INT, offsetof(prop_recipe_t, joints) },
 	{ "joint_width", FIELD_FLOAT, offsetof(prop_recipe_t, joint_width) },
 	{ "slumps", FIELD_INT, offsetof(prop_recipe_t, slumps) },
+	{ "stacks", FIELD_INT, offsetof(prop_recipe_t, stacks) },
+	{ "slab_thin", FIELD_FLOAT, offsetof(prop_recipe_t, slab_thin) },
+	{ "slab_thick", FIELD_FLOAT, offsetof(prop_recipe_t, slab_thick) },
+	{ "shrink", FIELD_FLOAT, offsetof(prop_recipe_t, shrink) },
+	{ "irregular", FIELD_FLOAT, offsetof(prop_recipe_t, irregular) },
+	{ "bevel", FIELD_FLOAT, offsetof(prop_recipe_t, bevel) },
+	{ "cap_stones", FIELD_INT, offsetof(prop_recipe_t, cap_stones) },
 	{ "taper", FIELD_FLOAT, offsetof(prop_recipe_t, taper) },
 	{ "ragged_top", FIELD_FLOAT, offsetof(prop_recipe_t, ragged_top) },
 	{ "blocks", FIELD_INT, offsetof(prop_recipe_t, blocks) },
@@ -4303,6 +4670,10 @@ static const preset_t presets[] =
 	{ "low_outcrop", "triangles=4000 kind=ledge style=gray_sandstone length=7 height=2.2 width=5 beds=4 bed_variety=0.6 bed_steps=0.25 "
 		"undercut=0.2 overhang=0 taper=1.6 laminae=0.5 rounding=0.4 wander=0.7 lumps=0.3 lump_size=1.5 grain=0.4 joints=2 joint_width=0.2 "
 		"slumps=8 blocks=3 ragged_top=0.5 layer_tilt=5 sink=0.25 resolution=170 moss=0.7 lichen=0.3 texture_meters=3" },
+	{ "tor", "triangles=6000 kind=tor style=granite length=7 height=5 width=5 stacks=1 slab_thin=0.3 slab_thick=1.0 shrink=0.8 irregular=0.6 "
+		"bevel=0.07 cap_stones=2 grain=0.4 sink=0.3 resolution=160 moss=0.5 lichen=0.5 texture_meters=3" },
+	{ "tor_stacks", "triangles=8000 kind=tor style=granite length=12 height=5 width=6 stacks=3 slab_thin=0.3 slab_thick=1.0 shrink=0.82 "
+		"irregular=0.6 bevel=0.07 cap_stones=3 grain=0.4 sink=0.3 resolution=200 moss=0.5 lichen=0.5 texture_meters=3" },
 	{ "dry_wall", "triangles=6000 kind=wall style=granite wall_length=4 wall_height=1.1 wall_thickness=0.6 stone_size=0.4 batter=0.25 ruin=0.15 "
 		"boxiness=0.8 lumps=0.12 grain=0.5 facets=2 facet_depth=0.15 sink=0.05 resolution=9 moss=0.7 lichen=0.6" },
 	{ "ruined_wall", "triangles=7000 kind=wall style=limestone wall_length=4 wall_height=1.6 wall_thickness=0.7 stone_size=0.42 batter=0.15 ruin=0.65 "
@@ -4380,6 +4751,13 @@ static void base_defaults(prop_recipe_t *recipe)
 	recipe->overhang = 1.0f;
 	recipe->blocks = 3;
 	recipe->ragged_top = 0.45f;
+	recipe->stacks = 1;
+	recipe->slab_thin = 0.3f;
+	recipe->slab_thick = 1.0f;
+	recipe->shrink = 0.8f;
+	recipe->irregular = 0.6f;
+	recipe->bevel = 0.07f;
+	recipe->cap_stones = 2;
 	recipe->laminae = 0.5f;
 	recipe->break_flatness = 0.8f;
 	snprintf(recipe->metal_style, sizeof(recipe->metal_style), "rusty_iron");
@@ -4602,6 +4980,9 @@ bool prop_grow(const prop_recipe_t *recipe, const char *data_directory, prop_mes
 		case PROP_KIND_LEDGE:
 			ok = grow_ledge(recipe, mesh_out);
 			break;
+		case PROP_KIND_TOR:
+			ok = grow_tor(recipe, mesh_out);
+			break;
 		case PROP_KIND_ROCK:
 		default:
 			ok = grow_rock(recipe, mesh_out);
@@ -4625,7 +5006,8 @@ bool prop_grow(const prop_recipe_t *recipe, const char *data_directory, prop_mes
 		const char *style = metal ? (recipe->metal_style[0] != '\0' ? recipe->metal_style : "rusty_iron")
 			: (recipe->style[0] != '\0' ? recipe->style : (recipe->kind == PROP_KIND_FENCE || recipe->kind == PROP_KIND_BARREL ? "wood" : "granite"));
 
-		material->triplanar = recipe->kind == PROP_KIND_ROCK || recipe->kind == PROP_KIND_WALL || recipe->kind == PROP_KIND_LEDGE;
+		material->triplanar = recipe->kind == PROP_KIND_ROCK || recipe->kind == PROP_KIND_WALL || recipe->kind == PROP_KIND_LEDGE
+		|| recipe->kind == PROP_KIND_TOR;
 		material->weathered = !metal;
 		material->texture_meters = maximum_of(recipe->texture_meters, 0.05f);
 		if (given[0][0] != '\0')
