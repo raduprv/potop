@@ -3397,25 +3397,78 @@ static void tor_slab_above(tor_slab_t *slab, tor_stack_t *stack, const tor_slab_
 	{
 		stack->scale *= random_between(random, 0.97f, 1.0f);
 	}
-	// Each corner's step in: none, or min_step at least
+	// Each corner's step in, along its ray from the slab below's middle
+	// (the whole stack's slabs on the same rays: its outline stays one
+	// the rays cross once, never crossing itself): to where the ray leaves
+	// the stack's shape (round its own, wandering middle), if that is in
+	// by min_step at least, else none
 	for (int c = 0; c < count; c++)
 	{
-		float dx = below->corners[c][0] - stack->center[0];
-		float dz = below->corners[c][1] - stack->center[1];
-		float now = hypotf(dx, dz);
-		float wanted = tor_stack_reach(stack, atan2f(dz, dx)) * stack->scale * (1.0f - irregular * random_unit(random) * 0.12f);
-		float step = now - wanted;
+		float dx = below->corners[c][0] - below->center[0];
+		float dz = below->corners[c][1] - below->center[1];
+		float now = maximum_of(hypotf(dx, dz), 1e-4f);
+		float inside = 0.0f;
+		float outside = now;
+		float step;
 
-		steps[c] = step < min_step ? 0.0f : minimum_of(step, now * 0.9f);
+		dx /= now;
+		dz /= now;
+		for (int k = 0; k < 16; k++)
+		{
+			float middle = (inside + outside) * 0.5f;
+			float px = below->center[0] + dx * middle - stack->center[0];
+			float pz = below->center[1] + dz * middle - stack->center[1];
+
+			if (hypotf(px, pz) < tor_stack_reach(stack, atan2f(pz, px)) * stack->scale)
+			{
+				inside = middle;
+			}
+			else
+			{
+				outside = middle;
+			}
+		}
+		step = (now - inside) + now * irregular * random_unit(random) * 0.05f;
+		steps[c] = minimum_of(step, now * 0.85f);
 	}
-	slab->center[0] = stack->center[0];
-	slab->center[1] = stack->center[1];
+	// Smoothed round the outline, then each in by min_step or not at all;
+	// no lone corner the other way from both its neighbors (a flush one
+	// between stepped ones, a stepped one between flush ones: a notch, a
+	// tooth, the top's edge a saw)
+	{
+		float smoothed[TOR_MAX_CORNERS];
+
+		for (int c = 0; c < count; c++)
+		{
+			smoothed[c] = (steps[(c + count - 1) % count] + 2.0f * steps[c] + steps[(c + 1) % count]) * 0.25f;
+		}
+		for (int c = 0; c < count; c++)
+		{
+			steps[c] = smoothed[c] < min_step ? 0.0f : smoothed[c];
+		}
+		for (int c = 0; c < count; c++)
+		{
+			float before = steps[(c + count - 1) % count];
+			float after = steps[(c + 1) % count];
+
+			if (steps[c] == 0.0f && before > 0.0f && after > 0.0f)
+			{
+				steps[c] = maximum_of((before + after) * 0.5f, min_step);
+			}
+			else if (steps[c] > 0.0f && before == 0.0f && after == 0.0f)
+			{
+				steps[c] = 0.0f;
+			}
+		}
+	}
+	slab->center[0] = below->center[0];
+	slab->center[1] = below->center[1];
 	slab->reach = 0.0f;
 	for (int c = 0; c < count && made + 2 <= TOR_MAX_CORNERS; c++)
 	{
 		int next = (c + 1) % count;
-		float dx = below->corners[c][0] - stack->center[0];
-		float dz = below->corners[c][1] - stack->center[1];
+		float dx = below->corners[c][0] - below->center[0];
+		float dz = below->corners[c][1] - below->center[1];
 		float now = maximum_of(hypotf(dx, dz), 1e-4f);
 		// (this corner as it is, then, where flush and stepped meet, the
 		// same corner in by the stepped side's step)
@@ -3434,8 +3487,8 @@ static void tor_slab_above(tor_slab_t *slab, tor_stack_t *stack, const tor_slab_
 			if (step < 0.0f)
 			{
 				// (stepped into flush: the next corner in by this step, first)
-				float ndx = below->corners[next][0] - stack->center[0];
-				float ndz = below->corners[next][1] - stack->center[1];
+				float ndx = below->corners[next][0] - below->center[0];
+				float ndz = below->corners[next][1] - below->center[1];
 				float nnow = maximum_of(hypotf(ndx, ndz), 1e-4f);
 
 				slab->corners[made][0] = below->corners[next][0] - ndx / nnow * steps[c];
