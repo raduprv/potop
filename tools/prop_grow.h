@@ -130,7 +130,7 @@ typedef struct
 	int handle;                            // 1: an iron handle over its top (a bucket)
 
 	// ledge: a sandstone outcrop of beds (its size: length, height, width
-	// above; layer_tilt: the beds' dip along X; lumps, lump_size: its faces'
+	// above; layer_tilt: the beds' dip, toward a random side; lumps, lump_size: its faces'
 	// roughness; grain)
 	int beds;                              // beds of rock, bottom to top
 	float bed_variety;                     // 0: all as thick .. 1: very different
@@ -140,6 +140,7 @@ typedef struct
 	float wander;                          // how far its outline wanders (meters)
 	int joints;                            // vertical cracks through it
 	float joint_width;                     // their width at its top (meters)
+	int blocks;                            // its outline: this many blocks side by side, turned a little (1..4)
 	float overhang;                        // how much further worn back down low than up high (meters): the top over its foot
 	float laminae;                         // how many of the hard beds are split in thin plates (0..1)
 	int slumps;                            // blocks fallen at its foot (a third big, the rest rubble)
