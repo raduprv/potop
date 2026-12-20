@@ -270,6 +270,7 @@ static float ledge_distance(const ledge_t *ledge, vec_t p);
 static void ledge_bounds(const ledge_t *ledge, vec_t *low, vec_t *high);
 static float tor_distance(const tor_t *tor, vec_t p, float give_up);
 static void tor_bounds(const tor_t *tor, vec_t *low, vec_t *high);
+static bool tor_sculpt(const tor_t *tor, prop_mesh_t *mesh);
 
 static float segment_distance(vec_t p, vec_t a, vec_t b)
 {
@@ -2380,6 +2381,20 @@ static bool carve(const scene_t *scene, const prop_recipe_t *recipe, float stone
 			ok = false;
 			break;
 		}
+		// (a tor's lump: its crack sculpted on its own level only, once
+		// simplified: the triangles near it split as small as it needs, the
+		// rest as they are; the levels from it unsculpted (far off, a crack
+		// is its texture's))
+		if (level == 0)
+		{
+			if (!tor_sculpt(scene->tor, &made))
+			{
+				prop_mesh_free(&made);
+				ok = false;
+				break;
+			}
+			step_time("sculpting", &since);
+		}
 		if (recipe->crease_degrees > 0.0f && !split_creases(&made, recipe->crease_degrees))
 		{
 			prop_mesh_free(&made);
@@ -3124,16 +3139,15 @@ struct tor
 	float blob_power;                    // 2: an ellipsoid .. 3: fuller, flatter
 	int dent_count;
 	float dents[8][4];                   // each a plane it's pressed flat by: its normal (x, y, z, out), how far out
-	// One crack right across it (cracks over 0): a slot between two
-	// parallel planes, from its surface in so far, its bottom round
+	// One crack right across it (cracks over 0), sculpted on its surface:
+	// as a ball ended cutter's, along a plane, so deep in, so wide (its
+	// width changing slowly along it)
 	bool split;
 	float split_normal[3];
 	float split_offset;                  // the slot's middle plane: how far along the normal
 	float split_half;                    // half its width (meters)
 	float split_depth;                   // how far in from the surface (meters)
-	float split_lip;                     // its lips round by at least this (meters)
 	float split_half_least;              // half its width where narrowest (meters)
-	float split_half_grid;               // the grid's least (meters)
 	float split_length;                  // its width changing over about this far (meters)
 	float split_tangents[2][3];          // along its plane
 	float blend;                         // the dents' edges smoothed over this far (meters)
@@ -3336,32 +3350,6 @@ static float tor_mass_distance(const tor_t *tor, vec_t p)
 
 		best = lerp(plane, best, h) + tor->blend * h * (1.0f - h);
 	}
-	// (the crack: taken out where it is in from the surface (the lump's
-	// own: its lumps don't move it) less than its depth; a slot with a round
-	// bottom, the same all round)
-	if (tor->split)
-	{
-		float across = fabsf(p.x * tor->split_normal[0] + p.y * tor->split_normal[1] + p.z * tor->split_normal[2] - tor->split_offset);
-		float in = -best;
-		// (its width changing along it, slowly: a smooth noise over the
-		// plane; never under the grid's least)
-		float along_u = p.x * tor->split_tangents[0][0] + p.y * tor->split_tangents[0][1] + p.z * tor->split_tangents[0][2];
-		float along_v = p.x * tor->split_tangents[1][0] + p.y * tor->split_tangents[1][1] + p.z * tor->split_tangents[1][2];
-		float wide = clamp_float(0.5f + 0.7f * fractal3(vec(along_u / tor->split_length, 0.37f, along_v / tor->split_length), 2, tor->seed + 71u), 0.0f, 1.0f);
-		float half = maximum_of(lerp(tor->split_half_least, tor->split_half, wide), tor->split_half_grid);
-		float r = half;
-		float qa = across - half + r;
-		float qb = in - tor->split_depth + r;
-		float slot = hypotf(maximum_of(qa, 0.0f), maximum_of(qb, 0.0f)) + minimum_of(maximum_of(qa, qb), 0.0f) - r;
-
-		// (its lips round a little: a knife edge there frays into spikes)
-		{
-			float k = maximum_of(half * 0.8f, tor->split_lip);
-			float h = clamp_float(0.5f + 0.5f * (best + slot) / k, 0.0f, 1.0f);
-
-			best = lerp(-slot, best, h) + k * h * (1.0f - h);
-		}
-	}
 	// (lumps: large, middle, small; everywhere: a jump in the distance is
 	// a hole in its mesh)
 	best += tor->lumps_large * fractal3(scale(p, 1.0f / 2.5f), 2, tor->seed + 51u);
@@ -3369,6 +3357,300 @@ static float tor_mass_distance(const tor_t *tor, vec_t p)
 	best += tor->lumps_small * fractal3(scale(p, 1.0f / 0.15f), 2, tor->seed + 53u);
 	return best;
 }
+
+// ---------------------------------------------------------------------------
+// The tor's lump sculpted on its surface, as with a toothpick in
+// plasticine: its crack drawn on it, the triangles near the crack split
+// until small for the crack's width there, then pushed in by its profile
+
+// The lump's surface's outward normal at a point (its distance's slope)
+static vec_t tor_mass_normal(const tor_t *tor, vec_t p)
+{
+	const float step = 0.0005f;
+	float here = tor_mass_distance(tor, p);
+
+	return normalized(vec(tor_mass_distance(tor, vec(p.x + step, p.y, p.z)) - here, tor_mass_distance(tor, vec(p.x, p.y + step, p.z)) - here,
+		tor_mass_distance(tor, vec(p.x, p.y, p.z + step)) - here));
+}
+
+// A point moved onto the lump's surface
+static vec_t tor_onto_surface(const tor_t *tor, vec_t p)
+{
+	for (int k = 0; k < 3; k++)
+	{
+		p = sub(p, scale(tor_mass_normal(tor, p), tor_mass_distance(tor, p)));
+	}
+	return p;
+}
+
+// The crack's half width at a point (its width changing slowly along it)
+static float tor_crack_half(const tor_t *tor, vec_t p)
+{
+	float along_u = p.x * tor->split_tangents[0][0] + p.y * tor->split_tangents[0][1] + p.z * tor->split_tangents[0][2];
+	float along_v = p.x * tor->split_tangents[1][0] + p.y * tor->split_tangents[1][1] + p.z * tor->split_tangents[1][2];
+	float wide = clamp_float(0.5f + 0.7f * fractal3(vec(along_u / tor->split_length, 0.37f, along_v / tor->split_length), 2, tor->seed + 71u), 0.0f, 1.0f);
+
+	return maximum_of(lerp(tor->split_half_least, tor->split_half, wide), 0.0002f);
+}
+
+// How far across from the crack's middle a point is (under 0: on the other
+// side)
+static float tor_crack_across(const tor_t *tor, vec_t p)
+{
+	return p.x * tor->split_normal[0] + p.y * tor->split_normal[1] + p.z * tor->split_normal[2] - tor->split_offset;
+}
+
+// Its lips: round over this share of its half width
+static float tor_crack_lip(float half)
+{
+	return half * 0.35f + 0.0002f;
+}
+
+// How far in the crack pushes a point of the surface so far across: as a
+// ball ended cutter would cut, its walls straight in, its bottom round, its
+// lips round a little
+static float tor_crack_push(const tor_t *tor, float across, float half)
+{
+	float lip = tor_crack_lip(half);
+	float off = fabsf(across);
+	float bottom;
+
+	if (off >= half + lip)
+	{
+		return 0.0f;
+	}
+	bottom = tor->split_depth - half + sqrtf(maximum_of(half * half - minimum_of(off, half) * minimum_of(off, half), 0.0f));
+	return bottom * (1.0f - smooth_step(half, half + lip, off));
+}
+
+typedef struct
+{
+	uint64_t *keys;                      // the edge's two vertices, the smaller first (0: empty)
+	uint32_t *values;                    // the vertex at its middle
+	size_t capacity;                     // a power of two
+	size_t count;
+} tor_edges_t;
+
+static uint64_t tor_edge_key(uint32_t a, uint32_t b)
+{
+	uint32_t low = a < b ? a : b;
+	uint32_t high = a < b ? b : a;
+
+	return ((uint64_t)low << 32 | (uint64_t)high) + 1u;
+}
+
+static size_t tor_edge_slot(const tor_edges_t *edges, uint64_t key)
+{
+	size_t slot = (size_t)((key * 0x9E3779B97F4A7C15ull) >> 17) & (edges->capacity - 1);
+
+	while (edges->keys[slot] != 0 && edges->keys[slot] != key)
+	{
+		slot = (slot + 1) & (edges->capacity - 1);
+	}
+	return slot;
+}
+
+// Its crack sculpted into its surface: the triangles near it split, pass
+// by pass, each edge near enough in two while longer than a little of the
+// crack's width there (its middle moved onto the surface); then every
+// vertex pushed in along the surface's normal by the crack's profile
+static bool tor_sculpt(const tor_t *tor, prop_mesh_t *mesh)
+{
+	const size_t most_triangles = 12000000;
+	const float no_tangent[4] = { 0.0f, 0.0f, 0.0f, 1.0f };
+	tor_edges_t edges;
+	bool ok = true;
+
+	if (tor == NULL || !tor->shape_only || !tor->split)
+	{
+		return true;
+	}
+	memset(&edges, 0, sizeof(edges));
+	for (int pass = 0; pass < 24 && ok; pass++)
+	{
+		size_t triangle_count = mesh->index_count / 3;
+		size_t split_count = 0;
+		uint32_t *indices;
+		size_t made = 0;
+
+		// (the edges to split this pass: each with its middle's vertex)
+		edges.capacity = 1;
+		while (edges.capacity < triangle_count * 4)
+		{
+			edges.capacity *= 2;
+		}
+		free(edges.keys);
+		free(edges.values);
+		edges.keys = calloc(edges.capacity, sizeof(uint64_t));
+		edges.values = malloc(edges.capacity * sizeof(uint32_t));
+		edges.count = 0;
+		if (edges.keys == NULL || edges.values == NULL)
+		{
+			ok = false;
+			break;
+		}
+		for (size_t t = 0; t < triangle_count && ok; t++)
+		{
+			for (int e = 0; e < 3 && ok; e++)
+			{
+				uint32_t a = mesh->indices[t * 3 + (size_t)e];
+				uint32_t b = mesh->indices[t * 3 + (size_t)(e + 1) % 3];
+				uint64_t key = tor_edge_key(a, b);
+				size_t slot = tor_edge_slot(&edges, key);
+				vec_t pa;
+				vec_t pb;
+				vec_t middle;
+				float length;
+				float half;
+				float across_a;
+				float across_b;
+				float nearest;
+				float target;
+
+				if (edges.keys[slot] == key)
+				{
+					continue;
+				}
+				pa = vertex_position(mesh, a);
+				pb = vertex_position(mesh, b);
+				middle = scale(add(pa, pb), 0.5f);
+				length = length_of(sub(pb, pa));
+				half = tor_crack_half(tor, middle);
+				target = maximum_of(minimum_of(half * 0.5f, tor_crack_lip(half) * 0.7f), 0.0002f);
+				across_a = tor_crack_across(tor, pa);
+				across_b = tor_crack_across(tor, pb);
+				nearest = across_a * across_b <= 0.0f ? 0.0f : minimum_of(fabsf(across_a), fabsf(across_b));
+				// (small across it, for its profile; along it, a few of its
+				// widths do: it doesn't change fast that way)
+				{
+					float step_across = fabsf(across_a - across_b);
+					float step_along = sqrtf(maximum_of(length * length - step_across * step_across, 0.0f));
+
+					if ((step_across <= target && step_along <= maximum_of(half * 3.0f, 0.01f))
+						|| nearest > half + tor_crack_lip(half) + length * 0.5f)
+					{
+						continue;
+					}
+				}
+				if (triangle_count + split_count * 2 > most_triangles)
+				{
+					continue;
+				}
+				middle = tor_onto_surface(tor, middle);
+				ok = mesh_vertex(mesh, middle, tor_mass_normal(tor, middle), 0.0f, 0.0f, no_tangent);
+				edges.keys[slot] = key;
+				edges.values[slot] = (uint32_t)(mesh->vertex_count - 1);
+				edges.count++;
+				split_count++;
+			}
+		}
+		if (!ok || split_count == 0)
+		{
+			break;
+		}
+		// The triangles again, each split by its split edges (one: in two;
+		// two: in three; three: in four)
+		indices = malloc((triangle_count * 4 * 3) * sizeof(uint32_t));
+		if (indices == NULL)
+		{
+			ok = false;
+			break;
+		}
+		for (size_t t = 0; t < triangle_count; t++)
+		{
+			uint32_t corner[3] = { mesh->indices[t * 3], mesh->indices[t * 3 + 1], mesh->indices[t * 3 + 2] };
+			int64_t middles[3];
+			int split = 0;
+
+			for (int e = 0; e < 3; e++)
+			{
+				uint64_t key = tor_edge_key(corner[e], corner[(e + 1) % 3]);
+				size_t slot = tor_edge_slot(&edges, key);
+
+				middles[e] = edges.keys[slot] == key ? (int64_t)edges.values[slot] : -1;
+				split += middles[e] >= 0 ? 1 : 0;
+			}
+			if (split == 0)
+			{
+				indices[made++] = corner[0];
+				indices[made++] = corner[1];
+				indices[made++] = corner[2];
+			}
+			else if (split == 3)
+			{
+				uint32_t m0 = (uint32_t)middles[0];
+				uint32_t m1 = (uint32_t)middles[1];
+				uint32_t m2 = (uint32_t)middles[2];
+				uint32_t four[12] = { corner[0], m0, m2, m0, corner[1], m1, m2, m1, corner[2], m0, m1, m2 };
+
+				memcpy(indices + made, four, sizeof(four));
+				made += 12;
+			}
+			else
+			{
+				// (turned so its first split edge is edge 0: corner 0 to 1)
+				int first = middles[0] >= 0 ? 0 : (middles[1] >= 0 ? 1 : 2);
+				uint32_t c0;
+				uint32_t c1;
+				uint32_t c2;
+				uint32_t m0;
+
+				if (split == 2 && middles[(first + 2) % 3] >= 0)
+				{
+					first = (first + 2) % 3;
+				}
+				c0 = corner[first];
+				c1 = corner[(first + 1) % 3];
+				c2 = corner[(first + 2) % 3];
+				m0 = (uint32_t)middles[first];
+				if (split == 1)
+				{
+					uint32_t two[6] = { c0, m0, c2, m0, c1, c2 };
+
+					memcpy(indices + made, two, sizeof(two));
+					made += 6;
+				}
+				else
+				{
+					// (edges 0 and 1 split: corner 1 cut off, the rest a quad
+					// in two)
+					uint32_t m1 = (uint32_t)middles[(first + 1) % 3];
+					uint32_t three[9] = { m0, c1, m1, c0, m0, m1, c0, m1, c2 };
+
+					memcpy(indices + made, three, sizeof(three));
+					made += 9;
+				}
+			}
+		}
+		free(mesh->indices);
+		mesh->indices = indices;
+		mesh->index_count = made;
+		mesh->index_capacity = triangle_count * 4 * 3;
+		if (getenv("POTOP_PROP_TIMES") != NULL)
+		{
+			fprintf(stderr, "  sculpt pass %d: %zu edges split, %zu triangles\n", pass, split_count, made / 3);
+		}
+	}
+	free(edges.keys);
+	free(edges.values);
+	// Pushed in by the crack
+	for (size_t i = 0; i < mesh->vertex_count && ok; i++)
+	{
+		vec_t p = vertex_position(mesh, (uint32_t)i);
+		float push = tor_crack_push(tor, tor_crack_across(tor, p), tor_crack_half(tor, p));
+
+		if (push > 0.0f)
+		{
+			vec_t moved = sub(p, scale(tor_mass_normal(tor, p), push));
+
+			mesh->vertices[i].position[0] = moved.x;
+			mesh->vertices[i].position[1] = moved.y;
+			mesh->vertices[i].position[2] = moved.z;
+		}
+	}
+	return ok;
+}
+
 
 static float tor_distance(const tor_t *tor, vec_t p, float give_up)
 {
@@ -3708,11 +3990,9 @@ static bool grow_tor_mass(const prop_recipe_t *recipe, tor_t *tor, prop_mesh_t *
 			+ reach * (1.0f - random_between(&random, 0.05f, 0.18f) * (0.5f + irregular));
 	}
 	// (the crack: through its middle, tilted from flat by crack_tilt, turned
-	// at random; no narrower than three cells (the grid would fray it))
+	// at random; sculpted on its surface, any width)
 	if (recipe->cracks > 0.0f)
 	{
-		float cell = maximum_of(maximum_of(recipe->length, recipe->width), recipe->height)
-			/ (float)(recipe->resolution < 8 ? 8 : (recipe->resolution > 500 ? 500 : recipe->resolution));
 		float tilt = clamp_float(recipe->crack_tilt, 0.0f, 90.0f) * PROP_PI / 180.0f;
 		float around = random_between(&random, 0.0f, 2.0f * PROP_PI);
 
@@ -3721,11 +4001,9 @@ static bool grow_tor_mass(const prop_recipe_t *recipe, tor_t *tor, prop_mesh_t *
 		tor->split_normal[1] = cosf(tilt);
 		tor->split_normal[2] = sinf(tilt) * sinf(around);
 		tor->split_offset = tor->split_normal[0] * tor->blob_center[0] + tor->split_normal[1] * height * 0.55f + tor->split_normal[2] * tor->blob_center[2];
-		tor->split_half_grid = cell * 1.5f;
-		tor->split_half = maximum_of(recipe->crack_width * 0.5f, tor->split_half_grid);
+		tor->split_half = maximum_of(recipe->crack_width * 0.5f, 0.0005f);
 		tor->split_half_least = clamp_float(recipe->crack_width_least * 0.5f, 0.0f, tor->split_half);
 		tor->split_depth = maximum_of(recipe->crack_depth, tor->split_half * 2.0f);
-		tor->split_lip = cell * 3.0f;
 		tor->split_length = 1.5f;
 		// (two directions along its plane)
 		{

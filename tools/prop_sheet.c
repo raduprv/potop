@@ -677,6 +677,21 @@ static void render_view(prop_sheet_t *sheet, const prop_sheet_settings_t *settin
 		return;
 	}
 	memset(&camera, 0, sizeof(camera));
+	// (POTOP_SHEET_AT="x,y,z": looked at that much off its middle, to look
+	// close at something with POTOP_SHEET_ZOOM)
+	float look[3] = { center[0], center[1], center[2] };
+
+	if (getenv("POTOP_SHEET_AT") != NULL)
+	{
+		float off[3] = { 0.0f, 0.0f, 0.0f };
+
+		if (sscanf(getenv("POTOP_SHEET_AT"), "%f,%f,%f", &off[0], &off[1], &off[2]) == 3)
+		{
+			look[0] += off[0];
+			look[1] += off[1];
+			look[2] += off[2];
+		}
+	}
 	{
 		float yaw = yaw_degrees * SHEET_PI / 180.0f;
 		float pitch = (from_above ? 89.9f : settings->pitch) * SHEET_PI / 180.0f;
@@ -687,12 +702,12 @@ static void render_view(prop_sheet_t *sheet, const prop_sheet_settings_t *settin
 		float distance = radius / sinf(fminf(half_view, atanf(tanf(half_view) * aspect))) * 0.75f
 			* (getenv("POTOP_SHEET_ZOOM") != NULL ? 1.0f / fmaxf(strtof(getenv("POTOP_SHEET_ZOOM"), NULL), 0.1f) : 1.0f);
 		float eye[3] = {
-			center[0] + sinf(yaw) * cosf(pitch) * distance,
-			center[1] + sinf(pitch) * distance,
-			center[2] + cosf(yaw) * cosf(pitch) * distance,
+			look[0] + sinf(yaw) * cosf(pitch) * distance,
+			look[1] + sinf(pitch) * distance,
+			look[2] + cosf(yaw) * cosf(pitch) * distance,
 		};
 
-		camera_aim(&camera, eye, center);
+		camera_aim(&camera, eye, look);
 		camera.scale_y = (float)height * 0.5f / tanf(half_view);
 		camera.scale_x = camera.scale_y;
 		camera.center_x = (float)width * 0.5f;
