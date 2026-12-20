@@ -3060,487 +3060,277 @@ static bool grow_ledge(const prop_recipe_t *recipe, prop_mesh_t *mesh)
 }
 
 // ---------------------------------------------------------------------------
-// Tors: slabs of rock stacked, flat on top and below, their edges
-// irregular, worn only a little (one bevel, all alike); each smaller than
-// the one it lies on, or as big (now and then a little bigger); angular
-// stones on top. One stack or a few side by side.
+// Tors: what is left of a granite mass once the rock round it has rotted
+// and been washed away. The granite cracked as it cooled, along joints:
+// two sets upright, about square to each other, and one lying (sheeting,
+// closer near the top, further apart down low). The joints cut it in
+// blocks; where they were close the rock rotted away, where they were far
+// apart the blocks stand, each worn back from its open faces (more up high
+// and on the outside), its edges round as old as it is. Angular stones on
+// top.
 
-#define TOR_MAX_SLABS 64
-#define TOR_MAX_CORNERS 64
-#define TOR_MAX_CHIPS 16
-#define TOR_MAX_CRACKS 16
+#define TOR_MAX_PLANES 48
 #define TOR_MAX_STACKS 4
-
-typedef struct
-{
-	int corner_count;
-	float corners[TOR_MAX_CORNERS][2];   // its outline (x, z), counter clockwise
-	float center[2];                     // what it was made round (inside it)
-	float reach;                         // from the center, at most
-	float bottom;
-	float top;
-	// Its sides' profile, round it: a wave of 2 and 3 lobes; where over 0
-	// bulging (in at its top and its bottom), under 0 undercut (in at its
-	// bottom, its top a lip)
-	float profile_phases[2];
-	float profile_depth;                 // meters, at most
-	// Chips off its edges: each a bite bounded by four planes (out, up or
-	// down, either side along the edge), tilted at random: angular
-	int chip_count;
-	float chip_points[TOR_MAX_CHIPS][3];     // on its edge
-	float chip_normals[TOR_MAX_CHIPS][4][3];
-	float chip_depths[TOR_MAX_CHIPS][4];     // each plane this far in from the point
-	float chip_reach[TOR_MAX_CHIPS];         // nothing of it farther from the point than this, in the slab
-	// Cracks into its sides, worn open: a V groove from the surface in, its
-	// mouth crack_widths wide, crack_depths deep, up and down its side
-	// (between crack_lows and crack_highs)
-	int crack_count;
-	float crack_points[TOR_MAX_CRACKS][3];   // on its edge
-	float crack_outward[TOR_MAX_CRACKS][2];  // (x, z)
-	float crack_widths[TOR_MAX_CRACKS];
-	float crack_depths[TOR_MAX_CRACKS];
-	float crack_lows[TOR_MAX_CRACKS];
-	float crack_highs[TOR_MAX_CRACKS];
-} tor_slab_t;
 
 struct tor
 {
-	int slab_count;
-	tor_slab_t slabs[TOR_MAX_SLABS];
-	float bevel;
+	// The joints: sets 0 and 1 upright (across normals[0] and normals[1],
+	// in x, z), set 2 lying (across y); each set's planes along its normal,
+	// lowest first
+	int counts[3];
+	float planes[3][TOR_MAX_PLANES];
+	float normals[2][2];
+	float wave;                          // how far the joints wander off flat (meters)
+	float wave_length;                   // over how far (meters)
+	// The cells between them, set 0's index fastest, set 2's slowest
+	int cell_count;
+	unsigned char *kept;
+	float (*offsets)[6];                 // each face in from its plane (meters; under 0: out, into the same block's next cell)
+	float rounding;                      // every edge worn round by so much (meters)
+	float apart;                         // no kept cell nearer than this, past the cells round a point (meters)
 	float edge_noise;                    // its edges' fine wandering (meters)
 	float low[3];
 	float high[3];
 	uint32_t seed;
 };
 
-// A polygon's signed distance (x, z), less than 0 inside
-static float polygon_distance(const float corners[][2], int count, float x, float z)
+// Where a point is across each set of joints (along its normal, the
+// joints' wandering in it)
+static void tor_across(const tor_t *tor, vec_t p, float across[3])
 {
-	float best = (x - corners[0][0]) * (x - corners[0][0]) + (z - corners[0][1]) * (z - corners[0][1]);
-	float sign = 1.0f;
+	vec_t q = scale(p, 1.0f / tor->wave_length);
 
-	for (int i = 0, j = count - 1; i < count; j = i, i++)
+	across[0] = tor->normals[0][0] * p.x + tor->normals[0][1] * p.z + tor->wave * noise3(q, tor->seed + 1u);
+	across[1] = tor->normals[1][0] * p.x + tor->normals[1][1] * p.z + tor->wave * noise3(q, tor->seed + 2u);
+	across[2] = p.y + tor->wave * 0.5f * noise3(q, tor->seed + 3u);
+}
+
+// Which cell of a set a point is in (the nearest, past its ends)
+static int tor_find(const tor_t *tor, int set, float across)
+{
+	int low = 0;
+	int high = tor->counts[set] - 2;
+
+	while (low < high)
 	{
-		float ex = corners[j][0] - corners[i][0];
-		float ez = corners[j][1] - corners[i][1];
-		float wx = x - corners[i][0];
-		float wz = z - corners[i][1];
-		float t = clamp_float((wx * ex + wz * ez) / maximum_of(ex * ex + ez * ez, 1e-12f), 0.0f, 1.0f);
-		float bx = wx - ex * t;
-		float bz = wz - ez * t;
-		bool c1 = z >= corners[i][1];
-		bool c2 = z < corners[j][1];
-		bool c3 = ex * wz > ez * wx;
+		int middle = (low + high + 1) / 2;
 
-		best = minimum_of(best, bx * bx + bz * bz);
-		if ((c1 && c2 && c3) || (!c1 && !c2 && !c3))
+		if (tor->planes[set][middle] <= across)
 		{
-			sign = -sign;
+			low = middle;
+		}
+		else
+		{
+			high = middle - 1;
 		}
 	}
-	return sign * sqrtf(best);
+	return low;
+}
+
+static int tor_cell(const tor_t *tor, int a, int b, int y)
+{
+	return a + (tor->counts[0] - 1) * (b + (tor->counts[1] - 1) * y);
+}
+
+// A cell's distance: a box between its planes, each face in by its
+// offset, its edges round
+static float tor_cell_distance(const tor_t *tor, const float across[3], const int index[3])
+{
+	const float *offsets = tor->offsets[tor_cell(tor, index[0], index[1], index[2])];
+	float q[3];
+	float outside = 0.0f;
+	float inside;
+	float r = tor->rounding;
+
+	for (int s = 0; s < 3; s++)
+	{
+		float below = tor->planes[s][index[s]] + offsets[2 * s] - across[s];
+		float above = across[s] - tor->planes[s][index[s] + 1] + offsets[2 * s + 1];
+
+		q[s] = maximum_of(below, above);
+	}
+	inside = minimum_of(maximum_of(maximum_of(q[0], q[1]), q[2]) + r, 0.0f);
+	for (int s = 0; s < 3; s++)
+	{
+		float m = maximum_of(q[s] + r, 0.0f);
+
+		outside += m * m;
+	}
+	return sqrtf(outside) + inside - r;
 }
 
 static float tor_distance(const tor_t *tor, vec_t p, float give_up)
 {
-	float best = 1e9f;
-	// (its edges' wandering: worked out once, and only if a slab is near)
-	float noise = 0.0f;
-	bool noise_known = tor->edge_noise <= 0.0f;
+	float across[3];
+	int found[3];
+	float best;
+	float box = 0.0f;
+	float coordinates[3] = { p.x, p.y, p.z };
 
-	for (int s = 0; s < tor->slab_count; s++)
+	// (off its bounds: that far at least)
+	for (int k = 0; k < 3; k++)
 	{
-		const tor_slab_t *slab = &tor->slabs[s];
-		float half = (slab->top - slab->bottom) * 0.5f;
-		float up = fabsf(p.y - (slab->bottom + half)) - half;
-		float around = hypotf(p.x - slab->center[0], p.z - slab->center[1]) - slab->reach;
-		float across;
-		float qx;
-		float qy;
-		float distance;
+		float off = maximum_of(tor->low[k] - coordinates[k], coordinates[k] - tor->high[k]);
 
-		// (far from it: its bounds are enough)
-		if (maximum_of(up, around) > minimum_of(best, give_up))
+		if (off > 0.0f)
 		{
-			best = minimum_of(best, maximum_of(maximum_of(up, around), 0.0f) + 0.0f);
-			continue;
+			box += off * off;
 		}
-		if (!noise_known)
-		{
-			noise = tor->edge_noise * fractal3(scale(p, 1.0f / 0.35f), 2, tor->seed + 3u);
-			noise_known = true;
-		}
-		across = polygon_distance(slab->corners, slab->corner_count, p.x, p.z);
-		across += noise;
-		if (slab->profile_depth > 0.0f)
-		{
-			float angle = atan2f(p.z - slab->center[1], p.x - slab->center[0]);
-			float wave = 0.6f * sinf(2.0f * angle + slab->profile_phases[0]) + 0.4f * sinf(3.0f * angle + slab->profile_phases[1]);
-			float t = clamp_float((p.y - slab->bottom) / maximum_of(slab->top - slab->bottom, 0.01f), 0.0f, 1.0f);
-
-			if (wave > 0.0f)
-			{
-				float from_middle = 2.0f * t - 1.0f;
-
-				across += slab->profile_depth * wave * from_middle * from_middle;
-			}
-			else
-			{
-				across += slab->profile_depth * -wave * (1.0f - t) * (1.0f - t);
-			}
-		}
-		qx = across + tor->bevel;
-		qy = up + tor->bevel;
-		distance = hypotf(maximum_of(qx, 0.0f), maximum_of(qy, 0.0f)) + minimum_of(maximum_of(qx, qy), 0.0f) - tor->bevel;
-		// (bitten: only inside it, near a chip, can a chip change it)
-		for (int c = 0; c < slab->chip_count && distance < 0.3f; c++)
-		{
-			float r[3] = { p.x - slab->chip_points[c][0], p.y - slab->chip_points[c][1], p.z - slab->chip_points[c][2] };
-			float chip = -1e9f;
-
-			if (r[0] * r[0] + r[1] * r[1] + r[2] * r[2] > slab->chip_reach[c] * slab->chip_reach[c])
-			{
-				continue;
-			}
-			for (int k = 0; k < 4; k++)
-			{
-				const float *n = slab->chip_normals[c][k];
-
-				chip = maximum_of(chip, -(n[0] * r[0] + n[1] * r[1] + n[2] * r[2]) - slab->chip_depths[c][k]);
-			}
-			distance = maximum_of(distance, -chip);
-		}
-		for (int c = 0; c < slab->crack_count && distance < 0.3f; c++)
-		{
-			float rx = p.x - slab->crack_points[c][0];
-			float ry = p.y - slab->crack_points[c][1];
-			float rz = p.z - slab->crack_points[c][2];
-			float nx = slab->crack_outward[c][0];
-			float nz = slab->crack_outward[c][1];
-			float in = -(rx * nx + rz * nz);
-			float sideways = rx * -nz + rz * nx;
-			float width = slab->crack_widths[c];
-			float half;
-			float across;
-			float crack;
-
-			if (in > slab->crack_depths[c] + 0.1f || fabsf(sideways) > width + 0.3f)
-			{
-				continue;
-			}
-			// (V: open at the surface, shut at its depth; shut too toward its
-			// ends, no square ends; wandering a little)
-			half = width * 0.5f * clamp_float(1.0f - in / slab->crack_depths[c], 0.0f, 1.0f);
-			{
-				float length = maximum_of(slab->crack_highs[c] - slab->crack_lows[c], 0.05f);
-				float end = clamp_float((slab->crack_highs[c] - p.y) / length, 0.0f, 1.0f);
-
-				half *= 1.0f - end * end * end;
-				across = sideways + width * 0.6f * noise3(vec(p.x * 1.5f, p.y * 1.5f, p.z * 1.5f), tor->seed + 51u + (uint32_t)c);
-				crack = maximum_of(fabsf(across) - half, maximum_of(slab->crack_lows[c] - p.y, p.y - slab->crack_highs[c]));
-			}
-			crack = maximum_of(crack, in - slab->crack_depths[c]);
-			(void)ry;
-			distance = maximum_of(distance, -crack);
-		}
-		best = minimum_of(best, distance);
 	}
-	return best;
+	box = sqrtf(box);
+	if (box > give_up)
+	{
+		return box;
+	}
+	tor_across(tor, p, across);
+	for (int s = 0; s < 3; s++)
+	{
+		found[s] = tor_find(tor, s, across[s]);
+	}
+	// (the cells round it; any other one is further than apart)
+	best = tor->apart;
+	for (int dy = -1; dy <= 1; dy++)
+	{
+		for (int db = -1; db <= 1; db++)
+		{
+			for (int da = -1; da <= 1; da++)
+			{
+				int index[3] = { found[0] + da, found[1] + db, found[2] + dy };
+
+				if (index[0] < 0 || index[1] < 0 || index[2] < 0 || index[0] > tor->counts[0] - 2 || index[1] > tor->counts[1] - 2
+					|| index[2] > tor->counts[2] - 2 || !tor->kept[tor_cell(tor, index[0], index[1], index[2])])
+				{
+					continue;
+				}
+				best = minimum_of(best, tor_cell_distance(tor, across, index));
+			}
+		}
+	}
+	if (tor->edge_noise > 0.0f && best < 0.3f)
+	{
+		best += tor->edge_noise * fractal3(scale(p, 1.0f / 0.35f), 2, tor->seed + 5u);
+	}
+	return box > 0.0f ? maximum_of(best, box) : best;
 }
 
 static void tor_bounds(const tor_t *tor, vec_t *low, vec_t *high)
 {
-	*low = vec(minimum_of(low->x, tor->low[0]), minimum_of(low->y, tor->low[1]), minimum_of(low->z, tor->low[2]));
-	*high = vec(maximum_of(high->x, tor->high[0]), maximum_of(high->y, tor->high[1]), maximum_of(high->z, tor->high[2]));
+	*low = vec(tor->low[0], tor->low[1], tor->low[2]);
+	*high = vec(tor->high[0], tor->high[1], tor->high[2]);
 }
 
-// How far from a point inside a polygon its edge is, along a direction
-static float polygon_reach(const float corners[][2], int count, float x, float z, float dx, float dz, float most)
+// From where a point is across the two upright sets back to x, z
+static void tor_place(const tor_t *tor, float a, float b, float *x, float *z)
 {
-	float inside = 0.0f;
-	float outside = most;
+	float determinant = tor->normals[0][0] * tor->normals[1][1] - tor->normals[0][1] * tor->normals[1][0];
 
-	for (int step = 0; step < 14; step++)
-	{
-		float middle = (inside + outside) * 0.5f;
-
-		if (polygon_distance(corners, count, x + dx * middle, z + dz * middle) < 0.0f)
-		{
-			inside = middle;
-		}
-		else
-		{
-			outside = middle;
-		}
-	}
-	return inside;
+	*x = (a * tor->normals[1][1] - b * tor->normals[0][1]) / determinant;
+	*z = (b * tor->normals[0][0] - a * tor->normals[1][0]) / determinant;
 }
 
-// A block's outline: a box (granite parts along joints, about square to
-// each other) skewed and narrower at one end, its corners cut off by more
-// or less, or not at all, each corner off where it would be; its sides
-// broken once or twice, bent out or in a little: long, straight-ish sides,
-// no two blocks alike; round its middle, turned
-static void tor_block_outline(tor_slab_t *slab, float center_x, float center_z, float half_x, float half_z, float turn, float irregular,
-	random_t *random)
+// A set's planes, so far apart (from spacing times 0.55 to 1.45), over
+// from .. to
+static int tor_planes(float *planes, float from, float to, float spacing, random_t *random)
 {
-	static const float signs[4][2] = { { 1.0f, -1.0f }, { 1.0f, 1.0f }, { -1.0f, 1.0f }, { -1.0f, -1.0f } };
-	float smaller = minimum_of(half_x, half_z);
-	float wander = (0.06f + 0.12f * irregular) * smaller;
-	float skew = random_between(random, -0.25f, 0.25f) * (0.4f + irregular);
-	float narrow = random_between(random, -0.25f, 0.25f) * (0.4f + irregular);
-	float box[16][2];
-	int box_count = 0;
 	int count = 0;
+	float at = from - spacing * random_unit(random);
 
-	// The box's corners, cut or not, counter clockwise
-	for (int c = 0; c < 4; c++)
+	while (count < TOR_MAX_PLANES)
 	{
-		// (at an even corner the side coming in runs along x, the one
-		// going out along z; at an odd one, the other way)
-		float corner_x = signs[c][0] * half_x;
-		float corner_z = signs[c][1] * half_z;
-		bool along_z = (c % 2) == 1;
-
-		if (random_unit(random) < 0.7f)
+		planes[count++] = at;
+		if (at > to)
 		{
-			float cut_before = random_between(random, 0.08f, 0.55f) * smaller;
-			float cut_after = random_between(random, 0.08f, 0.55f) * smaller;
-
-			if (along_z)
-			{
-				box[box_count][0] = corner_x;
-				box[box_count][1] = corner_z - signs[c][1] * cut_before;
-				box[box_count + 1][0] = corner_x - signs[c][0] * cut_after;
-				box[box_count + 1][1] = corner_z;
-			}
-			else
-			{
-				box[box_count][0] = corner_x - signs[c][0] * cut_before;
-				box[box_count][1] = corner_z;
-				box[box_count + 1][0] = corner_x;
-				box[box_count + 1][1] = corner_z - signs[c][1] * cut_after;
-			}
-			box_count += 2;
+			break;
 		}
-		else
-		{
-			box[box_count][0] = corner_x;
-			box[box_count][1] = corner_z;
-			box_count++;
-		}
+		at += spacing * random_between(random, 0.55f, 1.45f);
 	}
-	// Skewed (z slides with x), narrower at one end (z shrinks with x),
-	// each corner off a little
-	for (int c = 0; c < box_count; c++)
-	{
-		float u = box[c][0] / half_x;
-
-		box[c][1] = box[c][1] * (1.0f + narrow * u) + skew * u * half_z;
-		box[c][0] += random_between(random, -wander, wander);
-		box[c][1] += random_between(random, -wander, wander);
-	}
-	// Its sides: the long ones broken once or twice, each break bent out
-	// or in a little (square to the side)
-	for (int c = 0; c < box_count && count < TOR_MAX_CORNERS - 3; c++)
-	{
-		const float *a = box[c];
-		const float *b = box[(c + 1) % box_count];
-		float dx = b[0] - a[0];
-		float dz = b[1] - a[1];
-		float length = hypotf(dx, dz);
-		int breaks = length > smaller * 0.8f ? 1 + (int)(random_unit(random) * 2.0f) : 0;
-
-		slab->corners[count][0] = a[0];
-		slab->corners[count][1] = a[1];
-		count++;
-		for (int k = 1; k <= breaks; k++)
-		{
-			float t = ((float)k + random_between(random, -0.25f, 0.25f)) / (float)(breaks + 1);
-			// (out: to the right of the side, going counter clockwise)
-			float bend = random_between(random, -0.6f, 1.0f) * (0.02f + 0.06f * irregular) * length;
-
-			slab->corners[count][0] = a[0] + dx * t + dz / length * bend;
-			slab->corners[count][1] = a[1] + dz * t - dx / length * bend;
-			count++;
-		}
-	}
-	slab->corner_count = count;
-	slab->center[0] = center_x;
-	slab->center[1] = center_z;
-	slab->reach = 0.0f;
-	for (int c = 0; c < count; c++)
-	{
-		float x = slab->corners[c][0];
-		float z = slab->corners[c][1];
-		float turned_x = x * cosf(turn) - z * sinf(turn);
-		float turned_z = x * sinf(turn) + z * cosf(turn);
-
-		slab->corners[c][0] = center_x + turned_x;
-		slab->corners[c][1] = center_z + turned_z;
-		slab->reach = maximum_of(slab->reach, hypotf(turned_x, turned_z));
-	}
-	slab->reach += 0.05f;
+	return count;
 }
 
-// How much of one outline's edge runs alongside the other's, nearer than
-// min_step but not on it, for a while (a step the grid can't show: teeth
-// along it); where the two cross at an angle, only a little
-static float tor_alongside(const tor_slab_t *slab, const tor_slab_t *other, float min_step, float cell)
+// Union and find, for cells joined in one block
+static int tor_root(int *parents, int cell)
 {
-	float spacing = maximum_of(cell * 0.5f, 0.01f);
-	float bad = 0.0f;
-
-	for (int c = 0; c < slab->corner_count; c++)
+	while (parents[cell] != cell)
 	{
-		const float *a = slab->corners[c];
-		const float *b = slab->corners[(c + 1) % slab->corner_count];
-		float length = hypotf(b[0] - a[0], b[1] - a[1]);
-		float tx = (b[0] - a[0]) / maximum_of(length, 1e-5f);
-		float tz = (b[1] - a[1]) / maximum_of(length, 1e-5f);
-		int samples = (int)(length / spacing) + 1;
-
-		for (int k = 0; k < samples; k++)
-		{
-			float x = a[0] + tx * spacing * (float)k;
-			float z = a[1] + tz * spacing * (float)k;
-			float here = fabsf(polygon_distance(other->corners, other->corner_count, x, z));
-			float ahead = fabsf(polygon_distance(other->corners, other->corner_count, x + tx * min_step * 3.0f, z + tz * min_step * 3.0f));
-
-			// (flush along it, to a hair: a wall up both, fine)
-			if (here < min_step && ahead < min_step && (here > cell * 0.05f || ahead > cell * 0.05f))
-			{
-				bad += spacing;
-			}
-		}
+		parents[cell] = parents[parents[cell]];
+		cell = parents[cell];
 	}
-	return bad;
+	return cell;
 }
 
-// A unit vector tilted from a direction at random, by up to so much
-static void tilted(const float direction[3], float most, random_t *random, float out[3])
+// From low to high by a number 0..1
+static float random_between_hash(float chance, float low, float high)
 {
+	return low + (high - low) * chance;
+}
+
+// A number 0..1 from a few others (each block's own, each joint's own)
+static float tor_chance(int a, int b, int c, uint32_t seed)
+{
+	return (float)(hash_cell(a, b, c, seed) >> 8) / 16777216.0f;
+}
+
+// A stack's shape, for which blocks are left standing: an ellipse round
+// its middle, lumpy (waves round it), narrower up it
+typedef struct
+{
+	float center[2];
+	float half_x;
+	float half_z;
+	float turn;
+	float height;
+	float amplitudes[3];
+	float phases[3];
+} tor_core_t;
+
+// How far out a point is in a stack's shape (under 1: in it), given its
+// height's share of the stack's
+static float tor_core_reach(const tor_core_t *core, float x, float z, float up, float shrink)
+{
+	float dx = x - core->center[0];
+	float dz = z - core->center[1];
+	float u = dx * cosf(core->turn) + dz * sinf(core->turn);
+	float v = -dx * sinf(core->turn) + dz * cosf(core->turn);
+	float angle = atan2f(v, u);
+	float wave = 1.0f;
+
 	for (int k = 0; k < 3; k++)
 	{
-		out[k] = direction[k] + random_between(random, -most, most);
+		wave += core->amplitudes[k] * cosf((float)(k + 2) * angle + core->phases[k]);
 	}
-	{
-		float length = sqrtf(out[0] * out[0] + out[1] * out[1] + out[2] * out[2]);
-
-		for (int k = 0; k < 3; k++)
-		{
-			out[k] /= maximum_of(length, 1e-6f);
-		}
-	}
-}
-
-// Chips off a slab's edges: as many as its edge is long (chips: how
-// many a 1.5 meters, about), mostly off its top edge; each a bite of up to
-// chip_size
-static void tor_slab_chips(tor_slab_t *slab, const prop_recipe_t *recipe, random_t *random)
-{
-	float perimeter = 0.0f;
-	float thickness = slab->top - slab->bottom;
-	float size = maximum_of(recipe->chip_size, 0.02f);
-	int count;
-
-	for (int i = 0, j = slab->corner_count - 1; i < slab->corner_count; j = i, i++)
-	{
-		perimeter += hypotf(slab->corners[i][0] - slab->corners[j][0], slab->corners[i][1] - slab->corners[j][1]);
-	}
-	count = (int)(clamp_float(recipe->chips, 0.0f, 4.0f) * perimeter / 1.5f * random_between(random, 0.6f, 1.4f) + 0.5f);
-	count = count > TOR_MAX_CHIPS ? TOR_MAX_CHIPS : count;
-	slab->chip_count = 0;
-	for (int c = 0; c < count; c++)
-	{
-		float angle = random_between(random, 0.0f, 2.0f * PROP_PI);
-		float dx = cosf(angle);
-		float dz = sinf(angle);
-		float edge = polygon_reach(slab->corners, slab->corner_count, slab->center[0], slab->center[1], dx, dz, slab->reach * 3.0f);
-		bool on_top = random_unit(random) < 0.7f;
-		float outward[3] = { dx, 0.0f, dz };
-		float upward[3] = { 0.0f, on_top ? 1.0f : -1.0f, 0.0f };
-		float along[3] = { -dz, 0.0f, dx };
-		float against[3] = { dz, 0.0f, -dx };
-		float bite = size * random_between(random, 0.35f, 1.0f);
-		int n = slab->chip_count;
-
-		slab->chip_points[n][0] = slab->center[0] + dx * edge;
-		slab->chip_points[n][1] = on_top ? slab->top : slab->bottom;
-		slab->chip_points[n][2] = slab->center[1] + dz * edge;
-		tilted(outward, 0.45f, random, slab->chip_normals[n][0]);
-		tilted(upward, 0.45f, random, slab->chip_normals[n][1]);
-		tilted(along, 0.35f, random, slab->chip_normals[n][2]);
-		tilted(against, 0.35f, random, slab->chip_normals[n][3]);
-		slab->chip_depths[n][0] = bite * random_between(random, 0.4f, 0.8f);
-		slab->chip_depths[n][1] = minimum_of(bite * random_between(random, 0.4f, 0.9f), thickness * 0.7f);
-		slab->chip_depths[n][2] = bite * random_between(random, 0.6f, 1.5f);
-		slab->chip_depths[n][3] = bite * random_between(random, 0.6f, 1.5f);
-		slab->chip_reach[n] = bite * 4.0f;
-		slab->chip_count++;
-	}
-}
-
-// Cracks into a slab's sides, worn open, short of going through: up and
-// down its side (from its top down some way, or all of it); cracks: about
-// how many a meter and a half of edge
-static void tor_slab_cracks(tor_slab_t *slab, const prop_recipe_t *recipe, random_t *random)
-{
-	float perimeter = 0.0f;
-	float thickness = slab->top - slab->bottom;
-	float width = maximum_of(recipe->crack_width, 0.01f);
-	float depth = maximum_of(recipe->crack_depth, 0.02f);
-	int count;
-
-	for (int i = 0, j = slab->corner_count - 1; i < slab->corner_count; j = i, i++)
-	{
-		perimeter += hypotf(slab->corners[i][0] - slab->corners[j][0], slab->corners[i][1] - slab->corners[j][1]);
-	}
-	count = (int)(clamp_float(recipe->cracks, 0.0f, 4.0f) * perimeter / 1.5f * random_between(random, 0.6f, 1.4f) + 0.5f);
-	count = count > TOR_MAX_CRACKS ? TOR_MAX_CRACKS : count;
-	slab->crack_count = 0;
-	for (int c = 0; c < count; c++)
-	{
-		float angle = random_between(random, 0.0f, 2.0f * PROP_PI);
-		float dx = cosf(angle);
-		float dz = sinf(angle);
-		float edge = polygon_reach(slab->corners, slab->corner_count, slab->center[0], slab->center[1], dx, dz, slab->reach * 3.0f);
-		int n = slab->crack_count;
-
-		slab->crack_points[n][0] = slab->center[0] + dx * edge;
-		slab->crack_points[n][1] = (slab->top + slab->bottom) * 0.5f;
-		slab->crack_points[n][2] = slab->center[1] + dz * edge;
-		slab->crack_outward[n][0] = dx;
-		slab->crack_outward[n][1] = dz;
-		slab->crack_widths[n] = width * random_between(random, 0.5f, 1.2f);
-		slab->crack_depths[n] = depth * random_between(random, 0.5f, 1.2f);
-		slab->crack_highs[n] = slab->top + 0.1f;
-		slab->crack_lows[n] = random_unit(random) < 0.5f ? slab->bottom - 0.1f : slab->top - thickness * random_between(random, 0.3f, 0.8f);
-		slab->crack_count++;
-	}
+	return sqrtf((u * u) / (core->half_x * core->half_x) + (v * v) / (core->half_z * core->half_z))
+		/ (maximum_of(wave, 0.3f) * lerp(1.0f, shrink, clamp_float(up, 0.0f, 1.0f)));
 }
 
 static bool grow_tor(const prop_recipe_t *recipe, prop_mesh_t *mesh)
 {
 	random_t random;
-	random_t details;
 	tor_t *tor = calloc(1, sizeof(tor_t));
 	scene_t scene = { NULL, 0, NULL, NULL };
 	int stacks = recipe->stacks < 1 ? 1 : (recipe->stacks > TOR_MAX_STACKS ? TOR_MAX_STACKS : recipe->stacks);
 	int caps = recipe->cap_stones < 0 ? 0 : (recipe->cap_stones > 16 ? 16 : recipe->cap_stones);
-	// The grid's cell, about (its longest side's share): no slab thinner
-	// than four, no step between slabs smaller than two and a half (the
+	// The grid's cell, about (its longest side's share): no sheet thinner
+	// than four, no step between faces smaller than two and a half (the
 	// grid would show them as teeth)
 	float cell = maximum_of(maximum_of(recipe->length, recipe->width), recipe->height)
 		/ (float)(recipe->resolution < 8 ? 8 : (recipe->resolution > 500 ? 500 : recipe->resolution));
 	float min_step = maximum_of(cell * 2.5f, 0.04f);
-	float thin = maximum_of(maximum_of(recipe->slab_thin, 0.15f), cell * 4.0f);
+	float thin = maximum_of(maximum_of(recipe->slab_thin, 0.1f), cell * 4.0f);
 	float thick = maximum_of(recipe->slab_thick, thin);
 	float irregular = clamp_float(recipe->irregular, 0.0f, 1.0f);
 	float shrink = clamp_float(recipe->shrink, 0.3f, 1.0f);
 	float half_length = maximum_of(recipe->length, 0.5f) * 0.5f;
 	float half_width = maximum_of(recipe->width, 0.5f) * 0.5f;
+	float height = maximum_of(recipe->height, 0.3f);
+	float spacing = maximum_of(recipe->joint_spacing, cell * 6.0f);
+	float bottom = -maximum_of(recipe->sink, 0.0f) - 0.3f;
+	float reach = hypotf(half_length, half_width) + spacing;
+	tor_core_t cores[TOR_MAX_STACKS];
+	int counts[3];
+	int *parents = NULL;
+	int *sizes = NULL;
+	float *columns = NULL;
+	unsigned char *blocks_kept = NULL;
 	prop_recipe_t cap = *recipe;
 	bool ok;
 
@@ -3551,146 +3341,340 @@ static bool grow_tor(const prop_recipe_t *recipe, prop_mesh_t *mesh)
 	}
 	random_seed(&random, recipe->seed);
 	tor->seed = random_next(&random);
-	tor->bevel = clamp_float(recipe->bevel, 0.0f, 0.5f);
+	tor->rounding = clamp_float(recipe->bevel, 0.0f, 0.5f);
 	tor->edge_noise = clamp_float(recipe->grain, 0.0f, 1.0f) * 0.05f;
-	// The stacks: side by side along its length, the first the biggest
-	// and the tallest
-	for (int k = 0; k < stacks && tor->slab_count < TOR_MAX_SLABS; k++)
+	tor->wave = clamp_float(recipe->joint_wave, 0.0f, 1.0f) * 0.3f * spacing;
+	tor->wave_length = spacing * 1.2f;
+	// The joints: the upright sets about square (off by up to
+	// joint_angle), turned at random; the sheeting from the top down,
+	// thin up high and thick down low
+	{
+		float turn = random_between(&random, -0.4f, 0.4f);
+		float other = turn + PROP_PI * 0.5f + random_between(&random, -1.0f, 1.0f) * clamp_float(recipe->joint_angle, 0.0f, 45.0f) * PROP_PI / 180.0f;
+		float lying[TOR_MAX_PLANES];
+		int count = 0;
+		float at = height;
+
+		tor->normals[0][0] = cosf(turn);
+		tor->normals[0][1] = sinf(turn);
+		tor->normals[1][0] = cosf(other);
+		tor->normals[1][1] = sinf(other);
+		// (no more planes than fit: wider apart then)
+		spacing = maximum_of(spacing, 2.0f * reach / (float)(TOR_MAX_PLANES - 3));
+		tor->counts[0] = tor_planes(tor->planes[0], -reach, reach, spacing, &random);
+		tor->counts[1] = tor_planes(tor->planes[1], -reach, reach, spacing, &random);
+		lying[count++] = at;
+		while (at > bottom && count < TOR_MAX_PLANES - 1)
+		{
+			float down = clamp_float((height - at) / height, 0.0f, 1.0f);
+			float thickness = maximum_of(lerp(thin, thick, down) * random_between(&random, 0.75f, 1.3f), cell * 4.0f);
+
+			at -= thickness;
+			// (the last one: down to the bottom, or past it if it would be thin)
+			if (at - bottom < cell * 4.0f)
+			{
+				at = minimum_of(at, bottom);
+			}
+			lying[count++] = at;
+		}
+		for (int k = 0; k < count; k++)
+		{
+			tor->planes[2][k] = lying[count - 1 - k];
+		}
+		tor->counts[2] = count;
+	}
+	for (int s = 0; s < 3; s++)
+	{
+		counts[s] = tor->counts[s] - 1;
+	}
+	tor->cell_count = counts[0] * counts[1] * counts[2];
+	tor->kept = calloc((size_t)tor->cell_count, 1);
+	tor->offsets = calloc((size_t)tor->cell_count, sizeof(tor->offsets[0]));
+	parents = malloc((size_t)tor->cell_count * sizeof(int));
+	sizes = malloc((size_t)tor->cell_count * sizeof(int));
+	columns = malloc((size_t)(counts[0] * counts[1]) * sizeof(float));
+	blocks_kept = calloc((size_t)tor->cell_count, 1);
+	if (tor->kept == NULL || tor->offsets == NULL || parents == NULL || sizes == NULL || columns == NULL || blocks_kept == NULL)
+	{
+		free(sizes);
+		free(columns);
+		free(tor->kept);
+		free(tor->offsets);
+		free(parents);
+		free(blocks_kept);
+		free(tor);
+		prop_error("No memory");
+		return false;
+	}
+	// The stacks' shapes: side by side along its length, the first the
+	// biggest and the tallest
+	for (int k = 0; k < stacks; k++)
 	{
 		float share = stacks == 1 ? 1.0f : (k == 0 ? random_between(&random, 0.45f, 0.6f) : random_between(&random, 0.25f, 0.45f));
-		float base_x = stacks == 1 ? 0.0f : random_between(&random, -1.0f, 1.0f) * half_length * (1.0f - share);
-		float base_z = stacks == 1 ? 0.0f : random_between(&random, -1.0f, 1.0f) * half_width * 0.4f;
-		float height = maximum_of(recipe->height, 0.3f) * (k == 0 ? 1.0f : random_between(&random, 0.45f, 0.85f));
-		tor_slab_t *slab = &tor->slabs[tor->slab_count];
-		float top = 0.0f;
-		float half_x = half_length * (stacks == 1 ? 1.0f : share * 1.3f);
-		float half_z = half_width * random_between(&random, 0.8f, 1.0f);
-		float turn = random_between(&random, -0.2f, 0.2f);
-		float center_x = base_x;
-		float center_z = base_z;
-		// (each block up about so much of the one below: its top about
-		// shrink of its foot)
-		float expected = maximum_of(height / ((thin + thick) * 0.5f) - 1.0f, 1.0f);
-		float each = powf(shrink, 1.0f / expected);
+		tor_core_t *core = &cores[k];
 
-		tor_block_outline(slab, center_x, center_z, half_x, half_z, turn, irregular, &random);
-		// (the lowest: into the ground; its top where the first slab's is)
-		slab->bottom = -maximum_of(recipe->sink, 0.0f) - 0.3f;
-		// (every slab's top on a step of min_step: side by side stacks'
-		// slabs level or a step apart, never a little: teeth again)
-		slab->top = maximum_of(roundf(random_between(&random, thin, thick) / min_step), 1.0f) * min_step;
-		top = slab->top;
-		tor->slab_count++;
-		while (top < height && tor->slab_count < TOR_MAX_SLABS)
+		core->center[0] = stacks == 1 ? 0.0f : random_between(&random, -1.0f, 1.0f) * half_length * (1.0f - share);
+		core->center[1] = stacks == 1 ? 0.0f : random_between(&random, -1.0f, 1.0f) * half_width * 0.4f;
+		core->half_x = half_length * (stacks == 1 ? 1.0f : share * 1.3f);
+		core->half_z = half_width * random_between(&random, 0.8f, 1.0f);
+		core->turn = random_between(&random, -0.3f, 0.3f);
+		core->height = height * (k == 0 ? 1.0f : random_between(&random, 0.45f, 0.85f));
+		for (int h = 0; h < 3; h++)
 		{
-			const tor_slab_t *below = &tor->slabs[tor->slab_count - 1];
-			float up = top / height;
-			float thickness = random_between(&random, thin, thick) * lerp(1.0f, 0.7f, up);
-			tor_slab_t best;
-			float best_bad = 1e9f;
-			float best_shape[5] = { 0 };
-
-			thickness = maximum_of(thickness, thin);
-			thickness = maximum_of(roundf((top + thickness) / min_step) * min_step - top, min_step);
-			if (top + thickness > height + thin * 0.5f)
-			{
-				break;
-			}
-			// A block of its own on the one below: its own shape, turned,
-			// off its middle (out over it on one side, in on another); a few
-			// tries, the one whose sides don't run alongside the one
-			// below's, a hair off (teeth), kept
-			for (int t = 0; t < 12; t++)
-			{
-				tor_slab_t candidate;
-				float bigger = random_unit(&random) < 0.12f ? random_between(&random, 1.0f, 1.05f) / each : 1.0f;
-				float size = each * random_between(&random, 0.95f, 1.04f) * bigger;
-				float new_half_x = half_x * size * random_between(&random, 0.94f, 1.06f);
-				float new_half_z = half_z * size * random_between(&random, 0.94f, 1.06f);
-				// (turned a little: the joints run about the same way up it)
-				float new_turn = turn + random_between(&random, -1.0f, 1.0f) * clamp_float(recipe->block_turn, 0.0f, 90.0f) * PROP_PI / 180.0f;
-				float direction = random_between(&random, 0.0f, 2.0f * PROP_PI);
-				float off = random_between(&random, 0.05f, 0.18f) * minimum_of(new_half_x, new_half_z) * (0.5f + irregular);
-				// (pulled back toward the stack's foot: no leaning tower)
-				float new_x = center_x + cosf(direction) * off - (center_x - base_x) * 0.3f;
-				float new_z = center_z + sinf(direction) * off - (center_z - base_z) * 0.3f;
-				float bad;
-
-				tor_block_outline(&candidate, new_x, new_z, new_half_x, new_half_z, new_turn, irregular, &random);
-				bad = tor_alongside(&candidate, below, min_step, cell) + tor_alongside(below, &candidate, min_step, cell);
-				// (its middle well on the one below: it lies, it doesn't topple)
-				if (polygon_distance(below->corners, below->corner_count, new_x, new_z) > -0.4f * minimum_of(new_half_x, new_half_z))
-				{
-					bad += 100.0f;
-				}
-				if (bad < best_bad)
-				{
-					best = candidate;
-					best_bad = bad;
-					best_shape[0] = new_half_x;
-					best_shape[1] = new_half_z;
-					best_shape[2] = new_turn;
-					best_shape[3] = new_x;
-					best_shape[4] = new_z;
-				}
-				if (bad <= 0.0f)
-				{
-					break;
-				}
-			}
-			half_x = best_shape[0];
-			half_z = best_shape[1];
-			turn = best_shape[2];
-			center_x = best_shape[3];
-			center_z = best_shape[4];
-			best.bottom = top;
-			best.top = top + thickness;
-			tor->slabs[tor->slab_count] = best;
-			top = best.top;
-			tor->slab_count++;
+			core->amplitudes[h] = irregular * random_between(&random, 0.0f, 0.15f);
+			core->phases[h] = random_between(&random, 0.0f, 2.0f * PROP_PI);
 		}
 	}
-	// The slabs' sides' profiles (deeper the thicker), chips, cracks: from
-	// a stream of their own (changing them leaves the rest as it was)
-	random_seed(&details, recipe->seed * 7919u + 13u);
-	for (int s = 0; s < tor->slab_count; s++)
+	// How high each column of cells stands: full height in the middle of
+	// a stack's shape (inside shrink of it), down to nothing at its edge,
+	// each column a little higher or lower (irregular); the tallest
+	// stack's says
+	for (int b = 0; b < counts[1]; b++)
 	{
-		tor_slab_t *slab = &tor->slabs[s];
+		for (int a = 0; a < counts[0]; a++)
+		{
+			float x;
+			float z;
+			float best = -1e9f;
 
-		slab->profile_phases[0] = random_between(&details, 0.0f, 2.0f * PROP_PI);
-		slab->profile_phases[1] = random_between(&details, 0.0f, 2.0f * PROP_PI);
-		slab->profile_depth = clamp_float(recipe->profile, 0.0f, 1.0f) * (slab->top - slab->bottom) * random_between(&details, 0.25f, 0.45f);
+			tor_place(tor, (tor->planes[0][a] + tor->planes[0][a + 1]) * 0.5f, (tor->planes[1][b] + tor->planes[1][b + 1]) * 0.5f, &x, &z);
+			for (int k = 0; k < stacks; k++)
+			{
+				float out = tor_core_reach(&cores[k], x, z, 0.0f, 1.0f);
+				float rise = clamp_float((1.0f - out) / maximum_of(1.0f - shrink, 0.05f), 0.0f, 1.0f);
+				float jitter = irregular * (tor_chance(a, b, k, tor->seed + 13u) - 0.5f) * 0.5f;
+
+				best = maximum_of(best, out < 1.0f ? cores[k].height * clamp_float(rise + jitter, 0.05f, 1.0f) : -1e9f);
+			}
+			columns[a + counts[0] * b] = best;
+		}
 	}
-	for (int s = 0; s < tor->slab_count; s++)
+	// Which blocks stand, sheet by sheet from the bottom: the cells under
+	// their columns' heights (under the ground: under any standing),
+	// joined across the upright joints where a joint doesn't go through
+	// (joint_continuity: how many do; a block two cells, three at most);
+	// a block stands on the blocks below (most of it)
 	{
-		tor_slab_chips(&tor->slabs[s], recipe, &details);
+		float continuity = clamp_float(recipe->joint_continuity, 0.0f, 1.0f);
+
+		for (int c = 0; c < tor->cell_count; c++)
+		{
+			parents[c] = c;
+			sizes[c] = 1;
+		}
+		for (int y = 0; y < counts[2]; y++)
+		{
+			float middle_y = (tor->planes[2][y] + tor->planes[2][y + 1]) * 0.5f;
+
+			for (int b = 0; b < counts[1]; b++)
+			{
+				for (int a = 0; a < counts[0]; a++)
+				{
+					float column = columns[a + counts[0] * b];
+
+					tor->kept[tor_cell(tor, a, b, y)] = middle_y < column || (middle_y < 0.0f && column > 0.0f);
+				}
+			}
+			for (int b = 0; b < counts[1]; b++)
+			{
+				for (int a = 0; a < counts[0]; a++)
+				{
+					int here = tor_cell(tor, a, b, y);
+
+					for (int way = 0; way < 2 && tor->kept[here]; way++)
+					{
+						int next = way == 0 ? (a + 1 < counts[0] ? tor_cell(tor, a + 1, b, y) : -1) : (b + 1 < counts[1] ? tor_cell(tor, a, b + 1, y) : -1);
+						int mine;
+						int theirs;
+
+						if (next < 0 || !tor->kept[next] || tor_chance(a, b, y * 2 + way, tor->seed + 11u) <= continuity)
+						{
+							continue;
+						}
+						mine = tor_root(parents, here);
+						theirs = tor_root(parents, next);
+						if (mine != theirs && sizes[mine] + sizes[theirs] <= 3)
+						{
+							parents[mine] = theirs;
+							sizes[theirs] += sizes[mine];
+						}
+					}
+				}
+			}
+			// (held: the share of each block's cells on standing ones)
+			for (int c = 0; c < counts[0] * counts[1]; c++)
+			{
+				blocks_kept[y * counts[0] * counts[1] + c] = 0;
+			}
+			for (int b = 0; b < counts[1]; b++)
+			{
+				for (int a = 0; a < counts[0]; a++)
+				{
+					int here = tor_cell(tor, a, b, y);
+
+					if (tor->kept[here] && (y == 0 || tor->kept[tor_cell(tor, a, b, y - 1)]))
+					{
+						blocks_kept[tor_root(parents, here)]++;
+					}
+				}
+			}
+			for (int b = 0; b < counts[1]; b++)
+			{
+				for (int a = 0; a < counts[0]; a++)
+				{
+					int here = tor_cell(tor, a, b, y);
+					int root = tor_root(parents, here);
+
+					if (tor->kept[here])
+					{
+						tor->kept[here] = (float)blocks_kept[root] >= 0.6f * (float)sizes[root];
+					}
+				}
+			}
+		}
 	}
-	random_seed(&details, recipe->seed * 7919u + 29u);
-	for (int s = 0; s < tor->slab_count; s++)
+	// Each face: into the next cell of its block (no seam), at a joint
+	// with a block standing, shut or open (open_joints: how many), or
+	// worn back if bare (more up high), by whole steps (min_step: faces
+	// side by side flush or a step apart, never a little: teeth)
 	{
-		tor_slab_cracks(&tor->slabs[s], recipe, &details);
+		float open = clamp_float(recipe->open_joints, 0.0f, 1.0f);
+		float erosion = clamp_float(recipe->erosion, 0.0f, 1.0f);
+
+		for (int y = 0; y < counts[2]; y++)
+		{
+			for (int b = 0; b < counts[1]; b++)
+			{
+				for (int a = 0; a < counts[0]; a++)
+				{
+					int here = tor_cell(tor, a, b, y);
+					int root = tor_root(parents, here);
+					float up = clamp_float(((tor->planes[2][y] + tor->planes[2][y + 1]) * 0.5f) / height, 0.0f, 1.0f);
+
+					if (!tor->kept[here])
+					{
+						continue;
+					}
+					for (int f = 0; f < 6; f++)
+					{
+						int set = f / 2;
+						int next[3] = { a, b, y };
+						int neighbor;
+						int neighbor_root;
+
+						next[set] += (f % 2) == 0 ? -1 : 1;
+						neighbor = next[set] < 0 || next[set] >= counts[set] ? -1 : tor_cell(tor, next[0], next[1], next[2]);
+						neighbor_root = neighbor < 0 ? -1 : tor_root(parents, neighbor);
+						if (neighbor >= 0 && neighbor_root == root)
+						{
+							tor->offsets[here][f] = -(tor->rounding + min_step);
+						}
+						else if (neighbor >= 0 && tor->kept[neighbor])
+						{
+							int first = root < neighbor_root ? root : neighbor_root;
+							int second = root < neighbor_root ? neighbor_root : root;
+
+							// (the lying ones open more often than the upright)
+							tor->offsets[here][f] = tor_chance(first, second, 1, tor->seed + 17u) < (set == 2 ? open : open * 0.5f) ? min_step : 0.0f;
+						}
+						else if (f == 4 && y == 0)
+						{
+							tor->offsets[here][f] = 0.0f;
+						}
+						else
+						{
+							// (the same for the whole block's face that way)
+							// (most up high, some at the foot too, where the
+							// ground keeps it wet; each block a little more or
+							// less)
+							float worn = erosion * spacing * 0.2f * (0.25f + 0.75f * up * up + 0.5f * (1.0f - up) * (1.0f - up) * (1.0f - up))
+								* random_between_hash(tor_chance(root, f, 2, tor->seed + 19u), 0.6f, 1.4f);
+
+							tor->offsets[here][f] = roundf(worn / min_step) * min_step;
+						}
+					}
+				}
+			}
+		}
 	}
-	// Its bounds
+	// No other kept cell nearer than this past the cells round a point
+	{
+		float smallest = 1e9f;
+
+		for (int s = 0; s < 3; s++)
+		{
+			for (int k = 0; k + 1 < tor->counts[s]; k++)
+			{
+				smallest = minimum_of(smallest, tor->planes[s][k + 1] - tor->planes[s][k]);
+			}
+		}
+		tor->apart = maximum_of(smallest - tor->wave * 2.0f - tor->rounding - min_step, cell);
+	}
+	// Its bounds: the kept cells' corners
 	tor->low[0] = tor->low[1] = tor->low[2] = 1e9f;
 	tor->high[0] = tor->high[1] = tor->high[2] = -1e9f;
-	for (int s = 0; s < tor->slab_count; s++)
+	for (int y = 0; y < counts[2]; y++)
 	{
-		const tor_slab_t *slab = &tor->slabs[s];
+		for (int b = 0; b < counts[1]; b++)
+		{
+			for (int a = 0; a < counts[0]; a++)
+			{
+				if (!tor->kept[tor_cell(tor, a, b, y)])
+				{
+					continue;
+				}
+				for (int corner = 0; corner < 4; corner++)
+				{
+					float x;
+					float z;
 
-		tor->low[0] = minimum_of(tor->low[0], slab->center[0] - slab->reach - 0.1f);
-		tor->high[0] = maximum_of(tor->high[0], slab->center[0] + slab->reach + 0.1f);
-		tor->low[2] = minimum_of(tor->low[2], slab->center[1] - slab->reach - 0.1f);
-		tor->high[2] = maximum_of(tor->high[2], slab->center[1] + slab->reach + 0.1f);
-		tor->low[1] = minimum_of(tor->low[1], slab->bottom - 0.1f);
-		tor->high[1] = maximum_of(tor->high[1], slab->top + 0.1f);
+					tor_place(tor, tor->planes[0][a + (corner & 1)], tor->planes[1][b + (corner >> 1)], &x, &z);
+					tor->low[0] = minimum_of(tor->low[0], x);
+					tor->high[0] = maximum_of(tor->high[0], x);
+					tor->low[2] = minimum_of(tor->low[2], z);
+					tor->high[2] = maximum_of(tor->high[2], z);
+				}
+				tor->low[1] = minimum_of(tor->low[1], tor->planes[2][y]);
+				tor->high[1] = maximum_of(tor->high[1], tor->planes[2][y + 1]);
+			}
+		}
 	}
-	// The stones on top: angular (flat faces, a little bevel), on the
-	// stacks' top slabs
+	if (tor->low[0] > tor->high[0])
+	{
+		// (nothing stands: the lowest middle cell, at least)
+		int a = counts[0] / 2;
+		int b = counts[1] / 2;
+		int here = tor_cell(tor, a, b, 0);
+		float x;
+		float z;
+
+		tor->kept[here] = 1;
+		tor_place(tor, tor->planes[0][a], tor->planes[1][b], &x, &z);
+		tor->low[0] = tor->high[0] = x;
+		tor->low[2] = tor->high[2] = z;
+		tor->low[1] = tor->planes[2][0];
+		tor->high[1] = tor->planes[2][1];
+	}
+	for (int k = 0; k < 3; k++)
+	{
+		float pad = tor->wave * 2.0f + tor->rounding + tor->edge_noise + min_step + 0.1f;
+
+		tor->low[k] -= pad;
+		tor->high[k] += pad;
+	}
+	// The stones on top: angular (flat faces, a little bevel), on blocks
+	// with none above, the higher the likelier
 	if (caps > 0)
 	{
 		scene.stones = calloc((size_t)caps, sizeof(stone_t));
 		if (scene.stones == NULL)
 		{
+			free(tor->kept);
+			free(tor->offsets);
+			free(parents);
+			free(sizes);
+			free(columns);
+			free(blocks_kept);
 			free(tor);
 			prop_error("No memory");
 			return false;
@@ -3706,33 +3690,42 @@ static bool grow_tor(const prop_recipe_t *recipe, prop_mesh_t *mesh)
 	cap.holes = 0;
 	for (int c = 0; c < caps; c++)
 	{
-		// (a top slab: the highest of its stack; the tallest stack's most)
 		int pick = -1;
 		float best = -1e9f;
 
-		for (int s = 0; s < tor->slab_count; s++)
+		for (int i = 0; i < tor->cell_count; i++)
 		{
-			bool topmost = s == tor->slab_count - 1 || tor->slabs[s + 1].bottom < tor->slabs[s].top - 0.01f;
-			float score = tor->slabs[s].top + random_between(&random, 0.0f, 1.5f);
+			int y = i / (counts[0] * counts[1]);
+			float score;
 
-			if (topmost && score > best)
+			if (!tor->kept[i] || (y + 1 < counts[2] && tor->kept[i + counts[0] * counts[1]]))
+			{
+				continue;
+			}
+			score = tor->planes[2][y + 1] + random_between(&random, 0.0f, 1.5f);
+			if (score > best)
 			{
 				best = score;
-				pick = s;
+				pick = i;
 			}
 		}
 		if (pick >= 0)
 		{
-			const tor_slab_t *slab = &tor->slabs[pick];
-			float size = maximum_of(slab->reach * random_between(&random, 0.18f, 0.35f), thin * 0.8f);
+			int a = pick % counts[0];
+			int b = (pick / counts[0]) % counts[1];
+			int y = pick / (counts[0] * counts[1]);
+			float width = minimum_of(tor->planes[0][a + 1] - tor->planes[0][a], tor->planes[1][b + 1] - tor->planes[1][b]);
+			float size = maximum_of(width * random_between(&random, 0.18f, 0.3f), thin * 0.8f);
 			vec_t half = vec(size * random_between(&random, 0.9f, 1.3f), size * random_between(&random, 0.5f, 0.8f),
 				size * random_between(&random, 0.7f, 1.1f));
-			float angle = random_between(&random, 0.0f, 2.0f * PROP_PI);
-			float out = random_between(&random, 0.0f, 0.5f) * slab->reach;
+			float x;
+			float z;
 			stone_t *stone = &scene.stones[scene.count];
 
+			tor_place(tor, lerp(tor->planes[0][a], tor->planes[0][a + 1], random_between(&random, 0.3f, 0.7f)),
+				lerp(tor->planes[1][b], tor->planes[1][b + 1], random_between(&random, 0.3f, 0.7f)), &x, &z);
 			stone_make(stone, &cap, half, &random, 1.0f);
-			stone->center = vec(slab->center[0] + cosf(angle) * out, slab->top + half.y * 0.55f, slab->center[1] + sinf(angle) * out);
+			stone->center = vec(x, tor->planes[2][y + 1] - tor->offsets[pick][5] + half.y * 0.55f, z);
 			stone_turn(stone, random_between(&random, 0.0f, 2.0f * PROP_PI), random_between(&random, -0.15f, 0.15f),
 				random_between(&random, -0.15f, 0.15f));
 			scene.count++;
@@ -3741,6 +3734,12 @@ static bool grow_tor(const prop_recipe_t *recipe, prop_mesh_t *mesh)
 	scene.tor = tor;
 	ok = carve(&scene, recipe, 0.0f, mesh);
 	free(scene.stones);
+	free(tor->kept);
+	free(tor->offsets);
+	free(parents);
+	free(sizes);
+	free(columns);
+	free(blocks_kept);
 	free(tor);
 	return ok;
 }
@@ -5445,6 +5444,12 @@ static const field_t fields[] =
 	{ "crack_width", FIELD_FLOAT, offsetof(prop_recipe_t, crack_width) },
 	{ "juts", FIELD_FLOAT, offsetof(prop_recipe_t, juts) },
 	{ "block_turn", FIELD_FLOAT, offsetof(prop_recipe_t, block_turn) },
+	{ "joint_spacing", FIELD_FLOAT, offsetof(prop_recipe_t, joint_spacing) },
+	{ "joint_angle", FIELD_FLOAT, offsetof(prop_recipe_t, joint_angle) },
+	{ "joint_wave", FIELD_FLOAT, offsetof(prop_recipe_t, joint_wave) },
+	{ "joint_continuity", FIELD_FLOAT, offsetof(prop_recipe_t, joint_continuity) },
+	{ "erosion", FIELD_FLOAT, offsetof(prop_recipe_t, erosion) },
+	{ "open_joints", FIELD_FLOAT, offsetof(prop_recipe_t, open_joints) },
 	{ "crack_depth", FIELD_FLOAT, offsetof(prop_recipe_t, crack_depth) },
 	{ "taper", FIELD_FLOAT, offsetof(prop_recipe_t, taper) },
 	{ "ragged_top", FIELD_FLOAT, offsetof(prop_recipe_t, ragged_top) },
@@ -5496,11 +5501,11 @@ static const preset_t presets[] =
 		"undercut=0.2 overhang=0 taper=1.6 laminae=0.5 rounding=0.4 wander=0.7 lumps=0.3 lump_size=1.5 grain=0.4 joints=2 joint_width=0.2 "
 		"slumps=8 blocks=3 ragged_top=0.5 layer_tilt=5 sink=0.25 resolution=170 moss=0.7 lichen=0.3 texture_meters=3" },
 	{ "tor", "triangles=60000 detail_mm=10 kind=tor style=granite color_texture=textures/granite_face.png normal_texture=textures/granite_face_normal.png "
-		"arm_texture=textures/granite_face_arm.png length=9 height=4.5 width=7 stacks=1 slab_thin=0.3 slab_thick=1.0 shrink=0.8 irregular=0.6 "
-		"bevel=0.01 cap_stones=2 profile=0 chips=1 chip_size=0.4 cracks=0.6 crack_width=0.1 crack_depth=0.25 crease_degrees=40 dual_contouring=1 smoothing=0 grain=0.4 sink=0.3 resolution=160 moss=0.5 lichen=0.5 texture_meters=8" },
+		"arm_texture=textures/granite_face_arm.png length=9 height=4.5 width=7 stacks=1 slab_thin=0.35 slab_thick=1.0 shrink=0.5 irregular=0.6 "
+		"bevel=0.03 cap_stones=2 joint_spacing=1.6 joint_angle=10 joint_wave=0.7 joint_continuity=0.6 erosion=0.5 open_joints=0.3 crease_degrees=40 dual_contouring=1 smoothing=0 grain=0.4 sink=0.3 resolution=160 moss=0.5 lichen=0.5 texture_meters=8" },
 	{ "tor_stacks", "triangles=80000 detail_mm=10 kind=tor style=granite color_texture=textures/granite_face.png "
-		"normal_texture=textures/granite_face_normal.png arm_texture=textures/granite_face_arm.png length=14 height=5 width=8 stacks=3 slab_thin=0.3 slab_thick=1.0 shrink=0.82 "
-		"irregular=0.6 bevel=0.01 cap_stones=3 profile=0 chips=1 chip_size=0.4 cracks=0.6 crack_width=0.1 crack_depth=0.25 crease_degrees=40 dual_contouring=1 smoothing=0 grain=0.4 sink=0.3 resolution=200 moss=0.5 lichen=0.5 texture_meters=8" },
+		"normal_texture=textures/granite_face_normal.png arm_texture=textures/granite_face_arm.png length=14 height=5 width=8 stacks=3 slab_thin=0.35 slab_thick=1.0 shrink=0.5 "
+		"irregular=0.6 bevel=0.03 cap_stones=3 joint_spacing=1.8 joint_angle=10 joint_wave=0.7 joint_continuity=0.6 erosion=0.5 open_joints=0.3 crease_degrees=40 dual_contouring=1 smoothing=0 grain=0.4 sink=0.3 resolution=200 moss=0.5 lichen=0.5 texture_meters=8" },
 	{ "dry_wall", "triangles=6000 kind=wall style=granite wall_length=4 wall_height=1.1 wall_thickness=0.6 stone_size=0.4 batter=0.25 ruin=0.15 "
 		"boxiness=0.8 lumps=0.12 grain=0.5 facets=2 facet_depth=0.15 sink=0.05 resolution=9 moss=0.7 lichen=0.6" },
 	{ "ruined_wall", "triangles=7000 kind=wall style=limestone wall_length=4 wall_height=1.6 wall_thickness=0.7 stone_size=0.42 batter=0.15 ruin=0.65 "
@@ -5592,6 +5597,12 @@ static void base_defaults(prop_recipe_t *recipe)
 	recipe->cracks = 0.6f;
 	recipe->crack_width = 0.1f;
 	recipe->block_turn = 8.0f;
+	recipe->joint_spacing = 2.0f;
+	recipe->joint_angle = 10.0f;
+	recipe->joint_wave = 0.5f;
+	recipe->joint_continuity = 0.6f;
+	recipe->erosion = 0.5f;
+	recipe->open_joints = 0.3f;
 	recipe->crack_depth = 0.25f;
 	recipe->laminae = 0.5f;
 	recipe->break_flatness = 0.8f;

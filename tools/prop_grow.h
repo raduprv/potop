@@ -154,14 +154,16 @@ typedef struct
 	int break_faces;                       // 0; 1: its +Z side a joint's face; 2: both long sides (to stand two face to face: a passage)
 	float break_flatness;                  // those faces: 0 worn as the rest .. 1 flat
 
-	// tor: slabs stacked, flat on top and below, irregular round their edges
-	// (its size: length, height, width above; grain: its edges' fine wandering)
+	// tor: a granite mass cut by joints, the blocks that stand of it (its
+	// size: length, height, width above; grain: its edges' fine wandering;
+	// slab_thin, slab_thick: the sheets' thickness at its top and its foot;
+	// shrink, irregular: its shape; bevel: the blocks' edges round)
 	int stacks;                            // stacks side by side (1..4)
 	float slab_thin;                       // a slab's thickness: from (meters)
 	float slab_thick;                      // to (meters; thinner up high)
-	float shrink;                          // a stack's top slab about this much of its foot (narrower evenly up it, in steps)
-	float irregular;                       // their outlines' corners in and out (0..1)
-	float bevel;                           // every edge worn round by so much (meters)
+	float shrink;                          // a stack: its full height out to this share of it, lower out to its edge (tor: 1 steep .. 0.3 a dome)
+	float irregular;                       // its shape lumpy, its columns higher or lower (0..1)
+	float bevel;                           // every edge worn round by so much (meters): sharp .. pillows
 	int cap_stones;                        // angular stones on top
 	float profile;                         // the slabs' sides: bulging here, undercut there (0: straight up .. 1: a third of a slab deep)
 	float chips;                           // chips off the slabs' edges: about how many a meter and a half of edge (0..4)
@@ -171,6 +173,12 @@ typedef struct
 	float crack_depth;                     // how far in (meters)
 	float juts;                            // (no longer used: recipes that have it still read)
 	float block_turn;                      // each slab turned from the one below by up to this (degrees)
+	float joint_spacing;                   // the upright joints: about this far apart (meters)
+	float joint_angle;                     // their two sets: off square by up to this (degrees)
+	float joint_wave;                      // the joints wandering off flat (0..1)
+	float joint_continuity;                // how many upright joints go through a sheet (the rest: blocks two cells or more)
+	float erosion;                         // the blocks worn back from their bare faces (0..1; more up high)
+	float open_joints;                     // how many joints between blocks are open (0..1)
 
 	int variants;                          // made with the next seeds too, as name_1.pobj .. name_N.pobj (potop_prop --all)
 } prop_recipe_t;
