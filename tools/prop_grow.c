@@ -1894,7 +1894,7 @@ static bool carve(const scene_t *scene, const prop_recipe_t *recipe, float stone
 		return false;
 	}
 	drop_crumbs(&surface);
-	smooth_surface(&surface, 2);
+	smooth_surface(&surface, recipe->smoothing < 0 ? 0 : (recipe->smoothing > 8 ? 8 : recipe->smoothing));
 	if (surface.index_count == 0)
 	{
 		free(grid.values);
@@ -4861,6 +4861,7 @@ static const field_t fields[] =
 	{ "sink", FIELD_FLOAT, offsetof(prop_recipe_t, sink) },
 	{ "triangles", FIELD_INT, offsetof(prop_recipe_t, triangles) },
 	{ "detail_mm", FIELD_FLOAT, offsetof(prop_recipe_t, detail_mm) },
+	{ "smoothing", FIELD_INT, offsetof(prop_recipe_t, smoothing) },
 	{ "length", FIELD_FLOAT, offsetof(prop_recipe_t, length) },
 	{ "height", FIELD_FLOAT, offsetof(prop_recipe_t, height) },
 	{ "width", FIELD_FLOAT, offsetof(prop_recipe_t, width) },
@@ -5061,6 +5062,7 @@ static void base_defaults(prop_recipe_t *recipe)
 	recipe->overhang = 1.0f;
 	recipe->blocks = 3;
 	recipe->ragged_top = 0.45f;
+	recipe->smoothing = 2;
 	recipe->stacks = 1;
 	recipe->slab_thin = 0.3f;
 	recipe->slab_thick = 1.0f;

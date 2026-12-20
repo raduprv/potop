@@ -882,6 +882,7 @@ static void panel(editor_t *editor)
 			recipe->kind == PROP_KIND_WALL ? 40 : 400);
 		whole(context, "Triangles, at most (0: all)", &recipe->triangles, 0, 200000);
 		slider(context, "Detail kept (mm off; 0: by count)", &recipe->detail_mm, 0.0f, 100.0f, 0.5f);
+		whole(context, "Smoothing (times)", &recipe->smoothing, 0, 8);
 		nk_tree_pop(context);
 	}
 	if (nk_tree_push_id(context, NK_TREE_TAB, "View", NK_MINIMIZED, 5))
