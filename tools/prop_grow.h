@@ -179,6 +179,7 @@ typedef struct
 	float joint_continuity;                // how many upright joints go through a sheet (the rest: blocks two cells or more)
 	float erosion;                         // the blocks worn back from their bare faces (0..1; more up high)
 	float open_joints;                     // how many joints between blocks are open (0..1)
+	float sheet_wave;                      // the sheets' joints wavy, now and then stepped up or down (0..1)
 
 	int variants;                          // made with the next seeds too, as name_1.pobj .. name_N.pobj (potop_prop --all)
 } prop_recipe_t;

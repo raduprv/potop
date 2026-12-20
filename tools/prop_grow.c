@@ -3085,7 +3085,11 @@ struct tor
 	// down by up to its sway over sway_length
 	int sheet_planes;
 	float heights[TOR_MAX_SHEETS + 1];
-	float sways[TOR_MAX_SHEETS + 1];
+	float sways[TOR_MAX_SHEETS + 1];      // how far each goes up or down, at most (its waves and its step)
+	float waves[TOR_MAX_SHEETS + 1];      // its waves' (long and short)
+	float steps[TOR_MAX_SHEETS + 1];      // its step's: up this much across a line (0: none)
+	float step_lines[TOR_MAX_SHEETS + 1][3];  // the line: across (x, z), where
+	float step_width;                    // over how far it steps
 	float sway_length;
 	// Each sheet's upright joints, set by set, along the set's normal
 	int counts[TOR_MAX_SHEETS][2];
@@ -3114,15 +3118,26 @@ static void tor_upright(const tor_t *tor, vec_t p, float across[2])
 	across[1] = tor->normals[1][0] * p.x + tor->normals[1][1] * p.z + tor->wave * noise3(q, tor->seed + 2u);
 }
 
-// A sheeting plane's height over a point
+// A sheeting plane's height over a point: wavy (long waves and short
+// ones), and stepped up across a line (steep, not straight up)
 static float tor_sheet_height(const tor_t *tor, int plane, float x, float z)
 {
+	float height = tor->heights[plane];
+
 	if (tor->sways[plane] <= 0.0f)
 	{
-		return tor->heights[plane];
+		return height;
 	}
-	return tor->heights[plane]
-		+ tor->sways[plane] * noise3(vec(x / tor->sway_length, (float)plane * 7.31f, z / tor->sway_length), tor->seed + 4u);
+	height += tor->waves[plane] * (0.65f * noise3(vec(x / tor->sway_length, (float)plane * 7.31f, z / tor->sway_length), tor->seed + 4u)
+		+ 0.35f * noise3(vec(x / (tor->sway_length * 0.3f), (float)plane * 3.17f + 50.0f, z / (tor->sway_length * 0.3f)), tor->seed + 6u));
+	if (tor->steps[plane] != 0.0f)
+	{
+		const float *line = tor->step_lines[plane];
+		float t = clamp_float((line[0] * x + line[1] * z - line[2]) / tor->step_width, -1.0f, 1.0f);
+
+		height += tor->steps[plane] * 0.5f * t * (1.5f - 0.5f * t * t);
+	}
+	return height;
 }
 
 // Which of a list's gaps a value is in (the nearest, past its ends)
@@ -3450,6 +3465,7 @@ static bool grow_tor(const prop_recipe_t *recipe, prop_mesh_t *mesh)
 	float continuity = clamp_float(recipe->joint_continuity, 0.0f, 1.0f);
 	float open = clamp_float(recipe->open_joints, 0.0f, 1.0f);
 	float erosion = clamp_float(recipe->erosion, 0.0f, 1.0f);
+	float wavy = clamp_float(recipe->sheet_wave, 0.0f, 1.0f);
 	tor_core_t cores[TOR_MAX_STACKS];
 	int sheets;
 	prop_recipe_t cap = *recipe;
@@ -3515,8 +3531,25 @@ static bool grow_tor(const prop_recipe_t *recipe, prop_mesh_t *mesh)
 			{
 				gap = minimum_of(gap, tor->heights[k + 1] - tor->heights[k]);
 			}
-			tor->sways[k] = clamp_float(recipe->joint_wave, 0.0f, 1.0f) * 0.4f * maximum_of(gap - cell * 4.0f, 0.0f);
+			// (its waves and its step together less than half the
+			// thinner sheet next to it, less four cells: the planes never
+			// meet)
+			tor->sways[k] = wavy * 0.45f * maximum_of(gap - cell * 4.0f, 0.0f);
+			tor->waves[k] = tor->sways[k] * 0.5f;
+			if (k + 1 < count && random_unit(&random) < wavy * 0.8f)
+			{
+				float angle = random_between(&random, 0.0f, 2.0f * PROP_PI);
+				float up = random_between(&random, 0.4f, 1.0f) * tor->sways[k] * (random_unit(&random) < 0.5f ? -1.0f : 1.0f);
+
+				tor->steps[k] = up;
+				tor->step_lines[k][0] = cosf(angle);
+				tor->step_lines[k][1] = sinf(angle);
+				tor->step_lines[k][2] = random_between(&random, -0.6f, 0.6f) * minimum_of(half_length, half_width);
+			}
+			tor->step_width = maximum_of(tor->sways[k], tor->step_width);
 		}
+		// (steep, about 45 degrees at its steepest: not straight up)
+		tor->step_width = maximum_of(tor->step_width * 1.5f, cell * 3.0f);
 	}
 	sheets = tor->sheet_planes - 1;
 	// Each sheet's upright joints, from the bottom up
@@ -3632,6 +3665,19 @@ static bool grow_tor(const prop_recipe_t *recipe, prop_mesh_t *mesh)
 						float step_more = tor_chance(here, f, 3, tor->seed + 23u) < 0.2f ? (tor_chance(here, f, 4, tor->seed + 23u) < 0.5f ? -1.0f : 1.0f) : 0.0f;
 
 						offsets[f] = maximum_of(roundf(wear * lerp(0.6f, 1.4f, tor_chance(y, f, 2, tor->seed + 19u)) / min_step) + step_more, 0.0f) * min_step;
+					}
+				}
+				// (worn from both sides, never to less than about half of it:
+				// no fins)
+				for (int set = 0; set < 2; set++)
+				{
+					float width = tor->planes[y][set][(set == 0 ? a : b) + 1] - tor->planes[y][set][set == 0 ? a : b];
+
+					while (offsets[2 * set] + offsets[2 * set + 1] > width * 0.45f && offsets[2 * set] + offsets[2 * set + 1] > 0.0f)
+					{
+						int larger = offsets[2 * set] >= offsets[2 * set + 1] ? 2 * set : 2 * set + 1;
+
+						offsets[larger] = maximum_of(offsets[larger] - min_step, 0.0f);
 					}
 				}
 				offsets[4] = 0.0f;
@@ -5509,6 +5555,7 @@ static const field_t fields[] =
 	{ "joint_continuity", FIELD_FLOAT, offsetof(prop_recipe_t, joint_continuity) },
 	{ "erosion", FIELD_FLOAT, offsetof(prop_recipe_t, erosion) },
 	{ "open_joints", FIELD_FLOAT, offsetof(prop_recipe_t, open_joints) },
+	{ "sheet_wave", FIELD_FLOAT, offsetof(prop_recipe_t, sheet_wave) },
 	{ "crack_depth", FIELD_FLOAT, offsetof(prop_recipe_t, crack_depth) },
 	{ "taper", FIELD_FLOAT, offsetof(prop_recipe_t, taper) },
 	{ "ragged_top", FIELD_FLOAT, offsetof(prop_recipe_t, ragged_top) },
@@ -5561,10 +5608,10 @@ static const preset_t presets[] =
 		"slumps=8 blocks=3 ragged_top=0.5 layer_tilt=5 sink=0.25 resolution=170 moss=0.7 lichen=0.3 texture_meters=3" },
 	{ "tor", "triangles=60000 detail_mm=10 kind=tor style=granite color_texture=textures/granite_face.png normal_texture=textures/granite_face_normal.png "
 		"arm_texture=textures/granite_face_arm.png length=9 height=4.5 width=7 stacks=1 slab_thin=0.35 slab_thick=1.0 shrink=0.5 irregular=0.6 "
-		"bevel=0.03 cap_stones=2 joint_spacing=2.0 joint_angle=10 joint_wave=0.7 joint_continuity=0.6 erosion=0.5 open_joints=0.3 crease_degrees=40 dual_contouring=1 smoothing=0 grain=0.4 sink=0.3 resolution=160 moss=0.5 lichen=0.5 texture_meters=8" },
+		"bevel=0.03 cap_stones=2 joint_spacing=2.0 joint_angle=10 joint_wave=0.7 joint_continuity=0.6 erosion=0.5 open_joints=0.3 sheet_wave=0.6 crease_degrees=40 dual_contouring=1 smoothing=0 grain=0.4 sink=0.3 resolution=160 moss=0.5 lichen=0.5 texture_meters=8" },
 	{ "tor_stacks", "triangles=80000 detail_mm=10 kind=tor style=granite color_texture=textures/granite_face.png "
 		"normal_texture=textures/granite_face_normal.png arm_texture=textures/granite_face_arm.png length=14 height=5 width=8 stacks=3 slab_thin=0.35 slab_thick=1.0 shrink=0.5 "
-		"irregular=0.6 bevel=0.03 cap_stones=3 joint_spacing=2.2 joint_angle=10 joint_wave=0.7 joint_continuity=0.6 erosion=0.5 open_joints=0.3 crease_degrees=40 dual_contouring=1 smoothing=0 grain=0.4 sink=0.3 resolution=200 moss=0.5 lichen=0.5 texture_meters=8" },
+		"irregular=0.6 bevel=0.03 cap_stones=3 joint_spacing=2.2 joint_angle=10 joint_wave=0.7 joint_continuity=0.6 erosion=0.5 open_joints=0.3 sheet_wave=0.6 crease_degrees=40 dual_contouring=1 smoothing=0 grain=0.4 sink=0.3 resolution=200 moss=0.5 lichen=0.5 texture_meters=8" },
 	{ "dry_wall", "triangles=6000 kind=wall style=granite wall_length=4 wall_height=1.1 wall_thickness=0.6 stone_size=0.4 batter=0.25 ruin=0.15 "
 		"boxiness=0.8 lumps=0.12 grain=0.5 facets=2 facet_depth=0.15 sink=0.05 resolution=9 moss=0.7 lichen=0.6" },
 	{ "ruined_wall", "triangles=7000 kind=wall style=limestone wall_length=4 wall_height=1.6 wall_thickness=0.7 stone_size=0.42 batter=0.15 ruin=0.65 "
@@ -5662,6 +5709,7 @@ static void base_defaults(prop_recipe_t *recipe)
 	recipe->joint_continuity = 0.6f;
 	recipe->erosion = 0.5f;
 	recipe->open_joints = 0.3f;
+	recipe->sheet_wave = 0.6f;
 	recipe->crack_depth = 0.25f;
 	recipe->laminae = 0.5f;
 	recipe->break_flatness = 0.8f;

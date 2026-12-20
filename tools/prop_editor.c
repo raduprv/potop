@@ -775,6 +775,7 @@ static void panel(editor_t *editor)
 			slider(context, "Joints apart (m)", &recipe->joint_spacing, 0.3f, 8.0f, 0.05f);
 			slider(context, "Joints off square (degrees)", &recipe->joint_angle, 0.0f, 45.0f, 0.5f);
 			slider(context, "Joints wandering", &recipe->joint_wave, 0.0f, 1.0f, 0.01f);
+			slider(context, "Sheets wavy, stepped", &recipe->sheet_wave, 0.0f, 1.0f, 0.01f);
 			slider(context, "Joints through a sheet", &recipe->joint_continuity, 0.0f, 1.0f, 0.01f);
 			slider(context, "Joints open", &recipe->open_joints, 0.0f, 1.0f, 0.01f);
 			slider(context, "Worn back", &recipe->erosion, 0.0f, 1.0f, 0.01f);
