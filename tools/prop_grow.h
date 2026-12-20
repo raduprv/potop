@@ -140,6 +140,7 @@ typedef struct
 	float wander;                          // how far its outline wanders (meters)
 	int joints;                            // vertical cracks through it
 	float joint_width;                     // their width at its top (meters)
+	float taper;                           // how much further in at its top than at its foot (meters), toward a summit off its middle: an outcrop on flat ground
 	float ragged_top;                      // its top worn down in places (0: flat .. 0.9 of its height)
 	int blocks;                            // its outline: this many blocks side by side, turned a little (1..4)
 	float overhang;                        // how much further worn back down low than up high (meters): the top over its foot

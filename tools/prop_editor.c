@@ -775,6 +775,7 @@ static void panel(editor_t *editor)
 			slider(context, "Soft beds hollowed (m)", &recipe->undercut, 0.0f, 3.0f, 0.01f);
 			slider(context, "Thin plates", &recipe->laminae, 0.0f, 1.0f, 0.02f);
 			slider(context, "Worn back down low (m)", &recipe->overhang, -2.0f, 4.0f, 0.02f);
+			slider(context, "Narrower up high (m)", &recipe->taper, 0.0f, 8.0f, 0.02f);
 			slider(context, "Edges worn round", &recipe->rounding, 0.0f, 1.0f, 0.02f);
 			slider(context, "Beds' dip (degrees)", &recipe->layer_tilt, -30.0f, 30.0f, 0.5f);
 			slider(context, "Outline wanders (m)", &recipe->wander, 0.0f, 4.0f, 0.02f);

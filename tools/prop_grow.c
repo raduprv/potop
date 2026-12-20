@@ -2365,6 +2365,8 @@ static void ledge_make(ledge_t *ledge, const prop_recipe_t *recipe, random_t *ra
 	float bottom = 0.0f;
 	// The weather's side: worn back most there
 	float weather = random_between(random, 0.0f, 2.0f * PROP_PI);
+	float taper = maximum_of(recipe->taper, 0.0f);
+	float summit = random_between(random, 0.0f, 2.0f * PROP_PI);
 
 	memset(ledge, 0, sizeof(*ledge));
 	ledge->seed = random_next(random);
@@ -2423,12 +2425,15 @@ static void ledge_make(ledge_t *ledge, const prop_recipe_t *recipe, random_t *ra
 		int plates = !soft && random_unit(random) < laminae ? (int)(thickness / random_between(random, 0.15f, 0.35f)) : 1;
 		// Worn back down low: the upper beds over the lower ones
 		float worn = overhang * powf(1.0f - middle, 1.5f);
+		// Narrower up high (an outcrop on flat ground): in toward a summit off
+		// its middle, so more on one side than the other
+		float narrowing = taper * powf(middle, 1.2f);
 		float bed_inset;
 		// (in more on one side than the other: its own way, and the weather's)
 		float slant_angle = random_between(random, 0.0f, 2.0f * PROP_PI);
 		float slant = random_between(random, 0.2f, 0.8f) * steps;
-		float slant_x = slant * cosf(slant_angle) + worn * 0.5f * cosf(weather);
-		float slant_z = slant * sinf(slant_angle) + worn * 0.5f * sinf(weather);
+		float slant_x = slant * cosf(slant_angle) + worn * 0.5f * cosf(weather) - narrowing * 0.7f * cosf(summit);
+		float slant_z = slant * sinf(slant_angle) + worn * 0.5f * sinf(weather) - narrowing * 0.7f * sinf(summit);
 
 		// (in or out of the one below)
 		if (b > 0)
@@ -2436,7 +2441,7 @@ static void ledge_make(ledge_t *ledge, const prop_recipe_t *recipe, random_t *ra
 			inset += random_between(random, -1.0f, 1.0f) * steps + steps * 0.1f;
 			inset = clamp_float(inset, -steps * 1.5f, steps * 2.5f + ledge->half_width * 0.25f);
 		}
-		bed_inset = inset + worn + (soft ? random_between(random, 0.3f, 0.8f) * steps : 0.0f);
+		bed_inset = inset + worn + narrowing + (soft ? random_between(random, 0.3f, 0.8f) * steps : 0.0f);
 		plates = plates < 1 ? 1 : (plates > 10 ? 10 : plates);
 		if (ledge->bed_count + plates > LEDGE_MAX_BEDS)
 		{
@@ -4249,6 +4254,7 @@ static const field_t fields[] =
 	{ "joints", FIELD_INT, offsetof(prop_recipe_t, joints) },
 	{ "joint_width", FIELD_FLOAT, offsetof(prop_recipe_t, joint_width) },
 	{ "slumps", FIELD_INT, offsetof(prop_recipe_t, slumps) },
+	{ "taper", FIELD_FLOAT, offsetof(prop_recipe_t, taper) },
 	{ "ragged_top", FIELD_FLOAT, offsetof(prop_recipe_t, ragged_top) },
 	{ "blocks", FIELD_INT, offsetof(prop_recipe_t, blocks) },
 	{ "overhang", FIELD_FLOAT, offsetof(prop_recipe_t, overhang) },
@@ -4291,6 +4297,12 @@ static const preset_t presets[] =
 	{ "low_ledge", "triangles=4000 kind=ledge style=gray_sandstone length=8 height=3 width=4 beds=4 bed_variety=0.6 bed_steps=0.3 "
 		"undercut=0.5 overhang=0.6 laminae=0.4 rounding=0.4 wander=0.7 lumps=0.3 lump_size=1.5 grain=0.4 joints=2 joint_width=0.25 slumps=8 blocks=2 ragged_top=0.4 "
 		"layer_tilt=4 sink=0.3 resolution=170 moss=0.8 lichen=0.3 texture_meters=3" },
+	{ "outcrop", "triangles=6000 kind=ledge style=gray_sandstone length=11 height=5 width=8 beds=7 bed_variety=0.7 bed_steps=0.3 "
+		"undercut=0.3 overhang=0 taper=2.6 laminae=0.5 rounding=0.35 wander=0.9 lumps=0.3 lump_size=2 grain=0.4 joints=3 joint_width=0.3 "
+		"slumps=12 blocks=3 ragged_top=0.55 layer_tilt=4 sink=0.4 resolution=220 moss=0.6 lichen=0.3 texture_meters=3" },
+	{ "low_outcrop", "triangles=4000 kind=ledge style=gray_sandstone length=7 height=2.2 width=5 beds=4 bed_variety=0.6 bed_steps=0.25 "
+		"undercut=0.2 overhang=0 taper=1.6 laminae=0.5 rounding=0.4 wander=0.7 lumps=0.3 lump_size=1.5 grain=0.4 joints=2 joint_width=0.2 "
+		"slumps=8 blocks=3 ragged_top=0.5 layer_tilt=5 sink=0.25 resolution=170 moss=0.7 lichen=0.3 texture_meters=3" },
 	{ "dry_wall", "triangles=6000 kind=wall style=granite wall_length=4 wall_height=1.1 wall_thickness=0.6 stone_size=0.4 batter=0.25 ruin=0.15 "
 		"boxiness=0.8 lumps=0.12 grain=0.5 facets=2 facet_depth=0.15 sink=0.05 resolution=9 moss=0.7 lichen=0.6" },
 	{ "ruined_wall", "triangles=7000 kind=wall style=limestone wall_length=4 wall_height=1.6 wall_thickness=0.7 stone_size=0.42 batter=0.15 ruin=0.65 "
