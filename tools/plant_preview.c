@@ -224,7 +224,7 @@ bool plant_preview_create(plant_preview_t *preview)
 	// The plant itself: the plants' shaders, as the game draws it
 	if (ok)
 	{
-		SDL_GPUShader *plant_vertex = gpu_load_shader("plant.vert", 6, 0, 2);
+		SDL_GPUShader *plant_vertex = gpu_load_shader("plant.vert", 4, 0, 2);
 		SDL_GPUShader *plant_fragment = gpu_load_shader("plant.frag", OBJECT_FRAGMENT_SAMPLERS, LIGHTS_STORAGE_BUFFERS, 2);
 
 		if (plant_vertex != NULL && plant_fragment != NULL)
@@ -712,9 +712,6 @@ void plant_preview_draw(plant_preview_t *preview, SDL_GPURenderPass *pass, const
 	scene_ground_bind(pass, 8);
 	// (plant.vert's sky: none here, stand ins; the shadow map's dummy)
 	scene_ground_bind_sky_vertex4(pass, 0, preview->shadow_dummy);
-	// (and its clouds' two: none here, the stand ins)
-	SDL_BindGPUVertexSamplers(pass, 4, &cloud_shadow, 1);
-	SDL_BindGPUVertexSamplers(pass, 5, &fixed[2], 1);
 	SDL_BindGPUFragmentStorageBuffers(pass, 0, preview->light_buffers, 2);
 
 	// The ground

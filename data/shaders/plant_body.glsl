@@ -101,7 +101,6 @@ layout(location = 11) centroid in float haze;                    // plant.vert's
 layout(location = 12) centroid in float crown_sun;              // plant.vert's: the sun its own crown leaves a leaf (crown_sun_at)
 layout(location = 13) centroid in float crown_depth;            // plant.vert's: how deep in the crown (the model tangent's size; not world_tangent.w's, whose sign changes over a twisted piece)
 layout(location = 10) centroid in vec4 sky_light;               // plant.vert's: the light the land round sends back (rgb), the sky seen (a)
-layout(location = 7) centroid in vec2 sun_reach;                // plant.vert's: the sun past the clouds, and past the far map on a leaf (x below 0: none, looked up here)
 
 layout(location = 0) out vec4 fragment_color;
 #include "scene_depth.glsl"
@@ -371,22 +370,17 @@ void main()
 	// through, its shaded side was near black)
 	// (the clouds' first: where they keep the sun off, nothing of the shadow
 	// maps is seen, and they are not looked up)
-	// (the clouds' and, on a leaf, the far map's: the vertex's, plant.vert,
-	// where it worked them out)
-	bool reach_given = sun_reach.x >= 0.0;
 	float shadowed = sun_reaches ? 1.0 : 0.0;
 
 	if (sun_reaches && !plant_part_off(PLANT_PART_CLOUDS))
 	{
-		shadowed = reach_given ? sun_reach.x : cloud_light(world_position, sun_direction);
+		shadowed = cloud_light(world_position, sun_direction);
 	}
 	if (shadowed > 0.01 && !plant_part_off(PLANT_PART_SHADOWS))
 	{
 		if (cut_out)
 		{
-			float far_map = reach_given ? sun_reach.y : sun_visibility_far_taps(shadow_position, in_mirror || shadow_quick.x > 0.5);
-
-			shadowed *= mix(1.0, far_map, 0.7);
+			shadowed *= mix(1.0, sun_visibility_far_taps(shadow_position, in_mirror || shadow_quick.x > 0.5), 0.7);
 		}
 		else
 		{
