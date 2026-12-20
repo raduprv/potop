@@ -23,6 +23,12 @@
 //                              granite, sandstone, slate, limestone, wood, old_wood, gray_sandstone
 //   --wood-template FILE       writes the wood's texture layout (a picture to paint over) and nothing else
 //   --list                     the presets and the settings
+//   --sheet FILE.png           no object: a picture of it instead (tools/prop_sheet.h: no graphics card), its seeds
+//                              in rows (from --seed on), each from the sides and from above
+//   --sheet-seeds N            how many seeds (4)
+//   --sheet-views A,B,..       the sides' yaws (degrees; 30,150,270)
+//   --sheet-level N            a level of detail (0: its own)
+//   --sheet-size WxH           a view's size (480x360)
 //
 // The object goes where the options say, else the recipe's output, else
 // data/objects/<preset>.pobj.
@@ -35,11 +41,14 @@
 #include <string.h>
 
 #include "prop_grow.h"
+#include "prop_sheet.h"
 
 static void usage(void)
 {
 	fprintf(stderr, "potop_prop [--data DIR] [--recipe FILE] [--preset NAME] [--seed N] [--set KEY=VALUE]... [--save-recipe FILE]\n"
 		"           [--variants N] [OUTPUT.pobj]\n"
+		"potop_prop [--data DIR] [--recipe FILE] [--preset NAME] [--seed N] [--set KEY=VALUE]... --sheet FILE.png [--sheet-seeds N]\n"
+		"           [--sheet-views A,B,..] [--sheet-level N] [--sheet-size WxH]\n"
 		"potop_prop --textures STYLE | --wood-template FILE | --list\n");
 }
 
@@ -106,6 +115,46 @@ static bool make_all_of(const prop_recipe_t *recipe, const char *data_directory,
 	return true;
 }
 
+// --sheet: the recipe's seeds into a picture
+static int make_sheet(const prop_recipe_t *recipe, const char *data_directory, const prop_sheet_settings_t *settings, int seeds, const char *path)
+{
+	prop_sheet_t sheet;
+
+	if (!prop_sheet_create(&sheet, settings, seeds))
+	{
+		fprintf(stderr, "potop_prop: no memory for the sheet\n");
+		return 1;
+	}
+	for (int s = 0; s < seeds; s++)
+	{
+		prop_recipe_t variant = *recipe;
+		prop_mesh_t mesh;
+		char label[160];
+
+		variant.seed = recipe->seed + (uint32_t)s;
+		if (!prop_grow(&variant, data_directory, &mesh))
+		{
+			fprintf(stderr, "potop_prop: %s\n", prop_last_error());
+			prop_sheet_destroy(&sheet);
+			return 1;
+		}
+		snprintf(label, sizeof(label), "SEED %u  %zu TRIS  %.1f X %.1f X %.1f M", variant.seed, prop_mesh_triangles(&mesh, settings->level),
+			(double)(mesh.maximum[0] - mesh.minimum[0]), (double)(mesh.maximum[1] - mesh.minimum[1]), (double)(mesh.maximum[2] - mesh.minimum[2]));
+		printf("%s\n", label);
+		prop_sheet_row(&sheet, settings, s, &mesh, label);
+		prop_mesh_free(&mesh);
+	}
+	if (!prop_sheet_save(&sheet, path))
+	{
+		fprintf(stderr, "potop_prop: cannot write '%s'\n", path);
+		prop_sheet_destroy(&sheet);
+		return 1;
+	}
+	printf("%s\n", path);
+	prop_sheet_destroy(&sheet);
+	return 0;
+}
+
 // --all: every recipe in a folder again
 static int make_folder(const char *folder, const char *data_directory)
 {
@@ -165,8 +214,12 @@ int main(int argument_count, char **arguments)
 	const char *data_directory = "data";
 	const char *output = NULL;
 	const char *recipe_out = NULL;
+	const char *sheet_path = NULL;
+	int sheet_seeds = 4;
+	prop_sheet_settings_t sheet_settings;
 
 	prop_recipe_defaults(&recipe);
+	prop_sheet_defaults(&sheet_settings);
 	for (int i = 1; i < argument_count; i++)
 	{
 		const char *argument = arguments[i];
@@ -256,6 +309,60 @@ int main(int argument_count, char **arguments)
 			printf("%s\n", value);
 			return 0;
 		}
+		else if (strcmp(argument, "--sheet") == 0 && value != NULL)
+		{
+			sheet_path = value;
+			i++;
+		}
+		else if (strcmp(argument, "--sheet-seeds") == 0 && value != NULL)
+		{
+			sheet_seeds = atoi(value);
+			sheet_seeds = sheet_seeds < 1 ? 1 : (sheet_seeds > 32 ? 32 : sheet_seeds);
+			i++;
+		}
+		else if (strcmp(argument, "--sheet-level") == 0 && value != NULL)
+		{
+			sheet_settings.level = atoi(value);
+			i++;
+		}
+		else if (strcmp(argument, "--sheet-size") == 0 && value != NULL)
+		{
+			int width = 0;
+			int height = 0;
+
+			if (sscanf(value, "%dx%d", &width, &height) != 2 || width < 64 || height < 64 || width > 4096 || height > 4096)
+			{
+				fprintf(stderr, "potop_prop: --sheet-size wants WIDTHxHEIGHT, not '%s'\n", value);
+				return 1;
+			}
+			sheet_settings.cell_width = width;
+			sheet_settings.cell_height = height;
+			i++;
+		}
+		else if (strcmp(argument, "--sheet-views") == 0 && value != NULL)
+		{
+			const char *at = value;
+
+			sheet_settings.view_count = 0;
+			while (*at != '\0' && sheet_settings.view_count < PROP_SHEET_MAX_VIEWS)
+			{
+				char *end;
+				float yaw = strtof(at, &end);
+
+				if (end == at)
+				{
+					break;
+				}
+				sheet_settings.yaws[sheet_settings.view_count++] = yaw;
+				at = *end == ',' ? end + 1 : end;
+			}
+			if (sheet_settings.view_count == 0)
+			{
+				fprintf(stderr, "potop_prop: --sheet-views wants yaws (degrees, comma separated), not '%s'\n", value);
+				return 1;
+			}
+			i++;
+		}
 		else if (strcmp(argument, "--list") == 0)
 		{
 			printf("Presets:");
@@ -276,6 +383,10 @@ int main(int argument_count, char **arguments)
 			usage();
 			return 1;
 		}
+	}
+	if (sheet_path != NULL)
+	{
+		return make_sheet(&recipe, data_directory, &sheet_settings, sheet_seeds, sheet_path);
 	}
 	if (output == NULL)
 	{

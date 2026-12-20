@@ -269,8 +269,9 @@ tools/potop_plant: tools/potop_plant.c tools/plant_grow.c tools/plant_grow.h eng
 		build/stb_implementation.o build/bc7enc.o -lm -lpthread
 
 # The prop maker (rocks, walls, fences): straight into .pobj
-tools/potop_prop: tools/potop_prop.c tools/prop_grow.c tools/prop_grow.h engine/object_format.h build/stb_implementation.o
-	$(CC) $(filter-out -fopenmp -MMD -MP,$(CFLAGS)) -Wno-format-truncation -Itools -o $@ tools/potop_prop.c tools/prop_grow.c \
+tools/potop_prop: tools/potop_prop.c tools/prop_grow.c tools/prop_grow.h tools/prop_sheet.c tools/prop_sheet.h engine/object_format.h \
+		build/stb_implementation.o
+	$(CC) $(filter-out -fopenmp -MMD -MP,$(CFLAGS)) -Wno-format-truncation -Itools -o $@ tools/potop_prop.c tools/prop_grow.c tools/prop_sheet.c \
 		build/stb_implementation.o -lm
 
 # The house maker (timber framed and stone houses): straight into .pobj
