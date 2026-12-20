@@ -643,6 +643,69 @@ static float grid_sample(const grid_t *grid, vec_t p)
 
 // resolution: cells along its longest side; or, a wall's, along a stone
 // (stone_size: its size)
+#define GRID_BLOCK 16
+
+static void grid_fill_block(grid_t *grid, const scene_t *scene, int bx, int by, int bz, int block)
+{
+	int ex = bx + block < grid->counts[0] ? bx + block : grid->counts[0];
+	int ey = by + block < grid->counts[1] ? by + block : grid->counts[1];
+	int ez = bz + block < grid->counts[2] ? bz + block : grid->counts[2];
+	vec_t middle = scale(add(grid_point(grid, bx, by, bz), grid_point(grid, ex - 1, ey - 1, ez - 1)), 0.5f);
+	float reach = (float)block * 0.5f * 1.7320508f * grid->cell;
+	// (a ledge's distances jump where its top's blocks meet: no block
+	// smaller than 8 is taken as a whole for it, or one the surface passes
+	// through could be taken for a far one)
+	int smallest = scene->ledge != NULL ? 8 : 4;
+	float distance = 0.0f;
+	bool node_by_node = block < smallest;
+
+	if (bx >= grid->counts[0] || by >= grid->counts[1] || bz >= grid->counts[2])
+	{
+		return;
+	}
+	if (!node_by_node)
+	{
+		bool near;
+
+		distance = scene_distance(scene, middle, reach * 6.0f);
+		near = fabsf(distance) <= reach * 3.0f + grid->cell * 2.0f;
+		node_by_node = near && block / 2 < smallest;
+		if (near && block / 2 >= smallest)
+		{
+			int half = block / 2;
+
+			for (int k = 0; k < 8; k++)
+			{
+				grid_fill_block(grid, scene, bx + (k & 1) * half, by + ((k >> 1) & 1) * half, bz + ((k >> 2) & 1) * half, half);
+			}
+			return;
+		}
+	}
+	for (int z = bz; z < ez; z++)
+	{
+		for (int y = by; y < ey; y++)
+		{
+			for (int x = bx; x < ex; x++)
+			{
+				vec_t p = grid_point(grid, x, y, z);
+				float value;
+
+				if (!node_by_node)
+				{
+					float apart = length_of(sub(p, middle)) * 2.0f;
+
+					value = distance > 0.0f ? maximum_of(distance - apart, grid->cell * 2.0f) : minimum_of(distance + apart, -grid->cell * 2.0f);
+				}
+				else
+				{
+					value = scene_distance(scene, p, grid->cell * 3.0f);
+				}
+				grid->values[((size_t)z * (size_t)grid->counts[1] + (size_t)y) * (size_t)grid->counts[0] + (size_t)x] = value;
+			}
+		}
+	}
+}
+
 static bool grid_fill(grid_t *grid, const scene_t *scene, int resolution, float stone_size)
 {
 	vec_t low = vec(1e9f, 1e9f, 1e9f);
@@ -686,14 +749,20 @@ static bool grid_fill(grid_t *grid, const scene_t *scene, int resolution, float 
 		prop_error("No memory for the grid (%d x %d x %d)", grid->counts[0], grid->counts[1], grid->counts[2]);
 		return false;
 	}
-	for (int z = 0; z < grid->counts[2]; z++)
+	// In blocks: a block far from the surface (its middle's distance more
+	// than its reach, three times over: the distances are not all exact)
+	// gets its middle's distance less (or more, inside) how far each node
+	// is from it, every node on the right side, no nearer to the surface
+	// than it is; a block the surface may pass through, in eight smaller
+	// ones; the smallest node by node (most of the grid's nodes are far
+	// from the surface)
+	for (int bz = 0; bz < grid->counts[2]; bz += GRID_BLOCK)
 	{
-		for (int y = 0; y < grid->counts[1]; y++)
+		for (int by = 0; by < grid->counts[1]; by += GRID_BLOCK)
 		{
-			for (int x = 0; x < grid->counts[0]; x++)
+			for (int bx = 0; bx < grid->counts[0]; bx += GRID_BLOCK)
 			{
-				grid->values[((size_t)z * (size_t)grid->counts[1] + (size_t)y) * (size_t)grid->counts[0] + (size_t)x] =
-					scene_distance(scene, grid_point(grid, x, y, z), grid->cell * 3.0f);
+				grid_fill_block(grid, scene, bx, by, bz, GRID_BLOCK);
 			}
 		}
 	}
@@ -2890,7 +2959,9 @@ static float polygon_distance(const float corners[][2], int count, float x, floa
 static float tor_distance(const tor_t *tor, vec_t p, float give_up)
 {
 	float best = 1e9f;
-	float noise = tor->edge_noise > 0.0f ? tor->edge_noise * fractal3(scale(p, 1.0f / 0.35f), 2, tor->seed + 3u) : 0.0f;
+	// (its edges' wandering: worked out once, and only if a slab is near)
+	float noise = 0.0f;
+	bool noise_known = tor->edge_noise <= 0.0f;
 
 	for (int s = 0; s < tor->slab_count; s++)
 	{
@@ -2908,6 +2979,11 @@ static float tor_distance(const tor_t *tor, vec_t p, float give_up)
 		{
 			best = minimum_of(best, maximum_of(maximum_of(up, around), 0.0f) + 0.0f);
 			continue;
+		}
+		if (!noise_known)
+		{
+			noise = tor->edge_noise * fractal3(scale(p, 1.0f / 0.35f), 2, tor->seed + 3u);
+			noise_known = true;
 		}
 		across = polygon_distance(slab->corners, slab->corner_count, p.x, p.z) + noise;
 		if (slab->profile_depth > 0.0f)
