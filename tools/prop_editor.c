@@ -779,6 +779,7 @@ static void panel(editor_t *editor)
 			slider(context, "Beds' dip (degrees)", &recipe->layer_tilt, -30.0f, 30.0f, 0.5f);
 			slider(context, "Outline wanders (m)", &recipe->wander, 0.0f, 4.0f, 0.02f);
 			whole(context, "Blocks (its outline)", &recipe->blocks, 1, 4);
+			slider(context, "Top worn down in places", &recipe->ragged_top, 0.0f, 0.9f, 0.01f);
 			slider(context, "Rough faces", &recipe->lumps, 0.0f, 1.0f, 0.01f);
 			slider(context, "Their bumps' size (m)", &recipe->lump_size, 0.1f, 6.0f, 0.02f);
 			slider(context, "Grain", &recipe->grain, 0.0f, 1.0f, 0.02f);
