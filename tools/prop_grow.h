@@ -169,6 +169,7 @@ typedef struct
 	float cracks;                          // cracks into the slabs' sides, worn open (not through): about how many a meter and a half of edge (0..4)
 	float crack_width;                     // their mouths' (meters)
 	float crack_depth;                     // how far in (meters)
+	float juts;                            // stretches of the slabs' sides a step or two out over the one below, or in (0: none .. 1: many)
 
 	int variants;                          // made with the next seeds too, as name_1.pobj .. name_N.pobj (potop_prop --all)
 } prop_recipe_t;

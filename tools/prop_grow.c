@@ -3069,6 +3069,7 @@ static bool grow_ledge(const prop_recipe_t *recipe, prop_mesh_t *mesh)
 #define TOR_MAX_CORNERS 64
 #define TOR_HARMONICS 6
 #define TOR_MAX_CHIPS 16
+#define TOR_MAX_JUTS 4
 #define TOR_MAX_CRACKS 16
 #define TOR_MAX_STACKS 4
 
@@ -3085,6 +3086,13 @@ typedef struct
 	// bottom, its top a lip)
 	float profile_phases[2];
 	float profile_depth;                 // meters, at most
+	// Stretches of its side out over the slab below, or in under the one
+	// above (where it was flush with them): each a wedge round its center,
+	// out (or in, under 0) by whole steps (none in between: teeth)
+	int jut_count;
+	float jut_angles[TOR_MAX_JUTS];      // each one's middle
+	float jut_halves[TOR_MAX_JUTS];      // half its width (radians)
+	float jut_amounts[TOR_MAX_JUTS];     // meters out (under 0: in)
 	// Chips off its edges: each a bite bounded by four planes (out, up or
 	// down, either side along the edge), tilted at random: angular
 	int chip_count;
@@ -3172,7 +3180,36 @@ static float tor_distance(const tor_t *tor, vec_t p, float give_up)
 			noise = tor->edge_noise * fractal3(scale(p, 1.0f / 0.35f), 2, tor->seed + 3u);
 			noise_known = true;
 		}
-		across = polygon_distance(slab->corners, slab->corner_count, p.x, p.z) + noise;
+		across = polygon_distance(slab->corners, slab->corner_count, p.x, p.z);
+		if (slab->jut_count > 0)
+		{
+			float rx = p.x - slab->center[0];
+			float rz = p.z - slab->center[1];
+			float r = hypotf(rx, rz);
+			float angle = atan2f(rz, rx);
+
+			for (int j = 0; j < slab->jut_count; j++)
+			{
+				// (the wedge's distance: off its sides, across; inside, to
+				// the nearer side, under 0)
+				float off = fabsf(remainderf(angle - slab->jut_angles[j], 2.0f * PROP_PI)) - slab->jut_halves[j];
+				float wedge = r * sinf(clamp_float(off, -PROP_PI * 0.5f, PROP_PI * 0.5f));
+
+				float amount = slab->jut_amounts[j];
+
+				// (out: it, and in the wedge it grown; in: it, but in the
+				// wedge it shrunk)
+				if (amount > 0.0f)
+				{
+					across = minimum_of(across, maximum_of(across - amount, wedge));
+				}
+				else
+				{
+					across = maximum_of(across, minimum_of(across - amount, -wedge));
+				}
+			}
+		}
+		across += noise;
 		if (slab->profile_depth > 0.0f)
 		{
 			float angle = atan2f(p.z - slab->center[1], p.x - slab->center[0]);
@@ -3613,6 +3650,75 @@ static void tor_slab_cracks(tor_slab_t *slab, const prop_recipe_t *recipe, rando
 	}
 }
 
+// Where a slab's side and its neighbor's are one wall (along this many
+// rays round its center, across the wedge and a little past it)
+static bool tor_flush(const tor_slab_t *slab, const tor_slab_t *other, float middle, float half, float tolerance)
+{
+	for (int k = 0; k <= 12; k++)
+	{
+		float angle = middle - half - 0.08f + (2.0f * half + 0.16f) * (float)k / 12.0f;
+		float dx = cosf(angle);
+		float dz = sinf(angle);
+		float mine = polygon_reach(slab->corners, slab->corner_count, slab->center[0], slab->center[1], dx, dz, slab->reach * 3.0f);
+		float theirs = polygon_reach(other->corners, other->corner_count, slab->center[0], slab->center[1], dx, dz, other->reach * 3.0f);
+
+		if (fabsf(mine - theirs) > tolerance)
+		{
+			return false;
+		}
+	}
+	return true;
+}
+
+// A slab's juts: stretches of its side a step or two out over the slab
+// below, where it was flush with it (a wall up both, drawn with a ruler),
+// or in under the one above, where it was flush with both; never where it
+// stepped (a step and a jut: a part of a step, teeth)
+static void tor_slab_juts(tor_slab_t *slab, const tor_slab_t *below, const tor_slab_t *above, float juts, float min_step,
+	random_t *random)
+{
+	int tries = (int)(juts * 4.0f * random_unit(random) + 0.5f);
+
+	slab->jut_count = 0;
+	if (below == NULL)
+	{
+		return;
+	}
+	for (int t = 0; t < tries && slab->jut_count < TOR_MAX_JUTS; t++)
+	{
+		float middle = random_between(random, -PROP_PI, PROP_PI);
+		float half = random_between(random, 0.2f, 0.6f);
+		bool out = random_unit(random) < 0.65f;
+		float amount = (random_unit(random) < 0.35f ? 2.0f : 1.0f) * min_step;
+		bool clear = true;
+
+		// (not over another of its own)
+		for (int j = 0; j < slab->jut_count; j++)
+		{
+			if (fabsf(remainderf(middle - slab->jut_angles[j], 2.0f * PROP_PI)) < half + slab->jut_halves[j] + 0.2f)
+			{
+				clear = false;
+			}
+		}
+		if (!clear || !tor_flush(slab, below, middle, half, min_step * 0.25f))
+		{
+			continue;
+		}
+		if (!out && above != NULL && !tor_flush(slab, above, middle, half, min_step * 0.25f))
+		{
+			continue;
+		}
+		slab->jut_angles[slab->jut_count] = middle;
+		slab->jut_halves[slab->jut_count] = half;
+		slab->jut_amounts[slab->jut_count] = out ? amount : -amount;
+		slab->jut_count++;
+		if (out)
+		{
+			slab->reach += amount;
+		}
+	}
+}
+
 static bool grow_tor(const prop_recipe_t *recipe, prop_mesh_t *mesh)
 {
 	random_t random;
@@ -3714,6 +3820,30 @@ static bool grow_tor(const prop_recipe_t *recipe, prop_mesh_t *mesh)
 		slab->profile_phases[0] = random_between(&details, 0.0f, 2.0f * PROP_PI);
 		slab->profile_phases[1] = random_between(&details, 0.0f, 2.0f * PROP_PI);
 		slab->profile_depth = clamp_float(recipe->profile, 0.0f, 1.0f) * (slab->top - slab->bottom) * random_between(&details, 0.25f, 0.45f);
+	}
+	// (juts: before the chips and cracks, which go on the outline as it
+	// was; each slab's neighbors in its own stack, the one below its top
+	// its bottom, round the same middle)
+	random_seed(&details, recipe->seed * 7919u + 41u);
+	{
+		for (int s = 0; s < tor->slab_count; s++)
+		{
+			tor_slab_t *slab = &tor->slabs[s];
+			const tor_slab_t *below = NULL;
+			const tor_slab_t *above = NULL;
+
+			if (s > 0 && fabsf(tor->slabs[s - 1].top - slab->bottom) < 1e-5f && tor->slabs[s - 1].center[0] == slab->center[0]
+				&& tor->slabs[s - 1].center[1] == slab->center[1])
+			{
+				below = &tor->slabs[s - 1];
+			}
+			if (s + 1 < tor->slab_count && fabsf(tor->slabs[s + 1].bottom - slab->top) < 1e-5f
+				&& tor->slabs[s + 1].center[0] == slab->center[0] && tor->slabs[s + 1].center[1] == slab->center[1])
+			{
+				above = &tor->slabs[s + 1];
+			}
+			tor_slab_juts(slab, below, above, clamp_float(recipe->juts, 0.0f, 1.0f), min_step, &details);
+		}
 	}
 	for (int s = 0; s < tor->slab_count; s++)
 	{
@@ -5497,6 +5627,7 @@ static const field_t fields[] =
 	{ "chip_size", FIELD_FLOAT, offsetof(prop_recipe_t, chip_size) },
 	{ "cracks", FIELD_FLOAT, offsetof(prop_recipe_t, cracks) },
 	{ "crack_width", FIELD_FLOAT, offsetof(prop_recipe_t, crack_width) },
+	{ "juts", FIELD_FLOAT, offsetof(prop_recipe_t, juts) },
 	{ "crack_depth", FIELD_FLOAT, offsetof(prop_recipe_t, crack_depth) },
 	{ "taper", FIELD_FLOAT, offsetof(prop_recipe_t, taper) },
 	{ "ragged_top", FIELD_FLOAT, offsetof(prop_recipe_t, ragged_top) },
@@ -5643,6 +5774,7 @@ static void base_defaults(prop_recipe_t *recipe)
 	recipe->chip_size = 0.4f;
 	recipe->cracks = 0.6f;
 	recipe->crack_width = 0.1f;
+	recipe->juts = 0.5f;
 	recipe->crack_depth = 0.25f;
 	recipe->laminae = 0.5f;
 	recipe->break_flatness = 0.8f;
