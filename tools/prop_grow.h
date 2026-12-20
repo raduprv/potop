@@ -170,6 +170,7 @@ typedef struct
 	float crack_width;                     // their mouths' (meters)
 	float crack_depth;                     // how far in (meters)
 	float juts;                            // (no longer used: recipes that have it still read)
+	float block_turn;                      // each slab turned from the one below by up to this (degrees)
 
 	int variants;                          // made with the next seeds too, as name_1.pobj .. name_N.pobj (potop_prop --all)
 } prop_recipe_t;

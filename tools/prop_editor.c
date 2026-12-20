@@ -774,6 +774,7 @@ static void panel(editor_t *editor)
 			slider(context, "Slabs: thickest (m)", &recipe->slab_thick, 0.15f, 4.0f, 0.01f);
 			slider(context, "Its top: this much of its foot", &recipe->shrink, 0.3f, 1.0f, 0.01f);
 			slider(context, "Outlines irregular", &recipe->irregular, 0.0f, 1.0f, 0.01f);
+			slider(context, "Each slab turned, up to (degrees)", &recipe->block_turn, 0.0f, 45.0f, 0.5f);
 			slider(context, "Bevel (m)", &recipe->bevel, 0.0f, 0.5f, 0.005f);
 			slider(context, "Edges' fine wandering", &recipe->grain, 0.0f, 1.0f, 0.02f);
 			slider(context, "Sides bulge, undercut", &recipe->profile, 0.0f, 1.0f, 0.01f);

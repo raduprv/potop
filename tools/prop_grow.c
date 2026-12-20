@@ -3608,7 +3608,7 @@ static bool grow_tor(const prop_recipe_t *recipe, prop_mesh_t *mesh)
 				float new_half_x = half_x * size * random_between(&random, 0.94f, 1.06f);
 				float new_half_z = half_z * size * random_between(&random, 0.94f, 1.06f);
 				// (turned a little: the joints run about the same way up it)
-				float new_turn = turn + random_between(&random, -0.15f, 0.15f) * (0.3f + irregular);
+				float new_turn = turn + random_between(&random, -1.0f, 1.0f) * clamp_float(recipe->block_turn, 0.0f, 90.0f) * PROP_PI / 180.0f;
 				float direction = random_between(&random, 0.0f, 2.0f * PROP_PI);
 				float off = random_between(&random, 0.05f, 0.18f) * minimum_of(new_half_x, new_half_z) * (0.5f + irregular);
 				// (pulled back toward the stack's foot: no leaning tower)
@@ -5444,6 +5444,7 @@ static const field_t fields[] =
 	{ "cracks", FIELD_FLOAT, offsetof(prop_recipe_t, cracks) },
 	{ "crack_width", FIELD_FLOAT, offsetof(prop_recipe_t, crack_width) },
 	{ "juts", FIELD_FLOAT, offsetof(prop_recipe_t, juts) },
+	{ "block_turn", FIELD_FLOAT, offsetof(prop_recipe_t, block_turn) },
 	{ "crack_depth", FIELD_FLOAT, offsetof(prop_recipe_t, crack_depth) },
 	{ "taper", FIELD_FLOAT, offsetof(prop_recipe_t, taper) },
 	{ "ragged_top", FIELD_FLOAT, offsetof(prop_recipe_t, ragged_top) },
@@ -5590,6 +5591,7 @@ static void base_defaults(prop_recipe_t *recipe)
 	recipe->chip_size = 0.4f;
 	recipe->cracks = 0.6f;
 	recipe->crack_width = 0.1f;
+	recipe->block_turn = 8.0f;
 	recipe->crack_depth = 0.25f;
 	recipe->laminae = 0.5f;
 	recipe->break_flatness = 0.8f;
