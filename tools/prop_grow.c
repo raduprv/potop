@@ -4661,8 +4661,13 @@ static bool grow_tor_mass(const prop_recipe_t *recipe, tor_t *tor, prop_mesh_t *
 		tor->low[1] = bottom;
 		tor->high[1] = height + pad;
 	}
-	// (shape_only 2: weathered on voxels, from its lump and its cracks)
-	if (recipe->shape_only == 2 && tor->crack_count > 0)
+	// (shape_only 2: weathered on voxels, from its lump and its cracks; 3:
+	// the same with no cracks, its hardness only its own place by place)
+	if (recipe->shape_only == 3)
+	{
+		tor->crack_count = 0;
+	}
+	if ((recipe->shape_only == 2 && tor->crack_count > 0) || recipe->shape_only == 3)
 	{
 		double since = seconds_now();
 
