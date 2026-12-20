@@ -3112,6 +3112,15 @@ typedef struct
 	uint32_t seed;
 } tor_crack_t;
 
+// A distance field on voxels (a weathered lump's)
+typedef struct
+{
+	int counts[3];
+	float origin[3];
+	float step;
+	float *values;                       // NULL: none
+} tor_field_t;
+
 struct tor
 {
 	// The upright joints' two sets: across normals[0], normals[1] (x, z),
@@ -3168,6 +3177,7 @@ struct tor
 	int crack_count;
 	tor_crack_t cracks[24];              // their stops, parents, ends: cracks before them
 	bool pillows;                        // the cracks the edges of pillows (in its distance), not sculpted
+	tor_field_t field;                   // weathered on voxels: its distance (values NULL: none)
 	float cap;                           // its top cut off this high (meters; 0: not), tilted, wavy
 	float cap_tilt[2];
 	float cap_columns[4];                // each column's share of it (by the upright cracks' sides)
@@ -3350,6 +3360,7 @@ static float tor_cell_distance(const tor_t *tor, vec_t p, const float across[2],
 
 // Only its shape: the lump, pressed in, lumpy
 static float tor_crack_across(const tor_t *tor, const tor_crack_t *crack, vec_t p);
+static float tor_field_distance(const tor_field_t *field, vec_t p);
 static bool tor_crack_here(const tor_t *tor, const tor_crack_t *crack, vec_t p, float margin);
 
 static float tor_mass_distance(const tor_t *tor, vec_t p)
@@ -3841,7 +3852,7 @@ static float tor_distance(const tor_t *tor, vec_t p, float give_up)
 	}
 	if (tor->shape_only)
 	{
-		return tor_mass_distance(tor, p);
+		return tor->field.values != NULL ? tor_field_distance(&tor->field, p) : tor_mass_distance(tor, p);
 	}
 	tor_upright(tor, p, across);
 	tor_sheet_heights(tor, p.x, p.z, heights);
@@ -4098,6 +4109,330 @@ static float tor_rotted(const tor_hill_t *hill, const tor_core_t *cores, int sta
 	return expf((hill->overburden - (tor_hill(hill, x, z) - middle_y)) / depth_length) * joints * sides * soft;
 }
 
+// ---------------------------------------------------------------------------
+// The tor's lump weathered on voxels, as rock weathers round (spheroidal
+// weathering, after Beardall et al. 2007, "Goblins by Spheroidal
+// Weathering"): every voxel of rock in the open wears away by how much air
+// it sees about it (a corner more than a face: edges go round) over how
+// hard it is (its sheet's own, a little each place its own; weak along the
+// joints); then its distance, smoothed, for the meshing
+
+// A voxel's index
+static size_t tor_voxel(const tor_field_t *field, int x, int y, int z)
+{
+	return (size_t)x + (size_t)field->counts[0] * ((size_t)y + (size_t)field->counts[1] * (size_t)z);
+}
+
+// The field's distance at a point (trilinear; off it, far)
+static float tor_field_distance(const tor_field_t *field, vec_t p)
+{
+	float g[3] = { (p.x - field->origin[0]) / field->step, (p.y - field->origin[1]) / field->step, (p.z - field->origin[2]) / field->step };
+	int i[3];
+	float f[3];
+	float off = 0.0f;
+	float c[8];
+
+	for (int k = 0; k < 3; k++)
+	{
+		float clamped = clamp_float(g[k], 0.0f, (float)(field->counts[k] - 1) - 0.001f);
+
+		off += (g[k] - clamped) * (g[k] - clamped);
+		i[k] = (int)clamped;
+		f[k] = clamped - (float)i[k];
+	}
+	for (int k = 0; k < 8; k++)
+	{
+		c[k] = field->values[tor_voxel(field, i[0] + (k & 1), i[1] + ((k >> 1) & 1), i[2] + ((k >> 2) & 1))];
+	}
+	return lerp(lerp(lerp(c[0], c[1], f[0]), lerp(c[2], c[3], f[0]), f[1]), lerp(lerp(c[4], c[5], f[0]), lerp(c[6], c[7], f[0]), f[1]), f[2])
+		+ sqrtf(off) * field->step;
+}
+
+// Weathered: the lump (as it is, its cracks not in it) on voxels, worn away
+// step by step; the field its smoothed distance
+static bool tor_weather(tor_t *tor, int across_count)
+{
+	const int radius = 3;                // the air it sees: within so many voxels
+	const int steps = 70;
+	const float wear = 0.22f;            // a step's, of a voxel's life, by air over hardness
+	const float joint_weakness = 0.4f;   // along a joint, this hard
+	tor_field_t *field = &tor->field;
+	int offsets[200][3];
+	int offset_count = 0;
+	size_t count;
+	unsigned char *solid;
+	float *life;
+	float *hard;
+	uint32_t *surface;
+	bool pillows = tor->pillows;
+	float cap = tor->cap;
+	bool ok = true;
+
+	// The voxels: over its bounds, across_count along its longest side
+	field->step = maximum_of(maximum_of(tor->high[0] - tor->low[0], tor->high[2] - tor->low[2]), tor->high[1] - tor->low[1]) / (float)across_count;
+	for (int k = 0; k < 3; k++)
+	{
+		field->origin[k] = tor->low[k];
+		field->counts[k] = (int)ceilf((tor->high[k] - tor->low[k]) / field->step) + 1;
+	}
+	count = (size_t)field->counts[0] * (size_t)field->counts[1] * (size_t)field->counts[2];
+	solid = calloc(count, 1);
+	life = malloc(count * sizeof(float));
+	hard = malloc(count * sizeof(float));
+	surface = malloc(count * sizeof(uint32_t));
+	field->values = malloc(count * sizeof(float));
+	if (solid == NULL || life == NULL || hard == NULL || surface == NULL || field->values == NULL)
+	{
+		free(solid);
+		free(life);
+		free(hard);
+		free(surface);
+		free(field->values);
+		field->values = NULL;
+		return false;
+	}
+	for (int z = -radius; z <= radius; z++)
+	{
+		for (int y = -radius; y <= radius; y++)
+		{
+			for (int x = -radius; x <= radius; x++)
+			{
+				if ((x != 0 || y != 0 || z != 0) && x * x + y * y + z * z <= radius * radius && offset_count < 200)
+				{
+					offsets[offset_count][0] = x;
+					offsets[offset_count][1] = y;
+					offsets[offset_count][2] = z;
+					offset_count++;
+				}
+			}
+		}
+	}
+	// The rock to start with: the lump, its top cut, no pillows; each voxel's
+	// hardness: its sheet's (by which side of each lying crack), a little
+	// each place its own, weak along any crack
+	tor->pillows = false;
+	for (int z = 0; z < field->counts[2]; z++)
+	{
+		for (int y = 0; y < field->counts[1]; y++)
+		{
+			for (int x = 0; x < field->counts[0]; x++)
+			{
+				size_t at = tor_voxel(field, x, y, z);
+				vec_t p = vec(field->origin[0] + (float)x * field->step, field->origin[1] + (float)y * field->step, field->origin[2] + (float)z * field->step);
+				uint32_t sides = 0;
+				float nearest = 1e9f;
+				float h;
+
+				if (tor_mass_distance(tor, p) >= 0.0f)
+				{
+					continue;
+				}
+				solid[at] = 1;
+				life[at] = 1.0f;
+				for (int c = 0; c < tor->crack_count; c++)
+				{
+					float across;
+
+					if (!tor_crack_here(tor, &tor->cracks[c], p, 0.0f))
+					{
+						continue;
+					}
+					across = tor_crack_across(tor, &tor->cracks[c], p);
+					sides |= across > 0.0f ? 1u << c : 0u;
+					nearest = minimum_of(nearest, fabsf(across));
+				}
+				h = lerp(0.7f, 1.4f, (float)(hash_cell((int)sides, 13, 7, tor->seed + 91u) >> 8) / 16777216.0f);
+				h *= 1.0f + 0.35f * fractal3(scale(p, 1.0f / 0.8f), 2, tor->seed + 93u);
+				if (nearest < field->step * 1.5f)
+				{
+					h *= joint_weakness;
+				}
+				hard[at] = maximum_of(h, 0.05f);
+			}
+		}
+	}
+	tor->pillows = pillows;
+	(void)cap;
+	// Weathered, step by step: each voxel of rock in the open (air by it)
+	// loses life by the air it sees over its hardness; gone at none (the
+	// ground under 0 never: rock to all about it)
+	for (int step = 0; step < steps && ok; step++)
+	{
+		size_t surface_count = 0;
+		// (the ground where it will stand: its mesh is moved so its lowest,
+		// 0.3 under its foot, is in the ground by sink)
+		int ground = (int)floorf((-0.3f - field->origin[1]) / field->step);
+
+		for (int z = 1; z + 1 < field->counts[2]; z++)
+		{
+			for (int y = 1; y + 1 < field->counts[1]; y++)
+			{
+				for (int x = 1; x + 1 < field->counts[0]; x++)
+				{
+					size_t at = tor_voxel(field, x, y, z);
+
+					// (under the ground: soil all about it, it sees no air)
+					if (!solid[at] || y < ground)
+					{
+						continue;
+					}
+					if (!solid[at - 1] || !solid[at + 1] || !solid[tor_voxel(field, x, y - 1, z)] || !solid[tor_voxel(field, x, y + 1, z)]
+						|| !solid[tor_voxel(field, x, y, z - 1)] || !solid[tor_voxel(field, x, y, z + 1)])
+					{
+						surface[surface_count++] = (uint32_t)at;
+					}
+				}
+			}
+		}
+		for (size_t s = 0; s < surface_count; s++)
+		{
+			size_t at = surface[s];
+			int x = (int)(at % (size_t)field->counts[0]);
+			int y = (int)((at / (size_t)field->counts[0]) % (size_t)field->counts[1]);
+			int z = (int)(at / ((size_t)field->counts[0] * (size_t)field->counts[1]));
+			int air = 0;
+
+			for (int o = 0; o < offset_count; o++)
+			{
+				int nx = x + offsets[o][0];
+				int ny = y + offsets[o][1];
+				int nz = z + offsets[o][2];
+
+				if (ny < ground)
+				{
+					continue;
+				}
+				if (nx < 0 || ny < 0 || nz < 0 || nx >= field->counts[0] || ny >= field->counts[1] || nz >= field->counts[2]
+					|| !solid[tor_voxel(field, nx, ny, nz)])
+				{
+					air++;
+				}
+			}
+			life[at] -= wear * (float)air / (float)offset_count / hard[at];
+		}
+		for (size_t s = 0; s < surface_count; s++)
+		{
+			if (life[surface[s]] <= 0.0f)
+			{
+				solid[surface[s]] = 0;
+			}
+		}
+	}
+	// Its distance: from each voxel to the nearest of the other kind (a
+	// chamfer sweep, in voxels), signed, then smoothed twice over three
+	{
+		float *distance = field->values;
+		float *spare = hard;
+		const float big = 1e6f;
+
+		for (size_t at = 0; at < count; at++)
+		{
+			distance[at] = big;
+		}
+		// (the boundary: voxels with a neighbor of the other kind, half a
+		// voxel off)
+		for (int z = 0; z < field->counts[2]; z++)
+		{
+			for (int y = 0; y < field->counts[1]; y++)
+			{
+				for (int x = 0; x < field->counts[0]; x++)
+				{
+					size_t at = tor_voxel(field, x, y, z);
+					int ns[6][3] = { { x - 1, y, z }, { x + 1, y, z }, { x, y - 1, z }, { x, y + 1, z }, { x, y, z - 1 }, { x, y, z + 1 } };
+
+					for (int n = 0; n < 6; n++)
+					{
+						if (ns[n][0] < 0 || ns[n][1] < 0 || ns[n][2] < 0 || ns[n][0] >= field->counts[0] || ns[n][1] >= field->counts[1]
+							|| ns[n][2] >= field->counts[2])
+						{
+							continue;
+						}
+						if (solid[tor_voxel(field, ns[n][0], ns[n][1], ns[n][2])] != solid[at])
+						{
+							distance[at] = 0.5f;
+						}
+					}
+				}
+			}
+		}
+		// (two sweeps, forward and back, of the 26 neighbors' chamfer)
+		for (int pass = 0; pass < 2; pass++)
+		{
+			int dir = pass == 0 ? 1 : -1;
+			int zs = pass == 0 ? 0 : field->counts[2] - 1;
+			int ys = pass == 0 ? 0 : field->counts[1] - 1;
+			int xs = pass == 0 ? 0 : field->counts[0] - 1;
+
+			for (int z = zs; z >= 0 && z < field->counts[2]; z += dir)
+			{
+				for (int y = ys; y >= 0 && y < field->counts[1]; y += dir)
+				{
+					for (int x = xs; x >= 0 && x < field->counts[0]; x += dir)
+					{
+						size_t at = tor_voxel(field, x, y, z);
+						float best = distance[at];
+
+						for (int dz = -1; dz <= 0; dz++)
+						{
+							for (int dy = -1; dy <= 1; dy++)
+							{
+								for (int dx = -1; dx <= 1; dx++)
+								{
+									int nx = x + dx * dir;
+									int ny = y + dy * dir;
+									int nz = z + dz * dir;
+
+									if ((dz == 0 && (dy > 0 || (dy == 0 && dx >= 0))) || nx < 0 || ny < 0 || nz < 0 || nx >= field->counts[0]
+										|| ny >= field->counts[1] || nz >= field->counts[2])
+									{
+										continue;
+									}
+									best = minimum_of(best, distance[tor_voxel(field, nx, ny, nz)] + sqrtf((float)(dx * dx + dy * dy + dz * dz)));
+								}
+							}
+						}
+						distance[at] = best;
+					}
+				}
+			}
+		}
+		for (size_t at = 0; at < count; at++)
+		{
+			distance[at] = (solid[at] ? -distance[at] : distance[at]) * field->step;
+		}
+		// (smoothed: a voxel's grid's steps rounded off)
+		for (int round = 0; round < 2; round++)
+		{
+			for (int axis = 0; axis < 3; axis++)
+			{
+				for (int z = 0; z < field->counts[2]; z++)
+				{
+					for (int y = 0; y < field->counts[1]; y++)
+					{
+						for (int x = 0; x < field->counts[0]; x++)
+						{
+							int c[3] = { x, y, z };
+							int lo[3] = { x, y, z };
+							int hi[3] = { x, y, z };
+
+							lo[axis] = c[axis] > 0 ? c[axis] - 1 : c[axis];
+							hi[axis] = c[axis] + 1 < field->counts[axis] ? c[axis] + 1 : c[axis];
+							spare[tor_voxel(field, x, y, z)] = (distance[tor_voxel(field, lo[0], lo[1], lo[2])] + 2.0f * distance[tor_voxel(field, x, y, z)]
+								+ distance[tor_voxel(field, hi[0], hi[1], hi[2])]) * 0.25f;
+						}
+					}
+				}
+				memcpy(distance, spare, count * sizeof(float));
+			}
+		}
+	}
+	free(solid);
+	free(life);
+	free(hard);
+	free(surface);
+	return ok;
+}
+
 // Only its shape, no joints: a lump, as a ball of plasticine squashed a
 // little (its size: length, height, width; its foot in the ground) and
 // pressed flat here and there (irregular: how many, how far); convex, no
@@ -4326,8 +4661,22 @@ static bool grow_tor_mass(const prop_recipe_t *recipe, tor_t *tor, prop_mesh_t *
 		tor->low[1] = bottom;
 		tor->high[1] = height + pad;
 	}
+	// (shape_only 2: weathered on voxels, from its lump and its cracks)
+	if (recipe->shape_only == 2 && tor->crack_count > 0)
+	{
+		double since = seconds_now();
+
+		if (!tor_weather(tor, 220))
+		{
+			free(tor);
+			prop_error("No memory");
+			return false;
+		}
+		step_time("weathering on voxels", &since);
+	}
 	scene.tor = tor;
 	ok = carve(&scene, recipe, 0.0f, mesh);
+	free(tor->field.values);
 	free(tor);
 	return ok;
 }
