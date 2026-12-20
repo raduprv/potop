@@ -779,6 +779,9 @@ static void panel(editor_t *editor)
 			slider(context, "Sides bulge, undercut", &recipe->profile, 0.0f, 1.0f, 0.01f);
 			slider(context, "Chips off the edges", &recipe->chips, 0.0f, 4.0f, 0.05f);
 			slider(context, "Chips' size (m)", &recipe->chip_size, 0.02f, 2.0f, 0.01f);
+			slider(context, "Cracks", &recipe->cracks, 0.0f, 4.0f, 0.05f);
+			slider(context, "Cracks' mouths (m)", &recipe->crack_width, 0.01f, 0.5f, 0.005f);
+			slider(context, "Cracks' depth (m)", &recipe->crack_depth, 0.02f, 2.0f, 0.01f);
 			whole(context, "Stones on top", &recipe->cap_stones, 0, 16);
 		}
 		else if (recipe->kind == PROP_KIND_LEDGE)

@@ -2620,6 +2620,7 @@ static bool grow_ledge(const prop_recipe_t *recipe, prop_mesh_t *mesh)
 #define TOR_MAX_CORNERS 32
 #define TOR_HARMONICS 6
 #define TOR_MAX_CHIPS 16
+#define TOR_MAX_CRACKS 16
 #define TOR_MAX_STACKS 4
 
 typedef struct
@@ -2642,6 +2643,18 @@ typedef struct
 	float chip_normals[TOR_MAX_CHIPS][4][3];
 	float chip_depths[TOR_MAX_CHIPS][4];     // each plane this far in from the point
 	float chip_reach[TOR_MAX_CHIPS];         // nothing of it farther from the point than this, in the slab
+	// Cracks into its sides, worn open: a V groove from the surface in, its
+	// mouth crack_widths wide, crack_depths deep; up and down its side
+	// (between crack_lows and crack_highs) or along it (a parting: at
+	// crack_lows' height, crack_highs long)
+	int crack_count;
+	bool crack_along[TOR_MAX_CRACKS];
+	float crack_points[TOR_MAX_CRACKS][3];   // on its edge
+	float crack_outward[TOR_MAX_CRACKS][2];  // (x, z)
+	float crack_widths[TOR_MAX_CRACKS];
+	float crack_depths[TOR_MAX_CRACKS];
+	float crack_lows[TOR_MAX_CRACKS];
+	float crack_highs[TOR_MAX_CRACKS];
 } tor_slab_t;
 
 struct tor
@@ -2743,6 +2756,48 @@ static float tor_distance(const tor_t *tor, vec_t p, float give_up)
 				chip = maximum_of(chip, -(n[0] * r[0] + n[1] * r[1] + n[2] * r[2]) - slab->chip_depths[c][k]);
 			}
 			distance = maximum_of(distance, -chip);
+		}
+		for (int c = 0; c < slab->crack_count && distance < 0.3f; c++)
+		{
+			float rx = p.x - slab->crack_points[c][0];
+			float ry = p.y - slab->crack_points[c][1];
+			float rz = p.z - slab->crack_points[c][2];
+			float nx = slab->crack_outward[c][0];
+			float nz = slab->crack_outward[c][1];
+			float in = -(rx * nx + rz * nz);
+			float sideways = rx * -nz + rz * nx;
+			float width = slab->crack_widths[c];
+			float half;
+			float across;
+			float crack;
+
+			if (in > slab->crack_depths[c] + 0.1f || fabsf(sideways) > slab->crack_highs[c] + width + 0.3f)
+			{
+				continue;
+			}
+			// (V: open at the surface, shut at its depth; shut too toward its
+			// ends, no square ends; wandering a little)
+			half = width * 0.5f * clamp_float(1.0f - in / slab->crack_depths[c], 0.0f, 1.0f);
+			if (slab->crack_along[c])
+			{
+				float end = clamp_float(fabsf(sideways) / (slab->crack_highs[c] * 0.5f), 0.0f, 1.0f);
+
+				half *= 1.0f - end * end;
+				across = p.y - slab->crack_lows[c] + width * 0.6f * noise3(vec(p.x * 1.5f, 0.3f, p.z * 1.5f), tor->seed + 51u + (uint32_t)c);
+				crack = fabsf(across) - half;
+			}
+			else
+			{
+				float length = maximum_of(slab->crack_highs[c] - slab->crack_lows[c], 0.05f);
+				float end = clamp_float((slab->crack_highs[c] - p.y) / length, 0.0f, 1.0f);
+
+				half *= 1.0f - end * end * end;
+				across = sideways + width * 0.6f * noise3(vec(p.x * 1.5f, p.y * 1.5f, p.z * 1.5f), tor->seed + 51u + (uint32_t)c);
+				crack = maximum_of(fabsf(across) - half, maximum_of(slab->crack_lows[c] - p.y, p.y - slab->crack_highs[c]));
+			}
+			crack = maximum_of(crack, in - slab->crack_depths[c]);
+			(void)ry;
+			distance = maximum_of(distance, -crack);
 		}
 		best = minimum_of(best, distance);
 	}
@@ -2976,9 +3031,60 @@ static void tor_slab_chips(tor_slab_t *slab, const prop_recipe_t *recipe, random
 	}
 }
 
+// Cracks into a slab's sides, worn open, short of going through: up and
+// down its side (from its top down some way, or all of it), now and then
+// along it (a parting in a thick one); cracks: about how many a meter and
+// a half of edge
+static void tor_slab_cracks(tor_slab_t *slab, const prop_recipe_t *recipe, random_t *random)
+{
+	float perimeter = 0.0f;
+	float thickness = slab->top - slab->bottom;
+	float width = maximum_of(recipe->crack_width, 0.01f);
+	float depth = maximum_of(recipe->crack_depth, 0.02f);
+	int count;
+
+	for (int i = 0, j = slab->corner_count - 1; i < slab->corner_count; j = i, i++)
+	{
+		perimeter += hypotf(slab->corners[i][0] - slab->corners[j][0], slab->corners[i][1] - slab->corners[j][1]);
+	}
+	count = (int)(clamp_float(recipe->cracks, 0.0f, 4.0f) * perimeter / 1.5f * random_between(random, 0.6f, 1.4f) + 0.5f);
+	count = count > TOR_MAX_CRACKS ? TOR_MAX_CRACKS : count;
+	slab->crack_count = 0;
+	for (int c = 0; c < count; c++)
+	{
+		float angle = random_between(random, 0.0f, 2.0f * PROP_PI);
+		float dx = cosf(angle);
+		float dz = sinf(angle);
+		float edge = polygon_reach(slab->corners, slab->corner_count, slab->center[0], slab->center[1], dx, dz, slab->reach * 3.0f);
+		bool along = thickness > 0.6f && random_unit(random) < 0.3f;
+		int n = slab->crack_count;
+
+		slab->crack_along[n] = along;
+		slab->crack_points[n][0] = slab->center[0] + dx * edge;
+		slab->crack_points[n][1] = (slab->top + slab->bottom) * 0.5f;
+		slab->crack_points[n][2] = slab->center[1] + dz * edge;
+		slab->crack_outward[n][0] = dx;
+		slab->crack_outward[n][1] = dz;
+		slab->crack_widths[n] = width * random_between(random, 0.5f, 1.2f);
+		slab->crack_depths[n] = depth * random_between(random, 0.5f, 1.2f);
+		if (along)
+		{
+			slab->crack_lows[n] = slab->bottom + thickness * random_between(random, 0.3f, 0.7f);
+			slab->crack_highs[n] = random_between(random, 0.5f, 2.0f);
+		}
+		else
+		{
+			slab->crack_highs[n] = slab->top + 0.1f;
+			slab->crack_lows[n] = random_unit(random) < 0.5f ? slab->bottom - 0.1f : slab->top - thickness * random_between(random, 0.3f, 0.8f);
+		}
+		slab->crack_count++;
+	}
+}
+
 static bool grow_tor(const prop_recipe_t *recipe, prop_mesh_t *mesh)
 {
 	random_t random;
+	random_t details;
 	tor_t *tor = calloc(1, sizeof(tor_t));
 	scene_t scene = { NULL, 0, NULL, NULL };
 	int stacks = recipe->stacks < 1 ? 1 : (recipe->stacks > TOR_MAX_STACKS ? TOR_MAX_STACKS : recipe->stacks);
@@ -3054,15 +3160,25 @@ static bool grow_tor(const prop_recipe_t *recipe, prop_mesh_t *mesh)
 			tor->slab_count++;
 		}
 	}
-	// The slabs' sides' profiles: deeper the thicker
+	// The slabs' sides' profiles (deeper the thicker), chips, cracks: from
+	// a stream of their own (changing them leaves the rest as it was)
+	random_seed(&details, recipe->seed * 7919u + 13u);
 	for (int s = 0; s < tor->slab_count; s++)
 	{
 		tor_slab_t *slab = &tor->slabs[s];
 
-		slab->profile_phases[0] = random_between(&random, 0.0f, 2.0f * PROP_PI);
-		slab->profile_phases[1] = random_between(&random, 0.0f, 2.0f * PROP_PI);
-		slab->profile_depth = clamp_float(recipe->profile, 0.0f, 1.0f) * (slab->top - slab->bottom) * random_between(&random, 0.25f, 0.45f);
-		tor_slab_chips(slab, recipe, &random);
+		slab->profile_phases[0] = random_between(&details, 0.0f, 2.0f * PROP_PI);
+		slab->profile_phases[1] = random_between(&details, 0.0f, 2.0f * PROP_PI);
+		slab->profile_depth = clamp_float(recipe->profile, 0.0f, 1.0f) * (slab->top - slab->bottom) * random_between(&details, 0.25f, 0.45f);
+	}
+	for (int s = 0; s < tor->slab_count; s++)
+	{
+		tor_slab_chips(&tor->slabs[s], recipe, &details);
+	}
+	random_seed(&details, recipe->seed * 7919u + 29u);
+	for (int s = 0; s < tor->slab_count; s++)
+	{
+		tor_slab_cracks(&tor->slabs[s], recipe, &details);
 	}
 	// Its bounds
 	tor->low[0] = tor->low[1] = tor->low[2] = 1e9f;
@@ -4832,6 +4948,9 @@ static const field_t fields[] =
 	{ "profile", FIELD_FLOAT, offsetof(prop_recipe_t, profile) },
 	{ "chips", FIELD_FLOAT, offsetof(prop_recipe_t, chips) },
 	{ "chip_size", FIELD_FLOAT, offsetof(prop_recipe_t, chip_size) },
+	{ "cracks", FIELD_FLOAT, offsetof(prop_recipe_t, cracks) },
+	{ "crack_width", FIELD_FLOAT, offsetof(prop_recipe_t, crack_width) },
+	{ "crack_depth", FIELD_FLOAT, offsetof(prop_recipe_t, crack_depth) },
 	{ "taper", FIELD_FLOAT, offsetof(prop_recipe_t, taper) },
 	{ "ragged_top", FIELD_FLOAT, offsetof(prop_recipe_t, ragged_top) },
 	{ "blocks", FIELD_INT, offsetof(prop_recipe_t, blocks) },
@@ -4882,9 +5001,9 @@ static const preset_t presets[] =
 		"undercut=0.2 overhang=0 taper=1.6 laminae=0.5 rounding=0.4 wander=0.7 lumps=0.3 lump_size=1.5 grain=0.4 joints=2 joint_width=0.2 "
 		"slumps=8 blocks=3 ragged_top=0.5 layer_tilt=5 sink=0.25 resolution=170 moss=0.7 lichen=0.3 texture_meters=3" },
 	{ "tor", "triangles=60000 detail_mm=10 kind=tor style=granite length=9 height=4.5 width=7 stacks=1 slab_thin=0.3 slab_thick=1.0 shrink=0.8 irregular=0.6 "
-		"bevel=0.07 cap_stones=2 profile=0.6 chips=1 chip_size=0.4 grain=0.4 sink=0.3 resolution=160 moss=0.5 lichen=0.5 texture_meters=3" },
+		"bevel=0.07 cap_stones=2 profile=0.6 chips=1 chip_size=0.4 cracks=0.6 crack_width=0.1 crack_depth=0.25 grain=0.4 sink=0.3 resolution=160 moss=0.5 lichen=0.5 texture_meters=3" },
 	{ "tor_stacks", "triangles=80000 detail_mm=10 kind=tor style=granite length=14 height=5 width=8 stacks=3 slab_thin=0.3 slab_thick=1.0 shrink=0.82 "
-		"irregular=0.6 bevel=0.07 cap_stones=3 profile=0.6 chips=1 chip_size=0.4 grain=0.4 sink=0.3 resolution=200 moss=0.5 lichen=0.5 texture_meters=3" },
+		"irregular=0.6 bevel=0.07 cap_stones=3 profile=0.6 chips=1 chip_size=0.4 cracks=0.6 crack_width=0.1 crack_depth=0.25 grain=0.4 sink=0.3 resolution=200 moss=0.5 lichen=0.5 texture_meters=3" },
 	{ "dry_wall", "triangles=6000 kind=wall style=granite wall_length=4 wall_height=1.1 wall_thickness=0.6 stone_size=0.4 batter=0.25 ruin=0.15 "
 		"boxiness=0.8 lumps=0.12 grain=0.5 facets=2 facet_depth=0.15 sink=0.05 resolution=9 moss=0.7 lichen=0.6" },
 	{ "ruined_wall", "triangles=7000 kind=wall style=limestone wall_length=4 wall_height=1.6 wall_thickness=0.7 stone_size=0.42 batter=0.15 ruin=0.65 "
@@ -4972,6 +5091,9 @@ static void base_defaults(prop_recipe_t *recipe)
 	recipe->profile = 0.6f;
 	recipe->chips = 1.0f;
 	recipe->chip_size = 0.4f;
+	recipe->cracks = 0.6f;
+	recipe->crack_width = 0.1f;
+	recipe->crack_depth = 0.25f;
 	recipe->laminae = 0.5f;
 	recipe->break_flatness = 0.8f;
 	snprintf(recipe->metal_style, sizeof(recipe->metal_style), "rusty_iron");

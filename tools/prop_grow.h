@@ -163,6 +163,9 @@ typedef struct
 	float profile;                         // the slabs' sides: bulging here, undercut there (0: straight up .. 1: a third of a slab deep)
 	float chips;                           // chips off the slabs' edges: about how many a meter and a half of edge (0..4)
 	float chip_size;                       // a chip's, at most (meters)
+	float cracks;                          // cracks into the slabs' sides, worn open (not through): about how many a meter and a half of edge (0..4)
+	float crack_width;                     // their mouths' (meters)
+	float crack_depth;                     // how far in (meters)
 
 	int variants;                          // made with the next seeds too, as name_1.pobj .. name_N.pobj (potop_prop --all)
 } prop_recipe_t;
