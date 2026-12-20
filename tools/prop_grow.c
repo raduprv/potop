@@ -3115,17 +3115,15 @@ struct tor
 	float apart;                         // no kept cell nearer than this, past the cells round a point (meters)
 	float edge_noise;                    // its edges' fine wandering (meters)
 	// Only its shape, no joints (shape_only): a lump, as a ball of
-	// plasticine squashed a little and pressed in by fingers here and
-	// there; lumpy on three scales
+	// plasticine squashed a little and pressed flat here and there; lumpy
+	// on three scales
 	bool shape_only;
 	float blob_center[3];
 	float blob_radii[3];
 	float blob_turn;
 	float blob_power;                    // 2: an ellipsoid .. 3: fuller, flatter
-	float warp;                          // how far its space is pushed about (meters)
-	float warp_length;                   // over how far
 	int dent_count;
-	float dents[8][4];                   // each a ball pressed in: its middle (x, y, z), its radius
+	float dents[8][4];                   // each a plane it's pressed flat by: its normal (x, y, z, out), how far out
 	float blend;                         // the dents' edges smoothed over this far (meters)
 	float lumps_large;                   // its lumps' (meters): large, middle, small
 	float lumps_middle;
@@ -3306,12 +3304,9 @@ static float tor_cell_distance(const tor_t *tor, vec_t p, const float across[2],
 // Only its shape: the lump, pressed in, lumpy
 static float tor_mass_distance(const tor_t *tor, vec_t p)
 {
-	// (pushed about a little, as squashed in a hand: a warped space)
-	vec_t q = scale(p, 1.0f / tor->warp_length);
-	vec_t warped = add(p, scale(vec(noise3(q, tor->seed + 55u), noise3(q, tor->seed + 56u) * 0.5f, noise3(q, tor->seed + 57u)), tor->warp));
-	float dx = warped.x - tor->blob_center[0];
-	float dy = warped.y - tor->blob_center[1];
-	float dz = warped.z - tor->blob_center[2];
+	float dx = p.x - tor->blob_center[0];
+	float dy = p.y - tor->blob_center[1];
+	float dz = p.z - tor->blob_center[2];
 	float u = fabsf(dx * cosf(tor->blob_turn) + dz * sinf(tor->blob_turn)) / tor->blob_radii[0];
 	float v = fabsf(dy) / tor->blob_radii[1];
 	float w = fabsf(-dx * sinf(tor->blob_turn) + dz * cosf(tor->blob_turn)) / tor->blob_radii[2];
@@ -3320,13 +3315,14 @@ static float tor_mass_distance(const tor_t *tor, vec_t p)
 	// (a squashed ball: flatter, its sides fuller than an ellipsoid's)
 	float best = (powf(powf(u, power) + powf(v, power) + powf(w, power), 1.0f / power) - 1.0f) * smaller;
 
-	// (the fingers' presses: balls taken out, their edges smooth)
+	// (pressed flat here and there: cut by planes, the cuts' edges
+	// smooth; it stays convex, no hollow anywhere)
 	for (int k = 0; k < tor->dent_count; k++)
 	{
-		float ball = length_of(sub(p, vec(tor->dents[k][0], tor->dents[k][1], tor->dents[k][2]))) - tor->dents[k][3];
-		float h = clamp_float(0.5f - 0.5f * (best + ball) / tor->blend, 0.0f, 1.0f);
+		float plane = p.x * tor->dents[k][0] + p.y * tor->dents[k][1] + p.z * tor->dents[k][2] - tor->dents[k][3];
+		float h = clamp_float(0.5f + 0.5f * (best - plane) / tor->blend, 0.0f, 1.0f);
 
-		best = lerp(best, -ball, h) + tor->blend * h * (1.0f - h);
+		best = lerp(plane, best, h) + tor->blend * h * (1.0f - h);
 	}
 	// (lumps: large, middle, small; everywhere: a jump in the distance is
 	// a hole in its mesh)
@@ -3622,7 +3618,8 @@ static float tor_rotted(const tor_hill_t *hill, const tor_core_t *cores, int sta
 
 // Only its shape, no joints: a lump, as a ball of plasticine squashed a
 // little (its size: length, height, width; its foot in the ground) and
-// pressed in by fingers here and there (irregular: how many, how deep);
+// pressed flat here and there (irregular: how many, how far); convex, no
+// hollow anywhere (the joints cut it next);
 // lumpy on three scales (large: face_lumps; middle and small: grain)
 static bool grow_tor_mass(const prop_recipe_t *recipe, tor_t *tor, prop_mesh_t *mesh)
 {
@@ -3648,33 +3645,35 @@ static bool grow_tor_mass(const prop_recipe_t *recipe, tor_t *tor, prop_mesh_t *
 	smaller = minimum_of(minimum_of(tor->blob_radii[0], tor->blob_radii[1]), tor->blob_radii[2]);
 	tor->blend = smaller * 0.2f;
 	tor->blob_power = random_between(&random, 2.5f, 3.2f);
-	tor->warp = irregular * smaller * 0.35f;
-	tor->warp_length = smaller * 1.5f;
-	// (the presses: on its sides and its top, never under it)
-	tor->dent_count = (int)(irregular * 6.0f + random_unit(&random) * 2.0f);
+	// (the flats: on its sides and its top, never under it; each a plane
+	// cutting a little into it)
+	tor->dent_count = 2 + (int)(irregular * 5.0f + random_unit(&random) * 2.0f);
 	tor->dent_count = tor->dent_count > 8 ? 8 : tor->dent_count;
 	for (int k = 0; k < tor->dent_count; k++)
 	{
 		float around = random_between(&random, 0.0f, 2.0f * PROP_PI);
-		float up = random_between(&random, -0.1f, 1.2f);
-		float radius = smaller * random_between(&random, 0.35f, 0.7f);
-		float depth = radius * random_between(&random, 0.15f, 0.35f) * (0.5f + irregular);
+		float up = random_between(&random, -0.15f, 1.3f);
 		float nx = cosf(around) * cosf(up);
 		float ny = sinf(up);
 		float nz = sinf(around) * cosf(up);
 		float x = nx * tor->blob_radii[0];
 		float z = nz * tor->blob_radii[2];
+		// (the ellipsoid's reach that way, about, less a cut)
+		float reach = sqrtf(x * x + ny * ny * tor->blob_radii[1] * tor->blob_radii[1] + z * z);
+		float world_x = nx * cosf(tor->blob_turn) - nz * sinf(tor->blob_turn);
+		float world_z = nx * sinf(tor->blob_turn) + nz * cosf(tor->blob_turn);
 
-		tor->dents[k][0] = tor->blob_center[0] + x * cosf(tor->blob_turn) - z * sinf(tor->blob_turn) + nx * (radius - depth);
-		tor->dents[k][1] = tor->blob_center[1] + ny * tor->blob_radii[1] + ny * (radius - depth);
-		tor->dents[k][2] = tor->blob_center[2] + x * sinf(tor->blob_turn) + z * cosf(tor->blob_turn) + nz * (radius - depth);
-		tor->dents[k][3] = radius;
+		tor->dents[k][0] = world_x;
+		tor->dents[k][1] = ny;
+		tor->dents[k][2] = world_z;
+		tor->dents[k][3] = world_x * tor->blob_center[0] + ny * tor->blob_center[1] + world_z * tor->blob_center[2]
+			+ reach * (1.0f - random_between(&random, 0.05f, 0.18f) * (0.5f + irregular));
 	}
 	tor->lumps_large = clamp_float(recipe->face_lumps, 0.0f, 1.0f) * smaller * 0.15f;
 	tor->lumps_middle = clamp_float(recipe->grain, 0.0f, 1.0f) * 0.08f;
 	tor->lumps_small = clamp_float(recipe->grain, 0.0f, 1.0f) * 0.015f;
 	{
-		float pad = tor->lumps_large + tor->lumps_middle + tor->lumps_small + tor->warp + 0.2f;
+		float pad = tor->lumps_large + tor->lumps_middle + tor->lumps_small + 0.2f;
 		float reach = maximum_of(tor->blob_radii[0], tor->blob_radii[2]);
 
 		tor->low[0] = -reach - pad;
