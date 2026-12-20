@@ -3278,73 +3278,109 @@ static float polygon_reach(const float corners[][2], int count, float x, float z
 }
 
 // A block's outline: a box (granite parts along joints, about square to
-// each other), its corners cut off by more or less, or not at all, each
-// corner off where it would be by a little: long straight sides, no two
-// blocks alike; round its middle, turned
+// each other) skewed and narrower at one end, its corners cut off by more
+// or less, or not at all, each corner off where it would be; its sides
+// broken once or twice, bent out or in a little: long, straight-ish sides,
+// no two blocks alike; round its middle, turned
 static void tor_block_outline(tor_slab_t *slab, float center_x, float center_z, float half_x, float half_z, float turn, float irregular,
 	random_t *random)
 {
 	static const float signs[4][2] = { { 1.0f, -1.0f }, { 1.0f, 1.0f }, { -1.0f, 1.0f }, { -1.0f, -1.0f } };
 	float smaller = minimum_of(half_x, half_z);
-	float wander = (0.04f + 0.1f * irregular) * smaller;
+	float wander = (0.06f + 0.12f * irregular) * smaller;
+	float skew = random_between(random, -0.25f, 0.25f) * (0.4f + irregular);
+	float narrow = random_between(random, -0.25f, 0.25f) * (0.4f + irregular);
+	float box[16][2];
+	int box_count = 0;
 	int count = 0;
 
-	slab->center[0] = center_x;
-	slab->center[1] = center_z;
-	slab->reach = 0.0f;
+	// The box's corners, cut or not, counter clockwise
 	for (int c = 0; c < 4; c++)
 	{
-		// (the box's corner c, counter clockwise; at an even one the side
-		// coming in runs along x, the one going out along z; at an odd
-		// one, the other way)
+		// (at an even corner the side coming in runs along x, the one
+		// going out along z; at an odd one, the other way)
 		float corner_x = signs[c][0] * half_x;
 		float corner_z = signs[c][1] * half_z;
 		bool along_z = (c % 2) == 1;
-		float points[2][2];
-		int made = 1;
 
-		if (random_unit(random) < 0.75f)
+		if (random_unit(random) < 0.7f)
 		{
-			float cut_before = random_between(random, 0.08f, 0.5f) * smaller;
-			float cut_after = random_between(random, 0.08f, 0.5f) * smaller;
+			float cut_before = random_between(random, 0.08f, 0.55f) * smaller;
+			float cut_after = random_between(random, 0.08f, 0.55f) * smaller;
 
-			// (before it: back along the side coming in; after: along the
-			// one going out)
 			if (along_z)
 			{
-				points[0][0] = corner_x;
-				points[0][1] = corner_z - signs[c][1] * cut_before;
-				points[1][0] = corner_x - signs[c][0] * cut_after;
-				points[1][1] = corner_z;
+				box[box_count][0] = corner_x;
+				box[box_count][1] = corner_z - signs[c][1] * cut_before;
+				box[box_count + 1][0] = corner_x - signs[c][0] * cut_after;
+				box[box_count + 1][1] = corner_z;
 			}
 			else
 			{
-				points[0][0] = corner_x - signs[c][0] * cut_before;
-				points[0][1] = corner_z;
-				points[1][0] = corner_x;
-				points[1][1] = corner_z - signs[c][1] * cut_after;
+				box[box_count][0] = corner_x - signs[c][0] * cut_before;
+				box[box_count][1] = corner_z;
+				box[box_count + 1][0] = corner_x;
+				box[box_count + 1][1] = corner_z - signs[c][1] * cut_after;
 			}
-			made = 2;
+			box_count += 2;
 		}
 		else
 		{
-			points[0][0] = corner_x;
-			points[0][1] = corner_z;
+			box[box_count][0] = corner_x;
+			box[box_count][1] = corner_z;
+			box_count++;
 		}
-		for (int k = 0; k < made; k++)
-		{
-			float x = points[k][0] + random_between(random, -wander, wander);
-			float z = points[k][1] + random_between(random, -wander, wander);
-			float turned_x = x * cosf(turn) - z * sinf(turn);
-			float turned_z = x * sinf(turn) + z * cosf(turn);
+	}
+	// Skewed (z slides with x), narrower at one end (z shrinks with x),
+	// each corner off a little
+	for (int c = 0; c < box_count; c++)
+	{
+		float u = box[c][0] / half_x;
 
-			slab->corners[count][0] = center_x + turned_x;
-			slab->corners[count][1] = center_z + turned_z;
-			slab->reach = maximum_of(slab->reach, hypotf(turned_x, turned_z));
+		box[c][1] = box[c][1] * (1.0f + narrow * u) + skew * u * half_z;
+		box[c][0] += random_between(random, -wander, wander);
+		box[c][1] += random_between(random, -wander, wander);
+	}
+	// Its sides: the long ones broken once or twice, each break bent out
+	// or in a little (square to the side)
+	for (int c = 0; c < box_count && count < TOR_MAX_CORNERS - 3; c++)
+	{
+		const float *a = box[c];
+		const float *b = box[(c + 1) % box_count];
+		float dx = b[0] - a[0];
+		float dz = b[1] - a[1];
+		float length = hypotf(dx, dz);
+		int breaks = length > smaller * 0.8f ? 1 + (int)(random_unit(random) * 2.0f) : 0;
+
+		slab->corners[count][0] = a[0];
+		slab->corners[count][1] = a[1];
+		count++;
+		for (int k = 1; k <= breaks; k++)
+		{
+			float t = ((float)k + random_between(random, -0.25f, 0.25f)) / (float)(breaks + 1);
+			// (out: to the right of the side, going counter clockwise)
+			float bend = random_between(random, -0.6f, 1.0f) * (0.02f + 0.06f * irregular) * length;
+
+			slab->corners[count][0] = a[0] + dx * t + dz / length * bend;
+			slab->corners[count][1] = a[1] + dz * t - dx / length * bend;
 			count++;
 		}
 	}
 	slab->corner_count = count;
+	slab->center[0] = center_x;
+	slab->center[1] = center_z;
+	slab->reach = 0.0f;
+	for (int c = 0; c < count; c++)
+	{
+		float x = slab->corners[c][0];
+		float z = slab->corners[c][1];
+		float turned_x = x * cosf(turn) - z * sinf(turn);
+		float turned_z = x * sinf(turn) + z * cosf(turn);
+
+		slab->corners[c][0] = center_x + turned_x;
+		slab->corners[c][1] = center_z + turned_z;
+		slab->reach = maximum_of(slab->reach, hypotf(turned_x, turned_z));
+	}
 	slab->reach += 0.05f;
 }
 
