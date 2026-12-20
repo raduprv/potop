@@ -3081,16 +3081,19 @@ struct tor
 	float normals[2][2];
 	float wave;
 	float wave_length;
-	// The sheeting: its planes' heights, lowest first, each swaying up and
-	// down by up to its sway over sway_length
+	// The sheeting: its planes, lowest first; each sheet's thickness its
+	// own here and there (down to nothing: lenses), each plane the sum of
+	// the sheets under it, so they never cross. heights: where they would
+	// be, all flat; their heights over a grid in x, z (table: plane by
+	// plane, x fastest), lowest and highest
 	int sheet_planes;
 	float heights[TOR_MAX_SHEETS + 1];
-	float sways[TOR_MAX_SHEETS + 1];      // how far each goes up or down, at most (its waves and its step)
-	float waves[TOR_MAX_SHEETS + 1];      // its waves' (long and short)
-	float steps[TOR_MAX_SHEETS + 1];      // its step's: up this much across a line (0: none)
-	float step_lines[TOR_MAX_SHEETS + 1][3];  // the line: across (x, z), where
-	float step_width;                    // over how far it steps
-	float sway_length;
+	float *table;
+	int table_counts[2];
+	float table_low[2];
+	float table_step;
+	float plane_low[TOR_MAX_SHEETS + 1];
+	float plane_high[TOR_MAX_SHEETS + 1];
 	// Each sheet's upright joints, set by set, along the set's normal
 	int counts[TOR_MAX_SHEETS][2];
 	float planes[TOR_MAX_SHEETS][2][TOR_MAX_PLANES];
@@ -3118,26 +3121,47 @@ static void tor_upright(const tor_t *tor, vec_t p, float across[2])
 	across[1] = tor->normals[1][0] * p.x + tor->normals[1][1] * p.z + tor->wave * noise3(q, tor->seed + 2u);
 }
 
-// A sheeting plane's height over a point: wavy (long waves and short
-// ones), and stepped up across a line (steep, not straight up)
+// Where a point is in the sheeting's grid: its cell's first corner, and
+// how far across it
+static int tor_table_corner(const tor_t *tor, float x, float z, float *u, float *v)
+{
+	float gx = clamp_float((x - tor->table_low[0]) / tor->table_step, 0.0f, (float)(tor->table_counts[0] - 1) - 0.001f);
+	float gz = clamp_float((z - tor->table_low[1]) / tor->table_step, 0.0f, (float)(tor->table_counts[1] - 1) - 0.001f);
+	int ix = (int)gx;
+	int iz = (int)gz;
+
+	*u = gx - (float)ix;
+	*v = gz - (float)iz;
+	return ix + tor->table_counts[0] * iz;
+}
+
+// A sheeting plane's height over a point
 static float tor_sheet_height(const tor_t *tor, int plane, float x, float z)
 {
-	float height = tor->heights[plane];
+	float u;
+	float v;
+	int corner = tor_table_corner(tor, x, z, &u, &v);
+	const float *heights = tor->table + (size_t)plane * (size_t)(tor->table_counts[0] * tor->table_counts[1]) + corner;
+	int row = tor->table_counts[0];
 
-	if (tor->sways[plane] <= 0.0f)
-	{
-		return height;
-	}
-	height += tor->waves[plane] * (0.65f * noise3(vec(x / tor->sway_length, (float)plane * 7.31f, z / tor->sway_length), tor->seed + 4u)
-		+ 0.35f * noise3(vec(x / (tor->sway_length * 0.3f), (float)plane * 3.17f + 50.0f, z / (tor->sway_length * 0.3f)), tor->seed + 6u));
-	if (tor->steps[plane] != 0.0f)
-	{
-		const float *line = tor->step_lines[plane];
-		float t = clamp_float((line[0] * x + line[1] * z - line[2]) / tor->step_width, -1.0f, 1.0f);
+	return lerp(lerp(heights[0], heights[1], u), lerp(heights[row], heights[row + 1], u), v);
+}
 
-		height += tor->steps[plane] * 0.5f * t * (1.5f - 0.5f * t * t);
+// All the sheeting planes' heights over a point
+static void tor_sheet_heights(const tor_t *tor, float x, float z, float *out)
+{
+	float u;
+	float v;
+	int corner = tor_table_corner(tor, x, z, &u, &v);
+	int row = tor->table_counts[0];
+	size_t size = (size_t)(tor->table_counts[0] * tor->table_counts[1]);
+
+	for (int k = 0; k < tor->sheet_planes; k++)
+	{
+		const float *heights = tor->table + (size_t)k * size + corner;
+
+		out[k] = lerp(lerp(heights[0], heights[1], u), lerp(heights[row], heights[row + 1], u), v);
 	}
-	return height;
 }
 
 // Which of a list's gaps a value is in (the nearest, past its ends)
@@ -3151,28 +3175,6 @@ static int tor_find(const float *planes, int count, float across)
 		int middle = (low + high + 1) / 2;
 
 		if (planes[middle] <= across)
-		{
-			low = middle;
-		}
-		else
-		{
-			high = middle - 1;
-		}
-	}
-	return low;
-}
-
-// Which sheet a point is in (the nearest, past the lowest or the highest)
-static int tor_find_sheet(const tor_t *tor, vec_t p)
-{
-	int low = 0;
-	int high = tor->sheet_planes - 2;
-
-	while (low < high)
-	{
-		int middle = (low + high + 1) / 2;
-
-		if (tor_sheet_height(tor, middle, p.x, p.z) <= p.y)
 		{
 			low = middle;
 		}
@@ -3221,6 +3223,7 @@ static float tor_distance(const tor_t *tor, vec_t p, float give_up)
 	float best;
 	float box = 0.0f;
 	float coordinates[3] = { p.x, p.y, p.z };
+	float heights[TOR_MAX_SHEETS + 1];
 	int sheet;
 
 	// (off its bounds: that far at least)
@@ -3239,38 +3242,43 @@ static float tor_distance(const tor_t *tor, vec_t p, float give_up)
 		return box;
 	}
 	tor_upright(tor, p, across);
-	sheet = tor_find_sheet(tor, p);
-	// (the cells round it, in its sheet and the ones below and above; any
-	// other one is further than apart)
-	best = tor->apart;
-	for (int dy = -1; dy <= 1; dy++)
+	tor_sheet_heights(tor, p.x, p.z, heights);
+	sheet = 0;
+	while (sheet + 2 < tor->sheet_planes && heights[sheet + 1] <= p.y)
 	{
-		int y = sheet + dy;
-		int found[2];
+		sheet++;
+	}
+	// (the cells round it in its sheet, and in the sheets below and above
+	// as long as one could be nearer (a sheet thin or none here: the next
+	// one too); any other one is further than apart)
+	best = tor->apart;
+	for (int way = 0; way < 2; way++)
+	{
+		for (int y = way == 0 ? sheet : sheet + 1; y >= 0 && y <= tor->sheet_planes - 2; y += way == 0 ? -1 : 1)
+		{
+			int found[2];
 
-		if (y < 0 || y > tor->sheet_planes - 2)
-		{
-			continue;
-		}
-		float below = tor_sheet_height(tor, y, p.x, p.z);
-		float above = tor_sheet_height(tor, y + 1, p.x, p.z);
-
-		for (int s = 0; s < 2; s++)
-		{
-			found[s] = tor_find(tor->planes[y][s], tor->counts[y][s], across[s]);
-		}
-		for (int db = -1; db <= 1; db++)
-		{
-			for (int da = -1; da <= 1; da++)
+			if ((way == 0 && p.y - heights[y + 1] > best) || (way == 1 && heights[y] - p.y > best))
 			{
-				int a = found[0] + da;
-				int b = found[1] + db;
-
-				if (a < 0 || b < 0 || a > tor->counts[y][0] - 2 || b > tor->counts[y][1] - 2 || !tor->kept[tor_cell(tor, y, a, b)])
+				break;
+			}
+			for (int s = 0; s < 2; s++)
+			{
+				found[s] = tor_find(tor->planes[y][s], tor->counts[y][s], across[s]);
+			}
+			for (int db = -1; db <= 1; db++)
+			{
+				for (int da = -1; da <= 1; da++)
 				{
-					continue;
+					int a = found[0] + da;
+					int b = found[1] + db;
+
+					if (a < 0 || b < 0 || a > tor->counts[y][0] - 2 || b > tor->counts[y][1] - 2 || !tor->kept[tor_cell(tor, y, a, b)])
+					{
+						continue;
+					}
+					best = minimum_of(best, tor_cell_distance(tor, p, across, heights[y], heights[y + 1], y, a, b));
 				}
-				best = minimum_of(best, tor_cell_distance(tor, p, across, below, above, y, a, b));
 			}
 		}
 	}
@@ -3482,7 +3490,6 @@ static bool grow_tor(const prop_recipe_t *recipe, prop_mesh_t *mesh)
 	tor->edge_noise = clamp_float(recipe->grain, 0.0f, 1.0f) * 0.05f;
 	tor->wave = clamp_float(recipe->joint_wave, 0.0f, 1.0f) * 0.3f * spacing;
 	tor->wave_length = spacing * 1.2f;
-	tor->sway_length = spacing * 2.0f;
 	// (no more joints than fit: wider apart then)
 	spacing = maximum_of(spacing, 2.0f * reach / (float)(TOR_MAX_PLANES - 4));
 	// The upright sets: about square (off by up to joint_angle), turned at
@@ -3496,9 +3503,9 @@ static bool grow_tor(const prop_recipe_t *recipe, prop_mesh_t *mesh)
 		tor->normals[1][0] = cosf(other);
 		tor->normals[1][1] = sinf(other);
 	}
-	// The sheeting: from the top down, thin up high and thick down low;
-	// each plane swaying up and down (joint_wave) by less than the sheets
-	// round it are thick (never thinner than four cells)
+	// The sheeting: from the top down, thin up high and thick down low
+	// (where its planes would be, flat; each sheet's thickness varies
+	// below)
 	{
 		float lying[TOR_MAX_SHEETS + 1];
 		int count = 0;
@@ -3523,33 +3530,96 @@ static bool grow_tor(const prop_recipe_t *recipe, prop_mesh_t *mesh)
 			tor->heights[k] = lying[count - 1 - k];
 		}
 		tor->sheet_planes = count;
-		for (int k = 1; k < count; k++)
-		{
-			float gap = tor->heights[k] - tor->heights[k - 1];
+	}
+	// The sheets' thicknesses over a grid: each its own, thicker and
+	// thinner in long waves and short ones (sheet_wave), now and then
+	// thicker past a line (a step up in every joint above it), down to
+	// nothing (lenses: from four cells down, quickly to none, no long
+	// sliver); the lowest one (under the ground) as it is
+	{
+		float lengths[2] = { spacing * 2.5f, spacing * 1.0f };
+		float steps[TOR_MAX_SHEETS];
+		float lines[TOR_MAX_SHEETS][3];
+		float least = cell * 4.0f;
+		float step_width = 0.0f;
+		size_t size;
 
-			if (k + 1 < count)
-			{
-				gap = minimum_of(gap, tor->heights[k + 1] - tor->heights[k]);
-			}
-			// (its waves and its step together less than half the
-			// thinner sheet next to it, less four cells: the planes never
-			// meet)
-			tor->sways[k] = wavy * 0.45f * maximum_of(gap - cell * 4.0f, 0.0f);
-			tor->waves[k] = tor->sways[k] * 0.5f;
-			if (k + 1 < count && random_unit(&random) < wavy * 0.8f)
+		for (int k = 0; k + 1 < tor->sheet_planes; k++)
+		{
+			float thickness = tor->heights[k + 1] - tor->heights[k];
+
+			steps[k] = 0.0f;
+			if (k > 0 && random_unit(&random) < wavy * 0.8f)
 			{
 				float angle = random_between(&random, 0.0f, 2.0f * PROP_PI);
-				float up = random_between(&random, 0.4f, 1.0f) * tor->sways[k] * (random_unit(&random) < 0.5f ? -1.0f : 1.0f);
 
-				tor->steps[k] = up;
-				tor->step_lines[k][0] = cosf(angle);
-				tor->step_lines[k][1] = sinf(angle);
-				tor->step_lines[k][2] = random_between(&random, -0.6f, 0.6f) * minimum_of(half_length, half_width);
+				steps[k] = random_between(&random, 0.4f, 1.0f) * thickness * wavy * (random_unit(&random) < 0.5f ? -1.0f : 1.0f);
+				lines[k][0] = cosf(angle);
+				lines[k][1] = sinf(angle);
+				lines[k][2] = random_between(&random, -0.6f, 0.6f) * minimum_of(half_length, half_width);
+				step_width = maximum_of(step_width, fabsf(steps[k]));
 			}
-			tor->step_width = maximum_of(tor->sways[k], tor->step_width);
 		}
 		// (steep, about 45 degrees at its steepest: not straight up)
-		tor->step_width = maximum_of(tor->step_width * 1.5f, cell * 3.0f);
+		step_width = maximum_of(step_width * 1.5f, cell * 3.0f);
+		tor->table_step = maximum_of(cell, 2.0f * reach / 400.0f);
+		tor->table_low[0] = -reach;
+		tor->table_low[1] = -reach;
+		tor->table_counts[0] = (int)ceilf(2.0f * reach / tor->table_step) + 2;
+		tor->table_counts[1] = tor->table_counts[0];
+		size = (size_t)(tor->table_counts[0] * tor->table_counts[1]);
+		tor->table = malloc(size * (size_t)tor->sheet_planes * sizeof(float));
+		if (tor->table == NULL)
+		{
+			free(tor);
+			prop_error("No memory");
+			return false;
+		}
+		for (int k = 0; k < tor->sheet_planes; k++)
+		{
+			tor->plane_low[k] = 1e9f;
+			tor->plane_high[k] = -1e9f;
+		}
+		for (int iz = 0; iz < tor->table_counts[1]; iz++)
+		{
+			for (int ix = 0; ix < tor->table_counts[0]; ix++)
+			{
+				float x = tor->table_low[0] + (float)ix * tor->table_step;
+				float z = tor->table_low[1] + (float)iz * tor->table_step;
+				size_t at = (size_t)(ix + tor->table_counts[0] * iz);
+				float height = tor->heights[0];
+
+				for (int k = 0; k < tor->sheet_planes; k++)
+				{
+					tor->table[(size_t)k * size + at] = height;
+					tor->plane_low[k] = minimum_of(tor->plane_low[k], height);
+					tor->plane_high[k] = maximum_of(tor->plane_high[k], height);
+					if (k + 1 < tor->sheet_planes)
+					{
+						float thickness = tor->heights[k + 1] - tor->heights[k];
+
+						if (k > 0)
+						{
+							float shape = 0.8f * noise3(vec(x / lengths[0], (float)k * 7.31f, z / lengths[0]), tor->seed + 4u)
+								+ 0.2f * noise3(vec(x / lengths[1], (float)k * 3.17f + 50.0f, z / lengths[1]), tor->seed + 6u);
+
+							thickness *= 1.0f + wavy * 1.1f * shape;
+							if (steps[k] != 0.0f)
+							{
+								float t = clamp_float((lines[k][0] * x + lines[k][1] * z - lines[k][2]) / step_width, -1.0f, 1.0f);
+
+								thickness += steps[k] * 0.5f * (1.0f + t * (1.5f - 0.5f * t * t));
+							}
+							if (thickness < least)
+							{
+								thickness = least * clamp_float((thickness - least * 0.5f) / (least * 0.5f), 0.0f, 1.0f);
+							}
+						}
+						height += thickness;
+					}
+				}
+			}
+		}
 	}
 	sheets = tor->sheet_planes - 1;
 	// Each sheet's upright joints, from the bottom up
@@ -3569,6 +3639,7 @@ static bool grow_tor(const prop_recipe_t *recipe, prop_mesh_t *mesh)
 	{
 		free(tor->kept);
 		free(tor->offsets);
+		free(tor->table);
 		free(tor);
 		prop_error("No memory");
 		return false;
@@ -3597,8 +3668,6 @@ static bool grow_tor(const prop_recipe_t *recipe, prop_mesh_t *mesh)
 	// stands), on cells below (most of it)
 	for (int y = 0; y < sheets; y++)
 	{
-		float middle_y = (tor->heights[y] + tor->heights[y + 1]) * 0.5f;
-
 		for (int b = 0; b + 1 < tor->counts[y][1]; b++)
 		{
 			for (int a = 0; a + 1 < tor->counts[y][0]; a++)
@@ -3610,7 +3679,10 @@ static bool grow_tor(const prop_recipe_t *recipe, prop_mesh_t *mesh)
 				float stands;
 				bool in;
 
+				float middle_y;
+
 				tor_place(tor, (along_a[a] + along_a[a + 1]) * 0.5f, (along_b[b] + along_b[b + 1]) * 0.5f, &x, &z);
+				middle_y = (tor_sheet_height(tor, y, x, z) + tor_sheet_height(tor, y + 1, x, z)) * 0.5f;
 				stands = tor_stands(cores, stacks, x, z, shrink, irregular, spacing, tor->seed);
 				in = middle_y < stands || (middle_y < 0.0f && stands > 0.0f);
 				if (in && y > 0)
@@ -3711,7 +3783,6 @@ static bool grow_tor(const prop_recipe_t *recipe, prop_mesh_t *mesh)
 					smallest = minimum_of(smallest, tor->planes[y][s][k + 1] - tor->planes[y][s][k]);
 				}
 			}
-			smallest = minimum_of(smallest, tor->heights[y + 1] - tor->heights[y] - tor->sways[y] - tor->sways[y + 1]);
 		}
 		tor->apart = maximum_of(smallest - tor->wave * 2.0f - tor->rounding - min_step, cell);
 	}
@@ -3739,8 +3810,8 @@ static bool grow_tor(const prop_recipe_t *recipe, prop_mesh_t *mesh)
 					tor->low[2] = minimum_of(tor->low[2], z);
 					tor->high[2] = maximum_of(tor->high[2], z);
 				}
-				tor->low[1] = minimum_of(tor->low[1], tor->heights[y] - tor->sways[y]);
-				tor->high[1] = maximum_of(tor->high[1], tor->heights[y + 1] + tor->sways[y + 1]);
+				tor->low[1] = minimum_of(tor->low[1], tor->plane_low[y]);
+				tor->high[1] = maximum_of(tor->high[1], tor->plane_high[y + 1]);
 			}
 		}
 	}
@@ -3756,8 +3827,8 @@ static bool grow_tor(const prop_recipe_t *recipe, prop_mesh_t *mesh)
 		tor_place(tor, tor->planes[0][0][a], tor->planes[0][1][b], &x, &z);
 		tor->low[0] = tor->high[0] = x;
 		tor->low[2] = tor->high[2] = z;
-		tor->low[1] = tor->heights[0];
-		tor->high[1] = tor->heights[1];
+		tor->low[1] = tor->plane_low[0];
+		tor->high[1] = tor->plane_high[1];
 	}
 	for (int k = 0; k < 3; k++)
 	{
@@ -3775,6 +3846,7 @@ static bool grow_tor(const prop_recipe_t *recipe, prop_mesh_t *mesh)
 		{
 			free(tor->kept);
 			free(tor->offsets);
+			free(tor->table);
 			free(tor);
 			prop_error("No memory");
 			return false;
@@ -3845,6 +3917,7 @@ static bool grow_tor(const prop_recipe_t *recipe, prop_mesh_t *mesh)
 	free(scene.stones);
 	free(tor->kept);
 	free(tor->offsets);
+	free(tor->table);
 	free(tor);
 	return ok;
 }
