@@ -770,6 +770,12 @@ static void panel(editor_t *editor)
 			slider(context, "Height (m)", &recipe->height, 0.3f, 20.0f, 0.05f);
 			slider(context, "Width (m)", &recipe->width, 0.5f, 20.0f, 0.05f);
 			whole(context, "Stacks", &recipe->stacks, 1, 4);
+			whole(context, "Grown by geology (0: by shape)", &recipe->geology, 0, 1);
+			if (recipe->geology != 0)
+			{
+				slider(context, "Rock once over it (m)", &recipe->overburden, 0.0f, 20.0f, 0.1f);
+				slider(context, "Old hill domed", &recipe->dome, 0.0f, 1.0f, 0.01f);
+			}
 			slider(context, "Sheets at its top (m)", &recipe->slab_thin, 0.1f, 3.0f, 0.01f);
 			slider(context, "Sheets at its foot (m)", &recipe->slab_thick, 0.1f, 4.0f, 0.01f);
 			slider(context, "Joints apart (m)", &recipe->joint_spacing, 0.3f, 8.0f, 0.05f);

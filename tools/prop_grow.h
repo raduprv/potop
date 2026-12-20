@@ -180,6 +180,9 @@ typedef struct
 	float erosion;                         // the blocks worn back from their bare faces (0..1; more up high)
 	float open_joints;                     // how many joints between blocks are open (0..1)
 	float sheet_wave;                      // the sheets' joints wavy, now and then stepped up or down (0..1)
+	int geology;                           // 0: its shape from length, width, shrink; 1: grown as a tor grows (rotted under a hill, washed out)
+	float overburden;                      // by geology: how much rock was once over its top (meters)
+	float dome;                            // by geology: the hill domed over it (0: flat .. 1)
 
 	int variants;                          // made with the next seeds too, as name_1.pobj .. name_N.pobj (potop_prop --all)
 } prop_recipe_t;

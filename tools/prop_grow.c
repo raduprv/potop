@@ -3103,7 +3103,8 @@ struct tor
 	int cell_count;
 	unsigned char *kept;
 	float (*offsets)[6];                 // each face in from its joint (meters): -a, +a, -b, +b, below, above
-	float rounding;                      // every edge worn round by so much (meters)
+	float rounding;                      // every edge worn round by so much (meters; at most, if roundings)
+	float *roundings;                    // each cell's own (NULL: all rounding)
 	float apart;                         // no kept cell nearer than this, past the cells round a point (meters)
 	float edge_noise;                    // its edges' fine wandering (meters)
 	float low[3];
@@ -3195,11 +3196,12 @@ static int tor_cell(const tor_t *tor, int sheet, int a, int b)
 // offset, its edges round
 static float tor_cell_distance(const tor_t *tor, vec_t p, const float across[2], float below, float above, int sheet, int a, int b)
 {
-	const float *offsets = tor->offsets[tor_cell(tor, sheet, a, b)];
+	int cell = tor_cell(tor, sheet, a, b);
+	const float *offsets = tor->offsets[cell];
 	int index[2] = { a, b };
 	float q[3];
 	float outside = 0.0f;
-	float r = tor->rounding;
+	float r = tor->roundings != NULL ? tor->roundings[cell] : tor->rounding;
 
 	for (int s = 0; s < 2; s++)
 	{
@@ -3447,6 +3449,59 @@ static float tor_stands(const tor_core_t *cores, int stacks, float x, float z, f
 	return best;
 }
 
+// The hill the tor was once deep under (by geology): domed over it,
+// tilted a little, lumpy; the sheeting runs along under it, and water
+// came in from it
+typedef struct
+{
+	float top;                           // over the tor's middle
+	float overburden;                    // how far over the tor's top
+	float dome;                          // 0: flat .. 1: falling off by all of the overburden out past its edge
+	float half_x;
+	float half_z;
+	float tilt[2];
+	float lump_length;
+	uint32_t seed;
+} tor_hill_t;
+
+static float tor_hill(const tor_hill_t *hill, float x, float z)
+{
+	float r2 = ((x * x) / (hill->half_x * hill->half_x) + (z * z) / (hill->half_z * hill->half_z)) / 2.25f;
+
+	return hill->top - hill->overburden * hill->dome * r2 + hill->tilt[0] * x + hill->tilt[1] * z
+		+ hill->overburden * 0.12f * noise3(vec(x / hill->lump_length, 0.71f, z / hill->lump_length), hill->seed);
+}
+
+// How rotten a block is (1 or more: gone to sand, washed away), by the
+// time the rock round it was: water came in from the hill along the
+// joints, less of it the deeper; it rots a block the more of the block's
+// sides it gets at (a small block, a thin one: more of them for its size),
+// the closer the joints are where it is (far apart in the stacks' shapes,
+// close outside them; shrink: from where, between halfway out and the
+// edge, closer), the softer the
+// rock is (a little each block its own). So much water that a block like
+// those in the stacks' middles rots down to the tor's top, and one where
+// the joints are close twice over down at the ground
+static float tor_rotted(const tor_hill_t *hill, const tor_core_t *cores, int stacks, float x, float z, float middle_y, float thickness,
+	float width_a, float width_b, float spacing, float sheet, float height, float shrink, float irregular, float chance)
+{
+	const float close = 5.0f;
+	float depth_length = height / logf(close * 0.5f);
+	float out = 1e9f;
+	float joints;
+	float sides;
+	float soft = lerp(1.0f - 0.25f * irregular, 1.0f + 0.25f * irregular, chance);
+
+	for (int k = 0; k < stacks; k++)
+	{
+		out = minimum_of(out, tor_core_reach(&cores[k], x, z) / 1.15f);
+	}
+	joints = 1.0f + (close - 1.0f) * smooth_step(0.5f + 0.5f * shrink, 1.0f, out);
+	joints *= 1.0f + irregular * 0.5f * fractal3(vec(x / (spacing * 2.0f), 1.93f, z / (spacing * 2.0f)), 2, hill->seed + 7u);
+	sides = (spacing / maximum_of(width_a, 0.01f) + spacing / maximum_of(width_b, 0.01f) + sheet / maximum_of(thickness, 0.01f)) / 3.0f;
+	return expf((hill->overburden - (tor_hill(hill, x, z) - middle_y)) / depth_length) * joints * sides * soft;
+}
+
 static bool grow_tor(const prop_recipe_t *recipe, prop_mesh_t *mesh)
 {
 	random_t random;
@@ -3474,6 +3529,8 @@ static bool grow_tor(const prop_recipe_t *recipe, prop_mesh_t *mesh)
 	float open = clamp_float(recipe->open_joints, 0.0f, 1.0f);
 	float erosion = clamp_float(recipe->erosion, 0.0f, 1.0f);
 	float wavy = clamp_float(recipe->sheet_wave, 0.0f, 1.0f);
+	bool geology = recipe->geology != 0;
+	tor_hill_t hill;
 	tor_core_t cores[TOR_MAX_STACKS];
 	int sheets;
 	prop_recipe_t cap = *recipe;
@@ -3503,18 +3560,38 @@ static bool grow_tor(const prop_recipe_t *recipe, prop_mesh_t *mesh)
 		tor->normals[1][0] = cosf(other);
 		tor->normals[1][1] = sinf(other);
 	}
+	// (by geology: the hill it was under)
+	hill.overburden = maximum_of(recipe->overburden, 0.0f);
+	hill.top = height + hill.overburden;
+	hill.dome = clamp_float(recipe->dome, 0.0f, 1.0f);
+	hill.half_x = half_length;
+	hill.half_z = half_width;
+	hill.tilt[0] = random_between(&random, -0.03f, 0.03f);
+	hill.tilt[1] = random_between(&random, -0.03f, 0.03f);
+	hill.lump_length = spacing * 3.0f;
+	hill.seed = tor->seed + 31u;
 	// The sheeting: from the top down, thin up high and thick down low
 	// (where its planes would be, flat; each sheet's thickness varies
-	// below)
+	// below). By geology: from under the hill's top down (the sheets in
+	// all of the rock that was over it too; the first ones a little over
+	// where its top is, past the dome's edge), each plane along under the
+	// hill below
 	{
 		float lying[TOR_MAX_SHEETS + 1];
 		int count = 0;
 		float at = height;
 
+		if (geology)
+		{
+			at = hill.top - maximum_of(hill.overburden * (1.0f - hill.dome) - thick * 2.0f, 0.0f);
+		}
+
 		lying[count++] = at;
 		while (at > bottom && count < TOR_MAX_SHEETS)
 		{
-			float down = clamp_float((height - at) / height, 0.0f, 1.0f);
+			// (by geology: thin down to as deep as the tor's top under
+			// the hill, thicker down from there)
+			float down = geology ? clamp_float((hill.top - hill.overburden - at) / height, 0.0f, 1.0f) : clamp_float((height - at) / height, 0.0f, 1.0f);
 			float thickness = maximum_of(lerp(thin, thick, down) * random_between(&random, 0.75f, 1.3f), cell * 4.0f);
 
 			at -= thickness;
@@ -3598,12 +3675,18 @@ static bool grow_tor(const prop_recipe_t *recipe, prop_mesh_t *mesh)
 					{
 						float thickness = tor->heights[k + 1] - tor->heights[k];
 
+						// (by geology: to where the plane would be along under
+						// the hill, less its thickness here: never drifting)
+						if (geology && k > 0)
+						{
+							thickness = tor->heights[k + 1] + tor_hill(&hill, x, z) - hill.top - height;
+						}
 						if (k > 0)
 						{
 							float shape = 0.8f * noise3(vec(x / lengths[0], (float)k * 7.31f, z / lengths[0]), tor->seed + 4u)
 								+ 0.2f * noise3(vec(x / lengths[1], (float)k * 3.17f + 50.0f, z / lengths[1]), tor->seed + 6u);
 
-							thickness *= 1.0f + wavy * 1.1f * shape;
+							thickness *= 1.0f + wavy * (geology ? 0.6f : 1.1f) * shape;
 							if (steps[k] != 0.0f)
 							{
 								float t = clamp_float((lines[k][0] * x + lines[k][1] * z - lines[k][2]) / step_width, -1.0f, 1.0f);
@@ -3635,8 +3718,14 @@ static bool grow_tor(const prop_recipe_t *recipe, prop_mesh_t *mesh)
 	}
 	tor->kept = calloc((size_t)tor->cell_count, 1);
 	tor->offsets = calloc((size_t)tor->cell_count, sizeof(tor->offsets[0]));
-	if (tor->kept == NULL || tor->offsets == NULL)
+	if (geology)
 	{
+		tor->roundings = calloc((size_t)tor->cell_count, sizeof(float));
+		tor->rounding = clamp_float(recipe->bevel, 0.0f, 0.5f) * 1.5f;
+	}
+	if (tor->kept == NULL || tor->offsets == NULL || (geology && tor->roundings == NULL))
+	{
+		free(tor->roundings);
 		free(tor->kept);
 		free(tor->offsets);
 		free(tor->table);
@@ -3676,15 +3765,26 @@ static bool grow_tor(const prop_recipe_t *recipe, prop_mesh_t *mesh)
 				const float *along_b = tor->planes[y][1];
 				float x;
 				float z;
-				float stands;
+				float lower;
+				float upper;
+				float middle_y;
 				bool in;
 
-				float middle_y;
-
 				tor_place(tor, (along_a[a] + along_a[a + 1]) * 0.5f, (along_b[b] + along_b[b + 1]) * 0.5f, &x, &z);
-				middle_y = (tor_sheet_height(tor, y, x, z) + tor_sheet_height(tor, y + 1, x, z)) * 0.5f;
-				stands = tor_stands(cores, stacks, x, z, shrink, irregular, spacing, tor->seed);
-				in = middle_y < stands || (middle_y < 0.0f && stands > 0.0f);
+				lower = tor_sheet_height(tor, y, x, z);
+				upper = tor_sheet_height(tor, y + 1, x, z);
+				middle_y = (lower + upper) * 0.5f;
+				if (geology)
+				{
+					in = tor_rotted(&hill, cores, stacks, x, z, middle_y, upper - lower, along_a[a + 1] - along_a[a], along_b[b + 1] - along_b[b],
+						spacing, (thin + thick) * 0.5f, height, shrink, irregular, tor_chance(y, a, b, tor->seed + 29u)) < 1.0f;
+				}
+				else
+				{
+					float stands = tor_stands(cores, stacks, x, z, shrink, irregular, spacing, tor->seed);
+
+					in = middle_y < stands || (middle_y < 0.0f && stands > 0.0f);
+				}
 				if (in && y > 0)
 				{
 					in = tor_covered(tor, y - 1, along_a[a], along_a[a + 1], along_b[b], along_b[b + 1]) >= 0.6f;
@@ -3713,6 +3813,18 @@ static bool grow_tor(const prop_recipe_t *recipe, prop_mesh_t *mesh)
 				if (!tor->kept[here])
 				{
 					continue;
+				}
+				// (by geology: the longer in the air, the rounder: the
+				// highest out first as the sand was washed off it)
+				if (tor->roundings != NULL)
+				{
+					float x;
+					float z;
+					float aired;
+
+					tor_place(tor, (tor->planes[y][0][a] + tor->planes[y][0][a + 1]) * 0.5f, (tor->planes[y][1][b] + tor->planes[y][1][b + 1]) * 0.5f, &x, &z);
+					aired = clamp_float(tor_sheet_height(tor, y + 1, x, z) / height, 0.0f, 1.0f);
+					tor->roundings[here] = clamp_float(recipe->bevel, 0.0f, 0.5f) * (0.5f + aired);
 				}
 				for (int f = 0; f < 4; f++)
 				{
@@ -3846,6 +3958,7 @@ static bool grow_tor(const prop_recipe_t *recipe, prop_mesh_t *mesh)
 		{
 			free(tor->kept);
 			free(tor->offsets);
+			free(tor->roundings);
 			free(tor->table);
 			free(tor);
 			prop_error("No memory");
@@ -3917,6 +4030,7 @@ static bool grow_tor(const prop_recipe_t *recipe, prop_mesh_t *mesh)
 	free(scene.stones);
 	free(tor->kept);
 	free(tor->offsets);
+	free(tor->roundings);
 	free(tor->table);
 	free(tor);
 	return ok;
@@ -5629,6 +5743,9 @@ static const field_t fields[] =
 	{ "erosion", FIELD_FLOAT, offsetof(prop_recipe_t, erosion) },
 	{ "open_joints", FIELD_FLOAT, offsetof(prop_recipe_t, open_joints) },
 	{ "sheet_wave", FIELD_FLOAT, offsetof(prop_recipe_t, sheet_wave) },
+	{ "geology", FIELD_INT, offsetof(prop_recipe_t, geology) },
+	{ "overburden", FIELD_FLOAT, offsetof(prop_recipe_t, overburden) },
+	{ "dome", FIELD_FLOAT, offsetof(prop_recipe_t, dome) },
 	{ "crack_depth", FIELD_FLOAT, offsetof(prop_recipe_t, crack_depth) },
 	{ "taper", FIELD_FLOAT, offsetof(prop_recipe_t, taper) },
 	{ "ragged_top", FIELD_FLOAT, offsetof(prop_recipe_t, ragged_top) },
@@ -5685,6 +5802,9 @@ static const preset_t presets[] =
 	{ "tor_stacks", "triangles=80000 detail_mm=10 kind=tor style=granite color_texture=textures/granite_face.png "
 		"normal_texture=textures/granite_face_normal.png arm_texture=textures/granite_face_arm.png length=14 height=5 width=8 stacks=3 slab_thin=0.35 slab_thick=1.0 shrink=0.5 "
 		"irregular=0.6 bevel=0.03 cap_stones=3 joint_spacing=2.2 joint_angle=10 joint_wave=0.7 joint_continuity=0.6 erosion=0.5 open_joints=0.3 sheet_wave=0.6 crease_degrees=40 dual_contouring=1 smoothing=0 grain=0.4 sink=0.3 resolution=200 moss=0.5 lichen=0.5 texture_meters=8" },
+	{ "tor_geology", "triangles=60000 detail_mm=10 kind=tor style=granite color_texture=textures/granite_face.png normal_texture=textures/granite_face_normal.png "
+		"arm_texture=textures/granite_face_arm.png length=9 height=4.5 width=7 stacks=1 slab_thin=0.35 slab_thick=0.8 shrink=0.5 irregular=0.6 "
+		"bevel=0.1 cap_stones=2 geology=1 overburden=4 dome=0.2 joint_spacing=2.0 joint_angle=10 joint_wave=0.7 joint_continuity=0.6 erosion=0.5 open_joints=0.3 sheet_wave=0.6 crease_degrees=40 dual_contouring=1 smoothing=0 grain=0.4 sink=0.3 resolution=160 moss=0.5 lichen=0.5 texture_meters=8" },
 	{ "dry_wall", "triangles=6000 kind=wall style=granite wall_length=4 wall_height=1.1 wall_thickness=0.6 stone_size=0.4 batter=0.25 ruin=0.15 "
 		"boxiness=0.8 lumps=0.12 grain=0.5 facets=2 facet_depth=0.15 sink=0.05 resolution=9 moss=0.7 lichen=0.6" },
 	{ "ruined_wall", "triangles=7000 kind=wall style=limestone wall_length=4 wall_height=1.6 wall_thickness=0.7 stone_size=0.42 batter=0.15 ruin=0.65 "
@@ -5783,6 +5903,8 @@ static void base_defaults(prop_recipe_t *recipe)
 	recipe->erosion = 0.5f;
 	recipe->open_joints = 0.3f;
 	recipe->sheet_wave = 0.6f;
+	recipe->overburden = 4.0f;
+	recipe->dome = 0.2f;
 	recipe->crack_depth = 0.25f;
 	recipe->laminae = 0.5f;
 	recipe->break_flatness = 0.8f;
