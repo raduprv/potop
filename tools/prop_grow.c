@@ -1113,6 +1113,98 @@ static void surface_normals(prop_mesh_t *mesh)
 	free(sums);
 }
 
+// Sharp edges kept sharp in the light: where a vertex's faces turn more
+// than crease_degrees from one another, it is split, one for each group
+// of faces facing alike (each then gets its own normal); the triangles
+// stay as they were
+static bool split_creases(prop_mesh_t *mesh, float crease_degrees)
+{
+	size_t triangle_count = mesh->index_count / 3;
+	size_t vertex_count = mesh->vertex_count;
+	float limit = cosf(crease_degrees * PROP_PI / 180.0f);
+	vec_t *faces = malloc(sizeof(vec_t) * (triangle_count + 1));
+	uint32_t *starts = calloc(vertex_count + 1, sizeof(uint32_t));
+	uint32_t *corners = malloc(sizeof(uint32_t) * (mesh->index_count + 1));
+	uint32_t *filled = calloc(vertex_count + 1, sizeof(uint32_t));
+	int32_t *group = malloc(sizeof(int32_t) * (mesh->index_count + 1));
+	// (each group's first corner: the face it is measured against)
+	uint32_t *leaders = malloc(sizeof(uint32_t) * (mesh->index_count + 1));
+	bool ok = faces != NULL && starts != NULL && corners != NULL && filled != NULL && group != NULL && leaders != NULL;
+
+	// Each face's normal; each vertex's corners (index positions)
+	for (size_t t = 0; ok && t < triangle_count; t++)
+	{
+		vec_t pa = vertex_position(mesh, mesh->indices[t * 3]);
+
+		faces[t] = normalized(cross(sub(vertex_position(mesh, mesh->indices[t * 3 + 1]), pa), sub(vertex_position(mesh, mesh->indices[t * 3 + 2]), pa)));
+	}
+	for (size_t i = 0; ok && i < mesh->index_count; i++)
+	{
+		starts[mesh->indices[i] + 1]++;
+	}
+	for (size_t v = 0; ok && v < vertex_count; v++)
+	{
+		starts[v + 1] += starts[v];
+	}
+	for (size_t i = 0; ok && i < mesh->index_count; i++)
+	{
+		uint32_t v = mesh->indices[i];
+
+		corners[starts[v] + filled[v]++] = (uint32_t)i;
+	}
+	// Each vertex's corners in groups: a corner joins the first group whose
+	// first face faces within the limit of its own, else starts one; every
+	// group but the first a new vertex
+	for (size_t v = 0; ok && v < vertex_count; v++)
+	{
+		uint32_t first = starts[v];
+		uint32_t end = starts[v + 1];
+		int groups = 0;
+
+		for (uint32_t a = first; a < end; a++)
+		{
+			vec_t normal = faces[corners[a] / 3];
+
+			group[a] = -1;
+			for (int k = 0; k < groups; k++)
+			{
+				if (dot(faces[corners[leaders[first + (uint32_t)k]] / 3], normal) >= limit)
+				{
+					group[a] = k;
+					break;
+				}
+			}
+			if (group[a] < 0)
+			{
+				leaders[first + (uint32_t)groups] = a;
+				group[a] = groups++;
+			}
+		}
+		for (int k = 1; ok && k < groups; k++)
+		{
+			object_file_vertex_t original = mesh->vertices[v];
+			uint32_t made = (uint32_t)mesh->vertex_count;
+
+			ok = mesh_vertex(mesh, vec(original.position[0], original.position[1], original.position[2]),
+				vec(original.normal[0], original.normal[1], original.normal[2]), original.uv[0], original.uv[1], original.tangent);
+			for (uint32_t a = first; ok && a < end; a++)
+			{
+				if (group[a] == k)
+				{
+					mesh->indices[corners[a]] = made;
+				}
+			}
+		}
+	}
+	free(faces);
+	free(starts);
+	free(corners);
+	free(filled);
+	free(group);
+	free(leaders);
+	return ok;
+}
+
 // The distance with the ground (y = ground) as a solid too
 static float with_ground(const grid_t *grid, vec_t p, float ground)
 {
@@ -2193,16 +2285,24 @@ static bool carve(const scene_t *scene, const prop_recipe_t *recipe, float stone
 		}
 		simplify(&made, targets[level], 0.0f);
 		step_time(level == 0 ? "simplify" : "level: simplify", &since);
-		surface_normals(&made);
-		// (each level at least as far off as the one before)
-		previous_error = maximum_of(surface_error(&grid, &made), previous_error);
-		step_time(level == 0 ? "normals, its error" : "level: normals, its error", &since);
+		// (its own, the levels' start, before it is split at its creases:
+		// split, its vertices would be borders the simplifying keeps)
 		if (level == 0 && !mesh_copy(&made, &chain))
 		{
 			prop_mesh_free(&made);
 			ok = false;
 			break;
 		}
+		if (recipe->crease_degrees > 0.0f && !split_creases(&made, recipe->crease_degrees))
+		{
+			prop_mesh_free(&made);
+			ok = false;
+			break;
+		}
+		surface_normals(&made);
+		// (each level at least as far off as the one before)
+		previous_error = maximum_of(surface_error(&grid, &made), previous_error);
+		step_time(level == 0 ? "normals, its error" : "level: normals, its error", &since);
 		if (level > 0)
 		{
 			mesh->lod_errors[level - 1] = previous_error;
@@ -5131,6 +5231,7 @@ static const field_t fields[] =
 	{ "triangles", FIELD_INT, offsetof(prop_recipe_t, triangles) },
 	{ "detail_mm", FIELD_FLOAT, offsetof(prop_recipe_t, detail_mm) },
 	{ "smoothing", FIELD_INT, offsetof(prop_recipe_t, smoothing) },
+	{ "crease_degrees", FIELD_FLOAT, offsetof(prop_recipe_t, crease_degrees) },
 	{ "length", FIELD_FLOAT, offsetof(prop_recipe_t, length) },
 	{ "height", FIELD_FLOAT, offsetof(prop_recipe_t, height) },
 	{ "width", FIELD_FLOAT, offsetof(prop_recipe_t, width) },
@@ -5250,10 +5351,10 @@ static const preset_t presets[] =
 		"slumps=8 blocks=3 ragged_top=0.5 layer_tilt=5 sink=0.25 resolution=170 moss=0.7 lichen=0.3 texture_meters=3" },
 	{ "tor", "triangles=60000 detail_mm=10 kind=tor style=granite color_texture=textures/granite_face.png normal_texture=textures/granite_face_normal.png "
 		"arm_texture=textures/granite_face_arm.png length=9 height=4.5 width=7 stacks=1 slab_thin=0.3 slab_thick=1.0 shrink=0.8 irregular=0.6 "
-		"bevel=0.07 cap_stones=2 profile=0.6 chips=1 chip_size=0.4 cracks=0.6 crack_width=0.1 crack_depth=0.25 grain=0.4 sink=0.3 resolution=160 moss=0.5 lichen=0.5 texture_meters=8" },
+		"bevel=0.07 cap_stones=2 profile=0.6 chips=1 chip_size=0.4 cracks=0.6 crack_width=0.1 crack_depth=0.25 crease_degrees=40 grain=0.4 sink=0.3 resolution=160 moss=0.5 lichen=0.5 texture_meters=8" },
 	{ "tor_stacks", "triangles=80000 detail_mm=10 kind=tor style=granite color_texture=textures/granite_face.png "
 		"normal_texture=textures/granite_face_normal.png arm_texture=textures/granite_face_arm.png length=14 height=5 width=8 stacks=3 slab_thin=0.3 slab_thick=1.0 shrink=0.82 "
-		"irregular=0.6 bevel=0.07 cap_stones=3 profile=0.6 chips=1 chip_size=0.4 cracks=0.6 crack_width=0.1 crack_depth=0.25 grain=0.4 sink=0.3 resolution=200 moss=0.5 lichen=0.5 texture_meters=8" },
+		"irregular=0.6 bevel=0.07 cap_stones=3 profile=0.6 chips=1 chip_size=0.4 cracks=0.6 crack_width=0.1 crack_depth=0.25 crease_degrees=40 grain=0.4 sink=0.3 resolution=200 moss=0.5 lichen=0.5 texture_meters=8" },
 	{ "dry_wall", "triangles=6000 kind=wall style=granite wall_length=4 wall_height=1.1 wall_thickness=0.6 stone_size=0.4 batter=0.25 ruin=0.15 "
 		"boxiness=0.8 lumps=0.12 grain=0.5 facets=2 facet_depth=0.15 sink=0.05 resolution=9 moss=0.7 lichen=0.6" },
 	{ "ruined_wall", "triangles=7000 kind=wall style=limestone wall_length=4 wall_height=1.6 wall_thickness=0.7 stone_size=0.42 batter=0.15 ruin=0.65 "
