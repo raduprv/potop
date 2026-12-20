@@ -4843,6 +4843,7 @@ static bool grow_slab_boulder(const prop_recipe_t *recipe, tor_t *tor, prop_mesh
 	float foot = -0.3f - maximum_of(recipe->sink, 0.0f);
 	int sides;
 	float start;
+	float lean;
 	bool ok;
 	double since;
 
@@ -4869,12 +4870,15 @@ static bool grow_slab_boulder(const prop_recipe_t *recipe, tor_t *tor, prop_mesh
 	// (its outline: sides round it, each at its own angle, its distance
 	// by the ellipse of its length and width, a little in; each leaning a
 	// little off upright)
+	// (how far its sides lean off upright: less the taller it is for its
+	// size, a pillar's sides near upright)
+	lean = 0.45f * minimum_of(1.0f, 2.0f * minimum_of(half_length, half_width) / thick);
 	sides = 5 + (int)(random_unit(&random) * 3.99f);
 	start = random_between(&random, 0.0f, 2.0f * PROP_PI);
 	for (int k = 0; k < sides; k++)
 	{
 		float angle = start + ((float)k + random_between(&random, -0.3f, 0.3f)) * 2.0f * PROP_PI / (float)sides;
-		vec_t normal = normalized(vec(cosf(angle), random_between(&random, -0.45f, 0.45f), sinf(angle)));
+		vec_t normal = normalized(vec(cosf(angle), random_between(&random, -lean, lean), sinf(angle)));
 		float reach = hypotf(half_length * cosf(angle), half_width * sinf(angle)) * random_between(&random, 0.72f, 1.0f);
 		float *facet = tor->facets[tor->facet_count++];
 
@@ -4916,14 +4920,17 @@ static bool grow_slab_boulder(const prop_recipe_t *recipe, tor_t *tor, prop_mesh
 		tor->spalls[k][3] = radius;
 	}
 	{
-		float reach = maximum_of(half_length, half_width) + 0.1f;
+		// (its bounds: room for its sides' lean, up and down from its
+		// middle height, and its top's tilt over its reach; nothing of it
+		// cut off by them, or its mesh is open there)
+		float reach = maximum_of(half_length, half_width) + lean * thick * 0.6f + 0.15f;
 
 		tor->low[0] = -reach;
 		tor->high[0] = reach;
 		tor->low[2] = -reach;
 		tor->high[2] = reach;
 		tor->low[1] = foot;
-		tor->high[1] = foot + thick * 1.3f + 0.1f;
+		tor->high[1] = foot + thick + 0.45f * reach + 0.15f;
 	}
 	// (its edges' rounding: a share of its thickness; its faces' waves)
 	tor->blend = thick * random_between(&random, 0.08f, 0.14f);
@@ -4932,7 +4939,7 @@ static bool grow_slab_boulder(const prop_recipe_t *recipe, tor_t *tor, prop_mesh
 	tor->lumps_large = minimum_of(thick * 0.05f, 0.05f);
 	tor->lumps_middle = minimum_of(thick * 0.02f, 0.012f);
 	since = seconds_now();
-	if (!tor_weather(tor, recipe->resolution < 40 ? 40 : (recipe->resolution > 400 ? 400 : recipe->resolution) / 2, false, true, 50))
+	if (!tor_weather(tor, recipe->resolution < 40 ? 40 : (recipe->resolution > 400 ? 400 : recipe->resolution), false, true, 100))
 	{
 		free(tor);
 		prop_error("No memory");
