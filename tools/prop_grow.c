@@ -3124,6 +3124,14 @@ struct tor
 	float blob_power;                    // 2: an ellipsoid .. 3: fuller, flatter
 	int dent_count;
 	float dents[8][4];                   // each a plane it's pressed flat by: its normal (x, y, z, out), how far out
+	// One crack right across it (cracks over 0): a slot between two
+	// parallel planes, from its surface in so far, its bottom round
+	bool split;
+	float split_normal[3];
+	float split_offset;                  // the slot's middle plane: how far along the normal
+	float split_half;                    // half its width (meters)
+	float split_depth;                   // how far in from the surface (meters)
+	float split_lip;                     // its lips round by about this (meters)
 	float blend;                         // the dents' edges smoothed over this far (meters)
 	float lumps_large;                   // its lumps' (meters): large, middle, small
 	float lumps_middle;
@@ -3323,6 +3331,26 @@ static float tor_mass_distance(const tor_t *tor, vec_t p)
 		float h = clamp_float(0.5f + 0.5f * (best - plane) / tor->blend, 0.0f, 1.0f);
 
 		best = lerp(plane, best, h) + tor->blend * h * (1.0f - h);
+	}
+	// (the crack: taken out where it is in from the surface (the lump's
+	// own: its lumps don't move it) less than its depth; a slot with a round
+	// bottom, the same all round)
+	if (tor->split)
+	{
+		float across = fabsf(p.x * tor->split_normal[0] + p.y * tor->split_normal[1] + p.z * tor->split_normal[2] - tor->split_offset);
+		float in = -best;
+		float r = tor->split_half;
+		float qa = across - tor->split_half + r;
+		float qb = in - tor->split_depth + r;
+		float slot = hypotf(maximum_of(qa, 0.0f), maximum_of(qb, 0.0f)) + minimum_of(maximum_of(qa, qb), 0.0f) - r;
+
+		// (its lips round a little: a knife edge there frays into spikes)
+		{
+			float k = tor->split_lip;
+			float h = clamp_float(0.5f + 0.5f * (best + slot) / k, 0.0f, 1.0f);
+
+			best = lerp(-slot, best, h) + k * h * (1.0f - h);
+		}
 	}
 	// (lumps: large, middle, small; everywhere: a jump in the distance is
 	// a hole in its mesh)
@@ -3668,6 +3696,24 @@ static bool grow_tor_mass(const prop_recipe_t *recipe, tor_t *tor, prop_mesh_t *
 		tor->dents[k][2] = world_z;
 		tor->dents[k][3] = world_x * tor->blob_center[0] + ny * tor->blob_center[1] + world_z * tor->blob_center[2]
 			+ reach * (1.0f - random_between(&random, 0.05f, 0.18f) * (0.5f + irregular));
+	}
+	// (the crack: through its middle, tilted from flat by crack_tilt, turned
+	// at random; no narrower than three cells (the grid would fray it))
+	if (recipe->cracks > 0.0f)
+	{
+		float cell = maximum_of(maximum_of(recipe->length, recipe->width), recipe->height)
+			/ (float)(recipe->resolution < 8 ? 8 : (recipe->resolution > 500 ? 500 : recipe->resolution));
+		float tilt = clamp_float(recipe->crack_tilt, 0.0f, 90.0f) * PROP_PI / 180.0f;
+		float around = random_between(&random, 0.0f, 2.0f * PROP_PI);
+
+		tor->split = true;
+		tor->split_normal[0] = sinf(tilt) * cosf(around);
+		tor->split_normal[1] = cosf(tilt);
+		tor->split_normal[2] = sinf(tilt) * sinf(around);
+		tor->split_offset = tor->split_normal[0] * tor->blob_center[0] + tor->split_normal[1] * height * 0.55f + tor->split_normal[2] * tor->blob_center[2];
+		tor->split_half = maximum_of(recipe->crack_width, cell * 3.0f) * 0.5f;
+		tor->split_depth = maximum_of(recipe->crack_depth, tor->split_half * 2.0f);
+		tor->split_lip = maximum_of(tor->split_half * 0.8f, cell * 1.5f);
 	}
 	tor->lumps_large = clamp_float(recipe->face_lumps, 0.0f, 1.0f) * smaller * 0.15f;
 	tor->lumps_middle = clamp_float(recipe->grain, 0.0f, 1.0f) * 0.08f;
@@ -5959,6 +6005,7 @@ static const field_t fields[] =
 	{ "dome", FIELD_FLOAT, offsetof(prop_recipe_t, dome) },
 	{ "face_lumps", FIELD_FLOAT, offsetof(prop_recipe_t, face_lumps) },
 	{ "shape_only", FIELD_INT, offsetof(prop_recipe_t, shape_only) },
+	{ "crack_tilt", FIELD_FLOAT, offsetof(prop_recipe_t, crack_tilt) },
 	{ "crack_depth", FIELD_FLOAT, offsetof(prop_recipe_t, crack_depth) },
 	{ "taper", FIELD_FLOAT, offsetof(prop_recipe_t, taper) },
 	{ "ragged_top", FIELD_FLOAT, offsetof(prop_recipe_t, ragged_top) },

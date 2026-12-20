@@ -184,7 +184,8 @@ typedef struct
 	float overburden;                      // by geology: how much rock was once over its top (meters)
 	float dome;                            // by geology: the hill domed over it (0: flat .. 1)
 	float face_lumps;                      // the blocks' faces in the open lumpy (0: flat .. 1: by 15 cm)
-	int shape_only;                        // 1: only its shape, no joints (its stacks as rounded columns, lumpy)
+	int shape_only;                        // 1: only its shape, a lump, no joints (cracks over 0: one crack right across it)
+	float crack_tilt;                      // that crack: tilted from flat by this (degrees; 90: upright)
 
 	int variants;                          // made with the next seeds too, as name_1.pobj .. name_N.pobj (potop_prop --all)
 } prop_recipe_t;
