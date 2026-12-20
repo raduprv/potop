@@ -4978,10 +4978,12 @@ static const preset_t presets[] =
 	{ "low_outcrop", "triangles=4000 kind=ledge style=gray_sandstone length=7 height=2.2 width=5 beds=4 bed_variety=0.6 bed_steps=0.25 "
 		"undercut=0.2 overhang=0 taper=1.6 laminae=0.5 rounding=0.4 wander=0.7 lumps=0.3 lump_size=1.5 grain=0.4 joints=2 joint_width=0.2 "
 		"slumps=8 blocks=3 ragged_top=0.5 layer_tilt=5 sink=0.25 resolution=170 moss=0.7 lichen=0.3 texture_meters=3" },
-	{ "tor", "triangles=60000 detail_mm=10 kind=tor style=granite length=9 height=4.5 width=7 stacks=1 slab_thin=0.3 slab_thick=1.0 shrink=0.8 irregular=0.6 "
-		"bevel=0.07 cap_stones=2 profile=0.6 chips=1 chip_size=0.4 cracks=0.6 crack_width=0.1 crack_depth=0.25 grain=0.4 sink=0.3 resolution=160 moss=0.5 lichen=0.5 texture_meters=3" },
-	{ "tor_stacks", "triangles=80000 detail_mm=10 kind=tor style=granite length=14 height=5 width=8 stacks=3 slab_thin=0.3 slab_thick=1.0 shrink=0.82 "
-		"irregular=0.6 bevel=0.07 cap_stones=3 profile=0.6 chips=1 chip_size=0.4 cracks=0.6 crack_width=0.1 crack_depth=0.25 grain=0.4 sink=0.3 resolution=200 moss=0.5 lichen=0.5 texture_meters=3" },
+	{ "tor", "triangles=60000 detail_mm=10 kind=tor style=granite color_texture=textures/granite_face.png normal_texture=textures/granite_face_normal.png "
+		"arm_texture=textures/granite_face_arm.png length=9 height=4.5 width=7 stacks=1 slab_thin=0.3 slab_thick=1.0 shrink=0.8 irregular=0.6 "
+		"bevel=0.07 cap_stones=2 profile=0.6 chips=1 chip_size=0.4 cracks=0.6 crack_width=0.1 crack_depth=0.25 grain=0.4 sink=0.3 resolution=160 moss=0.5 lichen=0.5 texture_meters=8" },
+	{ "tor_stacks", "triangles=80000 detail_mm=10 kind=tor style=granite color_texture=textures/granite_face.png "
+		"normal_texture=textures/granite_face_normal.png arm_texture=textures/granite_face_arm.png length=14 height=5 width=8 stacks=3 slab_thin=0.3 slab_thick=1.0 shrink=0.82 "
+		"irregular=0.6 bevel=0.07 cap_stones=3 profile=0.6 chips=1 chip_size=0.4 cracks=0.6 crack_width=0.1 crack_depth=0.25 grain=0.4 sink=0.3 resolution=200 moss=0.5 lichen=0.5 texture_meters=8" },
 	{ "dry_wall", "triangles=6000 kind=wall style=granite wall_length=4 wall_height=1.1 wall_thickness=0.6 stone_size=0.4 batter=0.25 ruin=0.15 "
 		"boxiness=0.8 lumps=0.12 grain=0.5 facets=2 facet_depth=0.15 sink=0.05 resolution=9 moss=0.7 lichen=0.6" },
 	{ "ruined_wall", "triangles=7000 kind=wall style=limestone wall_length=4 wall_height=1.6 wall_thickness=0.7 stone_size=0.42 batter=0.15 ruin=0.65 "
