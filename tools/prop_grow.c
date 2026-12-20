@@ -737,7 +737,7 @@ static bool grid_fill(grid_t *grid, const scene_t *scene, int resolution, float 
 	}
 	else
 	{
-		grid->cell = longest / (float)(resolution < 8 ? 8 : (resolution > 400 ? 400 : resolution));
+		grid->cell = longest / (float)(resolution < 8 ? 8 : (resolution > 500 ? 500 : resolution));
 	}
 	grid->origin = sub(low, vec(grid->cell * 2.0f, grid->cell * 2.0f, grid->cell * 2.0f));
 	grid->counts[0] = (int)ceilf((high.x - low.x) / grid->cell) + 5;
@@ -3066,7 +3066,7 @@ static bool grow_ledge(const prop_recipe_t *recipe, prop_mesh_t *mesh)
 // stones on top. One stack or a few side by side.
 
 #define TOR_MAX_SLABS 64
-#define TOR_MAX_CORNERS 32
+#define TOR_MAX_CORNERS 64
 #define TOR_HARMONICS 6
 #define TOR_MAX_CHIPS 16
 #define TOR_MAX_CRACKS 16
@@ -3360,25 +3360,23 @@ static void tor_slab_outline(tor_slab_t *slab, const tor_stack_t *stack, const t
 	slab->reach += 0.05f;
 }
 
-// The next slab up: mostly as big as the one below, now and then a step
-// smaller (to shrink at least), now and then a little bigger; its middle
-// moved a little (kept over the one below)
+// The next slab up: the one below's outline, its corners each where it
+// was (flush: one wall up both) or in toward the stack's middle by at
+// least min_step (a step the grid can show: a smaller one, a few cells or
+// less, comes out as teeth along the seam); in as far as the stack's
+// shape says, which shrinks now and then by a step (to shrink at least)
+// and drifts. Where flush meets stepped, a jog at the corner (not a
+// slanting edge from nothing to the step: a sliver too thin again).
 static void tor_slab_above(tor_slab_t *slab, tor_stack_t *stack, const tor_slab_t *below, float shrink, float irregular, float thickness,
-	random_t *random)
+	float min_step, random_t *random)
 {
+	float steps[TOR_MAX_CORNERS];
+	int count = below->corner_count;
+	int made = 0;
 	float chance = random_unit(random);
-	float over = 1.0f;
-	float shift;
-	float shift_angle = random_between(random, 0.0f, 2.0f * PROP_PI);
-	float center_x;
-	float center_z;
 
 	tor_stack_drift(stack, random);
-	if (chance < 0.1f)
-	{
-		over = random_between(random, 1.02f, 1.07f);
-	}
-	else if (chance < 0.4f)
+	if (chance < 0.35f)
 	{
 		// (a step: smaller, its middle moved, a lobe of its own)
 		int lobe = (int)(random_unit(random) * (float)TOR_HARMONICS) % TOR_HARMONICS;
@@ -3399,15 +3397,61 @@ static void tor_slab_above(tor_slab_t *slab, tor_stack_t *stack, const tor_slab_
 	{
 		stack->scale *= random_between(random, 0.97f, 1.0f);
 	}
-	shift = below->reach * random_between(random, 0.0f, 0.08f);
-	center_x = stack->center[0] + cosf(shift_angle) * shift;
-	center_z = stack->center[1] + sinf(shift_angle) * shift;
-	if (polygon_distance(below->corners, below->corner_count, center_x, center_z) < -0.3f)
+	// Each corner's step in: none, or min_step at least
+	for (int c = 0; c < count; c++)
 	{
-		stack->center[0] = center_x;
-		stack->center[1] = center_z;
+		float dx = below->corners[c][0] - stack->center[0];
+		float dz = below->corners[c][1] - stack->center[1];
+		float now = hypotf(dx, dz);
+		float wanted = tor_stack_reach(stack, atan2f(dz, dx)) * stack->scale * (1.0f - irregular * random_unit(random) * 0.12f);
+		float step = now - wanted;
+
+		steps[c] = step < min_step ? 0.0f : minimum_of(step, now * 0.9f);
 	}
-	tor_slab_outline(slab, stack, below, irregular, over, random);
+	slab->center[0] = stack->center[0];
+	slab->center[1] = stack->center[1];
+	slab->reach = 0.0f;
+	for (int c = 0; c < count && made + 2 <= TOR_MAX_CORNERS; c++)
+	{
+		int next = (c + 1) % count;
+		float dx = below->corners[c][0] - stack->center[0];
+		float dz = below->corners[c][1] - stack->center[1];
+		float now = maximum_of(hypotf(dx, dz), 1e-4f);
+		// (this corner as it is, then, where flush and stepped meet, the
+		// same corner in by the stepped side's step)
+		float first = steps[c];
+		float second = steps[c] == 0.0f && steps[next] > 0.0f ? steps[next] : (steps[c] > 0.0f && steps[next] == 0.0f ? -1.0f : first);
+		float ways[2] = { first, second };
+
+		for (int k = 0; k < 2; k++)
+		{
+			float step = ways[k];
+
+			if (k == 1 && step == first)
+			{
+				break;
+			}
+			if (step < 0.0f)
+			{
+				// (stepped into flush: the next corner in by this step, first)
+				float ndx = below->corners[next][0] - stack->center[0];
+				float ndz = below->corners[next][1] - stack->center[1];
+				float nnow = maximum_of(hypotf(ndx, ndz), 1e-4f);
+
+				slab->corners[made][0] = below->corners[next][0] - ndx / nnow * steps[c];
+				slab->corners[made][1] = below->corners[next][1] - ndz / nnow * steps[c];
+			}
+			else
+			{
+				slab->corners[made][0] = below->corners[c][0] - dx / now * step;
+				slab->corners[made][1] = below->corners[c][1] - dz / now * step;
+			}
+			slab->reach = maximum_of(slab->reach, hypotf(slab->corners[made][0] - slab->center[0], slab->corners[made][1] - slab->center[1]));
+			made++;
+		}
+	}
+	slab->corner_count = made;
+	slab->reach += 0.05f;
 	slab->bottom = below->top;
 	slab->top = below->top + thickness;
 }
@@ -3523,7 +3567,13 @@ static bool grow_tor(const prop_recipe_t *recipe, prop_mesh_t *mesh)
 	scene_t scene = { NULL, 0, NULL, NULL };
 	int stacks = recipe->stacks < 1 ? 1 : (recipe->stacks > TOR_MAX_STACKS ? TOR_MAX_STACKS : recipe->stacks);
 	int caps = recipe->cap_stones < 0 ? 0 : (recipe->cap_stones > 16 ? 16 : recipe->cap_stones);
-	float thin = maximum_of(recipe->slab_thin, 0.15f);
+	// The grid's cell, about (its longest side's share): no slab thinner
+	// than four, no step between slabs smaller than two and a half (the
+	// grid would show them as teeth)
+	float cell = maximum_of(maximum_of(recipe->length, recipe->width), recipe->height)
+		/ (float)(recipe->resolution < 8 ? 8 : (recipe->resolution > 500 ? 500 : recipe->resolution));
+	float min_step = maximum_of(cell * 2.5f, 0.04f);
+	float thin = maximum_of(maximum_of(recipe->slab_thin, 0.15f), cell * 4.0f);
 	float thick = maximum_of(recipe->slab_thick, thin);
 	float irregular = clamp_float(recipe->irregular, 0.0f, 1.0f);
 	float shrink = clamp_float(recipe->shrink, 0.3f, 1.0f);
@@ -3576,7 +3626,9 @@ static bool grow_tor(const prop_recipe_t *recipe, prop_mesh_t *mesh)
 		}
 		// (the lowest: into the ground; its top where the first slab's is)
 		slab->bottom = -maximum_of(recipe->sink, 0.0f) - 0.3f;
-		slab->top = random_between(&random, thin, thick);
+		// (every slab's top on a step of min_step: side by side stacks'
+		// slabs level or a step apart, never a little: teeth again)
+		slab->top = maximum_of(roundf(random_between(&random, thin, thick) / min_step), 1.0f) * min_step;
 		top = slab->top;
 		tor->slab_count++;
 		while (top < height && tor->slab_count < TOR_MAX_SLABS)
@@ -3585,11 +3637,13 @@ static bool grow_tor(const prop_recipe_t *recipe, prop_mesh_t *mesh)
 			float thickness = random_between(&random, thin, thick) * lerp(1.0f, 0.7f, up);
 
 			thickness = maximum_of(thickness, thin);
+			thickness = maximum_of(roundf((top + thickness) / min_step) * min_step - top, min_step);
 			if (top + thickness > height + thin * 0.5f)
 			{
 				break;
 			}
-			tor_slab_above(&tor->slabs[tor->slab_count], &stack, &tor->slabs[tor->slab_count - 1], shrink, irregular, thickness, &random);
+			tor_slab_above(&tor->slabs[tor->slab_count], &stack, &tor->slabs[tor->slab_count - 1], shrink, irregular, thickness, min_step,
+				&random);
 			top = tor->slabs[tor->slab_count].top;
 			tor->slab_count++;
 		}

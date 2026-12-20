@@ -879,7 +879,19 @@ static void panel(editor_t *editor)
 	{
 		nk_layout_row_dynamic(context, ROW, 1);
 		whole(context, recipe->kind == PROP_KIND_WALL ? "Cells along a stone" : "Cells along it", &recipe->resolution, 3,
-			recipe->kind == PROP_KIND_WALL ? 40 : 400);
+			recipe->kind == PROP_KIND_WALL ? 40 : 500);
+		if (recipe->kind != PROP_KIND_WALL && recipe->resolution > 0)
+		{
+			// (the cell's size, about: its longest side's share; a slab
+			// under four cells thick, a step under two and a half, the grid
+			// cannot show cleanly)
+			char cell_text[96];
+			float longest = recipe->length > recipe->width ? recipe->length : recipe->width;
+
+			longest = longest > recipe->height ? longest : recipe->height;
+			snprintf(cell_text, sizeof(cell_text), "  a cell: about %.1f cm", (double)(longest / (float)recipe->resolution * 100.0f));
+			label(context, cell_text);
+		}
 		whole(context, "Triangles, at most (0: all)", &recipe->triangles, 0, 200000);
 		slider(context, "Detail kept (mm off; 0: by count)", &recipe->detail_mm, 0.0f, 100.0f, 0.5f);
 		{
