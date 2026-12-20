@@ -3131,7 +3131,11 @@ struct tor
 	float split_offset;                  // the slot's middle plane: how far along the normal
 	float split_half;                    // half its width (meters)
 	float split_depth;                   // how far in from the surface (meters)
-	float split_lip;                     // its lips round by about this (meters)
+	float split_lip;                     // its lips round by at least this (meters)
+	float split_half_least;              // half its width where narrowest (meters)
+	float split_half_grid;               // the grid's least (meters)
+	float split_length;                  // its width changing over about this far (meters)
+	float split_tangents[2][3];          // along its plane
 	float blend;                         // the dents' edges smoothed over this far (meters)
 	float lumps_large;                   // its lumps' (meters): large, middle, small
 	float lumps_middle;
@@ -3339,14 +3343,20 @@ static float tor_mass_distance(const tor_t *tor, vec_t p)
 	{
 		float across = fabsf(p.x * tor->split_normal[0] + p.y * tor->split_normal[1] + p.z * tor->split_normal[2] - tor->split_offset);
 		float in = -best;
-		float r = tor->split_half;
-		float qa = across - tor->split_half + r;
+		// (its width changing along it, slowly: a smooth noise over the
+		// plane; never under the grid's least)
+		float along_u = p.x * tor->split_tangents[0][0] + p.y * tor->split_tangents[0][1] + p.z * tor->split_tangents[0][2];
+		float along_v = p.x * tor->split_tangents[1][0] + p.y * tor->split_tangents[1][1] + p.z * tor->split_tangents[1][2];
+		float wide = clamp_float(0.5f + 0.7f * fractal3(vec(along_u / tor->split_length, 0.37f, along_v / tor->split_length), 2, tor->seed + 71u), 0.0f, 1.0f);
+		float half = maximum_of(lerp(tor->split_half_least, tor->split_half, wide), tor->split_half_grid);
+		float r = half;
+		float qa = across - half + r;
 		float qb = in - tor->split_depth + r;
 		float slot = hypotf(maximum_of(qa, 0.0f), maximum_of(qb, 0.0f)) + minimum_of(maximum_of(qa, qb), 0.0f) - r;
 
 		// (its lips round a little: a knife edge there frays into spikes)
 		{
-			float k = tor->split_lip;
+			float k = maximum_of(half * 0.8f, tor->split_lip);
 			float h = clamp_float(0.5f + 0.5f * (best + slot) / k, 0.0f, 1.0f);
 
 			best = lerp(-slot, best, h) + k * h * (1.0f - h);
@@ -3711,9 +3721,32 @@ static bool grow_tor_mass(const prop_recipe_t *recipe, tor_t *tor, prop_mesh_t *
 		tor->split_normal[1] = cosf(tilt);
 		tor->split_normal[2] = sinf(tilt) * sinf(around);
 		tor->split_offset = tor->split_normal[0] * tor->blob_center[0] + tor->split_normal[1] * height * 0.55f + tor->split_normal[2] * tor->blob_center[2];
-		tor->split_half = maximum_of(recipe->crack_width, cell * 3.0f) * 0.5f;
+		tor->split_half_grid = cell * 1.5f;
+		tor->split_half = maximum_of(recipe->crack_width * 0.5f, tor->split_half_grid);
+		tor->split_half_least = clamp_float(recipe->crack_width_least * 0.5f, 0.0f, tor->split_half);
 		tor->split_depth = maximum_of(recipe->crack_depth, tor->split_half * 2.0f);
-		tor->split_lip = maximum_of(tor->split_half * 0.8f, cell * 1.5f);
+		tor->split_lip = cell * 3.0f;
+		tor->split_length = 1.5f;
+		// (two directions along its plane)
+		{
+			float helper[3] = { fabsf(tor->split_normal[1]) < 0.9f ? 0.0f : 1.0f, fabsf(tor->split_normal[1]) < 0.9f ? 1.0f : 0.0f, 0.0f };
+			float *first = tor->split_tangents[0];
+			float *second = tor->split_tangents[1];
+			const float *n = tor->split_normal;
+			float size;
+
+			first[0] = helper[1] * n[2] - helper[2] * n[1];
+			first[1] = helper[2] * n[0] - helper[0] * n[2];
+			first[2] = helper[0] * n[1] - helper[1] * n[0];
+			size = sqrtf(first[0] * first[0] + first[1] * first[1] + first[2] * first[2]);
+			for (int k = 0; k < 3; k++)
+			{
+				first[k] /= size;
+			}
+			second[0] = n[1] * first[2] - n[2] * first[1];
+			second[1] = n[2] * first[0] - n[0] * first[2];
+			second[2] = n[0] * first[1] - n[1] * first[0];
+		}
 	}
 	tor->lumps_large = clamp_float(recipe->face_lumps, 0.0f, 1.0f) * smaller * 0.15f;
 	tor->lumps_middle = clamp_float(recipe->grain, 0.0f, 1.0f) * 0.08f;
@@ -6006,6 +6039,7 @@ static const field_t fields[] =
 	{ "face_lumps", FIELD_FLOAT, offsetof(prop_recipe_t, face_lumps) },
 	{ "shape_only", FIELD_INT, offsetof(prop_recipe_t, shape_only) },
 	{ "crack_tilt", FIELD_FLOAT, offsetof(prop_recipe_t, crack_tilt) },
+	{ "crack_width_least", FIELD_FLOAT, offsetof(prop_recipe_t, crack_width_least) },
 	{ "crack_depth", FIELD_FLOAT, offsetof(prop_recipe_t, crack_depth) },
 	{ "taper", FIELD_FLOAT, offsetof(prop_recipe_t, taper) },
 	{ "ragged_top", FIELD_FLOAT, offsetof(prop_recipe_t, ragged_top) },

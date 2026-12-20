@@ -774,6 +774,7 @@ static void panel(editor_t *editor)
 			if (recipe->shape_only != 0)
 			{
 				slider(context, "Its crack tilted (degrees)", &recipe->crack_tilt, 0.0f, 90.0f, 0.5f);
+				slider(context, "Its crack at its narrowest (m)", &recipe->crack_width_least, 0.0f, 0.5f, 0.001f);
 			}
 			whole(context, "Grown by geology (0: by shape)", &recipe->geology, 0, 1);
 			if (recipe->geology != 0)
