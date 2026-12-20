@@ -3114,6 +3114,27 @@ struct tor
 	float lump_length;                   // over how far
 	float apart;                         // no kept cell nearer than this, past the cells round a point (meters)
 	float edge_noise;                    // its edges' fine wandering (meters)
+	// Only its shape, no joints (shape_only): lobes (the stacks to be), each
+	// a rounded column, joined smoothly, lumpy on three scales
+	bool shape_only;
+	int lobe_count;
+	struct
+	{
+		float center[2];
+		float radii[2];                  // at its foot (x, z, turned)
+		float turn;
+		float height;
+		float shoulder;                  // its top edge's rounding
+		float power;                     // its cross section: 2 an ellipse .. 4 a rounded box
+		float top_share;                 // its top this share of its foot
+		float bulge;                     // wider up a third of it by this share
+		float lean[2];                   // its top this far over (per meter up)
+		float tilt[2];                   // its top higher this much a meter across
+	} lobes[TOR_MAX_STACKS * 5];
+	float blend;                         // the lobes joined over this far (meters)
+	float lumps_large;                   // its lumps' (meters): large, middle, small
+	float lumps_middle;
+	float lumps_small;
 	float low[3];
 	float high[3];
 	uint32_t seed;
@@ -3287,6 +3308,52 @@ static float tor_cell_distance(const tor_t *tor, vec_t p, const float across[2],
 	return distance;
 }
 
+// Only its shape: the lobes joined smoothly, lumpy
+static float tor_mass_distance(const tor_t *tor, vec_t p)
+{
+	float best = 1e9f;
+
+	for (int k = 0; k < tor->lobe_count; k++)
+	{
+		const float *center = tor->lobes[k].center;
+		float height = tor->lobes[k].height + tor->lobes[k].tilt[0] * (p.x - tor->lobes[k].center[0]) + tor->lobes[k].tilt[1] * (p.z - tor->lobes[k].center[1]);
+		float t = clamp_float(p.y / maximum_of(height, 0.01f), 0.0f, 1.0f);
+		float dx = p.x - center[0] - tor->lobes[k].lean[0] * maximum_of(p.y, 0.0f);
+		float dz = p.z - center[1] - tor->lobes[k].lean[1] * maximum_of(p.y, 0.0f);
+		float turn = tor->lobes[k].turn;
+		float u = fabsf(dx * cosf(turn) + dz * sinf(turn)) / tor->lobes[k].radii[0];
+		float v = fabsf(-dx * sinf(turn) + dz * cosf(turn)) / tor->lobes[k].radii[1];
+		float power = tor->lobes[k].power;
+		float smaller = minimum_of(tor->lobes[k].radii[0], tor->lobes[k].radii[1]);
+		float reach = powf(powf(u, power) + powf(v, power), 1.0f / power);
+		float scale_up = lerp(1.0f, tor->lobes[k].top_share, t) * (1.0f + tor->lobes[k].bulge * sinf(PROP_PI * minimum_of(t * 1.5f, 1.0f)));
+		float across = (reach - scale_up) * smaller;
+		float up = p.y - height;
+		float shoulder = tor->lobes[k].shoulder;
+		float qx = across + shoulder;
+		float qy = up + shoulder;
+		float distance = hypotf(maximum_of(qx, 0.0f), maximum_of(qy, 0.0f)) + minimum_of(maximum_of(qx, qy), 0.0f) - shoulder;
+
+		// (smooth union)
+		if (best > 1e8f)
+		{
+			best = distance;
+		}
+		else
+		{
+			float h = clamp_float(0.5f + 0.5f * (distance - best) / tor->blend, 0.0f, 1.0f);
+
+			best = lerp(distance, best, h) - tor->blend * h * (1.0f - h);
+		}
+	}
+	// (lumps: large, middle, small; everywhere: a jump in the distance is
+	// a hole in its mesh)
+	best += tor->lumps_large * fractal3(scale(p, 1.0f / 2.5f), 2, tor->seed + 51u);
+	best += tor->lumps_middle * fractal3(scale(p, 1.0f / 0.6f), 2, tor->seed + 52u);
+	best += tor->lumps_small * fractal3(scale(p, 1.0f / 0.15f), 2, tor->seed + 53u);
+	return best;
+}
+
 static float tor_distance(const tor_t *tor, vec_t p, float give_up)
 {
 	float across[2];
@@ -3311,6 +3378,10 @@ static float tor_distance(const tor_t *tor, vec_t p, float give_up)
 	if (box > give_up)
 	{
 		return box;
+	}
+	if (tor->shape_only)
+	{
+		return tor_mass_distance(tor, p);
 	}
 	tor_upright(tor, p, across);
 	tor_sheet_heights(tor, p.x, p.z, heights);
@@ -3567,6 +3638,100 @@ static float tor_rotted(const tor_hill_t *hill, const tor_core_t *cores, int sta
 	return expf((hill->overburden - (tor_hill(hill, x, z) - middle_y)) / depth_length) * joints * sides * soft;
 }
 
+// Only its shape, no joints: its stacks lobes side by side along its
+// length, the first the biggest and the tallest, each a rounded column
+// (wider or narrower up it, bulging, leaning a little, its top edge round),
+// joined smoothly; lumpy on three scales (large: face_lumps; middle and
+// small: grain)
+static bool grow_tor_mass(const prop_recipe_t *recipe, tor_t *tor, prop_mesh_t *mesh)
+{
+	random_t random;
+	scene_t scene = { NULL, 0, NULL, NULL };
+	int stacks = recipe->stacks < 1 ? 1 : (recipe->stacks > TOR_MAX_STACKS ? TOR_MAX_STACKS : recipe->stacks);
+	float irregular = clamp_float(recipe->irregular, 0.0f, 1.0f);
+	float half_length = maximum_of(recipe->length, 0.5f) * 0.5f;
+	float half_width = maximum_of(recipe->width, 0.5f) * 0.5f;
+	float height = maximum_of(recipe->height, 0.3f);
+	float bottom = -maximum_of(recipe->sink, 0.0f) - 0.3f;
+	bool ok;
+
+	random_seed(&random, recipe->seed * 7919u + 61u);
+	tor->shape_only = true;
+	tor->low[0] = tor->low[2] = 1e9f;
+	tor->high[0] = tor->high[2] = -1e9f;
+	tor->lobe_count = 0;
+	for (int k = 0; k < stacks; k++)
+	{
+		float share = stacks == 1 ? 1.0f : (k == 0 ? random_between(&random, 0.45f, 0.6f) : random_between(&random, 0.3f, 0.45f));
+		float stack_center[2];
+		float stack_radii[2];
+		float stack_height = height * (k == 0 ? 1.0f : random_between(&random, 0.5f, 0.85f));
+		float stack_turn = random_between(&random, -0.3f, 0.3f);
+		// (a stack: a few columns clustered, of their own heights and
+		// sizes, the first the tallest)
+		int columns = 2 + (int)(random_unit(&random) * (1.0f + 3.0f * irregular));
+
+		stack_center[0] = stacks == 1 ? 0.0f : random_between(&random, -1.0f, 1.0f) * half_length * (1.0f - share);
+		stack_center[1] = stacks == 1 ? 0.0f : random_between(&random, -1.0f, 1.0f) * half_width * 0.3f;
+		stack_radii[0] = half_length * (stacks == 1 ? 1.0f : share * 1.2f);
+		stack_radii[1] = half_width * random_between(&random, 0.8f, 1.0f);
+		for (int c = 0; c < columns && tor->lobe_count < TOR_MAX_STACKS * 5; c++)
+		{
+			int l = tor->lobe_count++;
+			float angle = random_between(&random, 0.0f, 2.0f * PROP_PI);
+			// (the first in the middle, the others round it, apart: clefts
+			// between them)
+			float out = c == 0 ? random_between(&random, 0.0f, 0.15f) : random_between(&random, 0.45f, 0.75f);
+			float size = c == 0 ? random_between(&random, 0.5f, 0.65f) : random_between(&random, 0.32f, 0.5f);
+			float u = cosf(angle) * out * stack_radii[0];
+			float v = sinf(angle) * out * stack_radii[1];
+
+			tor->lobes[l].center[0] = stack_center[0] + u * cosf(stack_turn) - v * sinf(stack_turn);
+			tor->lobes[l].center[1] = stack_center[1] + u * sinf(stack_turn) + v * cosf(stack_turn);
+			tor->lobes[l].radii[0] = stack_radii[0] * size * random_between(&random, 0.85f, 1.15f);
+			tor->lobes[l].radii[1] = stack_radii[1] * size * random_between(&random, 0.85f, 1.15f);
+			tor->lobes[l].turn = stack_turn + random_between(&random, -0.5f, 0.5f);
+			tor->lobes[l].height = stack_height * (c == 0 ? 1.0f : random_between(&random, 0.45f, 0.9f));
+			tor->lobes[l].shoulder = minimum_of(tor->lobes[l].height * 0.35f,
+				minimum_of(tor->lobes[l].radii[0], tor->lobes[l].radii[1]) * random_between(&random, 0.25f, 0.5f));
+			tor->lobes[l].power = random_between(&random, 2.2f, 3.5f);
+			tor->lobes[l].top_share = clamp_float(recipe->shrink * random_between(&random, 0.85f, 1.15f), 0.3f, 1.15f);
+			tor->lobes[l].bulge = irregular * random_between(&random, -0.1f, 0.15f);
+			tor->lobes[l].lean[0] = irregular * random_between(&random, -0.12f, 0.12f);
+			tor->lobes[l].lean[1] = irregular * random_between(&random, -0.12f, 0.12f);
+			tor->lobes[l].tilt[0] = irregular * random_between(&random, -0.15f, 0.15f);
+			tor->lobes[l].tilt[1] = irregular * random_between(&random, -0.15f, 0.15f);
+		}
+	}
+	for (int l = 0; l < tor->lobe_count; l++)
+	{
+		float far = maximum_of(tor->lobes[l].radii[0], tor->lobes[l].radii[1]) * 1.3f;
+
+		tor->low[0] = minimum_of(tor->low[0], tor->lobes[l].center[0] - far - fabsf(tor->lobes[l].lean[0]) * height);
+		tor->high[0] = maximum_of(tor->high[0], tor->lobes[l].center[0] + far + fabsf(tor->lobes[l].lean[0]) * height);
+		tor->low[2] = minimum_of(tor->low[2], tor->lobes[l].center[1] - far - fabsf(tor->lobes[l].lean[1]) * height);
+		tor->high[2] = maximum_of(tor->high[2], tor->lobes[l].center[1] + far + fabsf(tor->lobes[l].lean[1]) * height);
+	}
+	tor->blend = minimum_of(half_length, half_width) * 0.12f;
+	tor->lumps_large = clamp_float(recipe->face_lumps, 0.0f, 1.0f) * 0.3f;
+	tor->lumps_middle = clamp_float(recipe->grain, 0.0f, 1.0f) * 0.08f;
+	tor->lumps_small = clamp_float(recipe->grain, 0.0f, 1.0f) * 0.015f;
+	tor->low[1] = bottom;
+	tor->high[1] = height * 1.4f;
+	for (int k = 0; k < 3; k++)
+	{
+		float pad = tor->lumps_large + tor->lumps_middle + tor->lumps_small + tor->blend + 0.2f;
+
+		tor->low[k] -= pad;
+		tor->high[k] += pad;
+	}
+	tor->low[1] = bottom;
+	scene.tor = tor;
+	ok = carve(&scene, recipe, 0.0f, mesh);
+	free(tor);
+	return ok;
+}
+
 static bool grow_tor(const prop_recipe_t *recipe, prop_mesh_t *mesh)
 {
 	random_t random;
@@ -3610,6 +3775,10 @@ static bool grow_tor(const prop_recipe_t *recipe, prop_mesh_t *mesh)
 	tor->seed = random_next(&random);
 	tor->rounding = clamp_float(recipe->bevel, 0.0f, 0.5f);
 	tor->edge_noise = clamp_float(recipe->grain, 0.0f, 1.0f) * 0.05f;
+	if (recipe->shape_only != 0)
+	{
+		return grow_tor_mass(recipe, tor, mesh);
+	}
 	tor->wave = clamp_float(recipe->joint_wave, 0.0f, 1.0f) * 0.3f * spacing;
 	tor->wave_length = spacing * 1.2f;
 	// (no more joints than fit: wider apart then)
@@ -5832,6 +6001,7 @@ static const field_t fields[] =
 	{ "overburden", FIELD_FLOAT, offsetof(prop_recipe_t, overburden) },
 	{ "dome", FIELD_FLOAT, offsetof(prop_recipe_t, dome) },
 	{ "face_lumps", FIELD_FLOAT, offsetof(prop_recipe_t, face_lumps) },
+	{ "shape_only", FIELD_INT, offsetof(prop_recipe_t, shape_only) },
 	{ "crack_depth", FIELD_FLOAT, offsetof(prop_recipe_t, crack_depth) },
 	{ "taper", FIELD_FLOAT, offsetof(prop_recipe_t, taper) },
 	{ "ragged_top", FIELD_FLOAT, offsetof(prop_recipe_t, ragged_top) },

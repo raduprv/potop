@@ -770,6 +770,7 @@ static void panel(editor_t *editor)
 			slider(context, "Height (m)", &recipe->height, 0.3f, 20.0f, 0.05f);
 			slider(context, "Width (m)", &recipe->width, 0.5f, 20.0f, 0.05f);
 			whole(context, "Stacks", &recipe->stacks, 1, 4);
+			whole(context, "Only its shape, no joints", &recipe->shape_only, 0, 1);
 			whole(context, "Grown by geology (0: by shape)", &recipe->geology, 0, 1);
 			if (recipe->geology != 0)
 			{
