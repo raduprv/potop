@@ -3167,6 +3167,7 @@ struct tor
 	bool pillows;                        // the cracks the edges of pillows (in its distance), not sculpted
 	float cap;                           // its top cut off this high (meters; 0: not), tilted, wavy
 	float cap_tilt[2];
+	float cap_columns[4];                // each column's share of it (by the upright cracks' sides)
 	float blend;                         // the dents' edges smoothed over this far (meters)
 	float lumps_large;                   // its lumps' (meters): large, middle, small
 	float lumps_middle;
@@ -3376,10 +3377,10 @@ static float tor_mass_distance(const tor_t *tor, vec_t p)
 	if (tor->pillows && tor->crack_count > 0 && fabsf(best) < 1.0f)
 	{
 		float radius;
-		uint32_t sides = 0;
 		float nearest = 1e9f;
 		float out;
 		float t;
+		uint32_t sides = 0;
 
 		for (int c = 0; c < tor->crack_count; c++)
 		{
@@ -3403,8 +3404,24 @@ static float tor_mass_distance(const tor_t *tor, vec_t p)
 	if (tor->cap > 0.0f)
 	{
 		const float round = 0.2f;
-		float top = tor->cap + tor->cap_tilt[0] * p.x + tor->cap_tilt[1] * p.z + 0.12f * fractal3(vec(p.x / 2.0f, 3.3f, p.z / 2.0f), 2, tor->seed + 83u);
-		float plane = p.y - top;
+		// (each column between the upright cracks cut off at its own
+		// height: the cut a union of the columns, each its region (between
+		// its upright cracks) and under its height, so the step between two
+		// is a wall along the crack, not a jump)
+		float base = tor->cap_tilt[0] * p.x + tor->cap_tilt[1] * p.z + 0.12f * fractal3(vec(p.x / 2.0f, 3.3f, p.z / 2.0f), 2, tor->seed + 83u);
+		float plane = p.y - (tor->cap + base);
+
+		if (tor->crack_count >= 2)
+		{
+			float first = tor_crack_across(tor, &tor->cracks[0], p);
+			float second = tor_crack_across(tor, &tor->cracks[1], p);
+			float parts[3];
+
+			parts[0] = maximum_of(p.y - (tor->cap * tor->cap_columns[0] + base), first);
+			parts[1] = maximum_of(p.y - (tor->cap * tor->cap_columns[1] + base), maximum_of(-first, second));
+			parts[2] = maximum_of(p.y - (tor->cap * tor->cap_columns[3] + base), -second);
+			plane = minimum_of(minimum_of(parts[0], parts[1]), parts[2]);
+		}
 		float h = clamp_float(0.5f + 0.5f * (best - plane) / round, 0.0f, 1.0f);
 
 		best = lerp(plane, best, h) + round * h * (1.0f - h);
@@ -4144,6 +4161,17 @@ static bool grow_tor_mass(const prop_recipe_t *recipe, tor_t *tor, prop_mesh_t *
 		tor->cap = height * random_between(&random, 0.8f, 0.88f);
 		tor->cap_tilt[0] = random_between(&random, -0.04f, 0.04f);
 		tor->cap_tilt[1] = random_between(&random, -0.04f, 0.04f);
+		// (one column the tallest, the others lower by their own)
+		{
+			int tallest = (int)(random_unit(&random) * 3.0f);
+			int columns[3] = { 0, 1, 3 };
+
+			for (int k = 0; k < 4; k++)
+			{
+				tor->cap_columns[k] = random_between(&random, 0.55f, 0.85f);
+			}
+			tor->cap_columns[columns[tallest > 2 ? 2 : tallest]] = 1.0f;
+		}
 		for (int c = 0; c < uprights; c++)
 		{
 			tilts[c] = PROP_PI * 0.5f;
