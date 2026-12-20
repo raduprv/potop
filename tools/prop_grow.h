@@ -161,6 +161,8 @@ typedef struct
 	float bevel;                           // every edge worn round by so much (meters)
 	int cap_stones;                        // angular stones on top
 	float profile;                         // the slabs' sides: bulging here, undercut there (0: straight up .. 1: a third of a slab deep)
+	float chips;                           // chips off the slabs' edges: about how many a meter and a half of edge (0..4)
+	float chip_size;                       // a chip's, at most (meters)
 
 	int variants;                          // made with the next seeds too, as name_1.pobj .. name_N.pobj (potop_prop --all)
 } prop_recipe_t;

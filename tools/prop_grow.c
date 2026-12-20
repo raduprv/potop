@@ -2619,6 +2619,7 @@ static bool grow_ledge(const prop_recipe_t *recipe, prop_mesh_t *mesh)
 #define TOR_MAX_SLABS 64
 #define TOR_MAX_CORNERS 32
 #define TOR_HARMONICS 6
+#define TOR_MAX_CHIPS 16
 #define TOR_MAX_STACKS 4
 
 typedef struct
@@ -2634,6 +2635,13 @@ typedef struct
 	// bottom, its top a lip)
 	float profile_phases[2];
 	float profile_depth;                 // meters, at most
+	// Chips off its edges: each a bite bounded by four planes (out, up or
+	// down, either side along the edge), tilted at random: angular
+	int chip_count;
+	float chip_points[TOR_MAX_CHIPS][3];     // on its edge
+	float chip_normals[TOR_MAX_CHIPS][4][3];
+	float chip_depths[TOR_MAX_CHIPS][4];     // each plane this far in from the point
+	float chip_reach[TOR_MAX_CHIPS];         // nothing of it farther from the point than this, in the slab
 } tor_slab_t;
 
 struct tor
@@ -2718,6 +2726,24 @@ static float tor_distance(const tor_t *tor, vec_t p, float give_up)
 		qx = across + tor->bevel;
 		qy = up + tor->bevel;
 		distance = hypotf(maximum_of(qx, 0.0f), maximum_of(qy, 0.0f)) + minimum_of(maximum_of(qx, qy), 0.0f) - tor->bevel;
+		// (bitten: only inside it, near a chip, can a chip change it)
+		for (int c = 0; c < slab->chip_count && distance < 0.3f; c++)
+		{
+			float r[3] = { p.x - slab->chip_points[c][0], p.y - slab->chip_points[c][1], p.z - slab->chip_points[c][2] };
+			float chip = -1e9f;
+
+			if (r[0] * r[0] + r[1] * r[1] + r[2] * r[2] > slab->chip_reach[c] * slab->chip_reach[c])
+			{
+				continue;
+			}
+			for (int k = 0; k < 4; k++)
+			{
+				const float *n = slab->chip_normals[c][k];
+
+				chip = maximum_of(chip, -(n[0] * r[0] + n[1] * r[1] + n[2] * r[2]) - slab->chip_depths[c][k]);
+			}
+			distance = maximum_of(distance, -chip);
+		}
 		best = minimum_of(best, distance);
 	}
 	return best;
@@ -2886,6 +2912,70 @@ static void tor_slab_above(tor_slab_t *slab, tor_stack_t *stack, const tor_slab_
 	slab->top = below->top + thickness;
 }
 
+// A unit vector tilted from a direction at random, by up to so much
+static void tilted(const float direction[3], float most, random_t *random, float out[3])
+{
+	for (int k = 0; k < 3; k++)
+	{
+		out[k] = direction[k] + random_between(random, -most, most);
+	}
+	{
+		float length = sqrtf(out[0] * out[0] + out[1] * out[1] + out[2] * out[2]);
+
+		for (int k = 0; k < 3; k++)
+		{
+			out[k] /= maximum_of(length, 1e-6f);
+		}
+	}
+}
+
+// Chips off a slab's edges: as many as its edge is long (chips: how
+// many a 1.5 meters, about), mostly off its top edge; each a bite of up to
+// chip_size
+static void tor_slab_chips(tor_slab_t *slab, const prop_recipe_t *recipe, random_t *random)
+{
+	float perimeter = 0.0f;
+	float thickness = slab->top - slab->bottom;
+	float size = maximum_of(recipe->chip_size, 0.02f);
+	int count;
+
+	for (int i = 0, j = slab->corner_count - 1; i < slab->corner_count; j = i, i++)
+	{
+		perimeter += hypotf(slab->corners[i][0] - slab->corners[j][0], slab->corners[i][1] - slab->corners[j][1]);
+	}
+	count = (int)(clamp_float(recipe->chips, 0.0f, 4.0f) * perimeter / 1.5f * random_between(random, 0.6f, 1.4f) + 0.5f);
+	count = count > TOR_MAX_CHIPS ? TOR_MAX_CHIPS : count;
+	slab->chip_count = 0;
+	for (int c = 0; c < count; c++)
+	{
+		float angle = random_between(random, 0.0f, 2.0f * PROP_PI);
+		float dx = cosf(angle);
+		float dz = sinf(angle);
+		float edge = polygon_reach(slab->corners, slab->corner_count, slab->center[0], slab->center[1], dx, dz, slab->reach * 3.0f);
+		bool on_top = random_unit(random) < 0.7f;
+		float outward[3] = { dx, 0.0f, dz };
+		float upward[3] = { 0.0f, on_top ? 1.0f : -1.0f, 0.0f };
+		float along[3] = { -dz, 0.0f, dx };
+		float against[3] = { dz, 0.0f, -dx };
+		float bite = size * random_between(random, 0.35f, 1.0f);
+		int n = slab->chip_count;
+
+		slab->chip_points[n][0] = slab->center[0] + dx * edge;
+		slab->chip_points[n][1] = on_top ? slab->top : slab->bottom;
+		slab->chip_points[n][2] = slab->center[1] + dz * edge;
+		tilted(outward, 0.45f, random, slab->chip_normals[n][0]);
+		tilted(upward, 0.45f, random, slab->chip_normals[n][1]);
+		tilted(along, 0.35f, random, slab->chip_normals[n][2]);
+		tilted(against, 0.35f, random, slab->chip_normals[n][3]);
+		slab->chip_depths[n][0] = bite * random_between(random, 0.4f, 0.8f);
+		slab->chip_depths[n][1] = minimum_of(bite * random_between(random, 0.4f, 0.9f), thickness * 0.7f);
+		slab->chip_depths[n][2] = bite * random_between(random, 0.6f, 1.5f);
+		slab->chip_depths[n][3] = bite * random_between(random, 0.6f, 1.5f);
+		slab->chip_reach[n] = bite * 4.0f;
+		slab->chip_count++;
+	}
+}
+
 static bool grow_tor(const prop_recipe_t *recipe, prop_mesh_t *mesh)
 {
 	random_t random;
@@ -2972,6 +3062,7 @@ static bool grow_tor(const prop_recipe_t *recipe, prop_mesh_t *mesh)
 		slab->profile_phases[0] = random_between(&random, 0.0f, 2.0f * PROP_PI);
 		slab->profile_phases[1] = random_between(&random, 0.0f, 2.0f * PROP_PI);
 		slab->profile_depth = clamp_float(recipe->profile, 0.0f, 1.0f) * (slab->top - slab->bottom) * random_between(&random, 0.25f, 0.45f);
+		tor_slab_chips(slab, recipe, &random);
 	}
 	// Its bounds
 	tor->low[0] = tor->low[1] = tor->low[2] = 1e9f;
@@ -4739,6 +4830,8 @@ static const field_t fields[] =
 	{ "bevel", FIELD_FLOAT, offsetof(prop_recipe_t, bevel) },
 	{ "cap_stones", FIELD_INT, offsetof(prop_recipe_t, cap_stones) },
 	{ "profile", FIELD_FLOAT, offsetof(prop_recipe_t, profile) },
+	{ "chips", FIELD_FLOAT, offsetof(prop_recipe_t, chips) },
+	{ "chip_size", FIELD_FLOAT, offsetof(prop_recipe_t, chip_size) },
 	{ "taper", FIELD_FLOAT, offsetof(prop_recipe_t, taper) },
 	{ "ragged_top", FIELD_FLOAT, offsetof(prop_recipe_t, ragged_top) },
 	{ "blocks", FIELD_INT, offsetof(prop_recipe_t, blocks) },
@@ -4789,9 +4882,9 @@ static const preset_t presets[] =
 		"undercut=0.2 overhang=0 taper=1.6 laminae=0.5 rounding=0.4 wander=0.7 lumps=0.3 lump_size=1.5 grain=0.4 joints=2 joint_width=0.2 "
 		"slumps=8 blocks=3 ragged_top=0.5 layer_tilt=5 sink=0.25 resolution=170 moss=0.7 lichen=0.3 texture_meters=3" },
 	{ "tor", "triangles=60000 detail_mm=10 kind=tor style=granite length=9 height=4.5 width=7 stacks=1 slab_thin=0.3 slab_thick=1.0 shrink=0.8 irregular=0.6 "
-		"bevel=0.07 cap_stones=2 profile=0.6 grain=0.4 sink=0.3 resolution=160 moss=0.5 lichen=0.5 texture_meters=3" },
+		"bevel=0.07 cap_stones=2 profile=0.6 chips=1 chip_size=0.4 grain=0.4 sink=0.3 resolution=160 moss=0.5 lichen=0.5 texture_meters=3" },
 	{ "tor_stacks", "triangles=80000 detail_mm=10 kind=tor style=granite length=14 height=5 width=8 stacks=3 slab_thin=0.3 slab_thick=1.0 shrink=0.82 "
-		"irregular=0.6 bevel=0.07 cap_stones=3 profile=0.6 grain=0.4 sink=0.3 resolution=200 moss=0.5 lichen=0.5 texture_meters=3" },
+		"irregular=0.6 bevel=0.07 cap_stones=3 profile=0.6 chips=1 chip_size=0.4 grain=0.4 sink=0.3 resolution=200 moss=0.5 lichen=0.5 texture_meters=3" },
 	{ "dry_wall", "triangles=6000 kind=wall style=granite wall_length=4 wall_height=1.1 wall_thickness=0.6 stone_size=0.4 batter=0.25 ruin=0.15 "
 		"boxiness=0.8 lumps=0.12 grain=0.5 facets=2 facet_depth=0.15 sink=0.05 resolution=9 moss=0.7 lichen=0.6" },
 	{ "ruined_wall", "triangles=7000 kind=wall style=limestone wall_length=4 wall_height=1.6 wall_thickness=0.7 stone_size=0.42 batter=0.15 ruin=0.65 "
@@ -4877,6 +4970,8 @@ static void base_defaults(prop_recipe_t *recipe)
 	recipe->bevel = 0.07f;
 	recipe->cap_stones = 2;
 	recipe->profile = 0.6f;
+	recipe->chips = 1.0f;
+	recipe->chip_size = 0.4f;
 	recipe->laminae = 0.5f;
 	recipe->break_flatness = 0.8f;
 	snprintf(recipe->metal_style, sizeof(recipe->metal_style), "rusty_iron");

@@ -457,38 +457,50 @@ static void draw_visit(void *context, const object_file_vertex_t *a, const objec
 	raster_triangle(draw->raster, corners, !draw->camera->orthographic, draw->raster->samples != NULL ? SURFACE_PROP : SURFACE_NOTHING);
 }
 
-// The ground: a square at y 0 around the prop
+// The ground: a square at y 0 around the prop, in tiles (a tile with a
+// corner behind the eye is left out, not the whole square)
 static void draw_ground(raster_t *raster, const camera_t *camera, const float center[3], float half_size)
 {
-	float square[4][3] = {
-		{ center[0] - half_size, 0.0f, center[2] - half_size },
-		{ center[0] + half_size, 0.0f, center[2] - half_size },
-		{ center[0] + half_size, 0.0f, center[2] + half_size },
-		{ center[0] - half_size, 0.0f, center[2] + half_size },
-	};
-	static const int triangles[2][3] = { { 0, 1, 2 }, { 0, 2, 3 } };
+	const int tiles = 24;
+	float tile = half_size * 2.0f / (float)tiles;
 
-	for (int t = 0; t < 2; t++)
+	for (int tz = 0; tz < tiles; tz++)
 	{
-		raster_corner_t corners[3];
-		bool seen = true;
-
-		for (int k = 0; k < 3; k++)
+		for (int tx = 0; tx < tiles; tx++)
 		{
-			const float *point = square[triangles[t][k]];
+			float x0 = center[0] - half_size + (float)tx * tile;
+			float z0 = center[2] - half_size + (float)tz * tile;
+			float square[4][3] = {
+				{ x0, 0.0f, z0 },
+				{ x0 + tile, 0.0f, z0 },
+				{ x0 + tile, 0.0f, z0 + tile },
+				{ x0, 0.0f, z0 + tile },
+			};
+			static const int triangles[2][3] = { { 0, 1, 2 }, { 0, 2, 3 } };
 
-			seen = seen && camera_project(camera, point, &corners[k].x, &corners[k].y, &corners[k].depth);
-			corners[k].attributes[0] = 0.0f;
-			corners[k].attributes[1] = 1.0f;
-			corners[k].attributes[2] = 0.0f;
-			memcpy(corners[k].attributes + 3, point, 3 * sizeof(float));
-			corners[k].attributes[6] = 1.0f;
-			corners[k].attributes[7] = 0.0f;
-			corners[k].attributes[8] = 0.0f;
-		}
-		if (seen)
-		{
-			raster_triangle(raster, corners, !camera->orthographic, SURFACE_GROUND);
+			for (int t = 0; t < 2; t++)
+			{
+				raster_corner_t corners[3];
+				bool seen = true;
+
+				for (int k = 0; k < 3; k++)
+				{
+					const float *point = square[triangles[t][k]];
+
+					seen = seen && camera_project(camera, point, &corners[k].x, &corners[k].y, &corners[k].depth);
+					corners[k].attributes[0] = 0.0f;
+					corners[k].attributes[1] = 1.0f;
+					corners[k].attributes[2] = 0.0f;
+					memcpy(corners[k].attributes + 3, point, 3 * sizeof(float));
+					corners[k].attributes[6] = 1.0f;
+					corners[k].attributes[7] = 0.0f;
+					corners[k].attributes[8] = 0.0f;
+				}
+				if (seen)
+				{
+					raster_triangle(raster, corners, !camera->orthographic, SURFACE_GROUND);
+				}
+			}
 		}
 	}
 }
@@ -666,7 +678,7 @@ static void render_view(prop_sheet_t *sheet, const prop_sheet_settings_t *settin
 		float aspect = (float)width / (float)height;
 		// (far enough that its bounding sphere fits, either way across)
 		// (its bounding sphere is loose round a rock: a little closer)
-		float distance = radius / sinf(fminf(half_view, atanf(tanf(half_view) * aspect))) * 0.95f;
+		float distance = radius / sinf(fminf(half_view, atanf(tanf(half_view) * aspect))) * 0.75f;
 		float eye[3] = {
 			center[0] + sinf(yaw) * cosf(pitch) * distance,
 			center[1] + sinf(pitch) * distance,
@@ -681,7 +693,7 @@ static void render_view(prop_sheet_t *sheet, const prop_sheet_settings_t *settin
 	}
 	draw.raster = &raster;
 	draw.camera = &camera;
-	draw_ground(&raster, &camera, center, radius * 2.5f);
+	draw_ground(&raster, &camera, center, radius * 12.0f);
 	visit_triangles(mesh, settings->level, draw_visit, &draw);
 	// Lit
 	for (int y = 0; y < height; y++)

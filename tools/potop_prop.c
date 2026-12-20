@@ -29,6 +29,7 @@
 //   --sheet-views A,B,..       the sides' yaws (degrees; 30,150,270)
 //   --sheet-level N            a level of detail (0: its own)
 //   --sheet-size WxH           a view's size (480x360)
+//   --sheet-no-top             not from above
 //
 // The object goes where the options say, else the recipe's output, else
 // data/objects/<preset>.pobj.
@@ -48,7 +49,7 @@ static void usage(void)
 	fprintf(stderr, "potop_prop [--data DIR] [--recipe FILE] [--preset NAME] [--seed N] [--set KEY=VALUE]... [--save-recipe FILE]\n"
 		"           [--variants N] [OUTPUT.pobj]\n"
 		"potop_prop [--data DIR] [--recipe FILE] [--preset NAME] [--seed N] [--set KEY=VALUE]... --sheet FILE.png [--sheet-seeds N]\n"
-		"           [--sheet-views A,B,..] [--sheet-level N] [--sheet-size WxH]\n"
+		"           [--sheet-views A,B,..] [--sheet-level N] [--sheet-size WxH] [--sheet-no-top]\n"
 		"potop_prop --textures STYLE | --wood-template FILE | --list\n");
 }
 
@@ -319,6 +320,10 @@ int main(int argument_count, char **arguments)
 			sheet_seeds = atoi(value);
 			sheet_seeds = sheet_seeds < 1 ? 1 : (sheet_seeds > 32 ? 32 : sheet_seeds);
 			i++;
+		}
+		else if (strcmp(argument, "--sheet-no-top") == 0)
+		{
+			sheet_settings.top_view = false;
 		}
 		else if (strcmp(argument, "--sheet-level") == 0 && value != NULL)
 		{
