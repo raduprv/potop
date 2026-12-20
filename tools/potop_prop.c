@@ -11,7 +11,7 @@
 //   --recipe FILE              a recipe (prop_plans/): read first, the options after it change it
 //   --preset NAME              start from a preset: boulder, river_stone, slab, crag, holed_rock, split_rock,
 //                              pebbles, dry_wall, ruined_wall, well, rail_fence, picket_fence, wine_barrel, water_barrel,
-//                              lying_barrel, broken_barrel, tub, bucket
+//                              lying_barrel, broken_barrel, tub, bucket, sandstone_ledge, passage_ledge, low_ledge
 //   --seed N                   which one (1)
 //   --set KEY=VALUE            any of the recipe's settings (as in a recipe: length=2.5, moss=0.8...)
 //   --save-recipe FILE         writes the recipe the options make (and the prop too)
@@ -19,7 +19,7 @@
 //   --all DIR                  (after --data) makes every recipe in DIR again (DIR/*.prop: each its output and its variants)
 //                              and nothing else: after the tool changes, the props as it makes them now
 //   --textures STYLE           (re)makes the style's stand-in textures and does nothing else:
-//                              granite, sandstone, slate, limestone, wood, old_wood
+//                              granite, sandstone, slate, limestone, wood, old_wood, gray_sandstone
 //   --wood-template FILE       writes the wood's texture layout (a picture to paint over) and nothing else
 //   --list                     the presets and the settings
 //

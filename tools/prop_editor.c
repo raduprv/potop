@@ -518,8 +518,8 @@ static void whole(struct nk_context *context, const char *name, int *value, int 
 	nk_property_int(context, name, minimum, value, maximum, 1, 0.2f);
 }
 
-static const char *const style_names[] = { "granite", "sandstone", "slate", "limestone", "wood", "old_wood", "rusty_iron", "iron" };
-#define STYLE_COUNT 8
+static const char *const style_names[] = { "granite", "sandstone", "slate", "limestone", "wood", "old_wood", "rusty_iron", "iron", "gray_sandstone" };
+#define STYLE_COUNT 9
 static const char *const show_names[] = { "as it is", "its crevices", "its edges", "its sky" };
 
 static void panel(editor_t *editor)
@@ -620,7 +620,7 @@ static void panel(editor_t *editor)
 		nk_layout_row_dynamic(context, ROW, 2);
 		label(context, recipe->preset[0] != '\0' ? recipe->preset : "(no preset)");
 		{
-			static const char *const kinds[PROP_KIND_COUNT] = { "rock", "wall", "fence", "barrel" };
+			static const char *const kinds[PROP_KIND_COUNT] = { "rock", "wall", "fence", "barrel", "ledge" };
 			int kind = (int)recipe->kind;
 
 			kind = nk_combo(context, kinds, PROP_KIND_COUNT, kind, (int)ROW, nk_vec2(200.0f, 120.0f));
@@ -762,6 +762,30 @@ static void panel(editor_t *editor)
 			if (recipe->stones > 1)
 			{
 				slider(context, "Heap's radius (m)", &recipe->spread, 0.01f, 20.0f, 0.02f);
+			}
+		}
+		else if (recipe->kind == PROP_KIND_LEDGE)
+		{
+			slider(context, "Length (m)", &recipe->length, 0.5f, 40.0f, 0.05f);
+			slider(context, "Height (m)", &recipe->height, 0.3f, 20.0f, 0.05f);
+			slider(context, "Width (m)", &recipe->width, 0.3f, 20.0f, 0.05f);
+			whole(context, "Beds", &recipe->beds, 1, 32);
+			slider(context, "Beds: how different", &recipe->bed_variety, 0.0f, 1.0f, 0.02f);
+			slider(context, "Beds: steps in, out (m)", &recipe->bed_steps, 0.0f, 2.0f, 0.01f);
+			slider(context, "Soft beds hollowed (m)", &recipe->undercut, 0.0f, 3.0f, 0.01f);
+			slider(context, "Edges worn round", &recipe->rounding, 0.0f, 1.0f, 0.02f);
+			slider(context, "Beds' dip (degrees)", &recipe->layer_tilt, -30.0f, 30.0f, 0.5f);
+			slider(context, "Outline wanders (m)", &recipe->wander, 0.0f, 4.0f, 0.02f);
+			slider(context, "Rough faces", &recipe->lumps, 0.0f, 1.0f, 0.01f);
+			slider(context, "Their bumps' size (m)", &recipe->lump_size, 0.1f, 6.0f, 0.02f);
+			slider(context, "Grain", &recipe->grain, 0.0f, 1.0f, 0.02f);
+			whole(context, "Joints (cracks)", &recipe->joints, 0, 16);
+			slider(context, "Their width up top (m)", &recipe->joint_width, 0.01f, 2.0f, 0.01f);
+			whole(context, "Fallen blocks", &recipe->slumps, 0, 32);
+			whole(context, "Break faces (0, +Z, both)", &recipe->break_faces, 0, 2);
+			if (recipe->break_faces > 0)
+			{
+				slider(context, "Their flatness", &recipe->break_flatness, 0.0f, 1.0f, 0.02f);
 			}
 		}
 		else if (recipe->kind == PROP_KIND_WALL)

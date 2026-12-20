@@ -254,11 +254,17 @@ typedef struct
 	float bound;                         // all of it within this of its center
 } stone_t;
 
+typedef struct ledge ledge_t;
+
 typedef struct
 {
 	stone_t *stones;
 	int count;
+	const ledge_t *ledge;                // a ledge's mass of layered rock besides (NULL: none)
 } scene_t;
+
+static float ledge_distance(const ledge_t *ledge, vec_t p);
+static void ledge_bounds(const ledge_t *ledge, vec_t *low, vec_t *high);
 
 static float segment_distance(vec_t p, vec_t a, vec_t b)
 {
@@ -322,7 +328,7 @@ static float stone_distance(const stone_t *stone, vec_t p)
 // bounds), which is enough there
 static float scene_distance(const scene_t *scene, vec_t p, float give_up)
 {
-	float best = 1e9f;
+	float best = scene->ledge != NULL ? ledge_distance(scene->ledge, p) : 1e9f;
 
 	for (int s = 0; s < scene->count; s++)
 	{
@@ -633,6 +639,10 @@ static bool grid_fill(grid_t *grid, const scene_t *scene, int resolution, float 
 	vec_t high = vec(-1e9f, -1e9f, -1e9f);
 	float longest;
 
+	if (scene->ledge != NULL)
+	{
+		ledge_bounds(scene->ledge, &low, &high);
+	}
 	for (int s = 0; s < scene->count; s++)
 	{
 		const stone_t *stone = &scene->stones[s];
@@ -1945,12 +1955,326 @@ static bool carve(const scene_t *scene, const prop_recipe_t *recipe, float stone
 }
 
 // ---------------------------------------------------------------------------
+// Ledges: sandstone outcrops, beds of rock on one another; the soft ones
+// hollowed, the edges worn round, vertical joints through them
+
+#define LEDGE_MAX_BEDS 32
+#define LEDGE_MAX_JOINTS 16
+
+struct ledge
+{
+	float half_length;
+	float half_width;
+	float corner;                        // the outline's corners' radius
+	float dip;                           // the beds' rise along x (tan of their tilt)
+	int bed_count;
+	float bed_bottoms[LEDGE_MAX_BEDS + 1];   // and the last one's top
+	float bed_insets[LEDGE_MAX_BEDS];        // in from the outline (less than 0: out over it)
+	float bed_undercuts[LEDGE_MAX_BEDS];     // hollowed in its middle, more
+	float bed_roundings[LEDGE_MAX_BEDS];
+	float top_wander;                    // its top, up and down
+	float wander;                        // the outline's
+	float wander_size;
+	float roughness;                     // the faces' (meters)
+	float roughness_size;
+	float grain;
+	int joint_count;
+	float joint_normals[LEDGE_MAX_JOINTS][2];   // across them (x, z)
+	float joint_offsets[LEDGE_MAX_JOINTS];
+	float joint_widths[LEDGE_MAX_JOINTS];
+	float joint_bottoms[LEDGE_MAX_JOINTS];      // they reach down to here
+	int break_sides;                     // 1: +z; 2: -z too
+	float break_flatness;
+	float break_reach;                   // how far out the rest may stand past a break face
+	float top;                           // its highest (for its bounds)
+	float reach;                         // past its outline, at most
+	uint32_t seed;
+};
+
+static float smooth_maximum(float a, float b, float k)
+{
+	float h;
+
+	if (k <= 0.0f)
+	{
+		return maximum_of(a, b);
+	}
+	h = clamp_float(0.5f - 0.5f * (b - a) / k, 0.0f, 1.0f);
+	return lerp(b, a, h) + k * h * (1.0f - h);
+}
+
+// How flat it is here: 1 on a break face (and its flatness), 0 away from it
+static float ledge_breaking(const ledge_t *ledge, float z)
+{
+	float toward = 0.0f;
+
+	if (ledge->break_sides >= 1)
+	{
+		toward = smooth_step(0.1f, 0.75f, z / ledge->half_width);
+	}
+	if (ledge->break_sides >= 2)
+	{
+		toward = maximum_of(toward, smooth_step(0.1f, 0.75f, -z / ledge->half_width));
+	}
+	return toward * ledge->break_flatness;
+}
+
+static float ledge_distance(const ledge_t *ledge, vec_t p)
+{
+	float breaking = ledge_breaking(ledge, p.z);
+	float keep = 1.0f - breaking;
+	float outline;
+	float distance = 1e9f;
+	float bedded_y = p.y - p.x * ledge->dip;
+	float rough;
+
+	// The outline: a long rounded block's, wandering
+	{
+		float qx = fabsf(p.x) - (ledge->half_length - ledge->corner);
+		float qz = fabsf(p.z) - (ledge->half_width - ledge->corner);
+
+		outline = hypotf(maximum_of(qx, 0.0f), maximum_of(qz, 0.0f)) + minimum_of(maximum_of(qx, qz), 0.0f) - ledge->corner;
+		outline += ledge->wander * keep * fractal3(vec(p.x / ledge->wander_size, 0.37f, p.z / ledge->wander_size), 3, ledge->seed);
+	}
+	// The faces' roughness, along the beds more than across them
+	rough = ledge->roughness * keep * fractal3(vec(p.x / ledge->roughness_size, p.y / (ledge->roughness_size * 0.45f),
+		p.z / ledge->roughness_size), 3, ledge->seed + 3u);
+	for (int b = 0; b < ledge->bed_count; b++)
+	{
+		float bottom = ledge->bed_bottoms[b];
+		float top = ledge->bed_bottoms[b + 1];
+		float thickness = top - bottom;
+		float within = clamp_float((bedded_y - bottom) / thickness, 0.0f, 1.0f);
+		float across;
+		float up;
+		float rounding;
+		float bed;
+
+		if (b == ledge->bed_count - 1)
+		{
+			top += ledge->top_wander * fractal3(vec(p.x / ledge->wander_size * 1.7f, 0.71f, p.z / ledge->wander_size * 1.7f), 3,
+				ledge->seed + 5u);
+		}
+		// (a cheap way out: far above or below it)
+		if (bedded_y < bottom - thickness - ledge->reach || bedded_y > top + thickness + ledge->reach)
+		{
+			distance = minimum_of(distance, maximum_of(bottom - bedded_y, bedded_y - top));
+			continue;
+		}
+		across = outline + (ledge->bed_insets[b] + ledge->bed_undercuts[b] * sinf(within * PROP_PI)) * keep + rough;
+		// (the lowest bed's foot: flat, in the ground)
+		up = b == 0 ? bedded_y - top : maximum_of(bottom - bedded_y, bedded_y - top);
+		rounding = minimum_of(lerp(ledge->bed_roundings[b], 0.03f, breaking), thickness * 0.49f);
+		{
+			float qx = across + rounding;
+			float qy = up + rounding;
+
+			bed = hypotf(maximum_of(qx, 0.0f), maximum_of(qy, 0.0f)) + minimum_of(maximum_of(qx, qy), 0.0f) - rounding;
+		}
+		distance = minimum_of(distance, bed);
+	}
+	distance = maximum_of(distance, -p.y);
+	// The break faces: cut flat (wavy, the less flat)
+	if (ledge->break_sides >= 1)
+	{
+		float waves = 0.12f * (1.0f - ledge->break_flatness) * fractal3(vec(p.x * 0.6f, p.y * 0.6f, 0.13f), 2, ledge->seed + 9u);
+
+		distance = maximum_of(distance, p.z - ledge->half_width - (1.0f - ledge->break_flatness) * ledge->break_reach - waves);
+		if (ledge->break_sides >= 2)
+		{
+			distance = maximum_of(distance, -p.z - ledge->half_width - (1.0f - ledge->break_flatness) * ledge->break_reach - waves);
+		}
+	}
+	// The joints: cracks, wider up high, their lips worn round
+	for (int j = 0; j < ledge->joint_count; j++)
+	{
+		float along = p.x * ledge->joint_normals[j][0] + p.z * ledge->joint_normals[j][1] - ledge->joint_offsets[j];
+		float up = clamp_float(p.y / maximum_of(ledge->top, 0.1f), 0.0f, 1.0f);
+		float width = ledge->joint_widths[j] * (0.25f + 0.75f * up * up);
+		float crack;
+
+		if (fabsf(along) > width + ledge->wander + 0.5f)
+		{
+			continue;
+		}
+		along += 0.35f * width * noise3(vec(p.x * 0.8f, p.y * 0.8f, p.z * 0.8f), ledge->seed + 31u + (uint32_t)j);
+		crack = maximum_of(fabsf(along) - width * 0.5f, ledge->joint_bottoms[j] - p.y);
+		distance = smooth_maximum(distance, -crack, width * 0.6f);
+	}
+	if (ledge->grain > 0.0f)
+	{
+		distance += ledge->grain * fractal3(scale(p, 1.0f / 0.18f), 3, ledge->seed + 41u);
+	}
+	return distance;
+}
+
+static void ledge_bounds(const ledge_t *ledge, vec_t *low, vec_t *high)
+{
+	float reach = ledge->reach;
+
+	*low = vec(minimum_of(low->x, -ledge->half_length - reach), minimum_of(low->y, -0.1f), minimum_of(low->z, -ledge->half_width - reach));
+	*high = vec(maximum_of(high->x, ledge->half_length + reach), maximum_of(high->y, ledge->top + reach),
+		maximum_of(high->z, ledge->half_width + reach));
+}
+
+static void ledge_make(ledge_t *ledge, const prop_recipe_t *recipe, random_t *random)
+{
+	float height = maximum_of(recipe->height, 0.3f);
+	float steps = maximum_of(recipe->bed_steps, 0.0f);
+	float undercut = maximum_of(recipe->undercut, 0.0f);
+	float variety = clamp_float(recipe->bed_variety, 0.0f, 1.0f);
+	float weights[LEDGE_MAX_BEDS];
+	float total = 0.0f;
+	float most_out = 0.0f;
+	float inset = 0.0f;
+
+	memset(ledge, 0, sizeof(*ledge));
+	ledge->seed = random_next(random);
+	ledge->half_length = maximum_of(recipe->length, 0.5f) * 0.5f;
+	ledge->half_width = maximum_of(recipe->width, 0.3f) * 0.5f;
+	ledge->corner = minimum_of(ledge->half_length, ledge->half_width) * 0.6f;
+	ledge->dip = tanf(clamp_float(recipe->layer_tilt, -30.0f, 30.0f) * PROP_PI / 180.0f);
+	ledge->bed_count = recipe->beds < 1 ? 1 : (recipe->beds > LEDGE_MAX_BEDS ? LEDGE_MAX_BEDS : recipe->beds);
+	ledge->wander = maximum_of(recipe->wander, 0.0f);
+	ledge->wander_size = maximum_of(minimum_of(ledge->half_length, ledge->half_width * 2.0f), 0.5f);
+	ledge->roughness = clamp_float(recipe->lumps, 0.0f, 1.0f) * 0.3f;
+	ledge->roughness_size = maximum_of(recipe->lump_size, 0.1f);
+	ledge->grain = clamp_float(recipe->grain, 0.0f, 1.0f) * 0.03f;
+	ledge->break_sides = recipe->break_faces < 0 ? 0 : (recipe->break_faces > 2 ? 2 : recipe->break_faces);
+	ledge->break_flatness = clamp_float(recipe->break_flatness, 0.0f, 1.0f);
+	// The beds' thicknesses: some thin, some thick (the more variety)
+	for (int b = 0; b < ledge->bed_count; b++)
+	{
+		float r = random_unit(random);
+
+		weights[b] = lerp(1.0f, 0.25f + 2.2f * r * r, variety);
+		total += weights[b];
+	}
+	ledge->bed_bottoms[0] = 0.0f;
+	for (int b = 0; b < ledge->bed_count; b++)
+	{
+		float thickness = height * weights[b] / total;
+		// Soft or hard: the soft hollowed, rounder; the lowest soft more often
+		bool soft = random_unit(random) < (b == 0 ? 0.6f : 0.4f);
+
+		ledge->bed_bottoms[b + 1] = ledge->bed_bottoms[b] + thickness;
+		// (in or out of the one below, a little more in up high: it wears back)
+		if (b > 0)
+		{
+			inset += random_between(random, -1.0f, 1.0f) * steps + steps * 0.25f;
+			inset = clamp_float(inset, -steps * 1.5f, steps * 3.0f + ledge->half_width * 0.3f);
+		}
+		ledge->bed_insets[b] = inset + (soft ? random_between(random, 0.3f, 0.8f) * steps : 0.0f);
+		ledge->bed_undercuts[b] = soft ? undercut * random_between(random, 0.6f, 1.2f) : undercut * random_between(random, 0.0f, 0.15f);
+		ledge->bed_roundings[b] = clamp_float(recipe->rounding, 0.0f, 1.0f) * thickness * (soft ? 0.5f : 0.3f);
+		most_out = maximum_of(most_out, -ledge->bed_insets[b]);
+	}
+	ledge->top_wander = ledge->bed_bottoms[ledge->bed_count] - ledge->bed_bottoms[ledge->bed_count - 1];
+	ledge->top_wander = minimum_of(ledge->top_wander * 0.35f, 0.6f);
+	ledge->top = height + ledge->top_wander + fabsf(ledge->dip) * ledge->half_length;
+	ledge->reach = most_out + ledge->wander * 1.2f + ledge->roughness * 1.2f + ledge->grain * 2.0f + 0.1f;
+	ledge->break_reach = ledge->reach;
+	// The joints: across its length mostly, some along it (a wide one's)
+	ledge->joint_count = recipe->joints < 0 ? 0 : (recipe->joints > LEDGE_MAX_JOINTS ? LEDGE_MAX_JOINTS : recipe->joints);
+	for (int j = 0; j < ledge->joint_count; j++)
+	{
+		bool lengthwise = ledge->half_width > 2.0f && random_unit(random) < 0.25f;
+		float angle = random_between(random, -0.35f, 0.35f) + (lengthwise ? PROP_PI * 0.5f : 0.0f);
+		// Spread over its length evenly, each a little off its place
+		float place = ((float)j + 0.5f + random_between(random, -0.3f, 0.3f)) / (float)ledge->joint_count;
+
+		ledge->joint_normals[j][0] = cosf(angle);
+		ledge->joint_normals[j][1] = sinf(angle);
+		ledge->joint_offsets[j] = lengthwise ? random_between(random, -0.5f, 0.5f) * ledge->half_width
+			: (place * 2.0f - 1.0f) * ledge->half_length * 0.85f;
+		ledge->joint_widths[j] = maximum_of(recipe->joint_width, 0.01f) * random_between(random, 0.5f, 1.4f);
+		ledge->joint_bottoms[j] = random_unit(random) < 0.4f ? -1.0f : height * random_between(random, 0.15f, 0.7f);
+	}
+}
+
+static bool grow_ledge(const prop_recipe_t *recipe, prop_mesh_t *mesh)
+{
+	random_t random;
+	ledge_t ledge;
+	scene_t scene = { NULL, 0, &ledge };
+	int count = recipe->slumps < 0 ? 0 : (recipe->slumps > 32 ? 32 : recipe->slumps);
+	prop_recipe_t block = *recipe;
+	float average_bed;
+	bool ok;
+
+	random_seed(&random, recipe->seed);
+	ledge_make(&ledge, recipe, &random);
+	average_bed = ledge.bed_bottoms[ledge.bed_count] / (float)ledge.bed_count;
+	if (count > 0)
+	{
+		scene.stones = calloc((size_t)count, sizeof(stone_t));
+		if (scene.stones == NULL)
+		{
+			prop_error("No memory");
+			return false;
+		}
+	}
+	// The fallen blocks: a bed's thick, broken off square, lying at its
+	// foot (not by a break face)
+	block.boxiness = 0.8f;
+	block.lumps = 0.08f;
+	block.lump_size = 0.8f;
+	block.grain = recipe->grain;
+	block.facets = 3;
+	block.facet_depth = 0.2f;
+	block.flat_bottom = 0.3f;
+	block.layers = 0.0f;
+	block.holes = 0;
+	for (int s = 0; s < count; s++)
+	{
+		stone_t *stone = &scene.stones[scene.count];
+		float thick = minimum_of(average_bed, 1.5f) * random_between(&random, 0.6f, 1.1f);
+		vec_t half = vec(thick * random_between(&random, 0.7f, 1.6f), thick * 0.5f, thick * random_between(&random, 0.6f, 1.2f));
+		// Its sides but the break faces': -x, +x, -z, +z
+		int sides[4];
+		int side_count = 0;
+		int side;
+		vec_t place;
+
+		sides[side_count++] = 0;
+		sides[side_count++] = 1;
+		if (ledge.break_sides < 2)
+		{
+			sides[side_count++] = 2;
+		}
+		if (ledge.break_sides < 1)
+		{
+			sides[side_count++] = 3;
+		}
+		side = sides[(int)(random_unit(&random) * (float)side_count) % side_count];
+		if (side < 2)
+		{
+			place = vec((side == 0 ? -1.0f : 1.0f) * (ledge.half_length + half.x * 0.4f), 0.0f,
+				random_between(&random, -0.6f, 0.6f) * ledge.half_width);
+		}
+		else
+		{
+			place = vec(random_between(&random, -0.8f, 0.8f) * ledge.half_length, 0.0f,
+				(side == 2 ? -1.0f : 1.0f) * (ledge.half_width + half.z * 0.6f));
+		}
+		stone_make(stone, &block, half, &random, 1.0f);
+		stone->center = vec(place.x, half.y * random_between(&random, 0.4f, 0.8f), place.z);
+		stone_turn(stone, random_between(&random, 0.0f, 2.0f * PROP_PI), random_between(&random, -0.35f, 0.35f),
+			random_between(&random, -0.35f, 0.35f));
+		scene.count++;
+	}
+	ok = carve(&scene, recipe, 0.0f, mesh);
+	free(scene.stones);
+	return ok;
+}
+
+// ---------------------------------------------------------------------------
 // Rocks and walls
 
 static bool grow_rock(const prop_recipe_t *recipe, prop_mesh_t *mesh)
 {
 	random_t random;
-	scene_t scene;
+	scene_t scene = { NULL, 0, NULL };
 	int count = recipe->stones < 1 ? 1 : (recipe->stones > 64 ? 64 : recipe->stones);
 	vec_t half = vec(maximum_of(recipe->length, 0.02f) * 0.5f, maximum_of(recipe->height, 0.02f) * 0.5f, maximum_of(recipe->width, 0.02f) * 0.5f);
 	bool ok;
@@ -2030,7 +2354,7 @@ static void wall_line(const prop_recipe_t *recipe, float along, vec_t *point_out
 static bool grow_wall(const prop_recipe_t *recipe, prop_mesh_t *mesh)
 {
 	random_t random;
-	scene_t scene;
+	scene_t scene = { NULL, 0, NULL };
 	bool ring = recipe->ring_radius > 0.05f;
 	float total = ring ? 2.0f * PROP_PI * recipe->ring_radius : maximum_of(recipe->wall_length, 0.2f);
 	float height = maximum_of(recipe->wall_height, 0.1f);
@@ -3041,18 +3365,24 @@ typedef struct
 	float bumps;                         // the normal map's strength
 	float roughness;
 	bool wood;
+	float bands;                         // the layering's bands a repeat (0: 9), finer and wavier the more
+	float stains;                        // iron's rust: patches, and runs down from them (0..1)
+	float stain_color[3];
 } style_t;
 
 static const style_t styles[] =
 {
-	{ "granite", { 0.56f, 0.55f, 0.53f }, { 0.48f, 0.46f, 0.45f }, { 0.20f, 0.20f, 0.21f }, 0.8f, { 0.78f, 0.70f, 0.66f }, 0.0f, 0.25f, 1.0f, 0.75f, false },
-	{ "sandstone", { 0.58f, 0.54f, 0.48f }, { 0.52f, 0.47f, 0.40f }, { 0.32f, 0.29f, 0.25f }, 0.15f, { 0.72f, 0.66f, 0.56f }, 0.8f, 0.2f, 0.8f, 0.85f, false },
-	{ "slate", { 0.34f, 0.34f, 0.35f }, { 0.28f, 0.28f, 0.29f }, { 0.15f, 0.15f, 0.16f }, 0.0f, { 0.45f, 0.45f, 0.45f }, 0.6f, 0.45f, 0.9f, 0.6f, false },
-	{ "limestone", { 0.74f, 0.72f, 0.66f }, { 0.64f, 0.62f, 0.56f }, { 0.38f, 0.37f, 0.33f }, 0.25f, { 0.55f, 0.52f, 0.47f }, 0.2f, 0.35f, 1.1f, 0.8f, false },
-	{ "wood", { 0.47f, 0.39f, 0.30f }, { 0.38f, 0.30f, 0.22f }, { 0.20f, 0.15f, 0.11f }, 0.0f, { 0.0f, 0.0f, 0.0f }, 0.0f, 0.3f, 1.0f, 0.8f, true },
-	{ "rusty_iron", { 0.30f, 0.19f, 0.12f }, { 0.42f, 0.24f, 0.11f }, { 0.11f, 0.09f, 0.08f }, 0.3f, { 0.50f, 0.30f, 0.14f }, 0.0f, 0.0f, 0.8f, 0.8f, false },
-	{ "iron", { 0.22f, 0.22f, 0.23f }, { 0.17f, 0.17f, 0.18f }, { 0.08f, 0.08f, 0.09f }, 0.1f, { 0.36f, 0.26f, 0.18f }, 0.0f, 0.0f, 0.5f, 0.55f, false },
-	{ "old_wood", { 0.55f, 0.53f, 0.49f }, { 0.43f, 0.41f, 0.38f }, { 0.19f, 0.18f, 0.17f }, 0.0f, { 0.0f, 0.0f, 0.0f }, 0.0f, 0.6f, 1.3f, 0.9f, true },
+	{ "granite", { 0.56f, 0.55f, 0.53f }, { 0.48f, 0.46f, 0.45f }, { 0.20f, 0.20f, 0.21f }, 0.8f, { 0.78f, 0.70f, 0.66f }, 0.0f, 0.25f, 1.0f, 0.75f, false, 0.0f, 0.0f, { 0.0f, 0.0f, 0.0f } },
+	{ "sandstone", { 0.58f, 0.54f, 0.48f }, { 0.52f, 0.47f, 0.40f }, { 0.32f, 0.29f, 0.25f }, 0.15f, { 0.72f, 0.66f, 0.56f }, 0.8f, 0.2f, 0.8f, 0.85f, false, 0.0f, 0.0f, { 0.0f, 0.0f, 0.0f } },
+	{ "slate", { 0.34f, 0.34f, 0.35f }, { 0.28f, 0.28f, 0.29f }, { 0.15f, 0.15f, 0.16f }, 0.0f, { 0.45f, 0.45f, 0.45f }, 0.6f, 0.45f, 0.9f, 0.6f, false, 0.0f, 0.0f, { 0.0f, 0.0f, 0.0f } },
+	{ "limestone", { 0.74f, 0.72f, 0.66f }, { 0.64f, 0.62f, 0.56f }, { 0.38f, 0.37f, 0.33f }, 0.25f, { 0.55f, 0.52f, 0.47f }, 0.2f, 0.35f, 1.1f, 0.8f, false, 0.0f, 0.0f, { 0.0f, 0.0f, 0.0f } },
+	{ "wood", { 0.47f, 0.39f, 0.30f }, { 0.38f, 0.30f, 0.22f }, { 0.20f, 0.15f, 0.11f }, 0.0f, { 0.0f, 0.0f, 0.0f }, 0.0f, 0.3f, 1.0f, 0.8f, true, 0.0f, 0.0f, { 0.0f, 0.0f, 0.0f } },
+	{ "rusty_iron", { 0.30f, 0.19f, 0.12f }, { 0.42f, 0.24f, 0.11f }, { 0.11f, 0.09f, 0.08f }, 0.3f, { 0.50f, 0.30f, 0.14f }, 0.0f, 0.0f, 0.8f, 0.8f, false, 0.0f, 0.0f, { 0.0f, 0.0f, 0.0f } },
+	{ "iron", { 0.22f, 0.22f, 0.23f }, { 0.17f, 0.17f, 0.18f }, { 0.08f, 0.08f, 0.09f }, 0.1f, { 0.36f, 0.26f, 0.18f }, 0.0f, 0.0f, 0.5f, 0.55f, false, 0.0f, 0.0f, { 0.0f, 0.0f, 0.0f } },
+	{ "old_wood", { 0.55f, 0.53f, 0.49f }, { 0.43f, 0.41f, 0.38f }, { 0.19f, 0.18f, 0.17f }, 0.0f, { 0.0f, 0.0f, 0.0f }, 0.0f, 0.6f, 1.3f, 0.9f, true, 0.0f, 0.0f, { 0.0f, 0.0f, 0.0f } },
+	// A weathered sandstone's, the ledges': gray green, fine beds, rust
+	{ "gray_sandstone", { 0.50f, 0.50f, 0.45f }, { 0.43f, 0.44f, 0.39f }, { 0.22f, 0.23f, 0.20f }, 0.0f, { 0.62f, 0.60f, 0.53f }, 0.7f, 0.15f, 0.9f, 0.88f,
+		false, 24.0f, 0.45f, { 0.50f, 0.34f, 0.20f } },
 };
 
 static const style_t *style_find(const char *name)
@@ -3158,12 +3488,36 @@ static void stone_texel(const style_t *style, float x, float y, float color[3], 
 	float height = broad * 0.6f + fine * 0.4f;
 
 	mix_color(color, style->base, style->second, smooth_step(0.35f, 0.7f, broad));
-	if (style->layering > 0.0f)
+	if (style->layering > 0.0f && style->bands > 0.0f)
+	{
+		// Fine beds, wavy, of varied thickness (a whole number of them a
+		// repeat, and of their waves: it tiles); every fourth a deeper
+		// parting (bands: a multiple of 4)
+		float bands = floorf(style->bands);
+		float wave = 0.25f * sinf(x * 2.0f * PROP_PI + broad * 4.0f) / bands + 0.05f * (tiling_fractal(x, y, 6, 3, 61u) - 0.5f);
+		float along = (y + wave) * bands;
+		float band = 0.5f + 0.5f * sinf(along * 2.0f * PROP_PI + 2.5f * tiling_fractal(x, y, 2, 2, 67u));
+		float parting = 1.0f - smooth_step(0.0f, 0.06f, fabsf(along / 4.0f - floorf(along / 4.0f + 0.5f)));
+
+		mix_color(color, color, style->second, band * style->layering * 0.5f);
+		mix_color(color, color, style->dark, parting * style->layering * 0.45f);
+		height -= band * style->layering * 0.05f + parting * style->layering * 0.18f;
+	}
+	else if (style->layering > 0.0f)
 	{
 		float band = 0.5f + 0.5f * sinf((y * 9.0f + broad * 1.6f) * 2.0f * PROP_PI);
 
 		mix_color(color, color, style->second, band * style->layering * 0.6f);
 		height -= band * style->layering * 0.08f;
+	}
+	if (style->stains > 0.0f)
+	{
+		// Rust: blotches, and runs down the sides (narrow across, long along
+		// y: noise along x alone, faded in and out by a broad one)
+		float blotch = smooth_step(0.55f, 0.85f, tiling_fractal(x, y, 6, 4, 71u)) * (0.5f + 0.5f * tiling_fractal(x, y, 16, 2, 83u));
+		float run = smooth_step(0.55f, 0.85f, tiling_fractal(x, 0.37f, 24, 2, 73u)) * smooth_step(0.5f, 0.75f, tiling_fractal(x, y, 4, 2, 79u));
+
+		mix_color(color, color, style->stain_color, clamp_float(blotch * 0.7f + run * 0.35f, 0.0f, 1.0f) * style->stains);
 	}
 	if (style->speckles > 0.0f)
 	{
@@ -3485,7 +3839,7 @@ bool prop_wood_template(const char *path)
 // ---------------------------------------------------------------------------
 // Recipes
 
-static const char *const kind_names[PROP_KIND_COUNT] = { "rock", "wall", "fence", "barrel" };
+static const char *const kind_names[PROP_KIND_COUNT] = { "rock", "wall", "fence", "barrel", "ledge" };
 
 const char *prop_kind_name(prop_kind_t kind)
 {
@@ -3587,6 +3941,17 @@ static const field_t fields[] =
 	{ "lid", FIELD_INT, offsetof(prop_recipe_t, lid) },
 	{ "lying", FIELD_INT, offsetof(prop_recipe_t, lying) },
 	{ "handle", FIELD_INT, offsetof(prop_recipe_t, handle) },
+	{ "beds", FIELD_INT, offsetof(prop_recipe_t, beds) },
+	{ "bed_variety", FIELD_FLOAT, offsetof(prop_recipe_t, bed_variety) },
+	{ "bed_steps", FIELD_FLOAT, offsetof(prop_recipe_t, bed_steps) },
+	{ "undercut", FIELD_FLOAT, offsetof(prop_recipe_t, undercut) },
+	{ "rounding", FIELD_FLOAT, offsetof(prop_recipe_t, rounding) },
+	{ "wander", FIELD_FLOAT, offsetof(prop_recipe_t, wander) },
+	{ "joints", FIELD_INT, offsetof(prop_recipe_t, joints) },
+	{ "joint_width", FIELD_FLOAT, offsetof(prop_recipe_t, joint_width) },
+	{ "slumps", FIELD_INT, offsetof(prop_recipe_t, slumps) },
+	{ "break_faces", FIELD_INT, offsetof(prop_recipe_t, break_faces) },
+	{ "break_flatness", FIELD_FLOAT, offsetof(prop_recipe_t, break_flatness) },
 	{ "variants", FIELD_INT, offsetof(prop_recipe_t, variants) },
 };
 
@@ -3614,6 +3979,15 @@ static const preset_t presets[] =
 		"facet_depth=0.45 flat_bottom=0.35 sink=0.1 resolution=52 moss=0.5 lichen=0.6" },
 	{ "pebbles", "triangles=2500 kind=rock style=granite length=0.28 height=0.15 width=0.22 boxiness=0.1 lumps=0.08 lump_size=0.3 grain=0.15 facets=1 "
 		"facet_depth=0.2 flat_bottom=0.1 stones=7 spread=0.45 sink=0.02 resolution=70 moss=0.25 lichen=0.2 texture_meters=0.6" },
+	{ "sandstone_ledge", "triangles=3000 kind=ledge style=gray_sandstone length=12 height=5 width=5 beds=8 bed_variety=0.6 bed_steps=0.35 "
+		"undercut=0.5 rounding=0.7 wander=0.8 lumps=0.4 lump_size=1.2 grain=0.4 joints=3 joint_width=0.3 slumps=4 layer_tilt=3 sink=0.4 "
+		"resolution=140 moss=0.7 lichen=0.35 texture_meters=3" },
+	{ "passage_ledge", "triangles=3000 kind=ledge style=gray_sandstone length=14 height=6 width=4 beds=9 bed_variety=0.6 bed_steps=0.3 "
+		"undercut=0.45 rounding=0.7 wander=0.7 lumps=0.4 lump_size=1.2 grain=0.4 joints=2 joint_width=0.3 slumps=2 layer_tilt=2 sink=0.4 "
+		"break_faces=1 break_flatness=0.8 resolution=150 moss=0.7 lichen=0.35 texture_meters=3" },
+	{ "low_ledge", "triangles=2000 kind=ledge style=gray_sandstone length=8 height=2.5 width=4 beds=4 bed_variety=0.5 bed_steps=0.3 "
+		"undercut=0.4 rounding=0.8 wander=0.6 lumps=0.35 lump_size=1.0 grain=0.4 joints=2 joint_width=0.2 slumps=3 layer_tilt=4 sink=0.3 "
+		"resolution=110 moss=0.8 lichen=0.35 texture_meters=3" },
 	{ "dry_wall", "triangles=6000 kind=wall style=granite wall_length=4 wall_height=1.1 wall_thickness=0.6 stone_size=0.4 batter=0.25 ruin=0.15 "
 		"boxiness=0.8 lumps=0.12 grain=0.5 facets=2 facet_depth=0.15 sink=0.05 resolution=9 moss=0.7 lichen=0.6" },
 	{ "ruined_wall", "triangles=7000 kind=wall style=limestone wall_length=4 wall_height=1.6 wall_thickness=0.7 stone_size=0.42 batter=0.15 ruin=0.65 "
@@ -3679,6 +4053,16 @@ static void base_defaults(prop_recipe_t *recipe)
 	recipe->hoop_width = 0.035f;
 	recipe->hoop_thickness = 0.004f;
 	recipe->lid = 1;
+	recipe->beds = 7;
+	recipe->bed_variety = 0.6f;
+	recipe->bed_steps = 0.3f;
+	recipe->undercut = 0.4f;
+	recipe->rounding = 0.6f;
+	recipe->wander = 0.6f;
+	recipe->joints = 3;
+	recipe->joint_width = 0.25f;
+	recipe->slumps = 3;
+	recipe->break_flatness = 0.8f;
 	snprintf(recipe->metal_style, sizeof(recipe->metal_style), "rusty_iron");
 }
 
@@ -3896,6 +4280,9 @@ bool prop_grow(const prop_recipe_t *recipe, const char *data_directory, prop_mes
 		case PROP_KIND_BARREL:
 			ok = grow_barrel(recipe, mesh_out);
 			break;
+		case PROP_KIND_LEDGE:
+			ok = grow_ledge(recipe, mesh_out);
+			break;
 		case PROP_KIND_ROCK:
 		default:
 			ok = grow_rock(recipe, mesh_out);
@@ -3917,9 +4304,9 @@ bool prop_grow(const prop_recipe_t *recipe, const char *data_directory, prop_mes
 		bool metal = strcmp(material->name, "metal") == 0;
 		const char (*given)[PROP_PATH_LENGTH] = metal ? recipe->metal_textures : recipe->textures;
 		const char *style = metal ? (recipe->metal_style[0] != '\0' ? recipe->metal_style : "rusty_iron")
-			: (recipe->style[0] != '\0' ? recipe->style : (recipe->kind == PROP_KIND_ROCK || recipe->kind == PROP_KIND_WALL ? "granite" : "wood"));
+			: (recipe->style[0] != '\0' ? recipe->style : (recipe->kind == PROP_KIND_FENCE || recipe->kind == PROP_KIND_BARREL ? "wood" : "granite"));
 
-		material->triplanar = recipe->kind == PROP_KIND_ROCK || recipe->kind == PROP_KIND_WALL;
+		material->triplanar = recipe->kind == PROP_KIND_ROCK || recipe->kind == PROP_KIND_WALL || recipe->kind == PROP_KIND_LEDGE;
 		material->weathered = !metal;
 		material->texture_meters = maximum_of(recipe->texture_meters, 0.05f);
 		if (given[0][0] != '\0')

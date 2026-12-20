@@ -50,6 +50,7 @@ typedef enum
 	PROP_KIND_WALL,
 	PROP_KIND_FENCE,
 	PROP_KIND_BARREL,
+	PROP_KIND_LEDGE,
 	PROP_KIND_COUNT
 } prop_kind_t;
 
@@ -127,6 +128,21 @@ typedef struct
 	int lid;                               // 1: a lid on its top; 0: open (a tub)
 	int lying;                             // 1: lying on its side
 	int handle;                            // 1: an iron handle over its top (a bucket)
+
+	// ledge: a sandstone outcrop of beds (its size: length, height, width
+	// above; layer_tilt: the beds' dip along X; lumps, lump_size: its faces'
+	// roughness; grain)
+	int beds;                              // beds of rock, bottom to top
+	float bed_variety;                     // 0: all as thick .. 1: very different
+	float bed_steps;                       // how far a bed steps in or out from the one below (meters)
+	float undercut;                        // how deep the soft beds are hollowed (meters)
+	float rounding;                        // the beds' edges worn round (0..1)
+	float wander;                          // how far its outline wanders (meters)
+	int joints;                            // vertical cracks through it
+	float joint_width;                     // their width at its top (meters)
+	int slumps;                            // blocks fallen at its foot
+	int break_faces;                       // 0; 1: its +Z side a joint's face; 2: both long sides (to stand two face to face: a passage)
+	float break_flatness;                  // those faces: 0 worn as the rest .. 1 flat
 
 	int variants;                          // made with the next seeds too, as name_1.pobj .. name_N.pobj (potop_prop --all)
 } prop_recipe_t;
