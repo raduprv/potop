@@ -3387,7 +3387,7 @@ static float tor_mass_distance(const tor_t *tor, vec_t p)
 			body = k == 0 ? plane : lerp(body, plane, h) + tor->blend * h * (1.0f - h);
 		}
 		body += tor->lumps_large * fractal3(scale(p, 1.0f / 0.9f), 2, tor->seed + 51u);
-		body += tor->lumps_middle * fractal3(scale(p, 1.0f / 0.25f), 3, tor->seed + 52u);
+		body += tor->lumps_middle * fractal3(scale(p, 1.0f / 0.3f), 2, tor->seed + 52u);
 		for (int k = 0; k < tor->spall_count; k++)
 		{
 			body = maximum_of(body, tor->spalls[k][3] - length_of(sub(p, vec(tor->spalls[k][0], tor->spalls[k][1], tor->spalls[k][2]))));
@@ -4927,8 +4927,10 @@ static bool grow_slab_boulder(const prop_recipe_t *recipe, tor_t *tor, prop_mesh
 	}
 	// (its edges' rounding: a share of its thickness; its faces' waves)
 	tor->blend = thick * random_between(&random, 0.08f, 0.14f);
-	tor->lumps_large = thick * 0.05f;
-	tor->lumps_middle = thick * 0.03f;
+	// (gentle: their slope well under the faces', or the distance goes
+	// flat over them and the weathering reads that as a crevice)
+	tor->lumps_large = minimum_of(thick * 0.05f, 0.05f);
+	tor->lumps_middle = minimum_of(thick * 0.02f, 0.012f);
 	since = seconds_now();
 	if (!tor_weather(tor, recipe->resolution < 40 ? 40 : (recipe->resolution > 400 ? 400 : recipe->resolution) / 2, false, true, 50))
 	{
