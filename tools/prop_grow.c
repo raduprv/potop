@@ -3393,8 +3393,8 @@ static float tor_mass_distance(const tor_t *tor, vec_t p)
 		}
 		// (each block its own: out or in, a little more often in; its
 		// edges' rounding)
-		out = lerp(-0.4f, 0.15f, (float)(hash_cell((int)sides, 7, 3, tor->seed + 81u) >> 8) / 16777216.0f);
-		radius = lerp(0.12f, 0.35f, (float)(hash_cell((int)sides, 11, 5, tor->seed + 85u) >> 8) / 16777216.0f);
+		out = lerp(-0.3f, 0.1f, (float)(hash_cell((int)sides, 7, 3, tor->seed + 81u) >> 8) / 16777216.0f);
+		radius = lerp(0.06f, 0.15f, (float)(hash_cell((int)sides, 11, 5, tor->seed + 85u) >> 8) / 16777216.0f);
 		t = clamp_float(nearest / radius, 0.0f, 1.0f);
 		best += radius * (1.0f - t) * (1.0f - t) - out;
 	}
