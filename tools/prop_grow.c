@@ -1687,15 +1687,180 @@ static void simplify(prop_mesh_t *mesh, size_t target, float most_error)
 // level): each full vertex's marks to the level's vertex nearest it,
 // averaged (the area it stands for), so the moss stays where it was as the
 // levels change; a vertex none came to takes its nearest full one's
+// A mesh's vertices in cells, for finding the nearest fast
+typedef struct
+{
+	vec_t origin;
+	float cell;
+	int counts[3];
+	uint32_t *starts;                    // each cell's first in items; one more at the end
+	uint32_t *items;
+} point_grid_t;
+
+static int point_cell(const point_grid_t *grid, vec_t p, int axis)
+{
+	float along = axis == 0 ? p.x - grid->origin.x : (axis == 1 ? p.y - grid->origin.y : p.z - grid->origin.z);
+	int cell = (int)floorf(along / grid->cell);
+
+	return cell < 0 ? 0 : (cell >= grid->counts[axis] ? grid->counts[axis] - 1 : cell);
+}
+
+static bool point_grid_make(point_grid_t *grid, const prop_mesh_t *mesh)
+{
+	vec_t low = vec(1e30f, 1e30f, 1e30f);
+	vec_t high = vec(-1e30f, -1e30f, -1e30f);
+	size_t cells;
+	float volume;
+
+	memset(grid, 0, sizeof(*grid));
+	for (size_t v = 0; v < mesh->vertex_count; v++)
+	{
+		vec_t p = vertex_position(mesh, (uint32_t)v);
+
+		low = vec(minimum_of(low.x, p.x), minimum_of(low.y, p.y), minimum_of(low.z, p.z));
+		high = vec(maximum_of(high.x, p.x), maximum_of(high.y, p.y), maximum_of(high.z, p.z));
+	}
+	if (mesh->vertex_count == 0)
+	{
+		return false;
+	}
+	// (about two vertices a cell, if they filled the box: a surface's fill
+	// fewer, so a little bigger)
+	volume = maximum_of((high.x - low.x) * (high.y - low.y) * (high.z - low.z), 1e-9f);
+	grid->cell = maximum_of(cbrtf(volume / (float)mesh->vertex_count * 2.0f) * 0.5f, 1e-4f);
+	grid->origin = low;
+	grid->counts[0] = (int)((high.x - low.x) / grid->cell) + 1;
+	grid->counts[1] = (int)((high.y - low.y) / grid->cell) + 1;
+	grid->counts[2] = (int)((high.z - low.z) / grid->cell) + 1;
+	cells = (size_t)grid->counts[0] * (size_t)grid->counts[1] * (size_t)grid->counts[2];
+	grid->starts = calloc(cells + 1, sizeof(uint32_t));
+	grid->items = malloc(mesh->vertex_count * sizeof(uint32_t));
+	if (grid->starts == NULL || grid->items == NULL)
+	{
+		free(grid->starts);
+		free(grid->items);
+		return false;
+	}
+	for (size_t v = 0; v < mesh->vertex_count; v++)
+	{
+		vec_t p = vertex_position(mesh, (uint32_t)v);
+		size_t cell = ((size_t)point_cell(grid, p, 2) * (size_t)grid->counts[1] + (size_t)point_cell(grid, p, 1)) * (size_t)grid->counts[0]
+			+ (size_t)point_cell(grid, p, 0);
+
+		grid->starts[cell + 1]++;
+	}
+	for (size_t c = 0; c < cells; c++)
+	{
+		grid->starts[c + 1] += grid->starts[c];
+	}
+	{
+		uint32_t *filled = calloc(cells, sizeof(uint32_t));
+
+		if (filled == NULL)
+		{
+			free(grid->starts);
+			free(grid->items);
+			return false;
+		}
+		for (size_t v = 0; v < mesh->vertex_count; v++)
+		{
+			vec_t p = vertex_position(mesh, (uint32_t)v);
+			size_t cell = ((size_t)point_cell(grid, p, 2) * (size_t)grid->counts[1] + (size_t)point_cell(grid, p, 1)) * (size_t)grid->counts[0]
+				+ (size_t)point_cell(grid, p, 0);
+
+			grid->items[grid->starts[cell] + filled[cell]++] = (uint32_t)v;
+		}
+		free(filled);
+	}
+	return true;
+}
+
+static void point_grid_free(point_grid_t *grid)
+{
+	free(grid->starts);
+	free(grid->items);
+	memset(grid, 0, sizeof(*grid));
+}
+
+// The mesh's vertex nearest a point; with a normal, one facing away counts
+// as four times as far (not across a thin wall: the other side's)
+static size_t point_nearest(const point_grid_t *grid, const prop_mesh_t *mesh, vec_t p, const vec_t *normal)
+{
+	int center[3] = { point_cell(grid, p, 0), point_cell(grid, p, 1), point_cell(grid, p, 2) };
+	int largest = grid->counts[0] > grid->counts[1] ? grid->counts[0] : grid->counts[1];
+	size_t nearest = 0;
+	float best = 1e30f;
+
+	largest = largest > grid->counts[2] ? largest : grid->counts[2];
+	// Rings of cells outward, till none nearer can be in the next
+	for (int ring = 0; ring <= largest; ring++)
+	{
+		float reach;
+
+		for (int z = center[2] - ring; z <= center[2] + ring; z++)
+		{
+			for (int y = center[1] - ring; y <= center[1] + ring; y++)
+			{
+				for (int x = center[0] - ring; x <= center[0] + ring; x++)
+				{
+					size_t cell;
+
+					// (its shell only, the inside done)
+					if (x < 0 || y < 0 || z < 0 || x >= grid->counts[0] || y >= grid->counts[1] || z >= grid->counts[2]
+						|| (abs(x - center[0]) != ring && abs(y - center[1]) != ring && abs(z - center[2]) != ring))
+					{
+						continue;
+					}
+					cell = ((size_t)z * (size_t)grid->counts[1] + (size_t)y) * (size_t)grid->counts[0] + (size_t)x;
+					for (uint32_t i = grid->starts[cell]; i < grid->starts[cell + 1]; i++)
+					{
+						uint32_t m = grid->items[i];
+						vec_t to = sub(vertex_position(mesh, m), p);
+						float distance = dot(to, to);
+
+						if (normal != NULL)
+						{
+							vec_t other = vec(mesh->vertices[m].normal[0], mesh->vertices[m].normal[1], mesh->vertices[m].normal[2]);
+
+							distance *= dot(other, *normal) > 0.0f ? 1.0f : 16.0f;
+						}
+						if (distance < best)
+						{
+							best = distance;
+							nearest = m;
+						}
+					}
+				}
+			}
+		}
+		// (the next ring's nearest possible: this ring's width away)
+		reach = (float)ring * grid->cell;
+		if (best < reach * reach)
+		{
+			break;
+		}
+	}
+	return nearest;
+}
+
 static void weathering_from(prop_mesh_t *made, const prop_mesh_t *full)
 {
 	float *sums = calloc(made->vertex_count * 4 + 4, sizeof(float));
 	// (the crevices' most too: an average of a crevice and the stone round
 	// it is no crevice, and the moss would go)
 	float *most = calloc(made->vertex_count + 1, sizeof(float));
+	point_grid_t made_grid;
+	point_grid_t full_grid;
 
-	if (sums == NULL || most == NULL)
+	if (sums == NULL || most == NULL || !point_grid_make(&made_grid, made))
 	{
+		free(sums);
+		free(most);
+		return;
+	}
+	if (!point_grid_make(&full_grid, full))
+	{
+		point_grid_free(&made_grid);
 		free(sums);
 		free(most);
 		return;
@@ -1704,23 +1869,8 @@ static void weathering_from(prop_mesh_t *made, const prop_mesh_t *full)
 	{
 		vec_t p = vertex_position(full, (uint32_t)f);
 		vec_t n = vec(full->vertices[f].normal[0], full->vertices[f].normal[1], full->vertices[f].normal[2]);
-		size_t nearest = 0;
-		float best = 1e30f;
+		size_t nearest = point_nearest(&made_grid, made, p, &n);
 
-		for (size_t m = 0; m < made->vertex_count; m++)
-		{
-			vec_t to = sub(vertex_position(made, (uint32_t)m), p);
-			float distance = dot(to, to);
-			// (not across a thin wall: the other side's vertex faces away)
-			vec_t other = vec(made->vertices[m].normal[0], made->vertices[m].normal[1], made->vertices[m].normal[2]);
-
-			distance *= dot(other, n) > 0.0f ? 1.0f : 16.0f;
-			if (distance < best)
-			{
-				best = distance;
-				nearest = m;
-			}
-		}
 		for (int k = 0; k < 3; k++)
 		{
 			sums[nearest * 4 + (size_t)k] += full->vertices[f].tangent[k];
@@ -1740,24 +1890,11 @@ static void weathering_from(prop_mesh_t *made, const prop_mesh_t *full)
 			made->vertices[m].tangent[3] = 1.0f;
 			continue;
 		}
-		{
-			vec_t p = vertex_position(made, (uint32_t)m);
-			size_t nearest = 0;
-			float best = 1e30f;
-
-			for (size_t f = 0; f < full->vertex_count; f++)
-			{
-				vec_t to = sub(vertex_position(full, (uint32_t)f), p);
-
-				if (dot(to, to) < best)
-				{
-					best = dot(to, to);
-					nearest = f;
-				}
-			}
-			memcpy(made->vertices[m].tangent, full->vertices[nearest].tangent, sizeof(float) * 4);
-		}
+		memcpy(made->vertices[m].tangent, full->vertices[point_nearest(&full_grid, full, vertex_position(made, (uint32_t)m), NULL)].tangent,
+			sizeof(float) * 4);
 	}
+	point_grid_free(&made_grid);
+	point_grid_free(&full_grid);
 	free(sums);
 	free(most);
 }
@@ -1904,6 +2041,7 @@ static bool carve(const scene_t *scene, const prop_recipe_t *recipe, float stone
 	grid_t grid;
 	prop_mesh_t surface;
 	prop_mesh_t own;                     // its own level, done (the others' weathering)
+	prop_mesh_t chain;                   // its own level, before it was moved and weathered (the others' start)
 	float shift = 0.0f;
 	size_t targets[4];
 	size_t previous_count = 0;
@@ -1914,6 +2052,7 @@ static bool carve(const scene_t *scene, const prop_recipe_t *recipe, float stone
 	memset(&grid, 0, sizeof(grid));
 	memset(&surface, 0, sizeof(surface));
 	memset(&own, 0, sizeof(own));
+	memset(&chain, 0, sizeof(chain));
 	if (!grid_fill(&grid, scene, recipe->resolution, stone_size))
 	{
 		free(grid.values);
@@ -1968,7 +2107,10 @@ static bool carve(const scene_t *scene, const prop_recipe_t *recipe, float stone
 			mesh->lod_errors[level - 1] = previous_error;
 			continue;
 		}
-		if (!mesh_copy(&surface, &made))
+		// (the levels from its own level, simplified further: not from the
+		// carved surface again, hundreds of thousands of triangles each
+		// time; not from the level before either, worse each step)
+		if (!mesh_copy(level == 0 ? &surface : &chain, &made))
 		{
 			ok = false;
 			break;
@@ -1986,6 +2128,12 @@ static bool carve(const scene_t *scene, const prop_recipe_t *recipe, float stone
 		// (each level at least as far off as the one before)
 		previous_error = maximum_of(surface_error(&grid, &made), previous_error);
 		step_time(level == 0 ? "normals, its error" : "level: normals, its error", &since);
+		if (level == 0 && !mesh_copy(&made, &chain))
+		{
+			prop_mesh_free(&made);
+			ok = false;
+			break;
+		}
 		if (level > 0)
 		{
 			mesh->lod_errors[level - 1] = previous_error;
@@ -2029,6 +2177,7 @@ static bool carve(const scene_t *scene, const prop_recipe_t *recipe, float stone
 	free(grid.values);
 	prop_mesh_free(&surface);
 	prop_mesh_free(&own);
+	prop_mesh_free(&chain);
 	if (!ok)
 	{
 		prop_error("No memory for its levels of detail");
