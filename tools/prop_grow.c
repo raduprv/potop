@@ -7531,6 +7531,9 @@ static const preset_t presets[] =
 	{ "low_outcrop", "triangles=4000 kind=ledge style=gray_sandstone length=7 height=2.2 width=5 beds=4 bed_variety=0.6 bed_steps=0.25 "
 		"undercut=0.2 overhang=0 taper=1.6 laminae=0.5 rounding=0.4 wander=0.7 lumps=0.3 lump_size=1.5 grain=0.4 joints=2 joint_width=0.2 "
 		"slumps=8 blocks=3 ragged_top=0.5 layer_tilt=5 sink=0.25 resolution=170 moss=0.7 lichen=0.3 texture_meters=3" },
+	{ "granite_slab", "triangles=8000 detail_mm=10 kind=tor shape_only=5 style=granite color_texture=textures/granite_face.png "
+		"normal_texture=textures/granite_face_normal.png arm_texture=textures/granite_face_arm.png length=2.2 height=0.6 width=1.5 "
+		"face_lumps=0 grain=0 crease_degrees=40 dual_contouring=1 smoothing=0 sink=0.08 resolution=200 moss=0.5 lichen=0.6 texture_meters=2" },
 	{ "tor", "triangles=60000 detail_mm=10 kind=tor style=granite color_texture=textures/granite_face.png normal_texture=textures/granite_face_normal.png "
 		"arm_texture=textures/granite_face_arm.png length=9 height=4.5 width=7 stacks=1 slab_thin=0.35 slab_thick=1.0 shrink=0.5 irregular=0.6 "
 		"bevel=0.03 cap_stones=2 joint_spacing=2.0 joint_angle=10 joint_wave=0.7 joint_continuity=0.6 erosion=0.5 open_joints=0.3 sheet_wave=0.6 crease_degrees=40 dual_contouring=1 smoothing=0 grain=0.4 sink=0.3 resolution=160 moss=0.5 lichen=0.5 texture_meters=8" },
