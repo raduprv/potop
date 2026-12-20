@@ -882,6 +882,12 @@ static void panel(editor_t *editor)
 			recipe->kind == PROP_KIND_WALL ? 40 : 400);
 		whole(context, "Triangles, at most (0: all)", &recipe->triangles, 0, 200000);
 		slider(context, "Detail kept (mm off; 0: by count)", &recipe->detail_mm, 0.0f, 100.0f, 0.5f);
+		{
+			nk_bool sharp = recipe->dual_contouring != 0 ? nk_true : nk_false;
+
+			nk_checkbox_label(context, "Flat faces, sharp edges (dual contouring)", &sharp);
+			recipe->dual_contouring = sharp != nk_false ? 1 : 0;
+		}
 		whole(context, "Smoothing (times)", &recipe->smoothing, 0, 8);
 		slider(context, "Sharp edges past (degrees; 0: none)", &recipe->crease_degrees, 0.0f, 90.0f, 1.0f);
 		nk_tree_pop(context);

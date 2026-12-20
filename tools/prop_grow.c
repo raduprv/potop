@@ -773,7 +773,81 @@ static const float no_tangent[4] = { 1.0f, 0.0f, 0.0f, 1.0f };
 
 // The surface (surface nets): a vertex in each cell it passes through, two
 // triangles across each edge it crosses, facing out
-static bool surface_nets(const grid_t *grid, prop_mesh_t *mesh)
+// The surface's normal at a point near it, from the scene's distances
+// (not the grid's: those blur an edge's two faces into one)
+static vec_t scene_normal(const scene_t *scene, vec_t p, float step)
+{
+	float here = scene_distance(scene, p, step * 4.0f);
+	vec_t gradient = vec(scene_distance(scene, add(p, vec(step, 0.0f, 0.0f)), step * 4.0f) - here,
+		scene_distance(scene, add(p, vec(0.0f, step, 0.0f)), step * 4.0f) - here,
+		scene_distance(scene, add(p, vec(0.0f, 0.0f, step)), step * 4.0f) - here);
+
+	return normalized(gradient);
+}
+
+// Dual contouring's vertex in a cell: where the planes through its
+// crossings (each crossing's point and the surface's normal there) meet
+// best, a little drawn to the crossings' middle (a flat face's planes
+// all alike leave it free along them); where that falls outside the cell
+// (nearly parallel planes), the middle. Points in the cell's units.
+static vec_t cell_feature(const vec_t *points, const vec_t *normals, int count, vec_t middle)
+{
+	double a[3][3] = { { 0.0 } };
+	double b[3] = { 0.0 };
+	double pull = 0.05;
+	double inverse[3][3];
+	double determinant;
+	vec_t found;
+
+	for (int i = 0; i < count; i++)
+	{
+		double n[3] = { normals[i].x, normals[i].y, normals[i].z };
+		double d = (double)dot(normals[i], points[i]);
+
+		for (int r = 0; r < 3; r++)
+		{
+			for (int c = 0; c < 3; c++)
+			{
+				a[r][c] += n[r] * n[c];
+			}
+			b[r] += n[r] * d;
+		}
+	}
+	for (int r = 0; r < 3; r++)
+	{
+		a[r][r] += pull;
+	}
+	b[0] += pull * middle.x;
+	b[1] += pull * middle.y;
+	b[2] += pull * middle.z;
+	determinant = a[0][0] * (a[1][1] * a[2][2] - a[1][2] * a[2][1]) - a[0][1] * (a[1][0] * a[2][2] - a[1][2] * a[2][0])
+		+ a[0][2] * (a[1][0] * a[2][1] - a[1][1] * a[2][0]);
+	if (fabs(determinant) < 1e-12)
+	{
+		return middle;
+	}
+	inverse[0][0] = (a[1][1] * a[2][2] - a[1][2] * a[2][1]) / determinant;
+	inverse[0][1] = (a[0][2] * a[2][1] - a[0][1] * a[2][2]) / determinant;
+	inverse[0][2] = (a[0][1] * a[1][2] - a[0][2] * a[1][1]) / determinant;
+	inverse[1][0] = (a[1][2] * a[2][0] - a[1][0] * a[2][2]) / determinant;
+	inverse[1][1] = (a[0][0] * a[2][2] - a[0][2] * a[2][0]) / determinant;
+	inverse[1][2] = (a[0][2] * a[1][0] - a[0][0] * a[1][2]) / determinant;
+	inverse[2][0] = (a[1][0] * a[2][1] - a[1][1] * a[2][0]) / determinant;
+	inverse[2][1] = (a[0][1] * a[2][0] - a[0][0] * a[2][1]) / determinant;
+	inverse[2][2] = (a[0][0] * a[1][1] - a[0][1] * a[1][0]) / determinant;
+	found = vec((float)(inverse[0][0] * b[0] + inverse[0][1] * b[1] + inverse[0][2] * b[2]),
+		(float)(inverse[1][0] * b[0] + inverse[1][1] * b[1] + inverse[1][2] * b[2]),
+		(float)(inverse[2][0] * b[0] + inverse[2][1] * b[1] + inverse[2][2] * b[2]));
+	// (outside its cell it would make spikes: kept in it)
+	return vec(clamp_float(found.x, 0.0f, 1.0f), clamp_float(found.y, 0.0f, 1.0f), clamp_float(found.z, 0.0f, 1.0f));
+}
+
+// The surface through the grid: a vertex in each cell it passes through,
+// four cells' round each edge it crosses made a quad. With a scene, each
+// vertex where its crossings' planes meet (dual contouring: flat faces
+// flat, edges and corners sharp); without, at their middle (surface nets:
+// all rounded a cell's worth)
+static bool surface_nets(const grid_t *grid, const scene_t *scene, prop_mesh_t *mesh)
 {
 	int cells[3] = { grid->counts[0] - 1, grid->counts[1] - 1, grid->counts[2] - 1 };
 	size_t cell_total = (size_t)cells[0] * (size_t)cells[1] * (size_t)cells[2];
@@ -794,6 +868,8 @@ static bool surface_nets(const grid_t *grid, prop_mesh_t *mesh)
 				int inside = 0;
 				vec_t sum = vec(0.0f, 0.0f, 0.0f);
 				int crossings = 0;
+				vec_t points[12];
+				vec_t normals[12];
 				size_t index = ((size_t)z * (size_t)cells[1] + (size_t)y) * (size_t)cells[0] + (size_t)x;
 
 				cell_vertex[index] = -1;
@@ -821,12 +897,23 @@ static bool surface_nets(const grid_t *grid, prop_mesh_t *mesh)
 							vec_t a = vec((float)(c & 1), (float)((c >> 1) & 1), (float)((c >> 2) & 1));
 							vec_t b = vec((float)(other & 1), (float)((other >> 1) & 1), (float)((other >> 2) & 1));
 
-							sum = add(sum, add(a, scale(sub(b, a), t)));
+							points[crossings] = add(a, scale(sub(b, a), t));
+							sum = add(sum, points[crossings]);
 							crossings++;
 						}
 					}
 				}
 				sum = scale(sum, 1.0f / (float)crossings);
+				if (scene != NULL)
+				{
+					vec_t origin = grid_point(grid, x, y, z);
+
+					for (int i = 0; i < crossings; i++)
+					{
+						normals[i] = scene_normal(scene, add(origin, scale(points[i], grid->cell)), grid->cell * 0.05f);
+					}
+					sum = cell_feature(points, normals, crossings, sum);
+				}
 				if (!mesh_vertex(mesh, add(grid_point(grid, x, y, z), scale(sum, grid->cell)), vec(0.0f, 1.0f, 0.0f), 0.0f, 0.0f, no_tangent))
 				{
 					free(cell_vertex);
@@ -2220,7 +2307,7 @@ static bool carve(const scene_t *scene, const prop_recipe_t *recipe, float stone
 		return false;
 	}
 	step_time("the grid's distances", &since);
-	if (!surface_nets(&grid, &surface))
+	if (!surface_nets(&grid, recipe->dual_contouring ? scene : NULL, &surface))
 	{
 		free(grid.values);
 		prop_mesh_free(&surface);
@@ -5232,6 +5319,7 @@ static const field_t fields[] =
 	{ "detail_mm", FIELD_FLOAT, offsetof(prop_recipe_t, detail_mm) },
 	{ "smoothing", FIELD_INT, offsetof(prop_recipe_t, smoothing) },
 	{ "crease_degrees", FIELD_FLOAT, offsetof(prop_recipe_t, crease_degrees) },
+	{ "dual_contouring", FIELD_INT, offsetof(prop_recipe_t, dual_contouring) },
 	{ "length", FIELD_FLOAT, offsetof(prop_recipe_t, length) },
 	{ "height", FIELD_FLOAT, offsetof(prop_recipe_t, height) },
 	{ "width", FIELD_FLOAT, offsetof(prop_recipe_t, width) },
@@ -5351,10 +5439,10 @@ static const preset_t presets[] =
 		"slumps=8 blocks=3 ragged_top=0.5 layer_tilt=5 sink=0.25 resolution=170 moss=0.7 lichen=0.3 texture_meters=3" },
 	{ "tor", "triangles=60000 detail_mm=10 kind=tor style=granite color_texture=textures/granite_face.png normal_texture=textures/granite_face_normal.png "
 		"arm_texture=textures/granite_face_arm.png length=9 height=4.5 width=7 stacks=1 slab_thin=0.3 slab_thick=1.0 shrink=0.8 irregular=0.6 "
-		"bevel=0.07 cap_stones=2 profile=0.6 chips=1 chip_size=0.4 cracks=0.6 crack_width=0.1 crack_depth=0.25 crease_degrees=40 grain=0.4 sink=0.3 resolution=160 moss=0.5 lichen=0.5 texture_meters=8" },
+		"bevel=0.07 cap_stones=2 profile=0.6 chips=1 chip_size=0.4 cracks=0.6 crack_width=0.1 crack_depth=0.25 crease_degrees=40 dual_contouring=1 smoothing=0 grain=0.4 sink=0.3 resolution=160 moss=0.5 lichen=0.5 texture_meters=8" },
 	{ "tor_stacks", "triangles=80000 detail_mm=10 kind=tor style=granite color_texture=textures/granite_face.png "
 		"normal_texture=textures/granite_face_normal.png arm_texture=textures/granite_face_arm.png length=14 height=5 width=8 stacks=3 slab_thin=0.3 slab_thick=1.0 shrink=0.82 "
-		"irregular=0.6 bevel=0.07 cap_stones=3 profile=0.6 chips=1 chip_size=0.4 cracks=0.6 crack_width=0.1 crack_depth=0.25 crease_degrees=40 grain=0.4 sink=0.3 resolution=200 moss=0.5 lichen=0.5 texture_meters=8" },
+		"irregular=0.6 bevel=0.07 cap_stones=3 profile=0.6 chips=1 chip_size=0.4 cracks=0.6 crack_width=0.1 crack_depth=0.25 crease_degrees=40 dual_contouring=1 smoothing=0 grain=0.4 sink=0.3 resolution=200 moss=0.5 lichen=0.5 texture_meters=8" },
 	{ "dry_wall", "triangles=6000 kind=wall style=granite wall_length=4 wall_height=1.1 wall_thickness=0.6 stone_size=0.4 batter=0.25 ruin=0.15 "
 		"boxiness=0.8 lumps=0.12 grain=0.5 facets=2 facet_depth=0.15 sink=0.05 resolution=9 moss=0.7 lichen=0.6" },
 	{ "ruined_wall", "triangles=7000 kind=wall style=limestone wall_length=4 wall_height=1.6 wall_thickness=0.7 stone_size=0.42 batter=0.15 ruin=0.65 "

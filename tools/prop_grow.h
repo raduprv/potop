@@ -78,6 +78,7 @@ typedef struct
 	float detail_mm;                       // rock, wall, ledge, tor: over 0, simplified only as far as this (mm off the carved surface, about); triangles: at most
 	int smoothing;                         // carved ones: how many times the surface is smoothed after carving (0..8; 2: as it always was)
 	float crease_degrees;                  // carved ones: over 0, edges whose faces turn more than this sharp in the light (their vertices split; 0: all smooth)
+	int dual_contouring;                   // carved ones: 1: the surface's vertices where its faces' planes meet (flat faces, sharp edges); 0: surface nets (rounded a cell's worth)
 
 	// rock
 	float length;                          // its size (meters): along X, up, along Z
