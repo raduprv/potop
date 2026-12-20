@@ -3104,6 +3104,9 @@ typedef struct
 	float arc_start;                     // the arc: from (radians round the lump's middle)
 	float arc_length;                    // so far round
 	float branch_height;                 // off it by up to this (meters; under 0: down)
+	int below;                           // only over this crack (-1: anywhere)
+	int above;                           // only under this one (-1: anywhere)
+	float facing[3];                     // only on this side of the lump's middle (0, 0, 0: either)
 	int stop;                            // only on one side of this crack (-1: right round)
 	float stop_side;                     // which (1: where that one's across is over 0; -1: under)
 	uint32_t seed;
@@ -3163,7 +3166,7 @@ struct tor
 	// ball ended cutter's, along a plane, so deep in, so wide (its width
 	// changing slowly along it, its middle going this way and that)
 	int crack_count;
-	tor_crack_t cracks[16];              // their stops and parents: cracks before them
+	tor_crack_t cracks[24];              // their stops, parents, ends: cracks before them
 	bool pillows;                        // the cracks the edges of pillows (in its distance), not sculpted
 	float cap;                           // its top cut off this high (meters; 0: not), tilted, wavy
 	float cap_tilt[2];
@@ -3347,6 +3350,7 @@ static float tor_cell_distance(const tor_t *tor, vec_t p, const float across[2],
 
 // Only its shape: the lump, pressed in, lumpy
 static float tor_crack_across(const tor_t *tor, const tor_crack_t *crack, vec_t p);
+static bool tor_crack_here(const tor_t *tor, const tor_crack_t *crack, vec_t p, float margin);
 
 static float tor_mass_distance(const tor_t *tor, vec_t p)
 {
@@ -3384,8 +3388,14 @@ static float tor_mass_distance(const tor_t *tor, vec_t p)
 
 		for (int c = 0; c < tor->crack_count; c++)
 		{
-			float across = tor_crack_across(tor, &tor->cracks[c], p);
+			float across;
 
+			// (one with ends: only between them; elsewhere as if not there)
+			if (!tor_crack_here(tor, &tor->cracks[c], p, 0.0f))
+			{
+				continue;
+			}
+			across = tor_crack_across(tor, &tor->cracks[c], p);
 			if (across > 0.0f)
 			{
 				sides |= 1u << c;
@@ -3513,7 +3523,19 @@ static float tor_crack_across(const tor_t *tor, const tor_crack_t *crack, vec_t 
 // more than margin)
 static bool tor_crack_here(const tor_t *tor, const tor_crack_t *crack, vec_t p, float margin)
 {
-	return crack->stop < 0 || tor_crack_across(tor, &tor->cracks[crack->stop], p) * crack->stop_side > -margin;
+	if (crack->stop >= 0 && tor_crack_across(tor, &tor->cracks[crack->stop], p) * crack->stop_side <= -margin)
+	{
+		return false;
+	}
+	if (crack->below >= 0 && tor_crack_across(tor, &tor->cracks[crack->below], p) <= -margin)
+	{
+		return false;
+	}
+	if (crack->above >= 0 && tor_crack_across(tor, &tor->cracks[crack->above], p) >= margin)
+	{
+		return false;
+	}
+	return (p.x - tor->blob_center[0]) * crack->facing[0] + (p.z - tor->blob_center[2]) * crack->facing[2] >= -margin;
 }
 
 // Its lips: round over this share of its half width
@@ -4206,6 +4228,9 @@ static bool grow_tor_mass(const prop_recipe_t *recipe, tor_t *tor, prop_mesh_t *
 			crack->stop = -1;
 			crack->stop_side = 1.0f;
 			crack->parent = -1;
+			crack->below = -1;
+			crack->above = -1;
+			crack->facing[0] = crack->facing[1] = crack->facing[2] = 0.0f;
 			crack->half = maximum_of(recipe->crack_width * 0.5f, 0.0005f);
 			crack->half_least = clamp_float(recipe->crack_width_least * 0.5f, 0.0f, crack->half);
 			crack->depth = maximum_of(recipe->crack_depth, crack->half * 2.0f);
@@ -4228,7 +4253,7 @@ static bool grow_tor_mass(const prop_recipe_t *recipe, tor_t *tor, prop_mesh_t *
 			second[1] = n[2] * first[0] - n[0] * first[2];
 			second[2] = n[0] * first[1] - n[1] * first[0];
 		}
-		for (int b = 0; b < branches && tor->crack_count < 16; b++)
+		for (int b = 0; b < branches && tor->crack_count < 24; b++)
 		{
 			int parent = uprights + (int)(random_unit(&random) * (float)lying) % lying;
 			tor_crack_t *crack = &tor->cracks[tor->crack_count++];
@@ -4239,6 +4264,52 @@ static bool grow_tor_mass(const prop_recipe_t *recipe, tor_t *tor, prop_mesh_t *
 			crack->arc_length = random_between(&random, 0.6f, 1.6f);
 			crack->branch_height = random_between(&random, 0.3f, 0.45f) * height * 0.75f / (float)lying * (random_unit(&random) < 0.5f ? -1.0f : 1.0f);
 			crack->seed = tor->seed + (uint32_t)tor->crack_count * 101u;
+		}
+		// (short steep ones, from a lying crack down to the one under it,
+		// 75 degrees from flat: each on a plane across the lump's side at
+		// an angle round it, between the two only, on that side only)
+		for (int k = 0; k < 8 && tor->crack_count < 24; k++)
+		{
+			int lower = uprights + (int)(random_unit(&random) * (float)(lying - 1)) % (lying - 1);
+			tor_crack_t *crack = &tor->cracks[tor->crack_count];
+			float around = random_between(&random, 0.0f, 2.0f * PROP_PI);
+			float lean = (random_unit(&random) < 0.5f ? -1.0f : 1.0f) * 15.0f * PROP_PI / 180.0f;
+			float tangent[3] = { -sinf(around), 0.0f, cosf(around) };
+			float middle_y = height * (heights[lower] + heights[lower + 1]) * 0.5f;
+			float *n = crack->normal;
+			float *first = crack->tangents[0];
+			float *second = crack->tangents[1];
+			float size;
+
+			*crack = tor->cracks[0];
+			// (its normal round the lump, leaning up or down by 15 degrees:
+			// the crack 75 degrees from flat)
+			n[0] = tangent[0] * cosf(lean);
+			n[1] = sinf(lean);
+			n[2] = tangent[2] * cosf(lean);
+			crack->offset = n[0] * tor->blob_center[0] + n[1] * middle_y + n[2] * tor->blob_center[2];
+			crack->rise = 0.05f;
+			crack->length = 0.6f;
+			crack->parent = -1;
+			crack->stop = -1;
+			crack->below = lower;
+			crack->above = lower + 1;
+			crack->facing[0] = cosf(around);
+			crack->facing[1] = 0.0f;
+			crack->facing[2] = sinf(around);
+			crack->seed = tor->seed + (uint32_t)(tor->crack_count + 50) * 101u;
+			first[0] = cosf(around);
+			first[1] = 0.0f;
+			first[2] = sinf(around);
+			second[0] = n[1] * first[2] - n[2] * first[1];
+			second[1] = n[2] * first[0] - n[0] * first[2];
+			second[2] = n[0] * first[1] - n[1] * first[0];
+			size = sqrtf(second[0] * second[0] + second[1] * second[1] + second[2] * second[2]);
+			for (int j = 0; j < 3; j++)
+			{
+				second[j] /= size;
+			}
+			tor->crack_count++;
 		}
 	}
 	tor->lumps_large = clamp_float(recipe->face_lumps, 0.0f, 1.0f) * smaller * 0.15f;
