@@ -3181,6 +3181,13 @@ struct tor
 	float cap;                           // its top cut off this high (meters; 0: not), tilted, wavy
 	float cap_tilt[2];
 	float cap_columns[4];                // each column's share of it (by the upright cracks' sides)
+	// A boulder split along joints (a slab): a convex body of planes (each
+	// a, b, c, d: a*x + b*y + c*z = d, outward), its spalls (shallow dishes
+	// where flakes came off: spheres, x, y, z, radius)
+	int facet_count;
+	float facets[16][4];
+	int spall_count;
+	float spalls[8][4];
 	float blend;                         // the dents' edges smoothed over this far (meters)
 	float lumps_large;                   // its lumps' (meters): large, middle, small
 	float lumps_middle;
@@ -3365,6 +3372,28 @@ static bool tor_crack_here(const tor_t *tor, const tor_crack_t *crack, vec_t p, 
 
 static float tor_mass_distance(const tor_t *tor, vec_t p)
 {
+	// (a boulder of planes: inside all of them; its spalls dished out)
+	if (tor->facet_count > 0)
+	{
+		float body = -1e9f;
+
+		// (its planes met smoothly: its edges round by blend; each face a
+		// little wavy, not sawn flat)
+		for (int k = 0; k < tor->facet_count; k++)
+		{
+			float plane = p.x * tor->facets[k][0] + p.y * tor->facets[k][1] + p.z * tor->facets[k][2] - tor->facets[k][3];
+			float h = clamp_float(0.5f + 0.5f * (plane - body) / tor->blend, 0.0f, 1.0f);
+
+			body = k == 0 ? plane : lerp(body, plane, h) + tor->blend * h * (1.0f - h);
+		}
+		body += tor->lumps_large * fractal3(scale(p, 1.0f / 0.9f), 2, tor->seed + 51u);
+		body += tor->lumps_middle * fractal3(scale(p, 1.0f / 0.25f), 3, tor->seed + 52u);
+		for (int k = 0; k < tor->spall_count; k++)
+		{
+			body = maximum_of(body, tor->spalls[k][3] - length_of(sub(p, vec(tor->spalls[k][0], tor->spalls[k][1], tor->spalls[k][2]))));
+		}
+		return body;
+	}
 	float dx = p.x - tor->blob_center[0];
 	float dy = p.y - tor->blob_center[1];
 	float dz = p.z - tor->blob_center[2];
@@ -4393,10 +4422,9 @@ static bool tor_settle(tor_field_t *field, unsigned char *solid, int ground)
 
 // Weathered: the lump (as it is, its cracks not in it) on voxels, worn away
 // step by step; the field its smoothed distance
-static bool tor_weather(tor_t *tor, int across_count, bool in_blocks)
+static bool tor_weather(tor_t *tor, int across_count, bool in_blocks, bool curvature_only, int steps)
 {
 	const int radius = 3;                // the air it sees: within so many voxels
-	const int steps = in_blocks ? 220 : 70;
 	const float wear = 0.22f;            // a step's, of a voxel's life, by air over hardness
 	const float joint_weakness = 0.4f;   // along a joint, this hard
 	tor_field_t *field = &tor->field;
@@ -4543,6 +4571,12 @@ static bool tor_weather(tor_t *tor, int across_count, bool in_blocks)
 				}
 				h = lerp(0.7f, 1.4f, (float)(hash_cell((int)sides, 13, 7, tor->seed + 91u) >> 8) / 16777216.0f);
 				h *= 1.0f + 0.35f * fractal3(scale(p, 1.0f / 0.8f), 2, tor->seed + 93u);
+				// (a boulder of planes: softer spots here and there, small,
+				// for pits; granite crumbling grain by grain)
+				if (tor->facet_count > 0)
+				{
+					h = 1.0f + 0.35f * fractal3(scale(p, 1.0f / 0.5f), 2, tor->seed + 95u) + 0.25f * fractal3(scale(p, 1.0f / 0.15f), 2, tor->seed + 97u);
+				}
 				if (nearest < field->step * 1.5f)
 				{
 					h *= joint_weakness;
@@ -4611,7 +4645,7 @@ static bool tor_weather(tor_t *tor, int across_count, bool in_blocks)
 			// (in blocks: only what sees more air than a flat face wears,
 			// corners most: they go round, its faces stay; as a flow by its
 			// curvature)
-			if (in_blocks)
+			if (curvature_only)
 			{
 				life[at] -= wear * maximum_of((float)air / (float)offset_count - 0.5f, 0.0f) * 2.0f / hard[at];
 			}
@@ -4759,6 +4793,24 @@ static bool tor_weather(tor_t *tor, int across_count, bool in_blocks)
 				memcpy(distance, spare, count * sizeof(float));
 			}
 		}
+		// (a boulder of planes: where weathering took little, its own smooth
+		// faces, not the voxels' steps; where it took more, the voxels')
+		if (tor->facet_count > 0)
+		{
+			for (int z = 0; z < field->counts[2]; z++)
+			{
+				for (int y = 0; y < field->counts[1]; y++)
+				{
+					for (int x = 0; x < field->counts[0]; x++)
+					{
+						size_t at = tor_voxel(field, x, y, z);
+						vec_t p = vec(field->origin[0] + (float)x * field->step, field->origin[1] + (float)y * field->step, field->origin[2] + (float)z * field->step);
+
+						distance[at] = maximum_of(tor_mass_distance(tor, p), distance[at] - 0.8f * field->step);
+					}
+				}
+			}
+		}
 	}
 	free(solid);
 	free(life);
@@ -4772,8 +4824,130 @@ static bool tor_weather(tor_t *tor, int across_count, bool in_blocks)
 // pressed flat here and there (irregular: how many, how far); convex, no
 // hollow anywhere (the joints cut it next);
 // lumpy on three scales (large: face_lumps; middle and small: grain)
+// A boulder split along joints, lying on the ground: a slab (its three
+// sides length, width, height; disc-like, its height under two thirds of
+// its width): its faces the joints' planes, two great ones (top and bottom,
+// a little off parallel: a wedge), its outline 5 to 8 sides, not quite
+// upright; a corner or two broken off; flakes gone here and there (spalls);
+// then weathered on voxels a little (its edges round, a few centimeters;
+// its faces pitted)
+static bool grow_slab_boulder(const prop_recipe_t *recipe, tor_t *tor, prop_mesh_t *mesh)
+{
+	random_t random;
+	scene_t scene = { NULL, 0, NULL, NULL };
+	float half_length = maximum_of(recipe->length, 0.2f) * 0.5f;
+	float half_width = maximum_of(recipe->width, 0.2f) * 0.5f;
+	float thick = maximum_of(recipe->height, 0.1f);
+	float foot = -0.3f - maximum_of(recipe->sink, 0.0f);
+	int sides;
+	float start;
+	bool ok;
+	double since;
+
+	random_seed(&random, recipe->seed * 7907u + 29u);
+	tor->shape_only = true;
+	// (its bottom: lying on the ground, tilted a little; its top: off
+	// parallel to it, a wedge)
+	{
+		float tilt_x = random_between(&random, -0.12f, 0.12f);
+		float tilt_z = random_between(&random, -0.12f, 0.12f);
+		vec_t down = normalized(vec(tilt_x, -1.0f, tilt_z));
+		vec_t up = normalized(vec(tilt_x + random_between(&random, -0.25f, 0.25f), 1.0f, tilt_z + random_between(&random, -0.25f, 0.25f)));
+
+		tor->facets[0][0] = down.x;
+		tor->facets[0][1] = down.y;
+		tor->facets[0][2] = down.z;
+		tor->facets[0][3] = -foot * -down.y;
+		tor->facets[1][0] = up.x;
+		tor->facets[1][1] = up.y;
+		tor->facets[1][2] = up.z;
+		tor->facets[1][3] = (foot + thick) * up.y;
+	}
+	tor->facet_count = 2;
+	// (its outline: sides round it, each at its own angle, its distance
+	// by the ellipse of its length and width, a little in; each leaning a
+	// little off upright)
+	sides = 5 + (int)(random_unit(&random) * 3.99f);
+	start = random_between(&random, 0.0f, 2.0f * PROP_PI);
+	for (int k = 0; k < sides; k++)
+	{
+		float angle = start + ((float)k + random_between(&random, -0.3f, 0.3f)) * 2.0f * PROP_PI / (float)sides;
+		vec_t normal = normalized(vec(cosf(angle), random_between(&random, -0.45f, 0.45f), sinf(angle)));
+		float reach = hypotf(half_length * cosf(angle), half_width * sinf(angle)) * random_between(&random, 0.72f, 1.0f);
+		float *facet = tor->facets[tor->facet_count++];
+
+		facet[0] = normal.x;
+		facet[1] = normal.y;
+		facet[2] = normal.z;
+		// (through the point at its reach, at its middle height)
+		facet[3] = normal.x * cosf(angle) * reach + normal.y * (foot + thick * 0.5f) + normal.z * sinf(angle) * reach;
+	}
+	// (a corner or two broken off its top: a plane slanting down outward)
+	for (int k = (int)(random_unit(&random) * 2.99f); k > 0; k--)
+	{
+		float angle = random_between(&random, 0.0f, 2.0f * PROP_PI);
+		float slant = random_between(&random, 0.6f, 1.1f);
+		vec_t normal = normalized(vec(cosf(angle) * sinf(slant), cosf(slant), sinf(angle) * sinf(slant)));
+		float reach = hypotf(half_length * cosf(angle), half_width * sinf(angle)) * random_between(&random, 0.55f, 0.8f);
+		float *facet = tor->facets[tor->facet_count++];
+
+		facet[0] = normal.x;
+		facet[1] = normal.y;
+		facet[2] = normal.z;
+		facet[3] = normal.x * cosf(angle) * reach + normal.y * (foot + thick) + normal.z * sinf(angle) * reach;
+	}
+	// (spalls: by its top's edges and on its sides, shallow)
+	tor->spall_count = 2 + (int)(random_unit(&random) * 2.99f);
+	for (int k = 0; k < tor->spall_count; k++)
+	{
+		float angle = random_between(&random, 0.0f, 2.0f * PROP_PI);
+		float radius = thick * random_between(&random, 1.2f, 2.5f);
+		float depth = thick * random_between(&random, 0.04f, 0.09f);
+		float reach = hypotf(half_length * cosf(angle), half_width * sinf(angle)) * random_between(&random, 0.85f, 1.0f);
+		float height = foot + thick * random_between(&random, 0.55f, 1.0f);
+		vec_t outward = normalized(vec(cosf(angle), random_between(&random, 0.2f, 0.9f), sinf(angle)));
+		vec_t middle = add(vec(cosf(angle) * reach, height, sinf(angle) * reach), scale(outward, radius - depth));
+
+		tor->spalls[k][0] = middle.x;
+		tor->spalls[k][1] = middle.y;
+		tor->spalls[k][2] = middle.z;
+		tor->spalls[k][3] = radius;
+	}
+	{
+		float reach = maximum_of(half_length, half_width) + 0.1f;
+
+		tor->low[0] = -reach;
+		tor->high[0] = reach;
+		tor->low[2] = -reach;
+		tor->high[2] = reach;
+		tor->low[1] = foot;
+		tor->high[1] = foot + thick * 1.3f + 0.1f;
+	}
+	// (its edges' rounding: a share of its thickness; its faces' waves)
+	tor->blend = thick * random_between(&random, 0.08f, 0.14f);
+	tor->lumps_large = thick * 0.05f;
+	tor->lumps_middle = thick * 0.03f;
+	since = seconds_now();
+	if (!tor_weather(tor, recipe->resolution < 40 ? 40 : (recipe->resolution > 400 ? 400 : recipe->resolution) / 2, false, true, 50))
+	{
+		free(tor);
+		prop_error("No memory");
+		return false;
+	}
+	step_time("weathering on voxels", &since);
+	scene.tor = tor;
+	ok = carve(&scene, recipe, 0.0f, mesh);
+	free(tor->field.values);
+	free(tor);
+	return ok;
+}
+
 static bool grow_tor_mass(const prop_recipe_t *recipe, tor_t *tor, prop_mesh_t *mesh)
 {
+	if (recipe->shape_only == 5)
+	{
+		return grow_slab_boulder(recipe, tor, mesh);
+	}
 	random_t random;
 	scene_t scene = { NULL, 0, NULL, NULL };
 	float irregular = clamp_float(recipe->irregular, 0.0f, 1.0f);
@@ -5020,7 +5194,7 @@ static bool grow_tor_mass(const prop_recipe_t *recipe, tor_t *tor, prop_mesh_t *
 	{
 		double since = seconds_now();
 
-		if (!tor_weather(tor, recipe->shape_only == 4 ? 170 : 220, recipe->shape_only == 4))
+		if (!tor_weather(tor, recipe->shape_only == 4 ? 170 : 220, recipe->shape_only == 4, recipe->shape_only == 4, recipe->shape_only == 4 ? 220 : 70))
 		{
 			free(tor);
 			prop_error("No memory");
