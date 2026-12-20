@@ -4841,6 +4841,9 @@ static bool grow_slab_boulder(const prop_recipe_t *recipe, tor_t *tor, prop_mesh
 	float half_width = maximum_of(recipe->width, 0.2f) * 0.5f;
 	float thick = maximum_of(recipe->height, 0.1f);
 	float foot = -0.3f - maximum_of(recipe->sink, 0.0f);
+	// (its least side: its edges' rounding, its spalls, its lumps by it;
+	// by its height alone a pillar went round as a column)
+	float least = minimum_of(thick, 2.0f * minimum_of(half_length, half_width));
 	int sides;
 	float start;
 	float lean;
@@ -4907,11 +4910,14 @@ static bool grow_slab_boulder(const prop_recipe_t *recipe, tor_t *tor, prop_mesh
 	for (int k = 0; k < tor->spall_count; k++)
 	{
 		float angle = random_between(&random, 0.0f, 2.0f * PROP_PI);
-		float radius = thick * random_between(&random, 1.2f, 2.5f);
-		float depth = thick * random_between(&random, 0.04f, 0.09f);
+		float radius = least * random_between(&random, 1.2f, 2.5f);
+		float depth = least * random_between(&random, 0.04f, 0.09f);
 		float reach = hypotf(half_length * cosf(angle), half_width * sinf(angle)) * random_between(&random, 0.85f, 1.0f);
-		float height = foot + thick * random_between(&random, 0.55f, 1.0f);
-		vec_t outward = normalized(vec(cosf(angle), random_between(&random, 0.2f, 0.9f), sinf(angle)));
+		// (lying: by its top's edges; standing, taller than wide: anywhere
+		// up its sides, facing out, not cupping its top)
+		bool standing = thick > least * 1.2f;
+		float height = foot + thick * (standing ? random_between(&random, 0.15f, 0.85f) : random_between(&random, 0.55f, 1.0f));
+		vec_t outward = normalized(vec(cosf(angle), standing ? random_between(&random, -0.1f, 0.25f) : random_between(&random, 0.2f, 0.9f), sinf(angle)));
 		vec_t middle = add(vec(cosf(angle) * reach, height, sinf(angle) * reach), scale(outward, radius - depth));
 
 		tor->spalls[k][0] = middle.x;
@@ -4933,11 +4939,11 @@ static bool grow_slab_boulder(const prop_recipe_t *recipe, tor_t *tor, prop_mesh
 		tor->high[1] = foot + thick + 0.45f * reach + 0.15f;
 	}
 	// (its edges' rounding: a share of its thickness; its faces' waves)
-	tor->blend = thick * random_between(&random, 0.08f, 0.14f);
+	tor->blend = least * random_between(&random, 0.08f, 0.14f);
 	// (gentle: their slope well under the faces', or the distance goes
 	// flat over them and the weathering reads that as a crevice)
-	tor->lumps_large = minimum_of(thick * 0.05f, 0.05f);
-	tor->lumps_middle = minimum_of(thick * 0.02f, 0.012f);
+	tor->lumps_large = minimum_of(least * 0.05f, 0.05f);
+	tor->lumps_middle = minimum_of(least * 0.02f, 0.012f);
 	since = seconds_now();
 	if (!tor_weather(tor, recipe->resolution < 40 ? 40 : (recipe->resolution > 400 ? 400 : recipe->resolution), false, true, 100))
 	{
