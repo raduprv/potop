@@ -20,6 +20,7 @@
 #include "prop_grow.h"
 
 #include <math.h>
+#include <time.h>
 #include <stdarg.h>
 #include <stdio.h>
 #include <stdlib.h>
@@ -1872,8 +1873,34 @@ static bool mesh_append(prop_mesh_t *mesh, const prop_mesh_t *level)
 // The stones' surface into the mesh: their foot sink deep in the ground
 // (y 0), the weather's marks on it; and its levels of detail, each
 // simplified from the same surface, with marks of its own
+// POTOP_PROP_TIMES set: how long carve's steps take, on stderr
+static double seconds_now(void)
+{
+	struct timespec now;
+
+	clock_gettime(CLOCK_MONOTONIC, &now);
+	return (double)now.tv_sec + (double)now.tv_nsec * 1e-9;
+}
+
+static void step_time(const char *step, double *since)
+{
+	static int asked = -1;
+	double now = seconds_now();
+
+	if (asked < 0)
+	{
+		asked = getenv("POTOP_PROP_TIMES") != NULL ? 1 : 0;
+	}
+	if (asked)
+	{
+		fprintf(stderr, "  %-28s %8.3f s\n", step, now - *since);
+	}
+	*since = now;
+}
+
 static bool carve(const scene_t *scene, const prop_recipe_t *recipe, float stone_size, prop_mesh_t *mesh)
 {
+	double since = seconds_now();
 	grid_t grid;
 	prop_mesh_t surface;
 	prop_mesh_t own;                     // its own level, done (the others' weathering)
@@ -1887,14 +1914,26 @@ static bool carve(const scene_t *scene, const prop_recipe_t *recipe, float stone
 	memset(&grid, 0, sizeof(grid));
 	memset(&surface, 0, sizeof(surface));
 	memset(&own, 0, sizeof(own));
-	if (!grid_fill(&grid, scene, recipe->resolution, stone_size) || !surface_nets(&grid, &surface))
+	if (!grid_fill(&grid, scene, recipe->resolution, stone_size))
+	{
+		free(grid.values);
+		return false;
+	}
+	step_time("the grid's distances", &since);
+	if (!surface_nets(&grid, &surface))
 	{
 		free(grid.values);
 		prop_mesh_free(&surface);
 		return false;
 	}
+	step_time("surface nets", &since);
+	if (getenv("POTOP_PROP_TIMES") != NULL)
+	{
+		fprintf(stderr, "  (%zu triangles carved; the grid %d x %d x %d)\n", surface.index_count / 3, grid.counts[0], grid.counts[1], grid.counts[2]);
+	}
 	drop_crumbs(&surface);
 	smooth_surface(&surface, recipe->smoothing < 0 ? 0 : (recipe->smoothing > 8 ? 8 : recipe->smoothing));
+	step_time("crumbs, smoothing", &since);
 	if (surface.index_count == 0)
 	{
 		free(grid.values);
@@ -1936,14 +1975,17 @@ static bool carve(const scene_t *scene, const prop_recipe_t *recipe, float stone
 		}
 		// (its own: as far as the error allowed lets it, if any, then to its
 		// most triangles still if more; its levels: by count)
+		step_time(level == 0 ? "copy" : "level: copy", &since);
 		if (level == 0 && recipe->detail_mm > 0.0f)
 		{
 			simplify(&made, 4, recipe->detail_mm * 0.001f);
 		}
 		simplify(&made, targets[level], 0.0f);
+		step_time(level == 0 ? "simplify" : "level: simplify", &since);
 		surface_normals(&made);
 		// (each level at least as far off as the one before)
 		previous_error = maximum_of(surface_error(&grid, &made), previous_error);
+		step_time(level == 0 ? "normals, its error" : "level: normals, its error", &since);
 		if (level > 0)
 		{
 			mesh->lod_errors[level - 1] = previous_error;
@@ -1964,6 +2006,7 @@ static bool carve(const scene_t *scene, const prop_recipe_t *recipe, float stone
 		if (level == 0)
 		{
 			weathering(&grid, &made, -shift);
+			step_time("weathering", &since);
 		}
 		for (size_t i = 0; i < made.vertex_count; i++)
 		{
@@ -1977,6 +2020,7 @@ static bool carve(const scene_t *scene, const prop_recipe_t *recipe, float stone
 		{
 			weathering_from(&made, &own);
 			ok = mesh_append(mesh, &made);
+			step_time("level: weathering from its own", &since);
 		}
 		previous_count = made.index_count / 3;
 		material_level_done(mesh, material, level);
