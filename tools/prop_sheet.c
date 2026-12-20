@@ -454,6 +454,12 @@ static void draw_visit(void *context, const object_file_vertex_t *a, const objec
 		}
 		corner_from_vertex(&corners[k], vertices[k], weathered);
 	}
+	// (POTOP_SHEET_CULL: back faces left out, as the game does)
+	if (draw->raster->samples != NULL && getenv("POTOP_SHEET_CULL") != NULL
+		&& (corners[1].x - corners[0].x) * (corners[2].y - corners[0].y) - (corners[2].x - corners[0].x) * (corners[1].y - corners[0].y) > 0.0f)
+	{
+		return;
+	}
 	raster_triangle(draw->raster, corners, !draw->camera->orthographic, draw->raster->samples != NULL ? SURFACE_PROP : SURFACE_NOTHING);
 }
 
@@ -678,7 +684,8 @@ static void render_view(prop_sheet_t *sheet, const prop_sheet_settings_t *settin
 		float aspect = (float)width / (float)height;
 		// (far enough that its bounding sphere fits, either way across)
 		// (its bounding sphere is loose round a rock: a little closer)
-		float distance = radius / sinf(fminf(half_view, atanf(tanf(half_view) * aspect))) * 0.75f;
+		float distance = radius / sinf(fminf(half_view, atanf(tanf(half_view) * aspect))) * 0.75f
+			* (getenv("POTOP_SHEET_ZOOM") != NULL ? 1.0f / fmaxf(strtof(getenv("POTOP_SHEET_ZOOM"), NULL), 0.1f) : 1.0f);
 		float eye[3] = {
 			center[0] + sinf(yaw) * cosf(pitch) * distance,
 			center[1] + sinf(pitch) * distance,

@@ -5,6 +5,10 @@
 // checkered ground of one meter squares. No textures, no moss: it shows
 // the shape, fast (a picture in a second or so, against lavapipe's ten),
 // for iterating on a generator. potop_prop --sheet makes one.
+//
+// For looking closer: POTOP_SHEET_ZOOM (how much nearer the camera, 1:
+// the whole prop) and POTOP_SHEET_CULL (back faces left out, as the game
+// draws them: a triangle turned the wrong way shows as a hole).
 
 #ifndef PROP_SHEET_H
 #define PROP_SHEET_H
