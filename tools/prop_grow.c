@@ -3165,6 +3165,8 @@ struct tor
 	int crack_count;
 	tor_crack_t cracks[16];              // their stops and parents: cracks before them
 	bool pillows;                        // the cracks the edges of pillows (in its distance), not sculpted
+	float cap;                           // its top cut off this high (meters; 0: not), tilted, wavy
+	float cap_tilt[2];
 	float blend;                         // the dents' edges smoothed over this far (meters)
 	float lumps_large;                   // its lumps' (meters): large, middle, small
 	float lumps_middle;
@@ -3373,7 +3375,7 @@ static float tor_mass_distance(const tor_t *tor, vec_t p)
 	// surface only)
 	if (tor->pillows && tor->crack_count > 0 && fabsf(best) < 1.0f)
 	{
-		const float radius = 0.25f;
+		float radius;
 		uint32_t sides = 0;
 		float nearest = 1e9f;
 		float out;
@@ -3389,9 +3391,23 @@ static float tor_mass_distance(const tor_t *tor, vec_t p)
 			}
 			nearest = minimum_of(nearest, fabsf(across));
 		}
-		out = lerp(-0.15f, 0.1f, (float)(hash_cell((int)sides, 7, 3, tor->seed + 81u) >> 8) / 16777216.0f);
+		// (each block its own: out or in, a little more often in; its
+		// edges' rounding)
+		out = lerp(-0.4f, 0.15f, (float)(hash_cell((int)sides, 7, 3, tor->seed + 81u) >> 8) / 16777216.0f);
+		radius = lerp(0.12f, 0.35f, (float)(hash_cell((int)sides, 11, 5, tor->seed + 85u) >> 8) / 16777216.0f);
 		t = clamp_float(nearest / radius, 0.0f, 1.0f);
 		best += radius * (1.0f - t) * (1.0f - t) - out;
+	}
+	// (its top cut off, after the pillows: flat, tilted a little, wavy,
+	// its edge round)
+	if (tor->cap > 0.0f)
+	{
+		const float round = 0.2f;
+		float top = tor->cap + tor->cap_tilt[0] * p.x + tor->cap_tilt[1] * p.z + 0.12f * fractal3(vec(p.x / 2.0f, 3.3f, p.z / 2.0f), 2, tor->seed + 83u);
+		float plane = p.y - top;
+		float h = clamp_float(0.5f + 0.5f * (best - plane) / round, 0.0f, 1.0f);
+
+		best = lerp(plane, best, h) + round * h * (1.0f - h);
 	}
 	// (lumps: large, middle, small; everywhere: a jump in the distance is
 	// a hole in its mesh)
@@ -4067,6 +4083,13 @@ static bool grow_tor_mass(const prop_recipe_t *recipe, tor_t *tor, prop_mesh_t *
 	tor->blob_radii[2] = maximum_of(recipe->width, 0.5f) * 0.5f;
 	tor->blob_center[0] = 0.0f;
 	tor->blob_center[1] = height - tor->blob_radii[1];
+	// (with cracks: taller, deep in the ground, its top cut off: its sides
+	// steep at the ground, no belly under it)
+	if (recipe->cracks > 0.0f)
+	{
+		tor->blob_radii[1] = height * 0.85f;
+		tor->blob_center[1] = height * 0.35f;
+	}
 	tor->blob_center[2] = 0.0f;
 	tor->blob_turn = random_between(&random, -0.3f, 0.3f);
 	smaller = minimum_of(minimum_of(tor->blob_radii[0], tor->blob_radii[1]), tor->blob_radii[2]);
@@ -4117,6 +4140,10 @@ static bool grow_tor_mass(const prop_recipe_t *recipe, tor_t *tor, prop_mesh_t *
 
 		tor->crack_count = uprights + lying;
 		tor->pillows = true;
+		// (its top cut off, a little under where its dome would be)
+		tor->cap = height * random_between(&random, 0.8f, 0.88f);
+		tor->cap_tilt[0] = random_between(&random, -0.04f, 0.04f);
+		tor->cap_tilt[1] = random_between(&random, -0.04f, 0.04f);
 		for (int c = 0; c < uprights; c++)
 		{
 			tilts[c] = PROP_PI * 0.5f;
@@ -4129,7 +4156,7 @@ static bool grow_tor_mass(const prop_recipe_t *recipe, tor_t *tor, prop_mesh_t *
 			int k = uprights + c;
 
 			tilts[k] = clamp_float(recipe->crack_tilt, 0.0f, 90.0f) * PROP_PI / 180.0f;
-			heights[k] = lerp(0.15f, 0.9f, ((float)c + random_between(&random, 0.3f, 0.7f)) / (float)lying);
+			heights[k] = lerp(0.12f, 0.82f, ((float)c + random_between(&random, 0.1f, 0.9f)) / (float)lying);
 			arounds[k] = random_between(&random, 0.0f, 2.0f * PROP_PI);
 			aside[k] = 0.0f;
 		}
@@ -4154,8 +4181,8 @@ static bool grow_tor_mass(const prop_recipe_t *recipe, tor_t *tor, prop_mesh_t *
 			crack->half = maximum_of(recipe->crack_width * 0.5f, 0.0005f);
 			crack->half_least = clamp_float(recipe->crack_width_least * 0.5f, 0.0f, crack->half);
 			crack->depth = maximum_of(recipe->crack_depth, crack->half * 2.0f);
-			crack->length = 1.5f;
-			crack->rise = c < uprights ? 0.15f : rise;
+			crack->length = c < uprights ? 1.0f : 1.5f;
+			crack->rise = c < uprights ? 0.2f : rise;
 			crack->seed = tor->seed + (uint32_t)c * 101u;
 			// (two directions along its plane)
 			helper[0] = fabsf(n[1]) < 0.9f ? 0.0f : 1.0f;
