@@ -140,7 +140,9 @@ typedef struct
 	float wander;                          // how far its outline wanders (meters)
 	int joints;                            // vertical cracks through it
 	float joint_width;                     // their width at its top (meters)
-	int slumps;                            // blocks fallen at its foot
+	float overhang;                        // how much further worn back down low than up high (meters): the top over its foot
+	float laminae;                         // how many of the hard beds are split in thin plates (0..1)
+	int slumps;                            // blocks fallen at its foot (a third big, the rest rubble)
 	int break_faces;                       // 0; 1: its +Z side a joint's face; 2: both long sides (to stand two face to face: a passage)
 	float break_flatness;                  // those faces: 0 worn as the rest .. 1 flat
 

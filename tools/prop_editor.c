@@ -773,6 +773,8 @@ static void panel(editor_t *editor)
 			slider(context, "Beds: how different", &recipe->bed_variety, 0.0f, 1.0f, 0.02f);
 			slider(context, "Beds: steps in, out (m)", &recipe->bed_steps, 0.0f, 2.0f, 0.01f);
 			slider(context, "Soft beds hollowed (m)", &recipe->undercut, 0.0f, 3.0f, 0.01f);
+			slider(context, "Thin plates", &recipe->laminae, 0.0f, 1.0f, 0.02f);
+			slider(context, "Worn back down low (m)", &recipe->overhang, -2.0f, 4.0f, 0.02f);
 			slider(context, "Edges worn round", &recipe->rounding, 0.0f, 1.0f, 0.02f);
 			slider(context, "Beds' dip (degrees)", &recipe->layer_tilt, -30.0f, 30.0f, 0.5f);
 			slider(context, "Outline wanders (m)", &recipe->wander, 0.0f, 4.0f, 0.02f);
@@ -781,7 +783,7 @@ static void panel(editor_t *editor)
 			slider(context, "Grain", &recipe->grain, 0.0f, 1.0f, 0.02f);
 			whole(context, "Joints (cracks)", &recipe->joints, 0, 16);
 			slider(context, "Their width up top (m)", &recipe->joint_width, 0.01f, 2.0f, 0.01f);
-			whole(context, "Fallen blocks", &recipe->slumps, 0, 32);
+			whole(context, "Fallen blocks", &recipe->slumps, 0, 48);
 			whole(context, "Break faces (0, +Z, both)", &recipe->break_faces, 0, 2);
 			if (recipe->break_faces > 0)
 			{
