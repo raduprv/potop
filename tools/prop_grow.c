@@ -3100,6 +3100,8 @@ typedef struct
 	float depth;                         // how far in from the surface (meters)
 	float length;                        // its width and its middle changing over about this far (meters)
 	float rise;                          // its middle off its plane, at most (meters)
+	int stop;                            // only on one side of this crack (-1: right round)
+	float stop_side;                     // which (1: where that one's across is over 0; -1: under)
 	uint32_t seed;
 } tor_crack_t;
 
@@ -3157,7 +3159,7 @@ struct tor
 	// ball ended cutter's, along a plane, so deep in, so wide (its width
 	// changing slowly along it, its middle going this way and that)
 	int crack_count;
-	tor_crack_t cracks[4];
+	tor_crack_t cracks[4];               // their stops: cracks before them
 	float blend;                         // the dents' edges smoothed over this far (meters)
 	float lumps_large;                   // its lumps' (meters): large, middle, small
 	float lumps_middle;
@@ -3425,6 +3427,13 @@ static float tor_crack_across(const tor_crack_t *crack, vec_t p)
 	return p.x * crack->normal[0] + p.y * crack->normal[1] + p.z * crack->normal[2] - crack->offset - wander;
 }
 
+// Whether a crack is at a point (on its side of the crack it stops at, by
+// more than margin)
+static bool tor_crack_here(const tor_t *tor, const tor_crack_t *crack, vec_t p, float margin)
+{
+	return crack->stop < 0 || tor_crack_across(&tor->cracks[crack->stop], p) * crack->stop_side > -margin;
+}
+
 // Its lips: round over this share of its half width
 static float tor_crack_lip(float half)
 {
@@ -3551,6 +3560,10 @@ static bool tor_sculpt(const tor_t *tor, prop_mesh_t *mesh)
 					float step_across;
 					float step_along;
 
+					if (!tor_crack_here(tor, crack, pa, length) && !tor_crack_here(tor, crack, pb, length))
+					{
+						continue;
+					}
 					half = tor_crack_half(crack, middle);
 					target = maximum_of(minimum_of(half * 0.5f, tor_crack_lip(half) * 0.7f), 0.0002f);
 					across_a = tor_crack_across(crack, pa);
@@ -3676,7 +3689,12 @@ static bool tor_sculpt(const tor_t *tor, prop_mesh_t *mesh)
 		{
 			const tor_crack_t *crack = &tor->cracks[c];
 
-			push = maximum_of(push, tor_crack_push(crack, tor_crack_across(crack, p), tor_crack_half(crack, p)));
+			// (one that stops at another: up to that one's middle, where
+			// that one is deepest: its end lost in it)
+			if (tor_crack_here(tor, crack, p, 0.0f))
+			{
+				push = maximum_of(push, tor_crack_push(crack, tor_crack_across(crack, p), tor_crack_half(crack, p)));
+			}
 		}
 
 		if (push > 0.0f)
@@ -4034,9 +4052,14 @@ static bool grow_tor_mass(const prop_recipe_t *recipe, tor_t *tor, prop_mesh_t *
 	// any width)
 	if (recipe->cracks > 0.0f)
 	{
-		float tilts[2] = { clamp_float(recipe->crack_tilt, 0.0f, 90.0f) * PROP_PI / 180.0f, PROP_PI * 0.5f };
+		// (a lying one, an upright one, both right round; a lying one lower,
+		// round one side of the upright one only: from it at the back to it
+		// at the front)
+		float tilts[3] = { clamp_float(recipe->crack_tilt, 0.0f, 90.0f) * PROP_PI / 180.0f, PROP_PI * 0.5f, 0.0f };
+		float heights[3] = { 0.55f, 0.55f, 0.3f };
+		int stops[3] = { -1, -1, 1 };
 
-		tor->crack_count = 2;
+		tor->crack_count = 3;
 		for (int c = 0; c < tor->crack_count; c++)
 		{
 			tor_crack_t *crack = &tor->cracks[c];
@@ -4050,7 +4073,9 @@ static bool grow_tor_mass(const prop_recipe_t *recipe, tor_t *tor, prop_mesh_t *
 			n[0] = sinf(tilts[c]) * cosf(around);
 			n[1] = cosf(tilts[c]);
 			n[2] = sinf(tilts[c]) * sinf(around);
-			crack->offset = n[0] * tor->blob_center[0] + n[1] * height * 0.55f + n[2] * tor->blob_center[2];
+			crack->offset = n[0] * tor->blob_center[0] + n[1] * height * heights[c] + n[2] * tor->blob_center[2];
+			crack->stop = stops[c];
+			crack->stop_side = 1.0f;
 			crack->half = maximum_of(recipe->crack_width * 0.5f, 0.0005f);
 			crack->half_least = clamp_float(recipe->crack_width_least * 0.5f, 0.0f, crack->half);
 			crack->depth = maximum_of(recipe->crack_depth, crack->half * 2.0f);
