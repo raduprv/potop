@@ -1485,8 +1485,13 @@ static bool collapse_refresh(collapse_t *collapse, int iteration)
 
 // Down to about target triangles (or as near as it goes without spoiling
 // the shape)
-static void simplify(prop_mesh_t *mesh, size_t target)
+// To target triangles at most, and (most_error over 0) no collapse that
+// would move the surface by more than about most_error (meters): the
+// quadrics' error is the squared distances to a vertex's planes, summed
+// (about four of them, counted roughly)
+static void simplify(prop_mesh_t *mesh, size_t target, float most_error)
 {
+	double limit = most_error > 0.0f ? 4.0 * (double)most_error * (double)most_error : 1e30;
 	collapse_t collapse;
 	size_t deleted_count = 0;
 	bool *gone_a = NULL;
@@ -1540,6 +1545,15 @@ static void simplify(prop_mesh_t *mesh, size_t target)
 			collapse.triangles[t].dirty = false;
 		}
 		threshold = 1e-9 * pow((double)iteration + 3.0, 7.0);
+		// (as far as the limit lets it, a few rounds more there, then done)
+		if (threshold > limit)
+		{
+			if (threshold > limit * 1e3)
+			{
+				break;
+			}
+			threshold = limit;
+		}
 		triangles_now = collapse.triangle_count;
 		for (size_t t = 0; t < triangles_now && ok; t++)
 		{
@@ -1890,12 +1904,17 @@ static bool carve(const scene_t *scene, const prop_recipe_t *recipe, float stone
 	}
 	// Its own as asked; the levels a quarter, a twelfth, a fortieth of it
 	targets[0] = recipe->triangles > 0 ? (size_t)recipe->triangles : surface.index_count / 3;
-	targets[1] = targets[0] / 4 > 48 ? targets[0] / 4 : 48;
-	targets[2] = targets[0] / 12 > 32 ? targets[0] / 12 : 32;
-	targets[3] = targets[0] / 40 > 24 ? targets[0] / 40 : 24;
 	for (int level = 0; level < 4 && ok; level++)
 	{
 		prop_mesh_t made;
+
+		// (the levels from what its own came to: by the error, it may be fewer)
+		if (level == 1)
+		{
+			targets[1] = previous_count / 4 > 48 ? previous_count / 4 : 48;
+			targets[2] = previous_count / 12 > 32 ? previous_count / 12 : 32;
+			targets[3] = previous_count / 40 > 24 ? previous_count / 40 : 24;
+		}
 
 		// No fewer than the level before (a small one): that one again
 		if (level > 0 && targets[level] * 10 >= previous_count * 9)
@@ -1915,7 +1934,13 @@ static bool carve(const scene_t *scene, const prop_recipe_t *recipe, float stone
 			ok = false;
 			break;
 		}
-		simplify(&made, targets[level]);
+		// (its own: as far as the error allowed lets it, if any, then to its
+		// most triangles still if more; its levels: by count)
+		if (level == 0 && recipe->detail_mm > 0.0f)
+		{
+			simplify(&made, 4, recipe->detail_mm * 0.001f);
+		}
+		simplify(&made, targets[level], 0.0f);
 		surface_normals(&made);
 		// (each level at least as far off as the one before)
 		previous_error = maximum_of(surface_error(&grid, &made), previous_error);
@@ -2604,6 +2629,11 @@ typedef struct
 	float reach;                         // from the center, at most
 	float bottom;
 	float top;
+	// Its sides' profile, round it: a wave of 2 and 3 lobes; where over 0
+	// bulging (in at its top and its bottom), under 0 undercut (in at its
+	// bottom, its top a lip)
+	float profile_phases[2];
+	float profile_depth;                 // meters, at most
 } tor_slab_t;
 
 struct tor
@@ -2668,6 +2698,23 @@ static float tor_distance(const tor_t *tor, vec_t p, float give_up)
 			continue;
 		}
 		across = polygon_distance(slab->corners, slab->corner_count, p.x, p.z) + noise;
+		if (slab->profile_depth > 0.0f)
+		{
+			float angle = atan2f(p.z - slab->center[1], p.x - slab->center[0]);
+			float wave = 0.6f * sinf(2.0f * angle + slab->profile_phases[0]) + 0.4f * sinf(3.0f * angle + slab->profile_phases[1]);
+			float t = clamp_float((p.y - slab->bottom) / maximum_of(slab->top - slab->bottom, 0.01f), 0.0f, 1.0f);
+
+			if (wave > 0.0f)
+			{
+				float from_middle = 2.0f * t - 1.0f;
+
+				across += slab->profile_depth * wave * from_middle * from_middle;
+			}
+			else
+			{
+				across += slab->profile_depth * -wave * (1.0f - t) * (1.0f - t);
+			}
+		}
 		qx = across + tor->bevel;
 		qy = up + tor->bevel;
 		distance = hypotf(maximum_of(qx, 0.0f), maximum_of(qy, 0.0f)) + minimum_of(maximum_of(qx, qy), 0.0f) - tor->bevel;
@@ -2916,6 +2963,15 @@ static bool grow_tor(const prop_recipe_t *recipe, prop_mesh_t *mesh)
 			top = tor->slabs[tor->slab_count].top;
 			tor->slab_count++;
 		}
+	}
+	// The slabs' sides' profiles: deeper the thicker
+	for (int s = 0; s < tor->slab_count; s++)
+	{
+		tor_slab_t *slab = &tor->slabs[s];
+
+		slab->profile_phases[0] = random_between(&random, 0.0f, 2.0f * PROP_PI);
+		slab->profile_phases[1] = random_between(&random, 0.0f, 2.0f * PROP_PI);
+		slab->profile_depth = clamp_float(recipe->profile, 0.0f, 1.0f) * (slab->top - slab->bottom) * random_between(&random, 0.25f, 0.45f);
 	}
 	// Its bounds
 	tor->low[0] = tor->low[1] = tor->low[2] = 1e9f;
@@ -4619,6 +4675,7 @@ static const field_t fields[] =
 	{ "resolution", FIELD_INT, offsetof(prop_recipe_t, resolution) },
 	{ "sink", FIELD_FLOAT, offsetof(prop_recipe_t, sink) },
 	{ "triangles", FIELD_INT, offsetof(prop_recipe_t, triangles) },
+	{ "detail_mm", FIELD_FLOAT, offsetof(prop_recipe_t, detail_mm) },
 	{ "length", FIELD_FLOAT, offsetof(prop_recipe_t, length) },
 	{ "height", FIELD_FLOAT, offsetof(prop_recipe_t, height) },
 	{ "width", FIELD_FLOAT, offsetof(prop_recipe_t, width) },
@@ -4681,6 +4738,7 @@ static const field_t fields[] =
 	{ "irregular", FIELD_FLOAT, offsetof(prop_recipe_t, irregular) },
 	{ "bevel", FIELD_FLOAT, offsetof(prop_recipe_t, bevel) },
 	{ "cap_stones", FIELD_INT, offsetof(prop_recipe_t, cap_stones) },
+	{ "profile", FIELD_FLOAT, offsetof(prop_recipe_t, profile) },
 	{ "taper", FIELD_FLOAT, offsetof(prop_recipe_t, taper) },
 	{ "ragged_top", FIELD_FLOAT, offsetof(prop_recipe_t, ragged_top) },
 	{ "blocks", FIELD_INT, offsetof(prop_recipe_t, blocks) },
@@ -4730,10 +4788,10 @@ static const preset_t presets[] =
 	{ "low_outcrop", "triangles=4000 kind=ledge style=gray_sandstone length=7 height=2.2 width=5 beds=4 bed_variety=0.6 bed_steps=0.25 "
 		"undercut=0.2 overhang=0 taper=1.6 laminae=0.5 rounding=0.4 wander=0.7 lumps=0.3 lump_size=1.5 grain=0.4 joints=2 joint_width=0.2 "
 		"slumps=8 blocks=3 ragged_top=0.5 layer_tilt=5 sink=0.25 resolution=170 moss=0.7 lichen=0.3 texture_meters=3" },
-	{ "tor", "triangles=6000 kind=tor style=granite length=9 height=4.5 width=7 stacks=1 slab_thin=0.3 slab_thick=1.0 shrink=0.8 irregular=0.6 "
-		"bevel=0.07 cap_stones=2 grain=0.4 sink=0.3 resolution=160 moss=0.5 lichen=0.5 texture_meters=3" },
-	{ "tor_stacks", "triangles=8000 kind=tor style=granite length=14 height=5 width=8 stacks=3 slab_thin=0.3 slab_thick=1.0 shrink=0.82 "
-		"irregular=0.6 bevel=0.07 cap_stones=3 grain=0.4 sink=0.3 resolution=200 moss=0.5 lichen=0.5 texture_meters=3" },
+	{ "tor", "triangles=60000 detail_mm=10 kind=tor style=granite length=9 height=4.5 width=7 stacks=1 slab_thin=0.3 slab_thick=1.0 shrink=0.8 irregular=0.6 "
+		"bevel=0.07 cap_stones=2 profile=0.6 grain=0.4 sink=0.3 resolution=160 moss=0.5 lichen=0.5 texture_meters=3" },
+	{ "tor_stacks", "triangles=80000 detail_mm=10 kind=tor style=granite length=14 height=5 width=8 stacks=3 slab_thin=0.3 slab_thick=1.0 shrink=0.82 "
+		"irregular=0.6 bevel=0.07 cap_stones=3 profile=0.6 grain=0.4 sink=0.3 resolution=200 moss=0.5 lichen=0.5 texture_meters=3" },
 	{ "dry_wall", "triangles=6000 kind=wall style=granite wall_length=4 wall_height=1.1 wall_thickness=0.6 stone_size=0.4 batter=0.25 ruin=0.15 "
 		"boxiness=0.8 lumps=0.12 grain=0.5 facets=2 facet_depth=0.15 sink=0.05 resolution=9 moss=0.7 lichen=0.6" },
 	{ "ruined_wall", "triangles=7000 kind=wall style=limestone wall_length=4 wall_height=1.6 wall_thickness=0.7 stone_size=0.42 batter=0.15 ruin=0.65 "
@@ -4818,6 +4876,7 @@ static void base_defaults(prop_recipe_t *recipe)
 	recipe->irregular = 0.6f;
 	recipe->bevel = 0.07f;
 	recipe->cap_stones = 2;
+	recipe->profile = 0.6f;
 	recipe->laminae = 0.5f;
 	recipe->break_flatness = 0.8f;
 	snprintf(recipe->metal_style, sizeof(recipe->metal_style), "rusty_iron");

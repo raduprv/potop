@@ -75,6 +75,7 @@ typedef struct
 	int resolution;                        // cells along a rock's longest side; a wall's: along a stone (the more, the more triangles)
 	float sink;                            // how deep its foot is in the ground (meters)
 	int triangles;                         // rock, wall: at most about this many (fewer where it is flat; 0: as carved)
+	float detail_mm;                       // rock, wall, ledge, tor: over 0, simplified only as far as this (mm off the carved surface, about); triangles: at most
 
 	// rock
 	float length;                          // its size (meters): along X, up, along Z
@@ -159,6 +160,7 @@ typedef struct
 	float irregular;                       // their outlines' corners in and out (0..1)
 	float bevel;                           // every edge worn round by so much (meters)
 	int cap_stones;                        // angular stones on top
+	float profile;                         // the slabs' sides: bulging here, undercut there (0: straight up .. 1: a third of a slab deep)
 
 	int variants;                          // made with the next seeds too, as name_1.pobj .. name_N.pobj (potop_prop --all)
 } prop_recipe_t;

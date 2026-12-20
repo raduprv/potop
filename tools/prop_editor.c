@@ -776,6 +776,7 @@ static void panel(editor_t *editor)
 			slider(context, "Outlines irregular", &recipe->irregular, 0.0f, 1.0f, 0.01f);
 			slider(context, "Edges worn (m)", &recipe->bevel, 0.0f, 0.5f, 0.005f);
 			slider(context, "Edges' fine wandering", &recipe->grain, 0.0f, 1.0f, 0.02f);
+			slider(context, "Sides bulge, undercut", &recipe->profile, 0.0f, 1.0f, 0.01f);
 			whole(context, "Stones on top", &recipe->cap_stones, 0, 16);
 		}
 		else if (recipe->kind == PROP_KIND_LEDGE)
@@ -875,6 +876,7 @@ static void panel(editor_t *editor)
 		whole(context, recipe->kind == PROP_KIND_WALL ? "Cells along a stone" : "Cells along it", &recipe->resolution, 3,
 			recipe->kind == PROP_KIND_WALL ? 40 : 400);
 		whole(context, "Triangles, at most (0: all)", &recipe->triangles, 0, 200000);
+		slider(context, "Detail kept (mm off; 0: by count)", &recipe->detail_mm, 0.0f, 100.0f, 0.5f);
 		nk_tree_pop(context);
 	}
 	if (nk_tree_push_id(context, NK_TREE_TAB, "View", NK_MINIMIZED, 5))
