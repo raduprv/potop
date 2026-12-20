@@ -3394,10 +3394,17 @@ static float tor_crack_half(const tor_t *tor, vec_t p)
 }
 
 // How far across from the crack's middle a point is (under 0: on the other
-// side)
+// side); its middle going up and down slowly along it, by a smooth noise
+// over its plane (by where along it, not how far round: it meets itself
+// again with no seam)
 static float tor_crack_across(const tor_t *tor, vec_t p)
 {
-	return p.x * tor->split_normal[0] + p.y * tor->split_normal[1] + p.z * tor->split_normal[2] - tor->split_offset;
+	const float rise = 0.15f;
+	float along_u = p.x * tor->split_tangents[0][0] + p.y * tor->split_tangents[0][1] + p.z * tor->split_tangents[0][2];
+	float along_v = p.x * tor->split_tangents[1][0] + p.y * tor->split_tangents[1][1] + p.z * tor->split_tangents[1][2];
+	float wander = rise * fractal3(vec(along_u / tor->split_length, 1.91f, along_v / tor->split_length), 2, tor->seed + 73u);
+
+	return p.x * tor->split_normal[0] + p.y * tor->split_normal[1] + p.z * tor->split_normal[2] - tor->split_offset - wander;
 }
 
 // Its lips: round over this share of its half width
