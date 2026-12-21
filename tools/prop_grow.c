@@ -3088,7 +3088,7 @@ static bool grow_ledge(const prop_recipe_t *recipe, prop_mesh_t *mesh)
 #define TOR_MAX_PLANES 48
 #define TOR_MAX_SHEETS 48
 #define TOR_MAX_STACKS 4
-#define TOR_SWEEP_SAMPLES 48
+#define TOR_SWEEP_SAMPLES 96
 
 // A crack sculpted on the lump: along a plane, wandering off it
 typedef struct
@@ -3545,7 +3545,8 @@ static float arch_span(const tor_t *tor, vec_t p)
 		float side = p.z - lerp(a[2], b[2], t);
 		float thick = lerp(a[3], b[3], t);
 		float wide = lerp(a[4], b[4], t);
-		float round = 0.6f * minimum_of(thick, wide);
+		// (its sides flat, its edges a little round: no sausage)
+		float round = 0.3f * minimum_of(thick, wide);
 		float qa = normal - thick + round;
 		float qb = fabsf(side) - wide + round;
 		float distance = minimum_of(maximum_of(qa, qb), 0.0f) + sqrtf(maximum_of(qa, 0.0f) * maximum_of(qa, 0.0f) + maximum_of(qb, 0.0f) * maximum_of(qb, 0.0f)) - round;
@@ -6357,16 +6358,15 @@ static bool grow_arch(const prop_recipe_t *recipe, tor_t *tor, prop_mesh_t *mesh
 	tor->shape_only = true;
 	tor->formation = 8;
 	tor->form[0] = foot;
-	// Its masses: one tall (a cliff, up to its apex' height or over), the
-	// other low (a hump), or both middling; each its own length and width
+	// Its feet: two low masses of rock it stands on (no cliff beside it:
+	// the arch the thing to see), each its own size, one a little bigger
 	{
-		bool cliff = random_unit(&random) < 0.65f;
-		int tall_one = random_unit(&random) < 0.5f ? 0 : 1;
+		int bigger = random_unit(&random) < 0.5f ? 0 : 1;
 
-		heights[tall_one] = (tall + 0.3f) * (cliff ? random_between(&random, 0.85f, 1.1f) : random_between(&random, 0.55f, 0.8f));
-		heights[1 - tall_one] = (tall + 0.3f) * (cliff ? random_between(&random, 0.15f, 0.4f) : random_between(&random, 0.45f, 0.7f));
-		lengths[tall_one] = half_length * random_between(&random, 0.25f, 0.4f);
-		lengths[1 - tall_one] = half_length * random_between(&random, 0.15f, 0.3f);
+		heights[bigger] = (tall + 0.3f) * random_between(&random, 0.2f, 0.4f);
+		heights[1 - bigger] = (tall + 0.3f) * random_between(&random, 0.1f, 0.25f);
+		lengths[bigger] = half_length * random_between(&random, 0.12f, 0.2f);
+		lengths[1 - bigger] = half_length * random_between(&random, 0.08f, 0.15f);
 	}
 	for (int m = 0; m < 2; m++)
 	{
@@ -6375,7 +6375,7 @@ static bool grow_arch(const prop_recipe_t *recipe, tor_t *tor, prop_mesh_t *mesh
 		mass[0] = (m == 0 ? -1.0f : 1.0f) * (half_length - lengths[m]);
 		mass[1] = lengths[m];
 		mass[2] = heights[m];
-		mass[3] = half_width * random_between(&random, 0.8f, 1.2f);
+		mass[3] = half_width * random_between(&random, 0.6f, 0.9f);
 		inner[m] = mass[0] - (m == 0 ? -1.0f : 1.0f) * lengths[m] * 0.4f;
 	}
 	tor->form[9] = 0.32f;
@@ -6385,7 +6385,7 @@ static bool grow_arch(const prop_recipe_t *recipe, tor_t *tor, prop_mesh_t *mesh
 	// height, the one side a long low sweep, the other steep
 	{
 		float thick_middle = (tall + 0.3f) * random_between(&random, 0.05f, 0.11f);
-		float wide_middle = half_width * random_between(&random, 0.45f, 0.75f);
+		float wide_middle = half_width * random_between(&random, 0.5f, 0.8f);
 		float apex = tall + 0.3f - thick_middle;
 		float start[2] = { inner[0], foot + heights[0] * random_between(&random, 0.35f, 0.75f) };
 		float end[2] = { inner[1], foot + heights[1] * random_between(&random, 0.35f, 0.75f) };
