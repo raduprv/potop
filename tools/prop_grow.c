@@ -3196,7 +3196,7 @@ struct tor
 	int formation;
 	int layer_count;                     // hoodoo: its beds, soft and hard, up its height
 	float layers[24][2];                 // each its top's height, its hardness (0 soft .. 1 hard)
-	float form[16];                      // a formation's own numbers (see its grower)
+	float form[24];                      // a formation's own numbers (see its grower)
 	float knobs;                         // its knobs' height at most
 	float floor;                         // a boulder of planes, a formation: nothing under this (its mesh closed under it)
 	float undercut;                      // a boulder of planes: worn in near the ground by this (a mushroom rock's neck)
@@ -3472,67 +3472,85 @@ static float hoodoo_distance(const tor_t *tor, vec_t p)
 }
 
 // A natural arch: a fin of sandstone (its length along x, its width
-// across z), its top crowned, its feet flared; an opening worn through it,
-// an arch of a half ellipse from the ground. Its numbers (form): 0 its
-// foot, 1 2 3 its half length, height, half width, 4 the opening's middle
-// (x), 5 6 its half span and its height, 7 its crown's fall at the ends
-// (share of its height), 8 its edges' rounding
+// across z), its top a plateau, one end stepping down; an opening worn
+// through it, round over, steep and undercut at its sides. Its numbers
+// (form): 0 its foot, 1 2 3 its half length, height, half width, 4 the
+// opening's middle (x), 5 10 its half span to the left, to the right, 6
+// its height, 14 how much wider at its foot, 7 its top's slope along it
+// (share of its height), 15 its ends' fall, 11 12 its end's step down (share of its height,
+// which end), 13 its bend in plan (share of its half width), 8 its edges'
+// rounding, 9 its beds' thickness, 16 17 its legs' widths (shares)
 static float arch_distance(const tor_t *tor, vec_t p)
 {
 	const float *form = tor->form;
 	float up = p.y - form[0];
+	float tall = form[2];
 	float half_length = form[1];
 	float half_width = form[3];
+	float along_share = clamp_float(fabsf(p.x) / half_length, 0.0f, 1.0f);
 	float top;
 	float body;
 	float opening;
 
-	// (its width: flared at its feet, uneven along it, its soft beds in)
-	half_width *= 1.0f + 0.5f * expf(-maximum_of(up, 0.0f) / (0.15f * form[2]));
-	// (narrowing up it: its legs stout, its bridge thin)
-	half_width *= lerp(1.15f, 0.55f, clamp_float(up / form[2], 0.0f, 1.0f));
-	half_width *= 1.0f + 0.07f * fractal3(vec(p.x / 2.5f, p.y / 1.2f, 0.0f), 2, tor->seed + 91u);
-	// (its beds: a few, soft ones in, their bounds wandering a little)
+	// The fin: a wall of rock, its sides a little battered (wider at its
+	// foot), its outline in plan wandering, a little bent
+	half_width *= lerp(1.25f, 0.7f, clamp_float(up / tall, 0.0f, 1.0f));
+	// (each leg its own: the bridge between them as thick as they meet)
+	half_width *= lerp(form[16], form[17], smooth_step(form[4] - form[5], form[4] + form[10], p.x));
+	half_width *= 1.0f + 0.12f * fractal3(vec(p.x / 4.0f, p.y / 3.0f, 0.3f), 2, tor->seed + 91u);
+	p.z -= form[13] * (p.x * p.x) / (half_length * half_length) * half_width;
+	// (its beds: the soft ones worn back a little, in stretches, their
+	// bounds wandering; no ring all round)
 	{
-		float bed = (p.y - form[0]) / form[9] + 0.6f * fractal3(vec(p.x / 4.0f, 0.0f, p.z / 4.0f), 1, tor->seed + 92u);
+		float bed = up / form[9] + 0.5f * fractal3(vec(p.x / 5.0f, 0.0f, p.z / 5.0f), 2, tor->seed + 92u);
 		float within = bed - floorf(bed);
-		float soft = (float)(hash_cell((int)floorf(bed), 5, 7, tor->seed + 97u) >> 8) / 16777216.0f < 0.4f ? 1.0f : 0.0f;
+		float soft = (float)(hash_cell((int)floorf(bed), 5, 7, tor->seed + 97u) >> 8) / 16777216.0f < 0.35f ? 1.0f : 0.0f;
 		float eased = 1.0f - 4.0f * (within - 0.5f) * (within - 0.5f);
+		float stretch = smooth_step(-0.1f, 0.35f, noise3(vec(p.x / 2.5f, p.y / 2.5f, p.z / 2.5f), tor->seed + 98u));
 
-		half_width *= 1.0f - 0.1f * soft * eased;
+		half_width *= 1.0f - 0.08f * soft * eased * stretch;
 	}
-	// (its top: crowned, falling to its ends, uneven)
-	top = form[0] + form[2] * (1.0f - form[7] * (p.x * p.x) / (half_length * half_length));
-	top += form[2] * 0.06f * fractal3(vec(p.x / 1.2f, 0.0f, p.z / 1.2f), 2, tor->seed + 93u);
+	// (its top: a plateau, sloping a little along it, uneven; one end
+	// stepping down)
+	top = form[0] + tall * (1.0f + form[7] * p.x / half_length - form[15] * powf(along_share, 2.5f));
+	top -= tall * form[11] * smooth_step(0.35f, 0.95f, (form[12] > 0.0f ? p.x : -p.x) / half_length);
+	top += tall * 0.05f * fractal3(vec(p.x / 2.0f, 0.0f, p.z / 2.0f), 3, tor->seed + 93u);
 	{
-		// (a rounded box: across, along, up)
-		float round = form[8];
+		// (a rounded box: across, along, up; its ends' noses rounder)
+		float round = form[8] * (1.0f + 0.8f * smooth_step(0.7f, 1.0f, along_share));
 		float across = fabsf(p.z) - half_width + round;
-		float along = fabsf(p.x) - half_length * (1.0f + 0.1f * fractal3(vec(0.0f, p.y / 1.5f, p.z / 1.5f), 2, tor->seed + 94u)) + round;
+		float along = fabsf(p.x) - half_length * (1.0f + 0.08f * fractal3(vec(0.0f, p.y / 2.0f, p.z / 2.0f), 2, tor->seed + 94u)) + round;
 		float vertical = p.y - top + round;
 
 		body = minimum_of(maximum_of(across, maximum_of(along, vertical)), 0.0f)
 			+ sqrtf(maximum_of(across, 0.0f) * maximum_of(across, 0.0f) + maximum_of(along, 0.0f) * maximum_of(along, 0.0f)
 			+ maximum_of(vertical, 0.0f) * maximum_of(vertical, 0.0f)) - round;
 	}
-	// (its opening: a half ellipse up from the ground, its rim uneven)
+	// Its opening: through the fin, its top a round arch (the rock's stress
+	// carried round it), its sides steep and undercut at the foot (wider
+	// down low: the legs pinched where the ground keeps them wet); lopsided,
+	// each side its own span; its rim uneven
 	{
-		// (lopsided: one side steeper; squarer than an ellipse)
-		float ox = (p.x - form[4]) / (form[5] * (p.x > form[4] ? form[10] : 1.0f));
-		float oy = (p.y - form[0] + 0.2f) / form[6];
-		float rim = 1.0f + 0.06f * fractal3(vec(p.x / 1.2f, p.y / 1.2f, p.z / 1.2f), 2, tor->seed + 95u);
-		float squarer = powf(powf(fabsf(ox), 2.6f) + powf(fabsf(oy), 2.6f), 1.0f / 2.6f);
+		float span = p.x > form[4] ? form[10] : form[5];
+		float low = clamp_float(1.0f - up / form[6], 0.0f, 1.0f);
+		float ox = (p.x - form[4]) / (span * (1.0f + form[14] * low * low));
+		float oy = (up + 0.3f) / form[6];
+		float rim = 1.0f + 0.07f * fractal3(vec(p.x / 1.5f, p.y / 1.5f, p.z / 1.5f), 3, tor->seed + 95u);
+		float shape = oy > 0.0f ? powf(powf(fabsf(ox), 3.0f) + powf(oy, 2.0f), 1.0f / 2.0f) : fabsf(ox);
 
-		opening = (squarer - rim) * minimum_of(form[5], form[6]) * 0.6f;
+		opening = (shape - rim) * minimum_of(span, form[6]) * 0.6f;
 	}
 	// (the opening's rim worn round: a smooth max)
 	{
-		float k = 0.35f * form[3];
+		float k = 0.45f * form[3];
 		float h = clamp_float(0.5f + 0.5f * (-opening - body) / k, 0.0f, 1.0f);
 
 		body = lerp(body, -opening, h) + k * h * (1.0f - h);
 	}
-	body += 0.015f * form[3] * fractal3(scale(p, 1.0f / 0.4f), 2, tor->seed + 96u);
+	// Its sides hollowed: shallow alcoves where the rock flaked off, big and
+	// smooth; and the fine unevenness
+	body += 0.25f * form[3] * maximum_of(noise3(vec(p.x / 2.2f, p.y / 1.6f, p.z / 2.2f), tor->seed + 99u) - 0.35f, 0.0f);
+	body += 0.02f * form[3] * fractal3(scale(p, 1.0f / 0.5f), 3, tor->seed + 96u);
 	return body;
 }
 
@@ -6321,13 +6339,33 @@ static bool grow_arch(const prop_recipe_t *recipe, tor_t *tor, prop_mesh_t *mesh
 	tor->form[1] = half_length;
 	tor->form[2] = tall + 0.3f;
 	tor->form[3] = half_width;
-	tor->form[5] = half_length * random_between(&random, 0.45f, 0.65f);
-	tor->form[4] = random_between(&random, -1.0f, 1.0f) * (half_length * 0.75f - tor->form[5]) * 0.5f;
-	tor->form[6] = (tall + 0.3f) * random_between(&random, 0.62f, 0.8f);
-	tor->form[9] = random_between(&random, 0.6f, 1.2f);
-	tor->form[10] = random_between(&random, 0.7f, 1.3f);
-	tor->form[7] = random_between(&random, 0.15f, 0.4f);
-	tor->form[8] = half_width * 0.35f;
+	// (its opening: a third to half its length across, off its middle,
+	// each side its own span; up to two thirds to four fifths of its height,
+	// its bridge the rest)
+	tor->form[5] = half_length * random_between(&random, 0.42f, 0.58f);
+	tor->form[10] = tor->form[5] * random_between(&random, 0.7f, 1.3f);
+	tor->form[4] = random_between(&random, -1.0f, 1.0f) * half_length * 0.15f;
+	tor->form[6] = (tall + 0.3f) * random_between(&random, 0.68f, 0.82f);
+	tor->form[14] = random_between(&random, 0.05f, 0.3f);
+	// (its top: sloping a little, one end stepping down)
+	tor->form[7] = random_between(&random, -0.08f, 0.08f);
+	tor->form[11] = random_between(&random, 0.1f, 0.35f);
+	// (its ends falling away: a broad hump along it, not a wall)
+	tor->form[15] = random_between(&random, 0.05f, 0.2f);
+	tor->form[12] = random_unit(&random) < 0.5f ? 1.0f : -1.0f;
+	tor->form[13] = random_between(&random, -0.6f, 0.6f);
+	tor->form[9] = random_between(&random, 0.6f, 1.4f);
+	tor->form[8] = half_width * 0.18f;
+	// (one leg stout, the other slender)
+	tor->form[16] = random_between(&random, 1.0f, 1.35f);
+	tor->form[17] = random_between(&random, 0.7f, 1.0f);
+	if (random_unit(&random) < 0.5f)
+	{
+		float swap = tor->form[16];
+
+		tor->form[16] = tor->form[17];
+		tor->form[17] = swap;
+	}
 	reach = half_length * 1.25f + 0.3f;
 	tor->low[0] = -reach;
 	tor->high[0] = reach;
@@ -9031,8 +9069,8 @@ static const preset_t presets[] =
 		"length=4 height=3 width=3 face_lumps=0 grain=0 moss=0 lichen=0 sink=0.1 texture_meters=4" },
 	{ "hoodoo", "triangles=20000 detail_mm=10 kind=tor shape_only=7 style=granite color_texture=textures/granite_face.png normal_texture=textures/granite_face_normal.png arm_texture=textures/granite_face_arm.png "
 		"length=2 height=6 width=2 face_lumps=0 grain=0 crease_degrees=0 dual_contouring=0 smoothing=2 moss=0.4 lichen=0.5 sink=0.1 resolution=220 texture_meters=3" },
-	{ "natural_arch", "triangles=25000 detail_mm=10 kind=tor shape_only=8 style=granite color_texture=textures/granite_face.png normal_texture=textures/granite_face_normal.png arm_texture=textures/granite_face_arm.png "
-		"length=10 height=6 width=2.4 face_lumps=0 grain=0 crease_degrees=0 dual_contouring=0 smoothing=2 moss=0.4 lichen=0.5 sink=0.1 resolution=260 texture_meters=4" },
+	{ "natural_arch", "triangles=120000 detail_mm=2 kind=tor shape_only=8 style=granite color_texture=textures/granite_face.png normal_texture=textures/granite_face_normal.png arm_texture=textures/granite_face_arm.png "
+		"length=10 height=6 width=2.4 face_lumps=0 grain=0 crease_degrees=0 dual_contouring=0 smoothing=2 moss=0.4 lichen=0.5 sink=0.1 resolution=400 texture_meters=4" },
 	{ "mushroom_rock", "triangles=15000 detail_mm=10 kind=tor shape_only=9 style=granite color_texture=textures/granite_face.png normal_texture=textures/granite_face_normal.png arm_texture=textures/granite_face_arm.png "
 		"length=3 height=2.6 width=2.4 face_lumps=0 grain=0 crease_degrees=0 dual_contouring=0 smoothing=2 moss=0.4 lichen=0.5 sink=0.08 resolution=220 texture_meters=3" },
 	{ "butte", "triangles=30000 detail_mm=20 kind=tor shape_only=10 style=granite color_texture=textures/granite_face.png normal_texture=textures/granite_face_normal.png arm_texture=textures/granite_face_arm.png "
