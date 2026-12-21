@@ -941,7 +941,9 @@ static void panel(editor_t *editor)
 		slider(context, "In the ground (m)", &recipe->sink, 0.0f, 3.0f, 0.01f);
 		nk_tree_pop(context);
 	}
-	if (recipe->kind != PROP_KIND_FENCE && nk_tree_push_id(context, NK_TREE_TAB, "Detail", NK_MINIMIZED, 4))
+	// (basalt columns: built as prisms, no grid, nothing to say of it)
+	if (recipe->kind != PROP_KIND_FENCE && !(recipe->kind == PROP_KIND_TOR && recipe->shape_only == 6)
+		&& nk_tree_push_id(context, NK_TREE_TAB, "Detail", NK_MINIMIZED, 4))
 	{
 		nk_layout_row_dynamic(context, ROW, 1);
 		whole(context, recipe->kind == PROP_KIND_WALL ? "Cells along a stone" : "Cells along it", &recipe->resolution, 3,

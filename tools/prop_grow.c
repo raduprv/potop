@@ -2395,38 +2395,6 @@ static bool carve(const scene_t *scene, const prop_recipe_t *recipe, float stone
 			}
 			step_time("sculpting", &since);
 		}
-		// (columns of basalt: each vertex well within a face (its triangles
-		// agreeing with the exact surface's slope there within 10 degrees)
-		// put back onto it, a quarter of a cell at most: the grid's waves
-		// off their flat faces showed their triangles. Their normals their
-		// triangles' own, split at their edges (crease_degrees): by the
-		// slope, an edge's vertex took one face's, and over the next face's
-		// big triangles it smeared dark wedges)
-		if (scene->tor != NULL && recipe->kind == PROP_KIND_TOR && recipe->shape_only == 6)
-		{
-			float h = grid.cell * 0.5f;
-
-			surface_normals(&made);
-			for (size_t i = 0; i < made.vertex_count; i++)
-			{
-				vec_t p = vertex_position(&made, (uint32_t)i);
-				vec_t slope = vec(scene_distance(scene, vec(p.x + h, p.y, p.z), 1e9f) - scene_distance(scene, vec(p.x - h, p.y, p.z), 1e9f),
-					scene_distance(scene, vec(p.x, p.y + h, p.z), 1e9f) - scene_distance(scene, vec(p.x, p.y - h, p.z), 1e9f),
-					scene_distance(scene, vec(p.x, p.y, p.z + h), 1e9f) - scene_distance(scene, vec(p.x, p.y, p.z - h), 1e9f));
-				vec_t own = vec(made.vertices[i].normal[0], made.vertices[i].normal[1], made.vertices[i].normal[2]);
-
-				if (dot(slope, slope) > 1e-12f && dot(normalized(slope), own) > 0.985f)
-				{
-					float here = scene_distance(scene, p, 1e9f);
-					float step = clamp_float(here, -0.25f * grid.cell, 0.25f * grid.cell);
-
-					slope = normalized(slope);
-					made.vertices[i].position[0] -= slope.x * step;
-					made.vertices[i].position[1] -= slope.y * step;
-					made.vertices[i].position[2] -= slope.z * step;
-				}
-			}
-		}
 		if (recipe->crease_degrees > 0.0f && !split_creases(&made, recipe->crease_degrees))
 		{
 			prop_mesh_free(&made);
@@ -3223,14 +3191,9 @@ struct tor
 	// its faces bulged out (never in): each a low dome over it, up to
 	// bulge in its middle (its own share), none past bulge_reach from it
 	float bulge;
-	// A formation (shape_only 6 and on: columns of basalt, ...): its own
+	// A formation (shape_only 7 and on: a hoodoo, ...): its own
 	// distance (formation_distance), exact like a boulder of planes
 	int formation;
-	int lattice[2];                      // columns: their lattice's size
-	float lattice_origin[2];
-	float lattice_step;
-	float gap;                           // columns: the joints between them, wide
-	float columns[32 * 32][4];           // columns: each its middle (x, z), its top's height, its top's tilt seed
 	int layer_count;                     // hoodoo: its beds, soft and hard, up its height
 	float layers[24][2];                 // each its top's height, its hardness (0 soft .. 1 hard)
 	float form[16];                      // a formation's own numbers (see its grower)
@@ -3423,92 +3386,6 @@ static float tor_cell_distance(const tor_t *tor, vec_t p, const float across[2],
 static float tor_crack_across(const tor_t *tor, const tor_crack_t *crack, vec_t p);
 static float tor_field_distance(const tor_field_t *field, vec_t p);
 static bool tor_crack_here(const tor_t *tor, const tor_crack_t *crack, vec_t p, float margin);
-
-// Columns of basalt: cracked as lava cooled, into prisms of 5 to 7 sides
-// (a 2D Voronoi of seeds on a jittered hexagonal lattice), each standing to
-// its own height, its top a little tilted; the joints between them open a
-// little. Inside a column: within its cell (by the bisectors to its
-// neighbors, less half a joint) and under its top
-static float columns_distance(const tor_t *tor, vec_t p)
-{
-	int near_u = (int)floorf((p.x - tor->lattice_origin[0]) / tor->lattice_step + 0.5f);
-	int near_v = (int)floorf((p.z - tor->lattice_origin[1]) / (tor->lattice_step * 0.866f) + 0.5f);
-	float best = 1.0f;
-
-	// (the union of the columns round it, each a prism: inside all its
-	// cell's bisectors (less half a joint) and under its top; by its own
-	// cell alone the distance over a shorter neighbor was far too big, and
-	// the meshing bit notches out of the taller one's side)
-	// (two lattice steps either way: the odd rows sit half a step over,
-	// and one step missed a point's own column near its cell's edge)
-	for (int v = near_v - 2; v <= near_v + 2; v++)
-	{
-		for (int u = near_u - 2; u <= near_u + 2; u++)
-		{
-			const float *column;
-			float prism;
-			float sides = -1e9f;
-			int index;
-
-			if (u < 0 || v < 0 || u >= tor->lattice[0] || v >= tor->lattice[1])
-			{
-				continue;
-			}
-			index = v * tor->lattice[0] + u;
-			column = tor->columns[index];
-			if (column[2] <= -1.0f)
-			{
-				continue;
-			}
-			{
-				float tilt_x = 0.08f * ((float)(hash_cell(index, 1, 2, tor->seed + 71u) >> 8) / 8388608.0f - 1.0f);
-				float tilt_z = 0.08f * ((float)(hash_cell(index, 3, 4, tor->seed + 71u) >> 8) / 8388608.0f - 1.0f);
-
-				prism = p.y - (column[2] + tilt_x * (p.x - column[0]) + tilt_z * (p.z - column[1]));
-			}
-			for (int other_v = v - 2; other_v <= v + 2; other_v++)
-			{
-				for (int other_u = u - 2; other_u <= u + 2; other_u++)
-				{
-					const float *other;
-					float apart_x;
-					float apart_z;
-					float apart;
-					float bisector;
-
-					if (other_u < 0 || other_v < 0 || other_u >= tor->lattice[0] || other_v >= tor->lattice[1] || (other_u == u && other_v == v))
-					{
-						continue;
-					}
-					other = tor->columns[other_v * tor->lattice[0] + other_u];
-					apart_x = other[0] - column[0];
-					apart_z = other[1] - column[1];
-					apart = sqrtf(apart_x * apart_x + apart_z * apart_z);
-					if (apart < 1e-4f)
-					{
-						continue;
-					}
-					// (how far in from the bisector between them, on its side)
-					bisector = ((other[0] * other[0] + other[1] * other[1]) - (column[0] * column[0] + column[1] * column[1])
-						- 2.0f * (p.x * apart_x + p.z * apart_z)) / (2.0f * apart);
-					sides = maximum_of(sides, tor->gap * 0.5f - bisector);
-				}
-			}
-			// (its top met its sides smoothly: its rim round a little; sharp,
-			// lying along the grid's planes, it left faces of the grid with
-			// their corners in and out by turns, and the mesh non-manifold
-			// along it)
-			{
-				float k = tor->blend;
-				float h = clamp_float(0.5f + 0.5f * (sides - prism) / k, 0.0f, 1.0f);
-
-				prism = lerp(prism, sides, h) + k * h * (1.0f - h);
-			}
-			best = minimum_of(best, prism);
-		}
-	}
-	return best;
-}
 
 // A hoodoo: a pillar of soft beds under a hard cap rock, the soft ones worn
 // back more than the hard (its outline in and out up its height), its foot
@@ -3783,10 +3660,6 @@ static float tor_mass_distance(const tor_t *tor, vec_t p)
 	if (tor->formation == 8)
 	{
 		return maximum_of(arch_distance(tor, p), tor->floor - p.y);
-	}
-	if (tor->formation == 6)
-	{
-		return maximum_of(columns_distance(tor, p), tor->floor - p.y);
 	}
 	if (tor->formation == 7)
 	{
@@ -5612,46 +5485,461 @@ static bool grow_slab_boulder(const prop_recipe_t *recipe, tor_t *tor, prop_mesh
 
 // Columns of basalt (shape_only 6): a cluster over an ellipse of its
 // length and width, its columns about 0.5 m across, standing highest at its
-// back and stepping down to its front, a few broken low
-static bool grow_basalt_columns(const prop_recipe_t *recipe, tor_t *tor, prop_mesh_t *mesh)
+// back and stepping down to its front, a few broken low. Built as they
+// are, prisms (no grid): each a cell of a 2D Voronoi of seeds on a jittered
+// hexagonal lattice (5 to 7 sides), less half a joint all round; its top a
+// little tilted, a little hollow or bulging (the ball and socket of its
+// cross joints), its rim chamfered; across it, its cross joints, each a
+// narrow groove all round, a little tilted
+
+#define COLUMN_MAX_SIDES 12
+#define COLUMN_MAX_JOINTS 16
+
+typedef struct
+{
+	float points[COLUMN_MAX_SIDES][2];   // its cell, counterclockwise seen from above (x, z)
+	int count;
+	float centre[2];
+	float top;                           // over its centre
+	float tilt[2];                       // its top's slope along x, along z
+	float dome;                          // its top's middle over its rim (below 0: hollow)
+	float chamfer;
+	float joints[COLUMN_MAX_JOINTS];     // the cross joints, over its centre
+	float joint_tilts[COLUMN_MAX_JOINTS][2];
+	float grooves[COLUMN_MAX_JOINTS];    // each joint's groove, as deep as half as wide
+	int joint_count;
+	// Its pieces between the joints (one more than they): each a little
+	// off the next, drawn in a little (no stack of them lined up exactly)
+	float shifts[COLUMN_MAX_JOINTS + 1][2];
+	float shrinks[COLUMN_MAX_JOINTS + 1];
+	float chips[COLUMN_MAX_SIDES];       // its top's corners broken off, each this much more
+} basalt_column_t;
+
+// A ring round a column: its cell drawn in by inset, at height (over its
+// centre) along the tilt
+static void column_ring(const basalt_column_t *column, float inset, float height, const float tilt[2], const float shift[2],
+	const float *extra, float extra_down, vec_t ring[COLUMN_MAX_SIDES])
+{
+	for (int i = 0; i < column->count; i++)
+	{
+		const float *before = column->points[(i + column->count - 1) % column->count];
+		const float *here = column->points[i];
+		const float *after = column->points[(i + 1) % column->count];
+		// (the inward normals of its two edges: their offsets' meeting)
+		float in_before[2] = { -(here[1] - before[1]), here[0] - before[0] };
+		float in_after[2] = { -(after[1] - here[1]), after[0] - here[0] };
+		float length_before = sqrtf(in_before[0] * in_before[0] + in_before[1] * in_before[1]);
+		float length_after = sqrtf(in_after[0] * in_after[0] + in_after[1] * in_after[1]);
+		float together;
+		float x;
+		float z;
+
+		in_before[0] /= length_before;
+		in_before[1] /= length_before;
+		in_after[0] /= length_after;
+		in_after[1] /= length_after;
+		together = maximum_of(1.0f + in_before[0] * in_after[0] + in_before[1] * in_after[1], 0.3f);
+		{
+			float in = inset + (extra != NULL ? extra[i] * (1.0f - extra_down) : 0.0f);
+
+			x = here[0] + shift[0] + in * (in_before[0] + in_after[0]) / together;
+			z = here[1] + shift[1] + in * (in_before[1] + in_after[1]) / together;
+		}
+		ring[i] = vec(x, height + tilt[0] * (x - column->centre[0]) + tilt[1] * (z - column->centre[1])
+			- (extra != NULL ? extra[i] * extra_down : 0.0f), z);
+	}
+}
+
+// The weather's marks at a vertex (object_format.h): how hidden, how sharp
+// an edge, how much sky; by where on the column it is (no grid to look in)
+static void column_weathering(float tangent[4], float hidden, float edge, float sky, float height)
+{
+	// (down by the ground: hidden, little sky)
+	float low = 1.0f - smooth_step(0.0f, 0.25f, height);
+
+	tangent[0] = clamp_float(maximum_of(hidden, 0.5f * low), 0.0f, 1.0f);
+	tangent[1] = edge;
+	tangent[2] = sky * (1.0f - 0.6f * low);
+	tangent[3] = 1.0f;
+}
+
+// A flat face, its own vertices and its normal (four corners: a quad),
+// turned to face away from inside
+static bool column_face(prop_mesh_t *mesh, const vec_t *corners, int count, vec_t inside, const float *hidden, const float *edges, float sky)
+{
+	vec_t normal = cross(sub(corners[2], corners[0]), sub(corners[count - 1], corners[1]));
+	uint32_t first = (uint32_t)mesh->vertex_count;
+	bool flip;
+
+	if (count == 3)
+	{
+		normal = cross(sub(corners[1], corners[0]), sub(corners[2], corners[0]));
+	}
+	// (bent, by a broken corner: two flat triangles)
+	if (count == 4 && dot(normal, normal) > 1e-14f && fabsf(dot(normalized(normal), sub(corners[3], corners[0]))) + fabsf(dot(normalized(normal), sub(corners[1], corners[0]))) > 0.002f)
+	{
+		vec_t first_half[3] = { corners[0], corners[1], corners[2] };
+		vec_t second_half[3] = { corners[0], corners[2], corners[3] };
+		float hidden_first[3] = { hidden[0], hidden[1], hidden[2] };
+		float hidden_second[3] = { hidden[0], hidden[2], hidden[3] };
+		float edges_first[3] = { edges[0], edges[1], edges[2] };
+		float edges_second[3] = { edges[0], edges[2], edges[3] };
+
+		return column_face(mesh, first_half, 3, inside, hidden_first, edges_first, sky)
+			&& column_face(mesh, second_half, 3, inside, hidden_second, edges_second, sky);
+	}
+	if (dot(normal, normal) < 1e-14f)
+	{
+		return true;
+	}
+	flip = dot(normal, sub(corners[0], inside)) < 0.0f;
+	normal = normalized(flip ? scale(normal, -1.0f) : normal);
+	for (int k = 0; k < count; k++)
+	{
+		float tangent[4];
+
+		column_weathering(tangent, hidden[k], edges[k], sky, corners[k].y);
+		if (!mesh_vertex(mesh, corners[k], normal, 0.0f, 0.0f, tangent))
+		{
+			return false;
+		}
+	}
+	// (counterclockwise seen from outside: as cross(b - a, c - a) faces)
+	for (int k = 1; k + 1 < count; k++)
+	{
+		bool ok = flip ? mesh_triangle(mesh, first, first + (uint32_t)k + 1u, first + (uint32_t)k)
+			: mesh_triangle(mesh, first, first + (uint32_t)k, first + (uint32_t)k + 1u);
+
+		if (!ok)
+		{
+			return false;
+		}
+	}
+	return true;
+}
+
+// One column into the mesh: at a level of detail (0 all of it; 1 without
+// its cross joints; 2 nor its chamfer, its top flat, nothing under the
+// ground's own closing)
+static bool column_mesh(prop_mesh_t *mesh, const basalt_column_t *column, float bottom, int level)
+{
+	// The rings up its side: each its inset, its height, its tilt, how
+	// hidden, how sharp
+	float insets[3 * COLUMN_MAX_JOINTS + 4];
+	float heights[3 * COLUMN_MAX_JOINTS + 4];
+	float tilts[3 * COLUMN_MAX_JOINTS + 4][2];
+	float hidden[3 * COLUMN_MAX_JOINTS + 4];
+	float edges[3 * COLUMN_MAX_JOINTS + 4];
+	float skies[3 * COLUMN_MAX_JOINTS + 4];
+	float shifts[3 * COLUMN_MAX_JOINTS + 4][2];
+	float downs[3 * COLUMN_MAX_JOINTS + 4];      // the chips: 1 down, 0 in (-1: none)
+	float flat[2] = { 0.0f, 0.0f };
+	float chamfer = level >= 2 ? 0.0f : column->chamfer;
+	int rings = 0;
+	vec_t inside = vec(column->centre[0], 0.5f * (bottom + column->top), column->centre[1]);
+	vec_t below[COLUMN_MAX_SIDES];
+	vec_t above[COLUMN_MAX_SIDES];
+
+	int last = level == 0 ? column->joint_count : 0;  // its top piece
+
+	insets[rings] = level == 0 ? column->shrinks[0] : 0.0f;
+	heights[rings] = bottom;
+	tilts[rings][0] = flat[0];
+	tilts[rings][1] = flat[1];
+	shifts[rings][0] = level == 0 ? column->shifts[0][0] : 0.0f;
+	shifts[rings][1] = level == 0 ? column->shifts[0][1] : 0.0f;
+	downs[rings] = -1.0f;
+	hidden[rings] = 0.0f;
+	edges[rings] = 0.0f;
+	skies[rings] = 0.4f;
+	rings++;
+	for (int j = 0; j < column->joint_count && level == 0; j++)
+	{
+		float groove = column->grooves[j];
+
+		for (int k = -1; k <= 1; k++)
+		{
+			// (its lips the pieces' own; its bottom between them, in from both)
+			int piece = k < 0 ? j : j + 1;
+
+			insets[rings] = k == 0 ? maximum_of(column->shrinks[j], column->shrinks[j + 1]) + groove : column->shrinks[piece];
+			heights[rings] = column->joints[j] + (float)k * groove;
+			tilts[rings][0] = column->joint_tilts[j][0];
+			tilts[rings][1] = column->joint_tilts[j][1];
+			shifts[rings][0] = k == 0 ? 0.5f * (column->shifts[j][0] + column->shifts[j + 1][0]) : column->shifts[piece][0];
+			shifts[rings][1] = k == 0 ? 0.5f * (column->shifts[j][1] + column->shifts[j + 1][1]) : column->shifts[piece][1];
+			downs[rings] = -1.0f;
+			hidden[rings] = k == 0 ? 0.8f : 0.0f;
+			edges[rings] = k == 0 ? 0.0f : 0.35f;
+			skies[rings] = k == 0 ? 0.15f : 0.4f;
+			rings++;
+		}
+	}
+	insets[rings] = level == 0 ? column->shrinks[last] : 0.0f;
+	shifts[rings][0] = level == 0 ? column->shifts[last][0] : 0.0f;
+	shifts[rings][1] = level == 0 ? column->shifts[last][1] : 0.0f;
+	downs[rings] = level < 2 ? 1.0f : -1.0f;
+	heights[rings] = column->top - chamfer;
+	tilts[rings][0] = column->tilt[0];
+	tilts[rings][1] = column->tilt[1];
+	hidden[rings] = 0.0f;
+	edges[rings] = chamfer > 0.0f ? 0.6f : 1.0f;
+	skies[rings] = 0.5f;
+	rings++;
+	if (chamfer > 0.0f)
+	{
+		insets[rings] = chamfer + (level == 0 ? column->shrinks[last] : 0.0f);
+		shifts[rings][0] = level == 0 ? column->shifts[last][0] : 0.0f;
+		shifts[rings][1] = level == 0 ? column->shifts[last][1] : 0.0f;
+		downs[rings] = 0.0f;
+		heights[rings] = column->top;
+		tilts[rings][0] = column->tilt[0];
+		tilts[rings][1] = column->tilt[1];
+		hidden[rings] = 0.0f;
+		edges[rings] = 0.6f;
+		skies[rings] = 0.9f;
+		rings++;
+	}
+	// Its sides, ring to ring: a face for each edge between them
+	column_ring(column, insets[0], heights[0], tilts[0], shifts[0], NULL, 0.0f, below);
+	for (int r = 1; r < rings; r++)
+	{
+		column_ring(column, insets[r], heights[r], tilts[r], shifts[r], downs[r] >= 0.0f ? column->chips : NULL, maximum_of(downs[r], 0.0f), above);
+		for (int i = 0; i < column->count; i++)
+		{
+			int next = (i + 1) % column->count;
+			vec_t corners[4] = { below[i], below[next], above[next], above[i] };
+			float face_hidden[4] = { hidden[r - 1], hidden[r - 1], hidden[r], hidden[r] };
+			float face_edges[4] = { edges[r - 1], edges[r - 1], edges[r], edges[r] };
+
+			if (!column_face(mesh, corners, 4, inside, face_hidden, face_edges, 0.5f * (skies[r - 1] + skies[r])))
+			{
+				return false;
+			}
+		}
+		memcpy(below, above, sizeof(below));
+	}
+	// Its top: from its rim (the last ring) to its middle, smooth (the ball
+	// or the socket); flat at the far levels
+	{
+		float dome = level >= 2 ? 0.0f : column->dome;
+		vec_t middle = vec(column->centre[0], column->top + dome, column->centre[1]);
+		vec_t normals[COLUMN_MAX_SIDES];
+		vec_t middle_normal = vec(0.0f, 0.0f, 0.0f);
+		uint32_t first = (uint32_t)mesh->vertex_count;
+		float tangent[4];
+
+		for (int i = 0; i < column->count; i++)
+		{
+			normals[i] = vec(0.0f, 0.0f, 0.0f);
+		}
+		for (int i = 0; i < column->count; i++)
+		{
+			int next = (i + 1) % column->count;
+			vec_t normal = cross(sub(below[i], middle), sub(below[next], middle));
+
+			// (up: the cell counterclockwise from above has it down)
+			if (normal.y < 0.0f)
+			{
+				normal = scale(normal, -1.0f);
+			}
+			normal = normalized(normal);
+			normals[i] = add(normals[i], normal);
+			normals[next] = add(normals[next], normal);
+			middle_normal = add(middle_normal, normal);
+		}
+		column_weathering(tangent, 0.0f, 0.0f, 1.0f, middle.y);
+		if (!mesh_vertex(mesh, middle, normalized(middle_normal), 0.0f, 0.0f, tangent))
+		{
+			return false;
+		}
+		for (int i = 0; i < column->count; i++)
+		{
+			column_weathering(tangent, 0.0f, chamfer > 0.0f ? 0.4f : 1.0f, 1.0f, below[i].y);
+			if (!mesh_vertex(mesh, below[i], normalized(normals[i]), 0.0f, 0.0f, tangent))
+			{
+				return false;
+			}
+		}
+		for (int i = 0; i < column->count; i++)
+		{
+			uint32_t a = first + 1u + (uint32_t)i;
+			uint32_t b = first + 1u + (uint32_t)((i + 1) % column->count);
+			vec_t normal = cross(sub(vertex_position(mesh, a), middle), sub(vertex_position(mesh, b), middle));
+
+			if (!(normal.y > 0.0f ? mesh_triangle(mesh, first, a, b) : mesh_triangle(mesh, first, b, a)))
+			{
+				return false;
+			}
+		}
+	}
+	// Its foot, closed (under the ground: its own levels only)
+	if (level < 2)
+	{
+		vec_t ring[COLUMN_MAX_SIDES];
+		float none[COLUMN_MAX_SIDES] = { 0.0f };
+
+		column_ring(column, insets[0], bottom, flat, shifts[0], NULL, 0.0f, ring);
+		for (int i = 1; i + 1 < column->count; i++)
+		{
+			vec_t corners[3] = { ring[0], ring[i], ring[i + 1] };
+
+			if (!column_face(mesh, corners, 3, vec(column->centre[0], bottom + 1.0f, column->centre[1]), none, none, 0.0f))
+			{
+				return false;
+			}
+		}
+	}
+	return true;
+}
+
+// Its cell: the square round its seed cut down by the bisector to each
+// seed near it, less half a joint (Sutherland and Hodgman); its corners
+// closer than a few centimeters made one (no sliver of a side)
+static int column_cell(const float (*seeds)[2], int seed_count, int own, float gap, float out[COLUMN_MAX_SIDES][2])
+{
+	float polygon[64][2];
+	float clipped[64][2];
+	int count = 4;
+	float reach = 2.0f;
+	const float *centre = seeds[own];
+
+	polygon[0][0] = centre[0] - reach; polygon[0][1] = centre[1] - reach;
+	polygon[1][0] = centre[0] - reach; polygon[1][1] = centre[1] + reach;
+	polygon[2][0] = centre[0] + reach; polygon[2][1] = centre[1] + reach;
+	polygon[3][0] = centre[0] + reach; polygon[3][1] = centre[1] - reach;
+	for (int s = 0; s < seed_count && count >= 3; s++)
+	{
+		float apart[2] = { seeds[s][0] - centre[0], seeds[s][1] - centre[1] };
+		float distance = sqrtf(apart[0] * apart[0] + apart[1] * apart[1]);
+		float limit;
+		int kept = 0;
+
+		if (s == own || distance < 1e-4f || distance > 2.5f)
+		{
+			continue;
+		}
+		apart[0] /= distance;
+		apart[1] /= distance;
+		// (inside: along apart, no farther than the bisector less half a joint)
+		limit = (apart[0] * (seeds[s][0] + centre[0]) + apart[1] * (seeds[s][1] + centre[1])) * 0.5f - gap * 0.5f;
+		for (int i = 0; i < count && kept < 62; i++)
+		{
+			const float *a = polygon[i];
+			const float *b = polygon[(i + 1) % count];
+			float along_a = apart[0] * a[0] + apart[1] * a[1] - limit;
+			float along_b = apart[0] * b[0] + apart[1] * b[1] - limit;
+
+			if (along_a <= 0.0f)
+			{
+				clipped[kept][0] = a[0];
+				clipped[kept][1] = a[1];
+				kept++;
+			}
+			if ((along_a <= 0.0f) != (along_b <= 0.0f))
+			{
+				float t = along_a / (along_a - along_b);
+
+				clipped[kept][0] = a[0] + t * (b[0] - a[0]);
+				clipped[kept][1] = a[1] + t * (b[1] - a[1]);
+				kept++;
+			}
+		}
+		memcpy(polygon, clipped, sizeof(float) * 2 * (size_t)kept);
+		count = kept;
+	}
+	// (its short sides gone: their two corners one, between them)
+	for (bool merged = true; merged && count > 3;)
+	{
+		merged = false;
+		for (int i = 0; i < count && count > 3; i++)
+		{
+			int next = (i + 1) % count;
+			float dx = polygon[next][0] - polygon[i][0];
+			float dz = polygon[next][1] - polygon[i][1];
+
+			if (dx * dx + dz * dz < 0.04f * 0.04f)
+			{
+				polygon[i][0] = 0.5f * (polygon[i][0] + polygon[next][0]);
+				polygon[i][1] = 0.5f * (polygon[i][1] + polygon[next][1]);
+				memmove(polygon[next], polygon[next + 1], sizeof(float) * 2 * (size_t)(count - next - 1));
+				count--;
+				merged = true;
+			}
+		}
+	}
+	if (count < 3 || count > COLUMN_MAX_SIDES)
+	{
+		return 0;
+	}
+	// (counterclockwise in x, z)
+	{
+		float area = 0.0f;
+
+		for (int i = 0; i < count; i++)
+		{
+			area += polygon[i][0] * polygon[(i + 1) % count][1] - polygon[(i + 1) % count][0] * polygon[i][1];
+		}
+		for (int i = 0; i < count; i++)
+		{
+			int from = area > 0.0f ? i : count - 1 - i;
+
+			out[i][0] = polygon[from][0];
+			out[i][1] = polygon[from][1];
+		}
+	}
+	return count;
+}
+
+static bool grow_basalt_columns(const prop_recipe_t *recipe, prop_mesh_t *mesh)
 {
 	random_t random;
-	scene_t scene = { NULL, 0, NULL, NULL };
 	float half_length = maximum_of(recipe->length, 0.5f) * 0.5f;
 	float half_width = maximum_of(recipe->width, 0.5f) * 0.5f;
 	float tall = maximum_of(recipe->height, 0.2f);
-	float foot = -0.3f - maximum_of(recipe->sink, 0.0f);
+	float bottom = -maximum_of(recipe->sink, 0.0f) - 0.02f;
 	float across = 0.5f;
-	bool ok;
-	double since;
+	// (the joints between them: open a finger's width)
+	float gap = 0.02f;
+	int lattice[2];
+	float origin[2];
+	float (*seeds)[2];
+	float *heights;
+	basalt_column_t *columns;
+	int column_count = 0;
+	prop_material_t *material = material_begin(mesh, "stone");
+	bool ok = true;
 
 	random_seed(&random, recipe->seed * 6113u + 41u);
-	tor->shape_only = true;
-	tor->formation = 6;
-	// (wide enough for the grid: 3 cells at least, or it opens and shuts
-	// along the column, streaks)
-	tor->gap = maximum_of(0.04f, 4.0f * (2.0f * half_length + 2.0f * across) / (float)(recipe->resolution < 40 ? 40 : recipe->resolution));
-	// (their tops' rims' rounding: two of the grid's cells, enough that no
-	// rim pinches the mesh, no rounder)
-	tor->blend = 2.0f * (2.0f * half_length + 2.0f * across) / (float)(recipe->resolution < 40 ? 40 : recipe->resolution);
-	tor->lattice_step = across;
-	tor->lattice[0] = minimum_of(32, (int)(2.0f * half_length / across) + 3);
-	tor->lattice[1] = minimum_of(32, (int)(2.0f * half_width / (across * 0.866f)) + 3);
-	tor->lattice_origin[0] = -0.5f * (float)(tor->lattice[0] - 1) * across;
-	tor->lattice_origin[1] = -0.5f * (float)(tor->lattice[1] - 1) * across * 0.866f;
+	lattice[0] = minimum_of(32, (int)(2.0f * half_length / across) + 3);
+	lattice[1] = minimum_of(32, (int)(2.0f * half_width / (across * 0.866f)) + 3);
+	origin[0] = -0.5f * (float)(lattice[0] - 1) * across;
+	origin[1] = -0.5f * (float)(lattice[1] - 1) * across * 0.866f;
+	seeds = malloc(sizeof(float) * 2 * (size_t)(lattice[0] * lattice[1]));
+	heights = malloc(sizeof(float) * (size_t)(lattice[0] * lattice[1]));
+	columns = malloc(sizeof(basalt_column_t) * (size_t)(lattice[0] * lattice[1]));
+	if (seeds == NULL || heights == NULL || columns == NULL)
+	{
+		free(seeds);
+		free(heights);
+		free(columns);
+		prop_error("No memory");
+		return false;
+	}
+	// The seeds, each column's height: highest at its back, down to its
+	// front; each column its own step, a few broken off low; by its edge
+	// lower (its outline no wall); none past its ellipse
 	{
 		float back = random_between(&random, 0.0f, 2.0f * PROP_PI);
 
-		for (int v = 0; v < tor->lattice[1]; v++)
+		for (int v = 0; v < lattice[1]; v++)
 		{
-			for (int u = 0; u < tor->lattice[0]; u++)
+			for (int u = 0; u < lattice[0]; u++)
 			{
-				float *column = tor->columns[v * tor->lattice[0] + u];
-				float x = tor->lattice_origin[0] + ((float)u + (v % 2 != 0 ? 0.5f : 0.0f)) * across + random_between(&random, -0.18f, 0.18f) * across;
-				float z = tor->lattice_origin[1] + (float)v * across * 0.866f + random_between(&random, -0.18f, 0.18f) * across;
+				int index = v * lattice[0] + u;
+				float x = origin[0] + ((float)u + (v % 2 != 0 ? 0.5f : 0.0f)) * across + random_between(&random, -0.18f, 0.18f) * across;
+				float z = origin[1] + (float)v * across * 0.866f + random_between(&random, -0.18f, 0.18f) * across;
 				float inside = (x * x) / (half_length * half_length) + (z * z) / (half_width * half_width);
-				// (its height: highest at its back, down to its front; each
-				// column its own step, a few broken off low)
 				float toward_back = 0.5f + 0.5f * (x * cosf(back) + z * sinf(back)) / maximum_of(half_length, half_width);
 				float height = tall * lerp(0.25f, 1.0f, clamp_float(toward_back, 0.0f, 1.0f)) * random_between(&random, 0.8f, 1.0f);
 
@@ -5659,34 +5947,89 @@ static bool grow_basalt_columns(const prop_recipe_t *recipe, tor_t *tor, prop_me
 				{
 					height *= random_between(&random, 0.2f, 0.6f);
 				}
-				// (by its edge lower: the cluster's outline not a wall)
 				height *= clamp_float((1.0f - inside) * 3.0f, 0.0f, 1.0f);
-				column[0] = x;
-				column[1] = z;
-				column[2] = inside >= 1.0f || height < 0.1f ? -2.0f : foot + 0.3f + height;
-				column[3] = 0.0f;
+				seeds[index][0] = x;
+				seeds[index][1] = z;
+				heights[index] = inside >= 1.0f || height < 0.1f ? -1.0f : height;
 			}
 		}
 	}
-	tor->low[0] = -half_length - across;
-	tor->high[0] = half_length + across;
-	tor->low[2] = -half_width - across;
-	tor->high[2] = half_width + across;
-	tor->floor = foot;
-	tor->low[1] = foot - 0.08f;
-	tor->high[1] = foot + 0.3f + tall + 0.3f;
-	since = seconds_now();
-	if (!tor_weather(tor, recipe->resolution < 40 ? 40 : (recipe->resolution > 400 ? 400 : recipe->resolution), false, true, 0))
+	// Each column: its cell, its top, its cross joints (from its foot up,
+	// every 0.7 to 1.8 of its width; its top on one, broken there)
+	for (int index = 0; index < lattice[0] * lattice[1]; index++)
 	{
-		free(tor);
-		prop_error("No memory");
-		return false;
+		basalt_column_t *column = &columns[column_count];
+		float at;
+
+		if (heights[index] <= 0.0f)
+		{
+			continue;
+		}
+		column->count = column_cell((const float (*)[2])seeds, lattice[0] * lattice[1], index, gap, column->points);
+		if (column->count == 0)
+		{
+			continue;
+		}
+		column->centre[0] = 0.0f;
+		column->centre[1] = 0.0f;
+		for (int i = 0; i < column->count; i++)
+		{
+			column->centre[0] += column->points[i][0] / (float)column->count;
+			column->centre[1] += column->points[i][1] / (float)column->count;
+		}
+		column->top = heights[index];
+		column->tilt[0] = random_between(&random, -0.08f, 0.08f);
+		column->tilt[1] = random_between(&random, -0.08f, 0.08f);
+		// (more often a socket than a ball)
+		column->dome = random_unit(&random) < 0.65f ? random_between(&random, -0.035f, -0.01f) : random_between(&random, 0.005f, 0.02f);
+		column->chamfer = random_between(&random, 0.012f, 0.03f);
+		column->joint_count = 0;
+		for (int i = 0; i < column->count; i++)
+		{
+			column->chips[i] = random_unit(&random) < 0.3f ? random_between(&random, 0.02f, 0.06f) : 0.0f;
+		}
+		for (int k = 0; k <= COLUMN_MAX_JOINTS; k++)
+		{
+			column->shifts[k][0] = random_between(&random, -0.004f, 0.004f);
+			column->shifts[k][1] = random_between(&random, -0.004f, 0.004f);
+			column->shrinks[k] = random_between(&random, 0.0f, 0.006f);
+		}
+		at = random_between(&random, 0.1f, 1.0f) * across;
+		while (column->joint_count < COLUMN_MAX_JOINTS && at < column->top - 0.15f)
+		{
+			if (at > 0.04f)
+			{
+				column->joints[column->joint_count] = at;
+				column->joint_tilts[column->joint_count][0] = column->tilt[0] * 0.3f + random_between(&random, -0.04f, 0.04f);
+				column->joint_tilts[column->joint_count][1] = column->tilt[1] * 0.3f + random_between(&random, -0.04f, 0.04f);
+				column->grooves[column->joint_count] = random_between(&random, 0.007f, 0.018f);
+				column->joint_count++;
+			}
+			at += random_between(&random, 0.7f, 1.8f) * across;
+		}
+		column_count++;
 	}
-	step_time("weathering on voxels", &since);
-	scene.tor = tor;
-	ok = carve(&scene, recipe, 0.0f, mesh);
-	free(tor->field.values);
-	free(tor);
+	// Its levels: its own, without the cross joints, nor the chamfers
+	// (each the worst it moves off); the last the same as the one before
+	for (int level = 0; level < 4 && ok; level++)
+	{
+		for (int c = 0; c < column_count && ok; c++)
+		{
+			ok = column_mesh(mesh, &columns[c], bottom, level < 3 ? level : 2);
+		}
+		material_level_done(mesh, material, level);
+		if (level > 0)
+		{
+			mesh->lod_errors[level - 1] = level == 1 ? 0.012f : 0.04f;
+		}
+	}
+	free(seeds);
+	free(heights);
+	free(columns);
+	if (!ok)
+	{
+		prop_error("No memory");
+	}
 	return ok;
 }
 
@@ -5888,7 +6231,8 @@ static bool grow_tor_mass(const prop_recipe_t *recipe, tor_t *tor, prop_mesh_t *
 	}
 	if (recipe->shape_only == 6)
 	{
-		return grow_basalt_columns(recipe, tor, mesh);
+		free(tor);
+		return grow_basalt_columns(recipe, mesh);
 	}
 	if (recipe->shape_only == 5)
 	{
@@ -8495,8 +8839,8 @@ static const preset_t presets[] =
 		"slumps=8 blocks=3 ragged_top=0.5 layer_tilt=5 sink=0.25 resolution=170 moss=0.7 lichen=0.3 texture_meters=3" },
 	{ "granite_pillar", "triangles=10000 detail_mm=10 kind=tor shape_only=5 style=granite color_texture=textures/granite_face.png normal_texture=textures/granite_face_normal.png arm_texture=textures/granite_face_arm.png "
 		"length=2.2 height=6 width=2.0 face_lumps=0 grain=0 crease_degrees=0 dual_contouring=0 smoothing=2 moss=0.4 lichen=0.5 sink=0.15 resolution=200 texture_meters=3" },
-	{ "basalt_columns", "triangles=80000 detail_mm=4 kind=tor shape_only=6 style=granite color_texture=textures/basalt_face.png normal_texture=textures/basalt_face_normal.png arm_texture=textures/basalt_face_arm.png "
-		"length=4 height=3 width=3 face_lumps=0 grain=0 crease_degrees=20 dual_contouring=0 smoothing=2 moss=0.25 lichen=0.4 sink=0.1 resolution=250 texture_meters=4" },
+	{ "basalt_columns", "kind=tor shape_only=6 style=granite color_texture=textures/basalt_face.png normal_texture=textures/basalt_face_normal.png arm_texture=textures/basalt_face_arm.png "
+		"length=4 height=3 width=3 face_lumps=0 grain=0 moss=0 lichen=0 sink=0.1 texture_meters=4" },
 	{ "hoodoo", "triangles=20000 detail_mm=10 kind=tor shape_only=7 style=granite color_texture=textures/granite_face.png normal_texture=textures/granite_face_normal.png arm_texture=textures/granite_face_arm.png "
 		"length=2 height=6 width=2 face_lumps=0 grain=0 crease_degrees=0 dual_contouring=0 smoothing=2 moss=0.4 lichen=0.5 sink=0.1 resolution=220 texture_meters=3" },
 	{ "natural_arch", "triangles=25000 detail_mm=10 kind=tor shape_only=8 style=granite color_texture=textures/granite_face.png normal_texture=textures/granite_face_normal.png arm_texture=textures/granite_face_arm.png "
