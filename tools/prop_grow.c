@@ -3475,72 +3475,33 @@ static float hoodoo_distance(const tor_t *tor, vec_t p)
 }
 
 // A natural arch: a span of rock (a ribbon, its thickness and its width
-// changing along it) swept along a lopsided curve between two masses of
-// rock, each its own size and height (a cliff on one side, a low hump on
-// the other, or both stout), the span merged into them; its apex off its
-// middle, one side a long low sweep, the other steep. Its numbers (form):
-// 0 its foot, 1 2 3 the first mass' middle (x), its half length, its
-// height, 4 its half width, 5 6 7 8 the second's, 9 the masses' rounding
-// (share), 10 how smoothly the span joins them; the span's samples in
-// tor->sweep (x, y, z, then its half thickness, its half width)
-static float arch_mass(const tor_t *tor, vec_t p, int which)
-{
-	const float *mass = &tor->form[1 + which * 4];
-	uint32_t seed = tor->seed + 101u + (uint32_t)which * 17u;
-	float up = p.y - tor->form[0];
-	float half_width = mass[3] * (1.0f + 0.15f * fractal3(vec(p.x / 3.0f, p.y / 2.5f, (float)which * 7.0f), 2, seed));
-	float half_length = mass[1];
-	float top;
-	float round;
-	float across;
-	float along;
-	float vertical;
-	float body;
-
-	// Its top: a plateau, a little tilted, broken in steps (a block fallen
-	// off its edge here and there), its edge only a little rounded
-	{
-		float tilt = 0.12f * fractal3(vec((float)which * 3.1f, 0.5f, 0.7f), 1, seed + 1u);
-		float level = noise3(vec(p.x / 2.2f, 0.3f, p.z / 2.2f), seed + 2u);
-		// (each step a soft one: a hard one combed the mesh along it)
-		float steps = smooth_step(-0.25f, -0.05f, level) + smooth_step(0.15f, 0.35f, level);
-
-		top = tor->form[0] + mass[2] * (1.0f + tilt * (p.x - mass[0]) / half_length) - (2.0f - steps) * mass[2] * 0.06f;
-		top += mass[2] * 0.03f * fractal3(vec(p.x / 1.0f, 0.0f, p.z / 1.0f), 2, seed + 3u);
-	}
-	// Its sides: steep, a little battered, ribbed up and down (buttresses
-	// and chutes, as the water ran down it), its outline in plan wandering
-	half_width *= lerp(1.15f, 0.9f, clamp_float(up / mass[2], 0.0f, 1.0f));
-	half_width *= 1.0f + 0.15f * noise3(vec(p.x / 0.9f, p.y / 4.0f, 0.4f), seed + 4u) + 0.2f * noise3(vec(p.x / 2.5f, p.y / 6.0f, 1.9f), seed + 7u);
-	half_length *= 1.0f + 0.12f * noise3(vec(0.6f, p.y / 4.0f, p.z / 0.9f), seed + 5u) + 0.2f * noise3(vec(0.2f, p.y / 5.0f, p.z / 2.0f), seed + 6u);
-	round = tor->form[9] * minimum_of(half_length, minimum_of(mass[2], half_width));
-	across = fabsf(p.z) - half_width + round;
-	along = fabsf(p.x - mass[0]) - half_length + round;
-	vertical = p.y - top + round;
-	body = minimum_of(maximum_of(across, maximum_of(along, vertical)), 0.0f)
-		+ sqrtf(maximum_of(across, 0.0f) * maximum_of(across, 0.0f) + maximum_of(along, 0.0f) * maximum_of(along, 0.0f)
-		+ maximum_of(vertical, 0.0f) * maximum_of(vertical, 0.0f)) - round;
-	return body;
-}
-
+// changing along it) swept along a lopsided curve, its feet spreading
+// down into the ground (no separate masses beside it: glued on, they read
+// as tombstones); its apex off its middle, one side a long low sweep, the
+// other steep. Its numbers (form): 0 its foot; 1 5 its feet's middles
+// (x); 2 how smoothly its stretches join; the span's samples in tor->sweep (x, y, z, then its half
+// thickness, its half width)
 // The span: the nearest of its stretches (in the plane of its curve, x y),
 // its cross section there a rounded box (its thickness, its width)
 static float arch_span(const tor_t *tor, vec_t p)
 {
 	float best = 1e9f;
+	float k = tor->form[2];
 
-	for (int k = 0; k + 1 < tor->sweep_count; k++)
+	// Each stretch its own box (its cross section as it goes along it),
+	// the stretches joined smoothly: the nearest point's alone creased
+	// its legs where they bend, its stretches' boxes by a plain union
+	// stepped in rings over its legs
+	for (int s = 0; s + 1 < tor->sweep_count; s++)
 	{
-		const float *a = tor->sweep[k];
-		const float *b = tor->sweep[k + 1];
+		const float *a = tor->sweep[s];
+		const float *b = tor->sweep[s + 1];
 		float dx = b[0] - a[0];
 		float dy = b[1] - a[1];
 		float length_squared = dx * dx + dy * dy;
 		float t = clamp_float(((p.x - a[0]) * dx + (p.y - a[1]) * dy) / maximum_of(length_squared, 1e-8f), 0.0f, 1.0f);
 		float cx = a[0] + t * dx;
 		float cy = a[1] + t * dy;
-		// (from its curve, in its plane (past a stretch's ends, from its
-		// end); and across it, along z)
 		float normal = sqrtf((p.x - cx) * (p.x - cx) + (p.y - cy) * (p.y - cy));
 		float side = p.z - lerp(a[2], b[2], t);
 		float thick = lerp(a[3], b[3], t);
@@ -3551,20 +3512,23 @@ static float arch_span(const tor_t *tor, vec_t p)
 		float qb = fabsf(side) - wide + round;
 		float distance = minimum_of(maximum_of(qa, qb), 0.0f) + sqrtf(maximum_of(qa, 0.0f) * maximum_of(qa, 0.0f) + maximum_of(qb, 0.0f) * maximum_of(qb, 0.0f)) - round;
 
-		best = minimum_of(best, distance);
+		if (distance > best + k)
+		{
+			continue;
+		}
+		{
+			float h = clamp_float(0.5f + 0.5f * (distance - best) / k, 0.0f, 1.0f);
+
+			best = lerp(distance, best, h) - k * h * (1.0f - h);
+		}
 	}
 	return best;
 }
 
 static float arch_distance(const tor_t *tor, vec_t p)
 {
-	float body = minimum_of(arch_mass(tor, p, 0), arch_mass(tor, p, 1));
-	float span = arch_span(tor, p);
-	float k = tor->form[10];
-	float h = clamp_float(0.5f + 0.5f * (span - body) / k, 0.0f, 1.0f);
+	float body = arch_span(tor, p);
 
-	// (the span grown into the masses: a smooth union)
-	body = lerp(span, body, h) - k * h * (1.0f - h);
 	// (its sides hollowed in big smooth scoops; streaked down a little, as
 	// the water runs; uneven)
 	body += 0.18f * maximum_of(noise3(vec(p.x / 2.0f, p.y / 1.4f, p.z / 2.0f), tor->seed + 99u) - 0.3f, 0.0f);
@@ -6338,8 +6302,8 @@ static bool grow_hoodoo(const prop_recipe_t *recipe, tor_t *tor, prop_mesh_t *me
 	return ok;
 }
 
-// A natural arch (shape_only 8): its length (mass to mass), its height
-// (its apex' top), its width (the masses'; the span narrower)
+// A natural arch (shape_only 8): its length (foot to foot, about), its
+// height (its apex' top), its width (the span narrower)
 static bool grow_arch(const prop_recipe_t *recipe, tor_t *tor, prop_mesh_t *mesh)
 {
 	random_t random;
@@ -6348,8 +6312,6 @@ static bool grow_arch(const prop_recipe_t *recipe, tor_t *tor, prop_mesh_t *mesh
 	float tall = maximum_of(recipe->height, 1.0f);
 	float half_width = maximum_of(recipe->width, 0.4f) * 0.5f;
 	float foot = -0.3f - maximum_of(recipe->sink, 0.0f);
-	float heights[2];
-	float lengths[2];
 	float inner[2];
 	bool ok;
 	double since;
@@ -6358,38 +6320,23 @@ static bool grow_arch(const prop_recipe_t *recipe, tor_t *tor, prop_mesh_t *mesh
 	tor->shape_only = true;
 	tor->formation = 8;
 	tor->form[0] = foot;
-	// Its feet: two low masses of rock it stands on (no cliff beside it:
-	// the arch the thing to see), each its own size, one a little bigger
-	{
-		int bigger = random_unit(&random) < 0.5f ? 0 : 1;
-
-		heights[bigger] = (tall + 0.3f) * random_between(&random, 0.2f, 0.4f);
-		heights[1 - bigger] = (tall + 0.3f) * random_between(&random, 0.1f, 0.25f);
-		lengths[bigger] = half_length * random_between(&random, 0.12f, 0.2f);
-		lengths[1 - bigger] = half_length * random_between(&random, 0.08f, 0.15f);
-	}
+	// (its stretches joined this smoothly)
+	tor->form[2] = 0.25f;
+	// Its feet: where along it each goes into the ground (each its own)
 	for (int m = 0; m < 2; m++)
 	{
-		float *mass = &tor->form[1 + m * 4];
-
-		mass[0] = (m == 0 ? -1.0f : 1.0f) * (half_length - lengths[m]);
-		mass[1] = lengths[m];
-		mass[2] = heights[m];
-		mass[3] = half_width * random_between(&random, 0.6f, 0.9f);
-		inner[m] = mass[0] - (m == 0 ? -1.0f : 1.0f) * lengths[m] * 0.4f;
+		inner[m] = (m == 0 ? -1.0f : 1.0f) * half_length * random_between(&random, 0.72f, 0.9f);
+		tor->form[1 + m * 4] = inner[m];
 	}
-	tor->form[9] = 0.32f;
-	tor->form[10] = half_width * 0.8f;
-	// Its span: a cubic curve from inside the one mass, up over its apex
-	// (off its middle), down into the other; each end in at its own
-	// height, the one side a long low sweep, the other steep
+	// Its span: a cubic curve up from the one foot, over its apex (off
+	// its middle), down into the other; the one side a long low sweep, the
+	// other steep
 	{
 		float thick_middle = (tall + 0.3f) * random_between(&random, 0.05f, 0.11f);
 		float wide_middle = half_width * random_between(&random, 0.5f, 0.8f);
 		float apex = tall + 0.3f - thick_middle;
-		// (its ends down in the ground, under its feet: their caps buried)
-		float start[2] = { inner[0], foot - 0.5f };
-		float end[2] = { inner[1], foot - 0.5f };
+		float start[2] = { inner[0], foot + 0.3f };
+		float end[2] = { inner[1], foot + 0.3f };
 		float lean = random_between(&random, -0.6f, 0.6f);
 		float handles[2][2];
 		float bend = random_between(&random, -0.5f, 0.5f) * half_width;
@@ -6411,16 +6358,32 @@ static bool grow_arch(const prop_recipe_t *recipe, tor_t *tor, prop_mesh_t *mesh
 			float *sample = tor->sweep[k];
 			float from_thin = t < thin_at ? (thin_at - t) / thin_at : (t - thin_at) / (1.0f - thin_at);
 			// (flared where it grows out of the masses)
-			// (no more than two and a half times its thinnest: its ends no
-			// blobs swallowing the masses)
+			// (spreading down its legs, gradually, no more than three times
+			// its thinnest)
 			float thicker = minimum_of((1.0f + thicken[t < thin_at ? 0 : 1] * from_thin * from_thin)
-				* (1.0f + 0.8f * smooth_step(0.7f, 1.0f, fabsf(2.0f * t - 1.0f))), 2.5f);
+				* (1.0f + 1.3f * smooth_step(0.3f, 1.0f, fabsf(2.0f * t - 1.0f))), 3.0f);
 
 			sample[0] = s * s * s * start[0] + 3.0f * s * s * t * handles[0][0] + 3.0f * s * t * t * handles[1][0] + t * t * t * end[0];
 			sample[1] = s * s * s * start[1] + 3.0f * s * s * t * handles[0][1] + 3.0f * s * t * t * handles[1][1] + t * t * t * end[1];
 			sample[2] = bend * 4.0f * t * s;
 			sample[3] = thick_middle * thicker * (1.0f + 0.12f * fractal3(vec(t * 6.0f, 1.3f, 0.0f), 2, tor->seed + 111u));
-			sample[4] = wide_middle * (1.0f + 0.35f * (thicker - 1.0f)) * (1.0f + 0.12f * fractal3(vec(t * 6.0f, 4.1f, 0.0f), 2, tor->seed + 113u));
+			sample[4] = wide_middle * (1.0f + 0.45f * (thicker - 1.0f)) * (1.0f + 0.12f * fractal3(vec(t * 6.0f, 4.1f, 0.0f), 2, tor->seed + 113u));
+		}
+		// (its ends on down into the ground, straight on as they go, deeper
+		// than they are thick: a round cap a little under it showed over it
+		// as a half disc; turned straight down, its feet bent at an ankle)
+		for (int e = 0; e < 2; e++)
+		{
+			float *last = tor->sweep[e == 0 ? 0 : TOR_SWEEP_SAMPLES - 1];
+			const float *before = tor->sweep[e == 0 ? 1 : TOR_SWEEP_SAMPLES - 2];
+			float dx = last[0] - before[0];
+			float dy = last[1] - before[1];
+			float length = sqrtf(dx * dx + dy * dy);
+			float down = minimum_of(dy / maximum_of(length, 1e-6f), -0.3f);
+			float reach = (last[1] - (foot - last[3] * 1.2f - 0.3f)) / -down;
+
+			last[0] += dx / maximum_of(length, 1e-6f) * reach;
+			last[1] += down * reach;
 		}
 		// (its top where it is: the apex as asked)
 		{
@@ -6446,7 +6409,7 @@ static bool grow_arch(const prop_recipe_t *recipe, tor_t *tor, prop_mesh_t *mesh
 	tor->high[2] = half_width * 2.0f + 1.0f;
 	tor->floor = foot;
 	tor->low[1] = foot - 0.08f;
-	tor->high[1] = foot + maximum_of(tall + 0.3f, maximum_of(heights[0], heights[1])) * 1.15f + 0.5f;
+	tor->high[1] = foot + (tall + 0.3f) * 1.15f + 0.5f;
 	since = seconds_now();
 	if (!tor_weather(tor, recipe->resolution < 40 ? 40 : (recipe->resolution > 400 ? 400 : recipe->resolution), false, true, 0))
 	{
