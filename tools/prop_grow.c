@@ -3185,12 +3185,13 @@ struct tor
 	// a, b, c, d: a*x + b*y + c*z = d, outward), its spalls (shallow dishes
 	// where flakes came off: spheres, x, y, z, radius)
 	int facet_count;
-	float facets[16][4];
+	float facets[24][4];
 	int spall_count;
 	float spalls[8][4];
 	// its faces bulged out (never in): each a low dome over it, up to
 	// bulge in its middle (its own share), none past bulge_reach from it
 	float bulge;
+	float knobs;                         // its knobs' height at most
 	float bulge_middle[3];
 	float bulge_reach;
 	float blend;                         // the dents' edges smoothed over this far (meters)
@@ -3407,6 +3408,14 @@ static float tor_mass_distance(const tor_t *tor, vec_t p)
 		}
 		body += tor->lumps_large * fractal3(scale(p, 1.0f / 0.9f), 2, tor->seed + 51u);
 		body += tor->lumps_middle * fractal3(scale(p, 1.0f / 0.3f), 2, tor->seed + 52u);
+		// (knobs: out only, where a noise is over nothing (its square
+		// there: no crease at their feet); between them the face as it was)
+		if (tor->knobs > 0.0f)
+		{
+			float knob = maximum_of(fractal3(scale(p, 1.0f / 0.6f), 2, tor->seed + 57u), 0.0f) * 1.8f;
+
+			body -= tor->knobs * minimum_of(knob * knob, 1.0f);
+		}
 		for (int k = 0; k < tor->spall_count; k++)
 		{
 			body = maximum_of(body, tor->spalls[k][3] - length_of(sub(p, vec(tor->spalls[k][0], tor->spalls[k][1], tor->spalls[k][2]))));
@@ -4895,13 +4904,15 @@ static bool grow_slab_boulder(const prop_recipe_t *recipe, tor_t *tor, prop_mesh
 	// (how far its sides lean off upright: less the taller it is for its
 	// size, a pillar's sides near upright)
 	lean = 0.45f * minimum_of(1.0f, 2.0f * minimum_of(half_length, half_width) / thick);
-	sides = 5 + (int)(random_unit(&random) * 3.99f);
+	sides = 6 + (int)(random_unit(&random) * 4.99f);
 	start = random_between(&random, 0.0f, 2.0f * PROP_PI);
 	for (int k = 0; k < sides; k++)
 	{
 		float angle = start + ((float)k + random_between(&random, -0.3f, 0.3f)) * 2.0f * PROP_PI / (float)sides;
-		vec_t normal = normalized(vec(cosf(angle), random_between(&random, -lean, lean), sinf(angle)));
-		float reach = hypotf(half_length * cosf(angle), half_width * sinf(angle)) * random_between(&random, 0.72f, 1.0f);
+		// (standing: its sides narrowing up if anything, never down to its
+		// foot: it stood on a point)
+		vec_t normal = normalized(vec(cosf(angle), random_between(&random, thick > least * 1.2f ? -0.2f * lean : -lean, lean), sinf(angle)));
+		float reach = hypotf(half_length * cosf(angle), half_width * sinf(angle)) * random_between(&random, 0.65f, 1.0f);
 		float *facet = tor->facets[tor->facet_count++];
 
 		facet[0] = normal.x;
@@ -4950,16 +4961,75 @@ static bool grow_slab_boulder(const prop_recipe_t *recipe, tor_t *tor, prop_mesh
 	// (its surface as it will be, before its spalls look for it: with no
 	// rounding yet its distance was not a number (a division by nothing)
 	// and a spall went in deep, a hole)
-	tor->blend = least * 0.11f;
+	tor->blend = least * (thick > least * 1.2f ? 0.065f : 0.11f);
 	// (no lumps: their hollows read as scooped stone; its faces bulged out
 	// a little instead, and a fine waviness, the texture does the rest)
 	tor->lumps_large = 0.0f;
 	tor->lumps_middle = minimum_of(least * 0.01f, 0.006f);
 	tor->bulge = minimum_of(least * 0.05f, 0.08f);
+	tor->knobs = minimum_of(least * 0.02f, 0.03f);
 	tor->bulge_middle[0] = 0.0f;
 	tor->bulge_middle[1] = foot + thick * 0.5f;
 	tor->bulge_middle[2] = 0.0f;
 	tor->bulge_reach = maximum_of(maximum_of(half_length, half_width), thick * 0.5f) * 1.3f;
+	// (chips: 3 to 6 small fracture faces where flakes split off along
+	// joints, breaking its long edges and corners: each a plane facing a
+	// random way, set a little in from its outermost point that way (its
+	// support): it takes off that much at most, an edge or a corner, never
+	// a slice through it)
+	{
+		int chips = 3 + (int)(random_unit(&random) * 3.99f);
+		vec_t middle = vec(0.0f, foot + thick * 0.5f, 0.0f);
+		float far = 2.0f * maximum_of(maximum_of(half_length, half_width), thick) + 1.0f;
+
+		for (int k = 0; k < chips && tor->facet_count < 24; k++)
+		{
+			float up = random_between(&random, -0.3f, 0.9f);
+			float around = random_between(&random, 0.0f, 2.0f * PROP_PI);
+			vec_t normal = normalized(vec(cosf(around) * sqrtf(1.0f - up * up), up, sinf(around) * sqrtf(1.0f - up * up)));
+			vec_t across = normalized(cross(normal, fabsf(normal.y) < 0.9f ? vec(0.0f, 1.0f, 0.0f) : vec(1.0f, 0.0f, 0.0f)));
+			vec_t across_too = cross(normal, across);
+			float cut = minimum_of(least * random_between(&random, 0.04f, 0.1f), 0.15f);
+			float support = -1e9f;
+			float *facet;
+
+			// (its support: the farthest that way of its surface points
+			// found out from its middle along a cone of ways round it)
+			for (int ring = 0; ring < 4; ring++)
+			{
+				int count = ring == 0 ? 1 : 8 * ring;
+
+				for (int j = 0; j < count; j++)
+				{
+					float tilt = (float)ring * 0.25f;
+					float turn = (float)j * 2.0f * PROP_PI / (float)count;
+					vec_t direction = normalized(add(normal, add(scale(across, tilt * cosf(turn)), scale(across_too, tilt * sinf(turn)))));
+					float inside = 0.0f;
+					float outside = far;
+
+					for (int i = 0; i < 24; i++)
+					{
+						float half = 0.5f * (inside + outside);
+
+						if (tor_mass_distance(tor, add(middle, scale(direction, half))) < 0.0f)
+						{
+							inside = half;
+						}
+						else
+						{
+							outside = half;
+						}
+					}
+					support = maximum_of(support, dot(normal, add(middle, scale(direction, inside))));
+				}
+			}
+			facet = tor->facets[tor->facet_count++];
+			facet[0] = normal.x;
+			facet[1] = normal.y;
+			facet[2] = normal.z;
+			facet[3] = support - cut;
+		}
+	}
 	// (lying: 2 to 4; standing, taller than wide: none (on its tall faces
 	// any dish read as a hole); the draw kept, the seeds as they were)
 	spall_count = 2 + (int)(random_unit(&random) * 2.99f);
@@ -5028,7 +5098,9 @@ static bool grow_slab_boulder(const prop_recipe_t *recipe, tor_t *tor, prop_mesh
 		tor->high[1] = foot + thick + 0.45f * reach + 0.15f;
 	}
 	// (its edges' rounding: a share of its least side)
-	tor->blend = least * random_between(&random, 0.08f, 0.14f);
+	// (standing: crisper, a round head on a tall stone reads as something
+	// else)
+	tor->blend = least * (thick > least * 1.2f ? random_between(&random, 0.05f, 0.08f) : random_between(&random, 0.08f, 0.14f));
 	since = seconds_now();
 	if (!tor_weather(tor, recipe->resolution < 40 ? 40 : (recipe->resolution > 400 ? 400 : recipe->resolution), false, true, 100))
 	{
