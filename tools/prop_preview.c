@@ -169,7 +169,7 @@ static bool make_ground(prop_preview_t *preview)
 	return true;
 }
 
-static SDL_GPUGraphicsPipeline *make_pipeline(const char *vertex_name, int vertex_uniforms, const char *fragment_name, const char *name)
+static SDL_GPUGraphicsPipeline *make_pipeline(const char *vertex_name, int vertex_uniforms, const char *fragment_name, const char *name, bool lines)
 {
 	SDL_GPUShader *vertex = gpu_load_shader(vertex_name, 0, 0, (uint32_t)vertex_uniforms);
 	SDL_GPUShader *fragment = gpu_load_shader(fragment_name, OBJECT_FRAGMENT_SAMPLERS, LIGHTS_STORAGE_BUFFERS, 2);
@@ -188,7 +188,15 @@ static SDL_GPUGraphicsPipeline *make_pipeline(const char *vertex_name, int verte
 		info.vertex_attribute_count = 7;
 		info.cull = SDL_GPU_CULLMODE_BACK;
 		info.depth_test = true;
-		info.depth_write = true;
+		info.depth_write = !lines;
+		// (its edges over its faces: drawn as lines, pulled a little toward
+		// the eye, or the faces hide half of them)
+		if (lines)
+		{
+			info.fill = SDL_GPU_FILLMODE_LINE;
+			info.depth_bias_constant = -2.0f;
+			info.depth_bias_slope = -1.0f;
+		}
 		pipeline = gpu_make_pipeline(&info, name);
 	}
 	if (vertex != NULL)
@@ -205,8 +213,10 @@ static SDL_GPUGraphicsPipeline *make_pipeline(const char *vertex_name, int verte
 bool prop_preview_create(prop_preview_t *preview)
 {
 	SDL_zerop(preview);
-	preview->ground_pipeline = make_pipeline("object.vert", 2, "object.frag", "prop preview (ground)");
-	preview->prop_pipeline = make_pipeline("prop.vert", 1, "prop.frag", "prop preview");
+	preview->ground_pipeline = make_pipeline("object.vert", 2, "object.frag", "prop preview (ground)", false);
+	preview->prop_pipeline = make_pipeline("prop.vert", 1, "prop.frag", "prop preview", false);
+	// (none, where lines cannot be drawn: no wireframe then)
+	preview->wire_pipeline = make_pipeline("prop.vert", 1, "prop.frag", "prop preview (wireframe)", true);
 	if (preview->ground_pipeline == NULL || preview->prop_pipeline == NULL)
 	{
 		return false;
@@ -266,6 +276,10 @@ void prop_preview_destroy(prop_preview_t *preview)
 	if (preview->ground_pipeline != NULL)
 	{
 		SDL_ReleaseGPUGraphicsPipeline(gpu.device, preview->ground_pipeline);
+	}
+	if (preview->wire_pipeline != NULL)
+	{
+		SDL_ReleaseGPUGraphicsPipeline(gpu.device, preview->wire_pipeline);
 	}
 	if (preview->prop_pipeline != NULL)
 	{
@@ -510,39 +524,44 @@ void prop_preview_draw(prop_preview_t *preview, SDL_GPURenderPass *pass, const p
 		SDL_GPUBufferBinding index_binding = { preview->index_buffer, 0 };
 		int level = view->detail < 0 ? 0 : (view->detail > 3 ? 3 : view->detail);
 
-		SDL_BindGPUGraphicsPipeline(pass, preview->prop_pipeline);
-		SDL_BindGPUVertexBuffers(pass, 0, bindings, 3);
-		SDL_BindGPUIndexBuffer(pass, &index_binding, SDL_GPU_INDEXELEMENTSIZE_32BIT);
-		for (int m = 0; m < preview->material_count; m++)
+		// Its faces; then its edges over them, if asked
+		for (int wire = 0; wire < (view->wireframe && preview->wire_pipeline != NULL ? 2 : 1); wire++)
 		{
-			SDL_GPUTextureSamplerBinding color = { preview->materials[m].textures[0] != NULL ? preview->materials[m].textures[0]
-				: preview->materials[m].solid[0], gpu.linear_repeat };
-			SDL_GPUTextureSamplerBinding maps[3] =
+			SDL_BindGPUGraphicsPipeline(pass, wire != 0 ? preview->wire_pipeline : preview->prop_pipeline);
+			SDL_BindGPUVertexBuffers(pass, 0, bindings, 3);
+			SDL_BindGPUIndexBuffer(pass, &index_binding, SDL_GPU_INDEXELEMENTSIZE_32BIT);
+			for (int m = 0; m < preview->material_count; m++)
 			{
-				{ preview->materials[m].textures[1] != NULL ? preview->materials[m].textures[1] : object_default_texture(OBJECT_DEFAULT_NORMAL),
-					gpu.linear_repeat },
-				{ preview->materials[m].textures[2] != NULL ? preview->materials[m].textures[2] : preview->materials[m].solid[1], gpu.linear_repeat },
-				{ object_default_texture(OBJECT_DEFAULT_EMISSIVE), gpu.linear_repeat },
-			};
-			prop_uniforms_t material;
+				SDL_GPUTextureSamplerBinding color = { preview->materials[m].textures[0] != NULL ? preview->materials[m].textures[0]
+					: preview->materials[m].solid[0], gpu.linear_repeat };
+				SDL_GPUTextureSamplerBinding maps[3] =
+				{
+					{ preview->materials[m].textures[1] != NULL ? preview->materials[m].textures[1] : object_default_texture(OBJECT_DEFAULT_NORMAL),
+						gpu.linear_repeat },
+					{ preview->materials[m].textures[2] != NULL ? preview->materials[m].textures[2] : preview->materials[m].solid[1], gpu.linear_repeat },
+					{ object_default_texture(OBJECT_DEFAULT_EMISSIVE), gpu.linear_repeat },
+				};
+				prop_uniforms_t material;
 
-			if (color.texture == NULL || maps[1].texture == NULL)
-			{
-				continue;
+				if (color.texture == NULL || maps[1].texture == NULL)
+				{
+					continue;
+				}
+				SDL_zero(material);
+				default_look(material.look);
+				material.pbr = view->pbr ? 1 : 0;
+				material.triplanar = preview->materials[m].triplanar ? 1 : 0;
+				material.weathering[0] = preview->materials[m].texture_meters;
+				material.weathering[1] = preview->materials[m].weathered ? preview->lichen : -1.0f;
+				material.weathering[2] = season_snow(view->month, view->snow_first_month, view->snow_last_month);
+				material.weathering[3] = preview->moss;
+				// (the wireframe: its lines dark, show 4)
+				material.show[0] = wire != 0 ? 4.0f : (float)view->show;
+				SDL_PushGPUFragmentUniformData(gpu.command_buffer, 1, &material, sizeof(material));
+				SDL_BindGPUFragmentSamplers(pass, 3, &color, 1);
+				SDL_BindGPUFragmentSamplers(pass, 5, maps, 3);
+				SDL_DrawGPUIndexedPrimitives(pass, preview->materials[m].level_count[level], 1, preview->materials[m].level_first[level], 0, 0);
 			}
-			SDL_zero(material);
-			default_look(material.look);
-			material.pbr = view->pbr ? 1 : 0;
-			material.triplanar = preview->materials[m].triplanar ? 1 : 0;
-			material.weathering[0] = preview->materials[m].texture_meters;
-			material.weathering[1] = preview->materials[m].weathered ? preview->lichen : -1.0f;
-			material.weathering[2] = season_snow(view->month, view->snow_first_month, view->snow_last_month);
-			material.weathering[3] = preview->moss;
-			material.show[0] = (float)view->show;
-			SDL_PushGPUFragmentUniformData(gpu.command_buffer, 1, &material, sizeof(material));
-			SDL_BindGPUFragmentSamplers(pass, 3, &color, 1);
-			SDL_BindGPUFragmentSamplers(pass, 5, maps, 3);
-			SDL_DrawGPUIndexedPrimitives(pass, preview->materials[m].level_count[level], 1, preview->materials[m].level_first[level], 0, 0);
 		}
 	}
 }

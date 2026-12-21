@@ -41,6 +41,7 @@ typedef struct
 	float crevice;                         // in a crevice, a hollow (0..1)
 	float edge;                            // on an edge (0..1)
 	uint8_t surface;
+	uint8_t wire;                          // by one of its triangle's edges (POTOP_SHEET_WIRE)
 } surface_sample_t;
 
 typedef struct
@@ -390,6 +391,16 @@ static void raster_triangle(raster_t *raster, const raster_corner_t corners[3], 
 				sample->crevice = values[7];
 				sample->edge = values[8];
 				sample->surface = surface;
+				// (how near its triangle's edges, in pixels: each weight
+				// over the height across to its corner)
+				{
+					float lengths[3] = { hypotf(corners[2].x - corners[1].x, corners[2].y - corners[1].y),
+						hypotf(corners[0].x - corners[2].x, corners[0].y - corners[2].y), hypotf(corners[1].x - corners[0].x, corners[1].y - corners[0].y) };
+					float nearest = fminf(fminf(w0 * fabsf(area) / fmaxf(lengths[0], 1e-6f), w1 * fabsf(area) / fmaxf(lengths[1], 1e-6f)),
+						w2 * fabsf(area) / fmaxf(lengths[2], 1e-6f));
+
+					sample->wire = nearest < 0.5f * (float)SUPERSAMPLE ? 1 : 0;
+				}
 			}
 		}
 	}
@@ -763,6 +774,20 @@ static void render_view(prop_sheet_t *sheet, const prop_sheet_settings_t *settin
 				for (int k = 0; k < 3; k++)
 				{
 					colors[pixel * 3 + k] *= darken;
+				}
+			}
+		}
+	}
+	// Its triangles' edges drawn over it (POTOP_SHEET_WIRE)
+	if (getenv("POTOP_SHEET_WIRE") != NULL)
+	{
+		for (size_t pixel = 0; pixel < (size_t)width * (size_t)height; pixel++)
+		{
+			if (raster.samples[pixel].surface == SURFACE_PROP && raster.samples[pixel].wire)
+			{
+				for (int k = 0; k < 3; k++)
+				{
+					colors[pixel * 3 + k] *= 0.15f;
 				}
 			}
 		}

@@ -95,6 +95,7 @@ typedef struct
 	float month;
 	float wetness;
 	bool pbr;
+	bool wireframe;                      // its triangles' edges over it
 	int detail;
 	int show;
 	bool turning;
@@ -995,6 +996,12 @@ static void panel(editor_t *editor)
 			nk_checkbox_label(context, "Physically based", &pbr);
 			editor->pbr = pbr != nk_false;
 		}
+		{
+			nk_bool wire = editor->wireframe ? nk_true : nk_false;
+
+			nk_checkbox_label(context, "Wireframe (its triangles)", &wire);
+			editor->wireframe = wire != nk_false;
+		}
 		nk_property_int(context, "Detail level (0: all)", 0, &editor->detail, 3, 1, 0.2f);
 		nk_layout_row_dynamic(context, ROW, 2);
 		label(context, "Show");
@@ -1061,6 +1068,7 @@ static void view_of(const editor_t *editor, int width, int height, prop_view_t *
 	view->wetness = editor->wetness;
 	view->pbr = editor->pbr;
 	view->show = editor->show;
+	view->wireframe = editor->wireframe;
 	view->detail = editor->detail;
 	view->time_seconds = (float)((double)SDL_GetTicks() / 1000.0);
 }

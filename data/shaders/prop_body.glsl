@@ -1044,7 +1044,12 @@ void main()
 
 		lit += highlight_parameters.rgb * (0.18 + 1.1 * rim) * pulse;
 	}
-	if (show_parameters.x > 0.5)
+	// (the prop editor's wireframe: its triangles' edges, dark)
+	if (show_parameters.x > 3.5)
+	{
+		lit = vec3(0.01, 0.015, 0.02);
+	}
+	else if (show_parameters.x > 0.5)
 	{
 		int shown = int(show_parameters.x + 0.5);
 		float value = shown == 1 ? weathering.x : (shown == 2 ? weathering.y : weathering.z);

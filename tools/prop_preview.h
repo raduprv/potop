@@ -15,6 +15,7 @@ typedef struct
 {
 	SDL_GPUGraphicsPipeline *ground_pipeline;     // object.vert, object.frag
 	SDL_GPUGraphicsPipeline *prop_pipeline;       // prop.vert, prop.frag
+	SDL_GPUGraphicsPipeline *wire_pipeline;       // the same, its triangles' edges (lines, over it)
 	SDL_GPUBuffer *vertex_buffer;                 // position, normal, uv
 	SDL_GPUBuffer *tangent_buffer;                // tangents (a fence's) or the weathering (a rock's)
 	SDL_GPUBuffer *index_buffer;
@@ -64,6 +65,7 @@ typedef struct
 	bool pbr;
 	int detail;                                   // the level of detail drawn (0: its own .. 3)
 	int show;                                     // 0: as it is; 1: the crevices, 2: the edges, 3: the sky (the weathering, as gray)
+	bool wireframe;                               // its triangles' edges drawn over it
 } prop_view_t;
 
 bool prop_preview_create(prop_preview_t *preview);

@@ -8,7 +8,8 @@
 //
 // For looking closer: POTOP_SHEET_ZOOM (how much nearer the camera, 1:
 // the whole prop) and POTOP_SHEET_CULL (back faces left out, as the game
-// draws them: a triangle turned the wrong way shows as a hole).
+// draws them: a triangle turned the wrong way shows as a hole). For its
+// triangles: POTOP_SHEET_WIRE (their edges drawn dark over it).
 
 #ifndef PROP_SHEET_H
 #define PROP_SHEET_H
