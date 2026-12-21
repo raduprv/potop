@@ -601,14 +601,14 @@ static void panel(editor_t *editor)
 		label(context, "Preset");
 		nk_layout_row_push(context, 0.53f);
 		{
-			const char *names[32];
+			const char *names[64];
 			int count = prop_preset_count();
 
-			for (int p = 0; p < count && p < 32; p++)
+			for (int p = 0; p < count && p < 64; p++)
 			{
 				names[p] = prop_preset_name(p);
 			}
-			editor->preset_index = nk_combo(context, names, count < 32 ? count : 32, editor->preset_index, (int)ROW, nk_vec2(220.0f, 330.0f));
+			editor->preset_index = nk_combo(context, names, count < 64 ? count : 64, editor->preset_index, (int)ROW, nk_vec2(220.0f, 420.0f));
 		}
 		nk_layout_row_push(context, 0.25f);
 		if (nk_button_label(context, "Start from"))
@@ -773,7 +773,20 @@ static void panel(editor_t *editor)
 			{
 				whole(context, "Stacks", &recipe->stacks, 1, 4);
 			}
-			whole(context, "Only its shape (5 split boulder, 6 basalt, 7 hoodoo, 8 arch, 9 mushroom, 10 butte, 11 balanced)", &recipe->shape_only, 0, 11);
+			// (what it is: a tor by its joints, or one of the shapes by its
+			// own way; picked by name)
+			{
+				static const char *const shapes[12] = { "tor, by its joints", "a lump (cracks: one)", "a lump weathered", "a lump weathered, no cracks",
+					"a pile of blocks", "a split boulder (slab, pillar)", "basalt columns", "a hoodoo", "a natural arch", "a mushroom rock",
+					"a butte", "balanced rocks" };
+				int shape = recipe->shape_only < 0 ? 0 : (recipe->shape_only > 11 ? 11 : recipe->shape_only);
+
+				nk_layout_row_dynamic(context, ROW, 2);
+				label(context, "Shape");
+				shape = nk_combo(context, shapes, 12, shape, (int)ROW, nk_vec2(240.0f, 330.0f));
+				recipe->shape_only = shape;
+				nk_layout_row_dynamic(context, ROW, 1);
+			}
 			// (a boulder split along joints: its own settings only, the tor's
 			// joints, sheets and cracks not used by it)
 			// (6 to 8, 10: formations on trial, their numbers in the code for now;
