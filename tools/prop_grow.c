@@ -4903,7 +4903,7 @@ static bool grow_slab_boulder(const prop_recipe_t *recipe, tor_t *tor, prop_mesh
 	// little off upright)
 	// (how far its sides lean off upright: less the taller it is for its
 	// size, a pillar's sides near upright)
-	lean = 0.45f * minimum_of(1.0f, 2.0f * minimum_of(half_length, half_width) / thick);
+	lean = tanf(clamp_float(recipe->slab_lean, 0.0f, 60.0f) * PROP_PI / 180.0f) * minimum_of(1.0f, 2.0f * minimum_of(half_length, half_width) / thick);
 	sides = (recipe->slab_sides < 5 ? 5 : (recipe->slab_sides > 12 ? 12 : recipe->slab_sides)) - 2 + (int)(random_unit(&random) * 4.99f);
 	start = random_between(&random, 0.0f, 2.0f * PROP_PI);
 	for (int k = 0; k < sides; k++)
@@ -5053,7 +5053,8 @@ static bool grow_slab_boulder(const prop_recipe_t *recipe, tor_t *tor, prop_mesh
 	// else)
 	tor->blend = least * maximum_of(recipe->slab_round, 0.005f) * (thick > least * 1.2f ? random_between(&random, 0.45f, 0.73f) : random_between(&random, 0.73f, 1.27f));
 	since = seconds_now();
-	if (!tor_weather(tor, recipe->resolution < 40 ? 40 : (recipe->resolution > 400 ? 400 : recipe->resolution), false, true, 100))
+	if (!tor_weather(tor, recipe->resolution < 40 ? 40 : (recipe->resolution > 400 ? 400 : recipe->resolution), false, true,
+		recipe->slab_weather < 0 ? 0 : (recipe->slab_weather > 2000 ? 2000 : recipe->slab_weather)))
 	{
 		free(tor);
 		prop_error("No memory");
@@ -7613,6 +7614,8 @@ static const field_t fields[] =
 	{ "slab_chip_depth", FIELD_FLOAT, offsetof(prop_recipe_t, slab_chip_depth) },
 	{ "slab_head_slant", FIELD_FLOAT, offsetof(prop_recipe_t, slab_head_slant) },
 	{ "slab_head_points", FIELD_FLOAT, offsetof(prop_recipe_t, slab_head_points) },
+	{ "slab_lean", FIELD_FLOAT, offsetof(prop_recipe_t, slab_lean) },
+	{ "slab_weather", FIELD_INT, offsetof(prop_recipe_t, slab_weather) },
 	{ "shape_only", FIELD_INT, offsetof(prop_recipe_t, shape_only) },
 	{ "crack_tilt", FIELD_FLOAT, offsetof(prop_recipe_t, crack_tilt) },
 	{ "crack_width_least", FIELD_FLOAT, offsetof(prop_recipe_t, crack_width_least) },
@@ -7789,6 +7792,8 @@ static void base_defaults(prop_recipe_t *recipe)
 	recipe->slab_chip_depth = 0.07f;
 	recipe->slab_head_slant = 42.5f;
 	recipe->slab_head_points = 0.35f;
+	recipe->slab_lean = 24.0f;
+	recipe->slab_weather = 100;
 	recipe->crack_depth = 0.25f;
 	recipe->laminae = 0.5f;
 	recipe->break_flatness = 0.8f;

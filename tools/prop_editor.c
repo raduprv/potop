@@ -780,6 +780,7 @@ static void panel(editor_t *editor)
 			{
 				whole(context, "Sides round it, about", &recipe->slab_sides, 5, 12);
 				slider(context, "Sides drawn in, up to (share)", &recipe->slab_inset, 0.0f, 0.5f, 0.01f);
+				slider(context, "Sides leaning, up to (degrees)", &recipe->slab_lean, 0.0f, 60.0f, 0.5f);
 				slider(context, "Edges round (share of least side)", &recipe->slab_round, 0.005f, 0.4f, 0.005f);
 				slider(context, "Top off parallel, up to (degrees)", &recipe->slab_wedge, 0.0f, 45.0f, 0.5f);
 				slider(context, "Faces bulged out (share)", &recipe->slab_bulge, 0.0f, 0.2f, 0.005f);
@@ -788,6 +789,7 @@ static void panel(editor_t *editor)
 				slider(context, "Chips' depth (share)", &recipe->slab_chip_depth, 0.0f, 0.3f, 0.005f);
 				slider(context, "Standing: head's slant (degrees)", &recipe->slab_head_slant, 5.0f, 80.0f, 0.5f);
 				slider(context, "Standing: heads with a point (share)", &recipe->slab_head_points, 0.0f, 1.0f, 0.01f);
+				whole(context, "Weathered (steps)", &recipe->slab_weather, 0, 1000);
 			}
 			else
 			{
