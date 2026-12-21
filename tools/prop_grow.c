@@ -9141,8 +9141,8 @@ static const preset_t presets[] =
 		"length=4 height=3 width=3 face_lumps=0 grain=0 moss=0 lichen=0 sink=0.1 texture_meters=4" },
 	{ "hoodoo", "triangles=20000 detail_mm=10 kind=tor shape_only=7 style=granite color_texture=textures/granite_face.png normal_texture=textures/granite_face_normal.png arm_texture=textures/granite_face_arm.png "
 		"length=2 height=6 width=2 face_lumps=0 grain=0 crease_degrees=0 dual_contouring=0 smoothing=2 moss=0.4 lichen=0.5 sink=0.1 resolution=220 texture_meters=3" },
-	{ "natural_arch", "triangles=120000 detail_mm=2 kind=tor shape_only=8 style=granite color_texture=textures/sandstone_face.png normal_texture=textures/sandstone_face_normal.png arm_texture=textures/sandstone_face_arm.png "
-		"length=10 height=6 width=2.4 face_lumps=0 grain=0 crease_degrees=0 dual_contouring=0 smoothing=2 moss=0 lichen=0.15 sink=0.1 resolution=400 texture_meters=4" },
+	{ "natural_arch", "triangles=120000 detail_mm=2 kind=tor shape_only=8 style=granite color_texture=textures/red_cliff.png normal_texture=textures/red_cliff_normal.png arm_texture=textures/red_cliff_arm.png "
+		"length=10 height=6 width=2.4 face_lumps=0 grain=0 crease_degrees=0 dual_contouring=0 smoothing=2 moss=0 lichen=0.15 sink=0.1 resolution=400 texture_meters=2.5" },
 	{ "mushroom_rock", "triangles=15000 detail_mm=10 kind=tor shape_only=9 style=granite color_texture=textures/granite_face.png normal_texture=textures/granite_face_normal.png arm_texture=textures/granite_face_arm.png "
 		"length=3 height=2.6 width=2.4 face_lumps=0 grain=0 crease_degrees=0 dual_contouring=0 smoothing=2 moss=0.4 lichen=0.5 sink=0.08 resolution=220 texture_meters=3" },
 	{ "butte", "triangles=30000 detail_mm=20 kind=tor shape_only=10 style=granite color_texture=textures/granite_face.png normal_texture=textures/granite_face_normal.png arm_texture=textures/granite_face_arm.png "
