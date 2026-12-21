@@ -3624,8 +3624,71 @@ static float arch_distance(const tor_t *tor, vec_t p)
 	return body;
 }
 
+// A butte: a hill of flat beds under a hard cap, its sides cliffs (the hard
+// beds standing out as ledges, the soft worn back), its foot in a slope of
+// its own fallen rock. Its numbers (form): 0 its foot, 1 its radius at its
+// top, 2 its height, 3 its talus' height (share), 4 its outline's
+// unevenness, 5 its beds' thickness
+static float butte_distance(const tor_t *tor, vec_t p)
+{
+	const float *form = tor->form;
+	float up = p.y - form[0];
+	float out = sqrtf(p.x * p.x + p.z * p.z);
+	float angle = atan2f(p.z, p.x);
+	float hard;
+	float radius;
+	float cliff;
+	float talus;
+
+	// (its beds: hard and soft, their bounds wandering a little)
+	{
+		float bed = up / form[5] + 0.4f * fractal3(vec(p.x / 6.0f, 0.0f, p.z / 6.0f), 1, tor->seed + 101u);
+		float within = bed - floorf(bed);
+		float own = (float)(hash_cell((int)floorf(bed), 9, 11, tor->seed + 103u) >> 8) / 16777216.0f;
+		float eased = 1.0f - 4.0f * (within - 0.5f) * (within - 0.5f);
+
+		hard = own < 0.35f ? 1.0f - 0.9f * eased * (own / 0.35f + 0.3f) : 1.0f;
+	}
+	// (its outline: a lobed blob; its cliffs a little wider down them,
+	// soft beds back, fluted)
+	radius = form[1] * (1.0f + form[4] * fractal3(vec(cosf(angle) * 1.4f, 0.0f, sinf(angle) * 1.4f), 3, tor->seed + 105u));
+	radius *= 1.0f + 0.12f * clamp_float(1.0f - up / form[2], 0.0f, 1.0f);
+	// (its foot's outline, for its talus: before its beds and gullies)
+	float base = radius;
+	// (gullies: cut down its cliffs, here and there, deeper down them;
+	// buttresses between)
+	{
+		float gully = fractal3(vec(p.x / 2.2f, p.y / 9.0f, p.z / 2.2f), 2, tor->seed + 113u);
+
+		radius -= form[5] * 1.6f * maximum_of(gully, 0.0f) * (0.5f + 0.5f * clamp_float(1.0f - up / form[2], 0.0f, 1.0f));
+	}
+	radius -= form[5] * 0.4f * (1.0f - hard);
+	radius += form[5] * 0.2f * fractal3(vec(p.x / 1.0f, p.y / 3.0f, p.z / 1.0f), 2, tor->seed + 107u);
+	cliff = maximum_of((out - radius) * 0.8f, up - form[2] - 0.15f * form[5] * fractal3(vec(p.x / 3.0f, 0.0f, p.z / 3.0f), 2, tor->seed + 109u));
+	// (its talus: a slope of 33 degrees from its cliffs' foot, up a share
+	// of its height, lumpy)
+	{
+		float apron = base + form[2] * form[3] * 1.5f;
+		float slope_height = (apron - out) * 0.65f;
+
+		talus = (up - minimum_of(slope_height, form[2] * form[3] + 0.05f * form[2])) * 0.8f;
+		// (rubble: lumps out only, no pits)
+		talus -= form[5] * 0.12f * maximum_of(fractal3(scale(p, 1.0f / 1.2f), 2, tor->seed + 111u), 0.0f);
+	}
+	{
+		float k = 0.15f * form[5];
+		float h = clamp_float(0.5f + 0.5f * (talus - cliff) / k, 0.0f, 1.0f);
+
+		return lerp(talus, cliff, h) - k * h * (1.0f - h);
+	}
+}
+
 static float tor_mass_distance(const tor_t *tor, vec_t p)
 {
+	if (tor->formation == 10)
+	{
+		return maximum_of(butte_distance(tor, p), tor->floor - p.y);
+	}
 	if (tor->formation == 8)
 	{
 		return maximum_of(arch_distance(tor, p), tor->floor - p.y);
@@ -5585,8 +5648,56 @@ static bool grow_arch(const prop_recipe_t *recipe, tor_t *tor, prop_mesh_t *mesh
 	return ok;
 }
 
+// A butte (shape_only 10): its length its width over its top, its height
+static bool grow_butte(const prop_recipe_t *recipe, tor_t *tor, prop_mesh_t *mesh)
+{
+	random_t random;
+	scene_t scene = { NULL, 0, NULL, NULL };
+	float radius = maximum_of(recipe->length, 2.0f) * 0.5f;
+	float tall = maximum_of(recipe->height, 1.0f);
+	float foot = -0.3f - maximum_of(recipe->sink, 0.0f);
+	float reach;
+	bool ok;
+	double since;
+
+	random_seed(&random, recipe->seed * 3917u + 53u);
+	tor->shape_only = true;
+	tor->formation = 10;
+	tor->form[0] = foot;
+	tor->form[1] = radius;
+	tor->form[2] = tall + 0.3f;
+	tor->form[3] = random_between(&random, 0.3f, 0.45f);
+	tor->form[4] = random_between(&random, 0.3f, 0.45f);
+	tor->form[5] = tall * random_between(&random, 0.08f, 0.14f);
+	reach = radius * 1.45f + tall * 0.6f + 0.5f;
+	tor->low[0] = -reach;
+	tor->high[0] = reach;
+	tor->low[2] = -reach;
+	tor->high[2] = reach;
+	tor->floor = foot;
+	tor->low[1] = foot - 0.08f;
+	tor->high[1] = foot + tall + 0.3f + 0.3f * tor->form[5] + 0.3f;
+	since = seconds_now();
+	if (!tor_weather(tor, recipe->resolution < 40 ? 40 : (recipe->resolution > 400 ? 400 : recipe->resolution), false, true, 0))
+	{
+		free(tor);
+		prop_error("No memory");
+		return false;
+	}
+	step_time("weathering on voxels", &since);
+	scene.tor = tor;
+	ok = carve(&scene, recipe, 0.0f, mesh);
+	free(tor->field.values);
+	free(tor);
+	return ok;
+}
+
 static bool grow_tor_mass(const prop_recipe_t *recipe, tor_t *tor, prop_mesh_t *mesh)
 {
+	if (recipe->shape_only == 10)
+	{
+		return grow_butte(recipe, tor, mesh);
+	}
 	if (recipe->shape_only == 9)
 	{
 		return grow_slab_boulder(recipe, tor, mesh);
