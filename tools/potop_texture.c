@@ -27,7 +27,7 @@
 //           dead ones under the living, soil and thatch between
 //   stone   granite's massive stone without lichen: a rock's up close
 //   basalt_face  a rock's (the props', triplanar; 4 m): basalt columns' face,
-//           dark, fine grained, chisel marks across, gas bubbles' pits,
+//           weathered gray-buff, fine grained, gas bubbles' pits,
 //           olivine specks, rust (and NAME_height.png, NAME_arm.png)
 //   granite_face  a rock's (the props', triplanar; 8 m): massive granite, no
 //           joints (the rock's own shape has them): its crystals, broad
@@ -1342,10 +1342,10 @@ static bool make_granite_face(const texture_settings_t *settings, field_t *field
 
 // A basalt face for rocks (the props', triplanar: columns of basalt): fine
 // grained, weathered gray to buff (fresh basalt is near black; a column
-// out in the weather for long goes paler), no crystals to see but a few olivine specks (green) and
-// gas bubbles' pits; across its columns the bands of their cooling cracks
-// (chisel marks: a step every 5 to 20 cm, each a ramp); broad tones, rust
-// where its iron weathered, the weather's runs down it, short fine cracks.
+// out in the weather for long goes paler), no crystals to see but a few
+// olivine specks (green) and gas bubbles' pits; broad tones, rust where its
+// iron weathered, the weather's runs down it, short fine cracks. No chisel
+// marks: the same picture lies on its tops (the columns' shape has them).
 // The picture's up is up the rock (triplanar's sides)
 static bool make_basalt_face(const texture_settings_t *settings, field_t *field)
 {
@@ -1353,7 +1353,6 @@ static bool make_basalt_face(const texture_settings_t *settings, field_t *field)
 	int bubble_cells = (int)fmaxf(roundf(field->meters / 0.012f), 16.0f);
 	int speck_cells = (int)fmaxf(roundf(field->meters / 0.004f), 16.0f);
 	int crack_cells = (int)fmaxf(roundf(field->meters / 0.7f), 2.0f);
-	int band_count = (int)fmaxf(roundf(field->meters / 0.11f), 4.0f);
 
 #pragma omp parallel for schedule(static)
 	for (int y = 0; y < size; y++)
@@ -1372,15 +1371,6 @@ static bool make_basalt_face(const texture_settings_t *settings, field_t *field)
 			float runs = smooth_step(0.2f, 0.6f, tiling_fractal(u, 0.53f, (int)fmaxf(roundf(field->meters / 0.06f), 8.0f), 3, 0.5f,
 				settings->seed + 207u))
 				* smooth_step(-0.1f, 0.5f, tiling_fractal(u, v, (int)fmaxf(roundf(field->meters / 1.0f), 2.0f), 2, 0.5f, settings->seed + 209u));
-			// Chisel marks: bands across, each a gentle ramp down to a small
-			// step, their bounds wandering, their spacing uneven
-			float band_v = v * (float)band_count + 0.6f * tiling_fractal(u, v, (int)fmaxf(roundf(field->meters / 0.5f), 2.0f), 2, 0.5f,
-				settings->seed + 211u) + 0.35f * tiling_fractal(0.29f, v, band_count, 2, 0.5f, settings->seed + 213u);
-			float within = band_v - floorf(band_v);
-			float band_strength = smooth_step(-0.2f, 0.4f, tiling_fractal(u, v, (int)fmaxf(roundf(field->meters / 0.6f), 2.0f), 2, 0.5f,
-				settings->seed + 215u));
-			float ramp = within * band_strength;
-			float step_line = (1.0f - smooth_step(0.0f, 0.06f, within)) * band_strength;
 			// Gas bubbles: a few small round pits
 			cells_t bubble = tiling_cells(u, v, bubble_cells, 0.9f, settings->seed + 217u);
 			float is_bubble = hash_unit(bubble.cell_x, bubble.cell_y, settings->seed + 219u) < 0.012f ? 1.0f : 0.0f;
@@ -1405,29 +1395,24 @@ static bool make_basalt_face(const texture_settings_t *settings, field_t *field)
 			float grain = tiling_fractal(u, v, (int)fmaxf(roundf(field->meters / 0.006f), 16.0f), 3, 0.6f, settings->seed + 235u);
 			float rough = tiling_fractal(u, v, (int)fmaxf(roundf(field->meters / 0.04f), 8.0f), 4, 0.6f, settings->seed + 237u);
 
-			field->height[index] = broad * 0.02f + mottle * 0.004f + rough * 0.0015f + grain * 0.0004f - ramp * 0.003f
-				- pit * 0.003f - crack * 0.005f;
+			field->height[index] = broad * 0.02f + mottle * 0.004f + rough * 0.0015f + grain * 0.0004f - pit * 0.003f - crack * 0.005f;
 			field->roughness[index] = clamp_unit(0.78f + 0.06f * grain + 0.06f * rough - 0.12f * runs + 0.05f * rust);
 			for (int k = 0; k < 3; k++)
 			{
-				// (rust browner, the runs darker, a step's line darker, the
-				// pits and cracks dark, olivine green)
+				// (rust browner, the runs darker, the pits and cracks dark,
+				// olivine green)
 				float rust_tint = k == 0 ? 1.45f : (k == 1 ? 1.12f : 0.82f);
 				float olivine_tint = k == 1 ? 1.5f : (k == 0 ? 1.15f : 0.85f);
-				// (each band its own tone a little; a weathered skin, paler
-				// and browner, in patches)
-				float band_tone = 1.0f + 0.10f * (hash_unit((int)floorf(band_v), 7, settings->seed + 239u) - 0.5f) * band_strength;
+				// (a weathered skin, paler and browner, in patches)
 				float patina = smooth_step(0.05f, 0.2f, tiling_fractal(u, v, (int)fmaxf(roundf(field->meters / 1.2f), 2.0f), 3, 0.55f,
 					settings->seed + 241u));
 				float patina_tint = k == 0 ? 1.45f : (k == 1 ? 1.38f : 1.25f);
-				float color = settings->color[k] * (1.0f + 0.12f * broad) * (1.0f + 0.05f * mottle) * (1.0f + 0.06f * grain) * band_tone;
+				float color = settings->color[k] * (1.0f + 0.12f * broad) * (1.0f + 0.05f * mottle) * (1.0f + 0.06f * grain);
 
 				color *= mix_float(1.0f, patina_tint, 0.08f * patina);
 				color *= mix_float(1.0f, rust_tint, 0.3f * rust);
 				color *= 1.0f - 0.12f * runs;
-				// (each band's top a little paler: the step's lip, lit)
-				color *= 1.0f + 0.06f * band_strength * smooth_step(0.75f, 1.0f, within);
-				color *= 1.0f - 0.18f * step_line;
+
 				color *= 1.0f - 0.35f * pit;
 				color *= 1.0f - 0.5f * crack;
 				color *= mix_float(1.0f, olivine_tint, 0.6f * olivine);
