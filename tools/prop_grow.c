@@ -4947,8 +4947,26 @@ static bool grow_slab_boulder(const prop_recipe_t *recipe, tor_t *tor, prop_mesh
 		facet[3] = normal.x * cosf(angle) * reach + normal.y * (foot + thick) + normal.z * sinf(angle) * reach;
 	}
 	// (spalls: by its top's edges and on its sides, shallow)
-	// (lying: 2 to 4; standing, taller than wide: none or one)
-	spall_count = thick > least * 1.2f ? (int)(random_unit(&random) * 1.99f) : 2 + (int)(random_unit(&random) * 2.99f);
+	// (its surface as it will be, before its spalls look for it: with no
+	// rounding yet its distance was not a number (a division by nothing)
+	// and a spall went in deep, a hole)
+	tor->blend = least * 0.11f;
+	// (no lumps: their hollows read as scooped stone; its faces bulged out
+	// a little instead, and a fine waviness, the texture does the rest)
+	tor->lumps_large = 0.0f;
+	tor->lumps_middle = minimum_of(least * 0.01f, 0.006f);
+	tor->bulge = minimum_of(least * 0.05f, 0.08f);
+	tor->bulge_middle[0] = 0.0f;
+	tor->bulge_middle[1] = foot + thick * 0.5f;
+	tor->bulge_middle[2] = 0.0f;
+	tor->bulge_reach = maximum_of(maximum_of(half_length, half_width), thick * 0.5f) * 1.3f;
+	// (lying: 2 to 4; standing, taller than wide: none (on its tall faces
+	// any dish read as a hole); the draw kept, the seeds as they were)
+	spall_count = 2 + (int)(random_unit(&random) * 2.99f);
+	if (thick > least * 1.2f)
+	{
+		spall_count = 0;
+	}
 	for (int k = 0; k < spall_count; k++)
 	{
 		float angle = random_between(&random, 0.0f, 2.0f * PROP_PI);
@@ -5009,19 +5027,8 @@ static bool grow_slab_boulder(const prop_recipe_t *recipe, tor_t *tor, prop_mesh
 		tor->low[1] = foot;
 		tor->high[1] = foot + thick + 0.45f * reach + 0.15f;
 	}
-	// (its edges' rounding: a share of its thickness; its faces' waves)
+	// (its edges' rounding: a share of its least side)
 	tor->blend = least * random_between(&random, 0.08f, 0.14f);
-	// (gentle: their slope well under the faces', or the distance goes
-	// flat over them and the weathering reads that as a crevice)
-	// (no lumps: their hollows read as scooped stone; its faces bulged out
-	// a little instead, and a fine waviness, the texture does the rest)
-	tor->lumps_large = 0.0f;
-	tor->lumps_middle = minimum_of(least * 0.01f, 0.006f);
-	tor->bulge = minimum_of(least * 0.05f, 0.08f);
-	tor->bulge_middle[0] = 0.0f;
-	tor->bulge_middle[1] = foot + thick * 0.5f;
-	tor->bulge_middle[2] = 0.0f;
-	tor->bulge_reach = maximum_of(maximum_of(half_length, half_width), thick * 0.5f) * 1.3f;
 	since = seconds_now();
 	if (!tor_weather(tor, recipe->resolution < 40 ? 40 : (recipe->resolution > 400 ? 400 : recipe->resolution), false, true, 100))
 	{
