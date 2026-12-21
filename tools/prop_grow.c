@@ -4912,7 +4912,7 @@ static bool grow_slab_boulder(const prop_recipe_t *recipe, tor_t *tor, prop_mesh
 		// (standing: its sides narrowing up if anything, never down to its
 		// foot: it stood on a point)
 		vec_t normal = normalized(vec(cosf(angle), random_between(&random, thick > least * 1.2f ? -0.2f * lean : -lean, lean), sinf(angle)));
-		float reach = hypotf(half_length * cosf(angle), half_width * sinf(angle)) * random_between(&random, 0.65f, 1.0f);
+		float reach = hypotf(half_length * cosf(angle), half_width * sinf(angle)) * random_between(&random, 0.78f, 1.0f);
 		float *facet = tor->facets[tor->facet_count++];
 
 		facet[0] = normal.x;
@@ -5030,13 +5030,11 @@ static bool grow_slab_boulder(const prop_recipe_t *recipe, tor_t *tor, prop_mesh
 			facet[3] = support - cut;
 		}
 	}
-	// (lying: 2 to 4; standing, taller than wide: none (on its tall faces
-	// any dish read as a hole); the draw kept, the seeds as they were)
+	// (spalls: none now (any dish read as a scoop, on a thin slab it took
+	// its whole side; the chips break its edges instead); their count
+	// still drawn, the seeds as they were)
 	spall_count = 2 + (int)(random_unit(&random) * 2.99f);
-	if (thick > least * 1.2f)
-	{
-		spall_count = 0;
-	}
+	spall_count = 0;
 	for (int k = 0; k < spall_count; k++)
 	{
 		float angle = random_between(&random, 0.0f, 2.0f * PROP_PI);
