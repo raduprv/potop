@@ -3204,6 +3204,8 @@ struct tor
 	float form[16];                      // a formation's own numbers (see its grower)
 	float knobs;                         // its knobs' height at most
 	float floor;                         // a boulder of planes, a formation: nothing under this (its mesh closed under it)
+	float undercut;                      // a boulder of planes: worn in near the ground by this (a mushroom rock's neck)
+	float undercut_height;               // over this height, fading up
 	float bulge_middle[3];
 	float bulge_reach;
 	float blend;                         // the dents' edges smoothed over this far (meters)
@@ -3677,6 +3679,16 @@ static float tor_mass_distance(const tor_t *tor, vec_t p)
 		for (int k = 0; k < tor->spall_count; k++)
 		{
 			body = maximum_of(body, tor->spalls[k][3] - length_of(sub(p, vec(tor->spalls[k][0], tor->spalls[k][1], tor->spalls[k][2]))));
+		}
+		// (a mushroom rock: worn in near the ground, by sand on the wind and
+		// wet soil, fading up; its neck)
+		if (tor->undercut > 0.0f)
+		{
+			// (a neck: deepest a little up (a third of its height there),
+			// its very foot flaring out again in its own debris)
+			float up = (p.y - tor->floor - tor->undercut_height) / (0.6f * tor->undercut_height);
+
+			body += tor->undercut * expf(-up * up) * (1.0f + 0.25f * fractal3(scale(p, 1.0f / 0.5f), 2, tor->seed + 98u));
 		}
 		return maximum_of(body, tor->floor - p.y);
 	}
@@ -5238,6 +5250,45 @@ static bool grow_slab_boulder(const prop_recipe_t *recipe, tor_t *tor, prop_mesh
 	tor->bulge_middle[1] = foot + thick * 0.5f;
 	tor->bulge_middle[2] = 0.0f;
 	tor->bulge_reach = maximum_of(maximum_of(half_length, half_width), thick * 0.5f) * 1.3f;
+	// (9: a mushroom rock, its foot worn in to a neck)
+	if (recipe->shape_only == 9)
+	{
+		tor->undercut = least * random_between(&random, 0.28f, 0.36f);
+		tor->undercut_height = thick * random_between(&random, 0.22f, 0.32f);
+		// (never through it: at most 0.6 of how far in its middle is there,
+		// or it stood on nothing)
+		{
+			float wanted = tor->undercut;
+			float inside;
+
+			tor->undercut = 0.0f;
+			// (how far in its middle is there, across: the nearest of its
+			// surface along 12 ways round, level; not its foot under it)
+			inside = 1e9f;
+			for (int k = 0; k < 12; k++)
+			{
+				float way = (float)k * 2.0f * PROP_PI / 12.0f;
+				float near = 0.0f;
+				float far = 2.0f * maximum_of(half_length, half_width) + 1.0f;
+
+				for (int i = 0; i < 24; i++)
+				{
+					float half = 0.5f * (near + far);
+
+					if (tor_mass_distance(tor, vec(cosf(way) * half, foot + tor->undercut_height, sinf(way) * half)) < 0.0f)
+					{
+						near = half;
+					}
+					else
+					{
+						far = half;
+					}
+				}
+				inside = minimum_of(inside, near);
+			}
+			tor->undercut = minimum_of(wanted, 0.6f * inside);
+		}
+	}
 	// (chips: 3 to 6 small fracture faces where flakes split off along
 	// joints, breaking its long edges and corners: each a plane facing a
 	// random way, set a little in from its outermost point that way (its
@@ -5536,6 +5587,10 @@ static bool grow_arch(const prop_recipe_t *recipe, tor_t *tor, prop_mesh_t *mesh
 
 static bool grow_tor_mass(const prop_recipe_t *recipe, tor_t *tor, prop_mesh_t *mesh)
 {
+	if (recipe->shape_only == 9)
+	{
+		return grow_slab_boulder(recipe, tor, mesh);
+	}
 	if (recipe->shape_only == 8)
 	{
 		return grow_arch(recipe, tor, mesh);
