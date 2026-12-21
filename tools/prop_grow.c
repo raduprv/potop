@@ -6387,8 +6387,9 @@ static bool grow_arch(const prop_recipe_t *recipe, tor_t *tor, prop_mesh_t *mesh
 		float thick_middle = (tall + 0.3f) * random_between(&random, 0.05f, 0.11f);
 		float wide_middle = half_width * random_between(&random, 0.5f, 0.8f);
 		float apex = tall + 0.3f - thick_middle;
-		float start[2] = { inner[0], foot + heights[0] * random_between(&random, 0.35f, 0.75f) };
-		float end[2] = { inner[1], foot + heights[1] * random_between(&random, 0.35f, 0.75f) };
+		// (its ends down in the ground, under its feet: their caps buried)
+		float start[2] = { inner[0], foot - 0.5f };
+		float end[2] = { inner[1], foot - 0.5f };
 		float lean = random_between(&random, -0.6f, 0.6f);
 		float handles[2][2];
 		float bend = random_between(&random, -0.5f, 0.5f) * half_width;
