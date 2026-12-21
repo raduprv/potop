@@ -5504,51 +5504,44 @@ typedef struct
 	float tilt[2];                       // its top's slope along x, along z
 	float dome;                          // its top's middle over its rim (below 0: hollow)
 	float chamfer;
+	uint32_t seed;                       // its own noises'
 	float joints[COLUMN_MAX_JOINTS];     // the cross joints, over its centre
 	float joint_tilts[COLUMN_MAX_JOINTS][2];
 	float grooves[COLUMN_MAX_JOINTS];    // each joint's groove, as deep as half as wide
+	// Each joint's line round it: two waves (each how high, where), its
+	// lip broken off once maybe (round which corner, 0 none; how deep;
+	// the piece over it or under)
+	float waves[COLUMN_MAX_JOINTS][4];
+	int spall_corners[COLUMN_MAX_JOINTS];
+	float spall_depths[COLUMN_MAX_JOINTS];
+	int spall_above[COLUMN_MAX_JOINTS];
 	int joint_count;
 	// Its pieces between the joints (one more than they): each a little
 	// off the next, drawn in a little (no stack of them lined up exactly)
 	float shifts[COLUMN_MAX_JOINTS + 1][2];
 	float shrinks[COLUMN_MAX_JOINTS + 1];
 	float chips[COLUMN_MAX_SIDES];       // its top's corners broken off, each this much more
+	float bulges[COLUMN_MAX_SIDES];      // each side's middle out (in, below 0)
 } basalt_column_t;
 
-// A ring round a column: its cell drawn in by inset, at height (over its
-// centre) along the tilt
-static void column_ring(const basalt_column_t *column, float inset, float height, const float tilt[2], const float shift[2],
-	const float *extra, float extra_down, vec_t ring[COLUMN_MAX_SIDES])
+#define COLUMN_MAX_SAMPLES (COLUMN_MAX_SIDES * 2)
+#define COLUMN_MAX_RINGS 160
+
+// Its rings, bottom to top, each round all its samples (its corners, and
+// at its own level each side's middle too); each sample's way in
+typedef struct
 {
-	for (int i = 0; i < column->count; i++)
-	{
-		const float *before = column->points[(i + column->count - 1) % column->count];
-		const float *here = column->points[i];
-		const float *after = column->points[(i + 1) % column->count];
-		// (the inward normals of its two edges: their offsets' meeting)
-		float in_before[2] = { -(here[1] - before[1]), here[0] - before[0] };
-		float in_after[2] = { -(after[1] - here[1]), after[0] - here[0] };
-		float length_before = sqrtf(in_before[0] * in_before[0] + in_before[1] * in_before[1]);
-		float length_after = sqrtf(in_after[0] * in_after[0] + in_after[1] * in_after[1]);
-		float together;
-		float x;
-		float z;
-
-		in_before[0] /= length_before;
-		in_before[1] /= length_before;
-		in_after[0] /= length_after;
-		in_after[1] /= length_after;
-		together = maximum_of(1.0f + in_before[0] * in_after[0] + in_before[1] * in_after[1], 0.3f);
-		{
-			float in = inset + (extra != NULL ? extra[i] * (1.0f - extra_down) : 0.0f);
-
-			x = here[0] + shift[0] + in * (in_before[0] + in_after[0]) / together;
-			z = here[1] + shift[1] + in * (in_before[1] + in_after[1]) / together;
-		}
-		ring[i] = vec(x, height + tilt[0] * (x - column->centre[0]) + tilt[1] * (z - column->centre[1])
-			- (extra != NULL ? extra[i] * extra_down : 0.0f), z);
-	}
-}
+	vec_t rings[COLUMN_MAX_RINGS][COLUMN_MAX_SAMPLES];
+	float hidden[COLUMN_MAX_RINGS];
+	float edges[COLUMN_MAX_RINGS];
+	float skies[COLUMN_MAX_RINGS];
+	int ring_count;
+	int samples;                         // round it
+	int per_side;
+	vec_t inward[COLUMN_MAX_SAMPLES];    // flat, unit
+	float in_scale[COLUMN_MAX_SAMPLES];  // an inset's reach at it (more at a corner)
+	float base[COLUMN_MAX_SAMPLES][2];   // on its cell
+} column_rings_t;
 
 // The weather's marks at a vertex (object_format.h): how hidden, how sharp
 // an edge, how much sky; by where on the column it is (no grid to look in)
@@ -5563,234 +5556,378 @@ static void column_weathering(float tangent[4], float hidden, float edge, float 
 	tangent[3] = 1.0f;
 }
 
-// A flat face, its own vertices and its normal (four corners: a quad),
-// turned to face away from inside
-static bool column_face(prop_mesh_t *mesh, const vec_t *corners, int count, vec_t inside, const float *hidden, const float *edges, float sky)
+// Where round it each sample is, which way is in
+static void column_samples(const basalt_column_t *column, column_rings_t *rings, int per_side)
 {
-	vec_t normal = cross(sub(corners[2], corners[0]), sub(corners[count - 1], corners[1]));
-	uint32_t first = (uint32_t)mesh->vertex_count;
-	bool flip;
+	rings->per_side = per_side;
+	rings->samples = column->count * per_side;
+	for (int i = 0; i < column->count; i++)
+	{
+		const float *before = column->points[(i + column->count - 1) % column->count];
+		const float *here = column->points[i];
+		const float *after = column->points[(i + 1) % column->count];
+		float in_before[2] = { -(here[1] - before[1]), here[0] - before[0] };
+		float in_after[2] = { -(after[1] - here[1]), after[0] - here[0] };
+		float length_before = sqrtf(in_before[0] * in_before[0] + in_before[1] * in_before[1]);
+		float length_after = sqrtf(in_after[0] * in_after[0] + in_after[1] * in_after[1]);
+		float together;
+		vec_t corner_in;
 
-	if (count == 3)
-	{
-		normal = cross(sub(corners[1], corners[0]), sub(corners[2], corners[0]));
-	}
-	// (bent, by a broken corner: two flat triangles)
-	if (count == 4 && dot(normal, normal) > 1e-14f && fabsf(dot(normalized(normal), sub(corners[3], corners[0]))) + fabsf(dot(normalized(normal), sub(corners[1], corners[0]))) > 0.002f)
-	{
-		vec_t first_half[3] = { corners[0], corners[1], corners[2] };
-		vec_t second_half[3] = { corners[0], corners[2], corners[3] };
-		float hidden_first[3] = { hidden[0], hidden[1], hidden[2] };
-		float hidden_second[3] = { hidden[0], hidden[2], hidden[3] };
-		float edges_first[3] = { edges[0], edges[1], edges[2] };
-		float edges_second[3] = { edges[0], edges[2], edges[3] };
-
-		return column_face(mesh, first_half, 3, inside, hidden_first, edges_first, sky)
-			&& column_face(mesh, second_half, 3, inside, hidden_second, edges_second, sky);
-	}
-	if (dot(normal, normal) < 1e-14f)
-	{
-		return true;
-	}
-	flip = dot(normal, sub(corners[0], inside)) < 0.0f;
-	normal = normalized(flip ? scale(normal, -1.0f) : normal);
-	for (int k = 0; k < count; k++)
-	{
-		float tangent[4];
-
-		column_weathering(tangent, hidden[k], edges[k], sky, corners[k].y);
-		if (!mesh_vertex(mesh, corners[k], normal, 0.0f, 0.0f, tangent))
+		in_before[0] /= length_before;
+		in_before[1] /= length_before;
+		in_after[0] /= length_after;
+		in_after[1] /= length_after;
+		// (a corner: its two sides' offsets meet along its bisector)
+		together = maximum_of(1.0f + in_before[0] * in_after[0] + in_before[1] * in_after[1], 0.3f);
+		corner_in = vec((in_before[0] + in_after[0]) / together, 0.0f, (in_before[1] + in_after[1]) / together);
+		for (int s = 0; s < per_side; s++)
 		{
-			return false;
+			int k = i * per_side + s;
+			float t = (float)s / (float)per_side;
+
+			rings->base[k][0] = lerp(here[0], after[0], t);
+			rings->base[k][1] = lerp(here[1], after[1], t);
+			if (s == 0)
+			{
+				rings->in_scale[k] = length_of(corner_in);
+				rings->inward[k] = normalized(corner_in);
+			}
+			else
+			{
+				rings->in_scale[k] = 1.0f;
+				rings->inward[k] = vec(in_after[0], 0.0f, in_after[1]);
+			}
 		}
 	}
-	// (counterclockwise seen from outside: as cross(b - a, c - a) faces)
-	for (int k = 1; k + 1 < count; k++)
-	{
-		bool ok = flip ? mesh_triangle(mesh, first, first + (uint32_t)k + 1u, first + (uint32_t)k)
-			: mesh_triangle(mesh, first, first + (uint32_t)k, first + (uint32_t)k + 1u);
+}
 
-		if (!ok)
-		{
-			return false;
-		}
+// A ring: drawn in by inset (more at each sample by extra, if any), off by
+// shift, at height (over its centre) along the tilt, each sample up by
+// rise (if any)
+static bool column_add_ring(const basalt_column_t *column, column_rings_t *rings, float inset, const float *extra, const float shift[2],
+	float height, const float tilt[2], const float *rise, float hidden, float edge, float sky)
+{
+	vec_t *ring;
+
+	if (rings->ring_count >= COLUMN_MAX_RINGS)
+	{
+		return false;
 	}
+	ring = rings->rings[rings->ring_count];
+	for (int k = 0; k < rings->samples; k++)
+	{
+		float in = (inset + (extra != NULL ? extra[k] : 0.0f)) * rings->in_scale[k];
+		float x = rings->base[k][0] + shift[0] + rings->inward[k].x * in;
+		float z = rings->base[k][1] + shift[1] + rings->inward[k].z * in;
+
+		ring[k] = vec(x, height + tilt[0] * (x - column->centre[0]) + tilt[1] * (z - column->centre[1]) + (rise != NULL ? rise[k] : 0.0f), z);
+	}
+	rings->hidden[rings->ring_count] = hidden;
+	rings->edges[rings->ring_count] = edge;
+	rings->skies[rings->ring_count] = sky;
+	rings->ring_count++;
 	return true;
 }
 
-// One column into the mesh: at a level of detail (0 all of it; 1 without
-// its cross joints; 2 nor its chamfer, its top flat, nothing under the
-// ground's own closing)
+// Between the last two rings, more (no flat stretch longer than most):
+// the last one moved up past them
+static bool column_fill_between(column_rings_t *rings, float most)
+{
+	int last = rings->ring_count - 1;
+	float apart;
+	int more;
+	vec_t top[COLUMN_MAX_SAMPLES];
+	float hidden;
+	float edge;
+	float sky;
+
+	if (last < 1 || most <= 0.0f)
+	{
+		return true;
+	}
+	apart = rings->rings[last][0].y - rings->rings[last - 1][0].y;
+	more = (int)(apart / most);
+	if (more < 1)
+	{
+		return true;
+	}
+	if (rings->ring_count + more > COLUMN_MAX_RINGS)
+	{
+		return false;
+	}
+	memcpy(top, rings->rings[last], sizeof(top));
+	hidden = rings->hidden[last];
+	edge = rings->edges[last];
+	sky = rings->skies[last];
+	for (int m = 1; m <= more; m++)
+	{
+		float t = (float)m / (float)(more + 1);
+		int at = last - 1 + m;
+
+		for (int k = 0; k < rings->samples; k++)
+		{
+			rings->rings[at][k] = add(rings->rings[last - 1][k], scale(sub(top[k], rings->rings[last - 1][k]), t));
+		}
+		rings->hidden[at] = 0.0f;
+		rings->edges[at] = 0.0f;
+		rings->skies[at] = lerp(rings->skies[last - 1], sky, t);
+	}
+	memcpy(rings->rings[last + more], top, sizeof(top));
+	rings->hidden[last + more] = hidden;
+	rings->edges[last + more] = edge;
+	rings->skies[last + more] = sky;
+	rings->ring_count += more;
+	return true;
+}
+
+// One column into the mesh: at a level of detail (0 all of it, uneven: its
+// sides a little in and out, its corners worn, its joints wandering round
+// it, their lips broken off here and there; 1 straight, its cross joints
+// level all round; 2 without its cross joints; 3 nor its chamfer, its top
+// flat, its foot open under the ground). Welded, its normals split at its
+// edges
 static bool column_mesh(prop_mesh_t *mesh, const basalt_column_t *column, float bottom, int level)
 {
-	// The rings up its side: each its inset, its height, its tilt, how
-	// hidden, how sharp
-	float insets[3 * COLUMN_MAX_JOINTS + 4];
-	float heights[3 * COLUMN_MAX_JOINTS + 4];
-	float tilts[3 * COLUMN_MAX_JOINTS + 4][2];
-	float hidden[3 * COLUMN_MAX_JOINTS + 4];
-	float edges[3 * COLUMN_MAX_JOINTS + 4];
-	float skies[3 * COLUMN_MAX_JOINTS + 4];
-	float shifts[3 * COLUMN_MAX_JOINTS + 4][2];
-	float downs[3 * COLUMN_MAX_JOINTS + 4];      // the chips: 1 down, 0 in (-1: none)
+	column_rings_t *rings = calloc(1, sizeof(column_rings_t));
+	prop_mesh_t piece;
 	float flat[2] = { 0.0f, 0.0f };
-	float chamfer = level >= 2 ? 0.0f : column->chamfer;
-	int rings = 0;
-	vec_t inside = vec(column->centre[0], 0.5f * (bottom + column->top), column->centre[1]);
-	vec_t below[COLUMN_MAX_SIDES];
-	vec_t above[COLUMN_MAX_SIDES];
+	float no_shift[2] = { 0.0f, 0.0f };
+	float chamfer = level >= 3 ? 0.0f : column->chamfer;
+	float rise[COLUMN_MAX_SAMPLES];
+	float extra[COLUMN_MAX_SAMPLES];
+	float fill = level == 0 ? 0.25f : 0.0f;
+	int last = level <= 1 ? column->joint_count : 0;  // its top piece
+	bool uneven = level == 0;
+	bool ok = rings != NULL;
+	uint32_t first;
 
-	int last = level == 0 ? column->joint_count : 0;  // its top piece
-
-	insets[rings] = level == 0 ? column->shrinks[0] : 0.0f;
-	heights[rings] = bottom;
-	tilts[rings][0] = flat[0];
-	tilts[rings][1] = flat[1];
-	shifts[rings][0] = level == 0 ? column->shifts[0][0] : 0.0f;
-	shifts[rings][1] = level == 0 ? column->shifts[0][1] : 0.0f;
-	downs[rings] = -1.0f;
-	hidden[rings] = 0.0f;
-	edges[rings] = 0.0f;
-	skies[rings] = 0.4f;
-	rings++;
-	for (int j = 0; j < column->joint_count && level == 0; j++)
+	memset(&piece, 0, sizeof(piece));
+	if (!ok)
+	{
+		return false;
+	}
+	column_samples(column, rings, uneven ? 2 : 1);
+	// (its sides' middles out or in; its corners worn back, more here
+	// than there up its height)
+	for (int k = 0; k < rings->samples; k++)
+	{
+		extra[k] = 0.0f;
+		if (uneven && k % rings->per_side != 0)
+		{
+			extra[k] = -column->bulges[k / rings->per_side];
+		}
+	}
+	ok = column_add_ring(column, rings, uneven ? column->shrinks[0] : 0.0f, extra, uneven ? column->shifts[0] : no_shift, bottom, flat, NULL, 0.0f, 0.0f, 0.4f);
+	for (int j = 0; j < column->joint_count && level <= 1 && ok; j++)
 	{
 		float groove = column->grooves[j];
+		float lip_extra[2][COLUMN_MAX_SAMPLES];
+		float near_extra[2][COLUMN_MAX_SAMPLES];
+		float lip_rise[2][COLUMN_MAX_SAMPLES];
+		float depth[COLUMN_MAX_SAMPLES];
 
-		for (int k = -1; k <= 1; k++)
+		// Its line round it: the waves; its groove deeper and shallower; its
+		// lip broken off round a corner, maybe
+		for (int k = 0; k < rings->samples; k++)
 		{
-			// (its lips the pieces' own; its bottom between them, in from both)
-			int piece = k < 0 ? j : j + 1;
+			float round = 2.0f * PROP_PI * (float)k / (float)rings->samples;
+			vec_t at = vec(rings->base[k][0], column->joints[j], rings->base[k][1]);
 
-			insets[rings] = k == 0 ? maximum_of(column->shrinks[j], column->shrinks[j + 1]) + groove : column->shrinks[piece];
-			heights[rings] = column->joints[j] + (float)k * groove;
-			tilts[rings][0] = column->joint_tilts[j][0];
-			tilts[rings][1] = column->joint_tilts[j][1];
-			shifts[rings][0] = k == 0 ? 0.5f * (column->shifts[j][0] + column->shifts[j + 1][0]) : column->shifts[piece][0];
-			shifts[rings][1] = k == 0 ? 0.5f * (column->shifts[j][1] + column->shifts[j + 1][1]) : column->shifts[piece][1];
-			downs[rings] = -1.0f;
-			hidden[rings] = k == 0 ? 0.8f : 0.0f;
-			edges[rings] = k == 0 ? 0.0f : 0.35f;
-			skies[rings] = k == 0 ? 0.15f : 0.4f;
-			rings++;
-		}
-	}
-	insets[rings] = level == 0 ? column->shrinks[last] : 0.0f;
-	shifts[rings][0] = level == 0 ? column->shifts[last][0] : 0.0f;
-	shifts[rings][1] = level == 0 ? column->shifts[last][1] : 0.0f;
-	downs[rings] = level < 2 ? 1.0f : -1.0f;
-	heights[rings] = column->top - chamfer;
-	tilts[rings][0] = column->tilt[0];
-	tilts[rings][1] = column->tilt[1];
-	hidden[rings] = 0.0f;
-	edges[rings] = chamfer > 0.0f ? 0.6f : 1.0f;
-	skies[rings] = 0.5f;
-	rings++;
-	if (chamfer > 0.0f)
-	{
-		insets[rings] = chamfer + (level == 0 ? column->shrinks[last] : 0.0f);
-		shifts[rings][0] = level == 0 ? column->shifts[last][0] : 0.0f;
-		shifts[rings][1] = level == 0 ? column->shifts[last][1] : 0.0f;
-		downs[rings] = 0.0f;
-		heights[rings] = column->top;
-		tilts[rings][0] = column->tilt[0];
-		tilts[rings][1] = column->tilt[1];
-		hidden[rings] = 0.0f;
-		edges[rings] = 0.6f;
-		skies[rings] = 0.9f;
-		rings++;
-	}
-	// Its sides, ring to ring: a face for each edge between them
-	column_ring(column, insets[0], heights[0], tilts[0], shifts[0], NULL, 0.0f, below);
-	for (int r = 1; r < rings; r++)
-	{
-		column_ring(column, insets[r], heights[r], tilts[r], shifts[r], downs[r] >= 0.0f ? column->chips : NULL, maximum_of(downs[r], 0.0f), above);
-		for (int i = 0; i < column->count; i++)
-		{
-			int next = (i + 1) % column->count;
-			vec_t corners[4] = { below[i], below[next], above[next], above[i] };
-			float face_hidden[4] = { hidden[r - 1], hidden[r - 1], hidden[r], hidden[r] };
-			float face_edges[4] = { edges[r - 1], edges[r - 1], edges[r], edges[r] };
-
-			if (!column_face(mesh, corners, 4, inside, face_hidden, face_edges, 0.5f * (skies[r - 1] + skies[r])))
+			rise[k] = uneven ? column->waves[j][0] * sinf(round + column->waves[j][1]) + column->waves[j][2] * sinf(2.0f * round + column->waves[j][3]) : 0.0f;
+			depth[k] = uneven ? groove * (0.75f + 0.6f * noise3(scale(at, 9.0f), column->seed + 3u + (uint32_t)j)) : groove;
+			for (int side = 0; side < 2; side++)
 			{
-				return false;
+				lip_extra[side][k] = extra[k];
+				near_extra[side][k] = extra[k];
+				lip_rise[side][k] = rise[k];
+			}
+			if (uneven && column->spall_corners[j] > 0)
+			{
+				int corner = (column->spall_corners[j] - 1) % column->count * rings->per_side;
+				int apart = abs(k - corner);
+				float spall;
+				int side = column->spall_above[j];
+
+				apart = apart < rings->samples - apart ? apart : rings->samples - apart;
+				spall = apart == 0 ? 1.0f : (apart == 1 ? 0.45f : 0.0f);
+				spall *= column->spall_depths[j];
+				lip_extra[side][k] += spall;
+				near_extra[side][k] += spall * 0.35f;
+				lip_rise[side][k] += (side == 1 ? 1.0f : -1.0f) * spall * 0.6f;
 			}
 		}
-		memcpy(below, above, sizeof(below));
+		for (int side = 0; side < 2 && ok; side++)
+		{
+			int piece_index = j + side;
+			float sign = side == 0 ? -1.0f : 1.0f;
+			float shrink = uneven ? column->shrinks[piece_index] : 0.0f;
+			const float *shift = uneven ? column->shifts[piece_index] : no_shift;
+
+			// (under it: the piece below's ring near its lip, its lip; then
+			// the groove's bottom; over it the other way)
+			if (side == 1)
+			{
+				float middle_shift[2] = { 0.5f * (column->shifts[j][0] + column->shifts[j + 1][0]), 0.5f * (column->shifts[j][1] + column->shifts[j + 1][1]) };
+				float in[COLUMN_MAX_SAMPLES];
+
+				for (int k = 0; k < rings->samples; k++)
+				{
+					in[k] = extra[k] + depth[k];
+				}
+				ok = column_add_ring(column, rings, uneven ? maximum_of(column->shrinks[j], column->shrinks[j + 1]) : 0.0f, in, uneven ? middle_shift : no_shift,
+					column->joints[j], column->joint_tilts[j], rise, 0.8f, 0.0f, 0.15f);
+				if (ok)
+				{
+					ok = column_add_ring(column, rings, shrink, lip_extra[1], shift, column->joints[j] + groove, column->joint_tilts[j], lip_rise[1], 0.0f, 0.35f, 0.4f);
+				}
+				if (ok && uneven)
+				{
+					ok = column_add_ring(column, rings, shrink, near_extra[1], shift, column->joints[j] + groove + 0.03f, column->joint_tilts[j], rise, 0.0f, 0.0f, 0.4f);
+				}
+			}
+			else
+			{
+				if (uneven)
+				{
+					ok = column_add_ring(column, rings, shrink, near_extra[0], shift, column->joints[j] - groove - 0.03f, column->joint_tilts[j], rise, 0.0f, 0.0f, 0.4f);
+					ok = ok && column_fill_between(rings, fill);
+				}
+				if (ok)
+				{
+					ok = column_add_ring(column, rings, shrink, lip_extra[0], shift, column->joints[j] + sign * groove, column->joint_tilts[j], lip_rise[0], 0.0f, 0.35f, 0.4f);
+				}
+			}
+		}
 	}
-	// Its top: from its rim (the last ring) to its middle, smooth (the ball
-	// or the socket); flat at the far levels
+	// Its top's rim, its chamfer (its corners broken off: down and in)
+	if (ok)
 	{
-		float dome = level >= 2 ? 0.0f : column->dome;
+		float shrink = uneven ? column->shrinks[last] : 0.0f;
+		const float *shift = uneven ? column->shifts[last] : no_shift;
+		float down[COLUMN_MAX_SAMPLES];
+		float in[COLUMN_MAX_SAMPLES];
+
+		for (int k = 0; k < rings->samples; k++)
+		{
+			bool corner = k % rings->per_side == 0;
+			float chip = level <= 2 && corner ? column->chips[k / rings->per_side] : 0.0f;
+
+			down[k] = -chip;
+			in[k] = extra[k] + chip;
+		}
+		ok = column_add_ring(column, rings, shrink, extra, shift, column->top - chamfer, column->tilt, down, 0.0f, chamfer > 0.0f ? 0.6f : 1.0f, 0.5f);
+		ok = ok && column_fill_between(rings, fill);
+		if (ok && chamfer > 0.0f)
+		{
+			ok = column_add_ring(column, rings, shrink + chamfer, in, shift, column->top, column->tilt, NULL, 0.0f, 0.6f, 0.9f);
+		}
+	}
+	// Its corners worn, its faces' little waves: out and in along the way
+	// in, by a noise over it
+	if (ok && uneven)
+	{
+		for (int r = 0; r < rings->ring_count; r++)
+		{
+			for (int k = 0; k < rings->samples; k++)
+			{
+				vec_t p = rings->rings[r][k];
+				float in = 0.004f * fractal3(scale(p, 5.0f), 2, column->seed + 11u);
+
+				if (k % rings->per_side == 0)
+				{
+					in += 0.004f + 0.01f * maximum_of(noise3(vec(p.x * 2.0f, p.y * 2.5f, p.z * 2.0f), column->seed + 17u), 0.0f);
+				}
+				rings->rings[r][k] = add(p, scale(rings->inward[k], in * rings->in_scale[k]));
+			}
+		}
+	}
+	// Into the mesh: its rings, its top's middle (a ring half way in
+	// besides, its own level: the socket round), its foot's
+	first = 0;
+	for (int r = 0; r < rings->ring_count && ok; r++)
+	{
+		for (int k = 0; k < rings->samples && ok; k++)
+		{
+			float tangent[4];
+
+			column_weathering(tangent, rings->hidden[r], rings->edges[r], rings->skies[r], rings->rings[r][k].y);
+			ok = mesh_vertex(&piece, rings->rings[r][k], vec(0.0f, 1.0f, 0.0f), 0.0f, 0.0f, tangent);
+		}
+	}
+	for (int r = 0; r + 1 < rings->ring_count && ok; r++)
+	{
+		for (int k = 0; k < rings->samples && ok; k++)
+		{
+			uint32_t a = (uint32_t)(r * rings->samples + k);
+			uint32_t a_next = (uint32_t)(r * rings->samples + (k + 1) % rings->samples);
+			uint32_t b = a + (uint32_t)rings->samples;
+			uint32_t b_next = a_next + (uint32_t)rings->samples;
+
+			ok = mesh_triangle(&piece, a, b_next, a_next) && mesh_triangle(&piece, a, b, b_next);
+		}
+	}
+	if (ok)
+	{
+		float dome = level >= 3 ? 0.0f : column->dome;
+		int rim = rings->ring_count - 1;
+		uint32_t rim_first = (uint32_t)(rim * rings->samples);
 		vec_t middle = vec(column->centre[0], column->top + dome, column->centre[1]);
-		vec_t normals[COLUMN_MAX_SIDES];
-		vec_t middle_normal = vec(0.0f, 0.0f, 0.0f);
-		uint32_t first = (uint32_t)mesh->vertex_count;
 		float tangent[4];
 
-		for (int i = 0; i < column->count; i++)
+		if (uneven)
 		{
-			normals[i] = vec(0.0f, 0.0f, 0.0f);
-		}
-		for (int i = 0; i < column->count; i++)
-		{
-			int next = (i + 1) % column->count;
-			vec_t normal = cross(sub(below[i], middle), sub(below[next], middle));
+			uint32_t half_first = (uint32_t)piece.vertex_count;
 
-			// (up: the cell counterclockwise from above has it down)
-			if (normal.y < 0.0f)
+			for (int k = 0; k < rings->samples && ok; k++)
 			{
-				normal = scale(normal, -1.0f);
+				vec_t p = add(rings->rings[rim][k], scale(sub(middle, rings->rings[rim][k]), 0.5f));
+
+				p.y += 0.25f * dome + 0.003f * fractal3(scale(p, 6.0f), 2, column->seed + 23u);
+				column_weathering(tangent, 0.0f, 0.0f, 1.0f, p.y);
+				ok = mesh_vertex(&piece, p, vec(0.0f, 1.0f, 0.0f), 0.0f, 0.0f, tangent);
 			}
-			normal = normalized(normal);
-			normals[i] = add(normals[i], normal);
-			normals[next] = add(normals[next], normal);
-			middle_normal = add(middle_normal, normal);
+			for (int k = 0; k < rings->samples && ok; k++)
+			{
+				uint32_t a = rim_first + (uint32_t)k;
+				uint32_t a_next = rim_first + (uint32_t)((k + 1) % rings->samples);
+				uint32_t b = half_first + (uint32_t)k;
+				uint32_t b_next = half_first + (uint32_t)((k + 1) % rings->samples);
+
+				ok = mesh_triangle(&piece, a, b_next, a_next) && mesh_triangle(&piece, a, b, b_next);
+			}
+			rim_first = half_first;
 		}
 		column_weathering(tangent, 0.0f, 0.0f, 1.0f, middle.y);
-		if (!mesh_vertex(mesh, middle, normalized(middle_normal), 0.0f, 0.0f, tangent))
+		first = (uint32_t)piece.vertex_count;
+		ok = ok && mesh_vertex(&piece, middle, vec(0.0f, 1.0f, 0.0f), 0.0f, 0.0f, tangent);
+		for (int k = 0; k < rings->samples && ok; k++)
 		{
-			return false;
-		}
-		for (int i = 0; i < column->count; i++)
-		{
-			column_weathering(tangent, 0.0f, chamfer > 0.0f ? 0.4f : 1.0f, 1.0f, below[i].y);
-			if (!mesh_vertex(mesh, below[i], normalized(normals[i]), 0.0f, 0.0f, tangent))
-			{
-				return false;
-			}
-		}
-		for (int i = 0; i < column->count; i++)
-		{
-			uint32_t a = first + 1u + (uint32_t)i;
-			uint32_t b = first + 1u + (uint32_t)((i + 1) % column->count);
-			vec_t normal = cross(sub(vertex_position(mesh, a), middle), sub(vertex_position(mesh, b), middle));
-
-			if (!(normal.y > 0.0f ? mesh_triangle(mesh, first, a, b) : mesh_triangle(mesh, first, b, a)))
-			{
-				return false;
-			}
+			ok = mesh_triangle(&piece, first, rim_first + (uint32_t)((k + 1) % rings->samples), rim_first + (uint32_t)k);
 		}
 	}
-	// Its foot, closed (under the ground: its own levels only)
-	if (level < 2)
+	if (ok && level <= 2)
 	{
-		vec_t ring[COLUMN_MAX_SIDES];
-		float none[COLUMN_MAX_SIDES] = { 0.0f };
+		float tangent[4];
 
-		column_ring(column, insets[0], bottom, flat, shifts[0], NULL, 0.0f, ring);
-		for (int i = 1; i + 1 < column->count; i++)
+		column_weathering(tangent, 1.0f, 0.0f, 0.0f, bottom);
+		first = (uint32_t)piece.vertex_count;
+		ok = mesh_vertex(&piece, vec(column->centre[0], bottom, column->centre[1]), vec(0.0f, -1.0f, 0.0f), 0.0f, 0.0f, tangent);
+		for (int k = 0; k < rings->samples && ok; k++)
 		{
-			vec_t corners[3] = { ring[0], ring[i], ring[i + 1] };
-
-			if (!column_face(mesh, corners, 3, vec(column->centre[0], bottom + 1.0f, column->centre[1]), none, none, 0.0f))
-			{
-				return false;
-			}
+			ok = mesh_triangle(&piece, first, (uint32_t)k, (uint32_t)((k + 1) % rings->samples));
 		}
 	}
-	return true;
+	// (its edges: the sides 60 degrees apart, the grooves' and the
+	// chamfer's 45; the faces' waves a few)
+	ok = ok && split_creases(&piece, 30.0f);
+	if (ok)
+	{
+		surface_normals(&piece);
+		ok = mesh_append(mesh, &piece);
+	}
+	prop_mesh_free(&piece);
+	free(rings);
+	return ok;
 }
 
 // Its cell: the square round its seed cut down by the bisector to each
@@ -5984,9 +6121,11 @@ static bool grow_basalt_columns(const prop_recipe_t *recipe, prop_mesh_t *mesh)
 		column->dome = random_unit(&random) < 0.65f ? random_between(&random, -0.035f, -0.01f) : random_between(&random, 0.005f, 0.02f);
 		column->chamfer = random_between(&random, 0.012f, 0.03f);
 		column->joint_count = 0;
+		column->seed = random_next(&random);
 		for (int i = 0; i < column->count; i++)
 		{
 			column->chips[i] = random_unit(&random) < 0.3f ? random_between(&random, 0.02f, 0.06f) : 0.0f;
+			column->bulges[i] = random_between(&random, -0.006f, 0.009f);
 		}
 		for (int k = 0; k <= COLUMN_MAX_JOINTS; k++)
 		{
@@ -5997,8 +6136,17 @@ static bool grow_basalt_columns(const prop_recipe_t *recipe, prop_mesh_t *mesh)
 		at = random_between(&random, 0.1f, 1.0f) * across;
 		while (column->joint_count < COLUMN_MAX_JOINTS && at < column->top - 0.15f)
 		{
-			if (at > 0.04f)
+			if (at > 0.08f)
 			{
+				int j = column->joint_count;
+
+				column->waves[j][0] = random_between(&random, 0.004f, 0.02f);
+				column->waves[j][1] = random_between(&random, 0.0f, 2.0f * PROP_PI);
+				column->waves[j][2] = random_between(&random, 0.0f, 0.01f);
+				column->waves[j][3] = random_between(&random, 0.0f, 2.0f * PROP_PI);
+				column->spall_corners[j] = random_unit(&random) < 0.45f ? 1 + (int)(random_unit(&random) * (float)column->count) : 0;
+				column->spall_depths[j] = random_between(&random, 0.012f, 0.035f);
+				column->spall_above[j] = random_unit(&random) < 0.5f ? 1 : 0;
 				column->joints[column->joint_count] = at;
 				column->joint_tilts[column->joint_count][0] = column->tilt[0] * 0.3f + random_between(&random, -0.04f, 0.04f);
 				column->joint_tilts[column->joint_count][1] = column->tilt[1] * 0.3f + random_between(&random, -0.04f, 0.04f);
@@ -6009,18 +6157,18 @@ static bool grow_basalt_columns(const prop_recipe_t *recipe, prop_mesh_t *mesh)
 		}
 		column_count++;
 	}
-	// Its levels: its own, without the cross joints, nor the chamfers
-	// (each the worst it moves off); the last the same as the one before
+	// Its levels: its own; straight; without the cross joints; nor the
+	// chamfers (each the worst it moves off)
 	for (int level = 0; level < 4 && ok; level++)
 	{
 		for (int c = 0; c < column_count && ok; c++)
 		{
-			ok = column_mesh(mesh, &columns[c], bottom, level < 3 ? level : 2);
+			ok = column_mesh(mesh, &columns[c], bottom, level);
 		}
 		material_level_done(mesh, material, level);
 		if (level > 0)
 		{
-			mesh->lod_errors[level - 1] = level == 1 ? 0.012f : 0.04f;
+			mesh->lod_errors[level - 1] = level == 1 ? 0.03f : (level == 2 ? 0.04f : 0.06f);
 		}
 	}
 	free(seeds);
