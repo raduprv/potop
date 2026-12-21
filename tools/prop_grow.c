@@ -3088,6 +3088,7 @@ static bool grow_ledge(const prop_recipe_t *recipe, prop_mesh_t *mesh)
 #define TOR_MAX_PLANES 48
 #define TOR_MAX_SHEETS 48
 #define TOR_MAX_STACKS 4
+#define TOR_SWEEP_SAMPLES 48
 
 // A crack sculpted on the lump: along a plane, wandering off it
 typedef struct
@@ -3197,6 +3198,8 @@ struct tor
 	int layer_count;                     // hoodoo: its beds, soft and hard, up its height
 	float layers[24][2];                 // each its top's height, its hardness (0 soft .. 1 hard)
 	float form[24];                      // a formation's own numbers (see its grower)
+	int sweep_count;                     // an arch: its span's samples along it
+	float sweep[TOR_SWEEP_SAMPLES][5];   // each x, y, z, its half thickness, its half width
 	float knobs;                         // its knobs' height at most
 	float floor;                         // a boulder of planes, a formation: nothing under this (its mesh closed under it)
 	float undercut;                      // a boulder of planes: worn in near the ground by this (a mushroom rock's neck)
@@ -3471,86 +3474,79 @@ static float hoodoo_distance(const tor_t *tor, vec_t p)
 	}
 }
 
-// A natural arch: a fin of sandstone (its length along x, its width
-// across z), its top a plateau, one end stepping down; an opening worn
-// through it, round over, steep and undercut at its sides. Its numbers
-// (form): 0 its foot, 1 2 3 its half length, height, half width, 4 the
-// opening's middle (x), 5 10 its half span to the left, to the right, 6
-// its height, 14 how much wider at its foot, 7 its top's slope along it
-// (share of its height), 15 its ends' fall, 11 12 its end's step down (share of its height,
-// which end), 13 its bend in plan (share of its half width), 8 its edges'
-// rounding, 9 its beds' thickness, 16 17 its legs' widths (shares)
+// A natural arch: a span of rock (a ribbon, its thickness and its width
+// changing along it) swept along a lopsided curve between two masses of
+// rock, each its own size and height (a cliff on one side, a low hump on
+// the other, or both stout), the span merged into them; its apex off its
+// middle, one side a long low sweep, the other steep. Its numbers (form):
+// 0 its foot, 1 2 3 the first mass' middle (x), its half length, its
+// height, 4 its half width, 5 6 7 8 the second's, 9 the masses' rounding
+// (share), 10 how smoothly the span joins them; the span's samples in
+// tor->sweep (x, y, z, then its half thickness, its half width)
+static float arch_mass(const tor_t *tor, vec_t p, int which)
+{
+	const float *mass = &tor->form[1 + which * 4];
+	float up = p.y - tor->form[0];
+	float half_width = mass[3] * (1.0f + 0.15f * fractal3(vec(p.x / 3.0f, p.y / 2.5f, (float)which * 7.0f), 2, tor->seed + 101u + (uint32_t)which));
+	// (its top: domed, its sides rounded down into it)
+	float top = tor->form[0] + mass[2] * (1.0f - 0.35f * powf(clamp_float(fabsf(p.x - mass[0]) / mass[1], 0.0f, 1.0f), 2.0f))
+		+ mass[2] * 0.06f * fractal3(vec(p.x / 2.0f, 0.0f, p.z / 2.0f), 2, tor->seed + 103u + (uint32_t)which);
+	float round = tor->form[9] * minimum_of(mass[1], minimum_of(mass[2], half_width));
+	float across = fabsf(p.z) - half_width * lerp(1.15f, 0.85f, clamp_float(up / mass[2], 0.0f, 1.0f)) + round;
+	float along = fabsf(p.x - mass[0]) - mass[1] * (1.0f + 0.12f * fractal3(vec(0.0f, p.y / 2.0f, p.z / 2.0f), 2, tor->seed + 105u + (uint32_t)which)) + round;
+	float vertical = p.y - top + round;
+
+	return minimum_of(maximum_of(across, maximum_of(along, vertical)), 0.0f)
+		+ sqrtf(maximum_of(across, 0.0f) * maximum_of(across, 0.0f) + maximum_of(along, 0.0f) * maximum_of(along, 0.0f)
+		+ maximum_of(vertical, 0.0f) * maximum_of(vertical, 0.0f)) - round;
+}
+
+// The span: the nearest of its stretches (in the plane of its curve, x y),
+// its cross section there a rounded box (its thickness, its width)
+static float arch_span(const tor_t *tor, vec_t p)
+{
+	float best = 1e9f;
+
+	for (int k = 0; k + 1 < tor->sweep_count; k++)
+	{
+		const float *a = tor->sweep[k];
+		const float *b = tor->sweep[k + 1];
+		float dx = b[0] - a[0];
+		float dy = b[1] - a[1];
+		float length_squared = dx * dx + dy * dy;
+		float t = clamp_float(((p.x - a[0]) * dx + (p.y - a[1]) * dy) / maximum_of(length_squared, 1e-8f), 0.0f, 1.0f);
+		float cx = a[0] + t * dx;
+		float cy = a[1] + t * dy;
+		// (from its curve, in its plane (past a stretch's ends, from its
+		// end); and across it, along z)
+		float normal = sqrtf((p.x - cx) * (p.x - cx) + (p.y - cy) * (p.y - cy));
+		float side = p.z - lerp(a[2], b[2], t);
+		float thick = lerp(a[3], b[3], t);
+		float wide = lerp(a[4], b[4], t);
+		float round = 0.6f * minimum_of(thick, wide);
+		float qa = normal - thick + round;
+		float qb = fabsf(side) - wide + round;
+		float distance = minimum_of(maximum_of(qa, qb), 0.0f) + sqrtf(maximum_of(qa, 0.0f) * maximum_of(qa, 0.0f) + maximum_of(qb, 0.0f) * maximum_of(qb, 0.0f)) - round;
+
+		best = minimum_of(best, distance);
+	}
+	return best;
+}
+
 static float arch_distance(const tor_t *tor, vec_t p)
 {
-	const float *form = tor->form;
-	float up = p.y - form[0];
-	float tall = form[2];
-	float half_length = form[1];
-	float half_width = form[3];
-	float along_share = clamp_float(fabsf(p.x) / half_length, 0.0f, 1.0f);
-	float top;
-	float body;
-	float opening;
+	float body = minimum_of(arch_mass(tor, p, 0), arch_mass(tor, p, 1));
+	float span = arch_span(tor, p);
+	float k = tor->form[10];
+	float h = clamp_float(0.5f + 0.5f * (span - body) / k, 0.0f, 1.0f);
 
-	// The fin: a wall of rock, its sides a little battered (wider at its
-	// foot), its outline in plan wandering, a little bent
-	half_width *= lerp(1.25f, 0.7f, clamp_float(up / tall, 0.0f, 1.0f));
-	// (each leg its own: the bridge between them as thick as they meet)
-	half_width *= lerp(form[16], form[17], smooth_step(form[4] - form[5], form[4] + form[10], p.x));
-	half_width *= 1.0f + 0.12f * fractal3(vec(p.x / 4.0f, p.y / 3.0f, 0.3f), 2, tor->seed + 91u);
-	p.z -= form[13] * (p.x * p.x) / (half_length * half_length) * half_width;
-	// (its beds: the soft ones worn back a little, in stretches, their
-	// bounds wandering; no ring all round)
-	{
-		float bed = up / form[9] + 0.5f * fractal3(vec(p.x / 5.0f, 0.0f, p.z / 5.0f), 2, tor->seed + 92u);
-		float within = bed - floorf(bed);
-		float soft = (float)(hash_cell((int)floorf(bed), 5, 7, tor->seed + 97u) >> 8) / 16777216.0f < 0.35f ? 1.0f : 0.0f;
-		float eased = 1.0f - 4.0f * (within - 0.5f) * (within - 0.5f);
-		float stretch = smooth_step(-0.1f, 0.35f, noise3(vec(p.x / 2.5f, p.y / 2.5f, p.z / 2.5f), tor->seed + 98u));
-
-		half_width *= 1.0f - 0.08f * soft * eased * stretch;
-	}
-	// (its top: a plateau, sloping a little along it, uneven; one end
-	// stepping down)
-	top = form[0] + tall * (1.0f + form[7] * p.x / half_length - form[15] * powf(along_share, 2.5f));
-	top -= tall * form[11] * smooth_step(0.35f, 0.95f, (form[12] > 0.0f ? p.x : -p.x) / half_length);
-	top += tall * 0.05f * fractal3(vec(p.x / 2.0f, 0.0f, p.z / 2.0f), 3, tor->seed + 93u);
-	{
-		// (a rounded box: across, along, up; its ends' noses rounder)
-		float round = form[8] * (1.0f + 0.8f * smooth_step(0.7f, 1.0f, along_share));
-		float across = fabsf(p.z) - half_width + round;
-		float along = fabsf(p.x) - half_length * (1.0f + 0.08f * fractal3(vec(0.0f, p.y / 2.0f, p.z / 2.0f), 2, tor->seed + 94u)) + round;
-		float vertical = p.y - top + round;
-
-		body = minimum_of(maximum_of(across, maximum_of(along, vertical)), 0.0f)
-			+ sqrtf(maximum_of(across, 0.0f) * maximum_of(across, 0.0f) + maximum_of(along, 0.0f) * maximum_of(along, 0.0f)
-			+ maximum_of(vertical, 0.0f) * maximum_of(vertical, 0.0f)) - round;
-	}
-	// Its opening: through the fin, its top a round arch (the rock's stress
-	// carried round it), its sides steep and undercut at the foot (wider
-	// down low: the legs pinched where the ground keeps them wet); lopsided,
-	// each side its own span; its rim uneven
-	{
-		float span = p.x > form[4] ? form[10] : form[5];
-		float low = clamp_float(1.0f - up / form[6], 0.0f, 1.0f);
-		float ox = (p.x - form[4]) / (span * (1.0f + form[14] * low * low));
-		float oy = (up + 0.3f) / form[6];
-		float rim = 1.0f + 0.07f * fractal3(vec(p.x / 1.5f, p.y / 1.5f, p.z / 1.5f), 3, tor->seed + 95u);
-		float shape = oy > 0.0f ? powf(powf(fabsf(ox), 3.0f) + powf(oy, 2.0f), 1.0f / 2.0f) : fabsf(ox);
-
-		opening = (shape - rim) * minimum_of(span, form[6]) * 0.6f;
-	}
-	// (the opening's rim worn round: a smooth max)
-	{
-		float k = 0.45f * form[3];
-		float h = clamp_float(0.5f + 0.5f * (-opening - body) / k, 0.0f, 1.0f);
-
-		body = lerp(body, -opening, h) + k * h * (1.0f - h);
-	}
-	// Its sides hollowed: shallow alcoves where the rock flaked off, big and
-	// smooth; and the fine unevenness
-	body += 0.25f * form[3] * maximum_of(noise3(vec(p.x / 2.2f, p.y / 1.6f, p.z / 2.2f), tor->seed + 99u) - 0.35f, 0.0f);
-	body += 0.02f * form[3] * fractal3(scale(p, 1.0f / 0.5f), 3, tor->seed + 96u);
+	// (the span grown into the masses: a smooth union)
+	body = lerp(span, body, h) - k * h * (1.0f - h);
+	// (its sides hollowed in big smooth scoops; streaked down a little, as
+	// the water runs; uneven)
+	body += 0.18f * maximum_of(noise3(vec(p.x / 2.0f, p.y / 1.4f, p.z / 2.0f), tor->seed + 99u) - 0.3f, 0.0f);
+	body += 0.025f * noise3(vec(p.x / 0.35f, p.y / 2.5f, p.z / 0.35f), tor->seed + 107u);
+	body += 0.02f * fractal3(scale(p, 1.0f / 0.5f), 3, tor->seed + 96u);
 	return body;
 }
 
@@ -6319,7 +6315,8 @@ static bool grow_hoodoo(const prop_recipe_t *recipe, tor_t *tor, prop_mesh_t *me
 	return ok;
 }
 
-// A natural arch (shape_only 8): its length, height and width
+// A natural arch (shape_only 8): its length (mass to mass), its height
+// (its apex' top), its width (the masses'; the span narrower)
 static bool grow_arch(const prop_recipe_t *recipe, tor_t *tor, prop_mesh_t *mesh)
 {
 	random_t random;
@@ -6328,7 +6325,9 @@ static bool grow_arch(const prop_recipe_t *recipe, tor_t *tor, prop_mesh_t *mesh
 	float tall = maximum_of(recipe->height, 1.0f);
 	float half_width = maximum_of(recipe->width, 0.4f) * 0.5f;
 	float foot = -0.3f - maximum_of(recipe->sink, 0.0f);
-	float reach;
+	float heights[2];
+	float lengths[2];
+	float inner[2];
 	bool ok;
 	double since;
 
@@ -6336,44 +6335,95 @@ static bool grow_arch(const prop_recipe_t *recipe, tor_t *tor, prop_mesh_t *mesh
 	tor->shape_only = true;
 	tor->formation = 8;
 	tor->form[0] = foot;
-	tor->form[1] = half_length;
-	tor->form[2] = tall + 0.3f;
-	tor->form[3] = half_width;
-	// (its opening: a third to half its length across, off its middle,
-	// each side its own span; up to two thirds to four fifths of its height,
-	// its bridge the rest)
-	tor->form[5] = half_length * random_between(&random, 0.42f, 0.58f);
-	tor->form[10] = tor->form[5] * random_between(&random, 0.7f, 1.3f);
-	tor->form[4] = random_between(&random, -1.0f, 1.0f) * half_length * 0.15f;
-	tor->form[6] = (tall + 0.3f) * random_between(&random, 0.68f, 0.82f);
-	tor->form[14] = random_between(&random, 0.05f, 0.3f);
-	// (its top: sloping a little, one end stepping down)
-	tor->form[7] = random_between(&random, -0.08f, 0.08f);
-	tor->form[11] = random_between(&random, 0.1f, 0.35f);
-	// (its ends falling away: a broad hump along it, not a wall)
-	tor->form[15] = random_between(&random, 0.05f, 0.2f);
-	tor->form[12] = random_unit(&random) < 0.5f ? 1.0f : -1.0f;
-	tor->form[13] = random_between(&random, -0.6f, 0.6f);
-	tor->form[9] = random_between(&random, 0.6f, 1.4f);
-	tor->form[8] = half_width * 0.18f;
-	// (one leg stout, the other slender)
-	tor->form[16] = random_between(&random, 1.0f, 1.35f);
-	tor->form[17] = random_between(&random, 0.7f, 1.0f);
-	if (random_unit(&random) < 0.5f)
+	// Its masses: one tall (a cliff, up to its apex' height or over), the
+	// other low (a hump), or both middling; each its own length and width
 	{
-		float swap = tor->form[16];
+		bool cliff = random_unit(&random) < 0.65f;
+		int tall_one = random_unit(&random) < 0.5f ? 0 : 1;
 
-		tor->form[16] = tor->form[17];
-		tor->form[17] = swap;
+		heights[tall_one] = (tall + 0.3f) * (cliff ? random_between(&random, 0.85f, 1.1f) : random_between(&random, 0.55f, 0.8f));
+		heights[1 - tall_one] = (tall + 0.3f) * (cliff ? random_between(&random, 0.15f, 0.4f) : random_between(&random, 0.45f, 0.7f));
+		lengths[tall_one] = half_length * random_between(&random, 0.25f, 0.4f);
+		lengths[1 - tall_one] = half_length * random_between(&random, 0.15f, 0.3f);
 	}
-	reach = half_length * 1.25f + 0.3f;
-	tor->low[0] = -reach;
-	tor->high[0] = reach;
-	tor->low[2] = -half_width * 2.0f - 0.3f;
-	tor->high[2] = half_width * 2.0f + 0.3f;
+	for (int m = 0; m < 2; m++)
+	{
+		float *mass = &tor->form[1 + m * 4];
+
+		mass[0] = (m == 0 ? -1.0f : 1.0f) * (half_length - lengths[m]);
+		mass[1] = lengths[m];
+		mass[2] = heights[m];
+		mass[3] = half_width * random_between(&random, 0.8f, 1.2f);
+		inner[m] = mass[0] - (m == 0 ? -1.0f : 1.0f) * lengths[m] * 0.4f;
+	}
+	tor->form[9] = 0.5f;
+	tor->form[10] = half_width * 0.8f;
+	// Its span: a cubic curve from inside the one mass, up over its apex
+	// (off its middle), down into the other; each end in at its own
+	// height, the one side a long low sweep, the other steep
+	{
+		float thick_middle = (tall + 0.3f) * random_between(&random, 0.05f, 0.11f);
+		float wide_middle = half_width * random_between(&random, 0.45f, 0.75f);
+		float apex = tall + 0.3f - thick_middle;
+		float start[2] = { inner[0], foot + heights[0] * random_between(&random, 0.35f, 0.75f) };
+		float end[2] = { inner[1], foot + heights[1] * random_between(&random, 0.35f, 0.75f) };
+		float lean = random_between(&random, -0.6f, 0.6f);
+		float handles[2][2];
+		float bend = random_between(&random, -0.5f, 0.5f) * half_width;
+		// (thicker toward one end, or both: the span thinnest off its middle)
+		float thin_at = random_between(&random, 0.3f, 0.7f);
+		float thicken[2] = { random_between(&random, 0.6f, 2.0f), random_between(&random, 0.6f, 2.0f) };
+
+		// (the handles: up from its ends, the curve's top near the apex;
+		// leaning one way, so one side sweeps long and low)
+		handles[0][0] = start[0] + (end[0] - start[0]) * (0.25f + lean * 0.5f);
+		handles[0][1] = foot + (apex - foot) * random_between(&random, 0.95f, 1.45f);
+		handles[1][0] = end[0] - (end[0] - start[0]) * (0.25f - lean * 0.5f);
+		handles[1][1] = foot + (apex - foot) * random_between(&random, 0.95f, 1.45f);
+		tor->sweep_count = TOR_SWEEP_SAMPLES;
+		for (int k = 0; k < TOR_SWEEP_SAMPLES; k++)
+		{
+			float t = (float)k / (float)(TOR_SWEEP_SAMPLES - 1);
+			float s = 1.0f - t;
+			float *sample = tor->sweep[k];
+			float from_thin = t < thin_at ? (thin_at - t) / thin_at : (t - thin_at) / (1.0f - thin_at);
+			// (flared where it grows out of the masses)
+			// (no more than two and a half times its thinnest: its ends no
+			// blobs swallowing the masses)
+			float thicker = minimum_of((1.0f + thicken[t < thin_at ? 0 : 1] * from_thin * from_thin)
+				* (1.0f + 0.8f * smooth_step(0.7f, 1.0f, fabsf(2.0f * t - 1.0f))), 2.5f);
+
+			sample[0] = s * s * s * start[0] + 3.0f * s * s * t * handles[0][0] + 3.0f * s * t * t * handles[1][0] + t * t * t * end[0];
+			sample[1] = s * s * s * start[1] + 3.0f * s * s * t * handles[0][1] + 3.0f * s * t * t * handles[1][1] + t * t * t * end[1];
+			sample[2] = bend * 4.0f * t * s;
+			sample[3] = thick_middle * thicker * (1.0f + 0.12f * fractal3(vec(t * 6.0f, 1.3f, 0.0f), 2, tor->seed + 111u));
+			sample[4] = wide_middle * (1.0f + 0.35f * (thicker - 1.0f)) * (1.0f + 0.12f * fractal3(vec(t * 6.0f, 4.1f, 0.0f), 2, tor->seed + 113u));
+		}
+		// (its top where it is: the apex as asked)
+		{
+			float highest = -1e9f;
+
+			for (int k = 0; k < TOR_SWEEP_SAMPLES; k++)
+			{
+				highest = maximum_of(highest, tor->sweep[k][1] + tor->sweep[k][3]);
+			}
+			for (int k = 0; k < TOR_SWEEP_SAMPLES; k++)
+			{
+				float t = (float)k / (float)(TOR_SWEEP_SAMPLES - 1);
+				// (only its middle raised or lowered: its ends stay in the masses)
+				float middle = 4.0f * t * (1.0f - t);
+
+				tor->sweep[k][1] += (foot + tall + 0.3f - highest) * middle;
+			}
+		}
+	}
+	tor->low[0] = -half_length - 1.0f;
+	tor->high[0] = half_length + 1.0f;
+	tor->low[2] = -half_width * 2.0f - 1.0f;
+	tor->high[2] = half_width * 2.0f + 1.0f;
 	tor->floor = foot;
 	tor->low[1] = foot - 0.08f;
-	tor->high[1] = foot + tall + 0.3f + 0.3f * tall + 0.3f;
+	tor->high[1] = foot + maximum_of(tall + 0.3f, maximum_of(heights[0], heights[1])) * 1.15f + 0.5f;
 	since = seconds_now();
 	if (!tor_weather(tor, recipe->resolution < 40 ? 40 : (recipe->resolution > 400 ? 400 : recipe->resolution), false, true, 0))
 	{
