@@ -6403,10 +6403,38 @@ static bool grow_arch(const prop_recipe_t *recipe, tor_t *tor, prop_mesh_t *mesh
 			}
 		}
 	}
-	tor->low[0] = -half_length - 1.0f;
-	tor->high[0] = half_length + 1.0f;
-	tor->low[2] = -half_width * 2.0f - 1.0f;
-	tor->high[2] = half_width * 2.0f + 1.0f;
+	// (its bounds round its span over the ground as it came out: its legs
+	// spread and lean out past its length, and the grid cut them open;
+	// each stretch clipped at the ground, less its thickness)
+	tor->low[0] = 1e9f;
+	tor->high[0] = -1e9f;
+	tor->low[2] = 1e9f;
+	tor->high[2] = -1e9f;
+	for (int k = 0; k + 1 < TOR_SWEEP_SAMPLES; k++)
+	{
+		for (int e = 0; e < 2; e++)
+		{
+			const float *here = tor->sweep[k + e];
+			const float *other = tor->sweep[k + 1 - e];
+			float reach = maximum_of(here[3], here[4]) + tor->form[2] + 0.4f;
+			float lowest = foot - reach;
+			float x = here[0];
+			float z = here[2];
+
+			if (here[1] < lowest)
+			{
+				if (other[1] < lowest)
+				{
+					continue;
+				}
+				x = here[0] + (other[0] - here[0]) * (lowest - here[1]) / (other[1] - here[1]);
+			}
+			tor->low[0] = minimum_of(tor->low[0], x - reach);
+			tor->high[0] = maximum_of(tor->high[0], x + reach);
+			tor->low[2] = minimum_of(tor->low[2], z - here[4] - tor->form[2] - 0.6f);
+			tor->high[2] = maximum_of(tor->high[2], z + here[4] + tor->form[2] + 0.6f);
+		}
+	}
 	tor->floor = foot;
 	tor->low[1] = foot - 0.08f;
 	tor->high[1] = foot + (tall + 0.3f) * 1.15f + 0.5f;
