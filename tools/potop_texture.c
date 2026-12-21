@@ -1384,7 +1384,7 @@ static bool make_basalt_face(const texture_settings_t *settings, field_t *field)
 			float grain = tiling_fractal(u, v, (int)fmaxf(roundf(field->meters / 0.006f), 16.0f), 3, 0.6f, settings->seed + 235u);
 			float rough = tiling_fractal(u, v, (int)fmaxf(roundf(field->meters / 0.04f), 8.0f), 4, 0.6f, settings->seed + 237u);
 
-			field->height[index] = broad * 0.02f + mottle * 0.004f + rough * 0.0015f + grain * 0.0004f - pit * 0.003f;
+			field->height[index] = broad * 0.006f + mottle * 0.0012f + rough * 0.0005f + grain * 0.0002f - pit * 0.003f;
 			field->roughness[index] = clamp_unit(0.78f + 0.06f * grain + 0.06f * rough - 0.12f * runs + 0.05f * rust);
 			for (int k = 0; k < 3; k++)
 			{
