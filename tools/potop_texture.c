@@ -1344,7 +1344,8 @@ static bool make_granite_face(const texture_settings_t *settings, field_t *field
 // grained, weathered gray to buff (fresh basalt is near black; a column
 // out in the weather for long goes paler), no crystals to see but a few
 // olivine specks (green) and gas bubbles' pits; broad tones, rust where its
-// iron weathered, the weather's runs down it, short fine cracks. No chisel
+// iron weathered, the weather's runs down it. No fine cracks (their
+// network's bits read as arcs, eyebrows on it). No chisel
 // marks: the same picture lies on its tops (the columns' shape has them).
 // The picture's up is up the rock (triplanar's sides)
 static bool make_basalt_face(const texture_settings_t *settings, field_t *field)
@@ -1352,7 +1353,6 @@ static bool make_basalt_face(const texture_settings_t *settings, field_t *field)
 	int size = field->size;
 	int bubble_cells = (int)fmaxf(roundf(field->meters / 0.012f), 16.0f);
 	int speck_cells = (int)fmaxf(roundf(field->meters / 0.004f), 16.0f);
-	int crack_cells = (int)fmaxf(roundf(field->meters / 0.7f), 2.0f);
 
 #pragma omp parallel for schedule(static)
 	for (int y = 0; y < size; y++)
@@ -1380,27 +1380,15 @@ static bool make_basalt_face(const texture_settings_t *settings, field_t *field)
 			cells_t speck = tiling_cells(u, v, speck_cells, 0.9f, settings->seed + 223u);
 			float is_speck = hash_unit(speck.cell_x, speck.cell_y, settings->seed + 225u) < 0.004f ? 1.0f : 0.0f;
 			float olivine = is_speck * (1.0f - smooth_step(0.2f, 0.32f, speck.nearest));
-			// Short fine cracks, here and there
-			// (straighter than granite's: basalt breaks cleanly)
-			float warp_u = u + 0.08f / (float)crack_cells * tiling_fractal(u, v, crack_cells * 3, 2, 0.5f, settings->seed + 227u);
-			float warp_v = v + 0.08f / (float)crack_cells * tiling_fractal(u, v, crack_cells * 3, 2, 0.5f, settings->seed + 229u);
-			int cell_x;
-			int cell_y;
-			float edge = tiling_cell_edge(warp_u, warp_v, crack_cells, 0.9f, settings->seed + 231u, &cell_x, &cell_y)
-				* field->meters / (float)crack_cells;
-			float crack_mask = smooth_step(0.35f, 0.5f, tiling_fractal(u, v, crack_cells * 2, 3, 0.5f, settings->seed + 233u));
-			float crack_width = 0.001f + 0.0015f * crack_mask;
-			float crack = (1.0f - smooth_step(crack_width * 0.4f, crack_width, edge)) * crack_mask;
 			// Its fine grain: rough at the millimeters
 			float grain = tiling_fractal(u, v, (int)fmaxf(roundf(field->meters / 0.006f), 16.0f), 3, 0.6f, settings->seed + 235u);
 			float rough = tiling_fractal(u, v, (int)fmaxf(roundf(field->meters / 0.04f), 8.0f), 4, 0.6f, settings->seed + 237u);
 
-			field->height[index] = broad * 0.02f + mottle * 0.004f + rough * 0.0015f + grain * 0.0004f - pit * 0.003f - crack * 0.005f;
+			field->height[index] = broad * 0.02f + mottle * 0.004f + rough * 0.0015f + grain * 0.0004f - pit * 0.003f;
 			field->roughness[index] = clamp_unit(0.78f + 0.06f * grain + 0.06f * rough - 0.12f * runs + 0.05f * rust);
 			for (int k = 0; k < 3; k++)
 			{
-				// (rust browner, the runs darker, the pits and cracks dark,
-				// olivine green)
+				// (rust browner, the runs darker, the pits dark, olivine green)
 				float rust_tint = k == 0 ? 1.45f : (k == 1 ? 1.12f : 0.82f);
 				float olivine_tint = k == 1 ? 1.5f : (k == 0 ? 1.15f : 0.85f);
 				// (a weathered skin, paler and browner, in patches)
@@ -1410,11 +1398,10 @@ static bool make_basalt_face(const texture_settings_t *settings, field_t *field)
 				float color = settings->color[k] * (1.0f + 0.12f * broad) * (1.0f + 0.05f * mottle) * (1.0f + 0.06f * grain);
 
 				color *= mix_float(1.0f, patina_tint, 0.08f * patina);
-				color *= mix_float(1.0f, rust_tint, 0.3f * rust);
+				color *= mix_float(1.0f, rust_tint, 0.15f * rust);
 				color *= 1.0f - 0.12f * runs;
 
 				color *= 1.0f - 0.35f * pit;
-				color *= 1.0f - 0.5f * crack;
 				color *= mix_float(1.0f, olivine_tint, 0.6f * olivine);
 				field->color[index * 3 + k] = color;
 			}
