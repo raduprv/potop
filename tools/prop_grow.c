@@ -4929,7 +4929,8 @@ static bool grow_slab_boulder(const prop_recipe_t *recipe, tor_t *tor, prop_mesh
 		facet[3] = normal.x * cosf(angle) * reach + normal.y * (foot + thick) + normal.z * sinf(angle) * reach;
 	}
 	// (spalls: by its top's edges and on its sides, shallow)
-	spall_count = 2 + (int)(random_unit(&random) * 2.99f);
+	// (lying: 2 to 4; standing, taller than wide: none or one)
+	spall_count = thick > least * 1.2f ? (int)(random_unit(&random) * 1.99f) : 2 + (int)(random_unit(&random) * 2.99f);
 	for (int k = 0; k < spall_count; k++)
 	{
 		float angle = random_between(&random, 0.0f, 2.0f * PROP_PI);
