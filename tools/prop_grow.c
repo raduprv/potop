@@ -3205,6 +3205,8 @@ struct tor
 	float knobs;                         // its knobs' height at most
 	float floor;                         // a boulder of planes, a formation: nothing under this (its mesh closed under it)
 	float undercut;                      // a boulder of planes: worn in near the ground by this (a mushroom rock's neck)
+	int stack_count;                     // a boulder of planes: stones balanced on it, its own body again
+	float stack[2][6];                   // each moved to (x, y, z), turned (about upright), scaled, tipped (about its x)
 	float undercut_height;               // over this height, fading up
 	float bulge_middle[3];
 	float bulge_reach;
@@ -3683,6 +3685,62 @@ static float butte_distance(const tor_t *tor, vec_t p)
 	}
 }
 
+// A boulder of planes' body alone (no floor, no neck): its planes met
+// smoothly, bulged, its lumps and knobs
+static float slab_body(const tor_t *tor, vec_t p)
+{
+	float body = -1e9f;
+
+	// (its planes met smoothly: its edges round by blend; each face a
+	// little wavy, not sawn flat)
+	for (int k = 0; k < tor->facet_count; k++)
+	{
+		float plane = p.x * tor->facets[k][0] + p.y * tor->facets[k][1] + p.z * tor->facets[k][2] - tor->facets[k][3];
+		float h;
+
+		// (bulged: a dome over the face, highest where the middle's
+		// line out meets it; along the face only, never a hollow)
+		if (tor->bulge > 0.0f)
+		{
+			vec_t normal = vec(tor->facets[k][0], tor->facets[k][1], tor->facets[k][2]);
+			vec_t from = sub(p, vec(tor->bulge_middle[0], tor->bulge_middle[1], tor->bulge_middle[2]));
+			vec_t along = sub(from, scale(normal, dot(from, normal)));
+			float share = 0.4f + 0.6f * (float)(hash_cell(k, 3, 5, tor->seed + 61u) >> 8) / 16777216.0f;
+			float t = dot(along, along) / (tor->bulge_reach * tor->bulge_reach);
+
+			plane -= tor->bulge * share * maximum_of(1.0f - t, 0.0f);
+		}
+		h = clamp_float(0.5f + 0.5f * (plane - body) / tor->blend, 0.0f, 1.0f);
+
+		body = k == 0 ? plane : lerp(body, plane, h) + tor->blend * h * (1.0f - h);
+	}
+	body += tor->lumps_large * fractal3(scale(p, 1.0f / 0.9f), 2, tor->seed + 51u);
+	body += tor->lumps_middle * fractal3(scale(p, 1.0f / 0.3f), 2, tor->seed + 52u);
+	// (knobs: out only, where a noise is over nothing (its square
+	// there: no crease at their feet); between them the face as it was)
+	if (tor->knobs > 0.0f)
+	{
+		float knob = maximum_of(fractal3(scale(p, 1.0f / 0.6f), 2, tor->seed + 57u), 0.0f) * 1.8f;
+
+		body -= tor->knobs * minimum_of(knob * knob, 1.0f);
+	}
+	return body;
+}
+
+// A stone balanced on a boulder of planes: its own body again, moved,
+// turned about upright, tipped about its x, scaled (its distance scaled
+// back)
+static float stacked_body(const tor_t *tor, const float *stack, vec_t p)
+{
+	vec_t from = scale(sub(p, vec(stack[0], stack[1], stack[2])), 1.0f / stack[4]);
+	vec_t turned = vec(from.x * cosf(stack[3]) + from.z * sinf(stack[3]), from.y, -from.x * sinf(stack[3]) + from.z * cosf(stack[3]));
+	float middle = tor->bulge_middle[1];
+	vec_t tipped = vec(turned.x, middle + (turned.y - middle) * cosf(stack[5]) + turned.z * sinf(stack[5]),
+		-(turned.y - middle) * sinf(stack[5]) + turned.z * cosf(stack[5]));
+
+	return slab_body(tor, tipped) * stack[4];
+}
+
 static float tor_mass_distance(const tor_t *tor, vec_t p)
 {
 	if (tor->formation == 10)
@@ -3701,43 +3759,22 @@ static float tor_mass_distance(const tor_t *tor, vec_t p)
 	{
 		return maximum_of(hoodoo_distance(tor, p), tor->floor - p.y);
 	}
-	// (a boulder of planes: inside all of them; its spalls dished out)
+	// (a boulder of planes: inside all of them; its spalls dished out;
+	// stones on it (balanced): each its own body moved, turned, scaled)
 	if (tor->facet_count > 0)
 	{
-		float body = -1e9f;
+		float body = slab_body(tor, p);
 
-		// (its planes met smoothly: its edges round by blend; each face a
-		// little wavy, not sawn flat)
-		for (int k = 0; k < tor->facet_count; k++)
+		for (int k = 0; k < tor->stack_count; k++)
 		{
-			float plane = p.x * tor->facets[k][0] + p.y * tor->facets[k][1] + p.z * tor->facets[k][2] - tor->facets[k][3];
-			float h;
+			const float *stack = tor->stack[k];
+			// (joined smoothly where they touch: a hard seam there pinched
+			// the mesh, folded and non-manifold)
+			float other = stacked_body(tor, stack, p);
+			float k_join = 0.08f * tor->stack[k][4] + 0.05f;
+			float h_join = clamp_float(0.5f + 0.5f * (other - body) / k_join, 0.0f, 1.0f);
 
-			// (bulged: a dome over the face, highest where the middle's
-			// line out meets it; along the face only, never a hollow)
-			if (tor->bulge > 0.0f)
-			{
-				vec_t normal = vec(tor->facets[k][0], tor->facets[k][1], tor->facets[k][2]);
-				vec_t from = sub(p, vec(tor->bulge_middle[0], tor->bulge_middle[1], tor->bulge_middle[2]));
-				vec_t along = sub(from, scale(normal, dot(from, normal)));
-				float share = 0.4f + 0.6f * (float)(hash_cell(k, 3, 5, tor->seed + 61u) >> 8) / 16777216.0f;
-				float t = dot(along, along) / (tor->bulge_reach * tor->bulge_reach);
-
-				plane -= tor->bulge * share * maximum_of(1.0f - t, 0.0f);
-			}
-			h = clamp_float(0.5f + 0.5f * (plane - body) / tor->blend, 0.0f, 1.0f);
-
-			body = k == 0 ? plane : lerp(body, plane, h) + tor->blend * h * (1.0f - h);
-		}
-		body += tor->lumps_large * fractal3(scale(p, 1.0f / 0.9f), 2, tor->seed + 51u);
-		body += tor->lumps_middle * fractal3(scale(p, 1.0f / 0.3f), 2, tor->seed + 52u);
-		// (knobs: out only, where a noise is over nothing (its square
-		// there: no crease at their feet); between them the face as it was)
-		if (tor->knobs > 0.0f)
-		{
-			float knob = maximum_of(fractal3(scale(p, 1.0f / 0.6f), 2, tor->seed + 57u), 0.0f) * 1.8f;
-
-			body -= tor->knobs * minimum_of(knob * knob, 1.0f);
+			body = lerp(other, body, h_join) - k_join * h_join * (1.0f - h_join);
 		}
 		for (int k = 0; k < tor->spall_count; k++)
 		{
@@ -5432,6 +5469,98 @@ static bool grow_slab_boulder(const prop_recipe_t *recipe, tor_t *tor, prop_mesh
 	// (standing: crisper, a round head on a tall stone reads as something
 	// else)
 	tor->blend = least * maximum_of(recipe->slab_round, 0.005f) * (thick > least * 1.2f ? random_between(&random, 0.45f, 0.73f) : random_between(&random, 0.73f, 1.27f));
+	// (11: stones balanced on it, one or two, each its own body again (the
+	// same joints), turned, smaller or larger, set down on what is under
+	// it, sitting on its own rounded foot)
+	if (recipe->shape_only == 11)
+	{
+		int count = random_unit(&random) < 0.6f ? 1 : 2;
+
+		for (int k = 0; k < count; k++)
+		{
+			float *stack = tor->stack[k];
+			float size = k == 0 ? random_between(&random, 0.6f, 1.1f) : random_between(&random, 0.45f, 0.8f);
+			float x = random_between(&random, -0.15f, 0.15f) * least;
+			float z = random_between(&random, -0.15f, 0.15f) * least;
+			float lift = -1e9f;
+
+			if (k > 0)
+			{
+				x += tor->stack[0][0];
+				z += tor->stack[0][2];
+			}
+			stack[0] = x;
+			stack[1] = 0.0f;
+			stack[2] = z;
+			stack[3] = random_between(&random, 0.0f, 2.0f * PROP_PI);
+			stack[4] = size;
+			stack[5] = random_between(&random, -0.45f, 0.45f);
+			// (set down: over a grid of lines through its footprint, the
+			// most its foot there is under the top of what is under it;
+			// lifted by that, sunk a little)
+			for (int j = 0; j < 9; j++)
+			{
+				for (int i = 0; i < 9; i++)
+				{
+					float line_x = x + ((float)i / 8.0f - 0.5f) * 2.0f * size * maximum_of(half_length, half_width);
+					float line_z = z + ((float)j / 8.0f - 0.5f) * 2.0f * size * maximum_of(half_length, half_width);
+					float under_low = foot;
+					float under_high = tor->high[1] + 4.0f * thick;
+					float its_low = -4.0f * thick - 10.0f;
+					float its_high = 4.0f * thick + 10.0f;
+					float probe;
+
+					// (its own foot there: up from far under it)
+					probe = its_low;
+					while (probe < its_high && stacked_body(tor, stack, vec(line_x, probe, line_z)) >= 0.0f)
+					{
+						probe += 0.05f;
+					}
+					if (probe >= its_high)
+					{
+						continue;
+					}
+					// (the top of what is under it there: down from high)
+					if (tor_mass_distance(tor, vec(line_x, under_low + 0.01f, line_z)) >= 0.0f)
+					{
+						continue;
+					}
+					for (int n = 0; n < 30; n++)
+					{
+						float half = 0.5f * (under_low + under_high);
+
+						if (tor_mass_distance(tor, vec(line_x, half, line_z)) < 0.0f)
+						{
+							under_low = half;
+						}
+						else
+						{
+							under_high = half;
+						}
+					}
+					lift = maximum_of(lift, under_low - probe);
+				}
+			}
+			stack[1] = (lift > -1e8f ? lift : tor->high[1]) - 0.03f * least;
+			tor->stack_count = k + 1;
+		}
+		// (its bounds: room for them)
+		{
+			float top = tor->stack[tor->stack_count - 1][1] + tor->stack[tor->stack_count - 1][4] * (tor->high[1] - foot + maximum_of(half_length, half_width));
+			float wide = 0.0f;
+
+			for (int k = 0; k < tor->stack_count; k++)
+			{
+				wide = maximum_of(wide, maximum_of(fabsf(tor->stack[k][0]), fabsf(tor->stack[k][2])) + tor->stack[k][4] * tor->high[0] * 1.42f);
+			}
+			tor->high[1] = maximum_of(tor->high[1], top + 0.2f);
+			for (int k = 0; k < 3; k += 2)
+			{
+				tor->low[k] = minimum_of(tor->low[k], -wide);
+				tor->high[k] = maximum_of(tor->high[k], wide);
+			}
+		}
+	}
 	since = seconds_now();
 	if (!tor_weather(tor, recipe->resolution < 40 ? 40 : (recipe->resolution > 400 ? 400 : recipe->resolution), false, true,
 		recipe->slab_weather < 0 ? 0 : (recipe->slab_weather > 2000 ? 2000 : recipe->slab_weather)))
@@ -5694,6 +5823,10 @@ static bool grow_butte(const prop_recipe_t *recipe, tor_t *tor, prop_mesh_t *mes
 
 static bool grow_tor_mass(const prop_recipe_t *recipe, tor_t *tor, prop_mesh_t *mesh)
 {
+	if (recipe->shape_only == 11)
+	{
+		return grow_slab_boulder(recipe, tor, mesh);
+	}
 	if (recipe->shape_only == 10)
 	{
 		return grow_butte(recipe, tor, mesh);
