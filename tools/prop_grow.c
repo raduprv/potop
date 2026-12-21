@@ -3399,82 +3399,70 @@ static bool tor_crack_here(const tor_t *tor, const tor_crack_t *crack, vec_t p, 
 // neighbors, less half a joint) and under its top
 static float columns_distance(const tor_t *tor, vec_t p)
 {
-	float best_squared = 1e18f;
-	int best = -1;
 	int near_u = (int)floorf((p.x - tor->lattice_origin[0]) / tor->lattice_step + 0.5f);
 	int near_v = (int)floorf((p.z - tor->lattice_origin[1]) / (tor->lattice_step * 0.866f) + 0.5f);
-	float edge = 1e9f;
-	float top;
-	const float *column;
+	float best = 1.0f;
 
-	// (its own cell: the nearest seed, from those round the lattice point)
-	for (int v = near_v - 2; v <= near_v + 2; v++)
+	// (the union of the columns round it, each a prism: inside all its
+	// cell's bisectors (less half a joint) and under its top; by its own
+	// cell alone the distance over a shorter neighbor was far too big, and
+	// the meshing bit notches out of the taller one's side)
+	for (int v = near_v - 1; v <= near_v + 1; v++)
 	{
-		for (int u = near_u - 2; u <= near_u + 2; u++)
+		for (int u = near_u - 1; u <= near_u + 1; u++)
 		{
-			const float *other;
-			float dx;
-			float dz;
+			const float *column;
+			float prism;
+			int index;
 
 			if (u < 0 || v < 0 || u >= tor->lattice[0] || v >= tor->lattice[1])
 			{
 				continue;
 			}
-			other = tor->columns[v * tor->lattice[0] + u];
-			dx = p.x - other[0];
-			dz = p.z - other[1];
-			if (dx * dx + dz * dz < best_squared)
-			{
-				best_squared = dx * dx + dz * dz;
-				best = v * tor->lattice[0] + u;
-			}
-		}
-	}
-	if (best < 0)
-	{
-		return 1.0f;
-	}
-	column = tor->columns[best];
-	// (how far in from its cell's edge: the least over its neighbors of the
-	// way to the bisector between them)
-	for (int v = near_v - 2; v <= near_v + 2; v++)
-	{
-		for (int u = near_u - 2; u <= near_u + 2; u++)
-		{
-			const float *other;
-			float apart_x;
-			float apart_z;
-			float apart;
-
-			if (u < 0 || v < 0 || u >= tor->lattice[0] || v >= tor->lattice[1] || v * tor->lattice[0] + u == best)
+			index = v * tor->lattice[0] + u;
+			column = tor->columns[index];
+			if (column[2] <= -1.0f)
 			{
 				continue;
 			}
-			other = tor->columns[v * tor->lattice[0] + u];
-			apart_x = other[0] - column[0];
-			apart_z = other[1] - column[1];
-			apart = sqrtf(apart_x * apart_x + apart_z * apart_z);
-			if (apart < 1e-4f)
 			{
-				continue;
+				float tilt_x = 0.08f * ((float)(hash_cell(index, 1, 2, tor->seed + 71u) >> 8) / 8388608.0f - 1.0f);
+				float tilt_z = 0.08f * ((float)(hash_cell(index, 3, 4, tor->seed + 71u) >> 8) / 8388608.0f - 1.0f);
+
+				prism = p.y - (column[2] + tilt_x * (p.x - column[0]) + tilt_z * (p.z - column[1]));
 			}
-			// (the bisector: where its distance to both is the same)
-			edge = minimum_of(edge, ((other[0] * other[0] + other[1] * other[1]) - (column[0] * column[0] + column[1] * column[1])
-				- 2.0f * (p.x * apart_x + p.z * apart_z)) / (2.0f * apart));
+			for (int other_v = v - 2; other_v <= v + 2; other_v++)
+			{
+				for (int other_u = u - 2; other_u <= u + 2; other_u++)
+				{
+					const float *other;
+					float apart_x;
+					float apart_z;
+					float apart;
+					float bisector;
+
+					if (other_u < 0 || other_v < 0 || other_u >= tor->lattice[0] || other_v >= tor->lattice[1] || (other_u == u && other_v == v))
+					{
+						continue;
+					}
+					other = tor->columns[other_v * tor->lattice[0] + other_u];
+					apart_x = other[0] - column[0];
+					apart_z = other[1] - column[1];
+					apart = sqrtf(apart_x * apart_x + apart_z * apart_z);
+					if (apart < 1e-4f)
+					{
+						continue;
+					}
+					// (how far in from the bisector between them, on its side)
+					bisector = ((other[0] * other[0] + other[1] * other[1]) - (column[0] * column[0] + column[1] * column[1])
+						- 2.0f * (p.x * apart_x + p.z * apart_z)) / (2.0f * apart);
+					prism = maximum_of(prism, tor->gap * 0.5f - bisector);
+				}
+			}
+			best = minimum_of(best, prism);
 		}
 	}
-	// (none standing here: a gap in it, its top under the ground)
-	if (column[2] <= -1.0f)
-	{
-		return maximum_of(-edge + tor->gap * 0.5f, 0.0f) + 0.5f;
-	}
-	{
-		float tilt_x = 0.08f * ((float)(hash_cell(best, 1, 2, tor->seed + 71u) >> 8) / 8388608.0f - 1.0f);
-		float tilt_z = 0.08f * ((float)(hash_cell(best, 3, 4, tor->seed + 71u) >> 8) / 8388608.0f - 1.0f);
-
-		top = column[2] + tilt_x * (p.x - column[0]) + tilt_z * (p.z - column[1]);
-	}
-	return maximum_of(tor->gap * 0.5f - edge, p.y - top);
+	return best;
 }
 
 // A hoodoo: a pillar of soft beds under a hard cap rock, the soft ones worn
