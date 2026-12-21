@@ -2395,6 +2395,38 @@ static bool carve(const scene_t *scene, const prop_recipe_t *recipe, float stone
 			}
 			step_time("sculpting", &since);
 		}
+		// (columns of basalt: each vertex well within a face (its triangles
+		// agreeing with the exact surface's slope there within 10 degrees)
+		// put back onto it, a quarter of a cell at most: the grid's waves
+		// off their flat faces showed their triangles. Their normals their
+		// triangles' own, split at their edges (crease_degrees): by the
+		// slope, an edge's vertex took one face's, and over the next face's
+		// big triangles it smeared dark wedges)
+		if (scene->tor != NULL && recipe->kind == PROP_KIND_TOR && recipe->shape_only == 6)
+		{
+			float h = grid.cell * 0.5f;
+
+			surface_normals(&made);
+			for (size_t i = 0; i < made.vertex_count; i++)
+			{
+				vec_t p = vertex_position(&made, (uint32_t)i);
+				vec_t slope = vec(scene_distance(scene, vec(p.x + h, p.y, p.z), 1e9f) - scene_distance(scene, vec(p.x - h, p.y, p.z), 1e9f),
+					scene_distance(scene, vec(p.x, p.y + h, p.z), 1e9f) - scene_distance(scene, vec(p.x, p.y - h, p.z), 1e9f),
+					scene_distance(scene, vec(p.x, p.y, p.z + h), 1e9f) - scene_distance(scene, vec(p.x, p.y, p.z - h), 1e9f));
+				vec_t own = vec(made.vertices[i].normal[0], made.vertices[i].normal[1], made.vertices[i].normal[2]);
+
+				if (dot(slope, slope) > 1e-12f && dot(normalized(slope), own) > 0.985f)
+				{
+					float here = scene_distance(scene, p, 1e9f);
+					float step = clamp_float(here, -0.25f * grid.cell, 0.25f * grid.cell);
+
+					slope = normalized(slope);
+					made.vertices[i].position[0] -= slope.x * step;
+					made.vertices[i].position[1] -= slope.y * step;
+					made.vertices[i].position[2] -= slope.z * step;
+				}
+			}
+		}
 		if (recipe->crease_degrees > 0.0f && !split_creases(&made, recipe->crease_degrees))
 		{
 			prop_mesh_free(&made);
@@ -2402,50 +2434,6 @@ static bool carve(const scene_t *scene, const prop_recipe_t *recipe, float stone
 			break;
 		}
 		surface_normals(&made);
-		// (columns of basalt: each vertex's normal its surface's own, by the
-		// distance's slope there: their faces flat, its big triangles' normals
-		// averaged over their edges shaded them in bands)
-		if (scene->tor != NULL && recipe->kind == PROP_KIND_TOR && recipe->shape_only == 6)
-		{
-			float h = grid.cell * 0.5f;
-
-			for (size_t i = 0; i < made.vertex_count; i++)
-			{
-				vec_t p = vertex_position(&made, (uint32_t)i);
-				vec_t slope = vec(scene_distance(scene, vec(p.x + h, p.y, p.z), 1e9f) - scene_distance(scene, vec(p.x - h, p.y, p.z), 1e9f),
-					scene_distance(scene, vec(p.x, p.y + h, p.z), 1e9f) - scene_distance(scene, vec(p.x, p.y - h, p.z), 1e9f),
-					scene_distance(scene, vec(p.x, p.y, p.z + h), 1e9f) - scene_distance(scene, vec(p.x, p.y, p.z - h), 1e9f));
-
-				// (only where it agrees with its triangles' own (within 30
-				// degrees): on an edge the slope is one face's, and the
-				// other face's triangles there went dark)
-				if (dot(slope, slope) > 1e-12f)
-				{
-					vec_t own = vec(made.vertices[i].normal[0], made.vertices[i].normal[1], made.vertices[i].normal[2]);
-
-					slope = normalized(slope);
-					if (dot(slope, own) > 0.866f)
-					{
-						made.vertices[i].normal[0] = slope.x;
-						made.vertices[i].normal[1] = slope.y;
-						made.vertices[i].normal[2] = slope.z;
-					}
-					// (well within a face (its triangles agreeing within 10
-					// degrees): the vertex put back onto it, a quarter of a
-					// cell at most: the grid's waves off its flat faces showed
-					// its triangles)
-					if (dot(slope, own) > 0.985f)
-					{
-						float here = scene_distance(scene, p, 1e9f);
-						float step = clamp_float(here, -0.25f * grid.cell, 0.25f * grid.cell);
-
-						made.vertices[i].position[0] -= slope.x * step;
-						made.vertices[i].position[1] -= slope.y * step;
-						made.vertices[i].position[2] -= slope.z * step;
-					}
-				}
-			}
-		}
 		// (each level at least as far off as the one before)
 		previous_error = maximum_of(surface_error(&grid, &made), previous_error);
 		step_time(level == 0 ? "normals, its error" : "level: normals, its error", &since);
@@ -8508,7 +8496,7 @@ static const preset_t presets[] =
 	{ "granite_pillar", "triangles=10000 detail_mm=10 kind=tor shape_only=5 style=granite color_texture=textures/granite_face.png normal_texture=textures/granite_face_normal.png arm_texture=textures/granite_face_arm.png "
 		"length=2.2 height=6 width=2.0 face_lumps=0 grain=0 crease_degrees=0 dual_contouring=0 smoothing=2 moss=0.4 lichen=0.5 sink=0.15 resolution=200 texture_meters=3" },
 	{ "basalt_columns", "triangles=80000 detail_mm=4 kind=tor shape_only=6 style=granite color_texture=textures/basalt_face.png normal_texture=textures/basalt_face_normal.png arm_texture=textures/basalt_face_arm.png "
-		"length=4 height=3 width=3 face_lumps=0 grain=0 crease_degrees=0 dual_contouring=0 smoothing=2 moss=0.25 lichen=0.4 sink=0.1 resolution=250 texture_meters=4" },
+		"length=4 height=3 width=3 face_lumps=0 grain=0 crease_degrees=20 dual_contouring=0 smoothing=2 moss=0.25 lichen=0.4 sink=0.1 resolution=250 texture_meters=4" },
 	{ "hoodoo", "triangles=20000 detail_mm=10 kind=tor shape_only=7 style=granite color_texture=textures/granite_face.png normal_texture=textures/granite_face_normal.png arm_texture=textures/granite_face_arm.png "
 		"length=2 height=6 width=2 face_lumps=0 grain=0 crease_degrees=0 dual_contouring=0 smoothing=2 moss=0.4 lichen=0.5 sink=0.1 resolution=220 texture_meters=3" },
 	{ "natural_arch", "triangles=25000 detail_mm=10 kind=tor shape_only=8 style=granite color_texture=textures/granite_face.png normal_texture=textures/granite_face_normal.png arm_texture=textures/granite_face_arm.png "
