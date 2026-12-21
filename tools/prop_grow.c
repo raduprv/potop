@@ -3188,6 +3188,11 @@ struct tor
 	float facets[16][4];
 	int spall_count;
 	float spalls[8][4];
+	// its faces bulged out (never in): each a low dome over it, up to
+	// bulge in its middle (its own share), none past bulge_reach from it
+	float bulge;
+	float bulge_middle[3];
+	float bulge_reach;
 	float blend;                         // the dents' edges smoothed over this far (meters)
 	float lumps_large;                   // its lumps' (meters): large, middle, small
 	float lumps_middle;
@@ -3382,7 +3387,21 @@ static float tor_mass_distance(const tor_t *tor, vec_t p)
 		for (int k = 0; k < tor->facet_count; k++)
 		{
 			float plane = p.x * tor->facets[k][0] + p.y * tor->facets[k][1] + p.z * tor->facets[k][2] - tor->facets[k][3];
-			float h = clamp_float(0.5f + 0.5f * (plane - body) / tor->blend, 0.0f, 1.0f);
+			float h;
+
+			// (bulged: a dome over the face, highest where the middle's
+			// line out meets it; along the face only, never a hollow)
+			if (tor->bulge > 0.0f)
+			{
+				vec_t normal = vec(tor->facets[k][0], tor->facets[k][1], tor->facets[k][2]);
+				vec_t from = sub(p, vec(tor->bulge_middle[0], tor->bulge_middle[1], tor->bulge_middle[2]));
+				vec_t along = sub(from, scale(normal, dot(from, normal)));
+				float share = 0.4f + 0.6f * (float)(hash_cell(k, 3, 5, tor->seed + 61u) >> 8) / 16777216.0f;
+				float t = dot(along, along) / (tor->bulge_reach * tor->bulge_reach);
+
+				plane -= tor->bulge * share * maximum_of(1.0f - t, 0.0f);
+			}
+			h = clamp_float(0.5f + 0.5f * (plane - body) / tor->blend, 0.0f, 1.0f);
 
 			body = k == 0 ? plane : lerp(body, plane, h) + tor->blend * h * (1.0f - h);
 		}
@@ -3881,6 +3900,13 @@ static float tor_distance(const tor_t *tor, vec_t p, float give_up)
 	}
 	if (tor->shape_only)
 	{
+		// (a boulder of planes: its own smooth surface, exact, wherever the
+		// weathering took little; sampled off the voxels it showed their
+		// cells as rings on its broad curved faces)
+		if (tor->field.values != NULL && tor->facet_count > 0)
+		{
+			return maximum_of(tor_mass_distance(tor, p), tor_field_distance(&tor->field, p));
+		}
 		return tor->field.values != NULL ? tor_field_distance(&tor->field, p) : tor_mass_distance(tor, p);
 	}
 	tor_upright(tor, p, across);
@@ -4795,22 +4821,14 @@ static bool tor_weather(tor_t *tor, int across_count, bool in_blocks, bool curva
 				memcpy(distance, spare, count * sizeof(float));
 			}
 		}
-		// (a boulder of planes: where weathering took little, its own smooth
-		// faces, not the voxels' steps; where it took more, the voxels')
+		// (a boulder of planes: the voxels' surface pulled in by most of a
+		// voxel; its own exact surface (tor_distance) wins where weathering
+		// took little, these where it took more)
 		if (tor->facet_count > 0)
 		{
-			for (int z = 0; z < field->counts[2]; z++)
+			for (size_t at = 0; at < count; at++)
 			{
-				for (int y = 0; y < field->counts[1]; y++)
-				{
-					for (int x = 0; x < field->counts[0]; x++)
-					{
-						size_t at = tor_voxel(field, x, y, z);
-						vec_t p = vec(field->origin[0] + (float)x * field->step, field->origin[1] + (float)y * field->step, field->origin[2] + (float)z * field->step);
-
-						distance[at] = maximum_of(tor_mass_distance(tor, p), distance[at] - 0.8f * field->step);
-					}
-				}
+				distance[at] -= 0.8f * field->step;
 			}
 		}
 	}
@@ -4995,8 +5013,15 @@ static bool grow_slab_boulder(const prop_recipe_t *recipe, tor_t *tor, prop_mesh
 	tor->blend = least * random_between(&random, 0.08f, 0.14f);
 	// (gentle: their slope well under the faces', or the distance goes
 	// flat over them and the weathering reads that as a crevice)
-	tor->lumps_large = minimum_of(least * 0.05f, 0.05f);
-	tor->lumps_middle = minimum_of(least * 0.02f, 0.012f);
+	// (no lumps: their hollows read as scooped stone; its faces bulged out
+	// a little instead, and a fine waviness, the texture does the rest)
+	tor->lumps_large = 0.0f;
+	tor->lumps_middle = minimum_of(least * 0.01f, 0.006f);
+	tor->bulge = minimum_of(least * 0.05f, 0.08f);
+	tor->bulge_middle[0] = 0.0f;
+	tor->bulge_middle[1] = foot + thick * 0.5f;
+	tor->bulge_middle[2] = 0.0f;
+	tor->bulge_reach = maximum_of(maximum_of(half_length, half_width), thick * 0.5f) * 1.3f;
 	since = seconds_now();
 	if (!tor_weather(tor, recipe->resolution < 40 ? 40 : (recipe->resolution > 400 ? 400 : recipe->resolution), false, true, 100))
 	{
