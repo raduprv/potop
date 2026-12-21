@@ -3191,7 +3191,19 @@ struct tor
 	// its faces bulged out (never in): each a low dome over it, up to
 	// bulge in its middle (its own share), none past bulge_reach from it
 	float bulge;
+	// A formation (shape_only 6 and on: columns of basalt, ...): its own
+	// distance (formation_distance), exact like a boulder of planes
+	int formation;
+	int lattice[2];                      // columns: their lattice's size
+	float lattice_origin[2];
+	float lattice_step;
+	float gap;                           // columns: the joints between them, wide
+	float columns[32 * 32][4];           // columns: each its middle (x, z), its top's height, its top's tilt seed
+	int layer_count;                     // hoodoo: its beds, soft and hard, up its height
+	float layers[24][2];                 // each its top's height, its hardness (0 soft .. 1 hard)
+	float form[16];                      // a formation's own numbers (see its grower)
 	float knobs;                         // its knobs' height at most
+	float floor;                         // a boulder of planes, a formation: nothing under this (its mesh closed under it)
 	float bulge_middle[3];
 	float bulge_reach;
 	float blend;                         // the dents' edges smoothed over this far (meters)
@@ -3376,8 +3388,185 @@ static float tor_crack_across(const tor_t *tor, const tor_crack_t *crack, vec_t 
 static float tor_field_distance(const tor_field_t *field, vec_t p);
 static bool tor_crack_here(const tor_t *tor, const tor_crack_t *crack, vec_t p, float margin);
 
+// Columns of basalt: cracked as lava cooled, into prisms of 5 to 7 sides
+// (a 2D Voronoi of seeds on a jittered hexagonal lattice), each standing to
+// its own height, its top a little tilted; the joints between them open a
+// little. Inside a column: within its cell (by the bisectors to its
+// neighbors, less half a joint) and under its top
+static float columns_distance(const tor_t *tor, vec_t p)
+{
+	float best_squared = 1e18f;
+	int best = -1;
+	int near_u = (int)floorf((p.x - tor->lattice_origin[0]) / tor->lattice_step + 0.5f);
+	int near_v = (int)floorf((p.z - tor->lattice_origin[1]) / (tor->lattice_step * 0.866f) + 0.5f);
+	float edge = 1e9f;
+	float top;
+	const float *column;
+
+	// (its own cell: the nearest seed, from those round the lattice point)
+	for (int v = near_v - 2; v <= near_v + 2; v++)
+	{
+		for (int u = near_u - 2; u <= near_u + 2; u++)
+		{
+			const float *other;
+			float dx;
+			float dz;
+
+			if (u < 0 || v < 0 || u >= tor->lattice[0] || v >= tor->lattice[1])
+			{
+				continue;
+			}
+			other = tor->columns[v * tor->lattice[0] + u];
+			dx = p.x - other[0];
+			dz = p.z - other[1];
+			if (dx * dx + dz * dz < best_squared)
+			{
+				best_squared = dx * dx + dz * dz;
+				best = v * tor->lattice[0] + u;
+			}
+		}
+	}
+	if (best < 0)
+	{
+		return 1.0f;
+	}
+	column = tor->columns[best];
+	// (how far in from its cell's edge: the least over its neighbors of the
+	// way to the bisector between them)
+	for (int v = near_v - 2; v <= near_v + 2; v++)
+	{
+		for (int u = near_u - 2; u <= near_u + 2; u++)
+		{
+			const float *other;
+			float apart_x;
+			float apart_z;
+			float apart;
+
+			if (u < 0 || v < 0 || u >= tor->lattice[0] || v >= tor->lattice[1] || v * tor->lattice[0] + u == best)
+			{
+				continue;
+			}
+			other = tor->columns[v * tor->lattice[0] + u];
+			apart_x = other[0] - column[0];
+			apart_z = other[1] - column[1];
+			apart = sqrtf(apart_x * apart_x + apart_z * apart_z);
+			if (apart < 1e-4f)
+			{
+				continue;
+			}
+			// (the bisector: where its distance to both is the same)
+			edge = minimum_of(edge, ((other[0] * other[0] + other[1] * other[1]) - (column[0] * column[0] + column[1] * column[1])
+				- 2.0f * (p.x * apart_x + p.z * apart_z)) / (2.0f * apart));
+		}
+	}
+	// (none standing here: a gap in it, its top under the ground)
+	if (column[2] <= -1.0f)
+	{
+		return maximum_of(-edge + tor->gap * 0.5f, 0.0f) + 0.5f;
+	}
+	{
+		float tilt_x = 0.08f * ((float)(hash_cell(best, 1, 2, tor->seed + 71u) >> 8) / 8388608.0f - 1.0f);
+		float tilt_z = 0.08f * ((float)(hash_cell(best, 3, 4, tor->seed + 71u) >> 8) / 8388608.0f - 1.0f);
+
+		top = column[2] + tilt_x * (p.x - column[0]) + tilt_z * (p.z - column[1]);
+	}
+	return maximum_of(tor->gap * 0.5f - edge, p.y - top);
+}
+
+// A hoodoo: a pillar of soft beds under a hard cap rock, the soft ones worn
+// back more than the hard (its outline in and out up its height), its foot
+// flared into its own debris; its cap a wider slab, tilted a little. Its
+// numbers (form): 0 its foot's height, 1 its pillar's radius, 2 its cap's
+// bottom, 3 its cap's top, 4 its cap's radius, 5 6 its lean (x, z per meter
+// up), 7 8 its cap's tilt (x, z), 9 its pillar's top radius share
+static float hoodoo_distance(const tor_t *tor, vec_t p)
+{
+	const float *form = tor->form;
+	float up = p.y - form[0];
+	float height = form[2] - form[0];
+	// (its axis: leaning, wandering a little up it)
+	float axis_x = form[5] * up + 0.12f * form[1] * fractal3(vec(0.0f, p.y * 0.35f, 0.0f), 2, tor->seed + 85u);
+	float axis_z = form[6] * up + 0.12f * form[1] * fractal3(vec(5.0f, p.y * 0.35f, 0.0f), 2, tor->seed + 86u);
+	float dx = p.x - axis_x;
+	float dz = p.z - axis_z;
+	float hard = 1.0f;
+	float radius;
+	float out;
+	float pillar;
+	float cap;
+
+	// (its beds: the hardness where it is, eased over 0.5 m across each
+	// bed's bottom and top alike: no step)
+	for (int k = 0; k < tor->layer_count; k++)
+	{
+		if (p.y <= tor->layers[k][0] || k == tor->layer_count - 1)
+		{
+			float below = k == 0 ? form[0] - 1.0f : tor->layers[k - 1][0];
+			float previous = k == 0 ? tor->layers[0][1] : tor->layers[k - 1][1];
+			float next = k + 1 < tor->layer_count ? tor->layers[k + 1][1] : tor->layers[k][1];
+			float from_below = clamp_float((p.y - below) / 0.5f + 0.5f, 0.0f, 1.0f);
+			float to_above = clamp_float((p.y - tor->layers[k][0]) / 0.5f + 0.5f, 0.0f, 1.0f);
+
+			from_below = from_below * from_below * (3.0f - 2.0f * from_below);
+			to_above = to_above * to_above * (3.0f - 2.0f * to_above);
+			hard = lerp(lerp(previous, tor->layers[k][1], from_below), next, to_above);
+			break;
+		}
+	}
+	// (its section: an ellipse, turned, uneven all over)
+	{
+		float turned_x = dx * cosf(form[10]) + dz * sinf(form[10]);
+		float turned_z = -dx * sinf(form[10]) + dz * cosf(form[10]);
+
+		out = sqrtf(turned_x * turned_x + (turned_z * turned_z) / (form[11] * form[11]));
+	}
+	// (its radius: narrowing up, each bed in by its softness; its foot
+	// flared, rubbly)
+	radius = form[1] * lerp(1.0f, form[9], clamp_float(up / maximum_of(height, 0.1f), 0.0f, 1.0f));
+	radius *= 0.5f + 0.5f * hard;
+	// (uneven round it more than up it: fluted by the rain)
+	radius += form[1] * 0.14f * fractal3(vec(p.x / (0.6f * form[1]), p.y / (2.0f * form[1]), p.z / (0.6f * form[1])), 3, tor->seed + 81u);
+	radius += form[1] * 0.12f * fractal3(scale(p, 1.0f / (0.5f * form[1])), 2, tor->seed + 84u);
+	radius += form[1] * 0.55f * expf(-maximum_of(up, 0.0f) / (0.06f * height + 0.15f)) * (1.0f + 0.4f * fractal3(scale(p, 1.5f), 2, tor->seed + 82u));
+	pillar = (out - radius) * 0.7f;
+	pillar = maximum_of(pillar, p.y - form[2] - 0.15f);
+	// (its cap: a boulder of hard rock, flattish, lumpy, its edges round,
+	// tilted)
+	{
+		float cap_x = p.x - (form[5] * height + axis_x * 0.0f);
+		float cap_z = p.z - form[6] * height;
+		float middle = 0.5f * (form[2] + form[3]) + form[7] * cap_x + form[8] * cap_z;
+		float half_thick = 0.5f * (form[3] - form[2]);
+		// (its outline uneven, broken: big bites round it)
+		float outline = 1.0f + 0.22f * fractal3(vec(cap_x / form[4] * 1.3f, 0.0f, cap_z / form[4] * 1.3f), 2, tor->seed + 87u);
+		float across = (cap_x * cap_x / (form[4] * form[4]) + cap_z * cap_z / (form[4] * form[4] * form[12] * form[12])) / (outline * outline);
+		float vertical = (p.y - middle) / half_thick;
+		// (a superellipsoid, flattish: its sides steep, its top and bottom
+		// rounded)
+		float shape = powf(powf(across, 2.5f) + powf(vertical * vertical, 2.5f), 1.0f / 5.0f);
+
+		cap = (shape - 1.0f) * minimum_of(half_thick, form[4]) * 0.9f;
+		cap += half_thick * 0.15f * fractal3(scale(p, 1.0f / (0.6f * form[4])), 3, tor->seed + 83u);
+	}
+	// (the cap sat on the pillar: joined smoothly a little)
+	{
+		float k = 0.12f * form[1];
+		float h = clamp_float(0.5f + 0.5f * (cap - pillar) / k, 0.0f, 1.0f);
+
+		return lerp(cap, pillar, h) - k * h * (1.0f - h);
+	}
+}
+
 static float tor_mass_distance(const tor_t *tor, vec_t p)
 {
+	if (tor->formation == 6)
+	{
+		return maximum_of(columns_distance(tor, p), tor->floor - p.y);
+	}
+	if (tor->formation == 7)
+	{
+		return maximum_of(hoodoo_distance(tor, p), tor->floor - p.y);
+	}
 	// (a boulder of planes: inside all of them; its spalls dished out)
 	if (tor->facet_count > 0)
 	{
@@ -3420,7 +3609,7 @@ static float tor_mass_distance(const tor_t *tor, vec_t p)
 		{
 			body = maximum_of(body, tor->spalls[k][3] - length_of(sub(p, vec(tor->spalls[k][0], tor->spalls[k][1], tor->spalls[k][2]))));
 		}
-		return body;
+		return maximum_of(body, tor->floor - p.y);
 	}
 	float dx = p.x - tor->blob_center[0];
 	float dy = p.y - tor->blob_center[1];
@@ -3912,7 +4101,7 @@ static float tor_distance(const tor_t *tor, vec_t p, float give_up)
 		// (a boulder of planes: its own smooth surface, exact, wherever the
 		// weathering took little; sampled off the voxels it showed their
 		// cells as rings on its broad curved faces)
-		if (tor->field.values != NULL && tor->facet_count > 0)
+		if (tor->field.values != NULL && (tor->facet_count > 0 || tor->formation != 0))
 		{
 			return maximum_of(tor_mass_distance(tor, p), tor_field_distance(&tor->field, p));
 		}
@@ -4459,6 +4648,13 @@ static bool tor_settle(tor_field_t *field, unsigned char *solid, int ground)
 // step by step; the field its smoothed distance
 static bool tor_weather(tor_t *tor, int across_count, bool in_blocks, bool curvature_only, int steps)
 {
+	// (no steps: no voxels at all, its own exact surface only; the voxels'
+	// distance alone showed their steps as streaks on slanted faces)
+	if (steps <= 0 && !in_blocks)
+	{
+		tor->field.values = NULL;
+		return true;
+	}
 	const int radius = 3;                // the air it sees: within so many voxels
 	const float wear = 0.22f;            // a step's, of a voxel's life, by air over hardness
 	const float joint_weakness = 0.4f;   // along a joint, this hard
@@ -4608,7 +4804,7 @@ static bool tor_weather(tor_t *tor, int across_count, bool in_blocks, bool curva
 				h *= 1.0f + 0.35f * fractal3(scale(p, 1.0f / 0.8f), 2, tor->seed + 93u);
 				// (a boulder of planes: softer spots here and there, small,
 				// for pits; granite crumbling grain by grain)
-				if (tor->facet_count > 0)
+				if (tor->facet_count > 0 || tor->formation != 0)
 				{
 					h = 1.0f + 0.35f * fractal3(scale(p, 1.0f / 0.5f), 2, tor->seed + 95u) + 0.25f * fractal3(scale(p, 1.0f / 0.15f), 2, tor->seed + 97u);
 				}
@@ -4833,7 +5029,7 @@ static bool tor_weather(tor_t *tor, int across_count, bool in_blocks, bool curva
 		// (a boulder of planes: the voxels' surface pulled in by most of a
 		// voxel; its own exact surface (tor_distance) wins where weathering
 		// took little, these where it took more)
-		if (tor->facet_count > 0)
+		if (tor->facet_count > 0 || tor->formation != 0)
 		{
 			for (size_t at = 0; at < count; at++)
 			{
@@ -5045,7 +5241,8 @@ static bool grow_slab_boulder(const prop_recipe_t *recipe, tor_t *tor, prop_mesh
 		tor->high[0] = reach;
 		tor->low[2] = -reach;
 		tor->high[2] = reach;
-		tor->low[1] = foot;
+		tor->floor = foot;
+		tor->low[1] = foot - 0.08f;
 		tor->high[1] = foot + thick + 0.45f * reach + 0.15f;
 	}
 	// (its edges' rounding: a share of its least side)
@@ -5068,8 +5265,166 @@ static bool grow_slab_boulder(const prop_recipe_t *recipe, tor_t *tor, prop_mesh
 	return ok;
 }
 
+// Columns of basalt (shape_only 6): a cluster over an ellipse of its
+// length and width, its columns about 0.5 m across, standing highest at its
+// back and stepping down to its front, a few broken low
+static bool grow_basalt_columns(const prop_recipe_t *recipe, tor_t *tor, prop_mesh_t *mesh)
+{
+	random_t random;
+	scene_t scene = { NULL, 0, NULL, NULL };
+	float half_length = maximum_of(recipe->length, 0.5f) * 0.5f;
+	float half_width = maximum_of(recipe->width, 0.5f) * 0.5f;
+	float tall = maximum_of(recipe->height, 0.2f);
+	float foot = -0.3f - maximum_of(recipe->sink, 0.0f);
+	float across = 0.5f;
+	bool ok;
+	double since;
+
+	random_seed(&random, recipe->seed * 6113u + 41u);
+	tor->shape_only = true;
+	tor->formation = 6;
+	// (wide enough for the grid: 3 cells at least, or it opens and shuts
+	// along the column, streaks)
+	tor->gap = maximum_of(0.04f, 3.0f * (2.0f * half_length + 2.0f * across) / (float)(recipe->resolution < 40 ? 40 : recipe->resolution));
+	tor->lattice_step = across;
+	tor->lattice[0] = minimum_of(32, (int)(2.0f * half_length / across) + 3);
+	tor->lattice[1] = minimum_of(32, (int)(2.0f * half_width / (across * 0.866f)) + 3);
+	tor->lattice_origin[0] = -0.5f * (float)(tor->lattice[0] - 1) * across;
+	tor->lattice_origin[1] = -0.5f * (float)(tor->lattice[1] - 1) * across * 0.866f;
+	{
+		float back = random_between(&random, 0.0f, 2.0f * PROP_PI);
+
+		for (int v = 0; v < tor->lattice[1]; v++)
+		{
+			for (int u = 0; u < tor->lattice[0]; u++)
+			{
+				float *column = tor->columns[v * tor->lattice[0] + u];
+				float x = tor->lattice_origin[0] + ((float)u + (v % 2 != 0 ? 0.5f : 0.0f)) * across + random_between(&random, -0.18f, 0.18f) * across;
+				float z = tor->lattice_origin[1] + (float)v * across * 0.866f + random_between(&random, -0.18f, 0.18f) * across;
+				float inside = (x * x) / (half_length * half_length) + (z * z) / (half_width * half_width);
+				// (its height: highest at its back, down to its front; each
+				// column its own step, a few broken off low)
+				float toward_back = 0.5f + 0.5f * (x * cosf(back) + z * sinf(back)) / maximum_of(half_length, half_width);
+				float height = tall * lerp(0.25f, 1.0f, clamp_float(toward_back, 0.0f, 1.0f)) * random_between(&random, 0.8f, 1.0f);
+
+				if (random_unit(&random) < 0.12f)
+				{
+					height *= random_between(&random, 0.2f, 0.6f);
+				}
+				// (by its edge lower: the cluster's outline not a wall)
+				height *= clamp_float((1.0f - inside) * 3.0f, 0.0f, 1.0f);
+				column[0] = x;
+				column[1] = z;
+				column[2] = inside >= 1.0f || height < 0.1f ? -2.0f : foot + 0.3f + height;
+				column[3] = 0.0f;
+			}
+		}
+	}
+	tor->low[0] = -half_length - across;
+	tor->high[0] = half_length + across;
+	tor->low[2] = -half_width - across;
+	tor->high[2] = half_width + across;
+	tor->floor = foot;
+	tor->low[1] = foot - 0.08f;
+	tor->high[1] = foot + 0.3f + tall + 0.3f;
+	since = seconds_now();
+	if (!tor_weather(tor, recipe->resolution < 40 ? 40 : (recipe->resolution > 400 ? 400 : recipe->resolution), false, true, 0))
+	{
+		free(tor);
+		prop_error("No memory");
+		return false;
+	}
+	step_time("weathering on voxels", &since);
+	scene.tor = tor;
+	ok = carve(&scene, recipe, 0.0f, mesh);
+	free(tor->field.values);
+	free(tor);
+	return ok;
+}
+
+// A hoodoo (shape_only 7): its height, its pillar as wide as its width at
+// its foot, its cap a third wider or more
+static bool grow_hoodoo(const prop_recipe_t *recipe, tor_t *tor, prop_mesh_t *mesh)
+{
+	random_t random;
+	scene_t scene = { NULL, 0, NULL, NULL };
+	float tall = maximum_of(recipe->height, 1.0f);
+	float radius = maximum_of(recipe->width, 0.3f) * 0.5f;
+	float foot = -0.3f - maximum_of(recipe->sink, 0.0f);
+	float cap_thick;
+	float reach;
+	float y;
+	bool ok;
+	double since;
+
+	random_seed(&random, recipe->seed * 5309u + 43u);
+	tor->shape_only = true;
+	tor->formation = 7;
+	cap_thick = tall * random_between(&random, 0.07f, 0.11f);
+	tor->form[0] = foot;
+	tor->form[1] = radius;
+	tor->form[2] = foot + 0.3f + tall - cap_thick;
+	tor->form[3] = foot + 0.3f + tall;
+	tor->form[4] = radius * random_between(&random, 1.1f, 1.4f);
+	tor->form[5] = random_between(&random, -0.04f, 0.04f);
+	tor->form[6] = random_between(&random, -0.04f, 0.04f);
+	tor->form[7] = random_between(&random, -0.2f, 0.2f);
+	tor->form[8] = random_between(&random, -0.2f, 0.2f);
+	tor->form[9] = random_between(&random, 0.55f, 0.8f);
+	tor->form[10] = random_between(&random, 0.0f, PROP_PI);
+	tor->form[11] = random_between(&random, 0.65f, 0.95f);
+	tor->form[12] = random_between(&random, 0.7f, 1.0f);
+	// (its beds: 0.3 to 0.9 m each, soft and hard by turns, more or less)
+	y = foot + random_between(&random, 0.2f, 0.6f);
+	tor->layer_count = 0;
+	while (y < tor->form[2] && tor->layer_count < 24)
+	{
+		bool soft = tor->layer_count % 2 == 0 ? random_unit(&random) < 0.7f : random_unit(&random) < 0.3f;
+
+		tor->layers[tor->layer_count][0] = y;
+		tor->layers[tor->layer_count][1] = soft ? random_between(&random, 0.0f, 0.35f) : random_between(&random, 0.65f, 1.0f);
+		tor->layer_count++;
+		y += random_between(&random, 0.3f, 0.9f);
+	}
+	if (tor->layer_count < 24)
+	{
+		tor->layers[tor->layer_count][0] = tor->form[2] + 1.0f;
+		tor->layers[tor->layer_count][1] = 0.2f;
+		tor->layer_count++;
+	}
+	reach = maximum_of(tor->form[4] * 1.3f, radius * 2.0f) + 0.05f * tall + 0.2f;
+	tor->low[0] = -reach;
+	tor->high[0] = reach;
+	tor->low[2] = -reach;
+	tor->high[2] = reach;
+	tor->floor = foot;
+	tor->low[1] = foot - 0.08f;
+	tor->high[1] = tor->form[3] + 0.5f * tor->form[4] * 0.12f + 0.3f;
+	since = seconds_now();
+	if (!tor_weather(tor, recipe->resolution < 40 ? 40 : (recipe->resolution > 400 ? 400 : recipe->resolution), false, true, 0))
+	{
+		free(tor);
+		prop_error("No memory");
+		return false;
+	}
+	step_time("weathering on voxels", &since);
+	scene.tor = tor;
+	ok = carve(&scene, recipe, 0.0f, mesh);
+	free(tor->field.values);
+	free(tor);
+	return ok;
+}
+
 static bool grow_tor_mass(const prop_recipe_t *recipe, tor_t *tor, prop_mesh_t *mesh)
 {
+	if (recipe->shape_only == 7)
+	{
+		return grow_hoodoo(recipe, tor, mesh);
+	}
+	if (recipe->shape_only == 6)
+	{
+		return grow_basalt_columns(recipe, tor, mesh);
+	}
 	if (recipe->shape_only == 5)
 	{
 		return grow_slab_boulder(recipe, tor, mesh);

@@ -769,14 +769,18 @@ static void panel(editor_t *editor)
 			slider(context, "Length (m)", &recipe->length, 0.5f, 40.0f, 0.05f);
 			slider(context, "Height (m)", &recipe->height, 0.3f, 20.0f, 0.05f);
 			slider(context, "Width (m)", &recipe->width, 0.5f, 20.0f, 0.05f);
-			if (recipe->shape_only != 5)
+			if (recipe->shape_only < 5)
 			{
 				whole(context, "Stacks", &recipe->stacks, 1, 4);
 			}
-			whole(context, "Only its shape, no joints (5: a split boulder)", &recipe->shape_only, 0, 5);
+			whole(context, "Only its shape (5 split boulder, 6 basalt, 7 hoodoo)", &recipe->shape_only, 0, 7);
 			// (a boulder split along joints: its own settings only, the tor's
 			// joints, sheets and cracks not used by it)
-			if (recipe->shape_only == 5)
+			// (6, 7: formations on trial, their numbers in the code for now)
+			if (recipe->shape_only >= 6)
+			{
+			}
+			else if (recipe->shape_only == 5)
 			{
 				whole(context, "Sides round it, about", &recipe->slab_sides, 5, 12);
 				slider(context, "Sides drawn in, up to (share)", &recipe->slab_inset, 0.0f, 0.5f, 0.01f);
