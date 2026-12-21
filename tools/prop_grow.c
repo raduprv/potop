@@ -5733,15 +5733,15 @@ static bool column_mesh(prop_mesh_t *mesh, const basalt_column_t *column, float 
 			float round = 2.0f * PROP_PI * (float)k / (float)rings->samples;
 			vec_t at = vec(rings->base[k][0], column->joints[j], rings->base[k][1]);
 
-			// (and ragged, a few millimeters every few centimeters)
+			// (and ragged, a few millimeters every ten centimeters or so)
 			rise[k] = uneven ? column->waves[j][0] * sinf(round + column->waves[j][1]) + column->waves[j][2] * sinf(2.0f * round + column->waves[j][3])
-				+ 0.006f * noise3(scale(at, 25.0f), column->seed + 29u + (uint32_t)j) : 0.0f;
+				+ 0.004f * noise3(scale(at, 7.0f), column->seed + 29u + (uint32_t)j) : 0.0f;
 			depth[k] = uneven ? groove * (0.75f + 0.6f * noise3(scale(at, 9.0f), column->seed + 3u + (uint32_t)j)) : groove;
 			for (int side = 0; side < 2; side++)
 			{
 				// (its lips crumbled along it, in patches, each side its own)
 				float crumble = uneven ? column->spall_depths[j] * 0.8f
-					* smooth_step(0.05f, 0.55f, noise3(scale(at, 11.0f), column->seed + 37u + (uint32_t)(j * 2 + side))) : 0.0f;
+					* smooth_step(0.1f, 0.7f, noise3(scale(at, 4.0f), column->seed + 37u + (uint32_t)(j * 2 + side))) : 0.0f;
 
 				lip_extra[side][k] = extra[k] + crumble;
 				near_extra[side][k] = extra[k] + crumble * 0.3f;
@@ -5818,13 +5818,6 @@ static bool column_mesh(prop_mesh_t *mesh, const basalt_column_t *column, float 
 			bool corner = k % rings->per_side == 0;
 			float chip = level <= 2 && corner ? column->chips[k / rings->per_side] : 0.0f;
 
-			// (its rim crumbled in patches too)
-			if (uneven)
-			{
-				vec_t at = vec(rings->base[k][0], column->top, rings->base[k][1]);
-
-				chip += 0.01f * smooth_step(0.0f, 0.5f, noise3(scale(at, 10.0f), column->seed + 41u));
-			}
 			down[k] = -chip;
 			in[k] = extra[k] + chip;
 		}
@@ -5845,7 +5838,7 @@ static bool column_mesh(prop_mesh_t *mesh, const basalt_column_t *column, float 
 			{
 				vec_t p = rings->rings[r][k];
 				int along = k % rings->per_side;
-				float in = 0.003f * fractal3(scale(p, 4.0f), 3, column->seed + 11u) + 0.004f * noise3(scale(p, 1.5f), column->seed + 13u);
+				float in = 0.003f * noise3(scale(p, 1.5f), column->seed + 13u);
 
 				// (its corners worn round: the corner most, its neighbors
 				// some; more here than there up it)
@@ -5901,7 +5894,7 @@ static bool column_mesh(prop_mesh_t *mesh, const basalt_column_t *column, float 
 			{
 				vec_t p = add(rings->rings[rim][k], scale(sub(middle, rings->rings[rim][k]), 0.5f));
 
-				p.y += 0.25f * dome + 0.003f * fractal3(scale(p, 6.0f), 2, column->seed + 23u);
+				p.y += 0.25f * dome + 0.002f * noise3(scale(p, 3.0f), column->seed + 23u);
 				column_weathering(tangent, 0.0f, 0.0f, 1.0f, p.y);
 				ok = mesh_vertex(&piece, p, vec(0.0f, 1.0f, 0.0f), 0.0f, 0.0f, tangent);
 			}
@@ -6144,7 +6137,7 @@ static bool grow_basalt_columns(const prop_recipe_t *recipe, prop_mesh_t *mesh)
 		for (int i = 0; i < column->count; i++)
 		{
 			column->chips[i] = random_unit(&random) < 0.3f ? random_between(&random, 0.02f, 0.06f) : 0.0f;
-			column->bulges[i] = random_between(&random, -0.006f, 0.002f);
+			column->bulges[i] = random_between(&random, -0.004f, 0.001f);
 		}
 		for (int k = 0; k <= COLUMN_MAX_JOINTS; k++)
 		{
