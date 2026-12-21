@@ -2416,12 +2416,33 @@ static bool carve(const scene_t *scene, const prop_recipe_t *recipe, float stone
 					scene_distance(scene, vec(p.x, p.y + h, p.z), 1e9f) - scene_distance(scene, vec(p.x, p.y - h, p.z), 1e9f),
 					scene_distance(scene, vec(p.x, p.y, p.z + h), 1e9f) - scene_distance(scene, vec(p.x, p.y, p.z - h), 1e9f));
 
+				// (only where it agrees with its triangles' own (within 30
+				// degrees): on an edge the slope is one face's, and the
+				// other face's triangles there went dark)
 				if (dot(slope, slope) > 1e-12f)
 				{
+					vec_t own = vec(made.vertices[i].normal[0], made.vertices[i].normal[1], made.vertices[i].normal[2]);
+
 					slope = normalized(slope);
-					made.vertices[i].normal[0] = slope.x;
-					made.vertices[i].normal[1] = slope.y;
-					made.vertices[i].normal[2] = slope.z;
+					if (dot(slope, own) > 0.866f)
+					{
+						made.vertices[i].normal[0] = slope.x;
+						made.vertices[i].normal[1] = slope.y;
+						made.vertices[i].normal[2] = slope.z;
+					}
+					// (well within a face (its triangles agreeing within 10
+					// degrees): the vertex put back onto it, a quarter of a
+					// cell at most: the grid's waves off its flat faces showed
+					// its triangles)
+					if (dot(slope, own) > 0.985f)
+					{
+						float here = scene_distance(scene, p, 1e9f);
+						float step = clamp_float(here, -0.25f * grid.cell, 0.25f * grid.cell);
+
+						made.vertices[i].position[0] -= slope.x * step;
+						made.vertices[i].position[1] -= slope.y * step;
+						made.vertices[i].position[2] -= slope.z * step;
+					}
 				}
 			}
 		}
@@ -3430,9 +3451,11 @@ static float columns_distance(const tor_t *tor, vec_t p)
 	// cell's bisectors (less half a joint) and under its top; by its own
 	// cell alone the distance over a shorter neighbor was far too big, and
 	// the meshing bit notches out of the taller one's side)
-	for (int v = near_v - 1; v <= near_v + 1; v++)
+	// (two lattice steps either way: the odd rows sit half a step over,
+	// and one step missed a point's own column near its cell's edge)
+	for (int v = near_v - 2; v <= near_v + 2; v++)
 	{
-		for (int u = near_u - 1; u <= near_u + 1; u++)
+		for (int u = near_u - 2; u <= near_u + 2; u++)
 		{
 			const float *column;
 			float prism;
