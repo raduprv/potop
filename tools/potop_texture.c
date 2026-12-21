@@ -26,6 +26,9 @@
 //   grass   grass from above: blades in tufts, leaning together in patches,
 //           dead ones under the living, soil and thatch between
 //   stone   granite's massive stone without lichen: a rock's up close
+//   basalt_face  a rock's (the props', triplanar; 4 m): basalt columns' face,
+//           dark, fine grained, chisel marks across, gas bubbles' pits,
+//           olivine specks, rust (and NAME_height.png, NAME_arm.png)
 //   granite_face  a rock's (the props', triplanar; 8 m): massive granite, no
 //           joints (the rock's own shape has them): its crystals, broad
 //           tones, the weather's runs down it, flakes off its skin, short
@@ -1332,6 +1335,103 @@ static bool make_granite_face(const texture_settings_t *settings, field_t *field
 		}
 	}
 	shade_hollows(field, 3, 0.004f, 0.3f);
+	bake_light(field, settings->baked_light);
+	match_average(field, settings->color);
+	return true;
+}
+
+// A basalt face for rocks (the props', triplanar: columns of basalt): fine
+// grained, dark, no crystals to see but a few olivine specks (green) and
+// gas bubbles' pits; across its columns the bands of their cooling cracks
+// (chisel marks: a step every 5 to 20 cm, each a ramp); broad tones, rust
+// where its iron weathered, the weather's runs down it, short fine cracks.
+// The picture's up is up the rock (triplanar's sides)
+static bool make_basalt_face(const texture_settings_t *settings, field_t *field)
+{
+	int size = field->size;
+	int bubble_cells = (int)fmaxf(roundf(field->meters / 0.012f), 16.0f);
+	int speck_cells = (int)fmaxf(roundf(field->meters / 0.004f), 16.0f);
+	int crack_cells = (int)fmaxf(roundf(field->meters / 0.7f), 2.0f);
+	int band_count = (int)fmaxf(roundf(field->meters / 0.11f), 4.0f);
+
+#pragma omp parallel for schedule(static)
+	for (int y = 0; y < size; y++)
+	{
+		for (int x = 0; x < size; x++)
+		{
+			float u = ((float)x + 0.5f) / (float)size;
+			float v = ((float)y + 0.5f) / (float)size;
+			int index = y * size + x;
+			// Broad tones; rust where its iron weathered (patches)
+			float broad = tiling_fractal(u, v, (int)fmaxf(roundf(field->meters / 2.0f), 2.0f), 3, 0.5f, settings->seed + 201u);
+			float mottle = tiling_fractal(u, v, (int)fmaxf(roundf(field->meters / 0.3f), 2.0f), 4, 0.55f, settings->seed + 203u);
+			float rust = smooth_step(0.15f, 0.55f, tiling_fractal(u, v, (int)fmaxf(roundf(field->meters / 0.8f), 2.0f), 4, 0.55f,
+				settings->seed + 205u));
+			// The weather's runs down it
+			float runs = smooth_step(0.2f, 0.6f, tiling_fractal(u, 0.53f, (int)fmaxf(roundf(field->meters / 0.06f), 8.0f), 3, 0.5f,
+				settings->seed + 207u))
+				* smooth_step(-0.1f, 0.5f, tiling_fractal(u, v, (int)fmaxf(roundf(field->meters / 1.0f), 2.0f), 2, 0.5f, settings->seed + 209u));
+			// Chisel marks: bands across, each a gentle ramp down to a small
+			// step, their bounds wandering, their spacing uneven
+			float band_v = v * (float)band_count + 0.6f * tiling_fractal(u, v, (int)fmaxf(roundf(field->meters / 0.5f), 2.0f), 2, 0.5f,
+				settings->seed + 211u) + 0.35f * tiling_fractal(0.29f, v, band_count, 2, 0.5f, settings->seed + 213u);
+			float within = band_v - floorf(band_v);
+			float band_strength = smooth_step(-0.2f, 0.4f, tiling_fractal(u, v, (int)fmaxf(roundf(field->meters / 0.6f), 2.0f), 2, 0.5f,
+				settings->seed + 215u));
+			float ramp = within * band_strength;
+			float step_line = (1.0f - smooth_step(0.0f, 0.06f, within)) * band_strength;
+			// Gas bubbles: a few small round pits
+			cells_t bubble = tiling_cells(u, v, bubble_cells, 0.9f, settings->seed + 217u);
+			float is_bubble = hash_unit(bubble.cell_x, bubble.cell_y, settings->seed + 219u) < 0.05f ? 1.0f : 0.0f;
+			float bubble_size = 0.18f + 0.18f * hash_unit(bubble.cell_x, bubble.cell_y, settings->seed + 221u);
+			float pit = is_bubble * (1.0f - smooth_step(bubble_size * 0.7f, bubble_size, bubble.nearest));
+			// Olivine specks: tiny, green
+			cells_t speck = tiling_cells(u, v, speck_cells, 0.9f, settings->seed + 223u);
+			float is_speck = hash_unit(speck.cell_x, speck.cell_y, settings->seed + 225u) < 0.025f ? 1.0f : 0.0f;
+			float olivine = is_speck * (1.0f - smooth_step(0.2f, 0.32f, speck.nearest));
+			// Short fine cracks, here and there
+			float warp_u = u + 0.25f / (float)crack_cells * tiling_fractal(u, v, crack_cells * 3, 3, 0.5f, settings->seed + 227u);
+			float warp_v = v + 0.25f / (float)crack_cells * tiling_fractal(u, v, crack_cells * 3, 3, 0.5f, settings->seed + 229u);
+			int cell_x;
+			int cell_y;
+			float edge = tiling_cell_edge(warp_u, warp_v, crack_cells, 0.9f, settings->seed + 231u, &cell_x, &cell_y)
+				* field->meters / (float)crack_cells;
+			float crack_mask = smooth_step(0.2f, 0.4f, tiling_fractal(u, v, crack_cells * 2, 3, 0.5f, settings->seed + 233u));
+			float crack_width = 0.0015f + 0.0025f * crack_mask;
+			float crack = (1.0f - smooth_step(crack_width * 0.4f, crack_width, edge)) * crack_mask;
+			// Its fine grain: rough at the millimeters
+			float grain = tiling_fractal(u, v, (int)fmaxf(roundf(field->meters / 0.006f), 16.0f), 3, 0.6f, settings->seed + 235u);
+			float rough = tiling_fractal(u, v, (int)fmaxf(roundf(field->meters / 0.04f), 8.0f), 4, 0.6f, settings->seed + 237u);
+
+			field->height[index] = broad * 0.02f + mottle * 0.004f + rough * 0.0015f + grain * 0.0004f - ramp * 0.003f
+				- pit * 0.003f - crack * 0.005f;
+			field->roughness[index] = clamp_unit(0.78f + 0.06f * grain + 0.06f * rough - 0.12f * runs + 0.05f * rust);
+			for (int k = 0; k < 3; k++)
+			{
+				// (rust browner, the runs darker, a step's line darker, the
+				// pits and cracks dark, olivine green)
+				float rust_tint = k == 0 ? 1.45f : (k == 1 ? 1.12f : 0.82f);
+				float olivine_tint = k == 1 ? 1.5f : (k == 0 ? 1.15f : 0.85f);
+				// (each band its own tone a little; a weathered skin, paler
+				// and browner, in patches)
+				float band_tone = 1.0f + 0.10f * (hash_unit((int)floorf(band_v), 7, settings->seed + 239u) - 0.5f) * band_strength;
+				float patina = smooth_step(-0.1f, 0.4f, tiling_fractal(u, v, (int)fmaxf(roundf(field->meters / 1.2f), 2.0f), 3, 0.55f,
+					settings->seed + 241u));
+				float patina_tint = k == 0 ? 1.45f : (k == 1 ? 1.38f : 1.25f);
+				float color = settings->color[k] * (1.0f + 0.25f * broad) * (1.0f + 0.14f * mottle) * (1.0f + 0.10f * grain) * band_tone;
+
+				color *= mix_float(1.0f, patina_tint, 0.6f * patina);
+				color *= mix_float(1.0f, rust_tint, 0.7f * rust);
+				color *= 1.0f - 0.25f * runs;
+				color *= 1.0f - 0.18f * step_line;
+				color *= 1.0f - 0.55f * pit;
+				color *= 1.0f - 0.5f * crack;
+				color *= mix_float(1.0f, olivine_tint * 1.4f, olivine);
+				field->color[index * 3 + k] = color;
+			}
+		}
+	}
+	shade_hollows(field, 3, 0.003f, 0.3f);
 	bake_light(field, settings->baked_light);
 	match_average(field, settings->color);
 	return true;
@@ -8550,7 +8650,7 @@ static void usage(void)
 {
 	fprintf(stderr, "potop_texture [--data DIR] [--size N] [--meters M] [--seed N] [--color R,G,B]\n"
 		"              [--grain MM] [--ripples M] [--ripple-height M] [--plates M] [--boards M] [--moss A] [--baked-light A] [--puddles A] [--splinters A] [--soot A] [--stones A] [--smear A] [--height]\n"
-		"              sand|clay|mud|grass|rock|canyon|granite|granite_face|stone|dirt|relief|wet_sand|wet_dirt|needles|leaves|trampled|petals|snow|drystone|coursed|weatherboard|timber|planks|old_timber|batten|smithy|terracotta|slate NAME\n");
+		"              sand|clay|mud|grass|rock|canyon|granite|granite_face|basalt_face|stone|dirt|relief|wet_sand|wet_dirt|needles|leaves|trampled|petals|snow|drystone|coursed|weatherboard|timber|planks|old_timber|batten|smithy|terracotta|slate NAME\n");
 }
 
 int main(int argument_count, char **arguments)
@@ -8651,6 +8751,7 @@ int main(int argument_count, char **arguments)
 			{ "granite", 4.0f, { 0.52f, 0.50f, 0.47f } },
 			{ "stone", 4.0f, { 0.42f, 0.44f, 0.46f } },
 			{ "granite_face", 8.0f, { 0.48f, 0.48f, 0.47f } },
+			{ "basalt_face", 4.0f, { 0.22f, 0.21f, 0.21f } },
 			{ "relief", 96.0f, { 0.5f, 0.5f, 0.5f } },
 			{ "mud", 3.0f, { 0.50f, 0.41f, 0.31f } },
 			{ "grass", 2.0f, { 0.30f, 0.42f, 0.16f } },
@@ -8711,7 +8812,7 @@ int main(int argument_count, char **arguments)
 		}
 		if (!known)
 		{
-			fprintf(stderr, "potop_texture: no kind '%s' (sand, clay, red_earth, mud, grass, rock, canyon, granite, granite_face, stone, dirt, relief, wet_sand, wet_dirt, needles, leaves, trampled, petals, snow, drystone, coursed, weatherboard, timber, planks, old_timber, batten, smithy, terracotta, slate, bark_cypress, bark_pine, bark_thuja, bark_dead, bark_oak, bark_chestnut, bark_linden, bark_poplar, bark_hornbeam, bark_birch, bark_maple, bark_shrub, bark_date_palm, bark_beech, deadwood, rotten_wood, cactus_ribbed, cactus_pad)\n", kind);
+			fprintf(stderr, "potop_texture: no kind '%s' (sand, clay, red_earth, mud, grass, rock, canyon, granite, granite_face, basalt_face, stone, dirt, relief, wet_sand, wet_dirt, needles, leaves, trampled, petals, snow, drystone, coursed, weatherboard, timber, planks, old_timber, batten, smithy, terracotta, slate, bark_cypress, bark_pine, bark_thuja, bark_dead, bark_oak, bark_chestnut, bark_linden, bark_poplar, bark_hornbeam, bark_birch, bark_maple, bark_shrub, bark_date_palm, bark_beech, deadwood, rotten_wood, cactus_ribbed, cactus_pad)\n", kind);
 			return 1;
 		}
 	}
@@ -8786,6 +8887,10 @@ int main(int argument_count, char **arguments)
 	else if (strcmp(kind, "granite_face") == 0)
 	{
 		ok = make_granite_face(&settings, &field);
+	}
+	else if (strcmp(kind, "basalt_face") == 0)
+	{
+		ok = make_basalt_face(&settings, &field);
 	}
 	else if (strcmp(kind, "needles") == 0)
 	{
@@ -8934,7 +9039,8 @@ int main(int argument_count, char **arguments)
 			|| strcmp(kind, "timber") == 0 || strcmp(kind, "planks") == 0
 			|| strcmp(kind, "old_timber") == 0 || strcmp(kind, "batten") == 0
 			|| strcmp(kind, "smithy") == 0 || strcmp(kind, "terracotta") == 0 || strcmp(kind, "slate") == 0 || strncmp(kind, "bark_", 5) == 0
-			|| strcmp(kind, "rotten_wood") == 0 || strncmp(kind, "cactus_", 7) == 0 || strcmp(kind, "granite_face") == 0;
+			|| strcmp(kind, "rotten_wood") == 0 || strncmp(kind, "cactus_", 7) == 0 || strcmp(kind, "granite_face") == 0
+			|| strcmp(kind, "basalt_face") == 0;
 
 		ok = ok && write_field(&field, data_directory, name, settings.write_height || drystone || strcmp(kind, "relief") == 0,
 			strcmp(kind, "relief") != 0 && !drystone, drystone);
