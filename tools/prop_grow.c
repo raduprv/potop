@@ -3486,19 +3486,41 @@ static float hoodoo_distance(const tor_t *tor, vec_t p)
 static float arch_mass(const tor_t *tor, vec_t p, int which)
 {
 	const float *mass = &tor->form[1 + which * 4];
+	uint32_t seed = tor->seed + 101u + (uint32_t)which * 17u;
 	float up = p.y - tor->form[0];
-	float half_width = mass[3] * (1.0f + 0.15f * fractal3(vec(p.x / 3.0f, p.y / 2.5f, (float)which * 7.0f), 2, tor->seed + 101u + (uint32_t)which));
-	// (its top: domed, its sides rounded down into it)
-	float top = tor->form[0] + mass[2] * (1.0f - 0.35f * powf(clamp_float(fabsf(p.x - mass[0]) / mass[1], 0.0f, 1.0f), 2.0f))
-		+ mass[2] * 0.06f * fractal3(vec(p.x / 2.0f, 0.0f, p.z / 2.0f), 2, tor->seed + 103u + (uint32_t)which);
-	float round = tor->form[9] * minimum_of(mass[1], minimum_of(mass[2], half_width));
-	float across = fabsf(p.z) - half_width * lerp(1.15f, 0.85f, clamp_float(up / mass[2], 0.0f, 1.0f)) + round;
-	float along = fabsf(p.x - mass[0]) - mass[1] * (1.0f + 0.12f * fractal3(vec(0.0f, p.y / 2.0f, p.z / 2.0f), 2, tor->seed + 105u + (uint32_t)which)) + round;
-	float vertical = p.y - top + round;
+	float half_width = mass[3] * (1.0f + 0.15f * fractal3(vec(p.x / 3.0f, p.y / 2.5f, (float)which * 7.0f), 2, seed));
+	float half_length = mass[1];
+	float top;
+	float round;
+	float across;
+	float along;
+	float vertical;
+	float body;
 
-	return minimum_of(maximum_of(across, maximum_of(along, vertical)), 0.0f)
+	// Its top: a plateau, a little tilted, broken in steps (a block fallen
+	// off its edge here and there), its edge only a little rounded
+	{
+		float tilt = 0.12f * fractal3(vec((float)which * 3.1f, 0.5f, 0.7f), 1, seed + 1u);
+		float level = noise3(vec(p.x / 2.2f, 0.3f, p.z / 2.2f), seed + 2u);
+		// (each step a soft one: a hard one combed the mesh along it)
+		float steps = smooth_step(-0.25f, -0.05f, level) + smooth_step(0.15f, 0.35f, level);
+
+		top = tor->form[0] + mass[2] * (1.0f + tilt * (p.x - mass[0]) / half_length) - (2.0f - steps) * mass[2] * 0.06f;
+		top += mass[2] * 0.03f * fractal3(vec(p.x / 1.0f, 0.0f, p.z / 1.0f), 2, seed + 3u);
+	}
+	// Its sides: steep, a little battered, ribbed up and down (buttresses
+	// and chutes, as the water ran down it), its outline in plan wandering
+	half_width *= lerp(1.15f, 0.9f, clamp_float(up / mass[2], 0.0f, 1.0f));
+	half_width *= 1.0f + 0.15f * noise3(vec(p.x / 0.9f, p.y / 4.0f, 0.4f), seed + 4u) + 0.2f * noise3(vec(p.x / 2.5f, p.y / 6.0f, 1.9f), seed + 7u);
+	half_length *= 1.0f + 0.12f * noise3(vec(0.6f, p.y / 4.0f, p.z / 0.9f), seed + 5u) + 0.2f * noise3(vec(0.2f, p.y / 5.0f, p.z / 2.0f), seed + 6u);
+	round = tor->form[9] * minimum_of(half_length, minimum_of(mass[2], half_width));
+	across = fabsf(p.z) - half_width + round;
+	along = fabsf(p.x - mass[0]) - half_length + round;
+	vertical = p.y - top + round;
+	body = minimum_of(maximum_of(across, maximum_of(along, vertical)), 0.0f)
 		+ sqrtf(maximum_of(across, 0.0f) * maximum_of(across, 0.0f) + maximum_of(along, 0.0f) * maximum_of(along, 0.0f)
 		+ maximum_of(vertical, 0.0f) * maximum_of(vertical, 0.0f)) - round;
+	return body;
 }
 
 // The span: the nearest of its stretches (in the plane of its curve, x y),
@@ -6356,7 +6378,7 @@ static bool grow_arch(const prop_recipe_t *recipe, tor_t *tor, prop_mesh_t *mesh
 		mass[3] = half_width * random_between(&random, 0.8f, 1.2f);
 		inner[m] = mass[0] - (m == 0 ? -1.0f : 1.0f) * lengths[m] * 0.4f;
 	}
-	tor->form[9] = 0.5f;
+	tor->form[9] = 0.32f;
 	tor->form[10] = half_width * 0.8f;
 	// Its span: a cubic curve from inside the one mass, up over its apex
 	// (off its middle), down into the other; each end in at its own
