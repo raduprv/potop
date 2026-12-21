@@ -187,7 +187,7 @@ typedef struct
 	int shape_only;                        // 1: only its shape, a lump, no joints (cracks over 0: one crack right across it);
 	                                       // 2: weathered on voxels; 3: the same with no cracks; 4: a pile of blocks;
 	                                       // 5: a boulder split along joints (a slab lying, a pillar standing; the slab_ keys);
-	                                       // 6: columns of basalt; 7: a hoodoo (both on trial, their numbers in the code)
+	                                       // 6: columns of basalt; 7: a hoodoo; 8: a natural arch (on trial, their numbers in the code)
 	// A boulder split along joints (shape_only 5); shares are of its least side
 	int slab_sides;                        // its sides round it, about (2 either way)
 	float slab_inset;                      // each side drawn in from its outline by up to this share (0..0.5)

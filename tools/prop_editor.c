@@ -773,7 +773,7 @@ static void panel(editor_t *editor)
 			{
 				whole(context, "Stacks", &recipe->stacks, 1, 4);
 			}
-			whole(context, "Only its shape (5 split boulder, 6 basalt, 7 hoodoo)", &recipe->shape_only, 0, 7);
+			whole(context, "Only its shape (5 split boulder, 6 basalt, 7 hoodoo, 8 arch)", &recipe->shape_only, 0, 8);
 			// (a boulder split along joints: its own settings only, the tor's
 			// joints, sheets and cracks not used by it)
 			// (6, 7: formations on trial, their numbers in the code for now)

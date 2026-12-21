@@ -3557,8 +3557,77 @@ static float hoodoo_distance(const tor_t *tor, vec_t p)
 	}
 }
 
+// A natural arch: a fin of sandstone (its length along x, its width
+// across z), its top crowned, its feet flared; an opening worn through it,
+// an arch of a half ellipse from the ground. Its numbers (form): 0 its
+// foot, 1 2 3 its half length, height, half width, 4 the opening's middle
+// (x), 5 6 its half span and its height, 7 its crown's fall at the ends
+// (share of its height), 8 its edges' rounding
+static float arch_distance(const tor_t *tor, vec_t p)
+{
+	const float *form = tor->form;
+	float up = p.y - form[0];
+	float half_length = form[1];
+	float half_width = form[3];
+	float top;
+	float body;
+	float opening;
+
+	// (its width: flared at its feet, uneven along it, its soft beds in)
+	half_width *= 1.0f + 0.5f * expf(-maximum_of(up, 0.0f) / (0.15f * form[2]));
+	// (narrowing up it: its legs stout, its bridge thin)
+	half_width *= lerp(1.15f, 0.55f, clamp_float(up / form[2], 0.0f, 1.0f));
+	half_width *= 1.0f + 0.07f * fractal3(vec(p.x / 2.5f, p.y / 1.2f, 0.0f), 2, tor->seed + 91u);
+	// (its beds: a few, soft ones in, their bounds wandering a little)
+	{
+		float bed = (p.y - form[0]) / form[9] + 0.6f * fractal3(vec(p.x / 4.0f, 0.0f, p.z / 4.0f), 1, tor->seed + 92u);
+		float within = bed - floorf(bed);
+		float soft = (float)(hash_cell((int)floorf(bed), 5, 7, tor->seed + 97u) >> 8) / 16777216.0f < 0.4f ? 1.0f : 0.0f;
+		float eased = 1.0f - 4.0f * (within - 0.5f) * (within - 0.5f);
+
+		half_width *= 1.0f - 0.1f * soft * eased;
+	}
+	// (its top: crowned, falling to its ends, uneven)
+	top = form[0] + form[2] * (1.0f - form[7] * (p.x * p.x) / (half_length * half_length));
+	top += form[2] * 0.06f * fractal3(vec(p.x / 1.2f, 0.0f, p.z / 1.2f), 2, tor->seed + 93u);
+	{
+		// (a rounded box: across, along, up)
+		float round = form[8];
+		float across = fabsf(p.z) - half_width + round;
+		float along = fabsf(p.x) - half_length * (1.0f + 0.1f * fractal3(vec(0.0f, p.y / 1.5f, p.z / 1.5f), 2, tor->seed + 94u)) + round;
+		float vertical = p.y - top + round;
+
+		body = minimum_of(maximum_of(across, maximum_of(along, vertical)), 0.0f)
+			+ sqrtf(maximum_of(across, 0.0f) * maximum_of(across, 0.0f) + maximum_of(along, 0.0f) * maximum_of(along, 0.0f)
+			+ maximum_of(vertical, 0.0f) * maximum_of(vertical, 0.0f)) - round;
+	}
+	// (its opening: a half ellipse up from the ground, its rim uneven)
+	{
+		// (lopsided: one side steeper; squarer than an ellipse)
+		float ox = (p.x - form[4]) / (form[5] * (p.x > form[4] ? form[10] : 1.0f));
+		float oy = (p.y - form[0] + 0.2f) / form[6];
+		float rim = 1.0f + 0.06f * fractal3(vec(p.x / 1.2f, p.y / 1.2f, p.z / 1.2f), 2, tor->seed + 95u);
+		float squarer = powf(powf(fabsf(ox), 2.6f) + powf(fabsf(oy), 2.6f), 1.0f / 2.6f);
+
+		opening = (squarer - rim) * minimum_of(form[5], form[6]) * 0.6f;
+	}
+	// (the opening's rim worn round: a smooth max)
+	{
+		float k = 0.35f * form[3];
+		float h = clamp_float(0.5f + 0.5f * (-opening - body) / k, 0.0f, 1.0f);
+
+		body = lerp(body, -opening, h) + k * h * (1.0f - h);
+	}
+	body += 0.015f * form[3] * fractal3(scale(p, 1.0f / 0.4f), 2, tor->seed + 96u);
+	return body;
+}
+
 static float tor_mass_distance(const tor_t *tor, vec_t p)
 {
+	if (tor->formation == 8)
+	{
+		return maximum_of(arch_distance(tor, p), tor->floor - p.y);
+	}
 	if (tor->formation == 6)
 	{
 		return maximum_of(columns_distance(tor, p), tor->floor - p.y);
@@ -5415,8 +5484,62 @@ static bool grow_hoodoo(const prop_recipe_t *recipe, tor_t *tor, prop_mesh_t *me
 	return ok;
 }
 
+// A natural arch (shape_only 8): its length, height and width
+static bool grow_arch(const prop_recipe_t *recipe, tor_t *tor, prop_mesh_t *mesh)
+{
+	random_t random;
+	scene_t scene = { NULL, 0, NULL, NULL };
+	float half_length = maximum_of(recipe->length, 2.0f) * 0.5f;
+	float tall = maximum_of(recipe->height, 1.0f);
+	float half_width = maximum_of(recipe->width, 0.4f) * 0.5f;
+	float foot = -0.3f - maximum_of(recipe->sink, 0.0f);
+	float reach;
+	bool ok;
+	double since;
+
+	random_seed(&random, recipe->seed * 4211u + 47u);
+	tor->shape_only = true;
+	tor->formation = 8;
+	tor->form[0] = foot;
+	tor->form[1] = half_length;
+	tor->form[2] = tall + 0.3f;
+	tor->form[3] = half_width;
+	tor->form[5] = half_length * random_between(&random, 0.45f, 0.65f);
+	tor->form[4] = random_between(&random, -1.0f, 1.0f) * (half_length * 0.75f - tor->form[5]) * 0.5f;
+	tor->form[6] = (tall + 0.3f) * random_between(&random, 0.62f, 0.8f);
+	tor->form[9] = random_between(&random, 0.6f, 1.2f);
+	tor->form[10] = random_between(&random, 0.7f, 1.3f);
+	tor->form[7] = random_between(&random, 0.15f, 0.4f);
+	tor->form[8] = half_width * 0.35f;
+	reach = half_length * 1.25f + 0.3f;
+	tor->low[0] = -reach;
+	tor->high[0] = reach;
+	tor->low[2] = -half_width * 2.0f - 0.3f;
+	tor->high[2] = half_width * 2.0f + 0.3f;
+	tor->floor = foot;
+	tor->low[1] = foot - 0.08f;
+	tor->high[1] = foot + tall + 0.3f + 0.3f * tall + 0.3f;
+	since = seconds_now();
+	if (!tor_weather(tor, recipe->resolution < 40 ? 40 : (recipe->resolution > 400 ? 400 : recipe->resolution), false, true, 0))
+	{
+		free(tor);
+		prop_error("No memory");
+		return false;
+	}
+	step_time("weathering on voxels", &since);
+	scene.tor = tor;
+	ok = carve(&scene, recipe, 0.0f, mesh);
+	free(tor->field.values);
+	free(tor);
+	return ok;
+}
+
 static bool grow_tor_mass(const prop_recipe_t *recipe, tor_t *tor, prop_mesh_t *mesh)
 {
+	if (recipe->shape_only == 8)
+	{
+		return grow_arch(recipe, tor, mesh);
+	}
 	if (recipe->shape_only == 7)
 	{
 		return grow_hoodoo(recipe, tor, mesh);
