@@ -5524,7 +5524,7 @@ typedef struct
 	float bulges[COLUMN_MAX_SIDES];      // each side's middle out (in, below 0)
 } basalt_column_t;
 
-#define COLUMN_MAX_SAMPLES (COLUMN_MAX_SIDES * 4)
+#define COLUMN_MAX_SAMPLES (COLUMN_MAX_SIDES * 6)
 #define COLUMN_MAX_RINGS 256
 
 // Its rings, bottom to top, each round all its samples (its corners, and
@@ -5680,12 +5680,13 @@ static bool column_fill_between(column_rings_t *rings, float most)
 	return true;
 }
 
-// One column into the mesh: at a level of detail (0 all of it, uneven: its
-// sides a little in and out, its corners worn, its joints wandering round
-// it, their lips broken off here and there; 1 straight, its cross joints
-// level all round; 2 without its cross joints; 3 nor its chamfer, its top
-// flat, its foot open under the ground). Welded, its normals split at its
-// edges
+// One column into the mesh: at a level of detail (0 all of it: a sample
+// every 4 cm round it, a ring every 5 cm up it, its faces' cooling bands,
+// flakes off them, its corners chipped along, its joints wandering round
+// it, their lips broken off here and there; 1 the same shape coarser,
+// without its faces' marks; 2 straight, its cross joints level all round;
+// 3 without its cross joints nor its chamfer, its top flat, its foot open
+// under the ground). Welded, its normals split at its edges
 static bool column_mesh(prop_mesh_t *mesh, const basalt_column_t *column, float bottom, int level)
 {
 	column_rings_t *rings = calloc(1, sizeof(column_rings_t));
@@ -5695,9 +5696,12 @@ static bool column_mesh(prop_mesh_t *mesh, const basalt_column_t *column, float 
 	float chamfer = level >= 3 ? 0.0f : column->chamfer;
 	float rise[COLUMN_MAX_SAMPLES];
 	float extra[COLUMN_MAX_SAMPLES];
-	float fill = level == 0 ? 0.3f : 0.0f;
-	int last = level <= 1 ? column->joint_count : 0;  // its top piece
-	bool uneven = level == 0;
+	// (its own level fine: a sample every 4 cm round it, a ring every 5
+	// up it, its faces' marks; the next uneven, coarser, without them)
+	bool fine = level == 0;
+	bool uneven = level <= 1;
+	float fill = fine ? 0.05f : (uneven ? 0.3f : 0.0f);
+	int last = level <= 2 ? column->joint_count : 0;  // its top piece
 	bool ok = rings != NULL;
 	uint32_t first;
 
@@ -5706,7 +5710,7 @@ static bool column_mesh(prop_mesh_t *mesh, const basalt_column_t *column, float 
 	{
 		return false;
 	}
-	column_samples(column, rings, uneven ? 4 : 1);
+	column_samples(column, rings, fine ? 6 : (uneven ? 2 : 1));
 	// (its sides' middles out or in; its corners worn back, more here
 	// than there up its height)
 	for (int k = 0; k < rings->samples; k++)
@@ -5718,7 +5722,7 @@ static bool column_mesh(prop_mesh_t *mesh, const basalt_column_t *column, float 
 		}
 	}
 	ok = column_add_ring(column, rings, uneven ? column->shrinks[0] : 0.0f, extra, uneven ? column->shifts[0] : no_shift, bottom, flat, NULL, 0.0f, 0.0f, 0.4f);
-	for (int j = 0; j < column->joint_count && level <= 1 && ok; j++)
+	for (int j = 0; j < column->joint_count && level <= 2 && ok; j++)
 	{
 		float groove = column->grooves[j];
 		float lip_extra[2][COLUMN_MAX_SAMPLES];
@@ -5755,7 +5759,8 @@ static bool column_mesh(prop_mesh_t *mesh, const basalt_column_t *column, float 
 				int side = column->spall_above[j];
 
 				apart = apart < rings->samples - apart ? apart : rings->samples - apart;
-				spall = apart == 0 ? 1.0f : (apart == 1 ? 0.7f : (apart == 2 ? 0.3f : 0.0f));
+				// (about 15 cm either way of its corner, less and less)
+				spall = maximum_of(1.0f - (float)apart * 4.0f / (float)rings->per_side / 3.0f, 0.0f);
 				spall *= column->spall_depths[j];
 				lip_extra[side][k] += spall;
 				near_extra[side][k] += spall * 0.35f;
@@ -5815,8 +5820,12 @@ static bool column_mesh(prop_mesh_t *mesh, const basalt_column_t *column, float 
 
 		for (int k = 0; k < rings->samples; k++)
 		{
-			bool corner = k % rings->per_side == 0;
-			float chip = level <= 2 && corner ? column->chips[k / rings->per_side] : 0.0f;
+			// (a broken corner: its corner most, a few centimeters either way some)
+			int along = k % rings->per_side;
+			int from_corner = along < rings->per_side - along ? along : rings->per_side - along;
+			int corner = (k / rings->per_side + (along * 2 > rings->per_side ? 1 : 0)) % column->count;
+			float share = from_corner == 0 ? 1.0f : (fine && from_corner == 1 ? 0.4f : (fine && from_corner == 2 ? 0.1f : 0.0f));
+			float chip = level <= 2 ? column->chips[corner] * share : 0.0f;
 
 			down[k] = -chip;
 			in[k] = extra[k] + chip;
@@ -5828,26 +5837,41 @@ static bool column_mesh(prop_mesh_t *mesh, const basalt_column_t *column, float 
 			ok = column_add_ring(column, rings, shrink + chamfer, in, shift, column->top, column->tilt, NULL, 0.0f, 0.6f, 0.9f);
 		}
 	}
-	// Its corners worn, its faces' little waves: out and in along the way
-	// in, by a noise over it
+	// Its faces' marks, its corners worn: out and in along the way in.
+	// A broad wave over it; its own level besides: the bands of its
+	// cooling across it (chisel marks: each a few centimeters high, a
+	// shallow scoop, a little ridge between), a few shallow hollows where
+	// a flake came off, its corners chipped along (the corner most, a
+	// few centimeters either way some)
 	if (ok && uneven)
 	{
+		float band = 0.08f + 0.12f * (float)(hash_cell(1, 2, 3, column->seed) >> 8) / 16777216.0f;
+		float scoop = 0.004f + 0.005f * (float)(hash_cell(4, 5, 6, column->seed) >> 8) / 16777216.0f;
+
 		for (int r = 0; r < rings->ring_count; r++)
 		{
 			for (int k = 0; k < rings->samples; k++)
 			{
 				vec_t p = rings->rings[r][k];
 				int along = k % rings->per_side;
+				int from_corner = along < rings->per_side - along ? along : rings->per_side - along;
 				float in = 0.003f * noise3(scale(p, 1.5f), column->seed + 13u);
+				float wear = 0.001f + 0.006f * maximum_of(noise3(vec(p.x * 3.0f, p.y * 3.0f, p.z * 3.0f), column->seed + 17u), 0.0f);
 
-				// (its corners worn round: the corner most, its neighbors
-				// some; more here than there up it)
-				if (along == 0 || along == 1 || along == rings->per_side - 1)
+				if (fine)
 				{
-					float wear = 0.001f + 0.006f * maximum_of(noise3(vec(p.x * 3.0f, p.y * 3.0f, p.z * 3.0f), column->seed + 17u), 0.0f)
-						+ 0.0015f * noise3(scale(p, 14.0f), column->seed + 19u);
+					float across = (p.y + 0.03f * noise3(scale(p, 2.0f), column->seed + 43u)) / band;
+					float within = across - floorf(across);
+					float flake = maximum_of(noise3(scale(p, 2.5f), column->seed + 47u) - 0.35f, 0.0f) / 0.65f;
 
-					in += along == 0 ? wear : 0.15f * wear;
+					in += scoop * sinf(PROP_PI * within);
+					in += 0.025f * flake * flake;
+					wear += 0.018f * smooth_step(0.15f, 0.6f, noise3(vec(p.x * 5.0f, p.y * 5.0f, p.z * 5.0f), column->seed + 19u));
+					in += wear * (from_corner == 0 ? 1.0f : (from_corner == 1 ? 0.5f : (from_corner == 2 ? 0.15f : 0.0f)));
+				}
+				else
+				{
+					in += from_corner == 0 ? wear : (from_corner == 1 ? 0.15f * wear : 0.0f);
 				}
 				rings->rings[r][k] = add(p, scale(rings->inward[k], in * rings->in_scale[k]));
 			}
@@ -5886,15 +5910,19 @@ static bool column_mesh(prop_mesh_t *mesh, const basalt_column_t *column, float 
 		vec_t middle = vec(column->centre[0], column->top + dome, column->centre[1]);
 		float tangent[4];
 
-		if (uneven)
+		// (rings in toward its middle, the socket's round: one at the
+		// coarser level, four at its own)
+		for (int c = 1; uneven && c <= (fine ? 4 : 1) && ok; c++)
 		{
-			uint32_t half_first = (uint32_t)piece.vertex_count;
+			float toward = (float)c / (float)((fine ? 4 : 1) + 1);
+			float radius = 1.0f - toward;
+			uint32_t ring_first = (uint32_t)piece.vertex_count;
 
 			for (int k = 0; k < rings->samples && ok; k++)
 			{
-				vec_t p = add(rings->rings[rim][k], scale(sub(middle, rings->rings[rim][k]), 0.5f));
+				vec_t p = add(rings->rings[rim][k], scale(sub(middle, rings->rings[rim][k]), toward));
 
-				p.y += 0.25f * dome + 0.002f * noise3(scale(p, 3.0f), column->seed + 23u);
+				p.y = lerp(rings->rings[rim][k].y, column->top, toward) + dome * (1.0f - radius * radius) + 0.002f * noise3(scale(p, 3.0f), column->seed + 23u);
 				column_weathering(tangent, 0.0f, 0.0f, 1.0f, p.y);
 				ok = mesh_vertex(&piece, p, vec(0.0f, 1.0f, 0.0f), 0.0f, 0.0f, tangent);
 			}
@@ -5902,12 +5930,12 @@ static bool column_mesh(prop_mesh_t *mesh, const basalt_column_t *column, float 
 			{
 				uint32_t a = rim_first + (uint32_t)k;
 				uint32_t a_next = rim_first + (uint32_t)((k + 1) % rings->samples);
-				uint32_t b = half_first + (uint32_t)k;
-				uint32_t b_next = half_first + (uint32_t)((k + 1) % rings->samples);
+				uint32_t b = ring_first + (uint32_t)k;
+				uint32_t b_next = ring_first + (uint32_t)((k + 1) % rings->samples);
 
 				ok = mesh_triangle(&piece, a, b_next, a_next) && mesh_triangle(&piece, a, b, b_next);
 			}
-			rim_first = half_first;
+			rim_first = ring_first;
 		}
 		column_weathering(tangent, 0.0f, 0.0f, 1.0f, middle.y);
 		first = (uint32_t)piece.vertex_count;
@@ -6136,7 +6164,7 @@ static bool grow_basalt_columns(const prop_recipe_t *recipe, prop_mesh_t *mesh)
 		column->seed = random_next(&random);
 		for (int i = 0; i < column->count; i++)
 		{
-			column->chips[i] = random_unit(&random) < 0.3f ? random_between(&random, 0.02f, 0.06f) : 0.0f;
+			column->chips[i] = random_unit(&random) < 0.2f ? random_between(&random, 0.02f, 0.06f) : 0.0f;
 			column->bulges[i] = random_between(&random, -0.004f, 0.001f);
 		}
 		for (int k = 0; k <= COLUMN_MAX_JOINTS; k++)
@@ -6169,8 +6197,8 @@ static bool grow_basalt_columns(const prop_recipe_t *recipe, prop_mesh_t *mesh)
 		}
 		column_count++;
 	}
-	// Its levels: its own; straight; without the cross joints; nor the
-	// chamfers (each the worst it moves off)
+	// Its levels: its own; coarser, its faces plain; straight; without
+	// the cross joints nor the chamfers (each the worst it moves off)
 	for (int level = 0; level < 4 && ok; level++)
 	{
 		for (int c = 0; c < column_count && ok; c++)
@@ -6180,7 +6208,7 @@ static bool grow_basalt_columns(const prop_recipe_t *recipe, prop_mesh_t *mesh)
 		material_level_done(mesh, material, level);
 		if (level > 0)
 		{
-			mesh->lod_errors[level - 1] = level == 1 ? 0.03f : (level == 2 ? 0.04f : 0.06f);
+			mesh->lod_errors[level - 1] = level == 1 ? 0.015f : (level == 2 ? 0.04f : 0.07f);
 		}
 	}
 	free(seeds);
