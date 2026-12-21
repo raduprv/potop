@@ -184,7 +184,20 @@ typedef struct
 	float overburden;                      // by geology: how much rock was once over its top (meters)
 	float dome;                            // by geology: the hill domed over it (0: flat .. 1)
 	float face_lumps;                      // the blocks' faces in the open lumpy (0: flat .. 1: by 15 cm)
-	int shape_only;                        // 1: only its shape, a lump, no joints (cracks over 0: one crack right across it)
+	int shape_only;                        // 1: only its shape, a lump, no joints (cracks over 0: one crack right across it);
+	                                       // 2: weathered on voxels; 3: the same with no cracks; 4: a pile of blocks;
+	                                       // 5: a boulder split along joints (a slab lying, a pillar standing; the slab_ keys)
+	// A boulder split along joints (shape_only 5); shares are of its least side
+	int slab_sides;                        // its sides round it, about (2 either way)
+	float slab_inset;                      // each side drawn in from its outline by up to this share (0..0.5)
+	float slab_round;                      // its edges round by about this share (standing ones: 0.6 of it)
+	float slab_wedge;                      // its top off parallel to its bottom by up to this (degrees)
+	float slab_bulge;                      // its faces bulged out by up to this share (8 cm at most)
+	float slab_knobs;                      // knobs on its faces, out only, up to this share (3 cm at most)
+	int slab_chips;                        // chips off its edges and corners, at most (half of it at least)
+	float slab_chip_depth;                 // each chip in by about this share (15 cm at most)
+	float slab_head_slant;                 // standing: its head split off by a joint this steep, about (degrees off flat)
+	float slab_head_points;                // standing: the share with two such joints, a blunt point
 	float crack_tilt;                      // that crack: tilted from flat by this (degrees; 90: upright)
 	float crack_width_least;               // its width where narrowest (meters; crack_width: where widest), changing slowly along it
 

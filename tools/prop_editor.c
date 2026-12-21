@@ -769,37 +769,58 @@ static void panel(editor_t *editor)
 			slider(context, "Length (m)", &recipe->length, 0.5f, 40.0f, 0.05f);
 			slider(context, "Height (m)", &recipe->height, 0.3f, 20.0f, 0.05f);
 			slider(context, "Width (m)", &recipe->width, 0.5f, 20.0f, 0.05f);
-			whole(context, "Stacks", &recipe->stacks, 1, 4);
-			whole(context, "Only its shape, no joints", &recipe->shape_only, 0, 1);
-			if (recipe->shape_only != 0)
+			if (recipe->shape_only != 5)
 			{
-				slider(context, "Its crack tilted (degrees)", &recipe->crack_tilt, 0.0f, 90.0f, 0.5f);
-				slider(context, "Its crack at its narrowest (m)", &recipe->crack_width_least, 0.0f, 0.5f, 0.001f);
+				whole(context, "Stacks", &recipe->stacks, 1, 4);
 			}
-			whole(context, "Grown by geology (0: by shape)", &recipe->geology, 0, 1);
-			if (recipe->geology != 0)
+			whole(context, "Only its shape, no joints (5: a split boulder)", &recipe->shape_only, 0, 5);
+			// (a boulder split along joints: its own settings only, the tor's
+			// joints, sheets and cracks not used by it)
+			if (recipe->shape_only == 5)
 			{
-				slider(context, "Rock once over it (m)", &recipe->overburden, 0.0f, 20.0f, 0.1f);
-				slider(context, "Old hill domed", &recipe->dome, 0.0f, 1.0f, 0.01f);
+				whole(context, "Sides round it, about", &recipe->slab_sides, 5, 12);
+				slider(context, "Sides drawn in, up to (share)", &recipe->slab_inset, 0.0f, 0.5f, 0.01f);
+				slider(context, "Edges round (share of least side)", &recipe->slab_round, 0.005f, 0.4f, 0.005f);
+				slider(context, "Top off parallel, up to (degrees)", &recipe->slab_wedge, 0.0f, 45.0f, 0.5f);
+				slider(context, "Faces bulged out (share)", &recipe->slab_bulge, 0.0f, 0.2f, 0.005f);
+				slider(context, "Knobs on its faces (share)", &recipe->slab_knobs, 0.0f, 0.1f, 0.002f);
+				whole(context, "Chips off edges, at most", &recipe->slab_chips, 0, 16);
+				slider(context, "Chips' depth (share)", &recipe->slab_chip_depth, 0.0f, 0.3f, 0.005f);
+				slider(context, "Standing: head's slant (degrees)", &recipe->slab_head_slant, 5.0f, 80.0f, 0.5f);
+				slider(context, "Standing: heads with a point (share)", &recipe->slab_head_points, 0.0f, 1.0f, 0.01f);
 			}
-			slider(context, "Sheets at its top (m)", &recipe->slab_thin, 0.1f, 3.0f, 0.01f);
-			slider(context, "Sheets at its foot (m)", &recipe->slab_thick, 0.1f, 4.0f, 0.01f);
-			slider(context, "Joints apart (m)", &recipe->joint_spacing, 0.3f, 8.0f, 0.05f);
-			slider(context, "Joints off square (degrees)", &recipe->joint_angle, 0.0f, 45.0f, 0.5f);
-			slider(context, "Joints wandering", &recipe->joint_wave, 0.0f, 1.0f, 0.01f);
-			slider(context, "Sheets wavy, stepped", &recipe->sheet_wave, 0.0f, 1.0f, 0.01f);
-			slider(context, "Joints through a sheet", &recipe->joint_continuity, 0.0f, 1.0f, 0.01f);
-			slider(context, "Joints open", &recipe->open_joints, 0.0f, 1.0f, 0.01f);
-			slider(context, "Worn back", &recipe->erosion, 0.0f, 1.0f, 0.01f);
-			slider(context, "Full height out to (share)", &recipe->shrink, 0.3f, 1.0f, 0.01f);
-			slider(context, "Shape irregular", &recipe->irregular, 0.0f, 1.0f, 0.01f);
-			slider(context, "Edges round (m)", &recipe->bevel, 0.0f, 0.5f, 0.005f);
-			slider(context, "Faces lumpy", &recipe->face_lumps, 0.0f, 1.0f, 0.01f);
-			slider(context, "Cracks (faces with one)", &recipe->cracks, 0.0f, 1.0f, 0.01f);
-			slider(context, "Cracks' mouths (m)", &recipe->crack_width, 0.01f, 0.5f, 0.005f);
-			slider(context, "Cracks' depth (m)", &recipe->crack_depth, 0.02f, 2.0f, 0.01f);
-			slider(context, "Edges' fine wandering", &recipe->grain, 0.0f, 1.0f, 0.02f);
-			whole(context, "Stones on top", &recipe->cap_stones, 0, 16);
+			else
+			{
+				if (recipe->shape_only != 0)
+				{
+					slider(context, "Its crack tilted (degrees)", &recipe->crack_tilt, 0.0f, 90.0f, 0.5f);
+					slider(context, "Its crack at its narrowest (m)", &recipe->crack_width_least, 0.0f, 0.5f, 0.001f);
+				}
+				whole(context, "Grown by geology (0: by shape)", &recipe->geology, 0, 1);
+				if (recipe->geology != 0)
+				{
+					slider(context, "Rock once over it (m)", &recipe->overburden, 0.0f, 20.0f, 0.1f);
+					slider(context, "Old hill domed", &recipe->dome, 0.0f, 1.0f, 0.01f);
+				}
+				slider(context, "Sheets at its top (m)", &recipe->slab_thin, 0.1f, 3.0f, 0.01f);
+				slider(context, "Sheets at its foot (m)", &recipe->slab_thick, 0.1f, 4.0f, 0.01f);
+				slider(context, "Joints apart (m)", &recipe->joint_spacing, 0.3f, 8.0f, 0.05f);
+				slider(context, "Joints off square (degrees)", &recipe->joint_angle, 0.0f, 45.0f, 0.5f);
+				slider(context, "Joints wandering", &recipe->joint_wave, 0.0f, 1.0f, 0.01f);
+				slider(context, "Sheets wavy, stepped", &recipe->sheet_wave, 0.0f, 1.0f, 0.01f);
+				slider(context, "Joints through a sheet", &recipe->joint_continuity, 0.0f, 1.0f, 0.01f);
+				slider(context, "Joints open", &recipe->open_joints, 0.0f, 1.0f, 0.01f);
+				slider(context, "Worn back", &recipe->erosion, 0.0f, 1.0f, 0.01f);
+				slider(context, "Full height out to (share)", &recipe->shrink, 0.3f, 1.0f, 0.01f);
+				slider(context, "Shape irregular", &recipe->irregular, 0.0f, 1.0f, 0.01f);
+				slider(context, "Edges round (m)", &recipe->bevel, 0.0f, 0.5f, 0.005f);
+				slider(context, "Faces lumpy", &recipe->face_lumps, 0.0f, 1.0f, 0.01f);
+				slider(context, "Cracks (faces with one)", &recipe->cracks, 0.0f, 1.0f, 0.01f);
+				slider(context, "Cracks' mouths (m)", &recipe->crack_width, 0.01f, 0.5f, 0.005f);
+				slider(context, "Cracks' depth (m)", &recipe->crack_depth, 0.02f, 2.0f, 0.01f);
+				slider(context, "Edges' fine wandering", &recipe->grain, 0.0f, 1.0f, 0.02f);
+				whole(context, "Stones on top", &recipe->cap_stones, 0, 16);
+			}
 		}
 		else if (recipe->kind == PROP_KIND_LEDGE)
 		{

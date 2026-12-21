@@ -4874,7 +4874,6 @@ static bool grow_slab_boulder(const prop_recipe_t *recipe, tor_t *tor, prop_mesh
 	int sides;
 	float start;
 	float lean;
-	int spall_count;
 	bool ok;
 	double since;
 
@@ -4886,7 +4885,8 @@ static bool grow_slab_boulder(const prop_recipe_t *recipe, tor_t *tor, prop_mesh
 		float tilt_x = random_between(&random, -0.12f, 0.12f);
 		float tilt_z = random_between(&random, -0.12f, 0.12f);
 		vec_t down = normalized(vec(tilt_x, -1.0f, tilt_z));
-		vec_t up = normalized(vec(tilt_x + random_between(&random, -0.25f, 0.25f), 1.0f, tilt_z + random_between(&random, -0.25f, 0.25f)));
+		float wedge = tanf(clamp_float(recipe->slab_wedge, 0.0f, 45.0f) * PROP_PI / 180.0f);
+		vec_t up = normalized(vec(tilt_x + random_between(&random, -wedge, wedge), 1.0f, tilt_z + random_between(&random, -wedge, wedge)));
 
 		tor->facets[0][0] = down.x;
 		tor->facets[0][1] = down.y;
@@ -4904,7 +4904,7 @@ static bool grow_slab_boulder(const prop_recipe_t *recipe, tor_t *tor, prop_mesh
 	// (how far its sides lean off upright: less the taller it is for its
 	// size, a pillar's sides near upright)
 	lean = 0.45f * minimum_of(1.0f, 2.0f * minimum_of(half_length, half_width) / thick);
-	sides = 6 + (int)(random_unit(&random) * 4.99f);
+	sides = (recipe->slab_sides < 5 ? 5 : (recipe->slab_sides > 12 ? 12 : recipe->slab_sides)) - 2 + (int)(random_unit(&random) * 4.99f);
 	start = random_between(&random, 0.0f, 2.0f * PROP_PI);
 	for (int k = 0; k < sides; k++)
 	{
@@ -4912,7 +4912,7 @@ static bool grow_slab_boulder(const prop_recipe_t *recipe, tor_t *tor, prop_mesh
 		// (standing: its sides narrowing up if anything, never down to its
 		// foot: it stood on a point)
 		vec_t normal = normalized(vec(cosf(angle), random_between(&random, thick > least * 1.2f ? -0.2f * lean : -lean, lean), sinf(angle)));
-		float reach = hypotf(half_length * cosf(angle), half_width * sinf(angle)) * random_between(&random, 0.78f, 1.0f);
+		float reach = hypotf(half_length * cosf(angle), half_width * sinf(angle)) * random_between(&random, 1.0f - clamp_float(recipe->slab_inset, 0.0f, 0.5f), 1.0f);
 		float *facet = tor->facets[tor->facet_count++];
 
 		facet[0] = normal.x;
@@ -4926,12 +4926,13 @@ static bool grow_slab_boulder(const prop_recipe_t *recipe, tor_t *tor, prop_mesh
 	// 30 to 55 degrees off flat, through its axis near its top)
 	if (thick > least * 1.2f)
 	{
-		int heads = random_unit(&random) < 0.65f ? 1 : 2;
+		int heads = random_unit(&random) < 1.0f - clamp_float(recipe->slab_head_points, 0.0f, 1.0f) ? 1 : 2;
+		float slant = clamp_float(recipe->slab_head_slant, 5.0f, 80.0f) * PROP_PI / 180.0f;
 		float angle = random_between(&random, 0.0f, 2.0f * PROP_PI);
 
 		for (int k = 0; k < heads; k++)
 		{
-			float slope = random_between(&random, 0.52f, 0.96f);
+			float slope = slant + random_between(&random, -0.22f, 0.22f);
 			float side = angle + (k == 0 ? 0.0f : PROP_PI + random_between(&random, -0.6f, 0.6f));
 			vec_t normal = vec(cosf(side) * sinf(slope), cosf(slope), sinf(side) * sinf(slope));
 			float through = foot + thick * (heads == 1 ? random_between(&random, 0.85f, 0.95f) : random_between(&random, 0.9f, 0.98f));
@@ -4961,13 +4962,13 @@ static bool grow_slab_boulder(const prop_recipe_t *recipe, tor_t *tor, prop_mesh
 	// (its surface as it will be, before its spalls look for it: with no
 	// rounding yet its distance was not a number (a division by nothing)
 	// and a spall went in deep, a hole)
-	tor->blend = least * (thick > least * 1.2f ? 0.065f : 0.11f);
+	tor->blend = least * maximum_of(recipe->slab_round, 0.005f) * (thick > least * 1.2f ? 0.6f : 1.0f);
 	// (no lumps: their hollows read as scooped stone; its faces bulged out
 	// a little instead, and a fine waviness, the texture does the rest)
 	tor->lumps_large = 0.0f;
 	tor->lumps_middle = minimum_of(least * 0.01f, 0.006f);
-	tor->bulge = minimum_of(least * 0.05f, 0.08f);
-	tor->knobs = minimum_of(least * 0.02f, 0.03f);
+	tor->bulge = minimum_of(least * maximum_of(recipe->slab_bulge, 0.0f), 0.08f);
+	tor->knobs = minimum_of(least * maximum_of(recipe->slab_knobs, 0.0f), 0.03f);
 	tor->bulge_middle[0] = 0.0f;
 	tor->bulge_middle[1] = foot + thick * 0.5f;
 	tor->bulge_middle[2] = 0.0f;
@@ -4978,7 +4979,8 @@ static bool grow_slab_boulder(const prop_recipe_t *recipe, tor_t *tor, prop_mesh
 	// support): it takes off that much at most, an edge or a corner, never
 	// a slice through it)
 	{
-		int chips = 3 + (int)(random_unit(&random) * 3.99f);
+		int most = recipe->slab_chips < 0 ? 0 : (recipe->slab_chips > 16 ? 16 : recipe->slab_chips);
+		int chips = most - most / 2 + (int)(random_unit(&random) * ((float)(most / 2) + 0.99f));
 		vec_t middle = vec(0.0f, foot + thick * 0.5f, 0.0f);
 		float far = 2.0f * maximum_of(maximum_of(half_length, half_width), thick) + 1.0f;
 
@@ -4989,7 +4991,7 @@ static bool grow_slab_boulder(const prop_recipe_t *recipe, tor_t *tor, prop_mesh
 			vec_t normal = normalized(vec(cosf(around) * sqrtf(1.0f - up * up), up, sinf(around) * sqrtf(1.0f - up * up)));
 			vec_t across = normalized(cross(normal, fabsf(normal.y) < 0.9f ? vec(0.0f, 1.0f, 0.0f) : vec(1.0f, 0.0f, 0.0f)));
 			vec_t across_too = cross(normal, across);
-			float cut = minimum_of(least * random_between(&random, 0.04f, 0.1f), 0.15f);
+			float cut = minimum_of(least * maximum_of(recipe->slab_chip_depth, 0.0f) * random_between(&random, 0.57f, 1.43f), 0.15f);
 			float support = -1e9f;
 			float *facet;
 
@@ -5030,58 +5032,9 @@ static bool grow_slab_boulder(const prop_recipe_t *recipe, tor_t *tor, prop_mesh
 			facet[3] = support - cut;
 		}
 	}
-	// (spalls: none now (any dish read as a scoop, on a thin slab it took
-	// its whole side; the chips break its edges instead); their count
-	// still drawn, the seeds as they were)
-	spall_count = 2 + (int)(random_unit(&random) * 2.99f);
-	spall_count = 0;
-	for (int k = 0; k < spall_count; k++)
-	{
-		float angle = random_between(&random, 0.0f, 2.0f * PROP_PI);
-		// (standing: shallower, on its long sides a deep dish showed as a
-		// scoop)
-		bool upright = thick > least * 1.2f;
-		float radius = least * (upright ? random_between(&random, 0.8f, 1.5f) : random_between(&random, 1.2f, 2.5f));
-		float depth = least * (upright ? random_between(&random, 0.02f, 0.035f) : random_between(&random, 0.04f, 0.09f));
-		float reach = hypotf(half_length * cosf(angle), half_width * sinf(angle)) * random_between(&random, 0.85f, 1.0f);
-		// (lying: by its top's edges; standing, taller than wide: anywhere
-		// up its sides, facing out, not cupping its top)
-		bool standing = thick > least * 1.2f;
-		float height = foot + thick * (standing ? random_between(&random, 0.15f, 0.85f) : random_between(&random, 0.55f, 1.0f));
-		vec_t outward = normalized(vec(cosf(angle), standing ? random_between(&random, -0.1f, 0.25f) : random_between(&random, 0.2f, 0.9f), sinf(angle)));
-		vec_t middle;
-
-		// (standing: from its real surface there, found out from its axis
-		// (its sides lean: a reach by its outline alone was deep in it near
-		// its foot, the dish a scoop))
-		if (standing)
-		{
-			float inside = 0.0f;
-			float outside = 3.0f * maximum_of(half_length, half_width) + 1.0f;
-
-			tor->spall_count = k;
-			for (int i = 0; i < 30; i++)
-			{
-				float half = 0.5f * (inside + outside);
-
-				if (tor_mass_distance(tor, vec(cosf(angle) * half, height, sinf(angle) * half)) < 0.0f)
-				{
-					inside = half;
-				}
-				else
-				{
-					outside = half;
-				}
-			}
-			reach = inside;
-		}
-		middle = add(vec(cosf(angle) * reach, height, sinf(angle) * reach), scale(outward, radius - depth));
-		tor->spalls[k][0] = middle.x;
-		tor->spalls[k][1] = middle.y;
-		tor->spalls[k][2] = middle.z;
-		tor->spalls[k][3] = radius;
-		tor->spall_count = k + 1;
-	}
+	// (spalls: none (any dish read as a scoop; on a thin slab it took its
+	// whole side); their count still drawn, the seeds as they were)
+	(void)random_unit(&random);
 	{
 		// (its bounds: room for its sides' lean, up and down from its
 		// middle height, and its top's tilt over its reach; nothing of it
@@ -5098,7 +5051,7 @@ static bool grow_slab_boulder(const prop_recipe_t *recipe, tor_t *tor, prop_mesh
 	// (its edges' rounding: a share of its least side)
 	// (standing: crisper, a round head on a tall stone reads as something
 	// else)
-	tor->blend = least * (thick > least * 1.2f ? random_between(&random, 0.05f, 0.08f) : random_between(&random, 0.08f, 0.14f));
+	tor->blend = least * maximum_of(recipe->slab_round, 0.005f) * (thick > least * 1.2f ? random_between(&random, 0.45f, 0.73f) : random_between(&random, 0.73f, 1.27f));
 	since = seconds_now();
 	if (!tor_weather(tor, recipe->resolution < 40 ? 40 : (recipe->resolution > 400 ? 400 : recipe->resolution), false, true, 100))
 	{
@@ -7650,6 +7603,16 @@ static const field_t fields[] =
 	{ "overburden", FIELD_FLOAT, offsetof(prop_recipe_t, overburden) },
 	{ "dome", FIELD_FLOAT, offsetof(prop_recipe_t, dome) },
 	{ "face_lumps", FIELD_FLOAT, offsetof(prop_recipe_t, face_lumps) },
+	{ "slab_sides", FIELD_INT, offsetof(prop_recipe_t, slab_sides) },
+	{ "slab_inset", FIELD_FLOAT, offsetof(prop_recipe_t, slab_inset) },
+	{ "slab_round", FIELD_FLOAT, offsetof(prop_recipe_t, slab_round) },
+	{ "slab_wedge", FIELD_FLOAT, offsetof(prop_recipe_t, slab_wedge) },
+	{ "slab_bulge", FIELD_FLOAT, offsetof(prop_recipe_t, slab_bulge) },
+	{ "slab_knobs", FIELD_FLOAT, offsetof(prop_recipe_t, slab_knobs) },
+	{ "slab_chips", FIELD_INT, offsetof(prop_recipe_t, slab_chips) },
+	{ "slab_chip_depth", FIELD_FLOAT, offsetof(prop_recipe_t, slab_chip_depth) },
+	{ "slab_head_slant", FIELD_FLOAT, offsetof(prop_recipe_t, slab_head_slant) },
+	{ "slab_head_points", FIELD_FLOAT, offsetof(prop_recipe_t, slab_head_points) },
 	{ "shape_only", FIELD_INT, offsetof(prop_recipe_t, shape_only) },
 	{ "crack_tilt", FIELD_FLOAT, offsetof(prop_recipe_t, crack_tilt) },
 	{ "crack_width_least", FIELD_FLOAT, offsetof(prop_recipe_t, crack_width_least) },
@@ -7816,6 +7779,16 @@ static void base_defaults(prop_recipe_t *recipe)
 	recipe->overburden = 4.0f;
 	recipe->dome = 0.2f;
 	recipe->face_lumps = 0.5f;
+	recipe->slab_sides = 8;
+	recipe->slab_inset = 0.22f;
+	recipe->slab_round = 0.11f;
+	recipe->slab_wedge = 14.0f;
+	recipe->slab_bulge = 0.05f;
+	recipe->slab_knobs = 0.02f;
+	recipe->slab_chips = 6;
+	recipe->slab_chip_depth = 0.07f;
+	recipe->slab_head_slant = 42.5f;
+	recipe->slab_head_points = 0.35f;
 	recipe->crack_depth = 0.25f;
 	recipe->laminae = 0.5f;
 	recipe->break_flatness = 0.8f;
