@@ -8470,7 +8470,7 @@ static const preset_t presets[] =
 		"slumps=8 blocks=3 ragged_top=0.5 layer_tilt=5 sink=0.25 resolution=170 moss=0.7 lichen=0.3 texture_meters=3" },
 	{ "granite_pillar", "triangles=10000 detail_mm=10 kind=tor shape_only=5 style=granite color_texture=textures/granite_face.png normal_texture=textures/granite_face_normal.png arm_texture=textures/granite_face_arm.png "
 		"length=2.2 height=6 width=2.0 face_lumps=0 grain=0 crease_degrees=0 dual_contouring=0 smoothing=2 moss=0.4 lichen=0.5 sink=0.15 resolution=200 texture_meters=3" },
-	{ "basalt_columns", "triangles=30000 detail_mm=10 kind=tor shape_only=6 style=granite color_texture=textures/basalt_face.png normal_texture=textures/basalt_face_normal.png arm_texture=textures/basalt_face_arm.png "
+	{ "basalt_columns", "triangles=80000 detail_mm=4 kind=tor shape_only=6 style=granite color_texture=textures/basalt_face.png normal_texture=textures/basalt_face_normal.png arm_texture=textures/basalt_face_arm.png "
 		"length=4 height=3 width=3 face_lumps=0 grain=0 crease_degrees=0 dual_contouring=0 smoothing=2 moss=0.25 lichen=0.4 sink=0.1 resolution=250 texture_meters=4" },
 	{ "hoodoo", "triangles=20000 detail_mm=10 kind=tor shape_only=7 style=granite color_texture=textures/granite_face.png normal_texture=textures/granite_face_normal.png arm_texture=textures/granite_face_arm.png "
 		"length=2 height=6 width=2 face_lumps=0 grain=0 crease_degrees=0 dual_contouring=0 smoothing=2 moss=0.4 lichen=0.5 sink=0.1 resolution=220 texture_meters=3" },
