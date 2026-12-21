@@ -5524,8 +5524,8 @@ typedef struct
 	float bulges[COLUMN_MAX_SIDES];      // each side's middle out (in, below 0)
 } basalt_column_t;
 
-#define COLUMN_MAX_SAMPLES (COLUMN_MAX_SIDES * 2)
-#define COLUMN_MAX_RINGS 160
+#define COLUMN_MAX_SAMPLES (COLUMN_MAX_SIDES * 4)
+#define COLUMN_MAX_RINGS 256
 
 // Its rings, bottom to top, each round all its samples (its corners, and
 // at its own level each side's middle too); each sample's way in
@@ -5695,7 +5695,7 @@ static bool column_mesh(prop_mesh_t *mesh, const basalt_column_t *column, float 
 	float chamfer = level >= 3 ? 0.0f : column->chamfer;
 	float rise[COLUMN_MAX_SAMPLES];
 	float extra[COLUMN_MAX_SAMPLES];
-	float fill = level == 0 ? 0.25f : 0.0f;
+	float fill = level == 0 ? 0.15f : 0.0f;
 	int last = level <= 1 ? column->joint_count : 0;  // its top piece
 	bool uneven = level == 0;
 	bool ok = rings != NULL;
@@ -5706,7 +5706,7 @@ static bool column_mesh(prop_mesh_t *mesh, const basalt_column_t *column, float 
 	{
 		return false;
 	}
-	column_samples(column, rings, uneven ? 2 : 1);
+	column_samples(column, rings, uneven ? 4 : 1);
 	// (its sides' middles out or in; its corners worn back, more here
 	// than there up its height)
 	for (int k = 0; k < rings->samples; k++)
@@ -5714,7 +5714,7 @@ static bool column_mesh(prop_mesh_t *mesh, const basalt_column_t *column, float 
 		extra[k] = 0.0f;
 		if (uneven && k % rings->per_side != 0)
 		{
-			extra[k] = -column->bulges[k / rings->per_side];
+			extra[k] = -column->bulges[k / rings->per_side] * sinf(PROP_PI * (float)(k % rings->per_side) / (float)rings->per_side);
 		}
 	}
 	ok = column_add_ring(column, rings, uneven ? column->shrinks[0] : 0.0f, extra, uneven ? column->shifts[0] : no_shift, bottom, flat, NULL, 0.0f, 0.0f, 0.4f);
@@ -5733,13 +5733,19 @@ static bool column_mesh(prop_mesh_t *mesh, const basalt_column_t *column, float 
 			float round = 2.0f * PROP_PI * (float)k / (float)rings->samples;
 			vec_t at = vec(rings->base[k][0], column->joints[j], rings->base[k][1]);
 
-			rise[k] = uneven ? column->waves[j][0] * sinf(round + column->waves[j][1]) + column->waves[j][2] * sinf(2.0f * round + column->waves[j][3]) : 0.0f;
+			// (and ragged, a few millimeters every few centimeters)
+			rise[k] = uneven ? column->waves[j][0] * sinf(round + column->waves[j][1]) + column->waves[j][2] * sinf(2.0f * round + column->waves[j][3])
+				+ 0.006f * noise3(scale(at, 25.0f), column->seed + 29u + (uint32_t)j) : 0.0f;
 			depth[k] = uneven ? groove * (0.75f + 0.6f * noise3(scale(at, 9.0f), column->seed + 3u + (uint32_t)j)) : groove;
 			for (int side = 0; side < 2; side++)
 			{
-				lip_extra[side][k] = extra[k];
-				near_extra[side][k] = extra[k];
-				lip_rise[side][k] = rise[k];
+				// (its lips crumbled along it, in patches, each side its own)
+				float crumble = uneven ? column->spall_depths[j] * 0.8f
+					* smooth_step(0.05f, 0.55f, noise3(scale(at, 11.0f), column->seed + 37u + (uint32_t)(j * 2 + side))) : 0.0f;
+
+				lip_extra[side][k] = extra[k] + crumble;
+				near_extra[side][k] = extra[k] + crumble * 0.3f;
+				lip_rise[side][k] = rise[k] + (side == 1 ? 1.0f : -1.0f) * crumble * 0.7f;
 			}
 			if (uneven && column->spall_corners[j] > 0)
 			{
@@ -5749,7 +5755,7 @@ static bool column_mesh(prop_mesh_t *mesh, const basalt_column_t *column, float 
 				int side = column->spall_above[j];
 
 				apart = apart < rings->samples - apart ? apart : rings->samples - apart;
-				spall = apart == 0 ? 1.0f : (apart == 1 ? 0.45f : 0.0f);
+				spall = apart == 0 ? 1.0f : (apart == 1 ? 0.7f : (apart == 2 ? 0.3f : 0.0f));
 				spall *= column->spall_depths[j];
 				lip_extra[side][k] += spall;
 				near_extra[side][k] += spall * 0.35f;
@@ -5782,14 +5788,14 @@ static bool column_mesh(prop_mesh_t *mesh, const basalt_column_t *column, float 
 				}
 				if (ok && uneven)
 				{
-					ok = column_add_ring(column, rings, shrink, near_extra[1], shift, column->joints[j] + groove + 0.03f, column->joint_tilts[j], rise, 0.0f, 0.0f, 0.4f);
+					ok = column_add_ring(column, rings, shrink, near_extra[1], shift, column->joints[j] + groove + 0.04f, column->joint_tilts[j], rise, 0.0f, 0.0f, 0.4f);
 				}
 			}
 			else
 			{
 				if (uneven)
 				{
-					ok = column_add_ring(column, rings, shrink, near_extra[0], shift, column->joints[j] - groove - 0.03f, column->joint_tilts[j], rise, 0.0f, 0.0f, 0.4f);
+					ok = column_add_ring(column, rings, shrink, near_extra[0], shift, column->joints[j] - groove - 0.04f, column->joint_tilts[j], rise, 0.0f, 0.0f, 0.4f);
 					ok = ok && column_fill_between(rings, fill);
 				}
 				if (ok)
@@ -5812,6 +5818,13 @@ static bool column_mesh(prop_mesh_t *mesh, const basalt_column_t *column, float 
 			bool corner = k % rings->per_side == 0;
 			float chip = level <= 2 && corner ? column->chips[k / rings->per_side] : 0.0f;
 
+			// (its rim crumbled in patches too)
+			if (uneven)
+			{
+				vec_t at = vec(rings->base[k][0], column->top, rings->base[k][1]);
+
+				chip += 0.02f * smooth_step(0.0f, 0.5f, noise3(scale(at, 10.0f), column->seed + 41u));
+			}
 			down[k] = -chip;
 			in[k] = extra[k] + chip;
 		}
@@ -5831,11 +5844,17 @@ static bool column_mesh(prop_mesh_t *mesh, const basalt_column_t *column, float 
 			for (int k = 0; k < rings->samples; k++)
 			{
 				vec_t p = rings->rings[r][k];
-				float in = 0.004f * fractal3(scale(p, 5.0f), 2, column->seed + 11u);
+				int along = k % rings->per_side;
+				float in = 0.007f * fractal3(scale(p, 4.0f), 3, column->seed + 11u) + 0.008f * noise3(scale(p, 1.5f), column->seed + 13u);
 
-				if (k % rings->per_side == 0)
+				// (its corners worn round: the corner most, its neighbors
+				// some; more here than there up it)
+				if (along == 0 || along == 1 || along == rings->per_side - 1)
 				{
-					in += 0.004f + 0.01f * maximum_of(noise3(vec(p.x * 2.0f, p.y * 2.5f, p.z * 2.0f), column->seed + 17u), 0.0f);
+					float wear = 0.005f + 0.02f * maximum_of(noise3(vec(p.x * 3.0f, p.y * 3.0f, p.z * 3.0f), column->seed + 17u), 0.0f)
+						+ 0.004f * noise3(scale(p, 14.0f), column->seed + 19u);
+
+					in += along == 0 ? wear : 0.3f * wear;
 				}
 				rings->rings[r][k] = add(p, scale(rings->inward[k], in * rings->in_scale[k]));
 			}
