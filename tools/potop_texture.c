@@ -1341,7 +1341,8 @@ static bool make_granite_face(const texture_settings_t *settings, field_t *field
 }
 
 // A basalt face for rocks (the props', triplanar: columns of basalt): fine
-// grained, dark, no crystals to see but a few olivine specks (green) and
+// grained, weathered gray to buff (fresh basalt is near black; a column
+// out in the weather for long goes paler), no crystals to see but a few olivine specks (green) and
 // gas bubbles' pits; across its columns the bands of their cooling cracks
 // (chisel marks: a step every 5 to 20 cm, each a ramp); broad tones, rust
 // where its iron weathered, the weather's runs down it, short fine cracks.
@@ -1421,7 +1422,7 @@ static bool make_basalt_face(const texture_settings_t *settings, field_t *field)
 				float patina_tint = k == 0 ? 1.45f : (k == 1 ? 1.38f : 1.25f);
 				float color = settings->color[k] * (1.0f + 0.12f * broad) * (1.0f + 0.05f * mottle) * (1.0f + 0.06f * grain) * band_tone;
 
-				color *= mix_float(1.0f, patina_tint, 0.12f * patina);
+				color *= mix_float(1.0f, patina_tint, 0.08f * patina);
 				color *= mix_float(1.0f, rust_tint, 0.3f * rust);
 				color *= 1.0f - 0.12f * runs;
 				// (each band's top a little paler: the step's lip, lit)
@@ -8754,7 +8755,7 @@ int main(int argument_count, char **arguments)
 			{ "granite", 4.0f, { 0.52f, 0.50f, 0.47f } },
 			{ "stone", 4.0f, { 0.42f, 0.44f, 0.46f } },
 			{ "granite_face", 8.0f, { 0.48f, 0.48f, 0.47f } },
-			{ "basalt_face", 4.0f, { 0.22f, 0.21f, 0.21f } },
+			{ "basalt_face", 4.0f, { 0.36f, 0.34f, 0.31f } },
 			{ "relief", 96.0f, { 0.5f, 0.5f, 0.5f } },
 			{ "mud", 3.0f, { 0.50f, 0.41f, 0.31f } },
 			{ "grass", 2.0f, { 0.30f, 0.42f, 0.16f } },
