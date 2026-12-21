@@ -5695,7 +5695,7 @@ static bool column_mesh(prop_mesh_t *mesh, const basalt_column_t *column, float 
 	float chamfer = level >= 3 ? 0.0f : column->chamfer;
 	float rise[COLUMN_MAX_SAMPLES];
 	float extra[COLUMN_MAX_SAMPLES];
-	float fill = level == 0 ? 0.15f : 0.0f;
+	float fill = level == 0 ? 0.3f : 0.0f;
 	int last = level <= 1 ? column->joint_count : 0;  // its top piece
 	bool uneven = level == 0;
 	bool ok = rings != NULL;
@@ -5823,7 +5823,7 @@ static bool column_mesh(prop_mesh_t *mesh, const basalt_column_t *column, float 
 			{
 				vec_t at = vec(rings->base[k][0], column->top, rings->base[k][1]);
 
-				chip += 0.02f * smooth_step(0.0f, 0.5f, noise3(scale(at, 10.0f), column->seed + 41u));
+				chip += 0.01f * smooth_step(0.0f, 0.5f, noise3(scale(at, 10.0f), column->seed + 41u));
 			}
 			down[k] = -chip;
 			in[k] = extra[k] + chip;
@@ -5845,16 +5845,16 @@ static bool column_mesh(prop_mesh_t *mesh, const basalt_column_t *column, float 
 			{
 				vec_t p = rings->rings[r][k];
 				int along = k % rings->per_side;
-				float in = 0.007f * fractal3(scale(p, 4.0f), 3, column->seed + 11u) + 0.008f * noise3(scale(p, 1.5f), column->seed + 13u);
+				float in = 0.003f * fractal3(scale(p, 4.0f), 3, column->seed + 11u) + 0.004f * noise3(scale(p, 1.5f), column->seed + 13u);
 
 				// (its corners worn round: the corner most, its neighbors
 				// some; more here than there up it)
 				if (along == 0 || along == 1 || along == rings->per_side - 1)
 				{
-					float wear = 0.005f + 0.02f * maximum_of(noise3(vec(p.x * 3.0f, p.y * 3.0f, p.z * 3.0f), column->seed + 17u), 0.0f)
-						+ 0.004f * noise3(scale(p, 14.0f), column->seed + 19u);
+					float wear = 0.001f + 0.006f * maximum_of(noise3(vec(p.x * 3.0f, p.y * 3.0f, p.z * 3.0f), column->seed + 17u), 0.0f)
+						+ 0.0015f * noise3(scale(p, 14.0f), column->seed + 19u);
 
-					in += along == 0 ? wear : 0.3f * wear;
+					in += along == 0 ? wear : 0.15f * wear;
 				}
 				rings->rings[r][k] = add(p, scale(rings->inward[k], in * rings->in_scale[k]));
 			}
@@ -6054,7 +6054,7 @@ static bool grow_basalt_columns(const prop_recipe_t *recipe, prop_mesh_t *mesh)
 	float half_width = maximum_of(recipe->width, 0.5f) * 0.5f;
 	float tall = maximum_of(recipe->height, 0.2f);
 	float bottom = -maximum_of(recipe->sink, 0.0f) - 0.02f;
-	float across = 0.5f;
+	float across = 0.42f;
 	// (the joints between them: open a finger's width)
 	float gap = 0.02f;
 	int lattice[2];
@@ -6138,13 +6138,13 @@ static bool grow_basalt_columns(const prop_recipe_t *recipe, prop_mesh_t *mesh)
 		column->tilt[1] = random_between(&random, -0.08f, 0.08f);
 		// (more often a socket than a ball)
 		column->dome = random_unit(&random) < 0.65f ? random_between(&random, -0.035f, -0.01f) : random_between(&random, 0.005f, 0.02f);
-		column->chamfer = random_between(&random, 0.012f, 0.03f);
+		column->chamfer = random_between(&random, 0.004f, 0.01f);
 		column->joint_count = 0;
 		column->seed = random_next(&random);
 		for (int i = 0; i < column->count; i++)
 		{
 			column->chips[i] = random_unit(&random) < 0.3f ? random_between(&random, 0.02f, 0.06f) : 0.0f;
-			column->bulges[i] = random_between(&random, -0.006f, 0.009f);
+			column->bulges[i] = random_between(&random, -0.006f, 0.002f);
 		}
 		for (int k = 0; k <= COLUMN_MAX_JOINTS; k++)
 		{
@@ -6152,7 +6152,7 @@ static bool grow_basalt_columns(const prop_recipe_t *recipe, prop_mesh_t *mesh)
 			column->shifts[k][1] = random_between(&random, -0.004f, 0.004f);
 			column->shrinks[k] = random_between(&random, 0.0f, 0.006f);
 		}
-		at = random_between(&random, 0.1f, 1.0f) * across;
+		at = random_unit(&random) < 0.35f ? column->top : random_between(&random, 0.5f, 3.0f) * across;
 		while (column->joint_count < COLUMN_MAX_JOINTS && at < column->top - 0.15f)
 		{
 			if (at > 0.08f)
@@ -6172,7 +6172,7 @@ static bool grow_basalt_columns(const prop_recipe_t *recipe, prop_mesh_t *mesh)
 				column->grooves[column->joint_count] = random_between(&random, 0.007f, 0.018f);
 				column->joint_count++;
 			}
-			at += random_between(&random, 0.7f, 1.8f) * across;
+			at += random_between(&random, 2.0f, 5.0f) * across;
 		}
 		column_count++;
 	}
