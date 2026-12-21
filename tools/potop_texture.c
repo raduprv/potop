@@ -29,6 +29,9 @@
 //   basalt_face  a rock's (the props', triplanar; 4 m): basalt columns' face,
 //           weathered gray-buff, fine grained, gas bubbles' pits,
 //           olivine specks, rust (and NAME_height.png, NAME_arm.png)
+//   sandstone_face  a rock's (the props', triplanar; 4 m): arches', hoodoos'
+//           sandstone, red to orange, bleached patches, desert varnish
+//           streaks, no beds, gentle relief (and NAME_height.png, NAME_arm.png)
 //   granite_face  a rock's (the props', triplanar; 8 m): massive granite, no
 //           joints (the rock's own shape has them): its crystals, broad
 //           tones, the weather's runs down it, flakes off its skin, short
@@ -1408,6 +1411,71 @@ static bool make_basalt_face(const texture_settings_t *settings, field_t *field)
 		}
 	}
 	shade_hollows(field, 3, 0.003f, 0.3f);
+	bake_light(field, settings->baked_light);
+	match_average(field, settings->color);
+	return true;
+}
+
+// A sandstone face for rocks (the props', triplanar: arches, hoodoos):
+// fine grained, red to orange, bleached paler in broad patches, the dark
+// streaks of desert varnish running down it where the water ran, a few
+// darker iron spots; its grain the sand's. No beds (the same picture lies
+// on its tops: they would stripe them). Its relief gentle (the shape
+// carries the big relief; a strong one read as rough plaster lit
+// physically). The picture's up is up the rock (triplanar's sides)
+static bool make_sandstone_face(const texture_settings_t *settings, field_t *field)
+{
+	int size = field->size;
+	int spot_cells = (int)fmaxf(roundf(field->meters / 0.05f), 16.0f);
+
+#pragma omp parallel for schedule(static)
+	for (int y = 0; y < size; y++)
+	{
+		for (int x = 0; x < size; x++)
+		{
+			float u = ((float)x + 0.5f) / (float)size;
+			float v = ((float)y + 0.5f) / (float)size;
+			int index = y * size + x;
+			// Broad tones; bleached patches (salmon to cream)
+			float broad = tiling_fractal(u, v, (int)fmaxf(roundf(field->meters / 2.0f), 2.0f), 3, 0.5f, settings->seed + 301u);
+			float mottle = tiling_fractal(u, v, (int)fmaxf(roundf(field->meters / 0.25f), 2.0f), 4, 0.55f, settings->seed + 303u);
+			float bleach = smooth_step(-0.1f, 0.4f, tiling_fractal(u, v, (int)fmaxf(roundf(field->meters / 1.5f), 2.0f), 4, 0.55f,
+				settings->seed + 305u));
+			// (redder and more orange by turns, broadly)
+			float hue = tiling_fractal(u, v, (int)fmaxf(roundf(field->meters / 1.0f), 2.0f), 3, 0.5f, settings->seed + 319u);
+			// Desert varnish: dark streaks down it, in curtains (where the
+			// water ran over its edge), each streak its own darkness
+			float streaks = smooth_step(-0.05f, 0.5f, tiling_fractal(u, v * 0.06f, (int)fmaxf(roundf(field->meters / 0.5f), 4.0f), 4, 0.6f,
+				settings->seed + 307u));
+			float curtain = smooth_step(0.1f, 0.45f, tiling_fractal(u, v * 0.35f, (int)fmaxf(roundf(field->meters / 1.6f), 2.0f), 2, 0.5f,
+				settings->seed + 309u));
+			float varnish = streaks * curtain;
+			// Iron spots: a few small darker blotches
+			cells_t spot = tiling_cells(u, v, spot_cells, 0.9f, settings->seed + 311u);
+			float is_spot = hash_unit(spot.cell_x, spot.cell_y, settings->seed + 313u) < 0.008f ? 1.0f : 0.0f;
+			float iron = is_spot * (1.0f - smooth_step(0.15f, 0.4f, spot.nearest));
+			// Its grain: the sand's, at the millimeters
+			float grain = tiling_fractal(u, v, (int)fmaxf(roundf(field->meters / 0.003f), 16.0f), 2, 0.6f, settings->seed + 315u);
+			float rough = tiling_fractal(u, v, (int)fmaxf(roundf(field->meters / 0.05f), 8.0f), 3, 0.6f, settings->seed + 317u);
+
+			field->height[index] = broad * 0.004f + mottle * 0.001f + rough * 0.0003f + grain * 0.00015f - varnish * 0.0002f;
+			field->roughness[index] = clamp_unit(0.86f + 0.05f * grain + 0.04f * rough - 0.15f * varnish);
+			for (int k = 0; k < 3; k++)
+			{
+				float cream = k == 0 ? 1.18f : (k == 1 ? 1.42f : 1.6f);
+				float varnish_tint = k == 0 ? 0.42f : (k == 1 ? 0.36f : 0.34f);
+				float iron_tint = k == 0 ? 0.8f : (k == 1 ? 0.68f : 0.62f);
+				float color = settings->color[k] * (1.0f + 0.12f * broad) * (1.0f + 0.06f * mottle) * (1.0f + 0.07f * grain);
+
+				color *= 1.0f + (k == 0 ? 0.05f : (k == 1 ? 0.1f : -0.02f)) * hue * 2.0f;
+				color *= mix_float(1.0f, cream, 0.45f * bleach);
+				color *= mix_float(1.0f, varnish_tint, 0.6f * varnish);
+				color *= mix_float(1.0f, iron_tint, 0.5f * iron);
+				field->color[index * 3 + k] = color;
+			}
+		}
+	}
+	shade_hollows(field, 3, 0.002f, 0.2f);
 	bake_light(field, settings->baked_light);
 	match_average(field, settings->color);
 	return true;
@@ -8626,7 +8694,7 @@ static void usage(void)
 {
 	fprintf(stderr, "potop_texture [--data DIR] [--size N] [--meters M] [--seed N] [--color R,G,B]\n"
 		"              [--grain MM] [--ripples M] [--ripple-height M] [--plates M] [--boards M] [--moss A] [--baked-light A] [--puddles A] [--splinters A] [--soot A] [--stones A] [--smear A] [--height]\n"
-		"              sand|clay|mud|grass|rock|canyon|granite|granite_face|basalt_face|stone|dirt|relief|wet_sand|wet_dirt|needles|leaves|trampled|petals|snow|drystone|coursed|weatherboard|timber|planks|old_timber|batten|smithy|terracotta|slate NAME\n");
+		"              sand|clay|mud|grass|rock|canyon|granite|granite_face|basalt_face|sandstone_face|stone|dirt|relief|wet_sand|wet_dirt|needles|leaves|trampled|petals|snow|drystone|coursed|weatherboard|timber|planks|old_timber|batten|smithy|terracotta|slate NAME\n");
 }
 
 int main(int argument_count, char **arguments)
@@ -8728,6 +8796,7 @@ int main(int argument_count, char **arguments)
 			{ "stone", 4.0f, { 0.42f, 0.44f, 0.46f } },
 			{ "granite_face", 8.0f, { 0.48f, 0.48f, 0.47f } },
 			{ "basalt_face", 4.0f, { 0.36f, 0.34f, 0.31f } },
+			{ "sandstone_face", 4.0f, { 0.58f, 0.34f, 0.21f } },
 			{ "relief", 96.0f, { 0.5f, 0.5f, 0.5f } },
 			{ "mud", 3.0f, { 0.50f, 0.41f, 0.31f } },
 			{ "grass", 2.0f, { 0.30f, 0.42f, 0.16f } },
@@ -8788,7 +8857,7 @@ int main(int argument_count, char **arguments)
 		}
 		if (!known)
 		{
-			fprintf(stderr, "potop_texture: no kind '%s' (sand, clay, red_earth, mud, grass, rock, canyon, granite, granite_face, basalt_face, stone, dirt, relief, wet_sand, wet_dirt, needles, leaves, trampled, petals, snow, drystone, coursed, weatherboard, timber, planks, old_timber, batten, smithy, terracotta, slate, bark_cypress, bark_pine, bark_thuja, bark_dead, bark_oak, bark_chestnut, bark_linden, bark_poplar, bark_hornbeam, bark_birch, bark_maple, bark_shrub, bark_date_palm, bark_beech, deadwood, rotten_wood, cactus_ribbed, cactus_pad)\n", kind);
+			fprintf(stderr, "potop_texture: no kind '%s' (sand, clay, red_earth, mud, grass, rock, canyon, granite, granite_face, basalt_face, sandstone_face, stone, dirt, relief, wet_sand, wet_dirt, needles, leaves, trampled, petals, snow, drystone, coursed, weatherboard, timber, planks, old_timber, batten, smithy, terracotta, slate, bark_cypress, bark_pine, bark_thuja, bark_dead, bark_oak, bark_chestnut, bark_linden, bark_poplar, bark_hornbeam, bark_birch, bark_maple, bark_shrub, bark_date_palm, bark_beech, deadwood, rotten_wood, cactus_ribbed, cactus_pad)\n", kind);
 			return 1;
 		}
 	}
@@ -8863,6 +8932,10 @@ int main(int argument_count, char **arguments)
 	else if (strcmp(kind, "granite_face") == 0)
 	{
 		ok = make_granite_face(&settings, &field);
+	}
+	else if (strcmp(kind, "sandstone_face") == 0)
+	{
+		ok = make_sandstone_face(&settings, &field);
 	}
 	else if (strcmp(kind, "basalt_face") == 0)
 	{
@@ -9016,7 +9089,7 @@ int main(int argument_count, char **arguments)
 			|| strcmp(kind, "old_timber") == 0 || strcmp(kind, "batten") == 0
 			|| strcmp(kind, "smithy") == 0 || strcmp(kind, "terracotta") == 0 || strcmp(kind, "slate") == 0 || strncmp(kind, "bark_", 5) == 0
 			|| strcmp(kind, "rotten_wood") == 0 || strncmp(kind, "cactus_", 7) == 0 || strcmp(kind, "granite_face") == 0
-			|| strcmp(kind, "basalt_face") == 0;
+			|| strcmp(kind, "basalt_face") == 0 || strcmp(kind, "sandstone_face") == 0;
 
 		ok = ok && write_field(&field, data_directory, name, settings.write_height || drystone || strcmp(kind, "relief") == 0,
 			strcmp(kind, "relief") != 0 && !drystone, drystone);

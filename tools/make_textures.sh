@@ -97,5 +97,6 @@ make_texture --seed 1 --meters 0.1 cactus_ribbed cactus_ribbed
 make_texture --seed 1 --meters 0.25 cactus_pad cactus_pad
 # Basalt columns' face (the props', triplanar): weathered gray-buff, fine grained, gas bubbles, olivine specks, rust
 make_texture --seed 1 --meters 4 basalt_face basalt_face
+make_texture --seed 1 --meters 4 sandstone_face sandstone_face
 
 echo "Done: $data/textures"
