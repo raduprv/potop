@@ -3199,7 +3199,7 @@ struct tor
 	float layers[24][2];                 // each its top's height, its hardness (0 soft .. 1 hard)
 	float form[24];                      // a formation's own numbers (see its grower)
 	int sweep_count;                     // an arch: its span's samples along it
-	float sweep[TOR_SWEEP_SAMPLES][5];   // each x, y, z, its half thickness, its half width
+	float sweep[TOR_SWEEP_SAMPLES][6];   // each x, y, z, its half thickness, its half width, how far along it
 	float knobs;                         // its knobs' height at most
 	float floor;                         // a boulder of planes, a formation: nothing under this (its mesh closed under it)
 	float undercut;                      // a boulder of planes: worn in near the ground by this (a mushroom rock's neck)
@@ -3528,12 +3528,64 @@ static float arch_span(const tor_t *tor, vec_t p)
 static float arch_distance(const tor_t *tor, vec_t p)
 {
 	float body = arch_span(tor, p);
+	float nearest = 1e18f;
+	float along = 0.0f;
+	float out = 0.0f;
+	float side = 0.0f;
+	float wide = 1.0f;
 
-	// (its sides hollowed in big smooth scoops; streaked down a little, as
-	// the water runs; uneven)
-	body += 0.18f * maximum_of(noise3(vec(p.x / 2.0f, p.y / 1.4f, p.z / 2.0f), tor->seed + 99u) - 0.3f, 0.0f);
-	body += 0.025f * noise3(vec(p.x / 0.35f, p.y / 2.5f, p.z / 0.35f), tor->seed + 107u);
-	body += 0.02f * fractal3(scale(p, 1.0f / 0.5f), 3, tor->seed + 96u);
+	if (body > 0.4f)
+	{
+		return body;
+	}
+	// Where along its curve it is (meters), how far out from it (above
+	// it: out), how far across it: its marks follow its curve, as its
+	// sheets peeled off it along its stresses
+	for (int k = 0; k + 1 < tor->sweep_count; k++)
+	{
+		const float *a = tor->sweep[k];
+		const float *b = tor->sweep[k + 1];
+		float dx = b[0] - a[0];
+		float dy = b[1] - a[1];
+		float length_squared = dx * dx + dy * dy;
+		float t = clamp_float(((p.x - a[0]) * dx + (p.y - a[1]) * dy) / maximum_of(length_squared, 1e-8f), 0.0f, 1.0f);
+		float ex = p.x - (a[0] + t * dx);
+		float ey = p.y - (a[1] + t * dy);
+		float apart = ex * ex + ey * ey;
+
+		if (apart < nearest)
+		{
+			float length = sqrtf(maximum_of(length_squared, 1e-8f));
+
+			nearest = apart;
+			along = lerp(a[5], b[5], t);
+			out = (ex * -dy + ey * dx) / length;
+			side = p.z - lerp(a[2], b[2], t);
+			wide = lerp(a[4], b[4], t);
+		}
+	}
+	// Its sheets: a few big slabs peeled off it (a meter or few across,
+	// long along its curve), a step of a dozen centimeters at their edges,
+	// soft; inside each, the next sheet a little further in
+	{
+		float big = noise3(vec(along / 5.0f, side / 2.2f, out / 3.0f), tor->seed + 121u);
+		float inner = noise3(vec(along / 2.5f, side / 1.4f, out / 2.0f), tor->seed + 123u);
+		float peeled = smooth_step(0.27f, 0.42f, big);
+
+		body += 0.12f * peeled + 0.05f * peeled * smooth_step(0.24f, 0.38f, inner);
+	}
+	// Its flutes: shallow grooves along its curve over its sides, wandering
+	{
+		float across = side / maximum_of(wide, 0.1f);
+		float wander = 0.8f * noise3(vec(along / 3.0f, 0.4f, 0.0f), tor->seed + 125u);
+		float side_weight = smooth_step(0.55f, 0.95f, fabsf(across));
+
+		body += 0.02f * side_weight * sinf(out * 9.0f + wander * 3.0f) * (0.6f + 0.4f * noise3(vec(along / 1.5f, out, 1.7f), tor->seed + 127u));
+	}
+	// Its streaks down it, where the water runs; broad unevenness
+	body += 0.012f * noise3(vec(p.x / 0.7f, p.y / 3.0f, p.z / 0.7f), tor->seed + 107u);
+	body += 0.03f * noise3(scale(p, 1.0f / 1.2f), tor->seed + 99u);
+	body += 0.008f * fractal3(scale(p, 1.0f / 0.3f), 2, tor->seed + 96u);
 	return body;
 }
 
@@ -6385,7 +6437,8 @@ static bool grow_arch(const prop_recipe_t *recipe, tor_t *tor, prop_mesh_t *mesh
 			last[0] += dx / maximum_of(length, 1e-6f) * reach;
 			last[1] += down * reach;
 		}
-		// (its top where it is: the apex as asked)
+		// (its top where it is: the apex as asked; then how far along it
+		// each sample is)
 		{
 			float highest = -1e9f;
 
@@ -6396,11 +6449,19 @@ static bool grow_arch(const prop_recipe_t *recipe, tor_t *tor, prop_mesh_t *mesh
 			for (int k = 0; k < TOR_SWEEP_SAMPLES; k++)
 			{
 				float t = (float)k / (float)(TOR_SWEEP_SAMPLES - 1);
-				// (only its middle raised or lowered: its ends stay in the masses)
+				// (only its middle raised or lowered: its ends stay in the ground)
 				float middle = 4.0f * t * (1.0f - t);
 
 				tor->sweep[k][1] += (foot + tall + 0.3f - highest) * middle;
 			}
+		}
+		tor->sweep[0][5] = 0.0f;
+		for (int k = 1; k < TOR_SWEEP_SAMPLES; k++)
+		{
+			float dx = tor->sweep[k][0] - tor->sweep[k - 1][0];
+			float dy = tor->sweep[k][1] - tor->sweep[k - 1][1];
+
+			tor->sweep[k][5] = tor->sweep[k - 1][5] + sqrtf(dx * dx + dy * dy);
 		}
 	}
 	// (its bounds round its span over the ground as it came out: its legs
