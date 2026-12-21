@@ -3547,7 +3547,7 @@ static float hoodoo_distance(const tor_t *tor, vec_t p)
 		float vertical = (p.y - middle) / half_thick;
 		// (a superellipsoid, flattish: its sides steep, its top and bottom
 		// rounded)
-		float shape = powf(powf(across, 2.5f) + powf(vertical * vertical, 2.5f), 1.0f / 5.0f);
+		float shape = powf(powf(across, form[13]) + powf(vertical * vertical, form[13]), 1.0f / (2.0f * form[13]));
 
 		cap = (shape - 1.0f) * minimum_of(half_thick, form[4]) * 0.9f;
 		cap += half_thick * 0.15f * fractal3(scale(p, 1.0f / (0.6f * form[4])), 3, tor->seed + 83u);
@@ -5672,16 +5672,23 @@ static bool grow_hoodoo(const prop_recipe_t *recipe, tor_t *tor, prop_mesh_t *me
 	random_seed(&random, recipe->seed * 5309u + 43u);
 	tor->shape_only = true;
 	tor->formation = 7;
-	cap_thick = tall * random_between(&random, 0.07f, 0.11f);
+	cap_thick = tall * clamp_float(recipe->hoodoo_cap_thick, 0.02f, 0.5f) * random_between(&random, 0.78f, 1.22f);
 	tor->form[0] = foot;
 	tor->form[1] = radius;
 	tor->form[2] = foot + 0.3f + tall - cap_thick;
 	tor->form[3] = foot + 0.3f + tall;
-	tor->form[4] = radius * random_between(&random, 1.1f, 1.4f);
+	tor->form[4] = radius * clamp_float(recipe->hoodoo_cap_width, 0.5f, 3.0f) * random_between(&random, 0.88f, 1.12f);
 	tor->form[5] = random_between(&random, -0.04f, 0.04f);
 	tor->form[6] = random_between(&random, -0.04f, 0.04f);
-	tor->form[7] = random_between(&random, -0.2f, 0.2f);
-	tor->form[8] = random_between(&random, -0.2f, 0.2f);
+	{
+		float tilt = tanf(clamp_float(recipe->hoodoo_cap_tilt, 0.0f, 45.0f) * PROP_PI / 180.0f);
+
+		tor->form[7] = random_between(&random, -tilt, tilt);
+		tor->form[8] = random_between(&random, -tilt, tilt);
+	}
+	// (its cap's roundness: the superellipsoid's power, 2.5 flat .. 1 an
+	// ellipsoid)
+	tor->form[13] = lerp(2.5f, 1.0f, clamp_float(recipe->hoodoo_cap_round, 0.0f, 1.0f));
 	tor->form[9] = random_between(&random, 0.55f, 0.8f);
 	tor->form[10] = random_between(&random, 0.0f, PROP_PI);
 	tor->form[11] = random_between(&random, 0.65f, 0.95f);
@@ -5704,14 +5711,14 @@ static bool grow_hoodoo(const prop_recipe_t *recipe, tor_t *tor, prop_mesh_t *me
 		tor->layers[tor->layer_count][1] = 0.2f;
 		tor->layer_count++;
 	}
-	reach = maximum_of(tor->form[4] * 1.3f, radius * 2.0f) + 0.05f * tall + 0.2f;
+	reach = maximum_of(tor->form[4] * 1.45f, radius * 2.0f) + 0.05f * tall + 0.2f;
 	tor->low[0] = -reach;
 	tor->high[0] = reach;
 	tor->low[2] = -reach;
 	tor->high[2] = reach;
 	tor->floor = foot;
 	tor->low[1] = foot - 0.08f;
-	tor->high[1] = tor->form[3] + 0.5f * tor->form[4] * 0.12f + 0.3f;
+	tor->high[1] = tor->form[3] + fabsf(tor->form[7]) * tor->form[4] * 1.5f + fabsf(tor->form[8]) * tor->form[4] * 1.5f + 0.15f * cap_thick + 0.3f;
 	since = seconds_now();
 	if (!tor_weather(tor, recipe->resolution < 40 ? 40 : (recipe->resolution > 400 ? 400 : recipe->resolution), false, true, 0))
 	{
@@ -8393,6 +8400,10 @@ static const field_t fields[] =
 	{ "slab_head_points", FIELD_FLOAT, offsetof(prop_recipe_t, slab_head_points) },
 	{ "slab_lean", FIELD_FLOAT, offsetof(prop_recipe_t, slab_lean) },
 	{ "slab_weather", FIELD_INT, offsetof(prop_recipe_t, slab_weather) },
+	{ "hoodoo_cap_thick", FIELD_FLOAT, offsetof(prop_recipe_t, hoodoo_cap_thick) },
+	{ "hoodoo_cap_round", FIELD_FLOAT, offsetof(prop_recipe_t, hoodoo_cap_round) },
+	{ "hoodoo_cap_width", FIELD_FLOAT, offsetof(prop_recipe_t, hoodoo_cap_width) },
+	{ "hoodoo_cap_tilt", FIELD_FLOAT, offsetof(prop_recipe_t, hoodoo_cap_tilt) },
 	{ "shape_only", FIELD_INT, offsetof(prop_recipe_t, shape_only) },
 	{ "crack_tilt", FIELD_FLOAT, offsetof(prop_recipe_t, crack_tilt) },
 	{ "crack_width_least", FIELD_FLOAT, offsetof(prop_recipe_t, crack_width_least) },
@@ -8585,6 +8596,10 @@ static void base_defaults(prop_recipe_t *recipe)
 	recipe->slab_head_points = 0.35f;
 	recipe->slab_lean = 24.0f;
 	recipe->slab_weather = 100;
+	recipe->hoodoo_cap_thick = 0.09f;
+	recipe->hoodoo_cap_round = 0.0f;
+	recipe->hoodoo_cap_width = 1.25f;
+	recipe->hoodoo_cap_tilt = 11.3f;
 	recipe->crack_depth = 0.25f;
 	recipe->laminae = 0.5f;
 	recipe->break_flatness = 0.8f;

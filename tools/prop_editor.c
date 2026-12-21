@@ -792,7 +792,14 @@ static void panel(editor_t *editor)
 			// (6 to 8, 10: formations on trial, their numbers in the code for now;
 			// 9, a mushroom rock, 11, stones balanced: split boulders, their
 			// settings)
-			if ((recipe->shape_only >= 6 && recipe->shape_only <= 8) || recipe->shape_only == 10)
+			if (recipe->shape_only == 7)
+			{
+				slider(context, "Cap's thickness (share of height)", &recipe->hoodoo_cap_thick, 0.02f, 0.5f, 0.005f);
+				slider(context, "Cap's roundness (0 flat .. 1 round)", &recipe->hoodoo_cap_round, 0.0f, 1.0f, 0.01f);
+				slider(context, "Cap's width (share of pillar)", &recipe->hoodoo_cap_width, 0.5f, 3.0f, 0.01f);
+				slider(context, "Cap's tilt, up to (degrees)", &recipe->hoodoo_cap_tilt, 0.0f, 45.0f, 0.5f);
+			}
+			else if ((recipe->shape_only >= 6 && recipe->shape_only <= 8) || recipe->shape_only == 10)
 			{
 			}
 			else if (recipe->shape_only == 5 || recipe->shape_only == 9 || recipe->shape_only == 11)

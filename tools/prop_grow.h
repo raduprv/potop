@@ -203,6 +203,11 @@ typedef struct
 	float slab_head_points;                // standing: the share with two such joints, a blunt point
 	float slab_lean;                       // its sides lean off upright by up to this (degrees; less the taller it is for its size)
 	int slab_weather;                      // weathering steps on voxels: its edges and corners worn round a little more each
+	// A hoodoo's cap rock (shape_only 7)
+	float hoodoo_cap_thick;                // its thickness, about, a share of the hoodoo's height
+	float hoodoo_cap_round;                // 0: a flat slab, its sides upright .. 1: a rounded boulder
+	float hoodoo_cap_width;                // its radius, about, a share of the pillar's at its foot
+	float hoodoo_cap_tilt;                 // tilted by up to this (degrees)
 	float crack_tilt;                      // that crack: tilted from flat by this (degrees; 90: upright)
 	float crack_width_least;               // its width where narrowest (meters; crack_width: where widest), changing slowly along it
 
