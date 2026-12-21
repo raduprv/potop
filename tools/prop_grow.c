@@ -3436,6 +3436,7 @@ static float columns_distance(const tor_t *tor, vec_t p)
 		{
 			const float *column;
 			float prism;
+			float sides = -1e9f;
 			int index;
 
 			if (u < 0 || v < 0 || u >= tor->lattice[0] || v >= tor->lattice[1])
@@ -3479,8 +3480,18 @@ static float columns_distance(const tor_t *tor, vec_t p)
 					// (how far in from the bisector between them, on its side)
 					bisector = ((other[0] * other[0] + other[1] * other[1]) - (column[0] * column[0] + column[1] * column[1])
 						- 2.0f * (p.x * apart_x + p.z * apart_z)) / (2.0f * apart);
-					prism = maximum_of(prism, tor->gap * 0.5f - bisector);
+					sides = maximum_of(sides, tor->gap * 0.5f - bisector);
 				}
+			}
+			// (its top met its sides smoothly: its rim round a little; sharp,
+			// lying along the grid's planes, it left faces of the grid with
+			// their corners in and out by turns, and the mesh non-manifold
+			// along it)
+			{
+				float k = tor->blend;
+				float h = clamp_float(0.5f + 0.5f * (sides - prism) / k, 0.0f, 1.0f);
+
+				prism = lerp(prism, sides, h) + k * h * (1.0f - h);
 			}
 			best = minimum_of(best, prism);
 		}
@@ -5608,7 +5619,10 @@ static bool grow_basalt_columns(const prop_recipe_t *recipe, tor_t *tor, prop_me
 	tor->formation = 6;
 	// (wide enough for the grid: 3 cells at least, or it opens and shuts
 	// along the column, streaks)
-	tor->gap = maximum_of(0.04f, 3.0f * (2.0f * half_length + 2.0f * across) / (float)(recipe->resolution < 40 ? 40 : recipe->resolution));
+	tor->gap = maximum_of(0.04f, 4.0f * (2.0f * half_length + 2.0f * across) / (float)(recipe->resolution < 40 ? 40 : recipe->resolution));
+	// (their tops' rims' rounding: two of the grid's cells, enough that no
+	// rim pinches the mesh, no rounder)
+	tor->blend = 2.0f * (2.0f * half_length + 2.0f * across) / (float)(recipe->resolution < 40 ? 40 : recipe->resolution);
 	tor->lattice_step = across;
 	tor->lattice[0] = minimum_of(32, (int)(2.0f * half_length / across) + 3);
 	tor->lattice[1] = minimum_of(32, (int)(2.0f * half_width / (across * 0.866f)) + 3);
