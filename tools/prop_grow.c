@@ -2402,6 +2402,29 @@ static bool carve(const scene_t *scene, const prop_recipe_t *recipe, float stone
 			break;
 		}
 		surface_normals(&made);
+		// (columns of basalt: each vertex's normal its surface's own, by the
+		// distance's slope there: their faces flat, its big triangles' normals
+		// averaged over their edges shaded them in bands)
+		if (scene->tor != NULL && recipe->kind == PROP_KIND_TOR && recipe->shape_only == 6)
+		{
+			float h = grid.cell * 0.5f;
+
+			for (size_t i = 0; i < made.vertex_count; i++)
+			{
+				vec_t p = vertex_position(&made, (uint32_t)i);
+				vec_t slope = vec(scene_distance(scene, vec(p.x + h, p.y, p.z), 1e9f) - scene_distance(scene, vec(p.x - h, p.y, p.z), 1e9f),
+					scene_distance(scene, vec(p.x, p.y + h, p.z), 1e9f) - scene_distance(scene, vec(p.x, p.y - h, p.z), 1e9f),
+					scene_distance(scene, vec(p.x, p.y, p.z + h), 1e9f) - scene_distance(scene, vec(p.x, p.y, p.z - h), 1e9f));
+
+				if (dot(slope, slope) > 1e-12f)
+				{
+					slope = normalized(slope);
+					made.vertices[i].normal[0] = slope.x;
+					made.vertices[i].normal[1] = slope.y;
+					made.vertices[i].normal[2] = slope.z;
+				}
+			}
+		}
 		// (each level at least as far off as the one before)
 		previous_error = maximum_of(surface_error(&grid, &made), previous_error);
 		step_time(level == 0 ? "normals, its error" : "level: normals, its error", &since);
