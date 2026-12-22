@@ -253,7 +253,7 @@ build/miniz_implementation.o: CFLAGS += -w
 
 # Desktop tools: not part of the game, never shipped with it
 TOOLS = tools/potop_convert tools/potop_plant tools/plant_editor tools/potop_prop tools/prop_editor tools/house_editor tools/cloud_bake tools/potop_texture \
-	tools/potop_house tools/house_view tools/potop_module tools/potop_twig tools/wreck_export
+	tools/potop_house tools/house_view tools/potop_module tools/potop_twig tools/wreck_export tools/potop_rock
 
 tools: $(TOOLS)
 
@@ -273,6 +273,13 @@ tools/potop_prop: tools/potop_prop.c tools/prop_grow.c tools/prop_grow.h tools/p
 		build/stb_implementation.o
 	$(CC) $(filter-out -fopenmp -MMD -MP,$(CFLAGS)) -Wno-format-truncation -Itools -o $@ tools/potop_prop.c tools/prop_grow.c tools/prop_sheet.c \
 		build/stb_implementation.o -lm
+
+# The rockator (tors, big rock formations, by a plan): straight into .pobj
+# (with OpenMP, unlike the others: its grid has a hundred million cells)
+tools/potop_rock: tools/potop_rock.c tools/rock_grow.c tools/rock_grow.h tools/prop_grow.c tools/prop_grow.h tools/prop_sheet.c tools/prop_sheet.h \
+		engine/object_format.h build/stb_implementation.o
+	$(CC) $(filter-out -MMD -MP,$(CFLAGS)) -Wno-format-truncation -Itools -o $@ tools/potop_rock.c tools/rock_grow.c tools/prop_grow.c tools/prop_sheet.c \
+		build/stb_implementation.o $(filter -fopenmp,$(CFLAGS)) -lm
 
 # The house maker (timber framed and stone houses): straight into .pobj
 HOUSE_SOURCES = tools/house_grow.c tools/house_textures.c tools/house_atlas.c tools/house_grow.h engine/object_format.h engine/module_file.c \

@@ -1,0 +1,127 @@
+# The first tor, after a photograph of one on Dartmoor: a tower with an
+# overhanging cap, a wall beside it, two low wings, slabs slid and fallen
+
+moss 0.15
+lichen 0.35
+texture_meters 2
+
+stack tower
+	at -1.8 -0.4 0
+	turn 2.8648 0.573 -0.8594
+	wave 0.13
+	jitter 0.1
+	seed 11
+	outline -2.2,1.1 -1.5,2 1.8,2.15 2.2,1.3 2.2,-1.8 1.1,-2.2 -1.9,-2
+	bed 2.05 out 0.22 shift -0.1 0.05 round 0.34 joints -1
+	bed 1.05 out 0.05 round 0.28
+	bed 0.26 out -0.45 shift 0.1 0 round 0.15
+	bed 1.2 out 0.2 shift -0.1 0.05 round 0.4
+	bed 0.3 out 0.16 shift -0.05 0 round 0.22
+	bed 0.42 out -0.04 round 0.22 joints 1.25
+	bed 1.65 out 0.02 shift 0.05 0 round 0.42 joints 1.25 cross 0.2
+	bed 0.32 out -0.3 shift 0.1 0 round 0.24 joints 0.2
+
+stack cap
+	at -1.15 6.42 0.05
+	turn -8.5944 2.2918 6.3025
+	wave 0.12
+	jitter 0.14
+	seed 23
+	outline -2.1,0.7 -1.2,1.6 0.9,1.75 2,0.8 1.9,-0.9 0.6,-1.7 -1.5,-1.4
+	bed 0.36 out -0.2 shift -0.45 0 round 0.24
+	bed 1.8 out 0.3 shift -0.25 0 round 0.95
+	bed 0.5 out -0.1 shift 0.4 0 round 0.36
+	bed 0.66 out -0.62 shift 0.5 0.1 round 0.55
+
+stack middle
+	at 2.45 -0.4 -0.2
+	turn -2.2918 0.8594 0.573
+	wave 0.12
+	jitter 0.1
+	seed 37
+	outline -2.4,1.7 1.7,1.8 2.4,1 2.3,-1.7 0.9,-2.1 -2.3,-1.8
+	bed 2.6 out 0.16 round 0.3 joints 0.2
+	bed 0.55 out 0.02 round 0.24 joints 0.2
+	bed 1.45 out 0.08 round 0.34 joints 0.2
+	bed 0.38 out 0 round 0.22 joints 0.2
+	bed 0.95 out 0.04 round 0.34 joints -1 0.2
+	bed 0.6 out -0.12 round 0.36 joints -1 0.2
+	bed 0.36 out -0.4 shift 0.5 0 round 0.26
+
+stack right
+	at 6.4 -0.4 -0.8
+	turn -8.0214 0 -2.0054
+	wave 0.11
+	jitter 0.13
+	seed 41
+	outline -2.2,1.5 1.5,1.4 2.2,0.6 2,-1.3 -2.2,-1.6
+	bed 1.75 out 0.16 round 0.3 joints 0.4
+	bed 0.85 out 0 round 0.28 joints 0.4
+	bed 0.42 out 0.08 shift 0.15 0 round 0.22
+	bed 0.95 out -0.04 round 0.3 joints -0.7
+	bed 0.4 out 0.06 shift 0.15 0 round 0.24 joints -0.7
+	bed 0.62 out 0 shift 0.1 0 round 0.3
+	bed 0.4 out -0.25 shift -0.9 0 round 0.26
+
+stack left
+	at -5.6 -0.3 -0.9
+	turn 9.1673 0 2.8648
+	wave 0.11
+	jitter 0.12
+	seed 53
+	outline -1.7,1.1 1.5,1.4 1.8,-1.2 -1.3,-1.3
+	bed 1.3 out 0.2 round 0.3
+	bed 0.55 out 0 shift 0.1 0 round 0.24
+	bed 0.9 out 0.02 round 0.3 joints 0.4
+	bed 0.4 out 0.1 shift -0.1 0 round 0.24
+	bed 0.7 out 0.02 shift 0.1 0 round 0.32
+	bed 0.4 out -0.25 shift 0.6 0 round 0.28
+
+stack front
+	at 2.1 -0.4 2
+	turn 6.8755 1.7189 5.7296
+	wave 0.24
+	jitter 0.1
+	seed 67
+	outline -1.7,0.6 -1,1.1 1.2,1 1.7,0.2 1.6,-1.2 -1.6,-1.2
+	bed 0.85 out 0.14 round 0.28
+	bed 1.45 out 0.02 round 0.36 joints -0.8
+	bed 0.6 out 0 round 0.3
+	bed 0.45 out -0.18 shift -0.1 0 round 0.28
+
+stack back
+	at 0.6 -0.4 -2.9
+	turn -12.6051 -1.7189 3.4377
+	wave 0.14
+	jitter 0.13
+	seed 71
+	outline -3,1.2 3.2,1.2 2.6,-0.8 0.4,-1.3 -2.5,-0.9
+	bed 1.4 out 0.1 round 0.3 joints 0.9
+	bed 0.95 out 0 round 0.28 joints 0.2
+	bed 0.5 out -0.1 shift 0.4 0 round 0.24 joints 1.2
+	bed 0.8 out -0.35 shift 0.8 0 round 0.3 joints 0.6
+
+# slabs slid and tilted, on the wall
+loose 2.55 6.72 -0.3 turn 8.5944 2.8648 28.6479 size 1.3 0.24 0.9 lens 0.45 round 0.26 seed 101
+loose 2.78 7.06 -0.35 turn 2.8648 1.1459 32.6586 size 1.25 0.2 0.85 lens 0.45 round 0.24 seed 102
+loose 2.6 7.36 -0.3 turn 14.3239 2.2918 37.8152 size 1.15 0.22 0.8 lens 0.45 round 0.26 seed 103
+# leaning in the gap between the left wing and the tower
+loose -4.15 1.5 0.35 turn 5.7296 5.7296 54.431 size 1.75 0.42 0.9 lens 0.1 round 0.26 seed 111
+loose -4.75 0.7 1.25 turn -8.5944 14.3239 35.5234 size 1.25 0.34 0.75 lens 0.1 round 0.24 seed 112
+loose -4.35 3.55 -0.5 turn 11.4592 0 3.4377 size 1.1 0.24 0.9 lens 0.4 round 0.26 seed 113
+# fallen, at the foot
+loose 5.7 1.35 1.35 turn 22.9183 14.3239 -31.5127 size 1.45 0.75 1 lens 0.1 round 0.3 seed 121
+loose 6.3 0.45 3 turn -17.1887 6.8755 -6.8755 size 1.9 0.75 1.2 lens 0.2 round 0.34 seed 122
+loose 4.35 0.55 2.1 turn 51.5662 17.1887 40.107 size 0.85 0.5 0.7 lens 0.1 round 0.26 seed 123
+loose -3.4 0.25 2.6 turn 11.4592 2.8648 2.8648 size 1.2 0.45 0.7 lens 0.2 round 0.28 seed 124
+loose -0.6 0.15 3.3 turn -11.4592 5.7296 4.5837 size 1 0.4 0.6 lens 0.2 round 0.26 seed 125
+loose -5.2 0.4 -3.4 turn 45.8366 11.4592 14.3239 size 1.3 0.6 0.9 lens 0.1 round 0.3 seed 126
+loose 5.4 0.4 -3.7 turn 17.1887 -17.1887 11.4592 size 1.4 0.55 0.9 lens 0.1 round 0.3 seed 127
+# behind
+loose 2.6 1.1 -3.9 turn 17.1887 -42.9718 5.7296 size 1.3 0.34 1.35 lens 0.1 round 0.26 seed 131
+loose -2.3 0.7 -3.5 turn -22.9183 -28.6479 -11.4592 size 1.2 0.5 1 lens 0.1 round 0.28 seed 132
+
+# bedrock showing round the foot, mostly buried
+ring 13 center 0.5 -0.3 reach 7.6 3.7 spread 0.04 size 0.8 1.5 flat 0.4 sink 0.18 tilt 8 round 0.26 seed 400
+# stones
+ring 26 center 0.6 0 reach 8.8 5.4 spread 0.12 size 0.3 0.7 flat 0.6 sink -0.05 tilt 20 round 0.1 seed 300
