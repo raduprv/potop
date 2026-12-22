@@ -267,7 +267,7 @@ typedef struct
 	bool rock_cost_hunting;
 	bool rock_cost_settled;            // the frames drawn before the turn are out of the timer's sums
 	uint64_t rock_cost_ticks;          // when the turn began (SDL_GetTicks)
-	double rock_cost_results[9];
+	double rock_cost_results[13];
 	bool rays_started;                 // the rays' scene and that window turned on once, where the card has rays (the first frame)
 	ambient_occlusion_t ambient_occlusion; // the small scale ambient occlusion from the scene's depth (ambient_occlusion.h)
 	grass_t grass;                 // blades made on the GPU every frame (grass.h)

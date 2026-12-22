@@ -1935,16 +1935,16 @@ void console_run_command(console_t *console, potop_t *potop, const char *line, c
 			potop->world.rock_cost_hunting = true;
 			potop->world.rock_cost_settled = false;
 			potop->world.rock_cost_ticks = SDL_GetTicks();
-			SDL_Log("rock_cost all: 18 seconds, the picture changing as each part is left out; stand still");
+			SDL_Log("rock_cost all: 26 seconds, the picture changing as each part is left out; stand still");
 		}
 		else
 		{
 			if (has_first)
 			{
-				potop->world.rock_cost_test = SDL_clamp(SDL_atoi(first), 0, 8);
+				potop->world.rock_cost_test = SDL_clamp(SDL_atoi(first), 0, 12);
 				potop->world.rock_cost_hunting = false;
 			}
-			SDL_Log("rock_cost %d: the stone's shader leaves out %s (0 to 8, or all; then gpu_times twice, and its rocks row against 0's)",
+			SDL_Log("rock_cost %d: the stone's shader leaves out %s (0 to 12, or all; then gpu_times twice, and its rocks row against 0's)",
 				potop->world.rock_cost_test, world_rock_cost_name(potop->world.rock_cost_test));
 		}
 	}

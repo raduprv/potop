@@ -365,9 +365,11 @@ static void follow_far_shadow_square(world_t *world, const camera_t *camera)
 const char *world_rock_cost_name(int test)
 {
 	static const char *const left_out[] = { "nothing (as it is)", "the moss, the lichen and the snow", "the crystals", "the sky looked up",
-		"the shadows (the clouds', the maps')", "the water looked up", "the decals", "its textures (colour, normal, orm)", "everything: one grey" };
+		"the shadows (the clouds', the maps')", "the water looked up", "the decals", "its textures (colour, normal, orm)", "everything: one grey",
+		"of the first: the moss on dry land", "of the first: the lichen's round patches", "of the first: all the lichen",
+		"of the first: the moss under water" };
 
-	return left_out[SDL_clamp(test, 0, 8)];
+	return left_out[SDL_clamp(test, 0, 12)];
 }
 
 // (Radu's: what moves farther from the eye than this does not have the
@@ -502,14 +504,14 @@ static void render_frame(world_t *world, camera_t *camera, const world_render_op
 			world->rock_cost_results[world->rock_cost_test] = gpu_timer_average(&world->gpu_timer, GPU_PASS_ROCKS);
 			world->rock_cost_settled = false;
 			world->rock_cost_ticks = SDL_GetTicks();
-			if (world->rock_cost_test < 8)
+			if (world->rock_cost_test < 12)
 			{
 				world->rock_cost_test++;
 			}
 			else
 			{
 				SDL_Log("rock_cost all: the rocks' milliseconds a frame (gpu_times' rocks), the stone's shader leaving out:");
-				for (int test = 0; test <= 8; test++)
+				for (int test = 0; test <= 12; test++)
 				{
 					SDL_Log("  %d  %6.3f  %+7.3f  %s", test, world->rock_cost_results[test], world->rock_cost_results[test] - world->rock_cost_results[0],
 						world_rock_cost_name(test));

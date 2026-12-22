@@ -279,6 +279,11 @@ float prop_lichen(vec3 point, float scale, float offset, float amount, float ope
 	out float across_out)
 {
 	vec3 cell = floor(point);
+	vec3 inside = point - cell;
+	// (no patch's radius is more than this: a cell farther from the point
+	// than it has none that reaches here, and is not looked at; of the 27
+	// some eight are left, the picture the same)
+	float reach = 0.55 * raggedness;
 	float best = 0.0;
 
 	number_out = 0.0;
@@ -289,7 +294,14 @@ float prop_lichen(vec3 point, float scale, float offset, float amount, float ope
 		{
 			for (int x = -1; x <= 1; x++)
 			{
-				vec3 other = cell + vec3(x, y, z);
+				vec3 first = vec3(x, y, z);
+				vec3 gap = max(max(first - inside, inside - first - 1.0), 0.0);
+
+				if (dot(gap, gap) >= reach * reach)
+				{
+					continue;
+				}
+				vec3 other = cell + first;
 				float number = prop_hash(other + 5.7);
 
 				if (number >= amount * open)
@@ -385,8 +397,10 @@ vec3 rock_crystals(vec3 point)
 // the texture table alone, where a draw's words can be changed): 1 the
 // moss, the lichen and the snow, 2 the crystals, 3 the sky looked up, 4 the
 // shadows (the clouds', the maps'), 5 the water looked up, 6 the decals, 7
-// its textures (colour, normal, orm), 8 everything: one grey. In every
-// other shader a constant 0: nothing of it is left in them
+// its textures (colour, normal, orm), 8 everything: one grey; of the
+// first, 9 the moss on dry land, 10 the lichen's round patches, 11 all the
+// lichen, 12 the moss under water. In every other shader a constant 0:
+// nothing of it is left in them
 #if defined(ROCK) && defined(MATERIAL_TABLE)
 int rock_test = 0;
 #else
@@ -558,6 +572,14 @@ void main()
 	{
 		weathering_parameters.y = -1.0;
 		weathering_parameters.z = 0.0;
+	}
+	if (rock_test == 9)
+	{
+		weathering_parameters.w = 0.0;
+	}
+	if (rock_test == 11)
+	{
+		weathering_parameters.y = 0.0;
 	}
 #endif
 	surface_uv = texture_uv;
@@ -869,7 +891,7 @@ void main()
 	float water_moss = 0.0;
 
 #ifndef BUILDING
-	if (weathering_parameters.y >= 0.0)
+	if (weathering_parameters.y >= 0.0 && rock_test != 12)
 	{
 		water_moss = water_moss_share(water, normal, model_point);
 	}
@@ -1017,7 +1039,7 @@ void main()
 					albedo = mix(albedo, crust, crusts * 0.75);
 				}
 			}
-			sizes = round_amount > 0.01 ? sizes : 0;
+			sizes = round_amount > 0.01 && rock_test != 10 ? sizes : 0;
 #endif
 			for (int size = 0; size < sizes; size++)
 			{
