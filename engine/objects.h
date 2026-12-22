@@ -843,6 +843,8 @@ typedef struct
 	uint32_t seasons_table_generation;
 	uint32_t type_table_generation;   // counts the types' tables made (type_table)
 	float *type_table;             // the GPU's per type table, kept (type_buffer: 4 floats a type)
+	float *model_table;            // and its per model one (objects_cull.comp's models), kept for objects_instance_level
+	int model_table_count;
 	float tips_first_month;                       // the new growth's months (the foliage's lighter tips)
 	float tips_last_month;
 	bool pbr_shading;                             // render.pbr_shading, for the frame being drawn
@@ -911,6 +913,14 @@ typedef enum
 // of hits written (at most maximum_hits)
 int objects_raycast(objects_t *objects, vec3_t origin, vec3_t direction, float maximum_distance, objects_ray_mode_t mode,
 	object_ray_hit_t *hits, int maximum_hits);
+
+// What the camera's culling draws an object as, seen from eye: its level
+// of detail (0 the finest; objects_cull.comp's rule, worked out here for
+// the one), or its impostor (*impostor_out); its mesh's triangles at that
+// level and at the finest, how many levels its model has (1: no coarser
+// ones). -1: no such object, or nothing known of its model yet
+int objects_instance_level(const objects_t *objects, int instance, vec3_t eye, bool *impostor_out, int *triangles_out, int *finest_triangles_out,
+	int *levels_out);
 
 // Highlights one object (-1: none) in a color (sRGB, 0..1); valid until the
 // instance list changes

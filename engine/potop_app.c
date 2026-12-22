@@ -823,7 +823,7 @@ static void update_look_pick(potop_t *potop, int pixel_width, int pixel_height)
 	object_ray_hit_t hit;
 	int hits;
 	int instance = -1;
-	char text[160];
+	char text[288];
 
 	if (!input->pick_held || input->keyboard_captured)
 	{
@@ -864,7 +864,31 @@ static void update_look_pick(potop_t *potop, int pixel_width, int pixel_height)
 		const object_instance_t *object = &potop->world.objects.instances[instance];
 		const object_type_t *type = &potop->world.objects.types.types[object->type];
 
-		SDL_snprintf(text, sizeof(text), "%s (model %s) #%u, %.1f m", type->name, type->model_path, object->id, (double)hit.distance);
+		bool impostor = false;
+		int triangles = 0;
+		int finest = 0;
+		int levels = 1;
+		int level = objects_instance_level(&potop->world.objects, instance, potop->camera.eye_position, &impostor, &triangles, &finest, &levels);
+		char drawn[96];
+
+		// (how it is drawn now, from where the eye is: as the culling has it)
+		if (level < 0)
+		{
+			SDL_strlcpy(drawn, "level not known", sizeof(drawn));
+		}
+		else if (impostor)
+		{
+			SDL_snprintf(drawn, sizeof(drawn), "its impostor (%d triangles whole)", finest);
+		}
+		else if (levels <= 1)
+		{
+			SDL_snprintf(drawn, sizeof(drawn), "no levels, %d triangles", finest);
+		}
+		else
+		{
+			SDL_snprintf(drawn, sizeof(drawn), "LOD %d: %d of %d triangles", level, triangles, finest);
+		}
+		SDL_snprintf(text, sizeof(text), "%s (model %s) #%u, %.1f m, %s", type->name, type->model_path, object->id, (double)hit.distance, drawn);
 	}
 	else
 	{

@@ -1855,6 +1855,8 @@ void objects_destroy(objects_t *objects)
 	}
 	object_texture_cache_destroy(&objects->textures);
 	SDL_free(objects->type_table);
+	SDL_free(objects->model_table);
+	objects->model_table = NULL;
 	SDL_free(objects->models);
 	SDL_free(objects->module_entries);
 	SDL_free(objects->module_indices);
@@ -5071,7 +5073,10 @@ static bool upload_tables(objects_t *objects)
 	objects->type_table = types;
 	// (its shares are the new table's own: objects_update_seasons' again)
 	objects->type_table_generation++;
-	SDL_free(models);
+	// (kept: objects_instance_level reads it)
+	SDL_free(objects->model_table);
+	objects->model_table = models;
+	objects->model_table_count = model_count;
 	SDL_free(draws);
 	SDL_free(pool_bases);
 	objects->gpu_tables_ready = ok;
@@ -8918,6 +8923,98 @@ void objects_refresh_ground(objects_t *objects, const terrain_t *terrain, int in
 
 	instance->ground_height = ground_height_under(terrain, instance->x, instance->z, footprint_of(objects, instance)) - sink_of(objects, instance);
 	objects_touch(objects, instance_index);
+}
+
+int objects_instance_level(const objects_t *objects, int instance, vec3_t eye, bool *impostor_out, int *triangles_out, int *finest_triangles_out,
+	int *levels_out)
+{
+	const object_instance_t *object;
+	const object_model_t *model;
+	const float *row;
+	int model_index;
+	int level = 0;
+	int triangles = 0;
+	int finest = 0;
+	float distance;
+	float dx;
+	float dy;
+	float dz;
+
+	*impostor_out = false;
+	*triangles_out = 0;
+	*finest_triangles_out = 0;
+	*levels_out = 1;
+	if (instance < 0 || instance >= objects->instance_count || objects->model_table == NULL)
+	{
+		return -1;
+	}
+	object = &objects->instances[instance];
+	model_index = objects->types.types[object->type].model;
+	if (model_index < 0 || model_index >= objects->model_table_count || model_index >= objects->model_count)
+	{
+		return -1;
+	}
+	model = &objects->models[model_index];
+	row = &objects->model_table[MODEL_FLOATS * model_index];
+	dx = object->x - eye.x;
+	dy = object->ground_height + object->lift_meters - eye.y;
+	dz = object->z - eye.z;
+	distance = SDL_max(SDL_sqrtf(dx * dx + dy * dy + dz * dz), 0.01f);
+	// Its impostor (the camera's pass: objects_cull.comp, visible)
+	if (objects->impostors_enabled)
+	{
+		float radius = row[7] * object->scale;
+		float factor = row[19] < 0.0f ? objects->plant_impostor_factor : objects->impostor_factor;
+		float own_meters = row[24];
+
+		if (factor > 0.0f)
+		{
+			*impostor_out = radius > 0.0f && radius * factor < distance && distance >= SDL_max(objects->impostor_least_meters, 0.0f);
+			if (own_meters > 0.0f)
+			{
+				*impostor_out = radius > 0.0f && distance >= own_meters;
+			}
+		}
+	}
+	// Its level of detail (the same shader's)
+	if (row[8] > 0.5f)
+	{
+		*levels_out = LOD_LEVELS;
+		if (objects->lod_enabled && objects->lod_factor > 0.0f)
+		{
+			float prop_pixels = SDL_clamp(objects->prop_lod_pixels, 0.05f, 50.0f);
+			float first_pixels = lod_base_pixels[0] / SDL_max(objects->lod_distance_scale, 0.05f);
+			float least_height = objects->lod_full_detail_meters > 0.0f ? objects->lod_full_detail_meters * first_pixels / objects->lod_factor : 0.0f;
+
+			for (int k = 0; k < 3; k++)
+			{
+				if (row[8] > 2.5f)
+				{
+					level += distance >= row[9 + k] ? 1 : 0;
+				}
+				else if (row[8] > 1.5f)
+				{
+					level += row[9 + k] * object->scale * objects->lod_factor / distance < prop_pixels ? 1 : 0;
+				}
+				else
+				{
+					float height = SDL_max(row[9] * object->scale, least_height);
+
+					level += height * objects->lod_factor / distance < lod_base_pixels[k] / SDL_max(objects->lod_distance_scale, 0.05f) ? 1 : 0;
+				}
+			}
+		}
+	}
+	for (int k = 0; k < model->material_count; k++)
+	{
+		const object_material_t *material = &model->materials[k];
+
+		finest += material->index_count / 3;
+		triangles += (level > 0 && material->lods ? material->lod_index_count[level - 1] : material->index_count) / 3;
+	}
+	*triangles_out = triangles;
+	*finest_triangles_out = finest;
+	return level;
 }
 
 void objects_set_highlight(objects_t *objects, int instance, const float color[3])
