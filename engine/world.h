@@ -261,6 +261,13 @@ typedef struct
 	bool water_plenty;                 // enough of it by the last answers (the mirror and the reflections are worth their cost)
 	uint32_t water_pixels;             // the last answer (the console's gpu_times)
 	bool water_asked;                  // the card can be asked that (the frame's occlusion queries begun)
+	int rock_cost_test;                // what the stone's shader leaves out, to time its parts (the console's rock_cost; prop_body.glsl's rock_test)
+	// The console's rock_cost all: each of them in turn, two seconds each,
+	// the rocks' milliseconds with it told at the end (world_render.c)
+	bool rock_cost_hunting;
+	bool rock_cost_settled;            // the frames drawn before the turn are out of the timer's sums
+	uint64_t rock_cost_ticks;          // when the turn began (SDL_GetTicks)
+	double rock_cost_results[9];
 	bool rays_started;                 // the rays' scene and that window turned on once, where the card has rays (the first frame)
 	ambient_occlusion_t ambient_occlusion; // the small scale ambient occlusion from the scene's depth (ambient_occlusion.h)
 	grass_t grass;                 // blades made on the GPU every frame (grass.h)
@@ -669,5 +676,8 @@ void world_gather_areas(world_t *world, map_features_t *features);
 void world_apply_areas(world_t *world, const map_features_t *features);
 void world_gather_harvest(world_t *world, map_features_t *features);
 void world_apply_harvest(world_t *world, const map_features_t *features);
+
+// What the stone's shader leaves out at a rock_cost (0..8), in words
+const char *world_rock_cost_name(int test);
 
 #endif

@@ -361,6 +361,15 @@ static void follow_far_shadow_square(world_t *world, const camera_t *camera)
 // long after none of them reached the picture the mirror is still drawn
 // (water seen now and then between trunks keeps its mirror)
 #define WATER_OCCLUSION_SLOT 0
+
+const char *world_rock_cost_name(int test)
+{
+	static const char *const left_out[] = { "nothing (as it is)", "the moss, the lichen and the snow", "the crystals", "the sky looked up",
+		"the shadows (the clouds', the maps')", "the water looked up", "the decals", "its textures (colour, normal, orm)", "everything: one grey" };
+
+	return left_out[SDL_clamp(test, 0, 8)];
+}
+
 // (Radu's: what moves farther from the eye than this does not have the
 // near shadow map's moving layer drawn again for it; its shadow moves
 // when the layer is next drawn for something else, the still layer's
@@ -475,6 +484,41 @@ static void render_frame(world_t *world, camera_t *camera, const world_render_op
 	gpu_timer_begin_frame(&world->gpu_timer);
 	// (the whole frame: ended by who shows it, after the interface)
 	gpu_timer_begin(&world->gpu_timer, GPU_PASS_FRAME);
+	// The console's rock_cost all: the stone's shader with each of its parts
+	// left out in turn, the rocks' time with it (half a second for the
+	// frames drawn before to come back from the card, then a second and a
+	// half summed)
+	if (world->rock_cost_hunting)
+	{
+		uint64_t since = SDL_GetTicks() - world->rock_cost_ticks;
+
+		if (!world->rock_cost_settled && since >= 500)
+		{
+			gpu_timer_reset(&world->gpu_timer);
+			world->rock_cost_settled = true;
+		}
+		else if (world->rock_cost_settled && since >= 2000)
+		{
+			world->rock_cost_results[world->rock_cost_test] = gpu_timer_average(&world->gpu_timer, GPU_PASS_ROCKS);
+			world->rock_cost_settled = false;
+			world->rock_cost_ticks = SDL_GetTicks();
+			if (world->rock_cost_test < 8)
+			{
+				world->rock_cost_test++;
+			}
+			else
+			{
+				SDL_Log("rock_cost all: the rocks' milliseconds a frame (gpu_times' rocks), the stone's shader leaving out:");
+				for (int test = 0; test <= 8; test++)
+				{
+					SDL_Log("  %d  %6.3f  %+7.3f  %s", test, world->rock_cost_results[test], world->rock_cost_results[test] - world->rock_cost_results[0],
+						world_rock_cost_name(test));
+				}
+				world->rock_cost_test = 0;
+				world->rock_cost_hunting = false;
+			}
+		}
+	}
 	// Whether the water drawn a few frames ago reached the picture, by the
 	// card's own word (the water's mirror is not drawn for water behind
 	// trees and houses, which the boxes asked of the depth pyramid cannot
@@ -1342,7 +1386,7 @@ static void render_frame(world_t *world, camera_t *camera, const world_render_op
 		SDL_memcpy(scene.wind, world->objects.wind_uniform, sizeof(scene.wind));
 		scene.gusts[0] = world->objects.wind_uniform[4];
 		scene.gusts[1] = world->objects.wind_uniform[5];
-		scene.gusts[2] = 0.0f;
+		scene.gusts[2] = (float)world->rock_cost_test;
 		scene.gusts[3] = world->settings->render.grass_gust_sheen;
 		world->renderer.sky_bounce_texture = world->renderer.sky_occlusion_texture != NULL ? world->sky_occlusion.bounce_texture : NULL;
 		scene.sky_bounce[0] = world->lit_render.bounce_light;

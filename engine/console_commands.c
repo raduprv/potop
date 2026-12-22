@@ -1923,6 +1923,31 @@ void console_run_command(console_t *console, potop_t *potop, const char *line, c
 		potop->world.objects.far_shadow_tell = true;
 		SDL_Log("The far shadow map's draws: told when it is next begun (render.far_shadow_draw_seconds above 0)");
 	}
+	else if (SDL_strcmp(command, "rock_cost") == 0)
+	{
+		// The stone's shader with a part of it left out, to see in
+		// gpu_times' rocks what that part costs (prop_body.glsl, rock_test)
+		// ("rock_cost all": each in turn, two seconds each, a table at the
+		// end; stand still, the rocks in view)
+		if (has_first && SDL_strcmp(first, "all") == 0)
+		{
+			potop->world.rock_cost_test = 0;
+			potop->world.rock_cost_hunting = true;
+			potop->world.rock_cost_settled = false;
+			potop->world.rock_cost_ticks = SDL_GetTicks();
+			SDL_Log("rock_cost all: 18 seconds, the picture changing as each part is left out; stand still");
+		}
+		else
+		{
+			if (has_first)
+			{
+				potop->world.rock_cost_test = SDL_clamp(SDL_atoi(first), 0, 8);
+				potop->world.rock_cost_hunting = false;
+			}
+			SDL_Log("rock_cost %d: the stone's shader leaves out %s (0 to 8, or all; then gpu_times twice, and its rocks row against 0's)",
+				potop->world.rock_cost_test, world_rock_cost_name(potop->world.rock_cost_test));
+		}
+	}
 	else if (SDL_strcmp(command, "cloud_pieces") == 0)
 	{
 		// The still dome's work a pass: a sixteenth of it (16, as it was)

@@ -380,6 +380,19 @@ vec3 rock_crystals(vec3 point)
 }
 #endif
 
+// What the stone's shader leaves out, to tell what each part of it costs
+// (the console's rock_cost, through the scene's gusts' spare word; with
+// the texture table alone, where a draw's words can be changed): 1 the
+// moss, the lichen and the snow, 2 the crystals, 3 the sky looked up, 4 the
+// shadows (the clouds', the maps'), 5 the water looked up, 6 the decals, 7
+// its textures (colour, normal, orm), 8 everything: one grey. In every
+// other shader a constant 0: nothing of it is left in them
+#if defined(ROCK) && defined(MATERIAL_TABLE)
+int rock_test = 0;
+#else
+const int rock_test = 0;
+#endif
+
 // The three projections' weights (where the surface faces each way)
 vec3 triplanar_weights(vec3 normal)
 {
@@ -534,6 +547,19 @@ void main()
 	}
 #endif
 		scene_depth_write();
+#if defined(ROCK) && defined(MATERIAL_TABLE)
+	rock_test = int(scene_gusts.z + 0.5);
+	if (rock_test == 8)
+	{
+		fragment_color = vec4(0.4, 0.4, 0.4, 1.0);
+		return;
+	}
+	if (rock_test == 1)
+	{
+		weathering_parameters.y = -1.0;
+		weathering_parameters.z = 0.0;
+	}
+#endif
 	surface_uv = texture_uv;
 #ifdef BUILDING
 	if (relief_parameters.x > 0.5)
@@ -557,8 +583,11 @@ void main()
 
 		vec3 looked_up = world_position + vec3(out_flat / max(out_length, 1e-4) * SKY_LOOKUP_OUT_METERS * out_amount, 0.0).xzy;
 
-		sky_here = object_sky_seen(looked_up);
-		sky_tint_here = sky_tint_found;
+		if (rock_test != 3)
+		{
+			sky_here = object_sky_seen(looked_up);
+			sky_tint_here = sky_tint_found;
+		}
 #ifdef BUILDING
 		// A building's own body is in the occlusion too, all round it (under
 		// its eaves, over its door, its walls' feet): its baked sky_open has
@@ -581,7 +610,19 @@ void main()
 	// edge between them, a seam along each)
 	vec3 weights = triplanar_weights(own);
 	vec3 laid = model_point / max(weathering_parameters.x, 0.01);
-	vec4 color = triplanar != 0 ? triplanar_sample(color_texture, laid, weights) : texture(color_texture, surface_uv);
+	vec4 color = vec4(0.5, 0.5, 0.5, 1.0);
+
+	if (rock_test == 7)
+	{
+	}
+	else if (triplanar != 0)
+	{
+		color = triplanar_sample(color_texture, laid, weights);
+	}
+	else
+	{
+		color = texture(color_texture, surface_uv);
+	}
 	vec3 normal = normalize(world_normal);
 	vec3 surface_normal = normal;
 	float diffuse;
@@ -614,7 +655,12 @@ void main()
 	// A stone with textures of its own: what they tell of its shape, and its
 	// crystals, fading out where they get smaller than the pixels
 	bool own_maps = triplanar == 0;
-	vec4 rock_maps = own_maps ? texture(orm_texture, surface_uv) : vec4(1.0, 0.85, 0.0, 1.0);
+	vec4 rock_maps = vec4(1.0, 0.85, 0.0, 1.0);
+
+	if (own_maps && rock_test != 7)
+	{
+		rock_maps = texture(orm_texture, surface_uv);
+	}
 	float rock_crevice = 1.0 - smoothstep(0.30, 0.85, rock_maps.r);
 	float rock_smooth = 0.0;
 	{
@@ -625,7 +671,7 @@ void main()
 		float pixel = rock_pixel_meters * ROCK_CRYSTALS_A_METER;
 		float seen = own_maps ? 1.0 - smoothstep(0.25, 0.8, pixel) : 0.0;
 
-		if (seen > 0.0)
+		if (seen > 0.0 && rock_test != 2)
 		{
 			vec3 crystal = rock_crystals(model_point);
 			// (and each a little uneven, seen from very near)
@@ -817,7 +863,7 @@ void main()
 	float wet = weather.y * (0.35 + 0.65 * clamp(normal.y, 0.0, 1.0)) * (1.0 - building_shelter);
 	// The water there now (ground_water.glsl): wet under it
 	int water_kind = WATER_SOLID;
-	water_at_t water = water_at(world_position, dry > 0.5);
+	water_at_t water = water_at(world_position, dry > 0.5 || rock_test == 5);
 
 	// The moss on the rocks under water
 	float water_moss = 0.0;
@@ -1076,9 +1122,9 @@ void main()
 	bool sun_reaches = alpha_tested != 0 || dot(surface_normal, sun_direction) > -0.06 || wet > 0.0 || water.to_surface < 1e5;
 	// (the clouds' first: where they keep the sun off, nothing of the shadow
 	// maps is seen, and they are not looked up)
-	float shadowed = sun_reaches ? cloud_light(world_position, sun_direction) : 0.0;
+	float shadowed = !sun_reaches ? 0.0 : (rock_test == 4 ? 1.0 : cloud_light(world_position, sun_direction));
 
-	if (shadowed > 0.01)
+	if (shadowed > 0.01 && rock_test != 4)
 	{
 		shadowed *= sun_visibility(shadow_position, near_shadow_position);
 	}
@@ -1090,7 +1136,12 @@ void main()
 		vec3 view = normalize(eye_position - world_position);
 		vec3 tangent = world_tangent.xyz - normal * dot(normal, world_tangent.xyz);
 #ifdef ROCK
-		vec4 orm = own_maps ? vec4(rock_maps.r, rock_maps.g - 0.2 * rock_smooth, 0.0, 1.0) : triplanar_sample(orm_texture, laid, weights);
+		vec4 orm = vec4(rock_maps.r, rock_maps.g - 0.2 * rock_smooth, 0.0, 1.0);
+
+		if (!own_maps && rock_test != 7)
+		{
+			orm = triplanar_sample(orm_texture, laid, weights);
+		}
 #else
 		vec4 orm = triplanar != 0 ? triplanar_sample(orm_texture, laid, weights) : texture(orm_texture, surface_uv);
 #endif
@@ -1105,7 +1156,10 @@ void main()
 		// the object is; else in the tangent frame (none where the model has
 		// no usable tangent). What grows on it and the snow smooth it over
 #ifndef MOSS_SHELL
-		if (triplanar != 0)
+		if (rock_test == 7)
+		{
+		}
+		else if (triplanar != 0)
 		{
 			vec3 bent = rotate(turning, triplanar_normal(laid, own, weights));
 
@@ -1153,7 +1207,10 @@ void main()
 #endif
 #ifndef MOSS_SHELL
 		// The decals over it all (a bullet's hole through the moss too)
-		apply_decals(world_position, surface_normal, albedo, normal, roughness);
+		if (rock_test != 6)
+		{
+			apply_decals(world_position, surface_normal, albedo, normal, roughness);
+		}
 #endif
 		{
 			float normal_view = max(dot(normal, view), 1e-4);
@@ -1199,7 +1256,10 @@ void main()
 #ifndef MOSS_SHELL
 		float plain_roughness = 1.0;
 
-		apply_decals(world_position, surface_normal, albedo, normal, plain_roughness);
+		if (rock_test != 6)
+		{
+			apply_decals(world_position, surface_normal, albedo, normal, plain_roughness);
+		}
 #endif
 		lit = albedo * (sun_color * sun * sun_shade + ((surroundings(normal) + object_bounce(world_position, normal, sky_here))
 			+ local_light(world_position, normal, alpha_tested != 0 ? 0.4 : 0.0)) * shade);
