@@ -269,65 +269,53 @@ float detail_noise(vec3 point, float per_meter)
 // counted, not only the nearest point's (a patch reaches past its cell: it
 // would be cut straight along the cells' borders). How much of it is
 // covered (0..1), the most covering patch's number and how far from its
-// middle, of its radius (raggedness: its radius times this). Whether a
-// patch is there goes by the colonies at its middle (point is the model's
-// times scale, plus offset), and by open here, softly: a patch fades where
-// the stone stops being open, it is not cut off along a line. (A cell's
-// number first, one hash: no patch can be there unless it is below
-// amount * open, the most chance there is; most cells are done with then)
+// middle, of its radius (raggedness: its radius times this, half a cell
+// at most). Whether a patch is there goes by the colonies and by open
+// here (point is the model's times scale, plus offset), softly: a patch
+// fades where the stone stops being open or the colonies end, it is not
+// cut off along a line.
+// (It was the dearest thing a stone's pixel did, 1.3 ms of the rocks' 2.5
+// on Radu's card: 27 cells looked at, a read of the colonies in each, for
+// each of the two sizes. Eight cells and one read now)
 float prop_lichen(vec3 point, float scale, float offset, float amount, float open, float raggedness, out float number_out,
 	out float across_out)
 {
-	vec3 cell = floor(point);
-	vec3 inside = point - cell;
-	// (no patch's radius is more than this: a cell farther from the point
-	// than it has none that reaches here, and is not looked at; of the 27
-	// some eight are left, the picture the same)
-	float reach = 0.55 * raggedness;
+	// (the eight cells nearest the point: with no patch's radius over half
+	// a cell, none in any other reaches here)
+	vec3 base = floor(point - 0.5);
+	// (the colonies here, once: at each patch's own middle they were a read
+	// a cell; they change over many cells, a patch is as much there at its
+	// rim as at its middle but where the colonies end, softly)
+	float colonies = prop_noise((point - offset) / scale * 1.7 + 9.0);
+	float chance = amount * open * smoothstep(0.3, 0.7, colonies + 0.3 * amount);
 	float best = 0.0;
 
 	number_out = 0.0;
 	across_out = 1.0;
-	for (int z = -1; z <= 1; z++)
+	if (chance <= 0.0)
 	{
-		for (int y = -1; y <= 1; y++)
+		return 0.0;
+	}
+	for (int corner = 0; corner < 8; corner++)
+	{
+		vec3 other = base + vec3(corner & 1, (corner >> 1) & 1, corner >> 2);
+		float number = prop_hash(other + 5.7);
+		float there = clamp((chance - number) / 0.12, 0.0, 1.0);
+
+		if (there <= 0.0)
 		{
-			for (int x = -1; x <= 1; x++)
-			{
-				vec3 first = vec3(x, y, z);
-				vec3 gap = max(max(first - inside, inside - first - 1.0), 0.0);
+			continue;
+		}
+		vec3 middle = other + vec3(prop_hash(other), prop_hash(other + 11.3), prop_hash(other + 27.1));
+		float radius = min((0.25 + 0.3 * fract(number * 7.13)) * raggedness, 0.5);
+		float distance = length(point - middle);
+		float covered = (1.0 - smoothstep(radius * 0.7, radius, distance)) * there;
 
-				if (dot(gap, gap) >= reach * reach)
-				{
-					continue;
-				}
-				vec3 other = cell + first;
-				float number = prop_hash(other + 5.7);
-
-				if (number >= amount * open)
-				{
-					continue;
-				}
-				vec3 middle = other + vec3(prop_hash(other), prop_hash(other + 11.3), prop_hash(other + 27.1));
-				float colonies = prop_noise((middle - offset) / scale * 1.7 + 9.0);
-				float chance = amount * open * smoothstep(0.3, 0.7, colonies + 0.3 * amount);
-				float there = clamp((chance - number) / 0.12, 0.0, 1.0);
-
-				if (there <= 0.0)
-				{
-					continue;
-				}
-				float radius = (0.25 + 0.3 * fract(number * 7.13)) * raggedness;
-				float distance = length(point - middle);
-				float covered = (1.0 - smoothstep(radius * 0.7, radius, distance)) * there;
-
-				if (covered > best)
-				{
-					best = covered;
-					number_out = number;
-					across_out = distance / radius;
-				}
-			}
+		if (covered > best)
+		{
+			best = covered;
+			number_out = number;
+			across_out = distance / radius;
 		}
 	}
 	return best;
