@@ -712,34 +712,71 @@ static float fine_distance(const rock_surface_t *surface, const float at[3])
 		+ 0.005f * noise(turned_x * 9.0f, y * 9.0f, turned_z * 9.0f, 44u));
 }
 
-// Granite, seen from a hand's breadth: its crystals (pale feldspar, gray
-// quartz, black mica), some a centimeter and more across. How light (1: the
-// stone's own), and how warm
-static void crystals(const float at[3], float *light, float *warmth)
+static void crystal(float kind, float out[3])
 {
-	const float often = 62.0f;
-	float p[3] = { at[0] * often, at[1] * often, at[2] * often };
-	int cell[3] = { (int)floorf(p[0]), (int)floorf(p[1]), (int)floorf(p[2]) };
+	float own = kind * 41.0f - floorf(kind * 41.0f);
+
+	out[0] = kind < 0.17f ? 0.50f + 0.25f * own : (kind < 0.5f ? 0.84f + 0.16f * own : 1.06f + 0.20f * own);
+	out[1] = kind < 0.5f ? 0.0f : 0.5f + 0.5f * own;
+	out[2] = kind < 0.17f ? 1.0f : (kind < 0.5f ? 0.6f : 0.0f);
+}
+
+// As data/shaders/prop_body.glsl has it, number for number
+void rock_crystals(const float at[3], float *light, float *warmth, float *smooth)
+{
+	float place[3];
+	int base[3];
 	float nearest = 1e9f;
-	uint32_t which = 0;
-	float kind;
+	float second = 1e9f;
+	float kind = 0.0f;
+	float beside = 0.0f;
+	float own[3];
+	float other[3];
+	float share_own;
 
-	for (int k = 0; k < 27; k++)
+	for (int k = 0; k < 3; k++)
 	{
-		int c[3] = { cell[0] + k % 3 - 1, cell[1] + k / 3 % 3 - 1, cell[2] + k / 9 - 1 };
-		uint32_t h = scramble((uint32_t)c[0], (uint32_t)c[1], (uint32_t)c[2], 77u);
-		float off[3] = { (float)c[0] + chance(h) - p[0], (float)c[1] + chance(h * 31u + 7u) - p[1], (float)c[2] + chance(h * 57u + 3u) - p[2] };
-		float distance = dot(off, off) - 0.35f * chance(h * 91u + 5u);
+		place[k] = at[k] * ROCK_CRYSTALS_A_METER;
+		base[k] = (int)floorf(place[k] - 0.5f);
+	}
+	for (int corner = 0; corner < 8; corner++)
+	{
+		int cell[3] = { base[0] + (corner & 1), base[1] + ((corner >> 1) & 1), base[2] + (corner >> 2) };
+		uint32_t number = (uint32_t)cell[0] * 0x8da6b343u ^ (uint32_t)cell[1] * 0xd8163841u ^ (uint32_t)cell[2] * 0xcb1ab31fu;
+		float share;
+		float distance = 0.0f;
 
+		number = (number ^ (number >> 15)) * 0x2c1b3c6du;
+		number = (number ^ (number >> 12)) * 0x297a2d39u;
+		number ^= number >> 15;
+		for (int k = 0; k < 3; k++)
+		{
+			float away = (float)cell[k] + 0.15f + 0.7f * (float)((number >> (8 * k)) & 255u) / 255.0f - place[k];
+
+			distance += away * away;
+		}
+		share = (float)(number >> 24) / 255.0f;
+		distance -= 0.3f * (share * 23.0f - floorf(share * 23.0f));
 		if (distance < nearest)
 		{
+			second = nearest;
+			beside = kind;
 			nearest = distance;
-			which = h;
+			kind = share;
+		}
+		else if (distance < second)
+		{
+			second = distance;
+			beside = share;
 		}
 	}
-	kind = chance(which * 13u + 11u);
-	*light = kind < 0.17f ? 0.42f + 0.25f * chance(which * 17u) : (kind < 0.5f ? 0.80f + 0.2f * chance(which * 17u) : 1.06f + 0.28f * chance(which * 17u));
-	*warmth = kind < 0.5f ? 0.0f : 0.5f + 0.5f * chance(which * 19u);
+	crystal(kind, own);
+	crystal(beside, other);
+	share_own = clamp01((second - nearest) / 0.35f);
+	share_own = 0.5f + 0.5f * share_own * share_own * (3.0f - 2.0f * share_own);
+	*light = other[0] + (own[0] - other[0]) * share_own;
+	*warmth = other[1] + (own[1] - other[1]) * share_own;
+	*smooth = other[2] + (own[2] - other[2]) * share_own;
 }
 
 static uint8_t to_byte(float value)
@@ -882,17 +919,17 @@ static void find_light(const rock_surface_t *surface, const float position[3], c
 	*sky = sky_total > 0.0f ? sky_seen / sky_total : 0.0f;
 }
 
-// The stone's color and roughness there
-static void find_color(const rock_surface_t *surface, const spot_t *spot, float texel, float near_open, float sky, float color[3], float *rough)
+// The stone's color and roughness there, and whether it is an edge (its
+// crystals are not in it: the game's shader puts them on, near the eye)
+static void find_color(const rock_surface_t *surface, const spot_t *spot, float near_open, float sky, float color[3], float *rough, float *edge_out)
 {
 	const float *p = spot->position;
 	const float *n = spot->mesh_normal;
 	float beside[3];
 	float edge;
-	float light;
-	float warmth;
 	float shade = 1.0f;
-	float warm = 0.0f;
+	// (the crystals', over many)
+	float warm = 0.375f * 0.25f;
 	float patches = noise(p[0] * 0.7f, p[1] * 0.9f, p[2] * 0.7f, 51u) * 0.6f + noise(p[0] * 2.3f, p[1] * 2.7f, p[2] * 2.3f, 52u) * 0.4f;
 	float stains = noise(p[0] * 1.6f, p[1] * 1.6f, p[2] * 1.6f, 53u) * 0.6f + noise(p[0] * 6.0f, p[1] * 6.0f, p[2] * 6.0f, 54u) * 0.4f;
 	float runs = noise(p[0] * 5.0f, p[1] * 0.45f, p[2] * 5.0f, 55u) * 0.6f + noise(p[0] * 13.0f, p[1] * 0.9f, p[2] * 13.0f, 56u) * 0.4f;
@@ -905,31 +942,6 @@ static void find_color(const rock_surface_t *surface, const spot_t *spot, float 
 		beside[k] = p[k] - spot->normal[k] * 0.05f;
 	}
 	edge = clamp01((surface->distance(surface->context, beside) + 0.044f) / 0.025f);
-	// (the crystals the texel covers, all together)
-	{
-		float across[3] = { n[1], n[2], n[0] };
-		float up[3];
-
-		cross(n, across, up);
-		unit(up);
-		cross(up, n, across);
-		light = 0.0f;
-		warmth = 0.0f;
-		for (int k = 0; k < 9; k++)
-		{
-			float at[3];
-			float one_light;
-			float one_warmth;
-
-			for (int c = 0; c < 3; c++)
-			{
-				at[c] = p[c] + (across[c] * (float)(k % 3 - 1) + up[c] * (float)(k / 3 - 1)) * texel * 0.33f;
-			}
-			crystals(at, &one_light, &one_warmth);
-			light += one_light / 9.0f;
-			warmth += one_warmth / 9.0f;
-		}
-	}
 	shade += 0.16f * patches;
 	// Rain washes its open faces pale; where it runs down them, black
 	// algae follow it
@@ -943,12 +955,12 @@ static void find_color(const rock_surface_t *surface, const spot_t *spot, float 
 	warm += 0.55f * ramp(0.28f, 0.65f, stains);
 	// Its edges knocked: fresh stone
 	shade += 0.20f * edge * (1.0f - crevice);
-	shade = fmaxf(shade, 0.2f) * light;
-	warm += warmth * 0.25f;
+	shade = fmaxf(shade, 0.2f);
+	*edge_out = edge * (1.0f - crevice);
 	color[0] = shade * (0.458f + 0.050f * warm);
 	color[1] = shade * (0.466f + 0.006f * warm);
 	color[2] = shade * (0.476f - 0.058f * warm);
-	*rough = 0.80f + 0.12f * crevice - 0.07f * ramp(0.4f, 1.0f, sky) + 0.05f * patches + (light < 0.8f ? -0.12f : 0.0f);
+	*rough = 0.80f + 0.12f * crevice - 0.07f * ramp(0.4f, 1.0f, sky) + 0.05f * patches;
 }
 
 // Empty texels take their neighbors': the pictures' edges, for the
@@ -972,7 +984,7 @@ static bool spread_edges(rock_textures_t *textures, uint8_t *filled)
 			for (int x = 0; x < size; x++)
 			{
 				size_t at = (size_t)y * (size_t)size + (size_t)x;
-				unsigned sums[3][3] = { { 0 } };
+				unsigned sums[3][4] = { { 0 } };
 				unsigned count = 0;
 
 				if (filled[at])
@@ -989,17 +1001,17 @@ static bool spread_edges(rock_textures_t *textures, uint8_t *filled)
 					{
 						continue;
 					}
-					for (int m = 0; m < 9; m++)
+					for (int m = 0; m < 12; m++)
 					{
-						sums[m / 3][m % 3] += pictures[m / 3][from * 4 + (size_t)(m % 3)];
+						sums[m / 4][m % 4] += pictures[m / 4][from * 4 + (size_t)(m % 4)];
 					}
 					count++;
 				}
 				if (count > 0)
 				{
-					for (int m = 0; m < 9; m++)
+					for (int m = 0; m < 12; m++)
 					{
-						pictures[m / 3][at * 4 + (size_t)(m % 3)] = (uint8_t)((sums[m / 3][m % 3] + count / 2) / count);
+						pictures[m / 4][at * 4 + (size_t)(m % 4)] = (uint8_t)((sums[m / 4][m % 4] + count / 2) / count);
 					}
 					next[at] = 1;
 				}
@@ -1009,6 +1021,28 @@ static bool spread_edges(rock_textures_t *textures, uint8_t *filled)
 	}
 	free(next);
 	return true;
+}
+
+// A picture half as big, in its place (what changes slowly over the stone
+// needs no more; a quarter of the memory)
+static void halve(uint8_t *picture, int size)
+{
+	int half = size / 2;
+
+	for (int y = 0; y < half; y++)
+	{
+		for (int x = 0; x < half; x++)
+		{
+			const uint8_t *corner = picture + ((size_t)(y * 2) * (size_t)size + (size_t)(x * 2)) * 4;
+			size_t down = (size_t)size * 4;
+			uint8_t *to = picture + ((size_t)y * (size_t)half + (size_t)x) * 4;
+
+			for (int k = 0; k < 4; k++)
+			{
+				to[k] = (uint8_t)((corner[k] + corner[k + 4] + corner[down + (size_t)k] + corner[down + (size_t)k + 4] + 2) / 4);
+			}
+		}
+	}
 }
 
 static bool bake(const prop_mesh_t *mesh, const atlas_t *atlas, const float *errors, const rock_surface_t *surface, rock_textures_t *textures)
@@ -1108,6 +1142,8 @@ static bool bake(const prop_mesh_t *mesh, const atlas_t *atlas, const float *err
 				float colors[3] = { 0.0f, 0.0f, 0.0f };
 				float opens = 0.0f;
 				float roughs = 0.0f;
+				float edges = 0.0f;
+				float skies = 0.0f;
 				int looks;
 
 				if (j >= size || i >= size || filled[at] == 0)
@@ -1135,6 +1171,7 @@ static bool bake(const prop_mesh_t *mesh, const atlas_t *atlas, const float *err
 					float along;
 					float color[3];
 					float rough;
+					float edge;
 					spot_t spot;
 
 					weights[1] = ((px - uvs[0][0]) * (uvs[2][1] - uvs[0][1]) - (uvs[2][0] - uvs[0][0]) * (py - uvs[0][1])) / area;
@@ -1167,7 +1204,7 @@ static bool bake(const prop_mesh_t *mesh, const atlas_t *atlas, const float *err
 						find_light(surface, spot.position, normal, &open, &near_open, &sky);
 						lit = true;
 					}
-					find_color(surface, &spot, 1.0f / (chart_scale(chart, textures->texels_per_meter) * (float)looks), near_open, sky, color, &rough);
+					find_color(surface, &spot, near_open, sky, color, &rough, &edge);
 					// The frame as prop_body.glsl makes it
 					memcpy(tangent, side_across[chart->side], sizeof(tangent));
 					along = dot(tangent, normal);
@@ -1186,6 +1223,8 @@ static bool bake(const prop_mesh_t *mesh, const atlas_t *atlas, const float *err
 					}
 					opens += open / (float)(looks * looks);
 					roughs += rough / (float)(looks * looks);
+					edges += edge / (float)(looks * looks);
+					skies += sky / (float)(looks * looks);
 				}
 				unit(bumps);
 				for (int m = 0; m < 3; m++)
@@ -1195,6 +1234,8 @@ static bool bake(const prop_mesh_t *mesh, const atlas_t *atlas, const float *err
 				}
 				textures->orm[at * 4] = to_byte(0.12f + 0.88f * opens);
 				textures->orm[at * 4 + 1] = to_byte(roughs);
+				textures->orm[at * 4 + 2] = to_byte(edges);
+				textures->orm[at * 4 + 3] = to_byte(skies);
 			}
 		}
 	}
@@ -1203,6 +1244,9 @@ static bool bake(const prop_mesh_t *mesh, const atlas_t *atlas, const float *err
 		filled[i] = filled[i] != 0 ? 1 : 0;
 	}
 	ok = spread_edges(textures, filled);
+	halve(textures->color, size);
+	halve(textures->orm, size);
+	textures->slow_size = size / 2;
 	textures->used = (float)covered / (float)texels;
 	free(owners);
 	free(filled);

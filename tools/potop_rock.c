@@ -87,12 +87,13 @@ static bool save_textures(const rock_textures_t *textures, const char *output, c
 	for (int t = 0; t < 3; t++)
 	{
 		char path[PROP_PATH_LENGTH + 256];
+		int size = t == 1 ? textures->size : textures->slow_size;
 		FILE *file;
 
 		snprintf(material->textures[t], sizeof(material->textures[t]), "props/textures/%.*s_%s.png", end != NULL ? (int)(end - name) : (int)strlen(name), name, kinds[t]);
 		snprintf(path, sizeof(path), "%s/%s", data_directory, material->textures[t]);
 		file = fopen(path, "wb");
-		if (file == NULL || stbi_write_png_to_func(write_bytes, file, textures->size, textures->size, 4, pictures[t], textures->size * 4) == 0)
+		if (file == NULL || stbi_write_png_to_func(write_bytes, file, size, size, 4, pictures[t], size * 4) == 0)
 		{
 			fprintf(stderr, "potop_rock: cannot write '%s'\n", path);
 			if (file != NULL)

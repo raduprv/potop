@@ -819,6 +819,7 @@ typedef struct
 	// The props' (triplanar or weathered materials, object_format.h:
 	// prop.vert, prop.frag); their shadows are the others'
 	gpu_pipeline_t *prop_pipeline;
+	gpu_pipeline_t *rock_pipeline;      // stone's (prop.vert, rock.frag); NULL: drawn as the other props
 	gpu_pipeline_t *building_pipeline;  // the buildings' aged materials' (building.vert, building.frag); NULL: drawn as the others
 	gpu_pipeline_t *prop_shell_pipeline;   // the moss under water's shells (prop_shell.vert, prop_shell.frag; NULL: none)
 	// The year in the plants, as they are drawn (render.month, season.h):

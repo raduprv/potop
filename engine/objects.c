@@ -499,6 +499,47 @@ static gpu_pipeline_t *create_occlusion_boxes_pipeline(void)
 	return pipeline;
 }
 
+// The rocks' pipeline (prop.vert, rock.frag); NULL if it cannot be made
+// (they are drawn as the other props then)
+static gpu_pipeline_t *create_rock_pipeline(void)
+{
+	gpu_shader_t *vertex = load_material_shader("prop.vert", 0, 0, 1);
+	gpu_shader_t *fragment = load_material_shader("rock.frag", OBJECT_FRAGMENT_SAMPLERS, LIGHTS_STORAGE_BUFFERS, 2);
+	gpu_pipeline_t *pipeline = NULL;
+
+	if (vertex != NULL && fragment != NULL)
+	{
+		gpu_pipeline_info_t info;
+
+		SDL_zero(info);
+		info.vertex_shader = vertex;
+		info.fragment_shader = fragment;
+		info.vertex_buffers = object_vertex_buffers;
+		info.vertex_buffer_count = 3;
+		info.vertex_attributes = object_vertex_attributes;
+		info.vertex_attribute_count = 7;
+		info.cull = SDL_GPU_CULLMODE_BACK;
+		info.depth_test = true;
+		info.depth_write = true;
+		info.multisampled = true;
+		info.alpha_to_coverage = true;
+		pipeline = gpu_make_pipeline(&info, "rocks");
+	}
+	if (vertex != NULL)
+	{
+		gpu_release_shader(vertex);
+	}
+	if (fragment != NULL)
+	{
+		gpu_release_shader(fragment);
+	}
+	if (pipeline == NULL)
+	{
+		SDL_LogError(SDL_LOG_CATEGORY_RENDER, "Objects: no rock shaders (%s): the rocks are drawn as the other props", SDL_GetError());
+	}
+	return pipeline;
+}
+
 // The props' pipeline (prop.vert, prop.frag): the objects' vertices; NULL
 // if it cannot be made (the props are drawn as other objects then). Or
 // (shell) the moss's shells' (prop_shell.vert, prop_shell.frag: a block of
@@ -795,6 +836,7 @@ static bool create_pipelines(objects_t *objects)
 		create_plant_pipelines(objects);
 		objects->prop_pipeline = create_prop_pipeline(false);
 		objects->prop_shell_pipeline = objects->prop_pipeline != NULL ? create_prop_pipeline(true) : NULL;
+		objects->rock_pipeline = objects->prop_pipeline != NULL ? create_rock_pipeline() : NULL;
 		objects->building_pipeline = create_building_pipeline();
 		objects->cull_pipeline = gpu_load_compute("objects_cull.comp", &cull_layout);
 		objects->cull_subgroups_pipeline = gpu.vulkan_11 ? gpu_load_compute("objects_cull.comp.subgroups", &cull_layout) : NULL;
@@ -1962,6 +2004,10 @@ void objects_destroy(objects_t *objects)
 	if (objects->prop_pipeline != NULL)
 	{
 		gpu_release_pipeline(objects->prop_pipeline);
+	}
+	if (objects->rock_pipeline != NULL)
+	{
+		gpu_release_pipeline(objects->rock_pipeline);
 	}
 	if (objects->prop_shell_pipeline != NULL)
 	{
@@ -6778,6 +6824,7 @@ typedef enum
 	DRAW_PROPS,                       // the camera's only (the shadows draw them with the others)
 	DRAW_BUILDINGS,                   // the same
 	DRAW_CUT_OUT_ONE_SIDED,           // the camera's alpha tested: a building's, not double sided (its details)
+	DRAW_ROCKS,                       // the camera's only: the props that are stone
 } draw_kind_t;
 
 // A material the buildings' pipeline draws (for the camera)
@@ -6786,7 +6833,8 @@ static bool building_material(const objects_t *objects, const object_model_t *mo
 	return objects->building_pipeline != NULL && material->aged && model->weathering && !material->alpha_tested;
 }
 
-// A material the props' pipeline draws (for the camera)
+// A material the props' pipeline draws (for the camera; the stone ones the
+// rocks', where there is one: camera_draw_kind)
 static bool prop_material(const objects_t *objects, const object_model_t *model, const object_material_t *material)
 {
 	return objects->prop_pipeline != NULL && (material->triplanar || material->weathered) && !material->alpha_tested
@@ -6870,7 +6918,11 @@ static draw_kind_t camera_draw_kind(const objects_t *objects, const object_model
 	{
 		return DRAW_CUT_OUT_ONE_SIDED;
 	}
-	return prop_material(objects, model, material) ? DRAW_PROPS : DRAW_OTHERS;
+	if (!prop_material(objects, model, material))
+	{
+		return DRAW_OTHERS;
+	}
+	return material->rock && objects->rock_pipeline != NULL ? DRAW_ROCKS : DRAW_PROPS;
 }
 
 // object.frag's and prop.frag's material block
@@ -7151,7 +7203,7 @@ static uint8_t draw_class(bool camera, bool alpha_tested, bool plants, draw_kind
 }
 
 // Each draw's class for the pass prepared, once before its draw_models
-// (which go through all the draws, seven times for the camera: a draw's
+// (which go through all the draws, eight times for the camera: a draw's
 // model and material, far apart in memory, looked at here only)
 static void classify_draws(objects_t *objects)
 {
@@ -7445,7 +7497,7 @@ static void refresh_draw_records(objects_t *objects)
 				material_uniforms_t uniforms;
 
 				SDL_zero(uniforms);
-				if (kind == DRAW_PROPS)
+				if (kind == DRAW_PROPS || kind == DRAW_ROCKS)
 				{
 					prop_material_uniforms(objects, model, material, &uniforms);
 				}
@@ -7527,6 +7579,10 @@ static uint32_t camera_class(bool alpha_tested, bool plants, draw_kind_t kind)
 	}
 	if (!alpha_tested)
 	{
+		if (kind == DRAW_ROCKS)
+		{
+			return 7u;
+		}
 		return kind == DRAW_BUILDINGS ? 0u : (kind == DRAW_OTHERS ? 1u : (kind == DRAW_PROPS ? 2u : DRAW_IN_NO_CLASS));
 	}
 	return kind == DRAW_OTHERS ? 4u : (kind == DRAW_CUT_OUT_ONE_SIDED ? 5u : DRAW_IN_NO_CLASS);
@@ -7608,7 +7664,7 @@ static void assign_draw_classes(objects_t *objects, uint32_t *draws)
 	}
 	if (!objects->classes_told)
 	{
-		SDL_Log("Objects: of %d draws, %d go into the camera's seven calls and %d are made one by one; %d into a shadow map's four calls, %d one by one",
+		SDL_Log("Objects: of %d draws, %d go into the camera's eight calls and %d are made one by one; %d into a shadow map's four calls, %d one by one",
 			objects->draw_count, classed_draws[0], objects->unclassed_count[0], classed_draws[1], objects->unclassed_count[1]);
 		objects->classes_told = true;
 	}
@@ -7641,7 +7697,7 @@ static int draw_models(const objects_t *objects, gpu_render_pass_t *pass, bool a
 	int bound_model = -1;
 	bool table = gpu_table_available();
 	bool plants = kind == DRAW_PLANTS;
-	bool props = kind == DRAW_PROPS;
+	bool props = kind == DRAW_PROPS || kind == DRAW_ROCKS;
 	bool buildings = kind == DRAW_BUILDINGS;
 	material_uniforms_t material_uniforms;
 
@@ -8396,6 +8452,11 @@ void objects_draw(objects_t *objects, gpu_render_pass_t *pass, const render_sett
 	{
 		gpu_pass_pipeline(pass, objects->prop_pipeline);
 		objects->draw_call_count += draw_models(objects, pass, false, DRAW_PROPS);
+	}
+	if (objects->rock_pipeline != NULL && others)
+	{
+		gpu_pass_pipeline(pass, objects->rock_pipeline);
+		objects->draw_call_count += draw_models(objects, pass, false, DRAW_ROCKS);
 	}
 	// (not in the mirror: they are under the water)
 	if (objects->prop_shell_pipeline != NULL && objects->prepared_pass == PASS_CAMERA && others && settings->moss_shells > 0 && settings->moss_shell_distance_meters > 0.0f)

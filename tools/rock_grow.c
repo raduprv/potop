@@ -2585,6 +2585,7 @@ bool rock_grow(const rock_plan_t *plan, const rock_settings_t *settings, prop_me
 			levels++;
 		}
 		mesh_out->materials[0].triplanar = false;
+		snprintf(mesh_out->materials[0].name, sizeof(mesh_out->materials[0].name), "%s", OBJECT_FILE_ROCK_MATERIAL);
 		ok = rock_bake(mesh_out, levels, report.errors, &surface, settings->texture_size, textures_out);
 		if (!ok)
 		{

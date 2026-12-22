@@ -54,6 +54,7 @@ typedef struct
 	bool lighting_normals;         // OBJECT_MATERIAL_LIGHTING_NORMALS: not turned round on a face's back
 	bool triplanar;                // OBJECT_MATERIAL_TRIPLANAR: its textures from the sides, triplanar_meters a repeat
 	bool weathered;                // OBJECT_MATERIAL_WEATHERED: moss, lichen, snow on it (prop.frag)
+	bool rock;                     // stone (rock.frag): weathered and triplanar, or named OBJECT_FILE_ROCK_MATERIAL
 	bool collision_only;           // OBJECT_MATERIAL_COLLISION_ONLY: in the collision shape, not drawn (dropped once that is made)
 	bool aged;                     // OBJECT_MATERIAL_AGED: weathered as a building (building.frag)
 	bool thatch;                   // OBJECT_MATERIAL_THATCH: its relief marched into (building.frag)

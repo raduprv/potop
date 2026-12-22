@@ -259,8 +259,8 @@ bool rock_look(const rock_look_t *look, const prop_mesh_t *mesh, const rock_text
 	size_t first = material->first_index;
 	size_t count = material->own_index_count;
 	float to_sun[3];
-	bool ok = depths != NULL && triangles != NULL && shadows != NULL && picture.pixels != NULL && mips_create(&color, textures->color, textures->size)
-		&& mips_create(&normal, textures->normal, textures->size) && mips_create(&orm, textures->orm, textures->size);
+	bool ok = depths != NULL && triangles != NULL && shadows != NULL && picture.pixels != NULL && mips_create(&color, textures->color, textures->slow_size)
+		&& mips_create(&normal, textures->normal, textures->size) && mips_create(&orm, textures->orm, textures->slow_size);
 
 	for (int level = 0; level < look->level && level < 3; level++)
 	{
@@ -406,10 +406,21 @@ bool rock_look(const rock_look_t *look, const prop_mesh_t *mesh, const rock_text
 						float bitangent[3];
 
 						sample(&normal, level, uv, bump);
-						sample(&orm, level, uv, baked);
+						sample(&orm, level - 1.0f, uv, baked);
 						if (!look->gray)
 						{
-							sample(&color, level, uv, albedo);
+							float light;
+							float warmth;
+							float smooth;
+							// (as rock.frag fades them out)
+							float seen = fminf(fmaxf((0.8f - depths[at] / eye.scale * ROCK_CRYSTALS_A_METER) / 0.55f, 0.0f), 1.0f);
+
+							sample(&color, level - 1.0f, uv, albedo);
+							rock_crystals(point, &light, &warmth, &smooth);
+							for (int c = 0; c < 3; c++)
+							{
+								albedo[c] *= 1.0f + (light - 1.0f) * seen;
+							}
 							for (int c = 0; c < 3; c++)
 							{
 								albedo[c] = powf(albedo[c], 2.2f);

@@ -2211,6 +2211,8 @@ static bool load_pobj(object_model_t *model, const char *relative_path, object_t
 		material->lighting_normals = (source->flags & OBJECT_MATERIAL_LIGHTING_NORMALS) != 0;
 		material->triplanar = (source->flags & OBJECT_MATERIAL_TRIPLANAR) != 0;
 		material->weathered = (source->flags & OBJECT_MATERIAL_WEATHERED) != 0;
+		material->rock = material->weathered && !material->alpha_tested
+			&& (material->triplanar || SDL_strncmp(source->name, OBJECT_FILE_ROCK_MATERIAL, sizeof(source->name)) == 0);
 		material->aged = (source->flags & OBJECT_MATERIAL_AGED) != 0 && (source->flags & OBJECT_MATERIAL_ALPHA_TESTED) == 0;
 		material->thatch = material->aged && (source->flags & OBJECT_MATERIAL_THATCH) != 0;
 		material->triplanar_meters = source->triplanar_meters > 0.01f ? source->triplanar_meters : 1.0f;

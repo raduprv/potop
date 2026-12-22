@@ -1,6 +1,6 @@
 // The props' fragment shader's body (prop.frag; prop_shell.frag: with
 // MOSS_SHELL, a shell of the moss under water, one layer of it; building.frag:
-// with BUILDING, a building's aged materials).
+// with BUILDING, a building's aged materials; rock.frag: with ROCK, stone).
 //
 // Buildings (OBJECT_MATERIAL_AGED, BUILDING): weathered as the props, by
 // their vertices' baked weathering (x open to the sky, y edge, z shelter
@@ -28,6 +28,14 @@
 // faces up through the snow's months. Triplanar ones say by their vertices
 // where the crevices, the edges and the open sky are (object_format.h); the
 // others only by which way they face.
+//
+// Stone (ROCK): the triplanar ones as above. One with textures of its own
+// (tools/potop_rock: OBJECT_FILE_ROCK_MATERIAL) has those from the rock's
+// own shape, a texel a centimeter or so, and in its orm map, instead of the
+// metal and the reflecting a stone has no use for, where its edges are
+// (blue) and how much sky it sees (alpha): the moss, the lichen and the snow
+// go by them. What is finer than its texels, the stone's crystals, is worked
+// out here, near the eye alone (rock_crystals).
 
 #include "shadows.glsl"
 layout(set = TEXTURE_SET, binding = 2) uniform sampler2D variation_texture;
@@ -291,6 +299,65 @@ float prop_lichen(vec3 point, float scale, float offset, float amount, float ope
 	return best;
 }
 
+#ifdef ROCK
+// Granite's crystals at a point of it (meters): x how light (1 the stone's
+// own, about 1 over many), y how warm (0..1), z how smooth. The nearest of
+// the eight cells round it, one crystal in each (pale feldspar, gray quartz,
+// black mica), run into the next nearest at its border. tools/rock_bake.c has the same (rock_crystals)
+const float ROCK_CRYSTALS_A_METER = 110.0;
+const float ROCK_WARMTH = 0.375;          // how warm it is over many
+
+vec3 rock_crystal(float kind)
+{
+	float own = fract(kind * 41.0);
+
+	if (kind < 0.17)
+	{
+		return vec3(0.50 + 0.25 * own, 0.0, 1.0);
+	}
+	return kind < 0.5 ? vec3(0.84 + 0.16 * own, 0.0, 0.6) : vec3(1.06 + 0.20 * own, 0.5 + 0.5 * own, 0.0);
+}
+
+vec3 rock_crystals(vec3 point)
+{
+	vec3 place = point * ROCK_CRYSTALS_A_METER;
+	vec3 base = floor(place - 0.5);
+	float nearest = 1e9;
+	float second = 1e9;
+	float kind = 0.0;
+	float beside = 0.0;
+
+	for (int corner = 0; corner < 8; corner++)
+	{
+		vec3 cell = base + vec3(corner & 1, (corner >> 1) & 1, corner >> 2);
+		uvec3 bits = uvec3(ivec3(cell));
+		uint number = bits.x * 0x8da6b343u ^ bits.y * 0xd8163841u ^ bits.z * 0xcb1ab31fu;
+
+		number = (number ^ (number >> 15u)) * 0x2c1b3c6du;
+		number = (number ^ (number >> 12u)) * 0x297a2d39u;
+		number ^= number >> 15u;
+		vec3 away = cell + 0.15 + 0.7 * vec3(number & 255u, (number >> 8u) & 255u, (number >> 16u) & 255u) / 255.0 - place;
+		float share = float(number >> 24u) / 255.0;
+		// (some bigger than others)
+		float distance = dot(away, away) - 0.3 * fract(share * 23.0);
+
+		if (distance < nearest)
+		{
+			second = nearest;
+			beside = kind;
+			nearest = distance;
+			kind = share;
+		}
+		else if (distance < second)
+		{
+			second = distance;
+			beside = share;
+		}
+	}
+	return mix(rock_crystal(beside), rock_crystal(kind), 0.5 + 0.5 * smoothstep(0.0, 0.35, second - nearest));
+}
+#endif
+
 // The three projections' weights (where the surface faces each way)
 vec3 triplanar_weights(vec3 normal)
 {
@@ -521,6 +588,33 @@ void main()
 		diffuse = max(dot(normal, sun_direction), 0.0);
 	}
 
+#ifdef ROCK
+	// A stone with textures of its own: what they tell of its shape, and its
+	// crystals, fading out where they get smaller than the pixels
+	bool own_maps = triplanar == 0;
+	vec4 rock_maps = own_maps ? texture(orm_texture, surface_uv) : vec4(1.0, 0.85, 0.0, 1.0);
+	float rock_crevice = 1.0 - smoothstep(0.30, 0.85, rock_maps.r);
+	float rock_smooth = 0.0;
+	{
+		vec3 step_across = dFdx(model_point);
+		vec3 step_down = dFdy(model_point);
+		float pixel = sqrt(max(dot(step_across, step_across), dot(step_down, step_down))) * ROCK_CRYSTALS_A_METER;
+		float seen = own_maps ? 1.0 - smoothstep(0.25, 0.8, pixel) : 0.0;
+
+		if (seen > 0.0)
+		{
+			vec3 crystal = rock_crystals(model_point);
+			// (and each a little uneven, seen from very near)
+			float fine = (prop_noise(model_point * 430.0) - 0.5) * 0.18 * (1.0 - smoothstep(0.04, 0.12, pixel));
+
+			// (dirt over them in the cracks)
+			seen *= 1.0 - 0.6 * rock_crevice;
+			color.rgb *= mix(1.0, crystal.x + fine, seen);
+			color.rgb *= 1.0 + vec3(0.027, 0.003, -0.030) * (crystal.y - ROCK_WARMTH) * seen;
+			rock_smooth = crystal.z * seen;
+		}
+	}
+#endif
 	vec3 albedo = pow(color.rgb, vec3(2.2));
 #ifdef BUILDING
 	{
@@ -747,6 +841,14 @@ void main()
 		// (moss and lichen as much as its age says on a building)
 		float moss_amount = weathering_parameters.w;
 		float lichen_amount = weathering_parameters.y;
+#ifdef ROCK
+		if (own_maps)
+		{
+			crevice = rock_crevice;
+			edge = rock_maps.b;
+			sky = rock_maps.a;
+		}
+#endif
 #ifdef BUILDING
 		crevice = 1.0 - clamp(weathering.x, 0.0, 1.0);
 		edge = clamp(weathering.y, 0.0, 1.0);
@@ -806,14 +908,41 @@ void main()
 			float open = sky * (1.0 - crevice) * (1.0 - moss);
 			// (none to grow, or nowhere open: no cells looked at)
 			int sizes = lichen_amount * open > 0.0 ? 2 : 0;
+			float round_amount = lichen_amount;
 
+#ifdef ROCK
+			// A big rock's (its textures its own): round spots alone, all
+			// over it, read as confetti from afar. Pale gray green crusts
+			// first, grown into each other, meters of them here and next to
+			// none there, thickest where the rain and the light come; the
+			// round ones few, and only among those
+			if (own_maps && sizes > 0)
+			{
+				float wide = prop_noise(model_point * 0.45 + 2.0) * 0.6 + prop_noise(model_point * 1.9 + 7.0) * 0.4;
+				float ragged = prop_noise(model_point * 7.0) * 0.5 + prop_noise(model_point * 23.0) * 0.3 + prop_noise(model_point * 71.0) * 0.2;
+				float grown = wide * 0.75 + ragged * 0.6 + open * 0.25 + max(up, 0.0) * 0.12 + north_facing * 0.06 - edge * 0.12;
+				float least = 1.32 - 0.75 * lichen_amount;
+				float crusts = smoothstep(least - 0.05, least + 0.07, grown);
+
+				round_amount *= smoothstep(least - 0.30, least, grown) * 0.8;
+				if (crusts > 0.0)
+				{
+					vec3 crust = mix(vec3(0.33, 0.36, 0.29), vec3(0.50, 0.52, 0.44), prop_noise(model_point * 3.7 + 11.0));
+
+					crust *= 0.75 + 0.5 * prop_noise(model_point * 160.0);
+					lichen = crusts;
+					albedo = mix(albedo, crust, crusts * 0.75);
+				}
+			}
+			sizes = round_amount > 0.01 ? sizes : 0;
+#endif
 			for (int size = 0; size < sizes; size++)
 			{
 				float scale = size == 0 ? 17.0 : 6.0;
 				float offset = float(size) * 3.7;
 				float number;
 				float across;
-				float here = prop_lichen(model_point * scale + offset, scale, offset, lichen_amount * (size == 0 ? 1.0 : 0.35),
+				float here = prop_lichen(model_point * scale + offset, scale, offset, round_amount * (size == 0 ? 1.0 : 0.35),
 					open, 0.75 + 0.5 * prop_noise(model_point * 70.0), number, across);
 
 				if (here > 0.0)
@@ -910,7 +1039,11 @@ void main()
 	{
 		vec3 view = normalize(eye_position - world_position);
 		vec3 tangent = world_tangent.xyz - normal * dot(normal, world_tangent.xyz);
+#ifdef ROCK
+		vec4 orm = own_maps ? vec4(rock_maps.r, rock_maps.g - 0.2 * rock_smooth, 0.0, 1.0) : triplanar_sample(orm_texture, laid, weights);
+#else
 		vec4 orm = triplanar != 0 ? triplanar_sample(orm_texture, laid, weights) : texture(orm_texture, surface_uv);
+#endif
 		float reflecting = orm.a;
 		float occlusion = orm.r;
 		// (moss and lichen are rough, wet stone smooth, snow between)

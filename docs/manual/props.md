@@ -40,7 +40,13 @@ world has it: moss where it faces up and north and in the crevices,
 never on the edges (greener when wet), lichen in colonies of round crusts
 on the open dry stone, snow on top in the snow's months, wet stone
 darker and shinier. `moss` and `lichen` (0..1) say how much (the object's
-header carries them). Fences have texture coordinates: every piece of wood
+header carries them). Stone is drawn by a shader of its own, `rock.frag`
+(the props', with `ROCK` defined). A rock of `potop_rock --textures` has
+textures baked from its own shape: its material is named `rock`, and its
+orm map holds occlusion, roughness, its edges (blue) and the sky it sees
+(alpha), which the moss, the lichen and the snow go by; its color and orm
+are half the normal map's size, and its crystals are worked out by the
+shader, near the eye. Fences have texture coordinates: every piece of wood
 along its grain from a random place of the texture.
 
 Textures (three files under `data/`, named in the recipe as the game names

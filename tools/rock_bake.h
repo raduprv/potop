@@ -4,8 +4,10 @@
 // on one atlas, the nearest level at its full scale, each farther one at half
 // the last's; then every texel looks for the formula's own surface where the
 // mesh lies, and takes from it which way it faces (the normal map: tangent
-// space, what the mesh is too coarse for), how hidden it is, how rough, and
-// its color.
+// space, what the mesh is too coarse for), how hidden it is, how rough, its
+// color, and what the game's rock shader grows moss, lichen and snow by.
+// The stone's crystals are finer than the texels: the shader's own
+// (rock_crystals).
 
 #ifndef ROCK_BAKE_H
 #define ROCK_BAKE_H
@@ -26,14 +28,20 @@ typedef struct
 
 typedef struct
 {
-	int size;                              // square
+	int size;                              // the normal's; square
+	int slow_size;                         // the color's and the orm's (half: they change slowly over the stone)
 	uint8_t *color;                        // RGBA: sRGB
 	uint8_t *normal;                       // tangent space, XYZ * 0.5 + 0.5
-	uint8_t *orm;                          // occlusion, roughness, metal (none)
+	uint8_t *orm;                          // occlusion, roughness, edge, open sky (OBJECT_FILE_ROCK_MATERIAL: rock.frag)
 	int charts;
 	float texels_per_meter;                // the nearest level's
 	float used;                            // how much of the atlas the charts cover (0..1)
 } rock_textures_t;
+
+// The granite's crystals at a point (meters): how light (1 over many), how
+// warm (0..1), how smooth (0..1). Each about 9 mm
+#define ROCK_CRYSTALS_A_METER 110.0f
+void rock_crystals(const float at[3], float *light, float *warmth, float *smooth);
 
 // Gives the mesh its texture coordinates and tangents (its vertices split
 // where charts meet) and makes its textures. levels: how many it has;
