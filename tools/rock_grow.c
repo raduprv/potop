@@ -2184,6 +2184,8 @@ static void weather(const rock_t *rock, object_file_vertex_t *vertex)
 	float open = 0.0f;
 	float total = 0.0f;
 	float crevice = 0.0f;
+	// (the ground: lower where the point itself is under its level, a slope having laid it bare)
+	float ground = fminf(0.0f, vertex->position[1] - 0.25f);
 
 	for (int r = 0; r < 32; r++)
 	{
@@ -2206,7 +2208,7 @@ static void weather(const rock_t *rock, object_file_vertex_t *vertex)
 			{
 				at[k] = vertex->position[k] + normal[k] * rock->step * 1.5f + ray[k] * t;
 			}
-			blocked = at[1] < 0.0f || grid_at(rock, at) < 0.0f;
+			blocked = at[1] < ground || grid_at(rock, at) < 0.0f;
 			if (blocked && t < 0.35f)
 			{
 				crevice += facing;
@@ -2390,7 +2392,7 @@ static float surface_distance(const void *context, const float at[3])
 
 static bool surface_solid(const void *context, const float at[3])
 {
-	return at[1] < 0.0f || grid_at(context, at) < 0.0f;
+	return grid_at(context, at) < 0.0f;
 }
 
 // ---------------------------------------------------------------------------

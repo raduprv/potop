@@ -837,6 +837,9 @@ static void find_light(const rock_surface_t *surface, const float position[3], c
 	float seen_near = 0.0f;
 	float sky_total = 0.0f;
 	float sky_seen = 0.0f;
+	// (the ground: lower where the point itself is under its level. It is seen
+	// only where a slope has laid it bare, in the open then)
+	float ground = fminf(0.0f, position[1] - 0.25f);
 
 	for (int r = 0; r < 40; r++)
 	{
@@ -859,7 +862,7 @@ static void find_light(const rock_surface_t *surface, const float position[3], c
 			{
 				at[k] = position[k] + normal[k] * surface->step * 1.3f + ray[k] * t;
 			}
-			if (surface->solid(surface->context, at))
+			if (at[1] < ground || surface->solid(surface->context, at))
 			{
 				reached = t;
 				break;
