@@ -2606,7 +2606,7 @@ bool rock_grow(const rock_plan_t *plan, const rock_settings_t *settings, prop_me
 	}
 	if (ok && settings->texture_size > 0)
 	{
-		rock_surface_t surface = { .context = &rock, .distance = surface_distance, .solid = surface_solid, .look = surface_look, .step = rock.step, .stone = plan->stone };
+		rock_surface_t surface = { .context = &rock, .distance = surface_distance, .solid = surface_solid, .look = surface_look, .step = rock.step, .stone = plan->stone, .lichen = plan->lichen };
 		int levels = 0;
 
 		while (levels < ROCK_LEVELS && report.triangles[levels] > 0)

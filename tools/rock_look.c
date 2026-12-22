@@ -126,7 +126,7 @@ static void mips_destroy(mips_t *mips)
 	}
 }
 
-static void sample_level(const mips_t *mips, int level, const float uv[2], float out[3])
+static void sample_level(const mips_t *mips, int level, const float uv[2], float out[4])
 {
 	int size = mips->size >> level;
 	const uint8_t *picture = mips->levels[level];
@@ -135,7 +135,7 @@ static void sample_level(const mips_t *mips, int level, const float uv[2], float
 	int left = (int)floorf(x);
 	int top = (int)floorf(y);
 
-	out[0] = out[1] = out[2] = 0.0f;
+	out[0] = out[1] = out[2] = out[3] = 0.0f;
 	for (int k = 0; k < 4; k++)
 	{
 		int i = left + (k & 1);
@@ -146,24 +146,24 @@ static void sample_level(const mips_t *mips, int level, const float uv[2], float
 		i = i < 0 ? 0 : (i >= size ? size - 1 : i);
 		j = j < 0 ? 0 : (j >= size ? size - 1 : j);
 		texel = picture + ((size_t)j * (size_t)size + (size_t)i) * 4;
-		for (int c = 0; c < 3; c++)
+		for (int c = 0; c < 4; c++)
 		{
 			out[c] += (float)texel[c] / 255.0f * weight;
 		}
 	}
 }
 
-static void sample(const mips_t *mips, float level, const float uv[2], float out[3])
+static void sample(const mips_t *mips, float level, const float uv[2], float out[4])
 {
 	float clamped = fminf(fmaxf(level, 0.0f), (float)(mips->count - 1));
 	int near = (int)clamped;
 	int far = near + 1 < mips->count ? near + 1 : near;
 	float part = clamped - (float)near;
-	float other[3];
+	float other[4];
 
 	sample_level(mips, near, uv, out);
 	sample_level(mips, far, uv, other);
-	for (int c = 0; c < 3; c++)
+	for (int c = 0; c < 4; c++)
 	{
 		out[c] += (other[c] - out[c]) * part;
 	}
@@ -323,7 +323,7 @@ bool rock_look(const rock_look_t *look, const prop_mesh_t *mesh, const rock_text
 				float ray[3];
 				float point[3];
 				float n[3];
-				float albedo[3] = { 0.42f, 0.41f, 0.40f };
+				float albedo[4] = { 0.42f, 0.41f, 0.40f, 1.0f };
 				float occlusion = 1.0f;
 				float rough = 0.85f;
 				float facing;
@@ -400,8 +400,8 @@ bool rock_look(const rock_look_t *look, const prop_mesh_t *mesh, const rock_text
 					if (!look->bare)
 					{
 						float level = log2f(fmaxf(textures->texels_per_meter * level_scales[look->level > 3 ? 3 : look->level] * depths[at] / eye.scale, 1e-6f));
-						float bump[3];
-						float baked[3];
+						float bump[4];
+						float baked[4];
 						float along = dot(tangent, n);
 						float bitangent[3];
 
@@ -424,6 +424,20 @@ bool rock_look(const rock_look_t *look, const prop_mesh_t *mesh, const rock_text
 							for (int c = 0; c < 3; c++)
 							{
 								albedo[c] = powf(albedo[c], 2.2f);
+							}
+							// Its lichen's crusts, as rock.frag has them (but for their finest edge)
+							if (albedo[3] < 0.996f && mesh->lichen > 0.0f)
+							{
+								static const float thin[3] = { 0.33f, 0.36f, 0.29f };
+								static const float thick[3] = { 0.50f, 0.52f, 0.44f };
+								float over = ROCK_RIPE_LEAST + ROCK_RIPE_RANGE * 2.0f * (1.0f - albedo[3]) - (1.32f - 0.75f * mesh->lichen);
+								float crusts = fminf(fmaxf((over + 0.05f) / 0.12f, 0.0f), 1.0f);
+								float middle = fminf(fmaxf(over / 0.30f, 0.0f), 1.0f);
+
+								for (int c = 0; c < 3; c++)
+								{
+									albedo[c] += (thin[c] + (thick[c] - thin[c]) * middle - albedo[c]) * crusts * 0.75f;
+								}
 							}
 						}
 						else

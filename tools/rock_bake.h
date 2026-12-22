@@ -34,6 +34,7 @@ typedef struct
 	void (*look)(const void *context, const float at[3], float *tone, float *fresh, float *crack);
 	float step;                                                  // solid's cells (meters)
 	rock_stone_t stone;
+	float lichen;                                                // how much of it is to grow (0..1): its round patches
 } rock_surface_t;
 
 typedef struct
@@ -41,13 +42,20 @@ typedef struct
 	int size;                              // the normal's; square
 	int slow_size;                         // the color's and the orm's (half: they change slowly over the stone)
 	rock_stone_t stone;
-	uint8_t *color;                        // RGBA: sRGB
+	uint8_t *color;                        // RGBA: sRGB; the alpha how ripe the stone is for lichen (below)
 	uint8_t *normal;                       // tangent space, XYZ * 0.5 + 0.5
 	uint8_t *orm;                          // occlusion, roughness, edge, open sky (OBJECT_FILE_ROCK_MATERIAL: rock.frag)
 	int charts;
 	float texels_per_meter;                // the nearest level's
 	float used;                            // how much of the atlas the charts cover (0..1)
 } rock_textures_t;
+
+// How ripe for lichen: ROCK_RIPE_LEAST at an alpha of 255 (none ever grows
+// there), so much more at 128. Never under that: the game takes a color with
+// many texels under a half for one with holes cut in it. The same in
+// data/shaders/prop_body.glsl
+#define ROCK_RIPE_LEAST 0.50f
+#define ROCK_RIPE_RANGE 0.85f
 
 // The granite's crystals at a point (meters): how light (1 over many), how
 // warm (0..1), how smooth (0..1). Each about 9 mm

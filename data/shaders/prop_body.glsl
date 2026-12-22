@@ -328,6 +328,10 @@ float prop_lichen(vec3 point, float scale, float offset, float amount, float ope
 // black mica), run into the next nearest at its border. tools/rock_bake.c has the same (rock_crystals)
 const float ROCK_CRYSTALS_A_METER = 110.0;
 const float ROCK_WARMTH = 0.375;          // how warm it is over many
+// How ripe for lichen a color's alpha of 1 and of a half stand for, the same
+// in tools/rock_bake.h
+const float ROCK_RIPE_LEAST = 0.50;
+const float ROCK_RIPE_RANGE = 0.85;
 
 vec3 rock_crystal(float kind)
 {
@@ -1003,29 +1007,33 @@ void main()
 			float round_amount = lichen_amount;
 
 #ifdef ROCK
-			// A big rock's (its textures its own): round spots alone, all
-			// over it, read as confetti from afar. Pale gray green crusts
-			// first, grown into each other, meters of them here and next to
-			// none there, thickest where the rain and the light come; the
-			// round ones few, and only among those
-			if (own_maps && sizes > 0)
+			// A big rock's (its textures its own): pale gray green crusts,
+			// grown into each other, meters of them here and next to none
+			// there. How ripe the stone is for them is baked in its color's
+			// alpha (1: none ever; tools/rock_bake.c's find_ripe, where the
+			// round patches are in the color itself): the one bar here, by how
+			// much lichen it has, and their edge broken up near the eye
+			if (own_maps)
 			{
-				float wide = prop_noise(model_point * 0.45 + 2.0) * 0.6 + prop_noise(model_point * 1.9 + 7.0) * 0.4;
-				float ragged = detail_noise(model_point * 7.0, 7.0) * 0.5 + detail_noise(model_point * 23.0, 23.0) * 0.3
-					+ detail_noise(model_point * 71.0, 71.0) * 0.2;
-				float grown = wide * 0.75 + ragged * 0.6 + open * 0.25 + max(up, 0.0) * 0.12 + north_facing * 0.06 - edge * 0.12;
+				float ripe = ROCK_RIPE_LEAST + ROCK_RIPE_RANGE * 2.0 * (1.0 - color.a);
 				float least = 1.32 - 0.75 * lichen_amount;
-				float crusts = smoothstep(least - 0.05, least + 0.07, grown);
 
-				round_amount *= smoothstep(least - 0.30, least, grown) * 0.8;
-				if (crusts > 0.0)
+				if (sizes > 0 && color.a < 0.996 && ripe > least - 0.2)
 				{
-					vec3 crust = mix(vec3(0.33, 0.36, 0.29), vec3(0.50, 0.52, 0.44), prop_noise(model_point * 3.7 + 11.0));
+					float grown = ripe + (detail_noise(model_point * 41.0, 41.0) - 0.5) * 0.30 - 0.25 * moss;
+					float crusts = smoothstep(least - 0.05, least + 0.07, grown);
 
-					crust *= 0.75 + 0.5 * detail_noise(model_point * 160.0, 160.0);
-					lichen = crusts;
-					albedo = mix(albedo, crust, crusts * 0.75);
+					if (crusts > 0.0)
+					{
+						// (paler where they are thick, their middles)
+						vec3 crust = mix(vec3(0.33, 0.36, 0.29), vec3(0.50, 0.52, 0.44), smoothstep(least, least + 0.30, grown));
+
+						crust *= 0.75 + 0.5 * detail_noise(model_point * 160.0, 160.0);
+						lichen = crusts;
+						albedo = mix(albedo, crust, crusts * 0.75);
+					}
 				}
+				sizes = 0;
 			}
 			sizes = round_amount > 0.01 && rock_test != 10 ? sizes : 0;
 #endif

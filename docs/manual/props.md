@@ -44,7 +44,10 @@ header carries them). Stone is drawn by a shader of its own, `rock.frag`
 (the props', with `ROCK` defined). A rock of `potop_rock --textures` has
 textures baked from its own shape: its material is named `rock`, and its
 orm map holds occlusion, roughness, its edges (blue) and the sky it sees
-(alpha), which the moss, the lichen and the snow go by; its color and orm
+(alpha), which the moss and the snow go by; its color's alpha is how ripe the
+stone is for lichen (255 none ever, 128 the most: under that the game
+would take it for holes), its round patches are in the color itself; its
+color and orm
 are half the normal map's size, and its crystals are worked out by the
 shader, near the eye. Fences have texture coordinates: every piece of wood
 along its grain from a random place of the texture.

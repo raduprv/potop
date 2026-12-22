@@ -919,6 +919,94 @@ static void find_light(const rock_surface_t *surface, const float position[3], c
 	*sky = sky_total > 0.0f ? sky_seen / sky_total : 0.0f;
 }
 
+// How ripe the stone is there for crusts of lichen (0: never): slow noises,
+// thickest where the light and the rain come, none in the cracks, less on
+// what broke off lately. The shader has the bar it must reach, and breaks up
+// its edge finer than the texels
+static float find_ripe(const rock_surface_t *surface, const spot_t *spot, float crevice, float edge, float sky)
+{
+	const float *p = spot->position;
+	float open = sky * (1.0f - crevice);
+	float wide = 0.6f * noise(p[0] * 0.45f, p[1] * 0.45f, p[2] * 0.45f, 71u) + 0.4f * noise(p[0] * 1.9f, p[1] * 1.9f, p[2] * 1.9f, 72u);
+	float ragged = 0.52f * noise(p[0] * 6.0f, p[1] * 6.0f, p[2] * 6.0f, 73u) + 0.48f * noise(p[0] * 17.0f, p[1] * 17.0f, p[2] * 17.0f, 74u);
+	float tone;
+	float fresh;
+	float crack;
+
+	surface->look(surface->context, p, &tone, &fresh, &crack);
+	// (0.35: a face of no age in particular)
+	return (0.675f + 0.34f * wide + 0.34f * ragged + 0.25f * open + 0.12f * fmaxf(spot->mesh_normal[1], 0.0f) - 0.12f * edge
+		- 0.45f * fmaxf(fresh - 0.35f, 0.0f)) * ramp(0.05f, 0.25f, open) * (1.0f - crack);
+}
+
+// Its round patches (yellow, gray, white, a few orange), a few big ones,
+// among the crusts' colonies: into the color (encoded), as much of it as is
+// covered given back. The small ones are finer than the texels: none
+static float add_patches(const float p[3], float ripe, float lichen, float color[3])
+{
+	// (as the shader has a crust's: linear)
+	static const float kinds[4][3] = { { 0.55f, 0.45f, 0.12f }, { 0.42f, 0.47f, 0.36f }, { 0.62f, 0.62f, 0.56f }, { 0.62f, 0.30f, 0.06f } };
+	const float scale = 5.0f;
+	float least = 1.32f - 0.75f * lichen;
+	float share = 0.30f * lichen * ramp(least - 0.30f, least, ripe);
+	float best = 0.0f;
+	float across = 1.0f;
+	float pick = 0.0f;
+	int base[3];
+
+	if (share <= 0.0f)
+	{
+		return 0.0f;
+	}
+	for (int k = 0; k < 3; k++)
+	{
+		base[k] = (int)floorf(p[k] * scale - 0.5f);
+	}
+	for (int corner = 0; corner < 8; corner++)
+	{
+		int cell[3] = { base[0] + (corner & 1), base[1] + ((corner >> 1) & 1), base[2] + (corner >> 2) };
+		float at[4];
+		float away = 0.0f;
+		float radius;
+		float covered;
+
+		for (int k = 0; k < 4; k++)
+		{
+			at[k] = chance(scramble((uint32_t)cell[0], (uint32_t)cell[1], (uint32_t)cell[2], 81u + (uint32_t)k));
+		}
+		if (at[3] >= share)
+		{
+			continue;
+		}
+		for (int k = 0; k < 3; k++)
+		{
+			float off = (float)cell[k] + at[k] - p[k] * scale;
+
+			away += off * off;
+		}
+		radius = (0.24f + 0.24f * (chance(scramble((uint32_t)cell[0], (uint32_t)cell[1], (uint32_t)cell[2], 86u))))
+			* (0.85f + 0.25f * noise(p[0] * 31.0f, p[1] * 31.0f, p[2] * 31.0f, 87u));
+		covered = 1.0f - ramp(radius * 0.7f, radius, sqrtf(away));
+		if (covered > best)
+		{
+			best = covered;
+			across = sqrtf(away) / radius;
+			pick = chance(scramble((uint32_t)cell[0], (uint32_t)cell[1], (uint32_t)cell[2], 88u));
+		}
+	}
+	if (best > 0.0f)
+	{
+		const float *kind = kinds[pick < 0.35f ? 0 : (pick < 0.7f ? 1 : (pick < 0.92f ? 2 : 3))];
+
+		for (int k = 0; k < 3; k++)
+		{
+			// (lighter at its rim, where it grows)
+			color[k] += (powf(kind[k] * (0.8f + 0.3f * ramp(0.3f, 0.9f, across)), 1.0f / 2.2f) - color[k]) * best * 0.85f;
+		}
+	}
+	return best;
+}
+
 // The stone's color and roughness there, and whether it is an edge (its
 // crystals are not in it: the game's shader puts them on, near the eye)
 static void find_color(const rock_surface_t *surface, const spot_t *spot, float near_open, float sky, float color[3], float *rough, float *edge_out)
@@ -1167,6 +1255,7 @@ static bool bake(const prop_mesh_t *mesh, const atlas_t *atlas, const float *err
 				float area;
 				float bumps[3] = { 0.0f, 0.0f, 0.0f };
 				float colors[3] = { 0.0f, 0.0f, 0.0f };
+				float ripes = 0.0f;
 				float opens = 0.0f;
 				float roughs = 0.0f;
 				float edges = 0.0f;
@@ -1232,6 +1321,13 @@ static bool bake(const prop_mesh_t *mesh, const atlas_t *atlas, const float *err
 						lit = true;
 					}
 					find_color(surface, &spot, near_open, sky, color, &rough, &edge);
+					{
+						float ripe = find_ripe(surface, &spot, 1.0f - near_open, edge, sky);
+
+						// (no crust over a patch)
+						ripe -= 0.6f * add_patches(spot.position, ripe, surface->lichen, color);
+						ripes += clamp01((ripe - ROCK_RIPE_LEAST) / ROCK_RIPE_RANGE) / (float)(looks * looks);
+					}
 					// The frame as prop_body.glsl makes it
 					memcpy(tangent, side_across[chart->side], sizeof(tangent));
 					along = dot(tangent, normal);
@@ -1260,6 +1356,7 @@ static bool bake(const prop_mesh_t *mesh, const atlas_t *atlas, const float *err
 					textures->color[at * 4 + (size_t)m] = to_byte(colors[m]);
 				}
 				textures->orm[at * 4] = to_byte(0.12f + 0.88f * opens);
+				textures->color[at * 4 + 3] = (uint8_t)(255.5f - 127.0f * ripes);
 				textures->orm[at * 4 + 1] = to_byte(roughs);
 				textures->orm[at * 4 + 2] = to_byte(edges);
 				textures->orm[at * 4 + 3] = to_byte(skies);
