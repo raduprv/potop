@@ -820,6 +820,15 @@ typedef struct
 	// prop.vert, prop.frag); their shadows are the others'
 	gpu_pipeline_t *prop_pipeline;
 	gpu_pipeline_t *rock_pipeline;      // stone's (prop.vert, rock.frag); NULL: drawn as the other props
+	// The packed vertices' trial (object_model.h, OBJECT_MODEL_PACKED_BYTES;
+	// the console's vertices 16 | 32): the stone's pipeline for them
+	// (prop_packed.vert), the shared buffers' vertices packed (as
+	// pool_vertex_buffer's, vertex for vertex), and whether the camera's
+	// stone is drawn from them now
+	gpu_pipeline_t *rock_packed_pipeline;
+	gpu_buffer_t *pool_packed_buffer;
+	uint32_t pool_packed_vertices;
+	bool packed_shown;
 	gpu_pipeline_t *building_pipeline;  // the buildings' aged materials' (building.vert, building.frag); NULL: drawn as the others
 	gpu_pipeline_t *prop_shell_pipeline;   // the moss under water's shells (prop_shell.vert, prop_shell.frag; NULL: none)
 	// The year in the plants, as they are drawn (render.month, season.h):

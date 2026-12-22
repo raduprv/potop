@@ -65,7 +65,7 @@ layout(set = TABLE_SET, binding = 0) uniform sampler2D table_textures[];
 #ifdef VERTEX_SHADER
 #extension GL_ARB_shader_draw_parameters : require
 #endif
-#define DRAW_RECORD_WORDS 32u
+#define DRAW_RECORD_WORDS 40u
 layout(set = TABLE_SET, binding = 0) uniform sampler2D table_textures[];
 layout(std430, set = TABLE_SET, binding = 1) readonly buffer draw_record_buffer
 {

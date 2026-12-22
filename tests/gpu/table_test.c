@@ -20,7 +20,7 @@ static gpu_texture_t *one_texel(uint8_t r, uint8_t g, uint8_t b)
 
 // The records' buffer and the call's arguments (two draws of a quad), made
 // by main
-#define RECORD_WORDS 32
+#define RECORD_WORDS 40
 #define FIRST_RECORD 3
 static gpu_buffer_t *records;
 static gpu_buffer_t *arguments;

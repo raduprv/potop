@@ -33,6 +33,12 @@
 #define OBJECT_MODEL_MAX_MONTH_CELLS 32
 // A vertex in its vertex buffer: position, normal, uv
 #define OBJECT_MODEL_VERTEX_BYTES (8 * (int)sizeof(float))
+// The same vertex packed, with its tangent (a trial beside the floats,
+// objects.c's packed pool: 20 bytes for their 48): its position 16 bits a
+// coordinate, of its model's box (object_model_t's unpack_place), and a
+// spare; its normal 8 bits a coordinate, and a spare; its uv 16 bits each,
+// of its model's uvs' range (unpack_uv); its tangent 8 bits each
+#define OBJECT_MODEL_PACKED_BYTES 20
 
 typedef struct
 {
@@ -111,6 +117,13 @@ typedef struct
 {
 	char name[OBJECT_MODEL_NAME_LENGTH]; // file path relative to data/
 	gpu_buffer_t *vertex_buffer;  // object_vertex_t: position, normal, uv (8 floats)
+	// The vertices packed (OBJECT_MODEL_PACKED_BYTES each; NULL: none), kept
+	// when the others are let go; and what unpacks them: the box's middle
+	// and its half side (the greatest: a position is that times -1..1,
+	// from the middle), the uvs' least and their range
+	gpu_buffer_t *packed_buffer;
+	float unpack_place[4];
+	float unpack_uv[4];
 	gpu_buffer_t *tangent_buffer; // float[4] per vertex: along the texture's U, w the bitangent's sign
 	// A plant's: float[8] per vertex (OBJECT_PLANT_VERTEX_FLOATS): what it
 	// is on the plant (object_file_plant_vertex_t), where its baked snow

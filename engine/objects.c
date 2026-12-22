@@ -24,7 +24,7 @@
 // occlusion-roughness-metal, emissive (common.glsl, MATERIAL_TABLE)
 #define MATERIAL_TABLE_TEXTURES 4
 // A draw's record's words (common.glsl, DRAW_RECORD_WORDS)
-#define DRAW_RECORD_WORDS 32
+#define DRAW_RECORD_WORDS 40
 // A plant's draw's own words in its record: plant.vert's plant and
 // cut_out, plant.frag's parameters and more (four words each)
 #define DRAW_RECORD_PLANT_VERTEX 1
@@ -38,6 +38,9 @@
 #define DRAW_RECORD_WEATHERING 13
 #define DRAW_RECORD_SHOW 17
 #define DRAW_RECORD_RELIEF 21
+// (every kind's: what unpacks its model's packed vertices, object_model.h's
+// unpack_place and unpack_uv)
+#define DRAW_RECORD_UNPACK 32
 // Floating objects can rise this far above the ground in a cell's bounds
 #define FLOATING_HEADROOM_METERS 20.0f
 // Floating objects sit this far above the water surface, so the water does
@@ -499,11 +502,31 @@ static gpu_pipeline_t *create_occlusion_boxes_pipeline(void)
 	return pipeline;
 }
 
-// The rocks' pipeline (prop.vert, rock.frag); NULL if it cannot be made
-// (they are drawn as the other props then)
-static gpu_pipeline_t *create_rock_pipeline(void)
+// The packed vertices' layout (object_model.h, OBJECT_MODEL_PACKED_BYTES):
+// all of a vertex in the one buffer, its tangent too, then the instances
+static const SDL_GPUVertexBufferDescription packed_vertex_buffers[2] =
 {
-	gpu_shader_t *vertex = load_material_shader("prop.vert", 0, 0, 1);
+	{ 0, OBJECT_MODEL_PACKED_BYTES, SDL_GPU_VERTEXINPUTRATE_VERTEX, 0 },
+	{ 1, sizeof(float) * INSTANCE_FLOATS, SDL_GPU_VERTEXINPUTRATE_INSTANCE, 0 },
+};
+static const SDL_GPUVertexAttribute packed_vertex_attributes[7] =
+{
+	{ 0, 0, SDL_GPU_VERTEXELEMENTFORMAT_SHORT4_NORM, 0 },
+	{ 1, 0, SDL_GPU_VERTEXELEMENTFORMAT_BYTE4_NORM, 8 },
+	{ 2, 0, SDL_GPU_VERTEXELEMENTFORMAT_USHORT2_NORM, 12 },
+	{ 3, 1, SDL_GPU_VERTEXELEMENTFORMAT_FLOAT4, 0 },
+	{ 4, 1, SDL_GPU_VERTEXELEMENTFORMAT_FLOAT4, sizeof(float) * 4 },
+	{ 5, 1, SDL_GPU_VERTEXELEMENTFORMAT_FLOAT, sizeof(float) * 8 },
+	{ 6, 0, SDL_GPU_VERTEXELEMENTFORMAT_BYTE4_NORM, 16 },
+};
+
+// The rocks' pipeline (prop.vert, rock.frag); NULL if it cannot be made
+// (they are drawn as the other props then). Or (packed) the one for the
+// packed vertices (prop_packed.vert; with the texture table alone: what
+// unpacks them is in the draws' records)
+static gpu_pipeline_t *create_rock_pipeline(bool packed)
+{
+	gpu_shader_t *vertex = load_material_shader(packed ? "prop_packed.vert" : "prop.vert", 0, 0, 1);
 	gpu_shader_t *fragment = load_material_shader("rock.frag", OBJECT_FRAGMENT_SAMPLERS, LIGHTS_STORAGE_BUFFERS, 2);
 	gpu_pipeline_t *pipeline = NULL;
 
@@ -514,16 +537,16 @@ static gpu_pipeline_t *create_rock_pipeline(void)
 		SDL_zero(info);
 		info.vertex_shader = vertex;
 		info.fragment_shader = fragment;
-		info.vertex_buffers = object_vertex_buffers;
-		info.vertex_buffer_count = 3;
-		info.vertex_attributes = object_vertex_attributes;
+		info.vertex_buffers = packed ? packed_vertex_buffers : object_vertex_buffers;
+		info.vertex_buffer_count = packed ? 2 : 3;
+		info.vertex_attributes = packed ? packed_vertex_attributes : object_vertex_attributes;
 		info.vertex_attribute_count = 7;
 		info.cull = SDL_GPU_CULLMODE_BACK;
 		info.depth_test = true;
 		info.depth_write = true;
 		info.multisampled = true;
 		info.alpha_to_coverage = true;
-		pipeline = gpu_make_pipeline(&info, "rocks");
+		pipeline = gpu_make_pipeline(&info, packed ? "rocks, packed vertices" : "rocks");
 	}
 	if (vertex != NULL)
 	{
@@ -533,7 +556,7 @@ static gpu_pipeline_t *create_rock_pipeline(void)
 	{
 		gpu_release_shader(fragment);
 	}
-	if (pipeline == NULL)
+	if (pipeline == NULL && !packed)
 	{
 		SDL_LogError(SDL_LOG_CATEGORY_RENDER, "Objects: no rock shaders (%s): the rocks are drawn as the other props", SDL_GetError());
 	}
@@ -836,7 +859,8 @@ static bool create_pipelines(objects_t *objects)
 		create_plant_pipelines(objects);
 		objects->prop_pipeline = create_prop_pipeline(false);
 		objects->prop_shell_pipeline = objects->prop_pipeline != NULL ? create_prop_pipeline(true) : NULL;
-		objects->rock_pipeline = objects->prop_pipeline != NULL ? create_rock_pipeline() : NULL;
+		objects->rock_pipeline = objects->prop_pipeline != NULL ? create_rock_pipeline(false) : NULL;
+		objects->rock_packed_pipeline = objects->rock_pipeline != NULL && gpu_table_available() ? create_rock_pipeline(true) : NULL;
 		objects->building_pipeline = create_building_pipeline();
 		objects->cull_pipeline = gpu_load_compute("objects_cull.comp", &cull_layout);
 		objects->cull_subgroups_pipeline = gpu.vulkan_11 ? gpu_load_compute("objects_cull.comp.subgroups", &cull_layout) : NULL;
@@ -1921,7 +1945,7 @@ void objects_destroy(objects_t *objects)
 		gpu_buffer_t *buffers[] = { objects->record_buffer, objects->slot_cell_buffer, objects->type_buffer, objects->model_buffer,
 			objects->draw_buffer, objects->update_buffer, objects->pool_vertex_buffer, objects->pool_index_buffer, objects->pool_tangent_buffer,
 			objects->pool_weathering_buffer, objects->plant_pool_vertex_buffer, objects->plant_pool_tangent_buffer, objects->plant_pool_data_buffer,
-			objects->plant_pool_index_buffer, objects->order_buffer, objects->nearest_buffer, objects->cell_table_buffer };
+			objects->plant_pool_index_buffer, objects->order_buffer, objects->nearest_buffer, objects->cell_table_buffer, objects->pool_packed_buffer };
 
 		release_old_pool(objects);
 		objects_ray_release(objects);
@@ -2006,6 +2030,11 @@ void objects_destroy(objects_t *objects)
 	if (objects->prop_pipeline != NULL)
 	{
 		gpu_release_pipeline(objects->prop_pipeline);
+	}
+	if (objects->rock_packed_pipeline != NULL)
+	{
+		gpu_release_pipeline(objects->rock_packed_pipeline);
+		objects->rock_packed_pipeline = NULL;
 	}
 	if (objects->rock_pipeline != NULL)
 	{
@@ -4356,6 +4385,14 @@ static bool build_pool(objects_t *objects, uint32_t *bases)
 	{
 		return false;
 	}
+	// (the same vertices packed, the trial's: not there, the stone is drawn
+	// from the floats alone)
+	if (objects->pool_packed_buffer != NULL)
+	{
+		gpu_release_buffer(objects->pool_packed_buffer);
+	}
+	objects->pool_packed_buffer = gpu_create_buffer(SDL_GPU_BUFFERUSAGE_VERTEX, (uint32_t)((size_t)OBJECT_MODEL_PACKED_BYTES * vertex_total));
+	objects->pool_packed_vertices = (uint32_t)vertex_total;
 	// (the tangents of all of them, for the camera to draw any of them
 	// from here; the weathering the buildings' part alone)
 	objects->pool_tangent_buffer = gpu_create_buffer(SDL_GPU_BUFFERUSAGE_VERTEX, (uint32_t)(sizeof(float) * 4 * vertex_total));
@@ -4410,6 +4447,12 @@ static bool build_pool(objects_t *objects, uint32_t *bases)
 			}
 			gpu_copy_buffer(sources[k], strides[k] * old_first, targets[k], strides[k] * firsts[k], strides[k] * counts[k]);
 		}
+		// (its packed vertices, which it keeps: never from the buffers before)
+		if (objects->pool_packed_buffer != NULL && model->packed_buffer != NULL && bases[2 * m + 1] + model->vertex_total <= objects->pool_packed_vertices)
+		{
+			gpu_copy_buffer(model->packed_buffer, 0, objects->pool_packed_buffer, (uint32_t)OBJECT_MODEL_PACKED_BYTES * bases[2 * m + 1],
+				(uint32_t)OBJECT_MODEL_PACKED_BYTES * model->vertex_total);
+		}
 		if (!copied)
 		{
 			SDL_LogError(SDL_LOG_CATEGORY_APPLICATION, "Objects: the model '%s' has no geometry to put in the shared buffers", model->name);
@@ -4420,9 +4463,11 @@ static bool build_pool(objects_t *objects, uint32_t *bases)
 		from_old_count += from_old ? 1 : 0;
 	}
 	SDL_Log("Objects: the shared buffers: %.1f MB of vertices, %.1f MB of their tangents, %.1f MB of the buildings' weathering, %.1f MB of indices "
-		"(%d models' copied from the buffers before)",
+		"(%d models' copied from the buffers before); the vertices and tangents packed, a trial beside them: %.1f MB for those %.1f",
 		(double)((size_t)OBJECT_MODEL_VERTEX_BYTES * vertex_total) / 1048576.0, (double)(16 * vertex_total) / 1048576.0,
-		(double)(16 * building_vertex_total) / 1048576.0, (double)(sizeof(uint32_t) * index_total) / 1048576.0, from_old_count);
+		(double)(16 * building_vertex_total) / 1048576.0, (double)(sizeof(uint32_t) * index_total) / 1048576.0, from_old_count,
+		objects->pool_packed_buffer != NULL ? (double)((size_t)OBJECT_MODEL_PACKED_BYTES * vertex_total) / 1048576.0 : 0.0,
+		(double)((size_t)(OBJECT_MODEL_VERTEX_BYTES + 16) * vertex_total) / 1048576.0);
 	build_plant_pool(objects, bases);
 	return true;
 }
@@ -4489,6 +4534,11 @@ static bool append_to_pool(objects_t *objects, uint32_t *bases, int first_model)
 		for (int k = 0; k < 4; k++)
 		{
 			gpu_copy_buffer(sources[k], 0, targets[k], strides[k] * firsts[k], strides[k] * counts[k]);
+		}
+		if (objects->pool_packed_buffer != NULL && model->packed_buffer != NULL && bases[2 * m + 1] + model->vertex_total <= objects->pool_packed_vertices)
+		{
+			gpu_copy_buffer(model->packed_buffer, 0, objects->pool_packed_buffer, (uint32_t)OBJECT_MODEL_PACKED_BYTES * bases[2 * m + 1],
+				(uint32_t)OBJECT_MODEL_PACKED_BYTES * model->vertex_total);
 		}
 		set_model_in_pool(objects, m, true);
 	}
@@ -7532,6 +7582,11 @@ static void refresh_draw_records(objects_t *objects)
 				SDL_memcpy(&record[DRAW_RECORD_RELIEF], uniforms.relief, sizeof(uniforms.relief));
 			}
 		}
+		if (d < objects->draw_count && objects->draw_models[d] >= 0 && objects->draw_models[d] < objects->model_count)
+		{
+			SDL_memcpy(&record[DRAW_RECORD_UNPACK], objects->models[objects->draw_models[d]].unpack_place, sizeof(float) * 4);
+			SDL_memcpy(&record[DRAW_RECORD_UNPACK + 4], objects->models[objects->draw_models[d]].unpack_uv, sizeof(float) * 4);
+		}
 		record[0] = slots;
 		// (only what is another goes up: a texture streamed in changes a
 		// few records of thousands)
@@ -7696,6 +7751,21 @@ static bool draw_from_pool(const objects_t *objects, int draw)
 		&& objects->pool_index_buffer != NULL;
 }
 
+// Whether a call's draws go all in one, by the culling's classes
+// (draw_models), and whether the camera's stone is then drawn from the
+// packed vertices (the console's vertices 16)
+static bool draws_classed(const objects_t *objects)
+{
+	return gpu_table_available() && objects->classes_ready && objects->draw_flags != NULL && !draw_window.on && !draw_window.tell
+		&& objects->argument_buffers[objects->prepared_pass] != NULL;
+}
+
+static bool rocks_packed(const objects_t *objects)
+{
+	return objects->packed_shown && objects->prepared_pass == PASS_CAMERA && objects->rock_packed_pipeline != NULL
+		&& objects->pool_packed_buffer != NULL && draws_classed(objects);
+}
+
 static int draw_models(const objects_t *objects, gpu_render_pass_t *pass, bool alpha_pass, draw_kind_t kind)
 {
 	int draw_calls = 0;
@@ -7742,8 +7812,7 @@ static int draw_models(const objects_t *objects, gpu_render_pass_t *pass, bool a
 	// together, the camera's nearest models first, and counted them. Not
 	// while the draws are made a part a frame or told to the log: those go
 	// one by one, below
-	bool classed = table && objects->classes_ready && objects->draw_flags != NULL && !draw_window.on && !draw_window.tell
-		&& objects->argument_buffers[objects->prepared_pass] != NULL;
+	bool classed = draws_classed(objects);
 	int class_shift = camera_drawn(objects->prepared_pass) ? DRAW_CLASS_CAMERA_SHIFT : DRAW_CLASS_SHADOW_SHIFT;
 
 	if (classed)
@@ -7759,6 +7828,11 @@ static int draw_models(const objects_t *objects, gpu_render_pass_t *pass, bool a
 		};
 		gpu_buffer_t *index_buffer = plants ? objects->plant_pool_index_buffer : objects->pool_index_buffer;
 
+		// (the stone from its packed vertices: the pipeline bound for it is theirs)
+		if (kind == DRAW_ROCKS && rocks_packed(objects))
+		{
+			vertex_buffers[0] = objects->pool_packed_buffer;
+		}
 		if (drawn_class < DRAW_CLASSES && objects->class_most[of][drawn_class] > 0 && vertex_buffers[0] != NULL && index_buffer != NULL)
 		{
 			uint32_t first = (uint32_t)objects->class_first[of][drawn_class];
@@ -8460,7 +8534,7 @@ void objects_draw(objects_t *objects, gpu_render_pass_t *pass, const render_sett
 	}
 	if (objects->rock_pipeline != NULL && others)
 	{
-		gpu_pass_pipeline(pass, objects->rock_pipeline);
+		gpu_pass_pipeline(pass, rocks_packed(objects) ? objects->rock_packed_pipeline : objects->rock_pipeline);
 		// (the camera's own alone: the mirror's are not told apart)
 		if (objects->prepared_pass == PASS_CAMERA)
 		{

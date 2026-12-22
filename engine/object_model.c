@@ -770,10 +770,96 @@ void object_compute_tangents(const void *vertices, size_t stride, size_t positio
 	SDL_free(bitangents);
 }
 
-// The tangent buffer of a model (from its vertices, or as given)
-static bool upload_tangents(object_model_t *model, const float *tangents, uint32_t vertex_count)
+// A model's vertices packed (object_model.h, OBJECT_MODEL_PACKED_BYTES),
+// from its vertices (8 floats each) and their tangents: a buffer of them
+// and what unpacks them. None if there is no room: not needed to draw it
+static void upload_packed(object_model_t *model, const float *vertices, const float *tangents, uint32_t vertex_count)
+{
+	float least[3] = { 1e30f, 1e30f, 1e30f };
+	float most[3] = { -1e30f, -1e30f, -1e30f };
+	float uv_least[2] = { 1e30f, 1e30f };
+	float uv_most[2] = { -1e30f, -1e30f };
+	float half = 0.0f;
+	uint8_t *packed;
+
+	model->packed_buffer = NULL;
+	if (vertex_count == 0 || vertices == NULL || tangents == NULL)
+	{
+		return;
+	}
+	for (uint32_t v = 0; v < vertex_count; v++)
+	{
+		for (int k = 0; k < 3; k++)
+		{
+			least[k] = SDL_min(least[k], vertices[v * 8 + k]);
+			most[k] = SDL_max(most[k], vertices[v * 8 + k]);
+		}
+		for (int k = 0; k < 2; k++)
+		{
+			uv_least[k] = SDL_min(uv_least[k], vertices[v * 8 + 6 + k]);
+			uv_most[k] = SDL_max(uv_most[k], vertices[v * 8 + 6 + k]);
+		}
+	}
+	for (int k = 0; k < 3; k++)
+	{
+		model->unpack_place[k] = 0.5f * (least[k] + most[k]);
+		half = SDL_max(half, 0.5f * (most[k] - least[k]));
+	}
+	model->unpack_place[3] = SDL_max(half, 1e-6f);
+	for (int k = 0; k < 2; k++)
+	{
+		model->unpack_uv[k] = uv_least[k];
+		model->unpack_uv[2 + k] = SDL_max(uv_most[k] - uv_least[k], 1e-6f);
+	}
+	packed = SDL_malloc((size_t)OBJECT_MODEL_PACKED_BYTES * vertex_count);
+	if (packed == NULL)
+	{
+		return;
+	}
+	for (uint32_t v = 0; v < vertex_count; v++)
+	{
+		int16_t place[4] = { 0, 0, 0, 0 };
+		int8_t normal[4] = { 0, 0, 0, 0 };
+		uint16_t uv[2];
+		int8_t tangent[4];
+
+		for (int k = 0; k < 3; k++)
+		{
+			float share = (vertices[v * 8 + k] - model->unpack_place[k]) / model->unpack_place[3];
+
+			place[k] = (int16_t)SDL_lroundf(SDL_clamp(share, -1.0f, 1.0f) * 32767.0f);
+			normal[k] = (int8_t)SDL_lroundf(SDL_clamp(vertices[v * 8 + 3 + k], -1.0f, 1.0f) * 127.0f);
+		}
+		for (int k = 0; k < 2; k++)
+		{
+			float share = (vertices[v * 8 + 6 + k] - model->unpack_uv[k]) / model->unpack_uv[2 + k];
+
+			uv[k] = (uint16_t)SDL_lroundf(SDL_clamp(share, 0.0f, 1.0f) * 65535.0f);
+		}
+		for (int k = 0; k < 4; k++)
+		{
+			tangent[k] = (int8_t)SDL_lroundf(SDL_clamp(tangents[v * 4 + k], -1.0f, 1.0f) * 127.0f);
+		}
+		SDL_memcpy(&packed[(size_t)OBJECT_MODEL_PACKED_BYTES * v], place, 8);
+		SDL_memcpy(&packed[(size_t)OBJECT_MODEL_PACKED_BYTES * v + 8], normal, 4);
+		SDL_memcpy(&packed[(size_t)OBJECT_MODEL_PACKED_BYTES * v + 12], uv, 4);
+		SDL_memcpy(&packed[(size_t)OBJECT_MODEL_PACKED_BYTES * v + 16], tangent, 4);
+	}
+	model->packed_buffer = gpu_create_buffer(SDL_GPU_BUFFERUSAGE_VERTEX, (uint32_t)OBJECT_MODEL_PACKED_BYTES * vertex_count);
+	if (model->packed_buffer != NULL)
+	{
+		gpu_upload_buffer(model->packed_buffer, 0, packed, (uint32_t)OBJECT_MODEL_PACKED_BYTES * vertex_count);
+	}
+	SDL_free(packed);
+}
+
+// The tangent buffer of a model (from its vertices, or as given), and its
+// vertices packed (vertices: 8 floats each)
+static bool upload_tangents(object_model_t *model, const void *vertices, const float *tangents, uint32_t vertex_count)
 {
 	uint32_t bytes = (uint32_t)(sizeof(float) * 4 * vertex_count);
+
+	upload_packed(model, vertices, tangents, vertex_count);
 
 	model->tangent_buffer = gpu_create_buffer(SDL_GPU_BUFFERUSAGE_VERTEX, bytes);
 	if (model->tangent_buffer == NULL)
@@ -2467,7 +2553,7 @@ static bool load_pobj(object_model_t *model, const char *relative_path, object_t
 
 	// GPU buffers (32 bit indices: such models are seldom small)
 	model->index_size = SDL_GPU_INDEXELEMENTSIZE_32BIT;
-	if (!upload_tangents(model, tangents, header->vertex_count))
+	if (!upload_tangents(model, vertices, tangents, header->vertex_count))
 	{
 		FAIL("Model '%s': no room for its tangents", relative_path);
 	}
@@ -2799,7 +2885,7 @@ static bool load_e3d(object_model_t *model, const char *relative_path, object_te
 		}
 		object_compute_tangents(vertices, sizeof(object_vertex_t), offsetof(object_vertex_t, position), offsetof(object_vertex_t, normal),
 			offsetof(object_vertex_t, uv), vertex_count, model->collision_indices, index_count, tangents);
-		if (!upload_tangents(model, tangents, vertex_count))
+		if (!upload_tangents(model, vertices, tangents, vertex_count))
 		{
 			SDL_free(tangents);
 			FAIL("Model '%s': no room for its tangents", relative_path);
@@ -3006,7 +3092,7 @@ bool object_model_make(object_model_t *model, const char *name, const float *ver
 	model->vertex_buffer = gpu_create_buffer(SDL_GPU_BUFFERUSAGE_VERTEX, vertex_bytes);
 	model->index_buffer = gpu_create_buffer(SDL_GPU_BUFFERUSAGE_INDEX, index_bytes);
 	if ((material->aged && wide_indices == NULL) || model->vertex_buffer == NULL || model->index_buffer == NULL
-		|| !upload_tangents(model, tangents, vertex_count))
+		|| !upload_tangents(model, vertices, tangents, vertex_count))
 	{
 		SDL_free(wide_indices);
 		object_model_destroy(model);
@@ -3083,6 +3169,11 @@ void object_model_destroy(object_model_t *model)
 	SDL_free(model->collision_positions);
 	SDL_free(model->collision_indices);
 	mesh_bvh_destroy(&model->bvh);
+	if (model->packed_buffer != NULL)
+	{
+		gpu_release_buffer(model->packed_buffer);
+		model->packed_buffer = NULL;
+	}
 	if (model->vertex_buffer != NULL)
 	{
 		gpu_release_buffer(model->vertex_buffer);
