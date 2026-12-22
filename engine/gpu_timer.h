@@ -57,6 +57,12 @@ typedef enum
 	GPU_PASS_RESOLVE,              // the scene's pass ended before the water: with multisampling its samples resolved and the depth copied (inside the water's marks: taken out of the water's)
 	GPU_PASS_PUDDLES,              // the scene copied for the reflections and the puddles drawn over it (the same)
 	GPU_PASS_ROCKS,                // the props that are stone drawn, rock.frag (inside the objects' marks: taken out of the objects')
+	GPU_PASS_BUILDINGS,            // the buildings drawn, building.frag (the same: what is left in the objects' is none of these)
+	GPU_PASS_OTHERS,               // the objects that are neither plants, props nor buildings: their opaque parts (the same)
+	GPU_PASS_OTHERS_CUT_OUT,       // ...their cut-out parts, two sided and one sided (the same)
+	GPU_PASS_PROPS,                // the props that are not stone, prop.frag (the same)
+	GPU_PASS_MOSS_SHELLS,          // the shells of the moss under water on the props (the same)
+	GPU_PASS_WRECK,                // the breakable buildings' looks, wreck_looks.c (the same)
 	GPU_PASS_HUD,                  // the interface drawn over the picture
 	GPU_PASS_FRAME,                // the whole frame, from its first command of the world's picture to the last before it is shown (not a part: what the others are parts of)
 	GPU_PASS_COUNT

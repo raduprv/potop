@@ -8655,6 +8655,27 @@ bool objects_bind_plant_material(const objects_t *objects, gpu_render_pass_t *pa
 }
 
 
+// A part of the camera's objects told apart by the console's gpu_times
+// (gpu_timer.h): its time and its counts begun and ended round its draws.
+// The camera's own alone: the mirror's are not told apart
+static void part_begin(const objects_t *objects, gpu_pass_t part)
+{
+	if (objects->prepared_pass == PASS_CAMERA)
+	{
+		gpu_timer_mark_begin(part);
+		gpu_timer_count_begin(part);
+	}
+}
+
+static void part_end(const objects_t *objects, gpu_pass_t part)
+{
+	if (objects->prepared_pass == PASS_CAMERA)
+	{
+		gpu_timer_count_end(part);
+		gpu_timer_mark_end(part);
+	}
+}
+
 // The plants' leaves: lit and cut out, or (after their depth, the
 // leaves' prepass) lit only where they are the nearest; or their depth
 // alone (the console's render_skip plant_light)
@@ -8762,39 +8783,38 @@ void objects_draw(objects_t *objects, gpu_render_pass_t *pass, const render_sett
 	if (objects->building_pipeline != NULL && others)
 	{
 		gpu_pass_pipeline(pass, camera_pipeline(objects, objects->building_pipeline, OBJECTS_PACKED_BUILDINGS));
+		part_begin(objects, GPU_PASS_BUILDINGS);
 		objects->draw_call_count += draw_models(objects, pass, false, DRAW_BUILDINGS);
+		part_end(objects, GPU_PASS_BUILDINGS);
 	}
 	if (others)
 	{
 		gpu_pass_pipeline(pass, camera_pipeline(objects, objects->pipeline, OBJECTS_PACKED_OTHERS));
+		part_begin(objects, GPU_PASS_OTHERS);
 		objects->draw_call_count += draw_models(objects, pass, false, DRAW_OTHERS);
+		part_end(objects, GPU_PASS_OTHERS);
 	}
 	if (objects->prop_pipeline != NULL && others)
 	{
 		gpu_pass_pipeline(pass, camera_pipeline(objects, objects->prop_pipeline, OBJECTS_PACKED_PROPS));
+		part_begin(objects, GPU_PASS_PROPS);
 		objects->draw_call_count += draw_models(objects, pass, false, DRAW_PROPS);
+		part_end(objects, GPU_PASS_PROPS);
 	}
 	if (objects->rock_pipeline != NULL && others)
 	{
 		gpu_pass_pipeline(pass, camera_pipeline(objects, objects->rock_pipeline, OBJECTS_PACKED_ROCKS));
-		// (the camera's own alone: the mirror's are not told apart)
-		if (objects->prepared_pass == PASS_CAMERA)
-		{
-			gpu_timer_mark_begin(GPU_PASS_ROCKS);
-			gpu_timer_count_begin(GPU_PASS_ROCKS);
-		}
+		part_begin(objects, GPU_PASS_ROCKS);
 		objects->draw_call_count += draw_models(objects, pass, false, DRAW_ROCKS);
-		if (objects->prepared_pass == PASS_CAMERA)
-		{
-			gpu_timer_count_end(GPU_PASS_ROCKS);
-			gpu_timer_mark_end(GPU_PASS_ROCKS);
-		}
+		part_end(objects, GPU_PASS_ROCKS);
 	}
 	// (not in the mirror: they are under the water)
 	if (objects->prop_shell_pipeline != NULL && objects->prepared_pass == PASS_CAMERA && others && settings->moss_shells > 0 && settings->moss_shell_distance_meters > 0.0f)
 	{
 		gpu_pass_pipeline(pass, objects->prop_shell_pipeline);
+		part_begin(objects, GPU_PASS_MOSS_SHELLS);
 		objects->draw_call_count += draw_moss_shells(objects, pass, settings, time_seconds);
+		part_end(objects, GPU_PASS_MOSS_SHELLS);
 	}
 	// (the camera's: the card's time for the plants' bark, their leaves
 	// and the impostors, each told by the console's gpu_times apart from
@@ -8842,13 +8862,15 @@ void objects_draw(objects_t *objects, gpu_render_pass_t *pass, const render_sett
 	}
 	if (others)
 	{
+		part_begin(objects, GPU_PASS_OTHERS_CUT_OUT);
 		gpu_pass_pipeline(pass, camera_pipeline(objects, objects->alpha_pipeline, OBJECTS_PACKED_OTHERS_ALPHA));
 		objects->draw_call_count += draw_models(objects, pass, true, DRAW_OTHERS);
-	}
-	if (objects->alpha_culled_pipeline != NULL && others)
-	{
-		gpu_pass_pipeline(pass, camera_pipeline(objects, objects->alpha_culled_pipeline, OBJECTS_PACKED_OTHERS_ALPHA_CULLED));
-		objects->draw_call_count += draw_models(objects, pass, true, DRAW_CUT_OUT_ONE_SIDED);
+		if (objects->alpha_culled_pipeline != NULL)
+		{
+			gpu_pass_pipeline(pass, camera_pipeline(objects, objects->alpha_culled_pipeline, OBJECTS_PACKED_OTHERS_ALPHA_CULLED));
+			objects->draw_call_count += draw_models(objects, pass, true, DRAW_CUT_OUT_ONE_SIDED);
+		}
+		part_end(objects, GPU_PASS_OTHERS_CUT_OUT);
 	}
 	if (plants && !leaves_first)
 	{

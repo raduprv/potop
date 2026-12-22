@@ -1688,8 +1688,12 @@ static void render_frame(world_t *world, camera_t *camera, const world_render_op
 		gpu_timer_begin(&world->gpu_timer, GPU_PASS_OBJECTS);
 		objects_draw(&world->objects, pass, &world->lit_render, &world->shadow, &world->near_shadow,
 			world->renderer.materials.variation_texture, (float)world->elapsed_seconds);
+		gpu_timer_begin(&world->gpu_timer, GPU_PASS_WRECK);
+		gpu_timer_count_begin(GPU_PASS_WRECK);
 		wreck_looks_draw(&world->wreck_looks, pass, &world->lit_render, &world->shadow, &world->near_shadow,
 			world->renderer.materials.variation_texture);
+		gpu_timer_count_end(GPU_PASS_WRECK);
+		gpu_timer_end(&world->gpu_timer, GPU_PASS_WRECK);
 		{
 			char objects_drawn[64];
 
