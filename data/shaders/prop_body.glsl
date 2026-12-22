@@ -242,6 +242,28 @@ float prop_noise(vec3 point)
 	return mix(slices.x, slices.y, weight.z);
 }
 
+// A fine noise by how big a pixel is here (ROCK: a rock is seen from a
+// stride away and from across a valley): where a cell of it (per_meter of
+// them a meter) gets smaller than a pixel or two it is its mean, 0.5, and
+// is not read (it is read unfiltered: only shimmer was left of it there).
+// The others' as it was
+#ifdef ROCK
+// (how many meters of the stone a pixel is across: main)
+float rock_pixel_meters = 0.0;
+
+float detail_noise(vec3 point, float per_meter)
+{
+	float seen = smoothstep(0.75, 2.0, 1.0 / max(per_meter * rock_pixel_meters, 1e-6));
+
+	return seen > 0.0 ? mix(0.5, prop_noise(point), seen) : 0.5;
+}
+#else
+float detail_noise(vec3 point, float per_meter)
+{
+	return prop_noise(point);
+}
+#endif
+
 // Lichen: round patches, one round each cell's own point (at random in
 // it), those whose number is below chance there; every patch near enough
 // counted, not only the nearest point's (a patch reaches past its cell: it
@@ -598,7 +620,9 @@ void main()
 	{
 		vec3 step_across = dFdx(model_point);
 		vec3 step_down = dFdy(model_point);
-		float pixel = sqrt(max(dot(step_across, step_across), dot(step_down, step_down))) * ROCK_CRYSTALS_A_METER;
+
+		rock_pixel_meters = sqrt(max(dot(step_across, step_across), dot(step_down, step_down)));
+		float pixel = rock_pixel_meters * ROCK_CRYSTALS_A_METER;
 		float seen = own_maps ? 1.0 - smoothstep(0.25, 0.8, pixel) : 0.0;
 
 		if (seen > 0.0)
@@ -860,7 +884,17 @@ void main()
 		vec2 north = normalize(aurora.xy + vec2(1e-5));
 		float north_facing = clamp(dot(surface_normal.xz, north), 0.0, 1.0);
 		float up = surface_normal.y;
-		float blotches = prop_noise(model_point * 3.1) * 0.65 + prop_noise(model_point * 9.7 + 4.1) * 0.35;
+		// (the moss's and the snow's: with neither, not read)
+		float blotches = 0.5;
+
+#ifndef BUILDING
+		if (moss_amount > 0.001 || weathering_parameters.z > 0.0)
+#else
+		if (weathering_parameters.z > 0.0)
+#endif
+		{
+			blotches = prop_noise(model_point * 3.1) * 0.65 + prop_noise(model_point * 9.7 + 4.1) * 0.35;
+		}
 #ifndef BUILDING
 		float wetness = 0.35 + 0.65 * weather.y;
 		// Moss: where it faces up and north, in the crevices, never on the
@@ -871,7 +905,9 @@ void main()
 		// (more where the sky is hidden: deep in a wood, in a hollow)
 		float hidden = 0.0;
 
-		if (moss_amount > 0.001 && sky_occlusion.y > 0.5 && ground_map.z > 0.5)
+		// (looked up only where it can still bring moss: with all the sky
+		// hidden the score is this much more, and under bar - 0.2 none grows)
+		if (moss_amount > 0.001 && sky_occlusion.y > 0.5 && ground_map.z > 0.5 && score + 0.35 * moss_amount > bar - 0.2)
 		{
 			ivec2 ground_cell = clamp(ivec2(floor(world_position.xz / ground_map.y + 0.5)), ivec2(0), ivec2(int(ground_map.x) - 1));
 
@@ -885,15 +921,15 @@ void main()
 		// (none here: its four fine noises not worked out)
 		if (moss > 0.0)
 		{
-			moss *= smoothstep(0.25, 0.55, prop_noise(model_point * 31.0) * 0.7 + moss * 0.5);
+			moss *= smoothstep(0.25, 0.55, detail_noise(model_point * 31.0, 31.0) * 0.7 + moss * 0.5);
 		}
 		if (moss > 0.0)
 		{
-			vec3 lush = mix(vec3(0.05, 0.09, 0.015), vec3(0.14, 0.21, 0.03), prop_noise(model_point * 23.0));
+			vec3 lush = mix(vec3(0.05, 0.09, 0.015), vec3(0.14, 0.21, 0.03), detail_noise(model_point * 23.0, 23.0));
 			vec3 dry = vec3(0.13, 0.13, 0.045);
 
 			// (its own small shadows: the tufts)
-			float tufts = 0.65 + 0.6 * prop_noise(model_point * 85.0) * prop_noise(model_point * 37.0 + 2.0);
+			float tufts = 0.65 + 0.6 * detail_noise(model_point * 85.0, 85.0) * detail_noise(model_point * 37.0 + 2.0, 37.0);
 
 			albedo = mix(albedo, mix(dry, lush, wetness) * tufts, moss);
 		}
@@ -919,7 +955,8 @@ void main()
 			if (own_maps && sizes > 0)
 			{
 				float wide = prop_noise(model_point * 0.45 + 2.0) * 0.6 + prop_noise(model_point * 1.9 + 7.0) * 0.4;
-				float ragged = prop_noise(model_point * 7.0) * 0.5 + prop_noise(model_point * 23.0) * 0.3 + prop_noise(model_point * 71.0) * 0.2;
+				float ragged = detail_noise(model_point * 7.0, 7.0) * 0.5 + detail_noise(model_point * 23.0, 23.0) * 0.3
+					+ detail_noise(model_point * 71.0, 71.0) * 0.2;
 				float grown = wide * 0.75 + ragged * 0.6 + open * 0.25 + max(up, 0.0) * 0.12 + north_facing * 0.06 - edge * 0.12;
 				float least = 1.32 - 0.75 * lichen_amount;
 				float crusts = smoothstep(least - 0.05, least + 0.07, grown);
@@ -929,7 +966,7 @@ void main()
 				{
 					vec3 crust = mix(vec3(0.33, 0.36, 0.29), vec3(0.50, 0.52, 0.44), prop_noise(model_point * 3.7 + 11.0));
 
-					crust *= 0.75 + 0.5 * prop_noise(model_point * 160.0);
+					crust *= 0.75 + 0.5 * detail_noise(model_point * 160.0, 160.0);
 					lichen = crusts;
 					albedo = mix(albedo, crust, crusts * 0.75);
 				}
@@ -942,8 +979,21 @@ void main()
 				float offset = float(size) * 3.7;
 				float number;
 				float across;
-				float here = prop_lichen(model_point * scale + offset, scale, offset, round_amount * (size == 0 ? 1.0 : 0.35),
-					open, 0.75 + 0.5 * prop_noise(model_point * 70.0), number, across);
+#ifdef ROCK
+				// (a patch is some 0.8 of a cell across: where that is under
+				// a pixel or two its 27 cells are not looked at, fading out
+				// before; the small ones go at some 30 m, the big at 90)
+				float patch_seen = smoothstep(1.5, 3.0, 0.8 / max(scale * rock_pixel_meters, 1e-6));
+
+				if (patch_seen <= 0.0)
+				{
+					continue;
+				}
+#else
+				const float patch_seen = 1.0;
+#endif
+				float here = patch_seen * prop_lichen(model_point * scale + offset, scale, offset, round_amount * (size == 0 ? 1.0 : 0.35),
+					open, 0.75 + 0.5 * detail_noise(model_point * 70.0, 70.0), number, across);
 
 				if (here > 0.0)
 				{
@@ -954,7 +1004,7 @@ void main()
 					// (lighter at its rim, where it grows)
 					crust *= 0.8 + 0.3 * smoothstep(0.3, 0.9, across);
 					lichen = max(lichen, here);
-					albedo = mix(albedo, crust * (0.85 + 0.3 * prop_noise(model_point * 120.0)), here * 0.85);
+					albedo = mix(albedo, crust * (0.85 + 0.3 * detail_noise(model_point * 120.0, 120.0)), here * 0.85);
 				}
 			}
 		}

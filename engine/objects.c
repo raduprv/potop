@@ -8456,7 +8456,18 @@ void objects_draw(objects_t *objects, gpu_render_pass_t *pass, const render_sett
 	if (objects->rock_pipeline != NULL && others)
 	{
 		gpu_pass_pipeline(pass, objects->rock_pipeline);
+		// (the camera's own alone: the mirror's are not told apart)
+		if (objects->prepared_pass == PASS_CAMERA)
+		{
+			gpu_timer_mark_begin(GPU_PASS_ROCKS);
+			gpu_timer_count_begin(GPU_PASS_ROCKS);
+		}
 		objects->draw_call_count += draw_models(objects, pass, false, DRAW_ROCKS);
+		if (objects->prepared_pass == PASS_CAMERA)
+		{
+			gpu_timer_count_end(GPU_PASS_ROCKS);
+			gpu_timer_mark_end(GPU_PASS_ROCKS);
+		}
 	}
 	// (not in the mirror: they are under the water)
 	if (objects->prop_shell_pipeline != NULL && objects->prepared_pass == PASS_CAMERA && others && settings->moss_shells > 0 && settings->moss_shell_distance_meters > 0.0f)

@@ -440,7 +440,7 @@ void gpu_occlusion_end(uint32_t slot);
 // frame and its answer is there); gpu_statistics_begin and
 // gpu_statistics_end round the draws, both inside the same render pass,
 // a slot once a frame, one slot open at a time
-#define GPU_STATISTICS_SLOTS 4
+#define GPU_STATISTICS_SLOTS 6
 typedef enum
 {
 	GPU_STATISTIC_TRIANGLES = 0,       // the triangles given (the input assembly's)

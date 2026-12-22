@@ -70,7 +70,7 @@
 // it was asked (there by then, or the older answer stands)
 #define OCCLUSION_SLOTS 4
 #define OCCLUSION_FRAMES 4
-#define STATISTICS_SLOTS 4
+#define STATISTICS_SLOTS 6
 #define STATISTICS_FRAMES 4
 // (the counts asked, in the order the card gives them: by their bits)
 #define STATISTICS_COUNTED 4
