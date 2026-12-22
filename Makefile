@@ -276,9 +276,9 @@ tools/potop_prop: tools/potop_prop.c tools/prop_grow.c tools/prop_grow.h tools/p
 
 # The rockator (tors, big rock formations, by a plan): straight into .pobj
 # (with OpenMP, unlike the others: its grid has a hundred million cells)
-tools/potop_rock: tools/potop_rock.c tools/rock_grow.c tools/rock_grow.h tools/prop_grow.c tools/prop_grow.h tools/prop_sheet.c tools/prop_sheet.h \
+tools/potop_rock: tools/potop_rock.c tools/rock_grow.c tools/rock_grow.h tools/rock_bake.c tools/rock_bake.h tools/rock_look.c tools/rock_look.h tools/prop_grow.c tools/prop_grow.h tools/prop_sheet.c tools/prop_sheet.h \
 		engine/object_format.h build/stb_implementation.o
-	$(CC) $(filter-out -MMD -MP,$(CFLAGS)) -Wno-format-truncation -Itools -o $@ tools/potop_rock.c tools/rock_grow.c tools/prop_grow.c tools/prop_sheet.c \
+	$(CC) $(filter-out -MMD -MP,$(CFLAGS)) -Wno-format-truncation -Itools -o $@ tools/potop_rock.c tools/rock_grow.c tools/rock_bake.c tools/rock_look.c tools/prop_grow.c tools/prop_sheet.c \
 		build/stb_implementation.o $(filter -fopenmp,$(CFLAGS)) -lm
 
 # The house maker (timber framed and stone houses): straight into .pobj

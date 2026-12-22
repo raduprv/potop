@@ -24,8 +24,8 @@
 //     jitter 0.1                 how unevenly its blocks stick out
 //     seed 11
 //     outline X,Z X,Z ...        its corners in order round it, seen from above (either way round)
-//     bed THICKNESS [out M] [shift X Z] [round M] [joints X X..] [cross Z]     from the bottom up
-//                                out: sticks out (under 0: set back); joints: upright cuts across x; cross: one across z
+//     bed THICKNESS [out M] [shift X Z] [round M] [lens 0..1] [joints X X..] [cross Z]     from the bottom up
+//                                lens: thinner toward its edge (0.05); out: sticks out (under 0: set back); joints: upright cuts across x; cross: one across z
 //   loose X Y Z [turn YAW PITCH ROLL] [size HALF_X HALF_Y HALF_Z] [lens 0..1] [round M] [seed N]
 //                                a block lying loose; lens: thinner toward its edge
 //   ring COUNT [center X Z] [reach X Z] [spread 0..1] [size LEAST MOST] [flat M] [sink M] [tilt DEGREES] [round M] [seed N]
@@ -39,6 +39,7 @@
 #include <stdint.h>
 
 #include "prop_grow.h"
+#include "rock_bake.h"
 
 #define ROCK_MAX_JOINTS 4
 #define ROCK_MAX_BEDS 24
@@ -56,6 +57,7 @@ typedef struct
 	float rounding;
 	int joint_count;
 	float joints[ROCK_MAX_JOINTS];
+	float lens;                            // thinner toward its edge, bulging (0..1)
 	bool crossed;
 	float cross_joint;
 } rock_bed_t;
@@ -115,6 +117,7 @@ typedef struct
 {
 	float step;                            // the grid's (meters)
 	size_t triangles[ROCK_LEVELS];         // at most, each level (0: as meshed, and no levels after it)
+	int texture_size;                      // its own textures', baked (0: none, the granite laid on it from the sides)
 	bool verbose;                          // says how long each step took (stderr)
 } rock_settings_t;
 
@@ -134,8 +137,9 @@ typedef struct
 const char *rock_last_error(void);
 void rock_settings_defaults(rock_settings_t *settings);
 bool rock_plan_load(rock_plan_t *plan, const char *path);
-// The mesh, its levels in it; its material's textures are the caller's to
-// name (prop_style_textures). prop_mesh_free frees it
-bool rock_grow(const rock_plan_t *plan, const rock_settings_t *settings, prop_mesh_t *mesh_out, rock_report_t *report);
+// The mesh, its levels in it, and (settings' texture_size not 0) its own
+// textures; its material's are the caller's to name (their files, or
+// prop_style_textures). prop_mesh_free and rock_textures_free free them
+bool rock_grow(const rock_plan_t *plan, const rock_settings_t *settings, prop_mesh_t *mesh_out, rock_textures_t *textures_out, rock_report_t *report);
 
 #endif

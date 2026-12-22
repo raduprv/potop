@@ -8,7 +8,9 @@
 // Options:
 //   --out FILE.pobj            the object (nothing written without it, but a sheet)
 //   --data DIR                 the game's data directory (data): the granite's textures are named from it
-//   --style NAME               the stone's textures (granite; see potop_prop --textures)
+//   --textures SIZE            its own textures, baked (2048, 4096...): NAME_color.png, NAME_normal.png and NAME_orm.png in
+//                              DIR/props/textures, NAME the object's. Without it the granite is laid on it from the sides
+//   --style NAME               that granite's textures (granite; see potop_prop --textures)
 //   --step METERS              the grid's step (0.03): finer, slower
 //   --draft                    a quick look at its shape: a coarse grid (0.07), one level
 //   --triangles A,B,C,D        its levels' triangles, at most (300000,100000,30000,10000)
@@ -19,9 +21,15 @@
 //   --size WxH                 a view's size (1200x800)
 //   --pitch DEGREES            how far down onto it the sheet looks (6)
 //   --sun YAW                  where the sheet's sun is (degrees; -40)
+//   --look FILE.png            with --textures: a picture of it with them on (tools/rock_look.h), --size big, the first
+//                              of --views and --levels
+//   --eye X,Y,Z --at X,Y,Z     where the look is from, and at what (meters; else the whole rock, by the view)
+//   --gray                     the look without its color: its normal map alone
+//   --bare                     nor its normal map: the mesh
 //   --reference PHOTO          the photograph it is made after, beside the sheet (PNG, JPEG)
 //   --quiet                    does not say how long each step took
 
+#include <math.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -29,12 +37,15 @@
 #include "prop_grow.h"
 #include "prop_sheet.h"
 #include "rock_grow.h"
+#include "rock_look.h"
 #include "stb_image.h"
+#include "stb_image_write.h"
 
 static void usage(void)
 {
 	fprintf(stderr, "potop_rock PLAN.rock [--out FILE.pobj] [--data DIR] [--style NAME] [--step METERS] [--draft] [--triangles A,B,C,D] [--full]\n"
 		"           [--sheet FILE.png] [--views YAW,..] [--levels N,..] [--size WxH] [--pitch DEGREES] [--sun YAW] [--reference PHOTO] [--quiet]\n"
+		"           [--textures SIZE] [--look FILE.png] [--eye X,Y,Z] [--at X,Y,Z] [--gray] [--bare]\n"
 		"(see the top of tools/potop_rock.c, and tools/rock_grow.h for a plan's lines)\n");
 }
 
@@ -56,6 +67,44 @@ static int read_list(const char *text, float *out, int most)
 		text = *end == ',' ? end + 1 : end;
 	}
 	return count;
+}
+
+static void write_bytes(void *context, void *data, int size)
+{
+	fwrite(data, 1, (size_t)size, context);
+}
+
+// The rock's textures beside the others, and into its material
+static bool save_textures(const rock_textures_t *textures, const char *output, const char *data_directory, prop_material_t *material)
+{
+	static const char *const kinds[3] = { "color", "normal", "orm" };
+	const uint8_t *pictures[3] = { textures->color, textures->normal, textures->orm };
+	const char *name = strrchr(output, '/');
+	const char *end;
+
+	name = name != NULL ? name + 1 : output;
+	end = strrchr(name, '.');
+	for (int t = 0; t < 3; t++)
+	{
+		char path[PROP_PATH_LENGTH + 256];
+		FILE *file;
+
+		snprintf(material->textures[t], sizeof(material->textures[t]), "props/textures/%.*s_%s.png", end != NULL ? (int)(end - name) : (int)strlen(name), name, kinds[t]);
+		snprintf(path, sizeof(path), "%s/%s", data_directory, material->textures[t]);
+		file = fopen(path, "wb");
+		if (file == NULL || stbi_write_png_to_func(write_bytes, file, textures->size, textures->size, 4, pictures[t], textures->size * 4) == 0)
+		{
+			fprintf(stderr, "potop_rock: cannot write '%s'\n", path);
+			if (file != NULL)
+			{
+				fclose(file);
+			}
+			return false;
+		}
+		fclose(file);
+		printf("%s\n", path);
+	}
+	return true;
 }
 
 static uint8_t *load_photo(const char *path, int *width, int *height)
@@ -152,6 +201,10 @@ int main(int argument_count, char **arguments)
 	rock_report_t report;
 	prop_sheet_settings_t sheet_settings;
 	prop_mesh_t mesh;
+	rock_textures_t textures;
+	rock_look_t look = { .view_degrees = 45.0f, .sun_height = 38.0f };
+	const char *look_path = NULL;
+	bool eye_given = false;
 	const char *plan_path = NULL;
 	const char *output = NULL;
 	const char *data_directory = "data";
@@ -190,6 +243,12 @@ int main(int argument_count, char **arguments)
 			settings.triangles[0] = 0;
 			continue;
 		}
+		if (strcmp(argument, "--gray") == 0 || strcmp(argument, "--bare") == 0)
+		{
+			look.gray = look.gray || argument[2] == 'g';
+			look.bare = look.bare || argument[2] == 'b';
+			continue;
+		}
 		if (strcmp(argument, "--quiet") == 0)
 		{
 			settings.verbose = false;
@@ -221,6 +280,24 @@ int main(int argument_count, char **arguments)
 		else if (strcmp(argument, "--sheet") == 0)
 		{
 			sheet_path = value;
+		}
+		else if (strcmp(argument, "--look") == 0)
+		{
+			look_path = value;
+		}
+		else if (strcmp(argument, "--eye") == 0)
+		{
+			ok = read_list(value, look.eye, 3) == 3;
+			eye_given = ok;
+		}
+		else if (strcmp(argument, "--at") == 0)
+		{
+			ok = read_list(value, look.at, 3) == 3;
+		}
+		else if (strcmp(argument, "--textures") == 0)
+		{
+			settings.texture_size = atoi(value);
+			ok = settings.texture_size >= 256 && settings.texture_size <= 8192 && settings.texture_size % 4 == 0;
 		}
 		else if (strcmp(argument, "--reference") == 0)
 		{
@@ -285,7 +362,7 @@ int main(int argument_count, char **arguments)
 		usage();
 		return 1;
 	}
-	if (!rock_plan_load(&plan, plan_path) || !rock_grow(&plan, &settings, &mesh, &report))
+	if (!rock_plan_load(&plan, plan_path) || !rock_grow(&plan, &settings, &mesh, &textures, &report))
 	{
 		fprintf(stderr, "potop_rock: %s\n", rock_last_error());
 		return 1;
@@ -297,6 +374,30 @@ int main(int argument_count, char **arguments)
 		printf("  level %d: %zu triangles, within %.1f cm\n", level, report.triangles[level], (double)report.errors[level] * 100.0);
 	}
 	printf("  %d pieces, %d floating, %zu open edges, %zu tangled edges\n", report.pieces, report.floating, report.open_edges, report.tangled_edges);
+	if (textures.size > 0)
+	{
+		printf("  %d charts on %d x %d, %.0f texels a meter, %.0f%% used\n", textures.charts, textures.size, textures.size, (double)textures.texels_per_meter,
+			(double)textures.used * 100.0);
+	}
+	if (look_path != NULL && textures.size > 0)
+	{
+		look.width = sheet_settings.cell_width;
+		look.height = sheet_settings.cell_height;
+		look.sun_yaw = sheet_settings.sun_yaw;
+		look.level = (int)levels[0] < 0 ? 0 : (int)levels[0];
+		if (!eye_given)
+		{
+			float yaw = sheet_settings.yaws[0] * 0.017453293f;
+			float away = (mesh.maximum[0] - mesh.minimum[0]) * 0.95f;
+
+			look.at[1] = mesh.maximum[1] * 0.42f;
+			look.eye[0] = sinf(yaw) * away;
+			look.eye[1] = 1.8f;
+			look.eye[2] = cosf(yaw) * away;
+		}
+		ok = rock_look(&look, &mesh, &textures, look_path);
+		printf("%s\n", ok ? look_path : "potop_rock: cannot make the look");
+	}
 	if (sheet_path != NULL)
 	{
 		prop_sheet_t sheet;
@@ -326,7 +427,8 @@ int main(int argument_count, char **arguments)
 	}
 	if (ok && output != NULL)
 	{
-		ok = prop_style_textures(style, data_directory, false, mesh.materials[0].textures) && prop_write(output, &mesh);
+		ok = (textures.size > 0 ? save_textures(&textures, output, data_directory, &mesh.materials[0])
+			: prop_style_textures(style, data_directory, false, mesh.materials[0].textures)) && prop_write(output, &mesh);
 		if (ok)
 		{
 			printf("%s\n", output);
@@ -337,5 +439,6 @@ int main(int argument_count, char **arguments)
 		}
 	}
 	prop_mesh_free(&mesh);
+	rock_textures_free(&textures);
 	return ok ? 0 : 1;
 }
