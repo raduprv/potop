@@ -368,8 +368,8 @@ static void follow_far_shadow_square(world_t *world, const camera_t *camera)
 #define NEAR_MOVING_SHADOW_METERS 200.0f
 #define WATER_UNSHOWN_SECONDS 0.5
 // (Radu's: far water of fewer pixels than this has the sky alone in it)
-#define WATER_PLENTY_PIXELS 10000u
-#define WATER_FEW_PIXELS 7500u
+#define WATER_PLENTY_PIXELS 1000u
+#define WATER_FEW_PIXELS 750u
 // (Radu's: night for the mirror, the sun this far under the horizon)
 #define WATER_MIRROR_NIGHT_SUN_DEGREES -15.0f
 // The puddles' pass mirrors in water (and wet ground) this far from the eye
