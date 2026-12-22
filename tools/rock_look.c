@@ -413,13 +413,18 @@ bool rock_look(const rock_look_t *look, const prop_mesh_t *mesh, const rock_text
 							float warmth;
 							float smooth;
 							// (as rock.frag fades them out)
-							float seen = fminf(fmaxf((0.8f - depths[at] / eye.scale * ROCK_CRYSTALS_A_METER) / 0.55f, 0.0f), 1.0f);
+							float pixel = depths[at] / eye.scale * ROCK_CRYSTALS_A_METER;
+							float seen = fminf(fmaxf((0.95f - pixel) / 0.65f, 0.0f), 1.0f);
+							float clusters = 0.6f * (1.0f - seen) * fminf(fmaxf((1.10f - pixel / 3.3f) / 0.70f, 0.0f), 1.0f);
+							float cluster_at[3] = { point[0] / 3.3f, point[1] / 3.3f, point[2] / 3.3f };
+							float cluster;
 
 							sample(&color, level - 1.0f, uv, albedo);
+							rock_crystals(cluster_at, &cluster, &warmth, &smooth);
 							rock_crystals(point, &light, &warmth, &smooth);
 							for (int c = 0; c < 3; c++)
 							{
-								albedo[c] *= 1.0f + (light - 1.0f) * (textures->stone == ROCK_GRANITE ? seen : 0.15f * seen);
+								albedo[c] *= 1.0f + ((light - 1.0f) * seen + (cluster - 1.0f) * clusters) * (textures->stone == ROCK_GRANITE ? 1.0f : 0.15f);
 							}
 							for (int c = 0; c < 3; c++)
 							{

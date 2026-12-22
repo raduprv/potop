@@ -327,6 +327,7 @@ float prop_lichen(vec3 point, float scale, float offset, float amount, float ope
 // the eight cells round it, one crystal in each (pale feldspar, gray quartz,
 // black mica), run into the next nearest at its border. tools/rock_bake.c has the same (rock_crystals)
 const float ROCK_CRYSTALS_A_METER = 110.0;
+const float ROCK_CLUSTER = 3.3;
 const float ROCK_WARMTH = 0.375;          // how warm it is over many
 // How ripe for lichen a color's alpha of 1 and of a half stand for, the same
 // in tools/rock_bake.h
@@ -682,9 +683,23 @@ void main()
 		vec3 step_down = dFdy(model_point);
 
 		rock_pixel_meters = sqrt(max(dot(step_across, step_across), dot(step_down, step_down)));
-		float pixel = rock_pixel_meters * ROCK_CRYSTALS_A_METER;
-		float seen = own_maps ? 1.0 - smoothstep(0.25, 0.8, pixel) : 0.0;
+		// (a pixel's size both ways together: by its longer one alone the
+		// faces seen aslant lost theirs well before the others)
+		float pixel = sqrt(length(cross(step_across, step_down))) * ROCK_CRYSTALS_A_METER;
+		float seen = own_maps ? 1.0 - smoothstep(0.30, 0.95, pixel) : 0.0;
+		// Farther off, where they are under a pixel, clusters of them
+		// ROCK_CLUSTER times as big in their place, paler: the stone is not
+		// smooth all of a sudden
+		float clusters = own_maps ? (1.0 - seen) * (1.0 - smoothstep(0.40, 1.10, pixel / ROCK_CLUSTER)) : 0.0;
 
+		if (clusters > 0.0 && rock_test != 2)
+		{
+			vec3 cluster = rock_crystals(model_point / ROCK_CLUSTER);
+
+			clusters *= 0.6 * (1.0 - 0.6 * rock_crevice);
+			color.rgb *= mix(1.0, cluster.x, clusters);
+			rock_smooth = cluster.z * clusters;
+		}
 		if (seen > 0.0 && rock_test != 2)
 		{
 			vec3 crystal = rock_crystals(model_point);
@@ -695,7 +710,7 @@ void main()
 			seen *= 1.0 - 0.6 * rock_crevice;
 			color.rgb *= mix(1.0, crystal.x + fine, seen);
 			color.rgb *= 1.0 + vec3(0.027, 0.003, -0.030) * (crystal.y - ROCK_WARMTH) * seen;
-			rock_smooth = crystal.z * seen;
+			rock_smooth += crystal.z * seen;
 		}
 	}
 #endif
