@@ -793,57 +793,74 @@ typedef struct
 	float mesh_normal[3];
 } spot_t;
 
-// The surface over (or under) a point of the mesh, along its normal
+static float distance_along(const rock_surface_t *surface, const float from[3], const float along[3], float t)
+{
+	float at[3] = { from[0] + along[0] * t, from[1] + along[1] * t, from[2] + along[2] * t };
+
+	return fine_distance(surface, at);
+}
+
+// The surface over (or under) a point of the mesh, along its normal: where
+// that goes into the stone, the nearest such place either way. (Not the first
+// one on the way in from far out: between two blocks close together far out
+// is in the other one, and what was found there was the dark inside of it)
 static void find_spot(const rock_surface_t *surface, const float from[3], const float along[3], float reach, spot_t *spot)
 {
 	const float nudge = 0.004f;
-	float t = reach;
-	float last_t = reach;
-	float value;
-	float last = 0.0f;
-	float at[3];
-	float here;
+	const float stride = 0.007f;
+	const float deepest = fmaxf(reach, 0.22f);
+	float here = distance_along(surface, from, along, 0.0f);
+	float up = here, down = here;          // the last looked at, over it and under it
+	float t = 0.0f;
+	float open = 0.0f, solid = 0.0f;
+	bool found = false;
 
 	memcpy(spot->mesh_normal, along, sizeof(spot->mesh_normal));
-	for (int k = 0; k < 3; k++)
+	for (float far = stride; far <= deepest && !found; far += stride)
 	{
-		at[k] = from[k] + along[k] * t;
-	}
-	value = fine_distance(surface, at);
-	// (in something else that far out: nearer, till in the open)
-	while (value < 0.0f && t > 0.0f)
-	{
-		t -= reach * 0.34f;
-		for (int k = 0; k < 3; k++)
+		float value;
+
+		if (far <= reach)
 		{
-			at[k] = from[k] + along[k] * t;
+			value = distance_along(surface, from, along, far);
+			if (up < 0.0f && value >= 0.0f)
+			{
+				open = far;
+				solid = far - stride;
+				found = true;
+				break;
+			}
+			up = value;
 		}
-		value = fine_distance(surface, at);
-	}
-	last_t = t;
-	last = value;
-	for (int i = 0; i < 24 && value > 0.0004f && t > -reach; i++)
-	{
-		last_t = t;
-		last = value;
-		t -= fmaxf(value * 0.8f, 0.002f);
-		for (int k = 0; k < 3; k++)
+		// (a crack this level has no room for: to its bottom)
+		value = distance_along(surface, from, along, -far);
+		if (down >= 0.0f && value < 0.0f)
 		{
-			at[k] = from[k] + along[k] * t;
+			open = -far + stride;
+			solid = -far;
+			found = true;
 		}
-		value = fine_distance(surface, at);
+		down = value;
 	}
-	if (t <= -reach)
+	if (!found)
 	{
-		// (nothing there: a crack filled in on this level)
 		memcpy(spot->position, from, sizeof(spot->position));
 		memcpy(spot->normal, along, sizeof(spot->normal));
 		return;
 	}
-	if (value < 0.0f && last > 0.0f)
+	for (int i = 0; i < 5; i++)
 	{
-		t = last_t + (t - last_t) * last / (last - value);
+		t = 0.5f * (open + solid);
+		if (distance_along(surface, from, along, t) < 0.0f)
+		{
+			solid = t;
+		}
+		else
+		{
+			open = t;
+		}
 	}
+	t = open;
 	for (int k = 0; k < 3; k++)
 	{
 		spot->position[k] = from[k] + along[k] * t;
@@ -851,6 +868,8 @@ static void find_spot(const rock_surface_t *surface, const float from[3], const 
 	here = fine_distance(surface, spot->position);
 	for (int k = 0; k < 3; k++)
 	{
+		float at[3];
+
 		memcpy(at, spot->position, sizeof(at));
 		at[k] += nudge;
 		spot->normal[k] = fine_distance(surface, at) - here;
@@ -880,6 +899,20 @@ static void find_light(const rock_surface_t *surface, const float position[3], c
 	// only where a slope has laid it bare, in the open then)
 	float ground = fminf(0.0f, position[1] - 0.25f);
 
+	// (from over the grid's stone, which is not the formula's to the last
+	// centimeter: from in it, all was dark)
+	float lift = surface->step * 1.3f;
+
+	for (int i = 0; i < 6; i++)
+	{
+		float at[3] = { position[0] + normal[0] * lift, position[1] + normal[1] * lift, position[2] + normal[2] * lift };
+
+		if (!surface->solid(surface->context, at))
+		{
+			break;
+		}
+		lift += surface->step * 0.7f;
+	}
 	for (int r = 0; r < 40; r++)
 	{
 		float up = 1.0f - 2.0f * ((float)r + 0.5f) / 40.0f;
@@ -899,7 +932,7 @@ static void find_light(const rock_surface_t *surface, const float position[3], c
 
 			for (int k = 0; k < 3; k++)
 			{
-				at[k] = position[k] + normal[k] * surface->step * 1.3f + ray[k] * t;
+				at[k] = position[k] + normal[k] * lift + ray[k] * t;
 			}
 			if (at[1] < ground || surface->solid(surface->context, at))
 			{
