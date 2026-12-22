@@ -858,6 +858,14 @@ typedef struct
 	// every prop in view, a draw a layer, each vertex put out of view by
 	// the shader where it was far: millions of vertices for nothing
 	bool no_water_near;
+	// The models whose moss's shells are drawn this frame (1; find_shell_models,
+	// before the camera's draw): those with an object within the shells'
+	// reach of the camera's eye that stands where there is water. The
+	// others' are not drawn at all
+	uint8_t *shell_models;
+	int shell_model_capacity;
+	int shell_model_count;             // how many of them this frame
+	vec3_t camera_eye;                 // the camera's eye as objects_prepare last had it
 	gpu_pipeline_t *building_pipeline;  // the buildings' aged materials' (building.vert, building.frag); NULL: drawn as the others
 	gpu_pipeline_t *prop_shell_pipeline;   // the moss under water's shells (prop_shell.vert, prop_shell.frag; NULL: none)
 	// The year in the plants, as they are drawn (render.month, season.h):

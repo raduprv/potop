@@ -2136,6 +2136,7 @@ void objects_destroy(objects_t *objects)
 	SDL_free(objects->update_staging);
 	SDL_free(objects->cell_visible_staging);
 	SDL_free(objects->cell_dry_bits);
+	SDL_free(objects->shell_models);
 	SDL_free(objects->cell_table_staging);
 	SDL_free(objects->model_wind);
 	SDL_free(objects->model_used);
@@ -8471,6 +8472,7 @@ void objects_prepare(objects_t *objects, const camera_t *camera)
 		return;
 	}
 	objects->view_distance_meters = camera->view_distance_meters;
+	objects->camera_eye = camera->eye_position;
 	objects->view_center_x = camera->first_person ? camera->eye_position.x : camera->target_x;
 	objects->view_center_z = camera->first_person ? camera->eye_position.z : camera->target_z;
 	// Held (objects.h, cull_held): drawn from what the last cull left on
@@ -8503,6 +8505,112 @@ void objects_prepare(objects_t *objects, const camera_t *camera)
 	objects->camera_cull_bound = objects->drawn_instance_count;
 }
 
+// Whether there is water anywhere under a circle of the map (by the water's
+// tiles, as cell_dry: coarse, never dry where it is wet). True where the
+// water is not known
+static bool water_under_circle(const objects_t *objects, float x, float z, float radius)
+{
+	const water_t *water = objects->dry_water;
+	float tile_meters;
+	float reach;
+	int32_t first_x;
+	int32_t first_y;
+	int32_t last_x;
+	int32_t last_y;
+
+	if (water == NULL || water->tile_state == NULL || water->tile_total_depth == NULL || water->tiles_per_side <= 0)
+	{
+		return true;
+	}
+	tile_meters = (float)WATER_TILE_SIZE * water->cell_size_meters;
+	reach = radius + 2.0f * water->cell_size_meters;
+	first_x = clamp_int(floor_to_int((x - reach) / tile_meters), 0, water->tiles_per_side - 1);
+	first_y = clamp_int(floor_to_int((z - reach) / tile_meters), 0, water->tiles_per_side - 1);
+	last_x = clamp_int(floor_to_int((x + reach) / tile_meters), 0, water->tiles_per_side - 1);
+	last_y = clamp_int(floor_to_int((z + reach) / tile_meters), 0, water->tiles_per_side - 1);
+	for (int32_t y = first_y; y <= last_y; y++)
+	{
+		for (int32_t tile_x = first_x; tile_x <= last_x; tile_x++)
+		{
+			int32_t tile = y * water->tiles_per_side + tile_x;
+
+			if (water->tile_state[tile] != WATER_TILE_DRY || water->tile_total_depth[tile] > 0)
+			{
+				return true;
+			}
+		}
+	}
+	return false;
+}
+
+// An object near the camera's eye (find_shell_models' visit): its model's
+// shells are drawn if it is within their reach of the eye, as
+// prop_shell.vert has it, and stands where there is water
+typedef struct
+{
+	float reach_meters;
+	int found;
+} shell_search_t;
+
+static bool visit_for_shells(const objects_t *objects, int index, void *user)
+{
+	shell_search_t *search = user;
+	const object_instance_t *object = &objects->instances[index];
+	int model_index = objects->types.types[object->type].model;
+	float height = (object->state & OBJECT_STATE_FREE) != 0 ? object->y : object->ground_height + object->lift_meters;
+	float dx = object->x - objects->camera_eye.x;
+	float dy = height - objects->camera_eye.y;
+	float dz = object->z - objects->camera_eye.z;
+	float reach = search->reach_meters + object->scale * 2.0f;
+	float radius;
+
+	if ((object->state & OBJECT_STATE_DEAD) != 0 || model_index < 0 || model_index >= objects->shell_model_capacity
+		|| objects->shell_models[model_index] != 0 || dx * dx + dy * dy + dz * dz > reach * reach)
+	{
+		return true;
+	}
+	// (its sphere on the ground, objects_cull.comp's row of the model)
+	radius = objects->model_table != NULL && model_index < objects->model_table_count
+		? objects->model_table[MODEL_FLOATS * model_index + 7] * object->scale : 4.0f * object->scale;
+	if (water_under_circle(objects, object->x, object->z, radius))
+	{
+		objects->shell_models[model_index] = 1;
+		search->found++;
+	}
+	return true;
+}
+
+// The models whose shells of moss are drawn this frame (objects.h,
+// shell_models): by the objects round the camera's eye, a few cells of the
+// grid. Before this every prop in view went through the vertex shader once
+// a layer, to be put out of view there or cut out pixel by pixel: 12
+// million triangles a frame for nothing, in a scene with no water
+static void find_shell_models(objects_t *objects, float reach_meters)
+{
+	shell_search_t search = { reach_meters, 0 };
+
+	objects->shell_model_count = 0;
+	if (objects->shell_model_capacity < objects->model_count)
+	{
+		uint8_t *grown = SDL_realloc(objects->shell_models, (size_t)objects->model_count);
+
+		if (grown == NULL)
+		{
+			return;
+		}
+		objects->shell_models = grown;
+		objects->shell_model_capacity = objects->model_count;
+	}
+	if (objects->shell_models == NULL)
+	{
+		return;
+	}
+	SDL_memset(objects->shell_models, 0, (size_t)objects->shell_model_capacity);
+	// (the shader's reach is from the object's origin by twice its size)
+	objects_visit_circle(objects, objects->camera_eye.x, objects->camera_eye.z, reach_meters + 16.0f, visit_for_shells, &search);
+	objects->shell_model_count = search.found;
+}
+
 // The moss under water's shells (prop_shell.vert): over every weathered
 // prop drawn at its finest level of detail (the near ones; the shader puts
 // those past the shells' distance out of view), a draw a layer
@@ -8520,6 +8628,12 @@ static int draw_moss_shells(const objects_t *objects, gpu_render_pass_t *pass, c
 		const object_material_t *material;
 
 		if (objects->draw_materials[d] < 0 || objects->draw_levels[d] != 0 || !model_on_map(objects, objects->draw_models[d]))
+		{
+			continue;
+		}
+		// (none of its objects stands in water near the eye: find_shell_models)
+		if (objects->shell_models == NULL || objects->draw_models[d] >= objects->shell_model_capacity
+			|| objects->shell_models[objects->draw_models[d]] == 0)
 		{
 			continue;
 		}
@@ -8813,9 +8927,13 @@ void objects_draw(objects_t *objects, gpu_render_pass_t *pass, const render_sett
 		&& settings->moss_shell_distance_meters > 0.0f && !objects->no_water_near)
 	{
 		gpu_pass_pipeline(pass, objects->prop_shell_pipeline);
-		part_begin(objects, GPU_PASS_MOSS_SHELLS);
-		objects->draw_call_count += draw_moss_shells(objects, pass, settings, time_seconds);
-		part_end(objects, GPU_PASS_MOSS_SHELLS);
+		find_shell_models(objects, settings->moss_shell_distance_meters);
+		if (objects->shell_model_count > 0)
+		{
+			part_begin(objects, GPU_PASS_MOSS_SHELLS);
+			objects->draw_call_count += draw_moss_shells(objects, pass, settings, time_seconds);
+			part_end(objects, GPU_PASS_MOSS_SHELLS);
+		}
 	}
 	// (the camera's: the card's time for the plants' bark, their leaves
 	// and the impostors, each told by the console's gpu_times apart from
