@@ -9,6 +9,7 @@
 #include <time.h>
 
 #include "rock_grow.h"
+#include "rock_noise.h"
 
 #define BLOCK_MAX_PLANES 24
 #define MAX_BLOCKS 1000
@@ -73,6 +74,9 @@ typedef struct
 {
 	block_t *blocks;
 	int block_count;
+	fin_t fins[ROCK_MAX_FINS];
+	int fin_count;
+	float finest;                          // the fins' cracks narrower than about twice this left out: while it is meshed
 	float scale;                           // the blocks are as the plan says them, the world so much bigger
 	float low[3];                          // the grid
 	float step;
@@ -93,104 +97,6 @@ typedef struct
 	size_t index_capacity;
 } work_mesh_t;
 
-static uint32_t hash(uint32_t a, uint32_t b, uint32_t c, uint32_t d)
-{
-	uint32_t h = a * 0x9E3779B1u ^ b * 0x85EBCA77u ^ c * 0xC2B2AE3Du ^ d * 0x27D4EB2Fu;
-
-	h ^= h >> 15;
-	h *= 0x2C1B3C6Du;
-	h ^= h >> 12;
-	h *= 0x297A2D39u;
-	return h ^ (h >> 15);
-}
-
-static float random_of(uint32_t seed, uint32_t which)
-{
-	return (float)(hash(seed, which, 77u, 5u) & 0xFFFFFFu) / 16777215.0f;
-}
-
-static float random_signed(uint32_t seed, uint32_t which)
-{
-	return random_of(seed, which) * 2.0f - 1.0f;
-}
-
-static float corner_value(int x, int y, int z, uint32_t seed)
-{
-	return (float)(hash((uint32_t)x, (uint32_t)y, (uint32_t)z, seed) & 0xFFFFu) / 32767.5f - 1.0f;
-}
-
-static float noise(float x, float y, float z, uint32_t seed)
-{
-	float fx = floorf(x), fy = floorf(y), fz = floorf(z);
-	int ix = (int)fx, iy = (int)fy, iz = (int)fz;
-	float total = 0.0f;
-
-	x -= fx;
-	y -= fy;
-	z -= fz;
-	x = x * x * x * (x * (x * 6.0f - 15.0f) + 10.0f);
-	y = y * y * y * (y * (y * 6.0f - 15.0f) + 10.0f);
-	z = z * z * z * (z * (z * 6.0f - 15.0f) + 10.0f);
-	for (int k = 0; k < 8; k++)
-	{
-		float weight = ((k & 1) ? x : 1.0f - x) * ((k & 2) ? y : 1.0f - y) * ((k & 4) ? z : 1.0f - z);
-
-		total += weight * corner_value(ix + (k & 1), iy + ((k >> 1) & 1), iz + (k >> 2), seed);
-	}
-	return total;
-}
-
-static float smooth_step(float from, float to, float value)
-{
-	float t = fminf(fmaxf((value - from) / (to - from), 0.0f), 1.0f);
-
-	return t * t * (3.0f - 2.0f * t);
-}
-
-// Noise in flat facets with sharp creases between them: straight across
-// each tetrahedron of a lattice, the lattice turned its own way each seed
-static float facet_noise(float x, float y, float z, uint32_t seed)
-{
-	static const float turns[4][4] = { { 0.825f, 0.565f, 0.921f, 0.389f }, { 0.540f, 0.841f, 0.697f, 0.717f }, { 0.267f, 0.964f, 0.802f, 0.597f }, { 0.955f, -0.296f, 0.622f, 0.783f } };
-	const float *turn = turns[seed & 3u];
-	float x1 = turn[0] * x - turn[1] * z, z1 = turn[1] * x + turn[0] * z;
-	float y1 = turn[2] * y - turn[3] * z1;
-	float f[3];
-	int cell[3];
-	float total, before = 1.0f;
-
-	z1 = turn[3] * y + turn[2] * z1;
-	f[0] = x1 * 0.866f - y1 * 0.5f;
-	f[1] = x1 * 0.5f + y1 * 0.866f;
-	f[2] = z1;
-	for (int k = 0; k < 3; k++)
-	{
-		float whole = floorf(f[k]);
-
-		cell[k] = (int)whole;
-		f[k] -= whole;
-	}
-	total = 0.0f;
-	for (int k = 0; k < 4; k++)
-	{
-		float value = corner_value(cell[0], cell[1], cell[2], seed);
-		int most = f[0] >= f[1] ? (f[0] >= f[2] ? 0 : 2) : (f[1] >= f[2] ? 1 : 2);
-		float next = k < 3 ? f[most] : 0.0f;
-
-		total += value * (before - next);
-		before = next;
-		cell[most]++;
-		f[most] = -1.0f;
-	}
-	return total;
-}
-
-// The larger of the two, their edge cut off flat
-static float chamfer_maximum(float a, float b, float width)
-{
-	return fmaxf(fmaxf(a, b), (a + b + width) * 0.7071f);
-}
-
 static float bed_wave(float x, float z, float wave, uint32_t seed)
 {
 	return wave * (0.32f * random_signed(seed, 1u) * x + 0.25f * random_signed(seed, 2u) * z + noise(x * 0.33f, 0.5f, z * 0.33f, seed) + 0.40f * facet_noise(x * 0.9f, 3.5f, z * 0.9f, seed));
@@ -199,6 +105,7 @@ static float bed_wave(float x, float z, float wave, uint32_t seed)
 static float block_distance(const block_t *block, float wx, float at_y, float wz)
 {
 	float wy = fmaxf(at_y, block->rooted);
+	float under = wy - at_y;
 	float dx = wx - block->center[0], dy = wy - block->center[1], dz = wz - block->center[2];
 	float x = block->rotation[0][0] * dx + block->rotation[0][1] * dy + block->rotation[0][2] * dz;
 	float y = block->rotation[1][0] * dx + block->rotation[1][1] * dy + block->rotation[1][2] * dz;
@@ -230,6 +137,12 @@ static float block_distance(const block_t *block, float wx, float at_y, float wz
 		side = p == 0 ? d : chamfer_maximum(side, d, rounding * 0.55f);
 	}
 	distance = chamfer_maximum(side, fmaxf(top, bottom), rounding * 0.62f + 0.008f);
+	// (wider and broken on the way down: as wide all the way, it stood on a
+	// slope like a poured column)
+	if (under > 0.0f)
+	{
+		distance -= 0.30f * under + fminf(under, 0.7f) * (0.30f * facet_noise(wx * 1.1f, at_y * 1.6f, wz * 1.1f, 911u) + 0.12f * facet_noise(wx * 3.1f, at_y * 3.7f, wz * 3.1f, 912u));
+	}
 	// cracks that die out part way across a face
 	for (int c = 0; c < block->partial_cracks; c++)
 	{
@@ -535,9 +448,8 @@ static void add_ring(rock_t *rock, const rock_ring_t *ring)
 
 // The granite's skin: how far in from its blocks' faces. Its big faces are
 // flat and hard; only here and there is one broken in small facets
-static float skin(float x, float at_y, float z)
+static float skin(float x, float y, float z)
 {
-	float y = fmaxf(at_y, 0.0f);
 	float flake = facet_noise(x * 0.75f, y * 1.0f, z * 0.75f, 504u) + 0.35f * facet_noise(x * 2.3f, y * 2.9f, z * 2.3f, 505u);
 	float broken = smooth_step(0.05f, 0.35f, noise(x * 0.8f, y * 1.1f, z * 0.8f, 507u));
 
@@ -591,6 +503,12 @@ static void block_bounds(const block_t *block, float scale, float low[3], float 
 	if (block->rooted > -1e6f)
 	{
 		low[1] = fminf(low[1], GRID_FOOT);
+		// (it widens on its way down)
+		for (int k = 0; k < 3; k += 2)
+		{
+			low[k] -= 0.8f;
+			high[k] += 0.8f;
+		}
 	}
 }
 
@@ -612,6 +530,18 @@ static bool grid_create(rock_t *rock, float step)
 		{
 			rock->low[k] = fminf(rock->low[k], block_low[k]);
 			high[k] = fmaxf(high[k], block_high[k]);
+		}
+	}
+	for (int i = 0; i < rock->fin_count; i++)
+	{
+		float fin_low[3];
+		float fin_high[3];
+
+		fin_bounds(&rock->fins[i], fin_low, fin_high);
+		for (int k = 0; k < 3; k++)
+		{
+			rock->low[k] = fminf(rock->low[k], fin_low[k] * rock->scale);
+			high[k] = fmaxf(high[k], fin_high[k] * rock->scale);
 		}
 	}
 	rock->low[1] = GRID_FOOT;
@@ -688,6 +618,57 @@ static void draw_block(rock_t *rock, const block_t *block)
 							else if (*value > -0.5f)
 							{
 								*value = fminf(*value, scaled_distance(rock, block, rock->low[0] + (float)x * step, rock->low[1] + (float)y * step, rock->low[2] + (float)z * step));
+							}
+						}
+					}
+				}
+			}
+		}
+	}
+}
+
+static float scaled_fin(const rock_t *rock, const fin_t *fin, float x, float y, float z)
+{
+	return fin_distance(fin, x / rock->scale, y / rock->scale, z / rock->scale, rock->finest / rock->scale) * rock->scale;
+}
+
+// The same for a fin. (Its distances are rougher than a block's: farther off
+// before a brick is left alone)
+static void draw_fin(rock_t *rock, const fin_t *fin)
+{
+	const float step = rock->step;
+	const float half = 3.5f * step;
+	const float band = half * 1.7321f * 2.0f + 1.1f * rock->scale;
+
+	#pragma omp parallel for schedule(dynamic, 1)
+	for (int brick_z = 0; brick_z < rock->counts[2]; brick_z += 8)
+	{
+		for (int brick_y = 0; brick_y < rock->counts[1]; brick_y += 8)
+		{
+			for (int brick_x = 0; brick_x < rock->counts[0]; brick_x += 8)
+			{
+				float brick = scaled_fin(rock, fin, rock->low[0] + (float)brick_x * step + half, rock->low[1] + (float)brick_y * step + half,
+					rock->low[2] + (float)brick_z * step + half);
+
+				if (brick > band)
+				{
+					continue;
+				}
+				for (int z = brick_z; z < brick_z + 8 && z < rock->counts[2]; z++)
+				{
+					for (int y = brick_y; y < brick_y + 8 && y < rock->counts[1]; y++)
+					{
+						for (int x = brick_x; x < brick_x + 8 && x < rock->counts[0]; x++)
+						{
+							float *value = &rock->grid[cell_of(rock, x, y, z)];
+
+							if (brick < -band)
+							{
+								*value = -0.5f;
+							}
+							else if (*value > -0.5f)
+							{
+								*value = fminf(*value, scaled_fin(rock, fin, rock->low[0] + (float)x * step, rock->low[1] + (float)y * step, rock->low[2] + (float)z * step));
 							}
 						}
 					}
@@ -1024,6 +1005,10 @@ static float field(const rock_t *rock, const float at[3])
 	for (int i = 0; i < near->count; i++)
 	{
 		best = fminf(best, scaled_distance(rock, &rock->blocks[near->blocks[i]], at[0], at[1], at[2]));
+	}
+	for (int i = 0; i < rock->fin_count; i++)
+	{
+		best = fminf(best, scaled_fin(rock, &rock->fins[i], at[0], at[1], at[2]));
 	}
 	return best + skin(at[0], at[1], at[2]);
 }
@@ -1517,6 +1502,15 @@ static uint32_t root_of(uint32_t *parents, uint32_t v)
 	return v;
 }
 
+// Whether a piece is kept, by its bounds (lowest y, highest y, lowest x,
+// highest x) and whether it lies on something
+static bool piece_stays(const float of[4], bool rests, float least_size)
+{
+	float size = fmaxf(of[1] - of[0], of[3] - of[2]);
+
+	return size >= least_size && of[1] > 0.12f && (rests || of[0] <= 0.0f || size > 2.0f);
+}
+
 // The mesh's pieces: the crumbs hanging about are dropped, the rest counted
 static bool sort_pieces(const rock_t *rock, work_mesh_t *mesh, float least_size, rock_report_t *report)
 {
@@ -1572,8 +1566,8 @@ static bool sort_pieces(const rock_t *rock, work_mesh_t *mesh, float least_size,
 	{
 		const float *of = bounds[root_of(parents, mesh->indices[i])];
 
-		// (nor what never comes out of the ground)
-		if (fmaxf(of[1] - of[0], of[3] - of[2]) >= least_size && of[1] > 0.12f)
+		// (nor what never comes out of the ground, nor a chip left in the air)
+		if (piece_stays(of, rests[root_of(parents, mesh->indices[i])], least_size))
 		{
 			memmove(&mesh->indices[kept], &mesh->indices[i], 3 * sizeof(uint32_t));
 			kept += 3;
@@ -1586,7 +1580,7 @@ static bool sort_pieces(const rock_t *rock, work_mesh_t *mesh, float least_size,
 	{
 		const float *of = bounds[i];
 
-		if (parents[i] == (uint32_t)i && fmaxf(of[1] - of[0], of[3] - of[2]) >= least_size && of[1] > 0.12f)
+		if (parents[i] == (uint32_t)i && piece_stays(of, rests[i], least_size))
 		{
 			report->pieces++;
 			report->floating += of[0] > 0.0f && !rests[i] ? 1 : 0;
@@ -2396,6 +2390,27 @@ static float surface_distance(const void *context, const float at[3])
 	return field(context, at);
 }
 
+// (a fin's; a block is one bed, its own tone)
+static void surface_look(const void *context, const float at[3], float *tone, float *fresh, float *crack)
+{
+	const rock_t *rock = context;
+	float nearest = 0.6f;
+
+	*tone = 0.0f;
+	*fresh = 0.35f;
+	*crack = 0.0f;
+	for (int i = 0; i < rock->fin_count; i++)
+	{
+		float distance = fabsf(scaled_fin(rock, &rock->fins[i], at[0], at[1], at[2]));
+
+		if (distance < nearest)
+		{
+			nearest = distance;
+			fin_look(&rock->fins[i], at[0] / rock->scale, at[1] / rock->scale, at[2] / rock->scale, tone, fresh, crack);
+		}
+	}
+}
+
 static bool surface_solid(const void *context, const float at[3])
 {
 	return grid_at(context, at) < 0.0f;
@@ -2441,6 +2456,7 @@ bool rock_grow(const rock_plan_t *plan, const rock_settings_t *settings, prop_me
 	int32_t (*cells)[4] = NULL;
 	cell_sheets_t sheets[256];
 	double since = seconds_now();
+	bool fins_ok = true;
 	bool ok;
 
 	memset(mesh_out, 0, sizeof(*mesh_out));
@@ -2451,6 +2467,14 @@ bool rock_grow(const rock_plan_t *plan, const rock_settings_t *settings, prop_me
 	if (rock.blocks == NULL)
 	{
 		return rock_error("Out of memory");
+	}
+	for (int i = 0; i < plan->fin_count; i++)
+	{
+		if (!fin_create(&rock.fins[rock.fin_count++], &plan->fins[i]))
+		{
+			rock_error("Out of memory for fin '%s'", plan->fins[i].name);
+			fins_ok = false;
+		}
 	}
 	for (int i = 0; i < plan->stack_count; i++)
 	{
@@ -2464,11 +2488,12 @@ bool rock_grow(const rock_plan_t *plan, const rock_settings_t *settings, prop_me
 	{
 		add_ring(&rock, &plan->rings[i]);
 	}
-	ok = rock.block_count > 0 ? true : rock_error("The plan has no blocks");
+	ok = fins_ok && (rock.block_count + rock.fin_count > 0 || rock_error("The plan has nothing in it"));
 	if (ok && rock.block_count >= MAX_BLOCKS)
 	{
 		ok = rock_error("Over %d blocks", MAX_BLOCKS);
 	}
+	rock.finest = settings->step;
 	ok = ok && grid_create(&rock, settings->step);
 	if (ok)
 	{
@@ -2480,6 +2505,10 @@ bool rock_grow(const rock_plan_t *plan, const rock_settings_t *settings, prop_me
 				chip_block(&rock.blocks[i]);
 			}
 			draw_block(&rock, &rock.blocks[i]);
+		}
+		for (int i = 0; i < rock.fin_count; i++)
+		{
+			draw_fin(&rock, &rock.fins[i]);
 		}
 		roughen(&rock);
 		say(settings, &since, "blocks");
@@ -2577,13 +2606,14 @@ bool rock_grow(const rock_plan_t *plan, const rock_settings_t *settings, prop_me
 	}
 	if (ok && settings->texture_size > 0)
 	{
-		rock_surface_t surface = { .context = &rock, .distance = surface_distance, .solid = surface_solid, .step = rock.step };
+		rock_surface_t surface = { .context = &rock, .distance = surface_distance, .solid = surface_solid, .look = surface_look, .step = rock.step, .stone = plan->stone };
 		int levels = 0;
 
 		while (levels < ROCK_LEVELS && report.triangles[levels] > 0)
 		{
 			levels++;
 		}
+		rock.finest = 0.0f;
 		mesh_out->materials[0].triplanar = false;
 		snprintf(mesh_out->materials[0].name, sizeof(mesh_out->materials[0].name), "%s", OBJECT_FILE_ROCK_MATERIAL);
 		ok = rock_bake(mesh_out, levels, report.errors, &surface, settings->texture_size, textures_out);
@@ -2603,6 +2633,10 @@ bool rock_grow(const rock_plan_t *plan, const rock_settings_t *settings, prop_me
 	}
 	collapse_destroy(&collapse);
 	work_free(&work);
+	for (int i = 0; i < rock.fin_count; i++)
+	{
+		fin_destroy(&rock.fins[i]);
+	}
 	free(rock.blocks);
 	free(rock.grid);
 	free(rock.nears);
@@ -2825,11 +2859,77 @@ static bool read_stack_line(line_t *line, const char *key, rock_stack_t *stack)
 		: false;
 }
 
+static bool read_curve(line_t *line, float *out, int stride, int *count_out)
+{
+	int count = 0;
+
+	while (line->at < line->count && count < FIN_MAX_POINTS)
+	{
+		char *text = line->words[line->at++];
+
+		for (int c = 0; c < stride; c++)
+		{
+			char *end;
+
+			out[count * stride + c] = strtof(text, &end);
+			if (end == text || *end != (c + 1 < stride ? ',' : '\0'))
+			{
+				return false;
+			}
+			text = end + 1;
+		}
+		count++;
+	}
+	*count_out = count;
+	return line->at == line->count && count >= 3;
+}
+
+static bool read_fin_line(line_t *line, const char *key, rock_fin_t *fin)
+{
+	if (strcmp(key, "outline") == 0)
+	{
+		return read_curve(line, fin->outline[0], 3, &fin->outline_count);
+	}
+	if (strcmp(key, "hole") == 0)
+	{
+		if (fin->hole_count >= FIN_MAX_HOLES || !read_curve(line, fin->holes[fin->hole_count][0], 2, &fin->hole_counts[fin->hole_count]))
+		{
+			return false;
+		}
+		fin->hole_count++;
+		return true;
+	}
+	if (strcmp(key, "joints") == 0)
+	{
+		while (fin->joint_count < FIN_MAX_JOINTS && next_number(line, &fin->joints[fin->joint_count]))
+		{
+			fin->joint_count++;
+		}
+		return line->at == line->count;
+	}
+	if (strcmp(key, "beds") == 0)
+	{
+		return next_number(line, &fin->bed_thickness) && next_number(line, &fin->bed_relief) && fin->bed_thickness > 0.05f;
+	}
+	return strcmp(key, "at") == 0 ? next_numbers(line, fin->at, 3)
+		: strcmp(key, "turn") == 0 ? next_number(line, &fin->turn)
+		: strcmp(key, "dip") == 0 ? next_number(line, &fin->dip)
+		: strcmp(key, "bow") == 0 ? next_number(line, &fin->bow)
+		: strcmp(key, "sway") == 0 ? next_number(line, &fin->sway)
+		: strcmp(key, "sheets") == 0 ? next_number(line, &fin->sheets)
+		: strcmp(key, "spalls") == 0 ? next_number(line, &fin->spalls)
+		: strcmp(key, "round") == 0 ? next_number(line, &fin->round)
+		: strcmp(key, "rough") == 0 ? next_number(line, &fin->rough)
+		: strcmp(key, "seed") == 0 ? next_seed(line, &fin->seed)
+		: false;
+}
+
 bool rock_plan_load(rock_plan_t *plan, const char *path)
 {
 	FILE *file = fopen(path, "r");
-	char text[1024];
+	char text[4096];
 	rock_stack_t *stack = NULL;
+	rock_fin_t *fin = NULL;
 	int number = 0;
 	bool ok = true;
 
@@ -2859,6 +2959,7 @@ bool rock_plan_load(rock_plan_t *plan, const char *path)
 		if (strcmp(key, "stack") == 0)
 		{
 			ok = plan->stack_count < ROCK_MAX_STACKS;
+			fin = NULL;
 			if (ok)
 			{
 				stack = &plan->stacks[plan->stack_count++];
@@ -2868,25 +2969,48 @@ bool rock_plan_load(rock_plan_t *plan, const char *path)
 				snprintf(stack->name, sizeof(stack->name), "%.31s", line.count > 1 ? line.words[1] : "stack");
 			}
 		}
+		else if (strcmp(key, "fin") == 0)
+		{
+			stack = NULL;
+			ok = plan->fin_count < ROCK_MAX_FINS;
+			if (ok)
+			{
+				fin = &plan->fins[plan->fin_count++];
+				rock_fin_defaults(fin);
+				snprintf(fin->name, sizeof(fin->name), "%.31s", line.count > 1 ? line.words[1] : "fin");
+			}
+		}
 		else if (strcmp(key, "loose") == 0)
 		{
 			stack = NULL;
+			fin = NULL;
 			ok = plan->loose_count < ROCK_MAX_LOOSE && read_loose(&line, &plan->loose[plan->loose_count++]);
 		}
 		else if (strcmp(key, "ring") == 0)
 		{
 			stack = NULL;
+			fin = NULL;
 			ok = plan->ring_count < ROCK_MAX_RINGS && read_ring(&line, &plan->rings[plan->ring_count++]);
 		}
 		else if (stack != NULL)
 		{
 			ok = read_stack_line(&line, key, stack);
 		}
+		else if (fin != NULL)
+		{
+			ok = read_fin_line(&line, key, fin);
+		}
+		else if (strcmp(key, "stone") == 0)
+		{
+			ok = line.count == 2 && (strcmp(line.words[1], "granite") == 0 || strcmp(line.words[1], "sandstone") == 0);
+			plan->stone = ok && line.words[1][0] == 's' ? ROCK_SANDSTONE : ROCK_GRANITE;
+		}
 		else
 		{
 			ok = strcmp(key, "moss") == 0 ? next_number(&line, &plan->moss)
 				: strcmp(key, "lichen") == 0 ? next_number(&line, &plan->lichen)
 				: strcmp(key, "scale") == 0 ? next_number(&line, &plan->scale) && plan->scale >= 0.1f && plan->scale <= 20.0f
+				: strcmp(key, "step") == 0 ? next_number(&line, &plan->step) && plan->step >= 0.005f && plan->step <= 0.5f
 				: strcmp(key, "texture_meters") == 0 ? next_number(&line, &plan->texture_meters)
 				: false;
 		}
@@ -2896,6 +3020,13 @@ bool rock_plan_load(rock_plan_t *plan, const char *path)
 		}
 	}
 	fclose(file);
+	for (int i = 0; ok && i < plan->fin_count; i++)
+	{
+		if (plan->fins[i].outline_count < 3)
+		{
+			ok = rock_error("%s: fin '%s' has no outline", path, plan->fins[i].name);
+		}
+	}
 	for (int i = 0; ok && i < plan->stack_count; i++)
 	{
 		if (plan->stacks[i].outline_count < 3 || plan->stacks[i].bed_count == 0)

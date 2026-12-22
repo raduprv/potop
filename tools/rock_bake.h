@@ -17,19 +17,30 @@
 
 #include "prop_grow.h"
 
+// What it is of: its colors
+typedef enum
+{
+	ROCK_GRANITE,
+	ROCK_SANDSTONE,
+} rock_stone_t;
+
 // The rock as the bake asks about it
 typedef struct
 {
 	const void *context;
 	float (*distance)(const void *context, const float at[3]);   // from its surface (meters; under 0: in it)
 	bool (*solid)(const void *context, const float at[3]);       // roughly, and fast (the light's rays)
+	// its bed's tone there (-1..1), how newly broken it is, how much in a crack finer than solid knows (0..1)
+	void (*look)(const void *context, const float at[3], float *tone, float *fresh, float *crack);
 	float step;                                                  // solid's cells (meters)
+	rock_stone_t stone;
 } rock_surface_t;
 
 typedef struct
 {
 	int size;                              // the normal's; square
 	int slow_size;                         // the color's and the orm's (half: they change slowly over the stone)
+	rock_stone_t stone;
 	uint8_t *color;                        // RGBA: sRGB
 	uint8_t *normal;                       // tangent space, XYZ * 0.5 + 0.5
 	uint8_t *orm;                          // occlusion, roughness, edge, open sky (OBJECT_FILE_ROCK_MATERIAL: rock.frag)

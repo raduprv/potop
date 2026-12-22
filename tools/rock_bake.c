@@ -934,7 +934,13 @@ static void find_color(const rock_surface_t *surface, const spot_t *spot, float 
 	float stains = noise(p[0] * 1.6f, p[1] * 1.6f, p[2] * 1.6f, 53u) * 0.6f + noise(p[0] * 6.0f, p[1] * 6.0f, p[2] * 6.0f, 54u) * 0.4f;
 	float runs = noise(p[0] * 5.0f, p[1] * 0.45f, p[2] * 5.0f, 55u) * 0.6f + noise(p[0] * 13.0f, p[1] * 0.9f, p[2] * 13.0f, 56u) * 0.4f;
 	float upright = 1.0f - fabsf(n[1]);
-	float crevice = 1.0f - near_open;
+	float crevice;
+	float tone = 0.0f;
+	float fresh = 0.0f;
+	float crack = 0.0f;
+
+	surface->look(surface->context, p, &tone, &fresh, &crack);
+	crevice = fmaxf(1.0f - near_open, 0.9f * crack);
 
 	// An edge: a little way in from it, still near the outside
 	for (int k = 0; k < 3; k++)
@@ -955,8 +961,29 @@ static void find_color(const rock_surface_t *surface, const spot_t *spot, float 
 	warm += 0.55f * ramp(0.28f, 0.65f, stains);
 	// Its edges knocked: fresh stone
 	shade += 0.20f * edge * (1.0f - crevice);
-	shade = fmaxf(shade, 0.2f);
 	*edge_out = edge * (1.0f - crevice);
+	shade *= 1.0f - 0.45f * crack;
+	if (surface->stone == ROCK_SANDSTONE)
+	{
+		// Dark varnish the rain left, in long runs down its old faces
+		float run = noise(p[0] * 1.3f, p[1] * 0.07f, p[2] * 1.3f, 57u) * 0.6f + noise(p[0] * 4.1f, p[1] * 0.16f, p[2] * 4.1f, 58u) * 0.4f;
+		float varnish;
+		float pale;
+
+		varnish = ramp(0.02f, 0.42f, run + 0.18f * patches) * ramp(0.25f, 0.75f, upright) * (1.0f - 0.85f * fresh) * (1.0f - 0.7f * edge);
+		// Washed and bleached on top
+		pale = ramp(0.35f, 0.85f, n[1]) * (0.55f + 0.45f * ramp(-0.4f, 0.4f, patches)) * (1.0f - 0.5f * fresh);
+		shade = 1.0f + 0.10f * patches + 0.13f * tone + 0.14f * edge * (1.0f - crevice) - 0.34f * ramp(0.15f, 0.75f, crevice) + 0.06f * fresh;
+		shade = fmaxf(shade * (1.0f - 0.52f * varnish) * (1.0f - 0.45f * crack), 0.2f);
+		// (iron: redder in one bed, yellower in the next)
+		warm = 0.5f * tone + 0.6f * ramp(0.2f, 0.6f, stains) - 0.35f * fresh;
+		color[0] = shade * (0.700f + 0.09f * pale - 0.05f * varnish);
+		color[1] = shade * (0.450f + 0.19f * pale - 0.035f * warm + 0.03f * varnish);
+		color[2] = shade * (0.325f + 0.21f * pale - 0.055f * warm + 0.06f * varnish);
+		*rough = 0.88f + 0.06f * crevice - 0.22f * varnish + 0.04f * patches;
+		return;
+	}
+	shade = fmaxf(shade, 0.2f);
 	color[0] = shade * (0.458f + 0.050f * warm);
 	color[1] = shade * (0.466f + 0.006f * warm);
 	color[2] = shade * (0.476f - 0.058f * warm);
@@ -1246,6 +1273,7 @@ static bool bake(const prop_mesh_t *mesh, const atlas_t *atlas, const float *err
 	ok = spread_edges(textures, filled);
 	halve(textures->color, size);
 	halve(textures->orm, size);
+	textures->stone = surface->stone;
 	textures->slow_size = size / 2;
 	textures->used = (float)covered / (float)texels;
 	free(owners);

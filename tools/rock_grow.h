@@ -19,7 +19,11 @@
 //   texture_meters 2             one repeat of the granite
 //   scale 1.4                    the whole of it so much bigger than its lines say (1), its shape the same; the
 //                                stone's own skin, grain and crystals stay as big as they are
-//   stack NAME                   a stack of beds; its lines are those that follow, up to the next stack, loose or ring
+//   step 0.05                    the grid's (meters; else 0.03): a big one needs a coarser, for the memory
+//   stone granite|sandstone      its colors (granite)
+//   fin NAME                     a body of layered stone standing on edge, holes worn through it (an arch): rock_fin.h has
+//                                its lines
+//   stack NAME                   a stack of beds; its lines are those that follow, up to the next stack, fin, loose or ring
 //     at X Y Z                   its foot's middle
 //     turn YAW PITCH ROLL
 //     wave 0.13                  how far its beds are from flat
@@ -42,6 +46,7 @@
 
 #include "prop_grow.h"
 #include "rock_bake.h"
+#include "rock_fin.h"
 
 #define ROCK_MAX_JOINTS 4
 #define ROCK_MAX_BEDS 24
@@ -49,6 +54,7 @@
 #define ROCK_MAX_STACKS 24
 #define ROCK_MAX_LOOSE 128
 #define ROCK_MAX_RINGS 8
+#define ROCK_MAX_FINS 6
 #define ROCK_LEVELS 4                      // its own, then OBJECT_MATERIAL_LOD_MESHES' three
 
 typedef struct
@@ -108,6 +114,10 @@ typedef struct
 	float lichen;
 	float texture_meters;
 	float scale;
+	float step;                            // 0: not said
+	rock_stone_t stone;
+	int fin_count;
+	rock_fin_t fins[ROCK_MAX_FINS];
 	int stack_count;
 	rock_stack_t stacks[ROCK_MAX_STACKS];
 	int loose_count;

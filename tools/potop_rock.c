@@ -11,7 +11,7 @@
 //   --textures SIZE            its own textures, baked (2048, 4096...): NAME_color.png, NAME_normal.png and NAME_orm.png in
 //                              DIR/props/textures, NAME the object's. Without it the granite is laid on it from the sides
 //   --style NAME               that granite's textures (granite; see potop_prop --textures)
-//   --step METERS              the grid's step (0.03): finer, slower
+//   --step METERS              the grid's step (the plan's, else 0.03): finer, slower
 //   --draft                    a quick look at its shape: a coarse grid (0.07), one level
 //   --triangles A,B,C,D        its levels' triangles, at most (300000,100000,30000,10000)
 //   --full                     as meshed, not simplified, one level
@@ -21,8 +21,8 @@
 //   --size WxH                 a view's size (1200x800)
 //   --pitch DEGREES            how far down onto it the sheet looks (6)
 //   --sun YAW                  where the sheet's sun is (degrees; -40)
-//   --look FILE.png            with --textures: a picture of it with them on (tools/rock_look.h), --size big, the first
-//                              of --views and --levels
+//   --look FILE.png            with --textures: a picture of it with them on (tools/rock_look.h), --size big, the first of
+//                              --levels; one for each of --views (FILE_1.png, FILE_2.png.. if there are several)
 //   --eye X,Y,Z --at X,Y,Z     where the look is from, and at what (meters; else the whole rock, by the view)
 //   --gray                     the look without its color: its normal map alone
 //   --bare                     nor its normal map: the mesh
@@ -206,6 +206,7 @@ int main(int argument_count, char **arguments)
 	rock_look_t look = { .view_degrees = 45.0f, .sun_height = 38.0f };
 	const char *look_path = NULL;
 	bool eye_given = false;
+	bool step_given = false;
 	const char *plan_path = NULL;
 	const char *output = NULL;
 	const char *data_directory = "data";
@@ -236,6 +237,7 @@ int main(int argument_count, char **arguments)
 		if (strcmp(argument, "--draft") == 0)
 		{
 			settings.step = 0.07f;
+			step_given = true;
 			settings.triangles[0] = 0;
 			continue;
 		}
@@ -307,6 +309,7 @@ int main(int argument_count, char **arguments)
 		else if (strcmp(argument, "--step") == 0)
 		{
 			settings.step = strtof(value, NULL);
+			step_given = true;
 			ok = settings.step >= 0.005f && settings.step <= 0.5f;
 		}
 		else if (strcmp(argument, "--pitch") == 0)
@@ -363,7 +366,12 @@ int main(int argument_count, char **arguments)
 		usage();
 		return 1;
 	}
-	if (!rock_plan_load(&plan, plan_path) || !rock_grow(&plan, &settings, &mesh, &textures, &report))
+	ok = rock_plan_load(&plan, plan_path);
+	if (ok && plan.step > 0.0f && !step_given)
+	{
+		settings.step = plan.step;
+	}
+	if (!ok || !rock_grow(&plan, &settings, &mesh, &textures, &report))
 	{
 		fprintf(stderr, "potop_rock: %s\n", rock_last_error());
 		return 1;
@@ -386,18 +394,36 @@ int main(int argument_count, char **arguments)
 		look.height = sheet_settings.cell_height;
 		look.sun_yaw = sheet_settings.sun_yaw;
 		look.level = (int)levels[0] < 0 ? 0 : (int)levels[0];
-		if (!eye_given)
+		for (int v = 0; ok && v < (eye_given ? 1 : sheet_settings.view_count); v++)
 		{
-			float yaw = sheet_settings.yaws[0] * 0.017453293f;
-			float away = (mesh.maximum[0] - mesh.minimum[0]) * 0.95f;
+			char path[PROP_PATH_LENGTH * 2];
+			const char *end = strrchr(look_path, '.');
+			int stem = end != NULL ? (int)(end - look_path) : (int)strlen(look_path);
 
-			look.at[1] = mesh.maximum[1] * 0.42f;
-			look.eye[0] = sinf(yaw) * away;
-			look.eye[1] = 1.8f;
-			look.eye[2] = cosf(yaw) * away;
+			snprintf(path, sizeof(path), "%s", look_path);
+			if (!eye_given)
+			{
+				// (as far off as shows all of it)
+				float yaw = sheet_settings.yaws[v] * 0.017453293f;
+				float seen = tanf(look.view_degrees * 0.5f * 0.017453293f);
+				float wide = 0.5f * (fabsf(cosf(yaw)) * (mesh.maximum[0] - mesh.minimum[0]) + fabsf(sinf(yaw)) * (mesh.maximum[2] - mesh.minimum[2]));
+				float deep = 0.5f * (fabsf(sinf(yaw)) * (mesh.maximum[0] - mesh.minimum[0]) + fabsf(cosf(yaw)) * (mesh.maximum[2] - mesh.minimum[2]));
+				float away = deep + 1.08f * fmaxf(wide * (float)look.height / (float)look.width, 0.5f * mesh.maximum[1]) / seen;
+
+				look.at[0] = 0.5f * (mesh.minimum[0] + mesh.maximum[0]);
+				look.at[1] = mesh.maximum[1] * 0.47f;
+				look.at[2] = 0.5f * (mesh.minimum[2] + mesh.maximum[2]);
+				look.eye[0] = look.at[0] + sinf(yaw) * away;
+				look.eye[1] = 1.8f;
+				look.eye[2] = look.at[2] + cosf(yaw) * away;
+				if (sheet_settings.view_count > 1)
+				{
+					snprintf(path, sizeof(path), "%.*s_%d%s", stem, look_path, v + 1, look_path + stem);
+				}
+			}
+			ok = rock_look(&look, &mesh, &textures, path);
+			printf("%s\n", ok ? path : "potop_rock: cannot make the look");
 		}
-		ok = rock_look(&look, &mesh, &textures, look_path);
-		printf("%s\n", ok ? look_path : "potop_rock: cannot make the look");
 	}
 	if (sheet_path != NULL)
 	{

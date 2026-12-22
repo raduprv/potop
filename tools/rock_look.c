@@ -419,7 +419,7 @@ bool rock_look(const rock_look_t *look, const prop_mesh_t *mesh, const rock_text
 							rock_crystals(point, &light, &warmth, &smooth);
 							for (int c = 0; c < 3; c++)
 							{
-								albedo[c] *= 1.0f + (light - 1.0f) * seen;
+								albedo[c] *= 1.0f + (light - 1.0f) * (textures->stone == ROCK_GRANITE ? seen : 0.15f * seen);
 							}
 							for (int c = 0; c < 3; c++)
 							{

@@ -1,0 +1,31 @@
+# A ribbon of sandstone, long and thin, after Landscape Arch in Utah (half
+# as big): it has lost sheet after sheet from underneath, angular there
+
+stone sandstone
+moss 0
+lichen 0
+step 0.055
+
+fin ribbon
+	at 0 0 0
+	outline -30,-2.5,5 -29,3,4.6 -26,7.6,4.0 -22,10,3.2 -17,10.9,2.4 -11.7,10.6,1.7 -6,12.1,1.35 -1.8,12.9,1.2 4.4,12.8,1.1 10.7,12.6,1.25 16.4,13.6,2.0 20,15.2,2.9 25.2,15.8,3.9 30,13.4,4.6 32.5,6,5.2 33.5,-2.5,5.6
+	hole -16.6,-3 -16.2,1 -15.1,5.2 -11.2,7.4 -6.5,9.7 -1.8,10.9 4.4,11.2 9.6,10.9 13.3,10.1 16.4,8.2 18.5,5.4 19.6,2.4 20.2,-3
+	beds 1.7 0.22
+	dip -2
+	bow 1.6
+	sway 1.0
+	sheets 0.38
+	spalls 0.35
+	round 0.9
+	rough 0.42
+	joints -20 -9.5 2.2 12.5 23
+	seed 14
+
+# what fell in 1991, under it
+loose 8.5 0.7 1.0 turn 20 8 24 size 1.7 0.7 1.2 lens 0.1 round 0.16 seed 21
+loose 10.8 0.6 2.6 turn 70 -14 10 size 1.5 0.8 1.1 lens 0.1 round 0.16 seed 22
+loose 6.2 0.4 2.2 turn 130 10 -12 size 1.2 0.6 1.0 lens 0.1 round 0.14 seed 23
+loose 12.8 0.8 0.4 turn 200 20 16 size 1.6 0.7 1.1 lens 0.1 round 0.16 seed 24
+loose 3.6 0.3 0.8 turn 260 6 9 size 1.1 0.5 0.8 lens 0.1 round 0.14 seed 25
+ring 30 center 9 1.2 reach 6 3.6 spread 0.6 size 0.25 0.9 flat 0.6 sink -0.02 tilt 28 round 0.12 seed 31
+ring 24 center 2 0 reach 31 7.5 spread 0.1 size 0.3 1.0 flat 0.6 sink 0.02 tilt 20 round 0.12 seed 77
