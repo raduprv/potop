@@ -188,6 +188,24 @@ typedef struct
 	uint32_t uv_shift;
 } object_instance_t;
 
+// The camera's pipelines for the packed vertices (objects_t's
+// packed_pipelines), each the twin of one for the floats
+typedef enum
+{
+	OBJECTS_PACKED_OTHERS,             // pipeline
+	OBJECTS_PACKED_OTHERS_ALPHA,       // alpha_pipeline
+	OBJECTS_PACKED_OTHERS_ALPHA_CULLED,// alpha_culled_pipeline
+	OBJECTS_PACKED_PROPS,              // prop_pipeline
+	OBJECTS_PACKED_ROCKS,              // rock_pipeline
+	OBJECTS_PACKED_BUILDINGS,          // building_pipeline
+	OBJECTS_PACKED_PLANTS,             // plant_pipeline
+	OBJECTS_PACKED_PLANTS_ALPHA,       // plant_alpha_pipeline
+	OBJECTS_PACKED_PLANTS_LEAVES_LIT,  // plant_leaves_lit_pipeline
+	OBJECTS_PACKED_PLANTS_DEPTH,       // plant_depth_pipelines[0]
+	OBJECTS_PACKED_PLANTS_DEPTH_ALPHA, // plant_depth_pipelines[1]
+	OBJECTS_PACKED_PIPELINES
+} objects_packed_pipeline_t;
+
 typedef struct
 {
 	object_types_t types;
@@ -821,13 +839,18 @@ typedef struct
 	gpu_pipeline_t *prop_pipeline;
 	gpu_pipeline_t *rock_pipeline;      // stone's (prop.vert, rock.frag); NULL: drawn as the other props
 	// The packed vertices' trial (object_model.h, OBJECT_MODEL_PACKED_BYTES;
-	// the console's vertices 16 | 32): the stone's pipeline for them
-	// (prop_packed.vert), the shared buffers' vertices packed (as
-	// pool_vertex_buffer's, vertex for vertex), and whether the camera's
-	// stone is drawn from them now
-	gpu_pipeline_t *rock_packed_pipeline;
+	// the console's vertices 16 | 32): the camera's pipelines for them
+	// (objects_packed_pipeline_t; object_packed.vert, prop_packed.vert,
+	// building_packed.vert, plant_packed.vert), all of them there or the
+	// trial is off (packed_ready); the shared buffers' vertices packed (as
+	// pool_vertex_buffer's and plant_pool_vertex_buffer's, vertex for
+	// vertex); and whether the camera's objects are drawn from them now
+	gpu_pipeline_t *packed_pipelines[OBJECTS_PACKED_PIPELINES];
+	bool packed_ready;
 	gpu_buffer_t *pool_packed_buffer;
 	uint32_t pool_packed_vertices;
+	gpu_buffer_t *plant_pool_packed_buffer;
+	uint32_t plant_pool_packed_vertices;
 	bool packed_shown;
 	gpu_pipeline_t *building_pipeline;  // the buildings' aged materials' (building.vert, building.frag); NULL: drawn as the others
 	gpu_pipeline_t *prop_shell_pipeline;   // the moss under water's shells (prop_shell.vert, prop_shell.frag; NULL: none)

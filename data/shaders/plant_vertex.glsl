@@ -42,9 +42,21 @@
 // has them); the one instance is the tree's foot, turn and size, for the
 // wind and the sky, which go as they went on the plant.
 
+// (PACKED_VERTICES, plant_packed.vert: the vertices packed, object_model.h's
+// OBJECT_MODEL_PACKED_BYTES; a trial. What unpacks them is the model's, in
+// the draw's record: with the texture table alone)
+#if defined(PACKED_VERTICES) && defined(MATERIAL_TABLE)
+layout(location = 0) in vec3 packed_position;            // -1..1 of its model's box's greatest half side, from the box's middle
+layout(location = 1) in vec3 packed_normal;
+layout(location = 2) in vec2 packed_uv;                  // 0..1 of its model's uvs' range
+vec3 model_position;
+vec3 model_normal;
+vec2 model_uv;
+#else
 layout(location = 0) in vec3 model_position;
 layout(location = 1) in vec3 model_normal;
 layout(location = 2) in vec2 model_uv;
+#endif
 layout(location = 3) in vec4 instance_placement;         // x, y, z of the origin, size
 layout(location = 4) in vec4 instance_rotation;          // quaternion (x, y, z, w)
 layout(location = 5) in float instance_fade;             // 1 = fully there, 0 = gone
@@ -234,6 +246,16 @@ vec3 wind_offset(float clock, vec3 position)
 void main()
 {
 	pass_draw_number();
+#if defined(PACKED_VERTICES) && defined(MATERIAL_TABLE)
+	{
+		vec4 unpack_place = draw_record_vec4(32u);
+		vec4 unpack_uv = draw_record_vec4(36u);
+
+		model_position = packed_position * unpack_place.w + unpack_place.xyz;
+		model_normal = normalize(packed_normal);
+		model_uv = packed_uv * unpack_uv.zw + unpack_uv.xy;
+	}
+#endif
 #ifdef MATERIAL_TABLE
 	plant = draw_record_vec4(1u);
 	cut_out = draw_record_vec4(5u);

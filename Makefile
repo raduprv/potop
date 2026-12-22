@@ -157,7 +157,8 @@ SUBGROUP_BINARIES = $(SUBGROUP_SHADERS:%=data/shaders/spirv/%.subgroups.spv)
 # textures from the texture table (common.glsl, MATERIAL_TABLE): what the
 # engine's own Vulkan backend draws the objects with
 TABLE_SHADERS = object.frag object_shadow.frag plant.frag plant_bark.frag plant_leaves_lit.frag plant_depth.frag prop.frag prop_shell.frag building.frag rock.frag \
-	object.vert object_shadow.vert plant.vert plant_shadow.vert prop.vert prop_shell.vert building.vert prop_packed.vert
+	object.vert object_shadow.vert plant.vert plant_shadow.vert prop.vert prop_shell.vert building.vert prop_packed.vert \
+	object_packed.vert plant_packed.vert building_packed.vert
 TABLE_BINARIES = $(TABLE_SHADERS:%=data/shaders/spirv/%.table.spv)
 
 # (the ambient occlusion by rays: a trial, where the card has ray query)

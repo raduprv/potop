@@ -1934,17 +1934,19 @@ void console_run_command(console_t *console, potop_t *potop, const char *line, c
 		{
 			objects->packed_shown = SDL_atoi(first) == 16;
 		}
-		if (objects->rock_packed_pipeline == NULL || objects->pool_packed_buffer == NULL)
+		if (!objects->packed_ready || objects->pool_packed_buffer == NULL)
 		{
 			SDL_Log("vertices: no packed vertices here (no texture table, or their shader or their buffer could not be made): floats");
 		}
 		else
 		{
-			SDL_Log("vertices %d: the camera's stone is drawn from %s (vertices 16 | 32; the shadows, the mirror and every other object: floats). "
-				"The shared buffers hold %.1f MB packed for the floats' %.1f", objects->packed_shown ? 16 : 32,
-				objects->packed_shown ? "its packed vertices, 20 bytes each" : "its floats, 48 bytes a vertex",
-				(double)((size_t)OBJECT_MODEL_PACKED_BYTES * objects->pool_packed_vertices) / 1048576.0,
-				(double)((size_t)(OBJECT_MODEL_VERTEX_BYTES + 16) * objects->pool_packed_vertices) / 1048576.0);
+			uint64_t vertices = (uint64_t)objects->pool_packed_vertices + (objects->plant_pool_packed_buffer != NULL ? objects->plant_pool_packed_vertices : 0u);
+
+			SDL_Log("vertices %d: the camera's objects, plants and all, are drawn from %s (vertices 16 | 32; the shadows, the mirror, the moss's "
+				"shells: floats). The shared buffers hold %.1f MB packed for the floats' %.1f (a plant's data besides, as it was)",
+				objects->packed_shown ? 16 : 32, objects->packed_shown ? "their packed vertices, 20 bytes each" : "their floats, 48 bytes a vertex",
+				(double)((uint64_t)OBJECT_MODEL_PACKED_BYTES * vertices) / 1048576.0,
+				(double)((uint64_t)(OBJECT_MODEL_VERTEX_BYTES + 16) * vertices) / 1048576.0);
 		}
 	}
 	else if (SDL_strcmp(command, "rock_cost") == 0)
