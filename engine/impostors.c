@@ -73,6 +73,8 @@ typedef struct
 {
 	int32_t frame[4];
 	float sphere[4];
+	float unpack_place[4];         // the packed vertices' (object_model.h): the model's
+	float unpack_uv[4];
 	float season[4];               // a plant's only, from here (impostor_bake.glsl)
 	float month_offsets[PLANT_MONTH_CELLS][4];
 } bake_vertex_uniforms_t;
@@ -117,10 +119,28 @@ static const SDL_GPUVertexAttribute plant_bake_vertex_attributes[5] =
 	{ 4, 2, SDL_GPU_VERTEXELEMENTFORMAT_FLOAT4, 0 },
 };
 
+// The same from the packed vertices (object_model.h, object_model_packed:
+// 20 bytes each, the tangent in them; the tangents' buffer is bound and
+// not read)
+static const SDL_GPUVertexBufferDescription packed_bake_vertex_buffers[2] =
+{
+	{ 0, OBJECT_MODEL_PACKED_BYTES, SDL_GPU_VERTEXINPUTRATE_VERTEX, 0 },
+	{ 2, sizeof(float) * 4, SDL_GPU_VERTEXINPUTRATE_VERTEX, 0 },  // a plant's data
+};
+static const SDL_GPUVertexAttribute packed_bake_vertex_attributes[5] =
+{
+	{ 0, 0, SDL_GPU_VERTEXELEMENTFORMAT_SHORT4_NORM, 0 },
+	{ 1, 0, SDL_GPU_VERTEXELEMENTFORMAT_BYTE4_NORM, 8 },
+	{ 2, 0, SDL_GPU_VERTEXELEMENTFORMAT_USHORT2_NORM, 12 },
+	{ 3, 0, SDL_GPU_VERTEXELEMENTFORMAT_BYTE4_NORM, 16 },
+	{ 4, 2, SDL_GPU_VERTEXELEMENTFORMAT_FLOAT4, 0 },
+};
+
 bool impostor_baker_create(impostor_baker_t *baker)
 {
 	gpu_shader_t *vertex;
 	gpu_shader_t *fragment;
+	bool packed = object_model_packed();
 	SDL_GPUTransferBufferCreateInfo download_info;
 
 	SDL_zerop(baker);
@@ -128,7 +148,7 @@ bool impostor_baker_create(impostor_baker_t *baker)
 	{
 		return false;
 	}
-	vertex = gpu_load_shader("impostor_bake.vert", 0, 0, 1);
+	vertex = gpu_load_shader(packed ? "impostor_bake_packed.vert" : "impostor_bake.vert", 0, 0, 1);
 	fragment = gpu_load_shader("impostor_bake.frag", 1, 0, 1);
 	if (vertex != NULL && fragment != NULL)
 	{
@@ -137,9 +157,9 @@ bool impostor_baker_create(impostor_baker_t *baker)
 		SDL_zero(info);
 		info.vertex_shader = vertex;
 		info.fragment_shader = fragment;
-		info.vertex_buffers = bake_vertex_buffers;
-		info.vertex_buffer_count = 2;
-		info.vertex_attributes = bake_vertex_attributes;
+		info.vertex_buffers = packed ? packed_bake_vertex_buffers : bake_vertex_buffers;
+		info.vertex_buffer_count = packed ? 1 : 2;
+		info.vertex_attributes = packed ? packed_bake_vertex_attributes : bake_vertex_attributes;
 		info.vertex_attribute_count = 4;
 		info.cull = SDL_GPU_CULLMODE_NONE;
 		info.depth_test = true;
@@ -147,14 +167,14 @@ bool impostor_baker_create(impostor_baker_t *baker)
 		info.color_format = SDL_GPU_TEXTUREFORMAT_R8G8B8A8_UNORM;
 		baker->bake_pipeline = gpu_make_pipeline(&info, "impostor baking");
 		{
-			gpu_shader_t *plant_vertex = gpu_load_shader("impostor_bake_plant.vert", 0, 0, 1);
+			gpu_shader_t *plant_vertex = gpu_load_shader(packed ? "impostor_bake_plant_packed.vert" : "impostor_bake_plant.vert", 0, 0, 1);
 
 			if (plant_vertex != NULL)
 			{
 				info.vertex_shader = plant_vertex;
-				info.vertex_buffers = plant_bake_vertex_buffers;
-				info.vertex_buffer_count = 3;
-				info.vertex_attributes = plant_bake_vertex_attributes;
+				info.vertex_buffers = packed ? packed_bake_vertex_buffers : plant_bake_vertex_buffers;
+				info.vertex_buffer_count = packed ? 2 : 3;
+				info.vertex_attributes = packed ? packed_bake_vertex_attributes : plant_bake_vertex_attributes;
 				info.vertex_attribute_count = 5;
 				baker->plant_bake_pipeline = gpu_make_pipeline(&info, "impostor baking (plants)");
 				gpu_release_shader(plant_vertex);
@@ -535,6 +555,8 @@ static bool bake(impostor_baker_t *baker, const object_model_t *model, const pic
 				vertex_uniforms.frame[1] = y;
 				vertex_uniforms.frame[2] = layout->thumbnail ? 2 : (layout->plant ? 1 : 0);
 				SDL_memcpy(vertex_uniforms.sphere, sphere, sizeof(vertex_uniforms.sphere));
+				SDL_memcpy(vertex_uniforms.unpack_place, model->unpack_place, sizeof(vertex_uniforms.unpack_place));
+				SDL_memcpy(vertex_uniforms.unpack_uv, model->unpack_uv, sizeof(vertex_uniforms.unpack_uv));
 				// (the seasons taken out: a plant's own pictures, none moved
 				// to a month's, as the plants themselves are drawn)
 				gpu_pass_viewport_of(pass, &viewport);

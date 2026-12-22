@@ -1,0 +1,7 @@
+#version 450
+#extension GL_GOOGLE_include_directive : require
+#include "common.glsl"
+#include "impostor.glsl"
+// (the vertices packed: object_model.h, where the draws have the texture table)
+#define PACKED_BAKE
+#include "impostor_bake.glsl"

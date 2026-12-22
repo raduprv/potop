@@ -770,10 +770,25 @@ void object_compute_tangents(const void *vertices, size_t stride, size_t positio
 	SDL_free(bitangents);
 }
 
+bool object_model_packed(void)
+{
+	return gpu_table_available();
+}
+
+uint32_t object_model_card_vertex_bytes(void)
+{
+	return object_model_packed() ? (uint32_t)OBJECT_MODEL_PACKED_BYTES : (uint32_t)OBJECT_MODEL_VERTEX_BYTES;
+}
+
+uint32_t object_model_card_tangent_bytes(void)
+{
+	return object_model_packed() ? 0u : (uint32_t)sizeof(float) * 4u;
+}
+
 // A model's vertices packed (object_model.h, OBJECT_MODEL_PACKED_BYTES),
-// from its vertices (8 floats each) and their tangents: a buffer of them
-// and what unpacks them. None if there is no room: not needed to draw it
-static void upload_packed(object_model_t *model, const float *vertices, const float *tangents, uint32_t vertex_count)
+// from its vertices (8 floats each) and their tangents: its vertex buffer
+// made of them, and what unpacks them; false if there is no room
+static bool upload_packed(object_model_t *model, const float *vertices, const float *tangents, uint32_t vertex_count)
 {
 	float least[3] = { 1e30f, 1e30f, 1e30f };
 	float most[3] = { -1e30f, -1e30f, -1e30f };
@@ -782,10 +797,9 @@ static void upload_packed(object_model_t *model, const float *vertices, const fl
 	float half = 0.0f;
 	uint8_t *packed;
 
-	model->packed_buffer = NULL;
 	if (vertex_count == 0 || vertices == NULL || tangents == NULL)
 	{
-		return;
+		return false;
 	}
 	for (uint32_t v = 0; v < vertex_count; v++)
 	{
@@ -814,7 +828,7 @@ static void upload_packed(object_model_t *model, const float *vertices, const fl
 	packed = SDL_malloc((size_t)OBJECT_MODEL_PACKED_BYTES * vertex_count);
 	if (packed == NULL)
 	{
-		return;
+		return false;
 	}
 	for (uint32_t v = 0; v < vertex_count; v++)
 	{
@@ -845,22 +859,63 @@ static void upload_packed(object_model_t *model, const float *vertices, const fl
 		SDL_memcpy(&packed[(size_t)OBJECT_MODEL_PACKED_BYTES * v + 12], uv, 4);
 		SDL_memcpy(&packed[(size_t)OBJECT_MODEL_PACKED_BYTES * v + 16], tangent, 4);
 	}
-	model->packed_buffer = gpu_create_buffer(SDL_GPU_BUFFERUSAGE_VERTEX, (uint32_t)OBJECT_MODEL_PACKED_BYTES * vertex_count);
-	if (model->packed_buffer != NULL)
+	if (model->vertex_buffer != NULL)
 	{
-		gpu_upload_buffer(model->packed_buffer, 0, packed, (uint32_t)OBJECT_MODEL_PACKED_BYTES * vertex_count);
+		gpu_release_buffer(model->vertex_buffer);
+	}
+	model->vertex_buffer = gpu_create_buffer(SDL_GPU_BUFFERUSAGE_VERTEX, (uint32_t)OBJECT_MODEL_PACKED_BYTES * vertex_count);
+	if (model->vertex_buffer != NULL)
+	{
+		gpu_upload_buffer(model->vertex_buffer, 0, packed, (uint32_t)OBJECT_MODEL_PACKED_BYTES * vertex_count);
 	}
 	SDL_free(packed);
+	return model->vertex_buffer != NULL;
 }
 
-// The tangent buffer of a model (from its vertices, or as given), and its
-// vertices packed (vertices: 8 floats each)
+// A model's vertices as they are (object_vertex_t), where they are not
+// packed: its vertex buffer made of them. Packed: nothing (upload_tangents
+// makes it, of both)
+static bool upload_float_vertices(object_model_t *model, const void *vertices, uint32_t vertex_count)
+{
+	uint32_t bytes = (uint32_t)OBJECT_MODEL_VERTEX_BYTES * vertex_count;
+
+	if (object_model_packed())
+	{
+		return model->vertex_buffer != NULL;
+	}
+	model->vertex_buffer = gpu_create_buffer(SDL_GPU_BUFFERUSAGE_VERTEX, bytes);
+	if (model->vertex_buffer == NULL)
+	{
+		return false;
+	}
+	gpu_upload_buffer(model->vertex_buffer, 0, vertices, bytes);
+	return true;
+}
+
+// The tangent buffer of a model (from its vertices, or as given). Where
+// the vertices are packed (object_model.h): the vertex buffer itself, the
+// tangents in it, and a tangent buffer of 16 bytes of nothing (vertices: 8
+// floats each)
 static bool upload_tangents(object_model_t *model, const void *vertices, const float *tangents, uint32_t vertex_count)
 {
 	uint32_t bytes = (uint32_t)(sizeof(float) * 4 * vertex_count);
 
-	upload_packed(model, vertices, tangents, vertex_count);
+	if (object_model_packed())
+	{
+		static const float nothing[4] = { 0.0f, 0.0f, 0.0f, 0.0f };
 
+		if (!upload_packed(model, vertices, tangents, vertex_count))
+		{
+			return false;
+		}
+		model->tangent_buffer = gpu_create_buffer(SDL_GPU_BUFFERUSAGE_VERTEX, sizeof(nothing));
+		if (model->tangent_buffer == NULL)
+		{
+			return false;
+		}
+		gpu_upload_buffer(model->tangent_buffer, 0, nothing, sizeof(nothing));
+		return true;
+	}
 	model->tangent_buffer = gpu_create_buffer(SDL_GPU_BUFFERUSAGE_VERTEX, bytes);
 	if (model->tangent_buffer == NULL)
 	{
@@ -2631,16 +2686,14 @@ static bool load_pobj(object_model_t *model, const char *relative_path, object_t
 		}
 	}
 	{
-		uint32_t vertex_bytes = (uint32_t)(sizeof(object_vertex_t) * header->vertex_count);
 		uint32_t index_bytes = (uint32_t)(sizeof(uint32_t) * header->index_count);
 
 		model->vertex_total = header->vertex_count;
 		model->index_total = header->index_count;
-		model->vertex_buffer = gpu_create_buffer(SDL_GPU_BUFFERUSAGE_VERTEX, vertex_bytes);
+		ok = upload_float_vertices(model, vertices, header->vertex_count);
 		model->index_buffer = gpu_create_buffer(SDL_GPU_BUFFERUSAGE_INDEX, index_bytes);
-		gpu_upload_buffer(model->vertex_buffer, 0, vertices, vertex_bytes);
 		gpu_upload_buffer(model->index_buffer, 0, indices, index_bytes);
-		ok = model->vertex_buffer != NULL && model->index_buffer != NULL;
+		ok = ok && model->vertex_buffer != NULL && model->index_buffer != NULL;
 	}
 #undef TAKE
 #undef FAIL
@@ -2900,16 +2953,14 @@ static bool load_e3d(object_model_t *model, const char *relative_path, object_te
 	// GPU buffers
 	model->index_size = short_indices ? SDL_GPU_INDEXELEMENTSIZE_16BIT : SDL_GPU_INDEXELEMENTSIZE_32BIT;
 	{
-		uint32_t vertex_bytes = (uint32_t)(sizeof(object_vertex_t) * vertex_count);
 		uint32_t index_bytes = (uint32_t)((size_t)index_count * (short_indices ? 2 : 4));
 
 		model->vertex_total = vertex_count;
 		model->index_total = index_count;
-		model->vertex_buffer = gpu_create_buffer(SDL_GPU_BUFFERUSAGE_VERTEX, vertex_bytes);
+		ok = upload_float_vertices(model, vertices, vertex_count);
 		model->index_buffer = gpu_create_buffer(SDL_GPU_BUFFERUSAGE_INDEX, index_bytes);
-		gpu_upload_buffer(model->vertex_buffer, 0, vertices, vertex_bytes);
 		gpu_upload_buffer(model->index_buffer, 0, indices, index_bytes);
-		ok = model->vertex_buffer != NULL && model->index_buffer != NULL;
+		ok = ok && model->vertex_buffer != NULL && model->index_buffer != NULL;
 	}
 #undef FAIL
 
@@ -3072,7 +3123,6 @@ static bool load_model(object_model_t *model, const char *relative_path, object_
 bool object_model_make(object_model_t *model, const char *name, const float *vertices, const float *tangents, uint32_t vertex_count,
 	const uint16_t *indices, uint32_t index_count, const object_material_t *material)
 {
-	uint32_t vertex_bytes = (uint32_t)OBJECT_MODEL_VERTEX_BYTES * vertex_count;
 	// (a building's part 32 bit, as the loaded models': in the shared
 	// buffers with them, its draws in their calls; else 16 bit, never in
 	// them, which are then kept as they are)
@@ -3093,10 +3143,9 @@ bool object_model_make(object_model_t *model, const char *name, const float *ver
 	{
 		wide_indices = SDL_malloc(index_bytes);
 	}
-	model->vertex_buffer = gpu_create_buffer(SDL_GPU_BUFFERUSAGE_VERTEX, vertex_bytes);
 	model->index_buffer = gpu_create_buffer(SDL_GPU_BUFFERUSAGE_INDEX, index_bytes);
-	if ((material->aged && wide_indices == NULL) || model->vertex_buffer == NULL || model->index_buffer == NULL
-		|| !upload_tangents(model, vertices, tangents, vertex_count))
+	if ((material->aged && wide_indices == NULL) || model->index_buffer == NULL || !upload_tangents(model, vertices, tangents, vertex_count)
+		|| !upload_float_vertices(model, vertices, vertex_count))
 	{
 		SDL_free(wide_indices);
 		object_model_destroy(model);
@@ -3106,7 +3155,6 @@ bool object_model_make(object_model_t *model, const char *name, const float *ver
 	{
 		wide_indices[i] = indices[i];
 	}
-	gpu_upload_buffer(model->vertex_buffer, 0, vertices, vertex_bytes);
 	gpu_upload_buffer(model->index_buffer, 0, wide_indices != NULL ? (const void *)wide_indices : (const void *)indices, index_bytes);
 	SDL_free(wide_indices);
 	// A building's part (its material aged): its weathering, open to the
@@ -3173,11 +3221,6 @@ void object_model_destroy(object_model_t *model)
 	SDL_free(model->collision_positions);
 	SDL_free(model->collision_indices);
 	mesh_bvh_destroy(&model->bvh);
-	if (model->packed_buffer != NULL)
-	{
-		gpu_release_buffer(model->packed_buffer);
-		model->packed_buffer = NULL;
-	}
 	if (model->vertex_buffer != NULL)
 	{
 		gpu_release_buffer(model->vertex_buffer);

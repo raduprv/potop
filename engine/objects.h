@@ -842,21 +842,15 @@ typedef struct
 	// prop.vert, prop.frag); their shadows are the others'
 	gpu_pipeline_t *prop_pipeline;
 	gpu_pipeline_t *rock_pipeline;      // stone's (prop.vert, rock.frag); NULL: drawn as the other props
-	// The packed vertices' trial (object_model.h, OBJECT_MODEL_PACKED_BYTES;
-	// the console's vertices 16 | 32): the camera's pipelines for them
-	// (objects_packed_pipeline_t; object_packed.vert, prop_packed.vert,
-	// building_packed.vert, plant_packed.vert), all of them there or the
-	// trial is off (packed_ready); the shared buffers' vertices packed (as
-	// pool_vertex_buffer's and plant_pool_vertex_buffer's, vertex for
-	// vertex); and whether the objects are drawn from them now: the
-	// camera's, the mirror's, the shadow maps'
+	// The pipelines for the packed vertices (object_model.h,
+	// object_model_packed: what the models' vertices are on the card with
+	// the texture table; objects_packed_pipeline_t; object_packed.vert,
+	// prop_packed.vert, building_packed.vert, plant_packed.vert and the
+	// shadows'), each drawn with in place of its twin for the floats then.
+	// All of them there: packed_ready (else an error told, and the objects
+	// come out wrong)
 	gpu_pipeline_t *packed_pipelines[OBJECTS_PACKED_PIPELINES];
 	bool packed_ready;
-	gpu_buffer_t *pool_packed_buffer;
-	uint32_t pool_packed_vertices;
-	gpu_buffer_t *plant_pool_packed_buffer;
-	uint32_t plant_pool_packed_vertices;
-	bool packed_shown;
 	// No water near the eye this frame, the world says before the camera's
 	// draw (world_render.c, from the water looked for in view): the shells
 	// of the moss under water are not drawn at all. They went through
@@ -1127,10 +1121,6 @@ void objects_mark_moved_shadows(objects_t *objects, shadow_map_t *shadow);
 // there is one). objects_ray_release: the structures let go
 #define OBJECTS_RAY_PARTS_A_MODEL 16
 int objects_ray_instances(objects_t *objects, vec3_t eye, float reach_meters, gpu_ray_instance_t **instances_out, bool *more_to_make);
-// The models' structures for the rays let go, to be made again as they
-// are asked for (from the packed vertices or the floats, as the objects
-// are drawn now: the console's vertices), and the scene's with them
-void objects_rays_forget(objects_t *objects);
 void objects_ray_parts_refresh(objects_t *objects);
 void objects_ray_release(objects_t *objects);
 // A body the physics moved (object k, at its new place; place_before:

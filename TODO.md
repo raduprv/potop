@@ -427,3 +427,28 @@ while iterating). `--soot`, `--stones`, `--smear` switch the layers.
 - The water's scene copy and the puddles asked of the card too (occlusion queries), if the mirror's turns out well.
 - The near shadow map's moving layer: what moves behind the eye (a windmill) still has it drawn every frame when it
   is on the map; a shorter distance outside the frustum, or its shadow's box against the frustum.
+
+## Next (talked over on 22 and 23 Dec)
+
+- **The packed vertices** (object_model.h: 20 bytes a vertex for the floats' 48, where the draws have the texture
+  table) are what the models have on the card now, drawn by every pass, the rays' structures built from them. Left:
+  - SDL_GPU still has the floats, and every vertex shader of the objects its float twin: both go with SDL_GPU (the
+    tools draw with it still);
+  - a plant's data (16 bytes a vertex) and the buildings' weathering (16) are floats beside the vertices: packed if
+    the numbers say it is worth it;
+  - the pipelines for the floats are still made with the table, and never drawn with.
+- **The textures' large levels taken back down**: a formation's own maps (a tor: some 33 MB) stay sharp for ever once
+  seen near. Radu's: a minute not asked for, looked at every 5 s, back to the small variant.
+- **The rock formations' cost** (four arches of 300 thousand triangles in one picture: rocks 1.8 ms):
+  - their indices put in order for the card's vertex cache: 2.1 runs of the vertex shader a triangle now (the bark:
+    0.9), nothing in the tools or at load orders them; rockator cuts the mesh into charts, vertices doubled where
+    they meet;
+  - a formation culled whole: a corner seen draws all of it. Cut into pieces with boxes of their own (the format and
+    rockator's);
+  - objects.ini's lod_meters is there for the distances, by eye.
+- **The moss's shells** are drawn by the model (one object of it in water near the eye: all of them near). Exact by
+  the object wants a list of instances of their own; Radu: a nicety, not worth it now.
+- **Pebbles and weeds** in place of part of the procedural grass, scattered on the card: a very simple shader, an
+  atlas of stones, no triplanar; the weeds with the plants' shader, fewer. Talked over only.
+- The near shadow map read from its still layer where nothing moves (no copy).
+- The sun's disc at dusk, lost in the haze and the exposure.

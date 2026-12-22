@@ -987,7 +987,8 @@ static void create_packed_pipelines(objects_t *objects)
 	objects->packed_ready = ready;
 	if (!ready)
 	{
-		SDL_Log("Objects: no packed vertices (some of their pipelines could not be made: %s): the floats alone", SDL_GetError());
+		SDL_LogError(SDL_LOG_CATEGORY_RENDER, "Objects: some of the packed vertices' pipelines could not be made (%s; were the shaders made again, "
+			"make shaders?): the models' vertices are packed on the card, so what those pipelines draw comes out wrong", SDL_GetError());
 	}
 }
 
@@ -1375,6 +1376,15 @@ static bool model_from_old_pool(const objects_t *objects, int model, bool plants
 // baker (impostors.h), its own buffers let go: in the ones there are, or,
 // the tables let go and not made again yet, in the ones put aside. False:
 // in neither
+// The shared buffers' tangents: as many bytes as the models' tangents
+// take (object_model.h: none where the vertices are packed, the tangents
+// in them), and never an empty buffer: who asks whether the tangents are
+// there finds one
+static uint32_t tangent_room(size_t vertex_total)
+{
+	return SDL_max((uint32_t)((size_t)object_model_card_tangent_bytes() * vertex_total), 16u);
+}
+
 static bool model_card_geometry(const objects_t *objects, int m, impostor_geometry_t *geometry)
 {
 	const object_model_t *model = &objects->models[m];
@@ -1408,9 +1418,9 @@ static bool model_card_geometry(const objects_t *objects, int m, impostor_geomet
 		return false;
 	}
 	geometry->vertex_buffer = buffers[0];
-	geometry->vertex_offset = (uint32_t)OBJECT_MODEL_VERTEX_BYTES * bases[2 * m + 1];
+	geometry->vertex_offset = object_model_card_vertex_bytes() * bases[2 * m + 1];
 	geometry->tangent_buffer = buffers[1];
-	geometry->tangent_offset = (uint32_t)sizeof(float) * 4 * bases[2 * m + 1];
+	geometry->tangent_offset = object_model_card_tangent_bytes() * bases[2 * m + 1];
 	geometry->plant_buffer = buffers[2];
 	geometry->plant_offset = (uint32_t)sizeof(float) * (uint32_t)OBJECT_PLANT_VERTEX_FLOATS * bases[2 * m + 1];
 	geometry->index_buffer = buffers[3];
@@ -2222,8 +2232,7 @@ void objects_destroy(objects_t *objects)
 		gpu_buffer_t *buffers[] = { objects->record_buffer, objects->slot_cell_buffer, objects->type_buffer, objects->model_buffer,
 			objects->draw_buffer, objects->update_buffer, objects->pool_vertex_buffer, objects->pool_index_buffer, objects->pool_tangent_buffer,
 			objects->pool_weathering_buffer, objects->plant_pool_vertex_buffer, objects->plant_pool_tangent_buffer, objects->plant_pool_data_buffer,
-			objects->plant_pool_index_buffer, objects->order_buffer, objects->nearest_buffer, objects->cell_table_buffer, objects->pool_packed_buffer,
-			objects->plant_pool_packed_buffer };
+			objects->plant_pool_index_buffer, objects->order_buffer, objects->nearest_buffer, objects->cell_table_buffer };
 
 		release_old_pool(objects);
 		objects_ray_release(objects);
@@ -4542,15 +4551,10 @@ static void build_plant_pool(objects_t *objects, uint32_t *bases)
 	{
 		return;
 	}
-	// (the same vertices packed, the trial's)
-	if (objects->plant_pool_packed_buffer != NULL)
-	{
-		gpu_release_buffer(objects->plant_pool_packed_buffer);
-	}
-	objects->plant_pool_packed_buffer = gpu_create_buffer(SDL_GPU_BUFFERUSAGE_VERTEX, (uint32_t)((size_t)OBJECT_MODEL_PACKED_BYTES * vertex_total));
-	objects->plant_pool_packed_vertices = (uint32_t)vertex_total;
-	objects->plant_pool_vertex_buffer = gpu_create_buffer(SDL_GPU_BUFFERUSAGE_VERTEX, (uint32_t)((size_t)OBJECT_MODEL_VERTEX_BYTES * vertex_total));
-	objects->plant_pool_tangent_buffer = gpu_create_buffer(SDL_GPU_BUFFERUSAGE_VERTEX, (uint32_t)(sizeof(float) * 4 * vertex_total));
+	// (the vertices as the models have them on the card: packed, their
+	// tangents in them, or the floats and the tangents beside)
+	objects->plant_pool_vertex_buffer = gpu_create_buffer(SDL_GPU_BUFFERUSAGE_VERTEX, (uint32_t)((size_t)object_model_card_vertex_bytes() * vertex_total));
+	objects->plant_pool_tangent_buffer = gpu_create_buffer(SDL_GPU_BUFFERUSAGE_VERTEX, tangent_room(vertex_total));
 	objects->plant_pool_data_buffer = gpu_create_buffer(SDL_GPU_BUFFERUSAGE_VERTEX, (uint32_t)(plant_bytes * vertex_total));
 	objects->plant_pool_index_buffer = gpu_create_buffer(SDL_GPU_BUFFERUSAGE_INDEX, (uint32_t)(sizeof(uint32_t) * index_total));
 	if (objects->plant_pool_vertex_buffer == NULL || objects->plant_pool_tangent_buffer == NULL || objects->plant_pool_data_buffer == NULL
@@ -4587,7 +4591,7 @@ static void build_plant_pool(objects_t *objects, uint32_t *bases)
 		};
 		gpu_buffer_t *targets[4] = { objects->plant_pool_vertex_buffer, objects->plant_pool_tangent_buffer, objects->plant_pool_data_buffer,
 			objects->plant_pool_index_buffer };
-		uint32_t strides[4] = { (uint32_t)OBJECT_MODEL_VERTEX_BYTES, (uint32_t)sizeof(float) * 4, plant_bytes, (uint32_t)sizeof(uint32_t) };
+		uint32_t strides[4] = { object_model_card_vertex_bytes(), object_model_card_tangent_bytes(), plant_bytes, (uint32_t)sizeof(uint32_t) };
 		uint32_t counts[4] = { model->vertex_total, model->vertex_total, model->vertex_total, model->index_total };
 		bool copied = true;
 
@@ -4601,14 +4605,12 @@ static void build_plant_pool(objects_t *objects, uint32_t *bases)
 				copied = false;
 				continue;
 			}
+			// (the tangents where they are in the vertices: nothing to copy)
+			if (strides[k] == 0)
+			{
+				continue;
+			}
 			gpu_copy_buffer(sources[k], strides[k] * old_first, targets[k], strides[k] * first, strides[k] * counts[k]);
-		}
-		// (its packed vertices, which it keeps: never from the buffers before)
-		if (objects->plant_pool_packed_buffer != NULL && model->packed_buffer != NULL
-			&& bases[2 * m + 1] + model->vertex_total <= objects->plant_pool_packed_vertices)
-		{
-			gpu_copy_buffer(model->packed_buffer, 0, objects->plant_pool_packed_buffer, (uint32_t)OBJECT_MODEL_PACKED_BYTES * bases[2 * m + 1],
-				(uint32_t)OBJECT_MODEL_PACKED_BYTES * model->vertex_total);
 		}
 		if (!copied)
 		{
@@ -4619,12 +4621,13 @@ static void build_plant_pool(objects_t *objects, uint32_t *bases)
 	}
 	objects->plant_pool_models = objects->model_count;
 	SDL_Log("Objects: the plants' shared buffers: %.1f MB of vertices, %.1f MB of their tangents, %.1f MB of plant data, %.1f MB of indices "
-		"(%.1f MB in all; %d models' copied from the buffers before); the vertices and tangents packed, a trial beside them: %.1f MB for those %.1f",
-		(double)((size_t)OBJECT_MODEL_VERTEX_BYTES * vertex_total) / 1048576.0, (double)(16 * vertex_total) / 1048576.0,
+		"(%.1f MB in all; %d models' copied from the buffers before)%s",
+		(double)((size_t)object_model_card_vertex_bytes() * vertex_total) / 1048576.0,
+		(double)((size_t)object_model_card_tangent_bytes() * vertex_total) / 1048576.0,
 		(double)(plant_bytes * vertex_total) / 1048576.0, (double)(sizeof(uint32_t) * index_total) / 1048576.0,
-		(double)(((size_t)OBJECT_MODEL_VERTEX_BYTES + 16 + plant_bytes) * vertex_total + sizeof(uint32_t) * index_total) / 1048576.0, from_old_count,
-		objects->plant_pool_packed_buffer != NULL ? (double)((size_t)OBJECT_MODEL_PACKED_BYTES * vertex_total) / 1048576.0 : 0.0,
-		(double)((size_t)(OBJECT_MODEL_VERTEX_BYTES + 16) * vertex_total) / 1048576.0);
+		(double)(((size_t)object_model_card_vertex_bytes() + object_model_card_tangent_bytes() + plant_bytes) * vertex_total
+			+ sizeof(uint32_t) * index_total) / 1048576.0, from_old_count,
+		object_model_packed() ? "; the vertices packed, their tangents in them: 20 bytes each for the floats' 48" : "");
 }
 
 // The shadows' shared buffers made (again): every pooled model's vertices
@@ -4677,23 +4680,15 @@ static bool build_pool(objects_t *objects, uint32_t *bases)
 	{
 		return false;
 	}
-	objects->pool_vertex_buffer = gpu_create_buffer(SDL_GPU_BUFFERUSAGE_VERTEX, (uint32_t)((size_t)OBJECT_MODEL_VERTEX_BYTES * vertex_total));
+	objects->pool_vertex_buffer = gpu_create_buffer(SDL_GPU_BUFFERUSAGE_VERTEX, (uint32_t)((size_t)object_model_card_vertex_bytes() * vertex_total));
 	objects->pool_index_buffer = gpu_create_buffer(SDL_GPU_BUFFERUSAGE_INDEX, (uint32_t)(sizeof(uint32_t) * index_total));
 	if (objects->pool_vertex_buffer == NULL || objects->pool_index_buffer == NULL)
 	{
 		return false;
 	}
-	// (the same vertices packed, the trial's: not there, the stone is drawn
-	// from the floats alone)
-	if (objects->pool_packed_buffer != NULL)
-	{
-		gpu_release_buffer(objects->pool_packed_buffer);
-	}
-	objects->pool_packed_buffer = gpu_create_buffer(SDL_GPU_BUFFERUSAGE_VERTEX, (uint32_t)((size_t)OBJECT_MODEL_PACKED_BYTES * vertex_total));
-	objects->pool_packed_vertices = (uint32_t)vertex_total;
 	// (the tangents of all of them, for the camera to draw any of them
 	// from here; the weathering the buildings' part alone)
-	objects->pool_tangent_buffer = gpu_create_buffer(SDL_GPU_BUFFERUSAGE_VERTEX, (uint32_t)(sizeof(float) * 4 * vertex_total));
+	objects->pool_tangent_buffer = gpu_create_buffer(SDL_GPU_BUFFERUSAGE_VERTEX, tangent_room(vertex_total));
 	objects->pool_tangents_all = objects->pool_tangent_buffer != NULL;
 	if (building_vertex_total > 0)
 	{
@@ -4719,7 +4714,7 @@ static bool build_pool(objects_t *objects, uint32_t *bases)
 			from_old ? objects->old_pool_buffers[2] : model->tangent_buffer, from_old ? objects->old_pool_buffers[3] : model->weathering_buffer,
 		};
 		gpu_buffer_t *targets[4] = { objects->pool_vertex_buffer, objects->pool_index_buffer, objects->pool_tangent_buffer, objects->pool_weathering_buffer };
-		uint32_t strides[4] = { (uint32_t)OBJECT_MODEL_VERTEX_BYTES, (uint32_t)sizeof(uint32_t), (uint32_t)sizeof(float) * 4, (uint32_t)sizeof(float) * 4 };
+		uint32_t strides[4] = { object_model_card_vertex_bytes(), (uint32_t)sizeof(uint32_t), object_model_card_tangent_bytes(), (uint32_t)sizeof(float) * 4 };
 		uint32_t firsts[4] = { bases[2 * m + 1], bases[2 * m], bases[2 * m + 1], bases[2 * m + 1] };
 		uint32_t counts[4] = { model->vertex_total, model->index_total, model->vertex_total, model->vertex_total };
 		bool copied = true;
@@ -4743,13 +4738,12 @@ static bool build_pool(objects_t *objects, uint32_t *bases)
 				copied = false;
 				continue;
 			}
+			// (the tangents where they are in the vertices: nothing to copy)
+			if (strides[k] == 0)
+			{
+				continue;
+			}
 			gpu_copy_buffer(sources[k], strides[k] * old_first, targets[k], strides[k] * firsts[k], strides[k] * counts[k]);
-		}
-		// (its packed vertices, which it keeps: never from the buffers before)
-		if (objects->pool_packed_buffer != NULL && model->packed_buffer != NULL && bases[2 * m + 1] + model->vertex_total <= objects->pool_packed_vertices)
-		{
-			gpu_copy_buffer(model->packed_buffer, 0, objects->pool_packed_buffer, (uint32_t)OBJECT_MODEL_PACKED_BYTES * bases[2 * m + 1],
-				(uint32_t)OBJECT_MODEL_PACKED_BYTES * model->vertex_total);
 		}
 		if (!copied)
 		{
@@ -4761,11 +4755,11 @@ static bool build_pool(objects_t *objects, uint32_t *bases)
 		from_old_count += from_old ? 1 : 0;
 	}
 	SDL_Log("Objects: the shared buffers: %.1f MB of vertices, %.1f MB of their tangents, %.1f MB of the buildings' weathering, %.1f MB of indices "
-		"(%d models' copied from the buffers before); the vertices and tangents packed, a trial beside them: %.1f MB for those %.1f",
-		(double)((size_t)OBJECT_MODEL_VERTEX_BYTES * vertex_total) / 1048576.0, (double)(16 * vertex_total) / 1048576.0,
+		"(%d models' copied from the buffers before)%s",
+		(double)((size_t)object_model_card_vertex_bytes() * vertex_total) / 1048576.0,
+		(double)((size_t)object_model_card_tangent_bytes() * vertex_total) / 1048576.0,
 		(double)(16 * building_vertex_total) / 1048576.0, (double)(sizeof(uint32_t) * index_total) / 1048576.0, from_old_count,
-		objects->pool_packed_buffer != NULL ? (double)((size_t)OBJECT_MODEL_PACKED_BYTES * vertex_total) / 1048576.0 : 0.0,
-		(double)((size_t)(OBJECT_MODEL_VERTEX_BYTES + 16) * vertex_total) / 1048576.0);
+		object_model_packed() ? "; the vertices packed, their tangents in them: 20 bytes each for the floats' 48" : "");
 	build_plant_pool(objects, bases);
 	return true;
 }
@@ -4821,7 +4815,7 @@ static bool append_to_pool(objects_t *objects, uint32_t *bases, int first_model)
 		const object_model_t *model = &objects->models[m];
 		gpu_buffer_t *sources[4] = { model->vertex_buffer, model->index_buffer, model->tangent_buffer, model->weathering_buffer };
 		gpu_buffer_t *targets[4] = { objects->pool_vertex_buffer, objects->pool_index_buffer, objects->pool_tangent_buffer, objects->pool_weathering_buffer };
-		uint32_t strides[4] = { (uint32_t)OBJECT_MODEL_VERTEX_BYTES, (uint32_t)sizeof(uint32_t), (uint32_t)sizeof(float) * 4, (uint32_t)sizeof(float) * 4 };
+		uint32_t strides[4] = { object_model_card_vertex_bytes(), (uint32_t)sizeof(uint32_t), object_model_card_tangent_bytes(), (uint32_t)sizeof(float) * 4 };
 		uint32_t firsts[4] = { bases[2 * m + 1], bases[2 * m], bases[2 * m + 1], bases[2 * m + 1] };
 		uint32_t counts[4] = { model->vertex_total, model->index_total, model->vertex_total, model->vertex_total };
 
@@ -4831,12 +4825,12 @@ static bool append_to_pool(objects_t *objects, uint32_t *bases, int first_model)
 		}
 		for (int k = 0; k < 4; k++)
 		{
+			// (the tangents where they are in the vertices: nothing to copy)
+			if (strides[k] == 0)
+			{
+				continue;
+			}
 			gpu_copy_buffer(sources[k], 0, targets[k], strides[k] * firsts[k], strides[k] * counts[k]);
-		}
-		if (objects->pool_packed_buffer != NULL && model->packed_buffer != NULL && bases[2 * m + 1] + model->vertex_total <= objects->pool_packed_vertices)
-		{
-			gpu_copy_buffer(model->packed_buffer, 0, objects->pool_packed_buffer, (uint32_t)OBJECT_MODEL_PACKED_BYTES * bases[2 * m + 1],
-				(uint32_t)OBJECT_MODEL_PACKED_BYTES * model->vertex_total);
 		}
 		set_model_in_pool(objects, m, true);
 	}
@@ -5282,7 +5276,8 @@ static bool upload_tables(objects_t *objects)
 				{
 					continue;
 				}
-				bytes += (uint64_t)model->vertex_total * ((uint64_t)OBJECT_MODEL_VERTEX_BYTES + (model->tangent_buffer != NULL ? 16u : 0u)
+				bytes += (uint64_t)model->vertex_total * ((uint64_t)object_model_card_vertex_bytes()
+					+ (model->tangent_buffer != NULL ? object_model_card_tangent_bytes() : 0u)
 					+ (model->plant_buffer != NULL ? 16u : 0u) + (model->weathering_buffer != NULL ? 16u : 0u))
 					+ (uint64_t)model->index_total * sizeof(uint32_t);
 				object_model_release_buffers(model);
@@ -8075,12 +8070,10 @@ static bool draws_classed(const objects_t *objects)
 
 static bool packed_drawn(const objects_t *objects)
 {
-	// (the camera's and the mirror's: where their draws go by the classes,
-	// a pipeline a class. The shadow maps': two pipelines, every way their
-	// draws are made takes the packed buffers)
-	return objects->packed_shown && objects->packed_ready && objects->prepared_pass >= PASS_CAMERA && objects->pool_packed_buffer != NULL
-		&& (objects->plant_pool_vertex_buffer == NULL || objects->plant_pool_packed_buffer != NULL)
-		&& (!camera_drawn(objects->prepared_pass) || draws_classed(objects));
+	// (the models' vertices are the packed ones on the card, or the floats:
+	// object_model.h. One or the other for everything drawn)
+	(void)objects;
+	return object_model_packed();
 }
 
 // The pipeline for a call (the camera's, the mirror's, a shadow map's):
@@ -8153,11 +8146,6 @@ static int draw_models(const objects_t *objects, gpu_render_pass_t *pass, bool a
 		};
 		gpu_buffer_t *index_buffer = plants ? objects->plant_pool_index_buffer : objects->pool_index_buffer;
 
-		// (from the packed vertices: the pipeline bound for the call is theirs, camera_pipeline)
-		if (packed_drawn(objects))
-		{
-			vertex_buffers[0] = plants ? objects->plant_pool_packed_buffer : objects->pool_packed_buffer;
-		}
 		if (drawn_class < DRAW_CLASSES && objects->class_most[of][drawn_class] > 0 && vertex_buffers[0] != NULL && index_buffer != NULL)
 		{
 			uint32_t first = (uint32_t)objects->class_first[of][drawn_class];
@@ -8204,7 +8192,7 @@ static int draw_models(const objects_t *objects, gpu_render_pass_t *pass, bool a
 		}
 		gpu_buffer_t *vertex_buffers[2] =
 		{
-			packed_drawn(objects) ? objects->pool_packed_buffer : objects->pool_vertex_buffer, objects->instance_buffers[objects->prepared_pass],
+			objects->pool_vertex_buffer, objects->instance_buffers[objects->prepared_pass],
 		};
 		// (opaque: the texture is not looked at, but one is bound: the first
 		// draw's material's)
@@ -8341,7 +8329,7 @@ static int draw_models(const objects_t *objects, gpu_render_pass_t *pass, bool a
 			{
 				gpu_buffer_t *vertex_buffers[4] =
 				{
-					packed_drawn(objects) ? objects->plant_pool_packed_buffer : objects->plant_pool_vertex_buffer,
+					objects->plant_pool_vertex_buffer,
 					objects->instance_buffers[objects->prepared_pass], objects->plant_pool_tangent_buffer, objects->plant_pool_data_buffer,
 				};
 
@@ -8353,7 +8341,7 @@ static int draw_models(const objects_t *objects, gpu_render_pass_t *pass, bool a
 			{
 				gpu_buffer_t *vertex_buffers[4] =
 				{
-					packed_drawn(objects) ? objects->pool_packed_buffer : objects->pool_vertex_buffer,
+					objects->pool_vertex_buffer,
 					objects->instance_buffers[objects->prepared_pass], objects->pool_tangent_buffer, objects->pool_weathering_buffer,
 				};
 
@@ -8362,16 +8350,11 @@ static int draw_models(const objects_t *objects, gpu_render_pass_t *pass, bool a
 				bound_model = BOUND_POOL;
 			}
 		}
-		else if (packed_drawn(objects) && model->packed_buffer == NULL)
-		{
-			// (the pipeline bound is the packed vertices': it has none)
-			continue;
-		}
 		else if (bound_model != objects->draw_models[d])
 		{
 			gpu_buffer_t *vertex_buffers[4] =
 			{
-				packed_drawn(objects) ? model->packed_buffer : model->vertex_buffer, objects->instance_buffers[objects->prepared_pass],
+				model->vertex_buffer, objects->instance_buffers[objects->prepared_pass],
 				model->tangent_buffer, buildings ? model->weathering_buffer : model->plant_buffer,
 			};
 
@@ -8748,16 +8731,14 @@ static int draw_moss_shells(const objects_t *objects, gpu_render_pass_t *pass, c
 			// are: draw_from_pool)
 			bool from_pool = draw_from_pool(objects, d);
 
-			bool packed = packed_drawn(objects);
-
-			if (!from_pool && (packed ? model->packed_buffer : model->vertex_buffer) == NULL)
+			if (!from_pool && model->vertex_buffer == NULL)
 			{
 				continue;
 			}
 			gpu_buffer_t *vertex_buffers[3] =
 			{
-				from_pool ? (packed ? objects->pool_packed_buffer : objects->pool_vertex_buffer) : (packed ? model->packed_buffer : model->vertex_buffer),
-				objects->instance_buffers[objects->prepared_pass], from_pool ? objects->pool_tangent_buffer : model->tangent_buffer,
+				from_pool ? objects->pool_vertex_buffer : model->vertex_buffer, objects->instance_buffers[objects->prepared_pass],
+				from_pool ? objects->pool_tangent_buffer : model->tangent_buffer,
 			};
 
 			if (!bind_material(objects, pass, d, gpu.linear_repeat, &material_map))
@@ -10151,7 +10132,6 @@ static gpu_ray_structure_t *model_ray_bottom(objects_t *objects, int m, int *mak
 	uint32_t triangles = 0;
 	uint64_t index_address;
 	uint64_t vertex_address;
-	uint64_t packed_address = 0;
 	bool packed = false;
 
 	if (m >= objects->ray_bottom_capacity)
@@ -10245,29 +10225,22 @@ static gpu_ray_structure_t *model_ray_bottom(objects_t *objects, int m, int *mak
 		return NULL;
 	}
 	(*makings_left)--;
-	// From the packed vertices where the objects are drawn from them (the
-	// console's vertices 16), the card builds from such and the model's
-	// are in the shared buffers as they are now (not the ones before: no
-	// packed twin kept of those). Its instances' matrices then carry what
-	// unpacks them (add_ray_instance), its parts' records what unpacks a
-	// uv: ray_bottom_tried 2
+	// From the vertices as they are on the card (object_model.h). Packed:
+	// where the card builds from such positions (else no structure for the
+	// models at all: nothing else of them is there); its instances'
+	// matrices then carry what unpacks them (add_ray_instance), its parts'
+	// records what unpacks a uv: ray_bottom_tried 2
+	packed = object_model_packed();
+	if (packed)
 	{
-		gpu_buffer_t *floats = model->plant ? objects->plant_pool_vertex_buffer : objects->pool_vertex_buffer;
-		gpu_buffer_t *packed_buffer = model->plant ? objects->plant_pool_packed_buffer : objects->pool_packed_buffer;
-		uint32_t base = geometry.vertex_offset / (uint32_t)OBJECT_MODEL_VERTEX_BYTES;
-		uint32_t packed_vertices = model->plant ? objects->plant_pool_packed_vertices : objects->pool_packed_vertices;
-
-		packed = objects->packed_shown && gpu_rays_packed_available() && packed_buffer != NULL && geometry.vertex_buffer == floats
-			&& base + (uint32_t)model->vertex_total <= packed_vertices && model->unpack_place[3] > 0.0f;
-		if (packed)
+		if (!gpu_rays_packed_available())
 		{
-			packed_address = gpu_buffer_address(packed_buffer) + (uint64_t)OBJECT_MODEL_PACKED_BYTES * base;
-			objects->ray_bottoms[m] = gpu_ray_bottom_create_packed(packed_buffer, (uint32_t)OBJECT_MODEL_PACKED_BYTES * base,
-				(uint32_t)OBJECT_MODEL_PACKED_BYTES, (uint32_t)model->vertex_total, geometry.index_buffer, parts, part_count);
-			packed = objects->ray_bottoms[m] != NULL;
+			return NULL;
 		}
+		objects->ray_bottoms[m] = gpu_ray_bottom_create_packed(geometry.vertex_buffer, geometry.vertex_offset, (uint32_t)OBJECT_MODEL_PACKED_BYTES,
+			(uint32_t)model->vertex_total, geometry.index_buffer, parts, part_count);
 	}
-	if (!packed)
+	else
 	{
 		objects->ray_bottoms[m] = gpu_ray_bottom_create(geometry.vertex_buffer, geometry.vertex_offset, (uint32_t)OBJECT_MODEL_VERTEX_BYTES,
 			(uint32_t)model->vertex_total, geometry.index_buffer, parts, part_count);
@@ -10293,7 +10266,7 @@ static gpu_ray_structure_t *model_ray_bottom(objects_t *objects, int m, int *mak
 		if (i < part_count)
 		{
 			record->indices = index_address + parts[i].index_offset;
-			record->vertices = packed ? packed_address : vertex_address;
+			record->vertices = vertex_address;
 			record->look = part_looks[i] | (packed ? RAY_LOOK_PACKED : 0u);
 			if (packed)
 			{
@@ -10439,25 +10412,6 @@ static void add_ray_instance(objects_t *objects, int k, vec3_t eye, float reach_
 	// (ray_scene.h's RAY_SCENE_OBJECTS)
 	out->mask = 0x02u;
 	(*count)++;
-}
-
-void objects_rays_forget(objects_t *objects)
-{
-	// (as a model taken out of the shared buffers: set_model_in_pool)
-	for (int m = 0; m < objects->ray_bottom_capacity; m++)
-	{
-		if (objects->ray_bottoms[m] != NULL)
-		{
-			gpu_ray_structure_release(objects->ray_bottoms[m]);
-			objects->ray_bottoms[m] = NULL;
-		}
-		objects->ray_bottom_tried[m] = 0;
-		objects->ray_bottom_triangle_counts[m] = 0;
-	}
-	objects->ray_bottom_count = 0;
-	objects->ray_bottom_triangles = 0;
-	// (the scene's structure still tells of them: made again, ray_scene.c)
-	objects->grid_stamp++;
 }
 
 int objects_ray_instances(objects_t *objects, vec3_t eye, float reach_meters, gpu_ray_instance_t **instances_out, bool *more_to_make)

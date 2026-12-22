@@ -1923,39 +1923,6 @@ void console_run_command(console_t *console, potop_t *potop, const char *line, c
 		potop->world.objects.far_shadow_tell = true;
 		SDL_Log("The far shadow map's draws: told when it is next begun (render.far_shadow_draw_seconds above 0)");
 	}
-	else if (SDL_strcmp(command, "vertices") == 0)
-	{
-		// The packed vertices' trial (object_model.h): the camera's stone
-		// drawn from them (16) or from the floats (32, as everything else
-		// is), to tell the two apart by eye and in gpu_times' rocks
-		objects_t *objects = &potop->world.objects;
-
-		if (has_first)
-		{
-			bool packed = SDL_atoi(first) == 16;
-
-			// (the rays' structures are of the vertices drawn: made again)
-			if (packed != objects->packed_shown)
-			{
-				objects->packed_shown = packed;
-				objects_rays_forget(objects);
-			}
-		}
-		if (!objects->packed_ready || objects->pool_packed_buffer == NULL)
-		{
-			SDL_Log("vertices: no packed vertices here (no texture table, or their shader or their buffer could not be made): floats");
-		}
-		else
-		{
-			uint64_t vertices = (uint64_t)objects->pool_packed_vertices + (objects->plant_pool_packed_buffer != NULL ? objects->plant_pool_packed_vertices : 0u);
-
-			SDL_Log("vertices %d: the objects, plants and all, are drawn from %s (vertices 16 | 32): the camera's, the water's mirror's, the "
-				"shadow maps'. The shared buffers hold %.1f MB packed for the floats' %.1f (a plant's data besides)",
-				objects->packed_shown ? 16 : 32, objects->packed_shown ? "their packed vertices, 20 bytes each" : "their floats, 48 bytes a vertex",
-				(double)((uint64_t)OBJECT_MODEL_PACKED_BYTES * vertices) / 1048576.0,
-				(double)((uint64_t)(OBJECT_MODEL_VERTEX_BYTES + 16) * vertices) / 1048576.0);
-		}
-	}
 	else if (SDL_strcmp(command, "rock_cost") == 0)
 	{
 		// The stone's shader with a part of it left out, to see in

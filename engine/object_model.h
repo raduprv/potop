@@ -33,12 +33,20 @@
 #define OBJECT_MODEL_MAX_MONTH_CELLS 32
 // A vertex in its vertex buffer: position, normal, uv
 #define OBJECT_MODEL_VERTEX_BYTES (8 * (int)sizeof(float))
-// The same vertex packed, with its tangent (a trial beside the floats,
-// objects.c's packed pool: 20 bytes for their 48): its position 16 bits a
-// coordinate, of its model's box (object_model_t's unpack_place), and a
-// spare; its normal 8 bits a coordinate, and a spare; its uv 16 bits each,
-// of its model's uvs' range (unpack_uv); its tangent 8 bits each
+// The same vertex packed, with its tangent (20 bytes for their 48): its
+// position 16 bits a coordinate, of its model's box (object_model_t's
+// unpack_place), and a spare; its normal 8 bits a coordinate, and a
+// spare; its uv 16 bits each, of its model's uvs' range (unpack_uv); its
+// tangent 8 bits each.
+// On the card a model's vertices are the packed ones wherever the draws
+// have their records to unpack them by (the texture table: the engine's
+// own backend), and the floats and a buffer of tangents beside them
+// elsewhere (SDL_GPU, the tools): object_model_packed, and how many bytes
+// a vertex and its tangent then take in their buffers
 #define OBJECT_MODEL_PACKED_BYTES 20
+bool object_model_packed(void);
+uint32_t object_model_card_vertex_bytes(void);
+uint32_t object_model_card_tangent_bytes(void);   // (0 packed: in the vertex; the buffer is there still, 16 bytes of nothing)
 
 typedef struct
 {
@@ -116,15 +124,18 @@ static const int OBJECT_PLANT_VERTEX_FLOATS = 4;
 typedef struct
 {
 	char name[OBJECT_MODEL_NAME_LENGTH]; // file path relative to data/
-	gpu_buffer_t *vertex_buffer;  // object_vertex_t: position, normal, uv (8 floats)
-	// The vertices packed (OBJECT_MODEL_PACKED_BYTES each; NULL: none), kept
-	// when the others are let go; and what unpacks them: the box's middle
-	// and its half side (the greatest: a position is that times -1..1,
-	// from the middle), the uvs' least and their range
-	gpu_buffer_t *packed_buffer;
+	// Its vertices: packed (OBJECT_MODEL_PACKED_BYTES each) or object_vertex_t
+	// (position, normal, uv: 8 floats), as object_model_packed says
+	gpu_buffer_t *vertex_buffer;
+	// What unpacks the packed ones: the box's middle and its half side (the
+	// greatest: a position is that times -1..1, from the middle), the uvs'
+	// least and their range
 	float unpack_place[4];
 	float unpack_uv[4];
-	gpu_buffer_t *tangent_buffer; // float[4] per vertex: along the texture's U, w the bitangent's sign
+	// float[4] per vertex: along the texture's U, w the bitangent's sign
+	// (the vertices packed: in them, and this 16 bytes of nothing, there
+	// so that whoever asks whether the model has tangents finds it)
+	gpu_buffer_t *tangent_buffer;
 	// A plant's: float[4] per vertex (OBJECT_PLANT_VERTEX_FLOATS): what it
 	// is on the plant (object_file_plant_vertex_t); NULL: not a plant
 	gpu_buffer_t *plant_buffer;
