@@ -1571,6 +1571,11 @@ static void render_frame(world_t *world, camera_t *camera, const world_render_op
 				WATER_MIRROR_REACH_METERS, world->objects.no_terrain_occlusion ? NULL : &world->hiz, &world->water_seen);
 			trace_mark("the water in view looked for");
 		}
+		// (the moss's shells under water, objects.h: none drawn where the
+		// water was looked for and none is near the eye, shown or hidden
+		// by what is in front. Not looked for, the eye under it: drawn)
+		world->objects.no_water_near = world->lit_render.water_reflections && !camera->underwater && !world->water_seen.near
+			&& world->water_seen.hidden == 0;
 		water_in_view = !world->water_hidden && !skipped(world, WORLD_SKIP_WATER) && world->water_seen.any;
 		world->water_mirror_state = WORLD_MIRROR_OFF;
 		world->water_mirror_draws = 0;

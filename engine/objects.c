@@ -8809,7 +8809,8 @@ void objects_draw(objects_t *objects, gpu_render_pass_t *pass, const render_sett
 		part_end(objects, GPU_PASS_ROCKS);
 	}
 	// (not in the mirror: they are under the water)
-	if (objects->prop_shell_pipeline != NULL && objects->prepared_pass == PASS_CAMERA && others && settings->moss_shells > 0 && settings->moss_shell_distance_meters > 0.0f)
+	if (objects->prop_shell_pipeline != NULL && objects->prepared_pass == PASS_CAMERA && others && settings->moss_shells > 0
+		&& settings->moss_shell_distance_meters > 0.0f && !objects->no_water_near)
 	{
 		gpu_pass_pipeline(pass, objects->prop_shell_pipeline);
 		part_begin(objects, GPU_PASS_MOSS_SHELLS);

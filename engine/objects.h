@@ -852,6 +852,12 @@ typedef struct
 	gpu_buffer_t *plant_pool_packed_buffer;
 	uint32_t plant_pool_packed_vertices;
 	bool packed_shown;
+	// No water near the eye this frame, the world says before the camera's
+	// draw (world_render.c, from the water looked for in view): the shells
+	// of the moss under water are not drawn at all. They went through
+	// every prop in view, a draw a layer, each vertex put out of view by
+	// the shader where it was far: millions of vertices for nothing
+	bool no_water_near;
 	gpu_pipeline_t *building_pipeline;  // the buildings' aged materials' (building.vert, building.frag); NULL: drawn as the others
 	gpu_pipeline_t *prop_shell_pipeline;   // the moss under water's shells (prop_shell.vert, prop_shell.frag; NULL: none)
 	// The year in the plants, as they are drawn (render.month, season.h):
