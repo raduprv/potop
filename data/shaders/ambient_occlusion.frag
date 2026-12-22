@@ -22,6 +22,10 @@ layout(set = 4, binding = 0) uniform sampler2D table_textures[];
 // (objects.c, ray_part_record_t and OBJECTS_RAY_PARTS_A_MODEL)
 #define RAY_PARTS_A_MODEL 16u
 #define RAY_VERTEX_FLOATS 8u
+// (its vertices the packed ones, object_model.h's OBJECT_MODEL_PACKED_BYTES:
+// five words each, the uv two 16 bit numbers in the fourth)
+#define RAY_PACKED_WORDS 5u
+#define RAY_LOOK_PACKED 0x10000000u
 #define RAY_NO_SLOT 0xFFFFFFFFu
 // (the picture is read where it is about this many texels wide: a soft
 // shade wants the leaf's shape, not its edge, and a small level is quick)
@@ -30,16 +34,16 @@ layout(buffer_reference, std430, buffer_reference_align = 4) readonly buffer ray
 {
 	uint words[];
 };
-layout(buffer_reference, std430, buffer_reference_align = 4) readonly buffer ray_vertex_floats
-{
-	float floats[];
-};
 struct ray_part_t
 {
 	ray_index_words indices;
-	ray_vertex_floats vertices;
+	ray_index_words vertices;      // (words too: floats' bits, or the packed vertices')
 	uint slot;
 	uint look;
+	float uv_least_u;              // the packed ones': what takes a uv out of 0..1 of the model's range
+	float uv_least_v;
+	float uv_range_u;
+	float uv_range_v;
 };
 layout(std430, set = TEXTURE_SET, binding = 1) readonly buffer ray_part_buffer
 {
@@ -151,15 +155,33 @@ bool ray_card_there(rayQueryEXT query)
 		return true;
 	}
 	ray_index_words indices = ray_parts[part_number].indices;
-	ray_vertex_floats vertices = ray_parts[part_number].vertices;
+	ray_index_words vertices = ray_parts[part_number].vertices;
 	uint first = 3u * uint(rayQueryGetIntersectionPrimitiveIndexEXT(query, false));
-	uint corner_0 = indices.words[first] * RAY_VERTEX_FLOATS + 6u;
-	uint corner_1 = indices.words[first + 1u] * RAY_VERTEX_FLOATS + 6u;
-	uint corner_2 = indices.words[first + 2u] * RAY_VERTEX_FLOATS + 6u;
 	vec2 weights = rayQueryGetIntersectionBarycentricsEXT(query, false);
-	vec2 uv = vec2(vertices.floats[corner_0], vertices.floats[corner_0 + 1u]) * (1.0 - weights.x - weights.y)
-		+ vec2(vertices.floats[corner_1], vertices.floats[corner_1 + 1u]) * weights.x
-		+ vec2(vertices.floats[corner_2], vertices.floats[corner_2 + 1u]) * weights.y;
+	vec2 corners[3];
+
+	if ((ray_parts[part_number].look & RAY_LOOK_PACKED) != 0u)
+	{
+		vec2 least = vec2(ray_parts[part_number].uv_least_u, ray_parts[part_number].uv_least_v);
+		vec2 range = vec2(ray_parts[part_number].uv_range_u, ray_parts[part_number].uv_range_v);
+
+		for (int corner = 0; corner < 3; corner++)
+		{
+			uint word = vertices.words[indices.words[first + uint(corner)] * RAY_PACKED_WORDS + 3u];
+
+			corners[corner] = vec2(float(word & 0xFFFFu), float(word >> 16)) / 65535.0 * range + least;
+		}
+	}
+	else
+	{
+		for (int corner = 0; corner < 3; corner++)
+		{
+			uint at = indices.words[first + uint(corner)] * RAY_VERTEX_FLOATS + 6u;
+
+			corners[corner] = vec2(uintBitsToFloat(vertices.words[at]), uintBitsToFloat(vertices.words[at + 1u]));
+		}
+	}
+	vec2 uv = corners[0] * (1.0 - weights.x - weights.y) + corners[1] * weights.x + corners[2] * weights.y;
 	float level = float(max(textureQueryLevels(table_textures[nonuniformEXT(slot)]) - RAY_PICTURE_LEVELS, 0));
 
 	// (a small level's alpha is spread thin: kept up as the plants' own

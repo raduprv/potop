@@ -38,6 +38,7 @@ struct ray_part_t
 	uvec2 vertices;
 	uint slot;
 	uint look;
+	float unpack_uv[4];            // (not read here; four floats, each by itself: the record is 40 bytes)
 };
 layout(std430, set = READONLY_SET, binding = FILL_SAMPLERS + 1) readonly buffer part_buffer { ray_part_t ray_parts[]; };
 

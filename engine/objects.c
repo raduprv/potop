@@ -10089,6 +10089,9 @@ typedef struct
 	uint64_t vertices;
 	uint32_t slot;
 	uint32_t look;
+	// (its vertices packed, RAY_LOOK_PACKED: what takes a uv out of its two
+	// 16 bit numbers, the model's: the least, then the range)
+	float unpack_uv[4];
 } ray_part_record_t;
 
 // A part's look for a ray that only asks what it met (sky_fill.comp): its
@@ -10098,6 +10101,7 @@ typedef struct
 #define RAY_LOOK_CLOSED 0x02000000u     // one sided and not cut out: met from behind, the ray began inside the thing
 #define RAY_LOOK_PLANT 0x04000000u      // a plant's (a point in its trunk is not taken up to its top)
 #define RAY_LOOK_UNKNOWN 0x08000000u    // its picture could not be read: no colour of its own
+#define RAY_LOOK_PACKED 0x10000000u     // its vertices are the packed ones (object_model.h, OBJECT_MODEL_PACKED_BYTES each), not the floats
 
 static uint32_t ray_part_look(const object_model_t *model, const object_material_t *material)
 {
@@ -10147,6 +10151,8 @@ static gpu_ray_structure_t *model_ray_bottom(objects_t *objects, int m, int *mak
 	uint32_t triangles = 0;
 	uint64_t index_address;
 	uint64_t vertex_address;
+	uint64_t packed_address = 0;
+	bool packed = false;
 
 	if (m >= objects->ray_bottom_capacity)
 	{
@@ -10239,12 +10245,38 @@ static gpu_ray_structure_t *model_ray_bottom(objects_t *objects, int m, int *mak
 		return NULL;
 	}
 	(*makings_left)--;
-	objects->ray_bottoms[m] = gpu_ray_bottom_create(geometry.vertex_buffer, geometry.vertex_offset, (uint32_t)OBJECT_MODEL_VERTEX_BYTES,
-		(uint32_t)model->vertex_total, geometry.index_buffer, parts, part_count);
+	// From the packed vertices where the objects are drawn from them (the
+	// console's vertices 16), the card builds from such and the model's
+	// are in the shared buffers as they are now (not the ones before: no
+	// packed twin kept of those). Its instances' matrices then carry what
+	// unpacks them (add_ray_instance), its parts' records what unpacks a
+	// uv: ray_bottom_tried 2
+	{
+		gpu_buffer_t *floats = model->plant ? objects->plant_pool_vertex_buffer : objects->pool_vertex_buffer;
+		gpu_buffer_t *packed_buffer = model->plant ? objects->plant_pool_packed_buffer : objects->pool_packed_buffer;
+		uint32_t base = geometry.vertex_offset / (uint32_t)OBJECT_MODEL_VERTEX_BYTES;
+		uint32_t packed_vertices = model->plant ? objects->plant_pool_packed_vertices : objects->pool_packed_vertices;
+
+		packed = objects->packed_shown && gpu_rays_packed_available() && packed_buffer != NULL && geometry.vertex_buffer == floats
+			&& base + (uint32_t)model->vertex_total <= packed_vertices && model->unpack_place[3] > 0.0f;
+		if (packed)
+		{
+			packed_address = gpu_buffer_address(packed_buffer) + (uint64_t)OBJECT_MODEL_PACKED_BYTES * base;
+			objects->ray_bottoms[m] = gpu_ray_bottom_create_packed(packed_buffer, (uint32_t)OBJECT_MODEL_PACKED_BYTES * base,
+				(uint32_t)OBJECT_MODEL_PACKED_BYTES, (uint32_t)model->vertex_total, geometry.index_buffer, parts, part_count);
+			packed = objects->ray_bottoms[m] != NULL;
+		}
+	}
+	if (!packed)
+	{
+		objects->ray_bottoms[m] = gpu_ray_bottom_create(geometry.vertex_buffer, geometry.vertex_offset, (uint32_t)OBJECT_MODEL_VERTEX_BYTES,
+			(uint32_t)model->vertex_total, geometry.index_buffer, parts, part_count);
+	}
 	if (objects->ray_bottoms[m] == NULL)
 	{
 		return NULL;
 	}
+	objects->ray_bottom_tried[m] = packed ? 2 : 1;
 	objects->ray_bottom_count++;
 	objects->ray_bottom_triangle_counts[m] = triangles;
 	objects->ray_bottom_triangles += triangles;
@@ -10261,8 +10293,12 @@ static gpu_ray_structure_t *model_ray_bottom(objects_t *objects, int m, int *mak
 		if (i < part_count)
 		{
 			record->indices = index_address + parts[i].index_offset;
-			record->vertices = vertex_address;
-			record->look = part_looks[i];
+			record->vertices = packed ? packed_address : vertex_address;
+			record->look = part_looks[i] | (packed ? RAY_LOOK_PACKED : 0u);
+			if (packed)
+			{
+				SDL_memcpy(record->unpack_uv, model->unpack_uv, sizeof(record->unpack_uv));
+			}
 			objects->ray_part_materials[OBJECTS_RAY_PARTS_A_MODEL * (size_t)m + i] = (int8_t)part_materials[i];
 		}
 	}
@@ -10379,6 +10415,23 @@ static void add_ray_instance(objects_t *objects, int k, vec3_t eye, float reach_
 	out->transform[10] = (1.0f - 2.0f * (x * x + y * y)) * scale;
 	out->transform[11] = instance->z;
 	out->bottom = bottom;
+	// (its structure of the packed vertices, -1..1 of the model's box:
+	// what unpacks them first, then the placing above. The middle goes
+	// through the turn and the size, the half side scales them)
+	if (m < objects->ray_bottom_capacity && objects->ray_bottom_tried[m] == 2)
+	{
+		const float *unpack = objects->models[m].unpack_place;
+
+		for (int row = 0; row < 3; row++)
+		{
+			float *line = &out->transform[4 * row];
+
+			line[3] += line[0] * unpack[0] + line[1] * unpack[1] + line[2] * unpack[2];
+			line[0] *= unpack[3];
+			line[1] *= unpack[3];
+			line[2] *= unpack[3];
+		}
+	}
 	// (its model's number: where its parts' records are, for the rays'
 	// shader to look at a cut out part's picture)
 	out->number = (uint32_t)m & 0xFFFFFFu;
@@ -10386,6 +10439,25 @@ static void add_ray_instance(objects_t *objects, int k, vec3_t eye, float reach_
 	// (ray_scene.h's RAY_SCENE_OBJECTS)
 	out->mask = 0x02u;
 	(*count)++;
+}
+
+void objects_rays_forget(objects_t *objects)
+{
+	// (as a model taken out of the shared buffers: set_model_in_pool)
+	for (int m = 0; m < objects->ray_bottom_capacity; m++)
+	{
+		if (objects->ray_bottoms[m] != NULL)
+		{
+			gpu_ray_structure_release(objects->ray_bottoms[m]);
+			objects->ray_bottoms[m] = NULL;
+		}
+		objects->ray_bottom_tried[m] = 0;
+		objects->ray_bottom_triangle_counts[m] = 0;
+	}
+	objects->ray_bottom_count = 0;
+	objects->ray_bottom_triangles = 0;
+	// (the scene's structure still tells of them: made again, ray_scene.c)
+	objects->grid_stamp++;
 }
 
 int objects_ray_instances(objects_t *objects, vec3_t eye, float reach_meters, gpu_ray_instance_t **instances_out, bool *more_to_make)

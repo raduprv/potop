@@ -1127,6 +1127,10 @@ void objects_mark_moved_shadows(objects_t *objects, shadow_map_t *shadow);
 // there is one). objects_ray_release: the structures let go
 #define OBJECTS_RAY_PARTS_A_MODEL 16
 int objects_ray_instances(objects_t *objects, vec3_t eye, float reach_meters, gpu_ray_instance_t **instances_out, bool *more_to_make);
+// The models' structures for the rays let go, to be made again as they
+// are asked for (from the packed vertices or the floats, as the objects
+// are drawn now: the console's vertices), and the scene's with them
+void objects_rays_forget(objects_t *objects);
 void objects_ray_parts_refresh(objects_t *objects);
 void objects_ray_release(objects_t *objects);
 // A body the physics moved (object k, at its new place; place_before:

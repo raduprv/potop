@@ -204,6 +204,47 @@ int main(void)
 		gpu_release_buffer(words);
 		gpu_release_compute_pipeline(compute);
 	}
+	// The same triangle from packed positions (gpu_ray_bottom_create_packed:
+	// four 16 bit signed normalized numbers a vertex, 20 bytes each as the
+	// objects' packed vertices): -1..1 of a box of half side 10 about
+	// (-0.5, 0, 0), which the instance's matrix scales and places
+	if (gpu_rays_packed_available())
+	{
+		int16_t packed[3][10];
+		gpu_buffer_t *packed_vertex = gpu_create_buffer(SDL_GPU_BUFFERUSAGE_VERTEX, sizeof(packed));
+		const gpu_ray_part_t whole = { 0, 1, true };
+		gpu_ray_instance_t placed = { { 10.0f, 0.0f, 0.0f, -0.5f, 0.0f, 10.0f, 0.0f, 0.0f, 0.0f, 0.0f, 10.0f, 0.0f }, NULL, 5, false };
+		gpu_ray_structure_t *packed_bottom;
+
+		SDL_zeroa(packed);
+		for (int v = 0; v < 3; v++)
+		{
+			packed[v][0] = (int16_t)SDL_lroundf((triangle[3 * v] + 0.5f) / 10.0f * 32767.0f);
+			packed[v][1] = (int16_t)SDL_lroundf(triangle[3 * v + 1] / 10.0f * 32767.0f);
+			packed[v][2] = (int16_t)SDL_lroundf(triangle[3 * v + 2] / 10.0f * 32767.0f);
+		}
+		gpu_upload_buffer(packed_vertex, 0, packed, sizeof(packed));
+		packed_bottom = gpu_ray_bottom_create_packed(packed_vertex, 0, sizeof(packed[0]), 3, triangle_index, &whole, 1);
+		if (packed_bottom == NULL)
+		{
+			printf("could not make the structure of packed positions: %s\n", SDL_GetError());
+			return 1;
+		}
+		placed.bottom = packed_bottom;
+		failed |= !gpu_ray_top_set(top, &placed, 1);
+		draw(target, pipeline, vertex, index);
+		read_texels(target, left, right);
+		printf("packed positions, left:  %3d %3d %3d (expected 100 200   0)\n", left[0], left[1], left[2]);
+		printf("packed positions, right: %3d %3d %3d (expected   0   0  50)\n", right[0], right[1], right[2]);
+		failed |= left[0] != 100 || left[1] != 200 || left[2] != 0;
+		failed |= right[0] != 0 || right[1] != 0 || right[2] != 50;
+		gpu_ray_structure_release(packed_bottom);
+		gpu_release_buffer(packed_vertex);
+	}
+	else
+	{
+		printf("packed positions: the card does not build from them, not tested\n");
+	}
 	// No instance at all: every ray a miss
 	failed |= !gpu_ray_top_set(top, NULL, 0);
 	draw(target, pipeline, vertex, index);

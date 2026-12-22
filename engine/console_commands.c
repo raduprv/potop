@@ -1932,7 +1932,14 @@ void console_run_command(console_t *console, potop_t *potop, const char *line, c
 
 		if (has_first)
 		{
-			objects->packed_shown = SDL_atoi(first) == 16;
+			bool packed = SDL_atoi(first) == 16;
+
+			// (the rays' structures are of the vertices drawn: made again)
+			if (packed != objects->packed_shown)
+			{
+				objects->packed_shown = packed;
+				objects_rays_forget(objects);
+			}
 		}
 		if (!objects->packed_ready || objects->pool_packed_buffer == NULL)
 		{

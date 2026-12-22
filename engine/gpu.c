@@ -2274,7 +2274,25 @@ gpu_ray_structure_t *gpu_ray_bottom_create(gpu_buffer_t *vertices, uint32_t vert
 	}
 	// (the buffers' own uploads first: the building reads them)
 	gpu_flush_uploads();
-	return backend_ray_bottom_create(commands, vertices, vertex_offset, vertex_stride, vertex_count, indices, parts, part_count);
+	return backend_ray_bottom_create(commands, vertices, vertex_offset, vertex_stride, vertex_count, indices, parts, part_count, false);
+}
+
+bool gpu_rays_packed_available(void)
+{
+	return gpu_rays_available() && backend_rays_packed_available(gpu.device);
+}
+
+gpu_ray_structure_t *gpu_ray_bottom_create_packed(gpu_buffer_t *vertices, uint32_t vertex_offset, uint32_t vertex_stride, uint32_t vertex_count,
+	gpu_buffer_t *indices, const gpu_ray_part_t *parts, uint32_t part_count)
+{
+	SDL_GPUCommandBuffer *commands = gpu_rays_packed_available() ? gpu_commands() : NULL;
+
+	if (commands == NULL)
+	{
+		return NULL;
+	}
+	gpu_flush_uploads();
+	return backend_ray_bottom_create(commands, vertices, vertex_offset, vertex_stride, vertex_count, indices, parts, part_count, true);
 }
 
 uint64_t gpu_buffer_address(gpu_buffer_t *buffer)

@@ -628,6 +628,14 @@ typedef struct gpu_ray_part
 } gpu_ray_part_t;
 gpu_ray_structure_t *gpu_ray_bottom_create(gpu_buffer_t *vertices, uint32_t vertex_offset, uint32_t vertex_stride, uint32_t vertex_count,
 	gpu_buffer_t *indices, const gpu_ray_part_t *parts, uint32_t part_count);
+// The same from packed positions: four 16 bit signed normalized numbers
+// at the start of each vertex (x, y, z of -1..1, the fourth not read),
+// where the card builds from such (gpu_rays_packed_available: it says so
+// of the format; else NULL). What scales and places them is the caller's,
+// in its instances' matrices
+bool gpu_rays_packed_available(void);
+gpu_ray_structure_t *gpu_ray_bottom_create_packed(gpu_buffer_t *vertices, uint32_t vertex_offset, uint32_t vertex_stride, uint32_t vertex_count,
+	gpu_buffer_t *indices, const gpu_ray_part_t *parts, uint32_t part_count);
 // Where a vertex or an index buffer is in the card's memory, for a shader
 // to read it by (GLSL's buffer_reference; a ray's shader, what a triangle
 // it met holds): 0 where there are no rays. Its as long as the buffer

@@ -137,10 +137,14 @@ bool backend_draws_counted(SDL_GPUDevice *device);
 struct gpu_ray_structure;
 struct gpu_ray_instance;
 bool backend_rays_available(SDL_GPUDevice *device);
+// (whether a bottom structure is built from positions of four 16 bit
+// signed normalized numbers: packed_positions below)
+bool backend_rays_packed_available(SDL_GPUDevice *device);
 Uint64 backend_ray_bytes(SDL_GPUDevice *device);
 struct gpu_ray_part;
 struct gpu_ray_structure *backend_ray_bottom_create(SDL_GPUCommandBuffer *command_buffer, SDL_GPUBuffer *vertices, Uint32 vertex_offset,
-	Uint32 vertex_stride, Uint32 vertex_count, SDL_GPUBuffer *indices, const struct gpu_ray_part *parts, Uint32 part_count);
+	Uint32 vertex_stride, Uint32 vertex_count, SDL_GPUBuffer *indices, const struct gpu_ray_part *parts, Uint32 part_count,
+	bool packed_positions);
 Uint64 backend_buffer_address(SDL_GPUDevice *device, SDL_GPUBuffer *buffer);
 struct gpu_ray_structure *backend_ray_top_create(SDL_GPUDevice *device, Uint32 most_instances);
 bool backend_ray_top_set(SDL_GPUCommandBuffer *command_buffer, struct gpu_ray_structure *top, const struct gpu_ray_instance *instances, Uint32 count);
@@ -641,6 +645,12 @@ static inline bool backend_rays_available(SDL_GPUDevice *device)
 	return false;
 }
 
+static inline bool backend_rays_packed_available(SDL_GPUDevice *device)
+{
+	(void)device;
+	return false;
+}
+
 static inline Uint64 backend_ray_bytes(SDL_GPUDevice *device)
 {
 	(void)device;
@@ -649,8 +659,10 @@ static inline Uint64 backend_ray_bytes(SDL_GPUDevice *device)
 
 struct gpu_ray_part;
 static inline struct gpu_ray_structure *backend_ray_bottom_create(SDL_GPUCommandBuffer *command_buffer, SDL_GPUBuffer *vertices, Uint32 vertex_offset,
-	Uint32 vertex_stride, Uint32 vertex_count, SDL_GPUBuffer *indices, const struct gpu_ray_part *parts, Uint32 part_count)
+	Uint32 vertex_stride, Uint32 vertex_count, SDL_GPUBuffer *indices, const struct gpu_ray_part *parts, Uint32 part_count,
+	bool packed_positions)
 {
+	(void)packed_positions;
 	(void)command_buffer;
 	(void)vertices;
 	(void)vertex_offset;

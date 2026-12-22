@@ -336,6 +336,8 @@ struct SDL_GPUDevice
 	// must be a multiple of
 	bool rays_wanted;
 	bool rays;
+	bool rays_packed;                  // the card builds a bottom structure from VK_FORMAT_R16G16B16A16_SNORM positions (asked of the format once there are rays)
+	bool rays_packed_asked;
 	uint64_t ray_bytes;                // of the structures there are (their own buffers, not the scratch memory)
 	bool buffer_addresses;
 	uint32_t scratch_alignment;
@@ -4029,6 +4031,25 @@ bool backend_rays_available(SDL_GPUDevice *device)
 	return device->rays;
 }
 
+bool backend_rays_packed_available(SDL_GPUDevice *device)
+{
+	if (!device->rays)
+	{
+		return false;
+	}
+	if (!device->rays_packed_asked)
+	{
+		VkFormatProperties properties;
+
+		SDL_zero(properties);
+		vkGetPhysicalDeviceFormatProperties(device->physical, VK_FORMAT_R16G16B16A16_SNORM, &properties);
+		device->rays_packed = (properties.bufferFeatures & VK_FORMAT_FEATURE_ACCELERATION_STRUCTURE_VERTEX_BUFFER_BIT_KHR) != 0;
+		device->rays_packed_asked = true;
+		SDL_Log("GPU: bottom structures from 16 bit positions: %s", device->rays_packed ? "yes" : "no (the card's format says not)");
+	}
+	return device->rays_packed;
+}
+
 Uint64 backend_ray_bytes(SDL_GPUDevice *device)
 {
 	return device->ray_bytes;
@@ -4040,7 +4061,7 @@ Uint64 backend_buffer_address(SDL_GPUDevice *device, SDL_GPUBuffer *buffer)
 }
 
 gpu_ray_structure_t *backend_ray_bottom_create(SDL_GPUCommandBuffer *command_buffer, SDL_GPUBuffer *vertices, Uint32 vertex_offset,
-	Uint32 vertex_stride, Uint32 vertex_count, SDL_GPUBuffer *indices, const gpu_ray_part_t *parts, Uint32 part_count)
+	Uint32 vertex_stride, Uint32 vertex_count, SDL_GPUBuffer *indices, const gpu_ray_part_t *parts, Uint32 part_count, bool packed_positions)
 {
 	VkAccelerationStructureGeometryKHR geometries[GPU_RAY_PARTS_MAX];
 	VkAccelerationStructureBuildRangeInfoKHR part_ranges[GPU_RAY_PARTS_MAX];
@@ -4056,7 +4077,7 @@ gpu_ray_structure_t *backend_ray_bottom_create(SDL_GPUCommandBuffer *command_buf
 	Uint32 triangle_total = 0;
 
 	if (!vk->rays || command_buffer == NULL || vertices == NULL || indices == NULL || vertex_count == 0 || parts == NULL || part_count == 0
-		|| part_count > GPU_RAY_PARTS_MAX)
+		|| part_count > GPU_RAY_PARTS_MAX || (packed_positions && !backend_rays_packed_available(vk)))
 	{
 		return NULL;
 	}
@@ -4079,7 +4100,7 @@ gpu_ray_structure_t *backend_ray_bottom_create(SDL_GPUCommandBuffer *command_buf
 		geometry->geometryType = VK_GEOMETRY_TYPE_TRIANGLES_KHR;
 		geometry->flags = parts[i].solid ? VK_GEOMETRY_OPAQUE_BIT_KHR : 0;
 		geometry->geometry.triangles.sType = VK_STRUCTURE_TYPE_ACCELERATION_STRUCTURE_GEOMETRY_TRIANGLES_DATA_KHR;
-		geometry->geometry.triangles.vertexFormat = VK_FORMAT_R32G32B32_SFLOAT;
+		geometry->geometry.triangles.vertexFormat = packed_positions ? VK_FORMAT_R16G16B16A16_SNORM : VK_FORMAT_R32G32B32_SFLOAT;
 		geometry->geometry.triangles.vertexData.deviceAddress = vertex_address;
 		geometry->geometry.triangles.vertexStride = vertex_stride;
 		geometry->geometry.triangles.maxVertex = vertex_count - 1;
