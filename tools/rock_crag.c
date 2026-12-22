@@ -387,7 +387,6 @@ typedef struct
 	float crack;                           // to the nearest joint between two blocks that are both there
 	uint32_t crack_seed;
 	uint32_t plane_seed;                   // the face's joint's own
-	float fresh;
 } among_t;
 
 static float plane_place(const crag_t *crag, int family, int plane, const float along[3])
@@ -415,31 +414,13 @@ static float past_corners(const crag_t *crag, uint16_t block, const float along[
 	return out;
 }
 
-// How far in a face is broken there: its block as a whole a little, and thin
-// plates off it, straight edged, each running out toward one side
-static float broken_in(const crag_t *crag, uint16_t block, int face, int side, const float along[3], float *fresh)
+// How far in a face of a block is, as a whole, from its joint: half of them
+// not at all, else enough to be a step and not a row of teeth
+static float worn_back(const crag_t *crag, uint16_t block, int face, int side)
 {
 	uint32_t seed = hash(block, (uint32_t)face, (uint32_t)side, crag->plan.seed);
-	float u = along[face == 3 ? 0 : (face + 1) % 3], v = along[face == 3 ? 2 : (face + 2) % 3];
-	float in = 0.035f * random_of(seed, 1u) * random_of(seed, 2u);
 
-	*fresh = 0.0f;
-	for (int k = 0; k < 2; k++)
-	{
-		float often = k == 0 ? 1.15f : 2.9f;
-		float where = facet_noise(u * often, v * often, 0.37f, seed + 3u + (uint32_t)k) + 0.10f * facet_noise(u * often * 5.0f, v * often * 5.0f, 0.37f, seed + 5u);
-		float over = where - (k == 0 ? 0.12f : 0.30f);
-
-		if (over > 0.0f)
-		{
-			// (a step at its edge, then up to flush: broken off at a slant)
-			float thick = (k == 0 ? 0.045f : 0.016f) * fminf(over / 0.03f, 1.0f) * fmaxf(1.0f - over * (k == 0 ? 1.6f : 2.2f), 0.0f);
-
-			in += thick;
-			*fresh = fmaxf(*fresh, thick * 26.0f);
-		}
-	}
-	return in;
+	return face == 3 || random_of(seed, 1u) < 0.55f ? 0.0f : 0.025f + 0.030f * random_of(seed, 2u);
 }
 
 static void find_among(const crag_t *crag, const float at[3], among_t *among)
@@ -450,13 +431,15 @@ static void find_among(const crag_t *crag, const float at[3], among_t *among)
 	float aways[27];                       // to each cell round here
 	int faces[27];                         // the family across which
 	float past[27];                        // over its block's broken corners
+	float back[27];                        // over its faces, where they are worn back
 	float uneven[2];
 	float outside = 0.5f;
+	float step_down = 0.5f;
 	int nearest_cell = 13;
 
 	for (int c = 0; c < 2; c++)
 	{
-		uneven[c] = 0.020f * facet_noise(at[0] * 2.3f, at[1] * 2.3f, at[2] * 2.3f, crag->plan.seed + 15u + (uint32_t)c);
+		uneven[c] = 0.012f * facet_noise(at[0] * 2.3f, at[1] * 2.3f, at[2] * 2.3f, crag->plan.seed + 15u + (uint32_t)c);
 	}
 	for (int f = 0; f < 3; f++)
 	{
@@ -493,25 +476,50 @@ static void find_among(const crag_t *crag, const float at[3], among_t *among)
 		}
 		blocks[n] = block_at(crag, next);
 		past[n] = blocks[n] != 0 ? past_corners(crag, blocks[n], among->along, uneven) : FAR_OFF;
-		if (fmaxf(aways[n], past[n]) < outside)
+	}
+	for (int n = 0; n < 27; n++)
+	{
+		// (and over the faces of it that are worn back. Of every block round
+		// here: with the point's own alone, the stone jumped at a joint where
+		// one's face is farther back than the next one's)
+		back[n] = -FAR_OFF;
+		for (int f = 0; f < 3 && blocks[n] != 0; f++)
 		{
-			outside = fmaxf(aways[n], past[n]);
+			int step = f == 0 ? 1 : (f == 1 ? 3 : 9);
+
+			for (int s = 0; s < 3 && n / step % 3 == 1; s += 2)
+			{
+				if (gaps[f][s] < 0.4f && blocks[n + (s - 1) * step] == 0)
+				{
+					float worn = worn_back(crag, blocks[n], f, s / 2);
+
+					back[n] = fmaxf(back[n], worn - gaps[f][s]);
+					// (a step down to it from a face here that is less so)
+					if (n != 13 && worn > 0.0f && (blocks[13] == 0 || blocks[13 + (s - 1) * step] != 0 || worn > worn_back(crag, blocks[13], f, s / 2)))
+					{
+						step_down = fminf(step_down, fmaxf(aways[n], gaps[f][s] - worn));
+					}
+				}
+			}
+		}
+		if (fmaxf(aways[n], fmaxf(past[n], back[n])) < outside)
+		{
+			outside = fmaxf(aways[n], fmaxf(past[n], back[n]));
 			nearest_cell = n;
 		}
 	}
-	among->fresh = 0.0f;
 	among->next = FAR_OFF;
 	among->crack = FAR_OFF;
 	among->crack_seed = 0u;
-	if (outside > 0.0f)
+	if (outside > 0.0f || blocks[13] == 0)
 	{
-		// In the open: the nearest of the blocks
+		// In the open: the nearest of the blocks. (Right on a joint's plane, as
+		// the mesh's corners are, it is at none from the next cell's)
 		among->distance = outside;
 		among->block = blocks[nearest_cell];
 		among->face = past[nearest_cell] > aways[nearest_cell] ? 3 : faces[nearest_cell];
 		// (it is the block's other side)
 		among->side = among->face < 3 ? 1 - (nearest_cell / (among->face == 0 ? 1 : (among->face == 1 ? 3 : 9)) % 3) / 2 : 0;
-		among->distance += among->distance < 0.45f ? broken_in(crag, among->block, among->face, among->side, among->along, &among->fresh) : 0.0f;
 	}
 	else
 	{
@@ -519,7 +527,7 @@ static void find_among(const crag_t *crag, const float at[3], among_t *among)
 		// broken corner's place
 		float outs[4] = { FAR_OFF, FAR_OFF, FAR_OFF, FAR_OFF };
 		int sides[4] = { 0, 0, 0, 0 };
-		float notch = 0.5f;
+		float notch = step_down;
 
 		among->block = blocks[13];
 		for (int n = 0; n < 27; n++)
@@ -528,6 +536,13 @@ static void find_among(const crag_t *crag, const float at[3], among_t *among)
 			int moved = abs(offset[0]) + abs(offset[1]) + abs(offset[2]);
 			float out = blocks[n] == 0 ? aways[n] : fmaxf(aways[n], -past[n]);
 			bool behind = false;
+
+			if (n == 13)
+			{
+				// (its own: the corners here, its faces below)
+				outs[3] = -past_corners(crag, blocks[n], among->along, uneven);
+				continue;
+			}
 
 			// A cell across an edge or a corner: past one that is gone itself
 			// it says nothing new (its face goes on over the joint, flat)
@@ -543,7 +558,7 @@ static void find_among(const crag_t *crag, const float at[3], among_t *among)
 			}
 			// (another's broken corner, or a notch between two others: no
 			// face of this block's)
-			if (moved > 1 || (moved == 1 && blocks[n] != 0 && -past[n] > aways[n]))
+			if (moved > 1 || (moved == 1 && blocks[n] != 0))
 			{
 				notch = fminf(notch, out);
 			}
@@ -555,13 +570,11 @@ static void find_among(const crag_t *crag, const float at[3], among_t *among)
 		}
 		// (each face broken in its own way, then the edge between them: the
 		// other way round there was a lip all along it)
-		float fresh[4] = { 0.0f, 0.0f, 0.0f, 0.0f };
-
 		for (int f = 0; f < 4; f++)
 		{
 			if (outs[f] < 0.3f)
 			{
-				outs[f] -= broken_in(crag, among->block, f, sides[f], among->along, &fresh[f]);
+				outs[f] -= worn_back(crag, among->block, f, sides[f]);
 			}
 		}
 		among->face = 0;
@@ -571,7 +584,6 @@ static void find_among(const crag_t *crag, const float at[3], among_t *among)
 		}
 		among->side = sides[among->face];
 		among->distance = -fminf(outs[among->face], notch);
-		among->fresh = fresh[among->face];
 		for (int f = 0; f < 4; f++)
 		{
 			among->next = f != among->face ? fminf(among->next, outs[f]) : among->next;
@@ -591,64 +603,67 @@ static void find_among(const crag_t *crag, const float at[3], among_t *among)
 		}
 	}
 	among->plane_seed = among->face == 3 ? hash(among->block, 77u, 5u, crag->plan.seed)
-		: hash((uint32_t)among->face, (uint32_t)(cell[among->face] + (outside <= 0.0f ? among->side : 1 - among->side)), 5u, crag->plan.seed);
+		: hash((uint32_t)among->face, (uint32_t)(cell[among->face] + (outside <= 0.0f && blocks[13] != 0 ? among->side : 1 - among->side)), 5u, crag->plan.seed);
 }
 
-// How deep a crack cuts, off from its middle; none narrower than about
-// twice finest (a grid makes rows of holes of it: rock_fin.c)
-static float wedge(float off, float depth, float steep, float finest)
+// How deep a crack cuts, off from its middle
+static float wedge(float off, float depth, float steep)
 {
-	float shown = finest > 0.0f ? smooth_step(1.9f, 2.9f, 2.0f * depth / (steep * finest)) : 1.0f;
-
-	return fmaxf(depth * shown - off * steep, 0.0f);
+	return fmaxf(depth - off * steep, 0.0f);
 }
 
+// (finest over 0: for the mesh. Its blocks and their steps alone: cracks in it
+// came out of the simplifying as rows of teeth. They are the textures')
 static float carve(const crag_t *crag, const float at[3], float finest, among_t *among, float *fresh, float *cracked)
 {
 	const rock_crag_t *plan = &crag->plan;
 	uint32_t seed = plan->seed;
 	float distance;
-	float gaping = 0.35f + 0.65f * smooth_step(-0.4f, 0.5f, noise(at[0] * 1.7f, at[1] * 1.7f, at[2] * 1.7f, seed + 5u) + 0.4f * facet_noise(at[0] * 5.0f, at[1] * 5.0f, at[2] * 5.0f, seed + 6u));
 
 	find_among(crag, at, among);
 	distance = among->distance;
-	*fresh = among->fresh;
+	*fresh = 0.0f;
 	*cracked = 0.0f;
-	// Its edges: broken off by facets, much here, hardly there
+	// Its edges broken off, more here than there
 	if (among->next < 0.4f && among->distance < 0.05f)
 	{
-		float where = 0.5f + 0.5f * noise(at[0] * 1.9f, at[1] * 1.9f, at[2] * 1.9f, seed + 7u) + 0.5f * facet_noise(at[0] * 4.5f, at[1] * 4.5f, at[2] * 4.5f, seed + 8u);
-		float off = plan->worn * (0.25f + 2.6f * fmaxf(where - 0.25f, 0.0f) * fmaxf(where - 0.25f, 0.0f) * 2.2f);
+		float where = 0.5f + 0.5f * noise(at[0] * 1.3f, at[1] * 1.3f, at[2] * 1.3f, seed + 7u);
+		float off = plan->worn * (0.55f + 1.7f * where * where);
 
 		distance = fmaxf(distance, (among->distance - among->next + off * 1.4142f) * 0.7071f);
-	}
-	// The joints left in it
-	if (among->crack < 0.3f && random_of(among->crack_seed, 1u) < plan->cracks)
-	{
-		*cracked = wedge(among->crack, 0.17f * gaping * (0.45f + 0.55f * random_of(among->crack_seed, 2u)), 6.5f, finest);
 	}
 	for (int c = 0; c < plan->cuts; c++)
 	{
 		const float *cut = crag->cuts[c];
 		float out = cut[0] * at[0] + cut[1] * at[1] + cut[2] * at[2] - cut[3]
-			+ 0.035f * facet_noise(at[0] * 1.6f, at[1] * 1.6f, at[2] * 1.6f, seed + 20u + (uint32_t)c);
+			+ 0.030f * facet_noise(at[0] * 1.4f, at[1] * 1.4f, at[2] * 1.4f, seed + 20u + (uint32_t)c);
 
 		if (out > distance)
 		{
 			distance = out;
-			*fresh = 0.6f;
+			*fresh = 0.4f;
 		}
 	}
-	// One or two that run across a block and die out
+	if (finest > 0.0f)
 	{
-		float off = fabsf(noise(at[0] * 0.55f, at[1] * 0.55f, at[2] * 0.55f, seed + 30u) + 0.12f * facet_noise(at[0] * 2.5f, at[1] * 2.5f, at[2] * 2.5f, seed + 31u)) * 1.4f;
-		float open = smooth_step(0.05f, 0.35f, noise(at[0] * 0.8f, at[1] * 0.8f, at[2] * 0.8f, seed + 32u));
-
-		*cracked = fmaxf(*cracked, wedge(off, 0.09f * open * gaping, 5.0f, finest));
+		return distance;
 	}
-	distance += *cracked;
-	// Its faces: next to flat, a little uneven
-	return distance + 0.006f * facet_noise(at[0] * 3.1f, at[1] * 3.1f, at[2] * 3.1f, seed + 40u) + 0.0035f * facet_noise(at[0] * 11.0f, at[1] * 11.0f, at[2] * 11.0f, seed + 41u);
+	// The joints left in it that gape, and one or two that run across a block
+	// and die out
+	{
+		float gaping = 0.45f + 0.55f * smooth_step(-0.4f, 0.5f, noise(at[0] * 1.5f, at[1] * 1.5f, at[2] * 1.5f, seed + 5u));
+		float off = fabsf(noise(at[0] * 0.55f, at[1] * 0.55f, at[2] * 0.55f, seed + 30u) + 0.08f * facet_noise(at[0] * 2.2f, at[1] * 2.2f, at[2] * 2.2f, seed + 31u)) * 1.4f;
+		float open = smooth_step(0.10f, 0.40f, noise(at[0] * 0.8f, at[1] * 0.8f, at[2] * 0.8f, seed + 32u));
+
+		if (among->crack < 0.3f && random_of(among->crack_seed, 1u) < plan->cracks)
+		{
+			*cracked = wedge(among->crack, 0.075f * gaping * (0.5f + 0.5f * random_of(among->crack_seed, 2u)), 4.5f);
+		}
+		*cracked = fmaxf(*cracked, wedge(off, 0.05f * open * gaping, 4.0f));
+	}
+	// Its faces: next to flat, and never out past their joint: beyond it is
+	// another cell, that knows nothing of this one's cracks
+	return distance + *cracked + 0.007f + 0.005f * facet_noise(at[0] * 3.1f, at[1] * 3.1f, at[2] * 3.1f, seed + 40u) + 0.002f * facet_noise(at[0] * 11.0f, at[1] * 11.0f, at[2] * 11.0f, seed + 41u);
 }
 
 float crag_distance(const crag_t *crag, const float at[3], float finest)
@@ -668,7 +683,7 @@ void crag_look(const crag_t *crag, const float at[3], rock_told_t *told)
 
 	carve(crag, at, 0.0f, &among, &told->fresh, &cracked);
 	told->fresh = fminf(told->fresh, 1.0f);
-	told->crack = smooth_step(0.01f, 0.08f, cracked);
+	told->crack = smooth_step(0.004f, 0.045f, cracked);
 	// (sand once: its beds still show in it, faint)
 	layers = noise(at[0] * 0.3f, among.along[1] * 19.0f, at[2] * 0.3f, crag->plan.seed + 50u);
 	told->tone = 0.55f * random_signed(crag->plan.seed, 3000u + among.block) + 0.45f * layers;

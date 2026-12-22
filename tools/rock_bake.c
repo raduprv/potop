@@ -871,6 +871,17 @@ static void find_spot(const rock_surface_t *surface, const float from[3], const 
 		float at[3];
 
 		memcpy(at, spot->position, sizeof(at));
+		if (surface->stone == ROCK_QUARTZITE)
+		{
+			// (flat faces with sharp edges: from both sides and wider, or the
+			// row of texels at an edge took after one face or the other, a
+			// zipper all along it)
+			at[k] += 0.008f;
+			spot->normal[k] = fine_distance(surface, at);
+			at[k] -= 0.016f;
+			spot->normal[k] -= fine_distance(surface, at);
+			continue;
+		}
 		at[k] += nudge;
 		spot->normal[k] = fine_distance(surface, at) - here;
 	}
@@ -1115,7 +1126,7 @@ static void find_color(const rock_surface_t *surface, const spot_t *spot, float 
 		float rust = told.stain * ramp(-0.35f, 0.45f, patches + 0.5f * stains + 0.5f * crevice) * (1.0f - 0.8f * fresh);
 		float weathered = ramp(0.2f, 0.8f, sky) * (1.0f - 0.8f * fresh);
 
-		shade = 1.0f + 0.14f * patches + 0.13f * tone + 0.16f * edge * (1.0f - crevice) - 0.36f * ramp(0.15f, 0.75f, crevice) + 0.05f * fresh;
+		shade = 1.0f + 0.14f * patches + 0.13f * tone + 0.08f * edge * (1.0f - crevice) - 0.36f * ramp(0.15f, 0.75f, crevice) + 0.05f * fresh;
 		shade -= 0.20f * ramp(0.10f, 0.55f, runs) * ramp(0.35f, 0.8f, upright) * ramp(0.15f, 0.5f, sky) * (1.0f - fresh);
 		shade = fmaxf(shade * (1.0f - 0.45f * crack), 0.2f);
 		color[0] = shade * (0.600f - 0.045f * weathered + 0.050f * rust);
@@ -1129,6 +1140,63 @@ static void find_color(const rock_surface_t *surface, const spot_t *spot, float 
 	color[1] = shade * (0.466f + 0.006f * warm);
 	color[2] = shade * (0.476f - 0.058f * warm);
 	*rough = 0.80f + 0.12f * crevice - 0.07f * ramp(0.4f, 1.0f, sky) + 0.05f * patches;
+}
+
+// Every texel with those next to it on its chart: a flat face's edges and
+// cracks came in steps of a texel. Those beside a triangle count for nothing,
+// they were looked up at its very edge, on one face or the other
+static bool soften(rock_textures_t *textures, const atlas_t *atlas, const uint32_t *owners, const uint8_t *filled)
+{
+	int size = textures->size;
+	size_t bytes = (size_t)size * (size_t)size * 4;
+	uint8_t *pictures[3] = { textures->color, textures->normal, textures->orm };
+	uint8_t *before = malloc(bytes);
+
+	if (before == NULL)
+	{
+		return false;
+	}
+	for (int p = 0; p < 3; p++)
+	{
+		memcpy(before, pictures[p], bytes);
+		#pragma omp parallel for schedule(static)
+		for (int y = 0; y < size; y++)
+		{
+			for (int x = 0; x < size; x++)
+			{
+				size_t at = (size_t)y * (size_t)size + (size_t)x;
+				int sums[4] = { 0, 0, 0, 0 };
+				int weights = 0;
+
+				if (filled[at] == 0)
+				{
+					continue;
+				}
+				for (int k = 0; k < 9; k++)
+				{
+					int i = x + k % 3 - 1, j = y + k / 3 - 1;
+					size_t from = (size_t)j * (size_t)size + (size_t)i;
+					int weight = (k % 3 == 1 ? 2 : 1) * (k / 3 == 1 ? 2 : 1);
+
+					if (i < 0 || j < 0 || i >= size || j >= size || filled[from] != 2 || atlas->chart_of[owners[from]] != atlas->chart_of[owners[at]])
+					{
+						continue;
+					}
+					weights += weight;
+					for (int c = 0; c < 4; c++)
+					{
+						sums[c] += weight * before[from * 4 + (size_t)c];
+					}
+				}
+				for (int c = 0; c < 4 && weights > 0; c++)
+				{
+					pictures[p][at * 4 + (size_t)c] = (uint8_t)((sums[c] + weights / 2) / weights);
+				}
+			}
+		}
+	}
+	free(before);
+	return true;
 }
 
 // Empty texels take their neighbors': the pictures' edges, for the
@@ -1341,6 +1409,7 @@ static bool bake(const prop_mesh_t *mesh, const atlas_t *atlas, const float *err
 					float color[3];
 					float rough;
 					float edge;
+					float spot_lit[3];
 					spot_t spot;
 
 					weights[1] = ((px - uvs[0][0]) * (uvs[2][1] - uvs[0][1]) - (uvs[2][0] - uvs[0][0]) * (py - uvs[0][1])) / area;
@@ -1370,7 +1439,24 @@ static bool bake(const prop_mesh_t *mesh, const atlas_t *atlas, const float *err
 					find_spot(surface, position, normal, 0.05f + errors[chart->level] * 1.6f, &spot);
 					if (!lit || looks > 1)
 					{
-						find_light(surface, spot.position, normal, &open, &near_open, &sky);
+						// (a crack that is only in the textures is not in the
+						// grid either: lit from in it, it was dark by steps of
+						// the grid's. What the rock tells of it darkens it)
+						float under = 0.0f;
+
+						for (int m = 0; m < 3; m++)
+						{
+							under += (position[m] - spot.position[m]) * normal[m];
+						}
+						if (surface->stone == ROCK_QUARTZITE && under > 0.0f && under < 0.10f)
+						{
+							memcpy(spot_lit, position, sizeof(spot_lit));
+						}
+						else
+						{
+							memcpy(spot_lit, spot.position, sizeof(spot_lit));
+						}
+						find_light(surface, spot_lit, normal, &open, &near_open, &sky);
 						lit = true;
 					}
 					find_color(surface, &spot, near_open, sky, color, &rough, &edge);
@@ -1416,11 +1502,12 @@ static bool bake(const prop_mesh_t *mesh, const atlas_t *atlas, const float *err
 			}
 		}
 	}
+	ok = surface->stone != ROCK_QUARTZITE || soften(textures, atlas, owners, filled);
 	for (size_t i = 0; i < texels; i++)
 	{
 		filled[i] = filled[i] != 0 ? 1 : 0;
 	}
-	ok = spread_edges(textures, filled);
+	ok = ok && spread_edges(textures, filled);
 	halve(textures->color, size);
 	halve(textures->orm, size);
 	textures->stone = surface->stone;

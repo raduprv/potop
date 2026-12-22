@@ -2575,7 +2575,9 @@ bool rock_grow(const rock_plan_t *plan, const rock_settings_t *settings, prop_me
 			draw_crag(&rock);
 		}
 		say(settings, &since, "blocks");
-		ok = break_fins(&rock, THINNEST) && fill_hollows(&rock);
+		// (a crag's thin wedges are flat faces meeting: broken off cell by cell
+		// they had ragged ends)
+		ok = (rock.with_crag || break_fins(&rock, THINNEST)) && fill_hollows(&rock);
 		say(settings, &since, "hollows");
 	}
 	ok = ok && mesh_grid(&rock, sheets, &work, &cells);

@@ -63,8 +63,8 @@ void rock_crag_defaults(rock_crag_t *plan);
 // (false: out of memory)
 bool crag_create(crag_t *crag, const rock_crag_t *plan);
 void crag_destroy(crag_t *crag);
-// How far a point is out of it, about (under 0: in it); finest as
-// fin_distance's
+// How far a point is out of it, about (under 0: in it); finest
+// over 0: without what is too fine for a mesh, its cracks
 float crag_distance(const crag_t *crag, const float at[3], float finest);
 void crag_look(const crag_t *crag, const float at[3], rock_told_t *told);
 void crag_bounds(const crag_t *crag, float low[3], float high[3]);
