@@ -1,0 +1,15 @@
+# Quartzite, broken along its joints: a wall, long, broken off at one end
+
+stone quartzite
+moss 0.1
+lichen 0.2
+step 0.018
+triangles 20000 6500 2000 500
+
+crag rock
+	size 3.0 1.8 0.9
+	block 1.15 0.6 0.6
+	lean 165 6 7
+	peak -1.0 0
+	cuts 1
+	seed 66

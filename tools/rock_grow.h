@@ -20,10 +20,12 @@
 //   scale 1.4                    the whole of it so much bigger than its lines say (1), its shape the same; the
 //                                stone's own skin, grain and crystals stay as big as they are
 //   step 0.05                    the grid's (meters; else 0.03): a big one needs a coarser, for the memory
-//   stone granite|sandstone      its colors (granite)
+//   triangles A B C D            its levels', at most (300000 100000 30000 10000)
+//   stone granite|sandstone|quartzite      its colors (granite)
+//   crag NAME                    hard stone broken along its joints, its faces in the same few planes: rock_crag.h has its lines
 //   fin NAME                     a body of layered stone standing on edge, holes worn through it (an arch): rock_fin.h has
 //                                its lines
-//   stack NAME                   a stack of beds; its lines are those that follow, up to the next stack, fin, loose or ring
+//   stack NAME                   a stack of beds; its lines are those that follow, up to the next stack, fin, crag, loose or ring
 //     at X Y Z                   its foot's middle
 //     turn YAW PITCH ROLL
 //     wave 0.13                  how far its beds are from flat
@@ -47,6 +49,7 @@
 #include "prop_grow.h"
 #include "rock_bake.h"
 #include "rock_fin.h"
+#include "rock_crag.h"
 
 #define ROCK_MAX_JOINTS 4
 #define ROCK_MAX_BEDS 24
@@ -115,6 +118,9 @@ typedef struct
 	float texture_meters;
 	float scale;
 	float step;                            // 0: not said
+	float triangles[ROCK_LEVELS];          // the same
+	bool with_crag;
+	rock_crag_t crag;
 	rock_stone_t stone;
 	int fin_count;
 	rock_fin_t fins[ROCK_MAX_FINS];

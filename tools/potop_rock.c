@@ -207,6 +207,7 @@ int main(int argument_count, char **arguments)
 	const char *look_path = NULL;
 	bool eye_given = false;
 	bool step_given = false;
+	bool triangles_given = false;
 	const char *plan_path = NULL;
 	const char *output = NULL;
 	const char *data_directory = "data";
@@ -238,11 +239,13 @@ int main(int argument_count, char **arguments)
 		{
 			settings.step = 0.07f;
 			step_given = true;
+			triangles_given = true;
 			settings.triangles[0] = 0;
 			continue;
 		}
 		if (strcmp(argument, "--full") == 0)
 		{
+			triangles_given = true;
 			settings.triangles[0] = 0;
 			continue;
 		}
@@ -324,6 +327,7 @@ int main(int argument_count, char **arguments)
 		{
 			count = read_list(value, numbers, ROCK_LEVELS);
 			ok = count > 0;
+			triangles_given = true;
 			for (int k = 0; k < ROCK_LEVELS; k++)
 			{
 				settings.triangles[k] = k < count ? (size_t)numbers[k] : 0;
@@ -370,6 +374,10 @@ int main(int argument_count, char **arguments)
 	if (ok && plan.step > 0.0f && !step_given)
 	{
 		settings.step = plan.step;
+	}
+	for (int k = 0; ok && plan.triangles[0] > 0.0f && !triangles_given && k < ROCK_LEVELS; k++)
+	{
+		settings.triangles[k] = (size_t)plan.triangles[k];
 	}
 	if (!ok || !rock_grow(&plan, &settings, &mesh, &textures, &report))
 	{

@@ -1,0 +1,15 @@
+# Quartzite, broken along its joints: low, its beds thin
+
+stone quartzite
+moss 0.1
+lichen 0.2
+step 0.016
+triangles 16000 5000 1500 400
+
+crag rock
+	size 2.4 1.2 1.7
+	block 1.1 0.38 0.95
+	lean 130 16 8
+	peak 0.5 -0.2
+	cuts 2
+	seed 21

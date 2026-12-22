@@ -1,0 +1,15 @@
+# Quartzite, broken along its joints: a stump, square
+
+stone quartzite
+moss 0.1
+lichen 0.2
+step 0.013
+triangles 12000 4000 1200 350
+
+crag rock
+	size 1.1 1.6 1.1
+	block 0.6 0.5 0.6
+	lean 85 -8 -10
+	peak 0.1 0.1
+	cuts 2
+	seed 74

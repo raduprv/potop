@@ -1,0 +1,15 @@
+# Quartzite, broken along its joints: a loose block
+
+stone quartzite
+moss 0.1
+lichen 0.2
+step 0.01
+triangles 6000 2000 700 200
+
+crag rock
+	size 0.75 0.9 0.65
+	block 0.8 0.7 0.75
+	lean 40 14 -20
+	peak 0 0
+	cuts 3
+	seed 48

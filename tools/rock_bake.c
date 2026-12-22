@@ -708,6 +708,8 @@ static float fine_distance(const rock_surface_t *surface, const float at[3])
 	float turned_z = 0.6f * x + 0.8f * z;
 	float pits = noise(turned_x * 17.0f, y * 17.0f, turned_z * 17.0f, 42u);
 
+	// (quartzite: hard and tight, hardly pitted)
+	rough *= surface->stone == ROCK_QUARTZITE ? 0.35f : 1.0f;
 	return surface->distance(surface->context, at) + rough * (0.0035f * noise(turned_x * 31.0f, y * 31.0f, turned_z * 31.0f, 43u) + 0.010f * ramp(0.25f, 0.8f, pits)
 		+ 0.005f * noise(turned_x * 9.0f, y * 9.0f, turned_z * 9.0f, 44u));
 }
@@ -929,14 +931,12 @@ static float find_ripe(const rock_surface_t *surface, const spot_t *spot, float 
 	float open = sky * (1.0f - crevice);
 	float wide = 0.6f * noise(p[0] * 0.45f, p[1] * 0.45f, p[2] * 0.45f, 71u) + 0.4f * noise(p[0] * 1.9f, p[1] * 1.9f, p[2] * 1.9f, 72u);
 	float ragged = 0.52f * noise(p[0] * 6.0f, p[1] * 6.0f, p[2] * 6.0f, 73u) + 0.48f * noise(p[0] * 17.0f, p[1] * 17.0f, p[2] * 17.0f, 74u);
-	float tone;
-	float fresh;
-	float crack;
+	rock_told_t told;
 
-	surface->look(surface->context, p, &tone, &fresh, &crack);
+	surface->look(surface->context, p, &told);
 	// (0.35: a face of no age in particular)
 	return (0.675f + 0.34f * wide + 0.34f * ragged + 0.25f * open + 0.12f * fmaxf(spot->mesh_normal[1], 0.0f) - 0.12f * edge
-		- 0.45f * fmaxf(fresh - 0.35f, 0.0f)) * ramp(0.05f, 0.25f, open) * (1.0f - crack);
+		- 0.45f * fmaxf(told.fresh - 0.35f, 0.0f)) * ramp(0.05f, 0.25f, open) * (1.0f - told.crack);
 }
 
 // Its round patches (yellow, gray, white, a few orange), a few big ones,
@@ -1023,11 +1023,15 @@ static void find_color(const rock_surface_t *surface, const spot_t *spot, float 
 	float runs = noise(p[0] * 5.0f, p[1] * 0.45f, p[2] * 5.0f, 55u) * 0.6f + noise(p[0] * 13.0f, p[1] * 0.9f, p[2] * 13.0f, 56u) * 0.4f;
 	float upright = 1.0f - fabsf(n[1]);
 	float crevice;
-	float tone = 0.0f;
-	float fresh = 0.0f;
-	float crack = 0.0f;
+	rock_told_t told;
+	float tone;
+	float fresh;
+	float crack;
 
-	surface->look(surface->context, p, &tone, &fresh, &crack);
+	surface->look(surface->context, p, &told);
+	tone = told.tone;
+	fresh = told.fresh;
+	crack = told.crack;
 	crevice = fmaxf(1.0f - near_open, 0.9f * crack);
 
 	// An edge: a little way in from it, still near the outside
@@ -1069,6 +1073,22 @@ static void find_color(const rock_surface_t *surface, const spot_t *spot, float 
 		color[1] = shade * (0.450f + 0.19f * pale - 0.035f * warm + 0.03f * varnish);
 		color[2] = shade * (0.325f + 0.21f * pale - 0.055f * warm + 0.06f * varnish);
 		*rough = 0.88f + 0.06f * crevice - 0.22f * varnish + 0.04f * patches;
+		return;
+	}
+	if (surface->stone == ROCK_QUARTZITE)
+	{
+		// Pink gray, a block paler than the next; the rust on its joints'
+		// faces uneven, gathered along the edges and the cracks
+		float rust = told.stain * ramp(-0.35f, 0.45f, patches + 0.5f * stains + 0.5f * crevice) * (1.0f - 0.8f * fresh);
+		float weathered = ramp(0.2f, 0.8f, sky) * (1.0f - 0.8f * fresh);
+
+		shade = 1.0f + 0.14f * patches + 0.13f * tone + 0.16f * edge * (1.0f - crevice) - 0.36f * ramp(0.15f, 0.75f, crevice) + 0.05f * fresh;
+		shade -= 0.20f * ramp(0.10f, 0.55f, runs) * ramp(0.35f, 0.8f, upright) * ramp(0.15f, 0.5f, sky) * (1.0f - fresh);
+		shade = fmaxf(shade * (1.0f - 0.45f * crack), 0.2f);
+		color[0] = shade * (0.600f - 0.045f * weathered + 0.050f * rust);
+		color[1] = shade * (0.500f + 0.010f * weathered - 0.055f * rust - 0.012f * tone);
+		color[2] = shade * (0.480f + 0.012f * weathered - 0.150f * rust - 0.012f * tone);
+		*rough = 0.70f + 0.14f * crevice + 0.10f * rust + 0.05f * patches;
 		return;
 	}
 	shade = fmaxf(shade, 0.2f);

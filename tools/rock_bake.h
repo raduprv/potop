@@ -22,7 +22,17 @@ typedef enum
 {
 	ROCK_GRANITE,
 	ROCK_SANDSTONE,
+	ROCK_QUARTZITE,
 } rock_stone_t;
+
+// What the rock tells of a point of its surface
+typedef struct
+{
+	float tone;                            // its bed's or its block's (-1..1)
+	float fresh;                           // how newly broken it is (0..1)
+	float crack;                           // how much in a crack finer than solid knows (0..1)
+	float stain;                           // rust on an old joint's face (0..1)
+} rock_told_t;
 
 // The rock as the bake asks about it
 typedef struct
@@ -30,8 +40,7 @@ typedef struct
 	const void *context;
 	float (*distance)(const void *context, const float at[3]);   // from its surface (meters; under 0: in it)
 	bool (*solid)(const void *context, const float at[3]);       // roughly, and fast (the light's rays)
-	// its bed's tone there (-1..1), how newly broken it is, how much in a crack finer than solid knows (0..1)
-	void (*look)(const void *context, const float at[3], float *tone, float *fresh, float *crack);
+	void (*look)(const void *context, const float at[3], rock_told_t *told);
 	float step;                                                  // solid's cells (meters)
 	rock_stone_t stone;
 	float lichen;                                                // how much of it is to grow (0..1): its round patches
@@ -62,6 +71,7 @@ typedef struct
 #define ROCK_CRYSTALS_A_METER 110.0f
 // How much of them a sandstone shows
 #define ROCK_SANDSTONE_GRAIN 0.15f
+#define ROCK_QUARTZITE_GRAIN 0.22f
 void rock_crystals(const float at[3], float *light, float *warmth, float *smooth);
 
 // Gives the mesh its texture coordinates and tangents (its vertices split
