@@ -4,6 +4,7 @@
 moss 0.15
 lichen 0.35
 texture_meters 2
+scale 1.4
 
 stack tower
 	at -1.8 -0.4 0

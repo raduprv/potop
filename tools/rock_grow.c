@@ -73,6 +73,7 @@ typedef struct
 {
 	block_t *blocks;
 	int block_count;
+	float scale;                           // the blocks are as the plan says them, the world so much bigger
 	float low[3];                          // the grid
 	float step;
 	int counts[3];
@@ -567,8 +568,13 @@ static float grid_at(const rock_t *rock, const float at[3])
 	return rock->grid[cell_of(rock, cell[0], cell[1], cell[2])];
 }
 
+static float scaled_distance(const rock_t *rock, const block_t *block, float x, float y, float z)
+{
+	return block_distance(block, x / rock->scale, y / rock->scale, z / rock->scale) * rock->scale;
+}
+
 // A block's bounds in the world, generous
-static void block_bounds(const block_t *block, float low[3], float high[3])
+static void block_bounds(const block_t *block, float scale, float low[3], float high[3])
 {
 	float across = block->reach * 1.35f + 0.5f;
 	float upright = (block->high - block->low) * 0.5f + block->wave * 1.8f + 0.2f;
@@ -579,8 +585,8 @@ static void block_bounds(const block_t *block, float low[3], float high[3])
 		float middle = block->center[k] + block->rotation[0][k] * block->middle_x + block->rotation[1][k] * local_y + block->rotation[2][k] * block->middle_z;
 		float half = across * sqrtf(fmaxf(1.0f - block->rotation[1][k] * block->rotation[1][k], 0.0f)) + upright * fabsf(block->rotation[1][k]) + 0.1f;
 
-		low[k] = middle - half;
-		high[k] = middle + half;
+		low[k] = (middle - half) * scale;
+		high[k] = (middle + half) * scale;
 	}
 	if (block->rooted > -1e6f)
 	{
@@ -601,7 +607,7 @@ static bool grid_create(rock_t *rock, float step)
 		float block_low[3];
 		float block_high[3];
 
-		block_bounds(&rock->blocks[i], block_low, block_high);
+		block_bounds(&rock->blocks[i], rock->scale, block_low, block_high);
 		for (int k = 0; k < 3; k++)
 		{
 			rock->low[k] = fminf(rock->low[k], block_low[k]);
@@ -647,7 +653,7 @@ static void draw_block(rock_t *rock, const block_t *block)
 	const float half = 3.5f * step;
 	const float band = half * 1.7321f * 1.25f + 0.42f;
 
-	block_bounds(block, bounds_low, bounds_high);
+	block_bounds(block, rock->scale, bounds_low, bounds_high);
 	for (int k = 0; k < 3; k++)
 	{
 		from[k] = (int)fmaxf((bounds_low[k] - rock->low[k]) / step, 0.0f);
@@ -660,7 +666,7 @@ static void draw_block(rock_t *rock, const block_t *block)
 		{
 			for (int brick_x = from[0]; brick_x <= to[0]; brick_x += 8)
 			{
-				float brick = block_distance(block, rock->low[0] + (float)brick_x * step + half, rock->low[1] + (float)brick_y * step + half,
+				float brick = scaled_distance(rock, block, rock->low[0] + (float)brick_x * step + half, rock->low[1] + (float)brick_y * step + half,
 					rock->low[2] + (float)brick_z * step + half);
 
 				if (brick > band)
@@ -681,7 +687,7 @@ static void draw_block(rock_t *rock, const block_t *block)
 							}
 							else if (*value > -0.5f)
 							{
-								*value = fminf(*value, block_distance(block, rock->low[0] + (float)x * step, rock->low[1] + (float)y * step, rock->low[2] + (float)z * step));
+								*value = fminf(*value, scaled_distance(rock, block, rock->low[0] + (float)x * step, rock->low[1] + (float)y * step, rock->low[2] + (float)z * step));
 							}
 						}
 					}
@@ -990,7 +996,7 @@ static void find_nears(rock_t *rock)
 
 				for (int i = 0; i < rock->block_count && near->count < NEAR_MOST; i++)
 				{
-					if (block_distance(&rock->blocks[i], rock->low[0] + ((float)x + 0.5f) * NEAR_STEP, rock->low[1] + ((float)y + 0.5f) * NEAR_STEP,
+					if (scaled_distance(rock, &rock->blocks[i], rock->low[0] + ((float)x + 0.5f) * NEAR_STEP, rock->low[1] + ((float)y + 0.5f) * NEAR_STEP,
 						rock->low[2] + ((float)z + 0.5f) * NEAR_STEP) < NEAR_STEP * 0.8661f * 1.25f + 0.2f)
 					{
 						near->blocks[near->count++] = (uint16_t)i;
@@ -1017,7 +1023,7 @@ static float field(const rock_t *rock, const float at[3])
 	near = &rock->nears[cell[0] + rock->near_counts[0] * (cell[1] + rock->near_counts[1] * cell[2])];
 	for (int i = 0; i < near->count; i++)
 	{
-		best = fminf(best, block_distance(&rock->blocks[near->blocks[i]], at[0], at[1], at[2]));
+		best = fminf(best, scaled_distance(rock, &rock->blocks[near->blocks[i]], at[0], at[1], at[2]));
 	}
 	return best + skin(at[0], at[1], at[2]);
 }
@@ -2440,6 +2446,7 @@ bool rock_grow(const rock_plan_t *plan, const rock_settings_t *settings, prop_me
 	memset(mesh_out, 0, sizeof(*mesh_out));
 	memset(textures_out, 0, sizeof(*textures_out));
 	sheets_create(sheets);
+	rock.scale = plan->scale;
 	rock.blocks = calloc(MAX_BLOCKS, sizeof(block_t));
 	if (rock.blocks == NULL)
 	{
@@ -2827,6 +2834,7 @@ bool rock_plan_load(rock_plan_t *plan, const char *path)
 
 	memset(plan, 0, sizeof(*plan));
 	plan->texture_meters = 2.0f;
+	plan->scale = 1.0f;
 	if (file == NULL)
 	{
 		return rock_error("Cannot read '%s': %s", path, strerror(errno));
@@ -2877,6 +2885,7 @@ bool rock_plan_load(rock_plan_t *plan, const char *path)
 		{
 			ok = strcmp(key, "moss") == 0 ? next_number(&line, &plan->moss)
 				: strcmp(key, "lichen") == 0 ? next_number(&line, &plan->lichen)
+				: strcmp(key, "scale") == 0 ? next_number(&line, &plan->scale) && plan->scale >= 0.1f && plan->scale <= 20.0f
 				: strcmp(key, "texture_meters") == 0 ? next_number(&line, &plan->texture_meters)
 				: false;
 		}

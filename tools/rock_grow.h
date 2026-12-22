@@ -17,6 +17,8 @@
 //
 //   moss 0.2                     how much of it the world may grow (0..1); lichen the same
 //   texture_meters 2             one repeat of the granite
+//   scale 1.4                    the whole of it so much bigger than its lines say (1), its shape the same; the
+//                                stone's own skin, grain and crystals stay as big as they are
 //   stack NAME                   a stack of beds; its lines are those that follow, up to the next stack, loose or ring
 //     at X Y Z                   its foot's middle
 //     turn YAW PITCH ROLL
@@ -105,6 +107,7 @@ typedef struct
 	float moss;
 	float lichen;
 	float texture_meters;
+	float scale;
 	int stack_count;
 	rock_stack_t stacks[ROCK_MAX_STACKS];
 	int loose_count;
