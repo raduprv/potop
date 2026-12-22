@@ -76,7 +76,8 @@
 #define OBJECT_FILE_SNOW_MATERIAL "snow"
 // A material of this name, weathered and not triplanar: stone with textures
 // of its own, its orm map read as rock.frag reads it (blue its edges, alpha
-// the sky it sees; tools/potop_rock)
+// the sky it sees; tools/potop_rock); its triplanar_meters, if under 1, how
+// much of the granite's grain it has
 #define OBJECT_FILE_ROCK_MATERIAL "rock"
 // A building with its vertices' weathering baked in (version 7; the house
 // generator): how open to the sky, how much of an edge, how sheltered from

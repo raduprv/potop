@@ -60,6 +60,8 @@ typedef struct
 // The granite's crystals at a point (meters): how light (1 over many), how
 // warm (0..1), how smooth (0..1). Each about 9 mm
 #define ROCK_CRYSTALS_A_METER 110.0f
+// How much of them a sandstone shows
+#define ROCK_SANDSTONE_GRAIN 0.15f
 void rock_crystals(const float at[3], float *light, float *warmth, float *smooth);
 
 // Gives the mesh its texture coordinates and tangents (its vertices split

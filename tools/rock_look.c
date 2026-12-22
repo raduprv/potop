@@ -424,7 +424,7 @@ bool rock_look(const rock_look_t *look, const prop_mesh_t *mesh, const rock_text
 							rock_crystals(point, &light, &warmth, &smooth);
 							for (int c = 0; c < 3; c++)
 							{
-								albedo[c] *= 1.0f + ((light - 1.0f) * seen + (cluster - 1.0f) * clusters) * (textures->stone == ROCK_GRANITE ? 1.0f : 0.15f);
+								albedo[c] *= 1.0f + ((light - 1.0f) * seen + (cluster - 1.0f) * clusters) * (textures->stone == ROCK_GRANITE ? 1.0f : ROCK_SANDSTONE_GRAIN);
 							}
 							for (int c = 0; c < 3; c++)
 							{

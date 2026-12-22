@@ -2615,6 +2615,8 @@ bool rock_grow(const rock_plan_t *plan, const rock_settings_t *settings, prop_me
 		}
 		rock.finest = 0.0f;
 		mesh_out->materials[0].triplanar = false;
+		// (not a repeat now: rock.frag's grain, 1 the granite's)
+		mesh_out->materials[0].texture_meters = plan->stone == ROCK_SANDSTONE ? ROCK_SANDSTONE_GRAIN : 1.0f;
 		snprintf(mesh_out->materials[0].name, sizeof(mesh_out->materials[0].name), "%s", OBJECT_FILE_ROCK_MATERIAL);
 		ok = rock_bake(mesh_out, levels, report.errors, &surface, settings->texture_size, textures_out);
 		if (!ok)
