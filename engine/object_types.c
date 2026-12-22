@@ -713,6 +713,8 @@ static bool load_key(void *user_data, const char *section, const char *key, cons
 			types->defaults.shelter = 0.0f;
 			types->defaults.shelter_meters = 0.0f;
 			types->defaults.grass_clear_meters = OBJECT_GRASS_CLEAR_AUTO;
+			// (nor a group's own distances for its levels of detail)
+			SDL_zero(types->defaults.lod_meters);
 		}
 		if (!state->in_defaults)
 		{
