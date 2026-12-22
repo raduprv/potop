@@ -106,16 +106,15 @@ static const SDL_GPUVertexBufferDescription plant_bake_vertex_buffers[3] =
 {
 	{ 0, sizeof(float) * 8, SDL_GPU_VERTEXINPUTRATE_VERTEX, 0 },
 	{ 1, sizeof(float) * 4, SDL_GPU_VERTEXINPUTRATE_VERTEX, 0 },
-	{ 2, sizeof(float) * 8, SDL_GPU_VERTEXINPUTRATE_VERTEX, 0 },  // plant data, then its snow (w: its month cell)
+	{ 2, sizeof(float) * 4, SDL_GPU_VERTEXINPUTRATE_VERTEX, 0 },  // plant data
 };
-static const SDL_GPUVertexAttribute plant_bake_vertex_attributes[6] =
+static const SDL_GPUVertexAttribute plant_bake_vertex_attributes[5] =
 {
 	{ 0, 0, SDL_GPU_VERTEXELEMENTFORMAT_FLOAT3, 0 },
 	{ 1, 0, SDL_GPU_VERTEXELEMENTFORMAT_FLOAT3, sizeof(float) * 3 },
 	{ 2, 0, SDL_GPU_VERTEXELEMENTFORMAT_FLOAT2, sizeof(float) * 6 },
 	{ 3, 1, SDL_GPU_VERTEXELEMENTFORMAT_FLOAT4, 0 },
 	{ 4, 2, SDL_GPU_VERTEXELEMENTFORMAT_FLOAT4, 0 },
-	{ 5, 2, SDL_GPU_VERTEXELEMENTFORMAT_FLOAT4, sizeof(float) * 4 },
 };
 
 bool impostor_baker_create(impostor_baker_t *baker)
@@ -156,7 +155,7 @@ bool impostor_baker_create(impostor_baker_t *baker)
 				info.vertex_buffers = plant_bake_vertex_buffers;
 				info.vertex_buffer_count = 3;
 				info.vertex_attributes = plant_bake_vertex_attributes;
-				info.vertex_attribute_count = 6;
+				info.vertex_attribute_count = 5;
 				baker->plant_bake_pipeline = gpu_make_pipeline(&info, "impostor baking (plants)");
 				gpu_release_shader(plant_vertex);
 			}

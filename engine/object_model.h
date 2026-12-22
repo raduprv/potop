@@ -109,9 +109,9 @@ typedef struct
 	float leaves_month;
 } object_material_t;
 
-// A plant's vertex on the GPU: object_file_plant_vertex_t, then
-// object_file_snow_vertex_t (plant.vert's plant_data, plant_snow)
-static const int OBJECT_PLANT_VERTEX_FLOATS = 8;
+// A plant's vertex on the GPU: object_file_plant_vertex_t (plant.vert's
+// plant_data). Its baked snow and its month cell went with the seasons
+static const int OBJECT_PLANT_VERTEX_FLOATS = 4;
 
 typedef struct
 {
@@ -125,9 +125,8 @@ typedef struct
 	float unpack_place[4];
 	float unpack_uv[4];
 	gpu_buffer_t *tangent_buffer; // float[4] per vertex: along the texture's U, w the bitangent's sign
-	// A plant's: float[8] per vertex (OBJECT_PLANT_VERTEX_FLOATS): what it
-	// is on the plant (object_file_plant_vertex_t), where its baked snow
-	// takes it (object_file_snow_vertex_t; 0 without); NULL: not a plant
+	// A plant's: float[4] per vertex (OBJECT_PLANT_VERTEX_FLOATS): what it
+	// is on the plant (object_file_plant_vertex_t); NULL: not a plant
 	gpu_buffer_t *plant_buffer;
 	// A building's (any OBJECT_MATERIAL_AGED material): float[4] per vertex,
 	// its weathering (object_file_weathering_vertex_t; open, no edge, no

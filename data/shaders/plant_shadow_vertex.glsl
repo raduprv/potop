@@ -15,7 +15,6 @@ layout(location = 2) in vec2 model_uv;
 layout(location = 3) in vec4 instance_placement;         // x, y, z of the origin, size
 layout(location = 4) in vec4 instance_rotation;          // quaternion (x, y, z, w)
 layout(location = 7) in vec4 plant_data;
-layout(location = 8) in vec4 plant_snow;                 // plant.vert's
 #ifdef WRECK_SKIN
 layout(location = 9) in uint model_piece;                // plant_vertex.glsl's
 layout(location = 10) in uint model_partner;
@@ -66,8 +65,8 @@ void main()
 #else
 	bool gone = false;
 #endif
-	// (its piece gone, or the snow baked in lying on it, never there)
-	if (gone || plant_snow_lying(plant_snow.w))
+	// (its piece gone)
+	if (gone)
 	{
 		gl_Position = vec4(2.0, 2.0, 2.0, 1.0);
 		return;

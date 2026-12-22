@@ -87,9 +87,9 @@ vec3 plant_sagged(vec4 snow, float height, vec3 position)
 // blended
 #define PLANT_MONTH_CELLS 32
 
-// The vertex's own cell is known (its plant_snow.w: plant_cell_of, -1
-// none: the cells' order the model's, object_month_cell_of), offsets that
-// cell's
+// (not called by the engine's shaders any more: the months are out of
+// the plants, and a vertex does not carry its cell. cell: the picture's
+// own, -1 none; offsets that cell's)
 vec2 plant_month_uv(vec2 uv, int cell, vec4 offsets, int count, float snow_amount, float card_random)
 {
 	if (count == 0 || cell < 0 || cell >= PLANT_MONTH_CELLS)
@@ -111,14 +111,5 @@ vec2 plant_month_uv(vec2 uv, int cell, vec4 offsets, int count, float snow_amoun
 	return uv + unpackHalf2x16(words[level - 1]);
 }
 
-// From a plant vertex's plant_snow.w (object_plant_snow_word): its month
-// cell (-1 none), and whether it is of the snow lying on it
-int plant_cell_of(float snow_word)
-{
-	return int(snow_word + 0.5) / 2 - 1;
-}
-
-bool plant_snow_lying(float snow_word)
-{
-	return (int(snow_word + 0.5) & 1) != 0;
-}
+// (a plant's vertices carry neither their baked snow nor their month cell
+// any more: the months and the snow taken out of the plants)

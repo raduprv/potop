@@ -67,7 +67,7 @@ static const SDL_GPUVertexBufferDescription plant_vertex_buffers[2] =
 	{ 0, sizeof(wreck_skin_vertex_t), SDL_GPU_VERTEXINPUTRATE_VERTEX, 0 },
 	{ 1, sizeof(float) * PLANT_INSTANCE_FLOATS, SDL_GPU_VERTEXINPUTRATE_INSTANCE, 0 },
 };
-static const SDL_GPUVertexAttribute plant_vertex_attributes[11] =
+static const SDL_GPUVertexAttribute plant_vertex_attributes[10] =
 {
 	{ 0, 0, SDL_GPU_VERTEXELEMENTFORMAT_FLOAT3, offsetof(wreck_skin_vertex_t, position) },
 	{ 1, 0, SDL_GPU_VERTEXELEMENTFORMAT_FLOAT3, offsetof(wreck_skin_vertex_t, normal) },
@@ -77,18 +77,16 @@ static const SDL_GPUVertexAttribute plant_vertex_attributes[11] =
 	{ 5, 1, SDL_GPU_VERTEXELEMENTFORMAT_FLOAT, sizeof(float) * 8 },
 	{ 6, 0, SDL_GPU_VERTEXELEMENTFORMAT_FLOAT4, offsetof(wreck_skin_vertex_t, tangent) },
 	{ 7, 0, SDL_GPU_VERTEXELEMENTFORMAT_FLOAT4, offsetof(wreck_skin_vertex_t, plant) },
-	{ 8, 0, SDL_GPU_VERTEXELEMENTFORMAT_FLOAT4, offsetof(wreck_skin_vertex_t, snow) },
 	{ 9, 0, SDL_GPU_VERTEXELEMENTFORMAT_UINT, offsetof(wreck_skin_vertex_t, piece) },
 	{ 10, 0, SDL_GPU_VERTEXELEMENTFORMAT_UINT, offsetof(wreck_skin_vertex_t, partner) },
 };
-static const SDL_GPUVertexAttribute plant_shadow_vertex_attributes[8] =
+static const SDL_GPUVertexAttribute plant_shadow_vertex_attributes[7] =
 {
 	{ 0, 0, SDL_GPU_VERTEXELEMENTFORMAT_FLOAT3, offsetof(wreck_skin_vertex_t, position) },
 	{ 2, 0, SDL_GPU_VERTEXELEMENTFORMAT_FLOAT2, offsetof(wreck_skin_vertex_t, uv) },
 	{ 3, 1, SDL_GPU_VERTEXELEMENTFORMAT_FLOAT4, 0 },
 	{ 4, 1, SDL_GPU_VERTEXELEMENTFORMAT_FLOAT4, sizeof(float) * 4 },
 	{ 7, 0, SDL_GPU_VERTEXELEMENTFORMAT_FLOAT4, offsetof(wreck_skin_vertex_t, plant) },
-	{ 8, 0, SDL_GPU_VERTEXELEMENTFORMAT_FLOAT4, offsetof(wreck_skin_vertex_t, snow) },
 	{ 9, 0, SDL_GPU_VERTEXELEMENTFORMAT_UINT, offsetof(wreck_skin_vertex_t, piece) },
 	{ 10, 0, SDL_GPU_VERTEXELEMENTFORMAT_UINT, offsetof(wreck_skin_vertex_t, partner) },
 };
@@ -425,7 +423,7 @@ bool wreck_looks_create(wreck_looks_t *looks, objects_t *objects, wrecks_t *wrec
 		info.vertex_buffers = plant_vertex_buffers;
 		info.vertex_buffer_count = 2;
 		info.vertex_attributes = plant_vertex_attributes;
-		info.vertex_attribute_count = 11;
+		info.vertex_attribute_count = 10;
 		info.cull = SDL_GPU_CULLMODE_BACK;
 		info.depth_test = true;
 		info.depth_write = true;
@@ -439,7 +437,7 @@ bool wreck_looks_create(wreck_looks_t *looks, objects_t *objects, wrecks_t *wrec
 			info.vertex_shader = plant_shadow_vertex;
 			info.fragment_shader = shadow_fragment;
 			info.vertex_attributes = plant_shadow_vertex_attributes;
-			info.vertex_attribute_count = 8;
+			info.vertex_attribute_count = 7;
 			info.depth_only = true;
 			info.multisampled = false;
 			info.alpha_to_coverage = false;

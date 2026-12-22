@@ -344,9 +344,9 @@ static const SDL_GPUVertexBufferDescription plant_vertex_buffers[4] =
 	{ 0, sizeof(float) * 8, SDL_GPU_VERTEXINPUTRATE_VERTEX, 0 },
 	{ 1, sizeof(float) * INSTANCE_FLOATS, SDL_GPU_VERTEXINPUTRATE_INSTANCE, 0 },
 	{ 2, sizeof(float) * 4, SDL_GPU_VERTEXINPUTRATE_VERTEX, 0 },
-	{ 3, sizeof(float) * 8, SDL_GPU_VERTEXINPUTRATE_VERTEX, 0 },  // OBJECT_PLANT_VERTEX_FLOATS: object_file_plant_vertex_t, its snow
+	{ 3, sizeof(float) * 4, SDL_GPU_VERTEXINPUTRATE_VERTEX, 0 },  // OBJECT_PLANT_VERTEX_FLOATS: object_file_plant_vertex_t
 };
-static const SDL_GPUVertexAttribute plant_vertex_attributes[9] =
+static const SDL_GPUVertexAttribute plant_vertex_attributes[8] =
 {
 	{ 0, 0, SDL_GPU_VERTEXELEMENTFORMAT_FLOAT3, 0 },
 	{ 1, 0, SDL_GPU_VERTEXELEMENTFORMAT_FLOAT3, sizeof(float) * 3 },
@@ -356,16 +356,14 @@ static const SDL_GPUVertexAttribute plant_vertex_attributes[9] =
 	{ 5, 1, SDL_GPU_VERTEXELEMENTFORMAT_FLOAT, sizeof(float) * 8 },
 	{ 6, 2, SDL_GPU_VERTEXELEMENTFORMAT_FLOAT4, 0 },
 	{ 7, 3, SDL_GPU_VERTEXELEMENTFORMAT_FLOAT4, 0 },
-	{ 8, 3, SDL_GPU_VERTEXELEMENTFORMAT_FLOAT4, sizeof(float) * 4 },
 };
-static const SDL_GPUVertexAttribute plant_shadow_vertex_attributes[6] =
+static const SDL_GPUVertexAttribute plant_shadow_vertex_attributes[5] =
 {
 	{ 0, 0, SDL_GPU_VERTEXELEMENTFORMAT_FLOAT3, 0 },
 	{ 2, 0, SDL_GPU_VERTEXELEMENTFORMAT_FLOAT2, sizeof(float) * 6 },
 	{ 3, 1, SDL_GPU_VERTEXELEMENTFORMAT_FLOAT4, 0 },
 	{ 4, 1, SDL_GPU_VERTEXELEMENTFORMAT_FLOAT4, sizeof(float) * 4 },
 	{ 7, 3, SDL_GPU_VERTEXELEMENTFORMAT_FLOAT4, 0 },
-	{ 8, 3, SDL_GPU_VERTEXELEMENTFORMAT_FLOAT4, sizeof(float) * 4 },
 };
 
 // The buildings' (object_format.h, OBJECT_MATERIAL_AGED): the camera's
@@ -526,9 +524,9 @@ static const SDL_GPUVertexBufferDescription packed_plant_vertex_buffers[3] =
 {
 	{ 0, OBJECT_MODEL_PACKED_BYTES, SDL_GPU_VERTEXINPUTRATE_VERTEX, 0 },
 	{ 1, sizeof(float) * INSTANCE_FLOATS, SDL_GPU_VERTEXINPUTRATE_INSTANCE, 0 },
-	{ 3, sizeof(float) * 8, SDL_GPU_VERTEXINPUTRATE_VERTEX, 0 },
+	{ 3, sizeof(float) * 4, SDL_GPU_VERTEXINPUTRATE_VERTEX, 0 },
 };
-static const SDL_GPUVertexAttribute packed_plant_vertex_attributes[9] =
+static const SDL_GPUVertexAttribute packed_plant_vertex_attributes[8] =
 {
 	{ 0, 0, SDL_GPU_VERTEXELEMENTFORMAT_SHORT4_NORM, 0 },
 	{ 1, 0, SDL_GPU_VERTEXELEMENTFORMAT_BYTE4_NORM, 8 },
@@ -538,7 +536,6 @@ static const SDL_GPUVertexAttribute packed_plant_vertex_attributes[9] =
 	{ 5, 1, SDL_GPU_VERTEXELEMENTFORMAT_FLOAT, sizeof(float) * 8 },
 	{ 6, 0, SDL_GPU_VERTEXELEMENTFORMAT_BYTE4_NORM, 16 },
 	{ 7, 3, SDL_GPU_VERTEXELEMENTFORMAT_FLOAT4, 0 },
-	{ 8, 3, SDL_GPU_VERTEXELEMENTFORMAT_FLOAT4, sizeof(float) * 4 },
 };
 static const SDL_GPUVertexBufferDescription packed_building_vertex_buffers[3] =
 {
@@ -668,7 +665,7 @@ static bool create_plant_pipelines(objects_t *objects)
 		info.vertex_buffers = plant_vertex_buffers;
 		info.vertex_buffer_count = 4;
 		info.vertex_attributes = plant_vertex_attributes;
-		info.vertex_attribute_count = 9;
+		info.vertex_attribute_count = 8;
 		info.cull = SDL_GPU_CULLMODE_BACK;
 		info.depth_test = true;
 		info.depth_write = true;
@@ -704,7 +701,7 @@ static bool create_plant_pipelines(objects_t *objects)
 		info.vertex_shader = shadow_vertex;
 		info.fragment_shader = shadow_fragment;
 		info.vertex_attributes = plant_shadow_vertex_attributes;
-		info.vertex_attribute_count = 6;
+		info.vertex_attribute_count = 5;
 		info.depth_only = true;
 		info.depth_bias_constant = 4.0f;
 		info.depth_bias_slope = 2.0f;
@@ -724,7 +721,7 @@ static bool create_plant_pipelines(objects_t *objects)
 			info.vertex_buffers = plant_vertex_buffers;
 			info.vertex_buffer_count = 4;
 			info.vertex_attributes = plant_vertex_attributes;
-			info.vertex_attribute_count = 9;
+			info.vertex_attribute_count = 8;
 			info.cull = cut_out != 0 ? SDL_GPU_CULLMODE_NONE : SDL_GPU_CULLMODE_BACK;
 			info.depth_test = true;
 			info.multisampled = true;
@@ -849,7 +846,7 @@ static void create_packed_pipelines(objects_t *objects)
 		info.vertex_buffers = packed_plant_vertex_buffers;
 		info.vertex_buffer_count = 3;
 		info.vertex_attributes = packed_plant_vertex_attributes;
-		info.vertex_attribute_count = 9;
+		info.vertex_attribute_count = 8;
 		info.cull = SDL_GPU_CULLMODE_BACK;
 		info.depth_test = true;
 		info.depth_write = true;
@@ -883,7 +880,7 @@ static void create_packed_pipelines(objects_t *objects)
 			info.vertex_buffers = packed_plant_vertex_buffers;
 			info.vertex_buffer_count = 3;
 			info.vertex_attributes = packed_plant_vertex_attributes;
-			info.vertex_attribute_count = 9;
+			info.vertex_attribute_count = 8;
 			info.cull = cut_out != 0 ? SDL_GPU_CULLMODE_NONE : SDL_GPU_CULLMODE_BACK;
 			info.depth_test = true;
 			info.multisampled = true;
@@ -1344,7 +1341,7 @@ static bool model_card_geometry(const objects_t *objects, int m, impostor_geomet
 	geometry->tangent_buffer = buffers[1];
 	geometry->tangent_offset = (uint32_t)sizeof(float) * 4 * bases[2 * m + 1];
 	geometry->plant_buffer = buffers[2];
-	geometry->plant_offset = (uint32_t)sizeof(float) * 8 * bases[2 * m + 1];
+	geometry->plant_offset = (uint32_t)sizeof(float) * (uint32_t)OBJECT_PLANT_VERTEX_FLOATS * bases[2 * m + 1];
 	geometry->index_buffer = buffers[3];
 	geometry->index_offset = (uint32_t)sizeof(uint32_t) * bases[2 * m];
 	return true;
@@ -4451,7 +4448,7 @@ static bool draw_batched_in_shadows(const object_model_t *model, const object_ma
 // the plants drawn each from its own buffers, if the GPU refused
 static void build_plant_pool(objects_t *objects, uint32_t *bases)
 {
-	const uint32_t plant_bytes = (uint32_t)sizeof(float) * 8;   // object_file_plant_vertex_t and its snow
+	const uint32_t plant_bytes = (uint32_t)sizeof(float) * (uint32_t)OBJECT_PLANT_VERTEX_FLOATS;   // object_file_plant_vertex_t
 	uint64_t vertex_total = 0;
 	uint64_t index_total = 0;
 	int from_old_count = 0;
@@ -5215,7 +5212,7 @@ static bool upload_tables(objects_t *objects)
 					continue;
 				}
 				bytes += (uint64_t)model->vertex_total * ((uint64_t)OBJECT_MODEL_VERTEX_BYTES + (model->tangent_buffer != NULL ? 16u : 0u)
-					+ (model->plant_buffer != NULL ? 32u : 0u) + (model->weathering_buffer != NULL ? 16u : 0u))
+					+ (model->plant_buffer != NULL ? 16u : 0u) + (model->weathering_buffer != NULL ? 16u : 0u))
 					+ (uint64_t)model->index_total * sizeof(uint32_t);
 				object_model_release_buffers(model);
 				let_go++;

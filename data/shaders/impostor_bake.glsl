@@ -12,7 +12,6 @@ layout(location = 2) in vec2 model_uv;
 layout(location = 3) in vec4 model_tangent;
 #ifdef PLANT_BAKE
 layout(location = 4) in vec4 plant_data;                  // plant.vert's
-layout(location = 5) in vec4 plant_snow;                  // plant.vert's: w its month cell
 #endif
 
 layout(std140, set = UNIFORM_SET, binding = 0) uniform bake_block
@@ -44,22 +43,9 @@ void main()
 	card = vec4(0.0, 0.0, 0.5, 0.0);
 	turned = 0.0;
 #ifdef PLANT_BAKE
-	{
-		int cell = plant_cell_of(plant_snow.w);
-		// (a tree of the middle of the season's spread: plant_autumn_of
-		// with its own share a half)
-		float tree_autumn = season.x * (1.0 + 2.0 * season.y) - season.y;
-
-		texture_uv = plant_month_uv(model_uv, cell, month_offsets[clamp(cell, 0, PLANT_MONTH_CELLS - 1)], frame.w, 0.0, plant_data.z);
-		card = plant_data;
-		turned = plant_card_turned(season, tree_autumn, plant_data);
-		// A fallen card (its blossom, its leaf): not in the picture
-		if (plant_card_fallen(season, tree_autumn, plant_data))
-		{
-			gl_Position = vec4(0.0, 0.0, -2.0, 1.0);
-			return;
-		}
-	}
+	// (the months and the autumn taken out: its pictures as they are, no
+	// card turned or fallen)
+	card = plant_data;
 #endif
 	normal = model_normal;
 	tangent_size = abs(model_tangent.w);

@@ -31,8 +31,8 @@
 //
 // The seasons are not drawn (taken out of the engine, to be made again
 // another way): a plant is its own pictures all year, and the snow baked
-// into its model, lying on its boughs, is never there (plant.glsl,
-// plant_snow_lying: those vertices are put out of view).
+// into its model, lying on its boughs, is never there (object_model.c
+// leaves its triangles out; the vertices carry nothing of it).
 //
 // WRECK_SKIN (wreck_plant.vert): a breakable tree's own mesh while it
 // stands (side_projects/common/wreck_skin.h, engine/wreck_looks.c), drawn
@@ -62,7 +62,6 @@ layout(location = 4) in vec4 instance_rotation;          // quaternion (x, y, z,
 layout(location = 5) in float instance_fade;             // 1 = fully there, 0 = gone
 layout(location = 6) in vec4 model_tangent;              // along the texture's U; w: the bitangent's sign
 layout(location = 7) in vec4 plant_data;                 // along its branch or card, height on the plant, its own number, out in the crown or thickness
-layout(location = 8) in vec4 plant_snow;                 // its baked snow (object_format.h, OBJECT_FILE_SNOW): where all of it takes it; w: of the snow lying on it, and its month cell (plant_cell_of, plant_snow_lying)
 #ifdef WRECK_SKIN
 layout(location = 9) in uint model_piece;                // the piece holding it (0xfffffffe: none, it never moves: in the world's frame)
 layout(location = 10) in uint model_partner;             // a cap's other piece (0xffffffff: none)
@@ -268,9 +267,8 @@ void main()
 #else
 	bool gone = false;
 #endif
-	// (its piece gone, or the snow baked in lying on it, which is never
-	// there: out of view, all its corners, nothing of it drawn)
-	if (gone || plant_snow_lying(plant_snow.w))
+	// (its piece gone: out of view, all its corners, nothing of it drawn)
+	if (gone)
 	{
 		gl_Position = vec4(2.0, 2.0, 2.0, 1.0);
 		world_position = vec3(0.0);

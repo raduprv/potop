@@ -2557,6 +2557,17 @@ static bool load_pobj(object_model_t *model, const char *relative_path, object_t
 	{
 		FAIL("Model '%s': no room for its tangents", relative_path);
 	}
+	// The snow baked in, lying on a plant's boughs (the files made with
+	// it): none of it drawn, in no pass, at no level. Its vertices were put
+	// out of view by the shaders, one by one, from a word each carried
+	for (int m = 0; m < model->material_count; m++)
+	{
+		if (model->materials[m].snow_cover)
+		{
+			model->materials[m].index_count = 0;
+			SDL_zero(model->materials[m].lod_index_count);
+		}
+	}
 	// A plant's: what each vertex is on the plant (plant.vert)
 	if (plant_vertices != NULL)
 	{
@@ -2569,18 +2580,11 @@ static bool load_pobj(object_model_t *model, const char *relative_path, object_t
 			SDL_free(gpu_vertices);
 			FAIL("Model '%s': no room for its plant data", relative_path);
 		}
-		// (without its snow: it stays where it is)
+		// (its baked snow and its month cell, in the files still: not
+		// taken, the seasons out of the plants)
 		for (uint32_t v = 0; v < header->vertex_count; v++)
 		{
 			SDL_memcpy(&gpu_vertices[(size_t)v * (size_t)OBJECT_PLANT_VERTEX_FLOATS], &plant_vertices[v], sizeof(object_file_plant_vertex_t));
-			if (snow_vertices != NULL)
-			{
-				SDL_memcpy(&gpu_vertices[(size_t)v * (size_t)OBJECT_PLANT_VERTEX_FLOATS + 4], &snow_vertices[v], sizeof(object_file_snow_vertex_t));
-			}
-			// (its snow's flag and its month cell: object_plant_snow_word)
-			gpu_vertices[(size_t)v * (size_t)OBJECT_PLANT_VERTEX_FLOATS + 7] = object_plant_snow_word(
-				gpu_vertices[(size_t)v * (size_t)OBJECT_PLANT_VERTEX_FLOATS + 7],
-				object_month_cell_of(model->month_cells, model->month_cell_count, source_vertices[v].uv));
 		}
 		gpu_upload_buffer(model->plant_buffer, 0, gpu_vertices, bytes);
 		SDL_free(gpu_vertices);
