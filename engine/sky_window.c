@@ -14,8 +14,10 @@
 #define WINDOW_MOVE_TILES 4
 // The share of its half side past which it melts into the coarse map
 #define WINDOW_MELT_SHARE 0.75f
-// Texels worked out by rays a frame where none is told
-#define WINDOW_TEXELS_A_FRAME 512
+// Texels worked out by rays a frame where none is told. (512 never caught
+// up with a walk on Radu's card, 1.5 ms in nearly every frame; at 4096
+// what comes in is done as it comes, 0.29 ms a frame it works in)
+#define WINDOW_TEXELS_A_FRAME 4096
 // (sky_occlusion.glsl's SKY_LAYER_HEIGHTS: the coarse map's first layer)
 #define WINDOW_FIRST_LAYER_METERS 2.0f
 

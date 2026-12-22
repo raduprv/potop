@@ -1334,7 +1334,7 @@ void console_run_command(console_t *console, potop_t *potop, const char *line, c
 		SDL_Log("sky_window: %s%s; %d of its %d tiles worked out by rays (%d texels a frame, 2 points each; rays of %.0f m, the rays' scene's "
 			"objects within %.0f m of the eye; no texel under %.3f of the sky's light)",
 			window->on ? "on" : "off", window->failed ? ", but it could not be made (no rays or no texture table here, or its shader not built)" : "",
-			window->worked_count, SKY_WINDOW_TILES * SKY_WINDOW_TILES, window->texels_a_frame > 0 ? window->texels_a_frame : 512,
+			window->worked_count, SKY_WINDOW_TILES * SKY_WINDOW_TILES, window->texels_a_frame > 0 ? window->texels_a_frame : 4096,
 			(double)(window->ray_meters > 0.0f ? window->ray_meters : 500.0f), (double)potop->world.ray_scene.reach_meters,
 			(double)(window->least_light > 0.0f ? window->least_light : 0.08f));
 	}
