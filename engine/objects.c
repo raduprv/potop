@@ -537,6 +537,15 @@ static const SDL_GPUVertexAttribute packed_plant_vertex_attributes[8] =
 	{ 6, 0, SDL_GPU_VERTEXELEMENTFORMAT_BYTE4_NORM, 16 },
 	{ 7, 3, SDL_GPU_VERTEXELEMENTFORMAT_FLOAT4, 0 },
 };
+// (their shadows': plant_shadow_vertex_attributes')
+static const SDL_GPUVertexAttribute packed_plant_shadow_vertex_attributes[5] =
+{
+	{ 0, 0, SDL_GPU_VERTEXELEMENTFORMAT_SHORT4_NORM, 0 },
+	{ 2, 0, SDL_GPU_VERTEXELEMENTFORMAT_USHORT2_NORM, 12 },
+	{ 3, 1, SDL_GPU_VERTEXELEMENTFORMAT_FLOAT4, 0 },
+	{ 4, 1, SDL_GPU_VERTEXELEMENTFORMAT_FLOAT4, sizeof(float) * 4 },
+	{ 7, 3, SDL_GPU_VERTEXELEMENTFORMAT_FLOAT4, 0 },
+};
 static const SDL_GPUVertexBufferDescription packed_building_vertex_buffers[3] =
 {
 	{ 0, OBJECT_MODEL_PACKED_BYTES, SDL_GPU_VERTEXINPUTRATE_VERTEX, 0 },
@@ -760,7 +769,7 @@ static bool create_plant_pipelines(objects_t *objects)
 // them or none: packed_ready
 static void create_packed_pipelines(objects_t *objects)
 {
-	gpu_shader_t *shaders[11] = { NULL };
+	gpu_shader_t *shaders[16] = { NULL };
 	gpu_pipeline_info_t info;
 	bool ready = true;
 
@@ -780,6 +789,67 @@ static void create_packed_pipelines(objects_t *objects)
 	shaders[8] = load_material_shader("plant.frag", OBJECT_FRAGMENT_SAMPLERS, LIGHTS_STORAGE_BUFFERS, 2);
 	shaders[9] = load_material_shader("plant_bark.frag", OBJECT_FRAGMENT_SAMPLERS, LIGHTS_STORAGE_BUFFERS, 2);
 	shaders[10] = load_material_shader("plant_depth.frag", OBJECT_FRAGMENT_SAMPLERS, LIGHTS_STORAGE_BUFFERS, 2);
+	shaders[11] = load_material_shader("object_shadow_packed.vert", 0, 0, 1);
+	shaders[12] = load_material_shader("object_shadow.frag", 1, 0, 2);
+	shaders[13] = load_material_shader("plant_shadow_packed.vert", 0, 0, 2);
+	shaders[14] = load_material_shader("prop_shell_packed.vert", 0, 0, 2);
+	shaders[15] = load_material_shader("prop_shell.frag", OBJECT_FRAGMENT_SAMPLERS, LIGHTS_STORAGE_BUFFERS, 2);
+	// The shadow maps' (create_pipelines, create_plant_pipelines: as theirs)
+	if (shaders[11] != NULL && shaders[12] != NULL)
+	{
+		SDL_zero(info);
+		info.vertex_shader = shaders[11];
+		info.fragment_shader = shaders[12];
+		info.vertex_buffers = packed_vertex_buffers;
+		info.vertex_buffer_count = 2;
+		info.vertex_attributes = packed_vertex_attributes;
+		info.vertex_attribute_count = 6;
+		info.cull = SDL_GPU_CULLMODE_NONE;
+		info.depth_test = true;
+		info.depth_write = true;
+		info.multisampled = true;
+		info.alpha_to_coverage = true;
+		info.depth_only = true;
+		info.depth_bias_constant = 4.0f;
+		info.depth_bias_slope = 2.0f;
+		objects->packed_pipelines[OBJECTS_PACKED_SHADOWS] = gpu_make_pipeline(&info, "object shadows, packed vertices");
+	}
+	if (shaders[13] != NULL && shaders[12] != NULL)
+	{
+		SDL_zero(info);
+		info.vertex_shader = shaders[13];
+		info.fragment_shader = shaders[12];
+		info.vertex_buffers = packed_plant_vertex_buffers;
+		info.vertex_buffer_count = 3;
+		info.vertex_attributes = packed_plant_shadow_vertex_attributes;
+		info.vertex_attribute_count = 5;
+		info.cull = SDL_GPU_CULLMODE_NONE;
+		info.depth_test = true;
+		info.depth_write = true;
+		info.multisampled = true;
+		info.alpha_to_coverage = true;
+		info.depth_only = true;
+		info.depth_bias_constant = 4.0f;
+		info.depth_bias_slope = 2.0f;
+		objects->packed_pipelines[OBJECTS_PACKED_PLANT_SHADOWS] = gpu_make_pipeline(&info, "plant shadows, packed vertices");
+	}
+	// The moss's shells' (create_prop_pipeline)
+	if (shaders[14] != NULL && shaders[15] != NULL)
+	{
+		SDL_zero(info);
+		info.vertex_shader = shaders[14];
+		info.fragment_shader = shaders[15];
+		info.vertex_buffers = packed_vertex_buffers;
+		info.vertex_buffer_count = 2;
+		info.vertex_attributes = packed_vertex_attributes;
+		info.vertex_attribute_count = 7;
+		info.cull = SDL_GPU_CULLMODE_BACK;
+		info.depth_test = true;
+		info.depth_write = true;
+		info.multisampled = true;
+		info.alpha_to_coverage = true;
+		objects->packed_pipelines[OBJECTS_PACKED_MOSS_SHELLS] = gpu_make_pipeline(&info, "moss shells, packed vertices");
+	}
 	// The objects' (create_pipelines)
 	if (shaders[0] != NULL && shaders[1] != NULL)
 	{
@@ -892,7 +962,7 @@ static void create_packed_pipelines(objects_t *objects)
 				= gpu_make_pipeline(&info, cut_out != 0 ? "plants' depth (alpha tested), packed vertices" : "plants' depth, packed vertices");
 		}
 	}
-	for (int i = 0; i < 11; i++)
+	for (int i = 0; i < 16; i++)
 	{
 		if (shaders[i] != NULL)
 		{
@@ -905,7 +975,8 @@ static void create_packed_pipelines(objects_t *objects)
 		{
 			objects->pipeline, objects->alpha_pipeline, objects->alpha_culled_pipeline, objects->prop_pipeline, objects->rock_pipeline,
 			objects->building_pipeline, objects->plant_pipeline, objects->plant_alpha_pipeline, objects->plant_leaves_lit_pipeline,
-			objects->plant_depth_pipelines[0], objects->plant_depth_pipelines[1],
+			objects->plant_depth_pipelines[0], objects->plant_depth_pipelines[1], objects->shadow_pipeline, objects->plant_shadow_pipeline,
+			objects->prop_shell_pipeline,
 		};
 
 		for (int i = 0; i < OBJECTS_PACKED_PIPELINES; i++)
@@ -8004,12 +8075,17 @@ static bool draws_classed(const objects_t *objects)
 
 static bool packed_drawn(const objects_t *objects)
 {
-	return objects->packed_shown && objects->packed_ready && objects->prepared_pass == PASS_CAMERA && objects->pool_packed_buffer != NULL
-		&& (objects->plant_pool_vertex_buffer == NULL || objects->plant_pool_packed_buffer != NULL) && draws_classed(objects);
+	// (the camera's and the mirror's: where their draws go by the classes,
+	// a pipeline a class. The shadow maps': two pipelines, every way their
+	// draws are made takes the packed buffers)
+	return objects->packed_shown && objects->packed_ready && objects->prepared_pass >= PASS_CAMERA && objects->pool_packed_buffer != NULL
+		&& (objects->plant_pool_vertex_buffer == NULL || objects->plant_pool_packed_buffer != NULL)
+		&& (!camera_drawn(objects->prepared_pass) || draws_classed(objects));
 }
 
-// The camera's pipeline for a call: the one for the floats, or its twin
-// for the packed vertices where the call is drawn from those
+// The pipeline for a call (the camera's, the mirror's, a shadow map's):
+// the one for the floats, or its twin for the packed vertices where the
+// call is drawn from those
 static gpu_pipeline_t *camera_pipeline(const objects_t *objects, gpu_pipeline_t *floats, objects_packed_pipeline_t packed)
 {
 	return packed_drawn(objects) && objects->packed_pipelines[packed] != NULL ? objects->packed_pipelines[packed] : floats;
@@ -8126,7 +8202,10 @@ static int draw_models(const objects_t *objects, gpu_render_pass_t *pass, bool a
 					(level >= 1 && level <= 3 ? told_material->lod_index_count[level - 1] : told_material->index_count) / 3);
 			}
 		}
-		gpu_buffer_t *vertex_buffers[2] = { objects->pool_vertex_buffer, objects->instance_buffers[objects->prepared_pass] };
+		gpu_buffer_t *vertex_buffers[2] =
+		{
+			packed_drawn(objects) ? objects->pool_packed_buffer : objects->pool_vertex_buffer, objects->instance_buffers[objects->prepared_pass],
+		};
 		// (opaque: the texture is not looked at, but one is bound: the first
 		// draw's material's)
 		bool bound = bind_material(objects, pass, SDL_max(batch_first, 0), gpu.linear_repeat, &material_shadow_map);
@@ -8669,14 +8748,16 @@ static int draw_moss_shells(const objects_t *objects, gpu_render_pass_t *pass, c
 			// are: draw_from_pool)
 			bool from_pool = draw_from_pool(objects, d);
 
-			if (!from_pool && model->vertex_buffer == NULL)
+			bool packed = packed_drawn(objects);
+
+			if (!from_pool && (packed ? model->packed_buffer : model->vertex_buffer) == NULL)
 			{
 				continue;
 			}
 			gpu_buffer_t *vertex_buffers[3] =
 			{
-				from_pool ? objects->pool_vertex_buffer : model->vertex_buffer, objects->instance_buffers[objects->prepared_pass],
-				from_pool ? objects->pool_tangent_buffer : model->tangent_buffer,
+				from_pool ? (packed ? objects->pool_packed_buffer : objects->pool_vertex_buffer) : (packed ? model->packed_buffer : model->vertex_buffer),
+				objects->instance_buffers[objects->prepared_pass], from_pool ? objects->pool_tangent_buffer : model->tangent_buffer,
 			};
 
 			if (!bind_material(objects, pass, d, gpu.linear_repeat, &material_map))
@@ -8938,7 +9019,7 @@ void objects_draw(objects_t *objects, gpu_render_pass_t *pass, const render_sett
 	if (objects->prop_shell_pipeline != NULL && objects->prepared_pass == PASS_CAMERA && others && settings->moss_shells > 0
 		&& settings->moss_shell_distance_meters > 0.0f && !objects->no_water_near)
 	{
-		gpu_pass_pipeline(pass, objects->prop_shell_pipeline);
+		gpu_pass_pipeline(pass, camera_pipeline(objects, objects->prop_shell_pipeline, OBJECTS_PACKED_MOSS_SHELLS));
 		find_shell_models(objects, settings->moss_shell_distance_meters);
 		if (objects->shell_model_count > 0)
 		{
@@ -9247,13 +9328,13 @@ void objects_render_shadow(objects_t *objects, gpu_render_pass_t *pass)
 	grow_material_groups(objects);
 	if (draw_window.kinds != 2)
 	{
-		gpu_pass_pipeline(pass, objects->shadow_pipeline);
+		gpu_pass_pipeline(pass, camera_pipeline(objects, objects->shadow_pipeline, OBJECTS_PACKED_SHADOWS));
 		draw_calls += draw_models(objects, pass, false, DRAW_OTHERS);
 		draw_calls += draw_models(objects, pass, true, DRAW_OTHERS);
 	}
 	if (objects->plant_shadow_pipeline != NULL && draw_window.kinds != 1)
 	{
-		gpu_pass_pipeline(pass, objects->plant_shadow_pipeline);
+		gpu_pass_pipeline(pass, camera_pipeline(objects, objects->plant_shadow_pipeline, OBJECTS_PACKED_PLANT_SHADOWS));
 		draw_calls += draw_models(objects, pass, false, DRAW_PLANTS);
 		draw_calls += draw_models(objects, pass, true, DRAW_PLANTS);
 	}

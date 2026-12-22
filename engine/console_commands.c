@@ -1942,8 +1942,8 @@ void console_run_command(console_t *console, potop_t *potop, const char *line, c
 		{
 			uint64_t vertices = (uint64_t)objects->pool_packed_vertices + (objects->plant_pool_packed_buffer != NULL ? objects->plant_pool_packed_vertices : 0u);
 
-			SDL_Log("vertices %d: the camera's objects, plants and all, are drawn from %s (vertices 16 | 32; the shadows, the mirror, the moss's "
-				"shells: floats). The shared buffers hold %.1f MB packed for the floats' %.1f (a plant's data besides, as it was)",
+			SDL_Log("vertices %d: the objects, plants and all, are drawn from %s (vertices 16 | 32): the camera's, the water's mirror's, the "
+				"shadow maps'. The shared buffers hold %.1f MB packed for the floats' %.1f (a plant's data besides)",
 				objects->packed_shown ? 16 : 32, objects->packed_shown ? "their packed vertices, 20 bytes each" : "their floats, 48 bytes a vertex",
 				(double)((uint64_t)OBJECT_MODEL_PACKED_BYTES * vertices) / 1048576.0,
 				(double)((uint64_t)(OBJECT_MODEL_VERTEX_BYTES + 16) * vertices) / 1048576.0);
