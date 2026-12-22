@@ -9,10 +9,17 @@
 
 #define WINDOW_TILE_COUNT (SKY_WINDOW_TILES * SKY_WINDOW_TILES)
 #define WINDOW_TILE_METERS ((float)SKY_WINDOW_TILE * SKY_WINDOW_TEXEL_METERS)
+// The tiles round the eye's own that are laid down (what is read and two
+// more: a texel read between two is never another place's), and those
+// worked out by rays
+#define WINDOW_LAID_TILES ((int)(SKY_WINDOW_SHOWN_METERS / WINDOW_TILE_METERS) + 2)
+#define WINDOW_WORKED_TILES ((int)(SKY_WINDOW_WORKED_METERS / WINDOW_TILE_METERS))
+#define WINDOW_ORDER_COUNT ((2 * WINDOW_LAID_TILES + 1) * (2 * WINDOW_LAID_TILES + 1))
 // How far (in tiles) the eye goes from the window's middle before the
-// window is moved, and the step it is moved by: 8 m
-#define WINDOW_MOVE_TILES 4
-// The share of its half side past which it melts into the coarse map
+// window is moved round it: as far as the laid tiles stay inside it
+#define WINDOW_MOVE_TILES (SKY_WINDOW_TILES / 2 - WINDOW_LAID_TILES - 2)
+// The share of the read square's half side past which it melts into the
+// coarse map
 #define WINDOW_MELT_SHARE 0.75f
 // Texels worked out by rays a frame where none is told. (512 never caught
 // up with a walk on Radu's card, 1.5 ms in nearly every frame; at 4096
@@ -92,16 +99,19 @@ static bool make_ready(sky_window_t *window)
 		window->failed = true;
 		return false;
 	}
-	// (the tiles' places from the middle, the nearest first)
-	for (int z = 0; z < SKY_WINDOW_TILES; z++)
+	// (the places of the tiles near the eye from the eye's, the nearest first)
+	window->order_count = 0;
+	for (int z = -WINDOW_LAID_TILES; z <= WINDOW_LAID_TILES; z++)
 	{
-		for (int x = 0; x < SKY_WINDOW_TILES; x++)
+		for (int x = -WINDOW_LAID_TILES; x <= WINDOW_LAID_TILES; x++)
 		{
-			window->tile_order[2 * (z * SKY_WINDOW_TILES + x)] = (int16_t)(x - SKY_WINDOW_TILES / 2);
-			window->tile_order[2 * (z * SKY_WINDOW_TILES + x) + 1] = (int16_t)(z - SKY_WINDOW_TILES / 2);
+			window->tile_order[2 * window->order_count] = (int16_t)x;
+			window->tile_order[2 * window->order_count + 1] = (int16_t)z;
+			window->order_count++;
 		}
 	}
-	SDL_qsort(window->tile_order, WINDOW_TILE_COUNT, sizeof(int16_t) * 2, nearer_first);
+	SDL_qsort(window->tile_order, (size_t)window->order_count, sizeof(int16_t) * 2, nearer_first);
+	window->worked_most = (2 * WINDOW_WORKED_TILES + 1) * (2 * WINDOW_WORKED_TILES + 1);
 	window->placed = false;
 	window->directions_asked = 0;
 	return true;
@@ -187,6 +197,15 @@ bool sky_window_place(sky_window_t *window, const sky_occlusion_t *occlusion, co
 	}
 	eye_tile[0] = (int)SDL_floorf(eye.x / WINDOW_TILE_METERS);
 	eye_tile[1] = (int)SDL_floorf(eye.z / WINDOW_TILE_METERS);
+	// (the eye in another tile: the nearest to it are others)
+	if (eye_tile[0] != window->eye_tile[0] || eye_tile[1] != window->eye_tile[1])
+	{
+		window->cursor = 0;
+	}
+	window->eye[0] = eye.x;
+	window->eye[1] = eye.z;
+	window->eye_tile[0] = eye_tile[0];
+	window->eye_tile[1] = eye_tile[1];
 	// (another coarse map than the tiles were laid down from: all again)
 	if (window->occlusion_texture != (const void *)occlusion->texture)
 	{
@@ -199,10 +218,10 @@ bool sky_window_place(sky_window_t *window, const sky_occlusion_t *occlusion, co
 	{
 		return true;
 	}
-	first[0] = (eye_tile[0] - SKY_WINDOW_TILES / 2) & ~(WINDOW_MOVE_TILES - 1);
-	first[1] = (eye_tile[1] - SKY_WINDOW_TILES / 2) & ~(WINDOW_MOVE_TILES - 1);
+	first[0] = eye_tile[0] - SKY_WINDOW_TILES / 2;
+	first[1] = eye_tile[1] - SKY_WINDOW_TILES / 2;
 	// What comes in holds what left on the other side: another place's
-	window->worked_count = 0;
+	// (told so alone: laid down when the eye comes near it)
 	for (int z = first[1]; z < first[1] + SKY_WINDOW_TILES; z++)
 	{
 		for (int x = first[0]; x < first[0] + SKY_WINDOW_TILES; x++)
@@ -215,7 +234,6 @@ bool sky_window_place(sky_window_t *window, const sky_occlusion_t *occlusion, co
 			{
 				*state = TILE_STALE;
 			}
-			window->worked_count += *state == TILE_WORKED ? 1 : 0;
 		}
 	}
 	window->first_tile[0] = first[0];
@@ -227,6 +245,8 @@ bool sky_window_place(sky_window_t *window, const sky_occlusion_t *occlusion, co
 
 void sky_window_scene(const sky_window_t *window, scene_uniforms_t *scene)
 {
+	// (the texture goes round by the map's own meters: read anywhere, a
+	// place's texel is its own; what is read is the square round the eye)
 	float side = (float)SKY_WINDOW_SIZE * SKY_WINDOW_TEXEL_METERS;
 
 	SDL_zero(scene->sky_window);
@@ -235,9 +255,9 @@ void sky_window_scene(const sky_window_t *window, scene_uniforms_t *scene)
 	{
 		return;
 	}
-	scene->sky_window[0] = ((float)window->first_tile[0] + 0.5f * (float)SKY_WINDOW_TILES) * WINDOW_TILE_METERS;
-	scene->sky_window[1] = ((float)window->first_tile[1] + 0.5f * (float)SKY_WINDOW_TILES) * WINDOW_TILE_METERS;
-	scene->sky_window[2] = 0.5f * side;
+	scene->sky_window[0] = window->eye[0];
+	scene->sky_window[1] = window->eye[1];
+	scene->sky_window[2] = SKY_WINDOW_SHOWN_METERS;
 	scene->sky_window[3] = (float)window->slot;
 	scene->sky_window_more[0] = 1.0f / side;
 	scene->sky_window_more[1] = WINDOW_MELT_SHARE;
@@ -302,9 +322,9 @@ static void run_tiles(sky_window_t *window, const sky_occlusion_t *occlusion, co
 void sky_window_step(sky_window_t *window, const sky_occlusion_t *occlusion, const terrain_t *terrain, const render_settings_t *settings,
 	gpu_texture_t *height_texture, gpu_buffer_t *parts)
 {
-	int middle[2];
 	int count = 0;
 	int budget;
+	int worked = 0;
 
 	if (!window->on || !window->placed || height_texture == NULL)
 	{
@@ -350,51 +370,54 @@ void sky_window_step(sky_window_t *window, const sky_occlusion_t *occlusion, con
 		sky_window_again(window);
 	}
 	gpu_timer_mark_begin(GPU_PASS_SKY_FILL);
-	// What came in: laid down from the coarse map, all of it at once
-	for (int z = window->first_tile[1]; z < window->first_tile[1] + SKY_WINDOW_TILES; z++)
+	// What came near the eye: laid down from the coarse map, all of it
+	// at once (and those worked out counted, of those to be)
+	for (int rank = 0; rank < window->order_count; rank++)
 	{
-		for (int x = window->first_tile[0]; x < window->first_tile[0] + SKY_WINDOW_TILES; x++)
-		{
-			uint8_t *state = &window->tile_states[tile_slot(x, z)];
+		int x = window->eye_tile[0] + window->tile_order[2 * rank];
+		int z = window->eye_tile[1] + window->tile_order[2 * rank + 1];
+		uint8_t *state = &window->tile_states[tile_slot(x, z)];
 
-			if (*state == TILE_STALE)
-			{
-				window->tile_list[2 * count] = x;
-				window->tile_list[2 * count + 1] = z;
-				count++;
-				*state = TILE_LAID;
-			}
+		if (*state == TILE_STALE)
+		{
+			window->tile_list[2 * count] = x;
+			window->tile_list[2 * count + 1] = z;
+			count++;
+			*state = TILE_LAID;
+		}
+		else if (*state == TILE_WORKED && SDL_abs(window->tile_order[2 * rank]) <= WINDOW_WORKED_TILES
+			&& SDL_abs(window->tile_order[2 * rank + 1]) <= WINDOW_WORKED_TILES)
+		{
+			worked++;
 		}
 	}
 	if (count > 0)
 	{
 		run_tiles(window, occlusion, terrain, settings, height_texture, parts, window->laid_tiles, count, true);
 	}
-	// Some more worked out by rays, the nearest to the middle first
-	middle[0] = window->first_tile[0] + SKY_WINDOW_TILES / 2;
-	middle[1] = window->first_tile[1] + SKY_WINDOW_TILES / 2;
-	budget = SDL_clamp(window->texels_a_frame / (SKY_WINDOW_TILE * SKY_WINDOW_TILE), 1, WINDOW_TILE_COUNT);
+	// Some more of the nearer ones worked out by rays, the nearest to the
+	// eye first
+	budget = SDL_clamp(window->texels_a_frame / (SKY_WINDOW_TILE * SKY_WINDOW_TILE), 1, window->order_count);
 	count = 0;
-	while (window->cursor < WINDOW_TILE_COUNT && window->tile_states[tile_slot(middle[0] + window->tile_order[2 * window->cursor],
-		middle[1] + window->tile_order[2 * window->cursor + 1])] == TILE_WORKED)
+	for (int rank = window->cursor; parts != NULL && rank < window->order_count && count < budget; rank++)
 	{
-		window->cursor++;
-	}
-	for (int rank = window->cursor; parts != NULL && rank < WINDOW_TILE_COUNT && count < budget; rank++)
-	{
-		int x = middle[0] + window->tile_order[2 * rank];
-		int z = middle[1] + window->tile_order[2 * rank + 1];
+		int x = window->eye_tile[0] + window->tile_order[2 * rank];
+		int z = window->eye_tile[1] + window->tile_order[2 * rank + 1];
 		uint8_t *state = &window->tile_states[tile_slot(x, z)];
 
-		if (*state != TILE_WORKED)
+		if (SDL_abs(window->tile_order[2 * rank]) <= WINDOW_WORKED_TILES && SDL_abs(window->tile_order[2 * rank + 1]) <= WINDOW_WORKED_TILES
+			&& *state != TILE_WORKED)
 		{
 			window->tile_list[2 * count] = x;
 			window->tile_list[2 * count + 1] = z;
 			count++;
 			*state = TILE_WORKED;
-			window->worked_count++;
+			worked++;
 		}
+		// (every tile up to here is seen to, while the eye is in its tile)
+		window->cursor = rank + 1;
 	}
+	window->worked_count = worked;
 	if (count > 0)
 	{
 		run_tiles(window, occlusion, terrain, settings, height_texture, parts, window->worked_tiles, count, false);

@@ -10,11 +10,15 @@
 //
 // It lies on the map by its texels' own numbers, wrapped round its size:
 // as the eye goes, what comes in on one side takes the place of what left
-// on the other. A tile (eight texels a side) that comes in is first laid
-// down from the coarse map (what reads the window sees what it would have
-// seen without it), then worked out by rays when its turn comes, the
-// nearest to the middle first, so many texels a frame. Kept in the card's
-// memory alone.
+// on the other. It holds more than is read (Radu's): 512 m across, of
+// which the square within SKY_WINDOW_SHOWN_METERS of the eye is read. A
+// tile (eight texels a side) that comes near the eye is first laid down
+// from the coarse map (what reads the window sees what it would have
+// seen without it), then, nearer still, worked out by rays when its turn
+// comes, the nearest to the eye first, so many texels a frame; what was
+// worked out stays while it is in the window, so that going back and
+// forth costs nothing, and the window itself is moved only when the eye
+// nears its edge. Kept in the card's memory alone.
 //
 // What draws reads it out of the texture table (sky_occlusion.glsl's
 // sky_window_at, the shaders compiled with SKY_WINDOW: the terrain's
@@ -35,12 +39,19 @@
 #include "sky_occlusion.h"
 #include "terrain.h"
 
-// Its texels a side (a power of two) and a texel's side: 256 m across
-#define SKY_WINDOW_SIZE 1024
+// Its texels a side (a power of two) and a texel's side: 512 m across
+#define SKY_WINDOW_SIZE 2048
 #define SKY_WINDOW_TEXEL_METERS 0.25f
 // A tile: so many texels a side (sky_window.comp's TILE; one work group)
 #define SKY_WINDOW_TILE 8
 #define SKY_WINDOW_TILES (SKY_WINDOW_SIZE / SKY_WINDOW_TILE)
+// How far from the eye (either way, a square) it is read, melting into
+// the coarse map over the last quarter of that; and how far its tiles are
+// worked out by rays: the part read whole and a little more. (Farther,
+// the rays' scene, which holds the objects round the eye alone, would
+// lack what stands behind a texel)
+#define SKY_WINDOW_SHOWN_METERS 128.0f
+#define SKY_WINDOW_WORKED_METERS 104.0f
 // How high over the ground a texel's other value is
 #define SKY_WINDOW_OVER_METERS 0.35f
 
@@ -63,12 +74,17 @@ typedef struct
 	// window's tiles: 0 holds another place's (or nothing), 1 laid down
 	// from the coarse map, 2 worked out by rays
 	uint8_t *tile_states;
-	// The window's tiles' places from its middle, the nearest first
+	// The places of the tiles near the eye from the eye's own tile, the
+	// nearest first
 	int16_t *tile_order;
+	int order_count;
 	bool placed;
 	int first_tile[2];                 // the window's first tile on the map (x, z)
-	int cursor;                        // in tile_order: every tile before it is worked out
-	int worked_count;                  // tiles worked out, of those in the window
+	float eye[2];                      // the eye (x, z: m), the middle of what is read
+	int eye_tile[2];                   // and its tile
+	int cursor;                        // in tile_order: every tile to be worked out before it is (since the eye came to its tile)
+	int worked_count;                  // tiles worked out, of worked_most: those near enough the eye to be
+	int worked_most;
 	int texels_a_frame;                // by rays (the console's)
 	float ray_meters;
 	float least_light;
@@ -78,15 +94,15 @@ typedef struct
 } sky_window_t;
 
 // Each frame, before the scene's uniforms are told: where the window lies
-// (round the eye, moved when the eye has gone some way from its middle),
-// and what of it now holds another place's. False: there is none now
+// (moved round the eye when what is read of it nears its edge), and what
+// of it now holds another place's. False: there is none now
 bool sky_window_place(sky_window_t *window, const sky_occlusion_t *occlusion, const terrain_t *terrain, vec3_t eye);
 // The scene's words of it (none: all zero)
 void sky_window_scene(const sky_window_t *window, scene_uniforms_t *scene);
-// Inside the frame, after the rays' scene was seen to: the tiles come in
-// laid down from the coarse map and, where that scene is made (parts: the
-// objects' parts' records, NULL: none), some more worked out by rays
-// (gpu_times' sky: fill)
+// Inside the frame, after the rays' scene was seen to: the tiles come
+// near the eye laid down from the coarse map and, where that scene is
+// made (parts: the objects' parts' records, NULL: none), some more of the
+// nearer ones worked out by rays (gpu_times' sky: fill)
 void sky_window_step(sky_window_t *window, const sky_occlusion_t *occlusion, const terrain_t *terrain, const render_settings_t *settings,
 	gpu_texture_t *height_texture, gpu_buffer_t *parts);
 // Everything to be worked out again (the console's; something changed)
