@@ -242,6 +242,30 @@ static bool apply_key(object_types_t *types, object_type_t *type, bool in_defaul
 	{
 		return parse_float(value, &type->lod_distance_scale);
 	}
+	if (SDL_strcmp(key, "lod_meters") == 0)
+	{
+		// (one to three distances, each farther than the one before)
+		float meters[3] = { 0.0f, 0.0f, 0.0f };
+		int count = SDL_sscanf(value, "%f , %f , %f", &meters[0], &meters[1], &meters[2]);
+
+		if (count < 1 || meters[0] <= 0.0f)
+		{
+			return false;
+		}
+		for (int k = 1; k < 3; k++)
+		{
+			if (k >= count)
+			{
+				meters[k] = 1.0e9f;
+			}
+			else if (meters[k] <= meters[k - 1])
+			{
+				return false;
+			}
+		}
+		SDL_memcpy(type->lod_meters, meters, sizeof(meters));
+		return true;
+	}
 	if (SDL_strcmp(key, "no_lod") == 0)
 	{
 		return ini_value_to_bool(value, &type->no_lod);

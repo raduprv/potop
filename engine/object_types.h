@@ -95,6 +95,11 @@ typedef struct
 	float front_degrees;           // where the model's front (door, opening) points: 0 = +Z, 90 = +X
 	float draw_distance_meters;    // fades out (dithered) over the last part of this
 	float lod_distance_scale;      // its levels of detail that much farther off (times the settings' objects.lod_distance_scale; 1: as they are)
+	// Its levels of detail by distance (lod_meters = 40, 90, 200: the
+	// first, second and third come that far from the eye, m, whatever the
+	// settings say; fewer given: the rest never come; none, 0: the general
+	// rule). Found by eye, an object at a time
+	float lod_meters[3];
 	bool no_lod;                   // drawn whole at every distance till its impostor (no_lod = 1: a bush whose coarser levels look poor)
 	object_shadow_t shadow;
 	float footprint_meters;        // radius nothing else solid may grow in (0 = none)

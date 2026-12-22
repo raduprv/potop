@@ -151,6 +151,15 @@ in the leaves'. `[objects] lod = false` (Fewer branches far away) draws
 every tree whole. Older trees and every other model have no levels: drawn
 whole, as before.
 
+A type can say where its levels come instead, in `objects.ini`:
+`lod_meters = 40, 90, 200` draws its first, second and third level from
+40, 90 and 200 m from the eye, exactly, whatever its kind of levels (a
+tree's, a prop's, a rock formation's) and whatever the settings say. Fewer
+distances given: the levels left never come. Without the key the general
+rule above holds. It is for what the general rule gets wrong, found by
+eye: a rock formation of 300 thousand triangles whose levels cannot be
+told apart, kept whole far too long. The Alt look tells the level drawn.
+
 Grass (`grass.c`, `grass.comp`, `grass.vert`, `grass.frag`): blades made
 on the GPU every frame around the eye, nothing stored, on the ground the
 terrain shows as grass (worked out as `terrain.frag` does: soil, slope,

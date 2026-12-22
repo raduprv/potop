@@ -5016,6 +5016,9 @@ static bool upload_tables(objects_t *objects)
 		// came, every time one came
 		bool *model_whole = SDL_calloc((size_t)model_count, sizeof(bool));
 		float *model_scale = SDL_calloc((size_t)model_count, sizeof(float));
+		// (and a type's own distances for its levels, objects.ini's
+		// lod_meters: the first type of a model that gives them)
+		float *model_meters = SDL_calloc((size_t)model_count * 3, sizeof(float));
 
 		if (model_whole != NULL && model_scale != NULL)
 		{
@@ -5033,6 +5036,10 @@ static bool upload_tables(objects_t *objects)
 					}
 					model_whole[used[k]] = model_whole[used[k]] || type->no_lod;
 					model_scale[used[k]] = SDL_max(model_scale[used[k]], type->lod_distance_scale);
+					if (model_meters != NULL && type->lod_meters[0] > 0.0f && model_meters[3 * used[k]] <= 0.0f)
+					{
+						SDL_memcpy(&model_meters[3 * used[k]], type->lod_meters, sizeof(float) * 3);
+					}
 				}
 			}
 		}
@@ -5077,6 +5084,13 @@ static bool upload_tables(objects_t *objects)
 					}
 					break;
 				}
+			}
+			// (its type's own distances, objects.ini's lod_meters: those,
+			// exactly, whatever its kind of levels and the settings)
+			if (models[MODEL_FLOATS * m + 8] > 0.5f && model_meters != NULL && model_meters[3 * m] > 0.0f)
+			{
+				models[MODEL_FLOATS * m + 8] = 3.0f;
+				SDL_memcpy(&models[MODEL_FLOATS * m + 9], &model_meters[3 * m], sizeof(float) * 3);
 			}
 			// (its type's lod_distance_scale: the houses' finer farther off,
 			// the forests' as they were; the largest of the types using it)
@@ -5179,6 +5193,7 @@ static bool upload_tables(objects_t *objects)
 		}
 		SDL_free(model_whole);
 		SDL_free(model_scale);
+		SDL_free(model_meters);
 		// The models' own buffers let go where the shared ones hold all
 		// that is drawn of them: their geometry on the card once, not twice
 		// (the impostors' baker takes it from the shared buffers then)
