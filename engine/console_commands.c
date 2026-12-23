@@ -1960,6 +1960,64 @@ void console_run_command(console_t *console, potop_t *potop, const char *line, c
 		SDL_Log("cloud_pieces: the still dome is marched in %d pieces a refresh (cloud_pieces 16 | 64; gpu_times tells what a frame of theirs costs)",
 			potop->world.clouds.whole_sixteenths ? 16 : 64);
 	}
+	else if (SDL_strcmp(command, "layout") == 0)
+	{
+		// A layout of layouts.ini put down in front of the camera, as the
+		// map editor puts one (the ground levelled, the plants cleared,
+		// its objects a group): its middle its footprint and a few meters
+		// more away, the way the camera looks. Alone: their names
+		const layouts_t *layouts = &potop->world.layouts;
+
+		if (!has_first)
+		{
+			SDL_Log("layout <name>: one of layouts.ini's put down in front of the camera. There are %d:", layouts->count);
+			for (int i = 0; i < layouts->count; i++)
+			{
+				SDL_Log("  %s (%.0f m across)", layouts->layouts[i].name, (double)layouts->layouts[i].footprint_meters * 2.0);
+			}
+		}
+		else
+		{
+			// (a name may have a space: the rest of the line after its first word)
+			char name[192];
+			const char *rest = after_first;
+			int layout;
+
+			while (*rest == ' ' || *rest == '\t')
+			{
+				rest++;
+			}
+			SDL_snprintf(name, sizeof(name), "%s%s%s", first, *rest != '\0' ? " " : "", rest);
+			layout = layouts_find(layouts, name);
+			if (layout < 0)
+			{
+				SDL_LogError(SDL_LOG_CATEGORY_APPLICATION, "layout: layouts.ini has no \"%s\" (layout alone: their names)", name);
+			}
+			else
+			{
+				float yaw;
+				float pitch;
+				float away = layouts->layouts[layout].footprint_meters + 6.0f;
+				float x;
+				float z;
+				int before = potop->world.objects.instance_count;
+
+				// (0 looks towards -Z, turning counterclockwise from above: camera.h)
+				camera_get_heading(&potop->camera, &yaw, &pitch);
+				x = potop->camera.eye_position.x - SDL_sinf(yaw * SDL_PI_F / 180.0f) * away;
+				z = potop->camera.eye_position.z - SDL_cosf(yaw * SDL_PI_F / 180.0f) * away;
+				if (potop_edit_place_layout(potop, layout, x, z))
+				{
+					SDL_Log("layout: \"%s\" put down at %.1f, %.1f, %.0f m ahead: %d objects", name, (double)x, (double)z, (double)away,
+						potop->world.objects.instance_count - before);
+				}
+				else
+				{
+					SDL_LogError(SDL_LOG_CATEGORY_APPLICATION, "layout: \"%s\" could not be put down at %.1f, %.1f", name, (double)x, (double)z);
+				}
+			}
+		}
+	}
 	else if (SDL_strcmp(command, "cloud_aside") == 0)
 	{
 		// The clouds' dome marched as work aside (clouds.h), or by the
