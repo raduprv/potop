@@ -21,8 +21,9 @@
 //                                stone's own skin, grain and crystals stay as big as they are
 //   step 0.05                    the grid's (meters; else 0.03): a big one needs a coarser, for the memory
 //   triangles A B C D            its levels', at most (300000 100000 30000 10000)
-//   stone granite|sandstone|quartzite      its colors (granite)
+//   stone granite|sandstone|quartzite|limestone      its colors (granite)
 //   crag NAME                    hard stone broken along its joints, its faces in the same few planes: rock_crag.h has its lines
+//   boulder X Y Z [size..]       one rough stone, lying or standing on end: rock_boulder.h has what follows
 //   fin NAME                     a body of layered stone standing on edge, holes worn through it (an arch): rock_fin.h has
 //                                its lines
 //   stack NAME                   a stack of beds; its lines are those that follow, up to the next stack, fin, crag, loose or ring
@@ -50,6 +51,7 @@
 #include "rock_bake.h"
 #include "rock_fin.h"
 #include "rock_crag.h"
+#include "rock_boulder.h"
 
 #define ROCK_MAX_JOINTS 4
 #define ROCK_MAX_BEDS 24
@@ -58,6 +60,7 @@
 #define ROCK_MAX_LOOSE 128
 #define ROCK_MAX_RINGS 8
 #define ROCK_MAX_FINS 6
+#define ROCK_MAX_BOULDERS 32
 #define ROCK_LEVELS 4                      // its own, then OBJECT_MATERIAL_LOD_MESHES' three
 
 typedef struct
@@ -130,6 +133,8 @@ typedef struct
 	rock_loose_t loose[ROCK_MAX_LOOSE];
 	int ring_count;
 	rock_ring_t rings[ROCK_MAX_RINGS];
+	int boulder_count;
+	rock_boulder_t boulders[ROCK_MAX_BOULDERS];
 } rock_plan_t;
 
 typedef struct

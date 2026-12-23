@@ -1,0 +1,9 @@
+# A big one, its corners gone
+
+stone limestone
+moss 0.15
+lichen 0.3
+step 0.014
+triangles 18000 6000 1800 500
+
+boulder 0 0.6 0 size 1.35 1.0 1.05 turn 30 6 7 point 0.3 peak 0.2 0.1 knocked 0.85 round 0.035 cracks 1 pits 0.6 seed 83

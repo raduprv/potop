@@ -1135,6 +1135,24 @@ static void find_color(const rock_surface_t *surface, const spot_t *spot, float 
 		*rough = 0.70f + 0.14f * crevice + 0.10f * rust + 0.05f * patches;
 		return;
 	}
+	if (surface->stone == ROCK_LIMESTONE)
+	{
+		// Pale gray, bleached on top; black crusts in patches on its sides,
+		// darker still in its pits; a little ocher where water stood
+		float mottled = noise(p[0] * 11.0f, p[1] * 11.0f, p[2] * 11.0f, 61u) * 0.6f + noise(p[0] * 27.0f, p[1] * 27.0f, p[2] * 27.0f, 62u) * 0.4f;
+		float crust = ramp(0.05f, 0.55f, patches + 0.45f * mottled - 0.25f * n[1]);
+		float bleached = ramp(0.1f, 0.8f, spot->normal[1]) * ramp(0.2f, 0.8f, sky);
+		float ocher = ramp(0.15f, 0.6f, stains + 0.25f * mottled);
+
+		shade = 1.0f + 0.08f * tone + 0.11f * mottled + 0.18f * bleached + 0.10f * edge * (1.0f - crevice) - 0.27f * crust - 0.34f * ramp(0.15f, 0.75f, crevice);
+		shade -= 0.22f * ramp(0.05f, 0.55f, runs) * ramp(0.35f, 0.8f, upright);
+		shade = fmaxf(shade * (1.0f - 0.35f * crack), 0.2f);
+		color[0] = shade * (0.520f + 0.022f * ocher);
+		color[1] = shade * (0.506f - 0.004f * ocher);
+		color[2] = shade * (0.470f + 0.020f * bleached - 0.060f * ocher + 0.016f * crust);
+		*rough = 0.90f + 0.05f * crevice + 0.03f * mottled;
+		return;
+	}
 	shade = fmaxf(shade, 0.2f);
 	color[0] = shade * (0.458f + 0.050f * warm);
 	color[1] = shade * (0.466f + 0.006f * warm);

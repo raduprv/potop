@@ -78,6 +78,8 @@ typedef struct
 	int fin_count;
 	crag_t crag;
 	bool with_crag;
+	boulder_t boulders[ROCK_MAX_BOULDERS];
+	int boulder_count;
 	float finest;                          // the fins' cracks narrower than about twice this left out: while it is meshed
 	float scale;                           // the blocks are as the plan says them, the world so much bigger
 	float low[3];                          // the grid
@@ -558,8 +560,20 @@ static bool grid_create(rock_t *rock, float step)
 			high[k] = fmaxf(high[k], crag_high[k] * rock->scale);
 		}
 	}
-	// (a crag's foot is closed, over the grid's own)
-	rock->low[1] = rock->with_crag ? fminf(GRID_FOOT, rock->low[1]) : GRID_FOOT;
+	for (int i = 0; i < rock->boulder_count; i++)
+	{
+		float boulder_low[3];
+		float boulder_high[3];
+
+		boulder_bounds(&rock->boulders[i], boulder_low, boulder_high);
+		for (int k = 0; k < 3; k++)
+		{
+			rock->low[k] = fminf(rock->low[k], boulder_low[k] * rock->scale);
+			high[k] = fmaxf(high[k], boulder_high[k] * rock->scale);
+		}
+	}
+	// (a crag's foot is closed, over the grid's own; a boulder's too)
+	rock->low[1] = rock->with_crag || rock->boulder_count > 0 ? fminf(GRID_FOOT, rock->low[1]) : GRID_FOOT;
 	cells = 1;
 	for (int k = 0; k < 3; k++)
 	{
@@ -713,6 +727,42 @@ static void draw_crag(rock_t *rock)
 				float *value = &rock->grid[cell_of(rock, x, y, z)];
 
 				*value = fminf(*value, scaled_crag(rock, at));
+			}
+		}
+	}
+}
+
+static float scaled_boulder(const rock_t *rock, const boulder_t *boulder, const float at[3])
+{
+	float in_plan[3] = { at[0] / rock->scale, at[1] / rock->scale, at[2] / rock->scale };
+
+	return boulder_distance(boulder, in_plan, rock->finest / rock->scale) * rock->scale;
+}
+
+static void draw_boulder(rock_t *rock, const boulder_t *boulder)
+{
+	float low[3];
+	float high[3];
+	int from[3];
+	int to[3];
+
+	boulder_bounds(boulder, low, high);
+	for (int k = 0; k < 3; k++)
+	{
+		from[k] = (int)fmaxf((low[k] * rock->scale - rock->low[k]) / rock->step, 0.0f);
+		to[k] = (int)fminf((high[k] * rock->scale - rock->low[k]) / rock->step + 2.0f, (float)rock->counts[k]);
+	}
+	#pragma omp parallel for schedule(dynamic, 2)
+	for (int z = from[2]; z < to[2]; z++)
+	{
+		for (int y = from[1]; y < to[1]; y++)
+		{
+			for (int x = from[0]; x < to[0]; x++)
+			{
+				float at[3] = { rock->low[0] + (float)x * rock->step, rock->low[1] + (float)y * rock->step, rock->low[2] + (float)z * rock->step };
+				float *value = &rock->grid[cell_of(rock, x, y, z)];
+
+				*value = fminf(*value, scaled_boulder(rock, boulder, at));
 			}
 		}
 	}
@@ -1050,12 +1100,17 @@ static float field(const rock_t *rock, const float at[3])
 	{
 		best = fminf(best, scaled_fin(rock, &rock->fins[i], at[0], at[1], at[2]));
 	}
+	best += skin(at[0], at[1], at[2]);
+	// (theirs are their own: the granite's skin is not for them)
 	if (rock->with_crag)
 	{
-		// (its faces are its own, flat: the granite's skin is not for them)
-		return fminf(best + skin(at[0], at[1], at[2]), scaled_crag(rock, at));
+		best = fminf(best, scaled_crag(rock, at));
 	}
-	return best + skin(at[0], at[1], at[2]);
+	for (int i = 0; i < rock->boulder_count; i++)
+	{
+		best = fminf(best, scaled_boulder(rock, &rock->boulders[i], at));
+	}
+	return best;
 }
 
 // ---------------------------------------------------------------------------
@@ -2449,6 +2504,18 @@ static void surface_look(const void *context, const float at[3], rock_told_t *to
 		crag_look(&rock->crag, in_plan, told);
 		return;
 	}
+	for (int i = 0; i < rock->boulder_count; i++)
+	{
+		float distance = fabsf(scaled_boulder(rock, &rock->boulders[i], at));
+
+		if (distance < nearest)
+		{
+			float in_plan[3] = { at[0] / rock->scale, at[1] / rock->scale, at[2] / rock->scale };
+
+			nearest = distance;
+			boulder_look(&rock->boulders[i], in_plan, told);
+		}
+	}
 	for (int i = 0; i < rock->fin_count; i++)
 	{
 		float distance = fabsf(scaled_fin(rock, &rock->fins[i], at[0], at[1], at[2]));
@@ -2547,7 +2614,11 @@ bool rock_grow(const rock_plan_t *plan, const rock_settings_t *settings, prop_me
 			fins_ok = false;
 		}
 	}
-	ok = fins_ok && (rock.block_count + rock.fin_count > 0 || rock.with_crag || rock_error("The plan has nothing in it"));
+	for (int i = 0; i < plan->boulder_count; i++)
+	{
+		boulder_create(&rock.boulders[rock.boulder_count++], &plan->boulders[i]);
+	}
+	ok = fins_ok && (rock.block_count + rock.fin_count + rock.boulder_count > 0 || rock.with_crag || rock_error("The plan has nothing in it"));
 	if (ok && rock.block_count >= MAX_BLOCKS)
 	{
 		ok = rock_error("Over %d blocks", MAX_BLOCKS);
@@ -2574,10 +2645,14 @@ bool rock_grow(const rock_plan_t *plan, const rock_settings_t *settings, prop_me
 		{
 			draw_crag(&rock);
 		}
+		for (int i = 0; i < rock.boulder_count; i++)
+		{
+			draw_boulder(&rock, &rock.boulders[i]);
+		}
 		say(settings, &since, "blocks");
 		// (a crag's thin wedges are flat faces meeting: broken off cell by cell
 		// they had ragged ends)
-		ok = (rock.with_crag || break_fins(&rock, THINNEST)) && fill_hollows(&rock);
+		ok = (rock.with_crag || rock.boulder_count > 0 || break_fins(&rock, THINNEST)) && fill_hollows(&rock);
 		say(settings, &since, "hollows");
 	}
 	ok = ok && mesh_grid(&rock, sheets, &work, &cells);
@@ -2681,7 +2756,7 @@ bool rock_grow(const rock_plan_t *plan, const rock_settings_t *settings, prop_me
 		rock.finest = 0.0f;
 		mesh_out->materials[0].triplanar = false;
 		// (not a repeat now: rock.frag's grain, 1 the granite's)
-		mesh_out->materials[0].texture_meters = plan->stone == ROCK_SANDSTONE ? ROCK_SANDSTONE_GRAIN : (plan->stone == ROCK_QUARTZITE ? ROCK_QUARTZITE_GRAIN : 1.0f);
+		mesh_out->materials[0].texture_meters = rock_grain_of(plan->stone);
 		snprintf(mesh_out->materials[0].name, sizeof(mesh_out->materials[0].name), "%s", OBJECT_FILE_ROCK_MATERIAL);
 		ok = rock_bake(mesh_out, levels, report.errors, &surface, settings->texture_size, textures_out);
 		if (!ok)
@@ -2850,6 +2925,38 @@ static bool read_loose(line_t *line, rock_loose_t *loose)
 	return loose->size[0] > 0.0f && loose->size[1] > 0.0f && loose->size[2] > 0.0f;
 }
 
+static bool read_boulder(line_t *line, rock_boulder_t *boulder)
+{
+	rock_boulder_defaults(boulder);
+	if (!next_numbers(line, boulder->at, 3))
+	{
+		return false;
+	}
+	while (line->at < line->count)
+	{
+		const char *key = line->words[line->at++];
+		float cracks = (float)boulder->cracks;
+		bool ok = strcmp(key, "size") == 0 ? next_numbers(line, boulder->size, 3)
+			: strcmp(key, "turn") == 0 ? next_numbers(line, boulder->turn, 3)
+			: strcmp(key, "point") == 0 ? next_number(line, &boulder->point) && boulder->point >= 0.0f && boulder->point <= 0.8f
+			: strcmp(key, "peak") == 0 ? next_numbers(line, boulder->peak, 2)
+			: strcmp(key, "knocked") == 0 ? next_number(line, &boulder->knocked)
+			: strcmp(key, "round") == 0 ? next_number(line, &boulder->round)
+			: strcmp(key, "rough") == 0 ? next_number(line, &boulder->rough)
+			: strcmp(key, "pits") == 0 ? next_number(line, &boulder->pits)
+			: strcmp(key, "cracks") == 0 ? next_number(line, &cracks) && cracks >= 0.0f && cracks <= (float)BOULDER_MAX_CRACKS
+			: strcmp(key, "seed") == 0 ? next_seed(line, &boulder->seed)
+			: false;
+
+		if (!ok)
+		{
+			return false;
+		}
+		boulder->cracks = (int)cracks;
+	}
+	return boulder->size[0] > 0.0f && boulder->size[1] > 0.0f && boulder->size[2] > 0.0f;
+}
+
 static bool read_ring(line_t *line, rock_ring_t *ring)
 {
 	float count;
@@ -3016,6 +3123,7 @@ static bool read_crag_line(line_t *line, const char *key, rock_crag_t *crag)
 		: strcmp(key, "ragged") == 0 ? next_number(line, &crag->ragged)
 		: strcmp(key, "peak") == 0 ? next_numbers(line, crag->peak, 2)
 		: strcmp(key, "cracks") == 0 ? next_number(line, &crag->cracks)
+		: strcmp(key, "gape") == 0 ? next_number(line, &crag->gape) && crag->gape >= 0.0f && crag->gape <= 0.5f
 		: strcmp(key, "worn") == 0 ? next_number(line, &crag->worn)
 		: strcmp(key, "seed") == 0 ? next_seed(line, &crag->seed)
 		: false;
@@ -3097,6 +3205,13 @@ bool rock_plan_load(rock_plan_t *plan, const char *path)
 			crag = NULL;
 			ok = plan->loose_count < ROCK_MAX_LOOSE && read_loose(&line, &plan->loose[plan->loose_count++]);
 		}
+		else if (strcmp(key, "boulder") == 0)
+		{
+			stack = NULL;
+			fin = NULL;
+			crag = NULL;
+			ok = plan->boulder_count < ROCK_MAX_BOULDERS && read_boulder(&line, &plan->boulders[plan->boulder_count++]);
+		}
 		else if (strcmp(key, "ring") == 0)
 		{
 			stack = NULL;
@@ -3122,10 +3237,10 @@ bool rock_plan_load(rock_plan_t *plan, const char *path)
 		}
 		else if (strcmp(key, "stone") == 0)
 		{
-			static const char *const names[] = { "granite", "sandstone", "quartzite" };
+			static const char *const names[] = { "granite", "sandstone", "quartzite", "limestone" };
 
 			ok = false;
-			for (int s = 0; s < 3 && line.count == 2; s++)
+			for (int s = 0; s < 4 && line.count == 2; s++)
 			{
 				if (strcmp(line.words[1], names[s]) == 0)
 				{

@@ -1,0 +1,18 @@
+# Quartzite, broken along its joints: an outcrop, a tower split from top to foot
+
+stone quartzite
+moss 0.1
+lichen 0.2
+step 0.013
+triangles 45000 15000 5000 1200
+
+crag rock
+	size 1.7 4.6 1.6
+	block 0.95 1.5 1.0
+	lean 250 5 6
+	peak 0.2 -0.1
+	cuts 2
+	cracks 0.7
+	gape 0.13
+	worn 0.04
+	seed 12

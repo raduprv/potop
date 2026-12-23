@@ -15,6 +15,7 @@
 //   peak X Z                   where it is highest (0 0)
 //   cuts N                     oblique breaks across all of it (1, at most 4)
 //   cracks 0..1                how many of the joints left in it gape (0.4)
+//   gape M                     how wide its upright joints have opened, about: real gaps in it, for a big one (0: none)
 //   worn M                     how much its edges are broken off (0.03)
 //   seed N
 
@@ -41,6 +42,7 @@ typedef struct
 	float peak[2];
 	int cuts;
 	float cracks;
+	float gape;
 	float worn;
 	uint32_t seed;
 } rock_crag_t;

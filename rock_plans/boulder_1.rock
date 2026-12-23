@@ -1,0 +1,9 @@
+# A slab fallen flat
+
+stone limestone
+moss 0.15
+lichen 0.3
+step 0.012
+triangles 14000 4500 1400 400
+
+boulder 0 0.35 0 size 1.05 0.5 0.75 turn 0 5 -8 point 0.12 round 0.03 rough 0.85 seed 52

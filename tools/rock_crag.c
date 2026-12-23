@@ -378,6 +378,7 @@ void crag_destroy(crag_t *crag)
 // A point among the joints, and the face it is nearest
 typedef struct
 {
+	float gap;                             // how far in the nearest opened joint (under 0: out of it, by so much)
 	float distance;                        // from what is left of the blocks, their faces flat, their edges whole
 	float along[3];
 	int face;                              // the family that face is of; 3: a corner broken off
@@ -421,6 +422,54 @@ static float worn_back(const crag_t *crag, uint16_t block, int face, int side)
 	uint32_t seed = hash(block, (uint32_t)face, (uint32_t)side, crag->plan.seed);
 
 	return face == 3 || random_of(seed, 1u) < 0.55f ? 0.0f : 0.025f + 0.030f * random_of(seed, 2u);
+}
+
+// How far in an opened joint: a gap between two blocks side by side, wide at
+// the outside, closing further in. Every one round here counts, over its own
+// blocks' faces and no farther: it ends at the next joint across it. The beds
+// stay shut, what is over them lies on them
+static float opened(const crag_t *crag, const float at[3], const uint16_t blocks[27], float gaps[3][3], float depth)
+{
+	static const int steps[3] = { 1, 3, 9 };
+	const rock_crag_t *plan = &crag->plan;
+	float uneven = 1.0f + 0.35f * noise(at[0] * 1.1f, at[1] * 1.1f, at[2] * 1.1f, plan->seed + 60u);
+	// (its lips broken off)
+	float lip = fmaxf(0.10f + 0.06f * noise(at[0] * 2.1f, at[1] * 2.1f, at[2] * 2.1f, plan->seed + 61u) - depth, 0.0f) * 0.55f;
+	float most = -FAR_OFF;
+
+	for (int f = 0; f < 3; f += 2)
+	{
+		int one = f == 0 ? 1 : 0, other = f == 2 ? 1 : 2;
+
+		for (int s = 0; s < 3; s += 2)
+		{
+			if (gaps[f][s] > plan->gape * 2.0f + 0.3f)
+			{
+				continue;
+			}
+			for (int k = 0; k < 9; k++)
+			{
+				int here = 13 + (k % 3 - 1) * steps[one] + (k / 3 - 1) * steps[other];
+				uint16_t a = blocks[here], b = blocks[here + (s - 1) * steps[f]];
+				float beside = fmaxf(gaps[one][k % 3], gaps[other][k / 3]);
+				uint32_t seed;
+				float wide;
+
+				if (a == 0 || b == 0 || a == b || -beside <= most)
+				{
+					continue;
+				}
+				seed = hash(a < b ? a : b, a < b ? b : a, (uint32_t)f, plan->seed + 62u);
+				if (random_of(seed, 1u) > 0.72f)
+				{
+					continue;
+				}
+				wide = 0.5f * plan->gape * (0.45f + 1.1f * random_of(seed, 2u)) * uneven * (1.0f - depth / (0.30f + 0.55f * random_of(seed, 3u))) + lip;
+				most = fmaxf(most, fminf(wide - gaps[f][s], -beside));
+			}
+		}
+	}
+	return most;
 }
 
 static void find_among(const crag_t *crag, const float at[3], among_t *among)
@@ -602,6 +651,7 @@ static void find_among(const crag_t *crag, const float at[3], among_t *among)
 			}
 		}
 	}
+	among->gap = crag->plan.gape > 0.0f && among->distance < 0.0f ? opened(crag, at, blocks, gaps, -among->distance) : -FAR_OFF;
 	among->plane_seed = among->face == 3 ? hash(among->block, 77u, 5u, crag->plan.seed)
 		: hash((uint32_t)among->face, (uint32_t)(cell[among->face] + (outside <= 0.0f && blocks[13] != 0 ? among->side : 1 - among->side)), 5u, crag->plan.seed);
 }
@@ -643,6 +693,11 @@ static float carve(const crag_t *crag, const float at[3], float finest, among_t 
 			distance = out;
 			*fresh = 0.4f;
 		}
+	}
+	if (among->gap > distance)
+	{
+		distance = among->gap;
+		*fresh = 0.25f;
 	}
 	if (finest > 0.0f)
 	{

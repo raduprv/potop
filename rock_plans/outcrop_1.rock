@@ -1,0 +1,18 @@
+# Quartzite, broken along its joints: an outcrop, a heap of big blocks, gaps between them
+
+stone quartzite
+moss 0.1
+lichen 0.2
+step 0.013
+triangles 45000 15000 5000 1200
+
+crag rock
+	size 2.4 3.3 1.9
+	block 1.25 0.95 1.15
+	lean 30 8 -6
+	peak 0.3 0.2
+	cuts 2
+	cracks 0.7
+	gape 0.10
+	worn 0.04
+	seed 58

@@ -1,0 +1,9 @@
+# A small block
+
+stone limestone
+moss 0.15
+lichen 0.3
+step 0.01
+triangles 8000 2600 800 250
+
+boulder 0 0.25 0 size 0.62 0.45 0.5 turn 0 8 6 point 0.25 knocked 0.65 round 0.03 rough 0.7 seed 71

@@ -1,0 +1,18 @@
+# Quartzite, broken along its joints: an outcrop, its beds standing steep
+
+stone quartzite
+moss 0.1
+lichen 0.2
+step 0.013
+triangles 45000 15000 5000 1200
+
+crag rock
+	size 2.6 2.9 2.2
+	block 1.2 0.75 1.4
+	lean 70 32 10
+	peak -0.5 -0.5
+	cuts 2
+	cracks 0.7
+	gape 0.10
+	worn 0.04
+	seed 90

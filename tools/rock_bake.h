@@ -23,6 +23,7 @@ typedef enum
 	ROCK_GRANITE,
 	ROCK_SANDSTONE,
 	ROCK_QUARTZITE,
+	ROCK_LIMESTONE,
 } rock_stone_t;
 
 // What the rock tells of a point of its surface
@@ -72,6 +73,13 @@ typedef struct
 // How much of them a sandstone shows
 #define ROCK_SANDSTONE_GRAIN 0.15f
 #define ROCK_QUARTZITE_GRAIN 0.22f
+#define ROCK_LIMESTONE_GRAIN 0.45f
+// How much of the crystals a stone shows (the granite: all)
+static inline float rock_grain_of(rock_stone_t stone)
+{
+	return stone == ROCK_SANDSTONE ? ROCK_SANDSTONE_GRAIN : (stone == ROCK_QUARTZITE ? ROCK_QUARTZITE_GRAIN : (stone == ROCK_LIMESTONE ? ROCK_LIMESTONE_GRAIN : 1.0f));
+}
+
 void rock_crystals(const float at[3], float *light, float *warmth, float *smooth);
 
 // Gives the mesh its texture coordinates and tangents (its vertices split

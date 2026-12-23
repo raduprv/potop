@@ -1,0 +1,13 @@
+# Three slabs standing close, the last one broken short
+
+stone limestone
+moss 0.15
+lichen 0.3
+step 0.018
+triangles 50000 16000 5000 1300
+
+boulder -0.7 1.6 0 size 0.8 2.2 0.6 turn 10 -3 5 point 0.5 peak -0.2 0 knocked 0.6 round 0.03 pits 0.6 seed 102
+boulder 0.75 1.2 0.25 size 0.7 1.75 0.6 turn 35 4 -6 point 0.5 peak 0.3 0 knocked 0.6 round 0.03 pits 0.5 seed 115
+boulder 1.95 0.5 -0.1 size 0.6 0.95 0.55 turn -20 0 -10 point 0.25 peak 0.2 0 knocked 0.65 round 0.03 seed 121
+boulder 0.2 0.15 1.5 size 0.85 0.36 0.6 turn 200 8 10 point 0.1 round 0.03 seed 133
+boulder -1.8 0.1 0.8 size 0.45 0.32 0.36 turn 30 5 5 round 0.03 rough 0.7 seed 140
