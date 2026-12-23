@@ -30,6 +30,9 @@ typedef enum
 	PLANKS_CANVAS,                         // tents' cloth, and their poles and ropes: rock_tent.h's
 	PLANKS_TARP,
 	PLANKS_STRIPED,
+	PLANKS_STRIPED_BLUE,
+	PLANKS_OLIVE,
+	PLANKS_NYLON,
 	PLANKS_COUNT,
 } planks_t;
 

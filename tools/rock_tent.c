@@ -19,7 +19,18 @@
 #define CLOTH_WIDTH 512
 #define PANEL 0.64f                        // meters: a width of cloth
 
-static const poles_sheet_t tent_poles = { SHEET_METERS, CLOTHS * CLOTH_WIDTH, true, { 1, 1, 0 }, { 62.0f, 290.0f, 0.0f }, { 0.012f, 1e9f, 1e9f }, { 0.0f, 0.06f }, 1.0f, { 0.0f, 0.010f, 0.030f, 0.070f } };
+static const poles_sheet_t wooden_poles = { SHEET_METERS, CLOTHS * CLOTH_WIDTH, true, false, { 1, 1, 0 }, { 62.0f, 290.0f, 0.0f }, { 0.012f, 1e9f, 1e9f }, { 0.0f, 0.06f }, 1.0f, { 0.0f, 0.010f, 0.030f, 0.070f } };
+static const poles_sheet_t metal_poles = { SHEET_METERS, CLOTHS * CLOTH_WIDTH, true, true, { 1, 1, 0 }, { 62.0f, 290.0f, 0.0f }, { 0.0056f, 1e9f, 1e9f }, { 0.0f, 0.0f }, 1.0f, { 0.0f, 0.010f, 0.030f, 0.070f } };
+
+static bool modern(planks_t cloth)
+{
+	return cloth == PLANKS_OLIVE || cloth == PLANKS_NYLON;
+}
+
+static const poles_sheet_t *poles_of(planks_t cloth)
+{
+	return modern(cloth) ? &metal_poles : &wooden_poles;
+}
 
 // ---------------------------------------------------------------------------
 // The sheet's picture
@@ -40,17 +51,20 @@ static float stitch(float off, float along, float length, float thick)
 // A width of cloth at a place: x from its middle, s from its hem (meters)
 static texel_t cloth_texel(planks_t cloth, int which, float x, float s)
 {
-	static const float tones[3][CLOTHS][3] =
+	static const float tones[PLANKS_COUNT - PLANKS_CANVAS][CLOTHS][3] =
 	{
 		{ { 0.560f, 0.500f, 0.395f }, { 0.515f, 0.465f, 0.375f }, { 0.480f, 0.455f, 0.360f } },
 		{ { 0.290f, 0.370f, 0.405f }, { 0.325f, 0.395f, 0.415f }, { 0.265f, 0.345f, 0.380f } },
 		{ { 0.640f, 0.580f, 0.465f }, { 0.455f, 0.190f, 0.150f }, { 0.600f, 0.535f, 0.415f } },
+		{ { 0.630f, 0.585f, 0.485f }, { 0.185f, 0.265f, 0.365f }, { 0.590f, 0.540f, 0.435f } },
+		{ { 0.310f, 0.315f, 0.205f }, { 0.285f, 0.285f, 0.195f }, { 0.335f, 0.330f, 0.225f } },
+		{ { 0.555f, 0.335f, 0.175f }, { 0.455f, 0.465f, 0.455f }, { 0.285f, 0.345f, 0.265f } },
 	};
 	static const float mud[3] = { 0.270f, 0.215f, 0.155f }, tide[3] = { 0.335f, 0.265f, 0.175f }, thread[3] = { 0.640f, 0.590f, 0.480f }, dark[3] = { 0.105f, 0.090f, 0.075f };
 	static const float worn[3] = { 0.660f, 0.620f, 0.540f }, algae[3] = { 0.235f, 0.250f, 0.150f }, tape[3] = { 0.430f, 0.435f, 0.430f }, steel[3] = { 0.480f, 0.470f, 0.450f };
-	bool plastic = cloth == PLANKS_TARP;
+	bool nylon = cloth == PLANKS_NYLON, plastic = cloth == PLANKS_TARP || nylon, dyed = (cloth == PLANKS_STRIPED || cloth == PLANKS_STRIPED_BLUE) && which == 1;
 	uint32_t seed = 5000u + 200u * (uint32_t)cloth + 37u * (uint32_t)which;
-	texel_t texel = { .rough = plastic ? 0.58f : 0.94f };
+	texel_t texel = { .rough = nylon ? 0.62f : (plastic ? 0.58f : 0.94f) };
 	float half = 0.5f * PANEL;
 	float warp = noise(x * 620.0f, s * 60.0f, 0.5f, seed + 1u), weft = noise(x * 60.0f, s * 620.0f, 0.5f, seed + 2u);
 	float slub = smooth_step(0.45f, 0.75f, noise(x * 380.0f, s * 18.0f, 0.5f, seed + 3u)) + smooth_step(0.45f, 0.75f, noise(x * 18.0f, s * 380.0f, 0.5f, seed + 4u));
@@ -79,15 +93,18 @@ static texel_t cloth_texel(planks_t cloth, int which, float x, float s)
 		float fold = fmaxf(1.0f - smooth_step(0.0f, 0.007f, fabsf(x)), 1.0f - smooth_step(0.0f, 0.007f, fabsf(s / 0.42f - floorf(s / 0.42f + 0.5f)) * 0.42f));
 		float scuffed = clamped(0.75f * fold * (0.5f + noise(x * 40.0f, s * 40.0f, 0.5f, seed + 16u)) + 0.40f * fine_crease * smooth_step(0.0f, 0.5f, noise(x * 11.0f, s * 11.0f, 0.5f, seed + 17u)));
 
+		// (thin stuff, folded anyhow)
+		fold *= nylon ? 0.0f : 1.0f;
+		scuffed *= nylon ? 0.45f : 1.0f;
 		texel.height += 0.00012f * net + 0.0009f * fold;
 		mix(texel.color, worn, 0.06f * net + 0.55f * scuffed);
-		mix(texel.color, algae, 0.28f * clamped(smooth_step(0.1f, 0.7f, damp) + 0.4f * muddy));
+		mix(texel.color, algae, (nylon ? 0.16f : 0.28f) * clamped(smooth_step(0.1f, 0.7f, damp) + 0.4f * muddy));
 		texel.rough += 0.25f * scuffed + 0.15f * clamped(damp);
 	}
 	else
 	{
 		// (dyed cloth shows it sooner)
-		mix(texel.color, worn, (cloth == PLANKS_STRIPED && which == 1 ? 0.35f : 1.0f) * (0.16f * crease + 0.10f * fine_crease));
+		mix(texel.color, worn, (dyed || cloth == PLANKS_OLIVE ? 0.30f : 1.0f) * (0.16f * crease + 0.10f * fine_crease));
 	}
 	// The rain's: rings where it dried, streaks
 	mix(texel.color, tide, (plastic ? 0.07f : 0.10f) * smooth_step(0.18f, 0.40f, damp) + (plastic ? 0.10f : 0.15f) * (1.0f - smooth_step(0.0f, 0.045f, fabsf(damp - 0.21f))));
@@ -106,7 +123,7 @@ static texel_t cloth_texel(planks_t cloth, int which, float x, float s)
 		float in = fminf(wide - fabsf(px), high - fabsf(ps)) + (plastic ? 0.002f : 0.004f) * noise(px * 45.0f, ps * 45.0f, 0.5f, own + 6u);
 		float on;
 
-		if ((cloth == PLANKS_STRIPED && which != 2))
+		if (((cloth == PLANKS_STRIPED || cloth == PLANKS_STRIPED_BLUE) && which != 2))
 		{
 			continue;
 		}
@@ -154,7 +171,7 @@ static texel_t cloth_texel(planks_t cloth, int which, float x, float s)
 	}
 	mix(texel.color, thread, 0.55f * holes);
 	texel.height += 0.0004f * holes;
-	if (plastic)
+	if (cloth == PLANKS_TARP)
 	{
 		float ex = fabsf(x) - 0.5f * half, off = sqrtf(ex * ex + (s - 0.023f) * (s - 0.023f));
 
@@ -174,7 +191,7 @@ static texel_t sheet_texel(const void *of, float across, float s)
 	float place = across * 2048.0f / SHEET_METERS;
 	int which = (int)(place / CLOTH_WIDTH);
 
-	return which < CLOTHS ? cloth_texel(sheet->cloth, which, across - ((float)which + 0.5f) * PANEL, s) : poles_texel(&tent_poles, place, s);
+	return which < CLOTHS ? cloth_texel(sheet->cloth, which, across - ((float)which + 0.5f) * PANEL, s) : poles_texel(poles_of(sheet->cloth), place, s);
 }
 
 // ---------------------------------------------------------------------------
@@ -408,7 +425,7 @@ static void slopes(const cloth_t *cloth, int step, int column, int row, float al
 // Its rows from first to last (either way), its foot at from on the sheet
 // (meters), its head at to; both its sides. widths: which width of cloth
 // each panel is, over and over
-static void cloth_add(prop_mesh_t *mesh, const cloth_t *cloth, int level, int first, int last, float from, float to, const int *widths, int width_count, const float at[2])
+static void cloth_add(prop_mesh_t *mesh, const cloth_t *cloth, int level, int first, int last, float from, float to, const int *widths, int width_count, bool by_height, const float at[2])
 {
 	int step = 1 << level, direction = last > first ? 1 : -1, high = (last - first) * direction;
 
@@ -462,7 +479,7 @@ static void cloth_add(prop_mesh_t *mesh, const cloth_t *cloth, int level, int fi
 					share = mirrored > 0.0f ? share : 1.0f - share;
 					position[0] += at[0];
 					position[2] += at[1];
-					row_now[i] = add_vertex(mesh, position, normal, tangent, ((float)width * CLOTH_WIDTH + 1.5f + (CLOTH_WIDTH - 3.0f) * share) / 2048.0f, (from + (to - from) * (float)j / (float)high) / SHEET_TALL);
+					row_now[i] = add_vertex(mesh, position, normal, tangent, ((float)width * CLOTH_WIDTH + 1.5f + (CLOTH_WIDTH - 3.0f) * share) / 2048.0f, (by_height ? cloth->flat[cell(cloth, column, row)][1] : from + (to - from) * (float)j / (float)high) / SHEET_TALL);
 				}
 				for (int i = 0; j > 0 && i < CELLS; i += step)
 				{
@@ -478,8 +495,8 @@ static void cloth_add(prop_mesh_t *mesh, const cloth_t *cloth, int level, int fi
 // ---------------------------------------------------------------------------
 // The tents: what holds them, then their cloths
 
-#define MOST_CLOTHS 6
-#define MOST_POLES 160
+#define MOST_CLOTHS 24
+#define MOST_POLES 260
 
 typedef struct
 {
@@ -488,6 +505,7 @@ typedef struct
 	float from, to;
 	int widths[4];
 	int width_count;
+	bool by_height;                        // its places on the sheet are as high as it was cut
 	bool borrowed;                         // the cloth is another piece's: its other half
 } piece_t;
 
@@ -498,6 +516,8 @@ typedef struct
 	int piece_count;
 	rock_wood_t poles[MOST_POLES];
 	int pole_count;
+	float cord;                            // its ropes' radius, its pegs'
+	float peg;
 	bool ok;
 } tent_t;
 
@@ -548,7 +568,7 @@ static void rope_between(tent_t *tent, float ax, float ay, float az, float bx, f
 	{
 		float t = (float)i / 4.0f;
 
-		put_point(rope, i, ax + (bx - ax) * t, ay + (by - ay) * t - sag * 4.0f * t * (1.0f - t), az + (bz - az) * t, 0.0075f);
+		put_point(rope, i, ax + (bx - ax) * t, ay + (by - ay) * t - sag * 4.0f * t * (1.0f - t), az + (bz - az) * t, tent->cord);
 	}
 }
 
@@ -568,7 +588,7 @@ static void lash(tent_t *tent, float x, float y, float z, const float way_in[3],
 		float angle = TURN * (float)i / 7.0f, along = 0.015f * ((float)i / 7.0f - 0.5f * (float)turns);
 
 		put_point(rope, i, x + radius * (cosf(angle) * side[0] + sinf(angle) * up[0]) + way[0] * along, y + radius * (cosf(angle) * side[1] + sinf(angle) * up[1]) + way[1] * along,
-			z + radius * (cosf(angle) * side[2] + sinf(angle) * up[2]) + way[2] * along, 0.0075f);
+			z + radius * (cosf(angle) * side[2] + sinf(angle) * up[2]) + way[2] * along, tent->cord);
 	}
 }
 
@@ -585,7 +605,7 @@ static void peg(tent_t *tent, float x, float z, float from_x, float from_z)
 	{
 		float y = -0.16f + 0.15f * (float)i;
 
-		put_point(pole, i, x + away[0] * y * 0.45f, y, z + away[1] * y * 0.45f, 0.0165f);
+		put_point(pole, i, x + away[0] * y * 0.45f, y, z + away[1] * y * 0.45f, tent->peg);
 	}
 }
 
@@ -595,7 +615,7 @@ static void rope_to_peg(tent_t *tent, float ax, float ay, float az, float x, flo
 
 	peg(tent, x, z, ax, az);
 	rope_between(tent, ax, ay, az, x, 0.085f, z, sag);
-	lash(tent, x + 0.0f, 0.085f, z, (float[3]){ 0.0f, 1.0f, 0.0f }, 0.022f, 1);
+	lash(tent, x + 0.0f, 0.085f, z, (float[3]){ 0.0f, 1.0f, 0.0f }, tent->peg + 0.0055f, 1);
 }
 
 static piece_t *new_piece(tent_t *tent, int panels, int rows, cloth_shape_t shape, const void *of, float from, float to)
@@ -909,113 +929,197 @@ static void make_lean_to(tent_t *tent)
 	cloth_hang(&roof->cloth, 1.012f, 1.010f, NULL, 0);
 }
 
-// --- Round ---
+// --- Pavilions: walls, a roof, round some outline ---
 
-#define ROUND_PANELS 20
-#define ROUND_RADIUS 2.08f
-#define ROUND_POST 1.80f
-#define ROUND_WALL 1.92f
-#define ROUND_HIGH 3.40f
-
-// How far out the poles from post to post are, by the angle, of what is so far out at the posts
-static float straight(float angle, float radius)
+// Its outline at the eaves: a rectangle grown by a radius all round (none of
+// it but the radius: a circle), walked from the middle of its front, as
+// seen from above against the clock
+typedef struct
 {
-	const float half = TURN / ROUND_PANELS;
-	float t = angle / (2.0f * half) + 0.5f;
+	int panels;                            // round it; its posts are at the odd borders, its door between the first and the last
+	float core_x, core_z;                  // half the rectangle
+	float radius;
+	float ridge;                           // half as long as its top is
+	float wall, high;
+	int roof[4], fringe[4], walls[4];      // which widths of cloth, over and over
+} hall_t;
 
-	// (the posts are at the odd borders)
-	t = (t - floorf(t) - 0.5f) * 2.0f * half;
-	return radius * cosf(half) / cosf(t);
+static const hall_t round_hall = { 20, 0.0f, 0.0f, 2.08f, 0.0f, 1.92f, 3.40f, { 0, 1, 2, 1 }, { 1, 2, 1, 0 }, { 0, 2, 0, 0 } };
+static const hall_t long_hall = { 30, 1.82f, 0.0f, 1.90f, 1.82f, 2.00f, 3.45f, { 0, 1, 2, 1 }, { 1, 0, 1, 2 }, { 0, 0, 2, 0 } };
+static const hall_t square_hall = { 24, 1.80f, 1.80f, 0.15f, 0.0f, 1.95f, 3.35f, { 1, 1, 1, 1 }, { 0, 1, 2, 1 }, { 0, 2, 0, 0 } };
+
+#define HALL_POST -0.28f                   // its posts, from its eaves
+
+// So far round it (0..1), so far out from its eaves; which way is out there
+static void hall_outline(const hall_t *hall, float a, float off, float out[2], float outward[2])
+{
+	float quarter = 0.25f * TURN * hall->radius;
+	const float lengths[9] = { hall->core_x, quarter, 2.0f * hall->core_z, quarter, 2.0f * hall->core_x, quarter, 2.0f * hall->core_z, quarter, hall->core_x };
+	static const float corner_x[4] = { 1.0f, 1.0f, -1.0f, -1.0f }, corner_z[4] = { 1.0f, -1.0f, -1.0f, 1.0f };
+	float along = (a - floorf(a)) * 4.0f * (hall->core_x + hall->core_z + quarter);
+	float core[2] = { 0.0f, hall->core_z }, angle = 0.0f;
+	int leg = 0;
+
+	while (leg < 8 && along > lengths[leg])
+	{
+		along -= lengths[leg++];
+	}
+	if (leg % 2 == 1)
+	{
+		int corner = leg / 2;
+
+		angle = 0.25f * TURN * ((float)corner + along / fmaxf(quarter, 1e-6f));
+		core[0] = corner_x[corner] * hall->core_x;
+		core[1] = corner_z[corner] * hall->core_z;
+	}
+	else
+	{
+		angle = 0.25f * TURN * (float)(leg / 2);
+		switch (leg)
+		{
+			case 0: core[0] = along; core[1] = hall->core_z; break;
+			case 2: core[0] = hall->core_x; core[1] = hall->core_z - along; break;
+			case 4: core[0] = hall->core_x - along; core[1] = -hall->core_z; break;
+			case 6: core[0] = -hall->core_x; core[1] = along - hall->core_z; break;
+			default: core[0] = along - hall->core_x; core[1] = hall->core_z; break;
+		}
+	}
+	outward[0] = sinf(angle);
+	outward[1] = cosf(angle);
+	out[0] = core[0] + (hall->radius + off) * outward[0];
+	out[1] = core[1] + (hall->radius + off) * outward[1];
 }
 
-static void round_roof_shape(const void *shape, float a, float b, float out[3])
+// On the straight poles from post to post, and so far out from them
+static void hall_poles(const hall_t *hall, float a, float off, float out[2])
 {
-	float angle = TURN * a, radius = ROUND_RADIUS + (0.062f - ROUND_RADIUS) * b;
+	float border = (a - floorf(a)) * (float)hall->panels, from = 2.0f * floorf(0.5f * (border - 1.0f)) + 1.0f;
+	float one[2], other[2], unused[2], outward[2], share = 0.5f * (border - from);
 
-	(void)shape;
-	out[0] = radius * sinf(angle);
-	out[1] = ROUND_WALL + (ROUND_HIGH - ROUND_WALL) * b;
-	out[2] = radius * cosf(angle);
+	hall_outline(hall, a, 0.0f, unused, outward);
+	hall_outline(hall, from / (float)hall->panels, HALL_POST, one, unused);
+	hall_outline(hall, (from + 2.0f) / (float)hall->panels, HALL_POST, other, unused);
+	for (int k = 0; k < 2; k++)
+	{
+		out[k] = one[k] + (other[k] - one[k]) * share + outward[k] * off;
+	}
 }
 
-static void round_fringe_shape(const void *shape, float a, float b, float out[3])
+static void hall_roof_shape(const void *shape, float a, float b, float out[3])
 {
-	float angle = TURN * a, scallop = fabsf(sinf(0.5f * TURN * a * ROUND_PANELS));
+	const hall_t *hall = shape;
+	float eave[2], outward[2], top;
 
-	(void)shape;
-	out[0] = (ROUND_RADIUS + 0.012f) * sinf(angle);
-	out[1] = ROUND_WALL - (0.17f + 0.09f * sqrtf(scallop)) * (1.0f - b);
-	out[2] = (ROUND_RADIUS + 0.012f) * cosf(angle);
+	hall_outline(hall, a, 0.0f, eave, outward);
+	top = fminf(fmaxf(eave[0], -hall->ridge), hall->ridge);
+	out[0] = eave[0] + (top + 0.062f * outward[0] - eave[0]) * b;
+	out[1] = hall->wall + (hall->high - hall->wall) * b;
+	out[2] = eave[1] + (0.062f * outward[1] - eave[1]) * b;
 }
 
-static void round_wall_shape(const void *shape, float a, float b, float out[3])
+static void hall_fringe_shape(const void *shape, float a, float b, float out[3])
 {
-	float angle = TURN * (1.0f + a * (ROUND_PANELS - 2)) / ROUND_PANELS, radius = 2.03f + (straight(angle, ROUND_POST + 0.055f) - 2.03f) * b;
+	const hall_t *hall = shape;
+	float scallop = fabsf(sinf(0.5f * TURN * a * (float)hall->panels)), at[2], outward[2];
 
-	(void)shape;
-	out[0] = radius * sinf(angle);
-	out[1] = 0.02f + (ROUND_WALL - 0.11f) * b;
-	out[2] = radius * cosf(angle);
+	hall_outline(hall, a, 0.012f, at, outward);
+	out[0] = at[0];
+	out[1] = hall->wall - (0.17f + 0.09f * sqrtf(scallop)) * (1.0f - b);
+	out[2] = at[1];
 }
+
+static void hall_wall_shape(const void *shape, float a, float b, float out[3])
+{
+	const hall_t *hall = shape;
+	float share = (1.0f + a * (float)(hall->panels - 2)) / (float)hall->panels, foot[2], head[2], outward[2];
+
+	hall_outline(hall, share, -0.05f, foot, outward);
+	hall_poles(hall, share, 0.055f, head);
+	out[0] = foot[0] + (head[0] - foot[0]) * b;
+	out[1] = 0.02f + (hall->wall - 0.11f) * b;
+	out[2] = foot[1] + (head[1] - foot[1]) * b;
+}
+
+typedef struct
+{
+	const hall_t *hall;
+	float side;
+} curtain_t;
 
 // Drawn to the door's side, tied there at half its height
-static void round_curtain_shape(const void *shape, float a, float b, float out[3])
+static void hall_curtain_shape(const void *shape, float a, float b, float out[3])
 {
-	float side = *(const float *)shape;
+	const curtain_t *curtain = shape;
+	float round = 4.0f * (curtain->hall->core_x + curtain->hall->core_z) + TURN * curtain->hall->radius;
 	float tied = expf(-(b - 0.52f) * (b - 0.52f) / 0.020f);
 	float wide = (0.17f + 0.07f * b * b) * (1.0f - 0.50f * tied);
 	float pleat = sinf(TURN * 3.5f * a) * (0.040f + 0.010f * sinf(3.0f * b)) * (1.0f - 0.45f * tied);
-	float angle = side * (TURN / ROUND_PANELS - (0.02f + a * wide) / 1.90f), radius = straight(angle, ROUND_POST + 0.075f) + 0.08f * (1.0f - b) + pleat;
+	float at[2];
 
-	out[0] = radius * sinf(angle);
-	out[1] = 0.035f + (ROUND_WALL - 0.13f) * b;
-	out[2] = radius * cosf(angle);
+	hall_poles(curtain->hall, curtain->side * (1.0f / (float)curtain->hall->panels - (0.022f + 1.1f * a * wide) / round), 0.075f + 0.08f * (1.0f - b) + pleat, at);
+	out[0] = at[0];
+	out[1] = 0.035f + (curtain->hall->wall - 0.13f) * b;
+	out[2] = at[1];
 }
 
-static void make_pavilion(tent_t *tent)
+static void make_hall(tent_t *tent, const hall_t *hall)
 {
-	static const float sides[2] = { -1.0f, 1.0f };
-	const int rows = 40;
-	piece_t *roof = new_piece(tent, ROUND_PANELS, rows, round_roof_shape, NULL, 0.42f, 2.52f);
-	piece_t *fringe = new_piece(tent, ROUND_PANELS, 8, round_fringe_shape, NULL, 0.45f, 0.71f);
-	piece_t *wall = new_piece(tent, ROUND_PANELS - 2, rows, round_wall_shape, NULL, 0.0f, 1.90f);
-	piece_t *curtains[2];
-	rod_t rods[ROUND_PANELS / 2];
+	const int rows = 40, panels = hall->panels;
+	piece_t *roof = new_piece(tent, panels, rows, hall_roof_shape, hall, 0.42f, 2.52f);
+	piece_t *fringe = new_piece(tent, panels, 8, hall_fringe_shape, hall, 0.45f, 0.71f);
+	piece_t *wall = new_piece(tent, panels - 2, rows, hall_wall_shape, hall, 0.0f, hall->wall - 0.02f);
+	rod_t rods[24];
 
 	for (int c = 0; c < 2; c++)
 	{
-		curtains[c] = new_piece(tent, 4, rows, round_curtain_shape, &sides[c], 0.0f, 1.88f);
-		curtains[c]->widths[0] = curtains[c]->widths[1] = curtains[c]->widths[2] = 1;
+		curtain_t curtain = { hall, c == 0 ? -1.0f : 1.0f };
+		piece_t *piece = new_piece(tent, 4, rows, hall_curtain_shape, &curtain, 0.0f, hall->wall - 0.04f);
+		float at[2];
+
+		piece->widths[0] = piece->widths[1] = piece->widths[2] = 1;
+		hall_poles(hall, curtain.side * (1.0f / (float)panels - 0.0065f), 0.10f, at);
+		lash(tent, at[0], 0.035f + 0.52f * (hall->wall - 0.13f), at[1], (float[3]){ 0.0f, 1.0f, 0.0f }, 0.068f, 2);
 	}
 	if (!tent->ok)
 	{
 		return;
 	}
-	// (red and cream in turn, the fringe the other way about)
 	roof->width_count = fringe->width_count = wall->width_count = 4;
-	memcpy(roof->widths, (int[4]){ 0, 1, 2, 1 }, sizeof(roof->widths));
-	memcpy(fringe->widths, (int[4]){ 1, 2, 1, 0 }, sizeof(fringe->widths));
-	memcpy(wall->widths, (int[4]){ 0, 2, 0, 0 }, sizeof(wall->widths));
+	memcpy(roof->widths, hall->roof, sizeof(roof->widths));
+	memcpy(fringe->widths, hall->fringe, sizeof(fringe->widths));
+	memcpy(wall->widths, hall->walls, sizeof(wall->widths));
 	roof->cloth.closed = fringe->cloth.closed = true;
-	pole_between(tent, 0.0f, -0.3f, 0.0f, 0.0f, ROUND_HIGH + 0.24f, 0.0f, 0.052f, 0.010f);
-	lash(tent, 0.0f, ROUND_HIGH + 0.012f, 0.0f, (float[3]){ 0.0f, 1.0f, 0.0f }, 0.060f, 3);
-	for (int border = 1; border < ROUND_PANELS; border += 2)
+	for (int side = hall->ridge > 0.0f ? -1 : 1; side <= 1; side += 2)
 	{
-		float angle = TURN * (float)border / ROUND_PANELS, next = TURN * (float)(border + 2) / ROUND_PANELS;
-		float x = sinf(angle), z = cosf(angle), far = 3.45f + 0.12f * any(tent, 30u + (uint32_t)border);
+		float x = hall->ridge * (float)side;
 
-		pole_between(tent, ROUND_POST * x, -0.3f, ROUND_POST * z, ROUND_POST * x, ROUND_WALL - 0.02f, ROUND_POST * z, 0.027f, 0.010f);
-		pole_between(tent, ROUND_POST * x, ROUND_WALL - 0.08f, ROUND_POST * z, ROUND_POST * sinf(next), ROUND_WALL - 0.08f, ROUND_POST * cosf(next), 0.021f, 0.004f);
-		rods[border / 2] = (rod_t){ { ROUND_POST * x, ROUND_WALL - 0.08f, ROUND_POST * z }, { ROUND_POST * sinf(next), ROUND_WALL - 0.08f, ROUND_POST * cosf(next) }, 0.034f };
-		lash(tent, ROUND_POST * x, ROUND_WALL - 0.08f, ROUND_POST * z, (float[3]){ 0.0f, 1.0f, 0.0f }, 0.040f, 2);
+		pole_between(tent, x, -0.3f, 0.0f, x, hall->high + 0.24f, 0.0f, 0.052f, 0.010f);
+		lash(tent, x, hall->high + 0.012f, 0.0f, (float[3]){ 0.0f, 1.0f, 0.0f }, 0.060f, 3);
+	}
+	if (hall->ridge > 0.0f)
+	{
+		pole_between(tent, -hall->ridge, hall->high - 0.03f, 0.0f, hall->ridge, hall->high - 0.03f, 0.0f, 0.045f, 0.006f);
+	}
+	for (int border = 1; border < panels; border += 2)
+	{
+		float a = (float)border / (float)panels, eave[2], post[2], next[2], stake[2], outward[2];
+
+		hall_outline(hall, a, 0.0f, eave, outward);
+		hall_outline(hall, a, HALL_POST, post, outward);
+		hall_outline(hall, (float)(border + 2) / (float)panels, HALL_POST, next, stake);
+		hall_outline(hall, a, 1.37f + 0.12f * any(tent, 30u + (uint32_t)border), stake, outward);
+		pole_between(tent, post[0], -0.3f, post[1], post[0], hall->wall - 0.02f, post[1], 0.027f, 0.010f);
+		pole_between(tent, post[0], hall->wall - 0.08f, post[1], next[0], hall->wall - 0.08f, next[1], 0.021f, 0.004f);
+		rods[border / 2] = (rod_t){ { post[0], hall->wall - 0.08f, post[1] }, { next[0], hall->wall - 0.08f, next[1] }, 0.034f };
+		lash(tent, post[0], hall->wall - 0.08f, post[1], (float[3]){ 0.0f, 1.0f, 0.0f }, 0.040f, 2);
 		roof->cloth.held[cell(&roof->cloth, border * CELLS, 0)] = true;
-		rope_to_peg(tent, ROUND_RADIUS * x, ROUND_WALL, ROUND_RADIUS * z, far * x, far * z);
+		rope_to_peg(tent, eave[0], hall->wall, eave[1], stake[0], stake[1]);
 	}
 	for (int column = 0; column <= roof->cloth.columns; column++)
 	{
 		roof->cloth.held[cell(&roof->cloth, column, rows)] = true;
 	}
-	cloth_hang(&roof->cloth, 1.004f, 1.006f, rods, ROUND_PANELS / 2);
+	cloth_hang(&roof->cloth, 1.004f, 1.006f, rods, panels / 2);
 	for (int column = 0; column <= fringe->cloth.columns; column++)
 	{
 		size_t i = cell(&fringe->cloth, column, 8);
@@ -1030,9 +1134,11 @@ static void make_pavilion(tent_t *tent)
 		if (column % CELLS == 0)
 		{
 			const float *at = wall->cloth.at[cell(&wall->cloth, column, 0)];
+			float foot[2], outward[2];
 
+			hall_outline(hall, (1.0f + (float)(column / CELLS)) / (float)panels, 0.0f, foot, outward);
 			wall->cloth.held[cell(&wall->cloth, column, 0)] = true;
-			peg(tent, at[0] * 1.02f, at[2] * 1.02f, 0.0f, 0.0f);
+			peg(tent, at[0] + 0.04f * outward[0], at[2] + 0.04f * outward[1], at[0] - outward[0], at[2] - outward[1]);
 		}
 	}
 	for (int row = 0; row <= rows; row += 8)
@@ -1041,20 +1147,775 @@ static void make_pavilion(tent_t *tent)
 		wall->cloth.held[cell(&wall->cloth, wall->cloth.columns, row)] = true;
 	}
 	cloth_hang(&wall->cloth, 1.035f, 1.012f, NULL, 0);
-	for (int c = 0; c < 2; c++)
-	{
-		float angle = sides[c] * (TURN / ROUND_PANELS - 0.045f);
+}
 
-		lash(tent, 1.90f * sinf(angle), 0.035f + 0.52f * (ROUND_WALL - 0.13f), 1.90f * cosf(angle), (float[3]){ 0.0f, 1.0f, 0.0f }, 0.068f, 2);
+static void make_round(tent_t *tent)
+{
+	make_hall(tent, &round_hall);
+}
+
+static void make_long(tent_t *tent)
+{
+	make_hall(tent, &long_hall);
+}
+
+static void make_square(tent_t *tent)
+{
+	make_hall(tent, &square_hall);
+}
+
+// --- A bell ---
+
+#define BELL_PANELS 20
+#define BELL_DOOR 2                        // panels, to each side of its front's middle
+#define BELL_RADIUS 2.10f
+#define BELL_HIGH 2.95f
+#define BELL_SEAM 40                       // the row its lower cloths end at, the upper begin
+
+// A place turned about a line, by an angle, the way that takes it outward
+static void turn_about(float at[3], const float from[3], const float to[3], float angle, const float outward[3])
+{
+	float way[3], off[3], turned[3], along;
+
+	for (int k = 0; k < 3; k++)
+	{
+		way[k] = to[k] - from[k];
+		off[k] = at[k] - from[k];
+	}
+	unit(way);
+	along = dot(off, way);
+	cross(way, off, turned);
+	for (int k = 0; k < 3; k++)
+	{
+		at[k] = from[k] + way[k] * along + (off[k] - way[k] * along) * cosf(angle);
+	}
+	for (int k = 0; k < 3; k++)
+	{
+		at[k] += turned[k] * (dot(turned, outward) >= 0.0f ? 1.0f : -1.0f) * sinf(angle);
 	}
 }
 
-static void make_tent(const rock_tent_t *plan, tent_t *tent)
+static void bell_place(float border, float b, float out[3])
 {
-	static void (*const makers[TENT_KIND_COUNT])(tent_t *) = { make_tall_ridge, make_low_ridge, make_fly, make_lean_to, make_pavilion };
+	float angle = TURN * border / BELL_PANELS, radius = BELL_RADIUS + (0.055f - BELL_RADIUS) * b;
+
+	out[0] = radius * sinf(angle);
+	out[1] = 0.03f + BELL_HIGH * b;
+	out[2] = radius * cosf(angle);
+}
+
+static void bell_shape(const void *shape, float a, float b, float out[3])
+{
+	(void)shape;
+	bell_place((float)BELL_DOOR + a * (float)(BELL_PANELS - 2 * BELL_DOOR), b, out);
+}
+
+typedef struct
+{
+	float side, open;
+} bell_flap_t;
+
+static void bell_flap_shape(const void *shape, float a, float b, float out[3])
+{
+	const bell_flap_t *flap = shape;
+	float from[3], to[3], outward[3];
+
+	bell_place(flap->side * BELL_DOOR * (1.0f - a), b, out);
+	bell_place(flap->side * BELL_DOOR, 0.0f, from);
+	bell_place(flap->side * BELL_DOOR, 1.0f, to);
+	bell_place(0.0f, 0.0f, outward);
+	turn_about(out, from, to, flap->open, outward);
+	out[1] = fmaxf(out[1], 0.03f);
+}
+
+// Its rows over the seam, from the same cloth
+static void sew_upper(tent_t *tent, piece_t *piece)
+{
+	piece_t *upper = &tent->pieces[tent->piece_count++];
+
+	*upper = *piece;
+	upper->borrowed = true;
+	piece->last = BELL_SEAM;
+	piece->to = 2.25f;
+	upper->first = BELL_SEAM;
+	upper->from = 0.55f;
+	upper->to = 1.95f;
+	upper->widths[0] = piece->widths[1];
+	upper->widths[1] = piece->widths[2];
+	upper->widths[2] = piece->widths[0];
+}
+
+static void make_bell(tent_t *tent)
+{
+	const int rows = 64;
+	piece_t *roof = new_piece(tent, BELL_PANELS - 2 * BELL_DOOR, rows, bell_shape, NULL, 0.0f, 2.25f);
+
+	if (!tent->ok)
+	{
+		return;
+	}
+	pole_between(tent, 0.0f, -0.3f, 0.0f, 0.0f, BELL_HIGH + 0.24f, 0.0f, 0.050f, 0.012f);
+	lash(tent, 0.0f, BELL_HIGH + 0.045f, 0.0f, (float[3]){ 0.0f, 1.0f, 0.0f }, 0.057f, 3);
+	for (int column = 0; column <= roof->cloth.columns; column++)
+	{
+		roof->cloth.held[cell(&roof->cloth, column, rows)] = true;
+		if (column % CELLS == 0)
+		{
+			size_t i = cell(&roof->cloth, column, 0);
+			const float *at = roof->cloth.at[i];
+			float x = at[0] * 1.065f, z = at[2] * 1.065f;
+
+			roof->cloth.held[i] = true;
+			peg(tent, x, z, 0.0f, 0.0f);
+			rope_between(tent, at[0], at[1] + 0.02f, at[2], x, 0.06f, z, 0.0f);
+		}
+	}
+	for (int row = 0; row <= rows; row += 8)
+	{
+		roof->cloth.held[cell(&roof->cloth, 0, row)] = true;
+		roof->cloth.held[cell(&roof->cloth, roof->cloth.columns, row)] = true;
+	}
+	for (int k = 0; k < 5; k++)
+	{
+		// (stayed from half its height, on its seams)
+		static const int borders[5] = { 3, 6, 10, 14, 17 };
+		size_t i = cell(&roof->cloth, (borders[k] - BELL_DOOR) * CELLS, 32);
+		const float *at = roof->cloth.at[i];
+		float away = (3.05f + 0.12f * any(tent, 11u + (uint32_t)k)) / sqrtf(at[0] * at[0] + at[2] * at[2]);
+
+		roof->cloth.held[i] = true;
+		rope_to_peg(tent, at[0], at[1], at[2], at[0] * away, at[2] * away);
+	}
+	cloth_hang(&roof->cloth, 1.008f, 1.010f, NULL, 0);
+	for (int side = -1; side <= 1; side += 2)
+	{
+		bell_flap_t flap = { (float)side, 2.35f + 0.20f * any(tent, 3u + (uint32_t)side) };
+		piece_t *piece = new_piece(tent, BELL_DOOR, rows, bell_flap_shape, &flap, 0.0f, 2.25f);
+		const float *corner;
+
+		if (!tent->ok)
+		{
+			return;
+		}
+		for (int row = 0; row <= rows; row++)
+		{
+			size_t i = cell(&piece->cloth, 0, row);
+
+			piece->cloth.held[i] = true;
+			memcpy(piece->cloth.at[i], roof->cloth.at[cell(&roof->cloth, side > 0 ? 0 : roof->cloth.columns, row)], 3 * sizeof(float));
+		}
+		for (int column = 0; column <= piece->cloth.columns; column++)
+		{
+			piece->cloth.held[cell(&piece->cloth, column, rows)] = true;
+		}
+		piece->cloth.held[cell(&piece->cloth, piece->cloth.columns, 0)] = true;
+		cloth_hang(&piece->cloth, 1.02f, 1.02f, NULL, 0);
+		corner = piece->cloth.at[cell(&piece->cloth, piece->cloth.columns, 0)];
+		rope_to_peg(tent, corner[0], corner[1], corner[2], corner[0] + 0.45f * (float)side, corner[2] + 0.35f);
+		sew_upper(tent, piece);
+	}
+	sew_upper(tent, roof);
+}
+
+// --- A market's stall ---
+
+#define STALL_HALF 1.60f
+
+static void stall_roof_shape(const void *shape, float a, float b, float out[3])
+{
+	(void)shape;
+	out[0] = (2.0f * a - 1.0f) * STALL_HALF;
+	out[1] = 2.06f + 0.52f * b;
+	out[2] = 1.42f - 2.38f * b;
+}
+
+static void stall_fringe_shape(const void *shape, float a, float b, float out[3])
+{
+	float scallop = fabsf(sinf(0.5f * TURN * a * 5.0f));
+
+	stall_roof_shape(shape, a, 0.0f, out);
+	out[1] -= (0.16f + 0.09f * sqrtf(scallop)) * (1.0f - b);
+	out[2] += 0.006f;
+}
+
+static void stall_cover_shape(const void *shape, float a, float b, float out[3])
+{
+	float up = b * 1.36f, front = 1.0f - smooth_step(0.55f, 0.80f, up);
+	float fold = noise(a * 9.0f, up * 0.8f, 0.5f, 77u) + 0.5f * noise(a * 21.0f, up * 1.2f, 0.5f, 78u);
+
+	(void)shape;
+	out[0] = (2.0f * a - 1.0f) * 1.42f;
+	out[1] = up < 0.76f ? 0.20f + up : 0.96f + 0.004f * fold;
+	out[2] = (up < 0.76f ? 1.03f : 1.03f - (up - 0.76f)) + front * (0.012f + 0.030f * fold);
+}
+
+static void make_stall(tent_t *tent)
+{
+	const int rows = 40;
+	piece_t *roof = new_piece(tent, 5, rows, stall_roof_shape, NULL, 0.42f, 2.52f);
+	piece_t *fringe = new_piece(tent, 5, 8, stall_fringe_shape, NULL, 0.45f, 0.71f);
+	piece_t *cover = new_piece(tent, 4, 24, stall_cover_shape, NULL, 0.0f, 1.36f);
+	const int front_row = 8;                                       // (a row every level has)
+	rod_t bars[2];
+
+	if (!tent->ok)
+	{
+		return;
+	}
+	roof->width_count = fringe->width_count = cover->width_count = 2;
+	memcpy(roof->widths, (int[4]){ 1, 0, 1, 0 }, sizeof(roof->widths));
+	memcpy(fringe->widths, (int[4]){ 0, 1, 0, 1 }, sizeof(fringe->widths));
+	memcpy(cover->widths, (int[4]){ 2, 2, 2, 2 }, sizeof(cover->widths));
+	for (int end = 0; end < 2; end++)
+	{
+		float z = end == 0 ? 1.42f - 2.38f * (float)front_row / (float)rows : -0.96f, high = end == 0 ? 2.06f + 0.52f * (float)front_row / (float)rows : 2.58f;
+
+		pole_between(tent, -1.78f, high - 0.036f, z, 1.78f, high - 0.036f, z, 0.031f, 0.010f);
+		bars[end] = (rod_t){ { -1.78f, high - 0.036f, z }, { 1.78f, high - 0.036f, z }, 0.038f };
+		for (int side = -1; side <= 1; side += 2)
+		{
+			float x = 1.68f * (float)side, lean = 0.04f * any(tent, 2u + (uint32_t)(side + end * 4 + 1));
+
+			pole_between(tent, x + lean, -0.35f, z - 0.066f, x, high + 0.10f, z - 0.066f, 0.036f, 0.012f);
+			lash(tent, x, high - 0.036f, z - 0.033f, (float[3]){ 0.7f, 0.7f, 0.0f }, 0.074f, 3);
+			rope_to_peg(tent, x, high - 0.01f, z, x + 0.75f * (float)side, end == 0 ? 2.05f : -2.10f);
+			// (a brace from each to the counter's height)
+			pole_between(tent, x, end == 0 ? 1.55f : 1.95f, z - 0.066f, x - 0.46f * (float)side, high - 0.04f, z - 0.055f, 0.019f, 0.004f);
+		}
+	}
+	for (int panel = 0; panel <= 5; panel++)
+	{
+		roof->cloth.held[cell(&roof->cloth, panel * CELLS, front_row)] = true;
+		roof->cloth.held[cell(&roof->cloth, panel * CELLS, rows)] = true;
+	}
+	cloth_hang(&roof->cloth, 1.012f, 1.010f, bars, 2);
+	for (int column = 0; column <= fringe->cloth.columns; column++)
+	{
+		size_t i = cell(&fringe->cloth, column, 8);
+
+		fringe->cloth.held[i] = true;
+		memcpy(fringe->cloth.at[i], roof->cloth.at[cell(&roof->cloth, column, 0)], 3 * sizeof(float));
+	}
+	cloth_hang(&fringe->cloth, 1.03f, 1.0f, NULL, 0);
+	// Its counter: poles on two trestles
+	for (int k = 0; k < 7; k++)
+	{
+		pole_between(tent, -1.48f - 0.02f * any(tent, 40u + (uint32_t)k), 0.915f, 0.46f + 0.085f * (float)k, 1.48f + 0.02f * any(tent, 50u + (uint32_t)k), 0.915f, 0.46f + 0.085f * (float)k, 0.040f, 0.004f);
+	}
+	for (int side = -1; side <= 1; side += 2)
+	{
+		float x = 1.12f * (float)side;
+
+		pole_between(tent, x, 0.835f, 0.38f, x, 0.835f, 1.00f, 0.038f, 0.004f);
+		for (int leg = -1; leg <= 1; leg += 2)
+		{
+			pole_between(tent, x + 0.05f * (float)leg, -0.2f, 0.70f + 0.24f * (float)leg, x, 0.83f, 0.70f + 0.17f * (float)leg, 0.034f, 0.006f);
+		}
+	}
+}
+
+// --- Of today ---
+
+// Cloth rolled up and tied: what a door is, open
+typedef struct
+{
+	float from[3], to[3];
+	float radius;
+} roll_t;
+
+static void roll_shape(const void *shape, float a, float b, float out[3])
+{
+	const roll_t *roll = shape;
+	float way[3], side[3], up[3], radius = roll->radius * (1.0f + 0.24f * noise(cosf(TURN * a) * 1.5f, sinf(TURN * a) * 1.5f, b * 5.0f, 91u) - 0.22f * (expf(-(b - 0.2f) * (b - 0.2f) / 0.003f) + expf(-(b - 0.8f) * (b - 0.8f) / 0.003f)));
+
+	for (int k = 0; k < 3; k++)
+	{
+		way[k] = roll->to[k] - roll->from[k];
+	}
+	unit(way);
+	cross((float[3]){ 0.0f, 1.0f, 0.0f }, way, side);
+	unit(side);
+	cross(way, side, up);
+	for (int k = 0; k < 3; k++)
+	{
+		out[k] = roll->from[k] + (roll->to[k] - roll->from[k]) * b + radius * (cosf(TURN * a) * side[k] + sinf(TURN * a) * up[k]);
+	}
+}
+
+static void add_roll(tent_t *tent, float ax, float ay, float az, float bx, float by, float bz, float radius, int width)
+{
+	roll_t roll = { { ax, ay, az }, { bx, by, bz }, radius };
+	piece_t *piece = new_piece(tent, 2, 24, roll_shape, &roll, 0.5f, 1.6f);
+	float way[3] = { bx - ax, by - ay, bz - az };
+
+	piece->cloth.closed = true;
+	piece->widths[0] = piece->widths[1] = piece->widths[2] = width;
+	for (int k = 0; k < 2; k++)
+	{
+		float t = k == 0 ? 0.2f : 0.8f;
+
+		lash(tent, ax + way[0] * t, ay + way[1] * t, az + way[2] * t, way, radius * 0.86f, 2);
+	}
+}
+
+static void all_widths(piece_t *piece, int width)
+{
+	piece->width_count = 1;
+	piece->widths[0] = width;
+}
+
+// A bent pole, through its places
+static void bent_pole(tent_t *tent, void (*place)(const void *of, float t, float out[3]), const void *of, float radius)
+{
+	rock_wood_t *pole = new_pole(tent, 21);
+
+	pole->rough = 0.0f;
+	for (int i = 0; i < 21; i++)
+	{
+		float at[3];
+
+		place(of, (float)i / 20.0f, at);
+		put_point(pole, i, at[0], at[1], at[2], radius);
+	}
+}
+
+#define DOME_HALF 1.02f
+#define DOME_HIGH 1.28f
+
+// Up one of its four bent legs: 0 at the ground, 1 at the top. off: from the cloth
+static void dome_leg(int leg, float t, float off, float out[3])
+{
+	float angle = 0.25f * TURN * t, away = (DOME_HALF + off) * powf(cosf(angle), 0.72f);
+	float turn = TURN * (0.125f + 0.25f * (float)leg);
+
+	out[0] = 1.41421f * away * sinf(turn);
+	out[1] = 0.03f + (DOME_HIGH + off) * powf(sinf(angle), 0.92f);
+	out[2] = 1.41421f * away * cosf(turn);
+}
+
+static void dome_pole(const void *of, float t, float out[3])
+{
+	int leg = *(const int *)of;
+
+	dome_leg(t < 0.5f ? leg : leg + 2, t < 0.5f ? 2.0f * t : 2.0f - 2.0f * t, 0.014f + (leg == 0 ? 0.016f * smooth_step(0.4f, 0.5f, 0.5f - fabsf(t - 0.5f)) : 0.0f), out);
+	out[1] -= (t == 0.0f || t == 1.0f) ? 0.06f : 0.0f;
+}
+
+typedef struct
+{
+	int leg;                               // the face from this one to the next
+	float from, to;                        // of it, across
+	float low, high;                       // and up it
+	float off;
+} dome_face_t;
+
+static void dome_face_shape(const void *shape, float a, float b, float out[3])
+{
+	const dome_face_t *face = shape;
+	float across = face->from + (face->to - face->from) * a, up = fminf(face->low + (face->high - face->low) * b, 0.995f);
+	float one[3], other[3], turn = TURN * 0.25f * (float)(face->leg + 1), swell = 0.10f * sinf(0.5f * TURN * across) * sinf(0.5f * TURN * fminf(up * 1.05f, 1.0f));
+
+	dome_leg(face->leg, up, face->off, one);
+	dome_leg(face->leg + 1, up, face->off, other);
+	for (int k = 0; k < 3; k++)
+	{
+		out[k] = one[k] + (other[k] - one[k]) * across;
+	}
+	out[0] += swell * sinf(turn);
+	out[2] += swell * cosf(turn);
+}
+
+static void hold_edges(cloth_t *cloth, bool foot, bool head)
+{
+	for (int row = 0; row <= cloth->rows; row++)
+	{
+		cloth->held[cell(cloth, 0, row)] = true;
+		cloth->held[cell(cloth, cloth->columns, row)] = true;
+	}
+	for (int column = 0; column <= cloth->columns; column++)
+	{
+		cloth->held[cell(cloth, column, 0)] |= foot && column % CELLS == 0;
+		cloth->held[cell(cloth, column, cloth->rows)] |= head;
+	}
+}
+
+static void floor_shape(const void *shape, float a, float b, float out[3])
+{
+	const float *size = shape;             // half as wide, front, back
+
+	out[0] = (1.0f - 2.0f * a) * size[0];
+	out[1] = 0.022f + 0.006f * noise(a * 7.0f, b * 7.0f, 0.5f, 33u);
+	out[2] = size[2] + (size[1] - size[2]) * b;
+}
+
+static void make_dome(tent_t *tent)
+{
+	static const int legs[2] = { 0, 1 };
+	static const float ground[3] = { 0.98f, 0.98f, -0.98f };
+	float a[3], b[3];
+
+	for (int k = 0; k < 2; k++)
+	{
+		bent_pole(tent, dome_pole, &legs[k], 0.0068f);
+	}
+	// Its faces; the front one (from the last leg to the first) with its door open
+	for (int leg = 0; leg < 4; leg++)
+	{
+		bool front = leg == 3;
+
+		for (int part = 0; part < (front ? 3 : 1); part++)
+		{
+			dome_face_t face = { leg, 0.0f, 1.0f, 0.0f, 1.0f, 0.0f };
+			piece_t *piece;
+
+			if (front)
+			{
+				face.from = part == 0 ? 0.0f : (part == 1 ? 0.24f : 0.76f);
+				face.to = part == 0 ? 0.24f : (part == 1 ? 0.76f : 1.0f);
+				face.low = part == 1 ? 0.60f : 0.0f;
+			}
+			piece = new_piece(tent, front ? (part == 1 ? 2 : 1) : 3, front && part == 1 ? 24 : 40, dome_face_shape, &face, front && part == 1 ? 1.10f : 0.0f, 1.80f);
+			if (!tent->ok)
+			{
+				return;
+			}
+			all_widths(piece, 0);
+			hold_edges(&piece->cloth, true, true);
+			cloth_hang(&piece->cloth, 1.0f, 1.0f, NULL, 0);
+		}
+		// (the second roof, over its top)
+		{
+			dome_face_t fly = { leg, 0.0f, 1.0f, 0.64f, 1.0f, front ? 0.085f : 0.065f };
+			piece_t *piece = new_piece(tent, 2, 16, dome_face_shape, &fly, 0.55f, 1.15f);
+
+			if (!tent->ok)
+			{
+				return;
+			}
+			all_widths(piece, 1);
+			hold_edges(&piece->cloth, true, true);
+			cloth_hang(&piece->cloth, 1.0f, 1.0f, NULL, 0);
+		}
+	}
+	dome_face_shape(&(dome_face_t){ 3, 0.24f, 0.76f, 0.60f, 1.0f, 0.03f }, 0.02f, 0.0f, a);
+	dome_face_shape(&(dome_face_t){ 3, 0.24f, 0.76f, 0.60f, 1.0f, 0.03f }, 0.98f, 0.0f, b);
+	add_roll(tent, a[0], a[1], a[2], b[0], b[1], b[2], 0.042f, 0);
+	all_widths(new_piece(tent, 3, 24, floor_shape, ground, 0.5f, 2.4f), 1);
+	for (int leg = 0; leg < 4; leg++)
+	{
+		float at[3], turn = TURN * (0.125f + 0.25f * (float)leg);
+
+		dome_leg(leg, 0.0f, 0.05f, at);
+		peg(tent, at[0] * 1.03f, at[2] * 1.03f, 0.0f, 0.0f);
+		dome_leg(leg, 0.42f, 0.02f, at);
+		rope_to_peg(tent, at[0], at[1], at[2], 2.35f * sinf(turn), 2.35f * cosf(turn));
+		for (int k = 1; k < 5; k++)
+		{
+			// (clipped to its poles)
+			float near[3];
+
+			dome_leg(leg, 0.14f * (float)k, 0.012f, at);
+			dome_leg(leg, 0.14f * (float)k + 0.02f, 0.012f, near);
+			lash(tent, at[0], at[1], at[2], (float[3]){ near[0] - at[0], near[1] - at[1], near[2] - at[2] }, 0.013f, 2);
+		}
+	}
+}
+
+typedef struct
+{
+	float z, half, high;
+} hoop_t;
+
+static const hoop_t hoops[3] = { { 1.25f, 1.02f, 1.55f }, { 0.05f, 1.12f, 1.66f }, { -1.15f, 1.00f, 1.42f } };
+
+// Over a hoop from its left (seen from the front): 0..1. off: from the cloth
+static void hoop_place(const hoop_t *hoop, float t, float off, float out[3])
+{
+	float angle = 0.5f * TURN * t, x = cosf(angle);
+
+	out[0] = -(hoop->half + off) * (x < 0.0f ? -1.0f : 1.0f) * powf(fabsf(x), 0.80f);
+	out[1] = 0.03f + (hoop->high + off) * powf(fmaxf(sinf(angle), 0.0f), 0.80f);
+	out[2] = hoop->z;
+}
+
+static void hoop_pole(const void *of, float t, float out[3])
+{
+	hoop_place(of, t, 0.013f, out);
+	out[1] -= (t == 0.0f || t == 1.0f) ? 0.06f : 0.0f;
+}
+
+static void tunnel_shape(const void *shape, float a, float b, float out[3])
+{
+	int which = a < 0.5f ? 0 : 1;
+	float share = 2.0f * a - (float)which, one[3], other[3];
+
+	(void)shape;
+	hoop_place(&hoops[which], b, 0.0f, one);
+	hoop_place(&hoops[which + 1], b, 0.0f, other);
+	for (int k = 0; k < 3; k++)
+	{
+		out[k] = one[k] + (other[k] - one[k]) * share;
+	}
+}
+
+typedef struct
+{
+	const hoop_t *hoop;
+	float z;                               // where it meets the ground
+	float half;
+	float from, to;                        // of the hoop
+} tunnel_end_t;
+
+static void tunnel_end_shape(const void *shape, float a, float b, float out[3])
+{
+	const tunnel_end_t *end = shape;
+	float t = end->from + (end->to - end->from) * a, head[3], foot[3];
+	float bulge = sinf(0.25f * TURN * b);
+
+	hoop_place(end->hoop, t, 0.0f, head);
+	foot[0] = -end->half * cosf(0.5f * TURN * t);
+	foot[1] = 0.03f;
+	foot[2] = end->hoop->z + (end->z - end->hoop->z) * sinf(0.5f * TURN * t);
+	out[0] = foot[0] + (head[0] - foot[0]) * b;
+	out[1] = foot[1] + (head[1] - foot[1]) * (0.45f * bulge + 0.55f * b);
+	out[2] = foot[2] + (head[2] - foot[2]) * b;
+}
+
+static void make_tunnel(tent_t *tent)
+{
+	const int rows = 80;
+	static const float ground[3] = { 0.90f, 1.25f, -1.25f };
+	piece_t *roof = new_piece(tent, 4, rows, tunnel_shape, NULL, 0.0f, 2.05f), *other;
+	float a[3], b[3];
+
+	if (!tent->ok)
+	{
+		return;
+	}
+	for (int h = 0; h < 3; h++)
+	{
+		bent_pole(tent, hoop_pole, &hoops[h], 0.0070f);
+		for (int row = 0; row <= rows; row++)
+		{
+			roof->cloth.held[cell(&roof->cloth, h * 2 * CELLS, row)] = true;
+		}
+	}
+	for (int panel = 0; panel <= 4; panel++)
+	{
+		for (int side = 0; side < 2; side++)
+		{
+			size_t i = cell(&roof->cloth, panel * CELLS, side * rows);
+
+			roof->cloth.held[i] = true;
+			peg(tent, roof->cloth.at[i][0] * 1.05f, roof->cloth.at[i][2], 0.0f, roof->cloth.at[i][2]);
+		}
+	}
+	cloth_hang(&roof->cloth, 1.004f, 1.004f, NULL, 0);
+	roof->width_count = 1;
+	roof->widths[0] = 2;
+	roof->last = rows / 2;
+	for (int end = 0; end < 3; end++)
+	{
+		// (behind; in front, to both sides of its door)
+		tunnel_end_t shape = { end == 0 ? &hoops[2] : &hoops[0], end == 0 ? -2.10f : 2.00f, end == 0 ? 0.92f : 0.95f, end == 2 ? 0.64f : 0.0f, end == 1 ? 0.36f : 1.0f };
+		piece_t *piece = new_piece(tent, end == 0 ? 6 : 2, 40, tunnel_end_shape, &shape, 0.0f, 1.75f);
+
+		if (!tent->ok)
+		{
+			return;
+		}
+		all_widths(piece, end == 0 ? 2 : 1);
+		for (int column = 0; column <= piece->cloth.columns; column++)
+		{
+			piece->cloth.held[cell(&piece->cloth, column, 40)] = true;
+			piece->cloth.held[cell(&piece->cloth, column, 0)] |= column % CELLS == 0;
+			if (column % CELLS == 0)
+			{
+				const float *at = piece->cloth.at[cell(&piece->cloth, column, 0)];
+
+				peg(tent, at[0] * 1.02f, at[2] + (end == 0 ? -0.04f : 0.04f), 0.0f, shape.hoop->z);
+			}
+		}
+		for (int row = 0; row <= 40; row += 4)
+		{
+			piece->cloth.held[cell(&piece->cloth, 0, row)] = true;
+			piece->cloth.held[cell(&piece->cloth, piece->cloth.columns, row)] = true;
+		}
+		cloth_hang(&piece->cloth, 1.006f, 1.006f, NULL, 0);
+	}
+	hoop_place(&hoops[0], 0.375f, -0.055f, a);
+	hoop_place(&hoops[0], 0.625f, -0.055f, b);
+	add_roll(tent, a[0], a[1], a[2] + 0.05f, b[0], b[1], b[2] + 0.05f, 0.050f, 1);
+	all_widths(new_piece(tent, 3, 32, floor_shape, ground, 0.0f, 2.5f), 1);
+	for (int h = 0; h < 3; h += 1)
+	{
+		for (int side = 0; side < 2; side++)
+		{
+			hoop_place(&hoops[h], side == 0 ? 0.30f : 0.70f, 0.015f, a);
+			rope_to_peg(tent, a[0], a[1], a[2], (side == 0 ? -1.0f : 1.0f) * 2.05f, hoops[h].z + 0.45f * (float)(1 - h));
+		}
+	}
+	other = &tent->pieces[tent->piece_count++];
+	*other = *roof;
+	other->borrowed = true;
+	other->first = rows;
+	other->last = rows / 2;
+}
+
+#define ARMY_HALF 1.75f
+#define ARMY_LONG 4.48f
+#define ARMY_WALL 1.50f
+#define ARMY_HIGH 2.55f
+#define ARMY_DOOR 1.98f                    // how high
+
+static void army_roof_shape(const void *shape, float a, float b, float out[3])
+{
+	float t = 2.0f * b - 1.0f;
+
+	(void)shape;
+	out[0] = (ARMY_HALF + 0.14f) * t;
+	out[1] = ARMY_WALL - 0.010f + (ARMY_HIGH + 0.115f - ARMY_WALL) * (1.0f - fabsf(t));
+	out[2] = (0.5f - a) * (ARMY_LONG + 0.16f);
+}
+
+static void army_wall_shape(const void *shape, float a, float b, float out[3])
+{
+	float side = *(const float *)shape;
+
+	out[0] = side * (ARMY_HALF + 0.045f + 0.03f * (1.0f - b) * sinf(0.5f * TURN * a));
+	out[1] = 0.03f + (ARMY_WALL - 0.02f) * b;
+	out[2] = (0.5f - a) * side * (ARMY_LONG + 0.07f);
+}
+
+typedef struct
+{
+	float side;                            // front: 1
+	float from, to;                        // across (meters)
+	float low;
+} army_end_t;
+
+static void army_end_shape(const void *shape, float a, float b, float out[3])
+{
+	const army_end_t *end = shape;
+	float x = end->from + (end->to - end->from) * a, high = ARMY_WALL + (ARMY_HIGH - ARMY_WALL) * (1.0f - fabsf(x) / ARMY_HALF);
+
+	out[0] = x * end->side;
+	out[1] = end->low + (high - end->low) * b;
+	out[2] = end->side * (0.5f * ARMY_LONG + 0.035f);
+}
+
+static void make_army(tent_t *tent)
+{
+	const int rows = 32;
+	static const float sides[2] = { -1.0f, 1.0f };
+	static const army_end_t ends[4] = { { -1.0f, -ARMY_HALF - 0.05f, ARMY_HALF + 0.05f, 0.03f }, { 1.0f, -ARMY_HALF - 0.05f, -0.55f, 0.03f }, { 1.0f, 0.55f, ARMY_HALF + 0.05f, 0.03f }, { 1.0f, -0.55f, 0.55f, ARMY_DOOR } };
+	const float slope = sqrtf((ARMY_HALF + 0.14f) * (ARMY_HALF + 0.14f) + (ARMY_HIGH - ARMY_WALL) * (ARMY_HIGH - ARMY_WALL));
+	piece_t *roof = new_piece(tent, 7, rows * 2, army_roof_shape, NULL, 0.0f, slope), *other;
+	rod_t bars[11];
+
+	if (!tent->ok)
+	{
+		return;
+	}
+	// Its frame
+	for (int k = 0; k < 3; k++)
+	{
+		float x = ARMY_HALF * (float)(k - 1), high = k == 1 ? ARMY_HIGH : ARMY_WALL;
+
+		pole_between(tent, x, high, -0.5f * ARMY_LONG, x, high, 0.5f * ARMY_LONG, 0.021f, 0.0f);
+		bars[k] = (rod_t){ { x, high, -3.0f }, { x, high, 3.0f }, 0.026f };
+	}
+	for (int k = 0; k < 4; k++)
+	{
+		float z = ARMY_LONG * ((float)k / 3.0f - 0.5f);
+
+		for (int side = -1; side <= 1; side += 2)
+		{
+			float s = (float)side;
+
+			pole_between(tent, s * ARMY_HALF, -0.06f, z, s * ARMY_HALF, ARMY_WALL, z, 0.021f, 0.0f);
+			pole_between(tent, s * ARMY_HALF, ARMY_WALL - 0.02f, z, 0.0f, ARMY_HIGH - 0.02f, z, 0.019f, 0.0f);
+			bars[3 + 2 * k + (side > 0 ? 1 : 0)] = (rod_t){ { s * ARMY_HALF, ARMY_WALL, z }, { 0.0f, ARMY_HIGH, z }, 0.024f };
+			rope_to_peg(tent, s * (ARMY_HALF + 0.14f), ARMY_WALL, z * 1.015f, s * 3.05f, z * 1.08f);
+		}
+	}
+	for (int side = -1; side <= 1; side += 2)
+	{
+		pole_between(tent, 0.57f * (float)side, -0.06f, 0.5f * ARMY_LONG, 0.57f * (float)side, ARMY_HIGH - (ARMY_HIGH - ARMY_WALL) * 0.57f / ARMY_HALF, 0.5f * ARMY_LONG, 0.019f, 0.0f);
+	}
+	for (int panel = 0; panel <= 7; panel++)
+	{
+		roof->cloth.held[cell(&roof->cloth, panel * CELLS, 0)] = true;
+		roof->cloth.held[cell(&roof->cloth, panel * CELLS, rows * 2)] = true;
+		roof->cloth.held[cell(&roof->cloth, panel * CELLS, rows)] = true;
+	}
+	for (int row = 0; row <= rows * 2; row += 8)
+	{
+		roof->cloth.held[cell(&roof->cloth, 0, row)] = true;
+		roof->cloth.held[cell(&roof->cloth, roof->cloth.columns, row)] = true;
+	}
+	cloth_hang(&roof->cloth, 1.006f, 1.006f, bars, 11);
+	roof->last = rows;
+	for (int side = 0; side < 2; side++)
+	{
+		piece_t *wall = new_piece(tent, 7, rows, army_wall_shape, &sides[side], 0.0f, ARMY_WALL - 0.02f);
+
+		if (!tent->ok)
+		{
+			return;
+		}
+		for (int column = 0; column <= wall->cloth.columns; column++)
+		{
+			wall->cloth.held[cell(&wall->cloth, column, rows)] = column % 4 == 0;
+			if (column % CELLS == 0)
+			{
+				const float *at = wall->cloth.at[cell(&wall->cloth, column, 0)];
+
+				wall->cloth.held[cell(&wall->cloth, column, 0)] = true;
+				peg(tent, at[0] + 0.05f * sides[side], at[2], 0.0f, at[2]);
+			}
+		}
+		for (int row = 0; row <= rows; row += 2)
+		{
+			wall->cloth.held[cell(&wall->cloth, 0, row)] = true;
+			wall->cloth.held[cell(&wall->cloth, wall->cloth.columns, row)] = true;
+		}
+		cloth_hang(&wall->cloth, 1.022f, 1.010f, NULL, 0);
+	}
+	for (int e = 0; e < 4; e++)
+	{
+		piece_t *end = new_piece(tent, e == 0 ? 6 : 2, e == 3 ? 16 : 40, army_end_shape, &ends[e], 0.0f, 2.5f);
+
+		if (!tent->ok)
+		{
+			return;
+		}
+		end->by_height = true;
+		hold_edges(&end->cloth, e != 3, true);
+		cloth_hang(&end->cloth, 1.010f, 1.008f, NULL, 0);
+	}
+	add_roll(tent, -0.53f, ARMY_DOOR - 0.03f, 0.5f * ARMY_LONG + 0.075f, 0.53f, ARMY_DOOR - 0.03f, 0.5f * ARMY_LONG + 0.075f, 0.062f, 1);
+	other = &tent->pieces[tent->piece_count++];
+	*other = *roof;
+	other->borrowed = true;
+	other->first = rows * 2;
+	other->last = rows;
+	other->widths[0] = roof->widths[1];
+	other->widths[1] = roof->widths[2];
+	other->widths[2] = roof->widths[0];
+}
+
+static void make_tent(const rock_tent_t *plan, planks_t cloth, tent_t *tent)
+{
+	static void (*const makers[TENT_KIND_COUNT])(tent_t *) = 
+	{
+		make_tall_ridge, make_low_ridge, make_fly, make_lean_to, make_round, make_long, make_square, make_bell, make_stall, make_dome, make_tunnel, make_army,
+	};
 
 	memset(tent, 0, sizeof(*tent));
 	tent->plan = plan;
+	tent->cord = modern(cloth) ? 0.0042f : 0.0075f;
+	tent->peg = modern(cloth) ? 0.0085f : 0.0165f;
 	tent->ok = true;
 	makers[plan->kind](tent);
 	for (int p = 0; p < tent->pole_count; p++)
@@ -1073,14 +1934,14 @@ bool tents_grow(planks_t cloth, const rock_tent_t *tents, int count, int size, p
 	tent_t *made = calloc((size_t)count, sizeof(*made));
 	bool ok = made != NULL;
 
-	if (!ok || !sheet_mesh_start(mesh, (size_t)count * 160000, SHEET_METERS))
+	if (!ok || !sheet_mesh_start(mesh, (size_t)count * 240000, SHEET_METERS))
 	{
 		free(made);
 		return false;
 	}
 	for (int t = 0; t < count; t++)
 	{
-		make_tent(&tents[t], &made[t]);
+		make_tent(&tents[t], cloth, &made[t]);
 		ok = ok && made[t].ok;
 	}
 	ok = ok && sheet_paint(&sheet, sheet_texel, SHEET_METERS, SHEET_TALL, size, CLOTHS + 2 + POLES_END_COUNT, textures);
@@ -1094,15 +1955,15 @@ bool tents_grow(planks_t cloth, const rock_tent_t *tents, int count, int size, p
 			{
 				const piece_t *piece = &made[t].pieces[p];
 
-				cloth_add(mesh, &piece->cloth, level, piece->first, piece->last, piece->from, piece->to, piece->widths, piece->width_count, tents[t].at);
+				cloth_add(mesh, &piece->cloth, level, piece->first, piece->last, piece->from, piece->to, piece->widths, piece->width_count, piece->by_height, tents[t].at);
 			}
 			for (int p = 0; p < made[t].pole_count; p++)
 			{
-				add_pole(mesh, &tent_poles, &made[t].poles[p], level);
+				add_pole(mesh, poles_of(cloth), &made[t].poles[p], level);
 			}
 		}
-		triangles[level] = sheet_mesh_level(mesh, level, before, tent_poles.errors[level]);
-		errors[level] = tent_poles.errors[level];
+		triangles[level] = sheet_mesh_level(mesh, level, before, wooden_poles.errors[level]);
+		errors[level] = wooden_poles.errors[level];
 	}
 	for (int t = 0; t < count; t++)
 	{

@@ -7,3 +7,6 @@ lichen 0
 
 part tent_pavilion 0 0
 tent pavilion seed 1
+
+part tent_stall 12 0
+tent stall seed 2

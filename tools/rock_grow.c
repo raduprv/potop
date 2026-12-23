@@ -3655,7 +3655,7 @@ bool rock_plan_load(rock_plan_t *plan, const char *path)
 		}
 		else if (strcmp(key, "sheet") == 0)
 		{
-			static const char *const names[PLANKS_COUNT] = { "planks", "tall_planks", "poles", "wattle", "canvas", "tarp", "striped" };
+			static const char *const names[PLANKS_COUNT] = { "planks", "tall_planks", "poles", "wattle", "canvas", "tarp", "striped", "striped_blue", "olive", "nylon" };
 
 			ok = false;
 			for (int s = 0; s < PLANKS_COUNT && line.count == 2; s++)
@@ -3699,7 +3699,7 @@ bool rock_plan_load(rock_plan_t *plan, const char *path)
 		}
 		else if (strcmp(key, "tent") == 0)
 		{
-			static const char *const names[TENT_KIND_COUNT] = { "ridge", "low_ridge", "fly", "lean_to", "pavilion" };
+			static const char *const names[TENT_KIND_COUNT] = { "ridge", "low_ridge", "fly", "lean_to", "pavilion", "long", "square", "bell", "stall", "dome", "tunnel", "army" };
 			rock_part_t *part = plan->part_count > 0 ? &plan->parts[plan->part_count - 1] : NULL;
 			rock_tent_t *tent = &plan->tents[plan->tent_count < ROCK_MAX_TENTS ? plan->tent_count : 0];
 			float seed = 1.0f + (float)plan->tent_count;

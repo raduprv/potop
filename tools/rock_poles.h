@@ -34,6 +34,7 @@ typedef struct
 	float meters;                          // how wide the sheet is
 	float left;
 	bool ropes;                            // its twigs are ropes
+	bool metal;                            // its poles are tubes
 	int counts[POLES_KINDS];               // skins of twigs, of thin poles, of thick ones
 	float widths[POLES_KINDS];
 	float radii[POLES_KINDS];              // a pole up to so thick has one of them (meters)

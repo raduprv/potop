@@ -18,13 +18,14 @@
 #define END_COUNT POLES_END_COUNT                       // (the last: iron)
 #define INSET 1.5f
 #define OVERLAP 0.20f                      // up its end, over into its start
-static const poles_sheet_t poles_sheet = { SHEET_METERS, 0.0f, false, { 0, 3, 1 }, { 0.0f, 440.0f, 568.0f }, { 0.0f, 0.083f, 1e9f }, { 0.10f, 0.34f, 0.0f, 0.26f }, 1.0f, { 0.0f, 0.004f, 0.010f, 0.022f } };
-static const poles_sheet_t wattle_sheet = { SHEET_METERS, 0.0f, false, { 8, 2, 0 }, { 136.0f, 400.0f, 0.0f }, { 0.021f, 1e9f, 1e9f }, { [8] = 0.42f, [9] = 0.20f }, 0.85f, { 0.0f, 0.006f, 0.016f, 0.045f } };
+static const poles_sheet_t poles_sheet = { SHEET_METERS, 0.0f, false, false, { 0, 3, 1 }, { 0.0f, 440.0f, 568.0f }, { 0.0f, 0.083f, 1e9f }, { 0.10f, 0.34f, 0.0f, 0.26f }, 1.0f, { 0.0f, 0.004f, 0.010f, 0.022f } };
+static const poles_sheet_t wattle_sheet = { SHEET_METERS, 0.0f, false, false, { 8, 2, 0 }, { 136.0f, 400.0f, 0.0f }, { 0.021f, 1e9f, 1e9f }, { [8] = 0.42f, [9] = 0.20f }, 0.85f, { 0.0f, 0.006f, 0.016f, 0.045f } };
 
 typedef struct
 {
 	bool twig;
 	bool rope;
+	bool metal;
 	float left, width;                     // 2048ths
 	float radius;                          // of the pole it fits as it is (meters)
 	float bark;                            // how much of it is left
@@ -48,6 +49,7 @@ static skin_t skin_of(const poles_sheet_t *sheet, int which)
 	}
 	skin.twig = kind == 0;
 	skin.rope = skin.twig && sheet->ropes;
+	skin.metal = !skin.twig && sheet->metal;
 	skin.left += (float)which * sheet->widths[kind];
 	skin.width = sheet->widths[kind];
 	skin.radius = skin.width * sheet->meters / 2048.0f / TURN;
@@ -302,6 +304,25 @@ static texel_t rope_texel(const skin_t *skin, float angle, float s)
 	return texel;
 }
 
+// A tube's: gray, scratched, in lengths put into each other, rust where it chafed
+static texel_t tube_texel(const skin_t *skin, float angle, float s)
+{
+	static const float gray[3] = { 0.330f, 0.335f, 0.335f }, dark[3] = { 0.120f, 0.115f, 0.110f }, bright[3] = { 0.560f, 0.555f, 0.540f }, rust[3] = { 0.330f, 0.190f, 0.110f };
+	texel_t texel = { .rough = 0.50f };
+	float c = skin->radius * cosf(angle), d = skin->radius * sinf(angle);
+	float length = SHEET_TALL / 6.0f, off = fabsf(s / length - floorf(s / length + 0.5f)) * length;
+	float scratch = smooth_step(0.42f, 0.62f, noise(c * 300.0f, d * 300.0f, s * 9.0f, skin->seed + 1u)), blotch = noise(c * 40.0f, d * 40.0f, s * 7.0f, skin->seed + 2u) + 0.4f * noise(c * 160.0f, d * 160.0f, s * 50.0f, skin->seed + 3u);
+	float joint = 1.0f - smooth_step(0.0f, 0.004f, off), rusty = smooth_step(0.35f, 0.75f, blotch + 0.35f * (1.0f - smooth_step(0.0f, 0.03f, off)));
+
+	memcpy(texel.color, gray, sizeof(gray));
+	mix(texel.color, bright, 0.35f * scratch);
+	mix(texel.color, rust, 0.75f * rusty);
+	mix(texel.color, dark, 0.80f * joint + 0.12f * clamped(-blotch));
+	texel.height = 0.0002f * rusty - 0.0006f * joint - 0.0001f * scratch;
+	texel.rough += 0.35f * rusty;
+	return texel;
+}
+
 // An end sawn or chopped off: x, y from its middle, by its radius
 static texel_t end_texel(int which, float x, float y)
 {
@@ -343,7 +364,7 @@ texel_t poles_texel(const poles_sheet_t *sheet, float place, float s)
 	for (int which = 0; which < skin_count(sheet); which++)
 	{
 		skin_t skin = skin_of(sheet, which);
-		texel_t (*made_at)(const skin_t *, float, float) = skin.rope ? rope_texel : (skin.twig ? twig_texel : skin_texel);
+		texel_t (*made_at)(const skin_t *, float, float) = skin.rope ? rope_texel : (skin.metal ? tube_texel : (skin.twig ? twig_texel : skin_texel));
 
 		if (place < skin.left + skin.width)
 		{

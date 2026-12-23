@@ -1,0 +1,12 @@
+# Tents: rock_tent.h says how they are made
+
+stone wood
+sheet striped_blue
+moss 0
+lichen 0
+
+part tent_long 0 0
+tent long seed 1
+
+part tent_square 12 0
+tent square seed 2

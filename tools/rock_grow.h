@@ -25,8 +25,8 @@
 //   crag NAME                    hard stone broken along its joints, its faces in the same few planes: rock_crag.h has its lines
 //   boulder X Y Z [size..]       one rough stone, lying or standing on end: rock_boulder.h has what follows
 //   sheet planks|tall_planks     all its boards cut from one sheet of them: rock_planks.h
-//   sheet canvas|tarp|striped    its tents, all from one sheet of cloth, poles and rope: rock_tent.h
-//   tent ridge|low_ridge|fly|lean_to|pavilion [seed N]
+//   sheet canvas|tarp|striped|striped_blue|olive|nylon     its tents, all from one sheet of cloth, poles and rope: rock_tent.h
+//   tent KIND [seed N]           ridge, low_ridge, fly, lean_to, pavilion, long, square, bell, stall, dome, tunnel, army
 //   sheet poles|wattle           all its limbs wrapped in one sheet of skins: rock_poles.h
 //   limb, board, nail            wood: rock_wood.h has what follows
 //   part NAME X Z                the boulders and the wood after it are an object of their own, NAME.pobj beside --out, their places
