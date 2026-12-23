@@ -34,6 +34,7 @@
 #include <stdlib.h>
 #include <string.h>
 
+#include "mesh_order.h"
 #include "prop_grow.h"
 #include "prop_sheet.h"
 #include "rock_grow.h"
@@ -199,6 +200,7 @@ int main(int argument_count, char **arguments)
 {
 	static rock_plan_t plan;
 	rock_settings_t settings;
+	mesh_order_measure_t measured[2][ROCK_LEVELS] = { 0 };
 	rock_report_t report;
 	prop_sheet_settings_t sheet_settings;
 	prop_mesh_t mesh;
@@ -384,11 +386,32 @@ int main(int argument_count, char **arguments)
 		fprintf(stderr, "potop_rock: %s\n", rock_last_error());
 		return 1;
 	}
+	// (last: its textures are laid out, no vertex is split any more)
+	for (int pass = 0; pass < 2; pass++)
+	{
+		for (int level = 0; level < ROCK_LEVELS; level++)
+		{
+			mesh_order_measure(&mesh, 0, level, &measured[pass][level]);
+		}
+		if (pass == 0 && !mesh_order(&mesh))
+		{
+			fprintf(stderr, "potop_rock: out of memory to order its triangles\n");
+			prop_mesh_free(&mesh);
+			rock_textures_free(&textures);
+			return 1;
+		}
+	}
 	printf("%s: %d blocks, %zu triangles meshed, %.1f x %.1f x %.1f m, %zu vertices\n", plan_path, report.blocks, report.meshed_triangles,
 		(double)(mesh.maximum[0] - mesh.minimum[0]), (double)(mesh.maximum[1] - mesh.minimum[1]), (double)(mesh.maximum[2] - mesh.minimum[2]), mesh.vertex_count);
 	for (int level = 0; level < ROCK_LEVELS && report.triangles[level] > 0; level++)
 	{
-		printf("  level %d: %zu triangles, within %.1f cm\n", level, report.triangles[level], (double)report.errors[level] * 100.0);
+		const mesh_order_measure_t *old = &measured[0][level];
+		const mesh_order_measure_t *now = &measured[1][level];
+		double triangles = now->triangles > 0 ? (double)now->triangles : 1.0;
+
+		printf("  level %d: %zu triangles, within %.1f cm; %zu vertices, %.2f a triangle (%.2f unsplit), worked out %.2f a triangle (%.2f before it was ordered)\n",
+			level, report.triangles[level], (double)report.errors[level] * 100.0, now->vertices, (double)now->vertices / triangles,
+			(double)now->places / triangles, (double)now->misses / triangles, (double)old->misses / triangles);
 	}
 	printf("  %d pieces, %d floating, %zu open edges, %zu tangled edges\n", report.pieces, report.floating, report.open_edges, report.tangled_edges);
 	if (textures.size > 0)
