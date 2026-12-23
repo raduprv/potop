@@ -1,18 +1,14 @@
-# Quartzite, broken along its joints: an outcrop, its beds standing steep
+# Layered rock breaking out of a slope, shelf over shelf
 
-stone quartzite
-moss 0.1
-lichen 0.2
-step 0.013
-triangles 45000 15000 5000 1200
+stone limestone
+moss 0.25
+lichen 0.35
+step 0.016
+triangles 50000 16000 5000 1300
 
-crag rock
-	size 2.6 2.9 2.2
-	block 1.2 0.75 1.4
-	lean 70 32 10
-	peak -0.5 -0.5
-	cuts 2
-	cracks 0.7
-	gape 0.10
-	worn 0.04
-	seed 90
+boulder -0.6 0.55 -0.5 size 1.9 1.15 1.2 turn 12 9 5 point 0.15 knocked 0.72 round 0.06 beds 0.27 pits 0.2 cracks 1 seed 261
+boulder 1.45 0.3 -0.35 size 1.15 0.95 1.15 turn 12 9 5 point 0.1 knocked 0.55 round 0.05 beds 0.27 pits 0.2 seed 262
+boulder -0.1 0.1 0.75 size 1.35 0.62 0.7 turn 12 9 5 point 0.1 knocked 0.55 round 0.05 beds 0.27 pits 0.2 seed 263
+boulder -2.4 0.1 0.1 size 0.8 0.65 0.9 turn 12 9 5 point 0.1 knocked 0.6 round 0.05 beds 0.27 pits 0.2 seed 264
+boulder 1.6 0.05 1.45 size 0.6 0.2 0.45 turn 40 10 -12 knocked 0.6 round 0.03 beds 0.13 rough 0.7 seed 265
+boulder -1.2 0.08 1.75 size 0.5 0.17 0.42 turn 95 -8 12 knocked 0.6 round 0.03 beds 0.13 rough 0.7 seed 266

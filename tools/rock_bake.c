@@ -1144,12 +1144,12 @@ static void find_color(const rock_surface_t *surface, const spot_t *spot, float 
 		float bleached = ramp(0.1f, 0.8f, spot->normal[1]) * ramp(0.2f, 0.8f, sky);
 		float ocher = ramp(0.15f, 0.6f, stains + 0.25f * mottled);
 
-		shade = 1.0f + 0.08f * tone + 0.11f * mottled + 0.18f * bleached + 0.10f * edge * (1.0f - crevice) - 0.27f * crust - 0.34f * ramp(0.15f, 0.75f, crevice);
+		shade = 1.0f + 0.08f * tone + 0.11f * mottled + 0.10f * bleached + 0.10f * edge * (1.0f - crevice) - 0.27f * crust - 0.34f * ramp(0.15f, 0.75f, crevice);
 		shade -= 0.22f * ramp(0.05f, 0.55f, runs) * ramp(0.35f, 0.8f, upright);
 		shade = fmaxf(shade * (1.0f - 0.35f * crack), 0.2f);
-		color[0] = shade * (0.520f + 0.022f * ocher);
-		color[1] = shade * (0.506f - 0.004f * ocher);
-		color[2] = shade * (0.470f + 0.020f * bleached - 0.060f * ocher + 0.016f * crust);
+		color[0] = shade * (0.490f + 0.022f * ocher);
+		color[1] = shade * (0.478f - 0.004f * ocher);
+		color[2] = shade * (0.446f + 0.016f * bleached - 0.060f * ocher + 0.016f * crust);
 		*rough = 0.90f + 0.05f * crevice + 0.03f * mottled;
 		return;
 	}

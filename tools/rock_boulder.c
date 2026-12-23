@@ -146,6 +146,7 @@ static float carve(const boulder_t *boulder, const float at[3], float finest, wo
 	float most = -1e6f, second = -1e6f;
 	float distance;
 	float sum = 0.0f;
+	float level = 0.0f;                    // how much the face there lies as its beds do (0..1)
 	float offs[BOULDER_PLANES];
 
 	worn->hollow = 0.0f;
@@ -197,9 +198,13 @@ static float carve(const boulder_t *boulder, const float at[3], float finest, wo
 	rounding = fmaxf(plan->round * (0.75f + 0.75f * noise(own[0] * 1.7f, own[1] * 1.7f, own[2] * 1.7f, seed + 14u)), 0.012f);
 	for (int i = 0; i < BOULDER_PLANES; i++)
 	{
-		sum += offs[i] > most - rounding * 7.0f ? expf((offs[i] - most) / rounding) : 0.0f;
+		float weight = offs[i] > most - rounding * 7.0f ? expf((offs[i] - most) / rounding) : 0.0f;
+
+		sum += weight;
+		level += weight * fabsf(boulder->planes[i][1]);
 	}
 	distance = (most + rounding * logf(sum)) * narrow;
+	level /= sum;
 	worn->edge = 1.0f - smooth_step(0.0f, 0.16f, most - second);
 	// The weather. (Broken more along its edges)
 	{
@@ -239,6 +244,29 @@ static float carve(const boulder_t *boulder, const float at[3], float finest, wo
 		{
 			worn->hollow = fmaxf(worn->hollow, pitted(ragged, 14.0f, seed + 32u, where * 0.7f) * 0.8f);
 		}
+	}
+	if (plan->beds > 0.0f)
+	{
+		// Each worn back its own way, and a seam between two. By the world's
+		// place, not the stone's: blocks laid the same way have the same beds
+		float up = (at[0] * boulder->axes[1][0] + at[1] * boulder->axes[1][1] + at[2] * boulder->axes[1][2]
+			+ 0.05f * noise(at[0] * 0.8f, at[1] * 0.8f, at[2] * 0.8f, 71u) + plan->beds * 0.9f * noise(at[0] * 0.10f, at[1] * 1.7f, at[2] * 0.10f, 76u) + 0.012f * noise(at[0] * 4.0f, at[1] * 4.0f, at[2] * 4.0f, 72u)) / plan->beds;
+		float bed = floorf(up);
+		float within = up - bed;
+		// (uneven: its own share of two beds' room)
+		float seam = 0.5f * (within < 0.5f ? within : 1.0f - within) * plan->beds * 2.0f;
+		float next = within < 0.5f ? bed - 1.0f : bed + 1.0f;
+		float back = random_of((uint32_t)(int)(bed + 1000.0f), 73u) * (0.75f + 0.5f * noise(at[0] * 0.9f, bed * 3.7f, at[2] * 0.9f, 74u));
+		float beside = random_of((uint32_t)(int)(next + 1000.0f), 73u) * (0.75f + 0.5f * noise(at[0] * 0.9f, next * 3.7f, at[2] * 0.9f, 74u));
+		float both = within < 0.5f ? bed : bed + 1.0f;
+		float open = smooth_step(-0.15f, 0.6f, noise(at[0] * 0.8f, both * 5.3f, at[2] * 0.8f, 75u));
+		// (a face that lies as they do is in one of them: worn there, it came
+		// off in shreds)
+		float steep = 1.0f - smooth_step(0.45f, 0.8f, level);
+		float share = 0.5f + 0.5f * smooth_step(0.0f, 0.03f, seam);
+
+		distance += steep * fminf(plan->beds * 0.45f, 0.13f) * (back * share + beside * (1.0f - share));
+		worn->hollow = fmaxf(worn->hollow, steep * (0.012f + 0.055f * open) - seam * 2.0f);
 	}
 	for (int c = 0; c < plan->cracks && c < BOULDER_MAX_CRACKS; c++)
 	{

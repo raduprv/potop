@@ -2944,6 +2944,7 @@ static bool read_boulder(line_t *line, rock_boulder_t *boulder)
 			: strcmp(key, "round") == 0 ? next_number(line, &boulder->round)
 			: strcmp(key, "rough") == 0 ? next_number(line, &boulder->rough)
 			: strcmp(key, "pits") == 0 ? next_number(line, &boulder->pits)
+			: strcmp(key, "beds") == 0 ? next_number(line, &boulder->beds) && (boulder->beds == 0.0f || boulder->beds >= 0.05f)
 			: strcmp(key, "cracks") == 0 ? next_number(line, &cracks) && cracks >= 0.0f && cracks <= (float)BOULDER_MAX_CRACKS
 			: strcmp(key, "seed") == 0 ? next_seed(line, &boulder->seed)
 			: false;

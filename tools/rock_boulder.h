@@ -15,6 +15,7 @@
 //     rough 0..                  how uneven it is (1)
 //     pits 0..1                  how pitted (0.4)
 //     cracks N                   that run into it (0, at most 3)
+//     beds M                     layered: how thick its beds are, about (0: not)
 //     seed N
 
 #ifndef ROCK_BOULDER_H
@@ -40,6 +41,7 @@ typedef struct
 	float rough;
 	float pits;
 	int cracks;
+	float beds;
 	uint32_t seed;
 } rock_boulder_t;
 
