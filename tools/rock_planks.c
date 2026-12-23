@@ -5,6 +5,7 @@
 
 #include "rock_noise.h"
 #include "rock_planks.h"
+#include "rock_sheet.h"
 
 #define DEGREES 0.017453293f
 
@@ -82,26 +83,6 @@ static float nail_across(uint32_t seed, int nail)
 
 // ---------------------------------------------------------------------------
 // The sheet's picture
-
-typedef struct
-{
-	float height;                          // meters
-	float color[3];                        // encoded
-	float rough;
-} texel_t;
-
-static void mix(float color[3], const float other[3], float share)
-{
-	for (int k = 0; k < 3; k++)
-	{
-		color[k] += (other[k] - color[k]) * share;
-	}
-}
-
-static float clamped(float value)
-{
-	return fminf(fmaxf(value, 0.0f), 1.0f);
-}
 
 // A board's face at a place: x from its middle, s from its foot (meters)
 static texel_t board_texel(const sheet_t *sheet, const strip_t *strip, float half, float x, float s)
@@ -313,133 +294,41 @@ static texel_t end_texel(int which, float x, float y)
 	return texel;
 }
 
-static uint8_t to_byte(float value)
+// The whole of it
+static texel_t sheet_texel(const void *of, float across, float s)
 {
-	return (uint8_t)(clamped(value) * 255.0f + 0.5f);
-}
+	const sheet_t *sheet = of;
+	float place = across * 2048.0f / SHEET_METERS;
+	texel_t made = { 0 };
+	bool found = false;
 
-static texel_t blended(texel_t a, texel_t b, float share)
-{
-	a.height += (b.height - a.height) * share;
-	a.rough += (b.rough - a.rough) * share;
-	mix(a.color, b.color, share);
-	return a;
-}
-
-static bool paint(const sheet_t *sheet, int size, rock_textures_t *textures)
-{
-	size_t bytes = (size_t)size * (size_t)size * 4;
-	float unit_size = 2048.0f / (float)size;                       // a texel, in 2048ths
-	float texel = SHEET_METERS / (float)size;
-	float tall_texel = sheet->tall / (float)size;
-	float *heights = malloc((size_t)size * (size_t)size * sizeof(float));
-	uint8_t *rough = malloc((size_t)size * (size_t)size);
-
-	memset(textures, 0, sizeof(*textures));
-	textures->size = size;
-	textures->slow_size = size;                                    // (the color's as fine as the rest: it is the grain)
-	textures->stone = ROCK_WOOD;
-	textures->color = malloc(bytes);
-	textures->normal = malloc(bytes);
-	textures->orm = malloc(bytes);
-	textures->charts = strip_count(sheet) + END_COUNT;
-	textures->texels_per_meter = 1.0f / texel;
-	textures->used = 1.0f;
-	if (heights == NULL || rough == NULL || textures->color == NULL || textures->normal == NULL || textures->orm == NULL)
+	for (int which = 0; which < strip_count(sheet) && !found; which++)
 	{
-		free(heights);
-		free(rough);
-		rock_textures_free(textures);
-		return false;
-	}
-	#pragma omp parallel for schedule(dynamic, 8)
-	for (int row = 0; row < size; row++)
-	{
-		float s = ((float)row + 0.5f) * tall_texel;
+		strip_t strip = strip_of(sheet, which);
 
-		for (int column = 0; column < size; column++)
+		if (place >= strip.left && place < strip.left + strip.width)
 		{
-			size_t at = (size_t)row * (size_t)size + (size_t)column;
-			float place = ((float)column + 0.5f) * unit_size;
-			texel_t made = { 0 };
-			bool found = false;
+			float half = 0.5f * strip.width * SHEET_METERS / 2048.0f;
+			float x = (place - strip.left) * SHEET_METERS / 2048.0f - half;
 
-			for (int which = 0; which < strip_count(sheet) && !found; which++)
+			made = board_texel(sheet, &strip, half, x, s);
+			if (strip.kind != STRIP_FRONT && s > sheet->tall - 0.16f && strip.kind != STRIP_WIDE)
 			{
-				strip_t strip = strip_of(sheet, which);
-
-				if (place >= strip.left && place < strip.left + strip.width)
-				{
-					float half = 0.5f * strip.width * SHEET_METERS / 2048.0f;
-					float x = (place - strip.left) * SHEET_METERS / 2048.0f - half;
-
-					made = board_texel(sheet, &strip, half, x, s);
-					if (strip.kind != STRIP_FRONT && s > sheet->tall - 0.16f && strip.kind != STRIP_WIDE)
-					{
-						// (it goes on where it ends: over into what is before its start)
-						made = blended(made, board_texel(sheet, &strip, half, x, s - sheet->tall), smooth_step(sheet->tall - 0.16f, sheet->tall, s));
-					}
-					found = true;
-				}
+				// (it goes on where it ends: over into what is before its start)
+				made = blended(made, board_texel(sheet, &strip, half, x, s - sheet->tall), smooth_step(sheet->tall - 0.16f, sheet->tall, s));
 			}
-			if (!found)
-			{
-				float high = sheet->tall / (float)END_COUNT;
-				int which = (int)(s / high);
-
-				which = which < END_COUNT ? which : END_COUNT - 1;
-				made = end_texel(which, s - ((float)which + 0.5f) * high, (place - (2048.0f - END_WIDTH)) * SHEET_METERS / 2048.0f);
-			}
-			heights[at] = made.height;
-			rough[at] = to_byte(made.rough);
-			for (int k = 0; k < 3; k++)
-			{
-				textures->color[at * 4 + (size_t)k] = to_byte(made.color[k]);
-			}
-			textures->color[at * 4 + 3] = 255;
+			found = true;
 		}
 	}
-	#pragma omp parallel for schedule(static)
-	for (int row = 0; row < size; row++)
+	if (!found)
 	{
-		for (int column = 0; column < size; column++)
-		{
-			size_t at = (size_t)row * (size_t)size + (size_t)column;
-			int left = column > 0 ? column - 1 : 0, right = column < size - 1 ? column + 1 : column;
-			size_t over = (size_t)((row + size - 1) % size) * (size_t)size + (size_t)column, under = (size_t)((row + 1) % size) * (size_t)size + (size_t)column;
-			float across = (heights[(size_t)row * (size_t)size + (size_t)right] - heights[(size_t)row * (size_t)size + (size_t)left]) / (2.0f * texel);
-			float along = (heights[under] - heights[over]) / (2.0f * tall_texel);
-			// (the bitangent is toward its foot: the frame as prop_body.glsl
-			// makes it from a face's normal and its tangent)
-			float n[3] = { -across, along, 1.0f };
-			float length = sqrtf(n[0] * n[0] + n[1] * n[1] + 1.0f);
-			float round = 0.0f;
-			int counted = 0;
+		float high = sheet->tall / (float)END_COUNT;
+		int which = (int)(s / high);
 
-			for (int j = -5; j <= 5; j += 2)
-			{
-				for (int i = -5; i <= 5; i += 2)
-				{
-					int x = column + i < 0 ? 0 : (column + i >= size ? size - 1 : column + i);
-
-					round += heights[(size_t)((row + j + size) % size) * (size_t)size + (size_t)x];
-					counted++;
-				}
-			}
-			for (int k = 0; k < 3; k++)
-			{
-				textures->normal[at * 4 + (size_t)k] = to_byte(n[k] / length * 0.5f + 0.5f);
-			}
-			textures->normal[at * 4 + 3] = 255;
-			textures->orm[at * 4] = to_byte(1.0f - 750.0f * fmaxf(round / (float)counted - heights[at] - 0.0001f, 0.0f));
-			textures->orm[at * 4 + 1] = rough[at];
-			textures->orm[at * 4 + 2] = 0;
-			textures->orm[at * 4 + 3] = 255;
-		}
+		which = which < END_COUNT ? which : END_COUNT - 1;
+		made = end_texel(which, s - ((float)which + 0.5f) * high, (place - (2048.0f - END_WIDTH)) * SHEET_METERS / 2048.0f);
 	}
-	free(heights);
-	free(rough);
-	return true;
+	return made;
 }
 
 // ---------------------------------------------------------------------------
@@ -452,28 +341,6 @@ typedef struct
 	float length;
 	float bow, side_bow;
 } board_t;
-
-static float dot(const float a[3], const float b[3])
-{
-	return a[0] * b[0] + a[1] * b[1] + a[2] * b[2];
-}
-
-static void cross(const float a[3], const float b[3], float out[3])
-{
-	out[0] = a[1] * b[2] - a[2] * b[1];
-	out[1] = a[2] * b[0] - a[0] * b[2];
-	out[2] = a[0] * b[1] - a[1] * b[0];
-}
-
-static void unit(float v[3])
-{
-	float length = sqrtf(dot(v, v)) + 1e-12f;
-
-	for (int k = 0; k < 3; k++)
-	{
-		v[k] /= length;
-	}
-}
 
 // Lies as rock_wood.c's: the same line gives the same board
 static board_t make_board(const rock_wood_t *plan)
@@ -561,59 +428,6 @@ static float end_short(const board_t *board, int end, float across, bool back)
 		return 0.0f; // (a rail: it meets the next piece's)
 	}
 	return 0.12f * random_signed(seed, 7u) * x + 0.05f * plan->thick;
-}
-
-static uint32_t add_vertex(prop_mesh_t *mesh, const float position[3], const float normal[3], const float tangent[3], float u, float v)
-{
-	object_file_vertex_t *vertex = &mesh->vertices[mesh->vertex_count];
-
-	memcpy(vertex->position, position, sizeof(vertex->position));
-	memcpy(vertex->normal, normal, sizeof(vertex->normal));
-	unit(vertex->normal);
-	memcpy(vertex->tangent, tangent, 3 * sizeof(float));
-	{
-		float along = dot(vertex->tangent, vertex->normal);
-
-		for (int k = 0; k < 3; k++)
-		{
-			vertex->tangent[k] -= vertex->normal[k] * along;
-			mesh->minimum[k] = fminf(mesh->minimum[k], position[k]);
-			mesh->maximum[k] = fmaxf(mesh->maximum[k], position[k]);
-		}
-		unit(vertex->tangent);
-	}
-	vertex->tangent[3] = 1.0f;
-	vertex->uv[0] = u;
-	vertex->uv[1] = v;
-	return (uint32_t)mesh->vertex_count++;
-}
-
-// (turned to face the way its corners' normals do)
-static void add_triangle(prop_mesh_t *mesh, uint32_t a, uint32_t b, uint32_t c)
-{
-	const object_file_vertex_t *v[3] = { &mesh->vertices[a], &mesh->vertices[b], &mesh->vertices[c] };
-	float one[3], other[3], facing[3], normal[3];
-
-	for (int k = 0; k < 3; k++)
-	{
-		one[k] = v[1]->position[k] - v[0]->position[k];
-		other[k] = v[2]->position[k] - v[0]->position[k];
-		normal[k] = v[0]->normal[k] + v[1]->normal[k] + v[2]->normal[k];
-	}
-	cross(one, other, facing);
-	if (dot(facing, facing) < 1e-16f)
-	{
-		return;
-	}
-	mesh->indices[mesh->index_count++] = a;
-	mesh->indices[mesh->index_count++] = dot(facing, normal) >= 0.0f ? b : c;
-	mesh->indices[mesh->index_count++] = dot(facing, normal) >= 0.0f ? c : b;
-}
-
-static void add_quad(prop_mesh_t *mesh, uint32_t a, uint32_t b, uint32_t c, uint32_t d)
-{
-	add_triangle(mesh, a, b, c);
-	add_triangle(mesh, a, c, d);
 }
 
 // Along a board, where on its strip (0..1, or on past 1)
@@ -836,31 +650,16 @@ bool planks_grow(planks_t which, const rock_wood_t *boards, int count, int size,
 {
 	// (a board at the third is as flat as its bow lets it be)
 	static const float off[PLANKS_LEVELS] = { 0.0f, 0.004f, 0.008f, 0.014f };
-	size_t most = (size_t)count * 1600;
-	prop_material_t *material = &mesh->materials[0];
 
-	memset(mesh, 0, sizeof(*mesh));
-	mesh->vertices = malloc(most * sizeof(*mesh->vertices));
-	mesh->indices = malloc(most * 3 * sizeof(*mesh->indices));
-	if (mesh->vertices == NULL || mesh->indices == NULL || !paint(&sheets[which], size, textures))
+	if (!sheet_mesh_start(mesh, (size_t)count * 1600, SHEET_METERS))
+	{
+		return false;
+	}
+	if (!sheet_paint(&sheets[which], sheet_texel, SHEET_METERS, sheets[which].tall, size, strip_count(&sheets[which]) + END_COUNT, textures))
 	{
 		prop_mesh_free(mesh);
 		return false;
 	}
-	mesh->vertex_capacity = most;
-	mesh->index_capacity = most * 3;
-	for (int k = 0; k < 3; k++)
-	{
-		mesh->minimum[k] = 1e9f;
-		mesh->maximum[k] = -1e9f;
-		material->base_color[k] = 1.0f;
-	}
-	mesh->material_count = 1;
-	strcpy(material->name, "wood");
-	material->weathered = true;
-	material->texture_meters = SHEET_METERS;
-	material->metallic = 1.0f;
-	material->roughness = 1.0f;
 	for (int level = 0; level < PLANKS_LEVELS; level++)
 	{
 		size_t before = mesh->index_count;
@@ -869,17 +668,8 @@ bool planks_grow(planks_t which, const rock_wood_t *boards, int count, int size,
 		{
 			add_board(mesh, &sheets[which], &boards[b], level);
 		}
-		triangles[level] = (mesh->index_count - before) / 3;
+		triangles[level] = sheet_mesh_level(mesh, level, before, off[level]);
 		errors[level] = off[level];
-		if (level == 0)
-		{
-			material->own_index_count = mesh->index_count;
-		}
-		else
-		{
-			material->lod_index_count[level - 1] = mesh->index_count - before;
-			mesh->lod_errors[level - 1] = off[level];
-		}
 	}
 	return true;
 }

@@ -2835,16 +2835,24 @@ bool rock_grow(const rock_plan_t *plan, const rock_settings_t *settings, prop_me
 	memset(textures_out, 0, sizeof(*textures_out));
 	if (plan->planks)
 	{
+		int size = settings->texture_size > 0 ? settings->texture_size : 2048;
+		bool round = plan->planks_sheet == PLANKS_POLES;
+
 		for (int i = 0; i < plan->wood_count; i++)
 		{
-			if (!plan->wood[i].board)
+			if (plan->wood[i].board == round)
 			{
-				return rock_error("A sheet of planks is for boards alone: the plan has limbs");
+				return rock_error(round ? "A sheet of poles is for limbs alone: the plan has boards" : "A sheet of planks is for boards alone: the plan has limbs");
 			}
 		}
-		if (plan->wood_count == 0 || !planks_grow(plan->planks_sheet, plan->wood, plan->wood_count, settings->texture_size > 0 ? settings->texture_size : 2048, mesh_out, textures_out, report_out->triangles, report_out->errors))
+		if (plan->wood_count == 0)
 		{
-			return rock_error(plan->wood_count == 0 ? "The plan has no boards" : "Out of memory for the boards");
+			return rock_error("The plan has no wood for its sheet");
+		}
+		if (round ? !poles_grow(plan->wood, plan->wood_count, plan->nails, plan->nail_count, size, mesh_out, textures_out, report_out->triangles, report_out->errors)
+			: !planks_grow(plan->planks_sheet, plan->wood, plan->wood_count, size, mesh_out, textures_out, report_out->triangles, report_out->errors))
+		{
+			return rock_error("Out of memory for the wood");
 		}
 		mesh_out->moss = plan->moss;
 		mesh_out->lichen = plan->lichen;
@@ -3631,7 +3639,7 @@ bool rock_plan_load(rock_plan_t *plan, const char *path)
 		}
 		else if (strcmp(key, "sheet") == 0)
 		{
-			static const char *const names[PLANKS_COUNT] = { "planks", "tall_planks" };
+			static const char *const names[PLANKS_COUNT] = { "planks", "tall_planks", "poles" };
 
 			ok = false;
 			for (int s = 0; s < PLANKS_COUNT && line.count == 2; s++)
