@@ -626,30 +626,46 @@ static piece_t *new_piece(tent_t *tent, int panels, int rows, cloth_shape_t shap
 
 // --- Over a ridge ---
 
-#define RIDGE_HIGH 2.05f
-#define RIDGE_HALF 1.30f                   // half as wide as it is
-#define RIDGE_LONG 3.20f
+typedef struct
+{
+	int panels;                            // how long it is
+	float high;
+	float half;                            // half as wide as it is
+	float eave;                            // how far its cloth ends over the ground
+	float doors[2];                        // each flap's: how far it is open (radians)
+} ridge_t;
+
+static const ridge_t ridge_tall = { 5, 2.05f, 1.30f, 0.0f, { 1.95f, 1.95f } };
+static const ridge_t ridge_low = { 4, 1.55f, 1.10f, 0.0f, { 0.16f, 2.10f } };
+static const ridge_t ridge_fly = { 5, 2.00f, 1.42f, 0.85f, { 0.0f, 0.0f } };
+
+static float ridge_long(const ridge_t *ridge)
+{
+	return PANEL * (float)ridge->panels;
+}
 
 static void ridge_roof_shape(const void *shape, float a, float b, float out[3])
 {
+	const ridge_t *ridge = shape;
 	float t = 2.0f * b - 1.0f;
 
-	(void)shape;
-	out[0] = RIDGE_HALF * t;
-	out[1] = 0.03f + RIDGE_HIGH * (1.0f - fabsf(t));
-	out[2] = (0.5f - a) * RIDGE_LONG;
+	out[0] = ridge->half * t;
+	out[1] = 0.03f + ridge->eave + (ridge->high - ridge->eave) * (1.0f - fabsf(t));
+	out[2] = (0.5f - a) * ridge_long(ridge);
 }
 
 static void ridge_back_shape(const void *shape, float a, float b, float out[3])
 {
-	(void)shape;
-	out[0] = (1.0f - 2.0f * a) * RIDGE_HALF * (1.0f - 0.985f * b);
-	out[1] = 0.03f + (RIDGE_HIGH - 0.02f) * b;
-	out[2] = -0.5f * RIDGE_LONG + 0.03f;
+	const ridge_t *ridge = shape;
+
+	out[0] = (1.0f - 2.0f * a) * ridge->half * (1.0f - 0.985f * b);
+	out[1] = 0.03f + (ridge->high - 0.02f) * b;
+	out[2] = -0.5f * ridge_long(ridge) + 0.03f;
 }
 
 typedef struct
 {
+	const ridge_t *ridge;
 	float side;                            // -1, 1
 	float open;                            // radians
 } flap_t;
@@ -657,9 +673,10 @@ typedef struct
 static void ridge_flap_shape(const void *shape, float a, float b, float out[3])
 {
 	const flap_t *flap = shape;
-	float hinge[3] = { -flap->side * RIDGE_HALF, RIDGE_HIGH, 0.0f };
-	float place[3] = { flap->side * RIDGE_HALF * (1.0f - 0.985f * b) * (1.0f - a), 0.03f + (RIDGE_HIGH - 0.02f) * b, 0.0f };
-	float off[3] = { place[0] - flap->side * RIDGE_HALF, place[1], 0.0f }, turned[3];
+	const ridge_t *ridge = flap->ridge;
+	float hinge[3] = { -flap->side * ridge->half, ridge->high, 0.0f };
+	float place[3] = { flap->side * ridge->half * (1.0f - 0.985f * b) * (1.0f - a), 0.03f + (ridge->high - 0.02f) * b, 0.0f };
+	float off[3] = { place[0] - flap->side * ridge->half, place[1], 0.0f }, turned[3];
 	float along;
 
 	// (turned about the edge it is sewn on by)
@@ -672,44 +689,60 @@ static void ridge_flap_shape(const void *shape, float a, float b, float out[3])
 
 		out[k] = hinge[k] * along + across * cosf(flap->open) + (turned[k] * (turned[2] > 0.0f ? 1.0f : -1.0f)) * sinf(flap->open);
 	}
-	out[0] += flap->side * RIDGE_HALF;
+	out[0] += flap->side * ridge->half;
 	out[1] = fmaxf(out[1], 0.03f);
-	out[2] += 0.5f * RIDGE_LONG + 0.01f;
+	out[2] += 0.5f * ridge_long(ridge) + 0.01f;
 }
 
-static void make_ridge(tent_t *tent)
+static void make_ridge(tent_t *tent, const ridge_t *ridge)
 {
-	const int panels = 5, rows = 56;
-	const float pole_z = 0.5f * RIDGE_LONG + 0.046f;
-	rod_t ridge = { { 0.0f, RIDGE_HIGH - 0.02f, -2.0f }, { 0.0f, RIDGE_HIGH - 0.02f, 2.0f }, 0.044f };
+	const int panels = ridge->panels, rows = 56;
+	const bool fly = ridge->eave > 0.0f;
+	const float pole_z = 0.5f * ridge_long(ridge) + 0.046f;
+	rod_t bar = { { 0.0f, ridge->high - 0.02f, -2.0f }, { 0.0f, ridge->high - 0.02f, 2.0f }, 0.044f };
 	piece_t *roof, *other, *back;
 
-	pole_between(tent, 0.0f, RIDGE_HIGH - 0.022f, -pole_z - 0.24f, 0.0f, RIDGE_HIGH - 0.022f, pole_z + 0.22f, 0.037f, 0.004f);
-	for (int end = -1; end <= 1; end += 2)
+	pole_between(tent, 0.0f, ridge->high - 0.022f, -pole_z - 0.24f, 0.0f, ridge->high - 0.022f, pole_z + 0.22f, 0.037f, 0.004f);
+	for (int end = -1; end <= 1 && fly; end += 2)
+	{
+		// (two uprights: it is open all round)
+		float z = (float)end * (pole_z + 0.06f), lean = 0.05f * any(tent, 24u + (uint32_t)(end + 1));
+
+		pole_between(tent, lean, -0.35f, z, 0.075f, ridge->high + 0.14f, z, 0.041f, 0.016f);
+		lash(tent, 0.037f, ridge->high - 0.02f, z, (float[3]){ 0.0f, 0.7f, 0.7f }, 0.083f, 3);
+	}
+	for (int end = -1; end <= 1 && !fly; end += 2)
 	{
 		for (int side = -1; side <= 1; side += 2)
 		{
 			// (crossed under the ridge, one before the other)
 			float z = (float)end * pole_z, s = (float)side, parted = side > 0 ? 0.078f * (float)end : 0.0f;
-			float way[3] = { -s * (RIDGE_HALF + 0.02f), RIDGE_HIGH - 0.09f, parted };
+			float way[3] = { -s * (ridge->half + 0.02f), ridge->high - 0.09f, parted };
 			float past = 1.14f + 0.04f * any(tent, 20u + (uint32_t)(side + 2 * end + 3));
 
-			pole_between(tent, s * (RIDGE_HALF + 0.02f) - way[0] * 0.15f, -0.15f * way[1], z - 0.15f * parted, s * (RIDGE_HALF + 0.02f) + way[0] * past, way[1] * past, z + parted * past, 0.036f, 0.010f);
+			pole_between(tent, s * (ridge->half + 0.02f) - way[0] * 0.15f, -0.15f * way[1], z - 0.15f * parted, s * (ridge->half + 0.02f) + way[0] * past, way[1] * past, z + parted * past, 0.036f, 0.010f);
 			for (int k = 0; k < 4; k++)
 			{
 				float t = 0.10f + 0.23f * (float)k;
 
-				lash(tent, s * (RIDGE_HALF + 0.015f) + way[0] * t, way[1] * t + 0.01f, z + 0.5f * parted * t - 0.008f * (float)end, way, 0.047f + 0.5f * fabsf(parted) * t, 1);
+				lash(tent, s * (ridge->half + 0.015f) + way[0] * t, way[1] * t + 0.01f, z + 0.5f * parted * t - 0.008f * (float)end, way, 0.047f + 0.5f * fabsf(parted) * t, 1);
 			}
 		}
-		lash(tent, 0.0f, RIDGE_HIGH - 0.075f, (float)end * (pole_z + 0.037f), (float[3]){ 0.25f, 0.1f, 1.0f }, 0.074f, 3);
+		lash(tent, 0.0f, ridge->high - 0.075f, (float)end * (pole_z + 0.037f), (float[3]){ 0.25f, 0.1f, 1.0f }, 0.074f, 3);
 	}
-	rope_to_peg(tent, 0.0f, RIDGE_HIGH + 0.015f, -pole_z - 0.17f, 0.1f * any(tent, 1u), -3.55f);
-	rope_to_peg(tent, 0.0f, RIDGE_HIGH + 0.015f, pole_z + 0.16f, 1.75f, 3.25f);
-	rope_to_peg(tent, 0.0f, RIDGE_HIGH + 0.015f, pole_z + 0.16f, -1.75f, 3.25f);
+	for (int side = -1; side <= 1; side += 2)
+	{
+		// (a fly's behind it as before it)
+		if (fly || side > 0)
+		{
+			rope_to_peg(tent, 0.0f, ridge->high + 0.015f, -pole_z - 0.17f, fly ? 0.95f * (float)side : 0.1f * any(tent, 1u), -pole_z - (fly ? 1.55f : 1.90f));
+		}
+	}
+	rope_to_peg(tent, 0.0f, ridge->high + 0.015f, pole_z + 0.16f, fly ? 0.95f : 1.75f, pole_z + 1.6f);
+	rope_to_peg(tent, 0.0f, ridge->high + 0.015f, pole_z + 0.16f, fly ? -0.95f : -1.75f, pole_z + 1.6f);
 	// Its roof: down to the ground on both sides
-	roof = new_piece(tent, panels, rows * 2, ridge_roof_shape, NULL, 0.0f, 2.50f);
-	back = new_piece(tent, 4, rows, ridge_back_shape, NULL, 0.0f, 2.05f);
+	roof = new_piece(tent, panels, rows * 2, ridge_roof_shape, ridge, 0.0f, fminf(1.03f * sqrtf(ridge->half * ridge->half + (ridge->high - ridge->eave) * (ridge->high - ridge->eave)), 2.52f));
+	back = fly ? NULL : new_piece(tent, 4, rows, ridge_back_shape, ridge, 0.0f, ridge->high);
 	if (!tent->ok)
 	{
 		return;
@@ -722,23 +755,32 @@ static void make_ridge(tent_t *tent)
 			const float *at = roof->cloth.at[i];
 			float x = at[0] * 1.075f + 0.02f * any(tent, 40u + (uint32_t)(panel * 2 + side)), z = at[2] + 0.04f * any(tent, 60u + (uint32_t)(panel * 2 + side));
 
+			if (fly && (panel == 1 || panel == panels - 1))
+			{
+				continue;
+			}
 			roof->cloth.held[i] = true;
+			if (fly)
+			{
+				rope_to_peg(tent, at[0], at[1] + 0.01f, at[2], at[0] * 1.55f, at[2] * 1.18f + 0.06f * any(tent, 60u + (uint32_t)(panel * 2 + side)));
+				continue;
+			}
 			peg(tent, x, z, 0.0f, z);
 			rope_between(tent, at[0], at[1] + 0.02f, at[2], x, 0.06f, z, 0.0f);
 		}
 	}
 	for (int row = 0; row <= rows * 2; row++)
 	{
-		if (row % 14 == 0 || row == rows)
+		if ((!fly && row % 14 == 0) || row == rows)
 		{
 			roof->cloth.held[cell(&roof->cloth, 0, row)] = true;
 			roof->cloth.held[cell(&roof->cloth, panels * CELLS, row)] = true;
 		}
 	}
-	cloth_hang(&roof->cloth, 1.008f, 1.007f, &ridge, 1);
+	cloth_hang(&roof->cloth, fly ? 1.014f : 1.008f, fly ? 1.012f : 1.007f, &bar, 1);
 	roof->first = 0;
 	roof->last = rows;
-	for (int row = 0; row <= rows; row++)
+	for (int row = 0; row <= rows && !fly; row++)
 	{
 		// (sewn to the roof's edges)
 		for (int side = 0; side < 2; side++)
@@ -750,7 +792,7 @@ static void make_ridge(tent_t *tent)
 			back->cloth.at[i][2] += 0.012f;
 		}
 	}
-	for (int column = 0; column <= back->cloth.columns; column++)
+	for (int column = 0; !fly && column <= back->cloth.columns; column++)
 	{
 		back->cloth.held[cell(&back->cloth, column, rows)] = true;
 		if (column % CELLS == 0)
@@ -758,11 +800,15 @@ static void make_ridge(tent_t *tent)
 			back->cloth.held[cell(&back->cloth, column, 0)] = true;
 		}
 	}
-	cloth_hang(&back->cloth, 1.012f, 1.012f, NULL, 0);
-	for (int side = -1; side <= 1; side += 2)
+	if (!fly)
 	{
-		flap_t flap = { (float)side, 1.95f + 0.22f * any(tent, 5u + (uint32_t)side) };
-		piece_t *piece = new_piece(tent, 2, rows, ridge_flap_shape, &flap, 0.0f, 2.05f);
+		cloth_hang(&back->cloth, 1.012f, 1.012f, NULL, 0);
+	}
+	for (int side = -1; side <= 1 && !fly; side += 2)
+	{
+		float open = ridge->doors[side < 0 ? 0 : 1];
+		flap_t flap = { ridge, (float)side, open + (open > 1.0f ? 0.22f : 0.03f) * any(tent, 5u + (uint32_t)side) };
+		piece_t *piece = new_piece(tent, 2, rows, ridge_flap_shape, &flap, 0.0f, ridge->high);
 		const float *corner;
 
 		if (!tent->ok)
@@ -784,7 +830,7 @@ static void make_ridge(tent_t *tent)
 		piece->cloth.held[cell(&piece->cloth, piece->cloth.columns, 0)] = true;
 		cloth_hang(&piece->cloth, 1.02f, 1.02f, NULL, 0);
 		corner = piece->cloth.at[cell(&piece->cloth, piece->cloth.columns, 0)];
-		rope_to_peg(tent, corner[0], corner[1], corner[2], corner[0] + 0.55f * (float)side, corner[2] + 0.25f);
+		rope_to_peg(tent, corner[0], corner[1], corner[2], corner[0] + (open > 1.0f ? 0.55f * (float)side : 0.0f), corner[2] + 0.25f);
 	}
 	other = &tent->pieces[tent->piece_count++];
 	*other = *roof;
@@ -794,6 +840,21 @@ static void make_ridge(tent_t *tent)
 	other->widths[0] = roof->widths[1];
 	other->widths[1] = roof->widths[2];
 	other->widths[2] = roof->widths[0];
+}
+
+static void make_tall_ridge(tent_t *tent)
+{
+	make_ridge(tent, &ridge_tall);
+}
+
+static void make_low_ridge(tent_t *tent)
+{
+	make_ridge(tent, &ridge_low);
+}
+
+static void make_fly(tent_t *tent)
+{
+	make_ridge(tent, &ridge_fly);
 }
 
 // --- On a bar ---
@@ -990,7 +1051,7 @@ static void make_pavilion(tent_t *tent)
 
 static void make_tent(const rock_tent_t *plan, tent_t *tent)
 {
-	static void (*const makers[TENT_KIND_COUNT])(tent_t *) = { make_ridge, make_lean_to, make_pavilion };
+	static void (*const makers[TENT_KIND_COUNT])(tent_t *) = { make_tall_ridge, make_low_ridge, make_fly, make_lean_to, make_pavilion };
 
 	memset(tent, 0, sizeof(*tent));
 	tent->plan = plan;

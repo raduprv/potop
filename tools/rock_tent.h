@@ -5,6 +5,8 @@
 //
 //   sheet canvas|tarp|striped      which cloth
 //   tent ridge [seed N]            3.2 m long, over a pole, open in front, its two flaps tied aside
+//   tent low_ridge [seed N]        2.6 m long and low, to sleep in, one of its flaps shut
+//   tent fly [seed N]              over a pole on two uprights, open all round
 //   tent lean_to [seed N]          a cloth on a bar and two uprights, low at its back, open
 //   tent pavilion [seed N]         round, 4 m across, a pole in its middle, a door with curtains
 //
@@ -25,6 +27,8 @@
 typedef enum
 {
 	TENT_RIDGE,
+	TENT_LOW_RIDGE,
+	TENT_FLY,
 	TENT_LEAN_TO,
 	TENT_PAVILION,
 	TENT_KIND_COUNT,
