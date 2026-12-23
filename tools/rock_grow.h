@@ -25,7 +25,7 @@
 //   crag NAME                    hard stone broken along its joints, its faces in the same few planes: rock_crag.h has its lines
 //   boulder X Y Z [size..]       one rough stone, lying or standing on end: rock_boulder.h has what follows
 //   sheet planks|tall_planks     all its boards cut from one sheet of them: rock_planks.h
-//   sheet poles                  all its limbs wrapped in one sheet of skins: rock_poles.h
+//   sheet poles|wattle           all its limbs wrapped in one sheet of skins: rock_poles.h
 //   limb, board, nail            wood: rock_wood.h has what follows
 //   part NAME X Z                the boulders and the wood after it are an object of their own, NAME.pobj beside --out, their places
 //                                from its middle; X Z: where it lies while it is made, clear of the others (3 m or so).

@@ -26,6 +26,7 @@ typedef enum
 	PLANKS_LOW,
 	PLANKS_TALL,
 	PLANKS_POLES,                          // round ones: rock_poles.h's, not planks_grow's
+	PLANKS_WATTLE,                         // and twigs
 	PLANKS_COUNT,
 } planks_t;
 

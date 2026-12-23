@@ -9,39 +9,72 @@
 
 #define TURN 6.2831853f
 
-// The sheet: the skins side by side, all its height long, going on where
-// they end; then a column of sawn ends, one over the other. Widths are in
-// 2048ths of its own, which is so many meters
+// A sheet: the skins side by side, all its height long, going on where they
+// end; then a column of sawn ends, one over the other. Widths are in 2048ths
+// of its own, which is so many meters
 #define SHEET_METERS 1.28f
 #define SHEET_TALL 2.56f
-#define THIN 3                             // skins of rails
-#define THICK 1                            // of posts
-#define SKINS (THIN + THICK)
-#define THIN_WIDTH 440
-#define THICK_WIDTH 568
 #define END_WIDTH 160
 #define END_COUNT 10                       // (the last: iron)
 #define INSET 1.5f
-#define THICK_RADIUS 0.083f                // a pole over it is a post
 #define OVERLAP 0.20f                      // up its end, over into its start
+#define KINDS 3
+#define MOST_SKINS 12
 
 typedef struct
 {
+	int counts[KINDS];                     // skins of twigs, of thin poles, of thick ones
+	float widths[KINDS];
+	float radii[KINDS];                    // a pole up to so thick has one of them (meters)
+	float bark[MOST_SKINS];                // how much of it is left, each (a twig has all)
+	float ring_scale;                      // of the lengths between a pole's rings of vertices, by level
+	float errors[PLANKS_LEVELS];
+} poles_sheet_t;
+
+static const poles_sheet_t poles_sheet = { { 0, 3, 1 }, { 0.0f, 440.0f, 568.0f }, { 0.0f, 0.083f, 1e9f }, { 0.10f, 0.34f, 0.0f, 0.26f }, 1.0f, { 0.0f, 0.004f, 0.010f, 0.022f } };
+static const poles_sheet_t wattle_sheet = { { 8, 2, 0 }, { 136.0f, 400.0f, 0.0f }, { 0.021f, 1e9f, 1e9f }, { [8] = 0.42f, [9] = 0.20f }, 0.85f, { 0.0f, 0.006f, 0.016f, 0.045f } };
+
+typedef struct
+{
+	bool twig;
 	float left, width;                     // 2048ths
 	float radius;                          // of the pole it fits as it is (meters)
 	float bark;                            // how much of it is left
 	uint32_t seed;
 } skin_t;
 
-static skin_t skin_of(int which)
+static int skin_count(const poles_sheet_t *sheet)
 {
-	static const float bark[SKINS] = { 0.10f, 0.34f, 0.0f, 0.26f };
-	skin_t skin = { .seed = 2300u + 31u * (uint32_t)which, .bark = bark[which] };
+	return sheet->counts[0] + sheet->counts[1] + sheet->counts[2];
+}
 
-	skin.left = (float)(which * THIN_WIDTH);
-	skin.width = which < THIN ? THIN_WIDTH : THICK_WIDTH;
+static skin_t skin_of(const poles_sheet_t *sheet, int which)
+{
+	skin_t skin = { .seed = 2300u + 31u * (uint32_t)which, .bark = sheet->bark[which] };
+	int kind = 0;
+
+	while (kind < KINDS - 1 && which >= sheet->counts[kind])
+	{
+		skin.left += (float)sheet->counts[kind] * sheet->widths[kind];
+		which -= sheet->counts[kind++];
+	}
+	skin.twig = kind == 0;
+	skin.left += (float)which * sheet->widths[kind];
+	skin.width = sheet->widths[kind];
 	skin.radius = skin.width * SHEET_METERS / 2048.0f / TURN;
 	return skin;
+}
+
+// One of those for a pole so thick
+static skin_t skin_for(const poles_sheet_t *sheet, float radius, uint32_t pick)
+{
+	int first = 0, kind = 0;
+
+	while (kind < KINDS - 1 && radius > sheet->radii[kind])
+	{
+		first += sheet->counts[kind++];
+	}
+	return skin_of(sheet, first + (int)(pick % (uint32_t)sheet->counts[kind]));
 }
 
 // ---------------------------------------------------------------------------
@@ -193,6 +226,75 @@ static texel_t skin_texel(const skin_t *skin, float angle, float s)
 	return texel;
 }
 
+// A twig's, thin and with its bark on: willow and hazel, cut some years ago
+static texel_t twig_texel(const skin_t *skin, float angle, float s)
+{
+	static const float barks[6][3] =
+	{
+		{ 0.400f, 0.345f, 0.285f }, { 0.385f, 0.298f, 0.230f }, { 0.365f, 0.340f, 0.235f }, { 0.290f, 0.240f, 0.200f }, { 0.470f, 0.440f, 0.395f }, { 0.345f, 0.265f, 0.200f },
+	};
+	static const float wood[3] = { 0.530f, 0.435f, 0.320f }, gray[3] = { 0.490f, 0.465f, 0.425f }, dark[3] = { 0.130f, 0.105f, 0.088f }, pale[3] = { 0.560f, 0.515f, 0.440f };
+	uint32_t seed = skin->seed;
+	texel_t texel = { 0 };
+	float radius = skin->radius;
+	float c = radius * cosf(angle + 0.8f * s), d = radius * sinf(angle + 0.8f * s);
+	float fiber = noise(c * 430.0f, d * 430.0f, s * 13.0f, seed + 1u), finer = noise(c * 800.0f, d * 800.0f, s * 70.0f, seed + 2u);
+	float broad = noise(c * 60.0f, d * 60.0f, s * 3.0f, seed + 3u), blotch = noise(c * 130.0f, d * 130.0f, s * 22.0f, seed + 4u);
+	float wrinkle = 1.0f - smooth_step(0.0f, 0.16f, fabsf(noise(c * 210.0f, d * 210.0f, s * 8.0f, seed + 5u)));
+	float speck = smooth_step(0.50f, 0.68f, noise(c * 190.0f, d * 190.0f, s * 430.0f, seed + 6u));
+	float gone = 0.60f * noise(c * 70.0f, d * 70.0f, s * 5.0f, seed + 7u) + 0.25f * noise(c * 190.0f, d * 190.0f, s * 30.0f, seed + 8u) + 0.08f * noise(c * 500.0f, d * 500.0f, s * 200.0f, seed + 9u);
+	float bare = 0.36f - 0.22f * random_of(seed, 10u) - gone, peeled, knot = 0.0f, rim = 0.0f, swell = 0.0f, crack = 0.0f;
+
+	// (bare wood where it peeled)
+	peeled = 1.0f - smooth_step(-0.012f, 0.012f, bare);
+	// Where its leaves and shoots were
+	for (int k = 0; k < 15; k++)
+	{
+		uint32_t own = seed + 100u + 10u * (uint32_t)k;
+		float size = 0.0024f + 0.0028f * random_of(own, 1u);
+		float dx = radius * around(angle - TURN * ((float)k * 0.381966f + 0.1f * random_of(own, 2u)));
+		float ds = s - SHEET_TALL * ((float)k + 0.15f + 0.70f * random_of(own, 3u)) / 15.0f;
+		float off = sqrtf(dx * dx + ds * ds * 0.65f) * (1.0f + 0.18f * noise(dx * 300.0f, ds * 300.0f, 0.5f, own + 4u));
+
+		swell = fmaxf(swell, expf(-ds * ds / 0.00012f));
+		knot = fmaxf(knot, 1.0f - smooth_step(size * 0.7f, size, off));
+		rim = fmaxf(rim, 1.0f - smooth_step(0.0f, size * 0.5f, fabsf(off - size * 1.1f)));
+	}
+	for (int k = 0; k < 5; k++)
+	{
+		uint32_t own = seed + 400u + 10u * (uint32_t)k;
+		float length = 0.10f + 0.35f * random_of(own, 1u), t = (s - (SHEET_TALL - OVERLAP - length) * random_of(own, 2u)) / length;
+
+		if (t > 0.0f && t < 1.0f)
+		{
+			float off = fabsf(radius * around(angle + 0.8f * s - TURN * random_of(own, 3u)) - 0.0020f * noise(s * 14.0f, 0.5f, 0.5f, own + 4u));
+
+			crack = fmaxf(crack, 1.0f - smooth_step(0.0004f * sqrtf(4.0f * t * (1.0f - t)), 0.0014f, off));
+		}
+	}
+	texel.height = 0.00022f * fiber + 0.00012f * finer - 0.00050f * wrinkle * (1.0f - peeled) + 0.00025f * speck * (1.0f - peeled) - 0.0008f * peeled + 0.0004f * swell;
+	texel.height += 0.0010f * knot + 0.0005f * rim - 0.0014f * crack;
+	memcpy(texel.color, barks[(skin->left / skin->width) < 6.0f ? (int)(skin->left / skin->width) : (int)(skin->left / skin->width) - 6], sizeof(texel.color));
+	mix(texel.color, gray, clamped(0.20f + 0.55f * broad + 0.25f * blotch));
+	mix(texel.color, dark, clamped(0.38f * wrinkle + 0.12f - 0.25f * blotch));
+	mix(texel.color, pale, 0.42f * speck);
+	{
+		float inside[3] = { wood[0], wood[1], wood[2] };
+
+		mix(inside, gray, clamped(0.45f + 0.5f * broad));
+		mix(inside, dark, clamped(0.10f - 0.22f * fiber));
+		mix(texel.color, inside, peeled);
+		mix(texel.color, dark, 0.35f * (1.0f - smooth_step(0.0f, 0.035f, fabsf(bare))));
+	}
+	for (int k = 0; k < 3; k++)
+	{
+		texel.color[k] *= 1.0f + 0.15f * fiber + 0.13f * finer;
+	}
+	mix(texel.color, dark, clamped(0.55f * knot + 0.25f * rim + 0.80f * crack));
+	texel.rough = 0.88f + 0.05f * fiber;
+	return texel;
+}
+
 // An end sawn or chopped off: x, y from its middle, by its radius
 static texel_t end_texel(int which, float x, float y)
 {
@@ -229,23 +331,24 @@ static texel_t end_texel(int which, float x, float y)
 	return texel;
 }
 
-static texel_t sheet_texel(const void *sheet, float across, float s)
+static texel_t sheet_texel(const void *of, float across, float s)
 {
+	const poles_sheet_t *sheet = of;
 	float place = across * 2048.0f / SHEET_METERS;
 
-	(void)sheet;
-	for (int which = 0; which < SKINS; which++)
+	for (int which = 0; which < skin_count(sheet); which++)
 	{
-		skin_t skin = skin_of(which);
+		skin_t skin = skin_of(sheet, which);
+		texel_t (*made_at)(const skin_t *, float, float) = skin.twig ? twig_texel : skin_texel;
 
 		if (place < skin.left + skin.width)
 		{
 			float angle = TURN * (place - skin.left - INSET) / (skin.width - 2.0f * INSET);
-			texel_t made = skin_texel(&skin, angle, s);
+			texel_t made = made_at(&skin, angle, s);
 
 			if (s > SHEET_TALL - OVERLAP)
 			{
-				made = blended(made, skin_texel(&skin, angle, s - SHEET_TALL), smooth_step(SHEET_TALL - OVERLAP, SHEET_TALL, s));
+				made = blended(made, made_at(&skin, angle, s - SHEET_TALL), smooth_step(SHEET_TALL - OVERLAP, SHEET_TALL, s));
 			}
 			return made;
 		}
@@ -374,22 +477,24 @@ static float end_short(const pole_t *pole, int end, float angle)
 	return slant;
 }
 
-static void add_pole(prop_mesh_t *mesh, const rock_wood_t *plan, int level)
+static void add_pole(prop_mesh_t *mesh, const poles_sheet_t *sheet, const rock_wood_t *plan, int level)
 {
 	static const int side_counts[PLANKS_LEVELS] = { 18, 10, 6, 4 };
+	static const int twig_side_counts[PLANKS_LEVELS] = { 7, 5, 3, 3 };
 	static const float ring_steps[PLANKS_LEVELS] = { 0.10f, 0.26f, 0.60f, 1.50f };
 	pole_t pole;
 	uint32_t rows[MOST_RINGS][MOST_SIDES + 1];
 	float ends[2][MOST_SIDES + 1][3];
 	uint32_t pick = hash(plan->seed, 78u, 0u, 0u);
-	int sides = side_counts[level], rings;
+	int sides, rings;
 	skin_t skin;
 	float start = random_of(plan->seed, 63u);
 
 	make_pole(plan, &pole);
-	rings = 2 + (int)(pole.length / ring_steps[level]);
+	skin = skin_for(sheet, pole.radii[STATIONS / 2], pick);
+	sides = skin.twig ? twig_side_counts[level] : side_counts[level];
+	rings = 2 + (int)(pole.length / (ring_steps[level] * sheet->ring_scale));
 	rings = rings < MOST_RINGS ? rings : MOST_RINGS;
-	skin = skin_of(pole.radii[STATIONS / 2] > THICK_RADIUS ? THIN + (int)(pick % THICK) : (int)(pick % THIN));
 	for (int j = 0; j < rings; j++)
 	{
 		for (int c = 0; c <= sides; c++)
@@ -425,7 +530,8 @@ static void add_pole(prop_mesh_t *mesh, const rock_wood_t *plan, int level)
 			add_quad(mesh, rows[j - 1][c], rows[j - 1][c + 1], rows[j][c + 1], rows[j][c]);
 		}
 	}
-	for (int end = 0; end < 2; end++)
+	// (a twig's ends are not seen from afar)
+	for (int end = 0; end < 2 && !(skin.twig && level > 1); end++)
 	{
 		int patch = (int)((pick >> 9) + (uint32_t)end * 5u) % (END_COUNT - 1);
 		float middle[3] = { 0.0f, 0.0f, 0.0f }, way[3], tangent[3], normal[3];
@@ -562,15 +668,15 @@ static void add_nail(prop_mesh_t *mesh, const rock_wood_t *poles, int count, con
 	}
 }
 
-bool poles_grow(const rock_wood_t *poles, int count, const float (*nails)[3], int nail_count, int size, prop_mesh_t *mesh, rock_textures_t *textures, size_t triangles[PLANKS_LEVELS], float errors[PLANKS_LEVELS])
+bool poles_grow(planks_t which, const rock_wood_t *poles, int count, const float (*nails)[3], int nail_count, int size, prop_mesh_t *mesh, rock_textures_t *textures, size_t triangles[PLANKS_LEVELS], float errors[PLANKS_LEVELS])
 {
-	static const float off[PLANKS_LEVELS] = { 0.0f, 0.004f, 0.010f, 0.022f };
+	const poles_sheet_t *sheet = which == PLANKS_WATTLE ? &wattle_sheet : &poles_sheet;
 
 	if (!sheet_mesh_start(mesh, (size_t)count * 3000 + (size_t)nail_count * 16, SHEET_METERS))
 	{
 		return false;
 	}
-	if (!sheet_paint(NULL, sheet_texel, SHEET_METERS, SHEET_TALL, size, SKINS + END_COUNT, textures))
+	if (!sheet_paint(sheet, sheet_texel, SHEET_METERS, SHEET_TALL, size, skin_count(sheet) + END_COUNT, textures))
 	{
 		prop_mesh_free(mesh);
 		return false;
@@ -581,14 +687,14 @@ bool poles_grow(const rock_wood_t *poles, int count, const float (*nails)[3], in
 
 		for (int p = 0; p < count; p++)
 		{
-			add_pole(mesh, &poles[p], level);
+			add_pole(mesh, sheet, &poles[p], level);
 		}
 		for (int n = 0; n < nail_count && level == 0; n++)
 		{
 			add_nail(mesh, poles, count, nails[n], 4000u + (uint32_t)n);
 		}
-		triangles[level] = sheet_mesh_level(mesh, level, before, off[level]);
-		errors[level] = off[level];
+		triangles[level] = sheet_mesh_level(mesh, level, before, sheet->errors[level]);
+		errors[level] = sheet->errors[level];
 	}
 	return true;
 }

@@ -2836,7 +2836,7 @@ bool rock_grow(const rock_plan_t *plan, const rock_settings_t *settings, prop_me
 	if (plan->planks)
 	{
 		int size = settings->texture_size > 0 ? settings->texture_size : 2048;
-		bool round = plan->planks_sheet == PLANKS_POLES;
+		bool round = plan->planks_sheet == PLANKS_POLES || plan->planks_sheet == PLANKS_WATTLE;
 
 		for (int i = 0; i < plan->wood_count; i++)
 		{
@@ -2849,7 +2849,7 @@ bool rock_grow(const rock_plan_t *plan, const rock_settings_t *settings, prop_me
 		{
 			return rock_error("The plan has no wood for its sheet");
 		}
-		if (round ? !poles_grow(plan->wood, plan->wood_count, plan->nails, plan->nail_count, size, mesh_out, textures_out, report_out->triangles, report_out->errors)
+		if (round ? !poles_grow(plan->planks_sheet, plan->wood, plan->wood_count, plan->nails, plan->nail_count, size, mesh_out, textures_out, report_out->triangles, report_out->errors)
 			: !planks_grow(plan->planks_sheet, plan->wood, plan->wood_count, size, mesh_out, textures_out, report_out->triangles, report_out->errors))
 		{
 			return rock_error("Out of memory for the wood");
@@ -3639,7 +3639,7 @@ bool rock_plan_load(rock_plan_t *plan, const char *path)
 		}
 		else if (strcmp(key, "sheet") == 0)
 		{
-			static const char *const names[PLANKS_COUNT] = { "planks", "tall_planks", "poles" };
+			static const char *const names[PLANKS_COUNT] = { "planks", "tall_planks", "poles", "wattle" };
 
 			ok = false;
 			for (int s = 0; s < PLANKS_COUNT && line.count == 2; s++)
