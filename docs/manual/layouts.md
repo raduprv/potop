@@ -11,6 +11,12 @@ gate. A part can be a whole other layout. Models face where their
 `front_degrees` (objects.ini) says, so doors and tent openings look the right
 way.
 
+A fence's `models` are mixed along it: each piece is one of them, by their
+weights (`fence_picket_1:3, fence_picket_2:1`: three of the first for each
+of the second). The pieces are as long as their own models, laid end to
+end along a side, and a side's pieces are stretched or shrunk alike (by
+30% at most) to end at the corner. A fence of one kind lists one model.
+
 Placing a layout levels the ground under it if it asks to (the middle flat,
 a soft edge), clears the vegetation under what it places (the yard keeps its
 grass, the garden does not), and puts everything into one group: Delete

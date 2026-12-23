@@ -838,43 +838,83 @@ static float item_yaw(const layout_part_t *part, float angle, random_t *random)
 	}
 }
 
+// The most pieces of fence along one side
+#define FENCE_SIDE_PIECES_MOST 256
+
+// A fence round a rectangle: along each side one piece after another, each
+// one of the part's models by their weights (fence_picket_1:3,
+// fence_picket_2:1: three of the first for each of the second, mixed along
+// the fence; before, one model was chosen for the whole of it). The pieces
+// are as long as their own models, so a side is laid end to end until it
+// is full, and all of its pieces then stretched or shrunk alike to end at
+// the corner
 static void place_fence(place_context_t *context, frame_t *frame, const layout_part_t *part)
 {
-	int type = pick_choice(part, context->random);
-	const object_model_t *model;
-	float extent_x;
-	float extent_z;
-	float piece_length;
-	bool long_along_z;
 	// Sides: front, back, left, right; each from a start point along a direction
 	const float half_x = 0.5f * part->size_x;
 	const float half_z = 0.5f * part->size_z;
-
-	if (type < 0 || context->objects->types.types[type].model < 0)
-	{
-		return;
-	}
-	model = &context->objects->models[context->objects->types.types[type].model];
-	extent_x = model->bounds_maximum.x - model->bounds_minimum.x;
-	extent_z = model->bounds_maximum.z - model->bounds_minimum.z;
-	long_along_z = extent_z > extent_x;
-	piece_length = SDL_max(SDL_max(extent_x, extent_z), 0.3f);
 
 	for (int side = 0; side < 4; side++)
 	{
 		bool along_x = side < 2;
 		float length = along_x ? part->size_x : part->size_z;
-		int pieces = SDL_max(1, (int)SDL_roundf(length / piece_length));
-		float scale = SDL_clamp(length / ((float)pieces * piece_length), 0.7f, 1.3f);
+		int types[FENCE_SIDE_PIECES_MOST];
+		float lengths[FENCE_SIDE_PIECES_MOST];
+		bool long_along_z[FENCE_SIDE_PIECES_MOST];
+		int pieces = 0;
+		float laid = 0.0f;
+		float scale;
+		float reached;
 
+		// (until the side is full: the last piece is taken if more than
+		// half of it has room. A model that is not there: another try)
+		for (int tries = 0; tries < 4 * FENCE_SIDE_PIECES_MOST && pieces < FENCE_SIDE_PIECES_MOST; tries++)
+		{
+			int type = pick_choice(part, context->random);
+			const object_model_t *model;
+			float extent_x;
+			float extent_z;
+			float piece_length;
+
+			if (type < 0 || context->objects->types.types[type].model < 0)
+			{
+				continue;
+			}
+			model = &context->objects->models[context->objects->types.types[type].model];
+			extent_x = model->bounds_maximum.x - model->bounds_minimum.x;
+			extent_z = model->bounds_maximum.z - model->bounds_minimum.z;
+			piece_length = SDL_max(SDL_max(extent_x, extent_z), 0.3f);
+			if (pieces > 0 && laid + 0.5f * piece_length > length)
+			{
+				break;
+			}
+			types[pieces] = type;
+			lengths[pieces] = piece_length;
+			long_along_z[pieces] = extent_z > extent_x;
+			laid += piece_length;
+			pieces++;
+			if (laid >= length)
+			{
+				break;
+			}
+		}
+		if (pieces == 0)
+		{
+			continue;
+		}
+		scale = SDL_clamp(length / laid, 0.7f, 1.3f);
+		// (centred on the side, where the stretch was not enough to fill it)
+		reached = -0.5f * laid * scale;
 		for (int i = 0; i < pieces; i++)
 		{
-			float along = -0.5f * length + ((float)i + 0.5f) * length / (float)pieces;
+			float piece = lengths[i] * scale;
+			float along = reached + 0.5f * piece;
 			float local_x = along_x ? part->offset_x + along : part->offset_x + (side == 2 ? -half_x : half_x);
 			float local_z = along_x ? part->offset_z + (side == 0 ? half_z : -half_z) : part->offset_z + along;
-			float yaw = (along_x ? 0.0f : 0.5f * MATH3D_PI) + (long_along_z ? 0.5f * MATH3D_PI : 0.0f);
+			float yaw = (along_x ? 0.0f : 0.5f * MATH3D_PI) + (long_along_z[i] ? 0.5f * MATH3D_PI : 0.0f);
 
-			if (side == part->gate_side && SDL_fabsf(along) < 0.5f * part->gate_width + 0.25f * piece_length * scale)
+			reached += piece;
+			if (side == part->gate_side && SDL_fabsf(along) < 0.5f * part->gate_width + 0.25f * piece)
 			{
 				continue;
 			}
@@ -882,7 +922,7 @@ static void place_fence(place_context_t *context, frame_t *frame, const layout_p
 			{
 				continue;
 			}
-			place_object(context, frame, part, type, local_x, local_z, yaw, true, scale);
+			place_object(context, frame, part, types[i], local_x, local_z, yaw, true, scale);
 		}
 	}
 }
