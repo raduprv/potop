@@ -1,0 +1,26 @@
+// Things of boards (fences), from one sheet of boards: a picture of a dozen
+// and more of them side by side, worked out at a millimeter and less a texel,
+// and every board of the plan cut from one of them. Many times the detail
+// that a baking of each board by itself has, and one small set of textures
+// however many things are made of it.
+//
+// A plan with the line "sheet planks" and board lines alone (rock_wood.h) is
+// made so. What a board has besides, here:
+//
+//   nails A [B]                  where along it (meters) it is nailed to what is behind it: it is cut from
+//                                a board with its nails there, and the rust under them (it stands upright)
+
+#ifndef ROCK_PLANKS_H
+#define ROCK_PLANKS_H
+
+#include <stdbool.h>
+
+#include "rock_bake.h"
+#include "rock_wood.h"
+
+#define PLANKS_LEVELS 4
+
+// triangles, errors: each level's. False: out of memory
+bool planks_grow(const rock_wood_t *boards, int count, int size, prop_mesh_t *mesh, rock_textures_t *textures, size_t triangles[PLANKS_LEVELS], float errors[PLANKS_LEVELS]);
+
+#endif

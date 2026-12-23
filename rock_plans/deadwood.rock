@@ -1,8 +1,8 @@
 # Dead wood: stumps, logs, with their branches and without, branches on the ground. One set of textures for all
 
 stone wood
-moss 0.45
-lichen 0.25
+moss 0.2
+lichen 0
 step 0.0075
 triangles 150000 45000 13000 3600
 

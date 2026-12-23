@@ -2833,6 +2833,25 @@ bool rock_grow(const rock_plan_t *plan, const rock_settings_t *settings, prop_me
 
 	memset(mesh_out, 0, sizeof(*mesh_out));
 	memset(textures_out, 0, sizeof(*textures_out));
+	if (plan->planks)
+	{
+		for (int i = 0; i < plan->wood_count; i++)
+		{
+			if (!plan->wood[i].board)
+			{
+				return rock_error("A sheet of planks is for boards alone: the plan has limbs");
+			}
+		}
+		if (plan->wood_count == 0 || !planks_grow(plan->wood, plan->wood_count, settings->texture_size > 0 ? settings->texture_size : 2048, mesh_out, textures_out, report_out->triangles, report_out->errors))
+		{
+			return rock_error(plan->wood_count == 0 ? "The plan has no boards" : "Out of memory for the boards");
+		}
+		mesh_out->moss = plan->moss;
+		mesh_out->lichen = plan->lichen;
+		report_out->pieces = plan->wood_count;
+		report_out->meshed_triangles = report_out->triangles[0];
+		return true;
+	}
 	sheets_create(sheets);
 	rock.scale = plan->scale;
 	rock.blocks = calloc(MAX_BLOCKS, sizeof(block_t));
@@ -3317,6 +3336,8 @@ static bool read_wood(line_t *line, bool board, uint32_t seed, rock_wood_t *wood
 			: strcmp(key, "seed") == 0 ? next_seed(line, &wood->seed)
 			: board && strcmp(key, "roll") == 0 ? next_number(line, &wood->roll)
 			: board && strcmp(key, "twist") == 0 ? next_number(line, &wood->twist)
+			: board && strcmp(key, "nails") == 0 ? next_number(line, &wood->nails[0]) && wood->nails[0] > 0.0f
+				&& (line->at >= line->count || strchr("0123456789.", line->words[line->at][0]) == NULL || (next_number(line, &wood->nails[1]) && wood->nails[1] > wood->nails[0]))
 			: board && strcmp(key, "bow") == 0 ? next_number(line, &wood->bow)
 			: !board && strcmp(key, "bark") == 0 ? next_number(line, &wood->bark)
 			: !board && strcmp(key, "flare") == 0 ? next_number(line, &wood->flare) && wood->flare >= 0.0f
@@ -3592,6 +3613,11 @@ bool rock_plan_load(rock_plan_t *plan, const char *path)
 				plan->boulders[plan->boulder_count - 1].at[2] += plan->parts[plan->part_count - 1].at[1];
 				grow_part(&plan->parts[plan->part_count - 1], plan->boulders[plan->boulder_count - 1].at[0], plan->boulders[plan->boulder_count - 1].at[2]);
 			}
+		}
+		else if (strcmp(key, "sheet") == 0)
+		{
+			ok = line.count == 2 && strcmp(line.words[1], "planks") == 0;
+			plan->planks = ok;
 		}
 		else if (strcmp(key, "limb") == 0 || strcmp(key, "board") == 0 || strcmp(key, "nail") == 0)
 		{
