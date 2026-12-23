@@ -16,9 +16,36 @@
 
 #include "rock_bake.h"
 #include "rock_planks.h"
+#include "rock_sheet.h"
 #include "rock_wood.h"
 
 // triangles, errors: each level's. False: out of memory
+// The place of round wood on a sheet that may have other things on it: its
+// skins from left on, side by side, and a column of sawn ends at its right.
+// Widths are in 2048ths of the sheet
+#define POLES_SHEET_TALL 2.56f             // meters: the height of every sheet with poles on it
+#define POLES_END_WIDTH 160
+#define POLES_END_COUNT 10
+#define POLES_KINDS 3
+#define POLES_MOST_SKINS 12
+
+typedef struct
+{
+	float meters;                          // how wide the sheet is
+	float left;
+	bool ropes;                            // its twigs are ropes
+	int counts[POLES_KINDS];               // skins of twigs, of thin poles, of thick ones
+	float widths[POLES_KINDS];
+	float radii[POLES_KINDS];              // a pole up to so thick has one of them (meters)
+	float bark[POLES_MOST_SKINS];          // how much of it is left, each (a twig has all)
+	float ring_scale;                      // of the lengths between a pole's rings of vertices
+	float errors[PLANKS_LEVELS];
+} poles_sheet_t;
+
+// place: across the sheet (2048ths), from the first skin's left on; s up it (meters)
+texel_t poles_texel(const poles_sheet_t *sheet, float place, float s);
+void add_pole(prop_mesh_t *mesh, const poles_sheet_t *sheet, const rock_wood_t *plan, int level);
+
 // which: PLANKS_POLES or PLANKS_WATTLE
 bool poles_grow(planks_t which, const rock_wood_t *poles, int count, const float (*nails)[3], int nail_count, int size, prop_mesh_t *mesh, rock_textures_t *textures, size_t triangles[PLANKS_LEVELS], float errors[PLANKS_LEVELS]);
 

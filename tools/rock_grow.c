@@ -2833,6 +2833,22 @@ bool rock_grow(const rock_plan_t *plan, const rock_settings_t *settings, prop_me
 
 	memset(mesh_out, 0, sizeof(*mesh_out));
 	memset(textures_out, 0, sizeof(*textures_out));
+	if (plan->planks && plan->planks_sheet >= PLANKS_CANVAS)
+	{
+		if (plan->tent_count == 0 || plan->wood_count > 0)
+		{
+			return rock_error("A sheet of cloth is for tents alone, one at least");
+		}
+		if (!tents_grow(plan->planks_sheet, plan->tents, plan->tent_count, settings->texture_size > 0 ? settings->texture_size : 2048, mesh_out, textures_out, report_out->triangles, report_out->errors))
+		{
+			return rock_error("Out of memory for the tents");
+		}
+		mesh_out->moss = plan->moss;
+		mesh_out->lichen = plan->lichen;
+		report_out->pieces = plan->tent_count;
+		report_out->meshed_triangles = report_out->triangles[0];
+		return true;
+	}
 	if (plan->planks)
 	{
 		int size = settings->texture_size > 0 ? settings->texture_size : 2048;
@@ -3639,7 +3655,7 @@ bool rock_plan_load(rock_plan_t *plan, const char *path)
 		}
 		else if (strcmp(key, "sheet") == 0)
 		{
-			static const char *const names[PLANKS_COUNT] = { "planks", "tall_planks", "poles", "wattle" };
+			static const char *const names[PLANKS_COUNT] = { "planks", "tall_planks", "poles", "wattle", "canvas", "tarp", "striped" };
 
 			ok = false;
 			for (int s = 0; s < PLANKS_COUNT && line.count == 2; s++)
@@ -3679,6 +3695,43 @@ bool rock_plan_load(rock_plan_t *plan, const char *path)
 					grow_part(part, wood->points[i][0], wood->points[i][2]);
 				}
 				plan->wood_count += ok ? 1 : 0;
+			}
+		}
+		else if (strcmp(key, "tent") == 0)
+		{
+			static const char *const names[TENT_KIND_COUNT] = { "ridge", "lean_to", "pavilion" };
+			rock_part_t *part = plan->part_count > 0 ? &plan->parts[plan->part_count - 1] : NULL;
+			rock_tent_t *tent = &plan->tents[plan->tent_count < ROCK_MAX_TENTS ? plan->tent_count : 0];
+			float seed = 1.0f + (float)plan->tent_count;
+
+			stack = NULL;
+			fin = NULL;
+			crag = NULL;
+			ok = false;
+			for (int k = 0; k < TENT_KIND_COUNT && line.count >= 2 && plan->tent_count < ROCK_MAX_TENTS; k++)
+			{
+				if (strcmp(line.words[1], names[k]) == 0)
+				{
+					tent->kind = (tent_kind_t)k;
+					ok = true;
+				}
+			}
+			line.at = 3;
+			if (ok && line.count > 2)
+			{
+				ok = line.count == 4 && strcmp(line.words[2], "seed") == 0 && next_number(&line, &seed);
+			}
+			if (ok)
+			{
+				tent->seed = (uint32_t)seed;
+				tent->at[0] = part != NULL ? part->at[0] : 0.0f;
+				tent->at[1] = part != NULL ? part->at[1] : 0.0f;
+				if (part != NULL)
+				{
+					grow_part(part, tent->at[0] - TENT_REACH, tent->at[1] - TENT_REACH);
+					grow_part(part, tent->at[0] + TENT_REACH, tent->at[1] + TENT_REACH);
+				}
+				plan->tent_count++;
 			}
 		}
 		else if (strcmp(key, "part") == 0)

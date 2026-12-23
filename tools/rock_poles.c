@@ -12,31 +12,19 @@
 // A sheet: the skins side by side, all its height long, going on where they
 // end; then a column of sawn ends, one over the other. Widths are in 2048ths
 // of its own, which is so many meters
+#define SHEET_TALL POLES_SHEET_TALL
 #define SHEET_METERS 1.28f
-#define SHEET_TALL 2.56f
-#define END_WIDTH 160
-#define END_COUNT 10                       // (the last: iron)
+#define END_WIDTH POLES_END_WIDTH
+#define END_COUNT POLES_END_COUNT                       // (the last: iron)
 #define INSET 1.5f
 #define OVERLAP 0.20f                      // up its end, over into its start
-#define KINDS 3
-#define MOST_SKINS 12
-
-typedef struct
-{
-	int counts[KINDS];                     // skins of twigs, of thin poles, of thick ones
-	float widths[KINDS];
-	float radii[KINDS];                    // a pole up to so thick has one of them (meters)
-	float bark[MOST_SKINS];                // how much of it is left, each (a twig has all)
-	float ring_scale;                      // of the lengths between a pole's rings of vertices, by level
-	float errors[PLANKS_LEVELS];
-} poles_sheet_t;
-
-static const poles_sheet_t poles_sheet = { { 0, 3, 1 }, { 0.0f, 440.0f, 568.0f }, { 0.0f, 0.083f, 1e9f }, { 0.10f, 0.34f, 0.0f, 0.26f }, 1.0f, { 0.0f, 0.004f, 0.010f, 0.022f } };
-static const poles_sheet_t wattle_sheet = { { 8, 2, 0 }, { 136.0f, 400.0f, 0.0f }, { 0.021f, 1e9f, 1e9f }, { [8] = 0.42f, [9] = 0.20f }, 0.85f, { 0.0f, 0.006f, 0.016f, 0.045f } };
+static const poles_sheet_t poles_sheet = { SHEET_METERS, 0.0f, false, { 0, 3, 1 }, { 0.0f, 440.0f, 568.0f }, { 0.0f, 0.083f, 1e9f }, { 0.10f, 0.34f, 0.0f, 0.26f }, 1.0f, { 0.0f, 0.004f, 0.010f, 0.022f } };
+static const poles_sheet_t wattle_sheet = { SHEET_METERS, 0.0f, false, { 8, 2, 0 }, { 136.0f, 400.0f, 0.0f }, { 0.021f, 1e9f, 1e9f }, { [8] = 0.42f, [9] = 0.20f }, 0.85f, { 0.0f, 0.006f, 0.016f, 0.045f } };
 
 typedef struct
 {
 	bool twig;
+	bool rope;
 	float left, width;                     // 2048ths
 	float radius;                          // of the pole it fits as it is (meters)
 	float bark;                            // how much of it is left
@@ -50,18 +38,19 @@ static int skin_count(const poles_sheet_t *sheet)
 
 static skin_t skin_of(const poles_sheet_t *sheet, int which)
 {
-	skin_t skin = { .seed = 2300u + 31u * (uint32_t)which, .bark = sheet->bark[which] };
+	skin_t skin = { .seed = 2300u + 31u * (uint32_t)which, .bark = sheet->bark[which], .left = sheet->left };
 	int kind = 0;
 
-	while (kind < KINDS - 1 && which >= sheet->counts[kind])
+	while (kind < POLES_KINDS - 1 && which >= sheet->counts[kind])
 	{
 		skin.left += (float)sheet->counts[kind] * sheet->widths[kind];
 		which -= sheet->counts[kind++];
 	}
 	skin.twig = kind == 0;
+	skin.rope = skin.twig && sheet->ropes;
 	skin.left += (float)which * sheet->widths[kind];
 	skin.width = sheet->widths[kind];
-	skin.radius = skin.width * SHEET_METERS / 2048.0f / TURN;
+	skin.radius = skin.width * sheet->meters / 2048.0f / TURN;
 	return skin;
 }
 
@@ -70,7 +59,7 @@ static skin_t skin_for(const poles_sheet_t *sheet, float radius, uint32_t pick)
 {
 	int first = 0, kind = 0;
 
-	while (kind < KINDS - 1 && radius > sheet->radii[kind])
+	while (kind < POLES_KINDS - 1 && radius > sheet->radii[kind])
 	{
 		first += sheet->counts[kind++];
 	}
@@ -295,6 +284,24 @@ static texel_t twig_texel(const skin_t *skin, float angle, float s)
 	return texel;
 }
 
+// A rope's: three strands laid round each other
+static texel_t rope_texel(const skin_t *skin, float angle, float s)
+{
+	static const float hemp[3] = { 0.520f, 0.430f, 0.300f }, dark[3] = { 0.190f, 0.145f, 0.095f }, gray[3] = { 0.470f, 0.440f, 0.385f };
+	texel_t texel = { .rough = 0.95f };
+	float c = skin->radius * cosf(angle), d = skin->radius * sinf(angle);
+	// (whole turns up the sheet, or it would not go on)
+	float lay = (3.0f * angle / TURN + s * 90.0f / SHEET_TALL);
+	float strand = fabsf(sinf(0.5f * TURN * lay));
+	float hair = noise(c * 500.0f + lay * 3.0f, d * 500.0f, s * 300.0f, skin->seed + 1u);
+
+	texel.height = 0.0022f * sqrtf(strand) + 0.0002f * hair;
+	memcpy(texel.color, hemp, sizeof(hemp));
+	mix(texel.color, gray, clamped(0.45f + 0.6f * noise(c * 60.0f, d * 60.0f, s * 4.0f, skin->seed + 2u)));
+	mix(texel.color, dark, clamped(0.85f * (1.0f - smooth_step(0.0f, 0.55f, strand)) + 0.18f * hair));
+	return texel;
+}
+
 // An end sawn or chopped off: x, y from its middle, by its radius
 static texel_t end_texel(int which, float x, float y)
 {
@@ -331,15 +338,12 @@ static texel_t end_texel(int which, float x, float y)
 	return texel;
 }
 
-static texel_t sheet_texel(const void *of, float across, float s)
+texel_t poles_texel(const poles_sheet_t *sheet, float place, float s)
 {
-	const poles_sheet_t *sheet = of;
-	float place = across * 2048.0f / SHEET_METERS;
-
 	for (int which = 0; which < skin_count(sheet); which++)
 	{
 		skin_t skin = skin_of(sheet, which);
-		texel_t (*made_at)(const skin_t *, float, float) = skin.twig ? twig_texel : skin_texel;
+		texel_t (*made_at)(const skin_t *, float, float) = skin.rope ? rope_texel : (skin.twig ? twig_texel : skin_texel);
 
 		if (place < skin.left + skin.width)
 		{
@@ -360,6 +364,13 @@ static texel_t sheet_texel(const void *of, float across, float s)
 		which = which < END_COUNT ? which : END_COUNT - 1;
 		return end_texel(which, (place - 2048.0f + 0.5f * END_WIDTH) / (0.47f * END_WIDTH), (s / high - (float)which - 0.5f) / 0.47f);
 	}
+}
+
+static texel_t sheet_texel(const void *of, float across, float s)
+{
+	const poles_sheet_t *sheet = of;
+
+	return poles_texel(sheet, across * 2048.0f / sheet->meters, s);
 }
 
 // ---------------------------------------------------------------------------
@@ -477,7 +488,7 @@ static float end_short(const pole_t *pole, int end, float angle)
 	return slant;
 }
 
-static void add_pole(prop_mesh_t *mesh, const poles_sheet_t *sheet, const rock_wood_t *plan, int level)
+void add_pole(prop_mesh_t *mesh, const poles_sheet_t *sheet, const rock_wood_t *plan, int level)
 {
 	static const int side_counts[PLANKS_LEVELS] = { 18, 10, 6, 4 };
 	static const int twig_side_counts[PLANKS_LEVELS] = { 7, 5, 3, 3 };
