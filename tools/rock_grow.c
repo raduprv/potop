@@ -2842,7 +2842,7 @@ bool rock_grow(const rock_plan_t *plan, const rock_settings_t *settings, prop_me
 				return rock_error("A sheet of planks is for boards alone: the plan has limbs");
 			}
 		}
-		if (plan->wood_count == 0 || !planks_grow(plan->wood, plan->wood_count, settings->texture_size > 0 ? settings->texture_size : 2048, mesh_out, textures_out, report_out->triangles, report_out->errors))
+		if (plan->wood_count == 0 || !planks_grow(plan->planks_sheet, plan->wood, plan->wood_count, settings->texture_size > 0 ? settings->texture_size : 2048, mesh_out, textures_out, report_out->triangles, report_out->errors))
 		{
 			return rock_error(plan->wood_count == 0 ? "The plan has no boards" : "Out of memory for the boards");
 		}
@@ -3302,6 +3302,22 @@ static bool next_end(line_t *line, wood_end_t *out)
 	return false;
 }
 
+// One to three, farther and farther along
+static bool read_nails(line_t *line, float nails[3])
+{
+	int count = 0;
+
+	while (count < 3 && line->at < line->count && strchr("0123456789.", line->words[line->at][0]) != NULL)
+	{
+		if (!next_number(line, &nails[count]) || nails[count] <= (count > 0 ? nails[count - 1] : 0.0f))
+		{
+			return false;
+		}
+		count++;
+	}
+	return count > 0;
+}
+
 static bool read_wood(line_t *line, bool board, uint32_t seed, rock_wood_t *wood)
 {
 	rock_wood_defaults(wood);
@@ -3336,8 +3352,7 @@ static bool read_wood(line_t *line, bool board, uint32_t seed, rock_wood_t *wood
 			: strcmp(key, "seed") == 0 ? next_seed(line, &wood->seed)
 			: board && strcmp(key, "roll") == 0 ? next_number(line, &wood->roll)
 			: board && strcmp(key, "twist") == 0 ? next_number(line, &wood->twist)
-			: board && strcmp(key, "nails") == 0 ? next_number(line, &wood->nails[0]) && wood->nails[0] > 0.0f
-				&& (line->at >= line->count || strchr("0123456789.", line->words[line->at][0]) == NULL || (next_number(line, &wood->nails[1]) && wood->nails[1] > wood->nails[0]))
+			: board && strcmp(key, "nails") == 0 ? read_nails(line, wood->nails)
 			: board && strcmp(key, "bow") == 0 ? next_number(line, &wood->bow)
 			: !board && strcmp(key, "bark") == 0 ? next_number(line, &wood->bark)
 			: !board && strcmp(key, "flare") == 0 ? next_number(line, &wood->flare) && wood->flare >= 0.0f
@@ -3616,8 +3631,17 @@ bool rock_plan_load(rock_plan_t *plan, const char *path)
 		}
 		else if (strcmp(key, "sheet") == 0)
 		{
-			ok = line.count == 2 && strcmp(line.words[1], "planks") == 0;
-			plan->planks = ok;
+			static const char *const names[PLANKS_COUNT] = { "planks", "tall_planks" };
+
+			ok = false;
+			for (int s = 0; s < PLANKS_COUNT && line.count == 2; s++)
+			{
+				if (strcmp(line.words[1], names[s]) == 0)
+				{
+					plan->planks_sheet = (planks_t)s;
+					ok = plan->planks = true;
+				}
+			}
 		}
 		else if (strcmp(key, "limb") == 0 || strcmp(key, "board") == 0 || strcmp(key, "nail") == 0)
 		{

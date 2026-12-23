@@ -143,8 +143,9 @@ static void sample_level(const mips_t *mips, int level, const float uv[2], float
 		float weight = ((k & 1) ? x - (float)left : 1.0f - x + (float)left) * ((k >> 1) ? y - (float)top : 1.0f - y + (float)top);
 		const uint8_t *texel;
 
-		i = i < 0 ? 0 : (i >= size ? size - 1 : i);
-		j = j < 0 ? 0 : (j >= size ? size - 1 : j);
+		// (repeating, as the engine's sampler does)
+		i = (i % size + size) % size;
+		j = (j % size + size) % size;
 		texel = picture + ((size_t)j * (size_t)size + (size_t)i) * 4;
 		for (int c = 0; c < 4; c++)
 		{

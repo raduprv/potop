@@ -54,7 +54,7 @@ typedef struct
 	float width, thick;                    // a board's
 	float roll, twist;
 	float bow;
-	float nails[2];                        // where along it (0: none): for a board from a sheet (rock_planks.h)
+	float nails[3];                        // where along it (0: none): for a board from a sheet (rock_planks.h)
 	float age;
 	float rough;
 	uint32_t seed;

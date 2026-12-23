@@ -1,124 +1,125 @@
-# Picket fences, crooked: every board cut from one sheet of them.
-# A piece is 2.5 m from its post to where the next piece's stands; picket_3 ends in one of its own.
+# Picket fences, crooked, waist high: every board cut from one sheet of them
+# A piece is 2.5 m, its post at its left end, its rails as high as every other's at both ends: they mix along
+# one fence in any order. The post alone is for where a fence ends.
 
 stone wood
 sheet planks
 moss 0.1
 lichen 0
 
-part fence_picket_1 0 0
-board -1.250,-0.180,-0.075 -1.210,1.214,-0.053 0.089 0.090 roll -1 twist 0 ends cut cut rough 1.3 seed 8001
-board -1.290,0.300,-0.009 1.290,0.305,-0.011 0.079 0.034 roll 86.2 bow 0.002 ends cut cut seed 8002
-board -1.290,0.877,-0.008 1.290,0.854,-0.005 0.077 0.034 roll 86.5 bow 0.014 ends cut cut seed 8003
-board -1.191,0.071,0.034 -1.187,1.023,0.022 0.081 0.016 twist 3.1 bow 0.008 ends cut point nails 0.218 0.803 rough 1.48 seed 8004
-board -1.047,0.082,0.021 -1.044,1.151,0.035 0.082 0.019 twist -3.0 bow 0.011 ends cut point nails 0.211 0.782 rough 1.13 seed 8005
-board -0.896,0.068,0.025 -0.891,0.999,0.023 0.074 0.018 twist 3.9 bow 0.010 ends cut cut nails 0.243 0.804 rough 1.04 seed 8006
-board -0.766,0.068,0.029 -0.738,1.153,0.022 0.074 0.018 twist -4.7 bow 0.002 ends cut cut nails 0.236 0.793 rough 1.15 seed 8007
-board -0.606,0.068,0.022 -0.635,1.151,0.026 0.084 0.016 twist -1.2 bow 0.009 ends cut point nails 0.233 0.808 rough 1.45 seed 8008
-board -0.514,0.076,0.024 -0.469,1.052,0.037 0.065 0.022 twist 2.2 bow 0.002 ends cut point nails 0.221 0.796 rough 1.16 seed 8009
-board -0.350,0.092,0.023 -0.392,1.159,0.016 0.086 0.018 twist 3.0 bow 0.003 ends cut point nails 0.208 0.781 rough 1.10 seed 8010
-board -0.237,0.083,0.029 -0.210,0.988,0.029 0.077 0.022 twist -3.5 bow 0.004 ends cut cut nails 0.217 0.794 rough 1.59 seed 8011
-board -0.110,0.033,0.030 -0.069,1.030,0.020 0.068 0.018 twist -4.2 bow 0.002 ends cut point nails 0.272 0.833 rough 1.37 seed 8012
-board 0.028,0.073,0.025 0.005,1.120,0.035 0.073 0.016 twist -3.8 bow 0.009 ends cut point nails 0.235 0.795 rough 1.08 seed 8013
-board 0.145,0.093,0.016 0.175,1.103,0.031 0.068 0.017 twist -4.7 bow 0.004 ends cut point nails 0.199 0.777 rough 1.51 seed 8014
-board 0.266,0.073,0.023 0.260,1.017,0.033 0.065 0.020 twist 4.3 bow 0.004 ends cut point nails 0.227 0.793 rough 1.21 seed 8015
-board 0.374,0.064,0.026 0.360,1.157,0.019 0.071 0.019 twist -4.6 bow 0.009 ends cut cut nails 0.231 0.793 rough 1.49 seed 8016
-board 0.509,0.052,0.020 0.503,1.086,0.026 0.089 0.022 twist 0.4 bow 0.007 ends cut cut nails 0.260 0.810 rough 1.49 seed 8017
-board 0.638,0.084,0.019 0.634,1.013,0.028 0.074 0.020 twist -0.8 bow 0.004 ends cut point nails 0.223 0.769 rough 1.43 seed 8018
-board 0.742,0.087,0.031 0.776,1.006,0.031 0.072 0.022 twist 3.0 bow 0.001 ends cut point nails 0.216 0.776 rough 1.45 seed 8019
-board 0.897,0.054,0.023 0.899,1.089,0.024 0.080 0.021 twist -2.0 bow 0.012 ends cut point nails 0.250 0.804 rough 1.13 seed 8020
-board 1.008,0.034,0.033 1.028,1.100,0.020 0.066 0.018 twist 4.6 bow 0.007 ends cut point nails 0.275 0.817 rough 1.58 seed 8021
-board 1.159,0.032,0.021 1.157,0.986,0.025 0.085 0.022 twist 4.2 bow 0.008 ends cut point nails 0.276 0.810 rough 1.39 seed 8022
+part fence_picket_1 0 0.0
+board -1.180,-0.180,-0.076 -1.198,1.147,-0.087 0.095 0.087 roll -4 twist -2 ends cut cut rough 1.1 seed 8001
+board -1.250,0.330,-0.008 1.250,0.330,-0.008 0.082 0.034 roll 88.6 bow 0.007 ends cut cut rough 0.5 seed 8002
+board -1.250,0.860,-0.008 1.250,0.860,-0.008 0.082 0.034 roll 88.5 bow 0.005 ends cut cut rough 0.5 seed 8003
+board -1.197,0.041,0.025 -1.201,1.111,0.025 0.079 0.022 twist 0.8 bow 0.007 ends cut point nails 0.280 0.812 rough 1.23 seed 8004
+board -1.054,0.080,0.021 -1.075,1.040,0.021 0.094 0.016 twist 1.7 bow 0.003 ends cut point nails 0.246 0.777 rough 1.38 seed 8005
+board -0.929,0.089,0.023 -0.966,1.028,0.018 0.067 0.022 twist -0.1 bow 0.006 ends cut point nails 0.241 0.779 rough 1.14 seed 8006
+board -0.816,0.060,0.024 -0.804,1.112,0.020 0.077 0.017 twist -3.2 bow 0.006 ends cut cut nails 0.277 0.799 rough 0.99 seed 8007
+board -0.672,0.082,0.019 -0.713,1.006,0.024 0.075 0.018 twist -2.5 bow 0.005 ends cut cut nails 0.241 0.786 rough 1.01 seed 8008
+board -0.569,0.049,0.023 -0.556,1.027,0.023 0.093 0.017 twist -1.7 bow 0.004 ends cut point nails 0.282 0.808 rough 0.92 seed 8009
+board -0.451,0.042,0.020 -0.426,1.094,0.027 0.072 0.020 twist 3.4 bow 0.003 ends cut point nails 0.297 0.813 rough 0.92 seed 8010
+board -0.330,0.046,0.021 -0.287,1.086,0.027 0.081 0.018 twist -2.4 bow 0.002 ends cut point nails 0.282 0.822 rough 1.05 seed 8011
+board -0.136,0.043,0.026 -0.178,1.134,0.030 0.089 0.020 twist 1.3 bow 0.004 ends cut point nails 0.296 0.816 rough 1.14 seed 8012
+board -0.029,0.030,0.024 -0.032,1.042,0.021 0.072 0.019 twist -0.8 bow 0.008 ends cut point nails 0.295 0.840 rough 1.02 seed 8013
+board 0.107,0.076,0.026 0.121,1.020,0.027 0.094 0.019 twist -1.6 bow 0.005 ends cut point nails 0.242 0.794 rough 1.05 seed 8014
+board 0.230,0.063,0.025 0.249,1.054,0.022 0.087 0.016 twist 3.6 bow 0.007 ends cut point nails 0.261 0.802 rough 1.04 seed 8015
+board 0.385,0.050,0.023 0.391,1.015,0.028 0.084 0.021 twist 3.5 bow 0.002 ends cut cut nails 0.287 0.806 rough 1.17 seed 8016
+board 0.516,0.058,0.024 0.515,1.011,0.026 0.088 0.022 twist 1.2 bow 0.002 ends cut point nails 0.260 0.806 rough 1.13 seed 8017
+board 0.630,0.054,0.021 0.678,1.050,0.026 0.071 0.021 twist -0.4 bow 0.009 ends cut cut nails 0.270 0.796 rough 1.13 seed 8018
+board 0.764,0.074,0.028 0.799,1.056,0.028 0.072 0.021 twist -0.4 bow 0.001 ends cut point nails 0.254 0.787 rough 1.34 seed 8019
+board 0.911,0.053,0.026 0.870,1.122,0.021 0.075 0.018 twist -0.5 bow 0.007 ends cut point nails 0.275 0.803 rough 0.93 seed 8020
+board 0.991,0.079,0.028 1.034,1.091,0.021 0.077 0.020 twist -0.4 bow 0.002 ends cut point nails 0.256 0.777 rough 1.07 seed 8021
+board 1.148,0.059,0.019 1.155,1.126,0.022 0.089 0.021 twist -1.5 bow 0.001 ends cut point nails 0.266 0.797 rough 0.96 seed 8022
 part fence_picket_2 0 1.3
-board -1.250,-0.180,-0.075 -1.220,1.151,-0.081 0.098 0.094 roll -4 twist 4 ends cut cut rough 1.3 seed 8023
-board -1.290,0.338,-0.013 1.290,0.321,-0.005 0.078 0.034 roll 86.4 bow 0.000 ends cut cut seed 8024
-board -1.290,0.832,-0.006 1.290,0.821,-0.003 0.081 0.034 roll 93.8 bow 0.000 ends cut cut seed 8025
-board -1.192,0.053,0.018 -1.188,1.019,0.036 0.078 0.016 twist -1.3 bow 0.000 ends cut point nails 0.275 0.787 rough 1.27 seed 8026
-board -1.075,0.082,0.021 -1.045,0.990,0.031 0.071 0.019 twist 2.9 bow 0.005 ends cut cut nails 0.245 0.747 rough 1.23 seed 8027
-board -0.922,0.096,0.026 -0.945,1.112,0.030 0.063 0.020 twist 2.7 bow 0.008 ends cut point nails 0.244 0.725 rough 1.57 seed 8028
-board -0.849,0.051,0.031 -0.783,1.094,0.027 0.072 0.020 twist 4.5 bow 0.005 ends cut point nails 0.287 0.782 rough 1.36 seed 8029
-board -0.675,0.031,0.016 -0.700,1.052,0.021 0.066 0.022 twist 2.8 bow 0.008 ends cut point nails 0.303 0.795 rough 1.16 seed 8030
-board -0.569,0.099,0.019 -0.561,1.001,0.033 0.089 0.020 twist -2.4 bow 0.011 ends cut point nails 0.225 0.733 rough 1.41 seed 8031
-board -0.457,0.081,0.023 -0.382,1.157,0.032 0.066 0.021 twist -4.5 bow 0.005 ends cut point nails 0.252 0.749 rough 1.35 seed 8032
-board -0.255,0.043,0.020 -0.322,1.112,0.024 0.087 0.018 twist -2.1 bow 0.010 ends cut cut nails 0.281 0.794 rough 1.55 seed 8033
-board -0.154,0.058,0.032 -0.174,1.160,0.029 0.068 0.017 twist 1.4 bow 0.000 ends cut cut nails 0.262 0.773 rough 1.32 seed 8034
-board -0.012,0.081,0.026 -0.044,1.095,0.035 0.083 0.020 twist -3.1 bow 0.000 ends cut point nails 0.242 0.755 rough 1.07 seed 8035
-board 0.120,0.086,0.017 0.126,1.158,0.025 0.091 0.021 twist -3.8 bow 0.002 ends cut cut nails 0.245 0.738 rough 1.58 seed 8036
-board 0.254,0.049,0.018 0.227,1.136,0.031 0.064 0.019 twist -0.9 bow 0.012 ends cut cut nails 0.267 0.781 rough 1.12 seed 8037
-board 0.382,0.045,0.023 0.350,1.144,0.017 0.065 0.018 twist -1.7 bow 0.006 ends cut point nails 0.288 0.769 rough 1.53 seed 8038
-board 0.517,0.030,0.029 0.486,1.020,0.016 0.089 0.020 twist -0.6 bow 0.003 ends cut cut nails 0.306 0.802 rough 1.30 seed 8039
-board 0.689,0.077,0.030 0.619,0.452,0.029 0.087 0.018 twist -1.9 bow 0.007 ends cut broken nails 0.236 rough 1.02 seed 8040
-board 0.887,0.077,0.031 0.919,1.116,0.035 0.084 0.021 twist 3.4 bow 0.008 ends cut point nails 0.246 0.736 rough 1.38 seed 8041
-board 1.021,0.083,0.016 1.039,1.099,0.029 0.073 0.020 twist -1.2 bow 0.005 ends cut point nails 0.229 0.735 rough 1.35 seed 8042
-board 1.185,0.079,0.027 1.161,1.142,0.025 0.085 0.021 twist 0.2 bow 0.010 ends cut point nails 0.242 0.733 rough 1.02 seed 8043
+board -1.180,-0.180,-0.076 -1.173,1.177,-0.064 0.097 0.090 roll 1 twist 2 ends cut cut rough 1.1 seed 8023
+board -1.250,0.330,-0.008 1.250,0.330,-0.008 0.082 0.034 roll 90.2 bow 0.008 ends cut cut rough 0.5 seed 8024
+board -1.250,0.860,-0.008 1.250,0.860,-0.008 0.082 0.034 roll 90.2 bow 0.009 ends cut cut rough 0.5 seed 8025
+board -1.190,0.052,0.027 -1.195,1.079,0.024 0.093 0.017 twist -2.7 bow 0.003 ends cut point nails 0.275 0.798 rough 1.07 seed 8026
+board -1.064,0.047,0.020 -1.076,1.076,0.027 0.068 0.022 twist -0.2 bow 0.008 ends cut cut nails 0.277 0.821 rough 1.11 seed 8027
+board -0.956,0.089,0.021 -0.940,1.139,0.026 0.070 0.020 twist 0.8 bow 0.007 ends cut point nails 0.235 0.760 rough 1.23 seed 8028
+board -0.799,0.040,0.020 -0.816,1.069,0.022 0.079 0.022 twist 3.7 bow 0.005 ends cut cut nails 0.294 0.824 rough 1.00 seed 8029
+board -0.675,0.074,0.022 -0.671,1.058,0.023 0.089 0.019 twist 0.1 bow 0.007 ends cut cut nails 0.259 0.794 rough 1.15 seed 8030
+board -0.535,0.030,0.022 -0.529,1.074,0.019 0.070 0.018 twist -3.3 bow 0.002 ends cut cut nails 0.309 0.836 rough 1.20 seed 8031
+board -0.423,0.087,0.023 -0.403,1.055,0.025 0.071 0.022 twist 1.6 bow 0.006 ends cut point nails 0.237 0.761 rough 0.91 seed 8032
+board -0.270,0.070,0.022 -0.319,1.055,0.019 0.070 0.018 twist 2.4 bow 0.001 ends cut point nails 0.263 0.787 rough 1.37 seed 8033
+board -0.153,0.083,0.024 -0.167,0.470,0.019 0.076 0.018 twist -0.5 bow 0.003 ends cut broken nails 0.247 rough 1.25 seed 8034
+board -0.024,0.082,0.019 -0.037,1.106,0.023 0.091 0.017 twist -3.4 bow 0.001 ends cut cut nails 0.239 0.779 rough 1.29 seed 8035
+board 0.123,0.079,0.026 0.104,1.138,0.025 0.075 0.021 twist 3.1 bow 0.010 ends cut cut nails 0.260 0.790 rough 1.01 seed 8036
+board 0.233,0.044,0.026 0.253,1.066,0.028 0.085 0.022 twist 0.8 bow 0.002 ends cut point nails 0.291 0.824 rough 0.97 seed 8037
+board 0.379,0.064,0.024 0.340,1.064,0.021 0.070 0.021 twist -0.1 bow 0.005 ends cut point nails 0.269 0.793 rough 1.23 seed 8038
+board 0.497,0.051,0.021 0.485,1.085,0.019 0.071 0.017 twist -0.0 bow 0.007 ends cut point nails 0.289 0.816 rough 1.24 seed 8039
+board 0.609,0.072,0.020 0.642,1.118,0.027 0.087 0.021 twist 0.2 bow 0.004 ends cut point nails 0.252 0.785 rough 1.00 seed 8040
+board 0.750,0.065,0.024 0.770,1.097,0.027 0.076 0.021 twist -2.1 bow 0.005 ends cut point nails 0.276 0.799 rough 1.33 seed 8041
+board 0.914,0.051,0.026 0.892,1.005,0.023 0.088 0.019 twist 0.7 bow 0.006 ends cut point nails 0.273 0.819 rough 1.40 seed 8042
+board 1.038,0.061,0.022 1.018,1.130,0.029 0.091 0.021 twist -3.7 bow 0.006 ends cut point nails 0.267 0.787 rough 1.20 seed 8043
+board 1.167,0.056,0.023 1.162,1.105,0.025 0.074 0.020 twist 2.6 bow 0.001 ends cut point nails 0.280 0.797 rough 1.35 seed 8044
 part fence_picket_3 0 2.6
-board -1.250,-0.180,-0.075 -1.279,1.205,-0.064 0.089 0.092 roll 8 twist -2 ends cut cut rough 1.3 seed 8044
-board 1.250,-0.180,-0.075 1.236,1.133,-0.055 0.099 0.084 roll 7 twist 2 ends cut cut rough 1.3 seed 8045
-board -1.290,0.367,-0.012 1.290,0.328,-0.005 0.070 0.034 roll 87.5 bow 0.010 ends cut cut seed 8046
-board -1.290,0.839,-0.010 1.290,0.737,-0.008 0.088 0.034 roll 90.6 bow 0.010 ends cut cut seed 8047
-board -1.214,0.051,0.022 -1.146,1.082,0.021 0.086 0.020 twist -0.7 bow 0.007 ends cut point nails 0.322 0.777 rough 1.36 seed 8048
-board -1.061,0.085,0.032 -1.053,1.012,0.025 0.089 0.017 twist 1.9 bow 0.001 ends cut point nails 0.271 0.734 rough 1.00 seed 8049
-board -0.894,0.039,0.021 -0.917,1.135,0.023 0.089 0.020 twist 2.7 bow 0.003 ends cut point nails 0.326 0.792 rough 1.46 seed 8050
-board -0.640,0.052,0.016 -0.664,0.519,0.029 0.077 0.016 twist 2.0 bow 0.008 ends cut broken nails 0.301 rough 1.05 seed 8051
-board -0.517,0.086,0.022 -0.483,1.151,0.018 0.093 0.020 twist 0.9 bow 0.004 ends cut point nails 0.262 0.711 rough 1.29 seed 8052
-board -0.202,0.059,0.019 -0.202,1.134,0.016 0.090 0.016 twist -2.7 bow 0.008 ends cut point nails 0.290 0.737 rough 1.41 seed 8053
-board -0.051,0.081,0.025 -0.028,1.044,0.028 0.084 0.022 twist 2.2 bow 0.003 ends cut point nails 0.275 0.709 rough 1.12 seed 8054
-board 0.099,0.054,0.024 0.087,1.091,0.034 0.091 0.018 twist -0.6 bow 0.009 ends cut point nails 0.294 0.724 rough 1.10 seed 8055
-board 0.215,0.061,0.029 0.216,1.097,0.031 0.081 0.019 twist 1.8 bow 0.005 ends cut point nails 0.283 0.716 rough 1.20 seed 8056
-board 0.351,0.039,0.018 0.361,1.085,0.020 0.091 0.019 twist -2.3 bow 0.012 ends cut point nails 0.296 0.726 rough 1.06 seed 8057
-board 0.501,0.071,0.019 0.485,1.128,0.027 0.069 0.020 twist 2.6 bow 0.007 ends cut cut nails 0.265 0.708 rough 1.54 seed 8058
-board 0.590,0.059,0.025 0.621,0.993,0.029 0.063 0.017 twist -2.0 bow 0.001 ends cut point nails 0.271 0.712 rough 1.19 seed 8059
-board 0.872,0.099,0.027 0.871,1.136,0.017 0.069 0.016 twist 2.3 bow 0.001 ends cut point nails 0.244 0.661 rough 1.14 seed 8060
-board 0.995,0.068,0.015 1.001,0.530,0.024 0.068 0.022 twist 2.7 bow 0.004 ends cut broken nails 0.258 rough 1.60 seed 8061
-board 1.115,0.093,0.018 1.139,1.039,0.033 0.073 0.021 twist 3.7 bow 0.002 ends cut cut nails 0.235 0.646 rough 1.15 seed 8062
-part fence_picket_4 3.6 0
-board -1.250,-0.180,-0.075 -1.224,1.204,-0.087 0.100 0.085 roll 0 twist -2 ends cut cut rough 1.3 seed 8063
-board -1.290,0.339,-0.003 1.290,0.293,-0.008 0.077 0.034 roll 88.3 bow 0.004 ends cut cut seed 8064
-board -1.290,0.886,-0.003 1.290,0.886,-0.004 0.080 0.034 roll 87.4 bow 0.015 ends cut cut seed 8065
-board -1.187,0.055,0.020 -1.171,1.040,0.029 0.099 0.018 twist -0.5 bow 0.003 ends cut point nails 0.290 0.821 rough 1.28 seed 8066
-board -1.055,0.068,0.028 -1.070,1.000,0.031 0.080 0.020 twist 0.9 bow 0.006 ends cut cut nails 0.258 0.806 rough 1.59 seed 8067
-board -0.940,0.061,0.031 -0.971,1.058,0.036 0.082 0.020 twist -2.9 bow 0.007 ends cut cut nails 0.263 0.816 rough 1.33 seed 8068
-board -0.864,0.055,0.016 -0.835,1.035,0.020 0.087 0.017 twist 3.1 bow 0.010 ends cut cut nails 0.280 0.819 rough 1.28 seed 8069
-board -0.732,0.077,0.021 -0.740,1.091,0.032 0.091 0.017 twist 2.8 bow 0.004 ends cut point nails 0.258 0.800 rough 1.01 seed 8070
-board -0.610,0.087,0.023 -0.634,1.021,0.029 0.095 0.021 twist -3.5 bow 0.004 ends cut cut nails 0.230 0.805 rough 1.42 seed 8071
-board -0.498,0.068,0.024 -0.506,1.016,0.021 0.092 0.017 twist 2.9 bow 0.007 ends cut point nails 0.267 0.810 rough 1.15 seed 8072
-board -0.367,0.041,0.021 -0.396,1.076,0.026 0.095 0.017 twist 2.8 bow 0.010 ends cut cut nails 0.292 0.840 rough 1.00 seed 8073
-board -0.258,0.041,0.032 -0.281,1.039,0.026 0.089 0.018 twist 1.6 bow 0.003 ends cut cut nails 0.275 0.839 rough 1.42 seed 8074
-board -0.133,0.032,0.026 -0.162,1.073,0.030 0.114 0.017 twist 2.8 bow 0.003 ends cut point nails 0.290 0.865 rough 1.42 seed 8075
-board -0.006,0.044,0.032 -0.066,1.078,0.017 0.079 0.021 twist -1.2 bow 0.010 ends cut cut nails 0.261 0.847 rough 1.48 seed 8076
-board 0.074,0.081,0.021 0.084,1.084,0.024 0.100 0.018 twist -2.2 bow 0.007 ends cut point nails 0.225 0.811 rough 1.02 seed 8077
-board 0.183,0.065,0.027 0.188,1.093,0.028 0.088 0.021 twist 1.2 bow 0.004 ends cut cut nails 0.255 0.813 rough 1.20 seed 8078
-board 0.304,0.080,0.031 0.329,1.059,0.021 0.105 0.022 twist -4.7 bow 0.000 ends cut cut nails 0.229 0.804 rough 1.52 seed 8079
-board 0.454,0.036,0.021 0.421,0.625,0.019 0.104 0.022 twist -0.0 bow 0.000 ends cut broken nails 0.263 rough 1.31 seed 8080
-board 0.547,0.047,0.014 0.581,1.088,0.015 0.096 0.016 twist 0.8 bow 0.006 ends cut cut nails 0.263 0.850 rough 1.32 seed 8081
-board 0.673,0.066,0.026 0.684,1.017,0.014 0.101 0.018 twist 3.9 bow 0.004 ends cut cut nails 0.237 0.811 rough 1.50 seed 8082
-board 0.781,0.088,0.019 0.785,1.058,0.035 0.079 0.020 twist -0.1 bow 0.006 ends cut cut nails 0.206 0.800 rough 1.54 seed 8083
-board 0.894,0.036,0.022 0.872,1.094,0.025 0.082 0.020 twist -0.6 bow 0.003 ends cut cut nails 0.264 0.845 rough 1.58 seed 8084
-board 1.000,0.051,0.026 0.999,1.071,0.033 0.110 0.019 twist 1.3 bow 0.012 ends cut cut nails 0.238 0.831 rough 1.25 seed 8085
-board 1.108,0.065,0.019 1.138,1.064,0.023 0.099 0.019 twist 3.6 bow 0.005 ends cut point nails 0.232 0.819 rough 1.22 seed 8086
-board 1.238,0.052,0.016 1.239,1.049,0.015 0.099 0.022 twist -1.0 bow 0.011 ends cut point nails 0.231 0.830 rough 1.39 seed 8087
-board -1.150,0.260,-0.040 0.900,0.970,-0.040 0.075 0.022 roll 92.7 ends cut cut seed 8088
-board -0.420,0.578,0.043 0.400,0.518,0.043 0.070 0.018 roll 92.8 ends cut cut seed 8089
-board -0.360,0.680,0.043 0.470,0.705,0.043 0.089 0.018 roll 92.9 ends cut broken seed 8090
+board -1.180,-0.180,-0.076 -1.185,1.166,-0.081 0.096 0.091 roll 0 twist 1 ends cut cut rough 1.1 seed 8045
+board -1.250,0.330,-0.008 1.250,0.330,-0.008 0.082 0.034 roll 90.6 bow 0.004 ends cut cut rough 0.5 seed 8046
+board -1.250,0.860,-0.008 1.250,0.860,-0.008 0.082 0.034 roll 90.7 bow 0.001 ends cut cut rough 0.5 seed 8047
+board -1.203,0.030,0.026 -1.195,1.095,0.018 0.074 0.017 twist -3.2 bow 0.010 ends cut point nails 0.305 0.825 rough 0.91 seed 8048
+board -1.073,0.075,0.028 -1.026,1.066,0.028 0.091 0.021 twist -0.0 bow 0.001 ends cut cut nails 0.249 0.795 rough 1.33 seed 8049
+board -0.887,0.047,0.027 -0.904,1.027,0.026 0.090 0.020 twist -2.0 bow 0.010 ends cut point nails 0.288 0.813 rough 1.04 seed 8050
+board -0.741,0.051,0.019 -0.775,1.009,0.028 0.069 0.020 twist -3.9 bow 0.004 ends cut cut nails 0.285 0.799 rough 1.34 seed 8051
+board -0.626,0.085,0.020 -0.638,1.007,0.023 0.082 0.017 twist -2.8 bow 0.010 ends cut point nails 0.240 0.775 rough 1.20 seed 8052
+board -0.469,0.067,0.028 -0.509,1.019,0.019 0.070 0.020 twist 3.3 bow 0.003 ends cut point nails 0.260 0.787 rough 1.15 seed 8053
+board -0.330,0.089,0.025 -0.376,1.091,0.029 0.083 0.017 twist -2.0 bow 0.010 ends cut point nails 0.247 0.770 rough 1.10 seed 8054
+board -0.216,0.065,0.024 -0.194,1.096,0.024 0.084 0.022 twist 1.1 bow 0.004 ends cut point nails 0.268 0.805 rough 0.99 seed 8055
+board -0.090,0.057,0.026 -0.038,1.031,0.028 0.078 0.019 twist -2.1 bow 0.008 ends cut cut nails 0.263 0.801 rough 1.32 seed 8056
+board 0.095,0.048,0.023 0.061,1.019,0.021 0.071 0.021 twist 0.3 bow 0.009 ends cut cut nails 0.278 0.801 rough 1.33 seed 8057
+board 0.208,0.086,0.023 0.207,1.085,0.029 0.071 0.019 twist -1.5 bow 0.008 ends cut point nails 0.254 0.764 rough 1.33 seed 8058
+board 0.374,0.088,0.023 0.328,1.054,0.027 0.080 0.017 twist -0.9 bow 0.004 ends cut point nails 0.247 0.777 rough 1.24 seed 8059
+board 0.506,0.051,0.023 0.511,1.139,0.022 0.093 0.017 twist 1.1 bow 0.008 ends cut point nails 0.284 0.798 rough 1.38 seed 8060
+board 0.629,0.081,0.018 0.657,1.070,0.026 0.079 0.018 twist -1.2 bow 0.009 ends cut point nails 0.238 0.778 rough 1.36 seed 8061
+board 0.768,0.048,0.026 0.773,1.057,0.022 0.067 0.021 twist -0.5 bow 0.009 ends cut point nails 0.294 0.824 rough 1.11 seed 8062
+board 0.906,0.049,0.027 0.887,1.052,0.023 0.075 0.019 twist 4.0 bow 0.010 ends cut cut nails 0.269 0.813 rough 0.96 seed 8063
+board 1.022,0.073,0.023 1.034,1.033,0.023 0.089 0.021 twist -0.3 bow 0.001 ends cut cut nails 0.268 0.778 rough 1.13 seed 8064
+board 1.156,0.046,0.026 1.163,1.132,0.023 0.077 0.019 twist -3.9 bow 0.007 ends cut point nails 0.272 0.817 rough 1.06 seed 8065
+part fence_picket_4 3.6 0.0
+board -1.180,-0.180,-0.076 -1.182,1.197,-0.081 0.098 0.088 roll 1 twist 1 ends cut cut rough 1.1 seed 8066
+board -1.250,0.330,-0.008 1.250,0.330,-0.008 0.082 0.034 roll 91.3 bow 0.001 ends cut cut rough 0.5 seed 8067
+board -1.250,0.860,-0.008 1.250,0.860,-0.008 0.082 0.034 roll 88.4 bow 0.008 ends cut cut rough 0.5 seed 8068
+board -1.197,0.031,0.021 -1.199,1.127,0.023 0.080 0.019 twist 1.4 bow 0.007 ends cut point nails 0.295 0.817 rough 0.91 seed 8069
+board -1.052,0.067,0.019 -1.096,1.065,0.026 0.067 0.017 twist -1.4 bow 0.002 ends cut point nails 0.263 0.791 rough 1.39 seed 8070
+board -0.907,0.061,0.024 -0.959,1.009,0.019 0.093 0.021 twist -3.9 bow 0.007 ends cut point nails 0.275 0.792 rough 1.07 seed 8071
+board -0.787,0.080,0.019 -0.822,1.005,0.025 0.094 0.017 twist -2.4 bow 0.010 ends cut point nails 0.256 0.770 rough 0.91 seed 8072
+board -0.666,0.059,0.025 -0.680,1.093,0.030 0.069 0.019 twist -4.0 bow 0.008 ends cut point nails 0.275 0.791 rough 1.22 seed 8073
+board -0.582,0.040,0.025 -0.537,1.061,0.031 0.086 0.020 twist 1.4 bow 0.007 ends cut cut nails 0.296 0.823 rough 1.25 seed 8074
+board -0.272,0.066,0.023 -0.292,1.060,0.023 0.066 0.017 twist 0.4 bow 0.007 ends cut cut nails 0.270 0.799 rough 1.33 seed 8075
+board -0.137,0.055,0.025 -0.165,1.115,0.020 0.070 0.022 twist 2.2 bow 0.001 ends cut point nails 0.279 0.816 rough 1.14 seed 8076
+board -0.024,0.079,0.022 -0.051,1.015,0.023 0.075 0.020 twist -2.5 bow 0.004 ends cut point nails 0.260 0.785 rough 1.04 seed 8077
+board 0.112,0.040,0.021 0.070,1.104,0.024 0.091 0.019 twist -0.1 bow 0.000 ends cut point nails 0.297 0.827 rough 1.33 seed 8078
+board 0.230,0.058,0.023 0.224,1.007,0.028 0.078 0.020 twist 1.0 bow 0.006 ends cut cut nails 0.272 0.811 rough 0.96 seed 8079
+board 0.349,0.050,0.023 0.384,1.026,0.027 0.078 0.019 twist 3.9 bow 0.001 ends cut point nails 0.284 0.802 rough 1.33 seed 8080
+board 0.506,0.057,0.023 0.469,1.098,0.028 0.076 0.018 twist 3.5 bow 0.003 ends cut cut nails 0.262 0.791 rough 0.95 seed 8081
+board 0.613,0.087,0.023 0.637,1.140,0.018 0.091 0.018 twist -0.8 bow 0.000 ends cut point nails 0.254 0.771 rough 1.15 seed 8082
+board 0.760,0.080,0.020 0.779,1.086,0.019 0.067 0.022 twist 2.9 bow 0.004 ends cut point nails 0.239 0.774 rough 1.03 seed 8083
+board 0.892,0.062,0.021 0.893,1.092,0.020 0.086 0.017 twist -0.6 bow 0.002 ends cut cut nails 0.277 0.809 rough 1.00 seed 8084
+board 1.031,0.039,0.026 1.027,1.090,0.024 0.087 0.018 twist 1.6 bow 0.006 ends cut point nails 0.287 0.831 rough 1.19 seed 8085
+board 1.171,0.071,0.019 1.172,1.020,0.027 0.067 0.021 twist 2.0 bow 0.003 ends cut cut nails 0.263 0.800 rough 1.22 seed 8086
 part fence_picket_5 3.6 1.3
-board -1.250,-0.180,-0.075 -1.265,1.182,-0.074 0.098 0.083 roll 5 twist -5 ends cut cut rough 1.3 seed 8091
-board -1.290,0.321,-0.003 1.290,0.337,-0.004 0.087 0.034 roll 89.6 bow 0.008 ends cut cut seed 8092
-board -1.290,0.858,-0.011 1.290,0.811,-0.010 0.080 0.034 roll 86.1 bow 0.010 ends cut cut seed 8093
-board -1.206,0.095,0.021 -1.202,1.114,0.022 0.052 0.017 twist 3.1 bow 0.012 ends cut point nails 0.238 0.750 rough 1.14 seed 8094
-board -1.097,0.057,0.021 -1.063,1.049,0.037 0.051 0.018 twist -2.0 bow 0.003 ends cut point nails 0.268 0.791 rough 1.31 seed 8095
-board -0.968,0.076,0.030 -0.973,1.010,0.038 0.061 0.021 twist -0.4 bow 0.011 ends cut point nails 0.247 0.777 rough 1.40 seed 8096
-board -0.836,0.070,0.024 -0.810,1.002,0.030 0.075 0.016 twist -2.4 bow 0.010 ends cut point nails 0.254 0.772 rough 1.24 seed 8097
-board -0.668,0.039,0.019 -0.689,0.575,0.023 0.070 0.022 twist 0.0 bow 0.010 ends cut broken nails 0.297 rough 1.40 seed 8098
-board -0.396,0.056,0.042 -0.566,0.963,0.030 0.063 0.018 twist -2.7 bow 0.005 ends cut cut nails 0.270 0.803 rough 1.46 seed 8099
-board -0.402,0.085,0.024 -0.413,0.976,0.027 0.074 0.019 twist 3.6 bow 0.003 ends cut cut nails 0.240 0.750 rough 1.10 seed 8100
-board -0.269,0.087,0.025 -0.258,0.852,0.020 0.050 0.018 twist 4.6 bow 0.008 ends cut cut nails 0.248 rough 1.07 seed 8101
-board -0.130,0.034,0.022 -0.134,0.898,0.028 0.068 0.016 twist 0.9 bow 0.004 ends cut point nails 0.286 0.810 rough 1.31 seed 8102
-board -0.148,0.080,0.042 0.019,0.828,0.030 0.073 0.020 twist 4.6 bow 0.002 ends cut point nails 0.270 0.774 rough 1.55 seed 8103
-board 0.266,0.098,0.021 0.269,0.918,0.027 0.055 0.017 twist -3.6 bow 0.009 ends cut point nails 0.224 0.726 rough 1.05 seed 8104
-board 0.400,0.059,0.016 0.425,0.869,0.026 0.069 0.022 twist -2.0 bow 0.003 ends cut point nails 0.281 rough 1.26 seed 8105
-board 0.562,0.031,0.030 0.537,0.951,0.033 0.058 0.019 twist -0.7 bow 0.009 ends cut cut nails 0.291 0.787 rough 1.10 seed 8106
-board 0.690,0.079,0.018 0.672,0.986,0.024 0.050 0.021 twist -1.4 bow 0.004 ends cut point nails 0.252 0.755 rough 1.53 seed 8107
-board 0.798,0.041,0.021 0.814,0.987,0.027 0.058 0.021 twist -4.0 bow 0.007 ends cut point nails 0.292 0.768 rough 1.25 seed 8108
-board 0.941,0.038,0.023 0.916,1.070,0.035 0.075 0.020 twist -3.2 bow 0.002 ends cut point nails 0.305 0.790 rough 1.00 seed 8109
-board 1.065,0.062,0.026 1.042,1.041,0.030 0.074 0.017 twist -2.0 bow 0.003 ends cut point nails 0.275 0.762 rough 1.25 seed 8110
-board 1.214,0.089,0.029 1.187,1.115,0.030 0.075 0.022 twist -4.7 bow 0.000 ends cut point nails 0.236 0.725 rough 1.30 seed 8111
+board -1.180,-0.180,-0.076 -1.169,1.151,-0.071 0.096 0.088 roll 4 twist 2 ends cut cut rough 1.1 seed 8087
+board -1.250,0.330,-0.008 1.250,0.330,-0.008 0.082 0.034 roll 91.7 bow 0.003 ends cut cut rough 0.5 seed 8088
+board -1.250,0.860,-0.008 1.250,0.860,-0.008 0.082 0.034 roll 91.2 bow 0.006 ends cut cut rough 0.5 seed 8089
+board -1.202,0.082,0.022 -1.197,1.031,0.025 0.078 0.017 twist -2.0 bow 0.003 ends cut point nails 0.247 0.776 rough 1.02 seed 8090
+board -1.059,0.043,0.026 -1.105,1.063,0.028 0.076 0.022 twist 1.5 bow 0.009 ends cut cut nails 0.281 0.822 rough 1.17 seed 8091
+board -0.935,0.058,0.027 -0.980,1.034,0.020 0.083 0.021 twist -3.8 bow 0.007 ends cut cut nails 0.267 0.805 rough 1.31 seed 8092
+board -0.817,0.039,0.022 -0.825,1.112,0.020 0.078 0.021 twist 3.5 bow 0.002 ends cut cut nails 0.285 0.819 rough 1.33 seed 8093
+board -0.710,0.075,0.024 -0.706,1.137,0.021 0.081 0.021 twist 2.8 bow 0.001 ends cut cut nails 0.264 0.776 rough 1.05 seed 8094
+board -0.571,0.084,0.024 -0.583,1.115,0.022 0.082 0.021 twist -2.9 bow 0.009 ends cut point nails 0.248 0.774 rough 1.05 seed 8095
+board -0.464,0.085,0.024 -0.450,1.095,0.027 0.087 0.019 twist -3.9 bow 0.001 ends cut point nails 0.251 0.775 rough 1.35 seed 8096
+board -0.292,0.049,0.026 -0.332,1.108,0.024 0.079 0.021 twist 2.2 bow 0.008 ends cut point nails 0.285 0.820 rough 1.23 seed 8097
+board -0.194,0.086,0.020 -0.190,1.071,0.023 0.067 0.019 twist 2.6 bow 0.007 ends cut cut nails 0.248 0.777 rough 1.23 seed 8098
+board 0.041,0.068,0.046 -0.111,1.128,0.034 0.089 0.018 twist 2.6 bow 0.000 ends cut point nails 0.270 0.791 rough 1.39 seed 8099
+board 0.048,0.073,0.021 0.053,1.034,0.020 0.079 0.021 twist 3.1 bow 0.009 ends cut point nails 0.253 0.789 rough 1.02 seed 8100
+board 0.175,0.066,0.026 0.194,1.123,0.021 0.074 0.017 twist -2.0 bow 0.002 ends cut point nails 0.264 0.793 rough 1.20 seed 8101
+board 0.323,0.064,0.027 0.302,1.049,0.027 0.066 0.018 twist 4.0 bow 0.003 ends cut point nails 0.263 0.803 rough 1.21 seed 8102
+board 0.445,0.045,0.025 0.408,1.136,0.028 0.092 0.021 twist 3.1 bow 0.006 ends cut cut nails 0.278 0.815 rough 1.04 seed 8103
+board 0.563,0.076,0.021 0.547,1.078,0.029 0.087 0.021 twist -2.0 bow 0.002 ends cut point nails 0.263 0.772 rough 1.38 seed 8104
+board 0.705,0.065,0.028 0.690,1.138,0.022 0.072 0.021 twist -3.4 bow 0.008 ends cut point nails 0.259 0.784 rough 1.23 seed 8105
+board 0.796,0.089,0.020 0.846,1.108,0.019 0.067 0.021 twist 0.3 bow 0.009 ends cut cut nails 0.248 0.778 rough 0.92 seed 8106
+board 0.911,0.072,0.020 0.957,1.082,0.019 0.067 0.019 twist 0.9 bow 0.003 ends cut cut nails 0.265 0.792 rough 0.94 seed 8107
+board 1.046,0.044,0.022 1.058,1.117,0.019 0.086 0.017 twist 3.6 bow 0.009 ends cut point nails 0.294 0.825 rough 1.01 seed 8108
+board 1.165,0.088,0.023 1.171,1.091,0.025 0.068 0.022 twist -3.3 bow 0.009 ends cut cut nails 0.245 0.763 rough 0.96 seed 8109
+part fence_picket_post 3.6 2.6
+board 0.000,-0.180,-0.076 -0.010,1.190,-0.105 0.097 0.089 roll 3 twist 1 ends cut cut rough 1.1 seed 8110

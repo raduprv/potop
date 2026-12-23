@@ -8,23 +8,32 @@
 
 #define DEGREES 0.017453293f
 
-// The sheet: strips side by side, each a board's face, all its height long.
-// In 2048ths of its width; so many meters are its whole side
+// A sheet: strips side by side, each a board's face, all its height long.
+// Widths are in 2048ths of its own, which is so many meters whatever its
+// height: along the grain the boards need fewer texels
 #define SHEET_METERS 1.28f
-#define FRONTS 10                          // with nails
-#define PLAINS 3                           // without: rails, backs; they go on where they end
-#define WIDES 2                            // posts
 #define EDGES 2                            // the boards' narrow sides
-#define FRONT_WIDTH 120
-#define WIDE_WIDTH 188
-#define EDGE_WIDTH 32
 #define END_WIDTH 48                       // the last column: the sawn ends, one over the other
 #define END_COUNT 12                       // (the last: iron)
-#define STRIPS (FRONTS + PLAINS + WIDES + EDGES)
 #define INSET 1.5f                         // kept off a strip's sides (2048ths)
+#define MOST_NAILS 3
 
-// Where on a front its nails are, from its foot (meters)
-static const float nail_marks[2] = { 0.27f, 0.80f };
+typedef struct
+{
+	float tall;                            // the meters up it
+	int fronts;                            // with nails
+	int plains;                            // without: rails, backs; they go on where they end
+	int wides;                             // posts
+	float front_width, plain_width, wide_width, edge_width;
+	int nail_count;
+	float nail_marks[MOST_NAILS];          // where on a front its nails are, from its foot (meters)
+} sheet_t;
+
+static const sheet_t sheets[] =
+{
+	[PLANKS_LOW] = { 1.28f, 10, 3, 2, 120.0f, 120.0f, 188.0f, 32.0f, 2, { 0.27f, 0.80f } },
+	[PLANKS_TALL] = { 2.10f, 7, 2, 1, 206.0f, 150.0f, 200.0f, 29.0f, 3, { 0.27f, 0.95f, 1.62f } },
+};
 
 typedef enum
 {
@@ -42,28 +51,26 @@ typedef struct
 	uint32_t seed;
 } strip_t;
 
-static strip_t strip_of(int which)
+static int strip_count(const sheet_t *sheet)
 {
-	strip_t strip = { .kind = STRIP_EDGE, .seed = 700u + 13u * (uint32_t)which };
+	return sheet->fronts + sheet->plains + sheet->wides + EDGES;
+}
 
-	if (which < FRONTS + PLAINS)
+static strip_t strip_of(const sheet_t *sheet, int which)
+{
+	const int counts[4] = { sheet->fronts, sheet->plains, sheet->wides, EDGES };
+	const float widths[4] = { sheet->front_width, sheet->plain_width, sheet->wide_width, sheet->edge_width };
+	strip_t strip = { .seed = 700u + 13u * (uint32_t)which };
+	int kind = 0;
+
+	while (kind < 3 && which >= counts[kind])
 	{
-		strip.kind = which < FRONTS ? STRIP_FRONT : STRIP_PLAIN;
-		strip.left = (float)(which * FRONT_WIDTH);
-		strip.width = FRONT_WIDTH;
-		return strip;
+		strip.left += (float)counts[kind] * widths[kind];
+		which -= counts[kind++];
 	}
-	which -= FRONTS + PLAINS;
-	strip.left = (float)((FRONTS + PLAINS) * FRONT_WIDTH);
-	if (which < WIDES)
-	{
-		strip.kind = STRIP_WIDE;
-		strip.left += (float)(which * WIDE_WIDTH);
-		strip.width = WIDE_WIDTH;
-		return strip;
-	}
-	strip.left += (float)(WIDES * WIDE_WIDTH + (which - WIDES) * EDGE_WIDTH);
-	strip.width = EDGE_WIDTH;
+	strip.kind = (strip_kind_t)kind;
+	strip.left += (float)which * widths[kind];
+	strip.width = widths[kind];
 	return strip;
 }
 
@@ -97,7 +104,7 @@ static float clamped(float value)
 }
 
 // A board's face at a place: x from its middle, s from its foot (meters)
-static texel_t board_texel(const strip_t *strip, float half, float x, float s)
+static texel_t board_texel(const sheet_t *sheet, const strip_t *strip, float half, float x, float s)
 {
 	static const float silver[3] = { 0.590f, 0.570f, 0.530f }, warm[3] = { 0.560f, 0.450f, 0.330f }, brown[3] = { 0.380f, 0.300f, 0.225f };
 	static const float black[3] = { 0.090f, 0.075f, 0.065f }, knot[3] = { 0.270f, 0.180f, 0.115f }, stain[3] = { 0.250f, 0.225f, 0.205f };
@@ -110,14 +117,14 @@ static texel_t board_texel(const strip_t *strip, float half, float x, float s)
 	float shift = 0.0f;                    // the grain aside, round them
 	float ring, late, spacing, age, fiber, finer, streak, crack = 0.0f;
 	float grain_x;
-	int knots = strip->kind == STRIP_EDGE ? 0 : (int)(random_of(seed, 1u) * (wide ? 3.4f : 2.7f));
+	int knots = strip->kind == STRIP_EDGE ? 0 : (int)(random_of(seed, 1u) * (wide ? 3.4f : 2.7f) * sqrtf(sheet->tall / SHEET_METERS));
 
 	for (int k = 0; k < knots; k++)
 	{
 		uint32_t own = seed + 40u * (uint32_t)(k + 1);
 		float size = 0.0045f + 0.0085f * random_of(own, 1u) * random_of(own, 1u) + (wide ? 0.004f : 0.0f);
 		float dx = x - half * 0.75f * random_signed(own, 2u);
-		float ds = s - SHEET_METERS * ((float)k + 0.15f + 0.7f * random_of(own, 3u)) / (float)knots;
+		float ds = s - sheet->tall * ((float)k + 0.15f + 0.7f * random_of(own, 3u)) / (float)knots;
 		float off = sqrtf(dx * dx + ds * ds * 0.62f) * (1.0f + 0.30f * noise(dx * 110.0f, ds * 110.0f, 0.5f, own + 4u) + 0.10f * noise(dx * 400.0f, ds * 400.0f, 0.5f, own + 9u));
 		float near = expf(-(dx * dx / (size * size * 7.0f) + ds * ds / (size * size * 40.0f)));
 
@@ -169,7 +176,7 @@ static texel_t board_texel(const strip_t *strip, float half, float x, float s)
 		{
 			uint32_t own = seed + 300u + 20u * (uint32_t)c;
 			float length = 0.07f + 0.42f * random_of(own, 1u) * random_of(own, 2u) + (wide ? 0.12f : 0.0f);
-			float t = (s - (SHEET_METERS - length) * random_of(own, 3u)) / length;
+			float t = (s - (sheet->tall - length) * random_of(own, 3u)) / length;
 			float width, off;
 
 			if (t <= 0.0f || t >= 1.0f)
@@ -220,7 +227,7 @@ static texel_t board_texel(const strip_t *strip, float half, float x, float s)
 	{
 		uint32_t own = seed + 600u + 10u * (uint32_t)w;
 		float dx = x - half * 0.8f * random_signed(own, 1u);
-		float ds = s - SHEET_METERS * (random_of(seed, 23u) * 0.7f + 0.25f * random_of(own, 2u));
+		float ds = s - sheet->tall * (random_of(seed, 23u) * 0.7f + 0.25f * random_of(own, 2u));
 		float hole = 1.0f - smooth_step(0.0007f, 0.0013f, sqrtf(dx * dx + ds * ds));
 
 		if (random_of(seed, 24u) < 0.3f)
@@ -248,9 +255,9 @@ static texel_t board_texel(const strip_t *strip, float half, float x, float s)
 	}
 	mix(texel.color, black, 0.88f * crack);
 	// Its nails: a dent, the head, rust that ran down the fibers
-	for (int n = 0; n < 2 && strip->kind == STRIP_FRONT; n++)
+	for (int n = 0; n < sheet->nail_count && strip->kind == STRIP_FRONT; n++)
 	{
-		float dx = x - half * nail_across(seed, n), ds = s - nail_marks[n];
+		float dx = x - half * nail_across(seed, n), ds = s - sheet->nail_marks[n];
 		float off = sqrtf(dx * dx + ds * ds);
 		float run = 0.05f + 0.10f * random_of(seed, 30u + (uint32_t)n);
 		float across = fabsf(dx + 0.0015f * noise(s * 30.0f, 0.5f, 0.5f, seed + 32u)) / (0.0045f + 0.030f * fmaxf(-ds, 0.0f));
@@ -319,11 +326,12 @@ static texel_t blended(texel_t a, texel_t b, float share)
 	return a;
 }
 
-static bool paint(int size, rock_textures_t *textures)
+static bool paint(const sheet_t *sheet, int size, rock_textures_t *textures)
 {
 	size_t bytes = (size_t)size * (size_t)size * 4;
 	float unit_size = 2048.0f / (float)size;                       // a texel, in 2048ths
 	float texel = SHEET_METERS / (float)size;
+	float tall_texel = sheet->tall / (float)size;
 	float *heights = malloc((size_t)size * (size_t)size * sizeof(float));
 	uint8_t *rough = malloc((size_t)size * (size_t)size);
 
@@ -334,7 +342,7 @@ static bool paint(int size, rock_textures_t *textures)
 	textures->color = malloc(bytes);
 	textures->normal = malloc(bytes);
 	textures->orm = malloc(bytes);
-	textures->charts = STRIPS + END_COUNT;
+	textures->charts = strip_count(sheet) + END_COUNT;
 	textures->texels_per_meter = 1.0f / texel;
 	textures->used = 1.0f;
 	if (heights == NULL || rough == NULL || textures->color == NULL || textures->normal == NULL || textures->orm == NULL)
@@ -347,7 +355,7 @@ static bool paint(int size, rock_textures_t *textures)
 	#pragma omp parallel for schedule(dynamic, 8)
 	for (int row = 0; row < size; row++)
 	{
-		float s = ((float)row + 0.5f) * texel;
+		float s = ((float)row + 0.5f) * tall_texel;
 
 		for (int column = 0; column < size; column++)
 		{
@@ -356,27 +364,27 @@ static bool paint(int size, rock_textures_t *textures)
 			texel_t made = { 0 };
 			bool found = false;
 
-			for (int which = 0; which < STRIPS && !found; which++)
+			for (int which = 0; which < strip_count(sheet) && !found; which++)
 			{
-				strip_t strip = strip_of(which);
+				strip_t strip = strip_of(sheet, which);
 
 				if (place >= strip.left && place < strip.left + strip.width)
 				{
 					float half = 0.5f * strip.width * SHEET_METERS / 2048.0f;
 					float x = (place - strip.left) * SHEET_METERS / 2048.0f - half;
 
-					made = board_texel(&strip, half, x, s);
-					if (strip.kind != STRIP_FRONT && s > SHEET_METERS - 0.16f && strip.kind != STRIP_WIDE)
+					made = board_texel(sheet, &strip, half, x, s);
+					if (strip.kind != STRIP_FRONT && s > sheet->tall - 0.16f && strip.kind != STRIP_WIDE)
 					{
 						// (it goes on where it ends: over into what is before its start)
-						made = blended(made, board_texel(&strip, half, x, s - SHEET_METERS), smooth_step(SHEET_METERS - 0.16f, SHEET_METERS, s));
+						made = blended(made, board_texel(sheet, &strip, half, x, s - sheet->tall), smooth_step(sheet->tall - 0.16f, sheet->tall, s));
 					}
 					found = true;
 				}
 			}
 			if (!found)
 			{
-				float high = SHEET_METERS / (float)END_COUNT;
+				float high = sheet->tall / (float)END_COUNT;
 				int which = (int)(s / high);
 
 				which = which < END_COUNT ? which : END_COUNT - 1;
@@ -400,7 +408,7 @@ static bool paint(int size, rock_textures_t *textures)
 			int left = column > 0 ? column - 1 : 0, right = column < size - 1 ? column + 1 : column;
 			size_t over = (size_t)((row + size - 1) % size) * (size_t)size + (size_t)column, under = (size_t)((row + 1) % size) * (size_t)size + (size_t)column;
 			float across = (heights[(size_t)row * (size_t)size + (size_t)right] - heights[(size_t)row * (size_t)size + (size_t)left]) / (2.0f * texel);
-			float along = (heights[under] - heights[over]) / (2.0f * texel);
+			float along = (heights[under] - heights[over]) / (2.0f * tall_texel);
 			// (the bitangent is toward its foot: the frame as prop_body.glsl
 			// makes it from a face's normal and its tangent)
 			float n[3] = { -across, along, 1.0f };
@@ -548,6 +556,10 @@ static float end_short(const board_t *board, int end, float across, bool back)
 	{
 		return plan->width * (0.35f + 0.35f * across * (random_of(seed, 6u) > 0.5f ? 1.0f : -1.0f) + 0.75f * random_of(seed, 20u + (uint32_t)(int)((across + 1.0f) * 20.0f)) + (back ? 0.15f : 0.0f));
 	}
+	if (plan->nails[0] <= 0.0f && plan->thick <= 0.05f)
+	{
+		return 0.0f; // (a rail: it meets the next piece's)
+	}
 	return 0.12f * random_signed(seed, 7u) * x + 0.05f * plan->thick;
 }
 
@@ -605,34 +617,31 @@ static void add_quad(prop_mesh_t *mesh, uint32_t a, uint32_t b, uint32_t c, uint
 }
 
 // Along a board, where on its strip (0..1, or on past 1)
-static float strip_along(const rock_wood_t *plan, const strip_t *strip, float s, float start)
+static float strip_along(const sheet_t *sheet, const rock_wood_t *plan, const strip_t *strip, float s, float start)
 {
 	if (strip->kind == STRIP_FRONT)
 	{
-		float last = nail_marks[0];
+		// (its nails at the strip's: stretched a little between them)
+		float before = 0.0f, mark = 0.0f;
 
-		if (s <= plan->nails[0])
+		for (int n = 0; n < sheet->nail_count && plan->nails[n] > 0.0f; n++)
 		{
-			s *= nail_marks[0] / plan->nails[0];
+			if (s <= plan->nails[n])
+			{
+				return fmaxf((mark + (s - before) * (sheet->nail_marks[n] - mark) / (plan->nails[n] - before)) / sheet->tall, 0.001f);
+			}
+			before = plan->nails[n];
+			mark = sheet->nail_marks[n];
 		}
-		else if (plan->nails[1] > 0.0f && s <= plan->nails[1])
-		{
-			s = nail_marks[0] + (s - plan->nails[0]) * (nail_marks[1] - nail_marks[0]) / (plan->nails[1] - plan->nails[0]);
-		}
-		else
-		{
-			last = plan->nails[1] > 0.0f ? plan->nails[1] - nail_marks[1] : plan->nails[0] - nail_marks[0];
-			s -= last;
-		}
-		return fminf(fmaxf(s / SHEET_METERS, 0.001f), 0.999f);
+		return fminf((mark + s - before) / sheet->tall, 0.999f);
 	}
-	return strip->kind == STRIP_WIDE ? fminf(fmaxf(s / SHEET_METERS, 0.001f), 0.999f) : s / SHEET_METERS + start;
+	return strip->kind == STRIP_WIDE ? fminf(fmaxf(s / sheet->tall, 0.001f), 0.999f) : s / sheet->tall + start;
 }
 
 #define MOST_COLUMNS 11
 #define MOST_RINGS 16
 
-static void add_board(prop_mesh_t *mesh, const rock_wood_t *plan, int level)
+static void add_board(prop_mesh_t *mesh, const sheet_t *sheet, const rock_wood_t *plan, int level)
 {
 	static const int ring_counts[PLANKS_LEVELS] = { 9, 5, 3, 2 };
 	board_t board = make_board(plan);
@@ -669,7 +678,7 @@ static void add_board(prop_mesh_t *mesh, const rock_wood_t *plan, int level)
 	// Its two faces: from the front, and from the back
 	for (int back = 0; back < 2; back++)
 	{
-		strip_t strip = strip_of(back == 0 && nailed ? (int)(pick % FRONTS) : (post ? FRONTS + PLAINS + (int)((pick >> 5) + (uint32_t)back) % WIDES : FRONTS + (int)((pick >> 8) + (uint32_t)back) % PLAINS));
+		strip_t strip = strip_of(sheet, back == 0 && nailed ? (int)(pick % (uint32_t)sheet->fronts) : (post ? sheet->fronts + sheet->plains + (int)((pick >> 5) + (uint32_t)back) % sheet->wides : sheet->fronts + (int)((pick >> 8) + (uint32_t)back) % sheet->plains));
 		float start = random_of(plan->seed, 78u + (uint32_t)back);
 		float facing = back == 0 ? 1.0f : -1.0f;
 		uint32_t rows[MOST_RINGS][MOST_COLUMNS];
@@ -700,7 +709,7 @@ static void add_board(prop_mesh_t *mesh, const rock_wood_t *plan, int level)
 				}
 				turned(&board, s, facing, 0.0f, tangent);
 				rows[j][c] = add_vertex(mesh, position, normal, tangent,
-					(strip.left + INSET + (strip.width - 2.0f * INSET) * (0.5f + 0.5f * across * facing)) / 2048.0f, strip_along(plan, &strip, s, start));
+					(strip.left + INSET + (strip.width - 2.0f * INSET) * (0.5f + 0.5f * across * facing)) / 2048.0f, strip_along(sheet, plan, &strip, s, start));
 				if (j == 0 || j == rings - 1)
 				{
 					memcpy(ends[j == 0 ? 0 : 1][back][c], position, sizeof(position));
@@ -720,7 +729,7 @@ static void add_board(prop_mesh_t *mesh, const rock_wood_t *plan, int level)
 	// Its two sides
 	for (int side = 0; side < 2; side++)
 	{
-		strip_t strip = strip_of(post ? FRONTS + PLAINS + (int)((pick >> 11) + (uint32_t)side) % WIDES : FRONTS + PLAINS + WIDES + (int)((pick >> 14) + (uint32_t)side) % EDGES);
+		strip_t strip = strip_of(sheet, post ? sheet->fronts + sheet->plains + (int)((pick >> 11) + (uint32_t)side) % sheet->wides : sheet->fronts + sheet->plains + sheet->wides + (int)((pick >> 14) + (uint32_t)side) % EDGES);
 		float out = side == 0 ? -1.0f : 1.0f;
 		float start = random_of(plan->seed, 82u + (uint32_t)side);
 		uint32_t before[2] = { 0, 0 };
@@ -740,7 +749,7 @@ static void add_board(prop_mesh_t *mesh, const rock_wood_t *plan, int level)
 				turned(&board, s, out, beveled ? (back == 0 ? 0.25f : -0.25f) : 0.0f, normal);
 				turned(&board, s, 0.0f, -out, tangent);
 				// (across it: from the front to the back on its right side, the other way on its left)
-				now[back] = add_vertex(mesh, position, normal, tangent, (strip.left + INSET + (strip.width - 2.0f * INSET) * ((back == 0) == (side == 1) ? 0.0f : 1.0f)) / 2048.0f, strip_along(plan, &strip, s, start));
+				now[back] = add_vertex(mesh, position, normal, tangent, (strip.left + INSET + (strip.width - 2.0f * INSET) * ((back == 0) == (side == 1) ? 0.0f : 1.0f)) / 2048.0f, strip_along(sheet, plan, &strip, s, start));
 			}
 			if (j > 0)
 			{
@@ -783,15 +792,15 @@ static void add_board(prop_mesh_t *mesh, const rock_wood_t *plan, int level)
 				int back = q >= 2 ? 1 : 0, column = q == 0 || q == 3 ? c : c + 1;
 
 				corners[q] = add_vertex(mesh, ends[end][back][column], normal, tangent, (2048.0f - END_WIDTH + 3.0f + (END_WIDTH - 6.0f) * (float)back) / 2048.0f,
-					middle + at[back][column] * fminf(0.5f * plan->width / SHEET_METERS, 0.44f / (float)END_COUNT));
+					middle + at[back][column] * fminf(0.5f * plan->width / sheet->tall, 0.44f / (float)END_COUNT));
 			}
 			add_quad(mesh, corners[0], corners[1], corners[2], corners[3]);
 		}
 	}
 	// Its nails' heads
-	for (int n = 0; n < 2 && level == 0 && nailed && plan->nails[n] > 0.0f; n++)
+	for (int n = 0; n < sheet->nail_count && level == 0 && nailed && plan->nails[n] > 0.0f; n++)
 	{
-		strip_t strip = strip_of((int)(pick % FRONTS));
+		strip_t strip = strip_of(sheet, (int)(pick % (uint32_t)sheet->fronts));
 		float x = nail_across(strip.seed, n), s = plan->nails[n];
 		float thick = half_thick(&board, s);
 		float cup = 0.0016f * random_signed(plan->seed, 79u) * (1.0f - x * x);
@@ -823,7 +832,7 @@ static void add_board(prop_mesh_t *mesh, const rock_wood_t *plan, int level)
 	}
 }
 
-bool planks_grow(const rock_wood_t *boards, int count, int size, prop_mesh_t *mesh, rock_textures_t *textures, size_t triangles[PLANKS_LEVELS], float errors[PLANKS_LEVELS])
+bool planks_grow(planks_t which, const rock_wood_t *boards, int count, int size, prop_mesh_t *mesh, rock_textures_t *textures, size_t triangles[PLANKS_LEVELS], float errors[PLANKS_LEVELS])
 {
 	// (a board at the third is as flat as its bow lets it be)
 	static const float off[PLANKS_LEVELS] = { 0.0f, 0.004f, 0.008f, 0.014f };
@@ -833,7 +842,7 @@ bool planks_grow(const rock_wood_t *boards, int count, int size, prop_mesh_t *me
 	memset(mesh, 0, sizeof(*mesh));
 	mesh->vertices = malloc(most * sizeof(*mesh->vertices));
 	mesh->indices = malloc(most * 3 * sizeof(*mesh->indices));
-	if (mesh->vertices == NULL || mesh->indices == NULL || !paint(size, textures))
+	if (mesh->vertices == NULL || mesh->indices == NULL || !paint(&sheets[which], size, textures))
 	{
 		prop_mesh_free(mesh);
 		return false;
@@ -858,7 +867,7 @@ bool planks_grow(const rock_wood_t *boards, int count, int size, prop_mesh_t *me
 
 		for (int b = 0; b < count; b++)
 		{
-			add_board(mesh, &boards[b], level);
+			add_board(mesh, &sheets[which], &boards[b], level);
 		}
 		triangles[level] = (mesh->index_count - before) / 3;
 		errors[level] = off[level];
