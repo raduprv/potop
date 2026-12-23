@@ -121,7 +121,7 @@ static bool parse_soils(const char *value, uint8_t *mask_out)
 // "name:weight, name, ..." (weight 1 if left out); names joined by a comma
 // with no space after it are one group, its weight given once (on any of
 // them): "cabbage,cabbage2,cabbage3:3, tomato:1"
-static bool parse_choices(const object_types_t *types, const char *value, layout_part_t *part)
+static bool parse_choices(const object_types_t *types, const char *value, layout_choices_t *choices)
 {
 	char buffer[512];
 	char *cursor;
@@ -130,8 +130,8 @@ static bool parse_choices(const object_types_t *types, const char *value, layout
 	bool group_open = false;           // the names joined so far have a group (the first of them may be unknown)
 
 	SDL_strlcpy(buffer, value, sizeof(buffer));
-	part->choice_count = 0;
-	part->choice_type_count = 0;
+	choices->count = 0;
+	choices->type_count = 0;
 	cursor = buffer;
 	while (cursor != NULL)
 	{
@@ -183,7 +183,7 @@ static bool parse_choices(const object_types_t *types, const char *value, layout
 			SDL_LogWarn(SDL_LOG_CATEGORY_APPLICATION, "layouts.ini: unknown object type '%s'", item);
 			ok = false;
 		}
-		else if (part->choice_type_count >= LAYOUT_MAX_CHOICE_TYPES)
+		else if (choices->type_count >= LAYOUT_MAX_CHOICE_TYPES)
 		{
 			SDL_LogWarn(SDL_LOG_CATEGORY_APPLICATION, "layouts.ini: more than %d models in a part", LAYOUT_MAX_CHOICE_TYPES);
 			ok = false;
@@ -193,25 +193,25 @@ static bool parse_choices(const object_types_t *types, const char *value, layout
 			// (a new group, unless joined to the last one)
 			if (!group_open)
 			{
-				if (part->choice_count >= LAYOUT_MAX_CHOICES)
+				if (choices->count >= LAYOUT_MAX_CHOICES)
 				{
 					SDL_LogWarn(SDL_LOG_CATEGORY_APPLICATION, "layouts.ini: more than %d model groups in a part", LAYOUT_MAX_CHOICES);
 					ok = false;
 					joined = next_joined;
 					continue;
 				}
-				part->choice_first[part->choice_count] = part->choice_type_count;
-				part->choice_size[part->choice_count] = 0;
-				part->choice_weights[part->choice_count] = 1.0f;
-				part->choice_count++;
+				choices->first[choices->count] = choices->type_count;
+				choices->size[choices->count] = 0;
+				choices->weights[choices->count] = 1.0f;
+				choices->count++;
 				group_open = true;
 			}
-			part->choice_types[part->choice_type_count++] = type;
-			part->choice_size[part->choice_count - 1]++;
+			choices->types[choices->type_count++] = type;
+			choices->size[choices->count - 1]++;
 		}
 		if (weight >= 0.0f && group_open)
 		{
-			part->choice_weights[part->choice_count - 1] = weight;
+			choices->weights[choices->count - 1] = weight;
 		}
 		joined = next_joined;
 	}
@@ -237,7 +237,11 @@ static bool apply_part_key(load_state_t *state, layout_part_t *part, const char 
 {
 	if (SDL_strcmp(field, "models") == 0)
 	{
-		return parse_choices(state->types, value, part);
+		return parse_choices(state->types, value, &part->models);
+	}
+	if (SDL_strcmp(field, "posts") == 0)
+	{
+		return parse_choices(state->types, value, &part->posts);
 	}
 	if (SDL_strcmp(field, "supports") == 0)
 	{
@@ -644,49 +648,49 @@ static void add_clear_circle(place_context_t *context, float x, float z, float r
 	context->clear_count++;
 }
 
-// A group of a part's models, by their weights (-1: none)
-static int pick_choice_group(const layout_part_t *part, random_t *random)
+// A group of the models to pick from, by their weights (-1: none)
+static int pick_choice_group(const layout_choices_t *choices, random_t *random)
 {
 	float total = 0.0f;
 	float pick;
 
-	for (int k = 0; k < part->choice_count; k++)
+	for (int k = 0; k < choices->count; k++)
 	{
-		total += part->choice_weights[k];
+		total += choices->weights[k];
 	}
-	if (part->choice_count == 0 || total <= 0.0f)
+	if (choices->count == 0 || total <= 0.0f)
 	{
 		return -1;
 	}
 	pick = random_float(random) * total;
-	for (int k = 0; k < part->choice_count; k++)
+	for (int k = 0; k < choices->count; k++)
 	{
-		if (pick < part->choice_weights[k])
+		if (pick < choices->weights[k])
 		{
 			return k;
 		}
-		pick -= part->choice_weights[k];
+		pick -= choices->weights[k];
 	}
-	return part->choice_count - 1;
+	return choices->count - 1;
 }
 
 // One of a group's types, each as likely (-1: none)
-static int pick_in_group(const layout_part_t *part, int group, random_t *random)
+static int pick_in_group(const layout_choices_t *choices, int group, random_t *random)
 {
 	int index;
 
-	if (group < 0 || group >= part->choice_count || part->choice_size[group] <= 0)
+	if (group < 0 || group >= choices->count || choices->size[group] <= 0)
 	{
 		return -1;
 	}
-	index = (int)(random_float(random) * (float)part->choice_size[group]);
-	index = SDL_min(index, part->choice_size[group] - 1);
-	return part->choice_types[part->choice_first[group] + index];
+	index = (int)(random_float(random) * (float)choices->size[group]);
+	index = SDL_min(index, choices->size[group] - 1);
+	return choices->types[choices->first[group] + index];
 }
 
-static int pick_choice(const layout_part_t *part, random_t *random)
+static int pick_choice(const layout_choices_t *choices, random_t *random)
 {
-	return pick_in_group(part, pick_choice_group(part, random), random);
+	return pick_in_group(choices, pick_choice_group(choices, random), random);
 }
 
 // Levels the ground in a circle to the average height of its middle, with
@@ -807,7 +811,7 @@ static void place_item(place_context_t *context, frame_t *frame, const layout_pa
 		place_layout(context, part->layout, x, z, frame->facing + local_yaw, depth + 1);
 		return;
 	}
-	place_object(context, frame, part, pick_choice(part, context->random), local_x, local_z, local_yaw, false, 0.0f);
+	place_object(context, frame, part, pick_choice(&part->models, context->random), local_x, local_z, local_yaw, false, 0.0f);
 }
 
 static int random_count(const layout_part_t *part, random_t *random)
@@ -841,88 +845,159 @@ static float item_yaw(const layout_part_t *part, float angle, random_t *random)
 // The most pieces of fence along one side
 #define FENCE_SIDE_PIECES_MOST 256
 
-// A fence round a rectangle: along each side one piece after another, each
-// one of the part's models by their weights (fence_picket_1:3,
-// fence_picket_2:1: three of the first for each of the second, mixed along
-// the fence; before, one model was chosen for the whole of it). The pieces
-// are as long as their own models, so a side is laid end to end until it
-// is full, and all of its pieces then stretched or shrunk alike to end at
-// the corner
-static void place_fence(place_context_t *context, frame_t *frame, const layout_part_t *part)
+typedef struct
 {
-	// Sides: front, back, left, right; each from a start point along a direction
-	const float half_x = 0.5f * part->size_x;
-	const float half_z = 0.5f * part->size_z;
+	int types[FENCE_SIDE_PIECES_MOST];
+	float lengths[FENCE_SIDE_PIECES_MOST]; // as laid (stretched)
+	bool long_along_z[FENCE_SIDE_PIECES_MOST];
+	bool stands[FENCE_SIDE_PIECES_MOST];   // not the gate's, not a gap
+	int pieces;
+	float scale;
+	float start;                           // where the first begins, from the side's middle
+	bool full;                             // it reaches both of its corners
+} fence_side_t;
 
-	for (int side = 0; side < 4; side++)
+// The pieces of one side: each one of the part's models by their weights
+// (fence_picket_1:3, fence_picket_2:1: three of the first for each of the
+// second, mixed along the fence). They are as long as their own models, so
+// they are laid end to end until the side is full, and then all stretched
+// or shrunk alike to end at the corner
+static void lay_fence_side(place_context_t *context, const layout_part_t *part, float length, bool has_gate, fence_side_t *side)
+{
+	float laid = 0.0f;
+	float reached;
+
+	side->pieces = 0;
+	side->scale = 1.0f;
+	side->start = 0.0f;
+	side->full = false;
+	// (until the side is full: the last piece is taken if more than half of
+	// it has room. A model that is not there: another try)
+	for (int tries = 0; tries < 4 * FENCE_SIDE_PIECES_MOST && side->pieces < FENCE_SIDE_PIECES_MOST && laid < length; tries++)
 	{
-		bool along_x = side < 2;
-		float length = along_x ? part->size_x : part->size_z;
-		int types[FENCE_SIDE_PIECES_MOST];
-		float lengths[FENCE_SIDE_PIECES_MOST];
-		bool long_along_z[FENCE_SIDE_PIECES_MOST];
-		int pieces = 0;
-		float laid = 0.0f;
-		float scale;
-		float reached;
+		int type = pick_choice(&part->models, context->random);
+		const object_model_t *model;
+		float extent_x;
+		float extent_z;
+		float piece_length;
 
-		// (until the side is full: the last piece is taken if more than
-		// half of it has room. A model that is not there: another try)
-		for (int tries = 0; tries < 4 * FENCE_SIDE_PIECES_MOST && pieces < FENCE_SIDE_PIECES_MOST; tries++)
-		{
-			int type = pick_choice(part, context->random);
-			const object_model_t *model;
-			float extent_x;
-			float extent_z;
-			float piece_length;
-
-			if (type < 0 || context->objects->types.types[type].model < 0)
-			{
-				continue;
-			}
-			model = &context->objects->models[context->objects->types.types[type].model];
-			extent_x = model->bounds_maximum.x - model->bounds_minimum.x;
-			extent_z = model->bounds_maximum.z - model->bounds_minimum.z;
-			piece_length = SDL_max(SDL_max(extent_x, extent_z), 0.3f);
-			if (pieces > 0 && laid + 0.5f * piece_length > length)
-			{
-				break;
-			}
-			types[pieces] = type;
-			lengths[pieces] = piece_length;
-			long_along_z[pieces] = extent_z > extent_x;
-			laid += piece_length;
-			pieces++;
-			if (laid >= length)
-			{
-				break;
-			}
-		}
-		if (pieces == 0)
+		if (type < 0 || context->objects->types.types[type].model < 0)
 		{
 			continue;
 		}
-		scale = SDL_clamp(length / laid, 0.7f, 1.3f);
-		// (centred on the side, where the stretch was not enough to fill it)
-		reached = -0.5f * laid * scale;
-		for (int i = 0; i < pieces; i++)
+		model = &context->objects->models[context->objects->types.types[type].model];
+		extent_x = model->bounds_maximum.x - model->bounds_minimum.x;
+		extent_z = model->bounds_maximum.z - model->bounds_minimum.z;
+		piece_length = SDL_max(SDL_max(extent_x, extent_z), 0.3f);
+		if (side->pieces > 0 && laid + 0.5f * piece_length > length)
 		{
-			float piece = lengths[i] * scale;
-			float along = reached + 0.5f * piece;
-			float local_x = along_x ? part->offset_x + along : part->offset_x + (side == 2 ? -half_x : half_x);
-			float local_z = along_x ? part->offset_z + (side == 0 ? half_z : -half_z) : part->offset_z + along;
-			float yaw = (along_x ? 0.0f : 0.5f * MATH3D_PI) + (long_along_z[i] ? 0.5f * MATH3D_PI : 0.0f);
+			break;
+		}
+		side->types[side->pieces] = type;
+		side->lengths[side->pieces] = piece_length;
+		side->long_along_z[side->pieces] = extent_z > extent_x;
+		side->pieces++;
+		laid += piece_length;
+	}
+	if (side->pieces == 0)
+	{
+		return;
+	}
+	side->scale = SDL_clamp(length / laid, 0.7f, 1.3f);
+	// (centred on the side, where the stretch was not enough to fill it)
+	side->start = -0.5f * laid * side->scale;
+	side->full = SDL_fabsf(length - laid * side->scale) < 0.1f;
+	reached = side->start;
+	for (int i = 0; i < side->pieces; i++)
+	{
+		float middle;
 
-			reached += piece;
-			if (side == part->gate_side && SDL_fabsf(along) < 0.5f * part->gate_width + 0.25f * piece)
+		side->lengths[i] *= side->scale;
+		middle = reached + 0.5f * side->lengths[i];
+		reached += side->lengths[i];
+		side->stands[i] = !(has_gate && SDL_fabsf(middle) < 0.5f * part->gate_width + 0.25f * side->lengths[i])
+			&& random_float(context->random) < part->item_chance;
+	}
+}
+
+// One piece or post of a fence, so far along a side from its middle. Seen
+// from outside, a side runs from the left to the right, the next one from
+// where it ends: every model's front (+z) looks out of the yard
+static void place_on_fence_side(place_context_t *context, const frame_t *frame, const layout_part_t *part, int side, int type, float along,
+	bool long_along_z, float scale)
+{
+	// (front, right, back, left)
+	static const float along_x[4] = { 1.0f, 0.0f, -1.0f, 0.0f };
+	static const float along_z[4] = { 0.0f, -1.0f, 0.0f, 1.0f };
+	static const float corner_x[4] = { 0.0f, 0.5f, 0.0f, -0.5f };
+	static const float corner_z[4] = { 0.5f, 0.0f, -0.5f, 0.0f };
+	float local_x = part->offset_x + corner_x[side] * part->size_x + along_x[side] * along;
+	float local_z = part->offset_z + corner_z[side] * part->size_z + along_z[side] * along;
+	float yaw = 0.5f * MATH3D_PI * (float)(side + (long_along_z ? 1 : 0));
+
+	place_object(context, frame, part, type, local_x, local_z, yaw, true, scale);
+}
+
+static void place_fence_post(place_context_t *context, const frame_t *frame, const layout_part_t *part, int side, float along, float scale, bool corner)
+{
+	int type = pick_choice(&part->posts, context->random);
+
+	if (type < 0 || context->objects->types.types[type].model < 0)
+	{
+		return;
+	}
+	if (corner)
+	{
+		// (as far behind the side that ends here as its model puts it behind
+		// this one, or it would come out through the other's boards)
+		const object_model_t *model = &context->objects->models[context->objects->types.types[type].model];
+
+		along += SDL_max(-0.5f * (model->bounds_minimum.z + model->bounds_maximum.z), 0.0f) * scale;
+	}
+	place_on_fence_side(context, frame, part, side, type, along, false, scale);
+}
+
+// A fence round a rectangle: its pieces along each side, and, if the part
+// has posts, one wherever two pieces meet or one ends (at a corner, the
+// gate, a gap)
+static void place_fence(place_context_t *context, frame_t *frame, const layout_part_t *part)
+{
+	// Round the yard: front, right, back, left (gate_side counts them front,
+	// back, left, right)
+	static const int gate_sides[4] = { 0, 3, 1, 2 };
+	fence_side_t sides[4];
+
+	for (int s = 0; s < 4; s++)
+	{
+		lay_fence_side(context, part, s % 2 == 0 ? part->size_x : part->size_z, part->gate_side == gate_sides[s], &sides[s]);
+	}
+	for (int s = 0; s < 4; s++)
+	{
+		const fence_side_t *side = &sides[s];
+		const fence_side_t *before = &sides[(s + 3) % 4];
+		const fence_side_t *after = &sides[(s + 1) % 4];
+		bool corner_before = side->pieces > 0 && before->pieces > 0 && side->full && before->full;
+		bool corner_after = side->pieces > 0 && after->pieces > 0 && side->full && after->full;
+		float reached = side->start;
+
+		for (int i = 0; i < side->pieces; i++)
+		{
+			bool stood = i > 0 ? side->stands[i - 1] : (corner_before && before->stands[before->pieces - 1]);
+
+			if (side->stands[i])
 			{
-				continue;
+				place_on_fence_side(context, frame, part, s, side->types[i], reached + 0.5f * side->lengths[i], side->long_along_z[i], side->scale);
 			}
-			if (random_float(context->random) >= part->item_chance)
+			if (side->stands[i] || stood)
 			{
-				continue;
+				place_fence_post(context, frame, part, s, reached, side->scale, i == 0 && corner_before);
 			}
-			place_object(context, frame, part, types[i], local_x, local_z, yaw, true, scale);
+			reached += side->lengths[i];
+		}
+		// (at a corner the next side has put it)
+		if (side->pieces > 0 && side->stands[side->pieces - 1] && !corner_after)
+		{
+			place_fence_post(context, frame, part, s, reached, side->scale, false);
 		}
 	}
 }
@@ -937,12 +1012,12 @@ static void place_rows(place_context_t *context, frame_t *frame, const layout_pa
 		float local_z = part->offset_z - 0.5f * part->size_z + (float)row * part->row_spacing;
 		// (one group for the whole row when same_model_per_row: its types
 		// mixed along it)
-		int row_group = pick_choice_group(part, context->random);
+		int row_group = pick_choice_group(&part->models, context->random);
 
 		for (int k = 0; k < plants; k++)
 		{
 			float local_x = part->offset_x - 0.5f * part->size_x + (float)k * part->plant_spacing;
-			int type = part->same_model_per_row ? pick_in_group(part, row_group, context->random) : pick_choice(part, context->random);
+			int type = part->same_model_per_row ? pick_in_group(&part->models, row_group, context->random) : pick_choice(&part->models, context->random);
 			float jitter_x = (random_float(context->random) * 2.0f - 1.0f) * part->jitter_meters;
 			float jitter_z = (random_float(context->random) * 2.0f - 1.0f) * part->jitter_meters;
 			float x;
@@ -987,7 +1062,7 @@ static void place_lifted(place_context_t *context, const frame_t *frame, int typ
 // alike; with supports, two of those lie across the pile's ends under it
 static void place_stack(place_context_t *context, frame_t *frame, const layout_part_t *part)
 {
-	int type = pick_choice(part, context->random);
+	int type = pick_choice(&part->models, context->random);
 	int count = random_count(part, context->random);
 	const object_type_t *definition;
 	const object_model_t *model;

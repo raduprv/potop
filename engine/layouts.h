@@ -10,7 +10,8 @@
 //   scatter   several at random in a ring shaped area (a disk if the inner
 //             radius is 0)
 //   rows      a rectangle of plants in rows (a garden)
-//   fence     fence pieces along the sides of a rectangle, with a gate
+//   fence     fence pieces along the sides of a rectangle, with a gate, and
+//             posts where they meet and end
 //   stack     a pile: several of one model one on top of the other (crates,
 //             logs), optionally lying on two supports across its ends
 // Wherever a part names its models, it picks one of them by weight; a
@@ -73,18 +74,23 @@ typedef enum
 	LAYOUT_ORIENT_WATER            // front towards the nearest water
 } layout_orient_t;
 
+// Models to pick from, in groups ("a,b,c:2, d"): a group picked by its
+// weight, then one of its types, each as likely
+typedef struct
+{
+	int count;                         // groups
+	int first[LAYOUT_MAX_CHOICES];     // each group's first type in types
+	int size[LAYOUT_MAX_CHOICES];      // and how many it has
+	float weights[LAYOUT_MAX_CHOICES];
+	int type_count;
+	int types[LAYOUT_MAX_CHOICE_TYPES];
+} layout_choices_t;
+
 typedef struct
 {
 	layout_part_kind_t kind;
-	// The models to pick from, in groups ("a,b,c:2, d"): a group picked by
-	// its weight, then one of its types, each as likely (a rows part's
-	// same_model_per_row keeps a row to one group, its types mixed in it)
-	int choice_count;                  // groups
-	int choice_first[LAYOUT_MAX_CHOICES]; // each group's first type in choice_types
-	int choice_size[LAYOUT_MAX_CHOICES];  // and how many it has
-	float choice_weights[LAYOUT_MAX_CHOICES];
-	int choice_type_count;
-	int choice_types[LAYOUT_MAX_CHOICE_TYPES];
+	layout_choices_t models;           // (a rows part's same_model_per_row keeps a row to one group, its types mixed in it)
+	layout_choices_t posts;            // fence: one stands wherever a piece ends (none: the pieces have their own)
 	char layout_name[LAYOUT_NAME_LENGTH]; // a nested layout instead of models
 	int layout;                    // its index, -1 if none
 	float offset_x;

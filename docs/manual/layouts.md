@@ -16,6 +16,12 @@ weights (`fence_picket_1:3, fence_picket_2:1`: three of the first for each
 of the second). The pieces are as long as their own models, laid end to
 end along a side, and a side's pieces are stretched or shrunk alike (by
 30% at most) to end at the corner. A fence of one kind lists one model.
+Every side's models look out of the yard (+z).
+
+A fence's `posts` (as `models`, by weights) stand where two pieces meet and
+where one ends: at the corners, beside the gate, beside a gap. A post's
+model has the pieces' line as its origin, itself behind it. Without
+`posts` none are added (pieces that have their own).
 
 Placing a layout levels the ground under it if it asks to (the middle flat,
 a soft edge), clears the vegetation under what it places (the yard keeps its
