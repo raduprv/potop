@@ -330,8 +330,11 @@ bool cloud_weather_update(cloud_weather_t *weather, const render_settings_t *set
 	start = SDL_GetPerformanceCounter();
 	if (weather->field_texture == NULL)
 	{
+		// (read by the clouds' work aside too: gpu.h, gpu_aside_textures)
+		gpu_aside_textures(true);
 		weather->field_texture = gpu_create_texture(SDL_GPU_TEXTURETYPE_2D, SDL_GPU_TEXTUREFORMAT_R8G8B8A8_UNORM, CLOUD_FIELD_SIZE,
 			CLOUD_FIELD_SIZE, 1, 1, SDL_GPU_TEXTUREUSAGE_SAMPLER);
+		gpu_aside_textures(false);
 		if (weather->field_texture == NULL)
 		{
 			return false;

@@ -347,10 +347,13 @@ static bool create(clouds_t *clouds)
 			SDL_free(both);
 		}
 		SDL_free(cached);
+		// (read by the work aside too: gpu.h, gpu_aside_textures)
+		gpu_aside_textures(true);
 		clouds->shape_texture = gpu_create_texture(SDL_GPU_TEXTURETYPE_3D, SDL_GPU_TEXTUREFORMAT_R8G8B8A8_UNORM, SHAPE_SIZE, SHAPE_SIZE, SHAPE_SIZE,
 			1, SDL_GPU_TEXTUREUSAGE_SAMPLER);
 		clouds->detail_texture = gpu_create_texture(SDL_GPU_TEXTURETYPE_3D, SDL_GPU_TEXTUREFORMAT_R8G8B8A8_UNORM, DETAIL_SIZE, DETAIL_SIZE,
 			DETAIL_SIZE, 1, SDL_GPU_TEXTUREUSAGE_SAMPLER);
+		gpu_aside_textures(false);
 		ok = clouds->shape_texture != NULL && clouds->detail_texture != NULL;
 	}
 	if (ok)
@@ -380,6 +383,12 @@ static bool create(clouds_t *clouds)
 		layout.uniform_buffers = 2;
 		layout.threads_x = 64;
 		clouds->dome_pipeline = gpu_load_compute(clouds->dome_blends ? "clouds_dome_blend.comp" : "clouds_dome.comp", &layout);
+		// (the work aside's: the marches into its own picture, and that
+		// put into the dome; without them the console's cloud_aside does nothing)
+		clouds->aside_pipeline = gpu_load_compute("clouds_dome_aside.comp", &layout);
+		layout.samplers = 5;
+		clouds->apply_pipeline = gpu_load_compute(clouds->dome_blends ? "clouds_dome_apply_blend.comp" : "clouds_dome_apply.comp", &layout);
+		layout.samplers = 4;
 		clouds->shadow_pipeline = gpu_load_compute("clouds_shadow.comp", &layout);
 		clouds->shadow_texture = gpu_create_texture(SDL_GPU_TEXTURETYPE_2D, SDL_GPU_TEXTUREFORMAT_R16G16B16A16_FLOAT, SHADOW_MAP_SIZE,
 			SHADOW_MAP_SIZE, 1, 1, SDL_GPU_TEXTUREUSAGE_SAMPLER | SDL_GPU_TEXTUREUSAGE_COMPUTE_STORAGE_WRITE);
@@ -427,6 +436,21 @@ void clouds_destroy(clouds_t *clouds)
 		if (clouds->shadow_pipeline != NULL)
 		{
 			gpu_release_compute_pipeline(clouds->shadow_pipeline);
+		}
+		// (the work aside under way: run before what it reads is let go)
+		if (clouds->job_fence != NULL)
+		{
+			gpu_fence_wait(clouds->job_fence);
+			gpu_fence_release(clouds->job_fence);
+		}
+		release_texture(&clouds->staged_texture);
+		if (clouds->aside_pipeline != NULL)
+		{
+			gpu_release_compute_pipeline(clouds->aside_pipeline);
+		}
+		if (clouds->apply_pipeline != NULL)
+		{
+			gpu_release_compute_pipeline(clouds->apply_pipeline);
 		}
 		release_texture(&clouds->dome_texture);
 		release_texture(&clouds->flock_texture);
@@ -564,6 +588,15 @@ static bool make_dome(clouds_t *clouds, int32_t asked_size, uint32_t screen_heig
 	clouds->dome_texture = gpu_create_texture(SDL_GPU_TEXTURETYPE_2D, DOME_FORMAT, size, size, 1, 1, clouds->dome_usage);
 	clouds->dome_size = clouds->dome_texture != NULL ? size : 0;
 	clouds->dome_valid = false;
+	// The work aside's picture (clouds.h): a texel for each cell it
+	// marches, the coarse marches' the most (2x2 texels each). What is
+	// under way was marched for the dome before: let go
+	clouds->job_discard = true;
+	release_texture(&clouds->staged_texture);
+	gpu_aside_textures(true);
+	clouds->staged_texture = gpu_create_texture(SDL_GPU_TEXTURETYPE_2D, DOME_FORMAT, size / 2, size / 2, 1, 1,
+		SDL_GPU_TEXTUREUSAGE_SAMPLER | SDL_GPU_TEXTUREUSAGE_COMPUTE_STORAGE_WRITE);
+	gpu_aside_textures(false);
 	if (clouds->dome_texture != NULL)
 	{
 		// Cleared: a new texture holds whatever the memory held before (on
@@ -596,8 +629,10 @@ static bool update_flocks(clouds_t *clouds, const render_settings_t *settings, c
 
 	if (clouds->flock_texture == NULL)
 	{
+		gpu_aside_textures(true);
 		clouds->flock_texture = gpu_create_texture(SDL_GPU_TEXTURETYPE_2D, SDL_GPU_TEXTUREFORMAT_R8_UNORM, CLOUD_PAINT_SIZE, CLOUD_PAINT_SIZE,
 			1, 1, SDL_GPU_TEXTUREUSAGE_SAMPLER);
+		gpu_aside_textures(false);
 		clouds->flock_uploaded = false;
 		if (clouds->flock_texture == NULL)
 		{
@@ -791,6 +826,132 @@ float clouds_sun_through(const clouds_t *clouds, const float cloud_parameters[4]
 	}
 }
 
+// The clouds' block (clouds_volume.glsl)
+typedef struct
+{
+	float base_height;
+	float thickness;
+	float density;
+	float steps;
+	float shape_scale;
+	float detail_scale;
+	float maximum_distance;
+	float frame;
+	float vertical_factors[4];
+	float dome[4];
+	float refresh[4];
+	float look[4];
+	float flock[4];
+	float flock_wind[4];
+	float planet[4];
+} cloud_uniforms_t;
+
+// The work aside under way no more: its fence let go
+static void end_job(clouds_t *clouds)
+{
+	gpu_fence_release(clouds->job_fence);
+	clouds->job_fence = NULL;
+}
+
+// A frame's share of the dome sent as work aside (clouds.h): the still
+// dome's passes owed, as many as are of one of the sixteen texels of the
+// blocks (a band of the blocks' rows each: one dispatch for them; the rest
+// stay owed), or the coarse dome whole. uniforms: this frame's, its dome
+// and refresh as choose_refresh gave them
+static bool start_job(clouds_t *clouds, const scene_uniforms_t *scene, cloud_uniforms_t *uniforms, int32_t passes)
+{
+	SDL_GPUStorageTextureReadWriteBinding written;
+	gpu_sampled_texture_t textures[4] =
+	{
+		{ clouds->shape_texture, gpu.linear_repeat },
+		{ clouds->detail_texture, gpu.linear_repeat },
+		{ clouds->weather.field_texture, gpu.linear_repeat },
+		{ clouds->flock_texture, gpu.linear_repeat },
+	};
+	uint32_t cells = clouds->dome_size / (uint32_t)uniforms->dome[1];
+	uint32_t groups = (cells * cells + 63) / 64;
+	gpu_compute_pass_t *compute;
+
+	if (uniforms->dome[1] == 4.0f)
+	{
+		// (whole sixteenths, the console's cloud_pieces 16: four of these each)
+		uint32_t unit = clouds->whole_sixteenths ? 4u : 1u;
+		uint32_t owed = (uint32_t)passes * unit;
+		uint32_t quarter = clouds->pass_count & 3u;
+		uint32_t count = SDL_min(owed, 4u - quarter);
+		uint32_t first = quarter * cells / 4u * cells;
+		uint32_t end = (quarter + count) * cells / 4u * cells;
+
+		uniforms->refresh[2] = (float)first;
+		uniforms->refresh[3] = (float)end;
+		uniforms->dome[2] = (float)((clouds->pass_count >> 2) & 15u);
+		uniforms->refresh[1] = (float)((clouds->pass_count >> 6) & 1023u);
+		clouds->pass_count += count;
+		clouds->passes_due += (float)(owed - count) / (float)unit;
+		groups = (end - first + 63) / 64;
+	}
+	if (!gpu_aside_begin())
+	{
+		return false;
+	}
+	SDL_zero(written);
+	written.texture = clouds->staged_texture;
+	compute = gpu_compute_begin_described(&written, 1, NULL, 0);
+	if (compute != NULL)
+	{
+		gpu_compute_pipeline(compute, clouds->aside_pipeline);
+		gpu_compute_textures(compute, 0, textures, 4);
+		gpu_compute_push_block(0, scene, sizeof(*scene));
+		gpu_compute_push_block(1, uniforms, sizeof(*uniforms));
+		gpu_compute_dispatch(compute, groups, 1, 1);
+		gpu_compute_end(compute);
+	}
+	clouds->job_fence = gpu_aside_submit();
+	clouds->job_discard = compute == NULL;
+	clouds->job_ticks = SDL_GetTicksNS();
+	SDL_memcpy(clouds->job_dome, uniforms->dome, sizeof(clouds->job_dome));
+	SDL_memcpy(clouds->job_refresh, uniforms->refresh, sizeof(clouds->job_refresh));
+	return clouds->job_fence != NULL;
+}
+
+// What the work aside marched put into the dome, by the frame that found
+// it done: the same cells, each texel blended with what it held as the
+// march itself would have. uniforms: this frame's (a copy: its dome and
+// refresh the work's)
+static void apply_job(clouds_t *clouds, const scene_uniforms_t *scene, cloud_uniforms_t uniforms)
+{
+	SDL_GPUStorageTextureReadWriteBinding dome;
+	gpu_sampled_texture_t textures[5] =
+	{
+		{ clouds->shape_texture, gpu.linear_repeat },
+		{ clouds->detail_texture, gpu.linear_repeat },
+		{ clouds->weather.field_texture, gpu.linear_repeat },
+		{ clouds->flock_texture, gpu.linear_repeat },
+		{ clouds->staged_texture, gpu.nearest_clamp },
+	};
+	uint32_t cells;
+	uint32_t groups;
+	gpu_compute_pass_t *compute;
+
+	SDL_memcpy(uniforms.dome, clouds->job_dome, sizeof(uniforms.dome));
+	SDL_memcpy(uniforms.refresh, clouds->job_refresh, sizeof(uniforms.refresh));
+	cells = clouds->dome_size / (uint32_t)SDL_max(uniforms.dome[1], 1.0f);
+	groups = uniforms.refresh[3] > 0.5f ? ((uint32_t)uniforms.refresh[3] - (uint32_t)uniforms.refresh[2] + 63) / 64 : (cells * cells + 63) / 64;
+	SDL_zero(dome);
+	dome.texture = clouds->dome_texture;
+	compute = gpu_compute_begin_described(&dome, 1, NULL, 0);
+	if (compute == NULL)
+	{
+		return;
+	}
+	gpu_compute_pipeline(compute, clouds->apply_pipeline);
+	gpu_compute_textures(compute, 0, textures, 5);
+	gpu_compute_push_block(0, scene, sizeof(*scene));
+	gpu_compute_push_block(1, &uniforms, sizeof(uniforms));
+	gpu_compute_dispatch(compute, groups, 1, 1);
+	gpu_compute_end(compute);
+}
+
 gpu_render_pass_t *clouds_draw(clouds_t *clouds, gpu_texture_t *color_texture, gpu_texture_t *depth_texture, uint32_t width,
 	uint32_t height, const scene_uniforms_t *scene, const render_settings_t *settings,
 	const cloud_paint_t *paint, clouds_work_t work)
@@ -802,24 +963,12 @@ gpu_render_pass_t *clouds_draw(clouds_t *clouds, gpu_texture_t *color_texture, g
 	bool work_turn = work != CLOUDS_WORK_NOT_NOW;
 	bool in_parts = work != CLOUDS_WORK_EVERY_FRAME;
 	int most_passes = (in_parts ? 3 * DOME_MAXIMUM_PASSES : DOME_MAXIMUM_PASSES) / (clouds->whole_sixteenths ? 4 : 1);
-	struct
-	{
-		float base_height;
-		float thickness;
-		float density;
-		float steps;
-		float shape_scale;
-		float detail_scale;
-		float maximum_distance;
-		float frame;
-		float vertical_factors[4];
-		float dome[4];
-		float refresh[4];
-		float look[4];
-		float flock[4];
-		float flock_wind[4];
-		float planet[4];
-	} uniforms;
+	cloud_uniforms_t uniforms;
+	// (the work aside: clouds.h)
+	bool aside;
+	bool inputs_changed = false;
+	bool job_finished = false;
+	bool dome_marked = false;
 	// (no farther than half the cloud map: a cloud and its copy a map away
 	// would be in the sky together)
 	float view_meters = clamp_float(settings->cloud_view_kilometers, 1.0f, CLOUD_WEATHER_METERS * 0.0005f) * 1000.0f;
@@ -851,6 +1000,8 @@ gpu_render_pass_t *clouds_draw(clouds_t *clouds, gpu_texture_t *color_texture, g
 			// dome follows it (and the shadows)
 			gpu_flush_uploads();
 			clouds->dome_valid = false;
+			inputs_changed = true;
+			clouds->job_discard = true;
 		}
 		// (a new cloud map: its shadows from their first row again)
 		if (rebuilt)
@@ -875,8 +1026,43 @@ gpu_render_pass_t *clouds_draw(clouds_t *clouds, gpu_texture_t *color_texture, g
 		shadows_due = true;
 	}
 	read_shadow(clouds);
+	// The work aside (clouds.h). The flocks' picture about to go up anew
+	// (update_flocks below), or the clouds' map just gone up: the work
+	// under way reads them, and the frame's commands will write them once
+	// it is submitted, so it is waited for (rare: the sky painted, a
+	// setting moved). Then, the work found done: put into the dome below,
+	// once the frame's own numbers are there
+	aside = clouds->aside && clouds->aside_pipeline != NULL && clouds->apply_pipeline != NULL && clouds->staged_texture != NULL;
+	inputs_changed |= clouds->flock_texture == NULL || !clouds->flock_uploaded || (paint != NULL && paint->revision != clouds->flock_revision);
+	if (clouds->job_fence != NULL && (inputs_changed || !aside))
+	{
+		gpu_fence_wait(clouds->job_fence);
+		clouds->jobs_waited++;
+		clouds->job_discard |= !aside;
+	}
+	if (clouds->job_fence != NULL && gpu_fence_done(clouds->job_fence))
+	{
+		job_finished = !clouds->job_discard && clouds->dome_valid;
+		if (job_finished)
+		{
+			clouds->jobs_done++;
+			clouds->jobs_seconds += (double)(SDL_GetTicksNS() - clouds->job_ticks) * 1e-9;
+		}
+		else
+		{
+			clouds->jobs_dropped++;
+		}
+		end_job(clouds);
+	}
 	uniforms.base_height = SDL_max(settings->cloud_height_meters, CLOUD_MINIMUM_HEIGHT_METERS);
 	uniforms.thickness = SDL_max(settings->cloud_thickness_meters, 10.0f);
+	// (aside: a share is owed whenever none is under way, whoever's turn
+	// the frame is; while one is, the clock's passes are kept)
+	if (aside)
+	{
+		work_turn = clouds->job_fence == NULL && !inputs_changed;
+		most_passes = DOME_MAXIMUM_PASSES / (clouds->whole_sixteenths ? 4 : 1);
+	}
 	choose_refresh(clouds, scene->eye_position, uniforms.base_height, uniforms.base_height + uniforms.thickness, settings, work_turn,
 		most_passes, uniforms.dome, uniforms.refresh, &passes);
 	uniforms.density = SDL_max(settings->cloud_density, 0.0f) * 0.02f;
@@ -906,6 +1092,31 @@ gpu_render_pass_t *clouds_draw(clouds_t *clouds, gpu_texture_t *color_texture, g
 		return NULL;
 	}
 
+	// What the work aside marched, into the dome (not into one about to be
+	// marched whole and fine: nothing of it would be left)
+	if (job_finished && !(passes > 0 && uniforms.dome[1] == 1.0f))
+	{
+		gpu_timer_mark_begin(GPU_PASS_CLOUDS_DOME);
+		apply_job(clouds, scene, uniforms);
+		gpu_timer_mark_end(GPU_PASS_CLOUDS_DOME);
+		dome_marked = true;
+	}
+	// This frame's share of the dome sent as work aside: the still dome's
+	// passes or the coarse one. (The whole dome finely, at first or after
+	// a jump, is the frame's own below: the picture cannot wait for it;
+	// what is under way then was marched for the dome before)
+	if (passes > 0 && uniforms.dome[1] == 1.0f)
+	{
+		clouds->job_discard = true;
+	}
+	if (aside && passes > 0 && uniforms.dome[1] != 1.0f)
+	{
+		if (clouds->job_fence == NULL)
+		{
+			start_job(clouds, scene, &uniforms, passes);
+		}
+		passes = 0;
+	}
 	// This frame's share of the dome (none, if the clock says nothing is due)
 	if (passes > 0)
 	{
@@ -922,7 +1133,11 @@ gpu_render_pass_t *clouds_draw(clouds_t *clouds, gpu_texture_t *color_texture, g
 
 		SDL_zero(dome);
 		dome.texture = clouds->dome_texture;
-		gpu_timer_mark_begin(GPU_PASS_CLOUDS_DOME);
+		// (once a frame: what the work aside marched was timed above)
+		if (!dome_marked)
+		{
+			gpu_timer_mark_begin(GPU_PASS_CLOUDS_DOME);
+		}
 		compute = (gpu.command_buffer != NULL ? gpu_compute_begin_described(&dome, 1, NULL, 0) : NULL);
 		if (compute == NULL)
 		{
@@ -965,7 +1180,10 @@ gpu_render_pass_t *clouds_draw(clouds_t *clouds, gpu_texture_t *color_texture, g
 			gpu_compute_dispatch(compute, (cells * cells + 63) / 64, 1, 1);
 		}
 		gpu_compute_end(compute);
-		gpu_timer_mark_end(GPU_PASS_CLOUDS_DOME);
+		if (!dome_marked)
+		{
+			gpu_timer_mark_end(GPU_PASS_CLOUDS_DOME);
+		}
 	}
 
 	// The shadows on the land, now and then (their columns of the layer,

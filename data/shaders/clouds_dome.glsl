@@ -37,7 +37,13 @@ layout(set = READWRITE_SET, binding = 0, rgba16f) uniform writeonly image2D shad
 #elif defined(DOME_BLEND)
 layout(set = READWRITE_SET, binding = 0, rgba16f) uniform image2D dome_image;
 #else
+// (DOME_ASIDE, clouds_dome_aside.comp: not the dome but the work aside's
+// own picture, a texel for each cell marched; clouds.h)
 layout(set = READWRITE_SET, binding = 0, rgba16f) uniform writeonly image2D dome_image;
+#endif
+#ifdef DOME_APPLY
+// What the work aside marched (clouds_dome_apply.comp: put into the dome)
+layout(set = TEXTURE_SET, binding = 4) uniform sampler2D staged_map;
 #endif
 
 #include "clouds_volume.glsl"
@@ -755,7 +761,17 @@ void main()
 		// Coarse, while the eye moves: one march for each 2x2 block, into
 		// all four texels
 		ivec2 corner = cell * 2;
+#if defined(DOME_APPLY)
+		vec4 result = texelFetch(staged_map, cell, 0);
+#else
 		vec4 result = march(dome_direction((vec2(corner) + 1.0) / dome.x), texel_jitter(cell, refresh.y));
+#endif
+#ifdef DOME_ASIDE
+		// (aside: the march alone, kept by its cell; put into the dome by
+		// a frame once it is done)
+		imageStore(dome_image, cell, result);
+		return;
+#endif
 
 		store(corner, result);
 		store(corner + ivec2(1, 0), result);
@@ -772,7 +788,13 @@ void main()
 
 			texel += ivec2(position & 3u, position >> 2u);
 		}
+#if defined(DOME_APPLY)
+		store(texel, texelFetch(staged_map, cell, 0));
+#elif defined(DOME_ASIDE)
+		imageStore(dome_image, cell, march(dome_direction((vec2(texel) + 0.5) / dome.x), texel_jitter(texel, refresh.y)));
+#else
 		store(texel, march(dome_direction((vec2(texel) + 0.5) / dome.x), texel_jitter(texel, refresh.y)));
+#endif
 	}
 }
 #endif

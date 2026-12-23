@@ -1,0 +1,7 @@
+#version 450
+#extension GL_GOOGLE_include_directive : require
+// The dome's march as work aside (clouds.h, the console's cloud_aside): the
+// same marches, each kept in a picture of the work's own by its cell, not
+// put into the dome
+#define DOME_ASIDE
+#include "clouds_dome.glsl"

@@ -75,6 +75,30 @@ typedef struct
 	float passes_due;                    // sixteenths of the dome owed by the clock
 	bool whole_sixteenths;               // a pass a whole sixteenth of the dome, as it was (the console's cloud_pieces 16: to compare the two)
 	uint32_t pass_count;                 // quarters of sixteenths marched so far (which band of the blocks, which texel of each next)
+	// The dome's marches as work aside (the console's cloud_aside; gpu.h,
+	// gpu_aside_begin): what a frame would march is sent to the card apart
+	// from the frames (to its compute queue, where it has one), the marches
+	// kept in a picture of the work's own, a texel for each cell marched
+	// (staged_texture: half the dome a side, the coarse marches' cells);
+	// the frame that finds it done puts them into the dome
+	// (clouds_dome_apply.comp, a few thousand texels read and written).
+	// One piece of work at a time. The dome whole and fine, at first or
+	// after a jump, is marched by the frame as ever, and what is under way
+	// then is let go (job_discard)
+	bool aside;
+	gpu_compute_pipeline_t *aside_pipeline;
+	gpu_compute_pipeline_t *apply_pipeline;
+	gpu_texture_t *staged_texture;
+	gpu_fence_t *job_fence;              // the work under way (NULL: none)
+	bool job_discard;                    // ... is not to be put into the dome
+	float job_dome[4];                   // the dome's and the refresh's numbers it was marched with
+	float job_refresh[4];
+	uint64_t job_ticks;                  // when it was sent (ns)
+	uint32_t jobs_done;                  // since the console last asked: how many were put into the dome,
+	uint32_t jobs_dropped;               // how many let go,
+	uint32_t jobs_waited;                // how many waited for (the clouds' map or the flocks' about to change under them),
+	double jobs_seconds;                 // the time from sent to found done, of those done, summed
+	uint64_t jobs_since_ticks;           // when the console last asked
 	// The flocks (settings.h, flock_*): where the sky window painted them,
 	// as a texture over the cloud map, and how far they have grown or
 	// dissolved (added to the Amount setting, on the sky's clock)

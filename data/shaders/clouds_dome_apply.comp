@@ -1,0 +1,6 @@
+#version 450
+#extension GL_GOOGLE_include_directive : require
+// What the work aside marched put into the dome, each replacing what the
+// texel held (where the format cannot be read and written in one shader)
+#define DOME_APPLY
+#include "clouds_dome.glsl"

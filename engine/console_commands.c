@@ -1960,6 +1960,40 @@ void console_run_command(console_t *console, potop_t *potop, const char *line, c
 		SDL_Log("cloud_pieces: the still dome is marched in %d pieces a refresh (cloud_pieces 16 | 64; gpu_times tells what a frame of theirs costs)",
 			potop->world.clouds.whole_sixteenths ? 16 : 64);
 	}
+	else if (SDL_strcmp(command, "cloud_aside") == 0)
+	{
+		// The clouds' dome marched as work aside (clouds.h), or by the
+		// frames as it was: to compare the two in gpu_times and by the
+		// stutters. And what the work aside did since last asked
+		clouds_t *clouds = &potop->world.clouds;
+		uint64_t now = SDL_GetTicksNS();
+		double seconds = clouds->jobs_since_ticks != 0 ? (double)(now - clouds->jobs_since_ticks) * 1e-9 : 0.0;
+
+		if (has_first)
+		{
+			clouds->aside = SDL_strcmp(first, "on") == 0;
+		}
+		SDL_Log("cloud_aside %s (cloud_aside on | off): the clouds' dome is marched %s", clouds->aside ? "on" : "off",
+			!clouds->aside ? "by the frames, as it was"
+				: (gpu_aside_separate() ? "apart from the frames, on the card's compute queue" : "apart from the frames, on their own queue (the "
+					"card has no other that computes: nothing to gain)"));
+		if (clouds->aside && clouds->aside_pipeline == NULL)
+		{
+			SDL_Log("  ...but its shaders are not there (make shaders): by the frames still");
+		}
+		if (seconds > 0.0 && (clouds->jobs_done > 0 || clouds->jobs_dropped > 0))
+		{
+			SDL_Log("  in the last %.1f s: %u pieces of work put into the dome (%.1f a second; %.2f ms each from sent to found done, by the clock: "
+				"the frames it waited behind and the frame that looked, not what it cost the card), %u let go, %u waited for",
+				seconds, clouds->jobs_done, (double)clouds->jobs_done / seconds,
+				clouds->jobs_done > 0 ? clouds->jobs_seconds * 1000.0 / (double)clouds->jobs_done : 0.0, clouds->jobs_dropped, clouds->jobs_waited);
+		}
+		clouds->jobs_done = 0;
+		clouds->jobs_dropped = 0;
+		clouds->jobs_waited = 0;
+		clouds->jobs_seconds = 0.0;
+		clouds->jobs_since_ticks = now;
+	}
 	else if (SDL_strcmp(command, "stutters") == 0)
 	{
 		// The shortest frame told as a stutter (stutters 15; stutters 0:
