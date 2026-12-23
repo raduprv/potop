@@ -70,6 +70,9 @@ typedef struct
 	// Work recorded between frames (the simulation, uploads), submitted
 	// before the next frame begins or when someone needs its results
 	SDL_GPUCommandBuffer *work_command_buffer;
+	// The work aside being recorded (gpu_aside_begin): what gpu_commands
+	// gives while there is one
+	SDL_GPUCommandBuffer *aside_command_buffer;
 	SDL_GPUTexture *swapchain_texture;  // NULL if the window cannot be drawn into now
 	uint32_t window_width;
 	uint32_t window_height;
@@ -736,6 +739,32 @@ void gpu_copy_buffer_at(gpu_copy_pass_t *copy, const SDL_GPUBufferLocation *sour
 void gpu_copy_read_texture(gpu_copy_pass_t *copy, const SDL_GPUTextureRegion *source, const SDL_GPUTextureTransferInfo *destination);
 void gpu_copy_read_buffer(gpu_copy_pass_t *copy, const SDL_GPUBufferRegion *source, const SDL_GPUTransferBufferLocation *destination);
 void gpu_copy_end(gpu_copy_pass_t *copy);
+
+// Work aside: passes recorded into commands of their own and sent to the
+// card apart from the frames, to be run when it has room and asked about
+// later: what has no place in a particular frame (the clouds' dome, a
+// window of the sky's light). Where the card has a queue that computes and
+// does not draw, on that one, beside the frames' (gpu_aside_separate);
+// else on the frames' queue, before the frame being recorded.
+//   gpu_aside_begin();  ... compute passes, copies ...
+//   fence = gpu_aside_submit();   later: gpu_fence_done(fence), gpu_fence_release(fence)
+// The rules, the caller's to keep:
+// - what it writes is nobody else's until its fence is done (a texture of
+//   two: one written aside, one read by the frames, changed over then);
+// - what it reads was written by commands already submitted, not by the
+//   frame being recorded, and is not written again until it is done
+//   (uploads asked for meanwhile go with the frames, after it);
+// - the textures it reads or writes are made between
+//   gpu_aside_textures(true) and (false): shared between the two queues
+//   (buffers always are);
+// - compute passes and copies alone: no drawing, no window, no timings
+//   (gpu_timer's marks are the frame's).
+// Not inside a pass, and one at a time; submitted before the frame it was
+// begun in ends
+bool gpu_aside_separate(void);
+void gpu_aside_textures(bool shared);
+bool gpu_aside_begin(void);
+gpu_fence_t *gpu_aside_submit(void);
 
 // The fence gpu_submit_work gave: whether that work has run, waiting until
 // it has, letting the fence go (always, once)

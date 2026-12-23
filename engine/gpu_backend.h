@@ -18,6 +18,13 @@
 #ifdef GPU_BACKEND_VULKAN
 
 SDL_GPUCommandBuffer *backend_acquire_command_buffer(SDL_GPUDevice *device);
+// The work aside (gpu.h, gpu_aside_begin): a command buffer for its queue,
+// submitted as any other; whether that queue is one of its own, run beside
+// the frames'; and the textures made from here on shared between the two
+// (or not: the frames' alone, as they are otherwise)
+SDL_GPUCommandBuffer *backend_acquire_aside_command_buffer(SDL_GPUDevice *device);
+bool backend_aside_separate(SDL_GPUDevice *device);
+void backend_share_new_textures(SDL_GPUDevice *device, bool shared);
 SDL_GPUComputePass *backend_begin_compute_pass(SDL_GPUCommandBuffer *command_buffer, const SDL_GPUStorageTextureReadWriteBinding *storage_texture_bindings, Uint32 num_storage_texture_bindings, const SDL_GPUStorageBufferReadWriteBinding *storage_buffer_bindings, Uint32 num_storage_buffer_bindings);
 SDL_GPUCopyPass *backend_begin_copy_pass(SDL_GPUCommandBuffer *command_buffer);
 SDL_GPURenderPass *backend_begin_render_pass(SDL_GPUCommandBuffer *command_buffer, const SDL_GPUColorTargetInfo *color_target_infos, Uint32 num_color_targets, const SDL_GPUDepthStencilTargetInfo *depth_stencil_target_info);
@@ -165,6 +172,23 @@ void backend_table_records(SDL_GPUDevice *device, SDL_GPUBuffer *buffer);
 void backend_write_timestamp(SDL_GPUCommandBuffer *command_buffer, Uint32 slot);
 
 #else
+
+static inline SDL_GPUCommandBuffer *backend_acquire_aside_command_buffer(SDL_GPUDevice *device)
+{
+	return SDL_AcquireGPUCommandBuffer(device);
+}
+
+static inline bool backend_aside_separate(SDL_GPUDevice *device)
+{
+	(void)device;
+	return false;
+}
+
+static inline void backend_share_new_textures(SDL_GPUDevice *device, bool shared)
+{
+	(void)device;
+	(void)shared;
+}
 
 static inline SDL_GPUCommandBuffer *backend_acquire_command_buffer(SDL_GPUDevice *device)
 {

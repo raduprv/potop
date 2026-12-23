@@ -233,6 +233,7 @@ typedef struct
 struct SDL_GPUCommandBuffer
 {
 	VkCommandPool pool;
+	uint32_t pool_family;          // the queue family its pool is of: the frames', or the work aside's (backend_acquire_aside_command_buffer)
 	VkCommandBuffer commands;
 	uint64_t sequence;             // 0: not in use
 	bool submitted;
@@ -296,6 +297,15 @@ struct SDL_GPUDevice
 	VkDevice device;
 	VkQueue queue;
 	uint32_t queue_family;
+	// The work aside's queue (gpu.h, gpu_aside_begin): a family that
+	// computes and does not draw, where the card has one (aside_separate),
+	// its work run beside the frames'; else the frames' queue itself. What
+	// both families may touch is made shared between them: every buffer,
+	// and the textures made while share_new (backend_share_new_textures)
+	VkQueue aside_queue;
+	uint32_t aside_family;
+	bool aside_separate;
+	bool share_new;
 	VkPhysicalDeviceProperties properties;
 	VkPhysicalDeviceMemoryProperties memory_properties;
 	VkDebugUtilsMessengerEXT messenger;
@@ -908,6 +918,20 @@ static bool choose_physical_device(void)
 				vk->queue_family = family;
 				vk->properties = properties;
 				vk->timestamp_bits = families[family].timestampValidBits;
+				// (a family that computes and does not draw: the work
+				// aside's, if there is one)
+				vk->aside_family = family;
+				vk->aside_separate = false;
+				for (uint32_t other = 0; other < family_count; other++)
+				{
+					if ((families[other].queueFlags & VK_QUEUE_COMPUTE_BIT) != 0 && (families[other].queueFlags & VK_QUEUE_GRAPHICS_BIT) == 0
+						&& families[other].queueCount > 0)
+					{
+						vk->aside_family = other;
+						vk->aside_separate = true;
+						break;
+					}
+				}
 			}
 			break;
 		}
@@ -925,7 +949,11 @@ static bool choose_physical_device(void)
 static bool create_logical_device(void)
 {
 	float priority = 1.0f;
-	VkDeviceQueueCreateInfo queue = { .sType = VK_STRUCTURE_TYPE_DEVICE_QUEUE_CREATE_INFO, NULL, 0, vk->queue_family, 1, &priority };
+	VkDeviceQueueCreateInfo queues[2] =
+	{
+		{ .sType = VK_STRUCTURE_TYPE_DEVICE_QUEUE_CREATE_INFO, NULL, 0, vk->queue_family, 1, &priority },
+		{ .sType = VK_STRUCTURE_TYPE_DEVICE_QUEUE_CREATE_INFO, NULL, 0, vk->aside_family, 1, &priority },
+	};
 	VkPhysicalDeviceFeatures supported;
 	VkPhysicalDeviceVulkan11Features supported_11 = { .sType = VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_VULKAN_1_1_FEATURES };
 	VkPhysicalDeviceVulkan12Features supported_12 = { .sType = VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_VULKAN_1_2_FEATURES, &supported_11 };
@@ -1076,8 +1104,8 @@ static bool create_logical_device(void)
 		extensions[extension_count++] = VK_KHR_RAY_QUERY_EXTENSION_NAME;
 		extensions[extension_count++] = VK_KHR_DEFERRED_HOST_OPERATIONS_EXTENSION_NAME;
 	}
-	info.queueCreateInfoCount = 1;
-	info.pQueueCreateInfos = &queue;
+	info.queueCreateInfoCount = vk->aside_separate ? 2 : 1;
+	info.pQueueCreateInfos = queues;
 	info.enabledExtensionCount = extension_count;
 	info.ppEnabledExtensionNames = extensions;
 	result = vkCreateDevice(vk->physical, &info, NULL, &vk->device);
@@ -1134,6 +1162,16 @@ static bool create_logical_device(void)
 			(vk->shading_rates & (1u << 4)) != 0 ? "yes" : "no", (vk->shading_rates & (1u << 8)) != 0 ? "yes" : "no");
 	}
 	vkGetDeviceQueue(vk->device, vk->queue_family, 0, &vk->queue);
+	vk->aside_queue = vk->queue;
+	if (vk->aside_separate)
+	{
+		vkGetDeviceQueue(vk->device, vk->aside_family, 0, &vk->aside_queue);
+		SDL_Log("Vulkan: a queue of its own for the work aside (family %u; the frames': family %u)", vk->aside_family, vk->queue_family);
+	}
+	else
+	{
+		SDL_Log("Vulkan: no queue that computes and does not draw: the work aside goes on the frames' queue");
+	}
 	return true;
 }
 
@@ -1401,7 +1439,10 @@ SDL_GPUDevice *backend_create_device(SDL_GPUShaderFormat format_flags, bool debu
 		SDL_GPUBufferCreateInfo buffer = { SDL_GPU_BUFFERUSAGE_GRAPHICS_STORAGE_READ | SDL_GPU_BUFFERUSAGE_COMPUTE_STORAGE_READ, 256, 0 };
 
 		SDL_zero(sampler);
+		// (read by whichever queue's pass left a slot unbound)
+		vk->share_new = true;
 		vk->nothing_texture = backend_create_texture(vk, &texture);
+		vk->share_new = false;
 		vk->nothing_sampler = backend_create_sampler(vk, &sampler);
 		vk->nothing_buffer = backend_create_buffer(vk, &buffer);
 		if (vk->nothing_texture == NULL || vk->nothing_sampler == NULL || vk->nothing_buffer == NULL)
@@ -1710,6 +1751,7 @@ SDL_GPUTexture *backend_create_texture(SDL_GPUDevice *device, const SDL_GPUTextu
 	VkMemoryRequirements requirements;
 	SDL_GPUTexture *texture = SDL_calloc(1, sizeof(*texture));
 	bool volume = createinfo->type == SDL_GPU_TEXTURETYPE_3D;
+	uint32_t shared_families[2] = { device->queue_family, device->aside_family };
 
 	if (texture == NULL)
 	{
@@ -1758,7 +1800,14 @@ SDL_GPUTexture *backend_create_texture(SDL_GPUDevice *device, const SDL_GPUTextu
 		// (a multisampled target is neither copied from nor into)
 		info.usage &= ~(VkImageUsageFlags)(VK_IMAGE_USAGE_TRANSFER_SRC_BIT | VK_IMAGE_USAGE_TRANSFER_DST_BIT);
 	}
+	// (one the work aside reads or writes too: both families')
 	info.sharingMode = VK_SHARING_MODE_EXCLUSIVE;
+	if (device->aside_separate && device->share_new)
+	{
+		info.sharingMode = VK_SHARING_MODE_CONCURRENT;
+		info.queueFamilyIndexCount = 2;
+		info.pQueueFamilyIndices = shared_families;
+	}
 	info.initialLayout = VK_IMAGE_LAYOUT_UNDEFINED;
 	if (texture->format == VK_FORMAT_UNDEFINED || vkCreateImage(device->device, &info, NULL, &texture->image) != VK_SUCCESS)
 	{
@@ -1828,9 +1877,19 @@ static bool make_buffer(VkDeviceSize size, VkBufferUsageFlags usage, buffer_plac
 	VkBufferCreateInfo info = { .sType = VK_STRUCTURE_TYPE_BUFFER_CREATE_INFO };
 	VkMemoryRequirements requirements;
 
+	uint32_t shared_families[2] = { vk->queue_family, vk->aside_family };
+
 	info.size = SDL_max(size, (VkDeviceSize)4);
 	info.usage = usage;
+	// (every buffer is both families', where the work aside has its own:
+	// the blocks pushed, what a compute pass reads and writes)
 	info.sharingMode = VK_SHARING_MODE_EXCLUSIVE;
+	if (vk->aside_separate)
+	{
+		info.sharingMode = VK_SHARING_MODE_CONCURRENT;
+		info.queueFamilyIndexCount = 2;
+		info.pQueueFamilyIndices = shared_families;
+	}
 	if (vkCreateBuffer(vk->device, &info, NULL, buffer_out) != VK_SUCCESS)
 	{
 		return false;
@@ -2095,31 +2154,54 @@ static void collect_finished(void)
 	destroy_doomed(false);
 }
 
-SDL_GPUCommandBuffer *backend_acquire_command_buffer(SDL_GPUDevice *device)
+// A command buffer for a queue family's queue: one not in use whose pool
+// is of that family, or has none yet; else one of the other family's, its
+// pool made again
+static SDL_GPUCommandBuffer *acquire_for_family(uint32_t family)
 {
 	VkCommandBufferBeginInfo begin = { .sType = VK_STRUCTURE_TYPE_COMMAND_BUFFER_BEGIN_INFO };
 	SDL_GPUCommandBuffer *command_buffer = NULL;
+	SDL_GPUCommandBuffer *other = NULL;
 
 	collect_finished();
 	for (int i = 0; i < COMMAND_BUFFERS_MOST && command_buffer == NULL; i++)
 	{
-		if (vk->command_buffers[i].sequence == 0)
+		if (vk->command_buffers[i].sequence != 0)
+		{
+			continue;
+		}
+		if (vk->command_buffers[i].pool == VK_NULL_HANDLE || vk->command_buffers[i].pool_family == family)
 		{
 			command_buffer = &vk->command_buffers[i];
 		}
+		else if (other == NULL)
+		{
+			other = &vk->command_buffers[i];
+		}
+	}
+	if (command_buffer == NULL && other != NULL)
+	{
+		vkDestroyCommandPool(vk->device, other->pool, NULL);
+		other->pool = VK_NULL_HANDLE;
+		command_buffer = other;
 	}
 	if (command_buffer == NULL)
 	{
 		// (all of them still to run: the oldest waited for)
 		vkQueueWaitIdle(vk->queue);
+		if (vk->aside_separate)
+		{
+			vkQueueWaitIdle(vk->aside_queue);
+		}
 		collect_finished();
-		return backend_acquire_command_buffer(device);
+		return acquire_for_family(family);
 	}
 	if (command_buffer->pool == VK_NULL_HANDLE)
 	{
-		VkCommandPoolCreateInfo pool = { .sType = VK_STRUCTURE_TYPE_COMMAND_POOL_CREATE_INFO, NULL, 0, vk->queue_family };
+		VkCommandPoolCreateInfo pool = { .sType = VK_STRUCTURE_TYPE_COMMAND_POOL_CREATE_INFO, NULL, 0, family };
 		VkCommandBufferAllocateInfo allocate = { .sType = VK_STRUCTURE_TYPE_COMMAND_BUFFER_ALLOCATE_INFO };
 
+		command_buffer->pool_family = family;
 		if (vkCreateCommandPool(vk->device, &pool, NULL, &command_buffer->pool) != VK_SUCCESS)
 		{
 			return NULL;
@@ -2146,6 +2228,29 @@ SDL_GPUCommandBuffer *backend_acquire_command_buffer(SDL_GPUDevice *device)
 	return command_buffer;
 }
 
+SDL_GPUCommandBuffer *backend_acquire_command_buffer(SDL_GPUDevice *device)
+{
+	return acquire_for_family(device->queue_family);
+}
+
+// The work aside's (gpu.h, gpu_aside_begin): for the queue of its own
+// where there is one, submitted as any other (it goes to its queue, after
+// what the frames' queue was given before it: submit_aside)
+SDL_GPUCommandBuffer *backend_acquire_aside_command_buffer(SDL_GPUDevice *device)
+{
+	return acquire_for_family(device->aside_family);
+}
+
+bool backend_aside_separate(SDL_GPUDevice *device)
+{
+	return device->aside_separate;
+}
+
+void backend_share_new_textures(SDL_GPUDevice *device, bool shared)
+{
+	device->share_new = shared;
+}
+
 // The backend's own commands: what must have run before anything recorded
 // by the layer can (a new texture into its resting layout). Sent ahead of
 // every command buffer submitted
@@ -2163,7 +2268,9 @@ static SDL_GPUCommandBuffer *setup_commands(void)
 static bool submit(SDL_GPUCommandBuffer *command_buffer, VkSemaphore wait, VkSemaphore signal)
 {
 	VkSubmitInfo info = { .sType = VK_STRUCTURE_TYPE_SUBMIT_INFO };
-	VkPipelineStageFlags wait_stage = VK_PIPELINE_STAGE_COLOR_ATTACHMENT_OUTPUT_BIT;
+	// (the work aside's: its queue, and all of it waits for what it waits for)
+	bool aside = vk->aside_separate && command_buffer->pool_family == vk->aside_family;
+	VkPipelineStageFlags wait_stage = aside ? VK_PIPELINE_STAGE_ALL_COMMANDS_BIT : VK_PIPELINE_STAGE_COLOR_ATTACHMENT_OUTPUT_BIT;
 	VkResult result;
 
 	vkEndCommandBuffer(command_buffer->commands);
@@ -2186,7 +2293,7 @@ static bool submit(SDL_GPUCommandBuffer *command_buffer, VkSemaphore wait, VkSem
 		info.signalSemaphoreCount = 1;
 		info.pSignalSemaphores = &signal;
 	}
-	result = vkQueueSubmit(vk->queue, 1, &info, command_buffer->fence->fence);
+	result = vkQueueSubmit(aside ? vk->aside_queue : vk->queue, 1, &info, command_buffer->fence->fence);
 	command_buffer->submitted = true;
 	if (result != VK_SUCCESS)
 	{
@@ -2213,10 +2320,63 @@ static void submit_setup(void)
 
 static bool create_swapchain(void);
 
+static void destroy_semaphore(void *object)
+{
+	VkSemaphore semaphore = (VkSemaphore)(uintptr_t)object;
+
+	vkDestroySemaphore(vk->device, semaphore, NULL);
+}
+
+// The work aside sent to its own queue. Nothing orders the two queues, and
+// it reads what the frames' queue was given before it (a new texture's
+// first layout in the setup commands, what earlier frames wrote): so a
+// command buffer goes to the frames' queue first, the setup one or an
+// empty one, and the work waits for it to have run. What the frame being
+// recorded writes is not waited for: not for the work aside to read
+static bool submit_aside(SDL_GPUCommandBuffer *command_buffer)
+{
+	VkSemaphoreCreateInfo info = { .sType = VK_STRUCTURE_TYPE_SEMAPHORE_CREATE_INFO };
+	SDL_GPUCommandBuffer *gate = setup_buffer != NULL ? setup_buffer : backend_acquire_command_buffer(vk);
+	VkSemaphore gate_run = VK_NULL_HANDLE;
+	bool sent;
+
+	setup_buffer = NULL;
+	if (gate == NULL || vkCreateSemaphore(vk->device, &info, NULL, &gate_run) != VK_SUCCESS)
+	{
+		// (no gate: after everything the frames' queue has, the slow way)
+		if (gate != NULL)
+		{
+			submit(gate, VK_NULL_HANDLE, VK_NULL_HANDLE);
+		}
+		vkQueueWaitIdle(vk->queue);
+		return submit(command_buffer, VK_NULL_HANDLE, VK_NULL_HANDLE);
+	}
+	if (!submit(gate, VK_NULL_HANDLE, gate_run))
+	{
+		vkDestroySemaphore(vk->device, gate_run, NULL);
+		command_buffer->sequence = 0;
+		return false;
+	}
+	sent = submit(command_buffer, gate_run, VK_NULL_HANDLE);
+	// (the semaphore: gone once both have run)
+	doom(destroy_semaphore, (void *)(uintptr_t)gate_run);
+	return sent;
+}
+
 SDL_GPUFence *backend_submit_command_buffer_and_acquire_fence(SDL_GPUCommandBuffer *command_buffer)
 {
 	SDL_GPUFence *fence;
 
+	if (vk->aside_separate && command_buffer->pool_family == vk->aside_family)
+	{
+		if (!submit_aside(command_buffer))
+		{
+			return NULL;
+		}
+		fence = command_buffer->fence;
+		fence->references++;
+		return fence;
+	}
 	submit_setup();
 	if (command_buffer->presents)
 	{
@@ -2290,6 +2450,10 @@ bool backend_wait_for_idle(SDL_GPUDevice *device)
 {
 	submit_setup();
 	vkQueueWaitIdle(device->queue);
+	if (device->aside_separate)
+	{
+		vkQueueWaitIdle(device->aside_queue);
+	}
 	collect_finished();
 	return true;
 }

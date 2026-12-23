@@ -741,7 +741,8 @@ static void record_uploads(SDL_GPUCommandBuffer *command_buffer)
 
 void gpu_flush_uploads(void)
 {
-	if (gpu.device == NULL || (gpu.pending_count == 0 && gpu.mipmap_count == 0))
+	// (while work aside is recorded: they wait, and go with the frames)
+	if (gpu.device == NULL || gpu.aside_command_buffer != NULL || (gpu.pending_count == 0 && gpu.mipmap_count == 0))
 	{
 		return;
 	}
@@ -757,6 +758,11 @@ void gpu_flush_uploads(void)
 
 SDL_GPUCommandBuffer *gpu_commands(void)
 {
+	// (the work aside being recorded: everything goes there)
+	if (gpu.aside_command_buffer != NULL)
+	{
+		return gpu.aside_command_buffer;
+	}
 	if (gpu.command_buffer != NULL)
 	{
 		return gpu.command_buffer;
@@ -772,12 +778,28 @@ SDL_GPUCommandBuffer *gpu_commands(void)
 	return gpu.work_command_buffer;
 }
 
+// Work aside begun and not submitted where the frames' own commands are
+// about to be (gpu.h: the caller's mistake): sent as it is, so that what
+// follows is recorded where it belongs
+static void aside_left_open(const char *where)
+{
+	if (gpu.aside_command_buffer != NULL)
+	{
+		gpu_fence_t *fence;
+
+		SDL_LogError(SDL_LOG_CATEGORY_RENDER, "GPU: work aside was begun and not submitted before %s: submitted as it is", where);
+		fence = gpu_aside_submit();
+		gpu_fence_release(fence);
+	}
+}
+
 void gpu_submit_work(SDL_GPUFence **fence_out)
 {
 	if (fence_out != NULL)
 	{
 		*fence_out = NULL;
 	}
+	aside_left_open("the work between frames was submitted");
 	if (gpu.device == NULL || gpu.command_buffer != NULL)
 	{
 		return;
@@ -872,6 +894,7 @@ void gpu_end_frame(uint8_t **pixels_out, uint32_t *width_out, uint32_t *height_o
 	{
 		return;
 	}
+	aside_left_open("the frame ended");
 	gpu_flush_uploads();
 	// Drawn straight into the window's picture: nothing to copy (and no
 	// pixels to give: a screenshot's frame is drawn into our own,
@@ -2584,6 +2607,48 @@ void gpu_copy_end(gpu_copy_pass_t *copy)
 	{
 		backend_end_copy_pass(copy);
 	}
+}
+
+bool gpu_aside_separate(void)
+{
+	return gpu.device != NULL && backend_aside_separate(gpu.device);
+}
+
+void gpu_aside_textures(bool shared)
+{
+	if (gpu.device != NULL)
+	{
+		backend_share_new_textures(gpu.device, shared);
+	}
+}
+
+bool gpu_aside_begin(void)
+{
+	if (gpu.device == NULL || gpu.aside_command_buffer != NULL)
+	{
+		return false;
+	}
+	// (the uploads waiting are the frames': recorded there first)
+	gpu_flush_uploads();
+	gpu.aside_command_buffer = backend_acquire_aside_command_buffer(gpu.device);
+	if (gpu.aside_command_buffer == NULL)
+	{
+		SDL_LogError(SDL_LOG_CATEGORY_RENDER, "GPU: no command buffer for the work aside: %s", SDL_GetError());
+		return false;
+	}
+	return true;
+}
+
+gpu_fence_t *gpu_aside_submit(void)
+{
+	SDL_GPUCommandBuffer *commands = gpu.aside_command_buffer;
+
+	if (gpu.device == NULL || commands == NULL)
+	{
+		return NULL;
+	}
+	gpu.aside_command_buffer = NULL;
+	return backend_submit_command_buffer_and_acquire_fence(commands);
 }
 
 bool gpu_fence_done(gpu_fence_t *fence)

@@ -96,6 +96,88 @@ int main(void)
 	failed |= ((const uint8_t *)mapped)[sizeof(words)] != 7;
 	gpu_readback_unmap(readback);
 	gpu_readback_release(readback);
+	// Work aside (gpu_aside_begin): the same pass with another factor and
+	// another texture, recorded into commands of its own and sent apart
+	// (to the queue of its own where the card has one), a frame's work
+	// recorded and sent meanwhile; read back once its fence is done
+	{
+		gpu_buffer_t *aside_output = gpu_create_buffer(SDL_GPU_BUFFERUSAGE_COMPUTE_STORAGE_READ | SDL_GPU_BUFFERUSAGE_COMPUTE_STORAGE_WRITE,
+			sizeof(words));
+		gpu_texture_t *aside_added;
+		const uint8_t aside_texel[4] = { 9, 0, 0, 255 };
+		const int32_t aside_numbers[4] = { WORDS, 5, 0, 0 };
+		gpu_fence_t *aside_fence;
+		gpu_fence_t *work_fence = NULL;
+
+		gpu_aside_textures(true);
+		aside_added = gpu_create_texture(SDL_GPU_TEXTURETYPE_2D, SDL_GPU_TEXTUREFORMAT_R8G8B8A8_UNORM, 1, 1, 1, 1, SDL_GPU_TEXTUREUSAGE_SAMPLER);
+		gpu_aside_textures(false);
+		if (aside_output == NULL || aside_added == NULL)
+		{
+			printf("could not make the work aside's buffer or texture\n");
+			return 2;
+		}
+		// (what it reads: submitted before it)
+		gpu_upload_texture(aside_added, 0, 0, 0, 0, 1, 1, aside_texel, 4);
+		gpu_submit_work(NULL);
+		printf("the work aside: %s\n", gpu_aside_separate() ? "on a queue of its own" : "on the frames' queue (the card has no other that computes)");
+		failed |= !gpu_aside_begin();
+		// (begun twice: refused)
+		failed |= gpu_aside_begin();
+		sampled.texture = aside_added;
+		pass = gpu_compute_begin(NULL, 0, &aside_output, 1);
+		if (pass == NULL)
+		{
+			printf("no compute pass aside\n");
+			return 2;
+		}
+		gpu_compute_pipeline(pass, pipeline);
+		gpu_compute_textures(pass, 0, &sampled, 1);
+		gpu_compute_read_buffers(pass, 0, &input, 1);
+		gpu_compute_push_block(0, aside_numbers, sizeof(aside_numbers));
+		gpu_compute_dispatch(pass, (WORDS + 63) / 64, 1, 1);
+		gpu_compute_end(pass);
+		aside_fence = gpu_aside_submit();
+		failed |= aside_fence == NULL;
+		// (the frames' own work goes on meanwhile: the first pass again)
+		sampled.texture = added;
+		pass = gpu_compute_begin(NULL, 0, &output, 1);
+		gpu_compute_pipeline(pass, pipeline);
+		gpu_compute_textures(pass, 0, &sampled, 1);
+		gpu_compute_read_buffers(pass, 0, &input, 1);
+		gpu_compute_push_block(0, numbers, sizeof(numbers));
+		gpu_compute_dispatch(pass, (WORDS + 63) / 64, 1, 1);
+		gpu_compute_end(pass);
+		gpu_submit_work(&work_fence);
+		gpu_fence_wait(aside_fence);
+		failed |= !gpu_fence_done(aside_fence);
+		gpu_fence_release(aside_fence);
+		gpu_fence_wait(work_fence);
+		gpu_fence_release(work_fence);
+		readback = gpu_readback_create(sizeof(words) * 2);
+		failed |= !gpu_readback_buffer(readback, 0, aside_output, 0, sizeof(words));
+		failed |= !gpu_readback_buffer(readback, sizeof(words), output, 0, sizeof(words));
+		gpu_submit_work(&fence);
+		gpu_fence_wait(fence);
+		gpu_fence_release(fence);
+		mapped = gpu_readback_map(readback);
+		for (uint32_t i = 0; i < WORDS; i++)
+		{
+			if (mapped[i] != i * 5 + 9 || mapped[WORDS + i] != i * 3 + 7)
+			{
+				printf("aside, word %u: %u (expected %u); the frames' beside it: %u (expected %u)\n", i, mapped[i], i * 5 + 9, mapped[WORDS + i],
+					i * 3 + 7);
+				failed = 1;
+				break;
+			}
+		}
+		printf("aside words 0, 99: %u %u (expected 9 504); the frames' beside them: %u %u (expected 7 304)\n", mapped[0], mapped[WORDS - 1],
+			mapped[WORDS], mapped[2 * WORDS - 1]);
+		gpu_readback_unmap(readback);
+		gpu_readback_release(readback);
+		gpu_release_buffer(aside_output);
+		gpu_release_texture(aside_added);
+	}
 	gpu_release_compute_pipeline(pipeline);
 	gpu_release_buffer(input);
 	gpu_release_buffer(output);
