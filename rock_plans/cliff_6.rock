@@ -1,0 +1,41 @@
+# The end of a cliff: high on its left, running down into the ground on its right
+
+stone limestone
+moss 0.25
+lichen 0.3
+step 0.034
+triangles 140000 42000 12000 3000
+
+boulder -5.95 0.83 -1.17 size 1.14 1.75 1.73 turn -11 5 -9 point 0.12 knocked 0.42 round 0.08 rough 1.03 pits 0.24 cracks 1 beds 0.9 seed 7601
+boulder -5.99 3.84 -1.02 size 1.16 2.16 1.53 turn 2 3 -9 point 0.15 knocked 0.32 round 0.05 rough 1.00 pits 0.35 cracks 1 beds 0.9 seed 7602
+boulder -6.04 6.53 -1.76 size 1.27 1.42 1.74 turn 5 4 -9 point 0.38 knocked 0.69 round 0.08 rough 1.04 pits 0.38 cracks 2 beds 0.9 seed 7603
+boulder -3.68 1.24 -1.05 size 1.71 2.24 1.63 turn -16 4 -9 point 0.09 knocked 0.24 round 0.06 rough 1.19 pits 0.36 cracks 1 beds 0.9 seed 7604
+boulder -3.61 4.03 -1.27 size 2.03 1.48 1.71 turn -5 2 -9 point 0.06 knocked 0.23 round 0.09 rough 1.03 pits 0.13 cracks 1 beds 0.9 seed 7605
+boulder -3.48 5.77 -1.43 size 1.75 0.84 1.57 turn -10 3 -10 point 0.36 knocked 0.51 round 0.07 rough 1.15 pits 0.11 cracks 1 beds 0.9 seed 7606
+boulder -1.25 0.59 -1.62 size 1.02 1.46 1.72 turn -7 5 -9 point 0.05 knocked 0.33 round 0.08 rough 1.10 pits 0.33 cracks 1 beds 0.9 seed 7607
+boulder -1.21 3.27 -1.72 size 1.11 2.01 1.48 turn -14 2 -10 point 0.24 knocked 0.55 round 0.09 rough 1.09 pits 0.36 cracks 2 beds 0.9 seed 7608
+boulder 0.39 1.13 -1.87 size 1.21 2.11 1.66 turn -14 3 -9 point 0.10 knocked 0.28 round 0.09 rough 1.11 pits 0.14 cracks 1 beds 0.9 seed 7609
+boulder 0.51 3.75 -1.89 size 1.07 1.37 1.78 turn -22 6 -10 point 0.32 knocked 0.54 round 0.06 rough 0.97 pits 0.16 cracks 1 beds 0.9 seed 7610
+boulder 2.37 0.82 -1.80 size 1.21 1.73 1.46 turn -31 3 -7 point 0.12 knocked 0.32 round 0.09 rough 1.12 pits 0.37 cracks 1 beds 0.9 seed 7611
+boulder 2.54 2.85 -2.30 size 1.29 0.99 1.64 turn -26 4 -11 point 0.35 knocked 0.67 round 0.06 rough 0.97 pits 0.20 cracks 1 beds 0.9 seed 7612
+boulder 4.25 1.05 -2.57 size 1.05 2.01 1.60 turn -31 6 -7 point 0.25 knocked 0.58 round 0.05 rough 1.06 pits 0.19 cracks 1 beds 0.9 seed 7613
+boulder 6.14 0.52 -3.33 size 1.19 1.36 1.47 turn -41 5 -10 point 0.29 knocked 0.67 round 0.08 rough 1.01 pits 0.22 cracks 2 beds 0.9 seed 7614
+boulder -4.79 2.70 -1.73 size 1.77 3.30 1.50 turn -6 4 -9 point 0.12 knocked 0.4 round 0.08 pits 0.2 beds 0.9 seed 7615
+boulder -2.41 1.99 -1.95 size 1.66 2.59 1.50 turn -13 4 -9 point 0.12 knocked 0.4 round 0.08 pits 0.2 beds 0.9 seed 7616
+boulder -0.38 1.97 -2.26 size 1.25 2.57 1.50 turn -18 4 -9 point 0.12 knocked 0.4 round 0.08 pits 0.2 beds 0.9 seed 7617
+boulder 1.46 1.40 -2.64 size 1.39 2.00 1.50 turn -23 4 -9 point 0.12 knocked 0.4 round 0.08 pits 0.2 beds 0.9 seed 7618
+boulder 3.36 0.96 -3.14 size 1.35 1.56 1.50 turn -27 4 -9 point 0.12 knocked 0.4 round 0.08 pits 0.2 beds 0.9 seed 7619
+boulder 5.19 0.46 -3.70 size 1.28 1.06 1.50 turn -31 4 -9 point 0.12 knocked 0.4 round 0.08 pits 0.2 beds 0.9 seed 7620
+boulder -4.11 1.11 0.83 size 1.33 1.81 1.15 turn -22 -6 5 point 0.32 knocked 0.84 round 0.07 rough 1.1 pits 0.3 cracks 1 beds 0.9 seed 7621
+boulder 3.86 1.10 -0.54 size 1.09 1.79 0.94 turn -36 -6 2 point 0.37 knocked 0.80 round 0.07 rough 1.1 pits 0.3 cracks 1 beds 0.9 seed 7622
+boulder 0.05 0.10 1.63 size 0.46 0.32 0.40 turn 305 3 11 knocked 0.74 round 0.04 rough 0.78 pits 0.2 seed 7623
+boulder -2.54 0.12 2.01 size 0.53 0.29 0.47 turn 40 -9 3 knocked 0.70 round 0.04 rough 0.81 pits 0.2 seed 7624
+boulder 2.61 0.09 0.88 size 0.39 0.26 0.29 turn 25 1 -5 knocked 0.73 round 0.04 rough 0.76 pits 0.2 seed 7625
+boulder 1.59 0.10 1.73 size 0.45 0.28 0.40 turn 306 10 9 knocked 0.80 round 0.04 rough 0.78 pits 0.2 seed 7626
+boulder 5.78 0.09 0.55 size 0.39 0.25 0.31 turn 175 9 -12 knocked 0.66 round 0.04 rough 0.76 pits 0.2 seed 7627
+boulder 3.53 0.06 0.84 size 0.28 0.18 0.21 turn 313 1 2 knocked 0.61 round 0.04 rough 0.71 pits 0.2 seed 7628
+boulder 1.65 0.16 0.66 size 0.75 0.52 0.57 turn 324 -8 -9 knocked 0.83 round 0.04 rough 0.90 pits 0.2 seed 7629
+boulder -2.21 0.14 1.38 size 0.62 0.36 0.52 turn 230 -7 10 knocked 0.77 round 0.04 rough 0.85 pits 0.2 seed 7630
+boulder -4.30 0.12 2.44 size 0.54 0.31 0.36 turn 191 -0 3 knocked 0.73 round 0.04 rough 0.82 pits 0.2 seed 7631
+boulder 0.24 0.12 1.18 size 0.53 0.31 0.45 turn 138 8 6 knocked 0.76 round 0.04 rough 0.81 pits 0.2 seed 7632
+boulder -5.88 0.09 1.54 size 0.40 0.23 0.33 turn 75 1 -10 knocked 0.71 round 0.04 rough 0.76 pits 0.2 seed 7633
