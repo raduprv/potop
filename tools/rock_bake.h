@@ -25,6 +25,7 @@ typedef enum
 	ROCK_QUARTZITE,
 	ROCK_LIMESTONE,
 	ROCK_RIVER,                            // rolled smooth, each stone of another kind
+	ROCK_WOOD,                             // no stone: rock_wood.h. Its maps are any prop's (blue metal, no edges, no lichen)
 } rock_stone_t;
 
 // What the rock tells of a point of its surface
@@ -34,6 +35,8 @@ typedef struct
 	float fresh;                           // how newly broken it is (0..1)
 	float crack;                           // how much in a crack finer than solid knows (0..1)
 	float stain;                           // rust on an old joint's face (0..1)
+	float color[3];                        // wood's: encoded, but for the light it lacks
+	float rough;                           // and its roughness
 } rock_told_t;
 
 // The rock as the bake asks about it
@@ -45,6 +48,7 @@ typedef struct
 	void (*look)(const void *context, const float at[3], rock_told_t *told);
 	float step;                                                  // solid's cells (meters)
 	rock_stone_t stone;
+	float reach;                                                 // how far what hides the light from it may be (meters; 0: 3.5)
 	float lichen;                                                // how much of it is to grow (0..1): its round patches
 } rock_surface_t;
 
@@ -79,7 +83,7 @@ typedef struct
 // How much of the crystals a stone shows (the granite: all)
 static inline float rock_grain_of(rock_stone_t stone)
 {
-	return stone == ROCK_SANDSTONE ? ROCK_SANDSTONE_GRAIN : (stone == ROCK_QUARTZITE ? ROCK_QUARTZITE_GRAIN : (stone == ROCK_LIMESTONE ? ROCK_LIMESTONE_GRAIN : (stone == ROCK_RIVER ? ROCK_RIVER_GRAIN : 1.0f)));
+	return stone == ROCK_SANDSTONE ? ROCK_SANDSTONE_GRAIN : (stone == ROCK_QUARTZITE ? ROCK_QUARTZITE_GRAIN : (stone == ROCK_LIMESTONE ? ROCK_LIMESTONE_GRAIN : (stone == ROCK_RIVER ? ROCK_RIVER_GRAIN : (stone == ROCK_WOOD ? 0.0f : 1.0f))));
 }
 
 void rock_crystals(const float at[3], float *light, float *warmth, float *smooth);

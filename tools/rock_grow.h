@@ -21,10 +21,11 @@
 //                                stone's own skin, grain and crystals stay as big as they are
 //   step 0.05                    the grid's (meters; else 0.03): a big one needs a coarser, for the memory
 //   triangles A B C D            its levels', at most (300000 100000 30000 10000)
-//   stone granite|sandstone|quartzite|limestone|river      its colors (granite)
+//   stone granite|sandstone|quartzite|limestone|river|wood      its colors (granite)
 //   crag NAME                    hard stone broken along its joints, its faces in the same few planes: rock_crag.h has its lines
 //   boulder X Y Z [size..]       one rough stone, lying or standing on end: rock_boulder.h has what follows
-//   part NAME X Z                the boulders after it are an object of their own, NAME.pobj beside --out, their places
+//   limb, board, nail            wood: rock_wood.h has what follows
+//   part NAME X Z                the boulders and the wood after it are an object of their own, NAME.pobj beside --out, their places
 //                                from its middle; X Z: where it lies while it is made, clear of the others (3 m or so).
 //                                All a plan's parts share the one set of textures
 //   fin NAME                     a body of layered stone standing on edge, holes worn through it (an arch): rock_fin.h has
@@ -55,6 +56,7 @@
 #include "rock_fin.h"
 #include "rock_crag.h"
 #include "rock_boulder.h"
+#include "rock_wood.h"
 
 #define ROCK_MAX_JOINTS 4
 #define ROCK_MAX_BEDS 24
@@ -65,12 +67,14 @@
 #define ROCK_MAX_FINS 6
 #define ROCK_MAX_BOULDERS 96
 #define ROCK_MAX_PARTS 16
+#define ROCK_MAX_WOOD 1024
 #define ROCK_LEVELS 4                      // its own, then OBJECT_MATERIAL_LOD_MESHES' three
 
 typedef struct
 {
 	char name[64];
 	float at[2];                           // x, z
+	float bounds[4];                       // the middles of its things: least and most x, z
 } rock_part_t;
 
 typedef struct
@@ -145,6 +149,10 @@ typedef struct
 	rock_ring_t rings[ROCK_MAX_RINGS];
 	int boulder_count;
 	rock_boulder_t boulders[ROCK_MAX_BOULDERS];
+	int wood_count;
+	rock_wood_t wood[ROCK_MAX_WOOD];
+	int nail_count;
+	float nails[WOOD_MAX_NAILS][3];
 	int part_count;
 	rock_part_t parts[ROCK_MAX_PARTS];
 } rock_plan_t;
@@ -173,6 +181,8 @@ typedef struct
 const char *rock_last_error(void);
 void rock_settings_defaults(rock_settings_t *settings);
 bool rock_plan_load(rock_plan_t *plan, const char *path);
+// Which of a plan's parts a place on the ground (the mesh's x, z) is nearest to
+int rock_part_at(const rock_plan_t *plan, float x, float z);
 // The mesh, its levels in it, and (settings' texture_size not 0) its own
 // textures; its material's are the caller's to name (their files, or
 // prop_style_textures). prop_mesh_free and rock_textures_free free them

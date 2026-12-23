@@ -19,6 +19,7 @@
 #define GRID_FOOT -1.5f                    // it goes on into the ground this far (its foot left open): what a slope lays bare
 #define DEGREES 0.017453293f
 #define THINNEST 0.045f                    // fins and flaps thinner than twice this are broken off (meters)
+#define WOOD_LIGHT_STEP 1.5f               // the light's grid's, by the mesh's
 #define FAR_CLOSED 0.12f                   // the farthest level's cracks filled, up to twice this wide (meters)
 
 static char last_error[256];
@@ -80,6 +81,9 @@ typedef struct
 	bool with_crag;
 	boulder_t boulders[ROCK_MAX_BOULDERS];
 	int boulder_count;
+	wood_t wood;
+	bool with_wood;
+	int wood_first, wood_end;              // of its pieces, those meshed
 	float finest;                          // the fins' cracks narrower than about twice this left out: while it is meshed
 	float scale;                           // the blocks are as the plan says them, the world so much bigger
 	float low[3];                          // the grid
@@ -572,8 +576,17 @@ static bool grid_create(rock_t *rock, float step)
 			high[k] = fmaxf(high[k], boulder_high[k] * rock->scale);
 		}
 	}
-	// (a crag's foot is closed, over the grid's own; a boulder's too)
-	rock->low[1] = rock->with_crag || rock->boulder_count > 0 ? fminf(GRID_FOOT, rock->low[1]) : GRID_FOOT;
+	if (rock->with_wood)
+	{
+		for (int k = 0; k < 3; k++)
+		{
+			rock->low[k] = fminf(rock->low[k], rock->wood.low[k] * rock->scale);
+			high[k] = fmaxf(high[k], rock->wood.high[k] * rock->scale);
+		}
+	}
+	// (a crag's foot is closed, over the grid's own; a boulder's too; wood has
+	// none in the ground to speak of)
+	rock->low[1] = rock->with_wood ? rock->low[1] : rock->with_crag || rock->boulder_count > 0 ? fminf(GRID_FOOT, rock->low[1]) : GRID_FOOT;
 	cells = 1;
 	for (int k = 0; k < 3; k++)
 	{
@@ -737,6 +750,54 @@ static float scaled_boulder(const rock_t *rock, const boulder_t *boulder, const 
 	float in_plan[3] = { at[0] / rock->scale, at[1] / rock->scale, at[2] / rock->scale };
 
 	return boulder_distance(boulder, in_plan, rock->finest / rock->scale) * rock->scale;
+}
+
+static float scaled_wood(const rock_t *rock, const float at[3])
+{
+	float in_plan[3] = { at[0] / rock->scale, at[1] / rock->scale, at[2] / rock->scale };
+
+	return wood_group_distance(&rock->wood, rock->wood_first, rock->wood_end, in_plan, rock->finest / rock->scale) * rock->scale;
+}
+
+static float scaled_off(const rock_t *rock, const float at[3])
+{
+	float in_plan[3] = { at[0] / rock->scale, at[1] / rock->scale, at[2] / rock->scale };
+
+	return wood_off(&rock->wood, in_plan) * rock->scale;
+}
+
+static void draw_wood(rock_t *rock)
+{
+	// Brick by brick: most of them are air, or deep in a trunk
+	const float half = 3.5f * rock->step;
+	const float band = 1.7321f * half * 1.5f;
+
+	#pragma omp parallel for schedule(dynamic, 1)
+	for (int brick_z = 0; brick_z < rock->counts[2]; brick_z += 8)
+	{
+		for (int brick_y = 0; brick_y < rock->counts[1]; brick_y += 8)
+		{
+			for (int brick_x = 0; brick_x < rock->counts[0]; brick_x += 8)
+			{
+				float middle[3] = { rock->low[0] + (float)brick_x * rock->step + half, rock->low[1] + (float)brick_y * rock->step + half, rock->low[2] + (float)brick_z * rock->step + half };
+				float brick = scaled_wood(rock, middle);
+
+				for (int z = brick_z; z < brick_z + 8 && z < rock->counts[2]; z++)
+				{
+					for (int y = brick_y; y < brick_y + 8 && y < rock->counts[1]; y++)
+					{
+						for (int x = brick_x; x < brick_x + 8 && x < rock->counts[0]; x++)
+						{
+							float at[3] = { rock->low[0] + (float)x * rock->step, rock->low[1] + (float)y * rock->step, rock->low[2] + (float)z * rock->step };
+							float *value = &rock->grid[cell_of(rock, x, y, z)];
+
+							*value = fminf(*value, fabsf(brick) > band ? brick : scaled_wood(rock, at));
+						}
+					}
+				}
+			}
+		}
+	}
 }
 
 static void draw_boulder(rock_t *rock, const boulder_t *boulder)
@@ -1105,6 +1166,10 @@ static float field(const rock_t *rock, const float at[3])
 	if (rock->with_crag)
 	{
 		best = fminf(best, scaled_crag(rock, at));
+	}
+	if (rock->with_wood)
+	{
+		best = fminf(best, scaled_wood(rock, at));
 	}
 	for (int i = 0; i < rock->boulder_count; i++)
 	{
@@ -1602,6 +1667,110 @@ static uint32_t root_of(uint32_t *parents, uint32_t v)
 	return v;
 }
 
+// Its largest piece alone: a twig's end thinner than the grid came out in crumbs
+static bool keep_largest(work_mesh_t *mesh)
+{
+	uint32_t *parents = malloc((mesh->vertex_count + 1) * sizeof(uint32_t));
+	uint32_t *sizes = calloc(mesh->vertex_count + 1, sizeof(uint32_t));
+	uint32_t best = 0;
+	size_t kept = 0;
+
+	if (parents == NULL || sizes == NULL)
+	{
+		free(parents);
+		free(sizes);
+		return rock_error("Out of memory for the pieces");
+	}
+	for (size_t i = 0; i < mesh->vertex_count; i++)
+	{
+		parents[i] = (uint32_t)i;
+	}
+	for (size_t i = 0; i < mesh->index_count; i += 3)
+	{
+		uint32_t root = root_of(parents, mesh->indices[i]);
+
+		parents[root_of(parents, mesh->indices[i + 1])] = root;
+		parents[root_of(parents, mesh->indices[i + 2])] = root;
+	}
+	for (size_t i = 0; i < mesh->index_count; i += 3)
+	{
+		uint32_t root = root_of(parents, mesh->indices[i]);
+
+		sizes[root]++;
+		best = sizes[root] > sizes[best] ? root : best;
+	}
+	for (size_t i = 0; i < mesh->index_count; i += 3)
+	{
+		if (sizes[root_of(parents, mesh->indices[i])] == sizes[best])
+		{
+			memmove(&mesh->indices[kept], &mesh->indices[i], 3 * sizeof(uint32_t));
+			kept += 3;
+		}
+	}
+	mesh->index_count = kept;
+	free(parents);
+	free(sizes);
+	return true;
+}
+
+// Wood piece by piece, what is grown together at once: a fence's rods and
+// boards touch, and in one mesh they were one lump, that no simplifying took
+// apart again
+static bool mesh_wood(const rock_t *rock, const cell_sheets_t sheets[256], work_mesh_t *mesh, rock_report_t *report)
+{
+	bool ok = true;
+
+	memset(mesh, 0, sizeof(*mesh));
+	report->pieces = 0;
+	for (int first = 0; ok && first < rock->wood.piece_count;)
+	{
+		rock_t one = *rock;
+		work_mesh_t own = { 0 };
+		int32_t (*cells)[4] = NULL;
+		float high[3];
+		size_t count = 1;
+
+		one.step = rock->finest;
+		one.wood_first = first;
+		one.wood_end = wood_group_end(&rock->wood, first);
+		wood_group_bounds(&rock->wood, one.wood_first, one.wood_end, one.low, high);
+		for (int k = 0; k < 3; k++)
+		{
+			one.low[k] *= rock->scale;
+			one.counts[k] = (int)((high[k] * rock->scale - one.low[k]) / one.step) + 3;
+			count *= (size_t)one.counts[k];
+		}
+		one.grid = malloc(count * sizeof(float));
+		if (one.grid == NULL)
+		{
+			return rock_error("Out of memory for a piece of wood");
+		}
+		for (size_t i = 0; i < count; i++)
+		{
+			one.grid[i] = 1.0f;
+		}
+		draw_wood(&one);
+		ok = mesh_grid(&one, sheets, &own, &cells) && sharpen(&one, sheets, &own, (const int32_t (*)[4])cells)
+			&& keep_largest(&own) && work_reserve(mesh, mesh->vertex_count + own.vertex_count, mesh->index_count + own.index_count);
+		if (ok)
+		{
+			memcpy(&mesh->positions[mesh->vertex_count], own.positions, own.vertex_count * sizeof(*own.positions));
+			for (size_t i = 0; i < own.index_count; i++)
+			{
+				mesh->indices[mesh->index_count + i] = (uint32_t)mesh->vertex_count + own.indices[i];
+			}
+			mesh->vertex_count += own.vertex_count;
+			mesh->index_count += own.index_count;
+			report->pieces++;
+		}
+		free(cells);
+		free(one.grid);
+		work_free(&own);
+		first = one.wood_end;
+	}
+	return ok;
+}
+
 // Whether a piece is kept, by its bounds (lowest y, highest y, lowest x,
 // highest x) and whether it lies on something
 static bool piece_stays(const float of[4], bool rests, float least_size)
@@ -1721,6 +1890,12 @@ typedef struct
 	size_t alive;
 	uint32_t *marks;
 	uint32_t mark;
+	// A plan's parts: none is simplified away for the others' sake
+	uint8_t *parts;                        // each vertex's (NULL: no parts)
+	uint8_t *parked;                       // its part has no more to give, at this level
+	size_t vertex_count;
+	size_t part_alive[ROCK_MAX_PARTS];
+	size_t part_first[ROCK_MAX_PARTS];     // what it began with
 } collapse_t;
 
 #define ROCK_GONE UINT32_MAX
@@ -2014,6 +2189,8 @@ static void collapse_destroy(collapse_t *collapse)
 	free(collapse->heap);
 	free(collapse->places);
 	free(collapse->marks);
+	free(collapse->parts);
+	free(collapse->parked);
 	memset(collapse, 0, sizeof(*collapse));
 }
 
@@ -2167,8 +2344,64 @@ static bool collapse_create(collapse_t *collapse, work_mesh_t *mesh, rock_report
 }
 
 // On down to so many triangles
+// Whose each vertex is, of a plan's parts
+static bool collapse_share(collapse_t *collapse, const rock_plan_t *plan, size_t vertices)
+{
+	if (plan->part_count == 0)
+	{
+		return true;
+	}
+	collapse->vertex_count = vertices;
+	collapse->parts = calloc(vertices, 1);
+	collapse->parked = calloc(vertices, 1);
+	if (collapse->parts == NULL || collapse->parked == NULL)
+	{
+		return rock_error("Out of memory for the parts");
+	}
+	for (size_t v = 0; v < vertices; v++)
+	{
+		collapse->parts[v] = (uint8_t)rock_part_at(plan, collapse->positions[v][0], collapse->positions[v][2]);
+	}
+	for (size_t t = 0; t < collapse->triangle_count; t++)
+	{
+		collapse->part_first[collapse->parts[collapse->corners[t * 3]]]++;
+	}
+	memcpy(collapse->part_alive, collapse->part_first, sizeof(collapse->part_alive));
+	return true;
+}
+
+int rock_part_at(const rock_plan_t *plan, float x, float z)
+{
+	float nearest = INFINITY;
+	int of = 0;
+
+	for (int p = 0; p < plan->part_count; p++)
+	{
+		const float *bounds = plan->parts[p].bounds;
+		float off_x = fmaxf(fmaxf(bounds[0] * plan->scale - x, x - bounds[1] * plan->scale), 0.0f);
+		float off_z = fmaxf(fmaxf(bounds[2] * plan->scale - z, z - bounds[3] * plan->scale), 0.0f);
+
+		if (off_x * off_x + off_z * off_z < nearest)
+		{
+			nearest = off_x * off_x + off_z * off_z;
+			of = p;
+		}
+	}
+	return of;
+}
+
 static void collapse_to(collapse_t *collapse, size_t triangles)
 {
+	// (a lower target: they have some to give again)
+	for (size_t v = 0; collapse->parts != NULL && v < collapse->vertex_count; v++)
+	{
+		if (collapse->parked[v] != 0 && collapse->places[v] != ROCK_GONE)
+		{
+			find_best(collapse, (uint32_t)v, false);
+			heap_settle(collapse, collapse->places[v]);
+		}
+		collapse->parked[v] = 0;
+	}
 	while (collapse->alive > triangles && collapse->heap_count > 0)
 	{
 		uint32_t a = collapse->heap[0];
@@ -2179,6 +2412,19 @@ static void collapse_to(collapse_t *collapse, size_t triangles)
 		if (b == ROCK_GONE || collapse->costs[a] == INFINITY)
 		{
 			return;
+		}
+		if (collapse->parts != NULL)
+		{
+			// (by how much of the surface is its)
+			int part = collapse->parts[a];
+
+			if ((double)collapse->part_alive[part] < 0.6 * (double)triangles * (double)collapse->part_first[part] / (double)collapse->triangle_count)
+			{
+				collapse->parked[a] = 1;
+				collapse->costs[a] = INFINITY;
+				heap_settle(collapse, collapse->places[a]);
+				continue;
+			}
 		}
 		pair_cost(collapse, a, b, place);
 		if (!pair_fits(collapse, a, b, place))
@@ -2206,6 +2452,7 @@ static void collapse_to(collapse_t *collapse, size_t triangles)
 			{
 				triangle[0] = ROCK_GONE;
 				collapse->alive--;
+				collapse->part_alive[collapse->parts != NULL ? collapse->parts[a] : 0]--;
 				continue;
 			}
 			triangle[corner % 3] = a;
@@ -2442,7 +2689,8 @@ static bool add_level(const rock_t *rock, const collapse_t *collapse, prop_mesh_
 				middle[c] = (collapse->positions[collapse->corners[t * 3]][c] + collapse->positions[collapse->corners[t * 3 + 1]][c]
 					+ collapse->positions[collapse->corners[t * 3 + 2]][c]) / 3.0f;
 			}
-			errors[count++] = fabsf(field(rock, middle));
+			// (wood's sides go on into each other)
+			errors[count++] = rock->with_wood ? fminf(scaled_off(rock, middle), fabsf(field(rock, middle))) : fabsf(field(rock, middle));
 		}
 	}
 	// An edge: its neighbors all lie behind it
@@ -2497,6 +2745,13 @@ static void surface_look(const void *context, const float at[3], rock_told_t *to
 	float nearest = 0.6f;
 
 	*told = (rock_told_t){ .fresh = 0.35f };
+	if (rock->with_wood)
+	{
+		float in_plan[3] = { at[0] / rock->scale, at[1] / rock->scale, at[2] / rock->scale };
+
+		wood_look(&rock->wood, in_plan, told);
+		return;
+	}
 	if (rock->with_crag && fabsf(scaled_crag(rock, at)) < 0.08f)
 	{
 		float in_plan[3] = { at[0] / rock->scale, at[1] / rock->scale, at[2] / rock->scale };
@@ -2614,17 +2869,28 @@ bool rock_grow(const rock_plan_t *plan, const rock_settings_t *settings, prop_me
 			fins_ok = false;
 		}
 	}
+	if (plan->wood_count > 0)
+	{
+		rock.with_wood = true;
+		if (!wood_create(&rock.wood, plan->wood, plan->wood_count, plan->nails, plan->nail_count))
+		{
+			rock_error("Out of memory for the wood");
+			fins_ok = false;
+		}
+		rock.wood_end = rock.wood.piece_count;
+	}
 	for (int i = 0; i < plan->boulder_count; i++)
 	{
 		boulder_create(&rock.boulders[rock.boulder_count++], &plan->boulders[i]);
 	}
-	ok = fins_ok && (rock.block_count + rock.fin_count + rock.boulder_count > 0 || rock.with_crag || rock_error("The plan has nothing in it"));
+	ok = fins_ok && (rock.block_count + rock.fin_count + rock.boulder_count > 0 || rock.with_wood || rock.with_crag || rock_error("The plan has nothing in it"));
 	if (ok && rock.block_count >= MAX_BLOCKS)
 	{
 		ok = rock_error("Over %d blocks", MAX_BLOCKS);
 	}
 	rock.finest = settings->step;
-	ok = ok && grid_create(&rock, settings->step);
+	// (wood is meshed on grids of its own: this one is for the light alone)
+	ok = ok && grid_create(&rock, settings->step * (rock.with_wood ? WOOD_LIGHT_STEP : 1.0f));
 	if (ok)
 	{
 		report.blocks = rock.block_count;
@@ -2645,6 +2911,10 @@ bool rock_grow(const rock_plan_t *plan, const rock_settings_t *settings, prop_me
 		{
 			draw_crag(&rock);
 		}
+		if (rock.with_wood)
+		{
+			draw_wood(&rock);
+		}
 		for (int i = 0; i < rock.boulder_count; i++)
 		{
 			draw_boulder(&rock, &rock.boulders[i]);
@@ -2652,20 +2922,25 @@ bool rock_grow(const rock_plan_t *plan, const rock_settings_t *settings, prop_me
 		say(settings, &since, "blocks");
 		// (a crag's thin wedges are flat faces meeting: broken off cell by cell
 		// they had ragged ends)
-		ok = (rock.with_crag || rock.boulder_count > 0 || break_fins(&rock, THINNEST)) && fill_hollows(&rock);
+		ok = (rock.with_crag || rock.with_wood || rock.boulder_count > 0 || break_fins(&rock, THINNEST)) && fill_hollows(&rock);
 		say(settings, &since, "hollows");
 	}
-	ok = ok && mesh_grid(&rock, sheets, &work, &cells);
+	find_nears(&rock);
+	ok = ok && (rock.with_wood ? mesh_wood(&rock, sheets, &work, &report) : mesh_grid(&rock, sheets, &work, &cells));
 	if (ok)
 	{
-		find_nears(&rock);
-		ok = sharpen(&rock, sheets, &work, (const int32_t (*)[4])cells) && sort_pieces(&rock, &work, 0.25f, &report);
+		ok = rock.with_wood || sharpen(&rock, sheets, &work, (const int32_t (*)[4])cells);
+		ok = ok && (rock.with_wood || sort_pieces(&rock, &work, 0.25f, &report));
 		report.meshed_triangles = work.index_count / 3;
 		say(settings, &since, "mesh");
 	}
 	free(cells);
 	ok = ok && (work.index_count > 0 || rock_error("Nothing of it is over the ground"));
-	ok = ok && collapse_create(&collapse, &work, &report);
+	{
+		size_t vertices = work.vertex_count;
+
+		ok = ok && collapse_create(&collapse, &work, &report) && collapse_share(&collapse, plan, vertices);
+	}
 	if (ok)
 	{
 		prop_material_t *material = &mesh_out->materials[0];
@@ -2687,15 +2962,18 @@ bool rock_grow(const rock_plan_t *plan, const rock_settings_t *settings, prop_me
 				break;
 			}
 			// The last starts again, from the rock with its cracks stopped up
-			if (level == ROCK_LEVELS - 1)
+			// (not wood: a fence is all gaps)
+			if (level == ROCK_LEVELS - 1 && !rock.with_wood)
 			{
 				rock_t closed;
 				rock_report_t ignored = { 0 };
+				size_t vertices;
 
 				cells = NULL;
 				collapse_destroy(&collapse);
-				ok = close_cracks(&rock, FAR_CLOSED, &closed) && mesh_grid(&closed, sheets, &work, &cells) && sort_pieces(&closed, &work, 0.25f, &ignored)
-					&& collapse_create(&collapse, &work, &ignored);
+				ok = close_cracks(&rock, FAR_CLOSED, &closed) && mesh_grid(&closed, sheets, &work, &cells) && sort_pieces(&closed, &work, 0.25f, &ignored);
+				vertices = work.vertex_count;
+				ok = ok && collapse_create(&collapse, &work, &ignored) && collapse_share(&collapse, plan, vertices);
 				free(cells);
 				free(closed.grid);
 				if (!ok)
@@ -2746,7 +3024,7 @@ bool rock_grow(const rock_plan_t *plan, const rock_settings_t *settings, prop_me
 	}
 	if (ok && settings->texture_size > 0)
 	{
-		rock_surface_t surface = { .context = &rock, .distance = surface_distance, .solid = surface_solid, .look = surface_look, .step = rock.step, .stone = plan->stone, .lichen = plan->lichen };
+		rock_surface_t surface = { .context = &rock, .distance = surface_distance, .solid = surface_solid, .look = surface_look, .step = rock.step, .stone = plan->stone, .lichen = plan->lichen, .reach = rock.with_wood ? 0.6f : 0.0f };
 		int levels = 0;
 
 		while (levels < ROCK_LEVELS && report.triangles[levels] > 0)
@@ -2757,7 +3035,7 @@ bool rock_grow(const rock_plan_t *plan, const rock_settings_t *settings, prop_me
 		mesh_out->materials[0].triplanar = false;
 		// (not a repeat now: rock.frag's grain, 1 the granite's)
 		mesh_out->materials[0].texture_meters = rock_grain_of(plan->stone);
-		snprintf(mesh_out->materials[0].name, sizeof(mesh_out->materials[0].name), "%s", OBJECT_FILE_ROCK_MATERIAL);
+		snprintf(mesh_out->materials[0].name, sizeof(mesh_out->materials[0].name), "%s", plan->stone == ROCK_WOOD ? "wood" : OBJECT_FILE_ROCK_MATERIAL);
 		ok = rock_bake(mesh_out, levels, report.errors, &surface, settings->texture_size, textures_out);
 		if (!ok)
 		{
@@ -2780,6 +3058,7 @@ bool rock_grow(const rock_plan_t *plan, const rock_settings_t *settings, prop_me
 		fin_destroy(&rock.fins[i]);
 	}
 	crag_destroy(&rock.crag);
+	wood_destroy(&rock.wood);
 	free(rock.blocks);
 	free(rock.grid);
 	free(rock.nears);
@@ -2957,6 +3236,100 @@ static bool read_boulder(line_t *line, rock_boulder_t *boulder)
 		boulder->cracks = (int)cracks;
 	}
 	return boulder->size[0] > 0.0f && boulder->size[1] > 0.0f && boulder->size[2] > 0.0f;
+}
+
+// Numbers with commas between, as one word
+static bool next_place(line_t *line, float *out, int count)
+{
+	const char *text = line->at < line->count ? line->words[line->at] : "";
+
+	for (int i = 0; i < count; i++)
+	{
+		char *end;
+
+		out[i] = strtof(text, &end);
+		if (end == text || *end != (i < count - 1 ? ',' : '\0'))
+		{
+			return false;
+		}
+		text = end + 1;
+	}
+	line->at++;
+	return true;
+}
+
+// A part reaches to there
+static void grow_part(rock_part_t *part, float x, float z)
+{
+	part->bounds[0] = fminf(part->bounds[0], x);
+	part->bounds[1] = fmaxf(part->bounds[1], x);
+	part->bounds[2] = fminf(part->bounds[2], z);
+	part->bounds[3] = fmaxf(part->bounds[3], z);
+}
+
+static bool next_end(line_t *line, wood_end_t *out)
+{
+	static const char *const names[] = { "cut", "broken", "round", "point" };
+
+	for (int i = 0; i < 4 && line->at < line->count; i++)
+	{
+		if (strcmp(line->words[line->at], names[i]) == 0)
+		{
+			*out = (wood_end_t)i;
+			line->at++;
+			return true;
+		}
+	}
+	return false;
+}
+
+static bool read_wood(line_t *line, bool board, uint32_t seed, rock_wood_t *wood)
+{
+	rock_wood_defaults(wood);
+	wood->board = board;
+	wood->seed = seed;
+	if (board)
+	{
+		wood->point_count = 2;
+		if (!next_place(line, wood->points[0], 3) || !next_place(line, wood->points[1], 3) || !next_number(line, &wood->width) || !next_number(line, &wood->thick)
+			|| wood->width <= 0.0f || wood->thick <= 0.0f)
+		{
+			return false;
+		}
+	}
+	else
+	{
+		while (wood->point_count < WOOD_MAX_POINTS && next_place(line, wood->points[wood->point_count], 4))
+		{
+			wood->point_count++;
+		}
+		if (wood->point_count < 2)
+		{
+			return false;
+		}
+	}
+	while (line->at < line->count)
+	{
+		const char *key = line->words[line->at++];
+		bool ok = strcmp(key, "ends") == 0 ? next_end(line, &wood->ends[0]) && next_end(line, &wood->ends[1])
+			: strcmp(key, "age") == 0 ? next_number(line, &wood->age)
+			: strcmp(key, "rough") == 0 ? next_number(line, &wood->rough)
+			: strcmp(key, "seed") == 0 ? next_seed(line, &wood->seed)
+			: board && strcmp(key, "roll") == 0 ? next_number(line, &wood->roll)
+			: board && strcmp(key, "twist") == 0 ? next_number(line, &wood->twist)
+			: board && strcmp(key, "bow") == 0 ? next_number(line, &wood->bow)
+			: !board && strcmp(key, "bark") == 0 ? next_number(line, &wood->bark)
+			: !board && strcmp(key, "flare") == 0 ? next_number(line, &wood->flare) && wood->flare >= 0.0f
+			: !board && strcmp(key, "hollow") == 0 ? next_number(line, &wood->hollow) && wood->hollow <= 0.95f
+			: !board && strcmp(key, "join") == 0 ? next_number(line, &wood->join) && wood->join >= 0.0f
+			: false;
+
+		if (!ok)
+		{
+			return false;
+		}
+	}
+	return true;
 }
 
 static bool read_ring(line_t *line, rock_ring_t *ring)
@@ -3217,6 +3590,37 @@ bool rock_plan_load(rock_plan_t *plan, const char *path)
 			{
 				plan->boulders[plan->boulder_count - 1].at[0] += plan->parts[plan->part_count - 1].at[0];
 				plan->boulders[plan->boulder_count - 1].at[2] += plan->parts[plan->part_count - 1].at[1];
+				grow_part(&plan->parts[plan->part_count - 1], plan->boulders[plan->boulder_count - 1].at[0], plan->boulders[plan->boulder_count - 1].at[2]);
+			}
+		}
+		else if (strcmp(key, "limb") == 0 || strcmp(key, "board") == 0 || strcmp(key, "nail") == 0)
+		{
+			rock_part_t *part = plan->part_count > 0 ? &plan->parts[plan->part_count - 1] : NULL;
+
+			stack = NULL;
+			fin = NULL;
+			crag = NULL;
+			if (key[0] == 'n')
+			{
+				ok = plan->nail_count < WOOD_MAX_NAILS && line.count == 2 && next_place(&line, plan->nails[plan->nail_count], 3);
+				if (ok)
+				{
+					plan->nails[plan->nail_count][0] += part != NULL ? part->at[0] : 0.0f;
+					plan->nails[plan->nail_count++][2] += part != NULL ? part->at[1] : 0.0f;
+				}
+			}
+			else
+			{
+				rock_wood_t *wood = &plan->wood[plan->wood_count < ROCK_MAX_WOOD ? plan->wood_count : 0];
+
+				ok = plan->wood_count < ROCK_MAX_WOOD && read_wood(&line, key[0] == 'b', 1000u + (uint32_t)plan->wood_count, wood);
+				for (int i = 0; ok && part != NULL && i < wood->point_count; i++)
+				{
+					wood->points[i][0] += part->at[0];
+					wood->points[i][2] += part->at[1];
+					grow_part(part, wood->points[i][0], wood->points[i][2]);
+				}
+				plan->wood_count += ok ? 1 : 0;
 			}
 		}
 		else if (strcmp(key, "part") == 0)
@@ -3232,6 +3636,8 @@ bool rock_plan_load(rock_plan_t *plan, const char *path)
 				snprintf(part->name, sizeof(part->name), "%.63s", line.words[1]);
 				line.at = 2;
 				ok = next_numbers(&line, part->at, 2);
+				part->bounds[0] = part->bounds[1] = part->at[0];
+				part->bounds[2] = part->bounds[3] = part->at[1];
 			}
 		}
 		else if (strcmp(key, "ring") == 0)
@@ -3259,10 +3665,10 @@ bool rock_plan_load(rock_plan_t *plan, const char *path)
 		}
 		else if (strcmp(key, "stone") == 0)
 		{
-			static const char *const names[] = { "granite", "sandstone", "quartzite", "limestone", "river" };
+			static const char *const names[] = { "granite", "sandstone", "quartzite", "limestone", "river", "wood" };
 
 			ok = false;
-			for (int s = 0; s < 5 && line.count == 2; s++)
+			for (int s = 0; s < 6 && line.count == 2; s++)
 			{
 				if (strcmp(line.words[1], names[s]) == 0)
 				{

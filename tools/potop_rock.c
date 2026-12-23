@@ -111,7 +111,7 @@ static bool save_textures(const rock_textures_t *textures, const char *output, c
 }
 
 // One of a plan's parts, out of the mesh of them all: the triangles nearest
-// it, its middle moved to where an object's is
+// its things, its middle moved to where an object's is
 static bool take_part(const rock_plan_t *plan, int which, const prop_mesh_t *all, prop_mesh_t *part)
 {
 	const rock_part_t *own = &plan->parts[which];
@@ -147,24 +147,14 @@ static bool take_part(const rock_plan_t *plan, int which, const prop_mesh_t *all
 		for (size_t i = first; i + 2 < first + count; i += 3)
 		{
 			float middle[2] = { 0.0f, 0.0f };
-			float nearest = INFINITY;
-			int of = 0;
+			int of;
 
 			for (int k = 0; k < 3; k++)
 			{
 				middle[0] += all->vertices[all->indices[i + (size_t)k]].position[0] / 3.0f;
 				middle[1] += all->vertices[all->indices[i + (size_t)k]].position[2] / 3.0f;
 			}
-			for (int p = 0; p < plan->part_count; p++)
-			{
-				float x = middle[0] - plan->parts[p].at[0] * plan->scale, z = middle[1] - plan->parts[p].at[1] * plan->scale;
-
-				if (x * x + z * z < nearest)
-				{
-					nearest = x * x + z * z;
-					of = p;
-				}
-			}
+			of = rock_part_at(plan, middle[0], middle[1]);
 			for (int k = 0; k < 3 && of == which; k++)
 			{
 				uint32_t vertex = all->indices[i + (size_t)k];

@@ -700,6 +700,11 @@ static bool split_vertices(prop_mesh_t *mesh, const atlas_t *atlas, float texels
 // The rock's finest relief, too fine for any mesh: its grain, its pits
 static float fine_distance(const rock_surface_t *surface, const float at[3])
 {
+	if (surface->stone == ROCK_WOOD)
+	{
+		// (its own has it all)
+		return surface->distance(surface->context, at);
+	}
 	float x = at[0];
 	float y = at[1];
 	float z = at[2];
@@ -806,7 +811,7 @@ static float distance_along(const rock_surface_t *surface, const float from[3], 
 // is in the other one, and what was found there was the dark inside of it)
 static void find_spot(const rock_surface_t *surface, const float from[3], const float along[3], float reach, spot_t *spot)
 {
-	const float nudge = 0.004f;
+	const float nudge = surface->stone == ROCK_WOOD ? 0.0018f : 0.004f;
 	const float stride = 0.007f;
 	const float deepest = fmaxf(reach, 0.22f);
 	float here = distance_along(surface, from, along, 0.0f);
@@ -912,6 +917,7 @@ static void find_light(const rock_surface_t *surface, const float position[3], c
 
 	// (from over the grid's stone, which is not the formula's to the last
 	// centimeter: from in it, all was dark)
+	float farthest = surface->reach > 0.0f ? surface->reach : 3.5f;
 	float lift = surface->step * 1.3f;
 
 	for (int i = 0; i < 6; i++)
@@ -937,7 +943,7 @@ static void find_light(const rock_surface_t *surface, const float position[3], c
 		{
 			continue;
 		}
-		for (float t = surface->step * 1.2f; t < 3.5f; t *= 1.4f)
+		for (float t = surface->step * 1.2f; t < farthest; t *= 1.4f)
 		{
 			float at[3];
 
@@ -957,7 +963,7 @@ static void find_light(const rock_surface_t *surface, const float position[3], c
 		if (up > 0.0f)
 		{
 			sky_total += up;
-			sky_seen += reached > 3.5f ? up : 0.0f;
+			sky_seen += reached > farthest ? up : 0.0f;
 		}
 	}
 	*open = total > 0.0f ? seen / total : 1.0f;
@@ -1073,6 +1079,17 @@ static void find_color(const rock_surface_t *surface, const spot_t *spot, float 
 	float crack;
 
 	surface->look(surface->context, p, &told);
+	if (surface->stone == ROCK_WOOD)
+	{
+		shade = (1.0f - 0.42f * ramp(0.15f, 0.85f, 1.0f - near_open)) * (1.0f + 0.08f * patches);
+		for (int k = 0; k < 3; k++)
+		{
+			color[k] = told.color[k] * shade;
+		}
+		*rough = told.rough;
+		*edge_out = 0.0f;
+		return;
+	}
 	tone = told.tone;
 	fresh = told.fresh;
 	crack = told.crack;
@@ -1498,7 +1515,7 @@ static bool bake(const prop_mesh_t *mesh, const atlas_t *atlas, const float *err
 					}
 					find_color(surface, &spot, near_open, sky, color, &rough, &edge);
 					{
-						float ripe = find_ripe(surface, &spot, 1.0f - near_open, edge, sky);
+						float ripe = surface->stone == ROCK_WOOD ? 0.0f : find_ripe(surface, &spot, 1.0f - near_open, edge, sky);
 
 						// (no crust over a patch)
 						ripe -= 0.6f * add_patches(spot.position, ripe, surface->lichen, color);
@@ -1535,7 +1552,7 @@ static bool bake(const prop_mesh_t *mesh, const atlas_t *atlas, const float *err
 				textures->color[at * 4 + 3] = (uint8_t)(255.5f - 127.0f * ripes);
 				textures->orm[at * 4 + 1] = to_byte(roughs);
 				textures->orm[at * 4 + 2] = to_byte(edges);
-				textures->orm[at * 4 + 3] = to_byte(skies);
+				textures->orm[at * 4 + 3] = surface->stone == ROCK_WOOD ? 255 : to_byte(skies);
 			}
 		}
 	}
