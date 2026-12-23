@@ -78,10 +78,12 @@ typedef struct
 	// The dome's marches as work aside (the console's cloud_aside; gpu.h,
 	// gpu_aside_begin): what a frame would march is sent to the card apart
 	// from the frames (to its compute queue, where it has one), the marches
-	// kept in a picture of the work's own, a texel for each cell marched
-	// (staged_texture: half the dome a side, the coarse marches' cells);
-	// the frame that finds it done puts them into the dome
-	// (clouds_dome_apply.comp, a few thousand texels read and written).
+	// kept in a picture of the work's own (staged_texture: the dome's size;
+	// a still pass's marches at their own texels, so a piece of work holds
+	// as many passes as are owed, the coarse dome's at their cells); the
+	// frame that finds it done puts them into the dome
+	// (clouds_dome_apply.comp: the same passes, their texels read and
+	// written, no march).
 	// One piece of work at a time. The dome whole and fine, at first or
 	// after a jump, is marched by the frame as ever, and what is under way
 	// then is let go (job_discard)
@@ -93,6 +95,8 @@ typedef struct
 	bool job_discard;                    // ... is not to be put into the dome
 	float job_dome[4];                   // the dome's and the refresh's numbers it was marched with
 	float job_refresh[4];
+	uint32_t job_first_pass;             // the still dome's passes it marched: the first's number and how many (0: the coarse dome)
+	uint32_t job_passes;
 	uint64_t job_ticks;                  // when it was sent (ns)
 	uint32_t jobs_done;                  // since the console last asked: how many were put into the dome,
 	uint32_t jobs_passes;                // how many of the still dome's passes (a 64th of it each) they marched, those sent,

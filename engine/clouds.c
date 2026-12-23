@@ -588,13 +588,12 @@ static bool make_dome(clouds_t *clouds, int32_t asked_size, uint32_t screen_heig
 	clouds->dome_texture = gpu_create_texture(SDL_GPU_TEXTURETYPE_2D, DOME_FORMAT, size, size, 1, 1, clouds->dome_usage);
 	clouds->dome_size = clouds->dome_texture != NULL ? size : 0;
 	clouds->dome_valid = false;
-	// The work aside's picture (clouds.h): a texel for each cell it
-	// marches, the coarse marches' the most (2x2 texels each). What is
-	// under way was marched for the dome before: let go
+	// The work aside's picture (clouds.h): the dome's size. What is under
+	// way was marched for the dome before: let go
 	clouds->job_discard = true;
 	release_texture(&clouds->staged_texture);
 	gpu_aside_textures(true);
-	clouds->staged_texture = gpu_create_texture(SDL_GPU_TEXTURETYPE_2D, DOME_FORMAT, size / 2, size / 2, 1, 1,
+	clouds->staged_texture = gpu_create_texture(SDL_GPU_TEXTURETYPE_2D, DOME_FORMAT, size, size, 1, 1,
 		SDL_GPU_TEXTUREUSAGE_SAMPLER | SDL_GPU_TEXTUREUSAGE_COMPUTE_STORAGE_WRITE);
 	gpu_aside_textures(false);
 	if (clouds->dome_texture != NULL)
@@ -853,11 +852,27 @@ static void end_job(clouds_t *clouds)
 	clouds->job_fence = NULL;
 }
 
+// A pass of the still dome by its number, 64 of them a round (clouds_draw's
+// own, the frames'): a band of the blocks' rows, a quarter of them (its
+// first block and the one after its last), one of the sixteen texels of
+// each block, the round's jitter. Returns its dispatch's groups
+static uint32_t still_pass(uint32_t pass, uint32_t cells, float dome[4], float refresh[4])
+{
+	uint32_t quarter = pass & 3u;
+	uint32_t first = quarter * cells / 4u * cells;
+	uint32_t end = (quarter + 1u) * cells / 4u * cells;
+
+	refresh[2] = (float)first;
+	refresh[3] = (float)end;
+	dome[2] = (float)((pass >> 2) & 15u);
+	refresh[1] = (float)((pass >> 6) & 1023u);
+	return (end - first + 63) / 64;
+}
+
 // A frame's share of the dome sent as work aside (clouds.h): the still
-// dome's passes owed, as many as are of one of the sixteen texels of the
-// blocks (a band of the blocks' rows each: one dispatch for them; the rest
-// stay owed), or the coarse dome whole. uniforms: this frame's, its dome
-// and refresh as choose_refresh gave them
+// dome's passes owed, all of them, a dispatch each; or the coarse dome
+// whole. uniforms: this frame's, its dome and refresh as choose_refresh
+// gave them
 static bool start_job(clouds_t *clouds, const scene_uniforms_t *scene, cloud_uniforms_t *uniforms, int32_t passes)
 {
 	SDL_GPUStorageTextureReadWriteBinding written;
@@ -869,32 +884,11 @@ static bool start_job(clouds_t *clouds, const scene_uniforms_t *scene, cloud_uni
 		{ clouds->flock_texture, gpu.linear_repeat },
 	};
 	uint32_t cells = clouds->dome_size / (uint32_t)uniforms->dome[1];
-	uint32_t groups = (cells * cells + 63) / 64;
+	bool still = uniforms->dome[1] == 4.0f;
+	// (whole sixteenths, the console's cloud_pieces 16: four of these each)
+	uint32_t count = still ? (uint32_t)passes * (clouds->whole_sixteenths ? 4u : 1u) : 0u;
 	gpu_compute_pass_t *compute;
 
-	if (uniforms->dome[1] == 4.0f)
-	{
-		// (whole sixteenths, the console's cloud_pieces 16: four of these each)
-		uint32_t unit = clouds->whole_sixteenths ? 4u : 1u;
-		uint32_t owed = (uint32_t)passes * unit;
-		uint32_t quarter = clouds->pass_count & 3u;
-		uint32_t count = SDL_min(owed, 4u - quarter);
-		uint32_t first = quarter * cells / 4u * cells;
-		uint32_t end = (quarter + count) * cells / 4u * cells;
-
-		uniforms->refresh[2] = (float)first;
-		uniforms->refresh[3] = (float)end;
-		uniforms->dome[2] = (float)((clouds->pass_count >> 2) & 15u);
-		uniforms->refresh[1] = (float)((clouds->pass_count >> 6) & 1023u);
-		clouds->pass_count += count;
-		clouds->passes_due += (float)(owed - count) / (float)unit;
-		clouds->jobs_passes += count;
-		groups = (end - first + 63) / 64;
-	}
-	else
-	{
-		clouds->jobs_coarse++;
-	}
 	if (!gpu_aside_begin())
 	{
 		return false;
@@ -907,10 +901,25 @@ static bool start_job(clouds_t *clouds, const scene_uniforms_t *scene, cloud_uni
 		gpu_compute_pipeline(compute, clouds->aside_pipeline);
 		gpu_compute_textures(compute, 0, textures, 4);
 		gpu_compute_push_block(0, scene, sizeof(*scene));
-		gpu_compute_push_block(1, uniforms, sizeof(*uniforms));
-		gpu_compute_dispatch(compute, groups, 1, 1);
+		for (uint32_t p = 0; p < count; p++)
+		{
+			uint32_t groups = still_pass(clouds->pass_count + p, cells, uniforms->dome, uniforms->refresh);
+
+			gpu_compute_push_block(1, uniforms, sizeof(*uniforms));
+			gpu_compute_dispatch(compute, groups, 1, 1);
+		}
+		if (!still)
+		{
+			gpu_compute_push_block(1, uniforms, sizeof(*uniforms));
+			gpu_compute_dispatch(compute, (cells * cells + 63) / 64, 1, 1);
+		}
 		gpu_compute_end(compute);
 	}
+	clouds->job_first_pass = clouds->pass_count;
+	clouds->job_passes = count;
+	clouds->pass_count += count;
+	clouds->jobs_passes += count;
+	clouds->jobs_coarse += still ? 0u : 1u;
 	clouds->job_fence = gpu_aside_submit();
 	clouds->job_discard = compute == NULL;
 	clouds->job_ticks = SDL_GetTicksNS();
@@ -935,13 +944,11 @@ static void apply_job(clouds_t *clouds, const scene_uniforms_t *scene, cloud_uni
 		{ clouds->staged_texture, gpu.nearest_clamp },
 	};
 	uint32_t cells;
-	uint32_t groups;
 	gpu_compute_pass_t *compute;
 
 	SDL_memcpy(uniforms.dome, clouds->job_dome, sizeof(uniforms.dome));
 	SDL_memcpy(uniforms.refresh, clouds->job_refresh, sizeof(uniforms.refresh));
 	cells = clouds->dome_size / (uint32_t)SDL_max(uniforms.dome[1], 1.0f);
-	groups = uniforms.refresh[3] > 0.5f ? ((uint32_t)uniforms.refresh[3] - (uint32_t)uniforms.refresh[2] + 63) / 64 : (cells * cells + 63) / 64;
 	SDL_zero(dome);
 	dome.texture = clouds->dome_texture;
 	compute = gpu_compute_begin_described(&dome, 1, NULL, 0);
@@ -952,8 +959,19 @@ static void apply_job(clouds_t *clouds, const scene_uniforms_t *scene, cloud_uni
 	gpu_compute_pipeline(compute, clouds->apply_pipeline);
 	gpu_compute_textures(compute, 0, textures, 5);
 	gpu_compute_push_block(0, scene, sizeof(*scene));
-	gpu_compute_push_block(1, &uniforms, sizeof(uniforms));
-	gpu_compute_dispatch(compute, groups, 1, 1);
+	// (the same passes, each its texels; or the coarse dome's cells)
+	for (uint32_t p = 0; p < clouds->job_passes; p++)
+	{
+		uint32_t groups = still_pass(clouds->job_first_pass + p, cells, uniforms.dome, uniforms.refresh);
+
+		gpu_compute_push_block(1, &uniforms, sizeof(uniforms));
+		gpu_compute_dispatch(compute, groups, 1, 1);
+	}
+	if (clouds->job_passes == 0)
+	{
+		gpu_compute_push_block(1, &uniforms, sizeof(uniforms));
+		gpu_compute_dispatch(compute, (cells * cells + 63) / 64, 1, 1);
+	}
 	gpu_compute_end(compute);
 }
 

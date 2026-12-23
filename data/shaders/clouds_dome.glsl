@@ -38,7 +38,8 @@ layout(set = READWRITE_SET, binding = 0, rgba16f) uniform writeonly image2D shad
 layout(set = READWRITE_SET, binding = 0, rgba16f) uniform image2D dome_image;
 #else
 // (DOME_ASIDE, clouds_dome_aside.comp: not the dome but the work aside's
-// own picture, a texel for each cell marched; clouds.h)
+// own picture, the dome's size: a still pass's marches at their texels,
+// the coarse dome's at their cells; clouds.h)
 layout(set = READWRITE_SET, binding = 0, rgba16f) uniform writeonly image2D dome_image;
 #endif
 #ifdef DOME_APPLY
@@ -789,9 +790,11 @@ void main()
 			texel += ivec2(position & 3u, position >> 2u);
 		}
 #if defined(DOME_APPLY)
-		store(texel, texelFetch(staged_map, cell, 0));
+		store(texel, texelFetch(staged_map, texel, 0));
 #elif defined(DOME_ASIDE)
-		imageStore(dome_image, cell, march(dome_direction((vec2(texel) + 0.5) / dome.x), texel_jitter(texel, refresh.y)));
+		// (aside: kept at its own texel of the work's picture, the dome's
+		// size: passes of any of the sixteen texels in one piece of work)
+		imageStore(dome_image, texel, march(dome_direction((vec2(texel) + 0.5) / dome.x), texel_jitter(texel, refresh.y)));
 #else
 		store(texel, march(dome_direction((vec2(texel) + 0.5) / dome.x), texel_jitter(texel, refresh.y)));
 #endif
