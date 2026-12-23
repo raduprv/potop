@@ -173,7 +173,6 @@ int main(void)
 		gpu_compute_layout_t layout = { 0, 0, 1, 0, 64, 0, 0 };
 		gpu_compute_pipeline_t *compute = gpu_load_compute("rays_test.comp", &layout);
 		gpu_buffer_t *words = gpu_create_buffer(SDL_GPU_BUFFERUSAGE_COMPUTE_STORAGE_WRITE, 256);
-		SDL_GPUStorageBufferReadWriteBinding output;
 		gpu_compute_pass_t *pass;
 		gpu_readback_t *readback = gpu_readback_create(sizeof(uint32_t) * 2);
 		gpu_fence_t *fence = NULL;
@@ -181,9 +180,7 @@ int main(void)
 
 		instance.bottom = bottom;
 		failed |= !gpu_ray_top_set(top, &instance, 1);
-		SDL_zero(output);
-		output.buffer = words;
-		pass = compute != NULL ? gpu_compute_begin(NULL, 0, &output, 1) : NULL;
+		pass = compute != NULL ? gpu_compute_begin(NULL, 0, &words, 1) : NULL;
 		if (pass == NULL)
 		{
 			printf("no compute pass for the rays\n");
