@@ -10,6 +10,10 @@
 #define IMPOSTOR_PLANT_AUTUMN_SPREAD 0.12f
 // Raise when a plant's pictures are made differently: only theirs are baked again
 #define IMPOSTOR_PLANT_BAKE_VERSION 5
+// The same for what is not a plant. 1: the pictures baked from the packed
+// vertices between 23 Dec's two commits had nothing in them (what unpacks
+// the vertices was not pushed for them: every corner at one point)
+#define IMPOSTOR_OBJECT_BAKE_VERSION 1
 
 #include <SDL3/SDL.h>
 
@@ -351,7 +355,8 @@ static uint64_t hash_bytes(uint64_t hash, const void *data, size_t size)
 static uint64_t cache_key(const object_model_t *model, const object_texture_cache_t *textures, const picture_layout_t *layout)
 {
 	uint64_t hash = 0xCBF29CE484222325ull;
-	int32_t how[6] = { IMPOSTOR_VERSION, layout->grid_x, layout->grid_y, layout->cell_pixels, layout->plant ? IMPOSTOR_PLANT_BAKE_VERSION : 0, layout->month_index };
+	int32_t how[6] = { IMPOSTOR_VERSION, layout->grid_x, layout->grid_y, layout->cell_pixels, layout->plant ? IMPOSTOR_PLANT_BAKE_VERSION : IMPOSTOR_OBJECT_BAKE_VERSION,
+		layout->month_index };
 
 	hash = hash_bytes(hash, how, sizeof(how));
 	// (the pictures are framed by the model's sphere: a new one, new pictures)
@@ -576,7 +581,7 @@ static bool bake(impostor_baker_t *baker, const object_model_t *model, const pic
 					// (no autumn in the picture: the season left at none, nothing
 					// turns or falls)
 					gpu_push_block(GPU_STAGE_VERTEX, 0, &vertex_uniforms,
-						layout->plant ? sizeof(vertex_uniforms) : sizeof(int32_t) * 4 + sizeof(float) * 4);
+						layout->plant ? sizeof(vertex_uniforms) : offsetof(bake_vertex_uniforms_t, season));
 					gpu_pass_textures(pass, GPU_STAGE_FRAGMENT, 0, &texture_binding, 1);
 					gpu_push_block(GPU_STAGE_FRAGMENT, 0, &fragment_uniforms, sizeof(fragment_uniforms));
 					gpu_draw_indexed(pass, (uint32_t)material->index_count, 1, (uint32_t)material->index_offset, 0, 0);
