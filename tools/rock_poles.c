@@ -22,7 +22,7 @@
 #define END_WIDTH 160
 #define END_COUNT 10                       // (the last: iron)
 #define INSET 1.5f
-#define THICK_RADIUS 0.062f                // a pole over it is a post
+#define THICK_RADIUS 0.083f                // a pole over it is a post
 #define OVERLAP 0.20f                      // up its end, over into its start
 
 typedef struct
