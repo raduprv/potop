@@ -203,8 +203,19 @@ static float carve(const boulder_t *boulder, const float at[3], float finest, wo
 		sum += weight;
 		level += weight * fabsf(boulder->planes[i][1]);
 	}
-	distance = (most + rounding * logf(sum)) * narrow;
+	distance = most + rounding * logf(sum);
 	level /= sum;
+	if (plan->worn > 0.0f)
+	{
+		// (toward the egg in it)
+		float in[3] = { q[0] / plan->size[0], q[1] / plan->size[1], q[2] / plan->size[2] };
+		float steep[3] = { in[0] / plan->size[0], in[1] / plan->size[1], in[2] / plan->size[2] };
+		float across = sqrtf(in[0] * in[0] + in[1] * in[1] + in[2] * in[2]);
+		float egg = across * (across - 1.0f) / (sqrtf(steep[0] * steep[0] + steep[1] * steep[1] + steep[2] * steep[2]) + 1e-6f);
+
+		distance += (egg - distance) * plan->worn;
+	}
+	distance *= narrow;
 	worn->edge = 1.0f - smooth_step(0.0f, 0.16f, most - second);
 	// The weather. (Broken more along its edges)
 	{
@@ -214,6 +225,10 @@ static float carve(const boulder_t *boulder, const float at[3], float finest, wo
 		// (what stands out between its hollows is blunt, they are deep)
 		float knobs = noise(own[0] * 4.7f, own[1] * 4.7f, own[2] * 4.7f, seed + 21u);
 
+		// (a big one has bigger breaks too)
+		float big = fminf(fminf(plan->size[0], plan->size[1]), plan->size[2]) - 0.7f;
+
+		distance += big > 0.0f ? amount * fminf(big, 1.2f) * 0.13f * facet_noise(own[0] * 0.75f, own[1] * 0.75f, own[2] * 0.75f, seed + 18u) : 0.0f;
 		distance += amount * (0.050f * breaks + 0.018f * facet_noise(own[0] * 4.3f, own[1] * 4.3f, own[2] * 4.3f, seed + 22u) + 0.012f * knobs);
 		if (finest < 0.028f)
 		{
@@ -297,6 +312,30 @@ void boulder_look(const boulder_t *boulder, const float at[3], rock_told_t *told
 	told->fresh = 0.0f;
 	told->crack = smooth_step(0.004f, 0.055f, worn.hollow);
 	told->stain = 0.0f;
+	if (boulder->plan.worn > 0.0f)
+	{
+		// Each from its own hill: its color (stain, looked up by the bake),
+		// bands through some, a pale vein or two through others
+		uint32_t seed = boulder->plan.seed;
+		float way[3] = { random_signed(seed, 510u), random_signed(seed, 511u), random_signed(seed, 512u) };
+		float bent = 0.06f * noise(at[0] * 2.3f, at[1] * 2.3f, at[2] * 2.3f, seed + 80u);
+		float along;
+
+		unit(way);
+		along = (at[0] - boulder->plan.at[0]) * way[0] + (at[1] - boulder->plan.at[1]) * way[1] + (at[2] - boulder->plan.at[2]) * way[2] + bent;
+		told->stain = random_of(seed, 501u);
+		told->tone = 0.6f * told->tone;
+		if (random_of(seed, 502u) < 0.5f)
+		{
+			told->tone += 0.9f * noise(along * 26.0f, 0.5f, 0.5f, seed + 81u) + 0.4f * noise(along * 70.0f, 0.5f, 0.5f, seed + 82u);
+		}
+		if (random_of(seed, 503u) < 0.45f)
+		{
+			float off = fabsf(noise(at[0] * 1.9f, at[1] * 1.9f, at[2] * 1.9f, seed + 83u) + 0.12f * noise(at[0] * 9.0f, at[1] * 9.0f, at[2] * 9.0f, seed + 84u));
+
+			told->fresh = 1.0f - smooth_step(0.008f, 0.030f, off);
+		}
+	}
 }
 
 void boulder_bounds(const boulder_t *boulder, float low[3], float high[3])

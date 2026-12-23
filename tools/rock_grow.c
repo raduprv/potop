@@ -2943,6 +2943,7 @@ static bool read_boulder(line_t *line, rock_boulder_t *boulder)
 			: strcmp(key, "knocked") == 0 ? next_number(line, &boulder->knocked)
 			: strcmp(key, "round") == 0 ? next_number(line, &boulder->round)
 			: strcmp(key, "rough") == 0 ? next_number(line, &boulder->rough)
+			: strcmp(key, "worn") == 0 ? next_number(line, &boulder->worn) && boulder->worn >= 0.0f && boulder->worn <= 1.0f
 			: strcmp(key, "pits") == 0 ? next_number(line, &boulder->pits)
 			: strcmp(key, "beds") == 0 ? next_number(line, &boulder->beds) && (boulder->beds == 0.0f || boulder->beds >= 0.05f)
 			: strcmp(key, "cracks") == 0 ? next_number(line, &cracks) && cracks >= 0.0f && cracks <= (float)BOULDER_MAX_CRACKS
@@ -3212,6 +3213,26 @@ bool rock_plan_load(rock_plan_t *plan, const char *path)
 			fin = NULL;
 			crag = NULL;
 			ok = plan->boulder_count < ROCK_MAX_BOULDERS && read_boulder(&line, &plan->boulders[plan->boulder_count++]);
+			if (ok && plan->part_count > 0)
+			{
+				plan->boulders[plan->boulder_count - 1].at[0] += plan->parts[plan->part_count - 1].at[0];
+				plan->boulders[plan->boulder_count - 1].at[2] += plan->parts[plan->part_count - 1].at[1];
+			}
+		}
+		else if (strcmp(key, "part") == 0)
+		{
+			stack = NULL;
+			fin = NULL;
+			crag = NULL;
+			ok = plan->part_count < ROCK_MAX_PARTS && line.count == 4;
+			if (ok)
+			{
+				rock_part_t *part = &plan->parts[plan->part_count++];
+
+				snprintf(part->name, sizeof(part->name), "%.63s", line.words[1]);
+				line.at = 2;
+				ok = next_numbers(&line, part->at, 2);
+			}
 		}
 		else if (strcmp(key, "ring") == 0)
 		{
@@ -3238,10 +3259,10 @@ bool rock_plan_load(rock_plan_t *plan, const char *path)
 		}
 		else if (strcmp(key, "stone") == 0)
 		{
-			static const char *const names[] = { "granite", "sandstone", "quartzite", "limestone" };
+			static const char *const names[] = { "granite", "sandstone", "quartzite", "limestone", "river" };
 
 			ok = false;
-			for (int s = 0; s < 4 && line.count == 2; s++)
+			for (int s = 0; s < 5 && line.count == 2; s++)
 			{
 				if (strcmp(line.words[1], names[s]) == 0)
 				{

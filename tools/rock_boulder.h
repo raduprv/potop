@@ -13,6 +13,7 @@
 //     knocked 0..1               how much of its corners is gone (0.5)
 //     round M                    how round its edges are (0.05)
 //     rough 0..                  how uneven it is (1)
+//     worn 0..1                  how far a river has rolled it round (0); such a one has its own color, bands, veins
 //     pits 0..1                  how pitted (0.4)
 //     cracks N                   that run into it (0, at most 3)
 //     beds M                     layered: how thick its beds are, about (0: not)
@@ -39,6 +40,7 @@ typedef struct
 	float knocked;
 	float round;
 	float rough;
+	float worn;
 	float pits;
 	int cracks;
 	float beds;

@@ -6,7 +6,8 @@
 //   potop_rock PLAN.rock [options]
 //
 // Options:
-//   --out FILE.pobj            the object (nothing written without it, but a sheet)
+//   --out FILE.pobj            the object (nothing written without it, but a sheet). A plan with parts: its textures are named
+//                              by it, the objects by the parts, in the same folder
 //   --data DIR                 the game's data directory (data): the granite's textures are named from it
 //   --textures SIZE            its own textures, baked (2048, 4096...): NAME_color.png, NAME_normal.png and NAME_orm.png in
 //                              DIR/props/textures, NAME the object's. Without it the granite is laid on it from the sides
@@ -105,6 +106,135 @@ static bool save_textures(const rock_textures_t *textures, const char *output, c
 		}
 		fclose(file);
 		printf("%s\n", path);
+	}
+	return true;
+}
+
+// One of a plan's parts, out of the mesh of them all: the triangles nearest
+// it, its middle moved to where an object's is
+static bool take_part(const rock_plan_t *plan, int which, const prop_mesh_t *all, prop_mesh_t *part)
+{
+	const rock_part_t *own = &plan->parts[which];
+	const prop_material_t *source = &all->materials[0];
+	uint32_t *numbers = malloc(all->vertex_count * sizeof(*numbers));
+	prop_material_t *material = &part->materials[0];
+	size_t first = 0;
+
+	*part = *all;
+	part->vertices = malloc(all->vertex_count * sizeof(*part->vertices));
+	part->indices = malloc(all->index_count * sizeof(*part->indices));
+	part->vertex_count = 0;
+	part->index_count = 0;
+	if (numbers == NULL || part->vertices == NULL || part->indices == NULL)
+	{
+		free(numbers);
+		prop_mesh_free(part);
+		return false;
+	}
+	part->vertex_capacity = all->vertex_count;
+	part->index_capacity = all->index_count;
+	memset(numbers, 0xFF, all->vertex_count * sizeof(*numbers));
+	for (int k = 0; k < 3; k++)
+	{
+		part->minimum[k] = INFINITY;
+		part->maximum[k] = -INFINITY;
+	}
+	for (int level = 0; level < ROCK_LEVELS; level++)
+	{
+		size_t count = level == 0 ? source->own_index_count : source->lod_index_count[level - 1];
+		size_t before = part->index_count;
+
+		for (size_t i = first; i + 2 < first + count; i += 3)
+		{
+			float middle[2] = { 0.0f, 0.0f };
+			float nearest = INFINITY;
+			int of = 0;
+
+			for (int k = 0; k < 3; k++)
+			{
+				middle[0] += all->vertices[all->indices[i + (size_t)k]].position[0] / 3.0f;
+				middle[1] += all->vertices[all->indices[i + (size_t)k]].position[2] / 3.0f;
+			}
+			for (int p = 0; p < plan->part_count; p++)
+			{
+				float x = middle[0] - plan->parts[p].at[0] * plan->scale, z = middle[1] - plan->parts[p].at[1] * plan->scale;
+
+				if (x * x + z * z < nearest)
+				{
+					nearest = x * x + z * z;
+					of = p;
+				}
+			}
+			for (int k = 0; k < 3 && of == which; k++)
+			{
+				uint32_t vertex = all->indices[i + (size_t)k];
+
+				if (numbers[vertex] == 0xFFFFFFFFu)
+				{
+					object_file_vertex_t *copy = &part->vertices[part->vertex_count];
+
+					numbers[vertex] = (uint32_t)part->vertex_count++;
+					*copy = all->vertices[vertex];
+					copy->position[0] -= own->at[0] * plan->scale;
+					copy->position[2] -= own->at[1] * plan->scale;
+					for (int c = 0; c < 3; c++)
+					{
+						part->minimum[c] = fminf(part->minimum[c], copy->position[c]);
+						part->maximum[c] = fmaxf(part->maximum[c], copy->position[c]);
+					}
+				}
+				part->indices[part->index_count++] = numbers[vertex];
+			}
+		}
+		first += count;
+		if (level == 0)
+		{
+			material->own_index_count = part->index_count;
+		}
+		else
+		{
+			material->lod_index_count[level - 1] = part->index_count - before;
+		}
+		if (count > 0 && part->index_count == before)
+		{
+			free(numbers);
+			prop_mesh_free(part);
+			fprintf(stderr, "potop_rock: nothing is left of part '%s' at level %d\n", own->name, level);
+			return false;
+		}
+	}
+	free(numbers);
+	return mesh_order(part);
+}
+
+// Every part an object of its own, beside where the whole would be
+static bool write_parts(const rock_plan_t *plan, const prop_mesh_t *all, const char *output)
+{
+	const char *slash = strrchr(output, '/');
+
+	for (int p = 0; p < plan->part_count; p++)
+	{
+		char path[PROP_PATH_LENGTH + 80];
+		prop_mesh_t part;
+		bool ok;
+
+		if (!take_part(plan, p, all, &part))
+		{
+			return false;
+		}
+		snprintf(path, sizeof(path), "%.*s%s.pobj", slash != NULL ? (int)(slash - output) + 1 : 0, output, plan->parts[p].name);
+		ok = prop_write(path, &part);
+		if (ok)
+		{
+			printf("%s: %zu, %zu, %zu, %zu triangles, %.1f x %.1f x %.1f m\n", path, part.materials[0].own_index_count / 3, part.materials[0].lod_index_count[0] / 3,
+				part.materials[0].lod_index_count[1] / 3, part.materials[0].lod_index_count[2] / 3, (double)(part.maximum[0] - part.minimum[0]),
+				(double)(part.maximum[1] - part.minimum[1]), (double)(part.maximum[2] - part.minimum[2]));
+		}
+		prop_mesh_free(&part);
+		if (!ok)
+		{
+			return false;
+		}
 	}
 	return true;
 }
@@ -486,12 +616,12 @@ int main(int argument_count, char **arguments)
 	if (ok && output != NULL)
 	{
 		ok = (textures.size > 0 ? save_textures(&textures, output, data_directory, &mesh.materials[0])
-			: prop_style_textures(style, data_directory, false, mesh.materials[0].textures)) && prop_write(output, &mesh);
-		if (ok)
+			: prop_style_textures(style, data_directory, false, mesh.materials[0].textures)) && (plan.part_count > 0 ? write_parts(&plan, &mesh, output) : prop_write(output, &mesh));
+		if (ok && plan.part_count == 0)
 		{
 			printf("%s\n", output);
 		}
-		else
+		else if (!ok)
 		{
 			fprintf(stderr, "potop_rock: %s\n", prop_last_error());
 		}

@@ -709,7 +709,7 @@ static float fine_distance(const rock_surface_t *surface, const float at[3])
 	float pits = noise(turned_x * 17.0f, y * 17.0f, turned_z * 17.0f, 42u);
 
 	// (quartzite: hard and tight, hardly pitted)
-	rough *= surface->stone == ROCK_QUARTZITE ? 0.35f : 1.0f;
+	rough *= surface->stone == ROCK_QUARTZITE ? 0.35f : (surface->stone == ROCK_RIVER ? 0.22f : 1.0f);
 	return surface->distance(surface->context, at) + rough * (0.0035f * noise(turned_x * 31.0f, y * 31.0f, turned_z * 31.0f, 43u) + 0.010f * ramp(0.25f, 0.8f, pits)
 		+ 0.005f * noise(turned_x * 9.0f, y * 9.0f, turned_z * 9.0f, 44u));
 }
@@ -1133,6 +1133,25 @@ static void find_color(const rock_surface_t *surface, const spot_t *spot, float 
 		color[1] = shade * (0.500f + 0.010f * weathered - 0.055f * rust - 0.012f * tone);
 		color[2] = shade * (0.480f + 0.012f * weathered - 0.150f * rust - 0.012f * tone);
 		*rough = 0.70f + 0.14f * crevice + 0.10f * rust + 0.05f * patches;
+		return;
+	}
+	if (surface->stone == ROCK_RIVER)
+	{
+		// Gray, green, rust brown, pale; darker where the water comes to
+		static const float kinds[5][3] = { { 0.440f, 0.440f, 0.435f }, { 0.375f, 0.390f, 0.375f }, { 0.460f, 0.410f, 0.370f }, { 0.550f, 0.535f, 0.500f }, { 0.340f, 0.335f, 0.335f } };
+		int kind = told.stain < 0.36f ? 0 : (told.stain < 0.56f ? 1 : (told.stain < 0.74f ? 2 : (told.stain < 0.88f ? 3 : 4)));
+		float mottled = noise(p[0] * 14.0f, p[1] * 14.0f, p[2] * 14.0f, 61u) * 0.6f + noise(p[0] * 37.0f, p[1] * 37.0f, p[2] * 37.0f, 62u) * 0.4f;
+		float damp = 1.0f - ramp(0.02f, 0.22f, p[1] + 0.05f * stains);
+
+		shade = 1.0f + 0.10f * tone + 0.09f * mottled + 0.05f * patches - 0.30f * ramp(0.2f, 0.8f, crevice) - 0.22f * damp;
+		shade = fmaxf(shade, 0.2f);
+		for (int k = 0; k < 3; k++)
+		{
+			color[k] = shade * (kinds[kind][k] + (0.68f - kinds[kind][k]) * 0.75f * fresh);
+		}
+		color[1] += 0.012f * damp;
+		color[2] -= 0.020f * damp;
+		*rough = 0.62f + 0.06f * mottled + 0.14f * crevice - 0.10f * damp;
 		return;
 	}
 	if (surface->stone == ROCK_LIMESTONE)
