@@ -95,6 +95,8 @@ typedef struct
 	float job_refresh[4];
 	uint64_t job_ticks;                  // when it was sent (ns)
 	uint32_t jobs_done;                  // since the console last asked: how many were put into the dome,
+	uint32_t jobs_passes;                // how many of the still dome's passes (a 64th of it each) they marched, those sent,
+	uint32_t jobs_coarse;                // how many of them were the coarse dome whole,
 	uint32_t jobs_dropped;               // how many let go,
 	uint32_t jobs_waited;                // how many waited for (the clouds' map or the flocks' about to change under them),
 	double jobs_seconds;                 // the time from sent to found done, of those done, summed

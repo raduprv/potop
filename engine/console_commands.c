@@ -2045,7 +2045,15 @@ void console_run_command(console_t *console, potop_t *potop, const char *line, c
 				"the frames it waited behind and the frame that looked, not what it cost the card), %u let go, %u waited for",
 				seconds, clouds->jobs_done, (double)clouds->jobs_done / seconds,
 				clouds->jobs_done > 0 ? clouds->jobs_seconds * 1000.0 / (double)clouds->jobs_done : 0.0, clouds->jobs_dropped, clouds->jobs_waited);
+			// (the work done, to set beside what the refresh asks for:
+			// below it, the dome falls behind)
+			SDL_Log("  they marched %u passes of the still dome, a 64th of it each (%.1f a second; the refresh of %.2f s asks for %.1f), and "
+				"the coarse dome whole %u times (the eye moving)", clouds->jobs_passes, (double)clouds->jobs_passes / seconds,
+				(double)potop->settings.render.cloud_refresh_seconds,
+				64.0 / (double)SDL_max(potop->settings.render.cloud_refresh_seconds, 0.01f), clouds->jobs_coarse);
 		}
+		clouds->jobs_passes = 0;
+		clouds->jobs_coarse = 0;
 		clouds->jobs_done = 0;
 		clouds->jobs_dropped = 0;
 		clouds->jobs_waited = 0;

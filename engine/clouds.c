@@ -888,7 +888,12 @@ static bool start_job(clouds_t *clouds, const scene_uniforms_t *scene, cloud_uni
 		uniforms->refresh[1] = (float)((clouds->pass_count >> 6) & 1023u);
 		clouds->pass_count += count;
 		clouds->passes_due += (float)(owed - count) / (float)unit;
+		clouds->jobs_passes += count;
 		groups = (end - first + 63) / 64;
+	}
+	else
+	{
+		clouds->jobs_coarse++;
 	}
 	if (!gpu_aside_begin())
 	{
