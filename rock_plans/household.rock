@@ -1,0 +1,30 @@
+# Baskets, sacks of flour, firewood: rock_household.h says how they are made; one set of textures for all
+
+stone wood
+sheet household
+moss 0
+lichen 0
+
+part basket_round 0 0
+item round_basket seed 1
+
+part basket_long 3 0
+item long_basket seed 2
+
+part sack_flour 6 0
+item sack seed 3
+
+part sack_tied 9 0
+item tied_sack seed 4
+
+part sack_open 0 3
+item open_sack seed 5
+
+part sack_pile 3 3
+item sack_pile seed 6
+
+part fire_logs 6 3
+item fire_logs seed 7
+
+part firewood_stack 9 3
+item firewood seed 8

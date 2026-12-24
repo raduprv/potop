@@ -29,6 +29,8 @@
 //   tent KIND [seed N]           ridge, low_ridge, fly, lean_to, pavilion, long, square, bell, stall, dome, tunnel, army
 //   sheet goods                  its things, all from one sheet: rock_goods.h
 //   thing KIND [seed N]          bench, log_bench, outhouse, fire_spit, fire_pit, chest, open_chest, crate, long_crate, slatted_crate, open_crate, table, pallet, fire_cauldron
+//   sheet household              its baskets, sacks, firewood, all from one sheet: rock_household.h
+//   item KIND [seed N]           round_basket, long_basket, sack, tied_sack, open_sack, sack_pile, fire_logs, firewood
 //   sheet machines               its machines, all from one sheet: rock_machines.h
 //   machine KIND [seed N]        drum, red_drum, jerrycan, red_jerrycan, solar_panel, diesel_generator, reactor
 //   sheet poles|wattle           all its limbs wrapped in one sheet of skins: rock_poles.h
@@ -69,6 +71,7 @@
 #include "rock_tent.h"
 #include "rock_goods.h"
 #include "rock_machines.h"
+#include "rock_household.h"
 #include "rock_wood.h"
 
 #define ROCK_MAX_JOINTS 4
@@ -170,6 +173,8 @@ typedef struct
 	int thing_count;
 	rock_machine_t machines[ROCK_MAX_MACHINES];
 	int machine_count;
+	rock_item_t items[ROCK_MAX_ITEMS];
+	int item_count;
 	int wood_count;
 	rock_wood_t wood[ROCK_MAX_WOOD];
 	int nail_count;

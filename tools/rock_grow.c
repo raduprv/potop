@@ -2833,6 +2833,22 @@ bool rock_grow(const rock_plan_t *plan, const rock_settings_t *settings, prop_me
 
 	memset(mesh_out, 0, sizeof(*mesh_out));
 	memset(textures_out, 0, sizeof(*textures_out));
+	if (plan->planks && plan->planks_sheet == PLANKS_HOUSEHOLD)
+	{
+		if (plan->item_count == 0 || plan->wood_count > 0 || plan->tent_count > 0 || plan->thing_count > 0 || plan->machine_count > 0)
+		{
+			return rock_error("A sheet of household things is for its items alone, one at least");
+		}
+		if (!household_grow(plan->items, plan->item_count, settings->texture_size > 0 ? settings->texture_size : 2048, mesh_out, textures_out, report_out->triangles, report_out->errors))
+		{
+			return rock_error("Out of memory for the household things");
+		}
+		mesh_out->moss = plan->moss;
+		mesh_out->lichen = plan->lichen;
+		report_out->pieces = plan->item_count;
+		report_out->meshed_triangles = report_out->triangles[0];
+		return true;
+	}
 	if (plan->planks && plan->planks_sheet == PLANKS_MACHINES)
 	{
 		if (plan->machine_count == 0 || plan->wood_count > 0 || plan->tent_count > 0 || plan->thing_count > 0)
@@ -3687,7 +3703,7 @@ bool rock_plan_load(rock_plan_t *plan, const char *path)
 		}
 		else if (strcmp(key, "sheet") == 0)
 		{
-			static const char *const names[PLANKS_COUNT] = { "planks", "tall_planks", "poles", "wattle", "canvas", "tarp", "striped", "striped_blue", "olive", "nylon", "goods", "machines" };
+			static const char *const names[PLANKS_COUNT] = { "planks", "tall_planks", "poles", "wattle", "canvas", "tarp", "striped", "striped_blue", "olive", "nylon", "goods", "machines", "household" };
 
 			ok = false;
 			for (int s = 0; s < PLANKS_COUNT && line.count == 2; s++)
@@ -3755,6 +3771,34 @@ bool rock_plan_load(rock_plan_t *plan, const char *path)
 					grow_part(part, thing->at[0] + THING_REACH, thing->at[1] + THING_REACH);
 				}
 				plan->thing_count++;
+			}
+		}
+		else if (strcmp(key, "item") == 0)
+		{
+			rock_part_t *part = plan->part_count > 0 ? &plan->parts[plan->part_count - 1] : NULL;
+			rock_item_t *item = &plan->items[plan->item_count < ROCK_MAX_ITEMS ? plan->item_count : 0];
+			float seed = 1.0f + (float)plan->item_count;
+
+			stack = NULL;
+			fin = NULL;
+			crag = NULL;
+			ok = plan->item_count < ROCK_MAX_ITEMS && line.count >= 2 && item_kind(line.words[1], &item->kind);
+			line.at = 3;
+			if (ok && line.count > 2)
+			{
+				ok = line.count == 4 && strcmp(line.words[2], "seed") == 0 && next_number(&line, &seed);
+			}
+			if (ok)
+			{
+				item->seed = (uint32_t)seed;
+				item->at[0] = part != NULL ? part->at[0] : 0.0f;
+				item->at[1] = part != NULL ? part->at[1] : 0.0f;
+				if (part != NULL)
+				{
+					grow_part(part, item->at[0] - ITEM_REACH, item->at[1] - ITEM_REACH);
+					grow_part(part, item->at[0] + ITEM_REACH, item->at[1] + ITEM_REACH);
+				}
+				plan->item_count++;
 			}
 		}
 		else if (strcmp(key, "machine") == 0)
