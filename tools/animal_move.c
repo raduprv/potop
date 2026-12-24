@@ -25,6 +25,7 @@ typedef struct
 	float ahead[2];                        // its place on the ground, ahead of where it stands
 	float inward[2];                       // and nearer the middle line
 	float lift[2];                         // how high it swings
+	float late[2];                         // above 0: it hangs behind longer, then comes under quicker
 	// The foot from the wrist (the hock) down, leaning over its toes
 	// (radians): as it lands, half way, as it leaves, swinging, reaching
 	float lean[2][5];
@@ -199,7 +200,7 @@ static void step_foot(const animal_t *animal, const way_t *way, int leg, float p
 		vector_t to;
 		float to_yaw;
 		vector_t next;
-		float amount = number_ease(t);
+		float amount = number_ease(powf(t, 1.0f + way->late[pair]));
 
 		body_way(way, landed + 1.0f + 0.5f * duty, &to, &to_yaw);
 		next = vector_add(to, turn_vector(turn_about(0.0f, 1.0f, 0.0f, to_yaw), home));
@@ -916,24 +917,29 @@ bool hare_moves(const animal_t *animal, animal_moves_t *moves)
 	// front ones)
 	way_t walk = {
 		.name = "walk", .seconds = 0.50f, .meters = 0.42f,
-		.touch = { 0.40f, 0.58f, 0.0f, 0.05f }, .duty = { 0.53f, 0.61f }, .ahead = { 0.040f, -0.105f }, .inward = { 0.008f, 0.0f }, .lift = { 0.035f, 0.040f },
+		.touch = { 0.58f, 0.40f, 0.0f, 0.08f }, .duty = { 0.53f, 0.61f }, .ahead = { 0.040f, -0.105f }, .inward = { 0.008f, 0.0f }, .lift = { 0.035f, 0.040f }, .late = { 0.0f, 0.15f },
 		.lean = { { -0.20f, 0.10f, 0.80f, 1.40f, -0.25f }, { 0.45f, 0.95f, 2.50f, 1.55f, 0.45f } }, .blade_swing = { 3.6f, 0.0f },
 		.height = 0.046f, .bob = 0.006f, .bob_phase = -0.05f, .bob_times = 1, .pitch = -0.27f, .rock = 0.22f, .rock_phase = -0.03f, .arch = 0.28f, .flex = 0.36f, .flex_phase = 0.30f,
 		.neck_up = 0.02f, .head_up = -0.20f, .head_nod = 0.02f, .tail_up = -0.45f, .ears_back = 0.05f
 	};
+	// (its gallop, after a film of a mountain hare: the feet down one after
+	// the other, hind, hind, front, front, then all of them off the ground,
+	// gathered under it)
 	way_t trot = {
-		.name = "trot", .seconds = 0.36f, .meters = 1.05f,
-		.touch = { 0.52f, 0.44f, 0.0f, 0.03f }, .duty = { 0.20f, 0.27f }, .ahead = { 0.015f, -0.065f }, .inward = { 0.010f, 0.0f }, .lift = { 0.050f, 0.060f },
-		.lean = { { -0.25f, 0.15f, 1.00f, 1.60f, -0.30f }, { 0.20f, 0.50f, 2.40f, 1.60f, 0.10f } }, .blade_swing = { 3.6f, 0.0f },
-		.height = 0.022f, .bob = 0.020f, .bob_phase = -0.06f, .bob_times = 1, .pitch = -0.12f, .rock = 0.22f, .rock_phase = 0.00f, .arch = 0.18f, .flex = 0.50f, .flex_phase = 0.25f,
-		.neck_up = -0.14f, .head_up = -0.16f, .head_nod = 0.02f, .tail_up = -0.35f, .ears_back = 0.06f
+		.name = "trot", .seconds = 0.29f, .meters = 1.20f,
+		.touch = { 0.51f, 0.31f, 0.0f, 0.17f }, .duty = { 0.28f, 0.30f }, .ahead = { -0.010f, -0.055f }, .inward = { 0.010f, 0.0f }, .lift = { 0.055f, 0.055f }, .late = { 0.0f, 0.22f },
+		.lean = { { -0.25f, 0.15f, 1.00f, 1.60f, -0.30f }, { 0.30f, 0.80f, 2.25f, 1.60f, 0.35f } }, .blade_swing = { 3.8f, 0.0f },
+		.height = 0.038f, .bob = 0.012f, .bob_phase = 0.40f, .bob_times = 1, .pitch = -0.26f, .rock = 0.22f, .rock_phase = -0.03f, .arch = 0.28f, .flex = 0.40f, .flex_phase = 0.35f,
+		.neck_up = -0.06f, .head_up = -0.16f, .head_nod = 0.02f, .tail_up = -0.35f, .ears_back = 0.12f
 	};
+	// (the same, flat out: off the ground a second time, stretched, between
+	// the hind feet and the front ones)
 	way_t run = {
 		.name = "run", .seconds = 0.23f, .meters = 2.20f,
-		.touch = { 0.50f, 0.42f, 0.0f, 0.03f }, .duty = { 0.080f, 0.130f }, .ahead = { 0.020f, -0.015f }, .inward = { 0.014f, 0.0f }, .lift = { 0.070f, 0.080f },
-		.lean = { { -0.30f, 0.20f, 1.15f, 1.85f, -0.35f }, { 0.40f, 0.60f, 2.30f, 1.80f, 0.15f } }, .blade_swing = { 3.4f, 0.0f },
-		.height = 0.004f, .bob = 0.026f, .bob_phase = -0.04f, .bob_times = 1, .rock = 0.12f, .rock_phase = 0.0f, .arch = -0.04f, .flex = 0.70f, .flex_phase = 0.20f,
-		.neck_up = -0.32f, .head_up = -0.10f, .head_nod = 0.03f, .tail_up = 0.1f, .ears_back = 0.75f
+		.touch = { 0.55f, 0.42f, 0.0f, 0.10f }, .duty = { 0.110f, 0.145f }, .ahead = { 0.000f, -0.040f }, .inward = { 0.014f, 0.0f }, .lift = { 0.070f, 0.075f }, .late = { 0.0f, 0.06f },
+		.lean = { { -0.30f, 0.20f, 1.15f, 1.85f, -0.35f }, { 0.40f, 0.70f, 2.30f, 1.80f, 0.20f } }, .blade_swing = { 3.4f, 0.0f },
+		.height = 0.016f, .bob = 0.014f, .bob_phase = 0.00f, .bob_times = 1, .pitch = -0.10f, .rock = 0.16f, .rock_phase = 0.00f, .arch = 0.08f, .flex = 0.62f, .flex_phase = 0.31f,
+		.neck_up = -0.26f, .head_up = -0.12f, .head_nod = 0.03f, .tail_up = -0.2f, .ears_back = 0.70f
 	};
 	way_t bent = walk;
 	bool ok;
