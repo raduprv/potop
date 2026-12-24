@@ -137,6 +137,13 @@ typedef struct
 	int side;                      // it goes round by this side (1, -1; 0: nothing to go round)
 	float side_seconds;            // ...and keeps to it so long
 	float back_seconds;            // turned back out of a dead end: this long it goes by that alone
+	float still_seconds;           // it means to go and does not get on: so long
+	float still_x;
+	float still_z;
+	int caught;                    // so many times in a row, there
+	float caught_x;
+	float caught_z;
+	float path_seconds;            // got out of there by a way searched for, so long at the most
 	float drift_in;                // roaming: till it changes its way a little; fleeing: till it jinks
 	float jink;                    // 1 or -1
 	bool standing;                 // roaming: it stands (listens), so long

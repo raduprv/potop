@@ -426,6 +426,25 @@ static void chaser_move(const actor_t *actor, float seconds)
 	}
 }
 
+bool potop_actor_stand_near(potop_t *potop, uint32_t id, float x, float z, float meters, float *x_out, float *z_out)
+{
+	*x_out = x;
+	*z_out = z;
+	return navigation_passable(stage_navigation, stage_ground->terrain, NULL, NULL, x, z, STAGE_GROUND_METERS);
+}
+
+void potop_actor_set_effort(potop_t *potop, uint32_t id, int effort)
+{
+}
+
+bool potop_actor_go_to(potop_t *potop, uint32_t id, float x, float z)
+{
+	stage_way[0][0] = x;
+	stage_way[0][1] = z;
+	stage_way_count = 1;
+	return actors_move_to(mind_actors, stage_navigation, stage_ground->terrain, NULL, id, x, z);
+}
+
 bool potop_actor_leap(potop_t *potop, uint32_t id)
 {
 	return actors_leap(mind_actors, id);

@@ -3,8 +3,8 @@
 // on them; let be, it goes its way, away from them; come near, it trots
 // off, looks back; rushed, shot at or too near, it runs, jinking.
 //
-// It never searches a way (no path finding): it is never after anyone and
-// has nowhere to be. It looks where it means to go with one ray
+// It does not search its ways (no path finding, but to get out of where it
+// is caught): it is never after anyone and has nowhere to be. It looks where it means to go with one ray
 // (potop_actor_heading_reach); only when that meets something it looks to
 // either side, picks the best way round, and keeps to that side till it is
 // past. What is low it leaps, when it runs (the engine's doing).
@@ -19,7 +19,7 @@
 static const float THINK_SECONDS = 0.15f;
 // How often it looks at its way, by its state; and how far ahead
 static const float LOOK_SECONDS[FOX_STATE_COUNT] = { 0.25f, 0.25f, 0.15f, 0.1f };
-static const float LOOK_METERS[FOX_STATE_COUNT] = { 3.5f, 3.5f, 5.0f, 9.0f };
+static const float LOOK_METERS[FOX_STATE_COUNT] = { 6.0f, 6.0f, 7.0f, 9.0f };
 // So far from the player it thinks and looks this many times less often
 static const float FAR_METERS = 120.0f;
 static const float FAR_SLOWER = 4.0f;
@@ -29,6 +29,11 @@ static const float ROUND_ROOM_METERS = 1.0f;       // free this far at least, or
 static const float ROUND_SIDE_SECONDS = 1.5f;      // it keeps to a side this long after
 static const float BACK_DEGREES = 110.0f;          // a way so far round is out of a dead end:
 static const float BACK_SECONDS = 1.4f;            // that way alone for so long
+static const float STILL_SECONDS = 1.6f;           // not got on this far in so long (a jump from standing is over by then): caught
+static const float STILL_METERS = 0.2f;
+static const float OUT_METERS = 8.0f;               // caught twice: by a searched way to a place so far off
+static const float OUT_NEAR_METERS = 3.0f;
+static const float OUT_SECONDS = 4.0f;
 static const float PLACE_SECONDS = 0.8f;           // where it is, noted this often
 static const float PLACE_NEAR_METERS = 2.5f;
 // Roaming: a spell of going, a spell of standing
@@ -173,12 +178,43 @@ static float way_round(fox_mind_t *fox, potop_t *potop, const potop_actor_info_t
 	return -1.0f;
 }
 
+// Caught, again: in something, or shut in. The one time a way is searched
+// for, out of there; false: none
+static bool way_out(fox_mind_t *fox, potop_t *potop, const potop_actor_info_t *actor, float wanted)
+{
+	for (int i = 0; i < 4; i++)
+	{
+		float heading = wanted + (float)i * 0.5f * SDL_PI_F;
+		float x;
+		float z;
+
+		if (potop_actor_stand_near(potop, fox->actor_id, actor->x + SDL_sinf(heading) * OUT_METERS, actor->z + SDL_cosf(heading) * OUT_METERS, OUT_NEAR_METERS, &x, &z))
+		{
+			potop_actor_set_effort(potop, fox->actor_id, POTOP_EFFORT_ERRAND);
+			if (potop_actor_go_to(potop, fox->actor_id, x, z))
+			{
+				fox->path_seconds = OUT_SECONDS;
+				return true;
+			}
+		}
+	}
+	return false;
+}
+
 // On, the way it means to go, or round what is there; at a pace at the most
 static void go(fox_mind_t *fox, game_t *game, potop_t *potop, const potop_actor_info_t *actor, float wanted, int pace, float look, float seconds)
 {
 	float reach;
 	float turn;
+	bool caught;
 
+	// (getting out by a way searched for)
+	fox->path_seconds -= seconds;
+	if (fox->path_seconds > 0.0f && actor->moving)
+	{
+		return;
+	}
+	fox->path_seconds = 0.0f;
 	fox->side_seconds -= seconds;
 	fox->back_seconds -= seconds;
 	if (fox->side_seconds <= 0.0f)
@@ -190,7 +226,30 @@ static void go(fox_mind_t *fox, game_t *game, potop_t *potop, const potop_actor_
 	{
 		wanted = fox->going;
 	}
-	reach = potop_actor_heading_reach(potop, fox->actor_id, wanted, look, false);
+	// (it means to go and does not: caught by its side on something its one
+	// ray goes past. Its whole body looked at, and off to the side)
+	fox->still_seconds += seconds;
+	if (distance_2d(actor->x, actor->z, fox->still_x, fox->still_z) > STILL_METERS)
+	{
+		fox->still_seconds = 0.0f;
+		fox->still_x = actor->x;
+		fox->still_z = actor->z;
+		fox->caught = fox->caught > 0 && distance_2d(actor->x, actor->z, fox->caught_x, fox->caught_z) > 1.5f ? 0 : fox->caught;
+	}
+	caught = fox->still_seconds > STILL_SECONDS;
+	if (caught)
+	{
+		fox->still_seconds = 0.0f;
+		fox->caught++;
+		fox->caught_x = actor->x;
+		fox->caught_z = actor->z;
+		game_trace_event(game, potop, fox->actor_id, "fox_caught");
+		if (fox->caught > 1 && way_out(fox, potop, actor, wanted))
+		{
+			return;
+		}
+	}
+	reach = caught ? 0.0f : potop_actor_heading_reach(potop, fox->actor_id, wanted, look, false);
 	fox->going = wanted;
 	if (reach < look)
 	{
@@ -201,6 +260,10 @@ static void go(fox_mind_t *fox, game_t *game, potop_t *potop, const potop_actor_
 		{
 			fox->going = round;
 			reach = round_reach;
+			if (caught)
+			{
+				fox->back_seconds = BACK_SECONDS;
+			}
 			game_trace_event(game, potop, fox->actor_id, "fox_round");
 		}
 		else

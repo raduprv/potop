@@ -2149,10 +2149,15 @@ static const float EFFORT_SURFACES[3][2] = { { 0.0f, 0.0f }, { 150.0f, 10.0f }, 
 #define LEAP_LOOK_METERS 0.15f
 #define LEAP_LEGS_MOST 5               // so many legs of its way made one at the most
 #define LEAP_SLACK_METERS 0.15f
+#define HOP_WIDEST_METERS 0.9f         // jumped from standing: no wider than this
+#define HOP_BEYOND_METERS 0.38f        // and down so far beyond it (its hind feet clear of it)
+#define BLOCKED_SECONDS 1.0f           // its step refused: its whole body looked at for so long
+#define LOW_SECONDS 0.6f               // a low thing in its way kept in mind this long
 #define LEAP_ASKED_METERS 0.35f        // actors_leap: as high as over a log so thick
-#define LEAP_WIDEST_METERS 1.2f        // seen by a ray: no wider than this
+#define LEAP_WIDEST_METERS 1.7f        // seen by a ray: no wider than this
 #define FASTEST_METERS_PER_SECOND 12.0f // no one on the ground goes faster
 #define REACH_EDGE_METERS 2.0f         // a heading's reach ends this far from the map's edge
+#define RUNNER_SIDE_SHARE 0.5f         // so much of its half width is stopped by things: it brushes past the rest
 #define RUNNER_HOLD_SECONDS 0.1f       // one with a run of its own, its step blocked, tries again this soon
 #define TURN_PULL 12.0f                // one with a run of its own turns no quicker than this pull outward (m/s2): no 160 degrees a second at full run
 #define LOOK_SECONDS 0.5f             // how often it looks at the path ahead
@@ -2336,8 +2341,9 @@ static bool leap_top(const actors_t *actors, const actor_type_t *type, const nav
 	float dx = to[0] - from[0];
 	float dz = to[1] - from[1];
 	float length = SDL_max(SDL_sqrtf(dx * dx + dz * dz), 0.01f);
-	float side_x = dz / length * 0.4f * type->width_meters;
-	float side_z = -dx / length * 0.4f * type->width_meters;
+	// (a little more than its half width: not through a big rock's flank)
+	float side_x = dz / length * (0.5f * type->width_meters + 0.05f);
+	float side_z = -dx / length * (0.5f * type->width_meters + 0.05f);
 	int steps = SDL_max((int)(length / (roughly ? 0.2f : 0.08f)), 1);
 	float highest = ground + type->leap_over_meters;
 	float seen = -1e9f;
@@ -3587,11 +3593,12 @@ static float low_ray_meters(const actor_type_t *type)
 }
 
 // A low thing across the way heading_radians says that it could leap: its
-// near side's distance given (a ray's hit), the leap's middle ahead, half
+// near side's distance given (a ray's hit, the ray so far aside of its
+// middle), the leap's middle ahead, half
 // of what it goes over, the ground beyond and the thing's top out. Rays and
 // the ground only, no way searched
-static bool leap_seen(const actors_t *actors, const actor_t *actor, float heading_radians, float near_meters, bool roughly, float *middle_out, float *half_out,
-	float *landing_height_out, float *top_out)
+static bool leap_seen(const actors_t *actors, const actor_t *actor, float heading_radians, float near_meters, float aside, bool roughly, float *middle_out,
+	float *half_out, float *landing_height_out, float *top_out)
 {
 	const actor_type_t *type = &actors->types[actor->type];
 	const terrain_t *terrain = actors->look_terrain;
@@ -3599,8 +3606,10 @@ static bool leap_seen(const actors_t *actors, const actor_t *actor, float headin
 	float direction_z = SDL_cosf(heading_radians);
 	float beyond = near_meters + LEAP_WIDEST_METERS;
 	float height = low_ray_meters(type);
-	float from[3] = { actor->x + direction_x * beyond, 0.0f, actor->z + direction_z * beyond };
-	float to[3] = { actor->x + direction_x * (near_meters - 0.1f), actor->y + height, actor->z + direction_z * (near_meters - 0.1f) };
+	float ray_x = actor->x + direction_z * aside;
+	float ray_z = actor->z - direction_x * aside;
+	float from[3] = { ray_x + direction_x * beyond, 0.0f, ray_z + direction_z * beyond };
+	float to[3] = { ray_x + direction_x * (near_meters - 0.1f), actor->y + height, ray_z + direction_z * (near_meters - 0.1f) };
 	float takeoff[2];
 	float landing[2];
 	float start;
@@ -3669,10 +3678,10 @@ static float ground_reach(const actors_t *actors, const actor_t *actor, float di
 	return meters;
 }
 
-float actors_heading_reach(const actors_t *actors, uint32_t id, float heading_radians, float meters, bool whole_body)
+float actors_heading_reach(actors_t *actors, uint32_t id, float heading_radians, float meters, bool whole_body)
 {
 	int index = actors_find(actors, id);
-	const actor_t *actor;
+	actor_t *actor;
 	const actor_type_t *type;
 	const actor_model_t *model;
 	float direction_x = SDL_sinf(heading_radians);
@@ -3693,6 +3702,7 @@ float actors_heading_reach(const actors_t *actors, uint32_t id, float heading_ra
 	model = model_of(actors, actor);
 	half_width = 0.5f * (model->bounds_maximum.x - model->bounds_minimum.x) * type->scale;
 	nose = model->bounds_maximum.z * type->scale;
+	whole_body = whole_body || actor->blocked_seconds > 0.0f;
 	// (the ground first, it costs no ray)
 	reach = ground_reach(actors, actor, direction_x, direction_z, nose + meters);
 	walk = walk_ahead(actors, actor, direction_x, direction_z, reach, half_width + actors->widest_meters);
@@ -3720,12 +3730,12 @@ float actors_heading_reach(const actors_t *actors, uint32_t id, float heading_ra
 		|| (actor->x - actors->pose_eye.x) * (actor->x - actors->pose_eye.x) + (actor->z - actors->pose_eye.z) * (actor->z - actors->pose_eye.z)
 			< WANDER_RAYS_METERS * WANDER_RAYS_METERS))
 	{
-		bool leaps = actor->wandering && actor->pace == ACTOR_PACE_RUN && can_leap(type) && actor->speed >= LEAP_SPEED_SHARE * type->run_meters_per_second;
+		bool jumps = can_leap(type);
 
 		// (its middle's ray first: that one alone, if not its whole body)
 		for (int ray = 0; ray < (whole_body ? 3 : 1); ray++)
 		{
-			float offset = ray == 0 ? 0.0f : (ray == 1 ? half_width : -half_width);
+			float offset = ray == 0 ? 0.0f : (ray == 1 ? RUNNER_SIDE_SHARE : -RUNNER_SIDE_SHARE) * half_width;
 			float x = actor->x + direction_z * offset;
 			float z = actor->z - direction_x * offset;
 			float far_x = x + direction_x * reach;
@@ -3755,13 +3765,20 @@ float actors_heading_reach(const actors_t *actors, uint32_t id, float heading_ra
 				continue;
 			}
 			hit.fraction = leapt + (reach - leapt) * hit.fraction;
-			if (leaps && leapt <= 0.0f && leap_seen(actors, actor, heading_radians, hit.fraction, true, &middle, &half, &landing_height, &top))
+			if (jumps && leapt <= 0.0f && leap_seen(actors, actor, heading_radians, hit.fraction, offset, true, &middle, &half, &landing_height, &top))
 			{
-				leap_reach(actors, actor, actor->speed, actor->y, landing_height, top, &off, &flight);
-				// (off in time yet, and down on free ground)
-				if (middle >= off + 0.5f * (flight - type->run_cycle_meters) && middle - half >= off - LEAP_SLACK_METERS
-					&& reach >= middle + 0.5f * (flight + type->run_cycle_meters))
+				bool narrow = 2.0f * half - LEAP_ASIDE_METERS <= HOP_WIDEST_METERS;
+
+				// (wide: only leapt on the run, with the room to come at it)
+				leap_reach(actors, actor, type->run_meters_per_second, actor->y, landing_height, top, &off, &flight);
+				if (reach >= middle + half + HOP_BEYOND_METERS
+					&& (narrow || (actor->pace != ACTOR_PACE_WALK && middle >= off + 0.5f * flight + type->run_cycle_meters && 2.0f * half < flight)))
 				{
+					actor->low_near[0] = actor->x + direction_x * hit.fraction;
+					actor->low_near[1] = actor->z + direction_z * hit.fraction;
+					actor->low_middle[0] = actor->x + direction_x * middle;
+					actor->low_middle[1] = actor->z + direction_z * middle;
+					actor->low_seconds = LOW_SECONDS;
 					leapt = middle + half;
 					ray--;
 					continue;
@@ -3803,7 +3820,8 @@ static bool heading_free_for(const actors_t *actors, const actor_t *actor, float
 	{
 		for (int side = -1; side <= 1; side++)
 		{
-			float offset = (float)side * half_width * WANDER_SIDE_SHARE;
+			// (one with a run of its own brushes past things: half of it)
+			float offset = (float)side * half_width * (type->run_action >= 0 ? RUNNER_SIDE_SHARE : WANDER_SIDE_SHARE);
 			// (its side: right of the way is (cos, -sin) of the heading)
 			float start_x = actor->x + direction_z * offset;
 			float start_z = actor->z - direction_x * offset;
@@ -3884,6 +3902,105 @@ static bool heading_free_for(const actors_t *actors, const actor_t *actor, float
 	return true;
 }
 
+// How fast it is to go at a low thing in its way that it means to jump
+// (actor_t.low_near): at its run, if it can get up to that before it and it
+// is not just walking (a leap, leap_by_eye), else slower and slower, to jump
+// it from where it stops (hop_by_eye); wanted: how fast it goes otherwise
+static float low_thing_speed(const actors_t *actors, actor_t *actor, float wanted, float seconds)
+{
+	const actor_type_t *type = &actors->types[actor->type];
+	float sine = SDL_sinf(actor->yaw_radians);
+	float cosine = SDL_cosf(actor->yaw_radians);
+	float near_x = actor->low_near[0] - actor->x;
+	float near_z = actor->low_near[1] - actor->z;
+	float near;
+	float middle;
+	float off;
+	float flight;
+	float room;
+	float least = LEAP_SPEED_SHARE * type->run_meters_per_second;
+
+	actor->low_seconds -= seconds;
+	if (actor->low_seconds <= 0.0f || wanted <= 0.0f)
+	{
+		return wanted;
+	}
+	near = near_x * sine + near_z * cosine;
+	middle = (actor->low_middle[0] - actor->x) * sine + (actor->low_middle[1] - actor->z) * cosine;
+	// (past it, or on its way to somewhere else)
+	if (middle <= 0.0f || SDL_fabsf(near_x * cosine - near_z * sine) > LEAP_ASIDE_METERS + 0.2f * near)
+	{
+		return wanted;
+	}
+	if (actor->pace != ACTOR_PACE_WALK)
+	{
+		leap_reach(actors, actor, SDL_max(actor->speed, least), actor->y, actor->y, actor->y + 0.4f * type->leap_over_meters, &off, &flight);
+		room = middle - off - 0.5f * (flight - type->run_cycle_meters);
+		if (room > 0.0f && actor->speed * actor->speed + 2.0f * ACCELERATION * room >= least * least)
+		{
+			return SDL_max(wanted, type->run_meters_per_second);
+		}
+	}
+	near -= model_of(actors, actor)->bounds_maximum.z * type->scale;
+	return SDL_min(wanted, SDL_sqrtf(2.0f * ACCELERATION * SDL_max(near - 0.1f, 0.0f)) + 0.35f);
+}
+
+// Its step blocked by something low: over it with a jump from where it
+// stands. False: nothing it can jump
+static bool hop_by_eye(actors_t *actors, actor_t *actor, const terrain_t *terrain)
+{
+	const actor_type_t *type = &actors->types[actor->type];
+	const actor_model_t *model = model_of(actors, actor);
+	float direction_x = SDL_sinf(actor->yaw_radians);
+	float direction_z = SDL_cosf(actor->yaw_radians);
+	float half_width = 0.5f * (model->bounds_maximum.x - model->bounds_minimum.x) * type->scale;
+	float look = model->bounds_maximum.z * type->scale + 0.4f;
+	float height = low_ray_meters(type);
+
+	if (!can_leap(type) || type->jump_actions[1] < 0 || actors->physics == NULL || actors->look_terrain == NULL)
+	{
+		return false;
+	}
+	for (int ray = 0; ray < 3; ray++)
+	{
+		float aside = ray == 0 ? 0.0f : (ray == 1 ? RUNNER_SIDE_SHARE : -RUNNER_SIDE_SHARE) * half_width;
+		float x = actor->x + direction_z * aside;
+		float z = actor->z - direction_x * aside;
+		float from[3] = { x, actor->y + height, z };
+		float to[3] = { x + direction_x * look, terrain_sample_height_meters(terrain, x + direction_x * look, z + direction_z * look) + height,
+			z + direction_z * look };
+		physics_cast_t hit;
+		float middle;
+		float half;
+		float landing_height;
+		float top;
+		float beyond;
+
+		if (!physics_cast_segment(actors->physics, from, to, &hit) || hit.body < 0)
+		{
+			continue;
+		}
+		if (!leap_seen(actors, actor, actor->yaw_radians, look * hit.fraction, aside, false, &middle, &half, &landing_height, &top)
+			|| 2.0f * half - LEAP_ASIDE_METERS > HOP_WIDEST_METERS)
+		{
+			return false;
+		}
+		beyond = middle + half + HOP_BEYOND_METERS - 0.5f * LEAP_ASIDE_METERS;
+		actor->jump_to[0] = actor->x + direction_x * beyond;
+		actor->jump_to[2] = actor->z + direction_z * beyond;
+		actor->jump_to[1] = terrain_sample_height_meters(terrain, actor->jump_to[0], actor->jump_to[2]);
+		actor->jump_over = top;
+		actor->jump_phase = JUMP_TURN;
+		actor->jump_seconds = 0.0f;
+		actor->jump_replan = false;
+		actor->leaping = false;
+		actor->low_seconds = 0.0f;
+		actor->speed = 0.0f;
+		return true;
+	}
+	return false;
+}
+
 // A wanderer's frame: turned toward its heading at its turning speed (a
 // big body's turn it does not fit through not made), on at its share of
 // the walk (eased), the step not taken if a body or another is just ahead
@@ -3926,7 +4043,7 @@ static void wander_move(actors_t *actors, actor_t *actor, const navigation_t *na
 
 		// (turning too: its walk kept, round an arc; slowed in a turn it
 		// looked odd, a mind's turns are small)
-		wanted_speed = actor->wander_share * pace_speed(type, actor->pace);
+		wanted_speed = low_thing_speed(actors, actor, actor->wander_share * pace_speed(type, actor->pace), seconds);
 		wanted_speed /= 1.0f + 2.0f * SDL_max(rise, 0.0f);
 		actor->backing_meters = 0.0f;
 	}
@@ -3962,6 +4079,7 @@ static void wander_move(actors_t *actors, actor_t *actor, const navigation_t *na
 	// (looked at every WANDER_STEP_LOOK_SECONDS, as far as it gets till
 	// the next look: not six rays a frame for each of a hundred bears)
 	actor->wander_look_in -= seconds;
+	actor->blocked_seconds -= seconds;
 	// (the physics in the middle of a step finds nothing: what was seen last
 	// till it can be asked)
 	if ((step_x != 0.0f || step_z != 0.0f) && actor->wander_look_in <= 0.0f && (actors->physics == NULL || !physics_busy(actors->physics)))
@@ -3974,6 +4092,12 @@ static void wander_move(actors_t *actors, actor_t *actor, const navigation_t *na
 	if ((step_x != 0.0f || step_z != 0.0f) && !actor->wander_step_free)
 	{
 		actor->wander_look_in = 0.0f;
+		// (something low: over it, from here)
+		if (actor->speed > 0.0f && hop_by_eye(actors, actor, terrain))
+		{
+			return;
+		}
+		actor->blocked_seconds = BLOCKED_SECONDS;
 		// (it stands a while before it tries again: not a start and a stop
 		// every frame against what is at its nose)
 		actor->wander_hold_seconds = type->run_action >= 0 ? RUNNER_HOLD_SECONDS : WANDER_HOLD_SECONDS;
@@ -4431,7 +4555,7 @@ static bool leap_ahead(const actors_t *actors, const actor_t *actor)
 }
 
 // The same with no way to go by, wandering: what one ray ahead meets
-static bool leap_by_eye(const actors_t *actors, const actor_t *actor, float *middle_out, float *off_out, float *flight_out, float *half_out,
+static bool leap_by_eye(actors_t *actors, const actor_t *actor, float *middle_out, float *off_out, float *flight_out, float *half_out,
 	float *landing_height_out, float *top_out)
 {
 	const actor_type_t *type = &actors->types[actor->type];
@@ -4443,7 +4567,7 @@ static bool leap_by_eye(const actors_t *actors, const actor_t *actor, float *mid
 	float reach;
 	physics_cast_t hit;
 
-	if (!can_leap(type) || actor->pace != ACTOR_PACE_RUN || actors->physics == NULL || actors->look_terrain == NULL
+	if (!can_leap(type) || actor->pace == ACTOR_PACE_WALK || actors->physics == NULL || actors->look_terrain == NULL
 		|| actor->speed < LEAP_SPEED_SHARE * type->run_meters_per_second)
 	{
 		return false;
@@ -4476,20 +4600,20 @@ static bool leap_by_eye(const actors_t *actors, const actor_t *actor, float *mid
 		float to[3] = { far_x, terrain_sample_height_meters(actors->look_terrain, far_x, far_z) + height, far_z };
 
 		if (!physics_cast_segment(actors->physics, from, to, &hit) || hit.body < 0
-			|| !leap_seen(actors, actor, actor->yaw_radians, reach * hit.fraction, false, middle_out, half_out, landing_height_out, top_out))
+			|| !leap_seen(actors, actor, actor->yaw_radians, reach * hit.fraction, 0.0f, false, middle_out, half_out, landing_height_out, top_out))
 		{
 			return false;
 		}
 	}
 	leap_reach(actors, actor, actor->speed, actor->y, *landing_height_out, *top_out, off_out, flight_out);
 	// (down on free ground: the reach has its rays go on beyond it)
-	return actors_heading_reach(actors, actor->id, actor->yaw_radians, *off_out + *flight_out + type->run_cycle_meters, false) > *middle_out + *half_out;
+	return actors_heading_reach(actors, actor->id, actor->yaw_radians, *off_out + *flight_out + type->run_cycle_meters, true) >= *off_out + *flight_out;
 }
 
 // Off on its leap, if its run's step is just there (the leap's clip goes on
 // from the run's start) and its arc from here is the one nearest over what
 // it leaps
-static bool leap_due(const actors_t *actors, actor_t *actor, const navigation_t *navigation, const terrain_t *terrain, float seconds)
+static bool leap_due(actors_t *actors, actor_t *actor, const navigation_t *navigation, const terrain_t *terrain, float seconds)
 {
 	const actor_type_t *type = &actors->types[actor->type];
 	const actor_model_t *model = model_of(actors, actor);
@@ -4877,7 +5001,7 @@ static void move_actor(actors_t *actors, actor_t *actor, navigation_t *navigatio
 	// Its jump: begun where its path's next waypoint is one it gets to by
 	// a jump (it stands where it leaves the ground: the waypoint before);
 	// under way, nothing else; not yet off the ground and stopped: let be
-	if (seconds > 0.0f && (actor->jump_phase == JUMP_TURN || (actor->jump_phase == JUMP_OFF && !actor->leaping)) && !actor->moving)
+	if (seconds > 0.0f && (actor->jump_phase == JUMP_TURN || (actor->jump_phase == JUMP_OFF && !actor->leaping)) && !actor->moving && !actor->wandering)
 	{
 		actor->jump_phase = JUMP_NONE;
 	}

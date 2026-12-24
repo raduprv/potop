@@ -394,6 +394,13 @@ typedef struct
 	bool leaping;                      // its jump is a leap on the run
 	bool leap_asked;                   // actors_leap: at its run's next step, over nothing
 	bool held;                         // actors_hold
+	// Something low in its way that it can jump, as its mind's last look had
+	// it (actors_heading_reach): where its near side and its middle are; it
+	// runs up to it or slows down for it (wander_move), for so long
+	float low_near[2];
+	float low_middle[2];
+	float low_seconds;
+	float blocked_seconds;             // its step was refused by something it cannot jump, not so long ago (its whole body looks then)
 	bool jump_replan;
 	float guard_seconds;               // its steps refused this long
 	float search_wait;                 // till its way is searched again for refused steps
@@ -619,8 +626,8 @@ actors_walk_t actors_walk(const actors_t *actors, float minimum_x, float minimum
 int actors_walk_next(const actors_t *actors, actors_walk_t *walk);
 // How far its way is free heading so, past its nose, meters at most: the
 // ground first, then one ray along its middle at its feet, or its whole
-// body's (three). What it can leap at its run is no obstacle
-float actors_heading_reach(const actors_t *actors, uint32_t id, float heading_radians, float meters, bool whole_body);
+// body's (three). What is low enough for it to jump is no obstacle
+float actors_heading_reach(actors_t *actors, uint32_t id, float heading_radians, float meters, bool whole_body);
 // Held just as it is, in the middle of a step or of a jump (for a picture
 // of it), or let go on
 void actors_hold(actors_t *actors, uint32_t id, bool held);
