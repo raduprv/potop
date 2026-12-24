@@ -6,11 +6,11 @@
 // at or too near, it runs, jinking: a hare turning sharply when one is
 // close behind. A hare minds foxes and bears as it minds the player.
 //
-// A hungry fox that sees a hare hunts it: slowly up to it, still while the
+// A fox with a hare about hunts it, always: slowly up to it, still while the
 // hare looks, a dash from near. Out of sight, it goes to where it last saw
 // it, then by the places the hare went through, as if by its scent: no way
 // has to be searched for, a hare just went there. It gives up after a
-// while, and is not hungry again for one; having caught it, for longer.
+// while, gets its breath back, and is after it, or another, again.
 //
 // It does not search its ways (no path finding, but to get out of where it
 // is caught): it is never after anyone and has nowhere to be. It looks where it means to go with one ray
@@ -73,10 +73,10 @@ static const float NOTICE_TROTTING = 0.6f;
 static const float NOTICE_FORGOTTEN = 0.15f;
 // Hunting: prey looked for this often, this far; it, once found, this often
 static const float PREY_LOOK_SECONDS = 1.5f;
-static const float PREY_METERS = 40.0f;            // by its nose and ears: behind it, over a rise, in the dark too, and no ray cast
+static const float PREY_METERS = 75.0f;            // by its nose and ears: behind it, over a rise, in the dark too, and no ray cast
 static const float PREY_VISIBILITY = 2.5f;         // its eyes are for this: farther than it makes out the player, at night above all
 static const float PREY_HEAD_METERS = 0.30f;       // looked for by its head and ears, over the grass and the lay of the ground
-static const float HUNTING_MINDS_METERS = 11.0f;   // after prey, it minds the player only this near
+static const float HUNTING_MINDS_METERS = 8.0f;    // after prey, it minds the player only this near
 static const float PREY_SEEN_SECONDS = 0.3f;
 static const float STALK_TROT_METERS = 22.0f;      // farther than this it trots up to it
 static const float STALK_WAIT_SECONDS = 15.0f;     // the prey looks up: it waits so long, then goes for it, or, far, lets it be
@@ -89,14 +89,14 @@ static const float POUNCE_LEAST_METERS = 1.8f;     // a leap at it, from so far 
 static const float POUNCE_MOST_METERS = 3.6f;
 static const float POUNCE_SECONDS = 2.0f;
 static const float CHASE_SECONDS_MOST = 20.0f;
+static const float CHASE_FROM_METERS = 30.0f;      // one that runs already, from farther: up to it at a trot, till it stops
 static const float CHASE_METERS_MOST = 38.0f;
 static const float UNSEEN_SECONDS_MOST = 8.0f;
 static const float TRAIL_REACHED_METERS = 1.5f;
 static const float EAT_REACH_METERS = 0.62f;       // no farther from it to eat, and no nearer than this
 static const float EAT_NEAR_METERS = 0.38f;
 static const float EAT_SECONDS = 28.0f;
-static const float HUNGRY_AFTER_FAILING[2] = { 25.0f, 60.0f };
-static const float HUNGRY_AFTER_EATING[2] = { 240.0f, 420.0f };
+static const float BREATH_SECONDS[2] = { 3.0f, 7.0f };      // given up: till it hunts again
 
 // What a kind is like. Pairs are the least and the most
 typedef struct
@@ -386,7 +386,7 @@ static void go(wild_mind_t *animal, game_t *game, potop_t *potop, const potop_ac
 		potop_actor_wander(potop, animal->actor_id, animal->going, 0.0f);
 		return;
 	}
-	if (pace == POTOP_PACE_RUN && (turn > kind_of(animal)->slow_turn_radians || reach < 3.0f))
+	if (pace == POTOP_PACE_RUN && (turn > kind_of(animal)->slow_turn_radians || reach < SDL_min(3.0f, look)))
 	{
 		pace = POTOP_PACE_TROT;
 	}
@@ -538,7 +538,7 @@ static bool senses_prey(const wild_mind_t *animal, potop_t *potop, const potop_a
 static void give_up(wild_mind_t *animal, game_t *game, potop_t *potop, double now)
 {
 	game_trace_event(game, potop, animal->actor_id, "wild_gave_up");
-	animal->hungry_at = now + between(game, HUNGRY_AFTER_FAILING);
+	animal->hunts_at = now + between(game, BREATH_SECONDS);
 	potop_actor_stop_looking(potop, animal->actor_id);
 	roam(animal, game, potop, true);
 }
@@ -561,10 +561,10 @@ static void hunt(wild_mind_t *animal, game_t *game, potop_t *potop, const potop_
 	// (watching the player from far enough, or leaving: a hare is worth more)
 	if (animal->state == WILD_ROAM || animal->state == WILD_FREEZE || animal->state == WILD_LEAVE)
 	{
-		uint32_t near[32];
+		uint32_t near[96];
 		int count;
 
-		if (now < animal->hungry_at || animal->prey_in > 0.0f || (animal->has_threat && animal->threat_id == 0 && animal->player_meters < HUNTING_MINDS_METERS + 2.0f))
+		if (now < animal->hunts_at || animal->prey_in > 0.0f || (animal->has_threat && animal->threat_id == 0 && animal->player_meters < HUNTING_MINDS_METERS + 1.0f))
 		{
 			return;
 		}
@@ -628,7 +628,7 @@ static void hunt(wild_mind_t *animal, game_t *game, potop_t *potop, const potop_
 		{
 			give_up(animal, game, potop, now);
 		}
-		else if (mind->state == WILD_FLEE || meters < DASH_METERS || (noticed && (meters < DASH_SEEN_METERS || animal->wait_seconds > STALK_WAIT_SECONDS)))
+		else if ((mind->state == WILD_FLEE && meters < CHASE_FROM_METERS) || meters < DASH_METERS || (noticed && (meters < DASH_SEEN_METERS || animal->wait_seconds > STALK_WAIT_SECONDS)))
 		{
 			set_state(animal, WILD_CHASE);
 			game_trace_event(game, potop, animal->actor_id, "wild_chases");
@@ -666,7 +666,6 @@ static void catch_prey(wild_mind_t *animal, game_t *game, potop_t *potop)
 	game_trace_event(game, potop, animal->actor_id, "wild_caught_prey");
 	animal->prey_x = prey.x;
 	animal->prey_z = prey.z;
-	animal->hungry_at = potop_world_time(potop) + between(game, HUNGRY_AFTER_EATING);
 	animal->doing = WILD_GO;
 	set_state(animal, WILD_EAT);
 }
@@ -1105,7 +1104,6 @@ static void count_wild(game_t *game, potop_t *potop, const potop_camera_info_t *
 		animal->spell_seconds = random_between(game, 0.5f, 5.0f);
 		animal->watch_in = random_between(game, 0.0f, WATCH_SECONDS);
 		animal->hunter_meters = -1.0f;
-		animal->hungry_at = potop_world_time(potop) + (double)random_between(game, 5.0f, 90.0f);
 		animal->heading = actor.yaw_radians;
 		animal->going = actor.yaw_radians;
 		animal->player_meters = distance_2d(actor.x, actor.z, camera->walker_x, camera->walker_z);
@@ -1183,7 +1181,7 @@ void game_update_wild(game_t *game, potop_t *potop, float seconds)
 
 // foxes, hares: what each is about (the first twenty); run: all of them off,
 // away from the player; leap: the same, and a leap as soon as they are at a
-// run; hunt: hungry now
+// run
 static void wild_command(game_t *game, int kind, const char *arguments)
 {
 	bool leap = SDL_strstr(arguments, "leap") != NULL;
@@ -1203,12 +1201,7 @@ static void wild_command(game_t *game, int kind, const char *arguments)
 			continue;
 		}
 		count++;
-		if (SDL_strstr(arguments, "hunt") != NULL)
-		{
-			animal->hungry_at = 0.0;
-			animal->prey_in = 0.0f;
-		}
-		else if (run)
+		if (run)
 		{
 			// (already running: on, as it runs)
 			if (animal->state != WILD_FLEE)
@@ -1228,16 +1221,8 @@ static void wild_command(game_t *game, int kind, const char *arguments)
 				animal->side > 0 ? "its left" : animal->side < 0 ? "its right" : "neither side");
 			if (KINDS[kind].hunts != NULL)
 			{
-				double hungry_in = animal->hungry_at - potop_world_time(game->potop);
-
-				if (hungry_in > 0.0)
-				{
-					SDL_Log("    not hungry for %.0f s", hungry_in);
-				}
-				else
-				{
-					SDL_Log("    hungry, %s", animal->prey_id != 0 ? "after one" : "no hare near enough");
-				}
+				SDL_Log("    %s", animal->state == WILD_EAT ? "at its catch" : animal->prey_id != 0 ? "after a hare" : animal->hunts_at > potop_world_time(game->potop)
+					? "getting its breath back" : "no hare within its reach, or someone too near it");
 			}
 		}
 	}
@@ -1262,7 +1247,7 @@ static void hares_command(void *user, const char *arguments)
 void game_start_wild(game_t *game, potop_t *potop)
 {
 	game->potop = potop;
-	potop_console_add_command(potop, "foxes", "foxes [run | leap | hunt]", "What the foxes are about; run: off they go, away from you; leap: and they leap, over nothing; hunt: they are hungry now (it takes a hare within 40 m)", foxes_command, game);
+	potop_console_add_command(potop, "foxes", "foxes [run | leap]", "What the foxes are about; run: off they go, away from you; leap: and they leap, over nothing", foxes_command, game);
 	potop_console_add_command(potop, "hares", "hares [run | leap]", "What the hares are about; run and leap as with foxes", hares_command, game);
 }
 

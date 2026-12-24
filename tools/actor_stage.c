@@ -67,7 +67,7 @@ static const act_t acts[] = {
 	{ "vault", "running, onto a ledge", ACT_ENGINE, STAGE_LEDGE, 5.0f, NULL },
 	{ "wild", "by its own mind (game/wild.c), someone after it", ACT_ENGINE, STAGE_WILD, 60.0f, NULL },
 	{ "yard", "the same, chased into a fence with one side open", ACT_ENGINE, STAGE_WILD, 30.0f, NULL },
-	{ "hunt", "a hungry fox and a hare, each by its own mind (game/wild.c)", ACT_ENGINE, STAGE_WILD, 70.0f, NULL },
+	{ "hunt", "a fox and a hare, each by its own mind (game/wild.c)", ACT_ENGINE, STAGE_WILD, 70.0f, NULL },
 	{ "circle", "trotting and running round curves", ACT_ENGINE, STAGE_FLAT, 12.0f, NULL }
 };
 
@@ -1069,10 +1069,6 @@ static int perform(const options_t *options, const act_t *act)
 			chaser_move(actor, STEP_SECONDS);
 			mind_told = options->trace;
 			game_update_wild(&game, (potop_t *)&gpu, STEP_SECONDS);
-			for (int i = 0; i < game.wild_count && frame == 60 && SDL_strcmp(act->name, "hunt") == 0; i++)
-			{
-				game.wild[i].hungry_at = 0.0;
-			}
 			for (int i = 1; i < game.wild_count && options->trace; i++)
 			{
 				const actor_t *second = mind_actor(game.wild[i].actor_id);

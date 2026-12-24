@@ -120,7 +120,7 @@ typedef enum
 	WILD_FREEZE,                    // seen or heard someone: stock still, its eyes on them
 	WILD_LEAVE,                     // off at a trot, away from them, no hurry
 	WILD_FLEE,                      // for its life: at a run, jinking
-	WILD_STALK,                    // hungry, and there is prey: up to it slowly, still when it looks up
+	WILD_STALK,                    // there is prey: up to it slowly, still when it looks up
 	WILD_CHASE,                    // after it at a run; out of sight, by where it went
 	WILD_EAT,                      // at what it caught
 	WILD_STATE_COUNT
@@ -183,7 +183,7 @@ typedef struct
 	float wait_seconds;            // stalking: the prey looks up, it has waited so long
 	float prey_in;                 // till it looks for prey, or at its prey, again
 	float pounce_in;               // till it leaps at it again
-	double hungry_at;              // it hunts from then on
+	double hunts_at;               // given up: it hunts again from then on
 	double heard_until;
 	double knows_until;            // it has watched someone and thinks nothing of them, far off
 } wild_mind_t;
