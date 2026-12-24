@@ -126,7 +126,7 @@ static void hare_flesh(const animal_t *animal, flesh_t *flesh)
 // its tail black over white
 static vector_t hare_color(const animal_t *animal, vector_t p, vector_t n, int bone)
 {
-	vector_t color = vector_of(150.0f, 120.0f, 92.0f);
+	vector_t color = vector_of(150.0f, 116.0f, 90.0f);
 	float ragged = (noise_at(p, 120.0f) - 0.5f) + 0.6f * (noise_at(p, 300.0f) - 0.5f);
 	float ticked = noise_at(vector_of(p.x, p.y, p.z * 0.45f), 330.0f);
 	float broad = noise_at(p, 30.0f) - 0.5f;
@@ -153,8 +153,8 @@ static vector_t hare_color(const animal_t *animal, vector_t p, vector_t n, int b
 		// grey; the chest and the flanks russet
 		toward(&color, 112.0f, 86.0f, 64.0f, 0.60f * over);
 		toward(&color, 142.0f, 124.0f, 110.0f, 0.65f * above(-0.09f - p.z, 0.0f, 0.07f));
-		toward(&color, 160.0f, 118.0f, 84.0f, 0.55f * above(0.195f - p.y + 0.02f * ragged, 0.0f, 0.05f) * above(p.z + 0.09f, 0.0f, 0.06f));
-		toward(&color, 154.0f, 108.0f, 76.0f, 0.75f * above(p.z, 0.085f, 0.05f) * above(0.70f - n.y, 0.0f, 0.6f));
+		toward(&color, 156.0f, 110.0f, 80.0f, 0.60f * above(0.195f - p.y + 0.02f * ragged, 0.0f, 0.05f) * above(p.z + 0.09f, 0.0f, 0.06f));
+		toward(&color, 150.0f, 100.0f, 70.0f, 0.75f * above(p.z, 0.085f, 0.05f) * above(0.70f - n.y, 0.0f, 0.6f));
 		toward(&color, 40.0f, 32.0f, 28.0f, 0.80f * over * above(ticked, 0.56f, 0.18f));
 		toward(&color, 206.0f, 178.0f, 142.0f, 0.60f * (0.35f + 0.65f * over) * above(0.40f - ticked, 0.0f, 0.16f));
 		toward(&color, 240.0f, 235.0f, 224.0f, above(-n.y + 0.25f * ragged, 0.62f, 0.25f) * above(0.115f - p.z, 0.0f, 0.03f));
@@ -276,7 +276,7 @@ const animal_kind_t animal_hare = {
 	.settings = "trot_phase = 0\nrun_phase = 0\nstep_meters = 0.2\nmaximum_slope_degrees = 45\nsight_meters = 60\njump_up_meters = 0.7\njump_down_meters = 1.5\n"
 		"leap_over_meters = 0.6\nacceleration = 9\n",
 	.bones = hare_bones, .flesh = hare_flesh, .color = hare_color, .tuft = hare_tuft, .moves = hare_moves,
-	.fold_least = 0.56f, .cell_meters = 0.0044f,
+	.fold_least = 0.54f, .cell_meters = 0.0044f,
 	// (big and to the sides: it sees all round)
 	.eye_meters = 0.0106f, .eye_from = { 0.006f, 0.0120f, 0.0190f }, .eye_out = { 0.93f, 0.20f, 0.30f }, .eye_tilt = 0.10f, .pupil = { 0.33f, 0.33f },
 	.iris = { { 120.0f, 80.0f, 36.0f }, { 184.0f, 140.0f, 78.0f } }, .lids = { 84.0f, 64.0f, 48.0f },

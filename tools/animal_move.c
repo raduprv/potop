@@ -8,6 +8,8 @@
 #define FULL_TURN (2.0f * ANIMAL_PI)
 #define TURN_DEGREES 90.0f                 // turning on the spot, a cycle of its steps
 #define LEG_STRETCH_MOST 0.995f            // of its bones' lengths: never quite straight
+#define LEAN_SAMPLES 240                   // of a cycle: how far its feet can lean, and so many
+#define LEAN_EASED 16                      // to either side eased into one
 
 // A way of going: its steps, and what the body does over them. Phases are
 // of its cycle; pairs are the front legs' and the hind legs'
@@ -62,6 +64,8 @@ typedef struct
 	float tuck[LEG_COUNT];                 // 1: the foot not on its step but drawn up to tuck_place
 	vector_t tuck_place[LEG_COUNT];
 	float tuck_lean[LEG_COUNT];
+	bool led;                              // the feet lean as told, not as their steps (add_way)
+	float leans[LEG_COUNT];
 } extra_t;
 
 // The bones in the model's space
@@ -69,6 +73,7 @@ typedef struct
 {
 	vector_t places[ANIMAL_BONES];
 	turn_t turns[ANIMAL_BONES];
+	float leans[LEG_COUNT];                // the feet's, as there was room for
 	float overreach;
 } posture_t;
 
@@ -232,7 +237,7 @@ static turn_t turn_hinged(vector_t from, vector_t to, vector_t axis)
 }
 
 // A leg bent so its foot is there, its elbow back (its knee ahead)
-static void bend_leg(const animal_t *animal, posture_t *posture, int leg, float blade_swing, vector_t toes, float yaw, float lean, float curl)
+static void bend_leg(const animal_t *animal, posture_t *posture, int leg, float blade_swing, vector_t toes, float yaw, float lean, float curl, bool led)
 {
 	const animal_bone_t *bones = animal->bones;
 	int blade = leg_bone(leg, LEG_BLADE);
@@ -263,8 +268,8 @@ static void bend_leg(const animal_t *animal, posture_t *posture, int leg, float 
 	distance = vector_size(reach);
 	// (its foot tipped up less, till the leg has room and the hock is under
 	// the hip; not through the ground)
-	for (int step = 0; step < 60 && !is_front(leg) && animal->kind->fold_least > 0.0f && lean > (toes.y > bones[toe].place.y + 0.015f ? -0.3f : 0.03f)
-		&& (distance < animal->kind->fold_least * (upper_length + lower_length) || foot_place.y > posture->places[upper].y - 0.04f); step++)
+	for (int step = 0; step < 60 && !led && !is_front(leg) && animal->kind->fold_least > 0.0f && lean > (toes.y > bones[toe].place.y + 0.015f ? -0.3f : 0.03f)
+		&& (distance < animal->kind->fold_least * (upper_length + lower_length) || foot_place.y > posture->places[upper].y - 0.005f); step++)
 	{
 		lean -= 0.04f;
 		foot_turn = turn_of(yaw, -lean, 0.0f);
@@ -306,6 +311,7 @@ static void bend_leg(const animal_t *animal, posture_t *posture, int leg, float 
 	turn = posture->turns[upper];
 	hang(animal, posture, lower, turn);
 	posture->turns[lower] = turn_multiply(turn_between(turn_vector(turn, lower_bone), vector_subtract(foot_place, posture->places[lower])), turn);
+	posture->leans[leg] = lean;
 	hang(animal, posture, foot, foot_turn);
 	hang(animal, posture, toe, turn_of(yaw, -curl, 0.0f));
 }
@@ -385,7 +391,11 @@ static void take_posture(const animal_t *animal, const way_t *way, const extra_t
 		yaw *= 1.0f - tuck;
 		lean += (extra->tuck_lean[leg] - lean) * tuck;
 		curl += (0.7f - curl) * tuck;
-		bend_leg(animal, posture, leg, way->blade_swing[is_front(leg) ? 0 : 1], place, yaw, lean, curl);
+		if (extra->led)
+		{
+			lean = extra->leans[leg];
+		}
+		bend_leg(animal, posture, leg, way->blade_swing[is_front(leg) ? 0 : 1], place, yaw, lean, curl, extra->led);
 	}
 }
 
@@ -459,19 +469,47 @@ static animal_clip_t *clip_add(animal_moves_t *moves, const char *name, float se
 
 static bool add_way(const animal_t *animal, animal_moves_t *moves, const way_t *way)
 {
-	static const extra_t nothing;
+	extra_t extra = { 0 };
 	animal_clip_t *clip = clip_add(moves, way->name, way->seconds, true, way->still ? 30.0f : (way->seconds < 0.5f ? 120.0f : 60.0f));
+	float leans[LEAN_SAMPLES][LEG_COUNT];
 
 	if (clip == NULL)
 	{
 		return false;
+	}
+	// How far its feet can lean (bend_leg), eased over the cycle: there are
+	// ways a leg has room and ways it has not, and from one to the next its
+	// hock would jump
+	for (int k = 0; k < LEAN_SAMPLES && animal->kind->fold_least > 0.0f; k++)
+	{
+		posture_t posture;
+
+		take_posture(animal, way, &extra, (float)k / (float)LEAN_SAMPLES, &posture);
+		memcpy(leans[k], posture.leans, sizeof(leans[k]));
 	}
 	for (uint32_t frame = 0; frame < clip->frame_count; frame++)
 	{
 		posture_t posture;
 
 		// (its last frame is its first again)
-		take_posture(animal, way, &nothing, (float)(frame % (clip->frame_count - 1)) / (float)(clip->frame_count - 1), &posture);
+		float phase = (float)(frame % (clip->frame_count - 1)) / (float)(clip->frame_count - 1);
+
+		extra.led = animal->kind->fold_least > 0.0f;
+		for (int leg = 0; leg < LEG_COUNT && extra.led; leg++)
+		{
+			float sum = 0.0f;
+			float weight = 0.0f;
+
+			for (int k = -LEAN_EASED; k <= LEAN_EASED; k++)
+			{
+				float share = 1.0f + cosf(ANIMAL_PI * (float)k / (float)(LEAN_EASED + 1));
+
+				sum += share * leans[((int)(phase * (float)LEAN_SAMPLES + 0.5f) + k + LEAN_SAMPLES) % LEAN_SAMPLES][leg];
+				weight += share;
+			}
+			extra.leans[leg] = sum / weight;
+		}
+		take_posture(animal, way, &extra, phase, &posture);
 		pose_of(animal, &posture, &clip->frames[frame]);
 		clip->overreach_meters = fmaxf(clip->overreach_meters, posture.overreach);
 	}
@@ -565,7 +603,7 @@ static bool add_air(const animal_t *animal, animal_moves_t *moves, const way_t *
 
 			lean += (lean_of(down->turns[foot]) - lean) * reach;
 			curl += (lean_of(down->turns[toe]) - curl) * reach;
-			bend_leg(animal, &posture, leg, way->blade_swing[is_front(leg) ? 0 : 1], place, 0.0f, lean, curl);
+			bend_leg(animal, &posture, leg, way->blade_swing[is_front(leg) ? 0 : 1], place, 0.0f, lean, curl, false);
 		}
 		pose_of(animal, &posture, &clip->frames[frame]);
 		clip->overreach_meters = fmaxf(clip->overreach_meters, posture.overreach);
@@ -709,7 +747,7 @@ static bool add_jump(const animal_t *animal, animal_moves_t *moves, const way_t 
 				vector_t toes = animal->bones[leg_bone(leg, LEG_TOES)].place;
 
 				toes.z += idle->ahead[1];
-				bend_leg(animal, &posture, leg, idle->blade_swing[1], toes, 0.0f, 0.9f * number_ease((t - 0.6f) / 0.4f), 0.0f);
+				bend_leg(animal, &posture, leg, idle->blade_swing[1], toes, 0.0f, 0.9f * number_ease((t - 0.6f) / 0.4f), 0.0f, false);
 			}
 		}
 		pose_of(animal, &posture, &clip->frames[frame]);
@@ -872,26 +910,30 @@ bool hare_moves(const animal_t *animal, animal_moves_t *moves)
 		// (sat down on its haunches)
 		.ahead = { -0.022f, 0.036f }, .height = -0.060f, .pitch = 0.24f, .arch = 0.22f, .neck_up = 0.06f, .head_up = -0.16f
 	};
+	// (its slow lope, after a film of one: always a foot on the ground; the
+	// hind feet stay down till they trail stretched out behind, the back
+	// humps, the rump up, as they are drawn in under it, close behind the
+	// front ones)
 	way_t walk = {
-		.name = "walk", .seconds = 0.52f, .meters = 0.40f,
-		.touch = { 0.42f, 0.52f, 0.0f, 0.02f }, .duty = { 0.44f, 0.50f }, .ahead = { 0.020f, 0.020f }, .inward = { 0.008f, 0.0f }, .lift = { 0.035f, 0.045f },
-		.lean = { { -0.20f, 0.10f, 0.80f, 1.40f, -0.25f }, { 0.10f, 0.05f, 0.95f, 1.15f, 0.15f } }, .blade_swing = { 3.6f, 0.0f },
-		.height = 0.004f, .bob = 0.014f, .bob_phase = -0.05f, .bob_times = 1, .rock = 0.14f, .rock_phase = 0.0f, .arch = 0.20f, .flex = 0.28f, .flex_phase = 0.22f,
-		.neck_up = -0.10f, .head_up = -0.04f, .head_nod = 0.02f, .ears_back = 0.10f
+		.name = "walk", .seconds = 0.50f, .meters = 0.42f,
+		.touch = { 0.40f, 0.58f, 0.0f, 0.05f }, .duty = { 0.53f, 0.61f }, .ahead = { 0.020f, -0.112f }, .inward = { 0.008f, 0.0f }, .lift = { 0.035f, 0.040f },
+		.lean = { { -0.20f, 0.10f, 0.80f, 1.40f, -0.25f }, { 0.45f, 0.95f, 2.50f, 1.55f, 0.45f } }, .blade_swing = { 3.6f, 0.0f },
+		.height = 0.028f, .bob = 0.008f, .bob_phase = -0.05f, .bob_times = 1, .pitch = -0.10f, .rock = 0.17f, .rock_phase = -0.03f, .arch = 0.22f, .flex = 0.34f, .flex_phase = 0.30f,
+		.neck_up = -0.04f, .head_up = -0.20f, .head_nod = 0.02f, .ears_back = 0.05f
 	};
 	way_t trot = {
 		.name = "trot", .seconds = 0.36f, .meters = 1.05f,
-		.touch = { 0.52f, 0.44f, 0.0f, 0.03f }, .duty = { 0.20f, 0.27f }, .ahead = { 0.015f, 0.010f }, .inward = { 0.010f, 0.0f }, .lift = { 0.050f, 0.060f },
-		.lean = { { -0.25f, 0.15f, 1.00f, 1.60f, -0.30f }, { 0.25f, 0.15f, 1.25f, 1.55f, 0.25f } }, .blade_swing = { 3.6f, 0.0f },
-		.height = 0.012f, .bob = 0.020f, .bob_phase = -0.06f, .bob_times = 1, .rock = 0.21f, .rock_phase = 0.02f, .arch = 0.20f, .flex = 0.50f, .flex_phase = 0.20f,
-		.neck_up = -0.22f, .head_up = -0.03f, .head_nod = 0.02f, .tail_up = 0.0f, .ears_back = 0.06f
+		.touch = { 0.52f, 0.44f, 0.0f, 0.03f }, .duty = { 0.20f, 0.27f }, .ahead = { 0.015f, -0.065f }, .inward = { 0.010f, 0.0f }, .lift = { 0.050f, 0.060f },
+		.lean = { { -0.25f, 0.15f, 1.00f, 1.60f, -0.30f }, { 0.20f, 0.50f, 2.40f, 1.60f, 0.10f } }, .blade_swing = { 3.6f, 0.0f },
+		.height = 0.022f, .bob = 0.020f, .bob_phase = -0.06f, .bob_times = 1, .pitch = -0.05f, .rock = 0.20f, .rock_phase = 0.00f, .arch = 0.18f, .flex = 0.50f, .flex_phase = 0.25f,
+		.neck_up = -0.14f, .head_up = -0.16f, .head_nod = 0.02f, .tail_up = 0.0f, .ears_back = 0.06f
 	};
 	way_t run = {
 		.name = "run", .seconds = 0.23f, .meters = 2.20f,
-		.touch = { 0.50f, 0.42f, 0.0f, 0.03f }, .duty = { 0.080f, 0.130f }, .ahead = { 0.020f, 0.050f }, .inward = { 0.014f, 0.0f }, .lift = { 0.070f, 0.080f },
-		.lean = { { -0.30f, 0.20f, 1.15f, 1.85f, -0.35f }, { 0.40f, 0.30f, 1.45f, 1.85f, 0.35f } }, .blade_swing = { 3.4f, 0.0f },
+		.touch = { 0.50f, 0.42f, 0.0f, 0.03f }, .duty = { 0.080f, 0.130f }, .ahead = { 0.020f, -0.015f }, .inward = { 0.014f, 0.0f }, .lift = { 0.070f, 0.080f },
+		.lean = { { -0.30f, 0.20f, 1.15f, 1.85f, -0.35f }, { 0.40f, 0.60f, 2.30f, 1.80f, 0.15f } }, .blade_swing = { 3.4f, 0.0f },
 		.height = 0.004f, .bob = 0.026f, .bob_phase = -0.04f, .bob_times = 1, .rock = 0.12f, .rock_phase = 0.0f, .arch = -0.04f, .flex = 0.70f, .flex_phase = 0.20f,
-		.neck_up = -0.36f, .head_up = -0.03f, .head_nod = 0.03f, .tail_up = 0.1f, .ears_back = 0.75f
+		.neck_up = -0.32f, .head_up = -0.10f, .head_nod = 0.03f, .tail_up = 0.1f, .ears_back = 0.75f
 	};
 	way_t bent = walk;
 	bool ok;
@@ -908,11 +950,16 @@ bool hare_moves(const animal_t *animal, animal_moves_t *moves)
 	bent.meters = 0.0f;
 	bent.duty[0] = bent.duty[1] = 0.55f;
 	bent.ahead[0] = bent.ahead[1] = 0.0f;
+	bent.pitch = 0.0f;
 	bent.rock = 0.06f;
 	bent.flex = 0.10f;
 	bent.arch = 0.12f;
 	bent.lean[0][2] = 0.40f;
+	bent.lean[1][0] = 0.10f;
+	bent.lean[1][1] = 0.05f;
 	bent.lean[1][2] = 0.35f;
+	bent.lean[1][3] = 1.15f;
+	bent.lean[1][4] = 0.15f;
 	moves->paces.turn_degrees_per_second = TURN_DEGREES / bent.seconds;
 	for (int side = 0; side < 2 && ok; side++)
 	{
