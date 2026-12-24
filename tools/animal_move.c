@@ -6,6 +6,7 @@
 #include "animal_move.h"
 
 #define FULL_TURN (2.0f * ANIMAL_PI)
+#define TURN_DEGREES 90.0f                 // turning on the spot, a cycle of its steps
 #define LEG_STRETCH_MOST 0.995f            // of its bones' lengths: never quite straight
 
 // A way of going: its steps, and what the body does over them. Phases are
@@ -308,9 +309,9 @@ static void take_posture(const animal_t *animal, const way_t *way, const extra_t
 	}
 	posture->places[BONE_CHEST].y += 0.0012f * breath;
 	// Its neck and head: the eyes held level whatever the back does
-	hang(animal, posture, BONE_NECK_1, turn_of(neck_yaw + 0.5f * way->bend + 0.3f * look, 0.5f * pitch + way->neck_up + extra->neck_up, 0.0f));
-	hang(animal, posture, BONE_NECK_2, turn_of(neck_yaw + 0.9f * way->bend + 0.65f * look, 0.3f * pitch + way->neck_up + extra->neck_up, 0.0f));
-	hang(animal, posture, BONE_HEAD, turn_of(neck_yaw + 1.2f * way->bend + look, way->head_up + 0.2f * extra->pitch
+	hang(animal, posture, BONE_NECK_1, turn_of(neck_yaw + 0.35f * way->bend + 0.3f * look, 0.5f * pitch + way->neck_up + extra->neck_up, 0.0f));
+	hang(animal, posture, BONE_NECK_2, turn_of(neck_yaw + 0.65f * way->bend + 0.65f * look, 0.3f * pitch + way->neck_up + extra->neck_up, 0.0f));
+	hang(animal, posture, BONE_HEAD, turn_of(neck_yaw + 0.9f * way->bend + look, way->head_up + 0.2f * extra->pitch
 		+ way->head_nod * wave((float)way->bob_times * phase + way->bob_phase + 0.2f), 0.12f * look));
 	hang(animal, posture, BONE_JAW, turn_multiply(posture->turns[BONE_HEAD], turn_about(1.0f, 0.0f, 0.0f, way->bob_times == 1 ? 0.16f : 0.02f)));
 	for (int k = 0; k < 2; k++)
@@ -327,7 +328,7 @@ static void take_posture(const animal_t *animal, const way_t *way, const extra_t
 		float up = (way->tail_up + extra->tail_up) * (0.55f + 0.45f * out) - 0.35f * pitch;
 		float beat = way->bob_times == 1 ? 0.16f * out * wave(phase + way->flex_phase + 0.35f - lag) : 0.05f * out * wave(2.0f * phase + way->bob_phase - lag);
 
-		hang(animal, posture, BONE_TAIL_1 + k, turn_of(0.5f * way->bend * (1.0f - 2.2f * out) + way->tail_wave * out * wave(phase - lag),
+		hang(animal, posture, BONE_TAIL_1 + k, turn_of(0.5f * way->bend * (1.0f - 1.4f * out) + way->tail_wave * out * wave(phase - lag),
 			-up + beat, 0.0f));
 	}
 	for (int leg = 0; leg < LEG_COUNT; leg++)
@@ -718,10 +719,10 @@ bool animal_fox_moves(const animal_t *animal, animal_moves_t *moves)
 	way_t walk = {
 		.name = "walk", .seconds = 0.64f, .meters = 0.54f,
 		// (hind left, front left, hind right, front right)
-		.touch = { 0.23f, 0.73f, 0.0f, 0.5f }, .duty = { 0.62f, 0.62f }, .ahead = { 0.004f, 0.020f }, .inward = { 0.022f, 0.022f }, .lift = { 0.046f, 0.040f },
-		.lean = { { -0.22f, 0.12f, 0.85f, 1.15f, -0.25f }, { -0.20f, 0.05f, 0.70f, 0.75f, -0.25f } }, .blade_swing = { 2.8f, 0.0f },
+		.touch = { 0.23f, 0.73f, 0.0f, 0.5f }, .duty = { 0.62f, 0.62f }, .ahead = { 0.004f, 0.020f }, .inward = { 0.022f, 0.022f }, .lift = { 0.066f, 0.050f },
+		.lean = { { -0.24f, 0.12f, 0.90f, 1.50f, -0.28f }, { -0.20f, 0.05f, 0.75f, 0.95f, -0.25f } }, .blade_swing = { 2.8f, 0.0f },
 		.height = -0.018f, .bob = 0.0045f, .bob_phase = 0.10f, .bob_times = 2, .sway = 0.007f, .roll = 0.030f, .twist = 0.045f,
-		.neck_up = -0.18f, .head_up = -0.04f, .head_nod = 0.025f, .tail_up = 0.12f, .tail_wave = 0.07f
+		.neck_up = -0.36f, .head_up = -0.06f, .head_nod = 0.025f, .tail_up = 0.02f, .tail_wave = 0.07f
 	};
 	way_t trot = {
 		.name = "trot", .seconds = 0.40f, .meters = 0.92f,
@@ -762,27 +763,33 @@ bool animal_fox_moves(const animal_t *animal, animal_moves_t *moves)
 	}
 	// Turning on the spot, step by step: no way gained, the body going
 	// round over its planted feet
+	// (as a fox filmed going round and round: low on its legs, its back
+	// rounded, its head down and far into the turn; slower than that one,
+	// which was in a hurry)
 	bent = walk;
-	bent.seconds = 0.72f;
+	bent.seconds = 0.56f;
 	bent.meters = 0.0f;
-	bent.duty[0] = bent.duty[1] = 0.66f;
+	bent.duty[0] = bent.duty[1] = 0.60f;
 	bent.inward[0] = bent.inward[1] = 0.004f;
 	bent.ahead[0] = bent.ahead[1] = 0.0f;
-	bent.lift[0] = 0.050f;
-	bent.lift[1] = 0.042f;
-	bent.lean[0][2] = 0.35f;
-	bent.lean[1][2] = 0.30f;
-	bent.lean[0][0] = bent.lean[1][0] = -0.05f;
-	bent.neck_up = -0.05f;
-	bent.tail_up = 0.0f;
-	moves->paces.turn_degrees_per_second = 72.0f / bent.seconds;
+	bent.lift[0] = 0.058f;
+	bent.lift[1] = 0.048f;
+	bent.lean[0][2] = 0.45f;
+	bent.lean[1][2] = 0.40f;
+	bent.lean[0][0] = bent.lean[1][0] = -0.10f;
+	bent.height = -0.040f;
+	bent.arch = 0.22f;
+	bent.neck_up = -0.62f;
+	bent.head_up = -0.16f;
+	bent.tail_up = 0.10f;
+	moves->paces.turn_degrees_per_second = TURN_DEGREES / bent.seconds;
 	for (int side = 0; side < 2 && ok; side++)
 	{
 		float way = side == 0 ? 1.0f : -1.0f;
 
 		bent.name = side == 0 ? "turn_left" : "turn_right";
-		bent.turn_degrees = way * 72.0f;
-		bent.bend = way * 0.42f;
+		bent.turn_degrees = way * TURN_DEGREES;
+		bent.bend = way * 0.80f;
 		ok = add_way(animal, moves, &bent);
 	}
 	ok = ok && add_jump(animal, moves, &idle) && add_leap(animal, moves, &run);
