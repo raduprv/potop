@@ -9654,7 +9654,8 @@ bool prop_write(const char *path, const prop_mesh_t *mesh)
 
 		memset(&material, 0, sizeof(material));
 		snprintf(material.name, sizeof(material.name), "%s", source->name);
-		material.flags = (source->weathered ? OBJECT_MATERIAL_WEATHERED : 0u) | (source->triplanar ? OBJECT_MATERIAL_TRIPLANAR : 0u);
+		material.flags = (source->weathered ? OBJECT_MATERIAL_WEATHERED : 0u) | (source->triplanar ? OBJECT_MATERIAL_TRIPLANAR : 0u)
+			| (source->cut_out ? OBJECT_MATERIAL_ALPHA_TESTED | OBJECT_MATERIAL_DOUBLE_SIDED : 0u) | (source->collision_only ? OBJECT_MATERIAL_COLLISION_ONLY : 0u);
 		material.index_offset = (uint32_t)source->first_index;
 		material.index_count = (uint32_t)source->own_index_count;
 		// Its levels of detail: meshes of their own, after its own indices

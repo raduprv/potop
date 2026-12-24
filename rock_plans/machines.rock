@@ -25,3 +25,41 @@ machine diesel_generator seed 6
 
 part generator_nuclear 14 7
 machine reactor seed 7
+
+# Chain link: pieces of 2.4 m, posts apart
+
+part fence_chain_1 0 14
+machine chain_plain seed 8
+
+part fence_chain_2 7 14
+machine chain_slack seed 9
+
+part fence_chain_3 14 14
+machine chain_sign seed 10
+
+part fence_chain_4 21 14
+machine chain_torn seed 11
+
+part fence_chain_5 0 21
+machine chain_cut seed 12
+
+part fence_chain_post_1 7 21
+machine chain_post seed 13
+
+part fence_chain_post_2 14 21
+machine chain_old_post seed 14
+
+part fence_barbed_1 21 21
+machine barbed_plain seed 15
+
+part fence_barbed_2 0 28
+machine barbed_sign seed 16
+
+part fence_barbed_3 7 28
+machine barbed_broken seed 17
+
+part fence_barbed_post 14 28
+machine barbed_post seed 18
+
+part gate_chain 21 28
+machine chain_gate seed 19

@@ -4,6 +4,7 @@
 #include <string.h>
 
 #include "rock_machines.h"
+#include "rock_net.h"
 #include "rock_noise.h"
 #include "rock_parts.h"
 
@@ -56,6 +57,8 @@ typedef enum
 	SIGN_LOUVERS,
 	SIGN_VOLTAGE,
 	SIGN_PLATE,
+	SIGN_KEEP_OUT,
+	SIGN_BLANK,
 	SIGN_FAN,
 	SIGN_COUNT,
 } sign_t;
@@ -363,6 +366,23 @@ static texel_t sign_texel(sign_t which, float x, float y)
 			mix(texel.color, black, words("MODULE", x, y, 0.0f, 0.08f, 0.15f));
 			mix(texel.color, needle_red, words("07", x, y, 0.0f, -0.17f, 0.22f));
 			mix(texel.color, black, words("CAUTION HOT", x, y, 0.0f, -0.38f, 0.085f));
+			break;
+		}
+		case SIGN_KEEP_OUT:
+		{
+			memcpy(texel.color, white, sizeof(white));
+			mix(texel.color, needle_red, y > 0.17f && y < 0.43f && fabsf(x) < 0.44f ? 1.0f : 0.0f);
+			mix(texel.color, white, words("DANGER", x, y, 0.0f, 0.30f, 0.160f));
+			mix(texel.color, black, words("KEEP", x, y, 0.0f, 0.02f, 0.205f));
+			mix(texel.color, black, words("OUT", x, y, 0.0f, -0.25f, 0.205f));
+			mix(texel.color, black, fmaxf(fabsf(x), fabsf(y)) > 0.455f && fmaxf(fabsf(x), fabsf(y)) < 0.475f ? 1.0f : 0.0f);
+			break;
+		}
+		case SIGN_BLANK:
+		{
+			// (one's back)
+			memcpy(texel.color, white, sizeof(white));
+			mix(texel.color, gray, 0.55f);
 			break;
 		}
 		default:
@@ -1037,9 +1057,355 @@ static void make_reactor(assembly_t *assembly)
 	cylinder(assembly, half - 0.06f, top + 0.050f, deep - 0.06f, UP, 0.100f, 0.045f, 14, RED);
 }
 
+// --- Chain link fences: rock_net.h's nets in frames of tube ---
+
+#define CHAIN_HALF 1.2f                    // of a piece's length
+#define CHAIN_HIGH 1.86f                   // its rail
+#define CHAIN_FOOT -0.24f                  // the net goes on into the ground: no gap under it where that is uneven
+#define CHAIN_BEHIND -0.024f               // the rail's middle, behind the net
+#define ARM_STRANDS 3
+#define GATE_HALF 1.5f
+
+// Where a strand of barbed wire lies on the posts' arms (y, z)
+static void strand_place(int which, float out[2])
+{
+	float along = 0.13f + 0.135f * (float)which;
+
+	out[0] = CHAIN_HIGH + 0.075f + 0.707f * along;
+	out[1] = -0.036f + 0.707f * along + 0.014f;
+}
+
+static bool chain_kind(machine_kind_t kind)
+{
+	return kind >= MACHINE_CHAIN_PLAIN;
+}
+
+static void strand(assembly_t *assembly, int which, bool broken)
+{
+	static const float radii[PLANKS_LEVELS] = { 0.0026f, 0.0032f, 0.0055f, 0.0110f };
+	float place[2], sag = 0.012f + 0.022f * part_chance(assembly), path[13][4], radius = radii[assembly->level];
+	int count = assembly->level == 0 ? 13 : (assembly->level == 1 ? 7 : 3);
+
+	strand_place(which, place);
+	if (broken)
+	{
+		// (snapped: what is left of it hangs from the next post)
+		static const float hung[7][3] = { { 1.200f, 0.000f, 0.000f }, { 1.100f, -0.160f, 0.030f }, { 0.960f, -0.420f, 0.090f }, { 0.850f, -0.720f, 0.130f }, { 0.800f, -1.020f, 0.100f }, { 0.700f, -1.230f, 0.160f }, { 0.560f, -1.220f, 0.230f } };
+
+		count = 7;
+		for (int i = 0; i < count; i++)
+		{
+			path[i][0] = hung[i][0];
+			path[i][1] = place[0] + hung[i][1];
+			path[i][2] = place[1] + hung[i][2];
+			path[i][3] = radius;
+		}
+	}
+	else
+	{
+		for (int i = 0; i < count; i++)
+		{
+			float t = (float)i / (float)(count - 1);
+
+			path[i][0] = CHAIN_HALF * (2.0f * t - 1.0f);
+			path[i][1] = place[0] - sag * 4.0f * t * (1.0f - t);
+			path[i][2] = place[1];
+			path[i][3] = radius;
+		}
+	}
+	pipe(assembly, (const float (*)[4])path, count, 5, STEEL);
+	for (int b = 0; b < (broken ? 14 : 22) && assembly->level < 2; b++)
+	{
+		// (two short ends round it, each its own way)
+		float t = ((float)b + 0.5f) / (broken ? 14.0f : 22.0f) * (float)(count - 1), turn = TURN * part_chance(assembly), at[3], way[3], one[3], other[3];
+		int i = (int)t;
+
+		for (int k = 0; k < 3; k++)
+		{
+			at[k] = path[i][k] + (path[i + 1][k] - path[i][k]) * (t - (float)i);
+			way[k] = path[i + 1][k] - path[i][k];
+		}
+		unit(way);
+		cross(way, fabsf(way[1]) > 0.8f ? RIGHT : UP, one);
+		unit(one);
+		cross(way, one, other);
+		for (int q = 0; q < 2; q++)
+		{
+			float a = turn + 1.3f * (float)q, lean = q == 0 ? 0.006f : -0.006f, ends[2][4];
+
+			for (int k = 0; k < 3; k++)
+			{
+				float out = cosf(a) * one[k] + sinf(a) * other[k];
+
+				ends[0][k] = at[k] - 0.017f * out - way[k] * (lean + 0.003f);
+				ends[1][k] = at[k] + 0.017f * out + way[k] * (lean - 0.003f);
+			}
+			ends[0][3] = ends[1][3] = 0.0015f;
+			pipe(assembly, (const float (*)[4])ends, 2, 3, STEEL);
+		}
+	}
+}
+
+// A wire tied round the rail, its ends twisted behind
+static void tie(assembly_t *assembly, float x, float y)
+{
+	if (assembly->level == 0)
+	{
+		const float path[6][4] = { { x - 0.004f, y - 0.028f, CHAIN_BEHIND - 0.012f, 0.0016f }, { x - 0.002f, y - 0.026f, 0.004f, 0.0016f }, { x, y, 0.0055f, 0.0016f }, { x + 0.002f, y + 0.0235f, CHAIN_BEHIND + 0.004f, 0.0016f }, { x + 0.003f, y + 0.012f, CHAIN_BEHIND - 0.0235f, 0.0016f }, { x + 0.006f, y - 0.020f, CHAIN_BEHIND - 0.020f, 0.0016f } };
+
+		pipe(assembly, path, 6, 4, STEEL);
+	}
+}
+
+static void make_chain_piece(assembly_t *assembly, machine_kind_t kind)
+{
+	bool barbed = kind >= MACHINE_BARBED_PLAIN && kind <= MACHINE_BARBED_BROKEN, bent = kind == MACHINE_CHAIN_SLACK;
+	float dip = bent ? 0.075f : (kind == MACHINE_CHAIN_TORN ? 0.030f : 0.0f), rail[7][4];
+	int count = dip <= 0.0f ? 2 : (assembly->level < 2 ? 7 : 3);
+
+	for (int i = 0; i < count; i++)
+	{
+		float t = (float)i / (float)(count - 1), low = expf(-powf((t - 0.5f) / 0.20f, 2.0f));
+
+		rail[i][0] = CHAIN_HALF * (2.0f * t - 1.0f);
+		rail[i][1] = CHAIN_HIGH - dip * low;
+		rail[i][2] = CHAIN_BEHIND - 0.3f * dip * low;
+		rail[i][3] = 0.021f;
+	}
+	pipe(assembly, (const float (*)[4])rail, count, 10, STEEL);
+	if (dip <= 0.0f)
+	{
+		// (its two halves joined in a sleeve)
+		cylinder(assembly, 0.42f, CHAIN_HIGH, CHAIN_BEHIND, RIGHT, 0.14f, 0.0245f, 10, STEEL);
+	}
+	for (int k = 0; k < 6; k++)
+	{
+		float x = -1.0f + 0.4f * (float)k;
+
+		if ((kind != MACHINE_CHAIN_TORN || x < 0.3f) && (!bent || fabsf(x) > 0.4f))
+		{
+			tie(assembly, x, CHAIN_HIGH);
+		}
+	}
+	for (int side = -1; side <= 1; side += 2)
+	{
+		// (the bars the net's ends are threaded on)
+		if (kind != MACHINE_CHAIN_TORN || side < 0)
+		{
+			box(assembly, (CHAIN_HALF - 0.045f) * (float)side, 0.90f, 0.004f, 0.018f, 1.84f, 0.006f, 0.0015f, STEEL, STEEL);
+		}
+	}
+	for (int w = 0; w < 2 && assembly->level < 3; w++)
+	{
+		float y = w == 0 ? 0.045f : 0.93f, from = -CHAIN_HALF, to = kind == MACHINE_CHAIN_CUT && w == 0 ? -0.45f : CHAIN_HALF, thick = assembly->level < 2 ? 0.0021f : 0.0040f;
+
+		straight_pipe(assembly, from, y, -0.004f, to, y, -0.004f, thick, 4, STEEL);
+	}
+	if (kind == MACHINE_CHAIN_SIGN || kind == MACHINE_BARBED_SIGN)
+	{
+		float x = kind == MACHINE_CHAIN_SIGN ? 0.15f : -0.10f, lean = kind == MACHINE_CHAIN_SIGN ? -0.07f : 0.03f;
+		const float up[3] = { sinf(lean), cosf(lean), 0.0f };
+
+		sign(assembly, x, 1.28f, 0.013f, FRONT, up, 0.50f, 0.50f, SIGN_KEEP_OUT);
+		sign(assembly, x, 1.28f, 0.010f, BACK, up, 0.50f, 0.50f, SIGN_BLANK);
+		for (int c = 0; c < 4; c++)
+		{
+			float u = c & 1 ? 0.215f : -0.215f, v = c & 2 ? 0.215f : -0.215f;
+
+			bolt(assembly, x + u * up[1] + v * up[0], 1.28f - u * up[0] + v * up[1], 0.013f, FRONT, 0.008f);
+		}
+	}
+	for (int s = 0; s < ARM_STRANDS && barbed; s++)
+	{
+		strand(assembly, s, kind == MACHINE_BARBED_BROKEN && s == 1);
+	}
+}
+
+static void make_chain_post(assembly_t *assembly, machine_kind_t kind)
+{
+	bool old = kind == MACHINE_CHAIN_OLD_POST;
+	const float z = -0.036f, top = CHAIN_HIGH + (kind == MACHINE_BARBED_POST ? 0.10f : 0.07f), lean = old ? 0.030f : 0.0f;
+	strip_t skin = old ? RUST : STEEL;
+
+	straight_pipe(assembly, 0.0f, -0.45f, z, lean, top, z - lean, 0.030f, 12, skin);
+	if (!old)
+	{
+		// (its cap)
+		const float outline[5][2] = { { -0.030f, 0.0325f }, { 0.004f, 0.0325f }, { 0.020f, 0.026f }, { 0.030f, 0.012f }, { 0.032f, 0.0f } };
+
+		turned_part(assembly, 0.0f, top, z, UP, outline, 5, 12, STEEL);
+	}
+	for (int b = 0; b < 4 && assembly->level < 3; b++)
+	{
+		// (the bands that hold the nets' bars)
+		float y = 0.20f + 0.50f * (float)b, along = lean * y / top;
+
+		cylinder(assembly, along, y - 0.011f, z - along, UP, 0.022f, 0.0325f, 12, STEEL);
+		if (assembly->level < 2)
+		{
+			box(assembly, along, y, z - along + 0.042f, 0.085f, 0.022f, 0.004f, 0.0f, STEEL, STEEL);
+			bolt(assembly, along + 0.026f, y, z - along + 0.044f, FRONT, 0.007f);
+			bolt(assembly, along - 0.026f, y, z - along + 0.044f, FRONT, 0.007f);
+		}
+	}
+	// (the concrete it stands in would be under the ground)
+	if (kind == MACHINE_BARBED_POST)
+	{
+		float end[2];
+
+		straight_pipe(assembly, 0.0f, CHAIN_HIGH + 0.075f, z, 0.0f, CHAIN_HIGH + 0.075f + 0.32f, z + 0.32f, 0.0125f, 8, STEEL);
+		for (int s = 0; s < ARM_STRANDS && assembly->level < 2; s++)
+		{
+			strand_place(s, end);
+			cylinder(assembly, -0.010f, end[0], end[1], RIGHT, 0.020f, 0.0075f, 6, STEEL);
+		}
+	}
+}
+
+// One leaf of the gate: its hinges at x 0, reaching so far along x
+static void gate_leaf(assembly_t *assembly, float wide)
+{
+	const float side = wide < 0.0f ? -1.0f : 1.0f, r = 0.019f, low = 0.10f, high = CHAIN_HIGH - 0.02f, z = -0.021f;
+	const float a = 0.055f * side, b = wide - 0.012f * side;
+
+	straight_pipe(assembly, a, low, z, a, high, z, r, 10, STEEL);
+	straight_pipe(assembly, b, low, z, b, high, z, r, 10, STEEL);
+	straight_pipe(assembly, a, low, z, b, low, z, r, 10, STEEL);
+	straight_pipe(assembly, a, high, z, b, high, z, r, 10, STEEL);
+	straight_pipe(assembly, a, 0.98f, z, b, 0.98f, z, 0.015f, 8, STEEL);
+	straight_pipe(assembly, a, low, z, b, 0.98f, z - 0.004f, 0.012f, 6, STEEL);
+	for (int h = 0; h < 2; h++)
+	{
+		cylinder(assembly, a, h == 0 ? 0.33f : 1.50f, z, UP, 0.075f, 0.026f, 10, RUST);
+		box(assembly, 0.5f * a, h == 0 ? 0.367f : 1.537f, z, fabsf(a), 0.03f, 0.010f, 0.0f, RUST, STEEL);
+	}
+}
+
+static const float gate_turns[2] = { 0.0f, 0.62f };
+
+static void make_chain_gate(assembly_t *assembly, const float base[3])
+{
+	for (int side = 0; side < 2; side++)
+	{
+		float x = side == 0 ? -GATE_HALF : GATE_HALF, sign_of = side == 0 ? 1.0f : -1.0f;
+
+		part_stand(assembly, base, x, 0.0f, 0.0f, 0.0f, 0.0f);
+		straight_pipe(assembly, 0.0f, -0.55f, -0.036f, 0.0f, CHAIN_HIGH + 0.12f, -0.036f, 0.042f, 14, STEEL);
+		{
+			const float outline[5][2] = { { -0.030f, 0.0450f }, { 0.004f, 0.0450f }, { 0.024f, 0.036f }, { 0.038f, 0.016f }, { 0.041f, 0.0f } };
+
+			turned_part(assembly, 0.0f, CHAIN_HIGH + 0.12f, -0.036f, UP, outline, 5, 14, STEEL);
+		}
+		part_stand(assembly, base, x, 0.0f, 0.0f, gate_turns[side], 0.0f);
+		gate_leaf(assembly, sign_of * (GATE_HALF - 0.012f));
+		if (side == 1)
+		{
+			// (its chain left hanging)
+			const float path[6][4] = { { -1.476f, 1.04f, 0.004f, 0.0060f }, { -1.500f, 0.99f, 0.014f, 0.0060f }, { -1.492f, 0.88f, 0.022f, 0.0060f }, { -1.485f, 0.76f, 0.018f, 0.0060f }, { -1.482f, 0.66f, 0.014f, 0.0060f }, { -1.480f, 0.58f, 0.012f, 0.0060f } };
+
+			bent_pipe(assembly, path, 6, 5, RUST);
+		}
+	}
+	part_stand(assembly, base, 0.0f, 0.0f, 0.0f, 0.0f, 0.0f);
+}
+
+// Its nets (walls false), or what is in the way in their place
+static void make_chain_nets(assembly_t *assembly, machine_kind_t kind, const float base[3], bool walls)
+{
+	net_t net = { { -CHAIN_HALF, CHAIN_FOOT }, { CHAIN_HALF, CHAIN_HIGH }, 0.010f, 0.030f, { 0.0f, 0.0f }, { 0.0f, 0.0f }, 0.0f, 8, 6 };
+
+	if (kind == MACHINE_CHAIN_POST || kind == MACHINE_CHAIN_OLD_POST || kind == MACHINE_BARBED_POST)
+	{
+		return;
+	}
+	if (kind == MACHINE_CHAIN_GATE)
+	{
+		for (int side = 0; side < 2; side++)
+		{
+			float x = side == 0 ? -GATE_HALF : GATE_HALF, near = 0.055f, far = GATE_HALF - 0.024f;
+
+			part_stand(assembly, base, x, 0.0f, 0.0f, gate_turns[side], 0.0f);
+			net.from[0] = side == 0 ? near : -far;
+			net.to[0] = side == 0 ? far : -near;
+			net.from[1] = 0.10f;
+			net.to[1] = CHAIN_HIGH - 0.02f;
+			net.bulge = 0.006f;
+			net.hollow = 0.015f;
+			if (walls)
+			{
+				net_wall(assembly, net.from[0], net.from[1], net.to[0], net.to[1]);
+			}
+			else
+			{
+				net_piece(assembly, &net);
+			}
+		}
+		part_stand(assembly, base, 0.0f, 0.0f, 0.0f, 0.0f, 0.0f);
+		return;
+	}
+	if (kind == MACHINE_CHAIN_CUT)
+	{
+		// (cut from the ground up, both sides of the cut bent away: a way in for who crawls)
+		const float cut = -0.05f, high = 1.02f;
+
+		if (walls)
+		{
+			net_wall(assembly, -CHAIN_HALF, CHAIN_FOOT, cut - 0.26f, CHAIN_HIGH);
+			net_wall(assembly, cut + 0.46f, CHAIN_FOOT, CHAIN_HALF, CHAIN_HIGH);
+			net_wall(assembly, cut - 0.26f, 0.74f, cut + 0.46f, CHAIN_HIGH);
+			return;
+		}
+		net.columns = 14;
+		net.rows = 20;
+		net.bulge = 0.0f;
+		net.hollow = 0.0f;
+		net.to[0] = cut;
+		net.corner[0] = cut;
+		net.corner[1] = CHAIN_FOOT;
+		net.torn[0] = -0.52f;
+		net.torn[1] = high - CHAIN_FOOT;
+		net.roll = -0.26f;
+		net_piece(assembly, &net);
+		net.from[0] = cut;
+		net.to[0] = CHAIN_HALF;
+		net.torn[0] = 0.85f;
+		net.roll = 0.27f;
+		net_piece(assembly, &net);
+		return;
+	}
+	if (walls)
+	{
+		net_wall(assembly, -CHAIN_HALF, CHAIN_FOOT, CHAIN_HALF, kind == MACHINE_CHAIN_SLACK ? CHAIN_HIGH - 0.08f : CHAIN_HIGH);
+		return;
+	}
+	if (kind == MACHINE_CHAIN_SLACK)
+	{
+		net.bulge = 0.13f;
+		net.hollow = 0.10f;
+		net.columns = 12;
+		net.rows = 10;
+		net.to[1] = CHAIN_HIGH - 0.035f;
+	}
+	if (kind == MACHINE_CHAIN_TORN)
+	{
+		// (off the rail and the post at one corner, hanging over)
+		net.corner[0] = CHAIN_HALF;
+		net.corner[1] = CHAIN_HIGH;
+		net.torn[0] = -1.35f;
+		net.torn[1] = -1.05f;
+		net.roll = 0.25f;
+		net.columns = 24;
+		net.rows = 20;
+		net.bulge = 0.0f;
+		net.hollow = 0.0f;
+	}
+	net_piece(assembly, &net);
+}
+
 bool machine_kind(const char *name, machine_kind_t *kind)
 {
-	static const char *const names[MACHINE_KIND_COUNT] = { "drum", "red_drum", "jerrycan", "red_jerrycan", "solar_panel", "diesel_generator", "reactor" };
+	static const char *const names[MACHINE_KIND_COUNT] = { "drum", "red_drum", "jerrycan", "red_jerrycan", "solar_panel", "diesel_generator", "reactor", "chain_plain", "chain_slack", "chain_sign", "chain_torn", "chain_cut",
+		"chain_post", "chain_old_post", "barbed_plain", "barbed_sign", "barbed_broken", "barbed_post", "chain_gate" };
 
 	for (int k = 0; k < MACHINE_KIND_COUNT; k++)
 	{
@@ -1066,13 +1432,18 @@ static void make_machine(assembly_t *assembly, const rock_machine_t *machine)
 		case MACHINE_SOLAR_PANEL: make_solar_panel(assembly, base); break;
 		case MACHINE_DIESEL_GENERATOR: make_diesel(assembly, base); break;
 		case MACHINE_REACTOR: make_reactor(assembly); break;
-		default: break;
+		case MACHINE_CHAIN_POST:
+		case MACHINE_CHAIN_OLD_POST:
+		case MACHINE_BARBED_POST: make_chain_post(assembly, machine->kind); break;
+		case MACHINE_CHAIN_GATE: make_chain_gate(assembly, base); break;
+		default: make_chain_piece(assembly, machine->kind); break;
 	}
 }
 
 bool machines_grow(const rock_machine_t *machines, int count, int size, prop_mesh_t *mesh, rock_textures_t *textures, size_t triangles[PLANKS_LEVELS], float errors[PLANKS_LEVELS])
 {
 	static const float off[PLANKS_LEVELS] = { 0.0f, 0.004f, 0.012f, 0.030f };
+	bool nets = false;
 
 	if (!sheet_mesh_start(mesh, (size_t)count * 160000, SHEET_METERS))
 	{
@@ -1095,6 +1466,49 @@ bool machines_grow(const rock_machine_t *machines, int count, int size, prop_mes
 		}
 		triangles[level] = sheet_mesh_level(mesh, level, before, off[level]);
 		errors[level] = off[level];
+	}
+	for (int m = 0; m < count; m++)
+	{
+		nets = nets || chain_kind(machines[m].kind);
+	}
+	if (!nets)
+	{
+		return true;
+	}
+	if (!net_paint(textures, size >= 2048 ? 512 : size / 4))
+	{
+		prop_mesh_free(mesh);
+		rock_textures_free(textures);
+		return false;
+	}
+	for (int walls = 0; walls < 2; walls++)
+	{
+		if (walls != 0)
+		{
+			wall_begin(mesh);
+		}
+		else
+		{
+			net_begin(mesh);
+		}
+		for (int level = 0; level < (walls != 0 ? 1 : PLANKS_LEVELS); level++)
+		{
+			size_t before = mesh->index_count;
+
+			for (int m = 0; m < count; m++)
+			{
+				assembly_t assembly = { .mesh = mesh, .level = level, .seed = machines[m].seed };
+				const float base[3] = { machines[m].at[0], 0.0f, machines[m].at[1] };
+
+				if (chain_kind(machines[m].kind))
+				{
+					part_stand(&assembly, base, 0.0f, 0.0f, 0.0f, 0.0f, 0.0f);
+					make_chain_nets(&assembly, machines[m].kind, base, walls != 0);
+				}
+			}
+			net_level(mesh, level, before);
+			triangles[level] += walls != 0 ? 0 : (mesh->index_count - before) / 3;
+		}
 	}
 	return true;
 }

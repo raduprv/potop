@@ -60,6 +60,10 @@ typedef struct
 	uint8_t *color;                        // RGBA: sRGB; the alpha how ripe the stone is for lichen (below)
 	uint8_t *normal;                       // tangent space, XYZ * 0.5 + 0.5
 	uint8_t *orm;                          // occlusion, roughness, edge, open sky (OBJECT_FILE_ROCK_MATERIAL: rock.frag)
+	int net_size;                          // a net's beside them (rock_net.h; 0: none), square; its color's alpha: the wire
+	uint8_t *net_color;
+	uint8_t *net_normal;
+	uint8_t *net_orm;
 	int charts;
 	float texels_per_meter;                // the nearest level's
 	float used;                            // how much of the atlas the charts cover (0..1)

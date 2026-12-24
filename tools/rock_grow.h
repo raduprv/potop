@@ -82,7 +82,7 @@
 #define ROCK_MAX_RINGS 8
 #define ROCK_MAX_FINS 6
 #define ROCK_MAX_BOULDERS 96
-#define ROCK_MAX_PARTS 16
+#define ROCK_MAX_PARTS 32
 #define ROCK_MAX_WOOD 1024
 #define ROCK_LEVELS 4                      // its own, then OBJECT_MATERIAL_LOD_MESHES' three
 

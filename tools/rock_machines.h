@@ -4,6 +4,11 @@
 //
 //   sheet machines
 //   machine drum|red_drum|jerrycan|red_jerrycan|solar_panel|diesel_generator|reactor [seed N]
+//   machine chain_plain|chain_slack|chain_sign|chain_torn|chain_cut|chain_post|chain_old_post [seed N]
+//   machine barbed_plain|barbed_sign|barbed_broken|barbed_post|chain_gate [seed N]
+//
+// The chain link fences' pieces (rock_net.h) are 2.4 m, their posts apart
+// (a layout's posts): the line they stand in is z = 0, the posts behind it
 //
 // Every one's front looks along +z
 
@@ -16,7 +21,7 @@
 #include "rock_bake.h"
 #include "rock_planks.h"
 
-#define ROCK_MAX_MACHINES 16
+#define ROCK_MAX_MACHINES 32
 #define MACHINE_REACH 3.2f                 // none reaches farther from its middle (meters)
 
 typedef enum
@@ -28,6 +33,18 @@ typedef enum
 	MACHINE_SOLAR_PANEL,
 	MACHINE_DIESEL_GENERATOR,
 	MACHINE_REACTOR,
+	MACHINE_CHAIN_PLAIN,
+	MACHINE_CHAIN_SLACK,
+	MACHINE_CHAIN_SIGN,
+	MACHINE_CHAIN_TORN,
+	MACHINE_CHAIN_CUT,
+	MACHINE_CHAIN_POST,
+	MACHINE_CHAIN_OLD_POST,
+	MACHINE_BARBED_PLAIN,
+	MACHINE_BARBED_SIGN,
+	MACHINE_BARBED_BROKEN,
+	MACHINE_BARBED_POST,
+	MACHINE_CHAIN_GATE,
 	MACHINE_KIND_COUNT,
 } machine_kind_t;
 

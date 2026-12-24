@@ -7,6 +7,7 @@
 
 #include "prop_sheet.h"
 #include "rock_look.h"
+#include "rock_net.h"
 
 #define SHADOW_CELLS 3072
 #define FINER 2                            // each pixel the mean of so many, both ways
@@ -33,27 +34,6 @@ typedef struct
 	float middle[2];
 	bool flat;                             // no perspective (the sun's)
 } eye_t;
-
-static float dot(const float a[3], const float b[3])
-{
-	return a[0] * b[0] + a[1] * b[1] + a[2] * b[2];
-}
-
-static void unit(float v[3])
-{
-	float length = sqrtf(dot(v, v)) + 1e-20f;
-
-	v[0] /= length;
-	v[1] /= length;
-	v[2] /= length;
-}
-
-static void cross(const float a[3], const float b[3], float out[3])
-{
-	out[0] = a[1] * b[2] - a[2] * b[1];
-	out[1] = a[2] * b[0] - a[0] * b[2];
-	out[2] = a[0] * b[1] - a[1] * b[0];
-}
 
 static void aim(eye_t *eye, const float from[3], const float forward[3])
 {
@@ -118,6 +98,49 @@ static bool mips_create(mips_t *mips, uint8_t *picture, int size)
 	return true;
 }
 
+// How much of a level is wire: its alpha times so much at a half or more
+static float covered(const uint8_t *picture, size_t texels, float scale)
+{
+	size_t count = 0;
+
+	for (size_t i = 0; i < texels; i++)
+	{
+		count += (float)picture[i * 4 + 3] * scale >= 127.5f ? 1 : 0;
+	}
+	return (float)count / (float)texels;
+}
+
+// As the game's texture cache does with what has holes cut in it: every
+// level as much covered as the first
+static void keep_covered(mips_t *mips)
+{
+	float wanted = covered(mips->levels[0], (size_t)mips->size * (size_t)mips->size, 1.0f);
+
+	for (int k = 1; k < mips->count; k++)
+	{
+		size_t texels = (size_t)(mips->size >> k) * (size_t)(mips->size >> k);
+		float low = 0.0f, high = 8.0f;
+
+		for (int step = 0; step < 14; step++)
+		{
+			float middle = 0.5f * (low + high);
+
+			if (covered(mips->levels[k], texels, middle) < wanted)
+			{
+				low = middle;
+			}
+			else
+			{
+				high = middle;
+			}
+		}
+		for (size_t i = 0; i < texels; i++)
+		{
+			mips->levels[k][i * 4 + 3] = (uint8_t)fminf((float)mips->levels[k][i * 4 + 3] * high, 255.0f);
+		}
+	}
+}
+
 static void mips_destroy(mips_t *mips)
 {
 	for (int k = 1; k < mips->count; k++)
@@ -171,8 +194,9 @@ static void sample(const mips_t *mips, float level, const float uv[2], float out
 }
 
 // Nearest triangle of each pixel (and how far); back faces left out, as the
-// game does
-static void draw(const eye_t *eye, const prop_mesh_t *mesh, size_t first, size_t count, int width, int height, float *depths, uint32_t *triangles)
+// game does. holes: the picture they are cut out by (NULL: whole), seen from
+// both sides, its alpha as object.frag reads it; repeats: how far one goes
+static void draw(const eye_t *eye, const prop_mesh_t *mesh, size_t first, size_t count, int width, int height, float *depths, uint32_t *triangles, const mips_t *holes, float repeats)
 {
 	for (size_t t = first; t < first + count; t += 3)
 	{
@@ -189,7 +213,7 @@ static void draw(const eye_t *eye, const prop_mesh_t *mesh, size_t first, size_t
 			continue;
 		}
 		area = (p[1][0] - p[0][0]) * (p[2][1] - p[0][1]) - (p[2][0] - p[0][0]) * (p[1][1] - p[0][1]);
-		if (area >= 0.0f)
+		if (area >= 0.0f && (holes == NULL || area == 0.0f))
 		{
 			continue;
 		}
@@ -213,6 +237,26 @@ static void draw(const eye_t *eye, const prop_mesh_t *mesh, size_t first, size_t
 					continue;
 				}
 				depth = eye->flat ? w[0] * p[0][2] + w[1] * p[1][2] + w[2] * p[2][2] : 1.0f / (w[0] / p[0][2] + w[1] / p[1][2] + w[2] / p[2][2]);
+				if (depth < depths[at] && holes != NULL)
+				{
+					float uv[2] = { 0.0f, 0.0f }, texel[4], level = fmaxf(log2f((float)holes->size / repeats * (eye->flat ? 1.0f : depth) / eye->scale), 0.0f);
+
+					for (int k = 0; k < 3; k++)
+					{
+						const float *corner = mesh->vertices[mesh->indices[t + (size_t)k]].uv;
+						float share = eye->flat ? w[k] : w[k] * depth / p[k][2];
+
+						uv[0] += corner[0] * share;
+						uv[1] += corner[1] * share;
+					}
+					// (the pixel's own size, not its parts')
+					level += eye->flat ? 0.0f : log2f((float)FINER);
+					sample(holes, level, uv, texel);
+					if (texel[3] * (1.0f + 0.25f * level) < 0.5f)
+					{
+						continue;
+					}
+				}
 				if (depth < depths[at])
 				{
 					depths[at] = depth;
@@ -244,7 +288,7 @@ static float sunlight(const eye_t *sun, const float *shadows, const float point[
 
 bool rock_look(const rock_look_t *look, const prop_mesh_t *mesh, const rock_textures_t *textures, const char *path)
 {
-	const prop_material_t *material = &mesh->materials[0];
+	static const float net_repeats[4] = { NET_COARSER };
 	int width = look->width * FINER;
 	int height = look->height * FINER;
 	size_t pixels = (size_t)width * (size_t)height;
@@ -255,18 +299,20 @@ bool rock_look(const rock_look_t *look, const prop_mesh_t *mesh, const rock_text
 	mips_t color = { 0 };
 	mips_t normal = { 0 };
 	mips_t orm = { 0 };
+	mips_t net[3] = { 0 };
 	eye_t eye = { 0 };
 	eye_t sun = { 0 };
-	size_t first = material->first_index;
-	size_t count = material->own_index_count;
 	float to_sun[3];
 	bool ok = depths != NULL && triangles != NULL && shadows != NULL && picture.pixels != NULL && mips_create(&color, textures->color, textures->slow_size)
 		&& mips_create(&normal, textures->normal, textures->size) && mips_create(&orm, textures->orm, textures->slow_size);
 
-	for (int level = 0; level < look->level && level < 3; level++)
+	if (ok && textures->net_size > 0)
 	{
-		first += count;
-		count = material->lod_index_count[level];
+		ok = mips_create(&net[0], textures->net_color, textures->net_size) && mips_create(&net[1], textures->net_normal, textures->net_size) && mips_create(&net[2], textures->net_orm, textures->net_size);
+		if (ok)
+		{
+			keep_covered(&net[0]);
+		}
 	}
 	if (ok)
 	{
@@ -304,8 +350,25 @@ bool rock_look(const rock_look_t *look, const prop_mesh_t *mesh, const rock_text
 		{
 			shadows[i] = 1e9f;
 		}
-		draw(&eye, mesh, first, count, width, height, depths, triangles);
-		draw(&sun, mesh, first, count, SHADOW_CELLS, SHADOW_CELLS, shadows, NULL);
+		for (int m = 0; m < mesh->material_count; m++)
+		{
+			const prop_material_t *material = &mesh->materials[m];
+			const mips_t *holes = material->cut_out ? &net[0] : NULL;
+			size_t first = material->first_index;
+			size_t count = material->own_index_count;
+			float repeats = NET_METERS * net_repeats[look->level < 0 ? 0 : (look->level > 3 ? 3 : look->level)];
+
+			for (int level = 0; level < look->level && level < 3; level++)
+			{
+				first += count;
+				count = material->lod_index_count[level];
+			}
+			if (!material->collision_only)
+			{
+				draw(&eye, mesh, first, count, width, height, depths, triangles, holes, repeats);
+				draw(&sun, mesh, first, count, SHADOW_CELLS, SHADOW_CELLS, shadows, NULL, holes, repeats);
+			}
+		}
 	}
 	#pragma omp parallel for schedule(dynamic, 8)
 	for (int row = 0; row < (ok ? look->height : 0); row++)
@@ -405,9 +468,20 @@ bool rock_look(const rock_look_t *look, const prop_mesh_t *mesh, const rock_text
 						float baked[4];
 						float along = dot(tangent, n);
 						float bitangent[3];
+						bool of_net = net[0].size > 0 && (size_t)triangles[at] * 3 >= mesh->materials[1].first_index;
 
-						sample(&normal, level, uv, bump);
-						sample(&orm, level - 1.0f, uv, baked);
+						if (of_net)
+						{
+							level = log2f(fmaxf((float)net[0].size / (NET_METERS * net_repeats[look->level > 3 ? 3 : look->level]) * depths[at] / eye.scale, 1e-6f));
+							if (dot(n, ray) > 0.0f)
+							{
+								n[0] = -n[0];
+								n[1] = -n[1];
+								n[2] = -n[2];
+							}
+						}
+						sample(of_net ? &net[1] : &normal, level, uv, bump);
+						sample(of_net ? &net[2] : &orm, of_net ? level : level - 1.0f, uv, baked);
 						if (!look->gray)
 						{
 							float light;
@@ -420,7 +494,8 @@ bool rock_look(const rock_look_t *look, const prop_mesh_t *mesh, const rock_text
 							float cluster_at[3] = { point[0] / 3.3f, point[1] / 3.3f, point[2] / 3.3f };
 							float cluster;
 
-							sample(&color, level - 1.0f, uv, albedo);
+							sample(of_net ? &net[0] : &color, of_net ? level : level - 1.0f, uv, albedo);
+							albedo[3] = of_net ? 1.0f : albedo[3];
 							rock_crystals(cluster_at, &cluster, &warmth, &smooth);
 							rock_crystals(point, &light, &warmth, &smooth);
 							for (int c = 0; c < 3; c++)
@@ -517,6 +592,10 @@ bool rock_look(const rock_look_t *look, const prop_mesh_t *mesh, const rock_text
 	mips_destroy(&color);
 	mips_destroy(&normal);
 	mips_destroy(&orm);
+	for (int k = 0; k < 3; k++)
+	{
+		mips_destroy(&net[k]);
+	}
 	free(depths);
 	free(triangles);
 	free(shadows);

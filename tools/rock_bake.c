@@ -1672,5 +1672,8 @@ void rock_textures_free(rock_textures_t *textures)
 	free(textures->color);
 	free(textures->normal);
 	free(textures->orm);
+	free(textures->net_color);
+	free(textures->net_normal);
+	free(textures->net_orm);
 	memset(textures, 0, sizeof(*textures));
 }
