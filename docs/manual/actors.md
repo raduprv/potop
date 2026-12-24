@@ -1,8 +1,12 @@
 # Actors
 
 Actors are animated creatures (a bear and a falcon for now; people, ducks
-and the rest later). Their types are in `data/actors.ini`, one section
-each, naming a `.pact` model in `data/actors/`. K puts one under the
+and the rest later). Each type is a section naming a `.pact` model in
+`data/actors/`: in an `.ini` of its own there (`data/actors/hare.ini`,
+`[hare]`), or in `data/actors.ini`; its own file goes before what
+`actors.ini` has of it, all of it. `respawn_seconds`: dead so long, it is
+gone and there is a new one where it was put down (0, as without it: it
+stays dead). K puts one under the
 cursor (Ctrl+K picks the type), where it plays its idle action; J and
 Shift+J switch every actor to its model's next or previous action (a debug
 key, to see them all). A left click on an actor (on it, a bird up in the

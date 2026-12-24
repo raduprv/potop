@@ -7,6 +7,7 @@
 #include "object_model.h"
 #include "clouds.h"
 #include "ini_parser.h"
+#include "file_io.h"
 #include "profile.h"
 #include "gpu.h"
 #include "terrain_renderer.h"
@@ -30,6 +31,7 @@ typedef struct
 	actors_t *actors;
 	actor_type_t *current;
 	char current_section[ACTOR_TYPE_NAME_LENGTH];
+	const char *own_file;              // reading a type's own file (NULL: actors.ini)
 } load_state_t;
 
 static void set_type_defaults(actor_type_t *type, const char *name)
@@ -124,11 +126,20 @@ static bool load_key(void *user_data, const char *section, const char *key, cons
 
 	if (SDL_strcmp(section, state->current_section) != 0)
 	{
+		int known = state->own_file != NULL ? actors_find_type(actors, section) : -1;
+
 		SDL_strlcpy(state->current_section, section, sizeof(state->current_section));
 		state->current = NULL;
+		if (known >= 0)
+		{
+			SDL_Log("Actor type [%s]: from data/%s, not from actors.ini", section, state->own_file);
+			state->current = &actors->types[known];
+			set_type_defaults(state->current, section);
+			return load_key(user_data, section, key, value);
+		}
 		if (actors->type_count == ACTOR_TYPES_MAX)
 		{
-			SDL_LogWarn(SDL_LOG_CATEGORY_APPLICATION, "actors.ini: more than %d types, [%s] ignored", ACTOR_TYPES_MAX, section);
+			SDL_LogWarn(SDL_LOG_CATEGORY_APPLICATION, "More than %d actor types, [%s] ignored", ACTOR_TYPES_MAX, section);
 			return true;
 		}
 		state->current = &actors->types[actors->type_count++];
@@ -334,6 +345,10 @@ static bool load_key(void *user_data, const char *section, const char *key, cons
 	{
 		return ini_value_to_float(value, &type->spot_turn_degrees);
 	}
+	if (SDL_strcmp(key, "respawn_seconds") == 0)
+	{
+		return ini_value_to_float(value, &type->respawn_seconds);
+	}
 	if (SDL_strcmp(key, "acceleration") == 0)
 	{
 		return ini_value_to_float(value, &type->acceleration);
@@ -511,7 +526,7 @@ static void find_legs(actor_type_t *type, const actor_model_t *model)
 		upper = lower >= 0 ? model->bones[lower].parent : -1;
 		if (upper < 0)
 		{
-			SDL_LogWarn(SDL_LOG_CATEGORY_APPLICATION, "actors.ini: [%s] foot '%s' has no two bones above it to bend: left out",
+			SDL_LogWarn(SDL_LOG_CATEGORY_APPLICATION, "Actor type [%s] foot '%s' has no two bones above it to bend: left out",
 				type->name, name);
 			continue;
 		}
@@ -552,7 +567,7 @@ static void load_models(actors_t *actors)
 			type->idle_action = actor_model_find_action(&actors->models[type->model], type->idle_action_name);
 			if (type->idle_action < 0 && actors->models[type->model].action_count > 0)
 			{
-				SDL_LogWarn(SDL_LOG_CATEGORY_APPLICATION, "actors.ini: [%s] has no action '%s', standing still in the first one",
+				SDL_LogWarn(SDL_LOG_CATEGORY_APPLICATION, "Actor type [%s] has no action '%s', standing still in the first one",
 					type->name, type->idle_action_name);
 				type->idle_action = 0;
 			}
@@ -572,7 +587,7 @@ static void load_models(actors_t *actors)
 			type->walk_action = actor_model_find_action(&actors->models[type->model], type->walk_action_name);
 			if (type->walk_action < 0)
 			{
-				SDL_LogWarn(SDL_LOG_CATEGORY_APPLICATION, "actors.ini: [%s] has no action '%s': it will glide", type->name,
+				SDL_LogWarn(SDL_LOG_CATEGORY_APPLICATION, "Actor type [%s] has no action '%s': it will glide", type->name,
 					type->walk_action_name);
 			}
 			find_legs(type, &actors->models[type->model]);
@@ -652,17 +667,17 @@ static void load_models(actors_t *actors)
 
 				if (type->run_action < 0 && actor_model_find_action(model, "run") >= 0)
 				{
-					SDL_LogWarn(SDL_LOG_CATEGORY_APPLICATION, "actors.ini: [%s] has a clip 'run' but no run_cycle_meters: its walk is played faster instead, and "
+					SDL_LogWarn(SDL_LOG_CATEGORY_APPLICATION, "Actor type [%s] has a clip 'run' but no run_cycle_meters: its walk is played faster instead, and "
 						"it does not leap", type->name);
 				}
 				if (type->trot_action < 0 && actor_model_find_action(model, "trot") >= 0)
 				{
-					SDL_LogWarn(SDL_LOG_CATEGORY_APPLICATION, "actors.ini: [%s] has a clip 'trot' but no trot_cycle_meters and trot_meters_per_second: it does not trot",
+					SDL_LogWarn(SDL_LOG_CATEGORY_APPLICATION, "Actor type [%s] has a clip 'trot' but no trot_cycle_meters and trot_meters_per_second: it does not trot",
 						type->name);
 				}
 				if (type->run_action >= 0 && !can_leap(type) && actor_model_find_action(model, "leap_air") >= 0)
 				{
-					SDL_LogWarn(SDL_LOG_CATEGORY_APPLICATION, "actors.ini: [%s] has clips to leap but no leap_over_meters: it does not", type->name);
+					SDL_LogWarn(SDL_LOG_CATEGORY_APPLICATION, "Actor type [%s] has clips to leap but no leap_over_meters: it does not", type->name);
 				}
 			}
 			// Optional: without it, a flyer flaps on the way down too
@@ -687,6 +702,7 @@ static void load_models(actors_t *actors)
 		{
 			type->turn_walk_fraction = SPOT_TURN_WALK_FRACTION;
 		}
+		type->respawn_seconds = SDL_max(type->respawn_seconds, 0.0f);
 		type->acceleration = SDL_clamp(type->acceleration, 0.1f, 100.0f);
 		type->maximum_slope_degrees = SDL_clamp(type->maximum_slope_degrees, 1.0f, 89.0f);
 		type->swim_depth_meters = SDL_max(type->swim_depth_meters, 0.05f);
@@ -788,10 +804,50 @@ static bool create_pipelines(actors_t *actors)
 	return ok;
 }
 
-bool actors_create(actors_t *actors, const settings_t *settings)
+static int SDLCALL compare_names(const void *a, const void *b)
+{
+	return SDL_strcmp(*(char *const *)a, *(char *const *)b);
+}
+
+// actors.ini's types, then those with a file of their own in data/actors/:
+// theirs instead of what actors.ini has of them
+static void load_types(actors_t *actors)
 {
 	load_state_t state;
+	char folder[1024];
+	char **files;
+	int count = 0;
+	bool found;
 
+	SDL_zero(state);
+	state.actors = actors;
+	found = file_io_data_file_exists("actors.ini") && ini_parse_data_file("actors.ini", load_key, &state);
+	file_io_data_path("actors", folder, sizeof(folder));
+	files = SDL_GlobDirectory(folder, "*.ini", 0, &count);
+	if (files != NULL)
+	{
+		// (always in the same order)
+		SDL_qsort(files, (size_t)count, sizeof(files[0]), compare_names);
+		for (int i = 0; i < count; i++)
+		{
+			char path[256];
+
+			SDL_snprintf(path, sizeof(path), "actors/%s", files[i]);
+			state.own_file = path;
+			state.current = NULL;
+			state.current_section[0] = '\0';
+			found = ini_parse_data_file(path, load_key, &state) || found;
+		}
+		SDL_free(files);
+	}
+	if (!found)
+	{
+		SDL_LogWarn(SDL_LOG_CATEGORY_APPLICATION, "No data/actors.ini and no data/actors/*.ini: no actors");
+	}
+}
+
+bool actors_create(actors_t *actors, const settings_t *settings)
+{
 	(void)settings;
 	SDL_zerop(actors);
 	actors->next_id = 1;
@@ -800,12 +856,7 @@ bool actors_create(actors_t *actors, const settings_t *settings)
 		return false;
 	}
 
-	SDL_zero(state);
-	state.actors = actors;
-	if (!ini_parse_data_file("actors.ini", load_key, &state))
-	{
-		SDL_LogWarn(SDL_LOG_CATEGORY_APPLICATION, "data/actors.ini not found: no actors");
-	}
+	load_types(actors);
 	load_models(actors);
 	actors->fur_shells = 24;
 	for (int m = 0; m < actors->model_count && actors->fur_strands == NULL; m++)
@@ -1990,6 +2041,10 @@ uint32_t actors_add(actors_t *actors, const terrain_t *terrain, int type, float 
 	actor->z = z;
 	actor->yaw_radians = yaw_radians;
 	actor->spot_yaw_radians = yaw_radians;
+	actor->home_x = x;
+	actor->home_z = z;
+	actor->home_yaw = yaw_radians;
+	actor->origin_id = actor->id;
 	actor->scale = actors->types[type].scale;
 	actor->y = terrain_sample_height_meters(terrain, x, z);
 	place_on_ground(actors, actor, terrain, NULL, NULL, 0.0f);
@@ -2020,6 +2075,18 @@ bool actors_remove(actors_t *actors, uint32_t id)
 	list_actors(actors);
 	actors->shadow_dirty = true;
 	return true;
+}
+
+uint32_t actors_find_origin(const actors_t *actors, uint32_t origin_id)
+{
+	for (int i = 0; i < actors->count; i++)
+	{
+		if (actors->actors[i].origin_id == origin_id)
+		{
+			return actors->actors[i].id;
+		}
+	}
+	return 0;
 }
 
 bool actors_remove_nearest(actors_t *actors, float x, float z, float radius)
@@ -6439,8 +6506,46 @@ static void keep_apart(actors_t *actors, const terrain_t *terrain)
 	}
 }
 
+// The dead whose time is up: gone, and a new one of each where that was put
+// down, with its name and the game's number for it
+static void respawn(actors_t *actors, const terrain_t *terrain, float seconds)
+{
+	// (from the end: one gone, the last takes its place; the new are last)
+	for (int i = actors->count - 1; i >= 0 && seconds > 0.0f; i--)
+	{
+		actor_t *actor = &actors->actors[i];
+		float after = actors->types[actor->type].respawn_seconds;
+		actor_t dead;
+		uint32_t id;
+		int index;
+
+		if (after <= 0.0f || !is_dying(actors, actor))
+		{
+			continue;
+		}
+		actor->dead_seconds += seconds;
+		if (actor->dead_seconds < after)
+		{
+			continue;
+		}
+		dead = *actor;
+		actors_remove(actors, dead.id);
+		id = actors_add(actors, terrain, dead.type, dead.home_x, dead.home_z, dead.home_yaw);
+		index = actors_find(actors, id);
+		if (index < 0)
+		{
+			continue;
+		}
+		actors->actors[index].origin_id = dead.origin_id;
+		actors->actors[index].interactive = dead.interactive;
+		actors_set_name(actors, id, dead.name, dead.hostile);
+		actors_set_game_id(actors, id, dead.game_id);
+	}
+}
+
 void actors_move(actors_t *actors, navigation_t *navigation, const terrain_t *terrain, const water_t *water, float seconds)
 {
+	respawn(actors, terrain, seconds);
 	list_actors(actors);
 	// Their shadows follow on their own (see actors_any_near)
 	for (int i = 0; i < actors->count; i++)

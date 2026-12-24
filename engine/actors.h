@@ -226,6 +226,9 @@ typedef struct
 	float walk_stop_right_phase;
 	float sidestep_meters_per_second;
 	float step_back_meters_per_second;
+	// Dead, it is gone after so long and there is a new one where it was put
+	// down (0: it stays dead, where it fell)
+	float respawn_seconds;
 	float acceleration;                // on the ground, meters per second, per second; it brakes twice as hard
 	float maximum_slope_degrees;       // steeper it does not climb
 	float vision_meters;               // how far along its path it notices changes
@@ -504,6 +507,13 @@ typedef struct
 	float land_z;
 	uint32_t random_state;
 	uint8_t pace;                      // actor_pace_t (actors_set_pace)
+	// Where it was put down, and what it was then (0 as one: itself): a new
+	// one after its death is a new actor, with an id of its own
+	float home_x;
+	float home_z;
+	float home_yaw;
+	uint32_t origin_id;
+	float dead_seconds;
 	uint8_t effort;                    // how much a way is worth looking for (actors_set_effort, ACTOR_EFFORT_*)
 	int tile_x;                        // its tile and its lists (actors_t.tile_lists)
 	int tile_z;
@@ -568,8 +578,9 @@ typedef struct
 	gpu_texture_t *fur_strands;        // the hairs' picture, made when the first that has any is there
 } actors_t;
 
-// Loads the shaders, data/actors.ini and the models it names. A missing
-// actors.ini only means there are no actors.
+// Loads the shaders, the types (data/actors.ini, and data/actors/*.ini, a
+// type's own file, which goes before what actors.ini has of it) and their
+// models. None of them only means there are no actors.
 bool actors_create(actors_t *actors, const settings_t *settings);
 void actors_destroy(actors_t *actors);
 
@@ -579,6 +590,9 @@ int actors_find_type(const actors_t *actors, const char *name);
 // Puts an actor of the type on the ground at (x, z). Returns its id, 0 if
 // it could not be added.
 uint32_t actors_add(actors_t *actors, const terrain_t *terrain, int type, float x, float z, float yaw_radians);
+// The actor that was put down as origin_id, or the new one that came after
+// its death (respawn_seconds); 0: neither is there
+uint32_t actors_find_origin(const actors_t *actors, uint32_t origin_id);
 // Removes the actor nearest (x, z) within radius; false if there is none
 bool actors_remove_nearest(actors_t *actors, float x, float z, float radius);
 void actors_clear(actors_t *actors);

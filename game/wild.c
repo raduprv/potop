@@ -876,7 +876,7 @@ static void wild_command(game_t *game, int kind, const char *arguments)
 	}
 	if (cannot > 0)
 	{
-		SDL_Log("%d of %d %s cannot leap: [%s] in actors.ini needs run_cycle_meters and leap_over_meters (all its lines: the %s.ini that "
+		SDL_Log("%d of %d %s cannot leap: [%s] needs run_cycle_meters and leap_over_meters (all its lines: the %s.ini that "
 			"tools/potop_animal writes beside the .pact)", cannot, count, KINDS[kind].plural, KINDS[kind].type_name, KINDS[kind].type_name);
 	}
 	SDL_Log("%d %s%s", count, KINDS[kind].plural, leap ? " off, to leap" : run ? " off" : "");

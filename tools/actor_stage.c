@@ -83,6 +83,17 @@ static int stage_way_jump = -1;
 static int stage_rays;                     // cast so far
 static navigation_t *stage_navigation;     // empty: what is asked of it is answered below
 
+void file_io_data_path(const char *relative_path, char *path_out, size_t path_out_size)
+{
+	SDL_snprintf(path_out, path_out_size, "%s/%s", data_directory, relative_path);
+}
+
+// (told for actors.ini: the type's own file is looked for below)
+bool file_io_data_file_exists(const char *relative_path)
+{
+	return true;
+}
+
 void *file_io_load_data_file(const char *relative_path, size_t *size_out)
 {
 	char path[600];

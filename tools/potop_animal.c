@@ -1,10 +1,12 @@
 // The animal maker: an animal's body, bones and clips straight into a .pact
-// (engine/actor_format.h), with the lines it needs in data/actors.ini.
+// (engine/actor_format.h), with the lines the engine needs of it.
 //
 //     tools/potop_animal fox|hare --out fox.pact [--cell METERS]
 //
-// Beside the .pact it writes fox.ini, what actors.ini takes. No textures or
-// models of others in it: all of it is made here.
+// Beside the .pact it writes fox.ini, which the engine reads from there
+// (data/actors/). Made again, what was set in it by hand of the keys this
+// does not work out (respawn_seconds, any it does not know) is kept. No
+// textures or models of others in it: all of it is made here.
 
 #include <stdio.h>
 #include <stdlib.h>
@@ -86,7 +88,7 @@ static bool write_animal(const animal_t *animal, const animal_moves_t *moves, co
 }
 
 // The file beside the .pact with another ending
-static FILE *open_beside(const char *path, const char *ending)
+static FILE *open_beside(const char *path, const char *ending, const char *mode)
 {
 	char name[512];
 	size_t length = strlen(path);
@@ -96,30 +98,90 @@ static FILE *open_beside(const char *path, const char *ending)
 		length -= 5;
 	}
 	snprintf(name, sizeof(name), "%.*s%s", (int)length, path, ending);
-	return fopen(name, "w");
+	return fopen(name, mode);
+}
+
+// The keys of a kind's .ini that are not worked out: as they were set by
+// hand in the one there was, or as they start
+static const char *const HAND_KEYS[][2] = {
+	{ "respawn_seconds", "300" }
+};
+
+// What of the .ini there was stays: the hand's keys, and those the new one
+// does not have. Lines, to go at the end of it
+static void keep_lines(FILE *old, const char *made, char *kept, size_t kept_size)
+{
+	bool set[sizeof(HAND_KEYS) / sizeof(HAND_KEYS[0])] = { false };
+	char line[256];
+	size_t used = 0;
+
+	kept[0] = '\0';
+	while (old != NULL && fgets(line, sizeof(line), old) != NULL)
+	{
+		char key[128];
+		char with_key[136];
+		bool of_hand = false;
+
+		if (sscanf(line, " %127[A-Za-z0-9_]", key) != 1 || strchr(line, '=') == NULL)
+		{
+			continue;
+		}
+		for (size_t k = 0; k < sizeof(HAND_KEYS) / sizeof(HAND_KEYS[0]); k++)
+		{
+			if (strcmp(key, HAND_KEYS[k][0]) == 0)
+			{
+				of_hand = true;
+				set[k] = true;
+			}
+		}
+		snprintf(with_key, sizeof(with_key), "\n%s =", key);
+		if ((of_hand || strstr(made, with_key) == NULL) && used + strlen(line) + 2 < kept_size)
+		{
+			line[strcspn(line, "\r\n")] = '\0';
+			used += (size_t)snprintf(kept + used, kept_size - used, "%s\n", line);
+		}
+	}
+	for (size_t k = 0; k < sizeof(HAND_KEYS) / sizeof(HAND_KEYS[0]); k++)
+	{
+		if (!set[k] && used < kept_size)
+		{
+			used += (size_t)snprintf(kept + used, kept_size - used, "%s = %s\n", HAND_KEYS[k][0], HAND_KEYS[k][1]);
+		}
+	}
 }
 
 static bool write_numbers(const animal_kind_t *kind, const animal_moves_t *moves, const char *path)
 {
 	const animal_paces_t *p = &moves->paces;
-	FILE *ini = open_beside(path, ".ini");
+	static char made[8192];
+	static char kept[4096];
+	FILE *ini = open_beside(path, ".ini", "r");
+	int size = 0;
 
+	size += snprintf(made + size, sizeof(made) - (size_t)size, "[%s]\nmodel = %s\nidle_action = idle\nwalk_action = walk\n", kind->name, kind->name);
+	size += snprintf(made + size, sizeof(made) - (size_t)size, "walk_meters_per_second = %.3f\nwalk_cycle_meters = %.3f\nwalk_turn_degrees = %.1f\n", (double)p->walk_meters_per_second,
+		(double)p->walk_cycle_meters, (double)p->walk_turn_degrees);
+	size += snprintf(made + size, sizeof(made) - (size_t)size, "trot_meters_per_second = %.2f\ntrot_cycle_meters = %.3f\n", (double)p->trot_meters_per_second, (double)p->trot_cycle_meters);
+	size += snprintf(made + size, sizeof(made) - (size_t)size, "run_meters_per_second = %.2f\nrun_cycle_meters = %.3f\n", (double)p->run_meters_per_second, (double)p->run_cycle_meters);
+	size += snprintf(made + size, sizeof(made) - (size_t)size, "turn_degrees_per_second = %.0f\npivot_degrees_per_second = %.0f\nspot_turn_degrees = 0\n", (double)p->turn_degrees_per_second,
+		(double)p->turn_degrees_per_second);
+	size += snprintf(made + size, sizeof(made) - (size_t)size, "ground_align = 1\n%s", kind->settings);
+	size += snprintf(made + size, sizeof(made) - (size_t)size, "jump_takeoff_pitch_degrees = %.1f\njump_landing_pitch_degrees = %.1f\n", (double)p->jump_pitch[0], (double)p->jump_pitch[1]);
+	size += snprintf(made + size, sizeof(made) - (size_t)size, "jump_center_meters = %.3f\njump_center_ahead_meters = %.3f\n", (double)p->jump_center[0], (double)p->jump_center[1]);
+	size += snprintf(made + size, sizeof(made) - (size_t)size, "jump_start_center_meters = %.3f\njump_land_center_meters = %.3f\n", (double)p->jump_ends[0], (double)p->jump_ends[1]);
+	size += snprintf(made + size, sizeof(made) - (size_t)size, "leap_takeoff_pitch_degrees = %.1f\nleap_landing_pitch_degrees = %.1f\n", (double)p->leap_pitch[0], (double)p->leap_pitch[1]);
+	size += snprintf(made + size, sizeof(made) - (size_t)size, "leap_center_meters = %.3f\nleap_center_ahead_meters = %.3f\n", (double)p->leap_center[0], (double)p->leap_center[1]);
+	size += snprintf(made + size, sizeof(made) - (size_t)size, "leap_start_center_meters = %.3f\nleap_land_center_meters = %.3f\n", (double)p->leap_ends[0], (double)p->leap_ends[1]);
+	keep_lines(ini, made, kept, sizeof(kept));
 	if (ini != NULL)
 	{
-		fprintf(ini, "[%s]\nmodel = %s\nidle_action = idle\nwalk_action = walk\n", kind->name, kind->name);
-		fprintf(ini, "walk_meters_per_second = %.3f\nwalk_cycle_meters = %.3f\nwalk_turn_degrees = %.1f\n", (double)p->walk_meters_per_second,
-			(double)p->walk_cycle_meters, (double)p->walk_turn_degrees);
-		fprintf(ini, "trot_meters_per_second = %.2f\ntrot_cycle_meters = %.3f\n", (double)p->trot_meters_per_second, (double)p->trot_cycle_meters);
-		fprintf(ini, "run_meters_per_second = %.2f\nrun_cycle_meters = %.3f\n", (double)p->run_meters_per_second, (double)p->run_cycle_meters);
-		fprintf(ini, "turn_degrees_per_second = %.0f\npivot_degrees_per_second = %.0f\nspot_turn_degrees = 0\n", (double)p->turn_degrees_per_second,
-			(double)p->turn_degrees_per_second);
-		fprintf(ini, "ground_align = 1\n%s", kind->settings);
-		fprintf(ini, "jump_takeoff_pitch_degrees = %.1f\njump_landing_pitch_degrees = %.1f\n", (double)p->jump_pitch[0], (double)p->jump_pitch[1]);
-		fprintf(ini, "jump_center_meters = %.3f\njump_center_ahead_meters = %.3f\n", (double)p->jump_center[0], (double)p->jump_center[1]);
-		fprintf(ini, "jump_start_center_meters = %.3f\njump_land_center_meters = %.3f\n", (double)p->jump_ends[0], (double)p->jump_ends[1]);
-		fprintf(ini, "leap_takeoff_pitch_degrees = %.1f\nleap_landing_pitch_degrees = %.1f\n", (double)p->leap_pitch[0], (double)p->leap_pitch[1]);
-		fprintf(ini, "leap_center_meters = %.3f\nleap_center_ahead_meters = %.3f\n", (double)p->leap_center[0], (double)p->leap_center[1]);
-		fprintf(ini, "leap_start_center_meters = %.3f\nleap_land_center_meters = %.3f\n", (double)p->leap_ends[0], (double)p->leap_ends[1]);
+		fclose(ini);
+	}
+	ini = open_beside(path, ".ini", "w");
+	if (ini != NULL)
+	{
+		fputs(made, ini);
+		fputs(kept, ini);
 		fclose(ini);
 	}
 	return ini != NULL;

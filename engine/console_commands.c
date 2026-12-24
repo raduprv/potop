@@ -165,6 +165,7 @@ static void spawn_command(potop_t *potop, const char *what, const char *how_many
 {
 	static const char *const pace_names[3] = { "walk", "trot", "run" };
 	static uint32_t spawned[SPAWNED_MOST];
+	static uint32_t spawned_origins[SPAWNED_MOST]; // as each was put down first (actor_t.origin_id)
 	static int spawned_count;
 	actors_t *actors = &potop->world.actors;
 	int pace = -1;
@@ -175,9 +176,13 @@ static void spawn_command(potop_t *potop, const char *what, const char *how_many
 	// (those gone meanwhile, another map's: forgotten)
 	for (int i = 0; i < spawned_count; i++)
 	{
-		if (actors_find(actors, spawned[i]) >= 0)
+		// (dead and another in its place since: that one)
+		uint32_t id = actors_find(actors, spawned[i]) >= 0 ? spawned[i] : actors_find_origin(actors, spawned_origins[i]);
+
+		if (id != 0)
 		{
-			spawned[kept++] = spawned[i];
+			spawned[kept] = id;
+			spawned_origins[kept++] = spawned_origins[i];
 		}
 	}
 	spawned_count = kept;
@@ -218,7 +223,7 @@ static void spawn_command(potop_t *potop, const char *what, const char *how_many
 	}
 	else if (pace < 0 && (type < 0 || actors->types[type].model < 0))
 	{
-		SDL_Log("spawn <actor type> [count] | walk | trot | run | stay | hold | clear; the types (data/actors.ini):");
+		SDL_Log("spawn <actor type> [count] | walk | trot | run | stay | hold | clear; the types (data/actors/*.ini, data/actors.ini):");
 		for (int i = 0; i < actors->type_count; i++)
 		{
 			SDL_Log("  %s%s", actors->types[i].name, actors->types[i].model < 0 ? " (no model)" : "");
@@ -261,7 +266,8 @@ static void spawn_command(potop_t *potop, const char *what, const char *how_many
 
 			if (id != 0)
 			{
-				spawned[spawned_count++] = id;
+				spawned[spawned_count] = id;
+				spawned_origins[spawned_count++] = id;
 				made++;
 			}
 		}
