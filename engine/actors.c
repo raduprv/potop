@@ -1679,11 +1679,11 @@ void actors_update(actors_t *actors, float seconds)
 
 int actors_find(const actors_t *actors, uint32_t id)
 {
-	for (int i = 0; i < actors->count; i++)
+	for (int next = actors->id_lists[id & (ACTOR_LISTS - 1)]; next != 0; next = actors->actors[next - 1].next_by_id)
 	{
-		if (actors->actors[i].id == id)
+		if (actors->actors[next - 1].id == id)
 		{
-			return i;
+			return next - 1;
 		}
 	}
 	return -1;
@@ -1796,6 +1796,115 @@ static void pick_cruise_height(const actor_type_t *type, actor_t *actor);
 static bool is_dying(const actors_t *actors, const actor_t *actor);
 static bool plan_flight(actors_t *actors, actor_t *actor, navigation_t *navigation, const terrain_t *terrain, const char *why);
 
+static float body_radius(const actors_t *actors, const actor_t *actor);
+
+static int tile_of(float meters)
+{
+	return (int)SDL_floorf(meters / ACTOR_TILE_METERS);
+}
+
+static uint32_t tile_list(int tile_x, int tile_z)
+{
+	uint32_t mixed = (uint32_t)tile_x * 73856093u ^ (uint32_t)tile_z * 19349663u;
+
+	return (mixed ^ (mixed >> 15)) & (ACTOR_LISTS - 1);
+}
+
+// An actor into its lists (it is in none yet)
+static void list_actor(actors_t *actors, int index)
+{
+	actor_t *actor = &actors->actors[index];
+	int *by_id = &actors->id_lists[actor->id & (ACTOR_LISTS - 1)];
+	int *in_tile;
+
+	actor->tile_x = tile_of(actor->x);
+	actor->tile_z = tile_of(actor->z);
+	in_tile = &actors->tile_lists[tile_list(actor->tile_x, actor->tile_z)];
+	actor->next_in_tile = *in_tile;
+	*in_tile = index + 1;
+	actor->next_by_id = *by_id;
+	*by_id = index + 1;
+	actors->widest_meters = SDL_max(actors->widest_meters, body_radius(actors, actor));
+}
+
+static void list_actors(actors_t *actors)
+{
+	SDL_zeroa(actors->tile_lists);
+	SDL_zeroa(actors->id_lists);
+	actors->widest_meters = 0.0f;
+	for (int i = 0; i < actors->count; i++)
+	{
+		list_actor(actors, i);
+	}
+}
+
+// On to a tile that is in the walk; false: past the last
+static bool walk_tile(const actors_t *actors, actors_walk_t *walk)
+{
+	walk->x++;
+	if (walk->x > walk->last_x)
+	{
+		walk->x = walk->first_x;
+		walk->z++;
+	}
+	if (walk->z > walk->last_z)
+	{
+		return false;
+	}
+	walk->next = actors->tile_lists[tile_list(walk->x, walk->z)];
+	return true;
+}
+
+actors_walk_t actors_walk(const actors_t *actors, float minimum_x, float minimum_z, float maximum_x, float maximum_z)
+{
+	actors_walk_t walk;
+
+	// (a meter round: they have moved since they were put into the lists)
+	walk.first_x = tile_of(minimum_x - 1.0f);
+	walk.last_x = tile_of(maximum_x + 1.0f);
+	walk.last_z = tile_of(maximum_z + 1.0f);
+	walk.x = walk.first_x - 1;
+	walk.z = tile_of(minimum_z - 1.0f);
+	walk.next = 0;
+	return walk;
+}
+
+int actors_walk_next(const actors_t *actors, actors_walk_t *walk)
+{
+	for (;;)
+	{
+		while (walk->next != 0)
+		{
+			int index = walk->next - 1;
+			const actor_t *actor = &actors->actors[index];
+
+			walk->next = actor->next_in_tile;
+			// (another tile's, in the same list)
+			if (actor->tile_x == walk->x && actor->tile_z == walk->z)
+			{
+				return index;
+			}
+		}
+		if (!walk_tile(actors, walk))
+		{
+			// (asked again: still none)
+			walk->x = walk->last_x;
+			return -1;
+		}
+	}
+}
+
+// Over those round a stretch ahead of one, wide enough for the widest of
+// them and for how far each gets meanwhile
+static actors_walk_t walk_ahead(const actors_t *actors, const actor_t *actor, float direction_x, float direction_z, float length, float round)
+{
+	float end_x = actor->x + direction_x * length;
+	float end_z = actor->z + direction_z * length;
+
+	return actors_walk(actors, SDL_min(actor->x, end_x) - round, SDL_min(actor->z, end_z) - round, SDL_max(actor->x, end_x) + round,
+		SDL_max(actor->z, end_z) + round);
+}
+
 uint32_t actors_add(actors_t *actors, const terrain_t *terrain, int type, float x, float z, float yaw_radians)
 {
 	actor_t *actor;
@@ -1841,6 +1950,7 @@ uint32_t actors_add(actors_t *actors, const terrain_t *terrain, int type, float 
 	pick_cruise_height(&actors->types[type], actor);
 	update_pose(actors, actor);
 	actor->pose_frame = actors->pose_clock;
+	list_actor(actors, actors->count - 1);
 	actors->shadow_dirty = true;
 	return actor->id;
 }
@@ -1855,6 +1965,7 @@ bool actors_remove(actors_t *actors, uint32_t id)
 	}
 	actors->actors[index] = actors->actors[actors->count - 1];
 	actors->count--;
+	list_actors(actors);
 	actors->shadow_dirty = true;
 	return true;
 }
@@ -1882,6 +1993,7 @@ bool actors_remove_nearest(actors_t *actors, float x, float z, float radius)
 	}
 	actors->actors[nearest] = actors->actors[actors->count - 1];
 	actors->count--;
+	list_actors(actors);
 	actors->shadow_dirty = true;
 	return true;
 }
@@ -1893,6 +2005,7 @@ void actors_clear(actors_t *actors)
 		actors->shadow_dirty = true;
 	}
 	actors->count = 0;
+	list_actors(actors);
 }
 
 // ---------------------------------------------------------------------------
@@ -1991,8 +2104,8 @@ static const float EFFORT_SURFACES[3][2] = { { 0.0f, 0.0f }, { 150.0f, 10.0f }, 
 #define LEAP_LEGS_MOST 5               // so many legs of its way made one at the most
 #define LEAP_SLACK_METERS 0.15f
 #define LEAP_WIDEST_METERS 1.2f        // seen by a ray: no wider than this
+#define FASTEST_METERS_PER_SECOND 12.0f // no one on the ground goes faster
 #define REACH_EDGE_METERS 2.0f         // a heading's reach ends this far from the map's edge
-#define REACH_OTHERS_METERS 3.0f       // and the biggest of the others are no wider than this from their middles
 #define RUNNER_HOLD_SECONDS 0.1f       // one with a run of its own, its step blocked, tries again this soon
 #define TURN_PULL 12.0f                // one with a run of its own turns no quicker than this pull outward (m/s2): no 160 degrees a second at full run
 #define LOOK_SECONDS 0.5f             // how often it looks at the path ahead
@@ -2961,7 +3074,6 @@ static float wrap_angle(float radians)
 #define TURN_ON_SPOT_RADIANS 0.2f
 #define TURN_START_RADIANS 0.5f       // its turn's steps start at this many a second (a few degrees' turn: none), go on down to the one above
 
-static float body_radius(const actors_t *actors, const actor_t *actor);
 
 // Whether an action is one of its walking ones: the walk, the idle, the
 // turns on the spot (the others the game plays are left alone)
@@ -3259,6 +3371,8 @@ static bool straight_actor_ahead(const actors_t *actors, const actor_t *actor, f
 	float own = body_radius(actors, actor);
 	float direction_x;
 	float direction_z;
+	actors_walk_t walk;
+	int i;
 
 	if (length <= 0.0f)
 	{
@@ -3266,7 +3380,8 @@ static bool straight_actor_ahead(const actors_t *actors, const actor_t *actor, f
 	}
 	direction_x = step_x / length;
 	direction_z = step_z / length;
-	for (int i = 0; i < actors->count; i++)
+	walk = walk_ahead(actors, actor, direction_x, direction_z, length + 0.1f, own + actors->widest_meters);
+	while ((i = actors_walk_next(actors, &walk)) >= 0)
 	{
 		const actor_t *other = &actors->actors[i];
 		float reach;
@@ -3519,6 +3634,8 @@ float actors_heading_reach(const actors_t *actors, uint32_t id, float heading_ra
 	float nose;
 	float reach;
 	float leapt = 0.0f;
+	actors_walk_t walk;
+	int other_index;
 
 	if (index < 0)
 	{
@@ -3531,16 +3648,17 @@ float actors_heading_reach(const actors_t *actors, uint32_t id, float heading_ra
 	nose = model->bounds_maximum.z * type->scale;
 	// (the ground first, it costs no ray)
 	reach = ground_reach(actors, actor, direction_x, direction_z, nose + meters);
-	for (int i = 0; i < actors->count; i++)
+	walk = walk_ahead(actors, actor, direction_x, direction_z, reach, half_width + actors->widest_meters);
+	while ((other_index = actors_walk_next(actors, &walk)) >= 0)
 	{
-		const actor_t *other = &actors->actors[i];
+		const actor_t *other = &actors->actors[other_index];
 		float dx = other->x - actor->x;
 		float dz = other->z - actor->z;
 		float along = dx * direction_x + dz * direction_z;
 		float radius;
 
 		// (what is behind it or further than it looks: out at once)
-		if (along <= 0.0f || along > reach + REACH_OTHERS_METERS || other == actor || actors->types[other->type].flies || SDL_fabsf(other->y - actor->y) > 1.0f
+		if (along <= 0.0f || along > reach + actors->widest_meters || other == actor || actors->types[other->type].flies || SDL_fabsf(other->y - actor->y) > 1.0f
 			|| is_dying(actors, other))
 		{
 			continue;
@@ -3618,6 +3736,8 @@ static bool heading_free_for(const actors_t *actors, const actor_t *actor, float
 	float nose;
 	float length;
 	float heights[2];
+	actors_walk_t walk;
+	int other_index;
 
 	type = &actors->types[actor->type];
 	model = model_of(actors, actor);
@@ -3693,9 +3813,10 @@ static bool heading_free_for(const actors_t *actors, const actor_t *actor, float
 		}
 	}
 	// Others on the ground: where they are, and where they will be
-	for (int i = 0; i < actors->count; i++)
+	walk = walk_ahead(actors, actor, direction_x, direction_z, length, half_width + actors->widest_meters + FASTEST_METERS_PER_SECOND * WANDER_PREDICT_SECONDS);
+	while ((other_index = actors_walk_next(actors, &walk)) >= 0)
 	{
-		const actor_t *other = &actors->actors[i];
+		const actor_t *other = &actors->actors[other_index];
 		float radius;
 		float later_x;
 		float later_z;
@@ -6065,12 +6186,15 @@ static void keep_apart(actors_t *actors, const terrain_t *terrain)
 		actor_t *first = &actors->actors[i];
 		const actor_type_t *first_type = &actors->types[first->type];
 		float first_radius = body_radius(actors, first);
+		actors_walk_t walk;
+		int j;
 
 		if (first_type->flies || is_dying(actors, first) || first_radius <= 0.0f)
 		{
 			continue;
 		}
-		for (int j = i + 1; j < actors->count; j++)
+		walk = walk_ahead(actors, first, 0.0f, 0.0f, 0.0f, first_radius + actors->widest_meters);
+		while ((j = actors_walk_next(actors, &walk)) >= 0)
 		{
 			actor_t *second = &actors->actors[j];
 			const actor_type_t *second_type = &actors->types[second->type];
@@ -6081,7 +6205,8 @@ static void keep_apart(actors_t *actors, const terrain_t *terrain)
 			float distance;
 			float push;
 
-			if (second_type->flies || distance_squared >= reach * reach || SDL_fabsf(second->y - first->y) > 1.0f || is_dying(actors, second))
+			// (each two once)
+			if (j <= i || second_type->flies || distance_squared >= reach * reach || SDL_fabsf(second->y - first->y) > 1.0f || is_dying(actors, second))
 			{
 				continue;
 			}
@@ -6118,6 +6243,7 @@ static void keep_apart(actors_t *actors, const terrain_t *terrain)
 
 void actors_move(actors_t *actors, navigation_t *navigation, const terrain_t *terrain, const water_t *water, float seconds)
 {
+	list_actors(actors);
 	// Their shadows follow on their own (see actors_any_near)
 	for (int i = 0; i < actors->count; i++)
 	{

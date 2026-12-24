@@ -89,6 +89,9 @@ enum
 #define ACTOR_EFFORT_STROLL 1
 #define ACTOR_EFFORT_ERRAND 2
 
+#define ACTOR_TILE_METERS 8.0f
+#define ACTOR_LISTS 4096               // a power of two
+
 // How fast it is to go (actors_set_pace); without a trot of its own
 // (actor_type_t.trot_action), trotting is walking
 typedef enum
@@ -492,6 +495,10 @@ typedef struct
 	uint32_t random_state;
 	uint8_t pace;                      // actor_pace_t (actors_set_pace)
 	uint8_t effort;                    // how much a way is worth looking for (actors_set_effort, ACTOR_EFFORT_*)
+	int tile_x;                        // its tile and its lists (actors_t.tile_lists)
+	int tile_z;
+	int next_in_tile;
+	int next_by_id;
 } actor_t;
 
 typedef struct
@@ -503,6 +510,14 @@ typedef struct
 
 	actor_t *actors;
 	int count;
+	// Who is where, so that one looks at those near it only: the actors of
+	// a tile of the map (ACTOR_TILE_METERS) in a list (actor_t.next_in_tile),
+	// the lists found by the tile's place (several tiles may share one: a
+	// map of any size). Made again each frame (actors_move); by id the same
+	// way. In both an index into actors plus one, 0: none, the end
+	int tile_lists[ACTOR_LISTS];
+	int id_lists[ACTOR_LISTS];
+	float widest_meters;               // the widest body's radius
 	// Poses are made only for what is drawn (ensure_pose): the frames
 	// counted, and where the camera was the last time (how far away an
 	// actor is: far ones posed every few frames)
@@ -585,6 +600,21 @@ bool actors_wander(actors_t *actors, uint32_t id, float heading_radians, float s
 // its sides, at its feet and at its middle) and no other on the ground
 // across that stretch, where it is or where it will be in half a second
 bool actors_heading_free(const actors_t *actors, uint32_t id, float heading_radians, float meters);
+// Goes over the actors of a stretch of the map (and a few just outside it:
+// where each was as the frame began, up to a meter off), in no order; next:
+// an index into actors->actors, -1 when there are no more
+typedef struct
+{
+	int first_x;
+	int last_x;
+	int last_z;
+	int x;
+	int z;
+	int next;                          // plus one, 0: the tile is done
+} actors_walk_t;
+
+actors_walk_t actors_walk(const actors_t *actors, float minimum_x, float minimum_z, float maximum_x, float maximum_z);
+int actors_walk_next(const actors_t *actors, actors_walk_t *walk);
 // How far its way is free heading so, past its nose, meters at most: the
 // ground first, then one ray along its middle at its feet, or its whole
 // body's (three). What it can leap at its run is no obstacle

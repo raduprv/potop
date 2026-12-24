@@ -518,14 +518,20 @@ uint32_t potop_actor_find_by_game_id(const potop_t *potop, uint32_t game_id)
 	return actors_find_by_game_id(&potop->world.actors, game_id);
 }
 
+#define NEAR_TILES_METERS 100.0f
+
 int potop_actors_near(const potop_t *potop, float x, float z, float radius, uint32_t *ids_out, int maximum)
 {
 	const actors_t *actors = &potop->world.actors;
 	float distances[256];
 	int count = 0;
+	bool near = radius < NEAR_TILES_METERS;
+	actors_walk_t walk = actors_walk(actors, x - radius, z - radius, x + radius, z + radius);
+	int a = -1;
 
 	maximum = SDL_min(maximum, (int)SDL_arraysize(distances));
-	for (int a = 0; a < actors->count; a++)
+	// (a small round: its tiles' only; a big one: everyone looked at)
+	while ((a = near ? actors_walk_next(actors, &walk) : a + 1 < actors->count ? a + 1 : -1) >= 0)
 	{
 		float dx = actors->actors[a].x - x;
 		float dz = actors->actors[a].z - z;
