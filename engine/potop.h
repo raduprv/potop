@@ -481,6 +481,9 @@ bool potop_actor_heading_free(potop_t *potop, uint32_t id, float heading_radians
 // physics is in the middle of a step on its thread: every way seems free
 // then, so a mind keeps to what it saw and asks again the next frame
 bool potop_can_look(const potop_t *potop);
+// Leaps over nothing when it next can, wandering at a run; false if its
+// type does not leap
+bool potop_actor_leap(potop_t *potop, uint32_t id);
 // How far it is free (meters at most): the ground, the others, then one ray
 // along its middle; whole_body: three, its sides too. Something low that it
 // can leap at the run it is at does not count

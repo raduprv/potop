@@ -426,6 +426,11 @@ static void chaser_move(const actor_t *actor, float seconds)
 	}
 }
 
+bool potop_actor_leap(potop_t *potop, uint32_t id)
+{
+	return actors_leap(mind_actors, id);
+}
+
 bool potop_can_look(const potop_t *potop)
 {
 	return true;
@@ -690,7 +695,11 @@ static void direct(const act_t *act, actors_t *actors, uint32_t id, const terrai
 	}
 	else if (mind_wanted(act))
 	{
-		// (its mind, below)
+		// (its mind, below; asked to leap as "foxes leap" does)
+		if (before < 3.0f && seconds >= 3.0f)
+		{
+			actors_leap(actors, id);
+		}
 	}
 	else if (SDL_strcmp(act->name, "gaits") == 0)
 	{

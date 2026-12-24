@@ -1604,6 +1604,10 @@ void actors_update(actors_t *actors, float seconds)
 		actor_t *actor = &actors->actors[i];
 		const actor_model_t *model = model_of(actors, actor);
 
+		if (actor->held)
+		{
+			continue;
+		}
 		if (actor->action >= 0)
 		{
 			const actor_file_action_t *info = &model->actions[actor->action];
@@ -1721,6 +1725,28 @@ void actors_set_pace(actors_t *actors, uint32_t id, actor_pace_t pace)
 		}
 		actor->pace = (uint8_t)pace;
 	}
+}
+
+void actors_hold(actors_t *actors, uint32_t id, bool held)
+{
+	int index = actors_find(actors, id);
+
+	if (index >= 0)
+	{
+		actors->actors[index].held = held;
+	}
+}
+
+bool actors_leap(actors_t *actors, uint32_t id)
+{
+	int index = actors_find(actors, id);
+
+	if (index < 0 || !can_leap(&actors->types[actors->actors[index].type]))
+	{
+		return false;
+	}
+	actors->actors[index].leap_asked = true;
+	return true;
 }
 
 void actors_set_running(actors_t *actors, uint32_t id, bool running)
@@ -2103,6 +2129,7 @@ static const float EFFORT_SURFACES[3][2] = { { 0.0f, 0.0f }, { 150.0f, 10.0f }, 
 #define LEAP_LOOK_METERS 0.15f
 #define LEAP_LEGS_MOST 5               // so many legs of its way made one at the most
 #define LEAP_SLACK_METERS 0.15f
+#define LEAP_ASKED_METERS 0.35f        // actors_leap: as high as over a log so thick
 #define LEAP_WIDEST_METERS 1.2f        // seen by a ray: no wider than this
 #define FASTEST_METERS_PER_SECOND 12.0f // no one on the ground goes faster
 #define REACH_EDGE_METERS 2.0f         // a heading's reach ends this far from the map's edge
@@ -4401,6 +4428,25 @@ static bool leap_by_eye(const actors_t *actors, const actor_t *actor, float *mid
 	{
 		return false;
 	}
+	// (asked to: over nothing, as if a log lay in the middle of the arc)
+	if (actor->leap_asked)
+	{
+		float level = actor->y;
+
+		leap_reach(actors, actor, actor->speed, level, level, level + LEAP_ASKED_METERS, off_out, flight_out);
+		far_x = actor->x + direction_x * (*off_out + *flight_out);
+		far_z = actor->z + direction_z * (*off_out + *flight_out);
+		*landing_height_out = terrain_sample_height_meters(actors->look_terrain, far_x, far_z);
+		*top_out = SDL_max(level, *landing_height_out) + LEAP_ASKED_METERS;
+		leap_reach(actors, actor, actor->speed, level, *landing_height_out, *top_out, off_out, flight_out);
+		*middle_out = *off_out + 0.5f * *flight_out;
+		*half_out = 0.1f;
+		if (SDL_fabsf(*landing_height_out - level) <= type->leap_over_meters
+			&& actors_heading_reach(actors, actor->id, actor->yaw_radians, *off_out + *flight_out + type->run_cycle_meters, true) >= *off_out + *flight_out)
+		{
+			return true;
+		}
+	}
 	leap_reach(actors, actor, actor->speed, 0.0f, 0.0f, type->leap_over_meters, off_out, flight_out);
 	reach = *off_out + 0.5f * (*flight_out + type->run_cycle_meters);
 	far_x = actor->x + direction_x * reach;
@@ -4451,6 +4497,7 @@ static bool leap_due(const actors_t *actors, actor_t *actor, const navigation_t 
 	actor->jump_seconds = 0.0f;
 	actor->jump_replan = false;
 	actor->leaping = true;
+	actor->leap_asked = false;
 	actor->jump_over = top;
 	actor->jump_to[1] = landing_height;
 	start_action(actors, actor, type->leap_actions[0]);
@@ -6208,7 +6255,7 @@ static void keep_apart(actors_t *actors, const terrain_t *terrain)
 			float push;
 
 			// (each two once)
-			if (j <= i || second_type->flies || distance_squared >= reach * reach || SDL_fabsf(second->y - first->y) > 1.0f || is_dying(actors, second))
+			if (j <= i || first->held || second->held || second_type->flies || distance_squared >= reach * reach || SDL_fabsf(second->y - first->y) > 1.0f || is_dying(actors, second))
 			{
 				continue;
 			}
@@ -6251,6 +6298,10 @@ void actors_move(actors_t *actors, navigation_t *navigation, const terrain_t *te
 	{
 		actor_t *actor = &actors->actors[i];
 
+		if (actor->held)
+		{
+			continue;
+		}
 		if (actors->types[actor->type].flies)
 		{
 			move_flyer(actors, actor, navigation, terrain, water, seconds);

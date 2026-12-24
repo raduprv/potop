@@ -579,12 +579,33 @@ void game_update_foxes(game_t *game, potop_t *potop, float seconds)
 	}
 }
 
-// foxes: what each is about (the first twenty)
+// foxes: what each is about (the first twenty); run: all of them off, away
+// from the player; leap: the same, and a leap as soon as they are at a run
 static void foxes_command(void *user, const char *arguments)
 {
 	game_t *game = user;
+	bool leap = SDL_strstr(arguments, "leap") != NULL;
 
-	(void)arguments;
+	if (leap || SDL_strstr(arguments, "run") != NULL)
+	{
+		potop_camera_info_t camera;
+
+		potop_camera_get(game->potop, &camera);
+		for (int i = 0; i < game->fox_count; i++)
+		{
+			// (already running: on, as it runs)
+			if (game->foxes[i].state != FOX_FLEE)
+			{
+				flee(&game->foxes[i], game, game->potop, camera.walker_x, camera.walker_z);
+			}
+			if (leap)
+			{
+				potop_actor_leap(game->potop, game->foxes[i].actor_id);
+			}
+		}
+		SDL_Log("%d foxes %s", game->fox_count, leap ? "off, to leap" : "off");
+		return;
+	}
 	for (int i = 0; i < game->fox_count && i < 20; i++)
 	{
 		const fox_mind_t *fox = &game->foxes[i];
@@ -597,7 +618,8 @@ static void foxes_command(void *user, const char *arguments)
 
 void game_start_foxes(game_t *game, potop_t *potop)
 {
-	potop_console_add_command(potop, "foxes", "foxes", "What the foxes are about", foxes_command, game);
+	game->potop = potop;
+	potop_console_add_command(potop, "foxes", "foxes [run | leap]", "What the foxes are about; run: off they go, away from you; leap: and they leap, over nothing", foxes_command, game);
 }
 
 const char *game_fox_state_name(fox_state_t state)

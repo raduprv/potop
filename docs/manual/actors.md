@@ -131,10 +131,12 @@ The foxes (`game/fox.c`) search no way at all: one ray where they mean to
 go (`potop_actor_heading_reach`), more to either side only when that one
 meets something, and none by their body where the navigation knows of
 nothing near. They leap by what the rays show. `foxes` in the console says
-what each is about.
+what each is about; `foxes run` sends them off, `foxes leap` has them leap.
 
 In the console, `spawn <type> [count]` puts actors down where you look,
-`spawn walk`, `spawn trot` and `spawn run` send them there at that pace.
+`spawn walk`, `spawn trot` and `spawn run` send them there at that pace,
+`spawn hold` holds them just as they are (for a picture) or lets them go
+on.
 
 It walks slower uphill and through water deeper than `wade_depth_meters`,
 and swims where the water is deeper than `swim_depth_meters`: afloat, its

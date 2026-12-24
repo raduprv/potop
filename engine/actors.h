@@ -392,6 +392,8 @@ typedef struct
 	float jump_rise_speed;
 	float jump_over;                   // the top of what it jumps over (path_jump_over)
 	bool leaping;                      // its jump is a leap on the run
+	bool leap_asked;                   // actors_leap: at its run's next step, over nothing
+	bool held;                         // actors_hold
 	bool jump_replan;
 	float guard_seconds;               // its steps refused this long
 	float search_wait;                 // till its way is searched again for refused steps
@@ -619,6 +621,12 @@ int actors_walk_next(const actors_t *actors, actors_walk_t *walk);
 // ground first, then one ray along its middle at its feet, or its whole
 // body's (three). What it can leap at its run is no obstacle
 float actors_heading_reach(const actors_t *actors, uint32_t id, float heading_radians, float meters, bool whole_body);
+// Held just as it is, in the middle of a step or of a jump (for a picture
+// of it), or let go on
+void actors_hold(actors_t *actors, uint32_t id, bool held);
+// Leaps when it next can, over nothing: running (it runs already or is about
+// to), wandering, with the room for it ahead. False: its type does not leap
+bool actors_leap(actors_t *actors, uint32_t id);
 // Takes it off the map; false if there was none
 bool actors_remove(actors_t *actors, uint32_t id);
 // Goes at a pace, from now on: its walk, its trot (without one: its walk)

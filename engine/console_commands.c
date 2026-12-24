@@ -195,6 +195,20 @@ static void spawn_command(potop_t *potop, const char *what, const char *how_many
 		SDL_Log("Spawn: %d gone", spawned_count);
 		spawned_count = 0;
 	}
+	else if (what != NULL && SDL_strcmp(what, "hold") == 0)
+	{
+		bool held = false;
+
+		for (int i = 0; i < spawned_count; i++)
+		{
+			held = held || actors->actors[actors_find(actors, spawned[i])].held;
+		}
+		for (int i = 0; i < spawned_count; i++)
+		{
+			actors_hold(actors, spawned[i], !held);
+		}
+		SDL_Log("Spawn: %d %s", spawned_count, held ? "let go on" : "held as they are (spawn hold again: let go on)");
+	}
 	else if (what != NULL && SDL_strcmp(what, "stay") == 0)
 	{
 		for (int i = 0; i < spawned_count; i++)
@@ -204,7 +218,7 @@ static void spawn_command(potop_t *potop, const char *what, const char *how_many
 	}
 	else if (pace < 0 && (type < 0 || actors->types[type].model < 0))
 	{
-		SDL_Log("spawn <actor type> [count] | walk | trot | run | stay | clear; the types (data/actors.ini):");
+		SDL_Log("spawn <actor type> [count] | walk | trot | run | stay | hold | clear; the types (data/actors.ini):");
 		for (int i = 0; i < actors->type_count; i++)
 		{
 			SDL_Log("  %s%s", actors->types[i].name, actors->types[i].model < 0 ? " (no model)" : "");
