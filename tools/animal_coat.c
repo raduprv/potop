@@ -732,7 +732,7 @@ static void paint_eye(animal_t *animal)
 			// The lids over it: an almond, the upper one lower
 			{
 				float along = u / 0.66f;
-				float open = v < 0.0f ? 0.38f : 0.46f;
+				float open = (v < 0.0f ? 0.38f : 0.46f) * (kind->eye_open > 0.0f ? kind->eye_open : 1.0f);
 
 				toward(&color, 34.0f, 23.0f, 19.0f, above(fabsf(v) / open + along * along, 1.0f, 0.16f));
 				toward(&color, kind->lids[0], kind->lids[1], kind->lids[2], above(fabsf(v) / open + along * along, 1.75f, 0.45f));

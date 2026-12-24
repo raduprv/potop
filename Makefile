@@ -290,9 +290,9 @@ tools/potop_rock: tools/potop_rock.c tools/rock_grow.c tools/rock_grow.h tools/r
 		build/stb_implementation.o $(filter -fopenmp,$(CFLAGS)) -lm
 
 # The animal maker (its body, bones and clips): straight into .pact
-tools/potop_animal: tools/potop_animal.c tools/animal_body.c tools/animal_body.h tools/animal_coat.c tools/animal_move.c tools/animal_hare.c tools/animal_kind.h tools/animal_move.h tools/animal_math.h \
+tools/potop_animal: tools/potop_animal.c tools/animal_body.c tools/animal_body.h tools/animal_coat.c tools/animal_move.c tools/animal_hare.c tools/animal_wolf.c tools/animal_kind.h tools/animal_move.h tools/animal_math.h \
 		engine/actor_format.h build/miniz_implementation.o
-	$(CC) $(filter-out -MMD -MP,$(CFLAGS)) -Wno-format-truncation -Itools -o $@ tools/potop_animal.c tools/animal_body.c tools/animal_coat.c tools/animal_move.c tools/animal_hare.c \
+	$(CC) $(filter-out -MMD -MP,$(CFLAGS)) -Wno-format-truncation -Itools -o $@ tools/potop_animal.c tools/animal_body.c tools/animal_coat.c tools/animal_move.c tools/animal_hare.c tools/animal_wolf.c \
 		build/miniz_implementation.o $(filter -fopenmp,$(CFLAGS)) -lm
 
 # The actors' stage: their clips tried with the engine's own actors.c, drawn

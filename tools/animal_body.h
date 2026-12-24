@@ -95,6 +95,8 @@ bool animal_make(animal_t *animal, const struct animal_kind_s *kind, float cell_
 // Its coat (animal_coat.c): its skin laid out on a picture and painted, its
 // tufts (animal_make does it)
 bool animal_coat(animal_t *animal);
+// All of it so many times bigger (after its clips are made)
+void animal_resize(animal_t *animal, float size);
 void animal_destroy(animal_t *animal);
 
 #endif

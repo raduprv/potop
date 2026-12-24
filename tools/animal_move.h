@@ -71,6 +71,8 @@ typedef struct
 	float die_lean[2];
 } animal_moves_t;
 
+// For an animal so many times bigger: as animal_resize
+void animal_moves_resize(animal_moves_t *moves, float size);
 void animal_moves_destroy(animal_moves_t *moves);
 
 #endif

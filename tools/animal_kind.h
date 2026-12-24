@@ -1,7 +1,8 @@
 // What makes one kind of animal another, for the animal maker: its bones as
 // it stands, its flesh, its coat, its clips, and the numbers its head goes
 // by. The fox's are in animal_body.c, animal_coat.c and animal_move.c, the
-// hare's in animal_hare.c (its clips in animal_move.c).
+// hare's in animal_hare.c, the wolf's in animal_wolf.c (their clips in
+// animal_move.c).
 
 #ifndef ANIMAL_KIND_H
 #define ANIMAL_KIND_H
@@ -33,7 +34,7 @@ typedef struct
 	vector_t to;
 	float from_radius;
 	float to_radius;
-	float narrow;                          // across against its height (1: round)
+	float narrow;                          // across against its height (1: round); an ear's: its side, how thick (1: the fox's)
 	bool ear;                              // not a cone: an ear, from its root to its tip, cupped
 	float fur_length;
 	vector_t combed;                       // the way its fur lies, as long as it leans
@@ -70,13 +71,19 @@ typedef struct animal_kind_s
 	// through the back); 0: as they come
 	float fold_least;
 	float cell_meters;                     // how fine its triangles are, if not told
+	// How many times bigger than its numbers it is made at the end (0: as
+	// they are): big animals are drawn as big as the fox, which the maker's
+	// own small numbers were made for
+	float size;
 	// Its eyes: their size, where they are looked for from (against the
 	// head's bone, the left one's), the way they look, how far their inner
 	// corner is down (radians), their colors: iris in and out, the lids
 	float eye_meters;
+	float eye_shown;                       // how far they stand out of its head (0: the fox's)
 	vector_t eye_from;
 	vector_t eye_out;
 	float eye_tilt;
+	float eye_open;                        // how far apart its lids are (0: the fox's; more than 1: farther)
 	float pupil[2];                        // half its width and height, of the eye's
 	float iris[2][3];
 	float lids[3];
@@ -90,6 +97,7 @@ typedef struct animal_kind_s
 
 extern const animal_kind_t animal_fox;
 extern const animal_kind_t animal_hare;
+extern const animal_kind_t animal_wolf;
 
 // For the kinds: animal_body.c's
 void bone_set(animal_t *animal, int bone, const char *name, int parent, float x, float y, float z);
@@ -110,5 +118,6 @@ vector_t fox_color(const animal_t *animal, vector_t p, vector_t n, int bone);
 bool fox_tuft(vector_t p, vector_t n, int bone, vector_t color, float fur_length, uint32_t *state, tuft_t *tuft);
 bool fox_moves(const animal_t *animal, animal_moves_t *moves);
 bool hare_moves(const animal_t *animal, animal_moves_t *moves);
+bool wolf_moves(const animal_t *animal, animal_moves_t *moves);
 
 #endif

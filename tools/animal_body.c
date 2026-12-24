@@ -186,7 +186,8 @@ static void fox_flesh(const animal_t *animal, flesh_t *flesh)
 // An ear: a leaf from its root to its tip, cupped forward and a little out
 static float ear_distance(const cone_t *cone, vector_t p)
 {
-	float x = cone->narrow;
+	float x = cone->narrow > 0.0f ? 1.0f : -1.0f;
+	float thick = fabsf(cone->narrow);
 	vector_t along = vector_subtract(cone->to, cone->from);
 	float length = vector_size(along);
 	vector_t up = vector_scale(along, 1.0f / length);
@@ -208,9 +209,9 @@ static float ear_distance(const cone_t *cone, vector_t p)
 	past = fmaxf(fabsf(side) - width, fmaxf(t - 1.0f, -t - 0.1f) * length);
 	if (past < 0.0f)
 	{
-		return fmaxf(fabsf(depth) - 0.0050f, past) * 0.8f;
+		return fmaxf(fabsf(depth) - 0.0050f * thick, past) * 0.8f;
 	}
-	depth = fmaxf(fabsf(depth) - 0.0030f, 0.0f);
+	depth = fmaxf(fabsf(depth) - 0.0030f * thick, 0.0f);
 	return sqrtf(past * past + depth * depth) * 0.8f - 0.0012f;
 }
 
@@ -540,7 +541,7 @@ static void place_eyes(animal_t *animal, const flesh_t *flesh)
 			spot = vector_add(spot, vector_scale(out, 0.0003f));
 		}
 		animal->eyes_out[side] = out;
-		animal->eyes[side] = vector_subtract(spot, vector_scale(out, kind->eye_meters - 0.0019f));
+		animal->eyes[side] = vector_subtract(spot, vector_scale(out, kind->eye_meters - (kind->eye_shown > 0.0f ? kind->eye_shown : 0.0019f)));
 	}
 }
 
@@ -608,6 +609,27 @@ const animal_kind_t animal_fox = {
 		{ { 200.0f, 158.0f, 116.0f }, { 232.0f, 206.0f, 172.0f } }, { { 158.0f, 88.0f, 47.0f }, { 200.0f, 130.0f, 80.0f } },
 		{ { 214.0f, 204.0f, 188.0f }, { 250.0f, 246.0f, 238.0f } }, { { 30.0f, 24.0f, 22.0f }, { 52.0f, 42.0f, 38.0f } } }
 };
+
+void animal_resize(animal_t *animal, float size)
+{
+	for (int bone = 0; bone < ANIMAL_BONES; bone++)
+	{
+		animal->bones[bone].place = vector_scale(animal->bones[bone].place, size);
+	}
+	for (uint32_t v = 0; v < animal->vertex_count; v++)
+	{
+		for (int k = 0; k < 3; k++)
+		{
+			animal->vertices[v].position[k] *= size;
+		}
+		// (below 0 it is not a length: how wet it is)
+		animal->fur[v][3] *= animal->fur[v][3] > 0.0f ? size : 1.0f;
+	}
+	for (int side = 0; side < 2; side++)
+	{
+		animal->eyes[side] = vector_scale(animal->eyes[side], size);
+	}
+}
 
 void animal_destroy(animal_t *animal)
 {

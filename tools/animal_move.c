@@ -1095,3 +1095,117 @@ void animal_moves_destroy(animal_moves_t *moves)
 	}
 	moves->count = 0;
 }
+
+// The wolf's, after two films: the walk of a grown one, its head low, and a
+// young one's gallop; the trot between them is the fox's, slower. (Lengths
+// as big as the fox: animal_kind.h, size)
+bool wolf_moves(const animal_t *animal, animal_moves_t *moves)
+{
+	way_t idle = {
+		.name = "idle", .seconds = 7.0f, .still = true, .blade_swing = { 1.0f, 0.0f }, .bob = 0.0010f, .bob_times = 2, .neck_up = -0.26f, .head_up = 0.00f,
+		.tail_wave = 0.08f, .tail_up = 0.0f
+	};
+	way_t walk = {
+		.name = "walk", .seconds = 0.94f, .meters = 0.60f,
+		// (hind left, front left, hind right, front right)
+		.touch = { 0.21f, 0.71f, 0.0f, 0.5f }, .duty = { 0.67f, 0.66f }, .ahead = { 0.000f, 0.022f }, .inward = { 0.026f, 0.026f }, .lift = { 0.062f, 0.046f },
+		.lean = { { -0.26f, 0.12f, 0.80f, 1.55f, -0.30f }, { -0.20f, 0.05f, 0.75f, 0.90f, -0.25f } }, .blade_swing = { 2.6f, 0.0f },
+		.height = -0.014f, .bob = 0.0045f, .bob_phase = 0.10f, .bob_times = 2, .sway = 0.006f, .roll = 0.028f, .twist = 0.040f,
+		.neck_up = -0.52f, .head_up = -0.04f, .head_nod = 0.022f, .tail_up = 0.02f, .tail_wave = 0.07f
+	};
+	way_t trot = {
+		.name = "trot", .seconds = 0.50f, .meters = 0.84f,
+		.touch = { 0.0f, 0.5f, 0.5f, 0.0f }, .duty = { 0.41f, 0.41f }, .ahead = { 0.000f, 0.028f }, .inward = { 0.028f, 0.028f }, .lift = { 0.066f, 0.056f },
+		.lean = { { -0.25f, 0.15f, 0.95f, 1.60f, -0.30f }, { -0.25f, 0.05f, 0.85f, 0.95f, -0.30f } }, .blade_swing = { 3.0f, 0.0f },
+		.height = -0.016f, .bob = 0.0070f, .bob_phase = -0.42f, .bob_times = 2, .sway = 0.002f, .roll = 0.012f, .twist = 0.032f,
+		.neck_up = -0.42f, .head_up = -0.03f, .head_nod = 0.012f, .tail_up = 0.24f, .tail_wave = 0.03f, .ears_back = 0.08f
+	};
+	way_t run = {
+		.name = "run", .seconds = 0.39f, .meters = 1.80f,
+		// (as the hind feet come down one after the other, then the front
+		// ones, then all four gathered under it: the film's, 11.6 of its
+		// frames a cycle; each on the ground shorter, as it goes faster)
+		.touch = { 0.54f, 0.40f, 0.0f, 0.14f }, .duty = { 0.22f, 0.22f }, .ahead = { 0.010f, 0.070f }, .inward = { 0.026f, 0.022f }, .lift = { 0.120f, 0.085f },
+		.lean = { { -0.30f, 0.20f, 1.15f, 1.85f, -0.35f }, { -0.30f, 0.10f, 1.10f, 1.45f, -0.35f } }, .blade_swing = { 2.6f, 0.0f },
+		.height = -0.026f, .bob = 0.014f, .bob_phase = 0.72f, .bob_times = 1, .rock = 0.085f, .rock_phase = 0.10f, .arch = 0.06f, .flex = 0.28f, .flex_phase = 0.31f,
+		.jaw = 0.12f, .neck_up = -0.30f, .head_up = -0.05f, .head_nod = 0.03f, .tail_up = 0.80f, .tail_wave = 0.03f, .ears_back = 0.30f
+	};
+	way_t eat = {
+		.name = "eat", .seconds = 5.0f, .still = true, .graze = true, .blade_swing = { 1.0f, 0.0f }, .ahead = { 0.034f, 0.000f },
+		.height = -0.070f, .pitch = -0.30f, .arch = 0.16f, .neck_up = -1.36f, .head_up = -0.95f, .tail_up = 0.0f, .tail_wave = 0.05f, .ears_back = 0.15f
+	};
+	way_t bent = walk;
+	bool ok;
+
+	memset(moves, 0, sizeof(*moves));
+	moves->jump_size = 1.0f;
+	moves->tuck_place[0] = vector_of(0.036f, 0.200f, 0.215f);
+	moves->tuck_place[1] = vector_of(0.042f, 0.160f, -0.262f);
+	moves->tuck_lean[0] = 1.75f;
+	moves->tuck_lean[1] = 1.30f;
+	moves->die_middle = 0.050f;
+	moves->die_half_width = 0.064f;
+	moves->die_place[0] = vector_of(0.042f, 0.070f, 0.240f);
+	moves->die_place[1] = vector_of(0.042f, 0.062f, -0.210f);
+	moves->die_lean[0] = 0.70f;
+	moves->die_lean[1] = 0.55f;
+	ok = add_ways(animal, moves, &idle, &walk, &trot, &run);
+	// Turning on the spot, step by step
+	bent.seconds = 0.80f;
+	bent.meters = 0.0f;
+	bent.duty[0] = bent.duty[1] = 0.62f;
+	bent.inward[0] = bent.inward[1] = 0.004f;
+	bent.ahead[0] = bent.ahead[1] = 0.0f;
+	bent.lift[0] = 0.054f;
+	bent.lift[1] = 0.044f;
+	bent.lean[0][2] = 0.45f;
+	bent.lean[1][2] = 0.40f;
+	bent.lean[0][0] = bent.lean[1][0] = -0.10f;
+	bent.height = -0.034f;
+	bent.arch = 0.16f;
+	bent.neck_up = -0.56f;
+	bent.head_up = -0.08f;
+	moves->paces.turn_degrees_per_second = TURN_DEGREES / bent.seconds;
+	for (int side = 0; side < 2 && ok; side++)
+	{
+		float way = side == 0 ? 1.0f : -1.0f;
+
+		bent.name = side == 0 ? "turn_left" : "turn_right";
+		bent.turn_degrees = way * TURN_DEGREES;
+		bent.bend = way * 0.75f;
+		ok = add_way(animal, moves, &bent);
+	}
+	ok = ok && add_jump(animal, moves, &idle) && add_leap(animal, moves, &run) && add_way(animal, moves, &eat) && add_die(animal, moves, &idle);
+	if (!ok)
+	{
+		animal_moves_destroy(moves);
+	}
+	return ok;
+}
+
+void animal_moves_resize(animal_moves_t *moves, float size)
+{
+	animal_paces_t *paces = &moves->paces;
+	float *const lengths[] = { &paces->walk_cycle_meters, &paces->walk_meters_per_second, &paces->trot_cycle_meters, &paces->trot_meters_per_second,
+		&paces->run_cycle_meters, &paces->run_meters_per_second, &paces->jump_center[0], &paces->jump_center[1], &paces->jump_ends[0], &paces->jump_ends[1],
+		&paces->leap_center[0], &paces->leap_center[1], &paces->leap_ends[0], &paces->leap_ends[1] };
+
+	for (size_t k = 0; k < sizeof(lengths) / sizeof(lengths[0]); k++)
+	{
+		*lengths[k] *= size;
+	}
+	for (int c = 0; c < moves->count; c++)
+	{
+		moves->clips[c].overreach_meters *= size;
+		for (uint32_t frame = 0; frame < moves->clips[c].frame_count; frame++)
+		{
+			for (int bone = 0; bone < ANIMAL_BONES; bone++)
+			{
+				for (int k = 0; k < 3; k++)
+				{
+					moves->clips[c].frames[frame].keys[bone].translation[k] *= size;
+				}
+			}
+		}
+	}
+}
