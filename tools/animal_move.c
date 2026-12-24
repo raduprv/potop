@@ -165,6 +165,7 @@ static void step_foot(const animal_t *animal, const way_t *way, int leg, float p
 	*curl_out = 0.0f;
 	if (way->still)
 	{
+		home.z += way->ahead[pair];
 		*place_out = home;
 		*yaw_out = 0.0f;
 		*lean_out = 0.0f;
@@ -289,7 +290,12 @@ static void bend_leg(const animal_t *animal, posture_t *posture, int leg, float 
 	along = (upper_length * upper_length + distance * distance - lower_length * lower_length) / (2.0f * distance);
 	// (long legs stretched out behind: the knee down and ahead, ahead alone is
 	// neither then)
-	side = turn_vector(parent_turn, vector_of(0.0f, !is_front(leg) && animal->kind->fold_least > 0.0f ? -0.55f * number_clamp(-2.0f * direction.z, 0.0f, 1.0f) : 0.0f, is_front(leg) ? -1.0f : 1.0f));
+	side = vector_of(0.0f, 0.0f, is_front(leg) ? -1.0f : 1.0f);
+	if (!is_front(leg) && animal->kind->fold_least > 0.0f)
+	{
+		side.y = -0.55f * number_clamp(-2.0f * direction.z, 0.0f, 1.0f);
+	}
+	side = turn_vector(parent_turn, side);
 	side = vector_unit(vector_subtract(side, vector_scale(direction, vector_dot(side, direction))));
 	joint = vector_add(posture->places[upper], vector_add(vector_scale(direction, along),
 		vector_scale(side, sqrtf(fmaxf(upper_length * upper_length - along * along, 0.0f)))));
@@ -700,7 +706,10 @@ static bool add_jump(const animal_t *animal, animal_moves_t *moves, const way_t 
 		{
 			for (int leg = LEG_HIND_LEFT; leg <= LEG_HIND_RIGHT; leg++)
 			{
-				bend_leg(animal, &posture, leg, idle->blade_swing[1], animal->bones[leg_bone(leg, LEG_TOES)].place, 0.0f, 0.9f * number_ease((t - 0.6f) / 0.4f), 0.0f);
+				vector_t toes = animal->bones[leg_bone(leg, LEG_TOES)].place;
+
+				toes.z += idle->ahead[1];
+				bend_leg(animal, &posture, leg, idle->blade_swing[1], toes, 0.0f, 0.9f * number_ease((t - 0.6f) / 0.4f), 0.0f);
 			}
 		}
 		pose_of(animal, &posture, &clip->frames[frame]);
@@ -861,21 +870,21 @@ bool hare_moves(const animal_t *animal, animal_moves_t *moves)
 	way_t idle = {
 		.name = "idle", .seconds = 6.0f, .still = true, .blade_swing = { 1.0f, 0.0f }, .bob = 0.0010f, .bob_times = 2,
 		// (sat down on its haunches)
-		.height = -0.040f, .pitch = 0.34f, .arch = 0.20f, .neck_up = 0.12f
+		.ahead = { -0.022f, 0.036f }, .height = -0.060f, .pitch = 0.24f, .arch = 0.22f, .neck_up = 0.06f, .head_up = -0.16f
 	};
 	way_t walk = {
 		.name = "walk", .seconds = 0.52f, .meters = 0.40f,
 		.touch = { 0.42f, 0.52f, 0.0f, 0.02f }, .duty = { 0.44f, 0.50f }, .ahead = { 0.020f, 0.020f }, .inward = { 0.008f, 0.0f }, .lift = { 0.035f, 0.045f },
 		.lean = { { -0.20f, 0.10f, 0.80f, 1.40f, -0.25f }, { 0.10f, 0.05f, 0.95f, 1.15f, 0.15f } }, .blade_swing = { 3.6f, 0.0f },
-		.height = 0.004f, .bob = 0.014f, .bob_phase = -0.05f, .bob_times = 1, .rock = 0.10f, .rock_phase = 0.0f, .arch = 0.02f, .flex = 0.26f, .flex_phase = 0.22f,
+		.height = 0.004f, .bob = 0.014f, .bob_phase = -0.05f, .bob_times = 1, .rock = 0.14f, .rock_phase = 0.0f, .arch = 0.20f, .flex = 0.28f, .flex_phase = 0.22f,
 		.neck_up = -0.10f, .head_up = -0.04f, .head_nod = 0.02f, .ears_back = 0.10f
 	};
 	way_t trot = {
 		.name = "trot", .seconds = 0.36f, .meters = 1.05f,
-		.touch = { 0.52f, 0.44f, 0.0f, 0.03f }, .duty = { 0.18f, 0.26f }, .ahead = { 0.015f, 0.035f }, .inward = { 0.010f, 0.0f }, .lift = { 0.050f, 0.060f },
+		.touch = { 0.52f, 0.44f, 0.0f, 0.03f }, .duty = { 0.20f, 0.27f }, .ahead = { 0.015f, 0.010f }, .inward = { 0.010f, 0.0f }, .lift = { 0.050f, 0.060f },
 		.lean = { { -0.25f, 0.15f, 1.00f, 1.60f, -0.30f }, { 0.25f, 0.15f, 1.25f, 1.55f, 0.25f } }, .blade_swing = { 3.6f, 0.0f },
-		.height = 0.006f, .bob = 0.024f, .bob_phase = -0.06f, .bob_times = 1, .rock = 0.13f, .rock_phase = 0.0f, .arch = 0.00f, .flex = 0.45f, .flex_phase = 0.20f,
-		.neck_up = -0.22f, .head_up = -0.03f, .head_nod = 0.02f, .tail_up = 0.1f, .ears_back = 0.20f
+		.height = 0.012f, .bob = 0.020f, .bob_phase = -0.06f, .bob_times = 1, .rock = 0.21f, .rock_phase = 0.02f, .arch = 0.20f, .flex = 0.50f, .flex_phase = 0.20f,
+		.neck_up = -0.22f, .head_up = -0.03f, .head_nod = 0.02f, .tail_up = 0.0f, .ears_back = 0.06f
 	};
 	way_t run = {
 		.name = "run", .seconds = 0.23f, .meters = 2.20f,
