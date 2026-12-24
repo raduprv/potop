@@ -139,10 +139,10 @@ meets something, and none by their body where the navigation knows of
 nothing near. They leap by what the rays show. A hare feeds (its clip
 `eat`, a loop), hops on, sits; someone near, it freezes, and runs from
 12 m, turning sharply when they are close behind; from foxes and bears
-too. A hungry fox hunts the hares it sees within 28 m: slowly up to one,
+too. A hungry fox hunts the hares within 40 m (by its nose): slowly up to one,
 still while it looks up, a dash from near; out of its sight, on to where
 it saw it last and by the places the hare went through. It gives up after
-20 s; caught (one in seven, about), the hare dies (`die`) and is eaten,
+20 s; caught, the hare dies (`die`) and is eaten,
 and the fox is not hungry for some minutes. `foxes hunt`: hungry now.
 `foxes` and `hares` in the console say what each is about; `foxes
 run` sends them off, `foxes leap` has them leap (`hares` the same).

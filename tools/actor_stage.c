@@ -410,6 +410,7 @@ static float chaser[2];
 static bool chaser_steps;
 static int mind_rounds;
 static bool mind_told;
+static float mind_light = 1.0f;
 
 static bool mind_wanted(const act_t *act)
 {
@@ -476,7 +477,7 @@ static actor_t *mind_actor(uint32_t id)
 	return index >= 0 ? &mind_actors->actors[index] : NULL;
 }
 
-// (as engine/senses.c, in full light)
+// (as engine/senses.c; in the light there is: dusk for every third seed)
 float potop_actor_sight(potop_t *potop, uint32_t id, float x, float y, float z, float visibility)
 {
 	const actor_t *actor = mind_actor(id);
@@ -489,6 +490,7 @@ float potop_actor_sight(potop_t *potop, uint32_t id, float x, float y, float z, 
 	{
 		return 0.0f;
 	}
+	visibility *= mind_light;
 	type = &mind_actors->types[actor->type];
 	from[0] = actor->x;
 	from[1] = actor->y + 0.85f * type->height_meters;
@@ -500,7 +502,8 @@ float potop_actor_sight(potop_t *potop, uint32_t id, float x, float y, float z, 
 	{
 		return 0.0f;
 	}
-	return 1.0f - distance / (type->sight_meters * visibility);
+	distance /= type->sight_meters * visibility;
+	return 1.0f - distance * distance;
 }
 
 bool potop_actor_kill(potop_t *potop, uint32_t id)
@@ -1003,8 +1006,15 @@ static int perform(const options_t *options, const act_t *act)
 			int other = actors_find_type(actors, SDL_strcmp(options->type, "hare") == 0 ? "fox" : "hare");
 			float way = 1.3f * (float)options->seed;
 
-			// (no one else about)
+			// (no one else about; for every other seed someone who stands by
+			// and looks on)
 			chaser[0] = chaser[1] = -1000.0f;
+			if (options->seed % 2 == 1)
+			{
+				chaser[0] = 64.0f + 17.0f * SDL_sinf(way + 1.2f);
+				chaser[1] = 64.0f + 17.0f * SDL_cosf(way + 1.2f);
+			}
+			mind_light = options->seed % 3 == 0 ? 0.3f : 1.0f;
 			actors->actors[0].x = 64.0f;
 			actors->actors[0].z = 64.0f;
 			if (other < 0 || actors_add(actors, &terrain, other, 64.0f + 22.0f * SDL_sinf(way), 64.0f + 22.0f * SDL_cosf(way), 2.1f * (float)options->seed) == 0)
