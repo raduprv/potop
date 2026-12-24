@@ -15,6 +15,7 @@ typedef struct
 	float height;                          // meters
 	float color[3];                        // encoded
 	float rough;
+	float metal;
 } texel_t;
 
 void mix(float color[3], const float other[3], float share);

@@ -1,0 +1,39 @@
+# A camp's things: rock_goods.h says how they are made; one set of textures for all
+
+stone wood
+sheet goods
+moss 0
+lichen 0
+
+part bench_board 0 0
+thing bench seed 1
+
+part bench_log 4 0
+thing log_bench seed 2
+
+part outhouse_wood 8 0
+thing outhouse seed 3
+
+part fire_spit 12 0
+thing fire_spit seed 4
+
+part fire_pit 16 0
+thing fire_pit seed 5
+
+part chest_closed 20 0
+thing chest seed 6
+
+part chest_open 0 4
+thing open_chest seed 7
+
+part crate_big 4 4
+thing crate seed 8
+
+part crate_long 8 4
+thing long_crate seed 9
+
+part crate_slatted 12 4
+thing slatted_crate seed 10
+
+part crate_open 16 4
+thing open_crate seed 11

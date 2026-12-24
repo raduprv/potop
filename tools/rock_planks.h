@@ -17,6 +17,7 @@
 #include <stdbool.h>
 
 #include "rock_bake.h"
+#include "rock_sheet.h"
 #include "rock_wood.h"
 
 #define PLANKS_LEVELS 4
@@ -33,10 +34,18 @@ typedef enum
 	PLANKS_STRIPED_BLUE,
 	PLANKS_OLIVE,
 	PLANKS_NYLON,
+	PLANKS_GOODS,                          // things of a camp's or a yard's: rock_goods.h's
 	PLANKS_COUNT,
 } planks_t;
 
 // triangles, errors: each level's. False: out of memory
+// A board without nails, for other sheets as high as poles': its half width,
+// a place on it (meters; it repeats in s); a sawn end, x and y from its middle
+#define PLAIN_BOARD_TALL 2.56f
+#define BOARD_END_KINDS 11
+texel_t plain_board_texel(uint32_t seed, float half, float x, float s);
+texel_t board_end_texel(int which, float x, float y);
+
 bool planks_grow(planks_t which, const rock_wood_t *boards, int count, int size, prop_mesh_t *mesh, rock_textures_t *textures, size_t triangles[PLANKS_LEVELS], float errors[PLANKS_LEVELS]);
 
 #endif

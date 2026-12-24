@@ -294,6 +294,24 @@ static texel_t end_texel(int which, float x, float y)
 	return texel;
 }
 
+texel_t plain_board_texel(uint32_t seed, float half, float x, float s)
+{
+	static const sheet_t any = { .tall = PLAIN_BOARD_TALL };
+	const strip_t strip = { .kind = STRIP_PLAIN, .seed = seed };
+	texel_t made = board_texel(&any, &strip, half, x, s);
+
+	if (s > PLAIN_BOARD_TALL - 0.16f)
+	{
+		made = blended(made, board_texel(&any, &strip, half, x, s - PLAIN_BOARD_TALL), smooth_step(PLAIN_BOARD_TALL - 0.16f, PLAIN_BOARD_TALL, s));
+	}
+	return made;
+}
+
+texel_t board_end_texel(int which, float x, float y)
+{
+	return end_texel(which % BOARD_END_KINDS, x, y);
+}
+
 // The whole of it
 static texel_t sheet_texel(const void *of, float across, float s)
 {

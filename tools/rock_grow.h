@@ -27,6 +27,8 @@
 //   sheet planks|tall_planks     all its boards cut from one sheet of them: rock_planks.h
 //   sheet canvas|tarp|striped|striped_blue|olive|nylon     its tents, all from one sheet of cloth, poles and rope: rock_tent.h
 //   tent KIND [seed N]           ridge, low_ridge, fly, lean_to, pavilion, long, square, bell, stall, dome, tunnel, army
+//   sheet goods                  its things, all from one sheet: rock_goods.h
+//   thing KIND [seed N]          bench, log_bench, outhouse, fire_spit, fire_pit, chest, open_chest, crate, long_crate, slatted_crate, open_crate
 //   sheet poles|wattle           all its limbs wrapped in one sheet of skins: rock_poles.h
 //   limb, board, nail            wood: rock_wood.h has what follows
 //   part NAME X Z                the boulders and the wood after it are an object of their own, NAME.pobj beside --out, their places
@@ -63,6 +65,7 @@
 #include "rock_planks.h"
 #include "rock_poles.h"
 #include "rock_tent.h"
+#include "rock_goods.h"
 #include "rock_wood.h"
 
 #define ROCK_MAX_JOINTS 4
@@ -160,6 +163,8 @@ typedef struct
 	planks_t planks_sheet;
 	rock_tent_t tents[ROCK_MAX_TENTS];
 	int tent_count;
+	rock_thing_t things[ROCK_MAX_THINGS];
+	int thing_count;
 	int wood_count;
 	rock_wood_t wood[ROCK_MAX_WOOD];
 	int nail_count;

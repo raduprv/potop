@@ -28,6 +28,7 @@ texel_t blended(texel_t a, texel_t b, float share)
 {
 	a.height += (b.height - a.height) * share;
 	a.rough += (b.rough - a.rough) * share;
+	a.metal += (b.metal - a.metal) * share;
 	mix(a.color, b.color, share);
 	return a;
 }
@@ -39,6 +40,7 @@ bool sheet_paint(const void *sheet, sheet_texel_t made_at, float wide, float tal
 	float tall_texel = tall / (float)size;
 	float *heights = malloc((size_t)size * (size_t)size * sizeof(float));
 	uint8_t *rough = malloc((size_t)size * (size_t)size);
+	uint8_t *metal = malloc((size_t)size * (size_t)size);
 
 	memset(textures, 0, sizeof(*textures));
 	textures->size = size;
@@ -50,10 +52,11 @@ bool sheet_paint(const void *sheet, sheet_texel_t made_at, float wide, float tal
 	textures->charts = charts;
 	textures->texels_per_meter = 1.0f / texel;
 	textures->used = 1.0f;
-	if (heights == NULL || rough == NULL || textures->color == NULL || textures->normal == NULL || textures->orm == NULL)
+	if (heights == NULL || rough == NULL || metal == NULL || textures->color == NULL || textures->normal == NULL || textures->orm == NULL)
 	{
 		free(heights);
 		free(rough);
+		free(metal);
 		rock_textures_free(textures);
 		return false;
 	}
@@ -69,6 +72,7 @@ bool sheet_paint(const void *sheet, sheet_texel_t made_at, float wide, float tal
 
 			heights[at] = made.height;
 			rough[at] = to_byte(made.rough);
+			metal[at] = to_byte(made.metal);
 			for (int k = 0; k < 3; k++)
 			{
 				textures->color[at * 4 + (size_t)k] = to_byte(made.color[k]);
@@ -110,12 +114,13 @@ bool sheet_paint(const void *sheet, sheet_texel_t made_at, float wide, float tal
 			textures->normal[at * 4 + 3] = 255;
 			textures->orm[at * 4] = to_byte(1.0f - 750.0f * fmaxf(round / (float)counted - heights[at] - 0.0001f, 0.0f));
 			textures->orm[at * 4 + 1] = rough[at];
-			textures->orm[at * 4 + 2] = 0;
+			textures->orm[at * 4 + 2] = metal[at];
 			textures->orm[at * 4 + 3] = 255;
 		}
 	}
 	free(heights);
 	free(rough);
+	free(metal);
 	return true;
 }
 
