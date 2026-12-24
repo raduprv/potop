@@ -3915,7 +3915,9 @@ static void wander_move(actors_t *actors, actor_t *actor, const navigation_t *na
 	// (looked at every WANDER_STEP_LOOK_SECONDS, as far as it gets till
 	// the next look: not six rays a frame for each of a hundred bears)
 	actor->wander_look_in -= seconds;
-	if ((step_x != 0.0f || step_z != 0.0f) && actor->wander_look_in <= 0.0f)
+	// (the physics in the middle of a step finds nothing: what was seen last
+	// till it can be asked)
+	if ((step_x != 0.0f || step_z != 0.0f) && actor->wander_look_in <= 0.0f && (actors->physics == NULL || !physics_busy(actors->physics)))
 	{
 		actor->wander_look_in = WANDER_STEP_LOOK_SECONDS;
 		// (one with a run of its own: no ray at all where nothing stands near)
@@ -4432,7 +4434,7 @@ static bool leap_due(const actors_t *actors, actor_t *actor, const navigation_t 
 	float landing_height = 0.0f;
 	float top = 0.0f;
 
-	if (type->run_action < 0 || actor->action != type->run_action || actor->action_seconds + actor->action_rate * seconds < action_length(model, actor->action)
+	if (type->run_action < 0 || actor->action != type->run_action || (actor->wandering && actors->physics != NULL && physics_busy(actors->physics)) || actor->action_seconds + actor->action_rate * seconds < action_length(model, actor->action)
 		|| !(actor->wandering ? leap_by_eye(actors, actor, &middle, &off, &flight, &half, &landing_height, &top)
 			: leap_place(actors, actor, &middle, &off, &flight, &half)) || SDL_fabsf(middle - off - 0.5f * flight) > 0.5f * type->run_cycle_meters
 		|| off + flight < middle + half - LEAP_SLACK_METERS)

@@ -274,7 +274,8 @@ bool wander_update(wander_t *wander, game_t *game, potop_t *potop, uint32_t acto
 	}
 	wander->seconds_left -= seconds;
 	wander->tick_in -= seconds;
-	if (wander->tick_in > 0.0f)
+	// (the physics cannot be asked now: the next frame)
+	if (wander->tick_in > 0.0f || !potop_can_look(potop))
 	{
 		return true;
 	}

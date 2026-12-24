@@ -477,6 +477,10 @@ bool potop_actor_wander(potop_t *potop, uint32_t id, float heading_radians, floa
 // now or in half a second, and, for one on the ground, no bank steeper
 // than it climbs and no water deeper than it wades
 bool potop_actor_heading_free(potop_t *potop, uint32_t id, float heading_radians, float meters);
+// Whether what stands on the map can be looked at now. False while the
+// physics is in the middle of a step on its thread: every way seems free
+// then, so a mind keeps to what it saw and asks again the next frame
+bool potop_can_look(const potop_t *potop);
 // How far it is free (meters at most): the ground, the others, then one ray
 // along its middle; whole_body: three, its sides too. Something low that it
 // can leap at the run it is at does not count

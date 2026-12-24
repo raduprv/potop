@@ -526,6 +526,7 @@ void game_update_foxes(game_t *game, potop_t *potop, float seconds)
 	uint64_t start = SDL_GetPerformanceCounter();
 	potop_camera_info_t camera;
 	double now = potop_world_time(potop);
+	bool can_look = potop_can_look(potop);
 
 	potop_camera_get(potop, &camera);
 	game->fox_count_seconds -= seconds;
@@ -562,7 +563,8 @@ void game_update_foxes(game_t *game, potop_t *potop, float seconds)
 			fox->places[fox->place_next][1] = actor.z;
 			fox->place_next = (fox->place_next + 1) % GAME_FOX_PLACES;
 		}
-		if (fox->look_in <= 0.0f)
+		// (not now: it goes on as it goes, and looks the next frame)
+		if (fox->look_in <= 0.0f && can_look)
 		{
 			float every = LOOK_SECONDS[fox->state] * slower;
 

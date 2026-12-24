@@ -589,6 +589,11 @@ bool potop_actor_wander(potop_t *potop, uint32_t id, float heading_radians, floa
 	return actors_wander(&potop->world.actors, id, heading_radians, share);
 }
 
+bool potop_can_look(const potop_t *potop)
+{
+	return !physics_busy(&potop->world.physics);
+}
+
 bool potop_actor_heading_free(potop_t *potop, uint32_t id, float heading_radians, float meters)
 {
 	return actors_heading_free(&potop->world.actors, id, heading_radians, meters);

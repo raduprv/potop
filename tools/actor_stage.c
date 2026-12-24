@@ -244,6 +244,11 @@ bool physics_cast_segment(physics_t *physics, const float from[3], const float t
 	return false;
 }
 
+bool physics_busy(const physics_t *physics)
+{
+	return false;
+}
+
 bool physics_walker_ground(physics_t *physics, float x, float z, float feet_height, float step_meters, bool around, float *height_out)
 {
 	return false;
@@ -419,6 +424,11 @@ static void chaser_move(const actor_t *actor, float seconds)
 		chaser[0] += dx / distance * speed * seconds;
 		chaser[1] += dz / distance * speed * seconds;
 	}
+}
+
+bool potop_can_look(const potop_t *potop)
+{
+	return true;
 }
 
 float potop_actor_heading_reach(potop_t *potop, uint32_t id, float heading_radians, float meters, bool whole_body)
