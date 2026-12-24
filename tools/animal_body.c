@@ -41,7 +41,7 @@ static void bone_set(animal_t *animal, int bone, const char *name, int parent, f
 static void fox_bones(animal_t *animal)
 {
 	static const char *const tail_names[6] = { "tail_1", "tail_2", "tail_3", "tail_4", "tail_5", "tail_6" };
-	static const float tail[6][2] = { { 0.372f, -0.255f }, { 0.352f, -0.315f }, { 0.318f, -0.372f }, { 0.280f, -0.425f }, { 0.246f, -0.480f }, { 0.220f, -0.538f } };
+	static const float tail[6][2] = { { 0.372f, -0.255f }, { 0.354f, -0.310f }, { 0.323f, -0.362f }, { 0.289f, -0.410f }, { 0.258f, -0.460f }, { 0.234f, -0.513f } };
 	static const char *const legs[LEG_COUNT] = { "front_left", "front_right", "hind_left", "hind_right" };
 	static const char *const front[LEG_BONES] = { "shoulder_", "upper_arm_", "forearm_", "foot_", "toe_" };
 	static const char *const hind[LEG_BONES] = { "hip_", "thigh_", "shin_", "foot_", "toe_" };
@@ -142,8 +142,8 @@ static void fox_head(const animal_t *animal, flesh_t *flesh)
 static void fox_flesh(const animal_t *animal, flesh_t *flesh)
 {
 	const animal_bone_t *b = animal->bones;
-	static const float tail_radius[7] = { 0.026f, 0.040f, 0.053f, 0.060f, 0.059f, 0.049f, 0.016f };
-	static const float tail_fur[6] = { 0.026f, 0.034f, 0.040f, 0.042f, 0.040f, 0.034f };
+	static const float tail_radius[7] = { 0.021f, 0.027f, 0.035f, 0.040f, 0.039f, 0.032f, 0.010f };
+	static const float tail_fur[6] = { 0.021f, 0.025f, 0.029f, 0.031f, 0.030f, 0.027f };
 
 	flesh->count = 0;
 	// The trunk: deep at the chest, tucked up at the loins
@@ -158,7 +158,7 @@ static void fox_flesh(const animal_t *animal, flesh_t *flesh)
 	fox_head(animal, flesh);
 	for (int k = 0; k < 6; k++)
 	{
-		vector_t end = k < 5 ? b[BONE_TAIL_1 + k + 1].place : moved(b[BONE_TAIL_6].place, 0.0f, -0.024f, -0.082f);
+		vector_t end = k < 5 ? b[BONE_TAIL_1 + k + 1].place : moved(b[BONE_TAIL_6].place, 0.0f, -0.022f, -0.072f);
 		vector_t along = vector_subtract(end, b[BONE_TAIL_1 + k].place);
 
 		furred(cone_add(flesh, BONE_TAIL_1 + k, b[BONE_TAIL_1 + k].place, tail_radius[k], end, tail_radius[k + 1], 0.95f), tail_fur[k], along.x, along.y, along.z, 0.72f);

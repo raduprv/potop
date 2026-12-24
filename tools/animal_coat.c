@@ -140,15 +140,16 @@ static vector_t fox_color(const animal_t *animal, vector_t p, vector_t n, int bo
 	{
 		// Rust, its long hairs tipped with black, the end white
 		toward(&color, 132.0f, 74.0f, 44.0f, 0.35f + 0.5f * above(n.y, 0.1f, 1.0f));
-		toward(&color, 78.0f, 50.0f, 36.0f, 0.40f * above(ragged + 0.5f * broad, 0.10f, 0.6f) + 0.45f * above(-0.47f - p.z + 0.02f * ragged, 0.0f, 0.08f));
-		toward(&color, 238.0f, 231.0f, 218.0f, above(-0.515f - p.z + 0.022f * ragged, 0.0f, 0.014f));
+		toward(&color, 78.0f, 50.0f, 36.0f, 0.40f * above(ragged + 0.5f * broad, 0.10f, 0.6f) + 0.45f * above(-0.445f - p.z + 0.02f * ragged, 0.0f, 0.08f));
+		toward(&color, 238.0f, 231.0f, 218.0f, above(-0.490f - p.z + 0.022f * ragged, 0.0f, 0.014f));
 		return color;
 	}
 	if (!of_leg && !of_head && !of_ear)
 	{
 		// The belly, the chest, the throat
 		float under = above(-n.y + 0.30f * ragged, p.z > 0.15f ? 0.30f : 0.48f, 0.30f);
-		float chest = above(n.z + 0.20f * ragged, 0.42f, 0.35f) * above(p.z, 0.15f, 0.05f) * above(0.435f - p.y, 0.0f, 0.04f);
+		float chest = above(n.z + 0.20f * ragged, 0.42f, 0.35f) * above(p.z, 0.15f, 0.05f) * above(0.435f - p.y, 0.0f, 0.04f)
+			* above(0.050f - side + 0.012f * ragged, 0.0f, 0.010f);
 
 		toward(&color, 236.0f, 228.0f, 212.0f, fmaxf(under, chest));
 	}
@@ -668,9 +669,9 @@ static void spread_edges(animal_t *animal)
 static void paint_strips(animal_t *animal)
 {
 	static const float colors[STRIP_COLUMNS][2][3] = {
-		{ { 142.0f, 74.0f, 37.0f }, { 190.0f, 112.0f, 62.0f } }, { { 104.0f, 58.0f, 35.0f }, { 150.0f, 88.0f, 54.0f } },
+		{ { 142.0f, 74.0f, 37.0f }, { 190.0f, 112.0f, 62.0f } }, { { 116.0f, 63.0f, 36.0f }, { 162.0f, 95.0f, 56.0f } },
 		{ { 58.0f, 40.0f, 31.0f }, { 104.0f, 68.0f, 46.0f } }, { { 206.0f, 194.0f, 176.0f }, { 246.0f, 240.0f, 230.0f } },
-		{ { 200.0f, 158.0f, 116.0f }, { 232.0f, 206.0f, 172.0f } }, { { 168.0f, 98.0f, 54.0f }, { 206.0f, 142.0f, 92.0f } },
+		{ { 200.0f, 158.0f, 116.0f }, { 232.0f, 206.0f, 172.0f } }, { { 158.0f, 88.0f, 47.0f }, { 200.0f, 130.0f, 80.0f } },
 		{ { 214.0f, 204.0f, 188.0f }, { 250.0f, 246.0f, 238.0f } }, { { 30.0f, 24.0f, 22.0f }, { 52.0f, 42.0f, 38.0f } } };
 	uint32_t state = 0x2F6E1Bu;
 
@@ -881,17 +882,21 @@ static bool tuft_at(vector_t p, vector_t n, int bone, vector_t color, float fur_
 	bool of_leg = is_leg(bone, &front);
 	float bright = 0.30f * color.x + 0.59f * color.y + 0.11f * color.z;
 
-	*strip_out = bright > 185.0f ? STRIP_WHITE : (bright < 55.0f ? STRIP_DARK : (color.x > 184.0f ? STRIP_ORANGE : (color.x < 142.0f ? STRIP_RUST : STRIP_RED)));
+	// (the nearest of the pictures' colors, now one now the next where it is
+	// between two: no patches with an edge)
+	float red = color.x + 34.0f * (random_share(state) - 0.5f);
+
+	*strip_out = bright > 185.0f ? STRIP_WHITE : (bright < 55.0f ? STRIP_DARK : (red > 184.0f ? STRIP_ORANGE : (red < 142.0f ? STRIP_RUST : STRIP_RED)));
 	*rise_out = 0.42f;
 	if (bone >= BONE_TAIL_1 && bone <= BONE_TAIL_6)
 	{
-		bool tip = p.z < -0.520f;
+		bool tip = p.z < -0.495f;
 
-		*thick_out = bone == BONE_TAIL_1 ? 9000.0f : 17000.0f;
-		size_out[0] = 0.020f;
+		*thick_out = bone == BONE_TAIL_1 ? 20000.0f : 36000.0f;
+		size_out[0] = 0.010f;
 		size_out[1] = fur_length * (tip ? 1.35f : 1.55f);
 		*rise_out = 0.38f;
-		*strip_out = tip ? STRIP_TIP : (random_share(state) < 0.16f ? STRIP_DARK : (random_share(state) < 0.6f ? STRIP_RUST : STRIP_RED));
+		*strip_out = tip ? STRIP_TIP : (random_share(state) < 0.06f ? STRIP_DARK : (random_share(state) < 0.6f ? STRIP_RUST : STRIP_RED));
 		return true;
 	}
 	if (of_leg)
@@ -899,8 +904,8 @@ static bool tuft_at(vector_t p, vector_t n, int bone, vector_t color, float fur_
 		// The backs of the thighs, the elbows
 		bool feathers = n.z < -0.25f && p.y > 0.19f;
 
-		*thick_out = feathers ? 12000.0f : 5000.0f;
-		size_out[0] = 0.014f;
+		*thick_out = feathers ? 20000.0f : 10000.0f;
+		size_out[0] = 0.009f;
 		size_out[1] = fur_length * 1.45f;
 		return p.y > 0.20f;
 	}
@@ -927,20 +932,20 @@ static bool tuft_at(vector_t p, vector_t n, int bone, vector_t color, float fur_
 	}
 	if (bone == BONE_NECK_1 || bone == BONE_NECK_2 || p.z > 0.12f)
 	{
-		*thick_out = 13000.0f;
-		size_out[0] = 0.020f;
+		*thick_out = 26000.0f;
+		size_out[0] = 0.010f;
 		size_out[1] = fur_length * 1.45f;
 		return true;
 	}
-	*thick_out = n.y < -0.4f ? 11000.0f : 6500.0f;
-	size_out[0] = 0.018f;
+	*thick_out = n.y < -0.4f ? 20000.0f : 14000.0f;
+	size_out[0] = 0.010f;
 	size_out[1] = fur_length * 1.45f;
 	return true;
 }
 
 static bool add_tufts(animal_t *animal)
 {
-	const uint32_t most = 6000;
+	const uint32_t most = 14000;
 	uint32_t skin_triangles = animal->skin_index_count / 3;
 	uint32_t state = 0x77A31Du;
 	uint32_t added = 0;

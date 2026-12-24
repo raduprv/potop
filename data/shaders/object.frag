@@ -320,6 +320,11 @@ void main()
 	// (between the hairs: nothing, before any of the light is worked out)
 	if (fur_layer.x > 0.0)
 	{
+		// (bare skin has no shells)
+		if (fur_layer.y <= 0.0005)
+		{
+			discard;
+		}
 		cut_alpha = alpha_cutout(strands.r, fur_layer.x);
 	}
 #endif

@@ -33,7 +33,9 @@ void main()
 	vec4 row_2;
 	// (actor_highlight.y: the shells, .z: how much of their height)
 	float shells = actor_highlight.y;
-	float height = shells > 0.5 ? 1.0 - float(gl_InstanceIndex) / shells : 0.0;
+	// (the skin's exactly 0: a number divided by itself is not always 1 here,
+	// and the skin, taken for the lowest shell, had holes between the hairs)
+	float height = shells > 0.5 && gl_InstanceIndex < int(shells + 0.5) ? 1.0 - float(gl_InstanceIndex) / shells : 0.0;
 	float length_here = max(model_fur.w, 0.0) * actor_highlight.z;
 	float lean = min(length(model_fur.xyz), 0.98);
 
@@ -61,9 +63,6 @@ void main()
 	shadow_position = light_view_projection * vec4(world_position + turned_normal * 0.05, 1.0);
 	near_shadow_position = near_light_view_projection * vec4(world_position + turned_normal * 0.05, 1.0);
 	gl_Position = world_to_clip(world_position);
-	// Bare skin has no shells
-	if (height > 0.0 && model_fur.w <= 0.0005)
-	{
-		gl_Position = vec4(2.0, 2.0, 2.0, 1.0);
-	}
+	// (bare skin's shells are let go of pixel by pixel, object.frag: a corner
+	// of a triangle put out of the way here drew the others' out after it)
 }
