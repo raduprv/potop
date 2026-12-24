@@ -7,6 +7,7 @@
 #include "actor_stage_ground.h"
 
 #define STAGE_CELLS 64                     // of a meter
+#define STAGE_WILD_CELLS 128
 #define GROUND_STEP_METERS 0.5f
 #define THING_ROUND 28
 #define THING_RINGS 8
@@ -228,7 +229,7 @@ static void draw_block(stage_ground_t *ground, const stage_thing_t *thing, float
 static bool ground_mesh(stage_ground_t *ground)
 {
 	static const uint8_t own[3] = { 0, 0, 0 };
-	const int side = (int)((float)(STAGE_CELLS - 1) / GROUND_STEP_METERS);
+	const int side = (int)((float)(ground->terrain->size - 1) / GROUND_STEP_METERS);
 	size_t most = (size_t)(side + 1) * (size_t)(side + 1) + (size_t)ground->thing_count * THING_ROUND * (THING_RINGS + 6);
 
 	ground->places = malloc(most * sizeof(*ground->places));
@@ -285,7 +286,7 @@ static bool ground_mesh(stage_ground_t *ground)
 bool stage_ground_create(stage_ground_t *ground, terrain_t *terrain, stage_scene_t scene)
 {
 	memset(ground, 0, sizeof(*ground));
-	if (!terrain_create(terrain, STAGE_CELLS, 1.0f))
+	if (!terrain_create(terrain, scene == STAGE_WILD ? STAGE_WILD_CELLS : STAGE_CELLS, 1.0f))
 	{
 		return false;
 	}
@@ -318,6 +319,36 @@ bool stage_ground_create(stage_ground_t *ground, terrain_t *terrain, stage_scene
 	else if (scene == STAGE_LEDGE)
 	{
 		thing_add(ground, STAGE_BLOCK, STAGE_START_X, STAGE_LEDGE_Z + 5.0f, 1.0f, 5.0f, STAGE_LEDGE_METERS, 0.0f);
+	}
+	else if (scene == STAGE_WILD)
+	{
+		// (a yard's fence, open to the start's side)
+		thing_add(ground, STAGE_BLOCK, 64.0f, 60.0f, 7.0f, 0.1f, 1.2f, 0.0f);
+		thing_add(ground, STAGE_BLOCK, 57.0f, 55.0f, 0.1f, 5.0f, 1.2f, 0.0f);
+		thing_add(ground, STAGE_BLOCK, 71.0f, 55.0f, 0.1f, 5.0f, 1.2f, 0.0f);
+		for (int k = 0; k < 130; k++)
+		{
+			float x = 6.0f + 116.0f * hashed(k * 5 + 1);
+			float z = 6.0f + 116.0f * hashed(k * 5 + 2);
+			float size = hashed(k * 5 + 3);
+
+			if (x > 52.0f && x < 76.0f && z > 44.0f && z < 64.0f)
+			{
+				continue;
+			}
+			if (k % 3 == 0)
+			{
+				thing_add(ground, STAGE_LOG, x, z, 1.0f + 1.5f * size, 0.12f + 0.1f * size, 0.24f + 0.2f * size, 3.0f * hashed(k * 5 + 4));
+			}
+			else if (k % 3 == 1)
+			{
+				thing_add(ground, STAGE_BLOCK, x, z, 0.15f + 0.2f * size, 0.15f + 0.2f * size, 3.0f, 0.0f);
+			}
+			else
+			{
+				thing_add(ground, STAGE_STONE, x, z, 0.4f + 1.2f * size, 0.4f + size, 0.3f + size, 3.0f * hashed(k * 5 + 4));
+			}
+		}
 	}
 	return ground_mesh(ground);
 }

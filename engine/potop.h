@@ -468,7 +468,7 @@ bool potop_actor_go_to(potop_t *potop, uint32_t id, float x, float z);
 // if it cannot set out. points: x, z pairs
 bool potop_actor_walk_straight(potop_t *potop, uint32_t id, const float (*points)[2], int count);
 // Wanders (a walk with no goal, a bored cow's): on the way heading_radians
-// says (0 = +z) at share of its walk (0: stands; below 0: backs) till told
+// says (0 = +z) at share of its pace (potop_actor_set_pace; 0: stands; below 0: backs) till told
 // otherwise or given a walk; it turns to a new heading at its own turning
 // speed. A body or another just ahead stops it where it is
 bool potop_actor_wander(potop_t *potop, uint32_t id, float heading_radians, float share);
@@ -477,6 +477,10 @@ bool potop_actor_wander(potop_t *potop, uint32_t id, float heading_radians, floa
 // now or in half a second, and, for one on the ground, no bank steeper
 // than it climbs and no water deeper than it wades
 bool potop_actor_heading_free(potop_t *potop, uint32_t id, float heading_radians, float meters);
+// How far it is free (meters at most): the ground, the others, then one ray
+// along its middle; whole_body: three, its sides too. Something low that it
+// can leap at the run it is at does not count
+float potop_actor_heading_reach(potop_t *potop, uint32_t id, float heading_radians, float meters, bool whole_body);
 // The same, ending on the last point within a few centimeters (a worker
 // onto his place) and turned at once to face_yaw_radians there; a point a
 // step or two away: no walk, turned on the spot onto it, sliding as it

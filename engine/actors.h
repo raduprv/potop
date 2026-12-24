@@ -577,7 +577,7 @@ bool actors_walk_straight(actors_t *actors, uint32_t id, const float (*points)[2
 // turning on the spot to it when it is not ahead)
 bool actors_walk_straight_exact(actors_t *actors, uint32_t id, const float (*points)[2], int count, float face_yaw_radians);
 // Wanders: goes on the way heading_radians says (0 = +z) at share of its
-// walk (0: stands; below 0: backs, its walk backwards), till told
+// pace (actors_set_pace; 0: stands; below 0: backs, its walk backwards), till told
 // otherwise or given a walk (see actor_t.wandering); false if it cannot
 bool actors_wander(actors_t *actors, uint32_t id, float heading_radians, float share);
 // Whether its way is free heading so, meters past its nose: no body (a
@@ -585,6 +585,10 @@ bool actors_wander(actors_t *actors, uint32_t id, float heading_radians, float s
 // its sides, at its feet and at its middle) and no other on the ground
 // across that stretch, where it is or where it will be in half a second
 bool actors_heading_free(const actors_t *actors, uint32_t id, float heading_radians, float meters);
+// How far its way is free heading so, past its nose, meters at most: the
+// ground first, then one ray along its middle at its feet, or its whole
+// body's (three). What it can leap at its run is no obstacle
+float actors_heading_reach(const actors_t *actors, uint32_t id, float heading_radians, float meters, bool whole_body);
 // Takes it off the map; false if there was none
 bool actors_remove(actors_t *actors, uint32_t id);
 // Goes at a pace, from now on: its walk, its trot (without one: its walk)

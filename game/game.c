@@ -84,6 +84,7 @@ void game_start(game_t *game, potop_t *potop)
 	set_harvests(potop);
 	game_start_places(game, potop);
 	game_start_bears(game, potop);
+	game_start_foxes(game, potop);
 }
 
 void game_map_loaded(game_t *game, potop_t *potop)
@@ -95,6 +96,7 @@ void game_map_loaded(game_t *game, potop_t *potop)
 	game->martin_chest = 0;
 	game->martin_owns_round = false;
 	game->bear_count = 0;
+	game->fox_count = 0;
 	game->health_count = 0;
 	potop_hud_open_loot(potop, 0);
 	game_workers_map_loaded(game, potop);
@@ -451,6 +453,7 @@ void game_update(game_t *game, potop_t *potop, const game_input_t *input, float 
 	game_update_martin(game, potop);
 	game_update_places(game, potop);
 	game_update_bears(game, potop, seconds);
+	game_update_foxes(game, potop, seconds);
 	game_update_animals(game, potop, seconds);
 	game_update_farmer(game, potop, seconds);
 	game_update_workers(game, potop, seconds);
@@ -549,12 +552,13 @@ void game_after_update(game_t *game, potop_t *potop)
 		{
 			potop_actor_kill(potop, hit->actor_id);
 			fill_loot(game, potop, hit->actor_id);
-			game->hunt_bears += actor.flies ? 0 : 1;
+			game->hunt_bears += SDL_strcmp(actor.type_name, "bear") == 0 ? 1 : 0;
 		}
 		else
 		{
 			potop_actor_hurt(potop, hit->actor_id);
 			game_bear_hurt(game, potop, hit->actor_id, game->health[slot] / (actor.flies ? 30.0f : 100.0f), hit->owner == -1);
+			game_fox_hurt(game, potop, hit->actor_id);
 		}
 	}
 }

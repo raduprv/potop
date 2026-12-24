@@ -9,7 +9,7 @@
 //     tools/actor_stage --data DIR TYPE ACT [--video OUT.mp4] [--sheet OUT.png]
 //                       [--from S] [--to S] [--frames N] [--columns N]
 //                       [--view side|front|above|beside|DEGREES,UP] [--near METERS]
-//                       [--shells N] [--up METERS] [--ahead METERS] [--trace]
+//                       [--shells N] [--up METERS] [--ahead METERS] [--trace] [--seed N]
 //     tools/actor_stage --data DIR TYPE ACT --look OUT.png [--from S] [--size WxH]
 //
 // --look: one large picture, its fur in all its shells. --up, --ahead:
@@ -25,6 +25,7 @@
 #include <stdio.h>
 #include <stdlib.h>
 
+#include "../game/game.h"
 #include "actor_stage_ground.h"
 #include "actor_stage_picture.h"
 
@@ -62,6 +63,8 @@ static const act_t acts[] = {
 	{ "leap", "running, over logs", ACT_ENGINE, STAGE_LOGS, 8.0f, NULL },
 	{ "across", "running, its way round a log: over it", ACT_ENGINE, STAGE_LOGS, 8.0f, NULL },
 	{ "vault", "running, onto a ledge", ACT_ENGINE, STAGE_LEDGE, 5.0f, NULL },
+	{ "wild", "a fox by its own mind (game/fox.c), someone after it", ACT_ENGINE, STAGE_WILD, 60.0f, NULL },
+	{ "yard", "the same, chased into a fence with one side open", ACT_ENGINE, STAGE_WILD, 30.0f, NULL },
 	{ "circle", "trotting and running round curves", ACT_ENGINE, STAGE_FLAT, 12.0f, NULL }
 };
 
@@ -76,6 +79,7 @@ static const stage_ground_t *stage_ground;
 static float stage_way[8][2];
 static int stage_way_count;
 static int stage_way_jump = -1;
+static int stage_rays;                     // cast so far
 static navigation_t *stage_navigation;     // empty: what is asked of it is answered below
 
 void *file_io_load_data_file(const char *relative_path, size_t *size_out)
@@ -219,6 +223,7 @@ bool physics_cast_segment(physics_t *physics, const float from[3], const float t
 	const float length = SDL_sqrtf((to[0] - from[0]) * (to[0] - from[0]) + (to[1] - from[1]) * (to[1] - from[1]) + (to[2] - from[2]) * (to[2] - from[2]));
 	const int steps = SDL_max((int)(length / 0.01f), 1);
 
+	stage_rays++;
 	for (int k = 0; k <= steps; k++)
 	{
 		float share = (float)k / (float)steps;
@@ -376,6 +381,152 @@ bool navigation_path_jump(const navigation_t *navigation, int waypoint, float *h
 }
 
 // ---------------------------------------------------------------------------
+// What a mind (game/fox.c) asks of the engine and the game: the stage's one
+// actor and someone after it
+
+static actors_t *mind_actors;
+static const act_t *mind_act;
+static double mind_seconds;
+static float chaser[2];
+static bool chaser_steps;
+static int mind_rounds;
+
+static bool mind_wanted(const act_t *act)
+{
+	return act->scene == STAGE_WILD;
+}
+
+// The one after it: stands, comes at a walk, rushes it, gives up, comes
+// again
+static void chaser_move(const actor_t *actor, float seconds)
+{
+	float dx = actor->x - chaser[0];
+	float dz = actor->z - chaser[1];
+	float distance = SDL_max(SDL_sqrtf(dx * dx + dz * dz), 0.01f);
+	float speed = 0.0f;
+
+	if (SDL_strcmp(mind_act->name, "yard") == 0)
+	{
+		speed = 5.0f;
+	}
+	else if (mind_seconds > 18.0)
+	{
+		speed = mind_seconds < 24.0 ? 1.5f : mind_seconds < 36.0 ? 6.0f : mind_seconds < 48.0 ? 0.0f : 3.0f;
+	}
+	chaser_steps = speed > 1.0f;
+	if (distance > 1.0f)
+	{
+		chaser[0] += dx / distance * speed * seconds;
+		chaser[1] += dz / distance * speed * seconds;
+	}
+}
+
+float potop_actor_heading_reach(potop_t *potop, uint32_t id, float heading_radians, float meters, bool whole_body)
+{
+	return actors_heading_reach(mind_actors, id, heading_radians, meters, whole_body);
+}
+
+bool potop_actor_get(const potop_t *potop, uint32_t id, potop_actor_info_t *info_out)
+{
+	const actor_t *actor = &mind_actors->actors[0];
+
+	SDL_zerop(info_out);
+	info_out->id = id;
+	SDL_strlcpy(info_out->type_name, mind_actors->types[actor->type].name, sizeof(info_out->type_name));
+	info_out->moving = actor->moving;
+	info_out->wandering = actor->wandering;
+	info_out->x = actor->x;
+	info_out->y = actor->y;
+	info_out->z = actor->z;
+	info_out->yaw_radians = actor->yaw_radians;
+	return true;
+}
+
+bool potop_actor_wander(potop_t *potop, uint32_t id, float heading_radians, float share)
+{
+	return actors_wander(mind_actors, id, heading_radians, share);
+}
+
+void potop_actor_stop(potop_t *potop, uint32_t id)
+{
+	actors_stop(mind_actors, id);
+}
+
+void potop_actor_set_pace(potop_t *potop, uint32_t id, int pace)
+{
+	actors_set_pace(mind_actors, id, (actor_pace_t)pace);
+}
+
+void potop_actor_look_at(potop_t *potop, uint32_t id, float x, float z)
+{
+	actors_look_at(mind_actors, id, x, z);
+}
+
+void potop_actor_stop_looking(potop_t *potop, uint32_t id)
+{
+	mind_actors->actors[0].facing = false;
+}
+
+float potop_actor_sees_player(potop_t *potop, uint32_t id)
+{
+	const actor_t *actor = &mind_actors->actors[0];
+	float dx = chaser[0] - actor->x;
+	float dz = chaser[1] - actor->z;
+	float off = SDL_fabsf(wrap_angle(SDL_atan2f(dx, dz) - actor->yaw_radians));
+
+	return off < 1.9f ? SDL_max(1.0f - SDL_sqrtf(dx * dx + dz * dz) / 40.0f, 0.0f) : 0.0f;
+}
+
+int potop_noises_heard(const potop_t *potop, float x, float y, float z, double since_seconds, potop_noise_t *noises_out, int maximum)
+{
+	if (!chaser_steps)
+	{
+		return 0;
+	}
+	SDL_zerop(noises_out);
+	noises_out->kind = POTOP_NOISE_STEP;
+	noises_out->x = chaser[0];
+	noises_out->z = chaser[1];
+	noises_out->radius_meters = 15.0f;
+	return 1;
+}
+
+double potop_world_time(const potop_t *potop)
+{
+	return mind_seconds;
+}
+
+void potop_camera_get(const potop_t *potop, potop_camera_info_t *info_out)
+{
+	SDL_zerop(info_out);
+	info_out->first_person = true;
+	info_out->walker_x = chaser[0];
+	info_out->walker_z = chaser[1];
+}
+
+int potop_actors_near(const potop_t *potop, float x, float z, float radius, uint32_t *ids_out, int maximum)
+{
+	ids_out[0] = mind_actors->actors[0].id;
+	return 1;
+}
+
+float potop_world_extent_meters(const potop_t *potop)
+{
+	return (float)stage_ground->terrain->size;
+}
+
+bool potop_console_add_command(potop_t *potop, const char *name, const char *usage, const char *help,
+	void (*function)(void *user, const char *arguments), void *user)
+{
+	return true;
+}
+
+void game_trace_event(game_t *game, potop_t *potop, uint32_t actor_id, const char *text)
+{
+	mind_rounds++;
+}
+
+// ---------------------------------------------------------------------------
 // Its feet
 
 // What a foot has done
@@ -527,6 +678,10 @@ static void direct(const act_t *act, actors_t *actors, uint32_t id, const terrai
 		// (always a little further round: a wanderer's walk)
 		actors_wander(actors, id, wrap_angle(actor->yaw_radians + (seconds < 4.0f ? 1.0f : -1.0f) * SDL_min(3.0f * rate, 1.4f)), 1.0f);
 	}
+	else if (mind_wanted(act))
+	{
+		// (its mind, below)
+	}
 	else if (SDL_strcmp(act->name, "gaits") == 0)
 	{
 		if (before < 0.5f && seconds >= 0.5f)
@@ -661,6 +816,7 @@ typedef struct
 	int columns;
 	float near_meters;
 	bool trace;
+	int seed;                              // a mind's acts: another beginning (0: the act's own)
 } options_t;
 
 static int perform(const options_t *options, const act_t *act)
@@ -695,7 +851,29 @@ static int perform(const options_t *options, const act_t *act)
 	// (any: physics_cast_segment here does not look at it)
 	actors->physics = (physics_t *)&gpu;
 	way_of(act, &actors->types[type]);
+	actors->look_terrain = &terrain;
+	mind_actors = actors;
+	mind_act = act;
+	chaser[0] = 60.0f;
+	chaser[1] = 20.0f;
 	id = actors_add(actors, &terrain, type, STAGE_START_X, STAGE_START_Z - (SDL_strcmp(act->name, "vault") == 0 ? VAULT_BACK_METERS : 0.0f), 0.0f);
+	if (mind_wanted(act))
+	{
+		bool yard = SDL_strcmp(act->name, "yard") == 0;
+
+		// (in the middle; in the yard's mouth, the one after it behind it)
+		actors->actors[0].x = 64.0f;
+		actors->actors[0].z = yard ? 48.0f : 40.0f;
+		chaser[1] = yard ? 38.0f : 10.0f;
+		chaser[0] = 64.0f;
+		if (options->seed > 0)
+		{
+			actors->actors[0].x = 20.0f + (float)(options->seed * 37 % 88);
+			actors->actors[0].z = 20.0f + (float)(options->seed * 53 % 88);
+			chaser[0] = actors->actors[0].x + 9.0f * SDL_sinf((float)options->seed);
+			chaser[1] = actors->actors[0].z + 9.0f * SDL_cosf((float)options->seed);
+		}
+	}
 	model = &actors->models[actors->types[type].model];
 	tracks_begin(&tracks, model);
 	SDL_snprintf(path, sizeof(path), "%s/%s", data_directory, actors->types[type].model_path);
@@ -732,6 +910,21 @@ static int perform(const options_t *options, const act_t *act)
 			&& seconds >= options->from + (options->to - options->from) * (float)shown / (float)SDL_max(options->frames - 1, 1) - 1e-4f;
 
 		direct(act, actors, id, &terrain, seconds, seconds - STEP_SECONDS);
+		if (mind_wanted(act))
+		{
+			static game_t game;
+
+			game.fox_random = frame == 0 ? 0x9e3779b9u + (uint32_t)options->seed * 7919u : game.fox_random;
+			mind_seconds = seconds;
+			chaser_move(actor, STEP_SECONDS);
+			game_update_foxes(&game, (potop_t *)&gpu, STEP_SECONDS);
+			if (options->trace && game.fox_count > 0)
+			{
+				printf("mind %.3f %s %.2f %.2f chaser %.2f %.2f rays %d rounds %d speed %.2f in %.2f clip %s\n", (double)seconds, game_fox_state_name(game.foxes[0].state),
+					(double)actor->x, (double)actor->z, (double)chaser[0], (double)chaser[1], stage_rays, mind_rounds, (double)actor->speed,
+					(double)(stage_ground_top(&ground, actor->x, actor->z, 1.0f) - actor->y), model->actions[actor->action].name);
+			}
+		}
 		if (act->kind == ACT_ENGINE)
 		{
 			actors_move(actors, stage_navigation, &terrain, NULL, STEP_SECONDS);
@@ -766,7 +959,7 @@ static int perform(const options_t *options, const act_t *act)
 		{
 			eye.at[1] = terrain_sample_height_meters(&terrain, actor->x, actor->z) + (act->scene == STAGE_LEDGE ? 0.45f : 0.35f);
 		}
-		eye.turning = SDL_strcmp(act->name, "turn") == 0 || SDL_strcmp(act->name, "curve") == 0 || SDL_strcmp(act->name, "circle") == 0;
+		eye.turning = SDL_strcmp(act->name, "turn") == 0 || SDL_strcmp(act->name, "curve") == 0 || SDL_strcmp(act->name, "circle") == 0 || mind_wanted(act);
 		if (video != NULL)
 		{
 			stage_picture_video(&picture, &mesh, &ground, &eye);
@@ -822,6 +1015,12 @@ int main(int argc, char **argv)
 				printf("  %-8s %s\n", acts[a].name, acts[a].what);
 			}
 			return 0;
+		}
+		if (SDL_strcmp(argv[k], "--seed") == 0)
+		{
+			options.seed = SDL_atoi(value);
+			k++;
+			continue;
 		}
 		if (SDL_strcmp(argv[k], "--trace") == 0)
 		{

@@ -588,6 +588,11 @@ bool potop_actor_heading_free(potop_t *potop, uint32_t id, float heading_radians
 	return actors_heading_free(&potop->world.actors, id, heading_radians, meters);
 }
 
+float potop_actor_heading_reach(potop_t *potop, uint32_t id, float heading_radians, float meters, bool whole_body)
+{
+	return actors_heading_reach(&potop->world.actors, id, heading_radians, meters, whole_body);
+}
+
 bool potop_actor_walk_straight_exact(potop_t *potop, uint32_t id, const float (*points)[2], int count, float face_yaw_radians)
 {
 	return actors_walk_straight_exact(&potop->world.actors, id, points, count, face_yaw_radians);

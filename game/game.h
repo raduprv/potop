@@ -21,6 +21,8 @@
 #define GAME_LOOT_MAX 128
 #define GAME_ANIMAL_HOMES_MAX 48
 #define GAME_WORKERS_MAX 32
+#define GAME_FOXES_MAX 512
+#define GAME_FOX_PLACES 6                     // where it has been, the last few
 #define GAME_ANIMALS_MAX 384
 
 // The boredom walk (wander.c): nowhere to go, it just goes on. Every
@@ -110,6 +112,46 @@ typedef struct
 	float far_seconds;             // attacking: how long they have been far
 	double go_again_at;            // nowhere it could stand near where it wanted to go: it tries again from then
 } bear_mind_t;
+
+// What a fox is about (fox.c)
+typedef enum
+{
+	FOX_ROAM = 0,                  // about its own business: trots a way, stands and listens, trots on
+	FOX_FREEZE,                    // seen or heard someone: stock still, its eyes on them
+	FOX_LEAVE,                     // off at a trot, away from them, no hurry
+	FOX_FLEE,                      // for its life: at a run, jinking
+	FOX_STATE_COUNT
+} fox_state_t;
+
+typedef struct
+{
+	uint32_t actor_id;
+	fox_state_t state;
+	float state_seconds;           // in this state
+	float state_most;              // it lasts so long (freeze, leave)
+	float think_in;                // till it thinks again
+	float unthought_seconds;
+	float look_in;                 // till it looks at its way again
+	float heading;                 // radians: where it means to go
+	float going;                   // where it goes: that, or round what is in the way
+	int side;                      // it goes round by this side (1, -1; 0: nothing to go round)
+	float side_seconds;            // ...and keeps to it so long
+	float back_seconds;            // turned back out of a dead end: this long it goes by that alone
+	float drift_in;                // roaming: till it changes its way a little; fleeing: till it jinks
+	float jink;                    // 1 or -1
+	bool standing;                 // roaming: it stands (listens), so long
+	bool trotting;
+	float spell_seconds;           // left of the standing, or of the going
+	float places[GAME_FOX_PLACES][2]; // where it has been (not back there, round and round)
+	int place_next;
+	float place_in;
+	bool has_threat;               // who or what it minds, where last known
+	float threat_x;
+	float threat_z;
+	float player_meters;           // the player's distance when it last thought (closing in on it?)
+	double heard_until;
+	double knows_player_until;     // it has watched the player and thinks nothing of them, far off
+} fox_mind_t;
 
 // What a farm animal is about (animals.c)
 typedef enum
@@ -378,6 +420,12 @@ typedef struct
 	float bear_count_seconds;      // till the bears are counted again
 	uint32_t bear_random;
 	float bear_milliseconds;       // what their minds cost a frame (on average)
+	// The foxes' minds (fox.c)
+	fox_mind_t foxes[GAME_FOXES_MAX];
+	int fox_count;
+	float fox_count_seconds;
+	uint32_t fox_random;
+	float fox_milliseconds;
 	// The farm animals (animals.c): their homes near the eye, their minds
 	farmer_t farmer;
 	animal_home_t animal_homes[GAME_ANIMAL_HOMES_MAX];
@@ -464,6 +512,11 @@ void game_start_bears(game_t *game, potop_t *potop);
 void game_update_bears(game_t *game, potop_t *potop, float seconds);
 void game_bear_hurt(game_t *game, potop_t *potop, uint32_t actor_id, float health_share, bool by_player);
 const char *game_bear_state_name(bear_state_t state);
+// (fox.c: the foxes' minds) once a frame; a fox was hurt: it runs
+void game_start_foxes(game_t *game, potop_t *potop);
+void game_update_foxes(game_t *game, potop_t *potop, float seconds);
+void game_fox_hurt(game_t *game, potop_t *potop, uint32_t actor_id);
+const char *game_fox_state_name(fox_state_t state);
 // (trace.c: a test's trace of the animals' minds, for
 // tools/animal_trace.py's picture and numbers) start: false if the file
 // cannot be made; once a frame; an event of one (what its mind did: a

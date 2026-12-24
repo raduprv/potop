@@ -14,7 +14,7 @@
 #define STAGE_GROUND_METERS 1.0f           // the flat ground's height
 #define STAGE_LEDGE_Z 14.6f                // (its near edge)
 #define STAGE_LEDGE_METERS 0.55f
-#define STAGE_THINGS_MOST 64
+#define STAGE_THINGS_MOST 200
 
 typedef enum
 {
@@ -22,7 +22,8 @@ typedef enum
 	STAGE_SLOPE,
 	STAGE_STONES,
 	STAGE_LOGS,
-	STAGE_LEDGE
+	STAGE_LEDGE,
+	STAGE_WILD                             // twice as wide: trunks, logs, rocks, a fence with one side open
 } stage_scene_t;
 
 typedef enum

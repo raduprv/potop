@@ -82,6 +82,10 @@ void game_trace_update(game_t *game, potop_t *potop, float seconds)
 	{
 		sample(game, potop, game->bears[i].actor_id, "bear", game_bear_state_name(game->bears[i].state));
 	}
+	for (int i = 0; i < game->fox_count; i++)
+	{
+		sample(game, potop, game->foxes[i].actor_id, "fox", game_fox_state_name(game->foxes[i].state));
+	}
 	if (game->farmer.actor != 0)
 	{
 		static const char *const states[] = { "resting", "going", "stepping", "working", "leaving" };

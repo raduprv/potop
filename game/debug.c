@@ -251,4 +251,17 @@ void game_update_debug(game_t *game, potop_t *potop, bool toggle, float seconds)
 			potop_debug_line(potop, line);
 		}
 	}
+	// The foxes, if there are any
+	if (game->fox_count > 0)
+	{
+		int states[FOX_STATE_COUNT] = { 0 };
+
+		for (int i = 0; i < game->fox_count; i++)
+		{
+			states[game->foxes[i].state]++;
+		}
+		SDL_snprintf(line, sizeof(line), "Foxes: %d, minds %.2f ms: roam %d, freeze %d, leave %d, flee %d", game->fox_count, game->fox_milliseconds,
+			states[FOX_ROAM], states[FOX_FREEZE], states[FOX_LEAVE], states[FOX_FLEE]);
+		potop_debug_line(potop, line);
+	}
 }
