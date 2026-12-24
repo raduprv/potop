@@ -109,6 +109,12 @@ static void set_type_defaults(actor_type_t *type, const char *name)
 	type->ik = true;
 }
 
+// Whether it leaps over what is low in its way when it runs
+static bool can_leap(const actor_type_t *type)
+{
+	return type->leap_over_meters > 0.0f && type->run_action >= 0 && type->leap_actions[0] >= 0 && type->leap_actions[1] >= 0 && type->leap_actions[2] >= 0;
+}
+
 static bool load_key(void *user_data, const char *section, const char *key, const char *value)
 {
 	load_state_t *state = user_data;
@@ -632,6 +638,26 @@ static void load_models(actors_t *actors)
 				if (type->leap_land_center_meters < 0.0f)
 				{
 					type->leap_land_center_meters = type->leap_center_meters;
+				}
+			}
+			// (clips it has and does not go by, their keys not given: told, or
+			// it walks fast where it should run and no one knows why)
+			{
+				const actor_model_t *model = &actors->models[type->model];
+
+				if (type->run_action < 0 && actor_model_find_action(model, "run") >= 0)
+				{
+					SDL_LogWarn(SDL_LOG_CATEGORY_APPLICATION, "actors.ini: [%s] has a clip 'run' but no run_cycle_meters: its walk is played faster instead, and "
+						"it does not leap", type->name);
+				}
+				if (type->trot_action < 0 && actor_model_find_action(model, "trot") >= 0)
+				{
+					SDL_LogWarn(SDL_LOG_CATEGORY_APPLICATION, "actors.ini: [%s] has a clip 'trot' but no trot_cycle_meters and trot_meters_per_second: it does not trot",
+						type->name);
+				}
+				if (type->run_action >= 0 && !can_leap(type) && actor_model_find_action(model, "leap_air") >= 0)
+				{
+					SDL_LogWarn(SDL_LOG_CATEGORY_APPLICATION, "actors.ini: [%s] has clips to leap but no leap_over_meters: it does not", type->name);
 				}
 			}
 			// Optional: without it, a flyer flaps on the way down too
@@ -1701,12 +1727,6 @@ void actors_set_effort(actors_t *actors, uint32_t id, int effort)
 	{
 		actors->actors[index].effort = (uint8_t)SDL_clamp(effort, ACTOR_EFFORT_ALL, ACTOR_EFFORT_ERRAND);
 	}
-}
-
-// Whether it leaps over what is low in its way when it runs
-static bool can_leap(const actor_type_t *type)
-{
-	return type->leap_over_meters > 0.0f && type->run_action >= 0 && type->leap_actions[0] >= 0 && type->leap_actions[1] >= 0 && type->leap_actions[2] >= 0;
 }
 
 void actors_set_pace(actors_t *actors, uint32_t id, actor_pace_t pace)

@@ -589,6 +589,7 @@ static void foxes_command(void *user, const char *arguments)
 	if (leap || SDL_strstr(arguments, "run") != NULL)
 	{
 		potop_camera_info_t camera;
+		int cannot = 0;
 
 		potop_camera_get(game->potop, &camera);
 		for (int i = 0; i < game->fox_count; i++)
@@ -598,10 +599,15 @@ static void foxes_command(void *user, const char *arguments)
 			{
 				flee(&game->foxes[i], game, game->potop, camera.walker_x, camera.walker_z);
 			}
-			if (leap)
+			if (leap && !potop_actor_leap(game->potop, game->foxes[i].actor_id))
 			{
-				potop_actor_leap(game->potop, game->foxes[i].actor_id);
+				cannot++;
 			}
+		}
+		if (cannot > 0)
+		{
+			SDL_Log("%d of %d foxes cannot leap: [fox] in actors.ini needs run_cycle_meters and leap_over_meters (all its lines: the fox.ini that "
+				"tools/potop_animal writes beside the .pact)", cannot, game->fox_count);
 		}
 		SDL_Log("%d foxes %s", game->fox_count, leap ? "off, to leap" : "off");
 		return;
