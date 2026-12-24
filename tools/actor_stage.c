@@ -696,7 +696,8 @@ static int perform(const options_t *options, const act_t *act)
 		{
 			tracks_step(&tracks, actor, &ground, &terrain, seconds);
 		}
-		if (video == NULL && !wanted)
+		// (a video is of --from to --to too)
+		if (video != NULL ? seconds < options->from || seconds > options->to : !wanted)
 		{
 			continue;
 		}
