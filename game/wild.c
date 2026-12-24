@@ -6,6 +6,12 @@
 // at or too near, it runs, jinking: a hare turning sharply when one is
 // close behind. A hare minds foxes and bears as it minds the player.
 //
+// A hungry fox that sees a hare hunts it: slowly up to it, still while the
+// hare looks, a dash from near. Out of sight, it goes to where it last saw
+// it, then by the places the hare went through, as if by its scent: no way
+// has to be searched for, a hare just went there. It gives up after a
+// while, and is not hungry again for one; having caught it, for longer.
+//
 // It does not search its ways (no path finding, but to get out of where it
 // is caught): it is never after anyone and has nowhere to be. It looks where it means to go with one ray
 // (potop_actor_heading_reach); only when that meets something it looks to
@@ -20,13 +26,14 @@
 
 static const float THINK_SECONDS = 0.15f;
 // How often it looks at its way, by its state; and how far ahead
-static const float LOOK_SECONDS[WILD_STATE_COUNT] = { 0.25f, 0.25f, 0.15f, 0.1f };
-static const float LOOK_METERS[WILD_STATE_COUNT] = { 6.0f, 6.0f, 7.0f, 9.0f };
+static const float LOOK_SECONDS[WILD_STATE_COUNT] = { 0.25f, 0.25f, 0.15f, 0.1f, 0.2f, 0.1f, 0.2f };
+static const float LOOK_METERS[WILD_STATE_COUNT] = { 6.0f, 6.0f, 7.0f, 9.0f, 5.0f, 6.0f, 2.0f };
 // So far from the player it thinks and looks this many times less often
 static const float FAR_METERS = 120.0f;
 static const float FAR_SLOWER = 4.0f;
 // Round what is in its way: the ways it looks at, on either side
 static const float ROUND_DEGREES[] = { 15.0f, 30.0f, 50.0f, 75.0f, 100.0f, 130.0f, 160.0f, 180.0f };
+static const float ABOUT_RADIANS = 1.5f;
 static const float ROUND_ROOM_METERS = 1.0f;       // free this far at least, or it is no way
 static const float ROUND_SIDE_SECONDS = 1.5f;      // it keeps to a side this long after
 static const float BACK_DEGREES = 110.0f;          // a way so far round is out of a dead end:
@@ -38,6 +45,7 @@ static const float OUT_NEAR_METERS = 3.0f;
 static const float OUT_SECONDS = 4.0f;
 static const float PLACE_SECONDS = 0.8f;           // where it is, noted this often
 static const float PLACE_NEAR_METERS = 2.5f;
+static const uint32_t PLACES_MINDED = 6;           // of them, the last so many are not gone back to
 static const float DRIFT_RADIANS = 0.35f;
 static const float EAT_IN_SECONDS = 0.4f;
 // Seen this well (0..1), it notices; nearer than this it knows without seeing
@@ -56,6 +64,36 @@ static const float LOOK_BACK_SECONDS = 3.0f;       // ...and a look back at the 
 // The other animals it fears: looked for this often, this far
 static const float WATCH_SECONDS = 0.6f;
 static const float WATCH_METERS = 30.0f;
+// Noticing it: seen in full (sight 1) so much a second; less with its own
+// mouth in the grass, less when that one goes slowly, stalking. 1: noticed
+static const float NOTICE_A_SECOND = 1.3f;
+static const float NOTICE_FEEDING = 0.5f;
+static const float NOTICE_STALKED = 0.21f;
+static const float NOTICE_TROTTING = 0.6f;
+static const float NOTICE_FORGOTTEN = 0.15f;
+// Hunting: prey looked for this often, this far; it, once found, this often
+static const float PREY_LOOK_SECONDS = 1.5f;
+static const float PREY_METERS = 28.0f;
+static const float PREY_SEEN_SECONDS = 0.3f;
+static const float STALK_TROT_METERS = 22.0f;      // farther than this it trots up to it
+static const float STALK_WAIT_SECONDS = 15.0f;     // the prey looks up: it waits so long, then goes for it, or, far, lets it be
+static const float STALK_WAIT_METERS = 14.0f;
+static const float STALK_SECONDS_MOST = 90.0f;
+static const float DASH_METERS = 4.5f;
+static const float DASH_SEEN_METERS = 10.0f;       // it has been seen and is this near: now or never
+static const float CATCH_METERS = 0.80f;
+static const float POUNCE_LEAST_METERS = 1.8f;     // a leap at it, from so far to so far
+static const float POUNCE_MOST_METERS = 3.6f;
+static const float POUNCE_SECONDS = 2.0f;
+static const float CHASE_SECONDS_MOST = 20.0f;
+static const float CHASE_METERS_MOST = 38.0f;
+static const float UNSEEN_SECONDS_MOST = 8.0f;
+static const float TRAIL_REACHED_METERS = 1.5f;
+static const float EAT_REACH_METERS = 0.62f;       // no farther from it to eat, and no nearer than this
+static const float EAT_NEAR_METERS = 0.38f;
+static const float EAT_SECONDS = 28.0f;
+static const float HUNGRY_AFTER_FAILING[2] = { 25.0f, 60.0f };
+static const float HUNGRY_AFTER_EATING[2] = { 240.0f, 420.0f };
 
 // What a kind is like. Pairs are the least and the most
 typedef struct
@@ -63,6 +101,7 @@ typedef struct
 	const char *type_name;                 // in actors.ini
 	const char *plural;                    // the console's command
 	const char *fears[2];                  // types
+	const char *hunts;                     // a type (NULL: nothing)
 	// Roaming: a spell of going, then one of standing or feeding
 	float go_seconds[2];
 	float stand_seconds[2];
@@ -90,7 +129,7 @@ typedef struct
 
 static const wild_kind_t KINDS[] = {
 	{
-		.type_name = "fox", .plural = "foxes",
+		.type_name = "fox", .plural = "foxes", .hunts = "hare",
 		.go_seconds = { 5.0f, 16.0f }, .stand_seconds = { 1.5f, 5.0f }, .turn_share = 1.0f, .trot_share = 0.75f,
 		.freeze_seconds = { 2.5f, 6.0f }, .leave_meters = 16.0f, .flee_meters = 7.0f, .known_seconds = 40.0f, .known_meters = 22.0f,
 		.jink_radians = 0.32f, .jink_near_radians = 0.32f, .jink_seconds = { 0.7f, 1.6f }, .slow_turn_radians = 1.2f, .fled_meters = 50.0f
@@ -147,6 +186,22 @@ static void set_state(wild_mind_t *animal, wild_state_t state)
 	animal->state_seconds = 0.0f;
 	animal->look_in = 0.0f;
 	animal->back_seconds = 0.0f;
+	if (state != WILD_STALK && state != WILD_CHASE && state != WILD_EAT)
+	{
+		animal->prey_id = 0;
+	}
+}
+
+static wild_mind_t *mind_of(game_t *game, uint32_t actor_id)
+{
+	for (int i = 0; i < game->wild_count; i++)
+	{
+		if (game->wild[i].actor_id == actor_id)
+		{
+			return &game->wild[i];
+		}
+	}
+	return NULL;
 }
 
 // ---------------------------------------------------------------------------
@@ -158,9 +213,9 @@ static float been_there(const wild_mind_t *animal, float x, float z)
 	float nearest = PLACE_NEAR_METERS;
 
 	// (the latest is where it is now)
-	for (int i = 1; i < GAME_WILD_PLACES; i++)
+	for (uint32_t i = 2; i <= PLACES_MINDED && i <= animal->place_count; i++)
 	{
-		const float *place = animal->places[(animal->place_next + GAME_WILD_PLACES - 1 - i) % GAME_WILD_PLACES];
+		const float *place = animal->places[(animal->place_count - i) % GAME_WILD_PLACES];
 
 		nearest = SDL_min(nearest, distance_2d(x, z, place[0], place[1]));
 	}
@@ -321,6 +376,13 @@ static void go(wild_mind_t *animal, game_t *game, potop_t *potop, const potop_ac
 	}
 	// (no faster than it can see its way, nor than its turn is made at)
 	turn = SDL_fabsf(wrap_radians(animal->going - actor->yaw_radians));
+	// (off in a hurry the other way: round on the spot first, not in an arc
+	// at a walk)
+	if (pace == POTOP_PACE_RUN && turn > ABOUT_RADIANS)
+	{
+		potop_actor_wander(potop, animal->actor_id, animal->going, 0.0f);
+		return;
+	}
 	if (pace == POTOP_PACE_RUN && (turn > kind_of(animal)->slow_turn_radians || reach < 3.0f))
 	{
 		pace = POTOP_PACE_TROT;
@@ -430,6 +492,7 @@ static void watch(wild_mind_t *animal, potop_t *potop, const potop_actor_info_t 
 {
 	const wild_kind_t *kind = kind_of(animal);
 	uint32_t near[32];
+	uint32_t before;
 	int count;
 
 	animal->watch_in -= seconds;
@@ -438,6 +501,7 @@ static void watch(wild_mind_t *animal, potop_t *potop, const potop_actor_info_t 
 		return;
 	}
 	animal->watch_in = WATCH_SECONDS;
+	before = animal->hunter_id;
 	animal->hunter_id = 0;
 	count = potop_actors_near(potop, actor->x, actor->z, WATCH_METERS, near, (int)SDL_arraysize(near));
 	for (int i = 0; i < count && animal->hunter_id == 0; i++)
@@ -454,7 +518,136 @@ static void watch(wild_mind_t *animal, potop_t *potop, const potop_actor_info_t 
 		}
 	}
 	// (another one than the last, or none: how fast it comes is not known)
-	animal->hunter_meters = -1.0f;
+	if (animal->hunter_id != before)
+	{
+		animal->hunter_meters = -1.0f;
+		animal->suspicion = 0.0f;
+	}
+}
+
+static void give_up(wild_mind_t *animal, game_t *game, potop_t *potop, double now)
+{
+	game_trace_event(game, potop, animal->actor_id, "wild_gave_up");
+	animal->hungry_at = now + between(game, HUNGRY_AFTER_FAILING);
+	potop_actor_stop_looking(potop, animal->actor_id);
+	roam(animal, game, potop, true);
+}
+
+// The hunt: prey looked for; the one it has found looked at, lost, given up.
+// (what it sees between while the physics steps is nothing: not then)
+static void hunt(wild_mind_t *animal, game_t *game, potop_t *potop, const potop_actor_info_t *actor, float seconds, double now)
+{
+	const wild_kind_t *kind = kind_of(animal);
+	potop_actor_info_t prey;
+	const wild_mind_t *mind;
+	float meters;
+
+	if (kind->hunts == NULL)
+	{
+		return;
+	}
+	animal->prey_in -= seconds;
+	animal->pounce_in -= seconds;
+	if (animal->state == WILD_ROAM)
+	{
+		uint32_t near[32];
+		int count;
+
+		if (now < animal->hungry_at || animal->prey_in > 0.0f)
+		{
+			return;
+		}
+		animal->prey_in = PREY_LOOK_SECONDS;
+		count = potop_actors_near(potop, actor->x, actor->z, PREY_METERS, near, (int)SDL_arraysize(near));
+		for (int i = 0; i < count; i++)
+		{
+			if (!potop_actor_get(potop, near[i], &prey) || prey.dead || SDL_strcmp(prey.type_name, kind->hunts) != 0)
+			{
+				continue;
+			}
+			// (the nearest one only: seen, or not this time)
+			if (potop_actor_sight(potop, animal->actor_id, prey.x, prey.y + 0.15f, prey.z, 1.0f) > 0.0f)
+			{
+				animal->prey_id = near[i];
+				animal->prey_x = prey.x;
+				animal->prey_z = prey.z;
+				animal->unseen_seconds = 0.0f;
+				animal->pounce_in = 0.0f;
+				potop_actor_stop_looking(potop, animal->actor_id);
+				set_state(animal, WILD_STALK);
+				game_trace_event(game, potop, animal->actor_id, "wild_stalks");
+			}
+			return;
+		}
+		return;
+	}
+	if (animal->state != WILD_STALK && animal->state != WILD_CHASE)
+	{
+		return;
+	}
+	mind = mind_of(game, animal->prey_id);
+	if (mind == NULL || !potop_actor_get(potop, animal->prey_id, &prey) || prey.dead)
+	{
+		// (gone, or another's)
+		give_up(animal, game, potop, now);
+		return;
+	}
+	animal->unseen_seconds += seconds;
+	if (animal->prey_in <= 0.0f && potop_can_look(potop))
+	{
+		animal->prey_in = PREY_SEEN_SECONDS;
+		if (potop_actor_sight(potop, animal->actor_id, prey.x, prey.y + 0.15f, prey.z, 1.0f) > 0.0f)
+		{
+			animal->unseen_seconds = 0.0f;
+			animal->trail_next = mind->place_count;
+		}
+	}
+	// (its eyes follow it between two looks)
+	if (animal->unseen_seconds <= PREY_SEEN_SECONDS + 0.2f)
+	{
+		animal->prey_x = prey.x;
+		animal->prey_z = prey.z;
+	}
+	meters = distance_2d(actor->x, actor->z, animal->prey_x, animal->prey_z);
+	if (animal->state == WILD_STALK)
+	{
+		bool noticed = mind->state == WILD_FREEZE || mind->state == WILD_FLEE;
+
+		if (animal->unseen_seconds > UNSEEN_SECONDS_MOST || animal->state_seconds > STALK_SECONDS_MOST
+			|| (animal->wait_seconds > STALK_WAIT_SECONDS && meters > STALK_WAIT_METERS))
+		{
+			give_up(animal, game, potop, now);
+		}
+		else if (mind->state == WILD_FLEE || meters < DASH_METERS || (noticed && (meters < DASH_SEEN_METERS || animal->wait_seconds > STALK_WAIT_SECONDS)))
+		{
+			set_state(animal, WILD_CHASE);
+			game_trace_event(game, potop, animal->actor_id, "wild_chases");
+		}
+	}
+	else if (animal->unseen_seconds > UNSEEN_SECONDS_MOST || animal->state_seconds > CHASE_SECONDS_MOST || (animal->state_seconds > 3.0f && meters > CHASE_METERS_MOST))
+	{
+		give_up(animal, game, potop, now);
+	}
+}
+
+// Its prey within reach: dead, and it is at it. Looked at each frame: at a
+// run it is past it the next
+static void catch_prey(wild_mind_t *animal, game_t *game, potop_t *potop)
+{
+	potop_actor_info_t actor;
+	potop_actor_info_t prey;
+
+	if (!potop_actor_get(potop, animal->actor_id, &actor) || actor.dead || !potop_actor_get(potop, animal->prey_id, &prey) || prey.dead
+		|| distance_2d(actor.x, actor.z, prey.x, prey.z) > CATCH_METERS || SDL_fabsf(actor.y - prey.y) > 0.6f || !potop_actor_kill(potop, animal->prey_id))
+	{
+		return;
+	}
+	game_trace_event(game, potop, animal->actor_id, "wild_caught_prey");
+	animal->prey_x = prey.x;
+	animal->prey_z = prey.z;
+	animal->hungry_at = potop_world_time(potop) + between(game, HUNGRY_AFTER_EATING);
+	animal->doing = WILD_GO;
+	set_state(animal, WILD_EAT);
 }
 
 static void think(wild_mind_t *animal, game_t *game, potop_t *potop, const potop_actor_info_t *actor, const potop_camera_info_t *camera, float seconds, double now)
@@ -482,9 +675,24 @@ static void think(wild_mind_t *animal, game_t *game, potop_t *potop, const potop
 		float hunter_meters = distance_2d(actor->x, actor->z, hunter.x, hunter.z);
 		bool chased = animal->state == WILD_FLEE && animal->has_threat && animal->threat_id == animal->hunter_id;
 
+		if (chased || hunter_meters < FEEL_METERS)
+		{
+			animal->suspicion = 1.0f;
+		}
+		else
+		{
+			const wild_mind_t *other = mind_of(game, animal->hunter_id);
+			bool stalked = other != NULL && other->state == WILD_STALK;
+			// (a fox that does not stir is not made out: forgotten)
+			float shown = !stalked ? 1.0f : other->doing == WILD_STAND ? 0.0f : other->trotting ? NOTICE_TROTTING : NOTICE_STALKED;
+			float seen = potop_actor_sight(potop, animal->actor_id, hunter.x, hunter.y + 0.3f, hunter.z, 1.0f);
+
+			animal->suspicion += seconds * (seen * shown > 0.0f ? seen * shown * NOTICE_A_SECOND
+				* (animal->state == WILD_ROAM && animal->doing == WILD_FEED ? NOTICE_FEEDING : 1.0f) : -NOTICE_FORGOTTEN);
+			animal->suspicion = SDL_clamp(animal->suspicion, 0.0f, 1.0f);
+		}
 		// (the nearer of the two)
-		if ((!aware || hunter_meters < meters)
-			&& (chased || hunter_meters < FEEL_METERS || potop_actor_sight(potop, animal->actor_id, hunter.x, hunter.y + 0.3f, hunter.z, 1.0f) >= NOTICE_SIGHT))
+		if ((!aware || hunter_meters < meters) && animal->suspicion >= 1.0f)
 		{
 			closing = seconds > 0.0f && animal->hunter_meters >= 0.0f ? (animal->hunter_meters - hunter_meters) / seconds : 0.0f;
 			aware = true;
@@ -497,9 +705,9 @@ static void think(wild_mind_t *animal, game_t *game, potop_t *potop, const potop
 		animal->hunter_meters = hunter_meters;
 	}
 	// (its own running at them is no rush of theirs; nor is the first look)
-	if (animal->state == WILD_ROAM || animal->state == WILD_LEAVE)
+	if (animal->state == WILD_ROAM || animal->state == WILD_LEAVE || animal->state == WILD_STALK || animal->state == WILD_CHASE)
 	{
-		closing -= actor->moving || actor->wandering ? 1.5f : 0.0f;
+		closing -= animal->state == WILD_CHASE ? 6.0f : actor->moving || actor->wandering ? 1.5f : 0.0f;
 	}
 	if (aware)
 	{
@@ -522,6 +730,8 @@ static void think(wild_mind_t *animal, game_t *game, potop_t *potop, const potop
 	switch (animal->state)
 	{
 		case WILD_ROAM:
+		case WILD_STALK:
+		case WILD_EAT:
 			if (aware && (now >= animal->knows_until || meters < kind->known_meters))
 			{
 				freeze(animal, game, potop, who_x, who_z, kind->freeze_seconds[0], kind->freeze_seconds[1]);
@@ -591,9 +801,11 @@ static void think(wild_mind_t *animal, game_t *game, potop_t *potop, const potop
 			}
 			break;
 		}
+		case WILD_CHASE:
 		case WILD_STATE_COUNT:
 			break;
 	}
+	hunt(animal, game, potop, actor, seconds, now);
 }
 
 // Its next spell, about its own business
@@ -687,6 +899,112 @@ static void act(wild_mind_t *animal, game_t *game, potop_t *potop, const potop_a
 			}
 			go(animal, game, potop, actor, animal->heading, POTOP_PACE_RUN, LOOK_METERS[WILD_FLEE], seconds);
 			break;
+		case WILD_STALK:
+		{
+			float meters = distance_2d(actor->x, actor->z, animal->prey_x, animal->prey_z);
+			const wild_mind_t *mind = mind_of(game, animal->prey_id);
+
+			animal->heading = SDL_atan2f(animal->prey_x - actor->x, animal->prey_z - actor->z);
+			// (it looks up: not a hair moves)
+			if (mind != NULL && mind->state == WILD_FREEZE)
+			{
+				if (animal->doing == WILD_GO)
+				{
+					stand(animal, potop);
+				}
+				animal->wait_seconds += seconds;
+				return;
+			}
+			animal->wait_seconds = 0.0f;
+			animal->doing = WILD_GO;
+			animal->trotting = meters > STALK_TROT_METERS;
+			go(animal, game, potop, actor, animal->heading, animal->trotting ? POTOP_PACE_TROT : POTOP_PACE_WALK, SDL_min(LOOK_METERS[WILD_STALK], meters), seconds);
+			break;
+		}
+		case WILD_CHASE:
+		{
+			float x = animal->prey_x;
+			float z = animal->prey_z;
+			float meters;
+			const wild_mind_t *mind = mind_of(game, animal->prey_id);
+
+			// Out of sight: to where it was last, then on from one to the
+			// next of the places it went through since
+			if (animal->unseen_seconds > PREY_SEEN_SECONDS + 0.2f && distance_2d(actor->x, actor->z, x, z) < TRAIL_REACHED_METERS && mind != NULL)
+			{
+				if (mind->place_count - animal->trail_next > GAME_WILD_PLACES)
+				{
+					animal->trail_next = mind->place_count - GAME_WILD_PLACES;
+				}
+				while (animal->trail_next != mind->place_count && distance_2d(actor->x, actor->z, x, z) < TRAIL_REACHED_METERS)
+				{
+					x = animal->prey_x = mind->places[animal->trail_next % GAME_WILD_PLACES][0];
+					z = animal->prey_z = mind->places[animal->trail_next % GAME_WILD_PLACES][1];
+					animal->trail_next++;
+				}
+			}
+			meters = distance_2d(actor->x, actor->z, x, z);
+			animal->doing = WILD_GO;
+			animal->heading = SDL_atan2f(x - actor->x, z - actor->z);
+			if (animal->unseen_seconds < 0.5f && animal->pounce_in <= 0.0f && meters > POUNCE_LEAST_METERS && meters < POUNCE_MOST_METERS
+				&& SDL_fabsf(wrap_radians(animal->heading - actor->yaw_radians)) < 0.3f)
+			{
+				animal->pounce_in = POUNCE_SECONDS;
+				potop_actor_leap(potop, animal->actor_id);
+			}
+			go(animal, game, potop, actor, animal->heading, POTOP_PACE_RUN, SDL_clamp(meters, 1.0f, LOOK_METERS[WILD_CHASE]), seconds);
+			break;
+		}
+		case WILD_EAT:
+		{
+			float meters = distance_2d(actor->x, actor->z, animal->prey_x, animal->prey_z);
+
+			if (animal->state_seconds > EAT_SECONDS)
+			{
+				potop_actor_stop_looking(potop, animal->actor_id);
+				roam(animal, game, potop, true);
+			}
+			// (over it: a step back, or its mouth is past it)
+			else if (animal->doing == WILD_GO && meters < EAT_NEAR_METERS && animal->state_seconds < 8.0f)
+			{
+				potop_actor_set_pace(potop, animal->actor_id, POTOP_PACE_WALK);
+				potop_actor_wander(potop, animal->actor_id, actor->yaw_radians, -0.6f);
+			}
+			// (past it as it caught it: back to it; not to be got to: here)
+			else if (animal->doing == WILD_GO && meters > EAT_REACH_METERS && animal->state_seconds < 8.0f)
+			{
+				float heading = SDL_atan2f(animal->prey_x - actor->x, animal->prey_z - actor->z);
+
+				// (turned to it first: it is nearer than an arc of its walk is
+				// wide, it would go round and round it)
+				if (SDL_fabsf(wrap_radians(heading - actor->yaw_radians)) > 0.3f)
+				{
+					potop_actor_set_pace(potop, animal->actor_id, POTOP_PACE_WALK);
+					potop_actor_wander(potop, animal->actor_id, heading, 0.0f);
+				}
+				else
+				{
+					go(animal, game, potop, actor, heading, POTOP_PACE_WALK, SDL_clamp(meters, 0.5f, LOOK_METERS[WILD_EAT]), seconds);
+				}
+			}
+			else if (animal->doing == WILD_GO)
+			{
+				stand(animal, potop);
+				potop_actor_look_at(potop, animal->actor_id, animal->prey_x, animal->prey_z);
+				animal->doing = WILD_FEED;
+				animal->eat_in = 1.0f;
+			}
+			else if (animal->doing == WILD_FEED && animal->eat_in > 0.0f)
+			{
+				animal->eat_in -= seconds;
+				if (animal->eat_in <= 0.0f)
+				{
+					potop_actor_stop_looking(potop, animal->actor_id);
+					potop_actor_play(potop, animal->actor_id, "eat");
+				}
+			}
+			break;
+		}
 		case WILD_STATE_COUNT:
 			break;
 	}
@@ -761,6 +1079,7 @@ static void count_wild(game_t *game, potop_t *potop, const potop_camera_info_t *
 		animal->spell_seconds = random_between(game, 0.5f, 5.0f);
 		animal->watch_in = random_between(game, 0.0f, WATCH_SECONDS);
 		animal->hunter_meters = -1.0f;
+		animal->hungry_at = potop_world_time(potop) + (double)random_between(game, 5.0f, 90.0f);
 		animal->heading = actor.yaw_radians;
 		animal->going = actor.yaw_radians;
 		animal->player_meters = distance_2d(actor.x, actor.z, camera->walker_x, camera->walker_z);
@@ -799,6 +1118,10 @@ void game_update_wild(game_t *game, potop_t *potop, float seconds)
 		animal->look_in -= seconds;
 		animal->place_in -= seconds;
 		animal->unthought_seconds += seconds;
+		if (animal->state == WILD_CHASE)
+		{
+			catch_prey(animal, game, potop);
+		}
 		if ((animal->think_in > 0.0f && animal->look_in > 0.0f) || !potop_actor_get(potop, animal->actor_id, &actor) || actor.dead)
 		{
 			continue;
@@ -812,9 +1135,9 @@ void game_update_wild(game_t *game, potop_t *potop, float seconds)
 		if (animal->place_in <= 0.0f)
 		{
 			animal->place_in = PLACE_SECONDS;
-			animal->places[animal->place_next][0] = actor.x;
-			animal->places[animal->place_next][1] = actor.z;
-			animal->place_next = (animal->place_next + 1) % GAME_WILD_PLACES;
+			animal->places[animal->place_count % GAME_WILD_PLACES][0] = actor.x;
+			animal->places[animal->place_count % GAME_WILD_PLACES][1] = actor.z;
+			animal->place_count++;
 		}
 		// (not now: it goes on as it goes, and looks the next frame)
 		if (animal->look_in <= 0.0f && can_look)
@@ -834,7 +1157,7 @@ void game_update_wild(game_t *game, potop_t *potop, float seconds)
 
 // foxes, hares: what each is about (the first twenty); run: all of them off,
 // away from the player; leap: the same, and a leap as soon as they are at a
-// run
+// run; hunt: hungry now
 static void wild_command(game_t *game, int kind, const char *arguments)
 {
 	bool leap = SDL_strstr(arguments, "leap") != NULL;
@@ -854,7 +1177,12 @@ static void wild_command(game_t *game, int kind, const char *arguments)
 			continue;
 		}
 		count++;
-		if (run)
+		if (SDL_strstr(arguments, "hunt") != NULL)
+		{
+			animal->hungry_at = 0.0;
+			animal->prey_in = 0.0f;
+		}
+		else if (run)
 		{
 			// (already running: on, as it runs)
 			if (animal->state != WILD_FLEE)
@@ -895,7 +1223,7 @@ static void hares_command(void *user, const char *arguments)
 void game_start_wild(game_t *game, potop_t *potop)
 {
 	game->potop = potop;
-	potop_console_add_command(potop, "foxes", "foxes [run | leap]", "What the foxes are about; run: off they go, away from you; leap: and they leap, over nothing", foxes_command, game);
+	potop_console_add_command(potop, "foxes", "foxes [run | leap | hunt]", "What the foxes are about; run: off they go, away from you; leap: and they leap, over nothing; hunt: they are hungry now (it takes a hare within 28 m that they see)", foxes_command, game);
 	potop_console_add_command(potop, "hares", "hares [run | leap]", "What the hares are about; run and leap as with foxes", hares_command, game);
 }
 
@@ -916,7 +1244,7 @@ const char *game_wild_kind_plural(int kind)
 
 const char *game_wild_state_name(wild_state_t state)
 {
-	static const char *const names[WILD_STATE_COUNT] = { "roam", "freeze", "leave", "flee" };
+	static const char *const names[WILD_STATE_COUNT] = { "roam", "freeze", "leave", "flee", "stalk", "chase", "eat" };
 
 	return state >= 0 && state < WILD_STATE_COUNT ? names[state] : "?";
 }

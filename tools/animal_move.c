@@ -813,6 +813,70 @@ static bool add_jump(const animal_t *animal, animal_moves_t *moves, const way_t 
 }
 
 // Standing and its gaits, and the walk round a curve either way
+// Its death: a start, its legs giving way, over onto its right side, a few
+// kicks that die down, still
+static bool add_die(const animal_t *animal, animal_moves_t *moves, const way_t *idle)
+{
+	const float seconds = 1.6f;
+	const float over_most = 1.50f;
+	way_t way = *idle;
+	animal_clip_t *clip = clip_add(moves, "die", seconds, false, 60.0f);
+
+	if (clip == NULL)
+	{
+		return false;
+	}
+	for (uint32_t frame = 0; frame < clip->frame_count; frame++)
+	{
+		float time = seconds * (float)frame / (float)(clip->frame_count - 1);
+		float start = sinf(ANIMAL_PI * number_clamp(time / 0.22f, 0.0f, 1.0f));
+		float gives = number_ease((time - 0.08f) / 0.34f);
+		// (quicker the farther over)
+		float over = powf(number_clamp((time - 0.12f) / 0.46f, 0.0f, 1.0f), 1.7f);
+		float kicks = number_ease((time - 0.55f) / 0.10f) * (1.0f - number_ease((time - 0.70f) / 0.75f));
+		extra_t extra = { 0 };
+		posture_t posture;
+		vector_t middle;
+		vector_t place;
+		turn_t tip = turn_about(0.0f, 0.0f, 1.0f, over_most * over);
+
+		way.bend = idle->bend - 0.06f * over;
+		way.ears_back = idle->ears_back + 0.5f * over;
+		extra.height = 0.010f * start - 0.30f * animal->bones[BONE_SPINE_2].place.y * gives * (1.0f - over);
+		extra.pitch = 0.10f * start - idle->pitch * over;
+		extra.arch = -0.25f * start - 0.8f * idle->arch * over + 0.10f * kicks;
+		extra.neck_up = 0.25f * start - (0.15f + idle->neck_up) * over;
+		for (int leg = 0; leg < LEG_COUNT; leg++)
+		{
+			int pair = is_front(leg) ? 0 : 1;
+			bool up = side_of(leg) > 0.0f;
+			float beat = sinf(FULL_TURN * 3.6f * time + (float)leg * 1.7f);
+
+			extra.tuck[leg] = number_ease((time - (up ? 0.10f : 0.18f)) / 0.36f);
+			extra.tuck_place[leg] = moves->die_place[pair];
+			// (on its side: the upper ones sunk down onto the others)
+			extra.tuck_place[leg].x *= up ? -0.35f : -1.0f;
+			extra.tuck_place[leg].z += (up ? 0.030f : -0.015f) * (is_front(leg) ? 1.0f : -1.0f) + 0.18f * moves->die_place[pair].z * beat * kicks * (is_front(leg) ? 1.0f : 1.3f);
+			extra.tuck_place[leg].y += 0.03f * beat * kicks;
+			extra.tuck_lean[leg] = moves->die_lean[pair] + 0.35f * beat * kicks;
+		}
+		take_posture(animal, &way, &extra, 0.0f, &posture);
+		// The whole of it tipped over round its middle, that let down till
+		// its side lies on the ground
+		middle = vector_add(posture.places[BONE_SPINE_2], vector_of(0.0f, -moves->die_middle, 0.0f));
+		place = middle;
+		place.y += (moves->die_half_width - middle.y) * number_ease(over);
+		place.x -= 0.6f * moves->die_half_width * over;
+		for (int bone = 1; bone < ANIMAL_BONES; bone++)
+		{
+			posture.places[bone] = vector_add(place, turn_vector(tip, vector_subtract(posture.places[bone], middle)));
+			posture.turns[bone] = turn_multiply(tip, posture.turns[bone]);
+		}
+		pose_of(animal, &posture, &clip->frames[frame]);
+	}
+	return true;
+}
+
 static bool add_ways(const animal_t *animal, animal_moves_t *moves, const way_t *idle, const way_t *walk, const way_t *trot, const way_t *run)
 {
 	way_t bent = *walk;
@@ -867,6 +931,11 @@ bool fox_moves(const animal_t *animal, animal_moves_t *moves)
 		.height = -0.030f, .bob = 0.018f, .bob_phase = 0.76f, .bob_times = 1, .rock = 0.085f, .rock_phase = 0.10f, .arch = 0.08f, .flex = 0.36f, .flex_phase = 0.33f,
 		.jaw = 0.16f, .neck_up = -0.48f, .head_up = -0.03f, .head_nod = 0.03f, .tail_up = 0.58f, .tail_wave = 0.03f, .ears_back = 0.45f
 	};
+	// (what it caught: tearing at it, its feet as it stands)
+	way_t eat = {
+		.name = "eat", .seconds = 5.0f, .still = true, .graze = true, .blade_swing = { 1.0f, 0.0f }, .ahead = { 0.030f, 0.000f },
+		.height = -0.070f, .pitch = -0.24f, .arch = 0.14f, .neck_up = -1.05f, .head_up = -0.75f, .tail_up = -0.10f, .tail_wave = 0.05f, .ears_back = 0.15f
+	};
 	way_t bent = walk;
 	bool ok;
 
@@ -876,6 +945,12 @@ bool fox_moves(const animal_t *animal, animal_moves_t *moves)
 	moves->tuck_place[1] = vector_of(0.046f, 0.150f, -0.265f);
 	moves->tuck_lean[0] = 1.75f;
 	moves->tuck_lean[1] = 1.30f;
+	moves->die_middle = 0.045f;
+	moves->die_half_width = 0.066f;
+	moves->die_place[0] = vector_of(0.045f, 0.075f, 0.235f);
+	moves->die_place[1] = vector_of(0.045f, 0.065f, -0.205f);
+	moves->die_lean[0] = 0.70f;
+	moves->die_lean[1] = 0.55f;
 	ok = add_ways(animal, moves, &idle, &walk, &trot, &run);
 	// Turning on the spot, step by step: no way gained, the body going
 	// round over its planted feet
@@ -908,7 +983,7 @@ bool fox_moves(const animal_t *animal, animal_moves_t *moves)
 		bent.bend = way * 0.80f;
 		ok = add_way(animal, moves, &bent);
 	}
-	ok = ok && add_jump(animal, moves, &idle) && add_leap(animal, moves, &run);
+	ok = ok && add_jump(animal, moves, &idle) && add_leap(animal, moves, &run) && add_way(animal, moves, &eat) && add_die(animal, moves, &idle);
 	if (!ok)
 	{
 		animal_moves_destroy(moves);
@@ -970,6 +1045,12 @@ bool hare_moves(const animal_t *animal, animal_moves_t *moves)
 	moves->tuck_place[1] = vector_of(0.044f, 0.110f, -0.185f);
 	moves->tuck_lean[0] = 1.70f;
 	moves->tuck_lean[1] = 1.75f;
+	moves->die_middle = 0.036f;
+	moves->die_half_width = 0.052f;
+	moves->die_place[0] = vector_of(0.034f, 0.070f, 0.170f);
+	moves->die_place[1] = vector_of(0.046f, 0.050f, -0.215f);
+	moves->die_lean[0] = 0.80f;
+	moves->die_lean[1] = 1.90f;
 	ok = add_ways(animal, moves, &idle, &walk, &trot, &run);
 	// Turning on the spot: little hops round
 	bent.seconds = 0.34f;
@@ -997,7 +1078,7 @@ bool hare_moves(const animal_t *animal, animal_moves_t *moves)
 		bent.bend = way * 0.45f;
 		ok = add_way(animal, moves, &bent);
 	}
-	ok = ok && add_jump(animal, moves, &idle) && add_leap(animal, moves, &run) && add_way(animal, moves, &eat);
+	ok = ok && add_jump(animal, moves, &idle) && add_leap(animal, moves, &run) && add_way(animal, moves, &eat) && add_die(animal, moves, &idle);
 	if (!ok)
 	{
 		animal_moves_destroy(moves);

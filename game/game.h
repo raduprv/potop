@@ -22,7 +22,7 @@
 #define GAME_ANIMAL_HOMES_MAX 48
 #define GAME_WORKERS_MAX 32
 #define GAME_WILD_MAX 512
-#define GAME_WILD_PLACES 6                     // where it has been, the last few
+#define GAME_WILD_PLACES 16                    // where it has been, the last few
 #define GAME_ANIMALS_MAX 384
 
 // The boredom walk (wander.c): nowhere to go, it just goes on. Every
@@ -120,6 +120,9 @@ typedef enum
 	WILD_FREEZE,                    // seen or heard someone: stock still, its eyes on them
 	WILD_LEAVE,                     // off at a trot, away from them, no hurry
 	WILD_FLEE,                      // for its life: at a run, jinking
+	WILD_STALK,                    // hungry, and there is prey: up to it slowly, still when it looks up
+	WILD_CHASE,                    // after it at a run; out of sight, by where it went
+	WILD_EAT,                      // at what it caught
 	WILD_STATE_COUNT
 } wild_state_t;
 
@@ -160,7 +163,7 @@ typedef struct
 	float spell_seconds;           // left of that
 	float eat_in;                  // feeding: till its clip begins, once it has come to a stand (0: it has)
 	float places[GAME_WILD_PLACES][2]; // where it has been (not back there, round and round)
-	int place_next;
+	uint32_t place_count;          // so many noted so far: the next is places[place_count % GAME_WILD_PLACES]
 	float place_in;
 	bool has_threat;               // who or what it minds, where last known
 	uint32_t threat_id;            // (0: the player, or a noise)
@@ -169,7 +172,18 @@ typedef struct
 	float player_meters;           // the player's distance when it last thought (closing in on it?)
 	uint32_t hunter_id;            // the nearest animal it fears (0: none)
 	float hunter_meters;           // ...how far when it last thought (below 0: not known)
+	float suspicion;               // of that one: 1, it has noticed it
 	float watch_in;                // till it looks for one again
+	// Hunting
+	uint32_t prey_id;              // (0: none)
+	float prey_x;                  // where it last saw it
+	float prey_z;
+	float unseen_seconds;          // so long ago
+	uint32_t trail_next;           // out of sight: the next of the places it went through (its place_count then) to go to
+	float wait_seconds;            // stalking: the prey looks up, it has waited so long
+	float prey_in;                 // till it looks for prey, or at its prey, again
+	float pounce_in;               // till it leaps at it again
+	double hungry_at;              // it hunts from then on
 	double heard_until;
 	double knows_until;            // it has watched someone and thinks nothing of them, far off
 } wild_mind_t;

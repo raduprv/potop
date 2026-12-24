@@ -596,7 +596,7 @@ bool animal_make(animal_t *animal, const animal_kind_t *kind, float cell_meters)
 
 const animal_kind_t animal_fox = {
 	.name = "fox",
-	.settings = "step_meters = 0.3\nmaximum_slope_degrees = 45\nsight_meters = 40\njump_up_meters = 0.9\njump_down_meters = 1.5\nleap_over_meters = 0.6\n",
+	.settings = "step_meters = 0.3\nmaximum_slope_degrees = 45\nsight_meters = 40\njump_up_meters = 0.9\njump_down_meters = 1.5\nleap_over_meters = 0.6\nacceleration = 6\n",
 	.bones = fox_bones, .flesh = fox_flesh, .color = fox_color, .tuft = fox_tuft, .moves = fox_moves,
 	.cell_meters = 0.0062f,
 	.eye_meters = 0.0098f, .eye_from = { 0.008f, 0.012f, 0.054f }, .eye_out = { 0.72f, 0.27f, 0.64f }, .eye_tilt = 0.36f, .pupil = { 0.15f, 0.36f },

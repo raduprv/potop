@@ -267,8 +267,9 @@ void game_update_debug(game_t *game, potop_t *potop, bool toggle, float seconds)
 		}
 		if (count > 0)
 		{
-			SDL_snprintf(line, sizeof(line), "Wild %s: %d (minds of all %.2f ms): roam %d, freeze %d, leave %d, flee %d", game_wild_kind_plural(kind), count,
-				game->wild_milliseconds, states[WILD_ROAM], states[WILD_FREEZE], states[WILD_LEAVE], states[WILD_FLEE]);
+			SDL_snprintf(line, sizeof(line), "Wild %s: %d (minds of all %.2f ms): roam %d, freeze %d, leave %d, flee %d, hunt %d, eat %d", game_wild_kind_plural(kind), count,
+				game->wild_milliseconds, states[WILD_ROAM], states[WILD_FREEZE], states[WILD_LEAVE], states[WILD_FLEE],
+				states[WILD_STALK] + states[WILD_CHASE], states[WILD_EAT]);
 			potop_debug_line(potop, line);
 		}
 	}

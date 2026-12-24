@@ -52,6 +52,7 @@ typedef struct
 static const act_t acts[] = {
 	{ "stand", "standing", ACT_PLAY, STAGE_FLAT, 6.0f, "idle" },
 	{ "eat", "eating", ACT_PLAY, STAGE_FLAT, 6.0f, "eat" },
+	{ "die", "dying", ACT_PLAY, STAGE_FLAT, 3.0f, "die" },
 	{ "walk", "walking, straight", ACT_ENGINE, STAGE_FLAT, 5.0f, NULL },
 	{ "turn", "turning on the spot, left then right", ACT_ENGINE, STAGE_FLAT, 7.0f, NULL },
 	{ "curve", "walking round to the left, then to the right", ACT_ENGINE, STAGE_FLAT, 8.0f, NULL },
@@ -66,6 +67,7 @@ static const act_t acts[] = {
 	{ "vault", "running, onto a ledge", ACT_ENGINE, STAGE_LEDGE, 5.0f, NULL },
 	{ "wild", "by its own mind (game/wild.c), someone after it", ACT_ENGINE, STAGE_WILD, 60.0f, NULL },
 	{ "yard", "the same, chased into a fence with one side open", ACT_ENGINE, STAGE_WILD, 30.0f, NULL },
+	{ "hunt", "a hungry fox and a hare, each by its own mind (game/wild.c)", ACT_ENGINE, STAGE_WILD, 70.0f, NULL },
 	{ "circle", "trotting and running round curves", ACT_ENGINE, STAGE_FLAT, 12.0f, NULL }
 };
 
@@ -407,6 +409,7 @@ static double mind_seconds;
 static float chaser[2];
 static bool chaser_steps;
 static int mind_rounds;
+static bool mind_told;
 
 static bool mind_wanted(const act_t *act)
 {
@@ -425,6 +428,10 @@ static void chaser_move(const actor_t *actor, float seconds)
 	if (SDL_strcmp(mind_act->name, "yard") == 0)
 	{
 		speed = 5.0f;
+	}
+	else if (SDL_strcmp(mind_act->name, "hunt") == 0)
+	{
+		speed = 0.0f;
 	}
 	else if (mind_seconds > 18.0)
 	{
@@ -462,10 +469,43 @@ bool potop_actor_play(potop_t *potop, uint32_t id, const char *action)
 	return actors_play(mind_actors, id, action);
 }
 
-// (no other animals on the stage)
+static actor_t *mind_actor(uint32_t id)
+{
+	int index = actors_find(mind_actors, id);
+
+	return index >= 0 ? &mind_actors->actors[index] : NULL;
+}
+
+// (as engine/senses.c, in full light)
 float potop_actor_sight(potop_t *potop, uint32_t id, float x, float y, float z, float visibility)
 {
-	return 0.0f;
+	const actor_t *actor = mind_actor(id);
+	const actor_type_t *type;
+	physics_cast_t hit;
+	float from[3];
+	float distance;
+
+	if (actor == NULL)
+	{
+		return 0.0f;
+	}
+	type = &mind_actors->types[actor->type];
+	from[0] = actor->x;
+	from[1] = actor->y + 0.85f * type->height_meters;
+	from[2] = actor->z;
+	distance = SDL_sqrtf((x - from[0]) * (x - from[0]) + (z - from[2]) * (z - from[2]));
+	if (distance >= type->sight_meters * visibility
+		|| SDL_fabsf(wrap_angle(SDL_atan2f(x - from[0], z - from[2]) - actor->yaw_radians)) > 0.5f * degrees_to_radians(type->sight_degrees)
+		|| physics_cast_segment(NULL, from, (float[3]){ x, y, z }, &hit))
+	{
+		return 0.0f;
+	}
+	return 1.0f - distance / (type->sight_meters * visibility);
+}
+
+bool potop_actor_kill(potop_t *potop, uint32_t id)
+{
+	return actors_kill(mind_actors, id);
 }
 
 bool potop_actor_leap(potop_t *potop, uint32_t id)
@@ -485,9 +525,14 @@ float potop_actor_heading_reach(potop_t *potop, uint32_t id, float heading_radia
 
 bool potop_actor_get(const potop_t *potop, uint32_t id, potop_actor_info_t *info_out)
 {
-	const actor_t *actor = &mind_actors->actors[0];
+	const actor_t *actor = mind_actor(id);
 
 	SDL_zerop(info_out);
+	if (actor == NULL)
+	{
+		return false;
+	}
+	info_out->dead = actors_is_dead(mind_actors, id);
 	info_out->id = id;
 	SDL_strlcpy(info_out->type_name, mind_actors->types[actor->type].name, sizeof(info_out->type_name));
 	info_out->moving = actor->moving;
@@ -521,12 +566,12 @@ void potop_actor_look_at(potop_t *potop, uint32_t id, float x, float z)
 
 void potop_actor_stop_looking(potop_t *potop, uint32_t id)
 {
-	mind_actors->actors[0].facing = false;
+	mind_actor(id)->facing = false;
 }
 
 float potop_actor_sees_player(potop_t *potop, uint32_t id)
 {
-	const actor_t *actor = &mind_actors->actors[0];
+	const actor_t *actor = mind_actor(id);
 	float dx = chaser[0] - actor->x;
 	float dz = chaser[1] - actor->z;
 	float off = SDL_fabsf(wrap_angle(SDL_atan2f(dx, dz) - actor->yaw_radians));
@@ -563,8 +608,19 @@ void potop_camera_get(const potop_t *potop, potop_camera_info_t *info_out)
 
 int potop_actors_near(const potop_t *potop, float x, float z, float radius, uint32_t *ids_out, int maximum)
 {
-	ids_out[0] = mind_actors->actors[0].id;
-	return 1;
+	int count = 0;
+
+	for (int i = 0; i < mind_actors->count && count < maximum; i++)
+	{
+		float dx = mind_actors->actors[i].x - x;
+		float dz = mind_actors->actors[i].z - z;
+
+		if (dx * dx + dz * dz <= radius * radius)
+		{
+			ids_out[count++] = mind_actors->actors[i].id;
+		}
+	}
+	return count;
 }
 
 float potop_world_extent_meters(const potop_t *potop)
@@ -581,6 +637,10 @@ bool potop_console_add_command(potop_t *potop, const char *name, const char *usa
 void game_trace_event(game_t *game, potop_t *potop, uint32_t actor_id, const char *text)
 {
 	mind_rounds++;
+	if (mind_told && SDL_strcmp(text, "wild_round") != 0)
+	{
+		printf("event %.2f %u %s\n", mind_seconds, actor_id, text);
+	}
 }
 
 // ---------------------------------------------------------------------------
@@ -938,6 +998,21 @@ static int perform(const options_t *options, const act_t *act)
 			chaser[0] = actors->actors[0].x + 9.0f * SDL_sinf((float)options->seed);
 			chaser[1] = actors->actors[0].z + 9.0f * SDL_cosf((float)options->seed);
 		}
+		if (SDL_strcmp(act->name, "hunt") == 0)
+		{
+			int other = actors_find_type(actors, SDL_strcmp(options->type, "hare") == 0 ? "fox" : "hare");
+			float way = 1.3f * (float)options->seed;
+
+			// (no one else about)
+			chaser[0] = chaser[1] = -1000.0f;
+			actors->actors[0].x = 64.0f;
+			actors->actors[0].z = 64.0f;
+			if (other < 0 || actors_add(actors, &terrain, other, 64.0f + 22.0f * SDL_sinf(way), 64.0f + 22.0f * SDL_cosf(way), 2.1f * (float)options->seed) == 0)
+			{
+				fprintf(stderr, "hunt: no fox or no hare in %s (their .ini and .pact in actors/)\n", data_directory);
+				return 1;
+			}
+		}
 	}
 	model = &actors->models[actors->types[type].model];
 	tracks_begin(&tracks, model);
@@ -982,7 +1057,19 @@ static int perform(const options_t *options, const act_t *act)
 			game.wild_random = frame == 0 ? 0x9e3779b9u + (uint32_t)options->seed * 7919u : game.wild_random;
 			mind_seconds = seconds;
 			chaser_move(actor, STEP_SECONDS);
+			mind_told = options->trace;
 			game_update_wild(&game, (potop_t *)&gpu, STEP_SECONDS);
+			for (int i = 0; i < game.wild_count && frame == 60 && SDL_strcmp(act->name, "hunt") == 0; i++)
+			{
+				game.wild[i].hungry_at = 0.0;
+			}
+			for (int i = 1; i < game.wild_count && options->trace; i++)
+			{
+				const actor_t *second = mind_actor(game.wild[i].actor_id);
+
+				printf("other %.3f %s %.2f %.2f speed %.2f clip %s\n", (double)seconds, game_wild_state_name(game.wild[i].state), (double)second->x, (double)second->z,
+					(double)second->speed, mind_actors->models[mind_actors->types[second->type].model].actions[second->action].name);
+			}
 			if (options->trace && game.wild_count > 0)
 			{
 				printf("mind %.3f %s %.2f %.2f chaser %.2f %.2f rays %d rounds %d speed %.2f in %.2f clip %s\n", (double)seconds, game_wild_state_name(game.wild[0].state),

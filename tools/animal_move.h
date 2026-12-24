@@ -63,6 +63,12 @@ typedef struct
 	float jump_size;
 	vector_t tuck_place[2];
 	float tuck_lean[2];
+	// Dead, on its side: its middle under the spine, half its width, its
+	// feet (left; front, hind, from the root as it stands), how they lean
+	float die_middle;
+	float die_half_width;
+	vector_t die_place[2];
+	float die_lean[2];
 } animal_moves_t;
 
 void animal_moves_destroy(animal_moves_t *moves);
