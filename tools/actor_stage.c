@@ -51,6 +51,7 @@ typedef struct
 
 static const act_t acts[] = {
 	{ "stand", "standing", ACT_PLAY, STAGE_FLAT, 6.0f, "idle" },
+	{ "eat", "eating", ACT_PLAY, STAGE_FLAT, 6.0f, "eat" },
 	{ "walk", "walking, straight", ACT_ENGINE, STAGE_FLAT, 5.0f, NULL },
 	{ "turn", "turning on the spot, left then right", ACT_ENGINE, STAGE_FLAT, 7.0f, NULL },
 	{ "curve", "walking round to the left, then to the right", ACT_ENGINE, STAGE_FLAT, 8.0f, NULL },
@@ -63,7 +64,7 @@ static const act_t acts[] = {
 	{ "leap", "running, over logs", ACT_ENGINE, STAGE_LOGS, 8.0f, NULL },
 	{ "across", "running, its way round a log: over it", ACT_ENGINE, STAGE_LOGS, 8.0f, NULL },
 	{ "vault", "running, onto a ledge", ACT_ENGINE, STAGE_LEDGE, 5.0f, NULL },
-	{ "wild", "a fox by its own mind (game/fox.c), someone after it", ACT_ENGINE, STAGE_WILD, 60.0f, NULL },
+	{ "wild", "by its own mind (game/wild.c), someone after it", ACT_ENGINE, STAGE_WILD, 60.0f, NULL },
 	{ "yard", "the same, chased into a fence with one side open", ACT_ENGINE, STAGE_WILD, 30.0f, NULL },
 	{ "circle", "trotting and running round curves", ACT_ENGINE, STAGE_FLAT, 12.0f, NULL }
 };
@@ -386,7 +387,7 @@ bool navigation_path_jump(const navigation_t *navigation, int waypoint, float *h
 }
 
 // ---------------------------------------------------------------------------
-// What a mind (game/fox.c) asks of the engine and the game: the stage's one
+// What a mind (game/wild.c) asks of the engine and the game: the stage's one
 // actor and someone after it
 
 static actors_t *mind_actors;
@@ -443,6 +444,17 @@ bool potop_actor_go_to(potop_t *potop, uint32_t id, float x, float z)
 	stage_way[0][1] = z;
 	stage_way_count = 1;
 	return actors_move_to(mind_actors, stage_navigation, stage_ground->terrain, NULL, id, x, z);
+}
+
+bool potop_actor_play(potop_t *potop, uint32_t id, const char *action)
+{
+	return actors_play(mind_actors, id, action);
+}
+
+// (no other animals on the stage)
+float potop_actor_sight(potop_t *potop, uint32_t id, float x, float y, float z, float visibility)
+{
+	return 0.0f;
 }
 
 bool potop_actor_leap(potop_t *potop, uint32_t id)
@@ -691,6 +703,10 @@ static void direct(const act_t *act, actors_t *actors, uint32_t id, const terrai
 	navigation_t *navigation = stage_navigation;
 	actor_t *actor = &actors->actors[actors_find(actors, id)];
 
+	if (act->kind == ACT_PLAY && before < 0.0f)
+	{
+		actors_play(actors, id, act->clip);
+	}
 	if (SDL_strcmp(act->name, "turn") == 0)
 	{
 		if (before < 0.5f && seconds >= 0.5f)
@@ -952,13 +968,13 @@ static int perform(const options_t *options, const act_t *act)
 		{
 			static game_t game;
 
-			game.fox_random = frame == 0 ? 0x9e3779b9u + (uint32_t)options->seed * 7919u : game.fox_random;
+			game.wild_random = frame == 0 ? 0x9e3779b9u + (uint32_t)options->seed * 7919u : game.wild_random;
 			mind_seconds = seconds;
 			chaser_move(actor, STEP_SECONDS);
-			game_update_foxes(&game, (potop_t *)&gpu, STEP_SECONDS);
-			if (options->trace && game.fox_count > 0)
+			game_update_wild(&game, (potop_t *)&gpu, STEP_SECONDS);
+			if (options->trace && game.wild_count > 0)
 			{
-				printf("mind %.3f %s %.2f %.2f chaser %.2f %.2f rays %d rounds %d speed %.2f in %.2f clip %s\n", (double)seconds, game_fox_state_name(game.foxes[0].state),
+				printf("mind %.3f %s %.2f %.2f chaser %.2f %.2f rays %d rounds %d speed %.2f in %.2f clip %s\n", (double)seconds, game_wild_state_name(game.wild[0].state),
 					(double)actor->x, (double)actor->z, (double)chaser[0], (double)chaser[1], stage_rays, mind_rounds, (double)actor->speed,
 					(double)(stage_ground_top(&ground, actor->x, actor->z, 1.0f) - actor->y), model->actions[actor->action].name);
 			}

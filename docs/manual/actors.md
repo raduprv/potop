@@ -128,11 +128,15 @@ it, or up and down an edge no higher. It needs some 4 m straight before
 and after; without them, or coming askew, it goes round, or stops and
 jumps. The `leap_` keys are as the `jump_` ones.
 
-The foxes (`game/fox.c`) search no way at all: one ray where they mean to
-go (`potop_actor_heading_reach`), more to either side only when that one
+The foxes and the hares (`game/wild.c`, one mind, what each kind is like
+in its table `KINDS`) search no way at all: one ray where they mean to go
+(`potop_actor_heading_reach`), more to either side only when that one
 meets something, and none by their body where the navigation knows of
-nothing near. They leap by what the rays show. `foxes` in the console says
-what each is about; `foxes run` sends them off, `foxes leap` has them leap.
+nothing near. They leap by what the rays show. A hare feeds (its clip
+`eat`, a loop), hops on, sits; someone near, it freezes, and runs from
+12 m, turning sharply when they are close behind; from foxes and bears
+too. `foxes` and `hares` in the console say what each is about; `foxes
+run` sends them off, `foxes leap` has them leap (`hares` the same).
 
 In the console, `spawn <type> [count]` puts actors down where you look,
 `spawn walk`, `spawn trot` and `spawn run` send them there at that pace,

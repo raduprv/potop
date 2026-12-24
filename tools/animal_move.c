@@ -51,6 +51,7 @@ typedef struct
 	float tail_wave;
 	float ears_back;
 	float jaw;                             // open
+	bool graze;                            // still: it nibbles, its mouth at the ground, up once a cycle to chew
 } way_t;
 
 // What a jump adds to it
@@ -332,7 +333,21 @@ static void take_posture(const animal_t *animal, const way_t *way, const extra_t
 	float look = way->still ? 0.35f * (number_ease((phase - 0.18f) / 0.07f) - number_ease((phase - 0.40f) / 0.08f))
 		- 0.25f * (number_ease((phase - 0.62f) / 0.07f) - number_ease((phase - 0.85f) / 0.08f)) : 0.0f;
 	float neck_yaw = 0.5f * way->bend;
+	float neck_up = way->neck_up + extra->neck_up;
+	float head_up = way->head_up;
+	float jaw = way->jaw;
 
+	if (way->graze)
+	{
+		float up = number_ease((phase - 0.68f) / 0.07f) - number_ease((phase - 0.93f) / 0.07f);
+		float bite = 0.5f + 0.5f * wave(18.0f * phase);
+
+		look = 0.22f * wave(2.0f * phase) * (1.0f - up) + 0.15f * up;
+		neck_up += 0.80f * up;
+		head_up += 0.70f * up + 0.05f * bite * (1.0f - up);
+		pitch += 0.16f * up;
+		jaw += 0.12f * bite;
+	}
 	memset(posture, 0, sizeof(*posture));
 	posture->turns[BONE_ROOT] = turn_none();
 	posture->places[BONE_PELVIS] = animal->bones[BONE_PELVIS].place;
@@ -357,11 +372,11 @@ static void take_posture(const animal_t *animal, const way_t *way, const extra_t
 	}
 	posture->places[BONE_CHEST].y += 0.0012f * breath;
 	// Its neck and head: the eyes held level whatever the back does
-	hang(animal, posture, BONE_NECK_1, turn_of(neck_yaw + 0.35f * way->bend + 0.3f * look, 0.5f * pitch + way->neck_up + extra->neck_up, 0.0f));
-	hang(animal, posture, BONE_NECK_2, turn_of(neck_yaw + 0.65f * way->bend + 0.65f * look, 0.3f * pitch + way->neck_up + extra->neck_up, 0.0f));
-	hang(animal, posture, BONE_HEAD, turn_of(neck_yaw + 0.9f * way->bend + look, way->head_up + 0.2f * extra->pitch
+	hang(animal, posture, BONE_NECK_1, turn_of(neck_yaw + 0.35f * way->bend + 0.3f * look, 0.5f * pitch + neck_up, 0.0f));
+	hang(animal, posture, BONE_NECK_2, turn_of(neck_yaw + 0.65f * way->bend + 0.65f * look, 0.3f * pitch + neck_up, 0.0f));
+	hang(animal, posture, BONE_HEAD, turn_of(neck_yaw + 0.9f * way->bend + look, head_up + 0.2f * extra->pitch
 		+ way->head_nod * wave((float)way->bob_times * phase + way->bob_phase + 0.2f), 0.12f * look));
-	hang(animal, posture, BONE_JAW, turn_multiply(posture->turns[BONE_HEAD], turn_about(1.0f, 0.0f, 0.0f, way->jaw)));
+	hang(animal, posture, BONE_JAW, turn_multiply(posture->turns[BONE_HEAD], turn_about(1.0f, 0.0f, 0.0f, jaw)));
 	for (int k = 0; k < 2; k++)
 	{
 		float flick = way->still ? 0.5f * expf(-powf((phase - (k == 0 ? 0.52f : 0.93f)) / 0.012f, 2.0f)) : 0.0f;
@@ -911,6 +926,11 @@ bool hare_moves(const animal_t *animal, animal_moves_t *moves)
 		// (sat down on its haunches)
 		.ahead = { -0.022f, 0.036f }, .height = -0.060f, .pitch = 0.24f, .arch = 0.22f, .neck_up = 0.06f, .head_up = -0.16f
 	};
+	// (its feet where they are as it sits)
+	way_t eat = {
+		.name = "eat", .seconds = 5.0f, .still = true, .graze = true, .blade_swing = { 1.0f, 0.0f }, .ahead = { -0.022f, 0.036f },
+		.height = -0.074f, .pitch = -0.27f, .arch = 0.42f, .neck_up = -0.62f, .head_up = -0.92f, .tail_up = -0.2f, .ears_back = 0.10f
+	};
 	// (its slow lope, after a film of one: always a foot on the ground; the
 	// hind feet stay down till they trail stretched out behind, the back
 	// humps, the rump up, as they are drawn in under it, close behind the
@@ -952,7 +972,7 @@ bool hare_moves(const animal_t *animal, animal_moves_t *moves)
 	moves->tuck_lean[1] = 1.75f;
 	ok = add_ways(animal, moves, &idle, &walk, &trot, &run);
 	// Turning on the spot: little hops round
-	bent.seconds = 0.50f;
+	bent.seconds = 0.34f;
 	bent.meters = 0.0f;
 	bent.duty[0] = bent.duty[1] = 0.55f;
 	bent.ahead[0] = bent.ahead[1] = 0.0f;
@@ -977,7 +997,7 @@ bool hare_moves(const animal_t *animal, animal_moves_t *moves)
 		bent.bend = way * 0.45f;
 		ok = add_way(animal, moves, &bent);
 	}
-	ok = ok && add_jump(animal, moves, &idle) && add_leap(animal, moves, &run);
+	ok = ok && add_jump(animal, moves, &idle) && add_leap(animal, moves, &run) && add_way(animal, moves, &eat);
 	if (!ok)
 	{
 		animal_moves_destroy(moves);

@@ -82,9 +82,9 @@ void game_trace_update(game_t *game, potop_t *potop, float seconds)
 	{
 		sample(game, potop, game->bears[i].actor_id, "bear", game_bear_state_name(game->bears[i].state));
 	}
-	for (int i = 0; i < game->fox_count; i++)
+	for (int i = 0; i < game->wild_count; i++)
 	{
-		sample(game, potop, game->foxes[i].actor_id, "fox", game_fox_state_name(game->foxes[i].state));
+		sample(game, potop, game->wild[i].actor_id, game_wild_kind_name(game->wild[i].kind), game_wild_state_name(game->wild[i].state));
 	}
 	if (game->farmer.actor != 0)
 	{

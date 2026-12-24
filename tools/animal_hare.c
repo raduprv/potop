@@ -274,7 +274,7 @@ const animal_kind_t animal_hare = {
 	.name = "hare",
 	// (all its gaits begin as its hind left foot comes down)
 	.settings = "trot_phase = 0\nrun_phase = 0\nstep_meters = 0.2\nmaximum_slope_degrees = 45\nsight_meters = 60\njump_up_meters = 0.7\njump_down_meters = 1.5\n"
-		"leap_over_meters = 0.6\nacceleration = 9\n",
+		"leap_over_meters = 0.6\nacceleration = 9\nsight_degrees = 320\n",
 	.bones = hare_bones, .flesh = hare_flesh, .color = hare_color, .tuft = hare_tuft, .moves = hare_moves,
 	.fold_least = 0.54f, .cell_meters = 0.0044f,
 	// (big and to the sides: it sees all round)

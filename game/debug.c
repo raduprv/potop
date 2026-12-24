@@ -251,17 +251,25 @@ void game_update_debug(game_t *game, potop_t *potop, bool toggle, float seconds)
 			potop_debug_line(potop, line);
 		}
 	}
-	// The foxes, if there are any
-	if (game->fox_count > 0)
+	// The foxes and the hares, if there are any
+	for (int kind = 0; kind < game_wild_kind_count(); kind++)
 	{
-		int states[FOX_STATE_COUNT] = { 0 };
+		int states[WILD_STATE_COUNT] = { 0 };
+		int count = 0;
 
-		for (int i = 0; i < game->fox_count; i++)
+		for (int i = 0; i < game->wild_count; i++)
 		{
-			states[game->foxes[i].state]++;
+			if (game->wild[i].kind == kind)
+			{
+				states[game->wild[i].state]++;
+				count++;
+			}
 		}
-		SDL_snprintf(line, sizeof(line), "Foxes: %d, minds %.2f ms: roam %d, freeze %d, leave %d, flee %d", game->fox_count, game->fox_milliseconds,
-			states[FOX_ROAM], states[FOX_FREEZE], states[FOX_LEAVE], states[FOX_FLEE]);
-		potop_debug_line(potop, line);
+		if (count > 0)
+		{
+			SDL_snprintf(line, sizeof(line), "Wild %s: %d (minds of all %.2f ms): roam %d, freeze %d, leave %d, flee %d", game_wild_kind_plural(kind), count,
+				game->wild_milliseconds, states[WILD_ROAM], states[WILD_FREEZE], states[WILD_LEAVE], states[WILD_FLEE]);
+			potop_debug_line(potop, line);
+		}
 	}
 }

@@ -21,8 +21,8 @@
 #define GAME_LOOT_MAX 128
 #define GAME_ANIMAL_HOMES_MAX 48
 #define GAME_WORKERS_MAX 32
-#define GAME_FOXES_MAX 512
-#define GAME_FOX_PLACES 6                     // where it has been, the last few
+#define GAME_WILD_MAX 512
+#define GAME_WILD_PLACES 6                     // where it has been, the last few
 #define GAME_ANIMALS_MAX 384
 
 // The boredom walk (wander.c): nowhere to go, it just goes on. Every
@@ -113,20 +113,29 @@ typedef struct
 	double go_again_at;            // nowhere it could stand near where it wanted to go: it tries again from then
 } bear_mind_t;
 
-// What a fox is about (fox.c)
+// What a wild animal, a fox or a hare, is about (wild.c)
 typedef enum
 {
-	FOX_ROAM = 0,                  // about its own business: trots a way, stands and listens, trots on
-	FOX_FREEZE,                    // seen or heard someone: stock still, its eyes on them
-	FOX_LEAVE,                     // off at a trot, away from them, no hurry
-	FOX_FLEE,                      // for its life: at a run, jinking
-	FOX_STATE_COUNT
-} fox_state_t;
+	WILD_ROAM = 0,                  // about its own business: goes a way, stands and listens or feeds, goes on
+	WILD_FREEZE,                    // seen or heard someone: stock still, its eyes on them
+	WILD_LEAVE,                     // off at a trot, away from them, no hurry
+	WILD_FLEE,                      // for its life: at a run, jinking
+	WILD_STATE_COUNT
+} wild_state_t;
+
+// ...and, about its own business, what it does
+typedef enum
+{
+	WILD_STAND = 0,
+	WILD_GO,
+	WILD_FEED
+} wild_doing_t;
 
 typedef struct
 {
 	uint32_t actor_id;
-	fox_state_t state;
+	int kind;                      // (game_wild_kind_name)
+	wild_state_t state;
 	float state_seconds;           // in this state
 	float state_most;              // it lasts so long (freeze, leave)
 	float think_in;                // till it thinks again
@@ -146,19 +155,24 @@ typedef struct
 	float path_seconds;            // got out of there by a way searched for, so long at the most
 	float drift_in;                // roaming: till it changes its way a little; fleeing: till it jinks
 	float jink;                    // 1 or -1
-	bool standing;                 // roaming: it stands (listens), so long
+	wild_doing_t doing;            // roaming: for so long
 	bool trotting;
-	float spell_seconds;           // left of the standing, or of the going
-	float places[GAME_FOX_PLACES][2]; // where it has been (not back there, round and round)
+	float spell_seconds;           // left of that
+	float eat_in;                  // feeding: till its clip begins, once it has come to a stand (0: it has)
+	float places[GAME_WILD_PLACES][2]; // where it has been (not back there, round and round)
 	int place_next;
 	float place_in;
 	bool has_threat;               // who or what it minds, where last known
+	uint32_t threat_id;            // (0: the player, or a noise)
 	float threat_x;
 	float threat_z;
 	float player_meters;           // the player's distance when it last thought (closing in on it?)
+	uint32_t hunter_id;            // the nearest animal it fears (0: none)
+	float hunter_meters;           // ...how far when it last thought (below 0: not known)
+	float watch_in;                // till it looks for one again
 	double heard_until;
-	double knows_player_until;     // it has watched the player and thinks nothing of them, far off
-} fox_mind_t;
+	double knows_until;            // it has watched someone and thinks nothing of them, far off
+} wild_mind_t;
 
 // What a farm animal is about (animals.c)
 typedef enum
@@ -427,12 +441,12 @@ typedef struct
 	float bear_count_seconds;      // till the bears are counted again
 	uint32_t bear_random;
 	float bear_milliseconds;       // what their minds cost a frame (on average)
-	// The foxes' minds (fox.c)
-	fox_mind_t foxes[GAME_FOXES_MAX];
-	int fox_count;
-	float fox_count_seconds;
-	uint32_t fox_random;
-	float fox_milliseconds;
+	// The wild animals' minds (wild.c)
+	wild_mind_t wild[GAME_WILD_MAX];
+	int wild_count;
+	float wild_count_seconds;
+	uint32_t wild_random;
+	float wild_milliseconds;
 	// The farm animals (animals.c): their homes near the eye, their minds
 	farmer_t farmer;
 	animal_home_t animal_homes[GAME_ANIMAL_HOMES_MAX];
@@ -519,11 +533,14 @@ void game_start_bears(game_t *game, potop_t *potop);
 void game_update_bears(game_t *game, potop_t *potop, float seconds);
 void game_bear_hurt(game_t *game, potop_t *potop, uint32_t actor_id, float health_share, bool by_player);
 const char *game_bear_state_name(bear_state_t state);
-// (fox.c: the foxes' minds) once a frame; a fox was hurt: it runs
-void game_start_foxes(game_t *game, potop_t *potop);
-void game_update_foxes(game_t *game, potop_t *potop, float seconds);
-void game_fox_hurt(game_t *game, potop_t *potop, uint32_t actor_id);
-const char *game_fox_state_name(fox_state_t state);
+// (wild.c: the foxes' and the hares' minds) once a frame; one was hurt: it runs
+void game_start_wild(game_t *game, potop_t *potop);
+void game_update_wild(game_t *game, potop_t *potop, float seconds);
+void game_wild_hurt(game_t *game, potop_t *potop, uint32_t actor_id);
+const char *game_wild_state_name(wild_state_t state);
+int game_wild_kind_count(void);
+const char *game_wild_kind_name(int kind);
+const char *game_wild_kind_plural(int kind);
 // (trace.c: a test's trace of the animals' minds, for
 // tools/animal_trace.py's picture and numbers) start: false if the file
 // cannot be made; once a frame; an event of one (what its mind did: a
