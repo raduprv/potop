@@ -1,0 +1,810 @@
+// The actors' stage: an actor's clips tried without the game or a graphics
+// card. The engine's own actors.c moves it, picks its clips, mixes them and
+// bends its legs (included whole below, as it is: what is seen here is what
+// it does), on a small ground of its own with slopes, stones and logs; a
+// plain renderer draws it from the side, the front, above and beside, into
+// a video, or a sheet of frames in a row. How far its feet slide while they
+// are down, and how deep they go, is measured from the drawn pose.
+//
+//     tools/actor_stage --data DIR TYPE ACT [--video OUT.mp4] [--sheet OUT.png]
+//                       [--from S] [--to S] [--frames N] [--columns N]
+//                       [--view side|front|above|beside] [--near METERS]
+//
+// DIR holds actors.ini (or TYPE.ini) and actors/TYPE.pact. The acts:
+// tools/actor_stage --list.
+//
+// The gaits the engine does not have yet (trot, run, a leap on the run) are
+// in tools/actor_gaits.h, driven from here, to be judged before anything
+// changes in the engine.
+
+#include "../engine/actors.c"
+
+#include <math.h>
+#include <stdio.h>
+#include <stdlib.h>
+
+#include "actor_gaits.h"
+#include "actor_stage_ground.h"
+#include "actor_stage_picture.h"
+
+#define STEP_SECONDS (1.0f / 60.0f)
+#define DOWN_METERS 0.006f                 // a sole this near the ground is down
+
+typedef enum
+{
+	ACT_PLAY,                              // a clip by itself, on the spot (or moved as it was made for)
+	ACT_ENGINE,                            // the engine's walking, turning, jumping
+	ACT_GAITS                              // tools/actor_gaits.h
+} act_kind_t;
+
+typedef struct
+{
+	const char *name;
+	const char *what;
+	act_kind_t kind;
+	stage_scene_t scene;
+	float seconds;
+	const char *clip;                      // ACT_PLAY
+} act_t;
+
+static const act_t acts[] = {
+	{ "stand", "standing", ACT_PLAY, STAGE_FLAT, 6.0f, "idle" },
+	{ "walk", "walking, straight", ACT_ENGINE, STAGE_FLAT, 5.0f, NULL },
+	{ "turn", "turning on the spot, left then right", ACT_ENGINE, STAGE_FLAT, 7.0f, NULL },
+	{ "curve", "walking round to the left, then to the right", ACT_ENGINE, STAGE_FLAT, 8.0f, NULL },
+	{ "slope", "walking up a slope and along it", ACT_ENGINE, STAGE_SLOPE, 8.0f, NULL },
+	{ "stones", "walking over low stones", ACT_ENGINE, STAGE_STONES, 7.0f, NULL },
+	{ "jump", "the engine's jump, onto a ledge", ACT_ENGINE, STAGE_LEDGE, 5.0f, NULL },
+	{ "trot", "trotting", ACT_GAITS, STAGE_FLAT, 3.0f, NULL },
+	{ "run", "running", ACT_GAITS, STAGE_FLAT, 2.5f, NULL },
+	{ "gaits", "standing, walk, trot, run and back", ACT_GAITS, STAGE_FLAT, 11.0f, NULL },
+	{ "leap", "running, over logs", ACT_GAITS, STAGE_LOGS, 4.0f, NULL },
+	{ "circle", "trotting and running round curves", ACT_GAITS, STAGE_FLAT, 8.0f, NULL }
+};
+
+// ---------------------------------------------------------------------------
+// What the actors' code asks of the rest of the engine: the ground, from
+// the stage; the graphics card, nothing
+
+gpu_t gpu;
+static char data_directory[400];
+static const char *wanted_type;
+static const stage_ground_t *stage_ground;
+static float stage_way[8][2];
+static int stage_way_count;
+static int stage_way_jump = -1;
+static navigation_t *stage_navigation;     // empty: what is asked of it is answered below
+
+void *file_io_load_data_file(const char *relative_path, size_t *size_out)
+{
+	char path[600];
+	void *data;
+
+	SDL_snprintf(path, sizeof(path), "%s/%s", data_directory, relative_path);
+	data = SDL_LoadFile(path, size_out);
+	if (data == NULL && SDL_strcmp(relative_path, "actors.ini") == 0)
+	{
+		SDL_snprintf(path, sizeof(path), "%s/%s.ini", data_directory, wanted_type);
+		data = SDL_LoadFile(path, size_out);
+	}
+	return data;
+}
+
+gpu_shader_t *gpu_load_shader(const char *name, uint32_t samplers, uint32_t storage_buffers, uint32_t uniform_buffers)
+{
+	return (gpu_shader_t *)&gpu;
+}
+
+gpu_pipeline_t *gpu_make_pipeline(const gpu_pipeline_info_t *info, const char *name)
+{
+	return (gpu_pipeline_t *)&gpu;
+}
+
+void gpu_release_shader(gpu_shader_t *shader)
+{
+}
+
+void gpu_release_pipeline(gpu_pipeline_t *pipeline)
+{
+}
+
+gpu_buffer_t *gpu_create_buffer(SDL_GPUBufferUsageFlags usage, uint32_t size)
+{
+	return (gpu_buffer_t *)&gpu;
+}
+
+void gpu_release_buffer(gpu_buffer_t *buffer)
+{
+}
+
+void gpu_release_texture(gpu_texture_t *texture)
+{
+}
+
+void gpu_upload_buffer(gpu_buffer_t *buffer, uint32_t offset, const void *data, size_t size)
+{
+}
+
+void gpu_draw_indexed(gpu_render_pass_t *pass, uint32_t index_count, uint32_t instance_count, uint32_t first_index, int32_t vertex_offset,
+	uint32_t first_instance)
+{
+}
+
+void gpu_pass_index_binding(gpu_render_pass_t *pass, const gpu_buffer_binding_t *binding, SDL_GPUIndexElementSize index_size)
+{
+}
+
+void gpu_pass_pipeline(gpu_render_pass_t *pass, gpu_pipeline_t *pipeline)
+{
+}
+
+void gpu_pass_textures(gpu_render_pass_t *pass, gpu_stage_t stage, uint32_t first_slot, const SDL_GPUTextureSamplerBinding *textures, uint32_t count)
+{
+}
+
+void gpu_pass_vertex_bindings(gpu_render_pass_t *pass, uint32_t first_slot, const gpu_buffer_binding_t *bindings, uint32_t count)
+{
+}
+
+void gpu_push_block(gpu_stage_t stage, uint32_t block, const void *data, uint32_t size)
+{
+}
+
+gpu_texture_t *clouds_shadow_texture(void)
+{
+	return NULL;
+}
+
+void frame_profile_path(uint64_t ticks, uint32_t actor, const char *type_name, int32_t expansions, const char *result, float distance)
+{
+}
+
+void lights_bind(gpu_render_pass_t *pass)
+{
+}
+
+void scene_ground_bind(gpu_render_pass_t *pass, uint32_t first)
+{
+}
+
+void shadow_map_bind_for_shading(gpu_render_pass_t *pass, const shadow_map_t *far_shadow, const shadow_map_t *near_shadow)
+{
+}
+
+void shadow_map_mark_moving(shadow_map_t *shadow, vec3_t minimum, vec3_t maximum)
+{
+}
+
+gpu_texture_t *object_default_texture(object_default_texture_t which)
+{
+	return NULL;
+}
+
+void object_compute_tangents(const void *vertices, size_t stride, size_t position_offset, size_t normal_offset, size_t uv_offset,
+	uint32_t vertex_count, const uint32_t *indices, uint32_t index_count, float *tangents_out)
+{
+	SDL_memset(tangents_out, 0, sizeof(float) * 4 * vertex_count);
+}
+
+void object_texture_bleed_transparent_colors(uint8_t *pixels, int width, int height)
+{
+}
+
+uint32_t object_texture_packed_key(const uint8_t *packed, size_t packed_size, int width, int height, texture_cache_kind_t kind)
+{
+	return 0;
+}
+
+gpu_texture_t *object_texture_kept(const char *name, uint32_t key, int width, int height)
+{
+	return (gpu_texture_t *)&gpu;
+}
+
+gpu_texture_t *object_texture_upload_kept(const char *name, uint32_t key, const uint8_t *pixels, int width, int height, texture_cache_kind_t kind)
+{
+	return (gpu_texture_t *)&gpu;
+}
+
+bool physics_cast_segment(physics_t *physics, const float from[3], const float to[3], physics_cast_t *hit_out)
+{
+	return false;
+}
+
+bool physics_walker_ground(physics_t *physics, float x, float z, float feet_height, float step_meters, bool around, float *height_out)
+{
+	return false;
+}
+
+bool water_ice_surface(const water_t *water, const terrain_t *terrain, float world_x, float world_z, float *height_out)
+{
+	return false;
+}
+
+bool water_sample(const water_t *water, float world_x, float world_z, float *depth_meters_out, float *velocity_x_out, float *velocity_z_out)
+{
+	*depth_meters_out = 0.0f;
+	*velocity_x_out = 0.0f;
+	*velocity_z_out = 0.0f;
+	return false;
+}
+
+float navigation_surface_height_on(const navigation_t *navigation, const terrain_t *terrain, const navigation_agent_t *agent, float x,
+	float z, float near_height, bool *object_out)
+{
+	float ground = terrain_sample_height_meters(terrain, x, z);
+	float top = stage_ground_top(stage_ground, x, z, ground);
+	bool on = top > ground + 0.002f && top <= near_height + (agent != NULL ? agent->step_meters : 0.4f);
+
+	if (object_out != NULL)
+	{
+		*object_out = on;
+	}
+	return on ? top : ground;
+}
+
+float navigation_surface_height(const navigation_t *navigation, const terrain_t *terrain, const navigation_agent_t *agent, float x,
+	float z, float near_height)
+{
+	return navigation_surface_height_on(navigation, terrain, agent, x, z, near_height, NULL);
+}
+
+bool navigation_passable(const navigation_t *navigation, const terrain_t *terrain, const water_t *water,
+	const navigation_agent_t *agent, float x, float z, float near_height)
+{
+	return true;
+}
+
+bool navigation_step_passable(const navigation_t *navigation, const terrain_t *terrain, const water_t *water, const navigation_agent_t *agent,
+	float from_x, float from_z, float height, float to_x, float to_z)
+{
+	return true;
+}
+
+bool navigation_line_passable(const navigation_t *navigation, const terrain_t *terrain, const water_t *water,
+	const navigation_agent_t *agent, float from_x, float from_z, float from_height, float to_x, float to_z, float *blocked_x,
+	float *blocked_z, float *blocked_height)
+{
+	return true;
+}
+
+bool navigation_small_blocks_step(const navigation_t *navigation, const navigation_agent_t *agent, float from_x, float from_z, float to_x,
+	float to_z, float *away_x_out, float *away_z_out)
+{
+	return false;
+}
+
+bool navigation_objects_near(const navigation_t *navigation, float x, float z)
+{
+	return true;
+}
+
+bool navigation_detail_near(const navigation_t *navigation, float x, float z)
+{
+	return true;
+}
+
+bool navigation_changed_since(navigation_t *navigation, const water_t *water, float minimum_x, float minimum_z,
+	float maximum_x, float maximum_z, uint32_t generation)
+{
+	return false;
+}
+
+bool navigation_describe(navigation_t *navigation, const terrain_t *terrain, const water_t *water, const objects_t *objects,
+	const navigation_agent_t *agent, float x, float z, float near_height, char *text_out, size_t text_size)
+{
+	text_out[0] = '\0';
+	return true;
+}
+
+float navigation_obstacle_height(const navigation_t *navigation, const terrain_t *terrain, float x, float z)
+{
+	return terrain_sample_height_meters(terrain, x, z);
+}
+
+navigation_result_t navigation_find_flight_path(navigation_t *navigation, const terrain_t *terrain, float from_x, float from_z,
+	float to_x, float to_z, float ceiling_height, float waypoints_out[NAVIGATION_MAX_WAYPOINTS][2], int *waypoint_count_out,
+	bool *complete_out)
+{
+	return navigation_find_path(navigation, terrain, NULL, NULL, from_x, from_z, 0.0f, to_x, to_z, waypoints_out, waypoint_count_out, complete_out);
+}
+
+// The act's own way
+navigation_result_t navigation_find_path(navigation_t *navigation, const terrain_t *terrain, const water_t *water,
+	const navigation_agent_t *agent, float from_x, float from_z, float from_height, float to_x, float to_z,
+	float waypoints_out[NAVIGATION_MAX_WAYPOINTS][2], int *waypoint_count_out, bool *complete_out)
+{
+	for (int k = 0; k < stage_way_count; k++)
+	{
+		waypoints_out[k][0] = stage_way[k][0];
+		waypoints_out[k][1] = stage_way[k][1];
+	}
+	*waypoint_count_out = stage_way_count;
+	*complete_out = true;
+	return NAVIGATION_PATH_FOUND;
+}
+
+bool navigation_path_jump(const navigation_t *navigation, int waypoint, float *height_out)
+{
+	if (waypoint != stage_way_jump)
+	{
+		return false;
+	}
+	*height_out = STAGE_GROUND_METERS + STAGE_LEDGE_METERS;
+	return true;
+}
+
+// ---------------------------------------------------------------------------
+// Its feet
+
+// What a foot has done
+typedef struct
+{
+	int bone;
+	float sole[2][3];                      // the toes' joint and tip, down on the ground, in the model's space
+	bool down;
+	float place[2];                        // where it was the frame before
+	float slid;                            // this time down
+	float slid_most;
+	float slid_sum;
+	int times_down;
+	float deepest;
+	float deepest_at;                      // seconds
+	float low;                             // its height over the ground now
+} foot_track_t;
+
+typedef struct
+{
+	foot_track_t feet[ACTOR_MAX_LEGS];
+	int count;
+} tracks_t;
+
+static void to_world(const actor_t *actor, const float *rows, const float point[3], float out[3])
+{
+	float p[3];
+
+	for (int k = 0; k < 3; k++)
+	{
+		p[k] = (rows[k * 4] * point[0] + rows[k * 4 + 1] * point[1] + rows[k * 4 + 2] * point[2] + rows[k * 4 + 3]) * actor->scale;
+	}
+	quaternion_rotate(actor->rotation, p, out);
+	out[0] += actor->x;
+	out[1] += actor->y - actor->root_lift;
+	out[2] += actor->z;
+}
+
+static void tracks_begin(tracks_t *tracks, const actor_model_t *model)
+{
+	SDL_zerop(tracks);
+	for (int b = 0; b < model->bone_count && tracks->count < ACTOR_MAX_LEGS; b++)
+	{
+		if (SDL_strncasecmp(model->bones[b].name, "toe", 3) == 0)
+		{
+			foot_track_t *foot = &tracks->feet[tracks->count++];
+
+			foot->bone = b;
+			for (int k = 0; k < 2; k++)
+			{
+				// (its joint's place as it stands, out of the inverse bind)
+				foot->sole[k][0] = -model->bones[b].inverse_bind[3];
+				foot->sole[k][1] = 0.0f;
+				foot->sole[k][2] = -model->bones[b].inverse_bind[11] + 0.026f * (float)k;
+			}
+		}
+	}
+}
+
+static void tracks_step(tracks_t *tracks, const actor_t *actor, const stage_ground_t *ground, const terrain_t *terrain, float seconds)
+{
+	for (int i = 0; i < tracks->count; i++)
+	{
+		foot_track_t *foot = &tracks->feet[i];
+		const float *rows = &actor->bone_rows[foot->bone * 12];
+		float p[2][3];
+		float under[2];
+		int lower;
+
+		for (int k = 0; k < 2; k++)
+		{
+			to_world(actor, rows, foot->sole[k], p[k]);
+			under[k] = p[k][1] - stage_ground_top(ground, p[k][0], p[k][2], terrain_sample_height_meters(terrain, p[k][0], p[k][2]));
+		}
+		lower = under[1] < under[0] ? 1 : 0;
+		foot->low = under[lower];
+		if (under[lower] < foot->deepest)
+		{
+			foot->deepest = under[lower];
+			foot->deepest_at = seconds;
+		}
+		if (under[0] < DOWN_METERS)
+		{
+			if (foot->down)
+			{
+				float x = p[0][0] - foot->place[0];
+				float z = p[0][2] - foot->place[1];
+
+				foot->slid += SDL_sqrtf(x * x + z * z);
+			}
+			else
+			{
+				foot->slid = 0.0f;
+				foot->times_down++;
+			}
+			foot->down = true;
+		}
+		else if (foot->down)
+		{
+			foot->down = false;
+			foot->slid_most = SDL_max(foot->slid_most, foot->slid);
+			foot->slid_sum += foot->slid;
+		}
+		foot->place[0] = p[0][0];
+		foot->place[1] = p[0][2];
+	}
+}
+
+static void tracks_tell(const tracks_t *tracks, const actor_model_t *model)
+{
+	for (int i = 0; i < tracks->count; i++)
+	{
+		const foot_track_t *foot = &tracks->feet[i];
+		int over = foot->times_down - (foot->down ? 1 : 0);
+
+		printf("  %-16s down %2d times, slides %.1f cm each (the most %.1f), deepest %.1f cm (at %.2f s)\n", model->bones[foot->bone].name, foot->times_down,
+			(double)(over > 0 ? 100.0f * foot->slid_sum / (float)over : 100.0f * foot->slid), (double)(100.0f * SDL_max(foot->slid_most, foot->slid)),
+			(double)(100.0f * foot->deepest), (double)foot->deepest_at);
+	}
+}
+
+// ---------------------------------------------------------------------------
+// The acts
+
+// What an act has it do at a time
+static void direct(const act_t *act, actors_t *actors, uint32_t id, actor_gaits_t *gaits, const terrain_t *terrain, float seconds, float before)
+{
+	navigation_t *navigation = stage_navigation;
+	actor_t *actor = &actors->actors[actors_find(actors, id)];
+
+	if (SDL_strcmp(act->name, "turn") == 0)
+	{
+		if (before < 0.5f && seconds >= 0.5f)
+		{
+			actors_look_at(actors, id, actor->x - 1.0f, actor->z - 6.0f);
+			actor->yaw_radians = 0.05f;
+			actors_look_at(actors, id, actor->x + 0.8f, actor->z - 6.0f);
+		}
+		if (before < 3.8f && seconds >= 3.8f)
+		{
+			actors_look_at(actors, id, actor->x - 0.4f, actor->z + 6.0f);
+		}
+	}
+	else if (SDL_strcmp(act->name, "curve") == 0)
+	{
+		const actor_type_t *type = &actors->types[actor->type];
+		float rate = degrees_to_radians(type->walk_turn_degrees) * type->walk_meters_per_second / type->walk_cycle_meters;
+
+		// (always a little further round: a wanderer's walk)
+		actors_wander(actors, id, wrap_angle(actor->yaw_radians + (seconds < 4.0f ? 1.0f : -1.0f) * SDL_min(3.0f * rate, 1.4f)), 1.0f);
+	}
+	else if (act->kind == ACT_ENGINE && before < 0.3f && seconds >= 0.3f)
+	{
+		actors_move_to(actors, navigation, terrain, NULL, id, stage_way[stage_way_count - 1][0], stage_way[stage_way_count - 1][1]);
+	}
+	else if (act->kind == ACT_GAITS)
+	{
+		const actor_paces_t *paces = &gaits->paces;
+		float walk = actors->types[actor->type].walk_meters_per_second;
+
+		gaits->turn = 0.0f;
+		if (SDL_strcmp(act->name, "trot") == 0)
+		{
+			gaits->speed_wanted = paces->trot_meters_per_second;
+		}
+		else if (SDL_strcmp(act->name, "run") == 0 || SDL_strcmp(act->name, "leap") == 0)
+		{
+			gaits->speed_wanted = paces->run_meters_per_second;
+		}
+		else if (SDL_strcmp(act->name, "gaits") == 0)
+		{
+			gaits->speed_wanted = seconds < 0.5f ? 0.0f : (seconds < 2.3f ? walk : (seconds < 4.3f ? paces->trot_meters_per_second
+				: (seconds < 6.6f ? paces->run_meters_per_second : (seconds < 8.0f ? paces->trot_meters_per_second : (seconds < 9.5f ? walk : 0.0f)))));
+		}
+		else if (SDL_strcmp(act->name, "circle") == 0)
+		{
+			gaits->speed_wanted = seconds < 4.0f ? paces->trot_meters_per_second : paces->run_meters_per_second;
+			gaits->turn = seconds < 4.0f ? 0.9f : -1.1f;
+		}
+	}
+}
+
+static void way_of(const act_t *act, const actor_type_t *type)
+{
+	stage_way_count = 2;
+	stage_way_jump = -1;
+	stage_way[0][0] = stage_way[1][0] = STAGE_START_X;
+	stage_way[0][1] = STAGE_START_Z;
+	stage_way[1][1] = STAGE_START_Z + (act->seconds + 1.0f) * type->walk_meters_per_second;
+	if (act->scene == STAGE_SLOPE)
+	{
+		stage_way_count = 3;
+		stage_way[1][1] = STAGE_START_Z + 3.6f;
+		stage_way[2][0] = STAGE_START_X + 4.0f;
+		stage_way[2][1] = STAGE_START_Z + 4.0f;
+	}
+	if (act->scene == STAGE_LEDGE)
+	{
+		stage_way_count = 4;
+		stage_way_jump = 2;
+		stage_way[1][1] = STAGE_LEDGE_Z - 0.50f;
+		stage_way[2][0] = stage_way[3][0] = STAGE_START_X;
+		stage_way[2][1] = STAGE_LEDGE_Z + 0.35f;
+		stage_way[3][1] = STAGE_LEDGE_Z + 1.6f;
+	}
+}
+
+// The mesh as the pose has it, in the world
+static void pose_mesh(const actor_t *actor, stage_mesh_t *mesh)
+{
+	#pragma omp parallel for schedule(static)
+	for (uint32_t v = 0; v < mesh->vertex_count; v++)
+	{
+		const actor_file_vertex_t *from = &mesh->source[v];
+		float rows[12] = { 0.0f };
+		float normal[3];
+
+		for (int k = 0; k < ACTOR_FILE_INFLUENCES; k++)
+		{
+			const float *bone = &actor->bone_rows[from->bones[k] * 12];
+
+			for (int m = 0; from->weights[k] > 0 && m < 12; m++)
+			{
+				rows[m] += bone[m] * (float)from->weights[k] / 255.0f;
+			}
+		}
+		to_world(actor, rows, from->position, mesh->places[v]);
+		for (int k = 0; k < 3; k++)
+		{
+			normal[k] = rows[k * 4] * from->normal[0] + rows[k * 4 + 1] * from->normal[1] + rows[k * 4 + 2] * from->normal[2];
+		}
+		quaternion_rotate(actor->rotation, normal, mesh->normals[v]);
+	}
+}
+
+typedef struct
+{
+	const char *type;
+	const char *act;
+	const char *video;
+	const char *sheet;
+	const char *view;
+	float from;
+	float to;
+	int frames;
+	int columns;
+	float near_meters;
+} options_t;
+
+static int perform(const options_t *options, const act_t *act)
+{
+	actors_t *actors = SDL_calloc(1, sizeof(actors_t));
+	actor_gaits_t gaits = { 0 };
+	terrain_t terrain;
+	stage_ground_t ground;
+	stage_mesh_t mesh = { 0 };
+	stage_picture_t picture = { 0 };
+	tracks_t tracks;
+	uint32_t id;
+	int type;
+	int frame_count;
+	int shown = 0;
+	char path[600];
+	FILE *video = NULL;
+	stage_sheet_t sheet = { 0 };
+	const actor_model_t *model;
+
+	stage_navigation = SDL_calloc(1, sizeof(navigation_t));
+	if (actors == NULL || stage_navigation == NULL || !stage_ground_create(&ground, &terrain, act->scene))
+	{
+		return 1;
+	}
+	stage_ground = &ground;
+	wanted_type = options->type;
+	if (!actors_create(actors, NULL) || (type = actors_find_type(actors, options->type)) < 0 || actors->types[type].model < 0)
+	{
+		fprintf(stderr, "No actor '%s' in %s\n", options->type, data_directory);
+		return 1;
+	}
+	way_of(act, &actors->types[type]);
+	SDL_snprintf(path, sizeof(path), "%s/%s.paces", data_directory, options->type);
+	actor_gaits_begin(&gaits, actors, type, path);
+	id = actors_add(actors, &terrain, type, STAGE_START_X, STAGE_START_Z, 0.0f);
+	model = &actors->models[actors->types[type].model];
+	tracks_begin(&tracks, model);
+	SDL_snprintf(path, sizeof(path), "%s/%s", data_directory, actors->types[type].model_path);
+	if (id == 0 || !stage_mesh_load(&mesh, path))
+	{
+		fprintf(stderr, "Cannot read %s\n", path);
+		return 1;
+	}
+	if (act->kind == ACT_GAITS && SDL_strcmp(act->name, "gaits") != 0)
+	{
+		// (going already)
+		actor_gaits_going(&gaits, actors, &actors->actors[0], SDL_strcmp(act->name, "trot") == 0 || SDL_strcmp(act->name, "circle") == 0
+			? gaits.paces.trot_meters_per_second : gaits.paces.run_meters_per_second);
+	}
+	if (options->video != NULL)
+	{
+		char command[1200];
+
+		stage_picture_create(&picture, STAGE_VIDEO_WIDTH, STAGE_VIDEO_HEIGHT);
+		SDL_snprintf(command, sizeof(command), "ffmpeg -loglevel error -y -f rawvideo -pix_fmt rgb24 -s %dx%d -r 60 -i - -c:v libx264 -crf 20 -preset fast "
+			"-pix_fmt yuv420p -movflags +faststart '%s'", STAGE_VIDEO_WIDTH, STAGE_VIDEO_HEIGHT, options->video);
+		video = popen(command, "w");
+	}
+	else if (options->sheet != NULL)
+	{
+		stage_picture_create(&picture, STAGE_CELL_WIDTH, STAGE_CELL_HEIGHT);
+		stage_sheet_create(&sheet, options->frames, options->columns);
+	}
+	frame_count = (int)(act->seconds / STEP_SECONDS);
+	for (int frame = 0; frame < frame_count; frame++)
+	{
+		float seconds = (float)frame * STEP_SECONDS;
+		actor_t *actor = &actors->actors[actors_find(actors, id)];
+		stage_eye_t eye;
+		bool wanted = options->sheet != NULL && shown < options->frames
+			&& seconds >= options->from + (options->to - options->from) * (float)shown / (float)SDL_max(options->frames - 1, 1) - 1e-4f;
+
+		direct(act, actors, id, &gaits, &terrain, seconds, seconds - STEP_SECONDS);
+		if (act->kind == ACT_GAITS)
+		{
+			actor_gaits_move(&gaits, actors, actor, stage_navigation, &terrain, &ground, STEP_SECONDS);
+		}
+		else if (act->kind == ACT_ENGINE)
+		{
+			actors_move(actors, stage_navigation, &terrain, NULL, STEP_SECONDS);
+		}
+		actors_update(actors, STEP_SECONDS);
+		update_pose(actors, actor);
+		if (seconds >= options->from && seconds <= options->to)
+		{
+			tracks_step(&tracks, actor, &ground, &terrain, seconds);
+		}
+		if (video == NULL && !wanted)
+		{
+			continue;
+		}
+		pose_mesh(actor, &mesh);
+		eye.at[0] = actor->x;
+		eye.at[1] = actor->y + 0.24f;
+		eye.at[2] = actor->z;
+		eye.yaw = actor->yaw_radians;
+		// (the jumps seen from a height that stays)
+		if (act->scene == STAGE_LOGS || act->scene == STAGE_LEDGE)
+		{
+			eye.at[1] = terrain_sample_height_meters(&terrain, actor->x, actor->z) + (act->scene == STAGE_LEDGE ? 0.45f : 0.35f);
+		}
+		eye.turning = SDL_strcmp(act->name, "turn") == 0 || SDL_strcmp(act->name, "curve") == 0 || SDL_strcmp(act->name, "circle") == 0;
+		if (video != NULL)
+		{
+			stage_picture_video(&picture, &mesh, &ground, &eye);
+			fwrite(picture.pixels, 3, (size_t)picture.width * (size_t)picture.height, video);
+		}
+		else
+		{
+			stage_picture_view(&picture, &mesh, &ground, &eye, options->view, options->near_meters);
+			stage_sheet_put(&sheet, shown, &picture);
+		}
+		shown++;
+	}
+	printf("%s, %s: %s\n", options->type, act->name, act->what);
+	tracks_tell(&tracks, model);
+	if (video != NULL && pclose(video) != 0)
+	{
+		fprintf(stderr, "ffmpeg did not write %s\n", options->video);
+		return 1;
+	}
+	if (options->sheet != NULL && options->video == NULL && !stage_sheet_save(&sheet, options->sheet))
+	{
+		fprintf(stderr, "Cannot write %s\n", options->sheet);
+		return 1;
+	}
+	stage_picture_destroy(&picture);
+	stage_mesh_destroy(&mesh);
+	stage_ground_destroy(&ground, &terrain);
+	actors_destroy(actors);
+	SDL_free(actors);
+	SDL_free(stage_navigation);
+	return 0;
+}
+
+int main(int argc, char **argv)
+{
+	options_t options = { .view = "side", .from = 0.0f, .to = 0.0f, .frames = 12, .columns = 4, .near_meters = 2.2f };
+	const act_t *act = NULL;
+
+	SDL_strlcpy(data_directory, ".", sizeof(data_directory));
+	for (int k = 1; k < argc; k++)
+	{
+		const char *value = k + 1 < argc ? argv[k + 1] : "";
+
+		if (SDL_strcmp(argv[k], "--list") == 0)
+		{
+			for (size_t a = 0; a < SDL_arraysize(acts); a++)
+			{
+				printf("  %-8s %s\n", acts[a].name, acts[a].what);
+			}
+			return 0;
+		}
+		if (argv[k][0] != '-')
+		{
+			if (options.type == NULL)
+			{
+				options.type = argv[k];
+			}
+			else
+			{
+				options.act = argv[k];
+			}
+			continue;
+		}
+		k++;
+		if (SDL_strcmp(argv[k - 1], "--data") == 0)
+		{
+			SDL_strlcpy(data_directory, value, sizeof(data_directory));
+		}
+		else if (SDL_strcmp(argv[k - 1], "--video") == 0)
+		{
+			options.video = value;
+		}
+		else if (SDL_strcmp(argv[k - 1], "--sheet") == 0)
+		{
+			options.sheet = value;
+		}
+		else if (SDL_strcmp(argv[k - 1], "--view") == 0)
+		{
+			options.view = value;
+		}
+		else if (SDL_strcmp(argv[k - 1], "--from") == 0)
+		{
+			options.from = (float)SDL_atof(value);
+		}
+		else if (SDL_strcmp(argv[k - 1], "--to") == 0)
+		{
+			options.to = (float)SDL_atof(value);
+		}
+		else if (SDL_strcmp(argv[k - 1], "--frames") == 0)
+		{
+			options.frames = SDL_clamp(SDL_atoi(value), 1, 64);
+		}
+		else if (SDL_strcmp(argv[k - 1], "--columns") == 0)
+		{
+			options.columns = SDL_clamp(SDL_atoi(value), 1, 12);
+		}
+		else if (SDL_strcmp(argv[k - 1], "--near") == 0)
+		{
+			options.near_meters = (float)SDL_atof(value);
+		}
+		else
+		{
+			fprintf(stderr, "What is '%s'?\n", argv[k - 1]);
+			return 1;
+		}
+	}
+	for (size_t a = 0; options.act != NULL && a < SDL_arraysize(acts); a++)
+	{
+		if (SDL_strcmp(options.act, acts[a].name) == 0)
+		{
+			act = &acts[a];
+		}
+	}
+	if (options.type == NULL || act == NULL)
+	{
+		fprintf(stderr, "Usage: actor_stage --data DIR TYPE ACT [--video OUT.mp4] [--sheet OUT.png] (--list: the acts)\n");
+		return 1;
+	}
+	if (options.to <= options.from)
+	{
+		options.to = act->seconds - 0.05f;
+	}
+	return perform(&options, act);
+}

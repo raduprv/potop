@@ -255,7 +255,7 @@ build/miniz_implementation.o: CFLAGS += -w
 
 # Desktop tools: not part of the game, never shipped with it
 TOOLS = tools/potop_convert tools/potop_plant tools/plant_editor tools/potop_prop tools/prop_editor tools/house_editor tools/cloud_bake tools/potop_texture \
-	tools/potop_house tools/house_view tools/potop_module tools/potop_twig tools/wreck_export tools/potop_rock
+	tools/potop_house tools/house_view tools/potop_module tools/potop_twig tools/wreck_export tools/potop_rock tools/potop_animal tools/actor_stage
 
 tools: $(TOOLS)
 
@@ -282,6 +282,21 @@ tools/potop_rock: tools/potop_rock.c tools/rock_grow.c tools/rock_grow.h tools/r
 		engine/object_format.h build/stb_implementation.o
 	$(CC) $(filter-out -MMD -MP,$(CFLAGS)) -Wno-format-truncation -Itools -o $@ tools/potop_rock.c tools/rock_grow.c tools/rock_fin.c tools/rock_crag.c tools/rock_boulder.c tools/rock_wood.c tools/rock_planks.c tools/rock_poles.c tools/rock_tent.c tools/rock_goods.c tools/rock_machines.c tools/rock_household.c tools/rock_net.c tools/rock_bone.c tools/rock_parts.c tools/rock_sheet.c tools/rock_bake.c tools/rock_look.c tools/mesh_order.c tools/prop_grow.c tools/prop_sheet.c \
 		build/stb_implementation.o $(filter -fopenmp,$(CFLAGS)) -lm
+
+# The animal maker (its body, bones and clips): straight into .pact
+tools/potop_animal: tools/potop_animal.c tools/animal_body.c tools/animal_body.h tools/animal_move.c tools/animal_move.h tools/animal_math.h \
+		engine/actor_format.h build/miniz_implementation.o
+	$(CC) $(filter-out -MMD -MP,$(CFLAGS)) -Wno-format-truncation -Itools -o $@ tools/potop_animal.c tools/animal_body.c tools/animal_move.c \
+		build/miniz_implementation.o $(filter -fopenmp,$(CFLAGS)) -lm
+
+# The actors' stage: their clips tried with the engine's own actors.c, drawn
+# without a graphics card (its videos through ffmpeg)
+tools/actor_stage: tools/actor_stage.c tools/actor_gaits.h tools/actor_stage_ground.c tools/actor_stage_ground.h tools/actor_stage_picture.c \
+		tools/actor_stage_picture.h engine/actors.c engine/actors.h engine/actor_model.c engine/actor_model.h engine/actor_format.h engine/terrain.c \
+		engine/ini_parser.c build/miniz_implementation.o build/stb_implementation.o
+	$(CC) $(filter-out -MMD -MP,$(CFLAGS)) -Wno-format-truncation -Itools -o $@ tools/actor_stage.c tools/actor_stage_ground.c tools/actor_stage_picture.c \
+		engine/actor_model.c engine/terrain.c engine/ini_parser.c build/miniz_implementation.o build/stb_implementation.o $(filter -fopenmp,$(CFLAGS)) \
+		$(SDL_LIBS) -lm
 
 # The house maker (timber framed and stone houses): straight into .pobj
 HOUSE_SOURCES = tools/house_grow.c tools/house_textures.c tools/house_atlas.c tools/house_grow.h engine/object_format.h engine/module_file.c \
