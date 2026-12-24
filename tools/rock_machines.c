@@ -82,10 +82,12 @@ static texel_t paint_texel(int which, float angle, float s)
 	float round = strip_widths[which] * SHEET_METERS / 2048.0f / TURN, c = round * cosf(angle), d = round * sinf(angle);
 	uint32_t seed = 11000u + 100u * (uint32_t)which;
 	texel_t texel = { .rough = 0.46f };
-	float broad = noise(c * 11.0f, d * 11.0f, s * 5.0f, seed + 1u), fine = noise(c * 330.0f, d * 330.0f, s * 330.0f, seed + 2u);
-	float field = 0.50f * noise(c * 21.0f, d * 21.0f, s * 15.0f, seed + 3u) + 0.32f * noise(c * 75.0f, d * 75.0f, s * 66.0f, seed + 4u) + 0.16f * noise(c * 230.0f, d * 230.0f, s * 220.0f, seed + 5u);
-	float edge = 0.40f - worn[which] - 0.16f * noise(c * 8.0f, d * 8.0f, s * 2.3f, seed + 10u), chipped = smooth_step(edge - 0.008f, edge + 0.008f, field), bared = smooth_step(edge + 0.030f, edge + 0.050f, field);
-	float run = smooth_step(0.22f, 0.70f, noise(c * 95.0f, d * 95.0f, s * 1.7f, seed + 6u)) * smooth_step(-0.1f, 0.5f, noise(c * 14.0f, d * 14.0f, s * 3.0f, seed + 7u));
+	// (nothing to tell at its two sides: any height of it goes beside any other)
+	float inner = smooth_step(0.0f, 0.75f, fminf(angle, TURN - angle));
+	float broad = inner * noise(c * 11.0f, d * 11.0f, s * 5.0f, seed + 1u), fine = noise(c * 330.0f, d * 330.0f, s * 330.0f, seed + 2u);
+	float field = 0.50f * noise(c * 21.0f, d * 21.0f, s * 15.0f, seed + 3u) + 0.32f * noise(c * 75.0f, d * 75.0f, s * 66.0f, seed + 4u) + 0.16f * noise(c * 230.0f, d * 230.0f, s * 220.0f, seed + 5u) - 0.30f * (1.0f - inner);
+	float edge = 0.40f - worn[which] - 0.16f * inner * noise(c * 8.0f, d * 8.0f, s * 2.3f, seed + 10u), chipped = smooth_step(edge - 0.008f, edge + 0.008f, field), bared = smooth_step(edge + 0.030f, edge + 0.050f, field);
+	float run = inner * smooth_step(0.22f, 0.70f, noise(c * 95.0f, d * 95.0f, s * 1.7f, seed + 6u)) * smooth_step(-0.1f, 0.5f, noise(c * 14.0f, d * 14.0f, s * 3.0f, seed + 7u));
 	float scratch = 0.0f, rusty[3], bumps;
 
 	memcpy(texel.color, paints[which], sizeof(texel.color));
@@ -110,14 +112,14 @@ static texel_t paint_texel(int which, float angle, float s)
 			scratch = fmaxf(scratch, (1.0f - smooth_step(0.0004f, 0.0014f, off)) * smooth_step(0.0f, 0.1f, t) * (1.0f - smooth_step(0.8f, 1.0f, t)));
 		}
 	}
-	mix(texel.color, dirt, clamped(0.10f + 0.22f * noise(c * 30.0f, d * 30.0f, s * 6.0f, seed + 8u) + 0.06f * fine));
+	mix(texel.color, dirt, clamped(0.10f + 0.22f * inner * noise(c * 30.0f, d * 30.0f, s * 6.0f, seed + 8u) + 0.06f * fine));
 	mix(texel.color, run_color, 0.42f * run);
-	mix(texel.color, primer, fmaxf(0.8f * scratch, chipped));
+	mix(texel.color, primer, fmaxf(0.8f * inner * scratch, chipped));
 	rust_color(c, d, s, seed + 20u, rusty, &bumps);
 	mix(texel.color, rusty, bared);
 	// (rust creeping out from where it is bare)
 	mix(texel.color, run_color, 0.45f * smooth_step(edge - 0.075f, edge, field) * (1.0f - chipped));
-	texel.height = 0.00006f * fine + 0.0007f * noise(c * 9.0f, d * 9.0f, s * 8.0f, seed + 9u) - 0.00035f * chipped - 0.0002f * scratch + bumps * bared;
+	texel.height = 0.00006f * fine + 0.0007f * inner * noise(c * 9.0f, d * 9.0f, s * 8.0f, seed + 9u) - 0.00035f * chipped - 0.0002f * inner * scratch + bumps * bared;
 	texel.rough += 0.40f * bared + 0.12f * chipped + 0.12f * clamped(broad) + 0.15f * run;
 	return texel;
 }
@@ -460,7 +462,9 @@ static void panel(assembly_t *assembly, const float at[3], const float out[3], c
 	for (int c = 0; c < columns; c++)
 	{
 		float from = -0.5f * wide + meters * (float)c, to = fminf(from + meters, 0.5f * wide), corners[4][3], share = (to - from) / meters;
-		const float places[4][2] = { { left, start }, { left + width * share, start }, { left + width * share, start + high }, { left, start + high } };
+		// (paint: each from another height of the sheet, or its chips stand in rows)
+		float low = (int)strip < PAINTS ? fmodf(start + 0.382f * SHEET_TALL * (float)c, SHEET_TALL) : start;
+		const float places[4][2] = { { left, low }, { left + width * share, low }, { left + width * share, low + high }, { left, low + high } };
 
 		for (int k = 0; k < 3; k++)
 		{

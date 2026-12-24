@@ -706,13 +706,20 @@ static void make_firewood(assembly_t *assembly)
 		{
 			float x = -half + 0.055f + (row % 2 == 0 ? 0.0f : 0.5f * step) + step * (float)k + 0.010f * part_any(assembly) + (row == rows - 1 ? 0.18f : 0.0f), y = 0.128f + 0.094f * (float)row + 0.008f * part_any(assembly);
 			float kind = part_chance(assembly), out = 0.028f * part_any(assembly), lean = 0.010f * part_any(assembly);
-			float share = kind < 0.28f ? 1.0f : (kind < 0.62f ? 0.5f : 0.27f), radius = share > 0.9f ? 0.054f : (share > 0.4f ? 0.070f : 0.098f), turned = part_chance(assembly);
+			float share = kind < 0.28f ? 1.0f : (kind < 0.62f ? 0.5f : 0.27f), radius = (share > 0.9f ? 0.058f : (share > 0.4f ? 0.079f : 0.112f)) * (assembly->level < 2 ? 1.0f : 1.08f), turned = part_chance(assembly);
 			// (a wedge about its own middle, not the trunk's)
 			float shift = share > 0.9f ? 0.0f : (share > 0.4f ? 0.42f : 0.60f) * radius, middle = TURN * (turned + 0.5f * share);
 			// (side, up of a piece along z: -x, y)
 			const float from[3] = { x + shift * cosf(middle) + lean, y - shift * sinf(middle), -deep + out }, to[3] = { x + shift * cosf(middle) - lean, y - shift * sinf(middle), deep + out };
 
 			billet(assembly, from, to, radius, turned, share);
+			if (k + 1 < count && row + 1 < rows)
+			{
+				// (thin ones where three meet: no daylight through it)
+				const float thin_from[3] = { x + 0.5f * step, y + 0.034f, -deep + 0.035f }, thin_to[3] = { x + 0.5f * step, y + 0.034f, deep - 0.035f };
+
+				billet(assembly, thin_from, thin_to, 0.036f, 0.0f, 1.0f);
+			}
 		}
 	}
 }
