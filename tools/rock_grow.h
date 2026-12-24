@@ -28,7 +28,9 @@
 //   sheet canvas|tarp|striped|striped_blue|olive|nylon     its tents, all from one sheet of cloth, poles and rope: rock_tent.h
 //   tent KIND [seed N]           ridge, low_ridge, fly, lean_to, pavilion, long, square, bell, stall, dome, tunnel, army
 //   sheet goods                  its things, all from one sheet: rock_goods.h
-//   thing KIND [seed N]          bench, log_bench, outhouse, fire_spit, fire_pit, chest, open_chest, crate, long_crate, slatted_crate, open_crate
+//   thing KIND [seed N]          bench, log_bench, outhouse, fire_spit, fire_pit, chest, open_chest, crate, long_crate, slatted_crate, open_crate, table, pallet, fire_cauldron
+//   sheet machines               its machines, all from one sheet: rock_machines.h
+//   machine KIND [seed N]        drum, red_drum, jerrycan, red_jerrycan, solar_panel, diesel_generator, reactor
 //   sheet poles|wattle           all its limbs wrapped in one sheet of skins: rock_poles.h
 //   limb, board, nail            wood: rock_wood.h has what follows
 //   part NAME X Z                the boulders and the wood after it are an object of their own, NAME.pobj beside --out, their places
@@ -66,6 +68,7 @@
 #include "rock_poles.h"
 #include "rock_tent.h"
 #include "rock_goods.h"
+#include "rock_machines.h"
 #include "rock_wood.h"
 
 #define ROCK_MAX_JOINTS 4
@@ -165,6 +168,8 @@ typedef struct
 	int tent_count;
 	rock_thing_t things[ROCK_MAX_THINGS];
 	int thing_count;
+	rock_machine_t machines[ROCK_MAX_MACHINES];
+	int machine_count;
 	int wood_count;
 	rock_wood_t wood[ROCK_MAX_WOOD];
 	int nail_count;

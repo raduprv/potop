@@ -5,6 +5,7 @@
 
 #include "rock_goods.h"
 #include "rock_noise.h"
+#include "rock_parts.h"
 #include "rock_poles.h"
 #include "rock_sheet.h"
 
@@ -28,7 +29,7 @@
 #define ROAST_LEFT (ASH_LEFT + ASH_WIDTH)  // its lower half; over it, burnt wood
 #define ROAST_WIDTH 140
 #define POLES_LEFT (ROAST_LEFT + ROAST_WIDTH)
-#define INSET 1.5f
+#define INSET PART_INSET
 #define ASH_RADIUS 0.47f
 #define BURNT_FROM (0.5f * SHEET_TALL)
 #define SOOTY_FROM (0.5f * SHEET_TALL)
@@ -69,13 +70,14 @@ static texel_t board_texel(int which, float x, float s)
 	return texel;
 }
 
-static texel_t iron_texel(float x, float s)
+static texel_t iron_texel(float angle, float s)
 {
 	static const float black[3] = { 0.200f, 0.192f, 0.185f }, bright[3] = { 0.360f, 0.350f, 0.335f }, rust[3] = { 0.365f, 0.215f, 0.125f }, deep[3] = { 0.225f, 0.125f, 0.080f };
 	texel_t texel = { .rough = 0.52f };
-	float dents = facet_noise(x * 85.0f, s * 85.0f, 0.5f, 9501u), fine = noise(x * 480.0f, s * 480.0f, 0.5f, 9502u);
-	float blotch = noise(x * 26.0f, s * 20.0f, 0.5f, 9503u) + 0.45f * noise(x * 90.0f, s * 80.0f, 0.5f, 9504u) + 0.20f * fine;
-	float rusty = smooth_step(0.02f, 0.45f, blotch);
+	float c = 0.0099f * cosf(angle), d = 0.0099f * sinf(angle);
+	float dents = facet_noise(c * 85.0f, d * 85.0f, s * 85.0f, 9501u), fine = noise(c * 480.0f, d * 480.0f, s * 480.0f, 9502u);
+	float blotch = noise(c * 26.0f, d * 26.0f, s * 20.0f, 9503u) + 0.45f * noise(c * 90.0f, d * 90.0f, s * 80.0f, 9504u) + 0.20f * fine;
+	float rusty = smooth_step(0.16f, 0.60f, blotch);
 
 	memcpy(texel.color, black, sizeof(black));
 	mix(texel.color, bright, clamped(0.25f + 0.45f * dents));
@@ -186,9 +188,10 @@ static texel_t sheet_texel(const void *of, float across, float s)
 	}
 	if (place < STONE_LEFT)
 	{
-		texel_t made = iron_texel(across, s);
+		float angle = TURN * (place - IRON_LEFT - INSET) / (IRON_WIDTH - 2.0f * INSET);
+		texel_t made = iron_texel(angle, s);
 
-		return s > SHEET_TALL - 0.1f ? blended(made, iron_texel(across, s - SHEET_TALL), smooth_step(SHEET_TALL - 0.1f, SHEET_TALL, s)) : made;
+		return s > SHEET_TALL - 0.1f ? blended(made, iron_texel(angle, s - SHEET_TALL), smooth_step(SHEET_TALL - 0.1f, SHEET_TALL, s)) : made;
 	}
 	if (place < ASH_LEFT)
 	{
@@ -211,82 +214,9 @@ static texel_t sheet_texel(const void *of, float across, float s)
 // What they are put together of. A thing is made anew for every level, the
 // same each time
 
-typedef struct
-{
-	prop_mesh_t *mesh;
-	int level;
-	uint32_t seed;                         // the thing's
-	uint32_t drawn;                        // of its chances
-	float axes[3][3];                      // where what is made now stands: its x, y, z out there
-	float origin[3];
-} goods_t;
-
-static float chance(goods_t *goods)
-{
-	return random_of(goods->seed * 7919u + 3u, goods->drawn++);
-}
-
-static float any(goods_t *goods)
-{
-	return 2.0f * chance(goods) - 1.0f;
-}
-
-static void turned(const goods_t *goods, const float in[3], float out[3])
-{
-	for (int k = 0; k < 3; k++)
-	{
-		out[k] = in[0] * goods->axes[0][k] + in[1] * goods->axes[1][k] + in[2] * goods->axes[2][k];
-	}
-}
-
-static void placed(const goods_t *goods, const float in[3], float out[3])
-{
-	float moved[3];
-
-	turned(goods, in, moved);
-	for (int k = 0; k < 3; k++)
-	{
-		out[k] = moved[k] + goods->origin[k];
-	}
-}
-
-// What follows stands there, turned by so much about y, then x (radians)
-static void stand(goods_t *goods, const float base[3], float x, float y, float z, float about_y, float about_x)
-{
-	float cy = cosf(about_y), sy = sinf(about_y), cx = cosf(about_x), sx = sinf(about_x);
-	const float axes[3][3] = { { cy, 0.0f, -sy }, { sy * sx, cx, cy * sx }, { sy * cx, -sx, cy * cx } };
-
-	memcpy(goods->axes, axes, sizeof(axes));
-	goods->origin[0] = base[0] + x;
-	goods->origin[1] = base[1] + y;
-	goods->origin[2] = base[2] + z;
-}
-
-static uint32_t put_vertex(goods_t *goods, const float at[3], const float normal[3], const float tangent[3], float place, float s)
-{
-	float where[3], out[3], along[3];
-
-	placed(goods, at, where);
-	turned(goods, normal, out);
-	turned(goods, tangent, along);
-	return add_vertex(goods->mesh, where, out, along, place / 2048.0f, s / SHEET_TALL);
-}
-
-// A flat face, its corners in order round it, s growing up it
-static void put_face(goods_t *goods, const float corners[4][3], const float normal[3], const float tangent[3], const float places[4][2])
-{
-	uint32_t made[4];
-
-	for (int c = 0; c < 4; c++)
-	{
-		made[c] = put_vertex(goods, corners[c], normal, tangent, places[c][0], places[c][1]);
-	}
-	add_quad(goods->mesh, made[0], made[1], made[2], made[3]);
-}
-
 // A board from one end's middle to the other's, its wide face looking out,
 // its edges worn round, never quite straight
-static void board(goods_t *goods, const float from[3], const float to[3], const float out_in[3], float width, float thick, int kind)
+static void board(assembly_t *goods, const float from[3], const float to[3], const float out_in[3], float width, float thick, int kind)
 {
 	uint32_t seed = hash(goods->seed, goods->drawn++, 11u, 5u);
 	int sides = goods->level < 2 ? 8 : 4, rings = goods->level == 0 ? 4 : 2;
@@ -384,7 +314,7 @@ static void board(goods_t *goods, const float from[3], const float to[3], const 
 				{
 					memcpy(ends[r == 0 ? 0 : 1][sides == 8 ? (worn ? side : side) : side], at, sizeof(at));
 				}
-				made[c] = put_vertex(goods, at, normal, tangent, place[c], start + s);
+				made[c] = part_vertex(goods, at, normal, tangent, place[c], start + s);
 			}
 			if (r > 0)
 			{
@@ -416,7 +346,7 @@ static void board(goods_t *goods, const float from[3], const float to[3], const 
 			{
 				off[k] = ends[end][c][k] - (end == 0 ? from[k] : to[k]);
 			}
-			rim[c] = put_vertex(goods, ends[end][c], normal, tangent, BOARD_ENDS_LEFT + 0.5f * BOARD_ENDS_WIDTH + dot(off, tangent) * fit * 2048.0f / SHEET_METERS,
+			rim[c] = part_vertex(goods, ends[end][c], normal, tangent, BOARD_ENDS_LEFT + 0.5f * BOARD_ENDS_WIDTH + dot(off, tangent) * fit * 2048.0f / SHEET_METERS,
 				((float)which + 0.5f) * high + fminf(fmaxf(dot(off, lift), -0.10f), 0.10f));
 		}
 		for (int c = 2; c < sides; c++)
@@ -427,9 +357,9 @@ static void board(goods_t *goods, const float from[3], const float to[3], const 
 }
 
 // A nail's or a rivet's head
-static void rivet(goods_t *goods, float x, float y, float z, const float out_in[3], float size)
+static void rivet(assembly_t *goods, float x, float y, float z, const float out_in[3], float size)
 {
-	float out[3] = { out_in[0], out_in[1], out_in[2] }, side[3], up[3], at[3], normal[3], s = SHEET_TALL * chance(goods), middle = IRON_LEFT + 0.5f * IRON_WIDTH;
+	float out[3] = { out_in[0], out_in[1], out_in[2] }, side[3], up[3], at[3], normal[3], s = SHEET_TALL * part_chance(goods), middle = IRON_LEFT + 0.5f * IRON_WIDTH;
 	uint32_t top, rim[7];
 
 	if (goods->level > 1)
@@ -443,7 +373,7 @@ static void rivet(goods_t *goods, float x, float y, float z, const float out_in[
 	at[0] = x + out[0] * size * 0.55f;
 	at[1] = y + out[1] * size * 0.55f;
 	at[2] = z + out[2] * size * 0.55f;
-	top = put_vertex(goods, at, out, side, middle, s);
+	top = part_vertex(goods, at, out, side, middle, s);
 	for (int q = 0; q < 7; q++)
 	{
 		float turn = TURN * (float)q / 7.0f, away[3];
@@ -456,7 +386,7 @@ static void rivet(goods_t *goods, float x, float y, float z, const float out_in[
 		at[0] = x + away[0] * size - out[0] * 0.002f;
 		at[1] = y + away[1] * size - out[1] * 0.002f;
 		at[2] = z + away[2] * size - out[2] * 0.002f;
-		rim[q] = put_vertex(goods, at, normal, side, middle + 8.0f * cosf(turn), s + 0.005f * sinf(turn));
+		rim[q] = part_vertex(goods, at, normal, side, middle + 8.0f * cosf(turn), s + 0.005f * sinf(turn));
 	}
 	for (int q = 0; q < 7; q++)
 	{
@@ -465,9 +395,9 @@ static void rivet(goods_t *goods, float x, float y, float z, const float out_in[
 }
 
 // Flat iron laid along a path: out: which way each place of it looks
-static void strap(goods_t *goods, const float (*path)[3], const float (*outs)[3], int count, float width, float thick)
+static void strap(assembly_t *goods, const float (*path)[3], const float (*outs)[3], int count, float width, float thick)
 {
-	float s = SHEET_TALL * chance(goods), middle = IRON_LEFT + 0.5f * IRON_WIDTH, half = 0.5f * width, texels = 2048.0f / SHEET_METERS;
+	float s = SHEET_TALL * part_chance(goods), middle = IRON_LEFT + 0.5f * IRON_WIDTH, half = 0.5f * width, texels = 2048.0f / SHEET_METERS;
 
 	for (int i = 0; i + 1 < count; i++)
 	{
@@ -496,10 +426,10 @@ static void strap(goods_t *goods, const float (*path)[3], const float (*outs)[3]
 		{
 			uint32_t made[4];
 			// (outs x way = across; its u grows along normal x way: across)
-			made[0] = put_vertex(goods, corners[0][1][0], outs[i], across, middle - half * texels, s);
-			made[1] = put_vertex(goods, corners[0][0][0], outs[i], across, middle + half * texels, s);
-			made[2] = put_vertex(goods, corners[1][0][0], outs[i + 1], across, middle + half * texels, s + length);
-			made[3] = put_vertex(goods, corners[1][1][0], outs[i + 1], across, middle - half * texels, s + length);
+			made[0] = part_vertex(goods, corners[0][1][0], outs[i], across, middle - half * texels, s);
+			made[1] = part_vertex(goods, corners[0][0][0], outs[i], across, middle + half * texels, s);
+			made[2] = part_vertex(goods, corners[1][0][0], outs[i + 1], across, middle + half * texels, s + length);
+			made[3] = part_vertex(goods, corners[1][1][0], outs[i + 1], across, middle - half * texels, s + length);
 			add_quad(goods->mesh, made[0], made[1], made[2], made[3]);
 		}
 		for (int c = 0; c < 2 && goods->level < 2; c++)
@@ -511,113 +441,21 @@ static void strap(goods_t *goods, const float (*path)[3], const float (*outs)[3]
 			const float places[4][2] = { { middle, s }, { middle + 6.0f, s }, { middle + 6.0f, s + length }, { middle, s + length } };
 
 			cross(c == 0 ? across : back, way, tangent);
-			put_face(goods, faces, c == 0 ? across : back, tangent, places);
+			part_face(goods, faces, c == 0 ? across : back, tangent, places);
 		}
 		s += length;
 	}
 }
 
-static void straight_strap(goods_t *goods, float ax, float ay, float az, float bx, float by, float bz, const float out[3], float width, float thick)
+static void straight_strap(assembly_t *goods, float ax, float ay, float az, float bx, float by, float bz, const float out[3], float width, float thick)
 {
 	const float path[2][3] = { { ax, ay, az }, { bx, by, bz } }, outs[2][3] = { { out[0], out[1], out[2] }, { out[0], out[1], out[2] } };
 
 	strap(goods, path, outs, 2, width, thick);
 }
 
-// A round thing through places with radii, its skin some strip's, wrapped
-// once round it: iron, the roast, burnt wood
-static void tube(goods_t *goods, const float (*path)[4], int count, int sides_most, float left, float width, float from, bool caps)
-{
-	int sides = goods->level == 0 ? sides_most : (goods->level == 1 ? (sides_most * 2 + 2) / 3 : (goods->level == 2 ? 5 : 4));
-	int step = goods->level < 2 || count < 5 ? 1 : 2;
-	uint32_t under[25] = { 0 }, now[25];
-	float s = from, seam[3] = { 0.0f, -1.0f, 0.0f };
-	uint32_t seed = hash(goods->seed, goods->drawn++, 3u, 9u);
-
-	{
-		float way[3] = { path[count - 1][0] - path[0][0], path[count - 1][1] - path[0][1], path[count - 1][2] - path[0][2] };
-
-		unit(way);
-		if (fabsf(way[1]) > 0.8f)
-		{
-			seam[1] = 0.0f;
-			seam[2] = -1.0f;
-		}
-	}
-	for (int i = 0; i < count; i = i + step < count || i == count - 1 ? i + step : count - 1)
-	{
-		int before = i > 0 ? i - step : 0, after = i + step < count ? i + step : count - 1;
-		float way[3], side[3], up[3], along, slope;
-
-		before = before < 0 ? 0 : before;
-		for (int k = 0; k < 3; k++)
-		{
-			way[k] = path[after][k] - path[before][k];
-		}
-		slope = (path[after][3] - path[before][3]) / (sqrtf(dot(way, way)) + 1e-6f);
-		unit(way);
-		along = dot(seam, way);
-		for (int k = 0; k < 3; k++)
-		{
-			side[k] = seam[k] - way[k] * along;
-		}
-		unit(side);
-		cross(side, way, up);
-		if (i > 0)
-		{
-			float moved[3] = { path[i][0] - path[before][0], path[i][1] - path[before][1], path[i][2] - path[before][2] };
-
-			s += sqrtf(dot(moved, moved));
-		}
-		for (int c = 0; c <= sides; c++)
-		{
-			float angle = TURN * (float)(c % sides) / (float)sides, at[3], normal[3], tangent[3];
-			float radius = path[i][3] * (1.0f + 0.07f * noise(cosf(angle) * 1.4f, sinf(angle) * 1.4f, s * 9.0f, seed));
-
-			for (int k = 0; k < 3; k++)
-			{
-				float away = cosf(angle) * side[k] + sinf(angle) * up[k];
-
-				at[k] = path[i][k] + away * radius;
-				normal[k] = away - way[k] * slope;
-				tangent[k] = -sinf(angle) * side[k] + cosf(angle) * up[k];
-			}
-			now[c] = put_vertex(goods, at, normal, tangent, left + INSET + (width - 2.0f * INSET) * (float)c / (float)sides, s);
-		}
-		for (int c = 0; i > 0 && c < sides; c++)
-		{
-			add_quad(goods->mesh, under[c], under[c + 1], now[c + 1], now[c]);
-		}
-		if (caps && (i == 0 || i == count - 1))
-		{
-			float normal[3] = { i == 0 ? -way[0] : way[0], i == 0 ? -way[1] : way[1], i == 0 ? -way[2] : way[2] }, at[3] = { path[i][0], path[i][1], path[i][2] };
-			uint32_t heart = put_vertex(goods, at, normal, side, left + 0.5f * width, s + 0.02f), rim[25];
-
-			for (int c = 0; c < sides; c++)
-			{
-				float angle = TURN * (float)c / (float)sides, edge[3];
-
-				for (int k = 0; k < 3; k++)
-				{
-					edge[k] = path[i][k] + path[i][3] * (cosf(angle) * side[k] + sinf(angle) * up[k]);
-				}
-				rim[c] = put_vertex(goods, edge, normal, side, left + (0.5f + 0.30f * cosf(angle)) * width, s + 0.02f + 0.8f * path[i][3] * sinf(angle));
-			}
-			for (int c = 0; c < sides; c++)
-			{
-				add_triangle(goods->mesh, heart, rim[c], rim[(c + 1) % sides]);
-			}
-		}
-		memcpy(under, now, sizeof(under));
-		if (i == count - 1)
-		{
-			break;
-		}
-	}
-}
-
 // A round pole of rock_poles.h's, in this place
-static void pole(goods_t *goods, const float (*path)[4], int count, wood_end_t first, wood_end_t last, float rough)
+static void pole(assembly_t *goods, const float (*path)[4], int count, wood_end_t first, wood_end_t last, float rough)
 {
 	rock_wood_t plan;
 
@@ -630,13 +468,13 @@ static void pole(goods_t *goods, const float (*path)[4], int count, wood_end_t f
 	plan.seed = hash(goods->seed, goods->drawn++, 5u, 1u) % 100000u;
 	for (int i = 0; i < count; i++)
 	{
-		placed(goods, path[i], plan.points[i]);
+		part_placed(goods, path[i], plan.points[i]);
 		plan.points[i][3] = path[i][3];
 	}
 	add_pole(goods->mesh, &goods_poles, &plan, goods->level);
 }
 
-static void rope(goods_t *goods, const float (*path)[3], int count)
+static void rope(assembly_t *goods, const float (*path)[3], int count)
 {
 	float with[WOOD_MAX_POINTS][4];
 
@@ -649,7 +487,7 @@ static void rope(goods_t *goods, const float (*path)[3], int count)
 }
 
 // Wound round something along way
-static void lashing(goods_t *goods, const float at[3], const float way_in[3], float radius)
+static void lashing(assembly_t *goods, const float at[3], const float way_in[3], float radius)
 {
 	float path[15][3], way[3] = { way_in[0], way_in[1], way_in[2] }, side[3], up[3];
 
@@ -670,7 +508,7 @@ static void lashing(goods_t *goods, const float at[3], const float way_in[3], fl
 }
 
 // A stone: a ball knocked flat here and there
-static void stone(goods_t *goods, float x, float y, float z, float size, bool sooty)
+static void stone(assembly_t *goods, float x, float y, float z, float size, bool sooty)
 {
 	int across = goods->level == 0 ? 16 : (goods->level == 1 ? 10 : 6), high = across / 2;
 	uint32_t seed = hash(goods->seed, goods->drawn++, 7u, 2u);
@@ -721,7 +559,7 @@ static void stone(goods_t *goods, float x, float y, float z, float size, bool so
 				tangent[0] = 1.0f;
 				tangent[1] = tangent[2] = 0.0f;
 			}
-			rows[1][i] = put_vertex(goods, spots[0], normal, tangent, STONE_LEFT + INSET + (STONE_WIDTH - 2.0f * INSET) * (float)i / (float)across, start + 3.0f * size * (float)j / (float)high * 0.8f);
+			rows[1][i] = part_vertex(goods, spots[0], normal, tangent, STONE_LEFT + INSET + (STONE_WIDTH - 2.0f * INSET) * (float)i / (float)across, start + 3.0f * size * (float)j / (float)high * 0.8f);
 		}
 		for (int i = 0; j > 0 && i < across; i++)
 		{
@@ -749,11 +587,11 @@ static void heart_hole(float angle, float out[2])
 	out[1] = 0.0043f * (y + 1.5f);
 }
 
-static void hole_plate(goods_t *goods, const float at[3], const float right_in[3], const float up_in[3], float half_wide, float half_high, float thick, hole_t hole, int kind)
+static void hole_plate(assembly_t *goods, const float at[3], const float right_in[3], const float up_in[3], float half_wide, float half_high, float thick, hole_t hole, int kind)
 {
 	const int count = goods->level == 0 ? 32 : (goods->level == 1 ? 16 : 8);
 	float right[3] = { right_in[0], right_in[1], right_in[2] }, up[3] = { up_in[0], up_in[1], up_in[2] }, out[3];
-	float middle = ((float)kind + 0.5f) * BOARD_WIDTH, texels = fminf(2048.0f / SHEET_METERS, 0.47f * BOARD_WIDTH / half_wide), start = SHEET_TALL * chance(goods);
+	float middle = ((float)kind + 0.5f) * BOARD_WIDTH, texels = fminf(2048.0f / SHEET_METERS, 0.47f * BOARD_WIDTH / half_wide), start = SHEET_TALL * part_chance(goods);
 	float holes[33][2], rims[33][2];
 
 	cross(right, up, out);
@@ -790,7 +628,7 @@ static void hole_plate(goods_t *goods, const float at[3], const float right_in[3
 				places[c][0] = middle + spots[c][0] * side * texels;
 				places[c][1] = start + spots[c][1];
 			}
-			put_face(goods, (const float (*)[3])corners, normal, tangent, (const float (*)[2])places);
+			part_face(goods, (const float (*)[3])corners, normal, tangent, (const float (*)[2])places);
 			// (the corners the ring of quads cuts off)
 			if ((fabsf(fabsf(rims[i][0]) - half_wide) > 1e-4f) != (fabsf(fabsf(rims[i + 1][0]) - half_wide) > 1e-4f) || (fabsf(fabsf(rims[i][1]) - half_high) > 1e-4f) != (fabsf(fabsf(rims[i + 1][1]) - half_high) > 1e-4f))
 			{
@@ -806,7 +644,7 @@ static void hole_plate(goods_t *goods, const float at[3], const float right_in[3
 					{
 						spot[k] = at[k] + right[k] * trio[c][0] + up[k] * trio[c][1] + normal[k] * 0.5f * thick;
 					}
-					made[c] = put_vertex(goods, spot, normal, tangent, middle + trio[c][0] * side * texels, start + trio[c][1]);
+					made[c] = part_vertex(goods, spot, normal, tangent, middle + trio[c][0] * side * texels, start + trio[c][1]);
 				}
 				add_triangle(goods->mesh, made[0], made[1], made[2]);
 			}
@@ -827,13 +665,13 @@ static void hole_plate(goods_t *goods, const float at[3], const float right_in[3
 			normal[k] = right[k] * in[0] + up[k] * in[1];
 			tangent[k] = -out[k];
 		}
-		put_face(goods, (const float (*)[3])corners, normal, tangent, places);
+		part_face(goods, (const float (*)[3])corners, normal, tangent, places);
 	}
 }
 
 static const float RIGHT[3] = { 1.0f, 0.0f, 0.0f }, LEFT[3] = { -1.0f, 0.0f, 0.0f }, UP[3] = { 0.0f, 1.0f, 0.0f }, DOWN[3] = { 0.0f, -1.0f, 0.0f }, FRONT[3] = { 0.0f, 0.0f, 1.0f }, BACK[3] = { 0.0f, 0.0f, -1.0f };
 
-static void plank(goods_t *goods, float ax, float ay, float az, float bx, float by, float bz, const float out[3], float width, float thick, int kind)
+static void plank(assembly_t *goods, float ax, float ay, float az, float bx, float by, float bz, const float out[3], float width, float thick, int kind)
 {
 	board(goods, (float[3]){ ax, ay, az }, (float[3]){ bx, by, bz }, out, width, thick, kind);
 }
@@ -841,19 +679,19 @@ static void plank(goods_t *goods, float ax, float ay, float az, float bx, float 
 // ---------------------------------------------------------------------------
 // The things
 
-static void make_bench(goods_t *goods)
+static void make_bench(assembly_t *goods)
 {
 	const float high = 0.47f, half = 0.86f;
 
 	for (int k = 0; k < 3; k++)
 	{
-		float z = 0.116f * (float)(k - 1), a = half + 0.012f * any(goods), b = half + 0.012f * any(goods);
+		float z = 0.116f * (float)(k - 1), a = half + 0.012f * part_any(goods), b = half + 0.012f * part_any(goods);
 
-		plank(goods, -a, high - 0.02f + 0.002f * any(goods), z, b, high - 0.02f + 0.002f * any(goods), z, UP, 0.111f, 0.040f, k == 1 ? WARM : GRAY);
+		plank(goods, -a, high - 0.02f + 0.002f * part_any(goods), z, b, high - 0.02f + 0.002f * part_any(goods), z, UP, 0.111f, 0.040f, k == 1 ? WARM : GRAY);
 		for (int side = -1; side <= 1; side += 2)
 		{
-			rivet(goods, 0.62f * (float)side + 0.006f * any(goods), high, z - 0.024f, UP, 0.0058f);
-			rivet(goods, 0.62f * (float)side + 0.006f * any(goods), high, z + 0.026f, UP, 0.0058f);
+			rivet(goods, 0.62f * (float)side + 0.006f * part_any(goods), high, z - 0.024f, UP, 0.0058f);
+			rivet(goods, 0.62f * (float)side + 0.006f * part_any(goods), high, z + 0.026f, UP, 0.0058f);
 		}
 	}
 	for (int side = -1; side <= 1; side += 2)
@@ -871,7 +709,7 @@ static void make_bench(goods_t *goods)
 }
 
 // Half a trunk, its flat side up
-static void half_log(goods_t *goods, float half, float high, float radius)
+static void half_log(assembly_t *goods, float half, float high, float radius)
 {
 	const int rings = goods->level == 0 ? 15 : (goods->level == 1 ? 6 : 3), sides = goods->level == 0 ? 12 : (goods->level == 1 ? 7 : 4);
 	uint32_t seed = hash(goods->seed, goods->drawn++, 8u, 8u), under[13] = { 0 }, now[13], flat_under[4] = { 0 }, flat_now[4];
@@ -890,14 +728,14 @@ static void half_log(goods_t *goods, float half, float high, float radius)
 			rim[c][0] = x + uneven;
 			rim[c][1] = top - away * sinf(angle);
 			rim[c][2] = -away * cosf(angle) + bend;
-			now[c] = put_vertex(goods, rim[c], normal, tangent, skin_left + INSET + (skin_width - 2.0f * INSET) * (float)c / (float)sides, 0.3f + x + half);
+			now[c] = part_vertex(goods, rim[c], normal, tangent, skin_left + INSET + (skin_width - 2.0f * INSET) * (float)c / (float)sides, 0.3f + x + half);
 		}
 		for (int c = 0; c < 4; c++)
 		{
 			// (hewn, a little hollow; its u: up x way, back to front turned)
 			float across = (float)c / 3.0f, spot[3] = { x, top - 0.006f * (c == 1 || c == 2 ? 1.0f : 0.0f) + 0.003f * noise(x * 7.0f, across * 3.0f, 0.5f, seed + 3u), rim[0][2] + (rim[sides][2] - rim[0][2]) * across };
 
-			flat_now[c] = put_vertex(goods, spot, (float[3]){ 0.02f * noise(x * 7.0f, across * 3.0f, 0.5f, seed + 4u), 1.0f, 0.05f * (across - 0.5f) }, BACK, (GRAY + 0.5f) * BOARD_WIDTH + (0.5f - across) * (BOARD_WIDTH - 4.0f), 0.2f + x + half);
+			flat_now[c] = part_vertex(goods, spot, (float[3]){ 0.02f * noise(x * 7.0f, across * 3.0f, 0.5f, seed + 4u), 1.0f, 0.05f * (across - 0.5f) }, BACK, (GRAY + 0.5f) * BOARD_WIDTH + (0.5f - across) * (BOARD_WIDTH - 4.0f), 0.2f + x + half);
 		}
 		if (j > 0)
 		{
@@ -914,11 +752,11 @@ static void half_log(goods_t *goods, float half, float high, float radius)
 		{
 			const float *normal = j == 0 ? LEFT : RIGHT;
 			float v = ((float)(j == 0 ? 2 : 5) + 0.5f) / (float)POLES_END_COUNT * SHEET_TALL, across = j == 0 ? 1.0f : -1.0f;
-			uint32_t made[13], heart = put_vertex(goods, (float[3]){ x, top, bend }, normal, (float[3]){ 0.0f, 0.0f, across }, 2048.0f - 0.5f * POLES_END_WIDTH, v);
+			uint32_t made[13], heart = part_vertex(goods, (float[3]){ x, top, bend }, normal, (float[3]){ 0.0f, 0.0f, across }, 2048.0f - 0.5f * POLES_END_WIDTH, v);
 
 			for (int c = 0; c <= sides; c++)
 			{
-				made[c] = put_vertex(goods, rim[c], normal, (float[3]){ 0.0f, 0.0f, across }, 2048.0f - 0.5f * POLES_END_WIDTH + across * (rim[c][2] - bend) / thick * 0.44f * POLES_END_WIDTH, v + (rim[c][1] - top) / thick * 0.44f * SHEET_TALL / (float)POLES_END_COUNT);
+				made[c] = part_vertex(goods, rim[c], normal, (float[3]){ 0.0f, 0.0f, across }, 2048.0f - 0.5f * POLES_END_WIDTH + across * (rim[c][2] - bend) / thick * 0.44f * POLES_END_WIDTH, v + (rim[c][1] - top) / thick * 0.44f * SHEET_TALL / (float)POLES_END_COUNT);
 				if (c > 0)
 				{
 					add_triangle(goods->mesh, heart, made[c - 1], made[c]);
@@ -930,19 +768,19 @@ static void half_log(goods_t *goods, float half, float high, float radius)
 	}
 }
 
-static void make_log_bench(goods_t *goods)
+static void make_log_bench(assembly_t *goods)
 {
 	half_log(goods, 0.92f, 0.45f, 0.185f);
 	for (int side = -1; side <= 1; side += 2)
 	{
-		float x = 0.56f * (float)side + 0.02f * any(goods), r = 0.145f + 0.006f * any(goods);
+		float x = 0.56f * (float)side + 0.02f * part_any(goods), r = 0.145f + 0.006f * part_any(goods);
 		const float path[3][4] = { { x - 0.015f, r - 0.012f, -0.25f, r }, { x, r - 0.012f, 0.0f, r }, { x + 0.02f, r - 0.012f, 0.26f, r * 0.96f } };
 
 		pole(goods, path, 3, WOOD_CUT, WOOD_CUT, 1.0f);
 	}
 }
 
-static void make_outhouse(goods_t *goods, const float base[3])
+static void make_outhouse(assembly_t *goods, const float base[3])
 {
 	const float half_x = 0.60f, half_z = 0.66f, front = 2.36f, back = 2.06f, wall = 0.022f;
 	const float door_half = 0.335f, door_high = 1.90f;
@@ -971,24 +809,24 @@ static void make_outhouse(goods_t *goods, const float base[3])
 		for (int k = 0; k < 11; k++)
 		{
 			float z = -half_z + 0.06f + 0.120f * (float)k, high = back + (front - back) * (z + half_z) / (2.0f * half_z) - 0.004f;
-			float at = (half_x + 0.5f * wall) * (float)x, lean = 0.004f * any(goods);
-			int kind = chance(goods) < 0.25f ? WARM : (chance(goods) < 0.2f ? DARK : GRAY);
+			float at = (half_x + 0.5f * wall) * (float)x, lean = 0.004f * part_any(goods);
+			int kind = part_chance(goods) < 0.25f ? WARM : (part_chance(goods) < 0.2f ? DARK : GRAY);
 
-			plank(goods, at, 0.03f + 0.025f * chance(goods), z + lean, at, high, z - lean, x < 0 ? LEFT : RIGHT, 0.1125f + 0.003f * any(goods), wall, kind);
+			plank(goods, at, 0.03f + 0.025f * part_chance(goods), z + lean, at, high, z - lean, x < 0 ? LEFT : RIGHT, 0.1125f + 0.003f * part_any(goods), wall, kind);
 			for (int n = 0; n < 3; n++)
 			{
-				rivet(goods, at + 0.5f * wall * (float)x, levels[n] + 0.012f * any(goods), z + 0.018f * any(goods), x < 0 ? LEFT : RIGHT, 0.0055f);
+				rivet(goods, at + 0.5f * wall * (float)x, levels[n] + 0.012f * part_any(goods), z + 0.018f * part_any(goods), x < 0 ? LEFT : RIGHT, 0.0055f);
 			}
 		}
 	}
 	for (int k = 0; k < 10; k++)
 	{
-		float x = -half_x + 0.06f + 0.120f * (float)k, lean = 0.004f * any(goods);
+		float x = -half_x + 0.06f + 0.120f * (float)k, lean = 0.004f * part_any(goods);
 
-		plank(goods, x + lean, 0.03f + 0.025f * chance(goods), -half_z - 0.5f * wall, x - lean, back - 0.006f, -half_z - 0.5f * wall, BACK, 0.1125f + 0.003f * any(goods), wall, chance(goods) < 0.3f ? WARM : GRAY);
+		plank(goods, x + lean, 0.03f + 0.025f * part_chance(goods), -half_z - 0.5f * wall, x - lean, back - 0.006f, -half_z - 0.5f * wall, BACK, 0.1125f + 0.003f * part_any(goods), wall, part_chance(goods) < 0.3f ? WARM : GRAY);
 		for (int n = 0; n < 3; n++)
 		{
-			rivet(goods, x + 0.018f * any(goods), levels[n] + 0.012f * any(goods), -half_z - wall, BACK, 0.0055f);
+			rivet(goods, x + 0.018f * part_any(goods), levels[n] + 0.012f * part_any(goods), -half_z - wall, BACK, 0.0055f);
 		}
 	}
 	for (int side = -1; side <= 1; side += 2)
@@ -1007,9 +845,9 @@ static void make_outhouse(goods_t *goods, const float base[3])
 	{
 		bool over = k >= 7;
 		float x = over ? -0.60f + 0.24f * (float)(k - 7) : -0.72f + 0.24f * (float)k, slope = (front - back) / (2.0f * half_z), lift = over ? 0.040f : 0.014f;
-		float from = -half_z - 0.17f - 0.02f * chance(goods), to = half_z + 0.23f + 0.02f * chance(goods);
+		float from = -half_z - 0.17f - 0.02f * part_chance(goods), to = half_z + 0.23f + 0.02f * part_chance(goods);
 
-		plank(goods, x, back + slope * (from + half_z) + lift, from, x, back + slope * (to + half_z) + lift, to, (float[3]){ 0.0f, 1.0f, -slope }, 0.165f, 0.024f, chance(goods) < 0.35f ? DARK : GRAY);
+		plank(goods, x, back + slope * (from + half_z) + lift, from, x, back + slope * (to + half_z) + lift, to, (float[3]){ 0.0f, 1.0f, -slope }, 0.165f, 0.024f, part_chance(goods) < 0.35f ? DARK : GRAY);
 	}
 	// Its floor, its seat
 	for (int k = 0; k < 9; k++)
@@ -1029,10 +867,10 @@ static void make_outhouse(goods_t *goods, const float base[3])
 		}
 	}
 	// Its door, ajar, on its left side's hinges
-	stand(goods, (float[3]){ base[0], base[1], base[2] }, -door_half + 0.006f, 0.0f, half_z + 0.5f * wall + 0.004f, -0.42f, 0.0f);
+	part_stand(goods, (float[3]){ base[0], base[1], base[2] }, -door_half + 0.006f, 0.0f, half_z + 0.5f * wall + 0.004f, -0.42f, 0.0f);
 	for (int k = 0; k < 6; k++)
 	{
-		float x = 0.055f + 0.1105f * (float)k, low = 0.055f + 0.006f * chance(goods);
+		float x = 0.055f + 0.1105f * (float)k, low = 0.055f + 0.006f * part_chance(goods);
 
 		if (k == 2 || k == 3)
 		{
@@ -1060,22 +898,22 @@ static void make_outhouse(goods_t *goods, const float base[3])
 	{
 		const float handle[6][4] = { { 0.605f, 0.92f, 0.008f, 0.006f }, { 0.605f, 0.925f, 0.035f, 0.007f }, { 0.605f, 0.96f, 0.048f, 0.007f }, { 0.605f, 1.02f, 0.048f, 0.007f }, { 0.605f, 1.055f, 0.035f, 0.007f }, { 0.605f, 1.06f, 0.008f, 0.006f } };
 
-		tube(goods, handle, 6, 8, IRON_LEFT, IRON_WIDTH, 0.4f, false);
+		part_tube(goods, handle, 6, 8, IRON_LEFT, IRON_WIDTH, 0.4f, false);
 	}
-	stand(goods, base, 0.0f, 0.0f, 0.0f, 0.0f, 0.0f);
+	part_stand(goods, base, 0.0f, 0.0f, 0.0f, 0.0f, 0.0f);
 }
 
 // Stones in a ring, ash, what is left of the wood
-static void make_fire_pit(goods_t *goods)
+static void make_fire_pit(assembly_t *goods)
 {
 	const int count = 13, spokes = goods->level < 2 ? 24 : 10, rings = goods->level < 2 ? 5 : 2;
 	uint32_t under[25] = { 0 }, now[25], seed = hash(goods->seed, goods->drawn++, 1u, 1u);
 
 	for (int k = 0; k < count; k++)
 	{
-		float angle = TURN * ((float)k + 0.18f * any(goods)) / (float)count, size = 0.094f + 0.026f * chance(goods), away = 0.50f + 0.025f * any(goods);
+		float angle = TURN * ((float)k + 0.18f * part_any(goods)) / (float)count, size = 0.094f + 0.026f * part_chance(goods), away = 0.50f + 0.025f * part_any(goods);
 
-		stone(goods, away * sinf(angle), size * 0.42f, away * cosf(angle), size, chance(goods) < 0.55f);
+		stone(goods, away * sinf(angle), size * 0.42f, away * cosf(angle), size, part_chance(goods) < 0.55f);
 	}
 	for (int j = 0; j <= rings; j++)
 	{
@@ -1087,7 +925,7 @@ static void make_fire_pit(goods_t *goods)
 			float angle = TURN * (float)i / (float)spokes, x = out * ASH_RADIUS * cosf(angle), z = out * ASH_RADIUS * sinf(angle);
 			float y = 0.055f * (1.0f - out * out) + 0.012f + 0.012f * noise(x * 9.0f, z * 9.0f, 0.5f, seed) * (1.0f - out);
 
-			now[i] = put_vertex(goods, (float[3]){ x, y, z }, (float[3]){ 0.20f * out * cosf(angle), 1.0f, 0.20f * out * sinf(angle) }, (float[3]){ cosf(angle), 0.0f, sinf(angle) }, ASH_LEFT + 1.0f + (ASH_WIDTH - 2.0f) * out, SHEET_TALL * (1.0f - (float)i / (float)spokes));
+			now[i] = part_vertex(goods, (float[3]){ x, y, z }, (float[3]){ 0.20f * out * cosf(angle), 1.0f, 0.20f * out * sinf(angle) }, (float[3]){ cosf(angle), 0.0f, sinf(angle) }, ASH_LEFT + 1.0f + (ASH_WIDTH - 2.0f) * out, SHEET_TALL * (1.0f - (float)i / (float)spokes));
 		}
 		for (int i = 0; j > 0 && i < spokes; i++)
 		{
@@ -1098,7 +936,7 @@ static void make_fire_pit(goods_t *goods)
 	for (int k = 0; k < 6; k++)
 	{
 		// (leaned on each other, burnt from the middle out)
-		float angle = TURN * ((float)k + 0.25f * any(goods)) / 6.0f, r = 0.030f + 0.010f * chance(goods), far = 0.38f + 0.05f * any(goods), high = 0.20f + 0.05f * chance(goods);
+		float angle = TURN * ((float)k + 0.25f * part_any(goods)) / 6.0f, r = 0.030f + 0.010f * part_chance(goods), far = 0.38f + 0.05f * part_any(goods), high = 0.20f + 0.05f * part_chance(goods);
 		float path[6][4];
 
 		for (int i = 0; i < 6; i++)
@@ -1108,13 +946,13 @@ static void make_fire_pit(goods_t *goods)
 			path[i][0] = away * sinf(angle) + 0.03f * cosf(angle);
 			path[i][1] = 0.045f + r * 0.6f + high * t;
 			path[i][2] = away * cosf(angle) - 0.03f * sinf(angle);
-			path[i][3] = r * (1.05f - 0.42f * t * t) * (1.0f + 0.06f * any(goods));
+			path[i][3] = r * (1.05f - 0.42f * t * t) * (1.0f + 0.06f * part_any(goods));
 		}
-		tube(goods, (const float (*)[4])path, 6, 10, ROAST_LEFT, ROAST_WIDTH, BURNT_FROM + 0.05f + 0.7f * chance(goods), true);
+		part_tube(goods, (const float (*)[4])path, 6, 10, ROAST_LEFT, ROAST_WIDTH, BURNT_FROM + 0.05f + 0.7f * part_chance(goods), true);
 	}
 }
 
-static void make_fire_spit(goods_t *goods)
+static void make_fire_spit(assembly_t *goods)
 {
 	const float high = 0.92f, axis = 0.0f;
 
@@ -1122,7 +960,7 @@ static void make_fire_spit(goods_t *goods)
 	for (int side = -1; side <= 1; side += 2)
 	{
 		// (forked branches, driven in)
-		float x = 0.84f * (float)side, lean = 0.03f * any(goods), r = 0.031f;
+		float x = 0.84f * (float)side, lean = 0.03f * part_any(goods), r = 0.031f;
 		const float stem[5][4] = { { x + lean, -0.30f, axis + 0.01f, r * 1.15f }, { x + lean * 0.6f, 0.10f, axis - 0.008f, r * 1.08f }, { x + lean * 0.3f, 0.52f, axis + 0.010f, r }, { x, high - 0.10f, axis - 0.004f, r * 0.96f }, { x - 0.004f, high + 0.11f, axis - 0.082f, r * 0.72f } };
 		const float branch[4][4] = { { x, high - 0.17f, axis + 0.002f, r * 0.80f }, { x + 0.003f, high - 0.075f, axis + 0.026f, r * 0.78f }, { x + 0.006f, high + 0.01f, axis + 0.060f, r * 0.72f }, { x + 0.004f, high + 0.10f, axis + 0.086f, r * 0.62f } };
 
@@ -1134,8 +972,8 @@ static void make_fire_spit(goods_t *goods)
 		const float spit[5][4] = { { -1.12f, high + 0.008f, axis, 0.0135f }, { -0.5f, high, axis + 0.004f, 0.0135f }, { 0.0f, high - 0.008f, axis, 0.0135f }, { 0.5f, high, axis - 0.004f, 0.0135f }, { 1.08f, high + 0.006f, axis, 0.0135f } };
 		const float crank[5][4] = { { 1.075f, high + 0.006f, axis, 0.0125f }, { 1.10f, high - 0.004f, axis + 0.012f, 0.0125f }, { 1.105f, high - 0.09f, axis + 0.10f, 0.0125f }, { 1.115f, high - 0.155f, axis + 0.165f, 0.0125f }, { 1.27f, high - 0.160f, axis + 0.170f, 0.0125f } };
 
-		tube(goods, spit, 5, 8, IRON_LEFT, IRON_WIDTH, 0.2f, true);
-		tube(goods, crank, 5, 8, IRON_LEFT, IRON_WIDTH, 1.0f, true);
+		part_tube(goods, spit, 5, 8, IRON_LEFT, IRON_WIDTH, 0.2f, true);
+		part_tube(goods, crank, 5, 8, IRON_LEFT, IRON_WIDTH, 1.0f, true);
 	}
 	{
 		// The roast: a lamb's, without its head
@@ -1151,15 +989,15 @@ static void make_fire_spit(goods_t *goods)
 			body[i][2] = axis + 0.006f * sinf(9.0f * t);
 			body[i][3] = thick[i];
 		}
-		tube(goods, (const float (*)[4])body, 11, 18, ROAST_LEFT, ROAST_WIDTH, 0.10f, true);
+		part_tube(goods, (const float (*)[4])body, 11, 18, ROAST_LEFT, ROAST_WIDTH, 0.10f, true);
 		for (int side = -1; side <= 1; side += 2)
 		{
 			float s = (float)side;
 			const float hind[6][4] = { { 0.17f, high - 0.03f, axis + 0.055f * s, 0.050f }, { 0.27f, high - 0.050f, axis + 0.088f * s, 0.064f }, { 0.37f, high - 0.052f, axis + 0.075f * s, 0.046f }, { 0.46f, high - 0.036f, axis + 0.048f * s, 0.026f }, { 0.55f, high - 0.024f, axis + 0.030f * s, 0.018f }, { 0.62f, high - 0.020f, axis + 0.026f * s, 0.020f } };
 			const float fore[6][4] = { { -0.17f, high - 0.05f, axis + 0.060f * s, 0.040f }, { -0.26f, high - 0.082f, axis + 0.085f * s, 0.046f }, { -0.35f, high - 0.080f, axis + 0.072f * s, 0.034f }, { -0.44f, high - 0.052f, axis + 0.046f * s, 0.021f }, { -0.52f, high - 0.030f, axis + 0.029f * s, 0.016f }, { -0.58f, high - 0.024f, axis + 0.025f * s, 0.018f } };
 
-			tube(goods, hind, 6, 12, ROAST_LEFT, ROAST_WIDTH, 0.35f + 0.1f * s, true);
-			tube(goods, fore, 6, 12, ROAST_LEFT, ROAST_WIDTH, 0.62f + 0.1f * s, true);
+			part_tube(goods, hind, 6, 12, ROAST_LEFT, ROAST_WIDTH, 0.35f + 0.1f * s, true);
+			part_tube(goods, fore, 6, 12, ROAST_LEFT, ROAST_WIDTH, 0.62f + 0.1f * s, true);
 		}
 		lashing(goods, (float[3]){ 0.555f, high - 0.018f, axis }, RIGHT, 0.054f);
 		lashing(goods, (float[3]){ -0.525f, high - 0.022f, axis }, RIGHT, 0.052f);
@@ -1187,10 +1025,10 @@ static void lid_place(float t, float off, float out[3], float normal[3])
 }
 
 // Its end: a board cut to its curve, seen from both sides
-static void lid_end(goods_t *goods, float x, int side)
+static void lid_end(assembly_t *goods, float x, int side)
 {
 	const int count = goods->level < 2 ? 12 : 8;
-	float middle = ((float)DARK + 0.5f) * BOARD_WIDTH, start = SHEET_TALL * chance(goods), fit = 0.47f * BOARD_WIDTH / (0.5f * CHEST_LID + 0.01f);
+	float middle = ((float)DARK + 0.5f) * BOARD_WIDTH, start = SHEET_TALL * part_chance(goods), fit = 0.47f * BOARD_WIDTH / (0.5f * CHEST_LID + 0.01f);
 
 	for (int face = 0; face < 2; face++)
 	{
@@ -1211,7 +1049,7 @@ static void lid_end(goods_t *goods, float x, int side)
 				spot[2] += CHEST_DEEP;
 			}
 			// (up x normal: -z for +x)
-			made = put_vertex(goods, spot, normal, tangent, middle + (spot[1] - 0.5f * CHEST_LID) * fit, start - way * spot[2]);
+			made = part_vertex(goods, spot, normal, tangent, middle + (spot[1] - 0.5f * CHEST_LID) * fit, start - way * spot[2]);
 			if (i < 0)
 			{
 				heart = made;
@@ -1226,7 +1064,7 @@ static void lid_end(goods_t *goods, float x, int side)
 	}
 }
 
-static void make_chest_of(goods_t *goods, const float base[3], float open)
+static void make_chest_of(assembly_t *goods, const float base[3], float open)
 {
 	static const float bands[3] = { -0.30f, 0.0f, 0.30f };
 	const float wall = 0.024f;
@@ -1267,7 +1105,7 @@ static void make_chest_of(goods_t *goods, const float base[3], float open)
 			float x = CHEST_HALF * (float)side, s = (float)side;
 			const float ring[7][4] = { { x + 0.010f * s, 0.245f, -0.062f, 0.0065f }, { x + 0.020f * s, 0.225f, -0.064f, 0.0068f }, { x + 0.024f * s, 0.190f, -0.045f, 0.0072f }, { x + 0.025f * s, 0.182f, 0.0f, 0.0076f }, { x + 0.024f * s, 0.190f, 0.045f, 0.0072f }, { x + 0.020f * s, 0.225f, 0.064f, 0.0068f }, { x + 0.010f * s, 0.245f, 0.062f, 0.0065f } };
 
-			tube(goods, ring, 7, 8, IRON_LEFT, IRON_WIDTH, 0.5f, false);
+			part_tube(goods, ring, 7, 8, IRON_LEFT, IRON_WIDTH, 0.5f, false);
 			straight_strap(goods, x, 0.247f, -0.095f, x, 0.247f, 0.095f, side < 0 ? LEFT : RIGHT, 0.036f, 0.0040f);
 			rivet(goods, x + 0.004f * s, 0.247f, -0.084f, side < 0 ? LEFT : RIGHT, 0.0065f);
 			rivet(goods, x + 0.004f * s, 0.247f, 0.084f, side < 0 ? LEFT : RIGHT, 0.0065f);
@@ -1292,7 +1130,7 @@ static void make_chest_of(goods_t *goods, const float base[3], float open)
 		rivet(goods, n % 2 == 0 ? -0.023f : 0.023f, n < 2 ? 0.236f : 0.324f, CHEST_DEEP + 0.0085f, FRONT, 0.0052f);
 	}
 	// Its lid, on its back edge
-	stand(goods, base, 0.0f, CHEST_HIGH + 0.004f, -CHEST_DEEP, 0.0f, -open);
+	part_stand(goods, base, 0.0f, CHEST_HIGH + 0.004f, -CHEST_DEEP, 0.0f, -open);
 	goods->origin[0] += 0.0f;
 	for (int k = 0; k < staves; k++)
 	{
@@ -1340,7 +1178,7 @@ static void make_chest_of(goods_t *goods, const float base[3], float open)
 	// (its hasp)
 	straight_strap(goods, 0.0f, -0.065f, 2.0f * CHEST_DEEP + 0.010f, 0.0f, 0.030f, 2.0f * CHEST_DEEP + 0.004f, FRONT, 0.034f, 0.0045f);
 	rivet(goods, 0.0f, 0.018f, 2.0f * CHEST_DEEP + 0.0085f, FRONT, 0.0060f);
-	stand(goods, base, 0.0f, 0.0f, 0.0f, 0.0f, 0.0f);
+	part_stand(goods, base, 0.0f, 0.0f, 0.0f, 0.0f, 0.0f);
 }
 
 // Its walls of boards laid along, between posts in its corners; what is over them is the caller's
@@ -1353,7 +1191,7 @@ typedef struct
 	int kinds[3];
 } box_t;
 
-static void box_sides(goods_t *goods, const box_t *box)
+static void box_sides(assembly_t *goods, const box_t *box)
 {
 	float width = (box->high - box->gap * (float)(box->rows - 1)) / (float)box->rows;
 
@@ -1364,20 +1202,20 @@ static void box_sides(goods_t *goods, const box_t *box)
 		for (int side = -1; side <= 1; side += 2)
 		{
 			float s = (float)side;
-			int kind = box->kinds[(int)(chance(goods) * 2.999f)], other = box->kinds[(int)(chance(goods) * 2.999f)];
+			int kind = box->kinds[(int)(part_chance(goods) * 2.999f)], other = box->kinds[(int)(part_chance(goods) * 2.999f)];
 
 			plank(goods, -box->half_x, y, (box->half_z - 0.5f * box->thick) * s, box->half_x, y, (box->half_z - 0.5f * box->thick) * s, side < 0 ? BACK : FRONT, width - 0.002f, box->thick, kind);
 			plank(goods, (box->half_x - 0.5f * box->thick) * s, y, -box->half_z + box->thick, (box->half_x - 0.5f * box->thick) * s, y, box->half_z - box->thick, side < 0 ? LEFT : RIGHT, width - 0.002f, box->thick, other);
 			for (int end = -1; end <= 1; end += 2)
 			{
-				rivet(goods, (box->half_x - 0.028f) * (float)end, y + 0.2f * width * any(goods), box->half_z * s, side < 0 ? BACK : FRONT, 0.0048f);
+				rivet(goods, (box->half_x - 0.028f) * (float)end, y + 0.2f * width * part_any(goods), box->half_z * s, side < 0 ? BACK : FRONT, 0.0048f);
 			}
 		}
 	}
 }
 
 // Boards over it, or under it, along z
-static void box_cover(goods_t *goods, const box_t *box, float y, int count, bool up)
+static void box_cover(assembly_t *goods, const box_t *box, float y, int count, bool up)
 {
 	float width = 2.0f * box->half_x / (float)count;
 
@@ -1385,15 +1223,15 @@ static void box_cover(goods_t *goods, const box_t *box, float y, int count, bool
 	{
 		float x = -box->half_x + width * ((float)k + 0.5f);
 
-		plank(goods, x, y, -box->half_z - 0.001f, x, y, box->half_z + 0.001f, up ? UP : DOWN, width - 0.003f, box->thick, box->kinds[(int)(chance(goods) * 2.999f)]);
+		plank(goods, x, y, -box->half_z - 0.001f, x, y, box->half_z + 0.001f, up ? UP : DOWN, width - 0.003f, box->thick, box->kinds[(int)(part_chance(goods) * 2.999f)]);
 		for (int end = -1; end <= 1 && up; end += 2)
 		{
-			rivet(goods, x + 0.2f * width * any(goods), y + 0.5f * box->thick, (box->half_z - 0.014f) * (float)end, UP, 0.0048f);
+			rivet(goods, x + 0.2f * width * part_any(goods), y + 0.5f * box->thick, (box->half_z - 0.014f) * (float)end, UP, 0.0048f);
 		}
 	}
 }
 
-static void make_crate(goods_t *goods)
+static void make_crate(assembly_t *goods)
 {
 	const box_t box = { 0.38f, 0.38f, 0.74f, 6, 0.003f, 0.020f, { GRAY, WARM, GRAY } };
 	const float wide = 0.090f, thick = 0.022f;
@@ -1417,7 +1255,7 @@ static void make_crate(goods_t *goods)
 			board(goods, AT((reach - 0.5f * wide) * s, low), AT((reach - 0.5f * wide) * s, high), out, wide, thick, GRAY);
 			for (int n = 0; n < 4; n++)
 			{
-				float *at = AT((reach - 0.5f * wide + 0.02f * any(goods)) * s, 0.05f + 0.22f * (float)n);
+				float *at = AT((reach - 0.5f * wide + 0.02f * part_any(goods)) * s, 0.05f + 0.22f * (float)n);
 
 				rivet(goods, at[0] + out[0] * 0.5f * thick, at[1], at[2] + out[2] * 0.5f * thick, out, 0.0062f);
 			}
@@ -1433,11 +1271,11 @@ static void make_crate(goods_t *goods)
 	}
 }
 
-static void make_long_crate(goods_t *goods)
+static void make_long_crate(assembly_t *goods)
 {
 	const box_t box = { 0.66f, 0.21f, 0.345f, 3, 0.002f, 0.020f, { DARK, DARK, WARM } };
 
-	stand(goods, goods->origin, 0.0f, 0.0f, 0.0f, 0.0f, 0.0f);
+	part_stand(goods, goods->origin, 0.0f, 0.0f, 0.0f, 0.0f, 0.0f);
 	for (int side = -1; side <= 1; side += 2)
 	{
 		plank(goods, 0.42f * (float)side, 0.020f, -0.215f, 0.42f * (float)side, 0.020f, 0.215f, UP, 0.070f, 0.040f, GRAY);
@@ -1474,7 +1312,7 @@ static void make_long_crate(goods_t *goods)
 	goods->origin[1] -= 0.040f;
 }
 
-static void make_slatted_crate(goods_t *goods)
+static void make_slatted_crate(assembly_t *goods)
 {
 	const box_t box = { 0.27f, 0.19f, 0.275f, 3, 0.022f, 0.010f, { PALE, PALE, WARM } };
 
@@ -1492,7 +1330,7 @@ static void make_slatted_crate(goods_t *goods)
 	}
 }
 
-static void make_open_crate(goods_t *goods, const float base[3])
+static void make_open_crate(assembly_t *goods, const float base[3])
 {
 	const box_t box = { 0.36f, 0.27f, 0.46f, 4, 0.003f, 0.018f, { WARM, GRAY, PALE } };
 
@@ -1508,7 +1346,7 @@ static void make_open_crate(goods_t *goods, const float base[3])
 		plank(goods, 0.371f * (float)x, 0.08f, -0.268f, 0.371f * (float)x, 0.08f, 0.268f, x < 0 ? LEFT : RIGHT, 0.055f, 0.022f, GRAY);
 	}
 	// Its lid, pushed aside
-	stand(goods, base, 0.10f, box.high + 0.012f, -0.115f, 0.20f, 0.0f);
+	part_stand(goods, base, 0.10f, box.high + 0.012f, -0.115f, 0.20f, 0.0f);
 	for (int k = 0; k < 5; k++)
 	{
 		plank(goods, -0.37f, 0.0f, -0.224f + 0.112f * (float)k, 0.37f, 0.0f, -0.224f + 0.112f * (float)k, UP, 0.108f, 0.018f, k % 2 == 0 ? GRAY : WARM);
@@ -1521,12 +1359,147 @@ static void make_open_crate(goods_t *goods, const float base[3])
 			rivet(goods, 0.24f * (float)x, 0.030f, -0.224f + 0.112f * (float)n, UP, 0.0052f);
 		}
 	}
-	stand(goods, base, 0.0f, 0.0f, 0.0f, 0.0f, 0.0f);
+	part_stand(goods, base, 0.0f, 0.0f, 0.0f, 0.0f, 0.0f);
+}
+
+static void make_table(assembly_t *goods)
+{
+	const float high = 0.76f, half = 0.95f;
+
+	for (int k = 0; k < 7; k++)
+	{
+		float z = 0.114f * (float)(k - 3), y = high - 0.016f + 0.0015f * part_any(goods);
+
+		plank(goods, -half + 0.012f * part_any(goods), y, z, half + 0.012f * part_any(goods), y, z, UP, 0.111f, 0.032f, part_chance(goods) < 0.35f ? WARM : GRAY);
+		for (int side = -1; side <= 1; side += 2)
+		{
+			rivet(goods, 0.66f * (float)side + 0.008f * part_any(goods), high, z + 0.02f * part_any(goods), UP, 0.0058f);
+		}
+	}
+	for (int side = -1; side <= 1; side += 2)
+	{
+		// (legs crossed as an X, at each end)
+		float x = 0.66f * (float)side;
+
+		plank(goods, x, high - 0.060f, -0.37f, x, high - 0.060f, 0.37f, side < 0 ? LEFT : RIGHT, 0.055f, 0.045f, GRAY);
+		plank(goods, x + 0.022f, 0.0f, -0.36f, x + 0.022f, high - 0.055f, 0.27f, RIGHT, 0.085f, 0.040f, GRAY);
+		plank(goods, x - 0.022f, 0.0f, 0.36f, x - 0.022f, high - 0.055f, -0.27f, RIGHT, 0.085f, 0.040f, WARM);
+		rivet(goods, x + 0.042f * (float)side, 0.375f, -0.02f, side < 0 ? LEFT : RIGHT, 0.0085f);
+	}
+	plank(goods, -0.68f, 0.375f, 0.0f, 0.68f, 0.375f, 0.0f, UP, 0.075f, 0.036f, GRAY);
+}
+
+// 1.2 m by 0.8, as every truck's
+static void make_pallet(assembly_t *goods)
+{
+	for (int z = -1; z <= 1; z++)
+	{
+		plank(goods, -0.60f, 0.011f, 0.35f * (float)z, 0.60f, 0.011f, 0.35f * (float)z, UP, 0.100f, 0.022f, GRAY);
+		for (int x = -1; x <= 1; x++)
+		{
+			plank(goods, 0.5275f * (float)x - 0.0725f, 0.061f, 0.35f * (float)z, 0.5275f * (float)x + 0.0725f, 0.061f, 0.35f * (float)z, UP, 0.100f, 0.078f, part_chance(goods) < 0.3f ? WARM : GRAY);
+		}
+	}
+	for (int x = -1; x <= 1; x++)
+	{
+		plank(goods, 0.5275f * (float)x, 0.111f, -0.40f, 0.5275f * (float)x, 0.111f, 0.40f, UP, 0.145f, 0.022f, GRAY);
+	}
+	for (int k = 0; k < 5; k++)
+	{
+		// (one has lost its end)
+		float z = -0.34f + 0.17f * (float)k, to = k == 3 ? 0.60f - 0.35f * part_chance(goods) : 0.60f;
+
+		plank(goods, -0.60f, 0.133f, z, to, 0.133f, z, UP, k % 2 == 0 ? 0.125f : 0.100f, 0.022f, k == 1 ? DARK : (part_chance(goods) < 0.4f ? WARM : GRAY));
+		for (int x = -1; x <= 1; x++)
+		{
+			if (0.5275f * (float)x < to)
+			{
+				rivet(goods, 0.5275f * (float)x + 0.03f, 0.144f, z - 0.02f, UP, 0.0050f);
+				rivet(goods, 0.5275f * (float)x - 0.03f, 0.144f, z + 0.02f, UP, 0.0050f);
+			}
+		}
+	}
+}
+
+// A pot over the fire, on a chain from three poles
+static void make_fire_cauldron(assembly_t *goods)
+{
+	const float top = 1.62f, hang = 0.40f;
+
+	make_fire_pit(goods);
+	for (int k = 0; k < 3; k++)
+	{
+		float angle = TURN * ((float)k + 0.5f) / 3.0f, x = sinf(angle), z = cosf(angle), over = 0.13f, aside = 0.022f;
+		const float path[4][4] = { { 0.86f * x, -0.12f, 0.86f * z, 0.030f }, { 0.55f * x + 0.012f * z, 0.52f, 0.55f * z - 0.012f * x, 0.028f }, { 0.25f * x + aside * z, 1.12f, 0.25f * z - aside * x, 0.026f }, { -over * x + 2.0f * aside * z, top + 0.24f, -over * z - 2.0f * aside * x, 0.022f } };
+
+		pole(goods, path, 4, WOOD_CUT, WOOD_CUT, 1.0f);
+	}
+	lashing(goods, (float[3]){ 0.0f, top - 0.015f, 0.0f }, UP, 0.066f);
+	lashing(goods, (float[3]){ 0.0f, top + 0.020f, 0.0f }, UP, 0.064f);
+	{
+		// (links, each a quarter turned from the one before)
+		const float from = hang + 0.40f;
+		const int links = goods->level < 2 ? 15 : 0;
+		const float whole[2][4] = { { 0.0f, from, 0.0f, 0.006f }, { 0.0f, top, 0.0f, 0.006f } };
+
+		for (int k = 0; k < links; k++)
+		{
+			float y = from + (top - 0.02f - from) * ((float)k + 0.5f) / (float)links, half = 0.62f * (top - from) / (float)links;
+			float path[9][4];
+
+			for (int i = 0; i < 9; i++)
+			{
+				float angle = TURN * (float)i / 8.0f, wide = 0.0145f * sinf(angle);
+
+				path[i][0] = k % 2 == 0 ? wide : 0.0f;
+				path[i][1] = y + half * cosf(angle);
+				path[i][2] = k % 2 == 0 ? 0.0f : wide;
+				path[i][3] = 0.0046f;
+			}
+			part_tube(goods, (const float (*)[4])path, 9, 5, IRON_LEFT, IRON_WIDTH, 0.3f, false);
+		}
+		if (links == 0)
+		{
+			part_tube(goods, whole, 2, 4, IRON_LEFT, IRON_WIDTH, 0.3f, false);
+		}
+	}
+	{
+		static const float outline[13][2] = { { 0.000f, 0.000f }, { 0.006f, 0.080f }, { 0.030f, 0.142f }, { 0.075f, 0.188f }, { 0.130f, 0.208f }, { 0.185f, 0.202f }, { 0.225f, 0.184f }, { 0.244f, 0.190f }, { 0.256f, 0.204f }, { 0.262f, 0.200f }, { 0.258f, 0.182f }, { 0.226f, 0.172f }, { 0.150f, 0.192f } };
+		static const float stew[4][2] = { { 0.196f, 0.186f }, { 0.200f, 0.120f }, { 0.203f, 0.060f }, { 0.202f, 0.000f } };
+		const float base[3] = { 0.0f, hang, 0.0f };
+		float bail[9][4];
+
+		part_lathe(goods, base, UP, outline, 13, 28, IRON_LEFT, IRON_WIDTH, SHEET_METERS, 0.4f);
+		part_lathe(goods, base, UP, stew, 4, 24, ROAST_LEFT, ROAST_WIDTH, SHEET_METERS, 0.2f);
+		for (int i = 0; i < 9; i++)
+		{
+			float angle = 0.5f * TURN * (float)i / 8.0f;
+
+			bail[i][0] = -0.198f * cosf(angle);
+			bail[i][1] = hang + 0.225f + 0.180f * sinf(angle);
+			bail[i][2] = 0.0f;
+			bail[i][3] = 0.0062f;
+		}
+		part_tube(goods, (const float (*)[4])bail, 9, 7, IRON_LEFT, IRON_WIDTH, 0.8f, false);
+		for (int k = 0; k < 3; k++)
+		{
+			float angle = TURN * (float)k / 3.0f;
+			const float foot[2][4] = { { 0.125f * sinf(angle), hang + 0.040f, 0.125f * cosf(angle), 0.016f }, { 0.150f * sinf(angle), hang - 0.045f, 0.150f * cosf(angle), 0.010f } };
+
+			part_tube(goods, foot, 2, 7, IRON_LEFT, IRON_WIDTH, 0.1f, true);
+		}
+		{
+			// (a spoon left in it)
+			const float spoon[3][4] = { { 0.06f, hang + 0.15f, 0.05f, 0.013f }, { 0.13f, hang + 0.27f, 0.10f, 0.011f }, { 0.24f, hang + 0.46f, 0.17f, 0.012f } };
+
+			pole(goods, spoon, 3, WOOD_CUT, WOOD_CUT, 0.5f);
+		}
+	}
 }
 
 bool goods_kind(const char *name, thing_kind_t *kind)
 {
-	static const char *const names[THING_KIND_COUNT] = { "bench", "log_bench", "outhouse", "fire_spit", "fire_pit", "chest", "open_chest", "crate", "long_crate", "slatted_crate", "open_crate" };
+	static const char *const names[THING_KIND_COUNT] = { "bench", "log_bench", "outhouse", "fire_spit", "fire_pit", "chest", "open_chest", "crate", "long_crate", "slatted_crate", "open_crate", "table", "pallet", "fire_cauldron" };
 
 	for (int k = 0; k < THING_KIND_COUNT; k++)
 	{
@@ -1539,11 +1512,11 @@ bool goods_kind(const char *name, thing_kind_t *kind)
 	return false;
 }
 
-static void make_thing(goods_t *goods, const rock_thing_t *thing)
+static void make_thing(assembly_t *goods, const rock_thing_t *thing)
 {
 	const float base[3] = { thing->at[0], 0.0f, thing->at[1] };
 
-	stand(goods, base, 0.0f, 0.0f, 0.0f, 0.0f, 0.0f);
+	part_stand(goods, base, 0.0f, 0.0f, 0.0f, 0.0f, 0.0f);
 	switch (thing->kind)
 	{
 		case THING_BENCH: make_bench(goods); break;
@@ -1557,6 +1530,9 @@ static void make_thing(goods_t *goods, const rock_thing_t *thing)
 		case THING_LONG_CRATE: make_long_crate(goods); break;
 		case THING_SLATTED_CRATE: make_slatted_crate(goods); break;
 		case THING_OPEN_CRATE: make_open_crate(goods, base); break;
+		case THING_TABLE: make_table(goods); break;
+		case THING_PALLET: make_pallet(goods); break;
+		case THING_FIRE_CAULDRON: make_fire_cauldron(goods); break;
 		default: break;
 	}
 }
@@ -1578,7 +1554,7 @@ bool goods_grow(const rock_thing_t *things, int count, int size, prop_mesh_t *me
 
 		for (int t = 0; t < count; t++)
 		{
-			goods_t goods = { .mesh = mesh, .level = level, .seed = things[t].seed };
+			assembly_t goods = { .mesh = mesh, .level = level, .seed = things[t].seed };
 
 			make_thing(&goods, &things[t]);
 		}

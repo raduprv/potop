@@ -3,7 +3,8 @@
 // each with its place on one sheet, so that all of them share its textures.
 //
 //   sheet goods
-//   thing bench|log_bench|outhouse|fire_spit|fire_pit|chest|open_chest|crate|long_crate|slatted_crate|open_crate [seed N]
+//   thing bench|log_bench|outhouse|fire_spit|fire_pit|chest|open_chest|crate|long_crate|slatted_crate|open_crate|
+//         table|pallet|fire_cauldron [seed N]
 //
 // Every one's front looks along +z
 
@@ -32,6 +33,9 @@ typedef enum
 	THING_LONG_CRATE,
 	THING_SLATTED_CRATE,
 	THING_OPEN_CRATE,
+	THING_TABLE,
+	THING_PALLET,
+	THING_FIRE_CAULDRON,
 	THING_KIND_COUNT,
 } thing_kind_t;
 

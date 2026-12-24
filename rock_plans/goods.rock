@@ -37,3 +37,12 @@ thing slatted_crate seed 10
 
 part crate_open 16 4
 thing open_crate seed 11
+
+part table_board 20 4
+thing table seed 12
+
+part pallet 0 8
+thing pallet seed 13
+
+part fire_cauldron 4 8
+thing fire_cauldron seed 14

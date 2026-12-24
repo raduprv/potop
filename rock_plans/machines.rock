@@ -1,0 +1,27 @@
+# What is left of the machines: rock_machines.h says how they are made; one set of textures for all
+
+stone wood
+sheet machines
+moss 0
+lichen 0
+
+part drum_rusty 0 0
+machine drum seed 1
+
+part drum_red 7 0
+machine red_drum seed 2
+
+part jerrycan_olive 14 0
+machine jerrycan seed 3
+
+part jerrycan_red 21 0
+machine red_jerrycan seed 4
+
+part solar_panel 0 7
+machine solar_panel seed 5
+
+part generator_diesel 7 7
+machine diesel_generator seed 6
+
+part generator_nuclear 14 7
+machine reactor seed 7
