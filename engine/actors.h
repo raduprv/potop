@@ -89,7 +89,7 @@ enum
 #define ACTOR_EFFORT_STROLL 1
 #define ACTOR_EFFORT_ERRAND 2
 
-#define ACTOR_TILE_METERS 8.0f
+#define ACTOR_TILE_METERS 32.0f
 #define ACTOR_LISTS 4096               // a power of two
 
 // How fast it is to go (actors_set_pace); without a trot of its own
