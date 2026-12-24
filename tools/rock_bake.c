@@ -811,9 +811,10 @@ static float distance_along(const rock_surface_t *surface, const float from[3], 
 // is in the other one, and what was found there was the dark inside of it)
 static void find_spot(const rock_surface_t *surface, const float from[3], const float along[3], float reach, spot_t *spot)
 {
-	const float nudge = surface->stone == ROCK_WOOD ? 0.0018f : 0.004f;
-	const float stride = 0.007f;
-	const float deepest = fmaxf(reach, 0.22f);
+	const float fine = surface->fine > 0.0f ? surface->fine : 1.0f;
+	const float nudge = (surface->stone == ROCK_WOOD ? 0.0018f : 0.004f) * fine;
+	const float stride = 0.007f * fine;
+	const float deepest = fmaxf(reach, 0.22f * fine);
 	float here = distance_along(surface, from, along, 0.0f);
 	float up = here, down = here;          // the last looked at, over it and under it
 	float t = 0.0f;
@@ -919,6 +920,7 @@ static void find_light(const rock_surface_t *surface, const float position[3], c
 	// centimeter: from in it, all was dark)
 	float farthest = surface->reach > 0.0f ? surface->reach : 3.5f;
 	float lift = surface->step * 1.3f;
+	float near = 0.35f * (surface->fine > 0.0f ? surface->fine : 1.0f);
 
 	for (int i = 0; i < 6; i++)
 	{
@@ -959,7 +961,7 @@ static void find_light(const rock_surface_t *surface, const float position[3], c
 		}
 		total += facing;
 		seen += facing * clamp01(reached / 2.5f);
-		seen_near += facing * clamp01(reached / 0.35f);
+		seen_near += facing * clamp01(reached / near);
 		if (up > 0.0f)
 		{
 			sky_total += up;
@@ -1082,6 +1084,17 @@ static void find_color(const rock_surface_t *surface, const spot_t *spot, float 
 	if (surface->stone == ROCK_WOOD)
 	{
 		shade = (1.0f - 0.42f * ramp(0.15f, 0.85f, 1.0f - near_open)) * (1.0f + 0.08f * patches);
+		if (surface->fine > 0.0f && surface->fine < 1.0f)
+		{
+			// (hollows in small things: earth in them)
+			static const float earth[3] = { 0.150f, 0.115f, 0.080f };
+			float in = 0.85f * ramp(0.42f, 0.92f, 1.0f - near_open);
+
+			for (int k = 0; k < 3; k++)
+			{
+				told.color[k] += (earth[k] - told.color[k]) * in;
+			}
+		}
 		for (int k = 0; k < 3; k++)
 		{
 			color[k] = told.color[k] * shade;

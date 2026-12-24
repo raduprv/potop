@@ -20,6 +20,7 @@
 #define DEGREES 0.017453293f
 #define THINNEST 0.045f                    // fins and flaps thinner than twice this are broken off (meters)
 #define WOOD_LIGHT_STEP 1.5f               // the light's grid's, by the mesh's
+#define BONE_LIGHT_STEP 2.5f
 #define FAR_CLOSED 0.12f                   // the farthest level's cracks filled, up to twice this wide (meters)
 
 static char last_error[256];
@@ -83,6 +84,8 @@ typedef struct
 	int boulder_count;
 	wood_t wood;
 	bool with_wood;
+	bones_t bones;
+	bool with_bones;                       // (then with_wood too: they go its way)
 	int wood_first, wood_end;              // of its pieces, those meshed
 	float finest;                          // the fins' cracks narrower than about twice this left out: while it is meshed
 	float scale;                           // the blocks are as the plan says them, the world so much bigger
@@ -580,8 +583,8 @@ static bool grid_create(rock_t *rock, float step)
 	{
 		for (int k = 0; k < 3; k++)
 		{
-			rock->low[k] = fminf(rock->low[k], rock->wood.low[k] * rock->scale);
-			high[k] = fmaxf(high[k], rock->wood.high[k] * rock->scale);
+			rock->low[k] = fminf(rock->low[k], (rock->with_bones ? rock->bones.low : rock->wood.low)[k] * rock->scale);
+			high[k] = fmaxf(high[k], (rock->with_bones ? rock->bones.high : rock->wood.high)[k] * rock->scale);
 		}
 	}
 	// (a crag's foot is closed, over the grid's own; a boulder's too; wood has
@@ -756,6 +759,10 @@ static float scaled_wood(const rock_t *rock, const float at[3])
 {
 	float in_plan[3] = { at[0] / rock->scale, at[1] / rock->scale, at[2] / rock->scale };
 
+	if (rock->with_bones)
+	{
+		return bones_distance(&rock->bones, rock->wood_first, rock->wood_end, in_plan, rock->finest / rock->scale) * rock->scale;
+	}
 	return wood_group_distance(&rock->wood, rock->wood_first, rock->wood_end, in_plan, rock->finest / rock->scale) * rock->scale;
 }
 
@@ -763,7 +770,7 @@ static float scaled_off(const rock_t *rock, const float at[3])
 {
 	float in_plan[3] = { at[0] / rock->scale, at[1] / rock->scale, at[2] / rock->scale };
 
-	return wood_off(&rock->wood, in_plan) * rock->scale;
+	return rock->with_bones ? fabsf(scaled_wood(rock, at)) : wood_off(&rock->wood, in_plan) * rock->scale;
 }
 
 static void draw_wood(rock_t *rock)
@@ -1722,7 +1729,7 @@ static bool mesh_wood(const rock_t *rock, const cell_sheets_t sheets[256], work_
 
 	memset(mesh, 0, sizeof(*mesh));
 	report->pieces = 0;
-	for (int first = 0; ok && first < rock->wood.piece_count;)
+	for (int first = 0; ok && first < rock->wood_end;)
 	{
 		rock_t one = *rock;
 		work_mesh_t own = { 0 };
@@ -1732,8 +1739,15 @@ static bool mesh_wood(const rock_t *rock, const cell_sheets_t sheets[256], work_
 
 		one.step = rock->finest;
 		one.wood_first = first;
-		one.wood_end = wood_group_end(&rock->wood, first);
-		wood_group_bounds(&rock->wood, one.wood_first, one.wood_end, one.low, high);
+		one.wood_end = rock->with_bones ? first + 1 : wood_group_end(&rock->wood, first);
+		if (rock->with_bones)
+		{
+			bone_bounds(&rock->bones, first, one.low, high);
+		}
+		else
+		{
+			wood_group_bounds(&rock->wood, one.wood_first, one.wood_end, one.low, high);
+		}
 		for (int k = 0; k < 3; k++)
 		{
 			one.low[k] *= rock->scale;
@@ -2749,6 +2763,11 @@ static void surface_look(const void *context, const float at[3], rock_told_t *to
 	{
 		float in_plan[3] = { at[0] / rock->scale, at[1] / rock->scale, at[2] / rock->scale };
 
+		if (rock->with_bones)
+		{
+			bones_look(&rock->bones, in_plan, told);
+			return;
+		}
 		wood_look(&rock->wood, in_plan, told);
 		return;
 	}
@@ -2970,6 +2989,21 @@ bool rock_grow(const rock_plan_t *plan, const rock_settings_t *settings, prop_me
 		}
 		rock.wood_end = rock.wood.piece_count;
 	}
+	if (plan->bones.bone_count > 0)
+	{
+		rock.with_wood = rock.with_bones = true;
+		if (plan->wood_count > 0 || plan->stone != ROCK_WOOD)
+		{
+			rock_error("Bones are for a plan of their own, its stone wood");
+			fins_ok = false;
+		}
+		else if (!bones_create(&rock.bones, &plan->bones))
+		{
+			rock_error("Out of memory for the bones");
+			fins_ok = false;
+		}
+		rock.wood_end = rock.bones.bone_count;
+	}
 	for (int i = 0; i < plan->boulder_count; i++)
 	{
 		boulder_create(&rock.boulders[rock.boulder_count++], &plan->boulders[i]);
@@ -2981,7 +3015,7 @@ bool rock_grow(const rock_plan_t *plan, const rock_settings_t *settings, prop_me
 	}
 	rock.finest = settings->step;
 	// (wood is meshed on grids of its own: this one is for the light alone)
-	ok = ok && grid_create(&rock, settings->step * (rock.with_wood ? WOOD_LIGHT_STEP : 1.0f));
+	ok = ok && grid_create(&rock, settings->step * (rock.with_bones ? BONE_LIGHT_STEP : rock.with_wood ? WOOD_LIGHT_STEP : 1.0f));
 	if (ok)
 	{
 		report.blocks = rock.block_count;
@@ -3115,7 +3149,7 @@ bool rock_grow(const rock_plan_t *plan, const rock_settings_t *settings, prop_me
 	}
 	if (ok && settings->texture_size > 0)
 	{
-		rock_surface_t surface = { .context = &rock, .distance = surface_distance, .solid = surface_solid, .look = surface_look, .step = rock.step, .stone = plan->stone, .lichen = plan->lichen, .reach = rock.with_wood ? 0.6f : 0.0f };
+		rock_surface_t surface = { .context = &rock, .distance = surface_distance, .solid = surface_solid, .look = surface_look, .step = rock.step, .stone = plan->stone, .lichen = plan->lichen, .reach = rock.with_wood ? 0.6f : 0.0f, .fine = rock.with_bones ? 0.25f : 1.0f };
 		int levels = 0;
 
 		while (levels < ROCK_LEVELS && report.triangles[levels] > 0)
@@ -3150,6 +3184,7 @@ bool rock_grow(const rock_plan_t *plan, const rock_settings_t *settings, prop_me
 	}
 	crag_destroy(&rock.crag);
 	wood_destroy(&rock.wood);
+	bones_destroy(&rock.bones);
 	free(rock.blocks);
 	free(rock.grid);
 	free(rock.nears);
@@ -3347,6 +3382,112 @@ static bool next_place(line_t *line, float *out, int count)
 	}
 	line->at++;
 	return true;
+}
+
+static bool read_lump(line_t *line, const char *key, rock_lump_t *lump)
+{
+	static const char *const stuffs[] = { "bone", "antler", "horn", "tooth" };
+	bool ok;
+
+	memset(lump, 0, sizeof(*lump));
+	lump->kind = strcmp(key, "ball") == 0 ? LUMP_BALL : (strcmp(key, "slab") == 0 ? LUMP_SLAB : (strcmp(key, "ring") == 0 ? LUMP_RING : LUMP_ROD));
+	if (lump->kind == LUMP_ROD)
+	{
+		while (lump->point_count < BONE_MAX_POINTS && line->at < line->count && strchr(line->words[line->at], ',') != NULL)
+		{
+			if (!next_place(line, lump->points[lump->point_count++], 4))
+			{
+				return false;
+			}
+		}
+		ok = lump->point_count >= 2;
+	}
+	else
+	{
+		ok = next_place(line, lump->at, 3) && next_place(line, lump->size, lump->kind == LUMP_RING ? 2 : 3);
+	}
+	while (ok && line->at < line->count)
+	{
+		const char *word = line->words[line->at++];
+
+		if (strcmp(word, "both") == 0)
+		{
+			lump->both = true;
+		}
+		else if (strcmp(word, "cut") == 0)
+		{
+			lump->cut = true;
+		}
+		else if (strcmp(word, "straight") == 0)
+		{
+			lump->straight = true;
+		}
+		else if (strcmp(word, "as") == 0 && line->at < line->count)
+		{
+			ok = false;
+			for (int s = 0; s < 4; s++)
+			{
+				if (strcmp(line->words[line->at], stuffs[s]) == 0)
+				{
+					lump->of = (bone_stuff_t)s;
+					ok = true;
+				}
+			}
+			line->at++;
+		}
+		else
+		{
+			ok = strcmp(word, "blend") == 0 ? next_number(line, &lump->blend)
+				: strcmp(word, "round") == 0 ? next_number(line, &lump->round)
+				: strcmp(word, "turn") == 0 ? next_numbers(line, lump->turn, 3)
+				: strcmp(word, "flat") == 0 ? next_number(line, &lump->flat) && next_place(line, lump->flat_way, 3)
+				: false;
+		}
+	}
+	return ok;
+}
+
+static bool read_bone(line_t *line, const rock_bones_t *bones, rock_bone_t *bone)
+{
+	bool ok = false;
+
+	*bone = (rock_bone_t){ .size = 1.0f, .age = 0.6f, .seed = 1u + (uint32_t)bones->bone_count };
+	for (int s = 0; s < bones->shape_count && line->count > 1; s++)
+	{
+		if (strcmp(line->words[1], bones->shapes[s].name) == 0)
+		{
+			bone->shape = s;
+			ok = bones->shapes[s].end > bones->shapes[s].first;
+		}
+	}
+	line->at = 2;
+	ok = ok && next_numbers(line, bone->at, 3);
+	while (ok && line->at < line->count)
+	{
+		const char *word = line->words[line->at++];
+
+		if (strcmp(word, "mirror") == 0)
+		{
+			bone->mirrored = true;
+			continue;
+		}
+		if (strcmp(word, "joined") == 0)
+		{
+			bone->joined = true;
+			continue;
+		}
+		if (strcmp(word, "rest") == 0)
+		{
+			bone->rests = true;
+		}
+		ok = strcmp(word, "turn") == 0 ? next_numbers(line, bone->turn, 3)
+			: strcmp(word, "size") == 0 ? next_number(line, &bone->size) && bone->size > 0.0f
+			: strcmp(word, "rest") == 0 ? next_number(line, &bone->sink)
+			: strcmp(word, "age") == 0 ? next_number(line, &bone->age)
+			: strcmp(word, "seed") == 0 ? next_seed(line, &bone->seed)
+			: false;
+	}
+	return ok;
 }
 
 // A part reaches to there
@@ -3829,6 +3970,50 @@ bool rock_plan_load(rock_plan_t *plan, const char *path)
 				plan->machine_count++;
 			}
 		}
+		else if (strcmp(key, "shape") == 0)
+		{
+			rock_shape_t *shape = &plan->bones.shapes[plan->bones.shape_count < BONE_MAX_SHAPES ? plan->bones.shape_count : 0];
+
+			stack = NULL;
+			fin = NULL;
+			crag = NULL;
+			ok = plan->bones.shape_count < BONE_MAX_SHAPES && (line.count == 2 || (line.count == 4 && strcmp(line.words[2], "unit") == 0));
+			if (ok)
+			{
+				snprintf(shape->name, sizeof(shape->name), "%.31s", line.words[1]);
+				shape->unit = 1.0f;
+				shape->first = shape->end = plan->bones.lump_count;
+				line.at = 3;
+				ok = line.count == 2 || next_number(&line, &shape->unit);
+				plan->bones.shape_count++;
+			}
+		}
+		else if (strcmp(key, "ball") == 0 || strcmp(key, "slab") == 0 || strcmp(key, "rod") == 0 || (strcmp(key, "ring") == 0 && line.count > 1 && strchr(line.words[1], ',') != NULL))
+		{
+			ok = plan->bones.shape_count > 0 && plan->bones.lump_count < BONE_MAX_LUMPS && read_lump(&line, key, &plan->bones.lumps[plan->bones.lump_count]);
+			if (ok)
+			{
+				plan->bones.shapes[plan->bones.shape_count - 1].end = ++plan->bones.lump_count;
+			}
+		}
+		else if (strcmp(key, "bone") == 0)
+		{
+			rock_bone_t *bone = &plan->bones.bones[plan->bones.bone_count < BONE_MAX_BONES ? plan->bones.bone_count : 0];
+
+			ok = plan->bones.bone_count < BONE_MAX_BONES && read_bone(&line, &plan->bones, bone);
+			if (ok)
+			{
+				rock_part_t *part = plan->part_count > 0 ? &plan->parts[plan->part_count - 1] : NULL;
+
+				if (part != NULL)
+				{
+					bone->at[0] += part->at[0];
+					bone->at[2] += part->at[1];
+					grow_part(part, bone->at[0], bone->at[2]);
+				}
+				plan->bones.bone_count++;
+			}
+		}
 		else if (strcmp(key, "tent") == 0)
 		{
 			static const char *const names[TENT_KIND_COUNT] = { "ridge", "low_ridge", "fly", "lean_to", "pavilion", "long", "square", "bell", "stall", "dome", "tunnel", "army" };
@@ -3925,7 +4110,7 @@ bool rock_plan_load(rock_plan_t *plan, const char *path)
 			ok = strcmp(key, "moss") == 0 ? next_number(&line, &plan->moss)
 				: strcmp(key, "lichen") == 0 ? next_number(&line, &plan->lichen)
 				: strcmp(key, "scale") == 0 ? next_number(&line, &plan->scale) && plan->scale >= 0.1f && plan->scale <= 20.0f
-				: strcmp(key, "step") == 0 ? next_number(&line, &plan->step) && plan->step >= 0.005f && plan->step <= 0.5f
+				: strcmp(key, "step") == 0 ? next_number(&line, &plan->step) && plan->step >= 0.001f && plan->step <= 0.5f
 				: strcmp(key, "texture_meters") == 0 ? next_number(&line, &plan->texture_meters)
 				: false;
 		}

@@ -35,6 +35,7 @@
 //   machine KIND [seed N]        drum, red_drum, jerrycan, red_jerrycan, solar_panel, diesel_generator, reactor
 //   sheet poles|wattle           all its limbs wrapped in one sheet of skins: rock_poles.h
 //   limb, board, nail            wood: rock_wood.h has what follows
+//   shape, bone                  bones, and the clay they are modelled in: rock_bone.h
 //   part NAME X Z                the boulders and the wood after it are an object of their own, NAME.pobj beside --out, their places
 //                                from its middle; X Z: where it lies while it is made, clear of the others (3 m or so).
 //                                All a plan's parts share the one set of textures
@@ -73,6 +74,7 @@
 #include "rock_machines.h"
 #include "rock_household.h"
 #include "rock_wood.h"
+#include "rock_bone.h"
 
 #define ROCK_MAX_JOINTS 4
 #define ROCK_MAX_BEDS 24
@@ -179,6 +181,7 @@ typedef struct
 	rock_wood_t wood[ROCK_MAX_WOOD];
 	int nail_count;
 	float nails[WOOD_MAX_NAILS][3];
+	rock_bones_t bones;
 	int part_count;
 	rock_part_t parts[ROCK_MAX_PARTS];
 } rock_plan_t;

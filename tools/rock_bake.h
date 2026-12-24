@@ -49,6 +49,7 @@ typedef struct
 	float step;                                                  // solid's cells (meters)
 	rock_stone_t stone;
 	float reach;                                                 // how far what hides the light from it may be (meters; 0: 3.5)
+	float fine;                                                  // how small its forms are, by a rock's (0: 1)
 	float lichen;                                                // how much of it is to grow (0..1): its round patches
 } rock_surface_t;
 

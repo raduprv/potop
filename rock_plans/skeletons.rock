@@ -1,0 +1,600 @@
+# Skeletons lying on their sides: rock_bone.h says how they are modelled. In centimeters
+
+stone wood
+moss 0.2
+lichen 0
+step 0.004
+triangles 170000 52000 17000 6500
+
+shape femur unit 0.01
+rod 0,0,-12.5,1.6 0.1,0.5,-5,1.2 0,0.6,4,1.2 0,0.2,12,1.8 blend 0.5
+rod 0,0,-12.5,1.4 2.0,0,-14,1.1 blend 0.9
+ball 2.7,0.1,-14.4 1.55,1.55,1.55 blend 0.5
+ball -1.0,0.2,-14 1.4,1.7,2.1 blend 1
+ball 1.35,-0.9,13.6 1.25,1.9,2.0 both blend 0.7
+ball 0,1.5,14.4 0.9,1.0,2.4 cut blend 0.5
+ball 0,-1.6,15 0.65,1.6,1.4 cut blend 0.4
+
+shape tibia unit 0.01
+rod 0,0,-14.5,2.0 0,0.3,-10,1.5 0,0.1,0,1.05 0,0,10,1.05 0,0,14.5,1.4 blend 0.5
+ball 1.5,-0.2,-15.6 1.5,1.7,1.1 both blend 0.8
+rod 0,1.9,-14.6,0.9 0,1.4,-8,0.5 blend 1
+ball 0.9,0,15.6 0.8,1.5,0.9 both blend 0.5
+
+shape humerus unit 0.01
+rod 0,0,-9.5,1.9 0.3,0.3,-3,1.35 0,0,5,1.3 0,0,9.5,1.7 blend 0.5
+ball 0,-0.9,-11.2 1.9,1.8,1.6 blend 0.7
+ball -1.3,1.0,-10.8 1.1,1.3,1.8 blend 0.7
+rod -1.7,0,10.6,1.35 1.7,0,10.6,1.25 blend 0.7
+ball 0,-1.4,9.6 0.7,1.0,1.1 cut blend 0.4
+
+shape radius unit 0.01
+rod 0,0,-12,1.6 0,0.5,-4,1.15 0,0.5,5,1.15 0,0,12.5,1.6 flat 1.25 1,0,0 blend 0.5
+rod 0,-1.4,-17,0.9 0,-1.5,-13,1.1 0,-0.9,-6,0.6 0,-0.3,2,0.35 flat 0.65 1,0,0 blend 0.7
+ball 0,-0.2,-13.6 0.9,1.2,1.0 cut blend 0.3
+
+shape cannon unit 0.01
+rod 0,0,-11,1.35 0,0,-5,0.95 0,0,5,0.95 0,0,10.5,1.3 blend 0.4
+ball 0.75,0,12 0.62,1.25,1.15 both blend 0.4
+rod 0,1.1,-9,0.22 0,1.0,10,0.22 cut blend 0.4
+
+shape toe unit 0.01
+rod 0.95,0,-3,0.85 0.95,0,0,0.6 0.95,0,2.4,0.75 both blend 0.3
+rod 0,0,-3.2,0.8 0,0,-2.6,0.5 blend 0.6
+rod 0.95,0,3.4,0.7 1.0,-0.1,5.4,0.65 both blend 0.35
+rod 1.05,-0.2,6.4,1.0 1.1,-0.7,9.6,0.35 flat 0.7 1,0,0 both blend 0.5 as horn
+
+shape paw unit 0.01
+ball 0,0,-3.6 2.1,0.8,1.0
+rod -1.5,0,-3.5,0.62 -1.72,0.25,0,0.55 -1.95,0,3,0.60 blend 0.3
+rod -1.98,0,3.4,0.55 -2.10,0.2,5.4,0.5 blend 0.4
+rod -2.13,0.1,5.7,0.5 -2.17,-0.35,7.6,0.14 blend 0.35 as horn
+rod -0.5,0,-3.5,0.62 -0.57,0.25,0,0.55 -0.65,0,3.9,0.60 blend 0.3
+rod -0.66,0,4.3,0.55 -0.70,0.2,6.3,0.5 blend 0.4
+rod -0.71,0.1,6.6,0.5 -0.72,-0.35,8.5,0.14 blend 0.35 as horn
+rod 0.5,0,-3.5,0.62 0.57,0.25,0,0.55 0.65,0,3.9,0.60 blend 0.3
+rod 0.66,0,4.3,0.55 0.70,0.2,6.3,0.5 blend 0.4
+rod 0.71,0.1,6.6,0.5 0.72,-0.35,8.5,0.14 blend 0.35 as horn
+rod 1.5,0,-3.5,0.62 1.72,0.25,0,0.55 1.95,0,3,0.60 blend 0.3
+rod 1.98,0,3.4,0.55 2.10,0.2,5.4,0.5 blend 0.4
+rod 2.13,0.1,5.7,0.5 2.17,-0.35,7.6,0.14 blend 0.35 as horn
+
+shape rib unit 0.01
+rod 0,0,0,0.75 2.4,0.7,-0.2,0.45 6,0,-0.7,0.42 10.5,-4,-1.8,0.40 13.6,-11,-3.2,0.38 13.8,-19,-4.4,0.36 11.5,-26,-5.2,0.36 8.5,-30,-5.5,0.42 flat 2.1 0,0,1
+ball 2.4,0.9,-0.2 0.7,0.6,0.7 blend 0.3
+
+shape rib_broken unit 0.01
+rod 0,0,0,0.75 2.4,0.7,-0.2,0.45 6,0,-0.7,0.42 10.5,-4,-1.8,0.40 13.3,-10,-3.0,0.34 13.9,-13,-3.5,0.12 flat 2.1 0,0,1
+ball 2.4,0.9,-0.2 0.7,0.6,0.7 blend 0.3
+
+shape thoracic unit 0.01
+rod 0,0,-1.55,1.5 0,0,0,1.23 0,0,1.55,1.5 straight blend 0.4
+ball 0,1.88,0 1.58,1.27,1.47 blend 0.5
+rod 0,2.25,0,0.63 0,6.18,-2.00,0.45 0,10.00,-4.0,0.57 flat 2.4 0,0,1 blend 0.6
+rod 0.90,1.35,0,0.68 3.3,1.35,-0.48,0.39 flat 1.2 0,0,1 both blend 0.5
+rod 0.83,2.25,0.93,0.48 0.90,2.40,2.25,0.36 both blend 0.4
+rod 0,1.72,-4.65,0.68 0,1.72,4.65,0.68 cut blend 0.2
+
+shape lumbar unit 0.01
+rod 0,0,-2.1,1.6 0,0,0,1.31 0,0,2.1,1.6 straight blend 0.4
+ball 0,2.00,0 1.68,1.36,1.99 blend 0.5
+rod 0,2.40,0,0.67 0,3.58,-0.30,0.48 0,5.20,-0.6,0.61 flat 2.4 0,0,1 blend 0.6
+rod 0.96,1.44,0,0.72 7.2,1.44,-0.07,0.42 flat 2.2 0,0,1 both blend 0.5
+rod 0.88,2.40,1.26,0.51 0.96,2.56,3.04,0.38 both blend 0.4
+rod 0,1.84,-6.300000000000001,0.72 0,1.84,6.300000000000001,0.72 cut blend 0.2
+
+shape cervical unit 0.01
+rod 0,0,-2.9,1.7 0,0,0,1.39 0,0,2.9,1.7 straight blend 0.4
+ball 0,2.12,0 1.78,1.44,2.75 blend 0.5
+rod 0,2.55,0,0.71 0,2.42,-0.10,0.51 0,3.00,-0.2,0.65 flat 2.4 0,0,1 blend 0.6
+rod 1.02,1.53,0,0.77 3.6,1.53,-0.02,0.44 flat 2.8 0,0,1 both blend 0.5
+rod 0.94,2.55,1.74,0.54 1.02,2.72,4.21,0.41 both blend 0.4
+rod 0,1.95,-8.7,0.77 0,1.95,8.7,0.77 cut blend 0.2
+
+shape caudal unit 0.01
+rod 0,0,-1.3,0.75 0,0,0,0.61 0,0,1.3,0.75 straight blend 0.4
+ball 0,0.94,0 0.79,0.64,1.23 blend 0.5
+rod 0,1.12,0,0.32 0,1.02,-0.10,0.22 0,1.25,-0.2,0.29 flat 2.4 0,0,1 blend 0.6
+rod 0.45,0.68,0,0.34 1.3,0.68,-0.02,0.20 flat 1.6 0,0,1 both blend 0.5
+rod 0.41,1.12,0.78,0.24 0.45,1.20,1.89,0.18 both blend 0.4
+rod 0,0.86,-3.9000000000000004,0.34 0,0.86,3.9000000000000004,0.34 cut blend 0.2
+
+shape scapula unit 0.01
+rod 0,0,0,1.5 0,0,4,1.35 0,0.3,8,2.0 0,0.8,16,3.9 0,1.4,25,6.3 flat 0.13 1,0,0 blend 0.4
+rod 0,0,-0.6,1.5 0,0,2.5,1.3 flat 0.8 1,0,0 blend 1.2
+rod 0.7,0.3,5,0.35 1.9,0.3,8,0.42 1.5,0.9,16,0.4 0.5,1.6,24.5,0.3 blend 0.8
+ball 0,0,-2.3 1.3,1.3,1.1 cut blend 0.4
+ball 0,1.6,33.5 3,9,4 cut blend 0.6
+
+shape pelvis unit 0.01
+rod 3.6,0,0,1.8 4.4,1.6,7,1.25 6.0,3.0,13,1.9 8.0,3.4,17,3.2 flat 0.42 0.3,1,0 both blend 0.8
+rod 4.4,3.0,14.5,1.3 1.8,3.4,15.5,1.2 both blend 1
+rod 3.6,-0.2,-1,1.7 4.0,-0.6,-8,1.35 4.6,0.4,-13,1.6 5.2,1.6,-14.5,1.3 flat 0.6 0,1,0 both blend 0.8
+rod 3.5,-1.4,1,1.3 0,-3.2,0.5,1.15 blend 0.8 both
+rod 4.0,-1.2,-9,1.1 0,-3.0,-7.5,1.0 0,-3.2,0,1.0 flat 0.6 0,1,0 both blend 0.8
+ball 5.2,-0.3,-0.2 1.6,1.8,1.8 both cut blend 0.4
+rod 0,3.4,18,2.0 0,3.6,10,1.6 0,3.4,3,1.0 flat 1.5 1,0,0 blend 1
+rod 0,5.4,17,0.7 0,5.2,5,0.5 flat 1.5 0,0,1 blend 1
+
+shape stag unit 0.01
+ball 0,7.8,-7.5 4.9,4.4,6.4
+ball 0,9.4,0.5 5.2,2.5,5.8 blend 2.5
+ball 0,6.0,-12.2 3.9,3.6,2.4 blend 1.5
+rod 0,3.8,-12.5,1.6 0,3.6,-3,1.7 0,4.6,3,2 blend 1.5
+rod 0,6.4,2,4.0 0,6.2,7,3.7 0,5.7,12,2.9 0,4.9,16,2.1 flat 0.92 0,1,0 blend 2.5
+rod 1.0,9.4,3,1.2 1.05,8.9,8,1.1 0.95,8.0,13,0.9 0.8,7.1,17,0.55 flat 0.6 0,1,0 both blend 0.8
+rod 2.9,2.5,1.5,1.3 2.9,2.4,8,1.25 2.3,2.8,14,0.9 1.6,3.4,18,0.6 both blend 1.2
+rod 1.9,5.4,12.5,1.0 1.7,4.4,17,0.75 1.35,3.3,21,0.7 0.95,2.8,23.8,0.55 flat 0.55 1,0.3,0 both blend 0.7
+ball 0,6.4,19.0 1.45,1.7,5.4 cut blend 0.4
+rod 0,3.4,17,0.55 0,2.6,25,0.8 cut blend 0.2
+ball 0,0.9,6 1.7,2.0,8.5 cut blend 0.6
+ball 5.4,7.6,1.5 3.6,2.45,2.5 both cut blend 0.5
+ring 6.0,7.7,1.6 2.6,0.5 turn 66 -8 0 both blend 0.9
+rod 6.3,5.5,3.6,0.8 7.0,5.2,-0.5,0.65 6.6,5.5,-4.5,0.55 5.3,5.9,-7.5,0.7 4.2,6.0,-9,0.9 flat 0.6 1,0,0 both blend 0.7
+rod 6.0,5.6,4,1.0 4.4,4.2,7.5,0.9 3.2,3.4,10,0.7 both blend 1.6
+ball 4.2,7.4,6.6 0.8,0.8,1.5 both cut blend 0.5
+ball 3.4,4.4,-9.5 1.3,1.5,1.7 both blend 0.7
+ball 1.7,4.0,-14.2 1.2,1.6,1.4 both blend 0.5
+ball 0,4.9,-15 1.35,1.3,2.8 cut blend 0.4
+rod 3.4,3.8,-11.5,0.8 3.5,1.9,-12,0.5 both blend 0.5
+rod 1.5,3.2,-2,0.5 1.8,1.9,1,0.5 flat 0.45 1,0,0 both blend 0.5
+slab 3.0,1.2,2.6 0.72,1.2,0.75 round 0.32 both as tooth
+slab 3.05,1.15,4.4 0.76,1.2,0.78 round 0.34 both as tooth
+slab 3.0,1.15,6.2 0.74,1.15,0.78 round 0.33 both as tooth
+slab 2.85,1.25,7.9 0.66,1.05,0.68 round 0.30 both as tooth
+slab 2.7,1.35,9.4 0.6,1,0.6 round 0.27 both as tooth
+slab 2.5,1.5,10.8 0.52,0.95,0.56 round 0.23 both as tooth
+rod 3.3,10.6,-2.8,1.7 4.4,13.4,-4.4,1.65 both blend 1.4
+ring 4.6,13.9,-4.7 1.95,0.75 turn 110 -62 0 both blend 0.4 as antler
+rod 4.6,13.8,-4.7,1.9 7.4,18.5,-8.5,1.85 13.5,27,-13.5,1.65 20.5,38,-15.5,1.5 25,50,-12.5,1.4 26,61,-6.5,1.25 23.5,71,-1.5,0.9 21,77,1.5,0.2 both blend 0.5 as antler
+rod 5.6,15.6,-5.6,1.3 7.8,16.4,1,1.2 10.5,18.4,8,0.95 11.6,23.5,13.5,0.6 11.2,28,15.8,0.15 both blend 0.9 as antler
+rod 8.6,20.2,-9.6,1.2 12,21.5,-3.5,1.05 15,25.5,2.5,0.75 16,31,6,0.15 both blend 0.9 as antler
+rod 18,34,-15,1.25 22.5,35.5,-9,1.05 26.5,40,-3,0.75 28,46.5,0.5,0.15 both blend 0.9 as antler
+rod 25.8,57,-9,1.2 29.5,63,-9.5,1.0 31.5,70,-9,0.7 31.5,76.5,-7,0.15 both blend 1.0 as antler
+rod 25,65,-4.5,1.0 20.5,69.5,-8.5,0.8 17.5,75.5,-10,0.15 both blend 0.9 as antler
+
+shape deer_jaw unit 0.01
+rod 3.4,0,-0.4,0.8 3.2,-1.2,0.4,1.4 2.9,-5.2,1.4,2.0 2.5,-7.0,5,1.7 2.0,-6.2,11,1.35 1.4,-5.4,18,0.95 0.9,-5.0,24,0.75 0.5,-4.8,27,0.7 flat 0.4 1,0,0 both blend 0.6
+rod 3.3,-1.6,1.2,0.9 3.5,2.0,-0.2,0.35 flat 0.45 1,0,0 both blend 0.6
+rod 0,-5.0,23.5,0.7 0,-4.7,27.5,0.6 blend 0.6
+slab 2.5,-4.6,6.4 0.5,0.95,1.0 round 0.23 both as tooth
+slab 2.4,-4.6,8.6 0.48,0.95,0.95 round 0.22 both as tooth
+slab 2.2,-4.7,10.6 0.45,0.9,0.85 round 0.20 both as tooth
+slab 2.05,-4.8,12.3 0.4,0.8,0.7 round 0.18 both as tooth
+slab 1.9,-4.9,13.8 0.36,0.7,0.6 round 0.16 both as tooth
+rod 0.32,-4.6,27.2,0.3 0.40,-4.0,29.2,0.32 flat 0.6 0,1,0 both as tooth
+rod 0.95,-4.6,27.2,0.3 1.19,-4.0,29.2,0.32 flat 0.6 0,1,0 both as tooth
+rod 1.5,-4.6,27.2,0.3 1.88,-4.0,29.2,0.32 flat 0.6 0,1,0 both as tooth
+
+shape wolf unit 0.01
+ball 0,8,-7 3.3,3.1,4.8
+rod 0,10.4,-2.5,0.5 0,11.3,-7.5,0.6 0,11.2,-12.6,0.55 flat 0.5 1,0,0 blend 1.4
+ball 0,8.4,-11 3.3,3.1,1.6 blend 1
+ball 0,8.8,-0.6 2.9,2.1,3.6 blend 1.5
+rod 1.4,10,-0.6,0.8 3.3,9.5,-0.3,0.45 both blend 0.8
+rod 0,5.6,-10,1.3 0,5.4,-3,1.2 0,6,2,1.6 blend 1
+rod 0,7.5,1.0,2.8 0,6.9,5,2.25 0,6.3,10,1.85 0,5.9,13,1.6 flat 0.95 0,1,0 blend 1.4
+rod 1.9,5.3,1.5,0.9 1.75,5.0,7,0.75 1.5,5,11.4,0.8 0.8,4.9,13.4,0.6 both blend 0.8
+ball 0,7.3,13.9 1.05,1.0,2.4 cut blend 0.3
+ball 0,3.6,5 1.1,1.6,9 cut blend 0.5
+ball 3.9,7.9,1.0 2.3,1.8,2.3 both cut blend 0.6
+ball 4.0,8.4,-4.5 1.7,2.6,3.6 both cut blend 0.8
+rod 2.6,6.2,4.4,0.95 4.6,6.0,2.4,0.85 6.1,6.1,-1.2,0.72 6.2,6.5,-4.6,0.68 4.4,7.0,-7.4,0.9 3.0,7.2,-8.2,1.0 flat 0.5 1,0,0 both blend 0.7
+rod 5.3,6.3,1.0,0.6 5.2,7.7,0.1,0.35 both blend 0.6
+ball 1.8,5.3,-7.4 1.1,1.1,1.5 both blend 0.4
+ball 0.95,5.7,-12.3 0.8,1.0,0.9 both blend 0.3
+ball 0,6.4,-13 0.9,0.9,1.8 cut blend 0.3
+ball 2.0,6.6,6.4 0.7,0.35,0.5 both cut blend 0.2
+rod 1.62,5.4,11.0,0.62 1.85,3.7,11.5,0.52 1.8,2.3,11.0,0.08 both blend 0.1 as tooth
+rod 1.65,4.8,3.2,0.62 1.75,3.75,3.7,0.12 flat 0.55 1,0,0 both as tooth
+slab 0.35,4.35,13.7 0.26,0.6,0.26 round 0.12 both as tooth
+slab 0.88,4.35,13.45 0.28,0.62,0.28 round 0.13 both as tooth
+slab 1.35,4.35,12.9 0.32,0.7,0.32 round 0.14 both as tooth
+slab 1.55,4.35,9.2 0.22,0.5,0.42 round 0.10 both as tooth
+slab 1.68,4.3,7.6 0.25,0.55,0.55 round 0.11 both as tooth
+slab 1.8,4.3,5.8 0.28,0.6,0.6 round 0.13 both as tooth
+slab 1.95,4.2,3.7 0.42,0.75,1.0 round 0.19 both as tooth
+slab 1.75,4.45,1.9 0.72,0.5,0.5 round 0.23 both as tooth
+
+shape wolf_jaw unit 0.01
+rod 2.6,0,0,0.55 3.9,0,0,0.5 both
+rod 3.2,0,0.3,0.9 3.0,-1.2,1.6,1.15 2.4,-1.9,5,1.05 1.9,-1.9,9.5,1.0 1.25,-1.5,13.5,0.95 0.6,-1.2,17,0.8 flat 0.5 1,0,0 both blend 0.6
+rod 3.2,-0.5,1.6,1.2 3.4,1.6,1.1,0.9 3.4,3.0,0.5,0.45 flat 0.3 1,0,0 both blend 0.6
+rod 3.1,-1.2,0.8,0.6 3.0,-1.6,-0.8,0.35 both blend 0.5
+ball 0,-1.4,16.4 1.0,0.8,1.5 blend 0.6
+rod 1.0,-1.1,16.9,0.55 1.45,0.5,17.3,0.45 1.45,1.8,16.9,0.08 both blend 0.1 as tooth
+slab 0.3,-0.45,17.8 0.2,0.5,0.22 round 0.09 both as tooth
+slab 0.72,-0.45,17.6 0.22,0.5,0.22 round 0.10 both as tooth
+slab 1.45,-0.75,14.2 0.2,0.5,0.4 round 0.09 both as tooth
+slab 1.6,-0.8,12.6 0.24,0.55,0.5 round 0.11 both as tooth
+slab 1.8,-0.85,11.0 0.26,0.6,0.55 round 0.12 both as tooth
+slab 2.05,-0.9,8.9 0.38,0.8,1.0 round 0.17 both as tooth
+slab 2.3,-1.0,7.0 0.4,0.55,0.55 round 0.18 both as tooth
+
+shape cow unit 0.01
+ball 0,12.0,-6 8.6,4.4,11
+ball 0,9,-10 7.2,6.5,6 blend 2
+ball 0,9.5,-14.5 8,6.6,2.8 blend 2
+rod -7.5,15,-14,2.1 0,16.2,-14.8,2.2 7.5,15,-14,2.1 blend 2
+rod 0,5.5,-14,2.4 0,5.2,-2,2.4 0,6.5,4,3 blend 2
+rod 0,10,2,6.6 0,9.2,10,5.5 0,8.2,19,4.6 0,6.8,27,3.6 flat 0.95 0,1,0 blend 4
+rod 1.7,14,5,1.7 1.7,13.0,14,1.6 1.5,11.5,23,1.25 1.2,10.4,28.5,0.7 flat 0.55 0,1,0 both blend 1.2
+rod 4.8,4.4,1,2.0 4.8,4.2,11,1.9 3.9,4.8,21,1.4 2.9,5.2,28,1.0 both blend 2
+rod 3.7,8.2,20,1.6 3.4,6.4,27,1.2 2.9,4.8,33.5,1.15 1.8,4.2,37.5,0.95 flat 0.5 1,0.3,0 both blend 1.2
+ball 0,9.0,30.5 2.6,2.7,8.8 cut blend 0.7
+rod 0,5.0,28,0.8 0,3.6,41,1.3 cut blend 0.3
+ball 0,1.6,11 2.9,3.4,14 cut blend 1
+ball 8.6,11,0.2 5.2,3.5,3.6 both cut blend 0.8
+ring 9.6,11.2,0.2 3.7,0.85 turn 64 -8 0 both blend 1.4
+rod 9.8,8,3.4,1.3 11,7.6,-2.5,1.1 10.2,8.2,-8.5,1.0 8,8.8,-12.5,1.3 flat 0.6 1,0,0 both blend 1.2
+rod 9.4,8,4.5,1.6 7.2,6.6,9.5,1.4 5.4,5.6,14.5,1.1 both blend 2.4
+ball 9.5,12.0,-8.8 2.8,2.6,4.0 both cut blend 1
+ball 2.5,5.6,-17.2 1.7,2.2,1.7 both blend 0.8
+ball 0,6.8,-18 1.9,1.8,3.4 cut blend 0.6
+rod 5.4,6,-14.5,1.2 5.4,2.8,-15,0.7 both blend 0.8
+rod 7.6,14.8,-13.6,3.1 11.5,15.8,-14.4,3.0 both blend 1.6
+rod 10.5,15.6,-14.2,3.2 16,17,-14.3,3.0 23,19.5,-11,2.5 29,24,-5,1.9 31.8,30.5,0,1.2 31.3,36.5,3,0.25 both blend 0.25 as horn
+slab 4.8,1.9,2 1.2,2,1.35 round 0.54 both as tooth
+slab 4.9,1.8,5 1.25,2,1.4 round 0.56 both as tooth
+slab 4.9,1.8,8 1.2,2,1.35 round 0.54 both as tooth
+slab 4.7,2,10.7 1.05,1.8,1.15 round 0.47 both as tooth
+slab 4.4,2.2,13.1 0.95,1.7,1.0 round 0.43 both as tooth
+slab 4.1,2.4,15.2 0.85,1.6,0.9 round 0.38 both as tooth
+
+shape horse unit 0.01
+ball 0,14,-11 5.2,5,8
+rod 0,18.4,-5,0.9 0,18.8,-13,0.9 0,17.6,-19.5,1.4 flat 0.6 1,0,0 blend 2.2
+ball 0,13,-18 5,4.6,2.6 blend 2
+ball 0,15,1 7.4,3.4,8 blend 3
+rod 0,8.5,-17,2.2 0,8.5,-4,2.2 0,9,6,3 blend 2
+rod 0,11.4,3,6.2 0,10.8,13,5.3 0,9.8,23,4.1 0,8.6,32,3.1 flat 0.98 0,1,0 blend 4
+rod 1.6,16.4,6,1.8 1.6,15,17,1.6 1.3,13,28,1.3 0.6,11.4,37.5,0.5 flat 0.7 0,1,0 both blend 1.4
+rod 4.6,5.4,1,2.0 4.6,5.2,12,1.9 3.8,5.6,21,1.4 2.6,5.6,31,1.2 2.5,4.6,39,1.5 1.2,3.9,44,1.3 both blend 1.8
+rod 3.6,9.6,24,1.6 2.9,8.4,33,1.2 2.5,6.4,40,1.2 1.5,4.8,43.5,1.1 flat 0.55 1,0,0 both blend 1.2
+ball 0,9.2,36.5 2.0,2.8,7.6 cut blend 0.6
+ball 0,2.4,14 2.6,3.4,20 cut blend 1
+rod 0,5,31,0.7 0,4.4,41,0.7 cut blend 0.3
+ball 7.4,13.4,-0.5 4.6,3.2,3.4 both cut blend 0.9
+ring 8.2,13.4,-0.5 3.3,0.72 turn 72 -8 0 both blend 1.1
+rod 8.2,10.4,3.6,1.4 9.4,10.2,-2,1.2 9.2,11.2,-8,1.2 7.6,12.2,-12.5,1.4 5,12.6,-15.5,1.5 flat 0.55 1,0,0 both blend 1.2
+rod 8.0,10.2,4,1.3 6.6,9,10,0.9 5.2,8,17,0.6 both blend 1.8
+ball 7.6,14.6,-8.4 2.8,3.6,4.2 both cut blend 1.2
+ball 2.2,8.6,-20.4 1.6,2.2,1.6 both blend 0.7
+ball 0,10,-21 1.8,1.8,3.4 cut blend 0.6
+rod 4.4,9,-18,1.1 4.6,5.2,-19,0.6 both blend 0.8
+slab 4.6,2.8,2 1.3,2.2,1.35 round 0.59 both as tooth
+slab 4.7,2.7,4.9 1.3,2.2,1.4 round 0.59 both as tooth
+slab 4.7,2.7,7.8 1.3,2.2,1.4 round 0.59 both as tooth
+slab 4.6,2.7,10.7 1.3,2.2,1.4 round 0.59 both as tooth
+slab 4.4,2.8,13.6 1.25,2.2,1.4 round 0.56 both as tooth
+slab 4.1,2.9,16.6 1.15,2.1,1.5 round 0.52 both as tooth
+rod 0.85,4,43.6,0.95 0.8925,2.2,45.300000000000004,0.75 both as tooth
+rod 2.4,4,42.6,0.95 2.52,2.2,44.300000000000004,0.75 both as tooth
+rod 3.3,4,40.8,0.95 3.465,2.2,42.5,0.75 both as tooth
+
+part skeleton_deer 0 0
+bone thoracic -0.0028 0.0000 0.0006 turn -0.8 -0.0 85.8 size 1.000 rest 0.0035 age 0.67 seed 1101
+bone thoracic -0.0020 0.0000 -0.0337 turn 2.3 -0.0 83.5 size 1.000 rest 0.0035 age 0.78 seed 1102
+bone thoracic -0.0031 0.0000 -0.0705 turn 11.3 -0.0 93.7 size 1.000 rest 0.0035 age 0.67 seed 1103
+bone thoracic -0.0099 0.0000 -0.1390 turn 1.7 -0.0 91.2 size 1.000 rest 0.0035 age 0.72 seed 1104
+bone thoracic -0.0139 0.0000 -0.1746 turn -5.4 -0.0 89.1 size 1.000 rest 0.0035 age 0.72 seed 1105
+bone thoracic -0.0106 0.0000 -0.2116 turn 4.0 -0.0 89.7 size 1.000 rest 0.0035 age 0.77 seed 1106
+bone thoracic -0.0076 0.0000 -0.2465 turn -1.2 -0.0 85.0 size 1.000 rest 0.0035 age 0.66 seed 1107
+bone thoracic -0.0020 0.0000 -0.3147 turn -1.8 -0.0 87.0 size 1.000 rest 0.0035 age 0.75 seed 1108
+bone thoracic -0.0040 0.0000 -0.3439 turn -7.1 -0.0 92.1 size 1.000 rest 0.0035 age 0.66 seed 1109
+bone thoracic 0.0038 0.0000 -0.3854 turn -8.3 -0.0 91.0 size 1.000 rest 0.0035 age 0.67 seed 1110
+bone thoracic 0.0077 0.0000 -0.4196 turn -10.3 -0.0 87.4 size 1.000 rest 0.0035 age 0.73 seed 1111
+bone lumbar 0.0126 0.0000 -0.4484 turn -5.4 -0.0 88.4 size 1.000 rest 0.0035 age 0.78 seed 1112
+bone lumbar 0.0248 0.0000 -0.4994 turn -14.2 -0.0 88.2 size 1.000 rest 0.0035 age 0.84 seed 1113
+bone lumbar 0.0366 0.0000 -0.5433 turn -16.0 -0.0 91.9 size 1.000 rest 0.0035 age 0.81 seed 1114
+bone lumbar 0.0435 0.0000 -0.5900 turn -25.0 -0.0 93.7 size 1.000 rest 0.0035 age 0.66 seed 1115
+bone lumbar 0.0613 0.0000 -0.6334 turn -16.0 -0.0 85.0 size 1.000 rest 0.0035 age 0.51 seed 1116
+bone lumbar 0.0757 0.0000 -0.6805 turn -16.8 -0.0 86.8 size 1.000 rest 0.0035 age 0.71 seed 1117
+bone rib 0.0050 0.0360 -0.0040 turn 0.7 -0.0 70.0 size 0.945 age 0.75 seed 1118
+bone rib 0.0050 0.0150 -0.0020 turn -2.2 -0.0 122.2 size 0.945 mirror age 0.81 seed 1119
+bone rib 0.0013 0.0360 -0.0388 turn -10.6 -0.3 70.2 size 0.999 age 0.65 seed 1120
+bone rib 0.0013 0.0150 -0.0368 turn 0.4 0.4 120.2 size 0.999 mirror age 0.71 seed 1121
+bone rib -0.0015 0.0360 -0.0737 turn 1.2 -0.5 73.9 size 1.046 age 0.63 seed 1122
+bone rib -0.0015 0.0150 -0.0717 turn 8.4 0.7 115.9 size 1.046 mirror age 0.83 seed 1123
+bone rib -0.0036 0.0360 -0.1086 turn -7.0 -0.9 68.1 size 1.085 age 0.71 seed 1124
+bone rib -0.0049 0.0360 -0.1436 turn -5.2 -0.9 73.8 size 1.114 age 0.70 seed 1125
+bone rib -0.0049 0.0150 -0.1416 turn -13.0 1.7 120.5 size 1.114 mirror age 0.57 seed 1126
+bone rib -0.0054 0.0360 -0.1786 turn 11.7 -1.3 72.3 size 1.132 age 0.53 seed 1127
+bone rib -0.0054 0.0150 -0.1766 turn -7.7 1.8 114.8 size 1.132 mirror age 0.76 seed 1128
+bone rib -0.0051 0.0360 -0.2136 turn -13.4 -1.2 75.9 size 1.140 age 0.64 seed 1129
+bone rib -0.0051 0.0150 -0.2116 turn -0.5 2.3 117.0 size 1.140 mirror age 0.64 seed 1130
+bone rib -0.0040 0.0360 -0.2486 turn -16.8 -1.2 78.1 size 1.136 age 0.76 seed 1131
+bone rib -0.0040 0.0150 -0.2466 turn -0.3 2.6 116.6 size 1.136 mirror age 0.60 seed 1132
+bone rib -0.0021 0.0360 -0.2835 turn -8.7 -1.8 74.0 size 1.122 age 0.67 seed 1133
+bone rib -0.0021 0.0150 -0.2815 turn -1.1 3.4 120.6 size 1.122 mirror age 0.64 seed 1134
+bone rib 0.0006 0.0360 -0.3184 turn -16.1 -3.0 66.4 size 1.097 age 0.58 seed 1135
+bone rib 0.0006 0.0150 -0.3164 turn -6.5 3.8 120.0 size 1.097 mirror age 0.68 seed 1136
+bone rib 0.0041 0.0360 -0.3533 turn -22.4 -2.7 70.9 size 1.062 age 0.63 seed 1137
+bone rib 0.0041 0.0150 -0.3513 turn -18.6 4.6 123.7 size 1.062 mirror age 0.73 seed 1138
+bone rib 0.0084 0.0360 -0.3880 turn -15.4 -2.2 76.1 size 1.019 age 0.65 seed 1139
+bone rib 0.0084 0.0150 -0.3860 turn -17.6 4.8 121.2 size 1.019 mirror age 0.55 seed 1140
+bone rib 0.0134 0.0360 -0.4226 turn -23.1 -2.4 76.3 size 0.967 age 0.68 seed 1141
+bone rib 0.0134 0.0150 -0.4206 turn -23.4 5.1 120.4 size 0.967 mirror age 0.72 seed 1142
+bone pelvis 0.1546 0.0000 -0.8423 turn -26.2 -0.0 90.0 size 1.000 rest 0.0200 age 0.64 seed 1143
+bone caudal 0.1642 0.0000 -0.8782 turn -25.1 -0.0 118.9 size 1.000 rest 0.0000 age 0.86 seed 1144
+bone caudal 0.1693 0.0000 -0.9060 turn -20.9 -0.0 62.5 size 0.930 rest 0.0000 age 0.65 seed 1145
+bone caudal 0.1859 0.0000 -0.9270 turn -9.6 -0.0 61.1 size 0.860 rest 0.0000 age 0.85 seed 1146
+bone caudal 0.1829 0.0000 -0.9563 turn -3.8 -0.0 74.2 size 0.790 rest 0.0000 age 0.64 seed 1147
+bone caudal 0.1783 0.0000 -0.9880 turn -0.5 -0.0 97.8 size 0.720 rest 0.0000 age 0.82 seed 1148
+bone caudal 0.1796 0.0000 -1.0079 turn 9.9 -0.0 72.0 size 0.650 rest 0.0000 age 0.79 seed 1149
+bone caudal 0.1790 0.0000 -1.0220 turn 18.2 -0.0 102.9 size 0.580 rest 0.0000 age 0.63 seed 1150
+bone caudal 0.1811 0.0000 -1.0489 turn 21.4 -0.0 91.2 size 0.510 rest 0.0000 age 0.59 seed 1151
+bone femur 0.3166 0.0000 -0.7881 turn 69.0 -0.0 105.9 size 1.000 rest 0.0025 age 0.59 seed 1152
+bone tibia 0.5622 0.0000 -0.8550 turn 141.3 -0.0 82.6 size 1.000 rest 0.0025 age 0.78 seed 1153
+bone cannon 0.7932 0.0000 -1.0275 turn 103.7 -0.0 93.6 size 1.045 rest 0.0025 age 0.69 seed 1154
+bone toe 0.9719 0.0000 -1.0965 turn 114.7 -0.0 111.9 size 1.000 rest 0.0025 age 0.62 seed 1155
+bone scapula 0.2388 0.0000 0.0886 turn -121.5 -0.0 -90.0 size 0.950 rest 0.0060 age 0.77 seed 1156
+bone humerus 0.3370 0.0000 0.0416 turn 122.2 -0.0 91.1 size 0.950 rest 0.0025 age 0.83 seed 1157
+bone radius 0.5825 0.0000 -0.0032 turn 79.5 -0.0 82.8 size 0.950 rest 0.0025 age 0.57 seed 1158
+bone cannon 0.8327 0.0000 0.0038 turn 95.0 -0.0 82.8 size 0.990 rest 0.0025 age 0.75 seed 1159
+bone toe 1.0333 0.0000 -0.0135 turn 101.4 -0.0 86.8 size 1.000 rest 0.0025 age 0.76 seed 1160
+bone femur 0.2977 0.0000 -0.6989 turn 37.0 -0.0 78.7 size 1.000 rest 0.0025 age 0.82 seed 1161
+bone tibia 0.5462 0.0000 -0.6097 turn 101.0 -0.0 85.2 size 1.000 rest 0.0025 age 0.69 seed 1162
+bone cannon 0.8331 0.0000 -0.6902 turn 112.2 -0.0 81.9 size 1.045 rest 0.0025 age 0.58 seed 1163
+bone toe 0.9984 0.0000 -0.7811 turn 136.8 -0.0 82.0 size 1.000 rest 0.0025 age 0.69 seed 1164
+bone scapula 0.2068 0.0000 0.1566 turn -130.3 -0.0 90.0 size 0.950 rest 0.0010 age 0.77 seed 1165
+bone humerus 0.3026 0.0000 0.0840 turn 129.5 -0.0 87.9 size 0.950 rest 0.0025 age 0.80 seed 1166
+bone cannon 0.7641 0.0000 -0.1200 turn 122.8 -0.0 95.4 size 0.990 rest 0.0025 age 0.67 seed 1167
+bone toe 0.9267 0.0000 -0.2185 turn 115.2 -0.0 85.9 size 1.000 rest 0.0025 age 0.68 seed 1168
+bone cervical 0.0053 0.0000 0.0477 turn 5.4 -0.0 95.8 size 1.050 rest 0.0030 age 0.81 seed 1169
+bone cervical 0.0234 0.0000 0.1089 turn 10.2 -0.0 82.5 size 1.020 rest 0.0030 age 0.65 seed 1170
+bone cervical 0.0427 0.0000 0.1706 turn 16.8 -0.0 75.4 size 0.990 rest 0.0030 age 0.87 seed 1171
+bone cervical 0.0660 0.0000 0.2275 turn 25.9 -0.0 118.1 size 0.960 rest 0.0030 age 0.83 seed 1172
+bone cervical 0.0866 0.0000 0.2821 turn 20.0 -0.0 93.6 size 0.930 rest 0.0030 age 0.66 seed 1173
+bone cervical 0.1038 0.0000 0.3395 turn 11.3 -0.0 97.0 size 0.900 rest 0.0030 age 0.54 seed 1174
+bone cervical 0.1116 0.0000 0.3932 turn 14.7 -0.0 89.2 size 0.870 rest 0.0030 age 0.70 seed 1175
+bone stag 0.1510 0.0000 0.5750 turn 33.0 -0.0 74.0 size 1.000 rest 0.1500 age 0.71 seed 1176
+bone deer_jaw 0.3110 0.0000 0.4750 turn 81.0 0.0 8.0 size 1.000 rest 0.0060 age 0.73 seed 1177
+
+part skeleton_wolf 3.4 0
+bone thoracic 0.0001 0.0000 0.0001 turn 3.3 -0.0 83.8 size 0.620 rest 0.0022 age 0.60 seed 1201
+bone thoracic -0.0039 0.0000 -0.0222 turn 3.5 -0.0 83.7 size 0.620 rest 0.0022 age 0.62 seed 1202
+bone thoracic -0.0038 0.0000 -0.0436 turn 4.1 -0.0 89.0 size 0.620 rest 0.0022 age 0.48 seed 1203
+bone thoracic -0.0029 0.0000 -0.0639 turn 2.2 -0.0 89.2 size 0.620 rest 0.0022 age 0.55 seed 1204
+bone thoracic -0.0067 0.0000 -0.0863 turn 2.0 -0.0 89.2 size 0.620 rest 0.0022 age 0.65 seed 1205
+bone thoracic -0.0054 0.0000 -0.1063 turn -1.2 -0.0 88.5 size 0.620 rest 0.0022 age 0.60 seed 1206
+bone thoracic -0.0043 0.0000 -0.1296 turn -3.6 -0.0 90.7 size 0.620 rest 0.0022 age 0.51 seed 1207
+bone thoracic -0.0062 0.0000 -0.1533 turn -4.6 -0.0 93.7 size 0.620 rest 0.0022 age 0.59 seed 1208
+bone thoracic -0.0047 0.0000 -0.1733 turn -9.7 -0.0 89.4 size 0.620 rest 0.0022 age 0.47 seed 1209
+bone thoracic -0.0043 0.0000 -0.1936 turn -4.7 -0.0 95.2 size 0.620 rest 0.0022 age 0.61 seed 1210
+bone thoracic -0.0007 0.0000 -0.2155 turn -7.4 -0.0 88.7 size 0.620 rest 0.0022 age 0.53 seed 1211
+bone thoracic -0.0009 0.0000 -0.2376 turn -8.7 -0.0 93.9 size 0.620 rest 0.0022 age 0.57 seed 1212
+bone thoracic 0.0060 0.0000 -0.2577 turn -7.0 -0.0 87.8 size 0.620 rest 0.0022 age 0.55 seed 1213
+bone lumbar 0.0088 0.0000 -0.2808 turn -10.0 -0.0 85.5 size 0.620 rest 0.0022 age 0.58 seed 1214
+bone lumbar 0.0154 0.0000 -0.3094 turn -9.6 -0.0 89.9 size 0.620 rest 0.0022 age 0.40 seed 1215
+bone lumbar 0.0194 0.0000 -0.3377 turn -15.3 -0.0 96.1 size 0.620 rest 0.0022 age 0.74 seed 1216
+bone lumbar 0.0296 0.0000 -0.3667 turn -16.3 -0.0 93.5 size 0.620 rest 0.0022 age 0.52 seed 1217
+bone lumbar 0.0378 0.0000 -0.3928 turn -21.3 -0.0 86.7 size 0.620 rest 0.0022 age 0.44 seed 1218
+bone lumbar 0.0483 0.0000 -0.4197 turn -20.0 -0.0 86.6 size 0.620 rest 0.0022 age 0.54 seed 1219
+bone rib 0.0031 0.0223 -0.0025 turn 10.0 -0.0 71.4 size 0.586 age 0.46 seed 1220
+bone rib 0.0031 0.0093 -0.0012 turn 9.9 -0.0 121.0 size 0.586 mirror age 0.45 seed 1221
+bone rib 0.0008 0.0223 -0.0241 turn -0.6 -0.3 67.9 size 0.620 age 0.68 seed 1222
+bone rib 0.0008 0.0093 -0.0228 turn 5.0 0.4 121.9 size 0.620 mirror age 0.39 seed 1223
+bone rib -0.0009 0.0223 -0.0457 turn -1.0 -0.6 69.2 size 0.649 age 0.61 seed 1224
+bone rib -0.0009 0.0093 -0.0444 turn 5.2 0.9 124.2 size 0.649 mirror age 0.50 seed 1225
+bone rib -0.0022 0.0223 -0.0673 turn -0.0 -0.6 76.5 size 0.673 age 0.53 seed 1226
+bone rib -0.0022 0.0093 -0.0661 turn -5.7 1.2 117.8 size 0.673 mirror age 0.59 seed 1227
+bone rib_broken -0.0030 0.0223 -0.0890 turn -2.8 -0.9 74.9 size 0.690 age 0.50 seed 1228
+bone rib -0.0030 0.0093 -0.0878 turn -11.4 1.8 122.6 size 0.690 mirror age 0.52 seed 1229
+bone rib -0.0033 0.0093 -0.1095 turn -7.6 2.1 120.6 size 0.702 mirror age 0.51 seed 1230
+bone rib -0.0031 0.0223 -0.1324 turn -14.5 -1.4 73.5 size 0.707 age 0.55 seed 1231
+bone rib -0.0031 0.0093 -0.1312 turn -6.8 2.6 121.9 size 0.707 mirror age 0.50 seed 1232
+bone rib -0.0025 0.0223 -0.1541 turn -11.2 -1.8 72.3 size 0.705 age 0.50 seed 1233
+bone rib -0.0025 0.0093 -0.1529 turn -17.2 2.6 116.3 size 0.705 mirror age 0.55 seed 1234
+bone rib -0.0013 0.0223 -0.1758 turn -9.4 -1.9 73.8 size 0.696 age 0.65 seed 1235
+bone rib -0.0013 0.0093 -0.1745 turn -17.0 3.6 122.6 size 0.696 mirror age 0.44 seed 1236
+bone rib 0.0004 0.0223 -0.1974 turn -27.9 -2.7 69.3 size 0.680 age 0.65 seed 1237
+bone rib 0.0004 0.0093 -0.1962 turn -17.8 3.7 119.8 size 0.680 mirror age 0.53 seed 1238
+bone rib 0.0025 0.0223 -0.2190 turn -16.5 -2.4 73.2 size 0.659 age 0.57 seed 1239
+bone rib 0.0025 0.0093 -0.2178 turn -16.8 5.0 126.6 size 0.659 mirror age 0.49 seed 1240
+bone rib 0.0052 0.0223 -0.2406 turn -23.9 -2.8 72.3 size 0.631 age 0.59 seed 1241
+bone rib 0.0052 0.0093 -0.2393 turn -12.1 4.1 116.3 size 0.631 mirror age 0.57 seed 1242
+bone rib 0.0083 0.0223 -0.2620 turn -27.9 -3.4 70.0 size 0.599 age 0.59 seed 1243
+bone rib 0.0083 0.0093 -0.2608 turn -26.6 5.5 122.8 size 0.599 mirror age 0.58 seed 1244
+bone pelvis 0.0949 0.0000 -0.5208 turn -23.9 -0.0 90.0 size 0.620 rest 0.0124 age 0.52 seed 1245
+bone caudal 0.0951 0.0000 -0.5392 turn -26.7 -0.0 110.1 size 0.620 rest 0.0000 age 0.47 seed 1246
+bone caudal 0.1073 0.0000 -0.5566 turn -16.7 -0.0 78.3 size 0.577 rest 0.0000 age 0.58 seed 1247
+bone caudal 0.1073 0.0000 -0.5749 turn -11.2 -0.0 112.8 size 0.533 rest 0.0000 age 0.60 seed 1248
+bone caudal 0.1125 0.0000 -0.5942 turn -5.2 -0.0 69.8 size 0.490 rest 0.0000 age 0.57 seed 1249
+bone caudal 0.1153 0.0000 -0.6061 turn 1.6 -0.0 78.7 size 0.446 rest 0.0000 age 0.65 seed 1250
+bone caudal 0.1156 0.0000 -0.6261 turn 10.1 -0.0 92.2 size 0.403 rest 0.0000 age 0.47 seed 1251
+bone caudal 0.1063 0.0000 -0.6371 turn 15.8 -0.0 90.3 size 0.360 rest 0.0000 age 0.50 seed 1252
+bone caudal 0.1053 0.0000 -0.6503 turn 23.5 -0.0 84.9 size 0.316 rest 0.0000 age 0.52 seed 1253
+bone caudal 0.1103 0.0000 -0.6518 turn 29.4 -0.0 89.5 size 0.273 rest 0.0000 age 0.67 seed 1254
+bone caudal 0.0980 0.0000 -0.6653 turn 38.5 -0.0 85.6 size 0.229 rest 0.0000 age 0.55 seed 1255
+bone caudal 0.0892 0.0000 -0.6662 turn 44.9 -0.0 67.8 size 0.186 rest 0.0000 age 0.57 seed 1256
+bone caudal 0.0914 0.0000 -0.6716 turn 52.2 -0.0 60.5 size 0.143 rest 0.0000 age 0.51 seed 1257
+bone femur 0.1856 0.0000 -0.4643 turn 55.0 -0.0 102.9 size 0.651 rest 0.0015 age 0.58 seed 1258
+bone tibia 0.3226 0.0000 -0.4995 turn 152.8 -0.0 93.6 size 0.651 rest 0.0015 age 0.53 seed 1259
+bone cannon 0.4125 0.0000 -0.6100 turn 111.7 -0.0 74.5 size 0.383 rest 0.0015 age 0.62 seed 1260
+bone paw 0.4932 0.0000 -0.6485 turn 117.8 -0.0 99.6 size 0.651 rest 0.0015 age 0.56 seed 1261
+bone scapula 0.1441 0.0000 0.0522 turn -121.9 -0.0 -90.0 size 0.589 rest 0.0037 age 0.55 seed 1262
+bone humerus 0.2156 0.0000 0.0288 turn 113.0 -0.0 105.7 size 0.618 rest 0.0015 age 0.48 seed 1263
+bone radius 0.3764 0.0000 0.0287 turn 69.0 -0.0 91.0 size 0.618 rest 0.0015 age 0.36 seed 1264
+bone cannon 0.5086 0.0000 0.0627 turn 93.2 -0.0 89.9 size 0.363 rest 0.0015 age 0.52 seed 1265
+bone paw 0.5893 0.0000 0.0526 turn 97.9 -0.0 81.4 size 0.651 rest 0.0015 age 0.38 seed 1266
+bone femur 0.2096 0.0000 -0.4587 turn 60.7 -0.0 81.1 size 0.651 rest 0.0015 age 0.57 seed 1267
+bone tibia 0.3925 0.0000 -0.4617 turn 121.4 -0.0 78.9 size 0.651 rest 0.0015 age 0.51 seed 1268
+bone cannon 0.5282 0.0000 -0.5347 turn 109.9 -0.0 88.1 size 0.383 rest 0.0015 age 0.55 seed 1269
+bone paw 0.5963 0.0000 -0.5817 turn 147.2 -0.0 87.7 size 0.651 rest 0.0015 age 0.58 seed 1270
+bone scapula 0.1222 0.0000 0.0957 turn -130.5 -0.0 90.0 size 0.589 rest 0.0006 age 0.48 seed 1271
+bone humerus 0.1809 0.0000 0.0477 turn 139.4 -0.0 98.6 size 0.618 rest 0.0015 age 0.48 seed 1272
+bone radius 0.3183 0.0000 -0.0264 turn 95.4 -0.0 90.1 size 0.618 rest 0.0015 age 0.43 seed 1273
+bone cannon 0.4491 0.0000 -0.0563 turn 121.6 -0.0 88.3 size 0.363 rest 0.0015 age 0.66 seed 1274
+bone paw 0.5244 0.0000 -0.0926 turn 111.8 -0.0 106.9 size 0.651 rest 0.0015 age 0.49 seed 1275
+bone cervical 0.0046 0.0000 0.0241 turn 9.7 -0.0 89.5 size 0.521 rest 0.0019 age 0.60 seed 1276
+bone cervical 0.0111 0.0000 0.0559 turn 14.9 -0.0 92.2 size 0.506 rest 0.0019 age 0.44 seed 1277
+bone cervical 0.0201 0.0000 0.0855 turn 19.2 -0.0 94.1 size 0.491 rest 0.0019 age 0.71 seed 1278
+bone cervical 0.0320 0.0000 0.1142 turn 18.9 -0.0 82.5 size 0.476 rest 0.0019 age 0.56 seed 1279
+bone cervical 0.0414 0.0000 0.1384 turn 14.8 -0.0 91.6 size 0.461 rest 0.0019 age 0.64 seed 1280
+bone cervical 0.0528 0.0000 0.1692 turn 20.0 -0.0 96.0 size 0.446 rest 0.0019 age 0.53 seed 1281
+bone cervical 0.0574 0.0000 0.1947 turn 14.4 -0.0 82.5 size 0.432 rest 0.0019 age 0.64 seed 1282
+bone wolf 0.0893 0.0000 0.3595 turn 33.0 -0.0 78.0 size 0.950 rest 0.0074 age 0.50 seed 1283
+bone wolf_jaw 0.0165 0.0113 0.3446 turn 45.7 2.7 78.3 size 0.950 joined age 0.41 seed 1284
+
+part skeleton_cow 0.4 4.2
+bone thoracic 0.0030 0.0000 -0.0042 turn 4.4 -0.0 83.0 size 1.550 rest 0.0054 age 0.99 seed 1301
+bone thoracic -0.0111 0.0000 -0.0550 turn 3.7 -0.0 87.4 size 1.550 rest 0.0054 age 1.00 seed 1302
+bone thoracic -0.0108 0.0000 -0.1036 turn 6.5 -0.0 89.5 size 1.550 rest 0.0054 age 0.84 seed 1303
+bone thoracic 0.0002 0.0000 -0.1666 turn 4.2 -0.0 82.7 size 1.550 rest 0.0054 age 1.00 seed 1304
+bone thoracic -0.0222 0.0000 -0.2131 turn -1.3 -0.0 83.6 size 1.550 rest 0.0054 age 0.98 seed 1305
+bone thoracic -0.0039 0.0000 -0.2717 turn -2.6 -0.0 81.9 size 1.550 rest 0.0054 age 0.91 seed 1306
+bone thoracic -0.0132 0.0000 -0.3201 turn -5.4 -0.0 85.1 size 1.550 rest 0.0054 age 0.94 seed 1307
+bone thoracic -0.0076 0.0000 -0.3723 turn -5.3 -0.0 86.9 size 1.550 rest 0.0054 age 1.00 seed 1308
+bone thoracic -0.0225 0.0000 -0.4494 turn -8.6 -0.0 91.5 size 1.550 rest 0.0054 age 1.00 seed 1309
+bone thoracic -0.0015 0.0000 -0.5017 turn -5.2 -0.0 90.7 size 1.550 rest 0.0054 age 0.91 seed 1310
+bone thoracic 0.0004 0.0000 -0.5464 turn -1.1 -0.0 82.3 size 1.550 rest 0.0054 age 0.89 seed 1311
+bone thoracic -0.0050 0.0000 -0.6030 turn -2.2 -0.0 100.1 size 1.550 rest 0.0054 age 1.00 seed 1312
+bone thoracic 0.0120 0.0000 -0.6561 turn -12.5 -0.0 87.4 size 1.550 rest 0.0054 age 1.00 seed 1313
+bone lumbar 0.0325 0.0000 -0.6975 turn -12.6 -0.0 92.3 size 1.550 rest 0.0054 age 0.92 seed 1314
+bone lumbar 0.0807 0.0000 -0.8443 turn -14.7 -0.0 91.8 size 1.550 rest 0.0054 age 1.00 seed 1315
+bone lumbar 0.0648 0.0000 -0.9135 turn -18.9 -0.0 88.8 size 1.550 rest 0.0054 age 0.94 seed 1316
+bone lumbar 0.0859 0.0000 -0.9851 turn -29.6 -0.0 90.3 size 1.550 rest 0.0054 age 0.89 seed 1317
+bone rib 0.0078 0.0558 -0.0062 turn 1.4 -0.0 69.9 size 1.641 age 0.89 seed 1318
+bone rib 0.0078 0.0232 -0.0031 turn -13.6 -0.0 117.6 size 1.641 mirror age 0.91 seed 1319
+bone rib 0.0021 0.0558 -0.0602 turn 2.5 -0.2 76.6 size 1.735 age 1.00 seed 1320
+bone rib -0.0024 0.0558 -0.1142 turn 0.1 -0.3 79.9 size 1.817 age 0.95 seed 1321
+bone rib -0.0024 0.0232 -0.1111 turn -11.9 0.8 120.5 size 1.817 mirror age 0.92 seed 1322
+bone rib_broken -0.0056 0.0558 -0.1684 turn 2.9 -0.7 74.3 size 1.883 age 0.92 seed 1323
+bone rib -0.0056 0.0232 -0.1653 turn 1.8 1.3 122.5 size 1.883 mirror age 0.93 seed 1324
+bone rib -0.0076 0.0558 -0.2226 turn -4.5 -1.4 65.4 size 1.933 age 1.00 seed 1325
+bone rib -0.0076 0.0232 -0.2195 turn 11.0 1.7 121.0 size 1.933 mirror age 1.00 seed 1326
+bone rib -0.0083 0.0558 -0.2768 turn 4.7 -1.4 71.1 size 1.965 age 0.94 seed 1327
+bone rib -0.0079 0.0558 -0.3311 turn -3.9 -1.1 76.7 size 1.979 age 0.90 seed 1328
+bone rib -0.0079 0.0232 -0.3280 turn 1.2 2.6 121.0 size 1.979 mirror age 1.00 seed 1329
+bone rib -0.0062 0.0558 -0.3853 turn -35.0 -1.8 72.0 size 1.973 age 0.85 seed 1330
+bone rib -0.0062 0.0232 -0.3822 turn -2.7 3.2 123.3 size 1.973 mirror age 0.81 seed 1331
+bone rib -0.0032 0.0232 -0.4364 turn -29.9 3.2 118.7 size 1.948 mirror age 0.88 seed 1332
+bone rib 0.0009 0.0558 -0.4936 turn -18.7 -2.0 74.2 size 1.905 age 0.96 seed 1333
+bone rib_broken 0.0063 0.0558 -0.5475 turn -22.8 -3.5 65.4 size 1.844 age 1.00 seed 1334
+bone rib 0.0063 0.0232 -0.5444 turn -14.6 3.6 115.7 size 1.844 mirror age 0.84 seed 1335
+bone rib 0.0129 0.0558 -0.6014 turn -20.6 -3.0 71.3 size 1.768 age 0.85 seed 1336
+bone rib 0.0129 0.0232 -0.5983 turn 17.9 4.5 119.1 size 1.768 mirror age 1.00 seed 1337
+bone rib_broken 0.0208 0.0558 -0.6551 turn -15.6 -2.8 73.8 size 1.678 age 0.86 seed 1338
+bone rib 0.0208 0.0232 -0.6520 turn 4.6 5.5 123.1 size 1.678 mirror age 0.82 seed 1339
+bone pelvis 0.2076 0.0000 -1.2858 turn -25.0 -0.0 90.0 size 1.550 rest 0.0310 age 0.86 seed 1340
+bone caudal 0.1963 0.0000 -1.3473 turn -29.8 -0.0 75.7 size 1.550 rest 0.0000 age 0.94 seed 1341
+bone caudal 0.2458 0.0000 -1.3992 turn -20.0 -0.0 82.5 size 1.442 rest 0.0000 age 0.94 seed 1342
+bone caudal 0.2768 0.0000 -1.4352 turn -16.4 -0.0 109.3 size 1.333 rest 0.0000 age 0.91 seed 1343
+bone caudal 0.2566 0.0000 -1.4837 turn -1.8 -0.0 113.1 size 1.225 rest 0.0000 age 0.90 seed 1344
+bone caudal 0.2711 0.0000 -1.5390 turn 4.1 -0.0 104.7 size 1.116 rest 0.0000 age 0.95 seed 1345
+bone caudal 0.3058 0.0000 -1.5265 turn 11.0 -0.0 111.7 size 1.007 rest 0.0000 age 0.97 seed 1346
+bone caudal 0.2906 0.0000 -1.5943 turn 7.2 -0.0 90.0 size 0.899 rest 0.0000 age 0.96 seed 1347
+bone caudal 0.2661 0.0000 -1.6145 turn 12.5 -0.0 74.6 size 0.791 rest 0.0000 age 0.99 seed 1348
+bone tibia 0.7680 0.0000 -1.2529 turn 146.4 -0.0 74.1 size 1.426 rest 0.0039 age 1.00 seed 1349
+bone cannon 1.0122 0.0000 -1.4666 turn 85.2 -0.0 95.9 size 1.151 rest 0.0039 age 0.90 seed 1350
+bone toe 1.2430 0.0000 -1.4831 turn 116.3 -0.0 88.4 size 1.426 rest 0.0039 age 0.88 seed 1351
+bone scapula 0.3364 0.0000 0.1385 turn -134.1 -0.0 -90.0 size 1.472 rest 0.0093 age 0.84 seed 1352
+bone humerus 0.4871 0.0000 0.0435 turn 133.6 -0.0 82.6 size 1.355 rest 0.0039 age 1.00 seed 1353
+bone radius 0.7864 0.0000 -0.0346 turn 71.4 -0.0 100.4 size 1.355 rest 0.0039 age 0.87 seed 1354
+bone cannon 1.0897 0.0000 0.0076 turn 99.4 -0.0 95.0 size 1.091 rest 0.0039 age 0.83 seed 1355
+bone femur 0.4584 0.0000 -1.0940 turn 49.3 -0.0 94.4 size 1.426 rest 0.0039 age 1.00 seed 1356
+bone tibia 0.8491 0.0000 -1.0548 turn 114.7 -0.0 95.2 size 1.426 rest 0.0039 age 0.97 seed 1357
+bone cannon 1.2232 0.0000 -1.1968 turn 110.4 -0.0 93.6 size 1.151 rest 0.0039 age 0.97 seed 1358
+bone toe 1.4255 0.0000 -1.2919 turn 112.8 -0.0 83.4 size 1.426 rest 0.0039 age 0.80 seed 1359
+bone scapula 0.3139 0.0000 0.2413 turn -138.0 -0.0 90.0 size 1.472 rest 0.0016 age 0.88 seed 1360
+bone humerus 0.4691 0.0000 0.1606 turn 118.2 -0.0 88.2 size 1.355 rest 0.0039 age 0.98 seed 1361
+bone radius 0.8230 0.0000 0.0732 turn 90.4 -0.0 100.3 size 1.355 rest 0.0039 age 0.91 seed 1362
+bone cannon 1.1508 0.0000 0.0125 turn 117.8 -0.0 86.1 size 1.091 rest 0.0039 age 0.90 seed 1363
+bone toe 1.3635 0.0000 -0.0752 turn 110.9 -0.0 93.5 size 1.426 rest 0.0039 age 0.91 seed 1364
+bone cervical 0.0041 0.0000 0.0623 turn 13.1 -0.0 84.4 size 1.221 rest 0.0047 age 0.95 seed 1365
+bone cervical 0.0293 0.0000 0.1155 turn 11.8 -0.0 91.9 size 1.186 rest 0.0047 age 0.98 seed 1366
+bone cervical 0.0417 0.0000 0.1989 turn 21.7 -0.0 90.3 size 1.151 rest 0.0047 age 1.00 seed 1367
+bone cervical 0.0757 0.0000 0.2522 turn 30.4 -0.0 90.9 size 1.116 rest 0.0047 age 1.00 seed 1368
+bone cervical 0.1127 0.0000 0.3255 turn 10.9 -0.0 85.6 size 1.081 rest 0.0047 age 0.87 seed 1369
+bone cervical 0.1234 0.0000 0.3844 turn 11.5 -0.0 90.5 size 1.046 rest 0.0047 age 0.96 seed 1370
+bone cervical 0.1285 0.0000 0.4601 turn 12.2 -0.0 82.9 size 1.011 rest 0.0047 age 0.92 seed 1371
+bone cow 0.1739 0.0000 0.6602 turn 33.0 -0.0 78.0 size 1.050 rest 0.0930 age 1.00 seed 1372
+bone deer_jaw 0.4219 0.0000 0.5052 turn 81.0 0.0 8.0 size 1.050 rest 0.0060 age 0.86 seed 1373
+
+part skeleton_horse 4.6 3.6
+bone thoracic 0.0036 0.0000 -0.0014 turn 4.6 -0.0 83.1 size 1.500 rest 0.0052 age 0.98 seed 1401
+bone thoracic -0.0121 0.0000 -0.0472 turn 4.1 -0.0 97.2 size 1.500 rest 0.0052 age 0.89 seed 1402
+bone thoracic -0.0075 0.0000 -0.1109 turn 3.2 -0.0 93.0 size 1.500 rest 0.0052 age 0.93 seed 1403
+bone thoracic -0.0098 0.0000 -0.1539 turn 5.3 -0.0 96.2 size 1.500 rest 0.0052 age 0.88 seed 1404
+bone thoracic -0.0209 0.0000 -0.2069 turn -4.9 -0.0 98.7 size 1.500 rest 0.0052 age 0.76 seed 1405
+bone thoracic -0.0147 0.0000 -0.2600 turn -2.7 -0.0 86.2 size 1.500 rest 0.0052 age 0.78 seed 1406
+bone thoracic -0.0134 0.0000 -0.3198 turn -1.3 -0.0 91.0 size 1.500 rest 0.0052 age 0.94 seed 1407
+bone thoracic -0.0136 0.0000 -0.3692 turn -4.0 -0.0 91.2 size 1.500 rest 0.0052 age 0.84 seed 1408
+bone thoracic -0.0159 0.0000 -0.4178 turn -8.0 -0.0 84.3 size 1.500 rest 0.0052 age 0.89 seed 1409
+bone thoracic 0.0009 0.0000 -0.4801 turn -7.0 -0.0 90.6 size 1.500 rest 0.0052 age 0.87 seed 1410
+bone thoracic -0.0046 0.0000 -0.5349 turn -8.9 -0.0 89.6 size 1.500 rest 0.0052 age 0.88 seed 1411
+bone thoracic 0.0040 0.0000 -0.5731 turn -7.4 -0.0 88.5 size 1.500 rest 0.0052 age 0.78 seed 1412
+bone thoracic 0.0074 0.0000 -0.6153 turn -11.4 -0.0 90.9 size 1.500 rest 0.0052 age 0.82 seed 1413
+bone thoracic 0.0240 0.0000 -0.6791 turn -12.0 -0.0 93.0 size 1.500 rest 0.0052 age 0.90 seed 1414
+bone thoracic 0.0228 0.0000 -0.7378 turn -13.1 -0.0 93.8 size 1.500 rest 0.0052 age 0.98 seed 1415
+bone lumbar 0.0499 0.0000 -0.7854 turn -20.5 -0.0 87.5 size 1.500 rest 0.0052 age 0.84 seed 1416
+bone lumbar 0.0509 0.0000 -0.8535 turn -23.1 -0.0 98.4 size 1.500 rest 0.0052 age 1.00 seed 1417
+bone lumbar 0.0739 0.0000 -0.9181 turn -18.2 -0.0 101.6 size 1.500 rest 0.0052 age 0.89 seed 1418
+bone lumbar 0.1000 0.0000 -0.9806 turn -22.9 -0.0 87.4 size 1.500 rest 0.0052 age 0.83 seed 1419
+bone lumbar 0.1230 0.0000 -1.0507 turn -23.1 -0.0 94.8 size 1.500 rest 0.0052 age 0.89 seed 1420
+bone lumbar 0.1541 0.0000 -1.1098 turn -23.7 -0.0 95.9 size 1.500 rest 0.0052 age 0.79 seed 1421
+bone rib 0.0075 0.0540 -0.0060 turn -0.2 -0.0 72.6 size 1.418 age 0.80 seed 1422
+bone rib 0.0075 0.0225 -0.0030 turn 9.7 -0.0 125.5 size 1.418 mirror age 0.79 seed 1423
+bone rib 0.0020 0.0225 -0.0552 turn 13.9 0.3 118.5 size 1.488 mirror age 0.98 seed 1424
+bone rib -0.0023 0.0540 -0.1105 turn 6.7 -0.3 78.3 size 1.551 age 0.74 seed 1425
+bone rib -0.0023 0.0225 -0.1075 turn 16.1 0.8 122.2 size 1.551 mirror age 0.84 seed 1426
+bone rib -0.0054 0.0540 -0.1629 turn -0.1 -0.5 77.4 size 1.604 age 0.85 seed 1427
+bone rib -0.0054 0.0225 -0.1599 turn -10.3 1.1 120.1 size 1.604 mirror age 0.79 seed 1428
+bone rib -0.0073 0.0540 -0.2154 turn 13.5 -0.8 72.9 size 1.648 age 0.85 seed 1429
+bone rib -0.0073 0.0225 -0.2124 turn 0.9 1.8 128.9 size 1.648 mirror age 1.00 seed 1430
+bone rib -0.0081 0.0540 -0.2679 turn -15.0 -1.2 69.6 size 1.680 age 0.87 seed 1431
+bone rib -0.0081 0.0225 -0.2649 turn 1.0 1.8 120.2 size 1.680 mirror age 0.99 seed 1432
+bone rib -0.0076 0.0540 -0.3204 turn -13.4 -1.8 65.5 size 1.701 age 0.83 seed 1433
+bone rib -0.0076 0.0225 -0.3174 turn -2.9 2.1 119.3 size 1.701 mirror age 0.75 seed 1434
+bone rib -0.0060 0.0540 -0.3729 turn -8.0 -1.8 68.6 size 1.710 age 0.66 seed 1435
+bone rib -0.0060 0.0225 -0.3699 turn -6.7 2.6 120.6 size 1.710 mirror age 0.91 seed 1436
+bone rib -0.0031 0.0540 -0.4253 turn -20.5 -1.5 75.1 size 1.706 age 0.89 seed 1437
+bone rib -0.0031 0.0225 -0.4223 turn -9.6 3.4 125.8 size 1.706 mirror age 0.85 seed 1438
+bone rib 0.0009 0.0540 -0.4776 turn -12.7 -1.2 79.0 size 1.691 age 0.87 seed 1439
+bone rib 0.0009 0.0225 -0.4746 turn -20.2 2.8 115.7 size 1.691 mirror age 0.80 seed 1440
+bone rib 0.0061 0.0540 -0.5299 turn -15.3 -2.2 72.4 size 1.664 age 0.80 seed 1441
+bone rib 0.0061 0.0225 -0.5269 turn -16.4 3.3 117.1 size 1.664 mirror age 0.78 seed 1442
+bone rib 0.0125 0.0540 -0.5820 turn -24.6 -3.3 65.7 size 1.625 age 0.85 seed 1443
+bone rib 0.0125 0.0225 -0.5790 turn -9.3 4.4 123.6 size 1.625 mirror age 0.96 seed 1444
+bone rib 0.0201 0.0540 -0.6339 turn -10.6 -2.8 70.9 size 1.576 age 0.84 seed 1445
+bone rib 0.0201 0.0225 -0.6309 turn -21.3 3.9 116.6 size 1.576 mirror age 0.80 seed 1446
+bone rib 0.0289 0.0540 -0.6857 turn -29.3 -2.7 73.5 size 1.517 age 0.83 seed 1447
+bone rib 0.0289 0.0225 -0.6827 turn -14.7 4.7 120.3 size 1.517 mirror age 0.70 seed 1448
+bone rib 0.0388 0.0540 -0.7373 turn -34.2 -3.8 67.9 size 1.450 age 0.87 seed 1449
+bone rib 0.0388 0.0225 -0.7343 turn -30.5 5.7 124.3 size 1.450 mirror age 0.78 seed 1450
+bone pelvis 0.2726 0.0000 -1.3434 turn -35.0 -0.0 90.0 size 1.500 rest 0.0300 age 0.84 seed 1451
+bone caudal 0.2809 0.0000 -1.3997 turn -29.4 -0.0 78.3 size 1.500 rest 0.0000 age 0.89 seed 1452
+bone caudal 0.3220 0.0000 -1.4417 turn -23.3 -0.0 66.9 size 1.395 rest 0.0000 age 0.77 seed 1453
+bone caudal 0.3277 0.0000 -1.4851 turn -18.4 -0.0 66.7 size 1.290 rest 0.0000 age 0.87 seed 1454
+bone caudal 0.3066 0.0000 -1.5162 turn -13.9 -0.0 64.6 size 1.185 rest 0.0000 age 0.86 seed 1455
+bone caudal 0.3473 0.0000 -1.5819 turn -1.6 -0.0 72.3 size 1.080 rest 0.0000 age 0.78 seed 1456
+bone caudal 0.3415 0.0000 -1.5849 turn 2.6 -0.0 67.9 size 0.975 rest 0.0000 age 0.87 seed 1457
+bone caudal 0.3231 0.0000 -1.6130 turn 17.0 -0.0 104.7 size 0.870 rest 0.0000 age 0.87 seed 1458
+bone caudal 0.3465 0.0000 -1.6654 turn 21.9 -0.0 66.4 size 0.765 rest 0.0000 age 0.83 seed 1459
+bone femur 0.5102 0.0000 -1.2482 turn 63.0 -0.0 97.5 size 1.530 rest 0.0037 age 0.84 seed 1460
+bone tibia 0.8410 0.0000 -1.3541 turn 151.6 -0.0 92.1 size 1.530 rest 0.0037 age 0.88 seed 1461
+bone cannon 1.1532 0.0000 -1.6584 turn 108.0 -0.0 90.1 size 1.454 rest 0.0037 age 1.00 seed 1462
+bone toe 1.4323 0.0000 -1.7423 turn 111.1 -0.0 99.0 size 1.530 rest 0.0037 age 0.90 seed 1463
+bone scapula 0.3266 0.0000 0.1456 turn -121.9 -0.0 -90.0 size 1.425 rest 0.0090 age 0.89 seed 1464
+bone humerus 0.5201 0.0000 0.0644 turn 117.9 -0.0 78.1 size 1.454 rest 0.0037 age 0.84 seed 1465
+bone radius 0.8970 0.0000 0.0155 turn 78.6 -0.0 94.4 size 1.454 rest 0.0037 age 0.86 seed 1466
+bone cannon 1.2766 0.0000 0.0139 turn 101.6 -0.0 103.1 size 1.377 rest 0.0037 age 0.93 seed 1467
+bone toe 1.5408 0.0000 -0.0250 turn 88.1 -0.0 95.6 size 1.530 rest 0.0037 age 1.00 seed 1468
+bone femur 0.5125 0.0000 -1.1665 turn 45.9 -0.0 70.7 size 1.530 rest 0.0037 age 1.00 seed 1469
+bone tibia 0.8830 0.0000 -1.1046 turn 121.8 -0.0 87.2 size 1.530 rest 0.0037 age 0.94 seed 1470
+bone cannon 1.2860 0.0000 -1.3249 turn 109.7 -0.0 88.6 size 1.454 rest 0.0037 age 0.92 seed 1471
+bone toe 1.5323 0.0000 -1.4641 turn 134.4 -0.0 88.2 size 1.530 rest 0.0037 age 0.92 seed 1472
+bone scapula 0.3011 0.0000 0.2288 turn -121.3 -0.0 90.0 size 1.425 rest 0.0015 age 0.77 seed 1473
+bone humerus 0.4162 0.0000 0.0940 turn 150.4 -0.0 84.0 size 1.454 rest 0.0037 age 0.83 seed 1474
+bone radius 0.7062 0.0000 -0.0527 turn 83.6 -0.0 77.7 size 1.454 rest 0.0037 age 1.00 seed 1475
+bone cannon 1.0791 0.0000 -0.1180 turn 117.9 -0.0 88.0 size 1.377 rest 0.0037 age 0.72 seed 1476
+bone toe 1.3319 0.0000 -0.2276 turn 117.7 -0.0 89.0 size 1.530 rest 0.0037 age 0.72 seed 1477
+bone cervical -0.0005 0.0000 0.0665 turn 7.2 -0.0 99.5 size 1.496 rest 0.0045 age 0.87 seed 1478
+bone cervical 0.0362 0.0000 0.1626 turn 10.6 -0.0 74.5 size 1.453 rest 0.0045 age 0.88 seed 1479
+bone cervical 0.0594 0.0000 0.2460 turn 16.0 -0.0 96.5 size 1.411 rest 0.0045 age 0.81 seed 1480
+bone cervical 0.1020 0.0000 0.3270 turn 27.7 -0.0 94.4 size 1.368 rest 0.0045 age 0.86 seed 1481
+bone cervical 0.1265 0.0000 0.4082 turn 19.0 -0.0 91.4 size 1.325 rest 0.0045 age 0.72 seed 1482
+bone cervical 0.1395 0.0000 0.4895 turn 14.1 -0.0 78.9 size 1.282 rest 0.0045 age 1.00 seed 1483
+bone cervical 0.1652 0.0000 0.5545 turn 16.0 -0.0 93.5 size 1.240 rest 0.0045 age 0.96 seed 1484
+bone horse 0.2001 0.0000 0.7419 turn 33.0 -0.0 80.0 size 0.920 rest 0.0180 age 0.86 seed 1485
