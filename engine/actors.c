@@ -2,6 +2,7 @@
 
 #include "lights.h"
 #include "actors.h"
+#include "actor_fur.h"
 #include "physics.h"
 #include "object_model.h"
 #include "clouds.h"
@@ -627,6 +628,28 @@ static bool create_pipelines(actors_t *actors)
 		info.multisampled = true;
 		info.alpha_to_coverage = true;
 		actors->pipeline = gpu_make_pipeline(&info, "actors");
+		{
+			// The fur's (missing: such skins are drawn bare)
+			gpu_shader_t *fur_vertex = gpu_load_shader("actor_fur.vert", 0, 0, 2);
+			gpu_shader_t *fur_fragment = gpu_load_shader("object.frag.fur", OBJECT_FRAGMENT_SAMPLERS, LIGHTS_STORAGE_BUFFERS, 2);
+
+			if (fur_vertex != NULL && fur_fragment != NULL)
+			{
+				info.vertex_shader = fur_vertex;
+				info.fragment_shader = fur_fragment;
+				actors->fur_pipeline = gpu_make_pipeline(&info, "actors' fur");
+				info.vertex_shader = vertex;
+				info.fragment_shader = fragment;
+			}
+			if (fur_vertex != NULL)
+			{
+				gpu_release_shader(fur_vertex);
+			}
+			if (fur_fragment != NULL)
+			{
+				gpu_release_shader(fur_fragment);
+			}
+		}
 		info.cull = SDL_GPU_CULLMODE_NONE;
 		actors->two_sided_pipeline = gpu_make_pipeline(&info, "actors (two sided)");
 		info.vertex_shader = shadow_vertex;
@@ -665,6 +688,21 @@ bool actors_create(actors_t *actors, const settings_t *settings)
 		SDL_LogWarn(SDL_LOG_CATEGORY_APPLICATION, "data/actors.ini not found: no actors");
 	}
 	load_models(actors);
+	actors->fur_shells = 24;
+	for (int m = 0; m < actors->model_count && actors->fur_strands == NULL; m++)
+	{
+		if (actors->models[m].fur_buffer != NULL)
+		{
+			uint8_t *pixels = SDL_malloc((size_t)ACTOR_FUR_TEXELS * ACTOR_FUR_TEXELS * 4);
+
+			if (pixels != NULL)
+			{
+				actor_fur_strands(pixels);
+				actors->fur_strands = object_texture_upload(pixels, ACTOR_FUR_TEXELS, ACTOR_FUR_TEXELS);
+				SDL_free(pixels);
+			}
+		}
+	}
 	return true;
 }
 
@@ -681,6 +719,14 @@ void actors_destroy(actors_t *actors)
 	if (actors->two_sided_pipeline != NULL)
 	{
 		gpu_release_pipeline(actors->two_sided_pipeline);
+	}
+	if (actors->fur_pipeline != NULL)
+	{
+		gpu_release_pipeline(actors->fur_pipeline);
+	}
+	if (actors->fur_strands != NULL)
+	{
+		gpu_release_texture(actors->fur_strands);
 	}
 	if (actors->shadow_pipeline != NULL)
 	{
@@ -3570,6 +3616,10 @@ static void jump_move(actors_t *actors, actor_t *actor, navigation_t *navigation
 			if (type->jump_actions[1] >= 0)
 			{
 				start_action(actors, actor, type->jump_actions[1]);
+				// (its clips meet: the last pose of the one, pitched, is
+				// the other's; faded, it would be pitched twice)
+				actor->blend_left_seconds = 0.0f;
+				actor->previous_action = -1;
 			}
 			if (path_logged(actors, actor))
 			{
@@ -3623,6 +3673,11 @@ static void jump_move(actors_t *actors, actor_t *actor, navigation_t *navigation
 			actor->z = actor->jump_to[2];
 			actor->center_ground = actor->jump_to[1];
 			actor->pitch_radians = 0.0f;
+			// (level at once, as "jump_land" has it: its pitch is in the
+			// clip; and its feet on the ground here, not where it left it)
+			compose_rotation(actor->yaw_radians - degrees_to_radians(type->front_degrees), 0.0f, 0.0f, actor->rotation);
+			actor->feet_known = false;
+			actor->ground_samples_known = false;
 			actor->speed = 0.0f;
 			actor->progress_x = actor->x;
 			actor->progress_z = actor->z;
@@ -3633,6 +3688,11 @@ static void jump_move(actors_t *actors, actor_t *actor, navigation_t *navigation
 			if (type->jump_actions[2] >= 0)
 			{
 				start_action(actors, actor, type->jump_actions[2]);
+				if (type->jump_actions[1] >= 0)
+				{
+					actor->blend_left_seconds = 0.0f;
+					actor->previous_action = -1;
+				}
 			}
 		}
 		return;
@@ -5562,7 +5622,8 @@ typedef struct
 	float highlight_parameters[4];
 	int32_t alpha_tested;
 	int32_t pbr;
-	int32_t padding[2];
+	int32_t lighting_normals;        // 1: lit by its normals the same from either side (a fur's tufts)
+	int32_t padding;
 	float padding_more[4];           // (object.frag's deciduous: none)
 } actor_material_uniforms_t;
 
@@ -5609,8 +5670,16 @@ static void ensure_pose(actors_t *actors, actor_t *actor)
 	actor->pose_frame = actors->pose_clock;
 }
 
+// What of an actor is drawn
+typedef enum
+{
+	ACTOR_PART_WHOLE,                  // all its triangles
+	ACTOR_PART_FUR,                    // the skin that grows fur, in its shells
+	ACTOR_PART_TUFTS                   // what is cut out beside it
+} actor_part_t;
+
 static void draw_actor(actors_t *actors, gpu_render_pass_t *pass, actor_t *actor, uint32_t color_sampler_slot,
-	const float highlight_parameters[4])
+	const float highlight_parameters[4], actor_part_t part)
 {
 	const actor_model_t *model = &actors->models[actors->types[actor->type].model];
 	int bone_count = SDL_min(model->bone_count, ACTOR_MAX_BONES_DRAWN);
@@ -5619,7 +5688,14 @@ static void draw_actor(actors_t *actors, gpu_render_pass_t *pass, actor_t *actor
 	gpu_buffer_binding_t vertex_binding = { model->vertex_buffer, 0 };
 	gpu_buffer_binding_t index_binding = { model->index_buffer, 0 };
 	gpu_sampled_texture_t texture_binding = { model->texture, gpu.linear_repeat };
+	uint32_t first_index = part == ACTOR_PART_TUFTS ? (uint32_t)model->fur_index_count : 0u;
+	uint32_t index_count = part == ACTOR_PART_FUR ? (uint32_t)model->fur_index_count : (uint32_t)model->index_count - first_index;
+	int shells = 0;
 
+	if (index_count == 0u)
+	{
+		return;
+	}
 	ensure_pose(actors, actor);
 
 	uniforms.placement[0] = actor->x;
@@ -5629,12 +5705,22 @@ static void draw_actor(actors_t *actors, gpu_render_pass_t *pass, actor_t *actor
 	SDL_memcpy(uniforms.rotation, actor->rotation, sizeof(uniforms.rotation));
 	uniforms.highlight[0] = actor->id == actors->highlight_id ? 1.0f : 0.0f;
 	uniforms.highlight[1] = uniforms.highlight[2] = uniforms.highlight[3] = 0.0f;
+	if (part == ACTOR_PART_FUR)
+	{
+		float dx = actor->x - actors->pose_eye.x;
+		float dy = uniforms.placement[1] + 0.5f * model->bounds_maximum.y * actor->scale - actors->pose_eye.y;
+		float dz = actor->z - actors->pose_eye.z;
+
+		shells = actor_fur_shells(SDL_sqrtf(dx * dx + dy * dy + dz * dz) / SDL_max(actor->scale, 0.01f), actors->fur_shells, &uniforms.highlight[2]);
+		uniforms.highlight[1] = (float)shells;
+	}
 	SDL_memcpy(uniforms.bone_rows, actor->bone_rows, sizeof(float) * 12 * (size_t)bone_count);
 	gpu_push_block(GPU_STAGE_VERTEX, 1, &uniforms,
 		(uint32_t)(offsetof(actor_uniforms_t, bone_rows) + sizeof(float) * 12 * (size_t)SDL_max(bone_count, 1)));
 	SDL_zero(material);
 	SDL_memcpy(material.highlight_parameters, highlight_parameters, sizeof(material.highlight_parameters));
-	material.alpha_tested = model->alpha_tested ? 1 : 0;
+	material.alpha_tested = model->alpha_tested && part != ACTOR_PART_FUR ? 1 : 0;
+	material.lighting_normals = part == ACTOR_PART_TUFTS ? 1 : 0;
 	material.pbr = actors->pbr_shading && model->shaded ? 1 : 0;
 	gpu_push_block(GPU_STAGE_FRAGMENT, 1, &material, sizeof(material));
 	gpu_pass_index_binding(pass, &index_binding, model->index_size);
@@ -5642,7 +5728,7 @@ static void draw_actor(actors_t *actors, gpu_render_pass_t *pass, actor_t *actor
 	if (color_sampler_slot == 3)
 	{
 		// The camera's pass: the tangents and the shading maps too
-		gpu_buffer_binding_t vertex_bindings[2] = { { model->vertex_buffer, 0 }, { model->tangent_buffer, 0 } };
+		gpu_buffer_binding_t vertex_bindings[2] = { { model->vertex_buffer, 0 }, { part == ACTOR_PART_FUR ? model->fur_buffer : model->tangent_buffer, 0 } };
 		gpu_sampled_texture_t maps[3] =
 		{
 			{ model->normal_texture != NULL ? model->normal_texture : object_default_texture(OBJECT_DEFAULT_NORMAL), gpu.linear_repeat },
@@ -5650,6 +5736,11 @@ static void draw_actor(actors_t *actors, gpu_render_pass_t *pass, actor_t *actor
 			{ model->emissive_texture != NULL ? model->emissive_texture : object_default_texture(OBJECT_DEFAULT_EMISSIVE), gpu.linear_repeat },
 		};
 
+		if (part == ACTOR_PART_FUR)
+		{
+			// (its strands in the emissive map's place: object.frag)
+			maps[2].texture = actors->fur_strands;
+		}
 		gpu_pass_vertex_bindings(pass, 0, vertex_bindings, 2);
 		gpu_pass_textures(pass, GPU_STAGE_FRAGMENT, 5, maps, 3);
 	}
@@ -5657,7 +5748,8 @@ static void draw_actor(actors_t *actors, gpu_render_pass_t *pass, actor_t *actor
 	{
 		gpu_pass_vertex_bindings(pass, 0, &vertex_binding, 1);
 	}
-	gpu_draw_indexed(pass, (uint32_t)model->index_count, 1, 0, 0, 0);
+	// (an instance a shell, the skin the last)
+	gpu_draw_indexed(pass, index_count, (uint32_t)shells + 1u, first_index, 0, 0);
 }
 
 void actors_draw(actors_t *actors, gpu_render_pass_t *pass, const camera_t *camera, const shadow_map_t *shadow,
@@ -5694,6 +5786,19 @@ void actors_draw(actors_t *actors, gpu_render_pass_t *pass, const camera_t *came
 		{
 			continue;
 		}
+		// Its fur, and beside it what is cut out of its texture
+		if (actors->models[actors->types[actor->type].model].fur_buffer != NULL && actors->fur_pipeline != NULL && actors->fur_strands != NULL)
+		{
+			gpu_pass_pipeline(pass, actors->two_sided_pipeline);
+			lights_bind(pass);
+			draw_actor(actors, pass, actor, 3, highlight_parameters, ACTOR_PART_TUFTS);
+			gpu_pass_pipeline(pass, actors->fur_pipeline);
+			lights_bind(pass);
+			draw_actor(actors, pass, actor, 3, highlight_parameters, ACTOR_PART_FUR);
+			bound = NULL;
+			actors->drawn_count++;
+			continue;
+		}
 		// Cut out textures (fur, feathers) are seen from both sides
 		wanted = actors->models[actors->types[actor->type].model].alpha_tested ? actors->two_sided_pipeline : actors->pipeline;
 		if (wanted != bound)
@@ -5702,7 +5807,7 @@ void actors_draw(actors_t *actors, gpu_render_pass_t *pass, const camera_t *came
 			lights_bind(pass);
 			bound = wanted;
 		}
-		draw_actor(actors, pass, actor, 3, highlight_parameters);
+		draw_actor(actors, pass, actor, 3, highlight_parameters, ACTOR_PART_WHOLE);
 		actors->drawn_count++;
 	}
 }
@@ -5747,7 +5852,7 @@ void actors_render_shadow(actors_t *actors, gpu_render_pass_t *pass, const shado
 		actor_bounds(actors, actor, &minimum, &maximum);
 		if (frustum_contains_box(&frustum, minimum, maximum))
 		{
-			draw_actor(actors, pass, actor, 0, no_highlight);
+			draw_actor(actors, pass, actor, 0, no_highlight, ACTOR_PART_WHOLE);
 		}
 	}
 }

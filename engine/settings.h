@@ -218,6 +218,7 @@ typedef struct
 	// how thick the layer is over cloud_height_meters, how dense, and how
 	// many steps the march takes (cost and quality)
 	bool volumetric_clouds;
+	int fur_shells;              // the actors' fur, near the eye: so many layers (actor_fur.h; 0: none)
 	bool pbr_shading;            // objects and actors lit physically (normal maps, roughness, metal); off: plain diffuse, as before
 	float cloud_thickness_meters;
 	float cloud_view_kilometers;  // the volumetric clouds are seen this far: whole to half of it, fading out from there (and cast shadows as far)

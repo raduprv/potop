@@ -115,8 +115,41 @@ layout(location = 6) in vec4 world_tangent;
 // a vertex's group the whole part of its U, group g's bit g - 1
 layout(location = 8) flat in uvec2 emissive_off;
 
+#ifdef FUR
+// An actor's fur (actor_fur.vert): its shells and its skin
+layout(location = 9) in vec3 fur_root;
+layout(location = 10) in vec3 fur_normal;
+layout(location = 11) in vec3 fur_layer;
+#endif
+
 layout(location = 0) out vec4 fragment_color;
 #include "scene_depth.glsl"
+
+#ifdef FUR
+// (actor_fur.h's: how wide its picture of the strands is, meters)
+#define FUR_TILE_METERS 0.16
+
+// The strands at a point of the skin, seen along the axis it faces most:
+// r how high the hair there reaches (0: none), g its shade, b its tuft's.
+// (the picture is in the emissive map's place: fur has none)
+vec3 fur_strands()
+{
+	vec3 facing = abs(fur_normal);
+	vec3 spot = fur_root / FUR_TILE_METERS;
+	vec3 right = dFdx(spot);
+	vec3 down = dFdy(spot);
+
+	if (facing.x >= facing.y && facing.x >= facing.z)
+	{
+		return textureGrad(emissive_texture, spot.zy, right.zy, down.zy).rgb;
+	}
+	if (facing.y >= facing.z)
+	{
+		return textureGrad(emissive_texture, spot.xz, right.xz, down.xz).rgb;
+	}
+	return textureGrad(emissive_texture, spot.xy, right.xy, down.xy).rgb;
+}
+#endif
 
 #define PI 3.14159265
 // How bright the emissive map shines (its full white over the sun's)
@@ -278,11 +311,20 @@ void main()
 			}
 		}
 	}
-	vec4 color = texture(color_texture, texture_uv);
-	vec3 normal = normalize(world_normal);
-	float diffuse;
 	// (the cut out edge's coverage: alpha_cutout)
 	float cut_alpha = 1.0;
+	vec4 color = texture(color_texture, texture_uv);
+#ifdef FUR
+	vec3 strands = fur_strands();
+
+	// (between the hairs: nothing, before any of the light is worked out)
+	if (fur_layer.x > 0.0)
+	{
+		cut_alpha = alpha_cutout(strands.r, fur_layer.x);
+	}
+#endif
+	vec3 normal = normalize(world_normal);
+	float diffuse;
 
 	if (alpha_tested != 0)
 	{
@@ -321,8 +363,19 @@ void main()
 	{
 		diffuse = max(dot(normal, sun_direction), 0.0);
 	}
+#ifdef FUR
+	// How much this is fur (0: bare skin, the nose, the eyes)
+	float furry = smoothstep(0.0005, 0.003, fur_layer.y);
+
+	// (the light goes in among the hairs: round the edge of the shade)
+	diffuse = mix(diffuse, max(dot(normal, sun_direction) * 0.7 + 0.3, 0.0), furry);
+#endif
 
 	vec3 albedo = pow(color.rgb, vec3(2.2));
+#ifdef FUR
+	// (each hair a little lighter or darker than the next, a tuft too)
+	albedo *= mix(1.0, (0.72 + 0.56 * strands.g) * (0.84 + 0.32 * strands.b), furry * fur_layer.z);
+#endif
 	// On fire (burning.h): scorched a little ahead of the front, then
 	// charred black, then glowing through as solid embers (a coal's glow,
 	// mottled, hotter and cooler patches drifting, a thin black skin coming
@@ -399,6 +452,11 @@ void main()
 	// mirrored seam's triangle may have both signs, its w passing 0)
 	float tangent_size = abs(world_tangent.w);
 	float shade = alpha_tested != 0 && tangent_size > 1e-3 ? min(tangent_size, 1.5) : 1.0;
+#ifdef FUR
+	// Deep in the fur it is dark (as it is drawn: far off, its skin alone
+	// has the light of its hairs' middles)
+	shade = mix(1.0, mix(0.86, mix(0.30, 1.12, sqrt(fur_layer.x)), fur_layer.z), furry);
+#endif
 	float sun_shade = 0.5 + 0.5 * shade;      // the sun reaches in more than the sky does
 	// (the clouds' first: where they keep the sun off, nothing of the shadow
 	// maps is seen, and they are not looked up)
@@ -453,7 +511,11 @@ void main()
 			vec3 around = albedo * (1.0 - metal) * (surroundings(normal) + object_bounce(world_position, normal, sky_here))
 				+ surroundings(reflect(-view, normal)) * (reflectance * split.x + split.y) * reflecting;
 			// (lit at night: drowned by day, as the lamps are)
+#ifdef FUR
+			vec3 own_light = vec3(0.0);
+#else
 			vec3 own_light = pow(texture(emissive_texture, texture_uv).rgb, vec3(2.2)) * EMISSIVE_STRENGTH * mix(EMISSIVE_DAY, 1.0, light_slicing.w);
+#endif
 			// (its group put out: none; the U's whole part, a little in from
 			// it, so a group's own edge stays in it)
 			int emissive_group = int(floor(texture_uv.x + 0.0005));
@@ -472,6 +534,34 @@ void main()
 	{
 		lit = albedo * (sun_color * sun * sun_shade + (surroundings(normal) + object_bounce(world_position, normal, sky_here) + local_light(world_position, normal, alpha_tested != 0 ? 0.4 : 0.0)) * shade);
 	}
+#ifdef FUR
+	{
+		vec3 view = normalize(eye_position - world_position);
+
+		if (furry > 0.0)
+		{
+			// The sun's shine along the hairs (Kajiya and Kay's), and its
+			// light through the tips at the outline, seen against it
+			vec3 hair = normalize(world_tangent.xyz);
+			float hair_half = dot(hair, normalize(view + sun_direction));
+			float shine = pow(sqrt(max(1.0 - hair_half * hair_half, 0.0)), 24.0) * max(dot(normal, sun_direction) + 0.25, 0.0);
+			float through = pow(max(dot(-view, sun_direction), 0.0), 3.0) * pow(1.0 - abs(dot(normal, view)), 2.0);
+			float tips = fur_layer.x * furry;
+
+			lit += (albedo * 0.7 + 0.02) * sun_color * shadowed * tips * (0.22 * shine + 0.9 * through) * (1.0 - snow);
+		}
+		// Bare and shiny (below 0: how much): the sun and the sky in it
+		float gloss = clamp(-fur_layer.y, 0.0, 1.0);
+
+		if (gloss > 0.01)
+		{
+			float rim = 0.04 + 0.6 * pow(1.0 - max(dot(normal, view), 0.0), 5.0);
+			float spot = pow(max(dot(normal, normalize(view + sun_direction)), 0.0), mix(20.0, 400.0, gloss));
+
+			lit += gloss * (surroundings(reflect(-view, normal)) * rim * 1.5 + sun_color * shadowed * spot * mix(0.15, 1.6, gloss));
+		}
+	}
+#endif
 	if (wet > 0.0)
 	{
 		vec3 towards_eye = normalize(eye_position - world_position);

@@ -8,8 +8,8 @@
 #define MOST_CONES 96
 #define FLESH_MELT_METERS 0.007f           // how far one cone melts into the next
 #define SKIN_BLEND_METERS 0.013f           // how far a joint's bend spreads over the skin
-#define PICTURE_WIDTH 1024
-#define PICTURE_HEIGHT 512
+#define FUR_BLEND_METERS 0.020f            // how far one part's fur eases into the next's
+#define FUR_THICKNESS 0.42f                // the skin under the outline: so much of the fur's length
 
 // A rounded cone of flesh on a bone, from one point to the other
 typedef struct
@@ -20,6 +20,9 @@ typedef struct
 	float from_radius;
 	float to_radius;
 	float narrow;                          // across against its height (1: round)
+	bool ear;                              // not a cone: an ear, from its root to its tip, cupped
+	float fur_length;
+	vector_t combed;                       // the way its fur lies, as long as it leans
 } cone_t;
 
 typedef struct
@@ -27,12 +30,6 @@ typedef struct
 	cone_t cones[MOST_CONES];
 	int count;
 } flesh_t;
-
-// Where the picture lies on its side: z across, y up
-static const float picture_back = -0.80f;
-static const float picture_front = 0.56f;
-static const float picture_low = -0.03f;
-static const float picture_high = 0.65f;
 
 static void bone_set(animal_t *animal, int bone, const char *name, int parent, float x, float y, float z)
 {
@@ -85,21 +82,25 @@ static void fox_bones(animal_t *animal)
 	}
 }
 
-static void cone_add(flesh_t *flesh, int bone, vector_t from, float from_radius, vector_t to, float to_radius, float narrow)
+static cone_t *cone_add(flesh_t *flesh, int bone, vector_t from, float from_radius, vector_t to, float to_radius, float narrow)
 {
-	cone_t *cone = &flesh->cones[flesh->count];
+	cone_t *cone = &flesh->cones[flesh->count < MOST_CONES ? flesh->count++ : MOST_CONES - 1];
 
-	if (flesh->count >= MOST_CONES)
-	{
-		return;
-	}
-	flesh->count++;
+	memset(cone, 0, sizeof(*cone));
 	cone->bone = bone;
 	cone->from = from;
 	cone->to = to;
 	cone->from_radius = from_radius;
 	cone->to_radius = to_radius;
 	cone->narrow = narrow;
+	return cone;
+}
+
+// Its fur: how long, which way it lies, how far over (0: standing, 1: flat)
+static void furred(cone_t *cone, float length, float x, float y, float z, float lean)
+{
+	cone->fur_length = length;
+	cone->combed = vector_scale(vector_unit(vector_of(x, y, z)), lean);
 }
 
 static vector_t moved(vector_t place, float x, float y, float z)
@@ -107,45 +108,60 @@ static vector_t moved(vector_t place, float x, float y, float z)
 	return vector_add(place, vector_of(x, y, z));
 }
 
-static void fox_flesh(const animal_t *animal, flesh_t *flesh)
+static void fox_head(const animal_t *animal, flesh_t *flesh)
 {
 	const animal_bone_t *b = animal->bones;
-	static const float tail_radius[7] = { 0.024f, 0.036f, 0.048f, 0.055f, 0.054f, 0.046f, 0.017f };
+	vector_t head = b[BONE_HEAD].place;
 
-	flesh->count = 0;
-	// The trunk: deep at the chest, tucked up at the loins
-	cone_add(flesh, BONE_PELVIS, moved(b[BONE_PELVIS].place, 0.0f, -0.012f, -0.035f), 0.056f, moved(b[BONE_PELVIS].place, 0.0f, -0.012f, 0.030f), 0.060f, 0.86f);
-	cone_add(flesh, BONE_SPINE_1, moved(b[BONE_SPINE_1].place, 0.0f, -0.032f, 0.000f), 0.060f, moved(b[BONE_SPINE_1].place, 0.0f, -0.038f, 0.060f), 0.066f, 0.86f);
-	cone_add(flesh, BONE_SPINE_2, moved(b[BONE_SPINE_2].place, 0.0f, -0.045f, 0.000f), 0.069f, moved(b[BONE_SPINE_2].place, 0.0f, -0.050f, 0.060f), 0.075f, 0.82f);
-	cone_add(flesh, BONE_CHEST, moved(b[BONE_CHEST].place, 0.0f, -0.050f, 0.010f), 0.079f, moved(b[BONE_CHEST].place, 0.0f, -0.052f, 0.085f), 0.077f, 0.76f);
-	cone_add(flesh, BONE_CHEST, moved(b[BONE_CHEST].place, 0.0f, -0.040f, 0.085f), 0.072f, moved(b[BONE_CHEST].place, 0.0f, -0.045f, 0.135f), 0.056f, 0.80f);
-	// Its neck, with the ruff
-	cone_add(flesh, BONE_NECK_1, moved(b[BONE_NECK_1].place, 0.0f, -0.020f, -0.020f), 0.062f, moved(b[BONE_NECK_2].place, 0.0f, -0.016f, 0.0f), 0.053f, 0.88f);
-	cone_add(flesh, BONE_NECK_2, moved(b[BONE_NECK_2].place, 0.0f, -0.014f, 0.0f), 0.052f, moved(b[BONE_HEAD].place, 0.0f, -0.004f, 0.0f), 0.044f, 0.95f);
-	// Its head: the skull, the cheeks, the long thin nose
-	cone_add(flesh, BONE_HEAD, moved(b[BONE_HEAD].place, 0.0f, 0.012f, 0.010f), 0.044f, moved(b[BONE_HEAD].place, 0.0f, 0.012f, 0.045f), 0.036f, 1.05f);
-	cone_add(flesh, BONE_HEAD, moved(b[BONE_HEAD].place, 0.028f, -0.008f, 0.012f), 0.028f, moved(b[BONE_HEAD].place, 0.012f, -0.006f, 0.060f), 0.018f, 1.0f);
-	cone_add(flesh, BONE_HEAD, moved(b[BONE_HEAD].place, -0.028f, -0.008f, 0.012f), 0.028f, moved(b[BONE_HEAD].place, -0.012f, -0.006f, 0.060f), 0.018f, 1.0f);
-	cone_add(flesh, BONE_HEAD, moved(b[BONE_HEAD].place, 0.0f, 0.004f, 0.055f), 0.025f, moved(b[BONE_HEAD].place, 0.0f, -0.010f, 0.128f), 0.0115f, 0.95f);
-	cone_add(flesh, BONE_HEAD, moved(b[BONE_HEAD].place, 0.0f, -0.005f, 0.134f), 0.0085f, moved(b[BONE_HEAD].place, 0.0f, -0.006f, 0.137f), 0.0085f, 1.0f);
-	cone_add(flesh, BONE_JAW, b[BONE_JAW].place, 0.017f, moved(b[BONE_JAW].place, 0.0f, -0.006f, 0.088f), 0.0075f, 1.0f);
+	// The skull, broad between the ears
+	furred(cone_add(flesh, BONE_HEAD, moved(head, 0.0f, 0.016f, 0.006f), 0.041f, moved(head, 0.0f, 0.016f, 0.036f), 0.036f, 1.12f), 0.009f, 0.0f, 0.1f, -1.0f, 0.88f);
+	// The forehead down to the nose
+	furred(cone_add(flesh, BONE_HEAD, moved(head, 0.0f, 0.020f, 0.046f), 0.024f, moved(head, 0.0f, 0.004f, 0.084f), 0.0165f, 0.95f), 0.004f, 0.0f, 0.1f, -1.0f, 0.92f);
+	furred(cone_add(flesh, BONE_HEAD, moved(head, 0.0f, 0.002f, 0.080f), 0.0165f, moved(head, 0.0f, -0.008f, 0.130f), 0.0098f, 0.95f), 0.0022f, 0.0f, 0.1f, -1.0f, 0.94f);
+	// Its nose
+	cone_add(flesh, BONE_HEAD, moved(head, 0.0f, -0.0040f, 0.1330f), 0.0062f, moved(head, 0.0f, -0.0050f, 0.1365f), 0.0052f, 1.25f);
 	for (int side = 0; side < 2; side++)
 	{
 		float x = side == 0 ? 1.0f : -1.0f;
 		int ear = side == 0 ? BONE_EAR_LEFT : BONE_EAR_RIGHT;
+		cone_t *cone;
 
-		// (a fan of thin cones: a triangle, flat across)
-		for (int k = 0; k < 4; k++)
-		{
-			cone_add(flesh, ear, moved(b[ear].place, x * (-0.018f + 0.013f * (float)k), -0.010f, 0.012f - 0.007f * (float)k), 0.010f,
-				moved(b[ear].place, x * 0.014f, 0.058f, -0.004f), 0.004f, 1.0f);
-		}
+		// The brow over the eye, the cheekbone, the cheek's ruff
+		furred(cone_add(flesh, BONE_HEAD, moved(head, x * 0.017f, 0.031f, 0.044f), 0.011f, moved(head, x * 0.013f, 0.025f, 0.064f), 0.009f, 1.0f), 0.004f, x * 0.3f, 0.2f, -1.0f, 0.90f);
+		furred(cone_add(flesh, BONE_HEAD, moved(head, x * 0.029f, -0.002f, 0.016f), 0.026f, moved(head, x * 0.014f, -0.002f, 0.070f), 0.0145f, 1.0f), 0.010f, x * 0.35f, -0.35f, -1.0f, 0.80f);
+		furred(cone_add(flesh, BONE_HEAD, moved(head, x * 0.034f, -0.014f, -0.004f), 0.024f, moved(head, x * 0.030f, -0.012f, 0.020f), 0.022f, 1.0f), 0.020f, x * 0.55f, -0.55f, -1.0f, 0.70f);
+		// The upper lip
+		furred(cone_add(flesh, BONE_HEAD, moved(head, x * 0.0085f, -0.009f, 0.086f), 0.0095f, moved(head, x * 0.0045f, -0.0125f, 0.126f), 0.0072f, 1.0f), 0.0022f, 0.0f, -0.2f, -1.0f, 0.92f);
+		cone = cone_add(flesh, ear, moved(b[ear].place, x * -0.002f, -0.012f, 0.002f), 0.0255f, moved(b[ear].place, x * 0.016f, 0.070f, -0.002f), 0.0045f, x);
+		cone->ear = true;
+		furred(cone, 0.0035f, x * 0.1f, 1.0f, -0.1f, 0.90f);
 	}
+	furred(cone_add(flesh, BONE_JAW, moved(b[BONE_JAW].place, 0.0f, -0.002f, 0.0f), 0.0165f, moved(b[BONE_JAW].place, 0.0f, -0.0065f, 0.086f), 0.0066f, 1.0f), 0.0035f, 0.0f, -0.3f, -1.0f, 0.88f);
+}
+
+static void fox_flesh(const animal_t *animal, flesh_t *flesh)
+{
+	const animal_bone_t *b = animal->bones;
+	static const float tail_radius[7] = { 0.026f, 0.040f, 0.053f, 0.060f, 0.059f, 0.049f, 0.016f };
+	static const float tail_fur[6] = { 0.026f, 0.034f, 0.040f, 0.042f, 0.040f, 0.034f };
+
+	flesh->count = 0;
+	// The trunk: deep at the chest, tucked up at the loins
+	furred(cone_add(flesh, BONE_PELVIS, moved(b[BONE_PELVIS].place, 0.0f, -0.012f, -0.035f), 0.058f, moved(b[BONE_PELVIS].place, 0.0f, -0.012f, 0.030f), 0.062f, 0.86f), 0.022f, 0.0f, -0.25f, -1.0f, 0.80f);
+	furred(cone_add(flesh, BONE_SPINE_1, moved(b[BONE_SPINE_1].place, 0.0f, -0.032f, 0.000f), 0.062f, moved(b[BONE_SPINE_1].place, 0.0f, -0.038f, 0.060f), 0.068f, 0.86f), 0.023f, 0.0f, -0.30f, -1.0f, 0.80f);
+	furred(cone_add(flesh, BONE_SPINE_2, moved(b[BONE_SPINE_2].place, 0.0f, -0.045f, 0.000f), 0.071f, moved(b[BONE_SPINE_2].place, 0.0f, -0.050f, 0.060f), 0.077f, 0.82f), 0.023f, 0.0f, -0.35f, -1.0f, 0.80f);
+	furred(cone_add(flesh, BONE_CHEST, moved(b[BONE_CHEST].place, 0.0f, -0.050f, 0.010f), 0.081f, moved(b[BONE_CHEST].place, 0.0f, -0.052f, 0.085f), 0.079f, 0.78f), 0.024f, 0.0f, -0.40f, -1.0f, 0.78f);
+	furred(cone_add(flesh, BONE_CHEST, moved(b[BONE_CHEST].place, 0.0f, -0.040f, 0.085f), 0.074f, moved(b[BONE_CHEST].place, 0.0f, -0.045f, 0.140f), 0.060f, 0.82f), 0.028f, 0.0f, -1.0f, -0.55f, 0.72f);
+	// Its neck, with the ruff
+	furred(cone_add(flesh, BONE_NECK_1, moved(b[BONE_NECK_1].place, 0.0f, -0.020f, -0.020f), 0.066f, moved(b[BONE_NECK_2].place, 0.0f, -0.016f, 0.0f), 0.058f, 0.92f), 0.032f, 0.0f, -0.80f, -1.0f, 0.70f);
+	furred(cone_add(flesh, BONE_NECK_2, moved(b[BONE_NECK_2].place, 0.0f, -0.014f, 0.0f), 0.057f, moved(b[BONE_HEAD].place, 0.0f, -0.004f, -0.006f), 0.047f, 0.98f), 0.028f, 0.0f, -0.70f, -1.0f, 0.72f);
+	fox_head(animal, flesh);
 	for (int k = 0; k < 6; k++)
 	{
 		vector_t end = k < 5 ? b[BONE_TAIL_1 + k + 1].place : moved(b[BONE_TAIL_6].place, 0.0f, -0.024f, -0.082f);
+		vector_t along = vector_subtract(end, b[BONE_TAIL_1 + k].place);
 
-		cone_add(flesh, BONE_TAIL_1 + k, b[BONE_TAIL_1 + k].place, tail_radius[k], end, tail_radius[k + 1], 0.95f);
+		furred(cone_add(flesh, BONE_TAIL_1 + k, b[BONE_TAIL_1 + k].place, tail_radius[k], end, tail_radius[k + 1], 0.95f), tail_fur[k], along.x, along.y, along.z, 0.72f);
 	}
 	for (int leg = 0; leg < LEG_COUNT; leg++)
 	{
@@ -159,20 +175,59 @@ static void fox_flesh(const animal_t *animal, flesh_t *flesh)
 
 		if (is_front)
 		{
-			cone_add(flesh, leg_bone(leg, LEG_BLADE), moved(blade, 0.0f, -0.026f, 0.0f), 0.022f, moved(upper, x * -0.006f, 0.006f, -0.010f), 0.034f, 0.7f);
-			cone_add(flesh, leg_bone(leg, LEG_UPPER), moved(upper, x * -0.004f, 0.0f, -0.008f), 0.036f, moved(lower, 0.0f, 0.008f, 0.004f), 0.025f, 0.72f);
-			cone_add(flesh, leg_bone(leg, LEG_LOWER), moved(lower, 0.0f, 0.0f, 0.004f), 0.0225f, foot, 0.0125f, 0.85f);
-			cone_add(flesh, leg_bone(leg, LEG_FOOT), foot, 0.0130f, moved(toes, 0.0f, 0.002f, 0.0f), 0.0140f, 1.0f);
+			furred(cone_add(flesh, leg_bone(leg, LEG_BLADE), moved(blade, 0.0f, -0.026f, 0.0f), 0.022f, moved(upper, x * -0.006f, 0.006f, -0.010f), 0.035f, 0.7f), 0.022f, 0.0f, -0.8f, -1.0f, 0.80f);
+			furred(cone_add(flesh, leg_bone(leg, LEG_UPPER), moved(upper, x * -0.004f, 0.0f, -0.008f), 0.037f, moved(lower, 0.0f, 0.008f, 0.004f), 0.026f, 0.72f), 0.016f, 0.0f, -1.0f, -0.5f, 0.82f);
+			furred(cone_add(flesh, leg_bone(leg, LEG_LOWER), moved(lower, 0.0f, 0.0f, 0.004f), 0.0235f, foot, 0.0130f, 0.85f), 0.0055f, 0.0f, -1.0f, -0.25f, 0.88f);
+			furred(cone_add(flesh, leg_bone(leg, LEG_FOOT), foot, 0.0135f, moved(toes, 0.0f, 0.002f, 0.0f), 0.0145f, 1.0f), 0.0045f, 0.0f, -1.0f, 0.1f, 0.90f);
 		}
 		else
 		{
-			cone_add(flesh, leg_bone(leg, LEG_UPPER), moved(upper, x * -0.006f, -0.012f, -0.004f), 0.052f, moved(lower, x * -0.002f, 0.016f, -0.008f), 0.034f, 0.62f);
-			cone_add(flesh, leg_bone(leg, LEG_LOWER), moved(lower, 0.0f, 0.0f, -0.008f), 0.0290f, moved(vector_mix(lower, foot, 0.62f), 0.0f, 0.0f, 0.0f), 0.0155f, 0.75f);
-			cone_add(flesh, leg_bone(leg, LEG_LOWER), vector_mix(lower, foot, 0.55f), 0.0155f, foot, 0.0115f, 0.9f);
-			cone_add(flesh, leg_bone(leg, LEG_FOOT), moved(foot, 0.0f, 0.004f, -0.003f), 0.0125f, moved(toes, 0.0f, 0.002f, 0.0f), 0.0130f, 0.95f);
+			furred(cone_add(flesh, leg_bone(leg, LEG_UPPER), moved(upper, x * -0.006f, -0.012f, -0.004f), 0.055f, moved(lower, x * -0.002f, 0.016f, -0.008f), 0.036f, 0.64f), 0.021f, 0.0f, -1.0f, -0.8f, 0.80f);
+			furred(cone_add(flesh, leg_bone(leg, LEG_LOWER), moved(lower, 0.0f, 0.0f, -0.008f), 0.0305f, vector_mix(lower, foot, 0.62f), 0.0165f, 0.75f), 0.012f, 0.0f, -1.0f, -0.6f, 0.85f);
+			furred(cone_add(flesh, leg_bone(leg, LEG_LOWER), vector_mix(lower, foot, 0.55f), 0.0165f, foot, 0.0120f, 0.9f), 0.0055f, 0.0f, -1.0f, -0.5f, 0.88f);
+			furred(cone_add(flesh, leg_bone(leg, LEG_FOOT), moved(foot, 0.0f, 0.004f, -0.003f), 0.0130f, moved(toes, 0.0f, 0.002f, 0.0f), 0.0138f, 0.95f), 0.0050f, 0.0f, -1.0f, 0.2f, 0.90f);
 		}
-		cone_add(flesh, leg_bone(leg, LEG_TOES), moved(toes, 0.0f, -0.005f, 0.002f), 0.0160f, moved(toes, 0.0f, -0.009f, 0.026f), 0.0115f, 1.15f);
+		// Its paw: the pad, four toes side by side, the middle ones ahead
+		furred(cone_add(flesh, leg_bone(leg, LEG_TOES), moved(toes, 0.0f, -0.006f, 0.000f), 0.0145f, moved(toes, 0.0f, -0.008f, 0.010f), 0.0120f, 1.15f), 0.0035f, 0.0f, -0.4f, 1.0f, 0.90f);
+		for (int k = 0; k < 4; k++)
+		{
+			float out = ((float)k - 1.5f) * 0.0078f;
+			float ahead = k == 1 || k == 2 ? 0.030f : 0.023f;
+
+			furred(cone_add(flesh, leg_bone(leg, LEG_TOES), moved(toes, out * 0.7f, -0.006f, 0.008f), 0.0072f, moved(toes, out, -0.0125f, ahead), 0.0068f, 0.9f), 0.0030f, 0.0f, -0.4f, 1.0f, 0.90f);
+		}
 	}
+}
+
+// An ear: a leaf from its root to its tip, cupped forward and a little out
+static float ear_distance(const cone_t *cone, vector_t p)
+{
+	float x = cone->narrow;
+	vector_t along = vector_subtract(cone->to, cone->from);
+	float length = vector_size(along);
+	vector_t up = vector_scale(along, 1.0f / length);
+	vector_t ahead = vector_unit(vector_of(x * 0.50f, 0.0f, 0.87f));
+	vector_t across = vector_unit(vector_cross(up, ahead));
+	vector_t to = vector_subtract(p, cone->from);
+	float t = vector_dot(to, up) / length;
+	float side = vector_dot(to, across);
+	float depth;
+	float clamped = number_clamp(t, 0.0f, 1.0f);
+	float width = cone->from_radius * powf(1.0f - clamped * clamped, 0.62f) * (0.80f + 0.35f * sinf(ANIMAL_PI * number_clamp(clamped * 0.9f + 0.1f, 0.0f, 1.0f))) + cone->to_radius * clamped;
+	float bent = side / fmaxf(width, 0.004f);
+	float past;
+
+	ahead = vector_cross(across, up);
+	depth = vector_dot(to, ahead);
+	// (its middle lies back, its edges come forward)
+	depth -= 0.62f * width * fminf(bent * bent, 1.6f) - 0.30f * width;
+	past = fmaxf(fabsf(side) - width, fmaxf(t - 1.0f, -t - 0.1f) * length);
+	if (past < 0.0f)
+	{
+		return fmaxf(fabsf(depth) - 0.0050f, past) * 0.8f;
+	}
+	depth = fmaxf(fabsf(depth) - 0.0030f, 0.0f);
+	return sqrtf(past * past + depth * depth) * 0.8f - 0.0012f;
 }
 
 static float cone_distance(const cone_t *cone, vector_t p)
@@ -182,6 +237,10 @@ static float cone_distance(const cone_t *cone, vector_t p)
 	float t;
 	float size;
 
+	if (cone->ear)
+	{
+		return ear_distance(cone, p);
+	}
 	to.x /= cone->narrow;
 	along.x /= cone->narrow;
 	size = vector_dot(along, along);
@@ -189,8 +248,45 @@ static float cone_distance(const cone_t *cone, vector_t p)
 	return (vector_size(vector_subtract(to, vector_scale(along, t))) - (cone->from_radius + (cone->to_radius - cone->from_radius) * t)) * fminf(cone->narrow, 1.0f);
 }
 
-// How far from its skin (inside below 0), all its cones melted together
-static float flesh_distance(const flesh_t *flesh, vector_t p)
+// The fur at a point: the parts' round it, eased from one to the next
+static void fur_at(const flesh_t *flesh, vector_t p, const vector_t eyes[2], float *length_out, vector_t *combed_out)
+{
+	float distances[MOST_CONES];
+	float nearest = 1e9f;
+	float whole = 0.0f;
+	float length = 0.0f;
+	vector_t combed = { 0.0f, 0.0f, 0.0f };
+
+	for (int k = 0; k < flesh->count; k++)
+	{
+		distances[k] = cone_distance(&flesh->cones[k], p);
+		nearest = fminf(nearest, distances[k]);
+	}
+	for (int k = 0; k < flesh->count; k++)
+	{
+		const cone_t *cone = &flesh->cones[k];
+		// (the short fur's parts keep it out of theirs: the ears, the nose)
+		float share = expf(-(distances[k] - nearest) / fminf(FUR_BLEND_METERS, 0.004f + cone->fur_length));
+
+		whole += share;
+		length += share * cone->fur_length;
+		combed = vector_add(combed, vector_scale(cone->combed, share));
+	}
+	length /= whole;
+	// Round the eyes none
+	for (int k = 0; k < 2; k++)
+	{
+		length *= number_ease((vector_size(vector_subtract(p, eyes[k])) - 0.0095f) / 0.012f);
+	}
+	// Nor on its nose, nor under its paws
+	length *= number_ease((0.4160f - p.z) / 0.004f);
+	length *= number_ease((p.y - 0.002f) / 0.006f);
+	*length_out = length < 0.0008f ? 0.0f : length;
+	*combed_out = vector_scale(combed, 1.0f / whole);
+}
+
+// How far from its outline (inside below 0), all its cones melted together
+static float outline_distance(const flesh_t *flesh, vector_t p)
 {
 	float distances[MOST_CONES];
 	float nearest = 1e9f;
@@ -203,11 +299,28 @@ static float flesh_distance(const flesh_t *flesh, vector_t p)
 	}
 	for (int k = 0; k < flesh->count; k++)
 	{
-		float over = (distances[k] - nearest) / FLESH_MELT_METERS;
+		// (the small parts melt less: toes, ears, lips)
+		float melt = fminf(FLESH_MELT_METERS, 0.0018f + 0.25f * fmaxf(flesh->cones[k].from_radius - 0.004f, 0.0f));
+		float over = (distances[k] - nearest) / melt;
 
-		sum += over < 12.0f ? expf(-over) : 0.0f;
+		sum += over < 12.0f ? expf(-over) * melt : 0.0f;
 	}
-	return nearest - FLESH_MELT_METERS * logf(sum);
+	return nearest - 0.55f * sum * logf(1.0f + sum / FLESH_MELT_METERS);
+}
+
+// From its skin: under the outline by the thickness of the fur
+static float flesh_distance(const flesh_t *flesh, vector_t p)
+{
+	float distance = outline_distance(flesh, p);
+	float length;
+	vector_t combed;
+
+	if (fabsf(distance) > 0.05f)
+	{
+		return distance;
+	}
+	fur_at(flesh, p, (const vector_t[2]){ { 9.0f, 9.0f, 9.0f }, { 9.0f, 9.0f, 9.0f } }, &length, &combed);
+	return distance + FUR_THICKNESS * length;
 }
 
 // The bones a vertex moves with: those whose flesh is nearest, eased from
@@ -367,8 +480,6 @@ static bool skin_flesh(animal_t *animal, const flesh_t *flesh, float cell)
 						vertex->normal[0] = normal.x;
 						vertex->normal[1] = normal.y;
 						vertex->normal[2] = normal.z;
-						vertex->uv[0] = (p.z - picture_back) / (picture_front - picture_back);
-						vertex->uv[1] = 1.0f - (p.y - picture_low) / (picture_high - picture_low);
 						vertex_bones(flesh, vertex);
 					}
 					vertex_count++;
@@ -414,8 +525,9 @@ static bool skin_flesh(animal_t *animal, const flesh_t *flesh, float cell)
 		if (pass == 0)
 		{
 			animal->vertices = calloc(vertex_count, sizeof(actor_file_vertex_t));
+			animal->fur = calloc(vertex_count, sizeof(*animal->fur));
 			animal->indices = calloc(index_count, sizeof(uint32_t));
-			if (animal->vertices == NULL || animal->indices == NULL)
+			if (animal->vertices == NULL || animal->indices == NULL || animal->fur == NULL)
 			{
 				break;
 			}
@@ -425,83 +537,26 @@ static bool skin_flesh(animal_t *animal, const flesh_t *flesh, float cell)
 	animal->index_count = index_count;
 	free(distances);
 	free(numbers);
-	return animal->vertices != NULL && animal->indices != NULL;
+	animal->skin_index_count = index_count;
+	return animal->vertices != NULL && animal->indices != NULL && animal->fur != NULL;
 }
 
-static float hashed(int x, int y)
+// Its eyes set into the head: out from inside it until they show enough
+static void place_eyes(animal_t *animal, const flesh_t *flesh)
 {
-	uint32_t h = (uint32_t)x * 374761393u + (uint32_t)y * 668265263u;
-
-	h = (h ^ (h >> 13)) * 1274126177u;
-	return (float)((h ^ (h >> 16)) & 0xFFFFu) / 65535.0f;
-}
-
-static float noise_at(float x, float y)
-{
-	int i = (int)floorf(x);
-	int j = (int)floorf(y);
-	float u = number_ease(x - (float)i);
-	float v = number_ease(y - (float)j);
-	float low = hashed(i, j) + (hashed(i + 1, j) - hashed(i, j)) * u;
-	float high = hashed(i, j + 1) + (hashed(i + 1, j + 1) - hashed(i, j + 1)) * u;
-
-	return low + (high - low) * v;
-}
-
-static float blob(float z, float y, float middle_z, float middle_y, float reach_z, float reach_y)
-{
-	float a = (z - middle_z) / reach_z;
-	float b = (y - middle_y) / reach_y;
-
-	return 1.0f - number_ease((sqrtf(a * a + b * b) - 0.8f) / 0.4f);
-}
-
-// Its coat, seen from the side: red, white under, black socks
-static bool fox_picture(animal_t *animal)
-{
-	static const float red[3] = { 176.0f, 88.0f, 36.0f };
-	static const float back[3] = { 138.0f, 62.0f, 26.0f };
-	static const float white[3] = { 222.0f, 212.0f, 196.0f };
-	static const float black[3] = { 34.0f, 28.0f, 26.0f };
-
-	animal->picture_width = PICTURE_WIDTH;
-	animal->picture_height = PICTURE_HEIGHT;
-	animal->picture = malloc((size_t)PICTURE_WIDTH * PICTURE_HEIGHT * 4);
-	if (animal->picture == NULL)
+	for (int side = 0; side < 2; side++)
 	{
-		return false;
-	}
-	for (int row = 0; row < PICTURE_HEIGHT; row++)
-	{
-		for (int column = 0; column < PICTURE_WIDTH; column++)
+		float x = side == 0 ? 1.0f : -1.0f;
+		vector_t out = vector_unit(vector_of(x * 0.72f, 0.27f, 0.64f));
+		vector_t spot = moved(animal->bones[BONE_HEAD].place, x * 0.008f, 0.012f, 0.054f);
+
+		for (int step = 0; step < 200 && flesh_distance(flesh, spot) < 0.0f; step++)
 		{
-			float z = picture_back + (picture_front - picture_back) * ((float)column + 0.5f) / (float)PICTURE_WIDTH;
-			float y = picture_low + (picture_high - picture_low) * (1.0f - ((float)row + 0.5f) / (float)PICTURE_HEIGHT);
-			float hair = noise_at(z * 90.0f + y * 60.0f, (y - 0.4f * z) * 420.0f) - 0.5f;
-			float ragged = 0.018f * (noise_at(z * 60.0f, y * 60.0f) - 0.5f) + 0.010f * hair;
-			float dark = number_ease((y + ragged - 0.375f) / 0.05f) * (z < 0.20f && z > -0.30f ? 1.0f : 0.0f);
-			// Under the chest and the belly, the throat, the cheeks
-			float under = z > -0.10f && z < 0.09f ? number_ease((0.272f + 0.12f * fmaxf(-z, 0.0f) - y + ragged) / 0.02f) : 0.0f;
-			float throat = fmaxf(blob(z + ragged, y, 0.235f, 0.350f, 0.050f, 0.070f), blob(z, y + ragged, 0.335f, 0.452f, 0.085f, 0.022f));
-			float socks = z > -0.31f && z < 0.24f ? number_ease((0.128f + (z < -0.05f ? 0.015f : 0.0f) - y + ragged) / 0.03f) : 0.0f;
-			float tip = number_ease((-0.565f - z + ragged) / 0.02f);
-			float ear = z > 0.24f && z < 0.33f ? number_ease((y - 0.553f + ragged) / 0.02f) : 0.0f;
-			float face = fmaxf(blob(z, y, 0.352f, 0.503f, 0.0105f, 0.0085f), blob(z, y, 0.424f, 0.476f, 0.014f, 0.013f));
-			float color[3];
-			uint8_t *out = &animal->picture[((size_t)row * PICTURE_WIDTH + (size_t)column) * 4];
-
-			for (int c = 0; c < 3; c++)
-			{
-				color[c] = red[c] + (back[c] - red[c]) * dark;
-				color[c] += (white[c] - color[c]) * fmaxf(fmaxf(under, throat), tip);
-				color[c] += (black[c] - color[c]) * fmaxf(fmaxf(socks, ear), face);
-				color[c] *= 1.0f + 0.30f * hair * (1.0f - face);
-				out[c] = (uint8_t)number_clamp(color[c], 0.0f, 255.0f);
-			}
-			out[3] = 255;
+			spot = vector_add(spot, vector_scale(out, 0.0003f));
 		}
+		animal->eyes_out[side] = out;
+		animal->eyes[side] = vector_subtract(spot, vector_scale(out, ANIMAL_EYE_METERS - 0.0019f));
 	}
-	return true;
 }
 
 bool animal_fox(animal_t *animal, float cell_meters)
@@ -516,8 +571,35 @@ bool animal_fox(animal_t *animal, float cell_meters)
 	}
 	fox_bones(animal);
 	fox_flesh(animal, flesh);
-	ok = skin_flesh(animal, flesh, cell_meters) && fox_picture(animal);
+	place_eyes(animal, flesh);
+	ok = skin_flesh(animal, flesh, cell_meters);
+	#pragma omp parallel for schedule(dynamic, 64)
+	for (uint32_t v = 0; v < (ok ? animal->vertex_count : 0u); v++)
+	{
+		const actor_file_vertex_t *vertex = &animal->vertices[v];
+		vector_t normal = vector_of(vertex->normal[0], vertex->normal[1], vertex->normal[2]);
+		vector_t combed;
+		float length;
+		float lean;
+
+		fur_at(flesh, vector_of(vertex->position[0], vertex->position[1], vertex->position[2]), animal->eyes, &length, &combed);
+		// (along the skin, as far over as it leans)
+		lean = vector_size(combed);
+		combed = vector_subtract(combed, vector_scale(normal, vector_dot(combed, normal)));
+		// (where it is combed straight at the skin's face, it stands)
+		combed = vector_scale(combed, fminf(1.0f, lean / fmaxf(vector_size(combed), 0.35f * lean + 1e-4f)));
+		animal->fur[v][0] = combed.x;
+		animal->fur[v][1] = combed.y;
+		animal->fur[v][2] = combed.z;
+		animal->fur[v][3] = length;
+		// Its nose, wet
+		if (vertex->position[2] > 0.4148f && vertex->position[1] > 0.462f)
+		{
+			animal->fur[v][3] = -0.45f;
+		}
+	}
 	free(flesh);
+	ok = ok && animal_fox_coat(animal);
 	if (!ok)
 	{
 		animal_destroy(animal);
@@ -528,6 +610,7 @@ bool animal_fox(animal_t *animal, float cell_meters)
 void animal_destroy(animal_t *animal)
 {
 	free(animal->vertices);
+	free(animal->fur);
 	free(animal->indices);
 	free(animal->picture);
 	memset(animal, 0, sizeof(*animal));

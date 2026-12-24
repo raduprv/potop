@@ -1,7 +1,8 @@
 // An animal's body: its bones as it stands, and the mesh round them (one
 // formula, rounded cones melted together, cut into triangles), each vertex
-// tied to the bones whose flesh it is. The first one is a fox, a dummy to
-// try the animations on: right in its proportions, plain in its looks.
+// tied to the bones whose flesh it is, with the fur it grows (how long, how
+// combed: engine/actor_fur.h). Its coat (animal_coat.c) then lays it out on
+// a picture, paints it and adds the tufts. The first one is a fox.
 
 #ifndef ANIMAL_BODY_H
 #define ANIMAL_BODY_H
@@ -71,13 +72,19 @@ typedef struct
 {
 	animal_bone_t bones[ANIMAL_BONES];
 	actor_file_vertex_t *vertices;
+	float (*fur)[4];                   // a vertex each: the way it is combed (as long as it leans), its length
 	uint32_t vertex_count;
 	uint32_t *indices;
 	uint32_t index_count;
-	uint8_t *picture;                  // RGBA, seen from its side
+	uint32_t skin_index_count;         // the first of them: the skin; the rest its tufts
+	uint8_t *picture;                  // RGBA
 	int picture_width;
 	int picture_height;
+	vector_t eyes[2];                  // their middles, the left first
+	vector_t eyes_out[2];              // and the way they look
 } animal_t;
+
+#define ANIMAL_EYE_METERS 0.0098f          // an eyeball's radius
 
 static inline int leg_bone(int leg, int bone)
 {
@@ -86,6 +93,9 @@ static inline int leg_bone(int leg, int bone)
 
 // cell_meters: how fine its triangles are
 bool animal_fox(animal_t *animal, float cell_meters);
+// Its coat (animal_coat.c): its skin laid out on a picture and painted, its
+// tufts (animal_fox does it)
+bool animal_fox_coat(animal_t *animal);
 void animal_destroy(animal_t *animal);
 
 #endif

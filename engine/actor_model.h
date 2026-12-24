@@ -36,6 +36,8 @@ typedef struct
 	char path[ACTOR_MODEL_PATH_LENGTH]; // relative to data/
 	gpu_buffer_t *vertex_buffer;      // actor_file_vertex_t, as in the file
 	gpu_buffer_t *tangent_buffer;     // float[4] per vertex (from the file, or made from the UVs)
+	gpu_buffer_t *fur_buffer;         // float[4] per vertex: how its fur is combed, its length (NULL: it has none; actor_fur.h)
+	int fur_index_count;               // the skin that grows it: the first indices; the rest are its tufts, cut out
 	gpu_buffer_t *index_buffer;
 	SDL_GPUIndexElementSize index_size;
 	int index_count;

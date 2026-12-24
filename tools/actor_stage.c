@@ -8,7 +8,12 @@
 //
 //     tools/actor_stage --data DIR TYPE ACT [--video OUT.mp4] [--sheet OUT.png]
 //                       [--from S] [--to S] [--frames N] [--columns N]
-//                       [--view side|front|above|beside] [--near METERS]
+//                       [--view side|front|above|beside|DEGREES,UP] [--near METERS]
+//                       [--shells N] [--up METERS] [--ahead METERS]
+//     tools/actor_stage --data DIR TYPE ACT --look OUT.png [--from S] [--size WxH]
+//
+// --look: one large picture, its fur in all its shells. --up, --ahead:
+// looks at so high over its feet, so far ahead of its middle.
 //
 // DIR holds actors.ini (or TYPE.ini) and actors/TYPE.pact. The acts:
 // tools/actor_stage --list.
@@ -196,6 +201,11 @@ uint32_t object_texture_packed_key(const uint8_t *packed, size_t packed_size, in
 }
 
 gpu_texture_t *object_texture_kept(const char *name, uint32_t key, int width, int height)
+{
+	return (gpu_texture_t *)&gpu;
+}
+
+gpu_texture_t *object_texture_upload(const uint8_t *pixels, int width, int height)
 {
 	return (gpu_texture_t *)&gpu;
 }
@@ -566,6 +576,13 @@ static void pose_mesh(const actor_t *actor, stage_mesh_t *mesh)
 			normal[k] = rows[k * 4] * from->normal[0] + rows[k * 4 + 1] * from->normal[1] + rows[k * 4 + 2] * from->normal[2];
 		}
 		quaternion_rotate(actor->rotation, normal, mesh->normals[v]);
+		for (int k = 0; k < 3; k++)
+		{
+			const float *fur = mesh->fur[v];
+
+			normal[k] = rows[k * 4] * fur[0] + rows[k * 4 + 1] * fur[1] + rows[k * 4 + 2] * fur[2];
+		}
+		quaternion_rotate(actor->rotation, normal, mesh->combed[v]);
 	}
 }
 
@@ -575,7 +592,13 @@ typedef struct
 	const char *act;
 	const char *video;
 	const char *sheet;
+	const char *look;
 	const char *view;
+	int width;
+	int height;
+	int shells;                            // -1: a look's all, the others' none
+	float up;
+	float ahead;
 	float from;
 	float to;
 	int frames;
@@ -635,14 +658,18 @@ static int perform(const options_t *options, const act_t *act)
 	{
 		char command[1200];
 
-		stage_picture_create(&picture, STAGE_VIDEO_WIDTH, STAGE_VIDEO_HEIGHT);
+		stage_picture_create(&picture, STAGE_VIDEO_WIDTH, STAGE_VIDEO_HEIGHT, SDL_max(options->shells, 0));
 		SDL_snprintf(command, sizeof(command), "ffmpeg -loglevel error -y -f rawvideo -pix_fmt rgb24 -s %dx%d -r 60 -i - -c:v libx264 -crf 20 -preset fast "
 			"-pix_fmt yuv420p -movflags +faststart '%s'", STAGE_VIDEO_WIDTH, STAGE_VIDEO_HEIGHT, options->video);
 		video = popen(command, "w");
 	}
+	else if (options->look != NULL)
+	{
+		stage_picture_create(&picture, options->width, options->height, options->shells < 0 ? 24 : options->shells);
+	}
 	else if (options->sheet != NULL)
 	{
-		stage_picture_create(&picture, STAGE_CELL_WIDTH, STAGE_CELL_HEIGHT);
+		stage_picture_create(&picture, STAGE_CELL_WIDTH, STAGE_CELL_HEIGHT, SDL_max(options->shells, 0));
 		stage_sheet_create(&sheet, options->frames, options->columns);
 	}
 	frame_count = (int)(act->seconds / STEP_SECONDS);
@@ -651,7 +678,7 @@ static int perform(const options_t *options, const act_t *act)
 		float seconds = (float)frame * STEP_SECONDS;
 		actor_t *actor = &actors->actors[actors_find(actors, id)];
 		stage_eye_t eye;
-		bool wanted = options->sheet != NULL && shown < options->frames
+		bool wanted = options->look != NULL ? shown == 0 && seconds >= options->from : options->sheet != NULL && shown < options->frames
 			&& seconds >= options->from + (options->to - options->from) * (float)shown / (float)SDL_max(options->frames - 1, 1) - 1e-4f;
 
 		direct(act, actors, id, &gaits, &terrain, seconds, seconds - STEP_SECONDS);
@@ -675,9 +702,11 @@ static int perform(const options_t *options, const act_t *act)
 		}
 		pose_mesh(actor, &mesh);
 		eye.at[0] = actor->x;
-		eye.at[1] = actor->y + 0.24f;
+		eye.at[1] = actor->y + options->up;
 		eye.at[2] = actor->z;
 		eye.yaw = actor->yaw_radians;
+		eye.at[0] += SDL_sinf(eye.yaw) * options->ahead;
+		eye.at[2] += SDL_cosf(eye.yaw) * options->ahead;
 		// (the jumps seen from a height that stays)
 		if (act->scene == STAGE_LOGS || act->scene == STAGE_LEDGE)
 		{
@@ -692,6 +721,11 @@ static int perform(const options_t *options, const act_t *act)
 		else
 		{
 			stage_picture_view(&picture, &mesh, &ground, &eye, options->view, options->near_meters);
+			if (options->look != NULL)
+			{
+				stage_picture_save(&picture, options->look);
+				break;
+			}
 			stage_sheet_put(&sheet, shown, &picture);
 		}
 		shown++;
@@ -703,7 +737,7 @@ static int perform(const options_t *options, const act_t *act)
 		fprintf(stderr, "ffmpeg did not write %s\n", options->video);
 		return 1;
 	}
-	if (options->sheet != NULL && options->video == NULL && !stage_sheet_save(&sheet, options->sheet))
+	if (options->sheet != NULL && options->video == NULL && options->look == NULL && !stage_sheet_save(&sheet, options->sheet))
 	{
 		fprintf(stderr, "Cannot write %s\n", options->sheet);
 		return 1;
@@ -719,7 +753,7 @@ static int perform(const options_t *options, const act_t *act)
 
 int main(int argc, char **argv)
 {
-	options_t options = { .view = "side", .from = 0.0f, .to = 0.0f, .frames = 12, .columns = 4, .near_meters = 2.2f };
+	options_t options = { .view = "side", .from = 0.0f, .to = 0.0f, .frames = 12, .columns = 4, .near_meters = 2.2f, .width = 1280, .height = 800, .shells = -1, .up = 0.24f };
 	const act_t *act = NULL;
 
 	SDL_strlcpy(data_directory, ".", sizeof(data_directory));
@@ -759,6 +793,31 @@ int main(int argc, char **argv)
 		else if (SDL_strcmp(argv[k - 1], "--sheet") == 0)
 		{
 			options.sheet = value;
+		}
+		else if (SDL_strcmp(argv[k - 1], "--look") == 0)
+		{
+			options.look = value;
+		}
+		else if (SDL_strcmp(argv[k - 1], "--shells") == 0)
+		{
+			options.shells = SDL_clamp(SDL_atoi(value), 0, 32);
+		}
+		else if (SDL_strcmp(argv[k - 1], "--up") == 0)
+		{
+			options.up = (float)SDL_atof(value);
+		}
+		else if (SDL_strcmp(argv[k - 1], "--ahead") == 0)
+		{
+			options.ahead = (float)SDL_atof(value);
+		}
+		else if (SDL_strcmp(argv[k - 1], "--size") == 0)
+		{
+			if (sscanf(value, "%dx%d", &options.width, &options.height) != 2 || options.width < 16 || options.height < 16 || options.width > 4096
+				|| options.height > 4096)
+			{
+				fprintf(stderr, "--size WxH\n");
+				return 1;
+			}
 		}
 		else if (SDL_strcmp(argv[k - 1], "--view") == 0)
 		{

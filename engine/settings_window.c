@@ -391,6 +391,8 @@ static const ui_setting_t ui_settings[] = {
 	HEADING(TAB_RENDER, "Shading"),
 	{ TAB_RENDER, "render", "pbr_shading", "PBR shading", 0, 0, 0, EFFECT_LIVE, NULL, NULL,
 		"Objects and actors lit physically: normal maps, roughness, metal, their own light (off: plain diffuse, as before)", false },
+	{ TAB_RENDER, "render", "fur_shells", "Fur layers", 0, 32, 1, EFFECT_LIVE, NULL, NULL,
+		"The animals' fur near the eye, in so many layers (fewer farther off; 0: the skin and its tufts alone)", false },
 	HEADING(TAB_RENDER, "Shadows"),
 	{ TAB_RENDER, "render", "shadow_strength", "Strength", 0, 1, 0.01f, EFFECT_LIVE, NULL, NULL, NULL, false },
 	{ TAB_RENDER, "render", "shadow_map_size", "Map shadows", 0, 0, 0, EFFECT_RENDER, NULL, "0|1024|2048|4096|8192",

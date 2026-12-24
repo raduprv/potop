@@ -31,6 +31,15 @@
 //   float[4]               [vertex_count] tangents, if extra_flags has
 //                          ACTOR_FILE_HAS_TANGENTS: xyz along the
 //                          texture's U, w the bitangent's sign
+//   float[4]               [vertex_count] fur, if extra_flags has
+//                          ACTOR_FILE_HAS_FUR: xyz the way it is combed
+//                          (model space, as long as it leans: 0 straight up,
+//                          1 flat), w its length in meters (0: bare; below
+//                          0: bare and shiny, -1 the most). The first
+//                          fur_index_count indices are the skin that grows
+//                          it (drawn in shells, actor_fur.h); the rest are
+//                          faces cut out by the texture's alpha, seen from
+//                          both sides, lit by their normals (tufts)
 //
 // Rotations are unit quaternions (x, y, z, w) that turn a vector v into
 // q v q*, the usual convention. A bone's pose is relative to its parent:
@@ -54,6 +63,7 @@
 
 // extra_flags
 #define ACTOR_FILE_HAS_TANGENTS 1u
+#define ACTOR_FILE_HAS_FUR 2u
 
 // action flags
 #define ACTOR_ACTION_LOOP 1u           // repeats (walk, idle); otherwise plays once
@@ -78,7 +88,7 @@ typedef struct
 	uint32_t orm_compressed_size;
 	uint32_t emissive_compressed_size;
 	uint32_t extra_flags;              // ACTOR_FILE_HAS_*
-	uint32_t reserved;
+	uint32_t fur_index_count;          // with ACTOR_FILE_HAS_FUR
 } actor_file_header_t;
 
 typedef struct

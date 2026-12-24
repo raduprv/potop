@@ -18,7 +18,8 @@
 static bool write_animal(const animal_t *animal, const animal_moves_t *moves, const char *path)
 {
 	FILE *file = fopen(path, "wb");
-	actor_file_header_t header = { .version = ACTOR_FILE_VERSION };
+	actor_file_header_t header = { .version = ACTOR_FILE_VERSION, .extra_flags = ACTOR_FILE_HAS_FUR, .texture_flags = ACTOR_TEXTURE_ALPHA_TESTED,
+		.fur_index_count = animal->skin_index_count };
 	mz_ulong packed_size = mz_compressBound((mz_ulong)(animal->picture_width * animal->picture_height * 4));
 	unsigned char *packed = malloc(packed_size);
 	bool ok = file != NULL && packed != NULL
@@ -76,7 +77,8 @@ static bool write_animal(const animal_t *animal, const animal_moves_t *moves, co
 			memcpy(action.name, moves->clips[c].name, sizeof(action.name));
 			ok = fwrite(&action, sizeof(action), 1, file) == 1;
 		}
-		ok = ok && fwrite(packed, 1, packed_size, file) == packed_size;
+		ok = ok && fwrite(packed, 1, packed_size, file) == packed_size
+			&& fwrite(animal->fur, sizeof(*animal->fur), animal->vertex_count, file) == animal->vertex_count;
 	}
 	free(packed);
 	if (file != NULL)
@@ -138,7 +140,7 @@ int main(int argc, char **argv)
 {
 	const char *kind = NULL;
 	const char *path = NULL;
-	float cell = 0.0065f;
+	float cell = 0.0062f;
 	animal_t animal;
 	animal_moves_t moves;
 	bool ok;
@@ -179,7 +181,8 @@ int main(int argc, char **argv)
 		animal_destroy(&animal);
 		return 1;
 	}
-	printf("%s: %d bones, %u vertices, %u triangles, %d clips\n", kind, ANIMAL_BONES, animal.vertex_count, animal.index_count / 3, moves.count);
+	printf("%s: %d bones, %u vertices, %u triangles (%u of them tufts), %d clips\n", kind, ANIMAL_BONES, animal.vertex_count, animal.index_count / 3,
+		(animal.index_count - animal.skin_index_count) / 3, moves.count);
 	for (int c = 0; c < moves.count; c++)
 	{
 		printf("  %-12s %.3f s, %u frames%s", moves.clips[c].name, (double)moves.clips[c].seconds, moves.clips[c].frame_count, moves.clips[c].loop ? ", round and round" : "");

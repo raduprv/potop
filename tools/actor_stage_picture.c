@@ -5,6 +5,7 @@
 #include <stdlib.h>
 #include <string.h>
 
+#include "actor_fur.h"
 #include "actor_stage_picture.h"
 #include "miniz.h"
 #include "stb_image_write.h"
@@ -167,6 +168,179 @@ static void draw_triangles(const lens_t *lens, const float (*places)[3], uint32_
 	free(ahead);
 }
 
+// A texture's texel, blended with those round it, at a level
+static void texture_sample(const stage_mesh_t *mesh, float level, float u, float v, float out[4])
+{
+	int k = (int)fminf(fmaxf(level + 0.5f, 0.0f), (float)(mesh->texture_levels - 1));
+	int width = mesh->texture_width >> k;
+	int height = mesh->texture_height >> k;
+	float x = u * (float)width - 0.5f;
+	float y = v * (float)height - 0.5f;
+	int left = (int)floorf(x);
+	int top = (int)floorf(y);
+
+	out[0] = out[1] = out[2] = out[3] = 0.0f;
+	for (int c = 0; c < 4; c++)
+	{
+		int i = left + (c & 1);
+		int j = top + (c >> 1);
+		float share = ((c & 1) ? x - (float)left : 1.0f - x + (float)left) * ((c >> 1) ? y - (float)top : 1.0f - y + (float)top);
+		const uint8_t *texel;
+
+		i = i < 0 ? 0 : (i >= width ? width - 1 : i);
+		j = j < 0 ? 0 : (j >= height ? height - 1 : j);
+		texel = &mesh->texture[k][((size_t)j * (size_t)width + (size_t)i) * 4];
+		for (int m = 0; m < 4; m++)
+		{
+			out[m] += share * (float)texel[m] / 255.0f;
+		}
+	}
+}
+
+// The strands at a point of the skin as it stands (object.frag's fur_strands)
+static void strands_at(const stage_mesh_t *mesh, const float root[3], const float normal[3], float out[3])
+{
+	float facing[3] = { fabsf(normal[0]), fabsf(normal[1]), fabsf(normal[2]) };
+	int across = facing[0] >= facing[1] && facing[0] >= facing[2] ? 2 : 0;
+	int along = facing[0] >= facing[1] && facing[0] >= facing[2] ? 1 : (facing[1] >= facing[2] ? 2 : 1);
+	int x = (int)floorf(root[across] / ACTOR_FUR_TILE_METERS * (float)ACTOR_FUR_TEXELS) & (ACTOR_FUR_TEXELS - 1);
+	int y = (int)floorf(root[along] / ACTOR_FUR_TILE_METERS * (float)ACTOR_FUR_TEXELS) & (ACTOR_FUR_TEXELS - 1);
+	const uint8_t *texel = &mesh->strands[(y * ACTOR_FUR_TEXELS + x) * 4];
+
+	for (int k = 0; k < 3; k++)
+	{
+		out[k] = (float)texel[k] / 255.0f;
+	}
+}
+
+// A vertex as far up its fur (actor_fur.vert)
+static void lift_vertex(const stage_mesh_t *mesh, uint32_t v, float height, float out[3])
+{
+	const float *fur = mesh->fur != NULL ? mesh->fur[v] : NULL;
+	float length = fur != NULL ? fmaxf(fur[3], 0.0f) : 0.0f;
+	float lean = fur != NULL ? fminf(sqrtf(dot3(fur, fur)), 0.98f) : 0.0f;
+	float up = sqrtf(1.0f - lean * lean) * height * length;
+	float along = height * sqrtf(height) * length;
+
+	for (int k = 0; k < 3; k++)
+	{
+		out[k] = mesh->places[v][k] + mesh->normals[v][k] * up + (fur != NULL ? mesh->combed[v][k] * along : 0.0f);
+	}
+}
+
+// Its shells from the outermost in, its skin, its tufts: the nearest at each
+// pixel, holes and all
+static void draw_animal(const lens_t *lens, const stage_mesh_t *mesh, uint32_t first, int width, const int box[4], int shells, float *depths, uint32_t *triangles,
+	uint8_t *layers)
+{
+	float (*seen)[3] = malloc((size_t)mesh->vertex_count * sizeof(*seen));
+
+	for (int layer = shells; seen != NULL && layer >= 0; layer--)
+	{
+		float height = shells > 0 ? (float)layer / (float)shells : 0.0f;
+		uint32_t index_count = layer == 0 ? mesh->index_count : mesh->skin_index_count;
+
+		#pragma omp parallel for schedule(static)
+		for (uint32_t v = 0; v < mesh->vertex_count; v++)
+		{
+			float place[3];
+
+			lift_vertex(mesh, v, height, place);
+			lens_project(lens, place, seen[v]);
+		}
+		for (uint32_t t = 0; t < index_count; t += 3)
+		{
+			const uint32_t *corner = &mesh->indices[t];
+			const float *a = seen[corner[0]];
+			const float *b = seen[corner[1]];
+			const float *c = seen[corner[2]];
+			bool tuft = t >= mesh->skin_index_count;
+			float area = (b[0] - a[0]) * (c[1] - a[1]) - (c[0] - a[0]) * (b[1] - a[1]);
+
+			// (skins from outside alone; bare ones have no shells)
+			if (fabsf(area) < 1e-9f || (!tuft && area > 0.0f)
+				|| (layer > 0 && mesh->fur[corner[0]][3] <= 0.0005f && mesh->fur[corner[1]][3] <= 0.0005f && mesh->fur[corner[2]][3] <= 0.0005f))
+			{
+				continue;
+			}
+			for (int y = (int)fmaxf(ceilf(fminf(fminf(a[1], b[1]), c[1]) - 0.5f), (float)box[1]);
+				y <= (int)fminf(floorf(fmaxf(fmaxf(a[1], b[1]), c[1]) - 0.5f), (float)(box[3] - 1)); y++)
+			{
+				for (int x = (int)fmaxf(ceilf(fminf(fminf(a[0], b[0]), c[0]) - 0.5f), (float)box[0]);
+					x <= (int)fminf(floorf(fmaxf(fmaxf(a[0], b[0]), c[0]) - 0.5f), (float)(box[2] - 1)); x++)
+				{
+					float px = (float)x + 0.5f;
+					float py = (float)y + 0.5f;
+					float w[3];
+					float depth;
+					size_t at = (size_t)y * (size_t)width + (size_t)x;
+
+					w[0] = ((c[0] - b[0]) * (py - b[1]) - (px - b[0]) * (c[1] - b[1])) / area;
+					w[1] = ((a[0] - c[0]) * (py - c[1]) - (px - c[0]) * (a[1] - c[1])) / area;
+					w[2] = 1.0f - w[0] - w[1];
+					if (w[0] < 0.0f || w[1] < 0.0f || w[2] < 0.0f)
+					{
+						continue;
+					}
+					depth = lens->flat ? w[0] * a[2] + w[1] * b[2] + w[2] * c[2] : 1.0f / (w[0] / a[2] + w[1] / b[2] + w[2] / c[2]);
+					if (depth >= depths[at])
+					{
+						continue;
+					}
+					if (layer > 0)
+					{
+						float root[3];
+						float normal[3];
+						float strands[3];
+
+						for (int k = 0; k < 3; k++)
+						{
+							root[k] = 0.0f;
+							normal[k] = 0.0f;
+							for (int m = 0; m < 3; m++)
+							{
+								root[k] += w[m] * mesh->source[corner[m]].position[k];
+								normal[k] += w[m] * mesh->source[corner[m]].normal[k];
+							}
+						}
+						strands_at(mesh, root, normal, strands);
+						if (strands[0] < height)
+						{
+							continue;
+						}
+					}
+					else if (tuft)
+					{
+						float texel[4];
+						float u = 0.0f;
+						float v = 0.0f;
+						float level = fmaxf(log2f(900.0f * depth / lens->scale * (lens->flat ? 1.0f / depth : 1.0f)), 0.0f);
+
+						for (int m = 0; m < 3; m++)
+						{
+							u += w[m] * mesh->source[corner[m]].uv[0];
+							v += w[m] * mesh->source[corner[m]].uv[1];
+						}
+						// (tufts' texels are some eight a millimeter: their level by that)
+						texture_sample(mesh, level + 3.0f > 5.0f ? 5.0f : level, u, v, texel);
+						if (texel[3] * (1.0f + 0.25f * level) < 0.5f)
+						{
+							continue;
+						}
+					}
+					depths[at] = depth;
+					if (triangles != NULL)
+					{
+						triangles[at] = first + t / 3;
+						layers[at] = (uint8_t)layer;
+					}
+				}
+			}
+		}
+	}
+	free(seen);
+}
+
 static void sun_lens(lens_t *lens, const float at[3])
 {
 	const float upright[3] = { 0.0f, 1.0f, 0.0f };
@@ -219,6 +393,83 @@ static void ground_color(const float place[3], float pixel_meters, float out[3])
 	out[2] = 0.27f * (1.0f - 0.6f * line);
 }
 
+static const float sun_color[3] = { 1.75f, 1.65f, 1.5f };
+static const float sky_color[3] = { 0.42f, 0.47f, 0.55f };
+
+// The animal's fur, skin, tufts and eyes lit (object.frag, with FUR)
+static void shade_animal(const stage_mesh_t *mesh, const stage_picture_t *picture, const lens_t *lens, const lens_t *sun, const float place[3], const float normal[3],
+	const float combed[3], const float root[3], const float own[3], const float uv[2], float length, float height, bool tuft, float depth, const float direction[3],
+	float sum[3])
+{
+	float texel[4];
+	float strands[3];
+	float furry = tuft ? 0.0f : fminf(fmaxf((length - 0.0005f) / 0.0025f, 0.0f), 1.0f);
+	bool shelled = picture->shells > 0;
+	float shade = 1.0f;
+	float gloss = tuft ? 0.0f : fminf(fmaxf(-length, 0.0f), 1.0f);
+	float facing = dot3(normal, direction);
+	float diffuse;
+	float shadowed;
+	float view[3];
+	float half[3];
+	float level = log2f(fmaxf(1200.0f * depth / lens->scale, 1.0f));
+
+	texture_sample(mesh, tuft ? fminf(level, 3.0f) : level, uv[0], uv[1], texel);
+	strands_at(mesh, root, own, strands);
+	diffuse = tuft ? fmaxf(facing * 0.6f + 0.4f, 0.0f) : fmaxf(facing, 0.0f) * (1.0f - furry) + fmaxf(facing * 0.7f + 0.3f, 0.0f) * furry;
+	shadowed = sunlight(sun, picture->shadows, (const float[3]){ place[0] + normal[0] * 0.02f, place[1] + normal[1] * 0.02f, place[2] + normal[2] * 0.02f });
+	if (furry > 0.0f)
+	{
+		shade = 1.0f + ((shelled ? 0.30f + 0.82f * sqrtf(height) : 0.86f) - 1.0f) * furry;
+	}
+	for (int k = 0; k < 3; k++)
+	{
+		view[k] = lens->eye[k] - place[k];
+	}
+	unit3(view);
+	for (int k = 0; k < 3; k++)
+	{
+		half[k] = view[k] + direction[k];
+	}
+	unit3(half);
+	for (int k = 0; k < 3; k++)
+	{
+		float albedo = powf(texel[k], 2.2f);
+		float lit;
+
+		if (furry > 0.0f && shelled)
+		{
+			albedo *= 1.0f + ((0.72f + 0.56f * strands[1]) * (0.84f + 0.32f * strands[2]) - 1.0f) * furry;
+		}
+		lit = albedo * (sun_color[k] * diffuse * shadowed * (0.5f + 0.5f * shade) + sky_color[k] * (0.65f + 0.35f * normal[1]) * shade);
+		if (furry > 0.0f && shelled)
+		{
+			float along[3];
+			float hair_half;
+			float shine;
+			float through;
+
+			for (int m = 0; m < 3; m++)
+			{
+				along[m] = normal[m] * 0.6f + combed[m] * 1.5f * sqrtf(height);
+			}
+			unit3(along);
+			hair_half = dot3(along, half);
+			shine = powf(sqrtf(fmaxf(1.0f - hair_half * hair_half, 0.0f)), 24.0f) * fmaxf(facing + 0.25f, 0.0f);
+			through = powf(fmaxf(-dot3(view, direction), 0.0f), 3.0f) * powf(1.0f - fabsf(dot3(normal, view)), 2.0f);
+			lit += (albedo * 0.7f + 0.02f) * sun_color[k] * shadowed * height * furry * (0.22f * shine + 0.9f * through);
+		}
+		if (gloss > 0.01f)
+		{
+			float rim = 0.04f + 0.6f * powf(1.0f - fmaxf(dot3(normal, view), 0.0f), 5.0f);
+			float spot = powf(fmaxf(dot3(normal, half), 0.0f), 20.0f + 380.0f * gloss);
+
+			lit += gloss * (sky_color[k] * rim * 1.5f + sun_color[k] * shadowed * spot * (0.15f + 1.45f * gloss));
+		}
+		sum[k] += lit;
+	}
+}
+
 static void draw_view(stage_picture_t *picture, const stage_mesh_t *mesh, const stage_ground_t *ground, const lens_t *lens, const lens_t *sun, const int box[4])
 {
 	int width = picture->width * FINER;
@@ -237,8 +488,7 @@ static void draw_view(stage_picture_t *picture, const stage_mesh_t *mesh, const 
 	}
 	draw_triangles(lens, (const float (*)[3])ground->places, ground->vertex_count, ground->indices, ground->index_count, 0, width, fine, picture->depths,
 		picture->triangles);
-	draw_triangles(lens, (const float (*)[3])mesh->places, mesh->vertex_count, mesh->indices, mesh->index_count, ground_triangles, width, fine, picture->depths,
-		picture->triangles);
+	draw_animal(lens, mesh, ground_triangles, width, fine, picture->shells, picture->depths, picture->triangles, picture->layers);
 	#pragma omp parallel for schedule(dynamic, 8)
 	for (int row = box[1]; row < box[3]; row++)
 	{
@@ -265,6 +515,12 @@ static void draw_view(stage_picture_t *picture, const stage_mesh_t *mesh, const 
 				float size;
 				bool of_ground = triangle < ground_triangles;
 				const uint32_t *corner;
+				float height;
+				float uv[2] = { 0.0f, 0.0f };
+				float root[3] = { 0.0f, 0.0f, 0.0f };
+				float own[3] = { 0.0f, 0.0f, 0.0f };
+				float hair[3] = { 0.0f, 0.0f, 0.0f };
+				float length = 0.0f;
 
 				if (triangle == NOTHING)
 				{
@@ -278,9 +534,17 @@ static void draw_view(stage_picture_t *picture, const stage_mesh_t *mesh, const 
 					place[k] = lens->eye[k] + (lens->forward[k] + lens->right[k] * across - lens->up[k] * down) * picture->depths[at];
 				}
 				corner = of_ground ? &ground->indices[triangle * 3] : &mesh->indices[(triangle - ground_triangles) * 3];
+				height = of_ground || picture->shells == 0 ? 0.0f : (float)picture->layers[at] / (float)picture->shells;
 				for (int c = 0; c < 3; c++)
 				{
-					memcpy(corners[c], of_ground ? ground->places[corner[c]] : mesh->places[corner[c]], sizeof(corners[c]));
+					if (of_ground)
+					{
+						memcpy(corners[c], ground->places[corner[c]], sizeof(corners[c]));
+					}
+					else
+					{
+						lift_vertex(mesh, corner[c], height, corners[c]);
+					}
 				}
 				for (int k = 0; k < 3; k++)
 				{
@@ -306,10 +570,31 @@ static void draw_view(stage_picture_t *picture, const stage_mesh_t *mesh, const 
 					for (int k = 0; k < 3; k++)
 					{
 						normal[k] += share * (of_ground ? ground->normals[corner[c]][k] : mesh->normals[corner[c]][k]);
-						color[k] += share * light_of[of_ground ? ground->colors[corner[c]][k] : mesh->colors[corner[c]][k]];
+						if (of_ground)
+						{
+							color[k] += share * light_of[ground->colors[corner[c]][k]];
+						}
+						else
+						{
+							root[k] += share * mesh->source[corner[c]].position[k];
+							own[k] += share * mesh->source[corner[c]].normal[k];
+							hair[k] += share * mesh->combed[corner[c]][k];
+						}
+					}
+					if (!of_ground)
+					{
+						uv[0] += share * mesh->source[corner[c]].uv[0];
+						uv[1] += share * mesh->source[corner[c]].uv[1];
+						length += share * mesh->fur[corner[c]][3];
 					}
 				}
 				unit3(normal);
+				if (!of_ground)
+				{
+					shade_animal(mesh, picture, lens, sun, place, normal, hair, root, own, uv, length, height, (triangle - ground_triangles) * 3 >= mesh->skin_index_count,
+						picture->depths[at], direction, sum);
+					continue;
+				}
 				if (of_ground && ground->colors[corner[0]][0] == 0)
 				{
 					ground_color(place, picture->depths[at] / lens->scale, color);
@@ -318,10 +603,7 @@ static void draw_view(stage_picture_t *picture, const stage_mesh_t *mesh, const 
 				light = light > 0.0f ? light * sunlight(sun, picture->shadows, place) : 0.0f;
 				for (int k = 0; k < 3; k++)
 				{
-					static const float sun_color[3] = { 1.75f, 1.65f, 1.5f };
-					static const float sky[3] = { 0.42f, 0.47f, 0.55f };
-
-					sum[k] += color[k] * (sun_color[k] * light + sky[k] * (0.65f + 0.35f * normal[1]));
+					sum[k] += color[k] * (sun_color[k] * light + sky_color[k] * (0.65f + 0.35f * normal[1]));
 				}
 			}
 			for (int k = 0; k < 3; k++)
@@ -351,6 +633,12 @@ static void aim_view(lens_t *lens, const stage_eye_t *eye, const char *view, flo
 		// (its left side, its face, or between the two and a little above)
 		float round = yaw + (strcmp(view, "front") == 0 ? 0.0f : (strcmp(view, "beside") == 0 ? 0.75f : 1.5708f));
 		float high = strcmp(view, "beside") == 0 ? 2.2f : 0.35f;
+		float degrees;
+
+		if (sscanf(view, "%f,%f", &degrees, &high) == 2)
+		{
+			round = yaw + degrees * 0.017453293f;
+		}
 
 		from[0] += off * sinf(round);
 		from[1] += high;
@@ -372,7 +660,7 @@ static void cast_shadows(stage_picture_t *picture, const stage_mesh_t *mesh, con
 		picture->shadows[i] = 1e9f;
 	}
 	draw_triangles(sun, (const float (*)[3])ground->places, ground->vertex_count, ground->indices, ground->index_count, 0, SHADOW_CELLS, whole, picture->shadows, NULL);
-	draw_triangles(sun, (const float (*)[3])mesh->places, mesh->vertex_count, mesh->indices, mesh->index_count, 0, SHADOW_CELLS, whole, picture->shadows, NULL);
+	draw_animal(sun, mesh, 0, SHADOW_CELLS, whole, 0, picture->shadows, NULL, NULL);
 }
 
 void stage_picture_view(stage_picture_t *picture, const stage_mesh_t *mesh, const stage_ground_t *ground, const stage_eye_t *eye, const char *view, float meters)
@@ -425,12 +713,11 @@ bool stage_mesh_load(stage_mesh_t *mesh, const char *path)
 		mesh->index_count = header.index_count;
 		mesh->source = malloc(header.vertex_count * sizeof(actor_file_vertex_t));
 		mesh->indices = malloc(header.index_count * sizeof(uint32_t));
-		mesh->colors = calloc(header.vertex_count, sizeof(*mesh->colors));
 		mesh->places = malloc(header.vertex_count * sizeof(*mesh->places));
 		mesh->normals = malloc(header.vertex_count * sizeof(*mesh->normals));
 		packed = malloc((size_t)header.texture_compressed_size + 1);
 		texture = malloc((size_t)size + 1);
-		ok = mesh->source != NULL && mesh->indices != NULL && mesh->colors != NULL && mesh->places != NULL && mesh->normals != NULL && packed != NULL && texture != NULL;
+		ok = mesh->source != NULL && mesh->indices != NULL && mesh->places != NULL && mesh->normals != NULL && packed != NULL && texture != NULL;
 	}
 	ok = ok && fseek(file, (long)(header.bone_count * sizeof(actor_file_bone_t)), SEEK_CUR) == 0
 		&& fread(mesh->source, sizeof(actor_file_vertex_t), header.vertex_count, file) == header.vertex_count
@@ -445,14 +732,54 @@ bool stage_mesh_load(stage_mesh_t *mesh, const char *path)
 	ok = ok && fseek(file, (long)(header.action_count * sizeof(actor_file_action_t)), SEEK_CUR) == 0
 		&& fread(packed, 1, header.texture_compressed_size, file) == header.texture_compressed_size
 		&& mz_uncompress(texture, &size, packed, header.texture_compressed_size) == MZ_OK;
-	for (uint32_t v = 0; v < header.vertex_count && ok; v++)
+	mesh->texture_width = (int)header.texture_width;
+	mesh->texture_height = (int)header.texture_height;
+	mesh->skin_index_count = (header.extra_flags & ACTOR_FILE_HAS_FUR) != 0 ? header.fur_index_count : header.index_count;
+	if (ok)
 	{
-		int x = (int)(mesh->source[v].uv[0] * (float)header.texture_width);
-		int y = (int)(mesh->source[v].uv[1] * (float)header.texture_height);
+		long maps = (long)header.normal_compressed_size + (long)header.orm_compressed_size + (long)header.emissive_compressed_size
+			+ ((header.extra_flags & ACTOR_FILE_HAS_TANGENTS) != 0 ? (long)(16u * header.vertex_count) : 0);
 
-		x = x < 0 ? 0 : (x >= (int)header.texture_width ? (int)header.texture_width - 1 : x);
-		y = y < 0 ? 0 : (y >= (int)header.texture_height ? (int)header.texture_height - 1 : y);
-		memcpy(mesh->colors[v], &texture[((size_t)y * header.texture_width + (size_t)x) * 4], 3);
+		mesh->fur = calloc(header.vertex_count, sizeof(*mesh->fur));
+		mesh->combed = calloc(header.vertex_count, sizeof(*mesh->combed));
+		mesh->strands = malloc((size_t)ACTOR_FUR_TEXELS * ACTOR_FUR_TEXELS * 4);
+		mesh->texture[0] = texture;
+		mesh->texture_levels = 1;
+		ok = mesh->fur != NULL && mesh->combed != NULL && mesh->strands != NULL;
+		if (ok && (header.extra_flags & ACTOR_FILE_HAS_FUR) != 0)
+		{
+			ok = fseek(file, maps, SEEK_CUR) == 0 && fread(mesh->fur, sizeof(*mesh->fur), header.vertex_count, file) == header.vertex_count;
+		}
+		texture = NULL;
+	}
+	if (ok)
+	{
+		actor_fur_strands(mesh->strands);
+	}
+	while (ok && mesh->texture_levels < 12 && (mesh->texture_width >> mesh->texture_levels) > 0 && (mesh->texture_height >> mesh->texture_levels) > 0)
+	{
+		int wide = mesh->texture_width >> mesh->texture_levels;
+		int high = mesh->texture_height >> mesh->texture_levels;
+		const uint8_t *from = mesh->texture[mesh->texture_levels - 1];
+		uint8_t *to = malloc((size_t)wide * (size_t)high * 4);
+
+		if (to == NULL)
+		{
+			break;
+		}
+		for (int y = 0; y < high; y++)
+		{
+			for (int x = 0; x < wide; x++)
+			{
+				for (int k = 0; k < 4; k++)
+				{
+					const uint8_t *corner = from + ((size_t)(y * 2) * (size_t)(wide * 2) + (size_t)(x * 2)) * 4 + k;
+
+					to[((size_t)y * (size_t)wide + (size_t)x) * 4 + (size_t)k] = (uint8_t)((corner[0] + corner[4] + corner[(size_t)wide * 8] + corner[(size_t)wide * 8 + 4] + 2) / 4);
+				}
+			}
+		}
+		mesh->texture[mesh->texture_levels++] = to;
 	}
 	free(packed);
 	free(texture);
@@ -467,24 +794,32 @@ void stage_mesh_destroy(stage_mesh_t *mesh)
 {
 	free(mesh->source);
 	free(mesh->indices);
-	free(mesh->colors);
+	free(mesh->fur);
+	free(mesh->combed);
+	free(mesh->strands);
+	for (int k = 0; k < mesh->texture_levels; k++)
+	{
+		free(mesh->texture[k]);
+	}
 	free(mesh->places);
 	free(mesh->normals);
 	memset(mesh, 0, sizeof(*mesh));
 }
 
-bool stage_picture_create(stage_picture_t *picture, int width, int height)
+bool stage_picture_create(stage_picture_t *picture, int width, int height, int shells)
 {
 	size_t fine = (size_t)width * (size_t)height * FINER * FINER;
 
 	tables_make();
 	picture->width = width;
 	picture->height = height;
+	picture->shells = shells;
+	picture->layers = calloc(fine, 1);
 	picture->pixels = calloc((size_t)width * (size_t)height, 3);
 	picture->depths = malloc(fine * sizeof(float));
 	picture->triangles = malloc(fine * sizeof(uint32_t));
 	picture->shadows = malloc((size_t)SHADOW_CELLS * SHADOW_CELLS * sizeof(float));
-	return picture->pixels != NULL && picture->depths != NULL && picture->triangles != NULL && picture->shadows != NULL;
+	return picture->layers != NULL && picture->pixels != NULL && picture->depths != NULL && picture->triangles != NULL && picture->shadows != NULL;
 }
 
 void stage_picture_destroy(stage_picture_t *picture)
@@ -492,6 +827,7 @@ void stage_picture_destroy(stage_picture_t *picture)
 	free(picture->pixels);
 	free(picture->depths);
 	free(picture->triangles);
+	free(picture->layers);
 	free(picture->shadows);
 	memset(picture, 0, sizeof(*picture));
 }
@@ -523,16 +859,27 @@ static void write_part(void *context, void *data, int size)
 	fwrite(data, 1, (size_t)size, context);
 }
 
-bool stage_sheet_save(stage_sheet_t *sheet, const char *path)
+static bool write_png(const char *path, int width, int height, const uint8_t *pixels)
 {
-	int width = sheet->columns * STAGE_CELL_WIDTH;
 	FILE *file = fopen(path, "wb");
-	bool ok = file != NULL && stbi_write_png_to_func(write_part, file, width, sheet->rows * STAGE_CELL_HEIGHT, 3, sheet->pixels, width * 3) != 0;
+	bool ok = file != NULL && stbi_write_png_to_func(write_part, file, width, height, 3, pixels, width * 3) != 0;
 
 	if (file != NULL)
 	{
 		ok = fclose(file) == 0 && ok;
 	}
+	return ok;
+}
+
+bool stage_picture_save(const stage_picture_t *picture, const char *path)
+{
+	return write_png(path, picture->width, picture->height, picture->pixels);
+}
+
+bool stage_sheet_save(stage_sheet_t *sheet, const char *path)
+{
+	bool ok = write_png(path, sheet->columns * STAGE_CELL_WIDTH, sheet->rows * STAGE_CELL_HEIGHT, sheet->pixels);
+
 	free(sheet->pixels);
 	sheet->pixels = NULL;
 	return ok;

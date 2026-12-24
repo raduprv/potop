@@ -538,6 +538,24 @@ bool actor_model_load(actor_model_t *model, const char *relative_path)
 		{
 			file_tangents = take(&cursor, sizeof(float) * 4 * header->vertex_count);
 		}
+		if (header->version >= 2 && (header->extra_flags & ACTOR_FILE_HAS_FUR) != 0)
+		{
+			const float *fur = take(&cursor, sizeof(float) * 4 * header->vertex_count);
+
+			if (fur == NULL || header->fur_index_count == 0 || header->fur_index_count > header->index_count || header->fur_index_count % 3 != 0)
+			{
+				SDL_free(file_data);
+				return fail(model, relative_path, "the file ends inside its fur");
+			}
+			model->fur_index_count = (int)header->fur_index_count;
+			model->fur_buffer = gpu_create_buffer(SDL_GPU_BUFFERUSAGE_VERTEX, (uint32_t)(sizeof(float) * 4 * header->vertex_count));
+			if (model->fur_buffer == NULL)
+			{
+				SDL_free(file_data);
+				return fail(model, relative_path, "no room for its fur");
+			}
+			gpu_upload_buffer(model->fur_buffer, 0, fur, sizeof(float) * 4 * header->vertex_count);
+		}
 		tangents = SDL_malloc(sizeof(float) * 4 * header->vertex_count);
 		if (tangents == NULL)
 		{
@@ -659,6 +677,10 @@ void actor_model_destroy(actor_model_t *model)
 	if (model->tangent_buffer != NULL)
 	{
 		gpu_release_buffer(model->tangent_buffer);
+	}
+	if (model->fur_buffer != NULL)
+	{
+		gpu_release_buffer(model->fur_buffer);
 	}
 	if (model->texture != NULL)
 	{

@@ -72,6 +72,7 @@ static const setting_field_t setting_fields[] =
 	FIELD("render", "sky_zenith_color", SETTING_COLOR, render.sky_zenith_color),
 	FIELD("render", "fog_density", SETTING_FLOAT, render.fog_density),
 	FIELD("render", "fog_height_meters", SETTING_FLOAT, render.fog_height_meters),
+	FIELD("render", "fur_shells", SETTING_INT, render.fur_shells),
 	FIELD("render", "pbr_shading", SETTING_BOOL, render.pbr_shading),
 	FIELD("render", "sun_azimuth_degrees", SETTING_FLOAT, render.sun_azimuth_degrees),
 	FIELD("render", "sun_elevation_degrees", SETTING_FLOAT, render.sun_elevation_degrees),
@@ -530,6 +531,7 @@ void settings_set_defaults(settings_t *settings)
 	settings->render.sky_zenith_color[2] = 0.85f;
 	settings->render.fog_density = 0.0004f;
 	settings->render.fog_height_meters = 1000.0f;
+	settings->render.fur_shells = 24;
 	settings->render.pbr_shading = true;
 	settings->render.sun_azimuth_degrees = 60.0f;
 	settings->render.sun_elevation_degrees = 38.0f;

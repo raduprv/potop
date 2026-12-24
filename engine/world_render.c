@@ -1713,6 +1713,7 @@ static void render_frame(world_t *world, camera_t *camera, const world_render_op
 		}
 		trace_mark("grass drawn");
 		world->actors.pbr_shading = world->lit_render.pbr_shading;
+		world->actors.fur_shells = world->lit_render.fur_shells;
 		if (!world->actors_hidden && !skipped(world, WORLD_SKIP_ACTORS))
 		{
 			gpu_timer_begin(&world->gpu_timer, GPU_PASS_ACTORS);

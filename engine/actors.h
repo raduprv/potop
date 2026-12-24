@@ -497,6 +497,9 @@ typedef struct
 	uint32_t highlight_id;
 	float highlight_color[3];
 	bool pbr_shading;                  // render.pbr_shading (the game sets it before drawing)
+	int fur_shells;                    // render.fur_shells: how many near the eye (0: none, the skin and its tufts alone)
+	gpu_pipeline_t *fur_pipeline;      // the skins that grow fur, in shells (actor_fur.h); NULL: none drawn in them
+	gpu_texture_t *fur_strands;        // the hairs' picture, made when the first that has any is there
 } actors_t;
 
 // Loads the shaders, data/actors.ini and the models it names. A missing

@@ -170,7 +170,13 @@ RAYS_BINARIES = data/shaders/spirv/ambient_occlusion.frag.rays.spv
 WINDOW_SHADERS = terrain.frag terrain_map.frag
 WINDOW_BINARIES = $(WINDOW_SHADERS:%=data/shaders/spirv/%.window.spv)
 
-shaders: $(SHADER_BINARIES) $(SUBGROUP_BINARIES) $(TABLE_BINARIES) $(RAYS_BINARIES) $(WINDOW_BINARIES)
+# (the objects' once more for the actors' fur: actor_fur.h)
+FUR_BINARIES = data/shaders/spirv/object.frag.fur.spv
+
+shaders: $(SHADER_BINARIES) $(SUBGROUP_BINARIES) $(TABLE_BINARIES) $(RAYS_BINARIES) $(WINDOW_BINARIES) $(FUR_BINARIES)
+
+data/shaders/spirv/%.frag.fur.spv: data/shaders/%.frag $(SHADER_INCLUDES) | data/shaders/spirv
+	$(GLSLANG) -V --quiet -DFRAGMENT_SHADER -DFUR $(SHADER_DEFINES) -Idata/shaders -o $@ $<
 
 data/shaders/spirv/%.frag.window.spv: data/shaders/%.frag $(SHADER_INCLUDES) | data/shaders/spirv
 	$(GLSLANG) -V --quiet -DFRAGMENT_SHADER -DSKY_WINDOW $(SHADER_DEFINES) -Idata/shaders -o $@ $<
@@ -284,18 +290,18 @@ tools/potop_rock: tools/potop_rock.c tools/rock_grow.c tools/rock_grow.h tools/r
 		build/stb_implementation.o $(filter -fopenmp,$(CFLAGS)) -lm
 
 # The animal maker (its body, bones and clips): straight into .pact
-tools/potop_animal: tools/potop_animal.c tools/animal_body.c tools/animal_body.h tools/animal_move.c tools/animal_move.h tools/animal_math.h \
+tools/potop_animal: tools/potop_animal.c tools/animal_body.c tools/animal_body.h tools/animal_coat.c tools/animal_move.c tools/animal_move.h tools/animal_math.h \
 		engine/actor_format.h build/miniz_implementation.o
-	$(CC) $(filter-out -MMD -MP,$(CFLAGS)) -Wno-format-truncation -Itools -o $@ tools/potop_animal.c tools/animal_body.c tools/animal_move.c \
+	$(CC) $(filter-out -MMD -MP,$(CFLAGS)) -Wno-format-truncation -Itools -o $@ tools/potop_animal.c tools/animal_body.c tools/animal_coat.c tools/animal_move.c \
 		build/miniz_implementation.o $(filter -fopenmp,$(CFLAGS)) -lm
 
 # The actors' stage: their clips tried with the engine's own actors.c, drawn
 # without a graphics card (its videos through ffmpeg)
 tools/actor_stage: tools/actor_stage.c tools/actor_gaits.h tools/actor_stage_ground.c tools/actor_stage_ground.h tools/actor_stage_picture.c \
-		tools/actor_stage_picture.h engine/actors.c engine/actors.h engine/actor_model.c engine/actor_model.h engine/actor_format.h engine/terrain.c \
+		tools/actor_stage_picture.h engine/actors.c engine/actors.h engine/actor_fur.c engine/actor_fur.h engine/actor_model.c engine/actor_model.h engine/actor_format.h engine/terrain.c \
 		engine/ini_parser.c build/miniz_implementation.o build/stb_implementation.o
 	$(CC) $(filter-out -MMD -MP,$(CFLAGS)) -Wno-format-truncation -Itools -o $@ tools/actor_stage.c tools/actor_stage_ground.c tools/actor_stage_picture.c \
-		engine/actor_model.c engine/terrain.c engine/ini_parser.c build/miniz_implementation.o build/stb_implementation.o $(filter -fopenmp,$(CFLAGS)) \
+		engine/actor_model.c engine/actor_fur.c engine/terrain.c engine/ini_parser.c build/miniz_implementation.o build/stb_implementation.o $(filter -fopenmp,$(CFLAGS)) \
 		$(SDL_LIBS) -lm
 
 # The house maker (timber framed and stone houses): straight into .pobj
