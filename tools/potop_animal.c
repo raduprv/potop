@@ -3,10 +3,8 @@
 //
 //     tools/potop_animal fox --out fox.pact [--cell METERS]
 //
-// Beside the .pact it writes fox.ini, what actors.ini takes today, and
-// fox.paces, the numbers of the gaits the engine does not have yet (trot,
-// run, leap), for tools/actor_stage.c. No textures or models of others in
-// it: all of it is made here.
+// Beside the .pact it writes fox.ini, what actors.ini takes. No textures or
+// models of others in it: all of it is made here.
 
 #include <stdio.h>
 #include <stdlib.h>
@@ -106,14 +104,14 @@ static bool write_numbers(const char *kind, const animal_moves_t *moves, const c
 {
 	const animal_paces_t *p = &moves->paces;
 	FILE *ini = open_beside(path, ".ini");
-	FILE *paces = open_beside(path, ".paces");
 
 	if (ini != NULL)
 	{
 		fprintf(ini, "[%s]\nmodel = %s\nidle_action = idle\nwalk_action = walk\n", kind, kind);
 		fprintf(ini, "walk_meters_per_second = %.3f\nwalk_cycle_meters = %.3f\nwalk_turn_degrees = %.1f\n", (double)p->walk_meters_per_second,
 			(double)p->walk_cycle_meters, (double)p->walk_turn_degrees);
-		fprintf(ini, "run_meters_per_second = %.2f\n", (double)(3.0f * p->walk_meters_per_second));
+		fprintf(ini, "trot_meters_per_second = %.2f\ntrot_cycle_meters = %.3f\n", (double)p->trot_meters_per_second, (double)p->trot_cycle_meters);
+		fprintf(ini, "run_meters_per_second = %.2f\nrun_cycle_meters = %.3f\n", (double)p->run_meters_per_second, (double)p->run_cycle_meters);
 		fprintf(ini, "turn_degrees_per_second = %.0f\npivot_degrees_per_second = %.0f\nspot_turn_degrees = 0\n", (double)p->turn_degrees_per_second,
 			(double)p->turn_degrees_per_second);
 		fprintf(ini, "ground_align = 1\nstep_meters = 0.3\nmaximum_slope_degrees = 45\nsight_meters = 40\n");
@@ -121,19 +119,12 @@ static bool write_numbers(const char *kind, const animal_moves_t *moves, const c
 		fprintf(ini, "jump_takeoff_pitch_degrees = %.1f\njump_landing_pitch_degrees = %.1f\n", (double)p->jump_pitch[0], (double)p->jump_pitch[1]);
 		fprintf(ini, "jump_center_meters = %.3f\njump_center_ahead_meters = %.3f\n", (double)p->jump_center[0], (double)p->jump_center[1]);
 		fprintf(ini, "jump_start_center_meters = %.3f\njump_land_center_meters = %.3f\n", (double)p->jump_ends[0], (double)p->jump_ends[1]);
+		fprintf(ini, "leap_over_meters = 0.6\nleap_takeoff_pitch_degrees = %.1f\nleap_landing_pitch_degrees = %.1f\n", (double)p->leap_pitch[0], (double)p->leap_pitch[1]);
+		fprintf(ini, "leap_center_meters = %.3f\nleap_center_ahead_meters = %.3f\n", (double)p->leap_center[0], (double)p->leap_center[1]);
+		fprintf(ini, "leap_start_center_meters = %.3f\nleap_land_center_meters = %.3f\n", (double)p->leap_ends[0], (double)p->leap_ends[1]);
 		fclose(ini);
 	}
-	if (paces != NULL)
-	{
-		fprintf(paces, "trot_cycle_meters = %.4f\ntrot_meters_per_second = %.4f\n", (double)p->trot_cycle_meters, (double)p->trot_meters_per_second);
-		fprintf(paces, "run_cycle_meters = %.4f\nrun_meters_per_second = %.4f\n", (double)p->run_cycle_meters, (double)p->run_meters_per_second);
-		fprintf(paces, "leap_takeoff_pitch_degrees = %.4f\nleap_landing_pitch_degrees = %.4f\n", (double)p->leap_pitch[0], (double)p->leap_pitch[1]);
-		fprintf(paces, "leap_center_meters = %.4f\nleap_center_ahead_meters = %.4f\n", (double)p->leap_center[0], (double)p->leap_center[1]);
-		fprintf(paces, "leap_start_center_meters = %.4f\nleap_land_center_meters = %.4f\n", (double)p->leap_ends[0], (double)p->leap_ends[1]);
-		fprintf(paces, "leap_run_phase = %.4f\n", (double)p->leap_run_phase);
-		fclose(paces);
-	}
-	return ini != NULL && paces != NULL;
+	return ini != NULL;
 }
 
 int main(int argc, char **argv)

@@ -317,7 +317,7 @@ bool stage_ground_create(stage_ground_t *ground, terrain_t *terrain, stage_scene
 	}
 	else if (scene == STAGE_LEDGE)
 	{
-		thing_add(ground, STAGE_BLOCK, STAGE_START_X, STAGE_LEDGE_Z + 1.5f, 1.0f, 1.5f, STAGE_LEDGE_METERS, 0.0f);
+		thing_add(ground, STAGE_BLOCK, STAGE_START_X, STAGE_LEDGE_Z + 5.0f, 1.0f, 5.0f, STAGE_LEDGE_METERS, 0.0f);
 	}
 	return ground_mesh(ground);
 }

@@ -89,6 +89,15 @@ enum
 #define ACTOR_EFFORT_STROLL 1
 #define ACTOR_EFFORT_ERRAND 2
 
+// How fast it is to go (actors_set_pace); without a trot of its own
+// (actor_type_t.trot_action), trotting is walking
+typedef enum
+{
+	ACTOR_PACE_WALK = 0,
+	ACTOR_PACE_TROT,
+	ACTOR_PACE_RUN
+} actor_pace_t;
+
 typedef struct
 {
 	int upper;                         // bone indices in the model
@@ -178,6 +187,34 @@ typedef struct
 	float jump_center_ahead_meters;
 	float jump_start_center_meters;
 	float jump_land_center_meters;
+	// Its faster gaits, optional: the clips "trot" and "run", each with the
+	// ground one loop covers (trot_cycle_meters, run_cycle_meters; 0: not
+	// used, the walk is played faster, as it was). Picked by how fast it
+	// goes, one into the next at the same point of its step: the phases say
+	// where in each clip its hind left foot comes down, as it does at the
+	// walk's start
+	int trot_action;                   // -1 if none
+	int run_action;
+	float trot_meters_per_second;
+	float trot_cycle_meters;
+	float trot_phase;
+	float run_cycle_meters;
+	float run_phase;
+	// Leaping on the run over what is low and narrow in its way (a log):
+	// this high over the ground at most (0: it goes round). The clips
+	// "leap_start" (from the run's start, on the hind feet: off), "leap_air"
+	// (level, spread over its flight) and "leap_land" (the front feet's
+	// first touch, on to the run's end), moved at the run's pace; the
+	// numbers as the jump's. A way's jumps are leapt too when it comes to
+	// them running
+	float leap_over_meters;
+	int leap_actions[3];               // -1 if none
+	float leap_takeoff_pitch_degrees;
+	float leap_landing_pitch_degrees;
+	float leap_center_meters;
+	float leap_center_ahead_meters;
+	float leap_start_center_meters;
+	float leap_land_center_meters;
 	float walk_start_meters;
 	float walk_start_180_meters;
 	float walk_start_180_delay;        // of its length, before it moves
@@ -341,6 +378,8 @@ typedef struct
 	// where it lands)
 	uint8_t path_jump[NAVIGATION_MAX_WAYPOINTS];
 	float path_jump_height[NAVIGATION_MAX_WAYPOINTS];
+	float path_jump_over[NAVIGATION_MAX_WAYPOINTS]; // the top of what stands in between (absolute; far down: nothing)
+	uint8_t path_leap[NAVIGATION_MAX_WAYPOINTS]; // 1: room to leap it on the run
 	int jump_phase;
 	float jump_seconds;
 	float jump_phase_seconds;
@@ -348,6 +387,8 @@ typedef struct
 	float jump_to[3];                  // (where it lands: the ground there)
 	float jump_air_seconds;
 	float jump_rise_speed;
+	float jump_over;                   // the top of what it jumps over (path_jump_over)
+	bool leaping;                      // its jump is a leap on the run
 	bool jump_replan;
 	float guard_seconds;               // its steps refused this long
 	float search_wait;                 // till its way is searched again for refused steps
@@ -449,7 +490,7 @@ typedef struct
 	float land_x;                      // where it comes down
 	float land_z;
 	uint32_t random_state;
-	bool running;                      // goes at its type's run speed (actors_set_running)
+	uint8_t pace;                      // actor_pace_t (actors_set_pace)
 	uint8_t effort;                    // how much a way is worth looking for (actors_set_effort, ACTOR_EFFORT_*)
 } actor_t;
 
@@ -546,6 +587,9 @@ bool actors_wander(actors_t *actors, uint32_t id, float heading_radians, float s
 bool actors_heading_free(const actors_t *actors, uint32_t id, float heading_radians, float meters);
 // Takes it off the map; false if there was none
 bool actors_remove(actors_t *actors, uint32_t id);
+// Goes at a pace, from now on: its walk, its trot (without one: its walk)
+// or its run (without a run of its own: its walk played faster)
+void actors_set_pace(actors_t *actors, uint32_t id, actor_pace_t pace);
 // Goes at its run speed (run_meters_per_second) or at its walk again
 void actors_set_running(actors_t *actors, uint32_t id, bool running);
 // How much its ways are worth looking for, from now on (ACTOR_EFFORT_*):

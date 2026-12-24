@@ -53,6 +53,14 @@ static void set_type_defaults(actor_type_t *type, const char *name)
 	type->jump_up_meters = 0.0f;
 	type->jump_down_meters = 0.0f;
 	type->jump_actions[0] = type->jump_actions[1] = type->jump_actions[2] = -1;
+	type->trot_action = -1;
+	type->run_action = -1;
+	type->trot_phase = 0.5f;
+	type->run_phase = 0.75f;
+	type->leap_actions[0] = type->leap_actions[1] = type->leap_actions[2] = -1;
+	type->leap_center_meters = -1.0f;
+	type->leap_start_center_meters = -1.0f;
+	type->leap_land_center_meters = -1.0f;
 	type->jump_takeoff_pitch_degrees = 12.0f;
 	type->jump_landing_pitch_degrees = -12.0f;
 	type->jump_center_meters = -1.0f;
@@ -206,6 +214,54 @@ static bool load_key(void *user_data, const char *section, const char *key, cons
 	if (SDL_strcmp(key, "jump_land_center_meters") == 0)
 	{
 		return ini_value_to_float(value, &type->jump_land_center_meters);
+	}
+	if (SDL_strcmp(key, "trot_meters_per_second") == 0)
+	{
+		return ini_value_to_float(value, &type->trot_meters_per_second);
+	}
+	if (SDL_strcmp(key, "trot_cycle_meters") == 0)
+	{
+		return ini_value_to_float(value, &type->trot_cycle_meters);
+	}
+	if (SDL_strcmp(key, "trot_phase") == 0)
+	{
+		return ini_value_to_float(value, &type->trot_phase);
+	}
+	if (SDL_strcmp(key, "run_cycle_meters") == 0)
+	{
+		return ini_value_to_float(value, &type->run_cycle_meters);
+	}
+	if (SDL_strcmp(key, "run_phase") == 0)
+	{
+		return ini_value_to_float(value, &type->run_phase);
+	}
+	if (SDL_strcmp(key, "leap_over_meters") == 0)
+	{
+		return ini_value_to_float(value, &type->leap_over_meters);
+	}
+	if (SDL_strcmp(key, "leap_takeoff_pitch_degrees") == 0)
+	{
+		return ini_value_to_float(value, &type->leap_takeoff_pitch_degrees);
+	}
+	if (SDL_strcmp(key, "leap_landing_pitch_degrees") == 0)
+	{
+		return ini_value_to_float(value, &type->leap_landing_pitch_degrees);
+	}
+	if (SDL_strcmp(key, "leap_center_meters") == 0)
+	{
+		return ini_value_to_float(value, &type->leap_center_meters);
+	}
+	if (SDL_strcmp(key, "leap_center_ahead_meters") == 0)
+	{
+		return ini_value_to_float(value, &type->leap_center_ahead_meters);
+	}
+	if (SDL_strcmp(key, "leap_start_center_meters") == 0)
+	{
+		return ini_value_to_float(value, &type->leap_start_center_meters);
+	}
+	if (SDL_strcmp(key, "leap_land_center_meters") == 0)
+	{
+		return ini_value_to_float(value, &type->leap_land_center_meters);
 	}
 	if (SDL_strcmp(key, "walk_left_action") == 0)
 	{
@@ -545,6 +601,37 @@ static void load_models(actors_t *actors)
 				if (type->jump_land_center_meters < 0.0f)
 				{
 					type->jump_land_center_meters = type->jump_center_meters;
+				}
+			}
+			// Optional: its faster gaits (each with its cycle's meters
+			// given), and its leap from the run
+			if (type->trot_cycle_meters > 0.0f && type->trot_meters_per_second > 0.0f)
+			{
+				type->trot_action = actor_model_find_action(&actors->models[type->model], "trot");
+			}
+			if (type->run_cycle_meters > 0.0f)
+			{
+				type->run_action = actor_model_find_action(&actors->models[type->model], "run");
+			}
+			if (type->run_action >= 0 && type->leap_over_meters > 0.0f)
+			{
+				static const char *const leap_names[3] = { "leap_start", "leap_air", "leap_land" };
+
+				for (int j = 0; j < 3; j++)
+				{
+					type->leap_actions[j] = actor_model_find_action(&actors->models[type->model], leap_names[j]);
+				}
+				if (type->leap_center_meters < 0.0f)
+				{
+					type->leap_center_meters = JUMP_MIDDLE_SHARE * type->height_meters;
+				}
+				if (type->leap_start_center_meters < 0.0f)
+				{
+					type->leap_start_center_meters = type->leap_center_meters;
+				}
+				if (type->leap_land_center_meters < 0.0f)
+				{
+					type->leap_land_center_meters = type->leap_center_meters;
 				}
 			}
 			// Optional: without it, a flyer flaps on the way down too
@@ -1528,8 +1615,10 @@ void actors_update(actors_t *actors, float seconds)
 				int idle = actors->types[actor->type].idle_action;
 
 				actor->action_seconds = length;
-				// Once is once; dying is for good
-				if (SDL_strncmp(info->name, "die", 3) != 0 && idle >= 0 && idle != actor->action)
+				// Once is once; dying is for good; jumping, its last pose
+				// till the jump has it do the next thing (it stood idle a
+				// frame between two of its clips)
+				if (SDL_strncmp(info->name, "die", 3) != 0 && actor->jump_phase == 0 && idle >= 0 && idle != actor->action)
 				{
 					start_action(actors, actor, idle);
 				}
@@ -1610,14 +1699,33 @@ void actors_set_effort(actors_t *actors, uint32_t id, int effort)
 	}
 }
 
-void actors_set_running(actors_t *actors, uint32_t id, bool running)
+// Whether it leaps over what is low in its way when it runs
+static bool can_leap(const actor_type_t *type)
+{
+	return type->leap_over_meters > 0.0f && type->run_action >= 0 && type->leap_actions[0] >= 0 && type->leap_actions[1] >= 0 && type->leap_actions[2] >= 0;
+}
+
+void actors_set_pace(actors_t *actors, uint32_t id, actor_pace_t pace)
 {
 	int index = actors_find(actors, id);
 
 	if (index >= 0)
 	{
-		actors->actors[index].running = running;
+		actor_t *actor = &actors->actors[index];
+
+		// (off at a run: its way looked at again, for what it leaps now
+		// that it went round)
+		if (pace == ACTOR_PACE_RUN && actor->pace != ACTOR_PACE_RUN && actor->moving && can_leap(&actors->types[actor->type]))
+		{
+			actor->path_dirty = true;
+		}
+		actor->pace = (uint8_t)pace;
 	}
+}
+
+void actors_set_running(actors_t *actors, uint32_t id, bool running)
+{
+	actors_set_pace(actors, id, running ? ACTOR_PACE_RUN : ACTOR_PACE_WALK);
 }
 
 bool actors_play(actors_t *actors, uint32_t id, const char *action_name)
@@ -1867,6 +1975,22 @@ static const float EFFORT_SURFACES[3][2] = { { 0.0f, 0.0f }, { 150.0f, 10.0f }, 
 #define JUMP_OVER_METERS 0.25f
 #define JUMP_GRAVITY 9.81f
 #define JUMP_FEET_OFF_SECONDS 0.1f
+// Its leap on the run: its middle's arc this far over what standing there
+// has it at, and over what it leaps, its legs folded, but for so much of
+// that; at this share of its run's speed at least; the way it goes and the
+// leap's this near one line; what stands this far over the ground is in
+// its way, looked for this far apart; so much of its way free over what it
+// leaps (its back, its ears)
+#define LEAP_OVER_METERS 0.10f
+#define LEAP_FOLD_METERS 0.03f
+#define LEAP_SPEED_SHARE 0.75f
+#define LEAP_LINE_RADIANS 0.25f
+#define LEAP_ASIDE_METERS 0.35f
+#define LEAP_LOW_METERS 0.13f
+#define LEAP_LOOK_METERS 0.15f
+#define LEAP_LEGS_MOST 5               // so many legs of its way made one at the most
+#define LEAP_SLACK_METERS 0.15f
+#define TURN_PULL 12.0f                // one with a run of its own turns no quicker than this pull outward (m/s2): no 160 degrees a second at full run
 #define LOOK_SECONDS 0.5f             // how often it looks at the path ahead
 #define STUCK_SECONDS 3.0f            // this long without getting half a meter: search again
 #define STUCK_METERS 0.5f
@@ -2023,6 +2147,267 @@ static void path_failed(actors_t *actors, actor_t *actor, const water_t *water)
 	push_event(actors, ACTOR_EVENT_NO_PATH, actor);
 }
 
+static float wrap_angle(float radians);
+
+// How a leap on the run goes at a speed, from a height onto another, over
+// something whose top is so high (all absolute; below them: nothing): the
+// ground its clip covers before it is off, and the ground it flies over
+static void leap_reach(const actors_t *actors, const actor_t *actor, float speed, float from_height, float to_height, float over, float *off_out,
+	float *flight_out)
+{
+	const actor_type_t *type = &actors->types[actor->type];
+	float higher = SDL_max(from_height, to_height);
+	float top = higher + LEAP_OVER_METERS + SDL_max(over - higher - LEAP_FOLD_METERS, 0.0f);
+
+	*off_out = type->run_meters_per_second * action_length(model_of(actors, actor), type->leap_actions[0]);
+	*flight_out = speed * (SDL_sqrtf(2.0f * (top - from_height) / JUMP_GRAVITY) + SDL_sqrtf(2.0f * (top - to_height) / JUMP_GRAVITY));
+}
+
+// The top of what stands between two points of the ground (absolute), its
+// body's width of it; false: too high for it, or something hangs over it
+static bool leap_top(const actors_t *actors, const actor_type_t *type, const navigation_t *navigation, const terrain_t *terrain, const float from[2],
+	const float to[2], float ground, bool blocked, float *top_out)
+{
+	float dx = to[0] - from[0];
+	float dz = to[1] - from[1];
+	float length = SDL_max(SDL_sqrtf(dx * dx + dz * dz), 0.01f);
+	float side_x = dz / length * 0.4f * type->width_meters;
+	float side_z = -dx / length * 0.4f * type->width_meters;
+	int steps = SDL_max((int)(length / 0.08f), 1);
+	float highest = ground + type->leap_over_meters;
+	float seen = -1e9f;
+
+	for (int k = 0; k <= steps; k++)
+	{
+		float share = (float)k / (float)steps;
+		float x = from[0] + dx * share;
+		float z = from[1] + dz * share;
+
+		*top_out = k == 0 ? terrain_sample_height_meters(terrain, x, z) : SDL_max(*top_out, terrain_sample_height_meters(terrain, x, z));
+		for (int side = -1; side <= 1 && actors->physics != NULL; side++)
+		{
+			float above[3] = { x + side_x * (float)side, highest + 0.05f, z + side_z * (float)side };
+			float below[3] = { above[0], ground - 0.3f, above[2] };
+			physics_cast_t hit;
+
+			if (physics_cast_segment(actors->physics, above, below, &hit) && hit.body >= 0)
+			{
+				seen = SDL_max(seen, hit.point[1]);
+			}
+		}
+	}
+	// (its way over it free: at its legs, folded, and at its back)
+	for (int k = 0; k < 2 && actors->physics != NULL; k++)
+	{
+		float height = highest + (k == 0 ? 0.05f : type->height_meters);
+		float here[3] = { from[0], height, from[1] };
+		float there[3] = { to[0], height, to[1] };
+		physics_cast_t hit;
+
+		if (physics_cast_segment(actors->physics, here, there, &hit) && hit.body >= 0)
+		{
+			return false;
+		}
+	}
+	// (something there that no body tells of: as high as the navigation has
+	// it, at its worst)
+	if (blocked && seen < ground + 0.05f)
+	{
+		for (int k = 0; k <= steps; k++)
+		{
+			float share = (float)k / (float)steps;
+
+			seen = SDL_max(seen, navigation_obstacle_height(navigation, terrain, from[0] + dx * share, from[1] + dz * share));
+		}
+	}
+	*top_out = SDL_max(*top_out, seen);
+	return *top_out <= highest;
+}
+
+// Something low and narrow across the line between two points of its way,
+// with room before it to come at a run and after it to land: where it is
+// walked to and from (takeoff, landing), and its top
+static bool leap_across(const actors_t *actors, const actor_t *actor, const navigation_t *navigation, const terrain_t *terrain, const water_t *water,
+	const navigation_agent_t *agent, const float from[2], const float to[2], float from_height, float takeoff[2], float landing[2],
+	float *landing_height_out, float *top_out)
+{
+	const actor_type_t *type = &actors->types[actor->type];
+	float dx = to[0] - from[0];
+	float dz = to[1] - from[1];
+	float length = SDL_sqrtf(dx * dx + dz * dz);
+	int steps = (int)(length / LEAP_LOOK_METERS);
+	float height = from_height;
+	float first = -1.0f;
+	float last = -1.0f;
+	bool blocked = false;
+	float off;
+	float flight;
+	float middle;
+	float before;
+	float after;
+
+	leap_reach(actors, actor, type->run_meters_per_second, 0.0f, 0.0f, type->leap_over_meters, &off, &flight);
+	if (length < 2.0f * off + type->run_cycle_meters || steps < 4)
+	{
+		return false;
+	}
+	dx /= length;
+	dz /= length;
+	for (int k = 1; k <= steps; k++)
+	{
+		float along = (float)k * LEAP_LOOK_METERS;
+		float x = from[0] + dx * along;
+		float z = from[1] + dz * along;
+		float ground = terrain_sample_height_meters(terrain, x, z);
+		bool free = navigation_passable(navigation, terrain, water, agent, x, z, height)
+			&& !navigation_small_blocks_step(navigation, agent, x - dx * LEAP_LOOK_METERS, z - dz * LEAP_LOOK_METERS, x, z, NULL, NULL);
+		float surface = free ? navigation_surface_height(navigation, terrain, agent, x, z, height) : ground;
+
+		// (what it could step onto, too: over it, not up and down it. On
+		// top of something from the start, a bridge: that is its ground)
+		if (!free || (surface > ground + LEAP_LOW_METERS && surface > height + LEAP_LOW_METERS))
+		{
+			first = first < 0.0f ? along - LEAP_LOOK_METERS : first;
+			last = along;
+			blocked |= !free;
+			if (last - first > flight)
+			{
+				return false;
+			}
+			continue;
+		}
+		if (first >= 0.0f && last < along - LEAP_LOOK_METERS * 1.5f)
+		{
+			break;
+		}
+		height = first < 0.0f ? surface : height;
+	}
+	if (first < 0.0f)
+	{
+		return false;
+	}
+	// (a little off it on either side, and the leap's own reach round its
+	// middle inside the leg)
+	before = first - 0.1f;
+	after = last + LEAP_LOOK_METERS + 0.1f;
+	middle = 0.5f * (before + after);
+	takeoff[0] = from[0] + dx * before;
+	takeoff[1] = from[1] + dz * before;
+	landing[0] = from[0] + dx * after;
+	landing[1] = from[1] + dz * after;
+	*landing_height_out = navigation_surface_height(navigation, terrain, agent, landing[0], landing[1], height);
+	if (SDL_fabsf(*landing_height_out - height) > type->leap_over_meters
+		|| !leap_top(actors, type, navigation, terrain, takeoff, landing, SDL_min(height, *landing_height_out), blocked, top_out))
+	{
+		return false;
+	}
+	leap_reach(actors, actor, type->run_meters_per_second, height, *landing_height_out, *top_out, &off, &flight);
+	return flight - (after - before) >= type->run_cycle_meters - 2.0f * LEAP_SLACK_METERS
+		&& middle >= off + 0.5f * (flight + type->run_cycle_meters)
+		&& length - middle >= 0.5f * (flight + type->run_cycle_meters) + off
+		&& navigation_line_passable(navigation, terrain, water, agent, from[0], from[1], from_height, takeoff[0], takeoff[1], NULL, NULL, NULL)
+		&& navigation_line_passable(navigation, terrain, water, agent, landing[0], landing[1], *landing_height_out, to[0], to[1], NULL, NULL, NULL);
+}
+
+// Running, its way over what it can leap: where its path goes round
+// something low and narrow, straight over it (between two of its corners,
+// the furthest apart first). Each such leap one of its way's jumps, so it
+// is jumped from standing if the run does not get it there right
+static void plan_leaps(const actors_t *actors, actor_t *actor, const navigation_t *navigation, const terrain_t *terrain, const water_t *water,
+	const navigation_agent_t *agent)
+{
+	const actor_type_t *type = &actors->types[actor->type];
+	float from[2] = { actor->x, actor->z };
+	float height = actor->y;
+
+	for (int first = 0; first < actor->path_count; first++)
+	{
+		int legs = 1;
+
+		while (legs < LEAP_LEGS_MOST && first + legs < actor->path_count && actor->path_jump[first + legs] == 0)
+		{
+			legs++;
+		}
+		for (; legs >= 1 && actor->path_jump[first] == 0; legs--)
+		{
+			int to = first + legs - 1;
+			int more = 2 - (legs - 1);
+			float takeoff[2];
+			float landing[2];
+			float landing_height;
+			float top;
+
+			if (actor->path_count + more > NAVIGATION_MAX_WAYPOINTS || !leap_across(actors, actor, navigation, terrain, water, agent, from, actor->path[to],
+				height, takeoff, landing, &landing_height, &top))
+			{
+				continue;
+			}
+			// (the corners between out, the leap's two ends in)
+			SDL_memmove(&actor->path[first + 2], &actor->path[to], (size_t)(actor->path_count - to) * sizeof(actor->path[0]));
+			SDL_memmove(&actor->path_jump[first + 2], &actor->path_jump[to], (size_t)(actor->path_count - to) * sizeof(actor->path_jump[0]));
+			SDL_memmove(&actor->path_jump_height[first + 2], &actor->path_jump_height[to], (size_t)(actor->path_count - to) * sizeof(actor->path_jump_height[0]));
+			actor->path_count += more;
+			actor->path[first][0] = takeoff[0];
+			actor->path[first][1] = takeoff[1];
+			actor->path_jump[first] = 0;
+			actor->path[first + 1][0] = landing[0];
+			actor->path[first + 1][1] = landing[1];
+			actor->path_jump[first + 1] = 1;
+			actor->path_jump_height[first + 1] = landing_height;
+			actor->path_jump_over[first + 1] = top;
+			actor->path_leap[first + 1] = 1;
+			if (path_logged(actors, actor))
+			{
+				SDL_Log("Actor %u (%s): leaps from (%.2f, %.2f) to (%.2f, %.2f), over %.2f m", actor->id, type->name, (double)takeoff[0], (double)takeoff[1],
+					(double)landing[0], (double)landing[1], (double)(top - height));
+			}
+			first++;
+			break;
+		}
+		from[0] = actor->path[first][0];
+		from[1] = actor->path[first][1];
+		height = actor->path_jump[first] != 0 ? actor->path_jump_height[first]
+			: navigation_surface_height(navigation, terrain, agent, from[0], from[1], height);
+	}
+	// The way's own jumps (a terrace's edge) leapt too, with the room for it
+	// before and after
+	for (int k = 1; k + 1 < actor->path_count; k++)
+	{
+		const float *takeoff = actor->path[k - 1];
+		const float *landing = actor->path[k];
+		const float *start = k >= 2 ? actor->path[k - 2] : from;
+		float dx = landing[0] - takeoff[0];
+		float dz = landing[1] - takeoff[1];
+		float gap = SDL_sqrtf(dx * dx + dz * dz);
+		float off;
+		float flight;
+		float room;
+		float far_x;
+		float far_z;
+		float level = terrain_sample_height_meters(terrain, takeoff[0], takeoff[1]);
+
+		if (actor->path_jump[k] == 0 || actor->path_leap[k] != 0 || actor->path_jump[k - 1] != 0 || gap < 0.01f
+			|| SDL_fabsf(actor->path_jump_height[k] - level) > type->leap_over_meters)
+		{
+			continue;
+		}
+		if (k == 1)
+		{
+			from[0] = actor->x;
+			from[1] = actor->z;
+		}
+		leap_reach(actors, actor, type->run_meters_per_second, level, actor->path_jump_height[k], -1e9f, &off, &flight);
+		room = 0.5f * (flight + type->run_cycle_meters) + off - 0.5f * gap;
+		far_x = landing[0] + dx / gap * room;
+		far_z = landing[1] + dz / gap * room;
+		actor->path_leap[k] = flight - gap >= type->run_cycle_meters - 2.0f * LEAP_SLACK_METERS
+			&& SDL_fabsf(wrap_angle(SDL_atan2f(dx, dz) - SDL_atan2f(takeoff[0] - start[0], takeoff[1] - start[1]))) < LEAP_LINE_RADIANS
+			&& (takeoff[0] - start[0]) * (takeoff[0] - start[0]) + (takeoff[1] - start[1]) * (takeoff[1] - start[1]) >= room * room
+			&& navigation_line_passable(navigation, terrain, water, agent, landing[0], landing[1], actor->path_jump_height[k], far_x, far_z, NULL, NULL, NULL)
+			? 1 : 0;
+	}
+}
+
 static bool plan_path_logged(const actors_t *actors, actor_t *actor, const actor_type_t *type, navigation_t *navigation,
 	const terrain_t *terrain, const water_t *water, const char *why, bool quiet)
 {
@@ -2060,10 +2445,16 @@ static bool plan_path_logged(const actors_t *actors, actor_t *actor, const actor
 	for (int k = 0; k < NAVIGATION_MAX_WAYPOINTS; k++)
 	{
 		actor->path_jump[k] = k < actor->path_count && navigation_path_jump(navigation, k, &actor->path_jump_height[k]) ? 1 : 0;
+		actor->path_leap[k] = 0;
+		actor->path_jump_over[k] = -1e9f;
+	}
+	if (actor->pace == ACTOR_PACE_RUN && can_leap(type) && result != NAVIGATION_PATH_NONE)
+	{
+		plan_leaps(actors, actor, navigation, terrain, water, &agent);
 	}
 	// (about to jump: not now, the new path says whether; in the air: it
 	// lands first, and searches again from there)
-	if (actor->jump_phase == JUMP_TURN || actor->jump_phase == JUMP_OFF)
+	if (actor->jump_phase == JUMP_TURN || (actor->jump_phase == JUMP_OFF && !actor->leaping))
 	{
 		actor->jump_phase = JUMP_NONE;
 	}
@@ -2243,8 +2634,6 @@ bool actors_walk_straight_exact(actors_t *actors, uint32_t id, const float (*poi
 	return true;
 }
 
-static float wrap_angle(float radians);
-
 bool actors_wander(actors_t *actors, uint32_t id, float heading_radians, float share)
 {
 	int index = actors_find(actors, id);
@@ -2347,7 +2736,8 @@ static float path_turn_radians_per_second(const actor_type_t *type, float speed)
 	float turning = degrees_to_radians(type->turn_degrees_per_second);
 	float share = SDL_clamp(SDL_fabsf(speed) / type->walk_meters_per_second, 0.0f, 1.0f);
 
-	return pivot + (turning - pivot) * share;
+	turning = pivot + (turning - pivot) * share;
+	return type->run_action >= 0 ? SDL_min(turning, TURN_PULL / SDL_max(SDL_fabsf(speed), 0.1f)) : turning;
 }
 
 // The fastest it goes round a circle of radius meters turning no faster
@@ -2362,7 +2752,7 @@ static float arc_speed(const actor_type_t *type, float radius)
 
 	if (turning * radius >= walk)
 	{
-		return turning * radius;
+		return type->run_action >= 0 ? SDL_min(turning * radius, SDL_sqrtf(TURN_PULL * radius)) : turning * radius;
 	}
 	return pivot * radius / (1.0f + (pivot - turning) * radius / walk);
 }
@@ -2571,14 +2961,50 @@ static float body_radius(const actors_t *actors, const actor_t *actor);
 // turns on the spot (the others the game plays are left alone)
 static bool walking_action(const actor_type_t *type, int action)
 {
-	return action == type->walk_action || action == type->idle_action || (action >= 0 && (action == type->turn_left_action
+	return action == type->walk_action || action == type->idle_action || (action >= 0 && (action == type->trot_action || action == type->run_action)) || (action >= 0 && (action == type->turn_left_action
 		|| action == type->turn_right_action || action == type->walk_left_action || action == type->walk_right_action));
 }
 
 // One of its walks: straight on, or round a curve
 static bool walk_group_action(const actor_type_t *type, int action)
 {
-	return action >= 0 && (action == type->walk_action || action == type->walk_left_action || action == type->walk_right_action);
+	return action >= 0 && (action == type->walk_action || action == type->walk_left_action || action == type->walk_right_action
+		|| action == type->trot_action || action == type->run_action);
+}
+
+// Where in a gait's clip its step begins (its hind left foot comes down)
+static float gait_begins(const actor_type_t *type, int action)
+{
+	return action == type->trot_action ? type->trot_phase : (action == type->run_action ? type->run_phase : 0.0f);
+}
+
+// The ground one loop of a gait's clip covers
+static float gait_cycle_meters(const actors_t *actors, const actor_t *actor, int action)
+{
+	const actor_type_t *type = &actors->types[actor->type];
+
+	if (action == type->trot_action || action == type->run_action)
+	{
+		return action == type->trot_action ? type->trot_cycle_meters : type->run_cycle_meters;
+	}
+	return (type->walk_cycle_meters > 0.0f ? type->walk_cycle_meters : type->walk_meters_per_second * action_length(model_of(actors, actor), type->walk_action))
+		* actor->stride_scale;
+}
+
+// The gait for its speed (the walk, if it has no other): each kept a
+// little past where the next begins
+static int gait_for_speed(const actor_type_t *type, const actor_t *actor)
+{
+	float walk = type->walk_meters_per_second;
+	float trot = type->trot_action >= 0 ? type->trot_meters_per_second : walk;
+	float to_trot = (0.55f * walk + 0.45f * trot) * (actor->action == type->trot_action || actor->action == type->run_action ? 0.92f : 1.08f);
+	float to_run = (0.55f * trot + 0.45f * type->run_meters_per_second) * (actor->action == type->run_action ? 0.92f : 1.08f);
+
+	if (type->run_action >= 0 && actor->speed > to_run)
+	{
+		return type->run_action;
+	}
+	return type->trot_action >= 0 && actor->speed > to_trot ? type->trot_action : type->walk_action;
 }
 
 // Into one of its walks; from another of them at the same point of its
@@ -2600,6 +3026,8 @@ static void start_walk(const actors_t *actors, actor_t *actor, int action)
 
 		phase = length > 0.0f ? SDL_fmodf(actor->action_seconds, length) / length : 0.0f;
 		phase = phase < 0.0f ? phase + 1.0f : phase;
+		phase += gait_begins(type, action) - gait_begins(type, actor->action);
+		phase -= SDL_floorf(phase);
 	}
 	start_action(actors, actor, action);
 	if (phase >= 0.0f)
@@ -2655,7 +3083,7 @@ static void choose_animation(actors_t *actors, actor_t *actor)
 	}
 	else if (going || actor->swimming)
 	{
-		start_walk(actors, actor, type->walk_action);
+		start_walk(actors, actor, actor->swimming ? type->walk_action : gait_for_speed(type, actor));
 		// Treading water when it is not going anywhere
 		// (its stride stretched to end on a foot: the feet so much slower;
 		// at least so fast, so a start does not glide, but not while it
@@ -2665,6 +3093,28 @@ static void choose_animation(actors_t *actors, actor_t *actor)
 		float slowest = stopping ? 0.05f : 0.3f;
 
 		actor->action_rate = going ? SDL_clamp(actor->speed / (pace * actor->stride_scale), slowest, 3.0f) : 0.5f;
+		if (going && !actor->swimming && (type->trot_action >= 0 || type->run_action >= 0))
+		{
+			// Between two gaits its step is the mean of theirs, and both
+			// clips go through it together: the feet of the one never
+			// against those of the other
+			bool between = actor->blend_left_seconds > 0.0f && walk_group_action(type, actor->previous_action) && type->blend_seconds > 0.0f;
+			float cycle = gait_cycle_meters(actors, actor, actor->action);
+			float cycles_per_second;
+
+			if (between)
+			{
+				float before = gait_cycle_meters(actors, actor, actor->previous_action);
+
+				cycle = before + (cycle - before) * smoothstep_float(0.0f, 1.0f, 1.0f - actor->blend_left_seconds / type->blend_seconds);
+			}
+			cycles_per_second = SDL_max(actor->speed, slowest * type->walk_meters_per_second) / cycle;
+			actor->action_rate = cycles_per_second * action_length(model, actor->action);
+			if (between)
+			{
+				actor->previous_rate = cycles_per_second * action_length(model, actor->previous_action);
+			}
+		}
 	}
 	else if (turning > (actor->action >= 0 && (actor->action == type->turn_left_action || actor->action == type->turn_right_action) ? TURN_ON_SPOT_RADIANS
 			: TURN_START_RADIANS)
@@ -3539,10 +3989,243 @@ static bool jump_due(actor_t *actor)
 	actor->jump_phase = JUMP_TURN;
 	actor->jump_seconds = 0.0f;
 	actor->jump_replan = false;
-		actor->jump_to[0] = actor->path[actor->path_index][0];
+	actor->leaping = false;
+	actor->jump_over = actor->path_jump_over[actor->path_index];
+	actor->jump_to[0] = actor->path[actor->path_index][0];
 	actor->jump_to[1] = actor->path_jump_height[actor->path_index];
 	actor->jump_to[2] = actor->path[actor->path_index][1];
 	return true;
+}
+
+// How fast it is to go at a pace
+static float pace_speed(const actor_type_t *type, uint8_t pace)
+{
+	if (pace == ACTOR_PACE_RUN)
+	{
+		return SDL_max(type->run_meters_per_second, type->walk_meters_per_second);
+	}
+	return pace == ACTOR_PACE_TROT && type->trot_action >= 0 ? type->trot_meters_per_second : type->walk_meters_per_second;
+}
+
+// Its way's next jump, when it comes to it running and can leap it: how far
+// ahead the middle of the leap is, and half of what it goes over. False: not
+// so (too slow, askew, too near to be off in time)
+static bool leap_place(const actors_t *actors, const actor_t *actor, float *middle_out, float *off_out, float *flight_out, float *half_out)
+{
+	const actor_type_t *type = &actors->types[actor->type];
+	int k = actor->path_index + 1;
+	float dx;
+	float dz;
+	float to_x;
+	float to_z;
+	float gap;
+	float sine = SDL_sinf(actor->yaw_radians);
+	float cosine = SDL_cosf(actor->yaw_radians);
+
+	if (!can_leap(type) || actor->pace != ACTOR_PACE_RUN || !actor->moving || actor->straight || actor->wandering || actor->swimming || k >= actor->path_count
+		|| actor->path_jump[k] == 0 || actor->path_leap[k] == 0 || actor->speed < LEAP_SPEED_SHARE * type->run_meters_per_second)
+	{
+		return false;
+	}
+	dx = actor->path[k][0] - actor->path[k - 1][0];
+	dz = actor->path[k][1] - actor->path[k - 1][1];
+	gap = SDL_sqrtf(dx * dx + dz * dz);
+	to_x = actor->path[k - 1][0] + 0.5f * dx - actor->x;
+	to_z = actor->path[k - 1][1] + 0.5f * dz - actor->z;
+	*middle_out = to_x * sine + to_z * cosine;
+	*half_out = 0.5f * gap;
+	leap_reach(actors, actor, actor->speed, actor->y, actor->path_jump_height[k], actor->path_jump_over[k], off_out, flight_out);
+	return SDL_fabsf(to_x * cosine - to_z * sine) < LEAP_ASIDE_METERS && SDL_fabsf(wrap_angle(SDL_atan2f(dx, dz) - actor->yaw_radians)) < LEAP_LINE_RADIANS
+		&& *middle_out - *half_out >= *off_out - LEAP_SLACK_METERS;
+}
+
+// Whether it is on its way to a leap (no slowing down)
+static bool leap_ahead(const actors_t *actors, const actor_t *actor)
+{
+	float middle;
+	float off;
+	float flight;
+	float half;
+
+	return leap_place(actors, actor, &middle, &off, &flight, &half);
+}
+
+// Off on its leap, if its run's step is just there (the leap's clip goes on
+// from the run's start) and its arc from here is the one nearest over what
+// it leaps
+static bool leap_due(const actors_t *actors, actor_t *actor, const navigation_t *navigation, const terrain_t *terrain, float seconds)
+{
+	const actor_type_t *type = &actors->types[actor->type];
+	const actor_model_t *model = model_of(actors, actor);
+	float middle;
+	float off;
+	float flight;
+	float half;
+
+	if (type->run_action < 0 || actor->action != type->run_action || actor->action_seconds + actor->action_rate * seconds < action_length(model, actor->action)
+		|| !leap_place(actors, actor, &middle, &off, &flight, &half) || SDL_fabsf(middle - off - 0.5f * flight) > 0.5f * type->run_cycle_meters
+		|| off + flight < middle + half - LEAP_SLACK_METERS)
+	{
+		return false;
+	}
+	actor->path_index++;
+	actor->jump_phase = JUMP_OFF;
+	actor->jump_seconds = 0.0f;
+	actor->jump_replan = false;
+	actor->leaping = true;
+	actor->jump_over = actor->path_jump_over[actor->path_index];
+	actor->jump_to[1] = actor->path_jump_height[actor->path_index];
+	start_action(actors, actor, type->leap_actions[0]);
+	// (its first pose is the run's: no fading)
+	actor->previous_action = -1;
+	actor->blend_left_seconds = 0.0f;
+	return true;
+}
+
+// A jump done with, landed: its way goes on
+static void jump_over_with(actors_t *actors, actor_t *actor, navigation_t *navigation, const terrain_t *terrain, const water_t *water)
+{
+	const actor_type_t *type = &actors->types[actor->type];
+
+	actor->jump_phase = JUMP_NONE;
+	if (actor->jump_replan)
+	{
+		actor->jump_replan = false;
+		if (actor->moving && !plan_path(actors, actor, type, navigation, terrain, water, "landed, searching from here"))
+		{
+			path_failed(actors, actor, water);
+		}
+	}
+	else if (actor->path_index < actor->path_count)
+	{
+		// (there: a waypoint as any other now, reached)
+		actor->path_jump[actor->path_index] = 0;
+		// (a leap ends well past it: on to the next)
+		if (actor->leaping && actor->moving && actor->path_index + 1 < actor->path_count && actor->path_jump[actor->path_index + 1] == 0)
+		{
+			actor->path_index++;
+		}
+	}
+	actor->leaping = false;
+}
+
+// Its leap on the run, never stopping: off (the run's pace, on its hind
+// feet), over (its middle on the arc, level clip pitched evenly from how it
+// leaves the ground to how it comes down), down and on into the run
+static void leap_move(actors_t *actors, actor_t *actor, navigation_t *navigation, const terrain_t *terrain, const water_t *water, float seconds)
+{
+	const actor_type_t *type = &actors->types[actor->type];
+	const actor_model_t *model = model_of(actors, actor);
+	navigation_agent_t agent = agent_of(type);
+	float sine = SDL_sinf(actor->yaw_radians);
+	float cosine = SDL_cosf(actor->yaw_radians);
+	float pace = actor->speed / type->run_meters_per_second;
+
+	actor->animation_held = true;
+	if (actor->jump_phase == JUMP_OFF)
+	{
+		actor->x += sine * actor->speed * seconds;
+		actor->z += cosine * actor->speed * seconds;
+		place_on_ground(actors, actor, terrain, water, navigation, seconds);
+		actor->ik_weight *= SDL_clamp(1.0f - actor->jump_seconds / JUMP_FEET_OFF_SECONDS, 0.0f, 1.0f);
+		actor->action_rate = pace;
+		if (actor->jump_seconds * pace < action_length(model, type->leap_actions[0]))
+		{
+			return;
+		}
+		{
+			float over = SDL_max(actor->jump_over - SDL_max(actor->y, actor->jump_to[1]) - LEAP_FOLD_METERS, 0.0f);
+			float from_height = actor->y + type->leap_start_center_meters * actor->scale;
+			float to_height = actor->jump_to[1] + type->leap_land_center_meters * actor->scale;
+			float top = SDL_max(from_height, to_height) + LEAP_OVER_METERS + over;
+			float up_seconds = SDL_sqrtf(2.0f * (top - from_height) / JUMP_GRAVITY);
+			float air = up_seconds + SDL_sqrtf(2.0f * (top - to_height) / JUMP_GRAVITY);
+			float to_x = actor->x + sine * actor->speed * air;
+			float to_z = actor->z + cosine * actor->speed * air;
+
+			actor->jump_seconds -= action_length(model, type->leap_actions[0]) / pace;
+			// (down on the ground as it is there, not at the way's point)
+			actor->jump_to[1] = navigation_surface_height(navigation, terrain, &agent, to_x, to_z, actor->jump_to[1]);
+			to_height = SDL_min(actor->jump_to[1] + type->leap_land_center_meters * actor->scale, top - 0.02f);
+			actor->jump_air_seconds = up_seconds + SDL_sqrtf(2.0f * (top - to_height) / JUMP_GRAVITY);
+			actor->jump_rise_speed = JUMP_GRAVITY * up_seconds;
+			actor->jump_from[0] = actor->x;
+			actor->jump_from[1] = from_height;
+			actor->jump_from[2] = actor->z;
+			actor->jump_to[0] = actor->x + sine * actor->speed * actor->jump_air_seconds;
+			actor->jump_to[2] = actor->z + cosine * actor->speed * actor->jump_air_seconds;
+		}
+		actor->jump_phase = JUMP_AIR;
+		start_action(actors, actor, type->leap_actions[1]);
+		actor->previous_action = -1;
+		actor->blend_left_seconds = 0.0f;
+	}
+	if (actor->jump_phase == JUMP_AIR)
+	{
+		float t = SDL_min(actor->jump_seconds, actor->jump_air_seconds);
+		float share = t / actor->jump_air_seconds;
+		float middle = type->leap_center_meters * actor->scale;
+		float ahead = type->leap_center_ahead_meters * actor->scale;
+		float middle_up;
+		float middle_ahead;
+
+		actor->pitch_radians = degrees_to_radians(type->leap_takeoff_pitch_degrees
+			+ (type->leap_landing_pitch_degrees - type->leap_takeoff_pitch_degrees) * share);
+		middle_up = middle * SDL_cosf(actor->pitch_radians) + ahead * SDL_sinf(actor->pitch_radians);
+		middle_ahead = -middle * SDL_sinf(actor->pitch_radians) + ahead * SDL_cosf(actor->pitch_radians);
+		actor->x = actor->jump_from[0] + sine * (actor->speed * t + ahead - middle_ahead);
+		actor->z = actor->jump_from[2] + cosine * (actor->speed * t + ahead - middle_ahead);
+		actor->y = actor->jump_from[1] + actor->jump_rise_speed * t - 0.5f * JUMP_GRAVITY * t * t - middle_up;
+		actor->ik_weight = 0.0f;
+		compose_rotation(actor->yaw_radians - degrees_to_radians(type->front_degrees), actor->pitch_radians, 0.0f, actor->rotation);
+		// (its clip spread over the flight, however long)
+		actor->action_rate = 0.0f;
+		actor->action_seconds = share * action_length(model, type->leap_actions[1]) * 0.999f;
+		if (actor->jump_seconds < actor->jump_air_seconds)
+		{
+			return;
+		}
+		actor->jump_seconds -= actor->jump_air_seconds;
+		actor->x = actor->jump_to[0];
+		actor->y = actor->jump_to[1];
+		actor->z = actor->jump_to[2];
+		actor->center_ground = actor->jump_to[1];
+		actor->pitch_radians = 0.0f;
+		compose_rotation(actor->yaw_radians - degrees_to_radians(type->front_degrees), 0.0f, 0.0f, actor->rotation);
+		actor->placed = false;
+		actor->feet_known = false;
+		actor->ground_samples_known = false;
+		actor->progress_x = actor->x;
+		actor->progress_z = actor->z;
+		actor->stuck_seconds = 0.0f;
+		actor->jump_phase = JUMP_LAND;
+		actor->jump_phase_seconds = SDL_max(action_length(model, type->leap_actions[2]) / pace, 0.05f);
+		start_action(actors, actor, type->leap_actions[2]);
+		actor->previous_action = -1;
+		actor->blend_left_seconds = 0.0f;
+		seconds = 0.0f;
+	}
+	// Down, and on
+	{
+		float step_x = sine * actor->speed * seconds;
+		float step_z = cosine * actor->speed * seconds;
+
+		if (seconds <= 0.0f || step_passable(navigation, terrain, water, &agent, actor, step_x, step_z))
+		{
+			actor->x += step_x;
+			actor->z += step_z;
+		}
+	}
+	place_on_ground(actors, actor, terrain, water, navigation, seconds);
+	actor->ik_weight *= SDL_clamp(actor->jump_seconds / actor->jump_phase_seconds, 0.0f, 1.0f);
+	actor->action_rate = pace;
+	if (actor->jump_seconds >= actor->jump_phase_seconds)
+	{
+		start_action(actors, actor, type->run_action);
+		actor->previous_action = -1;
+		actor->blend_left_seconds = 0.0f;
+		jump_over_with(actors, actor, navigation, terrain, water);
+	}
 }
 
 // Its jump to its waypoint (one its path gets to by a jump: an edge it
@@ -3562,6 +4245,11 @@ static void jump_move(actors_t *actors, actor_t *actor, navigation_t *navigation
 
 	actor->turn_rate = 0.0f;
 	actor->jump_seconds += seconds;
+	if (actor->leaping)
+	{
+		leap_move(actors, actor, navigation, terrain, water, seconds);
+		return;
+	}
 	if (actor->jump_phase == JUMP_TURN)
 	{
 		float turn = wrap_angle(SDL_atan2f(actor->jump_to[0] - actor->x, actor->jump_to[2] - actor->z) - actor->yaw_radians);
@@ -3602,7 +4290,9 @@ static void jump_move(actors_t *actors, actor_t *actor, navigation_t *navigation
 			// leaves it to where the landing takes it up)
 			float from_height = actor->y + type->jump_start_center_meters * actor->scale;
 			float to_height = actor->jump_to[1] + type->jump_land_center_meters * actor->scale;
-			float top = SDL_max(from_height, to_height) + JUMP_OVER_METERS;
+			// (over what stands between, its legs folded, if that is higher)
+			float over = actor->jump_over - SDL_max(actor->y, actor->jump_to[1]);
+			float top = SDL_max(from_height, to_height) + SDL_max(JUMP_OVER_METERS, over + LEAP_OVER_METERS - LEAP_FOLD_METERS);
 			float up_seconds = SDL_sqrtf(2.0f * (top - from_height) / JUMP_GRAVITY);
 			float down_seconds = SDL_sqrtf(2.0f * (top - to_height) / JUMP_GRAVITY);
 
@@ -3682,7 +4372,7 @@ static void jump_move(actors_t *actors, actor_t *actor, navigation_t *navigation
 			actor->progress_x = actor->x;
 			actor->progress_z = actor->z;
 			actor->stuck_seconds = 0.0f;
-						actor->jump_phase = JUMP_LAND;
+			actor->jump_phase = JUMP_LAND;
 			actor->jump_seconds = 0.0f;
 			actor->jump_phase_seconds = type->jump_actions[2] >= 0 ? SDL_max(action_length(model, type->jump_actions[2]), 0.05f) : JUMP_LAND_SECONDS;
 			if (type->jump_actions[2] >= 0)
@@ -3710,20 +4400,7 @@ static void jump_move(actors_t *actors, actor_t *actor, navigation_t *navigation
 	}
 	if (actor->jump_seconds >= actor->jump_phase_seconds)
 	{
-		actor->jump_phase = JUMP_NONE;
-		if (actor->jump_replan)
-		{
-			actor->jump_replan = false;
-			if (actor->moving && !plan_path(actors, actor, type, navigation, terrain, water, "landed, searching from here"))
-			{
-				path_failed(actors, actor, water);
-			}
-		}
-		else if (actor->path_index < actor->path_count)
-		{
-			// (there: a waypoint as any other now, reached)
-			actor->path_jump[actor->path_index] = 0;
-		}
+		jump_over_with(actors, actor, navigation, terrain, water);
 	}
 }
 
@@ -3755,11 +4432,11 @@ static void move_actor(actors_t *actors, actor_t *actor, navigation_t *navigatio
 	// Its jump: begun where its path's next waypoint is one it gets to by
 	// a jump (it stands where it leaves the ground: the waypoint before);
 	// under way, nothing else; not yet off the ground and stopped: let be
-	if (seconds > 0.0f && (actor->jump_phase == JUMP_TURN || actor->jump_phase == JUMP_OFF) && !actor->moving)
+	if (seconds > 0.0f && (actor->jump_phase == JUMP_TURN || (actor->jump_phase == JUMP_OFF && !actor->leaping)) && !actor->moving)
 	{
 		actor->jump_phase = JUMP_NONE;
 	}
-	if (seconds > 0.0f && (actor->jump_phase != JUMP_NONE || jump_due(actor)))
+	if (seconds > 0.0f && (actor->jump_phase != JUMP_NONE || leap_due(actors, actor, navigation, terrain, seconds) || jump_due(actor)))
 	{
 		jump_move(actors, actor, navigation, terrain, water, seconds);
 		return;
@@ -4088,7 +4765,7 @@ static void move_actor(actors_t *actors, actor_t *actor, navigation_t *navigatio
 			float rise = (navigation_surface_height(navigation, terrain, &agent, ahead_x, ahead_z, actor->y)
 				- navigation_surface_height(navigation, terrain, &agent, actor->x, actor->z, actor->y)) / 0.5f;
 
-			wanted_speed *= actor->running ? SDL_max(type->run_meters_per_second, type->walk_meters_per_second) : type->walk_meters_per_second;
+			wanted_speed *= pace_speed(type, actor->pace);
 			// Uphill is slow going, wading too
 			wanted_speed /= 1.0f + 2.0f * SDL_max(rise, 0.0f);
 			if (depth > type->wade_depth_meters)
@@ -4128,7 +4805,8 @@ static void move_actor(actors_t *actors, actor_t *actor, navigation_t *navigatio
 				}
 				// (to where it leaves the ground for a jump: all but still
 				// there, it gathers itself)
-				if (actor->path_index + 1 < actor->path_count && actor->path_jump[actor->path_index + 1] != 0
+				// (leapt on the run: not slowing down for it)
+				if (actor->path_index + 1 < actor->path_count && actor->path_jump[actor->path_index + 1] != 0 && !leap_ahead(actors, actor)
 					&& target_x == actor->path[actor->path_index][0] && target_z == actor->path[actor->path_index][1])
 				{
 					wanted_speed = SDL_min(wanted_speed, SDL_sqrtf(2.0f * ACCELERATION * SDL_sqrtf(to_x * to_x + to_z * to_z)) + 0.15f);

@@ -509,6 +509,12 @@ void potop_actor_stop(potop_t *potop, uint32_t id);
 // Goes at its type's run speed (actors.ini run_meters_per_second), or walks
 // again
 void potop_actor_set_running(potop_t *potop, uint32_t id, bool running);
+// Goes at a pace, from now on: a walk, a trot (one without a trot of its
+// own walks) or a run
+#define POTOP_PACE_WALK 0
+#define POTOP_PACE_TROT 1
+#define POTOP_PACE_RUN 2
+void potop_actor_set_pace(potop_t *potop, uint32_t id, int pace);
 // How much its ways are worth looking for, from now on: POTOP_EFFORT_ALL
 // (as it starts: as far as a search goes, a part of the way if that is
 // all there is; a search that looks at 1000 surfaces or more is told in

@@ -11,6 +11,11 @@
 #include "map_file.h"
 #include "season.h"
 
+#define LOOKED_AT_METERS 500.0f
+#define SPAWNED_MOST 64                    // "spawn"'s, at once
+#define SPAWN_ROW 8                        // so many side by side
+#define SPAWN_APART_METERS 1.5f
+
 
 // The next word of a command line; false at the end
 static bool next_word(const char **cursor, char *word_out, size_t word_out_size)
@@ -115,6 +120,138 @@ static void say_where(potop_t *potop)
 	{
 		SDL_Log("Looking at x %.1f z %.1f (ground %.1f m) from %.1f m; yaw %.1f, pitch %.1f", (double)camera->target_x,
 			(double)camera->target_z, (double)camera->target_height, (double)camera->distance_meters, (double)yaw, (double)pitch);
+	}
+}
+
+// Where the middle of the screen looks: what stands there, or the ground,
+// whichever is nearer; false if neither
+static bool looked_at(potop_t *potop, float point_out[3])
+{
+	vec3_t origin;
+	vec3_t direction;
+	vec3_t ground_hit;
+	float from[3];
+	float to[3];
+	physics_cast_t cast;
+	bool on_ground;
+	bool on_body;
+
+	camera_pixel_ray(&potop->camera, 0.5f, 0.5f, 1, 1, &origin, &direction);
+	from[0] = origin.x;
+	from[1] = origin.y;
+	from[2] = origin.z;
+	to[0] = origin.x + direction.x * LOOKED_AT_METERS;
+	to[1] = origin.y + direction.y * LOOKED_AT_METERS;
+	to[2] = origin.z + direction.z * LOOKED_AT_METERS;
+	on_ground = terrain_raycast(&potop->world.terrain, origin, direction, LOOKED_AT_METERS, &ground_hit);
+	on_body = physics_cast_segment(&potop->world.physics, from, to, &cast);
+	if (on_ground && (!on_body || vec3_length(vec3_subtract(ground_hit, origin)) < cast.fraction * LOOKED_AT_METERS))
+	{
+		point_out[0] = ground_hit.x;
+		point_out[1] = ground_hit.y;
+		point_out[2] = ground_hit.z;
+		return true;
+	}
+	if (on_body)
+	{
+		SDL_memcpy(point_out, cast.point, sizeof(cast.point));
+	}
+	return on_body;
+}
+
+// spawn: actors put down for trying them out, and sent about at a pace of
+// theirs (those put down so, not the game's)
+static void spawn_command(potop_t *potop, const char *what, const char *how_many)
+{
+	static const char *const pace_names[3] = { "walk", "trot", "run" };
+	static uint32_t spawned[SPAWNED_MOST];
+	static int spawned_count;
+	actors_t *actors = &potop->world.actors;
+	int pace = -1;
+	int kept = 0;
+	int type;
+	float point[3];
+
+	// (those gone meanwhile, another map's: forgotten)
+	for (int i = 0; i < spawned_count; i++)
+	{
+		if (actors_find(actors, spawned[i]) >= 0)
+		{
+			spawned[kept++] = spawned[i];
+		}
+	}
+	spawned_count = kept;
+	for (int p = 0; p < 3 && what != NULL; p++)
+	{
+		pace = SDL_strcmp(what, pace_names[p]) == 0 ? p : pace;
+	}
+	type = what != NULL ? actors_find_type(actors, what) : -1;
+	if (what != NULL && SDL_strcmp(what, "clear") == 0)
+	{
+		for (int i = 0; i < spawned_count; i++)
+		{
+			actors_remove(actors, spawned[i]);
+		}
+		SDL_Log("Spawn: %d gone", spawned_count);
+		spawned_count = 0;
+	}
+	else if (what != NULL && SDL_strcmp(what, "stay") == 0)
+	{
+		for (int i = 0; i < spawned_count; i++)
+		{
+			actors_stop(actors, spawned[i]);
+		}
+	}
+	else if (pace < 0 && (type < 0 || actors->types[type].model < 0))
+	{
+		SDL_Log("spawn <actor type> [count] | walk | trot | run | stay | clear; the types (data/actors.ini):");
+		for (int i = 0; i < actors->type_count; i++)
+		{
+			SDL_Log("  %s%s", actors->types[i].name, actors->types[i].model < 0 ? " (no model)" : "");
+		}
+	}
+	else if (!looked_at(potop, point))
+	{
+		SDL_Log("Spawn: nothing there (look at the ground)");
+	}
+	else if (pace >= 0)
+	{
+		int going = 0;
+
+		// (side by side, not all to one spot)
+		for (int i = 0; i < spawned_count; i++)
+		{
+			float x = point[0] + SPAWN_APART_METERS * (float)(i % SPAWN_ROW - SDL_min(spawned_count - 1, SPAWN_ROW - 1) / 2);
+			float z = point[2] + SPAWN_APART_METERS * (float)(i / SPAWN_ROW);
+
+			actors_set_pace(actors, spawned[i], (actor_pace_t)pace);
+			going += actors_move_to(actors, &potop->world.navigation, &potop->world.terrain, &potop->world.water, spawned[i], x, z) ? 1 : 0;
+		}
+		SDL_Log("Spawn: %d of %d go to x %.1f z %.1f (%s)", going, spawned_count, (double)point[0], (double)point[2], what);
+	}
+	else
+	{
+		float count = 1.0f;
+		int made = 0;
+
+		if (how_many != NULL)
+		{
+			read_number(how_many, &count);
+		}
+		for (int i = 0; i < SDL_clamp((int)count, 1, SPAWNED_MOST) && spawned_count < SPAWNED_MOST; i++)
+		{
+			float x = point[0] + SPAWN_APART_METERS * (float)(i % SPAWN_ROW);
+			float z = point[2] + SPAWN_APART_METERS * (float)(i / SPAWN_ROW);
+			// (facing whoever looks)
+			uint32_t id = actors_add(actors, &potop->world.terrain, type, x, z, SDL_atan2f(potop->camera.eye_position.x - x, potop->camera.eye_position.z - z));
+
+			if (id != 0)
+			{
+				spawned[spawned_count++] = id;
+				made++;
+			}
+		}
+		SDL_Log("Spawn: %d '%s' at x %.1f z %.1f (%d put down so)", made, what, (double)point[0], (double)point[2], spawned_count);
 	}
 }
 
@@ -925,6 +1062,10 @@ void console_run_command(console_t *console, potop_t *potop, const char *line, c
 		SDL_Log("Rainbow: %s (strength %.2f)%s", potop->world.rain.rainbow_on ? "on" : "off", (double)potop->world.rain.rainbow_strength,
 			potop->world.rain.rainbow_on && (potop->world.daylight.sun_elevation_degrees < 0.0f || potop->world.daylight.sun_elevation_degrees > 42.0f)
 				? ", but the sun is not where one shows (above the horizon, under 42 degrees)" : "");
+	}
+	else if (SDL_strcmp(command, "spawn") == 0)
+	{
+		spawn_command(potop, has_first ? first : NULL, has_second ? second : NULL);
 	}
 	else if (SDL_strcmp(command, "decal") == 0)
 	{

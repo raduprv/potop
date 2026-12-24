@@ -1383,6 +1383,11 @@ void potop_actor_set_running(potop_t *potop, uint32_t id, bool running)
 	actors_set_running(&potop->world.actors, id, running);
 }
 
+void potop_actor_set_pace(potop_t *potop, uint32_t id, int pace)
+{
+	actors_set_pace(&potop->world.actors, id, pace == POTOP_PACE_RUN ? ACTOR_PACE_RUN : pace == POTOP_PACE_TROT ? ACTOR_PACE_TROT : ACTOR_PACE_WALK);
+}
+
 bool potop_actor_play(potop_t *potop, uint32_t id, const char *action)
 {
 	return actors_play(&potop->world.actors, id, action);

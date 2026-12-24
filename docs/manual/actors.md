@@ -107,7 +107,30 @@ round: above the model's root and ahead of it in `jump_air`'s pose) and
 `jump_start_center_meters`, `jump_land_center_meters` (how high over
 the ground that middle is at `jump_start`'s end and at the first touch:
 the arc is the middle's, from the one to the other). Without the clips
-it goes over as it walks. It walks slower uphill and through water deeper than `wade_depth_meters`,
+it goes over as it walks.
+
+A type may have faster gaits of its own: the clips `trot` and `run`, each
+used if the ground its loop covers is given (`trot_cycle_meters` with
+`trot_meters_per_second`; `run_cycle_meters`, at `run_meters_per_second`).
+Its pace (`potop_actor_set_pace`: walk, trot, run) says how fast it is to
+go, its speed which clip it goes in, one into the next at the same point
+of the step: `trot_phase` and `run_phase` (0..1) are where in each clip
+the hind left foot comes down, as it does at the start of `walk`. Without
+them the walk is played faster, as before. One with a run of its own
+turns wider the faster it goes.
+
+With `leap_over_meters` and the clips `leap_start` (from the start of
+`run`), `leap_air` (level, spread over the flight) and `leap_land` (to the
+end of `run`) it leaps without stopping when it runs: over what is no
+higher than that and narrow (a log), where its way would have gone round
+it, or up and down an edge no higher. It needs some 4 m straight before
+and after; without them, or coming askew, it goes round, or stops and
+jumps. The `leap_` keys are as the `jump_` ones.
+
+In the console, `spawn <type> [count]` puts actors down where you look,
+`spawn walk`, `spawn trot` and `spawn run` send them there at that pace.
+
+It walks slower uphill and through water deeper than `wade_depth_meters`,
 and swims where the water is deeper than `swim_depth_meters`: afloat, its
 body that deep under the surface, level, at `swim_meters_per_second`, with
 the walk animation (there is no swimming one). The walk plays at the pace
