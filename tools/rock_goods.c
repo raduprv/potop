@@ -29,7 +29,6 @@
 #define ROAST_LEFT (ASH_LEFT + ASH_WIDTH)  // its lower half; over it, burnt wood
 #define ROAST_WIDTH 140
 #define POLES_LEFT (ROAST_LEFT + ROAST_WIDTH)
-#define INSET PART_INSET
 #define ASH_RADIUS 0.47f
 #define BURNT_FROM (0.5f * SHEET_TALL)
 #define SOOTY_FROM (0.5f * SHEET_TALL)
@@ -188,14 +187,14 @@ static texel_t sheet_texel(const void *of, float across, float s)
 	}
 	if (place < STONE_LEFT)
 	{
-		float angle = TURN * (place - IRON_LEFT - INSET) / (IRON_WIDTH - 2.0f * INSET);
+		float angle = TURN * (place - IRON_LEFT - part_inset(IRON_WIDTH)) / (IRON_WIDTH - 2.0f * part_inset(IRON_WIDTH));
 		texel_t made = iron_texel(angle, s);
 
 		return s > SHEET_TALL - 0.1f ? blended(made, iron_texel(angle, s - SHEET_TALL), smooth_step(SHEET_TALL - 0.1f, SHEET_TALL, s)) : made;
 	}
 	if (place < ASH_LEFT)
 	{
-		return stone_texel(TURN * (place - STONE_LEFT - INSET) / (STONE_WIDTH - 2.0f * INSET), s);
+		return stone_texel(TURN * (place - STONE_LEFT - part_inset(STONE_WIDTH)) / (STONE_WIDTH - 2.0f * part_inset(STONE_WIDTH)), s);
 	}
 	if (place < ROAST_LEFT)
 	{
@@ -203,7 +202,7 @@ static texel_t sheet_texel(const void *of, float across, float s)
 	}
 	if (place < POLES_LEFT)
 	{
-		float angle = TURN * (place - ROAST_LEFT - INSET) / (ROAST_WIDTH - 2.0f * INSET);
+		float angle = TURN * (place - ROAST_LEFT - part_inset(ROAST_WIDTH)) / (ROAST_WIDTH - 2.0f * part_inset(ROAST_WIDTH));
 
 		return s < BURNT_FROM ? roast_texel(angle, s) : burnt_texel(angle, s);
 	}
@@ -559,7 +558,7 @@ static void stone(assembly_t *goods, float x, float y, float z, float size, bool
 				tangent[0] = 1.0f;
 				tangent[1] = tangent[2] = 0.0f;
 			}
-			rows[1][i] = part_vertex(goods, spots[0], normal, tangent, STONE_LEFT + INSET + (STONE_WIDTH - 2.0f * INSET) * (float)i / (float)across, start + 3.0f * size * (float)j / (float)high * 0.8f);
+			rows[1][i] = part_vertex(goods, spots[0], normal, tangent, STONE_LEFT + part_inset(STONE_WIDTH) + (STONE_WIDTH - 2.0f * part_inset(STONE_WIDTH)) * (float)i / (float)across, start + 3.0f * size * (float)j / (float)high * 0.8f);
 		}
 		for (int i = 0; j > 0 && i < across; i++)
 		{
@@ -728,7 +727,7 @@ static void half_log(assembly_t *goods, float half, float high, float radius)
 			rim[c][0] = x + uneven;
 			rim[c][1] = top - away * sinf(angle);
 			rim[c][2] = -away * cosf(angle) + bend;
-			now[c] = part_vertex(goods, rim[c], normal, tangent, skin_left + INSET + (skin_width - 2.0f * INSET) * (float)c / (float)sides, 0.3f + x + half);
+			now[c] = part_vertex(goods, rim[c], normal, tangent, skin_left + 1.5f + (skin_width - 3.0f) * (float)c / (float)sides, 0.3f + x + half);
 		}
 		for (int c = 0; c < 4; c++)
 		{

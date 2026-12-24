@@ -67,11 +67,19 @@ typedef enum
 #define SIGN_HIGH (SHEET_TALL / (float)SIGN_COUNT)
 #define GLASS_FOOT 0.080f                  // how far up its cell the glass begins (meters)
 
+// How far in from a strip's two sides (0..1). Nothing is to be told at them:
+// so any height of it can go beside any other. (Over them it is the margin's)
+static float inner_of(float angle)
+{
+	angle = fminf(fmaxf(angle, 0.0f), TURN);
+	return smooth_step(0.0f, 0.75f, fminf(angle, TURN - angle));
+}
+
 // c, d: the place round the strip's roll, s up it
-static void rust_color(float c, float d, float s, uint32_t seed, float color[3], float *height)
+static void rust_color(float c, float d, float s, float inner, uint32_t seed, float color[3], float *height)
 {
 	static const float orange[3] = { 0.440f, 0.250f, 0.130f }, brown[3] = { 0.275f, 0.150f, 0.090f }, dark[3] = { 0.150f, 0.095f, 0.070f };
-	float broad = noise(c * 24.0f, d * 24.0f, s * 14.0f, seed + 1u), mid = noise(c * 90.0f, d * 90.0f, s * 70.0f, seed + 2u), fine = noise(c * 340.0f, d * 340.0f, s * 330.0f, seed + 3u);
+	float broad = inner * noise(c * 24.0f, d * 24.0f, s * 14.0f, seed + 1u), mid = inner * noise(c * 90.0f, d * 90.0f, s * 70.0f, seed + 2u), fine = noise(c * 340.0f, d * 340.0f, s * 330.0f, seed + 3u);
 
 	memcpy(color, brown, 3 * sizeof(float));
 	mix(color, orange, clamped(0.38f + 0.55f * broad + 0.35f * mid + 0.20f * fine));
@@ -88,7 +96,7 @@ static texel_t paint_texel(int which, float angle, float s)
 	uint32_t seed = 11000u + 100u * (uint32_t)which;
 	texel_t texel = { .rough = 0.46f };
 	// (nothing to tell at its two sides: any height of it goes beside any other)
-	float inner = smooth_step(0.0f, 0.75f, fminf(angle, TURN - angle));
+	float inner = inner_of(angle);
 	float broad = inner * noise(c * 11.0f, d * 11.0f, s * 5.0f, seed + 1u), fine = noise(c * 330.0f, d * 330.0f, s * 330.0f, seed + 2u);
 	float field = 0.50f * noise(c * 21.0f, d * 21.0f, s * 15.0f, seed + 3u) + 0.32f * noise(c * 75.0f, d * 75.0f, s * 66.0f, seed + 4u) + 0.16f * noise(c * 230.0f, d * 230.0f, s * 220.0f, seed + 5u) - 0.30f * (1.0f - inner);
 	float edge = 0.40f - worn[which] - 0.16f * inner * noise(c * 8.0f, d * 8.0f, s * 2.3f, seed + 10u), chipped = smooth_step(edge - 0.008f, edge + 0.008f, field), bared = smooth_step(edge + 0.030f, edge + 0.050f, field);
@@ -120,7 +128,7 @@ static texel_t paint_texel(int which, float angle, float s)
 	mix(texel.color, dirt, clamped(0.10f + 0.22f * inner * noise(c * 30.0f, d * 30.0f, s * 6.0f, seed + 8u) + 0.06f * fine));
 	mix(texel.color, run_color, 0.42f * run);
 	mix(texel.color, primer, fmaxf(0.8f * inner * scratch, chipped));
-	rust_color(c, d, s, seed + 20u, rusty, &bumps);
+	rust_color(c, d, s, inner, seed + 20u, rusty, &bumps);
 	mix(texel.color, rusty, bared);
 	// (rust creeping out from where it is bare)
 	mix(texel.color, run_color, 0.45f * smooth_step(edge - 0.075f, edge, field) * (1.0f - chipped));
@@ -134,12 +142,13 @@ static texel_t rust_texel(float angle, float s)
 	static const float old[3] = { 0.235f, 0.300f, 0.330f };
 	float round = strip_widths[RUST] * SHEET_METERS / 2048.0f / TURN, c = round * cosf(angle), d = round * sinf(angle);
 	texel_t texel = { .rough = 0.88f };
-	float left = 0.55f * noise(c * 18.0f, d * 18.0f, s * 9.0f, 12001u) + 0.35f * noise(c * 70.0f, d * 70.0f, s * 50.0f, 12002u) + 0.15f * noise(c * 240.0f, d * 240.0f, s * 200.0f, 12003u);
+	float inner = inner_of(angle);
+	float left = inner * 0.55f * noise(c * 18.0f, d * 18.0f, s * 9.0f, 12001u) - 0.25f * (1.0f - inner) + 0.35f * noise(c * 70.0f, d * 70.0f, s * 50.0f, 12002u) + 0.15f * noise(c * 240.0f, d * 240.0f, s * 200.0f, 12003u);
 	float on = smooth_step(0.20f, 0.23f, left);
 
-	rust_color(c, d, s, 12010u, texel.color, &texel.height);
+	rust_color(c, d, s, inner, 12010u, texel.color, &texel.height);
 	mix(texel.color, old, 0.85f * on);
-	texel.height = texel.height * 1.4f + 0.0004f * on + 0.0008f * noise(c * 10.0f, d * 10.0f, s * 9.0f, 12004u);
+	texel.height = texel.height * 1.4f + 0.0004f * on + 0.0008f * inner * noise(c * 10.0f, d * 10.0f, s * 9.0f, 12004u);
 	texel.rough -= 0.28f * on;
 	return texel;
 }
@@ -149,15 +158,19 @@ static texel_t steel_texel(float angle, float s)
 	static const float gray[3] = { 0.420f, 0.420f, 0.410f }, dark[3] = { 0.230f, 0.225f, 0.215f };
 	float round = strip_widths[STEEL] * SHEET_METERS / 2048.0f / TURN, c = round * cosf(angle), d = round * sinf(angle);
 	texel_t texel = { .rough = 0.48f };
-	float broad = noise(c * 30.0f, d * 30.0f, s * 9.0f, 12101u), fine = noise(c * 330.0f, d * 330.0f, s * 60.0f, 12102u);
-	float rusty = smooth_step(0.22f, 0.55f, broad + 0.45f * noise(c * 110.0f, d * 110.0f, s * 80.0f, 12103u)), color[3], bumps;
+	float inner = inner_of(angle), bent = 0.004f * noise(c * 120.0f, d * 120.0f, s * 120.0f, 12104u);
+	float broad = inner * noise((c + bent) * 30.0f, (d - bent) * 30.0f, s * 17.0f, 12101u), fine = noise(c * 330.0f, d * 330.0f, s * 110.0f, 12102u);
+	// (zinc's crystals)
+	float spangle = facet_noise(c * 85.0f, d * 85.0f, s * 85.0f, 12105u);
+	float eaten = broad - 0.45f * (1.0f - inner) + 0.30f * noise((c + bent) * 90.0f, (d + bent) * 90.0f, s * 85.0f, 12103u) + 0.22f * noise(c * 260.0f, d * 260.0f, s * 250.0f, 12106u);
+	float rusty = smooth_step(0.34f, 0.42f, eaten), near = smooth_step(0.05f, 0.38f, eaten), color[3], bumps;
 
 	memcpy(texel.color, gray, sizeof(gray));
-	mix(texel.color, dark, clamped(0.35f - 0.5f * broad + 0.25f * fine));
-	rust_color(c, d, s, 12110u, color, &bumps);
-	mix(texel.color, color, 0.85f * rusty);
+	mix(texel.color, dark, clamped(0.32f - 0.35f * broad + 0.10f * fine + 0.16f * spangle));
+	rust_color(c, d, s, inner, 12110u, color, &bumps);
+	mix(texel.color, color, fmaxf(0.90f * rusty, 0.28f * near));
 	texel.height = 0.00008f * fine + bumps * rusty;
-	texel.rough += 0.38f * rusty + 0.08f * fine;
+	texel.rough += 0.38f * rusty + 0.10f * near + 0.06f * fine + 0.05f * spangle;
 	texel.metal = 0.80f * (1.0f - rusty);
 	return texel;
 }
@@ -428,7 +441,7 @@ static texel_t sign_texel(sign_t which, float x, float y)
 	// (the years over all of them)
 	wear = 0.5f * noise(x * 7.0f, y * 7.0f, 0.5f, seed + 10u) + 0.3f * noise(x * 26.0f, y * 26.0f, 0.5f, seed + 11u) + 0.15f * noise(x * 90.0f, y * 90.0f, 0.5f, seed + 12u);
 	mix(texel.color, dirt, clamped(0.14f + 0.35f * wear + 0.12f * noise(x * 22.0f, y * 2.0f, 0.5f, seed + 13u)));
-	rust_color(x * 0.4f, y * 0.4f, 0.5f, seed + 14u, rusty, &bumps);
+	rust_color(x * 0.4f, y * 0.4f, 0.5f, 1.0f, seed + 14u, rusty, &bumps);
 	mix(texel.color, rusty, 0.90f * smooth_step(0.45f, 0.48f, wear));
 	texel.rough += 0.35f * smooth_step(0.40f, 0.48f, wear);
 	return texel;
@@ -471,7 +484,7 @@ static texel_t sheet_texel(const void *of, float across, float s)
 		return sign_texel((sign_t)sign, 0.5f - place / strip_widths[SIGNS], s / SIGN_HIGH - (float)sign - 0.5f);
 	}
 	{
-		float turned = (place - PART_INSET) / (strip_widths[which] - 2.0f * PART_INSET);
+		float turned = (place - part_inset(strip_widths[which])) / (strip_widths[which] - 2.0f * part_inset(strip_widths[which]));
 		texel_t made = strip_texel(which, turned, s);
 
 		return s > SHEET_TALL - 0.2f ? blended(made, strip_texel(which, turned, s - SHEET_TALL), smooth_step(SHEET_TALL - 0.2f, SHEET_TALL, s)) : made;
@@ -486,15 +499,15 @@ static const float RIGHT[3] = { 1.0f, 0.0f, 0.0f }, LEFT[3] = { -1.0f, 0.0f, 0.0
 // A flat piece, its middle at, looking along out, up: the way its paint's runs run
 static void panel(assembly_t *assembly, const float at[3], const float out[3], const float up[3], float wide, float high, strip_t strip)
 {
-	float across[3], left = strip_left(strip) + PART_INSET, width = strip_widths[strip] - 2.0f * PART_INSET, meters = width / METERS_TO_PLACE;
+	float across[3], inset = part_inset(strip_widths[strip]), left = strip_left(strip) + inset, width = strip_widths[strip] - 2.0f * inset, meters = width / METERS_TO_PLACE;
 	int columns = (int)ceilf(wide / meters - 1e-3f);
 	float start = strip == CELLS ? 0.0f : SHEET_TALL * part_chance(assembly);
 
 	if (strip == CELLS)
 	{
 		// (whole cells)
-		left -= PART_INSET;
-		width += 2.0f * PART_INSET;
+		left -= inset;
+		width += 2.0f * inset;
 		meters = width / METERS_TO_PLACE;
 		columns = (int)(wide / meters + 0.5f);
 	}
@@ -607,7 +620,42 @@ static void box(assembly_t *assembly, float x, float y, float z, float wide, flo
 
 static void turned_part(assembly_t *assembly, float x, float y, float z, const float way[3], const float (*outline)[2], int count, int sides, strip_t strip)
 {
+	assembly->lap = (int)strip < PAINTS || strip == RUST || strip == STEEL ? 0.382f * SHEET_TALL : 0.0f;
 	part_lathe(assembly, (float[3]){ x, y, z }, way, outline, count, sides, strip_left(strip), strip_widths[strip], SHEET_METERS, SHEET_TALL * part_chance(assembly));
+	assembly->lap = 0.0f;
+}
+
+// A flat round one, looking up or down: strip beside strip (turned on the
+// lathe it would be all pinched in its middle)
+static void round_plate(assembly_t *assembly, float x, float y, float z, bool up, float radius, strip_t strip)
+{
+	const float inset = part_inset(strip_widths[strip]), width = strip_widths[strip] - 2.0f * inset, wide = width / METERS_TO_PLACE, ways = up ? 1.0f : -1.0f;
+	const float normal[3] = { 0.0f, ways, 0.0f }, tangent[3] = { ways, 0.0f, 0.0f };
+	int columns = (int)ceilf(2.0f * radius / wide), parts = assembly->level < 2 ? 14 / columns + 1 : 6 / columns + 1;
+	float start = SHEET_TALL * part_chance(assembly);
+
+	for (int c = 0; c < columns; c++)
+	{
+		float left = -radius + 2.0f * radius * (float)c / (float)columns, share = 2.0f * radius / (float)columns;
+		float low = fmodf(start + 0.382f * SHEET_TALL * (float)c, SHEET_TALL) + radius;
+
+		for (int q = 0; q < parts; q++)
+		{
+			float corners[4][3], places[4][2];
+
+			for (int k = 0; k < 4; k++)
+			{
+				float t = ((float)q + (k == 0 || k == 3 ? 0.0f : 1.0f)) / (float)parts, at = left + share * t, reach = sqrtf(fmaxf(radius * radius - at * at, 0.0f));
+
+				corners[k][0] = x + at;
+				corners[k][1] = y;
+				corners[k][2] = z + (k < 2 ? -reach : reach);
+				places[k][0] = strip_left(strip) + inset + width * (up ? t : 1.0f - t);
+				places[k][1] = low + (k < 2 ? -reach : reach);
+			}
+			part_face(assembly, (const float (*)[3])corners, normal, tangent, (const float (*)[2])places);
+		}
+	}
 }
 
 // A plain one, both its ends shut
@@ -693,14 +741,18 @@ static void grip(assembly_t *assembly, float x, float y, float z, const float wa
 
 static void make_drum(assembly_t *assembly, strip_t strip)
 {
-	static const float outline[22][2] =
+	// (its rims rolled, two ribs)
+	static const float outline[27][2] =
 	{
-		{ 0.012f, 0.000f }, { 0.012f, 0.278f }, { 0.000f, 0.283f }, { 0.000f, 0.293f }, { 0.018f, 0.294f }, { 0.022f, 0.286f },
-		{ 0.275f, 0.286f }, { 0.288f, 0.297f }, { 0.302f, 0.297f }, { 0.315f, 0.286f }, { 0.565f, 0.286f }, { 0.578f, 0.297f }, { 0.592f, 0.297f }, { 0.605f, 0.286f },
-		{ 0.858f, 0.286f }, { 0.862f, 0.294f }, { 0.880f, 0.293f }, { 0.880f, 0.283f }, { 0.866f, 0.279f }, { 0.864f, 0.270f }, { 0.866f, 0.150f }, { 0.867f, 0.000f },
+		{ 0.012f, 0.276f }, { 0.002f, 0.281f }, { 0.000f, 0.287f }, { 0.003f, 0.293f }, { 0.012f, 0.294f }, { 0.024f, 0.286f },
+		{ 0.268f, 0.286f }, { 0.278f, 0.290f }, { 0.287f, 0.2955f }, { 0.295f, 0.297f }, { 0.303f, 0.2955f }, { 0.312f, 0.290f }, { 0.322f, 0.286f },
+		{ 0.558f, 0.286f }, { 0.568f, 0.290f }, { 0.577f, 0.2955f }, { 0.585f, 0.297f }, { 0.593f, 0.2955f }, { 0.602f, 0.290f }, { 0.612f, 0.286f },
+		{ 0.856f, 0.286f }, { 0.868f, 0.294f }, { 0.877f, 0.293f }, { 0.880f, 0.287f }, { 0.878f, 0.281f }, { 0.868f, 0.277f }, { 0.866f, 0.274f },
 	};
 
-	turned_part(assembly, 0.0f, 0.0f, 0.0f, UP, outline, 22, 36, strip);
+	turned_part(assembly, 0.0f, 0.0f, 0.0f, UP, outline, 27, 36, strip);
+	round_plate(assembly, 0.0f, 0.866f, 0.0f, true, 0.276f, strip);
+	round_plate(assembly, 0.0f, 0.012f, 0.0f, false, 0.278f, strip);
 	cylinder(assembly, 0.185f, 0.862f, 0.05f, UP, 0.018f, 0.032f, 12, STEEL);
 	cylinder(assembly, -0.170f, 0.862f, -0.09f, UP, 0.014f, 0.017f, 10, STEEL);
 }
@@ -1429,13 +1481,15 @@ static void make_tin_bucket(assembly_t *assembly, strip_t strip)
 {
 	static const float outline[17][2] =
 	{
-		{ 0.012f, 0.000f }, { 0.012f, 0.094f }, { 0.000f, 0.098f }, { 0.000f, 0.102f }, { 0.016f, 0.104f }, { 0.150f, 0.1265f }, { 0.154f, 0.1295f }, { 0.160f, 0.1295f }, { 0.164f, 0.1285f },
-		{ 0.268f, 0.1455f }, { 0.271f, 0.1500f }, { 0.277f, 0.1510f }, { 0.281f, 0.1475f }, { 0.279f, 0.1440f }, { 0.265f, 0.1430f }, { 0.018f, 0.1015f }, { 0.016f, 0.000f },
+		{ 0.012f, 0.094f }, { 0.002f, 0.097f }, { 0.000f, 0.100f }, { 0.004f, 0.1025f }, { 0.018f, 0.1045f }, { 0.148f, 0.1262f }, { 0.153f, 0.1286f }, { 0.158f, 0.1294f }, { 0.163f, 0.1290f },
+		{ 0.264f, 0.1450f }, { 0.269f, 0.1490f }, { 0.274f, 0.1505f }, { 0.279f, 0.1495f }, { 0.281f, 0.1465f }, { 0.278f, 0.1440f }, { 0.262f, 0.1425f }, { 0.018f, 0.1015f },
 	};
 	const float ear = 0.250f, r = 0.1445f, down = 1.25f;
 	float bail[13][4];
 
 	turned_part(assembly, 0.0f, 0.0f, 0.0f, UP, outline, 17, 32, strip);
+	round_plate(assembly, 0.0f, 0.018f, 0.0f, true, 0.1025f, strip);
+	round_plate(assembly, 0.0f, 0.012f, 0.0f, false, 0.0950f, strip);
 	for (int side = -1; side <= 1; side += 2)
 	{
 		const float out[3] = { (float)side, -0.16f, 0.0f };

@@ -11,7 +11,15 @@
 #include "rock_poles.h"
 #include "rock_sheet.h"
 
-#define PART_INSET 1.5f                    // kept off a strip's sides (2048ths)
+// Kept off a strip's sides (2048ths): far off, the picture's smaller levels
+// have what is beside it in them. What is painted there is what comes after
+// the other side
+static inline float part_inset(float width)
+{
+	float inset = 0.075f * width;
+
+	return inset < 1.5f ? 1.5f : (inset > 14.0f ? 14.0f : inset);
+}
 
 typedef struct
 {
@@ -21,6 +29,7 @@ typedef struct
 	uint32_t drawn;                        // of its chances
 	float axes[3][3];                      // where what is made now stands: its x, y, z out there
 	float origin[3];
+	float lap;                             // part_lathe's: each time its strip goes on beside itself, from so much farther up it (0: the same)
 } assembly_t;
 
 // 0..1; -1..1

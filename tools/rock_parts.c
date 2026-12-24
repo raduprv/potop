@@ -8,7 +8,6 @@
 
 #define TURN 6.2831853f
 #define SHEET_TALL POLES_SHEET_TALL
-#define INSET PART_INSET
 
 float part_chance(assembly_t *assembly)
 {
@@ -131,7 +130,7 @@ void part_tube(assembly_t *assembly, const float (*path)[4], int count, int side
 				normal[k] = away - way[k] * slope;
 				tangent[k] = -sinf(angle) * side[k] + cosf(angle) * up[k];
 			}
-			now[c] = part_vertex(assembly, at, normal, tangent, left + INSET + (width - 2.0f * INSET) * (float)c / (float)sides, s);
+			now[c] = part_vertex(assembly, at, normal, tangent, left + part_inset(width) + (width - 2.0f * part_inset(width)) * (float)c / (float)sides, s);
 		}
 		for (int c = 0; i > 0 && c < sides; c++)
 		{
@@ -191,7 +190,7 @@ void part_lathe(assembly_t *assembly, const float base[3], const float way_in[3]
 	sides = (sides + repeats - 1) / repeats * repeats;
 	for (int i = 0; i + 1 < count; i++)
 	{
-		float steps[3][2], length;             // the piece before, this one, the one after
+		float steps[3][2], lengths[3], length;  // the piece before, this one, the one after
 
 		for (int q = 0; q < 3; q++)
 		{
@@ -203,6 +202,7 @@ void part_lathe(assembly_t *assembly, const float base[3], const float way_in[3]
 			length = sqrtf(steps[q][0] * steps[q][0] + steps[q][1] * steps[q][1]) + 1e-9f;
 			steps[q][0] /= length;
 			steps[q][1] /= length;
+			lengths[q] = length;
 		}
 		length = sqrtf((profile[i + 1][0] - profile[i][0]) * (profile[i + 1][0] - profile[i][0]) + (profile[i + 1][1] - profile[i][1]) * (profile[i + 1][1] - profile[i][1]));
 		for (int c = 0; c < sides; c++)
@@ -210,18 +210,20 @@ void part_lathe(assembly_t *assembly, const float base[3], const float way_in[3]
 			uint32_t made[4];
 			int lap = c / (sides / repeats), in = c % (sides / repeats);
 
-			(void)lap;
 			for (int q = 0; q < 4; q++)
 			{
 				int along = q == 0 || q == 1 ? 0 : 1, round = q == 0 || q == 3 ? 0 : 1;
 				float angle = TURN * (float)((c + round) % sides) / (float)sides, out[3], tangent[3], normal[3], at[3], step[2] = { steps[1][0], steps[1][1] };
 				const float *other = along == 0 ? steps[0] : steps[2];
 
-				// (smooth on into the next piece, unless it turns sharply there)
-				if (other[0] * step[0] + other[1] * step[1] > 0.80f)
+				// (smooth on into the next piece, unless it turns sharply there. The longer one has
+				// more say: a wall beside a narrow rib stays as flat as it is, the rib is what is round)
+				if (other[0] * step[0] + other[1] * step[1] > 0.60f)
 				{
-					step[0] += other[0];
-					step[1] += other[1];
+					float share = lengths[along == 0 ? 0 : 2] * lengths[along == 0 ? 0 : 2], own = lengths[1] * lengths[1];
+
+					step[0] = own * step[0] + share * other[0];
+					step[1] = own * step[1] + share * other[1];
 				}
 				for (int k = 0; k < 3; k++)
 				{
@@ -230,7 +232,7 @@ void part_lathe(assembly_t *assembly, const float base[3], const float way_in[3]
 					normal[k] = out[k] * step[0] - way[k] * step[1];
 					at[k] = base[k] + way[k] * profile[i + along][0] + out[k] * profile[i + along][1];
 				}
-				made[q] = part_vertex(assembly, at, normal, tangent, left + INSET + (width - 2.0f * INSET) * (float)(in + round) * (float)repeats / (float)sides, s + length * (float)along);
+				made[q] = part_vertex(assembly, at, normal, tangent, left + part_inset(width) + (width - 2.0f * part_inset(width)) * (float)(in + round) * (float)repeats / (float)sides, s + length * (float)along + assembly->lap * (float)lap);
 			}
 			add_quad(assembly->mesh, made[0], made[1], made[2], made[3]);
 		}

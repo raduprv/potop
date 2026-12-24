@@ -176,7 +176,7 @@ static texel_t twig_texel(float turned, float s)
 
 static texel_t strip_texel(int which, float place, float s)
 {
-	float turned = (place - PART_INSET) / (strip_widths[which] - 2.0f * PART_INSET);
+	float turned = (place - part_inset(strip_widths[which])) / (strip_widths[which] - 2.0f * part_inset(strip_widths[which]));
 
 	switch (which)
 	{
@@ -224,7 +224,7 @@ static void skin(assembly_t *assembly, form_t form, const void *of, int around, 
 	for (int part = 0; part < strips; part++)
 	{
 		strip_t which = part == 0 ? first : strip;
-		float left = strip_left(which) + PART_INSET, width = strip_widths[which] - 2.0f * PART_INSET;
+		float left = strip_left(which) + part_inset(strip_widths[which]), width = strip_widths[which] - 2.0f * part_inset(strip_widths[which]);
 
 		for (int j = 0; j <= rows; j++)
 		{
@@ -591,7 +591,7 @@ static void billet(assembly_t *assembly, const float from[3], const float to[3],
 				tangent[k] = -sinf(angle) * side[k] + cosf(angle) * up[k];
 				rim[c][k] = heart[k] + away * normal[k];
 			}
-			now[c] = part_vertex(assembly, rim[c], normal, tangent, skin_left + PART_INSET + (skin_width - 2.0f * PART_INSET) * share * (float)c / (float)sides, start + length * t);
+			now[c] = part_vertex(assembly, rim[c], normal, tangent, skin_left + 1.5f + (skin_width - 3.0f) * share * (float)c / (float)sides, start + length * t);
 		}
 		for (int face = 0; face < 2 && !whole; face++)
 		{
