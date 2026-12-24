@@ -1,7 +1,7 @@
 // The animal maker: an animal's body, bones and clips straight into a .pact
 // (engine/actor_format.h), with the lines it needs in data/actors.ini.
 //
-//     tools/potop_animal fox --out fox.pact [--cell METERS]
+//     tools/potop_animal fox|hare --out fox.pact [--cell METERS]
 //
 // Beside the .pact it writes fox.ini, what actors.ini takes. No textures or
 // models of others in it: all of it is made here.
@@ -9,8 +9,7 @@
 #include <stdio.h>
 #include <stdlib.h>
 
-#include "animal_body.h"
-#include "animal_move.h"
+#include "animal_kind.h"
 #include "miniz.h"
 
 static bool write_animal(const animal_t *animal, const animal_moves_t *moves, const char *path)
@@ -100,26 +99,25 @@ static FILE *open_beside(const char *path, const char *ending)
 	return fopen(name, "w");
 }
 
-static bool write_numbers(const char *kind, const animal_moves_t *moves, const char *path)
+static bool write_numbers(const animal_kind_t *kind, const animal_moves_t *moves, const char *path)
 {
 	const animal_paces_t *p = &moves->paces;
 	FILE *ini = open_beside(path, ".ini");
 
 	if (ini != NULL)
 	{
-		fprintf(ini, "[%s]\nmodel = %s\nidle_action = idle\nwalk_action = walk\n", kind, kind);
+		fprintf(ini, "[%s]\nmodel = %s\nidle_action = idle\nwalk_action = walk\n", kind->name, kind->name);
 		fprintf(ini, "walk_meters_per_second = %.3f\nwalk_cycle_meters = %.3f\nwalk_turn_degrees = %.1f\n", (double)p->walk_meters_per_second,
 			(double)p->walk_cycle_meters, (double)p->walk_turn_degrees);
 		fprintf(ini, "trot_meters_per_second = %.2f\ntrot_cycle_meters = %.3f\n", (double)p->trot_meters_per_second, (double)p->trot_cycle_meters);
 		fprintf(ini, "run_meters_per_second = %.2f\nrun_cycle_meters = %.3f\n", (double)p->run_meters_per_second, (double)p->run_cycle_meters);
 		fprintf(ini, "turn_degrees_per_second = %.0f\npivot_degrees_per_second = %.0f\nspot_turn_degrees = 0\n", (double)p->turn_degrees_per_second,
 			(double)p->turn_degrees_per_second);
-		fprintf(ini, "ground_align = 1\nstep_meters = 0.3\nmaximum_slope_degrees = 45\nsight_meters = 40\n");
-		fprintf(ini, "jump_up_meters = 0.9\njump_down_meters = 1.5\n");
+		fprintf(ini, "ground_align = 1\n%s", kind->settings);
 		fprintf(ini, "jump_takeoff_pitch_degrees = %.1f\njump_landing_pitch_degrees = %.1f\n", (double)p->jump_pitch[0], (double)p->jump_pitch[1]);
 		fprintf(ini, "jump_center_meters = %.3f\njump_center_ahead_meters = %.3f\n", (double)p->jump_center[0], (double)p->jump_center[1]);
 		fprintf(ini, "jump_start_center_meters = %.3f\njump_land_center_meters = %.3f\n", (double)p->jump_ends[0], (double)p->jump_ends[1]);
-		fprintf(ini, "leap_over_meters = 0.6\nleap_takeoff_pitch_degrees = %.1f\nleap_landing_pitch_degrees = %.1f\n", (double)p->leap_pitch[0], (double)p->leap_pitch[1]);
+		fprintf(ini, "leap_takeoff_pitch_degrees = %.1f\nleap_landing_pitch_degrees = %.1f\n", (double)p->leap_pitch[0], (double)p->leap_pitch[1]);
 		fprintf(ini, "leap_center_meters = %.3f\nleap_center_ahead_meters = %.3f\n", (double)p->leap_center[0], (double)p->leap_center[1]);
 		fprintf(ini, "leap_start_center_meters = %.3f\nleap_land_center_meters = %.3f\n", (double)p->leap_ends[0], (double)p->leap_ends[1]);
 		fclose(ini);
@@ -129,9 +127,11 @@ static bool write_numbers(const char *kind, const animal_moves_t *moves, const c
 
 int main(int argc, char **argv)
 {
+	static const animal_kind_t *const kinds[] = { &animal_fox, &animal_hare };
+	const animal_kind_t *made = NULL;
 	const char *kind = NULL;
 	const char *path = NULL;
-	float cell = 0.0062f;
+	float cell = 0.0f;
 	animal_t animal;
 	animal_moves_t moves;
 	bool ok;
@@ -156,17 +156,21 @@ int main(int argc, char **argv)
 			return 1;
 		}
 	}
-	if (kind == NULL || path == NULL || strcmp(kind, "fox") != 0)
+	for (size_t k = 0; k < sizeof(kinds) / sizeof(kinds[0]) && kind != NULL; k++)
 	{
-		fprintf(stderr, "Usage: potop_animal fox --out fox.pact [--cell METERS]\n");
+		made = strcmp(kind, kinds[k]->name) == 0 ? kinds[k] : made;
+	}
+	if (made == NULL || path == NULL)
+	{
+		fprintf(stderr, "Usage: potop_animal fox|hare --out fox.pact [--cell METERS]\n");
 		return 1;
 	}
-	if (!animal_fox(&animal, cell))
+	if (!animal_make(&animal, made, cell))
 	{
 		fprintf(stderr, "Out of memory making its body\n");
 		return 1;
 	}
-	if (!animal_fox_moves(&animal, &moves))
+	if (!made->moves(&animal, &moves))
 	{
 		fprintf(stderr, "Out of memory making its clips\n");
 		animal_destroy(&animal);
@@ -183,7 +187,7 @@ int main(int argc, char **argv)
 		}
 		printf("\n");
 	}
-	ok = write_animal(&animal, &moves, path) && write_numbers(kind, &moves, path);
+	ok = write_animal(&animal, &moves, path) && write_numbers(made, &moves, path);
 	if (!ok)
 	{
 		fprintf(stderr, "Cannot write %s\n", path);

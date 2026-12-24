@@ -2,7 +2,7 @@
 // formula, rounded cones melted together, cut into triangles), each vertex
 // tied to the bones whose flesh it is, with the fur it grows (how long, how
 // combed: engine/actor_fur.h). Its coat (animal_coat.c) then lays it out on
-// a picture, paints it and adds the tufts. The first one is a fox.
+// a picture, paints it and adds the tufts. The kinds: animal_kind.h.
 
 #ifndef ANIMAL_BODY_H
 #define ANIMAL_BODY_H
@@ -82,20 +82,19 @@ typedef struct
 	int picture_height;
 	vector_t eyes[2];                  // their middles, the left first
 	vector_t eyes_out[2];              // and the way they look
+	const struct animal_kind_s *kind;
 } animal_t;
-
-#define ANIMAL_EYE_METERS 0.0098f          // an eyeball's radius
 
 static inline int leg_bone(int leg, int bone)
 {
 	return BONE_LEGS + leg * LEG_BONES + bone;
 }
 
-// cell_meters: how fine its triangles are
-bool animal_fox(animal_t *animal, float cell_meters);
+// cell_meters: how fine its triangles are (0: as its kind has it)
+bool animal_make(animal_t *animal, const struct animal_kind_s *kind, float cell_meters);
 // Its coat (animal_coat.c): its skin laid out on a picture and painted, its
-// tufts (animal_fox does it)
-bool animal_fox_coat(animal_t *animal);
+// tufts (animal_make does it)
+bool animal_coat(animal_t *animal);
 void animal_destroy(animal_t *animal);
 
 #endif

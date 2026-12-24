@@ -7,10 +7,9 @@
 #include <stdio.h>
 #include <stdlib.h>
 
-#include "animal_body.h"
+#include "animal_kind.h"
 
 #define PICTURE_SIDE 2048
-#define STRIP_COLUMNS 8                    // the tufts' pictures, across the top
 #define STRIP_WIDTH (PICTURE_SIDE / STRIP_COLUMNS)
 #define STRIP_HEIGHT 256
 #define EYE_SIDE 128                       // and the eyes', under them at the left
@@ -18,19 +17,6 @@
 #define SMOOTHINGS 10
 #define EYE_ROUND 20
 #define EYE_RINGS 10
-
-// The tufts' colors, a strip each
-enum
-{
-	STRIP_RED,
-	STRIP_RUST,
-	STRIP_DARK,
-	STRIP_WHITE,
-	STRIP_CREAM,
-	STRIP_ORANGE,
-	STRIP_TIP,                             // the tail's end
-	STRIP_WHISKERS
-};
 
 typedef struct
 {
@@ -63,7 +49,7 @@ static uint32_t random_next(uint32_t *state)
 	return x;
 }
 
-static float random_share(uint32_t *state)
+float random_share(uint32_t *state)
 {
 	return (float)(random_next(state) & 0xFFFFFFu) / 16777216.0f;
 }
@@ -77,7 +63,7 @@ static float hashed(int x, int y, int z)
 }
 
 // 0 to 1, a feature a unit
-static float noise_at(vector_t p, float scale)
+float noise_at(vector_t p, float scale)
 {
 	float x = p.x * scale + 100.0f;
 	float y = p.y * scale + 100.0f;
@@ -97,17 +83,17 @@ static float noise_at(vector_t p, float scale)
 	return sum;
 }
 
-static void toward(vector_t *color, float r, float g, float b, float amount)
+void toward(vector_t *color, float r, float g, float b, float amount)
 {
 	*color = vector_mix(*color, vector_of(r, g, b), number_clamp(amount, 0.0f, 1.0f));
 }
 
-static float above(float value, float edge, float soft)
+float above(float value, float edge, float soft)
 {
 	return number_ease((value - edge) / soft + 0.5f);
 }
 
-static bool is_leg(int bone, bool *front_out)
+bool is_leg(int bone, bool *front_out)
 {
 	int leg = (bone - BONE_LEGS) / LEG_BONES;
 
@@ -117,7 +103,7 @@ static bool is_leg(int bone, bool *front_out)
 
 // The color of the coat at a point (sRGB, 0 to 255): red above, white
 // under, black socks and ears, a white tail's tip
-static vector_t fox_color(const animal_t *animal, vector_t p, vector_t n, int bone)
+vector_t fox_color(const animal_t *animal, vector_t p, vector_t n, int bone)
 {
 	vector_t color = vector_of(176.0f, 95.0f, 48.0f);
 	float ragged = (noise_at(p, 90.0f) - 0.5f) + 0.6f * (noise_at(p, 230.0f) - 0.5f);
@@ -589,7 +575,7 @@ static void paint_skin(animal_t *animal)
 					normal = vector_add(normal, vector_scale(vector_of(v[k]->normal[0], v[k]->normal[1], v[k]->normal[2]), w[k]));
 					nearest = w[k] > w[nearest] ? k : nearest;
 				}
-				texel_set(animal, x, y, fox_color(animal, place, vector_unit(normal), dominant_bone(v[nearest])), 255);
+				texel_set(animal, x, y, animal->kind->color(animal, place, vector_unit(normal), dominant_bone(v[nearest])), 255);
 			}
 		}
 	}
@@ -668,11 +654,7 @@ static void spread_edges(animal_t *animal)
 // little, thinner to their tips
 static void paint_strips(animal_t *animal)
 {
-	static const float colors[STRIP_COLUMNS][2][3] = {
-		{ { 142.0f, 74.0f, 37.0f }, { 190.0f, 112.0f, 62.0f } }, { { 116.0f, 63.0f, 36.0f }, { 162.0f, 95.0f, 56.0f } },
-		{ { 58.0f, 40.0f, 31.0f }, { 104.0f, 68.0f, 46.0f } }, { { 206.0f, 194.0f, 176.0f }, { 246.0f, 240.0f, 230.0f } },
-		{ { 200.0f, 158.0f, 116.0f }, { 232.0f, 206.0f, 172.0f } }, { { 158.0f, 88.0f, 47.0f }, { 200.0f, 130.0f, 80.0f } },
-		{ { 214.0f, 204.0f, 188.0f }, { 250.0f, 246.0f, 238.0f } }, { { 30.0f, 24.0f, 22.0f }, { 52.0f, 42.0f, 38.0f } } };
+	const float (*colors)[2][3] = animal->kind->strips;
 	uint32_t state = 0x2F6E1Bu;
 
 	for (int strip = 0; strip < STRIP_COLUMNS; strip++)
@@ -731,6 +713,8 @@ static void paint_strips(animal_t *animal)
 // An eye: amber, its pupil a slit, dark at its rim
 static void paint_eye(animal_t *animal)
 {
+	const animal_kind_t *kind = animal->kind;
+
 	for (int y = 0; y < EYE_SIDE; y++)
 	{
 		for (int x = 0; x < EYE_SIDE; x++)
@@ -740,17 +724,18 @@ static void paint_eye(animal_t *animal)
 			float out = sqrtf(u * u + v * v);
 			float round = atan2f(v, u);
 			float rays = 0.5f + 0.5f * sinf(round * 31.0f + 3.0f * sinf(round * 7.0f));
-			vector_t color = vector_mix(vector_of(150.0f, 84.0f, 20.0f), vector_of(222.0f, 156.0f, 48.0f), 0.55f * rays + 0.45f * number_ease(out / 0.45f));
+			vector_t color = vector_mix(vector_of(kind->iris[0][0], kind->iris[0][1], kind->iris[0][2]),
+				vector_of(kind->iris[1][0], kind->iris[1][1], kind->iris[1][2]), 0.55f * rays + 0.45f * number_ease(out / 0.45f));
 
-			toward(&color, 70.0f, 36.0f, 14.0f, 0.8f * above(out, 0.50f, 0.12f));
-			toward(&color, 8.0f, 6.0f, 6.0f, above(1.0f - (u * u) / (0.15f * 0.15f) - (v * v) / (0.36f * 0.36f), 0.0f, 0.5f));
+			toward(&color, 0.47f * kind->iris[0][0], 0.43f * kind->iris[0][1], 0.70f * kind->iris[0][2], 0.8f * above(out, 0.50f, 0.12f));
+			toward(&color, 8.0f, 6.0f, 6.0f, above(1.0f - (u * u) / (kind->pupil[0] * kind->pupil[0]) - (v * v) / (kind->pupil[1] * kind->pupil[1]), 0.0f, 0.5f));
 			// The lids over it: an almond, the upper one lower
 			{
 				float along = u / 0.66f;
 				float open = v < 0.0f ? 0.38f : 0.46f;
 
 				toward(&color, 34.0f, 23.0f, 19.0f, above(fabsf(v) / open + along * along, 1.0f, 0.16f));
-				toward(&color, 150.0f, 84.0f, 44.0f, above(fabsf(v) / open + along * along, 1.75f, 0.45f));
+				toward(&color, kind->lids[0], kind->lids[1], kind->lids[2], above(fabsf(v) / open + along * along, 1.75f, 0.45f));
 				// (the upper one's shade)
 				color = vector_scale(color, 1.0f - 0.45f * above(-v, 0.14f, 0.28f));
 			}
@@ -836,7 +821,7 @@ static bool add_eyes(animal_t *animal)
 		vector_t right = vector_unit(vector_cross(vector_of(0.0f, 1.0f, 0.0f), out));
 		vector_t up = vector_cross(out, right);
 		// (its inner corner low, by the nose)
-		float tilt = x * 0.36f;
+		float tilt = x * animal->kind->eye_tilt;
 		vector_t level = right;
 		uint32_t first = animal->vertex_count;
 
@@ -852,7 +837,7 @@ static bool add_eyes(animal_t *animal)
 				vector_t n = vector_add(vector_scale(out, cosf(away)), vector_scale(vector_add(vector_scale(right, cosf(round)), vector_scale(up, sinf(round))), sinf(away)));
 				float spread = fminf(sinf(fminf(away, 0.5f * ANIMAL_PI)), 0.97f);
 
-				add_vertex(animal, vector_add(animal->eyes[side], vector_scale(n, ANIMAL_EYE_METERS)), n,
+				add_vertex(animal, vector_add(animal->eyes[side], vector_scale(n, animal->kind->eye_meters)), n,
 					(0.5f + 0.5f * spread * cosf(round)) * (float)EYE_SIDE / (float)PICTURE_SIDE,
 					((float)STRIP_HEIGHT + (0.5f - 0.5f * spread * sinf(round)) * (float)EYE_SIDE) / (float)PICTURE_SIDE, NULL,
 					ring <= 4 ? 1.0f : 0.12f);
@@ -874,9 +859,8 @@ static bool add_eyes(animal_t *animal)
 	return true;
 }
 
-// What tufts grow at a point: how many a square meter, how long, how wide,
-// how far they stand off, their picture (false: none)
-static bool tuft_at(vector_t p, vector_t n, int bone, vector_t color, float fur_length, uint32_t *state, float *thick_out, float size_out[2], float *rise_out, int *strip_out)
+// What tufts grow on a fox
+bool fox_tuft(vector_t p, vector_t n, int bone, vector_t color, float fur_length, uint32_t *state, tuft_t *tuft)
 {
 	bool front = false;
 	bool of_leg = is_leg(bone, &front);
@@ -886,17 +870,17 @@ static bool tuft_at(vector_t p, vector_t n, int bone, vector_t color, float fur_
 	// between two: no patches with an edge)
 	float red = color.x + 34.0f * (random_share(state) - 0.5f);
 
-	*strip_out = bright > 185.0f ? STRIP_WHITE : (bright < 55.0f ? STRIP_DARK : (red > 184.0f ? STRIP_ORANGE : (red < 142.0f ? STRIP_RUST : STRIP_RED)));
-	*rise_out = 0.42f;
+	tuft->strip = bright > 185.0f ? STRIP_WHITE : (bright < 55.0f ? STRIP_DARK : (red > 184.0f ? STRIP_ORANGE : (red < 142.0f ? STRIP_RUST : STRIP_RED)));
+	tuft->rise = 0.42f;
 	if (bone >= BONE_TAIL_1 && bone <= BONE_TAIL_6)
 	{
 		bool tip = p.z < -0.495f;
 
-		*thick_out = bone == BONE_TAIL_1 ? 20000.0f : 36000.0f;
-		size_out[0] = 0.010f;
-		size_out[1] = fur_length * (tip ? 1.35f : 1.55f);
-		*rise_out = 0.38f;
-		*strip_out = tip ? STRIP_TIP : (random_share(state) < 0.06f ? STRIP_DARK : (random_share(state) < 0.6f ? STRIP_RUST : STRIP_RED));
+		tuft->thick = bone == BONE_TAIL_1 ? 20000.0f : 36000.0f;
+		tuft->size[0] = 0.010f;
+		tuft->size[1] = fur_length * (tip ? 1.35f : 1.55f);
+		tuft->rise = 0.38f;
+		tuft->strip = tip ? STRIP_TIP : (random_share(state) < 0.06f ? STRIP_DARK : (random_share(state) < 0.6f ? STRIP_RUST : STRIP_RED));
 		return true;
 	}
 	if (of_leg)
@@ -904,9 +888,9 @@ static bool tuft_at(vector_t p, vector_t n, int bone, vector_t color, float fur_
 		// The backs of the thighs, the elbows
 		bool feathers = n.z < -0.25f && p.y > 0.19f;
 
-		*thick_out = feathers ? 20000.0f : 10000.0f;
-		size_out[0] = 0.009f;
-		size_out[1] = fur_length * 1.45f;
+		tuft->thick = feathers ? 20000.0f : 10000.0f;
+		tuft->size[0] = 0.009f;
+		tuft->size[1] = fur_length * 1.45f;
 		return p.y > 0.20f;
 	}
 	if (bone == BONE_EAR_LEFT || bone == BONE_EAR_RIGHT)
@@ -914,32 +898,32 @@ static bool tuft_at(vector_t p, vector_t n, int bone, vector_t color, float fur_
 		// The pale hairs in them, from their inner edge
 		float out = bone == BONE_EAR_LEFT ? 1.0f : -1.0f;
 
-		*thick_out = 30000.0f;
-		size_out[0] = 0.008f;
-		size_out[1] = 0.019f;
-		*rise_out = 0.5f;
-		*strip_out = STRIP_CREAM;
+		tuft->thick = 30000.0f;
+		tuft->size[0] = 0.008f;
+		tuft->size[1] = 0.019f;
+		tuft->rise = 0.5f;
+		tuft->strip = STRIP_CREAM;
 		return vector_dot(n, vector_of(out * 0.50f, 0.0f, 0.87f)) > 0.45f && p.y < 0.560f && p.x * out < 0.032f;
 	}
 	if (bone == BONE_HEAD || bone == BONE_JAW)
 	{
 		// The cheeks' ruff
-		*thick_out = 42000.0f;
-		size_out[0] = 0.013f;
-		size_out[1] = 0.026f;
-		*rise_out = 0.45f;
+		tuft->thick = 42000.0f;
+		tuft->size[0] = 0.013f;
+		tuft->size[1] = 0.026f;
+		tuft->rise = 0.45f;
 		return p.z < 0.302f && p.y < 0.500f && fabsf(p.x) > 0.020f;
 	}
 	if (bone == BONE_NECK_1 || bone == BONE_NECK_2 || p.z > 0.12f)
 	{
-		*thick_out = 26000.0f;
-		size_out[0] = 0.010f;
-		size_out[1] = fur_length * 1.45f;
+		tuft->thick = 26000.0f;
+		tuft->size[0] = 0.010f;
+		tuft->size[1] = fur_length * 1.45f;
 		return true;
 	}
-	*thick_out = n.y < -0.4f ? 20000.0f : 14000.0f;
-	size_out[0] = 0.010f;
-	size_out[1] = fur_length * 1.45f;
+	tuft->thick = n.y < -0.4f ? 20000.0f : 14000.0f;
+	tuft->size[0] = 0.010f;
+	tuft->size[1] = fur_length * 1.45f;
 	return true;
 }
 
@@ -964,13 +948,10 @@ static bool add_tufts(animal_t *animal)
 		vector_t n = vector_of(corner->normal[0], corner->normal[1], corner->normal[2]);
 		float area = 0.5f * vector_size(vector_cross(vector_subtract(b, a), vector_subtract(c, a)));
 		int bone = dominant_bone(corner);
-		float thick;
-		float size[2];
-		float rise;
-		int strip;
-		vector_t color = fox_color(animal, a, n, bone);
+		tuft_t tuft = { 0 };
+		vector_t color = animal->kind->color(animal, a, n, bone);
 
-		if (fur[3] <= 0.002f || !tuft_at(a, n, bone, color, fur[3], &state, &thick, size, &rise, &strip) || random_share(&state) >= area * thick)
+		if (fur[3] <= 0.002f || !animal->kind->tuft(a, n, bone, color, fur[3], &state, &tuft) || random_share(&state) >= area * tuft.thick)
 		{
 			continue;
 		}
@@ -982,8 +963,8 @@ static bool add_tufts(animal_t *animal)
 			vector_t rows[3];
 			uint32_t first = animal->vertex_count;
 			float turned = 0.7f * (random_share(&state) - 0.5f);
-			float length = size[1] * (0.8f + 0.4f * random_share(&state));
-			float half = 0.5f * size[0] * (0.8f + 0.4f * random_share(&state));
+			float length = tuft.size[1] * (0.8f + 0.4f * random_share(&state));
+			float half = 0.5f * tuft.size[0] * (0.8f + 0.4f * random_share(&state));
 
 			along = vector_size(along) > 0.05f ? vector_unit(along) : vector_unit(vector_cross(n, vector_of(1.0f, 0.2f, 0.1f)));
 			aside = vector_unit(vector_cross(n, along));
@@ -992,8 +973,8 @@ static bool add_tufts(animal_t *animal)
 			// (edge on to the skin a little, so that it shows from the side)
 			aside = vector_unit(vector_add(aside, vector_scale(n, 0.8f * (random_share(&state) - 0.5f))));
 			rows[0] = vector_add(place, vector_scale(n, -0.002f));
-			rows[1] = vector_add(rows[0], vector_scale(vector_unit(vector_add(along, vector_scale(n, rise * 1.6f))), 0.5f * length));
-			rows[2] = vector_add(rows[1], vector_scale(vector_unit(vector_add(along, vector_scale(n, rise * 0.55f))), 0.5f * length));
+			rows[1] = vector_add(rows[0], vector_scale(vector_unit(vector_add(along, vector_scale(n, tuft.rise * 1.6f))), 0.5f * length));
+			rows[2] = vector_add(rows[1], vector_scale(vector_unit(vector_add(along, vector_scale(n, tuft.rise * 0.55f))), 0.5f * length));
 			for (int row = 0; row < 3; row++)
 			{
 				float up = 0.5f * (float)row;
@@ -1003,7 +984,7 @@ static bool add_tufts(animal_t *animal)
 					float x = side == 0 ? -1.0f : 1.0f;
 
 					add_vertex(animal, vector_add(rows[row], vector_scale(aside, x * half)), n,
-						((float)(strip * STRIP_WIDTH) + (side == 0 ? 2.0f : (float)STRIP_WIDTH - 2.0f)) / (float)PICTURE_SIDE,
+						((float)(tuft.strip * STRIP_WIDTH) + (side == 0 ? 2.0f : (float)STRIP_WIDTH - 2.0f)) / (float)PICTURE_SIDE,
 						((float)STRIP_HEIGHT - 1.5f - up * ((float)STRIP_HEIGHT - 3.0f)) / (float)PICTURE_SIDE, &with, 0.0f);
 				}
 			}
@@ -1024,7 +1005,7 @@ static bool add_tufts(animal_t *animal)
 
 		for (int k = 0; k < 3; k++)
 		{
-			vector_t foot = vector_of(x * 0.0125f, 0.4735f - 0.002f * (float)k, 0.388f - 0.004f * (float)k);
+			vector_t foot = vector_of(x * animal->kind->whiskers.x, animal->kind->whiskers.y - 0.002f * (float)k, animal->kind->whiskers.z - 0.004f * (float)k);
 			vector_t along = vector_unit(vector_of(x * 1.0f, 0.18f - 0.30f * (float)k, -0.35f - 0.10f * (float)k));
 			vector_t aside = vector_unit(vector_cross(along, vector_of(0.0f, 0.3f, 1.0f)));
 			vector_t n = vector_of(0.0f, 1.0f, 0.0f);
@@ -1032,7 +1013,7 @@ static bool add_tufts(animal_t *animal)
 
 			for (int corner = 0; corner < 4; corner++)
 			{
-				float out = (corner >> 1) ? 0.062f : 0.0f;
+				float out = (corner >> 1) ? animal->kind->whiskers_meters : 0.0f;
 				float over = ((corner & 1) ? 1.0f : -1.0f) * 0.010f;
 
 				add_vertex(animal, vector_add(foot, vector_add(vector_scale(along, out), vector_scale(aside, over))), n,
@@ -1046,7 +1027,7 @@ static bool add_tufts(animal_t *animal)
 	return true;
 }
 
-bool animal_fox_coat(animal_t *animal)
+bool animal_coat(animal_t *animal)
 {
 	float texels = 0.0f;
 

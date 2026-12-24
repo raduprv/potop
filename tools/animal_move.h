@@ -57,9 +57,14 @@ typedef struct
 	animal_clip_t clips[ANIMAL_CLIPS_MOST];
 	int count;
 	animal_paces_t paces;
+	// Its jump and leap, against the fox's they were made for: how big, and
+	// where its feet are drawn up to in the air (left; front, hind), their
+	// lean there
+	float jump_size;
+	vector_t tuck_place[2];
+	float tuck_lean[2];
 } animal_moves_t;
 
-bool animal_fox_moves(const animal_t *animal, animal_moves_t *moves);
 void animal_moves_destroy(animal_moves_t *moves);
 
 #endif
