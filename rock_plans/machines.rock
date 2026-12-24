@@ -63,3 +63,26 @@ machine barbed_post seed 18
 
 part gate_chain 21 28
 machine chain_gate seed 19
+
+# Buckets, lanterns
+
+part bucket_tin 0 35
+machine tin_bucket seed 20
+
+part bucket_tin_rusty 7 35
+machine old_bucket seed 21
+
+part bucket_enamel 14 35
+machine white_bucket seed 22
+
+part lantern_storm_red 21 35
+machine storm_lantern seed 23
+
+part lantern_storm_old 0 42
+machine old_lantern seed 24
+
+part lantern_box 7 42
+machine box_lantern seed 25
+
+part lantern_hook 14 42
+machine lantern_hook seed 26

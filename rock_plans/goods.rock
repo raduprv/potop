@@ -46,3 +46,9 @@ thing pallet seed 13
 
 part fire_cauldron 4 8
 thing fire_cauldron seed 14
+
+part bucket_wood 8 8
+thing bucket seed 15
+
+part bucket_pail 12 8
+thing pail seed 16

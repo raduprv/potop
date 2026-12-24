@@ -1497,9 +1497,136 @@ static void make_fire_cauldron(assembly_t *goods)
 	}
 }
 
+// A round floor of boards, looking up or down
+static void round_floor(assembly_t *goods, float y, float radius, int boards, bool up, int kind)
+{
+	const float texels = 2048.0f / SHEET_METERS, wide = 2.0f * radius / (float)boards, ways = up ? 1.0f : -1.0f;
+	const float normal[3] = { 0.0f, ways, 0.0f }, tangent[3] = { ways, 0.0f, 0.0f };
+
+	for (int b = 0; b < boards; b++)
+	{
+		const int parts = goods->level < 2 ? 4 : 2;
+		float s = 0.4f + SHEET_TALL * 0.5f * part_chance(goods), middle = ((float)kind + 0.5f) * BOARD_WIDTH, heart = -radius + wide * ((float)b + 0.5f);
+
+		for (int q = 0; q < parts; q++)
+		{
+			float x[2], z[2], corners[4][3], places[4][2];
+
+			for (int e = 0; e < 2; e++)
+			{
+				x[e] = heart + wide * (((float)q + (float)e) / (float)parts - 0.5f);
+				z[e] = sqrtf(fmaxf(radius * radius - x[e] * x[e], 0.0f));
+			}
+			for (int c = 0; c < 4; c++)
+			{
+				int e = c == 0 || c == 3 ? 0 : 1;
+
+				corners[c][0] = x[e];
+				corners[c][1] = y;
+				corners[c][2] = c < 2 ? -z[e] : z[e];
+				places[c][0] = middle + ways * (x[e] - heart) * texels;
+				places[c][1] = s + corners[c][2];
+			}
+			part_face(goods, (const float (*)[3])corners, normal, tangent, (const float (*)[2])places);
+		}
+	}
+}
+
+// Of staves, hooped with iron. A pail: two staves stand up, a stick through
+// them to carry it by
+static void make_bucket(assembly_t *goods, bool pail)
+{
+	const int staves = 14, turns = goods->level == 0 ? 28 : 14;
+	const float low = pail ? 0.128f : 0.112f, high = pail ? 0.146f : 0.148f, tall = pail ? 0.245f : 0.270f, thick = 0.015f, floor = 0.030f;
+	const float half = 0.5f * TURN / (float)staves, handle = tall + 0.115f;
+	const int kind = pail ? PALE : WARM;
+
+	for (int k = 0; k < staves; k++)
+	{
+		float angle = TURN * (float)k / (float)staves, x = sinf(angle), z = cosf(angle), top = tall + 0.0025f * part_any(goods), off = 0.0008f * part_any(goods);
+		// (its own middle's: half its thickness in)
+		float a = low - 0.5f * thick + off, b = high - 0.5f * thick + off;
+		const float slope = (high - low) / tall, out[3] = { x, -slope, z };
+
+		if (pail && k % 7 == 0 && k != 0)
+		{
+			top = tall + 0.155f;
+		}
+		if (pail && k == 0)
+		{
+			top = tall + 0.155f;
+		}
+		b = a + slope * top;
+		plank(goods, a * x, 0.0f, a * z, b * x, top, b * z, out, 2.0f * tanf(half) * (high + 0.001f), thick, kind);
+	}
+	round_floor(goods, floor, low - 0.004f, 3, true, kind);
+	round_floor(goods, floor - 0.014f, low - 0.004f, 3, false, kind);
+	for (int h = 0; h < 2; h++)
+	{
+		float y = h == 0 ? 0.050f : tall - (pail ? 0.055f : 0.045f), path[29][3], outs[29][3];
+		// (over the staves' corners)
+		float r = (low + (high - low) * y / tall) / cosf(half) + 0.0004f;
+
+		for (int i = 0; i <= turns; i++)
+		{
+			float angle = TURN * ((float)i / (float)turns) + (turns == 14 ? half : 0.0f), x = sinf(angle), z = cosf(angle);
+			float at = turns == 14 || i % 2 == 1 ? r : r * cosf(half) + 0.0012f;
+
+			outs[i][0] = x;
+			outs[i][1] = -(high - low) / tall;
+			outs[i][2] = z;
+			path[i][0] = at * x;
+			path[i][1] = y;
+			path[i][2] = at * z;
+		}
+		strap(goods, (const float (*)[3])path, (const float (*)[3])outs, turns + 1, 0.022f, 0.0018f);
+		if (goods->level < 2)
+		{
+			rivet(goods, 0.30f * r, y, 0.965f * r, (const float[3]){ 0.30f, 0.0f, 0.954f }, 0.0045f);
+			rivet(goods, 0.38f * r, y, 0.935f * r, (const float[3]){ 0.38f, 0.0f, 0.925f }, 0.0045f);
+		}
+	}
+	if (pail)
+	{
+		float r = low + (high - low) * handle / tall + 0.022f;
+		const float path[3][4] = { { 0.0f, handle, -r, 0.0115f }, { 0.002f, handle + 0.003f, 0.0f, 0.0125f }, { 0.0f, handle, r, 0.0115f } };
+
+		pole(goods, path, 3, WOOD_CUT, WOOD_CUT, 0.3f);
+		return;
+	}
+	{
+		// (its bail, let down on one side; a grip of wood on it)
+		const float ear = tall - 0.012f, r = high - 0.002f, down = 1.22f;
+		float bail[13][4];
+
+		for (int side = -1; side <= 1; side += 2)
+		{
+			const float out[3] = { (float)side, 0.0f, 0.0f };
+
+			straight_strap(goods, (float)side * (r - 0.010f), tall - 0.085f, 0.0f, (float)side * (r + 0.004f), tall + 0.012f, 0.0f, out, 0.026f, 0.0024f);
+		}
+		for (int i = 0; i < 13; i++)
+		{
+			float angle = 0.5f * TURN * (float)i / 12.0f, rise = 0.185f * powf(fmaxf(sinf(angle), 0.0f), 0.8f);
+
+			bail[i][0] = -(r + 0.010f) * (i == 0 || i == 12 ? 1.0f : 1.02f) * cosf(angle);
+			bail[i][1] = ear + rise * cosf(down);
+			bail[i][2] = rise * sinf(down);
+			bail[i][3] = 0.0034f;
+		}
+		part_tube(goods, (const float (*)[4])bail, 13, 6, IRON_LEFT, IRON_WIDTH, 0.7f, true);
+		{
+			float y = ear + 0.185f * cosf(down), z = 0.185f * sinf(down);
+			const float held[3][4] = { { -0.048f, y, z, 0.0100f }, { 0.0f, y + 0.0005f, z, 0.0125f }, { 0.048f, y, z, 0.0100f } };
+
+			pole(goods, held, 3, WOOD_CUT, WOOD_CUT, 0.2f);
+		}
+	}
+}
+
 bool goods_kind(const char *name, thing_kind_t *kind)
 {
-	static const char *const names[THING_KIND_COUNT] = { "bench", "log_bench", "outhouse", "fire_spit", "fire_pit", "chest", "open_chest", "crate", "long_crate", "slatted_crate", "open_crate", "table", "pallet", "fire_cauldron" };
+	static const char *const names[THING_KIND_COUNT] = { "bench", "log_bench", "outhouse", "fire_spit", "fire_pit", "chest", "open_chest", "crate", "long_crate", "slatted_crate", "open_crate", "table", "pallet", "fire_cauldron", "bucket", "pail" };
 
 	for (int k = 0; k < THING_KIND_COUNT; k++)
 	{
@@ -1533,6 +1660,8 @@ static void make_thing(assembly_t *goods, const rock_thing_t *thing)
 		case THING_TABLE: make_table(goods); break;
 		case THING_PALLET: make_pallet(goods); break;
 		case THING_FIRE_CAULDRON: make_fire_cauldron(goods); break;
+		case THING_BUCKET: make_bucket(goods, false); break;
+		case THING_PAIL: make_bucket(goods, true); break;
 		default: break;
 	}
 }

@@ -59,11 +59,13 @@ typedef enum
 	SIGN_PLATE,
 	SIGN_KEEP_OUT,
 	SIGN_BLANK,
+	SIGN_GLASS,                             // a lantern's, all the way round it
 	SIGN_FAN,
 	SIGN_COUNT,
 } sign_t;
 
 #define SIGN_HIGH (SHEET_TALL / (float)SIGN_COUNT)
+#define GLASS_FOOT 0.080f                  // how far up its cell the glass begins (meters)
 
 // c, d: the place round the strip's roll, s up it
 static void rust_color(float c, float d, float s, uint32_t seed, float color[3], float *height)
@@ -377,6 +379,24 @@ static texel_t sign_texel(sign_t which, float x, float y)
 			mix(texel.color, black, words("OUT", x, y, 0.0f, -0.25f, 0.205f));
 			mix(texel.color, black, fmaxf(fabsf(x), fabsf(y)) > 0.455f && fmaxf(fabsf(x), fabsf(y)) < 0.475f ? 1.0f : 0.0f);
 			break;
+		}
+		case SIGN_GLASS:
+		{
+			// (nothing shows through a glass here: what one would see in it is
+			// painted, lighter where the flame is, sooty at its top)
+			static const float milk[3] = { 0.560f, 0.520f, 0.420f }, amber_glow[3] = { 0.690f, 0.520f, 0.260f }, soot[3] = { 0.085f, 0.070f, 0.058f }, shine[3] = { 0.780f, 0.770f, 0.720f };
+			float up = (y + 0.5f) * SIGN_HIGH - GLASS_FOOT, c = cosf(TURN * x), d = sinf(TURN * x), t = up / 0.125f;
+			float streaks = noise(c * 2.6f, d * 2.6f, up * 7.0f, seed), smoke = noise(c * 1.5f, d * 1.5f, up * 26.0f, seed + 1u) + 0.4f * noise(c * 6.0f, d * 6.0f, up * 90.0f, seed + 2u);
+			float gleam = expf(-powf((x + 0.17f) / 0.018f, 2.0f)) + expf(-powf((x - 0.33f) / 0.018f, 2.0f)) + 0.5f * expf(-powf((x + 0.10f) / 0.008f, 2.0f));
+
+			memcpy(texel.color, milk, sizeof(milk));
+			mix(texel.color, amber_glow, 0.85f * expf(-powf((t - 0.36f) / 0.24f, 2.0f)));
+			mix(texel.color, dirt, clamped(0.18f + 0.5f * streaks));
+			mix(texel.color, soot, clamped(0.92f * smooth_step(0.50f, 1.02f, t + 0.16f * smoke)));
+			mix(texel.color, soot, 0.75f * smooth_step(0.12f, -0.02f, t));
+			mix(texel.color, shine, 0.65f * gleam * smooth_step(0.10f, 0.25f, t) * smooth_step(0.80f, 0.60f, t));
+			texel.rough = 0.13f + 0.25f * clamped(0.5f + smoke);
+			return texel;
 		}
 		case SIGN_BLANK:
 		{
@@ -1077,7 +1097,7 @@ static void strand_place(int which, float out[2])
 
 static bool chain_kind(machine_kind_t kind)
 {
-	return kind >= MACHINE_CHAIN_PLAIN;
+	return kind >= MACHINE_CHAIN_PLAIN && kind <= MACHINE_CHAIN_GATE;
 }
 
 static bool chain_post_kind(machine_kind_t kind)
@@ -1403,10 +1423,201 @@ static void make_chain_nets(assembly_t *assembly, machine_kind_t kind, const flo
 	net_piece(assembly, &net);
 }
 
+// --- Buckets and lanterns ---
+
+static void make_tin_bucket(assembly_t *assembly, strip_t strip)
+{
+	static const float outline[17][2] =
+	{
+		{ 0.012f, 0.000f }, { 0.012f, 0.094f }, { 0.000f, 0.098f }, { 0.000f, 0.102f }, { 0.016f, 0.104f }, { 0.150f, 0.1265f }, { 0.154f, 0.1295f }, { 0.160f, 0.1295f }, { 0.164f, 0.1285f },
+		{ 0.268f, 0.1455f }, { 0.271f, 0.1500f }, { 0.277f, 0.1510f }, { 0.281f, 0.1475f }, { 0.279f, 0.1440f }, { 0.265f, 0.1430f }, { 0.018f, 0.1015f }, { 0.016f, 0.000f },
+	};
+	const float ear = 0.250f, r = 0.1445f, down = 1.25f;
+	float bail[13][4];
+
+	turned_part(assembly, 0.0f, 0.0f, 0.0f, UP, outline, 17, 32, strip);
+	for (int side = -1; side <= 1; side += 2)
+	{
+		const float out[3] = { (float)side, -0.16f, 0.0f };
+
+		// (riveted on: what the bail hooks into)
+		box(assembly, (float)side * r, ear - 0.004f, 0.0f, 0.006f, 0.050f, 0.036f, 0.0015f, strip, STEEL);
+		cylinder(assembly, (float)side * (r - 0.002f), ear + 0.004f, 0.0f, side > 0 ? RIGHT : LEFT, 0.010f, 0.009f, 8, STEEL);
+		bolt(assembly, (float)side * (r + 0.003f), ear - 0.020f, 0.010f, out, 0.0035f);
+		bolt(assembly, (float)side * (r + 0.003f), ear - 0.020f, -0.010f, out, 0.0035f);
+	}
+	for (int i = 0; i < 13; i++)
+	{
+		float angle = 0.5f * TURN * (float)i / 12.0f, rise = 0.180f * powf(fmaxf(sinf(angle), 0.0f), 0.8f);
+
+		bail[i][0] = -(r + 0.010f) * cosf(angle);
+		bail[i][1] = ear + 0.004f + rise * cosf(down);
+		bail[i][2] = rise * sinf(down);
+		bail[i][3] = 0.0028f;
+	}
+	pipe(assembly, (const float (*)[4])bail, 13, 6, STEEL);
+	{
+		float y = ear + 0.004f + 0.180f * cosf(down), z = 0.180f * sinf(down);
+
+		straight_pipe(assembly, -0.046f, y, z, 0.046f, y, z, 0.0095f, 10, RUBBER);
+	}
+}
+
+// A storm lantern standing at base: its tank, a globe between two tubes, a
+// hood; its bail up, or let down behind it
+static void storm_lantern(assembly_t *assembly, strip_t strip, bool up)
+{
+	static const float tank[10][2] = { { 0.000f, 0.000f }, { 0.000f, 0.062f }, { 0.004f, 0.066f }, { 0.010f, 0.066f }, { 0.014f, 0.069f }, { 0.036f, 0.069f }, { 0.046f, 0.060f }, { 0.052f, 0.040f }, { 0.056f, 0.026f }, { 0.057f, 0.000f } };
+	static const float burner[8][2] = { { 0.050f, 0.021f }, { 0.066f, 0.021f }, { 0.068f, 0.036f }, { 0.074f, 0.037f }, { 0.076f, 0.030f }, { 0.084f, 0.026f }, { 0.090f, 0.012f }, { 0.091f, 0.000f } };
+	static const float globe[10][2] = { { 0.074f, 0.0300f }, { 0.084f, 0.0375f }, { 0.096f, 0.0440f }, { 0.110f, 0.0475f }, { 0.124f, 0.0475f }, { 0.140f, 0.0435f }, { 0.156f, 0.0365f }, { 0.170f, 0.0315f }, { 0.184f, 0.0295f }, { 0.192f, 0.0290f } };
+	static const float hood[13][2] = { { 0.188f, 0.000f }, { 0.188f, 0.034f }, { 0.194f, 0.036f }, { 0.200f, 0.033f }, { 0.216f, 0.029f }, { 0.232f, 0.028f }, { 0.234f, 0.043f }, { 0.238f, 0.045f }, { 0.248f, 0.036f }, { 0.260f, 0.026f }, { 0.276f, 0.022f }, { 0.280f, 0.019f }, { 0.282f, 0.000f } };
+
+	turned_part(assembly, 0.0f, 0.0f, 0.0f, UP, tank, 10, 28, strip);
+	turned_part(assembly, 0.0f, 0.0f, 0.0f, UP, burner, 8, 20, STEEL);
+	part_lathe(assembly, (float[3]){ 0.0f, 0.0f, 0.0f }, UP, globe, 10, 24, strip_left(SIGNS), strip_widths[SIGNS], 100.0f, SIGN_HIGH * (float)SIGN_GLASS + GLASS_FOOT);
+	turned_part(assembly, 0.0f, 0.0f, 0.0f, UP, hood, 13, 24, strip);
+	// (where it is filled; what turns the wick)
+	cylinder(assembly, 0.028f, 0.044f, 0.036f, (const float[3]){ 0.25f, 0.92f, 0.32f }, 0.016f, 0.011f, 10, STEEL);
+	straight_pipe(assembly, 0.012f, 0.060f, 0.014f, 0.040f, 0.060f, 0.047f, 0.0018f, 5, STEEL);
+	cylinder(assembly, 0.040f, 0.060f, 0.047f, (const float[3]){ 0.65f, 0.0f, 0.76f }, 0.004f, 0.0075f, 10, STEEL);
+	for (int side = -1; side <= 1; side += 2)
+	{
+		float x = (float)side;
+		const float tube[6][4] = { { 0.050f * x, 0.036f, 0.0f, 0.0085f }, { 0.074f * x, 0.052f, 0.0f, 0.0085f }, { 0.0785f * x, 0.085f, 0.0f, 0.0080f }, { 0.0785f * x, 0.190f, 0.0f, 0.0080f }, { 0.066f * x, 0.232f, 0.0f, 0.0080f }, { 0.018f * x, 0.258f, 0.0f, 0.0085f } };
+
+		bent_pipe(assembly, tube, 6, 9, strip);
+		cylinder(assembly, 0.080f * x, 0.196f, 0.0f, side > 0 ? RIGHT : LEFT, 0.009f, 0.0065f, 8, STEEL);
+	}
+	{
+		// (wires round the globe)
+		float ring[17][4], bail[11][4], lean = up ? 0.0f : -1.95f;
+
+		for (int i = 0; i < 17; i++)
+		{
+			float angle = TURN * (float)i / 16.0f;
+
+			ring[i][0] = 0.0505f * sinf(angle) * (1.0f + 0.50f * powf(fabsf(sinf(angle)), 12.0f));
+			ring[i][1] = 0.117f;
+			ring[i][2] = 0.0505f * cosf(angle);
+			ring[i][3] = 0.0014f;
+		}
+		pipe(assembly, (const float (*)[4])ring, 17, 5, STEEL);
+		for (int side = -1; side <= 1; side += 2)
+		{
+			float z = (float)side;
+			const float wire[6][4] = { { 0.0f, 0.070f, 0.036f * z, 0.0014f }, { 0.0f, 0.090f, 0.046f * z, 0.0014f }, { 0.0f, 0.117f, 0.0515f * z, 0.0014f }, { 0.0f, 0.142f, 0.0465f * z, 0.0014f }, { 0.0f, 0.170f, 0.036f * z, 0.0014f }, { 0.0f, 0.196f, 0.035f * z, 0.0014f } };
+
+			pipe(assembly, wire, 6, 5, STEEL);
+		}
+		for (int i = 0; i < 11; i++)
+		{
+			float angle = 0.5f * TURN * (float)i / 10.0f, rise = 0.150f * powf(fmaxf(sinf(angle), 0.0f), 0.85f);
+
+			bail[i][0] = -0.088f * cosf(angle);
+			bail[i][1] = 0.196f + rise * cosf(lean);
+			bail[i][2] = rise * sinf(lean);
+			bail[i][3] = 0.0021f;
+		}
+		pipe(assembly, (const float (*)[4])bail, 11, 6, STEEL);
+	}
+}
+
+// A lantern of sheet iron with four panes, for a candle
+static void box_lantern(assembly_t *assembly, strip_t strip)
+{
+	const float half = 0.066f, low = 0.026f, high = 0.186f, roof = 0.246f;
+	const float left = strip_left(SIGNS), texels = strip_widths[SIGNS], foot = SIGN_HIGH * (float)SIGN_GLASS + GLASS_FOOT;
+
+	box(assembly, 0.0f, 0.013f, 0.0f, 0.156f, 0.018f, 0.156f, 0.003f, strip, STEEL);
+	box(assembly, 0.0f, high + 0.004f, 0.0f, 0.156f, 0.010f, 0.156f, 0.002f, strip, STEEL);
+	for (int c = 0; c < 4; c++)
+	{
+		float x = c & 1 ? 1.0f : -1.0f, z = c & 2 ? 1.0f : -1.0f, angle = 0.25f * TURN * (float)c;
+		const float out[3] = { sinf(angle), 0.0f, cosf(angle) }, across[3] = { cosf(angle), 0.0f, -sinf(angle) }, back[3] = { -across[0], 0.0f, -across[2] };
+		float corners[4][3], places[4][2], slant[3] = { out[0] * (roof - high), 0.052f, out[2] * (roof - high) };
+
+		box(assembly, x * half, 0.5f * (low + high), z * half, 0.013f, high - low, 0.013f, 0.0015f, strip, STEEL);
+		box(assembly, x * 0.062f, 0.003f, z * 0.062f, 0.018f, 0.008f, 0.018f, 0.0f, strip, strip);
+		// (a pane: a quarter of the glass that goes round; places grow to the left)
+		for (int k = 0; k < 4; k++)
+		{
+			float u = k == 0 || k == 3 ? 1.0f : -1.0f, v = k < 2 ? low - 0.006f : high;
+
+			corners[k][0] = out[0] * (half - 0.001f) + across[0] * u * half;
+			corners[k][1] = v;
+			corners[k][2] = out[2] * (half - 0.001f) + across[2] * u * half;
+			places[k][0] = left + texels * (0.25f * (float)c + 0.125f - 0.11f * u);
+			places[k][1] = foot + (v - low + 0.006f) / (high - low + 0.006f) * 0.124f;
+		}
+		part_face(assembly, (const float (*)[3])corners, out, back, (const float (*)[2])places);
+		// (a bar up its middle, one across)
+		box(assembly, out[0] * (half + 0.002f), 0.5f * (low + high), out[2] * (half + 0.002f), fabsf(across[0]) * 0.005f + fabsf(out[0]) * 0.004f, high - low, fabsf(across[2]) * 0.005f + fabsf(out[2]) * 0.004f, 0.0f, strip, strip);
+		// Its roof, one of four sides
+		unit(slant);
+		for (int k = 0; k < 4; k++)
+		{
+			float u = k == 0 || k == 3 ? 1.0f : -1.0f, reach = k < 2 ? 0.082f : 0.026f;
+
+			for (int q = 0; q < 3; q++)
+			{
+				corners[k][q] = (out[q] + across[q] * u) * reach + (q == 1 ? (k < 2 ? high + 0.008f : roof) : 0.0f);
+			}
+			places[k][0] = strip_left(strip) + strip_widths[strip] * 0.5f - u * reach * METERS_TO_PLACE;
+			places[k][1] = 0.3f + 0.35f * (float)c + (k < 2 ? 0.0f : 0.077f);
+		}
+		part_face(assembly, (const float (*)[3])corners, slant, back, (const float (*)[2])places);
+	}
+	{
+		static const float cap[8][2] = { { 0.000f, 0.026f }, { 0.018f, 0.024f }, { 0.019f, 0.036f }, { 0.023f, 0.037f }, { 0.034f, 0.024f }, { 0.040f, 0.010f }, { 0.041f, 0.004f }, { 0.041f, 0.000f } };
+		float ring[13][4];
+
+		turned_part(assembly, 0.0f, roof - 0.002f, 0.0f, UP, cap, 8, 16, strip);
+		for (int i = 0; i < 13; i++)
+		{
+			float angle = TURN * (float)i / 12.0f;
+
+			ring[i][0] = 0.036f * sinf(angle);
+			ring[i][1] = roof + 0.072f - 0.036f * cosf(angle);
+			ring[i][2] = 0.006f * cosf(angle);
+			ring[i][3] = 0.0032f;
+		}
+		pipe(assembly, (const float (*)[4])ring, 13, 6, STEEL);
+	}
+}
+
+// On an iron rod stuck in the ground, bent to a hook
+static void make_lantern_hook(assembly_t *assembly, const float base[3])
+{
+	const float reach = 0.26f, hang = 1.565f;
+	const float rod[10][4] = { { 0.0f, -0.45f, 0.0f, 0.0095f }, { 0.004f, 0.60f, 0.004f, 0.0095f }, { -0.004f, 1.30f, 0.0f, 0.0092f }, { 0.0f, 1.86f, 0.0f, 0.0090f }, { 0.045f, 2.03f, 0.0f, 0.0088f }, { 0.150f, 2.09f, 0.0f, 0.0085f },
+		{ 0.235f, 2.02f, 0.0f, 0.0082f }, { 0.250f, 1.935f, 0.0f, 0.0080f }, { 0.285f, 1.915f, 0.0f, 0.0078f }, { 0.315f, 1.955f, 0.0f, 0.0070f } };
+	const float step[3][4] = { { 0.0f, 0.16f, 0.0f, 0.0075f }, { 0.090f, 0.155f, 0.0f, 0.0075f }, { 0.100f, -0.12f, 0.0f, 0.0060f } };
+	float curl[12][4];
+
+	// (the lantern over the middle: the game puts a thing's light there)
+	part_stand(assembly, base, -reach - 0.024f, 0.0f, 0.0f, 0.0f, 0.0f);
+	bent_pipe(assembly, rod, 10, 8, RUST);
+	pipe(assembly, step, 3, 7, RUST);
+	for (int i = 0; i < 12; i++)
+	{
+		// (a scroll under the bend, for the smith's own pleasure)
+		float t = (float)i / 11.0f, angle = -1.2f + 5.2f * t, r = 0.060f * (1.0f - 0.62f * t);
+
+		curl[i][0] = 0.066f - r * cosf(angle);
+		curl[i][1] = 1.885f + r * sinf(angle);
+		curl[i][2] = 0.0f;
+		curl[i][3] = 0.0058f;
+	}
+	pipe(assembly, (const float (*)[4])curl, 12, 6, RUST);
+	part_stand(assembly, base, 0.0f, hang + 0.008f, 0.0f, 0.35f, 0.0f);
+	storm_lantern(assembly, RUST, true);
+	part_stand(assembly, base, 0.0f, 0.0f, 0.0f, 0.0f, 0.0f);
+}
+
 bool machine_kind(const char *name, machine_kind_t *kind)
 {
 	static const char *const names[MACHINE_KIND_COUNT] = { "drum", "red_drum", "jerrycan", "red_jerrycan", "solar_panel", "diesel_generator", "reactor", "chain_plain", "chain_slack", "chain_sign", "chain_torn", "chain_cut",
-		"chain_post", "chain_old_post", "barbed_plain", "barbed_sign", "barbed_broken", "barbed_post", "chain_gate" };
+		"chain_post", "chain_old_post", "barbed_plain", "barbed_sign", "barbed_broken", "barbed_post", "chain_gate", "tin_bucket", "old_bucket", "white_bucket", "storm_lantern", "old_lantern", "box_lantern", "lantern_hook" };
 
 	for (int k = 0; k < MACHINE_KIND_COUNT; k++)
 	{
@@ -1437,6 +1648,13 @@ static void make_machine(assembly_t *assembly, const rock_machine_t *machine)
 		case MACHINE_CHAIN_OLD_POST:
 		case MACHINE_BARBED_POST: make_chain_post(assembly, machine->kind); break;
 		case MACHINE_CHAIN_GATE: make_chain_gate(assembly, base); break;
+		case MACHINE_TIN_BUCKET: make_tin_bucket(assembly, STEEL); break;
+		case MACHINE_OLD_BUCKET: make_tin_bucket(assembly, RUST); break;
+		case MACHINE_WHITE_BUCKET: make_tin_bucket(assembly, WHITE); break;
+		case MACHINE_STORM_LANTERN: storm_lantern(assembly, RED, false); break;
+		case MACHINE_OLD_LANTERN: storm_lantern(assembly, STEEL, true); break;
+		case MACHINE_BOX_LANTERN: box_lantern(assembly, SLATE); break;
+		case MACHINE_LANTERN_HOOK: make_lantern_hook(assembly, base); break;
 		default: make_chain_piece(assembly, machine->kind); break;
 	}
 }

@@ -4,7 +4,7 @@
 //
 //   sheet goods
 //   thing bench|log_bench|outhouse|fire_spit|fire_pit|chest|open_chest|crate|long_crate|slatted_crate|open_crate|
-//         table|pallet|fire_cauldron [seed N]
+//         table|pallet|fire_cauldron|bucket|pail [seed N]
 //
 // Every one's front looks along +z
 
@@ -36,6 +36,8 @@ typedef enum
 	THING_TABLE,
 	THING_PALLET,
 	THING_FIRE_CAULDRON,
+	THING_BUCKET,
+	THING_PAIL,
 	THING_KIND_COUNT,
 } thing_kind_t;
 

@@ -6,6 +6,7 @@
 //   machine drum|red_drum|jerrycan|red_jerrycan|solar_panel|diesel_generator|reactor [seed N]
 //   machine chain_plain|chain_slack|chain_sign|chain_torn|chain_cut|chain_post|chain_old_post [seed N]
 //   machine barbed_plain|barbed_sign|barbed_broken|barbed_post|chain_gate [seed N]
+//   machine tin_bucket|old_bucket|white_bucket|storm_lantern|old_lantern|box_lantern|lantern_hook [seed N]
 //
 // The chain link fences' pieces (rock_net.h) are 2.4 m, their posts apart
 // (a layout's posts): the line they stand in is z = 0, the posts behind it
@@ -45,6 +46,13 @@ typedef enum
 	MACHINE_BARBED_BROKEN,
 	MACHINE_BARBED_POST,
 	MACHINE_CHAIN_GATE,
+	MACHINE_TIN_BUCKET,
+	MACHINE_OLD_BUCKET,
+	MACHINE_WHITE_BUCKET,
+	MACHINE_STORM_LANTERN,
+	MACHINE_OLD_LANTERN,
+	MACHINE_BOX_LANTERN,
+	MACHINE_LANTERN_HOOK,
 	MACHINE_KIND_COUNT,
 } machine_kind_t;
 
