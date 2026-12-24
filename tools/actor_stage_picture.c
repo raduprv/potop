@@ -27,6 +27,26 @@ typedef struct
 
 static const float sun_direction[3] = { 0.42f, 0.80f, 0.43f };
 
+// A texel's light, and light's texel (worked out once: a power a pixel is
+// most of a frame's time)
+static float light_of[256];
+static uint8_t texel_of[4097];
+
+static void tables_make(void)
+{
+	for (int k = 0; k < 256; k++)
+	{
+		light_of[k] = powf((float)k / 255.0f, 2.2f);
+	}
+	for (int k = 0; k <= 4096; k++)
+	{
+		// (spread by the square root: the dark ones closer together)
+		float root = (float)k / 4096.0f;
+
+		texel_of[k] = (uint8_t)(powf(root * root, 1.0f / 2.2f) * 255.0f + 0.5f);
+	}
+}
+
 static float dot3(const float a[3], const float b[3])
 {
 	return a[0] * b[0] + a[1] * b[1] + a[2] * b[2];
@@ -286,7 +306,7 @@ static void draw_view(stage_picture_t *picture, const stage_mesh_t *mesh, const 
 					for (int k = 0; k < 3; k++)
 					{
 						normal[k] += share * (of_ground ? ground->normals[corner[c]][k] : mesh->normals[corner[c]][k]);
-						color[k] += share * powf((float)(of_ground ? ground->colors[corner[c]][k] : mesh->colors[corner[c]][k]) / 255.0f, 2.2f);
+						color[k] += share * light_of[of_ground ? ground->colors[corner[c]][k] : mesh->colors[corner[c]][k]];
 					}
 				}
 				unit3(normal);
@@ -306,7 +326,7 @@ static void draw_view(stage_picture_t *picture, const stage_mesh_t *mesh, const 
 			}
 			for (int k = 0; k < 3; k++)
 			{
-				out[k] = (uint8_t)(powf(fminf(sum[k] / (float)(FINER * FINER), 1.0f), 1.0f / 2.2f) * 255.0f + 0.5f);
+				out[k] = texel_of[(int)(sqrtf(fminf(sum[k] / (float)(FINER * FINER), 1.0f)) * 4096.0f)];
 			}
 		}
 	}
@@ -457,6 +477,7 @@ bool stage_picture_create(stage_picture_t *picture, int width, int height)
 {
 	size_t fine = (size_t)width * (size_t)height * FINER * FINER;
 
+	tables_make();
 	picture->width = width;
 	picture->height = height;
 	picture->pixels = calloc((size_t)width * (size_t)height, 3);

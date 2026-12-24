@@ -7,7 +7,7 @@
 #include "actor_stage_ground.h"
 
 #define STAGE_CELLS 64                     // of a meter
-#define GROUND_STEP_METERS 0.25f
+#define GROUND_STEP_METERS 0.5f
 #define THING_ROUND 28
 #define THING_RINGS 8
 #define PI_NUMBER 3.14159265f
