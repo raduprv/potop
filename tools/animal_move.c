@@ -916,17 +916,17 @@ bool hare_moves(const animal_t *animal, animal_moves_t *moves)
 	// front ones)
 	way_t walk = {
 		.name = "walk", .seconds = 0.50f, .meters = 0.42f,
-		.touch = { 0.40f, 0.58f, 0.0f, 0.05f }, .duty = { 0.53f, 0.61f }, .ahead = { 0.020f, -0.112f }, .inward = { 0.008f, 0.0f }, .lift = { 0.035f, 0.040f },
+		.touch = { 0.40f, 0.58f, 0.0f, 0.05f }, .duty = { 0.53f, 0.61f }, .ahead = { 0.040f, -0.105f }, .inward = { 0.008f, 0.0f }, .lift = { 0.035f, 0.040f },
 		.lean = { { -0.20f, 0.10f, 0.80f, 1.40f, -0.25f }, { 0.45f, 0.95f, 2.50f, 1.55f, 0.45f } }, .blade_swing = { 3.6f, 0.0f },
-		.height = 0.028f, .bob = 0.008f, .bob_phase = -0.05f, .bob_times = 1, .pitch = -0.10f, .rock = 0.17f, .rock_phase = -0.03f, .arch = 0.22f, .flex = 0.34f, .flex_phase = 0.30f,
-		.neck_up = -0.04f, .head_up = -0.20f, .head_nod = 0.02f, .ears_back = 0.05f
+		.height = 0.046f, .bob = 0.006f, .bob_phase = -0.05f, .bob_times = 1, .pitch = -0.27f, .rock = 0.22f, .rock_phase = -0.03f, .arch = 0.28f, .flex = 0.36f, .flex_phase = 0.30f,
+		.neck_up = 0.02f, .head_up = -0.20f, .head_nod = 0.02f, .tail_up = -0.45f, .ears_back = 0.05f
 	};
 	way_t trot = {
 		.name = "trot", .seconds = 0.36f, .meters = 1.05f,
 		.touch = { 0.52f, 0.44f, 0.0f, 0.03f }, .duty = { 0.20f, 0.27f }, .ahead = { 0.015f, -0.065f }, .inward = { 0.010f, 0.0f }, .lift = { 0.050f, 0.060f },
 		.lean = { { -0.25f, 0.15f, 1.00f, 1.60f, -0.30f }, { 0.20f, 0.50f, 2.40f, 1.60f, 0.10f } }, .blade_swing = { 3.6f, 0.0f },
-		.height = 0.022f, .bob = 0.020f, .bob_phase = -0.06f, .bob_times = 1, .pitch = -0.05f, .rock = 0.20f, .rock_phase = 0.00f, .arch = 0.18f, .flex = 0.50f, .flex_phase = 0.25f,
-		.neck_up = -0.14f, .head_up = -0.16f, .head_nod = 0.02f, .tail_up = 0.0f, .ears_back = 0.06f
+		.height = 0.022f, .bob = 0.020f, .bob_phase = -0.06f, .bob_times = 1, .pitch = -0.12f, .rock = 0.22f, .rock_phase = 0.00f, .arch = 0.18f, .flex = 0.50f, .flex_phase = 0.25f,
+		.neck_up = -0.14f, .head_up = -0.16f, .head_nod = 0.02f, .tail_up = -0.35f, .ears_back = 0.06f
 	};
 	way_t run = {
 		.name = "run", .seconds = 0.23f, .meters = 2.20f,
@@ -951,6 +951,7 @@ bool hare_moves(const animal_t *animal, animal_moves_t *moves)
 	bent.duty[0] = bent.duty[1] = 0.55f;
 	bent.ahead[0] = bent.ahead[1] = 0.0f;
 	bent.pitch = 0.0f;
+	bent.height = 0.010f;
 	bent.rock = 0.06f;
 	bent.flex = 0.10f;
 	bent.arch = 0.12f;

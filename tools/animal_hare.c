@@ -126,7 +126,7 @@ static void hare_flesh(const animal_t *animal, flesh_t *flesh)
 // its tail black over white
 static vector_t hare_color(const animal_t *animal, vector_t p, vector_t n, int bone)
 {
-	vector_t color = vector_of(150.0f, 116.0f, 90.0f);
+	vector_t color = vector_of(136.0f, 106.0f, 84.0f);
 	float ragged = (noise_at(p, 120.0f) - 0.5f) + 0.6f * (noise_at(p, 300.0f) - 0.5f);
 	float ticked = noise_at(vector_of(p.x, p.y, p.z * 0.45f), 330.0f);
 	float broad = noise_at(p, 30.0f) - 0.5f;
@@ -156,7 +156,7 @@ static vector_t hare_color(const animal_t *animal, vector_t p, vector_t n, int b
 		toward(&color, 156.0f, 110.0f, 80.0f, 0.60f * above(0.195f - p.y + 0.02f * ragged, 0.0f, 0.05f) * above(p.z + 0.09f, 0.0f, 0.06f));
 		toward(&color, 150.0f, 100.0f, 70.0f, 0.75f * above(p.z, 0.085f, 0.05f) * above(0.70f - n.y, 0.0f, 0.6f));
 		toward(&color, 40.0f, 32.0f, 28.0f, 0.80f * over * above(ticked, 0.56f, 0.18f));
-		toward(&color, 206.0f, 178.0f, 142.0f, 0.60f * (0.35f + 0.65f * over) * above(0.40f - ticked, 0.0f, 0.16f));
+		toward(&color, 184.0f, 156.0f, 130.0f, 0.60f * (0.35f + 0.65f * over) * above(0.40f - ticked, 0.0f, 0.16f));
 		toward(&color, 240.0f, 235.0f, 224.0f, above(-n.y + 0.25f * ragged, 0.62f, 0.25f) * above(0.115f - p.z, 0.0f, 0.03f));
 		return color;
 	}
@@ -282,9 +282,9 @@ const animal_kind_t animal_hare = {
 	.iris = { { 120.0f, 80.0f, 36.0f }, { 184.0f, 140.0f, 78.0f } }, .lids = { 84.0f, 64.0f, 48.0f },
 	.nose_z = 0.2368f, .nose_y = 0.2640f, .whiskers = { 0.0125f, 0.2650f, 0.2150f }, .whiskers_meters = 0.065f,
 	.strips = {
-		{ { 112.0f, 88.0f, 66.0f }, { 166.0f, 136.0f, 106.0f } }, { { 82.0f, 63.0f, 48.0f }, { 132.0f, 104.0f, 78.0f } },
+		{ { 100.0f, 77.0f, 60.0f }, { 150.0f, 121.0f, 98.0f } }, { { 82.0f, 63.0f, 48.0f }, { 132.0f, 104.0f, 78.0f } },
 		{ { 34.0f, 28.0f, 25.0f }, { 78.0f, 62.0f, 50.0f } }, { { 208.0f, 200.0f, 186.0f }, { 246.0f, 242.0f, 234.0f } },
-		{ { 184.0f, 160.0f, 130.0f }, { 224.0f, 204.0f, 174.0f } }, { { 142.0f, 112.0f, 82.0f }, { 200.0f, 172.0f, 138.0f } },
+		{ { 184.0f, 160.0f, 130.0f }, { 224.0f, 204.0f, 174.0f } }, { { 128.0f, 100.0f, 76.0f }, { 180.0f, 152.0f, 126.0f } },
 		{ { 214.0f, 206.0f, 192.0f }, { 250.0f, 247.0f, 240.0f } }, { { 90.0f, 84.0f, 76.0f }, { 224.0f, 216.0f, 204.0f } }
 	}
 };
