@@ -300,15 +300,18 @@ bool rock_look(const rock_look_t *look, const prop_mesh_t *mesh, const rock_text
 	mips_t normal = { 0 };
 	mips_t orm = { 0 };
 	mips_t net[3] = { 0 };
+	// (one level of detail is drawn: the picture of that one)
+	const rock_net_picture_t *cut = &textures->nets[look->level >= NET_FAR_LEVEL ? 1 : 0];
+	float net_meters = (look->level >= NET_FAR_LEVEL ? NET_FAR_METERS : NET_METERS) * net_repeats[look->level < 0 ? 0 : (look->level > 3 ? 3 : look->level)];
 	eye_t eye = { 0 };
 	eye_t sun = { 0 };
 	float to_sun[3];
 	bool ok = depths != NULL && triangles != NULL && shadows != NULL && picture.pixels != NULL && mips_create(&color, textures->color, textures->slow_size)
 		&& mips_create(&normal, textures->normal, textures->size) && mips_create(&orm, textures->orm, textures->slow_size);
 
-	if (ok && textures->net_size > 0)
+	if (ok && cut->size > 0)
 	{
-		ok = mips_create(&net[0], textures->net_color, textures->net_size) && mips_create(&net[1], textures->net_normal, textures->net_size) && mips_create(&net[2], textures->net_orm, textures->net_size);
+		ok = mips_create(&net[0], cut->color, cut->size) && mips_create(&net[1], cut->normal, cut->size) && mips_create(&net[2], cut->orm, cut->size);
 		if (ok)
 		{
 			keep_covered(&net[0]);
@@ -356,7 +359,6 @@ bool rock_look(const rock_look_t *look, const prop_mesh_t *mesh, const rock_text
 			const mips_t *holes = material->cut_out ? &net[0] : NULL;
 			size_t first = material->first_index;
 			size_t count = material->own_index_count;
-			float repeats = NET_METERS * net_repeats[look->level < 0 ? 0 : (look->level > 3 ? 3 : look->level)];
 
 			for (int level = 0; level < look->level && level < 3; level++)
 			{
@@ -365,8 +367,8 @@ bool rock_look(const rock_look_t *look, const prop_mesh_t *mesh, const rock_text
 			}
 			if (!material->collision_only)
 			{
-				draw(&eye, mesh, first, count, width, height, depths, triangles, holes, repeats);
-				draw(&sun, mesh, first, count, SHADOW_CELLS, SHADOW_CELLS, shadows, NULL, holes, repeats);
+				draw(&eye, mesh, first, count, width, height, depths, triangles, holes, net_meters);
+				draw(&sun, mesh, first, count, SHADOW_CELLS, SHADOW_CELLS, shadows, NULL, holes, net_meters);
 			}
 		}
 	}
@@ -472,7 +474,7 @@ bool rock_look(const rock_look_t *look, const prop_mesh_t *mesh, const rock_text
 
 						if (of_net)
 						{
-							level = log2f(fmaxf((float)net[0].size / (NET_METERS * net_repeats[look->level > 3 ? 3 : look->level]) * depths[at] / eye.scale, 1e-6f));
+							level = log2f(fmaxf((float)net[0].size / net_meters * depths[at] / eye.scale, 1e-6f));
 							if (dot(n, ray) > 0.0f)
 							{
 								n[0] = -n[0];

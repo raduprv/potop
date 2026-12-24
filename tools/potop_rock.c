@@ -113,12 +113,18 @@ static bool save_pictures(uint8_t *const pictures[3], const int sizes[3], const 
 static bool save_textures(const rock_textures_t *textures, const char *output, const char *data_directory, prop_mesh_t *mesh)
 {
 	uint8_t *const pictures[3] = { textures->color, textures->normal, textures->orm };
-	uint8_t *const net[3] = { textures->net_color, textures->net_normal, textures->net_orm };
 	bool ok = save_pictures(pictures, (const int[3]){ textures->slow_size, textures->size, textures->slow_size }, "", output, data_directory, &mesh->materials[0]);
+	int which = 0;
 
 	for (int m = 1; m < mesh->material_count && ok; m++)
 	{
-		ok = !mesh->materials[m].cut_out || save_pictures(net, (const int[3]){ textures->net_size, textures->net_size, textures->net_size }, "_net", output, data_directory, &mesh->materials[m]);
+		if (mesh->materials[m].cut_out)
+		{
+			const rock_net_picture_t *net = &textures->nets[which++];
+			uint8_t *const cut[3] = { net->color, net->normal, net->orm };
+
+			ok = save_pictures(cut, (const int[3]){ net->size, net->size, net->size }, which == 1 ? "_net" : "_net_far", output, data_directory, &mesh->materials[m]);
+		}
 	}
 	return ok;
 }

@@ -1080,6 +1080,11 @@ static bool chain_kind(machine_kind_t kind)
 	return kind >= MACHINE_CHAIN_PLAIN;
 }
 
+static bool chain_post_kind(machine_kind_t kind)
+{
+	return kind == MACHINE_CHAIN_POST || kind == MACHINE_CHAIN_OLD_POST || kind == MACHINE_BARBED_POST;
+}
+
 static void strand(assembly_t *assembly, int which, bool broken)
 {
 	static const float radii[PLANKS_LEVELS] = { 0.0026f, 0.0032f, 0.0055f, 0.0110f };
@@ -1314,10 +1319,6 @@ static void make_chain_nets(assembly_t *assembly, machine_kind_t kind, const flo
 {
 	net_t net = { { -CHAIN_HALF, CHAIN_FOOT }, { CHAIN_HALF, CHAIN_HIGH }, 0.010f, 0.030f, { 0.0f, 0.0f }, { 0.0f, 0.0f }, 0.0f, 8, 6 };
 
-	if (kind == MACHINE_CHAIN_POST || kind == MACHINE_CHAIN_OLD_POST || kind == MACHINE_BARBED_POST)
-	{
-		return;
-	}
 	if (kind == MACHINE_CHAIN_GATE)
 	{
 		for (int side = 0; side < 2; side++)
@@ -1481,17 +1482,20 @@ bool machines_grow(const rock_machine_t *machines, int count, int size, prop_mes
 		rock_textures_free(textures);
 		return false;
 	}
-	for (int walls = 0; walls < 2; walls++)
+	// The near net, the far one, what is in the way
+	for (int pass = 0; pass < 3; pass++)
 	{
-		if (walls != 0)
+		bool walls = pass == 2;
+
+		if (walls)
 		{
 			wall_begin(mesh);
 		}
 		else
 		{
-			net_begin(mesh);
+			net_begin(mesh, pass == 1);
 		}
-		for (int level = 0; level < (walls != 0 ? 1 : PLANKS_LEVELS); level++)
+		for (int level = 0; level < (walls ? 1 : PLANKS_LEVELS); level++)
 		{
 			size_t before = mesh->index_count;
 
@@ -1500,14 +1504,21 @@ bool machines_grow(const rock_machine_t *machines, int count, int size, prop_mes
 				assembly_t assembly = { .mesh = mesh, .level = level, .seed = machines[m].seed };
 				const float base[3] = { machines[m].at[0], 0.0f, machines[m].at[1] };
 
-				if (chain_kind(machines[m].kind))
+				if (chain_kind(machines[m].kind) && !chain_post_kind(machines[m].kind))
 				{
 					part_stand(&assembly, base, 0.0f, 0.0f, 0.0f, 0.0f, 0.0f);
-					make_chain_nets(&assembly, machines[m].kind, base, walls != 0);
+					if (walls || (level >= NET_FAR_LEVEL) == (pass == 1))
+					{
+						make_chain_nets(&assembly, machines[m].kind, base, walls);
+					}
+					else
+					{
+						net_crumb(&assembly);
+					}
 				}
 			}
 			net_level(mesh, level, before);
-			triangles[level] += walls != 0 ? 0 : (mesh->index_count - before) / 3;
+			triangles[level] += walls ? 0 : (mesh->index_count - before) / 3;
 		}
 	}
 	return true;

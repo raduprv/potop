@@ -8,7 +8,6 @@
 #include "rock_noise.h"
 
 #define TURN 6.2831853f
-#define WIRE 0.0018f                       // its radius
 #define HOOK 0.0020f                       // how far a wire reaches past the next one's
 
 static const float coarser[PLANKS_LEVELS] = { NET_COARSER };
@@ -25,16 +24,16 @@ static float swing(float s, float *slope)
 	return reach * asinf(inner) / most;
 }
 
-bool net_paint(rock_textures_t *textures, int size)
+static bool paint(rock_net_picture_t *picture, int size, float meters, float wire)
 {
 	static const float zinc[3] = { 0.500f, 0.510f, 0.510f }, dull[3] = { 0.330f, 0.335f, 0.330f }, rust[3] = { 0.330f, 0.190f, 0.110f };
 	size_t bytes = (size_t)size * (size_t)size * 4;
 
-	textures->net_size = size;
-	textures->net_color = malloc(bytes);
-	textures->net_normal = malloc(bytes);
-	textures->net_orm = malloc(bytes);
-	if (textures->net_color == NULL || textures->net_normal == NULL || textures->net_orm == NULL)
+	picture->size = size;
+	picture->color = malloc(bytes);
+	picture->normal = malloc(bytes);
+	picture->orm = malloc(bytes);
+	if (picture->color == NULL || picture->normal == NULL || picture->orm == NULL)
 	{
 		return false;
 	}
@@ -45,23 +44,23 @@ bool net_paint(rock_textures_t *textures, int size)
 		{
 			size_t at = ((size_t)row * (size_t)size + (size_t)column) * 4;
 			// (places on the picture grow to the left, seen from the front)
-			float x = -((float)column + 0.5f) * NET_METERS / (float)size, s = ((float)row + 0.5f) * NET_METERS / (float)size;
+			float x = -((float)column + 0.5f) * meters / (float)size, s = ((float)row + 0.5f) * meters / (float)size;
 			float slope, off = swing(s, &slope), lean = sqrtf(1.0f + slope * slope), top = -1.0f, best = 1e9f, normal[3] = { 0.0f, 0.0f, 1.0f }, color[3], under = 1.0f;
-			float around = TURN * x / NET_METERS, rise = TURN * s / NET_METERS;
+			float around = TURN * x / meters, rise = TURN * s / meters;
 			// (two circles: it goes on beside and over itself)
 			float broad = noise(cosf(around) * 1.7f + 3.0f * sinf(rise), sinf(around) * 1.7f, 2.0f * cosf(rise), 31001u), fine = noise(cosf(around) * 17.0f + 11.0f * sinf(rise), sinf(around) * 17.0f, 13.0f * cosf(rise), 31002u);
 			float rusty, alpha;
 
-			for (int k = -10; k <= 2; k++)
+			for (int k = -(int)(2.0f * meters / NET_MESH) - 2; k <= 2; k++)
 			{
 				// (one and the next are mirrored: their bends meet)
 				float side = (k & 1) == 0 ? 1.0f : -1.0f, d = (x - ((float)k + 0.5f) * 0.5f * NET_MESH - side * off) / lean;
-				float z = (side * slope > 0.0f ? 1.0f : -1.0f) * WIRE * fminf(fabsf(slope) * 1.5f, 1.0f);
+				float z = (side * slope > 0.0f ? 1.0f : -1.0f) * wire * fminf(fabsf(slope) * 1.5f, 1.0f);
 
 				best = fminf(best, fabsf(d));
-				if (fabsf(d) < WIRE)
+				if (fabsf(d) < wire)
 				{
-					float share = d / WIRE, height = z + WIRE * sqrtf(1.0f - share * share);
+					float share = d / wire, height = z + wire * sqrtf(1.0f - share * share);
 
 					if (height > top)
 					{
@@ -80,22 +79,27 @@ bool net_paint(rock_textures_t *textures, int size)
 			{
 				color[k] += (dull[k] - color[k]) * fminf(fmaxf(0.4f + 0.6f * fine, 0.0f), 1.0f);
 				color[k] += (rust[k] - color[k]) * 0.65f * rusty;
-				textures->net_color[at + (size_t)k] = (uint8_t)(fminf(fmaxf(color[k], 0.0f), 1.0f) * 255.0f + 0.5f);
+				picture->color[at + (size_t)k] = (uint8_t)(fminf(fmaxf(color[k], 0.0f), 1.0f) * 255.0f + 0.5f);
 			}
-			alpha = 0.5f + (WIRE - best) / (NET_METERS / (float)size) * 0.5f;
-			textures->net_color[at + 3] = (uint8_t)(fminf(fmaxf(alpha, 0.0f), 1.0f) * 255.0f + 0.5f);
+			alpha = 0.5f + (wire - best) / (meters / (float)size) * 0.5f;
+			picture->color[at + 3] = (uint8_t)(fminf(fmaxf(alpha, 0.0f), 1.0f) * 255.0f + 0.5f);
 			// (the bitangent is toward its foot)
-			textures->net_normal[at] = (uint8_t)((-normal[0] * 0.5f + 0.5f) * 255.0f + 0.5f);
-			textures->net_normal[at + 1] = (uint8_t)((-normal[1] * 0.5f + 0.5f) * 255.0f + 0.5f);
-			textures->net_normal[at + 2] = (uint8_t)((normal[2] * 0.5f + 0.5f) * 255.0f + 0.5f);
-			textures->net_normal[at + 3] = 255;
-			textures->net_orm[at] = (uint8_t)(under * 255.0f);
-			textures->net_orm[at + 1] = (uint8_t)((0.50f + 0.38f * rusty) * 255.0f);
-			textures->net_orm[at + 2] = (uint8_t)(0.65f * (1.0f - rusty) * 255.0f);
-			textures->net_orm[at + 3] = 255;
+			picture->normal[at] = (uint8_t)((-normal[0] * 0.5f + 0.5f) * 255.0f + 0.5f);
+			picture->normal[at + 1] = (uint8_t)((-normal[1] * 0.5f + 0.5f) * 255.0f + 0.5f);
+			picture->normal[at + 2] = (uint8_t)((normal[2] * 0.5f + 0.5f) * 255.0f + 0.5f);
+			picture->normal[at + 3] = 255;
+			picture->orm[at] = (uint8_t)(under * 255.0f);
+			picture->orm[at + 1] = (uint8_t)((0.50f + 0.38f * rusty) * 255.0f);
+			picture->orm[at + 2] = (uint8_t)(0.65f * (1.0f - rusty) * 255.0f);
+			picture->orm[at + 3] = 255;
 		}
 	}
 	return true;
+}
+
+bool net_paint(rock_textures_t *textures, int size)
+{
+	return paint(&textures->nets[0], size, NET_METERS, 0.0018f) && paint(&textures->nets[1], NET_FAR_SIZE, NET_FAR_METERS, 0.0012f);
 }
 
 static void net_place(const net_t *net, uint32_t seed, float across, float up, float out[3])
@@ -136,7 +140,7 @@ void net_piece(assembly_t *assembly, const net_t *net)
 	static const float shares[PLANKS_LEVELS] = { 1.0f, 0.5f, 0.34f, 0.2f };
 	int columns = (int)ceilf((float)net->columns * shares[assembly->level]), rows = (int)ceilf((float)net->rows * shares[assembly->level]);
 	uint32_t seed = assembly->seed * 977u + 13u, under[65] = { 0 }, now[65];
-	float meters = NET_METERS * coarser[assembly->level];
+	float meters = (assembly->level < NET_FAR_LEVEL ? NET_METERS : NET_FAR_METERS) * coarser[assembly->level];
 
 	columns = columns < 1 ? 1 : (columns > 64 ? 64 : columns);
 	rows = rows < 1 ? 1 : rows;
@@ -173,6 +177,21 @@ void net_piece(assembly_t *assembly, const net_t *net)
 		}
 		memcpy(under, now, sizeof(under));
 	}
+}
+
+void net_crumb(assembly_t *assembly)
+{
+	static const float corners[3][3] = { { 0.0f, -0.200f, 0.0f }, { 0.001f, -0.200f, 0.0f }, { 0.0f, -0.199f, 0.0f } };
+	uint32_t made[3];
+
+	for (int c = 0; c < 3; c++)
+	{
+		float placed[3];
+
+		part_placed(assembly, corners[c], placed);
+		made[c] = add_vertex(assembly->mesh, placed, (const float[3]){ 0.0f, 0.0f, 1.0f }, (const float[3]){ -1.0f, 0.0f, 0.0f }, -corners[c][0], corners[c][1]);
+	}
+	add_triangle(assembly->mesh, made[0], made[1], made[2]);
 }
 
 void net_wall(assembly_t *assembly, float left, float foot, float right, float head)
@@ -220,9 +239,9 @@ static prop_material_t *next_material(prop_mesh_t *mesh, const char *name)
 	return material;
 }
 
-void net_begin(prop_mesh_t *mesh)
+void net_begin(prop_mesh_t *mesh, bool far)
 {
-	next_material(mesh, "net")->cut_out = true;
+	next_material(mesh, far ? "net_far" : "net")->cut_out = true;
 }
 
 void wall_begin(prop_mesh_t *mesh)
