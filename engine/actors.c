@@ -88,6 +88,7 @@ static void set_type_defaults(actor_type_t *type, const char *name)
 	type->walk_stop_right_phase = 0.5f;
 	type->sidestep_meters_per_second = 0.833f;
 	type->step_back_meters_per_second = 0.625f;
+	type->acceleration = 3.0f;
 	type->maximum_slope_degrees = 40.0f;
 	type->vision_meters = 20.0f;
 	type->sight_meters = 40.0f;
@@ -332,6 +333,10 @@ static bool load_key(void *user_data, const char *section, const char *key, cons
 	if (SDL_strcmp(key, "spot_turn_degrees") == 0)
 	{
 		return ini_value_to_float(value, &type->spot_turn_degrees);
+	}
+	if (SDL_strcmp(key, "acceleration") == 0)
+	{
+		return ini_value_to_float(value, &type->acceleration);
 	}
 	if (SDL_strcmp(key, "maximum_slope_degrees") == 0)
 	{
@@ -682,6 +687,7 @@ static void load_models(actors_t *actors)
 		{
 			type->turn_walk_fraction = SPOT_TURN_WALK_FRACTION;
 		}
+		type->acceleration = SDL_clamp(type->acceleration, 0.1f, 100.0f);
 		type->maximum_slope_degrees = SDL_clamp(type->maximum_slope_degrees, 1.0f, 89.0f);
 		type->swim_depth_meters = SDL_max(type->swim_depth_meters, 0.05f);
 		type->wade_depth_meters = SDL_clamp(type->wade_depth_meters, 0.0f, type->swim_depth_meters);
@@ -2165,7 +2171,6 @@ static const float EFFORT_SURFACES[3][2] = { { 0.0f, 0.0f }, { 150.0f, 10.0f }, 
 #define STUCK_METERS 0.5f
 #define STUCK_TURN_RADIANS 1.0f       // its way this far round: turning about, not stuck (its time counts a quarter)
 #define MAXIMUM_REPLANS 3             // searches in a row that got nowhere: give up
-#define ACCELERATION 3.0f             // meters per second, per second
 
 static navigation_agent_t agent_of(const actor_type_t *type)
 {
@@ -3936,13 +3941,13 @@ static float low_thing_speed(const actors_t *actors, actor_t *actor, float wante
 	{
 		leap_reach(actors, actor, SDL_max(actor->speed, least), actor->y, actor->y, actor->y + 0.4f * type->leap_over_meters, &off, &flight);
 		room = middle - off - 0.5f * (flight - type->run_cycle_meters);
-		if (room > 0.0f && actor->speed * actor->speed + 2.0f * ACCELERATION * room >= least * least)
+		if (room > 0.0f && actor->speed * actor->speed + 2.0f * type->acceleration * room >= least * least)
 		{
 			return SDL_max(wanted, type->run_meters_per_second);
 		}
 	}
 	near -= model_of(actors, actor)->bounds_maximum.z * type->scale;
-	return SDL_min(wanted, SDL_sqrtf(2.0f * ACCELERATION * SDL_max(near - 0.1f, 0.0f)) + 0.35f);
+	return SDL_min(wanted, SDL_sqrtf(2.0f * type->acceleration * SDL_max(near - 0.1f, 0.0f)) + 0.35f);
 }
 
 // Its step blocked by something low: over it with a jump from where it
@@ -4065,11 +4070,11 @@ static void wander_move(actors_t *actors, actor_t *actor, const navigation_t *na
 	}
 	if (actor->speed < wanted_speed)
 	{
-		actor->speed = SDL_min(actor->speed + ACCELERATION * seconds, wanted_speed);
+		actor->speed = SDL_min(actor->speed + type->acceleration * seconds, wanted_speed);
 	}
 	else
 	{
-		actor->speed = SDL_max(actor->speed - 2.0f * ACCELERATION * seconds, wanted_speed);
+		actor->speed = SDL_max(actor->speed - 2.0f * type->acceleration * seconds, wanted_speed);
 	}
 	step_x = SDL_sinf(actor->yaw_radians) * actor->speed * seconds;
 	step_z = SDL_cosf(actor->yaw_radians) * actor->speed * seconds;
@@ -5378,7 +5383,7 @@ static void move_actor(actors_t *actors, actor_t *actor, navigation_t *navigatio
 				if (actor->path_index + 1 < actor->path_count && actor->path_jump[actor->path_index + 1] != 0 && !leap_ahead(actors, actor)
 					&& target_x == actor->path[actor->path_index][0] && target_z == actor->path[actor->path_index][1])
 				{
-					wanted_speed = SDL_min(wanted_speed, SDL_sqrtf(2.0f * ACCELERATION * SDL_sqrtf(to_x * to_x + to_z * to_z)) + 0.15f);
+					wanted_speed = SDL_min(wanted_speed, SDL_sqrtf(2.0f * type->acceleration * SDL_sqrtf(to_x * to_x + to_z * to_z)) + 0.15f);
 				}
 				// (to a corner of its way, not a point ahead past it: no
 				// faster there than the corner's turn is made at, slowing
@@ -5398,7 +5403,7 @@ static void move_actor(actors_t *actors, actor_t *actor, navigation_t *navigatio
 						float radius = cosine > 1e-3f ? CORNER_SLACK_METERS / (1.0f / cosine - 1.0f + 1e-6f) : 0.0f;
 						float pace = arc_speed(type, radius);
 
-						wanted_speed = SDL_min(wanted_speed, SDL_sqrtf(pace * pace + 2.0f * ACCELERATION * distance));
+						wanted_speed = SDL_min(wanted_speed, SDL_sqrtf(pace * pace + 2.0f * type->acceleration * distance));
 					}
 				}
 			}
@@ -5420,7 +5425,7 @@ static void move_actor(actors_t *actors, actor_t *actor, navigation_t *navigatio
 			{
 				float left = SDL_max(SDL_sqrtf(dx * dx + dz * dz) - ARRIVE_METERS, 0.0f);
 
-				wanted_speed = SDL_min(wanted_speed, SDL_sqrtf(2.0f * ACCELERATION * left) + 0.08f);
+				wanted_speed = SDL_min(wanted_speed, SDL_sqrtf(2.0f * type->acceleration * left) + 0.08f);
 			}
 			else
 			{
@@ -5453,11 +5458,11 @@ static void move_actor(actors_t *actors, actor_t *actor, navigation_t *navigatio
 	// Speed up and slow down gently
 	if (actor->speed < wanted_speed)
 	{
-		actor->speed = SDL_min(actor->speed + ACCELERATION * seconds, wanted_speed);
+		actor->speed = SDL_min(actor->speed + type->acceleration * seconds, wanted_speed);
 	}
 	else
 	{
-		actor->speed = SDL_max(actor->speed - 2.0f * ACCELERATION * seconds, wanted_speed);
+		actor->speed = SDL_max(actor->speed - 2.0f * type->acceleration * seconds, wanted_speed);
 	}
 	if (seconds > 0.0f)
 	{

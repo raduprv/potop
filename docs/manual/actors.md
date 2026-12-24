@@ -117,7 +117,8 @@ go, its speed which clip it goes in, one into the next at the same point
 of the step: `trot_phase` and `run_phase` (0..1) are where in each clip
 the hind left foot comes down, as it does at the start of `walk`. Without
 them the walk is played faster, as before. One with a run of its own
-turns wider the faster it goes.
+turns wider the faster it goes. `acceleration` (3 without it) is how fast
+it gets there, in m/s2; it brakes twice as hard.
 
 With `leap_over_meters` and the clips `leap_start` (from the start of
 `run`), `leap_air` (level, spread over the flight) and `leap_land` (to the

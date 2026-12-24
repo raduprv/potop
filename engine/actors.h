@@ -226,6 +226,7 @@ typedef struct
 	float walk_stop_right_phase;
 	float sidestep_meters_per_second;
 	float step_back_meters_per_second;
+	float acceleration;                // on the ground, meters per second, per second; it brakes twice as hard
 	float maximum_slope_degrees;       // steeper it does not climb
 	float vision_meters;               // how far along its path it notices changes
 	float sight_meters;                // how far it sees someone in full light (senses.h)
