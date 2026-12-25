@@ -58,6 +58,7 @@
 typedef struct
 {
 	bool on;                           // asked for (the console's sky_window)
+	bool stale;                        // the objects are others (a regrow): worked out again once the rays' scene has them (world_render.c)
 	bool failed;                       // its shader or its texture could not be had: not tried again
 	gpu_compute_pipeline_t *pipeline;
 	gpu_texture_t *texture;            // RGBA8, SKY_WINDOW_SIZE a side: the light on the ground, how much a little over it (square roots)

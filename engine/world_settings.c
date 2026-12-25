@@ -201,4 +201,7 @@ void world_regrow_categories(world_t *world, uint32_t category_mask)
 	world->regrow_count++;
 	populate_map_categories(&world->objects, &world->terrain, &world->water, &world->settings->objects, category_mask, world->regrow_count);
 	material_map_restamp(&world->terrain, &world->objects);
+	// (the light round the eye was worked out under what stood there before)
+	world->ray_scene.made = false;
+	world->sky_window.stale = true;
 }

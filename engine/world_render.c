@@ -1500,6 +1500,15 @@ static void render_frame(world_t *world, camera_t *camera, const world_render_op
 			world->objects.eye_under_water = camera->underwater;
 			// (the rays' structures, where they are on: ray_scene.h)
 			ray_scene_update(&world->ray_scene, &world->objects, &world->terrain, camera->eye_position);
+			// (the objects others since: the fine window's light worked out
+			// again, but not before the rays' scene holds the new ones, all
+			// of their models made)
+			if (world->sky_window.stale && world->ray_scene.on && world->ray_scene.made && !world->ray_scene.anchored
+				&& !world->ray_scene.more_to_make && !world->objects.grid_dirty && world->ray_scene.grid_stamp == world->objects.grid_stamp)
+			{
+				world->sky_window.stale = false;
+				sky_window_again(&world->sky_window);
+			}
 			// (the fine window of the sky's light round the eye, where it
 			// lies now and some more of it worked out: sky_window.h)
 			if (sky_window_place(&world->sky_window, &world->sky_occlusion, &world->terrain, camera->eye_position))
