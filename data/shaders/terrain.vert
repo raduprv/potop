@@ -111,14 +111,14 @@ void main()
 		vec3 normal = normalize(normal_at(cell, vertex_step));
 
 		// The near map holds this very mesh, pushed back from the sun by its
-		// slope (shadow_map.c, bias_terrain): a centimeter off is enough. At
+		// slope (shadow_map.c, bias_terrain): looked up right at its surface. At
 		// the far map's lift, 60 cm where a cell is a meter, what lies lower
 		// than that, a stone, a log, cast no shadow on the ground, and what
 		// stands on it cast its own from a way off.
 		// Farther out, where the vertices slide onto the coarser mesh, the
 		// two part: the lift grows with that
 		float coarser = lod_step > 1 ? 1.0 : morph;
-		float near_lift = mix(min(0.01, 0.6 * cell_size), 0.6 * cell_size, coarser);
+		float near_lift = 0.6 * cell_size * coarser;
 
 		shadow_position = light_view_projection * vec4(world_position + normal * (0.6 * cell_size), 1.0);
 		near_shadow_position = near_light_view_projection * vec4(world_position + normal * near_lift, 1.0);
