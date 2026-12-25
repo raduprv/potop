@@ -120,9 +120,9 @@ static void deer_flesh(const animal_t *animal, flesh_t *flesh)
 	furred(cone_add(flesh, BONE_SPINE_1, moved(b[BONE_SPINE_1].place, 0.0f, -0.040f, 0.000f), 0.075f, moved(b[BONE_SPINE_1].place, 0.0f, -0.047f, 0.060f), 0.083f, 0.80f), 0.0100f, 0.0f, -0.30f, -1.0f, 0.90f);
 	furred(cone_add(flesh, BONE_SPINE_2, moved(b[BONE_SPINE_2].place, 0.0f, -0.047f, 0.000f), 0.086f, moved(b[BONE_SPINE_2].place, 0.0f, -0.051f, 0.058f), 0.091f, 0.76f), 0.0100f, 0.0f, -0.35f, -1.0f, 0.90f);
 	furred(cone_add(flesh, BONE_CHEST, moved(b[BONE_CHEST].place, 0.0f, -0.052f, 0.004f), 0.092f, moved(b[BONE_CHEST].place, 0.0f, -0.054f, 0.060f), 0.088f, 0.70f), 0.0100f, 0.0f, -0.40f, -1.0f, 0.90f);
-	furred(cone_add(flesh, BONE_CHEST, moved(b[BONE_CHEST].place, 0.0f, -0.050f, 0.060f), 0.080f, moved(b[BONE_CHEST].place, 0.0f, -0.064f, 0.090f), 0.050f, 0.80f), 0.0110f, 0.0f, -1.0f, -0.55f, 0.88f);
+	furred(cone_add(flesh, BONE_CHEST, moved(b[BONE_CHEST].place, 0.0f, -0.052f, 0.060f), 0.082f, moved(b[BONE_CHEST].place, 0.0f, -0.066f, 0.070f), 0.062f, 0.84f), 0.0110f, 0.0f, -1.0f, -0.55f, 0.88f);
 	// The neck: deep where it leaves the chest, slim under the head
-	furred(cone_add(flesh, BONE_NECK_1, moved(b[BONE_NECK_1].place, 0.0f, -0.050f, -0.016f), 0.074f, vector_mix(b[BONE_NECK_1].place, b[BONE_NECK_2].place, 0.55f), 0.053f, 0.72f), 0.0110f, 0.0f, -1.0f, -0.5f, 0.90f);
+	furred(cone_add(flesh, BONE_NECK_1, moved(b[BONE_NECK_1].place, 0.0f, -0.056f, -0.018f), 0.074f, vector_mix(b[BONE_NECK_1].place, b[BONE_NECK_2].place, 0.55f), 0.053f, 0.72f), 0.0110f, 0.0f, -1.0f, -0.5f, 0.90f);
 	furred(cone_add(flesh, BONE_NECK_1, vector_mix(b[BONE_NECK_1].place, b[BONE_NECK_2].place, 0.55f), 0.053f, b[BONE_NECK_2].place, 0.043f, 0.76f), 0.0100f, 0.0f, -1.0f, -0.5f, 0.90f);
 	furred(cone_add(flesh, BONE_NECK_2, b[BONE_NECK_2].place, 0.043f, moved(b[BONE_HEAD].place, 0.0f, -0.010f, -0.004f), 0.0335f, 0.84f), 0.0090f, 0.0f, -1.0f, -0.4f, 0.90f);
 	deer_head(animal, flesh);
@@ -147,8 +147,8 @@ static void deer_flesh(const animal_t *animal, flesh_t *flesh)
 
 		if (is_front)
 		{
-			furred(cone_add(flesh, leg_bone(leg, LEG_BLADE), moved(blade, 0.0f, -0.045f, 0.0f), 0.026f, moved(upper, x * -0.004f, 0.004f, -0.010f), 0.041f, 0.62f), 0.0090f, 0.0f, -0.8f, -1.0f, 0.90f);
-			furred(cone_add(flesh, leg_bone(leg, LEG_UPPER), moved(upper, x * -0.002f, 0.0f, -0.010f), 0.040f, moved(lower, 0.0f, 0.004f, 0.004f), 0.0290f, 0.68f), 0.0080f, 0.0f, -1.0f, -0.5f, 0.90f);
+			furred(cone_add(flesh, leg_bone(leg, LEG_BLADE), moved(blade, 0.0f, -0.045f, 0.0f), 0.028f, moved(upper, x * -0.010f, 0.004f, -0.030f), 0.040f, 0.62f), 0.0090f, 0.0f, -0.8f, -1.0f, 0.90f);
+			furred(cone_add(flesh, leg_bone(leg, LEG_UPPER), moved(upper, x * -0.009f, -0.006f, -0.030f), 0.041f, moved(lower, 0.0f, 0.004f, 0.004f), 0.0290f, 0.66f), 0.0080f, 0.0f, -1.0f, -0.5f, 0.90f);
 			furred(cone_add(flesh, leg_bone(leg, LEG_LOWER), moved(lower, 0.0f, 0.0f, 0.004f), 0.0260f, vector_mix(lower, foot, 0.70f), 0.0130f, 0.78f), 0.0055f, 0.0f, -1.0f, -0.2f, 0.92f);
 			furred(cone_add(flesh, leg_bone(leg, LEG_LOWER), vector_mix(lower, foot, 0.70f), 0.0130f, foot, 0.0136f, 0.86f), 0.0040f, 0.0f, -1.0f, -0.2f, 0.92f);
 		}
@@ -305,7 +305,7 @@ static vector_t deer_color(const animal_t *animal, vector_t p, vector_t n, int b
 		toward(&color, 166.0f, 122.0f, 86.0f, 0.75f * above(p.y, 0.440f, 0.07f));
 		toward(&color, 112.0f, 78.0f, 54.0f, 0.55f * above(-under, 0.80f, 0.30f));
 		color = vector_scale(color, 1.0f + 0.12f * broad + 0.12f * ragged);
-		toward(&color, 234.0f, 226.0f, 214.0f, above(under + 0.25f * ragged, 0.42f, 0.40f) * above(0.026f + 0.40f * fmaxf(p.y - 0.420f, 0.0f) - side + 0.010f * ragged, 0.0f, 0.022f));
+		toward(&color, 234.0f, 226.0f, 214.0f, above(under + 0.25f * ragged, 0.42f, 0.40f) * above(0.036f - side + 0.010f * ragged, 0.0f, 0.022f));
 		return color;
 	}
 	// The body: darker above, a black line down the spine
@@ -331,7 +331,7 @@ static vector_t deer_color(const animal_t *animal, vector_t p, vector_t n, int b
 		}
 		toward(&color, 62.0f, 40.0f, 28.0f, 0.75f * middle * top);
 		// The chest white, down between the forelegs
-		toward(&color, 236.0f, 228.0f, 215.0f, of_leg ? 0.0f : above(0.026f - side + 0.010f * ragged, 0.0f, 0.022f) * above(n.z + 0.4f * fabsf(n.y), 0.40f, 0.5f) * above(p.z, 0.10f, 0.05f));
+		toward(&color, 236.0f, 228.0f, 215.0f, of_leg ? 0.0f : above(n.z + 0.4f * fabsf(n.y) + 0.20f * ragged, 0.46f, 0.40f) * above(p.z, 0.115f, 0.05f) * above(0.043f - side + 0.010f * ragged, 0.0f, 0.018f));
 	}
 	if (of_leg || bone == BONE_PELVIS)
 	{
