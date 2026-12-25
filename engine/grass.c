@@ -92,7 +92,13 @@ bool grass_create(grass_t *grass)
 	}
 	SDL_zero(info);
 	info.vertex_shader = gpu_load_shader("grass.vert", 0, 0, 2);
-	info.fragment_shader = gpu_load_shader("grass.frag", 3, LIGHTS_STORAGE_BUFFERS, 1);
+	// (where the card has rays, the one whose local lights cast shadows by
+	// them: lights.glsl's LIGHT_SHADOWS; the plain one if it was not built)
+	info.fragment_shader = gpu_table_available() && gpu_rays_available() ? gpu_load_shader("grass.frag.shadows", 3, LIGHTS_STORAGE_BUFFERS, 1) : NULL;
+	if (info.fragment_shader == NULL)
+	{
+		info.fragment_shader = gpu_load_shader("grass.frag", 3, LIGHTS_STORAGE_BUFFERS, 1);
+	}
 	info.vertex_buffers = buffers;
 	info.vertex_buffer_count = 1;
 	info.vertex_attributes = attributes;

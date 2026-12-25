@@ -169,7 +169,7 @@ RAYS_BINARIES = data/shaders/spirv/ambient_occlusion.frag.rays.spv
 # out of the texture table: sky_window.h, the engine's own backend's)
 WINDOW_SHADERS = terrain.frag terrain_map.frag
 WINDOW_BINARIES = $(WINDOW_SHADERS:%=data/shaders/spirv/%.window.spv)
-SHADOWS_SHADERS = terrain.frag terrain_map.frag
+SHADOWS_SHADERS = terrain.frag terrain_map.frag grass.frag
 SHADOWS_TABLE_SHADERS = object.frag prop.frag building.frag rock.frag
 SHADOWS_BINARIES = $(SHADOWS_SHADERS:%=data/shaders/spirv/%.shadows.spv) $(SHADOWS_TABLE_SHADERS:%=data/shaders/spirv/%.table.shadows.spv)
 
