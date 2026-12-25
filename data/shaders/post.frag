@@ -3,10 +3,9 @@
 #include "common.glsl"
 
 // The frame's picture from the scene's light (see post.h): stretched over
-// the window (the render scale), and, with HDR on, the exposure, the bloom
-// mixed in and the tone mapping that fits any light into what the screen
-// shows; off, the light cut at 1, as the game was. Then gamma, and a speck
-// of noise against banding in the sky's gradients.
+// the window (the render scale), the exposure, the bloom mixed in and the
+// tone mapping that fits any light into what the screen shows. Then gamma,
+// and a speck of noise against banding in the sky's gradients.
 
 layout(set = TEXTURE_SET, binding = 0) uniform sampler2D scene_texture;     // linear light
 layout(set = TEXTURE_SET, binding = 1) uniform sampler2D bloom_texture;     // the bloom's top level
@@ -15,7 +14,6 @@ layout(set = TEXTURE_SET, binding = 3) uniform sampler3D grade_texture;     // t
 
 layout(std140, set = UNIFORM_SET, binding = 0) uniform post_block
 {
-	int hdr;                        // 1: exposure, bloom, tone mapping
 	int tone_mapper;                // 0: AgX, 1: AgX punchy, 2: ACES (fitted), 3: Reinhard
 	float bloom_strength;           // 0: no bloom
 	float bloom_levels;             // what the top level is the sum of
@@ -93,47 +91,40 @@ void main()
 	vec3 color = max(textureLod(scene_texture, screen_uv, 0.0).rgb, vec3(0.0));
 	vec3 shown;
 
-	if (hdr != 0)
+	if (bloom_strength > 0.0)
 	{
-		if (bloom_strength > 0.0)
-		{
-			vec3 bloom = textureLod(bloom_texture, screen_uv, 0.0).rgb / max(bloom_levels, 1.0);
+		vec3 bloom = textureLod(bloom_texture, screen_uv, 0.0).rgb / max(bloom_levels, 1.0);
 
-			color = mix(color, bloom, bloom_strength);
-		}
-		// Seeing in the dark: under night_vision_luminance the eye's rods
-		// take over from its cones, which see no color and most of the
-		// blue-green: the colors fade, towards a cold blue (the Purkinje
-		// shift), all the way at a tenth of it. By the scene's own light,
-		// before the exposure: the picture brightened for the night is
-		// still a dim one, and a fire keeps its colors
-		if (night_vision > 0.0)
-		{
-			float luminance = dot(color, vec3(0.2126, 0.7152, 0.0722));
-			float dim = 1.0 - smoothstep(0.1 * night_vision_luminance, night_vision_luminance, luminance);
-			// Rods: most sensitive at 507 nm; luminance kept, its color a pale blue
-			float rods = dot(color, vec3(0.05, 0.6, 0.35));
-			vec3 seen = rods * vec3(0.78, 0.95, 1.35);
+		color = mix(color, bloom, bloom_strength);
+	}
+	// Seeing in the dark: under night_vision_luminance the eye's rods
+	// take over from its cones, which see no color and most of the
+	// blue-green: the colors fade, towards a cold blue (the Purkinje
+	// shift), all the way at a tenth of it. By the scene's own light,
+	// before the exposure: the picture brightened for the night is
+	// still a dim one, and a fire keeps its colors
+	if (night_vision > 0.0)
+	{
+		float luminance = dot(color, vec3(0.2126, 0.7152, 0.0722));
+		float dim = 1.0 - smoothstep(0.1 * night_vision_luminance, night_vision_luminance, luminance);
+		// Rods: most sensitive at 507 nm; luminance kept, its color a pale blue
+		float rods = dot(color, vec3(0.05, 0.6, 0.35));
+		vec3 seen = rods * vec3(0.78, 0.95, 1.35);
 
-			color = mix(color, seen, dim * night_vision);
-		}
-		color *= texelFetch(exposure_texture, ivec2(0), 0).r;
-		if (tone_mapper == 2)
-		{
-			shown = pow(aces(color), vec3(1.0 / 2.2));
-		}
-		else if (tone_mapper == 3)
-		{
-			shown = pow(reinhard(color), vec3(1.0 / 2.2));
-		}
-		else
-		{
-			shown = agx(color, tone_mapper == 1);
-		}
+		color = mix(color, seen, dim * night_vision);
+	}
+	color *= texelFetch(exposure_texture, ivec2(0), 0).r;
+	if (tone_mapper == 2)
+	{
+		shown = pow(aces(color), vec3(1.0 / 2.2));
+	}
+	else if (tone_mapper == 3)
+	{
+		shown = pow(reinhard(color), vec3(1.0 / 2.2));
 	}
 	else
 	{
-		shown = pow(clamp(color, 0.0, 1.0), vec3(1.0 / 2.2));
+		shown = agx(color, tone_mapper == 1);
 	}
 	// The color grading: the picture's color looked up in the table (its
 	// texels' centers at the ends), as much of it as asked

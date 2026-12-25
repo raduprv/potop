@@ -348,7 +348,6 @@ typedef struct
 	float bloom_first_month;
 	float bloom_last_month;
 	// The light into the picture (post.h)
-	bool hdr;                     // exposure, bloom and tone mapping; off: the light cut at 1
 	bool auto_exposure;           // the exposure follows the picture, as the eye adapts
 	float exposure_ev;            // stops up (+) or down (-), on the automatic one or alone
 	float night_amount;           // not a setting: 0 by day .. 1 at night (daylight_apply; the fog)

@@ -131,8 +131,6 @@ static const ui_setting_t ui_settings[] = {
 	{ TAB_SKY, "render", "fog_distance_meters", "Fog distance", 50, 2000, 10, EFFECT_LIVE, "%.0f m", NULL, "How far out it is drawn", false },
 	{ TAB_SKY, "render", "fog_always", "Fog always", 0, 0, 0, EFFECT_LIVE, NULL, NULL, "Whatever the hour (to look at it)", false },
 	HEADING(TAB_SKY, "Light (HDR)"),
-	{ TAB_SKY, "render", "hdr", "HDR", 0, 0, 0, EFFECT_LIVE, NULL, NULL,
-		"Exposure, bloom and tone mapping: light brighter than white keeps its shape (off: cut at white, as before)", false },
 	{ TAB_SKY, "render", "tone_mapper", "Tone mapping", 0, 0, 0, EFFECT_LIVE, NULL, "0:AgX|1:AgX punchy|2:ACES|3:Reinhard",
 		"AgX: bright colors go towards white (punchy: more contrast and color); ACES: saturated, filmic; Reinhard: the plainest", false },
 	{ TAB_SKY, "render", "color_grade", "Color grading", 0, 0, 0, EFFECT_LIVE, NULL, "0:None|1:Neutral|2:Gloomy",

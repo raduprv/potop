@@ -1,8 +1,6 @@
 // The frame's last passes: the scene's light (linear, in floats: render
 // target) into the picture on the screen (gpu.final_texture), stretched
-// over the window at the same time (render_scale).
-//
-// With render.hdr on:
+// over the window at the same time (render_scale):
 //
 //   bloom      the scene halved over and over (bloom_down.frag), then
 //              summed back up (bloom_up.frag): the picture blurred at
@@ -18,10 +16,10 @@
 //              go towards white; plain or punchy), ACES or Reinhard
 //              (tone_mapper).
 //
-// Off: the light cut at 1, as before. Either way: gamma, then the color
-// grading (color_grade: a look, as a 32^3 table from the picture's colors
-// to the graded ones, made here from the preset's numbers whenever it
-// changes), and a speck of noise so gradients do not break into bands.
+// Then gamma, then the color grading (color_grade: a look, as a 32^3 table
+// from the picture's colors to the graded ones, made here from the preset's
+// numbers whenever it changes), and a speck of noise so gradients do not
+// break into bands.
 
 #ifndef POST_H
 #define POST_H

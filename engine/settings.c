@@ -216,7 +216,6 @@ static const setting_field_t setting_fields[] =
 	FIELD("render", "tips_last_month", SETTING_FLOAT, render.tips_last_month),
 	FIELD("render", "bloom_first_month", SETTING_FLOAT, render.bloom_first_month),
 	FIELD("render", "bloom_last_month", SETTING_FLOAT, render.bloom_last_month),
-	FIELD("render", "hdr", SETTING_BOOL, render.hdr),
 	FIELD("render", "auto_exposure", SETTING_BOOL, render.auto_exposure),
 	FIELD("render", "exposure_ev", SETTING_FLOAT, render.exposure_ev),
 	FIELD("render", "exposure_adapt_seconds", SETTING_FLOAT, render.exposure_adapt_seconds),
@@ -718,7 +717,6 @@ void settings_set_defaults(settings_t *settings)
 	settings->render.tips_last_month = 9.0f;
 	settings->render.bloom_first_month = 4.0f;
 	settings->render.bloom_last_month = 5.0f;
-	settings->render.hdr = true;
 	settings->render.auto_exposure = true;
 	settings->render.exposure_ev = 0.0f;
 	settings->render.exposure_adapt_seconds = 1.5f;

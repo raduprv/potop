@@ -487,7 +487,6 @@ static bool expose(post_t *post, const render_settings_t *settings, float adapta
 void post_draw(post_t *post, gpu_texture_t *scene_texture, int scene_width, int scene_height, const render_settings_t *settings,
 	double now_seconds, bool instant)
 {
-	bool hdr = settings->hdr && !post->failed;
 	bool bloomed = false;
 	float elapsed = post->last_seconds > 0.0 ? (float)SDL_clamp(now_seconds - post->last_seconds, 0.0, 1.0) : 0.0f;
 	float adaptation;
@@ -495,14 +494,13 @@ void post_draw(post_t *post, gpu_texture_t *scene_texture, int scene_width, int 
 	int preset = SDL_clamp(settings->color_grade, 0, 2);
 	struct
 	{
-		int32_t hdr;
 		int32_t tone_mapper;
 		float bloom_strength;
 		float bloom_levels;
 		float night_vision;
 		float night_vision_luminance;
 		float grade_strength;
-		float padding;
+		float padding[2];
 	} uniforms;
 
 	gpu_pipeline_t *final_pipeline;
@@ -517,7 +515,6 @@ void post_draw(post_t *post, gpu_texture_t *scene_texture, int scene_width, int 
 	// The eye's adaptation: most of the way in exposure_adapt_seconds
 	adaptation = instant || settings->exposure_adapt_seconds <= 0.0f ? 1.0f
 		: 1.0f - SDL_expf(-elapsed * 3.0f / settings->exposure_adapt_seconds);
-	if (hdr)
 	{
 		bool picture = settings->auto_exposure || (settings->bloom && settings->bloom_strength > 0.0f);
 
@@ -527,7 +524,6 @@ void post_draw(post_t *post, gpu_texture_t *scene_texture, int scene_width, int 
 		bloomed = bloomed && settings->bloom && settings->bloom_strength > 0.0f && post->level_count > 1;
 	}
 	SDL_zero(uniforms);
-	uniforms.hdr = hdr ? 1 : 0;
 	uniforms.tone_mapper = settings->tone_mapper;
 	uniforms.bloom_strength = bloomed ? SDL_clamp(settings->bloom_strength, 0.0f, 1.0f) : 0.0f;
 	uniforms.bloom_levels = (float)post->level_count;

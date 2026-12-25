@@ -163,8 +163,8 @@ top: an Hour slider and Stop. See `engine/daylight.c`.
 
 The scene is drawn as light, not as a picture: linear, in half floats,
 where the sun glinting on the water may be fifty times brighter than white.
-The frame's last pass (`engine/post.c`, Graphics → Light (HDR), `hdr`, on
-unless set) makes the picture of it:
+The frame's last pass (`engine/post.c`, Graphics → Light (HDR)) makes the
+picture of it:
 
 * **Exposure.** The scene averaged down to a few dozen texels, the mean of
   the logarithm of its brightness (the middle of the screen counting more),
