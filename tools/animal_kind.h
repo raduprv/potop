@@ -46,6 +46,7 @@ typedef struct
 	cone_t cones[ANIMAL_CONES_MOST];
 	int count;
 	float nose_z;                          // no fur past this
+	float eye_bare;                        // nor so near its eyes' middles
 } flesh_t;
 
 // A kind's tufts at a point: how many a square meter, how long and wide,
@@ -67,6 +68,10 @@ typedef struct animal_kind_s
 	vector_t (*color)(const animal_t *animal, vector_t p, vector_t n, int bone); // sRGB, 0 to 255
 	bool (*tuft)(vector_t p, vector_t n, int bone, vector_t color, float fur_length, uint32_t *state, tuft_t *tuft); // false: none
 	bool (*moves)(const animal_t *animal, animal_moves_t *moves);
+	// What of it has more texels than the rest, so many times (antlers, bare
+	// and near the eye; NULL: nothing)
+	bool (*finer)(const animal_t *animal, vector_t p);
+	float finer_times;
 	// Its hind legs are never folded shorter than so much of their bones'
 	// length (long hind feet, tipped up, put the hock at the hip and the knee
 	// through the back); 0: as they come

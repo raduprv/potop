@@ -68,46 +68,101 @@ static void deer_head(const animal_t *animal, flesh_t *flesh)
 // His antlers, from the head's bone (the left one's): a beam out and up, a
 // tine over the brow, one half way, then the palm, its points along its
 // back edge
+typedef struct
+{
+	float from[3];
+	float from_radius;
+	float to[3];
+	float to_radius;
+} antler_part_t;
+
+static const antler_part_t ANTLER[] = {
+	{ { 0.018f, 0.036f, 0.010f }, 0.0085f, { 0.024f, 0.050f, 0.004f }, 0.0105f },
+	{ { 0.024f, 0.050f, 0.004f }, 0.0088f, { 0.052f, 0.070f, -0.020f }, 0.0078f },
+	{ { 0.052f, 0.070f, -0.020f }, 0.0078f, { 0.086f, 0.098f, -0.030f }, 0.0076f },
+	{ { 0.086f, 0.098f, -0.030f }, 0.0076f, { 0.104f, 0.142f, -0.026f }, 0.0086f },
+	// The brow's tine, the middle one
+	{ { 0.025f, 0.052f, 0.008f }, 0.0070f, { 0.032f, 0.078f, 0.030f }, 0.0056f },
+	{ { 0.032f, 0.078f, 0.030f }, 0.0056f, { 0.034f, 0.108f, 0.040f }, 0.0030f },
+	{ { 0.085f, 0.096f, -0.028f }, 0.0068f, { 0.090f, 0.116f, 0.002f }, 0.0052f },
+	{ { 0.090f, 0.116f, 0.002f }, 0.0052f, { 0.090f, 0.142f, 0.014f }, 0.0030f },
+	// The palm
+	{ { 0.104f, 0.140f, -0.026f }, 0.0086f, { 0.106f, 0.190f, -0.004f }, 0.0068f },
+	{ { 0.104f, 0.140f, -0.028f }, 0.0080f, { 0.108f, 0.194f, -0.020f }, 0.0070f },
+	{ { 0.104f, 0.140f, -0.030f }, 0.0076f, { 0.109f, 0.188f, -0.036f }, 0.0066f },
+	{ { 0.104f, 0.140f, -0.027f }, 0.0084f, { 0.107f, 0.194f, -0.012f }, 0.0070f },
+	{ { 0.104f, 0.140f, -0.029f }, 0.0080f, { 0.1085f, 0.193f, -0.028f }, 0.0070f },
+	// Its points
+	{ { 0.106f, 0.188f, -0.004f }, 0.0064f, { 0.095f, 0.230f, 0.014f }, 0.0030f },
+	{ { 0.108f, 0.192f, -0.018f }, 0.0062f, { 0.098f, 0.230f, -0.016f }, 0.0032f },
+	{ { 0.109f, 0.188f, -0.036f }, 0.0058f, { 0.103f, 0.216f, -0.048f }, 0.0030f },
+	{ { 0.107f, 0.160f, -0.034f }, 0.0056f, { 0.108f, 0.174f, -0.057f }, 0.0030f }
+};
+
 static void stag_antlers(const animal_t *animal, flesh_t *flesh)
 {
-	static const struct
-	{
-		float from[3];
-		float from_radius;
-		float to[3];
-		float to_radius;
-	} parts[] = {
-		{ { 0.018f, 0.036f, 0.010f }, 0.0085f, { 0.024f, 0.050f, 0.004f }, 0.0105f },
-		{ { 0.024f, 0.050f, 0.004f }, 0.0088f, { 0.052f, 0.070f, -0.020f }, 0.0078f },
-		{ { 0.052f, 0.070f, -0.020f }, 0.0078f, { 0.086f, 0.098f, -0.030f }, 0.0076f },
-		{ { 0.086f, 0.098f, -0.030f }, 0.0076f, { 0.104f, 0.142f, -0.026f }, 0.0086f },
-		// The brow's tine, the middle one
-		{ { 0.025f, 0.052f, 0.008f }, 0.0070f, { 0.032f, 0.078f, 0.030f }, 0.0056f },
-		{ { 0.032f, 0.078f, 0.030f }, 0.0056f, { 0.034f, 0.108f, 0.040f }, 0.0030f },
-		{ { 0.085f, 0.096f, -0.028f }, 0.0068f, { 0.090f, 0.116f, 0.002f }, 0.0052f },
-		{ { 0.090f, 0.116f, 0.002f }, 0.0052f, { 0.090f, 0.142f, 0.014f }, 0.0030f },
-		// The palm
-		{ { 0.104f, 0.140f, -0.026f }, 0.0086f, { 0.106f, 0.190f, -0.004f }, 0.0068f },
-		{ { 0.104f, 0.140f, -0.028f }, 0.0080f, { 0.108f, 0.194f, -0.020f }, 0.0070f },
-		{ { 0.104f, 0.140f, -0.030f }, 0.0076f, { 0.109f, 0.188f, -0.036f }, 0.0066f },
-		// Its points
-		{ { 0.106f, 0.188f, -0.004f }, 0.0064f, { 0.095f, 0.230f, 0.014f }, 0.0030f },
-		{ { 0.108f, 0.192f, -0.018f }, 0.0062f, { 0.098f, 0.230f, -0.016f }, 0.0032f },
-		{ { 0.109f, 0.188f, -0.036f }, 0.0058f, { 0.103f, 0.216f, -0.048f }, 0.0030f },
-		{ { 0.107f, 0.160f, -0.034f }, 0.0056f, { 0.108f, 0.174f, -0.057f }, 0.0030f }
-	};
 	vector_t head = animal->bones[BONE_HEAD].place;
 
 	for (int side = 0; side < 2; side++)
 	{
 		float x = side == 0 ? 1.0f : -1.0f;
 
-		for (size_t k = 0; k < sizeof(parts) / sizeof(parts[0]); k++)
+		for (size_t k = 0; k < sizeof(ANTLER) / sizeof(ANTLER[0]); k++)
 		{
-			cone_add(flesh, BONE_HEAD, moved(head, x * parts[k].from[0], parts[k].from[1], parts[k].from[2]), parts[k].from_radius,
-				moved(head, x * parts[k].to[0], parts[k].to[1], parts[k].to[2]), parts[k].to_radius, 1.0f);
+			cone_add(flesh, BONE_HEAD, moved(head, x * ANTLER[k].from[0], ANTLER[k].from[1], ANTLER[k].from[2]), ANTLER[k].from_radius,
+				moved(head, x * ANTLER[k].to[0], ANTLER[k].to[1], ANTLER[k].to[2]), ANTLER[k].to_radius, 1.0f)->chained = true;
 		}
 	}
+}
+
+// Whether a point is on them
+static bool stag_antler_at(const animal_t *animal, vector_t p)
+{
+	vector_t head = animal->bones[BONE_HEAD].place;
+	float y = p.y - head.y;
+
+	return animal->kind == &animal_stag && p.z > 0.12f && fabsf(p.x) > 0.010f && y > 0.0445f
+		&& vector_size(vector_of(p.x, y - 0.010f, p.z - head.z - 0.010f)) > 0.0405f;
+}
+
+// Their horn: furrows along each part, dark in them, worn pale between
+static vector_t antler_color(const animal_t *animal, vector_t p)
+{
+	vector_t at = vector_subtract(p, animal->bones[BONE_HEAD].place);
+	vector_t color = vector_of(142.0f, 117.0f, 95.0f);
+	vector_t way = vector_of(0.0f, 1.0f, 0.0f);
+	float nearest = 1e9f;
+	float furrows;
+	float fine;
+	float pores;
+	float height = at.y;
+
+	at.x = fabsf(at.x);
+	for (size_t k = 0; k < sizeof(ANTLER) / sizeof(ANTLER[0]); k++)
+	{
+		vector_t from = vector_of(ANTLER[k].from[0], ANTLER[k].from[1], ANTLER[k].from[2]);
+		vector_t along = vector_subtract(vector_of(ANTLER[k].to[0], ANTLER[k].to[1], ANTLER[k].to[2]), from);
+		float t = number_clamp(vector_dot(vector_subtract(at, from), along) / vector_dot(along, along), 0.0f, 1.0f);
+		float distance = vector_size(vector_subtract(at, vector_add(from, vector_scale(along, t)))) - ANTLER[k].from_radius + (ANTLER[k].from_radius - ANTLER[k].to_radius) * t;
+
+		if (distance < nearest)
+		{
+			nearest = distance;
+			way = vector_unit(along);
+		}
+	}
+	// (drawn out along the part it is on)
+	at = vector_subtract(at, vector_scale(way, 0.90f * vector_dot(at, way)));
+	furrows = noise_at(at, 820.0f) - 0.5f;
+	fine = noise_at(at, 1900.0f) - 0.5f;
+	pores = noise_at(p, 1300.0f);
+	color = vector_scale(color, 1.0f + 0.30f * (noise_at(p, 40.0f) - 0.5f) + 0.30f * fine);
+	toward(&color, 80.0f, 61.0f, 48.0f, 0.62f * above(-furrows - 0.35f * fine, 0.08f, 0.16f));
+	toward(&color, 184.0f, 163.0f, 137.0f, 0.55f * above(furrows + 0.45f * fine, 0.12f, 0.20f));
+	toward(&color, 58.0f, 44.0f, 35.0f, 0.45f * above(pores, 0.80f, 0.10f));
+	toward(&color, 206.0f, 188.0f, 163.0f, 0.60f * above(height, 0.205f, 0.045f));
+	toward(&color, 66.0f, 48.0f, 38.0f, 0.55f * above(0.066f - height, 0.0f, 0.024f));
+	return color;
 }
 
 static void deer_flesh(const animal_t *animal, flesh_t *flesh)
@@ -249,14 +304,9 @@ static vector_t deer_color(const animal_t *animal, vector_t p, vector_t n, int b
 		float eye = 1e9f;
 
 		// (his antlers)
-		if (animal->kind == &animal_stag && side > 0.010f && y > 0.0445f && vector_size(vector_of(p.x, y - 0.010f, z - 0.010f)) > 0.0405f)
+		if (stag_antler_at(animal, p))
 		{
-			float ridges = noise_at(vector_of(p.x, p.y * 0.25f, p.z), 260.0f) - 0.5f;
-
-			color = vector_scale(vector_of(142.0f, 114.0f, 88.0f), 1.0f + 0.45f * ridges + 0.20f * broad);
-			toward(&color, 196.0f, 176.0f, 150.0f, 0.75f * above(y, 0.200f, 0.050f));
-			toward(&color, 82.0f, 60.0f, 45.0f, 0.60f * above(0.070f - y, 0.0f, 0.030f));
-			return color;
+			return antler_color(animal, p);
 		}
 		color = vector_scale(vector_of(168.0f, 126.0f, 92.0f), 1.0f + 0.10f * broad + 0.14f * ragged);
 		// Rusty between the ears, a dark patch on the brow
@@ -266,6 +316,8 @@ static vector_t deer_color(const animal_t *animal, vector_t p, vector_t n, int b
 		toward(&color, 142.0f, 106.0f, 80.0f, 0.55f * above(z, 0.070f, 0.03f) * above(n.y, 0.4f, 0.4f));
 		toward(&color, 208.0f, 184.0f, 158.0f, 0.60f * above(-n.y + 0.2f * ragged, 0.05f, 0.5f));
 		toward(&color, 238.0f, 231.0f, 221.0f, 0.95f * above(z, 0.1090f, 0.007f));
+		// (grey over the nose, between the white of either side)
+		toward(&color, 104.0f, 84.0f, 74.0f, 0.80f * above(0.0105f - side + 0.002f * ragged, 0.0f, 0.004f) * above(n.y, 0.35f, 0.3f) * above(z, 0.098f, 0.012f));
 		toward(&color, 238.0f, 231.0f, 221.0f, bone == BONE_JAW ? 0.92f * above(z, 0.050f, 0.04f) : 0.0f);
 		// The mouth's line
 		if (z > 0.066f)
@@ -279,15 +331,15 @@ static vector_t deer_color(const animal_t *animal, vector_t p, vector_t n, int b
 			eye = fminf(eye, vector_size(vector_subtract(p, animal->eyes[k])));
 		}
 		// A pale ring round the eye, black lids, the gland's slit before it
-		toward(&color, 216.0f, 194.0f, 168.0f, 0.65f * above(0.0185f - eye + 0.002f * ragged, 0.0f, 0.005f));
-		toward(&color, 32.0f, 25.0f, 23.0f, 0.90f * above(0.0112f - eye, 0.0f, 0.0018f));
+		toward(&color, 216.0f, 194.0f, 168.0f, 0.65f * above(0.0150f - eye + 0.002f * ragged, 0.0f, 0.005f));
+		toward(&color, 32.0f, 25.0f, 23.0f, 0.90f * above(0.0088f - eye, 0.0f, 0.0016f));
 		{
 			vector_t slit = vector_of(0.0f, y + 0.0020f + 0.35f * (z - 0.062f), fmaxf(fabsf(z - 0.064f) - 0.006f, 0.0f));
 
 			toward(&color, 74.0f, 54.0f, 44.0f, 0.45f * above(0.0016f - vector_size(slit), 0.0f, 0.0014f) * above(side, 0.010f, 0.004f));
 		}
 		// Its nose, black
-		toward(&color, 38.0f, 34.0f, 35.0f, above(z, 0.1215f, 0.0022f) * above(1.0f - vector_size(vector_of(side / 0.0125f, (y + 0.0022f) / 0.0082f, 0.0f)), 0.0f, 0.16f));
+		toward(&color, 38.0f, 34.0f, 35.0f, above(z, 0.1215f, 0.0022f) * above(1.0f - vector_size(vector_of(side / 0.0145f, (y + 0.0030f) / 0.0105f, 0.0f)), 0.0f, 0.16f));
 		{
 			float hole = vector_size(vector_of(side - 0.0066f, (y + 0.0030f) * 1.3f, 0.0f));
 
@@ -394,9 +446,9 @@ const animal_kind_t animal_deer = {
 	.settings = "step_meters = 0.45\nmaximum_slope_degrees = 45\nsight_meters = 70\njump_up_meters = 1.6\njump_down_meters = 2.5\nleap_over_meters = 1.4\nacceleration = 9\n",
 	.bones = deer_bones, .flesh = deer_flesh, .color = deer_color, .tuft = deer_tuft, .moves = deer_moves, .size = DEER_SIZE,
 	.cell_meters = 0.0048f, .fold_least = 0.50f,
-	.eye_meters = 0.0100f, .eye_shown = 0.0022f, .eye_from = { 0.012f, 0.013f, 0.040f }, .eye_out = { 0.86f, 0.12f, 0.49f }, .eye_tilt = 0.30f, .eye_open = 1.35f,
-	.pupil = { 0.34f, 0.20f }, .iris = { { 46.0f, 28.0f, 18.0f }, { 88.0f, 54.0f, 32.0f } }, .lids = { 40.0f, 31.0f, 28.0f },
-	.nose_z = 0.3480f, .nose_y = 0.5735f, .whiskers = { 0.0125f, 0.5740f, 0.332f }, .whiskers_meters = 0.022f,
+	.eye_meters = 0.0078f, .eye_shown = 0.0018f, .eye_from = { 0.012f, 0.013f, 0.040f }, .eye_out = { 0.86f, 0.12f, 0.49f }, .eye_tilt = 0.30f, .eye_open = 1.35f,
+	.pupil = { 0.27f, 0.15f }, .iris = { { 64.0f, 40.0f, 24.0f }, { 124.0f, 82.0f, 46.0f } }, .lids = { 40.0f, 31.0f, 28.0f },
+	.nose_z = 0.3505f, .nose_y = 0.5735f, .whiskers = { 0.0125f, 0.5740f, 0.332f }, .whiskers_meters = 0.022f,
 	.strips = {
 		{ { 150.0f, 88.0f, 50.0f }, { 192.0f, 118.0f, 70.0f } }, { { 120.0f, 70.0f, 40.0f }, { 160.0f, 96.0f, 56.0f } },
 		{ { 40.0f, 32.0f, 28.0f }, { 80.0f, 60.0f, 48.0f } }, { { 216.0f, 208.0f, 196.0f }, { 248.0f, 243.0f, 235.0f } },
@@ -408,10 +460,11 @@ const animal_kind_t animal_stag = {
 	.name = "stag",
 	.settings = "step_meters = 0.5\nmaximum_slope_degrees = 45\nsight_meters = 70\njump_up_meters = 1.8\njump_down_meters = 2.5\nleap_over_meters = 1.5\nacceleration = 9\n",
 	.bones = deer_bones, .flesh = stag_flesh, .color = deer_color, .tuft = deer_tuft, .moves = deer_moves, .size = STAG_SIZE,
+	.finer = stag_antler_at, .finer_times = 2.6f,
 	.cell_meters = 0.0048f, .fold_least = 0.50f,
-	.eye_meters = 0.0100f, .eye_shown = 0.0022f, .eye_from = { 0.012f, 0.013f, 0.040f }, .eye_out = { 0.86f, 0.12f, 0.49f }, .eye_tilt = 0.30f, .eye_open = 1.35f,
-	.pupil = { 0.34f, 0.20f }, .iris = { { 46.0f, 28.0f, 18.0f }, { 88.0f, 54.0f, 32.0f } }, .lids = { 40.0f, 31.0f, 28.0f },
-	.nose_z = 0.3480f, .nose_y = 0.5735f, .whiskers = { 0.0125f, 0.5740f, 0.332f }, .whiskers_meters = 0.022f,
+	.eye_meters = 0.0078f, .eye_shown = 0.0018f, .eye_from = { 0.012f, 0.013f, 0.040f }, .eye_out = { 0.86f, 0.12f, 0.49f }, .eye_tilt = 0.30f, .eye_open = 1.35f,
+	.pupil = { 0.27f, 0.15f }, .iris = { { 64.0f, 40.0f, 24.0f }, { 124.0f, 82.0f, 46.0f } }, .lids = { 40.0f, 31.0f, 28.0f },
+	.nose_z = 0.3505f, .nose_y = 0.5735f, .whiskers = { 0.0125f, 0.5740f, 0.332f }, .whiskers_meters = 0.022f,
 	.strips = {
 		{ { 150.0f, 88.0f, 50.0f }, { 192.0f, 118.0f, 70.0f } }, { { 120.0f, 70.0f, 40.0f }, { 160.0f, 96.0f, 56.0f } },
 		{ { 40.0f, 32.0f, 28.0f }, { 80.0f, 60.0f, 48.0f } }, { { 216.0f, 208.0f, 196.0f }, { 248.0f, 243.0f, 235.0f } },

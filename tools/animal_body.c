@@ -261,7 +261,7 @@ static void fur_at(const flesh_t *flesh, vector_t p, const vector_t eyes[2], flo
 	// Round the eyes none
 	for (int k = 0; k < 2; k++)
 	{
-		length *= number_ease((vector_size(vector_subtract(p, eyes[k])) - 0.0095f) / 0.012f);
+		length *= number_ease((vector_size(vector_subtract(p, eyes[k])) - flesh->eye_bare) / 0.012f);
 	}
 	// Nor on its nose, nor under its paws
 	length *= number_ease((flesh->nose_z + 0.0012f - p.z) / 0.004f);
@@ -587,6 +587,7 @@ bool animal_make(animal_t *animal, const animal_kind_t *kind, float cell_meters)
 	}
 	animal->kind = kind;
 	flesh->nose_z = kind->nose_z;
+	flesh->eye_bare = kind == &animal_deer || kind == &animal_stag ? kind->eye_meters - 0.0010f : 0.0095f;
 	kind->bones(animal);
 	kind->flesh(animal, flesh);
 	place_eyes(animal, flesh);

@@ -17,6 +17,7 @@
 #define SMOOTHINGS 10
 #define EYE_ROUND 20
 #define EYE_RINGS 10
+#define PART_FINER 9                       // after part_of's
 
 typedef struct
 {
@@ -35,6 +36,7 @@ typedef struct
 	int y;
 	uint32_t first;                        // of the triangles in its order
 	uint32_t count;
+	float finer;                           // so many times the others' texels
 	int axis;                              // 0 to 5: which way it faces (+x -x +y -y +z -z)
 } piece_t;
 
@@ -282,8 +284,8 @@ static bool lay_out(piece_t *pieces, uint32_t count, uint32_t *order, float texe
 	for (uint32_t k = 0; k < count; k++)
 	{
 		order[k] = k;
-		pieces[k].width = (int)ceilf((pieces[k].high[0] - pieces[k].low[0]) * texels_a_meter) + 2 * GAP;
-		pieces[k].height = (int)ceilf((pieces[k].high[1] - pieces[k].low[1]) * texels_a_meter) + 2 * GAP;
+		pieces[k].width = (int)ceilf((pieces[k].high[0] - pieces[k].low[0]) * texels_a_meter * pieces[k].finer) + 2 * GAP;
+		pieces[k].height = (int)ceilf((pieces[k].high[1] - pieces[k].low[1]) * texels_a_meter * pieces[k].finer) + 2 * GAP;
 	}
 	sorted_pieces = pieces;
 	qsort(order, count, sizeof(uint32_t), compare_pieces);
@@ -360,6 +362,10 @@ static bool cut_skin(animal_t *animal, float *texels_out)
 			: (normal.z > 0.0f ? 4 : 5));
 		axes[t] = (uint8_t)axis;
 		parts[t] = (uint8_t)part_of(dominant_bone(&animal->vertices[corner[0]]));
+		if (animal->kind->finer != NULL && animal->kind->finer(animal, place_of(&animal->vertices[corner[0]])))
+		{
+			parts[t] = PART_FINER;
+		}
 		roots[t] = t;
 		numbers[t] = UINT32_MAX;
 	}
@@ -415,6 +421,7 @@ static bool cut_skin(animal_t *animal, float *texels_out)
 			{
 				numbers[root] = piece_count;
 				pieces[piece_count].axis = axes[t];
+				pieces[piece_count].finer = parts[t] == PART_FINER ? animal->kind->finer_times : 1.0f;
 				pieces[piece_count].low[0] = pieces[piece_count].low[1] = 1e9f;
 				pieces[piece_count].high[0] = pieces[piece_count].high[1] = -1e9f;
 				piece_count++;
@@ -480,7 +487,7 @@ static bool cut_skin(animal_t *animal, float *texels_out)
 					flat_of(piece->axis, place_of(&animal->vertices[old]), flat);
 					for (int c = 0; c < 2; c++)
 					{
-						vertices[vertex_count].uv[c] = ((float)(c == 0 ? piece->x : piece->y) + (float)GAP + (flat[c] - piece->low[c]) * texels) / (float)PICTURE_SIDE;
+						vertices[vertex_count].uv[c] = ((float)(c == 0 ? piece->x : piece->y) + (float)GAP + (flat[c] - piece->low[c]) * texels * piece->finer) / (float)PICTURE_SIDE;
 					}
 					vertex_count++;
 				}
