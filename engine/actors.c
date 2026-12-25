@@ -535,6 +535,16 @@ static void find_legs(actor_type_t *type, const actor_model_t *model)
 		leg->lower = lower;
 		leg->foot = b;
 		leg->bind_foot_height = bind_global[b].translation[1];
+		leg->toes = b;
+		for (int child = b + 1; child < model->bone_count; child++)
+		{
+			if (model->bones[child].parent == b)
+			{
+				leg->toes = child;
+				break;
+			}
+		}
+		SDL_memcpy(leg->bind_toes, bind_global[leg->toes].translation, sizeof(leg->bind_toes));
 	}
 	if (type->leg_count > 0)
 	{
@@ -923,6 +933,25 @@ int actors_find_type(const actors_t *actors, const char *name)
 
 #define ACTOR_LEAN_MAXIMUM_RADIANS 0.6f // about 35 degrees
 // Feet on the ground
+#define FOOT_NORMAL_METERS 0.05f       // the slope under a hoof, over this much
+#define FOOT_TIP_SHARE 0.05f           // its toes' tip, so far ahead (of its height)
+#define FOOT_AHEAD_SECONDS 0.12f       // a foot in the air rises for what it is over this much later
+#define FOOT_UP_SECONDS 0.035f         // ...and so quickly (time constants)
+#define FOOT_DOWN_SECONDS 0.07f
+#define FOOT_LIFTED_SHARE 0.035f       // of its leg's length: its clip has it this far off the ground, it is up
+#define FOOT_LANDED_SHARE 0.020f       // ...this near again, down
+#define FOOT_STRAY_SHARE 0.20f         // down, it is left this far off its clip's place at the most
+#define FOOT_REST_SHARE 0.07f          // standing a while, this far
+#define FOOT_REST_SECONDS 0.6f
+#define FOOT_SHIFT_SECONDS 0.07f       // up, what it was off is gone so soon (a time constant)
+#define FOOT_STEP_SECONDS 0.34f        // a step of its own, a leg a meter long
+#define FOOT_STEP_UP_SHARE 0.11f       // ...so high
+#define FOOT_TURN_MOST 0.6f            // a planted foot's turn against its body (radians)
+#define BODY_EASE_SECONDS 0.13f        // the body follows its feet with this time constant
+#define BODY_PITCH_SHARE 0.7f          // on things, it leans along so much of the way from its back feet up to its front ones
+#define BODY_ROLL_SHARE 0.3f           // ...and across, little: its legs bend for that
+#define BODY_ROLL_MOST 0.10f           // (a slope)
+#define LEG_SPARE_SHARE 0.08f          // what its legs can still reach down as it stands, of their length
 #define IK_NORMAL_METERS 0.3f          // the ground's slope under a foot, over this much
 #define IK_TILT_MAXIMUM_RADIANS 0.6f   // a foot turns with the slope at most this much
 #define IK_LIFTED_METERS 0.15f         // a foot this far up (a step) no longer turns with the ground
@@ -1072,7 +1101,144 @@ static void compose_rotation(float turn, float pitch, float roll, float out[4])
 // deck): its last height is what it looks near. The body's height and lean
 // and the feet's ground follow what is found within a few hundredths of a
 // second, not at once: a foot stepping onto a rock does not jerk the body.
+// One that steps on its feet (steps_on_its_feet): body_over_feet instead.
 static navigation_agent_t agent_of(const actor_type_t *type);
+
+// Whether its feet hold on to the ground (actor_t.foot_planted), and its
+// body goes by what they stand on: on four legs, leaning with the ground
+static bool steps_on_its_feet(const actor_type_t *type)
+{
+	return type->leg_count == 4 && type->ground_align > 0.0f;
+}
+
+// What a foot at (x, z) stands on, near a height: the terrain, or an
+// object's top (its real shape's, if the physics has it); its normal over
+// a hoof's width (an edge beside it is no slope)
+static float foot_ground_at(const actors_t *actors, const actor_type_t *type, const terrain_t *terrain, const navigation_t *navigation,
+	const navigation_agent_t *agent, float x, float z, float near_height, bool by_objects, float normal_out[3])
+{
+	float heights[3];
+
+	for (int k = 0; k < (normal_out != NULL ? 3 : 1); k++)
+	{
+		float at_x = x + (k == 1 ? FOOT_NORMAL_METERS : 0.0f);
+		float at_z = z + (k == 2 ? FOOT_NORMAL_METERS : 0.0f);
+		float top;
+
+		heights[k] = by_objects ? navigation_surface_height(navigation, terrain, agent, at_x, at_z, near_height) : terrain_sample_height_meters(terrain, at_x, at_z);
+		if (by_objects && actors->physics != NULL && physics_walker_ground(actors->physics, at_x, at_z, near_height, type->step_meters, true, &top))
+		{
+			heights[k] = SDL_max(heights[k], top);
+		}
+	}
+	if (normal_out != NULL)
+	{
+		float length;
+
+		for (int k = 1; k < 3; k++)
+		{
+			heights[k] = SDL_fabsf(heights[k] - heights[0]) > FOOT_NORMAL_METERS ? heights[0] : heights[k];
+		}
+		normal_out[0] = -(heights[1] - heights[0]) / FOOT_NORMAL_METERS;
+		normal_out[1] = 1.0f;
+		normal_out[2] = -(heights[2] - heights[0]) / FOOT_NORMAL_METERS;
+		length = vector_length(normal_out);
+		for (int k = 0; k < 3; k++)
+		{
+			normal_out[k] /= length;
+		}
+	}
+	return heights[0];
+}
+
+static float eased(float from, float to, float seconds, float time_constant)
+{
+	return from + (to - from) * (1.0f - SDL_expf(-seconds / time_constant));
+}
+
+// The ground under the feet of one that steps on them, and the body by it:
+// with the terrain's slope as it is (terrain_forward, terrain_right, its
+// height under the middle), and over what objects its feet are on (stones,
+// a curb, a stair) level across, near enough, half way up with the front
+// or the back ones; as low as the leg that reaches lowest needs, the
+// others bend
+static void body_over_feet(const actors_t *actors, actor_t *actor, const terrain_t *terrain, const navigation_t *navigation,
+	const navigation_agent_t *agent, float turn, float center_height, bool by_objects, float seconds, float *slope_forward, float *slope_right, float *height)
+{
+	const actor_type_t *type = &actors->types[actor->type];
+	float cosine = SDL_cosf(turn) * actor->scale;
+	float sine = SDL_sinf(turn) * actor->scale;
+	float over[4];
+	float ends[2] = { 0.0f, 0.0f };        // the mean over the terrain: front, back
+	float sides[2] = { 0.0f, 0.0f };       // on +X, on -X
+	float middle_z = 0.0f;
+	float length = 0.0f;
+	float width = 0.0f;
+	float reach = 0.0f;
+	float mean = 0.0f;
+	float under = 0.0f;
+	float up_forward;
+	float up_right;
+	bool known = actor->feet_known && actor->ik_weight > 0.0f;
+
+	for (int i = 0; i < 4; i++)
+	{
+		middle_z += 0.25f * type->legs[i].bind_toes[2];
+	}
+	for (int i = 0; i < 4; i++)
+	{
+		const actor_leg_t *leg = &type->legs[i];
+		float x = known ? actor->foot_x[i] : actor->x + cosine * leg->bind_toes[0] + sine * leg->bind_toes[2];
+		float z = known ? actor->foot_z[i] : actor->z - sine * leg->bind_toes[0] + cosine * leg->bind_toes[2];
+		bool near_object = by_objects && navigation_objects_near(navigation, x, z);
+		float ground = foot_ground_at(actors, type, terrain, navigation, agent, x, z, center_height, near_object, known ? actor->foot_normal[i] : NULL);
+
+		// (its tip too: at the foot of a step, up on it, not into it)
+		if (known && near_object)
+		{
+			float tip_x = x + SDL_sinf(turn) * FOOT_TIP_SHARE * type->height_meters;
+			float tip_z = z + SDL_cosf(turn) * FOOT_TIP_SHARE * type->height_meters;
+
+			ground = SDL_max(ground, foot_ground_at(actors, type, terrain, navigation, agent, tip_x, tip_z, center_height, true, NULL));
+		}
+		actor->foot_ground[i] = ground;
+		if (known)
+		{
+			float wanted = ground;
+
+			// (in the air: over what it is about to be over too)
+			actor->foot_ahead[i] = ground;
+			if (!actor->foot_planted[i] && near_object)
+			{
+				actor->foot_ahead[i] = foot_ground_at(actors, type, terrain, navigation, agent, x + actor->foot_speed[i][0] * FOOT_AHEAD_SECONDS,
+					z + actor->foot_speed[i][1] * FOOT_AHEAD_SECONDS, center_height, true, NULL);
+				wanted = SDL_max(ground, actor->foot_ahead[i]);
+			}
+			actor->foot_height[i] = !near_object || SDL_fabsf(wanted - actor->foot_height[i]) > PLACE_SNAP_METERS ? wanted
+				: eased(actor->foot_height[i], wanted, seconds, actor->foot_planted[i] || wanted > actor->foot_height[i] ? FOOT_UP_SECONDS : FOOT_DOWN_SECONDS);
+			ground = actor->foot_height[i];
+		}
+		over[i] = near_object ? ground - terrain_sample_height_meters(terrain, x, z) : 0.0f;
+		mean += 0.25f * over[i];
+		ends[leg->bind_toes[2] > middle_z ? 0 : 1] += 0.5f * over[i];
+		sides[leg->bind_toes[0] > 0.0f ? 0 : 1] += 0.5f * over[i];
+		length += 0.5f * SDL_fabsf(leg->bind_toes[2] - middle_z) * actor->scale;
+		width += 0.5f * SDL_fabsf(leg->bind_toes[0]) * actor->scale;
+		reach = SDL_max(reach, leg->bind_toes[2] > middle_z ? 0.5f * type->height_meters : 0.0f);
+	}
+	up_forward = BODY_PITCH_SHARE * (ends[0] - ends[1]) / SDL_max(length, 0.1f);
+	up_right = SDL_clamp(BODY_ROLL_SHARE * (sides[0] - sides[1]) / SDL_max(width, 0.1f), -BODY_ROLL_MOST, BODY_ROLL_MOST);
+	for (int i = 0; i < 4; i++)
+	{
+		const actor_leg_t *leg = &type->legs[i];
+		float there = mean + (up_forward * (leg->bind_toes[2] - middle_z) + up_right * leg->bind_toes[0]) * actor->scale;
+
+		under = SDL_min(under, over[i] - there + LEG_SPARE_SHARE * reach);
+	}
+	*slope_forward += up_forward;
+	*slope_right += up_right;
+	*height += mean + under - up_forward * middle_z * actor->scale;
+}
 
 static void place_on_ground(const actors_t *actors, actor_t *actor, const terrain_t *terrain, const water_t *water,
 	const navigation_t *navigation, float seconds)
@@ -1113,7 +1279,8 @@ static void place_on_ground(const actors_t *actors, actor_t *actor, const terrai
 	float center_height;
 	// How much of the way to what it finds it goes this frame (1: all, the
 	// first time and when paused)
-	float easing = seconds > 0.0f && actor->placed ? 1.0f - SDL_expf(-seconds / PLACE_EASE_SECONDS) : 1.0f;
+	bool stepping = steps_on_its_feet(type);
+	float easing = seconds > 0.0f && actor->placed ? 1.0f - SDL_expf(-seconds / (stepping ? BODY_EASE_SECONDS : PLACE_EASE_SECONDS)) : 1.0f;
 
 	float ice_top = -1e30f;
 	// The physics' shapes are asked what is underfoot only near the player
@@ -1182,7 +1349,7 @@ static void place_on_ground(const actors_t *actors, actor_t *actor, const terrai
 		// it walked on)
 		float near_height = actor->placed ? center_height : (actor->ground_samples_known ? actor->ground_samples[k] : actor->y);
 
-		samples[k] = navigation != NULL ? navigation_surface_height(navigation, terrain, &agent, x, z, near_height)
+		samples[k] = navigation != NULL && !stepping ? navigation_surface_height(navigation, terrain, &agent, x, z, near_height)
 			: terrain_sample_height_meters(terrain, x, z);
 		// What the physics has there too, by the objects' real shapes: a
 		// door's step, an inn's terrace, a stair no wider than a navigation
@@ -1192,7 +1359,7 @@ static void place_on_ground(const actors_t *actors, actor_t *actor, const terrai
 		// the navigation gave) and near enough the player for it to be
 		// seen: forty rays an actor a frame, everywhere, was a sixth of
 		// the game's time
-		if (actors->physics != NULL && actor->placed && physics_rays)
+		if (actors->physics != NULL && actor->placed && physics_rays && !stepping)
 		{
 			float top;
 
@@ -1212,11 +1379,18 @@ static void place_on_ground(const actors_t *actors, actor_t *actor, const terrai
 	plane_at_origin = 0.25f * (samples[0] + samples[1] + samples[2] + samples[3])
 		- slope_forward * middle_z * actor->scale - slope_right * middle_x * actor->scale;
 
+	if (stepping)
+	{
+		body_over_feet(actors, actor, terrain, navigation, &agent, turn, center_height, navigation != NULL && physics_rays, seconds, &slope_forward, &slope_right,
+			&plane_at_origin);
+		lowest = plane_at_origin;
+	}
+
 	// The ground under each foot, where the animation put it last frame,
 	// each foot looking near its own last height; only an object's top (a
 	// deck, a boulder) bends the leg: on the terrain the animation stays as
 	// it is (the body leans with the slope already)
-	by_feet = actor->ik_weight > 0.0f && actor->feet_known;
+	by_feet = actor->ik_weight > 0.0f && actor->feet_known && !stepping;
 	if (by_feet)
 	{
 		for (int i = 0; i < type->leg_count; i++)
@@ -1391,6 +1565,282 @@ static void solve_two_bones(const float hip[3], const float knee[3], const float
 // as the animation lifts it above the body's ground plane, the foot turned
 // with the slope while it is down. Then the skinning matrices. Where the
 // animation put the feet is kept for the next move.
+static bool walking_action(const actor_type_t *type, int action);
+static float wrap_angle(float radians);
+
+// A leg of the pose bent so its ankle gets to target and its foot is turned
+// to foot_rotation (model space); its bones' turns back into the pose
+static void bend_leg(const actor_model_t *model, const actor_leg_t *leg, const actor_file_key_t *global, const float target[3], const float foot_rotation[4],
+	actor_file_key_t *pose)
+{
+	const float *hip = global[leg->upper].translation;
+	const float *knee = global[leg->lower].translation;
+	const float *ankle = global[leg->foot].translation;
+	float new_knee[3];
+	float new_ankle[3];
+	float old_part[3];
+	float new_part[3];
+	float moved[3];
+	float turn_upper[4];
+	float turn_lower[4];
+	float upper_rotation[4];
+	float lower_rotation[4];
+	float temporary[4];
+	float parent_inverse[4];
+	int parent = model->bones[leg->upper].parent;
+
+	solve_two_bones(hip, knee, ankle, target, new_knee, new_ankle);
+	for (int k = 0; k < 3; k++)
+	{
+		old_part[k] = knee[k] - hip[k];
+		new_part[k] = new_knee[k] - hip[k];
+	}
+	quaternion_between(old_part, new_part, turn_upper);
+	for (int k = 0; k < 3; k++)
+	{
+		old_part[k] = ankle[k] - knee[k];
+		new_part[k] = new_ankle[k] - new_knee[k];
+	}
+	quaternion_rotate(turn_upper, old_part, moved);
+	quaternion_between(moved, new_part, turn_lower);
+	quaternion_multiply(turn_upper, global[leg->upper].rotation, upper_rotation);
+	quaternion_multiply(turn_lower, turn_upper, temporary);
+	quaternion_multiply(temporary, global[leg->lower].rotation, lower_rotation);
+	if (parent >= 0)
+	{
+		quaternion_conjugate(global[parent].rotation, parent_inverse);
+		quaternion_multiply(parent_inverse, upper_rotation, pose[leg->upper].rotation);
+	}
+	else
+	{
+		SDL_memcpy(pose[leg->upper].rotation, upper_rotation, sizeof(upper_rotation));
+	}
+	quaternion_conjugate(upper_rotation, parent_inverse);
+	quaternion_multiply(parent_inverse, lower_rotation, pose[leg->lower].rotation);
+	quaternion_conjugate(lower_rotation, parent_inverse);
+	quaternion_multiply(parent_inverse, foot_rotation, pose[leg->foot].rotation);
+}
+
+// Which of the feet of one that stands is to step after its body: the one
+// furthest off its place, if that is too far, one at a time (two, if it is
+// far too much); -1: none
+static int foot_to_step(const actor_t *actor, const float off[4], const float reaches[4])
+{
+	float limit = actor->feet_rest_seconds > FOOT_REST_SECONDS ? FOOT_REST_SHARE : FOOT_STRAY_SHARE;
+	float most = 0.0f;
+	int stepping = 0;
+	int best = -1;
+
+	for (int i = 0; i < 4; i++)
+	{
+		stepping += actor->foot_step[i] >= 0.0f ? 1 : 0;
+		if (actor->foot_planted[i] && off[i] / reaches[i] > most)
+		{
+			most = off[i] / reaches[i];
+			best = i;
+		}
+	}
+	return most > (stepping == 0 ? limit : (stepping == 1 ? 1.6f * FOOT_STRAY_SHARE : 1e9f)) ? best : -1;
+}
+
+// The feet of one that steps on them (steps_on_its_feet; actor_t): those
+// down held where they are on the map, those up let after their clip over
+// what is under them, and the legs bent for it
+static void step_feet(const actors_t *actors, actor_t *actor, const actor_model_t *model, actor_file_key_t *pose)
+{
+	static const float model_up[3] = { 0.0f, 1.0f, 0.0f };
+	const actor_type_t *type = &actors->types[actor->type];
+	const float seconds = actor->feet_seconds;
+	const bool known = actor->feet_known;
+	const float turn = actor->yaw_radians - degrees_to_radians(type->front_degrees);
+	const float yaw_only[4] = { 0.0f, SDL_sinf(0.5f * turn), 0.0f, SDL_cosf(0.5f * turn) };
+	const bool walks = walking_action(type, actor->action) && actor->action != type->idle_action;
+	// (its feet hold standing and walking; lying down, dying, rearing up
+	// they are its clip's)
+	const bool holds = walks || (model->actions[actor->action].flags & ACTOR_ACTION_LOOP) != 0 || actor->action == type->idle_action;
+	actor_file_key_t global[ACTOR_FILE_MAX_BONES];
+	float inverse[4];
+	float places[4][2];                    // its clip's toes, over the map
+	float lifts[4];                        // ...and over the ground
+	float reaches[4];
+	float off[4];
+	int to_step;
+	// (setting out, its clips still mixed: feet that are to be gone by now
+	// are taken up as standing ones are, not dragged)
+	bool sets_out;
+
+	actor->feet_seconds = 0.0f;
+	actor->feet_rest_seconds += seconds;
+	actor_model_compose_global(model, pose, global);
+	quaternion_conjugate(actor->rotation, inverse);
+	for (int i = 0; i < 4; i++)
+	{
+		const actor_leg_t *leg = &type->legs[i];
+		const float *hip = global[leg->upper].translation;
+		const float *knee = global[leg->lower].translation;
+		const float *ankle = global[leg->foot].translation;
+		const float *toes = global[leg->toes].translation;
+		float scaled[3] = { toes[0] * actor->scale, toes[1] * actor->scale, toes[2] * actor->scale };
+		float over[3];
+
+		quaternion_rotate(yaw_only, scaled, over);
+		places[i][0] = actor->x + over[0];
+		places[i][1] = actor->z + over[2];
+		lifts[i] = SDL_max(toes[1] - leg->bind_toes[1], 0.0f) * actor->scale;
+		reaches[i] = (vector_length((float[3]){ knee[0] - hip[0], knee[1] - hip[1], knee[2] - hip[2] })
+			+ vector_length((float[3]){ ankle[0] - knee[0], ankle[1] - knee[1], ankle[2] - knee[2] })) * actor->scale;
+		if (!known)
+		{
+			// The first time: where its clip has them
+			actor->foot_x[i] = places[i][0];
+			actor->foot_z[i] = places[i][1];
+			actor->foot_height[i] = actor->placed ? actor->foot_ground[i] : actor->y;
+			actor->foot_planted[i] = holds && lifts[i] < FOOT_LANDED_SHARE * reaches[i];
+			actor->foot_step[i] = -1.0f;
+			actor->foot_shift[i][0] = actor->foot_shift[i][1] = 0.0f;
+			actor->foot_speed[i][0] = actor->foot_speed[i][1] = 0.0f;
+			actor->foot_yaw[i] = actor->foot_planted[i] ? actor->yaw_radians : 0.0f;
+			actor->foot_normal[i][0] = actor->foot_normal[i][2] = 0.0f;
+			actor->foot_normal[i][1] = 1.0f;
+		}
+		off[i] = SDL_sqrtf((actor->foot_x[i] - places[i][0]) * (actor->foot_x[i] - places[i][0]) + (actor->foot_z[i] - places[i][1]) * (actor->foot_z[i] - places[i][1]));
+	}
+	actor->feet_known = true;
+	sets_out = walks && SDL_fabsf(actor->speed) < 1.2f * type->walk_meters_per_second;
+	to_step = holds && !walks ? foot_to_step(actor, off, reaches) : -1;
+	for (int i = 0; i < 4; i++)
+	{
+		const actor_leg_t *leg = &type->legs[i];
+		const float *ankle = global[leg->foot].translation;
+		const float *toes = global[leg->toes].translation;
+		bool was_planted = actor->foot_planted[i];
+		float before[2] = { actor->foot_x[i], actor->foot_z[i] };
+		float foot[3] = { (ankle[0] - toes[0]) * actor->scale, (ankle[1] - toes[1]) * actor->scale, (ankle[2] - toes[2]) * actor->scale };
+		float up = lifts[i];
+		float foot_turn;
+		float planted;
+		float turn_foot[4];
+		float tilt_foot[4];
+		float temporary[4];
+		float world_rotation[4];
+		float foot_rotation[4];
+		float part[3];
+		float target[3];
+
+		// Where it is over the map
+		if (was_planted && (!holds || lifts[i] > FOOT_LIFTED_SHARE * reaches[i] || i == to_step || (sets_out && off[i] > FOOT_STRAY_SHARE * reaches[i])))
+		{
+			actor->foot_planted[i] = false;
+			actor->foot_yaw[i] = SDL_clamp(wrap_angle(actor->foot_yaw[i] - actor->yaw_radians), -FOOT_TURN_MOST, FOOT_TURN_MOST);
+			actor->foot_shift[i][0] = actor->foot_x[i] - places[i][0];
+			actor->foot_shift[i][1] = actor->foot_z[i] - places[i][1];
+			if (lifts[i] <= FOOT_LIFTED_SHARE * reaches[i] && holds)
+			{
+				actor->foot_step[i] = 0.0f;
+				actor->foot_from[i][0] = actor->foot_x[i];
+				actor->foot_from[i][1] = actor->foot_z[i];
+				actor->feet_rest_seconds = 0.0f;
+			}
+		}
+		if (actor->foot_planted[i])
+		{
+			// (walking, its clip and its body not quite at one: drawn after)
+			if (off[i] > FOOT_STRAY_SHARE * reaches[i] && walks)
+			{
+				float kept = FOOT_STRAY_SHARE * reaches[i] / off[i];
+
+				actor->foot_x[i] = places[i][0] + (actor->foot_x[i] - places[i][0]) * kept;
+				actor->foot_z[i] = places[i][1] + (actor->foot_z[i] - places[i][1]) * kept;
+			}
+		}
+		else
+		{
+			float left = SDL_expf(-seconds / FOOT_SHIFT_SECONDS);
+
+			actor->foot_yaw[i] *= left;
+			if (actor->foot_step[i] >= 0.0f)
+			{
+				float along;
+
+				// (its clip lifts it now: that takes it on)
+				actor->foot_step[i] = SDL_min(actor->foot_step[i] + seconds / (FOOT_STEP_SECONDS * SDL_sqrtf(reaches[i])), 1.0f);
+				along = smoothstep_float(0.0f, 1.0f, actor->foot_step[i]);
+				actor->foot_x[i] = actor->foot_from[i][0] + (places[i][0] - actor->foot_from[i][0]) * along;
+				actor->foot_z[i] = actor->foot_from[i][1] + (places[i][1] - actor->foot_from[i][1]) * along;
+				actor->foot_shift[i][0] = actor->foot_x[i] - places[i][0];
+				actor->foot_shift[i][1] = actor->foot_z[i] - places[i][1];
+				up += FOOT_STEP_UP_SHARE * reaches[i] * SDL_sinf(3.14159265f * actor->foot_step[i]);
+				if (actor->foot_step[i] >= 1.0f || lifts[i] > FOOT_LIFTED_SHARE * reaches[i])
+				{
+					actor->foot_step[i] = -1.0f;
+				}
+			}
+			else
+			{
+				actor->foot_shift[i][0] *= left;
+				actor->foot_shift[i][1] *= left;
+				actor->foot_x[i] = places[i][0] + actor->foot_shift[i][0];
+				actor->foot_z[i] = places[i][1] + actor->foot_shift[i][1];
+			}
+			if (holds && actor->foot_step[i] < 0.0f && lifts[i] < FOOT_LANDED_SHARE * reaches[i] && !was_planted)
+			{
+				actor->foot_planted[i] = true;
+				actor->foot_yaw[i] = wrap_angle(actor->yaw_radians + actor->foot_yaw[i]);
+			}
+		}
+		if (seconds > 0.0f && known)
+		{
+			actor->foot_speed[i][0] = (actor->foot_x[i] - before[0]) / seconds;
+			actor->foot_speed[i][1] = (actor->foot_z[i] - before[1]) / seconds;
+		}
+		// The foot turned as it came down, and with the ground there
+		foot_turn = actor->foot_planted[i] ? SDL_clamp(wrap_angle(actor->foot_yaw[i] - actor->yaw_radians), -FOOT_TURN_MOST, FOOT_TURN_MOST) : actor->foot_yaw[i];
+		turn_foot[0] = turn_foot[2] = 0.0f;
+		turn_foot[1] = SDL_sinf(0.5f * (turn + foot_turn));
+		turn_foot[3] = SDL_cosf(0.5f * (turn + foot_turn));
+		planted = 1.0f - SDL_clamp(up / IK_LIFTED_METERS, 0.0f, 1.0f);
+		quaternion_between(model_up, actor->foot_normal[i], tilt_foot);
+		{
+			float angle = 2.0f * SDL_acosf(SDL_clamp(SDL_fabsf(tilt_foot[3]), 0.0f, 1.0f));
+
+			quaternion_scale(tilt_foot, planted * (angle > IK_TILT_MAXIMUM_RADIANS ? IK_TILT_MAXIMUM_RADIANS / angle : 1.0f));
+		}
+		quaternion_multiply(tilt_foot, turn_foot, temporary);
+		quaternion_multiply(temporary, global[leg->foot].rotation, world_rotation);
+		quaternion_multiply(inverse, world_rotation, foot_rotation);
+		// Its ankle: over its toes, those on (or so far over) the ground
+		quaternion_rotate(temporary, foot, part);
+		part[0] += actor->foot_x[i] - actor->x;
+		part[1] += actor->foot_height[i] + up + leg->bind_toes[1] * actor->scale - (actor->y - actor->root_lift);
+		part[2] += actor->foot_z[i] - actor->z;
+		quaternion_rotate(inverse, part, target);
+		// (let go of the ground, jumping, swimming: as its clip has it)
+		for (int k = 0; k < 3; k++)
+		{
+			target[k] = ankle[k] + (target[k] / actor->scale - ankle[k]) * actor->ik_weight;
+		}
+		if (actor->ik_weight < 1.0f)
+		{
+			const float *own = global[leg->foot].rotation;
+			float sign = own[0] * foot_rotation[0] + own[1] * foot_rotation[1] + own[2] * foot_rotation[2] + own[3] * foot_rotation[3] < 0.0f ? -1.0f : 1.0f;
+			float length = 0.0f;
+
+			for (int k = 0; k < 4; k++)
+			{
+				foot_rotation[k] = own[k] + (sign * foot_rotation[k] - own[k]) * actor->ik_weight;
+				length += foot_rotation[k] * foot_rotation[k];
+			}
+			for (int k = 0; k < 4; k++)
+			{
+				foot_rotation[k] /= SDL_max(SDL_sqrtf(length), 1e-6f);
+			}
+		}
+		bend_leg(model, leg, global, target, foot_rotation, pose);
+	}
+	actor_model_compose_global(model, pose, global);
+	actor_model_global_rows(model, global, actor->bone_rows);
+}
+
 static void place_feet(const actors_t *actors, actor_t *actor, const actor_model_t *model, actor_file_key_t *pose)
 {
 	static const float model_up[3] = { 0.0f, 1.0f, 0.0f };
@@ -1625,6 +2075,11 @@ static void update_pose(const actors_t *actors, actor_t *actor)
 	{
 		actor->root_lift = (pose[0].translation[1] - model->bones[0].translation[1]) * actor->scale;
 	}
+	if (steps_on_its_feet(&actors->types[actor->type]))
+	{
+		step_feet(actors, actor, model, pose);
+		return;
+	}
 	if (actors->types[actor->type].leg_count > 0)
 	{
 		place_feet(actors, actor, model, pose);
@@ -1687,6 +2142,7 @@ void actors_update(actors_t *actors, float seconds)
 		actor_t *actor = &actors->actors[i];
 		const actor_model_t *model = model_of(actors, actor);
 
+		actor->feet_seconds = SDL_min(actor->feet_seconds + seconds, 1.0f);
 		if (actor->held)
 		{
 			continue;

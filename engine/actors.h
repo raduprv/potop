@@ -107,6 +107,8 @@ typedef struct
 	int lower;
 	int foot;
 	float bind_foot_height;            // the foot's height in the bind pose, model space: standing
+	int toes;                          // what it stands on: the foot's own next bone, or the foot itself
+	float bind_toes[3];                // where that is in the bind pose, model space
 } actor_leg_t;
 
 typedef struct
@@ -367,6 +369,20 @@ typedef struct
 	float foot_height[ACTOR_MAX_LEGS]; // foot_ground eased: what the foot is put on
 	float foot_weight[ACTOR_MAX_LEGS]; // how much the leg bends for it: 1 on an object's top, 0 on the terrain (eased)
 	float foot_normal[ACTOR_MAX_LEGS][3];
+	// One on four legs (steps_on_its_feet): a foot that is down stays where
+	// it came down on the map while its body goes on over it, till its clip
+	// lifts it; standing, one left too far behind (its body pushed, turned)
+	// is taken after it in a step of its own. foot_x, foot_z are then its
+	// toes', foot_height what is under them
+	bool foot_planted[ACTOR_MAX_LEGS];
+	float foot_step[ACTOR_MAX_LEGS];     // that step's way done, 0..1 (below 0: none)
+	float foot_from[ACTOR_MAX_LEGS][2];  // ...and where it began
+	float foot_shift[ACTOR_MAX_LEGS][2]; // in the air: how far off its clip's place still (gone before it lands)
+	float foot_yaw[ACTOR_MAX_LEGS];      // which way its body faced as it came down (planted), or how far it is still turned from it
+	float foot_speed[ACTOR_MAX_LEGS][2]; // meters a second over the map
+	float foot_ahead[ACTOR_MAX_LEGS];    // the ground where it is about to be
+	float feet_seconds;                  // since the feet were last placed (what is not drawn is not posed)
+	float feet_rest_seconds;             // since one last took such a step
 	float ik_weight;
 	// Moving
 	bool moving;

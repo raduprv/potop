@@ -339,7 +339,7 @@ bool stage_ground_create(stage_ground_t *ground, terrain_t *terrain, stage_scene
 	{
 		for (int k = 0; k < 4; k++)
 		{
-			thing_add(ground, STAGE_BLOCK, STAGE_START_X + (k % 2 == 0 ? 0.32f : -0.32f), STAGE_START_Z + 1.8f + 1.6f * (float)k, 0.27f, k < 2 ? 0.25f : 0.6f, 0.22f, 0.0f);
+			thing_add(ground, STAGE_BLOCK, STAGE_START_X + (k % 2 == 0 ? 0.27f : -0.27f), STAGE_START_Z + 1.8f + 1.6f * (float)k, 0.27f, k < 2 ? 0.25f : 0.6f, 0.22f, 0.0f);
 		}
 	}
 	else if (scene == STAGE_LOGS)
