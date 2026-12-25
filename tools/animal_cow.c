@@ -12,7 +12,7 @@
 static void cow_bones(animal_t *animal)
 {
 	static const char *const tail_names[6] = { "tail_1", "tail_2", "tail_3", "tail_4", "tail_5", "tail_6" };
-	static const float tail[6][2] = { { 0.450f, -0.236f }, { 0.404f, -0.262f }, { 0.340f, -0.268f }, { 0.270f, -0.268f }, { 0.200f, -0.267f }, { 0.136f, -0.266f } };
+	static const float tail[6][2] = { { 0.442f, -0.250f }, { 0.406f, -0.272f }, { 0.342f, -0.288f }, { 0.272f, -0.289f }, { 0.200f, -0.288f }, { 0.136f, -0.287f } };
 	static const float front_joints[LEG_BONES][3] = { { 0.040f, 0.440f, 0.165f }, { 0.064f, 0.320f, 0.248f }, { 0.058f, 0.250f, 0.178f },
 		{ 0.050f, 0.136f, 0.194f }, { 0.048f, 0.046f, 0.190f } };
 	static const float hind_joints[LEG_BONES][3] = { { 0.030f, 0.435f, -0.150f }, { 0.060f, 0.402f, -0.172f }, { 0.068f, 0.306f, -0.098f },

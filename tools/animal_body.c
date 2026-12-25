@@ -327,6 +327,44 @@ static float flesh_distance(const flesh_t *flesh, vector_t p)
 
 // The bones a vertex moves with: those whose flesh is nearest, eased from
 // one to the next over the joint
+// How much a bone may move the skin at a point, its distances to all of
+// them known: a leg's lower bones nothing of the trunk or the udder by
+// them, a tail that hangs nothing of the rump and the legs, nor they of it
+static float bone_reach(const float *nearest, int bone)
+{
+	const float over = 0.012f;
+	float trunk = 1e9f;
+	float tail = 1e9f;
+	float rest = 1e9f;
+	float of_tail;
+
+	for (int k = 0; k < ANIMAL_BONES; k++)
+	{
+		if (k > BONE_TAIL_1 && k <= BONE_TAIL_6)
+		{
+			tail = fminf(tail, nearest[k]);
+		}
+		else if (k != BONE_TAIL_1)
+		{
+			rest = fminf(rest, nearest[k]);
+			trunk = k < BONE_LEGS ? fminf(trunk, nearest[k]) : trunk;
+		}
+	}
+	of_tail = number_ease((rest - tail) / 0.024f + 0.5f);
+	if (bone >= BONE_TAIL_1 && bone <= BONE_TAIL_6)
+	{
+		return bone == BONE_TAIL_1 ? 1.0f : of_tail;
+	}
+	if (bone >= BONE_LEGS && (bone - BONE_LEGS) % LEG_BONES >= LEG_LOWER)
+	{
+		int first = bone - (bone - BONE_LEGS) % LEG_BONES;
+		float thigh = fminf(nearest[first + LEG_BLADE], nearest[first + LEG_UPPER]);
+
+		return (1.0f - of_tail) * fmaxf(number_ease((trunk - thigh) / over + 0.5f), number_ease((trunk - nearest[bone]) / over));
+	}
+	return 1.0f - of_tail;
+}
+
 static void vertex_bones(const flesh_t *flesh, actor_file_vertex_t *vertex)
 {
 	float nearest[ANIMAL_BONES];
@@ -358,6 +396,7 @@ static void vertex_bones(const flesh_t *flesh, actor_file_vertex_t *vertex)
 		{
 			continue;
 		}
+		share *= flesh->heavy ? bone_reach(nearest, bone) : 1.0f;
 		if (share < 0.03f)
 		{
 			continue;
@@ -796,7 +835,8 @@ bool animal_make(animal_t *animal, const animal_kind_t *kind, float cell_meters)
 	animal->kind = kind;
 	flesh->nose_z = kind->nose_z;
 	flesh->melt = FLESH_MELT_METERS * (kind->softer > 0.0f ? kind->softer : 1.0f);
-	flesh->blend = SKIN_BLEND_METERS;
+	flesh->blend = SKIN_BLEND_METERS * (kind->softer > 0.0f ? 1.25f : 1.0f);
+	flesh->heavy = kind->softer > 0.0f;
 	flesh->fur_least = kind->softer > 0.0f ? 0.0003f : 0.0008f;
 	flesh->eye_bare = kind == &animal_deer || kind == &animal_stag || kind == &animal_bear || kind == &animal_cow || kind == &animal_cow_brown ? kind->eye_meters - 0.0016f : 0.0095f;
 	flesh->eye_ease = kind == &animal_deer || kind == &animal_stag || kind == &animal_bear || kind == &animal_cow || kind == &animal_cow_brown ? 0.0050f : 0.012f;

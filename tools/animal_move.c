@@ -1559,40 +1559,48 @@ bool bear_moves(const animal_t *animal, animal_moves_t *moves)
 	return ok;
 }
 
-// The cow's. (Its body first: these are the deer's yet, slower, till they
-// are made after films of cows)
+// The cow's, after films of cows on a road and let out to grass in spring.
+// (Lying down and getting up are not made yet; its trot is the deer's,
+// slower)
 bool cow_moves(const animal_t *animal, animal_moves_t *moves)
 {
 	way_t idle = {
 		.name = "idle", .seconds = 7.0f, .still = true, .blade_swing = { 1.0f, 0.0f }, .bob = 0.0008f, .bob_times = 2, .neck_up = 0.02f, .head_up = -0.62f, .blinks = true,
 		.tail_wave = 0.10f, .tail_times = 3
 	};
+	// Its hind foot comes down in the front one's print just as that lifts;
+	// the front one is folded up at the knee, its hoof thrown back, the hind
+	// one hardly clears the ground. Its head low, nodding as each front foot
+	// lands
 	way_t walk = {
-		.name = "walk", .seconds = 1.30f, .meters = 0.48f,
-		// (hind left, front left, hind right, front right)
-		.touch = { 0.24f, 0.74f, 0.0f, 0.5f }, .duty = { 0.62f, 0.62f }, .ahead = { 0.012f, 0.004f }, .inward = { 0.018f, 0.018f }, .lift = { 0.040f, 0.032f },
-		.lean = { { -0.16f, 0.02f, 0.55f, 1.35f, -0.10f }, { -0.12f, 0.00f, 0.50f, 0.75f, -0.10f } }, .blade_swing = { 2.2f, 0.0f },
-		.height = -0.010f, .bob = 0.0045f, .bob_phase = 0.10f, .bob_times = 2, .sway = 0.004f, .roll = 0.018f, .twist = 0.025f,
-		.neck_up = -0.12f, .head_up = -0.55f, .head_nod = 0.030f, .tail_wave = 0.10f
+		.name = "walk", .seconds = 1.25f, .meters = 0.44f,
+		// (front left, front right, hind left, hind right)
+		.touch = { 0.27f, 0.77f, 0.0f, 0.5f }, .duty = { 0.67f, 0.68f }, .ahead = { 0.014f, 0.000f }, .inward = { 0.020f, 0.020f }, .lift = { 0.046f, 0.024f },
+		.lean = { { -0.20f, 0.00f, 0.36f, 1.62f, -0.18f }, { -0.14f, 0.00f, 0.52f, 0.70f, -0.12f } }, .blade_swing = { 2.4f, 0.0f },
+		.height = -0.013f, .bob = 0.0040f, .bob_phase = 0.10f, .bob_times = 2, .sway = 0.005f, .roll = 0.022f, .twist = 0.030f,
+		.neck_up = -0.20f, .head_up = -0.66f, .head_nod = 0.055f, .tail_wave = 0.14f
 	};
 	way_t trot = {
-		.name = "trot", .seconds = 0.72f, .meters = 0.80f,
-		.touch = { 0.0f, 0.5f, 0.5f, 0.0f }, .duty = { 0.36f, 0.36f }, .ahead = { 0.012f, 0.010f }, .inward = { 0.020f, 0.020f }, .lift = { 0.095f, 0.075f },
-		.lean = { { -0.18f, 0.02f, 0.70f, 1.65f, -0.15f }, { -0.15f, 0.00f, 0.60f, 1.00f, -0.15f } }, .blade_swing = { 2.4f, 0.0f },
-		.height = -0.012f, .bob = 0.0110f, .bob_phase = -0.42f, .bob_times = 2, .roll = 0.008f, .twist = 0.020f,
-		.neck_up = -0.08f, .head_up = -0.50f, .head_nod = 0.012f, .tail_up = 0.45f, .tail_wave = 0.06f
+		.name = "trot", .seconds = 0.76f, .meters = 0.68f,
+		.touch = { 0.0f, 0.5f, 0.5f, 0.0f }, .duty = { 0.42f, 0.42f }, .ahead = { 0.012f, 0.004f }, .inward = { 0.020f, 0.020f }, .lift = { 0.062f, 0.046f },
+		.lean = { { -0.18f, 0.02f, 0.65f, 1.60f, -0.15f }, { -0.15f, 0.00f, 0.55f, 0.90f, -0.15f } }, .blade_swing = { 2.4f, 0.0f },
+		.height = -0.012f, .bob = 0.0080f, .bob_phase = -0.42f, .bob_times = 2, .roll = 0.010f, .twist = 0.022f,
+		.neck_up = -0.14f, .head_up = -0.60f, .head_nod = 0.020f, .tail_up = 0.55f, .tail_wave = 0.08f
 	};
+	// Heavy, never off the ground for long: both hind feet, then both front
+	// ones; the hind ones push it nose up and stay behind, the rump is thrown
+	// up over the front ones. The tail up, its end whipping
 	way_t run = {
-		.name = "run", .seconds = 0.56f, .meters = 1.10f,
-		.touch = { 0.65f, 0.53f, 0.0f, 0.09f }, .duty = { 0.140f, 0.150f }, .ahead = { 0.010f, 0.045f }, .inward = { 0.022f, 0.018f }, .lift = { 0.130f, 0.110f },
-		.lean = { { -0.22f, 0.05f, 0.95f, 1.95f, -0.20f }, { -0.20f, 0.05f, 0.90f, 1.35f, -0.25f } }, .blade_swing = { 2.4f, 0.0f },
-		.height = -0.018f, .bob = 0.024f, .bob_phase = 0.76f, .bob_times = 1, .rock = 0.110f, .rock_phase = 0.10f, .arch = 0.05f, .flex = 0.20f, .flex_phase = 0.31f,
-		.neck_up = -0.12f, .head_up = -0.45f, .head_nod = 0.04f, .tail_up = 0.50f, .tail_wave = 0.05f, .ears_back = 0.35f
+		.name = "run", .seconds = 0.54f, .meters = 0.66f,
+		.touch = { 0.54f, 0.64f, 0.0f, 0.09f }, .duty = { 0.37f, 0.37f }, .ahead = { 0.022f, -0.018f }, .inward = { 0.018f, 0.014f }, .lift = { 0.075f, 0.075f },
+		.lean = { { -0.24f, 0.00f, 0.45f, 1.75f, -0.22f }, { -0.18f, 0.05f, 0.75f, 1.30f, -0.18f } }, .blade_swing = { 2.4f, 0.0f },
+		.height = -0.016f, .bob = 0.010f, .bob_phase = 0.75f, .bob_times = 1, .rock = 0.105f, .rock_phase = 0.95f, .arch = 0.02f, .flex = 0.09f, .flex_phase = 0.30f,
+		.neck_up = -0.16f, .head_up = -0.60f, .head_nod = 0.05f, .tail_up = 1.65f, .tail_wave = 0.10f, .tail_loose = 2.5f, .ears_back = 0.30f
 	};
 	// (grazing)
 	way_t eat = {
-		.name = "eat", .seconds = 6.0f, .still = true, .graze = true, .blade_swing = { 1.0f, 0.0f }, .ahead = { 0.050f, 0.000f },
-		.height = -0.026f, .pitch = -0.17f, .arch = 0.06f, .neck_up = -0.95f, .head_up = -1.05f, .tail_wave = 0.25f, .tail_times = 5
+		.name = "eat", .seconds = 6.0f, .still = true, .graze = true, .blade_swing = { 1.0f, 0.0f }, .ahead = { 0.022f, 0.000f },
+		.height = -0.012f, .pitch = -0.075f, .arch = 0.05f, .neck_up = -1.30f, .head_up = -1.22f, .tail_wave = 0.25f, .tail_times = 5
 	};
 	way_t bent = walk;
 	bool ok;
@@ -1631,7 +1639,7 @@ bool cow_moves(const animal_t *animal, animal_moves_t *moves)
 		bent.bend = way * 0.55f;
 		ok = add_way(animal, moves, &bent);
 	}
-	ok = ok && add_jump(animal, moves, &idle) && add_leap(animal, moves, &run) && add_way(animal, moves, &eat) && add_die(animal, moves, &idle);
+	ok = ok && add_way(animal, moves, &eat) && add_die(animal, moves, &idle);
 	if (!ok)
 	{
 		animal_moves_destroy(moves);

@@ -166,12 +166,16 @@ static bool write_numbers(const animal_kind_t *kind, const animal_moves_t *moves
 	size += snprintf(made + size, sizeof(made) - (size_t)size, "turn_degrees_per_second = %.0f\npivot_degrees_per_second = %.0f\nspot_turn_degrees = 0\n", (double)p->turn_degrees_per_second,
 		(double)p->turn_degrees_per_second);
 	size += snprintf(made + size, sizeof(made) - (size_t)size, "ground_align = 1\n%s", kind->settings);
-	size += snprintf(made + size, sizeof(made) - (size_t)size, "jump_takeoff_pitch_degrees = %.1f\njump_landing_pitch_degrees = %.1f\n", (double)p->jump_pitch[0], (double)p->jump_pitch[1]);
-	size += snprintf(made + size, sizeof(made) - (size_t)size, "jump_center_meters = %.3f\njump_center_ahead_meters = %.3f\n", (double)p->jump_center[0], (double)p->jump_center[1]);
-	size += snprintf(made + size, sizeof(made) - (size_t)size, "jump_start_center_meters = %.3f\njump_land_center_meters = %.3f\n", (double)p->jump_ends[0], (double)p->jump_ends[1]);
-	size += snprintf(made + size, sizeof(made) - (size_t)size, "leap_takeoff_pitch_degrees = %.1f\nleap_landing_pitch_degrees = %.1f\n", (double)p->leap_pitch[0], (double)p->leap_pitch[1]);
-	size += snprintf(made + size, sizeof(made) - (size_t)size, "leap_center_meters = %.3f\nleap_center_ahead_meters = %.3f\n", (double)p->leap_center[0], (double)p->leap_center[1]);
-	size += snprintf(made + size, sizeof(made) - (size_t)size, "leap_start_center_meters = %.3f\nleap_land_center_meters = %.3f\n", (double)p->leap_ends[0], (double)p->leap_ends[1]);
+	// (one that does not jump has neither clip)
+	if (p->jump_center[0] > 0.0f)
+	{
+		size += snprintf(made + size, sizeof(made) - (size_t)size, "jump_takeoff_pitch_degrees = %.1f\njump_landing_pitch_degrees = %.1f\n", (double)p->jump_pitch[0], (double)p->jump_pitch[1]);
+		size += snprintf(made + size, sizeof(made) - (size_t)size, "jump_center_meters = %.3f\njump_center_ahead_meters = %.3f\n", (double)p->jump_center[0], (double)p->jump_center[1]);
+		size += snprintf(made + size, sizeof(made) - (size_t)size, "jump_start_center_meters = %.3f\njump_land_center_meters = %.3f\n", (double)p->jump_ends[0], (double)p->jump_ends[1]);
+		size += snprintf(made + size, sizeof(made) - (size_t)size, "leap_takeoff_pitch_degrees = %.1f\nleap_landing_pitch_degrees = %.1f\n", (double)p->leap_pitch[0], (double)p->leap_pitch[1]);
+		size += snprintf(made + size, sizeof(made) - (size_t)size, "leap_center_meters = %.3f\nleap_center_ahead_meters = %.3f\n", (double)p->leap_center[0], (double)p->leap_center[1]);
+		size += snprintf(made + size, sizeof(made) - (size_t)size, "leap_start_center_meters = %.3f\nleap_land_center_meters = %.3f\n", (double)p->leap_ends[0], (double)p->leap_ends[1]);
+	}
 	keep_lines(ini, made, kept, sizeof(kept));
 	if (ini != NULL)
 	{

@@ -49,6 +49,7 @@ typedef struct
 	float nose_z;                          // no fur past this
 	float eye_bare;                        // nor so near its eyes' middles
 	float melt;                            // how far one cone melts into the next
+	bool heavy;                            // a bone moves only the skin it is joined to, not what hangs or lies by it (an udder by a shin)
 	float fur_least;                       // shorter fur is none
 	float blend;                           // how far a joint's bend spreads over the skin
 	float eye_ease;                        // from there on it grows to its length in so far
@@ -82,7 +83,8 @@ typedef struct animal_kind_s
 	// through the back); 0: as they come
 	float fold_least;
 	// How far its parts melt into one another, against the fox's (0: as
-	// much): more for a heavy, smooth one
+	// much): more for a heavy, smooth one (its joints' bends spread wider
+	// over the skin too)
 	float softer;
 	float cell_meters;                     // how fine its triangles are, if not told
 	// How many times bigger than its numbers it is made at the end (0: as
