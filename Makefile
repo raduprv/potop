@@ -170,7 +170,7 @@ RAYS_BINARIES = data/shaders/spirv/ambient_occlusion.frag.rays.spv
 WINDOW_SHADERS = terrain.frag terrain_map.frag
 WINDOW_BINARIES = $(WINDOW_SHADERS:%=data/shaders/spirv/%.window.spv)
 SHADOWS_SHADERS = terrain.frag terrain_map.frag grass.frag
-SHADOWS_TABLE_SHADERS = object.frag prop.frag building.frag rock.frag
+SHADOWS_TABLE_SHADERS = object.frag prop.frag building.frag rock.frag plant.frag plant_bark.frag plant_leaves_lit.frag
 SHADOWS_BINARIES = $(SHADOWS_SHADERS:%=data/shaders/spirv/%.shadows.spv) $(SHADOWS_TABLE_SHADERS:%=data/shaders/spirv/%.table.shadows.spv)
 
 # (the objects' once more for the actors' fur: actor_fur.h)

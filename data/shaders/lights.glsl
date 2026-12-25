@@ -55,13 +55,18 @@ bool cluster_of(vec3 point, out uint cluster)
 // met from beneath). 1 seen, 0 hidden; hard
 layout(set = 4, binding = 2) uniform accelerationStructureEXT light_rays;
 #define LIGHT_SHADOW_CORE_METERS 0.3
+// (how far along the ray what is met does not count: 0, but for what is
+// drawn other than the rays' scene has it, the plants: plant_body.glsl)
+#ifndef LIGHT_SHADOW_START_METERS
+#define LIGHT_SHADOW_START_METERS 0.0
+#endif
 
 float light_seen(vec3 point, vec3 normal, vec3 to_light, float distance_squared)
 {
 	float away = sqrt(distance_squared);
 	float reach = away - LIGHT_SHADOW_CORE_METERS;
 
-	if (light_screen.w < 0.5 || reach <= 0.05)
+	if (light_screen.w < 0.5 || reach <= 0.05 + LIGHT_SHADOW_START_METERS)
 	{
 		return 1.0;
 	}
@@ -70,8 +75,8 @@ float light_seen(vec3 point, vec3 normal, vec3 to_light, float distance_squared)
 	vec3 origin = point + normal * (0.03 + 0.004 * length(point - eye_position));
 
 	rayQueryInitializeEXT(query, light_rays,
-		gl_RayFlagsTerminateOnFirstHitEXT | gl_RayFlagsCullBackFacingTrianglesEXT | gl_RayFlagsCullNoOpaqueEXT, 0xFF, origin, 0.0,
-		to_light / away, reach);
+		gl_RayFlagsTerminateOnFirstHitEXT | gl_RayFlagsCullBackFacingTrianglesEXT | gl_RayFlagsCullNoOpaqueEXT, 0xFF, origin,
+		LIGHT_SHADOW_START_METERS, to_light / away, reach);
 	while (rayQueryProceedEXT(query))
 	{
 	}

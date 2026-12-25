@@ -84,6 +84,12 @@ const float MOSS_IN_SHADE = 1.2;
 // seen looking towards the sun: scene.glsl's leaf_light, the settings')
 // (no room's light here: lights.glsl)
 #define LOCAL_LIGHT_NO_INDOOR
+// (a plant is in the rays' scene at a coarse level of detail, not the one
+// drawn, and still, not swaying: its own trunk as the rays have it may
+// lie over the bark's pixel. A light's ray starts this far from the
+// plant's pixel, past its own coarse self: what stands within that of it
+// casts no shadow on it)
+#define LIGHT_SHADOW_START_METERS 0.25
 #include "lights.glsl"
 
 // (centroid: as grass.frag's, the thin leaves' pixels partly covered shaded

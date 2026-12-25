@@ -2134,7 +2134,7 @@ void console_run_command(console_t *console, potop_t *potop, const char *line, c
 		SDL_Log("light_shadows %s (light_shadows on | off): the fires', torches' and windows' light %s", world->light_shadows ? "on" : "off",
 			!world->light_shadows ? "casts no shadows"
 				: (!gpu_rays_available() ? "would cast shadows, but the card has no rays"
-					: (world->ray_scene.on && world->ray_scene.made ? "casts shadows on the ground, the grass, the objects, rocks and buildings, a ray a light a pixel, within the rays' scene"
+					: (world->ray_scene.on && world->ray_scene.made ? "casts shadows on the ground, the grass, the plants, the objects, rocks and buildings, a ray a light a pixel, within the rays' scene"
 						: "would cast shadows, but the rays' scene is off (rays on)")));
 	}
 	else if (SDL_strcmp(command, "layout") == 0)

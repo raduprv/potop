@@ -271,11 +271,12 @@ static gpu_shader_t *load_material_shader(const char *name, uint32_t samplers, u
 	{
 		return gpu_load_shader(name, samplers, storage_buffers, uniform_buffers);
 	}
-	// (where the card has rays, the solid things' fragment shaders whose
+	// (where the card has rays, the things' and the plants' fragment shaders whose
 	// local lights cast shadows by them: lights.glsl's LIGHT_SHADOWS, the
 	// Makefile's SHADOWS_TABLE_SHADERS; the plain table ones if not built)
 	if (gpu_rays_available() && (SDL_strcmp(name, "object.frag") == 0 || SDL_strcmp(name, "prop.frag") == 0
-		|| SDL_strcmp(name, "building.frag") == 0 || SDL_strcmp(name, "rock.frag") == 0))
+		|| SDL_strcmp(name, "building.frag") == 0 || SDL_strcmp(name, "rock.frag") == 0 || SDL_strcmp(name, "plant.frag") == 0
+		|| SDL_strcmp(name, "plant_bark.frag") == 0 || SDL_strcmp(name, "plant_leaves_lit.frag") == 0))
 	{
 		gpu_shader_t *shader;
 
