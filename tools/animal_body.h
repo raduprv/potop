@@ -59,7 +59,9 @@ enum
 	LEG_BONES
 };
 
-#define ANIMAL_BONES (BONE_LEGS + LEG_COUNT * LEG_BONES)
+#define BONE_EYE_LEFT (BONE_LEGS + LEG_COUNT * LEG_BONES) // the right one's after it
+#define ANIMAL_BONES (BONE_EYE_LEFT + 2)
+#define MOUTH_ROWS 18                      // of its mouth's lining, from its corners to its lips' front
 
 typedef struct
 {
@@ -71,6 +73,12 @@ typedef struct
 typedef struct
 {
 	animal_bone_t bones[ANIMAL_BONES];
+	// Its mouth, where it is cut open (animal_kind.h, mouth_z): each row's
+	// middle, half its width, how much of it goes with the jaw, above and
+	// below the cut
+	vector_t mouth[MOUTH_ROWS];
+	float mouth_half[MOUTH_ROWS];
+	float mouth_jaw[MOUTH_ROWS][2];
 	actor_file_vertex_t *vertices;
 	float (*fur)[4];                   // a vertex each: the way it is combed (as long as it leans), its length
 	uint32_t vertex_count;

@@ -20,6 +20,9 @@ typedef struct
 	float meters;                          // gone in a cycle
 	float turn_degrees;                    // turned in a cycle (to its left)
 	bool still;                            // its feet stay where they are
+	float shut;                            // its eyes: 1: closed
+	bool blinks;                           // still: now and then
+	bool intent;                           // still, and no looking about of its own (an act's, asleep)
 	float touch[LEG_COUNT];                // when each foot comes down
 	float duty[2];                         // how much of the cycle it is on the ground
 	float ahead[2];                        // its place on the ground, ahead of where it stands
@@ -332,7 +335,7 @@ static void take_posture(const animal_t *animal, const way_t *way, const extra_t
 	vector_t shift = vector_of(way->sway * wave(phase + 0.10f), way->height + way->bob * wave((float)way->bob_times * phase + way->bob_phase) + extra->height,
 		extra->ahead);
 	float breath = way->still ? wave(phase * 2.0f) : 0.0f;
-	float look = way->still ? 0.35f * (number_ease((phase - 0.18f) / 0.07f) - number_ease((phase - 0.40f) / 0.08f))
+	float look = way->still && !way->intent ? 0.35f * (number_ease((phase - 0.18f) / 0.07f) - number_ease((phase - 0.40f) / 0.08f))
 		- 0.25f * (number_ease((phase - 0.62f) / 0.07f) - number_ease((phase - 0.85f) / 0.08f)) : 0.0f;
 	float neck_yaw = 0.5f * way->bend;
 	float neck_up = way->neck_up + extra->neck_up;
@@ -385,6 +388,16 @@ static void take_posture(const animal_t *animal, const way_t *way, const extra_t
 
 		hang(animal, posture, BONE_EAR_LEFT + k, turn_multiply(posture->turns[BONE_HEAD], turn_of((k == 0 ? 1.0f : -1.0f) * (0.4f * way->ears_back + flick),
 			way->ears_back, 0.0f)));
+	}
+	// Its eyes: closed, they are rolled down until their lids' color shows
+	for (int k = 0; k < 2; k++)
+	{
+		float blink = way->blinks ? expf(-powf((phase - 0.17f) / 0.010f, 2.0f)) + expf(-powf((phase - 0.58f) / 0.010f, 2.0f)) + expf(-powf((phase - 0.615f) / 0.010f, 2.0f)) : 0.0f;
+		vector_t out = animal->eyes_out[k];
+		vector_t across = vector_unit(vector_cross(vector_of(0.0f, 1.0f, 0.0f), out));
+
+		hang(animal, posture, BONE_EYE_LEFT + k, turn_multiply(posture->turns[BONE_HEAD],
+			turn_about(across.x, across.y, across.z, 1.62f * number_clamp(way->shut + blink, 0.0f, 1.0f))));
 	}
 	for (int k = 0; k < 6; k++)
 	{
@@ -1265,6 +1278,280 @@ bool deer_moves(const animal_t *animal, animal_moves_t *moves)
 		ok = add_way(animal, moves, &bent);
 	}
 	ok = ok && add_jump(animal, moves, &idle) && add_leap(animal, moves, &run) && add_way(animal, moves, &eat) && add_die(animal, moves, &idle);
+	if (!ok)
+	{
+		animal_moves_destroy(moves);
+	}
+	return ok;
+}
+
+// An act: something it does where it stands (lies down, rears up, strikes),
+// told by a few moments of it, eased from one to the next
+#define ACT_KEYS_MOST 10
+
+typedef struct
+{
+	float at;                              // seconds
+	float pitch;                           // the body's, nose up
+	float hip_up;                          // its hips, against standing
+	float hip_ahead;
+	float arch;
+	float bend;                            // to its left
+	float neck_up;
+	float head_up;
+	float jaw;
+	float ears_back;
+	float shut;                            // its eyes
+	// Its feet against where they stand (left, then right): out, up, ahead;
+	// how they lean
+	float front[2][4];
+	float hind[4];                         // both the same
+	// 1: the front paws not on their places but held before its chest: from
+	// the shoulder, as the chest lies (out, up, ahead)
+	float held[2];
+	float paw[2][3];
+} act_key_t;
+
+static float act_value(const act_key_t *keys, int count, size_t offset, float time)
+{
+	float at[ACT_KEYS_MOST];
+	float values[ACT_KEYS_MOST];
+
+	for (int k = 0; k < count; k++)
+	{
+		at[k] = keys[k].at;
+		values[k] = *(const float *)((const char *)&keys[k] + offset);
+	}
+	return curve_through(at, values, count, time);
+}
+
+static bool add_act(const animal_t *animal, animal_moves_t *moves, const way_t *idle, const char *name, const act_key_t *keys, int count, bool loop, float breath)
+{
+	const float seconds = keys[count - 1].at;
+	const animal_bone_t *bones = animal->bones;
+	animal_clip_t *clip = clip_add(moves, name, seconds, loop, 60.0f);
+
+	if (clip == NULL)
+	{
+		return false;
+	}
+	for (uint32_t frame = 0; frame < clip->frame_count; frame++)
+	{
+		float phase = (float)frame / (float)(clip->frame_count - 1);
+		act_key_t now;
+		way_t way = *idle;
+		extra_t extra = { 0 };
+		posture_t posture;
+		vector_t hips = vector_subtract(bones[leg_bone(LEG_HIND_LEFT, LEG_UPPER)].place, bones[BONE_SPINE_2].place);
+		vector_t turned;
+
+		for (size_t offset = 0; offset < sizeof(now); offset += sizeof(float))
+		{
+			*(float *)((char *)&now + offset) = act_value(keys, count, offset, phase * seconds);
+		}
+		way.intent = true;
+		way.pitch = now.pitch;
+		way.arch = now.arch + breath * 0.5f * wave(phase * 2.0f);
+		way.bend = now.bend;
+		way.neck_up = now.neck_up;
+		way.head_up = now.head_up;
+		way.jaw = now.jaw;
+		way.shut = now.shut;
+		way.ears_back = now.ears_back;
+		// (the body turns about its hips, those go where told)
+		hips.x = 0.0f;
+		turned = turn_vector(turn_of(0.0f, now.pitch, 0.0f), hips);
+		way.height = now.hip_up + hips.y - turned.y + breath * 0.06f * wave(phase * 2.0f);
+		extra.ahead = now.hip_ahead + hips.z - turned.z;
+		for (int pass = 0; pass < 2; pass++)
+		{
+			for (int leg = 0; leg < LEG_COUNT; leg++)
+			{
+				int side = side_of(leg) > 0.0f ? 0 : 1;
+				const float *foot = is_front(leg) ? now.front[side] : now.hind;
+				vector_t place = vector_add(bones[leg_bone(leg, LEG_TOES)].place, vector_of(side_of(leg) * foot[0], foot[1], foot[2]));
+
+				if (is_front(leg) && pass == 1)
+				{
+					vector_t paw = vector_of(side_of(leg) * now.paw[side][0], now.paw[side][1], now.paw[side][2]);
+
+					place = vector_mix(place, vector_add(posture.places[leg_bone(leg, LEG_UPPER)], turn_vector(posture.turns[BONE_CHEST], paw)), number_clamp(now.held[side], 0.0f, 1.0f));
+				}
+				extra.tuck[leg] = 1.0f;
+				extra.tuck_place[leg] = place;
+				extra.tuck_lean[leg] = foot[3];
+			}
+			take_posture(animal, &way, &extra, 0.0f, &posture);
+		}
+		pose_of(animal, &posture, &clip->frames[frame]);
+		clip->overreach_meters = fmaxf(clip->overreach_meters, posture.overreach);
+	}
+	return true;
+}
+
+// The bear's, after films: the walk on its soles, rolling, 1.47 s a cycle,
+// each hind foot down a little before the front one of its side; the
+// gallop, its feet down one after the other, 0.55 s in the film, quicker
+// here for its speed; rearing up to look round, its forepaws hanging. And
+// what the game has its bear do (game/bear.c): lie down, sleep, get up,
+// roar, strike. (Lengths as big as the fox: animal_kind.h, size)
+bool bear_moves(const animal_t *animal, animal_moves_t *moves)
+{
+	way_t idle = {
+		.name = "idle", .seconds = 7.0f, .still = true, .blinks = true, .blade_swing = { 1.0f, 0.0f }, .bob = 0.0016f, .bob_times = 2, .neck_up = -0.04f, .head_up = -0.16f
+	};
+	way_t walk = {
+		.name = "walk", .seconds = 1.46f, .meters = 0.47f,
+		// (hind left, front left, hind right, front right)
+		.touch = { 0.19f, 0.69f, 0.0f, 0.5f }, .duty = { 0.72f, 0.74f }, .ahead = { 0.012f, 0.016f }, .inward = { 0.020f, 0.016f }, .lift = { 0.056f, 0.042f },
+		.lean = { { -0.10f, 0.02f, 0.60f, 1.15f, -0.20f }, { -0.05f, 0.00f, 0.70f, 0.85f, -0.10f } }, .blade_swing = { 2.0f, 0.0f },
+		.height = -0.008f, .bob = 0.0050f, .bob_phase = 0.10f, .bob_times = 2, .sway = 0.011f, .roll = 0.050f, .twist = 0.045f,
+		.neck_up = -0.26f, .head_up = -0.38f, .head_nod = 0.030f
+	};
+	way_t trot = {
+		.name = "trot", .seconds = 0.74f, .meters = 0.86f,
+		.touch = { 0.06f, 0.56f, 0.5f, 0.0f }, .duty = { 0.48f, 0.48f }, .ahead = { 0.010f, 0.018f }, .inward = { 0.022f, 0.018f }, .lift = { 0.066f, 0.052f },
+		.lean = { { -0.15f, 0.05f, 0.75f, 1.30f, -0.25f }, { -0.08f, 0.02f, 0.80f, 0.95f, -0.15f } }, .blade_swing = { 2.2f, 0.0f },
+		.height = -0.014f, .bob = 0.0080f, .bob_phase = -0.42f, .bob_times = 2, .sway = 0.005f, .roll = 0.030f, .twist = 0.035f,
+		.neck_up = -0.18f, .head_up = -0.26f, .head_nod = 0.020f
+	};
+	way_t run = {
+		.name = "run", .seconds = 0.48f, .meters = 1.43f,
+		.touch = { 0.63f, 0.44f, 0.0f, 0.21f }, .duty = { 0.25f, 0.25f }, .ahead = { 0.004f, 0.045f }, .inward = { 0.024f, 0.016f }, .lift = { 0.085f, 0.070f },
+		.lean = { { -0.25f, 0.10f, 0.95f, 1.45f, -0.30f }, { -0.15f, 0.05f, 0.95f, 1.10f, -0.25f } }, .blade_swing = { 2.2f, 0.0f },
+		.height = -0.020f, .bob = 0.016f, .bob_phase = 0.72f, .bob_times = 1, .rock = 0.130f, .rock_phase = 0.08f, .arch = 0.05f, .flex = 0.30f, .flex_phase = 0.29f,
+		.jaw = 0.10f, .neck_up = -0.06f, .head_up = -0.16f, .head_nod = 0.04f, .ears_back = 0.25f
+	};
+	way_t eat = {
+		.name = "eat", .seconds = 6.0f, .still = true, .graze = true, .blade_swing = { 1.0f, 0.0f }, .ahead = { -0.020f, 0.000f },
+		.height = -0.040f, .pitch = -0.20f, .arch = 0.12f, .neck_up = -1.12f, .head_up = -0.85f
+	};
+	const float lying[4] = { 0.028f, 0.0f, 0.052f, 0.0f };
+	const float forward[4] = { 0.010f, 0.0f, 0.150f, 0.05f };
+	// Down: the front first, then behind; its chin to its paws
+	act_key_t down[5] = {
+		{ .at = 0.0f, .neck_up = -0.04f, .head_up = -0.16f },
+		{ .at = 0.60f, .pitch = -0.20f, .hip_up = -0.020f, .arch = 0.10f, .neck_up = -0.20f, .head_up = -0.30f, .front = { { 0.004f, 0.012f, 0.070f, 0.25f }, { 0.004f, 0.0f, 0.020f, 0.0f } } },
+		{ .at = 1.10f, .pitch = -0.26f, .hip_up = -0.080f, .arch = 0.14f, .neck_up = -0.15f, .head_up = -0.20f },
+		{ .at = 1.70f, .pitch = -0.02f, .hip_up = -0.150f, .hip_ahead = -0.004f, .arch = 0.10f, .neck_up = -0.45f, .head_up = -0.15f },
+		{ .at = 2.20f, .pitch = 0.00f, .hip_up = -0.152f, .hip_ahead = -0.004f, .arch = 0.10f, .neck_up = -1.06f, .head_up = 0.02f, .shut = 1.0f }
+	};
+	act_key_t asleep[2];
+	act_key_t up[5];
+	// Up on its hind legs, a look to either side, down again
+	act_key_t rear[8] = {
+		{ .at = 0.0f, .neck_up = -0.04f, .head_up = -0.16f },
+		{ .at = 0.35f, .pitch = -0.06f, .hip_up = -0.035f, .arch = 0.12f, .neck_up = 0.05f, .head_up = -0.05f },
+		{ .at = 0.95f, .pitch = 0.75f, .hip_up = -0.030f, .hip_ahead = 0.030f, .neck_up = 0.05f, .head_up = -0.10f },
+		{ .at = 1.50f, .pitch = 1.30f, .hip_up = 0.004f, .hip_ahead = 0.046f, .neck_up = 0.00f, .head_up = -0.22f, .bend = 0.12f },
+		{ .at = 2.40f, .pitch = 1.32f, .hip_up = 0.006f, .hip_ahead = 0.048f, .neck_up = 0.02f, .head_up = -0.20f, .bend = 0.42f },
+		{ .at = 3.40f, .pitch = 1.32f, .hip_up = 0.006f, .hip_ahead = 0.048f, .neck_up = 0.02f, .head_up = -0.20f, .bend = -0.42f },
+		{ .at = 4.10f, .pitch = 0.70f, .hip_up = -0.020f, .hip_ahead = 0.030f, .neck_up = -0.05f, .head_up = -0.15f },
+		{ .at = 4.90f, .neck_up = -0.04f, .head_up = -0.16f }
+	};
+	// Its head low and out, then up with its mouth wide, stamping
+	act_key_t roar[7] = {
+		{ .at = 0.0f, .neck_up = -0.04f, .head_up = -0.16f },
+		{ .at = 0.35f, .pitch = -0.10f, .hip_up = -0.012f, .hip_ahead = -0.020f, .arch = 0.12f, .neck_up = -0.45f, .head_up = -0.35f, .jaw = 0.05f, .ears_back = 0.5f },
+		{ .at = 0.75f, .pitch = 0.06f, .hip_up = -0.020f, .hip_ahead = 0.030f, .neck_up = 0.10f, .head_up = 0.16f, .jaw = 0.62f, .ears_back = 0.9f, .shut = 0.15f, .bend = 0.10f },
+		{ .at = 1.25f, .pitch = 0.05f, .hip_up = -0.020f, .hip_ahead = 0.034f, .neck_up = 0.04f, .head_up = 0.10f, .jaw = 0.70f, .ears_back = 0.9f, .bend = -0.16f },
+		{ .at = 1.75f, .pitch = 0.02f, .hip_up = -0.018f, .hip_ahead = 0.030f, .neck_up = -0.06f, .head_up = 0.02f, .jaw = 0.60f, .ears_back = 0.9f, .bend = 0.12f },
+		{ .at = 2.15f, .pitch = -0.04f, .hip_up = -0.010f, .neck_up = -0.30f, .head_up = -0.25f, .jaw = 0.12f, .ears_back = 0.6f },
+		{ .at = 2.60f, .neck_up = -0.04f, .head_up = -0.16f }
+	};
+	// A blow of its right paw: half up, round and down, its mouth after it
+	act_key_t strike[7] = {
+		{ .at = 0.0f, .neck_up = -0.04f, .head_up = -0.16f, .ears_back = 0.6f },
+		{ .at = 0.22f, .pitch = 0.18f, .hip_up = -0.040f, .hip_ahead = -0.012f, .arch = 0.10f, .neck_up = -0.10f, .head_up = -0.05f, .jaw = 0.25f, .ears_back = 0.9f, .bend = -0.25f },
+		{ .at = 0.42f, .pitch = 0.62f, .hip_up = -0.025f, .hip_ahead = 0.040f, .neck_up = -0.10f, .head_up = 0.00f, .jaw = 0.55f, .ears_back = 0.9f, .bend = -0.35f },
+		{ .at = 0.58f, .pitch = 0.40f, .hip_up = -0.015f, .hip_ahead = 0.075f, .neck_up = -0.12f, .head_up = -0.05f, .jaw = 0.60f, .ears_back = 0.9f, .bend = 0.30f },
+		{ .at = 0.78f, .pitch = 0.02f, .hip_up = -0.030f, .hip_ahead = 0.070f, .arch = 0.06f, .neck_up = -0.30f, .head_up = -0.20f, .jaw = 0.45f, .ears_back = 0.8f, .bend = 0.25f },
+		{ .at = 1.00f, .pitch = -0.04f, .hip_up = -0.020f, .hip_ahead = 0.030f, .neck_up = -0.20f, .head_up = -0.20f, .jaw = 0.12f, .ears_back = 0.6f, .bend = 0.08f },
+		{ .at = 1.30f, .neck_up = -0.04f, .head_up = -0.16f }
+	};
+	way_t bent = walk;
+	bool ok;
+
+	for (int k = 2; k < 5; k++)
+	{
+		memcpy(down[k].front[0], forward, sizeof(forward));
+		memcpy(down[k].front[1], forward, sizeof(forward));
+	}
+	memcpy(down[3].hind, lying, sizeof(lying));
+	memcpy(down[4].hind, lying, sizeof(lying));
+	asleep[0] = down[4];
+	asleep[1] = down[4];
+	asleep[0].at = 0.0f;
+	asleep[1].at = 7.0f;
+	for (int k = 0; k < 5; k++)
+	{
+		up[k] = down[4 - k];
+		up[k].at = 0.80f * (down[4].at - down[4 - k].at);
+	}
+	for (int k = 2; k < 7; k++)
+	{
+		for (int side = 0; side < 2; side++)
+		{
+			const float hanging[3] = { 0.000f, -0.125f, -0.078f };
+
+			rear[k].held[side] = k == 2 || k == 6 ? 0.75f : 1.0f;
+			rear[k].front[side][3] = 0.75f;
+			memcpy(rear[k].paw[side], hanging, sizeof(hanging));
+		}
+	}
+	rear[4].paw[0][1] = -0.105f;
+	{
+		// (the right one: back and out, over, across and down)
+		const float blow[7][3] = { { 0.0f, -0.20f, 0.0f }, { 0.050f, -0.120f, 0.020f }, { 0.095f, 0.010f, 0.095f }, { 0.010f, -0.050f, 0.185f }, { -0.060f, -0.200f, 0.110f }, { -0.010f, -0.22f, 0.03f }, { 0.0f, -0.20f, 0.0f } };
+		const float other[7][3] = { { 0.0f, -0.20f, 0.0f }, { 0.0f, -0.180f, 0.010f }, { 0.010f, -0.130f, 0.060f }, { 0.010f, -0.160f, 0.080f }, { 0.0f, -0.20f, 0.0f }, { 0.0f, -0.20f, 0.0f }, { 0.0f, -0.20f, 0.0f } };
+		const float held[7][2] = { { 0.0f, 0.0f }, { 0.0f, 0.9f }, { 1.0f, 1.0f }, { 0.9f, 1.0f }, { 0.0f, 0.7f }, { 0.0f, 0.0f }, { 0.0f, 0.0f } };
+
+		for (int k = 0; k < 7; k++)
+		{
+			memcpy(strike[k].paw[0], other[k], sizeof(other[k]));
+			memcpy(strike[k].paw[1], blow[k], sizeof(blow[k]));
+			memcpy(strike[k].held, held[k], sizeof(held[k]));
+			strike[k].front[1][3] = k == 2 ? -0.5f : (k == 3 ? 0.4f : 0.0f);
+			// (down again a step ahead of where it stood)
+			strike[k].front[0][2] = strike[k].front[1][2] = k == 4 ? 0.075f : (k == 5 ? 0.045f : 0.0f);
+		}
+	}
+	memset(moves, 0, sizeof(*moves));
+	moves->jump_size = 1.0f;
+	moves->tuck_place[0] = vector_of(0.060f, 0.140f, 0.190f);
+	moves->tuck_place[1] = vector_of(0.062f, 0.110f, -0.235f);
+	moves->tuck_lean[0] = 1.20f;
+	moves->tuck_lean[1] = 1.00f;
+	moves->die_middle = 0.055f;
+	moves->die_half_width = 0.112f;
+	moves->die_place[0] = vector_of(0.075f, 0.085f, 0.225f);
+	moves->die_place[1] = vector_of(0.080f, 0.070f, -0.190f);
+	moves->die_lean[0] = 0.50f;
+	moves->die_lean[1] = 0.40f;
+	ok = add_ways(animal, moves, &idle, &walk, &trot, &run);
+	// Turning on the spot, step by step
+	bent.seconds = 1.20f;
+	bent.meters = 0.0f;
+	bent.duty[0] = bent.duty[1] = 0.64f;
+	bent.inward[0] = bent.inward[1] = 0.004f;
+	bent.ahead[0] = bent.ahead[1] = 0.0f;
+	bent.lean[0][2] = 0.30f;
+	bent.lean[1][2] = 0.35f;
+	bent.height = -0.016f;
+	moves->paces.turn_degrees_per_second = TURN_DEGREES / bent.seconds;
+	for (int side = 0; side < 2 && ok; side++)
+	{
+		float way = side == 0 ? 1.0f : -1.0f;
+
+		bent.name = side == 0 ? "turn_left" : "turn_right";
+		bent.turn_degrees = way * TURN_DEGREES;
+		bent.bend = way * 0.55f;
+		ok = add_way(animal, moves, &bent);
+	}
+	ok = ok && add_jump(animal, moves, &idle) && add_leap(animal, moves, &run) && add_way(animal, moves, &eat) && add_die(animal, moves, &idle)
+		&& add_act(animal, moves, &idle, "lie_down", down, 5, false, 0.0f) && add_act(animal, moves, &idle, "sleep_idle", asleep, 2, true, 0.05f)
+		&& add_act(animal, moves, &idle, "get_up", up, 5, false, 0.0f) && add_act(animal, moves, &idle, "idle_break", rear, 8, false, 0.0f)
+		&& add_act(animal, moves, &idle, "roar", roar, 7, false, 0.0f) && add_act(animal, moves, &idle, "attack", strike, 7, false, 0.0f);
 	if (!ok)
 	{
 		animal_moves_destroy(moves);

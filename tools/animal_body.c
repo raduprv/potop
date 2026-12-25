@@ -575,6 +575,211 @@ static void place_eyes(animal_t *animal, const flesh_t *flesh)
 	}
 }
 
+// A head's vertex's bones by its mouth's cut: what is above goes with the
+// head, what is below with the jaw, from its corners on
+static float mouth_share(const animal_t *animal, float z, float jaw, bool above_cut)
+{
+	float open = number_ease((z - animal->bones[BONE_HEAD].place.z - animal->kind->mouth_z) / 0.022f);
+
+	return above_cut ? jaw * (1.0f - open) : jaw + (1.0f - jaw) * open;
+}
+
+static float jaw_share(const actor_file_vertex_t *vertex)
+{
+	float jaw = 0.0f;
+
+	for (int k = 0; k < ACTOR_FILE_INFLUENCES; k++)
+	{
+		jaw += vertex->bones[k] == BONE_JAW ? (float)vertex->weights[k] / 255.0f : 0.0f;
+	}
+	return jaw;
+}
+
+static void jaw_share_set(actor_file_vertex_t *vertex, float jaw)
+{
+	memset(vertex->bones, 0, sizeof(vertex->bones));
+	memset(vertex->weights, 0, sizeof(vertex->weights));
+	vertex->bones[0] = BONE_HEAD;
+	vertex->bones[1] = BONE_JAW;
+	vertex->weights[1] = (uint8_t)(number_clamp(jaw, 0.0f, 1.0f) * 255.0f + 0.5f);
+	vertex->weights[0] = (uint8_t)(255 - vertex->weights[1]);
+}
+
+typedef struct
+{
+	uint32_t low;
+	uint32_t high;
+	uint32_t above;                        // its two new vertices, one for each lip
+	uint32_t below;
+} lip_t;
+
+#define LIPS_MOST 4096
+
+// Its lips cut apart: each edge over the cut in two, a vertex there for
+// either side
+static bool cut_mouth(animal_t *animal, const flesh_t *flesh)
+{
+	const animal_kind_t *kind = animal->kind;
+	vector_t head = animal->bones[BONE_HEAD].place;
+	vector_t corner = moved(head, 0.0f, kind->mouth_y, kind->mouth_z);
+	uint32_t old_count = animal->vertex_count;
+	uint32_t old_indices = animal->index_count;
+	lip_t *lips = malloc(LIPS_MOST * sizeof(lip_t));
+	actor_file_vertex_t *vertices = realloc(animal->vertices, (old_count + 2 * LIPS_MOST) * sizeof(*vertices));
+	float (*fur)[4] = realloc(animal->fur, (old_count + 2 * LIPS_MOST) * sizeof(*fur));
+	uint32_t *indices = realloc(animal->indices, (old_indices + 6 * LIPS_MOST) * sizeof(*indices));
+	int lip_count = 0;
+	float tip = 0.0f;
+
+	animal->vertices = vertices != NULL ? vertices : animal->vertices;
+	animal->fur = fur != NULL ? fur : animal->fur;
+	animal->indices = indices != NULL ? indices : animal->indices;
+	if (lips == NULL || vertices == NULL || fur == NULL || indices == NULL)
+	{
+		free(lips);
+		return false;
+	}
+	memset(fur[old_count], 0, 2 * LIPS_MOST * sizeof(*fur));
+	for (uint32_t t = 0; t < old_indices / 3; t++)
+	{
+		uint32_t at[3] = { indices[t * 3], indices[t * 3 + 1], indices[t * 3 + 2] };
+		float over[3];
+		int cut[3] = { -1, -1, -1 };
+		int cuts = 0;
+
+		for (int k = 0; k < 3; k++)
+		{
+			const float *p = vertices[at[k]].position;
+
+			over[k] = p[1] - corner.y - kind->mouth_slope * (p[2] - corner.z);
+		}
+		for (int k = 0; k < 3; k++)
+		{
+			int next = (k + 1) % 3;
+			uint32_t low = at[k] < at[next] ? at[k] : at[next];
+			uint32_t high = at[k] < at[next] ? at[next] : at[k];
+			float share;
+
+			if ((over[k] >= 0.0f) == (over[next] >= 0.0f))
+			{
+				continue;
+			}
+			share = over[k] / (over[k] - over[next]);
+			if (vertices[at[k]].position[2] + (vertices[at[next]].position[2] - vertices[at[k]].position[2]) * share <= corner.z)
+			{
+				continue;
+			}
+			for (int j = lip_count - 1; j >= 0 && cut[k] < 0; j--)
+			{
+				cut[k] = lips[j].low == low && lips[j].high == high ? j : -1;
+			}
+			if (cut[k] < 0 && lip_count < LIPS_MOST)
+			{
+				actor_file_vertex_t made = vertices[at[k]];
+				const actor_file_vertex_t *other = &vertices[at[next]];
+				vector_t n;
+				float jaw = jaw_share(&made) * (1.0f - share) + jaw_share(other) * share;
+
+				for (int c = 0; c < 3; c++)
+				{
+					made.position[c] += (other->position[c] - made.position[c]) * share;
+					made.normal[c] += (other->normal[c] - made.normal[c]) * share;
+				}
+				n = vector_unit(vector_of(made.normal[0], made.normal[1], made.normal[2]));
+				made.normal[0] = n.x;
+				made.normal[1] = n.y;
+				made.normal[2] = n.z;
+				cut[k] = lip_count;
+				lips[lip_count] = (lip_t){ low, high, animal->vertex_count, animal->vertex_count + 1 };
+				for (int side = 0; side < 2; side++)
+				{
+					vertices[animal->vertex_count] = made;
+					jaw_share_set(&vertices[animal->vertex_count], mouth_share(animal, made.position[2], jaw, side == 0));
+					animal->vertex_count++;
+				}
+				lip_count++;
+			}
+			cuts += cut[k] >= 0 ? 1 : 0;
+		}
+		for (int k = 0; k < 3 && cuts > 0; k++)
+		{
+			// (from the edge that is cut, or from the corner between two)
+			int next = (k + 1) % 3;
+			int last = (k + 2) % 3;
+			uint32_t *more = &indices[animal->index_count];
+
+			if (cuts == 1 && cut[k] >= 0)
+			{
+				bool up = over[k] >= 0.0f;
+
+				indices[t * 3] = at[k];
+				indices[t * 3 + 1] = up ? lips[cut[k]].above : lips[cut[k]].below;
+				indices[t * 3 + 2] = at[last];
+				more[0] = up ? lips[cut[k]].below : lips[cut[k]].above;
+				more[1] = at[next];
+				more[2] = at[last];
+				animal->index_count += 3;
+				break;
+			}
+			if (cuts == 2 && cut[k] >= 0 && cut[last] >= 0)
+			{
+				bool up = over[k] >= 0.0f;
+				uint32_t to_next = up ? lips[cut[k]].below : lips[cut[k]].above;
+				uint32_t to_last = up ? lips[cut[last]].below : lips[cut[last]].above;
+
+				indices[t * 3] = at[k];
+				indices[t * 3 + 1] = up ? lips[cut[k]].above : lips[cut[k]].below;
+				indices[t * 3 + 2] = up ? lips[cut[last]].above : lips[cut[last]].below;
+				more[0] = to_next;
+				more[1] = at[next];
+				more[2] = at[last];
+				more[3] = to_next;
+				more[4] = at[last];
+				more[5] = to_last;
+				animal->index_count += 6;
+				break;
+			}
+		}
+	}
+	for (uint32_t v = 0; v < old_count; v++)
+	{
+		const float *p = vertices[v].position;
+
+		if (p[2] > corner.z)
+		{
+			jaw_share_set(&vertices[v], mouth_share(animal, p[2], jaw_share(&vertices[v]), p[1] - corner.y - kind->mouth_slope * (p[2] - corner.z) >= 0.0f));
+		}
+	}
+	animal->skin_index_count = animal->index_count;
+	// The cut's outline, for what is inside
+	while (tip < 0.2f && flesh_distance(flesh, moved(corner, 0.0f, kind->mouth_slope * tip, tip)) < 0.0f)
+	{
+		tip += 0.0002f;
+	}
+	for (int row = 0; row < MOUTH_ROWS; row++)
+	{
+		float ahead = tip * sinf(0.5f * ANIMAL_PI * (float)row / (float)(MOUTH_ROWS - 1));
+		vector_t middle = moved(corner, 0.0f, kind->mouth_slope * ahead, ahead);
+		actor_file_vertex_t lip = { 0 };
+		float half = 0.0f;
+
+		while (half < 0.1f && flesh_distance(flesh, moved(middle, half, 0.0f, 0.0f)) < 0.0f)
+		{
+			half += 0.0002f;
+		}
+		lip.position[0] = half;
+		lip.position[1] = middle.y;
+		lip.position[2] = middle.z;
+		vertex_bones(flesh, &lip);
+		animal->mouth[row] = middle;
+		animal->mouth_half[row] = half;
+		animal->mouth_jaw[row][0] = mouth_share(animal, middle.z, jaw_share(&lip), true);
+		animal->mouth_jaw[row][1] = mouth_share(animal, middle.z, jaw_share(&lip), false);
+	}
+	free(lips);
+	return lip_count < LIPS_MOST;
+}
+
 bool animal_make(animal_t *animal, const animal_kind_t *kind, float cell_meters)
 {
 	flesh_t *flesh = calloc(1, sizeof(flesh_t));
@@ -587,12 +792,15 @@ bool animal_make(animal_t *animal, const animal_kind_t *kind, float cell_meters)
 	}
 	animal->kind = kind;
 	flesh->nose_z = kind->nose_z;
-	flesh->eye_bare = kind == &animal_deer || kind == &animal_stag ? kind->eye_meters - 0.0016f : 0.0095f;
-	flesh->eye_ease = kind == &animal_deer || kind == &animal_stag ? 0.0050f : 0.012f;
+	flesh->eye_bare = kind == &animal_deer || kind == &animal_stag || kind == &animal_bear ? kind->eye_meters - 0.0016f : 0.0095f;
+	flesh->eye_ease = kind == &animal_deer || kind == &animal_stag || kind == &animal_bear ? 0.0050f : 0.012f;
 	kind->bones(animal);
 	kind->flesh(animal, flesh);
 	place_eyes(animal, flesh);
+	bone_set(animal, BONE_EYE_LEFT, "eye_left", BONE_HEAD, animal->eyes[0].x, animal->eyes[0].y, animal->eyes[0].z);
+	bone_set(animal, BONE_EYE_LEFT + 1, "eye_right", BONE_HEAD, animal->eyes[1].x, animal->eyes[1].y, animal->eyes[1].z);
 	ok = skin_flesh(animal, flesh, cell_meters > 0.0f ? cell_meters : kind->cell_meters);
+	ok = ok && (kind->mouth_z <= 0.0f || cut_mouth(animal, flesh));
 	#pragma omp parallel for schedule(dynamic, 64)
 	for (uint32_t v = 0; v < (ok ? animal->vertex_count : 0u); v++)
 	{

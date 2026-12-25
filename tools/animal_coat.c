@@ -13,6 +13,7 @@
 #define STRIP_WIDTH (PICTURE_SIDE / STRIP_COLUMNS)
 #define STRIP_HEIGHT 256
 #define EYE_SIDE 128                       // and the eyes', under them at the left
+#define MOUTH_SIDE 128                     // and its mouth's inside, under those
 #define GAP 6                              // texels between pieces
 #define SMOOTHINGS 10
 #define EYE_ROUND 20
@@ -275,9 +276,10 @@ static int compare_pieces(const void *left, const void *right)
 }
 
 // On shelves under the strips, at so many texels a meter; false: no room
-static bool lay_out(piece_t *pieces, uint32_t count, uint32_t *order, float texels_a_meter)
+static bool lay_out(piece_t *pieces, uint32_t count, uint32_t *order, float texels_a_meter, bool for_mouth)
 {
 	int x = EYE_SIDE + GAP;
+	int kept = STRIP_HEIGHT + EYE_SIDE + (for_mouth ? MOUTH_SIDE : 0);
 	int y = STRIP_HEIGHT;
 	int shelf = 0;
 
@@ -300,7 +302,7 @@ static bool lay_out(piece_t *pieces, uint32_t count, uint32_t *order, float texe
 		if (x + piece->width > PICTURE_SIDE)
 		{
 			y += shelf;
-			x = y < STRIP_HEIGHT + EYE_SIDE ? EYE_SIDE + GAP : 0;
+			x = y < kept ? EYE_SIDE + GAP : 0;
 			shelf = 0;
 		}
 		if (y + piece->height > PICTURE_SIDE)
@@ -439,7 +441,7 @@ static bool cut_skin(animal_t *animal, float *texels_out)
 				}
 			}
 		}
-		while (texels > 200.0f && !lay_out(pieces, piece_count, order, texels))
+		while (texels > 200.0f && !lay_out(pieces, piece_count, order, texels, animal->kind->mouth_z > 0.0f))
 		{
 			texels *= 0.98f;
 		}
@@ -745,6 +747,8 @@ static void paint_eye(animal_t *animal)
 				toward(&color, kind->lids[0], kind->lids[1], kind->lids[2], above(fabsf(v) / open + along * along, 1.75f, 0.45f));
 				// (the upper one's shade)
 				color = vector_scale(color, 1.0f - 0.45f * above(-v, 0.14f, 0.28f));
+				// (its rim and its back: what shows of it closed)
+				toward(&color, 1.2f * kind->lids[0], 1.2f * kind->lids[1], 1.2f * kind->lids[2], animal->kind->mouth_z > 0.0f ? above(out, 0.88f, 0.07f) * above(-v, -0.30f, 0.20f) : 0.0f);
 			}
 			texel_set(animal, x, STRIP_HEIGHT + y, color, 255);
 		}
@@ -836,7 +840,7 @@ static bool add_eyes(animal_t *animal)
 		up = vector_cross(out, right);
 		for (int ring = 0; ring <= EYE_RINGS; ring++)
 		{
-			float away = 0.62f * ANIMAL_PI * (float)ring / (float)EYE_RINGS;
+			float away = 0.78f * ANIMAL_PI * (float)ring / (float)EYE_RINGS;
 
 			for (int k = 0; k < EYE_ROUND; k++)
 			{
@@ -848,6 +852,7 @@ static bool add_eyes(animal_t *animal)
 					(0.5f + 0.5f * spread * cosf(round)) * (float)EYE_SIDE / (float)PICTURE_SIDE,
 					((float)STRIP_HEIGHT + (0.5f - 0.5f * spread * sinf(round)) * (float)EYE_SIDE) / (float)PICTURE_SIDE, NULL,
 					ring <= (animal->kind->eye_open > 0.0f && animal->kind->eye_open < 0.9f ? 2 : 4) ? (animal->kind->eye_open < 0.9f && animal->kind->eye_open > 0.0f ? 0.55f : 1.0f) : 0.12f);
+				animal->vertices[animal->vertex_count - 1].bones[0] = (uint8_t)(BONE_EYE_LEFT + side);
 			}
 		}
 		for (int ring = 0; ring < EYE_RINGS; ring++)
@@ -859,6 +864,210 @@ static bool add_eyes(animal_t *animal)
 
 				add_triangle(animal, a, a + EYE_ROUND, b);
 				add_triangle(animal, b, a + EYE_ROUND, b + EYE_ROUND);
+			}
+		}
+	}
+	animal->skin_index_count = animal->index_count;
+	return true;
+}
+
+// Its mouth's inside: the palate and the gums, dark at the back; the
+// tongue; the teeth, brown at their roots
+enum
+{
+	INSIDE_PALATE,
+	INSIDE_TONGUE,
+	INSIDE_TEETH,
+	INSIDE_COUNT
+};
+
+static void paint_mouth(animal_t *animal)
+{
+	for (int y = 0; y < MOUTH_SIDE; y++)
+	{
+		for (int x = 0; x < MOUTH_SIDE; x++)
+		{
+			int part = x * INSIDE_COUNT / MOUTH_SIDE;
+			float back = 1.0f - ((float)y + 0.5f) / (float)MOUTH_SIDE;
+			float grain = noise_at(vector_of((float)x, (float)y, 0.0f), 0.35f) - 0.5f;
+			vector_t color = vector_of(150.0f, 84.0f, 78.0f);
+
+			if (part == INSIDE_PALATE)
+			{
+				color = vector_scale(color, 0.92f + 0.10f * sinf((float)y * 0.8f) + 0.2f * grain);
+				toward(&color, 18.0f, 7.0f, 7.0f, number_ease(back * 1.5f));
+			}
+			else if (part == INSIDE_TONGUE)
+			{
+				color = vector_scale(vector_of(186.0f, 104.0f, 102.0f), 1.0f + 0.25f * grain);
+				toward(&color, 40.0f, 14.0f, 14.0f, number_ease(back * 1.2f));
+			}
+			else
+			{
+				color = vector_scale(vector_of(226.0f, 212.0f, 178.0f), 1.0f + 0.10f * grain);
+				toward(&color, 150.0f, 112.0f, 72.0f, 0.8f * number_ease(back * 1.3f - 0.3f));
+			}
+			texel_set(animal, x, STRIP_HEIGHT + EYE_SIDE + y, color, 255);
+		}
+	}
+}
+
+// (across: 0 to 1 over the part's own column; ahead: 0 at the back or the
+// root, 1 at the front or the tip)
+static uint32_t inside_vertex(animal_t *animal, vector_t place, vector_t normal, int part, float across, float ahead, float jaw)
+{
+	float column = (float)MOUTH_SIDE / (float)INSIDE_COUNT;
+	uint32_t at = add_vertex(animal, place, normal, ((float)part * column + 3.0f + across * (column - 6.0f)) / (float)PICTURE_SIDE,
+		((float)(STRIP_HEIGHT + EYE_SIDE) + 3.0f + ahead * (float)(MOUTH_SIDE - 6)) / (float)PICTURE_SIDE, NULL, part == INSIDE_TEETH ? 0.45f : 0.10f);
+	actor_file_vertex_t *vertex = &animal->vertices[at];
+
+	vertex->bones[1] = BONE_JAW;
+	vertex->weights[1] = (uint8_t)(number_clamp(jaw, 0.0f, 1.0f) * 255.0f + 0.5f);
+	vertex->weights[0] = (uint8_t)(255 - vertex->weights[1]);
+	return at;
+}
+
+#define MOUTH_ACROSS 8
+#define TOOTH_ROUND 6
+#define TEETH_MOST 48
+
+// A tooth from its root to its point
+static void add_tooth(animal_t *animal, vector_t root, vector_t point, float radius, float jaw)
+{
+	uint32_t first = animal->vertex_count;
+	vector_t along = vector_unit(vector_subtract(point, root));
+	vector_t across = vector_unit(vector_cross(along, vector_of(0.0f, 0.0f, 1.0f)));
+	vector_t ahead = vector_cross(along, across);
+
+	for (int ring = 0; ring < 3; ring++)
+	{
+		float up = 0.5f * (float)ring;
+
+		for (int k = 0; k < TOOTH_ROUND; k++)
+		{
+			float round = 2.0f * ANIMAL_PI * (float)k / (float)TOOTH_ROUND;
+			vector_t n = vector_add(vector_scale(across, cosf(round)), vector_scale(ahead, sinf(round)));
+
+			inside_vertex(animal, vector_add(vector_mix(root, point, up), vector_scale(n, radius * (ring == 0 ? 1.0f : (ring == 1 ? 0.72f : 0.10f)))), n, INSIDE_TEETH,
+				(float)k / (float)TOOTH_ROUND, up, jaw);
+		}
+	}
+	for (uint32_t ring = 0; ring < 2; ring++)
+	{
+		for (uint32_t k = 0; k < TOOTH_ROUND; k++)
+		{
+			uint32_t a = first + ring * TOOTH_ROUND + k;
+			uint32_t b = first + ring * TOOTH_ROUND + (k + 1) % TOOTH_ROUND;
+
+			add_triangle(animal, a, b, a + TOOTH_ROUND);
+			add_triangle(animal, b, b + TOOTH_ROUND, a + TOOTH_ROUND);
+		}
+	}
+}
+
+// How far the lining lies from the cut: up (the palate), down (the floor)
+static float lining_depth(const animal_t *animal, int part, float row, float across)
+{
+	float size = animal->kind->teeth_meters;
+	float along = row / (float)(MOUTH_ROWS - 1);
+	float deep = number_ease(along * 4.0f) * powf(fmaxf(1.0f - across * across, 0.0f), 0.6f);
+
+	return part == 0 ? 0.80f * size * deep : -0.62f * size * deep;
+}
+
+// What shows when it opens: the lining from lip to lip, the tongue, teeth
+static bool add_mouth(animal_t *animal)
+{
+	const float size = animal->kind->teeth_meters;
+	const uint32_t sheet = MOUTH_ROWS * (MOUTH_ACROSS + 1);
+
+	if (animal->kind->mouth_z <= 0.0f)
+	{
+		return true;
+	}
+	if (!grow(animal, 3 * sheet + TEETH_MOST * 3 * TOOTH_ROUND, 3 * sheet * 6 + TEETH_MOST * 12 * TOOTH_ROUND))
+	{
+		return false;
+	}
+	paint_mouth(animal);
+	for (int part = 0; part < 3; part++)
+	{
+		uint32_t first = animal->vertex_count;
+
+		for (int row = 0; row < MOUTH_ROWS; row++)
+		{
+			float along = (float)row / (float)(MOUTH_ROWS - 1);
+
+			for (int k = 0; k <= MOUTH_ACROSS; k++)
+			{
+				float across = 2.0f * (float)k / (float)MOUTH_ACROSS - 1.0f;
+				vector_t place = animal->mouth[row];
+				vector_t normal = vector_unit(vector_of(-0.5f * across, 1.0f, 0.0f));
+
+				if (part == 2)
+				{
+					// (the tongue: down the middle, rounded off before the teeth)
+					float wide = 0.60f * sqrtf(fmaxf(1.0f - powf(along / 0.80f, 6.0f), 0.0f));
+
+					place = animal->mouth[(int)fminf((float)row, 0.80f * (float)(MOUTH_ROWS - 1))];
+					place.x += across * wide * animal->mouth_half[row];
+					place.y += size * (-0.75f + 0.62f * number_ease(along * 3.0f) * (1.0f - across * across)) * number_ease(along * 4.0f);
+					normal = vector_unit(vector_of(0.8f * across, 1.0f, 0.0f));
+				}
+				else
+				{
+					place.x += across * animal->mouth_half[row];
+					place.y += lining_depth(animal, part, (float)row, across);
+					normal = part == 0 ? vector_scale(normal, -1.0f) : normal;
+				}
+				inside_vertex(animal, place, normal, part == 2 ? INSIDE_TONGUE : INSIDE_PALATE, (float)k / (float)MOUTH_ACROSS, along, animal->mouth_jaw[row][part == 0 ? 0 : 1]);
+			}
+		}
+		for (uint32_t row = 0; row + 1 < MOUTH_ROWS; row++)
+		{
+			for (uint32_t k = 0; k < MOUTH_ACROSS; k++)
+			{
+				uint32_t a = first + row * (MOUTH_ACROSS + 1) + k;
+				uint32_t c = a + MOUTH_ACROSS + 1;
+
+				if (part == 0)
+				{
+					add_triangle(animal, a, a + 1, c);
+					add_triangle(animal, a + 1, c + 1, c);
+				}
+				else
+				{
+					add_triangle(animal, a, c, a + 1);
+					add_triangle(animal, a + 1, c, c + 1);
+				}
+			}
+		}
+	}
+	// Each side, above and below: the long tooth, those before it, those behind
+	for (int part = 0; part < 2; part++)
+	{
+		for (int side = 0; side < 2; side++)
+		{
+			for (int k = 0; k < 8; k++)
+			{
+				float x = side == 0 ? 1.0f : -1.0f;
+				bool is_long = k == 0;
+				bool is_before = k > 0 && k < 4;
+				// (the lower long ones close in front of the upper)
+				float row = (float)(MOUTH_ROWS - 1) * (is_long ? (part == 0 ? 0.57f : 0.63f) : (is_before ? 0.72f - 0.030f * (float)(k - 1) : 0.46f - 0.070f * (float)(k - 4)));
+				float across = is_long ? 0.70f : (is_before ? 0.10f + 0.19f * (float)(k - 1) : 0.74f);
+				int at = (int)row;
+				float past = row - (float)at;
+				vector_t root = vector_mix(animal->mouth[at], animal->mouth[at + 1], past);
+				float half = animal->mouth_half[at] + (animal->mouth_half[at + 1] - animal->mouth_half[at]) * past;
+				float down = part == 0 ? -1.0f : 1.0f;
+				float length = size * (is_long ? 1.0f : (is_before ? 0.20f : 0.32f));
+				vector_t point;
+
+				root.x += x * across * half;
+				root.y += lining_depth(animal, part, row, across) * 0.9f;
+				point = moved(root, is_long ? x * 0.10f * size : 0.0f, down * (length + 0.35f * size), is_long ? (part == 0 ? 0.10f : 0.05f) * size : 0.0f);
+				add_tooth(animal, root, point, size * (is_long ? 0.25f : (is_before ? 0.15f : 0.22f)), animal->mouth_jaw[at][part]);
 			}
 		}
 	}
@@ -1049,5 +1258,5 @@ bool animal_coat(animal_t *animal)
 	spread_edges(animal);
 	paint_eye(animal);
 	paint_strips(animal);
-	return add_eyes(animal) && add_tufts(animal);
+	return add_eyes(animal) && add_mouth(animal) && add_tufts(animal);
 }

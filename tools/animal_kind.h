@@ -1,8 +1,8 @@
 // What makes one kind of animal another, for the animal maker: its bones as
 // it stands, its flesh, its coat, its clips, and the numbers its head goes
 // by. The fox's are in animal_body.c, animal_coat.c and animal_move.c, the
-// hare's in animal_hare.c, the wolf's in animal_wolf.c, the fallow deer's in animal_deer.c (their clips in
-// animal_move.c).
+// hare's in animal_hare.c, the wolf's in animal_wolf.c, the fallow deer's in
+// animal_deer.c, the bear's in animal_bear.c (their clips in animal_move.c).
 
 #ifndef ANIMAL_KIND_H
 #define ANIMAL_KIND_H
@@ -10,7 +10,7 @@
 #include "animal_body.h"
 #include "animal_move.h"
 
-#define ANIMAL_CONES_MOST 96
+#define ANIMAL_CONES_MOST 128
 #define STRIP_COLUMNS 8                    // the tufts' pictures, across the top
 
 // The tufts' colors, a strip each
@@ -94,6 +94,13 @@ typedef struct animal_kind_s
 	float pupil[2];                        // half its width and height, of the eye's
 	float iris[2][3];
 	float lids[3];
+	// Its mouth, against the head's bone: where its corners are, ahead (0:
+	// it is not cut open, only painted), how high the cut is there and how
+	// it climbs; how big its teeth are, the long ones
+	float mouth_z;
+	float mouth_y;
+	float mouth_slope;
+	float teeth_meters;
 	// Its nose: bare past so far ahead and up
 	float nose_z;
 	float nose_y;
@@ -107,6 +114,7 @@ extern const animal_kind_t animal_hare;
 extern const animal_kind_t animal_wolf;
 extern const animal_kind_t animal_deer;
 extern const animal_kind_t animal_stag;
+extern const animal_kind_t animal_bear;
 
 // For the kinds: animal_body.c's
 void bone_set(animal_t *animal, int bone, const char *name, int parent, float x, float y, float z);
@@ -129,5 +137,6 @@ bool fox_moves(const animal_t *animal, animal_moves_t *moves);
 bool hare_moves(const animal_t *animal, animal_moves_t *moves);
 bool wolf_moves(const animal_t *animal, animal_moves_t *moves);
 bool deer_moves(const animal_t *animal, animal_moves_t *moves);
+bool bear_moves(const animal_t *animal, animal_moves_t *moves);
 
 #endif

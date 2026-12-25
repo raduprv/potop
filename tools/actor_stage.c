@@ -52,6 +52,12 @@ typedef struct
 static const act_t acts[] = {
 	{ "stand", "standing", ACT_PLAY, STAGE_FLAT, 6.0f, "idle" },
 	{ "eat", "eating", ACT_PLAY, STAGE_FLAT, 6.0f, "eat" },
+	{ "lie", "lying down", ACT_PLAY, STAGE_FLAT, 3.0f, "lie_down" },
+	{ "sleep", "asleep", ACT_PLAY, STAGE_FLAT, 7.0f, "sleep_idle" },
+	{ "up", "getting up", ACT_PLAY, STAGE_FLAT, 2.5f, "get_up" },
+	{ "break", "what it does between its walks", ACT_PLAY, STAGE_FLAT, 5.5f, "idle_break" },
+	{ "roar", "roaring", ACT_PLAY, STAGE_FLAT, 3.0f, "roar" },
+	{ "attack", "striking", ACT_PLAY, STAGE_FLAT, 2.0f, "attack" },
 	{ "die", "dying", ACT_PLAY, STAGE_FLAT, 3.0f, "die" },
 	{ "walk", "walking, straight", ACT_ENGINE, STAGE_FLAT, 5.0f, NULL },
 	{ "turn", "turning on the spot, left then right", ACT_ENGINE, STAGE_FLAT, 7.0f, NULL },
@@ -112,6 +118,11 @@ void *file_io_load_data_file(const char *relative_path, size_t *size_out)
 }
 
 gpu_shader_t *gpu_load_shader(const char *name, uint32_t samplers, uint32_t storage_buffers, uint32_t uniform_buffers)
+{
+	return (gpu_shader_t *)&gpu;
+}
+
+gpu_shader_t *lights_load_lit_shader(const char *name, uint32_t samplers, uint32_t storage_buffers, uint32_t uniform_buffers)
 {
 	return (gpu_shader_t *)&gpu;
 }
