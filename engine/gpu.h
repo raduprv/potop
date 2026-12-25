@@ -254,7 +254,7 @@ typedef enum
 	GPU_BLEND_ALPHA,               // straight alpha (the interface)
 	GPU_BLEND_PREMULTIPLIED,       // premultiplied: alpha 0 adds (particles)
 	GPU_BLEND_ADD,                 // added to what is there (the color only; negative takes away)
-	GPU_BLEND_MULTIPLY             // what is there times the color (the color only: contact shadows)
+	GPU_BLEND_MULTIPLY             // what is there times the color (the color only: ambient occlusion)
 } gpu_blend_t;
 
 // Most of what a graphics pipeline needs, with the game's usual defaults

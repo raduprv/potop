@@ -1804,7 +1804,7 @@ static void render_frame(world_t *world, camera_t *camera, const world_render_op
 			gpu_timer_begin(&world->gpu_timer, GPU_PASS_RESOLVE);
 			render_target_pause(&world->scene_target, pass);
 			gpu_timer_end(&world->gpu_timer, GPU_PASS_RESOLVE);
-			// (the ambient occlusion and the contact shadows (one pass) over
+			// (the ambient occlusion over
 			// what is drawn so far: before the water, which takes the scene's
 			// color as it is for its reflections)
 			if (world->settings->render.ambient_occlusion && !camera->underwater && !skipped(world, WORLD_SKIP_AMBIENT))

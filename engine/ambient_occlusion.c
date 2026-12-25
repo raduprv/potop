@@ -10,7 +10,7 @@ typedef struct
 {
 	float parameters[4];           // x: radius (m), y: the distance it is gone at (m), z: strength, w: 1 if the shadow maps are bound
 	float size[4];                 // the scene's width and height, the half size target's
-	float frame[4];                // x: the frame (the pattern's turn), y: 1 if there is a history, z: the contact march's reach (m), w: the contact shadows' strength
+	float frame[4];                // x: the frame (the pattern's turn), y: 1 if there is a history; z, w: not used
 	float quick[4];                // x: 1 if it is put on the scene the quick way (render.ambient_occlusion_quick); z, w: the rays' reach and far share
 } occlusion_uniforms_t;
 
@@ -278,8 +278,8 @@ void ambient_occlusion_draw(ambient_occlusion_t *occlusion, gpu_texture_t *color
 	// on counting, for directions that do not come round again so soon)
 	uniforms.frame[0] = (float)(occlusion->frame & (occlusion->rays ? 1023u : 15u));
 	uniforms.frame[1] = occlusion->history_valid ? 1.0f : 0.0f;
-	uniforms.frame[2] = SDL_clamp(settings->contact_shadow_meters, 0.05f, 2.0f);
-	uniforms.frame[3] = shadows ? SDL_clamp(settings->contact_shadow_strength, 0.0f, 1.5f) : 0.0f;
+	uniforms.frame[2] = 0.0f;
+	uniforms.frame[3] = 0.0f;
 	uniforms.quick[0] = settings->ambient_occlusion_quick ? 1.0f : 0.0f;
 	uniforms.quick[1] = SDL_clamp(sun_through_clouds, 0.0f, 1.0f);
 	uniforms.quick[2] = occlusion->ray_reach_meters;

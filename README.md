@@ -41,7 +41,7 @@ tested; Android comes next.
 **Rendering**
 
 * Physically based materials, sun shadows (a far map and a near one),
-  contact shadows, sky occlusion baked over the map, ambient occlusion and
+  sky occlusion baked over the map, ambient occlusion and
   bounced light from the screen (GTAO, with its own temporal filter).
 * Volumetric clouds and fog, rain, snow, a rainbow, the seasons and a day
   and night cycle with the moon and the stars.

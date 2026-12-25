@@ -163,8 +163,6 @@ typedef struct
 	int32_t near_shadow_map_size;
 	float near_shadow_meters;
 	float shadow_strength;        // 0 = no shadows, 1 = full
-	float contact_shadow_meters;  // the contact shadows (with the ambient occlusion, ambient_occlusion.h): how far toward the sun they look
-	float contact_shadow_strength; // how dark, of the maps' shadows (1: as dark; up to 1.5)
 	bool ambient_occlusion;       // the small scale ambient occlusion from the scene's depth (ambient_occlusion.h)
 	float ambient_occlusion_meters;   // how far round a point it looks (its radius)
 	float ambient_occlusion_strength; // how much of the sky's light it takes away (1: all it finds; up to 2)

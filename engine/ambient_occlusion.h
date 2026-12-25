@@ -2,7 +2,7 @@
 // occlusion, Jimenez et al. 2016): the small scale the sky occlusion's half
 // meter texels miss (sky_occlusion.h): a house's foot on the ground, the
 // corner under the eaves, a barrel in a yard. After the scene's opaque
-// things and the sky, before the water and the contact shadows:
+// things and the sky, before the water:
 //
 //   1. at half the scene's size, each pixel looks along a few directions
 //      on the screen, both ways, for the highest horizon the depth shows
@@ -87,8 +87,7 @@ void ambient_occlusion_destroy(ambient_occlusion_t *occlusion);
 // Over the scene's color (its depth read, not bound): passes of its own.
 // The shadow maps may be NULL (no shadows: the sun taken to reach everywhere).
 // sun_through_clouds: how much of the sun the clouds leave round the eye
-// (0..1; 1 without them): the sun's share of the light there, which the
-// contact shadows take from, is that much
+// (0..1; 1 without them): the sun's share of the light there is that much
 void ambient_occlusion_draw(ambient_occlusion_t *occlusion, gpu_texture_t *color_texture, gpu_texture_t *depth_texture, uint32_t width,
 	uint32_t height, const scene_uniforms_t *scene, const render_settings_t *settings, gpu_texture_t *far_shadow, gpu_texture_t *near_shadow,
 	float sun_through_clouds);

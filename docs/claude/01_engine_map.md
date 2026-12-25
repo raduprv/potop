@@ -179,7 +179,14 @@ render time 3.1 ms to 1.5, pictures the same to the pixel. Memory: about
 Not done: props (prop.frag's uniforms per draw), the others (object.vert's
 wind per model), plants, the alpha tested (cut out details).
 
-## Contact shadows (35s; since 39q in the ambient occlusion's step 2)
+## Contact shadows (gone, 25 December 2026)
+
+Taken out at Radu's word: screen space only, ugly at full strength, and what
+they were for, the pale line at the foot of things, was the ambient
+occlusion's own (its gather mixed the thing's and the ground's) and the near
+map's bias. render.contact_shadow_meters and contact_shadow_strength are
+gone. What follows is history.
+
 
 39q: merged into ambient_occlusion_apply.frag (see the ambient occlusion
 below): contact_shadows.c/.h/.frag and render.contact_shadows are gone; the
