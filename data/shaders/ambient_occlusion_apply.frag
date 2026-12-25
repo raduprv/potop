@@ -158,11 +158,14 @@ float contact_blocked(ivec2 pixel, ivec2 size, vec3 point, vec3 normal, float pi
 	vec3 side = normalize(cross(sun_direction, abs(sun_direction.y) < 0.95 ? vec3(0.0, 1.0, 0.0) : vec3(1.0, 0.0, 0.0)));
 	vec3 lift = cross(side, sun_direction);
 	vec3 toward = normalize(sun_direction + (side * cos(spin) + lift * sin(spin)) * spread);
-	// (off the surface by what a pixel there spans, and more: the depth's
-	// own steps, the terrain's facets, must not shade themselves)
-	vec3 start = point + normal * (0.02 + pixel_meters * 3.0);
+	// (off the surface by what a pixel there spans, and a little more: the
+	// depth's own steps must not shade themselves. Near the eye that is
+	// millimeters: at two centimeters and more, the ray passed over the very
+	// foot of a thing, the strip the shadow map leaves lit there and these
+	// are here to close)
+	vec3 start = point + normal * (0.002 + pixel_meters * 1.5);
 	float thickness = 0.07 + pixel_meters * 2.0;
-	float bias = 0.01 + pixel_meters;
+	float bias = 0.002 + pixel_meters;
 	float blocked = 0.0;
 	// (the ray is straight in clip space too: its start and its way taken
 	// there once, not each step's point by the matrix)
@@ -201,8 +204,8 @@ float contact_blocked(ivec2 pixel, ivec2 size, vec3 point, vec3 normal, float pi
 		// sun's way; far in front it is something else, nearer the eye; how
 		// thick it is taken to be: as a stone). Soft at each edge; fading
 		// toward the end of the reach (the sky fills it in)
-		float hit = smoothstep(bias, bias * 1.5 + 0.005, in_front) * (1.0 - smoothstep(thickness * 0.8, thickness, in_front))
-			* smoothstep(0.015 + pixel_meters, 0.02 + pixel_meters * 1.5, standing);
+		float hit = smoothstep(bias, bias * 1.5 + 0.002, in_front) * (1.0 - smoothstep(thickness * 0.8, thickness, in_front))
+			* smoothstep(0.004 + pixel_meters, 0.008 + pixel_meters * 1.5, standing);
 
 		blocked = max(blocked, hit * fade);
 	}
