@@ -731,12 +731,29 @@ void store(ivec2 texel, vec4 result)
 	imageStore(dome_image, texel, result);
 }
 
+// The cell a number stands for, cells to a row, rows of them in all: a
+// group's 64 together, 8 by 8, not 64 in a row, so its rays go through the
+// same clouds and read the same parts of their textures. (Where the rows or
+// the columns are not whole eights: one after the other along the rows)
+uvec2 block_cell(uint number, uint cells, uint rows)
+{
+	if (((cells | rows) & 7u) != 0u)
+	{
+		return uvec2(number % cells, number / cells);
+	}
+	uint block = number >> 6;
+	uint blocks = cells >> 3;
+
+	return 8u * uvec2(block % blocks, block / blocks) + uvec2(number & 7u, (number >> 3) & 7u);
+}
+
 void main()
 {
 	uint spacing = uint(dome.y);
 	uint cells = uint(dome.x) / spacing;
-	uint index = gl_GlobalInvocationID.x;
-	ivec2 cell = ivec2(index % cells, index / cells);
+	uint number = gl_GlobalInvocationID.x;
+	uint first = 0u;
+	uint end = cells * cells;
 
 	if (refresh.w > 0.5)
 	{
@@ -745,18 +762,16 @@ void main()
 		// refresh.z up to refresh.w. (Neighbours together: one block of
 		// each 2x2 a go, all over the sky, was half as dear again a texel
 		// on Radu's card, the rays of a go twice as far apart)
-		index += uint(refresh.z);
-		if (index >= uint(refresh.w))
-		{
-			return;
-		}
-		cell = ivec2(index % cells, index / cells);
+		first = uint(refresh.z);
+		end = uint(refresh.w);
 	}
-
-	if (index >= cells * cells)
+	if (number >= end - first)
 	{
 		return;
 	}
+	// (a band is whole rows: first, a row's first cell)
+	ivec2 cell = ivec2(block_cell(number, cells, (end - first) / cells) + uvec2(0u, first / cells));
+
 	if (dome.w > 0.5)
 	{
 		// Coarse, while the eye moves: one march for each 2x2 block, into
