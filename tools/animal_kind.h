@@ -2,7 +2,8 @@
 // it stands, its flesh, its coat, its clips, and the numbers its head goes
 // by. The fox's are in animal_body.c, animal_coat.c and animal_move.c, the
 // hare's in animal_hare.c, the wolf's in animal_wolf.c, the fallow deer's in
-// animal_deer.c, the bear's in animal_bear.c (their clips in animal_move.c).
+// animal_deer.c, the bear's in animal_bear.c, the cow's in animal_cow.c
+// (their clips in animal_move.c).
 
 #ifndef ANIMAL_KIND_H
 #define ANIMAL_KIND_H
@@ -47,6 +48,9 @@ typedef struct
 	int count;
 	float nose_z;                          // no fur past this
 	float eye_bare;                        // nor so near its eyes' middles
+	float melt;                            // how far one cone melts into the next
+	float fur_least;                       // shorter fur is none
+	float blend;                           // how far a joint's bend spreads over the skin
 	float eye_ease;                        // from there on it grows to its length in so far
 } flesh_t;
 
@@ -77,6 +81,9 @@ typedef struct animal_kind_s
 	// length (long hind feet, tipped up, put the hock at the hip and the knee
 	// through the back); 0: as they come
 	float fold_least;
+	// How far its parts melt into one another, against the fox's (0: as
+	// much): more for a heavy, smooth one
+	float softer;
 	float cell_meters;                     // how fine its triangles are, if not told
 	// How many times bigger than its numbers it is made at the end (0: as
 	// they are): big animals are drawn as big as the fox, which the maker's
@@ -115,6 +122,8 @@ extern const animal_kind_t animal_wolf;
 extern const animal_kind_t animal_deer;
 extern const animal_kind_t animal_stag;
 extern const animal_kind_t animal_bear;
+extern const animal_kind_t animal_cow;
+extern const animal_kind_t animal_cow_brown;
 
 // For the kinds: animal_body.c's
 void bone_set(animal_t *animal, int bone, const char *name, int parent, float x, float y, float z);
@@ -138,5 +147,6 @@ bool hare_moves(const animal_t *animal, animal_moves_t *moves);
 bool wolf_moves(const animal_t *animal, animal_moves_t *moves);
 bool deer_moves(const animal_t *animal, animal_moves_t *moves);
 bool bear_moves(const animal_t *animal, animal_moves_t *moves);
+bool cow_moves(const animal_t *animal, animal_moves_t *moves);
 
 #endif

@@ -266,7 +266,7 @@ static void fur_at(const flesh_t *flesh, vector_t p, const vector_t eyes[2], flo
 	// Nor on its nose, nor under its paws
 	length *= number_ease((flesh->nose_z + 0.0012f - p.z) / 0.004f);
 	length *= number_ease((p.y - 0.002f) / 0.006f);
-	*length_out = length < 0.0008f ? 0.0f : length;
+	*length_out = length < flesh->fur_least ? 0.0f : length;
 	*combed_out = vector_scale(combed, 1.0f / whole);
 }
 
@@ -286,7 +286,7 @@ static float outline_distance(const flesh_t *flesh, vector_t p)
 	for (int k = 0; k < flesh->count; k++)
 	{
 		// (the small parts melt less: toes, ears, lips)
-		float melt = fminf(FLESH_MELT_METERS, 0.0018f + 0.25f * fmaxf(flesh->cones[k].from_radius - 0.004f, 0.0f));
+		float melt = fminf(flesh->melt, 0.0018f + 0.25f * fmaxf(flesh->cones[k].from_radius - 0.004f, 0.0f));
 		float over = (distances[k] - nearest) / melt;
 
 		float share = over < 12.0f ? expf(-over) * melt : 0.0f;
@@ -302,7 +302,12 @@ static float outline_distance(const flesh_t *flesh, vector_t p)
 		}
 	}
 	sum += chain;
-	return nearest - 0.55f * sum * logf(1.0f + sum / FLESH_MELT_METERS);
+	// (many over one another, a heavy shoulder's: no more than two's swelling)
+	if (flesh->melt > FLESH_MELT_METERS)
+	{
+		sum = 1.6f * flesh->melt * (1.0f - expf(-sum / (1.6f * flesh->melt)));
+	}
+	return nearest - 0.55f * sum * logf(1.0f + sum / flesh->melt);
 }
 
 // From its skin: under the outline by the thickness of the fur
@@ -345,7 +350,7 @@ static void vertex_bones(const flesh_t *flesh, actor_file_vertex_t *vertex)
 	}
 	for (int bone = 0; bone < ANIMAL_BONES; bone++)
 	{
-		float share = expf(-(nearest[bone] - least) / SKIN_BLEND_METERS);
+		float share = expf(-(nearest[bone] - least) / flesh->blend);
 		int leg = (bone - BONE_LEGS) / LEG_BONES;
 
 		// (a leg on the other side is not its own, however near)
@@ -386,18 +391,16 @@ static void vertex_bones(const flesh_t *flesh, actor_file_vertex_t *vertex)
 	}
 }
 
-// How far its flesh goes, to the sides or up
-static float flesh_reach(const flesh_t *flesh, bool sideways)
+// How far its flesh goes some way (it is the same on both sides)
+static float flesh_reach(const flesh_t *flesh, vector_t way)
 {
 	float reach = 0.0f;
 
 	for (int k = 0; k < flesh->count; k++)
 	{
 		const cone_t *cone = &flesh->cones[k];
-		float from = sideways ? fabsf(cone->from.x) : cone->from.y;
-		float to = sideways ? fabsf(cone->to.x) : cone->to.y;
 
-		reach = fmaxf(reach, fmaxf(from + cone->from_radius, to + cone->to_radius) + 0.02f);
+		reach = fmaxf(reach, fmaxf(vector_dot(cone->from, way) + cone->from_radius, vector_dot(cone->to, way) + cone->to_radius) + 0.02f);
 	}
 	return reach;
 }
@@ -407,11 +410,11 @@ static float flesh_reach(const flesh_t *flesh, bool sideways)
 static bool skin_flesh(animal_t *animal, const flesh_t *flesh, float cell)
 {
 	// (room for the fox; more above and to the sides for antlers)
-	const float half = fmaxf(0.14f, flesh_reach(flesh, true));
+	const float half = fmaxf(0.14f, flesh_reach(flesh, vector_of(1.0f, 0.0f, 0.0f)));
 	const vector_t low = vector_of(-0.14f - cell * ceilf((half - 0.14f) / cell), -0.02f, -0.72f);
 	const int across = (int)(-2.0f * low.x / cell) + 1;
-	const int up = (int)((0.02f + fmaxf(0.64f, flesh_reach(flesh, false))) / cell) + 1;
-	const int along = (int)(1.22f / cell) + 1;
+	const int up = (int)((0.02f + fmaxf(0.64f, flesh_reach(flesh, vector_of(0.0f, 1.0f, 0.0f)))) / cell) + 1;
+	const int along = (int)((0.72f + fmaxf(0.50f, flesh_reach(flesh, vector_of(0.0f, 0.0f, 1.0f)))) / cell) + 1;
 	size_t cells = (size_t)across * (size_t)up * (size_t)along;
 	float *distances = malloc(cells * sizeof(float));
 	uint32_t *numbers = malloc(cells * sizeof(uint32_t));
@@ -792,8 +795,11 @@ bool animal_make(animal_t *animal, const animal_kind_t *kind, float cell_meters)
 	}
 	animal->kind = kind;
 	flesh->nose_z = kind->nose_z;
-	flesh->eye_bare = kind == &animal_deer || kind == &animal_stag || kind == &animal_bear ? kind->eye_meters - 0.0016f : 0.0095f;
-	flesh->eye_ease = kind == &animal_deer || kind == &animal_stag || kind == &animal_bear ? 0.0050f : 0.012f;
+	flesh->melt = FLESH_MELT_METERS * (kind->softer > 0.0f ? kind->softer : 1.0f);
+	flesh->blend = SKIN_BLEND_METERS;
+	flesh->fur_least = kind->softer > 0.0f ? 0.0003f : 0.0008f;
+	flesh->eye_bare = kind == &animal_deer || kind == &animal_stag || kind == &animal_bear || kind == &animal_cow || kind == &animal_cow_brown ? kind->eye_meters - 0.0016f : 0.0095f;
+	flesh->eye_ease = kind == &animal_deer || kind == &animal_stag || kind == &animal_bear || kind == &animal_cow || kind == &animal_cow_brown ? 0.0050f : 0.012f;
 	kind->bones(animal);
 	kind->flesh(animal, flesh);
 	place_eyes(animal, flesh);
