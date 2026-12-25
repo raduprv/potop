@@ -136,6 +136,10 @@ typedef struct
 	bool enabled_decals;               // render.decals
 	bool window_lights;                // render.window_lights
 	float window_light_intensity;      // render.window_light_intensity (as a light source's intensity)
+	// The lights cast shadows this frame: the rays' scene is made and the
+	// console's light_shadows is on (lights.glsl; the shaders compiled for
+	// it ask a ray of each light that reaches a pixel)
+	bool shadows;
 	// The breakable buildings' rooms' light by day (wrecks_indoor_lights:
 	// where their lamps hung) and the light source it is of (the lamps':
 	// its indoor and indoor_radius_meters); none: count 0

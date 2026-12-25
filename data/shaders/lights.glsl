@@ -1,5 +1,7 @@
-// Local lights (see src/lights.h): fires, torches, candles, none casting
-// shadows. The CPU sorts them into clusters (the screen in tiles, each
+// Local lights (see src/lights.h): fires, torches, candles. They cast
+// shadows where the shader is compiled with LIGHT_SHADOWS (the card has
+// rays: light_seen below) and the header says so; else none. The CPU
+// sorts them into clusters (the screen in tiles, each
 // tile cut in slices by the distance from the eye); a pixel looks only at
 // the lights of its own cluster. Include after scene.glsl, with
 // LIGHT_BINDING the fragment shader's first storage buffer slot (its
@@ -9,7 +11,7 @@ layout(std430, set = TEXTURE_SET, binding = LIGHT_BINDING) readonly buffer light
 {
 	uvec4 light_layout;                  // tiles across, tiles down, slices, how many lights
 	vec4 light_slicing;                  // x: the first slice's end (meters), y: slices per log of the distance, w: the darkness (0 day .. 1 night)
-	vec4 light_screen;                   // xy: the scene pass's width and height in pixels (0: no clusters), z: how many of the lights are no room's (indoor) light
+	vec4 light_screen;                   // xy: the scene pass's width and height in pixels (0: no clusters), z: how many of the lights are no room's (indoor) light, w: above 0.5, the lights cast shadows (the rays' scene is there: LIGHT_SHADOWS)
 	vec4 light_data[];                   // per light: position and radius, color (linear, intensity in), then its side (xyz: the way it faces, w: above 0, one sided: lighting only what is in front of the plane that far behind it, facing that way)
 };
 
@@ -42,6 +44,40 @@ bool cluster_of(vec3 point, out uint cluster)
 	cluster = (slice * light_layout.y + tile_y) * light_layout.x + tile_x;
 	return true;
 }
+
+#ifdef LIGHT_SHADOWS
+// The rays' scene (the texture table's set: ray_scene.h), and whether a
+// light is seen from a point: one ray towards it, stopped short of it by
+// LIGHT_SHADOW_CORE_METERS (the lamp, the logs, the candle it sits in are
+// not in its way), from a little off the surface. What is cut out (the
+// leaves' cards) is not asked: a crown lets the light through, its trunk
+// and boughs do not. Fronts alone of what is one sided (the ground: not
+// met from beneath). 1 seen, 0 hidden; hard
+layout(set = 4, binding = 2) uniform accelerationStructureEXT light_rays;
+#define LIGHT_SHADOW_CORE_METERS 0.3
+
+float light_seen(vec3 point, vec3 normal, vec3 to_light, float distance_squared)
+{
+	float away = sqrt(distance_squared);
+	float reach = away - LIGHT_SHADOW_CORE_METERS;
+
+	if (light_screen.w < 0.5 || reach <= 0.05)
+	{
+		return 1.0;
+	}
+	rayQueryEXT query;
+	// (off the surface more so far from the eye, as the occlusion's rays)
+	vec3 origin = point + normal * (0.03 + 0.004 * length(point - eye_position));
+
+	rayQueryInitializeEXT(query, light_rays,
+		gl_RayFlagsTerminateOnFirstHitEXT | gl_RayFlagsCullBackFacingTrianglesEXT | gl_RayFlagsCullNoOpaqueEXT, 0xFF, origin, 0.0,
+		to_light / away, reach);
+	while (rayQueryProceedEXT(query))
+	{
+	}
+	return rayQueryGetIntersectionTypeEXT(query, true) == gl_RayQueryCommittedIntersectionTriangleEXT ? 0.0 : 1.0;
+}
+#endif
 
 // How much of the sky the point lit sees (0..1), for the indoor lights
 // (lights.h: a room's light, where the sky's occlusion leaves it none):
@@ -119,7 +155,16 @@ vec3 local_light(vec3 point, vec3 normal, float wrap)
 		// over 20 cm; the wall itself just in front, lit grazing)
 		float in_front = side.w > 0.0 ? smoothstep(0.0, 0.2, side.w - dot(to_light, side.xyz)) : 1.0;
 
-		total += color * falloff * facing * in_front;
+		float amount = falloff * facing * in_front;
+
+#ifdef LIGHT_SHADOWS
+		// (a ray only for light that is worth one)
+		if (amount * max(color.r, max(color.g, color.b)) > 0.003)
+		{
+			amount *= light_seen(point, normal, to_light, distance_squared);
+		}
+#endif
+		total += color * amount;
 	}
 	return total;
 }

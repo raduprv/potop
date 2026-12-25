@@ -253,6 +253,7 @@ typedef struct
 	rain_t rain;                   // the rain as it is seen, and the rainbow (rain.h)
 	fog_t fog;                     // the valley fog (fog.h)
 	puddles_t puddles;                   // what the puddles mirror (puddles.h)
+	bool light_shadows;                // the console's light_shadows: the local lights cast shadows by rays, where the rays' scene is on (lights.glsl; on at start)
 	bool ray_occlusion;                // the console's rays ao: the ambient occlusion's first step by rays (ambient_occlusion.h)
 	ray_scene_t ray_scene;             // the scene as the rays see it (ray_scene.h; a trial, off until the console's rays)
 	sky_fill_t sky_fill;               // the sky's light on the ground by rays (sky_fill.h; a trial: the console's sky_fill)

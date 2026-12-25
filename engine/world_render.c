@@ -554,6 +554,8 @@ static void render_frame(world_t *world, camera_t *camera, const world_render_op
 		if (gpu_rays_available() && gpu_table_available())
 		{
 			world->ray_scene.on = true;
+			// (and the local lights' shadows by them: the console's light_shadows off)
+			world->light_shadows = true;
 			world->ray_scene.reach_meters = world->ray_scene.reach_meters > 0.0f ? world->ray_scene.reach_meters : 150.0f;
 			world->sky_window.on = true;
 		}
@@ -1442,6 +1444,8 @@ static void render_frame(world_t *world, camera_t *camera, const world_render_op
 			frame.enabled_decals = world->settings->render.decals;
 			frame.window_lights = world->lit_render.window_lights;
 			frame.window_light_intensity = world->lit_render.window_light_intensity;
+			// (shadows: with the rays' scene as it was made the frame before)
+			frame.shadows = world->light_shadows && world->ray_scene.on && world->ray_scene.made;
 			// The lamps go with the day, until the game (or the console)
 			// says otherwise
 			if (world->settings->render.lamps_with_the_day)

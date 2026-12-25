@@ -205,7 +205,14 @@ bool terrain_renderer_create(terrain_renderer_t *renderer, const render_settings
 	// (where there is a texture table, the engine's own backend, the ones
 	// compiled to read the fine window of the sky's light out of it:
 	// sky_window.h; the plain ones if those were not built)
-	pipeline.fragment_shader = gpu_table_available() ? gpu_load_shader("terrain.frag.window", 16, LIGHTS_STORAGE_BUFFERS, 2) : NULL;
+	// (and where the card has rays, the ones whose local lights cast
+	// shadows by them besides: lights.glsl's LIGHT_SHADOWS)
+	pipeline.fragment_shader = gpu_table_available() && gpu_rays_available() ? gpu_load_shader("terrain.frag.shadows", 16, LIGHTS_STORAGE_BUFFERS, 2)
+		: NULL;
+	if (pipeline.fragment_shader == NULL)
+	{
+		pipeline.fragment_shader = gpu_table_available() ? gpu_load_shader("terrain.frag.window", 16, LIGHTS_STORAGE_BUFFERS, 2) : NULL;
+	}
 	if (pipeline.fragment_shader == NULL)
 	{
 		pipeline.fragment_shader = gpu_load_shader("terrain.frag", 16, LIGHTS_STORAGE_BUFFERS, 2);
@@ -222,7 +229,12 @@ bool terrain_renderer_create(terrain_renderer_t *renderer, const render_settings
 	pipeline.fill = SDL_GPU_FILLMODE_LINE;
 	renderer->wireframe_pipeline = gpu_make_pipeline(&pipeline, "terrain wireframe");
 	gpu_release_shader(pipeline.fragment_shader);
-	pipeline.fragment_shader = gpu_table_available() ? gpu_load_shader("terrain_map.frag.window", 16, LIGHTS_STORAGE_BUFFERS, 2) : NULL;
+	pipeline.fragment_shader = gpu_table_available() && gpu_rays_available()
+		? gpu_load_shader("terrain_map.frag.shadows", 16, LIGHTS_STORAGE_BUFFERS, 2) : NULL;
+	if (pipeline.fragment_shader == NULL)
+	{
+		pipeline.fragment_shader = gpu_table_available() ? gpu_load_shader("terrain_map.frag.window", 16, LIGHTS_STORAGE_BUFFERS, 2) : NULL;
+	}
 	if (pipeline.fragment_shader == NULL)
 	{
 		pipeline.fragment_shader = gpu_load_shader("terrain_map.frag", 16, LIGHTS_STORAGE_BUFFERS, 2);

@@ -2121,6 +2121,22 @@ void console_run_command(console_t *console, potop_t *potop, const char *line, c
 		SDL_Log("cloud_pieces: the still dome is marched in %d pieces a refresh (cloud_pieces 16 | 64; gpu_times tells what a frame of theirs costs)",
 			potop->world.clouds.whole_sixteenths ? 16 : 64);
 	}
+	else if (SDL_strcmp(command, "light_shadows") == 0)
+	{
+		// The local lights' shadows by rays (lights.glsl's LIGHT_SHADOWS):
+		// on or off, to compare the look and gpu_times at night
+		world_t *world = &potop->world;
+
+		if (has_first)
+		{
+			world->light_shadows = SDL_strcmp(first, "on") == 0;
+		}
+		SDL_Log("light_shadows %s (light_shadows on | off): the fires', torches' and windows' light %s", world->light_shadows ? "on" : "off",
+			!world->light_shadows ? "casts no shadows"
+				: (!gpu_rays_available() ? "would cast shadows, but the card has no rays"
+					: (world->ray_scene.on && world->ray_scene.made ? "casts shadows on the ground, a ray a light a pixel, within the rays' scene"
+						: "would cast shadows, but the rays' scene is off (rays on)")));
+	}
 	else if (SDL_strcmp(command, "layout") == 0)
 	{
 		// A layout of layouts.ini put down in front of the camera, as the

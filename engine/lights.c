@@ -20,7 +20,7 @@ typedef struct
 	float darkness;                    // 0 full day .. 1 night (lights_darkness): the lit windows' glow
 	float scene_pixels[2];             // the scene pass's width and height (pixels): a pixel's tile from gl_FragCoord (0: none, no clusters)
 	float lamp_count;                  // how many of the lights are no room's (lights.h's indoor ones): none by day, when what takes no room's light need not look
-	float padding;
+	float shadows;                     // above 0.5: the lights cast shadows (lights.glsl's LIGHT_SHADOWS: the rays' scene is there)
 } light_header_t;
 
 typedef struct
@@ -1246,6 +1246,7 @@ void lights_update(lights_t *lights, const particles_t *particles, const objects
 	header->darkness = frame->darkness;
 	header->scene_pixels[0] = frame->scene_pixels[0];
 	header->scene_pixels[1] = frame->scene_pixels[1];
+	header->shadows = frame->shadows ? 1.0f : 0.0f;
 	for (int l = 0; l < count; l++)
 	{
 		gpu_lights[l] = gathered[l].light;
