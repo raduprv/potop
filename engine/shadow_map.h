@@ -63,6 +63,7 @@ typedef struct
 	vec3_t center;
 	float extent_meters;
 	bool needs_render;
+	bool fine;                     // the near cascade: its casters' depth bias its own (shadow_map.c, bias_objects)
 	// The near map's moving layer: where what moves is drawn this frame
 	// (marked: shadow_map_mark_moving) and was drawn the last time
 	// (drawn). Only there is the still layer copied in again, not the whole

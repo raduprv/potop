@@ -250,6 +250,34 @@ void shadow_map_update_near_projection(shadow_map_t *near_shadow, const shadow_m
 	near_shadow->center = center;
 	near_shadow->extent_meters = extent_meters;
 	near_shadow->needs_render = true;
+	near_shadow->fine = true;
+}
+
+// How far from the sun the near map's things are pushed at most, against
+// shading themselves (meters). By their slope alone, two texels of it, a
+// face the sun grazes went back by many centimeters: a thin thing's shadow
+// began that far behind it, a low stone had none. What they are looked up
+// at is 5 cm off them already (object_vertex.glsl), which does for the rest
+#define NEAR_BIAS_MOST_METERS 0.015f
+
+// The near map's bias for what is drawn into it from here on
+static void bias_objects(const shadow_map_t *shadow, gpu_render_pass_t *pass)
+{
+	if (shadow->fine && pass != NULL)
+	{
+		gpu_pass_depth_bias(pass, 4.0f, NEAR_BIAS_MOST_METERS / SDL_max(shadow->depth_far - shadow->depth_near, 1.0f), 2.0f);
+	}
+}
+
+// ...and for the ground, which may go back as far as it likes (nothing is
+// under it): four texels of its slope, as far as the softest shadow's reads
+// reach, so it is looked up right at its surface (terrain.vert)
+static void bias_terrain(const shadow_map_t *shadow, gpu_render_pass_t *pass)
+{
+	if (shadow->fine && pass != NULL)
+	{
+		gpu_pass_depth_bias(pass, 4.0f, 0.0f, 4.5f);
+	}
 }
 
 // A pass into target (the map's depth or its still layer), cleared or
@@ -270,6 +298,7 @@ static gpu_render_pass_t *begin_into(shadow_map_t *shadow, gpu_texture_t *target
 	pass = (gpu.command_buffer != NULL ? gpu_pass_begin_described(NULL, 0, &depth) : NULL);
 	gpu_clip_matrix(shadow->light_view_projection.m, light_view_projection);
 	gpu_push_block(GPU_STAGE_VERTEX, 0, light_view_projection, sizeof(light_view_projection));
+	bias_objects(shadow, pass);
 	return pass;
 }
 
@@ -594,6 +623,7 @@ void shadow_map_render_terrain_part(shadow_map_t *shadow, gpu_render_pass_t *pas
 	{
 		return;
 	}
+	bias_terrain(shadow, pass);
 	gpu_pass_pipeline(pass, shadow->terrain_pipeline);
 	gpu_pass_vertex_bindings(pass, 0, &vertex_binding, 1);
 	gpu_pass_index_binding(pass, &index_binding, SDL_GPU_INDEXELEMENTSIZE_16BIT);
@@ -601,6 +631,7 @@ void shadow_map_render_terrain_part(shadow_map_t *shadow, gpu_render_pass_t *pas
 	if (!cull)
 	{
 		draw_chunk_run(pass, terrain, first_chunk, last_chunk - first_chunk, chunk_index_count, first_index);
+		bias_objects(shadow, pass);
 		return;
 	}
 	for (int index = first_chunk; index < last_chunk; index++)
@@ -624,6 +655,7 @@ void shadow_map_render_terrain_part(shadow_map_t *shadow, gpu_render_pass_t *pas
 		run_count = 0;
 	}
 	draw_chunk_run(pass, terrain, run_first, run_count, chunk_index_count, first_index);
+	bias_objects(shadow, pass);
 }
 
 void shadow_map_end(shadow_map_t *shadow, gpu_render_pass_t *pass)

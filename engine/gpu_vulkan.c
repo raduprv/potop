@@ -189,6 +189,10 @@ struct SDL_GPUGraphicsPipeline
 	uint32_t storage_textures[2];
 	uint32_t storage_buffers[2];
 	uint32_t uniform_buffers[2];
+	bool depth_biased;             // its bias is set as it is bound: its own, or the pass's (backend_set_depth_bias)
+	float bias_constant;
+	float bias_clamp;
+	float bias_slope;
 };
 
 struct SDL_GPUComputePipeline
@@ -252,6 +256,10 @@ struct SDL_GPUCommandBuffer
 
 	// The pass open
 	SDL_GPUGraphicsPipeline *graphics_pipeline;
+	bool pass_biased;              // a depth bias of the pass's, in place of its pipelines' own
+	float pass_bias_constant;
+	float pass_bias_clamp;
+	float pass_bias_slope;
 	SDL_GPUComputePipeline *compute_pipeline;
 	SDL_GPUTextureSamplerBinding samplers[STAGE_COUNT][SAMPLER_SLOTS];
 	SDL_GPUTexture *storage_textures[STAGE_COUNT][STORAGE_TEXTURE_SLOTS];
@@ -385,6 +393,7 @@ struct SDL_GPUDevice
 	bool occlusion_precise;            // the card counts the pixels (or says only whether any)
 	// What the card did for some draws, counted: a set of queries a frame, in turns
 	VkQueryPool statistics_pool;       // none: the card has no such counts
+	bool bias_clamps;                  // the feature (depthBiasClamp)
 	bool statistics_supported;         // the feature (pipelineStatisticsQuery)
 	uint32_t statistics_frame;         // the set being asked
 	uint64_t statistics_sequence;      // the command buffer it was begun in
@@ -986,6 +995,8 @@ static bool create_logical_device(void)
 	features.features.occlusionQueryPrecise = supported.occlusionQueryPrecise;
 	vk->occlusion_precise = supported.occlusionQueryPrecise == VK_TRUE;
 	features.features.pipelineStatisticsQuery = supported.pipelineStatisticsQuery;
+	features.features.depthBiasClamp = supported.depthBiasClamp;
+	vk->bias_clamps = supported.depthBiasClamp == VK_TRUE;
 	vk->statistics_supported = supported.pipelineStatisticsQuery == VK_TRUE;
 	features.features.depthClamp = supported.depthClamp;
 	features.features.fillModeNonSolid = supported.fillModeNonSolid;
@@ -3065,9 +3076,8 @@ SDL_GPUGraphicsPipeline *backend_create_graphics_pipeline(SDL_GPUDevice *device,
 	VkPipelineColorBlendStateCreateInfo blend = { .sType = VK_STRUCTURE_TYPE_PIPELINE_COLOR_BLEND_STATE_CREATE_INFO };
 	// (the shading rate too, where the card has it: set at each pass's
 	// start and by backend_set_shading_rate)
-	VkDynamicState dynamic_states[3] = { VK_DYNAMIC_STATE_VIEWPORT, VK_DYNAMIC_STATE_SCISSOR, VK_DYNAMIC_STATE_FRAGMENT_SHADING_RATE_KHR };
-	VkPipelineDynamicStateCreateInfo dynamic = { .sType = VK_STRUCTURE_TYPE_PIPELINE_DYNAMIC_STATE_CREATE_INFO, NULL, 0,
-		vk->shading_rate ? 3u : 2u, dynamic_states };
+	VkDynamicState dynamic_states[4] = { VK_DYNAMIC_STATE_VIEWPORT, VK_DYNAMIC_STATE_SCISSOR };
+	VkPipelineDynamicStateCreateInfo dynamic = { .sType = VK_STRUCTURE_TYPE_PIPELINE_DYNAMIC_STATE_CREATE_INFO, NULL, 0, 2u, dynamic_states };
 	VkFormat color_formats[COLOR_TARGETS_MOST];
 	VkPipelineRenderingCreateInfo rendering = { .sType = VK_STRUCTURE_TYPE_PIPELINE_RENDERING_CREATE_INFO };
 	VkGraphicsPipelineCreateInfo info = { .sType = VK_STRUCTURE_TYPE_GRAPHICS_PIPELINE_CREATE_INFO, &rendering };
@@ -3153,6 +3163,19 @@ SDL_GPUGraphicsPipeline *backend_create_graphics_pipeline(SDL_GPUDevice *device,
 	raster.depthBiasConstantFactor = createinfo->rasterizer_state.depth_bias_constant_factor;
 	raster.depthBiasClamp = createinfo->rasterizer_state.depth_bias_clamp;
 	raster.depthBiasSlopeFactor = createinfo->rasterizer_state.depth_bias_slope_factor;
+	if (vk->shading_rate)
+	{
+		dynamic_states[dynamic.dynamicStateCount++] = VK_DYNAMIC_STATE_FRAGMENT_SHADING_RATE_KHR;
+	}
+	// (the depth bias as it is bound: a shadow map's pass may want its own)
+	pipeline->depth_biased = createinfo->rasterizer_state.enable_depth_bias;
+	pipeline->bias_constant = createinfo->rasterizer_state.depth_bias_constant_factor;
+	pipeline->bias_clamp = createinfo->rasterizer_state.depth_bias_clamp;
+	pipeline->bias_slope = createinfo->rasterizer_state.depth_bias_slope_factor;
+	if (pipeline->depth_biased)
+	{
+		dynamic_states[dynamic.dynamicStateCount++] = VK_DYNAMIC_STATE_DEPTH_BIAS;
+	}
 	raster.lineWidth = 1.0f;
 	multisample.rasterizationSamples = vulkan_samples(createinfo->multisample_state.sample_count);
 	multisample.pSampleMask = &sample_mask;
@@ -3472,6 +3495,7 @@ SDL_GPURenderPass *backend_begin_render_pass(SDL_GPUCommandBuffer *command_buffe
 		return NULL;
 	}
 	reset_bindings(command_buffer);
+	command_buffer->pass_biased = false;
 	wait_for_buffers(command_buffer);
 	for (uint32_t i = 0; i < num_color_targets; i++)
 	{
@@ -3602,12 +3626,39 @@ void backend_set_scissor(SDL_GPURenderPass *render_pass, const SDL_Rect *scissor
 	vkCmdSetScissor(command_buffer->commands, 0, 1, &rectangle);
 }
 
+// The bias of the pipeline bound: its own, or the pass's
+static void apply_depth_bias(SDL_GPUCommandBuffer *command_buffer)
+{
+	const SDL_GPUGraphicsPipeline *pipeline = command_buffer->graphics_pipeline;
+	bool own = !command_buffer->pass_biased;
+
+	if (pipeline == NULL || !pipeline->depth_biased)
+	{
+		return;
+	}
+	vkCmdSetDepthBias(command_buffer->commands, own ? pipeline->bias_constant : command_buffer->pass_bias_constant,
+		vk->bias_clamps ? (own ? pipeline->bias_clamp : command_buffer->pass_bias_clamp) : 0.0f,
+		own ? pipeline->bias_slope : command_buffer->pass_bias_slope);
+}
+
+void backend_set_depth_bias(SDL_GPURenderPass *render_pass, float constant, float clamp, float slope)
+{
+	SDL_GPUCommandBuffer *command_buffer = (SDL_GPUCommandBuffer *)render_pass;
+
+	command_buffer->pass_biased = true;
+	command_buffer->pass_bias_constant = constant;
+	command_buffer->pass_bias_clamp = clamp;
+	command_buffer->pass_bias_slope = slope;
+	apply_depth_bias(command_buffer);
+}
+
 void backend_bind_graphics_pipeline(SDL_GPURenderPass *render_pass, SDL_GPUGraphicsPipeline *graphics_pipeline)
 {
 	SDL_GPUCommandBuffer *command_buffer = (SDL_GPUCommandBuffer *)render_pass;
 
 	vkCmdBindPipeline(command_buffer->commands, VK_PIPELINE_BIND_POINT_GRAPHICS, graphics_pipeline->pipeline);
 	command_buffer->graphics_pipeline = graphics_pipeline;
+	apply_depth_bias(command_buffer);
 	// (the texture table: the one set, with every layout)
 	if (vk->table_available)
 	{

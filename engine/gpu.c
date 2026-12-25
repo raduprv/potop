@@ -1867,6 +1867,11 @@ void gpu_pass_scissor_of(gpu_render_pass_t *pass, const SDL_Rect *rectangle)
 	backend_set_scissor(pass, rectangle);
 }
 
+void gpu_pass_depth_bias(gpu_render_pass_t *pass, float constant, float clamp, float slope)
+{
+	backend_set_depth_bias(pass, constant, clamp, slope);
+}
+
 void gpu_pass_textures(gpu_render_pass_t *pass, gpu_stage_t stage, uint32_t first_slot, const SDL_GPUTextureSamplerBinding *textures, uint32_t count)
 {
 	if (stage == GPU_STAGE_VERTEX)

@@ -520,6 +520,10 @@ typedef SDL_GPUBufferBinding gpu_buffer_binding_t;
 gpu_render_pass_t *gpu_pass_begin_described(const SDL_GPUColorTargetInfo *colors, uint32_t color_count, const SDL_GPUDepthStencilTargetInfo *depth);
 void gpu_pass_viewport_of(gpu_render_pass_t *pass, const SDL_GPUViewport *viewport);
 void gpu_pass_scissor_of(gpu_render_pass_t *pass, const SDL_Rect *rectangle);
+// The depth bias of what is drawn from here to the pass's end by the
+// pipelines that have one, in place of their own (clamp: the most it may
+// come to, in the depth's own units; 0: no most)
+void gpu_pass_depth_bias(gpu_render_pass_t *pass, float constant, float clamp, float slope);
 void gpu_pass_textures(gpu_render_pass_t *pass, gpu_stage_t stage, uint32_t first_slot, const SDL_GPUTextureSamplerBinding *textures, uint32_t count);
 void gpu_pass_storage_buffers(gpu_render_pass_t *pass, gpu_stage_t stage, uint32_t first_slot, gpu_buffer_t *const *buffers, uint32_t count);
 // (vertex and index buffers from an offset in bytes)

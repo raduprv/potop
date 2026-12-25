@@ -86,6 +86,9 @@ void backend_release_transfer_buffer(SDL_GPUDevice *device, SDL_GPUTransferBuffe
 void backend_release_window_from_device(SDL_GPUDevice *device, SDL_Window *window);
 bool backend_set_allowed_frames_in_flight(SDL_GPUDevice *device, Uint32 allowed_frames_in_flight);
 void backend_set_scissor(SDL_GPURenderPass *render_pass, const SDL_Rect *scissor);
+// Not SDL_GPU's: the depth bias of the pass's pipelines that have one, from
+// here to its end (gpu.h, gpu_pass_depth_bias)
+void backend_set_depth_bias(SDL_GPURenderPass *render_pass, float constant, float clamp, float slope);
 bool backend_set_swapchain_parameters(SDL_GPUDevice *device, SDL_Window *window, SDL_GPUSwapchainComposition swapchain_composition, SDL_GPUPresentMode present_mode);
 void backend_set_viewport(SDL_GPURenderPass *render_pass, const SDL_GPUViewport *viewport);
 bool backend_submit_command_buffer(SDL_GPUCommandBuffer *command_buffer);
@@ -238,6 +241,14 @@ static inline void backend_bind_fragment_samplers(SDL_GPURenderPass *render_pass
 static inline void backend_bind_fragment_storage_buffers(SDL_GPURenderPass *render_pass, Uint32 first_slot, SDL_GPUBuffer *const *storage_buffers, Uint32 num_bindings)
 {
 	SDL_BindGPUFragmentStorageBuffers(render_pass, first_slot, storage_buffers, num_bindings);
+}
+
+static inline void backend_set_depth_bias(SDL_GPURenderPass *render_pass, float constant, float clamp, float slope)
+{
+	(void)render_pass;
+	(void)constant;
+	(void)clamp;
+	(void)slope;
 }
 
 static inline void backend_bind_graphics_pipeline(SDL_GPURenderPass *render_pass, SDL_GPUGraphicsPipeline *graphics_pipeline)
