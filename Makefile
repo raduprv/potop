@@ -156,7 +156,7 @@ SUBGROUP_BINARIES = $(SUBGROUP_SHADERS:%=data/shaders/spirv/%.subgroups.spv)
 # The objects' fragment shaders a second time, reading their materials'
 # textures from the texture table (common.glsl, MATERIAL_TABLE): what the
 # engine's own Vulkan backend draws the objects with
-TABLE_SHADERS = object.frag object_shadow.frag plant.frag plant_bark.frag plant_leaves_lit.frag plant_depth.frag prop.frag prop_shell.frag building.frag rock.frag \
+TABLE_SHADERS = object.frag object_shadow.frag plant.frag plant_leaves.frag plant_bark.frag plant_leaves_lit.frag plant_depth.frag prop.frag prop_shell.frag building.frag rock.frag \
 	object.vert object_shadow.vert plant.vert plant_shadow.vert prop.vert prop_shell.vert building.vert prop_packed.vert \
 	object_packed.vert plant_packed.vert building_packed.vert \
 	object_shadow_packed.vert plant_shadow_packed.vert prop_shell_packed.vert
@@ -170,7 +170,7 @@ RAYS_BINARIES = data/shaders/spirv/ambient_occlusion.frag.rays.spv
 WINDOW_SHADERS = terrain.frag terrain_map.frag
 WINDOW_BINARIES = $(WINDOW_SHADERS:%=data/shaders/spirv/%.window.spv)
 SHADOWS_SHADERS = terrain.frag terrain_map.frag grass.frag
-SHADOWS_TABLE_SHADERS = object.frag prop.frag building.frag rock.frag plant.frag plant_bark.frag plant_leaves_lit.frag
+SHADOWS_TABLE_SHADERS = object.frag prop.frag building.frag rock.frag plant.frag plant_leaves.frag plant_bark.frag plant_leaves_lit.frag
 # (and the ones drawn without the table, the actors' and the wrecks' pieces': lights.h's lights_load_lit_shader)
 LIGHT_SHADERS = object.frag plant.frag
 SHADOWS_BINARIES = $(SHADOWS_SHADERS:%=data/shaders/spirv/%.shadows.spv) $(SHADOWS_TABLE_SHADERS:%=data/shaders/spirv/%.table.shadows.spv) \

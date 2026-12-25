@@ -111,7 +111,11 @@ layout(location = 10) centroid in vec4 sky_light;               // plant.vert's:
 layout(location = 0) out vec4 fragment_color;
 #include "scene_depth.glsl"
 
-// Three shaders of this: plant.frag, the whole of it; plant_bark.frag
+// The shaders of this: plant.frag, the whole of it (the wrecks' trees);
+// plant_leaves.frag (PLANT_LEAVES: the cut out foliage alone, without the
+// wood's maps, moss and water, the snow on the boughs, the autumn: what is
+// known never to be asked is not in it, so the card keeps fewer registers a
+// pixel); plant_bark.frag
 // (PLANT_BARK: the wood alone, nothing cut out and nothing discarded, so
 // the card tests the depth before the shader runs and what is hidden
 // behind what was drawn costs nothing); and plant_depth.frag
@@ -148,6 +152,8 @@ void main()
 	bool highlighted = own_fade > 1.5;
 #ifdef PLANT_BARK
 	const bool cut_out = false;
+#elif defined(PLANT_LEAVES)
+	const bool cut_out = true;
 #else
 	bool cut_out = parameters.z > 0.5;
 #endif
@@ -174,7 +180,7 @@ void main()
 	// (the cut out edge's coverage: alpha_cutout)
 	float cut_alpha = 1.0;
 
-#ifdef PLANT_BARK
+#if defined(PLANT_BARK) || defined(PLANT_LEAVES)
 	const bool snow_cover = false;
 #else
 	bool snow_cover = more.z > 0.5;
@@ -259,6 +265,7 @@ void main()
 			albedo *= 0.88 + 0.24 * plant_info.z;
 			albedo = mix(albedo, young, clamp(tip * 0.6, 0.0, 0.5));
 		}
+#ifndef PLANT_LEAVES
 		// The autumn: its color, keeping the picture's light and dark
 		if (turned > 0.0 && !plant_part_off(PLANT_PART_LEAF_COLOUR))
 		{
@@ -269,6 +276,7 @@ void main()
 			recolored = mix(recolored, vec3(luminance(recolored)), 0.2);
 			albedo = mix(albedo, recolored, clamp(turned, 0.0, 1.0));
 		}
+#endif
 		// (a leaf turned away from the sun still lets some of it through:
 		// its normal is the crown's or the sky's, not its own, so the far
 		// side of a plant would go dark when the sun is low)

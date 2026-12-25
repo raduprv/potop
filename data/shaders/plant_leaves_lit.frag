@@ -10,5 +10,6 @@
 // the depth tested equal, before the shader; nothing discarded):
 // plant_body.glsl
 
+#define PLANT_LEAVES
 #define PLANT_LEAVES_LIT
 #include "plant_body.glsl"

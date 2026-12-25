@@ -276,7 +276,7 @@ static gpu_shader_t *load_material_shader(const char *name, uint32_t samplers, u
 	// Makefile's SHADOWS_TABLE_SHADERS; the plain table ones if not built)
 	if (gpu_rays_available() && (SDL_strcmp(name, "object.frag") == 0 || SDL_strcmp(name, "prop.frag") == 0
 		|| SDL_strcmp(name, "building.frag") == 0 || SDL_strcmp(name, "rock.frag") == 0 || SDL_strcmp(name, "plant.frag") == 0
-		|| SDL_strcmp(name, "plant_bark.frag") == 0 || SDL_strcmp(name, "plant_leaves_lit.frag") == 0))
+		|| SDL_strcmp(name, "plant_leaves.frag") == 0 || SDL_strcmp(name, "plant_bark.frag") == 0 || SDL_strcmp(name, "plant_leaves_lit.frag") == 0))
 	{
 		gpu_shader_t *shader;
 
@@ -670,12 +670,12 @@ static gpu_pipeline_t *create_prop_pipeline(bool shell)
 	return pipeline;
 }
 
-// The plants' pipelines (plant.vert, plant.frag, plant_shadow.vert); false
+// The plants' pipelines (plant.vert, plant_leaves.frag, plant_bark.frag, plant_shadow.vert); false
 // if they cannot be made (the plants are not drawn then)
 static bool create_plant_pipelines(objects_t *objects)
 {
 	gpu_shader_t *vertex = load_material_shader("plant.vert", 4, 0, 2);
-	gpu_shader_t *fragment = load_material_shader("plant.frag", OBJECT_FRAGMENT_SAMPLERS, LIGHTS_STORAGE_BUFFERS, 2);
+	gpu_shader_t *fragment = load_material_shader("plant_leaves.frag", OBJECT_FRAGMENT_SAMPLERS, LIGHTS_STORAGE_BUFFERS, 2);
 	gpu_shader_t *bark_fragment = load_material_shader("plant_bark.frag", OBJECT_FRAGMENT_SAMPLERS, LIGHTS_STORAGE_BUFFERS, 2);
 	gpu_shader_t *shadow_vertex = load_material_shader("plant_shadow.vert", 0, 0, 2);
 	gpu_shader_t *shadow_fragment = load_material_shader("object_shadow.frag", 1, 0, 2);
@@ -802,7 +802,7 @@ static void create_packed_pipelines(objects_t *objects)
 	shaders[5] = load_material_shader("building_packed.vert", 0, 0, 1);
 	shaders[6] = load_material_shader("building.frag", OBJECT_FRAGMENT_SAMPLERS, LIGHTS_STORAGE_BUFFERS, 2);
 	shaders[7] = load_material_shader("plant_packed.vert", 4, 0, 2);
-	shaders[8] = load_material_shader("plant.frag", OBJECT_FRAGMENT_SAMPLERS, LIGHTS_STORAGE_BUFFERS, 2);
+	shaders[8] = load_material_shader("plant_leaves.frag", OBJECT_FRAGMENT_SAMPLERS, LIGHTS_STORAGE_BUFFERS, 2);
 	shaders[9] = load_material_shader("plant_bark.frag", OBJECT_FRAGMENT_SAMPLERS, LIGHTS_STORAGE_BUFFERS, 2);
 	shaders[10] = load_material_shader("plant_depth.frag", OBJECT_FRAGMENT_SAMPLERS, LIGHTS_STORAGE_BUFFERS, 2);
 	shaders[11] = load_material_shader("object_shadow_packed.vert", 0, 0, 1);
