@@ -55,6 +55,9 @@ typedef struct
 	float tick_in;                 // its next look
 	float blocked_seconds;         // nothing free for this long
 	float back_seconds;            // stepping back: this much longer
+	bool backs_out;                    // ...straight out of a dead end, to turn away from it then
+	bool unturned;                     // it was wedged across a gap: turning back round along it
+	bool steps_ahead;                  // ...a step ahead, not back (no room behind)
 	int backs;                     // steps back this walk
 	int looks;                     // looks ahead this walk
 	bool cornering;                // nothing free within search_degrees: stopped, turning on the spot to a free way

@@ -1592,7 +1592,7 @@ bool cow_moves(const animal_t *animal, animal_moves_t *moves)
 {
 	way_t idle = {
 		.name = "idle", .seconds = 7.0f, .still = true, .blade_swing = { 1.0f, 0.0f }, .bob = 0.0008f, .bob_times = 2, .neck_up = 0.02f, .head_up = -0.62f, .blinks = true,
-		.tail_wave = 0.10f, .tail_times = 3
+		.tail_wave = 0.03f, .tail_times = 2
 	};
 	// Its hind foot comes down in the front one's print just as that lifts;
 	// the front one is folded up at the knee, its hoof thrown back, the hind
@@ -1601,14 +1601,14 @@ bool cow_moves(const animal_t *animal, animal_moves_t *moves)
 	way_t walk = {
 		.name = "walk", .seconds = 1.25f, .meters = 0.44f,
 		// (front left, front right, hind left, hind right)
-		.touch = { 0.27f, 0.77f, 0.0f, 0.5f }, .duty = { 0.67f, 0.68f }, .ahead = { 0.014f, 0.000f }, .inward = { 0.020f, 0.020f }, .lift = { 0.046f, 0.024f },
+		.touch = { 0.27f, 0.77f, 0.0f, 0.5f }, .duty = { 0.67f, 0.68f }, .ahead = { 0.014f, 0.000f }, .inward = { 0.018f, -0.004f }, .lift = { 0.046f, 0.024f },
 		.lean = { { -0.20f, 0.00f, 0.36f, 1.62f, -0.18f }, { -0.14f, 0.00f, 0.52f, 0.70f, -0.12f } }, .blade_swing = { 2.4f, 0.0f },
 		.height = -0.013f, .bob = 0.0040f, .bob_phase = 0.10f, .bob_times = 2, .sway = 0.005f, .roll = 0.022f, .twist = 0.030f,
-		.neck_up = -0.20f, .head_up = -0.66f, .head_nod = 0.055f, .tail_wave = 0.14f
+		.neck_up = -0.20f, .head_up = -0.66f, .head_nod = 0.055f, .tail_wave = 0.05f
 	};
 	way_t trot = {
 		.name = "trot", .seconds = 0.76f, .meters = 0.68f,
-		.touch = { 0.0f, 0.5f, 0.5f, 0.0f }, .duty = { 0.42f, 0.42f }, .ahead = { 0.012f, 0.004f }, .inward = { 0.020f, 0.020f }, .lift = { 0.062f, 0.046f },
+		.touch = { 0.0f, 0.5f, 0.5f, 0.0f }, .duty = { 0.42f, 0.42f }, .ahead = { 0.012f, 0.004f }, .inward = { 0.018f, -0.004f }, .lift = { 0.062f, 0.046f },
 		.lean = { { -0.18f, 0.02f, 0.65f, 1.60f, -0.15f }, { -0.15f, 0.00f, 0.55f, 0.90f, -0.15f } }, .blade_swing = { 2.4f, 0.0f },
 		.height = -0.012f, .bob = 0.0080f, .bob_phase = -0.42f, .bob_times = 2, .roll = 0.010f, .twist = 0.022f,
 		.neck_up = -0.14f, .head_up = -0.60f, .head_nod = 0.020f, .tail_up = 0.55f, .tail_wave = 0.08f
@@ -1618,15 +1618,10 @@ bool cow_moves(const animal_t *animal, animal_moves_t *moves)
 	// up over the front ones. The tail up, its end whipping
 	way_t run = {
 		.name = "run", .seconds = 0.54f, .meters = 0.66f,
-		.touch = { 0.54f, 0.64f, 0.0f, 0.09f }, .duty = { 0.37f, 0.37f }, .ahead = { 0.022f, -0.018f }, .inward = { 0.018f, 0.014f }, .lift = { 0.075f, 0.075f },
+		.touch = { 0.54f, 0.64f, 0.0f, 0.09f }, .duty = { 0.37f, 0.37f }, .ahead = { 0.022f, -0.018f }, .inward = { 0.018f, -0.008f }, .lift = { 0.075f, 0.075f },
 		.lean = { { -0.24f, 0.00f, 0.45f, 1.75f, -0.22f }, { -0.18f, 0.05f, 0.75f, 1.30f, -0.18f } }, .blade_swing = { 2.4f, 0.0f },
 		.height = -0.016f, .bob = 0.010f, .bob_phase = 0.75f, .bob_times = 1, .rock = 0.105f, .rock_phase = 0.95f, .arch = 0.02f, .flex = 0.09f, .flex_phase = 0.30f,
 		.neck_up = -0.16f, .head_up = -0.60f, .head_nod = 0.05f, .tail_up = 1.65f, .tail_wave = 0.10f, .tail_loose = 2.5f, .ears_back = 0.30f
-	};
-	// (grazing)
-	way_t eat = {
-		.name = "eat", .seconds = 6.0f, .still = true, .graze = true, .blade_swing = { 1.0f, 0.0f }, .ahead = { 0.022f, 0.000f },
-		.height = -0.012f, .pitch = -0.075f, .arch = 0.05f, .neck_up = -1.30f, .head_up = -1.22f, .tail_wave = 0.25f, .tail_times = 5
 	};
 	// Down: on one knee, on the other, its rump up; the hind feet a step
 	// under it, down on its right hip, then its chest up and settled
@@ -1662,6 +1657,9 @@ bool cow_moves(const animal_t *animal, animal_moves_t *moves)
 		{ .at = 2.26f, .pitch = -0.04f, .hip_up = -0.006f, .neck_up = 0.06f, .head_up = -0.56f, .front = { { 0.0f, 0.040f, -0.010f, 0.60f }, { 0.0f, 0.0f, 0.016f, 0.05f } } },
 		{ .at = 2.67f, .neck_up = 0.02f, .head_up = -0.62f }
 	};
+	// Grazing, once down and up again: it tears at the grass a little to
+	// one side and the other, lifts its nose a while, goes on
+	act_key_t graze[25];
 	// Lying: it chews its cud, stops, swallows, goes on
 	act_key_t asleep[29];
 	// Its head round to its flank, licking it
@@ -1686,6 +1684,24 @@ bool cow_moves(const animal_t *animal, animal_moves_t *moves)
 	bool ok;
 
 	up[0].at = 0.0f;
+	for (int k = 0; k < 25; k++)
+	{
+		float at = 0.25f * (float)k;
+		float down_now = number_ease(at / 1.10f) * (1.0f - number_ease((at - 4.95f) / 1.05f));
+		float lifted = number_ease((at - 2.90f) / 0.40f) * (1.0f - number_ease((at - 3.70f) / 0.40f));
+		bool tears = down_now > 0.95f && lifted < 0.1f;
+		float off = down_now * (1.0f - 0.16f * lifted);
+
+		graze[k] = down[0];
+		graze[k].at = at;
+		graze[k].pitch = -0.075f * down_now;
+		graze[k].hip_up = -0.010f * down_now;
+		graze[k].arch = 0.05f * down_now;
+		graze[k].neck_up = 0.02f - 1.32f * off;
+		graze[k].head_up = -0.62f - 0.60f * off + (tears ? (k % 2 == 0 ? 0.05f : -0.05f) : 0.0f);
+		graze[k].look = 0.20f * down_now * wave(at / 3.6f);
+		graze[k].jaw = tears ? (k % 2 == 0 ? 0.075f : 0.015f) : (lifted > 0.5f ? (k % 2 == 0 ? 0.045f : 0.010f) : 0.0f);
+	}
 	for (int k = 0; k < 29; k++)
 	{
 		bool chews = k >= 2 && k <= 23;
@@ -1717,7 +1733,8 @@ bool cow_moves(const animal_t *animal, animal_moves_t *moves)
 	bent.meters = 0.0f;
 	bent.duty[0] = bent.duty[1] = 0.70f;
 	bent.ahead[0] = bent.ahead[1] = 0.0f;
-	bent.inward[0] = bent.inward[1] = 0.010f;
+	bent.inward[0] = 0.010f;
+	bent.inward[1] = -0.004f;
 	bent.lift[0] = 0.034f;
 	bent.lift[1] = 0.024f;
 	bent.lean[0][2] = 0.15f;
@@ -1737,7 +1754,7 @@ bool cow_moves(const animal_t *animal, animal_moves_t *moves)
 		bent.bend = way * 0.42f;
 		ok = add_way(animal, moves, &bent);
 	}
-	ok = ok && add_way(animal, moves, &eat) && add_die(animal, moves, &idle)
+	ok = ok && add_act(animal, moves, &idle, "eat", graze, 25, false, 0.0f) && add_die(animal, moves, &idle)
 		&& add_act(animal, moves, &idle, "lie_down", down, 9, false, 0.0f) && add_act(animal, moves, &idle, "sleep_idle", asleep, 29, true, 0.05f)
 		&& add_act(animal, moves, &idle, "get_up", up, 8, false, 0.0f) && add_act(animal, moves, &idle, "idle_break", lick, 8, false, 0.0f)
 		&& add_act(animal, moves, &idle, "pain", hurt, 4, false, 0.0f);

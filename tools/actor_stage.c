@@ -100,7 +100,8 @@ static const stage_ground_t *stage_ground;
 static float stage_way[8][2];
 static int stage_way_count;
 static int stage_way_jump = -1;
-static int stage_rays;                     // cast so far
+static int stage_rays;
+static int stage_touches;                     // cast so far
 static navigation_t *stage_navigation;     // empty: what is asked of it is answered below
 
 void file_io_data_path(const char *relative_path, char *path_out, size_t path_out_size)
@@ -291,6 +292,29 @@ bool physics_cast_segment(physics_t *physics, const float from[3], const float t
 				hit_out->point[axis] = from[axis] + (to[axis] - from[axis]) * share;
 			}
 			hit_out->fraction = share;
+			return true;
+		}
+	}
+	return false;
+}
+
+bool physics_capsule_touches(physics_t *physics, const float from[3], const float to[3], float radius)
+{
+	stage_touches++;
+	if (stage_ground->farm != NULL)
+	{
+		return stage_farm_touches(stage_ground->farm, from, to, radius);
+	}
+	for (int k = 0; k <= 10; k++)
+	{
+		float share = (float)k / 10.0f;
+		float x = from[0] + (to[0] - from[0]) * share;
+		float z = from[2] + (to[2] - from[2]) * share;
+		float ground = terrain_sample_height_meters(stage_ground->terrain, x, z);
+		float top = stage_ground_top(stage_ground, x, z, ground);
+
+		if (top > ground + 0.01f && from[1] + (to[1] - from[1]) * share - radius < top)
+		{
 			return true;
 		}
 	}
@@ -713,7 +737,7 @@ bool potop_console_add_command(potop_t *potop, const char *name, const char *usa
 
 bool potop_actor_heading_free(potop_t *potop, uint32_t id, float heading_radians, float meters)
 {
-	return actors_heading_reach(mind_actors, id, heading_radians, meters, true) >= meters;
+	return actors_heading_free(mind_actors, id, heading_radians, meters);
 }
 
 void potop_actor_set_running(potop_t *potop, uint32_t id, bool running)
@@ -1232,6 +1256,25 @@ static const char *body_in(const actors_t *actors, const actor_t *actor)
 	return NULL;
 }
 
+// How far its head is through something (from its nose back to where that is)
+static float head_through(const actor_t *actor)
+{
+	const actor_type_t *type = &mind_actors->types[actor->type];
+	const actor_model_t *model = &mind_actors->models[type->model];
+	float nose = model->bounds_maximum.z * type->scale;
+
+	for (float along = 0.35f * nose; along < nose; along += 0.05f)
+	{
+		float at[3] = { actor->x + SDL_sinf(actor->yaw_radians) * along, actor->y + 0.74f * type->height_meters, actor->z + SDL_cosf(actor->yaw_radians) * along };
+
+		if (stage_farm_touches(stage_ground->farm, at, at, 0.12f))
+		{
+			return nose - along;
+		}
+	}
+	return 0.0f;
+}
+
 static void farm_trace(const game_t *game, const actors_t *actors, float seconds)
 {
 	for (int i = 0; i < game->animal_count; i++)
@@ -1243,6 +1286,7 @@ static void farm_trace(const game_t *game, const actors_t *actors, float seconds
 			(double)actor->x, (double)actor->z, actor->moving || actor->wandering ? 1 : 0, (double)actor->yaw_radians, (double)actor->y);
 		printf("c %.2f %u %s %.3f %s\n", (double)seconds, actor->id, mind_actors->models[mind_actors->types[actor->type].model].actions[actor->action].name,
 			(double)actor->speed, in != NULL ? in : "-");
+		printf("h %.2f %u %.2f\n", (double)seconds, actor->id, SDL_strcmp(mind_actors->models[mind_actors->types[actor->type].model].actions[actor->action].name, "eat") == 0 ? 0.0 : (double)head_through(actor));
 	}
 }
 

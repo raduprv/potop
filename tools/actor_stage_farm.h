@@ -41,5 +41,7 @@ float stage_farm_cast(const stage_farm_t *farm, const float from[3], const float
 float stage_farm_floor(const stage_farm_t *farm, float x, float z, float most, float base);
 // Whether something solid is within radius of (x, z), between two heights
 bool stage_farm_blocked(const stage_farm_t *farm, float x, float z, float radius, float low, float high);
+// Whether something solid is within radius of the line between two points
+bool stage_farm_touches(const stage_farm_t *farm, const float from[3], const float to[3], float radius);
 
 #endif

@@ -159,6 +159,14 @@ static bool load_key(void *user_data, const char *section, const char *key, cons
 	{
 		return ini_value_to_float(value, &type->scale);
 	}
+	if (SDL_strcmp(key, "tail_swing") == 0)
+	{
+		return ini_value_to_float(value, &type->tail_swing);
+	}
+	if (SDL_strcmp(key, "whole_body") == 0)
+	{
+		return ini_value_to_bool(value, &type->whole_body);
+	}
 	if (SDL_strcmp(key, "front_degrees") == 0)
 	{
 		return ini_value_to_float(value, &type->front_degrees);
@@ -494,6 +502,19 @@ static bool name_in_list(const char *list, const char *name)
 
 // The legs whose feet stand on the ground: each foot bone (named in
 // ik_feet, or starting with foot), its parent and grandparent bending
+// Its tail's bones, one hung from another
+static void find_tail(actor_type_t *type, const actor_model_t *model)
+{
+	type->tail_count = 0;
+	for (int b = 0; b < model->bone_count && type->tail_swing > 0.0f && type->tail_count < ACTOR_MAX_TAIL; b++)
+	{
+		if (SDL_strncasecmp(model->bones[b].name, "tail", 4) == 0 && (type->tail_count == 0 || model->bones[b].parent == type->tail_bones[type->tail_count - 1]))
+		{
+			type->tail_bones[type->tail_count++] = b;
+		}
+	}
+}
+
 static void find_legs(actor_type_t *type, const actor_model_t *model)
 {
 	actor_file_key_t bind_local[ACTOR_FILE_MAX_BONES];
@@ -601,6 +622,7 @@ static void load_models(actors_t *actors)
 					type->walk_action_name);
 			}
 			find_legs(type, &actors->models[type->model]);
+			find_tail(type, &actors->models[type->model]);
 			// Optional: without them, the walk while it turns on the spot
 			type->turn_left_action = actor_model_find_action(&actors->models[type->model], type->turn_left_action_name);
 			type->turn_right_action = actor_model_find_action(&actors->models[type->model], type->turn_right_action_name);
@@ -2046,6 +2068,104 @@ static void bend_walk(const actors_t *actors, const actor_t *actor, int action, 
 }
 
 // The pose's skinning matrices from the action and the crossfade
+#define TAIL_SLOT_SECONDS 5.0f          // a tail whipped at most once in so long (tail_side)
+#define TAIL_BOUT_CHANCE 0.6f
+#define TAIL_LATER_SECONDS 0.07f        // each of its bones after the one before
+#define TAIL_LAG_SECONDS 0.55f          // how much of its turning it hangs behind
+
+// A number of its own for a creature and a time slot, 0 to 1
+static float tail_chance(uint32_t id, int slot, uint32_t what)
+{
+	uint32_t value = id * 2654435761u ^ (uint32_t)slot * 2246822519u ^ what * 3266489917u;
+
+	value ^= value >> 15;
+	value *= 2246822519u;
+	value ^= value >> 13;
+	value *= 3266489917u;
+	value ^= value >> 16;
+	return (float)(value >> 8) / 16777216.0f;
+}
+
+// How far to a side its tail is flung at a time (radians): a slow sway that
+// comes and goes, and in most TAIL_SLOT_SECONDS one bout of whipping
+static float tail_side(uint32_t id, float seconds)
+{
+	const float own = 6.2831853f * tail_chance(id, 0, 1u);
+	const int slot = (int)SDL_floorf(seconds / TAIL_SLOT_SECONDS);
+	float side = (0.5f + 0.5f * SDL_sinf(0.23f * seconds + 2.0f * own)) * (0.13f * SDL_sinf(1.55f * seconds + own) + 0.07f * SDL_sinf(2.63f * seconds + 3.0f * own));
+
+	// (one begun in the slot before may still go on)
+	for (int k = slot - 1; k <= slot; k++)
+	{
+		float begins = ((float)k + tail_chance(id, k, 2u)) * TAIL_SLOT_SECONDS;
+		float beats = 1.0f + SDL_floorf(3.0f * tail_chance(id, k, 3u));
+		float beat_seconds = 0.75f + 0.45f * tail_chance(id, k, 4u);
+		float along = (seconds - begins) / beat_seconds;
+
+		if (tail_chance(id, k, 5u) < TAIL_BOUT_CHANCE && along > 0.0f && along < beats)
+		{
+			float hard = (0.45f + 0.75f * tail_chance(id, k, 6u)) * (tail_chance(id, k, 7u) < 0.5f ? -1.0f : 1.0f);
+			// (over to one side and back past the middle, each beat; from
+			// and to rest)
+			float ends = SDL_min(along, beats - along);
+
+			side += hard * SDL_sinf(6.2831853f * along) * smoothstep_float(0.0f, 0.25f, ends);
+		}
+	}
+	return side;
+}
+
+// Its tail over what its clip has it do (actor_type_t.tail_swing): each
+// bone after the one it hangs from, a little later
+static void swing_tail(const actors_t *actors, const actor_t *actor, const actor_model_t *model, actor_file_key_t *pose)
+{
+	const actor_type_t *type = &actors->types[actor->type];
+	actor_file_key_t global[ACTOR_FILE_MAX_BONES];
+
+	if (type->tail_count < 2 || actor->tail_free <= 0.0f)
+	{
+		return;
+	}
+	actor_model_compose_global(model, pose, global);
+	for (int k = 0; k < type->tail_count; k++)
+	{
+		int bone = type->tail_bones[k];
+		int parent = model->bones[bone].parent;
+		int next = k + 1 < type->tail_count ? type->tail_bones[k + 1] : bone;
+		int from = k + 1 < type->tail_count ? bone : type->tail_bones[k - 1];
+		float along[3] = { global[next].translation[0] - global[from].translation[0], global[next].translation[1] - global[from].translation[1],
+			global[next].translation[2] - global[from].translation[2] };
+		// (about the line across its side and its way: to a side it goes,
+		// hanging or held out alike)
+		float axis[3] = { 0.0f, -along[2], along[1] };
+		float length = vector_length(axis);
+		float angle = type->tail_swing * actor->tail_free * (1.0f - 0.45f * (float)k / (float)(type->tail_count - 1)) / (0.775f * (float)type->tail_count)
+			* 1.25f * (tail_side(actor->id, actor->tail_seconds - TAIL_LATER_SECONDS * (float)k) + actor->tail_lag);
+		float turn[4];
+		float inverse[4];
+		float own[3];
+		float turned[4];
+
+		if (length < 1e-5f || parent < 0)
+		{
+			continue;
+		}
+		for (int i = 0; i < 3; i++)
+		{
+			axis[i] /= length;
+		}
+		quaternion_conjugate(global[parent].rotation, inverse);
+		quaternion_rotate(inverse, axis, own);
+		for (int i = 0; i < 3; i++)
+		{
+			turn[i] = own[i] * SDL_sinf(-0.5f * angle);
+		}
+		turn[3] = SDL_cosf(0.5f * angle);
+		quaternion_multiply(turn, pose[bone].rotation, turned);
+		SDL_memcpy(pose[bone].rotation, turned, sizeof(turned));
+	}
+}
+
 static void update_pose(const actors_t *actors, actor_t *actor)
 {
 	const actor_model_t *model = model_of(actors, actor);
@@ -2075,6 +2195,7 @@ static void update_pose(const actors_t *actors, actor_t *actor)
 	{
 		actor->root_lift = (pose[0].translation[1] - model->bones[0].translation[1]) * actor->scale;
 	}
+	swing_tail(actors, actor, model, pose);
 	if (steps_on_its_feet(&actors->types[actor->type]))
 	{
 		step_feet(actors, actor, model, pose);
@@ -2205,6 +2326,19 @@ void actors_update(actors_t *actors, float seconds)
 			{
 				actor->walk_curve = SDL_max(actor->walk_curve - WALK_CURVE_PER_SECOND * seconds, wanted);
 			}
+		}
+		// Its tail: by its clip alone lying, dying; else its own, late round
+		// its turns
+		if (actors->types[actor->type].tail_count > 0)
+		{
+			const actor_type_t *type = &actors->types[actor->type];
+			bool loops = actor->action >= 0 && (model->actions[actor->action].flags & ACTOR_ACTION_LOOP) != 0;
+			float free = actor->action >= 0 && (loops ? walking_action(type, actor->action) || actor->action == type->idle_action
+				: SDL_strcmp(model->actions[actor->action].name, "eat") == 0) ? 1.0f : 0.0f;
+
+			actor->tail_seconds = SDL_fmodf(actor->tail_seconds + seconds, 3600.0f);
+			actor->tail_free += SDL_clamp(free - actor->tail_free, -2.0f * seconds, 2.0f * seconds);
+			actor->tail_lag += (SDL_clamp(-TAIL_LAG_SECONDS * actor->turn_rate, -0.7f, 0.7f) - actor->tail_lag) * SDL_min(3.5f * seconds, 1.0f);
 		}
 		// The pose itself only when it is drawn (ensure_pose); a flyer's
 		// now (its pose lifts it: where it is, its box, come from it)
@@ -2356,6 +2490,152 @@ static bool is_dying(const actors_t *actors, const actor_t *actor);
 static bool plan_flight(actors_t *actors, actor_t *actor, navigation_t *navigation, const terrain_t *terrain, const char *why);
 
 static float body_radius(const actors_t *actors, const actor_t *actor);
+
+// One of a run of its own that goes wild: it brushes past things (not one
+// that is kept whole out of them)
+static bool brushes_past(const actor_type_t *type)
+{
+	return type->run_action >= 0 && !type->whole_body;
+}
+
+// A big body as thick as it is (actor_type_t.whole_body): its parts
+#define BODY_BACK 1                    // from its middle to its rump, its hind legs
+#define BODY_FRONT 2                   // from its middle to its chest, its forelegs
+#define BODY_HEAD 4
+#define BODY_WHOLE 7
+#define BODY_TRUNK_RADIUS 0.94f        // its trunk's, of half its width
+#define BODY_TRUNK_HEIGHT 0.60f        // its trunk's middle, of its height
+#define BODY_CHEST_SHARE 0.50f         // its chest, of the way from its middle to its nose
+#define BODY_HEAD_RADIUS 0.45f         // its head's, of half its width
+#define BODY_HEAD_HEIGHT 0.74f
+#define BODY_LEGS_RADIUS 0.36f
+#define BODY_LEGS_HEIGHT 0.26f
+#define BODY_ROOM_METERS 0.35f         // choosing a way: this much more to either side
+#define BODY_FREE_SLACK 0.02f          // not touching: so much thinner than it is
+#define BODY_BRUSH_SLACK 0.06f         // touching already: on along it, no deeper in than this
+#define BODY_LEGS_SHARE 0.62f          // its feet, of the way to its rump
+
+static float nose_meters(const actors_t *actors, const actor_t *actor)
+{
+	return model_of(actors, actor)->bounds_maximum.z * actors->types[actor->type].scale;
+}
+
+static float rump_meters(const actors_t *actors, const actor_t *actor)
+{
+	return -model_of(actors, actor)->bounds_minimum.z * actors->types[actor->type].scale;
+}
+
+static bool body_line_touches(const actors_t *actors, const actor_t *actor, float x, float z, float yaw, float from_along, float to_along, float height, float radius)
+{
+	float c = SDL_cosf(yaw);
+	float s = SDL_sinf(yaw);
+	float from[3] = { x + s * from_along, actor->y + height, z + c * from_along };
+	float to[3] = { x + s * to_along, actor->y + height, z + c * to_along };
+
+	return physics_capsule_touches(actors->physics, from, to, radius);
+}
+
+// Whether those parts of its body, standing at (x, z) turned to yaw, touch
+// something. The whole of it at once, a little too thick, first: mostly
+// nothing is near. slack: so much thinner (a step along a wall its flank
+// is at is no step into it)
+static bool body_touches(const actors_t *actors, const actor_t *actor, float x, float z, float yaw, int parts, float slack)
+{
+	const actor_type_t *type = &actors->types[actor->type];
+	const actor_model_t *model = model_of(actors, actor);
+	float half = 0.5f * (model->bounds_maximum.x - model->bounds_minimum.x) * type->scale;
+	float nose = nose_meters(actors, actor);
+	float rump = rump_meters(actors, actor);
+	float trunk = BODY_TRUNK_RADIUS * half - slack;
+	float head = BODY_HEAD_RADIUS * half - slack;
+	float legs = BODY_LEGS_RADIUS * half - slack;
+	float all = 0.40f * type->height_meters;
+	float ends[2] = { (parts & BODY_BACK) != 0 ? -rump : 0.0f, (parts & BODY_HEAD) != 0 ? nose : ((parts & BODY_FRONT) != 0 ? BODY_CHEST_SHARE * nose + trunk : 0.0f) };
+
+	if (actors->physics == NULL)
+	{
+		return false;
+	}
+	if (!body_line_touches(actors, actor, x, z, yaw, SDL_min(ends[0] + 0.3f * all, 0.0f), SDL_max(ends[1] - 0.3f * all, 0.0f), 0.55f * type->height_meters, all))
+	{
+		return false;
+	}
+	ends[0] = (parts & BODY_BACK) != 0 ? SDL_min(trunk - rump, 0.0f) : 0.0f;
+	ends[1] = (parts & BODY_FRONT) != 0 ? BODY_CHEST_SHARE * nose : 0.0f;
+	if ((parts & (BODY_BACK | BODY_FRONT)) != 0
+		&& (body_line_touches(actors, actor, x, z, yaw, ends[0], ends[1], BODY_TRUNK_HEIGHT * type->height_meters, trunk)
+			|| body_line_touches(actors, actor, x, z, yaw, (parts & BODY_BACK) != 0 ? -BODY_LEGS_SHARE * rump : 0.0f, (parts & BODY_FRONT) != 0 ? BODY_LEGS_SHARE * rump : 0.0f,
+				BODY_LEGS_HEIGHT * type->height_meters, legs)))
+	{
+		return true;
+	}
+	return (parts & BODY_HEAD) != 0 && body_line_touches(actors, actor, x, z, yaw, BODY_CHEST_SHARE * nose, nose - head, BODY_HEAD_HEIGHT * type->height_meters, head);
+}
+
+// Whether those parts of its body may go to (x, z), turned to yaw: free
+// there; or, where it touches something now, no deeper in it than brushing
+// it (or it would be held by a wall its flank is at, able neither to step
+// along it nor to turn from it)
+static bool body_may_go(const actors_t *actors, const actor_t *actor, float x, float z, float yaw, int parts)
+{
+	return !body_touches(actors, actor, x, z, yaw, parts, BODY_FREE_SLACK)
+		|| (body_touches(actors, actor, actor->x, actor->z, actor->yaw_radians, parts, BODY_FREE_SLACK)
+			&& !body_touches(actors, actor, x, z, yaw, parts, BODY_BRUSH_SLACK));
+}
+
+// How much free there is ahead of its nose (or its chest, its legs), up to
+// ROOM_MOST_METERS: looked at now and then, less and less far only where
+// something is there
+#define ROOM_MOST_METERS 0.8f
+#define ROOM_LOOK_SECONDS 0.1f
+
+static float room_ahead(const actors_t *actors, const actor_t *actor)
+{
+	static const float LOOKS[4] = { 0.4f, 0.2f, 0.1f, 0.05f };
+	float s = SDL_sinf(actor->yaw_radians);
+	float c = SDL_cosf(actor->yaw_radians);
+	float free = 0.0f;
+
+	if (!body_touches(actors, actor, actor->x + s * ROOM_MOST_METERS, actor->z + c * ROOM_MOST_METERS, actor->yaw_radians, BODY_FRONT | BODY_HEAD, BODY_FREE_SLACK))
+	{
+		return ROOM_MOST_METERS;
+	}
+	for (int k = 0; k < 4; k++)
+	{
+		float at = free + LOOKS[k];
+
+		if (!body_touches(actors, actor, actor->x + s * at, actor->z + c * at, actor->yaw_radians, BODY_FRONT | BODY_HEAD, BODY_FREE_SLACK))
+		{
+			free = at;
+		}
+	}
+	return free;
+}
+
+// Slower as it comes up to something, so it stops at it rather than
+// against it
+static float room_speed(const actors_t *actors, actor_t *actor, float wanted, float seconds)
+{
+	const actor_type_t *type = &actors->types[actor->type];
+
+	if (!type->whole_body || wanted <= 0.0f || actors->physics == NULL)
+	{
+		actor->room_meters = ROOM_MOST_METERS;
+		actor->room_look_in = 0.0f;
+		return wanted;
+	}
+	actor->room_look_in -= seconds;
+	if (actor->room_look_in <= 0.0f && !physics_busy(actors->physics))
+	{
+		actor->room_look_in = ROOM_LOOK_SECONDS;
+		actor->room_meters = room_ahead(actors, actor);
+	}
+	else
+	{
+		actor->room_meters = SDL_max(actor->room_meters - actor->speed * seconds, 0.0f);
+	}
+	return actor->room_meters >= ROOM_MOST_METERS ? wanted : SDL_min(wanted, SDL_sqrtf(1.1f * SDL_max(actor->room_meters - 0.04f, 0.0f)));
+}
 
 static int tile_of(float meters)
 {
@@ -3854,11 +4134,15 @@ static float body_radius(const actors_t *actors, const actor_t *actor)
 	return 0.4f * SDL_max(type->width_meters, along);
 }
 
+#define NOSE_THERE_METERS 0.10f         // its nose this near something at the end of its walk: there
+#define NOSE_THERE_RADIANS 0.9f
 #define STRAIGHT_NEAR_END_METERS 0.8f   // stopped this near the end of a straight walk: got there
 
 // Whether a body stands just ahead of a creature walking straight: a line
 // from it, as far as its step and its body's reach, low (its feet) and at
 // its middle; the ground does not count (a slope is walked up)
+#define BACKWARDS_RADIANS 2.6f         // a step this far round from where it faces: backwards
+
 static bool straight_blocked(const actors_t *actors, const actor_t *actor, float step_x, float step_z)
 {
 	const actor_type_t *type = &actors->types[actor->type];
@@ -3872,6 +4156,18 @@ static bool straight_blocked(const actors_t *actors, const actor_t *actor, float
 	if (actors->physics == NULL || length <= 0.0f)
 	{
 		return false;
+	}
+	// (a whole body: moved so far, turned that way first; back, as it is,
+	// its rump first)
+	if (type->whole_body)
+	{
+		float heading = SDL_atan2f(step_x, step_z);
+		float turn = wrap_angle(heading - actor->yaw_radians);
+		float further = (length + 0.03f) / length;
+		bool back = SDL_fabsf(turn) > BACKWARDS_RADIANS;
+
+		return !body_may_go(actors, actor, actor->x + step_x * further, actor->z + step_z * further, back ? actor->yaw_radians : heading,
+			back ? BODY_BACK : (SDL_fabsf(turn) > 0.1f ? BODY_WHOLE : BODY_FRONT | BODY_HEAD));
 	}
 	for (int k = 0; k < 2; k++)
 	{
@@ -3919,6 +4215,10 @@ static bool body_fits(const actors_t *actors, const actor_t *actor, float x, flo
 	{
 		return true;
 	}
+	if (type->whole_body)
+	{
+		return !body_touches(actors, actor, x, z, yaw, BODY_WHOLE, BODY_BRUSH_SLACK);
+	}
 	for (int corner = 0; corner < 4; corner++)
 	{
 		float u = across[corner & 1];
@@ -3940,6 +4240,23 @@ static bool body_fits(const actors_t *actors, const actor_t *actor, float x, flo
 		}
 	}
 	return true;
+}
+
+// Whether its body, turned so, would be in something it is not in now. A
+// whole body (actor_type_t.whole_body) in something already, pushed there:
+// not turned either, as long as it can step out of it, back or ahead
+static bool turn_does_not_fit(const actors_t *actors, const actor_t *actor, float new_yaw)
+{
+	float s = SDL_sinf(actor->yaw_radians) * 0.1f;
+	float c = SDL_cosf(actor->yaw_radians) * 0.1f;
+
+	if (new_yaw == actor->yaw_radians || (actors->types[actor->type].whole_body && actors->physics != NULL
+		? body_may_go(actors, actor, actor->x, actor->z, new_yaw, BODY_WHOLE) : body_fits(actors, actor, actor->x, actor->z, new_yaw)))
+	{
+		return false;
+	}
+	return body_fits(actors, actor, actor->x, actor->z, actor->yaw_radians)
+		|| (actors->types[actor->type].whole_body && (!straight_blocked(actors, actor, -s, -c) || !straight_blocked(actors, actor, s, c)));
 }
 
 // Whether another one on the ground stands in the way of a creature
@@ -4113,7 +4430,7 @@ static float pace_speed(const actor_type_t *type, uint8_t pace);
 // one with a run of its own (at a run every pebble stopped it)
 static float low_ray_meters(const actor_type_t *type)
 {
-	if (type->run_action >= 0)
+	if (brushes_past(type))
 	{
 		return SDL_min(type->step_meters, 0.35f * type->height_meters);
 	}
@@ -4336,20 +4653,44 @@ static bool heading_free_for(const actors_t *actors, const actor_t *actor, float
 	half_width = 0.5f * (model->bounds_maximum.x - model->bounds_minimum.x) * type->scale;
 	// (its nose: the far end of its bounds the way it goes, ahead or back)
 	nose = SDL_max(model->bounds_maximum.z, -model->bounds_minimum.z) * type->scale;
-	length = nose + SDL_max(meters, 0.0f);
+	// (a whole body told to back, meters below 0: from its rump)
+	if (type->whole_body && meters < 0.0f)
+	{
+		nose = rump_meters(actors, actor);
+	}
+	length = nose + SDL_fabsf(meters);
 	heights[0] = low_ray_meters(type);
 	heights[1] = 0.6f * type->height_meters;
 	// Bodies: lines along its middle and both its sides, at its feet and
 	// at its middle (one line slips between two fence posts); for those
 	// near the eye (a bear a kilometer off goes by the ground alone)
-	if (actors->physics != NULL && (!actors->pose_eye_known
+	// (a whole body: the way as wide and high as it is, at its trunk, then
+	// at its legs)
+	if (actors->physics != NULL && type->whole_body)
+	{
+		// (a step's length: as body_may_go, it may be brushing something)
+		float slack = SDL_fabsf(meters) < 0.5f ? BODY_BRUSH_SLACK : BODY_FREE_SLACK;
+		float trunk = BODY_TRUNK_RADIUS * half_width - slack;
+		float legs = BODY_LEGS_RADIUS * half_width - slack;
+
+		if (body_line_touches(actors, actor, actor->x, actor->z, heading_radians, 0.0f, length - trunk, BODY_TRUNK_HEIGHT * type->height_meters, trunk)
+			|| body_line_touches(actors, actor, actor->x, actor->z, heading_radians, 0.0f, length - legs, BODY_LEGS_HEIGHT * type->height_meters, legs)
+			// (looking for a way, not at its next step: elbow room past its
+			// nose, it does not go in where it could not turn round)
+			|| (meters >= 0.5f && body_line_touches(actors, actor, actor->x, actor->z, heading_radians, nose, length - trunk - BODY_ROOM_METERS,
+				SDL_max(BODY_TRUNK_HEIGHT * type->height_meters, trunk + BODY_ROOM_METERS + 0.15f), trunk + BODY_ROOM_METERS)))
+		{
+			return false;
+		}
+	}
+	else if (actors->physics != NULL && (!actors->pose_eye_known
 		|| (actor->x - actors->pose_eye.x) * (actor->x - actors->pose_eye.x) + (actor->z - actors->pose_eye.z) * (actor->z - actors->pose_eye.z)
 			< WANDER_RAYS_METERS * WANDER_RAYS_METERS))
 	{
 		for (int side = -1; side <= 1; side++)
 		{
 			// (one with a run of its own brushes past things: half of it)
-			float offset = (float)side * half_width * (type->run_action >= 0 ? RUNNER_SIDE_SHARE : WANDER_SIDE_SHARE);
+			float offset = (float)side * half_width * (brushes_past(type) ? RUNNER_SIDE_SHARE : WANDER_SIDE_SHARE);
 			// (its side: right of the way is (cos, -sin) of the heading)
 			float start_x = actor->x + direction_z * offset;
 			float start_z = actor->z - direction_x * offset;
@@ -4554,7 +4895,7 @@ static void wander_move(actors_t *actors, actor_t *actor, const navigation_t *na
 		most = SDL_min(most, TURN_PULL / SDL_fabsf(actor->speed) * seconds);
 	}
 	new_yaw = wrap_angle(actor->yaw_radians + inertial_turn(actor, turn, most / seconds, seconds));
-	if (big_body(actors, actor) && !body_fits(actors, actor, actor->x, actor->z, new_yaw) && body_fits(actors, actor, actor->x, actor->z, actor->yaw_radians))
+	if (big_body(actors, actor) && turn_does_not_fit(actors, actor, new_yaw))
 	{
 		new_yaw = actor->yaw_radians;
 		actor->angular_speed = 0.0f;
@@ -4573,6 +4914,7 @@ static void wander_move(actors_t *actors, actor_t *actor, const navigation_t *na
 		// looked odd, a mind's turns are small)
 		wanted_speed = low_thing_speed(actors, actor, actor->wander_share * pace_speed(type, actor->pace), seconds);
 		wanted_speed /= 1.0f + 2.0f * SDL_max(rise, 0.0f);
+		wanted_speed = room_speed(actors, actor, wanted_speed, seconds);
 		actor->backing_meters = 0.0f;
 	}
 	else
@@ -4615,7 +4957,7 @@ static void wander_move(actors_t *actors, actor_t *actor, const navigation_t *na
 		actor->wander_look_in = WANDER_STEP_LOOK_SECONDS;
 		// (one with a run of its own: no ray at all where nothing stands near)
 		actor->wander_step_free = (type->run_action >= 0 && !navigation_objects_near(navigation, actor->x, actor->z)) || heading_free_for(actors, actor, actor->speed >= 0.0f ? actor->yaw_radians : actor->yaw_radians + 3.14159265f,
-			SDL_fabsf(actor->speed) * (WANDER_STEP_LOOK_SECONDS + seconds) + 0.02f);
+			(actor->speed >= 0.0f ? 1.0f : -1.0f) * (SDL_fabsf(actor->speed) * (WANDER_STEP_LOOK_SECONDS + seconds) + 0.02f));
 	}
 	if ((step_x != 0.0f || step_z != 0.0f) && !actor->wander_step_free)
 	{
@@ -4628,7 +4970,7 @@ static void wander_move(actors_t *actors, actor_t *actor, const navigation_t *na
 		actor->blocked_seconds = BLOCKED_SECONDS;
 		// (it stands a while before it tries again: not a start and a stop
 		// every frame against what is at its nose)
-		actor->wander_hold_seconds = type->run_action >= 0 ? RUNNER_HOLD_SECONDS : WANDER_HOLD_SECONDS;
+		actor->wander_hold_seconds = brushes_past(type) ? RUNNER_HOLD_SECONDS : WANDER_HOLD_SECONDS;
 		step_x = 0.0f;
 		step_z = 0.0f;
 		actor->speed = 0.0f;
@@ -5696,6 +6038,7 @@ static void move_actor(actors_t *actors, actor_t *actor, navigation_t *navigatio
 		bool steered_off = false;
 		bool turn_refused = false;
 		bool creep_ahead = false;
+		bool coming_up;
 
 		// (not walking straight: round the corners, a point ahead)
 		if (!actor->straight)
@@ -5703,6 +6046,20 @@ static void move_actor(actors_t *actors, actor_t *actor, navigation_t *navigatio
 			steer_point(actors, actor, navigation, terrain, water, seconds, &target_x, &target_z);
 		}
 		heading = SDL_atan2f(target_x - actor->x, target_z - actor->z);
+		// (its nose at something and the end of its walk right there, a
+		// feeder's: that is as near as it gets; no steps on and back)
+		coming_up = type->whole_body && actor->straight && actor->arrive_meters <= 0.0f && actor->backing_meters <= 0.0f
+			&& actor->path_index == actor->path_count - 1 && SDL_fabsf(wrap_angle(heading - actor->yaw_radians)) < NOSE_THERE_RADIANS
+			&& (target_x - actor->x) * (target_x - actor->x) + (target_z - actor->z) * (target_z - actor->z)
+				< (nose_meters(actors, actor) + STEER_STEP_METERS) * (nose_meters(actors, actor) + STEER_STEP_METERS);
+		if (coming_up && (actor->room_meters < NOSE_THERE_METERS
+			|| straight_actor_ahead(actors, actor, SDL_sinf(actor->yaw_radians) * 0.05f, SDL_cosf(actor->yaw_radians) * 0.05f)))
+		{
+			actor->speed = 0.0f;
+			stop_moving(actor);
+			push_event(actors, ACTOR_EVENT_ARRIVED, actor);
+			heading = actor->yaw_radians;
+		}
 		// Walking straight, its nose against something and its way round
 		// behind it: it backs out clear first (straight, no turning), then
 		// turns; not if something (a body, another) is behind it too
@@ -5736,7 +6093,8 @@ static void move_actor(actors_t *actors, actor_t *actor, navigation_t *navigatio
 		{
 			heading = actor->yaw_radians;
 		}
-		else if (actor->straight && actor->straight_free_meters <= 0.0f && !actor->swimming)
+		// (its end right ahead: on to it, what is there is what it goes to)
+		else if (actor->straight && actor->straight_free_meters <= 0.0f && !actor->swimming && !coming_up)
 		{
 			bool all_bodies = false;
 			float steered = heading;
@@ -5788,7 +6146,7 @@ static void move_actor(actors_t *actors, actor_t *actor, navigation_t *navigatio
 			// made; it goes on ahead to make room if it can (out of a door's
 			// jambs), else backs out (its nose at a rack))
 			if (actor->straight && !actor->swimming && actor->straight_free_meters <= 0.0f && new_yaw != actor->yaw_radians && big_body(actors, actor)
-				&& !body_fits(actors, actor, actor->x, actor->z, new_yaw) && body_fits(actors, actor, actor->x, actor->z, actor->yaw_radians))
+				&& turn_does_not_fit(actors, actor, new_yaw))
 			{
 				turn_refused = true;
 				creep_ahead = !straight_blocked(actors, actor, SDL_sinf(actor->yaw_radians) * 0.3f, SDL_cosf(actor->yaw_radians) * 0.3f)
@@ -5930,6 +6288,10 @@ static void move_actor(actors_t *actors, actor_t *actor, navigation_t *navigatio
 					}
 				}
 			}
+		}
+		if (actor->straight && !actor->swimming)
+		{
+			wanted_speed = room_speed(actors, actor, wanted_speed, seconds);
 		}
 		// Do not overshoot the goal
 		if (actor->path_index == actor->path_count - 1 && actor->path_complete)
@@ -6302,8 +6664,7 @@ static void move_actor(actors_t *actors, actor_t *actor, navigation_t *navigatio
 
 		// (a big straight walker's body not fitting that way round: it
 		// stays as it is, near enough)
-		if (!actor->straight || !big_body(actors, actor) || body_fits(actors, actor, actor->x, actor->z, new_yaw)
-			|| !body_fits(actors, actor, actor->x, actor->z, actor->yaw_radians))
+		if (!actor->straight || !big_body(actors, actor) || !turn_does_not_fit(actors, actor, new_yaw))
 		{
 			actor->yaw_radians = new_yaw;
 		}
@@ -6895,6 +7256,16 @@ static void move_flyer(actors_t *actors, actor_t *actor, navigation_t *navigatio
 	choose_flight_animation(actors, actor);
 }
 
+// Whether something is where another would push it
+static bool push_blocked(const actors_t *actors, const actor_t *actor, float step_x, float step_z)
+{
+	if (actors->types[actor->type].whole_body)
+	{
+		return !body_fits(actors, actor, actor->x + step_x, actor->z + step_z, actor->yaw_radians) && body_fits(actors, actor, actor->x, actor->z, actor->yaw_radians);
+	}
+	return straight_blocked(actors, actor, step_x, step_z);
+}
+
 // The ones on the ground do not stand in one another: two nearer than
 // their body radii together are pushed apart, half the overlap each (a
 // heavier one is not told from a lighter yet), along the line between them
@@ -6948,8 +7319,8 @@ static void keep_apart(actors_t *actors, const terrain_t *terrain)
 			// caught in it; the one with a wall behind it stays, the other
 			// takes all of the push)
 			{
-				bool first_free = !straight_blocked(actors, first, -dx / distance * push, -dz / distance * push);
-				bool second_free = !straight_blocked(actors, second, dx / distance * push, dz / distance * push);
+				bool first_free = !push_blocked(actors, first, -dx / distance * push, -dz / distance * push);
+				bool second_free = !push_blocked(actors, second, dx / distance * push, dz / distance * push);
 				float first_push = first_free ? (second_free ? push : 2.0f * push) : 0.0f;
 				float second_push = second_free ? (first_free ? push : 2.0f * push) : 0.0f;
 

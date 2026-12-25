@@ -365,3 +365,96 @@ bool stage_farm_blocked(const stage_farm_t *farm, float x, float z, float radius
 	}
 	return stage_farm_cast(farm, (float[3]){ x, high, z }, (float[3]){ x, low, z }) >= 0.0f;
 }
+
+// How far a point is from a triangle, squared (Ericson's regions)
+static float triangle_distance(const float (*t)[3], const float p[3])
+{
+	float ab[3];
+	float ac[3];
+	float ap[3];
+	float at[3];
+	float d1 = 0.0f;
+	float d2 = 0.0f;
+	float bb = 0.0f;
+	float bc = 0.0f;
+	float cc = 0.0f;
+	float v;
+	float w;
+	float whole;
+	float distance = 0.0f;
+
+	for (int k = 0; k < 3; k++)
+	{
+		ab[k] = t[1][k] - t[0][k];
+		ac[k] = t[2][k] - t[0][k];
+		ap[k] = p[k] - t[0][k];
+		d1 += ab[k] * ap[k];
+		d2 += ac[k] * ap[k];
+		bb += ab[k] * ab[k];
+		bc += ab[k] * ac[k];
+		cc += ac[k] * ac[k];
+	}
+	whole = bb * cc - bc * bc;
+	v = whole > 1e-12f ? (cc * d1 - bc * d2) / whole : -1.0f;
+	w = whole > 1e-12f ? (bb * d2 - bc * d1) / whole : -1.0f;
+	if (v >= 0.0f && w >= 0.0f && v + w <= 1.0f)
+	{
+		for (int k = 0; k < 3; k++)
+		{
+			at[k] = ap[k] - ab[k] * v - ac[k] * w;
+			distance += at[k] * at[k];
+		}
+		return distance;
+	}
+	distance = 1e9f;
+	for (int edge = 0; edge < 3; edge++)
+	{
+		const float *a = t[edge];
+		const float *b = t[(edge + 1) % 3];
+		float along = 0.0f;
+		float size = 0.0f;
+		float off = 0.0f;
+
+		for (int k = 0; k < 3; k++)
+		{
+			along += (b[k] - a[k]) * (p[k] - a[k]);
+			size += (b[k] - a[k]) * (b[k] - a[k]);
+		}
+		along = size > 1e-12f ? fminf(fmaxf(along / size, 0.0f), 1.0f) : 0.0f;
+		for (int k = 0; k < 3; k++)
+		{
+			float d = p[k] - a[k] - (b[k] - a[k]) * along;
+
+			off += d * d;
+		}
+		distance = fminf(distance, off);
+	}
+	return distance;
+}
+
+bool stage_farm_touches(const stage_farm_t *farm, const float from[3], const float to[3], float radius)
+{
+	float length = sqrtf((to[0] - from[0]) * (to[0] - from[0]) + (to[1] - from[1]) * (to[1] - from[1]) + (to[2] - from[2]) * (to[2] - from[2]));
+	int steps = (int)(length / (0.5f * radius)) + 1;
+
+	for (int k = 0; k <= steps; k++)
+	{
+		float share = (float)k / (float)steps;
+		float p[3] = { from[0] + (to[0] - from[0]) * share, from[1] + (to[1] - from[1]) * share, from[2] + (to[2] - from[2]) * share };
+
+		for (int j = cell_of(p[2] - radius, farm->z); j <= cell_of(p[2] + radius, farm->z); j++)
+		{
+			for (int i = cell_of(p[0] - radius, farm->x); i <= cell_of(p[0] + radius, farm->x); i++)
+			{
+				for (uint32_t n = farm->cell_first[j * CELLS + i]; n < farm->cell_first[j * CELLS + i + 1]; n++)
+				{
+					if (triangle_distance((const float (*)[3])&farm->corners[farm->cell_triangles[n] * 3], p) < radius * radius)
+					{
+						return true;
+					}
+				}
+			}
+		}
+	}
+	return false;
+}

@@ -475,7 +475,8 @@ bool potop_actor_wander(potop_t *potop, uint32_t id, float heading_radians, floa
 // Whether its way heading so is free for meters past its nose: no body
 // (the physics' shapes, along its middle and both sides), no other there
 // now or in half a second, and, for one on the ground, no bank steeper
-// than it climbs and no water deeper than it wades
+// than it climbs and no water deeper than it wades. meters below 0: so far
+// past its rump, backing that way
 bool potop_actor_heading_free(potop_t *potop, uint32_t id, float heading_radians, float meters);
 // Whether what stands on the map can be looked at now. False while the
 // physics is in the middle of a step on its thread: every way seems free

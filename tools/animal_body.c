@@ -330,7 +330,7 @@ static float flesh_distance(const flesh_t *flesh, vector_t p)
 // How much a bone may move the skin at a point, its distances to all of
 // them known: a leg's lower bones nothing of the trunk or the udder by
 // them, a tail that hangs nothing of the rump and the legs, nor they of it
-static float bone_reach(const float *nearest, int bone)
+static float bone_reach(const float *nearest, float hanging, int bone)
 {
 	const float over = 0.012f;
 	float trunk = 1e9f;
@@ -355,6 +355,18 @@ static float bone_reach(const float *nearest, int bone)
 	{
 		return bone == BONE_TAIL_1 ? 1.0f : of_tail;
 	}
+	// (what hangs by the leg: none of it, but close to where they join)
+	if (bone >= BONE_LEGS)
+	{
+		int first = bone - (bone - BONE_LEGS) % LEG_BONES;
+		float own = 1e9f;
+
+		for (int part = 0; part < LEG_BONES; part++)
+		{
+			own = fminf(own, nearest[first + part]);
+		}
+		of_tail = fmaxf(of_tail, number_ease((own - hanging) / 0.016f + 0.75f));
+	}
 	if (bone >= BONE_LEGS && (bone - BONE_LEGS) % LEG_BONES >= LEG_LOWER)
 	{
 		int first = bone - (bone - BONE_LEGS) % LEG_BONES;
@@ -369,6 +381,7 @@ static void vertex_bones(const flesh_t *flesh, actor_file_vertex_t *vertex)
 {
 	float nearest[ANIMAL_BONES];
 	float least = 1e9f;
+	float hanging = 1e9f;
 	float shares[ACTOR_FILE_INFLUENCES] = { 0.0f, 0.0f, 0.0f, 0.0f };
 	int bones[ACTOR_FILE_INFLUENCES] = { 0, 0, 0, 0 };
 	float whole = 0.0f;
@@ -385,6 +398,7 @@ static void vertex_bones(const flesh_t *flesh, actor_file_vertex_t *vertex)
 
 		nearest[cone->bone] = fminf(nearest[cone->bone], cone_distance(cone, p));
 		least = fminf(least, nearest[cone->bone]);
+		hanging = cone->hangs ? fminf(hanging, cone_distance(cone, p)) : hanging;
 	}
 	for (int bone = 0; bone < ANIMAL_BONES; bone++)
 	{
@@ -396,7 +410,7 @@ static void vertex_bones(const flesh_t *flesh, actor_file_vertex_t *vertex)
 		{
 			continue;
 		}
-		share *= flesh->heavy ? bone_reach(nearest, bone) : 1.0f;
+		share *= flesh->heavy ? bone_reach(nearest, hanging, bone) : 1.0f;
 		if (share < 0.03f)
 		{
 			continue;

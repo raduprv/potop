@@ -5090,6 +5090,36 @@ void physics_drop_body(physics_t *physics, objects_t *objects, int instance_inde
 	instance->body = -1;
 }
 
+typedef struct
+{
+	const physics_t *physics;
+	bool touched;
+} touch_query_t;
+
+// (an object's body ends the search)
+static bool touch_found(b3ShapeId shape, void *context)
+{
+	touch_query_t *query = context;
+	int slot = slot_of_body(b3Shape_GetBody(shape));
+
+	query->touched = slot >= 0 && slot < query->physics->body_capacity && query->physics->bodies[slot].used;
+	return !query->touched;
+}
+
+bool physics_capsule_touches(physics_t *physics, const float from[3], const float to[3], float radius)
+{
+	touch_query_t query = { physics, false };
+	b3Vec3 points[2] = { { 0.0f, 0.0f, 0.0f }, { to[0] - from[0], to[1] - from[1], to[2] - from[2] } };
+	b3ShapeProxy capsule = { points, 2, radius };
+
+	if (!physics->created || physics_busy(physics))
+	{
+		return false;
+	}
+	b3World_OverlapShape(physics->world, vector(from[0], from[1], from[2]), &capsule, b3DefaultQueryFilter(), touch_found, &query);
+	return query.touched;
+}
+
 bool physics_cast_segment(physics_t *physics, const float from[3], const float to[3], physics_cast_t *hit_out)
 {
 	b3RayResult result;

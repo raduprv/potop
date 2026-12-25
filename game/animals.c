@@ -32,6 +32,8 @@
 #define OBJECT_SPOTS_SEEN 32
 
 // What tells one kind from another
+#define FEEDER_STRAIGHT_COSINE 0.88f      // coming at a feeder this straight (28 degrees): no place before it first
+
 typedef struct
 {
 	const char *actor_type;        // actors.ini
@@ -42,6 +44,7 @@ typedef struct
 	// the time), or off the ground after a walk (that share)
 	const char *feeders[ANIMAL_FEEDERS_MAX];
 	float feeder_share;
+	float feeder_run_up_meters;            // it comes to a feeder from so far before its place, straight at it (0: from anywhere)
 	float ground_eat_share;
 	float eat_seconds;             // its eat clip
 	// A stretch now and then standing (an action; NULL: none)
@@ -96,10 +99,10 @@ static const wander_style_t COW_WANDER = {
 	.drift_degrees = 10.0f,
 	.search_degrees = 40.0f,
 	.speed_share = 1.0f,
-	.back_seconds = 0.8f,
-	.back_share = 0.35f,
+	.back_seconds = 4.5f,
+	.back_share = 0.45f,
 	.give_up_seconds = 1.0f,
-	.backs_most = 2,
+	.backs_most = 14,
 	.least_seconds = 8.0f,
 	.most_seconds = 25.0f,
 };
@@ -163,8 +166,9 @@ static const animal_kind_t ANIMAL_KINDS[] = {
 		.hatch_in_the_morning = false,
 		.feeders = { "hay", "hay", "trough" },
 		.feeder_share = 0.25f,
+		.feeder_run_up_meters = 1.8f,
 		.ground_eat_share = 0.2f,
-		.eat_seconds = 2.33f,
+		.eat_seconds = 6.0f,
 		.stretch_action = "idle_break",
 		.stretch_seconds = 4.27f,
 		.stretch_share = 0.08f,
@@ -558,6 +562,42 @@ static int random_spot(game_t *game, potop_t *potop, uint32_t home, const char *
 	return count > 0 ? found[(int)(random_unit(game) * (float)count) % count] : -1;
 }
 
+#define FEEDER_BEFORE_METERS 0.6f          // before a feeder's place: at least so far out from it, on its own side
+#define FEEDER_TAKEN_METERS 1.3f           // another this near a place has it
+
+// One of the home's spots of a name that it can walk straight up to: it is
+// before it (not round the other side of a rack), and no other is at it
+// (-1: none)
+static int spot_before(game_t *game, potop_t *potop, uint32_t home, const char *name, const potop_actor_info_t *actor)
+{
+	int found[OBJECT_SPOTS_SEEN];
+	int count = 0;
+
+	for (int k = potop_object_spot_find(potop, home, name, 0); k >= 0 && count < OBJECT_SPOTS_SEEN; k = potop_object_spot_find(potop, home, name, k + 1))
+	{
+		potop_spot_t spot;
+		bool taken = false;
+
+		if (!potop_object_spot_get(potop, home, k, &spot)
+			|| (spot.x - actor->x) * SDL_sinf(spot.yaw_radians) + (spot.z - actor->z) * SDL_cosf(spot.yaw_radians) < FEEDER_BEFORE_METERS)
+		{
+			continue;
+		}
+		for (int i = 0; i < game->animal_count && !taken; i++)
+		{
+			potop_actor_info_t other;
+
+			taken = game->animals[i].actor_id != actor->id && potop_actor_get(potop, game->animals[i].actor_id, &other)
+				&& distance_squared_2d(other.x, other.z, spot.x, spot.z) < FEEDER_TAKEN_METERS * FEEDER_TAKEN_METERS;
+		}
+		if (!taken)
+		{
+			found[count++] = k;
+		}
+	}
+	return count > 0 ? found[(int)(random_unit(game) * (float)count) % count] : -1;
+}
+
 // The nearest of the home's spots of a name to (x, z) (-1: none)
 static int nearest_spot(potop_t *potop, uint32_t home, const char *name, float x, float z)
 {
@@ -769,6 +809,18 @@ static void bring_out(game_t *game, potop_t *potop, int home_index, float daylig
 	if (actor == 0)
 	{
 		return;
+	}
+	// (a long one set down with its head through a fence: elsewhere)
+	for (int k = 0; k < 8 && kind->feeder_run_up_meters > 0.0f && !(potop_actor_heading_free(potop, actor, yaw, 0.1f)
+		&& potop_actor_heading_free(potop, actor, yaw + 3.14159265f, -0.1f)) && point_on_ground(game, potop, &probe, &x, &z); k++)
+	{
+		potop_actor_remove(potop, actor);
+		yaw = random_between(game, 0.0f, 6.2831853f);
+		actor = potop_actor_spawn(potop, kind->actor_type, x, z, yaw);
+		if (actor == 0)
+		{
+			return;
+		}
 	}
 	animal = add_mind(game, actor, home->kind);
 	if (animal == NULL)
@@ -1220,12 +1272,12 @@ static void think(game_t *game, potop_t *potop, int index, float seconds)
 			if (animal->ground.home >= 0 && random_unit(game) < kind->feeder_share)
 			{
 				const char *name = kind->feeders[(int)(random_unit(game) * (float)ANIMAL_FEEDERS_MAX) % ANIMAL_FEEDERS_MAX];
-				int feeder = name != NULL ? random_spot(game, potop, home, name) : -1;
+				int feeder = name == NULL ? -1 : (kind->feeder_run_up_meters > 0.0f ? spot_before(game, potop, home, name, &actor) : random_spot(game, potop, home, name));
 				potop_spot_t pen_yard;
 
 				// (in pens: the feeder nearest its own pen's yard, not over the
 				// fence in the next)
-				if (name != NULL && spot_count(potop, home, "yard") > 1
+				if (feeder >= 0 && spot_count(potop, home, "yard") > 1
 					&& potop_object_spot_get(potop, home, nth_spot(potop, home, "yard", animal->pen), &pen_yard))
 				{
 					feeder = nearest_spot(potop, home, name, pen_yard.x, pen_yard.z);
@@ -1237,7 +1289,21 @@ static void think(game_t *game, potop_t *potop, int index, float seconds)
 					// (round it a little: they do not all stand on one spot)
 					float aside = random_between(game, -0.35f, 0.35f);
 
-					walk_to(potop, animal, spot.x + SDL_cosf(spot.yaw_radians) * aside, spot.z - SDL_sinf(spot.yaw_radians) * aside);
+					float place[2][2];
+					float off;
+
+					place[1][0] = spot.x + SDL_cosf(spot.yaw_radians) * aside;
+					place[1][1] = spot.z - SDL_sinf(spot.yaw_radians) * aside;
+					walk_to(potop, animal, place[1][0], place[1][1]);
+					// (long, it cannot come at it from the side and turn there,
+					// its head at the feeder: to a place before it first)
+					off = SDL_atan2f(place[1][0] - actor.x, place[1][1] - actor.z) - spot.yaw_radians;
+					if (kind->feeder_run_up_meters > 0.0f && SDL_cosf(off) < FEEDER_STRAIGHT_COSINE)
+					{
+						place[0][0] = place[1][0] - SDL_sinf(spot.yaw_radians) * kind->feeder_run_up_meters;
+						place[0][1] = place[1][1] - SDL_cosf(spot.yaw_radians) * kind->feeder_run_up_meters;
+						potop_actor_walk_straight(potop, animal->actor_id, (const float (*)[2])place, 2);
+					}
 					animal->feeder = feeder;
 					return;
 				}

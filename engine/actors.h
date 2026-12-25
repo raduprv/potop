@@ -63,6 +63,7 @@
 #define ACTOR_TYPES_MAX 64
 #define ACTOR_TYPE_NAME_LENGTH 48
 #define ACTOR_MAX_LEGS 8
+#define ACTOR_MAX_TAIL 8
 #define ACTOR_IK_FEET_LENGTH 256
 
 // Steps between standing and walking (actor_type_t.gait_actions)
@@ -118,6 +119,15 @@ typedef struct
 	int model;                         // index into actors_t.models, -1 if it did not load
 	float scale;                       // the model's size is multiplied by this
 	float front_degrees;               // where the model's head points: 0 = +Z, 90 = +X
+	// Its tail (its model's bones tail_1 on), over what its clips have it
+	// do: it hangs behind turning, sways, now and then it is whipped at
+	// flies, no two alike; so much of that (0: only its clips)
+	float tail_swing;
+	int tail_bones[ACTOR_MAX_TAIL];
+	int tail_count;
+	// Big and slow, kept whole out of what stands about: its body looked
+	// at as thick as it is, nose to rump, not by a few lines from its middle
+	bool whole_body;
 	float walk_meters_per_second;      // for when they walk
 	float run_meters_per_second;
 	float blend_seconds;               // crossfade between actions
@@ -337,6 +347,9 @@ typedef struct
 	// eased toward how fast it turns against how fast those turn, so a
 	// turn coming and going bends it smoothly (no switching of clips)
 	float walk_curve;
+	float tail_seconds;                // its tail's own time
+	float tail_lag;                    // behind its turning (radians)
+	float tail_free;                   // 0: its clip's alone (it lies, dies), 1: all of its own
 	float bone_rows[ACTOR_FILE_MAX_BONES * 12]; // the pose's skinning matrices
 	uint32_t pose_frame;               // the frame (actors_t.pose_clock) bone_rows were posed in (see ensure_pose)
 	float action_rate;                 // the current action's playing speed (walk: with the pace)
@@ -471,6 +484,8 @@ typedef struct
 	float wander_share;
 	float wander_look_in;              // till its step's way is looked at again (WANDER_STEP_LOOK_SECONDS), and what that look said
 	bool wander_step_free;
+	float room_look_in;                // (whole_body) till what is ahead of its nose is looked at again
+	float room_meters;                 // ...how much free there is, up to ROOM_MOST_METERS
 	float wander_hold_seconds;         // its step was blocked: it stands this long before it tries again (no stop-go every frame)
 	// A straight walk that ends exactly (actors_walk_straight_exact: a
 	// worker onto his place at the anvil): how near the end counts as there

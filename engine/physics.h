@@ -423,6 +423,10 @@ typedef struct
 
 bool physics_cast_segment(physics_t *physics, const float from[3], const float to[3], physics_cast_t *hit_out);
 
+// Whether an object's body is within radius of the line between two points
+// (a capsule; the ground does not count; false while the world is busy)
+bool physics_capsule_touches(physics_t *physics, const float from[3], const float to[3], float radius);
+
 // An object's body gone at once (the editor takes it up: objects_t.carried_id
 // keeps it without one until it is put down)
 void physics_drop_body(physics_t *physics, objects_t *objects, int instance_index);

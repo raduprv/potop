@@ -93,6 +93,8 @@ static bool cow_horn_at(const animal_t *animal, vector_t p)
 		&& horn_distance(animal, p) < 0.0022f;
 }
 
+// (between the hind legs, narrow enough that they pass it by)
+#define UDDER_X 0.0110f
 #define UDDER_Y 0.228f
 #define UDDER_BACK_Z -0.140f
 #define UDDER_FRONT_Z -0.074f
@@ -117,12 +119,15 @@ static void cow_flesh(const animal_t *animal, flesh_t *flesh)
 		// The hip's bone, the seat's; the udder's halves, two teats each
 		furred(cone_add(flesh, BONE_PELVIS, vector_of(x * 0.036f, 0.430f, -0.128f), 0.0300f, vector_of(x * 0.068f, 0.420f, -0.118f), 0.0220f, 1.0f), 0.00055f, x * 0.3f, -0.6f, -1.0f, 0.90f);
 		furred(cone_add(flesh, BONE_PELVIS, vector_of(x * 0.030f, 0.420f, -0.200f), 0.0310f, vector_of(x * 0.040f, 0.385f, -0.208f), 0.0330f, 0.90f), 0.00055f, x * 0.2f, -1.0f, -0.4f, 0.90f);
-		cone_add(flesh, BONE_PELVIS, vector_of(x * 0.021f, UDDER_Y, UDDER_BACK_Z), 0.0500f, vector_of(x * 0.020f, UDDER_Y + 0.003f, UDDER_FRONT_Z), 0.0460f, 1.0f);
+		cone_add(flesh, BONE_PELVIS, vector_of(x * UDDER_X, UDDER_Y, UDDER_BACK_Z), 0.0520f, vector_of(x * UDDER_X, UDDER_Y + 0.003f, UDDER_FRONT_Z), 0.0480f, 0.66f)->hangs = true;
 		for (int k = 0; k < 2; k++)
 		{
 			float z = k == 0 ? UDDER_BACK_Z - 0.002f : UDDER_FRONT_Z - 0.004f;
 
-			cone_add(flesh, BONE_PELVIS, vector_of(x * 0.021f, 0.1830f, z), 0.0070f, vector_of(x * 0.024f, 0.1530f, z + 0.002f), 0.0054f, 1.0f)->chained = true;
+			cone_t *teat = cone_add(flesh, BONE_PELVIS, vector_of(x * 0.0165f, 0.1830f, z), 0.0070f, vector_of(x * 0.0190f, 0.1530f, z + 0.002f), 0.0054f, 1.0f);
+
+			teat->chained = true;
+			teat->hangs = true;
 		}
 	}
 	// The neck: deep, flat; under it the dewlap down to the brisket
@@ -337,18 +342,23 @@ static vector_t cow_color(const animal_t *animal, vector_t p, vector_t n, int bo
 		toward(&color, 206.0f, 180.0f, 146.0f, 0.45f * above(0.255f - p.y + 0.03f * broad, 0.0f, 0.09f) * above(-patch, 0.0f, 0.1f));
 		for (int k = 0; k < 2; k++)
 		{
-			vector_t from = vector_of(k == 0 ? 0.021f : -0.021f, UDDER_Y, UDDER_BACK_Z);
+			vector_t from = vector_of(k == 0 ? UDDER_X : -UDDER_X, UDDER_Y, UDDER_BACK_Z);
 			vector_t along = vector_of(0.0f, 0.003f, UDDER_FRONT_Z - UDDER_BACK_Z);
 			float t = number_clamp(vector_dot(vector_subtract(p, from), along) / vector_dot(along, along), 0.0f, 1.0f);
 
-			udder = fminf(udder, vector_size(vector_subtract(p, vector_add(from, vector_scale(along, t)))) - 0.052f + 0.004f * t);
+			vector_t off = vector_subtract(p, vector_add(from, vector_scale(along, t)));
+
+			off.x /= 0.66f;
+			udder = fminf(udder, vector_size(off) - 0.052f + 0.004f * t);
 		}
 		// (not up the thigh over it)
-		udder += of_leg ? 0.0080f : 0.0f;
-		if ((!of_leg || (!front && part <= LEG_UPPER)) && (udder < 0.0130f || (!of_leg && p.y < 0.176f)) && p.z < 0.0f && p.y < 0.300f && p.z > -0.20f)
+		udder += of_leg ? 0.0170f : 0.0f;
+		// (from behind, between the thighs, all of it shows)
+		udder -= 0.040f * above(0.046f - side, 0.0f, 0.008f) * above(-0.128f - p.z, 0.0f, 0.012f) * above(0.282f - p.y, 0.0f, 0.012f);
+		if ((!of_leg || (!front && part <= LEG_UPPER)) && (udder < 0.0220f || (!of_leg && p.y < 0.176f)) && p.z < 0.0f && p.y < 0.300f && p.z > -0.20f)
 		{
 			float veins = fabsf(noise_at(p, 34.0f) - 0.5f);
-			float bare = above(0.0130f - udder + 0.0020f * ragged, 0.0f, 0.0080f);
+			float bare = above(0.0220f - udder + 0.0020f * ragged, 0.0f, 0.0080f);
 
 			bare = fmaxf(bare, of_leg ? 0.0f : above(0.176f - p.y, 0.0f, 0.004f));
 			toward(&color, 218.0f, 166.0f, 150.0f, 0.95f * bare);
@@ -420,7 +430,7 @@ static bool cow_tuft(vector_t p, vector_t n, int bone, vector_t color, float fur
 
 const animal_kind_t animal_cow = {
 	.name = "cow",
-	.settings = "step_meters = 0.3\nmaximum_slope_degrees = 35\nsight_meters = 25\nacceleration = 2.5\ncan_swim = false\n",
+	.settings = "step_meters = 0.3\nmaximum_slope_degrees = 35\nsight_meters = 25\nacceleration = 2.5\ncan_swim = false\nwhole_body = true\ntail_swing = 1\n",
 	.bones = cow_bones, .flesh = cow_flesh, .color = cow_color, .tuft = cow_tuft, .moves = cow_moves, .size = COW_SIZE,
 	.cell_meters = 0.0050f, .softer = 2.0f, .fold_least = 0.50f,
 	.eye_meters = 0.0086f, .eye_shown = 0.0034f, .eye_from = { 0.014f, 0.014f, 0.044f }, .eye_out = { 0.88f, 0.10f, 0.46f }, .eye_tilt = 0.22f, .eye_open = 0.86f,
@@ -437,7 +447,7 @@ const animal_kind_t animal_cow = {
 
 const animal_kind_t animal_cow_brown = {
 	.name = "cow_brown",
-	.settings = "step_meters = 0.3\nmaximum_slope_degrees = 35\nsight_meters = 25\nacceleration = 2.5\ncan_swim = false\n",
+	.settings = "step_meters = 0.3\nmaximum_slope_degrees = 35\nsight_meters = 25\nacceleration = 2.5\ncan_swim = false\nwhole_body = true\ntail_swing = 1\n",
 	.bones = cow_bones, .flesh = cow_flesh, .color = cow_color, .tuft = cow_tuft, .moves = cow_moves, .size = COW_SIZE,
 	.cell_meters = 0.0050f, .softer = 2.0f, .fold_least = 0.50f,
 	.eye_meters = 0.0086f, .eye_shown = 0.0034f, .eye_from = { 0.014f, 0.014f, 0.044f }, .eye_out = { 0.88f, 0.10f, 0.46f }, .eye_tilt = 0.22f, .eye_open = 0.86f,
