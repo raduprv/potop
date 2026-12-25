@@ -386,13 +386,31 @@ static void vertex_bones(const flesh_t *flesh, actor_file_vertex_t *vertex)
 	}
 }
 
+// How far its flesh goes, to the sides or up
+static float flesh_reach(const flesh_t *flesh, bool sideways)
+{
+	float reach = 0.0f;
+
+	for (int k = 0; k < flesh->count; k++)
+	{
+		const cone_t *cone = &flesh->cones[k];
+		float from = sideways ? fabsf(cone->from.x) : cone->from.y;
+		float to = sideways ? fabsf(cone->to.x) : cone->to.y;
+
+		reach = fmaxf(reach, fmaxf(from + cone->from_radius, to + cone->to_radius) + 0.02f);
+	}
+	return reach;
+}
+
 // The skin cut into triangles: a vertex in each cell it goes through (the
 // mean of where it crosses the cell's edges), four of them round each edge
 static bool skin_flesh(animal_t *animal, const flesh_t *flesh, float cell)
 {
-	const vector_t low = vector_of(-0.14f, -0.02f, -0.72f);
-	const int across = (int)(0.28f / cell) + 1;
-	const int up = (int)(0.66f / cell) + 1;
+	// (room for the fox; more above and to the sides for antlers)
+	const float half = fmaxf(0.14f, flesh_reach(flesh, true));
+	const vector_t low = vector_of(-0.14f - cell * ceilf((half - 0.14f) / cell), -0.02f, -0.72f);
+	const int across = (int)(-2.0f * low.x / cell) + 1;
+	const int up = (int)((0.02f + fmaxf(0.64f, flesh_reach(flesh, false))) / cell) + 1;
 	const int along = (int)(1.22f / cell) + 1;
 	size_t cells = (size_t)across * (size_t)up * (size_t)along;
 	float *distances = malloc(cells * sizeof(float));

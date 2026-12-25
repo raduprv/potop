@@ -1,7 +1,7 @@
 // What makes one kind of animal another, for the animal maker: its bones as
 // it stands, its flesh, its coat, its clips, and the numbers its head goes
 // by. The fox's are in animal_body.c, animal_coat.c and animal_move.c, the
-// hare's in animal_hare.c, the wolf's in animal_wolf.c (their clips in
+// hare's in animal_hare.c, the wolf's in animal_wolf.c, the fallow deer's in animal_deer.c (their clips in
 // animal_move.c).
 
 #ifndef ANIMAL_KIND_H
@@ -99,6 +99,8 @@ typedef struct animal_kind_s
 extern const animal_kind_t animal_fox;
 extern const animal_kind_t animal_hare;
 extern const animal_kind_t animal_wolf;
+extern const animal_kind_t animal_deer;
+extern const animal_kind_t animal_stag;
 
 // For the kinds: animal_body.c's
 void bone_set(animal_t *animal, int bone, const char *name, int parent, float x, float y, float z);
@@ -120,5 +122,6 @@ bool fox_tuft(vector_t p, vector_t n, int bone, vector_t color, float fur_length
 bool fox_moves(const animal_t *animal, animal_moves_t *moves);
 bool hare_moves(const animal_t *animal, animal_moves_t *moves);
 bool wolf_moves(const animal_t *animal, animal_moves_t *moves);
+bool deer_moves(const animal_t *animal, animal_moves_t *moves);
 
 #endif

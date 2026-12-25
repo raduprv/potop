@@ -1,7 +1,7 @@
 // The animal maker: an animal's body, bones and clips straight into a .pact
 // (engine/actor_format.h), with the lines the engine needs of it.
 //
-//     tools/potop_animal fox|hare|wolf --out fox.pact [--cell METERS]
+//     tools/potop_animal fox|hare|wolf|deer|stag --out fox.pact [--cell METERS]
 //
 // Beside the .pact it writes fox.ini, which the engine reads from there
 // (data/actors/). Made again, what was set in it by hand of the keys this
@@ -189,7 +189,7 @@ static bool write_numbers(const animal_kind_t *kind, const animal_moves_t *moves
 
 int main(int argc, char **argv)
 {
-	static const animal_kind_t *const kinds[] = { &animal_fox, &animal_hare, &animal_wolf };
+	static const animal_kind_t *const kinds[] = { &animal_fox, &animal_hare, &animal_wolf, &animal_deer, &animal_stag };
 	const animal_kind_t *made = NULL;
 	const char *kind = NULL;
 	const char *path = NULL;
@@ -224,7 +224,7 @@ int main(int argc, char **argv)
 	}
 	if (made == NULL || path == NULL)
 	{
-		fprintf(stderr, "Usage: potop_animal fox|hare|wolf --out fox.pact [--cell METERS]\n");
+		fprintf(stderr, "Usage: potop_animal fox|hare|wolf|deer|stag --out fox.pact [--cell METERS]\n");
 		return 1;
 	}
 	if (!animal_make(&animal, made, cell))
