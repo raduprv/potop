@@ -476,7 +476,7 @@ float blade_submerged = 0.0;
 vec3 blade_color(vec3 root, vec4 surface)
 {
 	vec3 ground = textureLod(material_color_array, vec3(root.xz * look.y, look.x), 3.0).rgb;
-	vec3 color = pow(ground, vec3(2.2)) * tint.rgb;
+	vec3 color = color_to_light(ground) * tint.rgb;
 
 	float large = textureLod(variation_texture, root.xz * terrain.w, 0.0).r;
 	float small = textureLod(variation_texture, root.xz * terrain.w * 3.83 + 0.61, 0.0).r;

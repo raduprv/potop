@@ -377,7 +377,7 @@ void apply_overlay(int material, float amount, vec3 position, vec3 normal, float
 		vec4 overlay_sample = sample_material_scale(material, repeats, position, normal, vec3(0.0, 1.0, 0.0), variant_noise, -1, 0.0,
 			overlay_normal);
 
-		albedo = mix(albedo, pow(overlay_sample.rgb, vec3(2.2)), coverage);
+		albedo = mix(albedo, color_to_light(overlay_sample.rgb), coverage);
 		roughness = mix(roughness, clamp(overlay_sample.a, 0.04, 1.0), coverage);
 		shading_normal = normalize(mix(shading_normal, overlay_normal, coverage));
 	}
@@ -877,7 +877,7 @@ void main()
 			samples[k] = sample_material(chosen[k], world_position, normal, rock ? rock_weights : projection_weights,
 				rock ? rock_weights : vec3(0.0, 1.0, 0.0), variant_noise, detail_weight, rock ? rock_shift : 0.0, wet_show, sample_normals[k]);
 		}
-		albedo += pow(samples[k].rgb, vec3(2.2)) * contribution;
+		albedo += color_to_light(samples[k].rgb) * contribution;
 		roughness += samples[k].a * contribution;
 		shading_normal += sample_normals[k] * contribution;
 		total += contribution;

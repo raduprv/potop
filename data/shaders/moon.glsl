@@ -64,7 +64,7 @@ vec4 moon_disc(vec3 direction, float pixel_angle)
 	// Lommel-Seeliger: dust lights about evenly, so the full moon is a flat
 	// disc, not a ball; softened over the line between day and night
 	float lit = max(incidence, 0.0) / (max(incidence, 0.0) + max(normal.z, 0.05)) * 2.0;
-	vec3 albedo = pow(map.rgb, vec3(2.2));
+	vec3 albedo = color_to_light(map.rgb);
 	vec3 light = albedo * moon_shape.z * (lit * smoothstep(-0.02, 0.06, incidence) + moon_shape.w);
 	// A soft edge, behind clouds, dim low down (through more air)
 	float edge = 1.0 - smoothstep(0.92, 1.0, reach);

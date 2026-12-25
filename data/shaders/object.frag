@@ -381,7 +381,7 @@ void main()
 	diffuse = mix(diffuse, max(dot(normal, sun_direction) * 0.7 + 0.3, 0.0), furry);
 #endif
 
-	vec3 albedo = pow(color.rgb, vec3(2.2));
+	vec3 albedo = color_to_light(color.rgb);
 #ifdef FUR
 	// (each hair a little lighter or darker than the next, a tuft too)
 	albedo *= mix(1.0, (0.72 + 0.56 * strands.g) * (0.84 + 0.32 * strands.b), furry * fur_layer.z);
@@ -524,7 +524,7 @@ void main()
 #ifdef FUR
 			vec3 own_light = vec3(0.0);
 #else
-			vec3 own_light = pow(texture(emissive_texture, texture_uv).rgb, vec3(2.2)) * EMISSIVE_STRENGTH * mix(EMISSIVE_DAY, 1.0, light_slicing.w);
+			vec3 own_light = color_to_light(texture(emissive_texture, texture_uv).rgb) * EMISSIVE_STRENGTH * mix(EMISSIVE_DAY, 1.0, light_slicing.w);
 #endif
 			// (its group put out: none; the U's whole part, a little in from
 			// it, so a group's own edge stays in it)

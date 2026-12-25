@@ -86,7 +86,7 @@ void main()
 		discard;
 	}
 	// The colors are set in sRGB; the scene is linear light
-	vec3 linear_color = pow(color.rgb, vec3(2.2));
+	vec3 linear_color = color_to_light(color.rgb);
 
 	if (emissive > 0.0)
 	{
@@ -98,6 +98,6 @@ void main()
 		// (in a wood, a crater: less of the sky's light)
 		float lit = max(light - sky_light * (1.0 - sky_seen_here), 0.1);
 
-		fragment_color = vec4(mix(linear_color * lit, pow(fog_sky_color, vec3(2.2)), clamp(fog, 0.0, 1.0)) * alpha, alpha);
+		fragment_color = vec4(mix(linear_color * lit, color_to_light(fog_sky_color), clamp(fog, 0.0, 1.0)) * alpha, alpha);
 	}
 }

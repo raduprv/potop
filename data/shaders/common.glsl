@@ -172,6 +172,16 @@ float cloud_ray_distance(float ground_height, float height, float sine)
 	return across / (down + sqrt(down * down + across));
 }
 
+// A picture's color (kept as the screen shows it) as light, which is what
+// is added up and lit by: the color to the power 2.2, by a few
+// multiplications in pow's place (two slow operations a channel on many
+// cards, for every pixel of the ground, the stone, the plants). Off by
+// about half of an 8 bit step at most from 0 to 1, by 6 at 1.7
+vec3 color_to_light(vec3 color)
+{
+	return color * color * (0.54981 + color * (0.93507 + color * (-0.68631 + color * 0.20143)));
+}
+
 // How much of a cut out leaf picture's texel is thin green tissue (lets the
 // sun through), not wood (a twig picture's stem, its bark: opaque): its
 // green over its red and blue, of its green (linear color). The conifers'

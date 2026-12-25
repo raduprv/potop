@@ -164,7 +164,7 @@ void main()
 	}
 	gl_FragDepth = clamp(clip.z / clip.w, 0.0, 1.0);
 
-	vec3 albedo = pow(color, vec3(2.2));
+	vec3 albedo = color_to_light(color);
 	// (a plant's wood lets no sun through: its twigs' stems, its bark)
 	leaf *= plant ? leaf_tissue(albedo) : 1.0;
 	float facing_sun = dot(normal, sun_direction);

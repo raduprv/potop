@@ -248,7 +248,7 @@ void main()
 		{
 			normal = -normal;
 		}
-		albedo = pow(color.rgb, vec3(2.2));
+		albedo = color_to_light(color.rgb);
 		// (the picture's own: green tissue lets the sun through, its wood
 		// not; before the autumn's colors)
 		float tissue = leaf_tissue(albedo);
@@ -337,7 +337,7 @@ void main()
 				normal = normalize(tangent * bumped.x + bitangent * bumped.y + normal * bumped.z);
 			}
 		}
-		albedo = pow(color.rgb, vec3(2.2));
+		albedo = color_to_light(color.rgb);
 		// Moss on the north side, the more the thicker the branch and the
 		// lower down, in patches
 		if (parameters.x > 0.0 && !in_mirror && !plant_part_off(PLANT_PART_MOSS_SNOW))

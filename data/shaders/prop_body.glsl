@@ -731,7 +731,7 @@ void main()
 		}
 	}
 #endif
-	vec3 albedo = pow(color.rgb, vec3(2.2));
+	vec3 albedo = color_to_light(color.rgb);
 #ifdef BUILDING
 	{
 		// This one's age: its type's, more or less by where it stands
@@ -1285,7 +1285,7 @@ void main()
 			vec3 around = albedo * (1.0 - metal) * (surroundings(normal) + object_bounce(world_position, normal, sky_here))
 				+ surroundings(reflect(-view, normal)) * (reflectance * split.x + split.y) * reflecting;
 			// (lit at night: drowned by day, as the lamps are)
-			vec3 own_light = pow(texture(emissive_texture, surface_uv).rgb, vec3(2.2)) * EMISSIVE_STRENGTH * mix(EMISSIVE_DAY, 1.0, light_slicing.w);
+			vec3 own_light = color_to_light(texture(emissive_texture, surface_uv).rgb) * EMISSIVE_STRENGTH * mix(EMISSIVE_DAY, 1.0, light_slicing.w);
 #ifdef BUILDING
 			// (a breakable building's door's or window's face looking in, or
 			// the whole of one come loose: its texture WRECK_MESH_UNLIT
