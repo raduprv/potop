@@ -65,6 +65,12 @@ layout(std430, set = TEXTURE_SET, binding = 1) readonly buffer ray_part_buffer
 // clip_to_eye), so that a pixel kilometers out is as precise as one near.
 
 layout(set = TEXTURE_SET, binding = 0) uniform sampler2D depth_texture;
+#ifdef OCCLUSION_COPY
+// (the variant that searches the depth's small copy, where what lies side by
+// side is read side by side: ambient_occlusion.frag.copy.spv)
+layout(set = TEXTURE_SET, binding = 1) uniform sampler2D depth_copy;
+#include "occlusion_depth.glsl"
+#endif
 
 layout(std140, set = UNIFORM_SET, binding = 1) uniform occlusion_block
 {
@@ -318,6 +324,9 @@ void main()
 	float ndc_depth = depth * 2.0 - 1.0;
 	vec2 ndc = vec2((float(pixel.x) + 0.5) / float(size.x) * 2.0 - 1.0, 1.0 - (float(pixel.y) + 0.5) / float(size.y) * 2.0);
 	float visibility = 0.0;
+#ifdef OCCLUSION_COPY
+	ivec2 half_size = ivec2(occlusion_size.zw);
+#endif
 
 	for (int slice = 0; slice < OCCLUSION_SLICES; slice++)
 	{
@@ -367,18 +376,38 @@ void main()
 			// (closer together near the pixel; never nearer than one half
 			// size pixel: no finding itself)
 			float offset = 2.0 + s * s * (radius_pixels - 2.0);
+#ifdef OCCLUSION_COPY
+			// (in half size pixels; the farther, the coarser the level: its
+			// texels no wider than an eighth of the way there)
+			float half_offset = offset * 0.5;
+			ivec2 shift = ivec2(round(direction * half_offset));
+			int level = clamp(findMSB(int(half_offset)) - 3, 0, OCCLUSION_DEPTH_LEVELS - 1);
+			int half_texel = (1 << level) >> 1;
+			ivec2 level_origin = occlusion_depth_origin(level, half_size);
+#else
 			ivec2 shift = ivec2(round(direction * offset));
+#endif
 
 			for (int way = 0; way < 2; way++)
 			{
+#ifdef OCCLUSION_COPY
+				ivec2 texel = ((way == 0 ? half_pixel + shift : half_pixel - shift) + half_texel) >> level;
+				ivec2 at = occlusion_depth_pixel(texel, level, int(occlusion_frame.x));
+#else
 				ivec2 at = way == 0 ? pixel + shift : pixel - shift;
+#endif
 
 				if (at.x < 0 || at.y < 0 || at.x >= size.x || at.y >= size.y)
 				{
 					continue;
 				}
+#ifdef OCCLUSION_COPY
+				float there_depth = texelFetch(depth_copy, level_origin + texel, 0).r;
+				vec3 there = eye_point_at(at, there_depth) - point;
+#else
 				float there_depth;
 				vec3 there = eye_point(at, size, there_depth) - point;
+#endif
 
 				if (there_depth >= 1.0)
 				{

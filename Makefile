@@ -164,6 +164,8 @@ TABLE_BINARIES = $(TABLE_SHADERS:%=data/shaders/spirv/%.table.spv)
 
 # (the ambient occlusion by rays: a trial, where the card has ray query)
 RAYS_BINARIES = data/shaders/spirv/ambient_occlusion.frag.rays.spv
+# (and from the depth's small copy: ambient_occlusion.h)
+COPY_BINARIES = data/shaders/spirv/ambient_occlusion.frag.copy.spv
 
 # (the terrain's a second time, reading the fine window of the sky's light
 # out of the texture table: sky_window.h, the engine's own backend's)
@@ -179,7 +181,7 @@ SHADOWS_BINARIES = $(SHADOWS_SHADERS:%=data/shaders/spirv/%.shadows.spv) $(SHADO
 # (the objects' once more for the actors' fur: actor_fur.h)
 FUR_BINARIES = data/shaders/spirv/object.frag.fur.spv
 
-shaders: $(SHADER_BINARIES) $(SUBGROUP_BINARIES) $(TABLE_BINARIES) $(RAYS_BINARIES) $(WINDOW_BINARIES) $(SHADOWS_BINARIES) $(FUR_BINARIES)
+shaders: $(SHADER_BINARIES) $(SUBGROUP_BINARIES) $(TABLE_BINARIES) $(RAYS_BINARIES) $(COPY_BINARIES) $(WINDOW_BINARIES) $(SHADOWS_BINARIES) $(FUR_BINARIES)
 
 data/shaders/spirv/%.frag.fur.spv: data/shaders/%.frag $(SHADER_INCLUDES) | data/shaders/spirv
 	$(GLSLANG) -V --quiet -DFRAGMENT_SHADER -DFUR $(SHADER_DEFINES) -Idata/shaders -o $@ $<
@@ -202,6 +204,9 @@ data/shaders/spirv/%.frag.fur.light.spv: data/shaders/%.frag $(SHADER_INCLUDES) 
 
 data/shaders/spirv/%.frag.rays.spv: data/shaders/%.frag $(SHADER_INCLUDES) | data/shaders/spirv
 	$(GLSLANG) -V --quiet -DFRAGMENT_SHADER -DOCCLUSION_RAYS $(SHADER_DEFINES) -Idata/shaders -o $@ $<
+
+data/shaders/spirv/%.frag.copy.spv: data/shaders/%.frag $(SHADER_INCLUDES) | data/shaders/spirv
+	$(GLSLANG) -V --quiet -DFRAGMENT_SHADER -DOCCLUSION_COPY $(SHADER_DEFINES) -Idata/shaders -o $@ $<
 
 data/shaders/spirv/%.vert.table.spv: data/shaders/%.vert $(SHADER_INCLUDES) | data/shaders/spirv
 	$(GLSLANG) -V --quiet -DVERTEX_SHADER -DMATERIAL_TABLE -DSKY_WINDOW $(SHADER_DEFINES) -Idata/shaders -o $@ $<

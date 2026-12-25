@@ -56,6 +56,15 @@ typedef struct
 	int ray_smooth_reach;              // this frame's rays smoothed over so many half size pixels each way before the history (the console's rays smooth; 0: not)
 	gpu_pipeline_t *rays_pipeline;
 	bool rays_tried;
+	// A trial (the console's ao_depth copy): step 1 searches a small copy
+	// of the depth made for it each frame (occlusion_depth.glsl: half the
+	// scene's size and three smaller, the farther the smaller), not the
+	// scene's depth itself, whose far apart pixels no cache holds
+	bool from_copy;
+	gpu_pipeline_t *copy_pipeline;     // the copy made, into depth_copy
+	gpu_pipeline_t *copied_pipeline;   // step 1 from it; both made when first asked for
+	bool copy_tried;
+	gpu_texture_t *depth_copy;         // R32 float: the levels side by side, made when first asked for
 	gpu_pipeline_t *temporal_pipeline;    // step 1b, into history_textures[history_written]
 	gpu_pipeline_t *apply_pipeline;       // step 2, over the scene's color
 	gpu_texture_t *occlusion_texture;             // half size, R16G16 float: the occlusion (1 open), the distance from the eye (m; below 0: the sky)

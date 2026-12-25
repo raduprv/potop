@@ -78,6 +78,18 @@ void ambient_occlusion_destroy(ambient_occlusion_t *occlusion)
 	{
 		gpu_release_pipeline(occlusion->rays_pipeline);
 	}
+	if (occlusion->copy_pipeline != NULL)
+	{
+		gpu_release_pipeline(occlusion->copy_pipeline);
+	}
+	if (occlusion->copied_pipeline != NULL)
+	{
+		gpu_release_pipeline(occlusion->copied_pipeline);
+	}
+	if (occlusion->depth_copy != NULL)
+	{
+		gpu_release_texture(occlusion->depth_copy);
+	}
 	if (occlusion->occlusion_pipeline != NULL)
 	{
 		gpu_release_pipeline(occlusion->occlusion_pipeline);
@@ -127,18 +139,69 @@ static bool ensure_target(ambient_occlusion_t *occlusion, uint32_t width, uint32
 			SDL_GPU_TEXTUREUSAGE_COLOR_TARGET | SDL_GPU_TEXTUREUSAGE_SAMPLER);
 		made = made && *textures[i] != NULL;
 	}
+	// (the depth's copy: made by who asks for it, at the new size)
+	if (occlusion->depth_copy != NULL)
+	{
+		gpu_release_texture(occlusion->depth_copy);
+		occlusion->depth_copy = NULL;
+	}
 	occlusion->history_valid = false;
 	occlusion->width = made ? half_width : 0;
 	occlusion->height = made ? half_height : 0;
 	return made;
 }
 
-// A half size pass into a target, with the scene's block and one of its own
-static bool half_pass(ambient_occlusion_t *occlusion, gpu_texture_t *target, gpu_pipeline_t *pipeline,
+// The depth's small copy, all its levels in one picture (occlusion_depth.glsl):
+// its width and height
+static uint32_t copy_width(const ambient_occlusion_t *occlusion)
+{
+	return occlusion->width + (occlusion->width + 1) / 2;
+}
+
+static uint32_t copy_height(const ambient_occlusion_t *occlusion)
+{
+	return (occlusion->height + 7) & ~7u;
+}
+
+// Whether step 1 searches the depth's copy this frame: asked for, and its
+// pipelines and its picture there (made here the first time)
+static bool copy_ready(ambient_occlusion_t *occlusion)
+{
+	if (!occlusion->from_copy)
+	{
+		return false;
+	}
+	if (!occlusion->copy_tried)
+	{
+		occlusion->copy_tried = true;
+		occlusion->copy_pipeline = make_pass("occlusion_depth.frag", 1, 0, SDL_GPU_TEXTUREFORMAT_R32_FLOAT, GPU_BLEND_NONE,
+			"ambient occlusion (the depth's copy)");
+		occlusion->copied_pipeline = make_pass("ambient_occlusion.frag.copy", 2, 0, SDL_GPU_TEXTUREFORMAT_R16G16_FLOAT, GPU_BLEND_NONE,
+			"ambient occlusion (from the copy)");
+		if (occlusion->copy_pipeline == NULL || occlusion->copied_pipeline == NULL)
+		{
+			SDL_LogError(SDL_LOG_CATEGORY_APPLICATION, "Ambient occlusion: no pipelines for the depth's copy (make shaders?)");
+		}
+	}
+	if (occlusion->copy_pipeline == NULL || occlusion->copied_pipeline == NULL)
+	{
+		return false;
+	}
+	if (occlusion->depth_copy == NULL)
+	{
+		occlusion->depth_copy = gpu_create_texture(SDL_GPU_TEXTURETYPE_2D, SDL_GPU_TEXTUREFORMAT_R32_FLOAT, copy_width(occlusion),
+			copy_height(occlusion), 1, 1, SDL_GPU_TEXTUREUSAGE_COLOR_TARGET | SDL_GPU_TEXTUREUSAGE_SAMPLER);
+	}
+	return occlusion->depth_copy != NULL;
+}
+
+// A pass over the whole of a target width by height, with the scene's block
+// and one of its own
+static bool whole_pass(gpu_texture_t *target, uint32_t width, uint32_t height, gpu_pipeline_t *pipeline,
 	const scene_uniforms_t *scene, const void *uniforms, uint32_t uniforms_size, const gpu_sampled_texture_t *textures, uint32_t texture_count,
 	gpu_buffer_t *storage_buffer)
 {
-	SDL_GPUViewport viewport = { 0.0f, 0.0f, (float)occlusion->width, (float)occlusion->height, 0.0f, 1.0f };
+	SDL_GPUViewport viewport = { 0.0f, 0.0f, (float)width, (float)height, 0.0f, 1.0f };
 	SDL_GPUColorTargetInfo color;
 	gpu_render_pass_t *pass;
 
@@ -174,6 +237,7 @@ void ambient_occlusion_draw(ambient_occlusion_t *occlusion, gpu_texture_t *color
 	temporal_uniforms_t temporal;
 	bool shadows = far_shadow != NULL && near_shadow != NULL;
 	bool by_rays;
+	bool by_copy;
 	uint64_t now = SDL_GetTicks();
 	float eye_moved[3];
 	int written;
@@ -233,14 +297,22 @@ void ambient_occlusion_draw(ambient_occlusion_t *occlusion, gpu_texture_t *color
 	// (by rays: asked for, with its pipeline and the objects' parts' records)
 	by_rays = occlusion->rays && occlusion->rays_pipeline != NULL && occlusion->ray_parts != NULL;
 
-	// 1. The occlusion at half size
+	by_copy = !by_rays && copy_ready(occlusion);
+
+	// 1. The occlusion at half size (the depth's copy before it, where it is
+	// searched: its time told with it)
 	{
-		gpu_sampled_texture_t textures[1] = { { depth_texture, gpu.nearest_clamp } };
-		gpu_pipeline_t *first = by_rays ? occlusion->rays_pipeline : occlusion->occlusion_pipeline;
+		gpu_sampled_texture_t textures[2] = { { depth_texture, gpu.nearest_clamp }, { occlusion->depth_copy, gpu.nearest_clamp } };
+		gpu_pipeline_t *first = by_rays ? occlusion->rays_pipeline : (by_copy ? occlusion->copied_pipeline : occlusion->occlusion_pipeline);
 
 		gpu_timer_mark_begin(GPU_PASS_AMBIENT);
-		if (!half_pass(occlusion, occlusion->occlusion_texture, first, scene, &uniforms,
-			sizeof(uniforms), textures, 1, by_rays ? occlusion->ray_parts : NULL))
+		if (by_copy && !whole_pass(occlusion->depth_copy, copy_width(occlusion), copy_height(occlusion), occlusion->copy_pipeline, scene,
+			&uniforms, sizeof(uniforms), textures, 1, NULL))
+		{
+			return;
+		}
+		if (!whole_pass(occlusion->occlusion_texture, occlusion->width, occlusion->height, first, scene, &uniforms,
+			sizeof(uniforms), textures, by_copy ? 2 : 1, by_rays ? occlusion->ray_parts : NULL))
 		{
 			return;
 		}
@@ -271,7 +343,7 @@ void ambient_occlusion_draw(ambient_occlusion_t *occlusion, gpu_texture_t *color
 		temporal.history[2] = by_rays ? 1.0f : 0.0f;
 		temporal.history[3] = by_rays ? (float)SDL_clamp(occlusion->ray_smooth_reach, 0, 3) : 0.0f;
 		gpu_timer_mark_begin(GPU_PASS_AMBIENT_HISTORY);
-		if (!half_pass(occlusion, occlusion->history_textures[written], occlusion->temporal_pipeline,
+		if (!whole_pass(occlusion->history_textures[written], occlusion->width, occlusion->height, occlusion->temporal_pipeline,
 			scene, &temporal, sizeof(temporal), textures, 3, NULL))
 		{
 			return;
