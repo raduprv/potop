@@ -4,7 +4,10 @@
 // (no home: a short way at a time, roughly on), stops and looks at what it
 // hears or glimpses, goes to see what
 // it was, growls at someone too near, and goes for them only if provoked:
-// shot at, or the growl not heeded. Badly hurt, it runs.
+// shot at, or the growl not heeded. Badly hurt, it runs. Running, away or at
+// them, it goes as the wild animals do (wild.c): it looks ahead, leaps what is
+// low, goes round the rest; a way is searched for only to get at the player
+// past something in between.
 //
 // Each bear thinks a few times a second, not every frame, the bears spread
 // over the frames.
@@ -78,6 +81,22 @@ static const float ATTACK_GIVE_UP_SECONDS = 10.0f;
 static const float FLEE_HEALTH = 0.3f;
 static const float FLEE_METERS = 60.0f;
 static const float FLEE_SECONDS = 20.0f;
+// Running (flee, attack): no way searched, it looks ahead this often, so
+// far, goes round what it meets and leaps what is low (game_wild_go)
+static const float RUN_LOOK_SECONDS = 0.1f;
+static const float RUN_LOOK_METERS = 10.0f;
+static const float RUN_SLOW_TURN_RADIANS = 0.9f;
+// It is wide: its one ray goes past a trunk its shoulder does not. Stopped
+// by one so long, it looks with its whole body
+static const float RUN_CAUGHT_SECONDS = 0.6f;
+// It slows down before it is at them, not to run past: what it runs at and
+// brakes with (its .ini's, a little less)
+static const float RUN_METERS_PER_SECOND = 7.0f;
+static const float RUN_BRAKING = 4.0f;
+// Something between them: by a way searched for, so long at least
+static const float PATH_SECONDS_LEAST = 1.5f;
+// A blow, till it is after them again (the clip attack)
+static const float BLOW_SECONDS = 1.3f;
 // By day it may rest in the darkest place near it (looked at this many
 // places, this far round it), this long
 static const float REST_DAYLIGHT = 0.6f;
@@ -220,6 +239,19 @@ static void wake(potop_t *potop, bear_mind_t *bear)
 	}
 }
 
+// Out of what it was at (a roar, a mouthful), or it would finish that
+// first; asleep: up
+static void break_off(potop_t *potop, bear_mind_t *bear)
+{
+	if (bear->asleep)
+	{
+		wake(potop, bear);
+		return;
+	}
+	stop_stroll(potop, bear);
+	potop_actor_play(potop, bear->actor_id, "idle");
+}
+
 // Its attention to something (heard, glimpsed): it stops and looks
 static void alert(potop_t *potop, bear_mind_t *bear, float x, float z)
 {
@@ -232,26 +264,104 @@ static void alert(potop_t *potop, bear_mind_t *bear, float x, float z)
 	set_state(bear, BEAR_ALERT);
 }
 
-static void provoke(potop_t *potop, bear_mind_t *bear)
+static void begin_run(bear_mind_t *bear, const potop_actor_info_t *actor)
 {
-	wake(potop, bear);
-	potop_actor_stop_looking(potop, bear->actor_id);
-	bear->provoked = true;
-	set_state(bear, BEAR_ATTACK);
+	game_wild_legs_begin(&bear->legs, actor, RUN_SLOW_TURN_RADIANS);
+	bear->legs.caught_seconds = RUN_CAUGHT_SECONDS;
 }
 
-static void flee(game_t *game, potop_t *potop, bear_mind_t *bear, const potop_actor_info_t *actor, float player_x, float player_z)
+static void provoke(potop_t *potop, bear_mind_t *bear)
 {
-	float away_x = actor->x - player_x;
-	float away_z = actor->z - player_z;
-	float length_squared = away_x * away_x + away_z * away_z;
-	float scale = length_squared > 0.01f ? FLEE_METERS / SDL_sqrtf(length_squared) : 0.0f;
+	potop_actor_info_t actor;
 
-	wake(potop, bear);
+	// (already after them: on, as it runs)
+	if (bear->state != BEAR_ATTACK && potop_actor_get(potop, bear->actor_id, &actor))
+	{
+		break_off(potop, bear);
+		potop_actor_stop_looking(potop, bear->actor_id);
+		begin_run(bear, &actor);
+		bear->on_path = false;
+		bear->player_x = 1e9f;
+		set_state(bear, BEAR_ATTACK);
+	}
+	bear->provoked = true;
+}
+
+static void flee(potop_t *potop, bear_mind_t *bear, const potop_actor_info_t *actor, float player_x, float player_z)
+{
 	potop_actor_stop_looking(potop, bear->actor_id);
 	bear->provoked = false;
+	bear->threat_x = player_x;
+	bear->threat_z = player_z;
+	// (hurt again as it runs: on, as it runs)
+	if (bear->state != BEAR_FLEE)
+	{
+		break_off(potop, bear);
+		begin_run(bear, actor);
+	}
 	set_state(bear, BEAR_FLEE);
-	go_to(game, potop, bear, actor->x + away_x * scale, actor->z + away_z * scale, true, POTOP_EFFORT_ERRAND);
+}
+
+// After the player: straight at them, as long as nothing is in between (what
+// it leaps is nothing); else by a way searched for, till that is so again
+static void charge(game_t *game, potop_t *potop, bear_mind_t *bear, const potop_actor_info_t *actor, float x, float z, float seconds)
+{
+	float dx = x - actor->x;
+	float dz = z - actor->z;
+	float meters = SDL_sqrtf(dx * dx + dz * dz);
+	float heading = SDL_atan2f(dx, dz);
+	float look = SDL_min(meters, RUN_LOOK_METERS);
+	float away = 0.0f;
+	bool is_free;
+
+	if (meters < ATTACK_REACH_METERS || meters > ATTACK_GIVE_UP_METERS || bear->attack_seconds > ATTACK_SECONDS - BLOW_SECONDS)
+	{
+		return;
+	}
+	// (how fast they get away from it: standing still they are run past, if
+	// it does not slow down)
+	if (bear->player_x < 1e8f && seconds > 0.0f)
+	{
+		away = SDL_clamp(((x - bear->player_x) * dx + (z - bear->player_z) * dz) / (meters * seconds), 0.0f, RUN_METERS_PER_SECOND);
+	}
+	bear->player_x = x;
+	bear->player_z = z;
+	bear->path_seconds += seconds;
+	is_free = potop_actor_heading_reach(potop, bear->actor_id, heading, look, false) >= look - 0.5f;
+	if (is_free && (!bear->on_path || bear->path_seconds > PATH_SECONDS_LEAST))
+	{
+		float closing = RUN_METERS_PER_SECOND - away;
+		bool slows = meters - 0.8f * ATTACK_REACH_METERS < closing * closing / (2.0f * RUN_BRAKING);
+
+		bear->on_path = false;
+		bear->going = true;
+		potop_actor_stop_looking(potop, bear->actor_id);
+		game_wild_go(&bear->legs, game, potop, actor, heading, slows ? POTOP_PACE_TROT : POTOP_PACE_RUN, look, seconds);
+		return;
+	}
+	if (!bear->on_path || !actor->moving || distance_squared_2d(bear->goal_x, bear->goal_z, x, z) > 2.0f * 2.0f)
+	{
+		if (!bear->on_path)
+		{
+			bear->path_seconds = 0.0f;
+		}
+		bear->on_path = true;
+		potop_actor_stop_looking(potop, bear->actor_id);
+		go_to(game, potop, bear, x, z, true, POTOP_EFFORT_ALL);
+	}
+}
+
+// Its legs, running: looked after between its thoughts
+static void run(game_t *game, potop_t *potop, bear_mind_t *bear, const potop_actor_info_t *actor, const potop_camera_info_t *camera, float seconds)
+{
+	if (bear->state == BEAR_FLEE)
+	{
+		game_wild_go(&bear->legs, game, potop, actor, SDL_atan2f(actor->x - bear->threat_x, actor->z - bear->threat_z), POTOP_PACE_RUN, RUN_LOOK_METERS, seconds);
+	}
+	else if (bear->state == BEAR_ATTACK)
+	{
+		charge(game, potop, bear, actor, camera->walker_x, camera->walker_z, seconds);
+	}
 }
 
 // What it heard since it last listened: the nearest of the loud ones, the
@@ -529,15 +639,15 @@ static void think(game_t *game, potop_t *potop, bear_mind_t *bear, const potop_a
 					potop_notify(potop, message, 2.0f, POTOP_NOTIFY_WARNING);
 				}
 			}
-			else if (!bear->going || distance_squared_2d(bear->goal_x, bear->goal_z, camera->walker_x, camera->walker_z) > 2.0f * 2.0f)
-			{
-				// After them, running (the path again when they moved on)
-				potop_actor_stop_looking(potop, bear->actor_id);
-				go_to(game, potop, bear, camera->walker_x, camera->walker_z, true, POTOP_EFFORT_ALL);
-			}
 			break;
 		case BEAR_FLEE:
-			if (bear->state_seconds > FLEE_SECONDS || (bear->going && arrived(bear, actor) && bear->state_seconds > 2.0f))
+			// (from the player as they come after it, or from where it was hurt)
+			if (player_squared < FLEE_METERS * FLEE_METERS)
+			{
+				bear->threat_x = camera->walker_x;
+				bear->threat_z = camera->walker_z;
+			}
+			if (bear->state_seconds > FLEE_SECONDS || distance_squared_2d(actor->x, actor->z, bear->threat_x, bear->threat_z) > FLEE_METERS * FLEE_METERS)
 			{
 				stand(potop, bear);
 				bear->suspicion = 0.0f;
@@ -562,7 +672,7 @@ void game_bear_hurt(game_t *game, potop_t *potop, uint32_t actor_id, float healt
 	potop_camera_get(potop, &camera);
 	if (health_share < FLEE_HEALTH)
 	{
-		flee(game, potop, bear, &actor, camera.walker_x, camera.walker_z);
+		flee(potop, bear, &actor, camera.walker_x, camera.walker_z);
 	}
 	else if (by_player)
 	{
@@ -639,6 +749,16 @@ void game_update_bears(game_t *game, potop_t *potop, float seconds)
 			bear->strolling = false;
 			bear->stroll_over = true;
 		}
+		if (bear->state == BEAR_FLEE || bear->state == BEAR_ATTACK)
+		{
+			bear->legs.look_in -= seconds;
+			// (not now: it goes on as it goes, and looks the next frame)
+			if (bear->legs.look_in <= 0.0f && potop_can_look(potop) && potop_actor_get(potop, bear->actor_id, &actor) && !actor.dead)
+			{
+				run(game, potop, bear, &actor, &camera, RUN_LOOK_SECONDS - bear->legs.look_in);
+				bear->legs.look_in = RUN_LOOK_SECONDS;
+			}
+		}
 		bear->think_in -= seconds;
 		bear->unthought_seconds += seconds;
 		if (bear->think_in > 0.0f)
@@ -666,10 +786,39 @@ static void bears_command(void *user, const char *arguments)
 	game_t *game = user;
 	potop_t *potop = game->potop;
 	potop_camera_info_t camera;
+	bool leap = SDL_strstr(arguments, "leap") != NULL;
 	int count = SDL_clamp(SDL_atoi(arguments), 1, GAME_BEARS_MAX);
 	int made = 0;
 
 	potop_camera_get(potop, &camera);
+	if (leap || SDL_strstr(arguments, "run") != NULL || SDL_strstr(arguments, "attack") != NULL)
+	{
+		for (int i = 0; i < game->bear_count; i++)
+		{
+			bear_mind_t *bear = &game->bears[i];
+			potop_actor_info_t actor;
+
+			if (!potop_actor_get(potop, bear->actor_id, &actor) || actor.dead)
+			{
+				continue;
+			}
+			if (SDL_strstr(arguments, "attack") != NULL)
+			{
+				provoke(potop, bear);
+			}
+			else
+			{
+				flee(potop, bear, &actor, camera.walker_x, camera.walker_z);
+			}
+			if (leap)
+			{
+				potop_actor_leap(potop, bear->actor_id);
+			}
+			made++;
+		}
+		SDL_Log("%d bears off", made);
+		return;
+	}
 	for (int i = 0; i < count; i++)
 	{
 		float angle = random_between(game, 0.0f, 2.0f * SDL_PI_F);
@@ -688,7 +837,8 @@ static void bears_command(void *user, const char *arguments)
 void game_start_bears(game_t *game, potop_t *potop)
 {
 	game->potop = potop;
-	potop_console_add_command(potop, "bears", "bears <count>", "That many bears round you, with their minds (a stress test; F3 shows the cost)",
+	potop_console_add_command(potop, "bears", "bears <count> | run | leap | attack", "That many bears round you, with their minds (a stress test; F3 shows the cost); or those there are: "
+		"off, away from you; the same with a leap over nothing; at you",
 		bears_command, game);
 }
 

@@ -74,6 +74,8 @@ static const act_t acts[] = {
 	{ "wild", "by its own mind (game/wild.c), someone after it", ACT_ENGINE, STAGE_WILD, 60.0f, NULL },
 	{ "yard", "the same, chased into a fence with one side open", ACT_ENGINE, STAGE_WILD, 30.0f, NULL },
 	{ "hunt", "a fox and a hare, each by its own mind (game/wild.c)", ACT_ENGINE, STAGE_WILD, 70.0f, NULL },
+	{ "flee", "a bear by its own mind (game/bear.c), badly hurt: away, someone after it", ACT_ENGINE, STAGE_WILD, 24.0f, NULL },
+	{ "charge", "a bear provoked: at someone who stands, then runs, then stands", ACT_ENGINE, STAGE_WILD, 40.0f, NULL },
 	{ "circle", "trotting and running round curves", ACT_ENGINE, STAGE_FLAT, 12.0f, NULL }
 };
 
@@ -445,6 +447,25 @@ static void chaser_move(const actor_t *actor, float seconds)
 	{
 		speed = 0.0f;
 	}
+	else if (SDL_strcmp(mind_act->name, "flee") == 0)
+	{
+		speed = 4.0f;
+	}
+	else if (SDL_strcmp(mind_act->name, "charge") == 0)
+	{
+		// (away from it, round the map's middle, so as not to leave it)
+		speed = mind_seconds > 14.0 && mind_seconds < 26.0 ? -5.0f : 0.0f;
+		if (speed < 0.0f)
+		{
+			float x = chaser[0] - 64.0f;
+			float z = chaser[1] - 64.0f;
+			float out = SDL_max(SDL_sqrtf(x * x + z * z), 0.01f);
+
+			chaser[0] += (z / out - 0.3f * x / out) * -speed * seconds;
+			chaser[1] += (-x / out - 0.3f * z / out) * -speed * seconds;
+		}
+		return;
+	}
 	else if (mind_seconds > 18.0)
 	{
 		speed = mind_seconds < 24.0 ? 1.5f : mind_seconds < 36.0 ? 6.0f : mind_seconds < 48.0 ? 0.0f : 3.0f;
@@ -646,6 +667,39 @@ bool potop_console_add_command(potop_t *potop, const char *name, const char *usa
 	void (*function)(void *user, const char *arguments), void *user)
 {
 	return true;
+}
+
+bool potop_actor_heading_free(potop_t *potop, uint32_t id, float heading_radians, float meters)
+{
+	return actors_heading_reach(mind_actors, id, heading_radians, meters, true) >= meters;
+}
+
+void potop_actor_set_running(potop_t *potop, uint32_t id, bool running)
+{
+	actors_set_running(mind_actors, id, running);
+}
+
+uint32_t potop_actor_spawn(potop_t *potop, const char *type_name, float x, float z, float yaw_radians)
+{
+	return 0;
+}
+
+void potop_light_at(const potop_t *potop, float x, float y, float z, potop_light_info_t *light_out)
+{
+	SDL_zerop(light_out);
+}
+
+void potop_notify(potop_t *potop, const char *text, float seconds, potop_notify_style_t style)
+{
+	if (mind_told)
+	{
+		printf("event %.2f 0 told: %s\n", mind_seconds, text);
+	}
+}
+
+float potop_world_ground_height(const potop_t *potop, float x, float z)
+{
+	return terrain_sample_height_meters(stage_ground->terrain, x, z);
 }
 
 void game_trace_event(game_t *game, potop_t *potop, uint32_t actor_id, const char *text)
@@ -1012,6 +1066,11 @@ static int perform(const options_t *options, const act_t *act)
 			chaser[0] = actors->actors[0].x + 9.0f * SDL_sinf((float)options->seed);
 			chaser[1] = actors->actors[0].z + 9.0f * SDL_cosf((float)options->seed);
 		}
+		if (SDL_strcmp(act->name, "charge") == 0)
+		{
+			chaser[0] = actors->actors[0].x + 25.0f * SDL_sinf((float)options->seed);
+			chaser[1] = actors->actors[0].z + 25.0f * SDL_cosf((float)options->seed);
+		}
 		if (SDL_strcmp(act->name, "hunt") == 0)
 		{
 			int other = actors_find_type(actors, SDL_strcmp(options->type, "hare") == 0 ? "fox" : "hare");
@@ -1080,6 +1139,21 @@ static int perform(const options_t *options, const act_t *act)
 			chaser_move(actor, STEP_SECONDS);
 			mind_told = options->trace;
 			game_update_wild(&game, (potop_t *)&gpu, STEP_SECONDS);
+			if (SDL_strcmp(act->name, "flee") == 0 || SDL_strcmp(act->name, "charge") == 0)
+			{
+				game_update_bears(&game, (potop_t *)&gpu, STEP_SECONDS);
+				if (frame == 60)
+				{
+					game_bear_hurt(&game, (potop_t *)&gpu, id, act->name[0] == 'f' ? 0.2f : 0.9f, true);
+				}
+				if (options->trace && game.bear_count > 0)
+				{
+					printf("bear %.3f %s %.2f %.2f chaser %.2f %.2f far %.2f speed %.2f in %.2f path %d clip %s\n", (double)seconds, game_bear_state_name(game.bears[0].state),
+						(double)actor->x, (double)actor->z, (double)chaser[0], (double)chaser[1], (double)SDL_sqrtf((actor->x - chaser[0]) * (actor->x - chaser[0])
+						+ (actor->z - chaser[1]) * (actor->z - chaser[1])), (double)actor->speed, (double)(stage_ground_top(&ground, actor->x, actor->z, 1.0f) - actor->y),
+						game.bears[0].on_path, model->actions[actor->action].name);
+				}
+			}
 			for (int i = 1; i < game.wild_count && options->trace; i++)
 			{
 				const actor_t *second = mind_actor(game.wild[i].actor_id);

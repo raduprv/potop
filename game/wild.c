@@ -43,6 +43,7 @@ static const float BACK_DEGREES = 110.0f;          // a way so far round is out 
 static const float BACK_SECONDS = 1.4f;            // that way alone for so long
 static const float STILL_SECONDS = 1.6f;           // not got on this far in so long (a jump from standing is over by then): caught
 static const float STILL_METERS = 0.2f;
+static const float STILL_TURN_RADIANS = 0.35f;
 static const float OUT_METERS = 8.0f;               // caught twice: by a searched way to a place so far off
 static const float OUT_NEAR_METERS = 3.0f;
 static const float OUT_SECONDS = 4.0f;
@@ -345,6 +346,12 @@ static void go(wild_mind_t *animal, game_t *game, potop_t *potop, const potop_ac
 	// (it means to go and does not: caught by its side on something its one
 	// ray goes past. Its whole body looked at, and off to the side)
 	animal->still_seconds += seconds;
+	// (coming round on the spot is getting on too)
+	if (SDL_fabsf(wrap_radians(actor->yaw_radians - animal->still_yaw)) > STILL_TURN_RADIANS)
+	{
+		animal->still_seconds = 0.0f;
+		animal->still_yaw = actor->yaw_radians;
+	}
 	if (distance_2d(actor->x, actor->z, animal->still_x, animal->still_z) > STILL_METERS)
 	{
 		animal->still_seconds = 0.0f;
@@ -352,7 +359,7 @@ static void go(wild_mind_t *animal, game_t *game, potop_t *potop, const potop_ac
 		animal->still_z = actor->z;
 		animal->caught = animal->caught > 0 && distance_2d(actor->x, actor->z, animal->caught_x, animal->caught_z) > 1.5f ? 0 : animal->caught;
 	}
-	caught = animal->still_seconds > STILL_SECONDS;
+	caught = animal->still_seconds > (animal->caught_seconds > 0.0f ? animal->caught_seconds : STILL_SECONDS);
 	if (caught)
 	{
 		animal->still_seconds = 0.0f;
@@ -399,7 +406,7 @@ static void go(wild_mind_t *animal, game_t *game, potop_t *potop, const potop_ac
 		potop_actor_wander(potop, animal->actor_id, animal->going, 0.0f);
 		return;
 	}
-	if (pace == POTOP_PACE_RUN && (turn > kind_of(animal)->slow_turn_radians || reach < SDL_min(3.0f, look)))
+	if (pace == POTOP_PACE_RUN && (turn > animal->slow_turn_radians || reach < SDL_min(3.0f, look)))
 	{
 		pace = POTOP_PACE_TROT;
 	}
@@ -409,6 +416,40 @@ static void go(wild_mind_t *animal, game_t *game, potop_t *potop, const potop_ac
 	}
 	potop_actor_set_pace(potop, animal->actor_id, pace);
 	potop_actor_wander(potop, animal->actor_id, animal->going, 1.0f);
+}
+
+// Where it has been, noted now and then
+static void note_place(wild_mind_t *animal, const potop_actor_info_t *actor, float seconds)
+{
+	animal->place_in -= seconds;
+	if (animal->place_in <= 0.0f)
+	{
+		animal->place_in = PLACE_SECONDS;
+		animal->places[animal->place_count % GAME_WILD_PLACES][0] = actor->x;
+		animal->places[animal->place_count % GAME_WILD_PLACES][1] = actor->z;
+		animal->place_count++;
+	}
+}
+
+void game_wild_legs_begin(wild_mind_t *legs, const potop_actor_info_t *actor, float slow_turn_radians)
+{
+	SDL_zerop(legs);
+	legs->actor_id = actor->id;
+	legs->slow_turn_radians = slow_turn_radians;
+	legs->heading = actor->yaw_radians;
+	legs->going = actor->yaw_radians;
+	legs->still_x = actor->x;
+	legs->still_z = actor->z;
+	for (int k = 0; k < GAME_WILD_PLACES; k++)
+	{
+		legs->places[k][0] = -1e6f;
+	}
+}
+
+void game_wild_go(wild_mind_t *legs, game_t *game, potop_t *potop, const potop_actor_info_t *actor, float wanted, int pace, float look, float seconds)
+{
+	note_place(legs, actor, seconds);
+	go(legs, game, potop, actor, wrap_radians(wanted), pace, look, seconds);
 }
 
 static void stand(wild_mind_t *animal, potop_t *potop)
@@ -1115,24 +1156,17 @@ static void count_wild(game_t *game, potop_t *potop, const potop_camera_info_t *
 			continue;
 		}
 		animal = &game->wild[game->wild_count++];
-		SDL_zerop(animal);
-		animal->actor_id = ids[i];
+		game_wild_legs_begin(animal, &actor, KINDS[kind].slow_turn_radians);
 		animal->state = WILD_ROAM;
 		animal->kind = kind;
 		animal->doing = WILD_STAND;
 		animal->spell_seconds = random_between(game, 0.5f, 5.0f);
 		animal->watch_in = random_between(game, 0.0f, WATCH_SECONDS);
 		animal->hunter_meters = -1.0f;
-		animal->heading = actor.yaw_radians;
-		animal->going = actor.yaw_radians;
 		animal->player_meters = distance_2d(actor.x, actor.z, camera->walker_x, camera->walker_z);
 		animal->think_in = random_between(game, 0.0f, THINK_SECONDS);
 		animal->look_in = random_between(game, 0.0f, LOOK_SECONDS[WILD_ROAM]);
 		animal->heard_until = potop_world_time(potop);
-		for (int k = 0; k < GAME_WILD_PLACES; k++)
-		{
-			animal->places[k][0] = -1e6f;
-		}
 	}
 }
 
@@ -1159,7 +1193,6 @@ void game_update_wild(game_t *game, potop_t *potop, float seconds)
 		animal->state_seconds += seconds;
 		animal->think_in -= seconds;
 		animal->look_in -= seconds;
-		animal->place_in -= seconds;
 		animal->unthought_seconds += seconds;
 		if (animal->state == WILD_CHASE)
 		{
@@ -1175,18 +1208,12 @@ void game_update_wild(game_t *game, potop_t *potop, float seconds)
 			animal->think_in = (THINK_SECONDS + random_between(game, 0.0f, 0.05f)) * slower;
 			animal->unthought_seconds = 0.0f;
 		}
-		if (animal->place_in <= 0.0f)
-		{
-			animal->place_in = PLACE_SECONDS;
-			animal->places[animal->place_count % GAME_WILD_PLACES][0] = actor.x;
-			animal->places[animal->place_count % GAME_WILD_PLACES][1] = actor.z;
-			animal->place_count++;
-		}
 		// (not now: it goes on as it goes, and looks the next frame)
 		if (animal->look_in <= 0.0f && can_look)
 		{
 			float every = LOOK_SECONDS[animal->state] * slower;
 
+			note_place(animal, &actor, every);
 			act(animal, game, potop, &actor, every);
 			animal->look_in = every;
 		}

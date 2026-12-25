@@ -67,6 +67,84 @@ typedef struct
 
 // What the player did this frame, as the game needs it (the application
 // reads the keys)
+// What a wild animal, a fox, a hare or a wolf, is about (wild.c)
+typedef enum
+{
+	WILD_ROAM = 0,                  // about its own business: goes a way, stands and listens or feeds, goes on
+	WILD_FREEZE,                    // seen or heard someone: stock still, its eyes on them
+	WILD_LEAVE,                     // off at a trot, away from them, no hurry
+	WILD_FLEE,                      // for its life: at a run, jinking
+	WILD_STALK,                    // there is prey: up to it slowly, still when it looks up
+	WILD_CHASE,                    // after it at a run; out of sight, by where it went
+	WILD_EAT,                      // at what it caught
+	WILD_STATE_COUNT
+} wild_state_t;
+
+// ...and, about its own business, what it does
+typedef enum
+{
+	WILD_STAND = 0,
+	WILD_GO,
+	WILD_FEED
+} wild_doing_t;
+
+typedef struct
+{
+	uint32_t actor_id;
+	int kind;                      // (game_wild_kind_name)
+	wild_state_t state;
+	float state_seconds;           // in this state
+	float state_most;              // it lasts so long (freeze, leave)
+	float think_in;                // till it thinks again
+	float unthought_seconds;
+	float look_in;                 // till it looks at its way again
+	float heading;                 // radians: where it means to go
+	float going;                   // where it goes: that, or round what is in the way
+	int side;                      // it goes round by this side (1, -1; 0: nothing to go round)
+	float side_seconds;            // ...and keeps to it so long
+	float back_seconds;            // turned back out of a dead end: this long it goes by that alone
+	float still_seconds;           // it means to go and does not get on: so long
+	float still_x;
+	float still_z;
+	float still_yaw;
+	float caught_seconds;          // not got on for so long, it is caught (0: as the small ones)
+	int caught;                    // so many times in a row, there
+	float caught_x;
+	float caught_z;
+	float path_seconds;            // got out of there by a way searched for, so long at the most
+	float drift_in;                // roaming: till it changes its way a little; fleeing: till it jinks
+	float jink;                    // 1 or -1
+	wild_doing_t doing;            // roaming: for so long
+	bool trotting;
+	float spell_seconds;           // left of that
+	float eat_in;                  // feeding: till its clip begins, once it has come to a stand (0: it has)
+	float places[GAME_WILD_PLACES][2]; // where it has been (not back there, round and round)
+	uint32_t place_count;          // so many noted so far: the next is places[place_count % GAME_WILD_PLACES]
+	float place_in;
+	float slow_turn_radians;       // at a run: a turn sharper than this it slows down for (its kind's)
+	bool has_threat;               // who or what it minds, where last known
+	uint32_t threat_id;            // (0: the player, or a noise)
+	float threat_x;
+	float threat_z;
+	float player_meters;           // the player's distance when it last thought (closing in on it?)
+	uint32_t hunter_id;            // the nearest animal it fears (0: none)
+	float hunter_meters;           // ...how far when it last thought (below 0: not known)
+	float suspicion;               // of that one: 1, it has noticed it
+	float watch_in;                // till it looks for one again
+	// Hunting
+	uint32_t prey_id;              // (0: none)
+	float prey_x;                  // where it last saw it
+	float prey_z;
+	float unseen_seconds;          // so long ago
+	uint32_t trail_next;           // out of sight: the next of the places it went through (its place_count then) to go to
+	float wait_seconds;            // stalking: the prey looks up, it has waited so long
+	float prey_in;                 // till it looks for prey, or at its prey, again
+	float pounce_in;               // till it leaps at it again
+	double hunts_at;               // given up: it hunts again from then on
+	double heard_until;
+	double knows_until;            // it has watched someone and thinks nothing of them, far off
+} wild_mind_t;
+
 // What a bear is about (bear.c)
 typedef enum
 {
@@ -110,83 +188,18 @@ typedef struct
 	bool provoked;
 	float attack_seconds;          // till its next blow
 	float far_seconds;             // attacking: how long they have been far
+	// Running, away or at the player: no way searched, as the wild animals
+	// run (game_wild_go), over what is low; only its legs' part of this is
+	// used
+	wild_mind_t legs;
+	bool on_path;                  // attacking: something between them, by a way searched for
+	float path_seconds;            // ...for so long
+	float threat_x;                // fleeing: from here
+	float threat_z;
+	float player_x;                // attacking: where the player was when it last looked (how fast they get away)
+	float player_z;
 	double go_again_at;            // nowhere it could stand near where it wanted to go: it tries again from then
 } bear_mind_t;
-
-// What a wild animal, a fox, a hare or a wolf, is about (wild.c)
-typedef enum
-{
-	WILD_ROAM = 0,                  // about its own business: goes a way, stands and listens or feeds, goes on
-	WILD_FREEZE,                    // seen or heard someone: stock still, its eyes on them
-	WILD_LEAVE,                     // off at a trot, away from them, no hurry
-	WILD_FLEE,                      // for its life: at a run, jinking
-	WILD_STALK,                    // there is prey: up to it slowly, still when it looks up
-	WILD_CHASE,                    // after it at a run; out of sight, by where it went
-	WILD_EAT,                      // at what it caught
-	WILD_STATE_COUNT
-} wild_state_t;
-
-// ...and, about its own business, what it does
-typedef enum
-{
-	WILD_STAND = 0,
-	WILD_GO,
-	WILD_FEED
-} wild_doing_t;
-
-typedef struct
-{
-	uint32_t actor_id;
-	int kind;                      // (game_wild_kind_name)
-	wild_state_t state;
-	float state_seconds;           // in this state
-	float state_most;              // it lasts so long (freeze, leave)
-	float think_in;                // till it thinks again
-	float unthought_seconds;
-	float look_in;                 // till it looks at its way again
-	float heading;                 // radians: where it means to go
-	float going;                   // where it goes: that, or round what is in the way
-	int side;                      // it goes round by this side (1, -1; 0: nothing to go round)
-	float side_seconds;            // ...and keeps to it so long
-	float back_seconds;            // turned back out of a dead end: this long it goes by that alone
-	float still_seconds;           // it means to go and does not get on: so long
-	float still_x;
-	float still_z;
-	int caught;                    // so many times in a row, there
-	float caught_x;
-	float caught_z;
-	float path_seconds;            // got out of there by a way searched for, so long at the most
-	float drift_in;                // roaming: till it changes its way a little; fleeing: till it jinks
-	float jink;                    // 1 or -1
-	wild_doing_t doing;            // roaming: for so long
-	bool trotting;
-	float spell_seconds;           // left of that
-	float eat_in;                  // feeding: till its clip begins, once it has come to a stand (0: it has)
-	float places[GAME_WILD_PLACES][2]; // where it has been (not back there, round and round)
-	uint32_t place_count;          // so many noted so far: the next is places[place_count % GAME_WILD_PLACES]
-	float place_in;
-	bool has_threat;               // who or what it minds, where last known
-	uint32_t threat_id;            // (0: the player, or a noise)
-	float threat_x;
-	float threat_z;
-	float player_meters;           // the player's distance when it last thought (closing in on it?)
-	uint32_t hunter_id;            // the nearest animal it fears (0: none)
-	float hunter_meters;           // ...how far when it last thought (below 0: not known)
-	float suspicion;               // of that one: 1, it has noticed it
-	float watch_in;                // till it looks for one again
-	// Hunting
-	uint32_t prey_id;              // (0: none)
-	float prey_x;                  // where it last saw it
-	float prey_z;
-	float unseen_seconds;          // so long ago
-	uint32_t trail_next;           // out of sight: the next of the places it went through (its place_count then) to go to
-	float wait_seconds;            // stalking: the prey looks up, it has waited so long
-	float prey_in;                 // till it looks for prey, or at its prey, again
-	float pounce_in;               // till it leaps at it again
-	double hunts_at;               // given up: it hunts again from then on
-	double heard_until;
-	double knows_until;            // it has watched someone and thinks nothing of them, far off
-} wild_mind_t;
 
 // What a farm animal is about (animals.c)
 typedef enum
@@ -550,6 +563,13 @@ const char *game_bear_state_name(bear_state_t state);
 // (wild.c: the foxes', the hares' and the wolves' minds) once a frame; one was hurt: it runs
 void game_start_wild(game_t *game, potop_t *potop);
 void game_update_wild(game_t *game, potop_t *potop, float seconds);
+// On, the way it means to go (radians), or round what is there, looking so
+// far ahead (one ray; more only if that meets something), leaping what is
+// low at a run; seconds since it was last called. For other minds too (the
+// bears'): legs, theirs, with its actor_id and slow_turn_radians set
+void game_wild_go(wild_mind_t *legs, game_t *game, potop_t *potop, const potop_actor_info_t *actor, float wanted, int pace, float look, float seconds);
+// The same begun: legs that have not been anywhere yet
+void game_wild_legs_begin(wild_mind_t *legs, const potop_actor_info_t *actor, float slow_turn_radians);
 void game_wild_hurt(game_t *game, potop_t *potop, uint32_t actor_id);
 const char *game_wild_state_name(wild_state_t state);
 int game_wild_kind_count(void);
