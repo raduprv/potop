@@ -22,6 +22,7 @@ typedef enum
 	STAGE_FLAT,
 	STAGE_SLOPE,
 	STAGE_STONES,
+	STAGE_CURBS,                           // blocks under the feet of one side, then of the other
 	STAGE_LOGS,
 	STAGE_LEDGE,
 	STAGE_WILD,                            // twice as wide: trunks, logs, rocks, a fence with one side open

@@ -335,6 +335,13 @@ bool stage_ground_create(stage_ground_t *ground, terrain_t *terrain, stage_scene
 				0.03f + 0.07f * hashed(k * 7 + 4), 6.28f * hashed(k * 7 + 5));
 		}
 	}
+	else if (scene == STAGE_CURBS)
+	{
+		for (int k = 0; k < 4; k++)
+		{
+			thing_add(ground, STAGE_BLOCK, STAGE_START_X + (k % 2 == 0 ? 0.32f : -0.32f), STAGE_START_Z + 1.8f + 1.6f * (float)k, 0.27f, k < 2 ? 0.25f : 0.6f, 0.22f, 0.0f);
+		}
+	}
 	else if (scene == STAGE_LOGS)
 	{
 		thing_add(ground, STAGE_LOG, STAGE_START_X, STAGE_START_Z + 6.5f, 1.1f, 0.15f, 0.30f, 0.0f);

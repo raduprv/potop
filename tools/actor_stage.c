@@ -72,6 +72,7 @@ static const act_t acts[] = {
 	{ "curve", "walking round to the left, then to the right", ACT_ENGINE, STAGE_FLAT, 8.0f, NULL },
 	{ "slope", "walking up a slope and along it", ACT_ENGINE, STAGE_SLOPE, 8.0f, NULL },
 	{ "stones", "walking over low stones", ACT_ENGINE, STAGE_STONES, 7.0f, NULL },
+	{ "curbs", "walking, blocks under the feet of one side at a time", ACT_ENGINE, STAGE_CURBS, 10.0f, NULL },
 	{ "jump", "the engine's jump, onto a ledge", ACT_ENGINE, STAGE_LEDGE, 5.0f, NULL },
 	{ "trot", "trotting", ACT_ENGINE, STAGE_FLAT, 5.0f, NULL },
 	{ "run", "running", ACT_ENGINE, STAGE_FLAT, 5.0f, NULL },
@@ -1496,7 +1497,8 @@ static int perform(const options_t *options, const act_t *act)
 		update_pose(actors, actor);
 		if (options->trace && act->scene != STAGE_FARM)
 		{
-			printf("%.3f x %.2f z %.2f y %.3f yaw %.2f speed %.2f %s %.3f, before %s, jump %d%s, waypoint %d of %d\n", (double)seconds, (double)actor->x,
+			printf("%.3f lean %.1f %.1f x %.2f z %.2f y %.3f yaw %.2f speed %.2f %s %.3f, before %s, jump %d%s, waypoint %d of %d\n", (double)seconds,
+				(double)(actor->lean_pitch * 57.29578f), (double)(actor->lean_roll * 57.29578f), (double)actor->x,
 				(double)actor->z, (double)actor->y, (double)actor->yaw_radians, (double)actor->speed, model->actions[actor->action].name, (double)actor->action_seconds,
 				actor->previous_action >= 0 ? model->actions[actor->previous_action].name : "-", actor->jump_phase, actor->leaping ? " leaping" : "",
 				actor->path_index, actor->path_count);
