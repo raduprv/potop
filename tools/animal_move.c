@@ -49,6 +49,8 @@ typedef struct
 	float head_nod;                        // twice a cycle
 	float tail_up;
 	float tail_wave;
+	int tail_times;                        // it swings to the sides so many times a cycle (0: once)
+	float tail_loose;                      // up and down with the steps, so many times the fox's (0: as the fox's)
 	float ears_back;
 	float jaw;                             // open
 	bool graze;                            // still: it nibbles, its mouth at the ground, up once a cycle to chew
@@ -391,7 +393,12 @@ static void take_posture(const animal_t *animal, const way_t *way, const extra_t
 		float up = (way->tail_up + extra->tail_up) * (0.55f + 0.45f * out) - 0.35f * pitch;
 		float beat = way->bob_times == 1 ? 0.16f * out * wave(phase + way->flex_phase + 0.35f - lag) : 0.05f * out * wave(2.0f * phase + way->bob_phase - lag);
 
-		hang(animal, posture, BONE_TAIL_1 + k, turn_of(0.5f * way->bend * (1.0f - 1.4f * out) + way->tail_wave * out * wave(phase - lag),
+		float swing = way->tail_wave * out * wave((float)(way->tail_times > 0 ? way->tail_times : 1) * phase - lag);
+
+		beat *= way->tail_loose > 0.0f ? way->tail_loose : 1.0f;
+		// (standing: now more, now less, not a pendulum)
+		swing *= way->still && way->tail_times > 1 ? 0.55f + 0.45f * wave(phase + 0.2f) : 1.0f;
+		hang(animal, posture, BONE_TAIL_1 + k, turn_of(0.5f * way->bend * (1.0f - 1.4f * out) + swing,
 			-up + beat, 0.0f));
 	}
 	for (int leg = 0; leg < LEG_COUNT; leg++)
@@ -1103,7 +1110,7 @@ bool wolf_moves(const animal_t *animal, animal_moves_t *moves)
 {
 	way_t idle = {
 		.name = "idle", .seconds = 7.0f, .still = true, .blade_swing = { 1.0f, 0.0f }, .bob = 0.0010f, .bob_times = 2, .neck_up = -0.26f, .head_up = 0.00f,
-		.tail_wave = 0.08f, .tail_up = 0.0f
+		.tail_wave = 0.30f, .tail_times = 3, .tail_loose = 2.0f, .tail_up = -0.06f
 	};
 	way_t walk = {
 		.name = "walk", .seconds = 0.94f, .meters = 0.60f,
@@ -1111,14 +1118,14 @@ bool wolf_moves(const animal_t *animal, animal_moves_t *moves)
 		.touch = { 0.21f, 0.71f, 0.0f, 0.5f }, .duty = { 0.67f, 0.66f }, .ahead = { 0.000f, 0.022f }, .inward = { 0.026f, 0.026f }, .lift = { 0.062f, 0.046f },
 		.lean = { { -0.26f, 0.12f, 0.80f, 1.55f, -0.30f }, { -0.20f, 0.05f, 0.75f, 0.90f, -0.25f } }, .blade_swing = { 2.6f, 0.0f },
 		.height = -0.014f, .bob = 0.0045f, .bob_phase = 0.10f, .bob_times = 2, .sway = 0.006f, .roll = 0.028f, .twist = 0.040f,
-		.neck_up = -0.52f, .head_up = -0.04f, .head_nod = 0.022f, .tail_up = 0.02f, .tail_wave = 0.07f
+		.neck_up = -0.52f, .head_up = -0.04f, .head_nod = 0.022f, .tail_up = -0.04f, .tail_wave = 0.26f, .tail_loose = 2.6f
 	};
 	way_t trot = {
 		.name = "trot", .seconds = 0.50f, .meters = 0.84f,
 		.touch = { 0.0f, 0.5f, 0.5f, 0.0f }, .duty = { 0.41f, 0.41f }, .ahead = { 0.000f, 0.028f }, .inward = { 0.028f, 0.028f }, .lift = { 0.066f, 0.056f },
 		.lean = { { -0.25f, 0.15f, 0.95f, 1.60f, -0.30f }, { -0.25f, 0.05f, 0.85f, 0.95f, -0.30f } }, .blade_swing = { 3.0f, 0.0f },
 		.height = -0.016f, .bob = 0.0070f, .bob_phase = -0.42f, .bob_times = 2, .sway = 0.002f, .roll = 0.012f, .twist = 0.032f,
-		.neck_up = -0.42f, .head_up = -0.03f, .head_nod = 0.012f, .tail_up = 0.24f, .tail_wave = 0.03f, .ears_back = 0.08f
+		.neck_up = -0.42f, .head_up = -0.03f, .head_nod = 0.012f, .tail_up = 0.20f, .tail_wave = 0.16f, .tail_loose = 4.0f, .ears_back = 0.08f
 	};
 	way_t run = {
 		.name = "run", .seconds = 0.39f, .meters = 1.80f,
@@ -1128,11 +1135,11 @@ bool wolf_moves(const animal_t *animal, animal_moves_t *moves)
 		.touch = { 0.54f, 0.40f, 0.0f, 0.14f }, .duty = { 0.22f, 0.22f }, .ahead = { 0.010f, 0.070f }, .inward = { 0.026f, 0.022f }, .lift = { 0.120f, 0.085f },
 		.lean = { { -0.30f, 0.20f, 1.15f, 1.85f, -0.35f }, { -0.30f, 0.10f, 1.10f, 1.45f, -0.35f } }, .blade_swing = { 2.6f, 0.0f },
 		.height = -0.026f, .bob = 0.014f, .bob_phase = 0.72f, .bob_times = 1, .rock = 0.085f, .rock_phase = 0.10f, .arch = 0.06f, .flex = 0.28f, .flex_phase = 0.31f,
-		.jaw = 0.12f, .neck_up = -0.30f, .head_up = -0.05f, .head_nod = 0.03f, .tail_up = 0.80f, .tail_wave = 0.03f, .ears_back = 0.30f
+		.jaw = 0.12f, .neck_up = -0.30f, .head_up = -0.05f, .head_nod = 0.03f, .tail_up = 0.70f, .tail_wave = 0.12f, .tail_loose = 2.4f, .ears_back = 0.30f
 	};
 	way_t eat = {
 		.name = "eat", .seconds = 5.0f, .still = true, .graze = true, .blade_swing = { 1.0f, 0.0f }, .ahead = { 0.034f, 0.000f },
-		.height = -0.070f, .pitch = -0.30f, .arch = 0.16f, .neck_up = -1.36f, .head_up = -0.95f, .tail_up = 0.0f, .tail_wave = 0.05f, .ears_back = 0.15f
+		.height = -0.070f, .pitch = -0.30f, .arch = 0.16f, .neck_up = -1.36f, .head_up = -0.95f, .tail_up = 0.0f, .tail_wave = 0.30f, .tail_times = 3, .ears_back = 0.15f
 	};
 	way_t bent = walk;
 	bool ok;

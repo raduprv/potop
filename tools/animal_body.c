@@ -276,6 +276,7 @@ static float outline_distance(const flesh_t *flesh, vector_t p)
 	float distances[ANIMAL_CONES_MOST];
 	float nearest = 1e9f;
 	float sum = 0.0f;
+	float chain = 0.0f;
 
 	for (int k = 0; k < flesh->count; k++)
 	{
@@ -288,8 +289,19 @@ static float outline_distance(const flesh_t *flesh, vector_t p)
 		float melt = fminf(FLESH_MELT_METERS, 0.0018f + 0.25f * fmaxf(flesh->cones[k].from_radius - 0.004f, 0.0f));
 		float over = (distances[k] - nearest) / melt;
 
-		sum += over < 12.0f ? expf(-over) * melt : 0.0f;
+		float share = over < 12.0f ? expf(-over) * melt : 0.0f;
+
+		// (a row's count as one)
+		if (flesh->cones[k].chained)
+		{
+			chain = fmaxf(chain, share);
+		}
+		else
+		{
+			sum += share;
+		}
 	}
+	sum += chain;
 	return nearest - 0.55f * sum * logf(1.0f + sum / FLESH_MELT_METERS);
 }
 

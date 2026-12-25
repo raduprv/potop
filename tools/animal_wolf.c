@@ -13,7 +13,7 @@
 static void wolf_bones(animal_t *animal)
 {
 	static const char *const tail_names[6] = { "tail_1", "tail_2", "tail_3", "tail_4", "tail_5", "tail_6" };
-	static const float tail[6][2] = { { 0.392f, -0.252f }, { 0.370f, -0.290f }, { 0.336f, -0.316f }, { 0.298f, -0.333f }, { 0.260f, -0.346f }, { 0.222f, -0.357f } };
+	static const float tail[6][2] = { { 0.390f, -0.250f }, { 0.365f, -0.283f }, { 0.328f, -0.303f }, { 0.288f, -0.315f }, { 0.248f, -0.323f }, { 0.208f, -0.330f } };
 	static const float front_joints[LEG_BONES][3] = { { 0.028f, 0.428f, 0.120f }, { 0.046f, 0.318f, 0.180f }, { 0.046f, 0.236f, 0.112f },
 		{ 0.042f, 0.092f, 0.124f }, { 0.043f, 0.024f, 0.140f } };
 	static const float hind_joints[LEG_BONES][3] = { { 0.020f, 0.398f, -0.196f }, { 0.043f, 0.366f, -0.202f }, { 0.054f, 0.252f, -0.138f },
@@ -79,8 +79,8 @@ static void wolf_head(const animal_t *animal, flesh_t *flesh)
 static void wolf_flesh(const animal_t *animal, flesh_t *flesh)
 {
 	const animal_bone_t *b = animal->bones;
-	static const float tail_radius[7] = { 0.022f, 0.027f, 0.033f, 0.036f, 0.034f, 0.028f, 0.009f };
-	static const float tail_fur[6] = { 0.022f, 0.025f, 0.028f, 0.029f, 0.028f, 0.025f };
+	static const float tail_radius[7] = { 0.021f, 0.0235f, 0.0260f, 0.0270f, 0.0255f, 0.0205f, 0.007f };
+	static const float tail_fur[6] = { 0.018f, 0.019f, 0.020f, 0.021f, 0.020f, 0.018f };
 
 	// The trunk: narrow, the chest deep, down to the elbows
 	furred(cone_add(flesh, BONE_PELVIS, moved(b[BONE_PELVIS].place, 0.0f, -0.014f, -0.032f), 0.064f, moved(b[BONE_PELVIS].place, 0.0f, -0.018f, 0.030f), 0.074f, 0.86f), 0.030f, 0.0f, -0.25f, -1.0f, 0.80f);
@@ -96,10 +96,13 @@ static void wolf_flesh(const animal_t *animal, flesh_t *flesh)
 	wolf_head(animal, flesh);
 	for (int k = 0; k < 6; k++)
 	{
-		vector_t end = k < 5 ? b[BONE_TAIL_1 + k + 1].place : moved(b[BONE_TAIL_6].place, 0.0f, -0.052f, -0.012f);
+		vector_t end = k < 5 ? b[BONE_TAIL_1 + k + 1].place : moved(b[BONE_TAIL_6].place, 0.0f, -0.046f, -0.012f);
 		vector_t along = vector_subtract(end, b[BONE_TAIL_1 + k].place);
+		cone_t *cone;
 
-		furred(cone_add(flesh, BONE_TAIL_1 + k, b[BONE_TAIL_1 + k].place, tail_radius[k], end, tail_radius[k + 1], 0.92f), tail_fur[k], along.x, along.y, along.z, 0.76f);
+		cone = cone_add(flesh, BONE_TAIL_1 + k, b[BONE_TAIL_1 + k].place, tail_radius[k], end, tail_radius[k + 1], 0.92f);
+		cone->chained = true;
+		furred(cone, tail_fur[k], along.x, along.y, along.z, 0.76f);
 	}
 	for (int leg = 0; leg < LEG_COUNT; leg++)
 	{
@@ -160,7 +163,7 @@ static vector_t wolf_color(const animal_t *animal, vector_t p, vector_t n, int b
 		toward(&color, 186.0f, 166.0f, 144.0f, 0.75f * above(-n.z - 0.3f * n.y + 0.4f * ragged, -0.25f, 0.8f) * 0.4f + 0.55f * above(n.z, 0.1f, 0.8f));
 		toward(&color, 66.0f, 58.0f, 54.0f, 0.55f * above(banded, 0.08f, 0.30f));
 		toward(&color, 58.0f, 51.0f, 48.0f, 0.6f * above(0.014f - fabsf(down - 0.055f) + 0.012f * ragged, 0.0f, 0.02f) * above(-n.z, 0.1f, 0.5f));
-		toward(&color, 38.0f, 34.0f, 33.0f, 0.95f * above(down - 0.176f + 0.030f * ragged, 0.0f, 0.040f));
+		toward(&color, 38.0f, 34.0f, 33.0f, 0.95f * above(down - 0.184f + 0.030f * ragged, 0.0f, 0.040f));
 		return color;
 	}
 	if (!of_head && !of_ear)
@@ -302,9 +305,9 @@ static bool wolf_tuft(vector_t p, vector_t n, int bone, vector_t color, float fu
 	if (bone >= BONE_TAIL_1 && bone <= BONE_TAIL_6)
 	{
 		tuft->thick = bone == BONE_TAIL_1 ? 20000.0f : 34000.0f;
-		tuft->size[1] = fur_length * 1.45f;
+		tuft->size[1] = fur_length * 1.30f;
 		tuft->rise = 0.34f;
-		tuft->strip = p.y < 0.215f ? STRIP_TIP : tuft->strip;
+		tuft->strip = p.y < 0.205f ? STRIP_TIP : tuft->strip;
 		return true;
 	}
 	if (of_leg)

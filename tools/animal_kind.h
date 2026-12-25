@@ -36,6 +36,7 @@ typedef struct
 	float to_radius;
 	float narrow;                          // across against its height (1: round); an ear's: its side, how thick (1: the fox's)
 	bool ear;                              // not a cone: an ear, from its root to its tip, cupped
+	bool chained;                          // one of a row that goes on from one to the next (a tail): no knot where they meet
 	float fur_length;
 	vector_t combed;                       // the way its fur lies, as long as it leans
 } cone_t;
