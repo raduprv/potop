@@ -654,6 +654,9 @@ bool actors_wander(actors_t *actors, uint32_t id, float heading_radians, float s
 // fence, a feeder, a wall: the physics' shapes, along its middle and both
 // its sides, at its feet and at its middle) and no other on the ground
 // across that stretch, where it is or where it will be in half a second
+// Whether its body has the room to turn by so much (radians, to its left)
+// where it stands (a whole_body's; the others': always)
+bool actors_turn_free(const actors_t *actors, uint32_t id, float turn_radians);
 bool actors_heading_free(const actors_t *actors, uint32_t id, float heading_radians, float meters);
 // Goes over the actors of a stretch of the map (and a few just outside it:
 // where each was as the frame began, up to a meter off), in no order; next:

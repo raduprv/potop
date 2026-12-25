@@ -94,8 +94,8 @@ static bool cow_horn_at(const animal_t *animal, vector_t p)
 }
 
 // (between the hind legs, narrow enough that they pass it by)
-#define UDDER_X 0.0110f
-#define UDDER_Y 0.228f
+#define UDDER_X 0.0100f
+#define UDDER_Y 0.236f
 #define UDDER_BACK_Z -0.140f
 #define UDDER_FRONT_Z -0.074f
 
@@ -119,12 +119,14 @@ static void cow_flesh(const animal_t *animal, flesh_t *flesh)
 		// The hip's bone, the seat's; the udder's halves, two teats each
 		furred(cone_add(flesh, BONE_PELVIS, vector_of(x * 0.036f, 0.430f, -0.128f), 0.0300f, vector_of(x * 0.068f, 0.420f, -0.118f), 0.0220f, 1.0f), 0.00055f, x * 0.3f, -0.6f, -1.0f, 0.90f);
 		furred(cone_add(flesh, BONE_PELVIS, vector_of(x * 0.030f, 0.420f, -0.200f), 0.0310f, vector_of(x * 0.040f, 0.385f, -0.208f), 0.0330f, 0.90f), 0.00055f, x * 0.2f, -1.0f, -0.4f, 0.90f);
-		cone_add(flesh, BONE_PELVIS, vector_of(x * UDDER_X, UDDER_Y, UDDER_BACK_Z), 0.0520f, vector_of(x * UDDER_X, UDDER_Y + 0.003f, UDDER_FRONT_Z), 0.0480f, 0.66f)->hangs = true;
+		cone_add(flesh, BONE_PELVIS, vector_of(x * UDDER_X, UDDER_Y, UDDER_BACK_Z), 0.0460f, vector_of(x * UDDER_X, UDDER_Y + 0.003f, UDDER_FRONT_Z), 0.0420f, 0.70f)->hangs = true;
+		// (up into the belly and between the thighs, it hangs from there)
+		cone_add(flesh, BONE_PELVIS, vector_of(x * 0.0060f, 0.282f, -0.150f), 0.0440f, vector_of(x * 0.0060f, 0.276f, -0.066f), 0.0420f, 0.66f)->hangs = true;
 		for (int k = 0; k < 2; k++)
 		{
 			float z = k == 0 ? UDDER_BACK_Z - 0.002f : UDDER_FRONT_Z - 0.004f;
 
-			cone_t *teat = cone_add(flesh, BONE_PELVIS, vector_of(x * 0.0165f, 0.1830f, z), 0.0070f, vector_of(x * 0.0190f, 0.1530f, z + 0.002f), 0.0054f, 1.0f);
+			cone_t *teat = cone_add(flesh, BONE_PELVIS, vector_of(x * 0.0150f, 0.1960f, z), 0.0064f, vector_of(x * 0.0172f, 0.1700f, z + 0.002f), 0.0048f, 1.0f);
 
 			teat->chained = true;
 			teat->hangs = true;
@@ -348,22 +350,25 @@ static vector_t cow_color(const animal_t *animal, vector_t p, vector_t n, int bo
 
 			vector_t off = vector_subtract(p, vector_add(from, vector_scale(along, t)));
 
-			off.x /= 0.66f;
-			udder = fminf(udder, vector_size(off) - 0.052f + 0.004f * t);
+			off.x /= 0.70f;
+			udder = fminf(udder, vector_size(off) - 0.046f + 0.004f * t);
 		}
-		// (not up the thigh over it)
-		udder += of_leg ? 0.0170f : 0.0f;
-		// (from behind, between the thighs, all of it shows)
-		udder -= 0.040f * above(0.046f - side, 0.0f, 0.008f) * above(-0.128f - p.z, 0.0f, 0.012f) * above(0.282f - p.y, 0.0f, 0.012f);
-		if ((!of_leg || (!front && part <= LEG_UPPER)) && (udder < 0.0220f || (!of_leg && p.y < 0.176f)) && p.z < 0.0f && p.y < 0.300f && p.z > -0.235f)
+		// (its root, a little of it)
+		if (p.y > UDDER_Y)
+		{
+			float along = fmaxf(fmaxf(-0.150f - p.z, p.z + 0.066f), 0.0f);
+
+			udder = fminf(udder, sqrtf(along * along + side * side / 0.44f) - 0.044f - 0.030f * above(-0.066f - p.z, 0.0f, 0.010f) * above(0.056f - side, 0.0f, 0.004f));
+		}
+		// (its own skin and a little of the belly round it, not the legs)
+		if (!of_leg && p.z < 0.0f && p.y < (p.z > -0.160f ? 0.345f : 0.305f) && (udder < 0.0150f || (side < 0.040f && p.z < -0.058f && (p.y < 0.200f || p.z < -0.150f))))
 		{
 			float veins = fabsf(noise_at(p, 34.0f) - 0.5f);
-			float bare = above(0.0220f - udder + 0.0020f * ragged, 0.0f, 0.0080f);
+			float bare = side < 0.040f && p.z < -0.058f && (p.y < 0.200f || p.z < -0.150f) ? 1.0f : above(0.0130f - udder + 0.0020f * ragged, 0.0f, 0.0060f);
 
-			bare = fmaxf(bare, of_leg ? 0.0f : above(0.176f - p.y, 0.0f, 0.004f));
 			toward(&color, 218.0f, 166.0f, 150.0f, 0.95f * bare);
 			toward(&color, 194.0f, 134.0f, 124.0f, 0.45f * bare * above(0.035f - veins, 0.0f, 0.03f));
-			toward(&color, 200.0f, 142.0f, 128.0f, 0.60f * bare * above(0.175f - p.y, 0.0f, 0.012f));
+			toward(&color, 200.0f, 142.0f, 128.0f, 0.60f * bare * above(0.190f - p.y, 0.0f, 0.012f));
 		}
 	}
 	if (of_leg)

@@ -2314,7 +2314,7 @@ void actors_update(actors_t *actors, float seconds)
 			const actor_type_t *type = &actors->types[actor->type];
 			float wanted = 0.0f;
 
-			if (actor->action == type->walk_action && type->walk_left_action >= 0 && type->walk_right_action >= 0 && actor->speed > 0.02f)
+			if (actor->action == type->walk_action && type->walk_left_action >= 0 && type->walk_right_action >= 0 && SDL_fabsf(actor->speed) > 0.02f)
 			{
 				wanted = SDL_clamp(actor->turn_rate / SDL_max(walk_turn_radians_per_second(actors, actor, actor->speed), 1e-3f), -1.0f, 1.0f);
 			}
@@ -4313,6 +4313,9 @@ static bool straight_actor_ahead(const actors_t *actors, const actor_t *actor, f
 #define BACK_TURN_RADIANS 0.87f        // its way this far round (50 degrees) and its nose against something: back out first
 #define BACK_NOSE_METERS 0.1f          // against something: a body this near past its reach ahead
 #define BACK_CLEAR_METERS 0.35f        // clear: nothing this far past its reach ahead
+#define BACK_CURVE_RADIANS 0.62f       // a whole body backing turns so much a meter (a curve of 1.6 m)
+#define BACK_ROOM_RADIANS 1.0f         // ...till it has the room to turn so far on the spot
+#define BACK_LEAST_METERS 0.25f
 #define BACK_MOST_METERS 1.0f          // backing out, at most so far
 #define BACK_SPEED_SHARE 0.35f         // backing out at this share of its walk
 
@@ -4416,6 +4419,33 @@ static bool across_stretch(float x, float z, float direction_x, float direction_
 }
 
 static bool heading_free_for(const actors_t *actors, const actor_t *actor, float heading_radians, float meters);
+
+#define TURN_LOOK_RADIANS 0.4f         // its room to turn looked at so far apart
+
+static bool turn_free(const actors_t *actors, const actor_t *actor, float turn_radians)
+{
+	int steps = SDL_max((int)SDL_ceilf(SDL_fabsf(turn_radians) / TURN_LOOK_RADIANS), 1);
+
+	if (!actors->types[actor->type].whole_body || actors->physics == NULL)
+	{
+		return true;
+	}
+	for (int k = 1; k <= steps; k++)
+	{
+		if (body_touches(actors, actor, actor->x, actor->z, actor->yaw_radians + turn_radians * (float)k / (float)steps, BODY_WHOLE, BODY_FREE_SLACK))
+		{
+			return false;
+		}
+	}
+	return true;
+}
+
+bool actors_turn_free(const actors_t *actors, uint32_t id, float turn_radians)
+{
+	int index = actors_find(actors, id);
+
+	return index >= 0 && turn_free(actors, &actors->actors[index], turn_radians);
+}
 
 bool actors_heading_free(const actors_t *actors, uint32_t id, float heading_radians, float meters)
 {
@@ -4894,7 +4924,12 @@ static void wander_move(actors_t *actors, actor_t *actor, const navigation_t *na
 	{
 		most = SDL_min(most, TURN_PULL / SDL_fabsf(actor->speed) * seconds);
 	}
-	new_yaw = wrap_angle(actor->yaw_radians + inertial_turn(actor, turn, most / seconds, seconds));
+	// (a whole body backing: round a curve, as a car out of its place)
+	if (type->whole_body && actor->wander_share < 0.0f)
+	{
+		most = BACK_CURVE_RADIANS * SDL_fabsf(actor->speed) * seconds;
+	}
+	new_yaw = wrap_angle(actor->yaw_radians + inertial_turn(actor, turn, SDL_max(most / seconds, 1e-3f), seconds));
 	if (big_body(actors, actor) && turn_does_not_fit(actors, actor, new_yaw))
 	{
 		new_yaw = actor->yaw_radians;
@@ -6078,8 +6113,12 @@ static void move_actor(actors_t *actors, actor_t *actor, navigation_t *navigatio
 		}
 		if (actor->backing_meters > 0.0f)
 		{
-			// (clear now, or something behind: done, it turns)
-			if (!straight_blocked(actors, actor, SDL_sinf(actor->yaw_radians) * BACK_CLEAR_METERS, SDL_cosf(actor->yaw_radians) * BACK_CLEAR_METERS)
+			float left = wrap_angle(heading - actor->yaw_radians);
+
+			// (clear now, or something behind: done, it turns; a whole
+			// body: as soon as it has the room to turn its way)
+			if ((type->whole_body ? actor->backing_meters < BACK_MOST_METERS - BACK_LEAST_METERS && turn_free(actors, actor, SDL_clamp(left, -BACK_ROOM_RADIANS, BACK_ROOM_RADIANS))
+				: !straight_blocked(actors, actor, SDL_sinf(actor->yaw_radians) * BACK_CLEAR_METERS, SDL_cosf(actor->yaw_radians) * BACK_CLEAR_METERS))
 				|| straight_blocked(actors, actor, -SDL_sinf(actor->yaw_radians) * 0.2f, -SDL_cosf(actor->yaw_radians) * 0.2f)
 				|| straight_actor_ahead(actors, actor, -SDL_sinf(actor->yaw_radians) * 0.2f, -SDL_cosf(actor->yaw_radians) * 0.2f))
 			{
@@ -6091,7 +6130,9 @@ static void move_actor(actors_t *actors, actor_t *actor, navigation_t *navigatio
 		// while, a body all round ends the walk (there, if near its end)
 		if (actor->backing_meters > 0.0f)
 		{
-			heading = actor->yaw_radians;
+			// (a whole body: on its curve already)
+			heading = type->whole_body ? heading : actor->yaw_radians;
+			most = type->whole_body ? BACK_CURVE_RADIANS * SDL_fabsf(actor->speed) * seconds : most;
 		}
 		// (its end right ahead: on to it, what is there is what it goes to)
 		else if (actor->straight && actor->straight_free_meters <= 0.0f && !actor->swimming && !coming_up)
@@ -6140,7 +6181,7 @@ static void move_actor(actors_t *actors, actor_t *actor, navigation_t *navigatio
 		// stuck)
 		turning_about = !actor->straight && SDL_fabsf(turn) > STUCK_TURN_RADIANS;
 		{
-			float new_yaw = wrap_angle(actor->yaw_radians + inertial_turn(actor, turn, most / seconds, seconds));
+			float new_yaw = wrap_angle(actor->yaw_radians + inertial_turn(actor, turn, SDL_max(most / seconds, 1e-3f), seconds));
 
 			// (walking straight: a turn its body does not fit through is not
 			// made; it goes on ahead to make room if it can (out of a door's

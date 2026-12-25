@@ -30,6 +30,7 @@ static const float WANDER_TICK_SECONDS = 0.1f;
 static const float WANDER_BACK_LOOK_METERS = 0.25f;  // behind it: this much free for a step back
 static const float WANDER_AHEAD_LOOK_METERS = 0.25f; // ...and ahead of its nose for one ahead, turning in a corner
 static const float WANDER_BACK_LEAST_SECONDS = 0.7f; // backing, it stops as soon as it has come round to its way, but not before
+static const float WANDER_ROOM_RADIANS = 1.6f;       // ...or has the room to turn so much of it on the spot
 static const float WANDER_AWAY_RADIANS = 2.4f;       // backed out of a dead end, it turns so far round
 static const float WANDER_UNTURN_RADIANS = 0.7f;     // wedged across a gap: so far back round
 static const float WANDER_TURNED_RADIANS = 0.09f;    // its body this near its heading (5 degrees): done turning
@@ -122,11 +123,17 @@ static bool wander_step_back(wander_t *wander, game_t *game, potop_t *potop, uin
 			wander->backs++;
 			wander->back_seconds = style->back_seconds;
 			wander->steps_ahead = ahead;
-			// (not turning to a way: straight out, then away from here)
+			// (no way to turn to yet: away from here, by the side with more
+			// room; round that way from its first step back, as a car out
+			// of its place, not in there again)
 			if (by_turns && !ahead && !wander->cornering)
 			{
-				wander->heading = actor->yaw_radians;
-				wander->backs_out = true;
+				float side = wander_random(wander) < 0.5f ? 1.0f : -1.0f;
+
+				side = potop_actor_heading_free(potop, actor_id, actor->yaw_radians + side * 1.5707963f, WANDER_AHEAD_LOOK_METERS) ? side : -side;
+				wander->heading = wrap_radians(actor->yaw_radians + side * WANDER_AWAY_RADIANS);
+				wander->cornering = true;
+				wander->blocked_seconds = 0.0f;
 			}
 			game_trace_event(game, potop, actor_id, ahead ? "wander_ahead" : "wander_back");
 			potop_actor_wander(potop, actor_id, wander->heading, ahead ? style->back_share : -style->back_share);
@@ -164,9 +171,11 @@ static bool wander_look(wander_t *wander, game_t *game, potop_t *potop, uint32_t
 	// Stepping back: on till its time is up or something is behind it
 	if (wander->back_seconds > 0.0f)
 	{
-		// (come round to its way meanwhile: enough)
+		// (room to turn its way on the spot now: enough)
+		float left = wrap_radians(wander->heading - actor->yaw_radians);
 		bool round = wander->cornering && style->back_seconds - wander->back_seconds > WANDER_BACK_LEAST_SECONDS
-			&& SDL_fabsf(wrap_radians(wander->heading - actor->yaw_radians)) < WANDER_TURNED_RADIANS;
+			&& (SDL_fabsf(left) < WANDER_TURNED_RADIANS || (style->backs_most > WANDER_FEW_BACKS
+				&& potop_actor_turn_free(potop, actor_id, SDL_clamp(left, -WANDER_ROOM_RADIANS, WANDER_ROOM_RADIANS))));
 
 		wander->back_seconds -= WANDER_TICK_SECONDS;
 		if (!round && wander->back_seconds > 0.0f && potop_actor_heading_free(potop, actor_id, actor->yaw_radians + (wander->steps_ahead ? 0.0f : 3.14159265f),
@@ -175,16 +184,6 @@ static bool wander_look(wander_t *wander, game_t *game, potop_t *potop, uint32_t
 			return true;
 		}
 		wander->back_seconds = 0.0f;
-		// Out of a dead end: round to what was behind it, by the side with
-		// more room, not in there again
-		if (wander->backs_out)
-		{
-			wander->backs_out = false;
-			side = potop_actor_heading_free(potop, actor_id, actor->yaw_radians + side * 1.5707963f, WANDER_AHEAD_LOOK_METERS) ? side : -side;
-			wander->heading = wrap_radians(actor->yaw_radians + side * WANDER_AWAY_RADIANS);
-			wander->cornering = true;
-			wander->blocked_seconds = 0.0f;
-		}
 		potop_actor_wander(potop, actor_id, wander->heading, 0.0f);
 	}
 	if (wander->seconds_left <= 0.0f && !wander->cornering)

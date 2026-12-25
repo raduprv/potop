@@ -478,6 +478,9 @@ bool potop_actor_wander(potop_t *potop, uint32_t id, float heading_radians, floa
 // than it climbs and no water deeper than it wades. meters below 0: so far
 // past its rump, backing that way
 bool potop_actor_heading_free(potop_t *potop, uint32_t id, float heading_radians, float meters);
+// Whether its body has the room to turn by so much (radians, to its left)
+// on the spot, nose and rump (a whole_body's, data/actors.ini; true for others)
+bool potop_actor_turn_free(potop_t *potop, uint32_t id, float turn_radians);
 // Whether what stands on the map can be looked at now. False while the
 // physics is in the middle of a step on its thread: every way seems free
 // then, so a mind keeps to what it saw and asks again the next frame

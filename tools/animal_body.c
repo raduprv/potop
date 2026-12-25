@@ -330,7 +330,7 @@ static float flesh_distance(const flesh_t *flesh, vector_t p)
 // How much a bone may move the skin at a point, its distances to all of
 // them known: a leg's lower bones nothing of the trunk or the udder by
 // them, a tail that hangs nothing of the rump and the legs, nor they of it
-static float bone_reach(const float *nearest, float hanging, int bone)
+static float bone_reach(const float *nearest, int bone)
 {
 	const float over = 0.012f;
 	float trunk = 1e9f;
@@ -355,18 +355,6 @@ static float bone_reach(const float *nearest, float hanging, int bone)
 	{
 		return bone == BONE_TAIL_1 ? 1.0f : of_tail;
 	}
-	// (what hangs by the leg: none of it, but close to where they join)
-	if (bone >= BONE_LEGS)
-	{
-		int first = bone - (bone - BONE_LEGS) % LEG_BONES;
-		float own = 1e9f;
-
-		for (int part = 0; part < LEG_BONES; part++)
-		{
-			own = fminf(own, nearest[first + part]);
-		}
-		of_tail = fmaxf(of_tail, number_ease((own - hanging) / 0.016f + 0.75f));
-	}
 	if (bone >= BONE_LEGS && (bone - BONE_LEGS) % LEG_BONES >= LEG_LOWER)
 	{
 		int first = bone - (bone - BONE_LEGS) % LEG_BONES;
@@ -381,7 +369,6 @@ static void vertex_bones(const flesh_t *flesh, actor_file_vertex_t *vertex)
 {
 	float nearest[ANIMAL_BONES];
 	float least = 1e9f;
-	float hanging = 1e9f;
 	float shares[ACTOR_FILE_INFLUENCES] = { 0.0f, 0.0f, 0.0f, 0.0f };
 	int bones[ACTOR_FILE_INFLUENCES] = { 0, 0, 0, 0 };
 	float whole = 0.0f;
@@ -398,7 +385,6 @@ static void vertex_bones(const flesh_t *flesh, actor_file_vertex_t *vertex)
 
 		nearest[cone->bone] = fminf(nearest[cone->bone], cone_distance(cone, p));
 		least = fminf(least, nearest[cone->bone]);
-		hanging = cone->hangs ? fminf(hanging, cone_distance(cone, p)) : hanging;
 	}
 	for (int bone = 0; bone < ANIMAL_BONES; bone++)
 	{
@@ -410,7 +396,7 @@ static void vertex_bones(const flesh_t *flesh, actor_file_vertex_t *vertex)
 		{
 			continue;
 		}
-		share *= flesh->heavy ? bone_reach(nearest, hanging, bone) : 1.0f;
+		share *= flesh->heavy ? bone_reach(nearest, bone) : 1.0f;
 		if (share < 0.03f)
 		{
 			continue;
@@ -836,14 +822,59 @@ static bool cut_mouth(animal_t *animal, const flesh_t *flesh)
 	return lip_count < LIPS_MOST;
 }
 
+// What hangs from it (cone_t.hangs), out of its flesh: a skin of its own,
+// put after the rest of it. false: no memory
+static bool hang_flesh(animal_t *animal, const flesh_t *hung, float cell)
+{
+	animal_t apart;
+	actor_file_vertex_t *vertices;
+	uint32_t *indices;
+	float (*fur)[4];
+	bool ok;
+
+	if (hung->count == 0)
+	{
+		return true;
+	}
+	memset(&apart, 0, sizeof(apart));
+	ok = skin_flesh(&apart, hung, cell);
+	vertices = ok ? realloc(animal->vertices, (animal->vertex_count + apart.vertex_count) * sizeof(*vertices)) : NULL;
+	animal->vertices = vertices != NULL ? vertices : animal->vertices;
+	fur = vertices != NULL ? realloc(animal->fur, (animal->vertex_count + apart.vertex_count) * sizeof(*fur)) : NULL;
+	animal->fur = fur != NULL ? fur : animal->fur;
+	indices = fur != NULL ? realloc(animal->indices, (animal->index_count + apart.index_count) * sizeof(*indices)) : NULL;
+	animal->indices = indices != NULL ? indices : animal->indices;
+	if (indices != NULL)
+	{
+		memcpy(vertices + animal->vertex_count, apart.vertices, apart.vertex_count * sizeof(*vertices));
+		memset(fur + animal->vertex_count, 0, apart.vertex_count * sizeof(*fur));
+		for (uint32_t k = 0; k < apart.index_count; k++)
+		{
+			indices[animal->index_count + k] = animal->vertex_count + apart.indices[k];
+		}
+		animal->vertex_count += apart.vertex_count;
+		animal->index_count += apart.index_count;
+		animal->skin_index_count = animal->index_count;
+	}
+	free(apart.vertices);
+	free(apart.fur);
+	free(apart.indices);
+	return indices != NULL;
+}
+
 bool animal_make(animal_t *animal, const animal_kind_t *kind, float cell_meters)
 {
 	flesh_t *flesh = calloc(1, sizeof(flesh_t));
+	flesh_t *hung = calloc(1, sizeof(flesh_t));
+	uint32_t body_count;
+	int kept = 0;
 	bool ok;
 
 	memset(animal, 0, sizeof(*animal));
-	if (flesh == NULL)
+	if (flesh == NULL || hung == NULL)
 	{
+		free(flesh);
+		free(hung);
 		return false;
 	}
 	animal->kind = kind;
@@ -856,13 +887,29 @@ bool animal_make(animal_t *animal, const animal_kind_t *kind, float cell_meters)
 	flesh->eye_ease = kind == &animal_deer || kind == &animal_stag || kind == &animal_bear || kind == &animal_cow || kind == &animal_cow_brown ? 0.0050f : 0.012f;
 	kind->bones(animal);
 	kind->flesh(animal, flesh);
+	*hung = *flesh;
+	hung->count = 0;
+	for (int k = 0; k < flesh->count; k++)
+	{
+		if (flesh->cones[k].hangs)
+		{
+			hung->cones[hung->count++] = flesh->cones[k];
+		}
+		else
+		{
+			flesh->cones[kept++] = flesh->cones[k];
+		}
+	}
+	flesh->count = kept;
 	place_eyes(animal, flesh);
 	bone_set(animal, BONE_EYE_LEFT, "eye_left", BONE_HEAD, animal->eyes[0].x, animal->eyes[0].y, animal->eyes[0].z);
 	bone_set(animal, BONE_EYE_LEFT + 1, "eye_right", BONE_HEAD, animal->eyes[1].x, animal->eyes[1].y, animal->eyes[1].z);
 	ok = skin_flesh(animal, flesh, cell_meters > 0.0f ? cell_meters : kind->cell_meters);
 	ok = ok && (kind->mouth_z <= 0.0f || cut_mouth(animal, flesh));
+	body_count = animal->vertex_count;
+	ok = ok && hang_flesh(animal, hung, cell_meters > 0.0f ? cell_meters : kind->cell_meters);
 	#pragma omp parallel for schedule(dynamic, 64)
-	for (uint32_t v = 0; v < (ok ? animal->vertex_count : 0u); v++)
+	for (uint32_t v = 0; v < (ok ? body_count : 0u); v++)
 	{
 		const actor_file_vertex_t *vertex = &animal->vertices[v];
 		vector_t normal = vector_of(vertex->normal[0], vertex->normal[1], vertex->normal[2]);
@@ -887,6 +934,7 @@ bool animal_make(animal_t *animal, const animal_kind_t *kind, float cell_meters)
 		}
 	}
 	free(flesh);
+	free(hung);
 	ok = ok && animal_coat(animal);
 	if (!ok)
 	{

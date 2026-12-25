@@ -735,6 +735,11 @@ bool potop_console_add_command(potop_t *potop, const char *name, const char *usa
 	return true;
 }
 
+bool potop_actor_turn_free(potop_t *potop, uint32_t id, float turn_radians)
+{
+	return actors_turn_free(mind_actors, id, turn_radians);
+}
+
 bool potop_actor_heading_free(potop_t *potop, uint32_t id, float heading_radians, float meters)
 {
 	return actors_heading_free(mind_actors, id, heading_radians, meters);
