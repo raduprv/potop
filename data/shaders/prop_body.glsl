@@ -118,6 +118,15 @@ layout(location = 7) in vec3 model_point;
 layout(location = 8) in vec3 own_normal;
 layout(location = 9) in vec4 weathering;
 layout(location = 10) flat in vec4 turning;
+#if !defined(MOSS_SHELL) && !defined(THATCH_SHELL)
+// The walls, the stone and the props themselves (not the shells over them):
+// no material that is cut out comes here (objects.c, building_material and
+// prop_material), so nothing in them is discarded, and the card tests and
+// writes the depth before the shader runs: what is hidden behind what was
+// drawn costs nothing (as the plants' wood, plant_body.glsl)
+#define PROP_OPAQUE
+layout(early_fragment_tests) in;
+#endif
 #ifdef MOSS_SHELL
 layout(location = 11) flat in float shell_layer;     // how far up the moss this layer is (0..1)
 #endif
@@ -643,8 +652,13 @@ void main()
 	float diffuse;
 	// (the cut out edge's coverage: alpha_cutout)
 	float cut_alpha = 1.0;
+#ifdef PROP_OPAQUE
+	const bool cut_out = false;
+#else
+	bool cut_out = alpha_tested != 0;
+#endif
 
-	if (alpha_tested != 0)
+	if (cut_out)
 	{
 		// Mip level from the screen space size of a texel
 		vec2 texel_position = surface_uv * vec2(textureSize(color_texture, 0));
@@ -1149,13 +1163,13 @@ void main()
 	// lighter or darker); 1 everywhere else. Only cut out faces read it (a
 	// mirrored seam's triangle may have both signs, its w passing 0)
 	float tangent_size = abs(world_tangent.w);
-	float shade = alpha_tested != 0 && tangent_size > 1e-3 ? min(tangent_size, 1.5) : 1.0;
+	float shade = cut_out && tangent_size > 1e-3 ? min(tangent_size, 1.5) : 1.0;
 	float sun_shade = 0.5 + 0.5 * shade;      // the sun reaches in more than the sky does
 	// (a face turned from the sun gets none of it, whatever the shadow maps
 	// say: they are not looked up. Not for leaves, which let it through,
 	// nor a wet face, which shines, nor where there is water about, whose
 	// light plays on it)
-	bool sun_reaches = alpha_tested != 0 || dot(surface_normal, sun_direction) > -0.06 || wet > 0.0 || water.to_surface < 1e5;
+	bool sun_reaches = cut_out || dot(surface_normal, sun_direction) > -0.06 || wet > 0.0 || water.to_surface < 1e5;
 	// (the clouds' first: where they keep the sun off, nothing of the shadow
 	// maps is seen, and they are not looked up)
 	float shadowed = !sun_reaches ? 0.0 : (rock_test == 4 ? 1.0 : cloud_light(world_position, sun_direction));
@@ -1256,7 +1270,7 @@ void main()
 			float view_half = max(dot(view, half_way), 0.0);
 			vec3 fresnel = (reflectance + (1.0 - reflectance) * pow(1.0 - view_half, 5.0)) * reflecting;
 			// Leaves keep their light that wraps around (see above)
-			float diffuse_light = alpha_tested != 0 ? max(dot(normal, sun_direction) * 0.6 + 0.4, 0.0) : normal_light;
+			float diffuse_light = cut_out ? max(dot(normal, sun_direction) * 0.6 + 0.4, 0.0) : normal_light;
 			vec3 specular = distribution_ggx(normal_half, roughness) * geometry_smith(normal_view, normal_light, roughness) * fresnel
 				/ max(4.0 * normal_view * normal_light, 1e-4);
 			// (the face itself turned from the sun: its normal map lights
@@ -1264,7 +1278,7 @@ void main()
 			// leaves let it through. Only past the terminator: faded in
 			// over the lit side, a roof at a slant to a low sun lost all
 			// its sunlight, flat)
-			float facing_sun = alpha_tested != 0 ? 1.0 : smoothstep(-0.06, 0.0, dot(surface_normal, sun_direction));
+			float facing_sun = cut_out ? 1.0 : smoothstep(-0.06, 0.0, dot(surface_normal, sun_direction));
 			vec3 direct = ((1.0 - fresnel) * (1.0 - metal) * albedo * diffuse_light + specular * PI * normal_light) * sun_color * shadowed
 				* facing_sun;
 			vec2 split = environment_brdf(normal_view, roughness);
@@ -1283,7 +1297,7 @@ void main()
 #endif
 
 			lit = direct * sun_shade + around * occlusion * shade + own_light
-				+ (1.0 - metal) * albedo * local_light(world_position, normal, alpha_tested != 0 ? 0.4 : 0.0) * occlusion * shade;
+				+ (1.0 - metal) * albedo * local_light(world_position, normal, cut_out ? 0.4 : 0.0) * occlusion * shade;
 			sun = normal_light * shadowed;
 		}
 	}
@@ -1298,7 +1312,7 @@ void main()
 		}
 #endif
 		lit = albedo * (sun_color * sun * sun_shade + ((surroundings(normal) + object_bounce(world_position, normal, sky_here))
-			+ local_light(world_position, normal, alpha_tested != 0 ? 0.4 : 0.0)) * shade);
+			+ local_light(world_position, normal, cut_out ? 0.4 : 0.0)) * shade);
 	}
 	if (wet > 0.0)
 	{
