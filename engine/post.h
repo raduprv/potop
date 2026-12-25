@@ -47,6 +47,13 @@ typedef struct
 	uint32_t level_width[POST_BLOOM_LEVELS];
 	uint32_t level_height[POST_BLOOM_LEVELS];
 	int level_count;
+	// A trial (the console's bloom_bytes 4): the levels of 4 bytes a pixel
+	// (R11G11B10 float: their alpha is never read), not 8. bloom_small: asked
+	// for; levels_small: what the levels are
+	bool bloom_small;
+	bool levels_small;
+	gpu_pipeline_t *down_pipeline_small;
+	gpu_pipeline_t *up_pipeline_small;
 	int scene_width;
 	int scene_height;
 	// The exposure, 1 x 1: this frame's is written from last frame's
@@ -65,6 +72,12 @@ typedef struct
 	int history_width;
 	int history_height;
 	bool history_valid;
+	uint32_t history_frame;            // counts, for the small one's grain (taa.frag)
+	// The same trial for the histories (the console's taa_bytes 4). The whole
+	// picture goes through them, so it is the whole picture's precision
+	bool temporal_small;
+	bool history_small;
+	gpu_pipeline_t *temporal_pipeline_small;
 	bool failed;
 } post_t;
 

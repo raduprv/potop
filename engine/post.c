@@ -5,6 +5,8 @@
 #include <SDL3/SDL.h>
 
 #define LEVEL_FORMAT SDL_GPU_TEXTUREFORMAT_R16G16B16A16_FLOAT
+// (post.h's bloom_small and temporal_small)
+#define SMALL_FORMAT SDL_GPU_TEXTUREFORMAT_R11G11B10_UFLOAT
 
 // The exposure's limits, against a black or a blinding picture (in stops
 // around 1, before exposure_ev)
@@ -128,13 +130,15 @@ static bool make_levels(post_t *post, int scene_width, int scene_height)
 {
 	uint32_t width = (uint32_t)SDL_max((scene_width + 1) / 2, 1);
 	uint32_t height = (uint32_t)SDL_max((scene_height + 1) / 2, 1);
+	SDL_GPUTextureFormat format = post->bloom_small ? SMALL_FORMAT : LEVEL_FORMAT;
 
 	release_levels(post);
+	post->levels_small = post->bloom_small;
 	for (int i = 0; i < POST_BLOOM_LEVELS; i++)
 	{
-		post->down[i] = gpu_create_texture(SDL_GPU_TEXTURETYPE_2D, LEVEL_FORMAT, width, height, 1, 1,
+		post->down[i] = gpu_create_texture(SDL_GPU_TEXTURETYPE_2D, format, width, height, 1, 1,
 			SDL_GPU_TEXTUREUSAGE_COLOR_TARGET | SDL_GPU_TEXTUREUSAGE_SAMPLER);
-		post->up[i] = gpu_create_texture(SDL_GPU_TEXTURETYPE_2D, LEVEL_FORMAT, width, height, 1, 1,
+		post->up[i] = gpu_create_texture(SDL_GPU_TEXTURETYPE_2D, format, width, height, 1, 1,
 			SDL_GPU_TEXTUREUSAGE_COLOR_TARGET | SDL_GPU_TEXTUREUSAGE_SAMPLER);
 		if (post->down[i] == NULL || post->up[i] == NULL)
 		{
@@ -196,6 +200,9 @@ bool post_create(post_t *post)
 	}
 	post->exposure_pipeline = gpu_load_compute("exposure.comp", &layout);
 	post->temporal_pipeline = make_pipeline("taa.frag", 3, GPU_SCENE_COLOR_FORMAT, "temporal anti-aliasing");
+	post->down_pipeline_small = make_pipeline("bloom_down.frag", 1, SMALL_FORMAT, "bloom down (4 bytes)");
+	post->up_pipeline_small = make_pipeline("bloom_up.frag", 2, SMALL_FORMAT, "bloom up (4 bytes)");
+	post->temporal_pipeline_small = make_pipeline("taa.frag", 3, SMALL_FORMAT, "temporal anti-aliasing (4 bytes)");
 	for (int i = 0; i < 2; i++)
 	{
 		post->exposure[i] = gpu_create_texture(SDL_GPU_TEXTURETYPE_2D, SDL_GPU_TEXTUREFORMAT_R32_FLOAT, 1, 1, 1, 1,
@@ -232,6 +239,18 @@ void post_destroy(post_t *post)
 	if (post->grade_texture != NULL)
 	{
 		gpu_release_texture(post->grade_texture);
+	}
+	if (post->temporal_pipeline_small != NULL)
+	{
+		gpu_release_pipeline(post->temporal_pipeline_small);
+	}
+	if (post->down_pipeline_small != NULL)
+	{
+		gpu_release_pipeline(post->down_pipeline_small);
+	}
+	if (post->up_pipeline_small != NULL)
+	{
+		gpu_release_pipeline(post->up_pipeline_small);
 	}
 	if (post->temporal_pipeline != NULL)
 	{
@@ -302,13 +321,15 @@ gpu_texture_t *post_temporal(post_t *post, gpu_texture_t *scene_texture, gpu_tex
 		float parameters[4];
 	} uniforms;
 	gpu_sampled_texture_t samplers[3];
+	gpu_pipeline_t *pipeline = post->temporal_small ? post->temporal_pipeline_small : post->temporal_pipeline;
 	int written;
 
-	if (post->temporal_pipeline == NULL || gpu.command_buffer == NULL || scene_texture == NULL || depth_texture == NULL)
+	if (pipeline == NULL || gpu.command_buffer == NULL || scene_texture == NULL || depth_texture == NULL)
 	{
 		return scene_texture;
 	}
-	if (post->history_width != scene_width || post->history_height != scene_height || post->history[0] == NULL || post->history[1] == NULL)
+	if (post->history_width != scene_width || post->history_height != scene_height || post->history_small != post->temporal_small
+		|| post->history[0] == NULL || post->history[1] == NULL)
 	{
 		for (int i = 0; i < 2; i++)
 		{
@@ -316,11 +337,12 @@ gpu_texture_t *post_temporal(post_t *post, gpu_texture_t *scene_texture, gpu_tex
 			{
 				gpu_release_texture(post->history[i]);
 			}
-			post->history[i] = gpu_create_texture(SDL_GPU_TEXTURETYPE_2D, GPU_SCENE_COLOR_FORMAT, (uint32_t)scene_width, (uint32_t)scene_height, 1,
-				1, SDL_GPU_TEXTUREUSAGE_COLOR_TARGET | SDL_GPU_TEXTUREUSAGE_SAMPLER);
+			post->history[i] = gpu_create_texture(SDL_GPU_TEXTURETYPE_2D, post->temporal_small ? SMALL_FORMAT : GPU_SCENE_COLOR_FORMAT,
+				(uint32_t)scene_width, (uint32_t)scene_height, 1, 1, SDL_GPU_TEXTUREUSAGE_COLOR_TARGET | SDL_GPU_TEXTUREUSAGE_SAMPLER);
 		}
 		post->history_width = scene_width;
 		post->history_height = scene_height;
+		post->history_small = post->temporal_small;
 		post->history_valid = false;
 		if (post->history[0] == NULL || post->history[1] == NULL)
 		{
@@ -336,15 +358,15 @@ gpu_texture_t *post_temporal(post_t *post, gpu_texture_t *scene_texture, gpu_tex
 	uniforms.texel[3] = post->history_valid ? 1.0f : 0.0f;
 	uniforms.parameters[0] = still_depth;
 	uniforms.parameters[1] = SDL_clamp(sharpness, 0.0f, 1.0f);
-	uniforms.parameters[2] = 0.0f;
-	uniforms.parameters[3] = 0.0f;
+	uniforms.parameters[2] = post->history_small ? 1.0f : 0.0f;
+	uniforms.parameters[3] = (float)(post->history_frame++ & 63u);
 	samplers[0].texture = scene_texture;
 	samplers[0].sampler = gpu.nearest_clamp;
 	samplers[1].texture = post->history[post->history_index];
 	samplers[1].sampler = gpu.linear_clamp;
 	samplers[2].texture = depth_texture;
 	samplers[2].sampler = gpu.nearest_clamp;
-	if (!draw_into(post->history[written], (uint32_t)scene_width, (uint32_t)scene_height, post->temporal_pipeline, samplers, 3, &uniforms,
+	if (!draw_into(post->history[written], (uint32_t)scene_width, (uint32_t)scene_height, pipeline, samplers, 3, &uniforms,
 		sizeof(uniforms)))
 	{
 		return scene_texture;
@@ -360,12 +382,15 @@ static bool bloom(post_t *post, gpu_texture_t *scene_texture, int scene_width, i
 	gpu_texture_t *source = scene_texture;
 	uint32_t source_width = (uint32_t)scene_width;
 	uint32_t source_height = (uint32_t)scene_height;
+	gpu_pipeline_t *down_pipeline = post->bloom_small ? post->down_pipeline_small : post->down_pipeline;
+	gpu_pipeline_t *up_pipeline = post->bloom_small ? post->up_pipeline_small : post->up_pipeline;
 
-	if (post->down_pipeline == NULL || post->up_pipeline == NULL)
+	if (down_pipeline == NULL || up_pipeline == NULL)
 	{
 		return false;
 	}
-	if ((post->scene_width != scene_width || post->scene_height != scene_height || post->level_count == 0)
+	if ((post->scene_width != scene_width || post->scene_height != scene_height || post->level_count == 0
+			|| post->levels_small != post->bloom_small)
 		&& !make_levels(post, scene_width, scene_height))
 	{
 		return false;
@@ -375,7 +400,7 @@ static bool bloom(post_t *post, gpu_texture_t *scene_texture, int scene_width, i
 		gpu_sampled_texture_t sampler = { source, gpu.linear_clamp };
 		float uniforms[4] = { 1.0f / (float)source_width, 1.0f / (float)source_height, i == 0 ? 1.0f : 0.0f, 0.0f };
 
-		if (!draw_into(post->down[i], post->level_width[i], post->level_height[i], post->down_pipeline, &sampler, 1, uniforms,
+		if (!draw_into(post->down[i], post->level_width[i], post->level_height[i], down_pipeline, &sampler, 1, uniforms,
 				sizeof(uniforms)))
 		{
 			return false;
@@ -395,7 +420,7 @@ static bool bloom(post_t *post, gpu_texture_t *scene_texture, int scene_width, i
 		gpu_sampled_texture_t samplers[2] = { { post->down[i], gpu.linear_clamp }, { below, gpu.linear_clamp } };
 		float uniforms[4] = { 1.0f / (float)post->level_width[i + 1], 1.0f / (float)post->level_height[i + 1], 1.0f, 0.0f };
 
-		if (!draw_into(post->up[i], post->level_width[i], post->level_height[i], post->up_pipeline, samplers, 2, uniforms,
+		if (!draw_into(post->up[i], post->level_width[i], post->level_height[i], up_pipeline, samplers, 2, uniforms,
 				sizeof(uniforms)))
 		{
 			return false;

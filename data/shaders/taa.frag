@@ -19,12 +19,33 @@ layout(std140, set = UNIFORM_SET, binding = 0) uniform temporal_block
 {
 	mat4 reprojection;          // this frame's OpenGL style clip space (unjittered) into last frame's
 	vec4 texel;                 // xy: 1 / the size; z: the history's weight (0.9); w: 1 if there is a history
-	vec4 temporal_parameters;   // x: depth under which nothing moves (the weapon in hand, near the eye); y: sharpening of the history taps (0..1)
+	vec4 temporal_parameters;   // x: depth under which nothing moves (the weapon in hand, near the eye); y: sharpening of the history taps (0..1); z: 1 if the picture written is of 4 bytes a pixel (post.h, history_small); w: the frame, 0..63
 };
 
 layout(location = 0) in vec2 screen_uv;
 
 layout(location = 0) out vec4 fragment_color;
+
+// The color put on one of the two steps of the 4 byte format (R11G11B10
+// float: 6, 6 and 5 bits after the exponent) it lies between, now the one,
+// now the other, by how near each is: cut there by the card, a smooth sky
+// would show bands, and the history, a tenth new a frame, would stop short
+// of what it goes to. As it is where the format is the wide one.
+// offset: moves the grain (0: it stands still)
+vec3 to_steps(vec3 color, float offset)
+{
+	if (temporal_parameters.z < 0.5)
+	{
+		return color;
+	}
+	vec3 exponent = max(intBitsToFloat(floatBitsToInt(color) & 0x7F800000), vec3(6.103515625e-5));
+	vec3 steps = exponent * vec3(1.0 / 64.0, 1.0 / 64.0, 1.0 / 32.0);
+	vec2 at = gl_FragCoord.xy + 5.588238 * offset;
+	vec3 noise = fract(52.9829189 * fract(vec3(dot(at, vec2(0.06711056, 0.00583715)), dot(at + 47.0, vec2(0.00583715, 0.06711056)),
+		dot(at + 113.0, vec2(0.06711056, 0.00583715)))));
+
+	return floor(color / steps + noise) * steps;
+}
 
 vec3 to_ycocg(vec3 color)
 {
@@ -113,7 +134,7 @@ void main()
 	// drawn where it is, as it is (the trees' needles stay sharp)
 	if (raw.a > 0.5)
 	{
-		fragment_color = vec4(max(raw.rgb, vec3(0.0)), 1.0);
+		fragment_color = vec4(to_steps(max(raw.rgb, vec3(0.0)), 0.0), 1.0);
 		return;
 	}
 	vec3 center = fetch_current(pixel);
@@ -188,5 +209,5 @@ void main()
 	{
 		result = vec3(0.0);
 	}
-	fragment_color = vec4(result, 1.0);
+	fragment_color = vec4(to_steps(result, temporal_parameters.w), 1.0);
 }

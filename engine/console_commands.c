@@ -2121,6 +2121,20 @@ void console_run_command(console_t *console, potop_t *potop, const char *line, c
 		SDL_Log("ao_depth: the ambient occlusion searches %s (ao_depth copy | full; gpu_times' ao: find, the copy's making in it)",
 			potop->world.ambient_occlusion.from_full ? "the scene's own depth, as it was" : "a small copy of the depth");
 	}
+	else if (SDL_strcmp(command, "taa_bytes") == 0 || SDL_strcmp(command, "bloom_bytes") == 0)
+	{
+		// The temporal anti-aliasing's pictures or the bloom's levels of 4
+		// bytes a pixel or 8 (as they were), to compare the look and gpu_times
+		bool temporal = SDL_strcmp(command, "taa_bytes") == 0;
+		bool *small = temporal ? &potop->world.post.temporal_small : &potop->world.post.bloom_small;
+
+		if (has_first)
+		{
+			*small = SDL_atoi(first) == 4;
+		}
+		SDL_Log("%s: %s of %d bytes a pixel (%s 8 | 4; gpu_times' taa and post)", command,
+			temporal ? "the temporal anti-aliasing's pictures are" : "the bloom's levels are", *small ? 4 : 8, command);
+	}
 	else if (SDL_strcmp(command, "cloud_pieces") == 0)
 	{
 		// The still dome's work a pass: a sixteenth of it (16, as it was)
