@@ -847,7 +847,7 @@ static bool add_eyes(animal_t *animal)
 				add_vertex(animal, vector_add(animal->eyes[side], vector_scale(n, animal->kind->eye_meters)), n,
 					(0.5f + 0.5f * spread * cosf(round)) * (float)EYE_SIDE / (float)PICTURE_SIDE,
 					((float)STRIP_HEIGHT + (0.5f - 0.5f * spread * sinf(round)) * (float)EYE_SIDE) / (float)PICTURE_SIDE, NULL,
-					ring <= 4 ? 1.0f : 0.12f);
+					ring <= (animal->kind->eye_open > 0.0f && animal->kind->eye_open < 0.9f ? 2 : 4) ? 1.0f : 0.12f);
 			}
 		}
 		for (int ring = 0; ring < EYE_RINGS; ring++)
