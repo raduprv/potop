@@ -746,6 +746,7 @@ static void read_shadow(clouds_t *clouds)
 	}
 	gpu_readback_unmap(clouds->shadow_download);
 	clouds->shadow_read_ready = true;
+	clouds->shadows_read++;
 }
 
 // The shadow map just made sent for (in the frame's command buffer, after
@@ -770,6 +771,24 @@ static void send_for_shadow(clouds_t *clouds)
 	}
 	clouds->shadow_download_pending = true;
 	clouds->shadow_download_frame = clouds->frame;
+}
+
+void clouds_shade_read(const clouds_t *clouds, float *mean_out, float *most_out)
+{
+	double sum = 0.0;
+
+	*mean_out = 0.0f;
+	*most_out = 0.0f;
+	if (clouds->shadow_read == NULL || !clouds->shadow_read_ready)
+	{
+		return;
+	}
+	for (int t = 0; t < SHADOW_READ_SIZE * SHADOW_READ_SIZE; t++)
+	{
+		sum += (double)clouds->shadow_read[t];
+		*most_out = SDL_max(*most_out, clouds->shadow_read[t]);
+	}
+	*mean_out = (float)(sum / (SHADOW_READ_SIZE * SHADOW_READ_SIZE));
 }
 
 float clouds_sun_through(const clouds_t *clouds, const float cloud_parameters[4], const float cloud_motion[3], const float towards_sun[3],
@@ -1252,6 +1271,7 @@ gpu_render_pass_t *clouds_draw(clouds_t *clouds, gpu_texture_t *color_texture, g
 			{
 				clouds->shadow_rows_made = 0;
 				clouds->shadow_ready = true;
+				clouds->shadows_made++;
 				clouds->shadow_ticks = SDL_GetTicksNS();
 				frame_profile_count(FRAME_CLOUD_SHADOWS, 1);
 				shadow_for_shading = clouds->shadow_texture;

@@ -49,6 +49,8 @@ typedef struct
 	gpu_texture_t *shadow_texture;      // the clouds' shadows on the land (see clouds_shadow_texture)
 	uint64_t shadow_ticks;               // when it was last made (ns)
 	bool shadow_ready;
+	uint32_t shadows_made;               // how many times it was made whole, and read back (the console's cloud_shade)
+	uint32_t shadows_read;
 	int32_t field_debug;                 // the debug bits it was last drawn with (render.cloud_field_debug)
 	uint32_t shadow_rows_made;           // of the shadow map being made in parts: its rows done (0: none under way)
 	// The shadow map read back for the CPU (clouds_sun_through): sent for
@@ -146,6 +148,10 @@ void clouds_forget(clouds_t *clouds);
 // it is there or with the volumetric clouds off: then the flat sheet's
 // shadows stay (the shaders are told by scene.cloud_shadow_ready)
 gpu_texture_t *clouds_shadow_texture(void);
+
+// The shade as last read back, over the whole cloud map: its mean and its
+// most (0..1; 0 if there is none yet): the console's cloud_shade
+void clouds_shade_read(const clouds_t *clouds, float *mean_out, float *most_out);
 
 // How much of the sun's light the clouds let through to a point of the land
 // (0 none .. 1 all), as the shaders' cloud_light has it (the point traced

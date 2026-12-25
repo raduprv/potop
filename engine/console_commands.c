@@ -2135,6 +2135,47 @@ void console_run_command(console_t *console, potop_t *potop, const char *line, c
 		SDL_Log("%s: %s of %d bytes a pixel (%s 4 | 8; gpu_times' taa and post)", command,
 			temporal ? "the temporal anti-aliasing's pictures are" : "the bloom's levels are", *small ? 4 : 8, command);
 	}
+	else if (SDL_strcmp(command, "cloud_shade") == 0)
+	{
+		// All that decides the clouds' shade on the land, as it is now: to
+		// find why it stays when the clouds are gone
+		const world_t *world = &potop->world;
+		const clouds_t *clouds = &world->clouds;
+		const render_settings_t *asked = &potop->settings.render;
+		const render_settings_t *drawn = &world->lit_render;
+		const cloud_paint_t *paint = &world->cloud_paint;
+		double painted[CLOUD_PAINT_CHANNELS] = { 0.0 };
+		float mean = 0.0f;
+		float most = 0.0f;
+
+		clouds_shade_read(clouds, &mean, &most);
+		for (size_t t = 0; t < (size_t)CLOUD_PAINT_SIZE * CLOUD_PAINT_SIZE; t++)
+		{
+			for (int channel = 0; channel < CLOUD_PAINT_CHANNELS; channel++)
+			{
+				painted[channel] += (double)paint->values[t * CLOUD_PAINT_CHANNELS + (size_t)channel];
+			}
+		}
+		SDL_Log("cloud_shade: settings asked: volumetric %d type %d coverage %.3f density %.3f shadows %.3f thickness %.0f, flocks amount %.3f density %.3f",
+			asked->volumetric_clouds, asked->cloud_type, (double)asked->cloud_coverage, (double)asked->cloud_density,
+			(double)asked->cloud_shadow_strength, (double)asked->cloud_thickness_meters, (double)asked->flock_amount, (double)asked->flock_density);
+		SDL_Log("cloud_shade: settings drawn: volumetric %d type %d coverage %.3f density %.3f shadows %.3f thickness %.0f, flocks amount %.3f density %.3f painted %d",
+			drawn->volumetric_clouds, drawn->cloud_type, (double)drawn->cloud_coverage, (double)drawn->cloud_density,
+			(double)drawn->cloud_shadow_strength, (double)drawn->cloud_thickness_meters, (double)drawn->flock_amount, (double)drawn->flock_density,
+			clouds->flock_painted);
+		SDL_Log("cloud_shade: the cloud map: made %d for coverage %.3f, %d clouds, %.1f s ago; painted, the means of its channels (of 255; 128: nothing painted): %.1f %.1f %.1f %.1f",
+			clouds->weather.made, (double)clouds->weather.made_for[0], (int)clouds->weather.patch_count,
+			(double)(SDL_GetTicks() - clouds->weather.made_ticks) * 1e-3, painted[0] / (CLOUD_PAINT_SIZE * CLOUD_PAINT_SIZE),
+			painted[1] / (CLOUD_PAINT_SIZE * CLOUD_PAINT_SIZE), painted[2] / (CLOUD_PAINT_SIZE * CLOUD_PAINT_SIZE),
+			painted[3] / (CLOUD_PAINT_SIZE * CLOUD_PAINT_SIZE));
+		SDL_Log("cloud_shade: the shade's map: ready %d, made %u times, the last %.2f s ago, %u rows of the next; read back %u times, mean %.4f, most %.4f; the frames' work %d, the hunt's skip %u, drawn %u frames, failed %d",
+			clouds->shadow_ready, clouds->shadows_made, (double)(SDL_GetTicksNS() - clouds->shadow_ticks) * 1e-9, clouds->shadow_rows_made,
+			clouds->shadows_read, (double)mean, (double)most,
+			(int)world->clouds_work, world->background_skip, clouds->frame, clouds->failed);
+		SDL_Log("cloud_shade: the sun here: %.3f of it through the clouds, %.3f at most round the eye; near shadows: clouded %d, off %d, its cutoff %.2f",
+			(double)world->sun_through_clouds, (double)world->near_shadow_sun, world->near_shadow_clouded, world->near_shadow_off,
+			(double)world->settings->render.near_shadow_cloud_cutoff);
+	}
 	else if (SDL_strcmp(command, "cloud_pieces") == 0)
 	{
 		// The still dome's work a pass: a sixteenth of it (16, as it was)
