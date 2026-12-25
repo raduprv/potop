@@ -251,7 +251,7 @@ void game_update_debug(game_t *game, potop_t *potop, bool toggle, float seconds)
 			potop_debug_line(potop, line);
 		}
 	}
-	// The foxes and the hares, if there are any
+	// The foxes, the hares and the wolves, if there are any
 	for (int kind = 0; kind < game_wild_kind_count(); kind++)
 	{
 		int states[WILD_STATE_COUNT] = { 0 };

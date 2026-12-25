@@ -1,12 +1,14 @@
-// The wild animals' minds (game.h), the foxes' and the hares': one mind,
+// The wild animals' minds (game.h), the foxes', the hares' and the wolves': one mind,
 // what each is like told by a table (KINDS). It minds its own business. A
 // fox trots a way, stands and listens, trots on; a hare feeds, hops on a
 // little, feeds, sits. Someone seen or heard: it freezes, its eyes on them.
 // Let be, a fox goes its way, away from them, a hare feeds on; rushed, shot
 // at or too near, it runs, jinking: a hare turning sharply when one is
-// close behind. A hare minds foxes and bears as it minds the player.
+// close behind. A hare minds foxes, wolves and bears as it minds the player.
+// A wolf is alone and shy of people: it goes out of their way, from farther
+// than a fox, and runs only from one close by or rushing at it.
 //
-// A fox with a hare about hunts it, always: slowly up to it, still while the
+// A fox or a wolf with a hare about hunts it, always: slowly up to it, still while the
 // hare looks, a dash from near. Out of sight, it goes to where it last saw
 // it, then by the places the hare went through, as if by its scent: no way
 // has to be searched for, a hare just went there. It gives up after a
@@ -82,20 +84,16 @@ static const float STALK_TROT_METERS = 22.0f;      // farther than this it trots
 static const float STALK_WAIT_SECONDS = 15.0f;     // the prey looks up: it waits so long, then goes for it, or, far, lets it be
 static const float STALK_WAIT_METERS = 14.0f;
 static const float STALK_SECONDS_MOST = 90.0f;
-static const float DASH_METERS = 4.5f;
 static const float DASH_SEEN_METERS = 10.0f;       // it has been seen and is this near: now or never
-static const float CATCH_METERS = 0.90f;
-static const float POUNCE_LEAST_METERS = 1.8f;     // a leap at it, from so far to so far
-static const float POUNCE_MOST_METERS = 3.6f;
 static const float POUNCE_SECONDS = 2.0f;
 static const float CHASE_SECONDS_MOST = 20.0f;
 static const float CHASE_FROM_METERS = 30.0f;      // one that runs already, from farther: up to it at a trot, till it stops
 static const float CHASE_METERS_MOST = 38.0f;
 static const float UNSEEN_SECONDS_MOST = 8.0f;
 static const float TRAIL_REACHED_METERS = 1.5f;
-static const float EAT_REACH_METERS = 0.62f;       // no farther from it to eat, and no nearer than this
-static const float EAT_NEAR_METERS = 0.38f;
 static const float EAT_SECONDS = 28.0f;
+static const float EAT_GET_THERE_SECONDS = 12.0f;
+static const float EAT_TROT_METERS = 3.0f;         // run past it farther than this: back at a trot
 static const float BREATH_SECONDS[2] = { 3.0f, 7.0f };      // given up: till it hunts again
 
 // What a kind is like. Pairs are the least and the most
@@ -103,7 +101,7 @@ typedef struct
 {
 	const char *type_name;                 // in actors.ini
 	const char *plural;                    // the console's command
-	const char *fears[2];                  // types
+	const char *fears[4];                  // types
 	const char *hunts;                     // a type (NULL: nothing)
 	// Roaming: a spell of going, then one of standing or feeding
 	float go_seconds[2];
@@ -128,6 +126,11 @@ typedef struct
 	float slow_turn_radians;               // a turn sharper than this it slows down for
 	float fled_meters;                     // they are this far: enough
 	bool looks_back;                       // then it stops and looks back (or goes on at a trot, away)
+	// Hunting (its middle to its prey's)
+	float dash_meters;                     // stalked up to this near: at it
+	float catch_meters;                    // within its mouth's reach
+	float pounce_meters[2];                // a leap at it, from so far to so far (0: it has it at the run)
+	float eat_meters[2];                   // to eat, no nearer and no farther
 } wild_kind_t;
 
 static const wild_kind_t KINDS[] = {
@@ -135,15 +138,23 @@ static const wild_kind_t KINDS[] = {
 		.type_name = "fox", .plural = "foxes", .hunts = "hare",
 		.go_seconds = { 5.0f, 16.0f }, .stand_seconds = { 1.5f, 5.0f }, .turn_share = 1.0f, .trot_share = 0.75f,
 		.freeze_seconds = { 2.5f, 6.0f }, .leave_meters = 16.0f, .flee_meters = 7.0f, .known_seconds = 40.0f, .known_meters = 22.0f,
-		.jink_radians = 0.32f, .jink_near_radians = 0.32f, .jink_seconds = { 0.7f, 1.6f }, .slow_turn_radians = 1.2f, .fled_meters = 50.0f
+		.jink_radians = 0.32f, .jink_near_radians = 0.32f, .jink_seconds = { 0.7f, 1.6f }, .slow_turn_radians = 1.2f, .fled_meters = 50.0f,
+		.dash_meters = 4.5f, .catch_meters = 0.90f, .pounce_meters = { 1.8f, 3.6f }, .eat_meters = { 0.38f, 0.62f }
 	},
 	{
-		.type_name = "hare", .plural = "hares", .fears = { "fox", "bear" },
+		.type_name = "hare", .plural = "hares", .fears = { "fox", "wolf", "bear" },
 		.go_seconds = { 2.0f, 7.0f }, .stand_seconds = { 5.0f, 18.0f }, .feed_seconds = { 6.0f, 22.0f }, .feed_share = 0.6f,
 		.nibble_share = 0.6f, .nibble_seconds = { 0.5f, 1.4f }, .turn_share = 0.3f, .trot_share = 0.12f,
 		.freeze_seconds = { 5.0f, 12.0f }, .leave_meters = 0.0f, .flee_meters = 12.0f, .known_seconds = 25.0f, .known_meters = 22.0f,
 		.jink_radians = 0.25f, .jink_near_radians = 0.80f, .jink_near_meters = 14.0f, .jink_seconds = { 0.7f, 1.5f }, .slow_turn_radians = 0.9f,
 		.fled_meters = 60.0f, .looks_back = true
+	},
+	{
+		.type_name = "wolf", .plural = "wolves", .hunts = "hare",
+		.go_seconds = { 8.0f, 25.0f }, .stand_seconds = { 2.0f, 7.0f }, .turn_share = 1.0f, .trot_share = 0.65f,
+		.freeze_seconds = { 2.0f, 5.0f }, .leave_meters = 28.0f, .flee_meters = 9.0f, .known_seconds = 30.0f, .known_meters = 32.0f,
+		.jink_radians = 0.15f, .jink_near_radians = 0.15f, .jink_seconds = { 1.0f, 2.5f }, .slow_turn_radians = 1.0f, .fled_meters = 60.0f,
+		.dash_meters = 6.0f, .catch_meters = 1.05f, .eat_meters = { 0.45f, 0.75f }
 	}
 };
 
@@ -628,7 +639,7 @@ static void hunt(wild_mind_t *animal, game_t *game, potop_t *potop, const potop_
 		{
 			give_up(animal, game, potop, now);
 		}
-		else if ((mind->state == WILD_FLEE && meters < CHASE_FROM_METERS) || meters < DASH_METERS || (noticed && (meters < DASH_SEEN_METERS || animal->wait_seconds > STALK_WAIT_SECONDS)))
+		else if ((mind->state == WILD_FLEE && meters < CHASE_FROM_METERS) || meters < kind->dash_meters || (noticed && (meters < DASH_SEEN_METERS || animal->wait_seconds > STALK_WAIT_SECONDS)))
 		{
 			set_state(animal, WILD_CHASE);
 			game_trace_event(game, potop, animal->actor_id, "wild_chases");
@@ -648,7 +659,7 @@ static void catch_prey(wild_mind_t *animal, game_t *game, potop_t *potop)
 	potop_actor_info_t prey;
 
 	if (!potop_actor_get(potop, animal->actor_id, &actor) || actor.dead || !potop_actor_get(potop, animal->prey_id, &prey) || prey.dead
-		|| distance_2d(actor.x, actor.z, prey.x, prey.z) > CATCH_METERS || SDL_fabsf(actor.y - prey.y) > 0.6f)
+		|| distance_2d(actor.x, actor.z, prey.x, prey.z) > kind_of(animal)->catch_meters || SDL_fabsf(actor.y - prey.y) > 0.6f)
 	{
 		return;
 	}
@@ -971,7 +982,7 @@ static void act(wild_mind_t *animal, game_t *game, potop_t *potop, const potop_a
 			meters = distance_2d(actor->x, actor->z, x, z);
 			animal->doing = WILD_GO;
 			animal->heading = SDL_atan2f(x - actor->x, z - actor->z);
-			if (animal->unseen_seconds < 0.5f && animal->pounce_in <= 0.0f && meters > POUNCE_LEAST_METERS && meters < POUNCE_MOST_METERS
+			if (animal->unseen_seconds < 0.5f && animal->pounce_in <= 0.0f && meters > kind_of(animal)->pounce_meters[0] && meters < kind_of(animal)->pounce_meters[1]
 				&& SDL_fabsf(wrap_radians(animal->heading - actor->yaw_radians)) < 0.3f)
 			{
 				animal->pounce_in = POUNCE_SECONDS;
@@ -990,13 +1001,13 @@ static void act(wild_mind_t *animal, game_t *game, potop_t *potop, const potop_a
 				roam(animal, game, potop, true);
 			}
 			// (over it: a step back, or its mouth is past it)
-			else if (animal->doing == WILD_GO && meters < EAT_NEAR_METERS && animal->state_seconds < 8.0f)
+			else if (animal->doing == WILD_GO && meters < kind_of(animal)->eat_meters[0] && animal->state_seconds < EAT_GET_THERE_SECONDS)
 			{
 				potop_actor_set_pace(potop, animal->actor_id, POTOP_PACE_WALK);
 				potop_actor_wander(potop, animal->actor_id, actor->yaw_radians, -0.6f);
 			}
 			// (past it as it caught it: back to it; not to be got to: here)
-			else if (animal->doing == WILD_GO && meters > EAT_REACH_METERS && animal->state_seconds < 8.0f)
+			else if (animal->doing == WILD_GO && meters > kind_of(animal)->eat_meters[1] && animal->state_seconds < EAT_GET_THERE_SECONDS)
 			{
 				float heading = SDL_atan2f(animal->prey_x - actor->x, animal->prey_z - actor->z);
 
@@ -1009,7 +1020,7 @@ static void act(wild_mind_t *animal, game_t *game, potop_t *potop, const potop_a
 				}
 				else
 				{
-					go(animal, game, potop, actor, heading, POTOP_PACE_WALK, SDL_clamp(meters, 0.5f, LOOK_METERS[WILD_EAT]), seconds);
+					go(animal, game, potop, actor, heading, meters > EAT_TROT_METERS ? POTOP_PACE_TROT : POTOP_PACE_WALK, SDL_clamp(meters, 0.5f, LOOK_METERS[WILD_EAT]), seconds);
 				}
 			}
 			else if (animal->doing == WILD_GO)
@@ -1018,6 +1029,12 @@ static void act(wild_mind_t *animal, game_t *game, potop_t *potop, const potop_a
 				potop_actor_look_at(potop, animal->actor_id, animal->prey_x, animal->prey_z);
 				animal->doing = WILD_FEED;
 				animal->eat_in = 1.0f;
+			}
+			// (it only went past it, braking: back to it)
+			else if (animal->doing == WILD_FEED && animal->eat_in > 0.0f && meters > kind_of(animal)->eat_meters[1] + 0.1f && animal->state_seconds < EAT_GET_THERE_SECONDS)
+			{
+				potop_actor_stop_looking(potop, animal->actor_id);
+				animal->doing = WILD_GO;
 			}
 			else if (animal->doing == WILD_FEED && animal->eat_in > 0.0f)
 			{
@@ -1179,7 +1196,7 @@ void game_update_wild(game_t *game, potop_t *potop, float seconds)
 	}
 }
 
-// foxes, hares: what each is about (the first twenty); run: all of them off,
+// foxes, hares, wolves: what each is about (the first twenty); run: all of them off,
 // away from the player; leap: the same, and a leap as soon as they are at a
 // run
 static void wild_command(game_t *game, int kind, const char *arguments)
@@ -1244,9 +1261,15 @@ static void hares_command(void *user, const char *arguments)
 	wild_command(user, 1, arguments);
 }
 
+static void wolves_command(void *user, const char *arguments)
+{
+	wild_command(user, 2, arguments);
+}
+
 void game_start_wild(game_t *game, potop_t *potop)
 {
 	game->potop = potop;
+	potop_console_add_command(potop, "wolves", "wolves [run | leap]", "The same of the wolves", wolves_command, game);
 	potop_console_add_command(potop, "foxes", "foxes [run | leap]", "What the foxes are about; run: off they go, away from you; leap: and they leap, over nothing", foxes_command, game);
 	potop_console_add_command(potop, "hares", "hares [run | leap]", "What the hares are about; run and leap as with foxes", hares_command, game);
 }

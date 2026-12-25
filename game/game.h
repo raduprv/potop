@@ -113,7 +113,7 @@ typedef struct
 	double go_again_at;            // nowhere it could stand near where it wanted to go: it tries again from then
 } bear_mind_t;
 
-// What a wild animal, a fox or a hare, is about (wild.c)
+// What a wild animal, a fox, a hare or a wolf, is about (wild.c)
 typedef enum
 {
 	WILD_ROAM = 0,                  // about its own business: goes a way, stands and listens or feeds, goes on
@@ -547,7 +547,7 @@ void game_start_bears(game_t *game, potop_t *potop);
 void game_update_bears(game_t *game, potop_t *potop, float seconds);
 void game_bear_hurt(game_t *game, potop_t *potop, uint32_t actor_id, float health_share, bool by_player);
 const char *game_bear_state_name(bear_state_t state);
-// (wild.c: the foxes' and the hares' minds) once a frame; one was hurt: it runs
+// (wild.c: the foxes', the hares' and the wolves' minds) once a frame; one was hurt: it runs
 void game_start_wild(game_t *game, potop_t *potop);
 void game_update_wild(game_t *game, potop_t *potop, float seconds);
 void game_wild_hurt(game_t *game, potop_t *potop, uint32_t actor_id);
