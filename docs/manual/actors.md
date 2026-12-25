@@ -143,7 +143,8 @@ and bears too. A fox or a wolf hunts the hares within 75 m (by its nose), always
 still while it looks up, a dash from near; out of its sight, on to where
 it saw it last and by the places the hare went through. It gives up after
 20 s; caught, the hare dies (`die`) and is eaten,
-and the hunter is after the next. A wolf goes out of people's way (from
+and the hunter is after the next. A fox runs from a
+wolf it has seen within 20 m. A wolf goes out of people's way (from
 28 m) and does not attack them.
 `foxes`, `hares` and `wolves` in the console say what each is about; `foxes
 run` sends them off, `foxes leap` has them leap (the others the same).

@@ -4,7 +4,8 @@
 // little, feeds, sits. Someone seen or heard: it freezes, its eyes on them.
 // Let be, a fox goes its way, away from them, a hare feeds on; rushed, shot
 // at or too near, it runs, jinking: a hare turning sharply when one is
-// close behind. A hare minds foxes, wolves and bears as it minds the player.
+// close behind. A hare minds foxes, wolves and bears as it minds the player;
+// a fox minds wolves, and runs from them sooner than from the player.
 // A wolf is alone and shy of people: it goes out of their way, from farther
 // than a fox, and runs only from one close by or rushing at it.
 //
@@ -116,6 +117,7 @@ typedef struct
 	float freeze_seconds[2];
 	float leave_meters;                    // this near: it leaves (0: it does not, it stays as it is)
 	float flee_meters;                     // this near: it runs
+	float flee_feared_meters;              // from an animal it fears, if farther (0: the same)
 	float known_seconds;                   // watched them: it does not mind them for so long, further than this
 	float known_meters;
 	// Running: so far to either side, and when they are close behind
@@ -135,9 +137,9 @@ typedef struct
 
 static const wild_kind_t KINDS[] = {
 	{
-		.type_name = "fox", .plural = "foxes", .hunts = "hare",
+		.type_name = "fox", .plural = "foxes", .fears = { "wolf" }, .hunts = "hare",
 		.go_seconds = { 5.0f, 16.0f }, .stand_seconds = { 1.5f, 5.0f }, .turn_share = 1.0f, .trot_share = 0.75f,
-		.freeze_seconds = { 2.5f, 6.0f }, .leave_meters = 16.0f, .flee_meters = 7.0f, .known_seconds = 40.0f, .known_meters = 22.0f,
+		.freeze_seconds = { 2.5f, 6.0f }, .leave_meters = 16.0f, .flee_meters = 7.0f, .flee_feared_meters = 20.0f, .known_seconds = 40.0f, .known_meters = 22.0f,
 		.jink_radians = 0.32f, .jink_near_radians = 0.32f, .jink_seconds = { 0.7f, 1.6f }, .slow_turn_radians = 1.2f, .fled_meters = 50.0f,
 		.dash_meters = 4.5f, .catch_meters = 0.90f, .pounce_meters = { 1.8f, 3.6f }, .eat_meters = { 0.38f, 0.62f }
 	},
@@ -753,7 +755,7 @@ static void think(wild_mind_t *animal, game_t *game, potop_t *potop, const potop
 		flee(animal, game, potop, noise.x, noise.z);
 		return;
 	}
-	if (animal->state != WILD_FLEE && aware && (meters < kind->flee_meters || (meters < RUSH_METERS && closing > RUSH_METERS_PER_SECOND)))
+	if (animal->state != WILD_FLEE && aware && (meters < (who != 0 ? SDL_max(kind->flee_meters, kind->flee_feared_meters) : kind->flee_meters) || (meters < RUSH_METERS && closing > RUSH_METERS_PER_SECOND)))
 	{
 		flee(animal, game, potop, who_x, who_z);
 		return;
