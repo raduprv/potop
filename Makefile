@@ -171,7 +171,10 @@ WINDOW_SHADERS = terrain.frag terrain_map.frag
 WINDOW_BINARIES = $(WINDOW_SHADERS:%=data/shaders/spirv/%.window.spv)
 SHADOWS_SHADERS = terrain.frag terrain_map.frag grass.frag
 SHADOWS_TABLE_SHADERS = object.frag prop.frag building.frag rock.frag plant.frag plant_bark.frag plant_leaves_lit.frag
-SHADOWS_BINARIES = $(SHADOWS_SHADERS:%=data/shaders/spirv/%.shadows.spv) $(SHADOWS_TABLE_SHADERS:%=data/shaders/spirv/%.table.shadows.spv)
+# (and the ones drawn without the table, the actors' and the wrecks' pieces': lights.h's lights_load_lit_shader)
+LIGHT_SHADERS = object.frag plant.frag
+SHADOWS_BINARIES = $(SHADOWS_SHADERS:%=data/shaders/spirv/%.shadows.spv) $(SHADOWS_TABLE_SHADERS:%=data/shaders/spirv/%.table.shadows.spv) \
+	$(LIGHT_SHADERS:%=data/shaders/spirv/%.light.spv) data/shaders/spirv/object.frag.fur.light.spv
 
 # (the objects' once more for the actors' fur: actor_fur.h)
 FUR_BINARIES = data/shaders/spirv/object.frag.fur.spv
@@ -190,6 +193,12 @@ data/shaders/spirv/%.frag.shadows.spv: data/shaders/%.frag $(SHADER_INCLUDES) | 
 
 data/shaders/spirv/%.frag.table.shadows.spv: data/shaders/%.frag $(SHADER_INCLUDES) | data/shaders/spirv
 	$(GLSLANG) -V --quiet -DFRAGMENT_SHADER -DMATERIAL_TABLE -DSKY_WINDOW -DLIGHT_SHADOWS $(SHADER_DEFINES) -Idata/shaders -o $@ $<
+
+data/shaders/spirv/%.frag.light.spv: data/shaders/%.frag $(SHADER_INCLUDES) | data/shaders/spirv
+	$(GLSLANG) -V --quiet -DFRAGMENT_SHADER -DLIGHT_SHADOWS $(SHADER_DEFINES) -Idata/shaders -o $@ $<
+
+data/shaders/spirv/%.frag.fur.light.spv: data/shaders/%.frag $(SHADER_INCLUDES) | data/shaders/spirv
+	$(GLSLANG) -V --quiet -DFRAGMENT_SHADER -DFUR -DLIGHT_SHADOWS $(SHADER_DEFINES) -Idata/shaders -o $@ $<
 
 data/shaders/spirv/%.frag.rays.spv: data/shaders/%.frag $(SHADER_INCLUDES) | data/shaders/spirv
 	$(GLSLANG) -V --quiet -DFRAGMENT_SHADER -DOCCLUSION_RAYS $(SHADER_DEFINES) -Idata/shaders -o $@ $<

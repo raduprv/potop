@@ -363,11 +363,11 @@ bool wreck_looks_create(wreck_looks_t *looks, objects_t *objects, wrecks_t *wrec
 		"props/textures/house_details_arm.png" };
 	gpu_shader_t *vertex = gpu_load_shader("wreck_looks.vert", 0, 0, 2);
 	gpu_shader_t *skin_vertex = gpu_load_shader("wreck_skin.vert", 0, 1, 1);
-	gpu_shader_t *fragment = gpu_load_shader("object.frag", WRECK_LOOKS_SAMPLERS, LIGHTS_STORAGE_BUFFERS, 2);
+	gpu_shader_t *fragment = lights_load_lit_shader("object.frag", WRECK_LOOKS_SAMPLERS, LIGHTS_STORAGE_BUFFERS, 2);
 	gpu_shader_t *shadow_vertex = gpu_load_shader("wreck_skin_shadow.vert", 0, 1, 1);
 	gpu_shader_t *shadow_fragment = gpu_load_shader("object_shadow.frag", 1, 0, 2);
 	gpu_shader_t *plant_vertex = gpu_load_shader("wreck_plant.vert", 4, 1, 2);
-	gpu_shader_t *plant_fragment = gpu_load_shader("plant.frag", WRECK_LOOKS_SAMPLERS, LIGHTS_STORAGE_BUFFERS, 2);
+	gpu_shader_t *plant_fragment = lights_load_lit_shader("plant.frag", WRECK_LOOKS_SAMPLERS, LIGHTS_STORAGE_BUFFERS, 2);
 	gpu_shader_t *plant_shadow_vertex = gpu_load_shader("wreck_plant_shadow.vert", 0, 1, 2);
 	gpu_pipeline_info_t info;
 

@@ -742,7 +742,7 @@ static bool create_pipelines(actors_t *actors)
 		{ 5, 1, SDL_GPU_VERTEXELEMENTFORMAT_FLOAT4, 0 },
 	};
 	gpu_shader_t *vertex = gpu_load_shader("actor.vert", 0, 0, 2);
-	gpu_shader_t *fragment = gpu_load_shader("object.frag", OBJECT_FRAGMENT_SAMPLERS, LIGHTS_STORAGE_BUFFERS, 2);
+	gpu_shader_t *fragment = lights_load_lit_shader("object.frag", OBJECT_FRAGMENT_SAMPLERS, LIGHTS_STORAGE_BUFFERS, 2);
 	gpu_shader_t *shadow_vertex = gpu_load_shader("actor_shadow.vert", 0, 0, 2);
 	gpu_shader_t *shadow_fragment = gpu_load_shader("object_shadow.frag", 1, 0, 2);
 	gpu_pipeline_info_t info;
@@ -766,7 +766,7 @@ static bool create_pipelines(actors_t *actors)
 		{
 			// The fur's (missing: such skins are drawn bare)
 			gpu_shader_t *fur_vertex = gpu_load_shader("actor_fur.vert", 0, 0, 2);
-			gpu_shader_t *fur_fragment = gpu_load_shader("object.frag.fur", OBJECT_FRAGMENT_SAMPLERS, LIGHTS_STORAGE_BUFFERS, 2);
+			gpu_shader_t *fur_fragment = lights_load_lit_shader("object.frag.fur", OBJECT_FRAGMENT_SAMPLERS, LIGHTS_STORAGE_BUFFERS, 2);
 
 			if (fur_vertex != NULL && fur_fragment != NULL)
 			{

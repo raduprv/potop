@@ -389,6 +389,24 @@ static void gather_indoor(gathered_light_t *list, int *count, int capacity, cons
 	entry->light.color[3] = 1.0f;
 }
 
+gpu_shader_t *lights_load_lit_shader(const char *name, uint32_t samplers, uint32_t storage_buffers, uint32_t uniform_buffers)
+{
+	// (the rays' scene is in the texture table's set: gpu_backend.h)
+	if (gpu_table_available() && gpu_rays_available())
+	{
+		char light_name[96];
+		gpu_shader_t *shader;
+
+		SDL_snprintf(light_name, sizeof(light_name), "%s.light", name);
+		shader = gpu_load_shader(light_name, samplers, storage_buffers, uniform_buffers);
+		if (shader != NULL)
+		{
+			return shader;
+		}
+	}
+	return gpu_load_shader(name, samplers, storage_buffers, uniform_buffers);
+}
+
 float lights_darkness(float sun_elevation_degrees)
 {
 	float t = SDL_clamp((8.0f - sun_elevation_degrees) / 12.0f, 0.0f, 1.0f);

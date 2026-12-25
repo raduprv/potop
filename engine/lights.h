@@ -155,6 +155,13 @@ void lights_destroy(lights_t *lights);
 // horizon: nothing at 8 degrees and above, all of it at 4 below
 float lights_darkness(float sun_elevation_degrees);
 
+// A lit fragment shader drawn without the texture table (the actors', the
+// wrecks' pieces'): where the card has rays, the one compiled so that the
+// local lights cast shadows by them (lights.glsl's LIGHT_SHADOWS:
+// <name>.light, the Makefile's LIGHT_SHADERS); the plain one elsewhere, or
+// if that was not built
+gpu_shader_t *lights_load_lit_shader(const char *name, uint32_t samplers, uint32_t storage_buffers, uint32_t uniform_buffers);
+
 // The lamps: lit with the day (automatic), or all on, or all off
 void lights_set_lamps(lights_t *lights, lights_lamps_t lamps);
 
