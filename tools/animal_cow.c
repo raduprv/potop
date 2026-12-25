@@ -355,7 +355,7 @@ static vector_t cow_color(const animal_t *animal, vector_t p, vector_t n, int bo
 		udder += of_leg ? 0.0170f : 0.0f;
 		// (from behind, between the thighs, all of it shows)
 		udder -= 0.040f * above(0.046f - side, 0.0f, 0.008f) * above(-0.128f - p.z, 0.0f, 0.012f) * above(0.282f - p.y, 0.0f, 0.012f);
-		if ((!of_leg || (!front && part <= LEG_UPPER)) && (udder < 0.0220f || (!of_leg && p.y < 0.176f)) && p.z < 0.0f && p.y < 0.300f && p.z > -0.20f)
+		if ((!of_leg || (!front && part <= LEG_UPPER)) && (udder < 0.0220f || (!of_leg && p.y < 0.176f)) && p.z < 0.0f && p.y < 0.300f && p.z > -0.235f)
 		{
 			float veins = fabsf(noise_at(p, 34.0f) - 0.5f);
 			float bare = above(0.0220f - udder + 0.0020f * ragged, 0.0f, 0.0080f);
