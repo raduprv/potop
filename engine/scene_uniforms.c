@@ -6,7 +6,7 @@
 #include "sky_renderer.h"
 #include "terrain_renderer.h"
 
-_Static_assert(sizeof(scene_uniforms_t) == 6 * 16 * 4 + 16 * 28, "scene_uniforms_t must match scene_block in scene.glsl");
+_Static_assert(sizeof(scene_uniforms_t) == 6 * 16 * 4 + 16 * 27, "scene_uniforms_t must match scene_block in scene.glsl");
 
 static float srgb_to_linear(float value)
 {

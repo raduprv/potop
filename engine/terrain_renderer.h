@@ -96,7 +96,6 @@ typedef struct
 	gpu_texture_t *overlay_texture;
 	gpu_texture_t *sky_occlusion_texture; // the sky's light on the ground: the sky it sees and its colour (sky_occlusion.h; NULL: none, set every frame)
 	gpu_texture_t *sky_layers_texture;    // and in the air (its layers; NULL with it)
-	gpu_texture_t *sky_bounce_texture;    // and the light the land round sends back (NULL with it)
 	float material_sun_azimuth_degrees; // the noon sun the bake goes by
 	int material_normal_cells;     // reach of the material normal
 	float material_normal_meters;  // from the settings

@@ -74,7 +74,7 @@ layout(std140, set = UNIFORM_SET, binding = 1) uniform plant_material_block
 #include "clouds.glsl"
 #define GROUND_BINDING 8
 #include "ground_water.glsl"
-#define LIGHT_BINDING 13
+#define LIGHT_BINDING 12
 
 // How much more moss where the sky is hidden (sky_occlusion.glsl)
 const float MOSS_IN_SHADE = 1.2;
@@ -106,7 +106,7 @@ layout(location = 9) centroid in float turned;
 layout(location = 11) centroid in float haze;                    // plant.vert's haze_amount
 layout(location = 12) centroid in float crown_sun;              // plant.vert's: the sun its own crown leaves a leaf (crown_sun_at)
 layout(location = 13) centroid in float crown_depth;            // plant.vert's: how deep in the crown (the model tangent's size; not world_tangent.w's, whose sign changes over a twisted piece)
-layout(location = 10) centroid in vec4 sky_light;               // plant.vert's: the light the land round sends back (rgb), the sky seen (a)
+layout(location = 10) centroid in float sky_light;              // plant.vert's: the sky seen
 
 layout(location = 0) out vec4 fragment_color;
 #include "scene_depth.glsl"
@@ -130,7 +130,7 @@ vec3 surroundings(vec3 direction)
 {
 	vec3 ground_bounce = ground_bounce_color(1.0);
 
-	return mix(ground_bounce, sky_color, direction.y * 0.5 + 0.5) * ambient_intensity * sky_light.a;
+	return mix(ground_bounce, sky_color, direction.y * 0.5 + 0.5) * ambient_intensity * sky_light;
 }
 
 float luminance(vec3 color)
@@ -402,7 +402,7 @@ void main()
 		}
 	}
 	// What shines through is yellower than what it lights
-	vec3 around = (plant_part_off(PLANT_PART_SURROUNDINGS) ? vec3(0.0) : surroundings(normal)) + sky_light.rgb;
+	vec3 around = (plant_part_off(PLANT_PART_SURROUNDINGS) ? vec3(0.0) : surroundings(normal));
 	vec3 lamps = in_mirror || plant_part_off(PLANT_PART_LIGHTS) ? vec3(0.0) : local_light(world_position, normal, cut_out ? 0.4 : 0.0);
 
 	// (a leaf's sun: what its own crown leaves of it, plant.vert)

@@ -68,7 +68,6 @@ typedef struct
 	gpu_texture_t *cloud_shadow_texture;  // NULL: the variation texture stands in
 	gpu_texture_t *sky_occlusion_texture; // the sky's light on the ground (sky_occlusion.h; NULL: none)
 	gpu_texture_t *sky_layers_texture;    // its layers, the light the land round sends back (NULL with it)
-	gpu_texture_t *sky_bounce_texture;
 	int grass_layer;                       // the grass material's first layer in the arrays
 	float grass_macro_repeats_per_meter;
 	float soil_blend_cells;

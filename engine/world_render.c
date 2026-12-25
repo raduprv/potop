@@ -179,7 +179,6 @@ static void grass_world_of(const world_t *world, const scene_uniforms_t *scene, 
 	grass->cloud_shadow_texture = clouds_shadow_texture();
 	grass->sky_occlusion_texture = world->renderer.sky_occlusion_texture;
 	grass->sky_layers_texture = world->renderer.sky_layers_texture;
-	grass->sky_bounce_texture = world->renderer.sky_bounce_texture;
 	grass->scene = scene;
 	grass->far_shadow_texture = world->shadow.depth_texture;
 	grass->near_shadow_texture = world->near_shadow.size > 0 && world->shadow.size > 0 ? world->near_shadow.depth_texture : world->shadow.depth_texture;
@@ -1392,13 +1391,9 @@ static void render_frame(world_t *world, camera_t *camera, const world_render_op
 		scene.gusts[1] = world->objects.wind_uniform[5];
 		scene.gusts[2] = (float)world->rock_cost_test;
 		scene.gusts[3] = world->settings->render.grass_gust_sheen;
-		world->renderer.sky_bounce_texture = world->renderer.sky_occlusion_texture != NULL ? world->sky_occlusion.bounce_texture : NULL;
-		scene.sky_bounce[0] = world->lit_render.bounce_light;
-		scene.sky_bounce[1] = world->renderer.sky_bounce_texture != NULL ? 1.0f : 0.0f;
 		world->renderer.sky_layers_texture = world->renderer.sky_occlusion_texture != NULL ? world->sky_occlusion.layers_texture : NULL;
 		scene_ground_set_sky_occlusion(world->renderer.sky_occlusion_texture,
-			world->renderer.sky_occlusion_texture != NULL ? world->sky_occlusion.layers_texture : NULL,
-			world->renderer.sky_occlusion_texture != NULL ? world->sky_occlusion.bounce_texture : NULL);
+			world->renderer.sky_occlusion_texture != NULL ? world->sky_occlusion.layers_texture : NULL);
 		scene.ground_map[0] = (float)world->terrain.size;
 		scene.ground_map[1] = world->terrain.cell_size_meters;
 		scene.ground_map[2] = scene_ground_ready() ? 1.0f : 0.0f;
@@ -2415,7 +2410,7 @@ static void hunt_step(world_t *world)
 static const char *const plant_part_names[] =
 {
 	"shadows", "clouds", "lights", "water", "bark_maps", "bark_shine", "moss_snow", "surroundings", "leaf_through", "leaf_colour", "haze",
-	"wind", "sky_light", "sky_bounce", "crown_shade", "snow_sag"
+	"wind", "sky_light", "crown_shade", "snow_sag"
 };
 
 typedef struct

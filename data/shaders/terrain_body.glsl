@@ -36,7 +36,6 @@ layout(set = TEXTURE_SET, binding = 11) uniform sampler2D material_map_texture; 
 layout(set = TEXTURE_SET, binding = 12) uniform sampler2D overlay_texture;           // RGBA16F per cell: snow, petals (ground_overlay.h)
 layout(set = TEXTURE_SET, binding = 13) uniform sampler2D sky_occlusion_texture;     // BC1: the sky's light on the ground, how much (the sky it sees) and its colour (sky_occlusion.h)
 layout(set = TEXTURE_SET, binding = 14) uniform sampler2D sky_layers_texture;        // RGBA8: the four layers in the air (sky_occlusion.glsl)
-layout(set = TEXTURE_SET, binding = 15) uniform sampler2D sky_bounce_texture;        // RGBA8: the light the land round sends back (sky_occlusion.glsl)
 #define CLOUD_SHADOW_TEXTURE
 #include "underwater.glsl"
 #include "puddles.glsl"
@@ -70,9 +69,8 @@ layout(std140, set = UNIFORM_SET, binding = 1) uniform terrain_block
 };
 #include "clouds.glsl"
 #define SKY_OCCLUSION_NO_GROUND
-#define SKY_BOUNCE
 #include "sky_occlusion.glsl"
-#define LIGHT_BINDING 16
+#define LIGHT_BINDING 15
 #include "lights.glsl"
 #include "decals.glsl"
 
@@ -1040,8 +1038,7 @@ void main()
 	local_light_sky_seen = sky_share;
 	// (the sky's light of the colour it comes in: green under leaves)
 	vec3 sky_tint = sky_occlusion.y > 0.5 ? sky_light_hue(sky_ground) : vec3(1.0);
-	vec3 ambient = mix(ground_bounce, sky_color, shading_normal.y * 0.5 + 0.5) * ambient_intensity * sky_share * sky_tint
-		+ (in_mirror ? vec3(0.0) : bounce_light(world_position, shading_normal, 1.0 - sky_raw));
+	vec3 ambient = mix(ground_bounce, sky_color, shading_normal.y * 0.5 + 0.5) * ambient_intensity * sky_share * sky_tint;
 	vec3 lit = albedo * (sun_color * diffuse + ambient + (in_mirror ? vec3(0.0) : local_light(world_position, shading_normal, 0.0)));
 
 	// The sun's highlight (GGX, Schlick's Fresnel off a dielectric: 4% head

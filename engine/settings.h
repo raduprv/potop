@@ -135,7 +135,6 @@ typedef struct
 	// less of the sky in hollows, under trees, round rocks
 	bool sky_occlusion;                    // drawn with (it is worked out either way: the snow, the game go by it)
 	float sky_occlusion_intensity;         // 0: none, 1: all of it
-	float bounce_light;                    // the light the land round sends back where it hides the sky (0: none)
 	float sky_occlusion_least_height;      // things lower than this (m) cast none (a fern would shade itself)
 	int32_t sky_occlusion_directions;      // from how many directions of the sky (4..256)
 	float sky_occlusion_texel_meters;      // the depth maps' texels (smaller: finer shade of small things, slower)

@@ -105,8 +105,8 @@ vec3 sky_tint_at(vec2 spot)
 	return vec3(1.0);
 }
 
-// The colour of the sky's light where sky_seen_above (object_sky_seen,
-// sky_light_at) last looked: the ground's texel it read, not read again
+// The colour of the sky's light where sky_seen_above (object_sky_seen)
+// last looked: the ground's texel it read, not read again
 vec3 sky_tint_found = vec3(1.0);
 
 // How much a canopy hides the sky over the ground at spot (0 open .. 1 under
@@ -196,13 +196,6 @@ float sky_seen_above(vec2 spot, float above)
 	return sky_seen(sky_seen_raw_above(spot, above, true));
 }
 
-// How hidden from the sky (0 open .. 1 all) a point whose raw sky seen is
-// raw is (scene.glsl's sky_hidden_raw, without the strength done and undone)
-float sky_hidden_of_raw(float raw)
-{
-	return sky_occlusion.x > 0.01 ? 1.0 - clamp(raw, 0.0, 1.0) : 0.0;
-}
-
 // How hidden a spot is from the sky (0 open .. 1 all), raw (not by the
 // strength): more moss there
 float sky_hidden_above(vec2 spot, float above)
@@ -221,84 +214,5 @@ float object_sky_seen(vec3 position)
 	ivec2 cell = clamp(ivec2(floor(position.xz / ground_map.y + 0.5)), ivec2(0), ivec2(int(ground_map.x) - 1));
 
 	return sky_seen_above(position.xz, position.y - texelFetch(ground_height_texture, cell, 0).x);
-}
-#endif
-
-#ifdef SKY_BOUNCE
-// The light the land round sends back (one bounce of the sun's): where the
-// sky is hidden, what hides it lights the point instead, as far as the sun
-// is on it (the far shadow map there), facing the sun the way it faces
-// back. Wants sky_bounce_texture (RGBA8: the way to what hides the sky, on
-// the whole, and how far: sky_occlusion_bounce_finish.comp), the far shadow
-// map (shadows.glsl's shadow_texture). hidden: how much of the sky the
-// point does not see (0..1, raw)
-const float SKY_BOUNCE_FARTHEST = 400.0;             // sky_occlusion.c's SKY_OCCLUSION_BOUNCE_FARTHEST
-const vec3 SKY_BOUNCE_ALBEDO = vec3(0.34, 0.30, 0.24); // what the land round reflects, on the whole (linear)
-
-vec3 bounce_light(vec3 position, vec3 normal, float hidden)
-{
-	if (sky_bounce.y < 0.5 || sky_bounce.x <= 0.0 || hidden <= 0.0 || sun_direction.y < -0.05)
-	{
-		return vec3(0.0);
-	}
-	vec4 texel = texture(sky_bounce_texture, clamp(position.xz / (ground_map.x * ground_map.y), vec2(0.0), vec2(1.0)));
-
-	if (texel.a < 0.5 / 255.0)
-	{
-		return vec3(0.0);
-	}
-	vec3 way = normalize(texel.rgb * 2.0 - 1.0);
-	float distance = texel.a * texel.a * SKY_BOUNCE_FARTHEST;
-	// (a little this side of it: not in its own shadow)
-	vec3 there = position + way * max(distance - 1.5, 0.0);
-	float sunlit = 1.0;
-
-	if (shadow_strength > 0.0 && shadow_texel_size > 0.0)
-	{
-		vec4 clip = light_view_projection * vec4(there, 1.0);
-		vec3 lookup = clip.xyz / clip.w * 0.5 + 0.5;
-
-		lookup.y = 1.0 - lookup.y;
-		if (lookup.x >= 0.0 && lookup.x <= 1.0 && lookup.y >= 0.0 && lookup.y <= 1.0 && lookup.z <= 1.0)
-		{
-			sunlit = mix(1.0, textureLod(shadow_texture, lookup, 0.0), shadow_strength);
-		}
-	}
-	// (what hides the sky faces back this way, a little up: a slope's; what
-	// hides it from overhead, a crown, shows its underside, out of the sun)
-	vec3 its_face = normalize(-way + vec3(0.0, 0.3, 0.0));
-	float its_sun = max(dot(its_face, sun_direction), 0.0) * smoothstep(-0.05, 0.08, sun_direction.y);
-	float taken = 0.5 + 0.5 * max(dot(normal, way), 0.0);
-
-	return sun_color * SKY_BOUNCE_ALBEDO * (its_sun * sunlit * hidden * taken * sky_bounce.x);
-}
-#endif
-
-#if defined(SKY_BOUNCE) && !defined(SKY_OCCLUSION_NO_GROUND)
-// bounce_light for a point of a thing on the ground whose object_sky_seen
-// is seen (worked out once: not the layers walked again)
-vec3 object_bounce(vec3 position, vec3 normal, float seen)
-{
-	if (sky_bounce.y < 0.5 || ground_map.z < 0.5)
-	{
-		return vec3(0.0);
-	}
-	return bounce_light(position, normal, sky_hidden_raw(seen));
-}
-#endif
-
-#ifdef SKY_BOUNCE
-// Both at once for position, above meters over the ground (one walk through
-// the layers): rgb the light sent back onto normal, a the sky seen (by the
-// strength: sky_seen)
-vec4 sky_light_at(vec3 position, float above, vec3 normal)
-{
-	if (sky_occlusion.y < 0.5)
-	{
-		return vec4(0.0, 0.0, 0.0, 1.0);
-	}
-	float raw = sky_seen_raw_above(position.xz, above, true);
-
-	return vec4(bounce_light(position, normal, sky_hidden_of_raw(raw)), sky_seen(raw));
 }
 #endif

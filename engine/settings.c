@@ -81,7 +81,6 @@ static const setting_field_t setting_fields[] =
 	FIELD("render", "ambient_intensity", SETTING_FLOAT, render.ambient_intensity),
 	FIELD("render", "sky_occlusion", SETTING_BOOL, render.sky_occlusion),
 	FIELD("render", "sky_occlusion_intensity", SETTING_FLOAT, render.sky_occlusion_intensity),
-	FIELD("render", "bounce_light", SETTING_FLOAT, render.bounce_light),
 	FIELD("render", "sky_occlusion_least_height", SETTING_FLOAT, render.sky_occlusion_least_height),
 	FIELD("render", "sky_occlusion_directions", SETTING_INT, render.sky_occlusion_directions),
 	FIELD("render", "sky_occlusion_texel_meters", SETTING_FLOAT, render.sky_occlusion_texel_meters),
@@ -539,7 +538,6 @@ void settings_set_defaults(settings_t *settings)
 	settings->render.ambient_intensity = 0.35f;
 	settings->render.sky_occlusion = true;
 	settings->render.sky_occlusion_intensity = 1.65f;
-	settings->render.bounce_light = 1.0f;
 	settings->render.sky_occlusion_least_height = 1.5f;
 	settings->render.sky_occlusion_directions = 64;
 	settings->render.sky_occlusion_texel_meters = 0.5f;

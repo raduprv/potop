@@ -103,7 +103,7 @@ layout(std140, set = UNIFORM_SET, binding = 1) uniform material_block
 #include "clouds.glsl"
 #define GROUND_BINDING 8
 #include "ground_water.glsl"
-#define LIGHT_BINDING 13
+#define LIGHT_BINDING 12
 #include "lights.glsl"
 #include "decals.glsl"
 
@@ -1282,7 +1282,7 @@ void main()
 			vec3 direct = ((1.0 - fresnel) * (1.0 - metal) * albedo * diffuse_light + specular * PI * normal_light) * sun_color * shadowed
 				* facing_sun;
 			vec2 split = environment_brdf(normal_view, roughness);
-			vec3 around = albedo * (1.0 - metal) * (surroundings(normal) + object_bounce(world_position, normal, sky_here))
+			vec3 around = albedo * (1.0 - metal) * (surroundings(normal))
 				+ surroundings(reflect(-view, normal)) * (reflectance * split.x + split.y) * reflecting;
 			// (lit at night: drowned by day, as the lamps are)
 			vec3 own_light = color_to_light(texture(emissive_texture, surface_uv).rgb) * EMISSIVE_STRENGTH * mix(EMISSIVE_DAY, 1.0, light_slicing.w);
@@ -1311,7 +1311,7 @@ void main()
 			apply_decals(world_position, surface_normal, albedo, normal, plain_roughness);
 		}
 #endif
-		lit = albedo * (sun_color * sun * sun_shade + ((surroundings(normal) + object_bounce(world_position, normal, sky_here))
+		lit = albedo * (sun_color * sun * sun_shade + ((surroundings(normal))
 			+ local_light(world_position, normal, cut_out ? 0.4 : 0.0)) * shade);
 	}
 	if (wet > 0.0)

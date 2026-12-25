@@ -687,5 +687,4 @@ void shadow_map_fill_scene_group(gpu_group_t *scene, const shadow_map_t *far_sha
 	gpu_group_set_texture(scene, GPU_STAGE_FRAGMENT, SCENE_TEXTURE_FAR_SHADOW, far_shadow->depth_texture, gpu.shadow_compare);
 	gpu_group_set_texture(scene, GPU_STAGE_FRAGMENT, SCENE_TEXTURE_NEAR_SHADOW, near_used ? near_shadow->depth_texture : far_shadow->depth_texture,
 		gpu.nearest_clamp);
-	gpu_group_set_texture(scene, GPU_STAGE_VERTEX, SCENE_VERTEX_TEXTURE_FAR_SHADOW, far_shadow->depth_texture, gpu.shadow_compare);
 }

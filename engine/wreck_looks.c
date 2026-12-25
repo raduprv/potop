@@ -12,7 +12,7 @@
 
 #define INSTANCE_FLOATS 24              // position, rotation, half sizes, placing; where it was a step before: position, rotation
 #define PLANT_INSTANCE_FLOATS 16        // a standing tree's own mesh as the plant it was (plant.vert's instance)
-#define WRECK_LOOKS_SAMPLERS 13         // object.frag's (OBJECT_FRAGMENT_SAMPLERS)
+#define WRECK_LOOKS_SAMPLERS 12         // object.frag's (OBJECT_FRAGMENT_SAMPLERS)
 
 // object.frag's material block (as objects.c's material_uniforms_t)
 typedef struct
@@ -366,7 +366,7 @@ bool wreck_looks_create(wreck_looks_t *looks, objects_t *objects, wrecks_t *wrec
 	gpu_shader_t *fragment = lights_load_lit_shader("object.frag", WRECK_LOOKS_SAMPLERS, LIGHTS_STORAGE_BUFFERS, 2);
 	gpu_shader_t *shadow_vertex = gpu_load_shader("wreck_skin_shadow.vert", 0, 1, 1);
 	gpu_shader_t *shadow_fragment = gpu_load_shader("object_shadow.frag", 1, 0, 2);
-	gpu_shader_t *plant_vertex = gpu_load_shader("wreck_plant.vert", 4, 1, 2);
+	gpu_shader_t *plant_vertex = gpu_load_shader("wreck_plant.vert", 2, 1, 2);
 	gpu_shader_t *plant_fragment = lights_load_lit_shader("plant.frag", WRECK_LOOKS_SAMPLERS, LIGHTS_STORAGE_BUFFERS, 2);
 	gpu_shader_t *plant_shadow_vertex = gpu_load_shader("wreck_plant_shadow.vert", 0, 1, 2);
 	gpu_pipeline_info_t info;
@@ -999,7 +999,7 @@ void wreck_looks_draw(wreck_looks_t *looks, gpu_render_pass_t *pass, const rende
 				gpu_pass_textures(pass, GPU_STAGE_FRAGMENT, 2, &variation_binding, 1);
 				gpu_pass_textures(pass, GPU_STAGE_FRAGMENT, 4, &cloud_shadow_binding, 1);
 				scene_ground_bind(pass, 8);
-				scene_ground_bind_sky_vertex4(pass, 0, shadow != NULL ? shadow->depth_texture : NULL);
+				scene_ground_bind_sky_vertex(pass, 0);
 				bound = true;
 			}
 			vertex_bindings[0] = (gpu_buffer_binding_t){ gpu_skin->vertices, 0 };

@@ -207,15 +207,15 @@ bool terrain_renderer_create(terrain_renderer_t *renderer, const render_settings
 	// sky_window.h; the plain ones if those were not built)
 	// (and where the card has rays, the ones whose local lights cast
 	// shadows by them besides: lights.glsl's LIGHT_SHADOWS)
-	pipeline.fragment_shader = gpu_table_available() && gpu_rays_available() ? gpu_load_shader("terrain.frag.shadows", 16, LIGHTS_STORAGE_BUFFERS, 2)
+	pipeline.fragment_shader = gpu_table_available() && gpu_rays_available() ? gpu_load_shader("terrain.frag.shadows", 15, LIGHTS_STORAGE_BUFFERS, 2)
 		: NULL;
 	if (pipeline.fragment_shader == NULL)
 	{
-		pipeline.fragment_shader = gpu_table_available() ? gpu_load_shader("terrain.frag.window", 16, LIGHTS_STORAGE_BUFFERS, 2) : NULL;
+		pipeline.fragment_shader = gpu_table_available() ? gpu_load_shader("terrain.frag.window", 15, LIGHTS_STORAGE_BUFFERS, 2) : NULL;
 	}
 	if (pipeline.fragment_shader == NULL)
 	{
-		pipeline.fragment_shader = gpu_load_shader("terrain.frag", 16, LIGHTS_STORAGE_BUFFERS, 2);
+		pipeline.fragment_shader = gpu_load_shader("terrain.frag", 15, LIGHTS_STORAGE_BUFFERS, 2);
 	}
 	pipeline.vertex_buffers = chunk_buffer_descriptions;
 	pipeline.vertex_buffer_count = 2;
@@ -230,14 +230,14 @@ bool terrain_renderer_create(terrain_renderer_t *renderer, const render_settings
 	renderer->wireframe_pipeline = gpu_make_pipeline(&pipeline, "terrain wireframe");
 	gpu_release_shader(pipeline.fragment_shader);
 	pipeline.fragment_shader = gpu_table_available() && gpu_rays_available()
-		? gpu_load_shader("terrain_map.frag.shadows", 16, LIGHTS_STORAGE_BUFFERS, 2) : NULL;
+		? gpu_load_shader("terrain_map.frag.shadows", 15, LIGHTS_STORAGE_BUFFERS, 2) : NULL;
 	if (pipeline.fragment_shader == NULL)
 	{
-		pipeline.fragment_shader = gpu_table_available() ? gpu_load_shader("terrain_map.frag.window", 16, LIGHTS_STORAGE_BUFFERS, 2) : NULL;
+		pipeline.fragment_shader = gpu_table_available() ? gpu_load_shader("terrain_map.frag.window", 15, LIGHTS_STORAGE_BUFFERS, 2) : NULL;
 	}
 	if (pipeline.fragment_shader == NULL)
 	{
-		pipeline.fragment_shader = gpu_load_shader("terrain_map.frag", 16, LIGHTS_STORAGE_BUFFERS, 2);
+		pipeline.fragment_shader = gpu_load_shader("terrain_map.frag", 15, LIGHTS_STORAGE_BUFFERS, 2);
 	}
 	pipeline.fill = SDL_GPU_FILLMODE_FILL;
 	renderer->map_pipeline = gpu_make_pipeline(&pipeline, "terrain from the material map");
@@ -2152,7 +2152,7 @@ void terrain_renderer_draw(terrain_renderer_t *renderer, gpu_render_pass_t *pass
 	gpu_sampled_texture_t height_binding = { renderer->height_texture, gpu.nearest_clamp };
 	gpu_texture_t *cloud_shadows = clouds_shadow_texture();
 	gpu_sampler_t *materials_sampler = renderer->plain_textures ? gpu.linear_repeat_plain : gpu.linear_repeat;
-	gpu_sampled_texture_t fragment_textures[14] =
+	gpu_sampled_texture_t fragment_textures[13] =
 	{
 		// (the materials by the anisotropic filter: bare ground looked at along
 		// itself is a smear without it, three meters away already; not in the
@@ -2173,7 +2173,6 @@ void terrain_renderer_draw(terrain_renderer_t *renderer, gpu_render_pass_t *pass
 		// (none: not read then)
 		{ renderer->sky_occlusion_texture != NULL ? renderer->sky_occlusion_texture : renderer->empty_integer_texture, gpu.linear_clamp },
 		{ renderer->sky_layers_texture != NULL ? renderer->sky_layers_texture : renderer->empty_integer_texture, gpu.linear_clamp },
-		{ renderer->sky_bounce_texture != NULL ? renderer->sky_bounce_texture : renderer->empty_integer_texture, gpu.linear_clamp },
 	};
 
 	if (pass == NULL || renderer->height_texture == NULL || !renderer->instances_ready)
@@ -2262,7 +2261,7 @@ void terrain_renderer_draw(terrain_renderer_t *renderer, gpu_render_pass_t *pass
 	gpu_pass_index_binding(pass, &index_binding, SDL_GPU_INDEXELEMENTSIZE_16BIT);
 	gpu_pass_textures(pass, GPU_STAGE_VERTEX, 0, &height_binding, 1);
 	shadow_map_bind_for_shading(pass, shadow, near_shadow);
-	gpu_pass_textures(pass, GPU_STAGE_FRAGMENT, 2, fragment_textures, 14);
+	gpu_pass_textures(pass, GPU_STAGE_FRAGMENT, 2, fragment_textures, 13);
 
 	SDL_zero(chunk);
 	chunk.map_size = terrain->size;

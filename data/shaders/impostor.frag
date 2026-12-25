@@ -48,7 +48,7 @@ layout(location = 8) flat in float fade;
 layout(location = 9) flat in vec4 toward_eye;
 layout(location = 10) flat in float leafy;
 layout(location = 12) in float haze;                     // impostor.vert's haze_amount
-layout(location = 11) flat in vec4 sky_light;           // impostor.vert's: the light sent back (rgb), the sky seen (a)
+layout(location = 11) flat in float sky_light;          // impostor.vert's: the sky seen
 layout(location = 13) flat in vec2 picture_grid;         // impostor.vert
 layout(location = 14) flat in int picture_layer;
 layout(location = 15) flat in vec4 crown_ball;          // impostor.vert's: the sphere's middle, how wide what is in it stands
@@ -207,7 +207,7 @@ void main()
 	// The sun through the leaves, seen against it (plant.frag's), yellower
 	// than what it lights
 	float through = pow(max(dot(-normalize(eye_position - position), sun_direction), 0.0), leaf_light.y) * leaf_light.z * leaf;
-	vec3 lit = albedo * (sun_color * (diffuse + (through + through_back) * vec3(1.1, 1.15, 0.7)) * shadowed + (surroundings(normal) * sky_light.a + sky_light.rgb)
+	vec3 lit = albedo * (sun_color * (diffuse + (through + through_back) * vec3(1.1, 1.15, 0.7)) * shadowed + surroundings(normal) * sky_light
 		+ local_light(position, normal, leaf * 0.4));
 	float view_distance = length(position - eye_position);
 

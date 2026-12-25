@@ -188,11 +188,6 @@ typedef struct
 	// none), sky_occlusion_layers.bin the same way
 	uint8_t *sky_occlusion_layers;
 	int sky_occlusion_layer_size;
-	// And the light the land round sends back (sky_occlusion.h):
-	// sky_occlusion_bounce_size x sky_occlusion_bounce_size x 4 bytes
-	// (map_file_sky_bounce_size), sky_occlusion_bounce.bin the same way
-	uint8_t *sky_occlusion_bounce;
-	int sky_occlusion_bounce_size;
 	// The items (items.bin)
 	map_item_t *items;
 	int item_count;
@@ -225,8 +220,6 @@ int map_file_sky_ground_size(int map_size);
 // layers of another size has its sky occlusion worked out anew
 #define MAP_FILE_SKY_LAYER_TEXEL_METERS 2.0f
 int map_file_sky_layer_size(int map_size, float cell_size_meters);
-// Its bounce texture's texels per side (about a meter each, at most 3072)
-int map_file_sky_bounce_size(int map_size, float cell_size_meters);
 
 // Frees what map_file_read put in it (and zeroes it)
 void map_features_free(map_features_t *features);

@@ -35,11 +35,10 @@ typedef enum
 	SCENE_TEXTURE_NEAR_SHADOW,             // its depths as they are; the far one again where there is none
 	SCENE_TEXTURE_VARIATION,               // the flat clouds' field, the shaders' tiling noise
 	SCENE_TEXTURE_CLOUD_SHADOW,            // the volumetric clouds' shadows (the variation where there are none)
-	SCENE_TEXTURE_GROUND_HEIGHT,           // scene_ground.h's five, in its order
+	SCENE_TEXTURE_GROUND_HEIGHT,           // scene_ground_bind's four, in its order
 	SCENE_TEXTURE_GROUND_WATER,
 	SCENE_TEXTURE_SKY_OCCLUSION,
 	SCENE_TEXTURE_SKY_LAYERS,
-	SCENE_TEXTURE_SKY_BOUNCE,
 	SCENE_TEXTURE_COUNT
 } scene_texture_t;
 
@@ -48,8 +47,6 @@ typedef enum
 {
 	SCENE_VERTEX_TEXTURE_SKY_OCCLUSION = 0,
 	SCENE_VERTEX_TEXTURE_SKY_LAYERS,
-	SCENE_VERTEX_TEXTURE_SKY_BOUNCE,
-	SCENE_VERTEX_TEXTURE_FAR_SHADOW,       // compared
 	SCENE_VERTEX_TEXTURE_COUNT
 } scene_vertex_texture_t;
 
@@ -67,8 +64,8 @@ void scene_group_release(void);
 
 // A renderer's map, a part at a time (start from gpu_group_map_clear):
 // the two shadow maps from first (shadows.glsl), one texture at a slot,
-// the ground's five from first (ground.glsl's GROUND_BINDING), the vertex
-// stage's four from first (SKY_VERTEX_BINDING), the lights' two buffers
+// the ground's four from first (ground.glsl's GROUND_BINDING), the vertex
+// stage's two from first (SKY_VERTEX_BINDING), the lights' two buffers
 // (always the stage's first two buffers: LIGHT_BINDING is the shader's
 // count of textures)
 void scene_group_map_shadows(gpu_group_map_t *map, int first);

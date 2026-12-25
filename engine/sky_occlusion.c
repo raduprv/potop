@@ -11,26 +11,6 @@
 static const int LARGEST_VIEW = 8192;
 
 const float sky_occlusion_layer_heights[SKY_OCCLUSION_LAYERS] = { 2.0f, 6.0f, 15.0f, 35.0f };
-const float SKY_OCCLUSION_BOUNCE_FARTHEST = 400.0f;
-
-typedef struct
-{
-	float light_view_projection[16];
-	float direction[4];
-	int32_t map_size;
-	float cell_size;
-	float lift;
-	int32_t bounce_size;
-	float depth_range;
-	float padding[3];
-} bounce_uniforms_t;
-
-typedef struct
-{
-	int32_t bounce_size;
-	float farthest;
-	float padding[2];
-} bounce_finish_uniforms_t;
 
 typedef struct
 {
@@ -76,8 +56,6 @@ bool sky_occlusion_create(sky_occlusion_t *occlusion)
 	gpu_compute_layout_t accumulate_layout = { 2, 0, 0, 1, 256, 0, 2 };
 	gpu_compute_layout_t finish_layout = { 0, 0, 0, 1, 256, 0, 3 };
 	gpu_compute_layout_t layers_layout = { 2, 0, 0, 1, 256, 0, 2 };
-	gpu_compute_layout_t bounce_layout = { 2, 0, 0, 1, 256, 0, 1 };
-	gpu_compute_layout_t bounce_finish_layout = { 0, 0, 0, 1, 256, 0, 2 };
 
 	SDL_zerop(occlusion);
 	if (gpu.device == NULL)
@@ -96,11 +74,8 @@ bool sky_occlusion_create(sky_occlusion_t *occlusion)
 	occlusion->finish_pipeline = gpu_load_compute("sky_occlusion_finish.comp", &finish_layout);
 	occlusion->finish_layers_pipeline = gpu_load_compute("sky_occlusion_finish_layers.comp", &finish_layout);
 	occlusion->layers_pipeline = gpu_load_compute("sky_occlusion_layers.comp", &layers_layout);
-	occlusion->bounce_pipeline = gpu_load_compute("sky_occlusion_bounce.comp", &bounce_layout);
-	occlusion->bounce_finish_pipeline = gpu_load_compute("sky_occlusion_bounce_finish.comp", &bounce_finish_layout);
 	occlusion->failed = occlusion->accumulate_pipeline == NULL || occlusion->finish_pipeline == NULL || occlusion->finish_layers_pipeline == NULL
-		|| occlusion->layers_pipeline == NULL
-		|| occlusion->bounce_pipeline == NULL || occlusion->bounce_finish_pipeline == NULL;
+		|| occlusion->layers_pipeline == NULL;
 	return !occlusion->failed;
 }
 
@@ -112,8 +87,6 @@ static void stop_working(sky_occlusion_t *occlusion)
 	release_texture(&occlusion->layer_sum_texture);
 	release_texture(&occlusion->layer_weight_texture);
 	release_texture(&occlusion->next_layers_texture);
-	release_texture(&occlusion->bounce_sums_texture);
-	release_texture(&occlusion->next_bounce_texture);
 	shadow_map_destroy(&occlusion->view);
 	occlusion->working = false;
 	// (a part being worked out again is of what was there)
@@ -137,20 +110,11 @@ void sky_occlusion_destroy(sky_occlusion_t *occlusion)
 	occlusion->ground_levels = 1;
 	release_texture(&occlusion->texture);
 	release_texture(&occlusion->layers_texture);
-	release_texture(&occlusion->bounce_texture);
 	if (gpu.device != NULL)
 	{
 		if (occlusion->layers_pipeline != NULL)
 		{
 			gpu_release_compute_pipeline(occlusion->layers_pipeline);
-		}
-		if (occlusion->bounce_pipeline != NULL)
-		{
-			gpu_release_compute_pipeline(occlusion->bounce_pipeline);
-		}
-		if (occlusion->bounce_finish_pipeline != NULL)
-		{
-			gpu_release_compute_pipeline(occlusion->bounce_finish_pipeline);
 		}
 		if (occlusion->accumulate_pipeline != NULL)
 		{
@@ -186,11 +150,9 @@ void sky_occlusion_forget(sky_occlusion_t *occlusion, bool request)
 	occlusion->cpu_pending = false;
 	release_texture(&occlusion->texture);
 	release_texture(&occlusion->layers_texture);
-	release_texture(&occlusion->bounce_texture);
 	occlusion->ready = false;
 	occlusion->map_size = 0;
 	occlusion->layer_size = 0;
-	occlusion->bounce_size = 0;
 	occlusion->given_up = false;
 	occlusion->requested = request && !occlusion->failed;
 }
@@ -253,17 +215,8 @@ static bool start_working(sky_occlusion_t *occlusion, const terrain_t *terrain, 
 			SDL_GPU_TEXTUREUSAGE_COMPUTE_STORAGE_SIMULTANEOUS_READ_WRITE);
 		occlusion->next_layers_texture = create_layers_texture((int)layer_size);
 	}
-	{
-		uint32_t bounce_size = (uint32_t)map_file_sky_bounce_size(terrain->size, terrain->cell_size_meters);
-
-		occlusion->bounce_sums_texture = gpu_create_texture(SDL_GPU_TEXTURETYPE_2D, SDL_GPU_TEXTUREFORMAT_R32_FLOAT, bounce_size, bounce_size * 5u,
-			1, 1, SDL_GPU_TEXTUREUSAGE_COMPUTE_STORAGE_SIMULTANEOUS_READ_WRITE);
-		occlusion->next_bounce_texture = gpu_create_texture(SDL_GPU_TEXTURETYPE_2D, SDL_GPU_TEXTUREFORMAT_R8G8B8A8_UNORM, bounce_size, bounce_size,
-			1, 1, SDL_GPU_TEXTUREUSAGE_SAMPLER | SDL_GPU_TEXTUREUSAGE_COMPUTE_STORAGE_WRITE);
-	}
 	if (occlusion->sum_texture == NULL || occlusion->weight_texture == NULL || occlusion->next_texture == NULL
 		|| occlusion->layer_sum_texture == NULL || occlusion->layer_weight_texture == NULL || occlusion->next_layers_texture == NULL
-		|| occlusion->bounce_sums_texture == NULL || occlusion->next_bounce_texture == NULL
 		|| !shadow_map_create(&occlusion->view, view_size)
 		|| occlusion->view.size <= 0)
 	{
@@ -360,31 +313,6 @@ static void do_direction(sky_occlusion_t *occlusion, const terrain_t *terrain, o
 			gpu_compute_end(compute);
 		}
 	}
-	// What blocks the sky, which way and how far (the light it sends back)
-	{
-		int bounce_size = map_file_sky_bounce_size(terrain->size, terrain->cell_size_meters);
-		bounce_uniforms_t bounce;
-
-		SDL_zero(targets);
-		targets[0].texture = occlusion->bounce_sums_texture;
-		compute = gpu_compute_begin_described(targets, 1, NULL, 0);
-		if (compute != NULL)
-		{
-			SDL_zero(bounce);
-			SDL_memcpy(bounce.light_view_projection, uniforms.light_view_projection, sizeof(bounce.light_view_projection));
-			SDL_memcpy(bounce.direction, uniforms.direction, sizeof(bounce.direction));
-			bounce.map_size = terrain->size;
-			bounce.cell_size = terrain->cell_size_meters;
-			bounce.lift = uniforms.lift;
-			bounce.bounce_size = bounce_size;
-			bounce.depth_range = occlusion->view.depth_far - occlusion->view.depth_near;
-			gpu_compute_pipeline(compute, occlusion->bounce_pipeline);
-			gpu_compute_textures(compute, 0, samplers, 2);
-			gpu_compute_push_block(0, &bounce, sizeof(bounce));
-			gpu_compute_dispatch(compute, (uint32_t)((bounce_size + 255) / 256), (uint32_t)bounce_size, 1);
-			gpu_compute_end(compute);
-		}
-	}
 	occlusion->directions_done++;
 }
 
@@ -419,33 +347,10 @@ static void finish(sky_occlusion_t *occlusion, const terrain_t *terrain, gpu_tex
 {
 	SDL_GPUCommandBuffer *command_buffer = gpu_commands();
 	int layer_size = map_file_sky_layer_size(terrain->size, terrain->cell_size_meters);
-	int bounce_size = map_file_sky_bounce_size(terrain->size, terrain->cell_size_meters);
 	int ground_size = map_file_sky_ground_size(terrain->size);
-	bool bounced = false;
 
 	(void)height_texture;
-	{
-		SDL_GPUStorageTextureReadWriteBinding targets[2];
-		gpu_compute_pass_t *compute;
-		bounce_finish_uniforms_t uniforms;
-
-		SDL_zero(targets);
-		targets[0].texture = occlusion->bounce_sums_texture;
-		targets[1].texture = occlusion->next_bounce_texture;
-		compute = gpu_compute_begin_described(targets, 2, NULL, 0);
-		if (compute != NULL)
-		{
-			SDL_zero(uniforms);
-			uniforms.bounce_size = bounce_size;
-			uniforms.farthest = SKY_OCCLUSION_BOUNCE_FARTHEST;
-			gpu_compute_pipeline(compute, occlusion->bounce_finish_pipeline);
-			gpu_compute_push_block(0, &uniforms, sizeof(uniforms));
-			gpu_compute_dispatch(compute, (uint32_t)((bounce_size + 255) / 256), (uint32_t)bounce_size, 1);
-			gpu_compute_end(compute);
-			bounced = true;
-		}
-	}
-	if (bounced && divide(command_buffer, occlusion->finish_pipeline, occlusion->sum_texture, occlusion->weight_texture, occlusion->next_texture,
+	if (divide(command_buffer, occlusion->finish_pipeline, occlusion->sum_texture, occlusion->weight_texture, occlusion->next_texture,
 			ground_size, ground_size)
 		&& divide(command_buffer, occlusion->finish_layers_pipeline, occlusion->layer_sum_texture, occlusion->layer_weight_texture,
 			occlusion->next_layers_texture, layer_size, layer_size))
@@ -460,10 +365,6 @@ static void finish(sky_occlusion_t *occlusion, const terrain_t *terrain, gpu_tex
 		occlusion->layers_texture = occlusion->next_layers_texture;
 		occlusion->next_layers_texture = NULL;
 		occlusion->layer_size = layer_size;
-		release_texture(&occlusion->bounce_texture);
-		occlusion->bounce_texture = occlusion->next_bounce_texture;
-		occlusion->next_bounce_texture = NULL;
-		occlusion->bounce_size = bounce_size;
 		occlusion->map_size = terrain->size;
 		// (R8 as the kernel wrote it, until its bytes are fetched between
 		// frames: compressed then, take_ground)
@@ -527,21 +428,6 @@ bool sky_occlusion_step(sky_occlusion_t *occlusion, const terrain_t *terrain, ob
 		finish(occlusion, terrain, height_texture);
 	}
 	return true;
-}
-
-// An R8 (texel_bytes 1) or RGBA8 (4) texture, SAMPLER and
-// COMPUTE_STORAGE_WRITE, with these bytes
-static gpu_texture_t *upload_bytes(int width, int height, int texel_bytes, const uint8_t *bytes)
-{
-	gpu_texture_t *texture = gpu_create_texture(SDL_GPU_TEXTURETYPE_2D,
-		texel_bytes == 4 ? SDL_GPU_TEXTUREFORMAT_R8G8B8A8_UNORM : SDL_GPU_TEXTUREFORMAT_R8_UNORM, (uint32_t)width, (uint32_t)height, 1, 1,
-		SDL_GPU_TEXTUREUSAGE_SAMPLER | SDL_GPU_TEXTUREUSAGE_COMPUTE_STORAGE_WRITE);
-
-	if (texture != NULL)
-	{
-		gpu_upload_texture(texture, 0, 0, 0, 0, (uint32_t)width, (uint32_t)height, bytes, (size_t)width * (size_t)height * (size_t)texel_bytes);
-	}
-	return texture;
 }
 
 // The layers' texture: the four layers in one texel (written by the bake,
@@ -1213,19 +1099,17 @@ void sky_occlusion_sum_cells(sky_occlusion_t *occlusion)
 }
 
 bool sky_occlusion_upload(sky_occlusion_t *occlusion, int map_size, int ground_size, const uint8_t *ground, const uint8_t *light, int layer_size,
-	const uint8_t *layers, int bounce_size, const uint8_t *bounce)
+	const uint8_t *layers)
 {
 	uint8_t *ground_copy;
 
-	if (occlusion->failed || ground == NULL || layers == NULL || bounce == NULL || map_size <= 0 || ground_size <= 0 || layer_size <= 0
-		|| bounce_size <= 0)
+	if (occlusion->failed || ground == NULL || layers == NULL || map_size <= 0 || ground_size <= 0 || layer_size <= 0)
 	{
 		return false;
 	}
 	stop_working(occlusion);
 	release_texture(&occlusion->texture);
 	release_texture(&occlusion->layers_texture);
-	release_texture(&occlusion->bounce_texture);
 	occlusion->cpu_pending = false;
 	occlusion->map_size = map_size;
 	ground_copy = SDL_malloc((size_t)ground_size * (size_t)ground_size);
@@ -1259,17 +1143,14 @@ bool sky_occlusion_upload(sky_occlusion_t *occlusion, int map_size, int ground_s
 			SDL_free(packed);
 		}
 	}
-	occlusion->bounce_texture = upload_bytes(bounce_size, bounce_size, 4, bounce);
-	if (occlusion->texture == NULL || occlusion->layers_texture == NULL || occlusion->bounce_texture == NULL)
+	if (occlusion->texture == NULL || occlusion->layers_texture == NULL)
 	{
 		release_texture(&occlusion->texture);
 		release_texture(&occlusion->layers_texture);
-		release_texture(&occlusion->bounce_texture);
 		occlusion->map_size = 0;
 		return false;
 	}
 	occlusion->layer_size = layer_size;
-	occlusion->bounce_size = bounce_size;
 	occlusion->ready = true;
 	occlusion->requested = false;
 	return true;
@@ -1350,7 +1231,7 @@ static void take_worked_out(sky_occlusion_t *occlusion)
 	}
 }
 
-uint8_t *sky_occlusion_download(sky_occlusion_t *occlusion, uint8_t **layers_out, uint8_t **bounce_out, uint8_t **light_out)
+uint8_t *sky_occlusion_download(sky_occlusion_t *occlusion, uint8_t **layers_out, uint8_t **light_out)
 {
 	uint8_t *cells;
 
@@ -1362,10 +1243,6 @@ uint8_t *sky_occlusion_download(sky_occlusion_t *occlusion, uint8_t **layers_out
 	if (layers_out != NULL)
 	{
 		*layers_out = NULL;
-	}
-	if (bounce_out != NULL)
-	{
-		*bounce_out = NULL;
 	}
 	if (!occlusion->ready || occlusion->map_size <= 0)
 	{
@@ -1397,10 +1274,6 @@ uint8_t *sky_occlusion_download(sky_occlusion_t *occlusion, uint8_t **layers_out
 		}
 		SDL_free(packed);
 	}
-	if (cells != NULL && bounce_out != NULL && occlusion->bounce_size > 0)
-	{
-		*bounce_out = download_bytes(occlusion->bounce_texture, occlusion->bounce_size, occlusion->bounce_size, 4);
-	}
 	// (the ground's light with its colour: the blocks as the texture has them)
 	if (cells != NULL && light_out != NULL && occlusion->light_blocks != NULL && occlusion->ground_size % 4 == 0)
 	{
@@ -1430,7 +1303,7 @@ void sky_occlusion_log(sky_occlusion_t *occlusion)
 		return;
 	}
 	occlusion->log_pending = false;
-	cells = sky_occlusion_download(occlusion, &layers, NULL, NULL);
+	cells = sky_occlusion_download(occlusion, &layers, NULL);
 	if (cells == NULL)
 	{
 		SDL_free(layers);

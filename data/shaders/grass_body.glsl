@@ -43,7 +43,7 @@
 // What is the same all up a blade is worked out here, once, not seven
 // times in grass.vert (once per vertex): its color (the ground's grass
 // under it, the terrain's variation, wet, dry, its own shade), the silt
-// over it, the sky seen and the light the land round sends back, and the
+// over it, the sky seen, and the
 // sun the clouds leave it (at half its height; the shadow maps are looked
 // up a pixel at a time, grass.frag: a blade's one lookup jumped).
 // Into the blade's record, packed (BLADE_FLOATS: grass.vert reads them as
@@ -56,8 +56,7 @@
 //          the sky seen, the silt
 //   6      bytes: its color (sqrt of half of it, linear: the darks keep
 //          their steps), unused
-//   7      bytes: the light the land round sends back, shared exponent
-//          (r, g, b, 2^(e - 128))
+//   7      unused
 //
 // Two lists in the one buffer: the near blades from its start (drawn as
 // seven vertices), the far ones (past grass_coarse_meters, a blade by
@@ -79,26 +78,20 @@ layout(local_size_x = 256) in;
 #define FAR_BLADE_VERTICES 3u
 
 #include "scene.glsl"
-// The shadow maps first (shadows.glsl: samplers 0 and 1), then the ground's
-// (its maps both bound with the comparing sampler)
-#define NEAR_SHADOW_COMPARED
-#include "shadows.glsl"
-layout(set = TEXTURE_SET, binding = 2) uniform sampler2D height_texture;       // R32F: the ground (meters)
-layout(set = TEXTURE_SET, binding = 3) uniform sampler2D water_texture;        // RG32F: the water on it (meters)
-layout(set = TEXTURE_SET, binding = 4) uniform sampler2D flow_texture;         // RGBA16F: its flow x, z (m/s)
-layout(set = TEXTURE_SET, binding = 5) uniform sampler2D soil_weight_texture;  // RGBA8: sand, earth, clay, rock
-layout(set = TEXTURE_SET, binding = 6) uniform sampler2D normal_texture;       // RGBA8: surface normal x, z; material normal x, z
-layout(set = TEXTURE_SET, binding = 7) uniform sampler2D surface_texture;      // RGBA8: silt, wetness, bare bedrock
-layout(set = TEXTURE_SET, binding = 8) uniform sampler2D variation_texture;    // R8: tileable cloudy noise
-layout(set = TEXTURE_SET, binding = 9) uniform sampler2D material_map_texture; // RGBA8: the material map (material_map.h)
-layout(set = TEXTURE_SET, binding = 10) uniform sampler2D overlay_texture;     // RGBA16F: snow, petals (ground_overlay.h)
-layout(set = TEXTURE_SET, binding = 11) uniform sampler2DArray material_color_array;  // the terrain's materials: RGB color
-layout(set = TEXTURE_SET, binding = 12) uniform sampler2D sky_occlusion_texture;      // the sky's light on the ground: rgb, the strongest how much of the sky it sees (sky_occlusion.h)
-layout(set = TEXTURE_SET, binding = 13) uniform sampler2D sky_layers_texture;         // RGBA8: the four layers in the air
-layout(set = TEXTURE_SET, binding = 14) uniform sampler2D sky_bounce_texture;         // RGBA8: what hides the sky
-layout(set = TEXTURE_SET, binding = 15) uniform sampler2D cloud_shadow_texture;       // the volumetric clouds' shadows (clouds.glsl)
+layout(set = TEXTURE_SET, binding = 0) uniform sampler2D height_texture;       // R32F: the ground (meters)
+layout(set = TEXTURE_SET, binding = 1) uniform sampler2D water_texture;        // RG32F: the water on it (meters)
+layout(set = TEXTURE_SET, binding = 2) uniform sampler2D flow_texture;         // RGBA16F: its flow x, z (m/s)
+layout(set = TEXTURE_SET, binding = 3) uniform sampler2D soil_weight_texture;  // RGBA8: sand, earth, clay, rock
+layout(set = TEXTURE_SET, binding = 4) uniform sampler2D normal_texture;       // RGBA8: surface normal x, z; material normal x, z
+layout(set = TEXTURE_SET, binding = 5) uniform sampler2D surface_texture;      // RGBA8: silt, wetness, bare bedrock
+layout(set = TEXTURE_SET, binding = 6) uniform sampler2D variation_texture;    // R8: tileable cloudy noise
+layout(set = TEXTURE_SET, binding = 7) uniform sampler2D material_map_texture; // RGBA8: the material map (material_map.h)
+layout(set = TEXTURE_SET, binding = 8) uniform sampler2D overlay_texture;     // RGBA16F: snow, petals (ground_overlay.h)
+layout(set = TEXTURE_SET, binding = 9) uniform sampler2DArray material_color_array;  // the terrain's materials: RGB color
+layout(set = TEXTURE_SET, binding = 10) uniform sampler2D sky_occlusion_texture;      // the sky's light on the ground: rgb, the strongest how much of the sky it sees (sky_occlusion.h)
+layout(set = TEXTURE_SET, binding = 11) uniform sampler2D sky_layers_texture;         // RGBA8: the four layers in the air
+layout(set = TEXTURE_SET, binding = 12) uniform sampler2D cloud_shadow_texture;       // the volumetric clouds' shadows (clouds.glsl)
 #define SKY_OCCLUSION_NO_GROUND
-#define SKY_BOUNCE
 #include "sky_occlusion.glsl"
 #define CLOUD_SHADOW_TEXTURE
 #define CLOUDS_EXPLICIT_LOD
@@ -108,12 +101,12 @@ layout(std430, set = READWRITE_SET, binding = 0) buffer blade_buffer { uint blad
 // The depth pyramid of the frame before (hiz.h): every level, one after
 // the other, row by row (a blade behind what was drawn then is left out).
 // (In a compute shader's first set the read only buffers come after the
-// samplers: binding 16, the sixteen above before it; at 0 it read the
+// samplers: binding 13, the thirteen above before it; at 0 it read the
 // first sampler's slot, and every blade came out hidden)
-layout(std430, set = READONLY_SET, binding = 16) readonly buffer hiz_buffer { float hiz_depths[]; };
+layout(std430, set = READONLY_SET, binding = 13) readonly buffer hiz_buffer { float hiz_depths[]; };
 // Where the blades thin away round what stands (grass_mask.h): a byte a
 // texel, four to a word, the window wrapped round (0: they grow, 255: none)
-layout(std430, set = READONLY_SET, binding = 17) readonly buffer grass_mask_buffer { uint mask_words[]; };
+layout(std430, set = READONLY_SET, binding = 14) readonly buffer grass_mask_buffer { uint mask_words[]; };
 // The count of blades written, then the draw's arguments (vertices,
 // instances, first vertex, first instance)
 layout(std430, set = READWRITE_SET, binding = 1) buffer count_buffer { uint counts[]; };
@@ -493,16 +486,6 @@ vec3 blade_color(vec3 root, vec4 surface)
 	return color;
 }
 
-// Light (rgb, 0 and up) into four bytes: three and a shared exponent
-uint pack_shared_exponent(vec3 light)
-{
-	float largest = max(max(light.r, light.g), max(light.b, 1e-8));
-	float exponent = clamp(ceil(log2(largest)), -60.0, 60.0);
-	vec3 scaled = clamp(light * exp2(-exponent), 0.0, 1.0);
-
-	return packUnorm4x8(vec4(scaled, (exponent + 128.0) / 255.0));
-}
-
 // The blade's record (see the top), the parts that are the same all up it
 // worked out here
 void write_blade(uint base, vec3 root, float height, float width, float facing_turn, vec2 flatten)
@@ -513,16 +496,16 @@ void write_blade(uint base, vec3 root, float height, float width, float facing_t
 	// Half up it
 	vec3 middle = root + vec3(0.0, height * 0.5, 0.0);
 	float sun = cloud_light(middle, sun_direction);
-	vec4 sky = sky_light_at(middle, height * 0.5, vec3(0.0, 1.0, 0.0));
+	float sky = sky_seen(sky_seen_raw_above(middle.xz, height * 0.5, false));
 
 	blades[base] = floatBitsToUint(root.x);
 	blades[base + 1u] = floatBitsToUint(root.y);
 	blades[base + 2u] = floatBitsToUint(root.z);
 	blades[base + 3u] = packHalf2x16(vec2(height, width));
 	blades[base + 4u] = packHalf2x16(flatten);
-	blades[base + 5u] = packUnorm4x8(vec4(facing_turn, sun, sky.a, surface.r));
+	blades[base + 5u] = packUnorm4x8(vec4(facing_turn, sun, sky, surface.r));
 	blades[base + 6u] = packUnorm4x8(vec4(sqrt(clamp(color * 0.5, 0.0, 1.0)), blade_submerged));
-	blades[base + 7u] = pack_shared_exponent(sky.rgb);
+	blades[base + 7u] = 0u;
 }
 
 float blade_hash(vec2 position)

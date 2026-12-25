@@ -674,7 +674,7 @@ static gpu_pipeline_t *create_prop_pipeline(bool shell)
 // if they cannot be made (the plants are not drawn then)
 static bool create_plant_pipelines(objects_t *objects)
 {
-	gpu_shader_t *vertex = load_material_shader("plant.vert", 4, 0, 2);
+	gpu_shader_t *vertex = load_material_shader("plant.vert", 2, 0, 2);
 	gpu_shader_t *fragment = load_material_shader("plant_leaves.frag", OBJECT_FRAGMENT_SAMPLERS, LIGHTS_STORAGE_BUFFERS, 2);
 	gpu_shader_t *bark_fragment = load_material_shader("plant_bark.frag", OBJECT_FRAGMENT_SAMPLERS, LIGHTS_STORAGE_BUFFERS, 2);
 	gpu_shader_t *shadow_vertex = load_material_shader("plant_shadow.vert", 0, 0, 2);
@@ -801,7 +801,7 @@ static void create_packed_pipelines(objects_t *objects)
 	shaders[4] = load_material_shader("rock.frag", OBJECT_FRAGMENT_SAMPLERS, LIGHTS_STORAGE_BUFFERS, 2);
 	shaders[5] = load_material_shader("building_packed.vert", 0, 0, 1);
 	shaders[6] = load_material_shader("building.frag", OBJECT_FRAGMENT_SAMPLERS, LIGHTS_STORAGE_BUFFERS, 2);
-	shaders[7] = load_material_shader("plant_packed.vert", 4, 0, 2);
+	shaders[7] = load_material_shader("plant_packed.vert", 2, 0, 2);
 	shaders[8] = load_material_shader("plant_leaves.frag", OBJECT_FRAGMENT_SAMPLERS, LIGHTS_STORAGE_BUFFERS, 2);
 	shaders[9] = load_material_shader("plant_bark.frag", OBJECT_FRAGMENT_SAMPLERS, LIGHTS_STORAGE_BUFFERS, 2);
 	shaders[10] = load_material_shader("plant_depth.frag", OBJECT_FRAGMENT_SAMPLERS, LIGHTS_STORAGE_BUFFERS, 2);
@@ -1070,7 +1070,7 @@ static bool create_pipelines(objects_t *objects)
 			{ 4, 0, SDL_GPU_VERTEXELEMENTFORMAT_FLOAT2, sizeof(float) * 13 },
 		};
 		static const uint16_t square[6] = { 0, 1, 2, 2, 1, 3 };
-		gpu_shader_t *impostor_vertex = gpu_load_shader("impostor.vert", 4, 0, 2);
+		gpu_shader_t *impostor_vertex = gpu_load_shader("impostor.vert", 2, 0, 2);
 		gpu_shader_t *impostor_fragment = gpu_load_shader("impostor.frag", IMPOSTOR_FRAGMENT_SAMPLERS, LIGHTS_STORAGE_BUFFERS, 2);
 
 		if (impostor_vertex != NULL && impostor_fragment != NULL)
@@ -7627,7 +7627,7 @@ static void classify_draws(objects_t *objects)
 // Where the groups its draws bind sit in the objects' shaders (gpu.h:
 // SDL_GPU's slots). The scene's (scene_group.h), in every lit shader of
 // theirs: the shadow maps 0 and 1, the variation 2, the clouds' shadows 4,
-// the ground's from 8, the vertex stage's four from 0 (the plants' and the
+// the ground's from 8, the vertex stage's two from 0 (the plants' and the
 // impostors'), the lights' buffers. A material's four textures for the
 // camera: its color 3, its maps 5 to 7 (the impostors' four atlases sit at
 // the same), and each of the two parts alone, for a draw whose material

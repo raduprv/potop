@@ -1776,8 +1776,6 @@ static const ui_setting_t ui_settings[] = {
 		"From how many directions of the sky (more: smoother, slower to work out; Work it out)" },
 	{ TAB_RENDER, "render", "sky_occlusion_texel_meters", "Detail", 0.1f, 4, 0.05f, EFFECT_LIVE, "%.2f m", NULL,
 		"Texel of each direction's depth map (smaller: small things shade finer; at most 8192 texels over the map; Work it out)" },
-	{ TAB_RENDER, "render", "bounce_light", "Bounce light", 0, 3, 0.05f, EFFECT_LIVE, "%.2f", NULL,
-		"The light a sunlit slope or wall sends back onto what faces it (a crater's shady side, a cliff's foot)" },
 	{ TAB_RENDER, "render", "sky_occlusion_least_height", "Smallest caster", 0, 10, 0.1f, EFFECT_LIVE, "%.1f m", NULL,
 		"Things lower than this cast none: ferns, flowers, small bushes would shade themselves (Work it out)" },
 	{ TAB_RENDER, "render", "sky_occlusion_lowest_degrees", "Lowest", 0, 45, 1, EFFECT_LIVE, "%.0f\xc2\xb0", NULL,

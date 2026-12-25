@@ -25,8 +25,7 @@
 // spread, in the ground's texels (spread_into_closed)
 #define REFRESH_SPREAD_TEXELS 2
 // What a solid thing whose picture could not be read sends back of the
-// light on it, and what the terrain does (linear: a dull earth; the
-// shaders' SKY_BOUNCE_ALBEDO)
+// light on it, and what the terrain does (linear: a dull earth)
 static const float REFRESH_PLAIN_COLOUR[3] = { 0.34f, 0.30f, 0.24f };
 // How many models' leaves the log tells of when a part is asked (what their
 // pictures came to: how much of a card is leaf, and its colour)

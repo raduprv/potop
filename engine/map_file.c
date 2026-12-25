@@ -484,7 +484,6 @@ void map_features_free(map_features_t *features)
 	SDL_free(features->sky_occlusion);
 	SDL_free(features->sky_occlusion_light);
 	SDL_free(features->sky_occlusion_layers);
-	SDL_free(features->sky_occlusion_bounce);
 	SDL_free(features->items);
 	SDL_free(features->harvest);
 	SDL_free(features->actors);
@@ -495,13 +494,6 @@ void map_features_free(map_features_t *features)
 int map_file_sky_ground_size(int map_size)
 {
 	return map_size * MAP_FILE_SKY_GROUND_PER_CELL <= MAP_FILE_SKY_GROUND_LARGEST ? map_size * MAP_FILE_SKY_GROUND_PER_CELL : map_size;
-}
-
-int map_file_sky_bounce_size(int map_size, float cell_size_meters)
-{
-	float extent = (float)map_size * cell_size_meters;
-
-	return clamp_int((int)SDL_ceilf(extent), 16, 3072);
 }
 
 int map_file_sky_layer_size(int map_size, float cell_size_meters)
@@ -672,17 +664,15 @@ static bool add_feature_entries(archive_entry_t *entries, int *entry_count, cons
 		}
 	}
 	if (ok && features != NULL && features->sky_occlusion != NULL && features->sky_occlusion_size > 0
-		&& features->sky_occlusion_layers != NULL && features->sky_occlusion_layer_size > 0
-		&& features->sky_occlusion_bounce != NULL && features->sky_occlusion_bounce_size > 0)
+		&& features->sky_occlusion_layers != NULL && features->sky_occlusion_layer_size > 0)
 	{
-		// (each less the one before: the smooth shade packs much smaller;
-		// the bounce texture's bytes each less the same channel's before)
-		const char *names[3] = { "sky_occlusion.bin", "sky_occlusion_layers.bin", "sky_occlusion_bounce.bin" };
-		const uint8_t *sources[3] = { features->sky_occlusion, features->sky_occlusion_layers, features->sky_occlusion_bounce };
-		int widths[3] = { features->sky_occlusion_size, features->sky_occlusion_layer_size, features->sky_occlusion_bounce_size * 4 };
-		int rows[3] = { features->sky_occlusion_size, features->sky_occlusion_layer_size * 4, features->sky_occlusion_bounce_size };
+		// (each less the one before: the smooth shade packs much smaller)
+		const char *names[2] = { "sky_occlusion.bin", "sky_occlusion_layers.bin" };
+		const uint8_t *sources[2] = { features->sky_occlusion, features->sky_occlusion_layers };
+		int widths[2] = { features->sky_occlusion_size, features->sky_occlusion_layer_size };
+		int rows[2] = { features->sky_occlusion_size, features->sky_occlusion_layer_size * 4 };
 
-		for (int k = 0; k < 3 && ok; k++)
+		for (int k = 0; k < 2 && ok; k++)
 		{
 			uint8_t *differences = SDL_malloc((size_t)widths[k] * (size_t)rows[k]);
 
@@ -690,7 +680,7 @@ static bool add_feature_entries(archive_entry_t *entries, int *entry_count, cons
 			if (differences != NULL)
 			{
 				SDL_memcpy(differences, sources[k], (size_t)widths[k] * (size_t)rows[k]);
-				row_differences(differences, widths[k], rows[k], false, k == 2 ? 4 : 1);
+				row_differences(differences, widths[k], rows[k], false, 1);
 				data = feature_entry(differences, (size_t)widths[k], rows[k], &size);
 			}
 			SDL_free(differences);
@@ -809,29 +799,23 @@ static void read_features(map_file_reader_t *reader, map_features_t *features)
 	}
 	{
 		int layer_size = map_file_sky_layer_size(reader->info.size, reader->info.cell_size_meters);
-		int bounce_size = map_file_sky_bounce_size(reader->info.size, reader->info.cell_size_meters);
 		int ground_size = map_file_sky_ground_size(reader->info.size);
 		int rows = 0;
 		int layer_rows = 0;
-		int bounce_rows = 0;
 		uint8_t *cells = read_feature_entry(reader, "sky_occlusion.bin", (size_t)ground_size, &rows);
 		uint8_t *layers = cells != NULL ? read_feature_entry(reader, "sky_occlusion_layers.bin", (size_t)layer_size, &layer_rows) : NULL;
-		uint8_t *bounce = layers != NULL ? read_feature_entry(reader, "sky_occlusion_bounce.bin", (size_t)bounce_size * 4, &bounce_rows) : NULL;
 
-		// (all three, or none: a map from before them, or with any of
-		// another size, works it out anew)
-		if (cells != NULL && rows == ground_size && layers != NULL && layer_rows == layer_size * 4 && bounce != NULL
-			&& bounce_rows == bounce_size)
+		// (both, or none: a map from before them, or with either of
+		// another size, works it out anew. An older map's
+		// sky_occlusion_bounce.bin is not read: what it held is gone)
+		if (cells != NULL && rows == ground_size && layers != NULL && layer_rows == layer_size * 4)
 		{
 			row_differences(cells, rows, rows, true, 1);
 			row_differences(layers, layer_size, layer_rows, true, 1);
-			row_differences(bounce, bounce_size * 4, bounce_rows, true, 4);
 			features->sky_occlusion = cells;
 			features->sky_occlusion_size = rows;
 			features->sky_occlusion_layers = layers;
 			features->sky_occlusion_layer_size = layer_size;
-			features->sky_occlusion_bounce = bounce;
-			features->sky_occlusion_bounce_size = bounce_size;
 			// (and the ground's light with its colour, if it was saved)
 			if (ground_size % 4 == 0)
 			{
@@ -852,7 +836,6 @@ static void read_features(map_file_reader_t *reader, map_features_t *features)
 		{
 			SDL_free(cells);
 			SDL_free(layers);
-			SDL_free(bounce);
 		}
 	}
 	if (lights != NULL && (features->lights = SDL_calloc((size_t)light_count, sizeof(placed_light_t))) != NULL)

@@ -66,7 +66,7 @@ layout(location = 7) in vec4 plant_data;                 // along its branch or 
 layout(location = 9) in uint model_piece;                // the piece holding it (0xfffffffe: none, it never moves: in the world's frame)
 layout(location = 10) in uint model_partner;             // a cap's other piece (0xffffffff: none)
 
-layout(std430, set = TEXTURE_SET, binding = 4) readonly buffer pieces_block
+layout(std430, set = TEXTURE_SET, binding = 2) readonly buffer pieces_block
 {
 	vec4 pieces[];                 // two a piece: position (w: there), turn
 };
@@ -112,7 +112,7 @@ layout(location = 12) out float crown_sun;
 // vertices of opposite signs (a piece of foliage twisted round) it passes
 // through nothing: a dark band over the leaf with a thin light line in it
 layout(location = 13) out float crown_depth;
-layout(location = 10) out vec4 sky_light;              // the light the land round sends back (rgb), the sky seen (a): sky_vertex.glsl
+layout(location = 10) out float sky_light;             // the sky seen: sky_vertex.glsl
 
 // How much foliage the sun's light goes through: a crown's radius of it
 // takes e to the minus leaf_light.w of the sun (scene.glsl; the settings'
@@ -145,21 +145,16 @@ float crown_sun_at(vec3 crown_normal, float out_in_crown, vec3 towards_sun)
 	return exp(-leaf_light.w * through_crown);
 }
 
-// The sky seen at a vertex and the light the land round sends back onto it
-// (sky_occlusion.glsl's sky_light_at, without the colour of the sky's
-// light, which the plants do not take: the ground's texture read only
-// near the ground)
-vec4 plant_sky_light(vec3 position, float above, vec3 normal)
+// The sky seen at a vertex (without the colour of its light, which the
+// plants do not take: the ground's texture read only near the ground)
+float plant_sky_light(vec3 position, float above)
 {
-	// (left out: all the sky seen, nothing sent back)
+	// (left out: all the sky seen)
 	if (plant_part_off(PLANT_PART_SKY_LIGHT) || sky_occlusion.y < 0.5)
 	{
-		return vec4(0.0, 0.0, 0.0, 1.0);
+		return 1.0;
 	}
-	float raw = sky_seen_raw_above(position.xz, above, false);
-	vec3 sent_back = plant_part_off(PLANT_PART_SKY_BOUNCE) ? vec3(0.0) : bounce_light(position, normal, sky_hidden_of_raw(raw));
-
-	return vec4(sent_back, sky_seen(raw));
+	return sky_seen(sky_seen_raw_above(position.xz, above, false));
 }
 
 vec3 rotate(vec4 rotation, vec3 vector)
@@ -273,7 +268,7 @@ void main()
 		gl_Position = vec4(2.0, 2.0, 2.0, 1.0);
 		world_position = vec3(0.0);
 		world_normal = vec3(0.0, 1.0, 0.0);
-		sky_light = vec4(0.0, 0.0, 0.0, 1.0);
+		sky_light = 1.0;
 		world_tangent = vec4(1.0, 0.0, 0.0, 1.0);
 		crown_depth = 1.0;
 		texture_uv = vec2(0.0);
@@ -295,7 +290,7 @@ void main()
 	// (no wind on what came loose: pieces' w 2)
 	world_position += model_piece == 0xfffffffeu || piece_place.w > 1.5 || plant_part_off(PLANT_PART_WIND) ? vec3(0.0) : wind_offset(wind.w, position);
 	world_normal = turned_normal;
-	sky_light = plant_sky_light(world_position, world_position.y - instance_placement.y, turned_normal);
+	sky_light = plant_sky_light(world_position, world_position.y - instance_placement.y);
 	world_tangent = vec4(rotate(piece_turn, model_tangent.xyz), model_tangent.w);
 	crown_depth = abs(model_tangent.w);
 #else
@@ -307,7 +302,7 @@ void main()
 	world_position += plant_part_off(PLANT_PART_WIND) ? vec3(0.0) : wind_offset(wind.w, position);
 	world_normal = turned_normal;
 	// (over the ground: over the plant's foot)
-	sky_light = plant_sky_light(world_position, world_position.y - instance_placement.y, turned_normal);
+	sky_light = plant_sky_light(world_position, world_position.y - instance_placement.y);
 	world_tangent = vec4(rotate(instance_rotation, model_tangent.xyz), model_tangent.w);
 	crown_depth = abs(model_tangent.w);
 #endif

@@ -37,7 +37,7 @@ layout(location = 8) flat out float fade;
 layout(location = 9) flat out vec4 toward_eye;           // xyz: from the object towards the eye (world); w: the sphere's radius (meters)
 layout(location = 10) flat out float leafy;
 layout(location = 12) out float haze;                    // how much the haze hides it (scene.glsl's haze_amount, per vertex: it changes slowly over a blade, a card, a picture)
-layout(location = 11) flat out vec4 sky_light;          // at its middle: the light sent back (rgb, onto a face up), the sky seen (a)
+layout(location = 11) flat out float sky_light;         // at its middle: the sky seen
 layout(location = 13) flat out vec2 picture_grid;        // pictures across, down the atlas
 layout(location = 14) flat out int picture_layer;        // its layer in its kind's arrays (a plant's: leafy below 0)
 layout(location = 15) flat out vec4 crown_ball;          // its sphere's middle (world), w: how wide what is in it stands (meters, from the middle): impostor.frag's crown_sun_at
@@ -81,7 +81,7 @@ void main()
 	vec3 up;
 
 	impostor_basis(eye_direction, right, up);
-	sky_light = sky_light_at(center, center.y - instance_placement.y, vec3(0.0, 1.0, 0.0));
+	sky_light = sky_seen(sky_seen_raw_above(center.xz, center.y - instance_placement.y, false));
 	// A little larger than the sphere: seen from near, its outline is
 	// wider than its radius. Only as wide as its pictures are covered
 	// (picture.x's fraction, objects.c: a tall tree a third of its sphere;

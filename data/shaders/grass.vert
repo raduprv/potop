@@ -37,7 +37,7 @@ layout(location = 2) out vec3 albedo;
 layout(location = 3) out float sunlit;            // what the clouds leave of the sun on it (the scatter's; the shadow maps: grass.frag)
 layout(location = 4) out float haze;               // how much the haze hides it (scene.glsl's haze_amount, per vertex: it changes slowly over a blade, a card, a picture)
 layout(location = 5) out float along;             // 0 at its foot .. 1 at its tip
-layout(location = 6) out vec4 sky_light;          // the light the land round sends back (rgb), the sky seen (a)
+layout(location = 6) out float sky_light;         // the sky seen
 
 // The blade's own (the scatter's): how it lies, the way its face looks
 vec2 blade_flatten;
@@ -123,7 +123,6 @@ void main()
 	vec3 root = uintBitsToFloat(blade_first.xyz);
 	vec2 height_width = unpackHalf2x16(blade_first.w);
 	vec4 bytes = unpackUnorm4x8(blade_second.y);
-	vec4 shared_light = unpackUnorm4x8(blade_second.w);
 	float height = height_width.x;
 	float width = height_width.y;
 	float own = hash_1d(root.xz);
@@ -175,7 +174,7 @@ void main()
 	along = t;
 	world_position = point;
 	sunlit = bytes.y;
-	sky_light = vec4(shared_light.rgb * exp2(shared_light.a * 255.0 - 128.0), bytes.z);
+	sky_light = bytes.z;
 	haze = clamp(haze_amount(point), 0.0, 1.0);
 	gl_Position = world_to_clip(point);
 }

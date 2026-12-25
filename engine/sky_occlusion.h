@@ -42,9 +42,6 @@
 // objects' shaders have the same, ground_water.glsl)
 enum { SKY_OCCLUSION_LAYERS = 4 };
 extern const float sky_occlusion_layer_heights[SKY_OCCLUSION_LAYERS];
-// The farthest the bounce texture's distances go (meters; sky_occlusion.glsl
-// has it too)
-extern const float SKY_OCCLUSION_BOUNCE_FARTHEST;
 
 typedef struct
 {
@@ -64,12 +61,6 @@ typedef struct
 	// R8, as before)
 	gpu_texture_t *layers_texture;
 	int layer_size;
-	// The light the land round sends back: per texel of the ground (about a
-	// meter, bounce_size per side; map_file_sky_bounce_size) the way to what
-	// blocks its sky, on the whole, and how far (RGBA8: rgb the way * 0.5 +
-	// 0.5, a sqrt(distance / SKY_OCCLUSION_BOUNCE_FARTHEST), 0: nothing)
-	gpu_texture_t *bounce_texture;
-	int bounce_size;
 	bool ready;                        // worked out (or loaded) for this map
 	// The ground's texture is ground_size texels a side
 	// (map_file_sky_ground_size: two a cell each way, at a quarter of a cell
@@ -115,8 +106,6 @@ typedef struct
 	gpu_compute_pipeline_t *finish_pipeline;
 	gpu_compute_pipeline_t *finish_layers_pipeline;  // the layers' end: all four into one RGBA8 texel
 	gpu_compute_pipeline_t *layers_pipeline;
-	gpu_compute_pipeline_t *bounce_pipeline;
-	gpu_compute_pipeline_t *bounce_finish_pipeline;
 	bool failed;                       // the shaders did not load, or no R8 storage: none
 	bool log_pending;                  // just worked out: its numbers to the log (sky_occlusion_log, between frames)
 	bool given_up;                     // no room on the GPU for working it out (until asked again, or a new map)
@@ -133,8 +122,6 @@ typedef struct
 	gpu_texture_t *layer_sum_texture;
 	gpu_texture_t *layer_weight_texture;
 	gpu_texture_t *next_layers_texture;
-	gpu_texture_t *bounce_sums_texture;   // R32F, five sums one under the other
-	gpu_texture_t *next_bounce_texture;
 	shadow_map_t view;
 	uint64_t start_counter;
 	// A part of it being worked out again while the game runs
@@ -162,7 +149,7 @@ bool sky_occlusion_step(sky_occlusion_t *occlusion, const terrain_t *terrain, ob
 // sky_occlusion_download gave them; NULL: none saved, grey), and the layers
 // (layer_size x SKY_OCCLUSION_LAYERS * layer_size bytes)
 bool sky_occlusion_upload(sky_occlusion_t *occlusion, int map_size, int ground_size, const uint8_t *ground, const uint8_t *light, int layer_size,
-	const uint8_t *layers, int bounce_size, const uint8_t *bounce);
+	const uint8_t *layers);
 
 // A part of it worked out again while the game runs (something was built,
 // fell, was taken away), on the CPU, on threads of its own, nothing drawn:
@@ -187,7 +174,7 @@ bool sky_occlusion_upload(sky_occlusion_t *occlusion, int map_size, int ground_s
 // far off as it does, and only the objects farther than the short ray are
 // lost, each a ray or two of them all. The objects are those the bake draws
 // (not the ones lower than render.sky_occlusion_least_height), as they stand
-// when it is asked. The light sent back (the bounce) stays as it was.
+// when it is asked.
 //
 // False if it cannot start: none worked out yet, one being worked out
 // (whole, or another part), no memory. Its result is taken between frames
@@ -262,6 +249,6 @@ float sky_occlusion_open_around(const sky_occlusion_t *occlusion, float cell_siz
 // too (bounce_size x bounce_size x 4 bytes; SDL_free them; NULL: none);
 // with light_out, the ground's light's blocks (the colour in them:
 // (ground_size / 4) squared of 8 bytes; SDL_free them; NULL: none)
-uint8_t *sky_occlusion_download(sky_occlusion_t *occlusion, uint8_t **layers_out, uint8_t **bounce_out, uint8_t **light_out);
+uint8_t *sky_occlusion_download(sky_occlusion_t *occlusion, uint8_t **layers_out, uint8_t **light_out);
 
 #endif

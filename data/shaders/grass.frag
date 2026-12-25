@@ -37,7 +37,7 @@ layout(location = 2) centroid in vec3 albedo;
 layout(location = 3) centroid in float sunlit;            // grass.vert's: what the clouds leave of the sun (a blade's)
 layout(location = 4) centroid in float haze;             // grass.vert's haze_amount
 layout(location = 5) centroid in float along;
-layout(location = 6) centroid in vec4 sky_light;           // grass.vert's: the light sent back (rgb), the sky seen (a)
+layout(location = 6) centroid in float sky_light;         // grass.vert's: the sky seen
 
 layout(location = 0) out vec4 fragment_color;
 #include "scene_depth.glsl"
@@ -46,7 +46,7 @@ vec3 surroundings(vec3 direction)
 {
 	vec3 ground_bounce = ground_bounce_color(1.0);
 
-	return mix(ground_bounce, sky_color, direction.y * 0.5 + 0.5) * ambient_intensity * sky_light.a + sky_light.rgb;
+	return mix(ground_bounce, sky_color, direction.y * 0.5 + 0.5) * ambient_intensity * sky_light;
 }
 
 void main()

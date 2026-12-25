@@ -37,7 +37,7 @@ void scene_group_map_texture(gpu_group_map_t *map, scene_texture_t texture, int 
 
 void scene_group_map_ground(gpu_group_map_t *map, int first)
 {
-	for (int i = 0; i < 5; i++)
+	for (int i = 0; i < 4; i++)
 	{
 		gpu_group_map_texture(map, GPU_STAGE_FRAGMENT, (uint32_t)(SCENE_TEXTURE_GROUND_HEIGHT + i), (uint32_t)(first + i));
 	}

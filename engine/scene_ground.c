@@ -12,7 +12,6 @@ static gpu_texture_t *ground_water_texture;
 static gpu_texture_t *ground_stand_in;      // 1x1 R32F, zero
 static gpu_texture_t *ground_sky_occlusion;
 static gpu_texture_t *ground_sky_layers;
-static gpu_texture_t *ground_sky_bounce;
 static gpu_texture_t *sky_stand_in;         // 1x1 R8, white (not read: scene sky_occlusion.y 0)
 
 void scene_ground_set(gpu_texture_t *height_texture, gpu_texture_t *water_texture)
@@ -21,11 +20,10 @@ void scene_ground_set(gpu_texture_t *height_texture, gpu_texture_t *water_textur
 	ground_water_texture = water_texture;
 }
 
-void scene_ground_set_sky_occlusion(gpu_texture_t *sky_occlusion_texture, gpu_texture_t *layers_texture, gpu_texture_t *bounce_texture)
+void scene_ground_set_sky_occlusion(gpu_texture_t *sky_occlusion_texture, gpu_texture_t *layers_texture)
 {
 	ground_sky_occlusion = sky_occlusion_texture;
 	ground_sky_layers = layers_texture;
-	ground_sky_bounce = bounce_texture;
 }
 
 static gpu_texture_t *sky_texture(gpu_texture_t *texture)
@@ -54,7 +52,7 @@ bool scene_ground_ready(void)
 
 void scene_ground_bind(gpu_render_pass_t *pass, uint32_t first)
 {
-	gpu_sampled_texture_t bindings[5];
+	gpu_sampled_texture_t bindings[4];
 
 	if (ground_stand_in == NULL)
 	{
@@ -74,11 +72,9 @@ void scene_ground_bind(gpu_render_pass_t *pass, uint32_t first)
 	bindings[2].sampler = gpu.linear_clamp;
 	bindings[3].texture = sky_texture(ground_sky_layers);
 	bindings[3].sampler = gpu.linear_clamp;
-	bindings[4].texture = sky_texture(ground_sky_bounce);
-	bindings[4].sampler = gpu.linear_clamp;
 	if (bindings[0].texture != NULL && bindings[2].texture != NULL)
 	{
-		gpu_pass_textures(pass, GPU_STAGE_FRAGMENT, first, bindings, 5);
+		gpu_pass_textures(pass, GPU_STAGE_FRAGMENT, first, bindings, 4);
 	}
 }
 
@@ -114,28 +110,8 @@ void scene_ground_fill_scene_group(gpu_group_t *scene)
 		gpu.nearest_clamp);
 	gpu_group_set_texture(scene, GPU_STAGE_FRAGMENT, SCENE_TEXTURE_SKY_OCCLUSION, sky_texture(ground_sky_occlusion), gpu.linear_clamp);
 	gpu_group_set_texture(scene, GPU_STAGE_FRAGMENT, SCENE_TEXTURE_SKY_LAYERS, sky_texture(ground_sky_layers), gpu.linear_clamp);
-	gpu_group_set_texture(scene, GPU_STAGE_FRAGMENT, SCENE_TEXTURE_SKY_BOUNCE, sky_texture(ground_sky_bounce), gpu.linear_clamp);
 	gpu_group_set_texture(scene, GPU_STAGE_VERTEX, SCENE_VERTEX_TEXTURE_SKY_OCCLUSION, sky_texture(ground_sky_occlusion), gpu.linear_clamp);
 	gpu_group_set_texture(scene, GPU_STAGE_VERTEX, SCENE_VERTEX_TEXTURE_SKY_LAYERS, sky_texture(ground_sky_layers), gpu.linear_clamp);
-	gpu_group_set_texture(scene, GPU_STAGE_VERTEX, SCENE_VERTEX_TEXTURE_SKY_BOUNCE, sky_texture(ground_sky_bounce), gpu.linear_clamp);
-}
-
-void scene_ground_bind_sky(gpu_render_pass_t *pass, uint32_t first)
-{
-	gpu_sampled_texture_t bindings[4];
-
-	bindings[0].texture = scene_ground_ready() ? ground_height_texture : ground_stand_in;
-	bindings[0].sampler = gpu.nearest_clamp;
-	bindings[1].texture = sky_texture(ground_sky_occlusion);
-	bindings[1].sampler = gpu.linear_clamp;
-	bindings[2].texture = sky_texture(ground_sky_layers);
-	bindings[2].sampler = gpu.linear_clamp;
-	bindings[3].texture = sky_texture(ground_sky_bounce);
-	bindings[3].sampler = gpu.linear_clamp;
-	if (bindings[0].texture != NULL && bindings[1].texture != NULL)
-	{
-		gpu_pass_textures(pass, GPU_STAGE_FRAGMENT, first, bindings, 4);
-	}
 }
 
 void scene_ground_bind_sky_vertex(gpu_render_pass_t *pass, uint32_t first)
@@ -175,24 +151,6 @@ void scene_ground_bind_sky_compute(gpu_compute_pass_t *compute, uint32_t first)
 	if (bindings[0].texture != NULL && bindings[1].texture != NULL && bindings[2].texture != NULL)
 	{
 		gpu_compute_textures(compute, first, bindings, 3);
-	}
-}
-
-void scene_ground_bind_sky_vertex4(gpu_render_pass_t *pass, uint32_t first, gpu_texture_t *far_shadow)
-{
-	gpu_sampled_texture_t bindings[4];
-
-	bindings[0].texture = sky_texture(ground_sky_occlusion);
-	bindings[0].sampler = gpu.linear_clamp;
-	bindings[1].texture = sky_texture(ground_sky_layers);
-	bindings[1].sampler = gpu.linear_clamp;
-	bindings[2].texture = sky_texture(ground_sky_bounce);
-	bindings[2].sampler = gpu.linear_clamp;
-	bindings[3].texture = far_shadow;
-	bindings[3].sampler = gpu.shadow_compare;
-	if (bindings[0].texture != NULL && bindings[1].texture != NULL && bindings[2].texture != NULL && far_shadow != NULL)
-	{
-		gpu_pass_textures(pass, GPU_STAGE_VERTEX, first, bindings, 4);
 	}
 }
 

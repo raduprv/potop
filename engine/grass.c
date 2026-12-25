@@ -78,7 +78,7 @@ bool grass_create(grass_t *grass)
 
 	SDL_zerop(grass);
 	SDL_zero(layout);
-	layout.samplers = 16;
+	layout.samplers = 13;
 	layout.readonly_storage_buffers = 2;
 	layout.readwrite_storage_buffers = 2;
 	layout.uniform_buffers = 2;
@@ -179,13 +179,10 @@ static void dispatch(grass_t *grass, SDL_GPUCommandBuffer *command_buffer, const
 	int mode, uint32_t threads)
 {
 	SDL_GPUStorageBufferReadWriteBinding read_write[2];
-	// (the shadow maps first: shadows.glsl's; the sky's occlusion, its
-	// layers, the bounce texture none: anything stands in, not read, the
+	// (the sky's occlusion, its layers none: anything stands in, not read, the
 	// scene's sky_occlusion.y 0; the clouds' shadows none: the sheet's)
-	gpu_sampled_texture_t samplers[16] =
+	gpu_sampled_texture_t samplers[13] =
 	{
-		{ world->far_shadow_texture, gpu.shadow_compare },
-		{ world->near_shadow_texture, gpu.shadow_compare },
 		{ world->height_texture, gpu.nearest_clamp },
 		{ world->water_texture, gpu.nearest_clamp },
 		{ world->flow_texture, gpu.nearest_clamp },
@@ -198,7 +195,6 @@ static void dispatch(grass_t *grass, SDL_GPUCommandBuffer *command_buffer, const
 		{ world->material_color_array, gpu.linear_repeat },
 		{ world->sky_occlusion_texture != NULL ? world->sky_occlusion_texture : world->variation_texture, gpu.linear_clamp },
 		{ world->sky_layers_texture != NULL ? world->sky_layers_texture : world->variation_texture, gpu.linear_clamp },
-		{ world->sky_bounce_texture != NULL ? world->sky_bounce_texture : world->variation_texture, gpu.linear_clamp },
 		{ world->cloud_shadow_texture != NULL ? world->cloud_shadow_texture : world->variation_texture, gpu.linear_repeat },
 	};
 	gpu_compute_pass_t *compute;
@@ -220,7 +216,7 @@ static void dispatch(grass_t *grass, SDL_GPUCommandBuffer *command_buffer, const
 
 		gpu_compute_pipeline(compute, subgroups ? grouped : plain);
 	}
-	gpu_compute_textures(compute, 0, samplers, 16);
+	gpu_compute_textures(compute, 0, samplers, 13);
 	{
 		// (the pyramid, the mask: the placeholder where there is none)
 		gpu_buffer_t *read_only[2] =

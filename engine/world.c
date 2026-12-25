@@ -460,22 +460,18 @@ void world_gather_features(world_t *world, bool baked, map_features_t *features,
 		features->effect_count++;
 	}
 	features->sky_occlusion = world->sky_occlusion.map_size == world->terrain.size
-		? sky_occlusion_download(&world->sky_occlusion, &features->sky_occlusion_layers, &features->sky_occlusion_bounce,
-			&features->sky_occlusion_light) : NULL;
-	if (features->sky_occlusion == NULL || features->sky_occlusion_layers == NULL || features->sky_occlusion_bounce == NULL)
+		? sky_occlusion_download(&world->sky_occlusion, &features->sky_occlusion_layers, &features->sky_occlusion_light) : NULL;
+	if (features->sky_occlusion == NULL || features->sky_occlusion_layers == NULL)
 	{
 		SDL_free(features->sky_occlusion);
 		SDL_free(features->sky_occlusion_light);
 		features->sky_occlusion_light = NULL;
 		SDL_free(features->sky_occlusion_layers);
-		SDL_free(features->sky_occlusion_bounce);
 		features->sky_occlusion = NULL;
 		features->sky_occlusion_layers = NULL;
-		features->sky_occlusion_bounce = NULL;
 	}
 	features->sky_occlusion_size = features->sky_occlusion != NULL ? world->sky_occlusion.ground_size : 0;
 	features->sky_occlusion_layer_size = features->sky_occlusion != NULL ? world->sky_occlusion.layer_size : 0;
-	features->sky_occlusion_bounce_size = features->sky_occlusion != NULL ? world->sky_occlusion.bounce_size : 0;
 	world_gather_harvest(world, features);
 	world_gather_actors(world, features);
 	world_gather_areas(world, features);
@@ -545,11 +541,10 @@ void world_apply_features(world_t *world, const map_features_t *features)
 	// Its sky occlusion; without it worked out (render_frame) when it is used
 	sky_occlusion_forget(&world->sky_occlusion, false);
 	if (features->sky_occlusion != NULL && features->sky_occlusion_size == map_file_sky_ground_size(world->terrain.size)
-		&& features->sky_occlusion_layers != NULL && features->sky_occlusion_bounce != NULL)
+		&& features->sky_occlusion_layers != NULL)
 	{
 		sky_occlusion_upload(&world->sky_occlusion, world->terrain.size, features->sky_occlusion_size, features->sky_occlusion,
-			features->sky_occlusion_light, features->sky_occlusion_layer_size, features->sky_occlusion_layers, features->sky_occlusion_bounce_size,
-			features->sky_occlusion_bounce);
+			features->sky_occlusion_light, features->sky_occlusion_layer_size, features->sky_occlusion_layers);
 	}
 }
 
@@ -703,7 +698,6 @@ bool world_save(world_t *world, session_t *session, const char *path, bool baked
 	SDL_free(features.effects);
 	SDL_free(features.sky_occlusion);
 	SDL_free(features.sky_occlusion_layers);
-	SDL_free(features.sky_occlusion_bounce);
 	SDL_free(features.items);
 	SDL_free(features.harvest);
 	SDL_free(features.actors);
