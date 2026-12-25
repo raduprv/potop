@@ -247,6 +247,10 @@ void main()
 	float sun_up = step(0.0, sun_direction.y);
 	float facing = max(dot(normal, sun_direction), 0.0) * sun_up;
 	vec3 lifted = point + eye_position + normal * 0.05;
+	// (the near map's own bias is a centimeter or two: five more here, and the
+	// ground at a small thing's foot was taken for lit over its shadow, and
+	// kept its sky's light)
+	vec3 lifted_near = point + eye_position + normal * 0.01;
 	float mapped = 1.0;
 
 	// (what the clouds leave of it round the eye, occlusion_quick.y: where
@@ -262,7 +266,7 @@ void main()
 	{
 		// (how much of the light here is the sun's: a weight; the quick way,
 		// a tap a map)
-		mapped = through_clouds * sun_visibility_taps(light_view_projection * vec4(lifted, 1.0), near_light_view_projection * vec4(lifted, 1.0),
+		mapped = through_clouds * sun_visibility_taps(light_view_projection * vec4(lifted, 1.0), near_light_view_projection * vec4(lifted_near, 1.0),
 			occlusion_quick.x > 0.5);
 	}
 	else
