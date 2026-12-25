@@ -79,14 +79,74 @@ vec3 eye_point(ivec2 pixel, ivec2 size)
 	return eye_point_at(pixel, texelFetch(depth_texture, pixel, 0).r);
 }
 
+// From a pixel's point to its neighbor's a step on, along its own surface:
+// of the two sides the nearer (no facing across an edge to what is behind),
+// but the other where the surface runs on straight there and not on the
+// nearer side (a plane's depth goes by even steps on the screen). The
+// ground's first pixel under a log has the log's nearer above it than the
+// ground's own next one below, and took the log's facing for its own
+vec3 surface_step(ivec2 pixel, ivec2 pixel_step, ivec2 size, vec3 point, float depth)
+{
+	ivec2 last = size - 1;
+	ivec2 on = clamp(pixel + pixel_step, ivec2(0), last);
+	ivec2 back = clamp(pixel - pixel_step, ivec2(0), last);
+	float on_depth = texelFetch(depth_texture, on, 0).r;
+	float back_depth = texelFetch(depth_texture, back, 0).r;
+	vec3 ahead = eye_point_at(on, on_depth) - point;
+	vec3 behind = point - eye_point_at(back, back_depth);
+	float on_bend = abs(2.0 * on_depth - texelFetch(depth_texture, clamp(pixel + 2 * pixel_step, ivec2(0), last), 0).r - depth);
+	float back_bend = abs(2.0 * back_depth - texelFetch(depth_texture, clamp(pixel - 2 * pixel_step, ivec2(0), last), 0).r - depth);
+	bool takes_on = dot(ahead, ahead) < dot(behind, behind);
+
+	if (takes_on ? back_bend < 0.25 * on_bend : on_bend < 0.25 * back_bend)
+	{
+		takes_on = !takes_on;
+	}
+	return takes_on ? ahead : behind;
+}
+
 float luminance(vec3 color)
 {
 	return dot(color, vec3(0.2126, 0.7152, 0.0722));
 }
 
+// The pixel the occlusion is gathered for: its surface's plane, and the way
+// from the eye through the pixels round it (even steps, all at one depth)
+vec3 plane_point;
+vec3 plane_normal;
+vec3 plane_column;
+vec3 plane_row;
+float plane_tolerance;
+
+void gather_plane_begin(vec3 point, vec3 normal, float depth, float pixel_meters)
+{
+	float w = depth * eye_point_depth.w + eye_point_rest.w;
+
+	plane_point = point;
+	plane_normal = normal;
+	plane_column = eye_point_column.xyz / w;
+	plane_row = eye_point_row.xyz / w;
+	plane_tolerance = 0.8 * pixel_meters;
+}
+
+// How much a half size pixel's occlusion is this surface's (by how far off
+// its plane its point is; offset: from this pixel to the one it was found
+// for). By the distance from the eye alone a log and the ground at its foot
+// are one: the log's own, lighter, came onto the ground's first pixels, a
+// pale line between the two. Never none: on leaves and grass, where no two
+// pixels are of one plane, all of them count alike still
+float of_plane(ivec2 offset, float distance_there)
+{
+	vec3 way = plane_point + float(offset.x) * plane_column + float(offset.y) * plane_row;
+	float off = (dot(way, plane_normal) * distance_there * inversesqrt(max(dot(way, way), 1e-10)) - dot(plane_point, plane_normal)) / plane_tolerance;
+
+	return 0.06 + exp(-min(off * off, 40.0));
+}
+
 // The half size occlusion round a pixel (1: none), four by four, the
 // pixel's among the middle four, weighted by how near each distance is to
-// its own (a texel with no point in it, the sky's: weightless)
+// its own and by its lying on the same surface (of_plane; a texel with no
+// point in it, the sky's: weightless)
 float gathered_occlusion(ivec2 pixel, float distance_eye)
 {
 	ivec2 half_size = ivec2(occlusion_size.zw);
@@ -101,7 +161,8 @@ float gathered_occlusion(ivec2 pixel, float distance_eye)
 		{
 			ivec2 at = clamp(half_pixel + ivec2(x, y), ivec2(0), half_size - 1);
 			vec2 there = texelFetch(occlusion_texture, at, 0).rg;
-			float weight = step(0.0, there.y) * exp(-abs(there.y - distance_eye) / tolerance);
+			float weight = step(0.0, there.y) * exp(-abs(there.y - distance_eye) / tolerance)
+				* of_plane(at * 2 - pixel, there.y);
 
 			total += there.x * weight;
 			weights += weight;
@@ -130,9 +191,11 @@ float gathered_occlusion_quick(ivec2 pixel, float distance_eye)
 	for (int k = 0; k < 4; k++)
 	{
 		ivec2 offset = ivec2(k & 1, k >> 1);
-		vec2 there = texelFetch(occlusion_texture, clamp(corner + offset, ivec2(0), half_size - 1), 0).rg;
+		ivec2 at = clamp(corner + offset, ivec2(0), half_size - 1);
+		vec2 there = texelFetch(occlusion_texture, at, 0).rg;
 		float near = (offset.x == 1 ? between.x : 1.0 - between.x) * (offset.y == 1 ? between.y : 1.0 - between.y);
-		float weight = step(0.0, there.y) * exp(-abs(there.y - distance_eye) / tolerance) * (near + 0.02);
+		float weight = step(0.0, there.y) * exp(-abs(there.y - distance_eye) / tolerance) * (near + 0.02)
+			* of_plane(at * 2 - pixel, there.y);
 
 		total += there.x * weight;
 		weights += weight;
@@ -239,14 +302,9 @@ void main()
 		return;
 	}
 
-	// Its facing, from its neighbors' points (the nearer of each pair: no
-	// normal across an edge to what is behind)
-	vec3 right = eye_point(pixel + ivec2(1, 0), size) - point;
-	vec3 left = point - eye_point(pixel - ivec2(1, 0), size);
-	vec3 down = eye_point(pixel + ivec2(0, 1), size) - point;
-	vec3 up = point - eye_point(pixel - ivec2(0, 1), size);
-	vec3 across = dot(right, right) < dot(left, left) ? right : left;
-	vec3 along = dot(down, down) < dot(up, up) ? down : up;
+	// Its facing, from its neighbors' points
+	vec3 across = surface_step(pixel, ivec2(1, 0), size, point, depth);
+	vec3 along = surface_step(pixel, ivec2(0, 1), size, point, depth);
 	vec3 facing_cross = cross(along, across);
 	float pixel_meters = distance_eye * 2.0 / (abs(view_projection[1][1]) * float(size.y));
 	// (no facing to be had, its neighbors in a line (normalized it was not
@@ -291,6 +349,7 @@ void main()
 	float sky = luminance(mix(ground_bounce_color(mapped), sky_color, normal.y * 0.5 + 0.5)) * max(ambient_intensity, 0.05);
 
 	// The sky's share taken by the occlusion
+	gather_plane_begin(point, normal, depth, pixel_meters);
 	float occlusion = occlusion_quick.x > 0.5 ? gathered_occlusion_quick(pixel, distance_eye) : gathered_occlusion(pixel, distance_eye);
 	float sky_taken = (1.0 - occlusion) * occlusion_parameters.z * occlusion_fade;
 	// The sun's taken by what stands in its way near the eye (only where

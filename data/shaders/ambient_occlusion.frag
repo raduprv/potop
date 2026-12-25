@@ -127,11 +127,30 @@ vec3 eye_point(ivec2 pixel, ivec2 size, out float depth)
 	return eye_point_at(pixel, depth);
 }
 
-vec3 eye_point_only(ivec2 pixel, ivec2 size)
+// From a pixel's point to its neighbor's a step on, along its own surface:
+// of the two sides the nearer (no facing across an edge to what is behind),
+// but the other where the surface runs on straight there and not on the
+// nearer side (a plane's depth goes by even steps on the screen). The
+// ground's first pixel under a log has the log's nearer above it than the
+// ground's own next one below, and took the log's facing for its own
+vec3 surface_step(ivec2 pixel, ivec2 pixel_step, ivec2 size, vec3 point, float depth)
 {
-	float depth;
+	ivec2 last = size - 1;
+	ivec2 on = clamp(pixel + pixel_step, ivec2(0), last);
+	ivec2 back = clamp(pixel - pixel_step, ivec2(0), last);
+	float on_depth = texelFetch(depth_texture, on, 0).r;
+	float back_depth = texelFetch(depth_texture, back, 0).r;
+	vec3 ahead = eye_point_at(on, on_depth) - point;
+	vec3 behind = point - eye_point_at(back, back_depth);
+	float on_bend = abs(2.0 * on_depth - texelFetch(depth_texture, clamp(pixel + 2 * pixel_step, ivec2(0), last), 0).r - depth);
+	float back_bend = abs(2.0 * back_depth - texelFetch(depth_texture, clamp(pixel - 2 * pixel_step, ivec2(0), last), 0).r - depth);
+	bool takes_on = dot(ahead, ahead) < dot(behind, behind);
 
-	return eye_point(pixel, size, depth);
+	if (takes_on ? back_bend < 0.25 * on_bend : on_bend < 0.25 * back_bend)
+	{
+		takes_on = !takes_on;
+	}
+	return takes_on ? ahead : behind;
 }
 
 // A four by four pattern (0 .. 15 / 16, each once in every four by four
@@ -220,14 +239,9 @@ void main()
 	{
 		return;
 	}
-	// Its facing, from its neighbors' points (the nearer of each pair: no
-	// normal across an edge to what is behind)
-	vec3 right = eye_point_only(pixel + ivec2(1, 0), size) - point;
-	vec3 left = point - eye_point_only(pixel - ivec2(1, 0), size);
-	vec3 down = eye_point_only(pixel + ivec2(0, 1), size) - point;
-	vec3 up = point - eye_point_only(pixel - ivec2(0, 1), size);
-	vec3 across = dot(right, right) < dot(left, left) ? right : left;
-	vec3 along = dot(down, down) < dot(up, up) ? down : up;
+	// Its facing, from its neighbors' points
+	vec3 across = surface_step(pixel, ivec2(1, 0), size, point, depth);
+	vec3 along = surface_step(pixel, ivec2(0, 1), size, point, depth);
 	float pixel_meters = distance_eye * 2.0 / (abs(view_projection[1][1]) * float(size.y));
 
 	// (on an edge both ways, its facing is not to be had: left open)
