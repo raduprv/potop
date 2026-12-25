@@ -47,6 +47,7 @@ typedef struct
 	int count;
 	float nose_z;                          // no fur past this
 	float eye_bare;                        // nor so near its eyes' middles
+	float eye_ease;                        // from there on it grows to its length in so far
 } flesh_t;
 
 // A kind's tufts at a point: how many a square meter, how long and wide,

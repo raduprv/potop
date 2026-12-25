@@ -55,14 +55,14 @@ static void deer_head(const animal_t *animal, flesh_t *flesh)
 
 		// The brow's edge over the eye, the cheek, the lip
 		furred(cone_add(flesh, BONE_HEAD, moved(head, x * 0.018f, 0.024f, 0.024f), 0.0120f, moved(head, x * 0.017f, 0.020f, 0.046f), 0.0100f, 1.0f), 0.004f, x * 0.3f, 0.2f, -1.0f, 0.90f);
-		furred(cone_add(flesh, BONE_HEAD, moved(head, x * 0.015f, -0.010f, 0.012f), 0.0230f, moved(head, x * 0.005f, -0.008f, 0.078f), 0.0115f, 1.0f), 0.005f, x * 0.2f, -0.3f, -1.0f, 0.90f);
+		furred(cone_add(flesh, BONE_HEAD, moved(head, x * 0.0095f, -0.0070f, 0.010f), 0.0210f, moved(head, x * 0.0045f, -0.0060f, 0.108f), 0.0092f, 1.0f), 0.005f, x * 0.2f, -0.3f, -1.0f, 0.90f);
 		furred(cone_add(flesh, BONE_HEAD, moved(head, x * 0.0055f, -0.008f, 0.096f), 0.0085f, moved(head, x * 0.0058f, -0.0095f, 0.126f), 0.0082f, 1.0f), 0.0024f, 0.0f, -0.2f, -1.0f, 0.92f);
 		// Its ears: long, out to the sides
 		cone = cone_add(flesh, ear, moved(b[ear].place, x * -0.006f, -0.006f, 0.002f), 0.0190f, moved(b[ear].place, x * 0.058f, 0.033f, -0.010f), 0.0012f, x * 1.35f);
 		cone->ear = true;
 		furred(cone, 0.0035f, x * 0.8f, 0.5f, -0.1f, 0.90f);
 	}
-	furred(cone_add(flesh, BONE_JAW, moved(b[BONE_JAW].place, 0.0f, -0.002f, 0.0f), 0.0150f, moved(b[BONE_JAW].place, 0.0f, -0.0025f, 0.099f), 0.0066f, 1.0f), 0.0030f, 0.0f, -0.3f, -1.0f, 0.90f);
+	furred(cone_add(flesh, BONE_JAW, moved(b[BONE_JAW].place, 0.0f, 0.0010f, 0.0f), 0.0135f, moved(b[BONE_JAW].place, 0.0f, -0.0015f, 0.099f), 0.0062f, 0.86f), 0.0030f, 0.0f, -0.3f, -1.0f, 0.90f);
 }
 
 // His antlers, from the head's bone (the left one's): a beam out and up, a
@@ -330,19 +330,9 @@ static vector_t deer_color(const animal_t *animal, vector_t p, vector_t n, int b
 		{
 			eye = fminf(eye, vector_size(vector_subtract(p, animal->eyes[k])));
 		}
-		// A pale ring round the eye, black lids, the gland's slit before it
-		toward(&color, 216.0f, 194.0f, 168.0f, 0.45f * above(0.0145f - eye + 0.003f * ragged, 0.0f, 0.007f));
-		toward(&color, 32.0f, 25.0f, 23.0f, 0.35f * above(0.0088f - eye, 0.0f, 0.0016f));
-		{
-			// (from the eye's own front corner)
-			vector_t corner = vector_of(0.0f, animal->eyes[0].y - head.y - 0.0014f, animal->eyes[0].z - head.z + 0.0062f);
-			vector_t along = vector_of(0.0f, -0.0050f, 0.0085f);
-			vector_t at = vector_of(0.0f, y - corner.y, z - corner.z);
-			float t = number_clamp(vector_dot(at, along) / vector_dot(along, along), 0.0f, 1.0f);
-			float slit = vector_size(vector_subtract(at, vector_scale(along, t)));
-
-			toward(&color, 58.0f, 43.0f, 35.0f, 0.75f * above(0.0017f - 0.0012f * t - slit, 0.0f, 0.0014f) * above(side, 0.010f, 0.004f));
-		}
+		// A pale ring round the eye, dark lids
+		toward(&color, 206.0f, 178.0f, 148.0f, 0.38f * above(0.0150f - eye + 0.004f * ragged, 0.0f, 0.007f));
+		toward(&color, 54.0f, 40.0f, 33.0f, 0.80f * above(0.0100f - eye + 0.0008f * ragged, 0.0f, 0.0022f));
 		// Its nose, black
 		toward(&color, 38.0f, 34.0f, 35.0f, above(z, 0.1310f, 0.0022f) * above(1.0f - vector_size(vector_of(side / 0.0105f, (y - 0.0002f + 0.25f * side) / 0.0068f, 0.0f)), 0.0f, 0.16f));
 		{
@@ -452,7 +442,7 @@ const animal_kind_t animal_deer = {
 	.bones = deer_bones, .flesh = deer_flesh, .color = deer_color, .tuft = deer_tuft, .moves = deer_moves, .size = DEER_SIZE,
 	.cell_meters = 0.0048f, .fold_least = 0.50f,
 	.eye_meters = 0.0086f, .eye_shown = 0.0018f, .eye_from = { 0.012f, 0.013f, 0.040f }, .eye_out = { 0.86f, 0.12f, 0.49f }, .eye_tilt = 0.30f, .eye_open = 0.89f,
-	.pupil = { 0.27f, 0.15f }, .iris = { { 64.0f, 40.0f, 24.0f }, { 124.0f, 82.0f, 46.0f } }, .lids = { 150.0f, 112.0f, 82.0f },
+	.pupil = { 0.27f, 0.15f }, .iris = { { 64.0f, 40.0f, 24.0f }, { 124.0f, 82.0f, 46.0f } }, .lids = { 58.0f, 43.0f, 35.0f },
 	.nose_z = 0.3635f, .nose_y = 0.5735f, .whiskers = { 0.0100f, 0.5750f, 0.343f }, .whiskers_meters = 0.022f,
 	.strips = {
 		{ { 150.0f, 88.0f, 50.0f }, { 192.0f, 118.0f, 70.0f } }, { { 120.0f, 70.0f, 40.0f }, { 160.0f, 96.0f, 56.0f } },
@@ -468,7 +458,7 @@ const animal_kind_t animal_stag = {
 	.finer = stag_antler_at, .finer_times = 2.6f,
 	.cell_meters = 0.0048f, .fold_least = 0.50f,
 	.eye_meters = 0.0086f, .eye_shown = 0.0018f, .eye_from = { 0.012f, 0.013f, 0.040f }, .eye_out = { 0.86f, 0.12f, 0.49f }, .eye_tilt = 0.30f, .eye_open = 0.89f,
-	.pupil = { 0.27f, 0.15f }, .iris = { { 64.0f, 40.0f, 24.0f }, { 124.0f, 82.0f, 46.0f } }, .lids = { 150.0f, 112.0f, 82.0f },
+	.pupil = { 0.27f, 0.15f }, .iris = { { 64.0f, 40.0f, 24.0f }, { 124.0f, 82.0f, 46.0f } }, .lids = { 58.0f, 43.0f, 35.0f },
 	.nose_z = 0.3635f, .nose_y = 0.5735f, .whiskers = { 0.0100f, 0.5750f, 0.343f }, .whiskers_meters = 0.022f,
 	.strips = {
 		{ { 150.0f, 88.0f, 50.0f }, { 192.0f, 118.0f, 70.0f } }, { { 120.0f, 70.0f, 40.0f }, { 160.0f, 96.0f, 56.0f } },
