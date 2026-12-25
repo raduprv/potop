@@ -456,6 +456,11 @@ bool gpu_statistics_begin_frame(bool known[GPU_STATISTICS_SLOTS], uint64_t count
 void gpu_statistics_begin(uint32_t slot);
 void gpu_statistics_end(uint32_t slot);
 
+// The blocks pushed (gpu_push_block) are written straight into the card's
+// memory where the CPU can (the engine's own Vulkan backend); in_ram: into
+// the CPU's, the card reading them over the bus, as it was (to compare)
+void gpu_uniforms_in_ram(bool in_ram);
+
 // The texture table (the engine's own Vulkan backend alone): every texture
 // put in it can be read by any vertex or fragment shader, by the slot it
 // was given (common.glsl, TABLE_SET), with nothing bound for it by the

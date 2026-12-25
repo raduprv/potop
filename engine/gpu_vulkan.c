@@ -40,6 +40,8 @@
 #include <vulkan/vulkan.h>
 
 #define MEMORY_BLOCK_BYTES (64u * 1024u * 1024u)
+#define SMALL_HEAP_BYTES (512u * 1024u * 1024u)
+#define SMALL_HEAP_BLOCK_BYTES (8u * 1024u * 1024u)
 // (as large a share of a block: its own allocation)
 #define MEMORY_DEDICATED_BYTES (8u * 1024u * 1024u)
 #define UNIFORM_CHUNK_BYTES (1024u * 1024u)
@@ -217,7 +219,8 @@ typedef struct uniform_chunk_t
 {
 	VkBuffer buffer;
 	allocation_t allocation;
-	uint8_t *mapped;
+	uint8_t *mapped;               // written, never read: it may be the card's own memory
+	bool on_card;                  // asked for there (uniforms_in_ram not set when it was made)
 	uint32_t used;
 	VkDescriptorSet sets[UNIFORM_SLOTS + 1];
 	struct uniform_chunk_t *next;
@@ -270,6 +273,9 @@ struct SDL_GPUCommandBuffer
 	uint32_t uniform_size[STAGE_COUNT][UNIFORM_SLOTS];
 	uint32_t uniform_offset[STAGE_COUNT][UNIFORM_SLOTS];
 	bool uniforms_changed[STAGE_COUNT];
+	// ...and the blocks themselves, to put into a new chunk (the last in the
+	// struct: 48 KB, looked at when a chunk is full alone)
+	uint8_t last_blocks[STAGE_COUNT][UNIFORM_SLOTS][UNIFORM_RANGE_BYTES];
 };
 
 typedef struct
@@ -322,6 +328,8 @@ struct SDL_GPUDevice
 	VkDescriptorSetLayout uniform_layouts[UNIFORM_SLOTS + 1];
 	VkDescriptorPool uniform_pool;
 	uniform_chunk_t *free_chunks;
+	bool uniforms_in_ram;              // the pushed blocks in the CPU's memory, as they were (the console's uniforms ram)
+	bool uniforms_told;                // where they are, logged once
 	uint32_t uniform_alignment;        // a pushed block's place is a multiple of it (a power of two)
 	upload_chunk_t *free_upload_chunks;
 	SDL_GPUTexture *nothing_texture;   // in the slots nothing was bound to
@@ -665,7 +673,19 @@ static bool memory_allocate(const VkMemoryRequirements *requirements, VkMemoryPr
 			return true;
 		}
 	}
-	block = block_create(MEMORY_BLOCK_BYTES, memory_type, for_textures, false);
+	{
+		// (of a small heap, the 256 MB of the card's memory the CPU sees
+		// where it does not see all of it, small blocks: the driver wants
+		// some of it too)
+		VkDeviceSize heap = vk->memory_properties.memoryHeaps[vk->memory_properties.memoryTypes[memory_type].heapIndex].size;
+		VkDeviceSize block_bytes = heap <= SMALL_HEAP_BYTES ? SMALL_HEAP_BLOCK_BYTES : MEMORY_BLOCK_BYTES;
+
+		if (requirements->size > block_bytes)
+		{
+			block_bytes = MEMORY_BLOCK_BYTES;
+		}
+		block = block_create(block_bytes, memory_type, for_textures, false);
+	}
 	return block != NULL && block_take(block, requirements->size, requirements->alignment, allocation);
 }
 
@@ -1861,13 +1881,16 @@ static void destroy_buffer(void *object)
 	SDL_free(buffer);
 }
 
-// Whose memory a buffer is in: the card's; the CPU's to write (uploads, the
-// pushed blocks: memory that is slow to read back); the CPU's to read
+// Whose memory a buffer is in: the card's; the card's written straight by
+// the CPU, where the card has such memory and there is room, else the next
+// (the pushed blocks: never read back, each byte would come over the bus);
+// the CPU's to write (uploads: memory that is slow to read back); the CPU's to read
 // (downloads: cached memory where the card has it, as SDL_GPU asks for its
 // transfer buffers, or every byte read is a trip to uncached memory)
 typedef enum
 {
 	BUFFER_ON_CARD = 0,
+	BUFFER_ON_CARD_WRITTEN_BY_CPU,
 	BUFFER_WRITTEN_BY_CPU,
 	BUFFER_READ_BY_CPU
 } buffer_place_t;
@@ -1895,9 +1918,17 @@ static bool make_buffer(VkDeviceSize size, VkBufferUsageFlags usage, buffer_plac
 		return false;
 	}
 	vkGetBufferMemoryRequirements(vk->device, *buffer_out, &requirements);
-	if (!memory_allocate(&requirements, place != BUFFER_ON_CARD ? VK_MEMORY_PROPERTY_HOST_VISIBLE_BIT | VK_MEMORY_PROPERTY_HOST_COHERENT_BIT
-			: VK_MEMORY_PROPERTY_DEVICE_LOCAL_BIT, place == BUFFER_READ_BY_CPU ? VK_MEMORY_PROPERTY_HOST_CACHED_BIT : 0, false, allocation)
-		|| vkBindBufferMemory(vk->device, *buffer_out, allocation->block->memory, allocation->offset) != VK_SUCCESS)
+	SDL_zerop(allocation);
+	if (!(place == BUFFER_ON_CARD_WRITTEN_BY_CPU && memory_allocate(&requirements, VK_MEMORY_PROPERTY_DEVICE_LOCAL_BIT
+				| VK_MEMORY_PROPERTY_HOST_VISIBLE_BIT | VK_MEMORY_PROPERTY_HOST_COHERENT_BIT, 0, false, allocation))
+		&& !memory_allocate(&requirements, place != BUFFER_ON_CARD ? VK_MEMORY_PROPERTY_HOST_VISIBLE_BIT | VK_MEMORY_PROPERTY_HOST_COHERENT_BIT
+			: VK_MEMORY_PROPERTY_DEVICE_LOCAL_BIT, place == BUFFER_READ_BY_CPU ? VK_MEMORY_PROPERTY_HOST_CACHED_BIT : 0, false, allocation))
+	{
+		vkDestroyBuffer(vk->device, *buffer_out, NULL);
+		*buffer_out = VK_NULL_HANDLE;
+		return false;
+	}
+	if ( vkBindBufferMemory(vk->device, *buffer_out, allocation->block->memory, allocation->offset) != VK_SUCCESS)
 	{
 		vkDestroyBuffer(vk->device, *buffer_out, NULL);
 		*buffer_out = VK_NULL_HANDLE;
@@ -2772,21 +2803,37 @@ bool backend_wait_and_acquire_swapchain_texture(SDL_GPUCommandBuffer *command_bu
 
 static uniform_chunk_t *chunk_take(SDL_GPUCommandBuffer *command_buffer)
 {
-	uniform_chunk_t *chunk = vk->free_chunks;
+	uniform_chunk_t **link = &vk->free_chunks;
+	uniform_chunk_t *chunk;
 
+	// (one of the memory wanted: all of them, unless the console changed it)
+	while (*link != NULL && (*link)->on_card == vk->uniforms_in_ram)
+	{
+		link = &(*link)->next;
+	}
+	chunk = *link;
 	if (chunk != NULL)
 	{
-		vk->free_chunks = chunk->next;
+		*link = chunk->next;
 	}
 	else
 	{
 		chunk = SDL_calloc(1, sizeof(*chunk));
-		if (chunk == NULL || !make_buffer(UNIFORM_CHUNK_BYTES, VK_BUFFER_USAGE_UNIFORM_BUFFER_BIT, BUFFER_WRITTEN_BY_CPU, &chunk->buffer, &chunk->allocation))
+		if (chunk == NULL || !make_buffer(UNIFORM_CHUNK_BYTES, VK_BUFFER_USAGE_UNIFORM_BUFFER_BIT,
+				vk->uniforms_in_ram ? BUFFER_WRITTEN_BY_CPU : BUFFER_ON_CARD_WRITTEN_BY_CPU, &chunk->buffer, &chunk->allocation))
 		{
 			SDL_free(chunk);
 			return NULL;
 		}
 		chunk->mapped = allocation_mapped(&chunk->allocation);
+		chunk->on_card = !vk->uniforms_in_ram;
+	}
+	if (!vk->uniforms_told)
+	{
+		VkMemoryPropertyFlags flags = vk->memory_properties.memoryTypes[chunk->allocation.block->memory_type].propertyFlags;
+		vk->uniforms_told = true;
+		SDL_Log("Vulkan: the pushed blocks (uniforms) are in %s",
+			(flags & VK_MEMORY_PROPERTY_DEVICE_LOCAL_BIT) != 0 ? "the card's memory" : "the CPU's memory");
 	}
 	chunk->used = 0;
 	chunk->next = command_buffer->chunks;
@@ -2846,31 +2893,41 @@ static void push_block(SDL_GPUCommandBuffer *command_buffer, stage_t stage, uint
 	// its start)
 	if (command_buffer->chunks == NULL || command_buffer->chunks->used + 2 * UNIFORM_RANGE_BYTES > UNIFORM_CHUNK_BYTES)
 	{
-		uniform_chunk_t *full = command_buffer->chunks;
+		bool first = command_buffer->chunks == NULL;
 
 		if (chunk_take(command_buffer) == NULL)
 		{
 			return;
 		}
-		// The blocks pushed before follow into the new chunk, copied from
-		// the full one: a stage's set reads all of its blocks from one
+		// The blocks pushed before follow into the new chunk, from
+		// their copy here: a stage's set reads all of its blocks from one
 		for (int other_stage = 0; other_stage < STAGE_COUNT; other_stage++)
 		{
 			for (uint32_t other = 0; other < UNIFORM_SLOTS; other++)
 			{
 				uint32_t size = command_buffer->uniform_size[other_stage][other];
 
-				if (full != NULL && size > 0 && !(other_stage == (int)stage && other == slot))
+				if (!first && size > 0 && !(other_stage == (int)stage && other == slot))
 				{
 					place_block(command_buffer, (stage_t)other_stage, other,
-						full->mapped + command_buffer->uniform_offset[other_stage][other], size);
+						command_buffer->last_blocks[other_stage][other], size);
 				}
 			}
 			command_buffer->uniforms_changed[other_stage] = true;
 		}
 	}
+	SDL_memcpy(command_buffer->last_blocks[stage][slot], data, length);
 	place_block(command_buffer, stage, slot, data, length);
 	command_buffer->uniforms_changed[stage] = true;
+}
+
+void backend_uniforms_in_ram(bool in_ram)
+{
+	if (vk != NULL && vk->uniforms_in_ram != in_ram)
+	{
+		vk->uniforms_in_ram = in_ram;
+		vk->uniforms_told = false;
+	}
 }
 
 void backend_push_vertex_uniform_data(SDL_GPUCommandBuffer *command_buffer, Uint32 slot_index, const void *data, Uint32 length)
