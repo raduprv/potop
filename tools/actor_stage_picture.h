@@ -52,6 +52,7 @@ typedef struct
 	float at[3];                           // what is looked at
 	float yaw;                             // which way it faces
 	bool turning;                          // the eye stays where it is as it turns
+	float shadow_meters;                   // shadows so far round it (0: near it)
 } stage_eye_t;
 
 typedef struct

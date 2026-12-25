@@ -7,6 +7,7 @@
 #include <stdbool.h>
 #include <stdint.h>
 
+#include "actor_stage_farm.h"
 #include "terrain.h"
 
 #define STAGE_START_X 32.0f                // where the actor begins, facing +Z
@@ -23,7 +24,8 @@ typedef enum
 	STAGE_STONES,
 	STAGE_LOGS,
 	STAGE_LEDGE,
-	STAGE_WILD                             // twice as wide: trunks, logs, rocks, a fence with one side open
+	STAGE_WILD,                            // twice as wide: trunks, logs, rocks, a fence with one side open
+	STAGE_FARM                             // a building's module in the middle (stage_ground_t.farm)
 } stage_scene_t;
 
 typedef enum
@@ -50,6 +52,7 @@ typedef struct
 	stage_thing_t things[STAGE_THINGS_MOST];
 	int thing_count;
 	const terrain_t *terrain;
+	const stage_farm_t *farm;              // STAGE_FARM's
 	// All of it as triangles, for drawing
 	float (*places)[3];
 	float (*normals)[3];
@@ -59,7 +62,7 @@ typedef struct
 	uint32_t index_count;
 } stage_ground_t;
 
-bool stage_ground_create(stage_ground_t *ground, terrain_t *terrain, stage_scene_t scene);
+bool stage_ground_create(stage_ground_t *ground, terrain_t *terrain, stage_scene_t scene, const stage_farm_t *farm);
 void stage_ground_destroy(stage_ground_t *ground, terrain_t *terrain);
 
 // The highest of what is there: the ground (its height given) or a thing on it

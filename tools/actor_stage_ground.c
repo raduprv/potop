@@ -230,7 +230,8 @@ static bool ground_mesh(stage_ground_t *ground)
 {
 	static const uint8_t own[3] = { 0, 0, 0 };
 	const int side = (int)((float)(ground->terrain->size - 1) / GROUND_STEP_METERS);
-	size_t most = (size_t)(side + 1) * (size_t)(side + 1) + (size_t)ground->thing_count * THING_ROUND * (THING_RINGS + 6);
+	size_t most = (size_t)(side + 1) * (size_t)(side + 1) + (size_t)ground->thing_count * THING_ROUND * (THING_RINGS + 6)
+		+ (ground->farm != NULL ? 3 * (size_t)ground->farm->triangle_count : 0);
 
 	ground->places = malloc(most * sizeof(*ground->places));
 	ground->normals = malloc(most * sizeof(*ground->normals));
@@ -280,10 +281,32 @@ static bool ground_mesh(stage_ground_t *ground)
 			draw_block(ground, thing, base);
 		}
 	}
+	for (uint32_t t = 0; ground->farm != NULL && t < ground->farm->triangle_count; t++)
+	{
+		const float (*p)[3] = (const float (*)[3])&ground->farm->corners[t * 3];
+		uint32_t corners[3];
+		float a[3];
+		float b[3];
+
+		if (!ground->farm->shown[t])
+		{
+			continue;
+		}
+		for (int k = 0; k < 3; k++)
+		{
+			a[k] = p[1][k] - p[0][k];
+			b[k] = p[2][k] - p[0][k];
+		}
+		for (int c = 0; c < 3; c++)
+		{
+			corners[c] = corner_add(ground, p[c][0], p[c][1], p[c][2], a[1] * b[2] - a[2] * b[1], a[2] * b[0] - a[0] * b[2], a[0] * b[1] - a[1] * b[0], ground->farm->colors[t]);
+		}
+		triangle_add(ground, corners[0], corners[1], corners[2]);
+	}
 	return true;
 }
 
-bool stage_ground_create(stage_ground_t *ground, terrain_t *terrain, stage_scene_t scene)
+bool stage_ground_create(stage_ground_t *ground, terrain_t *terrain, stage_scene_t scene, const stage_farm_t *farm)
 {
 	memset(ground, 0, sizeof(*ground));
 	if (!terrain_create(terrain, scene == STAGE_WILD ? STAGE_WILD_CELLS : STAGE_CELLS, 1.0f))
@@ -291,6 +314,7 @@ bool stage_ground_create(stage_ground_t *ground, terrain_t *terrain, stage_scene
 		return false;
 	}
 	ground->scene = scene;
+	ground->farm = farm;
 	ground->terrain = terrain;
 	for (int32_t j = 0; j < terrain->size; j++)
 	{

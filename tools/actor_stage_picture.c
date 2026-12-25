@@ -341,7 +341,7 @@ static void draw_animal(const lens_t *lens, const stage_mesh_t *mesh, uint32_t f
 	free(seen);
 }
 
-static void sun_lens(lens_t *lens, const float at[3])
+static void sun_lens(lens_t *lens, const float at[3], float meters)
 {
 	const float upright[3] = { 0.0f, 1.0f, 0.0f };
 	float direction[3] = { sun_direction[0], sun_direction[1], sun_direction[2] };
@@ -354,7 +354,7 @@ static void sun_lens(lens_t *lens, const float at[3])
 	}
 	lens_aim(lens, eye, at, upright);
 	lens->flat = true;
-	lens->scale = (float)SHADOW_CELLS / SHADOW_METERS;
+	lens->scale = (float)SHADOW_CELLS / meters;
 	lens->middle[0] = lens->middle[1] = 0.5f * (float)SHADOW_CELLS;
 }
 
@@ -654,7 +654,7 @@ static void cast_shadows(stage_picture_t *picture, const stage_mesh_t *mesh, con
 {
 	const int whole[4] = { 0, 0, SHADOW_CELLS, SHADOW_CELLS };
 
-	sun_lens(sun, eye->at);
+	sun_lens(sun, eye->at, eye->shadow_meters > 0.0f ? eye->shadow_meters : SHADOW_METERS);
 	for (size_t i = 0; i < (size_t)SHADOW_CELLS * SHADOW_CELLS; i++)
 	{
 		picture->shadows[i] = 1e9f;

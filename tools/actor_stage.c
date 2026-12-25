@@ -16,6 +16,12 @@
 // looks at so high over its feet, so far ahead of its middle. --trace: what
 // it does, each step.
 //
+// The farm (farm TYPE): a building's module (data/modules/cow_farm.pmod; its
+// models, made by tools/potop_house, in DIR/objects/) and the animals that
+// live by it, each by its own mind (game/animals.c): --seconds how long,
+// --open its byre's doors open; --trace in the way of potop --trace, for
+// tools/animal_trace.py. Looked at from --near 8 on, the whole yard.
+//
 // DIR holds actors.ini (or TYPE.ini) and actors/TYPE.pact. The acts:
 // tools/actor_stage --list.
 
@@ -26,11 +32,13 @@
 #include <stdlib.h>
 
 #include "../game/game.h"
+#include "actor_stage_farm.h"
 #include "actor_stage_ground.h"
 #include "actor_stage_picture.h"
 
 #define STEP_SECONDS (1.0f / 60.0f)
 #define VAULT_BACK_METERS 7.0f             // so much further off it begins, to come at the ledge running
+#define HERD_MOST 12                       // animals drawn at the farm
 #define DOWN_METERS 0.006f                 // a sole this near the ground is down
 
 typedef enum
@@ -76,6 +84,7 @@ static const act_t acts[] = {
 	{ "hunt", "a fox and a hare, each by its own mind (game/wild.c)", ACT_ENGINE, STAGE_WILD, 70.0f, NULL },
 	{ "flee", "a bear by its own mind (game/bear.c), badly hurt: away, someone after it", ACT_ENGINE, STAGE_WILD, 24.0f, NULL },
 	{ "charge", "a bear provoked: at someone who stands, then runs, then stands", ACT_ENGINE, STAGE_WILD, 40.0f, NULL },
+	{ "farm", "a cow farm and its animals, by their own minds (game/animals.c)", ACT_ENGINE, STAGE_FARM, 120.0f, NULL },
 	{ "circle", "trotting and running round curves", ACT_ENGINE, STAGE_FLAT, 12.0f, NULL }
 };
 
@@ -251,6 +260,22 @@ bool physics_cast_segment(physics_t *physics, const float from[3], const float t
 	const int steps = SDL_max((int)(length / 0.01f), 1);
 
 	stage_rays++;
+	if (stage_ground->farm != NULL)
+	{
+		float share = stage_farm_cast(stage_ground->farm, from, to);
+
+		if (share < 0.0f)
+		{
+			return false;
+		}
+		SDL_zerop(hit_out);
+		for (int axis = 0; axis < 3; axis++)
+		{
+			hit_out->point[axis] = from[axis] + (to[axis] - from[axis]) * share;
+		}
+		hit_out->fraction = share;
+		return true;
+	}
 	for (int k = 0; k <= steps; k++)
 	{
 		float share = (float)k / (float)steps;
@@ -299,7 +324,13 @@ float navigation_surface_height_on(const navigation_t *navigation, const terrain
 {
 	float ground = terrain_sample_height_meters(terrain, x, z);
 	float top = stage_ground_top(stage_ground, x, z, ground);
-	bool on = top > ground + 0.002f && top <= near_height + (agent != NULL ? agent->step_meters : 0.4f);
+	bool on;
+
+	if (stage_ground->farm != NULL)
+	{
+		top = stage_farm_floor(stage_ground->farm, x, z, near_height + (agent != NULL ? agent->step_meters : 0.4f), ground);
+	}
+	on = top > ground + 0.002f && top <= near_height + (agent != NULL ? agent->step_meters : 0.4f);
 
 	if (object_out != NULL)
 	{
@@ -319,6 +350,11 @@ bool navigation_passable(const navigation_t *navigation, const terrain_t *terrai
 {
 	// (what it cannot step on, its half width round)
 	const float reach = agent != NULL ? agent->radius_meters : 0.1f;
+
+	if (stage_ground->farm != NULL)
+	{
+		return !stage_farm_blocked(stage_ground->farm, x, z, reach, near_height + (agent != NULL ? agent->step_meters : 0.3f), near_height + 1.2f);
+	}
 
 	for (int k = 0; k < 9; k++)
 	{
@@ -424,10 +460,11 @@ static bool chaser_steps;
 static int mind_rounds;
 static bool mind_told;
 static float mind_light = 1.0f;
+static uint32_t mind_first;                // the stage's own actor: the first one spawned at the farm (0: it is out already)
 
 static bool mind_wanted(const act_t *act)
 {
-	return act->scene == STAGE_WILD;
+	return act->scene == STAGE_WILD || act->scene == STAGE_FARM;
 }
 
 // The one after it: stands, comes at a walk, rushes it, gives up, comes
@@ -446,6 +483,10 @@ static void chaser_move(const actor_t *actor, float seconds)
 	else if (SDL_strcmp(mind_act->name, "hunt") == 0)
 	{
 		speed = 0.0f;
+	}
+	else if (mind_act->scene == STAGE_FARM)
+	{
+		return;
 	}
 	else if (SDL_strcmp(mind_act->name, "flee") == 0)
 	{
@@ -681,12 +722,101 @@ void potop_actor_set_running(potop_t *potop, uint32_t id, bool running)
 
 uint32_t potop_actor_spawn(potop_t *potop, const char *type_name, float x, float z, float yaw_radians)
 {
-	return 0;
+	int type = actors_find_type(mind_actors, type_name);
+
+	if (mind_first != 0)
+	{
+		actor_t *actor = mind_actor(mind_first);
+		uint32_t id = mind_first;
+
+		mind_first = 0;
+		if (actor->type == type)
+		{
+			actor->x = x;
+			actor->z = z;
+			actor->yaw_radians = yaw_radians;
+			return id;
+		}
+	}
+	return type >= 0 ? actors_add(mind_actors, stage_ground->terrain, type, x, z, yaw_radians) : 0;
+}
+
+bool potop_actor_remove(potop_t *potop, uint32_t id)
+{
+	return actors_remove(mind_actors, id);
+}
+
+bool potop_actor_walk_straight(potop_t *potop, uint32_t id, const float (*points)[2], int count)
+{
+	return actors_walk_straight(mind_actors, id, points, count);
+}
+
+// The farm: the one object there is
+int potop_objects_near(const potop_t *potop, float x, float z, float radius, uint32_t *ids_out, int maximum)
+{
+	ids_out[0] = 1;
+	return stage_ground->farm != NULL && maximum > 0 ? 1 : 0;
+}
+
+bool potop_object_get(potop_t *potop, uint32_t id, potop_object_info_t *info_out)
+{
+	SDL_zerop(info_out);
+	if (stage_ground->farm == NULL || id != 1)
+	{
+		return false;
+	}
+	info_out->id = id;
+	SDL_strlcpy(info_out->type_name, "cow_farm", sizeof(info_out->type_name));
+	info_out->x = stage_ground->farm->x;
+	info_out->y = stage_ground->farm->y;
+	info_out->z = stage_ground->farm->z;
+	info_out->scale = 1.0f;
+	return true;
+}
+
+bool potop_object_spot_get(potop_t *potop, uint32_t id, int index, potop_spot_t *spot_out)
+{
+	const stage_farm_t *farm = stage_ground->farm;
+	const object_file_spot_t *spot;
+
+	if (farm == NULL || index < 0 || index >= farm->spot_count)
+	{
+		return false;
+	}
+	spot = &farm->spots[index];
+	SDL_zerop(spot_out);
+	SDL_strlcpy(spot_out->name, spot->name, sizeof(spot_out->name));
+	spot_out->x = farm->x + spot->position[0];
+	spot_out->y = farm->y + spot->position[1];
+	spot_out->z = farm->z + spot->position[2];
+	spot_out->yaw_radians = degrees_to_radians(spot->yaw_degrees);
+	spot_out->half_width = spot->extents[0];
+	spot_out->half_depth = spot->extents[1];
+	for (int k = 0; k < POTOP_SPOT_LINKS; k++)
+	{
+		spot_out->links[k] = spot->links[k];
+	}
+	return true;
+}
+
+int potop_object_spot_find(potop_t *potop, uint32_t id, const char *name, int from)
+{
+	const stage_farm_t *farm = stage_ground->farm;
+
+	for (int k = SDL_max(from, 0); farm != NULL && k < farm->spot_count; k++)
+	{
+		if (SDL_strcmp(farm->spots[k].name, name) == 0)
+		{
+			return k;
+		}
+	}
+	return -1;
 }
 
 void potop_light_at(const potop_t *potop, float x, float y, float z, potop_light_info_t *light_out)
 {
 	SDL_zerop(light_out);
+	light_out->daylight = 1.0f;
 }
 
 void potop_notify(potop_t *potop, const char *text, float seconds, potop_notify_style_t style)
@@ -705,6 +835,13 @@ float potop_world_ground_height(const potop_t *potop, float x, float z)
 void game_trace_event(game_t *game, potop_t *potop, uint32_t actor_id, const char *text)
 {
 	mind_rounds++;
+	if (mind_told && stage_ground->farm != NULL)
+	{
+		const actor_t *actor = mind_actor(actor_id);
+
+		printf("e %.2f %u %s %.3f %.3f %s\n", mind_seconds, actor_id, wanted_type, (double)actor->x, (double)actor->z, text);
+		return;
+	}
 	if (mind_told && SDL_strcmp(text, "wild_round") != 0)
 	{
 		printf("event %.2f %u %s\n", mind_seconds, actor_id, text);
@@ -990,6 +1127,152 @@ static void pose_mesh(const actor_t *actor, stage_mesh_t *mesh)
 	}
 }
 
+// ---------------------------------------------------------------------------
+// The farm's animals
+
+// Room for so many of a mesh in one
+static bool herd_create(stage_mesh_t *herd, const stage_mesh_t *one, uint32_t count)
+{
+	uint32_t vertices = one->vertex_count * count;
+
+	*herd = *one;
+	herd->source = SDL_malloc(vertices * sizeof(*herd->source));
+	herd->indices = SDL_malloc((size_t)one->index_count * count * sizeof(*herd->indices));
+	herd->fur = one->fur != NULL ? SDL_malloc(vertices * sizeof(*herd->fur)) : NULL;
+	herd->combed = SDL_malloc(vertices * sizeof(*herd->combed));
+	herd->places = SDL_malloc(vertices * sizeof(*herd->places));
+	herd->normals = SDL_malloc(vertices * sizeof(*herd->normals));
+	return herd->source != NULL && herd->indices != NULL && herd->combed != NULL && herd->places != NULL && herd->normals != NULL && (one->fur == NULL || herd->fur != NULL);
+}
+
+static void herd_destroy(stage_mesh_t *herd)
+{
+	SDL_free(herd->source);
+	SDL_free(herd->indices);
+	SDL_free(herd->fur);
+	SDL_free(herd->combed);
+	SDL_free(herd->places);
+	SDL_free(herd->normals);
+}
+
+// All of them as they are now, in one mesh (their skins first, then what is
+// cut out)
+static void herd_pose(stage_mesh_t *herd, const stage_mesh_t *one, const actors_t *actors, uint32_t most)
+{
+	uint32_t count = SDL_min((uint32_t)actors->count, most);
+	uint32_t rest = one->index_count - one->skin_index_count;
+
+	for (uint32_t k = 0; k < count; k++)
+	{
+		uint32_t first = k * one->vertex_count;
+		stage_mesh_t slice = *one;
+
+		slice.places = herd->places + first;
+		slice.normals = herd->normals + first;
+		slice.combed = herd->combed + first;
+		SDL_memcpy(herd->source + first, one->source, one->vertex_count * sizeof(*one->source));
+		if (one->fur != NULL)
+		{
+			SDL_memcpy(herd->fur + first, one->fur, one->vertex_count * sizeof(*one->fur));
+		}
+		pose_mesh(&actors->actors[k], &slice);
+		for (uint32_t i = 0; i < one->index_count; i++)
+		{
+			uint32_t at = i < one->skin_index_count ? k * one->skin_index_count + i : count * one->skin_index_count + k * rest + i - one->skin_index_count;
+
+			herd->indices[at] = one->indices[i] + first;
+		}
+	}
+	herd->vertex_count = count * one->vertex_count;
+	herd->index_count = count * one->index_count;
+	herd->skin_index_count = count * one->skin_index_count;
+}
+
+// Whether a part of its body is in a wall, a fence, a trough or another of
+// them: along its middle, its half width round (what its own looks ahead
+// do not say)
+static const char *body_in(const actors_t *actors, const actor_t *actor)
+{
+	const actor_type_t *type = &actors->types[actor->type];
+	const actor_model_t *model = &actors->models[type->model];
+	float back = model->bounds_minimum.z * type->scale;
+	float front = model->bounds_maximum.z * type->scale;
+	float half = 0.4f * (model->bounds_maximum.x - model->bounds_minimum.x) * type->scale;
+	float sine = SDL_sinf(actor->yaw_radians);
+	float cosine = SDL_cosf(actor->yaw_radians);
+
+	for (int k = 0; k < 5; k++)
+	{
+		float along = back + half + (front - back - 2.0f * half) * (float)k / 4.0f;
+		float x = actor->x + sine * along;
+		float z = actor->z + cosine * along;
+
+		if (stage_farm_blocked(stage_ground->farm, x, z, half, actor->y + 0.5f, actor->y + 0.9f))
+		{
+			return k == 4 ? "head_in_wall" : (k == 0 ? "rump_in_wall" : "side_in_wall");
+		}
+		for (int i = 0; i < actors->count; i++)
+		{
+			const actor_t *other = &actors->actors[i];
+			float other_sine = SDL_sinf(other->yaw_radians);
+			float other_cosine = SDL_cosf(other->yaw_radians);
+			float dx = x - other->x;
+			float dz = z - other->z;
+			float other_along = SDL_clamp(dx * other_sine + dz * other_cosine, back + half, front - half);
+			float aside_x = dx - other_sine * other_along;
+			float aside_z = dz - other_cosine * other_along;
+
+			if (other != actor && aside_x * aside_x + aside_z * aside_z < 4.0f * half * half * 0.8f)
+			{
+				return "in_another";
+			}
+		}
+	}
+	return NULL;
+}
+
+static void farm_trace(const game_t *game, const actors_t *actors, float seconds)
+{
+	for (int i = 0; i < game->animal_count; i++)
+	{
+		const actor_t *actor = mind_actor(game->animals[i].actor_id);
+		const char *in = body_in(actors, actor);
+
+		printf("a %.2f %u %s %s %.3f %.3f %d 12.000 %.3f %.3f\n", (double)seconds, actor->id, wanted_type, game_animal_state_name(game->animals[i].state),
+			(double)actor->x, (double)actor->z, actor->moving || actor->wandering ? 1 : 0, (double)actor->yaw_radians, (double)actor->y);
+		printf("c %.2f %u %s %.3f %s\n", (double)seconds, actor->id, mind_actors->models[mind_actors->types[actor->type].model].actions[actor->action].name,
+			(double)actor->speed, in != NULL ? in : "-");
+	}
+}
+
+// The places and what is in the way, as game/trace.c ends its file
+static void farm_trace_end(const stage_farm_t *farm)
+{
+	const float cell = 0.1f;
+	const int cells = 260;
+
+	for (int k = 0; k < farm->spot_count; k++)
+	{
+		const object_file_spot_t *spot = &farm->spots[k];
+
+		printf("s 1 %s %s %.3f %.3f %.3f %.3f %.3f\n", wanted_type, spot->name, (double)(farm->x + spot->position[0]), (double)(farm->z + spot->position[2]),
+			(double)degrees_to_radians(spot->yaw_degrees), (double)spot->extents[0], (double)spot->extents[1]);
+	}
+	printf("o %.3f %.3f %.3f %d %d\n", (double)(farm->x - 0.5f * cell * (float)cells), (double)(farm->z - 0.5f * cell * (float)cells), (double)cell, cells, cells);
+	for (int j = 0; j < cells; j++)
+	{
+		for (int i = 0; i < cells; i++)
+		{
+			float x = farm->x + cell * ((float)(i - cells / 2) + 0.5f);
+			float z = farm->z + cell * ((float)(j - cells / 2) + 0.5f);
+
+			putchar('0' + (stage_farm_blocked(farm, x, z, 0.5f * cell, farm->y + 0.05f, farm->y + 0.25f) ? 1 : 0)
+				+ (stage_farm_blocked(farm, x, z, 0.5f * cell, farm->y + 0.4f, farm->y + 1.0f) ? 2 : 0));
+		}
+		putchar('\n');
+	}
+}
+
 typedef struct
 {
 	const char *type;
@@ -1009,6 +1292,8 @@ typedef struct
 	int columns;
 	float near_meters;
 	bool trace;
+	float seconds;                         // the act so long (0: as long as it is)
+	bool open;                             // the farm's byre: its doors open
 	int seed;                              // a mind's acts: another beginning (0: the act's own)
 } options_t;
 
@@ -1017,7 +1302,9 @@ static int perform(const options_t *options, const act_t *act)
 	actors_t *actors = SDL_calloc(1, sizeof(actors_t));
 	terrain_t terrain;
 	stage_ground_t ground;
+	stage_farm_t farm = { 0 };
 	stage_mesh_t mesh = { 0 };
+	stage_mesh_t herd = { 0 };
 	stage_picture_t picture = { 0 };
 	tracks_t tracks;
 	uint32_t id;
@@ -1030,7 +1317,11 @@ static int perform(const options_t *options, const act_t *act)
 	const actor_model_t *model;
 
 	stage_navigation = SDL_calloc(1, sizeof(navigation_t));
-	if (actors == NULL || stage_navigation == NULL || !stage_ground_create(&ground, &terrain, act->scene))
+	if (act->scene == STAGE_FARM && !stage_farm_load(&farm, "data/modules/cow_farm.pmod", data_directory, STAGE_START_X, STAGE_GROUND_METERS, STAGE_START_X, options->open))
+	{
+		return 1;
+	}
+	if (actors == NULL || stage_navigation == NULL || !stage_ground_create(&ground, &terrain, act->scene, act->scene == STAGE_FARM ? &farm : NULL))
 	{
 		return 1;
 	}
@@ -1050,7 +1341,14 @@ static int perform(const options_t *options, const act_t *act)
 	chaser[0] = 60.0f;
 	chaser[1] = 20.0f;
 	id = actors_add(actors, &terrain, type, STAGE_START_X, STAGE_START_Z - (SDL_strcmp(act->name, "vault") == 0 ? VAULT_BACK_METERS : 0.0f), 0.0f);
-	if (mind_wanted(act))
+	if (act->scene == STAGE_FARM)
+	{
+		// (someone by the yard, looking on)
+		mind_first = id;
+		chaser[0] = farm.x + 14.0f;
+		chaser[1] = farm.z + 4.0f;
+	}
+	else if (mind_wanted(act))
 	{
 		bool yard = SDL_strcmp(act->name, "yard") == 0;
 
@@ -1120,7 +1418,11 @@ static int perform(const options_t *options, const act_t *act)
 		stage_picture_create(&picture, STAGE_CELL_WIDTH, STAGE_CELL_HEIGHT, SDL_max(options->shells, 0));
 		stage_sheet_create(&sheet, options->frames, options->columns);
 	}
-	frame_count = (int)(act->seconds / STEP_SECONDS);
+	if (act->scene == STAGE_FARM && !herd_create(&herd, &mesh, HERD_MOST))
+	{
+		return 1;
+	}
+	frame_count = (int)((options->seconds > 0.0f ? options->seconds : act->seconds) / STEP_SECONDS);
 	for (int frame = 0; frame < frame_count; frame++)
 	{
 		float seconds = (float)frame * STEP_SECONDS;
@@ -1130,7 +1432,21 @@ static int perform(const options_t *options, const act_t *act)
 			&& seconds >= options->from + (options->to - options->from) * (float)shown / (float)SDL_max(options->frames - 1, 1) - 1e-4f;
 
 		direct(act, actors, id, &terrain, seconds, seconds - STEP_SECONDS);
-		if (mind_wanted(act))
+		if (act->scene == STAGE_FARM)
+		{
+			static game_t game;
+
+			game.animal_random = frame == 0 ? 0x6c8e9cf5u + (uint32_t)options->seed * 7919u : game.animal_random;
+			mind_seconds = seconds;
+			mind_told = options->trace;
+			game_update_animals(&game, (potop_t *)&gpu, STEP_SECONDS);
+			actor = &actors->actors[actors_find(actors, id)];
+			if (options->trace && frame % 6 == 0)
+			{
+				farm_trace(&game, actors, seconds);
+			}
+		}
+		else if (mind_wanted(act))
 		{
 			static game_t game;
 
@@ -1173,8 +1489,12 @@ static int perform(const options_t *options, const act_t *act)
 			actors_move(actors, stage_navigation, &terrain, NULL, STEP_SECONDS);
 		}
 		actors_update(actors, STEP_SECONDS);
+		for (int k = 0; act->scene == STAGE_FARM && k < actors->count; k++)
+		{
+			update_pose(actors, &actors->actors[k]);
+		}
 		update_pose(actors, actor);
-		if (options->trace)
+		if (options->trace && act->scene != STAGE_FARM)
 		{
 			printf("%.3f x %.2f z %.2f y %.3f yaw %.2f speed %.2f %s %.3f, before %s, jump %d%s, waypoint %d of %d\n", (double)seconds, (double)actor->x,
 				(double)actor->z, (double)actor->y, (double)actor->yaw_radians, (double)actor->speed, model->actions[actor->action].name, (double)actor->action_seconds,
@@ -1190,7 +1510,15 @@ static int perform(const options_t *options, const act_t *act)
 		{
 			continue;
 		}
-		pose_mesh(actor, &mesh);
+		if (act->scene == STAGE_FARM)
+		{
+			herd_pose(&herd, &mesh, actors, HERD_MOST);
+		}
+		else
+		{
+			pose_mesh(actor, &mesh);
+		}
+		eye.shadow_meters = 0.0f;
 		eye.at[0] = actor->x;
 		eye.at[1] = actor->y + options->up;
 		eye.at[2] = actor->z;
@@ -1203,14 +1531,27 @@ static int perform(const options_t *options, const act_t *act)
 			eye.at[1] = terrain_sample_height_meters(&terrain, actor->x, actor->z) + (act->scene == STAGE_LEDGE ? 0.45f : 0.35f);
 		}
 		eye.turning = SDL_strcmp(act->name, "turn") == 0 || SDL_strcmp(act->name, "curve") == 0 || SDL_strcmp(act->name, "circle") == 0 || mind_wanted(act);
-		if (video != NULL)
+		if (act->scene == STAGE_FARM && options->near_meters >= 8.0f)
+		{
+			eye.at[0] = farm.x;
+			eye.at[1] = farm.y + 0.5f;
+			eye.at[2] = farm.z + 3.0f;
+			eye.yaw = 0.0f;
+			eye.shadow_meters = 30.0f;
+		}
+		if (video != NULL && act->scene == STAGE_FARM)
+		{
+			stage_picture_view(&picture, &herd, &ground, &eye, options->view, options->near_meters);
+			fwrite(picture.pixels, 3, (size_t)picture.width * (size_t)picture.height, video);
+		}
+		else if (video != NULL)
 		{
 			stage_picture_video(&picture, &mesh, &ground, &eye);
 			fwrite(picture.pixels, 3, (size_t)picture.width * (size_t)picture.height, video);
 		}
 		else
 		{
-			stage_picture_view(&picture, &mesh, &ground, &eye, options->view, options->near_meters);
+			stage_picture_view(&picture, act->scene == STAGE_FARM ? &herd : &mesh, &ground, &eye, options->view, options->near_meters);
 			if (options->look != NULL)
 			{
 				stage_picture_save(&picture, options->look);
@@ -1220,8 +1561,15 @@ static int perform(const options_t *options, const act_t *act)
 		}
 		shown++;
 	}
-	printf("%s, %s: %s\n", options->type, act->name, act->what);
-	tracks_tell(&tracks, model);
+	if (act->scene == STAGE_FARM && options->trace)
+	{
+		farm_trace_end(&farm);
+	}
+	else
+	{
+		printf("%s, %s: %s\n", options->type, act->name, act->what);
+		tracks_tell(&tracks, model);
+	}
 	if (video != NULL && pclose(video) != 0)
 	{
 		fprintf(stderr, "ffmpeg did not write %s\n", options->video);
@@ -1233,6 +1581,11 @@ static int perform(const options_t *options, const act_t *act)
 		return 1;
 	}
 	stage_picture_destroy(&picture);
+	if (act->scene == STAGE_FARM)
+	{
+		herd_destroy(&herd);
+		stage_farm_destroy(&farm);
+	}
 	stage_mesh_destroy(&mesh);
 	stage_ground_destroy(&ground, &terrain);
 	actors_destroy(actors);
@@ -1262,6 +1615,17 @@ int main(int argc, char **argv)
 		if (SDL_strcmp(argv[k], "--seed") == 0)
 		{
 			options.seed = SDL_atoi(value);
+			k++;
+			continue;
+		}
+		if (SDL_strcmp(argv[k], "--open") == 0)
+		{
+			options.open = true;
+			continue;
+		}
+		if (SDL_strcmp(argv[k], "--seconds") == 0)
+		{
+			options.seconds = (float)SDL_atof(value);
 			k++;
 			continue;
 		}
@@ -1364,7 +1728,7 @@ int main(int argc, char **argv)
 	}
 	if (options.to <= options.from)
 	{
-		options.to = act->seconds - 0.05f;
+		options.to = (options.seconds > 0.0f ? options.seconds : act->seconds) - 0.05f;
 	}
 	return perform(&options, act);
 }
