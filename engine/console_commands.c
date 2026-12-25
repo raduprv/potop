@@ -2111,14 +2111,15 @@ void console_run_command(console_t *console, potop_t *potop, const char *line, c
 	}
 	else if (SDL_strcmp(command, "ao_depth") == 0)
 	{
-		// What the ambient occlusion's search reads: the scene's depth (as
-		// it was) or a small copy of it, to compare the look and gpu_times
+		// What the ambient occlusion's search reads: a small copy of the
+		// scene's depth, or the depth itself (as it was), to compare the look
+		// and gpu_times
 		if (has_first)
 		{
-			potop->world.ambient_occlusion.from_copy = SDL_strcmp(first, "copy") == 0;
+			potop->world.ambient_occlusion.from_full = SDL_strcmp(first, "full") == 0;
 		}
-		SDL_Log("ao_depth: the ambient occlusion searches %s (ao_depth full | copy; gpu_times' ao: find, the copy's making in it)",
-			potop->world.ambient_occlusion.from_copy ? "a small copy of the depth" : "the scene's own depth, as it was");
+		SDL_Log("ao_depth: the ambient occlusion searches %s (ao_depth copy | full; gpu_times' ao: find, the copy's making in it)",
+			potop->world.ambient_occlusion.from_full ? "the scene's own depth, as it was" : "a small copy of the depth");
 	}
 	else if (SDL_strcmp(command, "cloud_pieces") == 0)
 	{

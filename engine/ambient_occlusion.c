@@ -139,7 +139,7 @@ static bool ensure_target(ambient_occlusion_t *occlusion, uint32_t width, uint32
 			SDL_GPU_TEXTUREUSAGE_COLOR_TARGET | SDL_GPU_TEXTUREUSAGE_SAMPLER);
 		made = made && *textures[i] != NULL;
 	}
-	// (the depth's copy: made by who asks for it, at the new size)
+	// (the depth's copy: made again at the new size by copy_ready)
 	if (occlusion->depth_copy != NULL)
 	{
 		gpu_release_texture(occlusion->depth_copy);
@@ -163,11 +163,12 @@ static uint32_t copy_height(const ambient_occlusion_t *occlusion)
 	return (occlusion->height + 7) & ~7u;
 }
 
-// Whether step 1 searches the depth's copy this frame: asked for, and its
-// pipelines and its picture there (made here the first time)
+// Whether step 1 searches the depth's copy this frame: not asked for the
+// depth itself, and its pipelines and its picture there (made here the
+// first time; refused: the depth itself, as it was)
 static bool copy_ready(ambient_occlusion_t *occlusion)
 {
-	if (!occlusion->from_copy)
+	if (occlusion->from_full)
 	{
 		return false;
 	}
