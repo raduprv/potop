@@ -114,10 +114,6 @@ float gathered_occlusion(ivec2 pixel, float distance_eye)
 	return isnan(occlusion) ? 1.0 : occlusion;
 }
 
-// How much of the sun something near stands in the way of (0..1): from
-// just off the surface toward the sun, offset along it a little each pixel,
-// its way turned a little round the sun's within a cone (a sun wider than
-// it is: the shadows' edges soft, a grain). steps 0: none
 // The same from the four half size pixels round this one alone, each by
 // how near this pixel is to it too (the quick way: a quarter of the reads;
 // what the sixteen smoothed of the pattern is left to the history's frames)
@@ -146,6 +142,10 @@ float gathered_occlusion_quick(ivec2 pixel, float distance_eye)
 	return isnan(occlusion) ? 1.0 : occlusion;
 }
 
+// How much of the sun something near stands in the way of (0..1): from
+// just off the surface toward the sun, offset along it a little each pixel,
+// its way turned a little round the sun's within a cone (a sun wider than
+// it is: the shadows' edges soft, a grain). steps 0: none
 float contact_blocked(ivec2 pixel, ivec2 size, vec3 point, vec3 normal, float pixel_meters, int steps)
 {
 	float reach = occlusion_frame.z;
@@ -164,12 +164,25 @@ float contact_blocked(ivec2 pixel, ivec2 size, vec3 point, vec3 normal, float pi
 	float thickness = 0.07 + pixel_meters * 2.0;
 	float bias = 0.01 + pixel_meters;
 	float blocked = 0.0;
+	// (the ray is straight in clip space too: its start and its way taken
+	// there once, not each step's point by the matrix)
+	vec4 clip_start = view_projection_relative * vec4(start, 1.0);
+	vec4 clip_toward = view_projection_relative * vec4(toward, 0.0);
 
 	for (int k = 0; k < steps; k++)
 	{
 		float t = (float(k) + noise) / float(CONTACT_STEPS);
-		vec3 ray = start + toward * (reach * t * t + 0.004);
-		vec4 clip = view_projection_relative * vec4(ray, 1.0);
+		// (the most a hit here or further on can count for)
+		float fade = 1.0 - smoothstep(0.55, 1.0, t);
+
+		// (as much found already: the steps left cannot change it)
+		if (blocked >= fade)
+		{
+			break;
+		}
+		float along = reach * t * t + 0.004;
+		vec3 ray = start + toward * along;
+		vec4 clip = clip_start + clip_toward * along;
 		vec2 ndc = clip.xy / max(clip.w, 1e-6);
 
 		// (behind the eye, off the screen: the march is over)
@@ -191,7 +204,7 @@ float contact_blocked(ivec2 pixel, ivec2 size, vec3 point, vec3 normal, float pi
 		float hit = smoothstep(bias, bias * 1.5 + 0.005, in_front) * (1.0 - smoothstep(thickness * 0.8, thickness, in_front))
 			* smoothstep(0.015 + pixel_meters, 0.02 + pixel_meters * 1.5, standing);
 
-		blocked = max(blocked, hit * (1.0 - smoothstep(0.55, 1.0, t)));
+		blocked = max(blocked, hit * fade);
 	}
 	return blocked;
 }
