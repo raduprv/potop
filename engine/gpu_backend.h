@@ -119,10 +119,6 @@ void backend_occlusion_end(SDL_GPUCommandBuffer *command_buffer, Uint32 slot);
 bool backend_statistics_begin_frame(SDL_GPUCommandBuffer *command_buffer, bool *known, Uint64 *counts, Uint32 slot_count, Uint32 statistic_count);
 void backend_statistics_begin(SDL_GPUCommandBuffer *command_buffer, Uint32 slot);
 void backend_statistics_end(SDL_GPUCommandBuffer *command_buffer, Uint32 slot);
-
-// The pushed blocks in the CPU's memory from the next chunk on, not in the
-// card's (gpu.h, gpu_uniforms_in_ram)
-void backend_uniforms_in_ram(bool in_ram);
 // Not SDL_GPU's either: the texture table, one set of every texture put in
 // it, bound with every graphics pipeline (set 4), a shader reading the one
 // whose slot it is given. backend_table_take gives the first of so many slots side by
@@ -609,11 +605,6 @@ static inline void backend_statistics_begin(SDL_GPUCommandBuffer *command_buffer
 {
 	(void)command_buffer;
 	(void)slot;
-}
-
-static inline void backend_uniforms_in_ram(bool in_ram)
-{
-	(void)in_ram;
 }
 
 static inline void backend_statistics_end(SDL_GPUCommandBuffer *command_buffer, Uint32 slot)

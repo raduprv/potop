@@ -2083,14 +2083,6 @@ void gpu_statistics_end(uint32_t slot)
 	}
 }
 
-void gpu_uniforms_in_ram(bool in_ram)
-{
-	if (gpu.device != NULL)
-	{
-		backend_uniforms_in_ram(in_ram);
-	}
-}
-
 void gpu_timestamp(uint32_t slot)
 {
 	if (gpu.command_buffer != NULL && slot < GPU_TIMESTAMP_SLOTS)

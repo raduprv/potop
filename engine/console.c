@@ -51,7 +51,6 @@ const console_command_t console_commands[] =
 	{ "ao_depth", "copy | full", "the ambient occlusion searches a copy of the scene's depth at half size and smaller, made each frame (copy, the default), or the depth itself (full, as it was): to compare the look and gpu_times' ao: find (the copy's making is in it)" },
 	{ "taa_bytes", "4 | 8", "the temporal anti-aliasing's pictures of 4 bytes a pixel (the default) or 8 (as they were: more precise, twice as much to move): to compare the look and gpu_times' taa and post" },
 	{ "bloom_bytes", "4 | 8", "the bloom's levels of 4 bytes a pixel (the default) or 8 (as they were): to compare the look and gpu_times' post" },
-	{ "uniforms", "card | ram", "the shaders' blocks (matrices, lights, settings) written into the card's own memory (the default, where the CPU can write there) or into the CPU's, read over the bus (as they were): to compare gpu_times" },
 	{ "cloud_pieces", "16 | 64", "the volumetric clouds' still dome marched in 16 pieces a refresh (as it was) or 64 (four times as many frames, a quarter the work in each): to compare their cost in gpu_times" },
 	{ "stutters", "on | off | [ms]", "whether stutters are logged at all (off until asked), and the shortest frame logged as one (stutters 15: only what is felt; 0: any frame half again the usual)" },
 	{ "thread", "[on|off]", "the physics step's middle part (Box3D's step, the breakable buildings' breaking) on a thread of its own, the frames going on meanwhile (on, the default), or where the simulation calls it (off)" },

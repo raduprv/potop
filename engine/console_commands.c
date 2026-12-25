@@ -2135,19 +2135,6 @@ void console_run_command(console_t *console, potop_t *potop, const char *line, c
 		SDL_Log("%s: %s of %d bytes a pixel (%s 4 | 8; gpu_times' taa and post)", command,
 			temporal ? "the temporal anti-aliasing's pictures are" : "the bloom's levels are", *small ? 4 : 8, command);
 	}
-	else if (SDL_strcmp(command, "uniforms") == 0)
-	{
-		// Whose memory the blocks pushed are in, to compare gpu_times (the
-		// backend tells where they came to be, at the next one taken)
-		if (has_first && (SDL_strcmp(first, "ram") == 0 || SDL_strcmp(first, "card") == 0))
-		{
-			gpu_uniforms_in_ram(SDL_strcmp(first, "ram") == 0);
-		}
-		else
-		{
-			SDL_Log("uniforms card | ram: the shaders' blocks in the card's memory (the default, where the CPU can write there) or in the CPU's, as they were");
-		}
-	}
 	else if (SDL_strcmp(command, "cloud_pieces") == 0)
 	{
 		// The still dome's work a pass: a sixteenth of it (16, as it was)
