@@ -2172,9 +2172,9 @@ void console_run_command(console_t *console, potop_t *potop, const char *line, c
 			clouds->shadow_ready, clouds->shadows_made, (double)(SDL_GetTicksNS() - clouds->shadow_ticks) * 1e-9, clouds->shadow_rows_made,
 			clouds->shadows_read, (double)mean, (double)most,
 			(int)world->clouds_work, world->background_skip, clouds->frame, clouds->failed);
-		SDL_Log("cloud_shade: the sun here: %.3f of it through the clouds, %.3f at most round the eye; near shadows: clouded %d, off %d, its cutoff %.2f",
+		SDL_Log("cloud_shade: the sun here: %.3f of it through the clouds, %.3f at most round the eye; near shadows: clouded %d, off %d, its cutoff %.2f; debug: the ground without the clouds' shade %d, near shadows off %d",
 			(double)world->sun_through_clouds, (double)world->near_shadow_sun, world->near_shadow_clouded, world->near_shadow_off,
-			(double)world->settings->render.near_shadow_cloud_cutoff);
+			(double)world->settings->render.near_shadow_cloud_cutoff, asked->debug_terrain_cloud_shadow_off, asked->debug_near_shadow_off);
 	}
 	else if (SDL_strcmp(command, "cloud_pieces") == 0)
 	{

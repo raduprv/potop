@@ -29,6 +29,9 @@ static const float family_tops[FAMILY_COUNT][2] =
 	{ 0.10f, 0.13f },
 };
 
+// Under one over this much coverage the clouds thin out to none at 0
+#define CLOUD_LAST_COVERAGE 20.0f
+
 // A cloud's place on the map: a round patch of the field
 typedef struct
 {
@@ -160,7 +163,11 @@ static int32_t place_patches(const render_settings_t *settings, const cloud_pain
 				// The painted sky: twice as many clouds .. none (see cloud_paint.h)
 				float more = painted(paint, CLOUD_PAINT_COVERAGE, x, z) * 2.0f;
 				float chance = clamp_float(SDL_min(coverage * more, 1.0f) * 1.5f + (cluster - 0.5f) * 1.2f * SDL_min(more, 1.0f), 0.0f, 1.0f)
-					* clamp_float(more * 4.0f, 0.0f, 1.0f);
+					* clamp_float(more * 4.0f, 0.0f, 1.0f)
+					// (the last of them go by degrees to none at no coverage: the
+					// groups' own chance left some there, not drawn in the sky
+					// (clouds_dome.glsl, march_heaps) but shading the land)
+					* clamp_float(coverage * more * CLOUD_LAST_COVERAGE, 0.0f, 1.0f);
 				// (how far the sky here is on its way from half covered to
 				// overcast, 0..1)
 				float filling = clamp_float((SDL_min(coverage * more, 1.0f) - 0.5f) / 0.4f, 0.0f, 1.0f);
