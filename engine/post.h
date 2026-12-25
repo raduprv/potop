@@ -47,9 +47,10 @@ typedef struct
 	uint32_t level_width[POST_BLOOM_LEVELS];
 	uint32_t level_height[POST_BLOOM_LEVELS];
 	int level_count;
-	// A trial (the console's bloom_bytes 4): the levels of 4 bytes a pixel
-	// (R11G11B10 float: their alpha is never read), not 8. bloom_small: asked
-	// for; levels_small: what the levels are
+	// The levels of 4 bytes a pixel (R11G11B10 float: their alpha is never
+	// read), not 8, half to move: the post 0.18 ms against 0.27 on Radu's
+	// card, the same to the eye. bloom_small: asked for (from the start; the
+	// console's bloom_bytes 8: as they were); levels_small: what they are
 	bool bloom_small;
 	bool levels_small;
 	gpu_pipeline_t *down_pipeline_small;
@@ -73,8 +74,9 @@ typedef struct
 	int history_height;
 	bool history_valid;
 	uint32_t history_frame;            // counts, for the small one's grain (taa.frag)
-	// The same trial for the histories (the console's taa_bytes 4). The whole
-	// picture goes through them, so it is the whole picture's precision
+	// The same for the histories (the console's taa_bytes 8: as they were):
+	// 0.14 ms against 0.18. The whole picture goes through them, so it is the
+	// whole picture's precision: written with a grain (taa.frag's to_steps)
 	bool temporal_small;
 	bool history_small;
 	gpu_pipeline_t *temporal_pipeline_small;

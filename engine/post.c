@@ -203,6 +203,9 @@ bool post_create(post_t *post)
 	post->down_pipeline_small = make_pipeline("bloom_down.frag", 1, SMALL_FORMAT, "bloom down (4 bytes)");
 	post->up_pipeline_small = make_pipeline("bloom_up.frag", 2, SMALL_FORMAT, "bloom up (4 bytes)");
 	post->temporal_pipeline_small = make_pipeline("taa.frag", 3, SMALL_FORMAT, "temporal anti-aliasing (4 bytes)");
+	// (the small ones from the start, where the card draws into them)
+	post->bloom_small = post->down_pipeline_small != NULL && post->up_pipeline_small != NULL;
+	post->temporal_small = post->temporal_pipeline_small != NULL;
 	for (int i = 0; i < 2; i++)
 	{
 		post->exposure[i] = gpu_create_texture(SDL_GPU_TEXTURETYPE_2D, SDL_GPU_TEXTUREFORMAT_R32_FLOAT, 1, 1, 1, 1,

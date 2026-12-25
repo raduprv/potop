@@ -2124,7 +2124,7 @@ void console_run_command(console_t *console, potop_t *potop, const char *line, c
 	else if (SDL_strcmp(command, "taa_bytes") == 0 || SDL_strcmp(command, "bloom_bytes") == 0)
 	{
 		// The temporal anti-aliasing's pictures or the bloom's levels of 4
-		// bytes a pixel or 8 (as they were), to compare the look and gpu_times
+		// bytes a pixel (the default) or 8 (as they were), to compare the look and gpu_times
 		bool temporal = SDL_strcmp(command, "taa_bytes") == 0;
 		bool *small = temporal ? &potop->world.post.temporal_small : &potop->world.post.bloom_small;
 
@@ -2132,7 +2132,7 @@ void console_run_command(console_t *console, potop_t *potop, const char *line, c
 		{
 			*small = SDL_atoi(first) == 4;
 		}
-		SDL_Log("%s: %s of %d bytes a pixel (%s 8 | 4; gpu_times' taa and post)", command,
+		SDL_Log("%s: %s of %d bytes a pixel (%s 4 | 8; gpu_times' taa and post)", command,
 			temporal ? "the temporal anti-aliasing's pictures are" : "the bloom's levels are", *small ? 4 : 8, command);
 	}
 	else if (SDL_strcmp(command, "cloud_pieces") == 0)
