@@ -440,12 +440,15 @@ while iterating). `--soot`, `--stones`, `--smear` switch the layers.
 - **The textures' large levels taken back down**: a formation's own maps (a tor: some 33 MB) stay sharp for ever once
   seen near. Radu's: a minute not asked for, looked at every 5 s, back to the small variant.
 - **The rock formations' cost** (four arches of 300 thousand triangles in one picture: rocks 1.8 ms):
-  - their indices put in order for the card's vertex cache: 2.1 runs of the vertex shader a triangle now (the bark:
-    0.9), nothing in the tools or at load orders them; rockator cuts the mesh into charts, vertices doubled where
-    they meet;
   - a formation culled whole: a corner seen draws all of it. Cut into pieces with boxes of their own (the format and
     rockator's);
   - objects.ini's lod_meters is there for the distances, by eye.
+- **The trees' wood** (25 Dec; after the code's own optimizing, Radu's): 6 to 10 thousand triangles of wood a tree, whole
+  out to 40 to 100 m (the levels by height on screen: 300, 120, 50 px), and the pictures from 128 px on, so levels 2
+  and 3 are next to never drawn; the trunk has no levels. By recipe, no code (copacator, Levels of detail): LOD 1 from
+  30 m, all branch levels (9), sides 4, rings 0.5, foliage 1, cards 1 (55 to 65% fewer triangles, branches 1 or 2
+  pixels off); LOD 2 from 60 m, the same with branch levels 1. One tree first. Look at the near shadow's time too: it
+  draws level 1 at the finest.
 - **The moss's shells** are drawn by the model (one object of it in water near the eye: all of them near). Exact by
   the object wants a list of instances of their own; Radu: a nicety, not worth it now.
 - **Pebbles and weeds** in place of part of the procedural grass, scattered on the card: a very simple shader, an

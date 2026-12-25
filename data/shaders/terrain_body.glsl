@@ -753,10 +753,10 @@ void main()
 		vec3 color = vec3(0.0);
 
 #ifdef MATERIAL_MAP
-		terrain_slot_patches(slot_ids, slot_weights, world_position.xz, max(length(position_ddx), length(position_ddy)), material_patches,
+		terrain_slot_patches(slot_ids, slot_weights, world_position.xz, max(length(position_ddx), length(position_ddy)),
 			chosen_debug, contributions_debug);
 #else
-		terrain_material_patches(weights, world_position.xz, max(length(position_ddx), length(position_ddy)), material_patches,
+		terrain_material_patches(weights, world_position.xz, max(length(position_ddx), length(position_ddy)),
 			chosen_debug, contributions_debug);
 #endif
 		for (int k = 0; k < 3; k++)
@@ -812,10 +812,10 @@ void main()
 	}
 	else
 	{
-		terrain_slot_patches(slot_ids, slot_weights, world_position.xz, pixel_meters, material_patches, chosen, contributions);
+		terrain_slot_patches(slot_ids, slot_weights, world_position.xz, pixel_meters, chosen, contributions);
 	}
 #else
-	terrain_material_patches(weights, world_position.xz, pixel_meters, material_patches, chosen, contributions);
+	terrain_material_patches(weights, world_position.xz, pixel_meters, chosen, contributions);
 #endif
 	// Which of a material's variants shows where: a noise read only if one
 	// of those here, or an overlay's, has more than one

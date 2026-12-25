@@ -2,7 +2,8 @@
 // (terrain.frag), the grass grows where it shows grass (grass.comp). One
 // code for both, or the blades grow on bare clay and miss the grass.
 //
-// Wants constants.glsl (MATERIAL_*) and value_noise() before it.
+// Wants constants.glsl (MATERIAL_*), value_noise() and a block with
+// material_patches (terrain_material_patches) before it.
 
 // The soil grid's lookup position, warped by noise so borders between
 // soils wander instead of following the grid (blend_cells: their width)
@@ -114,8 +115,10 @@ void terrain_material_weights(vec3 position, vec4 soil, vec4 surface, float slop
 // those are read): chosen by their claims, not their weights, or a faint
 // material winning its patches was cut off along a straight line where a
 // fourth crept past it. contributions: each one's part (summing to 1).
-// patches: per material its repeats per meter, strength, edge (meters).
-void terrain_material_patches(float weights[MATERIAL_COUNT], vec2 world_xz, float pixel_meters, vec4 patches[MATERIAL_COUNT],
+// material_patches, the including shader's block's: per material its
+// repeats per meter, strength, edge (meters). (Read from there, not given:
+// an array given to a function is copied whole, twelve vec4 a pixel.)
+void terrain_material_patches(float weights[MATERIAL_COUNT], vec2 world_xz, float pixel_meters,
 	out int chosen[3], out float contributions[3])
 {
 	float total = 0.0;
@@ -138,7 +141,7 @@ void terrain_material_patches(float weights[MATERIAL_COUNT], vec2 world_xz, floa
 	for (int i = 0; i < MATERIAL_COUNT; i++)
 	{
 		float share = weights[i] / total;
-		vec4 own = patches[i];
+		vec4 own = material_patches[i];
 		vec2 at;
 		float score;
 
@@ -289,7 +292,7 @@ void terrain_slots_jitter(int ids[MATERIAL_SLOTS], inout float weights[MATERIAL_
 
 // terrain_material_patches over the slots
 void terrain_slot_patches(int ids[MATERIAL_SLOTS], float weights[MATERIAL_SLOTS], vec2 world_xz, float pixel_meters,
-	vec4 patches[MATERIAL_COUNT], out int chosen[3], out float contributions[3])
+	out int chosen[3], out float contributions[3])
 {
 	float total = 0.0;
 	float scores[3];
@@ -318,7 +321,7 @@ void terrain_slot_patches(int ids[MATERIAL_SLOTS], float weights[MATERIAL_SLOTS]
 		if (weight > 0.001)
 		{
 			float share = weight / total;
-			vec4 own = patches[i];
+			vec4 own = material_patches[i];
 			vec2 at = world_xz * own.x + float(i) * 17.31;
 			float score = share + own.y * (0.7 * value_noise(at) + 0.3 * value_noise(at * 8.0 + 41.7) - 0.5);
 			float present = smoothstep(0.0, 0.15, share);

@@ -367,7 +367,7 @@ float grass_amount(vec2 world_xz, float y, out float silt, out float cleared)
 		// (no rock relief here: the gullies' lower snow is for the rock)
 		terrain_material_weights(vec3(world_xz.x, y, world_xz.y), soil, surface, slope, sun_facing, detail_noise, broad_noise,
 			variation_large, variation_small, 0.5, slopes, terrain.xyz, weights);
-		terrain_material_patches(weights, world_xz, 0.0, material_patches, chosen, contributions);
+		terrain_material_patches(weights, world_xz, 0.0, chosen, contributions);
 		for (int k = 0; k < 3; k++)
 		{
 			amount += chosen[k] == MATERIAL_GRASS ? contributions[k] : 0.0;

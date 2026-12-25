@@ -129,6 +129,41 @@ vec2 near_shadow_blockers(vec4 depths, float depth)
 	return vec2(dot(blocks, depths), blocks.x + blocks.y + blocks.z + blocks.w);
 }
 
+// One read of the 8 x 8 (column, row: which of its 4 x 4 reads): its texels
+// lit or not kept as bits, a texel a bit, a row of eight texels a byte
+// (lit.x the first four rows, lit.y the last), and what stands in the way
+// added to blockers. (Bits, not the depths: how wide the square is, is only
+// known once they are all read, and sixteen vec4 kept for that, in an array
+// gone through by a number, may not fit a pixel's registers)
+void near_shadow_read(vec2 first_corner, float texel_size, float depth, int column, int row, inout uvec2 lit, inout vec2 blockers)
+{
+	vec4 depths = textureGather(near_shadow_texture, (first_corner + 2.0 * vec2(float(column), float(row))) * texel_size);
+	uvec4 here = uvec4(greaterThanEqual(depths, vec4(depth)));
+	uint bits = (here.w | (here.z << 1) | (here.x << 8) | (here.y << 9)) << uint(2 * column + 16 * (row & 1));
+
+	lit |= row < 2 ? uvec2(bits, 0u) : uvec2(0u, bits);
+	blockers += near_shadow_blockers(depths, depth);
+}
+
+// How much of each of four texels in a row, the first's middle at
+// first_texel, lies within half_width of point (near_shadow_weights, twice)
+vec4 near_shadow_weights_four(float point, float half_width, float first_texel)
+{
+	return vec4(near_shadow_weights(point, half_width, first_texel), near_shadow_weights(point, half_width, first_texel + 2.0));
+}
+
+// Four texels of a row weighed: bits, the row's from its first of the four on
+float near_shadow_row(uint bits, vec4 weight_x)
+{
+	return dot(weight_x, vec4((uvec4(bits) >> uvec4(0u, 1u, 2u, 3u)) & 1u));
+}
+
+// A row's eight
+float near_shadow_row_whole(uint bits, vec4 weight_x_first, vec4 weight_x_last)
+{
+	return near_shadow_row(bits, weight_x_first) + near_shadow_row(bits >> 4, weight_x_last);
+}
+
 // penumbra 0: shadow_lookup's, as it was; single: the 2 x 2. Else the
 // square from 0.75 to 3.5 texels by how far off what casts the shadow is
 // (the mean depth of the texels in the way), of 8 x 8 texels, 16 reads, at
@@ -154,34 +189,24 @@ float near_shadow_soft(vec3 position, float texel_size, float penumbra, bool sin
 	// the corner the first read's four share)
 	vec2 point = vec2(3.0) + texels - corner;
 	vec2 first_corner = corner - 2.0;
-	vec4 gathered[16];
+	uvec2 lit_texels = uvec2(0u);
 	vec2 middle = vec2(0.0);
 	vec2 sides = vec2(0.0);
-	int first = 1;
-	int last = 2;
 	float half_width;
 
-	for (int row = 1; row <= 2; row++)
-	{
-		for (int column = 1; column <= 2; column++)
-		{
-			gathered[row * 4 + column] = textureGather(near_shadow_texture, (first_corner + 2.0 * vec2(float(column), float(row))) * texel_size);
-			middle += near_shadow_blockers(gathered[row * 4 + column], position.z);
-		}
-	}
+	near_shadow_read(first_corner, texel_size, position.z, 1, 1, lit_texels, middle);
+	near_shadow_read(first_corner, texel_size, position.z, 2, 1, lit_texels, middle);
+	near_shadow_read(first_corner, texel_size, position.z, 1, 2, lit_texels, middle);
+	near_shadow_read(first_corner, texel_size, position.z, 2, 2, lit_texels, middle);
 	bool mixed = middle.y > 0.5 && middle.y < 15.5;
 
 	half_width = mixed ? near_shadow_half_width(position.z, middle.x / middle.y, texel_size, penumbra) : 0.0;
 	if (!mixed || half_width > 1.5)
 	{
-		for (int row = 0; row < 4; row += 3)
-		{
-			for (int column = 0; column < 4; column += 3)
-			{
-				gathered[row * 4 + column] = textureGather(near_shadow_texture, (first_corner + 2.0 * vec2(float(column), float(row))) * texel_size);
-				sides += near_shadow_blockers(gathered[row * 4 + column], position.z);
-			}
-		}
+		near_shadow_read(first_corner, texel_size, position.z, 0, 0, lit_texels, sides);
+		near_shadow_read(first_corner, texel_size, position.z, 3, 0, lit_texels, sides);
+		near_shadow_read(first_corner, texel_size, position.z, 0, 3, lit_texels, sides);
+		near_shadow_read(first_corner, texel_size, position.z, 3, 3, lit_texels, sides);
 		if (guess && !mixed && middle.y < 0.5 && sides.y < 0.5)
 		{
 			return 1.0;
@@ -190,15 +215,15 @@ float near_shadow_soft(vec3 position, float texel_size, float penumbra, bool sin
 		{
 			return 0.0;
 		}
-		for (int k = 0; k < 8; k++)
-		{
-			// (the two reads of each side between its corners)
-			int row = k < 4 ? (k < 2 ? 0 : 3) : 1 + (k & 1);
-			int column = k < 4 ? 1 + (k & 1) : (k < 6 ? 0 : 3);
-
-			gathered[row * 4 + column] = textureGather(near_shadow_texture, (first_corner + 2.0 * vec2(float(column), float(row))) * texel_size);
-			sides += near_shadow_blockers(gathered[row * 4 + column], position.z);
-		}
+		// (the two reads of each side between its corners)
+		near_shadow_read(first_corner, texel_size, position.z, 1, 0, lit_texels, sides);
+		near_shadow_read(first_corner, texel_size, position.z, 2, 0, lit_texels, sides);
+		near_shadow_read(first_corner, texel_size, position.z, 1, 3, lit_texels, sides);
+		near_shadow_read(first_corner, texel_size, position.z, 2, 3, lit_texels, sides);
+		near_shadow_read(first_corner, texel_size, position.z, 0, 1, lit_texels, sides);
+		near_shadow_read(first_corner, texel_size, position.z, 0, 2, lit_texels, sides);
+		near_shadow_read(first_corner, texel_size, position.z, 3, 1, lit_texels, sides);
+		near_shadow_read(first_corner, texel_size, position.z, 3, 2, lit_texels, sides);
 		if (middle.y < 0.5 && sides.y < 0.5)
 		{
 			return 1.0;
@@ -212,21 +237,25 @@ float near_shadow_soft(vec3 position, float texel_size, float penumbra, bool sin
 		{
 			half_width = near_shadow_half_width(position.z, middle.x / middle.y, texel_size, penumbra);
 		}
-		first = 0;
-		last = 3;
-	}
-	float lit = 0.0;
-
-	for (int row = first; row <= last; row++)
-	{
-		vec2 weight_y = near_shadow_weights(point.y, half_width, float(2 * row));
-
-		for (int column = first; column <= last; column++)
+		// All eight rows of eight
 		{
-			lit += near_shadow_weighed(gathered[row * 4 + column], position.z, near_shadow_weights(point.x, half_width, float(2 * column)), weight_y);
+			vec4 x_first = near_shadow_weights_four(point.x, half_width, 0.0);
+			vec4 x_last = near_shadow_weights_four(point.x, half_width, 4.0);
+			vec4 rows_first = vec4(near_shadow_row_whole(lit_texels.x, x_first, x_last), near_shadow_row_whole(lit_texels.x >> 8, x_first, x_last),
+				near_shadow_row_whole(lit_texels.x >> 16, x_first, x_last), near_shadow_row_whole(lit_texels.x >> 24, x_first, x_last));
+			vec4 rows_last = vec4(near_shadow_row_whole(lit_texels.y, x_first, x_last), near_shadow_row_whole(lit_texels.y >> 8, x_first, x_last),
+				near_shadow_row_whole(lit_texels.y >> 16, x_first, x_last), near_shadow_row_whole(lit_texels.y >> 24, x_first, x_last));
+
+			return (dot(near_shadow_weights_four(point.y, half_width, 0.0), rows_first)
+				+ dot(near_shadow_weights_four(point.y, half_width, 4.0), rows_last)) / (4.0 * half_width * half_width);
 		}
 	}
-	return lit / (4.0 * half_width * half_width);
+	// The 4 x 4 in the middle alone (its rows and columns 2 to 5 of the eight)
+	vec4 weight_x = near_shadow_weights_four(point.x, half_width, 2.0);
+	vec4 rows = vec4(near_shadow_row(lit_texels.x >> 18, weight_x), near_shadow_row(lit_texels.x >> 26, weight_x),
+		near_shadow_row(lit_texels.y >> 2, weight_x), near_shadow_row(lit_texels.y >> 10, weight_x));
+
+	return dot(near_shadow_weights_four(point.y, half_width, 2.0), rows) / (4.0 * half_width * half_width);
 }
 #endif
 
