@@ -45,6 +45,11 @@
 //           newly fallen, their autumn colors), humus between
 //   trampled  earth pressed flat round houses and along paths, dead grass
 //           pressed into it
+//   earth   a meadow's bare earth: clods and crumbs, pale dust and damp
+//           hollows, broken stones as those that lie about on it (up to seven
+//           centimeters: bigger ones are the engine's scatter_stones)
+//   turf    the same earth (the same seed: the same places) under tall grass:
+//           short blades trodden and lying every way, living and dead, moss
 //   road_dirt  a cart road's earth: beaten hard and fine, dust over it, grit
 //           and small stones pressed in flush; no big patches, no direction
 //           (the ruts and the worn spots are the terrain's shader's)
@@ -9041,12 +9046,350 @@ static bool write_pebbles(const texture_settings_t *settings, const char *data_d
 }
 
 // ---------------------------------------------------------------------------
+// The meadow's ground: bare earth and, made on the very same earth (the same
+// seed: the same clods and stones in the same places), turf under tall
+// grass. Shown one beside the other by the terrain, one goes into the other
+// without a seam (engine/scatter_test.h)
+
+// One broken stone, half in the ground: what is under a few planes, two or
+// three gently sloping ones over it and steep ones round it, seen from above
+// (a pebble rounded as a sweet is what a photograph never has). x, y, radius
+// in pixels, high in meters
+static void splat_broken_stone(field_t *field, float x, float y, float radius, float high, const float color[3], uint32_t seed)
+{
+	enum
+	{
+		SIDES = 7,
+		TOPS = 3
+	};
+	float normal_x[SIDES + TOPS];
+	float normal_y[SIDES + TOPS];
+	float level[SIDES + TOPS];
+	float tone[SIDES + TOPS];
+	int size = field->size;
+	float reach = radius * 1.2f + 2.0f;
+	float turn = hash_unit(0, 1, seed) * PI_F;
+	float narrow = 0.55f + 0.4f * hash_unit(0, 2, seed);
+	float pixel_meters = field->meters / (float)size;
+	float base = 0.0f;
+
+	// (height as a share of high, falling along each plane's normal)
+	for (int i = 0; i < SIDES + TOPS; i++)
+	{
+		float angle = i < SIDES ? ((float)i + 0.9f * hash_unit(i, 3, seed)) / (float)SIDES * 2.0f * PI_F : hash_unit(i, 3, seed) * 2.0f * PI_F;
+		float steep = i < SIDES ? 2.2f + 2.6f * hash_unit(i, 4, seed) : 0.15f + 0.55f * hash_unit(i, 4, seed);
+
+		normal_x[i] = cosf(angle) * steep;
+		normal_y[i] = sinf(angle) * steep;
+		level[i] = i < SIDES ? steep * (0.72f + 0.28f * hash_unit(i, 5, seed)) : 0.8f + 0.35f * hash_unit(i, 5, seed);
+		tone[i] = 0.90f + 0.2f * hash_unit(i, 6, seed);
+	}
+	// What it lies on: the ground round about, not the clod under its middle
+	for (int i = 0; i < 8; i++)
+	{
+		float angle = (float)i * PI_F / 4.0f;
+
+		base += field->height[wrap_index((int)floorf(y + sinf(angle) * radius), size) * size + wrap_index((int)floorf(x + cosf(angle) * radius), size)] / 8.0f;
+	}
+	for (int py = (int)floorf(y - reach); py <= (int)ceilf(y + reach); py++)
+	{
+		for (int px = (int)floorf(x - reach); px <= (int)ceilf(x + reach); px++)
+		{
+			float dx = ((float)px + 0.5f - x) / radius;
+			float dy = ((float)py + 0.5f - y) / radius;
+			float along = dx * cosf(turn) + dy * sinf(turn);
+			float across = (-dx * sinf(turn) + dy * cosf(turn)) / narrow;
+			int index = wrap_index(py, size) * size + wrap_index(px, size);
+			float top = 9.0f;
+			float height;
+			float cover;
+			float grain;
+			int lowest = 0;
+
+			for (int i = 0; i < SIDES + TOPS; i++)
+			{
+				float here = level[i] - normal_x[i] * along - normal_y[i] * across;
+
+				if (here < top)
+				{
+					top = here;
+					lowest = i;
+				}
+			}
+			height = base + (top * 0.85f - 0.25f) * high;
+			// (where it comes out of the earth, as the earth lies there)
+			cover = smooth_step(-0.4f, 0.4f, (height - field->height[index]) / (fmaxf(high / radius, 0.2f) * pixel_meters));
+			if (top <= 0.0f || cover <= 0.0f)
+			{
+				continue;
+			}
+			grain = 0.9f + 0.2f * hash_unit(px, py, seed + 11u);
+			field->height[index] = mix_float(field->height[index], height, cover);
+			for (int k = 0; k < 3; k++)
+			{
+				field->color[index * 3 + k] = mix_float(field->color[index * 3 + k], color[k] * tone[lowest] * grain, cover);
+			}
+			field->roughness[index] = mix_float(field->roughness[index], 0.8f, cover);
+		}
+	}
+}
+
+// Bare earth, crumbled: clods here and there, crumbs of every size, dust
+// settled pale on what stands up, damp and dark in the hollows; broken
+// stones of the kinds that lie about on it (pebble_kinds) up to some seven
+// centimeters, in heaps; a few dead stalks. tone: how light it is under them
+static void lay_earth(const texture_settings_t *settings, field_t *field, const float earth[3], float stones_times)
+{
+	int size = field->size;
+	float pixel_meters = field->meters / (float)size;
+	float area = field->meters * field->meters;
+
+#pragma omp parallel for schedule(static)
+	for (int y = 0; y < size; y++)
+	{
+		for (int x = 0; x < size; x++)
+		{
+			static const float clod_meters[4] = { 0.052f, 0.027f, 0.013f, 0.0065f };
+			static const float clod_share[4] = { 0.16f, 0.34f, 0.5f, 0.62f };
+			float u = ((float)x + 0.5f) / (float)size;
+			float v = ((float)y + 0.5f) / (float)size;
+			int index = y * size + x;
+			float roll = tiling_fractal(u, v, pebble_period(field->meters, 0.45f), 5, 0.55f, settings->seed + 9001u);
+			float crumbled = tiling_fractal(u, v, pebble_period(field->meters, 0.02f), 4, 0.68f, settings->seed + 9003u);
+			float loose = smooth_step(-0.35f, 0.4f, tiling_fractal(u, v, pebble_period(field->meters, 0.3f), 3, 0.55f, settings->seed + 9005u));
+			float damp = smooth_step(-0.1f, 0.5f, tiling_fractal(u, v, pebble_period(field->meters, 0.22f), 4, 0.6f, settings->seed + 9007u) - 0.35f * roll);
+			float height = 0.010f * roll + 0.0022f * crumbled;
+			float raised = 0.0f;
+			float tone;
+			float dust;
+
+			for (int i = 0; i < 4; i++)
+			{
+				int cells = pebble_period(field->meters, clod_meters[i]);
+				float push = 0.45f / (float)cells;
+				float ragged = tiling_fractal(u, v, cells * 2, 3, 0.65f, settings->seed + 9011u + (uint32_t)i);
+				float lump_size;
+				float lump = lumps(u + push * ragged, v + push * tiling_fractal(u, v, cells * 2, 3, 0.65f, settings->seed + 9021u + (uint32_t)i), cells,
+					clod_share[i] * (0.35f + 0.9f * loose), 0.16f * ragged, settings->seed + 9031u + 10u * (uint32_t)i, &lump_size);
+
+				height += lump * clod_meters[i] * 0.20f;
+				raised += lump * (0.34f - 0.05f * (float)i);
+			}
+			dust = smooth_step(0.0f, 0.9f, raised + 0.35f * crumbled);
+			tone = (0.86f + 0.30f * dust) * (1.0f + 0.16f * crumbled) * (1.0f - 0.10f * damp);
+			field->height[index] = height;
+			field->color[index * 3 + 0] = earth[0] * tone;
+			field->color[index * 3 + 1] = earth[1] * tone * (1.0f + 0.03f * dust - 0.02f * damp);
+			field->color[index * 3 + 2] = earth[2] * tone * (1.0f + 0.10f * dust - 0.05f * damp);
+			field->roughness[index] = 0.96f - 0.12f * damp;
+		}
+	}
+	{
+		uint32_t seed = settings->seed + 9100u;
+		int stones = (int)(area * 1100.0f * stones_times);
+
+		for (int i = 0; i < stones; i++)
+		{
+			// (the last kind, the mossy, not among them)
+			const pebble_kind_t *kind = &pebble_kinds[(int)(hash_unit(i, 0, seed) * 4.99f)];
+			float u = hash_unit(i, 1, seed);
+			float v = hash_unit(i, 2, seed);
+			float heap = smooth_step(-0.2f, 0.45f, tiling_fractal(u, v, pebble_period(field->meters, 0.4f), 3, 0.55f, settings->seed + 9101u));
+			float radius = 0.0030f / powf(1.0f - 0.965f * hash_unit(i, 3, seed), 0.72f);
+			float dirty = 0.25f + 0.4f * hash_unit(i, 4, seed);
+			float light = 0.8f + 0.35f * hash_unit(i, 5, seed);
+			float color[3];
+
+			if (hash_unit(i, 6, seed) > 0.25f + 0.75f * heap)
+			{
+				continue;
+			}
+			for (int k = 0; k < 3; k++)
+			{
+				color[k] = mix_float(kind->color[k] * light, earth[k], dirty);
+			}
+			splat_broken_stone(field, u * (float)size, v * (float)size, radius / pixel_meters, radius * (0.55f + 0.4f * hash_unit(i, 7, seed)), color,
+				seed + 13u * (uint32_t)i);
+		}
+	}
+	{
+		uint32_t seed = settings->seed + 9200u;
+		int stalks = (int)(area * 130.0f);
+
+		for (int i = 0; i < stalks; i++)
+		{
+			float length = (0.006f + 0.028f * hash_unit(i, 2, seed)) / pixel_meters;
+			bool straw = hash_unit(i, 5, seed) < 0.45f;
+			float shade = straw ? 1.15f + 0.25f * hash_unit(i, 3, seed) : 0.45f + 0.25f * hash_unit(i, 3, seed);
+			float color[3] = { earth[0] * shade * 1.05f, earth[1] * shade * 1.05f, earth[2] * shade * (straw ? 0.95f : 0.9f) };
+
+			splat_dome(field, hash_unit(i, 0, seed) * (float)size, hash_unit(i, 1, seed) * (float)size, length * 0.5f, fmaxf(0.0009f / pixel_meters, 0.7f),
+				hash_unit(i, 4, seed) * PI_F, 0.0009f, 0.3f, color, 0.3f, 0.92f);
+		}
+	}
+}
+
+static bool make_earth(const texture_settings_t *settings, field_t *field)
+{
+	lay_earth(settings, field, settings->color, 1.0f);
+	shade_hollows(field, 4, 0.004f, 0.45f);
+	bake_light(field, settings->baked_light * 0.6f);
+	match_average(field, settings->color);
+	return true;
+}
+
+// Under a meadow's tall grass: make_earth's ground, darker with rot, and
+// short blades over it, trodden and lying every way, living and dead, thick
+// in some hands' breadths and thin in others, moss creeping between; the
+// stones out of it here and there. Its thick and thin places are small (a
+// hand or two across), a bigger patch would show the picture repeating
+static bool make_turf(const texture_settings_t *settings, field_t *field)
+{
+	int size = field->size;
+	float area = field->meters * field->meters;
+	float pixel_meters = field->meters / (float)size;
+	int thick_period = pebble_period(field->meters, 0.19f);
+	float earth[3];
+	blade_canvas_t canvas;
+	float *ground = malloc((size_t)size * (size_t)size * sizeof(float));
+
+	canvas.depth = malloc((size_t)size * (size_t)size * sizeof(float));
+	if (canvas.depth == NULL || ground == NULL)
+	{
+		free(canvas.depth);
+		free(ground);
+		return false;
+	}
+	// (the earth's own color, as make_earth has it where none is given)
+	earth[0] = 0.40f * 0.72f;
+	earth[1] = 0.315f * 0.72f;
+	earth[2] = 0.225f * 0.72f;
+	lay_earth(settings, field, earth, 1.0f);
+	// Moss and seedlings, low: specks in the thick places
+	{
+		uint32_t seed = settings->seed + 5100u;
+		int cushions = (int)(area * 9000.0f);
+
+		for (int i = 0; i < cushions; i++)
+		{
+			float u = hash_unit(i, 0, seed);
+			float v = hash_unit(i, 1, seed);
+			float thick = tiling_fractal(u, v, thick_period, 3, 0.55f, settings->seed + 5001u);
+			float radius = (0.0012f + 0.0026f * hash_unit(i, 3, seed)) / pixel_meters;
+			float light = 0.75f + 0.4f * hash_unit(i, 4, seed);
+			float color[3] = { 0.20f * light, 0.225f * light, 0.10f * light };
+
+			if (hash_unit(i, 2, seed) > 0.25f + 1.1f * thick)
+			{
+				continue;
+			}
+			splat_dome(field, u * (float)size, v * (float)size, radius, radius * (0.6f + 0.4f * hash_unit(i, 5, seed)), hash_unit(i, 6, seed) * PI_F, 0.0008f,
+				0.3f, color, 0.35f, 0.95f);
+		}
+	}
+	// (what stands over a blade hides it: the stones, the clods)
+	memcpy(canvas.depth, field->height, (size_t)size * (size_t)size * sizeof(float));
+	memcpy(ground, field->height, (size_t)size * (size_t)size * sizeof(float));
+	// The blades, three layers: rotten ones flat on the ground, straw, then
+	// the living, in bunches of a few from one foot
+	for (int layer = 0; layer < 3; layer++)
+	{
+		static const float per_square_meter[3] = { 15000.0f, 10000.0f, 46000.0f };
+		uint32_t seed = settings->seed + 5200u + 100u * (uint32_t)layer;
+		int count = (int)(area * per_square_meter[layer]);
+
+		for (int i = 0; i < count; i++)
+		{
+			int spot = layer == 2 ? i / 6 : i;
+			float u = hash_unit(spot, 0, seed);
+			float v = hash_unit(spot, 1, seed);
+			float thick;
+			float angle = layer == 2 ? hash_unit(spot, 13, seed) * 2.0f * PI_F + (hash_unit(i, 3, seed) - 0.5f) * 3.8f : hash_unit(i, 3, seed) * 2.0f * PI_F;
+			float length = (layer == 2 ? 0.014f + 0.036f * hash_unit(i, 4, seed) : 0.018f + 0.05f * hash_unit(i, 4, seed)) / pixel_meters;
+			float width = (layer == 2 ? 0.0024f + 0.0022f * hash_unit(i, 5, seed) : 0.0017f + 0.0018f * hash_unit(i, 5, seed)) / pixel_meters;
+			float light = 0.72f + 0.5f * hash_unit(i, 6, seed);
+			float foot = ground[wrap_index((int)(v * (float)size), size) * size + wrap_index((int)(u * (float)size), size)];
+			float foot_color[3];
+			float tip_color[3];
+
+			thick = tiling_fractal(u, v, thick_period, 3, 0.55f, settings->seed + 5001u);
+			if (hash_unit(spot, 2, seed) > (layer == 2 ? 0.20f + 1.25f * thick : 0.55f + 0.6f * thick))
+			{
+				continue;
+			}
+			for (int k = 0; k < 3; k++)
+			{
+				static const float rotten[3] = { 0.27f, 0.215f, 0.14f };
+				static const float straw[3] = { 0.50f, 0.435f, 0.275f };
+				static const float green[3] = { 0.29f, 0.345f, 0.145f };
+				static const float yellow_green[3] = { 0.43f, 0.43f, 0.21f };
+				float living = mix_float(green[k], yellow_green[k], clamp_unit(0.15f + hash_unit(i, 7, seed) * hash_unit(i, 8, seed) * 1.3f));
+				float color = layer == 0 ? rotten[k] : (layer == 1 ? straw[k] : living);
+
+				foot_color[k] = color * light * 0.62f;
+				tip_color[k] = color * light * 1.08f;
+			}
+			draw_blade(field, &canvas, u * (float)size, v * (float)size, angle, length, fmaxf(width, 0.9f), (hash_unit(i, 9, seed) - 0.5f) * 1.8f,
+				foot + 0.0010f + 0.0010f * (float)layer, foot + 0.0030f + 0.0022f * (float)layer + 0.003f * hash_unit(i, 14, seed), foot_color, tip_color,
+				layer == 2 ? 0.78f : 0.92f);
+		}
+	}
+	free(canvas.depth);
+	free(ground);
+	// The light does not reach down between them
+	shade_hollows(field, 4, 0.0035f, 0.5f);
+	bake_light(field, settings->baked_light * 0.6f);
+	// (as it comes, but where a color was asked for: made to match one, its
+	// earth would not be make_earth's any more)
+	if (settings->color_given)
+	{
+		match_average(field, settings->color);
+	}
+	return true;
+}
+
+// A field made twice as fine down to half its size, each four pixels one:
+// blades and stones a pixel or two wide with clean edges
+static bool halve_field(field_t *field)
+{
+	field_t half;
+
+	if (!field_create(&half, field->size / 2, field->meters))
+	{
+		return false;
+	}
+#pragma omp parallel for schedule(static)
+	for (int y = 0; y < half.size; y++)
+	{
+		for (int x = 0; x < half.size; x++)
+		{
+			int index = y * half.size + x;
+
+			for (int i = 0; i < 4; i++)
+			{
+				int from = (2 * y + i / 2) * field->size + 2 * x + i % 2;
+
+				half.height[index] += 0.25f * field->height[from];
+				half.roughness[index] += 0.25f * field->roughness[from];
+				for (int k = 0; k < 3; k++)
+				{
+					half.color[index * 3 + k] += 0.25f * field->color[from * 3 + k];
+				}
+			}
+		}
+	}
+	field_destroy(field);
+	*field = half;
+	return true;
+}
+
+// ---------------------------------------------------------------------------
 
 static void usage(void)
 {
 	fprintf(stderr, "potop_texture [--data DIR] [--size N] [--meters M] [--seed N] [--color R,G,B]\n"
 		"              [--grain MM] [--ripples M] [--ripple-height M] [--plates M] [--boards M] [--moss A] [--baked-light A] [--puddles A] [--splinters A] [--soot A] [--stones A] [--smear A] [--height]\n"
-		"              sand|clay|mud|grass|rock|canyon|granite|granite_face|basalt_face|sandstone_face|stone|dirt|relief|wet_sand|wet_dirt|needles|leaves|trampled|road_dirt|pebbles|snow|drystone|coursed|weatherboard|timber|planks|old_timber|batten|smithy|terracotta|slate NAME\n");
+		"              sand|clay|mud|grass|rock|canyon|granite|granite_face|basalt_face|sandstone_face|stone|dirt|relief|wet_sand|wet_dirt|needles|leaves|trampled|earth|turf|road_dirt|pebbles|snow|drystone|coursed|weatherboard|timber|planks|old_timber|batten|smithy|terracotta|slate NAME\n");
 }
 
 int main(int argument_count, char **arguments)
@@ -9057,6 +9400,7 @@ int main(int argument_count, char **arguments)
 	const char *name = NULL;
 	field_t field;
 	bool ok = false;
+	bool fine;                         // made twice as fine, then halved
 
 	memset(&settings, 0, sizeof(settings));
 	// (0: the kind's own, 2048 but for the stones')
@@ -9171,6 +9515,8 @@ int main(int argument_count, char **arguments)
 			{ "relief", 96.0f, { 0.5f, 0.5f, 0.5f } },
 			{ "mud", 3.0f, { 0.50f, 0.41f, 0.31f } },
 			{ "grass", 2.0f, { 0.30f, 0.42f, 0.16f } },
+			{ "earth", 4.0f, { 0.40f, 0.315f, 0.225f } },
+			{ "turf", 4.0f, { 0.25f, 0.265f, 0.125f } },
 			{ "dirt", 2.0f, { 0.38f, 0.29f, 0.21f } },
 			{ "red_earth", 2.0f, { 0.52f, 0.30f, 0.22f } },
 			{ "wet_sand", 2.0f, { 0.78f, 0.66f, 0.48f } },
@@ -9228,11 +9574,12 @@ int main(int argument_count, char **arguments)
 		}
 		if (!known)
 		{
-			fprintf(stderr, "potop_texture: no kind '%s' (sand, clay, red_earth, mud, grass, rock, canyon, granite, granite_face, basalt_face, sandstone_face, stone, dirt, relief, wet_sand, wet_dirt, needles, leaves, trampled, road_dirt, pebbles, snow, drystone, coursed, weatherboard, timber, planks, old_timber, batten, smithy, terracotta, slate, bark_cypress, bark_pine, bark_thuja, bark_dead, bark_oak, bark_chestnut, bark_linden, bark_poplar, bark_hornbeam, bark_birch, bark_maple, bark_shrub, bark_date_palm, bark_beech, deadwood, rotten_wood, cactus_ribbed, cactus_pad)\n", kind);
+			fprintf(stderr, "potop_texture: no kind '%s' (sand, clay, red_earth, mud, grass, rock, canyon, granite, granite_face, basalt_face, sandstone_face, stone, dirt, relief, wet_sand, wet_dirt, needles, leaves, trampled, earth, turf, road_dirt, pebbles, snow, drystone, coursed, weatherboard, timber, planks, old_timber, batten, smithy, terracotta, slate, bark_cypress, bark_pine, bark_thuja, bark_dead, bark_oak, bark_chestnut, bark_linden, bark_poplar, bark_hornbeam, bark_birch, bark_maple, bark_shrub, bark_date_palm, bark_beech, deadwood, rotten_wood, cactus_ribbed, cactus_pad)\n", kind);
 			return 1;
 		}
 	}
-	if (settings.meters <= 0.0f || !field_create(&field, settings.size, settings.meters))
+	fine = strcmp(kind, "earth") == 0 || strcmp(kind, "turf") == 0;
+	if (settings.meters <= 0.0f || !field_create(&field, fine ? settings.size * 2 : settings.size, settings.meters))
 	{
 		usage();
 		return 1;
@@ -9323,6 +9670,14 @@ int main(int argument_count, char **arguments)
 	else if (strcmp(kind, "trampled") == 0)
 	{
 		ok = make_trampled(&settings, &field);
+	}
+	else if (strcmp(kind, "earth") == 0)
+	{
+		ok = make_earth(&settings, &field) && halve_field(&field);
+	}
+	else if (strcmp(kind, "turf") == 0)
+	{
+		ok = make_turf(&settings, &field) && halve_field(&field);
 	}
 	else if (strcmp(kind, "road_dirt") == 0)
 	{
