@@ -48,6 +48,10 @@
 //   road_dirt  a cart road's earth: beaten hard and fine, dust over it, grit
 //           and small stones pressed in flush; no big patches, no direction
 //           (the ruts and the worn spots are the terrain's shader's)
+//   pebbles the scattered stones' own (30 cm, 256 pixels): NAME_granite,
+//           NAME_limestone, NAME_sandstone, NAME_basalt, NAME_schist and
+//           NAME_mossy, grain, pits and bands alone; pebble_granite and so
+//           on: one of them
 //   snow    soft drifts, wind crust, and NAME_mask.png: where it settles
 //           first (patches, then all of it)
 //   drystone  a dry stone wall's face (a wooden church's footing): field
@@ -8756,12 +8760,293 @@ static bool make_smithy(const texture_settings_t *settings, field_t *field)
 }
 
 // ---------------------------------------------------------------------------
+// The scattered stones' own textures (the ones lying about, up to some
+// thirty centimeters: not a rock face's, whose relief is as big as they
+// are): one picture a kind of stone, each a stone's width of its surface,
+// its grain, pits, bands and cracks alone; their shape is the mesh's. All
+// the same size, to be the layers of one texture array
+
+typedef struct
+{
+	const char *name;                  // NAME_name.png
+	float color[3];                    // on average
+	void (*sample)(float u, float v, float meters, uint32_t seed, float *height_out, float color_out[3], float *roughness_out);
+} pebble_kind_t;
+
+// How many cells of so many meters go across the picture
+static int pebble_period(float meters, float cell_meters)
+{
+	return (int)fmaxf(roundf(meters / cell_meters), 2.0f);
+}
+
+// Blotches with no grain of the lattice left in them: the place read is
+// itself pushed about by a finer noise
+static float pebble_blotches(float u, float v, float meters, float cell_meters, uint32_t seed)
+{
+	int period = pebble_period(meters, cell_meters);
+	float push = 0.6f / (float)period;
+
+	return tiling_fractal(u + push * tiling_fractal(u, v, period + 1, 3, 0.6f, seed + 1u),
+		v + push * tiling_fractal(u, v, period + 1, 3, 0.6f, seed + 2u), period, 4, 0.55f, seed);
+}
+
+static void pebble_tone(float color[3], float factor)
+{
+	for (int k = 0; k < 3; k++)
+	{
+		color[k] *= factor;
+	}
+}
+
+// Pits here and there (0 none .. 1 a pit's bottom), none quite round: one in
+// so many of the cells (share), of their own sizes and depths
+static float pebble_pits(float u, float v, int cells, float share, float radius, uint32_t seed)
+{
+	float wander = 0.55f / (float)cells;
+	cells_t cell = tiling_cells(u + wander * tiling_fractal(u, v, cells * 2, 2, 0.6f, seed + 8u),
+		v + wander * tiling_fractal(u, v, cells * 2, 2, 0.6f, seed + 9u), cells, 0.9f, seed);
+	float own = hash_unit(cell.cell_x, cell.cell_y, seed + 5u);
+	float size = hash_unit(cell.cell_x, cell.cell_y, seed + 6u);
+	float reach = radius * (0.3f + 0.7f * size * size);
+	float depth = 0.35f + 0.65f * hash_unit(cell.cell_x, cell.cell_y, seed + 7u);
+
+	return own < share ? depth * (1.0f - smooth_step(reach * 0.3f, reach, cell.nearest)) : 0.0f;
+}
+
+// Thin cracks (0 .. 1 in one): where a noise goes through zero, only in places
+static float pebble_cracks(float u, float v, float meters, float cell_meters, float width, uint32_t seed)
+{
+	float line = fabsf(tiling_fractal(u, v, pebble_period(meters, cell_meters), 3, 0.5f, seed));
+	float here = smooth_step(0.05f, 0.35f, tiling_fractal(u, v, pebble_period(meters, 0.1f), 2, 0.5f, seed + 3u));
+
+	return (1.0f - smooth_step(0.0f, width, line)) * here;
+}
+
+// Granite: crystals of a few millimeters, pale, gray and black
+static void pebble_granite(float u, float v, float meters, uint32_t seed, float *height_out, float color_out[3], float *roughness_out)
+{
+	static const float crystals[4][3] = { { 0.54f, 0.52f, 0.48f }, { 0.46f, 0.455f, 0.44f }, { 0.31f, 0.30f, 0.285f }, { 0.52f, 0.47f, 0.42f } };
+	float wander = 0.004f * tiling_fractal(u, v, pebble_period(meters, 0.006f), 2, 0.5f, seed + 1u) / meters * 0.5f;
+	cells_t cell = tiling_cells(u + wander, v - wander, pebble_period(meters, 0.003f), 0.95f, seed + 2u);
+	float pick = hash_unit(cell.cell_x, cell.cell_y, seed + 3u);
+	int which = pick < 0.45f ? 0 : (pick < 0.76f ? 1 : (pick < 0.90f ? 2 : 3));
+	float tone = (0.88f + 0.24f * hash_unit(cell.cell_x, cell.cell_y, seed + 4u)) * (1.0f + 0.14f * tiling_fractal(u, v, pebble_period(meters, 0.09f), 3, 0.5f, seed + 5u));
+
+	memcpy(color_out, crystals[which], sizeof(crystals[which]));
+	pebble_tone(color_out, tone * (1.0f - 0.35f * pebble_cracks(u, v, meters, 0.13f, 0.02f, seed + 6u)));
+	*height_out = 0.00025f * (hash_unit(cell.cell_x, cell.cell_y, seed + 7u) - (which == 2 ? 0.8f : 0.0f));
+	*roughness_out = which == 1 ? 0.7f : 0.85f;
+}
+
+// Limestone: pale and yellowish, cloudy, pitted by the rain, a few cracks
+static void pebble_limestone(float u, float v, float meters, uint32_t seed, float *height_out, float color_out[3], float *roughness_out)
+{
+	static const float pale[3] = { 0.68f, 0.63f, 0.52f };
+	static const float ocher[3] = { 0.54f, 0.47f, 0.37f };
+	float clouds = tiling_fractal(u, v, pebble_period(meters, 0.07f), 4, 0.55f, seed + 1u);
+	float grain = tiling_fractal(u, v, pebble_period(meters, 0.004f), 2, 0.6f, seed + 2u);
+	float pits = fmaxf(pebble_pits(u, v, pebble_period(meters, 0.013f), 0.35f, 0.33f, seed + 3u), 0.7f * pebble_pits(u, v, pebble_period(meters, 0.006f), 0.3f, 0.36f, seed + 9u));
+	float cracks = pebble_cracks(u, v, meters, 0.11f, 0.022f, seed + 4u);
+
+	for (int k = 0; k < 3; k++)
+	{
+		color_out[k] = mix_float(pale[k], ocher[k], smooth_step(-0.25f, 0.55f, clouds));
+	}
+	pebble_tone(color_out, (1.0f + 0.10f * grain) * (1.0f - 0.38f * pits) * (1.0f - 0.4f * cracks));
+	*height_out = -0.0011f * pits - 0.0007f * cracks + 0.0002f * grain;
+	*roughness_out = 0.92f;
+}
+
+// Sandstone: brown, mottled and rusty, sandy, its beds barely seen
+static void pebble_sandstone(float u, float v, float meters, uint32_t seed, float *height_out, float color_out[3], float *roughness_out)
+{
+	static const float light[3] = { 0.60f, 0.48f, 0.34f };
+	static const float dark[3] = { 0.42f, 0.30f, 0.20f };
+	static const float rust[3] = { 0.47f, 0.32f, 0.21f };
+	float bend = v + 0.03f * tiling_fractal(u, v, 2, 2, 0.5f, seed + 1u);
+	float mottle = pebble_blotches(u, v, meters, 0.035f, seed + 50u);
+	float beds = 0.4f * stretched_noise(u, bend, 2, pebble_period(meters, 0.012f), 3, seed + 2u) + 0.75f * mottle;
+	float grain = 2.0f * hash_unit((int)(u * meters / 0.0008f), (int)(v * meters / 0.0008f), seed + 3u) - 1.0f;
+	float stain = smooth_step(0.15f, 0.55f, tiling_fractal(u, bend, pebble_period(meters, 0.12f), 3, 0.5f, seed + 4u));
+
+	for (int k = 0; k < 3; k++)
+	{
+		color_out[k] = mix_float(mix_float(light[k], dark[k], smooth_step(-0.4f, 0.45f, beds)), rust[k], 0.55f * stain);
+	}
+	pebble_tone(color_out, 1.0f + 0.24f * grain);
+	*height_out = -0.0008f * smooth_step(0.0f, 0.5f, beds) + 0.00025f * grain;
+	*roughness_out = 0.95f;
+}
+
+// Basalt: dark and dense, the gas's bubbles left in it, a rusty bloom
+static void pebble_basalt(float u, float v, float meters, uint32_t seed, float *height_out, float color_out[3], float *roughness_out)
+{
+	static const float fresh[3] = { 0.265f, 0.265f, 0.27f };
+	static const float weathered[3] = { 0.36f, 0.32f, 0.275f };
+	float clouds = tiling_fractal(u, v, pebble_period(meters, 0.08f), 4, 0.55f, seed + 1u);
+	float grain = tiling_fractal(u, v, pebble_period(meters, 0.003f), 2, 0.6f, seed + 2u);
+	float dense = smooth_step(-0.3f, 0.4f, tiling_fractal(u, v, pebble_period(meters, 0.1f), 2, 0.5f, seed + 8u));
+	float bubbles = fmaxf(pebble_pits(u, v, pebble_period(meters, 0.009f), 0.15f + 0.45f * dense, 0.36f, seed + 3u),
+		pebble_pits(u, v, pebble_period(meters, 0.005f), 0.1f + 0.35f * dense, 0.36f, seed + 11u));
+
+	for (int k = 0; k < 3; k++)
+	{
+		color_out[k] = mix_float(fresh[k], weathered[k], smooth_step(-0.3f, 0.5f, clouds));
+	}
+	pebble_tone(color_out, (1.0f + 0.14f * grain) * (1.0f - 0.5f * bubbles));
+	*height_out = -0.0012f * bubbles + 0.0002f * grain;
+	*roughness_out = 0.85f;
+}
+
+// Schist: leaves of rock a millimeter or two thick, gray and greenish,
+// glinting, white quartz between some
+static void pebble_schist(float u, float v, float meters, uint32_t seed, float *height_out, float color_out[3], float *roughness_out)
+{
+	static const float gray[3] = { 0.42f, 0.43f, 0.41f };
+	static const float dark[3] = { 0.31f, 0.32f, 0.305f };
+	static const float quartz[3] = { 0.66f, 0.64f, 0.59f };
+	float bend = v + 0.035f * tiling_fractal(u, v, 3, 2, 0.5f, seed + 1u);
+	float leaves = stretched_noise(u, bend, 4, pebble_period(meters, 0.005f), 3, seed + 2u);
+	float broad = stretched_noise(u, bend, 2, pebble_period(meters, 0.03f), 2, seed + 3u);
+	float mottle = pebble_blotches(u, v, meters, 0.028f, seed + 50u);
+	float vein = smooth_step(0.46f, 0.6f, stretched_noise(u, bend, 2, pebble_period(meters, 0.02f), 2, seed + 4u));
+
+	for (int k = 0; k < 3; k++)
+	{
+		color_out[k] = mix_float(mix_float(gray[k], dark[k], smooth_step(-0.45f, 0.5f, 0.6f * leaves + 0.4f * broad + 0.7f * mottle)), quartz[k], 0.8f * vein);
+	}
+	pebble_tone(color_out, 1.0f + 0.1f * broad);
+	*height_out = -0.0009f * smooth_step(-0.1f, 0.4f, leaves + 0.5f * mottle) + 0.0006f * vein;
+	*roughness_out = 0.68f;
+}
+
+// An old gray stone grown over: lichen in rounds, gray green and here and
+// there orange, moss in the hollows
+static void pebble_mossy(float u, float v, float meters, uint32_t seed, float *height_out, float color_out[3], float *roughness_out)
+{
+	static const float moss[3] = { 0.235f, 0.25f, 0.14f };
+	float ragged = tiling_fractal(u, v, pebble_period(meters, 0.012f), 3, 0.6f, seed + 21u);
+	float cushion = tiling_fractal(u, v, pebble_period(meters, 0.0035f), 2, 0.6f, seed + 22u);
+	float grown = smooth_step(0.10f, 0.24f, pebble_blotches(u, v, meters, 0.045f, seed + 23u) + 0.12f * ragged);
+
+	pebble_granite(u, v, meters, seed, height_out, color_out, roughness_out);
+	for (int k = 0; k < 3; k++)
+	{
+		color_out[k] = mix_float(color_out[k], 0.36f, 0.5f) * 0.92f;
+	}
+	for (int layer = 0; layer < 2; layer++)
+	{
+		static const float lichen[2][3] = { { 0.47f, 0.49f, 0.41f }, { 0.50f, 0.38f, 0.19f } };
+		cells_t cell = tiling_cells(u + 0.035f * tiling_fractal(u, v, 12, 3, 0.6f, seed + 41u), v + 0.035f * tiling_fractal(u, v, 12, 3, 0.6f, seed + 43u),
+			pebble_period(meters, layer == 0 ? 0.034f : 0.03f), 0.95f, seed + 31u + 7u * (uint32_t)layer);
+		float radius = 0.22f + 0.26f * hash_unit(cell.cell_x, cell.cell_y, seed + 33u);
+		float round = (1.0f - smooth_step(radius - 0.12f, radius, cell.nearest + 0.4f * ragged)) * smooth_step(-0.5f, 0.1f, cushion + ragged);
+		float rim = 0.8f + 0.35f * smooth_step(radius * 0.5f, radius, cell.nearest);
+
+		if (hash_unit(cell.cell_x, cell.cell_y, seed + 34u + (uint32_t)layer) > (layer == 0 ? 0.6f : 0.1f))
+		{
+			continue;
+		}
+		for (int k = 0; k < 3; k++)
+		{
+			color_out[k] = mix_float(color_out[k], lichen[layer][k] * rim * (1.0f + 0.2f * cushion), (layer == 0 ? 0.75f : 0.6f) * round);
+		}
+		*height_out += 0.0004f * round;
+	}
+	for (int k = 0; k < 3; k++)
+	{
+		color_out[k] = mix_float(color_out[k], moss[k] * (1.0f + 0.55f * cushion), grown);
+	}
+	*height_out += grown * (0.0014f + 0.0012f * cushion);
+	*roughness_out = mix_float(0.9f, 1.0f, grown);
+}
+
+static const pebble_kind_t pebble_kinds[] =
+{
+	{ "granite", { 0.40f, 0.385f, 0.36f }, pebble_granite },
+	{ "limestone", { 0.475f, 0.435f, 0.36f }, pebble_limestone },
+	{ "sandstone", { 0.405f, 0.33f, 0.255f }, pebble_sandstone },
+	{ "basalt", { 0.27f, 0.255f, 0.24f }, pebble_basalt },
+	{ "schist", { 0.35f, 0.35f, 0.33f }, pebble_schist },
+	{ "mossy", { 0.315f, 0.315f, 0.245f }, pebble_mossy },
+};
+
+// Writes them all (only: a kind's name alone; NULL: every one), NAME_granite,
+// NAME_limestone...: each worked out finer than it is written and averaged,
+// a crystal being about a pixel of so small a picture
+static bool write_pebbles(const texture_settings_t *settings, const char *data_directory, const char *name, const char *only)
+{
+	const int finer = 4;
+	bool found = false;
+
+	for (size_t which = 0; which < sizeof(pebble_kinds) / sizeof(pebble_kinds[0]); which++)
+	{
+		const pebble_kind_t *pebble = &pebble_kinds[which];
+		field_t field;
+		char file_name[256];
+		bool written;
+
+		if (only != NULL && strcmp(only, pebble->name) != 0)
+		{
+			continue;
+		}
+		found = true;
+		if (!field_create(&field, settings->size, settings->meters))
+		{
+			return false;
+		}
+#pragma omp parallel for schedule(static)
+		for (int y = 0; y < field.size; y++)
+		{
+			for (int x = 0; x < field.size; x++)
+			{
+				float sums[5] = { 0.0f, 0.0f, 0.0f, 0.0f, 0.0f };
+				int index = y * field.size + x;
+
+				for (int i = 0; i < finer * finer; i++)
+				{
+					float height;
+					float roughness;
+					float color[3];
+
+					pebble->sample(((float)x + ((float)(i % finer) + 0.5f) / (float)finer) / (float)field.size,
+						((float)y + ((float)(i / finer) + 0.5f) / (float)finer) / (float)field.size, field.meters,
+						settings->seed + 6000u + 100u * (uint32_t)which, &height, color, &roughness);
+					for (int k = 0; k < 3; k++)
+					{
+						sums[k] += color[k];
+					}
+					sums[3] += height;
+					sums[4] += roughness;
+				}
+				for (int k = 0; k < 3; k++)
+				{
+					field.color[index * 3 + k] = sums[k] / (float)(finer * finer);
+				}
+				field.height[index] = sums[3] / (float)(finer * finer);
+				field.roughness[index] = sums[4] / (float)(finer * finer);
+			}
+		}
+		bake_light(&field, settings->baked_light * 0.6f);
+		match_average(&field, settings->color_given ? settings->color : pebble->color);
+		snprintf(file_name, sizeof(file_name), "%s_%s", name, pebble->name);
+		written = write_field(&field, data_directory, file_name, settings->write_height, true, false);
+		field_destroy(&field);
+		if (!written)
+		{
+			return false;
+		}
+	}
+	return found;
+}
+
+// ---------------------------------------------------------------------------
 
 static void usage(void)
 {
 	fprintf(stderr, "potop_texture [--data DIR] [--size N] [--meters M] [--seed N] [--color R,G,B]\n"
 		"              [--grain MM] [--ripples M] [--ripple-height M] [--plates M] [--boards M] [--moss A] [--baked-light A] [--puddles A] [--splinters A] [--soot A] [--stones A] [--smear A] [--height]\n"
-		"              sand|clay|mud|grass|rock|canyon|granite|granite_face|basalt_face|sandstone_face|stone|dirt|relief|wet_sand|wet_dirt|needles|leaves|trampled|road_dirt|snow|drystone|coursed|weatherboard|timber|planks|old_timber|batten|smithy|terracotta|slate NAME\n");
+		"              sand|clay|mud|grass|rock|canyon|granite|granite_face|basalt_face|sandstone_face|stone|dirt|relief|wet_sand|wet_dirt|needles|leaves|trampled|road_dirt|pebbles|snow|drystone|coursed|weatherboard|timber|planks|old_timber|batten|smithy|terracotta|slate NAME\n");
 }
 
 int main(int argument_count, char **arguments)
@@ -8774,7 +9059,8 @@ int main(int argument_count, char **arguments)
 	bool ok = false;
 
 	memset(&settings, 0, sizeof(settings));
-	settings.size = 2048;
+	// (0: the kind's own, 2048 but for the stones')
+	settings.size = 0;
 	settings.seed = 1u;
 	settings.grain_millimeters = 1.0f;
 	settings.ripple_spacing = 0.11f;
@@ -8846,10 +9132,28 @@ int main(int argument_count, char **arguments)
 			return 1;
 		}
 	}
+	if (settings.size == 0)
+	{
+		settings.size = kind != NULL && strncmp(kind, "pebble", 6) == 0 ? 256 : 2048;
+	}
 	if (kind == NULL || name == NULL || settings.size < 64 || settings.size > 8192)
 	{
 		usage();
 		return 1;
+	}
+	// The scattered stones': six pictures at once, or one of them
+	if (strcmp(kind, "pebbles") == 0 || strncmp(kind, "pebble_", 7) == 0)
+	{
+		if (!settings.meters_given)
+		{
+			settings.meters = 0.3f;
+		}
+		if (!write_pebbles(&settings, data_directory, name, strcmp(kind, "pebbles") == 0 ? NULL : kind + 7))
+		{
+			fprintf(stderr, "potop_texture: '%s' not written (pebbles: all of them, or pebble_granite, pebble_limestone, pebble_sandstone, pebble_basalt, pebble_schist, pebble_mossy)\n", kind);
+			return 1;
+		}
+		return 0;
 	}
 	// Each kind's own size and color, where none are given
 	{
@@ -8924,7 +9228,7 @@ int main(int argument_count, char **arguments)
 		}
 		if (!known)
 		{
-			fprintf(stderr, "potop_texture: no kind '%s' (sand, clay, red_earth, mud, grass, rock, canyon, granite, granite_face, basalt_face, sandstone_face, stone, dirt, relief, wet_sand, wet_dirt, needles, leaves, trampled, road_dirt, snow, drystone, coursed, weatherboard, timber, planks, old_timber, batten, smithy, terracotta, slate, bark_cypress, bark_pine, bark_thuja, bark_dead, bark_oak, bark_chestnut, bark_linden, bark_poplar, bark_hornbeam, bark_birch, bark_maple, bark_shrub, bark_date_palm, bark_beech, deadwood, rotten_wood, cactus_ribbed, cactus_pad)\n", kind);
+			fprintf(stderr, "potop_texture: no kind '%s' (sand, clay, red_earth, mud, grass, rock, canyon, granite, granite_face, basalt_face, sandstone_face, stone, dirt, relief, wet_sand, wet_dirt, needles, leaves, trampled, road_dirt, pebbles, snow, drystone, coursed, weatherboard, timber, planks, old_timber, batten, smithy, terracotta, slate, bark_cypress, bark_pine, bark_thuja, bark_dead, bark_oak, bark_chestnut, bark_linden, bark_poplar, bark_hornbeam, bark_birch, bark_maple, bark_shrub, bark_date_palm, bark_beech, deadwood, rotten_wood, cactus_ribbed, cactus_pad)\n", kind);
 			return 1;
 		}
 	}

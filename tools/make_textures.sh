@@ -56,6 +56,9 @@ make_texture --seed 1 --meters 2 trampled trampled_01
 # A cart road's beaten earth
 make_texture --seed 1 --meters 4 road_dirt road_dirt_01
 
+# The stones lying about: six kinds, small pictures
+make_texture --size 256 --seed 1 pebbles pebble
+
 # Snow (an overlay: its _mask.png, where it settles first)
 make_texture --seed 1 --meters 4 snow snow_01
 
