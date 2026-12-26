@@ -927,7 +927,7 @@ void main()
 
 #ifdef MATERIAL_MAP
 	// The trial road over it all, scattered into it at its sides: the loose
-	// earth (the dirt's crumbs, half way to the road's color) between the
+	// earth (the dirt's crumbs, mostly in the road's color) between the
 	// ruts whatever it runs over; past them in place of the grass and,
 	// thinning, a little way out of it, a share of the road's own over
 	// anything else (sand trodden in, not another ground); then the
@@ -968,7 +968,7 @@ void main()
 				vec4 dirt_sample = sample_material(MATERIAL_DIRT, world_position, normal, projection_weights, vec3(0.0, 1.0, 0.0),
 					variant_noise, detail_weight, 0.0, wet_show, dirt_normal);
 
-				loose_color = mix(road_color, color_to_light(dirt_sample.rgb) * road_tint, 0.5 * loose);
+				loose_color = mix(road_color, color_to_light(dirt_sample.rgb) * road_tint, 0.35 * loose);
 				loose_normal = mix(road_normal, dirt_normal, loose);
 				loose_roughness = mix(road_sample.a, dirt_sample.a, loose);
 			}

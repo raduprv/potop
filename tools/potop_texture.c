@@ -4038,14 +4038,21 @@ static bool make_road_dirt(const texture_settings_t *settings, field_t *field)
 			cells_t grain = tiling_cells(u, v, (int)fmaxf(roundf(field->meters / 0.005f), 32.0f), 0.95f, settings->seed + 19u);
 			float grain_tone = hash_unit(grain.cell_x, grain.cell_y, settings->seed + 23u);
 			float grain_dome = sqrtf(fmaxf(1.0f - powf(grain.nearest / 0.5f, 2.0f), 0.0f));
+			// Clods trodden flat and the hollows between them, a hand
+			// across and smaller: what still shows some meters off, where
+			// the grains have run together
+			float clods = tiling_fractal(u, v, (int)fmaxf(roundf(field->meters / 0.13f), 4.0f), 3, 0.7f, settings->seed + 29u);
+			float lumps_there = smooth_step(-0.12f, 0.12f, tiling_fractal(u, v, (int)fmaxf(roundf(field->meters / 0.055f), 8.0f), 3, 0.65f,
+				settings->seed + 31u));
 			// The dust: where it lies the grains are under it
 			float dust = smooth_step(-0.6f, 0.6f, -beaten - 0.9f * crust - 0.3f * fine);
 			float bare = 1.0f - 0.6f * dust;
-			float tone = (1.0f + 0.05f * dust) * (1.0f + 0.16f * crust) * (1.0f + 0.1f * fine)
+			float tone = (1.0f + 0.06f * dust) * (1.0f + 0.3f * crust) * (1.0f + 0.12f * fine)
+				* (1.0f + 0.32f * clods) * (0.93f + 0.14f * lumps_there)
 				* (1.0f + bare * 0.3f * (grain_tone - 0.5f));
 			float gray = 0.012f * dust;
 
-			field->height[index] = beaten * 0.011f + crust * 0.0045f * (1.0f - 0.4f * dust) + fine * 0.0006f + grain_dome * 0.0014f * bare * grain_tone;
+			field->height[index] = beaten * 0.011f + clods * 0.006f + lumps_there * 0.0035f + crust * 0.0045f * (1.0f - 0.4f * dust) + fine * 0.0006f + grain_dome * 0.0014f * bare * grain_tone;
 			field->color[index * 3 + 0] = settings->color[0] * tone * (1.0f - gray);
 			field->color[index * 3 + 1] = settings->color[1] * tone;
 			field->color[index * 3 + 2] = settings->color[2] * tone * (1.0f + gray);
@@ -4056,8 +4063,8 @@ static bool make_road_dirt(const texture_settings_t *settings, field_t *field)
 	// few of each filled), their flat tops worn level, dusty at their edges
 	for (int pass = 0; pass < 3; pass++)
 	{
-		const float cell_meters[3] = { 0.042f, 0.022f, 0.011f };
-		const float share[3] = { 0.07f, 0.12f, 0.16f };
+		const float cell_meters[3] = { 0.075f, 0.036f, 0.017f };
+		const float share[3] = { 0.07f, 0.13f, 0.2f };
 		int cells = (int)fmaxf(roundf(field->meters / cell_meters[pass]), 8.0f);
 		uint32_t seed = settings->seed + 700u + 100u * (uint32_t)pass;
 
@@ -4087,11 +4094,11 @@ static bool make_road_dirt(const texture_settings_t *settings, field_t *field)
 				}
 				cover = clamp_unit(inside / pixel_meters + 0.5f);
 				rounded = smooth_step(0.0f, 0.16f * cell_meters[pass], inside);
-				gray = 0.40f + 0.24f * hash_unit(cell_x, cell_y, seed + 11u);
+				gray = 0.30f + 0.42f * hash_unit(cell_x, cell_y, seed + 11u);
 				warm = 0.04f + 0.12f * hash_unit(cell_x, cell_y, seed + 13u);
-				dusty = mix_float(0.8f, 0.3f + 0.35f * hash_unit(cell_x, cell_y, seed + 15u), rounded);
+				dusty = mix_float(0.6f, 0.12f + 0.3f * hash_unit(cell_x, cell_y, seed + 15u), rounded);
 				gray *= 1.0f + 0.12f * tiling_fractal(u, v, cells * 6, 2, 0.6f, seed + 17u);
-				field->height[index] += cover * rounded * 0.16f * cell_meters[pass] * (0.6f + 0.8f * hash_unit(cell_x, cell_y, seed + 19u));
+				field->height[index] += cover * rounded * 0.11f * cell_meters[pass] * (0.6f + 0.8f * hash_unit(cell_x, cell_y, seed + 19u));
 				field->color[index * 3 + 0] = mix_float(field->color[index * 3 + 0], mix_float(gray * (1.0f + warm), settings->color[0], dusty), cover);
 				field->color[index * 3 + 1] = mix_float(field->color[index * 3 + 1], mix_float(gray, settings->color[1], dusty), cover);
 				field->color[index * 3 + 2] = mix_float(field->color[index * 3 + 2], mix_float(gray * (1.0f - warm), settings->color[2], dusty), cover);
@@ -8867,7 +8874,7 @@ int main(int argument_count, char **arguments)
 			{ "needles", 2.0f, { 0.32f, 0.23f, 0.15f } },
 			{ "leaves", 2.0f, { 0.40f, 0.28f, 0.15f } },
 			{ "trampled", 2.0f, { 0.42f, 0.35f, 0.26f } },
-			{ "road_dirt", 3.0f, { 0.55f, 0.47f, 0.37f } },
+			{ "road_dirt", 4.0f, { 0.55f, 0.47f, 0.37f } },
 			{ "snow", 4.0f, { 0.90f, 0.93f, 0.97f } },
 			{ "drystone", 3.0f, { 0.49f, 0.446f, 0.384f } },
 			{ "coursed", 3.0f, { 0.87f, 0.845f, 0.81f } },
