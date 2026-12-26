@@ -347,9 +347,9 @@ void main()
 			float patches = textureLod(variation_texture, world_position.xz * 0.37 + world_position.y * 0.21, 0.0).r;
 			float amount = parameters.x * smoothstep(-0.25, 0.5, facing) * (0.35 + 0.65 * clamp(plant_info.w, 0.0, 1.0))
 				* (0.45 + 0.55 * (1.0 - plant_info.y)) * smoothstep(0.25, 0.65, patches)
-				// (more where the sky is hidden: deep in a wood, in a hollow)
-				* (1.0 + MOSS_IN_SHADE * sky_hidden_above(world_position.xz, world_position.y - texelFetch(ground_height_texture,
-					clamp(ivec2(floor(world_position.xz / ground_map.y + 0.5)), ivec2(0), ivec2(int(ground_map.x) - 1)), 0).x));
+				// (more where the sky is hidden, deep in a wood, in a hollow: by
+				// the vertex's own look at it)
+				* (1.0 + MOSS_IN_SHADE * (1.0 - sky_light));
 			// A dull dark olive (linear; real moss on bark is about as dark
 			// as the bark, not lighter: a bright green glows in the sun),
 			// lighter and darker in patches, never all over the bark (its

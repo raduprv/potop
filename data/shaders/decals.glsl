@@ -52,7 +52,8 @@ void apply_decals(vec3 point, vec3 surface_normal, inout vec3 albedo, inout vec3
 {
 	uint cluster;
 
-	if (!cluster_of(point, cluster))
+	// (none in view, most of the time: the cluster not looked for)
+	if (light_slicing.z < 0.5 || !cluster_of(point, cluster))
 	{
 		return;
 	}

@@ -10,7 +10,7 @@
 layout(std430, set = TEXTURE_SET, binding = LIGHT_BINDING) readonly buffer light_buffer
 {
 	uvec4 light_layout;                  // tiles across, tiles down, slices, how many lights
-	vec4 light_slicing;                  // x: the first slice's end (meters), y: slices per log of the distance, w: the darkness (0 day .. 1 night)
+	vec4 light_slicing;                  // x: the first slice's end (meters), y: slices per log of the distance, z: how many decals are in view (decals.glsl), w: the darkness (0 day .. 1 night)
 	vec4 light_screen;                   // xy: the scene pass's width and height in pixels (0: no clusters), z: how many of the lights are no room's (indoor) light, w: above 0.5, the lights cast shadows (the rays' scene is there: LIGHT_SHADOWS)
 	vec4 light_data[];                   // per light: position and radius, color (linear, intensity in), then its side (xyz: the way it faces, w: above 0, one sided: lighting only what is in front of the plane that far behind it, facing that way)
 };

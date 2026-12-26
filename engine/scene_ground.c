@@ -155,6 +155,11 @@ void scene_ground_bind_sky_compute(gpu_compute_pass_t *compute, uint32_t first)
 }
 
 // (here, not in scene_uniforms.c: the tools link this file alone)
+void scene_uniforms_set_bounce(scene_uniforms_t *scene)
+{
+	scene->shadow_soft[2] = SDL_max(scene->sun_direction[1], 0.0f) / SDL_max(scene->ambient_intensity, 0.05f);
+}
+
 void scene_uniforms_set_look(scene_uniforms_t *scene, mat4_t projection, const float eye[3], const float target[3])
 {
 	vec3_t eye_point = vec3_make(eye[0], eye[1], eye[2]);

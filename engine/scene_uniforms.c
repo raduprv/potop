@@ -62,6 +62,7 @@ void scene_uniforms_fill(scene_uniforms_t *scene, const camera_t *camera, const 
 	SDL_zero(scene->shadow_soft);
 	scene->shadow_soft[0] = SDL_clamp(settings->shadow_penumbra, 0.0f, 8.0f);
 	scene->shadow_soft[1] = settings->shadow_penumbra_quick ? 1.0f : 0.0f;
+	scene_uniforms_set_bounce(scene);
 	for (int i = 0; i < 3; i++)
 	{
 		scene->sun_color[i] = srgb_to_linear(settings->sun_color[i]) * settings->sun_intensity;

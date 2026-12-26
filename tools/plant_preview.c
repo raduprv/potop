@@ -670,6 +670,7 @@ void plant_preview_draw(plant_preview_t *preview, SDL_GPURenderPass *pass, const
 	scene.sun_direction[1] = SDL_sinf(elevation);
 	scene.sun_direction[2] = SDL_cosf(elevation) * SDL_sinf(azimuth);
 	scene.ambient_intensity = view->ambient;
+	scene_uniforms_set_bounce(&scene);
 	plant_preview_sky(sky);
 	for (int i = 0; i < 3; i++)
 	{

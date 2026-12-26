@@ -400,26 +400,30 @@ float strata_shift(vec3 position)
 	return shift;
 }
 
-// How low a rock face is here in its relief (1 out on a buttress .. 0 down a
-// gully; 0.5 without one): where snow lies longer and water runs
-float rock_relief_height(vec3 position, vec3 normal)
+// A rock face's relief here, read once for all that ask of it: xyz the way
+// it pushes the normal, w how low the face is in it (1 out on a buttress ..
+// 0 down a gully; 0.5 without one): where snow lies longer and water runs
+vec4 rock_relief_at(vec3 position, vec3 normal)
 {
 	int relief_layer = material_layers[MATERIAL_ROCK].w;
 
 	if (relief_layer < 0)
 	{
-		return 0.5;
+		return vec4(0.0, 0.0, 0.0, 0.5);
 	}
 	float repeats = material_patches[MATERIAL_ROCK].w;
 	float weight_x = normal.x * normal.x;
 	float weight_z = normal.z * normal.z;
 	float total = max(weight_x + weight_z, 1e-4);
-	float along_x = textureGrad(material_normal_array, vec3(position.zy * repeats, float(relief_layer)),
-		position_ddx.zy * repeats, position_ddy.zy * repeats).a;
-	float along_z = textureGrad(material_normal_array, vec3(position.xy * repeats, float(relief_layer)),
-		position_ddx.xy * repeats, position_ddy.xy * repeats).a;
+	vec4 along_x = textureGrad(material_normal_array, vec3(position.zy * repeats, float(relief_layer)),
+		position_ddx.zy * repeats, position_ddy.zy * repeats);
+	vec4 along_z = textureGrad(material_normal_array, vec3(position.xy * repeats, float(relief_layer)),
+		position_ddx.xy * repeats, position_ddy.xy * repeats);
+	vec2 tangent_x = along_x.xy * 2.0 - 1.0;
+	vec2 tangent_z = along_z.xy * 2.0 - 1.0;
 
-	return (along_x * weight_x + along_z * weight_z) / total;
+	return vec4(vec3(0.0, tangent_x.y, tangent_x.x) * weight_x + vec3(tangent_z.x, tangent_z.y, 0.0) * weight_z,
+		along_x.a * weight_x + along_z.a * weight_z) / total;
 }
 
 // A rock face weathered, as seen from afar: green where something grows on
@@ -458,10 +462,10 @@ vec3 rock_weathering(vec3 albedo, vec3 position, vec3 normal, vec3 bent, float r
 // its height in alpha, projected from the sides) and its ledges (the beds
 // standing out a little, each a short steep step and a long slope); the
 // normal bent by them and how much light reaches there (the gullies and
-// under the ledges darker). amount: how much of it shows (0..1)
-vec3 rock_relief(vec3 position, vec3 normal, vec3 shading_normal, float shift, float amount, out float cavity)
+// under the ledges darker). relief: rock_relief_at's; amount: how much of it
+// shows (0..1)
+vec3 rock_relief(vec3 position, vec3 normal, vec3 shading_normal, vec4 relief, float shift, float amount, out float cavity)
 {
-	int relief_layer = material_layers[MATERIAL_ROCK].w;
 	float steep = 1.0 - smoothstep(0.55, 0.85, normal.y);
 	vec3 bent = shading_normal;
 
@@ -471,23 +475,10 @@ vec3 rock_relief(vec3 position, vec3 normal, vec3 shading_normal, float shift, f
 	{
 		return shading_normal;
 	}
-	if (relief_layer >= 0)
+	if (material_layers[MATERIAL_ROCK].w >= 0)
 	{
-		float repeats = material_patches[MATERIAL_ROCK].w;
-		float weight_x = normal.x * normal.x;
-		float weight_z = normal.z * normal.z;
-		float total = max(weight_x + weight_z, 1e-4);
-		vec4 along_x = textureGrad(material_normal_array, vec3(position.zy * repeats, float(relief_layer)),
-			position_ddx.zy * repeats, position_ddy.zy * repeats);
-		vec4 along_z = textureGrad(material_normal_array, vec3(position.xy * repeats, float(relief_layer)),
-			position_ddx.xy * repeats, position_ddy.xy * repeats);
-		vec2 tangent_x = along_x.xy * 2.0 - 1.0;
-		vec2 tangent_z = along_z.xy * 2.0 - 1.0;
-		vec3 push = (vec3(0.0, tangent_x.y, tangent_x.x) * weight_x + vec3(tangent_z.x, tangent_z.y, 0.0) * weight_z) / total;
-		float height = (along_x.a * weight_x + along_z.a * weight_z) / total;
-
-		bent = normalize(bent + push * amount);
-		cavity *= mix(1.0, 0.55 + 0.6 * height, amount);
+		bent = normalize(bent + relief.xyz * amount);
+		cavity *= mix(1.0, 0.55 + 0.6 * relief.w, amount);
 	}
 	// Ledges every few meters up the (shifted) beds; gone where a pixel
 	// spans too much of one (no shimmer)
@@ -683,7 +674,9 @@ void main()
 #endif
 #ifndef MATERIAL_MAP
 	// A rock face's relief here (gullies hold snow longer)
-	float relief_height = soil.w > 0.01 || slope > 0.3 ? rock_relief_height(world_position, normal) : 0.5;
+	bool relief_read = soil.w > 0.01 || slope > 0.3;
+	vec4 relief = relief_read ? rock_relief_at(world_position, normal) : vec4(0.0, 0.0, 0.0, 0.5);
+	float relief_height = relief.w;
 	float weights[MATERIAL_COUNT];
 #endif
 
@@ -716,7 +709,9 @@ void main()
 	{
 		rock_about = rock_about || (slot_ids[k] == MATERIAL_ROCK && slot_weights[k] > 0.0);
 	}
-	float relief_height = rock_about && !in_mirror ? rock_relief_height(world_position, normal) : 0.5;
+	bool relief_read = rock_about && !in_mirror;
+	vec4 relief = relief_read ? rock_relief_at(world_position, normal) : vec4(0.0, 0.0, 0.0, 0.5);
+	float relief_height = relief.w;
 
 	terrain_slot_layer(slot_ids, slot_weights, 4, surface.b);
 	terrain_slot_layer(slot_ids, slot_weights, 5, clamp(surface.r * (0.8 + 0.6 * detail_noise), 0.0, 1.0));
@@ -767,27 +762,17 @@ void main()
 
 	// Triplanar projection weights: sharpened so only really steep faces
 	// get side projections
-	vec3 projection_weights = pow(abs(normal), vec3(4.0));
-	projection_weights /= projection_weights.x + projection_weights.y + projection_weights.z;
-	if (normal.y > 0.8)
-	{
-		projection_weights = vec3(0.0, 1.0, 0.0);
-	}
-	projection_weights = step(vec3(0.02), projection_weights) * projection_weights;
-	projection_weights /= projection_weights.x + projection_weights.y + projection_weights.z;
-	// A rock's: from the sides down to gentler slopes (seen from above its
-	// beds would lie on the slope like paving), the two sides by the
-	// horizontal normal alone (no seams where they meet)
-	vec3 rock_weights;
-	{
-		float top = smoothstep(0.6, 0.85, normal.y);
-		float side_x = normal.x * normal.x;
-		float side_z = normal.z * normal.z;
-		float sides = max(side_x + side_z, 1e-5);
+	// (most of the ground is seen from above alone: nothing to work out)
+	vec3 projection_weights = vec3(0.0, 1.0, 0.0);
 
-		rock_weights = vec3((1.0 - top) * side_x / sides, top, (1.0 - top) * side_z / sides);
-		rock_weights = step(vec3(0.02), rock_weights) * rock_weights;
-		rock_weights /= rock_weights.x + rock_weights.y + rock_weights.z;
+	if (normal.y <= 0.8)
+	{
+		vec3 squared = normal * normal;
+
+		projection_weights = squared * squared;
+		projection_weights /= projection_weights.x + projection_weights.y + projection_weights.z;
+		projection_weights = step(vec3(0.02), projection_weights) * projection_weights;
+		projection_weights /= projection_weights.x + projection_weights.y + projection_weights.z;
 	}
 
 	// The materials that show here, and how much of each (see
@@ -815,6 +800,24 @@ void main()
 #else
 	terrain_material_patches(weights, world_position.xz, pixel_meters, chosen, contributions);
 #endif
+	// A rock's: from the sides down to gentler slopes (seen from above its
+	// beds would lie on the slope like paving), the two sides by the
+	// horizontal normal alone (no seams where they meet)
+	// (only where there is rock)
+	vec3 rock_weights = vec3(0.0, 1.0, 0.0);
+
+	if (chosen[0] == MATERIAL_ROCK || chosen[1] == MATERIAL_ROCK || chosen[2] == MATERIAL_ROCK)
+	{
+		float top = smoothstep(0.6, 0.85, normal.y);
+		float side_x = normal.x * normal.x;
+		float side_z = normal.z * normal.z;
+		float sides = max(side_x + side_z, 1e-5);
+
+		rock_weights = vec3((1.0 - top) * side_x / sides, top, (1.0 - top) * side_z / sides);
+		rock_weights = step(vec3(0.02), rock_weights) * rock_weights;
+		rock_weights /= rock_weights.x + rock_weights.y + rock_weights.z;
+	}
+
 	// Which of a material's variants shows where: a noise read only if one
 	// of those here, or an overlay's, has more than one
 	{
@@ -890,7 +893,8 @@ void main()
 
 		if (!in_mirror)
 		{
-			shading_normal = rock_relief(world_position, normal, shading_normal, rock_shift, rock_amount / max(total, 1e-4), cavity);
+			shading_normal = rock_relief(world_position, normal, shading_normal,
+				relief_read ? relief : rock_relief_at(world_position, normal), rock_shift, rock_amount / max(total, 1e-4), cavity);
 		}
 		albedo *= cavity;
 		albedo = rock_weathering(albedo, world_position, normal, shading_normal, relief_height, rock_amount / max(total, 1e-4));

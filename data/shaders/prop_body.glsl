@@ -1285,7 +1285,12 @@ void main()
 			vec3 around = albedo * (1.0 - metal) * (surroundings(normal))
 				+ surroundings(reflect(-view, normal)) * (reflectance * split.x + split.y) * reflecting;
 			// (lit at night: drowned by day, as the lamps are)
+#ifdef ROCK
+			// (a stone gives none: one that does is drawn as a prop, object_model.c)
+			const vec3 own_light = vec3(0.0);
+#else
 			vec3 own_light = color_to_light(texture(emissive_texture, surface_uv).rgb) * EMISSIVE_STRENGTH * mix(EMISSIVE_DAY, 1.0, light_slicing.w);
+#endif
 #ifdef BUILDING
 			// (a breakable building's door's or window's face looking in, or
 			// the whole of one come loose: its texture WRECK_MESH_UNLIT

@@ -16,7 +16,7 @@ typedef struct
 	uint32_t count;
 	float near_meters;
 	float slices_per_log;              // slice = log(distance / near) * this
-	float far_meters;
+	float decal_count;                 // how many decals are in view (0: no pixel looks for any)
 	float darkness;                    // 0 full day .. 1 night (lights_darkness): the lit windows' glow
 	float scene_pixels[2];             // the scene pass's width and height (pixels): a pixel's tile from gl_FragCoord (0: none, no clusters)
 	float lamp_count;                  // how many of the lights are no room's (lights.h's indoor ones): none by day, when what takes no room's light need not look
@@ -1260,7 +1260,7 @@ void lights_update(lights_t *lights, const particles_t *particles, const objects
 	header->count = (uint32_t)count;
 	header->near_meters = LIGHTS_NEAR_METERS;
 	header->slices_per_log = slices_per_log;
-	header->far_meters = LIGHTS_FAR_METERS;
+	header->decal_count = (float)decal_count;
 	header->darkness = frame->darkness;
 	header->scene_pixels[0] = frame->scene_pixels[0];
 	header->scene_pixels[1] = frame->scene_pixels[1];
