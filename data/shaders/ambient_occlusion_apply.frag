@@ -61,13 +61,6 @@ vec3 eye_point_at(ivec2 pixel, float depth)
 	return point.xyz / point.w;
 }
 
-// Where a pixel's point is from the eye (world minus eye_position)
-vec3 eye_point(ivec2 pixel, ivec2 size)
-{
-	pixel = clamp(pixel, ivec2(0), size - 1);
-	return eye_point_at(pixel, texelFetch(depth_texture, pixel, 0).r);
-}
-
 // From a pixel's point to its neighbor's a step on, along its own surface:
 // of the two sides the nearer (no facing across an edge to what is behind),
 // but the other where the surface runs on straight there and not on the
@@ -194,6 +187,30 @@ float gathered_occlusion_quick(ivec2 pixel, float distance_eye)
 	return isnan(occlusion) ? 1.0 : occlusion;
 }
 
+// Whether every half size pixel the occlusion would be gathered from is open
+// enough that, however they are weighed, less is taken of the sky's light
+// than the eye can tell (least_told; share: of the light, for an occlusion
+// of all of it). One read for the quick way's four, four for the sixteen.
+// (not a number: not open, the gathering sees to it)
+bool all_open(ivec2 pixel, float share, float least_told)
+{
+	vec2 texel = 1.0 / occlusion_size.zw;
+
+	if (occlusion_quick.x > 0.5)
+	{
+		// (the corner the four share: gathered_occlusion_quick's)
+		vec2 corner = floor((vec2(pixel) + 0.5) * 0.5 - 0.5) + 1.0;
+
+		return all(lessThan((1.0 - textureGather(occlusion_texture, corner * texel, 0)) * share, vec4(least_told)));
+	}
+	vec2 corner = vec2(pixel / 2);
+
+	return all(lessThan((1.0 - textureGather(occlusion_texture, corner * texel, 0)) * share, vec4(least_told)))
+		&& all(lessThan((1.0 - textureGather(occlusion_texture, (corner + vec2(2.0, 0.0)) * texel, 0)) * share, vec4(least_told)))
+		&& all(lessThan((1.0 - textureGather(occlusion_texture, (corner + vec2(0.0, 2.0)) * texel, 0)) * share, vec4(least_told)))
+		&& all(lessThan((1.0 - textureGather(occlusion_texture, (corner + vec2(2.0, 2.0)) * texel, 0)) * share, vec4(least_told)));
+}
+
 void main()
 {
 	ivec2 size = ivec2(occlusion_size.xy);
@@ -207,7 +224,7 @@ void main()
 		return;
 	}
 	eye_points_begin(size);
-	vec3 point = eye_point(pixel, size);
+	vec3 point = eye_point_at(pixel, depth);
 	float distance_eye = max(length(point), 1e-4);
 	// (and in from under a meter: the grass at the eye's feet, a blade a
 	// hand away, has no occlusion the screen can tell)
@@ -220,6 +237,14 @@ void main()
 		return;
 	}
 
+	// (in the open, most of the scene: less than the eye can tell taken,
+	// told before its facing is asked of eight more depths)
+	const float least_told = 0.002;
+
+	if (all_open(pixel, occlusion_parameters.z * occlusion_fade, least_told))
+	{
+		return;
+	}
 	// Its facing, from its neighbors' points
 	vec3 across = surface_step(pixel, ivec2(1, 0), size, point, depth);
 	vec3 along = surface_step(pixel, ivec2(0, 1), size, point, depth);
@@ -236,9 +261,9 @@ void main()
 	float occlusion = occlusion_quick.x > 0.5 ? gathered_occlusion_quick(pixel, distance_eye) : gathered_occlusion(pixel, distance_eye);
 	float sky_taken = (1.0 - occlusion) * occlusion_parameters.z * occlusion_fade;
 
-	// (in the open, most of the scene: less than the eye can tell, and the
+	// (gathered, still less than the eye can tell: the
 	// sun's share is not looked up to find how little)
-	if (sky_taken < 0.002)
+	if (sky_taken < least_told)
 	{
 		return;
 	}

@@ -335,23 +335,28 @@ void main()
 	float falloff_add = (radius - falloff_range) / falloff_range + 1.0;
 	float slice_turn = pattern(half_pixel, 0);
 	float step_offset = pattern(half_pixel, 1);
-	float ndc_depth = depth * 2.0 - 1.0;
-	vec2 ndc = vec2((float(pixel.x) + 0.5) / float(size.x) * 2.0 - 1.0, 1.0 - (float(pixel.y) + 0.5) / float(size.y) * 2.0);
+	// A pixel's step on the screen as a step in the world, at this depth
+	// (how far a point is divided by goes by its depth alone: even steps)
+	float point_divisor = depth * eye_point_depth.w + eye_point_rest.w;
+	vec3 column_step = eye_point_column.xyz / point_divisor;
+	vec3 row_step = eye_point_row.xyz / point_divisor;
+	// The slices' directions on the screen (pixels: x right, y down): the
+	// first by the pattern, each next a third of a half turn on
+	float first_angle = slice_turn * OCCLUSION_PI / float(OCCLUSION_SLICES);
+	vec2 direction = vec2(cos(first_angle), sin(first_angle));
+	const vec2 slice_step = vec2(cos(OCCLUSION_PI / float(OCCLUSION_SLICES)), sin(OCCLUSION_PI / float(OCCLUSION_SLICES)));
 	float visibility = 0.0;
 #ifdef OCCLUSION_COPY
 	ivec2 half_size = ivec2(occlusion_size.zw);
 #endif
 
-	for (int slice = 0; slice < OCCLUSION_SLICES; slice++)
+	for (int slice = 0; slice < OCCLUSION_SLICES; slice++, direction = vec2(direction.x * slice_step.x - direction.y * slice_step.y,
+		direction.x * slice_step.y + direction.y * slice_step.x))
 	{
-		float angle = (float(slice) + slice_turn) * OCCLUSION_PI / float(OCCLUSION_SLICES);
-		// On the screen (pixels: x right, y down)
-		vec2 direction = vec2(cos(angle), sin(angle));
-		// ...and in the world: toward the point a little that way on the
+		// The direction in the world: toward the point a little that way on the
 		// screen at the same depth, square to the view (the slice's plane
 		// holds the view and this)
-		vec2 aside_ndc = ndc + vec2(direction.x, -direction.y) * 2.0 * 4.0 / vec2(size);
-		vec3 aside = clip_to_eye(aside_ndc, ndc_depth) - point;
+		vec3 aside = (direction.x * column_step + direction.y * row_step) * 4.0;
 		vec3 slice_direction = aside - view * dot(aside, view);
 
 		if (dot(slice_direction, slice_direction) < 1e-12)
@@ -374,8 +379,7 @@ void main()
 		}
 		float normal_cosine = clamp(dot(projected_normal, view) / projected_length, -1.0, 1.0);
 		float normal_side = sign(dot(projected_normal, slice_direction));
-		float normal_angle = normal_side * acos(normal_cosine);
-		// (the angle's sine, of its cosine: not asked for; and the horizons a
+		// (the facing's angle's sine, of its cosine; the horizons a
 		// quarter turn either side of the normal are that sine, one of them
 		// turned over: cos(a + pi / 2) is -sin(a))
 		float normal_sine = normal_side * sqrt(max(1.0 - normal_cosine * normal_cosine, 0.0));
@@ -444,15 +448,20 @@ void main()
 				}
 			}
 		}
-		// The horizons as angles (toward positive), no farther than square
-		// to the facing; the cosine weighted arc between them
-		float angle_toward = acos(clamp(horizon_toward, -1.0, 1.0));
-		float angle_away = -acos(clamp(horizon_away, -1.0, 1.0));
-
-		angle_toward = normal_angle + clamp(angle_toward - normal_angle, -0.5 * OCCLUSION_PI, 0.5 * OCCLUSION_PI);
-		angle_away = normal_angle + clamp(angle_away - normal_angle, -0.5 * OCCLUSION_PI, 0.5 * OCCLUSION_PI);
-		float arc_toward = (normal_cosine + 2.0 * angle_toward * normal_sine - cos(2.0 * angle_toward - normal_angle)) * 0.25;
-		float arc_away = (normal_cosine + 2.0 * angle_away * normal_sine - cos(2.0 * angle_away - normal_angle)) * 0.25;
+		// The horizons as angles (toward positive); the cosine weighted arc
+		// between them. (No farther than square to the facing: they start
+		// from there. The cosine of twice a horizon less the facing's
+		// angle: of the cosines and sines there are already)
+		horizon_toward = clamp(horizon_toward, -1.0, 1.0);
+		horizon_away = clamp(horizon_away, -1.0, 1.0);
+		float angle_toward = acos(horizon_toward);
+		float angle_away = -acos(horizon_away);
+		float twice_sine_toward = 2.0 * horizon_toward * sqrt(1.0 - horizon_toward * horizon_toward);
+		float twice_sine_away = -2.0 * horizon_away * sqrt(1.0 - horizon_away * horizon_away);
+		float turned_toward = (2.0 * horizon_toward * horizon_toward - 1.0) * normal_cosine + twice_sine_toward * normal_sine;
+		float turned_away = (2.0 * horizon_away * horizon_away - 1.0) * normal_cosine + twice_sine_away * normal_sine;
+		float arc_toward = (normal_cosine + 2.0 * angle_toward * normal_sine - turned_toward) * 0.25;
+		float arc_away = (normal_cosine + 2.0 * angle_away * normal_sine - turned_away) * 0.25;
 
 		visibility += projected_length * (arc_toward + arc_away);
 	}

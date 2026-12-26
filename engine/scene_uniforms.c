@@ -13,6 +13,22 @@ static float srgb_to_linear(float value)
 	return SDL_powf(value, 2.2f);
 }
 
+// How much wider (half its width, in the map's texels) a shadow's edge is
+// for all of the near map's depth between what casts it and where it falls
+// (shadows.glsl, near_shadow_half_width): the map's depth and its texel in
+// meters from its matrix, which takes meters to -1..1, the map 0..1 of that;
+// the sun's disc 0.0093 its width over its distance, times penumbra
+static float near_shadow_widening(const shadow_map_t *map, float penumbra)
+{
+	const float *matrix = map->light_view_projection.m;
+	float across = SDL_sqrtf(matrix[0] * matrix[0] + matrix[4] * matrix[4] + matrix[8] * matrix[8]);
+	float deep = SDL_sqrtf(matrix[2] * matrix[2] + matrix[6] * matrix[6] + matrix[10] * matrix[10]);
+	float depth_meters = 2.0f / SDL_max(deep, 1e-9f);
+	float texel_meters = 2.0f / SDL_max(across * (float)map->size, 1e-9f);
+
+	return 0.5f * 0.0093f * penumbra * depth_meters / SDL_max(texel_meters, 1e-6f);
+}
+
 void scene_uniforms_set_camera(scene_uniforms_t *scene, const camera_t *camera)
 {
 	gpu_clip_matrix(camera->view_projection.m, scene->view_projection);
@@ -78,6 +94,7 @@ void scene_uniforms_fill(scene_uniforms_t *scene, const camera_t *camera, const 
 	scene->shadow_strength = far_shadow->size > 0 ? settings->shadow_strength : 0.0f;
 	scene->shadow_texel_size = far_shadow->size > 0 ? 1.0f / (float)far_shadow->size : 0.0f;
 	scene->near_shadow_texel_size = near_used ? 1.0f / (float)near_shadow->size : 0.0f;
+	scene->shadow_soft[3] = near_used ? near_shadow_widening(near_shadow, scene->shadow_soft[0]) : 0.0f;
 	scene->sky_horizon_drop = sky_horizon_drop(camera, terrain, settings);
 	terrain_renderer_cloud_uniforms(settings, time_seconds, scene->cloud_parameters, scene->cloud_motion);
 	scene->underwater_color[0] = camera->underwater_color[0];

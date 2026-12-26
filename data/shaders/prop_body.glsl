@@ -1091,7 +1091,11 @@ void main()
 		// Snow on what faces up (and is open to the sky)
 		snow = weathering_parameters.z * smoothstep(0.3, 0.7, up + (blotches - 0.5) * 0.3) * (0.4 + 0.6 * sky);
 		// (none under water, nor under a roof)
-		snow *= 1.0 - smoothstep(0.0, 0.03, under_water_depth(world_position));
+		// (no snow: the water not looked up)
+		if (snow > 0.0)
+		{
+			snow *= 1.0 - smoothstep(0.0, 0.03, under_water_depth(world_position));
+		}
 		snow *= 1.0 - building_shelter;
 		albedo = mix(albedo, vec3(0.85, 0.87, 0.9), snow);
 	}
@@ -1249,21 +1253,26 @@ void main()
 		{
 			float normal_view = max(dot(normal, view), 1e-4);
 			float normal_light = max(dot(normal, sun_direction), 0.0);
-			vec3 half_way = normalize(view + sun_direction);
-			float normal_half = max(dot(normal, half_way), 0.0);
-			float view_half = max(dot(view, half_way), 0.0);
-			vec3 fresnel = (reflectance + (1.0 - reflectance) * power_5(1.0 - view_half)) * reflecting;
+			vec3 direct = vec3(0.0);
 			// Leaves keep their light that wraps around (see above)
 			float diffuse_light = cut_out ? max(dot(normal, sun_direction) * 0.6 + 0.4, 0.0) : normal_light;
-			float specular = specular_light(normal_half, normal_view, normal_light, roughness);
 			// (the face itself turned from the sun: its normal map lights
 			// none of it, a tilted bump never catching the sun behind it;
 			// leaves let it through. Only past the terminator: faded in
 			// over the lit side, a roof at a slant to a low sun lost all
 			// its sunlight, flat)
 			float facing_sun = cut_out ? 1.0 : smoothstep(-0.06, 0.0, dot(surface_normal, sun_direction));
-			vec3 direct = ((1.0 - fresnel) * (1.0 - metal) * albedo * diffuse_light + specular * fresnel) * sun_color * shadowed
-				* facing_sun;
+			// (in the shade, or turned from the sun: none of it worked out)
+			if (shadowed * facing_sun > 0.0)
+			{
+				vec3 half_way = normalize(view + sun_direction);
+				float normal_half = max(dot(normal, half_way), 0.0);
+				float view_half = max(dot(view, half_way), 0.0);
+				vec3 fresnel = (reflectance + (1.0 - reflectance) * power_5(1.0 - view_half)) * reflecting;
+				float specular = specular_light(normal_half, normal_view, normal_light, roughness);
+
+				direct = ((1.0 - fresnel) * (1.0 - metal) * albedo * diffuse_light + specular * fresnel) * sun_color * (shadowed * facing_sun);
+			}
 			vec2 split = environment_brdf(normal_view, roughness);
 			vec3 around = albedo * (1.0 - metal) * (surroundings(normal))
 				+ surroundings(reflect(-view, normal)) * (reflectance * split.x + split.y) * reflecting;

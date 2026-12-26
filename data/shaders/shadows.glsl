@@ -107,17 +107,11 @@ float near_shadow_fixed(vec3 position, float texel_size, int pairs, float half_w
 
 // How wide the square (its half, in texels) for what stands in the way
 // blocker_depth deep in the map on the whole
-float near_shadow_half_width(float depth, float blocker_depth, float texel_size, float penumbra)
+// (shadow_soft.w: how much wider for all of the map's depth between them,
+// the same all over it: scene_uniforms.c, near_shadow_widening)
+float near_shadow_half_width(float depth, float blocker_depth)
 {
-	// (the map's depth and its texel in meters: from its matrix, which
-	// takes meters to -1..1, the map 0..1 of that)
-	float depth_meters = 2.0 / length(vec3(near_light_view_projection[0][2], near_light_view_projection[1][2], near_light_view_projection[2][2]));
-	float texel_meters = texel_size * 2.0 / length(vec3(near_light_view_projection[0][0], near_light_view_projection[1][0], near_light_view_projection[2][0]));
-	float away_meters = max(depth - blocker_depth, 0.0) * depth_meters;
-	// (the sun's disc: 0.0093 its width over its distance)
-	float edge_texels = away_meters * 0.0093 * penumbra / max(texel_meters, 1e-6);
-
-	return clamp(0.75 + 0.5 * edge_texels, 0.75, 3.5);
+	return clamp(0.75 + max(depth - blocker_depth, 0.0) * shadow_soft.w, 0.75, 3.5);
 }
 
 // What of a read's four texels stands in the way: their depths' sum, and
@@ -200,7 +194,7 @@ float near_shadow_soft(vec3 position, float texel_size, float penumbra, bool sin
 	near_shadow_read(first_corner, texel_size, position.z, 2, 2, lit_texels, middle);
 	bool mixed = middle.y > 0.5 && middle.y < 15.5;
 
-	half_width = mixed ? near_shadow_half_width(position.z, middle.x / middle.y, texel_size, penumbra) : 0.0;
+	half_width = mixed ? near_shadow_half_width(position.z, middle.x / middle.y) : 0.0;
 	if (!mixed || half_width > 1.5)
 	{
 		near_shadow_read(first_corner, texel_size, position.z, 0, 0, lit_texels, sides);
@@ -231,11 +225,11 @@ float near_shadow_soft(vec3 position, float texel_size, float penumbra, bool sin
 		if (middle.y < 0.5)
 		{
 			// (nothing in the way in the middle: by what is, round it)
-			half_width = near_shadow_half_width(position.z, sides.x / max(sides.y, 1.0), texel_size, penumbra);
+			half_width = near_shadow_half_width(position.z, sides.x / max(sides.y, 1.0));
 		}
 		else if (!mixed)
 		{
-			half_width = near_shadow_half_width(position.z, middle.x / middle.y, texel_size, penumbra);
+			half_width = near_shadow_half_width(position.z, middle.x / middle.y);
 		}
 		// All eight rows of eight
 		{

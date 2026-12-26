@@ -51,7 +51,7 @@ typedef struct
 	float leaf_light[4];           // the sun through the leaves (the render settings' leaf_through, leaf_glow_power, leaf_glow, crown_shade)
 	float shader_skip[4];          // parts of the shaders' work left out, to see what each costs (world.h's shader_skip, a mask each as a float: scene.glsl's shader_part_off)
 	float shadow_quick[4];         // 1 the shadow by one comparison a map, not four: on the leaves, the plants' impostors, the ground (render.leaf_shadow_quick, impostor_shadow_quick, terrain_shadow_quick)
-	float shadow_soft[4];          // the near map's shadows softer the further from what casts them: render.shadow_penumbra, shadow_penumbra_quick; z: the sun's height over the ambient (scene_uniforms_set_bounce); w: free
+	float shadow_soft[4];          // the near map's shadows softer the further from what casts them: render.shadow_penumbra, shadow_penumbra_quick; z: the sun's height over the ambient (scene_uniforms_set_bounce); w: near_shadow_widening
 	float sky_window[4];           // the fine window of the sky's light (sky_window.h, sky_window_scene): its middle x, z, half its side (0: none), its slot in the texture table
 	float sky_window_more[4];      // one over its side in meters, the share of its half side past which it melts away, how high its fourth value is
 } scene_uniforms_t;

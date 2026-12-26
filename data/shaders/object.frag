@@ -417,7 +417,11 @@ void main()
 
 		snow = weather.w * smoothstep(0.35, 0.75, up + (patches - 0.5) * 0.5);
 		// (none under water)
-		snow *= 1.0 - smoothstep(0.0, 0.03, under_water_depth(world_position));
+		// (no snow: the water not looked up)
+		if (snow > 0.0)
+		{
+			snow *= 1.0 - smoothstep(0.0, 0.03, under_water_depth(world_position));
+		}
 		snow = smoothstep(0.15, 0.6, snow);
 		albedo = mix(albedo, pow(vec3(0.85, 0.87, 0.9), vec3(2.2)), snow);
 		wet *= 1.0 - snow;
