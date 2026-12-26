@@ -457,7 +457,8 @@ typedef struct
 	float distance_meters;             // from this far on (meters)
 	int branch_levels;                 // the branches' levels kept (0: the trunk alone; 1: and its branches ...)
 	float thinnest_meters;             // no branch thinner than this at its foot (radius, meters; 0: all)
-	int sides;                         // at most this many sides round a branch or the trunk (0: as many as grown)
+	int sides;                         // at most this many sides round a branch (0: as many as grown)
+	int trunk_sides;                   // ...and round the trunk, its stems and knees (0: as the branches)
 	float segments;                    // this share of the rings along each (0..1; 1: all)
 	float foliage;                     // this share of the foliage's cards kept (0..1), the same ones at every level
 	float card_scale;                  // those kept this much larger, from their foot (1: as grown)

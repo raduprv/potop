@@ -446,8 +446,8 @@ while iterating). `--soot`, `--stones`, `--smear` switch the layers.
 - **The trees' wood** (25 Dec; after the code's own optimizing, Radu's): 6 to 10 thousand triangles of wood a tree, whole
   out to 40 to 100 m (the levels by height on screen: 300, 120, 50 px), and the pictures from 128 px on, so levels 2
   and 3 are next to never drawn; the trunk has no levels. By recipe, no code (copacator, Levels of detail): LOD 1 from
-  30 m, all branch levels (9), sides 4, rings 0.5, foliage 1, cards 1 (55 to 65% fewer triangles, branches 1 or 2
-  pixels off); LOD 2 from 60 m, the same with branch levels 1. One tree first. Look at the near shadow's time too: it
+  30 m, all branch levels (9), branches' sides 4, trunk's 12, rings 0.5, foliage 1, cards 1 (55 to 65% fewer triangles, branches 1 or 2
+  pixels off); LOD 2 from 60 m, the same with branch levels 1 and the trunk's sides 6; LOD 3's trunk 4. One tree first. Look at the near shadow's time too: it
   draws level 1 at the finest.
 - **The moss's shells** are drawn by the model (one object of it in water near the eye: all of them near). Exact by
   the object wants a list of instances of their own; Radu: a nicety, not worth it now.

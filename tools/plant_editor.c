@@ -1216,6 +1216,7 @@ static void lod_section(editor_t *editor, struct nk_context *context)
 		static const int levels[PLANT_LOD_LEVELS] = { 3, 2, 1 };
 		static const float thinnest[PLANT_LOD_LEVELS] = { 0.01f, 0.03f, 0.06f };
 		static const int sides[PLANT_LOD_LEVELS] = { 6, 4, 3 };
+		static const int trunk_sides[PLANT_LOD_LEVELS] = { 12, 6, 4 };
 		static const float segments[PLANT_LOD_LEVELS] = { 0.6f, 0.4f, 0.3f };
 		static const float foliage[PLANT_LOD_LEVELS] = { 0.7f, 0.45f, 0.25f };
 		static const float card_scale[PLANT_LOD_LEVELS] = { 1.2f, 1.45f, 1.8f };
@@ -1226,6 +1227,7 @@ static void lod_section(editor_t *editor, struct nk_context *context)
 		lod->branch_levels = levels[k];
 		lod->thinnest_meters = thinnest[k];
 		lod->sides = sides[k];
+		lod->trunk_sides = trunk_sides[k];
 		lod->segments = segments[k];
 		lod->foliage = foliage[k];
 		lod->card_scale = card_scale[k];
@@ -1304,7 +1306,8 @@ static void lod_section(editor_t *editor, struct nk_context *context)
 		nk_property_float(context, "From distance (m)", least, &lod->distance_meters, 2000.0f, 1.0f, 0.5f);
 		nk_property_int(context, "Branch levels kept (0: trunk)", 0, &lod->branch_levels, 9, 1, 0.2f);
 		nk_property_float(context, "Thinnest branch kept (radius, m)", 0.0f, &lod->thinnest_meters, 0.5f, 0.002f, 0.001f);
-		nk_property_int(context, "Sides at most (0: as grown)", 0, &lod->sides, 16, 1, 0.2f);
+		nk_property_int(context, "Branches' sides (0: as grown)", 0, &lod->sides, 16, 1, 0.2f);
+		nk_property_int(context, "Trunk's sides (0: as branches)", 0, &lod->trunk_sides, 40, 1, 0.2f);
 		nk_property_float(context, "Rings along (share)", 0.05f, &lod->segments, 1.0f, 0.05f, 0.01f);
 		nk_property_float(context, "Foliage kept (share)", 0.0f, &lod->foliage, 1.0f, 0.05f, 0.01f);
 		nk_property_float(context, "Cards larger (times)", 0.5f, &lod->card_scale, 3.0f, 0.05f, 0.01f);

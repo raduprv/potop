@@ -2541,7 +2541,8 @@ static void lod_tube(plant_t *plant, const branch_t *branch, int sides, float ba
 	if (branch->count >= 2)
 	{
 		static branch_t fewer;
-		int lod_sides = lod->sides > 0 && lod->sides < sides ? lod->sides : sides;
+		int most_sides = material == MATERIAL_TRUNK && lod->trunk_sides > 0 ? lod->trunk_sides : lod->sides;
+		int lod_sides = most_sides > 0 && most_sides < sides ? most_sides : sides;
 		float share = lod->segments > 0.0f ? fminf(lod->segments, 1.0f) : 1.0f;
 		int rings = (int)lroundf((float)(branch->count - 1) * share) + 1;
 		float stem_along = plant->stem_along;
@@ -12175,7 +12176,7 @@ void plant_lod_defaults(plant_lod_t *lod)
 
 // A level of detail of its own from its recipe line: named numbers,
 // commas between them ("distance 35, levels 3, thinnest 0.025, sides 5,
-// segments 0.5, foliage 0.6, card_scale 1.25"); those not named as they
+// trunk_sides 6, segments 0.5, foliage 0.6, card_scale 1.25"); those not named as they
 // were
 static void parse_lod(plant_lod_t *lod, const char *value)
 {
@@ -12202,6 +12203,7 @@ static void parse_lod(plant_lod_t *lod, const char *value)
 		else if (strcmp(name, "levels") == 0) { lod->branch_levels = (int)number < 0 ? 0 : (int)number; }
 		else if (strcmp(name, "thinnest") == 0) { lod->thinnest_meters = fmaxf(number, 0.0f); }
 		else if (strcmp(name, "sides") == 0) { lod->sides = (int)number < 0 ? 0 : (int)number; }
+		else if (strcmp(name, "trunk_sides") == 0) { lod->trunk_sides = (int)number < 0 ? 0 : (int)number; }
 		else if (strcmp(name, "segments") == 0) { lod->segments = fminf(fmaxf(number, 0.0f), 1.0f); }
 		else if (strcmp(name, "foliage") == 0) { lod->foliage = fminf(fmaxf(number, 0.0f), 1.0f); }
 		else if (strcmp(name, "card_scale") == 0) { lod->card_scale = fminf(fmaxf(number, 0.1f), 5.0f); }
@@ -12745,8 +12747,9 @@ bool plant_recipe_save(const plant_recipe_t *recipe, const char *path)
 	{
 		const plant_lod_t *lod = &recipe->lods[level];
 
-		fprintf(file, "lod%d = distance %g, levels %d, thinnest %g, sides %d, segments %g, foliage %g, card_scale %g\n", level + 1,
-			(double)lod->distance_meters, lod->branch_levels, (double)lod->thinnest_meters, lod->sides, (double)lod->segments,
+		fprintf(file, "lod%d = distance %g, levels %d, thinnest %g, sides %d, trunk_sides %d, segments %g, foliage %g, card_scale %g\n",
+			level + 1,
+			(double)lod->distance_meters, lod->branch_levels, (double)lod->thinnest_meters, lod->sides, lod->trunk_sides, (double)lod->segments,
 			(double)lod->foliage, (double)lod->card_scale);
 	}
 	if (recipe->impostor_meters > 0.0f)
