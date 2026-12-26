@@ -10,6 +10,7 @@
 #include "potop_engine.h"
 #include "map_file.h"
 #include "road_test.h"
+#include "scatter_test.h"
 
 #define LOOKED_AT_METERS 500.0f
 #define SPAWNED_MOST 64                    // "spawn"'s, at once
@@ -2106,6 +2107,24 @@ void console_run_command(console_t *console, potop_t *potop, const char *line, c
 			{
 				SDL_LogError(SDL_LOG_CATEGORY_APPLICATION, "road_test: the road could not be made");
 			}
+		}
+	}
+	else if (SDL_strcmp(command, "scatter_test") == 0)
+	{
+		world_t *world = &potop->world;
+
+		if (has_first && SDL_strcmp(first, "off") == 0)
+		{
+			scatter_test_clear(&world->scatter_test, &world->terrain, &world->renderer);
+			SDL_Log("The trial scatter is gone");
+		}
+		else if (!scatter_test_lay(&world->scatter_test, &world->terrain, &world->renderer, potop->camera.eye_position.x, potop->camera.eye_position.z))
+		{
+			SDL_LogError(SDL_LOG_CATEGORY_APPLICATION, "scatter_test: nothing laid (no grass or earth round here, or its shaders did not load)");
+		}
+		else if (!potop->settings.render.material_map)
+		{
+			SDL_Log("scatter_test: the ground's part shows only with render.material_map on");
 		}
 	}
 	else if (SDL_strcmp(command, "rock_cost") == 0)

@@ -71,7 +71,7 @@ void gpu_timer_begin_frame(gpu_timer_t *timer)
 		- part_milliseconds[GPU_PASS_PLANT_LEAVES_DEPTH]
 		- part_milliseconds[GPU_PASS_IMPOSTORS] - part_milliseconds[GPU_PASS_ROCKS] - part_milliseconds[GPU_PASS_BUILDINGS]
 		- part_milliseconds[GPU_PASS_OTHERS] - part_milliseconds[GPU_PASS_OTHERS_CUT_OUT] - part_milliseconds[GPU_PASS_PROPS]
-		- part_milliseconds[GPU_PASS_MOSS_SHELLS] - part_milliseconds[GPU_PASS_WRECK], 0.0);
+		- part_milliseconds[GPU_PASS_MOSS_SHELLS] - part_milliseconds[GPU_PASS_WRECK] - part_milliseconds[GPU_PASS_SCATTER_DRAW], 0.0);
 	part_milliseconds[GPU_PASS_WATER] = SDL_max(part_milliseconds[GPU_PASS_WATER] - part_milliseconds[GPU_PASS_AMBIENT]
 		- part_milliseconds[GPU_PASS_AMBIENT_HISTORY] - part_milliseconds[GPU_PASS_AMBIENT_APPLY] - part_milliseconds[GPU_PASS_HIZ]
 		- part_milliseconds[GPU_PASS_RESOLVE] - part_milliseconds[GPU_PASS_PUDDLES], 0.0);
@@ -149,7 +149,7 @@ void gpu_timer_reset_recent(gpu_timer_t *timer)
 const char *gpu_timer_pass_name(gpu_pass_t pass)
 {
 	static const char *names[GPU_PASS_COUNT] = { "shadow", "near shadow", "terrain", "objects", "sky", "water", "post", "cull: tests",
-		"cull: order", "cull: mirror", "depth pyramid", "ao: find", "ao: history", "ao: apply", "near: moving", "taa", "clouds: dome", "clouds: shadow", "clouds: draw", "rays: build", "grass: place", "grass: draw", "sky: fill", "water mirror", "actors", "fog", "particles, rain", "game's own", "ground work", "uploads",
+		"cull: order", "cull: mirror", "depth pyramid", "ao: find", "ao: history", "ao: apply", "near: moving", "taa", "clouds: dome", "clouds: shadow", "clouds: draw", "rays: build", "grass: place", "grass: draw", "scatter: place", "scatter: draw", "sky: fill", "water mirror", "actors", "fog", "particles, rain", "game's own", "ground work", "uploads",
 		"plants: bark", "plants: leaves", "leaves: depth", "impostors", "scene: resolve", "copy, puddles", "rocks", "buildings", "others", "others: cut out",
 		"props", "moss shells", "wreck", "hud", "whole frame" };
 
@@ -182,6 +182,8 @@ int gpu_timer_statistics_slot(gpu_pass_t pass)
 		return 9;
 	case GPU_PASS_WRECK:
 		return 10;
+	case GPU_PASS_SCATTER_DRAW:
+		return 11;
 	default:
 		return -1;
 	}

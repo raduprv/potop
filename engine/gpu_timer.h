@@ -42,6 +42,8 @@ typedef enum
 	GPU_PASS_RAYS_BUILD,           // the rays' structures made again (ray_scene.c; in the frames it is)
 	GPU_PASS_GRASS_SCATTER,        // the grass's blades placed (grass_scatter.comp; before the scene, in no other part)
 	GPU_PASS_GRASS_DRAW,           // the grass drawn (between the objects and the actors: its time is taken out of the objects' part)
+	GPU_PASS_SCATTER_PLACE,        // the trial scatter's tufts chosen (scatter_test.comp; before the scene, in no other part)
+	GPU_PASS_SCATTER_DRAW,         // ...and drawn (after the grass: taken out of the objects' part too)
 	GPU_PASS_SKY_FILL,             // the sky's light on the ground by rays, a frame's texels (sky_fill.h; a trial)
 	GPU_PASS_MIRROR,               // the water's mirror: its objects and terrain drawn (before the scene)
 	GPU_PASS_ACTORS,               // the actors drawn (inside the objects' marks: taken out of the objects')

@@ -68,6 +68,7 @@ layout(std140, set = UNIFORM_SET, binding = 1) uniform terrain_block
 	vec4 mirror_grass;                      // the water's mirror, which has no blades: the ground's color where it is grass times rgb (the blades' own color over the ground's); w: 1 there is grass on it
 	vec4 mirror_grass_dry;                  // ...plus rgb (the dry blades' share of straw)
 	vec4 road_window;                       // the road texture's corner x, z (m), its uv per meter, 1 if there is a road
+	vec4 scatter_window;                    // the trial scatter's disc (scatter_test.h): its middle x, z, its radius (m), 1 if there is one
 };
 #include "clouds.glsl"
 #define SKY_OCCLUSION_NO_GROUND
@@ -964,6 +965,32 @@ void main()
 	}
 
 #ifdef MATERIAL_MAP
+	// The trial scatter's turf over the earth (scatter_test.h): patches of
+	// short grass where its tufts stand, the only grass there is far off
+	if (scatter_window.w > 0.5)
+	{
+		float from_middle = distance(world_position.xz, scatter_window.xy);
+		float earth = 0.0;
+
+		for (int k = 0; k < 3; k++)
+		{
+			earth += chosen[k] == MATERIAL_DIRT ? contributions[k] : 0.0;
+		}
+		if (earth > 0.001 && from_middle < scatter_window.z)
+		{
+			const vec3 to_gray = vec3(0.3, 0.59, 0.11);
+			float far = smoothstep(9.0, 40.0, distance(world_position, eye_position));
+			float turf = scatter_turf(world_position.xz) * clamp(earth / max(total, 1e-4), 0.0, 1.0)
+				* (1.0 - smoothstep(scatter_window.z - 3.0, scatter_window.z, from_middle));
+			// (the earth's own light and dark kept in it, by its average)
+			float relief_shade = dot(albedo, to_gray) / max(dot(color_to_light(macro_averages[MATERIAL_DIRT].rgb), to_gray), 0.01);
+			vec3 turf_color = mix(vec3(0.163, 0.147, 0.047) * (0.35 + 0.55 * relief_shade), vec3(0.214, 0.205, 0.068), 0.8 * far);
+
+			albedo = mix(albedo, turf_color, turf * (0.55 + 0.4 * far));
+			// (the tufts' shade on it, near: they cast none)
+			albedo *= 1.0 - 0.25 * turf * (1.0 - far);
+		}
+	}
 	// The trial road over it all (worked out above): the loose earth, then
 	// the ruts' beaten earth, colored by the ground round about
 	// (road_test.h)

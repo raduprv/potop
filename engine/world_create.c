@@ -221,6 +221,7 @@ void world_destroy(world_t *world)
 		ray_scene_destroy(&world->ray_scene);
 		puddles_destroy(&world->puddles);
 		grass_destroy(&world->grass);
+		scatter_test_clear(&world->scatter_test, NULL, NULL);
 		grass_mask_destroy(&world->grass_mask);
 		ground_overlay_destroy(&world->ground_overlay);
 		water_ice_destroy(&world->ice);

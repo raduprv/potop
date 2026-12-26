@@ -1561,6 +1561,12 @@ static void render_frame(world_t *world, camera_t *camera, const world_render_op
 		grass_prepare_counts(&world->grass, &grass_world, culling);
 		objects_prepare_finish(&world->objects);
 		grass_prepare_finish(&world->grass, culling);
+		if (world->scatter_test.tuft_count > 0)
+		{
+			gpu_timer_begin(&world->gpu_timer, GPU_PASS_SCATTER_PLACE);
+			scatter_test_prepare(&world->scatter_test, camera, &grass_world);
+			gpu_timer_end(&world->gpu_timer, GPU_PASS_SCATTER_PLACE);
+		}
 		trace_mark("grass");
 		// The big water's mirror (water_mirror.h), before the scene's own
 		// pass: the objects, the plants and the ground drawn from under the
@@ -1722,6 +1728,14 @@ static void render_frame(world_t *world, camera_t *camera, const world_render_op
 			gpu_timer_begin(&world->gpu_timer, GPU_PASS_GRASS_DRAW);
 			grass_draw(&world->grass, pass, &world->lit_render, &world->settings->objects, &grass_world);
 			gpu_timer_end(&world->gpu_timer, GPU_PASS_GRASS_DRAW);
+		}
+		if (world->scatter_test.tuft_count > 0)
+		{
+			gpu_timer_begin(&world->gpu_timer, GPU_PASS_SCATTER_DRAW);
+			gpu_timer_count_begin(GPU_PASS_SCATTER_DRAW);
+			scatter_test_draw(&world->scatter_test, pass, &world->lit_render, &grass_world);
+			gpu_timer_count_end(GPU_PASS_SCATTER_DRAW);
+			gpu_timer_end(&world->gpu_timer, GPU_PASS_SCATTER_DRAW);
 		}
 		trace_mark("grass drawn");
 		world->actors.pbr_shading = world->lit_render.pbr_shading;

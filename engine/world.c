@@ -369,6 +369,8 @@ bool world_generate(world_t *world, uint32_t seed)
 {
 	// (a physics step running reads the terrain and the water: ended first)
 	physics_wait(&world->physics);
+	// (the trial scatter was on the old ground)
+	scatter_test_clear(&world->scatter_test, &world->terrain, &world->renderer);
 	// (the player's settings, the map's on top: as they are now)
 	world_refresh_settings(world);
 	bool loaded = false;
@@ -710,6 +712,8 @@ bool world_load(world_t *world, session_t *session, const char *path, map_file_i
 {
 	// (a physics step running reads the terrain and the water: ended first)
 	physics_wait(&world->physics);
+	// (the trial scatter was on the old ground)
+	scatter_test_clear(&world->scatter_test, &world->terrain, &world->renderer);
 	// (the player's settings, the map's on top: as they are now)
 	world_refresh_settings(world);
 	map_file_reader_t *reader;

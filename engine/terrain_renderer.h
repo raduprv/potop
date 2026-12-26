@@ -95,6 +95,9 @@ typedef struct
 	// window: its corner x, z (m), its uv per meter, 1 if there is a road
 	gpu_texture_t *road_texture;
 	float road_window[4];
+	// The trial scatter's disc (scatter_test.h): its middle x, z, its
+	// radius (m), 1 if there is one
+	float scatter_window[4];
 	// What settles on it (ground_overlay.h: snow), set from outside
 	// before drawing (NULL: nothing)
 	gpu_texture_t *overlay_texture;

@@ -1,0 +1,115 @@
+#version 450
+#extension GL_GOOGLE_include_directive : require
+#include "common.glsl"
+#include "scene.glsl"
+
+// The trial scatter's tufts chosen for a frame (scatter_test.h): each one
+// placed is looked at: in view, not drowned, kept at its distance, then
+// written into its shape's list at the level of detail it has there.
+//
+//   MODE_BEGIN  a thread a draw: its instances back to none
+//   MODE_CULL   a thread a tuft
+//
+// A tuft shown (scatter_test.vert's instance), five words: its foot (float
+// bits); bytes: its turn, its size, how much wider, its own number; bytes:
+// the sun the clouds leave it, the sky it sees
+
+layout(local_size_x = 64) in;
+
+#define MODE_BEGIN 1
+#define MODE_CULL 2
+#define LEVEL_COUNT 3u
+#define DRAW_WORDS 5u
+#define SHOWN_WORDS 5u
+// (scatter_test.c's)
+#define LEAST_SIZE 0.5
+#define SIZE_RANGE 1.1
+// The widest a tuft's blades grow, thinned out (its byte's 255)
+#define MOST_WIDER 4.0
+// A tuft reaches this far from its middle (meters, at size 1)
+#define TUFT_MIDDLE_METERS 0.33
+#define TUFT_RADIUS_METERS 0.55
+
+layout(set = TEXTURE_SET, binding = 0) uniform sampler2D variation_texture;     // clouds.glsl's
+layout(set = TEXTURE_SET, binding = 1) uniform sampler2D sky_occlusion_texture;
+layout(set = TEXTURE_SET, binding = 2) uniform sampler2D sky_layers_texture;
+layout(set = TEXTURE_SET, binding = 3) uniform sampler2D cloud_shadow_texture;
+layout(set = TEXTURE_SET, binding = 4) uniform sampler2D water_texture;         // RG32F: the water on the ground (meters)
+#define SKY_OCCLUSION_NO_GROUND
+#include "sky_occlusion.glsl"
+#define CLOUD_SHADOW_TEXTURE
+#define CLOUDS_EXPLICIT_LOD
+#include "clouds.glsl"
+
+// (after the samplers: grass_body.glsl tells why)
+layout(std430, set = READONLY_SET, binding = 5) readonly buffer tuft_buffer { uvec4 tufts[]; };
+layout(std430, set = READWRITE_SET, binding = 0) buffer shown_buffer { uint shown[]; };
+layout(std430, set = READWRITE_SET, binding = 1) buffer count_buffer { uint draws[]; };
+
+layout(std140, set = UNIFORM_SET, binding = 1) uniform cull_block
+{
+	vec4 planes[6];            // the view's (inside: dot(plane.xyz, p) + plane.w >= 0)
+	vec4 eye;                  // xyz; w: out to here all of them stand, then they thin out
+	vec4 levels;               // level 1 from, level 2 from (meters); cells a side, a cell (meters)
+	ivec4 control;             // mode, tufts, draws, -
+};
+
+void main()
+{
+	uint index = gl_GlobalInvocationID.x;
+
+	if (control.x == MODE_BEGIN)
+	{
+		if (index < uint(control.z))
+		{
+			draws[index * DRAW_WORDS + 1u] = 0u;
+		}
+		return;
+	}
+	if (index >= uint(control.y))
+	{
+		return;
+	}
+	uvec4 tuft = tufts[index];
+	vec3 foot = uintBitsToFloat(tuft.xyz);
+	vec4 bytes = unpackUnorm4x8(tuft.w);
+	float away = length(foot - eye.xyz);
+	// Fewer the farther, as many less as each is wider; each sinks into the
+	// ground as the share kept nears its threshold
+	float kept = min(eye.w / max(away, 0.01), 1.0);
+	float threshold = max(bytes.z * 0.87, 0.001);
+	float grown = clamp((kept / threshold - 1.0) / 0.15, 0.0, 1.0);
+
+	if (grown <= 0.0)
+	{
+		return;
+	}
+	float size = (LEAST_SIZE + SIZE_RANGE * bytes.x) * grown;
+	vec3 middle = foot + vec3(0.0, TUFT_MIDDLE_METERS * size, 0.0);
+
+	for (int i = 0; i < 6; i++)
+	{
+		if (dot(planes[i].xyz, middle) + planes[i].w < -TUFT_RADIUS_METERS * size)
+		{
+			return;
+		}
+	}
+	if (textureLod(water_texture, (foot.xz / levels.w + 0.5) / levels.z, 0.0).r > 0.25)
+	{
+		return;
+	}
+	// (each its own distance to change at, about there: not all at a line)
+	float own = fract(bytes.y * 7.31 + bytes.z * 3.17);
+	float level_distance = away * (0.9 + 0.2 * own);
+	uint level = level_distance < levels.x ? 0u : (level_distance < levels.y ? 1u : 2u);
+	uint draw = ((tuft.w >> 24u) * LEVEL_COUNT + level) * DRAW_WORDS;
+	uint place = (draws[draw + 4u] + atomicAdd(draws[draw + 1u], 1u)) * SHOWN_WORDS;
+	float sun = cloud_light(middle, sun_direction);
+	float sky = sky_seen(sky_seen_raw_above(foot.xz, TUFT_MIDDLE_METERS * size, false));
+
+	shown[place] = tuft.x;
+	shown[place + 1u] = tuft.y;
+	shown[place + 2u] = tuft.z;
+	shown[place + 3u] = packUnorm4x8(vec4(bytes.y, size / (LEAST_SIZE + SIZE_RANGE), clamp((inversesqrt(kept) - 1.0) / (MOST_WIDER - 1.0), 0.0, 1.0), own));
+	shown[place + 4u] = packUnorm4x8(vec4(sun, sky, 0.0, 0.0));
+}

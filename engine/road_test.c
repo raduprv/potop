@@ -196,7 +196,13 @@ static void unmark_cells(terrain_t *terrain)
 
 	for (size_t i = 0; i < cell_count; i++)
 	{
-		terrain->materials[i * TERRAIN_MATERIAL_BYTES + MATERIAL_MAP_SPARE] = MATERIAL_NONE;
+		uint8_t *spare = &terrain->materials[i * TERRAIN_MATERIAL_BYTES + MATERIAL_MAP_SPARE];
+
+		// (the trial scatter's marks left: scatter_test.h)
+		if (*spare == MATERIAL_ROAD)
+		{
+			*spare = MATERIAL_NONE;
+		}
 	}
 	terrain_mark_materials_changed(terrain, 0, 0, terrain->size - 1, terrain->size - 1);
 }

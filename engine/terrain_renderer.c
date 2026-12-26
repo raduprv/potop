@@ -92,6 +92,7 @@ typedef struct
 	float mirror_grass[4];                     // the water's mirror: the ground's color where it is grass times rgb; w: 1 there is grass on it
 	float mirror_grass_dry[4];                 // ...plus rgb
 	float road_window[4];                      // the trial road's texture's window (road_test.h)
+	float scatter_window[4];                   // the trial scatter's disc (scatter_test.h)
 } terrain_fragment_uniforms_t;
 
 // The per chunk block of terrain.vert (chunk_block), std140
@@ -1364,6 +1365,11 @@ static void upload_materials(terrain_renderer_t *renderer, terrain_t *terrain, c
 					{
 						cell[MATERIAL_MAP_COVER] = MATERIAL_ROAD;
 					}
+					// (the trial scatter's ground: earth in place of its grass)
+					else if (cell[MATERIAL_MAP_SPARE] == MATERIAL_SCATTER && cell[MATERIAL_MAP_BASE] == MATERIAL_GRASS)
+					{
+						cell[MATERIAL_MAP_BASE] = MATERIAL_DIRT;
+					}
 				}
 			}
 			gpu_upload_texture(renderer->material_texture, 0, 0, (uint32_t)(chunk_x * TERRAIN_CHUNK_SIZE), (uint32_t)(chunk_y * TERRAIN_CHUNK_SIZE),
@@ -2234,6 +2240,7 @@ void terrain_renderer_draw(terrain_renderer_t *renderer, gpu_render_pass_t *pass
 	SDL_memcpy(fragment.mirror_grass, renderer->mirror_grass, sizeof(fragment.mirror_grass));
 	SDL_memcpy(fragment.mirror_grass_dry, renderer->mirror_grass_dry, sizeof(fragment.mirror_grass_dry));
 	SDL_memcpy(fragment.road_window, renderer->road_window, sizeof(fragment.road_window));
+	SDL_memcpy(fragment.scatter_window, renderer->scatter_window, sizeof(fragment.scatter_window));
 	fragment.brush_line[0] = brush->start_x;
 	fragment.brush_line[1] = brush->start_z;
 	fragment.brush_line[2] = brush->end_x;
