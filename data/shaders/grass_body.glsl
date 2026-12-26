@@ -91,6 +91,7 @@ layout(set = TEXTURE_SET, binding = 9) uniform sampler2DArray material_color_arr
 layout(set = TEXTURE_SET, binding = 10) uniform sampler2D sky_occlusion_texture;      // the sky's light on the ground: rgb, the strongest how much of the sky it sees (sky_occlusion.h)
 layout(set = TEXTURE_SET, binding = 11) uniform sampler2D sky_layers_texture;         // RGBA8: the four layers in the air
 layout(set = TEXTURE_SET, binding = 12) uniform sampler2D cloud_shadow_texture;       // the volumetric clouds' shadows (clouds.glsl)
+layout(set = TEXTURE_SET, binding = 13) uniform sampler2D road_texture;              // RGBA16 signed: where the trial road runs (road_dirt)
 #define SKY_OCCLUSION_NO_GROUND
 #include "sky_occlusion.glsl"
 #define CLOUD_SHADOW_TEXTURE
@@ -101,12 +102,12 @@ layout(std430, set = READWRITE_SET, binding = 0) buffer blade_buffer { uint blad
 // The depth pyramid of the frame before (hiz.h): every level, one after
 // the other, row by row (a blade behind what was drawn then is left out).
 // (In a compute shader's first set the read only buffers come after the
-// samplers: binding 13, the thirteen above before it; at 0 it read the
+// samplers: binding 14, the fourteen above before it; at 0 it read the
 // first sampler's slot, and every blade came out hidden)
-layout(std430, set = READONLY_SET, binding = 13) readonly buffer hiz_buffer { float hiz_depths[]; };
+layout(std430, set = READONLY_SET, binding = 14) readonly buffer hiz_buffer { float hiz_depths[]; };
 // Where the blades thin away round what stands (grass_mask.h): a byte a
 // texel, four to a word, the window wrapped round (0: they grow, 255: none)
-layout(std430, set = READONLY_SET, binding = 14) readonly buffer grass_mask_buffer { uint mask_words[]; };
+layout(std430, set = READONLY_SET, binding = 15) readonly buffer grass_mask_buffer { uint mask_words[]; };
 // The count of blades written, then the draw's arguments (vertices,
 // instances, first vertex, first instance)
 layout(std430, set = READWRITE_SET, binding = 1) buffer count_buffer { uint counts[]; };
@@ -130,6 +131,7 @@ layout(std140, set = UNIFORM_SET, binding = 1) uniform grass_block
 	vec4 coarse;               // x: from how far off (m) a blade is one triangle (0: never); y: how much wider then; z: how much of their widening the thinned out blades keep (1 all; objects.grass_far_width); w: how much taller they grow with the distance, the power of it over the full radius (0: not; objects.grass_far_height)
 	vec4 mask_window;          // the grass mask's (grass_mask.h): its first texel x, z, texels per meter, its side (0: none)
 	vec4 density;              // the full radius (m), how many times denser nearest the eye, out to how far (m), the falloff past the full radius
+	vec4 road_window;          // the road texture's corner x, z (m), its uv per meter, 1 if there is a road
 	ivec4 hiz_levels[16];      // the pyramid's levels (hiz_level_table): where each starts in hiz_depths, its width, its height
 	vec4 levels[GRASS_LEVELS]; // each level's grid in this dispatch: x, z of its first spot's cell (meters), its spots across, its rows (0: not in it)
 };
@@ -167,6 +169,10 @@ const float GRASS_EDGE_METERS = 1.0;
 // GRASS_EDGE_METERS into the other, or more; grass_amount's, with the
 // material map)
 float grass_edge = 1.0;
+
+// How tall the grass grows by the trial road, of its height elsewhere
+// (between the ruts and along them the carts keep it down)
+float road_height = 1.0;
 
 float value_noise(vec2 position)
 {
@@ -322,7 +328,7 @@ float grass_amount(vec2 world_xz, float y, out float silt, out float cleared)
 		for (int k = 0; k < 4; k++)
 		{
 			int cover = int(covers[k]);
-			int shown = cover != 255 ? cover : int(bases[k]);
+			int shown = cover < MATERIAL_ROAD ? cover : int(bases[k]);
 
 			grass_share += shown == MATERIAL_GRASS ? nearness[k] : 0.0;
 		}
@@ -331,6 +337,25 @@ float grass_amount(vec2 world_xz, float y, out float silt, out float cleared)
 		if (grass_edge <= 0.0)
 		{
 			return 0.0;
+		}
+		float road_grass = 1.0;
+
+		// The trial road (terrain_body.glsl draws it): none on its dirt,
+		// short between the ruts and beside them
+		if (road_window.w > 0.5 && any(equal(ivec4(covers), ivec4(MATERIAL_ROAD))))
+		{
+			float from_middle;
+			float rut;
+			vec2 rut_slope;
+			vec4 road = textureLod(road_texture, (world_xz - road_window.xy) * road_window.z, 0.0);
+			float dirt = road_dirt(road, world_xz, 0.0, from_middle, rut, rut_slope);
+
+			if (dirt > 0.6)
+			{
+				return 0.0;
+			}
+			road_grass = 1.0 - dirt;
+			road_height = mix(1.0, 0.35 + 0.65 * smoothstep(1.0, 2.2, from_middle), smoothstep(0.0, 3.0, road.y * ROAD_REACH_METERS));
 		}
 		// (wherever the grass shows at all it grows whole: the bedrock the
 		// water laid bare and the silt it left thin the ground's grass
@@ -345,7 +370,7 @@ float grass_amount(vec2 world_xz, float y, out float silt, out float cleared)
 		}
 		// (from the least amount that keeps any blade, where it gives out,
 		// to what grows on its own ground)
-		amount *= 0.45 + 0.55 * grass_edge;
+		amount *= (0.45 + 0.55 * grass_edge) * road_grass;
 	}
 #else
 	{
@@ -710,7 +735,7 @@ void main()
 	// only, never shorter than the setting's: a short patch showed the
 	// ground through)
 	float clump = (0.65 + 0.7 * value_noise(world_xz * 0.9)) * (1.0 + 0.6 * smoothstep(0.3, 0.7, value_noise(world_xz * 0.17 + 7.3)));
-	float height = blade.x * (0.6 + 0.8 * more.x) * (0.55 + 0.45 * amount) * clump * thinning * (0.4 + 0.6 * grass_edge);
+	float height = blade.x * (0.6 + 0.8 * more.x) * (0.55 + 0.45 * amount) * clump * thinning * (0.4 + 0.6 * grass_edge) * road_height;
 	float distance = length(vec3(world_xz.x, y, world_xz.y) - eye.xyz);
 	// Wider far away, so the thinned out blades still cover the ground
 	// (as fast as they thin out: 1.2 at a falloff of 2, more past it)

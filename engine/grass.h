@@ -63,6 +63,8 @@ typedef struct
 	gpu_texture_t *surface_texture;
 	gpu_texture_t *material_texture;      // RGBA8: the material map (material_map.h)
 	bool material_map;                     // read it (render.material_map)
+	gpu_texture_t *road_texture;          // where the trial road runs (road_test.h; NULL: none), its window
+	float road_window[4];
 	gpu_texture_t *overlay_texture;       // R16F: snow (ground_overlay.h; NULL: none)
 	gpu_texture_t *variation_texture;
 	gpu_texture_t *material_color_array;

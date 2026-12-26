@@ -91,6 +91,10 @@ typedef struct
 	// exactly (its bytes are material ids)
 	gpu_texture_t *material_texture;
 	uint8_t *material_staging;     // one chunk's
+	// The trial road's (road_test.h): where it runs, and the texture's
+	// window: its corner x, z (m), its uv per meter, 1 if there is a road
+	gpu_texture_t *road_texture;
+	float road_window[4];
 	// What settles on it (ground_overlay.h: snow), set from outside
 	// before drawing (NULL: nothing)
 	gpu_texture_t *overlay_texture;

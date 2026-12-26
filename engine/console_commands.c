@@ -9,6 +9,7 @@
 
 #include "potop_engine.h"
 #include "map_file.h"
+#include "road_test.h"
 
 #define LOOKED_AT_METERS 500.0f
 #define SPAWNED_MOST 64                    // "spawn"'s, at once
@@ -2082,6 +2083,30 @@ void console_run_command(console_t *console, potop_t *potop, const char *line, c
 		// are made over its frames, the next time it is begun
 		potop->world.objects.far_shadow_tell = true;
 		SDL_Log("The far shadow map's draws: told when it is next begun (render.far_shadow_draw_seconds above 0)");
+	}
+	else if (SDL_strcmp(command, "road_test") == 0)
+	{
+		if (has_first && SDL_strcmp(first, "off") == 0)
+		{
+			road_test_clear(&potop->world.terrain, &potop->world.renderer);
+			SDL_Log("The trial road is gone");
+		}
+		else
+		{
+			float yaw;
+			float pitch;
+
+			camera_get_heading(&potop->camera, &yaw, &pitch);
+			if (road_test_lay(&potop->world.terrain, &potop->world.renderer, potop->camera.eye_position.x, potop->camera.eye_position.z, yaw))
+			{
+				SDL_Log("A trial road, 100 m from here onwards (road_test off: none; gpu_times' terrain and grass place tell what it costs)%s",
+					potop->settings.render.material_map ? "" : "; it shows only with render.material_map on");
+			}
+			else
+			{
+				SDL_LogError(SDL_LOG_CATEGORY_APPLICATION, "road_test: the road could not be made");
+			}
+		}
 	}
 	else if (SDL_strcmp(command, "rock_cost") == 0)
 	{

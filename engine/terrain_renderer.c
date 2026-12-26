@@ -91,6 +91,7 @@ typedef struct
 	float grass_green[4];                      // rock_weathering's green: the grass's own texture's average, linear, times 0.8; w: 1 puddles (puddles.glsl)
 	float mirror_grass[4];                     // the water's mirror: the ground's color where it is grass times rgb; w: 1 there is grass on it
 	float mirror_grass_dry[4];                 // ...plus rgb
+	float road_window[4];                      // the trial road's texture's window (road_test.h)
 } terrain_fragment_uniforms_t;
 
 // The per chunk block of terrain.vert (chunk_block), std140
@@ -207,15 +208,15 @@ bool terrain_renderer_create(terrain_renderer_t *renderer, const render_settings
 	// sky_window.h; the plain ones if those were not built)
 	// (and where the card has rays, the ones whose local lights cast
 	// shadows by them besides: lights.glsl's LIGHT_SHADOWS)
-	pipeline.fragment_shader = gpu_table_available() && gpu_rays_available() ? gpu_load_shader("terrain.frag.shadows", 15, LIGHTS_STORAGE_BUFFERS, 2)
+	pipeline.fragment_shader = gpu_table_available() && gpu_rays_available() ? gpu_load_shader("terrain.frag.shadows", 16, LIGHTS_STORAGE_BUFFERS, 2)
 		: NULL;
 	if (pipeline.fragment_shader == NULL)
 	{
-		pipeline.fragment_shader = gpu_table_available() ? gpu_load_shader("terrain.frag.window", 15, LIGHTS_STORAGE_BUFFERS, 2) : NULL;
+		pipeline.fragment_shader = gpu_table_available() ? gpu_load_shader("terrain.frag.window", 16, LIGHTS_STORAGE_BUFFERS, 2) : NULL;
 	}
 	if (pipeline.fragment_shader == NULL)
 	{
-		pipeline.fragment_shader = gpu_load_shader("terrain.frag", 15, LIGHTS_STORAGE_BUFFERS, 2);
+		pipeline.fragment_shader = gpu_load_shader("terrain.frag", 16, LIGHTS_STORAGE_BUFFERS, 2);
 	}
 	pipeline.vertex_buffers = chunk_buffer_descriptions;
 	pipeline.vertex_buffer_count = 2;
@@ -230,14 +231,14 @@ bool terrain_renderer_create(terrain_renderer_t *renderer, const render_settings
 	renderer->wireframe_pipeline = gpu_make_pipeline(&pipeline, "terrain wireframe");
 	gpu_release_shader(pipeline.fragment_shader);
 	pipeline.fragment_shader = gpu_table_available() && gpu_rays_available()
-		? gpu_load_shader("terrain_map.frag.shadows", 15, LIGHTS_STORAGE_BUFFERS, 2) : NULL;
+		? gpu_load_shader("terrain_map.frag.shadows", 16, LIGHTS_STORAGE_BUFFERS, 2) : NULL;
 	if (pipeline.fragment_shader == NULL)
 	{
-		pipeline.fragment_shader = gpu_table_available() ? gpu_load_shader("terrain_map.frag.window", 15, LIGHTS_STORAGE_BUFFERS, 2) : NULL;
+		pipeline.fragment_shader = gpu_table_available() ? gpu_load_shader("terrain_map.frag.window", 16, LIGHTS_STORAGE_BUFFERS, 2) : NULL;
 	}
 	if (pipeline.fragment_shader == NULL)
 	{
-		pipeline.fragment_shader = gpu_load_shader("terrain_map.frag", 15, LIGHTS_STORAGE_BUFFERS, 2);
+		pipeline.fragment_shader = gpu_load_shader("terrain_map.frag", 16, LIGHTS_STORAGE_BUFFERS, 2);
 	}
 	pipeline.fill = SDL_GPU_FILLMODE_FILL;
 	renderer->map_pipeline = gpu_make_pipeline(&pipeline, "terrain from the material map");
@@ -427,7 +428,8 @@ void terrain_renderer_destroy(terrain_renderer_t *renderer)
 {
 	release_holes(renderer);
 	gpu_texture_t *textures[] = { renderer->height_texture, renderer->surface_texture, renderer->tile_texture, renderer->navigation_texture,
-		renderer->soil_weight_texture, renderer->normal_texture, renderer->empty_integer_texture, renderer->material_texture };
+		renderer->soil_weight_texture, renderer->normal_texture, renderer->empty_integer_texture, renderer->material_texture,
+		renderer->road_texture };
 
 	materials_destroy(&renderer->materials);
 	for (size_t i = 0; i < SDL_arraysize(textures); i++)
@@ -1353,6 +1355,16 @@ static void upload_materials(terrain_renderer_t *renderer, terrain_t *terrain, c
 				size_t index = (size_t)terrain_index(terrain, chunk_x * TERRAIN_CHUNK_SIZE, chunk_y * TERRAIN_CHUNK_SIZE + y);
 
 				SDL_memcpy(renderer->material_staging + (size_t)y * row_bytes, terrain->materials + index * TERRAIN_MATERIAL_BYTES, row_bytes);
+				// (a road in place of whatever cover the cell has)
+				for (int x = 0; x < TERRAIN_CHUNK_SIZE; x++)
+				{
+					uint8_t *cell = &renderer->material_staging[(size_t)y * row_bytes + (size_t)x * TERRAIN_MATERIAL_BYTES];
+
+					if (cell[MATERIAL_MAP_SPARE] == MATERIAL_ROAD)
+					{
+						cell[MATERIAL_MAP_COVER] = MATERIAL_ROAD;
+					}
+				}
 			}
 			gpu_upload_texture(renderer->material_texture, 0, 0, (uint32_t)(chunk_x * TERRAIN_CHUNK_SIZE), (uint32_t)(chunk_y * TERRAIN_CHUNK_SIZE),
 				TERRAIN_CHUNK_SIZE, TERRAIN_CHUNK_SIZE, renderer->material_staging, row_bytes * TERRAIN_CHUNK_SIZE);
@@ -2152,7 +2164,7 @@ void terrain_renderer_draw(terrain_renderer_t *renderer, gpu_render_pass_t *pass
 	gpu_sampled_texture_t height_binding = { renderer->height_texture, gpu.nearest_clamp };
 	gpu_texture_t *cloud_shadows = clouds_shadow_texture();
 	gpu_sampler_t *materials_sampler = renderer->plain_textures ? gpu.linear_repeat_plain : gpu.linear_repeat;
-	gpu_sampled_texture_t fragment_textures[13] =
+	gpu_sampled_texture_t fragment_textures[14] =
 	{
 		// (the materials by the anisotropic filter: bare ground looked at along
 		// itself is a smear without it, three meters away already; not in the
@@ -2173,6 +2185,7 @@ void terrain_renderer_draw(terrain_renderer_t *renderer, gpu_render_pass_t *pass
 		// (none: not read then)
 		{ renderer->sky_occlusion_texture != NULL ? renderer->sky_occlusion_texture : renderer->empty_integer_texture, gpu.linear_clamp },
 		{ renderer->sky_layers_texture != NULL ? renderer->sky_layers_texture : renderer->empty_integer_texture, gpu.linear_clamp },
+		{ renderer->road_texture != NULL ? renderer->road_texture : renderer->empty_integer_texture, gpu.linear_clamp },
 	};
 
 	if (pass == NULL || renderer->height_texture == NULL || !renderer->instances_ready)
@@ -2220,6 +2233,7 @@ void terrain_renderer_draw(terrain_renderer_t *renderer, gpu_render_pass_t *pass
 	fragment.grass_green[3] = settings->puddles ? 1.0f : 0.0f;
 	SDL_memcpy(fragment.mirror_grass, renderer->mirror_grass, sizeof(fragment.mirror_grass));
 	SDL_memcpy(fragment.mirror_grass_dry, renderer->mirror_grass_dry, sizeof(fragment.mirror_grass_dry));
+	SDL_memcpy(fragment.road_window, renderer->road_window, sizeof(fragment.road_window));
 	fragment.brush_line[0] = brush->start_x;
 	fragment.brush_line[1] = brush->start_z;
 	fragment.brush_line[2] = brush->end_x;
@@ -2261,7 +2275,7 @@ void terrain_renderer_draw(terrain_renderer_t *renderer, gpu_render_pass_t *pass
 	gpu_pass_index_binding(pass, &index_binding, SDL_GPU_INDEXELEMENTSIZE_16BIT);
 	gpu_pass_textures(pass, GPU_STAGE_VERTEX, 0, &height_binding, 1);
 	shadow_map_bind_for_shading(pass, shadow, near_shadow);
-	gpu_pass_textures(pass, GPU_STAGE_FRAGMENT, 2, fragment_textures, 13);
+	gpu_pass_textures(pass, GPU_STAGE_FRAGMENT, 2, fragment_textures, 14);
 
 	SDL_zero(chunk);
 	chunk.map_size = terrain->size;

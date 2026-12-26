@@ -12,7 +12,9 @@
 //            needles under a pine, leaves under a beech, trampled ground
 //            round a house; MATERIAL_NONE: nothing). A flood takes it away
 //            (material_map_clear_flooded_cover).
-//   spare    nothing (MATERIAL_NONE; a blooming tree's petals once)
+//   spare    MATERIAL_ROAD: the trial road runs there (road_test.h), in
+//            place of the cover on the GPU; never saved. Else nothing
+//            (MATERIAL_NONE; a blooming tree's petals once)
 //   ground   what stands on it, from the objects' footprints at run time
 //            (MATERIAL_GROUND_*, ground_footprints.h): no grass under a
 //            building, the terrain not drawn under its floor; never saved.

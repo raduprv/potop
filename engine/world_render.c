@@ -172,6 +172,8 @@ static void grass_world_of(const world_t *world, const scene_uniforms_t *scene, 
 	grass->surface_texture = world->renderer.surface_texture;
 	grass->material_texture = world->renderer.material_texture;
 	grass->material_map = world->settings->render.material_map;
+	grass->road_texture = world->renderer.road_texture;
+	SDL_memcpy(grass->road_window, world->renderer.road_window, sizeof(grass->road_window));
 	grass->overlay_texture = world->renderer.overlay_texture;
 	grass->variation_texture = materials->variation_texture;
 	grass->material_color_array = materials->color_height_array;

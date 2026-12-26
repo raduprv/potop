@@ -46,12 +46,13 @@ typedef struct
 	float coarse[4];                       // from how far off a blade is one triangle (the far list), how much wider then
 	float mask_window[4];                  // the grass mask's (grass_mask_window)
 	float density[4];                      // the full radius (m), how much denser nearest the eye, out to how far (m), the falloff past the full radius
+	float road_window[4];                  // the trial road's texture's window (road_test.h)
 	int32_t hiz_levels[HIZ_MAX_LEVELS][4]; // the pyramid's levels (hiz_level_table)
 	float levels[GRASS_MAXIMUM_LEVELS][4]; // each level's grid in the dispatch: its first spot's x, z, its columns, its rows (0: not in it)
 } grass_scatter_uniforms_t;
 
 SDL_COMPILE_TIME_ASSERT(grass_scatter_uniforms_size,
-	sizeof(grass_scatter_uniforms_t) == 224 + 16 * MATERIAL_COUNT + 160 + 16 * HIZ_MAX_LEVELS + 16 * GRASS_MAXIMUM_LEVELS);
+	sizeof(grass_scatter_uniforms_t) == 224 + 16 * MATERIAL_COUNT + 176 + 16 * HIZ_MAX_LEVELS + 16 * GRASS_MAXIMUM_LEVELS);
 SDL_COMPILE_TIME_ASSERT(grass_hiz_levels_as_the_shader, HIZ_MAX_LEVELS == 16);
 
 // grass.vert's block (std140, vertex slot 1)
@@ -78,7 +79,7 @@ bool grass_create(grass_t *grass)
 
 	SDL_zerop(grass);
 	SDL_zero(layout);
-	layout.samplers = 13;
+	layout.samplers = 14;
 	layout.readonly_storage_buffers = 2;
 	layout.readwrite_storage_buffers = 2;
 	layout.uniform_buffers = 2;
@@ -184,7 +185,7 @@ static void dispatch(grass_t *grass, SDL_GPUCommandBuffer *command_buffer, const
 	SDL_GPUStorageBufferReadWriteBinding read_write[2];
 	// (the sky's occlusion, its layers none: anything stands in, not read, the
 	// scene's sky_occlusion.y 0; the clouds' shadows none: the sheet's)
-	gpu_sampled_texture_t samplers[13] =
+	gpu_sampled_texture_t samplers[14] =
 	{
 		{ world->height_texture, gpu.nearest_clamp },
 		{ world->water_texture, gpu.nearest_clamp },
@@ -199,6 +200,7 @@ static void dispatch(grass_t *grass, SDL_GPUCommandBuffer *command_buffer, const
 		{ world->sky_occlusion_texture != NULL ? world->sky_occlusion_texture : world->variation_texture, gpu.linear_clamp },
 		{ world->sky_layers_texture != NULL ? world->sky_layers_texture : world->variation_texture, gpu.linear_clamp },
 		{ world->cloud_shadow_texture != NULL ? world->cloud_shadow_texture : world->variation_texture, gpu.linear_repeat },
+		{ world->road_texture != NULL ? world->road_texture : world->variation_texture, gpu.linear_clamp },
 	};
 	gpu_compute_pass_t *compute;
 	uint32_t groups = (threads + GRASS_THREADS - 1) / GRASS_THREADS;
@@ -219,7 +221,7 @@ static void dispatch(grass_t *grass, SDL_GPUCommandBuffer *command_buffer, const
 
 		gpu_compute_pipeline(compute, subgroups ? grouped : plain);
 	}
-	gpu_compute_textures(compute, 0, samplers, 13);
+	gpu_compute_textures(compute, 0, samplers, 14);
 	{
 		// (the pyramid, the mask: the placeholder where there is none)
 		gpu_buffer_t *read_only[2] =
@@ -363,6 +365,7 @@ void grass_prepare(grass_t *grass, const camera_t *camera, const render_settings
 	uniforms.density[1] = near_density;
 	uniforms.density[2] = near_meters;
 	uniforms.density[3] = falloff;
+	SDL_memcpy(uniforms.road_window, world->road_window, sizeof(uniforms.road_window));
 	SDL_memcpy(uniforms.mask_window, world->mask_window, sizeof(uniforms.mask_window));
 	if (world->mask_buffer == NULL)
 	{

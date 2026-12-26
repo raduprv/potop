@@ -16,6 +16,8 @@
 #define MATERIAL_TRAMPLED 9
 #define MATERIAL_TRAMPLED_DIRT 10
 #define MATERIAL_COUNT 11
+// No material, a cover alone: a road there (materials.h)
+#define MATERIAL_ROAD 254
 
 #define SOIL_SAND 0
 #define SOIL_EARTH 1

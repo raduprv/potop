@@ -36,6 +36,7 @@ layout(set = TEXTURE_SET, binding = 11) uniform sampler2D material_map_texture; 
 layout(set = TEXTURE_SET, binding = 12) uniform sampler2D overlay_texture;           // R16F per cell: snow (ground_overlay.h)
 layout(set = TEXTURE_SET, binding = 13) uniform sampler2D sky_occlusion_texture;     // BC1: the sky's light on the ground, how much (the sky it sees) and its colour (sky_occlusion.h)
 layout(set = TEXTURE_SET, binding = 14) uniform sampler2D sky_layers_texture;        // RGBA8: the four layers in the air (sky_occlusion.glsl)
+layout(set = TEXTURE_SET, binding = 15) uniform sampler2D road_texture;              // RGBA16 signed: where the trial road runs (road_dirt)
 #define CLOUD_SHADOW_TEXTURE
 #include "underwater.glsl"
 #include "puddles.glsl"
@@ -66,11 +67,12 @@ layout(std140, set = UNIFORM_SET, binding = 1) uniform terrain_block
 	vec4 grass_green;                       // rock_weathering's green: the grass texture's average, linear, times 0.8; w: 1 puddles
 	vec4 mirror_grass;                      // the water's mirror, which has no blades: the ground's color where it is grass times rgb (the blades' own color over the ground's); w: 1 there is grass on it
 	vec4 mirror_grass_dry;                  // ...plus rgb (the dry blades' share of straw)
+	vec4 road_window;                       // the road texture's corner x, z (m), its uv per meter, 1 if there is a road
 };
 #include "clouds.glsl"
 #define SKY_OCCLUSION_NO_GROUND
 #include "sky_occlusion.glsl"
-#define LIGHT_BINDING 15
+#define LIGHT_BINDING 16
 #include "lights.glsl"
 #include "decals.glsl"
 
@@ -698,7 +700,23 @@ void main()
 	int slot_ids[MATERIAL_SLOTS];
 	float slot_weights[MATERIAL_SLOTS];
 
-	terrain_map_slots(material_map_texture, grid_position, float(map_size), slot_ids, slot_weights);
+	bool road_here;
+	float road_rut = 0.0;
+	vec2 road_rut_slope = vec2(0.0);
+
+	terrain_map_slots(material_map_texture, grid_position, float(map_size), slot_ids, slot_weights, road_here);
+	// The trial road: its texture read only by its own cells
+	if (road_here && road_window.w > 0.5)
+	{
+		float from_middle;
+		float dirt = road_dirt(textureLod(road_texture, (world_position.xz - road_window.xy) * road_window.z, 0.0), world_position.xz,
+			sqrt(max(dot(position_ddx, position_ddx), dot(position_ddy, position_ddy))), from_middle, road_rut, road_rut_slope);
+
+		if (dirt > 0.0)
+		{
+			terrain_slot_road(slot_ids, slot_weights, dirt);
+		}
+	}
 	// A rock face's relief here (gullies hold snow longer): read where
 	// there is rock about (the map's cells, the bedrock laid bare) or the
 	// ground is steep. (The soils' weights told that once: five reads, four
@@ -886,6 +904,14 @@ void main()
 	albedo /= max(total, 1e-4);
 	roughness /= max(total, 1e-4);
 	shading_normal = normalize(shading_normal + normal * 1e-3);
+#ifdef MATERIAL_MAP
+	// The ruts: hollow, darker down there (packed, damper earth)
+	if (road_rut > 0.0)
+	{
+		albedo *= 1.0 - 0.28 * road_rut;
+		shading_normal = normalize(shading_normal - vec3(road_rut_slope.x, 0.0, road_rut_slope.y));
+	}
+#endif
 	// A rock face's big relief: gullies, buttresses, ledges
 	if (rock_amount > 0.0)
 	{
