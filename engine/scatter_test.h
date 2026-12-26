@@ -31,6 +31,18 @@
 
 #define SCATTER_TEST_RADIUS_METERS 64.0f
 
+// What grows (the ground's turf goes by it too: terrain_renderer.h's
+// scatter_window's w is this + 1)
+typedef enum
+{
+	SCATTER_LOOK_GREEN = 0,                // a meadow's: thick, green, few bare patches
+	SCATTER_LOOK_DRY,                      // an arid land's: straw, bare earth between
+	SCATTER_LOOK_COUNT
+} scatter_look_t;
+
+// A look by its name ("green", "dry"); SCATTER_LOOK_COUNT: none of them
+scatter_look_t scatter_test_look(const char *name);
+
 typedef struct
 {
 	gpu_compute_pipeline_t *cull_pipeline;
@@ -48,7 +60,7 @@ typedef struct
 
 // Lays it round (x, z), in place of the one before. False: no shaders, no
 // memory, no material map
-bool scatter_test_lay(scatter_test_t *scatter, terrain_t *terrain, terrain_renderer_t *renderer, float x, float z);
+bool scatter_test_lay(scatter_test_t *scatter, terrain_t *terrain, terrain_renderer_t *renderer, scatter_look_t look, float x, float z);
 
 // Takes it away and frees what it had (terrain, renderer: NULL when they
 // go too)

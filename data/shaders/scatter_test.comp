@@ -12,7 +12,8 @@
 //
 // A tuft shown (scatter_test.vert's instance), five words: its foot (float
 // bits); bytes: its turn, its size, how much wider, its own number; bytes:
-// the sun the clouds leave it, the sky it sees
+// the sun the clouds leave it, the sky it sees, the ground's rise along x
+// and z (a half: level)
 
 layout(local_size_x = 64) in;
 
@@ -21,6 +22,8 @@ layout(local_size_x = 64) in;
 #define LEVEL_COUNT 3u
 #define DRAW_WORDS 5u
 #define SHOWN_WORDS 5u
+// (a tuft placed: scatter_test.c's tuft_t)
+#define TUFT_WORDS 5u
 // (scatter_test.c's)
 #define LEAST_SIZE 0.5
 #define SIZE_RANGE 1.1
@@ -42,7 +45,7 @@ layout(set = TEXTURE_SET, binding = 4) uniform sampler2D water_texture;         
 #include "clouds.glsl"
 
 // (after the samplers: grass_body.glsl tells why)
-layout(std430, set = READONLY_SET, binding = 5) readonly buffer tuft_buffer { uvec4 tufts[]; };
+layout(std430, set = READONLY_SET, binding = 5) readonly buffer tuft_buffer { uint tufts[]; };
 layout(std430, set = READWRITE_SET, binding = 0) buffer shown_buffer { uint shown[]; };
 layout(std430, set = READWRITE_SET, binding = 1) buffer count_buffer { uint draws[]; };
 
@@ -70,15 +73,16 @@ void main()
 	{
 		return;
 	}
-	uvec4 tuft = tufts[index];
+	uint first = index * TUFT_WORDS;
+	uvec4 tuft = uvec4(tufts[first], tufts[first + 1u], tufts[first + 2u], tufts[first + 3u]);
 	vec3 foot = uintBitsToFloat(tuft.xyz);
 	vec4 bytes = unpackUnorm4x8(tuft.w);
 	float away = length(foot - eye.xyz);
-	// Fewer the farther, as many less as each is wider; each sinks into the
-	// ground as the share kept nears its threshold
+	// Fewer the farther, each as much wider; each shrinks to nothing as the
+	// share kept nears its threshold (quickly: few are seen half grown)
 	float kept = min(eye.w / max(away, 0.01), 1.0);
 	float threshold = max(bytes.z * 0.87, 0.001);
-	float grown = clamp((kept / threshold - 1.0) / 0.15, 0.0, 1.0);
+	float grown = clamp((kept / threshold - 1.0) / 0.08, 0.0, 1.0);
 
 	if (grown <= 0.0)
 	{
@@ -110,6 +114,6 @@ void main()
 	shown[place] = tuft.x;
 	shown[place + 1u] = tuft.y;
 	shown[place + 2u] = tuft.z;
-	shown[place + 3u] = packUnorm4x8(vec4(bytes.y, size / (LEAST_SIZE + SIZE_RANGE), clamp((inversesqrt(kept) - 1.0) / (MOST_WIDER - 1.0), 0.0, 1.0), own));
-	shown[place + 4u] = packUnorm4x8(vec4(sun, sky, 0.0, 0.0));
+	shown[place + 3u] = packUnorm4x8(vec4(bytes.y, size / (LEAST_SIZE + SIZE_RANGE), clamp((1.0 / kept - 1.0) / (MOST_WIDER - 1.0), 0.0, 1.0), own));
+	shown[place + 4u] = packUnorm4x8(vec4(sun, sky, clamp(unpackSnorm2x16(tufts[first + 4u]) * 0.5 + 0.5, 0.0, 1.0)));
 }

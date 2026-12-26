@@ -32,7 +32,8 @@ layout(location = 6) out float sky_light;
 // (scatter_test.c's, scatter_test.comp's)
 #define MOST_SIZE 1.6
 #define MOST_WIDER 4.0
-#define MOST_HALF_WIDTH_METERS 0.024
+#define MOST_HALF_WIDTH_METERS 0.032
+#define MOST_RISE 2.0
 // No blade narrower than this on screen, half its width (pixels): thinner,
 // it came and went from one pixel to the next as the eye moved
 #define LEAST_HALF_WIDTH_PIXELS 0.6
@@ -74,6 +75,9 @@ void main()
 		point.xz += wind.xy * sin(bow) * point.y;
 		point.y *= cos(bow);
 	}
+	// Up and down with the ground under it: level, on a slope its low blades
+	// went into the hill
+	point.y += dot((light.zw * 2.0 - 1.0) * MOST_RISE, point.xz);
 	albedo = vertex_color.rgb * vertex_color.rgb * (0.85 + 0.27 * fract(own * 5.7));
 	// (a gust's wave, as the blades have it)
 	albedo = mix(albedo, albedo * vec3(1.55, 1.6, 1.35) + vec3(0.02, 0.026, 0.016), clamp(gusts.w * gust_sheen * 0.5 * along, 0.0, 1.5));

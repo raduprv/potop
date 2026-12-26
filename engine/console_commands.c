@@ -2112,13 +2112,18 @@ void console_run_command(console_t *console, potop_t *potop, const char *line, c
 	else if (SDL_strcmp(command, "scatter_test") == 0)
 	{
 		world_t *world = &potop->world;
+		scatter_look_t look = has_first ? scatter_test_look(first) : SCATTER_LOOK_GREEN;
 
 		if (has_first && SDL_strcmp(first, "off") == 0)
 		{
 			scatter_test_clear(&world->scatter_test, &world->terrain, &world->renderer);
 			SDL_Log("The trial scatter is gone");
 		}
-		else if (!scatter_test_lay(&world->scatter_test, &world->terrain, &world->renderer, potop->camera.eye_position.x, potop->camera.eye_position.z))
+		else if (look == SCATTER_LOOK_COUNT)
+		{
+			SDL_Log("scatter_test: green, dry or off");
+		}
+		else if (!scatter_test_lay(&world->scatter_test, &world->terrain, &world->renderer, look, potop->camera.eye_position.x, potop->camera.eye_position.z))
 		{
 			SDL_LogError(SDL_LOG_CATEGORY_APPLICATION, "scatter_test: nothing laid (no grass or earth round here, or its shaders did not load)");
 		}

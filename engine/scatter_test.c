@@ -19,15 +19,16 @@
 // One spot looked at every so far, a tuft at most on each
 #define SPOT_METERS 0.105f
 // Levels of detail from these distances; past FULL_METERS they thin out
-// (as many a screen's column as there, each wider)
-#define LEVEL_1_METERS 5.0f
-#define LEVEL_2_METERS 14.0f
-#define FULL_METERS 12.0f
+// (each as much wider as they are fewer: they cover the ground as much)
+#define LEVEL_1_METERS 7.0f
+#define LEVEL_2_METERS 18.0f
+#define FULL_METERS 22.0f
 // The records' packing (scatter_test.comp and .vert have the same)
 #define LEAST_SIZE 0.5f
 #define SIZE_RANGE 1.1f
-#define MOST_HALF_WIDTH_METERS 0.024f
+#define MOST_HALF_WIDTH_METERS 0.032f
 #define SHOWN_WORDS 5
+#define MOST_RISE 2.0f
 #define CULL_THREADS 64
 // (radians, in a gale: less than half of what the blades of grass.c do)
 #define GALE_BOW 0.4f
@@ -36,13 +37,15 @@
 #define MODE_CULL 2
 
 // A tuft as placed: where, then bytes: its size, its turn, its threshold
-// (it goes as the share kept falls under it), its shape
+// (it goes as the share kept falls under it), its shape; the ground's rise
+// there along x and z, over MOST_RISE (signed 16 bits each)
 typedef struct
 {
 	float x;
 	float y;
 	float z;
 	uint32_t packed;
+	int16_t rise[2];
 } tuft_t;
 
 typedef struct
@@ -97,6 +100,31 @@ static const tuft_kind_t kinds[KIND_COUNT] =
 	{ 8, 5, 0.035f, 0.12f, 0.18f, 0.0130f, 8.0f, 34.0f, 0.95f, 0.14f, 0.08f, true, 0 },
 	{ 10, 7, 0.060f, 0.08f, 0.18f, 0.0072f, 48.0f, 36.0f, 0.50f, 0.88f, 0.25f, false, 0 },
 	{ 12, 7, 0.075f, 0.03f, 0.06f, 0.0058f, 5.0f, 45.0f, 0.60f, 0.22f, 0.0f, false, 0 },
+};
+
+// What sets one look from another
+typedef struct
+{
+	const char *name;
+	float dry_times;                       // the kinds' dry shares times this
+	int most_straws;
+	// How the turf goes from none to whole (its noise), the chance of a
+	// tuft where there is none, how much more where it is whole
+	float turf_from;
+	float turf_to;
+	float bare_chance;
+	float turf_chance;
+	float earth[3];                        // the blades' feet (sRGB, as the rest)
+	float dark[3];                         // a blade: anything between these two
+	float light[3];
+	float stalk[3];
+} look_t;
+
+// (turf_from, turf_to: terrain_materials.glsl's scatter_turf has the same)
+static const look_t looks[SCATTER_LOOK_COUNT] =
+{
+	{ "green", 0.12f, 1, 0.24f, 0.48f, 0.12f, 0.70f, { 0.17f, 0.21f, 0.09f }, { 0.27f, 0.37f, 0.13f }, { 0.46f, 0.56f, 0.25f }, { 0.55f, 0.57f, 0.32f } },
+	{ "dry", 1.0f, 3, 0.36f, 0.66f, 0.05f, 0.85f, { 0.25f, 0.23f, 0.13f }, { 0.40f, 0.44f, 0.21f }, { 0.50f, 0.52f, 0.27f }, { 0.66f, 0.59f, 0.39f } },
 };
 
 // scatter_test.comp's block (std140)
@@ -372,14 +400,16 @@ static void add_blade(tuft_mesh_t *mesh, uint32_t shape_first, const blade_t *bl
 }
 
 // A tuft: fewer blades, wider, of fewer segments at each level further
-static void add_tuft(tuft_mesh_t *mesh, int kind_index, int shape, int level)
+static void add_tuft(tuft_mesh_t *mesh, const look_t *look, int kind_index, int shape, int level)
 {
-	static const float blade_share[LEVEL_COUNT] = { 1.0f, 0.55f, 0.28f };
-	static const float wider[LEVEL_COUNT] = { 1.0f, 1.5f, 2.3f };
+	// (together they cover as much at every level)
+	static const float blade_share[LEVEL_COUNT] = { 1.0f, 0.55f, 0.30f };
+	static const float wider[LEVEL_COUNT] = { 1.0f, 1.8f, 3.3f };
 	const tuft_kind_t *kind = &kinds[kind_index];
-	const vec3_t earth = color_of(0.25f, 0.23f, 0.13f);
-	const vec3_t green = color_of(0.40f, 0.44f, 0.21f);
-	const vec3_t pale_green = color_of(0.50f, 0.52f, 0.27f);
+	const vec3_t earth = color_of(look->earth[0], look->earth[1], look->earth[2]);
+	const vec3_t green = color_of(look->dark[0], look->dark[1], look->dark[2]);
+	const vec3_t pale_green = color_of(look->light[0], look->light[1], look->light[2]);
+	const vec3_t stalk_color = color_of(look->stalk[0], look->stalk[1], look->stalk[2]);
 	const vec3_t straw = color_of(0.60f, 0.53f, 0.34f);
 	const vec3_t pale_straw = color_of(0.72f, 0.64f, 0.43f);
 	const vec3_t old = color_of(0.42f, 0.35f, 0.24f);
@@ -400,7 +430,7 @@ static void add_tuft(tuft_mesh_t *mesh, int kind_index, int shape, int level)
 		SDL_zero(blade);
 		blade.foot = vec3_make(SDL_cosf(around) * from_middle, -0.01f, SDL_sinf(around) * from_middle);
 		blade.azimuth = random_unit() < 0.3f ? heavy_side + random_between(-0.6f, 0.6f) : around + random_between(-0.9f, 0.9f);
-		dry = random_unit() < kind->dry_share;
+		dry = random_unit() < kind->dry_share * look->dry_times;
 		if (dry)
 		{
 			blade.tip_color = random_unit() < 0.3f ? old : blend(straw, pale_straw, random_unit());
@@ -420,20 +450,21 @@ static void add_tuft(tuft_mesh_t *mesh, int kind_index, int shape, int level)
 		blade.break_at = random_unit() < kind->broken_share ? random_between(0.35f, 0.75f) : 2.0f;
 		add_blade(mesh, shape_first, &blade);
 	}
-	for (int i = 0; i < (level == 2 ? SDL_min(kind->straws, 1) : kind->straws); i++)
+	for (int i = 0; i < SDL_min(kind->straws, level == 2 ? 1 : look->most_straws); i++)
 	{
 		static const int straw_segments[LEVEL_COUNT] = { 10, 5, 3 };
 		blade_t stalk;
 
 		SDL_zero(stalk);
-		stalk.tip_color = vec3_scale(blend(straw, pale_straw, random_unit()), random_between(0.85f, 1.1f));
+		stalk.tip_color = vec3_scale(stalk_color, random_between(0.8f, 1.15f));
 		stalk.foot_color = blend(earth, stalk.tip_color, 0.6f);
 		stalk.azimuth = random_between(0.0f, 2.0f * SDL_PI_F);
 		stalk.foot = vec3_make(SDL_cosf(stalk.azimuth) * 0.02f, 0.0f, SDL_sinf(stalk.azimuth) * 0.02f);
 		stalk.lean = random_between(0.03f, 0.28f);
 		stalk.droop = random_between(0.1f, 0.45f);
 		stalk.length = random_between(0.40f, 0.68f);
-		stalk.width = 0.0036f * wider[level];
+		// (hardly wider far off: their straw ran together into a pale band)
+		stalk.width = 0.0036f * (level == 0 ? 1.0f : 1.4f);
 		stalk.segments = straw_segments[level];
 		stalk.break_at = 2.0f;
 		stalk.seeds = true;
@@ -444,18 +475,19 @@ static void add_tuft(tuft_mesh_t *mesh, int kind_index, int shape, int level)
 // --- The placing ----------------------------------------------------------
 
 // How much turf there (0..1): terrain_materials.glsl's scatter_turf
-static float turf_at(float x, float z)
+static float turf_at(const look_t *look, float x, float z)
 {
 	float broad = noise_lattice_value(x * 0.28f + 31.0f, z * 0.28f + 11.0f);
 	float middling = noise_lattice_value(x * 0.95f + 5.0f, z * 0.95f + 71.0f);
 	float fine = noise_lattice_value(x * 3.1f, z * 3.1f + 9.0f);
 
-	return smooth(0.36f, 0.66f, broad * 0.55f + middling * 0.30f + fine * 0.15f);
+	return smooth(look->turf_from, look->turf_to, broad * 0.55f + middling * 0.30f + fine * 0.15f);
 }
 
 // The ground's height on the terrain's own two triangles a cell (the
-// quad split from corner 10 to corner 01, terrain_renderer.c)
-static float ground_height(const terrain_t *terrain, float x, float z)
+// quad split from corner 10 to corner 01, terrain_renderer.c), and how
+// much it rises a meter along x and z
+static float ground_height(const terrain_t *terrain, float x, float z, float rise_out[2])
 {
 	float grid_x = SDL_clamp(x / terrain->cell_size_meters, 0.0f, (float)(terrain->size - 1));
 	float grid_z = SDL_clamp(z / terrain->cell_size_meters, 0.0f, (float)(terrain->size - 1));
@@ -470,11 +502,15 @@ static float ground_height(const terrain_t *terrain, float x, float z)
 	{
 		float height_00 = terrain_height_meters_clamped(terrain, cell_x, cell_z);
 
+		rise_out[0] = (height_10 - height_00) / terrain->cell_size_meters;
+		rise_out[1] = (height_01 - height_00) / terrain->cell_size_meters;
 		return height_00 + within_x * (height_10 - height_00) + within_z * (height_01 - height_00);
 	}
 	{
 		float height_11 = terrain_height_meters_clamped(terrain, cell_x + 1, cell_z + 1);
 
+		rise_out[0] = (height_11 - height_01) / terrain->cell_size_meters;
+		rise_out[1] = (height_11 - height_10) / terrain->cell_size_meters;
 		return height_11 - (1.0f - within_x) * (height_11 - height_01) - (1.0f - within_z) * (height_11 - height_10);
 	}
 }
@@ -498,15 +534,29 @@ static bool grows_at(const terrain_t *terrain, float x, float z)
 
 // Which kind stands there: short and laid ones where the turf thins, the
 // tall ones together
-static int kind_at(float x, float z, float turf)
+static int kind_at(const look_t *look, float x, float z, float turf)
 {
 	float chance = random_unit();
+	bool tall_place = noise_lattice_value(x * 0.45f + 90.0f, z * 0.45f) > 0.60f;
+
+	if (look == &looks[SCATTER_LOOK_GREEN])
+	{
+		if (turf < 0.25f)
+		{
+			return chance < 0.50f ? KIND_SHORT : (chance < 0.80f ? KIND_FINE : KIND_BROAD);
+		}
+		if (tall_place)
+		{
+			return chance < 0.30f ? KIND_TALL : (chance < 0.65f ? KIND_FINE : (chance < 0.85f ? KIND_BROAD : KIND_SHORT));
+		}
+		return chance < 0.42f ? KIND_FINE : (chance < 0.67f ? KIND_BROAD : (chance < 0.75f ? KIND_TALL : KIND_SHORT));
+	}
 
 	if (turf < 0.25f)
 	{
 		return chance < 0.55f ? KIND_SHORT : (chance < 0.85f ? KIND_LAID : KIND_FINE);
 	}
-	if (noise_lattice_value(x * 0.45f + 90.0f, z * 0.45f) > 0.60f)
+	if (tall_place)
 	{
 		return chance < 0.34f ? KIND_TALL : (chance < 0.55f ? KIND_LAID : (chance < 0.80f ? KIND_FINE : KIND_SHORT));
 	}
@@ -514,7 +564,7 @@ static int kind_at(float x, float z, float turf)
 }
 
 // The tufts of the disc round (x, z), and how many of each shape
-static tuft_t *place_tufts(const terrain_t *terrain, float x, float z, uint32_t *tuft_count_out, uint32_t shape_counts[SHAPE_COUNT])
+static tuft_t *place_tufts(const terrain_t *terrain, const look_t *look, float x, float z, uint32_t *tuft_count_out, uint32_t shape_counts[SHAPE_COUNT])
 {
 	int32_t first_x = (int32_t)SDL_floorf((x - SCATTER_TEST_RADIUS_METERS) / SPOT_METERS);
 	int32_t first_z = (int32_t)SDL_floorf((z - SCATTER_TEST_RADIUS_METERS) / SPOT_METERS);
@@ -538,6 +588,7 @@ static tuft_t *place_tufts(const terrain_t *terrain, float x, float z, uint32_t 
 			float away_z;
 			float turf;
 			float size;
+			float rise[2];
 			int shape;
 			tuft_t *tuft;
 
@@ -550,16 +601,18 @@ static tuft_t *place_tufts(const terrain_t *terrain, float x, float z, uint32_t 
 			{
 				continue;
 			}
-			turf = turf_at(spot_x, spot_z);
-			if (random_unit() > 0.05f + 0.85f * turf || !grows_at(terrain, spot_x, spot_z))
+			turf = turf_at(look, spot_x, spot_z);
+			if (random_unit() > look->bare_chance + look->turf_chance * turf || !grows_at(terrain, spot_x, spot_z))
 			{
 				continue;
 			}
-			shape = kind_at(spot_x, spot_z, turf) * SHAPES_PER_KIND + SDL_min((int)(random_unit() * SHAPES_PER_KIND), SHAPES_PER_KIND - 1);
+			shape = kind_at(look, spot_x, spot_z, turf) * SHAPES_PER_KIND + SDL_min((int)(random_unit() * SHAPES_PER_KIND), SHAPES_PER_KIND - 1);
 			size = random_between(0.75f, 1.25f) * (0.8f + 0.4f * turf);
 			tuft = &tufts[tuft_count++];
 			tuft->x = spot_x;
-			tuft->y = ground_height(terrain, spot_x, spot_z);
+			tuft->y = ground_height(terrain, spot_x, spot_z, rise);
+			tuft->rise[0] = (int16_t)SDL_lroundf(SDL_clamp(rise[0] / MOST_RISE, -1.0f, 1.0f) * 32767.0f);
+			tuft->rise[1] = (int16_t)SDL_lroundf(SDL_clamp(rise[1] / MOST_RISE, -1.0f, 1.0f) * 32767.0f);
 			tuft->z = spot_z;
 			tuft->packed = (uint32_t)unsigned_byte((size - LEAST_SIZE) / SIZE_RANGE) | (uint32_t)unsigned_byte(random_unit()) << 8
 				| (uint32_t)unsigned_byte(random_unit()) << 16 | (uint32_t)shape << 24;
@@ -702,7 +755,18 @@ void scatter_test_clear(scatter_test_t *scatter, terrain_t *terrain, terrain_ren
 	SDL_zerop(scatter);
 }
 
-bool scatter_test_lay(scatter_test_t *scatter, terrain_t *terrain, terrain_renderer_t *renderer, float x, float z)
+scatter_look_t scatter_test_look(const char *name)
+{
+	int look = 0;
+
+	while (look < SCATTER_LOOK_COUNT && SDL_strcasecmp(looks[look].name, name) != 0)
+	{
+		look++;
+	}
+	return (scatter_look_t)look;
+}
+
+bool scatter_test_lay(scatter_test_t *scatter, terrain_t *terrain, terrain_renderer_t *renderer, scatter_look_t look, float x, float z)
 {
 	uint64_t start = SDL_GetPerformanceCounter();
 	uint32_t arguments[DRAW_COUNT][DRAW_ARGUMENT_WORDS];
@@ -718,7 +782,7 @@ bool scatter_test_lay(scatter_test_t *scatter, terrain_t *terrain, terrain_rende
 	{
 		return false;
 	}
-	tufts = place_tufts(terrain, x, z, &tuft_count, shape_counts);
+	tufts = place_tufts(terrain, &looks[look], x, z, &tuft_count, shape_counts);
 	if (tufts == NULL || tuft_count == 0)
 	{
 		SDL_free(tufts);
@@ -734,7 +798,7 @@ bool scatter_test_lay(scatter_test_t *scatter, terrain_t *terrain, terrain_rende
 
 			draw[2] = mesh.index_count;
 			draw[3] = mesh.vertex_count;
-			add_tuft(&mesh, shape / SHAPES_PER_KIND, shape % SHAPES_PER_KIND, level);
+			add_tuft(&mesh, &looks[look], shape / SHAPES_PER_KIND, shape % SHAPES_PER_KIND, level);
 			draw[0] = mesh.index_count - draw[2];
 			draw[1] = 0;
 			// (room for every one of the shape at each level)
@@ -776,8 +840,8 @@ bool scatter_test_lay(scatter_test_t *scatter, terrain_t *terrain, terrain_rende
 	renderer->scatter_window[0] = x;
 	renderer->scatter_window[1] = z;
 	renderer->scatter_window[2] = SCATTER_TEST_RADIUS_METERS;
-	renderer->scatter_window[3] = 1.0f;
-	SDL_Log("The trial scatter: %u tufts within %.0f m, laid in %.0f ms; a tuft has %u, %u, %u triangles on average (from 0, %.0f, %.0f m)", tuft_count,
+	renderer->scatter_window[3] = (float)look + 1.0f;
+	SDL_Log("The trial scatter, %s: %u tufts within %.0f m, laid in %.0f ms; a tuft has %u, %u, %u triangles on average (from 0, %.0f, %.0f m)", looks[look].name, tuft_count,
 		(double)SCATTER_TEST_RADIUS_METERS, (double)(SDL_GetPerformanceCounter() - start) * 1000.0 / (double)SDL_GetPerformanceFrequency(),
 		level_triangles[0] / SHAPE_COUNT, level_triangles[1] / SHAPE_COUNT, level_triangles[2] / SHAPE_COUNT, (double)LEVEL_1_METERS, (double)LEVEL_2_METERS);
 	return true;
