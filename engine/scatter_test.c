@@ -361,7 +361,7 @@ static void add_blade(tuft_mesh_t *mesh, uint32_t shape_first, const blade_t *bl
 	int step_reached = 0;
 	float twist = random_between(-0.7f, 0.7f);
 	float segment_meters = blade->length / (float)blade->segments;
-	const float shade = blade->segments == 1 ? 0.62f : 0.45f;
+	const float shade = blade->segments == 1 ? 1.0f : 0.45f;
 	uint32_t before[4] = { 0u, 0u, 0u, 0u };   // the left edge, the keel twice (a face each), the right edge
 
 	side = vec3_normalize(vec3_add(vec3_scale(side, SDL_cosf(twist)), vec3_scale(outwards, SDL_sinf(twist))));
@@ -400,7 +400,8 @@ static void add_blade(tuft_mesh_t *mesh, uint32_t shape_first, const blade_t *bl
 			normal = vec3_scale(normal, -1.0f);
 		}
 		// (darker low down, in the tuft's own shade; a blade of one segment
-		// less: it is dark all the way up, evenly, to its tip)
+		// none: dark at its foot it is dark nearly to its tip, a quarter
+		// darker on the whole than the nearer levels)
 		color = vec3_scale(blend(blade->foot_color, blade->tip_color, smooth(0.0f, 0.55f, along)), shade + (1.0f - shade) * smooth(0.0f, 0.6f, along));
 		half_width = vec3_scale(side, width * 0.5f);
 		{

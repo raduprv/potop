@@ -612,6 +612,65 @@ vec3 debug_soil_color(vec4 weights)
 		+ weights.w * vec3(0.55, 0.55, 0.58);
 }
 
+#ifdef MATERIAL_MAP
+// One size of a far meadow's light and dark (-0.5 .. 0.5 of it): clumps so
+// many meters across, none of it once they are smaller than a pixel or two
+float meadow_grain(vec2 world_xz, float meters, float pixel_meters)
+{
+	float seen = 1.0 - smoothstep(0.3 * meters, 0.9 * meters, pixel_meters);
+
+	return seen > 0.0 ? (value_noise(world_xz / meters + meters * 7.3) - 0.5) * seen : 0.0;
+}
+
+// The trial scatter's meadow past its tufts' reach (scatter_test.h): the
+// ground alone made to look as they do from far off. Their own color on
+// average, as they are shaded (worked out from their shapes); the bare
+// patches smaller and paler, hidden behind the grass before them the more
+// the flatter they are seen; tufts, clumps and stands of them light and
+// dark; lit as the tufts are, mostly from above, not by the slope they
+// stand on, a little uneven. turf: scatter_turf there; earth: the bare
+// ground's color
+void scatter_meadow(vec3 position, float view_distance, vec3 normal, float turf, bool dry, vec3 earth, float pixel_meters, bool plain,
+	out vec3 color_out, out vec3 normal_out)
+{
+	vec3 blades = dry ? vec3(0.164, 0.149, 0.047) : vec3(0.088, 0.135, 0.023);
+	vec3 pale = dry ? vec3(0.30, 0.25, 0.115) : vec3(0.165, 0.185, 0.05);
+	vec3 deep = blades * vec3(0.55, 0.62, 0.6);
+	// How steeply the eye looks onto the ground there (1: straight onto it)
+	float onto = abs(dot(normal, (eye_position - position) / max(view_distance, 1e-3)));
+	float bare = (1.0 - turf) * (dry ? 0.35 + 0.55 * onto : 0.1 + 0.6 * onto);
+	float tufts = 0.0;
+	float clumps = 0.0;
+	vec2 lean = vec2(0.0);
+
+	// (the water's mirror: too small for any of it)
+	if (!plain)
+	{
+		// (a pixel's size across, not along the ground: seen flat it is
+		// many times as long as it is wide, and all of it was gone)
+		float across = min(length(position_ddx), length(position_ddy));
+		float pixel = sqrt(max(across * pixel_meters, 1e-8));
+
+		tufts = meadow_grain(position.xz, 0.45, pixel);
+		clumps = meadow_grain(position.xz, 1.6, pixel);
+		if (pixel < 1.4)
+		{
+			// (which way the clumps' sides look)
+			lean = vec2(meadow_grain(position.xz + vec2(0.6, 0.0), 1.6, pixel), meadow_grain(position.xz + vec2(0.0, 0.6), 1.6, pixel)) - clumps;
+		}
+	}
+	float stands = meadow_grain(position.xz, 7.0, pixel_meters * 0.5);
+	float broad = value_noise(position.xz / 38.0 + 3.7) - 0.5;
+
+	color_out = blades * (1.0 + 0.9 * tufts + 0.8 * clumps + 0.5 * stands);
+	// (the stands of tall grass, their stalks and seeds; the lusher hollows)
+	color_out = mix(color_out, pale, clamp(0.9 * stands + 0.7 * broad + 0.4 * tufts, 0.0, 0.5));
+	color_out = mix(color_out, deep, clamp(-0.9 * stands - 0.8 * broad, 0.0, 0.5));
+	color_out = mix(color_out, earth * 0.8, clamp(bare, 0.0, 1.0) * 0.8);
+	normal_out = normalize(mix(normal, vec3(0.0, 1.0, 0.0), 0.65) - vec3(lean.x, 0.0, lean.y) * 0.9);
+}
+#endif
+
 void main()
 {
 	// Must come first, in uniform control flow (see position_ddx above)
@@ -981,16 +1040,28 @@ void main()
 		{
 			const vec3 to_gray = vec3(0.3, 0.59, 0.11);
 			bool dry = scatter_ground.x > 1.5;
-			float far = smoothstep(9.0, 40.0, view_distance);
-			float turf = scatter_turf(world_position.xz, scatter_ground.x) * clamp(grassy / max(total, 1e-4), 0.0, 1.0);
+			float shown = clamp(grassy / max(total, 1e-4), 0.0, 1.0);
+			// (where the tufts give out, and the ground alone is the meadow)
+			float far = smoothstep(30.0, 90.0, view_distance);
+			float turf = scatter_turf(world_position.xz, scatter_ground.x);
 			// (the earth's own light and dark kept in it, by its average)
 			float relief_shade = dot(albedo, to_gray) / max(dot(color_to_light(macro_averages[MATERIAL_DIRT].rgb), to_gray), 0.01);
-			vec3 turf_color = mix((dry ? vec3(0.06, 0.06, 0.021) : vec3(0.03, 0.047, 0.013)) * (0.4 + 0.6 * relief_shade),
-				dry ? vec3(0.15, 0.15, 0.053) : vec3(0.085, 0.135, 0.027), 0.8 * far);
+			vec3 near_color = mix(albedo, (dry ? vec3(0.06, 0.06, 0.021) : vec3(0.03, 0.047, 0.013)) * (0.4 + 0.6 * relief_shade), 0.75 * turf);
 
-			albedo = mix(albedo, turf_color, turf * (0.75 + 0.2 * far));
-			// (the tufts' shade on it, near: they cast none)
-			albedo *= 1.0 - 0.35 * turf * (1.0 - far);
+			// (the tufts' shade on it: they cast none)
+			near_color *= 1.0 - 0.35 * turf;
+			if (far > 0.0)
+			{
+				vec3 far_color;
+				vec3 far_normal;
+
+				scatter_meadow(world_position, view_distance, normal, turf, dry, albedo, pixel_meters, in_mirror, far_color, far_normal);
+				near_color = mix(near_color, far_color, far);
+				shading_normal = normalize(mix(shading_normal, far_normal, far * shown));
+				// (blades: no sheen as of a smooth ground)
+				roughness = mix(roughness, 1.0, far * shown);
+			}
+			albedo = mix(albedo, near_color, shown);
 		}
 	}
 	// The trial road over it all (worked out above): the loose earth, then
