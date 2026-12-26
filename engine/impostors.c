@@ -6,7 +6,7 @@
 #include "screenshot.h"
 
 // Raise when a plant's pictures are made differently: only theirs are baked again
-#define IMPOSTOR_PLANT_BAKE_VERSION 5
+#define IMPOSTOR_PLANT_BAKE_VERSION 6
 // The same for what is not a plant. 1: the pictures baked from the packed
 // vertices between 23 Dec's two commits had nothing in them (what unpacks
 // the vertices was not pushed for them: every corner at one point)
@@ -85,7 +85,6 @@ typedef struct
 	int32_t lighting_normals;
 	int32_t mode;
 	int32_t plant;
-	float foliage[4];
 } bake_fragment_uniforms_t;
 
 static const SDL_GPUVertexBufferDescription bake_vertex_buffers[2] =
@@ -562,7 +561,7 @@ static bool bake(impostor_baker_t *baker, const object_model_t *model, const pic
 					const object_material_t *material = &model->materials[k];
 					gpu_sampled_texture_t texture_binding = { material->texture, gpu.linear_repeat };
 					bake_fragment_uniforms_t fragment_uniforms = { material->alpha_tested ? 1 : 0, material->lighting_normals ? 1 : 0, mode,
-						layout->plant ? 1 : 0, { material->tips, 0.0f, 0.0f, 0.0f } };
+						layout->plant ? 1 : 0 };
 
 					// (a plant's baked snow: not in the picture)
 					if (material->texture == NULL || material->index_count == 0 || material->snow_cover)

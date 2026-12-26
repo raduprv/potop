@@ -7259,8 +7259,8 @@ static void push_plant_uniforms(const objects_t *objects, int model_index, const
 	// plant.frag's block
 	SDL_memcpy(plant_uniforms, objects->highlight_uniform, sizeof(float) * 4);
 	plant_uniforms[4] = material->moss;
-	// (the lighter tips of the new growth: none)
-	plant_uniforms[5] = 0.0f;
+	// (the lighter tips of the new growth)
+	plant_uniforms[5] = material->tips;
 	plant_uniforms[6] = material->alpha_tested ? 1.0f : 0.0f;
 	plant_uniforms[7] = material->lighting_normals ? 1.0f : 0.0f;
 	// (the bark physically based: its normal map and its orm, plant.frag)
@@ -7813,7 +7813,7 @@ static void refresh_draw_records(objects_t *objects)
 				float wind_uniforms[16];
 				float fragment_words[8] =
 				{
-					material->moss, 0.0f, material->alpha_tested ? 1.0f : 0.0f, material->lighting_normals ? 1.0f : 0.0f,
+					material->moss, material->tips, material->alpha_tested ? 1.0f : 0.0f, material->lighting_normals ? 1.0f : 0.0f,
 					objects->pbr_shading && material->shaded ? 1.0f : 0.0f, 0.0f, material->snow_cover ? 1.0f : 0.0f, 0.0f,
 				};
 
