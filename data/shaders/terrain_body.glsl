@@ -985,12 +985,12 @@ void main()
 			float turf = scatter_turf(world_position.xz, scatter_ground.x) * clamp(grassy / max(total, 1e-4), 0.0, 1.0);
 			// (the earth's own light and dark kept in it, by its average)
 			float relief_shade = dot(albedo, to_gray) / max(dot(color_to_light(macro_averages[MATERIAL_DIRT].rgb), to_gray), 0.01);
-			vec3 turf_color = mix((dry ? vec3(0.085, 0.085, 0.03) : vec3(0.05, 0.075, 0.02)) * (0.4 + 0.6 * relief_shade),
+			vec3 turf_color = mix((dry ? vec3(0.06, 0.06, 0.021) : vec3(0.03, 0.047, 0.013)) * (0.4 + 0.6 * relief_shade),
 				dry ? vec3(0.15, 0.15, 0.053) : vec3(0.085, 0.135, 0.027), 0.8 * far);
 
 			albedo = mix(albedo, turf_color, turf * (0.75 + 0.2 * far));
 			// (the tufts' shade on it, near: they cast none)
-			albedo *= 1.0 - 0.25 * turf * (1.0 - far);
+			albedo *= 1.0 - 0.35 * turf * (1.0 - far);
 		}
 	}
 	// The trial road over it all (worked out above): the loose earth, then

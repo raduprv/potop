@@ -42,6 +42,9 @@
 #define LEVEL_1_METERS 7.0f
 #define LEVEL_2_METERS 18.0f
 #define FULL_METERS 22.0f
+// How far off other ground counts at the grass's sides: it goes on into it
+// about so far, thinning
+#define EDGE_METERS 1.8f
 // The records' packing (scatter_test.comp and .vert have the same)
 #define LEAST_SIZE 0.5f
 #define SIZE_RANGE 1.1f
@@ -357,6 +360,7 @@ static void add_blade(tuft_mesh_t *mesh, uint32_t shape_first, const blade_t *bl
 	int step_reached = 0;
 	float twist = random_between(-0.7f, 0.7f);
 	float segment_meters = blade->length / (float)blade->segments;
+	const float shade = blade->segments == 1 ? 0.62f : 0.45f;
 	uint32_t before[4] = { 0u, 0u, 0u, 0u };   // the left edge, the keel twice (a face each), the right edge
 
 	side = vec3_normalize(vec3_add(vec3_scale(side, SDL_cosf(twist)), vec3_scale(outwards, SDL_sinf(twist))));
@@ -394,8 +398,9 @@ static void add_blade(tuft_mesh_t *mesh, uint32_t shape_first, const blade_t *bl
 		{
 			normal = vec3_scale(normal, -1.0f);
 		}
-		// (darker low down, in the tuft's own shade)
-		color = vec3_scale(blend(blade->foot_color, blade->tip_color, smooth(0.0f, 0.55f, along)), 0.8f + 0.2f * smooth(0.0f, 0.7f, along));
+		// (darker low down, in the tuft's own shade; a blade of one segment
+		// less: it is dark all the way up, evenly, to its tip)
+		color = vec3_scale(blend(blade->foot_color, blade->tip_color, smooth(0.0f, 0.55f, along)), shade + (1.0f - shade) * smooth(0.0f, 0.6f, along));
 		half_width = vec3_scale(side, width * 0.5f);
 		{
 			vec3_t rounding = vec3_scale(side, blade->folded ? 0.75f : -0.35f);
@@ -574,36 +579,83 @@ static float ground_height(const terrain_t *terrain, float x, float z, float ris
 	}
 }
 
-// Whether tufts grow at a spot: where the ground shows grass, nothing lying
-// over it, nothing standing on it, no trial road. By the cell the terrain
-// shows there, moved as it moves it (terrain_materials.glsl's
-// soil_warped_position, terrain_map_slots)
-static bool grows_at(const terrain_t *terrain, float x, float z)
+// How well tufts grow at a spot: 1 where the ground shows grass, less and
+// less a meter or so on into what is beside it (needles, sand, clay), 0
+// past that, under what stands there and on the trial road. By how much of
+// the ground round about shows grass, the cells moved as the terrain moves
+// them (terrain_materials.glsl's soil_warped_position, terrain_map_slots).
+// all_grass: it is known that all of it does
+static float growth_at(const terrain_t *terrain, float x, float z, bool all_grass)
 {
 	const float blend_cells = 1.5f;
+	float reach_cells = EDGE_METERS / terrain->cell_size_meters;
 	float grid_x = x / terrain->cell_size_meters;
 	float grid_z = z / terrain->cell_size_meters;
 	float noise_x = grid_x / (blend_cells * 2.5f);
 	float noise_z = grid_z / (blend_cells * 2.5f);
-	float warp_x = noise_lattice_value(noise_x, noise_z) - 0.5f
-		+ 0.5f * (noise_lattice_value(noise_x * 2.7f + 5.1f, noise_z * 2.7f + 5.1f) - 0.5f);
-	float warp_z = noise_lattice_value(noise_x + 19.7f, noise_z + 19.7f) - 0.5f
-		+ 0.5f * (noise_lattice_value(noise_x * 2.7f + 33.3f, noise_z * 2.7f + 33.3f) - 0.5f);
+	float grassy = 0.0f;
+	float all = 0.0f;
 	int32_t cell_x;
 	int32_t cell_z;
-	const uint8_t *shown;
 	const uint8_t *under;
 
 	if (!terrain_world_to_cell(terrain, x, z, &cell_x, &cell_z))
 	{
-		return false;
+		return 0.0f;
 	}
 	under = &terrain->materials[(size_t)terrain_index(terrain, cell_x, cell_z) * TERRAIN_MATERIAL_BYTES];
-	cell_x = SDL_clamp((int32_t)SDL_lroundf(grid_x + warp_x * blend_cells * 1.2f), 0, terrain->size - 1);
-	cell_z = SDL_clamp((int32_t)SDL_lroundf(grid_z + warp_z * blend_cells * 1.2f), 0, terrain->size - 1);
-	shown = &terrain->materials[(size_t)terrain_index(terrain, cell_x, cell_z) * TERRAIN_MATERIAL_BYTES];
-	return shown[MATERIAL_MAP_BASE] == MATERIAL_GRASS && shown[MATERIAL_MAP_COVER] == MATERIAL_NONE && under[MATERIAL_MAP_SPARE] != MATERIAL_ROAD
-		&& (under[MATERIAL_MAP_GROUND] & (MATERIAL_GROUND_NO_GRASS | MATERIAL_GROUND_HIDDEN)) == 0;
+	if (under[MATERIAL_MAP_SPARE] == MATERIAL_ROAD || (under[MATERIAL_MAP_GROUND] & (MATERIAL_GROUND_NO_GRASS | MATERIAL_GROUND_HIDDEN)) != 0)
+	{
+		return 0.0f;
+	}
+	if (all_grass)
+	{
+		return 1.0f;
+	}
+	grid_x += blend_cells * 1.2f * (noise_lattice_value(noise_x, noise_z) - 0.5f
+		+ 0.5f * (noise_lattice_value(noise_x * 2.7f + 5.1f, noise_z * 2.7f + 5.1f) - 0.5f));
+	grid_z += blend_cells * 1.2f * (noise_lattice_value(noise_x + 19.7f, noise_z + 19.7f) - 0.5f
+		+ 0.5f * (noise_lattice_value(noise_x * 2.7f + 33.3f, noise_z * 2.7f + 33.3f) - 0.5f));
+	reach_cells = SDL_max(reach_cells, 1.0f);
+	for (cell_z = (int32_t)SDL_ceilf(grid_z - reach_cells); (float)cell_z <= grid_z + reach_cells; cell_z++)
+	{
+		for (cell_x = (int32_t)SDL_ceilf(grid_x - reach_cells); (float)cell_x <= grid_x + reach_cells; cell_x++)
+		{
+			// (the nearer the more)
+			float nearness = (reach_cells - SDL_fabsf((float)cell_x - grid_x)) * (reach_cells - SDL_fabsf((float)cell_z - grid_z));
+			const uint8_t *cell = &terrain->materials[(size_t)terrain_index(terrain, SDL_clamp(cell_x, 0, terrain->size - 1),
+				SDL_clamp(cell_z, 0, terrain->size - 1)) * TERRAIN_MATERIAL_BYTES];
+
+			all += nearness;
+			grassy += cell[MATERIAL_MAP_BASE] == MATERIAL_GRASS && cell[MATERIAL_MAP_COVER] == MATERIAL_NONE ? nearness : 0.0f;
+		}
+	}
+	// (a half at a straight side: whole on its own ground)
+	return all > 0.0f ? smooth(0.04f, 0.45f, grassy / all) : 0.0f;
+}
+
+// How much of the ground in a tile and round it, as far as growth_at looks,
+// shows grass: 0 none, 1 all of it, between them some
+static float tile_grass(const terrain_t *terrain, const scatter_tile_t *tile)
+{
+	// (the most the cells are moved, then the sides' reach)
+	int32_t margin = (int32_t)SDL_ceilf(1.35f + SDL_max(EDGE_METERS / terrain->cell_size_meters, 1.0f)) + 1;
+	int32_t first_x = (int32_t)SDL_floorf((float)tile->x * SCATTER_TEST_TILE_METERS / terrain->cell_size_meters) - margin;
+	int32_t first_z = (int32_t)SDL_floorf((float)tile->z * SCATTER_TEST_TILE_METERS / terrain->cell_size_meters) - margin;
+	int32_t side = (int32_t)SDL_ceilf(SCATTER_TEST_TILE_METERS / terrain->cell_size_meters) + 2 * margin + 1;
+	int32_t grassy = 0;
+
+	for (int32_t j = 0; j < side; j++)
+	{
+		for (int32_t i = 0; i < side; i++)
+		{
+			const uint8_t *cell = &terrain->materials[(size_t)terrain_index(terrain, SDL_clamp(first_x + i, 0, terrain->size - 1),
+				SDL_clamp(first_z + j, 0, terrain->size - 1)) * TERRAIN_MATERIAL_BYTES];
+
+			grassy += cell[MATERIAL_MAP_BASE] == MATERIAL_GRASS && cell[MATERIAL_MAP_COVER] == MATERIAL_NONE ? 1 : 0;
+		}
+	}
+	return (float)grassy / (float)(side * side);
 }
 
 // Which kind stands there: short and laid ones where the turf thins, the
@@ -644,17 +696,19 @@ static void place_tile(const terrain_t *terrain, const look_t *look, scatter_til
 	static _Thread_local tuft_t placed[TILE_CAPACITY];
 	uint32_t count = 0;
 	uint32_t next[256];
+	float grass_share = tile_grass(terrain, tile);
 
 	SDL_zeroa(tile->below);
 	tile->lowest = 1e9f;
 	tile->highest = -1e9f;
-	for (int32_t j = 0; j < TILE_SPOTS; j++)
+	for (int32_t j = 0; j < TILE_SPOTS && grass_share > 0.0f; j++)
 	{
 		for (int32_t i = 0; i < TILE_SPOTS; i++)
 		{
 			float x;
 			float z;
 			float turf;
+			float growth;
 			float size;
 			float rise[2];
 			int shape;
@@ -664,12 +718,22 @@ static void place_tile(const terrain_t *terrain, const look_t *look, scatter_til
 			x = (float)tile->x * SCATTER_TEST_TILE_METERS + ((float)i + random_unit()) * SPOT_METERS;
 			z = (float)tile->z * SCATTER_TEST_TILE_METERS + ((float)j + random_unit()) * SPOT_METERS;
 			turf = turf_at(look, x, z);
-			if (random_unit() > look->bare_chance + look->turf_chance * turf || count == TILE_CAPACITY || !grows_at(terrain, x, z))
+			// (one chance for both: a spot too bare already is not looked at further)
 			{
-				continue;
+				float chance = random_unit() / (look->bare_chance + look->turf_chance * turf);
+
+				if (chance > 1.0f || count == TILE_CAPACITY)
+				{
+					continue;
+				}
+				growth = growth_at(terrain, x, z, grass_share >= 1.0f);
+				if (chance >= growth)
+				{
+					continue;
+				}
 			}
 			shape = kind_at(look, x, z, turf) * SHAPES_PER_KIND + SDL_min((int)(random_unit() * SHAPES_PER_KIND), SHAPES_PER_KIND - 1);
-			size = random_between(0.75f, 1.25f) * (0.8f + 0.4f * turf);
+			size = random_between(0.75f, 1.25f) * (0.8f + 0.4f * turf) * (0.6f + 0.4f * growth);
 			tuft = &placed[count++];
 			tuft->x = x;
 			tuft->y = ground_height(terrain, x, z, rise);
