@@ -430,6 +430,42 @@ static bool fail(const char *what, VkResult result)
 	return false;
 }
 
+// The card lost (a fault in what it was given, or it hung and the driver
+// reset it): nothing sent to it runs any more and no fence comes, so to
+// wait on would be for ever, with the mouse held. Told, the mouse let go,
+// and out
+static void check_lost(const char *where, VkResult result)
+{
+	if (result != VK_ERROR_DEVICE_LOST)
+	{
+		return;
+	}
+	SDL_LogCritical(SDL_LOG_CATEGORY_RENDER, "Vulkan: THE CARD WAS LOST (%s): the driver's own word on it: sudo dmesg | grep -i xid", where);
+	if (vk->window != NULL)
+	{
+		SDL_SetWindowRelativeMouseMode(vk->window, false);
+		SDL_SetWindowMouseGrab(vk->window, false);
+		SDL_PumpEvents();
+	}
+	_Exit(1);
+}
+
+// Fences waited for, telling every few seconds that they do not come
+static VkResult wait_for_fences(uint32_t count, const VkFence *fences, bool all, const char *where)
+{
+	const uint64_t step_nanoseconds = 5000000000ull;
+	int waited_seconds = 0;
+	VkResult result;
+
+	while ((result = vkWaitForFences(vk->device, count, fences, all ? VK_TRUE : VK_FALSE, step_nanoseconds)) == VK_TIMEOUT)
+	{
+		waited_seconds += 5;
+		SDL_LogWarn(SDL_LOG_CATEGORY_RENDER, "Vulkan: the card has not finished for %d s (%s)", waited_seconds, where);
+	}
+	check_lost(where, result);
+	return result;
+}
+
 // Formats
 
 static VkFormat vulkan_format(SDL_GPUTextureFormat format)
@@ -2118,8 +2154,15 @@ static void collect_finished(void)
 	for (int i = 0; i < COMMAND_BUFFERS_MOST; i++)
 	{
 		SDL_GPUCommandBuffer *command_buffer = &vk->command_buffers[i];
+		VkResult result;
 
-		if (command_buffer->sequence == 0 || !command_buffer->submitted || vkGetFenceStatus(vk->device, command_buffer->fence->fence) != VK_SUCCESS)
+		if (command_buffer->sequence == 0 || !command_buffer->submitted)
+		{
+			continue;
+		}
+		result = vkGetFenceStatus(vk->device, command_buffer->fence->fence);
+		check_lost("a command buffer's fence", result);
+		if (result != VK_SUCCESS)
 		{
 			continue;
 		}
@@ -2199,7 +2242,7 @@ static SDL_GPUCommandBuffer *acquire_for_family(uint32_t family)
 	if (command_buffer == NULL)
 	{
 		// (all of them still to run: the oldest waited for)
-		vkQueueWaitIdle(vk->queue);
+		check_lost("its queue waited for", vkQueueWaitIdle(vk->queue));
 		if (vk->aside_separate)
 		{
 			vkQueueWaitIdle(vk->aside_queue);
@@ -2305,6 +2348,7 @@ static bool submit(SDL_GPUCommandBuffer *command_buffer, VkSemaphore wait, VkSem
 		info.pSignalSemaphores = &signal;
 	}
 	result = vkQueueSubmit(aside ? vk->aside_queue : vk->queue, 1, &info, command_buffer->fence->fence);
+	check_lost("work sent to it", result);
 	command_buffer->submitted = true;
 	if (result != VK_SUCCESS)
 	{
@@ -2407,6 +2451,7 @@ SDL_GPUFence *backend_submit_command_buffer_and_acquire_fence(SDL_GPUCommandBuff
 		present.pSwapchains = &vk->swapchain;
 		present.pImageIndices = &image;
 		result = vkQueuePresentKHR(vk->queue, &present);
+		check_lost("the picture shown", result);
 		vk->frames_shown++;
 		if (result == VK_ERROR_OUT_OF_DATE_KHR || result == VK_SUBOPTIMAL_KHR)
 		{
@@ -2449,7 +2494,7 @@ bool backend_wait_for_fences(SDL_GPUDevice *device, bool wait_all, SDL_GPUFence 
 	{
 		handles[i] = fences[i]->fence;
 	}
-	if (count == 0 || vkWaitForFences(device->device, count, handles, wait_all, UINT64_MAX) != VK_SUCCESS)
+	if (count == 0 || wait_for_fences(count, handles, wait_all, "work waited for") != VK_SUCCESS)
 	{
 		return count == 0;
 	}
@@ -2739,7 +2784,7 @@ bool backend_wait_and_acquire_swapchain_texture(SDL_GPUCommandBuffer *command_bu
 	// The frame that had this turn has run before another is begun
 	if (vk->frame_fences[turn] != NULL)
 	{
-		vkWaitForFences(vk->device, 1, &vk->frame_fences[turn]->fence, VK_TRUE, UINT64_MAX);
+		wait_for_fences(1, &vk->frame_fences[turn]->fence, true, "the frame before");
 		fence_drop(vk->frame_fences[turn]);
 		vk->frame_fences[turn] = NULL;
 	}
@@ -2755,6 +2800,7 @@ bool backend_wait_and_acquire_swapchain_texture(SDL_GPUCommandBuffer *command_bu
 			return true;
 		}
 		result = vkAcquireNextImageKHR(vk->device, vk->swapchain, UINT64_MAX, vk->image_ready[vk->semaphore_turn], VK_NULL_HANDLE, &image);
+		check_lost("the window's picture", result);
 		if (result == VK_SUCCESS || result == VK_SUBOPTIMAL_KHR)
 		{
 			vk->swapchain_stale = result == VK_SUBOPTIMAL_KHR;
