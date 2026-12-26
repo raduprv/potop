@@ -89,6 +89,7 @@ bool world_create(world_t *world)
 		return false;
 	}
 	// Without them the game goes on (the shaders are logged)
+	puddles_create(&world->puddles);
 	particles_create(&world->particles, WORLD_PARTICLE_CAPACITY);
 	lights_create(&world->lights);
 	decals_create(&world->decals);

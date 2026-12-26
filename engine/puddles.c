@@ -11,11 +11,11 @@ typedef struct
 	float flags[4];                // x: 1 if the water's depth is bound; y: 1 if the big water's mirror is; z: its plane's height (m)
 } puddles_uniforms_t;
 
-static void create(puddles_t *puddles)
+void puddles_create(puddles_t *puddles)
 {
 	gpu_pipeline_info_t info;
 
-	puddles->tried = true;
+	SDL_zerop(puddles);
 	SDL_zero(info);
 	// (the clouds' full screen triangle)
 	info.vertex_shader = gpu_load_shader("clouds.vert", 0, 0, 1);
@@ -60,10 +60,6 @@ void puddles_draw(puddles_t *puddles, gpu_texture_t *color_texture, int width, i
 	puddles_uniforms_t uniforms;
 	gpu_texture_t *variation = terrain_renderer->materials.variation_texture;
 
-	if (!puddles->tried)
-	{
-		create(puddles);
-	}
 	if (puddles->pipeline == NULL || gpu.command_buffer == NULL || color_texture == NULL || scene_color == NULL || scene_depth == NULL
 		|| terrain_renderer->height_texture == NULL || terrain_renderer->normal_texture == NULL || terrain_renderer->surface_texture == NULL
 		|| variation == NULL || width <= 0 || height <= 0)

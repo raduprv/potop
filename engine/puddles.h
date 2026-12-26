@@ -22,10 +22,12 @@
 
 typedef struct
 {
-	bool tried;
 	gpu_pipeline_t *pipeline;
 } puddles_t;
 
+// Its pipeline: at the start (made with the first puddle seen, the driver's
+// compiler held up that frame). Without it they mirror the sky alone
+void puddles_create(puddles_t *puddles);
 void puddles_destroy(puddles_t *puddles);
 
 // Over color_texture (the scene's, width x height), from the copy of it
