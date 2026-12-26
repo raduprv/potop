@@ -1,0 +1,15 @@
+# Old tires: rock_roadside.h says how they are made; one set of textures for all
+
+stone wood
+sheet tires
+moss 0
+lichen 0
+
+part tire_old 0 0
+litter tire seed 1
+
+part tire_pile_3 6 0
+litter tire_pile_3 seed 2
+
+part tire_pile_5 0 6
+litter tire_pile_5 seed 3

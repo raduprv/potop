@@ -2868,6 +2868,31 @@ bool rock_grow(const rock_plan_t *plan, const rock_settings_t *settings, prop_me
 		report_out->meshed_triangles = report_out->triangles[0];
 		return true;
 	}
+	if (plan->planks && (plan->planks_sheet == PLANKS_TIRES || plan->planks_sheet == PLANKS_ROAD))
+	{
+		bool road = plan->planks_sheet == PLANKS_ROAD;
+
+		if (plan->litter_count == 0 || plan->wood_count > 0 || plan->tent_count > 0 || plan->thing_count > 0 || plan->machine_count > 0 || plan->item_count > 0)
+		{
+			return rock_error("A sheet of tires, or of road, is for its litter alone, one at least");
+		}
+		for (int k = 0; k < plan->litter_count; k++)
+		{
+			if (litter_of_road(plan->litter[k].kind) != road)
+			{
+				return rock_error("A tire on the road's sheet, or a piece of road on the tires'");
+			}
+		}
+		if (!roadside_grow(road, plan->litter, plan->litter_count, settings->texture_size > 0 ? settings->texture_size : 2048, mesh_out, textures_out, report_out->triangles, report_out->errors))
+		{
+			return rock_error("Out of memory for what lies along the road");
+		}
+		mesh_out->moss = plan->moss;
+		mesh_out->lichen = plan->lichen;
+		report_out->pieces = plan->litter_count;
+		report_out->meshed_triangles = report_out->triangles[0];
+		return true;
+	}
 	if (plan->planks && plan->planks_sheet == PLANKS_MACHINES)
 	{
 		if (plan->machine_count == 0 || plan->wood_count > 0 || plan->tent_count > 0 || plan->thing_count > 0)
@@ -3844,7 +3869,7 @@ bool rock_plan_load(rock_plan_t *plan, const char *path)
 		}
 		else if (strcmp(key, "sheet") == 0)
 		{
-			static const char *const names[PLANKS_COUNT] = { "planks", "tall_planks", "poles", "wattle", "canvas", "tarp", "striped", "striped_blue", "olive", "nylon", "goods", "machines", "household" };
+			static const char *const names[PLANKS_COUNT] = { "planks", "tall_planks", "poles", "wattle", "canvas", "tarp", "striped", "striped_blue", "olive", "nylon", "goods", "machines", "household", "tires", "road" };
 
 			ok = false;
 			for (int s = 0; s < PLANKS_COUNT && line.count == 2; s++)
@@ -3940,6 +3965,34 @@ bool rock_plan_load(rock_plan_t *plan, const char *path)
 					grow_part(part, item->at[0] + ITEM_REACH, item->at[1] + ITEM_REACH);
 				}
 				plan->item_count++;
+			}
+		}
+		else if (strcmp(key, "litter") == 0)
+		{
+			rock_part_t *part = plan->part_count > 0 ? &plan->parts[plan->part_count - 1] : NULL;
+			rock_litter_t *litter = &plan->litter[plan->litter_count < ROCK_MAX_LITTER ? plan->litter_count : 0];
+			float seed = 1.0f + (float)plan->litter_count;
+
+			stack = NULL;
+			fin = NULL;
+			crag = NULL;
+			ok = plan->litter_count < ROCK_MAX_LITTER && line.count >= 2 && litter_kind(line.words[1], &litter->kind);
+			line.at = 3;
+			if (ok && line.count > 2)
+			{
+				ok = line.count == 4 && strcmp(line.words[2], "seed") == 0 && next_number(&line, &seed);
+			}
+			if (ok)
+			{
+				litter->seed = (uint32_t)seed;
+				litter->at[0] = part != NULL ? part->at[0] : 0.0f;
+				litter->at[1] = part != NULL ? part->at[1] : 0.0f;
+				if (part != NULL)
+				{
+					grow_part(part, litter->at[0] - LITTER_REACH, litter->at[1] - LITTER_REACH);
+					grow_part(part, litter->at[0] + LITTER_REACH, litter->at[1] + LITTER_REACH);
+				}
+				plan->litter_count++;
 			}
 		}
 		else if (strcmp(key, "machine") == 0)

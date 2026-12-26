@@ -37,6 +37,8 @@ typedef enum
 	PLANKS_GOODS,                          // things of a camp's or a yard's: rock_goods.h's
 	PLANKS_MACHINES,                       // of painted metal: rock_machines.h's
 	PLANKS_HOUSEHOLD,                      // wicker, sackcloth, firewood: rock_household.h's
+	PLANKS_TIRES,                          // rock_roadside.h's
+	PLANKS_ROAD,
 	PLANKS_COUNT,
 } planks_t;
 
