@@ -1,15 +1,14 @@
-// A trial: the small stones lying about, from gravel of some two and a half
-// centimeters to thirty, on bare earth, needles and in the grass
-// (anything bigger is an object, placed as one). On from the start; the
-// console's scatter_stones turns them off and on. Nothing of it saved.
+// A trial: the stones lying about, from some ten centimeters to twenty, on
+// bare earth, needles and in the grass (anything bigger is an object, placed
+// as one; anything smaller is in the ground's textures). On from the start;
+// the console's scatter_stones turns them off and on. Nothing of it saved.
 //
 // Laid as the trial's tufts are (scatter_test.h): on tiles of the ground
 // round the eye, each once, on the CPU, always the same for the same spot
 // of the map; every frame the tiles in view are gathered here, the card
 // (scatter_stones.comp) looks at each stone, chooses its level of detail by
-// how big it is on screen and writes it into its shape's list. Three
-// layers, each its own sizes, tiles and reach: a stone is seen as far as it
-// is some two pixels and a half wide.
+// how big it is on screen and writes it into its shape's list. A stone is
+// seen as far as it is some two pixels and a half wide.
 //
 // Two sorts of shapes: broken, angular and flattish, where the ground is
 // bare; worn, rounder, in the grass. Their looks: six kinds of stone, their

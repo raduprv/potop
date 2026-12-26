@@ -14,7 +14,7 @@ layout(location = 3) in uvec2 stone_light;
 layout(location = 0) out float dark;
 
 // (scatter_stones.c's)
-#define MOST_SIZE 0.16
+#define MOST_SIZE 0.1
 #define MOST_RISE 2.0
 
 void main()

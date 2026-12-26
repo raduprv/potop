@@ -29,7 +29,7 @@ layout(local_size_x = 64) in;
 #define SHOWN_WORDS 6u
 // (a stone placed: scatter_stones.c's stone_t, its MOST_SIZE, MOST_RISE)
 #define STONE_WORDS 5u
-#define MOST_SIZE 0.16
+#define MOST_SIZE 0.1
 #define MOST_RISE 2.0
 // The levels of detail from where a stone is so many times its size away
 #define LEVEL_1_SIZES 70.0

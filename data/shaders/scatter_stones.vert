@@ -21,7 +21,7 @@ layout(location = 6) flat out vec4 lit;           // x: what the clouds leave of
 layout(location = 7) flat out vec4 look;          // xy: where along the turned x its own x points; z: its kind; w: its own number
 
 // (scatter_stones.c's)
-#define MOST_SIZE 0.16
+#define MOST_SIZE 0.1
 #define MOST_RISE 2.0
 
 void main()

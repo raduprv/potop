@@ -27,18 +27,20 @@
 #define MANY_TILES_MISSING 40
 #define TILE_AGAIN_MILLISECONDS 4000
 // The room for the stones shown, a shape's at each level (past it: not drawn)
-#define SHOWN_ROOM_0 800u
-#define SHOWN_ROOM_1 2500u
-#define SHOWN_ROOM_2 8000u
+#define SHOWN_ROOM_0 250u
+#define SHOWN_ROOM_1 800u
+#define SHOWN_ROOM_2 4000u
 #define SHOWN_WORDS 6
 #define CULL_THREADS 64
-#define MOST_GROUPS 20000
+#define MOST_GROUPS 4000
 // A stone is seen out to its size times this (scatter_stones.comp has the same)
 #define SEEN_SIZES 800.0f
-// The biggest there can be (its size: about half its length, meters), and
-// the smallest that keeps the grass off
-#define MOST_SIZE 0.16f
-#define LEAST_SIZE_OFF_GRASS 0.03f
+// A size is about half a stone's length (meters): from some ten centimeters
+// to twenty. Smaller ones are for the ground's textures, bigger ones are
+// objects. MOST_SIZE: the records' packing goes up to it
+#define LEAST_SIZE 0.048f
+#define BIGGEST_SIZE 0.095f
+#define MOST_SIZE 0.1f
 #define MOST_RISE 2.0f
 #define MOST_CUTS 24
 #define PICTURE_KINDS 6
@@ -89,54 +91,23 @@ typedef struct
 	bool failed;
 } stone_mesh_t;
 
-typedef struct
-{
-	float tile_meters;
-	int spots;                             // along a tile's side, a stone at most on each
-	int capacity;                          // the stones a tile has room for
-	int tiles_a_side;                      // round the eye
-	int first_tile;                        // its tiles' first among all
-	uint32_t first_stone;                  // its slots' first stone in the card's buffer
-	float least_size;
-	float most_size;
-	float chance;                          // of one on a spot, for each on the ground there (ground_t's stones)
-	bool crumbs;                           // and crumbs round the other layers' stones
-} layer_t;
-
+// The tiles round the eye, as far as the biggest are seen
 typedef enum
 {
-	GRAVEL_SPOTS = 40,
-	GRAVEL_CAPACITY = 1536,
-	GRAVEL_SIDE = 9,
-	GRAVEL_TILES = GRAVEL_SIDE * GRAVEL_SIDE,
-	PEBBLE_SPOTS = 32,
-	PEBBLE_CAPACITY = PEBBLE_SPOTS * PEBBLE_SPOTS,
-	PEBBLE_SIDE = 13,
-	PEBBLE_TILES = PEBBLE_SIDE * PEBBLE_SIDE,
-	STONE_SPOTS = 16,
-	STONE_CAPACITY = STONE_SPOTS * STONE_SPOTS,
-	STONE_SIDE = 17,
-	STONE_TILES = STONE_SIDE * STONE_SIDE,
-	TILE_COUNT = GRAVEL_TILES + PEBBLE_TILES + STONE_TILES,
-	STONE_ROOM = GRAVEL_TILES * GRAVEL_CAPACITY + PEBBLE_TILES * PEBBLE_CAPACITY + STONE_TILES * STONE_CAPACITY,
-	LAYER_GRAVEL = 0,
-	LAYER_PEBBLES,
-	LAYER_STONES,
-	LAYER_COUNT
-} layer_sizes_t;
+	TILE_METERS = 8,
+	TILE_SPOTS = 24,                       // along a tile's side, a stone at most on each
+	TILE_CAPACITY = TILE_SPOTS * TILE_SPOTS,
+	TILES_A_SIDE = 21,
+	TILE_COUNT = TILES_A_SIDE * TILES_A_SIDE,
+	STONE_ROOM = TILE_COUNT * TILE_CAPACITY
+} tile_sizes_t;
 
-// (each layer's biggest seen as far as its tiles go: SEEN_SIZES)
-static const layer_t layers[LAYER_COUNT] =
-{
-	{ 4.0f, GRAVEL_SPOTS, GRAVEL_CAPACITY, GRAVEL_SIDE, 0, 0u, 0.012f, 0.02f, 0.70f, true },
-	{ 8.0f, PEBBLE_SPOTS, PEBBLE_CAPACITY, PEBBLE_SIDE, GRAVEL_TILES, GRAVEL_TILES * GRAVEL_CAPACITY, 0.02f, 0.06f, 0.90f, false },
-	{ 16.0f, STONE_SPOTS, STONE_CAPACITY, STONE_SIDE, GRAVEL_TILES + PEBBLE_TILES, GRAVEL_TILES * GRAVEL_CAPACITY + PEBBLE_TILES * PEBBLE_CAPACITY,
-		0.06f, 0.15f, 0.70f, false },
-};
+SDL_COMPILE_TIME_ASSERT(tiles_reach, (float)(TILES_A_SIDE / 2 * TILE_METERS) >= BIGGEST_SIZE * SEEN_SIZES);
 
-SDL_COMPILE_TIME_ASSERT(gravel_reaches, (GRAVEL_SIDE / 2) * 4 >= 16);
-SDL_COMPILE_TIME_ASSERT(pebbles_reach, (PEBBLE_SIDE / 2) * 8 >= 48);
-SDL_COMPILE_TIME_ASSERT(stones_reach, (STONE_SIDE / 2) * 16 >= 120);
+// The chance of a stone on a spot of bare earth, between the heaps and in
+// the middle of one
+#define CHANCE_BETWEEN 0.06f
+#define CHANCE_IN_HEAP 0.75f
 
 // The kinds of stone, the arrays' layers (tools/potop_texture's pebbles):
 // how much of each lies where
@@ -665,15 +636,14 @@ static void make_stone(const terrain_t *terrain, ground_kind_t ground, bool worn
 	stone_out->rise[1] = (int16_t)SDL_lroundf(SDL_clamp(rise[1] / MOST_RISE, -1.0f, 1.0f) * 32767.0f);
 }
 
-// The stone of a layer's spot (counted from the map's corner), if one lies
-// there: in heaps with little between them, many where the ground is bare,
-// few in the grass, most of them small. what_out: the ground under it
-static bool stone_at_spot(const terrain_t *terrain, scatter_look_t look, const layer_t *layer, int32_t spot_x, int32_t spot_z, stone_t *stone_out,
-	float *size_out, ground_kind_t *ground_out, bool *worn_out)
+// The stone of a spot (counted from the map's corner), if one lies there: in
+// heaps with little between them, many where the ground is bare, few in the
+// grass
+static bool stone_at_spot(const terrain_t *terrain, scatter_look_t look, int32_t spot_x, int32_t spot_z, stone_t *stone_out, float *size_out)
 {
-	const float spot_meters = layer->tile_meters / (float)layer->spots;
-	const float less = SDL_powf(layer->least_size / layer->most_size, 1.39f);
-	uint32_t state = scatter_spot_hash(spot_x + 7919 * layer->spots, spot_z);
+	const float spot_meters = (float)TILE_METERS / (float)TILE_SPOTS;
+	const float less = SDL_powf(LEAST_SIZE / BIGGEST_SIZE, 1.39f);
+	uint32_t state = scatter_spot_hash(spot_x, spot_z + 7919);
 	float x = ((float)spot_x + random_unit(&state)) * spot_meters;
 	float z = ((float)spot_z + random_unit(&state)) * spot_meters;
 	float drawn = random_unit(&state);
@@ -683,12 +653,12 @@ static bool stone_at_spot(const terrain_t *terrain, scatter_look_t look, const l
 	float size;
 	ground_kind_t ground;
 
-	if (drawn > 0.78f * layer->chance)
+	if (drawn > CHANCE_IN_HEAP)
 	{
 		return false;
 	}
 	heap = smooth(0.42f, 0.72f, noise_lattice_value(x * 0.9f + 17.0f, z * 0.9f + 40.0f) * 0.65f + noise_lattice_value(x * 2.7f, z * 2.7f + 8.0f) * 0.35f);
-	chance = (0.03f + 0.75f * heap) * layer->chance;
+	chance = CHANCE_BETWEEN + (CHANCE_IN_HEAP - CHANCE_BETWEEN) * heap;
 	if (drawn > chance)
 	{
 		return false;
@@ -702,50 +672,41 @@ static bool stone_at_spot(const terrain_t *terrain, scatter_look_t look, const l
 	{
 		turf = scatter_test_turf(look, x, z);
 	}
-	// (gravel in thick grass is not seen: none)
-	if (drawn > chance * (ground == GROUND_NEEDLES ? 0.5f : 1.0f - 0.86f * turf) || (layer->crumbs && turf > 0.6f))
+	if (drawn > chance * (ground == GROUND_NEEDLES ? 0.6f : 1.0f - 0.75f * turf))
 	{
 		return false;
 	}
-	size = layer->least_size / SDL_powf(1.0f - random_unit(&state) * (1.0f - less), 0.72f);
-	size = SDL_clamp(size * (0.75f + 0.45f * heap) * (turf > 0.6f ? 1.4f : 1.0f), layer->least_size, layer->most_size);
-	*worn_out = ground == GROUND_GRASS && turf >= 0.45f;
+	// (the bigger the fewer; in thick grass the small ones are not seen)
+	size = LEAST_SIZE / SDL_powf(1.0f - random_unit(&state) * (1.0f - less), 0.72f);
+	size = SDL_min(size * (turf > 0.6f ? 1.4f : 1.0f), BIGGEST_SIZE);
 	*size_out = size;
-	*ground_out = ground;
-	make_stone(terrain, ground, *worn_out, x, z, size, &state, stone_out);
+	make_stone(terrain, ground, ground == GROUND_GRASS && turf >= 0.45f, x, z, size, &state, stone_out);
 	return true;
 }
 
 int scatter_stones_lying(const terrain_t *terrain, scatter_look_t look, float x, float z, float side_meters, float (*places_out)[3], int most)
 {
+	const float spot_meters = (float)TILE_METERS / (float)TILE_SPOTS;
+	// (those just outside reach into it)
+	int32_t first_x = (int32_t)SDL_floorf((x - BIGGEST_SIZE) / spot_meters);
+	int32_t first_z = (int32_t)SDL_floorf((z - BIGGEST_SIZE) / spot_meters);
+	int32_t last_x = (int32_t)SDL_floorf((x + side_meters + BIGGEST_SIZE) / spot_meters);
+	int32_t last_z = (int32_t)SDL_floorf((z + side_meters + BIGGEST_SIZE) / spot_meters);
 	int count = 0;
 
-	for (int which = LAYER_PEBBLES; which < LAYER_COUNT; which++)
+	for (int32_t j = first_z; j <= last_z; j++)
 	{
-		const layer_t *layer = &layers[which];
-		float spot_meters = layer->tile_meters / (float)layer->spots;
-		// (those just outside reach into it)
-		int32_t first_x = (int32_t)SDL_floorf((x - layer->most_size) / spot_meters);
-		int32_t first_z = (int32_t)SDL_floorf((z - layer->most_size) / spot_meters);
-		int32_t last_x = (int32_t)SDL_floorf((x + side_meters + layer->most_size) / spot_meters);
-		int32_t last_z = (int32_t)SDL_floorf((z + side_meters + layer->most_size) / spot_meters);
-
-		for (int32_t j = first_z; j <= last_z; j++)
+		for (int32_t i = first_x; i <= last_x && count < most; i++)
 		{
-			for (int32_t i = first_x; i <= last_x && count < most; i++)
-			{
-				stone_t stone;
-				float size;
-				ground_kind_t ground;
-				bool worn;
+			stone_t stone;
+			float size;
 
-				if (stone_at_spot(terrain, look, layer, i, j, &stone, &size, &ground, &worn) && size >= LEAST_SIZE_OFF_GRASS)
-				{
-					places_out[count][0] = stone.x;
-					places_out[count][1] = stone.z;
-					places_out[count][2] = size;
-					count++;
-				}
+			if (stone_at_spot(terrain, look, i, j, &stone, &size))
+			{
+				places_out[count][0] = stone.x;
+				places_out[count][1] = stone.z;
+				places_out[count][2] = size;
+				count++;
 			}
 		}
 	}
@@ -754,56 +715,23 @@ int scatter_stones_lying(const terrain_t *terrain, scatter_look_t look, float x,
 
 // The stones of a tile, the biggest first: of a far one the first part
 // alone is looked at
-static void place_tile(const terrain_t *terrain, scatter_look_t look, const layer_t *layer, stone_tile_t *tile, stone_t *stones_out)
+static void place_tile(const terrain_t *terrain, scatter_look_t look, stone_tile_t *tile, stone_t *stones_out)
 {
-	static _Thread_local stone_t placed[GRAVEL_CAPACITY];
-	const float low_x = (float)tile->x * layer->tile_meters;
-	const float low_z = (float)tile->z * layer->tile_meters;
+	stone_t placed[TILE_CAPACITY];
 	int count = 0;
 	uint32_t next[256];
 
-	for (int32_t i = 0; i < layer->spots * layer->spots && count < layer->capacity; i++)
+	for (int32_t i = 0; i < TILE_CAPACITY; i++)
 	{
 		float size;
-		ground_kind_t ground;
-		bool worn;
 
-		if (stone_at_spot(terrain, look, layer, tile->x * layer->spots + i % layer->spots, tile->z * layer->spots + i / layer->spots, &placed[count],
-			&size, &ground, &worn))
+		if (stone_at_spot(terrain, look, tile->x * TILE_SPOTS + i % TILE_SPOTS, tile->z * TILE_SPOTS + i / TILE_SPOTS, &placed[count], &size))
 		{
 			count++;
 		}
 	}
-	// Crumbs round the bigger ones whose middle is in this tile
-	for (int which = LAYER_PEBBLES; which < LAYER_COUNT && layer->crumbs; which++)
-	{
-		const layer_t *bigger = &layers[which];
-		int32_t side = (int32_t)SDL_lroundf(layer->tile_meters * (float)bigger->spots / bigger->tile_meters);
-
-		for (int32_t i = 0; i < side * side; i++)
-		{
-			stone_t stone;
-			float size;
-			ground_kind_t ground;
-			bool worn;
-			uint32_t state = scatter_spot_hash(tile->x * side + i % side, tile->z * side + i / side + 4001 * which);
-
-			if (!stone_at_spot(terrain, look, bigger, tile->x * side + i % side, tile->z * side + i / side, &stone, &size, &ground, &worn) || size < 0.045f)
-			{
-				continue;
-			}
-			for (int k = 0; k < 7 && count < layer->capacity; k++)
-			{
-				float around = random_between(&state, 0.0f, 2.0f * SDL_PI_F);
-				float away = size * random_between(&state, 1.0f, 2.4f);
-				float crumb = random_between(&state, 0.012f, 0.02f);
-
-				make_stone(terrain, ground, worn, stone.x + SDL_cosf(around) * away, stone.z + SDL_sinf(around) * away, crumb, &state, &placed[count++]);
-			}
-		}
-	}
 	SDL_zeroa(tile->from_size);
-	tile->lowest = scatter_ground_height(terrain, low_x, low_z, (float[2]){ 0.0f, 0.0f });
+	tile->lowest = count > 0 ? placed[0].y : 0.0f;
 	tile->highest = tile->lowest;
 	for (int i = 0; i < count; i++)
 	{
@@ -823,9 +751,9 @@ static void place_tile(const terrain_t *terrain, scatter_look_t look, const laye
 	}
 }
 
-static uint32_t tile_revision(const terrain_t *terrain, const layer_t *layer, const stone_tile_t *tile)
+static uint32_t tile_revision(const terrain_t *terrain, const stone_tile_t *tile)
 {
-	return scatter_ground_revision(terrain, (float)tile->x * layer->tile_meters, (float)tile->z * layer->tile_meters, layer->tile_meters,
+	return scatter_ground_revision(terrain, (float)(tile->x * TILE_METERS), (float)(tile->z * TILE_METERS), (float)TILE_METERS,
 		3.0f * terrain->cell_size_meters);
 }
 
@@ -1099,7 +1027,7 @@ bool scatter_stones_start(scatter_stones_t *stones)
 		}
 	}
 	stones->tiles = SDL_calloc(TILE_COUNT, sizeof(stone_tile_t));
-	stones->laid = SDL_malloc(sizeof(stone_t) * GRAVEL_CAPACITY * TILES_AT_ONCE);
+	stones->laid = SDL_malloc(sizeof(stone_t) * TILE_CAPACITY * TILES_AT_ONCE);
 	stones->groups = SDL_malloc(sizeof(uint32_t) * 2 * MOST_GROUPS);
 	made = !mesh.failed && stones->tiles != NULL && stones->laid != NULL && stones->groups != NULL && make_pipelines(stones) && load_pictures(stones);
 	if (made)
@@ -1138,10 +1066,10 @@ bool scatter_stones_start(scatter_stones_t *stones)
 
 // Lays the tiles round the eye that are not there yet, or whose ground
 // changed, the nearest first, a few a frame
-static void lay_tiles(scatter_stones_t *stones, const terrain_t *terrain, const layer_t *layer, vec3_t eye)
+static void lay_tiles(scatter_stones_t *stones, const terrain_t *terrain, vec3_t eye)
 {
-	int32_t eye_x = (int32_t)SDL_floorf(eye.x / layer->tile_meters);
-	int32_t eye_z = (int32_t)SDL_floorf(eye.z / layer->tile_meters);
+	int32_t eye_x = (int32_t)SDL_floorf(eye.x / (float)TILE_METERS);
+	int32_t eye_z = (int32_t)SDL_floorf(eye.z / (float)TILE_METERS);
 	uint64_t now = SDL_GetTicks();
 	stone_t *laid = stones->laid;
 	int chosen[TILES_AT_ONCE];
@@ -1149,11 +1077,11 @@ static void lay_tiles(scatter_stones_t *stones, const terrain_t *terrain, const 
 	int chosen_count = 0;
 	int missing = 0;
 
-	for (int slot = 0; slot < layer->tiles_a_side * layer->tiles_a_side; slot++)
+	for (int slot = 0; slot < TILE_COUNT; slot++)
 	{
-		stone_tile_t *tile = &stones->tiles[layer->first_tile + slot];
-		int32_t x = scatter_tile_of_slot(layer->tiles_a_side, slot % layer->tiles_a_side, eye_x);
-		int32_t z = scatter_tile_of_slot(layer->tiles_a_side, slot / layer->tiles_a_side, eye_z);
+		stone_tile_t *tile = &stones->tiles[slot];
+		int32_t x = scatter_tile_of_slot(TILES_A_SIDE, slot % TILES_A_SIDE, eye_x);
+		int32_t z = scatter_tile_of_slot(TILES_A_SIDE, slot / TILES_A_SIDE, eye_z);
 		float distance;
 		int at;
 
@@ -1165,14 +1093,14 @@ static void lay_tiles(scatter_stones_t *stones, const terrain_t *terrain, const 
 			tile->laid = false;
 			tile->again_ticks = 0;
 		}
-		if (tile->placed && (tile->ground_revision == tile_revision(terrain, layer, tile)
+		if (tile->placed && (tile->ground_revision == tile_revision(terrain, tile)
 			|| (tile->again_ticks != 0 && now < tile->again_ticks + TILE_AGAIN_MILLISECONDS)))
 		{
 			continue;
 		}
 		missing++;
 		// (kept in order, the nearest first)
-		distance = scatter_square_distance((float)x * layer->tile_meters, (float)z * layer->tile_meters, layer->tile_meters, eye);
+		distance = scatter_square_distance((float)(x * TILE_METERS), (float)(z * TILE_METERS), (float)TILE_METERS, eye);
 		if (chosen_count == TILES_AT_ONCE && distance >= distances[chosen_count - 1])
 		{
 			continue;
@@ -1191,7 +1119,7 @@ static void lay_tiles(scatter_stones_t *stones, const terrain_t *terrain, const 
 #pragma omp parallel for schedule(dynamic)
 		for (int i = 0; i < chosen_count; i++)
 		{
-			place_tile(terrain, stones->look, layer, &stones->tiles[layer->first_tile + chosen[i]], &laid[i * layer->capacity]);
+			place_tile(terrain, stones->look, &stones->tiles[chosen[i]], &laid[i * TILE_CAPACITY]);
 		}
 	}
 	else
@@ -1199,22 +1127,22 @@ static void lay_tiles(scatter_stones_t *stones, const terrain_t *terrain, const 
 		chosen_count = SDL_min(chosen_count, TILES_A_FRAME);
 		for (int i = 0; i < chosen_count; i++)
 		{
-			place_tile(terrain, stones->look, layer, &stones->tiles[layer->first_tile + chosen[i]], &laid[i * layer->capacity]);
+			place_tile(terrain, stones->look, &stones->tiles[chosen[i]], &laid[i * TILE_CAPACITY]);
 		}
 	}
 	for (int i = 0; i < chosen_count; i++)
 	{
-		stone_tile_t *tile = &stones->tiles[layer->first_tile + chosen[i]];
+		stone_tile_t *tile = &stones->tiles[chosen[i]];
 
 		// (laid once already: again)
 		tile->again_ticks = tile->laid ? now : 0;
 		tile->laid = true;
 		tile->placed = true;
-		tile->ground_revision = tile_revision(terrain, layer, tile);
+		tile->ground_revision = tile_revision(terrain, tile);
 		if (tile->from_size[0] > 0)
 		{
-			gpu_upload_buffer(stones->stone_buffer, (layer->first_stone + (uint32_t)(chosen[i] * layer->capacity)) * (uint32_t)sizeof(stone_t),
-				&laid[i * layer->capacity], sizeof(stone_t) * tile->from_size[0]);
+			gpu_upload_buffer(stones->stone_buffer, (uint32_t)(chosen[i] * TILE_CAPACITY) * (uint32_t)sizeof(stone_t),
+				&laid[i * TILE_CAPACITY], sizeof(stone_t) * tile->from_size[0]);
 		}
 	}
 }
@@ -1225,36 +1153,33 @@ static uint32_t gather_groups(scatter_stones_t *stones, const frustum_t *frustum
 {
 	uint32_t group_count = 0;
 
-	for (int which = 0; which < LAYER_COUNT; which++)
+	for (int slot = 0; slot < TILE_COUNT; slot++)
 	{
-		const layer_t *layer = &layers[which];
+		const stone_tile_t *tile = &stones->tiles[slot];
+		uint32_t first_stone = (uint32_t)(slot * TILE_CAPACITY);
+		float tile_x = (float)(tile->x * TILE_METERS);
+		float tile_z = (float)(tile->z * TILE_METERS);
+		float low[3] = { tile_x - 0.3f, tile->lowest - 0.2f, tile_z - 0.3f };
+		float high[3] = { tile_x + (float)TILE_METERS + 0.3f, tile->highest + 0.3f, tile_z + (float)TILE_METERS + 0.3f };
+		float distance;
+		uint32_t count;
 
-		for (int slot = 0; slot < layer->tiles_a_side * layer->tiles_a_side; slot++)
+		if (!tile->placed || tile->from_size[0] == 0)
 		{
-			const stone_tile_t *tile = &stones->tiles[layer->first_tile + slot];
-			uint32_t first_stone = layer->first_stone + (uint32_t)(slot * layer->capacity);
-			float low[3] = { (float)tile->x * layer->tile_meters - 0.4f, tile->lowest - 0.2f, (float)tile->z * layer->tile_meters - 0.4f };
-			float high[3] = { low[0] + layer->tile_meters + 0.8f, tile->highest + 0.3f, low[2] + layer->tile_meters + 0.8f };
-			float distance;
-			uint32_t count;
-
-			if (!tile->placed || tile->from_size[0] == 0)
-			{
-				continue;
-			}
-			distance = scatter_square_distance((float)tile->x * layer->tile_meters, (float)tile->z * layer->tile_meters, layer->tile_meters, eye);
-			if (distance >= layer->most_size * SEEN_SIZES || !scatter_box_seen(frustum, low, high))
-			{
-				continue;
-			}
-			// (the smallest seen from there; one less, for the rounding)
-			count = tile->from_size[SDL_clamp((int)(SDL_sqrtf(distance / SEEN_SIZES / MOST_SIZE) * 255.0f) - 1, 0, 255)];
-			for (uint32_t first = 0; first < count && group_count < MOST_GROUPS; first += CULL_THREADS)
-			{
-				stones->groups[group_count * 2] = first_stone + first;
-				stones->groups[group_count * 2 + 1] = SDL_min(count - first, (uint32_t)CULL_THREADS);
-				group_count++;
-			}
+			continue;
+		}
+		distance = scatter_square_distance(tile_x, tile_z, (float)TILE_METERS, eye);
+		if (distance >= BIGGEST_SIZE * SEEN_SIZES || !scatter_box_seen(frustum, low, high))
+		{
+			continue;
+		}
+		// (the smallest seen from there; one less, for the rounding)
+		count = tile->from_size[SDL_clamp((int)(SDL_sqrtf(distance / SEEN_SIZES / MOST_SIZE) * 255.0f) - 1, 0, 255)];
+		for (uint32_t first = 0; first < count && group_count < MOST_GROUPS; first += CULL_THREADS)
+		{
+			stones->groups[group_count * 2] = first_stone + first;
+			stones->groups[group_count * 2 + 1] = SDL_min(count - first, (uint32_t)CULL_THREADS);
+			group_count++;
 		}
 	}
 	if (group_count > 0)
@@ -1317,10 +1242,7 @@ void scatter_stones_prepare(scatter_stones_t *stones, const camera_t *camera, co
 		scatter_stones_forget(stones);
 		stones->look = look;
 	}
-	for (int i = 0; i < LAYER_COUNT; i++)
-	{
-		lay_tiles(stones, terrain, &layers[i], camera->eye_position);
-	}
+	lay_tiles(stones, terrain, camera->eye_position);
 	group_count = gather_groups(stones, &frustum, camera->eye_position);
 	if (group_count == 0)
 	{
