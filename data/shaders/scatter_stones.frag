@@ -39,8 +39,9 @@ layout(location = 7) flat in vec4 look;
 layout(location = 0) out vec4 fragment_color;
 #include "scene_depth.glsl"
 
-// The pictures are this wide (tools/potop_texture's pebbles)
-#define PICTURE_METERS 0.3
+// The pictures are laid this wide: half of what they are made as
+// (tools/potop_texture's pebbles), their grain too coarse up close
+#define PICTURE_METERS 0.15
 
 void main()
 {

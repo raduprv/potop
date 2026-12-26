@@ -1,5 +1,5 @@
-// A trial: the small stones lying about, from a centimeter's gravel to
-// some thirty centimeters, on bare earth, needles and in the grass
+// A trial: the small stones lying about, from gravel of some two and a half
+// centimeters to thirty, on bare earth, needles and in the grass
 // (anything bigger is an object, placed as one). On from the start; the
 // console's scatter_stones turns them off and on. Nothing of it saved.
 //

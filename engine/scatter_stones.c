@@ -128,7 +128,7 @@ typedef enum
 // (each layer's biggest seen as far as its tiles go: SEEN_SIZES)
 static const layer_t layers[LAYER_COUNT] =
 {
-	{ 4.0f, GRAVEL_SPOTS, GRAVEL_CAPACITY, GRAVEL_SIDE, 0, 0u, 0.006f, 0.02f, 0.70f, true },
+	{ 4.0f, GRAVEL_SPOTS, GRAVEL_CAPACITY, GRAVEL_SIDE, 0, 0u, 0.012f, 0.02f, 0.70f, true },
 	{ 8.0f, PEBBLE_SPOTS, PEBBLE_CAPACITY, PEBBLE_SIDE, GRAVEL_TILES, GRAVEL_TILES * GRAVEL_CAPACITY, 0.02f, 0.06f, 0.90f, false },
 	{ 16.0f, STONE_SPOTS, STONE_CAPACITY, STONE_SIDE, GRAVEL_TILES + PEBBLE_TILES, GRAVEL_TILES * GRAVEL_CAPACITY + PEBBLE_TILES * PEBBLE_CAPACITY,
 		0.06f, 0.15f, 0.70f, false },
@@ -796,7 +796,7 @@ static void place_tile(const terrain_t *terrain, scatter_look_t look, const laye
 			{
 				float around = random_between(&state, 0.0f, 2.0f * SDL_PI_F);
 				float away = size * random_between(&state, 1.0f, 2.4f);
-				float crumb = random_between(&state, 0.006f, 0.018f);
+				float crumb = random_between(&state, 0.012f, 0.02f);
 
 				make_stone(terrain, ground, worn, stone.x + SDL_cosf(around) * away, stone.z + SDL_sinf(around) * away, crumb, &state, &placed[count++]);
 			}
