@@ -4045,7 +4045,7 @@ static bool make_road_dirt(const texture_settings_t *settings, field_t *field)
 				* (1.0f + bare * 0.3f * (grain_tone - 0.5f));
 			float gray = 0.012f * dust;
 
-			field->height[index] = beaten * 0.004f + crust * 0.0014f * (1.0f - 0.5f * dust) + fine * 0.0003f + grain_dome * 0.0009f * bare * grain_tone;
+			field->height[index] = beaten * 0.011f + crust * 0.0045f * (1.0f - 0.4f * dust) + fine * 0.0006f + grain_dome * 0.0014f * bare * grain_tone;
 			field->color[index * 3 + 0] = settings->color[0] * tone * (1.0f - gray);
 			field->color[index * 3 + 1] = settings->color[1] * tone;
 			field->color[index * 3 + 2] = settings->color[2] * tone * (1.0f + gray);
@@ -4091,7 +4091,7 @@ static bool make_road_dirt(const texture_settings_t *settings, field_t *field)
 				warm = 0.04f + 0.12f * hash_unit(cell_x, cell_y, seed + 13u);
 				dusty = mix_float(0.8f, 0.3f + 0.35f * hash_unit(cell_x, cell_y, seed + 15u), rounded);
 				gray *= 1.0f + 0.12f * tiling_fractal(u, v, cells * 6, 2, 0.6f, seed + 17u);
-				field->height[index] += cover * rounded * 0.07f * cell_meters[pass] * (0.6f + 0.8f * hash_unit(cell_x, cell_y, seed + 19u));
+				field->height[index] += cover * rounded * 0.16f * cell_meters[pass] * (0.6f + 0.8f * hash_unit(cell_x, cell_y, seed + 19u));
 				field->color[index * 3 + 0] = mix_float(field->color[index * 3 + 0], mix_float(gray * (1.0f + warm), settings->color[0], dusty), cover);
 				field->color[index * 3 + 1] = mix_float(field->color[index * 3 + 1], mix_float(gray, settings->color[1], dusty), cover);
 				field->color[index * 3 + 2] = mix_float(field->color[index * 3 + 2], mix_float(gray * (1.0f - warm), settings->color[2], dusty), cover);
