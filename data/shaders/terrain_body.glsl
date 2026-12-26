@@ -622,6 +622,50 @@ float meadow_grain(vec2 world_xz, float meters, float pixel_meters)
 	return seen > 0.0 ? (value_noise(world_xz / meters + meters * 7.3) - 0.5) * seen : 0.0;
 }
 
+// The trial scatter's ground near the eye (scatter_test.h): the dirt's
+// texture where it is bare, the grass's (turf: potop_texture's, made on the
+// very same earth, laid as wide) where the tufts stand. At a patch's side
+// the blades in the picture come out over the earth first, so it frays and
+// does not fade. turf: scatter_turf there; far: 1 where the far meadow's
+// color alone shows. Only one of the two is read where only one shows.
+// Returns color (sRGB) and roughness, as sample_material; earth_out: the
+// bare earth's color, linear
+vec4 scatter_soil(vec3 position, vec3 normal, vec3 projection_weights, float variant_noise, float detail_weight, float wet, float turf, float far,
+	out vec3 earth_out, out vec3 world_normal_out)
+{
+	const vec3 above = vec3(0.0, 1.0, 0.0);
+	// (over this the turf covers it, blades there or not)
+	bool earth_shows = turf < 0.66;
+	bool turf_shows = turf > 0.0 && far < 1.0;
+	vec4 earth = vec4(macro_averages[MATERIAL_DIRT].rgb, 0.95);
+	vec3 earth_normal = normal;
+
+	if (earth_shows || !turf_shows)
+	{
+		earth = sample_material(MATERIAL_DIRT, position, normal, projection_weights, above, variant_noise, detail_weight, 0.0, wet, earth_normal);
+	}
+	earth_out = color_to_light(earth.rgb);
+	world_normal_out = earth_normal;
+	if (!turf_shows)
+	{
+		return earth;
+	}
+	vec3 turf_normal;
+	vec4 grown = sample_material(MATERIAL_GRASS, position, normal, projection_weights, above, variant_noise, detail_weight, 0.0, wet, turf_normal);
+	vec3 light = color_to_light(grown.rgb);
+	// (a blade: greener than the earth ever is)
+	float blade = clamp((light.g - light.r) * 22.0, 0.0, 1.0);
+	float shown = smoothstep(0.22, 0.62, turf * 0.95 + 0.30 * blade * smoothstep(0.0, 0.25, turf));
+
+	// (an arid land's: its blades straw)
+	if (scatter_ground.x > 1.5)
+	{
+		grown.rgb *= mix(vec3(1.0), vec3(1.30, 1.06, 1.12), blade);
+	}
+	world_normal_out = normalize(mix(earth_normal, turf_normal, shown));
+	return mix(earth, grown, shown);
+}
+
 // The trial scatter's meadow past its tufts' reach (scatter_test.h): the
 // ground alone made to look as they do from far off. Their own color on
 // average, as they are shaded (worked out from their shapes); the bare
@@ -978,6 +1022,18 @@ void main()
 		road_loose_hides = road_coverage(road_verge, 1.0 - crumbs, pixel_meters) * road_open_ground * mix(0.35, 1.0, road_loose);
 		ground_hidden = (1.0 - road_loose_hides) * (1.0 - road_earth_shown) < 0.004;
 	}
+	// The trial scatter's ground (scatter_test.h): how much turf there, how
+	// far it is the far meadow's plain color alone, its bare earth's color
+	float scatter_turfed = 0.0;
+	float scatter_far = 0.0;
+	vec3 scatter_earth = vec3(0.0);
+
+	if (scatter_ground.x > 0.5 && (chosen[0] == MATERIAL_GRASS || chosen[1] == MATERIAL_GRASS || chosen[2] == MATERIAL_GRASS))
+	{
+		scatter_turfed = scatter_turf(world_position.xz, scatter_ground.x);
+		// (where the tufts give out, and the ground alone is the meadow)
+		scatter_far = smoothstep(30.0, 90.0, view_distance);
+	}
 #else
 	const bool ground_hidden = false;
 #endif
@@ -998,8 +1054,16 @@ void main()
 				rock_shift = strata_shift(world_position);
 				rock_amount = contribution;
 			}
-			// (the trial scatter's ground: earth under its grass)
-			samples[k] = sample_material(scatter_ground.x > 0.5 && chosen[k] == MATERIAL_GRASS ? MATERIAL_DIRT : chosen[k], world_position, normal, rock ? rock_weights : projection_weights,
+#ifdef MATERIAL_MAP
+			// (the trial scatter's ground: earth, and turf where its tufts stand)
+			if (scatter_ground.x > 0.5 && chosen[k] == MATERIAL_GRASS)
+			{
+				samples[k] = scatter_soil(world_position, normal, projection_weights, variant_noise, detail_weight, wet_show, scatter_turfed, scatter_far,
+					scatter_earth, sample_normals[k]);
+			}
+			else
+#endif
+			samples[k] = sample_material(chosen[k], world_position, normal, rock ? rock_weights : projection_weights,
 				rock ? rock_weights : vec3(0.0, 1.0, 0.0), variant_noise, detail_weight, rock ? rock_shift : 0.0, wet_show, sample_normals[k]);
 		}
 		albedo += color_to_light(samples[k].rgb) * contribution;
@@ -1025,9 +1089,8 @@ void main()
 	}
 
 #ifdef MATERIAL_MAP
-	// The trial scatter's turf over the earth shown in place of the grass
-	// (scatter_test.h): patches of short grass where its tufts stand, the
-	// only grass there is past their reach
+	// The trial scatter's ground (scatter_soil above): in the shade of its
+	// tufts, and past them the meadow's own color
 	if (scatter_ground.x > 0.5)
 	{
 		float grassy = 0.0;
@@ -1038,28 +1101,21 @@ void main()
 		}
 		if (grassy > 0.001 && !ground_hidden)
 		{
-			const vec3 to_gray = vec3(0.3, 0.59, 0.11);
-			bool dry = scatter_ground.x > 1.5;
 			float shown = clamp(grassy / max(total, 1e-4), 0.0, 1.0);
-			// (where the tufts give out, and the ground alone is the meadow)
-			float far = smoothstep(30.0, 90.0, view_distance);
-			float turf = scatter_turf(world_position.xz, scatter_ground.x);
-			// (the earth's own light and dark kept in it, by its average)
-			float relief_shade = dot(albedo, to_gray) / max(dot(color_to_light(macro_averages[MATERIAL_DIRT].rgb), to_gray), 0.01);
-			vec3 near_color = mix(albedo, (dry ? vec3(0.06, 0.06, 0.021) : vec3(0.03, 0.047, 0.013)) * (0.4 + 0.6 * relief_shade), 0.75 * turf);
+			// (they cast none)
+			vec3 near_color = albedo * (1.0 - 0.30 * scatter_turfed);
 
-			// (the tufts' shade on it: they cast none)
-			near_color *= 1.0 - 0.35 * turf;
-			if (far > 0.0)
+			if (scatter_far > 0.0)
 			{
 				vec3 far_color;
 				vec3 far_normal;
 
-				scatter_meadow(world_position, view_distance, normal, turf, dry, albedo, pixel_meters, in_mirror, far_color, far_normal);
-				near_color = mix(near_color, far_color, far);
-				shading_normal = normalize(mix(shading_normal, far_normal, far * shown));
+				scatter_meadow(world_position, view_distance, normal, scatter_turfed, scatter_ground.x > 1.5, scatter_earth, pixel_meters, in_mirror,
+					far_color, far_normal);
+				near_color = mix(near_color, far_color, scatter_far);
+				shading_normal = normalize(mix(shading_normal, far_normal, scatter_far * shown));
 				// (blades: no sheen as of a smooth ground)
-				roughness = mix(roughness, 1.0, far * shown);
+				roughness = mix(roughness, 1.0, scatter_far * shown);
 			}
 			albedo = mix(albedo, near_color, shown);
 		}
