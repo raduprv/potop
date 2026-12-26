@@ -171,7 +171,7 @@ COPY_BINARIES = data/shaders/spirv/ambient_occlusion.frag.copy.spv
 # out of the texture table: sky_window.h, the engine's own backend's)
 WINDOW_SHADERS = terrain.frag terrain_map.frag
 WINDOW_BINARIES = $(WINDOW_SHADERS:%=data/shaders/spirv/%.window.spv)
-SHADOWS_SHADERS = terrain.frag terrain_map.frag grass.frag
+SHADOWS_SHADERS = terrain.frag terrain_map.frag grass.frag scatter_stones.frag
 SHADOWS_TABLE_SHADERS = object.frag prop.frag building.frag rock.frag plant.frag plant_leaves.frag plant_bark.frag plant_leaves_lit.frag
 # (and the ones drawn without the table, the actors' and the wrecks' pieces': lights.h's lights_load_lit_shader)
 LIGHT_SHADERS = object.frag plant.frag

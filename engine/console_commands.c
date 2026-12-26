@@ -10,6 +10,7 @@
 #include "potop_engine.h"
 #include "map_file.h"
 #include "road_test.h"
+#include "scatter_stones.h"
 #include "scatter_test.h"
 
 #define LOOKED_AT_METERS 500.0f
@@ -2107,6 +2108,29 @@ void console_run_command(console_t *console, potop_t *potop, const char *line, c
 			{
 				SDL_LogError(SDL_LOG_CATEGORY_APPLICATION, "road_test: the road could not be made");
 			}
+		}
+	}
+	else if (SDL_strcmp(command, "scatter_stones") == 0)
+	{
+		scatter_stones_t *stones = &potop->world.scatter_stones;
+		bool on = has_first ? SDL_strcmp(first, "on") == 0 : !stones->on;
+
+		if (has_first && !on && SDL_strcmp(first, "off") != 0)
+		{
+			SDL_Log("scatter_stones: on or off");
+		}
+		else if (on)
+		{
+			// (on already: made again, its pictures read again)
+			if (scatter_stones_start(stones))
+			{
+				SDL_Log("The small stones are on");
+			}
+		}
+		else
+		{
+			scatter_stones_stop(stones);
+			SDL_Log("The small stones are off");
 		}
 	}
 	else if (SDL_strcmp(command, "scatter_test") == 0)

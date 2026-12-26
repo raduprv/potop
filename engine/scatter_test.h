@@ -53,6 +53,10 @@ typedef enum
 // A look by its name ("green", "dry"); SCATTER_LOOK_COUNT: none of them
 scatter_look_t scatter_test_look(const char *name);
 
+// How much turf a look's ground has there (0..1): terrain_materials.glsl's
+// scatter_turf
+float scatter_test_turf(scatter_look_t look, float x, float z);
+
 typedef struct scatter_tile_t scatter_tile_t;
 
 typedef struct
@@ -71,6 +75,7 @@ typedef struct
 	scatter_tile_t *tiles;
 	void *laid;                            // the tiles laid in a frame, on their way to the card
 	uint32_t *groups;                      // group_buffer's, as they are gathered
+	bool stones;                           // laid round the scattered stones (scatter_stones.h)
 	bool prepared;                         // this frame's are chosen
 } scatter_test_t;
 
@@ -85,9 +90,10 @@ void scatter_test_stop(scatter_test_t *scatter);
 void scatter_test_forget(scatter_test_t *scatter);
 
 // Lays the tiles that are missing (a few a frame) and chooses this frame's
-// tufts, before the scene's pass
+// tufts, before the scene's pass. stones: the scattered stones are there
+// (scatter_stones.h): no tufts on them
 void scatter_test_prepare(scatter_test_t *scatter, const camera_t *camera, const terrain_t *terrain, const render_settings_t *render,
-	const grass_world_t *world);
+	const grass_world_t *world, bool stones);
 
 // Draws them, in the scene's pass (its block pushed), scene_height pixels high
 void scatter_test_draw(scatter_test_t *scatter, gpu_render_pass_t *pass, const camera_t *camera, uint32_t scene_height,

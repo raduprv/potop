@@ -82,6 +82,7 @@ bool world_create(world_t *world)
 	}
 	grass_create(&world->grass);
 	scatter_test_start(&world->scatter_test, SCATTER_LOOK_GREEN);
+	scatter_stones_start(&world->scatter_stones);
 	grass_mask_create(&world->grass_mask);
 	ground_overlay_create(&world->ground_overlay);
 	water_ice_create(&world->ice);
@@ -223,6 +224,7 @@ void world_destroy(world_t *world)
 		puddles_destroy(&world->puddles);
 		grass_destroy(&world->grass);
 		scatter_test_stop(&world->scatter_test);
+		scatter_stones_stop(&world->scatter_stones);
 		grass_mask_destroy(&world->grass_mask);
 		ground_overlay_destroy(&world->ground_overlay);
 		water_ice_destroy(&world->ice);

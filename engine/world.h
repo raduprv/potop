@@ -31,6 +31,7 @@
 #include "fog.h"
 #include "gpu_timer.h"
 #include "grass.h"
+#include "scatter_stones.h"
 #include "scatter_test.h"
 #include "grass_mask.h"
 #include "terrain_sketch.h"
@@ -274,6 +275,7 @@ typedef struct
 	ambient_occlusion_t ambient_occlusion; // the small scale ambient occlusion from the scene's depth (ambient_occlusion.h)
 	grass_t grass;                 // blades made on the GPU every frame (grass.h)
 	scatter_test_t scatter_test;   // the new scatter's trial (scatter_test.h)
+	scatter_stones_t scatter_stones; // the small stones lying about, a trial too (scatter_stones.h)
 	grass_mask_t grass_mask;       // where they thin away round the things that stand (grass_mask.h)
 	ground_overlay_t ground_overlay; // snow on the ground (ground_overlay.h)
 	water_ice_t ice;               // the ice on the water (water_ice.h)

@@ -1568,8 +1568,16 @@ static void render_frame(world_t *world, camera_t *camera, const world_render_op
 		if (world->scatter_test.on && world->settings->objects.grass && !world->grass_hidden && !skipped(world, WORLD_SKIP_GRASS))
 		{
 			gpu_timer_begin(&world->gpu_timer, GPU_PASS_SCATTER_PLACE);
-			scatter_test_prepare(&world->scatter_test, camera, &world->terrain, &world->lit_render, &grass_world);
+			scatter_test_prepare(&world->scatter_test, camera, &world->terrain, &world->lit_render, &grass_world,
+				world->scatter_stones.on);
 			gpu_timer_end(&world->gpu_timer, GPU_PASS_SCATTER_PLACE);
+		}
+		world->scatter_stones.prepared = false;
+		if (world->scatter_stones.on)
+		{
+			gpu_timer_begin(&world->gpu_timer, GPU_PASS_STONES_PLACE);
+			scatter_stones_prepare(&world->scatter_stones, camera, &world->terrain, &world->lit_render, &grass_world, world->scatter_test.look);
+			gpu_timer_end(&world->gpu_timer, GPU_PASS_STONES_PLACE);
 		}
 		trace_mark("grass");
 		// The big water's mirror (water_mirror.h), before the scene's own
@@ -1741,6 +1749,14 @@ static void render_frame(world_t *world, camera_t *camera, const world_render_op
 			gpu_timer_count_end(GPU_PASS_SCATTER_DRAW);
 			gpu_timer_end(&world->gpu_timer, GPU_PASS_SCATTER_DRAW);
 		}
+		if (world->scatter_stones.prepared)
+		{
+			gpu_timer_begin(&world->gpu_timer, GPU_PASS_STONES_DRAW);
+			gpu_timer_count_begin(GPU_PASS_STONES_DRAW);
+			scatter_stones_draw(&world->scatter_stones, pass, &grass_world);
+			gpu_timer_count_end(GPU_PASS_STONES_DRAW);
+			gpu_timer_end(&world->gpu_timer, GPU_PASS_STONES_DRAW);
+		}
 		trace_mark("grass drawn");
 		world->actors.pbr_shading = world->lit_render.pbr_shading;
 		world->actors.fur_shells = world->lit_render.fur_shells;
@@ -1768,6 +1784,12 @@ static void render_frame(world_t *world, camera_t *camera, const world_render_op
 				&world->near_shadow);
 		}
 		gpu_timer_end(&world->gpu_timer, GPU_PASS_TERRAIN);
+		if (world->scatter_stones.prepared && !skipped(world, WORLD_SKIP_TERRAIN))
+		{
+			gpu_timer_begin(&world->gpu_timer, GPU_PASS_STONES_SHADE);
+			scatter_stones_draw_shade(&world->scatter_stones, pass);
+			gpu_timer_end(&world->gpu_timer, GPU_PASS_STONES_SHADE);
+		}
 		trace_mark("terrain drawn");
 		// Under water there is no sky to see: what is not drawn is the
 		// water's color (the clear color)

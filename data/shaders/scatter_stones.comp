@@ -1,0 +1,159 @@
+#version 450
+#extension GL_GOOGLE_include_directive : require
+#include "common.glsl"
+#include "scene.glsl"
+
+// The scattered stones chosen for a frame (scatter_stones.h): each one of
+// the tiles in view is looked at: big enough on screen, in view, not under
+// the snow; then written into its shape's list at the level of detail it
+// has there.
+//
+//   MODE_BEGIN  a thread a draw: its instances back to none
+//   MODE_CULL   a group a run of a tile's stones (groups), a thread a stone
+//   MODE_END    a thread a draw: no more instances than it has room for;
+//               the shade's as many as the stones over it
+//
+// A stone shown (scatter_stones.vert's instance), six words: its foot
+// (float bits); bytes: its turn, its size (as placed), how dark its shade,
+// its own number; bytes: the sun the clouds leave it, the sky it sees, the
+// ground's rise along x and z (a half: level); 16 times its kind plus its
+// tint
+
+layout(local_size_x = 64) in;
+
+#define MODE_BEGIN 1
+#define MODE_CULL 2
+#define MODE_END 3
+#define LEVEL_COUNT 3u
+#define DRAW_WORDS 5u
+#define SHOWN_WORDS 6u
+// (a stone placed: scatter_stones.c's stone_t, its MOST_SIZE, MOST_RISE)
+#define STONE_WORDS 5u
+#define MOST_SIZE 0.16
+#define MOST_RISE 2.0
+// The levels of detail from where a stone is so many times its size away
+#define LEVEL_1_SIZES 70.0
+#define LEVEL_2_SIZES 200.0
+
+layout(set = TEXTURE_SET, binding = 0) uniform sampler2D variation_texture;     // clouds.glsl's
+layout(set = TEXTURE_SET, binding = 1) uniform sampler2D sky_occlusion_texture;
+layout(set = TEXTURE_SET, binding = 2) uniform sampler2D sky_layers_texture;
+layout(set = TEXTURE_SET, binding = 3) uniform sampler2D cloud_shadow_texture;
+layout(set = TEXTURE_SET, binding = 4) uniform sampler2D overlay_texture;       // R16F: the snow on the ground (ground_overlay.h)
+layout(set = TEXTURE_SET, binding = 5) uniform sampler2D water_texture;         // RG32F: the water on it (meters)
+#define SKY_OCCLUSION_NO_GROUND
+#include "sky_occlusion.glsl"
+#define CLOUD_SHADOW_TEXTURE
+#define CLOUDS_EXPLICIT_LOD
+#include "clouds.glsl"
+
+// (after the samplers: grass_body.glsl tells why)
+layout(std430, set = READONLY_SET, binding = 6) readonly buffer stone_buffer { uint stones[]; };
+layout(std430, set = READONLY_SET, binding = 7) readonly buffer group_buffer { uvec2 groups[]; };   // a first stone, how many
+layout(std430, set = READWRITE_SET, binding = 0) buffer shown_buffer { uint shown[]; };
+layout(std430, set = READWRITE_SET, binding = 1) buffer count_buffer { uint draws[]; };
+
+layout(std140, set = UNIFORM_SET, binding = 1) uniform cull_block
+{
+	vec4 planes[6];            // the view's (inside: dot(plane.xyz, p) + plane.w >= 0)
+	vec4 eye;                  // xyz; w: a stone is seen out to its size times this
+	vec4 ground;               // cells a side, a cell (meters)
+	vec4 snow;                 // the snow line (of the highest ground), its shift with the sun, the highest ground (meters), 1 the snow's map is there
+	uvec4 room;                // the instances a draw has room for, at each level
+	ivec4 control;             // mode, the stones' draws, all draws, -
+};
+
+void main()
+{
+	uint index = gl_GlobalInvocationID.x;
+
+	if (control.x == MODE_BEGIN)
+	{
+		if (index < uint(control.z))
+		{
+			draws[index * DRAW_WORDS + 1u] = 0u;
+		}
+		return;
+	}
+	if (control.x == MODE_END)
+	{
+		// (each stones' draw, and its shade's from the same count: none
+		// under the last level's)
+		if (index < uint(control.y))
+		{
+			uint count = min(draws[index * DRAW_WORDS + 1u], room[index % LEVEL_COUNT]);
+
+			draws[index * DRAW_WORDS + 1u] = count;
+			draws[(uint(control.y) + index) * DRAW_WORDS + 1u] = index % LEVEL_COUNT == 2u ? 0u : count;
+		}
+		return;
+	}
+	uvec2 group = groups[gl_WorkGroupID.x];
+
+	if (gl_LocalInvocationID.x >= group.y)
+	{
+		return;
+	}
+	uint first = (group.x + gl_LocalInvocationID.x) * STONE_WORDS;
+	uvec4 stone = uvec4(stones[first], stones[first + 1u], stones[first + 2u], stones[first + 3u]);
+	vec3 foot = uintBitsToFloat(stone.xyz);
+	vec4 bytes = unpackUnorm4x8(stone.w);
+	float size = bytes.x * bytes.x * MOST_SIZE;
+	float away = length(foot - eye.xyz);
+	float far = away / (size * eye.w);
+
+	// (it shrinks into the ground as it comes to where it is not seen)
+	if (far >= 1.0)
+	{
+		return;
+	}
+	float grown = 1.0 - smoothstep(0.8, 1.0, far);
+
+	for (int i = 0; i < 6; i++)
+	{
+		if (dot(planes[i].xyz, foot) + planes[i].w < -1.5 * size)
+		{
+			return;
+		}
+	}
+	vec2 rise = unpackSnorm2x16(stones[first + 4u]) * MOST_RISE;
+	// Under the snow none: by its line (terrain_materials.glsl's
+	// terrain_snow_line_amount, without its waver) and by what has fallen
+	{
+		vec3 normal = normalize(vec3(-rise.x, 1.0, -rise.y));
+		float sun_facing = dot(normal.xz, normalize(sun_direction.xz + vec2(1e-5)));
+
+		if (foot.y > (snow.x + snow.y * sun_facing) * snow.z && normal.y > 0.5)
+		{
+			return;
+		}
+		if (snow.w > 0.5 && textureLod(overlay_texture, (foot.xz / ground.y + 0.5) / ground.x, 0.0).r > 0.5)
+		{
+			return;
+		}
+	}
+	float own = fract(bytes.y * 7.31 + bytes.x * 13.17);
+	// (each its own distance to change at, about there: not all at a line)
+	float sizes_away = away / size * (0.9 + 0.2 * own);
+	uint level = sizes_away < LEVEL_1_SIZES ? 0u : (sizes_away < LEVEL_2_SIZES ? 1u : 2u);
+	uint draw = (((stone.w >> 16u) & 255u) * LEVEL_COUNT + level) * DRAW_WORDS;
+	uint own_place = atomicAdd(draws[draw + 1u], 1u);
+
+	if (own_place >= room[level])
+	{
+		return;
+	}
+	uint place = (draws[draw + 4u] + own_place) * SHOWN_WORDS;
+	float sun = cloud_light(foot, sun_direction);
+	float sky = sky_seen(sky_seen_raw_above(foot.xz, size * 0.5, false));
+	// (no shade on the water's floor; gone before the level that has none)
+	float under_water = textureLod(water_texture, (foot.xz / ground.y + 0.5) / ground.x, 0.0).r;
+	float shade = (1.0 - smoothstep(0.02, 0.2, under_water)) * (1.0 - smoothstep(LEVEL_2_SIZES * 0.6, LEVEL_2_SIZES, sizes_away));
+
+	shown[place] = stone.x;
+	shown[place + 1u] = stone.y;
+	shown[place + 2u] = stone.z;
+	shown[place + 3u] = packUnorm4x8(vec4(bytes.y, bytes.x * sqrt(grown), shade, own));
+	shown[place + 4u] = packUnorm4x8(vec4(sun, sky, clamp(rise / MOST_RISE * 0.5 + 0.5, 0.0, 1.0)));
+	shown[place + 5u] = stone.w >> 24u;
+}

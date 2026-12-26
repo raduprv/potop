@@ -8,6 +8,8 @@
 #include "material_map.h"
 #include "math3d.h"
 #include "noise_lattice.h"
+#include "scatter_ground.h"
+#include "scatter_stones.h"
 
 #define KIND_COUNT 6
 #define SHAPES_PER_KIND 6
@@ -49,6 +51,8 @@
 #define MOST_RISE 2.0f
 #define CULL_THREADS 64
 #define MOST_GROUPS 60000
+// The stones looked at for a tile, those that keep the tufts off
+#define MOST_STONES 512
 // From here to the reach the tufts thin to none; the clumps come in from
 // CLUMPS_FROM_METERS to the tufts' reach, and go from CLUMPS_FADE_METERS
 // to their own
@@ -248,15 +252,6 @@ typedef struct
 // --- Chance ---------------------------------------------------------------
 
 static _Thread_local uint32_t random_state = 1u;
-
-static uint32_t spot_hash(int32_t x, int32_t y)
-{
-	uint32_t hash = (uint32_t)x * 374761393u + (uint32_t)y * 668265263u;
-
-	hash = (hash ^ (hash >> 13)) * 1274126177u;
-	hash ^= hash >> 16;
-	return hash != 0u ? hash : 1u;
-}
 
 static float random_unit(void)
 {
@@ -522,7 +517,7 @@ static void add_tuft(tuft_mesh_t *mesh, const look_t *look, int kind_index, int 
 	float heavy_side;
 	int blade_count;
 
-	random_state = spot_hash(kind_index * 17 + 3, shape * 31 + 5);
+	random_state = scatter_spot_hash(kind_index * 17 + 3, shape * 31 + 5);
 	blade_count = (int)SDL_ceilf((float)(kind->blades + (int)(random_unit() * (float)kind->blades_more)) * blade_share[level]);
 	heavy_side = random_between(0.0f, 2.0f * SDL_PI_F);
 	for (int i = 0; i < blade_count; i++)
@@ -579,45 +574,14 @@ static void add_tuft(tuft_mesh_t *mesh, const look_t *look, int kind_index, int 
 
 // --- The placing ----------------------------------------------------------
 
-// How much turf there (0..1): terrain_materials.glsl's scatter_turf
-static float turf_at(const look_t *look, float x, float z)
+float scatter_test_turf(scatter_look_t which, float x, float z)
 {
+	const look_t *look = &looks[which];
 	float broad = noise_lattice_value(x * 0.28f + 31.0f, z * 0.28f + 11.0f);
 	float middling = noise_lattice_value(x * 0.95f + 5.0f, z * 0.95f + 71.0f);
 	float fine = noise_lattice_value(x * 3.1f, z * 3.1f + 9.0f);
 
 	return smooth(look->turf_from, look->turf_to, broad * 0.55f + middling * 0.30f + fine * 0.15f);
-}
-
-// The ground's height on the terrain's own two triangles a cell (the
-// quad split from corner 10 to corner 01, terrain_renderer.c), and how
-// much it rises a meter along x and z
-static float ground_height(const terrain_t *terrain, float x, float z, float rise_out[2])
-{
-	float grid_x = SDL_clamp(x / terrain->cell_size_meters, 0.0f, (float)(terrain->size - 1));
-	float grid_z = SDL_clamp(z / terrain->cell_size_meters, 0.0f, (float)(terrain->size - 1));
-	int32_t cell_x = (int32_t)grid_x;
-	int32_t cell_z = (int32_t)grid_z;
-	float within_x = grid_x - (float)cell_x;
-	float within_z = grid_z - (float)cell_z;
-	float height_10 = terrain_height_meters_clamped(terrain, cell_x + 1, cell_z);
-	float height_01 = terrain_height_meters_clamped(terrain, cell_x, cell_z + 1);
-
-	if (within_x + within_z <= 1.0f)
-	{
-		float height_00 = terrain_height_meters_clamped(terrain, cell_x, cell_z);
-
-		rise_out[0] = (height_10 - height_00) / terrain->cell_size_meters;
-		rise_out[1] = (height_01 - height_00) / terrain->cell_size_meters;
-		return height_00 + within_x * (height_10 - height_00) + within_z * (height_01 - height_00);
-	}
-	{
-		float height_11 = terrain_height_meters_clamped(terrain, cell_x + 1, cell_z + 1);
-
-		rise_out[0] = (height_11 - height_01) / terrain->cell_size_meters;
-		rise_out[1] = (height_11 - height_10) / terrain->cell_size_meters;
-		return height_11 - (1.0f - within_x) * (height_11 - height_01) - (1.0f - within_z) * (height_11 - height_10);
-	}
 }
 
 // How well tufts grow at a spot: 1 where the ground shows grass, less and
@@ -628,12 +592,9 @@ static float ground_height(const terrain_t *terrain, float x, float z, float ris
 // all_grass: it is known that all of it does
 static float growth_at(const terrain_t *terrain, float x, float z, bool all_grass)
 {
-	const float blend_cells = 1.5f;
 	float reach_cells = EDGE_METERS / terrain->cell_size_meters;
 	float grid_x = x / terrain->cell_size_meters;
 	float grid_z = z / terrain->cell_size_meters;
-	float noise_x = grid_x / (blend_cells * 2.5f);
-	float noise_z = grid_z / (blend_cells * 2.5f);
 	float grassy = 0.0f;
 	float all = 0.0f;
 	int32_t cell_x;
@@ -653,10 +614,7 @@ static float growth_at(const terrain_t *terrain, float x, float z, bool all_gras
 	{
 		return 1.0f;
 	}
-	grid_x += blend_cells * 1.2f * (noise_lattice_value(noise_x, noise_z) - 0.5f
-		+ 0.5f * (noise_lattice_value(noise_x * 2.7f + 5.1f, noise_z * 2.7f + 5.1f) - 0.5f));
-	grid_z += blend_cells * 1.2f * (noise_lattice_value(noise_x + 19.7f, noise_z + 19.7f) - 0.5f
-		+ 0.5f * (noise_lattice_value(noise_x * 2.7f + 33.3f, noise_z * 2.7f + 33.3f) - 0.5f));
+	scatter_ground_warp(&grid_x, &grid_z);
 	reach_cells = SDL_max(reach_cells, 1.0f);
 	for (cell_z = (int32_t)SDL_ceilf(grid_z - reach_cells); (float)cell_z <= grid_z + reach_cells; cell_z++)
 	{
@@ -730,39 +688,34 @@ static int kind_at(const look_t *look, float x, float z, float turf)
 	return chance < 0.40f ? KIND_FINE : (chance < 0.52f ? KIND_BROAD : (chance < 0.62f ? KIND_LAID : (chance < 0.66f ? KIND_TALL : KIND_SHORT)));
 }
 
-// The revisions of the ground a tile's tufts are placed by (the chunks
-// under its corners, as far round it as growth_at looks), added up: another
-// sum, another ground
-static uint32_t ground_revision(const terrain_t *terrain, const layer_t *layer, const scatter_tile_t *tile)
+// The ground's a tile's tufts are placed by (as far round it as growth_at looks)
+static uint32_t tile_revision(const terrain_t *terrain, const layer_t *layer, const scatter_tile_t *tile)
 {
-	const float around = EDGE_METERS + 3.0f * terrain->cell_size_meters;
-	uint32_t sum = 0;
-
-	for (int corner = 0; corner < 4; corner++)
-	{
-		float x = (float)tile->x * layer->tile_meters + ((corner & 1) != 0 ? layer->tile_meters + around : -around);
-		float z = (float)tile->z * layer->tile_meters + ((corner & 2) != 0 ? layer->tile_meters + around : -around);
-		int32_t cell_x = SDL_clamp((int32_t)(x / terrain->cell_size_meters), 0, terrain->size - 1);
-		int32_t cell_z = SDL_clamp((int32_t)(z / terrain->cell_size_meters), 0, terrain->size - 1);
-
-		sum += terrain->chunks[cell_z / TERRAIN_CHUNK_SIZE * terrain->chunks_per_side + cell_x / TERRAIN_CHUNK_SIZE].ground_revision;
-	}
-	return sum;
+	return scatter_ground_revision(terrain, (float)tile->x * layer->tile_meters, (float)tile->z * layer->tile_meters, layer->tile_meters,
+		EDGE_METERS + 3.0f * terrain->cell_size_meters);
 }
 
 // The tufts of a tile, the last to go with the distance first (by their
 // thresholds): of a far tile the first part alone is looked at
-static void place_tile(const terrain_t *terrain, const look_t *look, const layer_t *layer, scatter_tile_t *tile, tuft_t *tufts_out)
+// stones: none where a scattered stone lies (scatter_stones.h)
+static void place_tile(const terrain_t *terrain, const look_t *look, const layer_t *layer, bool stones, scatter_tile_t *tile, tuft_t *tufts_out)
 {
 	static _Thread_local tuft_t placed[NEAR_CAPACITY];
 	const float spot_meters = layer->tile_meters / (float)layer->spots;
 	uint32_t count = 0;
 	uint32_t next[256];
 	float grass_share = tile_grass(terrain, layer, tile);
+	float taken[MOST_STONES][3];
+	int taken_count = 0;
 
 	SDL_zeroa(tile->below);
 	tile->lowest = 1e9f;
 	tile->highest = -1e9f;
+	if (stones && !layer->clumps && grass_share > 0.0f)
+	{
+		taken_count = scatter_stones_lying(terrain, (scatter_look_t)(look - looks), (float)tile->x * layer->tile_meters, (float)tile->z * layer->tile_meters,
+			layer->tile_meters, taken, MOST_STONES);
+	}
 	for (int32_t j = 0; j < layer->spots && grass_share > 0.0f; j++)
 	{
 		for (int32_t i = 0; i < layer->spots; i++)
@@ -776,10 +729,10 @@ static void place_tile(const terrain_t *terrain, const look_t *look, const layer
 			int shape;
 			tuft_t *tuft;
 
-			random_state = spot_hash(tile->x * layer->spots + i, tile->z * layer->spots + j);
+			random_state = scatter_spot_hash(tile->x * layer->spots + i, tile->z * layer->spots + j);
 			x = (float)tile->x * layer->tile_meters + ((float)i + random_unit()) * spot_meters;
 			z = (float)tile->z * layer->tile_meters + ((float)j + random_unit()) * spot_meters;
-			turf = turf_at(look, x, z);
+			turf = scatter_test_turf((scatter_look_t)(look - looks), x, z);
 			// (one chance for both: a spot too bare already is not looked at further)
 			{
 				float chance = random_unit() / ((layer->clumps ? 0.95f * turf + 0.001f : look->bare_chance + look->turf_chance * turf));
@@ -794,11 +747,26 @@ static void place_tile(const terrain_t *terrain, const look_t *look, const layer
 					continue;
 				}
 			}
+			{
+				bool free_spot = true;
+
+				for (int k = 0; k < taken_count && free_spot; k++)
+				{
+					float away_x = x - taken[k][0];
+					float away_z = z - taken[k][1];
+
+					free_spot = away_x * away_x + away_z * away_z > taken[k][2] * taken[k][2];
+				}
+				if (!free_spot)
+				{
+					continue;
+				}
+			}
 			shape = (layer->clumps ? KIND_CLUMP : kind_at(look, x, z, turf)) * SHAPES_PER_KIND + SDL_min((int)(random_unit() * SHAPES_PER_KIND), SHAPES_PER_KIND - 1);
 			size = random_between(0.75f, 1.25f) * (0.8f + 0.4f * turf) * (0.6f + 0.4f * growth);
 			tuft = &placed[count++];
 			tuft->x = x;
-			tuft->y = ground_height(terrain, x, z, rise);
+			tuft->y = scatter_ground_height(terrain, x, z, rise);
 			tuft->z = z;
 			tuft->rise[0] = (int16_t)SDL_lroundf(SDL_clamp(rise[0] / MOST_RISE, -1.0f, 1.0f) * 32767.0f);
 			tuft->rise[1] = (int16_t)SDL_lroundf(SDL_clamp(rise[1] / MOST_RISE, -1.0f, 1.0f) * 32767.0f);
@@ -820,7 +788,7 @@ static void place_tile(const terrain_t *terrain, const look_t *look, const layer
 		tufts_out[next[(placed[i].packed >> 16) & 255u]++] = placed[i];
 	}
 	tile->placed = true;
-	tile->ground_revision = ground_revision(terrain, layer, tile);
+	tile->ground_revision = tile_revision(terrain, layer, tile);
 }
 
 // --- The trial ------------------------------------------------------------
@@ -994,27 +962,6 @@ bool scatter_test_start(scatter_test_t *scatter, scatter_look_t look)
 	return made;
 }
 
-// A slot's tile round the eye: the one of all that share the slot (every
-// layer->tiles_a_side-th) that is nearest
-static int32_t tile_of_slot(const layer_t *layer, int32_t slot, int32_t eye_tile)
-{
-	int32_t first = eye_tile - layer->tiles_a_side / 2;
-	int32_t ahead = (slot - first) % layer->tiles_a_side;
-
-	return first + (ahead < 0 ? ahead + layer->tiles_a_side : ahead);
-}
-
-// How near the eye a tile comes (level, meters)
-static float tile_distance(const layer_t *layer, const scatter_tile_t *tile, vec3_t eye)
-{
-	float low_x = (float)tile->x * layer->tile_meters;
-	float low_z = (float)tile->z * layer->tile_meters;
-	float away_x = SDL_max(SDL_max(low_x - eye.x, eye.x - low_x - layer->tile_meters), 0.0f);
-	float away_z = SDL_max(SDL_max(low_z - eye.z, eye.z - low_z - layer->tile_meters), 0.0f);
-
-	return SDL_sqrtf(away_x * away_x + away_z * away_z);
-}
-
 // Lays the tiles round the eye that are not there yet, or whose ground
 // changed, the nearest first, a few a frame
 static void lay_tiles(scatter_test_t *scatter, const terrain_t *terrain, const layer_t *layer, vec3_t eye)
@@ -1030,8 +977,8 @@ static void lay_tiles(scatter_test_t *scatter, const terrain_t *terrain, const l
 	for (int slot = 0; slot < layer->tiles_a_side * layer->tiles_a_side; slot++)
 	{
 		scatter_tile_t *tile = &scatter->tiles[layer->first_tile + slot];
-		int32_t x = tile_of_slot(layer, slot % layer->tiles_a_side, eye_x);
-		int32_t z = tile_of_slot(layer, slot / layer->tiles_a_side, eye_z);
+		int32_t x = scatter_tile_of_slot(layer->tiles_a_side, slot % layer->tiles_a_side, eye_x);
+		int32_t z = scatter_tile_of_slot(layer->tiles_a_side, slot / layer->tiles_a_side, eye_z);
 		float distance;
 		int at;
 
@@ -1043,14 +990,14 @@ static void lay_tiles(scatter_test_t *scatter, const terrain_t *terrain, const l
 			tile->laid = false;
 			tile->again_ticks = 0;
 		}
-		if (tile->placed && (tile->ground_revision == ground_revision(terrain, layer, tile)
+		if (tile->placed && (tile->ground_revision == tile_revision(terrain, layer, tile)
 			|| (tile->again_ticks != 0 && now < tile->again_ticks + TILE_AGAIN_MILLISECONDS)))
 		{
 			continue;
 		}
 		missing++;
 		// (kept in order, the nearest first)
-		distance = tile_distance(layer, tile, eye);
+		distance = scatter_square_distance((float)tile->x * layer->tile_meters, (float)tile->z * layer->tile_meters, layer->tile_meters, eye);
 		if (chosen_count == TILES_AT_ONCE && distance >= distances[chosen_count - 1])
 		{
 			continue;
@@ -1069,7 +1016,7 @@ static void lay_tiles(scatter_test_t *scatter, const terrain_t *terrain, const l
 #pragma omp parallel for schedule(dynamic)
 		for (int i = 0; i < chosen_count; i++)
 		{
-			place_tile(terrain, &looks[scatter->look], layer, &scatter->tiles[layer->first_tile + chosen[i]], (tuft_t *)scatter->laid + (size_t)(i * layer->capacity));
+			place_tile(terrain, &looks[scatter->look], layer, scatter->stones, &scatter->tiles[layer->first_tile + chosen[i]], (tuft_t *)scatter->laid + (size_t)(i * layer->capacity));
 		}
 	}
 	else
@@ -1077,7 +1024,7 @@ static void lay_tiles(scatter_test_t *scatter, const terrain_t *terrain, const l
 		chosen_count = SDL_min(chosen_count, TILES_A_FRAME);
 		for (int i = 0; i < chosen_count; i++)
 		{
-			place_tile(terrain, &looks[scatter->look], layer, &scatter->tiles[layer->first_tile + chosen[i]], (tuft_t *)scatter->laid + (size_t)(i * layer->capacity));
+			place_tile(terrain, &looks[scatter->look], layer, scatter->stones, &scatter->tiles[layer->first_tile + chosen[i]], (tuft_t *)scatter->laid + (size_t)(i * layer->capacity));
 		}
 	}
 	for (int i = 0; i < chosen_count; i++)
@@ -1111,22 +1058,13 @@ static uint32_t gather_groups(scatter_test_t *scatter, const frustum_t *frustum,
 		float distance;
 		float kept;
 		uint32_t count;
-		bool seen = true;
 
 		if (!tile->placed || tile->below[256] == 0)
 		{
 			continue;
 		}
-		for (int i = 0; i < 6 && seen; i++)
-		{
-			const plane_t *plane = &frustum->planes[i];
-
-			// (its corner farthest inside that plane)
-			seen = plane->a * (plane->a > 0.0f ? high[0] : low[0]) + plane->b * (plane->b > 0.0f ? high[1] : low[1])
-				+ plane->c * (plane->c > 0.0f ? high[2] : low[2]) + plane->d >= 0.0f;
-		}
-		distance = tile_distance(layer, tile, eye);
-		if (!seen || distance >= reach
+		distance = scatter_square_distance((float)tile->x * layer->tile_meters, (float)tile->z * layer->tile_meters, layer->tile_meters, eye);
+		if (distance >= reach || !scatter_box_seen(frustum, low, high)
 			|| (layer->clumps && distance + 1.42f * layer->tile_meters < CLUMPS_FROM_METERS))
 		{
 			continue;
@@ -1181,7 +1119,7 @@ static void dispatch(const scatter_test_t *scatter, const grass_world_t *world, 
 }
 
 void scatter_test_prepare(scatter_test_t *scatter, const camera_t *camera, const terrain_t *terrain, const render_settings_t *render,
-	const grass_world_t *world)
+	const grass_world_t *world, bool stones)
 {
 	cull_uniforms_t uniforms;
 	frustum_t frustum = frustum_from_matrix(camera->view_projection);
@@ -1193,6 +1131,12 @@ void scatter_test_prepare(scatter_test_t *scatter, const camera_t *camera, const
 		|| world->water_texture == NULL || world->far_shadow_texture == NULL || world->near_shadow_texture == NULL)
 	{
 		return;
+	}
+	// (the stones come or gone: the tufts laid anew round them)
+	if (scatter->stones != stones)
+	{
+		scatter_test_forget(scatter);
+		scatter->stones = stones;
 	}
 	for (int i = 0; i < LAYER_COUNT; i++)
 	{
