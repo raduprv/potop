@@ -1351,6 +1351,7 @@ static void upload_materials(terrain_renderer_t *renderer, terrain_t *terrain, c
 				continue;
 			}
 			chunk->materials_changed = false;
+			chunk->ground_revision++;
 			for (int y = 0; y < TERRAIN_CHUNK_SIZE; y++)
 			{
 				size_t index = (size_t)terrain_index(terrain, chunk_x * TERRAIN_CHUNK_SIZE, chunk_y * TERRAIN_CHUNK_SIZE + y);
@@ -1551,6 +1552,7 @@ static bool upload_baked_whole(terrain_renderer_t *renderer, terrain_t *terrain,
 		renderer->chunk_needs_soil_blur[chunk] = false;
 		terrain->chunks[chunk].needs_upload = false;
 		terrain->chunks[chunk].needs_shape_upload = false;
+		terrain->chunks[chunk].ground_revision++;
 		renderer->chunk_pending_upload[chunk] = false;
 		renderer->chunk_pending_shape[chunk] = false;
 		renderer->chunk_uploaded_seconds[chunk] = now_seconds;
@@ -1660,6 +1662,7 @@ bool terrain_renderer_upload(terrain_renderer_t *renderer, terrain_t *terrain, w
 				renderer->chunk_pending_upload[next_chunk] = true;
 				renderer->chunk_pending_shape[next_chunk] |= chunk->needs_shape_upload;
 				chunk->needs_upload = false;
+				chunk->ground_revision += chunk->needs_shape_upload ? 1u : 0u;
 				chunk->needs_shape_upload = false;
 			}
 			if (!renderer->chunk_pending_upload[next_chunk] && !recreated)

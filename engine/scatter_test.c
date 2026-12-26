@@ -83,8 +83,9 @@ struct scatter_tile_t
 	int32_t x;                             // which: from x times SCATTER_TEST_TILE_METERS on
 	int32_t z;
 	bool placed;
-	bool stale;                            // its ground changed since
-	uint64_t placed_ticks;
+	bool laid;                             // laid at least once where it is now
+	uint32_t ground_revision;              // its ground's when it was laid
+	uint64_t again_ticks;                  // when it was last laid again as its ground had changed (0: never)
 	float lowest;                          // its tufts' feet
 	float highest;
 	uint16_t below[257];                   // how many of its tufts have a threshold under this (256: all of them)
@@ -689,6 +690,26 @@ static int kind_at(const look_t *look, float x, float z, float turf)
 	return chance < 0.40f ? KIND_FINE : (chance < 0.52f ? KIND_BROAD : (chance < 0.62f ? KIND_LAID : (chance < 0.66f ? KIND_TALL : KIND_SHORT)));
 }
 
+// The revisions of the ground a tile's tufts are placed by (the chunks
+// under its corners, as far round it as growth_at looks), added up: another
+// sum, another ground
+static uint32_t ground_revision(const terrain_t *terrain, const scatter_tile_t *tile)
+{
+	const float around = EDGE_METERS + 3.0f * terrain->cell_size_meters;
+	uint32_t sum = 0;
+
+	for (int corner = 0; corner < 4; corner++)
+	{
+		float x = (float)tile->x * SCATTER_TEST_TILE_METERS + ((corner & 1) != 0 ? SCATTER_TEST_TILE_METERS + around : -around);
+		float z = (float)tile->z * SCATTER_TEST_TILE_METERS + ((corner & 2) != 0 ? SCATTER_TEST_TILE_METERS + around : -around);
+		int32_t cell_x = SDL_clamp((int32_t)(x / terrain->cell_size_meters), 0, terrain->size - 1);
+		int32_t cell_z = SDL_clamp((int32_t)(z / terrain->cell_size_meters), 0, terrain->size - 1);
+
+		sum += terrain->chunks[cell_z / TERRAIN_CHUNK_SIZE * terrain->chunks_per_side + cell_x / TERRAIN_CHUNK_SIZE].ground_revision;
+	}
+	return sum;
+}
+
 // The tufts of a tile, the last to go with the distance first (by their
 // thresholds): of a far tile the first part alone is looked at
 static void place_tile(const terrain_t *terrain, const look_t *look, scatter_tile_t *tile, tuft_t *tufts_out)
@@ -758,8 +779,7 @@ static void place_tile(const terrain_t *terrain, const look_t *look, scatter_til
 		tufts_out[next[(placed[i].packed >> 16) & 255u]++] = placed[i];
 	}
 	tile->placed = true;
-	tile->stale = false;
-	tile->placed_ticks = SDL_GetTicks();
+	tile->ground_revision = ground_revision(terrain, tile);
 }
 
 // --- The trial ------------------------------------------------------------
@@ -952,22 +972,6 @@ static float tile_distance(const scatter_tile_t *tile, vec3_t eye)
 	return SDL_sqrtf(away_x * away_x + away_z * away_z);
 }
 
-// Whether the ground under a tile changed since the renderer last took it
-// up (its flags, not cleared yet: this runs before it does)
-static bool ground_changed(const terrain_t *terrain, const scatter_tile_t *tile)
-{
-	int32_t cell_x = (int32_t)(((float)tile->x + 0.5f) * SCATTER_TEST_TILE_METERS / terrain->cell_size_meters);
-	int32_t cell_z = (int32_t)(((float)tile->z + 0.5f) * SCATTER_TEST_TILE_METERS / terrain->cell_size_meters);
-	const terrain_chunk_t *chunk;
-
-	if (tile->x < 0 || tile->z < 0 || cell_x >= terrain->size || cell_z >= terrain->size)
-	{
-		return false;
-	}
-	chunk = &terrain->chunks[cell_z / TERRAIN_CHUNK_SIZE * terrain->chunks_per_side + cell_x / TERRAIN_CHUNK_SIZE];
-	return chunk->materials_changed || chunk->needs_shape_upload;
-}
-
 // Lays the tiles round the eye that are not there yet, or whose ground
 // changed, the nearest first, a few a frame
 static void lay_tiles(scatter_test_t *scatter, const terrain_t *terrain, vec3_t eye)
@@ -993,9 +997,11 @@ static void lay_tiles(scatter_test_t *scatter, const terrain_t *terrain, vec3_t 
 			tile->x = x;
 			tile->z = z;
 			tile->placed = false;
+			tile->laid = false;
+			tile->again_ticks = 0;
 		}
-		tile->stale = tile->stale || (tile->placed && ground_changed(terrain, tile));
-		if (tile->placed && (!tile->stale || now < tile->placed_ticks + TILE_AGAIN_MILLISECONDS))
+		if (tile->placed && (tile->ground_revision == ground_revision(terrain, tile)
+			|| (tile->again_ticks != 0 && now < tile->again_ticks + TILE_AGAIN_MILLISECONDS)))
 		{
 			continue;
 		}
@@ -1033,6 +1039,9 @@ static void lay_tiles(scatter_test_t *scatter, const terrain_t *terrain, vec3_t 
 	}
 	for (int i = 0; i < chosen_count; i++)
 	{
+		// (laid once already: again)
+		scatter->tiles[chosen[i]].again_ticks = scatter->tiles[chosen[i]].laid ? now : 0;
+		scatter->tiles[chosen[i]].laid = true;
 		gpu_upload_buffer(scatter->tuft_buffer, (uint32_t)chosen[i] * TILE_CAPACITY * (uint32_t)sizeof(tuft_t),
 			(tuft_t *)scatter->laid + (size_t)i * TILE_CAPACITY, sizeof(tuft_t) * scatter->tiles[chosen[i]].below[256]);
 	}

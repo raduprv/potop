@@ -94,6 +94,11 @@ typedef struct
 	// Its part of the material map changed (material_map.c): the renderer
 	// uploads it and clears this
 	bool materials_changed;
+	// One more each time the renderer takes up a change of its shape or its
+	// materials: for who has made something of them to see that they are
+	// not the same any more, whenever in the frame it looks (the flags
+	// above are set and cleared again within the renderer's own update)
+	uint32_t ground_revision;
 } terrain_chunk_t;
 
 typedef struct

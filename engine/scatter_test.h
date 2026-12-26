@@ -79,8 +79,7 @@ void scatter_test_stop(scatter_test_t *scatter);
 void scatter_test_forget(scatter_test_t *scatter);
 
 // Lays the tiles that are missing (a few a frame) and chooses this frame's
-// tufts, before the scene's pass and before the renderer takes up the
-// terrain's changes
+// tufts, before the scene's pass
 void scatter_test_prepare(scatter_test_t *scatter, const camera_t *camera, const terrain_t *terrain, const render_settings_t *render,
 	const grass_world_t *world);
 
