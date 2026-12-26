@@ -18,6 +18,7 @@ layout(std140, set = UNIFORM_SET, binding = 1) uniform scatter_draw_block
 {
 	vec4 wind;                     // xy: where it blows towards (x, z); z: how hard (0..1); w: time (seconds)
 	vec4 gusts;                    // x: 2 pi over the gusts' spacing (per meter); y: how fast they roll (m/s); z: how far a blade bows in a gale (radians); w: how pale a gust's wave makes it
+	vec4 screen;                   // x: a pixel's size a meter off (meters)
 };
 
 layout(location = 0) out vec3 world_position;
@@ -31,7 +32,10 @@ layout(location = 6) out float sky_light;
 // (scatter_test.c's, scatter_test.comp's)
 #define MOST_SIZE 1.6
 #define MOST_WIDER 4.0
-#define MOST_HALF_WIDTH_METERS 0.016
+#define MOST_HALF_WIDTH_METERS 0.024
+// No blade narrower than this on screen, half its width (pixels): thinner,
+// it came and went from one pixel to the next as the eye moved
+#define LEAST_HALF_WIDTH_PIXELS 0.6
 // As high as this over its foot a tuft bows with the whole of the wind
 #define WHOLE_BOW_METERS 0.35
 
@@ -46,7 +50,14 @@ void main()
 	float own = bytes.w;
 	vec2 turned_x = vec2(cos(turn), sin(turn));
 	vec2 turned_z = vec2(-turned_x.y, turned_x.x);
-	vec3 local = (vertex_center + vertex_side.xyz * vertex_side.w * MOST_HALF_WIDTH_METERS * wider) * size;
+	float half_width = vertex_side.w * MOST_HALF_WIDTH_METERS * wider * size;
+
+	// (the tips, no width of their own, stay points)
+	if (vertex_side.w > 0.0)
+	{
+		half_width = max(half_width, LEAST_HALF_WIDTH_PIXELS * screen.x * distance(foot, eye_position));
+	}
+	vec3 local = vertex_center * size + vertex_side.xyz * half_width;
 	vec3 point = vec3(turned_x * local.x + turned_z * local.z, local.y).xzy;
 	vec3 normal = vec3(turned_x * vertex_normal.x + turned_z * vertex_normal.z, vertex_normal.y).xzy;
 	float gust_sheen = 0.0;
@@ -56,7 +67,7 @@ void main()
 	{
 		float travel = dot(foot.xz, wind.xy) * gusts.x - wind.w * gusts.x * gusts.y;
 		float gust = clamp(0.5 + 0.35 * sin(travel) + 0.15 * sin(travel * 2.7 + 1.3), 0.0, 1.0);
-		float sway = 0.25 * sin(wind.w * (2.3 + 1.4 * own) + own * 43.7 + along * 0.8);
+		float sway = 0.15 * sin(wind.w * (1.3 + 0.7 * own) + own * 43.7 + along * 0.8);
 		float bow = min(wind.z * gusts.z * (0.35 + 0.65 * gust + sway) * min(point.y / WHOLE_BOW_METERS, 1.0), 1.4);
 
 		gust_sheen = smoothstep(0.45, 0.9, gust) * clamp(wind.z * 3.0, 0.0, 1.0);
@@ -67,8 +78,9 @@ void main()
 	// (a gust's wave, as the blades have it)
 	albedo = mix(albedo, albedo * vec3(1.55, 1.6, 1.35) + vec3(0.02, 0.026, 0.016), clamp(gusts.w * gust_sheen * 0.5 * along, 0.0, 1.5));
 	world_position = foot + point;
-	// (lit mostly from above, as a meadow is)
-	world_normal = normalize(normal + vec3(0.0, 0.55, 0.0));
+	// (lit mostly from above, as a meadow is, and as the ground under it:
+	// by their own faces some blades came out near black)
+	world_normal = normalize(mix(vec3(0.0, 1.0, 0.0), normal, 0.35));
 	sunlit = light.x;
 	sky_light = light.y;
 	haze = clamp(haze_amount(world_position), 0.0, 1.0);

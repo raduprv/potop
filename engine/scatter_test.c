@@ -26,10 +26,11 @@
 // The records' packing (scatter_test.comp and .vert have the same)
 #define LEAST_SIZE 0.5f
 #define SIZE_RANGE 1.1f
-#define MOST_HALF_WIDTH_METERS 0.016f
+#define MOST_HALF_WIDTH_METERS 0.024f
 #define SHOWN_WORDS 5
 #define CULL_THREADS 64
-#define GALE_BOW 0.9f
+// (radians, in a gale: less than half of what the blades of grass.c do)
+#define GALE_BOW 0.4f
 
 #define MODE_BEGIN 1
 #define MODE_CULL 2
@@ -91,11 +92,11 @@ typedef enum
 
 static const tuft_kind_t kinds[KIND_COUNT] =
 {
-	{ 22, 12, 0.040f, 0.09f, 0.16f, 0.0036f, 4.0f, 30.0f, 0.75f, 0.16f, 0.06f, false, 0 },
-	{ 20, 12, 0.050f, 0.24f, 0.32f, 0.0042f, 3.0f, 24.0f, 0.95f, 0.62f, 0.10f, false, 3 },
-	{ 9, 6, 0.030f, 0.12f, 0.18f, 0.0085f, 8.0f, 34.0f, 0.95f, 0.14f, 0.08f, true, 0 },
-	{ 14, 10, 0.060f, 0.08f, 0.18f, 0.0040f, 48.0f, 36.0f, 0.50f, 0.88f, 0.25f, false, 0 },
-	{ 16, 10, 0.075f, 0.03f, 0.06f, 0.0030f, 5.0f, 45.0f, 0.60f, 0.22f, 0.0f, false, 0 },
+	{ 15, 8, 0.045f, 0.09f, 0.16f, 0.0068f, 4.0f, 30.0f, 0.75f, 0.16f, 0.06f, false, 0 },
+	{ 14, 8, 0.055f, 0.24f, 0.32f, 0.0078f, 3.0f, 24.0f, 0.95f, 0.62f, 0.10f, false, 3 },
+	{ 8, 5, 0.035f, 0.12f, 0.18f, 0.0130f, 8.0f, 34.0f, 0.95f, 0.14f, 0.08f, true, 0 },
+	{ 10, 7, 0.060f, 0.08f, 0.18f, 0.0072f, 48.0f, 36.0f, 0.50f, 0.88f, 0.25f, false, 0 },
+	{ 12, 7, 0.075f, 0.03f, 0.06f, 0.0058f, 5.0f, 45.0f, 0.60f, 0.22f, 0.0f, false, 0 },
 };
 
 // scatter_test.comp's block (std140)
@@ -112,6 +113,7 @@ typedef struct
 {
 	float wind[4];
 	float gusts[4];
+	float screen[4];                       // x: a pixel's size a meter off (meters)
 } draw_uniforms_t;
 
 typedef struct
@@ -306,7 +308,7 @@ static void add_blade(tuft_mesh_t *mesh, uint32_t shape_first, const blade_t *bl
 			normal = vec3_scale(normal, -1.0f);
 		}
 		// (darker low down, in the tuft's own shade)
-		color = vec3_scale(blend(blade->foot_color, blade->tip_color, smooth(0.0f, 0.55f, along)), 0.55f + 0.45f * smooth(0.0f, 0.7f, along));
+		color = vec3_scale(blend(blade->foot_color, blade->tip_color, smooth(0.0f, 0.55f, along)), 0.8f + 0.2f * smooth(0.0f, 0.7f, along));
 		half_width = vec3_scale(side, width * 0.5f);
 		{
 			vec3_t rounding = vec3_scale(side, blade->folded ? 0.75f : -0.35f);
@@ -360,7 +362,8 @@ static void add_blade(tuft_mesh_t *mesh, uint32_t shape_first, const blade_t *bl
 				}
 			}
 		}
-		if (blade->seeds && along > 0.7f)
+		// (none on the last level: specks smaller than a pixel)
+		if (blade->seeds && along > 0.7f && blade->segments >= 5)
 		{
 			add_seeds(mesh, shape_first, point, direction, side, normal, color, along, segment_meters, blade->segments >= 8 ? 3 : 1);
 		}
@@ -372,7 +375,7 @@ static void add_blade(tuft_mesh_t *mesh, uint32_t shape_first, const blade_t *bl
 static void add_tuft(tuft_mesh_t *mesh, int kind_index, int shape, int level)
 {
 	static const float blade_share[LEVEL_COUNT] = { 1.0f, 0.55f, 0.28f };
-	static const float wider[LEVEL_COUNT] = { 1.0f, 1.6f, 2.8f };
+	static const float wider[LEVEL_COUNT] = { 1.0f, 1.5f, 2.3f };
 	const tuft_kind_t *kind = &kinds[kind_index];
 	const vec3_t earth = color_of(0.25f, 0.23f, 0.13f);
 	const vec3_t green = color_of(0.40f, 0.44f, 0.21f);
@@ -407,7 +410,7 @@ static void add_tuft(tuft_mesh_t *mesh, int kind_index, int shape, int level)
 			blade.tip_color = blend(green, pale_green, random_unit());
 		}
 		blade.tip_color = vec3_scale(blade.tip_color, random_between(0.8f, 1.15f));
-		blade.foot_color = blend(earth, blade.tip_color, dry ? 0.45f : 0.2f);
+		blade.foot_color = blend(earth, blade.tip_color, dry ? 0.6f : 0.45f);
 		blade.length = kind->length_meters + kind->length_more * SDL_powf(random_unit(), 1.4f);
 		blade.lean = (kind->lean_degrees + kind->lean_more * random_unit()) * SDL_PI_F / 180.0f;
 		blade.droop = kind->droop * random_between(0.4f, 1.3f);
@@ -430,7 +433,7 @@ static void add_tuft(tuft_mesh_t *mesh, int kind_index, int shape, int level)
 		stalk.lean = random_between(0.03f, 0.28f);
 		stalk.droop = random_between(0.1f, 0.45f);
 		stalk.length = random_between(0.40f, 0.68f);
-		stalk.width = 0.0022f * wider[level];
+		stalk.width = 0.0036f * wider[level];
 		stalk.segments = straw_segments[level];
 		stalk.break_at = 2.0f;
 		stalk.seeds = true;
@@ -867,7 +870,8 @@ void scatter_test_prepare(scatter_test_t *scatter, const camera_t *camera, const
 	scatter->prepared = true;
 }
 
-void scatter_test_draw(scatter_test_t *scatter, gpu_render_pass_t *pass, const render_settings_t *render, const grass_world_t *world)
+void scatter_test_draw(scatter_test_t *scatter, gpu_render_pass_t *pass, const camera_t *camera, uint32_t scene_height,
+	const render_settings_t *render, const grass_world_t *world)
 {
 	draw_uniforms_t uniforms;
 
@@ -884,6 +888,14 @@ void scatter_test_draw(scatter_test_t *scatter, gpu_render_pass_t *pass, const r
 	}
 	uniforms.gusts[2] = GALE_BOW;
 	uniforms.gusts[3] = render->grass_gust_sheen;
+	// (the matrix's second row, without where the eye is: as long as the
+	// view's own zoom, its turn changes nothing of it)
+	{
+		const float *m = camera->view_projection.m;
+		float zoom = SDL_sqrtf(m[1] * m[1] + m[5] * m[5] + m[9] * m[9]);
+
+		uniforms.screen[0] = 2.0f / (SDL_max(zoom, 0.01f) * (float)SDL_max(scene_height, 1u));
+	}
 	gpu_pass_pipeline(pass, scatter->pipeline);
 	{
 		gpu_buffer_binding_t vertices[2] = { { scatter->vertex_buffer, 0 }, { scatter->shown_buffer, 0 } };

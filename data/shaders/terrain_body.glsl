@@ -984,9 +984,9 @@ void main()
 				* (1.0 - smoothstep(scatter_window.z - 3.0, scatter_window.z, from_middle));
 			// (the earth's own light and dark kept in it, by its average)
 			float relief_shade = dot(albedo, to_gray) / max(dot(color_to_light(macro_averages[MATERIAL_DIRT].rgb), to_gray), 0.01);
-			vec3 turf_color = mix(vec3(0.163, 0.147, 0.047) * (0.35 + 0.55 * relief_shade), vec3(0.214, 0.205, 0.068), 0.8 * far);
+			vec3 turf_color = mix(vec3(0.085, 0.085, 0.03) * (0.4 + 0.6 * relief_shade), vec3(0.15, 0.15, 0.053), 0.8 * far);
 
-			albedo = mix(albedo, turf_color, turf * (0.55 + 0.4 * far));
+			albedo = mix(albedo, turf_color, turf * (0.75 + 0.2 * far));
 			// (the tufts' shade on it, near: they cast none)
 			albedo *= 1.0 - 0.25 * turf * (1.0 - far);
 		}

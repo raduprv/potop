@@ -1733,7 +1733,7 @@ static void render_frame(world_t *world, camera_t *camera, const world_render_op
 		{
 			gpu_timer_begin(&world->gpu_timer, GPU_PASS_SCATTER_DRAW);
 			gpu_timer_count_begin(GPU_PASS_SCATTER_DRAW);
-			scatter_test_draw(&world->scatter_test, pass, &world->lit_render, &grass_world);
+			scatter_test_draw(&world->scatter_test, pass, camera, (uint32_t)scene_height, &world->lit_render, &grass_world);
 			gpu_timer_count_end(GPU_PASS_SCATTER_DRAW);
 			gpu_timer_end(&world->gpu_timer, GPU_PASS_SCATTER_DRAW);
 		}

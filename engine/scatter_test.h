@@ -57,7 +57,8 @@ void scatter_test_clear(scatter_test_t *scatter, terrain_t *terrain, terrain_ren
 // Chooses this frame's tufts, before the scene's pass
 void scatter_test_prepare(scatter_test_t *scatter, const camera_t *camera, const grass_world_t *world);
 
-// Draws them, in the scene's pass (its block pushed)
-void scatter_test_draw(scatter_test_t *scatter, gpu_render_pass_t *pass, const render_settings_t *render, const grass_world_t *world);
+// Draws them, in the scene's pass (its block pushed), scene_height pixels high
+void scatter_test_draw(scatter_test_t *scatter, gpu_render_pass_t *pass, const camera_t *camera, uint32_t scene_height,
+	const render_settings_t *render, const grass_world_t *world);
 
 #endif
