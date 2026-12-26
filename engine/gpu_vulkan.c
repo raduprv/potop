@@ -368,7 +368,6 @@ struct SDL_GPUDevice
 	// then: a wait, and its compiler's threads busy): how many frames have
 	// been shown, how many pipelines were made since the first few hundred
 	uint64_t frames_shown;
-	int pipelines_made_late;
 	bool table_wanted;                 // the card can: the device made with what it takes
 	bool table_available;
 	VkDescriptorSetLayout table_layout;
@@ -3086,21 +3085,6 @@ static VkFormat vulkan_vertex_format(SDL_GPUVertexElementFormat format)
 	}
 }
 
-// A pipeline made once the game is running (some hundreds of frames
-// shown), told in the log with how long the driver took: none is expected
-// then, and each is a wait in the frame and work for the driver's compiler
-static void tell_late_pipeline(const char *kind, uint64_t start)
-{
-	double milliseconds = 1000.0 * (double)(SDL_GetPerformanceCounter() - start) / (double)SDL_GetPerformanceFrequency();
-
-	if (vk->frames_shown < 600)
-	{
-		return;
-	}
-	vk->pipelines_made_late++;
-	SDL_Log("Vulkan: a %s pipeline made while running, in %.1f ms (%d so far)", kind, milliseconds, vk->pipelines_made_late);
-}
-
 SDL_GPUGraphicsPipeline *backend_create_graphics_pipeline(SDL_GPUDevice *device, const SDL_GPUGraphicsPipelineCreateInfo *createinfo)
 {
 	SDL_GPUGraphicsPipeline *pipeline = SDL_calloc(1, sizeof(*pipeline));
@@ -3268,12 +3252,7 @@ SDL_GPUGraphicsPipeline *backend_create_graphics_pipeline(SDL_GPUDevice *device,
 	info.pColorBlendState = &blend;
 	info.pDynamicState = &dynamic;
 	info.layout = pipeline->layout;
-	{
-		uint64_t start = SDL_GetPerformanceCounter();
-
-		result = vkCreateGraphicsPipelines(device->device, VK_NULL_HANDLE, 1, &info, NULL, &pipeline->pipeline);
-		tell_late_pipeline("graphics", start);
-	}
+	result = vkCreateGraphicsPipelines(device->device, VK_NULL_HANDLE, 1, &info, NULL, &pipeline->pipeline);
 	if (result != VK_SUCCESS)
 	{
 		vkDestroyPipelineLayout(device->device, pipeline->layout, NULL);
@@ -3347,12 +3326,7 @@ SDL_GPUComputePipeline *backend_create_compute_pipeline(SDL_GPUDevice *device, c
 	info.stage.module = module;
 	info.stage.pName = "main";
 	info.layout = pipeline->layout;
-	{
-		uint64_t start = SDL_GetPerformanceCounter();
-
-		result = vkCreateComputePipelines(device->device, VK_NULL_HANDLE, 1, &info, NULL, &pipeline->pipeline);
-		tell_late_pipeline("compute", start);
-	}
+	result = vkCreateComputePipelines(device->device, VK_NULL_HANDLE, 1, &info, NULL, &pipeline->pipeline);
 	vkDestroyShaderModule(device->device, module, NULL);
 	if (result != VK_SUCCESS)
 	{

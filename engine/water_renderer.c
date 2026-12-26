@@ -111,6 +111,53 @@ static gpu_pipeline_t *water_pipeline(water_renderer_t *renderer, int bits)
 	return renderer->pipelines[bits];
 }
 
+// The reflections at half size: their shaders (once)
+static bool make_split_shaders(water_renderer_t *renderer)
+{
+	if (renderer->split_failed)
+	{
+		return false;
+	}
+	if (renderer->march_pipeline == NULL)
+	{
+		gpu_compute_layout_t layout;
+		gpu_pipeline_info_t info;
+
+		SDL_zero(layout);
+		layout.samplers = 4;
+		layout.readwrite_storage_textures = 2;
+		layout.uniform_buffers = 2;
+		layout.threads_x = 64;
+		renderer->march_pipeline = gpu_load_compute("water_reflection.comp", &layout);
+		SDL_zero(info);
+		// (the clouds' full screen triangle)
+		info.vertex_shader = gpu_load_shader("clouds.vert", 0, 0, 1);
+		info.fragment_shader = gpu_load_shader("water_reflection_apply.frag", 4, 0, 1);
+		info.cull = SDL_GPU_CULLMODE_NONE;
+		info.no_depth = true;
+		info.blend = GPU_BLEND_ADD;
+		if (info.vertex_shader != NULL && info.fragment_shader != NULL)
+		{
+			renderer->apply_pipeline = gpu_make_pipeline(&info, "water reflections");
+		}
+		if (info.vertex_shader != NULL)
+		{
+			gpu_release_shader(info.vertex_shader);
+		}
+		if (info.fragment_shader != NULL)
+		{
+			gpu_release_shader(info.fragment_shader);
+		}
+		if (renderer->march_pipeline == NULL || renderer->apply_pipeline == NULL)
+		{
+			SDL_LogError(SDL_LOG_CATEGORY_RENDER, "Water: no reflections at half size (their shaders did not load); every pixel marches");
+			renderer->split_failed = true;
+			return false;
+		}
+	}
+	return true;
+}
+
 // The ripples' tile: this many texels a side, and the slopes' range stored
 // (in units of their spread: SNORM 1 is this many)
 #define RIPPLE_SIZE 256
@@ -267,8 +314,16 @@ bool water_renderer_create(water_renderer_t *renderer)
 		SDL_LogError(SDL_LOG_CATEGORY_RENDER, "Cannot make the water's ripples: %s", SDL_GetError());
 		return false;
 	}
-	// The usual pipeline now, so a broken shader shows at the start
-	return water_pipeline(renderer, 1 | 4) != NULL;
+	// All that the game draws it with now (water_renderer_draw's bits: from
+	// above and from under water, each with its reflections in it and apart;
+	// not the wireframe): made as first wanted, the driver's compiler held
+	// up the frame. And a broken shader shows at the start
+	if (make_split_shaders(renderer))
+	{
+		(void)water_pipeline(renderer, 1 | 2 | 4 | 16);
+		(void)water_pipeline(renderer, 1 | 2 | 16);
+	}
+	return water_pipeline(renderer, 1 | 2 | 4) != NULL && water_pipeline(renderer, 1 | 2) != NULL;
 }
 
 static void release_capture(water_renderer_t *renderer)
@@ -912,49 +967,16 @@ void water_renderer_draw(water_renderer_t *renderer, gpu_render_pass_t *pass, co
 	}
 }
 
-// The split's textures at this size, and its shaders (once)
+// The split's textures at this size
 static bool make_split(water_renderer_t *renderer, int width, int height)
 {
 	if (renderer->split_failed)
 	{
 		return false;
 	}
-	if (renderer->march_pipeline == NULL)
+	if (!make_split_shaders(renderer))
 	{
-		gpu_compute_layout_t layout;
-		gpu_pipeline_info_t info;
-
-		SDL_zero(layout);
-		layout.samplers = 4;
-		layout.readwrite_storage_textures = 2;
-		layout.uniform_buffers = 2;
-		layout.threads_x = 64;
-		renderer->march_pipeline = gpu_load_compute("water_reflection.comp", &layout);
-		SDL_zero(info);
-		// (the clouds' full screen triangle)
-		info.vertex_shader = gpu_load_shader("clouds.vert", 0, 0, 1);
-		info.fragment_shader = gpu_load_shader("water_reflection_apply.frag", 4, 0, 1);
-		info.cull = SDL_GPU_CULLMODE_NONE;
-		info.no_depth = true;
-		info.blend = GPU_BLEND_ADD;
-		if (info.vertex_shader != NULL && info.fragment_shader != NULL)
-		{
-			renderer->apply_pipeline = gpu_make_pipeline(&info, "water reflections");
-		}
-		if (info.vertex_shader != NULL)
-		{
-			gpu_release_shader(info.vertex_shader);
-		}
-		if (info.fragment_shader != NULL)
-		{
-			gpu_release_shader(info.fragment_shader);
-		}
-		if (renderer->march_pipeline == NULL || renderer->apply_pipeline == NULL)
-		{
-			SDL_LogError(SDL_LOG_CATEGORY_RENDER, "Water: no reflections at half size (their shaders did not load); every pixel marches");
-			renderer->split_failed = true;
-			return false;
-		}
+		return false;
 	}
 	if (renderer->split_width != width || renderer->split_height != height || renderer->ray_texture == NULL)
 	{

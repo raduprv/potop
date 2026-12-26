@@ -395,6 +395,26 @@ SDL_GPUShader *gpu_load_shader(const char *name, uint32_t samplers, uint32_t sto
 	return shader;
 }
 
+// A pipeline made once the game is running (some hundreds of frames drawn),
+// told in the log by its name with how long the driver took: none is
+// expected then, and each is a wait in the frame and work for the driver's
+// compiler
+#define LATE_PIPELINE_FRAMES 600
+static int frames_ended;
+
+static void tell_late_pipeline(const char *kind, const char *name, uint64_t start)
+{
+	static int made_late;
+
+	if (frames_ended < LATE_PIPELINE_FRAMES)
+	{
+		return;
+	}
+	made_late++;
+	SDL_Log("GPU: the %s pipeline '%s' made while running, in %.1f ms (%d so far)", kind, name,
+		1000.0 * (double)(SDL_GetPerformanceCounter() - start) / (double)SDL_GetPerformanceFrequency(), made_late);
+}
+
 SDL_GPUComputePipeline *gpu_load_compute(const char *name, const gpu_compute_layout_t *layout)
 {
 	char path[256];
@@ -402,6 +422,7 @@ SDL_GPUComputePipeline *gpu_load_compute(const char *name, const gpu_compute_lay
 	void *code;
 	SDL_GPUComputePipelineCreateInfo info;
 	SDL_GPUComputePipeline *pipeline;
+	uint64_t start;
 
 	SDL_snprintf(path, sizeof(path), "shaders/spirv/%s.spv", name);
 	code = file_io_load_data_file(path, &size);
@@ -424,7 +445,9 @@ SDL_GPUComputePipeline *gpu_load_compute(const char *name, const gpu_compute_lay
 	info.threadcount_x = SDL_max(layout->threads_x, 1u);
 	info.threadcount_y = 1;
 	info.threadcount_z = 1;
+	start = SDL_GetPerformanceCounter();
 	pipeline = backend_create_compute_pipeline(gpu.device, &info);
+	tell_late_pipeline("compute", name, start);
 	SDL_free(code);
 	if (pipeline == NULL)
 	{
@@ -886,6 +909,7 @@ void gpu_end_frame(uint8_t **pixels_out, uint32_t *width_out, uint32_t *height_o
 	SDL_GPUTransferBuffer *download = NULL;
 	SDL_GPUFence *fence;
 
+	frames_ended++;
 	if (pixels_out != NULL)
 	{
 		*pixels_out = NULL;
@@ -1054,6 +1078,7 @@ SDL_GPUGraphicsPipeline *gpu_make_pipeline(const gpu_pipeline_info_t *info, cons
 	SDL_GPUGraphicsPipelineCreateInfo create;
 	SDL_GPUColorTargetDescription colors[4];
 	SDL_GPUColorTargetDescription color;
+	uint64_t start;
 	SDL_GPUGraphicsPipeline *pipeline;
 	uint32_t extra_count = SDL_min(info->extra_color_target_count, 3u);
 
@@ -1156,7 +1181,9 @@ SDL_GPUGraphicsPipeline *gpu_make_pipeline(const gpu_pipeline_info_t *info, cons
 		create.target_info.depth_stencil_format = info->depth_only ? (info->depth_format != 0 ? info->depth_format : gpu.shadow_depth_format)
 			: gpu.depth_format;
 	}
+	start = SDL_GetPerformanceCounter();
 	pipeline = backend_create_graphics_pipeline(gpu.device, &create);
+	tell_late_pipeline("graphics", name, start);
 	if (pipeline == NULL)
 	{
 		SDL_LogError(SDL_LOG_CATEGORY_RENDER, "GPU: pipeline %s: %s", name, SDL_GetError());
