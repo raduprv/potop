@@ -1,20 +1,24 @@
-// A trial of the new scatter (the console's scatter_test): tufts of grass
-// made of triangles alone, no texture, nothing cut out, over a disc of the
-// ground round the eye (SCATTER_TEST_RADIUS_METERS). Kept in memory alone,
-// nothing of it saved; the blades of grass.h grow on outside it as before.
+// A trial of the new scatter: tufts of grass made of triangles alone, no
+// texture, nothing cut out, wherever the ground shows grass, in place of
+// the blades of grass.h. On from the start; the console's scatter_test
+// tells which look it has, or puts the old blades back (off). Nothing of it
+// saved.
 //
-// The tufts are placed once, on the CPU, when the trial is laid: a few
-// kinds, each a few shapes, each shape three levels of detail. Every frame
-// the card (scatter_test.comp) picks those in view, thins them with the
-// distance, chooses each one's level and writes it into its shape's list,
-// drawn by one indirect draw a list. Lit as the blades are (grass.frag).
-// They cast no shadows, as the blades.
+// The tufts stand on tiles of the ground (SCATTER_TEST_TILE_METERS a side)
+// round the eye, out to SCATTER_TEST_REACH_METERS: a tile is laid once, on
+// the CPU, as the eye comes near, always the same for the same spot of the
+// map, and kept until it is far away or its ground changes. A few kinds,
+// each a few shapes, each shape three levels of detail. Every frame the
+// tiles in view are gathered here, of a far one only as many tufts as can
+// show there; the card (scatter_test.comp) looks at those one by one,
+// chooses each one's level and writes it into its shape's list, drawn by
+// one indirect draw a list. Lit as the blades are (grass.frag). They cast
+// no shadows, as the blades.
 //
-// In the disc the ground's grass is shown as its earth (the cells marked
-// in the material map's spare byte, MATERIAL_SCATTER), with patches of
-// short turf over it: where they are is one function of the place
-// (scatter_turf, terrain_materials.glsl's and the one here), read by the
-// ground and by the placing both, so the tufts stand on the patches.
+// The ground's grass is shown as earth with patches of short turf over it
+// (terrain_body.glsl): where they are is one function of the place
+// (scatter_turf, terrain_materials.glsl's and scatter_test.c's turf_at),
+// read by the ground and by the placing both, so the tufts stand on them.
 
 #ifndef SCATTER_TEST_H
 #define SCATTER_TEST_H
@@ -27,12 +31,12 @@
 #include "grass.h"
 #include "settings.h"
 #include "terrain.h"
-#include "terrain_renderer.h"
 
-#define SCATTER_TEST_RADIUS_METERS 64.0f
+#define SCATTER_TEST_TILE_METERS 8.0f
+#define SCATTER_TEST_REACH_METERS 96.0f
 
 // What grows (the ground's turf goes by it too: terrain_renderer.h's
-// scatter_window's w is this + 1)
+// scatter_look is this + 1)
 typedef enum
 {
 	SCATTER_LOOK_GREEN = 0,                // a meadow's: thick, green, few bare patches
@@ -43,31 +47,42 @@ typedef enum
 // A look by its name ("green", "dry"); SCATTER_LOOK_COUNT: none of them
 scatter_look_t scatter_test_look(const char *name);
 
+typedef struct scatter_tile_t scatter_tile_t;
+
 typedef struct
 {
+	bool on;
+	scatter_look_t look;
 	gpu_compute_pipeline_t *cull_pipeline;
 	gpu_pipeline_t *pipeline;
 	gpu_buffer_t *vertex_buffer;           // every shape at every level, one after the other
 	gpu_buffer_t *index_buffer;
-	gpu_buffer_t *tuft_buffer;             // the tufts placed (scatter_test.comp)
+	gpu_buffer_t *tuft_buffer;             // the tufts, a slot a tile
+	gpu_buffer_t *group_buffer;            // which of them to look at this frame: a first one, how many, a compute group each
 	gpu_buffer_t *shown_buffer;            // those of this frame, a range a draw
 	gpu_buffer_t *count_buffer;            // the draws' arguments, as the shader counts them
 	gpu_buffer_t *argument_buffer;         // a copy of those, for the draws
-	uint32_t tuft_count;                   // 0: no trial laid
-	bool uploaded;                         // what was laid has reached the card
+	scatter_tile_t *tiles;
+	void *laid;                            // the tiles laid in a frame, on their way to the card
+	uint32_t *groups;                      // group_buffer's, as they are gathered
 	bool prepared;                         // this frame's are chosen
 } scatter_test_t;
 
-// Lays it round (x, z), in place of the one before. False: no shaders, no
-// memory, no material map
-bool scatter_test_lay(scatter_test_t *scatter, terrain_t *terrain, terrain_renderer_t *renderer, scatter_look_t look, float x, float z);
+// Turns it on with that look (again: another look). False: no shaders, no
+// memory; it is off then
+bool scatter_test_start(scatter_test_t *scatter, scatter_look_t look);
 
-// Takes it away and frees what it had (terrain, renderer: NULL when they
-// go too)
-void scatter_test_clear(scatter_test_t *scatter, terrain_t *terrain, terrain_renderer_t *renderer);
+// Turns it off and frees all it had
+void scatter_test_stop(scatter_test_t *scatter);
 
-// Chooses this frame's tufts, before the scene's pass
-void scatter_test_prepare(scatter_test_t *scatter, const camera_t *camera, const grass_world_t *world);
+// Another ground (a map loaded, made): every tile laid anew
+void scatter_test_forget(scatter_test_t *scatter);
+
+// Lays the tiles that are missing (a few a frame) and chooses this frame's
+// tufts, before the scene's pass and before the renderer takes up the
+// terrain's changes
+void scatter_test_prepare(scatter_test_t *scatter, const camera_t *camera, const terrain_t *terrain, const render_settings_t *render,
+	const grass_world_t *world);
 
 // Draws them, in the scene's pass (its block pushed), scene_height pixels high
 void scatter_test_draw(scatter_test_t *scatter, gpu_render_pass_t *pass, const camera_t *camera, uint32_t scene_height,

@@ -68,7 +68,7 @@ layout(std140, set = UNIFORM_SET, binding = 1) uniform terrain_block
 	vec4 mirror_grass;                      // the water's mirror, which has no blades: the ground's color where it is grass times rgb (the blades' own color over the ground's); w: 1 there is grass on it
 	vec4 mirror_grass_dry;                  // ...plus rgb (the dry blades' share of straw)
 	vec4 road_window;                       // the road texture's corner x, z (m), its uv per meter, 1 if there is a road
-	vec4 scatter_window;                    // the trial scatter's disc (scatter_test.h): its middle x, z, its radius (m), 0 if there is none, 1 a green meadow's, 2 an arid land's
+	vec4 scatter_ground;                    // x: the trial scatter's look + 1 (scatter_test.h: 1 a green meadow's, 2 an arid land's; 0: none)
 };
 #include "clouds.glsl"
 #define SKY_OCCLUSION_NO_GROUND
@@ -939,7 +939,8 @@ void main()
 				rock_shift = strata_shift(world_position);
 				rock_amount = contribution;
 			}
-			samples[k] = sample_material(chosen[k], world_position, normal, rock ? rock_weights : projection_weights,
+			// (the trial scatter's ground: earth under its grass)
+			samples[k] = sample_material(scatter_ground.x > 0.5 && chosen[k] == MATERIAL_GRASS ? MATERIAL_DIRT : chosen[k], world_position, normal, rock ? rock_weights : projection_weights,
 				rock ? rock_weights : vec3(0.0, 1.0, 0.0), variant_noise, detail_weight, rock ? rock_shift : 0.0, wet_show, sample_normals[k]);
 		}
 		albedo += color_to_light(samples[k].rgb) * contribution;
@@ -965,26 +966,25 @@ void main()
 	}
 
 #ifdef MATERIAL_MAP
-	// The trial scatter's turf over the earth (scatter_test.h): patches of
-	// short grass where its tufts stand, the only grass there is far off
-	if (scatter_window.w > 0.5)
+	// The trial scatter's turf over the earth shown in place of the grass
+	// (scatter_test.h): patches of short grass where its tufts stand, the
+	// only grass there is past their reach
+	if (scatter_ground.x > 0.5)
 	{
-		float from_middle = distance(world_position.xz, scatter_window.xy);
-		float earth = 0.0;
+		float grassy = 0.0;
 
 		for (int k = 0; k < 3; k++)
 		{
-			earth += chosen[k] == MATERIAL_DIRT ? contributions[k] : 0.0;
+			grassy += chosen[k] == MATERIAL_GRASS ? contributions[k] : 0.0;
 		}
-		if (earth > 0.001 && from_middle < scatter_window.z)
+		if (grassy > 0.001 && !ground_hidden)
 		{
 			const vec3 to_gray = vec3(0.3, 0.59, 0.11);
-			float far = smoothstep(9.0, 40.0, distance(world_position, eye_position));
-			float turf = scatter_turf(world_position.xz, scatter_window.w) * clamp(earth / max(total, 1e-4), 0.0, 1.0)
-				* (1.0 - smoothstep(scatter_window.z - 3.0, scatter_window.z, from_middle));
+			bool dry = scatter_ground.x > 1.5;
+			float far = smoothstep(9.0, 40.0, view_distance);
+			float turf = scatter_turf(world_position.xz, scatter_ground.x) * clamp(grassy / max(total, 1e-4), 0.0, 1.0);
 			// (the earth's own light and dark kept in it, by its average)
 			float relief_shade = dot(albedo, to_gray) / max(dot(color_to_light(macro_averages[MATERIAL_DIRT].rgb), to_gray), 0.01);
-			bool dry = scatter_window.w > 1.5;
 			vec3 turf_color = mix((dry ? vec3(0.085, 0.085, 0.03) : vec3(0.05, 0.075, 0.02)) * (0.4 + 0.6 * relief_shade),
 				dry ? vec3(0.15, 0.15, 0.053) : vec3(0.085, 0.135, 0.027), 0.8 * far);
 

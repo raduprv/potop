@@ -31,8 +31,8 @@ layout(location = 6) out float sky_light;
 
 // (scatter_test.c's, scatter_test.comp's)
 #define MOST_SIZE 1.6
-#define MOST_WIDER 4.0
-#define MOST_HALF_WIDTH_METERS 0.032
+#define MOST_WIDER 5.0
+#define MOST_HALF_WIDTH_METERS 0.04
 #define MOST_RISE 2.0
 // No blade narrower than this on screen, half its width (pixels): thinner,
 // it came and went from one pixel to the next as the eye moved

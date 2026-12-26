@@ -13,9 +13,7 @@
 //            round a house; MATERIAL_NONE: nothing). A flood takes it away
 //            (material_map_clear_flooded_cover).
 //   spare    MATERIAL_ROAD: the trial road runs there (road_test.h), in
-//            place of the cover on the GPU; MATERIAL_SCATTER: the trial
-//            scatter's (scatter_test.h), earth in place of the grass on
-//            the GPU; neither ever saved. Else nothing
+//            place of the cover on the GPU; never saved. Else nothing
 //            (MATERIAL_NONE; a blooming tree's petals once)
 //   ground   what stands on it, from the objects' footprints at run time
 //            (MATERIAL_GROUND_*, ground_footprints.h): no grass under a

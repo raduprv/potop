@@ -61,9 +61,6 @@ typedef enum
 // A road there (the material map's cover as the GPU has it, no material:
 // the shaders draw the road over the base, road_test.h)
 #define MATERIAL_ROAD 254
-// The trial scatter's ground there (the material map's spare byte alone:
-// its grass shown as earth, scatter_test.h)
-#define MATERIAL_SCATTER 253
 
 #define MATERIAL_MAX_VARIANTS 3
 // (each its variants, and a macro texture, a relief and a wet texture of its own)

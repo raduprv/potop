@@ -17,7 +17,26 @@
 #define DRAW_ARGUMENT_WORDS 5              // index count, instances, first index, vertex offset, first instance
 
 // One spot looked at every so far, a tuft at most on each
-#define SPOT_METERS 0.105f
+// (TILE_SPOTS of them along a tile's side)
+#define TILE_SPOTS 76
+#define SPOT_METERS (SCATTER_TEST_TILE_METERS / (float)TILE_SPOTS)
+// The tufts a tile has room for (more than its spots ever grow: nine in ten)
+#define TILE_CAPACITY 5248
+// Tiles laid a frame as the eye moves on, one after the other; and when
+// many are missing (the start, a jump), side by side
+#define TILES_A_FRAME 1
+#define TILES_AT_ONCE 32
+#define MANY_TILES_MISSING 60
+// A tile whose ground changes all the time is laid again no sooner than this
+#define TILE_AGAIN_MILLISECONDS 4000
+// The room for the tufts shown, a shape's at each level (past it: not drawn)
+#define SHOWN_ROOM_0 1500u
+#define SHOWN_ROOM_1 7000u
+#define SHOWN_ROOM_2 24000u
+// A blade's curve is worked out in so many steps at every level
+#define CURVE_STEPS 20
+// No part of a blade lower than this, but its foot
+#define LOWEST_METERS 0.012f
 // Levels of detail from these distances; past FULL_METERS they thin out
 // (each as much wider as they are fewer: they cover the ground as much)
 #define LEVEL_1_METERS 7.0f
@@ -26,15 +45,21 @@
 // The records' packing (scatter_test.comp and .vert have the same)
 #define LEAST_SIZE 0.5f
 #define SIZE_RANGE 1.1f
-#define MOST_HALF_WIDTH_METERS 0.032f
+#define MOST_HALF_WIDTH_METERS 0.04f
 #define SHOWN_WORDS 5
 #define MOST_RISE 2.0f
 #define CULL_THREADS 64
+#define MOST_GROUPS 60000
+#define TILES_A_SIDE (2 * (int)(SCATTER_TEST_REACH_METERS / SCATTER_TEST_TILE_METERS) + 1)
+#define TILE_COUNT (TILES_A_SIDE * TILES_A_SIDE)
+// From here to the reach they thin to none
+#define FADE_FROM_METERS 76.0f
 // (radians, in a gale: less than half of what the blades of grass.c do)
 #define GALE_BOW 0.4f
 
 #define MODE_BEGIN 1
 #define MODE_CULL 2
+#define MODE_END 3
 
 // A tuft as placed: where, then bytes: its size, its turn, its threshold
 // (it goes as the share kept falls under it), its shape; the ground's rise
@@ -47,6 +72,20 @@ typedef struct
 	uint32_t packed;
 	int16_t rise[2];
 } tuft_t;
+
+// A square of the ground, its tufts in a slot of their own of the card's
+// buffer (the slots go round as the eye moves on)
+struct scatter_tile_t
+{
+	int32_t x;                             // which: from x times SCATTER_TEST_TILE_METERS on
+	int32_t z;
+	bool placed;
+	bool stale;                            // its ground changed since
+	uint64_t placed_ticks;
+	float lowest;                          // its tufts' feet
+	float highest;
+	uint16_t below[257];                   // how many of its tufts have a threshold under this (256: all of them)
+};
 
 typedef struct
 {
@@ -95,11 +134,11 @@ typedef enum
 
 static const tuft_kind_t kinds[KIND_COUNT] =
 {
-	{ 15, 8, 0.045f, 0.09f, 0.16f, 0.0068f, 4.0f, 30.0f, 0.75f, 0.16f, 0.06f, false, 0 },
-	{ 14, 8, 0.055f, 0.24f, 0.32f, 0.0078f, 3.0f, 24.0f, 0.95f, 0.62f, 0.10f, false, 3 },
-	{ 8, 5, 0.035f, 0.12f, 0.18f, 0.0130f, 8.0f, 34.0f, 0.95f, 0.14f, 0.08f, true, 0 },
-	{ 10, 7, 0.060f, 0.08f, 0.18f, 0.0072f, 48.0f, 36.0f, 0.50f, 0.88f, 0.25f, false, 0 },
-	{ 12, 7, 0.075f, 0.03f, 0.06f, 0.0058f, 5.0f, 45.0f, 0.60f, 0.22f, 0.0f, false, 0 },
+	{ 15, 8, 0.040f, 0.09f, 0.16f, 0.0088f, 4.0f, 30.0f, 0.75f, 0.16f, 0.06f, false, 0 },
+	{ 14, 8, 0.050f, 0.24f, 0.32f, 0.0100f, 3.0f, 24.0f, 0.95f, 0.62f, 0.10f, false, 3 },
+	{ 8, 5, 0.030f, 0.12f, 0.18f, 0.0170f, 8.0f, 34.0f, 0.95f, 0.14f, 0.08f, true, 0 },
+	{ 10, 7, 0.050f, 0.08f, 0.18f, 0.0094f, 48.0f, 36.0f, 0.50f, 0.88f, 0.25f, false, 0 },
+	{ 13, 8, 0.040f, 0.05f, 0.07f, 0.0078f, 4.0f, 32.0f, 0.55f, 0.22f, 0.0f, false, 0 },
 };
 
 // What sets one look from another
@@ -133,7 +172,10 @@ typedef struct
 	float planes[24];
 	float eye[4];                          // w: FULL_METERS
 	float levels[4];                       // level 1 from, level 2 from (m); cells a side, a cell (m)
-	int32_t control[4];                    // mode, tufts, draws, -
+	float reach[4];                        // they thin to none between these two (m)
+	float snow[4];                         // the snow line (of the highest ground), its shift with the sun, the highest ground (m), 1 the snow's map is there
+	uint32_t room[4];                      // the shown a draw has room for, at each level
+	int32_t control[4];                    // mode, -, draws, -
 } cull_uniforms_t;
 
 // scatter_test.vert's block: the blades' (grass.vert)
@@ -162,7 +204,7 @@ typedef struct
 
 // --- Chance ---------------------------------------------------------------
 
-static uint32_t random_state = 1u;
+static _Thread_local uint32_t random_state = 1u;
 
 static uint32_t spot_hash(int32_t x, int32_t y)
 {
@@ -297,12 +339,22 @@ static void add_seeds(tuft_mesh_t *mesh, uint32_t shape_first, vec3_t point, vec
 	}
 }
 
+// How far from upright a blade goes there (radians): more and more over
+// towards its tip; near the ground no lower than level, or it went into it
+static float blade_angle(const blade_t *blade, float along, float height)
+{
+	float angle = blade->lean + blade->droop * SDL_powf(along, 1.4f) * 1.3f + (along > blade->break_at ? 1.35f : 0.0f);
+
+	return SDL_min(angle, 1.35f + 1.1f * smooth(0.04f, 0.16f, height));
+}
+
 // A blade from its foot up, bending over as it goes
 static void add_blade(tuft_mesh_t *mesh, uint32_t shape_first, const blade_t *blade)
 {
 	vec3_t outwards = vec3_make(SDL_cosf(blade->azimuth), 0.0f, SDL_sinf(blade->azimuth));
 	vec3_t side = vec3_make(-outwards.z, 0.0f, outwards.x);
 	vec3_t point = blade->foot;
+	int step_reached = 0;
 	float twist = random_between(-0.7f, 0.7f);
 	float segment_meters = blade->length / (float)blade->segments;
 	uint32_t before[4] = { 0u, 0u, 0u, 0u };   // the left edge, the keel twice (a face each), the right edge
@@ -311,7 +363,7 @@ static void add_blade(tuft_mesh_t *mesh, uint32_t shape_first, const blade_t *bl
 	for (int i = 0; i <= blade->segments; i++)
 	{
 		float along = (float)i / (float)blade->segments;
-		float angle = blade->lean + blade->droop * SDL_powf(along, 1.4f) * 1.3f + (along > blade->break_at ? 1.35f : 0.0f);
+		float angle;
 		bool tip = i == blade->segments;
 		uint32_t now[4];
 		vec3_t direction;
@@ -320,13 +372,20 @@ static void add_blade(tuft_mesh_t *mesh, uint32_t shape_first, const blade_t *bl
 		vec3_t half_width;
 		float width;
 
-		angle = SDL_min(angle, 2.6f);
-		direction = vec3_add(vec3_scale(outwards, SDL_sinf(angle)), vec3_make(0.0f, SDL_cosf(angle), 0.0f));
-		if (i > 0)
+		// (the curve by the same small steps at every level: a segment
+		// follows it from where it starts to where it ends. One straight
+		// along the way the blade points at its end lay on the ground)
+		for (; step_reached < i * CURVE_STEPS / blade->segments; step_reached++)
 		{
-			point = vec3_add(point, vec3_scale(direction, segment_meters));
-			point.y = SDL_max(point.y, 0.004f);
+			float step_along = ((float)step_reached + 0.5f) / (float)CURVE_STEPS;
+			float step_angle = blade_angle(blade, step_along, point.y);
+
+			point = vec3_add(point, vec3_scale(vec3_add(vec3_scale(outwards, SDL_sinf(step_angle)), vec3_make(0.0f, SDL_cosf(step_angle), 0.0f)),
+				blade->length / (float)CURVE_STEPS));
+			point.y = SDL_max(point.y, LOWEST_METERS);
 		}
+		angle = blade_angle(blade, along, point.y);
+		direction = vec3_add(vec3_scale(outwards, SDL_sinf(angle)), vec3_make(0.0f, SDL_cosf(angle), 0.0f));
 		// (its width kept most of the way up, then the point; a stalk's nearly to its end)
 		width = blade->seeds ? blade->width * (1.0f - 0.5f * along)
 			: blade->width * (0.75f + 0.25f * smooth(0.0f, 0.3f, along)) * (1.0f - SDL_powf(along, 2.6f));
@@ -428,7 +487,7 @@ static void add_tuft(tuft_mesh_t *mesh, const look_t *look, int kind_index, int 
 		bool dry;
 
 		SDL_zero(blade);
-		blade.foot = vec3_make(SDL_cosf(around) * from_middle, -0.01f, SDL_sinf(around) * from_middle);
+		blade.foot = vec3_make(SDL_cosf(around) * from_middle, -0.004f, SDL_sinf(around) * from_middle);
 		blade.azimuth = random_unit() < 0.3f ? heavy_side + random_between(-0.6f, 0.6f) : around + random_between(-0.9f, 0.9f);
 		dry = random_unit() < kind->dry_share * look->dry_times;
 		if (dry)
@@ -464,7 +523,7 @@ static void add_tuft(tuft_mesh_t *mesh, const look_t *look, int kind_index, int 
 		stalk.droop = random_between(0.1f, 0.45f);
 		stalk.length = random_between(0.40f, 0.68f);
 		// (hardly wider far off: their straw ran together into a pale band)
-		stalk.width = 0.0036f * (level == 0 ? 1.0f : 1.4f);
+		stalk.width = 0.0044f * (level == 0 ? 1.0f : 1.4f);
 		stalk.segments = straw_segments[level];
 		stalk.break_at = 2.0f;
 		stalk.seeds = true;
@@ -515,21 +574,36 @@ static float ground_height(const terrain_t *terrain, float x, float z, float ris
 	}
 }
 
-// Whether tufts grow on the cell there: on grass and earth, nothing lying
-// over it, nothing standing on it, no trial road
+// Whether tufts grow at a spot: where the ground shows grass, nothing lying
+// over it, nothing standing on it, no trial road. By the cell the terrain
+// shows there, moved as it moves it (terrain_materials.glsl's
+// soil_warped_position, terrain_map_slots)
 static bool grows_at(const terrain_t *terrain, float x, float z)
 {
+	const float blend_cells = 1.5f;
+	float grid_x = x / terrain->cell_size_meters;
+	float grid_z = z / terrain->cell_size_meters;
+	float noise_x = grid_x / (blend_cells * 2.5f);
+	float noise_z = grid_z / (blend_cells * 2.5f);
+	float warp_x = noise_lattice_value(noise_x, noise_z) - 0.5f
+		+ 0.5f * (noise_lattice_value(noise_x * 2.7f + 5.1f, noise_z * 2.7f + 5.1f) - 0.5f);
+	float warp_z = noise_lattice_value(noise_x + 19.7f, noise_z + 19.7f) - 0.5f
+		+ 0.5f * (noise_lattice_value(noise_x * 2.7f + 33.3f, noise_z * 2.7f + 33.3f) - 0.5f);
 	int32_t cell_x;
 	int32_t cell_z;
-	const uint8_t *cell;
+	const uint8_t *shown;
+	const uint8_t *under;
 
 	if (!terrain_world_to_cell(terrain, x, z, &cell_x, &cell_z))
 	{
 		return false;
 	}
-	cell = &terrain->materials[(size_t)terrain_index(terrain, cell_x, cell_z) * TERRAIN_MATERIAL_BYTES];
-	return (cell[MATERIAL_MAP_BASE] == MATERIAL_GRASS || cell[MATERIAL_MAP_BASE] == MATERIAL_DIRT) && cell[MATERIAL_MAP_COVER] == MATERIAL_NONE
-		&& cell[MATERIAL_MAP_SPARE] != MATERIAL_ROAD && (cell[MATERIAL_MAP_GROUND] & (MATERIAL_GROUND_NO_GRASS | MATERIAL_GROUND_HIDDEN)) == 0;
+	under = &terrain->materials[(size_t)terrain_index(terrain, cell_x, cell_z) * TERRAIN_MATERIAL_BYTES];
+	cell_x = SDL_clamp((int32_t)SDL_lroundf(grid_x + warp_x * blend_cells * 1.2f), 0, terrain->size - 1);
+	cell_z = SDL_clamp((int32_t)SDL_lroundf(grid_z + warp_z * blend_cells * 1.2f), 0, terrain->size - 1);
+	shown = &terrain->materials[(size_t)terrain_index(terrain, cell_x, cell_z) * TERRAIN_MATERIAL_BYTES];
+	return shown[MATERIAL_MAP_BASE] == MATERIAL_GRASS && shown[MATERIAL_MAP_COVER] == MATERIAL_NONE && under[MATERIAL_MAP_SPARE] != MATERIAL_ROAD
+		&& (under[MATERIAL_MAP_GROUND] & (MATERIAL_GROUND_NO_GRASS | MATERIAL_GROUND_HIDDEN)) == 0;
 }
 
 // Which kind stands there: short and laid ones where the turf thins, the
@@ -563,64 +637,65 @@ static int kind_at(const look_t *look, float x, float z, float turf)
 	return chance < 0.40f ? KIND_FINE : (chance < 0.52f ? KIND_BROAD : (chance < 0.62f ? KIND_LAID : (chance < 0.66f ? KIND_TALL : KIND_SHORT)));
 }
 
-// The tufts of the disc round (x, z), and how many of each shape
-static tuft_t *place_tufts(const terrain_t *terrain, const look_t *look, float x, float z, uint32_t *tuft_count_out, uint32_t shape_counts[SHAPE_COUNT])
+// The tufts of a tile, the last to go with the distance first (by their
+// thresholds): of a far tile the first part alone is looked at
+static void place_tile(const terrain_t *terrain, const look_t *look, scatter_tile_t *tile, tuft_t *tufts_out)
 {
-	int32_t first_x = (int32_t)SDL_floorf((x - SCATTER_TEST_RADIUS_METERS) / SPOT_METERS);
-	int32_t first_z = (int32_t)SDL_floorf((z - SCATTER_TEST_RADIUS_METERS) / SPOT_METERS);
-	int32_t side = (int32_t)SDL_ceilf(2.0f * SCATTER_TEST_RADIUS_METERS / SPOT_METERS) + 1;
-	tuft_t *tufts = SDL_malloc(sizeof(tuft_t) * (size_t)side * (size_t)side);
-	uint32_t tuft_count = 0;
+	static _Thread_local tuft_t placed[TILE_CAPACITY];
+	uint32_t count = 0;
+	uint32_t next[256];
 
-	SDL_memset(shape_counts, 0, sizeof(uint32_t) * SHAPE_COUNT);
-	*tuft_count_out = 0;
-	if (tufts == NULL)
+	SDL_zeroa(tile->below);
+	tile->lowest = 1e9f;
+	tile->highest = -1e9f;
+	for (int32_t j = 0; j < TILE_SPOTS; j++)
 	{
-		return NULL;
-	}
-	for (int32_t j = 0; j < side; j++)
-	{
-		for (int32_t i = 0; i < side; i++)
+		for (int32_t i = 0; i < TILE_SPOTS; i++)
 		{
-			float spot_x;
-			float spot_z;
-			float away_x;
-			float away_z;
+			float x;
+			float z;
 			float turf;
 			float size;
 			float rise[2];
 			int shape;
 			tuft_t *tuft;
 
-			random_state = spot_hash(first_x + i, first_z + j);
-			spot_x = ((float)(first_x + i) + random_unit()) * SPOT_METERS;
-			spot_z = ((float)(first_z + j) + random_unit()) * SPOT_METERS;
-			away_x = spot_x - x;
-			away_z = spot_z - z;
-			if (away_x * away_x + away_z * away_z > SCATTER_TEST_RADIUS_METERS * SCATTER_TEST_RADIUS_METERS)
+			random_state = spot_hash(tile->x * TILE_SPOTS + i, tile->z * TILE_SPOTS + j);
+			x = (float)tile->x * SCATTER_TEST_TILE_METERS + ((float)i + random_unit()) * SPOT_METERS;
+			z = (float)tile->z * SCATTER_TEST_TILE_METERS + ((float)j + random_unit()) * SPOT_METERS;
+			turf = turf_at(look, x, z);
+			if (random_unit() > look->bare_chance + look->turf_chance * turf || count == TILE_CAPACITY || !grows_at(terrain, x, z))
 			{
 				continue;
 			}
-			turf = turf_at(look, spot_x, spot_z);
-			if (random_unit() > look->bare_chance + look->turf_chance * turf || !grows_at(terrain, spot_x, spot_z))
-			{
-				continue;
-			}
-			shape = kind_at(look, spot_x, spot_z, turf) * SHAPES_PER_KIND + SDL_min((int)(random_unit() * SHAPES_PER_KIND), SHAPES_PER_KIND - 1);
+			shape = kind_at(look, x, z, turf) * SHAPES_PER_KIND + SDL_min((int)(random_unit() * SHAPES_PER_KIND), SHAPES_PER_KIND - 1);
 			size = random_between(0.75f, 1.25f) * (0.8f + 0.4f * turf);
-			tuft = &tufts[tuft_count++];
-			tuft->x = spot_x;
-			tuft->y = ground_height(terrain, spot_x, spot_z, rise);
+			tuft = &placed[count++];
+			tuft->x = x;
+			tuft->y = ground_height(terrain, x, z, rise);
+			tuft->z = z;
 			tuft->rise[0] = (int16_t)SDL_lroundf(SDL_clamp(rise[0] / MOST_RISE, -1.0f, 1.0f) * 32767.0f);
 			tuft->rise[1] = (int16_t)SDL_lroundf(SDL_clamp(rise[1] / MOST_RISE, -1.0f, 1.0f) * 32767.0f);
-			tuft->z = spot_z;
 			tuft->packed = (uint32_t)unsigned_byte((size - LEAST_SIZE) / SIZE_RANGE) | (uint32_t)unsigned_byte(random_unit()) << 8
 				| (uint32_t)unsigned_byte(random_unit()) << 16 | (uint32_t)shape << 24;
-			shape_counts[shape]++;
+			tile->below[((tuft->packed >> 16) & 255u) + 1u]++;
+			tile->lowest = SDL_min(tile->lowest, tuft->y);
+			tile->highest = SDL_max(tile->highest, tuft->y);
 		}
 	}
-	*tuft_count_out = tuft_count;
-	return tufts;
+	// (below[t]: how many have a threshold under t)
+	for (int threshold = 0; threshold < 256; threshold++)
+	{
+		tile->below[threshold + 1] = (uint16_t)(tile->below[threshold + 1] + tile->below[threshold]);
+		next[threshold] = tile->below[threshold];
+	}
+	for (uint32_t i = 0; i < count; i++)
+	{
+		tufts_out[next[(placed[i].packed >> 16) & 255u]++] = placed[i];
+	}
+	tile->placed = true;
+	tile->stale = false;
+	tile->placed_ticks = SDL_GetTicks();
 }
 
 // --- The trial ------------------------------------------------------------
@@ -645,8 +720,8 @@ static bool make_pipelines(scatter_test_t *scatter)
 	gpu_pipeline_info_t info;
 
 	SDL_zero(layout);
-	layout.samplers = 5;
-	layout.readonly_storage_buffers = 1;
+	layout.samplers = 6;
+	layout.readonly_storage_buffers = 2;
 	layout.readwrite_storage_buffers = 2;
 	layout.uniform_buffers = 2;
 	layout.threads_x = CULL_THREADS;
@@ -683,53 +758,23 @@ static bool make_pipelines(scatter_test_t *scatter)
 	return scatter->cull_pipeline != NULL && scatter->pipeline != NULL;
 }
 
-// The disc's grass cells marked: shown as earth (terrain_renderer.c)
-static void mark_cells(terrain_t *terrain, float x, float z)
+scatter_look_t scatter_test_look(const char *name)
 {
-	int32_t reach = (int32_t)SDL_ceilf(SCATTER_TEST_RADIUS_METERS / terrain->cell_size_meters);
-	int32_t middle_x = (int32_t)SDL_lroundf(x / terrain->cell_size_meters);
-	int32_t middle_z = (int32_t)SDL_lroundf(z / terrain->cell_size_meters);
+	int look = 0;
 
-	for (int32_t cell_z = SDL_max(middle_z - reach, 0); cell_z <= SDL_min(middle_z + reach, terrain->size - 1); cell_z++)
+	while (look < SCATTER_LOOK_COUNT && SDL_strcasecmp(looks[look].name, name) != 0)
 	{
-		for (int32_t cell_x = SDL_max(middle_x - reach, 0); cell_x <= SDL_min(middle_x + reach, terrain->size - 1); cell_x++)
-		{
-			float away_x = (float)cell_x * terrain->cell_size_meters - x;
-			float away_z = (float)cell_z * terrain->cell_size_meters - z;
-			uint8_t *cell = &terrain->materials[(size_t)terrain_index(terrain, cell_x, cell_z) * TERRAIN_MATERIAL_BYTES];
-
-			if (away_x * away_x + away_z * away_z <= SCATTER_TEST_RADIUS_METERS * SCATTER_TEST_RADIUS_METERS && cell[MATERIAL_MAP_BASE] == MATERIAL_GRASS
-				&& cell[MATERIAL_MAP_SPARE] != MATERIAL_ROAD)
-			{
-				cell[MATERIAL_MAP_SPARE] = MATERIAL_SCATTER;
-			}
-		}
+		look++;
 	}
-	terrain_mark_materials_changed(terrain, 0, 0, terrain->size - 1, terrain->size - 1);
+	return (scatter_look_t)look;
 }
 
-static void unmark_cells(terrain_t *terrain)
+void scatter_test_stop(scatter_test_t *scatter)
 {
-	size_t cell_count = (size_t)terrain->size * (size_t)terrain->size;
+	gpu_buffer_t *buffers[7] = { scatter->vertex_buffer, scatter->index_buffer, scatter->tuft_buffer, scatter->group_buffer, scatter->shown_buffer,
+		scatter->count_buffer, scatter->argument_buffer };
 
-	for (size_t i = 0; i < cell_count; i++)
-	{
-		uint8_t *spare = &terrain->materials[i * TERRAIN_MATERIAL_BYTES + MATERIAL_MAP_SPARE];
-
-		if (*spare == MATERIAL_SCATTER)
-		{
-			*spare = MATERIAL_NONE;
-		}
-	}
-	terrain_mark_materials_changed(terrain, 0, 0, terrain->size - 1, terrain->size - 1);
-}
-
-void scatter_test_clear(scatter_test_t *scatter, terrain_t *terrain, terrain_renderer_t *renderer)
-{
-	gpu_buffer_t *buffers[6] = { scatter->vertex_buffer, scatter->index_buffer, scatter->tuft_buffer, scatter->shown_buffer, scatter->count_buffer,
-		scatter->argument_buffer };
-
-	for (int i = 0; i < 6; i++)
+	for (int i = 0; i < 7; i++)
 	{
 		if (buffers[i] != NULL)
 		{
@@ -744,52 +789,30 @@ void scatter_test_clear(scatter_test_t *scatter, terrain_t *terrain, terrain_ren
 	{
 		gpu_release_pipeline(scatter->pipeline);
 	}
-	if (scatter->tuft_count > 0 && terrain != NULL && terrain->materials != NULL)
-	{
-		unmark_cells(terrain);
-	}
-	if (renderer != NULL)
-	{
-		SDL_zeroa(renderer->scatter_window);
-	}
+	SDL_free(scatter->tiles);
+	SDL_free(scatter->laid);
+	SDL_free(scatter->groups);
 	SDL_zerop(scatter);
 }
 
-scatter_look_t scatter_test_look(const char *name)
+void scatter_test_forget(scatter_test_t *scatter)
 {
-	int look = 0;
-
-	while (look < SCATTER_LOOK_COUNT && SDL_strcasecmp(looks[look].name, name) != 0)
+	for (int i = 0; scatter->tiles != NULL && i < TILE_COUNT; i++)
 	{
-		look++;
+		scatter->tiles[i].placed = false;
 	}
-	return (scatter_look_t)look;
 }
 
-bool scatter_test_lay(scatter_test_t *scatter, terrain_t *terrain, terrain_renderer_t *renderer, scatter_look_t look, float x, float z)
+bool scatter_test_start(scatter_test_t *scatter, scatter_look_t look)
 {
-	uint64_t start = SDL_GetPerformanceCounter();
+	const uint32_t room[LEVEL_COUNT] = { SHOWN_ROOM_0, SHOWN_ROOM_1, SHOWN_ROOM_2 };
 	uint32_t arguments[DRAW_COUNT][DRAW_ARGUMENT_WORDS];
-	uint32_t shape_counts[SHAPE_COUNT];
-	uint32_t level_triangles[LEVEL_COUNT];
-	uint32_t tuft_count = 0;
 	uint32_t shown_first = 0;
 	tuft_mesh_t mesh;
-	tuft_t *tufts;
+	bool made;
 
-	scatter_test_clear(scatter, terrain, renderer);
-	if (terrain->materials == NULL)
-	{
-		return false;
-	}
-	tufts = place_tufts(terrain, &looks[look], x, z, &tuft_count, shape_counts);
-	if (tufts == NULL || tuft_count == 0)
-	{
-		SDL_free(tufts);
-		return false;
-	}
+	scatter_test_stop(scatter);
 	SDL_zero(mesh);
-	SDL_zeroa(level_triangles);
 	for (int shape = 0; shape < SHAPE_COUNT; shape++)
 	{
 		for (int level = 0; level < LEVEL_COUNT; level++)
@@ -801,65 +824,218 @@ bool scatter_test_lay(scatter_test_t *scatter, terrain_t *terrain, terrain_rende
 			add_tuft(&mesh, &looks[look], shape / SHAPES_PER_KIND, shape % SHAPES_PER_KIND, level);
 			draw[0] = mesh.index_count - draw[2];
 			draw[1] = 0;
-			// (room for every one of the shape at each level)
 			draw[4] = shown_first;
-			shown_first += shape_counts[shape];
-			level_triangles[level] += draw[0] / 3;
+			shown_first += room[level];
 		}
 	}
-	if (!mesh.failed && make_pipelines(scatter))
+	scatter->tiles = SDL_calloc(TILE_COUNT, sizeof(scatter_tile_t));
+	scatter->laid = SDL_malloc(sizeof(tuft_t) * TILE_CAPACITY * TILES_AT_ONCE);
+	scatter->groups = SDL_malloc(sizeof(uint32_t) * 2 * MOST_GROUPS);
+	made = !mesh.failed && scatter->tiles != NULL && scatter->laid != NULL && scatter->groups != NULL && make_pipelines(scatter);
+	if (made)
 	{
 		scatter->vertex_buffer = gpu_create_buffer(SDL_GPU_BUFFERUSAGE_VERTEX, mesh.vertex_count * (uint32_t)sizeof(tuft_vertex_t));
 		scatter->index_buffer = gpu_create_buffer(SDL_GPU_BUFFERUSAGE_INDEX, mesh.index_count * (uint32_t)sizeof(uint32_t));
-		scatter->tuft_buffer = gpu_create_buffer(SDL_GPU_BUFFERUSAGE_COMPUTE_STORAGE_READ, tuft_count * (uint32_t)sizeof(tuft_t));
+		scatter->tuft_buffer = gpu_create_buffer(SDL_GPU_BUFFERUSAGE_COMPUTE_STORAGE_READ, TILE_COUNT * TILE_CAPACITY * (uint32_t)sizeof(tuft_t));
+		scatter->group_buffer = gpu_create_buffer(SDL_GPU_BUFFERUSAGE_COMPUTE_STORAGE_READ, sizeof(uint32_t) * 2 * MOST_GROUPS);
 		scatter->shown_buffer = gpu_create_buffer(SDL_GPU_BUFFERUSAGE_VERTEX | SDL_GPU_BUFFERUSAGE_COMPUTE_STORAGE_WRITE,
 			shown_first * SHOWN_WORDS * (uint32_t)sizeof(uint32_t));
 		scatter->count_buffer = gpu_create_buffer(SDL_GPU_BUFFERUSAGE_COMPUTE_STORAGE_READ | SDL_GPU_BUFFERUSAGE_COMPUTE_STORAGE_WRITE, sizeof(arguments));
 		scatter->argument_buffer = gpu_create_buffer(SDL_GPU_BUFFERUSAGE_INDIRECT, sizeof(arguments));
+		made = scatter->vertex_buffer != NULL && scatter->index_buffer != NULL && scatter->tuft_buffer != NULL && scatter->group_buffer != NULL
+			&& scatter->shown_buffer != NULL && scatter->count_buffer != NULL && scatter->argument_buffer != NULL;
 	}
-	if (scatter->vertex_buffer == NULL || scatter->index_buffer == NULL || scatter->tuft_buffer == NULL || scatter->shown_buffer == NULL
-		|| scatter->count_buffer == NULL || scatter->argument_buffer == NULL)
+	if (made)
 	{
-		SDL_free(mesh.vertices);
-		SDL_free(mesh.indices);
-		SDL_free(tufts);
-		scatter_test_clear(scatter, terrain, renderer);
-		return false;
+		gpu_vram_name(scatter->tuft_buffer, "scatter trial");
+		gpu_vram_name(scatter->shown_buffer, "scatter trial");
+		gpu_upload_buffer(scatter->vertex_buffer, 0, mesh.vertices, sizeof(tuft_vertex_t) * mesh.vertex_count);
+		gpu_upload_buffer(scatter->index_buffer, 0, mesh.indices, sizeof(uint32_t) * mesh.index_count);
+		gpu_upload_buffer(scatter->count_buffer, 0, arguments, sizeof(arguments));
+		// (made on first use: here, not by many threads at once)
+		noise_lattice();
+		scatter->look = look;
+		scatter->on = true;
 	}
-	gpu_vram_name(scatter->tuft_buffer, "scatter trial");
-	gpu_vram_name(scatter->shown_buffer, "scatter trial");
-	gpu_upload_buffer(scatter->vertex_buffer, 0, mesh.vertices, sizeof(tuft_vertex_t) * mesh.vertex_count);
-	gpu_upload_buffer(scatter->index_buffer, 0, mesh.indices, sizeof(uint32_t) * mesh.index_count);
-	gpu_upload_buffer(scatter->tuft_buffer, 0, tufts, sizeof(tuft_t) * tuft_count);
-	gpu_upload_buffer(scatter->count_buffer, 0, arguments, sizeof(arguments));
 	SDL_free(mesh.vertices);
 	SDL_free(mesh.indices);
-	SDL_free(tufts);
-	scatter->tuft_count = tuft_count;
-	mark_cells(terrain, x, z);
-	renderer->scatter_window[0] = x;
-	renderer->scatter_window[1] = z;
-	renderer->scatter_window[2] = SCATTER_TEST_RADIUS_METERS;
-	renderer->scatter_window[3] = (float)look + 1.0f;
-	SDL_Log("The trial scatter, %s: %u tufts within %.0f m, laid in %.0f ms; a tuft has %u, %u, %u triangles on average (from 0, %.0f, %.0f m)", looks[look].name, tuft_count,
-		(double)SCATTER_TEST_RADIUS_METERS, (double)(SDL_GetPerformanceCounter() - start) * 1000.0 / (double)SDL_GetPerformanceFrequency(),
-		level_triangles[0] / SHAPE_COUNT, level_triangles[1] / SHAPE_COUNT, level_triangles[2] / SHAPE_COUNT, (double)LEVEL_1_METERS, (double)LEVEL_2_METERS);
-	return true;
+	if (!made)
+	{
+		SDL_LogError(SDL_LOG_CATEGORY_RENDER, "The trial scatter: its shaders or buffers are not there; the old grass instead");
+		scatter_test_stop(scatter);
+	}
+	return made;
 }
 
-static void dispatch(const scatter_test_t *scatter, const grass_world_t *world, cull_uniforms_t *uniforms, int mode, uint32_t threads)
+// A slot's tile round the eye: the one of all that share the slot (every
+// TILES_A_SIDE-th) that is nearest
+static int32_t tile_of_slot(int32_t slot, int32_t eye_tile)
+{
+	int32_t first = eye_tile - TILES_A_SIDE / 2;
+	int32_t ahead = (slot - first) % TILES_A_SIDE;
+
+	return first + (ahead < 0 ? ahead + TILES_A_SIDE : ahead);
+}
+
+// How near the eye a tile comes (level, meters)
+static float tile_distance(const scatter_tile_t *tile, vec3_t eye)
+{
+	float low_x = (float)tile->x * SCATTER_TEST_TILE_METERS;
+	float low_z = (float)tile->z * SCATTER_TEST_TILE_METERS;
+	float away_x = SDL_max(SDL_max(low_x - eye.x, eye.x - low_x - SCATTER_TEST_TILE_METERS), 0.0f);
+	float away_z = SDL_max(SDL_max(low_z - eye.z, eye.z - low_z - SCATTER_TEST_TILE_METERS), 0.0f);
+
+	return SDL_sqrtf(away_x * away_x + away_z * away_z);
+}
+
+// Whether the ground under a tile changed since the renderer last took it
+// up (its flags, not cleared yet: this runs before it does)
+static bool ground_changed(const terrain_t *terrain, const scatter_tile_t *tile)
+{
+	int32_t cell_x = (int32_t)(((float)tile->x + 0.5f) * SCATTER_TEST_TILE_METERS / terrain->cell_size_meters);
+	int32_t cell_z = (int32_t)(((float)tile->z + 0.5f) * SCATTER_TEST_TILE_METERS / terrain->cell_size_meters);
+	const terrain_chunk_t *chunk;
+
+	if (tile->x < 0 || tile->z < 0 || cell_x >= terrain->size || cell_z >= terrain->size)
+	{
+		return false;
+	}
+	chunk = &terrain->chunks[cell_z / TERRAIN_CHUNK_SIZE * terrain->chunks_per_side + cell_x / TERRAIN_CHUNK_SIZE];
+	return chunk->materials_changed || chunk->needs_shape_upload;
+}
+
+// Lays the tiles round the eye that are not there yet, or whose ground
+// changed, the nearest first, a few a frame
+static void lay_tiles(scatter_test_t *scatter, const terrain_t *terrain, vec3_t eye)
+{
+	int32_t eye_x = (int32_t)SDL_floorf(eye.x / SCATTER_TEST_TILE_METERS);
+	int32_t eye_z = (int32_t)SDL_floorf(eye.z / SCATTER_TEST_TILE_METERS);
+	uint64_t now = SDL_GetTicks();
+	int chosen[TILES_AT_ONCE];
+	float distances[TILES_AT_ONCE];
+	int chosen_count = 0;
+	int missing = 0;
+
+	for (int slot = 0; slot < TILE_COUNT; slot++)
+	{
+		scatter_tile_t *tile = &scatter->tiles[slot];
+		int32_t x = tile_of_slot(slot % TILES_A_SIDE, eye_x);
+		int32_t z = tile_of_slot(slot / TILES_A_SIDE, eye_z);
+		float distance;
+		int at;
+
+		if (tile->x != x || tile->z != z)
+		{
+			tile->x = x;
+			tile->z = z;
+			tile->placed = false;
+		}
+		tile->stale = tile->stale || (tile->placed && ground_changed(terrain, tile));
+		if (tile->placed && (!tile->stale || now < tile->placed_ticks + TILE_AGAIN_MILLISECONDS))
+		{
+			continue;
+		}
+		missing++;
+		// (kept in order, the nearest first)
+		distance = tile_distance(tile, eye);
+		if (chosen_count == TILES_AT_ONCE && distance >= distances[chosen_count - 1])
+		{
+			continue;
+		}
+		at = chosen_count < TILES_AT_ONCE ? chosen_count++ : chosen_count - 1;
+		for (; at > 0 && distances[at - 1] > distance; at--)
+		{
+			distances[at] = distances[at - 1];
+			chosen[at] = chosen[at - 1];
+		}
+		distances[at] = distance;
+		chosen[at] = slot;
+	}
+	if (missing >= MANY_TILES_MISSING)
+	{
+#pragma omp parallel for schedule(dynamic)
+		for (int i = 0; i < chosen_count; i++)
+		{
+			place_tile(terrain, &looks[scatter->look], &scatter->tiles[chosen[i]], (tuft_t *)scatter->laid + (size_t)i * TILE_CAPACITY);
+		}
+	}
+	else
+	{
+		chosen_count = SDL_min(chosen_count, TILES_A_FRAME);
+		for (int i = 0; i < chosen_count; i++)
+		{
+			place_tile(terrain, &looks[scatter->look], &scatter->tiles[chosen[i]], (tuft_t *)scatter->laid + (size_t)i * TILE_CAPACITY);
+		}
+	}
+	for (int i = 0; i < chosen_count; i++)
+	{
+		gpu_upload_buffer(scatter->tuft_buffer, (uint32_t)chosen[i] * TILE_CAPACITY * (uint32_t)sizeof(tuft_t),
+			(tuft_t *)scatter->laid + (size_t)i * TILE_CAPACITY, sizeof(tuft_t) * scatter->tiles[chosen[i]].below[256]);
+	}
+}
+
+// The tiles in view, each cut into groups of CULL_THREADS tufts, as many
+// as can show at its nearest: the groups' first tufts and counts, uploaded.
+// How many groups
+static uint32_t gather_groups(scatter_test_t *scatter, const frustum_t *frustum, vec3_t eye)
+{
+	uint32_t group_count = 0;
+
+	for (int slot = 0; slot < TILE_COUNT; slot++)
+	{
+		const scatter_tile_t *tile = &scatter->tiles[slot];
+		float low[3] = { (float)tile->x * SCATTER_TEST_TILE_METERS - 0.6f, tile->lowest - 0.3f, (float)tile->z * SCATTER_TEST_TILE_METERS - 0.6f };
+		float high[3] = { low[0] + SCATTER_TEST_TILE_METERS + 1.2f, tile->highest + 1.2f, low[2] + SCATTER_TEST_TILE_METERS + 1.2f };
+		float distance;
+		float kept;
+		uint32_t count;
+		bool seen = true;
+
+		if (!tile->placed || tile->below[256] == 0)
+		{
+			continue;
+		}
+		for (int i = 0; i < 6 && seen; i++)
+		{
+			const plane_t *plane = &frustum->planes[i];
+
+			// (its corner farthest inside that plane)
+			seen = plane->a * (plane->a > 0.0f ? high[0] : low[0]) + plane->b * (plane->b > 0.0f ? high[1] : low[1])
+				+ plane->c * (plane->c > 0.0f ? high[2] : low[2]) + plane->d >= 0.0f;
+		}
+		distance = tile_distance(tile, eye);
+		if (!seen || distance >= SCATTER_TEST_REACH_METERS)
+		{
+			continue;
+		}
+		// (as scatter_test.comp has it, from the nearest it can be: never fewer)
+		kept = SDL_min(FULL_METERS / SDL_max(distance, 0.01f), 1.0f) * (1.0f - smooth(FADE_FROM_METERS, SCATTER_TEST_REACH_METERS, distance));
+		count = tile->below[SDL_min((int)(kept / 0.87f * 255.0f) + 2, 256)];
+		for (uint32_t first = 0; first < count && group_count < MOST_GROUPS; first += CULL_THREADS)
+		{
+			scatter->groups[group_count * 2] = (uint32_t)slot * TILE_CAPACITY + first;
+			scatter->groups[group_count * 2 + 1] = SDL_min(count - first, (uint32_t)CULL_THREADS);
+			group_count++;
+		}
+	}
+	gpu_upload_buffer(scatter->group_buffer, 0, scatter->groups, sizeof(uint32_t) * 2 * group_count);
+	return group_count;
+}
+
+static void dispatch(const scatter_test_t *scatter, const grass_world_t *world, cull_uniforms_t *uniforms, int mode, uint32_t groups)
 {
 	// (what is not there: anything stands in, not read, as the blades' scatter has it)
-	gpu_sampled_texture_t samplers[5] =
+	gpu_sampled_texture_t samplers[6] =
 	{
 		{ world->variation_texture, gpu.linear_repeat },
 		{ world->sky_occlusion_texture != NULL ? world->sky_occlusion_texture : world->variation_texture, gpu.linear_clamp },
 		{ world->sky_layers_texture != NULL ? world->sky_layers_texture : world->variation_texture, gpu.linear_clamp },
 		{ world->cloud_shadow_texture != NULL ? world->cloud_shadow_texture : world->variation_texture, gpu.linear_repeat },
 		{ world->water_texture, gpu.nearest_clamp },
+		{ world->overlay_texture != NULL ? world->overlay_texture : world->variation_texture, gpu.nearest_clamp },
 	};
 	SDL_GPUStorageBufferReadWriteBinding read_write[2];
-	gpu_buffer_t *read_only[1] = { scatter->tuft_buffer };
+	gpu_buffer_t *read_only[2] = { scatter->tuft_buffer, scatter->group_buffer };
 	gpu_compute_pass_t *compute;
 
 	SDL_zeroa(read_write);
@@ -871,24 +1047,32 @@ static void dispatch(const scatter_test_t *scatter, const grass_world_t *world, 
 		return;
 	}
 	gpu_compute_pipeline(compute, scatter->cull_pipeline);
-	gpu_compute_textures(compute, 0, samplers, 5);
-	gpu_compute_read_buffers(compute, 0, read_only, 1);
+	gpu_compute_textures(compute, 0, samplers, 6);
+	gpu_compute_read_buffers(compute, 0, read_only, 2);
 	uniforms->control[0] = mode;
 	gpu_compute_push_block(0, world->scene, sizeof(*world->scene));
 	gpu_compute_push_block(1, uniforms, sizeof(*uniforms));
-	gpu_compute_dispatch(compute, (threads + CULL_THREADS - 1) / CULL_THREADS, 1, 1);
+	gpu_compute_dispatch(compute, groups, 1, 1);
 	gpu_compute_end(compute);
 }
 
-void scatter_test_prepare(scatter_test_t *scatter, const camera_t *camera, const grass_world_t *world)
+void scatter_test_prepare(scatter_test_t *scatter, const camera_t *camera, const terrain_t *terrain, const render_settings_t *render,
+	const grass_world_t *world)
 {
 	cull_uniforms_t uniforms;
 	frustum_t frustum = frustum_from_matrix(camera->view_projection);
+	uint32_t group_count;
 	gpu_copy_pass_t *copy;
 
 	scatter->prepared = false;
-	if (scatter->tuft_count == 0 || gpu_commands() == NULL || world->scene == NULL || world->variation_texture == NULL || world->water_texture == NULL
-		|| world->far_shadow_texture == NULL || world->near_shadow_texture == NULL)
+	if (!scatter->on || terrain->materials == NULL || gpu_commands() == NULL || world->scene == NULL || world->variation_texture == NULL
+		|| world->water_texture == NULL || world->far_shadow_texture == NULL || world->near_shadow_texture == NULL)
+	{
+		return;
+	}
+	lay_tiles(scatter, terrain, camera->eye_position);
+	group_count = gather_groups(scatter, &frustum, camera->eye_position);
+	if (group_count == 0)
 	{
 		return;
 	}
@@ -908,17 +1092,22 @@ void scatter_test_prepare(scatter_test_t *scatter, const camera_t *camera, const
 	uniforms.levels[1] = LEVEL_2_METERS;
 	uniforms.levels[2] = (float)world->map_size;
 	uniforms.levels[3] = world->cell_size_meters;
-	uniforms.control[1] = (int32_t)scatter->tuft_count;
+	uniforms.reach[0] = FADE_FROM_METERS;
+	uniforms.reach[1] = SCATTER_TEST_REACH_METERS;
+	uniforms.snow[0] = render->snow_height_fraction;
+	uniforms.snow[1] = render->snow_aspect_shift;
+	uniforms.snow[2] = world->max_height_meters;
+	uniforms.snow[3] = world->overlay_texture != NULL ? 1.0f : 0.0f;
+	uniforms.room[0] = SHOWN_ROOM_0;
+	uniforms.room[1] = SHOWN_ROOM_1;
+	uniforms.room[2] = SHOWN_ROOM_2;
 	uniforms.control[2] = DRAW_COUNT;
-	// (the frame's uploads go up only after this: what was laid since the
-	// last one has to be there before the shader reads it)
-	if (!scatter->uploaded)
-	{
-		gpu_flush_uploads();
-		scatter->uploaded = true;
-	}
-	dispatch(scatter, world, &uniforms, MODE_BEGIN, DRAW_COUNT);
-	dispatch(scatter, world, &uniforms, MODE_CULL, scatter->tuft_count);
+	// (the frame's uploads go up only after this: the tiles laid, the
+	// groups have to be there before the shader reads them)
+	gpu_flush_uploads();
+	dispatch(scatter, world, &uniforms, MODE_BEGIN, (DRAW_COUNT + CULL_THREADS - 1) / CULL_THREADS);
+	dispatch(scatter, world, &uniforms, MODE_CULL, group_count);
+	dispatch(scatter, world, &uniforms, MODE_END, (DRAW_COUNT + CULL_THREADS - 1) / CULL_THREADS);
 	copy = gpu_copy_begin();
 	if (copy == NULL)
 	{

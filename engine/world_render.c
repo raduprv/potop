@@ -395,7 +395,8 @@ static void mirror_grass_color(world_t *world)
 	static const float straw[3] = { 0.32f, 0.26f, 0.12f };
 	float dry = SDL_clamp(settings->grass_dry_share, 0.0f, 1.0f);
 	float gain = SDL_clamp(world->lit_render.water_mirror_grass, 0.0f, 4.0f);
-	bool grass = settings->grass && !world->grass_hidden && !skipped(world, WORLD_SKIP_GRASS);
+	// (the trial scatter's ground has its grass's color already)
+	bool grass = settings->grass && !world->grass_hidden && !skipped(world, WORLD_SKIP_GRASS) && !world->scatter_test.on;
 
 	for (int c = 0; c < 3; c++)
 	{
@@ -1546,7 +1547,8 @@ static void render_frame(world_t *world, camera_t *camera, const world_render_op
 		frame_profile_end(FRAME_OBJECTS_CULL, cull_start);
 		trace_mark("objects culled");
 		// (the editor's grass layer hidden: not made either, not only not drawn)
-		if (!world->grass_hidden && !skipped(world, WORLD_SKIP_GRASS))
+		// (the trial scatter in place of the blades, where it is on)
+		if (!world->grass_hidden && !skipped(world, WORLD_SKIP_GRASS) && !world->scatter_test.on)
 		{
 			gpu_timer_begin(&world->gpu_timer, GPU_PASS_GRASS_SCATTER);
 			grass_prepare(&world->grass, camera, &world->lit_render, &world->settings->objects, &grass_world, culling);
@@ -1561,10 +1563,12 @@ static void render_frame(world_t *world, camera_t *camera, const world_render_op
 		grass_prepare_counts(&world->grass, &grass_world, culling);
 		objects_prepare_finish(&world->objects);
 		grass_prepare_finish(&world->grass, culling);
-		if (world->scatter_test.tuft_count > 0)
+		world->renderer.scatter_look = world->scatter_test.on ? (int)world->scatter_test.look + 1 : 0;
+		world->scatter_test.prepared = false;
+		if (world->scatter_test.on && world->settings->objects.grass && !world->grass_hidden && !skipped(world, WORLD_SKIP_GRASS))
 		{
 			gpu_timer_begin(&world->gpu_timer, GPU_PASS_SCATTER_PLACE);
-			scatter_test_prepare(&world->scatter_test, camera, &grass_world);
+			scatter_test_prepare(&world->scatter_test, camera, &world->terrain, &world->lit_render, &grass_world);
 			gpu_timer_end(&world->gpu_timer, GPU_PASS_SCATTER_PLACE);
 		}
 		trace_mark("grass");
@@ -1729,7 +1733,7 @@ static void render_frame(world_t *world, camera_t *camera, const world_render_op
 			grass_draw(&world->grass, pass, &world->lit_render, &world->settings->objects, &grass_world);
 			gpu_timer_end(&world->gpu_timer, GPU_PASS_GRASS_DRAW);
 		}
-		if (world->scatter_test.tuft_count > 0)
+		if (world->scatter_test.prepared)
 		{
 			gpu_timer_begin(&world->gpu_timer, GPU_PASS_SCATTER_DRAW);
 			gpu_timer_count_begin(GPU_PASS_SCATTER_DRAW);

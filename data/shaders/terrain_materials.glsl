@@ -209,7 +209,7 @@ void terrain_material_patches(float weights[MATERIAL_COUNT], vec2 world_xz, floa
 
 // How much turf the trial scatter's ground has there (0..1): patches over
 // some meters, their sides ragged. The tufts are placed by the same
-// (scatter_test.c's turf_at). look: scatter_window's w
+// (scatter_test.c's turf_at). look: scatter_ground's x
 float scatter_turf(vec2 world_xz, float look)
 {
 	float broad = value_noise(world_xz * 0.28 + vec2(31.0, 11.0));

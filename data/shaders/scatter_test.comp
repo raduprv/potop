@@ -8,7 +8,8 @@
 // written into its shape's list at the level of detail it has there.
 //
 //   MODE_BEGIN  a thread a draw: its instances back to none
-//   MODE_CULL   a thread a tuft
+//   MODE_CULL   a group a run of a tile's tufts (groups), a thread a tuft
+//   MODE_END    a thread a draw: no more instances than it has room for
 //
 // A tuft shown (scatter_test.vert's instance), five words: its foot (float
 // bits); bytes: its turn, its size, how much wider, its own number; bytes:
@@ -19,6 +20,7 @@ layout(local_size_x = 64) in;
 
 #define MODE_BEGIN 1
 #define MODE_CULL 2
+#define MODE_END 3
 #define LEVEL_COUNT 3u
 #define DRAW_WORDS 5u
 #define SHOWN_WORDS 5u
@@ -28,7 +30,7 @@ layout(local_size_x = 64) in;
 #define LEAST_SIZE 0.5
 #define SIZE_RANGE 1.1
 // The widest a tuft's blades grow, thinned out (its byte's 255)
-#define MOST_WIDER 4.0
+#define MOST_WIDER 5.0
 // A tuft reaches this far from its middle (meters, at size 1)
 #define TUFT_MIDDLE_METERS 0.33
 #define TUFT_RADIUS_METERS 0.55
@@ -38,6 +40,7 @@ layout(set = TEXTURE_SET, binding = 1) uniform sampler2D sky_occlusion_texture;
 layout(set = TEXTURE_SET, binding = 2) uniform sampler2D sky_layers_texture;
 layout(set = TEXTURE_SET, binding = 3) uniform sampler2D cloud_shadow_texture;
 layout(set = TEXTURE_SET, binding = 4) uniform sampler2D water_texture;         // RG32F: the water on the ground (meters)
+layout(set = TEXTURE_SET, binding = 5) uniform sampler2D overlay_texture;       // R16F: the snow on it (ground_overlay.h)
 #define SKY_OCCLUSION_NO_GROUND
 #include "sky_occlusion.glsl"
 #define CLOUD_SHADOW_TEXTURE
@@ -45,7 +48,8 @@ layout(set = TEXTURE_SET, binding = 4) uniform sampler2D water_texture;         
 #include "clouds.glsl"
 
 // (after the samplers: grass_body.glsl tells why)
-layout(std430, set = READONLY_SET, binding = 5) readonly buffer tuft_buffer { uint tufts[]; };
+layout(std430, set = READONLY_SET, binding = 6) readonly buffer tuft_buffer { uint tufts[]; };
+layout(std430, set = READONLY_SET, binding = 7) readonly buffer group_buffer { uvec2 groups[]; };   // a first tuft, how many
 layout(std430, set = READWRITE_SET, binding = 0) buffer shown_buffer { uint shown[]; };
 layout(std430, set = READWRITE_SET, binding = 1) buffer count_buffer { uint draws[]; };
 
@@ -54,7 +58,10 @@ layout(std140, set = UNIFORM_SET, binding = 1) uniform cull_block
 	vec4 planes[6];            // the view's (inside: dot(plane.xyz, p) + plane.w >= 0)
 	vec4 eye;                  // xyz; w: out to here all of them stand, then they thin out
 	vec4 levels;               // level 1 from, level 2 from (meters); cells a side, a cell (meters)
-	ivec4 control;             // mode, tufts, draws, -
+	vec4 reach;                // they thin to none between x and y (meters)
+	vec4 snow;                 // the snow line (of the highest ground), its shift with the sun, the highest ground (meters), 1 the snow's map is there
+	uvec4 room;                // the instances a draw has room for, at each level
+	ivec4 control;             // mode, -, draws, -
 };
 
 void main()
@@ -69,10 +76,21 @@ void main()
 		}
 		return;
 	}
-	if (index >= uint(control.y))
+	if (control.x == MODE_END)
+	{
+		if (index < uint(control.z))
+		{
+			draws[index * DRAW_WORDS + 1u] = min(draws[index * DRAW_WORDS + 1u], room[index % LEVEL_COUNT]);
+		}
+		return;
+	}
+	uvec2 group = groups[gl_WorkGroupID.x];
+
+	if (gl_LocalInvocationID.x >= group.y)
 	{
 		return;
 	}
+	index = group.x + gl_LocalInvocationID.x;
 	uint first = index * TUFT_WORDS;
 	uvec4 tuft = uvec4(tufts[first], tufts[first + 1u], tufts[first + 2u], tufts[first + 3u]);
 	vec3 foot = uintBitsToFloat(tuft.xyz);
@@ -80,7 +98,11 @@ void main()
 	float away = length(foot - eye.xyz);
 	// Fewer the farther, each as much wider; each shrinks to nothing as the
 	// share kept nears its threshold (quickly: few are seen half grown)
-	float kept = min(eye.w / max(away, 0.01), 1.0);
+	// (and to none at their reach. Level distances, as scatter_test.c's
+	// gather_groups has them)
+	float level_away = length(foot.xz - eye.xz);
+	float thinned = min(eye.w / max(level_away, 0.01), 1.0);
+	float kept = thinned * (1.0 - smoothstep(reach.x, reach.y, level_away));
 	float threshold = max(bytes.z * 0.87, 0.001);
 	float grown = clamp((kept / threshold - 1.0) / 0.08, 0.0, 1.0);
 
@@ -98,6 +120,22 @@ void main()
 			return;
 		}
 	}
+	vec2 rise = unpackSnorm2x16(tufts[first + 4u]) * 2.0;
+	// Under the snow none: by its line (terrain_materials.glsl's
+	// terrain_snow_line_amount, without its waver) and by what has fallen
+	{
+		vec3 normal = normalize(vec3(-rise.x, 1.0, -rise.y));
+		float sun_facing = dot(normal.xz, normalize(sun_direction.xz + vec2(1e-5)));
+
+		if (foot.y > (snow.x + snow.y * sun_facing) * snow.z && normal.y > 0.5)
+		{
+			return;
+		}
+		if (snow.w > 0.5 && textureLod(overlay_texture, (foot.xz / levels.w + 0.5) / levels.z, 0.0).r > 0.5)
+		{
+			return;
+		}
+	}
 	if (textureLod(water_texture, (foot.xz / levels.w + 0.5) / levels.z, 0.0).r > 0.25)
 	{
 		return;
@@ -107,13 +145,19 @@ void main()
 	float level_distance = away * (0.9 + 0.2 * own);
 	uint level = level_distance < levels.x ? 0u : (level_distance < levels.y ? 1u : 2u);
 	uint draw = ((tuft.w >> 24u) * LEVEL_COUNT + level) * DRAW_WORDS;
-	uint place = (draws[draw + 4u] + atomicAdd(draws[draw + 1u], 1u)) * SHOWN_WORDS;
+	uint own_place = atomicAdd(draws[draw + 1u], 1u);
+
+	if (own_place >= room[level])
+	{
+		return;
+	}
+	uint place = (draws[draw + 4u] + own_place) * SHOWN_WORDS;
 	float sun = cloud_light(middle, sun_direction);
 	float sky = sky_seen(sky_seen_raw_above(foot.xz, TUFT_MIDDLE_METERS * size, false));
 
 	shown[place] = tuft.x;
 	shown[place + 1u] = tuft.y;
 	shown[place + 2u] = tuft.z;
-	shown[place + 3u] = packUnorm4x8(vec4(bytes.y, size / (LEAST_SIZE + SIZE_RANGE), clamp((1.0 / kept - 1.0) / (MOST_WIDER - 1.0), 0.0, 1.0), own));
-	shown[place + 4u] = packUnorm4x8(vec4(sun, sky, clamp(unpackSnorm2x16(tufts[first + 4u]) * 0.5 + 0.5, 0.0, 1.0)));
+	shown[place + 3u] = packUnorm4x8(vec4(bytes.y, size / (LEAST_SIZE + SIZE_RANGE), clamp((1.0 / thinned - 1.0) / (MOST_WIDER - 1.0), 0.0, 1.0), own));
+	shown[place + 4u] = packUnorm4x8(vec4(sun, sky, clamp(rise * 0.25 + 0.5, 0.0, 1.0)));
 }

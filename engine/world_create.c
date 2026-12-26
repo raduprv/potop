@@ -81,6 +81,7 @@ bool world_create(world_t *world)
 		SDL_LogWarn(SDL_LOG_CATEGORY_APPLICATION, "Rain: the drops and the rainbow cannot be drawn");
 	}
 	grass_create(&world->grass);
+	scatter_test_start(&world->scatter_test, SCATTER_LOOK_GREEN);
 	grass_mask_create(&world->grass_mask);
 	ground_overlay_create(&world->ground_overlay);
 	water_ice_create(&world->ice);
@@ -221,7 +222,7 @@ void world_destroy(world_t *world)
 		ray_scene_destroy(&world->ray_scene);
 		puddles_destroy(&world->puddles);
 		grass_destroy(&world->grass);
-		scatter_test_clear(&world->scatter_test, NULL, NULL);
+		scatter_test_stop(&world->scatter_test);
 		grass_mask_destroy(&world->grass_mask);
 		ground_overlay_destroy(&world->ground_overlay);
 		water_ice_destroy(&world->ice);
