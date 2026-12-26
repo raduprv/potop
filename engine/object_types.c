@@ -2,6 +2,7 @@
 
 #include "object_types.h"
 #include "ini_parser.h"
+#include "soils.h"
 #include "terrain.h"
 #include "materials.h"
 #include "file_io.h"
@@ -54,7 +55,7 @@ static void set_compiled_defaults(object_types_t *types)
 	defaults->module_part = -1;
 	// Negative: the brush plants as densely as the map is populated
 	defaults->brush_per_hectare = -1.0f;
-	defaults->spawn_soils = (uint8_t)((1u << SOIL_TYPE_COUNT) - 1);
+	defaults->spawn_soils = soils_all_mask();
 	defaults->spawn_slope_maximum_degrees = 90.0f;
 	defaults->spawn_height_minimum = 0.0f;
 	defaults->spawn_height_maximum = 1.0f;
@@ -122,46 +123,6 @@ bool object_types_category_plantable(const object_types_t *types, int category)
 		}
 	}
 	return false;
-}
-
-static bool parse_soils(const char *value, uint8_t *mask_out)
-{
-	char buffer[128];
-	char *items[8];
-	int count;
-	uint8_t mask = 0;
-
-	SDL_strlcpy(buffer, value, sizeof(buffer));
-	count = ini_split_list(buffer, items, 8);
-	for (int i = 0; i < count; i++)
-	{
-		if (SDL_strcasecmp(items[i], "all") == 0)
-		{
-			mask = (uint8_t)((1u << SOIL_TYPE_COUNT) - 1);
-		}
-		else if (SDL_strcasecmp(items[i], "sand") == 0)
-		{
-			mask |= 1u << SOIL_SAND;
-		}
-		else if (SDL_strcasecmp(items[i], "earth") == 0)
-		{
-			mask |= 1u << SOIL_EARTH;
-		}
-		else if (SDL_strcasecmp(items[i], "clay") == 0)
-		{
-			mask |= 1u << SOIL_CLAY;
-		}
-		else if (SDL_strcasecmp(items[i], "rock") == 0)
-		{
-			mask |= 1u << SOIL_ROCK;
-		}
-		else
-		{
-			return false;
-		}
-	}
-	*mask_out = mask;
-	return true;
 }
 
 static bool parse_float(const char *value, float *out)
@@ -576,7 +537,7 @@ static bool apply_key(object_types_t *types, object_type_t *type, bool in_defaul
 	}
 	if (SDL_strcmp(key, "spawn_soils") == 0)
 	{
-		return parse_soils(value, &type->spawn_soils);
+		return soils_parse_mask(value, &type->spawn_soils);
 	}
 	if (SDL_strcmp(key, "spawn_slope_maximum_degrees") == 0)
 	{

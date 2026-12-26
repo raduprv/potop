@@ -4,6 +4,7 @@
 #include "water_gpu.h"
 #include "objects.h"
 #include "profile.h"
+#include "soils.h"
 #include "water.h"
 
 #include "math3d.h"
@@ -1133,6 +1134,19 @@ static void upload_water_tile(water_t *water, int32_t tile)
 	upload_tile_array(water, state->buffers[BUFFER_SEDIMENT], water->sediment, sizeof(int32_t), tile);
 }
 
+// The soils as the card knows them: the first four alone (soil_kinds)
+static void upload_soils_tile(water_t *water, const terrain_t *terrain, int32_t tile)
+{
+	uint8_t *soils = (uint8_t *)(void *)water->gpu->scratch;
+
+	pack_tile(water, terrain->soil_types, sizeof(uint8_t), tile, soils);
+	for (int32_t i = 0; i < TILE_CELLS; i++)
+	{
+		soils[i] = (uint8_t)soil_kinds[SDL_min(soils[i], SOIL_TYPE_COUNT - 1)].water_as;
+	}
+	gpu_upload_buffer(water->gpu->soil_buffer, tile_offset(tile, sizeof(uint8_t)), soils, TILE_CELLS);
+}
+
 static void upload_terrain_tile(water_t *water, const terrain_t *terrain, int32_t tile)
 {
 	water_gpu_t *state = water->gpu;
@@ -1141,7 +1155,7 @@ static void upload_terrain_tile(water_t *water, const terrain_t *terrain, int32_
 	int32_t start_y = (tile / water->tiles_per_side) * WATER_TILE_SIZE;
 
 	upload_tile_array(water, state->buffers[BUFFER_HEIGHT], terrain->heights, sizeof(int32_t), tile);
-	upload_tile_array(water, state->soil_buffer, terrain->soil_types, sizeof(uint8_t), tile);
+	upload_soils_tile(water, terrain, tile);
 	for (int32_t y = 0; y < WATER_TILE_SIZE; y++)
 	{
 		for (int32_t x = 0; x < WATER_TILE_SIZE; x++)

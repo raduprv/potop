@@ -1,6 +1,7 @@
 // The game's user interface. See ui.h.
 
 #include "ui.h"
+#include "soils.h"
 #include "ui_widgets.h"
 
 #include "cloud_weather.h"
@@ -781,15 +782,10 @@ static void brush_options(ui_t *ui, const ui_view_t *view)
 
 	if (uses_soil)
 	{
-		static const char *soil_labels[SOIL_TYPE_COUNT] = { "Sand", "Earth", "Clay", "Rock" };
-		static const char *soil_icons[SOIL_TYPE_COUNT] = { "soil_sand", "soil_earth", "soil_clay", "soil_rock" };
-		static const char *soil_tooltips[SOIL_TYPE_COUNT] = { "Sand (5): washes away easily", "Earth (6)", "Clay (7): holds water back",
-			"Rock (8): does not erode" };
-
 		nk_layout_row_dynamic(context, ROW_HEIGHT, SOIL_TYPE_COUNT);
 		for (int soil = 0; soil < SOIL_TYPE_COUNT; soil++)
 		{
-			if (tool_button(ui, soil_icons[soil], soil_labels[soil], soil_tooltips[soil], tools->current_soil == (soil_type_t)soil))
+			if (tool_button(ui, soil_kinds[soil].icon, soil_kinds[soil].label, soil_kinds[soil].tooltip, tools->current_soil == (soil_type_t)soil))
 			{
 				tools->current_soil = (soil_type_t)soil;
 			}

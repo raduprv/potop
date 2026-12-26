@@ -149,6 +149,7 @@ static void handle_key_down(input_state_t *input, SDL_Keycode key, SDL_Keymod mo
 		case SDLK_6:
 		case SDLK_7:
 		case SDLK_8:
+		case SDLK_9:
 			input->select_soil = (int)(key - SDLK_5);
 			break;
 		case SDLK_LEFTBRACKET:

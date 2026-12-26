@@ -30,7 +30,7 @@ layout(set = TEXTURE_SET, binding = 4) uniform sampler2DArray stone_normal_array
 layout(location = 0) centroid in vec3 world_position;
 layout(location = 1) centroid in vec3 local_normal;
 layout(location = 2) centroid in vec3 picture_position;
-layout(location = 3) centroid in float light;
+layout(location = 3) centroid in vec3 light;
 layout(location = 4) centroid in float haze;
 layout(location = 5) centroid in float height;
 layout(location = 6) flat in vec4 lit;

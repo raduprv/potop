@@ -993,6 +993,8 @@ bool potop_frame_begin(potop_t *potop, potop_input_t *input_out, float *seconds_
 		// 1..4 are the sandbox's tools, 5..8 its soils: to the game, 1..8
 		int number = input->select_tool >= 0 ? input->select_tool : (input->select_soil >= 0 ? 4 + input->select_soil : -1);
 
+		// (9 is a soil's alone)
+		number = number < 8 ? number : -1;
 		if (number >= 0 && potop->session.dialog.open)
 		{
 			// Talking: the numbers answer

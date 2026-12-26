@@ -1,12 +1,32 @@
 // How each soil behaves: water absorption, friction, erosion, collapse.
 // Read from data/soils.ini, one section per soil (sand, earth, clay, rock,
-// silt), on top of compiled-in defaults. materials.ini says what the ground
+// silt; the others are one of these to the water: soil_kinds), on top of compiled-in defaults. materials.ini says what the ground
 // looks like; soils.ini says what it does.
 
 #ifndef SOILS_H
 #define SOILS_H
 
 #include "terrain.h"
+
+// What a soil is, a line each (soils.c): the engine and the editor go by
+// these, so that a new one is a soil_type_t, a line and a material
+typedef struct
+{
+	const char *name;              // in the ini files
+	const char *label;             // on the editor's button
+	const char *icon;              // ui.ini's key
+	const char *tooltip;
+	int material;                  // what it shows bare (material_type_t)
+	// The soil it is to the water: how it soaks, drags, erodes. The card's
+	// simulation knows the first four alone. Itself: its own section of
+	// soils.ini; another: that one's
+	soil_type_t water_as;
+	// Whether "all" soils, and an object type that names none, mean it too:
+	// not where only what is told to grows
+	bool among_all;
+} soil_kind_t;
+
+extern const soil_kind_t soil_kinds[SOIL_TYPE_COUNT];
 
 typedef struct
 {
@@ -62,5 +82,11 @@ void soils_set_defaults(soil_settings_t *settings);
 void soils_load(soil_settings_t *settings);
 
 const char *soils_name(int soil);
+
+// A list of soils' names, comma separated, or all, as a bit each
+// (1 << soil_type_t). False: one it does not know
+bool soils_parse_mask(const char *value, uint8_t *mask_out);
+// What none named means
+uint8_t soils_all_mask(void);
 
 #endif

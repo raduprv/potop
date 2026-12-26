@@ -2,6 +2,7 @@
 
 #include "layouts.h"
 #include "ini_parser.h"
+#include "soils.h"
 
 #include <SDL3/SDL.h>
 
@@ -29,7 +30,7 @@ static void set_layout_defaults(layout_t *layout, const char *name)
 	SDL_strlcpy(layout->name, name, sizeof(layout->name));
 	layout->footprint_meters = 10.0f;
 	layout->orient = LAYOUT_ORIENT_RANDOM;
-	layout->spawn_soils = (uint8_t)((1u << SOIL_TYPE_COUNT) - 1);
+	layout->spawn_soils = soils_all_mask();
 	layout->flatness_meters = 3.0f;
 	layout->spawn_height_maximum = 1.0f;
 	layout->spacing_meters = 20.0f;
@@ -80,42 +81,6 @@ static bool parse_float_pair(const char *value, float *first, float *second)
 	}
 	*second = *first;
 	return count < 2 || ini_value_to_float(items[1], second);
-}
-
-static bool parse_soils(const char *value, uint8_t *mask_out)
-{
-	static const char *names[SOIL_TYPE_COUNT] = { "sand", "earth", "clay", "rock" };
-	char buffer[128];
-	char *items[8];
-	int count;
-	uint8_t mask = 0;
-
-	SDL_strlcpy(buffer, value, sizeof(buffer));
-	count = ini_split_list(buffer, items, 8);
-	for (int i = 0; i < count; i++)
-	{
-		bool known = false;
-
-		if (SDL_strcasecmp(items[i], "all") == 0)
-		{
-			mask = (uint8_t)((1u << SOIL_TYPE_COUNT) - 1);
-			continue;
-		}
-		for (int soil = 0; soil < SOIL_TYPE_COUNT; soil++)
-		{
-			if (SDL_strcasecmp(items[i], names[soil]) == 0)
-			{
-				mask |= (uint8_t)(1u << soil);
-				known = true;
-			}
-		}
-		if (!known)
-		{
-			return false;
-		}
-	}
-	*mask_out = mask;
-	return true;
 }
 
 // "name:weight, name, ..." (weight 1 if left out); names joined by a comma
@@ -416,7 +381,7 @@ static bool apply_layout_key(layout_t *layout, const char *key, const char *valu
 	}
 	if (SDL_strcmp(key, "spawn_soils") == 0)
 	{
-		return parse_soils(value, &layout->spawn_soils);
+		return soils_parse_mask(value, &layout->spawn_soils);
 	}
 	if (SDL_strcmp(key, "flatness_meters") == 0)
 	{

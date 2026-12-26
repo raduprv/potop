@@ -12,6 +12,7 @@
 #include "road_test.h"
 #include "scatter_stones.h"
 #include "scatter_test.h"
+#include "soils.h"
 
 #define LOOKED_AT_METERS 500.0f
 #define SPAWNED_MOST 64                    // "spawn"'s, at once
@@ -2107,6 +2108,33 @@ void console_run_command(console_t *console, potop_t *potop, const char *line, c
 			{
 				SDL_LogError(SDL_LOG_CATEGORY_APPLICATION, "road_test: the road could not be made");
 			}
+		}
+	}
+	else if (SDL_strcmp(command, "arizona") == 0)
+	{
+		// (the brush is half way to nothing at 0.62 of its radius: made as
+		// much wider, so that its edge comes where it was asked)
+		const float brush_share = 0.62f;
+		float eye_x = potop->camera.first_person ? potop->camera.walker_x : potop->camera.target_x;
+		float eye_z = potop->camera.first_person ? potop->camera.walker_z : potop->camera.target_z;
+		float radius_meters;
+		int soil = has_second ? -1 : SOIL_ARID;
+
+		for (int i = 0; i < SOIL_TYPE_COUNT && has_second; i++)
+		{
+			soil = SDL_strcmp(second, soil_kinds[i].name) == 0 ? i : soil;
+		}
+		if (!has_first || !read_number(first, &radius_meters) || radius_meters <= 0.0f || soil < 0)
+		{
+			SDL_Log("arizona <radius in meters> [soil's name: arid without one]");
+		}
+		else if (!edit_terrain(&potop->world, EDIT_PAINT_SOIL, eye_x, eye_z, radius_meters / brush_share, 0.0f, (soil_type_t)soil, 0.0f))
+		{
+			SDL_Log("arizona: a baked map's ground stays as it is, open the .active one");
+		}
+		else
+		{
+			SDL_Log("The ground is %s now, %.0f m round you", soil_kinds[soil].name, (double)radius_meters);
 		}
 	}
 	else if (SDL_strcmp(command, "scatter_stones") == 0)

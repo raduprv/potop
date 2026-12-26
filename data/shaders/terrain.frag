@@ -578,7 +578,8 @@ vec3 debug_material_color(int material)
 		vec3(0.45, 0.25, 0.1),  // needles
 		vec3(0.85, 0.5, 0.1),   // leaves
 		vec3(0.6, 0.55, 0.4),   // trampled
-		vec3(0.45, 0.35, 0.25)); // trampled dirt
+		vec3(0.45, 0.35, 0.25), // trampled dirt
+		vec3(0.8, 0.35, 0.15)); // arid
 
 	return colors[clamp(material, 0, MATERIAL_COUNT - 1)];
 }

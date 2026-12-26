@@ -2,14 +2,76 @@
 
 #include "soils.h"
 #include "ini_parser.h"
+#include "materials.h"
 
 #include <SDL3/SDL.h>
 
-static const char *soil_names[SOIL_PROPERTY_COUNT] = { "sand", "earth", "clay", "rock", "silt" };
+const soil_kind_t soil_kinds[SOIL_TYPE_COUNT] =
+{
+	[SOIL_SAND] = { "sand", "Sand", "soil_sand", "Sand (5): washes away easily", MATERIAL_SAND, SOIL_SAND, true },
+	[SOIL_EARTH] = { "earth", "Earth", "soil_earth", "Earth (6)", MATERIAL_DIRT, SOIL_EARTH, true },
+	[SOIL_CLAY] = { "clay", "Clay", "soil_clay", "Clay (7): holds water back", MATERIAL_CLAY, SOIL_CLAY, true },
+	[SOIL_ROCK] = { "rock", "Rock", "soil_rock", "Rock (8): does not erode", MATERIAL_ROCK, SOIL_ROCK, true },
+	[SOIL_ARID] = { "arid", "Arid", "soil_arid", "Arid (9): a dry land's red earth, for cacti; to the water it is earth", MATERIAL_ARID, SOIL_EARTH, false },
+};
+
+// (a bit a soil: soils_parse_mask; the card's four soils)
+SDL_COMPILE_TIME_ASSERT(soils_fit_a_mask, SOIL_TYPE_COUNT <= 8);
 
 const char *soils_name(int soil)
 {
-	return (soil >= 0 && soil < SOIL_PROPERTY_COUNT) ? soil_names[soil] : "?";
+	return soil >= 0 && soil < SOIL_TYPE_COUNT ? soil_kinds[soil].name : (soil == SOIL_SILT ? "silt" : "?");
+}
+
+uint8_t soils_all_mask(void)
+{
+	uint8_t mask = 0;
+
+	for (int soil = 0; soil < SOIL_TYPE_COUNT; soil++)
+	{
+		mask |= (uint8_t)(soil_kinds[soil].among_all ? 1u << soil : 0u);
+	}
+	return mask;
+}
+
+bool soils_parse_mask(const char *value, uint8_t *mask_out)
+{
+	char buffer[128];
+	char *items[8];
+	int count;
+	uint8_t mask = 0;
+
+	SDL_strlcpy(buffer, value, sizeof(buffer));
+	count = ini_split_list(buffer, items, 8);
+	for (int i = 0; i < count; i++)
+	{
+		bool known = SDL_strcasecmp(items[i], "all") == 0;
+
+		mask |= known ? soils_all_mask() : 0;
+		for (int soil = 0; soil < SOIL_TYPE_COUNT; soil++)
+		{
+			if (SDL_strcasecmp(items[i], soil_kinds[soil].name) == 0)
+			{
+				mask |= (uint8_t)(1u << soil);
+				known = true;
+			}
+		}
+		if (!known)
+		{
+			return false;
+		}
+	}
+	*mask_out = mask;
+	return true;
+}
+
+// Those that are another one to the water have its properties
+static void share_properties(soil_settings_t *settings)
+{
+	for (int soil = 0; soil < SOIL_TYPE_COUNT; soil++)
+	{
+		settings->soils[soil] = settings->soils[soil_kinds[soil].water_as];
+	}
 }
 
 static void set_soil(soil_properties_t *soil, float infiltration, float capacity, float friction, float critical_speed,
@@ -44,6 +106,7 @@ void soils_set_defaults(soil_settings_t *settings)
 	settings->soil_depth_minimum_meters = 0.3f;
 	settings->soil_depth_maximum_meters = 4.0f;
 	settings->erosion_smoothing = 0.5f;
+	share_properties(settings);
 }
 
 static bool soil_key_callback(void *user_data, const char *section, const char *key, const char *value)
@@ -68,7 +131,7 @@ static bool soil_key_callback(void *user_data, const char *section, const char *
 
 	for (int i = 0; i < SOIL_PROPERTY_COUNT; i++)
 	{
-		if (SDL_strcmp(section, soil_names[i]) == 0)
+		if (SDL_strcmp(section, soils_name(i)) == 0)
 		{
 			soil = &settings->soils[i];
 		}
@@ -89,4 +152,5 @@ static bool soil_key_callback(void *user_data, const char *section, const char *
 void soils_load(soil_settings_t *settings)
 {
 	ini_parse_data_file("soils.ini", soil_key_callback, settings);
+	share_properties(settings);
 }

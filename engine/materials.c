@@ -35,7 +35,7 @@ typedef struct
 } material_description_t;
 
 static const char *material_names[MATERIAL_COUNT] = { "grass", "dirt", "rock", "sand", "clay", "snow", "silt", "needles", "leaves", "trampled",
-	"trampled_dirt" };
+	"trampled_dirt", "arid" };
 
 const char *materials_name(material_type_t material)
 {
@@ -118,10 +118,19 @@ static void set_default_descriptions(material_description_t descriptions[MATERIA
 	set_color(descriptions[MATERIAL_TRAMPLED_DIRT].fallback_dark, 70, 52, 36);
 	set_color(descriptions[MATERIAL_TRAMPLED_DIRT].fallback_light, 116, 90, 64);
 
+	// (make_textures.sh's; not in an older materials.ini: as good without)
+	SDL_strlcpy(descriptions[MATERIAL_ARID].texture_names[0], "arid_01", sizeof(descriptions[MATERIAL_ARID].texture_names[0]));
+	descriptions[MATERIAL_ARID].texture_name_count = 1;
+	descriptions[MATERIAL_ARID].tiling_meters = 4.0f;
+	descriptions[MATERIAL_ARID].macro_tiling_meters = 4.0f;
+	descriptions[MATERIAL_ARID].fallback_period = 8;
+	set_color(descriptions[MATERIAL_ARID].fallback_dark, 128, 84, 58);
+	set_color(descriptions[MATERIAL_ARID].fallback_light, 176, 126, 90);
+
 	// Patches: big soft ones of grass and snow, smaller ragged ones of the
 	// bare grounds
 	{
-		static const float patch_meters[MATERIAL_COUNT] = { 4.0f, 2.0f, 3.0f, 3.0f, 2.5f, 5.0f, 2.0f, 2.0f, 2.0f, 3.0f, 1.5f };
+		static const float patch_meters[MATERIAL_COUNT] = { 4.0f, 2.0f, 3.0f, 3.0f, 2.5f, 5.0f, 2.0f, 2.0f, 2.0f, 3.0f, 1.5f, 3.0f };
 
 		for (int i = 0; i < MATERIAL_COUNT; i++)
 		{

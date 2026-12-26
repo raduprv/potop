@@ -12,7 +12,7 @@
 | W A S D / arrows | pan |
 | Q / E | rotate |
 | 1 2 3 4 | tool: raise, dig, paint soil, smooth |
-| 5 6 7 8 | soil for raise / paint / raising stamps: sand, earth, clay, rock |
+| 5 6 7 8 9 | soil for raise / paint / raising stamps: sand, earth, clay, rock, arid |
 | T | stamp tool; press again for the next stamp: crater, dam, hill, channel, lake, plateau |
 | G | plant tool; press again for the next category: trees, dead wood, bushes, grass, flowers, rocks, cacti, water plants, crops |
 | H | clear tool: removes the objects under the brush of the categories ticked in its options (All, None, Vegetation), or with **Clear them off the whole map** all of them everywhere |

@@ -44,14 +44,17 @@
 #define MOST_RISE 2.0f
 #define MOST_CUTS 24
 #define PICTURE_KINDS 6
+// Beside its kind: one of a dry land's, red with its dust (scatter_stones.vert)
+#define RED_DUST 8u
 
 #define MODE_BEGIN 1
 #define MODE_CULL 2
 #define MODE_END 3
 
 // A stone as placed: where; bytes: its size (a square root, over
-// MOST_SIZE), its turn, its shape, 16 times its kind plus its tint; the
-// ground's rise there along x and z, over MOST_RISE (signed 16 bits each)
+// MOST_SIZE), its turn, its shape, 16 times its kind (and RED_DUST) plus its
+// tint; the ground's rise there along x and z, over MOST_RISE (signed 16
+// bits each)
 typedef struct
 {
 	float x;
@@ -118,14 +121,15 @@ static const struct
 	float on_earth;
 	float in_grass;
 	float on_needles;
+	float on_arid;
 } kinds[PICTURE_KINDS] =
 {
-	{ "pebble_granite", { 102, 98, 92 }, 0.30f, 0.30f, 0.24f },
-	{ "pebble_limestone", { 121, 111, 92 }, 0.27f, 0.25f, 0.10f },
-	{ "pebble_sandstone", { 103, 84, 65 }, 0.21f, 0.17f, 0.08f },
-	{ "pebble_basalt", { 69, 65, 61 }, 0.10f, 0.05f, 0.18f },
-	{ "pebble_schist", { 89, 89, 84 }, 0.12f, 0.03f, 0.12f },
-	{ "pebble_mossy", { 80, 80, 62 }, 0.0f, 0.20f, 0.28f },
+	{ "pebble_granite", { 102, 98, 92 }, 0.30f, 0.30f, 0.24f, 0.05f },
+	{ "pebble_limestone", { 121, 111, 92 }, 0.27f, 0.25f, 0.10f, 0.12f },
+	{ "pebble_sandstone", { 103, 84, 65 }, 0.21f, 0.17f, 0.08f, 0.60f },
+	{ "pebble_basalt", { 69, 65, 61 }, 0.10f, 0.05f, 0.18f, 0.20f },
+	{ "pebble_schist", { 89, 89, 84 }, 0.12f, 0.03f, 0.12f, 0.03f },
+	{ "pebble_mossy", { 80, 80, 62 }, 0.0f, 0.20f, 0.28f, 0.0f },
 };
 
 // scatter_stones.comp's block (std140)
@@ -558,7 +562,8 @@ typedef enum
 	GROUND_NONE = 0,                       // no stones on it
 	GROUND_EARTH,
 	GROUND_GRASS,
-	GROUND_NEEDLES
+	GROUND_NEEDLES,
+	GROUND_ARID
 } ground_kind_t;
 
 // What the terrain shows nearest there (its cells moved as it moves them)
@@ -593,6 +598,8 @@ static ground_kind_t ground_at(const terrain_t *terrain, float x, float z)
 		return GROUND_EARTH;
 	case MATERIAL_NEEDLES:
 		return GROUND_NEEDLES;
+	case MATERIAL_ARID:
+		return GROUND_ARID;
 	default:
 		return GROUND_NONE;
 	}
@@ -608,7 +615,7 @@ static int kind_at(ground_kind_t ground, bool worn, float x, float z, uint32_t *
 	chance = own ? place : chance;
 	for (int i = 0; i < PICTURE_KINDS; i++)
 	{
-		float share = ground == GROUND_NEEDLES ? kinds[i].on_needles : (worn ? kinds[i].in_grass : kinds[i].on_earth);
+		float share = ground == GROUND_NEEDLES ? kinds[i].on_needles : ground == GROUND_ARID ? kinds[i].on_arid : (worn ? kinds[i].in_grass : kinds[i].on_earth);
 
 		if (chance < share)
 		{
@@ -624,7 +631,7 @@ static void make_stone(const terrain_t *terrain, ground_kind_t ground, bool worn
 	int shape = SDL_min((int)(random_unit(state) * SHAPES_PER_SORT), SHAPES_PER_SORT - 1) + (worn ? SHAPES_PER_SORT : 0);
 	uint32_t turn = (uint32_t)(random_unit(state) * 255.99f);
 	uint32_t tint = (uint32_t)(random_unit(state) * 15.99f);
-	uint32_t kind = (uint32_t)kind_at(ground, worn, x, z, state);
+	uint32_t kind = (uint32_t)kind_at(ground, worn, x, z, state) | (ground == GROUND_ARID ? RED_DUST : 0u);
 	uint32_t size_byte = (uint32_t)SDL_lroundf(SDL_sqrtf(SDL_min(size / MOST_SIZE, 1.0f)) * 255.0f);
 	float rise[2];
 

@@ -1,6 +1,7 @@
 // The editor's tools. See tools.h.
 
 #include "tools.h"
+#include "soils.h"
 
 #include <SDL3/SDL.h>
 
@@ -43,7 +44,5 @@ const char *tools_tool_name(tool_type_t tool)
 
 const char *tools_soil_name(soil_type_t soil)
 {
-	static const char *names[SOIL_TYPE_COUNT] = { "sand", "earth", "clay", "rock" };
-
-	return (soil >= 0 && soil < SOIL_TYPE_COUNT) ? names[soil] : "?";
+	return soils_name((int)soil);
 }

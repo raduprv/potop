@@ -15,7 +15,7 @@
 //   W A S D / arrows     pan camera
 //   Q / E                rotate camera
 //   1 2 3 4              terrain tool: raise, dig, paint soil, smooth
-//   5 6 7 8              soil: sand, earth, clay, rock
+//   5 6 7 8 9            soil: sand, earth, clay, rock, arid
 //   T                    stamp tool; again: next stamp (crater, dam, hill,
 //                        channel, lake, plateau). Dam and channel are
 //                        dragged from one end to the other.

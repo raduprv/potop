@@ -38,8 +38,9 @@
 #define TERRAIN_BAKED_SURFACE_BYTES 3
 #define TERRAIN_BAKED_CHUNK_CELLS (TERRAIN_CHUNK_SIZE * TERRAIN_CHUNK_SIZE)
 
-// The order matches the soil selection keys (5 6 7 8) and the soil indices
-// used by the terrain shader. Silt is not a soil type a cell can have: it
+// What each is: soils.h's soil_kinds. The order matches the soil selection
+// keys (5 6 7 8 9) and the maps' files: another one goes after the last,
+// before the count. Silt is not a soil type a cell can have: it
 // is the deposit layer on top. It has an index here only so that its
 // properties sit in the same table as the others (see soils.h).
 typedef enum
@@ -48,6 +49,7 @@ typedef enum
 	SOIL_EARTH,
 	SOIL_CLAY,
 	SOIL_ROCK,
+	SOIL_ARID,                     // a dry land's red earth (the US Southwest's)
 	SOIL_TYPE_COUNT,
 	SOIL_SILT = SOIL_TYPE_COUNT,
 	SOIL_PROPERTY_COUNT

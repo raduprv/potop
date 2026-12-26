@@ -1063,7 +1063,8 @@ typedef enum
 	POTOP_SOIL_SAND = 0,
 	POTOP_SOIL_EARTH,
 	POTOP_SOIL_CLAY,
-	POTOP_SOIL_ROCK
+	POTOP_SOIL_ROCK,
+	POTOP_SOIL_ARID
 } potop_soil_t;
 
 typedef enum

@@ -8,6 +8,7 @@
 #include "ini_parser.h"
 #include "material_map.h"
 #include "materials.h"
+#include "soils.h"
 #include "terrain_renderer.h"
 
 // File access goes through file_io (SDL), never miniz' own stdio
@@ -1568,13 +1569,15 @@ static uint16_t height_step_of(int64_t units, int32_t base, int32_t step)
 // The soil a baked map's cell is made of, by what it shows
 static uint8_t soil_of_material(uint8_t material)
 {
-	switch (material)
+	for (int soil = 0; soil < SOIL_TYPE_COUNT; soil++)
 	{
-	case MATERIAL_ROCK: return SOIL_ROCK;
-	case MATERIAL_SAND: return SOIL_SAND;
-	case MATERIAL_CLAY: return SOIL_CLAY;
-	default: return SOIL_EARTH;
+		if (soil_kinds[soil].material == (int)material)
+		{
+			return (uint8_t)soil;
+		}
 	}
+	// (grass, what covers: earth)
+	return SOIL_EARTH;
 }
 
 bool map_file_save_baked(const char *path, const terrain_t *terrain, const water_t *water, const objects_t *objects, const camera_t *camera,

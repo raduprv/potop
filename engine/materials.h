@@ -53,6 +53,7 @@ typedef enum
 	// A cover a building lays on the ground under it (its footprint:
 	// ground_footprints.h): a smithy's floor, beaten earth, ash and slag
 	MATERIAL_TRAMPLED_DIRT,
+	MATERIAL_ARID,                 // a dry land's red earth (soils.h's arid)
 	MATERIAL_COUNT
 } material_type_t;
 

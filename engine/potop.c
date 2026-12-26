@@ -24,7 +24,7 @@ _Static_assert((int)POTOP_NOISE_OTHER == (int)NOISE_OTHER, "noise kinds");
 _Static_assert((int)POTOP_AREA_TRIGGER_ACTORS == (int)AREA_TRIGGER_ACTORS, "area triggers");
 _Static_assert((int)POTOP_AREA_EXIT == (int)AREA_EVENT_EXIT, "area events");
 _Static_assert((int)POTOP_BRUSH_SMOOTH == (int)EDIT_SMOOTH, "brushes");
-_Static_assert((int)POTOP_SOIL_ROCK == (int)SOIL_ROCK, "soils");
+_Static_assert((int)POTOP_SOIL_ARID == (int)SOIL_ARID, "soils");
 _Static_assert((int)POTOP_STAMP_PLATEAU == (int)STAMP_PLATEAU, "stamps");
 
 potop_t *potop_create(void)

@@ -52,6 +52,8 @@ make_texture --seed 1 --meters 2 grass grass_01
 # same seed and meters: the same clods and stones in the same places)
 make_texture --seed 1 --meters 4 earth earth_01
 make_texture --seed 1 --meters 4 turf turf_01
+# A dry land's (the soil arid)
+make_texture --seed 1 --meters 4 arid arid_01
 
 # What lies under things (the material map's covers): a conifer's needles,
 # a broadleaved tree's leaves, trampled earth round houses

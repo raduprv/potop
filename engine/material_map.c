@@ -8,6 +8,7 @@
 
 #include "material_map.h"
 #include "noise_lattice.h"
+#include "soils.h"
 
 #include <SDL3/SDL.h>
 
@@ -17,8 +18,8 @@ _Static_assert(MATERIAL_NONE == 255 && MATERIAL_MAP_COVER == 1 && MATERIAL_MAP_S
 
 // Materials a base can be (the rest come from the surface, the weather or
 // a cover)
-static const int BASE_MATERIALS[] = { MATERIAL_GRASS, MATERIAL_DIRT, MATERIAL_ROCK, MATERIAL_SAND, MATERIAL_CLAY };
-#define BASE_MATERIAL_COUNT 5
+static const int BASE_MATERIALS[] = { MATERIAL_GRASS, MATERIAL_DIRT, MATERIAL_ROCK, MATERIAL_SAND, MATERIAL_CLAY, MATERIAL_ARID };
+#define BASE_MATERIAL_COUNT 6
 
 void material_rules_make(material_rules_t *rules, const render_settings_t *settings, const material_set_t *materials, float cell_size_meters)
 {
@@ -250,21 +251,20 @@ static uint8_t bake_cell(const terrain_t *terrain, const material_rules_t *rules
 	}
 
 	// The materials' weights, without what changes by the frame
+	// (each soil bare, but for the grass on it: on earth where it is gentle
+	// and not baked by the sun, on clay in some flat patches)
 	{
 		float grass_limit = slope + sun_facing * 0.15f + (detail_noise - 0.5f) * 0.15f + (variation_large - 0.5f) * 0.12f;
-		float grass = 1.0f - smoothstep_float(rules->slope_ranges[0], rules->slope_ranges[1], grass_limit);
+		float grass[SOIL_TYPE_COUNT] = { 0 };
 
-		weights[MATERIAL_GRASS] += shares[SOIL_EARTH] * grass;
-		weights[MATERIAL_DIRT] += shares[SOIL_EARTH] * (1.0f - grass);
+		grass[SOIL_EARTH] = 1.0f - smoothstep_float(rules->slope_ranges[0], rules->slope_ranges[1], grass_limit);
+		grass[SOIL_CLAY] = (1.0f - smoothstep_float(0.08f, 0.25f, slope)) * smoothstep_float(0.45f, 0.75f, broad_noise) * 0.8f;
+		for (int soil = 0; soil < SOIL_TYPE_COUNT; soil++)
+		{
+			weights[MATERIAL_GRASS] += shares[soil] * grass[soil];
+			weights[soil_kinds[soil].material] += shares[soil] * (1.0f - grass[soil]);
+		}
 	}
-	{
-		float grass = (1.0f - smoothstep_float(0.08f, 0.25f, slope)) * smoothstep_float(0.45f, 0.75f, broad_noise) * 0.8f;
-
-		weights[MATERIAL_GRASS] += shares[SOIL_CLAY] * grass;
-		weights[MATERIAL_CLAY] += shares[SOIL_CLAY] * (1.0f - grass);
-	}
-	weights[MATERIAL_SAND] += shares[SOIL_SAND];
-	weights[MATERIAL_ROCK] += shares[SOIL_ROCK];
 	{
 		float cliff = smoothstep_float(rules->slope_ranges[2], rules->slope_ranges[3],
 			slope + (detail_noise - 0.5f) * 0.1f + (variation_small - 0.5f) * 0.1f);

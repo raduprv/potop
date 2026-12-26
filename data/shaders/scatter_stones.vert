@@ -14,7 +14,7 @@ layout(location = 3) in uvec2 stone_light;
 layout(location = 0) out vec3 world_position;
 layout(location = 1) out vec3 local_normal;       // as the shape has it, not turned: the picture's sides go by it
 layout(location = 2) out vec3 picture_position;   // on the stone, not turned (meters)
-layout(location = 3) out float light;             // its color times this
+layout(location = 3) out vec3 light;              // its color times this
 layout(location = 4) out float haze;
 layout(location = 5) out float height;            // over the ground, over its size
 layout(location = 6) flat out vec4 lit;           // x: what the clouds leave of the sun; y: the sky seen; zw: the ground's rise along x and z
@@ -41,9 +41,10 @@ void main()
 	picture_position = local;
 	local_normal = vertex_normal.xyz;
 	height = vertex_position.y;
-	light = (0.80 + 0.34 * tint) * (0.90 + 0.18 * vertex_normal.w);
+	// (128: red with a dry land's dust)
+	light = (0.80 + 0.34 * tint) * (0.90 + 0.18 * vertex_normal.w) * ((stone_light.y & 128u) != 0u ? vec3(1.45, 0.92, 0.72) : vec3(1.0));
 	lit = vec4(light_bytes.xy, rise);
-	look = vec4(turned_x, float(stone_light.y >> 4u), bytes.w);
+	look = vec4(turned_x, float((stone_light.y >> 4u) & 7u), bytes.w);
 	world_position = foot + vec3(level.x, local.y + dot(rise, level), level.y);
 	haze = clamp(haze_amount(world_position), 0.0, 1.0);
 	gl_Position = world_to_clip(world_position);
