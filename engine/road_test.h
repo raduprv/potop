@@ -9,7 +9,11 @@
 // ROAD_TEXTURE_TEXELS_PER_METER), read by the shaders only at the marked
 // cells: how far to the side of its middle a spot is (signed) and how far
 // from its nearer end, both over ROAD_TEXTURE_REACH_METERS, and which way
-// its side is (x, z). What it looks like is all in the shaders
+// its side is (x, z). Under that, in the texture's other half, the same
+// window over again: how the ground there colors the road's earth (what it
+// is multiplied by, over ROAD_TINT_MOST), smoothed over some meters, so
+// that it changes along the road and not where one ground meets another.
+// What it looks like is all in the shaders
 // (terrain_materials.glsl, road_dirt).
 
 #ifndef ROAD_TEST_H
@@ -23,6 +27,7 @@
 // (terrain_materials.glsl has the same: ROAD_REACH_METERS)
 #define ROAD_TEXTURE_REACH_METERS 8.0f
 #define ROAD_TEXTURE_SIDE 256
+#define ROAD_TINT_MOST 4.0f
 #define ROAD_TEXTURE_TEXELS_PER_METER 2.0f
 
 // Lays it from (x, z) towards the heading (degrees, the camera's: 0 looks

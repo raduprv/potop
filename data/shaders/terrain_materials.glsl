@@ -215,10 +215,20 @@ void terrain_material_patches(float weights[MATERIAL_COUNT], vec2 world_xz, floa
 // its side's direction x, z)
 
 #define ROAD_REACH_METERS 8.0
+// (its lower half: what the ground there multiplies the road's color by,
+// over this)
+#define ROAD_TINT_MOST 4.0
 // From its middle to the middle of a rut, and a rut's own half width
 #define ROAD_RUT_METERS 0.75
 #define ROAD_RUT_HALF_METERS 0.36
 #define ROAD_RUT_DEPTH_METERS 0.07
+
+// Where a spot is in the road's texture (window: its corner x, z, its uv
+// per meter), its upper half; half a unit further down, the ground's tint
+vec2 road_uv(vec2 world_xz, vec4 window)
+{
+	return (world_xz - window.xy) * window.z * vec2(1.0, 0.5);
+}
 
 // How much of the ground there is the ruts' beaten earth (0..1), softly out
 // over some forty centimeters: how far it shows is road_coverage's.
@@ -246,7 +256,7 @@ float road_dirt(vec4 road, vec2 world_xz, float pixel_meters, out float verge, o
 	// (the strip between the ruts worn through here and there)
 	worn = 1.0 - smoothstep(0.2, 0.42, coarse);
 	dirt = max(dirt, worn * (1.0 - smoothstep(0.5, 1.2, from_middle)));
-	verge = 1.0 - smoothstep(1.1, 2.1, from_middle + wander);
+	verge = 1.0 - smoothstep(1.4, 2.5, from_middle + wander);
 	ends = smoothstep(0.0, 3.0, to_end + (fine - 0.5) * 2.0);
 	dirt *= ends;
 	verge *= ends;

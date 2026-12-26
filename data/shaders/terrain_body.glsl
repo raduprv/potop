@@ -703,6 +703,7 @@ void main()
 	bool road_here;
 	float road_earth = 0.0;
 	float road_verge = 0.0;
+	float road_grass = 0.0;
 	float road_rut = 0.0;
 	vec2 road_rut_slope = vec2(0.0);
 
@@ -712,8 +713,14 @@ void main()
 	{
 		float from_middle;
 
-		road_earth = road_dirt(textureLod(road_texture, (world_position.xz - road_window.xy) * road_window.z, 0.0), world_position.xz,
+		road_earth = road_dirt(textureLod(road_texture, road_uv(world_position.xz, road_window), 0.0), world_position.xz,
 			sqrt(max(dot(position_ddx, position_ddx), dot(position_ddy, position_ddy))), road_verge, from_middle, road_rut, road_rut_slope);
+		// (how much of the cells round it is grass: smooth over a cell,
+		// where what shows changes at a line)
+		[[unroll]] for (int k = 0; k < 4; k++)
+		{
+			road_grass += slot_ids[k] == MATERIAL_GRASS ? slot_weights[k] : 0.0;
+		}
 	}
 	// A rock face's relief here (gullies hold snow longer): read where
 	// there is rock about (the map's cells, the bedrock laid bare) or the
@@ -919,9 +926,10 @@ void main()
 #ifdef MATERIAL_MAP
 	// The trial road over it all, scattered into it at its sides: the loose
 	// earth (the dirt's crumbs, half way to the road's color) in place of the
-	// grass, a share of the road's own over anything else (sand trodden in,
-	// not another ground), then the ruts' beaten earth, that ground's color
-	// in it. Under the snow and the silt
+	// grass and, thinning, a little way out of it; a share of the road's own
+	// over anything else (sand trodden in, not another ground); then the
+	// ruts' beaten earth, colored by the ground round about (road_test.h).
+	// Under the snow and the silt
 	if (road_verge > 0.0 || road_earth > 0.0)
 	{
 		float grassy = 0.0;
@@ -940,27 +948,31 @@ void main()
 		vec3 road_normal;
 		vec4 road_sample = sample_material(MATERIAL_TRAMPLED_DIRT, world_position, normal, projection_weights, vec3(0.0, 1.0, 0.0),
 			variant_noise, detail_weight, 0.0, wet_show, road_normal);
-		vec3 road_color = color_to_light(road_sample.rgb);
-		vec3 ground_color = albedo;
+		vec3 road_color = color_to_light(road_sample.rgb)
+			* textureLod(road_texture, road_uv(world_position.xz, road_window) + vec2(0.0, 0.5), 0.0).rgb * ROAD_TINT_MOST;
 
 		if (verge_shown > 0.0 && earth_shown < 0.999)
 		{
-			float loose = 0.35;
+			float loose = max(grassy, road_coverage(smoothstep(0.0, 0.4, road_grass), world_position.xz + 83.0, pixel_meters));
+			vec3 loose_color = road_color;
+			vec3 loose_normal = road_normal;
+			float loose_roughness = road_sample.a;
+			float hides = verge_shown * mix(0.35, 1.0, loose);
 
-			if (grassy > 0.001)
+			if (loose > 0.001)
 			{
 				vec3 dirt_normal;
 				vec4 dirt_sample = sample_material(MATERIAL_DIRT, world_position, normal, projection_weights, vec3(0.0, 1.0, 0.0),
 					variant_noise, detail_weight, 0.0, wet_show, dirt_normal);
-				float hides = verge_shown * grassy;
 
-				albedo = mix(albedo, mix(color_to_light(dirt_sample.rgb), road_color, 0.5), hides);
-				roughness = mix(roughness, dirt_sample.a, hides);
-				shading_normal = normalize(mix(shading_normal, dirt_normal, hides));
+				loose_color = mix(road_color, color_to_light(dirt_sample.rgb), 0.5 * loose);
+				loose_normal = mix(road_normal, dirt_normal, loose);
+				loose_roughness = mix(road_sample.a, dirt_sample.a, loose);
 			}
-			albedo = mix(albedo, road_color, verge_shown * (1.0 - grassy) * loose);
+			albedo = mix(albedo, loose_color, hides);
+			roughness = mix(roughness, loose_roughness, hides);
+			shading_normal = normalize(mix(shading_normal, loose_normal, hides));
 		}
-		road_color = mix(road_color, ground_color, 0.3 * (1.0 - clamp(grassy, 0.0, 1.0)));
 		albedo = mix(albedo, road_color, earth_shown);
 		roughness = mix(roughness, road_sample.a, earth_shown);
 		shading_normal = normalize(mix(shading_normal, road_normal, earth_shown));

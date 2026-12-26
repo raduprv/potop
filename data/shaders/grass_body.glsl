@@ -348,7 +348,7 @@ float grass_amount(vec2 world_xz, float y, out float silt, out float cleared)
 			float from_middle;
 			float rut;
 			vec2 rut_slope;
-			vec4 road = textureLod(road_texture, (world_xz - road_window.xy) * road_window.z, 0.0);
+			vec4 road = textureLod(road_texture, road_uv(world_xz, road_window), 0.0);
 			float dirt = road_dirt(road, world_xz, 0.0, verge, from_middle, rut, rut_slope);
 
 			if (dirt > 0.6)
@@ -356,7 +356,7 @@ float grass_amount(vec2 world_xz, float y, out float silt, out float cleared)
 				return 0.0;
 			}
 			road_grass = 1.0 - dirt;
-			road_height = mix(1.0, 0.35 + 0.65 * smoothstep(1.0, 2.2, from_middle), smoothstep(0.0, 3.0, road.y * ROAD_REACH_METERS));
+			road_height = mix(1.0, 0.35 + 0.65 * smoothstep(1.0, 2.4, from_middle), smoothstep(0.0, 3.0, road.y * ROAD_REACH_METERS));
 		}
 		// (wherever the grass shows at all it grows whole: the bedrock the
 		// water laid bare and the silt it left thin the ground's grass

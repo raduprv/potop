@@ -14,8 +14,13 @@
 // How far from its middle its dirt may reach at most (the shader's), and
 // how many cells away from a pixel the shader's gather may look (the
 // borders between cells moved by noise, the four cells round it)
-#define ROAD_MOST_HALF_WIDTH_METERS 2.4f
+#define ROAD_MOST_HALF_WIDTH_METERS 2.8f
 #define ROAD_GATHER_CELLS 2.6f
+
+// How much of the ground's color its earth takes, and over how many texels
+// either way that is smoothed (twice: some three meters)
+#define ROAD_TINT_SHARE 0.4f
+#define ROAD_TINT_REACH_TEXELS 4
 
 typedef struct
 {
@@ -88,6 +93,103 @@ static int16_t signed_unit(float value)
 	return (int16_t)SDL_lroundf(SDL_clamp(value, -1.0f, 1.0f) * 32767.0f);
 }
 
+// A material's average color, linear
+static void material_average(const material_set_t *materials, int material, float color_out[3])
+{
+	int layer = materials->first_layer[material];
+
+	for (int i = 0; i < 3; i++)
+	{
+		color_out[i] = layer >= 0 && layer < MATERIAL_MAX_LAYERS ? SDL_powf((float)materials->layer_average[layer][i] / 255.0f, 2.2f) : 0.2f;
+	}
+}
+
+// Smooths the tint along one axis (step: from a texel to the next along it,
+// line: from one line to the next, in texels)
+static void smooth_tint(const float *from, float *to, int step, int line)
+{
+#pragma omp parallel for schedule(static)
+	for (int i = 0; i < ROAD_TEXTURE_SIDE; i++)
+	{
+		for (int j = 0; j < ROAD_TEXTURE_SIDE; j++)
+		{
+			for (int k = 0; k < 3; k++)
+			{
+				float sum = 0.0f;
+
+				for (int offset = -ROAD_TINT_REACH_TEXELS; offset <= ROAD_TINT_REACH_TEXELS; offset++)
+				{
+					int at = SDL_clamp(j + offset, 0, ROAD_TEXTURE_SIDE - 1);
+
+					sum += from[(i * line + at * step) * 3 + k];
+				}
+				to[(i * line + j * step) * 3 + k] = sum / (float)(2 * ROAD_TINT_REACH_TEXELS + 1);
+			}
+		}
+	}
+}
+
+// How the ground colors the road's earth over the window (texels_out: the
+// texture's other half). Grass does not: the road's own earth is what is
+// under it
+static bool make_tint(const terrain_t *terrain, const material_set_t *materials, float window_x, float window_z, float texel_meters,
+	int16_t *texels_out)
+{
+	const size_t texel_count = (size_t)ROAD_TEXTURE_SIDE * ROAD_TEXTURE_SIDE;
+	float *tint = SDL_malloc(sizeof(float) * 3 * texel_count);
+	float *smoothed = SDL_malloc(sizeof(float) * 3 * texel_count);
+	float material_tints[MATERIAL_COUNT][3];
+	float road_color[3];
+
+	if (tint == NULL || smoothed == NULL)
+	{
+		SDL_free(tint);
+		SDL_free(smoothed);
+		return false;
+	}
+	material_average(materials, MATERIAL_TRAMPLED_DIRT, road_color);
+	for (int material = 0; material < MATERIAL_COUNT; material++)
+	{
+		float color[3];
+
+		material_average(materials, material, color);
+		for (int k = 0; k < 3; k++)
+		{
+			float ratio = material == MATERIAL_GRASS ? 1.0f : color[k] / SDL_max(road_color[k], 0.01f);
+
+			material_tints[material][k] = SDL_min(1.0f + ROAD_TINT_SHARE * (ratio - 1.0f), ROAD_TINT_MOST);
+		}
+	}
+	for (int v = 0; v < ROAD_TEXTURE_SIDE; v++)
+	{
+		for (int u = 0; u < ROAD_TEXTURE_SIDE; u++)
+		{
+			int32_t cell_x = (int32_t)SDL_lroundf((window_x + ((float)u + 0.5f) * texel_meters) / terrain->cell_size_meters);
+			int32_t cell_y = (int32_t)SDL_lroundf((window_z + ((float)v + 0.5f) * texel_meters) / terrain->cell_size_meters);
+			int32_t index = terrain_index(terrain, SDL_clamp(cell_x, 0, terrain->size - 1), SDL_clamp(cell_y, 0, terrain->size - 1));
+			int base = SDL_min(terrain->materials[(size_t)index * TERRAIN_MATERIAL_BYTES + MATERIAL_MAP_BASE], MATERIAL_COUNT - 1);
+
+			SDL_memcpy(&tint[(v * ROAD_TEXTURE_SIDE + u) * 3], material_tints[base], sizeof(material_tints[base]));
+		}
+	}
+	for (int pass = 0; pass < 2; pass++)
+	{
+		smooth_tint(tint, smoothed, 1, ROAD_TEXTURE_SIDE);
+		smooth_tint(smoothed, tint, ROAD_TEXTURE_SIDE, 1);
+	}
+	for (size_t i = 0; i < texel_count; i++)
+	{
+		for (int k = 0; k < 3; k++)
+		{
+			texels_out[i * 4 + (size_t)k] = signed_unit(tint[i * 3 + (size_t)k] / ROAD_TINT_MOST);
+		}
+		texels_out[i * 4 + 3] = 0;
+	}
+	SDL_free(tint);
+	SDL_free(smoothed);
+	return true;
+}
+
 static void unmark_cells(terrain_t *terrain)
 {
 	size_t cell_count = (size_t)terrain->size * (size_t)terrain->size;
@@ -125,7 +227,7 @@ bool road_test_lay(terrain_t *terrain, terrain_renderer_t *renderer, float x, fl
 	{
 		return false;
 	}
-	texels = SDL_malloc(sizeof(int16_t) * 4 * ROAD_TEXTURE_SIDE * ROAD_TEXTURE_SIDE);
+	texels = SDL_malloc(sizeof(int16_t) * 4 * ROAD_TEXTURE_SIDE * ROAD_TEXTURE_SIDE * 2);
 	if (texels == NULL)
 	{
 		return false;
@@ -133,7 +235,7 @@ bool road_test_lay(terrain_t *terrain, terrain_renderer_t *renderer, float x, fl
 	if (renderer->road_texture == NULL)
 	{
 		renderer->road_texture = gpu_create_texture(SDL_GPU_TEXTURETYPE_2D, SDL_GPU_TEXTUREFORMAT_R16G16B16A16_SNORM, ROAD_TEXTURE_SIDE,
-			ROAD_TEXTURE_SIDE, 1, 1, SDL_GPU_TEXTUREUSAGE_SAMPLER);
+			ROAD_TEXTURE_SIDE * 2, 1, 1, SDL_GPU_TEXTUREUSAGE_SAMPLER);
 		if (renderer->road_texture == NULL)
 		{
 			SDL_free(texels);
@@ -181,8 +283,13 @@ bool road_test_lay(terrain_t *terrain, terrain_renderer_t *renderer, float x, fl
 			texel[3] = signed_unit(spot.side_z);
 		}
 	}
-	gpu_upload_texture(renderer->road_texture, 0, 0, 0, 0, ROAD_TEXTURE_SIDE, ROAD_TEXTURE_SIDE, texels,
-		sizeof(int16_t) * 4 * ROAD_TEXTURE_SIDE * ROAD_TEXTURE_SIDE);
+	if (!make_tint(terrain, &renderer->materials, window_x, window_z, texel_meters, &texels[ROAD_TEXTURE_SIDE * ROAD_TEXTURE_SIDE * 4]))
+	{
+		SDL_free(texels);
+		return false;
+	}
+	gpu_upload_texture(renderer->road_texture, 0, 0, 0, 0, ROAD_TEXTURE_SIDE, ROAD_TEXTURE_SIDE * 2, texels,
+		sizeof(int16_t) * 4 * ROAD_TEXTURE_SIDE * ROAD_TEXTURE_SIDE * 2);
 	SDL_free(texels);
 	renderer->road_window[0] = window_x;
 	renderer->road_window[1] = window_z;
