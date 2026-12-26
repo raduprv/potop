@@ -636,6 +636,9 @@ static void render_frame(world_t *world, camera_t *camera, const world_render_op
 		world->near_shadow.needs_render = true;
 		world->shadow.needs_render = world->shadow.needs_render || world->far_shadow_follows_edits;
 		world->far_shadow_reasons |= world->far_shadow_follows_edits ? FAR_SHADOW_FOR_OBJECTS : 0u;
+		// (what is in the far map told again when it is next drawn: the list
+		// kept has the objects as they were, those gone, none of the new)
+		world->far_list_kept = false;
 		world->objects.far_shadow_dirty = false;
 	}
 	if (world->objects.near_shadow_dirty)
@@ -649,6 +652,8 @@ static void render_frame(world_t *world, camera_t *camera, const world_render_op
 	{
 		world->shadow.needs_render = world->shadow.needs_render || world->far_shadow_follows_edits;
 		world->far_shadow_reasons |= world->far_shadow_follows_edits ? FAR_SHADOW_FOR_TERRAIN : 0u;
+		// (what stands on it went up or down with it)
+		world->far_list_kept = false;
 		world->near_shadow.needs_render = true;
 		world->near_shadow_reasons |= NEAR_SHADOW_FOR_TERRAIN;
 		world->terrain.shadow_dirty = false;
