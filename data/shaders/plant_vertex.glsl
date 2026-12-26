@@ -4,7 +4,6 @@
 #define DRAW_ORDER_BINDING 4
 #include "common.glsl"
 #include "scene.glsl"
-#include "plant.glsl"
 #include "plant_parts.glsl"
 #define SKY_VERTEX_BINDING 0
 #include "sky_vertex.glsl"
@@ -101,7 +100,6 @@ layout(location = 4) out vec4 near_shadow_position;
 layout(location = 5) flat out float fade;
 layout(location = 6) out vec4 world_tangent;
 layout(location = 8) out vec4 plant_info;               // plant_data, as given
-layout(location = 9) out float turned;                  // how far its card has turned in the autumn (0..1)
 layout(location = 11) out float haze;                   // how much the haze hides it (scene.glsl's haze_amount, per vertex: it changes slowly over a blade, a card, a picture)
 // How much of the sun gets to this leaf through its own crown (0..1; 1 for
 // bark): see crown_sun_at
@@ -255,8 +253,6 @@ void main()
 	cut_out = draw_record_vec4(5u);
 #endif
 	plant_info = plant_data;
-	// (no autumn: no card of the foliage turned)
-	turned = 0.0;
 #ifdef WRECK_SKIN
 	bool gone = !there();
 #else

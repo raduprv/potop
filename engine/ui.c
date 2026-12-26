@@ -6,7 +6,6 @@
 #include "cloud_weather.h"
 #include "file_io.h"
 #include "ini_parser.h"
-#include "season.h"
 #include "stamps.h"
 
 // (the maps window's, further down)
@@ -1598,9 +1597,9 @@ static const ui_setting_t ui_settings[] = {
 	{ TAB_GROUND, "render", "anisotropy", "Anisotropy", 1, 16, 1, EFFECT_RENDER, "%.0f", NULL, "Sharpness of the textures seen at a slant (the bare ground, a roof's tiles); on the ground 4 costs near a tenth of the frame rate" },
 	HEADING(TAB_GROUND, "Material map"),
 	{ TAB_GROUND, "render", "material_map", "Material map", 0, 0, 0, EFFECT_LIVE, NULL, NULL,
-		"The ground shows the material map: the materials worked out once, the covers under the trees, the snow and the petals (off: worked out per pixel, as before)" },
-	{ TAB_GROUND, "render", "ground_overlay", "Snow and petals", 0, 0, 0, EFFECT_LIVE, NULL, NULL,
-		"Snow settles where it snows and melts after the winter, petals fall under blooming trees (with the material map; off: only the snow line's)" },
+		"The ground shows the material map: the materials worked out once, the covers under the trees, the snow (off: worked out per pixel, as before)" },
+	{ TAB_GROUND, "render", "ground_overlay", "Snow on the ground", 0, 0, 0, EFFECT_LIVE, NULL, NULL,
+		"Snow settles where it snows and melts after the winter (with the material map; off: only the snow line's)" },
 	HEADING(TAB_WATER, "Look"),
 	{ TAB_WATER, "render", "water_shallow_color", "Shallow color", 0, 0, 0, EFFECT_LIVE, NULL, NULL, NULL },
 	{ TAB_WATER, "render", "water_deep_color", "Deep color", 0, 0, 0, EFFECT_LIVE, NULL, NULL, NULL },
@@ -2493,36 +2492,6 @@ static void world_window(ui_t *ui, const ui_view_t *view)
 		{
 			checkbox_row(ui, "Rainbow", view->rainbow_on,
 				"A rainbow opposite the sun, when the sun is low enough (under 42 degrees; until switched off)");
-		}
-		if (view->month != NULL)
-		{
-			char month_label[32];
-
-			SDL_snprintf(month_label, sizeof(month_label), "Month (%s)", season_month_name(*view->month));
-			slider_row(ui, month_label, view->month, 1.0f, 12.99f, 0.01f, "%.2f",
-				"The year in the plants: 1 the start of January .. 12.99 the end of December. Each month shows the plants' "
-				"pictures for it; through a plant's autumn months its leaves turn and fall (potop_plant's plants)");
-		}
-		if (view->snow_first_month != NULL && view->snow_last_month != NULL)
-		{
-			slider_row(ui, "Snow from month", view->snow_first_month, 1.0f, 12.0f, 1.0f, "%.0f",
-				"The winter's snow on the bark, and the branches sagging under it: from the start of this month");
-			slider_row(ui, "Snow to month", view->snow_last_month, 1.0f, 12.0f, 1.0f, "%.0f",
-				"To the end of this one (round the year)");
-		}
-		if (view->tips_first_month != NULL && view->tips_last_month != NULL)
-		{
-			slider_row(ui, "New growth from month", view->tips_first_month, 1.0f, 12.0f, 1.0f, "%.0f",
-				"The foliage's lighter tips (the new growth): growing through this month");
-			slider_row(ui, "New growth to month", view->tips_last_month, 1.0f, 12.0f, 1.0f, "%.0f",
-				"To the end of this one, going in its last half (round the year)");
-		}
-		if (view->bloom_first_month != NULL && view->bloom_last_month != NULL)
-		{
-			slider_row(ui, "Petals from month", view->bloom_first_month, 1.0f, 12.0f, 1.0f, "%.0f",
-				"The blooming trees' petals on the ground (objects.ini: cover = petals): falling from the start of this month");
-			slider_row(ui, "Petals to month", view->bloom_last_month, 1.0f, 12.0f, 1.0f, "%.0f",
-				"Gone by the end of this one");
 		}
 		if (view->impostors_tinted != NULL)
 		{

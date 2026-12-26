@@ -35,7 +35,7 @@ typedef struct
 } material_description_t;
 
 static const char *material_names[MATERIAL_COUNT] = { "grass", "dirt", "rock", "sand", "clay", "snow", "silt", "needles", "leaves", "trampled",
-	"petals", "trampled_dirt" };
+	"trampled_dirt" };
 
 const char *materials_name(material_type_t material)
 {
@@ -88,12 +88,12 @@ static void set_default_descriptions(material_description_t descriptions[MATERIA
 	set_color(descriptions[MATERIAL_SILT].fallback_light, 128, 116, 94);
 	descriptions[MATERIAL_SILT].fallback_period = 16;
 
-	// The covers and the petals: textures by the names make_textures.sh
+	// The covers: textures by the names make_textures.sh
 	// gives them (tools/potop_texture), else the fallback
 	{
-		static const char *const names[] = { "needles_01", "leaves_01", "trampled_01", "petals_01" };
+		static const char *const names[] = { "needles_01", "leaves_01", "trampled_01" };
 
-		for (int i = 0; i < 4; i++)
+		for (int i = 0; i < (int)SDL_arraysize(names); i++)
 		{
 			SDL_strlcpy(descriptions[MATERIAL_NEEDLES + i].texture_names[0], names[i], sizeof(descriptions[MATERIAL_NEEDLES + i].texture_names[0]));
 			descriptions[MATERIAL_NEEDLES + i].texture_name_count = 1;
@@ -110,8 +110,6 @@ static void set_default_descriptions(material_description_t descriptions[MATERIA
 	set_color(descriptions[MATERIAL_LEAVES].fallback_light, 168, 110, 44);
 	set_color(descriptions[MATERIAL_TRAMPLED].fallback_dark, 84, 70, 52);
 	set_color(descriptions[MATERIAL_TRAMPLED].fallback_light, 124, 108, 82);
-	set_color(descriptions[MATERIAL_PETALS].fallback_dark, 226, 170, 186);
-	set_color(descriptions[MATERIAL_PETALS].fallback_light, 252, 226, 234);
 	// (a building's floor on the ground: data/textures/trampled_dirt.png)
 	SDL_strlcpy(descriptions[MATERIAL_TRAMPLED_DIRT].texture_names[0], "trampled_dirt", sizeof(descriptions[MATERIAL_TRAMPLED_DIRT].texture_names[0]));
 	descriptions[MATERIAL_TRAMPLED_DIRT].texture_name_count = 1;
@@ -123,7 +121,7 @@ static void set_default_descriptions(material_description_t descriptions[MATERIA
 	// Patches: big soft ones of grass and snow, smaller ragged ones of the
 	// bare grounds
 	{
-		static const float patch_meters[MATERIAL_COUNT] = { 4.0f, 2.0f, 3.0f, 3.0f, 2.5f, 5.0f, 2.0f, 2.0f, 2.0f, 3.0f, 2.0f, 1.5f };
+		static const float patch_meters[MATERIAL_COUNT] = { 4.0f, 2.0f, 3.0f, 3.0f, 2.5f, 5.0f, 2.0f, 2.0f, 2.0f, 3.0f, 1.5f };
 
 		for (int i = 0; i < MATERIAL_COUNT; i++)
 		{
@@ -1052,7 +1050,7 @@ static bool make_layers(material_set_t *materials, material_description_t descri
 			build_normal_layer(color_layers + layer_bytes * (size_t)i, size, settings->normal_strength, normal_layer);
 		}
 		// The mask into the normals' alpha (a relief keeps its height
-		// there): how an overlay (snow, petals) covers the ground as it
+		// there): how an overlay (snow) covers the ground as it
 		// grows: where its mask is below its amount. NAME_mask.png, else
 		// the height (low first: it settles in the hollows)
 		if (!relief)

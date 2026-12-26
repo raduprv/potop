@@ -24,7 +24,6 @@ static const float material_colors[MATERIAL_COUNT][3] = {
 	{ 0.48f, 0.44f, 0.34f },               // needles
 	{ 0.56f, 0.48f, 0.32f },               // leaves
 	{ 0.62f, 0.56f, 0.44f },               // trampled
-	{ 0.62f, 0.56f, 0.52f },               // petals
 	{ 0.50f, 0.42f, 0.32f },               // trampled dirt
 };
 static const float paper[3] = { 0.93f, 0.88f, 0.76f };

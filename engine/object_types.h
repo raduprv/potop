@@ -136,15 +136,9 @@ typedef struct
 	int module_type;
 	int module_part;
 	// What it leaves on the ground round it (material_map.h): a cover
-	// (needles, leaves, trampled ground) or the petals in its bloom, so far
-	// round (meters at size 1; 0: none). (shelter, shelter_meters: read
+	// (needles, leaves, trampled ground), so far round (meters at size 1; 0: none). (shelter, shelter_meters: read
 	// and not used any more: how much falls under it comes from the sky's
 	// occlusion)
-	// Its season (season.h): there from the start of first_month to the end
-	// of last_month (each plant its own day in the first and last half
-	// month), none the rest of the year; 0: all year
-	float months_first;
-	float months_last;
 	uint8_t cover_material;        // material_type_t, MATERIAL_NONE (255): none
 	float cover_meters;
 	float shelter;

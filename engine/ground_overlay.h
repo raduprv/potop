@@ -1,15 +1,12 @@
-// What settles on the ground and goes again: the material map's overlays
-// in amounts (material_map.h). The CPU says where (the overlay ids); this
-// works out how much, on the GPU (ground_overlay.comp):
+// What settles on the ground and goes again, in amounts worked out on the
+// GPU (ground_overlay.comp):
 //
 //   snow     falls where the weather snows, as much as the cell sees the
 //            sky (the sky's occlusion, sky_occlusion.h: little under a
 //            crown, none under a roof; not on steep faces nor on water), lies through the winter, melts
 //            after it (faster on sunny slopes) and at once under water
-//   petals   where the map put them (under blooming trees), through the
-//            bloom, carried off by water
 //
-// One RG16F texel per cell: snow, petals (0..1 each). The terrain
+// One R16F texel per cell (0..1). The terrain
 // shows an overlay where its mask (the alpha of its normal map) is below
 // its amount: it covers the hollows first, then all of it.
 
@@ -23,11 +20,11 @@
 typedef struct
 {
 	gpu_compute_pipeline_t *pipeline;
-	gpu_texture_t *texture;       // RG16F, one texel per cell
+	gpu_texture_t *texture;       // R16F, one texel per cell
 	int size;
 	bool cleared;                  // the texture holds amounts (not garbage)
 	float pending_seconds;         // not worked in yet (it runs a few times a second)
-	// Nothing falls and nothing lies (no winter, no bloom, all of it gone
+	// Nothing falls and nothing lies (no winter, all of it gone
 	// since): it rests. idle_seconds: since anything last fell
 	float idle_seconds;
 	bool resting;
@@ -42,7 +39,6 @@ typedef struct
 // What it goes by
 typedef struct
 {
-	gpu_texture_t *material_texture;  // the material map (terrain_renderer_t)
 	gpu_texture_t *normal_texture;    // the terrain's normals (the material normal's slope)
 	gpu_texture_t *water_texture;     // RG32F: the water's depth (water_gpu_depth_texture; NULL: none)
 	gpu_texture_t *sky_texture;       // R8: how much sky each cell sees (sky_occlusion_t; NULL: not yet, all of it)
@@ -51,12 +47,10 @@ typedef struct
 	float seconds;                 // game time since the last call
 	float snowfall;                // how hard it snows (0..1)
 	float winter;                  // how cold (0: snow melts .. 1: it stays)
-	float bloom;                   // the blooming trees' petals: 0 none .. 1 all of them
 	float sun_x;                   // towards the sun, horizontal
 	float sun_z;
 	float sun_height;              // its elevation's sine (melting on sunny slopes)
 	float snow_amount;             // the snow on things (objects_t.snow_amount): the ground's on a reset
-	bool reset;                    // everything as the season says at once (a new map, a jump in the month)
 } ground_overlay_inputs_t;
 
 bool ground_overlay_create(ground_overlay_t *overlay);

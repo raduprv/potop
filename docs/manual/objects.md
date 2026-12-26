@@ -197,46 +197,18 @@ were: drop their `spawn_per_hectare` to leave the meadows to the blades.
 
 The plants (`potop_plant`'s, `.pobj` version 3 with `OBJECT_FILE_PLANT`)
 have shaders of their own (`plant.vert`, `plant.frag`, `plant_shadow.vert`,
-`plant.glsl`), without the physically based shading (a plant has no use
+`plant_body.glsl`), without the physically based shading (a plant has no use
 for it, and its foliage is most of what is drawn), and no impostors (their
 levels of detail do better far away). Each vertex knows what it is on the
 plant (along its branch or card, how high on the plant, a number of its
 card's or branch's own, how far out in the crown or how thick the branch)
-and each material how it goes through the seasons. The bark takes its
+and each material its moss and its tips. The bark takes its
 normal map, if it has one, and grows moss on the side facing the north
 (away from the noon sun), the more the thicker the branch and the lower,
 in patches (`moss` in the recipe; none on bushes and the small plants).
 The foliage is lit from either side, the sun shining through it from
 behind, darker deep in the crown; each card a little lighter or darker
 than the next, its tip lighter (the new growth, `tips`: the conifers'
-most: a light yellow green at the sprays' ends). The year goes round
-by months (`[render] month`, Month in the World window: 1 the start of
-January .. 12.99 the end of December; `set render.month 10.5` in the
-console). What the foliage looks like each month is in its pictures: a
-picture's months are pictures of their own beside it (`twig_m3.png`,
-`twig_m12.png`, `twig_m1.png`: green from March, a little snow from
-December, more from January), each month showing its own; one without
-shows the picture itself if that is a plain one (`twig.png`, the rest of
-the year), else (`twig_m3.png`) the latest one before it (round the year); each of those pictures has a cell of its own
-in the plant's atlas, the plant knows which of its cells shows which in
-each month (the `.pobj`'s month cells), and the switch is at once, the
-whole tree.
-The autumn is the shaders': through a plant's autumn months
-(`autumn_months` in the recipe, the kind's: October and November) it
-comes to each tree a little earlier or later (its place decides) and
-within it to each card in its own order, the outside of the crown and the
-top first: a card turns to its species' autumn colors (`autumn_colors`,
-two, a card somewhere between; `autumn`: how much, 0 for the conifers)
-keeping the picture's light and dark, a little muted (ochre and rust
-rather than flame red), and where the foliage falls (`falls`) the cards go
-one by one past the middle of it (their shadows too), until the tree is
-bare; it stays bare until its leaves' month (`leaves_month`, the kind's:
-April). The winter's snow (`[render] snow_first_month`, `snow_last_month`:
-December to February, Snow from and to in the World window) lies on the
-upper sides of the bark, in patches, coming in its first month and going
-in the last half month, and the branches sag under it (`snow_sag`: of
-the height, at the crown's edge, the more the farther out; the trunk
-stays). The foliage's lighter tips, its new growth, only from April to
-September (`[render] tips_first_month`, `tips_last_month`; New growth from
-and to in the World window): growing through April, going in the last
-half of September. The plant editor shows it all (Seasons, and View's Month).
+most: a light yellow green at the sprays' ends). There are no seasons: a
+plant's autumn, its months' pictures and its snow stay in its file and
+are not drawn.

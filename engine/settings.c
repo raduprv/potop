@@ -206,13 +206,6 @@ static const setting_field_t setting_fields[] =
 	FIELD("render", "plant_wind_direction_degrees", SETTING_FLOAT, render.plant_wind_direction_degrees),
 	FIELD("render", "plant_wind_gust_meters", SETTING_FLOAT, render.plant_wind_gust_meters),
 	FIELD("render", "grass_gust_sheen", SETTING_FLOAT, render.grass_gust_sheen),
-	FIELD("render", "month", SETTING_FLOAT, render.month),
-	FIELD("render", "snow_first_month", SETTING_FLOAT, render.snow_first_month),
-	FIELD("render", "snow_last_month", SETTING_FLOAT, render.snow_last_month),
-	FIELD("render", "tips_first_month", SETTING_FLOAT, render.tips_first_month),
-	FIELD("render", "tips_last_month", SETTING_FLOAT, render.tips_last_month),
-	FIELD("render", "bloom_first_month", SETTING_FLOAT, render.bloom_first_month),
-	FIELD("render", "bloom_last_month", SETTING_FLOAT, render.bloom_last_month),
 	FIELD("render", "auto_exposure", SETTING_BOOL, render.auto_exposure),
 	FIELD("render", "exposure_ev", SETTING_FLOAT, render.exposure_ev),
 	FIELD("render", "exposure_adapt_seconds", SETTING_FLOAT, render.exposure_adapt_seconds),
@@ -704,13 +697,6 @@ void settings_set_defaults(settings_t *settings)
 	settings->render.plant_wind_direction_degrees = 60.0f;
 	settings->render.plant_wind_gust_meters = 30.0f;
 	settings->render.grass_gust_sheen = 1.0f;
-	settings->render.month = 7.5f;
-	settings->render.snow_first_month = 12.0f;
-	settings->render.snow_last_month = 2.0f;
-	settings->render.tips_first_month = 4.0f;
-	settings->render.tips_last_month = 9.0f;
-	settings->render.bloom_first_month = 4.0f;
-	settings->render.bloom_last_month = 5.0f;
 	settings->render.auto_exposure = true;
 	settings->render.exposure_ev = 0.0f;
 	settings->render.exposure_adapt_seconds = 1.5f;

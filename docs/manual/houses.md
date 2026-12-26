@@ -135,7 +135,7 @@ never drawn; until then `shape = mesh` takes the whole thing and the
 shell stays hidden inside). Walls, roof and base are `WEATHERED` with
 texture coordinates, not triplanar (a triplanar material would cost the
 model its impostor): the game grows moss on their north sides and lays
-snow on the roof in the snow's months. Textures: four files per material
+snow on the roof when there is any. Textures: four files per material
 under `data/`, named in the recipe (`walls_color_texture`,
 `walls_normal_texture`, `walls_arm_texture`, `walls_emissive_texture`,
 and so for `timber`, `roof`, `base`, `glass`; `walls_meters` and the
@@ -159,7 +159,7 @@ is only a hint for now.
 
 `tools/house_view` draws a house as the game does, headless, into PNG
 files (the same recipe arguments, then `--out PREFIX`, `--views
-front,back,left,right,above,close,street` or `all`, `--month M` for the
+front,back,left,right,above,close,street` or `all`, `--snow S` (0..1) for the
 snow, `--wet W`, `--detail N` for a level of detail, `--collision` to see
 the shell, `--sun AZIMUTH,ELEVATION`, `--size WxH`): on a machine without
 a screen, `SDL_VIDEO_DRIVER=offscreen` and Mesa's lavapipe are enough. The

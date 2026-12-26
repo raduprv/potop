@@ -19,9 +19,9 @@ typedef struct
 	float seconds;
 	float snowfall;
 	float winter;
-	float bloom;
 	float sun_height;
 	int32_t no_water;               // no water texture: none read
+	int32_t padding;
 	float sun[4];                  // x, z towards it; cell size (m); the snow on things (a reset's)
 	float sky[4];                  // x: 1 no sky texture (all of it seen)
 } overlay_uniforms_t;
@@ -32,7 +32,7 @@ bool ground_overlay_create(ground_overlay_t *overlay)
 
 	SDL_zerop(overlay);
 	SDL_zero(layout);
-	layout.samplers = 4;
+	layout.samplers = 3;
 	layout.uniform_buffers = 1;
 	layout.threads_x = 256;
 	layout.readwrite_storage_textures = 1;
@@ -64,9 +64,9 @@ void ground_overlay_update(ground_overlay_t *overlay, const ground_overlay_input
 	SDL_GPUStorageTextureReadWriteBinding target;
 	SDL_GPUCommandBuffer *command_buffer;
 	gpu_compute_pass_t *pass;
-	bool reset = inputs->reset;
+	bool reset = false;
 
-	if (overlay->pipeline == NULL || inputs->material_texture == NULL || inputs->normal_texture == NULL || inputs->map_size <= 0)
+	if (overlay->pipeline == NULL || inputs->normal_texture == NULL || inputs->map_size <= 0)
 	{
 		return;
 	}
@@ -76,7 +76,7 @@ void ground_overlay_update(ground_overlay_t *overlay, const ground_overlay_input
 		{
 			gpu_release_texture(overlay->texture);
 		}
-		overlay->texture = gpu_create_texture(SDL_GPU_TEXTURETYPE_2D, SDL_GPU_TEXTUREFORMAT_R16G16_FLOAT, (uint32_t)inputs->map_size,
+		overlay->texture = gpu_create_texture(SDL_GPU_TEXTURETYPE_2D, SDL_GPU_TEXTUREFORMAT_R16_FLOAT, (uint32_t)inputs->map_size,
 			(uint32_t)inputs->map_size, 1, 1, SDL_GPU_TEXTUREUSAGE_SAMPLER | SDL_GPU_TEXTUREUSAGE_COMPUTE_STORAGE_SIMULTANEOUS_READ_WRITE);
 		overlay->size = overlay->texture != NULL ? inputs->map_size : 0;
 		overlay->cleared = false;
@@ -90,7 +90,7 @@ void ground_overlay_update(ground_overlay_t *overlay, const ground_overlay_input
 		reset = true;
 	}
 	// Nothing to do (summer, no snow left): no work at all
-	if (inputs->snowfall > 0.0f || inputs->winter > 0.0f || inputs->bloom > 0.0f || reset)
+	if (inputs->snowfall > 0.0f || inputs->winter > 0.0f || reset)
 	{
 		overlay->idle_seconds = 0.0f;
 		overlay->resting = false;
@@ -104,7 +104,7 @@ void ground_overlay_update(ground_overlay_t *overlay, const ground_overlay_input
 		}
 		if (overlay->idle_seconds > OVERLAY_LINGER_SECONDS || !overlay->holds_any)
 		{
-			// (the season's own: none of either)
+			// (none left)
 			reset = true;
 			overlay->resting = true;
 		}
@@ -122,7 +122,6 @@ void ground_overlay_update(ground_overlay_t *overlay, const ground_overlay_input
 	uniforms.seconds = SDL_min(overlay->pending_seconds, 5.0f);
 	uniforms.snowfall = SDL_clamp(inputs->snowfall, 0.0f, 1.0f);
 	uniforms.winter = SDL_clamp(inputs->winter, 0.0f, 1.0f);
-	uniforms.bloom = SDL_clamp(inputs->bloom, 0.0f, 1.0f);
 	uniforms.sun_height = inputs->sun_height;
 	uniforms.sun[0] = inputs->sun_x;
 	uniforms.sun[1] = inputs->sun_z;
@@ -144,18 +143,17 @@ void ground_overlay_update(ground_overlay_t *overlay, const ground_overlay_input
 		return;
 	}
 	{
-		gpu_sampled_texture_t samplers[4] =
+		gpu_sampled_texture_t samplers[3] =
 		{
-			{ inputs->material_texture, gpu.nearest_clamp },
 			{ inputs->normal_texture, gpu.nearest_clamp },
-			// (no water: the material map stands in, never deep)
-			{ inputs->water_texture != NULL ? inputs->water_texture : inputs->material_texture, gpu.nearest_clamp },
-			// (no sky's occlusion yet: the material map stands in, not read)
-			{ inputs->sky_texture != NULL ? inputs->sky_texture : inputs->material_texture, gpu.linear_clamp },
+			// (no water: the normals stand in, not read)
+			{ inputs->water_texture != NULL ? inputs->water_texture : inputs->normal_texture, gpu.nearest_clamp },
+			// (no sky's occlusion yet: the normals stand in, not read)
+			{ inputs->sky_texture != NULL ? inputs->sky_texture : inputs->normal_texture, gpu.linear_clamp },
 		};
 
 		gpu_compute_pipeline(pass, overlay->pipeline);
-		gpu_compute_textures(pass, 0, samplers, 4);
+		gpu_compute_textures(pass, 0, samplers, 3);
 	}
 	if (inputs->water_texture == NULL)
 	{
@@ -173,7 +171,7 @@ void ground_overlay_update(ground_overlay_t *overlay, const ground_overlay_input
 	}
 	gpu_compute_end(pass);
 	overlay->cleared = true;
-	overlay->holds_any = uniforms.snowfall > 0.0f || uniforms.winter > 0.0f || uniforms.bloom > 0.0f || (!uniforms.reset && overlay->holds_any);
+	overlay->holds_any = uniforms.snowfall > 0.0f || uniforms.winter > 0.0f || (!uniforms.reset && overlay->holds_any);
 	overlay->pass_count++;
 	overlay->reset_count += uniforms.reset;
 }

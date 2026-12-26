@@ -50,15 +50,13 @@ typedef enum
 	MATERIAL_NEEDLES,              // under conifers
 	MATERIAL_LEAVES,               // under broadleaved trees
 	MATERIAL_TRAMPLED,             // round houses, along paths
-	// An overlay: in amounts, over whatever lies there, in its season
-	MATERIAL_PETALS,               // under blooming trees
 	// A cover a building lays on the ground under it (its footprint:
 	// ground_footprints.h): a smithy's floor, beaten earth, ash and slag
 	MATERIAL_TRAMPLED_DIRT,
 	MATERIAL_COUNT
 } material_type_t;
 
-// No material (the material map's cover and overlay where there is none)
+// No material (the material map's cover where there is none)
 #define MATERIAL_NONE 255
 
 #define MATERIAL_MAX_VARIANTS 3

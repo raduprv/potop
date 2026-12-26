@@ -12,9 +12,7 @@
 //            needles under a pine, leaves under a beech, trampled ground
 //            round a house; MATERIAL_NONE: nothing). A flood takes it away
 //            (material_map_clear_flooded_cover).
-//   overlay  what can settle over both in amounts the GPU works out (snow;
-//            petals under a blooming tree; MATERIAL_NONE: whatever the
-//            weather brings, snow)
+//   spare    nothing (MATERIAL_NONE; a blooming tree's petals once)
 //   ground   what stands on it, from the objects' footprints at run time
 //            (MATERIAL_GROUND_*, ground_footprints.h): no grass under a
 //            building, the terrain not drawn under its floor; never saved.
@@ -41,9 +39,16 @@ typedef enum
 {
 	MATERIAL_MAP_BASE = 0,
 	MATERIAL_MAP_COVER,
-	MATERIAL_MAP_OVERLAY,
+	MATERIAL_MAP_SPARE,
 	MATERIAL_MAP_GROUND,           // what stands on it (MATERIAL_GROUND_*: ground_footprints.h; the shelter once)
 } material_map_byte_t;
+
+// A cover as a map's file has it: trampled dirt was 11 while there were
+// petals (10, never a cover)
+static inline uint8_t material_map_cover_of_file(uint8_t cover)
+{
+	return cover == 11 ? (uint8_t)MATERIAL_TRAMPLED_DIRT : cover;
+}
 
 // The ground byte's bits: worked out at run time from the objects'
 // footprints (ground_footprints.h), never saved
@@ -78,21 +83,21 @@ void material_map_bake(terrain_t *terrain, const material_rules_t *rules, int32_
 // rules look). Returns true if it did anything.
 bool material_map_update(terrain_t *terrain, const material_rules_t *rules);
 
-// A new map: no cover, no overlay, open sky everywhere (the base is baked
+// A new map: no cover (the base is baked
 // by the next update)
 void material_map_clear(terrain_t *terrain);
 
 // A disk of cover round (x, z) (meters; its edge ragged): material a cover
-// (needles, leaves, trampled) or the petals (an overlay); MATERIAL_NONE,
+// (needles, leaves, trampled); MATERIAL_NONE,
 // or a radius of 0: nothing
 void material_map_stamp_disk(terrain_t *terrain, float x, float z, float cover_radius, uint8_t material);
 
-// The cover and petals of every object standing within radius of
+// The cover of every object standing within radius of
 // (x, z) (radius < 0: all of them). Moving objects (OBJECT_STATE_FREE)
 // leave nothing.
 void material_map_stamp_objects(terrain_t *terrain, const objects_t *objects, float x, float z, float radius);
 
-// Every cover and overlay cleared, and stamped again from the
+// Every cover cleared, and stamped again from the
 // objects (a newly populated map)
 void material_map_restamp(terrain_t *terrain, const objects_t *objects);
 

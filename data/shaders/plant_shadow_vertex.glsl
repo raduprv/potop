@@ -8,7 +8,6 @@
 // breakable tree's own mesh while it stands, as plant_vertex.glsl's.
 
 #include "shadow_pass.glsl"
-#include "plant.glsl"
 
 // (PACKED_VERTICES: the vertices packed, object_model.h's
 // OBJECT_MODEL_PACKED_BYTES; what unpacks them is the model's, in the

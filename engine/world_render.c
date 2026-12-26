@@ -11,7 +11,6 @@
 #include "material_map.h"
 #include "profile.h"
 #include "scene_uniforms.h"
-#include "season.h"
 #include "water_gpu.h"
 
 // F8: what the first actor type with a model finds in each navigation
@@ -207,15 +206,15 @@ static void grass_world_of(const world_t *world, const scene_uniforms_t *scene, 
 
 // How far into the winter it is (0 none .. 1 its middle), for what the
 // winter drove: the snow and the ice on the ground and the water, the rain
-// falling as snow. The seasons are taken out of the engine (to be made
-// again another way): never winter, and that code is kept and gets none
+// falling as snow. There are no seasons in the engine (to be made again
+// another way): never winter, and that code is kept and gets none
 static float winter_now(const world_t *world)
 {
 	(void)world;
 	return 0.0f;
 }
 
-// Snow and petals on the ground (ground_overlay.h): the weather, the season
+// Snow on the ground (ground_overlay.h)
 static void update_ground_overlay(world_t *world, const scene_uniforms_t *scene)
 {
 	if (!world->settings->render.ground_overlay || !world->settings->render.material_map)
@@ -227,11 +226,8 @@ static void update_ground_overlay(world_t *world, const scene_uniforms_t *scene)
 		return;
 	}
 	ground_overlay_inputs_t inputs;
-	float month = world->objects.month;
-	float month_jump = SDL_fabsf(month - world->ground_overlay_month);
 
 	SDL_zero(inputs);
-	inputs.material_texture = world->renderer.material_texture;
 	inputs.normal_texture = world->renderer.normal_texture;
 	inputs.sky_texture = world->sky_occlusion.texture != NULL && world->sky_occlusion.map_size == world->terrain.size ? world->sky_occlusion.texture
 		: NULL;
@@ -243,15 +239,11 @@ static void update_ground_overlay(world_t *world, const scene_uniforms_t *scene)
 	// (as rain_draw has it: snow as soon as the snow's months have begun)
 	inputs.snowfall = rain_intensity(&world->rain, &world->settings->render)
 		* SDL_min(4.0f * inputs.winter, 1.0f);
-	// (no month of blooming: no petals)
-	inputs.bloom = 0.0f;
 	inputs.sun_x = scene->sun_direction[0];
 	inputs.sun_z = scene->sun_direction[2];
 	inputs.sun_height = scene->sun_direction[1];
-	inputs.reset = SDL_min(month_jump, 12.0f - month_jump) > 0.25f;
 	inputs.snow_amount = world->objects.snow_amount;
 	world->ground_overlay_seconds = world->elapsed_seconds;
-	world->ground_overlay_month = month;
 	ground_overlay_update(&world->ground_overlay, &inputs);
 	world->renderer.overlay_texture = world->ground_overlay.texture;
 }
@@ -261,8 +253,6 @@ static void update_ground_overlay(world_t *world, const scene_uniforms_t *scene)
 static void update_ice(world_t *world)
 {
 	water_ice_inputs_t inputs;
-	float month = world->objects.month;
-	float month_jump = SDL_fabsf(month - world->ice_month);
 
 	if (!world->settings->render.water_ice)
 	{
@@ -285,13 +275,11 @@ static void update_ice(world_t *world)
 	inputs.seconds = (float)SDL_max(world->elapsed_seconds - world->ice_seconds, 0.0);
 	inputs.winter = winter_now(world);
 	inputs.snowfall = rain_intensity(&world->rain, &world->settings->render) * SDL_min(4.0f * inputs.winter, 1.0f);
-	inputs.reset = SDL_min(month_jump, 12.0f - month_jump) > 0.25f;
 	// Cold enough, all of the water held still: the ice over all of it
 	world->water_iced = inputs.winter >= WATER_ICE_HOLDS_WINTER && world->ice.pipeline != NULL;
 	world->water.iced = world->water_iced;
 	inputs.frozen = world->water_iced;
 	world->ice_seconds = world->elapsed_seconds;
-	world->ice_month = month;
 	water_ice_update(&world->ice, &inputs);
 	water_gpu_set_ice(&world->water, water_ice_texture(&world->ice));
 	world->water_renderer.ice_texture = water_ice_texture(&world->ice);
@@ -307,7 +295,6 @@ static void update_ice(world_t *world)
 #define FAR_SHADOW_FOR_CAMERA 8u
 // ...and the near map's still layer (world_t's near_shadow_reasons)
 #define NEAR_SHADOW_FOR_OBJECTS 1u
-#define NEAR_SHADOW_FOR_SEASONS 2u
 #define NEAR_SHADOW_FOR_TERRAIN 4u
 #define NEAR_SHADOW_FOR_EROSION 8u
 #define NEAR_SHADOW_FOR_FAR 16u
@@ -642,8 +629,7 @@ static void render_frame(world_t *world, camera_t *camera, const world_render_op
 	// light alone
 	if (world->objects.far_shadow_dirty || world->objects.near_shadow_dirty)
 	{
-		world->near_shadow_reasons |= world->objects.season_shadow_dirty ? NEAR_SHADOW_FOR_SEASONS : NEAR_SHADOW_FOR_OBJECTS;
-		world->objects.season_shadow_dirty = false;
+		world->near_shadow_reasons |= NEAR_SHADOW_FOR_OBJECTS;
 	}
 	if (world->objects.far_shadow_dirty)
 	{
@@ -989,7 +975,6 @@ static void render_frame(world_t *world, camera_t *camera, const world_render_op
 			frame_profile_count(FRAME_NEAR_SHADOW_REDRAWS, 1);
 			// (why: for a stutter's line)
 			frame_profile_count(FRAME_NEAR_SHADOW_FOR_OBJECTS, (world->near_shadow_reasons & NEAR_SHADOW_FOR_OBJECTS) != 0u);
-			frame_profile_count(FRAME_NEAR_SHADOW_FOR_SEASONS, (world->near_shadow_reasons & NEAR_SHADOW_FOR_SEASONS) != 0u);
 			frame_profile_count(FRAME_NEAR_SHADOW_FOR_TERRAIN, (world->near_shadow_reasons & NEAR_SHADOW_FOR_TERRAIN) != 0u);
 			frame_profile_count(FRAME_NEAR_SHADOW_FOR_EROSION, (world->near_shadow_reasons & NEAR_SHADOW_FOR_EROSION) != 0u);
 			frame_profile_count(FRAME_NEAR_SHADOW_FOR_FAR, (world->near_shadow_reasons & NEAR_SHADOW_FOR_FAR) != 0u);
@@ -1534,7 +1519,7 @@ static void render_frame(world_t *world, camera_t *camera, const world_render_op
 		// The grass's blades in view, made anew (grass.h)
 		gpu_timer_begin(&world->gpu_timer, GPU_PASS_GROUND_WORK);
 		update_ground_overlay(world, &scene);
-		trace_mark("ground overlay (snow, petals)");
+		trace_mark("ground overlay (snow)");
 		update_ice(world);
 		waterfalls_update(&world->waterfalls, &world->particles, &world->terrain, &world->water,
 			camera->first_person ? camera->walker_x : camera->target_x,

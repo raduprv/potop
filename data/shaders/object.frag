@@ -56,7 +56,7 @@ layout(set = TEXTURE_SET, binding = 7) uniform sampler2D emissive_texture;      
 
 // (compiled for the texture table, common.glsl's MATERIAL_TABLE: the block
 // is pushed once for all the draws, and what is a draw's own, pbr,
-// lighting_normals and deciduous, comes from its record's words 9 to 16,
+// lighting_normals and marks, comes from its record's words 9 to 16,
 // read in main; the block's own of those are not looked at)
 #ifdef MATERIAL_TABLE
 layout(std140, set = UNIFORM_SET, binding = 1) uniform material_block
@@ -66,7 +66,7 @@ layout(std140, set = UNIFORM_SET, binding = 1) uniform material_block
 	int pushed_pbr;                              // 1: physically based (see above)
 	int pushed_lighting_normals;                 // 1: the normals light the face, the same from either side (plant cards)
 	int material_padding;
-	vec4 pushed_deciduous;                       // a climber dropping its leaves (OBJECT_MATERIAL_DECIDUOUS): x how red, y how many gone, z 1 if it is one; w 1: a building's detail (its pixels marked for the temporal anti-aliasing)
+	vec4 pushed_marks;                           // w 1: a building's detail (its pixels marked for the temporal anti-aliasing)
 	vec4 material_show;                   // (prop.frag's: unused here)
 	vec4 material_relief;
 	vec4 material_look[2];
@@ -79,7 +79,7 @@ layout(std140, set = UNIFORM_SET, binding = 1) uniform material_block
 };
 int pbr;
 int lighting_normals;
-vec4 deciduous;
+vec4 marks;
 #else
 layout(std140, set = UNIFORM_SET, binding = 1) uniform material_block
 {
@@ -88,7 +88,7 @@ layout(std140, set = UNIFORM_SET, binding = 1) uniform material_block
 	int pbr;                              // 1: physically based (see above)
 	int lighting_normals;                 // 1: the normals light the face, the same from either side (plant cards)
 	int material_padding;
-	vec4 deciduous;                       // a climber dropping its leaves (OBJECT_MATERIAL_DECIDUOUS): x how red, y how many gone, z 1 if it is one; w 1: a building's detail (its pixels marked for the temporal anti-aliasing)
+	vec4 marks;                           // w 1: a building's detail (its pixels marked for the temporal anti-aliasing)
 	vec4 material_show;                   // (prop.frag's: unused here)
 	vec4 material_relief;
 	vec4 material_look[2];
@@ -265,7 +265,7 @@ void main()
 
 		pbr = int(switches.x);
 		lighting_normals = int(switches.y);
-		deciduous = draw_record_vec4(13u);
+		marks = draw_record_vec4(13u);
 	}
 #endif
 	scene_depth_write();
@@ -345,22 +345,6 @@ void main()
 		float mip_level = max(0.0, 0.5 * log2(max(dot(texel_ddx, texel_ddx), dot(texel_ddy, texel_ddy))));
 
 		cut_alpha = alpha_cutout(color.a * (1.0 + 0.25 * mip_level), 0.5);
-		// A deciduous climber: its leaves (the green of it, by how much
-		// greener than red) redden, then fall leaf by leaf (a noise of
-		// their size: not pixel by pixel), the brown vines staying
-		if (deciduous.z > 0.5)
-		{
-			float leafy = smoothstep(-0.02, 0.06, color.g - color.r);
-			float which = fract(sin(dot(floor(texture_uv * 48.0), vec2(12.9898, 78.233))) * 43758.5453);
-
-			if (leafy > 0.5 && which < deciduous.y)
-			{
-				discard;
-			}
-			vec3 autumn = mix(vec3(0.62, 0.30, 0.04), vec3(0.55, 0.06, 0.04), clamp(which * 1.4, 0.0, 1.0)) * (dot(color.rgb, vec3(0.3, 0.59, 0.11)) * 2.6 + 0.08);
-
-			color.rgb = mix(color.rgb, autumn, leafy * deciduous.x);
-		}
 		// Leaves: lit from either side, and light wraps around a bit
 		// (thin leaves let some through)
 		if (!gl_FrontFacing && lighting_normals == 0)
@@ -597,5 +581,5 @@ void main()
 
 		lit += highlight_parameters.rgb * (0.18 + 1.1 * rim) * pulse;
 	}
-	fragment_color = vec4(lit, scene_alpha(cut_alpha, deciduous.w > 0.5 ? 0.25 : 1.0));
+	fragment_color = vec4(lit, scene_alpha(cut_alpha, marks.w > 0.5 ? 0.25 : 1.0));
 }

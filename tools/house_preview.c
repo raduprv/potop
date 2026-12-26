@@ -8,7 +8,6 @@
 #include "math3d.h"
 #include "object_model.h"
 #include "scene_uniforms.h"
-#include "season.h"
 #include "stb_image.h"
 
 #define GROUND_HALF_WIDTH 20.0f
@@ -64,37 +63,8 @@ typedef struct
 	int32_t pbr;
 	int32_t lighting_normals;
 	int32_t padding;
-	float deciduous[4];               // a climber dropping its leaves (objects.c deciduous_season)
+	float marks[4];                   // w 1: a building's detail (the temporal anti-aliasing's)
 } object_uniforms_t;
-
-// A deciduous climber through the year: as objects.c's deciduous_season
-static void house_preview_deciduous(float month, float season_out[4])
-{
-	float m = SDL_fmodf(month - 1.0f + 12.0f, 12.0f) + 1.0f;
-	float red = 0.0f;
-	float gone = 0.0f;
-
-	// (season.h: 1 the start of January, 9.5 the middle of September)
-	if (m >= 9.5f && m < 11.8f)
-	{
-		red = SDL_clamp(m - 9.5f, 0.0f, 1.0f);
-		gone = SDL_clamp(m - 10.8f, 0.0f, 1.0f);
-	}
-	else if (m >= 11.8f || m < 4.5f)
-	{
-		red = 1.0f;
-		gone = 1.0f;
-	}
-	else if (m < 5.5f)
-	{
-		red = SDL_clamp(1.0f - (m - 4.5f), 0.0f, 1.0f) * 0.5f;
-		gone = SDL_clamp(1.0f - (m - 4.5f), 0.0f, 1.0f);
-	}
-	season_out[0] = red;
-	season_out[1] = gone;
-	season_out[2] = 1.0f;
-	season_out[3] = 0.0f;
-}
 
 // prop.frag's
 typedef struct
@@ -466,7 +436,7 @@ void house_preview_draw(house_preview_t *preview, SDL_GPURenderPass *pass, const
 		{ preview->neutral, gpu.linear_repeat },
 	};
 	SDL_GPUTextureSamplerBinding cloud_shadow = { preview->neutral, gpu.linear_repeat };
-	float snow = season_snow(view->month, SDL_roundf(view->snow_first_month), SDL_roundf(view->snow_last_month));
+	float snow = view->snow;
 
 	projection = mat4_perspective(degrees_to_radians(view->vertical_fov_degrees > 1.0f ? view->vertical_fov_degrees : 38.0f), SDL_max(view->aspect, 0.1f), 0.05f, 2000.0f);
 	view_matrix = mat4_look_at(vec3_make(view->eye[0], view->eye[1], view->eye[2]), vec3_make(view->target[0], view->target[1], view->target[2]),
@@ -620,10 +590,6 @@ void house_preview_draw(house_preview_t *preview, SDL_GPURenderPass *pass, const
 				SDL_zero(uniforms);
 				uniforms.pbr = 1;
 				uniforms.alpha_tested = (material->flags & OBJECT_MATERIAL_ALPHA_TESTED) != 0 ? 1 : 0;
-				if ((material->flags & OBJECT_MATERIAL_DECIDUOUS) != 0)
-				{
-					house_preview_deciduous(view->month, uniforms.deciduous);
-				}
 				SDL_BindGPUGraphicsPipeline(pass, two_sided ? preview->object_pipeline_two_sided : preview->object_pipeline);
 				SDL_PushGPUFragmentUniformData(gpu.command_buffer, 1, &uniforms, sizeof(uniforms));
 				SDL_PushGPUVertexUniformData(gpu.command_buffer, 1, wind, sizeof(wind));

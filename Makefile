@@ -367,27 +367,27 @@ PLANT_EDITOR_GAME_OBJECTS = build/scene_ground.o build/gpu.o build/profile.o bui
 	build/ini_parser.o build/post.o build/render_target.o build/screenshot.o build/ui_backend.o build/nuklear_implementation.o \
 	build/miniz_implementation.o build/stb_implementation.o build/texture_cache.o build/bc7enc.o
 
-tools/plant_editor: tools/plant_editor.c tools/plant_preview.c tools/plant_preview.h tools/plant_grow.c tools/plant_grow.h engine/season.h \
+tools/plant_editor: tools/plant_editor.c tools/plant_preview.c tools/plant_preview.h tools/plant_grow.c tools/plant_grow.h \
 		engine/plant_atlas_file.h $(PLANT_EDITOR_GAME_OBJECTS)
 	$(CC) $(filter-out -fopenmp -MMD -MP,$(CFLAGS)) -Wno-format-truncation -Itools -o $@ tools/plant_editor.c tools/plant_preview.c \
 		tools/plant_grow.c $(PLANT_EDITOR_GAME_OBJECTS) $(filter-out -fopenmp,$(LDFLAGS)) $(SDL_LIBS) -lm -lpthread -lgomp
 
 # The prop editor: potop_prop in a window, drawn with the game's prop
 # shaders
-tools/prop_editor: tools/prop_editor.c tools/prop_preview.c tools/prop_preview.h tools/prop_grow.c tools/prop_grow.h engine/season.h \
+tools/prop_editor: tools/prop_editor.c tools/prop_preview.c tools/prop_preview.h tools/prop_grow.c tools/prop_grow.h \
 		$(PLANT_EDITOR_GAME_OBJECTS)
 	$(CC) $(filter-out -fopenmp -MMD -MP,$(CFLAGS)) -Wno-format-truncation -Itools -o $@ tools/prop_editor.c tools/prop_preview.c \
 		tools/prop_grow.c $(PLANT_EDITOR_GAME_OBJECTS) $(filter-out -fopenmp,$(LDFLAGS)) $(SDL_LIBS) -lm -lpthread -lgomp
 
 # The house viewer: potop_house's house drawn with the game's shaders into
 # PNG files, headless (for a machine without a screen)
-tools/house_view: tools/house_view.c tools/house_preview.c tools/house_preview.h $(HOUSE_SOURCES) engine/season.h $(PLANT_EDITOR_GAME_OBJECTS)
+tools/house_view: tools/house_view.c tools/house_preview.c tools/house_preview.h $(HOUSE_SOURCES) $(PLANT_EDITOR_GAME_OBJECTS)
 	$(CC) $(filter-out -fopenmp -MMD -MP,$(CFLAGS)) -O2 -Wno-format-truncation -Itools -o $@ tools/house_view.c tools/house_preview.c tools/house_grow.c \
 		tools/house_textures.c tools/house_atlas.c engine/module_file.c $(PLANT_EDITOR_GAME_OBJECTS) $(filter-out -fopenmp,$(LDFLAGS)) $(SDL_LIBS) -lm -lpthread -lgomp
 
 # The house editor: potop_house in a window, drawn with the game's
 # building shaders
-tools/house_editor: tools/house_editor.c tools/house_preview.c tools/house_preview.h $(HOUSE_SOURCES) engine/season.h $(PLANT_EDITOR_GAME_OBJECTS)
+tools/house_editor: tools/house_editor.c tools/house_preview.c tools/house_preview.h $(HOUSE_SOURCES) $(PLANT_EDITOR_GAME_OBJECTS)
 	$(CC) $(filter-out -fopenmp -MMD -MP,$(CFLAGS)) -O2 -Wno-format-truncation -Itools -o $@ tools/house_editor.c tools/house_preview.c tools/house_grow.c \
 		tools/house_textures.c tools/house_atlas.c engine/module_file.c $(PLANT_EDITOR_GAME_OBJECTS) $(filter-out -fopenmp,$(LDFLAGS)) $(SDL_LIBS) -lm -lpthread -lgomp
 

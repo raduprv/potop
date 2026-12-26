@@ -11,7 +11,7 @@
 // objects darken as they get wet (the ground's own wetness is the
 // simulation's moisture); they dry slowly once it stops.
 //
-// In the snow's months (render.snow_first_month .. snow_last_month) it
+// In the winter (none now: world_render.c's winter_now) it
 // snows instead: slow flakes, swaying and drifting with the wind, no
 // splashes, no rainbow; sleet as the snow comes and goes.
 //
@@ -61,7 +61,7 @@ typedef struct
 	float wind[2];                     // the clouds' wind, meters per second (x, z)
 	float seconds;                     // the game's clock
 	float screen_height;               // pixels (the drops are never thinner than one)
-	float snow;                        // how much of it falls as snow (0 rain .. 1 snow: the snow's months, season.h)
+	float snow;                        // how much of it falls as snow (0 rain .. 1 snow)
 } rain_world_t;
 
 bool rain_create(rain_t *rain);

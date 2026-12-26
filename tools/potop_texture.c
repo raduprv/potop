@@ -45,8 +45,6 @@
 //           newly fallen, their autumn colors), humus between
 //   trampled  earth pressed flat round houses and along paths, dead grass
 //           pressed into it
-//   petals  a blooming tree's petals on the ground, and NAME_mask.png: in
-//           what order they show as more of them fall (an overlay's)
 //   snow    soft drifts, wind crust, and NAME_mask.png: where it settles
 //           first (patches, then all of it)
 //   drystone  a dry stone wall's face (a wooden church's footing): field
@@ -184,7 +182,7 @@ typedef struct
 	float *height;
 	float *color;
 	float *roughness;                  // 0 a mirror .. 1 matte
-	float *mask;                       // an overlay's (petals): in what order it shows (NAME_mask.png; NULL: none)
+	float *mask;                       // an overlay's (snow): in what order it shows (NAME_mask.png; NULL: none)
 } field_t;
 
 // ---------------------------------------------------------------------------
@@ -3759,8 +3757,8 @@ static bool make_dirt(const texture_settings_t *settings, field_t *field)
 
 // ---------------------------------------------------------------------------
 // What lies on the ground under things (the material map's covers): fallen
-// needles, fallen leaves, trampled earth; and the petals a blooming tree
-// drops (an overlay: its _mask.png says in what order they show)
+// needles, fallen leaves, trampled earth; and the snow (an overlay: its
+// _mask.png says in what order it shows)
 
 // One leaf: a lens (pointed at both ends) at x, y (pixels), length and
 // width (pixels), turned; curled up at its edges (curl, meters), its
@@ -4010,71 +4008,6 @@ static bool make_trampled(const texture_settings_t *settings, field_t *field)
 	shade_hollows(field, 3, 0.002f, 0.35f);
 	bake_light(field, settings->baked_light);
 	match_average(field, settings->color);
-	return true;
-}
-
-// Petals: the color under them is the petals' own (it never shows: the mask
-// keeps it out); the mask gives each petal its turn (0 first .. 1 never)
-static bool make_petals(const texture_settings_t *settings, field_t *field)
-{
-	int size = field->size;
-	float pixel_meters = field->meters / (float)size;
-	int petals = (int)(field->meters * field->meters * 2500.0f);
-
-	field->mask = malloc((size_t)size * (size_t)size * sizeof(float));
-	if (field->mask == NULL)
-	{
-		return false;
-	}
-	for (int i = 0; i < size * size; i++)
-	{
-		field->height[i] = 0.0f;
-		field->mask[i] = 1.0f;
-		field->roughness[i] = 0.6f;
-		for (int k = 0; k < 3; k++)
-		{
-			field->color[i * 3 + k] = settings->color[k];
-		}
-	}
-	for (int i = 0; i < petals; i++)
-	{
-		uint32_t seed = settings->seed + 9500u;
-		float x = hash_unit(i, 0, seed) * (float)size;
-		float y = hash_unit(i, 1, seed) * (float)size;
-		float length = (0.008f + 0.007f * hash_unit(i, 2, seed)) / pixel_meters;
-		float shade = 0.85f + 0.2f * hash_unit(i, 3, seed);
-		float white = hash_unit(i, 4, seed);
-		float color[3] =
-		{
-			mix_float(settings->color[0], 0.97f, white * 0.6f) * shade,
-			mix_float(settings->color[1], 0.95f, white * 0.6f) * shade,
-			mix_float(settings->color[2], 0.96f, white * 0.6f) * shade,
-		};
-		float turn = 0.02f + 0.96f * hash_unit(i, 5, seed);
-		float angle = hash_unit(i, 6, seed) * 2.0f * PI_F;
-		float reach = length * 0.5f + 1.5f;
-
-		splat_leaf(field, x, y, length, length * 0.75f, angle, 0.0006f, color, 0.55f);
-		// (its turn where it lies: the lowest wins where they overlap)
-		for (int py = (int)floorf(y - reach); py <= (int)ceilf(y + reach); py++)
-		{
-			for (int px = (int)floorf(x - reach); px <= (int)ceilf(x + reach); px++)
-			{
-				float dx = (float)px + 0.5f - x;
-				float dy = (float)py + 0.5f - y;
-				float along = (dx * cosf(angle) + dy * sinf(angle)) / (length * 0.5f);
-				float across = -dx * sinf(angle) + dy * cosf(angle);
-				float half = length * 0.75f * 0.5f * powf(fmaxf(1.0f - along * along, 0.0f), 0.7f);
-				int index = wrap_index(py, size) * size + wrap_index(px, size);
-
-				if (fabsf(along) <= 1.0f && fabsf(across) <= half)
-				{
-					field->mask[index] = fminf(field->mask[index], turn);
-				}
-			}
-		}
-	}
-	bake_light(field, settings->baked_light * 0.5f);
 	return true;
 }
 
@@ -8694,7 +8627,7 @@ static void usage(void)
 {
 	fprintf(stderr, "potop_texture [--data DIR] [--size N] [--meters M] [--seed N] [--color R,G,B]\n"
 		"              [--grain MM] [--ripples M] [--ripple-height M] [--plates M] [--boards M] [--moss A] [--baked-light A] [--puddles A] [--splinters A] [--soot A] [--stones A] [--smear A] [--height]\n"
-		"              sand|clay|mud|grass|rock|canyon|granite|granite_face|basalt_face|sandstone_face|stone|dirt|relief|wet_sand|wet_dirt|needles|leaves|trampled|petals|snow|drystone|coursed|weatherboard|timber|planks|old_timber|batten|smithy|terracotta|slate NAME\n");
+		"              sand|clay|mud|grass|rock|canyon|granite|granite_face|basalt_face|sandstone_face|stone|dirt|relief|wet_sand|wet_dirt|needles|leaves|trampled|snow|drystone|coursed|weatherboard|timber|planks|old_timber|batten|smithy|terracotta|slate NAME\n");
 }
 
 int main(int argument_count, char **arguments)
@@ -8807,7 +8740,6 @@ int main(int argument_count, char **arguments)
 			{ "needles", 2.0f, { 0.32f, 0.23f, 0.15f } },
 			{ "leaves", 2.0f, { 0.40f, 0.28f, 0.15f } },
 			{ "trampled", 2.0f, { 0.42f, 0.35f, 0.26f } },
-			{ "petals", 2.0f, { 0.96f, 0.78f, 0.84f } },
 			{ "snow", 4.0f, { 0.90f, 0.93f, 0.97f } },
 			{ "drystone", 3.0f, { 0.49f, 0.446f, 0.384f } },
 			{ "coursed", 3.0f, { 0.87f, 0.845f, 0.81f } },
@@ -8857,7 +8789,7 @@ int main(int argument_count, char **arguments)
 		}
 		if (!known)
 		{
-			fprintf(stderr, "potop_texture: no kind '%s' (sand, clay, red_earth, mud, grass, rock, canyon, granite, granite_face, basalt_face, sandstone_face, stone, dirt, relief, wet_sand, wet_dirt, needles, leaves, trampled, petals, snow, drystone, coursed, weatherboard, timber, planks, old_timber, batten, smithy, terracotta, slate, bark_cypress, bark_pine, bark_thuja, bark_dead, bark_oak, bark_chestnut, bark_linden, bark_poplar, bark_hornbeam, bark_birch, bark_maple, bark_shrub, bark_date_palm, bark_beech, deadwood, rotten_wood, cactus_ribbed, cactus_pad)\n", kind);
+			fprintf(stderr, "potop_texture: no kind '%s' (sand, clay, red_earth, mud, grass, rock, canyon, granite, granite_face, basalt_face, sandstone_face, stone, dirt, relief, wet_sand, wet_dirt, needles, leaves, trampled, snow, drystone, coursed, weatherboard, timber, planks, old_timber, batten, smithy, terracotta, slate, bark_cypress, bark_pine, bark_thuja, bark_dead, bark_oak, bark_chestnut, bark_linden, bark_poplar, bark_hornbeam, bark_birch, bark_maple, bark_shrub, bark_date_palm, bark_beech, deadwood, rotten_wood, cactus_ribbed, cactus_pad)\n", kind);
 			return 1;
 		}
 	}
@@ -8952,10 +8884,6 @@ int main(int argument_count, char **arguments)
 	else if (strcmp(kind, "trampled") == 0)
 	{
 		ok = make_trampled(&settings, &field);
-	}
-	else if (strcmp(kind, "petals") == 0)
-	{
-		ok = make_petals(&settings, &field);
 	}
 	else if (strcmp(kind, "snow") == 0)
 	{

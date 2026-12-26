@@ -21,8 +21,7 @@
 //
 // For the tests: --screenshot FILE [--frames N] draws N frames (30), writes
 // what was on screen and leaves; --save saves (as the button) first;
-// --month M (1 .. 12.99) the month it is seen in, --detail N its level of
-// detail (the old way), --lod N its own level of detail shown (0: whole).
+// --detail N its level of detail (the old way), --lod N its own level of detail shown (0: whole).
 
 // (realpath: POSIX)
 #define _DEFAULT_SOURCE
@@ -41,7 +40,6 @@
 #include "profile.h"
 #include "render_target.h"
 #include "screenshot.h"
-#include "season.h"
 #include "settings.h"
 #include "ui_backend.h"
 
@@ -108,7 +106,7 @@ typedef struct
 	int lod_shown;
 	bool lod_by_distance;
 	int lod_uploaded;
-	float month;                    // the month shown (render.month, season.h; the snow's months: settings)
+	float new_growth;               // how much of its lighter tips shows (0..1)
 	float foliage_kept;
 	bool turning;
 	bool raising;
@@ -2072,17 +2070,7 @@ static void panel(editor_t *editor)
 		}
 		nk_property_float(context, "Sky light (ambient)", 0.0f, &editor->ambient, 2.0f, 0.05f, 0.01f);
 		nk_property_float(context, "Exposure (stops)", -6.0f, &editor->settings.render.exposure_ev, 6.0f, 0.25f, 0.05f);
-		// The month, as the game's render.month, and the snow's months
-		{
-			char month_label[48];
-
-			SDL_snprintf(month_label, sizeof(month_label), "Month (%s)", season_month_name(editor->month));
-			nk_property_float(context, month_label, 1.0f, &editor->month, 12.99f, 0.25f, 0.02f);
-			nk_property_float(context, "Snow from month", 1.0f, &editor->settings.render.snow_first_month, 12.0f, 1.0f, 0.2f);
-			nk_property_float(context, "Snow to month", 1.0f, &editor->settings.render.snow_last_month, 12.0f, 1.0f, 0.2f);
-			nk_property_float(context, "New growth from month", 1.0f, &editor->settings.render.tips_first_month, 12.0f, 1.0f, 0.2f);
-			nk_property_float(context, "New growth to month", 1.0f, &editor->settings.render.tips_last_month, 12.0f, 1.0f, 0.2f);
-		}
+		nk_property_float(context, "New growth", 0.0f, &editor->new_growth, 1.0f, 0.05f, 0.01f);
 		// The levels of detail the game will draw it at, farther away
 		nk_property_int(context, "Detail level (0: all)", 0, &editor->detail, 3, 1, 0.2f);
 		{
@@ -2174,11 +2162,7 @@ static void view_of(const editor_t *editor, int width, int height, plant_view_t 
 	view->ambient = editor->ambient;
 	// (its own levels: each its own mesh, shown whole)
 	view->detail = editor->mesh_ok && editor->mesh.lod_mesh_count > 0 ? 0 : editor->detail;
-	view->month = editor->month;
-	view->snow_first_month = SDL_roundf(editor->settings.render.snow_first_month);
-	view->snow_last_month = SDL_roundf(editor->settings.render.snow_last_month);
-	view->tips_first_month = SDL_roundf(editor->settings.render.tips_first_month);
-	view->tips_last_month = SDL_roundf(editor->settings.render.tips_last_month);
+	view->new_growth = editor->new_growth;
 	view->foliage_kept = editor->mesh_ok && editor->mesh.lod_mesh_count > 0 ? 1.0f : editor->foliage_kept;
 	view->time_seconds = (float)((double)SDL_GetTicks() / 1000.0);
 }
@@ -2220,7 +2204,7 @@ int main(int argument_count, char **arguments)
 	editor.wind = 0.3f;
 	editor.ambient = 0.35f;
 	editor.foliage_kept = 1.0f;
-	editor.month = 7.5f;
+	editor.new_growth = 1.0f;
 	editor.months_list = -1;
 	editor.months_index = -1;
 	editor.variants = 4;
@@ -2240,12 +2224,6 @@ int main(int argument_count, char **arguments)
 		else if (strcmp(arguments[i], "--screenshot") == 0 && i + 1 < argument_count)
 		{
 			screenshot_path = arguments[++i];
-		}
-		else if (strcmp(arguments[i], "--month") == 0 && i + 1 < argument_count)
-		{
-			float month = (float)SDL_atof(arguments[++i]);
-
-			editor.month = SDL_clamp(month, 1.0f, 12.99f);
 		}
 		else if (strcmp(arguments[i], "--detail") == 0 && i + 1 < argument_count)
 		{

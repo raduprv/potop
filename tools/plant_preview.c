@@ -8,7 +8,6 @@
 #include "math3d.h"
 #include "object_model.h"
 #include "scene_uniforms.h"
-#include "season.h"
 #include "stb_image.h"
 
 // The patch of ground: this wide (meters), its texture one meter a tile
@@ -57,8 +56,6 @@ static const SDL_GPUVertexAttribute plant_vertex_attributes[9] =
 	{ 7, 3, SDL_GPU_VERTEXELEMENTFORMAT_FLOAT4, 0 },
 	{ 8, 3, SDL_GPU_VERTEXELEMENTFORMAT_FLOAT4, sizeof(float) * 4 },
 };
-// plant.glsl's PLANT_MONTH_CELLS
-#define PREVIEW_MONTH_CELLS 32
 
 // object.frag's material block
 typedef struct
@@ -396,8 +393,6 @@ void plant_preview_set_mesh(plant_preview_t *preview, const plant_mesh_t *mesh)
 				{
 					SDL_memcpy(&plant_data[i * 8 + 4], &mesh->snow_vertices[i], sizeof(object_file_snow_vertex_t));
 				}
-				plant_data[i * 8 + 7] = object_plant_snow_word(plant_data[i * 8 + 7],
-					object_month_cell_of(mesh->month_cells, SDL_min(mesh->month_cell_count, PLANT_MAX_MONTH_CELLS), mesh->vertices[i].uv));
 			}
 			gpu_upload_buffer(preview->plant_buffer, 0, plant_data, sizeof(float) * 8 * mesh->vertex_count);
 			SDL_free(plant_data);
@@ -414,15 +409,6 @@ void plant_preview_set_mesh(plant_preview_t *preview, const plant_mesh_t *mesh)
 
 			ground_vertices(ground, mesh->minimum[1] < -0.2f ? mesh->minimum[1] : 0.0f);
 			gpu_upload_buffer(preview->ground_vertex_buffer, 0, ground, sizeof(ground));
-		}
-		preview->month_cell_count = SDL_min(mesh->month_cell_count, PLANT_MAX_MONTH_CELLS);
-		SDL_memcpy(preview->month_cells, mesh->month_cells, sizeof(object_file_month_cell_t) * (size_t)preview->month_cell_count);
-		preview->horizontal_radius = 0.0f;
-		for (size_t i = 0; i < mesh->vertex_count; i++)
-		{
-			const float *p = mesh->vertices[i].position;
-
-			preview->horizontal_radius = SDL_max(preview->horizontal_radius, SDL_sqrtf(p[0] * p[0] + p[2] * p[2]));
 		}
 		preview->has_plant = true;
 	}
@@ -552,14 +538,13 @@ static void draw_part(SDL_GPURenderPass *pass, SDL_GPUTexture *color, SDL_GPUTex
 	SDL_DrawGPUIndexedPrimitives(pass, index_count, 1, first_index, 0, 0);
 }
 
-// A material of the plant, with the plants' shaders: its month and its
-// look through it (plant.frag's block, objects.c's)
+// A material of the plant, with the plants' shaders (plant.frag's
+// block, objects.c's)
 static void draw_plant_part(const plant_preview_t *preview, SDL_GPURenderPass *pass, SDL_GPUTexture *color, bool alpha_tested,
 	SDL_GPUTexture *normal, bool lighting_normals, const object_file_plant_material_t *plant, const plant_view_t *view,
 	const float wind_uniforms[16], uint32_t first_index, uint32_t index_count, bool snow_cover)
 {
-	float fragment_uniforms[20];
-	float vertex_uniforms[24 + PREVIEW_MONTH_CELLS * 8];
+	float fragment_uniforms[12];
 	SDL_GPUTextureSamplerBinding color_binding = { color, gpu.linear_repeat };
 	SDL_GPUTextureSamplerBinding maps[3] =
 	{
@@ -567,62 +552,20 @@ static void draw_plant_part(const plant_preview_t *preview, SDL_GPURenderPass *p
 		{ object_default_texture(OBJECT_DEFAULT_ORM), gpu.linear_repeat },
 		{ object_default_texture(OBJECT_DEFAULT_EMISSIVE), gpu.linear_repeat },
 	};
-	int month_index = season_month_index(view->month);
-	int cell_count = 0;
-	float first = plant->autumn_first_month >= 1.0f ? plant->autumn_first_month : 10.0f;
-	float last = plant->autumn_last_month >= 1.0f ? plant->autumn_last_month : 11.0f;
-	float leaves = plant->leaves_month >= 1.0f ? plant->leaves_month : 4.0f;
-	float autumn = season_autumn(view->month, first, last, leaves);
-	float snow = season_snow(view->month, view->snow_first_month, view->snow_last_month);
 
 	if (index_count == 0 || color == NULL)
 	{
 		return;
 	}
 	SDL_zeroa(fragment_uniforms);
-	SDL_zeroa(vertex_uniforms);
-	SDL_memcpy(&fragment_uniforms[4], plant->autumn_colors[0], sizeof(float) * 3);
-	fragment_uniforms[7] = plant->autumn;
-	SDL_memcpy(&fragment_uniforms[8], plant->autumn_colors[1], sizeof(float) * 3);
-	fragment_uniforms[11] = plant->falls;
-	fragment_uniforms[12] = plant->moss;
-	fragment_uniforms[13] = plant->tips * season_new_growth(view->month, view->tips_first_month, view->tips_last_month);
-	fragment_uniforms[14] = alpha_tested ? 1.0f : 0.0f;
-	fragment_uniforms[15] = lighting_normals ? 1.0f : 0.0f;
-	fragment_uniforms[16] = normal != NULL ? 1.0f : 0.0f;
-	fragment_uniforms[17] = snow;
-	fragment_uniforms[18] = snow_cover ? 1.0f : 0.0f;
-	SDL_memcpy(vertex_uniforms, wind_uniforms, sizeof(float) * 16);
-	vertex_uniforms[16] = autumn;
-	// One tree: the season as it is, not earlier or later by its place
-	vertex_uniforms[17] = 0.0f;
-	vertex_uniforms[18] = alpha_tested ? plant->autumn : 0.0f;
-	vertex_uniforms[19] = alpha_tested ? plant->falls : 0.0f;
-	// The snow (plant.glsl): the branches sagging
-	vertex_uniforms[20] = snow;
-	vertex_uniforms[21] = plant->sag;
-	vertex_uniforms[23] = preview->horizontal_radius;
-	// The pictures that show others this month (plant.glsl)
-	// (by the model's cell: each vertex knows its own, plant_snow.w; one
-	// that moves nothing this month at zero)
-	{
-		bool any = false;
-
-		for (int c = 0; alpha_tested && c < preview->month_cell_count && c < PREVIEW_MONTH_CELLS; c++)
-		{
-			const object_file_month_cell_t *cell = &preview->month_cells[c];
-
-			SDL_memcpy(&vertex_uniforms[24 + c * 4], cell->cell, sizeof(float) * 4);
-			vertex_uniforms[24 + PREVIEW_MONTH_CELLS * 4 + c * 4 + 0] = cell->month_offsets[month_index][0];
-			vertex_uniforms[24 + PREVIEW_MONTH_CELLS * 4 + c * 4 + 1] = cell->month_offsets[month_index][1];
-			any = any || cell->month_offsets[month_index][0] != 0.0f || cell->month_offsets[month_index][1] != 0.0f;
-			cell_count = c + 1;
-		}
-		cell_count = any ? cell_count : 0;
-	}
-	vertex_uniforms[22] = (float)cell_count;
+	fragment_uniforms[4] = plant->moss;
+	fragment_uniforms[5] = plant->tips * view->new_growth;
+	fragment_uniforms[6] = alpha_tested ? 1.0f : 0.0f;
+	fragment_uniforms[7] = lighting_normals ? 1.0f : 0.0f;
+	fragment_uniforms[8] = normal != NULL ? 1.0f : 0.0f;
+	fragment_uniforms[10] = snow_cover ? 1.0f : 0.0f;
 	SDL_PushGPUFragmentUniformData(gpu.command_buffer, 1, fragment_uniforms, sizeof(fragment_uniforms));
-	SDL_PushGPUVertexUniformData(gpu.command_buffer, 1, vertex_uniforms, sizeof(vertex_uniforms));
+	SDL_PushGPUVertexUniformData(gpu.command_buffer, 1, wind_uniforms, sizeof(float) * 16);
 	SDL_BindGPUFragmentSamplers(pass, 3, &color_binding, 1);
 	SDL_BindGPUFragmentSamplers(pass, 5, maps, 3);
 	SDL_DrawGPUIndexedPrimitives(pass, index_count, 1, first_index, 0, 0);

@@ -7858,7 +7858,7 @@ typedef struct
 	int32_t pbr;
 	int32_t lighting_normals;        // 1: lit by its normals the same from either side (a fur's tufts)
 	int32_t padding;
-	float padding_more[4];           // (object.frag's deciduous: none)
+	float padding_more[4];           // (object.frag's marks: none)
 } actor_material_uniforms_t;
 
 // Posed nearer than this every frame, farther every second frame, past the

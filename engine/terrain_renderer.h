@@ -91,7 +91,7 @@ typedef struct
 	// exactly (its bytes are material ids)
 	gpu_texture_t *material_texture;
 	uint8_t *material_staging;     // one chunk's
-	// What settles on it (ground_overlay.h: snow, petals), set from outside
+	// What settles on it (ground_overlay.h: snow), set from outside
 	// before drawing (NULL: nothing)
 	gpu_texture_t *overlay_texture;
 	gpu_texture_t *sky_occlusion_texture; // the sky's light on the ground: the sky it sees and its colour (sky_occlusion.h; NULL: none, set every frame)

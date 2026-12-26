@@ -19,7 +19,7 @@
 // For the tests: --screenshot FILE [--frames N] draws N frames (30), writes
 // what was on screen and leaves; --save saves first; --preset NAME starts
 // from a preset; --yaw, --pitch, --distance (degrees, meters) the view;
-// --month M, --wetness W, --show N (1 crevices, 2 edges, 3 sky).
+// --snow S, --wetness W, --show N (1 crevices, 2 edges, 3 sky).
 
 // (realpath: POSIX)
 #define _DEFAULT_SOURCE
@@ -37,7 +37,6 @@
 #include "prop_preview.h"
 #include "render_target.h"
 #include "screenshot.h"
-#include "season.h"
 #include "settings.h"
 #include "ui_backend.h"
 
@@ -92,7 +91,7 @@ typedef struct
 	float sun_azimuth_degrees;
 	float sun_elevation_degrees;
 	float ambient;
-	float month;
+	float snow;                     // how much lies on it
 	float wetness;
 	bool pbr;
 	bool wireframe;                      // its triangles' edges over it
@@ -982,14 +981,7 @@ static void panel(editor_t *editor)
 		slider(context, "Sky light (ambient)", &editor->ambient, 0.0f, 2.0f, 0.05f);
 		slider(context, "Exposure (stops)", &editor->settings.render.exposure_ev, -6.0f, 6.0f, 0.25f);
 		slider(context, "Wet (after the rain)", &editor->wetness, 0.0f, 1.0f, 0.05f);
-		{
-			char month_label[48];
-
-			SDL_snprintf(month_label, sizeof(month_label), "Month (%s)", season_month_name(editor->month));
-			slider(context, month_label, &editor->month, 1.0f, 12.99f, 0.25f);
-			slider(context, "Snow from month", &editor->settings.render.snow_first_month, 1.0f, 12.0f, 1.0f);
-			slider(context, "Snow to month", &editor->settings.render.snow_last_month, 1.0f, 12.0f, 1.0f);
-		}
+		slider(context, "Snow", &editor->snow, 0.0f, 1.0f, 0.05f);
 		{
 			nk_bool pbr = editor->pbr ? nk_true : nk_false;
 
@@ -1062,9 +1054,7 @@ static void view_of(const editor_t *editor, int width, int height, prop_view_t *
 	view->sun_azimuth_degrees = editor->sun_azimuth_degrees;
 	view->sun_elevation_degrees = editor->sun_elevation_degrees;
 	view->ambient = editor->ambient;
-	view->month = editor->month;
-	view->snow_first_month = SDL_roundf(editor->settings.render.snow_first_month);
-	view->snow_last_month = SDL_roundf(editor->settings.render.snow_last_month);
+	view->snow = editor->snow;
 	view->wetness = editor->wetness;
 	view->pbr = editor->pbr;
 	view->show = editor->show;
@@ -1105,7 +1095,7 @@ int main(int argument_count, char **arguments)
 	editor.sun_azimuth_degrees = 60.0f;
 	editor.sun_elevation_degrees = 38.0f;
 	editor.ambient = 0.35f;
-	editor.month = 7.5f;
+	editor.snow = 0.0f;
 	editor.pbr = true;
 	editor.variants = 4;
 	editor.save_pending = -1;
@@ -1132,11 +1122,11 @@ int main(int argument_count, char **arguments)
 				SDL_Log("%s", prop_last_error());
 			}
 		}
-		else if (strcmp(arguments[i], "--month") == 0 && i + 1 < argument_count)
+		else if (strcmp(arguments[i], "--snow") == 0 && i + 1 < argument_count)
 		{
-			float month = (float)SDL_atof(arguments[++i]);
+			float snow = (float)SDL_atof(arguments[++i]);
 
-			editor.month = SDL_clamp(month, 1.0f, 12.99f);
+			editor.snow = SDL_clamp(snow, 0.0f, 1.0f);
 		}
 		else if (strcmp(arguments[i], "--wetness") == 0 && i + 1 < argument_count)
 		{

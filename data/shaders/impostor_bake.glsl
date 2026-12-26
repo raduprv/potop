@@ -2,9 +2,8 @@
 // seen from the picture's direction with no perspective, its bounding
 // sphere filling the picture's cell (the viewport). Depth: 0 at the near
 // side of the sphere, 1 at the far side. A plant's (PLANT_BAKE,
-// impostor_bake_plant.vert): its foliage's pictures as plant.vert takes
-// them for the month (its month cells), and what plant.frag needs to tint
-// its cards (plant_data).
+// impostor_bake_plant.vert): what plant.frag needs to tint its cards too
+// (plant_data).
 
 // (PACKED_BAKE, impostor_bake_packed.vert and impostor_bake_plant_packed.vert:
 // the vertices packed, object_model.h's OBJECT_MODEL_PACKED_BYTES, unpacked
@@ -28,21 +27,16 @@ layout(location = 4) in vec4 plant_data;                  // plant.vert's
 
 layout(std140, set = UNIFORM_SET, binding = 0) uniform bake_block
 {
-	ivec4 frame;                   // xy: the picture in the grid; z: 1 a plant's (impostor.glsl's plant pictures), 2 the editor's picture; w: its month cells (plant.glsl)
+	ivec4 frame;                   // xy: the picture in the grid; z: 1 a plant's (impostor.glsl's plant pictures), 2 the editor's picture
 	vec4 sphere;                   // the model's bounding sphere: center, radius (model units)
 	vec4 unpack_place;             // the packed vertices' (PACKED_BAKE): the box's middle, its half side
 	vec4 unpack_uv;                // ... the uvs' least, their range
-#ifdef PLANT_BAKE
-	vec4 season;                   // the material's (plant.glsl's), for the month baked
-	vec4 month_offsets[PLANT_MONTH_CELLS];
-#endif
 };
 
 layout(location = 0) out vec2 texture_uv;
 layout(location = 1) out vec3 normal;
 layout(location = 2) out float tangent_size;
 layout(location = 3) out vec4 card;                       // a plant's plant_data (none: no tip, its own shade the middle)
-layout(location = 4) out float turned;                    // how far its card has turned to its autumn color (plant.glsl)
 
 void main()
 {
@@ -60,10 +54,7 @@ void main()
 	impostor_basis(direction, right, up);
 	texture_uv = model_uv;
 	card = vec4(0.0, 0.0, 0.5, 0.0);
-	turned = 0.0;
 #ifdef PLANT_BAKE
-	// (the months and the autumn taken out: its pictures as they are, no
-	// card turned or fallen)
 	card = plant_data;
 #endif
 	normal = model_normal;

@@ -140,7 +140,6 @@ typedef enum
 	FRAME_UPLOAD_FLUSHES,          // times the staged uploads were copied into the (cycled) transfer buffer and recorded
 	FRAME_UPLOAD_KILOBYTES,        // ...and how much went up
 	FRAME_NEAR_SHADOW_FOR_OBJECTS, // a near shadow redraw (its still layer) asked for by objects changing
-	FRAME_NEAR_SHADOW_FOR_SEASONS, // ... by the year going on: a kind of object more or less of itself (objects_update_seasons)
 	FRAME_NEAR_SHADOW_FOR_TERRAIN, // ... by the ground changing (edited; models changed on disk)
 	FRAME_NEAR_SHADOW_FOR_EROSION, // ... by the water wearing the ground in its square
 	FRAME_NEAR_SHADOW_FOR_CAMERA,  // ... by the camera's target moving a sixth of its square

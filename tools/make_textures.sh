@@ -49,14 +49,12 @@ make_texture --seed 1 --meters 2 wet_dirt wet_dirt_01
 make_texture --seed 1 --meters 2 grass grass_01
 
 # What lies under things (the material map's covers): a conifer's needles,
-# a broadleaved tree's leaves, trampled earth round houses; and a blooming
-# tree's petals (with their _mask.png: the order they show in)
+# a broadleaved tree's leaves, trampled earth round houses
 make_texture --seed 1 --meters 2 needles needles_01
 make_texture --seed 1 --meters 2 leaves leaves_01
 make_texture --seed 1 --meters 2 trampled trampled_01
-make_texture --seed 1 --meters 2 petals petals_01
 
-# Snow (an overlay too: its _mask.png, where it settles first)
+# Snow (an overlay: its _mask.png, where it settles first)
 make_texture --seed 1 --meters 4 snow snow_01
 
 # A mountain's rock: the stone up close, the beds from afar (its macro

@@ -4,27 +4,26 @@
 #include "constants.glsl"
 
 // What settles on the ground and goes again, per cell (ground_overlay.h):
-// snow and petals, in amounts (0..1), a few times a second.
+// the snow, how much (0..1), a few times a second.
 
 layout(local_size_x = 256) in;
 
-layout(set = TEXTURE_SET, binding = 0) uniform sampler2D material_map_texture; // RGBA8: base, cover, overlay ids, (unused)
-layout(set = TEXTURE_SET, binding = 1) uniform sampler2D normal_texture;       // RGBA8: surface normal x, z; material normal x, z
-layout(set = TEXTURE_SET, binding = 2) uniform sampler2D water_texture;        // RG32F: the water's depth (m), ...
-layout(set = TEXTURE_SET, binding = 3) uniform sampler2D sky_texture;          // how much sky the ground sees there (sky_occlusion.h; filtered)
+layout(set = TEXTURE_SET, binding = 0) uniform sampler2D normal_texture;       // RGBA8: surface normal x, z; material normal x, z
+layout(set = TEXTURE_SET, binding = 1) uniform sampler2D water_texture;        // RG32F: the water's depth (m), ...
+layout(set = TEXTURE_SET, binding = 2) uniform sampler2D sky_texture;          // how much sky the ground sees there (sky_occlusion.h; filtered)
 
-layout(set = READWRITE_SET, binding = 0, rg16f) uniform image2D overlay_image;
+layout(set = READWRITE_SET, binding = 0, r16f) uniform image2D overlay_image;
 
 layout(std140, set = UNIFORM_SET, binding = 0) uniform overlay_block
 {
 	int map_size;
-	int reset;                     // 1: as the season says, at once
+	int reset;                     // 1: as the snow on things says, at once
 	float seconds;                 // game time to work in
 	float snowfall;                // 0..1
 	float winter;                  // 0 it melts .. 1 it stays
-	float bloom;                   // 0 .. 1 of the petals
 	float sun_height;              // its elevation's sine
 	int no_water;                  // 1: no water texture
+	int padding;
 	vec4 sun;                      // x, z towards it (horizontal); cell size (m); the snow on things (main.c: a reset starts from it)
 	vec4 sky;                      // x: 1 no sky texture (all of it seen)
 };
@@ -38,7 +37,6 @@ const float SNOW_MELT_SECONDS = 240.0;
 const float SNOW_WINTER_MELT_SHARE = 0.15;
 const float SNOW_SUN_MELT_SECONDS = 900.0;
 const float WATER_CLEARS_SECONDS = 2.0;
-const float PETALS_SECONDS = 90.0;
 // How sheltered a cell is, from how much sky it sees: this much or more
 // is open ground (a valley's floor sees a little less than all of it),
 // this little or less is under a roof; a crown is in between
@@ -74,8 +72,6 @@ void main()
 		return;
 	}
 	ivec2 cell = ivec2(int(index % uint(map_size)), int(index / uint(map_size)));
-	vec4 map_cell = texelFetch(material_map_texture, cell, 0);
-	int overlay_id = int(map_cell.b * 255.0 + 0.5);
 	// (by where the cell is on the map: the texture may have more texels
 	// than the map has cells, sky_occlusion.h)
 	float sky_seen = sky.x > 0.5 ? 1.0 : textureLod(sky_texture, (vec2(cell) + 0.5) / float(map_size), 0.0).r;
@@ -84,7 +80,7 @@ void main()
 	vec3 smooth_normal = normalize(vec3(encoded.z, sqrt(max(1.0 - dot(encoded.zw, encoded.zw), 0.0)), encoded.w));
 	float slope = 1.0 - smooth_normal.y;
 	float depth = no_water == 1 ? 0.0 : texelFetch(water_texture, cell, 0).x;
-	vec4 amounts = reset == 1 ? vec4(0.0) : imageLoad(overlay_image, cell);
+	float amount = reset == 1 ? 0.0 : imageLoad(overlay_image, cell).r;
 	vec2 world_xz = vec2(cell) * sun.z;
 	// Snow does not stay on steep faces (past some 30 degrees it slides off);
 	// it drifts, more here than there
@@ -99,8 +95,7 @@ void main()
 	if (reset == 1)
 	{
 		// As the snow on things says (a thin layer as a winter starts)
-		amounts.r = clamp(sun.w * stick * open_sky * drift, 0.0, most);
-		amounts.g = overlay_id == MATERIAL_PETALS ? bloom : 0.0;
+		amount = clamp(sun.w * stick * open_sky * drift, 0.0, most);
 	}
 	else
 	{
@@ -111,17 +106,7 @@ void main()
 		float melt = (1.0 - (1.0 - SNOW_WINTER_MELT_SHARE) * winter) * seconds / SNOW_MELT_SECONDS + sun_facing * seconds / SNOW_SUN_MELT_SECONDS
 			+ under_water * seconds / WATER_CLEARS_SECONDS;
 
-		amounts.r = clamp(amounts.r + gain - melt, 0.0, most);
-		// Petals: towards how far the bloom is, where the map has them;
-		// carried off by water
-		{
-			float wanted = overlay_id == MATERIAL_PETALS ? bloom : 0.0;
-			float step_size = seconds / PETALS_SECONDS;
-
-			amounts.g = amounts.g + clamp(wanted - amounts.g, -step_size, step_size);
-			amounts.g *= 1.0 - under_water;
-		}
+		amount = clamp(amount + gain - melt, 0.0, most);
 	}
-	amounts.ba = vec2(0.0);
-	imageStore(overlay_image, cell, amounts);
+	imageStore(overlay_image, cell, vec4(amount, 0.0, 0.0, 0.0));
 }

@@ -273,18 +273,15 @@ typedef struct
 	ambient_occlusion_t ambient_occlusion; // the small scale ambient occlusion from the scene's depth (ambient_occlusion.h)
 	grass_t grass;                 // blades made on the GPU every frame (grass.h)
 	grass_mask_t grass_mask;       // where they thin away round the things that stand (grass_mask.h)
-	ground_overlay_t ground_overlay; // snow and petals on the ground (ground_overlay.h)
+	ground_overlay_t ground_overlay; // snow on the ground (ground_overlay.h)
 	water_ice_t ice;               // the ice on the water (water_ice.h)
 	int frames_since_load;         // the first frames after a map was loaded: their times logged (what the GPU took up)
 	double ice_seconds;            // game time it was last given
-	float ice_month;               // the month it was last given (a jump: as the new one says at once)
 	double ground_overlay_seconds; // game time it was last given
-	float ground_overlay_month;    // the month it was last given (a jump: as the new one says at once)
 	// The snow on things (objects_t.snow_amount): it grows as it snows, it
-	// melts after the winter; the game time and month it last went by, and
+	// melts after the winter; the game time it last went by, and
 	// what the shadows were last drawn with (the branches sag under it)
 	double snow_seconds;
-	float snow_month;
 	float snow_shadowed;
 	bool snow_started;
 	double aurora_seconds;         // the clock it was last eased at

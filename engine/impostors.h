@@ -70,7 +70,6 @@ typedef struct
 	float across;
 	int atlas_width;               // its atlases' size
 	int atlas_height;
-	int month_index;               // a plant's: the month its foliage's pictures are of (0 January; -1 not a plant)
 	// Moved into the objects' arrays (objects_t.impostor_arrays: albedo and
 	// normal then let go): which layer of its kind's
 	bool in_array;
@@ -117,19 +116,18 @@ bool impostor_worth_one(const object_model_t *model);
 
 // A picture of the model for the editor's object browser: one, from a three
 // quarter view, lit (sRGB RGBA, IMPOSTOR_THUMBNAIL_PIXELS square, alpha 0 or
-// 255; a plant's foliage as in month). Outside a frame (it waits for the
-// GPU). False if it could not be baked
-bool impostor_make_thumbnail(impostor_baker_t *baker, const object_model_t *model, float month, uint8_t *rgba_out);
+// 255). Outside a frame (it waits for the GPU). False if it could not be
+// baked
+bool impostor_make_thumbnail(impostor_baker_t *baker, const object_model_t *model, uint8_t *rgba_out);
 
 // The model's impostor, from the cache or baked (which waits for the GPU).
-// Outside a frame (between gpu_end_frame and gpu_begin_frame). A plant's
-// foliage as it is in month (season.h: its autumn, its pictures). False if it could not be
-// made (logged)
+// Outside a frame (between gpu_end_frame and gpu_begin_frame). False if
+// it could not be made (logged)
 // may_bake false (the model's textures are not all there whole: streamed):
 // from the cache only; not there, false and baker->held_back counts one
 // (asked again when they are)
 bool impostor_make(impostor_baker_t *baker, impostor_t *impostor, const object_model_t *model, const object_texture_cache_t *textures,
-	float month, bool may_bake);
+	bool may_bake);
 void impostor_release(impostor_t *impostor);
 
 #endif

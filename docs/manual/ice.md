@@ -1,6 +1,7 @@
 # Ice on the water
 
-Through the winter (the snow's months) still water freezes (`water_ice.c`,
+Through the winter (none now: the engine has no seasons; the code is kept)
+still water freezes (`water_ice.c`,
 `water_ice.comp`: a texel a cell on the GPU, a few times a second, resting
 once the winter is over and all of it has melted): first at the shore and
 where it is shallow, then out over the water from the ice there, a ragged

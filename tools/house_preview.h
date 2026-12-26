@@ -70,9 +70,7 @@ typedef struct
 	float sun_azimuth_degrees;
 	float sun_elevation_degrees;
 	float ambient;                                // the sky's light (0: 0.5)
-	float month;                                  // season.h's: the snow's months make snow
-	float snow_first_month;
-	float snow_last_month;
+	float snow;                                   // how much snow lies on it (0..1)
 	float wetness;                                // 0..1 after the rain
 	int detail;                                   // the level of detail drawn, 0 (its own) .. 3
 	bool show_collision;                          // the collision shell too

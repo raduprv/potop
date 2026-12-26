@@ -86,7 +86,7 @@ layout(set = TEXTURE_SET, binding = 4) uniform sampler2D normal_texture;       /
 layout(set = TEXTURE_SET, binding = 5) uniform sampler2D surface_texture;      // RGBA8: silt, wetness, bare bedrock
 layout(set = TEXTURE_SET, binding = 6) uniform sampler2D variation_texture;    // R8: tileable cloudy noise
 layout(set = TEXTURE_SET, binding = 7) uniform sampler2D material_map_texture; // RGBA8: the material map (material_map.h)
-layout(set = TEXTURE_SET, binding = 8) uniform sampler2D overlay_texture;     // RGBA16F: snow, petals (ground_overlay.h)
+layout(set = TEXTURE_SET, binding = 8) uniform sampler2D overlay_texture;     // R16F: snow (ground_overlay.h)
 layout(set = TEXTURE_SET, binding = 9) uniform sampler2DArray material_color_array;  // the terrain's materials: RGB color
 layout(set = TEXTURE_SET, binding = 10) uniform sampler2D sky_occlusion_texture;      // the sky's light on the ground: rgb, the strongest how much of the sky it sees (sky_occlusion.h)
 layout(set = TEXTURE_SET, binding = 11) uniform sampler2D sky_layers_texture;         // RGBA8: the four layers in the air

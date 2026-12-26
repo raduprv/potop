@@ -70,7 +70,6 @@ struct map_file_reader_s
 	int32_t height_step_units;
 	uint8_t palette[PALETTE_SIZE];
 	int palette_count;
-	uint8_t overlay;
 	int32_t height_band_rows;      // 0: one band (the first baked maps)
 	bool tiles_split;              // the tiles with water and those with ground apart (else: one list, every plane)
 	int32_t part_bytes;            // 0: every layer one entry
@@ -969,7 +968,7 @@ bool map_file_save(const char *path, const terrain_t *terrain, const water_t *wa
 		}
 	}
 	entries[entry_count++] = (archive_entry_t){ "soils.bin", terrain->soil_types, cell_count, NULL, NULL, 0, 0 };
-	// (base, cover, overlay, shelter per cell: material_map.h)
+	// (base, cover, spare, what stands on it per cell: material_map.h)
 	entries[entry_count++] = (archive_entry_t){ "materials.bin", terrain->materials, cell_count * TERRAIN_MATERIAL_BYTES, NULL, NULL, 0, 0 };
 	entries[entry_count++] = (archive_entry_t){ "water_depth.bin", water->depth, cell_count * sizeof(int32_t), NULL, NULL, 0, 0 };
 	entries[entry_count++] = (archive_entry_t){ "sediment.bin", water->sediment, cell_count * sizeof(int32_t), NULL, NULL, 0, 0 };
@@ -1078,7 +1077,12 @@ static bool header_key(void *user_data, const char *section, const char *key, co
 		{
 			return ini_value_to_bool(value, &reader->tiles_split);
 		}
-		if (SDL_strcmp(key, "palette") == 0 || SDL_strcmp(key, "overlay") == 0)
+		if (SDL_strcmp(key, "overlay") == 0)
+		{
+			// (the petals under a blooming tree once: there are none)
+			return true;
+		}
+		if (SDL_strcmp(key, "palette") == 0)
 		{
 			int material = -1;
 
@@ -1088,11 +1092,6 @@ static bool header_key(void *user_data, const char *section, const char *key, co
 				{
 					material = m;
 				}
-			}
-			if (key[0] == 'o')
-			{
-				reader->overlay = material >= 0 ? (uint8_t)material : MATERIAL_NONE;
-				return material >= 0 || SDL_strcmp(value, "none") == 0;
 			}
 			if (reader->palette_count >= PALETTE_SIZE)
 			{
@@ -1175,7 +1174,6 @@ map_file_reader_t *map_file_open(const char *path, map_file_info_t *info_out)
 	{
 		return NULL;
 	}
-	reader->overlay = MATERIAL_NONE;
 	reader->archive = file_io_load_file(path, &reader->archive_size);
 	if (reader->archive != NULL)
 	{
@@ -1606,11 +1604,9 @@ bool map_file_save_baked(const char *path, const terrain_t *terrain, const water
 	int32_t base;
 	int32_t step;
 	int64_t material_counts[MATERIAL_COUNT];
-	int64_t overlay_counts[MATERIAL_COUNT];
 	uint8_t palette[PALETTE_SIZE];
 	int palette_count = 0;
 	uint8_t palette_index[256];
-	uint8_t overlay = MATERIAL_NONE;
 	size_t archive_size = 0;
 	bool saved = false;
 	double prepare_milliseconds;
@@ -1620,7 +1616,6 @@ bool map_file_save_baked(const char *path, const terrain_t *terrain, const water
 
 	SDL_zero(entries);
 	SDL_zero(material_counts);
-	SDL_zero(overlay_counts);
 	if (terrain->size != water->size || terrain->chunks_per_side != water->tiles_per_side)
 	{
 		return false;
@@ -1678,10 +1673,6 @@ bool map_file_save_baked(const char *path, const terrain_t *terrain, const water
 				material_counts[cell[k]]++;
 			}
 		}
-		if (cell[MATERIAL_MAP_OVERLAY] < MATERIAL_COUNT)
-		{
-			overlay_counts[cell[MATERIAL_MAP_OVERLAY]]++;
-		}
 	}
 	SDL_memset(palette_index, PALETTE_NONE, sizeof(palette_index));
 	for (;;)
@@ -1713,18 +1704,6 @@ bool map_file_save_baked(const char *path, const terrain_t *terrain, const water
 	{
 		palette[palette_count++] = MATERIAL_GRASS;
 	}
-	for (int m = 0; m < MATERIAL_COUNT; m++)
-	{
-		if (overlay_counts[m] > 0 && (overlay == MATERIAL_NONE || overlay_counts[m] > overlay_counts[overlay]))
-		{
-			if (overlay != MATERIAL_NONE)
-			{
-				SDL_LogWarn(SDL_LOG_CATEGORY_APPLICATION, "Bake: only one overlay is kept: %s, not %s", materials_name((material_type_t)m),
-					materials_name((material_type_t)overlay));
-			}
-			overlay = (uint8_t)m;
-		}
-	}
 #pragma omp parallel for schedule(static)
 	for (int64_t i = 0; i < (int64_t)cell_count; i++)
 	{
@@ -1734,8 +1713,8 @@ bool map_file_save_baked(const char *path, const terrain_t *terrain, const water
 
 		// (a base it has no room for: the first)
 		materials16[i] = (uint8_t)((base_index == PALETTE_NONE ? 0 : base_index) | cover_index << 4);
-		materials16[cell_count + (size_t)i] = (uint8_t)((cell[MATERIAL_MAP_OVERLAY] != MATERIAL_NONE && cell[MATERIAL_MAP_OVERLAY] == overlay ? 0x80 : 0)
-);
+		// (the second byte: the petals once, nothing now)
+		materials16[cell_count + (size_t)i] = 0;
 	}
 
 	// The tiles worth keeping, in two groups: those with water in them
@@ -1875,8 +1854,7 @@ bool map_file_save_baked(const char *path, const terrain_t *terrain, const water
 	{
 		header_length = append_text(header, header_capacity, header_length, "palette = %s\n", materials_name((material_type_t)palette[i]));
 	}
-	header_length = append_text(header, header_capacity, header_length, "overlay = %s\n",
-		overlay == MATERIAL_NONE ? "none" : materials_name((material_type_t)overlay));
+	header_length = append_text(header, header_capacity, header_length, "overlay = none\n");
 	if (camera != NULL)
 	{
 		header_length = append_text(header, header_capacity, header_length,
@@ -2225,14 +2203,13 @@ static bool read_baked(map_file_reader_t *reader, terrain_t *terrain, water_t *w
 		{
 			uint8_t *cell = &terrain->materials[(size_t)i * TERRAIN_MATERIAL_BYTES];
 			uint8_t first = planes[i];
-			uint8_t second = planes[cell_count + (size_t)i];
 			int base_index = first & 15;
 			int cover_index = first >> 4;
 
 			cell[MATERIAL_MAP_BASE] = reader->palette[base_index < reader->palette_count ? base_index : 0];
 			cell[MATERIAL_MAP_COVER] = cover_index < reader->palette_count ? reader->palette[cover_index] : MATERIAL_NONE;
-			cell[MATERIAL_MAP_OVERLAY] = (second & 0x80) ? reader->overlay : MATERIAL_NONE;
-			// (the low 7 bits held the shelter once: the sky's occlusion has it now)
+			// (the second byte held the petals and the shelter once: not read)
+			cell[MATERIAL_MAP_SPARE] = MATERIAL_NONE;
 			cell[MATERIAL_MAP_GROUND] = 0;
 			terrain->soil_types[i] = soil_of_material(cell[MATERIAL_MAP_BASE]);
 		}
@@ -2455,6 +2432,13 @@ bool map_file_read(map_file_reader_t *reader, terrain_t *terrain, water_t *water
 	// not come back), else baked again (and nothing over it)
 	if (jobs[job_count - 1].done)
 	{
+		for (size_t i = 0; i < cell_count; i++)
+		{
+			uint8_t *cell = &terrain->materials[i * TERRAIN_MATERIAL_BYTES];
+
+			cell[MATERIAL_MAP_COVER] = material_map_cover_of_file(cell[MATERIAL_MAP_COVER]);
+			cell[MATERIAL_MAP_SPARE] = MATERIAL_NONE;
+		}
 		terrain->materials_dirty = false;
 		terrain_mark_materials_changed(terrain, 0, 0, terrain->size - 1, terrain->size - 1);
 	}

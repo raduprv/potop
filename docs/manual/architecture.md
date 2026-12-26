@@ -21,7 +21,6 @@
 | `object_model.c` | object models: the game's own `.pobj` (format in `object_format.h`) and Eternal Lands' `.e3d` |
 | `dds.c` | DDS texture decoding (DXT1/3/5 and uncompressed) |
 | `plant_atlas_file.h` | the plant atlases' file (a BC7 DDS) |
-| `season.h` | the year in the plants: the month, the autumn and the snow |
 | `object_types.c` | object types from `objects.ini` |
 | `objects.c` | placed objects: grid, standing on the ground (or floating), culling, fading, drawing |
 | `populate.c` | vegetation: populating the map, the plant brush |
@@ -37,7 +36,7 @@
 | `scene_uniforms.c` | the scene block every lit shader reads (camera, sun, fog, shadows, clouds, under water) |
 | `materials.c` | texture loading, procedural fallbacks, normal maps, texture arrays |
 | `material_map.c` | the material map: the bases baked from the terrain's rules, the objects' cover and shelter, the floods taking the cover |
-| `ground_overlay.c` | snow and petals on the ground, in amounts, on the GPU (ground_overlay.comp) |
+| `ground_overlay.c` | snow on the ground, how much, on the GPU (ground_overlay.comp) |
 | `noise.c` | simplex and periodic noise, fractal sums, PRNG |
 | `settings.c`, `ini_parser.c` | settings with defaults, INI parsing |
 | `file_io.c` | all file access, through SDL's IO layer (Android ready) |

@@ -8,7 +8,6 @@
 #include "math3d.h"
 #include "object_model.h"
 #include "scene_uniforms.h"
-#include "season.h"
 #include "stb_image.h"
 
 #define GROUND_HALF_WIDTH 15.0f
@@ -554,7 +553,7 @@ void prop_preview_draw(prop_preview_t *preview, SDL_GPURenderPass *pass, const p
 				material.triplanar = preview->materials[m].triplanar ? 1 : 0;
 				material.weathering[0] = preview->materials[m].texture_meters;
 				material.weathering[1] = preview->materials[m].weathered ? preview->lichen : -1.0f;
-				material.weathering[2] = season_snow(view->month, view->snow_first_month, view->snow_last_month);
+				material.weathering[2] = view->snow;
 				material.weathering[3] = preview->moss;
 				// (the wireframe: its lines dark, show 4)
 				material.show[0] = wire != 0 ? 4.0f : (float)view->show;

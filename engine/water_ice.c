@@ -82,7 +82,7 @@ void water_ice_update(water_ice_t *ice, const water_ice_inputs_t *inputs)
 	SDL_GPUStorageTextureReadWriteBinding target;
 	SDL_GPUCommandBuffer *command_buffer;
 	gpu_compute_pass_t *pass;
-	bool reset = inputs->reset;
+	bool reset = false;
 	static float clock = 0.0f;
 
 	if (ice->pipeline == NULL || inputs->water_texture == NULL || inputs->flow_texture == NULL || inputs->height_texture == NULL
@@ -124,7 +124,7 @@ void water_ice_update(water_ice_t *ice, const water_ice_inputs_t *inputs)
 		}
 		if (ice->idle_seconds > ICE_LINGER_SECONDS || !ice->holds_any)
 		{
-			// (the season's own: none)
+			// (none left)
 			reset = true;
 			ice->resting = true;
 		}

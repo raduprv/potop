@@ -2074,7 +2074,6 @@ static bool load_pobj(object_model_t *model, const char *relative_path, object_t
 	const object_file_snow_vertex_t *snow_vertices = NULL;
 	const object_file_weathering_vertex_t *weathering_vertices = NULL;
 	const object_file_plant_material_t *plant_materials = NULL;
-	const object_file_month_cell_t *month_cells = NULL;
 	const object_file_texture_t *textures[256];
 	const uint8_t *texture_data[256];
 	object_vertex_t *vertices = NULL;
@@ -2164,14 +2163,12 @@ static bool load_pobj(object_model_t *model, const char *relative_path, object_t
 	else if (plant_vertices != NULL)
 	{
 		TAKE(plant_materials, sizeof(object_file_plant_material_t) * (size_t)header->material_count);
-		if (header->month_cell_count > OBJECT_MODEL_MAX_MONTH_CELLS)
+		// (its pictures' months: gone over, none are drawn by the month)
+		if (sizeof(object_file_month_cell_t) * (size_t)header->month_cell_count > file_size - offset)
 		{
-			FAIL("Model '%s' has %u pictures with months of their own (%d at most)", relative_path, header->month_cell_count,
-				OBJECT_MODEL_MAX_MONTH_CELLS);
+			FAIL("Model '%s' is truncated", relative_path);
 		}
-		TAKE(month_cells, sizeof(object_file_month_cell_t) * (size_t)header->month_cell_count);
-		model->month_cell_count = (int)header->month_cell_count;
-		SDL_memcpy(model->month_cells, month_cells, sizeof(object_file_month_cell_t) * (size_t)header->month_cell_count);
+		offset += sizeof(object_file_month_cell_t) * (size_t)header->month_cell_count;
 	}
 	for (uint32_t t = 0; t < header->texture_count; t++)
 	{
@@ -2344,7 +2341,6 @@ static bool load_pobj(object_model_t *model, const char *relative_path, object_t
 		}
 		material->alpha_tested = (source->flags & OBJECT_MATERIAL_ALPHA_TESTED) != 0;
 		material->double_sided = (source->flags & OBJECT_MATERIAL_DOUBLE_SIDED) != 0;
-		material->deciduous = (source->flags & OBJECT_MATERIAL_DECIDUOUS) != 0;
 		material->no_shadow = (source->flags & OBJECT_MATERIAL_NO_SHADOW) != 0;
 		material->solid = (source->flags & (OBJECT_MATERIAL_ALPHA_TESTED | OBJECT_MATERIAL_PASSABLE)) == 0;
 		material->collision_only = (source->flags & OBJECT_MATERIAL_COLLISION_ONLY) != 0;
@@ -2367,17 +2363,12 @@ static bool load_pobj(object_model_t *model, const char *relative_path, object_t
 			const object_file_plant_material_t *plant = &plant_materials[m];
 
 			material->plant = true;
-			SDL_memcpy(material->autumn_colors, plant->autumn_colors, sizeof(material->autumn_colors));
-			material->autumn = plant->autumn;
-			material->falls = plant->falls;
+			// (its autumn, its snow's sag and its months: in the file still, not
+			// taken)
 			material->moss = plant->moss;
 			material->tips = plant->tips;
-			material->sag = plant->sag;
 			material->snow_cover = snow_vertices != NULL && SDL_strncmp(source->name, OBJECT_FILE_SNOW_MATERIAL, sizeof(source->name)) == 0;
 			material->fruit = SDL_strncmp(source->name, "fruit", sizeof(source->name)) == 0;
-			material->autumn_first_month = plant->autumn_first_month;
-			material->autumn_last_month = plant->autumn_last_month;
-			material->leaves_month = plant->leaves_month;
 			if (plant->wind_given > 0.5f && !model->wind_given)
 			{
 				model->wind_given = true;

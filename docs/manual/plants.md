@@ -172,7 +172,8 @@ upright by its top, 0 not at all) and `--wind-side F` (the branches on the
 side the wind comes from, against the lean, shorter and fewer: a flag).
 The crown of a leaning tree is not over its root; standing, only the
 trunk is solid in the game, so it collides where the wood is.
-Through the seasons (see "Objects": the plants' shaders): `--moss X` (the
+Its look (the autumn, the months and the snow's sag are written into the
+object and not drawn: the engine has no seasons): `--moss X` (the
 bark's north side; the broadleaved and the big conifers have some, the
 bushes none), `--tips X` (the foliage's lighter tips), `--autumn X` (how
 much the foliage turns; 0 for the conifers), `--autumn-colors

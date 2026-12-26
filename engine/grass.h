@@ -62,7 +62,7 @@ typedef struct
 	gpu_texture_t *surface_texture;
 	gpu_texture_t *material_texture;      // RGBA8: the material map (material_map.h)
 	bool material_map;                     // read it (render.material_map)
-	gpu_texture_t *overlay_texture;       // RGBA16F: snow, petals (ground_overlay.h; NULL: none)
+	gpu_texture_t *overlay_texture;       // R16F: snow (ground_overlay.h; NULL: none)
 	gpu_texture_t *variation_texture;
 	gpu_texture_t *material_color_array;
 	gpu_texture_t *cloud_shadow_texture;  // NULL: the variation texture stands in

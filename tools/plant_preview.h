@@ -30,7 +30,6 @@ typedef struct
 	uint32_t lod_index_count[PLANT_MATERIAL_COUNT][3];
 	float minimum[3];
 	float maximum[3];
-	float horizontal_radius;                  // its farthest point from the vertical axis (the snow's sag, plant.glsl)
 	SDL_GPUBuffer *instance_buffer;           // the one plant (and the ground), where it stands
 	SDL_GPUBuffer *light_buffers[2];          // the local lights: none
 	SDL_GPUBuffer *ground_vertex_buffer;
@@ -38,9 +37,6 @@ typedef struct
 	SDL_GPUBuffer *ground_index_buffer;
 	SDL_GPUTexture *ground_texture;
 	SDL_GPUTexture *atlas_texture;            // the atlas
-	// Its pictures that show others in some months (object_format.h)
-	object_file_month_cell_t month_cells[PLANT_MAX_MONTH_CELLS];
-	int month_cell_count;
 	SDL_GPUTexture *bark_textures[3];         // NULL: plain (bark_plain), the neutral maps
 	SDL_GPUTexture *bark_plain;
 	SDL_GPUTexture *wood_textures[3];         // a stump's wood inside (the branches' material): NULL: the bark's
@@ -65,11 +61,7 @@ typedef struct
 	float ambient;                            // the sky's light (the game's render.ambient_intensity)
 	float time_seconds;
 	int detail;                               // the level of detail (0: all; 1..3: fewer branches, see object_format.h)
-	float month;                              // the game's render.month (1 .. 13; season.h)
-	float snow_first_month;                   // the snow's months (render.snow_first_month, snow_last_month)
-	float snow_last_month;
-	float tips_first_month;                   // the new growth's (render.tips_first_month, tips_last_month)
-	float tips_last_month;
+	float new_growth;                         // how much of its lighter tips shows (0..1)
 	float foliage_kept;                       // of the foliage's cards, the first this many (0..1; shuffled, so evenly thinned)
 } plant_view_t;
 

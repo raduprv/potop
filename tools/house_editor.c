@@ -42,7 +42,6 @@
 #include "post.h"
 #include "render_target.h"
 #include "screenshot.h"
-#include "season.h"
 #include "settings.h"
 #include "ui_backend.h"
 
@@ -120,7 +119,7 @@ typedef struct
 	float sun_azimuth_degrees;
 	float sun_elevation_degrees;
 	float ambient;
-	float month;
+	float snow;                     // how much lies on its roof
 	float wetness;
 	float age;
 	float dirt_meters;
@@ -926,12 +925,7 @@ static void view_section(editor_t *editor)
 	slider(context, "Sky light (ambient)", &editor->ambient, 0.05f, 2.0f, 0.05f);
 	slider(context, "Exposure (stops)", &editor->settings.render.exposure_ev, -6.0f, 6.0f, 0.25f);
 	slider(context, "Wet (after the rain)", &editor->wetness, 0.0f, 1.0f, 0.05f);
-	{
-		char month_label[48];
-
-		SDL_snprintf(month_label, sizeof(month_label), "Month (%s)", season_month_name(editor->month));
-		slider(context, month_label, &editor->month, 1.0f, 12.99f, 0.25f);
-	}
+	slider(context, "Snow", &editor->snow, 0.0f, 1.0f, 0.05f);
 	slider(context, "Age, drawn (game: objects.ini)", &editor->age, 0.0f, 1.0f, 0.05f);
 	slider(context, "Dirt up the walls (m)", &editor->dirt_meters, 0.0f, 2.0f, 0.05f);
 	nk_property_int(context, "Detail level (0: all)", 0, &editor->detail, 3, 1, 0.2f);
@@ -1055,9 +1049,7 @@ static void view_of(const editor_t *editor, int width, int height, house_view_t 
 	view->sun_azimuth_degrees = editor->sun_azimuth_degrees;
 	view->sun_elevation_degrees = editor->sun_elevation_degrees;
 	view->ambient = editor->ambient;
-	view->month = editor->month;
-	view->snow_first_month = SDL_roundf(editor->settings.render.snow_first_month);
-	view->snow_last_month = SDL_roundf(editor->settings.render.snow_last_month);
+	view->snow = editor->snow;
 	view->wetness = editor->wetness;
 	view->detail = editor->detail;
 	view->show_collision = editor->show_collision;
@@ -1099,7 +1091,7 @@ int main(int argument_count, char **arguments)
 	editor.sun_azimuth_degrees = 125.0f;
 	editor.sun_elevation_degrees = 42.0f;
 	editor.ambient = 0.5f;
-	editor.month = 7.5f;
+	editor.snow = 0.0f;
 	editor.age = 0.6f;
 	editor.dirt_meters = 0.5f;
 	editor.auto_apply = true;

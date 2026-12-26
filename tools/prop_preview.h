@@ -58,9 +58,7 @@ typedef struct
 	float sun_elevation_degrees;
 	float ambient;
 	float time_seconds;
-	float month;                                  // render.month (season.h): the snow
-	float snow_first_month;
-	float snow_last_month;
+	float snow;                                   // how much snow lies on it (0..1)
 	float wetness;                                // 0..1 (after the rain)
 	bool pbr;
 	int detail;                                   // the level of detail drawn (0: its own .. 3)

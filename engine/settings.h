@@ -185,7 +185,7 @@ typedef struct
 	float moss_shell_meters;      // how tall that moss stands
 	float moss_shell_distance_meters; // how far from the eye its shells are drawn
 	bool water_ice;               // the water freezes in the winter, and holds still under the ice (water_ice.h)
-	bool ground_overlay;          // snow and petals settle on the ground and go again (ground_overlay.h; off: none but the snow line's)
+	bool ground_overlay;          // snow settles on the ground and goes again (ground_overlay.h; off: none but the snow line's)
 	bool material_map;            // the ground shows the material map (material_map.h; off: works its materials out per pixel, as before)
 	bool terrain_from_gpu;        // the terrain's heights, normals and surface made on the GPU from the simulation's ground (off: by the CPU from its copy)
 	float underwater_visibility_meters; // how far the eye sees under clear water
@@ -327,23 +327,6 @@ typedef struct
 	float plant_wind_direction_degrees; // where it blows towards: 0 = +X, 90 = +Z
 	float plant_wind_gust_meters;
 	float grass_gust_sheen;               // how pale a gust's wave makes the grass it bows (0: none)
-	// The year in the plants (tools/potop_plant's; season.h): 1 the start
-	// of January .. 13 the end of December. Each month shows its pictures
-	// (or the latest before it); through a plant's autumn months its
-	// foliage turns and falls, a tree and a card at a time
-	float month;
-	// The winter's snow on the bark and the branches sagging under it: from
-	// the start of the first month to the end of the last (round the year)
-	float snow_first_month;
-	float snow_last_month;
-	// The foliage's new growth (its lighter tips): from the start of the
-	// first month (growing through it) to the end of the last
-	float tips_first_month;
-	float tips_last_month;
-	// The blooming trees' petals on the ground (cover = petals: objects.ini):
-	// falling from the start of the first month, gone at the end of the last
-	float bloom_first_month;
-	float bloom_last_month;
 	// The light into the picture (post.h)
 	bool auto_exposure;           // the exposure follows the picture, as the eye adapts
 	float exposure_ev;            // stops up (+) or down (-), on the automatic one or alone

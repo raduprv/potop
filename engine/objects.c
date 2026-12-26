@@ -9,7 +9,6 @@
 #include "clouds.h"
 #include "gpu.h"
 #include "gpu_timer.h"
-#include "season.h"
 #include "scene_group.h"
 #include "scene_uniforms.h"
 #include "terrain_renderer.h"
@@ -1580,7 +1579,7 @@ static bool build_impostor_arrays(objects_t *objects)
 
 		if (impostor->albedo_blocks != NULL || impostor->in_array)
 		{
-			counts[impostor->month_index >= 0 ? 1 : 0]++;
+			counts[impostor->look[1] > 0.5f ? 1 : 0]++;
 		}
 	}
 	for (int kind = 0; kind < 2 && ok; kind++)
@@ -1601,7 +1600,7 @@ static bool build_impostor_arrays(objects_t *objects)
 	for (int m = 0; m < objects->impostor_capacity && ok; m++)
 	{
 		impostor_t *impostor = &objects->impostors[m];
-		int kind = impostor->month_index >= 0 ? 1 : 0;
+		int kind = impostor->look[1] > 0.5f ? 1 : 0;
 		int levels = (int)gpu_mip_count((uint32_t)sizes[kind][0], (uint32_t)sizes[kind][1]);
 
 		if (impostor->albedo_blocks == NULL && !impostor->in_array)
@@ -1628,7 +1627,7 @@ static bool build_impostor_arrays(objects_t *objects)
 	for (int m = 0; m < objects->impostor_capacity && ok; m++)
 	{
 		const impostor_t *impostor = &objects->impostors[m];
-		int kind = impostor->month_index >= 0 ? 1 : 0;
+		int kind = impostor->look[1] > 0.5f ? 1 : 0;
 
 		if (impostor->albedo_blocks != NULL)
 		{
@@ -1854,8 +1853,6 @@ void objects_update_impostors(objects_t *objects)
 	{
 		impostor_t *impostor = &objects->impostors[m];
 		bool wanted = wants_impostor(objects, m);
-		// (a plant's pictures are of no month, the seasons taken out: what
-		// is held stays; impostor_t.month_index only tells a plant's)
 		bool held = impostor->albedo_blocks != NULL || impostor->in_array;
 
 		if (wanted && !held)
@@ -1882,7 +1879,7 @@ void objects_update_impostors(objects_t *objects)
 				objects->impostors_pending = true;
 				continue;
 			}
-			bool made_now = impostor_make(&objects->impostor_baker, impostor, &objects->models[m], &objects->textures, objects->month, whole);
+			bool made_now = impostor_make(&objects->impostor_baker, impostor, &objects->models[m], &objects->textures, whole);
 
 			objects->impostor_baker.geometry = NULL;
 			if (made_now)
@@ -1969,7 +1966,7 @@ void objects_update_thumbnails(objects_t *objects)
 		impostor_geometry_t geometry;
 
 		if (objects->thumbnails[m] == NULL && objects->models[m].geometry && baker_takes_model(objects, m, &geometry)
-			&& impostor_make_thumbnail(&objects->impostor_baker, &objects->models[m], objects->month, picture))
+			&& impostor_make_thumbnail(&objects->impostor_baker, &objects->models[m], picture))
 		{
 			objects->thumbnails[m] = object_texture_upload(picture, IMPOSTOR_THUMBNAIL_PIXELS, IMPOSTOR_THUMBNAIL_PIXELS);
 		}
@@ -4472,7 +4469,6 @@ static uint32_t argument_bytes(int draw_count)
 }
 
 static void assign_draw_classes(objects_t *objects, uint32_t *draws);
-// How far apart the trees are in the autumn (plant.glsl)
 
 // Shortest distance from a point to a box, squared
 static float distance_to_box_squared(vec3_t point, vec3_t box_minimum, vec3_t box_maximum)
@@ -4535,7 +4531,7 @@ static bool model_pooled_building(const object_model_t *model)
 // material of a pooled model (nothing of it per draw in the shadow's shaders)
 static bool draw_batched_in_shadows(const object_model_t *model, const object_material_t *material)
 {
-	return model_pooled(model) && !material->alpha_tested && !material->deciduous && material->texture != NULL;
+	return model_pooled(model) && !material->alpha_tested && material->texture != NULL;
 }
 
 // The plants' shared buffers made (objects.h): every plant's vertices,
@@ -5084,7 +5080,7 @@ static bool upload_tables(objects_t *objects)
 				+ (type_is_plant(objects, type) ? 8.0f : 0.0f);
 			// The box comes from the type's own model, whatever it looks like now
 			types[4 * t + 2] = (float)SDL_max(type->model, 0);
-			// (all of them there, until objects_update_seasons says)
+			// (all of them there, until objects_update_hidden says)
 			types[4 * t + 3] = 1.0f;
 		}
 		// What each model's types say of it (whole at every distance, the
@@ -5445,7 +5441,7 @@ static bool upload_tables(objects_t *objects)
 	}
 	SDL_free(objects->type_table);
 	objects->type_table = types;
-	// (its shares are the new table's own: objects_update_seasons' again)
+	// (what is hidden, told to the new one: objects_update_hidden's)
 	objects->type_table_generation++;
 	// (kept: objects_instance_level reads it)
 	SDL_free(objects->model_table);
@@ -7251,35 +7247,28 @@ static void wind_block(const objects_t *objects, int model_index, const object_m
 
 // A plant's material's blocks pushed: for the camera plant.vert's (the
 // wind) and plant.frag's (the material); a shadow map's shaders take none.
-// The seasons are taken out (to be made again another way): no autumn, no
-// month's pictures, no new growth by the month, no snow on the plants
 static void push_plant_uniforms(const objects_t *objects, int model_index, const object_material_t *material, bool camera)
 {
-	float plant_uniforms[20];
+	float plant_uniforms[12];
 	float wind_uniforms[16];
 
 	if (!camera)
 	{
 		return;
 	}
-	// plant.frag's block (the autumn's colors and how much it turns or
-	// falls still told, and not looked at: nothing turns)
+	// plant.frag's block
 	SDL_memcpy(plant_uniforms, objects->highlight_uniform, sizeof(float) * 4);
-	SDL_memcpy(&plant_uniforms[4], material->autumn_colors[0], sizeof(float) * 3);
-	plant_uniforms[7] = material->autumn;
-	SDL_memcpy(&plant_uniforms[8], material->autumn_colors[1], sizeof(float) * 3);
-	plant_uniforms[11] = material->falls;
-	plant_uniforms[12] = material->moss;
+	plant_uniforms[4] = material->moss;
 	// (the lighter tips of the new growth: none)
-	plant_uniforms[13] = 0.0f;
-	plant_uniforms[14] = material->alpha_tested ? 1.0f : 0.0f;
-	plant_uniforms[15] = material->lighting_normals ? 1.0f : 0.0f;
+	plant_uniforms[5] = 0.0f;
+	plant_uniforms[6] = material->alpha_tested ? 1.0f : 0.0f;
+	plant_uniforms[7] = material->lighting_normals ? 1.0f : 0.0f;
 	// (the bark physically based: its normal map and its orm, plant.frag)
-	plant_uniforms[16] = objects->pbr_shading && material->shaded ? 1.0f : 0.0f;
+	plant_uniforms[8] = objects->pbr_shading && material->shaded ? 1.0f : 0.0f;
 	// (the snow on the bark: none)
-	plant_uniforms[17] = 0.0f;
-	plant_uniforms[18] = material->snow_cover ? 1.0f : 0.0f;
-	plant_uniforms[19] = 0.0f;
+	plant_uniforms[9] = 0.0f;
+	plant_uniforms[10] = material->snow_cover ? 1.0f : 0.0f;
+	plant_uniforms[11] = 0.0f;
 	gpu_push_block(GPU_STAGE_FRAGMENT, GPU_BLOCK_DRAW, plant_uniforms, sizeof(plant_uniforms));
 	// The wind (plant.vert): this model's plant, for this material
 	wind_block(objects, model_index, material, material->fruit ? 2.0f : 0.0f, wind_uniforms);
@@ -7419,40 +7408,6 @@ static bool model_on_map(const objects_t *objects, int model)
 		return model >= objects->model_in_view_capacity[pass] || objects->model_in_view[pass][model] != 0;
 	}
 	return !objects->model_used_valid || model >= objects->model_used_capacity || objects->model_used[model] != 0;
-}
-
-// A deciduous climber through the year (object.frag's season, the
-// material block's weathering): x how red its leaves (0 green .. 1 crimson),
-// y how many of them are gone (0 .. 1: bare vines), z 1 (it is one).
-// Reddening from mid September to mid October, falling from late October
-// to late November, bare till mid April, its leaves back by mid May
-static void deciduous_season(float month, float season_out[4])
-{
-	float m = SDL_fmodf(month - 1.0f + 12.0f, 12.0f) + 1.0f;
-	float red = 0.0f;
-	float gone = 0.0f;
-
-	// (season.h: 1 the start of January, 9.5 the middle of September)
-	if (m >= 9.5f && m < 11.8f)
-	{
-		red = SDL_clamp(m - 9.5f, 0.0f, 1.0f);
-		gone = SDL_clamp(m - 10.8f, 0.0f, 1.0f);
-	}
-	else if (m >= 11.8f || m < 4.5f)
-	{
-		red = 1.0f;
-		gone = 1.0f;
-	}
-	else if (m < 5.5f)
-	{
-		// (the new leaves come in reddish, then green)
-		red = SDL_clamp(1.0f - (m - 4.5f), 0.0f, 1.0f) * 0.5f;
-		gone = SDL_clamp(1.0f - (m - 4.5f), 0.0f, 1.0f);
-	}
-	season_out[0] = red;
-	season_out[1] = gone;
-	season_out[2] = 1.0f;
-	season_out[3] = 0.0f;
 }
 
 typedef struct
@@ -7888,10 +7843,6 @@ static void refresh_draw_records(objects_t *objects)
 				{
 					uniforms.pbr = objects->pbr_shading && material->shaded ? 1 : 0;
 					uniforms.lighting_normals = material->lighting_normals ? 1 : 0;
-					if (material->deciduous)
-					{
-						deciduous_season(objects->month, uniforms.weathering);
-					}
 					uniforms.weathering[3] = building_detail(kind, model) ? 1.0f : 0.0f;
 				}
 				switches[0] = (float)uniforms.pbr;
@@ -8406,21 +8357,17 @@ static int draw_models(const objects_t *objects, gpu_render_pass_t *pass, bool a
 		{
 			int32_t pbr = objects->pbr_shading && material->shaded && camera_drawn(objects->prepared_pass) ? 1 : 0;
 			int32_t lighting_normals = material->lighting_normals ? 1 : 0;
-			float season[4] = { 0.0f, 0.0f, 0.0f, 0.0f };
+			float marks[4] = { 0.0f, 0.0f, 0.0f, 0.0f };
 
-			if (material->deciduous)
-			{
-				deciduous_season(objects->month, season);
-			}
 			// (a building's cut out details: their pixels marked for the
 			// temporal anti-aliasing, as the building's own are)
-			season[3] = building_detail(kind, model) && camera_drawn(objects->prepared_pass) ? 1.0f : 0.0f;
+			marks[3] = building_detail(kind, model) && camera_drawn(objects->prepared_pass) ? 1.0f : 0.0f;
 			if (pbr != material_uniforms.pbr || lighting_normals != material_uniforms.lighting_normals
-				|| SDL_memcmp(season, material_uniforms.weathering, sizeof(season)) != 0)
+				|| SDL_memcmp(marks, material_uniforms.weathering, sizeof(marks)) != 0)
 			{
 				material_uniforms.pbr = pbr;
 				material_uniforms.lighting_normals = lighting_normals;
-				SDL_memcpy(material_uniforms.weathering, season, sizeof(season));
+				SDL_memcpy(material_uniforms.weathering, marks, sizeof(marks));
 				gpu_push_block(GPU_STAGE_FRAGMENT, GPU_BLOCK_DRAW, &material_uniforms, sizeof(material_uniforms));
 			}
 		}
@@ -10592,7 +10539,7 @@ void objects_mark_moved_shadows(objects_t *objects, shadow_map_t *shadow)
 	objects->marked_shadows = false;
 }
 
-void objects_update_seasons(objects_t *objects)
+void objects_update_hidden(objects_t *objects)
 {
 	int type_count = objects->types.type_count;
 	bool changed = false;
@@ -10602,35 +10549,24 @@ void objects_update_seasons(objects_t *objects)
 		return;
 	}
 	// Asked every frame (world_follow_settings), and a type is over a
-	// kilobyte, thousands of them: walked only when what the shares come
-	// from is another, the month, the types' table (made again at every
-	// change of the types), a category hidden or shown
-	if (objects->seasons_known && objects->seasons_month == objects->month && objects->seasons_type_count == type_count
-		&& objects->seasons_table_generation == objects->type_table_generation)
+	// kilobyte, thousands of them: walked only when a category was hidden or
+	// shown, or the types' table is another (made again at every change of
+	// the types)
+	if (objects->hidden_known && objects->hidden_type_count == type_count && objects->hidden_table_generation == objects->type_table_generation)
 	{
 		return;
 	}
-	objects->seasons_known = true;
-	objects->seasons_month = objects->month;
-	objects->seasons_type_count = type_count;
-	objects->seasons_table_generation = objects->type_table_generation;
+	objects->hidden_known = true;
+	objects->hidden_type_count = type_count;
+	objects->hidden_table_generation = objects->type_table_generation;
 	for (int t = 0; t < type_count; t++)
 	{
 		const object_type_t *type = &objects->types.types[t];
-		float share = 1.0f;
+		float there = type->category >= 0 && type->category < OBJECT_CATEGORIES_MAX && objects->category_hidden[type->category] ? 0.0f : 1.0f;
 
-		// (the seasons taken out: a type of some months only is there all
-		// year)
-		// (in fiftieths: the GPU's table and the shadows follow a step at a
-		// time, not every frame the snow grows; a category hidden: none)
-		share = SDL_roundf(share * 50.0f) / 50.0f;
-		if (type->category >= 0 && type->category < OBJECT_CATEGORIES_MAX && objects->category_hidden[type->category])
+		if (objects->type_table[4 * t + 3] != there)
 		{
-			share = 0.0f;
-		}
-		if (SDL_fabsf(objects->type_table[4 * t + 3] - share) > 0.001f)
-		{
-			objects->type_table[4 * t + 3] = share;
+			objects->type_table[4 * t + 3] = there;
 			changed = true;
 		}
 	}
@@ -10639,7 +10575,6 @@ void objects_update_seasons(objects_t *objects)
 		gpu_upload_buffer(objects->type_buffer, 0, objects->type_table, sizeof(float) * 4 * (size_t)type_count);
 		objects->far_shadow_dirty = true;
 		objects->near_shadow_dirty = true;
-		objects->season_shadow_dirty = true;
 	}
 }
 
@@ -10650,8 +10585,8 @@ void objects_set_category_hidden(objects_t *objects, int category, bool hidden)
 		return;
 	}
 	objects->category_hidden[category] = hidden;
-	objects->seasons_known = false;
-	objects_update_seasons(objects);
+	objects->hidden_known = false;
+	objects_update_hidden(objects);
 }
 
 void objects_draw_occlusion_debug(objects_t *objects, gpu_render_pass_t *pass, float near_distance, float far_distance)

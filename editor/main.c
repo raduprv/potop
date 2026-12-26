@@ -141,7 +141,6 @@
 #include "materials.h"
 #include "scenes.h"
 #include "screenshot.h"
-#include "season.h"
 #include "settings.h"
 #include "shadow_map.h"
 #include "soils.h"
@@ -2708,16 +2707,15 @@ static void fill_diagnostics(testbed_t *game, double frames, double water_cubic_
 		game->potop->world.water.depth_scaled_pipes ? "depth scaled" : "fixed", game->potop->world.water.spring_count);
 	{
 		const ground_overlay_t *overlay = &game->potop->world.ground_overlay;
-		float winter = season_snow(game->potop->world.objects.month, game->potop->world.objects.snow_first_month, game->potop->world.objects.snow_last_month);
 
-		add_diagnostic(game, "snow: falling %.2f, winter %.2f, on things %.2f; on the ground: %s, %d passes, %d resets",
-			rain_intensity(&game->potop->world.rain, &game->potop->settings.render) * SDL_min(4.0f * winter, 1.0f), winter, game->potop->world.objects.snow_amount,
+		add_diagnostic(game, "snow: on things %.2f; on the ground: %s, %d passes, %d resets",
+			game->potop->world.objects.snow_amount,
 			!game->potop->settings.render.ground_overlay || !game->potop->settings.render.material_map ? "off"
 			: (overlay->pipeline == NULL ? "no shader" : (overlay->resting ? "resting" : "running")), overlay->pass_count, overlay->reset_count);
 		add_diagnostic(game, "ice: %s, %d passes, %d resets%s", !game->potop->settings.render.water_ice ? "off"
 			: (game->potop->world.ice.pipeline == NULL ? "no shader" : (game->potop->world.ice.resting ? "resting" : (game->potop->world.ice.texture != NULL ? "running" : "waiting"))),
 			game->potop->world.ice.pass_count, game->potop->world.ice.reset_count,
-			game->potop->world.water_iced ? "; all of the water frozen still (it bears)" : (winter > 0.0f ? "; the water still moves (only thick ice holds it)" : ""));
+			game->potop->world.water_iced ? "; all of the water frozen still (it bears)" : "");
 	}
 }
 
@@ -3913,14 +3911,6 @@ static void handle_ui_requests(testbed_t *game)
 	}
 }
 
-// The snow lying on things (objects_t.snow_amount; the ground's own is
-// ground_overlay.comp's, by the same rates): it grows as it snows, stays
-// through the winter and melts after it. Starting (a map, a jump in the
-// month): a thin layer, as far into the winter as it is
-
-
-
-
 // A console command (console.h: the engine runs it), and what it asks of
 // the editor: map loads and saves, Apply, a screenshot, quitting
 static void run_console_command(testbed_t *game, const char *line)
@@ -4021,8 +4011,6 @@ static void update_interface(testbed_t *game, double frame_seconds)
 	view.map_settings = &game->potop->world.map_settings;
 	view.raining = &game->potop->world.water.raining;
 	view.rainbow_on = &game->potop->world.rain.rainbow_on;
-	// (the seasons taken out: no month, no months of snow, new growth or
-	// petals to set; the window leaves out what it is not given)
 	view.impostors_tinted = &game->potop->settings.objects.show_impostors;
 
 	view.near_shadow_off = &game->potop->world.near_shadow_off;

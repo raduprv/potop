@@ -30,7 +30,6 @@
 // the ground, the water, the sky's occlusion, its layers)
 #define OBJECT_FRAGMENT_SAMPLERS 12
 #define OBJECT_MODEL_NAME_LENGTH 128
-#define OBJECT_MODEL_MAX_MONTH_CELLS 32
 // A vertex in its vertex buffer: position, normal, uv
 #define OBJECT_MODEL_VERTEX_BYTES (8 * (int)sizeof(float))
 // The same vertex packed, with its tangent (20 bytes for their 48): its
@@ -62,7 +61,6 @@ typedef struct
 	bool shaded;
 	bool alpha_tested;             // leaves and such: cut out by alpha, drawn two sided
 	bool double_sided;             // OBJECT_MATERIAL_DOUBLE_SIDED (a building's cut out details without it: one sided)
-	bool deciduous;                // OBJECT_MATERIAL_DECIDUOUS: its green reddens in the autumn, gone in the winter
 	bool no_shadow;                // OBJECT_MATERIAL_NO_SHADOW: not in the shadow maps (a window's glass)
 	bool solid;                    // in the collision shape (not alpha tested nor OBJECT_MATERIAL_PASSABLE)
 	bool lighting_normals;         // OBJECT_MATERIAL_LIGHTING_NORMALS: not turned round on a face's back
@@ -102,19 +100,12 @@ typedef struct
 	bool lod_meshes;
 	int lod_index_offset[3];
 	// A plant's (object_format.h, OBJECT_FILE_PLANT): drawn with the plants'
-	// shaders, through the seasons
+	// shaders
 	bool plant;
-	float autumn_colors[2][3];
-	float autumn;
-	float falls;
 	float moss;
 	float tips;
-	float sag;                     // how far its branches sag under the winter's snow (plant.glsl)
 	bool fruit;                    // a plant's fruit (its material named "fruit"): each shakes in the wind as one, as the leaves do
 	bool snow_cover;               // a plant's snow baked in (OBJECT_FILE_SNOW_MATERIAL): the snow lying on its boughs
-	float autumn_first_month;      // its autumn's months (1..12; object_format.h), and when its leaves come again
-	float autumn_last_month;
-	float leaves_month;
 } object_material_t;
 
 // A plant's vertex on the GPU: object_file_plant_vertex_t (plant.vert's
@@ -168,8 +159,6 @@ typedef struct
 	vec3_t bounds_minimum;         // in game axes (Y up), meters
 	vec3_t bounds_maximum;
 	float horizontal_radius;       // farthest point from the vertical axis
-	// A plant's pictures that show others in some months (object_format.h)
-	object_file_month_cell_t month_cells[OBJECT_MODEL_MAX_MONTH_CELLS];
 	// Emissive groups (object_format.h, OBJECT_FILE_EMISSIVE_GROUPS): the
 	// first is group 1 (the whole part of a vertex's U)
 	int emissive_group_count;
@@ -186,7 +175,6 @@ typedef struct
 	// OBJECT_FILE_SPOTS)
 	int spot_count;
 	object_file_spot_t spots[OBJECT_FILE_MAX_SPOTS];
-	int month_cell_count;
 	bool lods;                     // any of its materials has levels of detail
 	bool still;                    // OBJECT_FILE_STILL: the wind leaves it be
 	// A plant's own wind (its first plant material's, object_format.h): its

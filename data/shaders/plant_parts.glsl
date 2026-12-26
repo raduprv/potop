@@ -15,7 +15,7 @@ const int PLANT_PART_BARK_SHINE = 5;        // the sun's shine on the bark
 const int PLANT_PART_MOSS_SNOW = 6;         // the moss and the snow on the bark
 const int PLANT_PART_SURROUNDINGS = 7;      // the sky's and the ground's light
 const int PLANT_PART_LEAF_THROUGH = 8;      // the sun through the leaves
-const int PLANT_PART_LEAF_COLOUR = 9;       // the leaves' own shades, the new growth and the autumn
+const int PLANT_PART_LEAF_COLOUR = 9;       // the leaves' own shades and the new growth
 const int PLANT_PART_HAZE = 10;             // the haze of the distance
 // (the vertices')
 const int PLANT_PART_WIND = 11;             // the wind

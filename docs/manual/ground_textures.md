@@ -73,9 +73,6 @@ names and meters in it should match materials.ini. Kinds:
   brown, ochre, a few yellow or red.
 * `trampled` (2 m): earth pressed flat round houses: the dirt's, its clods
   cut off and smoother, dead grass pressed into it the ways people walk.
-* `petals` (2 m): a blooming tree's petals on the ground, an overlay: the
-  petals, and `NAME_mask.png`, each petal's turn (0 first .. 1 never: the
-  ground between), so more show as more fall.
 * `snow` (4 m): soft drifts, wind crust, bluish in the hollows, and its
   `NAME_mask.png`: where it settles first (patches, then all of it).
 

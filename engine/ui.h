@@ -114,13 +114,6 @@ typedef struct
 	bool *aurora_on;               // the World window: the northern lights
 	bool *raining;                 // the World window: rain (water.raining)
 	bool *rainbow_on;              // the World window: a rainbow (rain.h)
-	float *month;                  // the World window: the year in the plants (render.month)
-	float *snow_first_month;       // and the snow's months
-	float *snow_last_month;
-	float *tips_first_month;       // and the new growth's
-	float *tips_last_month;
-	float *bloom_first_month;
-	float *bloom_last_month;
 	bool *physics_off;             // the World window (debugging): physics stopped
 	bool *far_shadow_off;          // the World window (debugging): the far shadow map off
 	bool *near_shadow_off;         // ... the near one

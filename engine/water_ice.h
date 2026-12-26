@@ -18,7 +18,7 @@
 
 // Ice this thick holds the water under it still (water_fluxes.comp's)
 static const float WATER_ICE_LOCK_METERS = 0.03f;
-// This cold (the winter, 0..1: season_snow) all of the water holds still,
+// This cold (the winter, 0..1) all of the water holds still,
 // running or not (the game stops its simulation), and freezes over
 static const float WATER_ICE_HOLDS_WINTER = 0.35f;
 
@@ -51,7 +51,6 @@ typedef struct
 	float seconds;                 // game time since the last call
 	float winter;                  // how cold (0: it melts .. 1: deep winter)
 	float snowfall;                // how hard it snows (0..1)
-	bool reset;                    // everything as the season says at once (a new map, a jump in the month)
 	bool frozen;                   // all of the water held still (WATER_ICE_HOLDS_WINTER): it freezes everywhere, running or not
 } water_ice_inputs_t;
 
@@ -61,11 +60,10 @@ void water_ice_destroy(water_ice_t *ice);
 // Works the time since the last call in. Outside any pass
 void water_ice_update(water_ice_t *ice, const water_ice_inputs_t *inputs);
 
-// A new map: as the season says, at the next update
+// A new map: none, at the next update
 void water_ice_clear(water_ice_t *ice);
 
-// Turned off: its texture let go (made anew, as the season says, when it is
-// on again)
+// Turned off: its texture let go (made anew when it is on again)
 void water_ice_release(water_ice_t *ice);
 
 // The texture to draw and to hold the water by: NULL while there is none

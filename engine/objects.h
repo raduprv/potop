@@ -733,9 +733,6 @@ typedef struct
 	gpu_pipeline_t *occlusion_boxes_pipeline;   // the boxes in the world (occlusion_boxes.vert)
 	bool occlusion_in_world;           // the console's check_hiz: the boxes drawn where they stand, not their outlines on the screen
 	bool near_shadow_dirty;
-	// ...the two set by the year going on (objects_update_seasons), for
-	// who counts why the shadows are drawn again
-	bool season_shadow_dirty;
 	// Loose objects moved (falling, carried by the water): only the near
 	// map's moving layer follows them (shadow_map_t.layer_texture)
 	bool moving_shadows;
@@ -867,31 +864,18 @@ typedef struct
 	vec3_t camera_eye;                 // the camera's eye as objects_prepare last had it
 	gpu_pipeline_t *building_pipeline;  // the buildings' aged materials' (building.vert, building.frag); NULL: drawn as the others
 	gpu_pipeline_t *prop_shell_pipeline;   // the moss under water's shells (prop_shell.vert, prop_shell.frag; NULL: none)
-	// The year in the plants, as they are drawn (render.month, season.h):
-	// the month (1 .. 13), and the snow's months
-	float month;
-	float snow_first_month;
-	float snow_last_month;
 	// How much snow lies on things now (0..1): the bark, the branches' sag,
 	// the props and the models (main.c: from the snowfall, as on the ground)
 	float snow_amount;
-	// Per type, the share of its objects there now (0..1): its season's
-	// (object_type_t.months_first), not the snow's (a plant does not come
-	// back for a thaw);
-	// each object is there or not by a number of its own (objects_cull.comp).
-	// objects_update_seasons works them out
-	// What objects_update_seasons last worked the types' shares out of (it
-	// is asked every frame): nothing walked while these stand
-	bool seasons_known;
-	float seasons_month;
-	int seasons_type_count;
-	uint32_t seasons_table_generation;
+	// What objects_update_hidden last told the types' table by (it is asked
+	// every frame): nothing walked while these stand
+	bool hidden_known;
+	int hidden_type_count;
+	uint32_t hidden_table_generation;
 	uint32_t type_table_generation;   // counts the types' tables made (type_table)
 	float *type_table;             // the GPU's per type table, kept (type_buffer: 4 floats a type)
 	float *model_table;            // and its per model one (objects_cull.comp's models), kept for objects_instance_level
 	int model_table_count;
-	float tips_first_month;                       // the new growth's months (the foliage's lighter tips)
-	float tips_last_month;
 	bool pbr_shading;                             // render.pbr_shading, for the frame being drawn
 	int drawn_instance_count;      // last frame
 	// The camera's objects held as they were last culled (the console's
@@ -1091,10 +1075,10 @@ typedef struct
 // plant's own reach, so no tree crown grows through a roof
 int objects_clear_vegetation(objects_t *objects, const objects_clear_circle_t *circles, int circle_count);
 
-// Each type's share of its objects there now (the types' table): the month
-// says; the GPU's copy follows, and the shadows when it changed
-void objects_update_seasons(objects_t *objects);
-// A category's objects hidden (drawn as out of their season: none of them,
+// What is hidden (objects_set_category_hidden), told to the types' table;
+// the GPU's copy follows, and the shadows when it changed
+void objects_update_hidden(objects_t *objects);
+// A category's objects hidden (none of them drawn,
 // nor their shadows; they stay, and their bodies) or shown again
 void objects_set_category_hidden(objects_t *objects, int category, bool hidden);
 // The turning ones (a type's spin: a windmill's sails) turned to where

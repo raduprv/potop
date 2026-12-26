@@ -8,7 +8,6 @@
 #include "edit.h"
 #include "file_io.h"
 #include "ini_parser.h"
-#include "season.h"
 #include "stamps.h"
 
 #define UI_STATE_FILE "ui_state.ini"
@@ -2314,36 +2313,6 @@ static void world_window(ui_t *ui, const ui_view_t *view)
 		{
 			checkbox_row(ui, "Rainbow", view->rainbow_on,
 				"A rainbow opposite the sun, when the sun is low enough (under 42 degrees; until switched off)");
-		}
-		if (view->month != NULL)
-		{
-			char month_label[32];
-
-			SDL_snprintf(month_label, sizeof(month_label), "Month (%s)", season_month_name(*view->month));
-			slider_row(ui, month_label, view->month, 1.0f, 12.99f, 0.01f, "%.2f",
-				"The year in the plants: 1 the start of January .. 12.99 the end of December. Each month shows the plants' "
-				"pictures for it; through a plant's autumn months its leaves turn and fall (potop_plant's plants)");
-		}
-		if (view->snow_first_month != NULL && view->snow_last_month != NULL)
-		{
-			slider_row(ui, "Snow from month", view->snow_first_month, 1.0f, 12.0f, 1.0f, "%.0f",
-				"The winter's snow on the bark, and the branches sagging under it: from the start of this month");
-			slider_row(ui, "Snow to month", view->snow_last_month, 1.0f, 12.0f, 1.0f, "%.0f",
-				"To the end of this one (round the year)");
-		}
-		if (view->tips_first_month != NULL && view->tips_last_month != NULL)
-		{
-			slider_row(ui, "New growth from month", view->tips_first_month, 1.0f, 12.0f, 1.0f, "%.0f",
-				"The foliage's lighter tips (the new growth): growing through this month");
-			slider_row(ui, "New growth to month", view->tips_last_month, 1.0f, 12.0f, 1.0f, "%.0f",
-				"To the end of this one, going in its last half (round the year)");
-		}
-		if (view->bloom_first_month != NULL && view->bloom_last_month != NULL)
-		{
-			slider_row(ui, "Petals from month", view->bloom_first_month, 1.0f, 12.0f, 1.0f, "%.0f",
-				"The blooming trees' petals on the ground (objects.ini: cover = petals): falling from the start of this month");
-			slider_row(ui, "Petals to month", view->bloom_last_month, 1.0f, 12.0f, 1.0f, "%.0f",
-				"Gone by the end of this one");
 		}
 		if (view->impostors_tinted != NULL)
 		{

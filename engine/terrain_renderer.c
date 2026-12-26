@@ -60,7 +60,7 @@ struct terrain_upload_slot_s
 // The shaders' constants (constants.glsl) must still match
 _Static_assert(MATERIAL_GRASS == 0 && MATERIAL_DIRT == 1 && MATERIAL_ROCK == 2 && MATERIAL_SAND == 3 && MATERIAL_CLAY == 4
 	&& MATERIAL_SNOW == 5 && MATERIAL_SILT == 6 && MATERIAL_NEEDLES == 7 && MATERIAL_LEAVES == 8 && MATERIAL_TRAMPLED == 9
-	&& MATERIAL_PETALS == 10 && MATERIAL_TRAMPLED_DIRT == 11 && MATERIAL_COUNT == 12, "update data/shaders/constants.glsl");
+	&& MATERIAL_TRAMPLED_DIRT == 10 && MATERIAL_COUNT == 11, "update data/shaders/constants.glsl");
 _Static_assert(SOIL_SAND == 0 && SOIL_EARTH == 1 && SOIL_CLAY == 2 && SOIL_ROCK == 3, "update data/shaders/constants.glsl");
 
 // The per frame block of terrain.frag (terrain_block), std140

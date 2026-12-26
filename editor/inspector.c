@@ -160,9 +160,8 @@ static void describe_cell(inspector_t *inspector, const inspector_world_t *world
 	{
 		const uint8_t *cell = &terrain->materials[(size_t)index * TERRAIN_MATERIAL_BYTES];
 
-		add_line(inspector, "shows %s, cover %s, overlay %s, sheltered %.0f%%", materials_name((material_type_t)cell[0]),
-			cell[1] == MATERIAL_NONE ? "none" : materials_name((material_type_t)cell[1]),
-			cell[2] == MATERIAL_NONE ? "snow only" : materials_name((material_type_t)cell[2]), 100.0 * (double)cell[3] / 255.0);
+		add_line(inspector, "shows %s, cover %s, sheltered %.0f%%", materials_name((material_type_t)cell[0]),
+			cell[1] == MATERIAL_NONE ? "none" : materials_name((material_type_t)cell[1]), 100.0 * (double)cell[3] / 255.0);
 	}
 }
 
@@ -489,9 +488,8 @@ void inspector_describe(inspector_t *inspector, const inspector_world_t *world)
 			(double)((float)terrain->heights[index] * TERRAIN_METERS_PER_HEIGHT_UNIT), (double)depth,
 			(double)SDL_sqrtf(velocity_x * velocity_x + velocity_z * velocity_z), (double)velocity_x, (double)velocity_z,
 			100.0 * (double)water_concentration_at(water, index));
-		add_line(inspector, "shows %s, cover %s, overlay %s, sheltered %.0f%%", materials_name((material_type_t)cell[0]),
-			cell[1] == MATERIAL_NONE ? "none" : materials_name((material_type_t)cell[1]),
-			cell[2] == MATERIAL_NONE ? "snow only" : materials_name((material_type_t)cell[2]), 100.0 * (double)cell[3] / 255.0);
+		add_line(inspector, "shows %s, cover %s, sheltered %.0f%%", materials_name((material_type_t)cell[0]),
+			cell[1] == MATERIAL_NONE ? "none" : materials_name((material_type_t)cell[1]), 100.0 * (double)cell[3] / 255.0);
 		describe_nearest_body(inspector, world);
 		return;
 	}

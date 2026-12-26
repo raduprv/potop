@@ -9,7 +9,6 @@
 
 #include "potop_engine.h"
 #include "map_file.h"
-#include "season.h"
 
 #define LOOKED_AT_METERS 500.0f
 #define SPAWNED_MOST 64                    // "spawn"'s, at once

@@ -4,10 +4,7 @@
 #include "texture_cache.h"
 #include "file_io.h"
 #include "screenshot.h"
-#include "season.h"
 
-// objects.c's PLANT_AUTUMN_SPREAD: how far apart the trees are in their autumn
-#define IMPOSTOR_PLANT_AUTUMN_SPREAD 0.12f
 // Raise when a plant's pictures are made differently: only theirs are baked again
 #define IMPOSTOR_PLANT_BAKE_VERSION 5
 // The same for what is not a plant. 1: the pictures baked from the packed
@@ -29,8 +26,6 @@ typedef struct
 {
 	bool plant;
 	bool thumbnail;                // one picture from a three quarter view (impostor_make_thumbnail)
-	int month_index;               // a plant's (0 January), its foliage's pictures of that month; -1 none
-	float month;                   // ... and the month itself (season.h: 1 .. 13), for its autumn
 	int grid_x;                    // pictures across, down
 	int grid_y;
 	int cell_pixels;
@@ -39,15 +34,20 @@ typedef struct
 	size_t atlas_bytes;
 } picture_layout_t;
 
-static picture_layout_t layout_for(const object_model_t *model, float month)
+// Which kind of pictures, as the cache's keys and names have it: 0 a
+// plant's, -1 the rest (they were numbered by the month once: kept, or
+// every picture would be baked again)
+static int32_t cache_kind(const picture_layout_t *layout)
+{
+	return layout->plant ? 0 : -1;
+}
+
+static picture_layout_t layout_for(const object_model_t *model)
 {
 	picture_layout_t layout;
 
 	layout.plant = model->plant;
 	layout.thumbnail = false;
-	// (the seasons taken out: a plant's pictures are of no month, one set)
-	layout.month_index = layout.plant ? 0 : -1;
-	layout.month = month;
 	layout.grid_x = layout.plant ? IMPOSTOR_PLANT_AZIMUTHS : IMPOSTOR_GRID;
 	layout.grid_y = layout.plant ? IMPOSTOR_PLANT_ELEVATIONS : IMPOSTOR_GRID;
 	layout.cell_pixels = layout.plant ? IMPOSTOR_PLANT_CELL_PIXELS : IMPOSTOR_CELL_PIXELS;
@@ -71,16 +71,12 @@ typedef struct
 	uint32_t raw_bytes;
 } impostor_file_header_t;
 
-#define PLANT_MONTH_CELLS 32           // plant.glsl's
-
 typedef struct
 {
 	int32_t frame[4];
 	float sphere[4];
 	float unpack_place[4];         // the packed vertices' (object_model.h): the model's
 	float unpack_uv[4];
-	float season[4];               // a plant's only, from here (impostor_bake.glsl)
-	float month_offsets[PLANT_MONTH_CELLS][4];
 } bake_vertex_uniforms_t;
 
 typedef struct
@@ -90,8 +86,6 @@ typedef struct
 	int32_t mode;
 	int32_t plant;
 	float foliage[4];
-	float autumn_color_a[4];
-	float autumn_color_b[4];
 } bake_fragment_uniforms_t;
 
 static const SDL_GPUVertexBufferDescription bake_vertex_buffers[2] =
@@ -356,7 +350,7 @@ static uint64_t cache_key(const object_model_t *model, const object_texture_cach
 {
 	uint64_t hash = 0xCBF29CE484222325ull;
 	int32_t how[6] = { IMPOSTOR_VERSION, layout->grid_x, layout->grid_y, layout->cell_pixels, layout->plant ? IMPOSTOR_PLANT_BAKE_VERSION : IMPOSTOR_OBJECT_BAKE_VERSION,
-		layout->month_index };
+		cache_kind(layout) };
 
 	hash = hash_bytes(hash, how, sizeof(how));
 	// (the pictures are framed by the model's sphere: a new one, new pictures)
@@ -562,26 +556,20 @@ static bool bake(impostor_baker_t *baker, const object_model_t *model, const pic
 				SDL_memcpy(vertex_uniforms.sphere, sphere, sizeof(vertex_uniforms.sphere));
 				SDL_memcpy(vertex_uniforms.unpack_place, model->unpack_place, sizeof(vertex_uniforms.unpack_place));
 				SDL_memcpy(vertex_uniforms.unpack_uv, model->unpack_uv, sizeof(vertex_uniforms.unpack_uv));
-				// (the seasons taken out: a plant's own pictures, none moved
-				// to a month's, as the plants themselves are drawn)
 				gpu_pass_viewport_of(pass, &viewport);
 				for (int k = 0; k < model->material_count; k++)
 				{
 					const object_material_t *material = &model->materials[k];
 					gpu_sampled_texture_t texture_binding = { material->texture, gpu.linear_repeat };
 					bake_fragment_uniforms_t fragment_uniforms = { material->alpha_tested ? 1 : 0, material->lighting_normals ? 1 : 0, mode,
-						layout->plant ? 1 : 0, { material->tips, 0.0f, 0.0f, 0.0f }, { 0.0f, 0.0f, 0.0f, 0.0f }, { 0.0f, 0.0f, 0.0f, 0.0f } };
+						layout->plant ? 1 : 0, { material->tips, 0.0f, 0.0f, 0.0f } };
 
-					// (a plant's baked snow: not in the picture, which is
-					// its look out of winter)
+					// (a plant's baked snow: not in the picture)
 					if (material->texture == NULL || material->index_count == 0 || material->snow_cover)
 					{
 						continue;
 					}
-					// (no autumn in the picture: the season left at none, nothing
-					// turns or falls)
-					gpu_push_block(GPU_STAGE_VERTEX, 0, &vertex_uniforms,
-						layout->plant ? sizeof(vertex_uniforms) : offsetof(bake_vertex_uniforms_t, season));
+					gpu_push_block(GPU_STAGE_VERTEX, 0, &vertex_uniforms, sizeof(vertex_uniforms));
 					gpu_pass_textures(pass, GPU_STAGE_FRAGMENT, 0, &texture_binding, 1);
 					gpu_push_block(GPU_STAGE_FRAGMENT, 0, &fragment_uniforms, sizeof(fragment_uniforms));
 					gpu_draw_indexed(pass, (uint32_t)material->index_count, 1, (uint32_t)material->index_offset, 0, 0);
@@ -693,8 +681,7 @@ static float covered_across(const uint8_t *albedo, const picture_layout_t *layou
 // above, four texels into one, which never mixes a picture's cell with the
 // next; as they are, a normal not made a unit long again: a plant's tells
 // leaf from bark by its length), from the texture cache or made and kept
-// there: under the atlas's own key, a file a model, a month (a plant's
-// foliage's) and what it is ("color", "normal"). NULL without memory
+// there: under the atlas's own key, a file a model and what it is ("color", "normal"). NULL without memory
 static uint8_t *atlas_blocks(const object_model_t *model, const picture_layout_t *layout, uint64_t atlas_key, const uint8_t *pixels,
 	const char *what)
 {
@@ -708,7 +695,7 @@ static uint8_t *atlas_blocks(const object_model_t *model, const picture_layout_t
 	size_t offset = 0;
 
 	// (the colors' files as they were first named, with nothing after)
-	SDL_snprintf(raw, sizeof(raw), "impostors/%s_month%d%s%s", model->name, layout->month_index, SDL_strcmp(what, "color") == 0 ? "" : "_",
+	SDL_snprintf(raw, sizeof(raw), "impostors/%s_month%d%s%s", model->name, cache_kind(layout), SDL_strcmp(what, "color") == 0 ? "" : "_",
 		SDL_strcmp(what, "color") == 0 ? "" : what);
 	texture_cache_name(raw, name, sizeof(name));
 	blocks = texture_cache_load(name, key, width, height, 1, IMPOSTOR_ATLAS_LEVELS);
@@ -764,14 +751,14 @@ static uint8_t *atlas_blocks(const object_model_t *model, const picture_layout_t
 }
 
 bool impostor_make(impostor_baker_t *baker, impostor_t *impostor, const object_model_t *model, const object_texture_cache_t *textures,
-	float month, bool may_bake)
+	bool may_bake)
 {
 	uint64_t start = SDL_GetPerformanceCounter();
 	uint8_t *atlases;
 	char path[512];
 	uint64_t key;
 	bool from_cache;
-	picture_layout_t layout = layout_for(model, month);
+	picture_layout_t layout = layout_for(model);
 
 	SDL_zerop(impostor);
 	if (baker->bake_pipeline == NULL || gpu.device == NULL || gpu.command_buffer != NULL)
@@ -839,7 +826,6 @@ bool impostor_make(impostor_baker_t *baker, impostor_t *impostor, const object_m
 	impostor->look[3] = (float)layout.grid_y;
 	impostor->atlas_width = layout.atlas_width;
 	impostor->atlas_height = layout.atlas_height;
-	impostor->month_index = layout.month_index;
 	impostor->albedo_blocks = atlas_blocks(model, &layout, key, atlases, "color");
 	impostor->normal_blocks = atlas_blocks(model, &layout, key, atlases + layout.atlas_bytes, "normal");
 	SDL_free(atlases);
@@ -852,9 +838,9 @@ bool impostor_make(impostor_baker_t *baker, impostor_t *impostor, const object_m
 	return true;
 }
 
-bool impostor_make_thumbnail(impostor_baker_t *baker, const object_model_t *model, float month, uint8_t *rgba_out)
+bool impostor_make_thumbnail(impostor_baker_t *baker, const object_model_t *model, uint8_t *rgba_out)
 {
-	picture_layout_t layout = layout_for(model, month);
+	picture_layout_t layout = layout_for(model);
 	float sphere[4];
 	uint8_t *atlases;
 	// The light from over the viewer's left shoulder (model axes; the view

@@ -740,7 +740,7 @@ bool world_load(world_t *world, session_t *session, const char *path, map_file_i
 		map_features_free(&features);
 	}
 	map_file_close(reader);
-	// (the ice as the season says)
+	// (no ice yet)
 	water_ice_clear(&world->ice);
 	// (a map from before the material map: the cover from its objects)
 	if (world->terrain.materials_dirty)

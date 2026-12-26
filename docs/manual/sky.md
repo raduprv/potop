@@ -260,12 +260,11 @@ simulation's moisture) and dry slowly afterwards. `render.rain_intensity`
 (how hard: the number of drops and all the rest), `rain_streak_meters` and
 `rain_splashes` are in Sky & light.
 
-In the snow's months (`[render] snow_first_month` .. `snow_last_month`)
-the rain falls as snow (`snow.vert|frag`): slow flakes, two or three centimeters
+In the winter (none now: the engine has no seasons; the code is kept) the
+rain falls as snow (`snow.vert|frag`): slow flakes, two or three centimeters
 across, each falling at its own speed, swaying from side to side and
 drifting with the wind more than a drop does, in a box of 44 m around the
-eye; no splashes, no rings on the water, no wetting, no rainbow. Sleet (a
-mix) for a week or so as the snow's months begin, rain again as they end.
+eye; no splashes, no rings on the water, no wetting, no rainbow.
 The water the simulation's rain brings comes all the same (it is a game).
 
 The rainbow (`rainbow.frag`): 42 degrees around the point opposite the sun,

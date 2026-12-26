@@ -38,7 +38,7 @@ weather finds there (the tangent's x: how hidden, a crevice; y: how sharp
 an edge; z: how much sky it sees), and `prop.frag` grows on them, as the
 world has it: moss where it faces up and north and in the crevices,
 never on the edges (greener when wet), lichen in colonies of round crusts
-on the open dry stone, snow on top in the snow's months, wet stone
+on the open dry stone, snow on top when there is any, wet stone
 darker and shinier. `moss` and `lichen` (0..1) say how much (the object's
 header carries them). Stone is drawn by a shader of its own, `rock.frag`
 (the props', with `ROCK` defined). A rock of `potop_rock --textures` has

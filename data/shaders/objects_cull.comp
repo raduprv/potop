@@ -122,7 +122,7 @@ layout(set = TEXTURE_SET, binding = 1) uniform sampler2D ground_water_texture;
 layout(std430, set = READONLY_SET, binding = 2) readonly buffer record_buffer { uint records[]; };
 // Per slot: its grid cell (CELL_NONE) and FLAG_TUMBLES
 layout(std430, set = READONLY_SET, binding = 3) readonly buffer slot_cell_buffer { uint slot_cells[]; };
-// Per type: draw distance (m), shadow (SHADOW_), its model, the share of its objects there now (its season: objects_update_seasons)
+// Per type: draw distance (m), shadow (SHADOW_), its model, 1 there, 0 hidden (objects_update_hidden)
 layout(std430, set = READONLY_SET, binding = 4) readonly buffer type_buffer { vec4 types[]; };
 // Per model, four each: horizontal radius, lowest and highest point (y),
 // the farthest any point is from the origin; its impostor's bounding sphere
@@ -586,20 +586,10 @@ bool visible(uint slot, out uint model, out float fade, out bool impostor, out u
 	{
 		return false;
 	}
-	// Out of its season (or under the snow): each one there while the share
-	// is above a number of its own, from where it stands (it keeps it)
-	if (type_data.w < 1.0)
+	// Its category hidden (objects_set_category_hidden)
+	if (type_data.w < 0.5)
 	{
-		uvec2 spot = floatBitsToUint(placement.xz);
-		uint hash = spot.x * 73856093u ^ spot.y * 19349663u;
-
-		hash = (hash ^ (hash >> 16u)) * 0x45d9f3bu;
-		hash = (hash ^ (hash >> 16u)) * 0x45d9f3bu;
-		hash ^= hash >> 16u;
-		if (float(hash >> 8u) * (1.0 / 16777216.0) >= type_data.w)
-		{
-			return false;
-		}
+		return false;
 	}
 	if (pass_kind != PASS_FAR_SHADOW)
 	{

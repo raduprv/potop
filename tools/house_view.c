@@ -4,13 +4,12 @@
 // recipe arguments as potop_house, then:
 //
 //   tools/house_view [recipe arguments] --out PREFIX [--views front,back,left,right,above,close,all]
-//                    [--month M] [--wet W] [--detail N] [--size WxH] [--sun AZIMUTH,ELEVATION]
+//                    [--snow S] [--wet W] [--detail N] [--size WxH] [--sun AZIMUTH,ELEVATION]
 //
 // Writes PREFIX_<view>.png for each view (--views all: every one; the
 // default: front, back and close). The house stands on a square of ground
 // marked in meters, in the sun, with no shadows; its weathered materials
-// go through the game's prop shaders (moss, snow in the snow's months by
-// --month), the rest through the object shaders.
+// go through the game's prop shaders (moss, snow by --snow), the rest through the object shaders.
 
 #include <SDL3/SDL.h>
 #include <stdio.h>
@@ -63,7 +62,7 @@ static void usage(void)
 	printf("  recipe arguments as potop_house: --recipe FILE, --preset NAME, --seed N, --set KEY=VALUE, --data DIR\n");
 	printf("  --out PREFIX           PREFIX_<view>.png (required)\n");
 	printf("  --views LIST           front,back,left,right,above,close,street,eave,door or all (front,back,close)\n");
-	printf("  --month M              1..12 (7): the snow's months make snow\n");
+	printf("  --snow S               0..1 (0): how much snow lies on it\n");
 	printf("  --wet W                0..1 after the rain (0)\n");
 	printf("  --detail N             the level of detail drawn, 0..3 (0)\n");
 	printf("  --collision            draw the collision shell too\n");
@@ -84,7 +83,7 @@ int main(int argument_count, char **arguments)
 	const char *data_directory = "data";
 	const char *out_prefix = NULL;
 	const char *views = "front,back,close";
-	float month = 7.0f;
+	float snow = 0.0f;
 	float wetness = 0.0f;
 	int detail = 0;
 	bool show_collision = false;
@@ -154,9 +153,9 @@ int main(int argument_count, char **arguments)
 		{
 			views = arguments[++i];
 		}
-		else if (strcmp(argument, "--month") == 0 && has_next)
+		else if (strcmp(argument, "--snow") == 0 && has_next)
 		{
-			month = (float)atof(arguments[++i]);
+			snow = (float)atof(arguments[++i]);
 		}
 		else if (strcmp(argument, "--wet") == 0 && has_next)
 		{
@@ -284,7 +283,7 @@ int main(int argument_count, char **arguments)
 		view.aspect = (float)width / (float)height;
 		view.sun_azimuth_degrees = sun_azimuth;
 		view.sun_elevation_degrees = sun_elevation;
-		view.month = month;
+		view.snow = snow;
 		view.wetness = wetness;
 		view.detail = detail;
 		view.show_collision = show_collision;
@@ -292,8 +291,6 @@ int main(int argument_count, char **arguments)
 		view.show = show;
 		view.age = age;
 		view.dirt_meters = dirt_meters;
-		view.snow_first_month = SDL_roundf(viewer.settings.render.snow_first_month);
-		view.snow_last_month = SDL_roundf(viewer.settings.render.snow_last_month);
 		// Two frames: the first warms the post processing up
 		for (int frame = 0; frame < 2; frame++)
 		{

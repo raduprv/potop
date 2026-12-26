@@ -332,14 +332,14 @@ static bool apply_key(object_types_t *types, object_type_t *type, bool in_defaul
 	if (SDL_strcmp(key, "cover") == 0)
 	{
 		// (materials.h's order)
-		static const char *const names[] = { "needles", "leaves", "trampled", "petals" };
+		static const char *const names[] = { "needles", "leaves", "trampled" };
 
 		if (SDL_strcasecmp(value, "none") == 0)
 		{
 			type->cover_material = 255;
 			return true;
 		}
-		for (int i = 0; i < 4; i++)
+		for (int i = 0; i < (int)SDL_arraysize(names); i++)
 		{
 			if (SDL_strcasecmp(value, names[i]) == 0)
 			{
@@ -351,21 +351,7 @@ static bool apply_key(object_types_t *types, object_type_t *type, bool in_defaul
 	}
 	if (SDL_strcmp(key, "months") == 0)
 	{
-		float values[2];
-
-		if (SDL_strcasecmp(value, "all") == 0 || SDL_strcasecmp(value, "none") == 0)
-		{
-			type->months_first = 0.0f;
-			type->months_last = 0.0f;
-			return true;
-		}
-		if (SDL_sscanf(value, "%f , %f", &values[0], &values[1]) != 2 || values[0] < 1.0f || values[0] > 12.0f || values[1] < 1.0f
-			|| values[1] > 12.0f)
-		{
-			return false;
-		}
-		type->months_first = SDL_roundf(values[0]);
-		type->months_last = SDL_roundf(values[1]);
+		// (its season once: there are none, it is there all year)
 		return true;
 	}
 	if (SDL_strcmp(key, "cover_meters") == 0)
@@ -699,15 +685,12 @@ static bool load_key(void *user_data, const char *section, const char *key, cons
 		state->in_defaults = SDL_strcasecmp(section, "defaults") == 0;
 		state->current = NULL;
 		// The wind does not carry over from one group of plants to the
-		// next: each [defaults] starts still; nor the season, the cover and
-		// the shelter (the rocks after the flowers are there all year)
+		// next: each [defaults] starts still; nor the cover and the shelter
 		if (state->in_defaults)
 		{
 			types->defaults.sway_meters = 0.0f;
 			types->defaults.flutter_meters = 0.0f;
 			types->defaults.stiffness = 0.0f;
-			types->defaults.months_first = 0.0f;
-			types->defaults.months_last = 0.0f;
 			types->defaults.cover_material = 255;
 			types->defaults.cover_meters = 0.0f;
 			types->defaults.shelter = 0.0f;

@@ -15,7 +15,7 @@ branches, leaves, twigs, the crown's shape above, the kind's again), Pictures (t
 twigs, fruit or flower heads: picked with the system's file dialog, which
 needs zenity or the desktop portal, or typed and added; Months shows what
 a picture shows each month, those found by name and those picked by hand,
-Pick... for one of a month's own), Fruit, View (the month, the sun, the wind
+Pick... for one of a month's own), Fruit, View (how much new growth shows, the sun, the wind
 (`--wind 0..1`) and the plant's own sway, flutter and stiffness, saved into
 the object, the sky's light and the
 exposure: fixed, not following the picture as the game's does, so plants

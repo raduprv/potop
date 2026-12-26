@@ -12,16 +12,10 @@
 // the north (render.sun_azimuth_degrees' opposite: the aurora's north),
 // the more the thicker the branch and the lower, patchy.
 //
-// The foliage, cut out by its alpha (its picture for the month: plant.vert
-// moves it to that one's cell), lit from either side and the light
+// The foliage, cut out by its alpha, lit from either side and the light
 // wrapping round, the sun shining through it from behind; darker deep in
 // the crown (the tangent's size, tools/potop_plant); each card a little
-// lighter or darker than the next, its tip lighter (the new growth); in
-// the autumn turned to its material's colors, a card at a time (how far:
-// plant.vert), keeping the picture's light and dark.
-//
-// The winter's snow on the bark: on what faces up, in patches (the
-// foliage's is in its pictures).
+// lighter or darker than the next, its tip lighter (the new growth).
 //
 // Highlighted, wet in the rain: as object.frag.
 
@@ -50,22 +44,18 @@ layout(set = TEXTURE_SET, binding = 7) uniform sampler2D unused_emissive_texture
 // (compiled for the texture table, common.glsl's MATERIAL_TABLE: the
 // highlight alone pushed, once for all the plants' draws; the material's
 // own, parameters and more, from its draw's record's words 9 to 16, read
-// in main; no autumn's colors, nothing turns)
+// in main)
 #ifdef MATERIAL_TABLE
 layout(std140, set = UNIFORM_SET, binding = 1) uniform plant_material_block
 {
 	vec4 highlight_parameters;
 };
-const vec4 autumn_color_a = vec4(0.0);
-const vec4 autumn_color_b = vec4(0.0);
 vec4 parameters;
 vec4 more;
 #else
 layout(std140, set = UNIFORM_SET, binding = 1) uniform plant_material_block
 {
 	vec4 highlight_parameters;            // the highlight's color (sRGB 0..1), time (seconds, for the pulse)
-	vec4 autumn_color_a;                  // rgb: what the foliage turns to (linear), one end
-	vec4 autumn_color_b;                  // rgb: the other end
 	vec4 parameters;                      // x: the moss (bark), y: the lighter tips (foliage), z: 1 cut out (foliage), w: 1 lit by its normals (cards)
 	vec4 more;                            // x: 1 the bark physically based (render.pbr_shading, and it has maps of its own): its normal map, and its occlusion and shine by orm_texture; y: the snow on the bark (0..1); z: 1 the snow lying on its boughs (OBJECT_FILE_SNOW)
 };
@@ -102,7 +92,6 @@ layout(location = 4) centroid in vec4 near_shadow_position;
 layout(location = 5) flat in float fade;
 layout(location = 6) centroid in vec4 world_tangent;
 layout(location = 8) centroid in vec4 plant_info;              // along, height, its own number, out in the crown or thickness
-layout(location = 9) centroid in float turned;
 layout(location = 11) centroid in float haze;                    // plant.vert's haze_amount
 layout(location = 12) centroid in float crown_sun;              // plant.vert's: the sun its own crown leaves a leaf (crown_sun_at)
 layout(location = 13) centroid in float crown_depth;            // plant.vert's: how deep in the crown (the model tangent's size; not world_tangent.w's, whose sign changes over a twisted piece)
@@ -113,7 +102,7 @@ layout(location = 0) out vec4 fragment_color;
 
 // The shaders of this: plant.frag, the whole of it (the wrecks' trees);
 // plant_leaves.frag (PLANT_LEAVES: the cut out foliage alone, without the
-// wood's maps, moss and water, the snow on the boughs, the autumn: what is
+// wood's maps, moss and water, the snow on the boughs: what is
 // known never to be asked is not in it, so the card keeps fewer registers a
 // pixel); plant_bark.frag
 // (PLANT_BARK: the wood alone, nothing cut out and nothing discarded, so
@@ -250,7 +239,7 @@ void main()
 		}
 		albedo = color_to_light(color.rgb);
 		// (the picture's own: green tissue lets the sun through, its wood
-		// not; before the autumn's colors)
+		// not)
 		float tissue = leaf_tissue(albedo);
 		// Each card its own shade of green, its tip a little lighter and
 		// yellower: the new growth (the conifers' most). Subtle: as light as
@@ -265,18 +254,6 @@ void main()
 			albedo *= 0.88 + 0.24 * plant_info.z;
 			albedo = mix(albedo, young, clamp(tip * 0.6, 0.0, 0.5));
 		}
-#ifndef PLANT_LEAVES
-		// The autumn: its color, keeping the picture's light and dark
-		if (turned > 0.0 && !plant_part_off(PLANT_PART_LEAF_COLOUR))
-		{
-			vec3 autumn = mix(autumn_color_a.rgb, autumn_color_b.rgb, fract(plant_info.z * 13.7));
-			vec3 recolored = autumn * (luminance(albedo) / max(luminance(autumn), 0.01));
-
-			// A little muted, as the leaves are (not a fire)
-			recolored = mix(recolored, vec3(luminance(recolored)), 0.2);
-			albedo = mix(albedo, recolored, clamp(turned, 0.0, 1.0));
-		}
-#endif
 		// (a leaf turned away from the sun still lets some of it through:
 		// its normal is the crown's or the sky's, not its own, so the far
 		// side of a plant would go dark when the sun is low)

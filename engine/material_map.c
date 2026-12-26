@@ -13,7 +13,7 @@
 
 #include "math3d.h"
 
-_Static_assert(MATERIAL_NONE == 255 && MATERIAL_MAP_COVER == 1 && MATERIAL_MAP_OVERLAY == 2, "terrain_create sets them so");
+_Static_assert(MATERIAL_NONE == 255 && MATERIAL_MAP_COVER == 1 && MATERIAL_MAP_SPARE == 2, "terrain_create sets them so");
 
 // Materials a base can be (the rest come from the surface, the weather or
 // a cover)
@@ -55,7 +55,7 @@ void material_map_clear(terrain_t *terrain)
 
 		cell[MATERIAL_MAP_BASE] = MATERIAL_DIRT;
 		cell[MATERIAL_MAP_COVER] = MATERIAL_NONE;
-		cell[MATERIAL_MAP_OVERLAY] = MATERIAL_NONE;
+		cell[MATERIAL_MAP_SPARE] = MATERIAL_NONE;
 		cell[MATERIAL_MAP_GROUND] = 0;
 	}
 	terrain_mark_materials_changed(terrain, 0, 0, terrain->size - 1, terrain->size - 1);
@@ -380,7 +380,7 @@ bool material_map_update(terrain_t *terrain, const material_rules_t *rules)
 	return true;
 }
 
-// --- Cover, petals ----------------------------------------------------------
+// --- Cover ------------------------------------------------------------------
 
 // The ragged edge's reach as a share of the cover radius: the noise moves
 // it between these (0.6 + 0.55 * [0, 1) + 0.25 * ([0, 1) - 0.5)), a little
@@ -402,7 +402,6 @@ static void stamp_disk_rows(terrain_t *terrain, float x, float z, float cover_ra
 	int32_t first_y = SDL_max(SDL_max((int32_t)SDL_floorf((z - reach) / cell_size), 0), first_row);
 	int32_t last_x = SDL_min((int32_t)SDL_ceilf((x + reach) / cell_size), terrain->size - 1);
 	int32_t last_y = SDL_min(SDL_min((int32_t)SDL_ceilf((z + reach) / cell_size), terrain->size - 1), last_row);
-	int byte = material == MATERIAL_PETALS ? MATERIAL_MAP_OVERLAY : MATERIAL_MAP_COVER;
 
 	for (int32_t cy = first_y; cy <= last_y; cy++)
 	{
@@ -448,7 +447,7 @@ static void stamp_disk_rows(terrain_t *terrain, float x, float z, float cover_ra
 			}
 			if (inside)
 			{
-				row[(size_t)cx * TERRAIN_MATERIAL_BYTES + byte] = material;
+				row[(size_t)cx * TERRAIN_MATERIAL_BYTES + MATERIAL_MAP_COVER] = material;
 			}
 		}
 	}
@@ -561,7 +560,7 @@ void material_map_restamp(terrain_t *terrain, const objects_t *objects)
 		uint8_t *cell = &terrain->materials[i * TERRAIN_MATERIAL_BYTES];
 
 		cell[MATERIAL_MAP_COVER] = MATERIAL_NONE;
-		cell[MATERIAL_MAP_OVERLAY] = MATERIAL_NONE;
+		cell[MATERIAL_MAP_SPARE] = MATERIAL_NONE;
 		cell[MATERIAL_MAP_GROUND] = 0;
 	}
 	terrain_mark_materials_changed(terrain, 0, 0, terrain->size - 1, terrain->size - 1);
@@ -661,14 +660,13 @@ bool material_map_clear_flooded_cover(terrain_t *terrain, const water_t *water, 
 				int32_t index = terrain_index(terrain, x, y);
 				uint8_t *cell = &terrain->materials[(size_t)index * TERRAIN_MATERIAL_BYTES];
 
-				if (cell[MATERIAL_MAP_COVER] == MATERIAL_NONE && cell[MATERIAL_MAP_OVERLAY] == MATERIAL_NONE)
+				if (cell[MATERIAL_MAP_COVER] == MATERIAL_NONE)
 				{
 					continue;
 				}
 				if (water->depth[index] > deep_units || terrain->silt_thickness[index] >= silt_units)
 				{
 					cell[MATERIAL_MAP_COVER] = MATERIAL_NONE;
-					cell[MATERIAL_MAP_OVERLAY] = MATERIAL_NONE;
 					changed = true;
 				}
 			}

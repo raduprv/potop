@@ -8,7 +8,6 @@
 
 #include "material_map.h"
 #include "populate.h"
-#include "season.h"
 
 // How far the light moves as the day goes before the shadows are drawn
 // again (degrees)
@@ -23,27 +22,22 @@ static const float SNOW_MELT_SECONDS = 240.0f;
 // Through the winter it melts this much slower (some mild days), not at all
 // never: snow comes and goes all winter
 static const float SNOW_WINTER_MELT_SHARE = 0.15f;
-// A map started in the winter, or a jump in the month: this much of it to
-// start with, times how far into the winter (as from the snow before)
+// A map started in the winter: this much of it to start with, times how far into the winter (as from the snow before)
 static const float SNOW_START_SHARE = 0.5f;
 
-// The seasons are taken out of the engine (to be made again another way).
-// What they drove stays as code and is not called: the snow gathering on
-// things below, the snow and the petals on the ground and the ice on the
-// water (world_render.c). The month the rest still asks about
-static const float MONTH_WITHOUT_SEASONS = 7.0f;
+// There are no seasons in the engine (to be made again another way). The
+// snow gathering on things, the snow on the ground and the ice on the water
+// (world_render.c) stay as code and get no winter
 static const bool SNOW_FOLLOWS_THE_WEATHER = false;
 
-static void update_snow_amount(world_t *world)
+// winter: how cold it is (0 the snow melts .. 1 it stays)
+static void update_snow_amount(world_t *world, float winter)
 {
 	objects_t *objects = &world->objects;
-	float month = objects->month;
-	float month_jump = SDL_fabsf(month - world->snow_month);
-	float winter = season_snow(month, objects->snow_first_month, objects->snow_last_month);
 	float seconds = (float)SDL_clamp(world->elapsed_seconds - world->snow_seconds, 0.0, 5.0);
 	float snowfall = rain_intensity(&world->rain, &world->settings->render) * SDL_min(4.0f * winter, 1.0f);
 
-	if (!world->snow_started || SDL_min(month_jump, 12.0f - month_jump) > 0.25f)
+	if (!world->snow_started)
 	{
 		objects->snow_amount = SNOW_START_SHARE * winter;
 		world->snow_started = true;
@@ -55,7 +49,6 @@ static void update_snow_amount(world_t *world)
 		objects->snow_amount = SDL_clamp(objects->snow_amount, 0.0f, 1.0f);
 	}
 	world->snow_seconds = world->elapsed_seconds;
-	world->snow_month = month;
 	// (the branches sag under it: their shadows follow now and then)
 	if (SDL_fabsf(objects->snow_amount - world->snow_shadowed) > 0.05f)
 	{
@@ -91,38 +84,13 @@ void world_follow_settings(world_t *world)
 	}
 	world->objects.impostors_tinted = world->settings->objects.show_impostors;
 	world->objects.lod_enabled = world->settings->objects.lod;
-	// The month (season.h): the shadows follow the foliage and the snow
-	{
-		// (the seasons are taken out, to be made again another way: the
-		// month what still asks about it gets is one of the summer's,
-		// whatever the settings say)
-		float month = MONTH_WITHOUT_SEASONS;
-		float snow_first = SDL_clamp(SDL_roundf(world->settings->render.snow_first_month), 1.0f, 12.0f);
-		float snow_last = SDL_clamp(SDL_roundf(world->settings->render.snow_last_month), 1.0f, 12.0f);
-
-		world->objects.tips_first_month = SDL_clamp(SDL_roundf(world->settings->render.tips_first_month), 1.0f, 12.0f);
-		world->objects.tips_last_month = SDL_clamp(SDL_roundf(world->settings->render.tips_last_month), 1.0f, 12.0f);
-		if (world->objects.month != month || world->objects.snow_first_month != snow_first || world->objects.snow_last_month != snow_last)
-		{
-			// (the plants' impostors are of a month: another, made again)
-			if (season_month_index(world->objects.month) != season_month_index(month))
-			{
-				world->objects.impostors_pending = true;
-			}
-			world->objects.month = month;
-			world->objects.snow_first_month = snow_first;
-			world->objects.snow_last_month = snow_last;
-			world->objects.far_shadow_dirty = true;
-			world->objects.near_shadow_dirty = true;
-		}
-	}
 	// (the snow on things: its code kept, not called while nothing says
 	// when it snows)
 	if (SNOW_FOLLOWS_THE_WEATHER)
 	{
-		update_snow_amount(world);
+		update_snow_amount(world, 0.0f);
 	}
-	objects_update_seasons(&world->objects);
+	objects_update_hidden(&world->objects);
 	world->objects.lod_distance_scale = world->settings->objects.lod_distance_scale;
 	world->objects.lod_foliage_kept = world->settings->objects.lod_foliage_kept;
 	world->objects.leaves_prepass = world->settings->objects.leaves_prepass;

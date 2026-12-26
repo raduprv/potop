@@ -26,7 +26,7 @@ layout(set = READWRITE_SET, binding = 0, rg16f) uniform image2D ice_image;
 layout(std140, set = UNIFORM_SET, binding = 0) uniform ice_block
 {
 	int map_size;
-	int reset;                     // 1: as the season says, at once
+	int reset;                     // 1: as the winter says, at once
 	float seconds;                 // game time to work in
 	float winter;                  // 0: it melts .. 1: deep winter
 	float snowfall;                // 0..1
@@ -111,7 +111,7 @@ void main()
 	}
 	if (reset == 1)
 	{
-		// As the season says (a new map, a jump in the month): the still
+		// As the winter says (a new map): the still
 		// water frozen as far as the winter has gone, its snow on it
 		ice.r = slow > 0.99 ? min(winter * 0.15, min(depth, ICE_MOST)) : 0.0;
 		ice.g = 0.0;

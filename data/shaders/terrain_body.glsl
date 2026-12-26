@@ -32,8 +32,8 @@ layout(set = TEXTURE_SET, binding = 7) uniform sampler2D surface_texture;       
 layout(set = TEXTURE_SET, binding = 8) uniform sampler2D tile_texture;               // per water tile, see apply_tile_overlay
 layout(set = TEXTURE_SET, binding = 9) uniform sampler2D navigation_texture;         // per navigation cell, see apply_navigation_overlay
 layout(set = TEXTURE_SET, binding = 10) uniform sampler2D cloud_shadow_texture;      // the volumetric clouds' shadows (clouds.glsl)
-layout(set = TEXTURE_SET, binding = 11) uniform sampler2D material_map_texture;      // RGBA8 per cell: base, cover, overlay ids, shelter (material_map.h)
-layout(set = TEXTURE_SET, binding = 12) uniform sampler2D overlay_texture;           // RGBA16F per cell: snow, petals (ground_overlay.h)
+layout(set = TEXTURE_SET, binding = 11) uniform sampler2D material_map_texture;      // RGBA8 per cell: base, cover, unused, what stands on it (material_map.h)
+layout(set = TEXTURE_SET, binding = 12) uniform sampler2D overlay_texture;           // R16F per cell: snow (ground_overlay.h)
 layout(set = TEXTURE_SET, binding = 13) uniform sampler2D sky_occlusion_texture;     // BC1: the sky's light on the ground, how much (the sky it sees) and its colour (sky_occlusion.h)
 layout(set = TEXTURE_SET, binding = 14) uniform sampler2D sky_layers_texture;        // RGBA8: the four layers in the air (sky_occlusion.glsl)
 #define CLOUD_SHADOW_TEXTURE
@@ -326,7 +326,7 @@ vec4 sample_material(int material, vec3 position, vec3 normal, vec3 projection_w
 	return mix(dry, soaked, wet);
 }
 
-// How much of an overlay (snow, petals: ground_overlay.h) covers the spot:
+// How much of an overlay (snow: ground_overlay.h) covers the spot:
 // where its mask (its normal map's alpha: low first) is below its amount,
 // with a thin soft edge (wider far off, where the mask is a blur)
 float overlay_coverage(int material, float amount, vec3 position, float detail_weight)
@@ -596,7 +596,6 @@ vec3 debug_material_color(int material)
 		vec3(0.45, 0.25, 0.1),  // needles
 		vec3(0.85, 0.5, 0.1),   // leaves
 		vec3(0.6, 0.55, 0.4),   // trampled
-		vec3(1.0, 0.6, 0.75),   // petals
 		vec3(0.45, 0.35, 0.25)); // trampled dirt
 
 	return colors[clamp(material, 0, MATERIAL_COUNT - 1)];
@@ -821,7 +820,7 @@ void main()
 	// Which of a material's variants shows where: a noise read only if one
 	// of those here, or an overlay's, has more than one
 	{
-		bool variants = material_layers[MATERIAL_SNOW].y > 1 || material_layers[MATERIAL_PETALS].y > 1;
+		bool variants = material_layers[MATERIAL_SNOW].y > 1;
 
 		for (int k = 0; k < 3; k++)
 		{
@@ -924,18 +923,14 @@ void main()
 	roughness = clamp(roughness, 0.04, 1.0);
 
 #ifdef MATERIAL_MAP
-	// The overlays over all of it (not blended: as far as each covers; the
-	// snow over the petals). Most of the ground has none: one lookup.
+	// The snow over all of it (not blended: as far as it covers). Most of the
+	// ground has none: one lookup.
 	{
-		vec2 overlay = texture(overlay_texture, (world_position.xz / cell_size + 0.5) / float(map_size)).rg;
+		float overlay = texture(overlay_texture, (world_position.xz / cell_size + 0.5) / float(map_size)).r;
 
-		if (overlay.g > 0.002)
+		if (overlay > 0.002)
 		{
-			apply_overlay(MATERIAL_PETALS, overlay.g, world_position, normal, detail_weight, variant_noise, albedo, roughness, shading_normal);
-		}
-		if (overlay.r > 0.002)
-		{
-			apply_overlay(MATERIAL_SNOW, overlay.r, world_position, normal, detail_weight, variant_noise, albedo, roughness, shading_normal);
+			apply_overlay(MATERIAL_SNOW, overlay, world_position, normal, detail_weight, variant_noise, albedo, roughness, shading_normal);
 		}
 	}
 #endif
