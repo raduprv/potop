@@ -224,6 +224,7 @@ typedef struct
 	int impostor_capacity;
 	impostor_baker_t impostor_baker;
 	bool impostors_pending;
+	double impostors_gathered_seconds; // when the new ones were last put in the arrays (the clock; 0: not yet)
 	bool impostors_enabled;        // objects.impostors (the settings)
 	bool plant_impostors;          // objects.plant_impostors: the plants get impostors too
 	bool impostors_everywhere;     // the console's "objects impostors all": at any distance (to look at them)

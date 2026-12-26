@@ -1820,6 +1820,16 @@ void objects_stream_textures(objects_t *objects)
 	refresh_draw_records(objects);
 }
 
+// The new impostors are put in the arrays this many seconds apart while
+// more are on their way: every time the arrays, the draw tables and the
+// shared buffers are all made again (a quarter of a second with a few
+// hundred models), and after a new bake they come one by one, as their
+// textures are read. Until then what they are of is drawn whole
+#define IMPOSTORS_GATHER_SECONDS 5.0
+// Baking stops for the frame past this long (seconds), and goes on in the
+// next: the window still answers
+#define IMPOSTORS_BAKE_SECONDS 0.1
+
 void objects_update_impostors(objects_t *objects)
 {
 	bool changed = false;
@@ -1827,6 +1837,9 @@ void objects_update_impostors(objects_t *objects)
 	int baked_before = objects->impostor_baker.baked;
 	int loaded_before = objects->impostor_baker.loaded;
 	double seconds_before = objects->impostor_baker.seconds;
+	double clock = (double)SDL_GetTicksNS() * 1e-9;
+	bool newly_made = false;
+	uint64_t bake_start = SDL_GetPerformanceCounter();
 
 	if (!objects->impostors_pending || gpu.command_buffer != NULL || gpu.device == NULL)
 	{
@@ -1869,6 +1882,12 @@ void objects_update_impostors(objects_t *objects)
 				objects->impostors_pending = true;
 				continue;
 			}
+			if (objects->impostor_baker.baked != baked_before
+				&& (double)(SDL_GetPerformanceCounter() - bake_start) / (double)SDL_GetPerformanceFrequency() > IMPOSTORS_BAKE_SECONDS)
+			{
+				objects->impostors_pending = true;
+				continue;
+			}
 			// (its geometry in the shared buffers alone, and those between
 			// two makings of them: tried again)
 			impostor_geometry_t geometry;
@@ -1893,7 +1912,6 @@ void objects_update_impostors(objects_t *objects)
 				continue;
 			}
 			want_model_whole(objects, m, 1u, false);
-			changed = true;
 		}
 		else if (!wanted && held)
 		{
@@ -1901,10 +1919,21 @@ void objects_update_impostors(objects_t *objects)
 			changed = true;
 		}
 	}
+	for (int m = 0; m < objects->model_count && !newly_made; m++)
+	{
+		newly_made = objects->impostors[m].albedo_blocks != NULL;
+	}
+	if (newly_made && !changed)
+	{
+		changed = !objects->impostors_pending || objects->impostors_gathered_seconds <= 0.0
+			|| clock - objects->impostors_gathered_seconds >= IMPOSTORS_GATHER_SECONDS;
+	}
 	if (changed)
 	{
 		int total = 0;
 		double texels = 0.0;
+
+		objects->impostors_gathered_seconds = clock;
 
 		// (all of them in the arrays, to be drawn in one call)
 		build_impostor_arrays(objects);
@@ -1913,7 +1942,7 @@ void objects_update_impostors(objects_t *objects)
 			total += objects->impostors[m].in_array ? 1 : 0;
 			texels += objects->impostors[m].in_array ? (double)objects->impostors[m].atlas_width * objects->impostors[m].atlas_height : 0.0;
 		}
-		SDL_Log("Impostors: %d made (%d baked, %d from the cache) in %.2f s; %d models have one (%.0f MB)", made,
+		SDL_Log("Impostors: %d made this frame (%d baked, %d from the cache) in %.2f s; %d models have one (%.0f MB)", made,
 			objects->impostor_baker.baked - baked_before, objects->impostor_baker.loaded - loaded_before,
 			objects->impostor_baker.seconds - seconds_before, total,
 			// (both atlases' blocks, a byte a texel, their four levels)
