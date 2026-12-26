@@ -1250,8 +1250,13 @@ void objects_refresh_ground(objects_t *objects, const terrain_t *terrain, int in
 void objects_follow_water(objects_t *objects, const terrain_t *terrain, const water_t *water);
 
 // Finds what the camera sees and uploads it, before the scene's pass
-// begins (objects_draw draws it)
-void objects_prepare(objects_t *objects, const camera_t *camera);
+// begins (objects_draw draws it). In three steps, always one after the
+// other, each waiting on the card for the one before: work of others may go
+// beside a step (gpu_side_by_side). False: nothing begun, nothing waited for
+// (none, hidden, or the cull held); the other two then do nothing
+bool objects_prepare(objects_t *objects, const camera_t *camera);
+void objects_prepare_offsets(objects_t *objects);
+void objects_prepare_finish(objects_t *objects);
 // Makes (or lets go of) the models' impostors when they changed: outside
 // the frames (between gpu_end_frame and the next gpu_begin_frame)
 void objects_update_impostors(objects_t *objects);

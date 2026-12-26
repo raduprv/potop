@@ -45,6 +45,7 @@ typedef struct
 	gpu_buffer_t *argument_buffer;        // a copy of those, for the indirect draw
 	gpu_buffer_t *no_occlusion_buffer;    // bound in the pyramid's place where there is none (a float)
 	bool prepared;                         // grass_prepare filled them for this frame
+	bool scattered;                        // ...and its two later steps are still to come
 	bool counts_cleared;                   // the count buffer's counts were set to zero once (the shader does it after each frame's arguments)
 	bool failed;                           // the shaders did not load: no grass
 	uint32_t candidate_count;              // statistics: grid spots looked at, last frame
@@ -98,9 +99,14 @@ typedef struct
 bool grass_create(grass_t *grass);
 void grass_destroy(grass_t *grass);
 
-// Scatters the blades in view, before the scene's pass begins
+// Scatters the blades in view, before the scene's pass begins; then counts
+// them, then hands the counts to the draw. Each step waits for the one
+// before it; beside: the card runs it beside the step of the objects'
+// culling just before it (objects_prepare), which has waited for all else
 void grass_prepare(grass_t *grass, const camera_t *camera, const render_settings_t *render, const objects_settings_t *settings,
-	const grass_world_t *world);
+	const grass_world_t *world, bool beside);
+void grass_prepare_counts(grass_t *grass, const grass_world_t *world, bool beside);
+void grass_prepare_finish(grass_t *grass, bool beside);
 
 // Draws them, in the scene's pass (its block pushed)
 void grass_draw(grass_t *grass, gpu_render_pass_t *pass, const render_settings_t *render, const objects_settings_t *settings,

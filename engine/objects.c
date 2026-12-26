@@ -6799,9 +6799,27 @@ static uint32_t far_shadow_casters(const objects_t *objects)
 	return casters;
 }
 
-// Fills the pass's instance buffer and draw arguments on the GPU
-static void cull_pass(objects_t *objects, pass_t pass, const frustum_t *frustum, vec3_t eye)
+// A pass's culling begun and not ended: what its later steps need
+typedef struct
 {
+	bool begun;
+	pass_t pass;
+	cull_uniforms_t uniforms;
+	uint32_t work_groups;
+	uint32_t bound;                    // what it may draw at most
+	bool on_card;                      // the cells chosen on the card
+} cull_begun_t;
+
+// The camera's, between objects_prepare and objects_prepare_finish
+static cull_begun_t camera_cull;
+
+// A pass's culling: which objects, at which level (cull_tests); how many of
+// each and where they go (cull_offsets); its instance buffer and draw
+// arguments filled (cull_finish). Each waits for the one before it. Work
+// that has nothing to do with it goes beside a step (gpu_side_by_side)
+static void cull_tests(objects_t *objects, pass_t pass, const frustum_t *frustum, vec3_t eye, cull_begun_t *cull)
+{
+	cull->begun = false;
 	// (the CPU's walk of the cells where the card would choose them, asked
 	// for in the environment: to measure the one against the other)
 	static int walk_asked = -1;
@@ -7183,25 +7201,58 @@ static void cull_pass(objects_t *objects, pass_t pass, const frustum_t *frustum,
 	if (pass == PASS_CAMERA)
 	{
 		gpu_timer_mark_end(GPU_PASS_CULL_TESTS);
+	}
+	cull->begun = true;
+	cull->pass = pass;
+	cull->uniforms = uniforms;
+	cull->work_groups = work_groups;
+	cull->bound = bound;
+	cull->on_card = on_card;
+}
+
+static void cull_offsets(objects_t *objects, cull_begun_t *cull)
+{
+	if (!cull->begun)
+	{
+		return;
+	}
+	if (cull->pass == PASS_CAMERA)
+	{
 		gpu_timer_mark_begin(GPU_PASS_CULL_ORDER);
 	}
-	dispatch_cull(objects, pass, &uniforms, CULL_OFFSETS, 1, NULL);
-	dispatch_cull(objects, pass, &uniforms, CULL_SCATTER, work_groups, NULL);
-	gpu_copy_buffer(objects->argument_storage[pass], 0, objects->argument_buffers[pass], 0, argument_bytes(objects->draw_count));
-	if (pass == PASS_CAMERA)
+	dispatch_cull(objects, cull->pass, &cull->uniforms, CULL_OFFSETS, 1, NULL);
+}
+
+static void cull_finish(objects_t *objects, cull_begun_t *cull)
+{
+	pass_t pass = cull->pass;
+	uint32_t bound = cull->bound;
+
+	if (!cull->begun)
 	{
-		gpu_timer_mark_end(GPU_PASS_CULL_ORDER);
+		return;
 	}
+	cull->begun = false;
+	dispatch_cull(objects, pass, &cull->uniforms, CULL_SCATTER, cull->work_groups, NULL);
+	// (the draws' arguments and the counts were made by the offsets' step;
+	// the scattering writes neither: copied beside it)
+	gpu_side_by_side(true);
+	gpu_copy_buffer(objects->argument_storage[pass], 0, objects->argument_buffers[pass], 0, argument_bytes(objects->draw_count));
 	// (what the card found, for the frames to come: objects.h)
-	if (on_card && objects->card_readbacks[pass] != NULL
+	if (cull->on_card && objects->card_readbacks[pass] != NULL
 		&& gpu_readback_buffer(objects->card_readbacks[pass], 0, objects->cell_work_buffers[pass], 0, (uint32_t)sizeof(uint32_t) * CELL_WORK_HEADER)
 		&& objects->card_frames[pass] < CARD_TRUSTED_FRAMES)
 	{
 		objects->card_frames[pass]++;
 	}
+	gpu_side_by_side(false);
+	if (pass == PASS_CAMERA)
+	{
+		gpu_timer_mark_end(GPU_PASS_CULL_ORDER);
+	}
 	// (the card's own count of what it drew, some frames ago, where it
 	// chose the cells: never none, which would leave the pass undrawn)
-	if (on_card && pass != PASS_FAR_SHADOW)
+	if (cull->on_card && pass != PASS_FAR_SHADOW)
 	{
 		bound = SDL_max(objects->card_wanted[pass], 1u);
 	}
@@ -7215,6 +7266,16 @@ static void cull_pass(objects_t *objects, pass_t pass, const frustum_t *frustum,
 	{
 		objects->mirror_instance_bound = (int)bound;
 	}
+}
+
+// The whole of it, one step after the other
+static void cull_pass(objects_t *objects, pass_t pass, const frustum_t *frustum, vec3_t eye)
+{
+	cull_begun_t cull;
+
+	cull_tests(objects, pass, frustum, eye, &cull);
+	cull_offsets(objects, &cull);
+	cull_finish(objects, &cull);
 }
 
 // Draws every material of every model whose alpha testing matches, from
@@ -8524,10 +8585,11 @@ static int draw_impostors(const objects_t *objects, gpu_render_pass_t *pass)
 	return 1;
 }
 
-void objects_prepare(objects_t *objects, const camera_t *camera)
+bool objects_prepare(objects_t *objects, const camera_t *camera)
 {
 	frustum_t frustum = frustum_from_matrix(camera->view_projection);
 
+	camera_cull.begun = false;
 	objects->drawn_instance_count = 0;
 	// (once a frame: the shadow maps' draw calls since the one before)
 	objects->shadow_draw_call_count = objects->shadow_draw_calls_counted;
@@ -8535,7 +8597,7 @@ void objects_prepare(objects_t *objects, const camera_t *camera)
 	if (objects->instance_count == 0 || objects->hidden)
 	{
 		objects->prepared_pass = -1;
-		return;
+		return false;
 	}
 	objects->view_distance_meters = camera->view_distance_meters;
 	objects->camera_eye = camera->eye_position;
@@ -8547,7 +8609,7 @@ void objects_prepare(objects_t *objects, const camera_t *camera)
 	{
 		objects->prepared_pass = PASS_CAMERA;
 		objects->drawn_instance_count = objects->camera_cull_bound;
-		return;
+		return false;
 	}
 	// (the view's four corners on its far plane, for the cull)
 	objects->view_corners_given = true;
@@ -8566,7 +8628,23 @@ void objects_prepare(objects_t *objects, const camera_t *camera)
 		objects->view_corners[corner][2] = far_corner.z / far_corner.w;
 		objects->view_corners[corner][3] = 1.0f;
 	}
-	cull_pass(objects, PASS_CAMERA, &frustum, camera->eye_position);
+	cull_tests(objects, PASS_CAMERA, &frustum, camera->eye_position, &camera_cull);
+	objects->camera_cull_made = false;
+	return camera_cull.begun;
+}
+
+void objects_prepare_offsets(objects_t *objects)
+{
+	cull_offsets(objects, &camera_cull);
+}
+
+void objects_prepare_finish(objects_t *objects)
+{
+	if (!camera_cull.begun)
+	{
+		return;
+	}
+	cull_finish(objects, &camera_cull);
 	objects->camera_cull_made = objects->prepared_pass == PASS_CAMERA;
 	objects->camera_cull_bound = objects->drawn_instance_count;
 }

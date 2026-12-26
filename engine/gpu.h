@@ -699,6 +699,12 @@ void gpu_compute_read_buffers(gpu_compute_pass_t *pass, uint32_t first_slot, gpu
 void gpu_compute_push_block(uint32_t block, const void *data, uint32_t size);
 void gpu_compute_dispatch(gpu_compute_pass_t *pass, uint32_t groups_x, uint32_t groups_y, uint32_t groups_z);
 void gpu_compute_end(gpu_compute_pass_t *pass);
+// Between a true and a false: the compute passes and the buffers' copies
+// begun do not wait for the buffers written before them, so the card runs
+// them beside what came just before. Only for what neither reads nor writes
+// a buffer written since the last pass that did wait. What comes after the
+// false waits for all of it
+void gpu_side_by_side(bool side_by_side);
 void gpu_release_compute_pipeline(gpu_compute_pipeline_t *pipeline);
 
 // Bytes from a buffer into another, a level of a layer of a texture into

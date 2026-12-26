@@ -250,6 +250,7 @@ struct SDL_GPUCommandBuffer
 	// A buffer was written (by a compute pass, a copy) and nothing has
 	// waited for that yet: whoever reads one next does first
 	bool buffers_written;
+	bool side_by_side;             // nothing waits for the buffers now (gpu.h, gpu_side_by_side)
 	// The window's picture this frame draws into (asked for once)
 	bool presents;
 	uint32_t swapchain_image;
@@ -1707,7 +1708,9 @@ static void wait_for_buffers(SDL_GPUCommandBuffer *command_buffer)
 	barrier.srcAccessMask = VK_ACCESS_2_MEMORY_WRITE_BIT;
 	barrier.dstStageMask = VK_PIPELINE_STAGE_2_ALL_COMMANDS_BIT;
 	barrier.dstAccessMask = VK_ACCESS_2_MEMORY_READ_BIT | VK_ACCESS_2_MEMORY_WRITE_BIT;
-	if (!command_buffer->buffers_written)
+	// (side by side: what was written is still to be waited for, by the
+	// first that comes after)
+	if (!command_buffer->buffers_written || command_buffer->side_by_side)
 	{
 		return;
 	}
@@ -2276,6 +2279,7 @@ static SDL_GPUCommandBuffer *acquire_for_family(uint32_t family)
 	command_buffer->compute_pipeline = NULL;
 	command_buffer->pass_texture_count = 0;
 	command_buffer->buffers_written = false;
+	command_buffer->side_by_side = false;
 	SDL_zeroa(command_buffer->uniform_size);
 	SDL_zeroa(command_buffer->uniform_offset);
 	return command_buffer;
@@ -3815,6 +3819,11 @@ void backend_draw_indexed_primitives_indirect_count(SDL_GPURenderPass *render_pa
 }
 
 // Compute passes
+
+void backend_side_by_side(SDL_GPUCommandBuffer *command_buffer, bool side_by_side)
+{
+	command_buffer->side_by_side = side_by_side;
+}
 
 SDL_GPUComputePass *backend_begin_compute_pass(SDL_GPUCommandBuffer *command_buffer, const SDL_GPUStorageTextureReadWriteBinding *storage_texture_bindings,
 	Uint32 num_storage_texture_bindings, const SDL_GPUStorageBufferReadWriteBinding *storage_buffer_bindings, Uint32 num_storage_buffer_bindings)

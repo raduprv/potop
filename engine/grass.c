@@ -175,6 +175,9 @@ static float full_radius_of(float distance, float most)
 	return SDL_clamp(distance * GRASS_FULL_SHARE, GRASS_FULL_MINIMUM_METERS, SDL_clamp(most, GRASS_FULL_MINIMUM_METERS, GRASS_FULL_MAXIMUM_METERS));
 }
 
+// What the last scatter ran with, for the counts' step after it
+static grass_scatter_uniforms_t scatter_begun;
+
 static void dispatch(grass_t *grass, SDL_GPUCommandBuffer *command_buffer, const grass_world_t *world, grass_scatter_uniforms_t *uniforms,
 	int mode, uint32_t threads)
 {
@@ -235,7 +238,7 @@ static void dispatch(grass_t *grass, SDL_GPUCommandBuffer *command_buffer, const
 }
 
 void grass_prepare(grass_t *grass, const camera_t *camera, const render_settings_t *render, const objects_settings_t *settings,
-	const grass_world_t *world)
+	const grass_world_t *world, bool beside)
 {
 	float distance = SDL_clamp(settings->grass_distance_meters, 5.0f, 500.0f);
 	float density = SDL_clamp(settings->grass_density, 1.0f, 2000.0f);
@@ -266,6 +269,7 @@ void grass_prepare(grass_t *grass, const camera_t *camera, const render_settings
 	// frame it ran kept as they are, drawn again; only the wind still
 	// moves them)
 	grass->use_subgroups = render->gpu_subgroups;
+	grass->scattered = false;
 	if (world->scatter_frozen && grass->prepared && settings->grass)
 	{
 		return;
@@ -386,6 +390,8 @@ void grass_prepare(grass_t *grass, const camera_t *camera, const render_settings
 	{
 		dispatch(grass, command_buffer, world, &uniforms, GRASS_CLEAR, 1);
 		grass->counts_cleared = true;
+		// (the scatter waits for it, this once)
+		beside = false;
 	}
 	// What the view can reach: every spot a blade can be seen at is within
 	// distance (across) and between the lowest ground and the highest (up
@@ -438,6 +444,7 @@ void grass_prepare(grass_t *grass, const camera_t *camera, const render_settings
 	// more than one only where they are more than a dispatch takes
 	uint32_t batch_threads = 0;
 
+	gpu_side_by_side(beside);
 	grass->candidate_count = 0;
 	uniforms.grid[3] = ring_radius;
 	SDL_zeroa(uniforms.levels);
@@ -484,23 +491,50 @@ void grass_prepare(grass_t *grass, const camera_t *camera, const render_settings
 	{
 		dispatch(grass, command_buffer, world, &uniforms, GRASS_SCATTER, batch_threads);
 	}
-	dispatch(grass, command_buffer, world, &uniforms, GRASS_ARGUMENTS, 1);
-	{
-		gpu_copy_pass_t *copy = gpu_copy_begin();
-		SDL_GPUBufferLocation source = { grass->count_buffer, sizeof(uint32_t) };
-		SDL_GPUBufferLocation destination = { grass->argument_buffer, 0 };
+	gpu_side_by_side(false);
+	scatter_begun = uniforms;
+	grass->scattered = true;
+}
 
-		if (copy == NULL)
-		{
-			return;
-		}
-		gpu_copy_buffer_at(copy, &source, &destination, sizeof(uint32_t) * 4);
-		// (the far list's draw: counts 8 .. 11)
-		source.offset = sizeof(uint32_t) * 8;
-		destination.offset = sizeof(uint32_t) * 4;
-		gpu_copy_buffer_at(copy, &source, &destination, sizeof(uint32_t) * 4);
-		gpu_copy_end(copy);
+void grass_prepare_counts(grass_t *grass, const grass_world_t *world, bool beside)
+{
+	SDL_GPUCommandBuffer *command_buffer = gpu_commands();
+
+	if (!grass->scattered || command_buffer == NULL)
+	{
+		return;
 	}
+	gpu_side_by_side(beside);
+	dispatch(grass, command_buffer, world, &scatter_begun, GRASS_ARGUMENTS, 1);
+	gpu_side_by_side(false);
+}
+
+void grass_prepare_finish(grass_t *grass, bool beside)
+{
+	gpu_copy_pass_t *copy;
+	SDL_GPUBufferLocation source = { grass->count_buffer, sizeof(uint32_t) };
+	SDL_GPUBufferLocation destination = { grass->argument_buffer, 0 };
+
+	if (!grass->scattered)
+	{
+		return;
+	}
+	grass->scattered = false;
+	copy = gpu_copy_begin();
+	if (copy == NULL)
+	{
+		return;
+	}
+	gpu_side_by_side(beside);
+	gpu_copy_buffer_at(copy, &source, &destination, sizeof(uint32_t) * 4);
+	// (the far list's draw: counts 8 .. 11; another place of both buffers:
+	// it needs not wait for the first)
+	gpu_side_by_side(true);
+	source.offset = sizeof(uint32_t) * 8;
+	destination.offset = sizeof(uint32_t) * 4;
+	gpu_copy_buffer_at(copy, &source, &destination, sizeof(uint32_t) * 4);
+	gpu_side_by_side(false);
+	gpu_copy_end(copy);
 	grass->prepared = true;
 }
 

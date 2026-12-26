@@ -2434,6 +2434,16 @@ gpu_compute_pass_t *gpu_compute_begin(const gpu_written_texture_t *written_textu
 	return backend_begin_compute_pass(commands, textures, written_texture_count, buffers, written_buffer_count);
 }
 
+void gpu_side_by_side(bool side_by_side)
+{
+	SDL_GPUCommandBuffer *commands = gpu_commands();
+
+	if (commands != NULL)
+	{
+		backend_side_by_side(commands, side_by_side);
+	}
+}
+
 void gpu_compute_pipeline(gpu_compute_pass_t *pass, gpu_compute_pipeline_t *pipeline)
 {
 	backend_bind_compute_pipeline(pass, pipeline);

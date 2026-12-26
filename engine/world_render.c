@@ -1512,11 +1512,8 @@ static void render_frame(world_t *world, camera_t *camera, const world_render_op
 				world->sky_fill.map_finished = false;
 				sky_window_forget(&world->sky_window);
 			}
-			objects_prepare(&world->objects, camera);
 			frame_profile_end(FRAME_OBJECTS_CULL, cull_start);
 		}
-		trace_mark("objects culled");
-		// The grass's blades in view, made anew (grass.h)
 		gpu_timer_begin(&world->gpu_timer, GPU_PASS_GROUND_WORK);
 		update_ground_overlay(world, &scene);
 		trace_mark("ground overlay (snow)");
@@ -1531,17 +1528,32 @@ static void render_frame(world_t *world, camera_t *camera, const world_render_op
 		// it hides the objects: objects occlusion off, neither)
 		grass_world.occlusion = world->objects.no_terrain_occlusion ? NULL : world->objects.occlusion;
 		grass_world.scatter_frozen = (world->background_skip & (1u << WORLD_HUNT_GRASS_SCATTER)) != 0u;
+		// What the camera sees of the objects (objects.h), and the grass's
+		// blades in view, made anew (grass.h). Neither knows of the other:
+		// a step of the grass beside a step of the culling. (GPU_PASS_
+		// GRASS_SCATTER then tells what the grass takes after the objects'
+		// tests are done, not all it takes)
+		uint64_t cull_start = SDL_GetPerformanceCounter();
+		bool culling = objects_prepare(&world->objects, camera);
+
+		frame_profile_end(FRAME_OBJECTS_CULL, cull_start);
+		trace_mark("objects culled");
 		// (the editor's grass layer hidden: not made either, not only not drawn)
 		if (!world->grass_hidden && !skipped(world, WORLD_SKIP_GRASS))
 		{
 			gpu_timer_begin(&world->gpu_timer, GPU_PASS_GRASS_SCATTER);
-			grass_prepare(&world->grass, camera, &world->lit_render, &world->settings->objects, &grass_world);
+			grass_prepare(&world->grass, camera, &world->lit_render, &world->settings->objects, &grass_world, culling);
 			gpu_timer_end(&world->gpu_timer, GPU_PASS_GRASS_SCATTER);
 		}
 		else
 		{
 			world->grass.prepared = false;
+			world->grass.scattered = false;
 		}
+		objects_prepare_offsets(&world->objects);
+		grass_prepare_counts(&world->grass, &grass_world, culling);
+		objects_prepare_finish(&world->objects);
+		grass_prepare_finish(&world->grass, culling);
 		trace_mark("grass");
 		// The big water's mirror (water_mirror.h), before the scene's own
 		// pass: the objects, the plants and the ground drawn from under the

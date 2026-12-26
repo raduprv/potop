@@ -63,6 +63,7 @@ void backend_draw_indexed_primitives_indirect(SDL_GPURenderPass *render_pass, SD
 void backend_draw_primitives(SDL_GPURenderPass *render_pass, Uint32 num_vertices, Uint32 num_instances, Uint32 first_vertex, Uint32 first_instance);
 void backend_draw_primitives_indirect(SDL_GPURenderPass *render_pass, SDL_GPUBuffer *buffer, Uint32 offset, Uint32 draw_count);
 void backend_end_compute_pass(SDL_GPUComputePass *compute_pass);
+void backend_side_by_side(SDL_GPUCommandBuffer *command_buffer, bool side_by_side);
 void backend_end_copy_pass(SDL_GPUCopyPass *copy_pass);
 void backend_end_render_pass(SDL_GPURenderPass *render_pass);
 bool backend_texture_supports_format(SDL_GPUDevice *device, SDL_GPUTextureFormat format, SDL_GPUTextureType type, SDL_GPUTextureUsageFlags usage);
@@ -389,6 +390,13 @@ static inline void backend_draw_primitives(SDL_GPURenderPass *render_pass, Uint3
 static inline void backend_draw_primitives_indirect(SDL_GPURenderPass *render_pass, SDL_GPUBuffer *buffer, Uint32 offset, Uint32 draw_count)
 {
 	SDL_DrawGPUPrimitivesIndirect(render_pass, buffer, offset, draw_count);
+}
+
+// (SDL_GPU puts its own barriers: nothing to tell it)
+static inline void backend_side_by_side(SDL_GPUCommandBuffer *command_buffer, bool side_by_side)
+{
+	(void)command_buffer;
+	(void)side_by_side;
 }
 
 static inline void backend_end_compute_pass(SDL_GPUComputePass *compute_pass)
