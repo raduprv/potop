@@ -109,7 +109,7 @@ void main()
 	{
 		found = screen_reflection(position + vec3(0.0, 0.02, 0.0), direction, jitter);
 	}
-	float fresnel = 0.02 + 0.98 * pow(1.0 - max(-view.y, 0.0), 5.0);
+	float fresnel = 0.02 + 0.98 * power_5(1.0 - max(-view.y, 0.0));
 
 	fragment_color = vec4(found.rgb, found.a * fresnel * puddle * (1.0 - smoothstep(0.7 * PUDDLE_REACH, PUDDLE_REACH, distance_eye)));
 }

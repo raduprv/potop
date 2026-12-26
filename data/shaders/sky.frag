@@ -79,7 +79,7 @@ vec3 stars(vec3 direction)
 				vec3 across = offset - turned * dot(offset, turned);
 				float spread = pixel * 0.45;
 				float shape = exp(-dot(across, across) / (spread * spread));
-				float brightness = pow(jitter.x, 8.0) * 4.0 + 0.06;
+				float brightness = power_8(jitter.x) * 4.0 + 0.06;
 				float twinkle = 0.8 + 0.2 * sin(time_seconds * (2.0 + 3.0 * jitter.y) + jitter.z * 40.0);
 				vec3 tint = mix(vec3(0.75, 0.85, 1.0), vec3(1.0, 0.85, 0.7), jitter.z);
 

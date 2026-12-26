@@ -13,7 +13,7 @@ float underwater_caustics(vec2 position)
 	float a = texture(variation_texture, position * 0.21 + vec2(time * 0.031, time * 0.017)).r;
 	float b = texture(variation_texture, position * 0.17 + vec2(-time * 0.023, time * 0.029) + 0.37).r;
 
-	return pow(1.0 - abs(a - b), 12.0);
+	return power_12(1.0 - abs(a - b));
 }
 
 // lit: the linear color as lit above water; sun_light: the sunlight that

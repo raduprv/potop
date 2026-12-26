@@ -362,7 +362,8 @@ void main()
 		slice_direction = normalize(slice_direction);
 		// The facing in the slice's plane: its angle from the view, toward
 		// slice_direction positive
-		vec3 axis = normalize(cross(slice_direction, view));
+		// (of two one long and square to each other: one long)
+		vec3 axis = cross(slice_direction, view);
 		vec3 projected_normal = normal - axis * dot(normal, axis);
 		float projected_length = length(projected_normal);
 

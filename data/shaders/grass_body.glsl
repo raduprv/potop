@@ -272,7 +272,7 @@ float grass_amount(vec2 world_xz, float y, out float silt, out float cleared)
 	vec2 grid_position = world_xz / map.y;
 	vec2 uv = (grid_position + 0.5) / map.x;
 	vec4 encoded = textureLod(normal_texture, uv, 0.0) * 2.0 - 1.0;
-	vec3 smooth_normal = normalize(vec3(encoded.z, sqrt(max(1.0 - dot(encoded.zw, encoded.zw), 0.0)), encoded.w));
+	vec3 smooth_normal = vec3(encoded.z, sqrt(max(1.0 - dot(encoded.zw, encoded.zw), 0.0)), encoded.w);
 	vec4 surface = textureLod(surface_texture, uv, 0.0);
 	float slope = 1.0 - smooth_normal.y;
 	float sun_facing = dot(smooth_normal.xz, normalize(blade.zw + vec2(1e-5)));

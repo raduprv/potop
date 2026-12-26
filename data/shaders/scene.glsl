@@ -165,14 +165,6 @@ float sky_seen(float seen)
 	return sky_occlusion.y > 0.5 ? pow(clamp(seen, 0.0, 1.0), sky_occlusion.x) : 1.0;
 }
 
-// How hidden from the sky (0 open .. 1 all) a point whose sky_seen is seen
-// is, raw: the strength undone
-float sky_hidden_raw(float seen)
-{
-	return sky_occlusion.x > 0.01 ? 1.0 - pow(clamp(seen, 0.0, 1.0), 1.0 / sky_occlusion.x) : 0.0;
-}
-
-
 // The haze's density along a straight way between two heights, of what it
 // is at height 0: it thins exponentially upwards (fog_parameters.x), and
 // the heights go linearly from one end to the other
@@ -189,7 +181,9 @@ float haze_mean_density(float height_from, float height_to)
 // exp(-(distance * density)^2), the density thinned with the height
 float haze_amount(vec3 point)
 {
-	float depth = length(point - eye_position) * fog_density * haze_mean_density(eye_position.y, point.y);
+	// (the distance squared as it is: no root of it)
+	vec3 away = point - eye_position;
+	float density = fog_density * haze_mean_density(eye_position.y, point.y);
 
-	return 1.0 - exp(-depth * depth);
+	return 1.0 - exp(-dot(away, away) * density * density);
 }

@@ -184,24 +184,6 @@ vec3 surroundings(vec3 direction)
 	return mix(ground_bounce, sky_color, direction.y * 0.5 + 0.5) * ambient_intensity * sky_here * sky_tint_here;
 }
 
-// GGX's distribution of the microfacets' normals
-float distribution_ggx(float normal_half, float roughness)
-{
-	float alpha = roughness * roughness;
-	float alpha2 = alpha * alpha;
-	float denominator = normal_half * normal_half * (alpha2 - 1.0) + 1.0;
-
-	return alpha2 / (PI * denominator * denominator);
-}
-
-// Smith's shadowing and masking, Schlick's fit (direct light)
-float geometry_smith(float normal_view, float normal_light, float roughness)
-{
-	float k = (roughness + 1.0) * (roughness + 1.0) / 8.0;
-
-	return normal_view / (normal_view * (1.0 - k) + k) * normal_light / (normal_light * (1.0 - k) + k);
-}
-
 // The split sum's scale and bias for the reflected surroundings, an
 // analytic fit (Karis, mobile)
 vec2 environment_brdf(float normal_view, float roughness)
@@ -495,12 +477,11 @@ void main()
 			vec3 half_way = normalize(view + sun_direction);
 			float normal_half = max(dot(normal, half_way), 0.0);
 			float view_half = max(dot(view, half_way), 0.0);
-			vec3 fresnel = (reflectance + (1.0 - reflectance) * pow(1.0 - view_half, 5.0)) * reflecting;
+			vec3 fresnel = (reflectance + (1.0 - reflectance) * power_5(1.0 - view_half)) * reflecting;
 			// Leaves keep their light that wraps around (see above)
 			float diffuse_light = alpha_tested != 0 ? max(dot(normal, sun_direction) * 0.6 + 0.4, 0.0) : normal_light;
-			vec3 specular = distribution_ggx(normal_half, roughness) * geometry_smith(normal_view, normal_light, roughness) * fresnel
-				/ max(4.0 * normal_view * normal_light, 1e-4);
-			vec3 direct = ((1.0 - fresnel) * (1.0 - metal) * albedo * diffuse_light + specular * PI * normal_light) * sun_color * shadowed;
+			float specular = specular_light(normal_half, normal_view, normal_light, roughness);
+			vec3 direct = ((1.0 - fresnel) * (1.0 - metal) * albedo * diffuse_light + specular * fresnel) * sun_color * shadowed;
 			vec2 split = environment_brdf(normal_view, roughness);
 			vec3 around = albedo * (1.0 - metal) * (surroundings(normal))
 				+ surroundings(reflect(-view, normal)) * (reflectance * split.x + split.y) * reflecting;
@@ -538,8 +519,8 @@ void main()
 			// light through the tips at the outline, seen against it
 			vec3 hair = normalize(world_tangent.xyz);
 			float hair_half = dot(hair, normalize(view + sun_direction));
-			float shine = pow(sqrt(max(1.0 - hair_half * hair_half, 0.0)), 24.0) * max(dot(normal, sun_direction) + 0.25, 0.0);
-			float through = pow(max(dot(-view, sun_direction), 0.0), 3.0) * pow(1.0 - abs(dot(normal, view)), 2.0);
+			float shine = power_12(max(1.0 - hair_half * hair_half, 0.0)) * max(dot(normal, sun_direction) + 0.25, 0.0);
+			float through = power_3(max(dot(-view, sun_direction), 0.0)) * power_2(1.0 - abs(dot(normal, view)));
 			float tips = fur_layer.x * furry;
 
 			lit += (albedo * 0.7 + 0.02) * sun_color * shadowed * tips * (0.22 * shine + 0.9 * through) * (1.0 - snow);
@@ -549,7 +530,7 @@ void main()
 
 		if (gloss > 0.01)
 		{
-			float rim = 0.04 + 0.6 * pow(1.0 - max(dot(normal, view), 0.0), 5.0);
+			float rim = 0.04 + 0.6 * power_5(1.0 - max(dot(normal, view), 0.0));
 			float spot = pow(max(dot(normal, normalize(view + sun_direction)), 0.0), mix(20.0, 400.0, gloss));
 
 			lit += gloss * (surroundings(reflect(-view, normal)) * rim * 1.5 + sun_color * shadowed * spot * mix(0.15, 1.6, gloss));
@@ -559,7 +540,7 @@ void main()
 	if (wet > 0.0)
 	{
 		vec3 towards_eye = normalize(eye_position - world_position);
-		float shine = pow(max(dot(reflect(-sun_direction, normal), towards_eye), 0.0), 40.0);
+		float shine = power_40(max(dot(reflect(-sun_direction, normal), towards_eye), 0.0));
 
 		lit += sun_color * shadowed * shine * wet * 0.25;
 	}
@@ -576,7 +557,7 @@ void main()
 		// A glow that is strongest at the outline (where the surface turns
 		// away from the eye), pulsing
 		float facing = abs(dot(normal, normalize(eye_position - world_position)));
-		float rim = pow(1.0 - facing, 2.0);
+		float rim = power_2(1.0 - facing);
 		float pulse = 0.65 + 0.35 * sin(highlight_parameters.w * 5.0);
 
 		lit += highlight_parameters.rgb * (0.18 + 1.1 * rim) * pulse;

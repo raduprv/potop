@@ -200,8 +200,7 @@ float sky_seen_above(vec2 spot, float above)
 // strength): more moss there
 float sky_hidden_above(vec2 spot, float above)
 {
-	// (sky_seen_above is by the strength: undone)
-	return sky_hidden_raw(sky_seen_above(spot, above));
+	return sky_occlusion.y > 0.5 ? 1.0 - clamp(sky_seen_raw_above(spot, above, true), 0.0, 1.0) : 0.0;
 }
 
 #ifndef SKY_OCCLUSION_NO_GROUND

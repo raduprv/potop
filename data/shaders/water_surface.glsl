@@ -458,7 +458,7 @@ void main()
 		float up = dot(towards_surface, normal);
 		float window = smoothstep(0.62, 0.72, up);
 		vec3 sky_seen = sky_radiance(towards_surface, eye_position, 0.0, 3.0) * 1.2
-			+ sun_color * pow(max(dot(towards_surface, sun_direction), 0.0), 40.0) * 2.0 * visibility;
+			+ sun_color * power_40(max(dot(towards_surface, sun_direction), 0.0)) * 2.0 * visibility;
 		vec3 mirrored = underwater_color.rgb * 0.7;
 		vec3 underside = mix(mirrored, sky_seen, window);
 		float underside_fog = clamp(1.0 - exp(-view_distance * underwater_parameters.y), 0.0, 1.0);
@@ -469,7 +469,7 @@ void main()
 	}
 
 	float facing = max(dot(normal, view_direction), 0.0);
-	float fresnel = 0.02 + 0.98 * pow(1.0 - facing, 5.0);
+	float fresnel = 0.02 + 0.98 * power_5(1.0 - facing);
 
 	float absorption = 1.0 - exp(-water_depth / clarity_meters);
 	vec3 body = mix(shallow_color, deep_color, absorption);
@@ -591,7 +591,7 @@ void main()
 		// (frost: white, rough)
 		vec3 frost_color = vec3(0.75, 0.82, 0.86) * (sun_color * max(dot(normal, sun_direction), 0.0) * visibility * 0.7 + ambient * 1.2);
 		// (a dimmer mirror than the water's: its surface is never quite smooth)
-		float ice_fresnel = (0.05 + 0.95 * pow(1.0 - facing, 5.0)) * 0.65;
+		float ice_fresnel = (0.05 + 0.95 * power_5(1.0 - facing)) * 0.65;
 		// (blurred where frosted: the sky's average color, not its picture)
 		vec3 mirrored = mix(reflection, sky_color * ambient_intensity * 1.1, frost * 0.8);
 		vec3 sharp_glint = sun_color * pow(max(dot(reflect(-sun_direction, normal), view_direction), 0.0), 400.0) * 5.0 * visibility;

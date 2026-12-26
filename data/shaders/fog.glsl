@@ -139,7 +139,7 @@ float fog_sun_visibility(vec3 point, sampler2DShadow far_shadow)
 		return 1.0;
 	}
 	vec4 far_clip = light_view_projection * vec4(point, 1.0);
-	vec3 far_position = far_clip.xyz / far_clip.w * 0.5 + 0.5;
+	vec3 far_position = far_clip.xyz * 0.5 + 0.5;
 
 	far_position.y = 1.0 - far_position.y;
 	if (all(greaterThanEqual(far_position, vec3(0.0))) && all(lessThanEqual(far_position, vec3(1.0))))

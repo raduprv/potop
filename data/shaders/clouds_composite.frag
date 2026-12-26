@@ -42,7 +42,9 @@ void main()
 	enter = heaps ? (flocks ? min(enter, flock_enter) : enter) : flock_enter;
 	if (depth < 1.0)
 	{
-		if (length(clip_to_eye(screen_point, depth * 2.0 - 1.0)) < enter)
+		vec3 seen = clip_to_eye(screen_point, depth * 2.0 - 1.0);
+
+		if (dot(seen, seen) < enter * enter)
 		{
 			return;
 		}

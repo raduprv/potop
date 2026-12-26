@@ -182,6 +182,74 @@ vec3 color_to_light(vec3 color)
 	return color * color * (0.54981 + color * (0.93507 + color * (-0.68631 + color * 0.20143)));
 }
 
+// Whole powers by multiplications (pow is a logarithm and an exponential,
+// two slow operations on many cards, and is not defined below 0)
+float power_2(float x)
+{
+	return x * x;
+}
+
+float power_3(float x)
+{
+	return x * x * x;
+}
+
+float power_4(float x)
+{
+	return power_2(x * x);
+}
+
+float power_5(float x)
+{
+	return power_4(x) * x;
+}
+
+float power_6(float x)
+{
+	return power_3(x * x);
+}
+
+float power_8(float x)
+{
+	return power_4(x * x);
+}
+
+float power_12(float x)
+{
+	return power_3(power_4(x));
+}
+
+float power_24(float x)
+{
+	return power_3(power_8(x));
+}
+
+float power_40(float x)
+{
+	return power_5(power_8(x));
+}
+
+float power_64(float x)
+{
+	return power_8(power_8(x));
+}
+
+// The sun's highlight, but for its Fresnel: GGX's distribution, Smith's
+// shadowing (Schlick's fit), over 4 times the two facings, times pi and
+// what faces the light. The facings above and below the line cancel: one
+// division for the five of the parts one by one. (The last factor: as it
+// was where they are next to nothing, the 4 facings held to 1e-4 at least)
+float specular_light(float normal_half, float normal_view, float normal_light, float roughness)
+{
+	float alpha = roughness * roughness;
+	float alpha2 = alpha * alpha;
+	float spread = normal_half * normal_half * (alpha2 - 1.0) + 1.0;
+	float k = (roughness + 1.0) * (roughness + 1.0) * 0.125;
+
+	return 0.25 * alpha2 * normal_light * min(4.0e4 * normal_view * normal_light, 1.0)
+		/ (spread * spread * (normal_view * (1.0 - k) + k) * (normal_light * (1.0 - k) + k));
+}
+
 // How much of a cut out leaf picture's texel is thin green tissue (lets the
 // sun through), not wood (a twig picture's stem, its bark: opaque): its
 // green over its red and blue, of its green (linear color). The conifers'

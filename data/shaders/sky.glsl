@@ -69,21 +69,21 @@ vec3 sky_radiance(vec3 direction, vec3 eye, float sun_disc, float cloud_blur)
 		float low = 1.0 - smoothstep(-0.05, 0.5, elevation);
 		vec3 glow = vec3(0.85, 0.36, 0.17) * (0.15 + 0.85 * twilight.w);
 
-		color = mix(color, glow, twilight.z * pow(facing, 3.0) * low);
+		color = mix(color, glow, twilight.z * power_3(facing) * low);
 	}
 	// The aurora, behind the clouds
 	color += aurora_light(direction);
 	float cloud = sky_cloud(direction, eye, cloud_blur) * SKY_FLAT_CLOUDS;
 
 	// The glow around the sun, wide and faint, then tight and bright
-	color += sun_color * (pow(towards_sun, 6.0) * 0.06 + pow(towards_sun, 64.0) * 0.25);
+	color += sun_color * (power_6(towards_sun) * 0.06 + power_64(towards_sun) * 0.25);
 
 	// Clouds: white where the sun lights them, a silver edge towards the sun.
 	// Their white is as bright as the sky around: by night (the sky dark,
 	// the moon the light) they are dim, not lit as by day
 	float sky_brightness = clamp(dot(sky_color, vec3(0.3, 0.59, 0.11)) / 0.6, 0.0, 1.0);
 	vec3 cloud_color = mix(sky_color, vec3(sky_brightness), 0.65) * (0.55 + 0.45 * max(sun_direction.y, 0.0));
-	cloud_color += sun_color * pow(towards_sun, 8.0) * 0.2;
+	cloud_color += sun_color * power_8(towards_sun) * 0.2;
 	color = mix(color, cloud_color, cloud * 0.92);
 
 	// The disc itself (half a degree across), hidden behind thick cloud

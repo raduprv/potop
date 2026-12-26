@@ -282,7 +282,9 @@ float henyey_greenstein(float cosine, float g)
 {
 	float g2 = g * g;
 
-	return (1.0 - g2) / (4.0 * 3.14159265 * pow(1.0 + g2 - 2.0 * g * cosine, 1.5));
+	float base = 1.0 + g2 - 2.0 * g * cosine;
+
+	return (1.0 - g2) / (4.0 * 3.14159265 * base * sqrt(base));
 }
 
 // The cloud between a point and the sun (optical depth: extinction times
@@ -432,16 +434,18 @@ vec4 march_heaps(vec3 direction, float jitter)
 				}
 				float extinction = sample_density * density;
 				float optical_depth = depth_towards_sun(point);
-				float powder = 1.0 - exp(-extinction * step_length * 4.0);
+				float step_transmittance = exp(-extinction * step_length);
+				float powder = 1.0 - power_4(step_transmittance);
 				float height = clamp((curved_height(point) - base_height) / thickness, 0.0, 1.0);
 				// (divided by the three octaves' sum, so a cloud's thin edge
 				// is as bright as with a single scattering)
-				float sun_light = (phases[0] * exp(-optical_depth) + 0.5 * phases[1] * exp(-optical_depth * 0.5)
-					+ 0.25 * phases[2] * exp(-optical_depth * 0.25)) * (1.0 / 1.75);
+				// (the quarter depth's: squared the half's, that the whole's)
+				float through_quarter = exp(-optical_depth * 0.25);
+				float through_half = through_quarter * through_quarter;
+				float sun_light = (phases[0] * through_half * through_half + 0.5 * phases[1] * through_half + 0.25 * phases[2] * through_quarter)
+					* (1.0 / 1.75);
 				vec3 scattered = sun_color * sun_light * mix(0.5, 1.0, powder)
 					+ ambient * mix(0.1 + 0.25 * base_shade, 1.0, smoothstep(0.0, mix(0.3, 0.8, look.y), height));
-				float step_transmittance = exp(-extinction * step_length);
-
 				// Energy conserving: what this step scatters, seen through
 				// what is in front of it
 				light += transmittance * scattered * (1.0 - step_transmittance);
@@ -524,7 +528,7 @@ float flock_density(vec2 on_sheet, float height_in_layer)
 	// Many of them: a low threshold, most of each cell is cloud
 	float threshold = 1.0 - amount * 0.85 - rows * 0.05 * amount;
 	// Flat bottoms, rounded tops: higher near the layer's ends
-	float ends = up < 0.3 ? pow((0.3 - up) / 0.3, 3.0) : pow((up - 0.3) / 0.7, 2.0);
+	float ends = up < 0.3 ? power_3((0.3 - up) / 0.3) : power_2((up - 0.3) / 0.7);
 
 	threshold += ends * 0.35;
 	float inside = (cells - threshold) / FLOCK_EDGE;

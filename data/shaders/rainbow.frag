@@ -59,7 +59,7 @@ vec3 spectrum(float t)
 		color = vec3(1.0, 0.0, 0.0);
 	}
 	// How bright the eye finds it (a broad hump round yellow orange)
-	return color * (0.3 + 0.9 * exp(-pow((wavelength - 590.0) / 65.0, 2.0)));
+	return color * (0.3 + 0.9 * exp(-power_2((wavelength - 590.0) / 65.0)));
 }
 
 // A band's colors between two angles (degrees), violet at the first

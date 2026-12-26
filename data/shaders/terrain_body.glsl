@@ -647,9 +647,10 @@ void main()
 	// detail of the mesh. The wide "material" normal decides the materials
 	// (on fine grids the per-cell slope is noisy and would make grass and
 	// rock borders follow every little bump); lighting uses the sharp one.
+	// (their y worked out so that they are one long already)
 	vec4 encoded_normals = texture(normal_texture, (world_position.xz / cell_size + 0.5) / float(map_size)) * 2.0 - 1.0;
-	vec3 normal = normalize(vec3(encoded_normals.x, sqrt(max(1.0 - dot(encoded_normals.xy, encoded_normals.xy), 0.0)), encoded_normals.y));
-	vec3 smooth_normal = normalize(vec3(encoded_normals.z, sqrt(max(1.0 - dot(encoded_normals.zw, encoded_normals.zw), 0.0)), encoded_normals.w));
+	vec3 normal = vec3(encoded_normals.x, sqrt(max(1.0 - dot(encoded_normals.xy, encoded_normals.xy), 0.0)), encoded_normals.y);
+	vec3 smooth_normal = vec3(encoded_normals.z, sqrt(max(1.0 - dot(encoded_normals.zw, encoded_normals.zw), 0.0)), encoded_normals.w);
 	vec2 grid_position = world_position.xz / cell_size;
 #ifndef MATERIAL_MAP
 	vec4 soil = soil_weights(grid_position);
@@ -784,7 +785,7 @@ void main()
 	float variant_noise = 0.5;
 	float view_distance = length(world_position - eye_position);
 	float detail_weight = in_mirror ? 0.0 : 1.0 - smoothstep(detail_fade.x, detail_fade.y, view_distance);
-	float pixel_meters = max(length(position_ddx), length(position_ddy));
+	float pixel_meters = sqrt(max(dot(position_ddx, position_ddx), dot(position_ddy, position_ddy)));
 
 #ifdef MATERIAL_MAP
 	if (materials_here == 1)
@@ -1043,7 +1044,7 @@ void main()
 	// The sun's highlight (GGX, Schlick's Fresnel off a dielectric: 4% head
 	// on), and the sky mirrored at grazing angles by smooth (wet) ground
 	{
-		vec3 view = normalize(eye_position - world_position);
+		vec3 view = (eye_position - world_position) / max(view_distance, 1e-4);
 		vec3 halfway = normalize(sun_direction + view);
 		float facing_view = max(dot(shading_normal, view), 1e-3);
 		float facing_halfway = max(dot(shading_normal, halfway), 0.0);
@@ -1053,8 +1054,8 @@ void main()
 		float distribution = alpha_squared / (3.14159 * spread * spread);
 		float k = (roughness + 1.0) * (roughness + 1.0) / 8.0;
 		float visibility = 1.0 / ((facing_sun * (1.0 - k) + k) * (facing_view * (1.0 - k) + k) * 4.0);
-		float fresnel = 0.04 + 0.96 * pow(1.0 - max(dot(view, halfway), 0.0), 5.0);
-		float sky_fresnel = 0.04 + 0.96 * pow(1.0 - facing_view, 5.0);
+		float fresnel = 0.04 + 0.96 * power_5(1.0 - max(dot(view, halfway), 0.0));
+		float sky_fresnel = 0.04 + 0.96 * power_5(1.0 - facing_view);
 		// (only smooth ground mirrors the sky: wet, under water; a blade's
 		// or a stone's sheen is the sun's highlight alone)
 		float smooth_amount = 1.0 - smoothstep(0.1, 0.5, roughness);

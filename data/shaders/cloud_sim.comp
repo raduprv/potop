@@ -389,7 +389,7 @@ void main()
 			float elevation = direction.y - uv.y * 0.35;
 			vec3 background = mix(vec3(0.75, 0.82, 0.92), vec3(0.28, 0.45, 0.78), clamp(elevation * 1.5 + 0.3, 0.0, 1.0)) * thermal_more.x * 2.2;
 
-			background += sun_color * 0.4 * pow(max(cosine, 0.0), 64.0) + sun_color * 20.0 * smoothstep(0.9995, 0.9998, cosine);
+			background += sun_color * 0.4 * power_64(max(cosine, 0.0)) + sun_color * 20.0 * smoothstep(0.9995, 0.9998, cosine);
 			if (origin.y > 0.0 && direction.y < 0.0)
 			{
 				float floor_distance = -origin.y / direction.y;

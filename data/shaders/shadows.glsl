@@ -269,8 +269,8 @@ float sun_visibility_taps(vec4 far_clip, vec4 near_clip, bool single)
 	{
 		return 1.0;
 	}
-	vec3 far_position = far_clip.xyz / far_clip.w * 0.5 + 0.5;
-	vec3 near_position = near_clip.xyz / near_clip.w * 0.5 + 0.5;
+	vec3 far_position = far_clip.xyz * 0.5 + 0.5;
+	vec3 near_position = near_clip.xyz * 0.5 + 0.5;
 	// A texture's first row is its top: the maps' v runs downwards
 	far_position.y = 1.0 - far_position.y;
 	near_position.y = 1.0 - near_position.y;
@@ -317,7 +317,7 @@ float sun_visibility_far_taps(vec4 far_clip, bool single)
 	{
 		return 1.0;
 	}
-	vec3 far_position = far_clip.xyz / far_clip.w * 0.5 + 0.5;
+	vec3 far_position = far_clip.xyz * 0.5 + 0.5;
 
 	far_position.y = 1.0 - far_position.y;
 	if (far_position.x < 0.0 || far_position.x > 1.0 || far_position.y < 0.0 || far_position.y > 1.0 || far_position.z > 1.0)

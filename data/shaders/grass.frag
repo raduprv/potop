@@ -69,7 +69,7 @@ void main()
 	float occlusion = 0.75 + 0.25 * along;
 	float diffuse = max(dot(normal, sun_direction), 0.0) * 0.85 + 0.15 * max(sun_direction.y, 0.0);
 	// The sun through it, seen from the other side, more at the tip
-	float through = pow(max(dot(-towards_eye, sun_direction), 0.0), 4.0) * (0.3 + 0.7 * along) * 0.6;
+	float through = power_4(max(dot(-towards_eye, sun_direction), 0.0)) * (0.3 + 0.7 * along) * 0.6;
 	// Under the winter's snow (weather.w, the snow on things) what is left
 	// of it is faded, straw and frost, not the summer's green
 	vec3 color = albedo;
@@ -86,7 +86,7 @@ void main()
 
 	// A sheen along the blade, and wet in the rain
 	{
-		float shine = pow(max(dot(reflect(-sun_direction, normal), towards_eye), 0.0), 24.0);
+		float shine = power_24(max(dot(reflect(-sun_direction, normal), towards_eye), 0.0));
 
 		lit += sun_color * shadowed * shine * (0.04 + 0.25 * weather.y) * along;
 	}

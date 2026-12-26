@@ -320,7 +320,7 @@ void main()
 		if (parameters.x > 0.0 && !in_mirror && !plant_part_off(PLANT_PART_MOSS_SNOW))
 		{
 			vec2 north = aurora.xy;
-			float facing = dot(normalize(normal.xz + vec2(1e-5)), north) * length(normal.xz);
+			float facing = dot(normal.xz, north);
 			float patches = textureLod(variation_texture, world_position.xz * 0.37 + world_position.y * 0.21, 0.0).r;
 			float amount = parameters.x * smoothstep(-0.25, 0.5, facing) * (0.35 + 0.65 * clamp(plant_info.w, 0.0, 1.0))
 				* (0.45 + 0.55 * (1.0 - plant_info.y)) * smoothstep(0.25, 0.65, patches)
@@ -399,18 +399,13 @@ void main()
 		float normal_half = max(dot(normal, half_way), 0.0);
 		float view_half = max(dot(towards_eye, half_way), 0.0);
 		vec3 reflectance = mix(vec3(0.04), albedo, bark_metal);
-		vec3 fresnel = (reflectance + (1.0 - reflectance) * pow(1.0 - view_half, 5.0)) * bark_reflecting;
-		float alpha = bark_roughness * bark_roughness;
-		float spread = normal_half * normal_half * (alpha * alpha - 1.0) + 1.0;
-		float distribution = alpha * alpha / (3.14159265 * spread * spread);
-		float k = (bark_roughness + 1.0) * (bark_roughness + 1.0) / 8.0;
-		float geometry = normal_view / (normal_view * (1.0 - k) + k) * normal_light / (normal_light * (1.0 - k) + k);
+		vec3 fresnel = (reflectance + (1.0 - reflectance) * power_5(1.0 - view_half)) * bark_reflecting;
 
-		lit += distribution * geometry * fresnel / max(4.0 * normal_view * normal_light, 1e-4) * 3.14159265 * normal_light * sun_color * shadowed;
+		lit += specular_light(normal_half, normal_view, normal_light, bark_roughness) * fresnel * sun_color * shadowed;
 	}
 	if (wet > 0.0)
 	{
-		float shine = pow(max(dot(reflect(-sun_direction, normal), towards_eye), 0.0), 40.0);
+		float shine = power_40(max(dot(reflect(-sun_direction, normal), towards_eye), 0.0));
 
 		lit += sun_color * shadowed * shine * wet * 0.25;
 	}
@@ -419,7 +414,7 @@ void main()
 		// (its crystals: a sparkle here and there towards the sun)
 		float glint = step(0.985, fract(sin(dot(floor(world_position * 90.0), vec3(12.9898, 78.233, 37.719))) * 43758.5453));
 
-		lit += sun_color * shadowed * glint * pow(max(dot(reflect(-sun_direction, normal), towards_eye), 0.0), 8.0) * 0.8;
+		lit += sun_color * shadowed * glint * power_8(max(dot(reflect(-sun_direction, normal), towards_eye), 0.0)) * 0.8;
 	}
 	if (!no_water)
 	{
@@ -438,7 +433,7 @@ void main()
 	if (highlighted)
 	{
 		float facing = abs(dot(normal, towards_eye));
-		float rim = pow(1.0 - facing, 2.0);
+		float rim = power_2(1.0 - facing);
 		float pulse = 0.65 + 0.35 * sin(highlight_parameters.w * 5.0);
 
 		lit += highlight_parameters.rgb * (0.18 + 1.1 * rim) * pulse;

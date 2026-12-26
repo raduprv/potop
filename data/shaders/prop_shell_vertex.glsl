@@ -85,7 +85,10 @@ void main()
 	near_shadow_position = near_light_view_projection * vec4(world_position + turned_normal * 0.05, 1.0);
 	gl_Position = world_to_clip(world_position);
 	// Too far: all of it out of view (nothing drawn)
-	if (length(instance_placement.xyz - eye_position) > shell.z + instance_placement.w * 2.0)
+	vec3 away = instance_placement.xyz - eye_position;
+	float farthest = shell.z + instance_placement.w * 2.0;
+
+	if (dot(away, away) > farthest * farthest)
 	{
 		gl_Position = vec4(2.0, 2.0, 2.0, 1.0);
 	}

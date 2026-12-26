@@ -135,7 +135,8 @@ float crown_sun_at(vec3 crown_normal, float out_in_crown, vec3 towards_sun)
 	// (the normal is the way out and 0.7 up, made one long: the way out
 	// of it again)
 	float size = 0.7 * normal.y + sqrt(0.49 * normal.y * normal.y + 0.51);
-	vec3 way_out = normalize(size * normal - vec3(0.0, 0.7, 0.0));
+	// (size is what makes it one long)
+	vec3 way_out = size * normal - vec3(0.0, 0.7, 0.0);
 	vec3 place = way_out * clamp(max(out_in_crown, abs(way_out.y)), 0.0, 1.0);
 	float along = dot(place, towards_sun);
 	float through_crown = -along + sqrt(max(along * along + 1.0 - dot(place, place), 0.0));

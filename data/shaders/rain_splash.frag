@@ -29,10 +29,10 @@ void main()
 	if (on_water > 0.5)
 	{
 		float radius = length(local);
-		float ring = exp(-pow((radius - 0.8) / 0.12, 2.0));
-		float hit = exp(-pow(radius / 0.25, 2.0)) * (1.0 - smoothstep(0.0, 0.3, age));
+		float ring = exp(-power_2((radius - 0.8) / 0.12));
+		float hit = exp(-power_2(radius / 0.25)) * (1.0 - smoothstep(0.0, 0.3, age));
 
-		alpha = (ring + hit) * pow(1.0 - age, 2.0) * splash_alpha * 0.28;
+		alpha = (ring + hit) * power_2(1.0 - age) * splash_alpha * 0.28;
 	}
 	else
 	{

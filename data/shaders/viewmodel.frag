@@ -45,7 +45,7 @@ void main()
 	carried_light /= 1.0 + carried_distance * carried_distance * 2.0;
 	// (a little sheen on the metal: the sun's highlight)
 	vec3 view = normalize(-view_position);
-	float highlight = pow(max(dot(reflect(-sun_direction.xyz, normal), view), 0.0), 24.0) * 0.25;
+	float highlight = power_24(max(dot(reflect(-sun_direction.xyz, normal), view), 0.0)) * 0.25;
 
 	fragment_color = vec4(albedo * (sun_light.rgb * diffuse + ambient + flash.rgb * flash_light + carried.rgb * carried_light)
 		+ sun_light.rgb * highlight * diffuse, 1.0);
