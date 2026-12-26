@@ -9,19 +9,13 @@
 #include "math3d.h"
 #include "noise_lattice.h"
 
-#define KIND_COUNT 5
+#define KIND_COUNT 6
 #define SHAPES_PER_KIND 6
 #define LEVEL_COUNT 3
 #define SHAPE_COUNT (KIND_COUNT * SHAPES_PER_KIND)
 #define DRAW_COUNT (SHAPE_COUNT * LEVEL_COUNT)
 #define DRAW_ARGUMENT_WORDS 5              // index count, instances, first index, vertex offset, first instance
 
-// One spot looked at every so far, a tuft at most on each
-// (TILE_SPOTS of them along a tile's side)
-#define TILE_SPOTS 76
-#define SPOT_METERS (SCATTER_TEST_TILE_METERS / (float)TILE_SPOTS)
-// The tufts a tile has room for (more than its spots ever grow: nine in ten)
-#define TILE_CAPACITY 5248
 // Tiles laid a frame as the eye moves on, one after the other; and when
 // many are missing (the start, a jump), side by side
 #define TILES_A_FRAME 1
@@ -42,21 +36,25 @@
 #define LEVEL_1_METERS 7.0f
 #define LEVEL_2_METERS 18.0f
 #define FULL_METERS 22.0f
+// The share of them that stands nearer than that at most
+#define NEAR_SHARE 0.8f
 // How far off other ground counts at the grass's sides: it goes on into it
 // about so far, thinning
 #define EDGE_METERS 1.8f
 // The records' packing (scatter_test.comp and .vert have the same)
 #define LEAST_SIZE 0.5f
 #define SIZE_RANGE 1.1f
-#define MOST_HALF_WIDTH_METERS 0.04f
-#define SHOWN_WORDS 5
+#define MOST_HALF_WIDTH_METERS 0.045f
+#define SHOWN_WORDS 6
 #define MOST_RISE 2.0f
 #define CULL_THREADS 64
 #define MOST_GROUPS 60000
-#define TILES_A_SIDE (2 * (int)(SCATTER_TEST_REACH_METERS / SCATTER_TEST_TILE_METERS) + 1)
-#define TILE_COUNT (TILES_A_SIDE * TILES_A_SIDE)
-// From here to the reach they thin to none
+// From here to the reach the tufts thin to none; the clumps come in from
+// CLUMPS_FROM_METERS to the tufts' reach, and go from CLUMPS_FADE_METERS
+// to their own
 #define FADE_FROM_METERS 76.0f
+#define CLUMPS_FROM_METERS 68.0f
+#define CLUMPS_FADE_METERS 220.0f
 // (radians, in a gale: less than half of what the blades of grass.c do)
 #define GALE_BOW 0.4f
 
@@ -76,11 +74,11 @@ typedef struct
 	int16_t rise[2];
 } tuft_t;
 
-// A square of the ground, its tufts in a slot of their own of the card's
+// A square of the ground (of its layer's size), its tufts in a slot of their own of the card's
 // buffer (the slots go round as the eye moves on)
 struct scatter_tile_t
 {
-	int32_t x;                             // which: from x times SCATTER_TEST_TILE_METERS on
+	int32_t x;                             // which: from x times its side on
 	int32_t z;
 	bool placed;
 	bool laid;                             // laid at least once where it is now
@@ -133,17 +131,57 @@ typedef enum
 	KIND_TALL,
 	KIND_BROAD,
 	KIND_LAID,
-	KIND_SHORT
+	KIND_SHORT,
+	KIND_CLUMP                             // far off: one for all the tufts of some two square meters
 } tuft_kind_name_t;
 
 static const tuft_kind_t kinds[KIND_COUNT] =
 {
-	{ 15, 8, 0.040f, 0.09f, 0.16f, 0.0088f, 4.0f, 30.0f, 0.75f, 0.16f, 0.06f, false, 0 },
-	{ 14, 8, 0.050f, 0.24f, 0.32f, 0.0100f, 3.0f, 24.0f, 0.95f, 0.62f, 0.10f, false, 3 },
-	{ 8, 5, 0.030f, 0.12f, 0.18f, 0.0170f, 8.0f, 34.0f, 0.95f, 0.14f, 0.08f, true, 0 },
-	{ 10, 7, 0.050f, 0.08f, 0.18f, 0.0094f, 48.0f, 36.0f, 0.50f, 0.88f, 0.25f, false, 0 },
-	{ 13, 8, 0.040f, 0.05f, 0.07f, 0.0078f, 4.0f, 32.0f, 0.55f, 0.22f, 0.0f, false, 0 },
+	{ 15, 8, 0.040f, 0.09f, 0.16f, 0.0097f, 4.0f, 30.0f, 0.75f, 0.16f, 0.06f, false, 0 },
+	{ 14, 8, 0.050f, 0.24f, 0.32f, 0.0110f, 3.0f, 24.0f, 0.95f, 0.62f, 0.10f, false, 3 },
+	{ 8, 5, 0.030f, 0.12f, 0.18f, 0.0187f, 8.0f, 34.0f, 0.95f, 0.14f, 0.08f, true, 0 },
+	{ 10, 7, 0.050f, 0.08f, 0.18f, 0.0103f, 48.0f, 36.0f, 0.50f, 0.88f, 0.25f, false, 0 },
+	{ 13, 8, 0.040f, 0.05f, 0.07f, 0.0086f, 4.0f, 32.0f, 0.55f, 0.22f, 0.0f, false, 0 },
+	// (always of the last level: three in ten of these, each 3.3 times as wide)
+	{ 38, 10, 0.75f, 0.22f, 0.30f, 0.0215f, 4.0f, 24.0f, 0.45f, 0.12f, 0.0f, false, 0 },
 };
+
+// What is laid round the eye in tiles of its own: the tufts, and past them
+// the clumps
+typedef struct
+{
+	float tile_meters;
+	int spots;                             // along a tile's side, a tuft at most on each
+	int capacity;                          // the tufts a tile has room for
+	int tiles_a_side;                      // round the eye
+	int first_tile;                        // its tiles' first among all
+	uint32_t first_tuft;                   // its slots' first tuft in the card's buffer
+	bool clumps;
+} layer_t;
+
+typedef enum
+{
+	NEAR_SPOTS = 76,
+	NEAR_CAPACITY = 5248,                  // (more than its spots ever grow: nine in ten)
+	NEAR_SIDE = 25,
+	NEAR_TILES = NEAR_SIDE * NEAR_SIDE,
+	FAR_SPOTS = 22,
+	FAR_CAPACITY = FAR_SPOTS * FAR_SPOTS,
+	FAR_SIDE = 19,
+	FAR_TILES = FAR_SIDE * FAR_SIDE,
+	TILE_COUNT = NEAR_TILES + FAR_TILES,
+	TUFT_ROOM = NEAR_TILES * NEAR_CAPACITY + FAR_TILES * FAR_CAPACITY,
+	LAYER_COUNT = 2
+} layer_sizes_t;
+
+static const layer_t layers[LAYER_COUNT] =
+{
+	{ SCATTER_TEST_TILE_METERS, NEAR_SPOTS, NEAR_CAPACITY, NEAR_SIDE, 0, 0u, false },
+	{ SCATTER_TEST_CLUMP_TILE_METERS, FAR_SPOTS, FAR_CAPACITY, FAR_SIDE, NEAR_TILES, NEAR_TILES * NEAR_CAPACITY, true },
+};
+
+SDL_COMPILE_TIME_ASSERT(near_tiles_reach, (float)(NEAR_SIDE / 2) * SCATTER_TEST_TILE_METERS >= SCATTER_TEST_REACH_METERS);
+SDL_COMPILE_TIME_ASSERT(far_tiles_reach, (float)(FAR_SIDE / 2) * SCATTER_TEST_CLUMP_TILE_METERS >= SCATTER_TEST_CLUMP_REACH_METERS);
 
 // What sets one look from another
 typedef struct
@@ -176,10 +214,11 @@ typedef struct
 	float planes[24];
 	float eye[4];                          // w: FULL_METERS
 	float levels[4];                       // level 1 from, level 2 from (m); cells a side, a cell (m)
-	float reach[4];                        // they thin to none between these two (m)
+	float reach[4];                        // they thin to none between these two (m); NEAR_SHARE
+	float clumps[4];                       // the clumps: from, fading from, to (m), 1 the arid look
 	float snow[4];                         // the snow line (of the highest ground), its shift with the sun, the highest ground (m), 1 the snow's map is there
 	uint32_t room[4];                      // the shown a draw has room for, at each level
-	int32_t control[4];                    // mode, -, draws, -
+	int32_t control[4];                    // mode, the clumps' first shape, draws, -
 } cull_uniforms_t;
 
 // scatter_test.vert's block: the blades' (grass.vert)
@@ -494,7 +533,7 @@ static void add_tuft(tuft_mesh_t *mesh, const look_t *look, int kind_index, int 
 		bool dry;
 
 		SDL_zero(blade);
-		blade.foot = vec3_make(SDL_cosf(around) * from_middle, -0.004f, SDL_sinf(around) * from_middle);
+		blade.foot = vec3_make(SDL_cosf(around) * from_middle, -0.004f - 0.06f * kind->foot_meters, SDL_sinf(around) * from_middle);
 		blade.azimuth = random_unit() < 0.3f ? heavy_side + random_between(-0.6f, 0.6f) : around + random_between(-0.9f, 0.9f);
 		dry = random_unit() < kind->dry_share * look->dry_times;
 		if (dry)
@@ -530,7 +569,7 @@ static void add_tuft(tuft_mesh_t *mesh, const look_t *look, int kind_index, int 
 		stalk.droop = random_between(0.1f, 0.45f);
 		stalk.length = random_between(0.40f, 0.68f);
 		// (hardly wider far off: their straw ran together into a pale band)
-		stalk.width = 0.0044f * (level == 0 ? 1.0f : 1.4f);
+		stalk.width = 0.0048f * (level == 0 ? 1.0f : 1.4f);
 		stalk.segments = straw_segments[level];
 		stalk.break_at = 2.0f;
 		stalk.seeds = true;
@@ -638,13 +677,13 @@ static float growth_at(const terrain_t *terrain, float x, float z, bool all_gras
 
 // How much of the ground in a tile and round it, as far as growth_at looks,
 // shows grass: 0 none, 1 all of it, between them some
-static float tile_grass(const terrain_t *terrain, const scatter_tile_t *tile)
+static float tile_grass(const terrain_t *terrain, const layer_t *layer, const scatter_tile_t *tile)
 {
 	// (the most the cells are moved, then the sides' reach)
 	int32_t margin = (int32_t)SDL_ceilf(1.35f + SDL_max(EDGE_METERS / terrain->cell_size_meters, 1.0f)) + 1;
-	int32_t first_x = (int32_t)SDL_floorf((float)tile->x * SCATTER_TEST_TILE_METERS / terrain->cell_size_meters) - margin;
-	int32_t first_z = (int32_t)SDL_floorf((float)tile->z * SCATTER_TEST_TILE_METERS / terrain->cell_size_meters) - margin;
-	int32_t side = (int32_t)SDL_ceilf(SCATTER_TEST_TILE_METERS / terrain->cell_size_meters) + 2 * margin + 1;
+	int32_t first_x = (int32_t)SDL_floorf((float)tile->x * layer->tile_meters / terrain->cell_size_meters) - margin;
+	int32_t first_z = (int32_t)SDL_floorf((float)tile->z * layer->tile_meters / terrain->cell_size_meters) - margin;
+	int32_t side = (int32_t)SDL_ceilf(layer->tile_meters / terrain->cell_size_meters) + 2 * margin + 1;
 	int32_t grassy = 0;
 
 	for (int32_t j = 0; j < side; j++)
@@ -694,15 +733,15 @@ static int kind_at(const look_t *look, float x, float z, float turf)
 // The revisions of the ground a tile's tufts are placed by (the chunks
 // under its corners, as far round it as growth_at looks), added up: another
 // sum, another ground
-static uint32_t ground_revision(const terrain_t *terrain, const scatter_tile_t *tile)
+static uint32_t ground_revision(const terrain_t *terrain, const layer_t *layer, const scatter_tile_t *tile)
 {
 	const float around = EDGE_METERS + 3.0f * terrain->cell_size_meters;
 	uint32_t sum = 0;
 
 	for (int corner = 0; corner < 4; corner++)
 	{
-		float x = (float)tile->x * SCATTER_TEST_TILE_METERS + ((corner & 1) != 0 ? SCATTER_TEST_TILE_METERS + around : -around);
-		float z = (float)tile->z * SCATTER_TEST_TILE_METERS + ((corner & 2) != 0 ? SCATTER_TEST_TILE_METERS + around : -around);
+		float x = (float)tile->x * layer->tile_meters + ((corner & 1) != 0 ? layer->tile_meters + around : -around);
+		float z = (float)tile->z * layer->tile_meters + ((corner & 2) != 0 ? layer->tile_meters + around : -around);
 		int32_t cell_x = SDL_clamp((int32_t)(x / terrain->cell_size_meters), 0, terrain->size - 1);
 		int32_t cell_z = SDL_clamp((int32_t)(z / terrain->cell_size_meters), 0, terrain->size - 1);
 
@@ -713,19 +752,20 @@ static uint32_t ground_revision(const terrain_t *terrain, const scatter_tile_t *
 
 // The tufts of a tile, the last to go with the distance first (by their
 // thresholds): of a far tile the first part alone is looked at
-static void place_tile(const terrain_t *terrain, const look_t *look, scatter_tile_t *tile, tuft_t *tufts_out)
+static void place_tile(const terrain_t *terrain, const look_t *look, const layer_t *layer, scatter_tile_t *tile, tuft_t *tufts_out)
 {
-	static _Thread_local tuft_t placed[TILE_CAPACITY];
+	static _Thread_local tuft_t placed[NEAR_CAPACITY];
+	const float spot_meters = layer->tile_meters / (float)layer->spots;
 	uint32_t count = 0;
 	uint32_t next[256];
-	float grass_share = tile_grass(terrain, tile);
+	float grass_share = tile_grass(terrain, layer, tile);
 
 	SDL_zeroa(tile->below);
 	tile->lowest = 1e9f;
 	tile->highest = -1e9f;
-	for (int32_t j = 0; j < TILE_SPOTS && grass_share > 0.0f; j++)
+	for (int32_t j = 0; j < layer->spots && grass_share > 0.0f; j++)
 	{
-		for (int32_t i = 0; i < TILE_SPOTS; i++)
+		for (int32_t i = 0; i < layer->spots; i++)
 		{
 			float x;
 			float z;
@@ -736,15 +776,15 @@ static void place_tile(const terrain_t *terrain, const look_t *look, scatter_til
 			int shape;
 			tuft_t *tuft;
 
-			random_state = spot_hash(tile->x * TILE_SPOTS + i, tile->z * TILE_SPOTS + j);
-			x = (float)tile->x * SCATTER_TEST_TILE_METERS + ((float)i + random_unit()) * SPOT_METERS;
-			z = (float)tile->z * SCATTER_TEST_TILE_METERS + ((float)j + random_unit()) * SPOT_METERS;
+			random_state = spot_hash(tile->x * layer->spots + i, tile->z * layer->spots + j);
+			x = (float)tile->x * layer->tile_meters + ((float)i + random_unit()) * spot_meters;
+			z = (float)tile->z * layer->tile_meters + ((float)j + random_unit()) * spot_meters;
 			turf = turf_at(look, x, z);
 			// (one chance for both: a spot too bare already is not looked at further)
 			{
-				float chance = random_unit() / (look->bare_chance + look->turf_chance * turf);
+				float chance = random_unit() / ((layer->clumps ? 0.95f * turf + 0.001f : look->bare_chance + look->turf_chance * turf));
 
-				if (chance > 1.0f || count == TILE_CAPACITY)
+				if (chance > 1.0f || count == (uint32_t)layer->capacity)
 				{
 					continue;
 				}
@@ -754,7 +794,7 @@ static void place_tile(const terrain_t *terrain, const look_t *look, scatter_til
 					continue;
 				}
 			}
-			shape = kind_at(look, x, z, turf) * SHAPES_PER_KIND + SDL_min((int)(random_unit() * SHAPES_PER_KIND), SHAPES_PER_KIND - 1);
+			shape = (layer->clumps ? KIND_CLUMP : kind_at(look, x, z, turf)) * SHAPES_PER_KIND + SDL_min((int)(random_unit() * SHAPES_PER_KIND), SHAPES_PER_KIND - 1);
 			size = random_between(0.75f, 1.25f) * (0.8f + 0.4f * turf) * (0.6f + 0.4f * growth);
 			tuft = &placed[count++];
 			tuft->x = x;
@@ -780,7 +820,7 @@ static void place_tile(const terrain_t *terrain, const look_t *look, scatter_til
 		tufts_out[next[(placed[i].packed >> 16) & 255u]++] = placed[i];
 	}
 	tile->placed = true;
-	tile->ground_revision = ground_revision(terrain, tile);
+	tile->ground_revision = ground_revision(terrain, layer, tile);
 }
 
 // --- The trial ------------------------------------------------------------
@@ -792,7 +832,7 @@ static bool make_pipelines(scatter_test_t *scatter)
 		{ 0, sizeof(tuft_vertex_t), SDL_GPU_VERTEXINPUTRATE_VERTEX, 0 },
 		{ 1, sizeof(uint32_t) * SHOWN_WORDS, SDL_GPU_VERTEXINPUTRATE_INSTANCE, 0 },
 	};
-	static const SDL_GPUVertexAttribute attributes[6] =
+	static const SDL_GPUVertexAttribute attributes[7] =
 	{
 		{ 0, 0, SDL_GPU_VERTEXELEMENTFORMAT_FLOAT3, 0 },
 		{ 1, 0, SDL_GPU_VERTEXELEMENTFORMAT_BYTE4_NORM, 12 },
@@ -800,6 +840,7 @@ static bool make_pipelines(scatter_test_t *scatter)
 		{ 3, 0, SDL_GPU_VERTEXELEMENTFORMAT_BYTE4_NORM, 20 },
 		{ 4, 1, SDL_GPU_VERTEXELEMENTFORMAT_UINT4, 0 },
 		{ 5, 1, SDL_GPU_VERTEXELEMENTFORMAT_UINT, 16 },
+		{ 6, 1, SDL_GPU_VERTEXELEMENTFORMAT_UBYTE4_NORM, 20 },
 	};
 	gpu_compute_layout_t layout;
 	gpu_pipeline_info_t info;
@@ -822,7 +863,7 @@ static bool make_pipelines(scatter_test_t *scatter)
 	info.vertex_buffers = buffers;
 	info.vertex_buffer_count = 2;
 	info.vertex_attributes = attributes;
-	info.vertex_attribute_count = 6;
+	info.vertex_attribute_count = 7;
 	info.primitive = SDL_GPU_PRIMITIVETYPE_TRIANGLELIST;
 	info.cull = SDL_GPU_CULLMODE_NONE;
 	info.depth_test = true;
@@ -906,7 +947,8 @@ bool scatter_test_start(scatter_test_t *scatter, scatter_look_t look)
 
 			draw[2] = mesh.index_count;
 			draw[3] = mesh.vertex_count;
-			add_tuft(&mesh, &looks[look], shape / SHAPES_PER_KIND, shape % SHAPES_PER_KIND, level);
+			// (the clumps have one, the last)
+			add_tuft(&mesh, &looks[look], shape / SHAPES_PER_KIND, shape % SHAPES_PER_KIND, shape / SHAPES_PER_KIND == KIND_CLUMP ? 2 : level);
 			draw[0] = mesh.index_count - draw[2];
 			draw[1] = 0;
 			draw[4] = shown_first;
@@ -914,14 +956,14 @@ bool scatter_test_start(scatter_test_t *scatter, scatter_look_t look)
 		}
 	}
 	scatter->tiles = SDL_calloc(TILE_COUNT, sizeof(scatter_tile_t));
-	scatter->laid = SDL_malloc(sizeof(tuft_t) * TILE_CAPACITY * TILES_AT_ONCE);
+	scatter->laid = SDL_malloc(sizeof(tuft_t) * NEAR_CAPACITY * TILES_AT_ONCE);
 	scatter->groups = SDL_malloc(sizeof(uint32_t) * 2 * MOST_GROUPS);
 	made = !mesh.failed && scatter->tiles != NULL && scatter->laid != NULL && scatter->groups != NULL && make_pipelines(scatter);
 	if (made)
 	{
 		scatter->vertex_buffer = gpu_create_buffer(SDL_GPU_BUFFERUSAGE_VERTEX, mesh.vertex_count * (uint32_t)sizeof(tuft_vertex_t));
 		scatter->index_buffer = gpu_create_buffer(SDL_GPU_BUFFERUSAGE_INDEX, mesh.index_count * (uint32_t)sizeof(uint32_t));
-		scatter->tuft_buffer = gpu_create_buffer(SDL_GPU_BUFFERUSAGE_COMPUTE_STORAGE_READ, TILE_COUNT * TILE_CAPACITY * (uint32_t)sizeof(tuft_t));
+		scatter->tuft_buffer = gpu_create_buffer(SDL_GPU_BUFFERUSAGE_COMPUTE_STORAGE_READ, (uint32_t)TUFT_ROOM * (uint32_t)sizeof(tuft_t));
 		scatter->group_buffer = gpu_create_buffer(SDL_GPU_BUFFERUSAGE_COMPUTE_STORAGE_READ, sizeof(uint32_t) * 2 * MOST_GROUPS);
 		scatter->shown_buffer = gpu_create_buffer(SDL_GPU_BUFFERUSAGE_VERTEX | SDL_GPU_BUFFERUSAGE_COMPUTE_STORAGE_WRITE,
 			shown_first * SHOWN_WORDS * (uint32_t)sizeof(uint32_t));
@@ -953,43 +995,43 @@ bool scatter_test_start(scatter_test_t *scatter, scatter_look_t look)
 }
 
 // A slot's tile round the eye: the one of all that share the slot (every
-// TILES_A_SIDE-th) that is nearest
-static int32_t tile_of_slot(int32_t slot, int32_t eye_tile)
+// layer->tiles_a_side-th) that is nearest
+static int32_t tile_of_slot(const layer_t *layer, int32_t slot, int32_t eye_tile)
 {
-	int32_t first = eye_tile - TILES_A_SIDE / 2;
-	int32_t ahead = (slot - first) % TILES_A_SIDE;
+	int32_t first = eye_tile - layer->tiles_a_side / 2;
+	int32_t ahead = (slot - first) % layer->tiles_a_side;
 
-	return first + (ahead < 0 ? ahead + TILES_A_SIDE : ahead);
+	return first + (ahead < 0 ? ahead + layer->tiles_a_side : ahead);
 }
 
 // How near the eye a tile comes (level, meters)
-static float tile_distance(const scatter_tile_t *tile, vec3_t eye)
+static float tile_distance(const layer_t *layer, const scatter_tile_t *tile, vec3_t eye)
 {
-	float low_x = (float)tile->x * SCATTER_TEST_TILE_METERS;
-	float low_z = (float)tile->z * SCATTER_TEST_TILE_METERS;
-	float away_x = SDL_max(SDL_max(low_x - eye.x, eye.x - low_x - SCATTER_TEST_TILE_METERS), 0.0f);
-	float away_z = SDL_max(SDL_max(low_z - eye.z, eye.z - low_z - SCATTER_TEST_TILE_METERS), 0.0f);
+	float low_x = (float)tile->x * layer->tile_meters;
+	float low_z = (float)tile->z * layer->tile_meters;
+	float away_x = SDL_max(SDL_max(low_x - eye.x, eye.x - low_x - layer->tile_meters), 0.0f);
+	float away_z = SDL_max(SDL_max(low_z - eye.z, eye.z - low_z - layer->tile_meters), 0.0f);
 
 	return SDL_sqrtf(away_x * away_x + away_z * away_z);
 }
 
 // Lays the tiles round the eye that are not there yet, or whose ground
 // changed, the nearest first, a few a frame
-static void lay_tiles(scatter_test_t *scatter, const terrain_t *terrain, vec3_t eye)
+static void lay_tiles(scatter_test_t *scatter, const terrain_t *terrain, const layer_t *layer, vec3_t eye)
 {
-	int32_t eye_x = (int32_t)SDL_floorf(eye.x / SCATTER_TEST_TILE_METERS);
-	int32_t eye_z = (int32_t)SDL_floorf(eye.z / SCATTER_TEST_TILE_METERS);
+	int32_t eye_x = (int32_t)SDL_floorf(eye.x / layer->tile_meters);
+	int32_t eye_z = (int32_t)SDL_floorf(eye.z / layer->tile_meters);
 	uint64_t now = SDL_GetTicks();
 	int chosen[TILES_AT_ONCE];
 	float distances[TILES_AT_ONCE];
 	int chosen_count = 0;
 	int missing = 0;
 
-	for (int slot = 0; slot < TILE_COUNT; slot++)
+	for (int slot = 0; slot < layer->tiles_a_side * layer->tiles_a_side; slot++)
 	{
-		scatter_tile_t *tile = &scatter->tiles[slot];
-		int32_t x = tile_of_slot(slot % TILES_A_SIDE, eye_x);
-		int32_t z = tile_of_slot(slot / TILES_A_SIDE, eye_z);
+		scatter_tile_t *tile = &scatter->tiles[layer->first_tile + slot];
+		int32_t x = tile_of_slot(layer, slot % layer->tiles_a_side, eye_x);
+		int32_t z = tile_of_slot(layer, slot / layer->tiles_a_side, eye_z);
 		float distance;
 		int at;
 
@@ -1001,14 +1043,14 @@ static void lay_tiles(scatter_test_t *scatter, const terrain_t *terrain, vec3_t 
 			tile->laid = false;
 			tile->again_ticks = 0;
 		}
-		if (tile->placed && (tile->ground_revision == ground_revision(terrain, tile)
+		if (tile->placed && (tile->ground_revision == ground_revision(terrain, layer, tile)
 			|| (tile->again_ticks != 0 && now < tile->again_ticks + TILE_AGAIN_MILLISECONDS)))
 		{
 			continue;
 		}
 		missing++;
 		// (kept in order, the nearest first)
-		distance = tile_distance(tile, eye);
+		distance = tile_distance(layer, tile, eye);
 		if (chosen_count == TILES_AT_ONCE && distance >= distances[chosen_count - 1])
 		{
 			continue;
@@ -1027,7 +1069,7 @@ static void lay_tiles(scatter_test_t *scatter, const terrain_t *terrain, vec3_t 
 #pragma omp parallel for schedule(dynamic)
 		for (int i = 0; i < chosen_count; i++)
 		{
-			place_tile(terrain, &looks[scatter->look], &scatter->tiles[chosen[i]], (tuft_t *)scatter->laid + (size_t)i * TILE_CAPACITY);
+			place_tile(terrain, &looks[scatter->look], layer, &scatter->tiles[layer->first_tile + chosen[i]], (tuft_t *)scatter->laid + (size_t)(i * layer->capacity));
 		}
 	}
 	else
@@ -1035,16 +1077,18 @@ static void lay_tiles(scatter_test_t *scatter, const terrain_t *terrain, vec3_t 
 		chosen_count = SDL_min(chosen_count, TILES_A_FRAME);
 		for (int i = 0; i < chosen_count; i++)
 		{
-			place_tile(terrain, &looks[scatter->look], &scatter->tiles[chosen[i]], (tuft_t *)scatter->laid + (size_t)i * TILE_CAPACITY);
+			place_tile(terrain, &looks[scatter->look], layer, &scatter->tiles[layer->first_tile + chosen[i]], (tuft_t *)scatter->laid + (size_t)(i * layer->capacity));
 		}
 	}
 	for (int i = 0; i < chosen_count; i++)
 	{
+		scatter_tile_t *tile = &scatter->tiles[layer->first_tile + chosen[i]];
+
 		// (laid once already: again)
-		scatter->tiles[chosen[i]].again_ticks = scatter->tiles[chosen[i]].laid ? now : 0;
-		scatter->tiles[chosen[i]].laid = true;
-		gpu_upload_buffer(scatter->tuft_buffer, (uint32_t)chosen[i] * TILE_CAPACITY * (uint32_t)sizeof(tuft_t),
-			(tuft_t *)scatter->laid + (size_t)i * TILE_CAPACITY, sizeof(tuft_t) * scatter->tiles[chosen[i]].below[256]);
+		tile->again_ticks = tile->laid ? now : 0;
+		tile->laid = true;
+		gpu_upload_buffer(scatter->tuft_buffer, (layer->first_tuft + (uint32_t)(chosen[i] * layer->capacity)) * (uint32_t)sizeof(tuft_t),
+			(tuft_t *)scatter->laid + (size_t)(i * layer->capacity), sizeof(tuft_t) * tile->below[256]);
 	}
 }
 
@@ -1055,11 +1099,15 @@ static uint32_t gather_groups(scatter_test_t *scatter, const frustum_t *frustum,
 {
 	uint32_t group_count = 0;
 
-	for (int slot = 0; slot < TILE_COUNT; slot++)
+	for (int index = 0; index < TILE_COUNT; index++)
 	{
-		const scatter_tile_t *tile = &scatter->tiles[slot];
-		float low[3] = { (float)tile->x * SCATTER_TEST_TILE_METERS - 0.6f, tile->lowest - 0.3f, (float)tile->z * SCATTER_TEST_TILE_METERS - 0.6f };
-		float high[3] = { low[0] + SCATTER_TEST_TILE_METERS + 1.2f, tile->highest + 1.2f, low[2] + SCATTER_TEST_TILE_METERS + 1.2f };
+		const scatter_tile_t *tile = &scatter->tiles[index];
+		const layer_t *layer = &layers[index < NEAR_TILES ? 0 : 1];
+		uint32_t first_tuft = layer->first_tuft + (uint32_t)((index - layer->first_tile) * layer->capacity);
+		float reach = layer->clumps ? SCATTER_TEST_CLUMP_REACH_METERS : SCATTER_TEST_REACH_METERS;
+		float around = layer->clumps ? 1.6f : 0.6f;
+		float low[3] = { (float)tile->x * layer->tile_meters - around, tile->lowest - 0.3f, (float)tile->z * layer->tile_meters - around };
+		float high[3] = { low[0] + layer->tile_meters + 2.0f * around, tile->highest + 1.2f, low[2] + layer->tile_meters + 2.0f * around };
 		float distance;
 		float kept;
 		uint32_t count;
@@ -1077,17 +1125,19 @@ static uint32_t gather_groups(scatter_test_t *scatter, const frustum_t *frustum,
 			seen = plane->a * (plane->a > 0.0f ? high[0] : low[0]) + plane->b * (plane->b > 0.0f ? high[1] : low[1])
 				+ plane->c * (plane->c > 0.0f ? high[2] : low[2]) + plane->d >= 0.0f;
 		}
-		distance = tile_distance(tile, eye);
-		if (!seen || distance >= SCATTER_TEST_REACH_METERS)
+		distance = tile_distance(layer, tile, eye);
+		if (!seen || distance >= reach
+			|| (layer->clumps && distance + 1.42f * layer->tile_meters < CLUMPS_FROM_METERS))
 		{
 			continue;
 		}
 		// (as scatter_test.comp has it, from the nearest it can be: never fewer)
-		kept = SDL_min(FULL_METERS / SDL_max(distance, 0.01f), 1.0f) * (1.0f - smooth(FADE_FROM_METERS, SCATTER_TEST_REACH_METERS, distance));
+		kept = layer->clumps ? 1.0f - smooth(CLUMPS_FADE_METERS, reach, distance)
+			: SDL_min(FULL_METERS / SDL_max(distance, 0.01f), NEAR_SHARE) * (1.0f - smooth(FADE_FROM_METERS, reach, distance));
 		count = tile->below[SDL_min((int)(kept / 0.87f * 255.0f) + 2, 256)];
 		for (uint32_t first = 0; first < count && group_count < MOST_GROUPS; first += CULL_THREADS)
 		{
-			scatter->groups[group_count * 2] = (uint32_t)slot * TILE_CAPACITY + first;
+			scatter->groups[group_count * 2] = first_tuft + first;
 			scatter->groups[group_count * 2 + 1] = SDL_min(count - first, (uint32_t)CULL_THREADS);
 			group_count++;
 		}
@@ -1144,7 +1194,10 @@ void scatter_test_prepare(scatter_test_t *scatter, const camera_t *camera, const
 	{
 		return;
 	}
-	lay_tiles(scatter, terrain, camera->eye_position);
+	for (int i = 0; i < LAYER_COUNT; i++)
+	{
+		lay_tiles(scatter, terrain, &layers[i], camera->eye_position);
+	}
 	group_count = gather_groups(scatter, &frustum, camera->eye_position);
 	if (group_count == 0)
 	{
@@ -1168,6 +1221,12 @@ void scatter_test_prepare(scatter_test_t *scatter, const camera_t *camera, const
 	uniforms.levels[3] = world->cell_size_meters;
 	uniforms.reach[0] = FADE_FROM_METERS;
 	uniforms.reach[1] = SCATTER_TEST_REACH_METERS;
+	uniforms.reach[2] = NEAR_SHARE;
+	uniforms.clumps[0] = CLUMPS_FROM_METERS;
+	uniforms.clumps[1] = CLUMPS_FADE_METERS;
+	uniforms.clumps[2] = SCATTER_TEST_CLUMP_REACH_METERS;
+	uniforms.clumps[3] = scatter->look == SCATTER_LOOK_DRY ? 1.0f : 0.0f;
+	uniforms.control[1] = KIND_CLUMP * SHAPES_PER_KIND;
 	uniforms.snow[0] = render->snow_height_fraction;
 	uniforms.snow[1] = render->snow_aspect_shift;
 	uniforms.snow[2] = world->max_height_meters;

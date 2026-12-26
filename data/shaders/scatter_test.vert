@@ -13,6 +13,7 @@ layout(location = 2) in vec4 vertex_color;        // rgb: the root of it, linear
 layout(location = 3) in vec4 vertex_side;         // from the middle to its edge; w: how far, over MOST_HALF_WIDTH_METERS
 layout(location = 4) in uvec4 tuft;               // scatter_test.comp's words
 layout(location = 5) in uint tuft_light;
+layout(location = 6) in vec4 tuft_tint;           // rgb: its color times twice this
 
 layout(std140, set = UNIFORM_SET, binding = 1) uniform scatter_draw_block
 {
@@ -32,7 +33,7 @@ layout(location = 6) out float sky_light;
 // (scatter_test.c's, scatter_test.comp's)
 #define MOST_SIZE 1.6
 #define MOST_WIDER 5.0
-#define MOST_HALF_WIDTH_METERS 0.04
+#define MOST_HALF_WIDTH_METERS 0.045
 #define MOST_RISE 2.0
 // No blade narrower than this on screen, half its width (pixels): thinner,
 // it came and went from one pixel to the next as the eye moved
@@ -78,7 +79,7 @@ void main()
 	// Up and down with the ground under it: level, on a slope its low blades
 	// went into the hill
 	point.y += dot((light.zw * 2.0 - 1.0) * MOST_RISE, point.xz);
-	albedo = vertex_color.rgb * vertex_color.rgb * (0.85 + 0.27 * fract(own * 5.7));
+	albedo = vertex_color.rgb * vertex_color.rgb * (0.85 + 0.27 * fract(own * 5.7)) * (tuft_tint.rgb * 2.0);
 	// (a gust's wave, as the blades have it)
 	albedo = mix(albedo, albedo * vec3(1.55, 1.6, 1.35) + vec3(0.02, 0.026, 0.016), clamp(gusts.w * gust_sheen * 0.5 * along, 0.0, 1.5));
 	world_position = foot + point;

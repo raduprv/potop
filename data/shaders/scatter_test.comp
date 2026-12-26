@@ -11,10 +11,10 @@
 //   MODE_CULL   a group a run of a tile's tufts (groups), a thread a tuft
 //   MODE_END    a thread a draw: no more instances than it has room for
 //
-// A tuft shown (scatter_test.vert's instance), five words: its foot (float
+// A tuft shown (scatter_test.vert's instance), six words: its foot (float
 // bits); bytes: its turn, its size, how much wider, its own number; bytes:
 // the sun the clouds leave it, the sky it sees, the ground's rise along x
-// and z (a half: level)
+// and z (a half: level); bytes: its color's tint, a half: its own
 
 layout(local_size_x = 64) in;
 
@@ -23,7 +23,7 @@ layout(local_size_x = 64) in;
 #define MODE_END 3
 #define LEVEL_COUNT 3u
 #define DRAW_WORDS 5u
-#define SHOWN_WORDS 5u
+#define SHOWN_WORDS 6u
 // (a tuft placed: scatter_test.c's tuft_t)
 #define TUFT_WORDS 5u
 // (scatter_test.c's)
@@ -34,6 +34,9 @@ layout(local_size_x = 64) in;
 // A tuft reaches this far from its middle (meters, at size 1)
 #define TUFT_MIDDLE_METERS 0.33
 #define TUFT_RADIUS_METERS 0.55
+#define CLUMP_RADIUS_METERS 1.3
+// A clump's blades wider than its shape has them
+#define CLUMP_WIDER 2.2
 
 layout(set = TEXTURE_SET, binding = 0) uniform sampler2D variation_texture;     // clouds.glsl's
 layout(set = TEXTURE_SET, binding = 1) uniform sampler2D sky_occlusion_texture;
@@ -58,11 +61,35 @@ layout(std140, set = UNIFORM_SET, binding = 1) uniform cull_block
 	vec4 planes[6];            // the view's (inside: dot(plane.xyz, p) + plane.w >= 0)
 	vec4 eye;                  // xyz; w: out to here all of them stand, then they thin out
 	vec4 levels;               // level 1 from, level 2 from (meters); cells a side, a cell (meters)
-	vec4 reach;                // they thin to none between x and y (meters)
+	vec4 reach;                // they thin to none between x and y (meters); z: the share that stands near at most
+	vec4 clumps;               // the clumps come in from x to reach.y, go from y to z (meters); w: 1 the arid look
 	vec4 snow;                 // the snow line (of the highest ground), its shift with the sun, the highest ground (meters), 1 the snow's map is there
 	uvec4 room;                // the instances a draw has room for, at each level
-	ivec4 control;             // mode, -, draws, -
+	ivec4 control;             // mode, the clumps' first shape, draws, -
 };
+
+// As terrain_body.glsl has it (noise_lattice.h)
+float value_noise(vec2 position)
+{
+	vec2 cell = floor(position);
+	vec2 fraction = position - cell;
+	vec2 blend = fraction * fraction * (3.0 - 2.0 * fraction);
+
+	return textureLod(variation_texture, (mod(cell, 512.0) + blend + 0.5) / 512.0, 0.0).g;
+}
+
+// The ground's color under a clump over the blades' own: its stands paler
+// and deeper (terrain_body.glsl's scatter_meadow, its two broadest sizes)
+vec3 clump_tint(vec2 world_xz)
+{
+	bool dry = clumps.w > 0.5;
+	float stands = value_noise(world_xz / 7.0 + 7.0 * 7.3) - 0.5;
+	float broad = value_noise(world_xz / 38.0 + 3.7) - 0.5;
+	vec3 color = vec3(1.0 + 0.5 * stands);
+
+	color = mix(color, dry ? vec3(1.83, 1.68, 2.45) : vec3(1.87, 1.37, 2.17), clamp(0.9 * stands + 0.7 * broad, 0.0, 0.5));
+	return mix(color, vec3(0.55, 0.62, 0.6), clamp(-0.9 * stands - 0.8 * broad, 0.0, 0.5));
+}
 
 void main()
 {
@@ -101,8 +128,10 @@ void main()
 	// (and to none at their reach. Level distances, as scatter_test.c's
 	// gather_groups has them)
 	float level_away = length(foot.xz - eye.xz);
-	float thinned = min(eye.w / max(level_away, 0.01), 1.0);
-	float kept = thinned * (1.0 - smoothstep(reach.x, reach.y, level_away));
+	bool clump = (tuft.w >> 24u) >= uint(control.y);
+	float thinned = clump ? 1.0 : min(eye.w / max(level_away, 0.01), reach.z);
+	float kept = clump ? smoothstep(clumps.x, reach.y, level_away) * (1.0 - smoothstep(clumps.y, clumps.z, level_away))
+		: thinned * (1.0 - smoothstep(reach.x, reach.y, level_away));
 	float threshold = max(bytes.z * 0.87, 0.001);
 	float grown = clamp((kept / threshold - 1.0) / 0.08, 0.0, 1.0);
 
@@ -115,7 +144,7 @@ void main()
 
 	for (int i = 0; i < 6; i++)
 	{
-		if (dot(planes[i].xyz, middle) + planes[i].w < -TUFT_RADIUS_METERS * size)
+		if (dot(planes[i].xyz, middle) + planes[i].w < -(clump ? CLUMP_RADIUS_METERS : TUFT_RADIUS_METERS) * size)
 		{
 			return;
 		}
@@ -143,7 +172,7 @@ void main()
 	// (each its own distance to change at, about there: not all at a line)
 	float own = fract(bytes.y * 7.31 + bytes.z * 3.17);
 	float level_distance = away * (0.9 + 0.2 * own);
-	uint level = level_distance < levels.x ? 0u : (level_distance < levels.y ? 1u : 2u);
+	uint level = clump ? 2u : level_distance < levels.x ? 0u : (level_distance < levels.y ? 1u : 2u);
 	uint draw = ((tuft.w >> 24u) * LEVEL_COUNT + level) * DRAW_WORDS;
 	uint own_place = atomicAdd(draws[draw + 1u], 1u);
 
@@ -158,6 +187,7 @@ void main()
 	shown[place] = tuft.x;
 	shown[place + 1u] = tuft.y;
 	shown[place + 2u] = tuft.z;
-	shown[place + 3u] = packUnorm4x8(vec4(bytes.y, size / (LEAST_SIZE + SIZE_RANGE), clamp((1.0 / thinned - 1.0) / (MOST_WIDER - 1.0), 0.0, 1.0), own));
+	shown[place + 3u] = packUnorm4x8(vec4(bytes.y, size / (LEAST_SIZE + SIZE_RANGE), clamp(((clump ? CLUMP_WIDER : reach.z / thinned) - 1.0) / (MOST_WIDER - 1.0), 0.0, 1.0), own));
 	shown[place + 4u] = packUnorm4x8(vec4(sun, sky, clamp(rise * 0.25 + 0.5, 0.0, 1.0)));
+	shown[place + 5u] = packUnorm4x8(vec4(clump ? clump_tint(foot.xz) * 0.5 : vec3(0.5), 0.0));
 }

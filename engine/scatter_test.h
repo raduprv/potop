@@ -13,7 +13,10 @@
 // show there; the card (scatter_test.comp) looks at those one by one,
 // chooses each one's level and writes it into its shape's list, drawn by
 // one indirect draw a list. Lit as the blades are (grass.frag). They cast
-// no shadows, as the blades.
+// no shadows, as the blades. Past them, out to
+// SCATTER_TEST_CLUMP_REACH_METERS, clumps: a mesh of a dozen wide blades for
+// all the tufts of some two square meters, colored as the ground there
+// (scatter_meadow), on larger tiles, laid and chosen the same way.
 //
 // The ground's grass is shown as earth with patches of short turf over it
 // (terrain_body.glsl): where they are is one function of the place
@@ -34,6 +37,9 @@
 
 #define SCATTER_TEST_TILE_METERS 8.0f
 #define SCATTER_TEST_REACH_METERS 96.0f
+// (the clumps past them)
+#define SCATTER_TEST_CLUMP_TILE_METERS 32.0f
+#define SCATTER_TEST_CLUMP_REACH_METERS 288.0f
 
 // What grows (the ground's turf goes by it too: terrain_renderer.h's
 // scatter_look is this + 1)
