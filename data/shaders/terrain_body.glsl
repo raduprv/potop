@@ -884,11 +884,49 @@ void main()
 			+ (wet_level < 0.825 ? (value_noise(world_position.xz * 0.6) - 0.5) * 0.25 : 0.0)));
 	}
 
+#ifdef MATERIAL_MAP
+	// The trial road, how far it hides the ground, scattered into it at its
+	// sides: the loose earth (the dirt's crumbs, mostly in the road's color)
+	// between the ruts whatever it runs over; past them in place of the
+	// grass and, thinning, a little way out of it, a share of the road's own
+	// over anything else (sand trodden in, not another ground); then the
+	// ruts' beaten earth. Under the snow and the silt. Known before the
+	// ground is read: where the road hides it whole, it is not
+	float road_open_ground = 1.0;
+	float road_loose = 0.0;
+	float road_loose_hides = 0.0;
+	float road_earth_shown = 0.0;
+	bool ground_hidden = false;
+
+	if (road_verge > 0.0 || road_earth > 0.0)
+	{
+		float grassy = 0.0;
+		float buried = 0.0;
+		float crumbs = road_crumbs(world_position.xz, pixel_meters);
+
+		for (int k = 0; k < 3; k++)
+		{
+			float shown = chosen[k] >= 0 ? contributions[k] : 0.0;
+
+			grassy += chosen[k] == MATERIAL_GRASS ? shown : 0.0;
+			buried += chosen[k] == MATERIAL_SNOW || chosen[k] == MATERIAL_SILT ? shown : 0.0;
+		}
+		road_open_ground = clamp(1.0 - buried, 0.0, 1.0);
+		road_earth_shown = road_coverage(road_earth, crumbs, pixel_meters) * road_open_ground;
+		// (the crumbs turned about: not the same ones in both)
+		road_loose = max(max(grassy, road_between), road_coverage(smoothstep(0.0, 0.4, road_grass), crumbs, pixel_meters));
+		road_loose_hides = road_coverage(road_verge, 1.0 - crumbs, pixel_meters) * road_open_ground * mix(0.35, 1.0, road_loose);
+		ground_hidden = (1.0 - road_loose_hides) * (1.0 - road_earth_shown) < 0.004;
+	}
+#else
+	const bool ground_hidden = false;
+#endif
+
 	for (int k = 0; k < 3; k++)
 	{
 		float contribution = chosen[k] >= 0 ? contributions[k] : 0.0;
 
-		if (contribution <= 0.001)
+		if (contribution <= 0.001 || ground_hidden)
 		{
 			continue;
 		}
@@ -926,62 +964,46 @@ void main()
 	}
 
 #ifdef MATERIAL_MAP
-	// The trial road over it all, scattered into it at its sides: the loose
-	// earth (the dirt's crumbs, mostly in the road's color) between the
-	// ruts whatever it runs over; past them in place of the grass and,
-	// thinning, a little way out of it, a share of the road's own over
-	// anything else (sand trodden in, not another ground); then the
-	// ruts' beaten earth, colored by the ground round about (road_test.h).
-	// Under the snow and the silt
-	if (road_verge > 0.0 || road_earth > 0.0)
+	// The trial road over it all (worked out above): the loose earth, then
+	// the ruts' beaten earth, colored by the ground round about
+	// (road_test.h)
+	if (road_loose_hides > 0.0 || road_earth_shown > 0.0)
 	{
-		float grassy = 0.0;
-		float buried = 0.0;
-
-		for (int k = 0; k < 3; k++)
-		{
-			float shown = chosen[k] >= 0 ? contributions[k] : 0.0;
-
-			grassy += chosen[k] == MATERIAL_GRASS ? shown : 0.0;
-			buried += chosen[k] == MATERIAL_SNOW || chosen[k] == MATERIAL_SILT ? shown : 0.0;
-		}
-		float open_ground = clamp(1.0 - buried, 0.0, 1.0);
-		float verge_shown = road_coverage(road_verge, world_position.xz + 41.0, pixel_meters) * open_ground;
-		float earth_shown = road_coverage(road_earth, world_position.xz, pixel_meters) * open_ground;
 		vec3 road_normal;
 		vec4 road_sample = sample_material(MATERIAL_TRAMPLED_DIRT, world_position, normal, projection_weights, vec3(0.0, 1.0, 0.0),
 			variant_noise, detail_weight, 0.0, wet_show, road_normal);
 		vec3 road_tint = textureLod(road_texture, road_uv(world_position.xz, road_window) + vec2(0.0, 0.5), 0.0).rgb * ROAD_TINT_MOST;
 		vec3 road_color = color_to_light(road_sample.rgb) * road_tint;
 
-		if (verge_shown > 0.0 && earth_shown < 0.999)
+		if (road_loose_hides > 0.0 && road_earth_shown < 0.999)
 		{
-			float loose = max(max(grassy, road_between), road_coverage(smoothstep(0.0, 0.4, road_grass), world_position.xz + 83.0, pixel_meters));
 			vec3 loose_color = road_color;
 			vec3 loose_normal = road_normal;
 			float loose_roughness = road_sample.a;
-			float hides = verge_shown * mix(0.35, 1.0, loose);
 
-			if (loose > 0.001)
+			if (road_loose > 0.001)
 			{
 				vec3 dirt_normal;
 				vec4 dirt_sample = sample_material(MATERIAL_DIRT, world_position, normal, projection_weights, vec3(0.0, 1.0, 0.0),
 					variant_noise, detail_weight, 0.0, wet_show, dirt_normal);
 
-				loose_color = mix(road_color, color_to_light(dirt_sample.rgb) * road_tint, 0.35 * loose);
-				loose_normal = mix(road_normal, dirt_normal, loose);
-				loose_roughness = mix(road_sample.a, dirt_sample.a, loose);
+				loose_color = mix(road_color, color_to_light(dirt_sample.rgb) * road_tint, 0.35 * road_loose);
+				loose_normal = mix(road_normal, dirt_normal, road_loose);
+				loose_roughness = mix(road_sample.a, dirt_sample.a, road_loose);
 			}
-			albedo = mix(albedo, loose_color, hides);
-			roughness = mix(roughness, loose_roughness, hides);
-			shading_normal = normalize(mix(shading_normal, loose_normal, hides));
+			albedo = mix(albedo, loose_color, road_loose_hides);
+			roughness = mix(roughness, loose_roughness, road_loose_hides);
+			shading_normal = normalize(mix(shading_normal, loose_normal, road_loose_hides));
 		}
-		albedo = mix(albedo, road_color, earth_shown);
-		roughness = mix(roughness, road_sample.a, earth_shown);
-		shading_normal = normalize(mix(shading_normal, road_normal, earth_shown));
-		// The ruts: hollow, darker down there (packed, damper earth)
-		albedo *= 1.0 - 0.28 * road_rut * open_ground;
-		shading_normal = normalize(shading_normal - vec3(road_rut_slope.x, 0.0, road_rut_slope.y) * open_ground);
+		albedo = mix(albedo, road_color, road_earth_shown);
+		roughness = mix(roughness, road_sample.a, road_earth_shown);
+		shading_normal = normalize(mix(shading_normal, road_normal, road_earth_shown));
+	}
+	// Its ruts: hollow, darker down there (packed, damper earth)
+	if (road_rut > 0.0)
+	{
+		albedo *= 1.0 - 0.28 * road_rut * road_open_ground;
+		shading_normal = normalize(shading_normal - vec3(road_rut_slope.x, 0.0, road_rut_slope.y) * road_open_ground);
 	}
 #endif
 

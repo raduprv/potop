@@ -241,6 +241,18 @@ float road_dirt(vec4 road, vec2 world_xz, float pixel_meters, out float verge, o
 {
 	float across = road.x * ROAD_REACH_METERS;
 	float to_end = road.y * ROAD_REACH_METERS;
+
+	// (out of its reach whatever the noises say, or past its end: most of
+	// the cells marked round it; the verge ends at 2.5 m, half a meter to
+	// spare for how far the noises move it)
+	if (abs(across) > 3.0 || to_end < -1.0)
+	{
+		verge = 0.0;
+		from_middle = abs(across);
+		rut = 0.0;
+		rut_slope = vec2(0.0);
+		return 0.0;
+	}
 	float coarse = value_noise(world_xz * 0.45 + 11.3);
 	float fine = value_noise(world_xz * 2.3 + 5.9);
 	float wander = (coarse - 0.5) * 0.3 + (fine - 0.5) * 0.2;
@@ -274,23 +286,31 @@ float road_dirt(vec4 road, vec2 world_xz, float pixel_meters, out float verge, o
 	return clamp(dirt, 0.0, 1.0);
 }
 
+// The crumbs loose earth is scattered in (0..1 about a half; the half
+// itself where they are too small to see). Three reads: made once a pixel,
+// for every road_coverage there
+float road_crumbs(vec2 world_xz, float pixel_meters)
+{
+	float seen = 1.0 - smoothstep(0.015, 0.08, pixel_meters);
+
+	if (seen <= 0.0)
+	{
+		return 0.5;
+	}
+	return mix(0.5, 0.4 * value_noise(world_xz * 7.0) + 0.35 * value_noise(world_xz * 21.0 + 3.7)
+		+ 0.25 * value_noise(world_xz * 63.0 + 9.1), seen);
+}
+
 // How far an amount (0..1) of loose earth hides what is under it: crumbs
 // and handfuls scattered, thicker the more there is, not a veil; a plain
 // blend where the crumbs are too small to see
-float road_coverage(float amount, vec2 world_xz, float pixel_meters)
+float road_coverage(float amount, float crumbs, float pixel_meters)
 {
-	float seen = 1.0 - smoothstep(0.015, 0.08, pixel_meters);
-	float crumbs = 0.5;
-	float width = mix(0.5, 0.2, seen);
+	float width = mix(0.5, 0.2, 1.0 - smoothstep(0.015, 0.08, pixel_meters));
 
 	if (amount <= 0.001 || amount >= 0.999)
 	{
 		return amount <= 0.001 ? 0.0 : 1.0;
-	}
-	if (seen > 0.0)
-	{
-		crumbs = mix(0.5, 0.4 * value_noise(world_xz * 7.0) + 0.35 * value_noise(world_xz * 21.0 + 3.7)
-			+ 0.25 * value_noise(world_xz * 63.0 + 9.1), seen);
 	}
 	return smoothstep(crumbs - width, crumbs + width, amount * (1.0 + 2.0 * width) - width);
 }
