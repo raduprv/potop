@@ -20,8 +20,6 @@ typedef struct
 	// (sky_renderer_draw is handed them): kept here to tell when one became
 	// another, and the group told then
 	gpu_group_t *group;
-	gpu_texture_t *variation_texture;
-	gpu_texture_t *dome_texture;
 } sky_renderer_t;
 
 bool sky_renderer_create(sky_renderer_t *renderer);

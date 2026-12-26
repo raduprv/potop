@@ -111,15 +111,12 @@ void sky_renderer_draw(sky_renderer_t *renderer, gpu_render_pass_t *pass, gpu_te
 	{
 		dome_texture = variation_texture;
 	}
-	if (renderer->variation_texture != variation_texture || renderer->dome_texture != dome_texture)
-	{
-		renderer->variation_texture = variation_texture;
-		renderer->dome_texture = dome_texture;
-		gpu_group_set_texture(renderer->group, GPU_STAGE_FRAGMENT, 0, variation_texture, gpu.linear_repeat);
-		gpu_group_set_texture(renderer->group, GPU_STAGE_FRAGMENT, 1, dome_texture, gpu.linear_clamp);
-		gpu_group_set_texture(renderer->group, GPU_STAGE_FRAGMENT, 2, renderer->moon_texture != NULL ? renderer->moon_texture : variation_texture,
-			gpu.linear_repeat);
-	}
+	// (set every time, not only when a texture changed: the samplers change
+	// too, gpu_set_anisotropy lets the old one go)
+	gpu_group_set_texture(renderer->group, GPU_STAGE_FRAGMENT, 0, variation_texture, gpu.linear_repeat);
+	gpu_group_set_texture(renderer->group, GPU_STAGE_FRAGMENT, 1, dome_texture, gpu.linear_clamp);
+	gpu_group_set_texture(renderer->group, GPU_STAGE_FRAGMENT, 2, renderer->moon_texture != NULL ? renderer->moon_texture : variation_texture,
+		gpu.linear_repeat);
 	gpu_pass_pipeline(pass, renderer->pipeline);
 	if (gpu_group_bind(pass, renderer->group))
 	{

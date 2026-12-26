@@ -236,13 +236,16 @@ void gpu_set_anisotropy(float anisotropy)
 		return;
 	}
 	// (the old one is let go once the GPU is done with it; every binding
-	// takes gpu.linear_repeat anew)
+	// takes gpu.linear_repeat anew, and the texture table's slots are
+	// written again: table_changes)
+	table_forget(NULL, gpu.linear_repeat);
 	backend_release_sampler(gpu.device, gpu.linear_repeat);
 	gpu.linear_repeat = fresh;
 	gpu.maximum_anisotropy = wanted;
 	// (the biased one made again with it, when next asked)
 	if (gpu.linear_repeat_biased != NULL)
 	{
+		table_forget(NULL, gpu.linear_repeat_biased);
 		backend_release_sampler(gpu.device, gpu.linear_repeat_biased);
 		gpu.linear_repeat_biased = NULL;
 	}
