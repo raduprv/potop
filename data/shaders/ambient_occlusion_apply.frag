@@ -1,5 +1,6 @@
 #version 450
 #extension GL_GOOGLE_include_directive : require
+#extension GL_EXT_control_flow_attributes : require
 #include "common.glsl"
 #include "scene.glsl"
 // (its maps both bound with the comparing sampler)
@@ -160,29 +161,28 @@ float gathered_occlusion(ivec2 pixel, float distance_eye)
 // The same from the four half size pixels round this one alone, each by
 // how near this pixel is to it too (the quick way: a quarter of the reads;
 // what the sixteen smoothed of the pattern is left to the history's frames)
-float gathered_occlusion_quick(ivec2 pixel, float distance_eye)
+// there: the four's occlusions, as one gather gives them (all_open's)
+float gathered_occlusion_quick(ivec2 pixel, float distance_eye, vec4 there)
 {
 	ivec2 half_size = ivec2(occlusion_size.zw);
 	vec2 at_half = (vec2(pixel) + 0.5) * 0.5 - 0.5;
 	ivec2 corner = ivec2(floor(at_half));
 	vec2 between = at_half - vec2(corner);
+	vec4 distances = textureGather(occlusion_texture, vec2(corner + 1) / occlusion_size.zw, 1);
 	float tolerance = 0.03 * distance_eye + 0.05;
-	float total = 0.0;
-	float weights = 1e-4;
+	// (a gather's order: (0, 1), (1, 1), (1, 0), (0, 0))
+	const ivec2 offsets[4] = ivec2[4](ivec2(0, 1), ivec2(1, 1), ivec2(1, 0), ivec2(0, 0));
+	vec4 near = vec4((1.0 - between.x) * between.y, between.x * between.y, between.x * (1.0 - between.y), (1.0 - between.x) * (1.0 - between.y));
+	vec4 weights = step(vec4(0.0), distances) * exp(-abs(distances - distance_eye) / tolerance) * (near + 0.02);
 
-	for (int k = 0; k < 4; k++)
+	[[unroll]] for (int k = 0; k < 4; k++)
 	{
-		ivec2 offset = ivec2(k & 1, k >> 1);
-		ivec2 at = clamp(corner + offset, ivec2(0), half_size - 1);
-		vec2 there = texelFetch(occlusion_texture, at, 0).rg;
-		float near = (offset.x == 1 ? between.x : 1.0 - between.x) * (offset.y == 1 ? between.y : 1.0 - between.y);
-		float weight = step(0.0, there.y) * exp(-abs(there.y - distance_eye) / tolerance) * (near + 0.02)
-			* of_plane(at * 2 - pixel, there.y);
+		ivec2 at = clamp(corner + offsets[k], ivec2(0), half_size - 1);
 
-		total += there.x * weight;
-		weights += weight;
+		weights[k] *= of_plane(at * 2 - pixel, distances[k]);
 	}
-	float occlusion = mix(1.0, total / weights, step(1e-3, weights - 1e-4));
+	float total = dot(weights, vec4(1.0));
+	float occlusion = mix(1.0, dot(there, weights) / (total + 1e-4), step(1e-3, total));
 
 	return isnan(occlusion) ? 1.0 : occlusion;
 }
@@ -192,16 +192,19 @@ float gathered_occlusion_quick(ivec2 pixel, float distance_eye)
 // than the eye can tell (least_told; share: of the light, for an occlusion
 // of all of it). One read for the quick way's four, four for the sixteen.
 // (not a number: not open, the gathering sees to it)
-bool all_open(ivec2 pixel, float share, float least_told)
+// (quick_four: the quick way's four, kept for it)
+bool all_open(ivec2 pixel, float share, float least_told, out vec4 quick_four)
 {
 	vec2 texel = 1.0 / occlusion_size.zw;
 
+	quick_four = vec4(1.0);
 	if (occlusion_quick.x > 0.5)
 	{
 		// (the corner the four share: gathered_occlusion_quick's)
 		vec2 corner = floor((vec2(pixel) + 0.5) * 0.5 - 0.5) + 1.0;
 
-		return all(lessThan((1.0 - textureGather(occlusion_texture, corner * texel, 0)) * share, vec4(least_told)));
+		quick_four = textureGather(occlusion_texture, corner * texel, 0);
+		return all(lessThan((1.0 - quick_four) * share, vec4(least_told)));
 	}
 	vec2 corner = vec2(pixel / 2);
 
@@ -217,11 +220,12 @@ void main()
 	ivec2 pixel = ivec2(gl_FragCoord.xy);
 	float depth = texelFetch(depth_texture, pixel, 0).r;
 
-	fragment_color = vec4(1.0);
+	// (where nothing is taken the pixel is left out: multiplied by 1, the
+	// scene's color was read and written again for nothing)
 	// (the sky, under water: nothing)
 	if (depth >= 1.0 || underwater_color.a > 0.5)
 	{
-		return;
+		discard;
 	}
 	eye_points_begin(size);
 	vec3 point = eye_point_at(pixel, depth);
@@ -234,16 +238,18 @@ void main()
 	// light, and nothing to look up to find that out)
 	if (occlusion_fade <= 0.0)
 	{
-		return;
+		discard;
 	}
 
 	// (in the open, most of the scene: less than the eye can tell taken,
 	// told before its facing is asked of eight more depths)
 	const float least_told = 0.002;
 
-	if (all_open(pixel, occlusion_parameters.z * occlusion_fade, least_told))
+	vec4 quick_four;
+
+	if (all_open(pixel, occlusion_parameters.z * occlusion_fade, least_told, quick_four))
 	{
-		return;
+		discard;
 	}
 	// Its facing, from its neighbors' points
 	vec3 across = surface_step(pixel, ivec2(1, 0), size, point, depth);
@@ -258,14 +264,14 @@ void main()
 
 	// The sky's share taken by the occlusion
 	gather_plane_begin(point, normal, depth, pixel_meters);
-	float occlusion = occlusion_quick.x > 0.5 ? gathered_occlusion_quick(pixel, distance_eye) : gathered_occlusion(pixel, distance_eye);
+	float occlusion = occlusion_quick.x > 0.5 ? gathered_occlusion_quick(pixel, distance_eye, quick_four) : gathered_occlusion(pixel, distance_eye);
 	float sky_taken = (1.0 - occlusion) * occlusion_parameters.z * occlusion_fade;
 
 	// (gathered, still less than the eye can tell: the
 	// sun's share is not looked up to find how little)
 	if (sky_taken < least_told)
 	{
-		return;
+		discard;
 	}
 
 	// What the shadow maps leave of the sun here (none bound: all of it)
