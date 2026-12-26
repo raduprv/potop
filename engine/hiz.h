@@ -21,17 +21,15 @@
 //
 // Level 0 is half the scene's size.
 //
-// How it is built keeps clear of a trap: SDL_GPU's Vulkan backend leaves a
-// texture, after it is written (a render pass, a copy, a compute pass), in
-// its sampled state with a barrier that covers only the vertex and fragment
-// shaders. A compute shader that samples it next is not ordered after the
-// write, and may read it half done (the objects then flickered: hidden or
-// shown wrongly for a frame, most at high resolutions). So level 0 is made
-// by a fragment shader (which samples the depth safely) into a color
-// target; a compute pass reads that as a storage image (SDL orders those
-// reads) into a storage buffer, and the other levels are made in that
-// buffer, one compute pass each (buffers are ordered between passes). The
-// culling reads the buffer.
+// It is made by two dispatches (barriers between many small ones cost more
+// than the work): hiz_build.comp samples the depth itself and folds the
+// first levels, a square of the picture a work group; hiz_rest.comp makes
+// the others, all in one group. The culling reads the buffer.
+//
+// (A compute shader sampling the depth right after the pass that wrote it
+// needs that waited for: the engine's own Vulkan backend does. SDL_GPU's
+// waits only for the vertex and fragment shaders there; objects flickered
+// with it)
 
 #ifndef HIZ_H
 #define HIZ_H
@@ -67,11 +65,10 @@ typedef struct
 
 typedef struct
 {
-	gpu_texture_t *first_level;              // level 0, from the scene's depth (a color target)
 	gpu_buffer_t *buffer;                    // every level, one after the other, row by row (floats)
 	uint32_t buffer_capacity;                 // bytes
-	gpu_pipeline_t *first_pipeline;  // depth into level 0
-	gpu_compute_pipeline_t *build_pipeline;   // level 0 into the buffer, each level into the next
+	gpu_compute_pipeline_t *build_pipeline;   // the first levels, from the scene's depth
+	gpu_compute_pipeline_t *rest_pipeline;    // the others, each from the one before
 	uint32_t width;                           // level 0
 	uint32_t height;
 	uint32_t level_count;

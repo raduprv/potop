@@ -1,0 +1,50 @@
+#version 450
+#extension GL_GOOGLE_include_directive : require
+#include "common.glsl"
+
+// The depth pyramid's later levels (see hiz.h, hiz_build.comp): few texels,
+// all of them by one work group, each level from the one before it in the
+// buffer. (A single group: its own barriers are enough between them)
+
+#define THREADS 256
+#define TILE_LEVELS 5               // hiz.c, HIZ_TILE_LEVELS
+
+layout(local_size_x = THREADS) in;
+
+layout(std430, set = READWRITE_SET, binding = 0) coherent buffer pyramid_buffer { float depths[]; };
+
+layout(std140, set = UNIFORM_SET, binding = 0) uniform build_block
+{
+	ivec4 source;                   // the scene's depth's width and height, the level count, unused
+	ivec4 levels[16];               // each level: where it starts in the buffer, its width, its height (hiz_level_table)
+};
+
+void main()
+{
+	for (int level = TILE_LEVELS; level < source.z; level++)
+	{
+		ivec4 below = levels[level - 1];
+		ivec4 above = levels[level];
+
+		for (int index = int(gl_LocalInvocationIndex); index < above.y * above.z; index += THREADS)
+		{
+			ivec2 texel = ivec2(index % above.y, index / above.y);
+			ivec2 first = texel * 2;
+			// (the last takes what is left: three of an odd sized level,
+			// one of a level a texel across)
+			ivec2 last = ivec2(texel.x == above.y - 1 ? below.y - 1 : first.x + 1, texel.y == above.z - 1 ? below.z - 1 : first.y + 1);
+			float farthest = 0.0;
+
+			for (int j = first.y; j <= last.y; j++)
+			{
+				for (int i = first.x; i <= last.x; i++)
+				{
+					farthest = max(farthest, depths[below.x + j * below.y + i]);
+				}
+			}
+			depths[above.x + index] = farthest;
+		}
+		memoryBarrierBuffer();
+		barrier();
+	}
+}
