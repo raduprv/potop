@@ -19,7 +19,7 @@
 
 // How much of the ground's color its earth takes, and over how many texels
 // either way that is smoothed (twice: some three meters)
-#define ROAD_TINT_SHARE 0.4f
+#define ROAD_TINT_SHARE 0.3f
 #define ROAD_TINT_REACH_TEXELS 4
 
 typedef struct

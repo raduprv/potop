@@ -8874,7 +8874,7 @@ int main(int argument_count, char **arguments)
 			{ "needles", 2.0f, { 0.32f, 0.23f, 0.15f } },
 			{ "leaves", 2.0f, { 0.40f, 0.28f, 0.15f } },
 			{ "trampled", 2.0f, { 0.42f, 0.35f, 0.26f } },
-			{ "road_dirt", 4.0f, { 0.55f, 0.47f, 0.37f } },
+			{ "road_dirt", 4.0f, { 0.48f, 0.405f, 0.31f } },
 			{ "snow", 4.0f, { 0.90f, 0.93f, 0.97f } },
 			{ "drystone", 3.0f, { 0.49f, 0.446f, 0.384f } },
 			{ "coursed", 3.0f, { 0.87f, 0.845f, 0.81f } },
