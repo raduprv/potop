@@ -1,10 +1,10 @@
 // The material map. See material_map.h.
 //
-// The bake follows terrain_materials.glsl's terrain_material_weights and
-// terrain_material_patches (the part that does not change by the frame:
-// the soils, the slope, the noon sun, the noises), and keeps the material
-// with the strongest claim. Its noise is the shaders' (value_noise: the
-// lattice, noise_lattice.h), so the patches land where they did.
+// The bake gives every material its weight in a cell (by what does not
+// change by the frame: the soils, the slope, the noon sun, the noises), lets
+// each claim the cell by its share, raised or lowered by patches of its own
+// noise, and keeps the one with the strongest claim. Its noise is the
+// shaders' (value_noise: the lattice, noise_lattice.h).
 
 #include "material_map.h"
 #include "noise_lattice.h"
@@ -249,7 +249,7 @@ static uint8_t bake_cell(const terrain_t *terrain, const material_rules_t *rules
 		sun_facing = nx * rules->sun_x + nz * rules->sun_z;
 	}
 
-	// terrain_material_weights, without what changes by the frame
+	// The materials' weights, without what changes by the frame
 	{
 		float grass_limit = slope + sun_facing * 0.15f + (detail_noise - 0.5f) * 0.15f + (variation_large - 0.5f) * 0.12f;
 		float grass = 1.0f - smoothstep_float(rules->slope_ranges[0], rules->slope_ranges[1], grass_limit);
@@ -285,7 +285,7 @@ static uint8_t bake_cell(const terrain_t *terrain, const material_rules_t *rules
 		}
 	}
 
-	// terrain_material_patches: the strongest claim
+	// The strongest claim (as terrain_materials.glsl's terrain_slot_patches)
 	{
 		float total = 0.0f;
 		float best_score = -1e9f;

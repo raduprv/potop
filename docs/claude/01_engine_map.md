@@ -129,7 +129,7 @@ include change rebuilds everything that includes it (check with grep -l).
   512x512 atlas (color layer, normal layer, RGBA8 as uints). The offsets in
   decals.glsl must match lights.c (DECAL_RECORDS_OFFSET, DECAL_ATLAS_OFFSET).
   Applied before lighting in prop_body.glsl (props, buildings), object.frag
-  and terrain_body.glsl. Not in plants, grass, water, impostors.
+  and terrain.frag. Not in plants, grass, water, impostors.
 - Projectiles leave `decal` from impacts.ini (not on OBJECT_STATE_FREE
   bodies, not on actors); explosions near the ground leave `scorch`.
 - Roof variety (step 34f, prop_body.glsl, kind 3 = roof): per house
@@ -1267,7 +1267,7 @@ Fable's find: grass.vert ran 7 times a blade (far blades too: degenerate
 vertices) and read each time the ground color, the surface (silt, wet),
 the variation twice, the sky occlusion and bounce, all at the root; the
 fragment took 9 shadow taps on blades two pixels wide. Now the scatter
-(grass_body.glsl, write_blade) works out once a blade: the base color
+(grass.comp, write_blade) works out once a blade: the base color
 (before the tip's lightening, the silt's brown, the gust), the silt, the
 sky seen and the bounce light (sky_light_at at half height, normal up),
 the sun left by the shadow maps (9 taps) times the clouds' (at half height
@@ -1345,8 +1345,8 @@ under lavapipe).
 
 ## Value noise from a lattice texture (39x)
 
-For phones and old Intel GPUs: value_noise (terrain_body.glsl,
-grass_body.glsl) and prop_noise (prop_body.glsl, props and buildings) no
+For phones and old Intel GPUs: value_noise (terrain.frag,
+grass.comp) and prop_noise (prop_body.glsl, props and buildings) no
 longer hash 4 / 8 corners: engine/noise_lattice.c makes a 512x512 byte
 lattice (PCG, the same every run), materials.c puts it in the variation
 texture's green (now RGBA8: red the cloudy noise as before, blue the
@@ -1396,7 +1396,7 @@ fit what is left is left out whole (dropped++), never cut; the room is
 
 ## Texture averages as uniforms (39z3)
 
-terrain_body.glsl read textureLod(material_color_array, ..., 16.0) per
+terrain.frag read textureLod(material_color_array, ..., 16.0) per
 pixel twice: the macro texture's average (sample_material's shade) and the
 grass texture's average (rock_weathering's green). Both constant: now
 materials.c decodes each color layer's smallest level (BC7, bcdec:

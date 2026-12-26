@@ -3,7 +3,7 @@
 // code for both, or the blades grow on bare clay and miss the grass.
 //
 // Wants constants.glsl (MATERIAL_*), value_noise() and a block with
-// material_patches (terrain_material_patches) before it.
+// material_patches (terrain_slot_patches) before it.
 
 // The soil grid's lookup position, warped by noise so borders between
 // soils wander instead of following the grid (blend_cells: their width)
@@ -17,186 +17,7 @@ vec2 soil_warped_position(vec2 grid_position, float blend_cells)
 	return grid_position + warp * width * 1.2;
 }
 
-// Every material's weight here, from the soils (sand, earth, clay, rock),
-// the surface (silt, wetness, bare rock, water), the slope, how it faces
-// the sun, the noises, the snow (x: its line as a share of max_height, y:
-// its shift with the sun, z: max_height) and slope_ranges (grass from,
-// grass to, cliff from, cliff to)
-void terrain_material_weights(vec3 position, vec4 soil, vec4 surface, float slope, float sun_facing, float detail_noise, float broad_noise,
-	float variation_large, float variation_small, float relief_height, vec4 slope_ranges, vec3 snow_parameters,
-	out float weights[MATERIAL_COUNT])
-{
-	for (int i = 0; i < MATERIAL_COUNT; i++)
-	{
-		weights[i] = 0.0;
-	}
-	// Earth: grass where it is gentle and not baked by the sun, bare dirt
-	// elsewhere
-	{
-		float grass_limit = slope + sun_facing * 0.15 + (detail_noise - 0.5) * 0.15 + (variation_large - 0.5) * 0.12;
-		float grass = 1.0 - smoothstep(slope_ranges.x, slope_ranges.y, grass_limit);
-
-		weights[MATERIAL_GRASS] += soil.y * grass;
-		weights[MATERIAL_DIRT] += soil.y * (1.0 - grass);
-	}
-	// Clay: mostly bare, with some grass on flat patches
-	{
-		float grass = (1.0 - smoothstep(0.08, 0.25, slope)) * smoothstep(0.45, 0.75, broad_noise) * 0.8;
-
-		weights[MATERIAL_GRASS] += soil.z * grass;
-		weights[MATERIAL_CLAY] += soil.z * (1.0 - grass);
-	}
-	weights[MATERIAL_SAND] += soil.x;
-	weights[MATERIAL_ROCK] += soil.w;
-
-	// Soil worn down to the bedrock shows rock; silt covers whatever lies
-	// under it. Noise makes thin silt patchy instead of a uniform veil.
-	{
-		float bare = surface.b;
-		float silt = clamp(surface.r * (0.8 + 0.6 * detail_noise), 0.0, 1.0);
-
-		for (int i = 0; i < MATERIAL_COUNT; i++)
-		{
-			weights[i] *= 1.0 - bare;
-		}
-		weights[MATERIAL_ROCK] += bare;
-		for (int i = 0; i < MATERIAL_COUNT; i++)
-		{
-			weights[i] *= 1.0 - silt;
-		}
-		weights[MATERIAL_SILT] += silt;
-	}
-
-	// Very steep ground shows rock whatever the soil says
-	{
-		float cliff = smoothstep(slope_ranges.z, slope_ranges.w, slope + (detail_noise - 0.5) * 0.1 + (variation_small - 0.5) * 0.1);
-
-		for (int i = 0; i < MATERIAL_COUNT; i++)
-		{
-			weights[i] *= 1.0 - cliff;
-		}
-		weights[MATERIAL_ROCK] += cliff;
-	}
-
-	// Snow: the line drops on shady slopes and rises on sunny ones, and snow
-	// does not stick to near vertical faces; down a gully it lies lower, and
-	// on steeper ground (it drifts in and is shaded there)
-	{
-		float gully = clamp((0.5 - relief_height) * 2.5, 0.0, 1.0);
-		float snow_line = (snow_parameters.x + snow_parameters.y * sun_facing) * snow_parameters.z - gully * snow_parameters.z * 0.06;
-		float snow = smoothstep(snow_line - 2.0, snow_line + 2.0, position.y + (broad_noise - 0.5) * 10.0);
-
-		snow *= 1.0 - smoothstep(0.4 + 0.25 * gully, 0.6 + 0.25 * gully, slope);
-		for (int i = 0; i < MATERIAL_COUNT; i++)
-		{
-			weights[i] *= 1.0 - snow;
-		}
-		weights[MATERIAL_SNOW] += snow;
-	}
-
-	// Per material jitter at a few meters scale: borders between materials
-	// get ragged and patchy instead of following smooth contour lines
-	for (int i = 0; i < MATERIAL_COUNT; i++)
-	{
-		if (weights[i] > 0.001)
-		{
-			weights[i] *= 0.75 + 0.5 * value_noise(position.xz * 0.35 + float(i) * 7.3);
-		}
-	}
-}
-
-// Where materials meet, each breaks into patches of the others: a
-// material's claim on the spot is its share of the weight, raised or
-// lowered by its own noise (patches of its patch size, their edges ragged
-// at an eighth of it), and only the claims within a narrow band of the
-// strongest show: mostly one material, two along a patch's edge, as wide as
-// its patch_edge (at least a pixel and a half: pixel_meters; far off it
-// widens into a plain blend). The three strongest claims are chosen (only
-// those are read): chosen by their claims, not their weights, or a faint
-// material winning its patches was cut off along a straight line where a
-// fourth crept past it. contributions: each one's part (summing to 1).
-// material_patches, the including shader's block's: per material its
-// repeats per meter, strength, edge (meters). (Read from there, not given:
-// an array given to a function is copied whole, twelve vec4 a pixel.)
-void terrain_material_patches(float weights[MATERIAL_COUNT], vec2 world_xz, float pixel_meters,
-	out int chosen[3], out float contributions[3])
-{
-	float total = 0.0;
-	float scores[3];
-	float band = 1e-3;
-	float strongest_patches = 0.0;
-	float contribution_total = 0.0;
-
-	for (int k = 0; k < 3; k++)
-	{
-		chosen[k] = -1;
-		scores[k] = -1e9;
-		contributions[k] = 0.0;
-	}
-	for (int i = 0; i < MATERIAL_COUNT; i++)
-	{
-		total += weights[i];
-	}
-	total = max(total, 1e-4);
-	for (int i = 0; i < MATERIAL_COUNT; i++)
-	{
-		float share = weights[i] / total;
-		vec4 own = material_patches[i];
-		vec2 at;
-		float score;
-
-		if (weights[i] <= 0.001)
-		{
-			continue;
-		}
-		at = world_xz * own.x + float(i) * 17.31;
-		score = share + own.y * (0.7 * value_noise(at) + 0.3 * value_noise(at * 8.0 + 41.7) - 0.5);
-		// (the band, and how patchy: from every material there, each by how
-		// much of it there is)
-		{
-			float present = smoothstep(0.0, 0.15, share);
-			float edge = max(own.z, pixel_meters * 1.5);
-
-			band = max(band, present * own.y * own.x * 3.0 * edge);
-			strongest_patches = max(strongest_patches, present * own.y);
-		}
-		if (score > scores[0])
-		{
-			chosen[2] = chosen[1]; scores[2] = scores[1];
-			chosen[1] = chosen[0]; scores[1] = scores[0];
-			chosen[0] = i; scores[0] = score;
-		}
-		else if (score > scores[1])
-		{
-			chosen[2] = chosen[1]; scores[2] = scores[1];
-			chosen[1] = i; scores[1] = score;
-		}
-		else if (score > scores[2])
-		{
-			chosen[2] = i; scores[2] = score;
-		}
-	}
-	// (no patches: a plain blend of the weights)
-	band = mix(1.0, band, clamp(strongest_patches * 20.0, 0.0, 1.0));
-	for (int k = 0; k < 3; k++)
-	{
-		if (chosen[k] >= 0)
-		{
-			// (without patches the weights themselves, as a plain blend)
-			float claim = clamp((scores[k] - (scores[0] - band)) / band, 0.0, 1.0);
-
-			contributions[k] = mix(weights[chosen[k]] / total, claim, clamp(strongest_patches * 20.0, 0.0, 1.0));
-			contribution_total += contributions[k];
-		}
-	}
-	for (int k = 0; k < 3; k++)
-	{
-		contributions[k] /= max(contribution_total, 1e-4);
-	}
-}
-
-#ifdef MATERIAL_MAP
-// --- The material map's way: a few fixed slots ----------------------------
+// --- A few fixed slots ------------------------------------------------------
 //
 // Slots 0..3: the map's four cells round the spot; 4: the bedrock the water
 // laid bare; 5: the silt it left; 6: the snow by its line. Every loop over
@@ -332,7 +153,7 @@ float road_coverage(float amount, float crumbs, float pixel_meters)
 // material in two of them counts once. The spot is moved about a cell and
 // a half by noise first, so borders between cells wander instead of
 // following the grid. road: a road in one of them (its cells show their
-// base: the road itself is laid over, terrain_body.glsl)
+// base: the road itself is laid over, terrain.frag)
 void terrain_map_slots(sampler2D material_map, vec2 grid_position, float map_size, out int ids[MATERIAL_SLOTS],
 	out float weights[MATERIAL_SLOTS], out bool road)
 {
@@ -412,7 +233,19 @@ void terrain_slots_jitter(int ids[MATERIAL_SLOTS], inout float weights[MATERIAL_
 	}
 }
 
-// terrain_material_patches over the slots
+// Where materials meet, each breaks into patches of the others: a
+// material's claim on the spot is its share of the weight, raised or
+// lowered by its own noise (patches of its patch size, their edges ragged
+// at an eighth of it), and only the claims within a narrow band of the
+// strongest show: mostly one material, two along a patch's edge, as wide as
+// its patch_edge (at least a pixel and a half: pixel_meters; far off it
+// widens into a plain blend). The three strongest claims are chosen (only
+// those are read): by their claims, not their weights, or a faint material
+// winning its patches was cut off along a straight line where a fourth crept
+// past it. contributions: each one's part (summing to 1). material_patches,
+// the including shader's block's: per material its repeats per meter,
+// strength, edge (meters). (Read from there, not given: an array given to a
+// function is copied whole.)
 void terrain_slot_patches(int ids[MATERIAL_SLOTS], float weights[MATERIAL_SLOTS], vec2 world_xz, float pixel_meters,
 	out int chosen[3], out float contributions[3])
 {
@@ -484,7 +317,6 @@ void terrain_slot_patches(int ids[MATERIAL_SLOTS], float weights[MATERIAL_SLOTS]
 		contributions[k] /= max(contribution_total, 1e-4);
 	}
 }
-#endif
 
 // The snow line's height (m) where the ground faces the sun so, out of any
 // gully (down one it lies up to 0.06 of max_height lower:

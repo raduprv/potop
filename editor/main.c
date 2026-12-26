@@ -13,7 +13,7 @@
 //                      the feet), see camera_go_to
 //   --look-at X,Y,Z    turn the camera towards that point (after --go-to)
 //   --heading YAW,PITCH  turn the camera (degrees, pitch up positive)
-//   --debug-view N     0 normal, 1 soil types
+//   --debug-view N     0 normal, 1 the materials, flat colors
 //   --brush-test       raise a hill at the map center during the first steps
 //   --flood-test       pour water at the map center during the first steps
 //   --water-test       run the water mass conservation test (no window) and exit
@@ -2710,7 +2710,7 @@ static void fill_diagnostics(testbed_t *game, double frames, double water_cubic_
 
 		add_diagnostic(game, "snow: on things %.2f; on the ground: %s, %d passes, %d resets",
 			game->potop->world.objects.snow_amount,
-			!game->potop->settings.render.ground_overlay || !game->potop->settings.render.material_map ? "off"
+			!game->potop->settings.render.ground_overlay ? "off"
 			: (overlay->pipeline == NULL ? "no shader" : (overlay->resting ? "resting" : "running")), overlay->pass_count, overlay->reset_count);
 		add_diagnostic(game, "ice: %s, %d passes, %d resets%s", !game->potop->settings.render.water_ice ? "off"
 			: (game->potop->world.ice.pipeline == NULL ? "no shader" : (game->potop->world.ice.resting ? "resting" : (game->potop->world.ice.texture != NULL ? "running" : "waiting"))),

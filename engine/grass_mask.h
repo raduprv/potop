@@ -75,7 +75,7 @@ void grass_mask_destroy(grass_mask_t *mask);
 // where needed, uploaded (and flushed) when it changed
 void grass_mask_update(grass_mask_t *mask, const objects_t *objects, float eye_x, float eye_z);
 
-// The scatter's say (grass_body.glsl, mask_window): the window's first
+// The scatter's say (grass.comp, mask_window): the window's first
 // texel x, z, the texels per meter, the side (0: no mask)
 void grass_mask_window(const grass_mask_t *mask, float window_out[4]);
 

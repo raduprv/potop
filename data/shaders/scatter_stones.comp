@@ -47,7 +47,7 @@ layout(set = TEXTURE_SET, binding = 5) uniform sampler2D water_texture;         
 #define CLOUDS_EXPLICIT_LOD
 #include "clouds.glsl"
 
-// (after the samplers: grass_body.glsl tells why)
+// (after the samplers: grass.comp tells why)
 layout(std430, set = READONLY_SET, binding = 6) readonly buffer stone_buffer { uint stones[]; };
 layout(std430, set = READONLY_SET, binding = 7) readonly buffer group_buffer { uvec2 groups[]; };   // a first stone, how many
 layout(std430, set = READWRITE_SET, binding = 0) buffer shown_buffer { uint shown[]; };

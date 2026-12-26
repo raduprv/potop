@@ -50,7 +50,7 @@ layout(set = TEXTURE_SET, binding = 5) uniform sampler2D overlay_texture;       
 #define CLOUDS_EXPLICIT_LOD
 #include "clouds.glsl"
 
-// (after the samplers: grass_body.glsl tells why)
+// (after the samplers: grass.comp tells why)
 layout(std430, set = READONLY_SET, binding = 6) readonly buffer tuft_buffer { uint tufts[]; };
 layout(std430, set = READONLY_SET, binding = 7) readonly buffer group_buffer { uvec2 groups[]; };   // a first tuft, how many
 layout(std430, set = READWRITE_SET, binding = 0) buffer shown_buffer { uint shown[]; };
@@ -68,7 +68,7 @@ layout(std140, set = UNIFORM_SET, binding = 1) uniform cull_block
 	ivec4 control;             // mode, the clumps' first shape, draws, -
 };
 
-// As terrain_body.glsl has it (noise_lattice.h)
+// As terrain.frag has it (noise_lattice.h)
 float value_noise(vec2 position)
 {
 	vec2 cell = floor(position);
@@ -79,7 +79,7 @@ float value_noise(vec2 position)
 }
 
 // The ground's color under a clump over the blades' own: its stands paler
-// and deeper (terrain_body.glsl's scatter_meadow, its two broadest sizes)
+// and deeper (terrain.frag's scatter_meadow, its two broadest sizes)
 vec3 clump_tint(vec2 world_xz)
 {
 	bool dry = clumps.w > 0.5;

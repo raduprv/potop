@@ -167,11 +167,9 @@ static void grass_world_of(const world_t *world, const scene_uniforms_t *scene, 
 	grass->height_texture = world->renderer.height_texture;
 	grass->water_texture = water_gpu_depth_texture(&world->water);
 	grass->flow_texture = water_gpu_flow_texture(&world->water);
-	grass->soil_weight_texture = world->renderer.soil_weight_texture;
 	grass->normal_texture = world->renderer.normal_texture;
 	grass->surface_texture = world->renderer.surface_texture;
 	grass->material_texture = world->renderer.material_texture;
-	grass->material_map = world->settings->render.material_map;
 	grass->road_texture = world->renderer.road_texture;
 	SDL_memcpy(grass->road_window, world->renderer.road_window, sizeof(grass->road_window));
 	grass->overlay_texture = world->renderer.overlay_texture;
@@ -192,7 +190,6 @@ static void grass_world_of(const world_t *world, const scene_uniforms_t *scene, 
 		grass->material_patches[i][3] = 0.0f;
 	}
 	grass->grass_macro_repeats_per_meter = materials->macro_repeats_per_meter[MATERIAL_GRASS];
-	grass->soil_blend_cells = world->settings->render.soil_blend_meters / SDL_max(world->terrain.cell_size_meters, 0.01f);
 	grass->map_size = world->terrain.size;
 	grass->cell_size_meters = world->terrain.cell_size_meters;
 	grass->max_height_meters = world->terrain.max_height_meters;
@@ -219,7 +216,7 @@ static float winter_now(const world_t *world)
 // Snow on the ground (ground_overlay.h)
 static void update_ground_overlay(world_t *world, const scene_uniforms_t *scene)
 {
-	if (!world->settings->render.ground_overlay || !world->settings->render.material_map)
+	if (!world->settings->render.ground_overlay)
 	{
 		// (switched on again: as the season says at once)
 		world->ground_overlay.cleared = false;
@@ -381,7 +378,7 @@ static bool skipped(const world_t *world, int part)
 }
 
 // The mirror has no blades of grass: its ground, where it is grass, takes
-// a blade's color on average over the ground's own. As grass_body.glsl's
+// a blade's color on average over the ground's own. As grass.comp's
 // blade_color and grass.vert make a blade's: the ground's grass color
 // times the tint; lighter and yellower up to the tip (a quarter more red,
 // a fifth more green, less blue, by up to as much as its height: about a

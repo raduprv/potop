@@ -34,7 +34,6 @@ typedef struct
 	float grid[4];
 	float grid_origin[4];
 	float map[4];
-	float slopes[4];
 	float terrain[4];
 	float blade[4];
 	int32_t control[4];
@@ -52,7 +51,7 @@ typedef struct
 } grass_scatter_uniforms_t;
 
 SDL_COMPILE_TIME_ASSERT(grass_scatter_uniforms_size,
-	sizeof(grass_scatter_uniforms_t) == 224 + 16 * MATERIAL_COUNT + 176 + 16 * HIZ_MAX_LEVELS + 16 * GRASS_MAXIMUM_LEVELS);
+	sizeof(grass_scatter_uniforms_t) == 208 + 16 * MATERIAL_COUNT + 176 + 16 * HIZ_MAX_LEVELS + 16 * GRASS_MAXIMUM_LEVELS);
 SDL_COMPILE_TIME_ASSERT(grass_hiz_levels_as_the_shader, HIZ_MAX_LEVELS == 16);
 
 // grass.vert's block (std140, vertex slot 1)
@@ -79,17 +78,15 @@ bool grass_create(grass_t *grass)
 
 	SDL_zerop(grass);
 	SDL_zero(layout);
-	layout.samplers = 14;
+	layout.samplers = 13;
 	layout.readonly_storage_buffers = 2;
 	layout.readwrite_storage_buffers = 2;
 	layout.uniform_buffers = 2;
 	layout.threads_x = GRASS_THREADS;
 	grass->scatter_pipeline = gpu_load_compute("grass.comp", &layout);
-	grass->map_scatter_pipeline = gpu_load_compute("grass_map.comp", &layout);
 	if (gpu.vulkan_11)
 	{
 		grass->scatter_subgroups_pipeline = gpu_load_compute("grass.comp.subgroups", &layout);
-		grass->map_scatter_subgroups_pipeline = gpu_load_compute("grass_map.comp.subgroups", &layout);
 	}
 	SDL_zero(info);
 	info.vertex_shader = gpu_load_shader("grass.vert", 0, 0, 2);
@@ -150,14 +147,6 @@ void grass_destroy(grass_t *grass)
 	{
 		gpu_release_compute_pipeline(grass->scatter_subgroups_pipeline);
 	}
-	if (grass->map_scatter_subgroups_pipeline != NULL)
-	{
-		gpu_release_compute_pipeline(grass->map_scatter_subgroups_pipeline);
-	}
-	if (grass->map_scatter_pipeline != NULL)
-	{
-		gpu_release_compute_pipeline(grass->map_scatter_pipeline);
-	}
 	if (grass->scatter_pipeline != NULL)
 	{
 		gpu_release_compute_pipeline(grass->scatter_pipeline);
@@ -185,12 +174,11 @@ static void dispatch(grass_t *grass, SDL_GPUCommandBuffer *command_buffer, const
 	SDL_GPUStorageBufferReadWriteBinding read_write[2];
 	// (the sky's occlusion, its layers none: anything stands in, not read, the
 	// scene's sky_occlusion.y 0; the clouds' shadows none: the sheet's)
-	gpu_sampled_texture_t samplers[14] =
+	gpu_sampled_texture_t samplers[13] =
 	{
 		{ world->height_texture, gpu.nearest_clamp },
 		{ world->water_texture, gpu.nearest_clamp },
 		{ world->flow_texture, gpu.nearest_clamp },
-		{ world->soil_weight_texture, gpu.linear_clamp },
 		{ world->normal_texture, gpu.linear_clamp },
 		{ world->surface_texture, gpu.linear_clamp },
 		{ world->variation_texture, gpu.linear_repeat },
@@ -213,15 +201,9 @@ static void dispatch(grass_t *grass, SDL_GPUCommandBuffer *command_buffer, const
 	{
 		return;
 	}
-	{
-		bool subgroups = grass->use_subgroups && grass->scatter_subgroups_pipeline != NULL && grass->map_scatter_subgroups_pipeline != NULL;
-		gpu_compute_pipeline_t *plain = world->material_map && grass->map_scatter_pipeline != NULL ? grass->map_scatter_pipeline
-			: grass->scatter_pipeline;
-		gpu_compute_pipeline_t *grouped = world->material_map ? grass->map_scatter_subgroups_pipeline : grass->scatter_subgroups_pipeline;
-
-		gpu_compute_pipeline(compute, subgroups ? grouped : plain);
-	}
-	gpu_compute_textures(compute, 0, samplers, 14);
+	gpu_compute_pipeline(compute, grass->use_subgroups && grass->scatter_subgroups_pipeline != NULL ? grass->scatter_subgroups_pipeline
+		: grass->scatter_pipeline);
+	gpu_compute_textures(compute, 0, samplers, 13);
 	{
 		// (the pyramid, the mask: the placeholder where there is none)
 		gpu_buffer_t *read_only[2] =
@@ -252,7 +234,7 @@ void grass_prepare(grass_t *grass, const camera_t *camera, const render_settings
 	// radius, thinning past it with the falloff); the rings round the eye
 	// from the full radius over the square root of near_density, so that
 	// the fine grid holds the share kept (it is 1 / near_density at most
-	// past near_meters) and each coarser ring its own share (grass_body.glsl)
+	// past near_meters) and each coarser ring its own share (grass.comp)
 	float spacing = 1.0f / SDL_sqrtf(density * near_density);
 	float full_radius = full_radius_of(distance, settings->grass_full_meters);
 	float ring_radius = full_radius / SDL_sqrtf(near_density);
@@ -278,7 +260,7 @@ void grass_prepare(grass_t *grass, const camera_t *camera, const render_settings
 	}
 	grass->prepared = false;
 	if (grass->failed || !settings->grass || world->height_texture == NULL || world->water_texture == NULL || world->flow_texture == NULL
-		|| world->soil_weight_texture == NULL || world->normal_texture == NULL || world->surface_texture == NULL
+		|| world->material_texture == NULL || world->normal_texture == NULL || world->surface_texture == NULL
 		|| world->variation_texture == NULL || world->material_color_array == NULL || world->scene == NULL
 		|| world->far_shadow_texture == NULL || world->near_shadow_texture == NULL)
 	{
@@ -295,7 +277,7 @@ void grass_prepare(grass_t *grass, const camera_t *camera, const render_settings
 			: 2.0f / (falloff - 2.0f) * (1.0f - SDL_powf(out_to, 2.0f - falloff));
 
 		estimate = density * SDL_PI_F * (full_radius * full_radius * (1.0f + beyond) + 0.5f * (near_density - 1.0f) * near_meters * near_meters);
-		// (the slopes get more, up to twice: grass_body.glsl, GRASS_MOST_STRETCH)
+		// (the slopes get more, up to twice: grass.comp, GRASS_MOST_STRETCH)
 		estimate *= 1.25f;
 	}
 	capacity = (uint32_t)SDL_min(estimate + 4096.0f, (float)GRASS_MAXIMUM_BLADES);
@@ -333,14 +315,8 @@ void grass_prepare(grass_t *grass, const camera_t *camera, const render_settings
 	uniforms.grid_origin[3] = (float)grass->blade_capacity;
 	uniforms.map[0] = (float)world->map_size;
 	uniforms.map[1] = world->cell_size_meters;
-	uniforms.map[2] = world->soil_blend_cells;
 	SDL_memcpy(uniforms.material_patches, world->material_patches, sizeof(uniforms.material_patches));
-	uniforms.control[1] = world->material_map ? 1 : 0;
-	uniforms.control[2] = world->material_map && world->overlay_texture != NULL ? 1 : 0;
-	uniforms.slopes[0] = render->grass_slope_start;
-	uniforms.slopes[1] = SDL_max(render->grass_slope_end, render->grass_slope_start + 0.01f);
-	uniforms.slopes[2] = render->cliff_slope_start;
-	uniforms.slopes[3] = SDL_max(render->cliff_slope_end, render->cliff_slope_start + 0.01f);
+	uniforms.control[2] = world->overlay_texture != NULL ? 1 : 0;
 	uniforms.terrain[0] = render->snow_height_fraction;
 	uniforms.terrain[1] = render->snow_aspect_shift;
 	uniforms.terrain[2] = world->max_height_meters;
@@ -387,7 +363,7 @@ void grass_prepare(grass_t *grass, const camera_t *camera, const render_settings
 		return;
 	}
 	// (the counts back to zero: the shader's own doing after it has made
-	// the arguments, grass_body.glsl; here for a count buffer nothing has
+	// the arguments, grass.comp; here for a count buffer nothing has
 	// cleared yet)
 	if (!grass->counts_cleared)
 	{

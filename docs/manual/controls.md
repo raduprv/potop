@@ -43,7 +43,7 @@
 | , . | slower / faster simulation (x0.25 to x16) |
 | N | new terrain with a random seed |
 | F1 | breakable buildings' pieces by state: green standing, blue frozen, orange loose and awake, grey loose and asleep |
-| F2 | debug view: soil types, the material map (flat colors), off |
+| F2 | debug view: the material map (flat colors), off |
 | F4 | log the diagnostics now: simulation (also every 30 s of game time while water is awake) and the render statistics |
 | F3 | water tile overlay: red active, orange active with mud, blue sleeping, violet sleeping with mud |
 | F6 | thin water highlight (debugging): water up to `thin_water_millimeters` in bright magenta where it moves faster than the sleep speed (it keeps its tile awake), dark purple where it stands, films too thin to flow in cyan |

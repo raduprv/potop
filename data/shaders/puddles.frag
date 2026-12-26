@@ -41,7 +41,7 @@ layout(location = 0) out vec4 fragment_color;
 const float PUDDLE_REACH = 50.0;
 
 // The ground's height between the cells (R32F is not filtered everywhere):
-// the four round it in one gather (as grass_body.glsl)
+// the four round it in one gather (as grass.comp)
 float ground_height(vec2 world_xz)
 {
 	int size = int(ground_map.x);

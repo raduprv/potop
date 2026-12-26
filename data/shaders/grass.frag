@@ -12,7 +12,7 @@
 // shadow maps, looked up here, a pixel at a time: a blade all lit or all
 // in the shade by one lookup of the scatter's jumped as the shadows' edges
 // went over it, now that they follow the sun all the time; the clouds'
-// shadows, once a blade by the scatter: grass_body.glsl; the sky and the
+// shadows, once a blade by the scatter: grass.comp; the sky and the
 // ground around, the lamps), and besides: the sun through the blade from behind (thin, it lets
 // light through), a sheen along it, darker in its own shade low down, wet
 // in the rain; into the haze and under the water as everything.

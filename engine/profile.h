@@ -76,9 +76,8 @@ typedef enum
 	FRAME_FLOODED_COVER,           // the cover a flood took away, silt buried
 	FRAME_TERRAIN_SETUP,           // the map's textures, the GPU's targets, which chunks can wait
 	FRAME_TERRAIN_MATERIALS,       // the materials baked and sent up
-	FRAME_CHUNK_PREPARE,           // the chunks' wetness, soils (heights, normals on the CPU) made
+	FRAME_CHUNK_PREPARE,           // the chunks' wetness (heights, normals on the CPU) made
 	FRAME_CHUNK_SEND,              // and handed to the GPU
-	FRAME_SOIL_BLUR,               // the soils' weights of chunks whose soils changed
 	FRAME_TERRAIN_TILES,           // the water's tiles sent up
 	FRAME_CHUNK_BOUNDS,            // the changed chunks' heights, lowest and highest (in objects follow)
 	// Inside physics

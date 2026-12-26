@@ -19,7 +19,7 @@
 // (scatter_meadow), on larger tiles, laid and chosen the same way.
 //
 // The ground's grass is shown as the dirt's texture with patches of the
-// grass's own (turf) over it (terrain_body.glsl's scatter_soil): where they are is one function of the place
+// grass's own (turf) over it (terrain.frag's scatter_soil): where they are is one function of the place
 // (scatter_turf, terrain_materials.glsl's and scatter_test.c's turf_at),
 // read by the ground and by the placing both, so the tufts stand on them.
 

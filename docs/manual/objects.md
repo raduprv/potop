@@ -162,8 +162,7 @@ told apart, kept whole far too long. The Alt look tells the level drawn.
 
 Grass (`grass.c`, `grass.comp`, `grass.vert`, `grass.frag`): blades made
 on the GPU every frame around the eye, nothing stored, on the ground the
-terrain shows as grass (worked out as `terrain.frag` does: soil, slope,
-sun, silt, bare rock, cliffs, snow). A compute shader looks at the spots of
+terrain shows as grass (the material map's cells, less under the snow). A compute shader looks at the spots of
 a grid fixed to the world (so the blades stay put when the eye moves),
 fine near the eye and coarser ring after ring farther out (each twice as
 far, looking at every second spot of the ring inside it), the blades

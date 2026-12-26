@@ -5,8 +5,8 @@
 // put as the eye moves, fine near the eye and coarser ring after ring
 // farther out, the blades thinning with the square of the distance (and
 // growing wider), out to objects.grass_distance where they sink into the
-// ground. It keeps those in view, on grass (as terrain.frag decides grass:
-// soil, slope, sun, silt, bare rock, cliffs, snow), not drowned, and writes
+// ground. It keeps those in view, on grass (where the material map has it,
+// as terrain.frag shows it; less under the snow), not drowned, and writes
 // them with the indirect draw's arguments. grass.vert makes each one, a
 // strip of seven vertices bowed the way it leans: a little its own way,
 // with the wind (the gusts that roll through the trees) and laid down the
@@ -33,10 +33,8 @@
 typedef struct
 {
 	gpu_compute_pipeline_t *scatter_pipeline;
-	gpu_compute_pipeline_t *map_scatter_pipeline; // the same from the material map (grass_map.comp)
 	// Their subgroup variants (gpu.vulkan_11; NULL: none)
 	gpu_compute_pipeline_t *scatter_subgroups_pipeline;
-	gpu_compute_pipeline_t *map_scatter_subgroups_pipeline;
 	bool use_subgroups;            // this frame's say (render.gpu_subgroups)
 	gpu_pipeline_t *pipeline;
 	gpu_buffer_t *blade_buffer;           // grass.vert's instances: 8 floats a blade
@@ -58,11 +56,9 @@ typedef struct
 	gpu_texture_t *height_texture;        // R32F, meters
 	gpu_texture_t *water_texture;         // RG32F (water_gpu_depth_texture)
 	gpu_texture_t *flow_texture;          // RGBA16F (water_gpu_flow_texture)
-	gpu_texture_t *soil_weight_texture;   // the terrain renderer's
 	gpu_texture_t *normal_texture;
 	gpu_texture_t *surface_texture;
 	gpu_texture_t *material_texture;      // RGBA8: the material map (material_map.h)
-	bool material_map;                     // read it (render.material_map)
 	gpu_texture_t *road_texture;          // where the trial road runs (road_test.h; NULL: none), its window
 	float road_window[4];
 	gpu_texture_t *overlay_texture;       // R16F: snow (ground_overlay.h; NULL: none)
@@ -73,7 +69,6 @@ typedef struct
 	gpu_texture_t *sky_layers_texture;    // its layers, the light the land round sends back (NULL with it)
 	int grass_layer;                       // the grass material's first layer in the arrays
 	float grass_macro_repeats_per_meter;
-	float soil_blend_cells;
 	int map_size;                          // cells per side
 	float cell_size_meters;
 	float max_height_meters;

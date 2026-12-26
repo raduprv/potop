@@ -13,7 +13,7 @@
 #include <stdlib.h>
 #include <SDL3/SDL.h>
 
-// Chunks prepared per thread when only their wetness and soils are the CPU's
+// Chunks prepared per thread when only their wetness is the CPU's
 #define TERRAIN_CHUNKS_PER_THREAD 16
 
 // One chunk's data, prepared for upload (see terrain_renderer_upload)
@@ -42,7 +42,6 @@ struct terrain_upload_slot_s
 	int chunk_x;
 	int chunk_y;
 	bool shape;                    // heights or soil changed, not just wetness
-	bool soils_changed;            // the soil counts differ from before
 	bool bare_settling;            // the bare bedrock shown is not where the ground says yet: again soon
 	float since_seconds;           // since the chunk last went up
 	int normal_x;                  // region of the normal texture to update
@@ -70,7 +69,6 @@ typedef struct
 	float material_scales[MATERIAL_COUNT][4];
 	float material_patches[MATERIAL_COUNT][4];
 	float brush_line[4];
-	float slope_ranges[4];
 	float variation_parameters[3];
 	float brush_radius;
 	float detail_fade[2];
@@ -80,13 +78,11 @@ typedef struct
 	float max_height;
 	float snow_height_fraction;
 	float snow_aspect_shift;
-	float soil_blend_cells;
 	int32_t debug_view;
 	int32_t tile_overlay;
 	int32_t navigation_overlay;
-	int32_t material_map;
 	int32_t cloud_shadow_off;                  // render.debug_terrain_cloud_shadow_off
-	int32_t padding;
+	int32_t padding[3];
 	float macro_averages[MATERIAL_COUNT][4];   // each material's macro texture's average (rgb as the texture holds it; a: its luminance)
 	float grass_green[4];                      // rock_weathering's green: the grass's own texture's average, linear, times 0.8; w: 1 puddles (puddles.glsl)
 	float mirror_grass[4];                     // the water's mirror: the ground's color where it is grass times rgb; w: 1 there is grass on it
@@ -198,7 +194,6 @@ bool terrain_renderer_create(terrain_renderer_t *renderer, const render_settings
 	uint8_t zero = 0;
 
 	SDL_zerop(renderer);
-	renderer->soil_blend_meters = settings->soil_blend_meters;
 	renderer->material_normal_meters = settings->material_normal_meters;
 	renderer->material_sun_azimuth_degrees = settings->sun_azimuth_degrees;
 
@@ -209,15 +204,15 @@ bool terrain_renderer_create(terrain_renderer_t *renderer, const render_settings
 	// sky_window.h; the plain ones if those were not built)
 	// (and where the card has rays, the ones whose local lights cast
 	// shadows by them besides: lights.glsl's LIGHT_SHADOWS)
-	pipeline.fragment_shader = gpu_table_available() && gpu_rays_available() ? gpu_load_shader("terrain.frag.shadows", 16, LIGHTS_STORAGE_BUFFERS, 2)
+	pipeline.fragment_shader = gpu_table_available() && gpu_rays_available() ? gpu_load_shader("terrain.frag.shadows", 15, LIGHTS_STORAGE_BUFFERS, 2)
 		: NULL;
 	if (pipeline.fragment_shader == NULL)
 	{
-		pipeline.fragment_shader = gpu_table_available() ? gpu_load_shader("terrain.frag.window", 16, LIGHTS_STORAGE_BUFFERS, 2) : NULL;
+		pipeline.fragment_shader = gpu_table_available() ? gpu_load_shader("terrain.frag.window", 15, LIGHTS_STORAGE_BUFFERS, 2) : NULL;
 	}
 	if (pipeline.fragment_shader == NULL)
 	{
-		pipeline.fragment_shader = gpu_load_shader("terrain.frag", 16, LIGHTS_STORAGE_BUFFERS, 2);
+		pipeline.fragment_shader = gpu_load_shader("terrain.frag", 15, LIGHTS_STORAGE_BUFFERS, 2);
 	}
 	pipeline.vertex_buffers = chunk_buffer_descriptions;
 	pipeline.vertex_buffer_count = 2;
@@ -230,21 +225,6 @@ bool terrain_renderer_create(terrain_renderer_t *renderer, const render_settings
 	renderer->pipeline = gpu_make_pipeline(&pipeline, "terrain");
 	pipeline.fill = SDL_GPU_FILLMODE_LINE;
 	renderer->wireframe_pipeline = gpu_make_pipeline(&pipeline, "terrain wireframe");
-	gpu_release_shader(pipeline.fragment_shader);
-	pipeline.fragment_shader = gpu_table_available() && gpu_rays_available()
-		? gpu_load_shader("terrain_map.frag.shadows", 16, LIGHTS_STORAGE_BUFFERS, 2) : NULL;
-	if (pipeline.fragment_shader == NULL)
-	{
-		pipeline.fragment_shader = gpu_table_available() ? gpu_load_shader("terrain_map.frag.window", 16, LIGHTS_STORAGE_BUFFERS, 2) : NULL;
-	}
-	if (pipeline.fragment_shader == NULL)
-	{
-		pipeline.fragment_shader = gpu_load_shader("terrain_map.frag", 16, LIGHTS_STORAGE_BUFFERS, 2);
-	}
-	pipeline.fill = SDL_GPU_FILLMODE_FILL;
-	renderer->map_pipeline = gpu_make_pipeline(&pipeline, "terrain from the material map");
-	pipeline.fill = SDL_GPU_FILLMODE_LINE;
-	renderer->map_wireframe_pipeline = gpu_make_pipeline(&pipeline, "terrain from the material map, wireframe");
 	{
 		// (without it a baked map's terrain is made on the CPU, chunk by chunk)
 		gpu_compute_layout_t layout = { 1, 0, 0, 1, 256, 0, 1 };
@@ -429,7 +409,7 @@ void terrain_renderer_destroy(terrain_renderer_t *renderer)
 {
 	release_holes(renderer);
 	gpu_texture_t *textures[] = { renderer->height_texture, renderer->surface_texture, renderer->tile_texture, renderer->navigation_texture,
-		renderer->soil_weight_texture, renderer->normal_texture, renderer->empty_integer_texture, renderer->material_texture,
+		renderer->normal_texture, renderer->empty_integer_texture, renderer->material_texture,
 		renderer->road_texture };
 
 	materials_destroy(&renderer->materials);
@@ -441,8 +421,6 @@ void terrain_renderer_destroy(terrain_renderer_t *renderer)
 		}
 	}
 	SDL_free(renderer->tile_staging);
-	SDL_free(renderer->soil_box_counts);
-	SDL_free(renderer->soil_weight_staging);
 	SDL_free(renderer->material_staging);
 	SDL_free(renderer->bare_shown);
 	SDL_free(renderer->chunk_bare_ready);
@@ -474,16 +452,6 @@ void terrain_renderer_destroy(terrain_renderer_t *renderer)
 	{
 		gpu_release_pipeline(renderer->wireframe_pipeline);
 	}
-	if (renderer->map_pipeline != NULL)
-	{
-		gpu_release_pipeline(renderer->map_pipeline);
-	}
-	if (renderer->map_wireframe_pipeline != NULL)
-	{
-		gpu_release_pipeline(renderer->map_wireframe_pipeline);
-	}
-	SDL_free(renderer->upload_slots);
-	SDL_free(renderer->chunk_needs_soil_blur);
 	SDL_free(renderer->chunk_pending_upload);
 	SDL_free(renderer->chunk_pending_shape);
 	SDL_free(renderer->chunk_uploaded_seconds);
@@ -513,27 +481,11 @@ static void release_texture(gpu_texture_t **texture)
 	}
 }
 
-// Cells per texel of the soil weight texture: about a quarter of the soil
-// blend width (the blur spans two texels each way, the filtering one more),
-// as a power of two so a chunk covers whole texels
-static int soil_cells_per_texel(float soil_blend_meters, float cell_size_meters)
-{
-	float blend_cells = soil_blend_meters / SDL_max(cell_size_meters, 1e-3f);
-	int cells = 1;
-
-	while (cells < 16 && (float)(cells * 2) <= blend_cells * 0.25f)
-	{
-		cells *= 2;
-	}
-	return cells;
-}
-
 static void ensure_map_textures(terrain_renderer_t *renderer, int size, float cell_size_meters)
 {
 	int chunks_per_side = size / TERRAIN_CHUNK_SIZE;
-	int cells_per_texel = soil_cells_per_texel(renderer->soil_blend_meters, cell_size_meters);
 
-	if (renderer->texture_map_size == size && renderer->soil_cells_per_texel == cells_per_texel)
+	if (renderer->texture_map_size == size)
 	{
 		return;
 	}
@@ -574,27 +526,12 @@ static void ensure_map_textures(terrain_renderer_t *renderer, int size, float ce
 		renderer->material_staging = SDL_malloc((size_t)TERRAIN_CHUNK_SIZE * TERRAIN_CHUNK_SIZE * TERRAIN_MATERIAL_BYTES);
 	}
 
-	release_texture(&renderer->soil_weight_texture);
-	{
-		int texels_per_side = size / cells_per_texel;
-
-		renderer->soil_cells_per_texel = cells_per_texel;
-		renderer->soil_weight_texture = create_map_texture(SDL_GPU_TEXTUREFORMAT_R8G8B8A8_UNORM, texels_per_side);
-		SDL_free(renderer->soil_box_counts);
-		SDL_free(renderer->soil_weight_staging);
-		renderer->soil_box_counts = SDL_calloc((size_t)texels_per_side * (size_t)texels_per_side * 4, sizeof(uint16_t));
-		// Large enough for one chunk plus the blur's reach on every side
-		renderer->soil_weight_staging = SDL_malloc((size_t)4 * (TERRAIN_CHUNK_SIZE + 4) * (TERRAIN_CHUNK_SIZE + 4));
-	}
-
 	SDL_free(renderer->visible_chunks);
 	SDL_free(renderer->chunk_bounds);
 	SDL_free(renderer->block_bounds);
 	renderer->chunk_bounds = NULL;
 	renderer->block_bounds = NULL;
 	renderer->bounds_chunks_per_side = 0;
-	SDL_free(renderer->chunk_needs_soil_blur);
-	renderer->chunk_needs_soil_blur = SDL_calloc((size_t)(chunks_per_side * chunks_per_side), sizeof(bool));
 	// A new map uploads everything anyway
 	SDL_free(renderer->chunk_pending_upload);
 	SDL_free(renderer->chunk_pending_shape);
@@ -1103,156 +1040,6 @@ static void fill_normals(struct terrain_upload_slot_s *slot, const terrain_t *te
 	}
 }
 
-// Soil weights, step one: how many cells of each soil every texel of the
-// chunk covers. Anything that is not sand, earth or clay counts as rock,
-// as in the shader before. Returns true if any count changed.
-static bool count_chunk_soils(terrain_renderer_t *renderer, const terrain_t *terrain, int start_x, int start_y)
-{
-	int cells_per_texel = renderer->soil_cells_per_texel;
-	int texels_per_side = terrain->size / cells_per_texel;
-	int texels_per_chunk = TERRAIN_CHUNK_SIZE / cells_per_texel;
-	bool changed = false;
-
-	for (int texel_y = 0; texel_y < texels_per_chunk; texel_y++)
-	{
-		for (int texel_x = 0; texel_x < texels_per_chunk; texel_x++)
-		{
-			int map_texel_x = start_x / cells_per_texel + texel_x;
-			int map_texel_y = start_y / cells_per_texel + texel_y;
-			uint16_t *stored = &renderer->soil_box_counts[((size_t)map_texel_y * (size_t)texels_per_side + (size_t)map_texel_x) * 4];
-			uint16_t counts[4] = { 0, 0, 0, 0 };
-
-			for (int y = 0; y < cells_per_texel; y++)
-			{
-				const uint8_t *soils = &terrain->soil_types[terrain_index(terrain, map_texel_x * cells_per_texel,
-					map_texel_y * cells_per_texel + y)];
-
-				for (int x = 0; x < cells_per_texel; x++)
-				{
-					switch (soils[x])
-					{
-					case SOIL_SAND: counts[0]++; break;
-					case SOIL_EARTH: counts[1]++; break;
-					case SOIL_CLAY: counts[2]++; break;
-					default: counts[3]++; break;
-					}
-				}
-			}
-			for (int k = 0; k < 4; k++)
-			{
-				if (stored[k] != counts[k])
-				{
-					stored[k] = counts[k];
-					changed = true;
-				}
-			}
-		}
-	}
-	return changed;
-}
-
-// Soil weights, step two: a 5x5 binomial blur of the counts over the chunk's
-// texels and two texels around it (their blur reads this chunk's counts),
-// uploaded as bytes. Must run after the counts of every changed chunk are
-// up to date.
-static void blur_chunk_soils(terrain_renderer_t *renderer, const terrain_t *terrain, int start_x, int start_y)
-{
-	static const int binomial[5] = { 1, 4, 6, 4, 1 };
-	int cells_per_texel = renderer->soil_cells_per_texel;
-	int texels_per_side = terrain->size / cells_per_texel;
-	int texels_per_chunk = TERRAIN_CHUNK_SIZE / cells_per_texel;
-	int first_x = SDL_max(start_x / cells_per_texel - 2, 0);
-	int first_y = SDL_max(start_y / cells_per_texel - 2, 0);
-	int last_x = SDL_min(start_x / cells_per_texel + texels_per_chunk + 2, texels_per_side);
-	int last_y = SDL_min(start_y / cells_per_texel + texels_per_chunk + 2, texels_per_side);
-	int width = last_x - first_x;
-	int height = last_y - first_y;
-	// Kernel sum 256, times the cells per texel
-	float scale = 255.0f / (256.0f * (float)(cells_per_texel * cells_per_texel));
-
-	for (int texel_y = first_y; texel_y < last_y; texel_y++)
-	{
-		for (int texel_x = first_x; texel_x < last_x; texel_x++)
-		{
-			int sums[4] = { 0, 0, 0, 0 };
-			uint8_t *destination = &renderer->soil_weight_staging[((texel_y - first_y) * width + (texel_x - first_x)) * 4];
-
-			for (int offset_y = -2; offset_y <= 2; offset_y++)
-			{
-				int sample_y = SDL_clamp(texel_y + offset_y, 0, texels_per_side - 1);
-
-				for (int offset_x = -2; offset_x <= 2; offset_x++)
-				{
-					int sample_x = SDL_clamp(texel_x + offset_x, 0, texels_per_side - 1);
-					int weight = binomial[offset_x + 2] * binomial[offset_y + 2];
-					const uint16_t *counts = &renderer->soil_box_counts[((size_t)sample_y * (size_t)texels_per_side + (size_t)sample_x) * 4];
-
-					sums[0] += weight * counts[0];
-					sums[1] += weight * counts[1];
-					sums[2] += weight * counts[2];
-					sums[3] += weight * counts[3];
-				}
-			}
-			for (int k = 0; k < 4; k++)
-			{
-				destination[k] = (uint8_t)SDL_min((float)sums[k] * scale + 0.5f, 255.0f);
-			}
-		}
-	}
-	gpu_upload_texture(renderer->soil_weight_texture, 0, 0, (uint32_t)first_x, (uint32_t)first_y, (uint32_t)width, (uint32_t)height,
-		renderer->soil_weight_staging, (size_t)width * (size_t)height * 4);
-}
-
-// The same over the whole map at once (a baked map's load): rows side by
-// side, one upload. False if there was no memory for it
-static bool blur_all_soils(terrain_renderer_t *renderer, const terrain_t *terrain)
-{
-	static const int binomial[5] = { 1, 4, 6, 4, 1 };
-	int cells_per_texel = renderer->soil_cells_per_texel;
-	int texels_per_side = terrain->size / cells_per_texel;
-	float scale = 255.0f / (256.0f * (float)(cells_per_texel * cells_per_texel));
-	uint8_t *weights = SDL_malloc((size_t)texels_per_side * (size_t)texels_per_side * 4);
-
-	if (weights == NULL)
-	{
-		return false;
-	}
-#pragma omp parallel for schedule(static)
-	for (int texel_y = 0; texel_y < texels_per_side; texel_y++)
-	{
-		for (int texel_x = 0; texel_x < texels_per_side; texel_x++)
-		{
-			int sums[4] = { 0, 0, 0, 0 };
-			uint8_t *destination = &weights[((size_t)texel_y * (size_t)texels_per_side + (size_t)texel_x) * 4];
-
-			for (int offset_y = -2; offset_y <= 2; offset_y++)
-			{
-				int sample_y = SDL_clamp(texel_y + offset_y, 0, texels_per_side - 1);
-
-				for (int offset_x = -2; offset_x <= 2; offset_x++)
-				{
-					int sample_x = SDL_clamp(texel_x + offset_x, 0, texels_per_side - 1);
-					int weight = binomial[offset_x + 2] * binomial[offset_y + 2];
-					const uint16_t *counts = &renderer->soil_box_counts[((size_t)sample_y * (size_t)texels_per_side + (size_t)sample_x) * 4];
-
-					sums[0] += weight * counts[0];
-					sums[1] += weight * counts[1];
-					sums[2] += weight * counts[2];
-					sums[3] += weight * counts[3];
-				}
-			}
-			for (int k = 0; k < 4; k++)
-			{
-				destination[k] = (uint8_t)SDL_min((float)sums[k] * scale + 0.5f, 255.0f);
-			}
-		}
-	}
-	gpu_upload_texture(renderer->soil_weight_texture, 0, 0, 0, 0, (uint32_t)texels_per_side, (uint32_t)texels_per_side, weights,
-		(size_t)texels_per_side * (size_t)texels_per_side * 4);
-	SDL_free(weights);
-	return true;
-}
-
 void terrain_renderer_upload_tiles(terrain_renderer_t *renderer, const water_t *water)
 {
 	int32_t tile_count = water->tiles_per_side * water->tiles_per_side;
@@ -1415,7 +1202,7 @@ static bool chunk_can_wait(const terrain_t *terrain, const camera_t *camera, con
 
 // A baked map's whole terrain at once (just loaded): the heights and the
 // surface go up a row of chunks at a time, the normals are made from the
-// heights on the GPU, the soils counted on the CPU side by side. Many
+// heights on the GPU. Many
 // times faster than chunk by chunk (whose normals were most of it). True
 // if it did it (else the chunks go up the usual way).
 static bool upload_baked_whole(terrain_renderer_t *renderer, terrain_t *terrain, const water_t *water, const soil_settings_t *soil_settings,
@@ -1427,7 +1214,6 @@ static bool upload_baked_whole(terrain_renderer_t *renderer, terrain_t *terrain,
 	uint8_t *surface;
 	uint64_t start = SDL_GetPerformanceCounter();
 	double rows_milliseconds;
-	double soils_milliseconds;
 
 	if (!terrain->baked || renderer->normals_pipeline == NULL || renderer->height_texture == NULL || renderer->normal_texture == NULL
 		|| renderer->surface_texture == NULL)
@@ -1530,26 +1316,8 @@ static bool upload_baked_whole(terrain_renderer_t *renderer, terrain_t *terrain,
 		gpu_compute_end(pass);
 	}
 
-	// The soils: every chunk counted (each its own texels), then blurred
-	start = SDL_GetPerformanceCounter();
-#pragma omp parallel for schedule(dynamic, 16)
 	for (int chunk = 0; chunk < chunk_count; chunk++)
 	{
-		count_chunk_soils(renderer, terrain, (chunk % terrain->chunks_per_side) * TERRAIN_CHUNK_SIZE,
-			(chunk / terrain->chunks_per_side) * TERRAIN_CHUNK_SIZE);
-	}
-	{
-		bool whole = blur_all_soils(renderer, terrain);
-
-		for (int chunk = 0; chunk < chunk_count && !whole; chunk++)
-		{
-			blur_chunk_soils(renderer, terrain, (chunk % terrain->chunks_per_side) * TERRAIN_CHUNK_SIZE,
-				(chunk / terrain->chunks_per_side) * TERRAIN_CHUNK_SIZE);
-		}
-	}
-	for (int chunk = 0; chunk < chunk_count; chunk++)
-	{
-		renderer->chunk_needs_soil_blur[chunk] = false;
 		terrain->chunks[chunk].needs_upload = false;
 		terrain->chunks[chunk].needs_shape_upload = false;
 		terrain->chunks[chunk].ground_revision++;
@@ -1561,12 +1329,10 @@ static bool upload_baked_whole(terrain_renderer_t *renderer, terrain_t *terrain,
 			renderer->chunk_bare_ready[chunk] = true;
 		}
 	}
-	soils_milliseconds = 1000.0 * (double)(SDL_GetPerformanceCounter() - start) / (double)SDL_GetPerformanceFrequency();
 	renderer->uploaded_chunk_count += chunk_count;
 	terrain->any_chunk_needs_upload = false;
 	renderer->any_chunk_pending = false;
-	SDL_Log("Terrain: a baked map's whole terrain up: heights and surface %.0f ms, the normals on the GPU, the soils %.0f ms", rows_milliseconds,
-		soils_milliseconds);
+	SDL_Log("Terrain: a baked map's whole terrain up: heights and surface %.0f ms, the normals on the GPU", rows_milliseconds);
 	return true;
 }
 
@@ -1574,7 +1340,6 @@ bool terrain_renderer_upload(terrain_renderer_t *renderer, terrain_t *terrain, w
 	const camera_t *camera, const render_settings_t *settings, double now_seconds)
 {
 	int uploaded_map_size = renderer->texture_map_size;
-	int uploaded_cells_per_texel = renderer->soil_cells_per_texel;
 	int chunk_count = terrain->chunks_per_side * terrain->chunks_per_side;
 	uint64_t start_counter = SDL_GetPerformanceCounter();
 	bool recreated;
@@ -1588,10 +1353,10 @@ bool terrain_renderer_upload(terrain_renderer_t *renderer, terrain_t *terrain, w
 	int64_t chunks_at_start = renderer->uploaded_chunk_count;
 
 	ensure_map_textures(renderer, terrain->size, terrain->cell_size_meters);
-	recreated = renderer->texture_map_size != uploaded_map_size || renderer->soil_cells_per_texel != uploaded_cells_per_texel;
+	recreated = renderer->texture_map_size != uploaded_map_size;
 	// The heights, normals and surface made on the GPU from the ground the
 	// simulation holds (water_ground.comp) once it can: here only the
-	// wetness (the moisture is the CPU's) and the soils (edits)
+	// wetness (the moisture is the CPU's)
 	{
 		water_ground_targets_t targets;
 
@@ -1630,13 +1395,6 @@ bool terrain_renderer_upload(terrain_renderer_t *renderer, terrain_t *terrain, w
 	{
 		return false;
 	}
-	if (recreated)
-	{
-		// Every count is new: the comparison in count_chunk_soils must
-		// not find old values that happen to match
-		SDL_memset(renderer->soil_box_counts, 0xff, (size_t)(terrain->size / renderer->soil_cells_per_texel)
-			* (size_t)(terrain->size / renderer->soil_cells_per_texel) * 4 * sizeof(uint16_t));
-	}
 	if ((recreated || terrain->any_chunk_needs_upload) && upload_baked_whole(renderer, terrain, water, soil_settings, now_seconds))
 	{
 		renderer->upload_milliseconds_sum += 1000.0 * (double)(SDL_GetPerformanceCounter() - start_counter) / (double)SDL_GetPerformanceFrequency();
@@ -1644,8 +1402,7 @@ bool terrain_renderer_upload(terrain_renderer_t *renderer, terrain_t *terrain, w
 	}
 
 	// In batches: collect changed chunks, prepare them in parallel (the
-	// CPU work: heights to floats, normals, surface state, soil counts),
-	// then hand them to the GPU one after the other
+	// CPU work: heights to floats, normals, surface state), then hand them to the GPU one after the other
 	while (next_chunk < chunk_count)
 	{
 		struct terrain_upload_slot_s *slots = renderer->upload_slots;
@@ -1680,7 +1437,7 @@ bool terrain_renderer_upload(terrain_renderer_t *renderer, terrain_t *terrain, w
 			}
 			slots[slot_count].chunk_x = next_chunk % terrain->chunks_per_side;
 			slots[slot_count].chunk_y = next_chunk / terrain->chunks_per_side;
-			// Wetness changes alone leave heights, normals and soils as they were
+			// Wetness changes alone leave heights and normals as they were
 			slots[slot_count].shape = renderer->chunk_pending_shape[next_chunk] || recreated;
 			slot_count++;
 			renderer->chunk_pending_upload[next_chunk] = false;
@@ -1691,24 +1448,18 @@ bool terrain_renderer_upload(terrain_renderer_t *renderer, terrain_t *terrain, w
 
 		uint64_t part_start = SDL_GetPerformanceCounter();
 
-		// (a few chunks on this thread alone: a chunk's wetness and soils
-		// take a fraction of a millisecond, waking the other threads
-		// often took four, the scheduler's tick)
+		// (a few chunks on this thread alone: a chunk's wetness takes a
+		// fraction of a millisecond, waking the other threads often took
+		// four, the scheduler's tick)
 #pragma omp parallel for schedule(dynamic, 1) num_threads(parallel_threads_for_items(slot_count, from_gpu ? TERRAIN_CHUNKS_PER_THREAD : 1))
 		for (int i = 0; i < slot_count; i++)
 		{
 			struct terrain_upload_slot_s *slot = &slots[i];
 
-			slot->soils_changed = false;
 			slot->bare_settling = false;
 			if (from_gpu)
 			{
 				fill_wetness(slot, terrain, water, soil_settings);
-				if (slot->shape)
-				{
-					slot->soils_changed = count_chunk_soils(renderer, terrain, slot->chunk_x * TERRAIN_CHUNK_SIZE,
-						slot->chunk_y * TERRAIN_CHUNK_SIZE);
-				}
 				continue;
 			}
 			{
@@ -1725,8 +1476,6 @@ bool terrain_renderer_upload(terrain_renderer_t *renderer, terrain_t *terrain, w
 			{
 				fill_heights(slot, terrain);
 				fill_normals(slot, terrain, renderer->material_normal_cells);
-				slot->soils_changed = count_chunk_soils(renderer, terrain, slot->chunk_x * TERRAIN_CHUNK_SIZE,
-					slot->chunk_y * TERRAIN_CHUNK_SIZE);
 			}
 		}
 
@@ -1765,30 +1514,9 @@ bool terrain_renderer_upload(terrain_renderer_t *renderer, terrain_t *terrain, w
 					(uint32_t)slot->normal_width, (uint32_t)slot->normal_height, slot->normals,
 					(size_t)slot->normal_width * (size_t)slot->normal_height * 4);
 			}
-			if (slot->soils_changed)
-			{
-				// The blur reads the counts of neighboring chunks too, so it
-				// waits until all of them are counted
-				renderer->chunk_needs_soil_blur[slot->chunk_y * terrain->chunks_per_side + slot->chunk_x] = true;
-			}
 		}
 		renderer->uploaded_chunk_count += slot_count;
 		frame_profile_end(FRAME_CHUNK_SEND, part_start);
-	}
-	// Soil weights of the chunks whose soils changed
-	{
-		uint64_t blur_start = SDL_GetPerformanceCounter();
-
-		for (int chunk = 0; chunk < chunk_count; chunk++)
-		{
-			if (renderer->chunk_needs_soil_blur[chunk])
-			{
-				blur_chunk_soils(renderer, terrain, (chunk % terrain->chunks_per_side) * TERRAIN_CHUNK_SIZE,
-					(chunk / terrain->chunks_per_side) * TERRAIN_CHUNK_SIZE);
-				renderer->chunk_needs_soil_blur[chunk] = false;
-			}
-		}
-		frame_profile_end(FRAME_SOIL_BLUR, blur_start);
 	}
 	terrain->any_chunk_needs_upload = false;
 	renderer->any_chunk_pending = still_pending;
@@ -2168,13 +1896,12 @@ void terrain_renderer_draw(terrain_renderer_t *renderer, gpu_render_pass_t *pass
 	gpu_sampled_texture_t height_binding = { renderer->height_texture, gpu.nearest_clamp };
 	gpu_texture_t *cloud_shadows = clouds_shadow_texture();
 	gpu_sampler_t *materials_sampler = renderer->plain_textures ? gpu.linear_repeat_plain : gpu.linear_repeat;
-	gpu_sampled_texture_t fragment_textures[14] =
+	gpu_sampled_texture_t fragment_textures[13] =
 	{
 		// (the materials by the anisotropic filter: bare ground looked at along
 		// itself is a smear without it, three meters away already; not in the
 		// water's mirror; the broad maps never)
 		{ materials->variation_texture, gpu.linear_repeat_plain },
-		{ renderer->soil_weight_texture, gpu.linear_clamp },
 		{ renderer->normal_texture, gpu.linear_clamp },
 		{ materials->color_height_array, materials_sampler },
 		{ materials->normal_array, materials_sampler },
@@ -2244,10 +1971,6 @@ void terrain_renderer_draw(terrain_renderer_t *renderer, gpu_render_pass_t *pass
 	fragment.brush_line[2] = brush->end_x;
 	fragment.brush_line[3] = brush->end_z;
 	fragment.brush_radius = brush->radius;
-	fragment.slope_ranges[0] = settings->grass_slope_start;
-	fragment.slope_ranges[1] = SDL_max(settings->grass_slope_end, settings->grass_slope_start + 0.01f);
-	fragment.slope_ranges[2] = settings->cliff_slope_start;
-	fragment.slope_ranges[3] = SDL_max(settings->cliff_slope_end, settings->cliff_slope_start + 0.01f);
 	fragment.variation_parameters[0] = 1.0f / SDL_max(settings->variation_tiling_meters, 1.0f);
 	fragment.variation_parameters[1] = settings->variation_strength;
 	fragment.variation_parameters[2] = settings->variation_hue_strength;
@@ -2260,27 +1983,19 @@ void terrain_renderer_draw(terrain_renderer_t *renderer, gpu_render_pass_t *pass
 	fragment.max_height = terrain->max_height_meters;
 	fragment.snow_height_fraction = settings->snow_height_fraction;
 	fragment.snow_aspect_shift = settings->snow_aspect_shift;
-	fragment.soil_blend_cells = settings->soil_blend_meters / terrain->cell_size_meters;
 	fragment.debug_view = (int32_t)renderer->debug_view;
 	fragment.tile_overlay = renderer->tile_overlay ? 1 : 0;
 	fragment.navigation_overlay = renderer->navigation_overlay && renderer->navigation_texture != NULL ? 1 : 0;
-	fragment.material_map = settings->material_map ? 1 : 0;
 	fragment.cloud_shadow_off = settings->debug_terrain_cloud_shadow_off ? 1 : 0;
 
-	{
-		bool map = settings->material_map && renderer->map_pipeline != NULL;
-		gpu_pipeline_t *solid = map ? renderer->map_pipeline : renderer->pipeline;
-		gpu_pipeline_t *lines = map ? renderer->map_wireframe_pipeline : renderer->wireframe_pipeline;
-
-		gpu_pass_pipeline(pass, renderer->wireframe && lines != NULL ? lines : solid);
-	}
+	gpu_pass_pipeline(pass, renderer->wireframe && renderer->wireframe_pipeline != NULL ? renderer->wireframe_pipeline : renderer->pipeline);
 	lights_bind(pass);
 	gpu_push_block(GPU_STAGE_FRAGMENT, 1, &fragment, sizeof(fragment));
 	gpu_pass_vertex_bindings(pass, 0, &vertex_binding, 1);
 	gpu_pass_index_binding(pass, &index_binding, SDL_GPU_INDEXELEMENTSIZE_16BIT);
 	gpu_pass_textures(pass, GPU_STAGE_VERTEX, 0, &height_binding, 1);
 	shadow_map_bind_for_shading(pass, shadow, near_shadow);
-	gpu_pass_textures(pass, GPU_STAGE_FRAGMENT, 2, fragment_textures, 14);
+	gpu_pass_textures(pass, GPU_STAGE_FRAGMENT, 2, fragment_textures, 13);
 
 	SDL_zero(chunk);
 	chunk.map_size = terrain->size;

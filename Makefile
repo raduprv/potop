@@ -150,7 +150,7 @@ all: $(TARGET) $(EDITOR)
 
 # The compute shaders with subgroup variants (Vulkan 1.1: SPIR-V 1.3;
 # loaded only where the device has it, gpu.h)
-SUBGROUP_SHADERS = grass.comp grass_map.comp objects_cull.comp
+SUBGROUP_SHADERS = grass.comp objects_cull.comp
 SUBGROUP_BINARIES = $(SUBGROUP_SHADERS:%=data/shaders/spirv/%.subgroups.spv)
 
 # The objects' fragment shaders a second time, reading their materials'
@@ -169,9 +169,9 @@ COPY_BINARIES = data/shaders/spirv/ambient_occlusion.frag.copy.spv
 
 # (the terrain's a second time, reading the fine window of the sky's light
 # out of the texture table: sky_window.h, the engine's own backend's)
-WINDOW_SHADERS = terrain.frag terrain_map.frag
+WINDOW_SHADERS = terrain.frag
 WINDOW_BINARIES = $(WINDOW_SHADERS:%=data/shaders/spirv/%.window.spv)
-SHADOWS_SHADERS = terrain.frag terrain_map.frag grass.frag scatter_stones.frag
+SHADOWS_SHADERS = terrain.frag grass.frag scatter_stones.frag
 SHADOWS_TABLE_SHADERS = object.frag prop.frag building.frag rock.frag plant.frag plant_leaves.frag plant_bark.frag plant_leaves_lit.frag
 # (and the ones drawn without the table, the actors' and the wrecks' pieces': lights.h's lights_load_lit_shader)
 LIGHT_SHADERS = object.frag plant.frag

@@ -18,9 +18,9 @@
 // the same all up the blade (its color before the tip's, the silt, the sky
 // seen and the light the land round sends back, the sun the clouds leave
 // it) comes worked out by the scatter, once a blade
-// (grass_body.glsl), not here seven times.
+// (grass.comp), not here seven times.
 
-// The blade's record (grass_body.glsl, packed: see there)
+// The blade's record (grass.comp, packed: see there)
 layout(location = 0) in uvec4 blade_first;
 layout(location = 1) in uvec4 blade_second;
 
@@ -51,7 +51,7 @@ uint pcg(uint value)
 }
 
 // A blade's own number (0..1) of where it stands: of the position's bits,
-// in whole numbers (grass_body.glsl's is the same, and has to be). Not the
+// in whole numbers (grass.comp's is the same, and has to be). Not the
 // fract(sin(dot)) one: out here its sine's argument is some 200000, where a
 // float steps by 1/64, and the last bit of the dot's rounding (a fused
 // multiply-add or not) gives another number altogether, another blade

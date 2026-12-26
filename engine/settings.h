@@ -186,7 +186,6 @@ typedef struct
 	float moss_shell_distance_meters; // how far from the eye its shells are drawn
 	bool water_ice;               // the water freezes in the winter, and holds still under the ice (water_ice.h)
 	bool ground_overlay;          // snow settles on the ground and goes again (ground_overlay.h; off: none but the snow line's)
-	bool material_map;            // the ground shows the material map (material_map.h; off: works its materials out per pixel, as before)
 	bool terrain_from_gpu;        // the terrain's heights, normals and surface made on the GPU from the simulation's ground (off: by the CPU from its copy)
 	float underwater_visibility_meters; // how far the eye sees under clear water
 	float underwater_brightness;        // how bright the water around the eye is

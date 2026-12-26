@@ -57,7 +57,7 @@ static const char *section_name(frame_section_t section)
 	static const char *names[FRAME_SECTION_COUNT] = { "update", "poll", "water", "erosion", "wetting", "physics", "particles",
 		"water end", "copy wait", "acquire", "objects follow", "navigation", "terrain upload", "shadows", "objects cull", "render", "present",
 		"game", "events", "hud", "player", "actors", "paths", "weapons", "ui", "sky occlusion", "frame limit",
-		"follow water", "flooded cover", "terrain setup", "terrain materials", "chunk prepare", "chunk send", "soil blur", "water tiles", "chunk bounds",
+		"follow water", "flooded cover", "terrain setup", "terrain materials", "chunk prepare", "chunk send", "water tiles", "chunk bounds",
 		"physics sync", "physics terrain", "physics water", "physics flood", "box3d step", "physics hits", "physics follow", "physics wake", "physics remove" };
 
 	return names[section];

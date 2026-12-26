@@ -2101,8 +2101,7 @@ void console_run_command(console_t *console, potop_t *potop, const char *line, c
 			camera_get_heading(&potop->camera, &yaw, &pitch);
 			if (road_test_lay(&potop->world.terrain, &potop->world.renderer, potop->camera.eye_position.x, potop->camera.eye_position.z, yaw))
 			{
-				SDL_Log("A trial road, 100 m from here onwards (road_test off: none; gpu_times' terrain and grass place tell what it costs)%s",
-					potop->settings.render.material_map ? "" : "; it shows only with render.material_map on");
+				SDL_Log("A trial road, 100 m from here onwards (road_test off: none; gpu_times' terrain and grass place tell what it costs)");
 			}
 			else
 			{
@@ -2148,8 +2147,7 @@ void console_run_command(console_t *console, potop_t *potop, const char *line, c
 		}
 		else if (scatter_test_start(&potop->world.scatter_test, look))
 		{
-			SDL_Log("The trial scatter: %s%s", has_first ? first : "green",
-				potop->settings.render.material_map ? "" : "; the ground's part shows only with render.material_map on");
+			SDL_Log("The trial scatter: %s", has_first ? first : "green");
 		}
 	}
 	else if (SDL_strcmp(command, "rock_cost") == 0)

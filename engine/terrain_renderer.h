@@ -44,7 +44,6 @@
 typedef enum
 {
 	TERRAIN_DEBUG_VIEW_NONE = 0,
-	TERRAIN_DEBUG_VIEW_SOIL,
 	TERRAIN_DEBUG_VIEW_MATERIALS,  // what the material map shows, flat colors
 	TERRAIN_DEBUG_VIEW_COUNT
 } terrain_debug_view_t;
@@ -53,9 +52,6 @@ typedef struct
 {
 	gpu_pipeline_t *pipeline;
 	gpu_pipeline_t *wireframe_pipeline;
-	// The same, the materials from the material map (terrain_map.frag)
-	gpu_pipeline_t *map_pipeline;
-	gpu_pipeline_t *map_wireframe_pipeline;
 	gpu_buffer_t *vertex_buffer;  // the chunk grid: cell offsets (x, y), floats
 	gpu_buffer_t *index_buffer;   // 16 bit, every level of detail one after the other
 	int index_count;               // full detail grid, at the start of the buffer
@@ -75,14 +71,6 @@ typedef struct
 	int tile_texture_size;
 	uint8_t *tile_staging;
 	int texture_map_size;          // size the textures were created for
-	// RGBA8, filtered, one texel per soil_cells_per_texel cells: blurred
-	// soil weights (sand, earth, clay, rock), so the shader needs a single
-	// lookup instead of a few dozen for soft borders between soils
-	gpu_texture_t *soil_weight_texture;
-	int soil_cells_per_texel;
-	uint16_t *soil_box_counts;     // per texel and soil: cells of that soil
-	uint8_t *soil_weight_staging;
-	float soil_blend_meters;       // from the settings, decides soil_cells_per_texel
 	// RGBA8, filtered: per cell surface normal (x, z in rg) and the wider
 	// "material" normal that decides grass, dirt and rock (x, z in ba).
 	// Per pixel normals keep the lighting detail on far, coarse chunks.
@@ -112,7 +100,6 @@ typedef struct
 	// Chunks are prepared for upload in batches, in parallel, each in its
 	// own slot; the uploads then go out one by one
 	struct terrain_upload_slot_s *upload_slots;
-	bool *chunk_needs_soil_blur;   // per chunk: its soil counts changed
 	// Per chunk: changed but not uploaded yet (far away, see
 	// far_terrain_upload_seconds), and when it last went up
 	bool *chunk_pending_upload;
@@ -205,7 +192,7 @@ typedef struct
 	uint8_t *chunk_puddle_blocks;
 	// The water's mirror has no blades of grass in it: its ground, where
 	// it is grass, in the blades' color (the world sets these before the
-	// mirror's draw; terrain_body.glsl's mirror_grass, mirror_grass_dry)
+	// mirror's draw; terrain.frag's mirror_grass, mirror_grass_dry)
 	float mirror_grass[4];
 	float mirror_grass_dry[4];
 	bool plain_textures;       // set around a draw that needs no anisotropic filter (the water's mirror)

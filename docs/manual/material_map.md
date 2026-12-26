@@ -30,9 +30,8 @@ breaks the borders between them into patches as before; then what the
 water did comes over it every frame from the GPU's surface texture (bare
 bedrock, silt), then the snow by its line (high up, lower on shady
 slopes), then the snow that fell. Priority, highest first: snow, silt, the bare
-bedrock, cover, base. F2's second debug view shows the materials in flat
-colors. `render.material_map = false`
-works them out per pixel the old way (no cover, no snow that fell), to compare.
+bedrock, cover, base. The editor's F2 shows the materials in flat
+colors.
 
 **Snow** (`ground_overlay.c`, `ground_overlay.comp`): one R16F texel per
 cell holds how much snow lies there, worked out on the GPU a few times a
@@ -74,11 +73,8 @@ each group starts with none of them.
 
 `months` (a plant's season once) is read and does nothing.
 
-settings.ini `[render]`: `material_map = true`, `ground_overlay = true`
-(the snow); both are in Settings → Ground → Material map, live. Each has its
-own shaders (`terrain_map.frag`, `grass_map.comp`; off: `terrain.frag`,
-`grass.comp`, the old way, from the same `terrain_body.glsl` and
-`grass_body.glsl`), so the one switched off costs nothing. The snow's
+settings.ini `[render]`: `ground_overlay = true` (the snow; Settings →
+Ground → Snow, live). The snow's
 pass rests while nothing falls and nothing lies.
 
 materials.ini: the new materials are `[needles]`, `[leaves]`,
