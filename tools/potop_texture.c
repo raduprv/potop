@@ -45,6 +45,9 @@
 //           newly fallen, their autumn colors), humus between
 //   trampled  earth pressed flat round houses and along paths, dead grass
 //           pressed into it
+//   road_dirt  a cart road's earth: beaten hard and fine, dust over it, grit
+//           and small stones pressed in flush; no big patches, no direction
+//           (the ruts and the worn spots are the terrain's shader's)
 //   snow    soft drifts, wind crust, and NAME_mask.png: where it settles
 //           first (patches, then all of it)
 //   drystone  a dry stone wall's face (a wooden church's footing): field
@@ -4006,6 +4009,130 @@ static bool make_trampled(const texture_settings_t *settings, field_t *field)
 		splat_dome(field, x, y, length * 0.5f, fmaxf(0.001f / pixel_meters, 0.7f), angle, 0.0005f, 0.3f, color, 0.3f, 0.75f);
 	}
 	shade_hollows(field, 3, 0.002f, 0.35f);
+	bake_light(field, settings->baked_light);
+	match_average(field, settings->color);
+	return true;
+}
+
+// A cart road's: earth beaten hard, its fine dust lying in the low places,
+// swept off the grit on the higher ones; the stones pressed in, their tops
+// worn level with it. Everything smaller than some thirty centimeters: a
+// bigger patch would show the picture repeating along the road
+static bool make_road_dirt(const texture_settings_t *settings, field_t *field)
+{
+	int size = field->size;
+	float pixel_meters = field->meters / (float)size;
+	float area = field->meters * field->meters;
+
+#pragma omp parallel for schedule(static)
+	for (int y = 0; y < size; y++)
+	{
+		for (int x = 0; x < size; x++)
+		{
+			float u = ((float)x + 0.5f) / (float)size;
+			float v = ((float)y + 0.5f) / (float)size;
+			int index = y * size + x;
+			float beaten = tiling_fractal(u, v, (int)fmaxf(roundf(field->meters / 0.22f), 4.0f), 4, 0.5f, settings->seed + 11u);
+			float crust = tiling_fractal(u, v, (int)fmaxf(roundf(field->meters / 0.03f), 8.0f), 3, 0.6f, settings->seed + 13u);
+			float fine = tiling_fractal(u, v, (int)fmaxf(roundf(field->meters / 0.006f), 16.0f), 2, 0.7f, settings->seed + 17u);
+			cells_t grain = tiling_cells(u, v, (int)fmaxf(roundf(field->meters / 0.005f), 32.0f), 0.95f, settings->seed + 19u);
+			float grain_tone = hash_unit(grain.cell_x, grain.cell_y, settings->seed + 23u);
+			float grain_dome = sqrtf(fmaxf(1.0f - powf(grain.nearest / 0.5f, 2.0f), 0.0f));
+			// The dust: where it lies the grains are under it
+			float dust = smooth_step(-0.6f, 0.6f, -beaten - 0.9f * crust - 0.3f * fine);
+			float bare = 1.0f - 0.6f * dust;
+			float tone = (1.0f + 0.05f * dust) * (1.0f + 0.16f * crust) * (1.0f + 0.1f * fine)
+				* (1.0f + bare * 0.3f * (grain_tone - 0.5f));
+			float gray = 0.012f * dust;
+
+			field->height[index] = beaten * 0.004f + crust * 0.0014f * (1.0f - 0.5f * dust) + fine * 0.0003f + grain_dome * 0.0009f * bare * grain_tone;
+			field->color[index * 3 + 0] = settings->color[0] * tone * (1.0f - gray);
+			field->color[index * 3 + 1] = settings->color[1] * tone;
+			field->color[index * 3 + 2] = settings->color[2] * tone * (1.0f + gray);
+			field->roughness[index] = clamp_unit(0.9f + 0.06f * dust + 0.03f * fine);
+		}
+	}
+	// The stones pressed in: broken ones, angular (cells of three sizes, a
+	// few of each filled), their flat tops worn level, dusty at their edges
+	for (int pass = 0; pass < 3; pass++)
+	{
+		const float cell_meters[3] = { 0.042f, 0.022f, 0.011f };
+		const float share[3] = { 0.07f, 0.12f, 0.16f };
+		int cells = (int)fmaxf(roundf(field->meters / cell_meters[pass]), 8.0f);
+		uint32_t seed = settings->seed + 700u + 100u * (uint32_t)pass;
+
+#pragma omp parallel for schedule(static)
+		for (int y = 0; y < size; y++)
+		{
+			for (int x = 0; x < size; x++)
+			{
+				float u = ((float)x + 0.5f) / (float)size;
+				float v = ((float)y + 0.5f) / (float)size;
+				int index = y * size + x;
+				float wobble = 0.12f * tiling_fractal(u, v, cells * 2, 2, 0.6f, seed + 5u);
+				int cell_x;
+				int cell_y;
+				float edge = tiling_cell_edge(u, v, cells, 0.9f, seed, &cell_x, &cell_y) + wobble * 0.5f;
+				float inset = 0.12f + 0.16f * hash_unit(cell_x, cell_y, seed + 7u);
+				float inside = (edge - inset) * cell_meters[pass];
+				float cover;
+				float rounded;
+				float gray;
+				float warm;
+				float dusty;
+
+				if (hash_unit(cell_x, cell_y, seed + 9u) >= share[pass] || inside <= -pixel_meters)
+				{
+					continue;
+				}
+				cover = clamp_unit(inside / pixel_meters + 0.5f);
+				rounded = smooth_step(0.0f, 0.16f * cell_meters[pass], inside);
+				gray = 0.40f + 0.24f * hash_unit(cell_x, cell_y, seed + 11u);
+				warm = 0.04f + 0.12f * hash_unit(cell_x, cell_y, seed + 13u);
+				dusty = mix_float(0.8f, 0.3f + 0.35f * hash_unit(cell_x, cell_y, seed + 15u), rounded);
+				gray *= 1.0f + 0.12f * tiling_fractal(u, v, cells * 6, 2, 0.6f, seed + 17u);
+				field->height[index] += cover * rounded * 0.07f * cell_meters[pass] * (0.6f + 0.8f * hash_unit(cell_x, cell_y, seed + 19u));
+				field->color[index * 3 + 0] = mix_float(field->color[index * 3 + 0], mix_float(gray * (1.0f + warm), settings->color[0], dusty), cover);
+				field->color[index * 3 + 1] = mix_float(field->color[index * 3 + 1], mix_float(gray, settings->color[1], dusty), cover);
+				field->color[index * 3 + 2] = mix_float(field->color[index * 3 + 2], mix_float(gray * (1.0f - warm), settings->color[2], dusty), cover);
+				field->roughness[index] = mix_float(field->roughness[index], 0.8f, cover * rounded);
+			}
+		}
+	}
+	// Loose grit over it all
+	{
+		int count = (int)(area * 3600.0f);
+
+		for (int i = 0; i < count; i++)
+		{
+			uint32_t seed = settings->seed + 4000u;
+			float x = hash_unit(i, 0, seed) * (float)size;
+			float y = hash_unit(i, 1, seed) * (float)size;
+			float spread = powf(hash_unit(i, 2, seed), 3.0f);
+			float radius_meters = 0.0012f + 0.0026f * spread;
+			float radius = radius_meters / pixel_meters;
+			float gray = 0.42f + 0.26f * hash_unit(i, 3, seed);
+			float warm = 0.02f + 0.1f * hash_unit(i, 4, seed);
+			float dusty = 0.35f + 0.4f * hash_unit(i, 7, seed);
+			float color[3] =
+			{
+				mix_float(gray * (1.0f + warm), settings->color[0], dusty),
+				mix_float(gray, settings->color[1], dusty),
+				mix_float(gray * (1.0f - warm), settings->color[2], dusty),
+			};
+			float where = tiling_fractal(x / (float)size, y / (float)size, (int)fmaxf(roundf(field->meters / 0.22f), 4.0f), 4, 0.5f,
+				settings->seed + 11u);
+
+			// (gathered where the dust is swept off)
+			if (hash_unit(i, 9, seed) > 0.35f + 1.3f * smooth_step(-0.2f, 0.4f, where))
+			{
+				continue;
+			}
+			splat_dome(field, x, y, radius, radius * (0.6f + 0.4f * hash_unit(i, 5, seed)), hash_unit(i, 6, seed) * PI_F,
+				radius_meters * 0.6f, 0.35f, color, 0.35f, 0.75f + 0.15f * hash_unit(i, 8, seed));
+		}
+	}
+	shade_hollows(field, 3, 0.002f, 0.4f);
 	bake_light(field, settings->baked_light);
 	match_average(field, settings->color);
 	return true;
@@ -8627,7 +8754,7 @@ static void usage(void)
 {
 	fprintf(stderr, "potop_texture [--data DIR] [--size N] [--meters M] [--seed N] [--color R,G,B]\n"
 		"              [--grain MM] [--ripples M] [--ripple-height M] [--plates M] [--boards M] [--moss A] [--baked-light A] [--puddles A] [--splinters A] [--soot A] [--stones A] [--smear A] [--height]\n"
-		"              sand|clay|mud|grass|rock|canyon|granite|granite_face|basalt_face|sandstone_face|stone|dirt|relief|wet_sand|wet_dirt|needles|leaves|trampled|snow|drystone|coursed|weatherboard|timber|planks|old_timber|batten|smithy|terracotta|slate NAME\n");
+		"              sand|clay|mud|grass|rock|canyon|granite|granite_face|basalt_face|sandstone_face|stone|dirt|relief|wet_sand|wet_dirt|needles|leaves|trampled|road_dirt|snow|drystone|coursed|weatherboard|timber|planks|old_timber|batten|smithy|terracotta|slate NAME\n");
 }
 
 int main(int argument_count, char **arguments)
@@ -8740,6 +8867,7 @@ int main(int argument_count, char **arguments)
 			{ "needles", 2.0f, { 0.32f, 0.23f, 0.15f } },
 			{ "leaves", 2.0f, { 0.40f, 0.28f, 0.15f } },
 			{ "trampled", 2.0f, { 0.42f, 0.35f, 0.26f } },
+			{ "road_dirt", 3.0f, { 0.55f, 0.47f, 0.37f } },
 			{ "snow", 4.0f, { 0.90f, 0.93f, 0.97f } },
 			{ "drystone", 3.0f, { 0.49f, 0.446f, 0.384f } },
 			{ "coursed", 3.0f, { 0.87f, 0.845f, 0.81f } },
@@ -8789,7 +8917,7 @@ int main(int argument_count, char **arguments)
 		}
 		if (!known)
 		{
-			fprintf(stderr, "potop_texture: no kind '%s' (sand, clay, red_earth, mud, grass, rock, canyon, granite, granite_face, basalt_face, sandstone_face, stone, dirt, relief, wet_sand, wet_dirt, needles, leaves, trampled, snow, drystone, coursed, weatherboard, timber, planks, old_timber, batten, smithy, terracotta, slate, bark_cypress, bark_pine, bark_thuja, bark_dead, bark_oak, bark_chestnut, bark_linden, bark_poplar, bark_hornbeam, bark_birch, bark_maple, bark_shrub, bark_date_palm, bark_beech, deadwood, rotten_wood, cactus_ribbed, cactus_pad)\n", kind);
+			fprintf(stderr, "potop_texture: no kind '%s' (sand, clay, red_earth, mud, grass, rock, canyon, granite, granite_face, basalt_face, sandstone_face, stone, dirt, relief, wet_sand, wet_dirt, needles, leaves, trampled, road_dirt, snow, drystone, coursed, weatherboard, timber, planks, old_timber, batten, smithy, terracotta, slate, bark_cypress, bark_pine, bark_thuja, bark_dead, bark_oak, bark_chestnut, bark_linden, bark_poplar, bark_hornbeam, bark_birch, bark_maple, bark_shrub, bark_date_palm, bark_beech, deadwood, rotten_wood, cactus_ribbed, cactus_pad)\n", kind);
 			return 1;
 		}
 	}
@@ -8884,6 +9012,10 @@ int main(int argument_count, char **arguments)
 	else if (strcmp(kind, "trampled") == 0)
 	{
 		ok = make_trampled(&settings, &field);
+	}
+	else if (strcmp(kind, "road_dirt") == 0)
+	{
+		ok = make_road_dirt(&settings, &field);
 	}
 	else if (strcmp(kind, "snow") == 0)
 	{
